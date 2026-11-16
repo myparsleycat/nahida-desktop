@@ -3108,6 +3108,16 @@
           "moveTransferPageWhenStartTransferDescription": "Opens the transfer page automatically when a file transfer starts.",
           "powerSaveBlockInTransfer": "Prevent sleep mode",
           "powerSaveBlockInTransferDescription": "Prevent the system from entering sleep mode while transfer or sync is in progress."
+        },
+        "gameOverlay": {
+          "title": "In-game overlay",
+          "enabled": "Enable overlay",
+          "enabledDescription": "Works only in Direct3D 11 games started from the built-in launcher with the Nahida 3DMigoto build.",
+          "hotkey": "Overlay panel shortcut",
+          "reloadOnClose": "Reload mods on close",
+          "reloadOnCloseDescription": "Sends F10 to the game when the panel closes after mods were changed.",
+          "notices": "In-game notifications",
+          "noticesDescription": "Shows reload and download notifications in the game."
         }
       },
       "mod": {
@@ -4254,5 +4264,67 @@
     "setting_load_failed": "Failed to load settings.",
     "settings_sections": "Sections",
     "edit": "Edit"
+  },
+  "gameOverlay": {
+    "title": "In-game overlay",
+    "shortcutTaken": "The overlay panel shortcut ({{chord}}) is already in use.",
+    "panel": {
+      "move": "Move panel",
+      "resize": "Resize panel"
+    },
+    "tabs": {
+      "mods": "Mods",
+      "presets": "Presets"
+    },
+    "game": {
+      "waiting": "Waiting for the game window",
+      "unregistered": "This game is not registered",
+      "unregisteredDescription": "Add this game in Nahida Desktop.",
+      "openApp": "Open Nahida Desktop"
+    },
+    "link": {
+      "linked": "Connected",
+      "connecting": "Connecting",
+      "notLinked": "Not connected",
+      "unsupported": "Unsupported"
+    },
+    "reload": {
+      "pending": "Applies on close",
+      "pendingManual": "Press F10 to apply"
+    },
+    "characters": {
+      "empty": "No mod folders"
+    },
+    "mods": {
+      "search": "Search mods",
+      "empty": "No mods in this folder",
+      "noMatch": "No matching mods",
+      "selectFolder": "Select a folder",
+      "toggles": "Toggles"
+    },
+    "toggles": {
+      "back": "Back",
+      "none": "This mod has no toggles.",
+      "notLinked": "Requires the Nahida 3DMigoto build.",
+      "connecting": "Connecting to the game.",
+      "unsupported": "This 3DMigoto build cannot change toggles.",
+      "disabled": "Enable the mod and reload.",
+      "notLoaded": "Not loaded in the game. Reload mods.",
+      "presets": "Toggle presets",
+      "applyFailed": "Failed to change the toggle",
+      "readFailed": "Failed to read toggle values"
+    },
+    "presets": {
+      "empty": "No presets",
+      "legacy": "Legacy format"
+    },
+    "notice": {
+      "reloaded": "Mods reloaded",
+      "reloadSent": "F10 sent",
+      "reloadUnconfirmed": "Reload not confirmed. Press F10 in the game.",
+      "reloadManual": "Press F10 in the game to apply changes.",
+      "reloadElevated": "Press F10 in the game to apply changes. Automatic reload requires the elevated helper.",
+      "downloaded": "Downloaded {{name}}"
+    }
   }
 }

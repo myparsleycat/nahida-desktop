@@ -2,6 +2,7 @@ package mod
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -39,6 +40,19 @@ func (m *Mod) GetPreviousFocusedGame(ctx context.Context) (*string, error) {
 		focused = m.native.PreviousPIDs(uint32(os.Getpid()))
 	}
 	return runningGame(games, focused, running), nil
+}
+
+// GameForImporter returns the first registered game, in game order, that uses the importer key, or nil when none
+// does.
+func (m *Mod) GameForImporter(ctx context.Context, importer string) (*GameConfig, error) {
+	games, err := m.listGames(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list games: %w", err)
+	}
+	if i := slices.IndexFunc(games, func(game GameConfig) bool { return gameUsesImporter(game, importer) }); i >= 0 {
+		return &games[i], nil
+	}
+	return nil, nil
 }
 
 func (m *Mod) reportFocusedGameError(err error, severity infra.DiagnosticSeverity, stage string) {

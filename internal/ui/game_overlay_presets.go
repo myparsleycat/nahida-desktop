@@ -1,0 +1,96 @@
+package ui
+
+import (
+	"context"
+
+	"github.com/myparsleycat/fairy"
+	"github.com/myparsleycat/fairy/kit"
+
+	"nahida.live/desktop/internal/mod"
+)
+
+// overlayPresets is the presets tab: the game's mod presets.
+type overlayPresets struct {
+	items  []mod.Preset
+	loaded bool
+	seq    int
+	// busy is the ID of the preset being applied.
+	busy string
+}
+
+func (o *GameOverlay) loadPresets() {
+	if o.game == nil {
+		return
+	}
+	p := &o.presets
+	p.seq++
+	seq, game := p.seq, o.game.ID
+	o.shell.backgroundRead(func(ctx context.Context) {
+		presets, err := o.shell.deps.Mod.GetPresets(ctx, game)
+		fairy.Go(func() {
+			if seq != p.seq {
+				return
+			}
+			if err != nil {
+				o.report(err, "read-presets", nil)
+				o.toasts.Show(kit.ToastError, err.Error(), "")
+				return
+			}
+			p.items, p.loaded = presets, true
+		})
+	})
+}
+
+func (o *GameOverlay) applyPreset(preset mod.Preset) {
+	p := &o.presets
+	if p.busy != "" {
+		return
+	}
+	p.busy = preset.ID
+	o.shell.background(func(ctx context.Context) {
+		result, err := o.shell.deps.Mod.ApplyPreset(ctx, preset.ID)
+		fairy.Go(func() {
+			p.busy = ""
+			o.shell.scheduleModRefresh(false)
+			if err != nil {
+				o.report(err, "apply-preset", map[string]any{"presetId": preset.ID, "preset": preset.Name})
+				o.toasts.Show(kit.ToastError, presetApplyError(err), "")
+				return
+			}
+			showPresetApplyResult(&o.toasts, result)
+			if len(result.Applied)+len(result.Failed) > 0 {
+				o.reloadPending = true
+			}
+			o.loadCharacters(true)
+		})
+	})
+}
+
+func (o *GameOverlay) presetsView() *fairy.El {
+	t := kit.T()
+	p := &o.presets
+	switch {
+	case !p.loaded:
+		return fairy.Box(kit.Spinner(20)).Grow(1).Center()
+	case len(p.items) == 0:
+		return emptyState(T("gameOverlay.presets.empty"))
+	}
+	list := fairy.Col().Gap(6).Pad(12)
+	for _, preset := range p.items {
+		text := fairy.Col(fairy.Text(preset.Name).FontSize(13).LineHeight(18).Medium().Ellipsis().MinW(0)).
+			Grow(1).MinW(0).Gap(2)
+		if preset.Description != nil && *preset.Description != "" {
+			text.Child(fairy.Text(*preset.Description).FontSize(12).LineHeight(16).Color(t.MutedForeground).
+				Ellipsis().MinW(0))
+		}
+		row := fairy.Row(text).Key("game-overlay.preset:"+preset.ID).PadXY(12, 8).Gap(10).Align(fairy.Center).
+			Radius(8).Border(1, t.Border)
+		if preset.IsLegacy {
+			row.Child(kit.Badge(T("gameOverlay.presets.legacy"), kit.Outline))
+		}
+		row.Child(kit.Button(T("g.apply"), func() { o.applyPreset(preset) }, kit.Small,
+			kit.Disabled(preset.IsLegacy || p.busy != "" && p.busy != preset.ID), kit.Loading(p.busy == preset.ID)))
+		list.Child(row)
+	}
+	return list.ScrollY()
+}

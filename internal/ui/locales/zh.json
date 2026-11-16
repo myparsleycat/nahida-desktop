@@ -3099,6 +3099,16 @@
           "moveTransferPageWhenStartTransferDescription": "文件传输开始时自动跳转到传输管理页面。",
           "powerSaveBlockInTransfer": "防止休眠",
           "powerSaveBlockInTransferDescription": "传输或同步进行时防止系统进入待机状态。"
+        },
+        "gameOverlay": {
+          "title": "游戏内覆盖层",
+          "enabled": "启用覆盖层",
+          "enabledDescription": "仅适用于通过内置启动器以 Nahida 3DMigoto 版本启动的 Direct3D 11 游戏。",
+          "hotkey": "覆盖层面板快捷键",
+          "reloadOnClose": "关闭面板时重新加载模组",
+          "reloadOnCloseDescription": "更改模组后关闭面板时向游戏发送 F10。",
+          "notices": "游戏内通知",
+          "noticesDescription": "在游戏画面中显示重新加载和下载通知。"
         }
       },
       "mod": {
@@ -4243,5 +4253,67 @@
     "setting_load_failed": "无法加载设置。",
     "settings_sections": "分区",
     "edit": "编辑"
+  },
+  "gameOverlay": {
+    "title": "游戏内覆盖层",
+    "shortcutTaken": "覆盖层面板快捷键 ({{chord}}) 已被占用。",
+    "panel": {
+      "move": "移动面板",
+      "resize": "调整面板大小"
+    },
+    "tabs": {
+      "mods": "模组",
+      "presets": "预设"
+    },
+    "game": {
+      "waiting": "正在等待游戏窗口",
+      "unregistered": "此游戏未注册",
+      "unregisteredDescription": "请在 Nahida Desktop 中添加此游戏。",
+      "openApp": "打开 Nahida Desktop"
+    },
+    "link": {
+      "linked": "已连接",
+      "connecting": "连接中",
+      "notLinked": "未连接",
+      "unsupported": "不支持"
+    },
+    "reload": {
+      "pending": "关闭时应用",
+      "pendingManual": "按 F10 应用"
+    },
+    "characters": {
+      "empty": "没有模组文件夹"
+    },
+    "mods": {
+      "search": "搜索模组",
+      "empty": "此文件夹中没有模组",
+      "noMatch": "没有匹配的模组",
+      "selectFolder": "请选择文件夹",
+      "toggles": "切换项"
+    },
+    "toggles": {
+      "back": "返回",
+      "none": "此模组没有切换项。",
+      "notLinked": "需要 Nahida 3DMigoto 版本。",
+      "connecting": "正在连接游戏。",
+      "unsupported": "此 3DMigoto 版本不支持更改切换项。",
+      "disabled": "请启用模组并重新加载。",
+      "notLoaded": "未在游戏中加载。请重新加载模组。",
+      "presets": "切换项预设",
+      "applyFailed": "更改切换项失败",
+      "readFailed": "读取切换项的值失败"
+    },
+    "presets": {
+      "empty": "没有预设",
+      "legacy": "旧格式"
+    },
+    "notice": {
+      "reloaded": "已重新加载模组",
+      "reloadSent": "已发送 F10",
+      "reloadUnconfirmed": "未能确认重新加载。请在游戏中按 F10。",
+      "reloadManual": "请在游戏中按 F10 以应用更改。",
+      "reloadElevated": "请在游戏中按 F10 以应用更改。自动重新加载需要提权助手。",
+      "downloaded": "已下载 {{name}}"
+    }
   }
 }

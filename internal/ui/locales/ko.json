@@ -3099,6 +3099,16 @@
           "moveTransferPageWhenStartTransferDescription": "파일 전송이 시작되면 자동으로 전송 관리 페이지로 이동합니다.",
           "powerSaveBlockInTransfer": "절전 모드 방지",
           "powerSaveBlockInTransferDescription": "전송 또는 동기화가 진행 중일 때 시스템이 대기 상태로 들어가는 것을 막습니다."
+        },
+        "gameOverlay": {
+          "title": "게임 내 오버레이",
+          "enabled": "오버레이 사용",
+          "enabledDescription": "내장 런처에서 Nahida 3DMigoto 빌드로 실행한 Direct3D 11 게임에서만 동작합니다.",
+          "hotkey": "오버레이 패널 단축키",
+          "reloadOnClose": "패널을 닫을 때 모드 다시 불러오기",
+          "reloadOnCloseDescription": "모드를 변경한 경우 패널을 닫을 때 게임에 F10을 전송합니다.",
+          "notices": "게임 내 알림",
+          "noticesDescription": "다시 불러오기 및 다운로드 알림을 게임 화면에 표시합니다."
         }
       },
       "mod": {
@@ -4243,5 +4253,67 @@
     "setting_load_failed": "설정을 불러오지 못했습니다.",
     "settings_sections": "섹션",
     "edit": "편집"
+  },
+  "gameOverlay": {
+    "title": "게임 내 오버레이",
+    "shortcutTaken": "오버레이 패널 단축키({{chord}})가 이미 사용 중입니다.",
+    "panel": {
+      "move": "패널 이동",
+      "resize": "패널 크기 조정"
+    },
+    "tabs": {
+      "mods": "모드",
+      "presets": "프리셋"
+    },
+    "game": {
+      "waiting": "게임 창 대기 중",
+      "unregistered": "등록되지 않은 게임입니다",
+      "unregisteredDescription": "Nahida Desktop에서 이 게임을 추가하세요.",
+      "openApp": "Nahida Desktop 열기"
+    },
+    "link": {
+      "linked": "연결됨",
+      "connecting": "연결 중",
+      "notLinked": "연결되지 않음",
+      "unsupported": "지원되지 않음"
+    },
+    "reload": {
+      "pending": "닫을 때 적용",
+      "pendingManual": "F10으로 적용"
+    },
+    "characters": {
+      "empty": "모드 폴더가 없습니다"
+    },
+    "mods": {
+      "search": "모드 검색",
+      "empty": "이 폴더에 모드가 없습니다",
+      "noMatch": "일치하는 모드가 없습니다",
+      "selectFolder": "폴더를 선택하세요",
+      "toggles": "토글"
+    },
+    "toggles": {
+      "back": "뒤로",
+      "none": "이 모드에는 토글이 없습니다.",
+      "notLinked": "Nahida 3DMigoto 빌드가 필요합니다.",
+      "connecting": "게임에 연결 중입니다.",
+      "unsupported": "이 3DMigoto 빌드는 토글 변경을 지원하지 않습니다.",
+      "disabled": "모드를 켜고 다시 불러오세요.",
+      "notLoaded": "게임에 로드되지 않았습니다. 모드를 다시 불러오세요.",
+      "presets": "토글 프리셋",
+      "applyFailed": "토글 변경에 실패했습니다",
+      "readFailed": "토글 값을 불러오는 데 실패했습니다"
+    },
+    "presets": {
+      "empty": "프리셋이 없습니다",
+      "legacy": "이전 형식"
+    },
+    "notice": {
+      "reloaded": "모드를 다시 불러왔습니다",
+      "reloadSent": "F10을 전송했습니다",
+      "reloadUnconfirmed": "다시 불러오기가 확인되지 않았습니다. 게임에서 F10을 누르세요.",
+      "reloadManual": "변경 사항을 적용하려면 게임에서 F10을 누르세요.",
+      "reloadElevated": "변경 사항을 적용하려면 게임에서 F10을 누르세요. 자동으로 다시 불러오려면 권한 상승 헬퍼가 필요합니다.",
+      "downloaded": "{{name}} 다운로드 완료"
+    }
   }
 }

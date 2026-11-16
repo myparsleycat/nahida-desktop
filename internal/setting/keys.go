@@ -23,6 +23,15 @@ const (
 	KeyGeneralNameSortPolicy                     = "general.nameSortPolicy"
 	KeyGeneralImageCacheSizeMib                  = "general.imageCacheSizeMib"
 	KeyGeneralUIScale                            = "general.uiScale"
+	KeyGeneralGameOverlay                        = "general.gameOverlay"
+	KeyGeneralGameOverlayHotkey                  = "general.gameOverlayHotkey"
+	KeyGeneralGameOverlayReloadOnClose           = "general.gameOverlayReloadOnClose"
+	KeyGeneralGameOverlayNotices                 = "general.gameOverlayNotices"
+	KeyGeneralGameOverlayPanelX                  = "general.gameOverlayPanelX"
+	KeyGeneralGameOverlayPanelY                  = "general.gameOverlayPanelY"
+	KeyGeneralGameOverlayPanelWidth              = "general.gameOverlayPanelWidth"
+	KeyGeneralGameOverlayPanelHeight             = "general.gameOverlayPanelHeight"
+	KeyGeneralGameOverlayModView                 = "general.gameOverlayModView"
 
 	KeyModArchiveExtractPathMode           = "mod.archiveExtractPathMode"
 	KeyModDeleteArchiveAfterExtract        = "mod.deleteArchiveAfterExtract"
@@ -140,6 +149,15 @@ var allDefinitions = []Definition{
 	{KeyGeneralNameSortPolicy, ScopeGeneral, "general_name_sort_policy"},
 	{KeyGeneralImageCacheSizeMib, ScopeGeneral, "general_image_cache_size_mib"},
 	{KeyGeneralUIScale, ScopeGeneral, "general_ui_scale"},
+	{KeyGeneralGameOverlay, ScopeGeneral, "general_game_overlay"},
+	{KeyGeneralGameOverlayHotkey, ScopeGeneral, "general_game_overlay_hotkey"},
+	{KeyGeneralGameOverlayReloadOnClose, ScopeGeneral, "general_game_overlay_reload_on_close"},
+	{KeyGeneralGameOverlayNotices, ScopeGeneral, "general_game_overlay_notices"},
+	{KeyGeneralGameOverlayPanelX, ScopeGeneral, "general_game_overlay_panel_x"},
+	{KeyGeneralGameOverlayPanelY, ScopeGeneral, "general_game_overlay_panel_y"},
+	{KeyGeneralGameOverlayPanelWidth, ScopeGeneral, "general_game_overlay_panel_width"},
+	{KeyGeneralGameOverlayPanelHeight, ScopeGeneral, "general_game_overlay_panel_height"},
+	{KeyGeneralGameOverlayModView, ScopeGeneral, "general_game_overlay_mod_view"},
 
 	{KeyModArchiveExtractPathMode, ScopeMod, "mod_archive_extract_path_mode"},
 	{KeyModDeleteArchiveAfterExtract, ScopeMod, "mod_delete_archive_after_extract"},

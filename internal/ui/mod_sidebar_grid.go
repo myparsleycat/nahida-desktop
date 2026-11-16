@@ -71,7 +71,13 @@ func folderLines(rows []folderRow, columns int) []folderLine {
 
 // folderListIndex is the line of the sidebar list built from rows that shows the folder at path, or -1.
 func (s *Shell) folderListIndex(rows []folderRow, path string) int {
-	if !s.folderGridLayout() {
+	return folderLineIndex(rows, path, s.folderGridLayout(), s.modSidebarWidth())
+}
+
+// folderLineIndex is the line that shows the folder at path in a sidebar of width built from rows, as a list or
+// as a grid, or -1.
+func folderLineIndex(rows []folderRow, path string, grid bool, width float32) int {
+	if !grid {
 		for i, row := range rows {
 			if !row.section && row.group.Path == path {
 				return i
@@ -79,7 +85,7 @@ func (s *Shell) folderListIndex(rows []folderRow, path string) int {
 		}
 		return -1
 	}
-	columns, _ := folderGridColumns(s.modSidebarWidth())
+	columns, _ := folderGridColumns(width)
 	for i, line := range folderLines(rows, columns) {
 		for _, cell := range line.cells {
 			if cell.group.Path == path {
@@ -91,25 +97,36 @@ func (s *Shell) folderListIndex(rows []folderRow, path string) int {
 }
 
 func (s *Shell) folderGrid(rows []folderRow) *fairy.El {
-	columns, cell := folderGridColumns(s.modSidebarWidth())
+	return folderGridEl("mod.folders", rows, s.modSidebarWidth(), s.folderRowView, s.folderCellView)
+}
+
+// folderGridEl lays rows out as the sidebar grid of width, drawing sections with section and folders with cell.
+func folderGridEl(
+	key string,
+	rows []folderRow,
+	width float32,
+	section func(row folderRow) *fairy.El,
+	cell func(row folderRow, size float32) *fairy.El,
+) *fairy.El {
+	columns, size := folderGridColumns(width)
 	lines := folderLines(rows, columns)
-	return fairy.VirtualListMeasured(len(lines), cell+folderGridNameLine+folderGridGap,
+	return fairy.VirtualListMeasured(len(lines), size+folderGridNameLine+folderGridGap,
 		func(i int) string { return lines[i].key() },
 		func(i int) *fairy.El {
 			line := lines[i]
 			if line.section != nil {
-				return s.folderRowView(*line.section)
+				return section(*line.section)
 			}
 			row := fairy.Row().Gap(folderGridGap).PadEdges(0, folderGridPad, folderGridGap, folderGridPad)
 			if i == 0 || lines[i-1].section != nil {
 				row.PadEdges(folderGridPad, folderGridPad, folderGridGap, folderGridPad)
 			}
 			for _, folder := range line.cells {
-				row.Child(s.folderCellView(folder, cell))
+				row.Child(cell(folder, size))
 			}
 			return row
 		},
-	).Key("mod.folders").Grow(1).MinH(0)
+	).Key(key).Grow(1).MinH(0)
 }
 
 func folderGridSkeleton(width float32) *fairy.El {
@@ -124,13 +141,17 @@ func folderGridSkeleton(width float32) *fairy.El {
 	return grid
 }
 
-// folderCellView is a folder of the sidebar grid: its preview as a square with the mod count, and its name.
 func (s *Shell) folderCellView(row folderRow, size float32) *fairy.El {
-	t := kit.T()
-	m := &s.mods
 	g := row.group
-	selected := m.group != nil && m.group.Path == g.Path
-	preview := fairy.Box(s.previewThumb(g.Preview, m.previewVersion, nil, size-8, 8,
+	return kit.ContextMenu("mod.folder:"+g.Path, s.folderCellEl(row, size, s.folderItem(row)),
+		func() []kit.MenuItem { return s.folderMenuItems(g) }, kit.Width(224))
+}
+
+// folderCellEl is a folder of the sidebar grid: its preview as a square with the mod count, and its name.
+func (s *Shell) folderCellEl(row folderRow, size float32, it folderItem) *fairy.El {
+	t := kit.T()
+	g := row.group
+	preview := fairy.Box(s.previewThumb(it.preview, it.previewVersion, nil, size-8, 8,
 		fairy.Text("?").Bold())).WFull().HFull().Center()
 	if !g.IsEnabled {
 		preview.Opacity(0.5)
@@ -165,26 +186,23 @@ func (s *Shell) folderCellView(row folderRow, size float32) *fairy.El {
 			WFull().
 			TooltipWhenTruncated(),
 	).Key(row.rowKey()).W(size).Pad(4).Gap(2).Align(fairy.Center).Radius(8).Fill(fill).HoverFill(hover).
-		Animate(motion.Fast).Cursor(fairy.CursorPointer).Focusable().Selected(selected).
-		Expanded(m.expanded[g.Path]).Label(g.Name).
-		OnClick(func() { s.clickFolder(row) }).
-		OnFileDrop(func(drop fairy.FileDrop) { s.dropFolderPreview(g, drop.Paths) }).
-		DropFill(t.Accent.Alpha(0.12)).DropBorder(t.Accent)
+		Animate(motion.Fast).Cursor(fairy.CursorPointer).Focusable().Selected(it.selected).
+		Expanded(it.expanded).Label(g.Name).
+		OnClick(it.onClick)
+	if it.decorate != nil {
+		it.decorate(item)
+	}
 	if row.depth > 0 {
 		item.BorderEdges(0, 0, 0, 4, t.Primary.Alpha(0.4))
 	}
-	if selected {
+	if it.selected {
 		item.Fill(t.Accent.Alpha(0.5)).HoverFill(t.Accent.Alpha(0.5)).Ring(1, t.Primary)
 	}
-	if m.dropTarget == row.rowKey() {
-		item.Child(folderDropHint(g.Name))
-	}
-	return kit.ContextMenu("mod.folder:"+g.Path, item, func() []kit.MenuItem { return s.folderMenuItems(g) },
-		kit.Width(224))
+	return item
 }
 
-// folderLayoutItem switches the sidebar between the row list and the preview grid.
-func (s *Shell) folderLayoutItem() kit.MenuItem {
+// folderLayoutItem switches the sidebar between the row list and the preview grid; toasts shows a failed save.
+func (s *Shell) folderLayoutItem(toasts *kit.Toaster) kit.MenuItem {
 	next, icon := "grid", lucide.LayoutGrid
 	if s.folderGridLayout() {
 		next, icon = "row", lucide.List
@@ -193,7 +211,7 @@ func (s *Shell) folderLayoutItem() kit.MenuItem {
 		Label: T("page.mod.character-sidebar.toggle-layout", "mode", T("page.setting.mod.layout.sidebar.modes."+next)),
 		Icon:  icon,
 		OnClick: func() {
-			s.setSetting(setting.KeyModSidebarLayout, next)
+			s.saveSetting(setting.KeyModSidebarLayout, next, toasts)
 		},
 	}
 }

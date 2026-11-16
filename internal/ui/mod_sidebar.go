@@ -51,9 +51,13 @@ func (r folderRow) rowKey() string {
 }
 
 func (s *Shell) activeClassification() *mod.Classification {
-	for i := range s.mods.classifications {
-		if s.mods.classifications[i].Active {
-			return &s.mods.classifications[i]
+	return activeClassification(s.mods.classifications)
+}
+
+func activeClassification(classifications []mod.Classification) *mod.Classification {
+	for i := range classifications {
+		if classifications[i].Active {
+			return &classifications[i]
 		}
 	}
 	return nil
@@ -92,9 +96,38 @@ func folderParents(rows []folderRow) []int {
 
 func modCount(g mod.FolderGroup) int { return g.ModCount }
 
-// visibleFolders filters and sorts folders as the sidebar menu asks.
-func (s *Shell) visibleFolders(groups []mod.FolderGroup, compare func(a, b string) int) []mod.FolderGroup {
+// folderTree is what the folder sidebar lists and how. The mod screen and the game overlay each keep their own.
+type folderTree struct {
+	characters     []mod.FolderGroup
+	classification *mod.Classification
+	expanded       map[string]bool
+	persistent     map[string]bool
+	collapsed      map[string]bool
+	search         string
+	sort           string
+	desc           bool
+	hideEmpty      bool
+	searchParents  bool
+	compare        func(a, b string) int
+	// subGroups returns the cached sub folders of path, or the manual groups below it, starting a read when they
+	// are not cached.
+	subGroups func(path string, manual bool) []mod.FolderGroup
+}
+
+func (s *Shell) folderTree() folderTree {
 	m := &s.mods
+	return folderTree{
+		characters: m.characters, classification: s.activeClassification(),
+		expanded: m.expanded, persistent: m.persistent, collapsed: m.collapsed,
+		search: m.sidebarSearch, sort: m.folderSort, desc: m.folderDesc, hideEmpty: m.hideEmpty,
+		searchParents: s.folderSearchParents(), compare: s.nameCompare(), subGroups: s.subGroupsOf,
+	}
+}
+
+func (s *Shell) folderRows() []folderRow { return s.folderTree().rows() }
+
+// visible filters and sorts folders as the sidebar menu asks.
+func (m folderTree) visible(groups []mod.FolderGroup) []mod.FolderGroup {
 	out := make([]mod.FolderGroup, 0, len(groups))
 	for _, g := range groups {
 		if !m.hideEmpty || modCount(g) > 0 || g.HasSubGroups || g.HasManualSubGroups {
@@ -103,15 +136,15 @@ func (s *Shell) visibleFolders(groups []mod.FolderGroup, compare func(a, b strin
 	}
 	slices.SortStableFunc(out, func(a, b mod.FolderGroup) int {
 		var c int
-		switch m.folderSort {
+		switch m.sort {
 		case "mod-count":
 			c = cmp.Compare(a.ModCount, b.ModCount)
 		case "enabled-mod-count":
 			c = cmp.Compare(a.EnabledModCount, b.EnabledModCount)
 		default:
-			c = compare(a.Name, b.Name)
+			c = m.compare(a.Name, b.Name)
 		}
-		if m.folderDesc {
+		if m.desc {
 			return -c
 		}
 		return c
@@ -119,17 +152,12 @@ func (s *Shell) visibleFolders(groups []mod.FolderGroup, compare func(a, b strin
 	return out
 }
 
-// folderRows builds the sidebar lines, mirroring buildVisibleSidebarRows of the React screen: expanded folders
-// list their sub folders, collapsed ones only the folders marked as manual groups, and a search keeps the
-// matching folders, with the folders above them when KeyModSidebarSearchParents is on.
-func (s *Shell) folderRows() []folderRow {
-	m := &s.mods
-	compare := s.nameCompare()
-	query := strings.ToLower(strings.TrimSpace(m.sidebarSearch))
+// rows lists expanded folders and keeps matching folders when searching, with their parents if enabled.
+func (m folderTree) rows() []folderRow {
+	query := strings.ToLower(strings.TrimSpace(m.search))
 	searching := query != ""
-	searchParents := s.folderSearchParents()
 	matches := func(g mod.FolderGroup) bool { return strings.Contains(strings.ToLower(g.Name), query) }
-	classification := s.activeClassification()
+	classification := m.classification
 
 	var classified []mod.FolderGroup
 	classifiedPaths := map[string]bool{}
@@ -155,9 +183,9 @@ func (s *Shell) folderRows() []folderRow {
 		var children []mod.FolderGroup
 		switch {
 		case showSub:
-			children = s.subGroupsOf(g.Path, false)
+			children = m.subGroups(g.Path, false)
 		case g.HasManualSubGroups:
-			children = s.subGroupsOf(g.Path, true)
+			children = m.subGroups(g.Path, true)
 		}
 		if searching && !showSub {
 			children = slices.DeleteFunc(slices.Clone(children), func(c mod.FolderGroup) bool { return !matches(c) })
@@ -165,14 +193,14 @@ func (s *Shell) folderRows() []folderRow {
 		children = slices.DeleteFunc(slices.Clone(children), func(c mod.FolderGroup) bool {
 			return classifiedPaths[c.Path]
 		})
-		children = s.visibleFolders(children, compare)
+		children = m.visible(children)
 		showParent := !searching || matches(g)
 		if !showParent && len(children) == 0 {
 			return
 		}
 		// An expanded folder passes its children unfiltered, so a parent listed for its matches is taken back
 		// when none of them is listed.
-		lead := !showParent && searchParents
+		lead := !showParent && m.searchParents
 		start := len(rows)
 		if showParent || lead {
 			rows = append(rows, folderRow{group: g, depth: depth, parentName: parentName, collapsePath: collapsePath})
@@ -186,7 +214,7 @@ func (s *Shell) folderRows() []folderRow {
 	}
 
 	if classification == nil {
-		for _, g := range s.visibleFolders(m.characters, compare) {
+		for _, g := range m.visible(m.characters) {
 			visit(g, 0, "", "")
 		}
 		return rows
@@ -218,7 +246,7 @@ func (s *Shell) folderRows() []folderRow {
 	}
 	sections = append(sections, unassigned)
 	for _, sec := range sections {
-		visible := s.visibleFolders(sec.groups, compare)
+		visible := m.visible(sec.groups)
 		if sec == unassigned && len(visible) == 0 {
 			continue
 		}
@@ -359,28 +387,47 @@ func (s *Shell) resizeModSidebar(e fairy.DragEvent) {
 }
 
 func (s *Shell) folderToolbar() *fairy.El {
-	m := &s.mods
-	search := kit.TextField(m.sidebarSearch, s.setFolderSearch, kit.Icon(lucide.Search),
-		kit.InputKey("mod.folder-search"), kit.Placeholder(T("g.search")), kit.Label(T("g.search"))).Grow(1).MinW(0)
-	return fairy.Row(search, s.folderMenu()).H(48).Shrink(0).PadXY(8, 0).Gap(4).Align(fairy.Center)
+	return folderToolbarEl("mod.folder-search", s.mods.sidebarSearch, s.setFolderSearch, s.folderMenu())
+}
+
+// folderToolbarEl is the sidebar's search input under key, followed by its menu.
+func folderToolbarEl(key, value string, onChange func(string), menu *fairy.El) *fairy.El {
+	search := kit.TextField(value, onChange, kit.Icon(lucide.Search),
+		kit.InputKey(key), kit.Placeholder(T("g.search")), kit.Label(T("g.search"))).Grow(1).MinW(0)
+	return fairy.Row(search, menu).H(48).Shrink(0).PadXY(8, 0).Gap(4).Align(fairy.Center)
 }
 
 // setFolderSearch filters the folders. When a pause in typing leaves one folder matching, it is selected.
 func (s *Shell) setFolderSearch(value string) {
 	m := &s.mods
 	m.sidebarSearch = value
+	if strings.TrimSpace(value) == "" {
+		return
+	}
+	s.markDownloadPick()
+	selectSingleMatch(value, func() string { return m.sidebarSearch }, s.folderRows,
+		func(g mod.FolderGroup) { s.selectGroup(&g) })
+}
+
+// selectSingleMatch waits for a pause in typing value and then picks the only folder of rows whose name contains
+// it, while current still returns value.
+func selectSingleMatch(
+	value string,
+	current func() string,
+	rows func() []folderRow,
+	pick func(mod.FolderGroup),
+) {
 	query := strings.ToLower(strings.TrimSpace(value))
 	if query == "" {
 		return
 	}
-	s.markDownloadPick()
 	time.AfterFunc(300*time.Millisecond, func() {
 		fairy.Go(func() {
-			if m.sidebarSearch != value {
+			if current() != value {
 				return
 			}
 			var match *mod.FolderGroup
-			for _, row := range s.folderRows() {
+			for _, row := range rows() {
 				if row.section || !strings.Contains(strings.ToLower(row.group.Name), query) {
 					continue
 				}
@@ -391,7 +438,7 @@ func (s *Shell) setFolderSearch(value string) {
 				match = &group
 			}
 			if match != nil {
-				s.selectGroup(match)
+				pick(*match)
 			}
 		})
 	})
@@ -401,28 +448,11 @@ func (s *Shell) folderMenu() *fairy.El {
 	m := &s.mods
 	game := s.gameConfig()
 	searchParents, stickyParents := s.folderSearchParents(), s.folderStickyParents()
-	sortItem := func(key, label string) kit.MenuItem {
-		return kit.MenuItem{
-			Label:   label,
-			Radio:   true,
-			Checked: m.folderSort == key,
-			OnClick: func() { m.folderSort = key },
-		}
-	}
-	classificationItems := []kit.MenuItem{{
-		Label: T("page.mod.character-sidebar.classification.none"), Radio: true,
-		Checked: s.activeClassification() == nil, OnClick: func() { s.setActiveClassification(nil) },
-	}}
-	for _, c := range m.classifications {
-		id := c.ID
-		classificationItems = append(classificationItems, kit.MenuItem{
-			Label: c.Name, Radio: true, Checked: c.Active, OnClick: func() { s.setActiveClassification(&id) },
+	classificationItems := append(classificationMenuItems(m.classifications, s.setActiveClassification),
+		kit.MenuItem{Separator: true}, kit.MenuItem{
+			Label: T("page.mod.character-sidebar.classification.manage"), Icon: lucide.Settings2,
+			Disabled: m.gameID == "", OnClick: s.openClassificationEditor,
 		})
-	}
-	classificationItems = append(classificationItems, kit.MenuItem{Separator: true}, kit.MenuItem{
-		Label: T("page.mod.character-sidebar.classification.manage"), Icon: lucide.Settings2,
-		Disabled: m.gameID == "", OnClick: s.openClassificationEditor,
-	})
 	items := []kit.MenuItem{
 		{
 			Label: T("page.mod.character-sidebar.create-folder"), Icon: lucide.FolderPlus, Disabled: game == nil,
@@ -433,36 +463,13 @@ func (s *Shell) folderMenu() *fairy.El {
 			},
 		},
 		{Separator: true},
-		{
-			Label:        T("page.mod.character-sidebar.sort.label"),
-			Icon:         lucide.ArrowUpDown,
-			SubmenuWidth: 192,
-			Submenu: []kit.MenuItem{
-				{Label: T("page.mod.character-sidebar.sort.field"), Heading: true},
-				sortItem("name", T("page.mod.character-sidebar.sort.name")),
-				sortItem("mod-count", T("page.mod.character-sidebar.sort.mod-count")),
-				sortItem("enabled-mod-count", T("page.mod.character-sidebar.sort.enabled-mod-count")),
-				{Separator: true},
-				{Label: T("page.mod.character-sidebar.sort.direction"), Heading: true},
-				{
-					Label: T("page.mod.character-sidebar.sort.ascending"), Icon: lucide.ArrowUp, Radio: true,
-					Checked: !m.folderDesc, OnClick: func() { m.folderDesc = false },
-				},
-				{
-					Label: T("page.mod.character-sidebar.sort.descending"), Icon: lucide.ArrowDown, Radio: true,
-					Checked: m.folderDesc, OnClick: func() { m.folderDesc = true },
-				},
-			},
-		},
+		folderSortItem(&m.folderSort, &m.folderDesc),
 		{
 			Label: T("page.mod.character-sidebar.classification.label"), Icon: lucide.Tags, SubmenuWidth: 192,
 			Submenu: classificationItems,
 		},
 		{Separator: true},
-		{
-			Label: T("page.mod.character-sidebar.hide-empty-folders"), Icon: lucide.FolderX, Checked: m.hideEmpty,
-			OnClick: func() { m.hideEmpty = !m.hideEmpty },
-		},
+		folderHideEmptyItem(&m.hideEmpty),
 		{
 			Label:   T("page.mod.character-sidebar.search-parent-folders"),
 			Icon:    lucide.FolderTree,
@@ -476,11 +483,63 @@ func (s *Shell) folderMenu() *fairy.El {
 			Disabled: s.folderGridLayout(),
 			OnClick:  func() { s.setSetting(setting.KeyModSidebarStickyParents, !stickyParents) },
 		},
-		s.folderLayoutItem(),
+		s.folderLayoutItem(&s.toasts),
 	}
 	label := T("page.mod.character-sidebar.more-options")
 	return kit.DropdownMenu("mod.folder-menu", kit.IconButton(lucide.Ellipsis, nil, kit.Tooltip(label)).
 		Label(label), items, kit.Width(224), kit.AlignEnd)
+}
+
+// folderSortItem is the sidebar menu's sort submenu over a sort field and direction.
+func folderSortItem(sort *string, desc *bool) kit.MenuItem {
+	sortItem := func(key, label string) kit.MenuItem {
+		return kit.MenuItem{Label: label, Radio: true, Checked: *sort == key, OnClick: func() { *sort = key }}
+	}
+	return kit.MenuItem{
+		Label:        T("page.mod.character-sidebar.sort.label"),
+		Icon:         lucide.ArrowUpDown,
+		SubmenuWidth: 192,
+		Submenu: []kit.MenuItem{
+			{Label: T("page.mod.character-sidebar.sort.field"), Heading: true},
+			sortItem("name", T("page.mod.character-sidebar.sort.name")),
+			sortItem("mod-count", T("page.mod.character-sidebar.sort.mod-count")),
+			sortItem("enabled-mod-count", T("page.mod.character-sidebar.sort.enabled-mod-count")),
+			{Separator: true},
+			{Label: T("page.mod.character-sidebar.sort.direction"), Heading: true},
+			{
+				Label: T("page.mod.character-sidebar.sort.ascending"), Icon: lucide.ArrowUp, Radio: true,
+				Checked: !*desc, OnClick: func() { *desc = false },
+			},
+			{
+				Label: T("page.mod.character-sidebar.sort.descending"), Icon: lucide.ArrowDown, Radio: true,
+				Checked: *desc, OnClick: func() { *desc = true },
+			},
+		},
+	}
+}
+
+func folderHideEmptyItem(hide *bool) kit.MenuItem {
+	return kit.MenuItem{
+		Label: T("page.mod.character-sidebar.hide-empty-folders"), Icon: lucide.FolderX, Checked: *hide,
+		OnClick: func() { *hide = !*hide },
+	}
+}
+
+// classificationMenuItems lists the classifications to group the sidebar by, and none; set receives the chosen
+// ID, or nil for none.
+func classificationMenuItems(classifications []mod.Classification, set func(id *string)) []kit.MenuItem {
+	active := slices.ContainsFunc(classifications, func(c mod.Classification) bool { return c.Active })
+	items := []kit.MenuItem{{
+		Label: T("page.mod.character-sidebar.classification.none"), Radio: true,
+		Checked: !active, OnClick: func() { set(nil) },
+	}}
+	for _, c := range classifications {
+		id := c.ID
+		items = append(items, kit.MenuItem{
+			Label: c.Name, Radio: true, Checked: c.Active, OnClick: func() { set(&id) },
+		})
+	}
+	return items
 }
 
 func (s *Shell) setActiveClassification(id *string) {
@@ -500,6 +559,10 @@ func (s *Shell) setActiveClassification(id *string) {
 }
 
 func (s *Shell) showClassificationError(err error) {
+	s.toasts.Show(kit.ToastError, classificationErrorText(err), "")
+}
+
+func classificationErrorText(err error) string {
 	code := "failed"
 	for _, candidate := range []string{
 		"INVALID_CLASSIFICATION_NAME", "CLASSIFICATION_NAME_EXISTS", "CLASSIFICATION_GROUP_NAME_EXISTS",
@@ -510,39 +573,81 @@ func (s *Shell) showClassificationError(err error) {
 			break
 		}
 	}
-	s.toasts.Show(kit.ToastError, T("page.mod.hooks.use-mod-mutations.classification."+code), "")
+	return T("page.mod.hooks.use-mod-mutations.classification." + code)
 }
 
 func (s *Shell) folderRowView(row folderRow) *fairy.El {
-	t := kit.T()
 	m := &s.mods
 	if row.section {
-		name := row.name
-		if row.unassigned {
-			name = T("page.mod.character-sidebar.classification.unassigned")
-		}
-		chevron := lucide.ChevronDown
-		if row.shut {
-			chevron = lucide.ChevronRight
-		}
 		key := row.key
-		return fairy.Row(
-			fairy.Icon(chevron).Size(16, 16),
-			fairy.Text(name).Ellipsis().Grow(1).MinW(0),
-			fairy.Text(itoa(row.count)),
-		).H(folderSectionHeight).WFull().PadXY(8, 0).Gap(4).Align(fairy.Center).FontSize(12).SemiBold().
-			Color(t.MutedForeground).HoverColor(t.Foreground).Cursor(fairy.CursorPointer).Expanded(!row.shut).
-			OnClick(func() { m.collapsed[key] = !m.collapsed[key] })
+		return folderSectionEl(row, func() { m.collapsed[key] = !m.collapsed[key] })
 	}
-
 	g := row.group
-	selected := m.group != nil && m.group.Path == g.Path
+	item := s.folderRowEl(row, s.folderItem(row))
+	return kit.ContextMenu("mod.folder:"+g.Path, item, func() []kit.MenuItem { return s.folderMenuItems(g) },
+		kit.Width(224))
+}
+
+// folderItem is how a folder line of the sidebar looks and acts, apart from its row.
+type folderItem struct {
+	selected, expanded bool
+	preview            *string
+	previewVersion     any
+	onClick            func()
+	// expand, when set, adds a button that opens or closes the folder to the row.
+	expand func()
+	// decorate adds the mod screen's file drop to the line before it is indented.
+	decorate func(item *fairy.El)
+}
+
+// folderItem gives a folder of the mod screen its selection, preview, click and file drop.
+func (s *Shell) folderItem(row folderRow) folderItem {
+	t := kit.T()
+	m := &s.mods
+	g := row.group
+	return folderItem{
+		selected: m.group != nil && m.group.Path == g.Path, expanded: m.expanded[g.Path],
+		preview: g.Preview, previewVersion: m.previewVersion,
+		onClick: func() { s.clickFolder(row) },
+		decorate: func(item *fairy.El) {
+			item.OnFileDrop(func(drop fairy.FileDrop) { s.dropFolderPreview(g, drop.Paths) }).
+				DropFill(t.Accent.Alpha(0.12)).DropBorder(t.Accent)
+			if m.dropTarget == row.rowKey() {
+				item.Child(folderDropHint(g.Name))
+			}
+		},
+	}
+}
+
+// folderSectionEl is the header of a classification section, which toggle opens or shuts.
+func folderSectionEl(row folderRow, toggle func()) *fairy.El {
+	t := kit.T()
+	name := row.name
+	if row.unassigned {
+		name = T("page.mod.character-sidebar.classification.unassigned")
+	}
+	chevron := lucide.ChevronDown
+	if row.shut {
+		chevron = lucide.ChevronRight
+	}
+	return fairy.Row(
+		fairy.Icon(chevron).Size(16, 16),
+		fairy.Text(name).Ellipsis().Grow(1).MinW(0),
+		fairy.Text(itoa(row.count)),
+	).H(folderSectionHeight).WFull().PadXY(8, 0).Gap(4).Align(fairy.Center).FontSize(12).SemiBold().
+		Color(t.MutedForeground).HoverColor(t.Foreground).Cursor(fairy.CursorPointer).Expanded(!row.shut).
+		OnClick(toggle)
+}
+
+func (s *Shell) folderRowEl(row folderRow, it folderItem) *fairy.El {
+	t := kit.T()
+	g := row.group
 	disabled := !g.IsEnabled
 	ink := t.Foreground
 	if disabled {
 		ink = t.MutedForeground
 	}
-	avatar := fairy.Box(s.previewThumb(g.Preview, s.mods.previewVersion, nil, 40, 20, fairy.Text("?").Bold())).
+	avatar := fairy.Box(s.previewThumb(it.preview, it.previewVersion, nil, 40, 20, fairy.Text("?").Bold())).
 		Size(40, 40).Shrink(0).Radius(20).Fill(t.Muted).Center().Clip()
 	if disabled {
 		avatar.Opacity(0.5)
@@ -561,17 +666,24 @@ func (s *Shell) folderRowView(row folderRow) *fairy.El {
 	if row.depth > 0 {
 		indent = float32(row.depth*16 + 8)
 	}
-	item := fairy.Row(avatar, name, count).Key(row.rowKey()).H(folderRowHeight).WFull().
-		PadEdges(8, 16, 8, indent).Gap(12).Align(fairy.Center).HoverFill(hoverFill(t)).Animate(motion.Fast).
-		Cursor(fairy.CursorPointer).Selected(selected).Expanded(m.expanded[g.Path]).Label(g.Name).
-		OnClick(func() { s.clickFolder(row) }).
-		OnFileDrop(func(drop fairy.FileDrop) { s.dropFolderPreview(g, drop.Paths) }).
-		DropFill(t.Accent.Alpha(0.12)).DropBorder(t.Accent)
-	if selected {
-		item.Fill(t.Muted)
+	item := fairy.Row(avatar, name, count)
+	if it.expand != nil {
+		icon := lucide.ChevronRight
+		if it.expanded {
+			icon = lucide.ChevronDown
+		}
+		item = fairy.Row(kit.IconButton(icon, it.expand, kit.Ghost, kit.XS).Label(g.Name).Checked(it.expanded),
+			avatar, name, count)
 	}
-	if m.dropTarget == row.rowKey() {
-		item.Child(folderDropHint(g.Name))
+	item.Key(row.rowKey()).H(folderRowHeight).WFull().
+		PadEdges(8, 16, 8, indent).Gap(12).Align(fairy.Center).HoverFill(hoverFill(t)).Animate(motion.Fast).
+		Cursor(fairy.CursorPointer).Selected(it.selected).Expanded(it.expanded).Label(g.Name).
+		OnClick(it.onClick)
+	if it.decorate != nil {
+		it.decorate(item)
+	}
+	if it.selected {
+		item.Fill(t.Muted)
 	}
 	if row.depth > 0 {
 		item = fairy.Box(
@@ -585,8 +697,7 @@ func (s *Shell) folderRowView(row folderRow) *fairy.El {
 			item,
 		).WFull()
 	}
-	return kit.ContextMenu("mod.folder:"+g.Path, item, func() []kit.MenuItem { return s.folderMenuItems(g) },
-		kit.Width(224))
+	return item
 }
 
 // clickFolder follows the React sidebar: Alt toggles the row's parent open, a click on an open folder closes

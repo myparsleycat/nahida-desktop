@@ -219,6 +219,14 @@ func (m *Manager) sessionConnection(id SessionID) *Conn {
 	return nil
 }
 
+func (m *Manager) Send(ctx context.Context, pid uint32, msg Message) error {
+	conn := m.connected(pid)
+	if conn == nil {
+		return ErrNotConnected
+	}
+	return conn.Send(ctx, msg)
+}
+
 func (m *Manager) connected(pid uint32) *Conn {
 	m.mu.Lock()
 	defer m.mu.Unlock()

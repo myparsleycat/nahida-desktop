@@ -112,6 +112,13 @@ func Run(icon []byte) (runErr error) {
 	}, font)
 	rt.wallpaper.shell = shell
 	rt.modelViewers = newModelViewerWindows(shell, icon, font, rt.setting, rt.log, rt.modelViewerClosed)
+	// Registered after the shutdown defer, so it stops following games before the settings store closes.
+	overlayCtx, stopOverlay := context.WithCancel(context.Background())
+	defer stopOverlay()
+	newGameOverlay(gameOverlayOptions{
+		Shell: shell, Settings: rt.setting, Links: rt.gameLink, Input: rt.input, Log: rt.log,
+		Font: font, Ready: rt.startup.waitLibrary, OpenApp: func() { rt.window.Focus() },
+	}).Start(overlayCtx, events)
 	startElevatedHelper := sync.OnceFunc(rt.startElevatedHelperIfEnabled)
 	rt.window.Configure(rt.setting, rt.log, icon, shell, font, startElevatedHelper, rt.mainWindowClosed)
 	rt.configureGameBananaLogin(icon, font, shell.Dark)
@@ -146,6 +153,7 @@ func Run(icon []byte) (runErr error) {
 
 	// Windows may end the process as soon as the session-end hook returns, before Main returns.
 	fairy.OnSessionEnd(func() {
+		stopOverlay()
 		rt.window.SaveBounds()
 		rt.wallpaper.Close()
 		_ = shutdown()

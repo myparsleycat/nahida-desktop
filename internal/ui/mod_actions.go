@@ -105,23 +105,7 @@ func (s *Shell) confirmEnable(info mod.ModInfo, enable func()) {
 			enable()
 			return
 		}
-		s.Confirm(Confirmation{
-			Title:        T("page.mod.dialog.missing-dependencies.title"),
-			Description:  T("page.mod.dialog.missing-dependencies.description", "name", scanned.Name),
-			ConfirmLabel: T("page.mod.dialog.missing-dependencies.confirm"),
-			Body: func() *fairy.El {
-				badges := fairy.Row().Wrap().Gap(6)
-				for _, name := range missing {
-					badges.Child(kit.Badge(name, kit.Destructive, kit.Icon(lucide.Package)))
-				}
-				return badges
-			},
-			OnResult: func(confirmed bool) {
-				if confirmed {
-					enable()
-				}
-			},
-		})
+		s.Confirm(missingDependenciesConfirmation(scanned.Name, missing, enable))
 	}
 	find := func(group *mod.FolderGroup) mod.ModInfo {
 		if group != nil {
@@ -155,6 +139,27 @@ func (s *Shell) confirmEnable(info mod.ModInfo, enable func()) {
 			check(find(&group))
 		})
 	})
+}
+
+// missingDependenciesConfirmation asks before enabling a mod whose dependencies are not installed.
+func missingDependenciesConfirmation(name string, missing []string, enable func()) Confirmation {
+	return Confirmation{
+		Title:        T("page.mod.dialog.missing-dependencies.title"),
+		Description:  T("page.mod.dialog.missing-dependencies.description", "name", name),
+		ConfirmLabel: T("page.mod.dialog.missing-dependencies.confirm"),
+		Body: func() *fairy.El {
+			badges := fairy.Row().Wrap().Gap(6)
+			for _, name := range missing {
+				badges.Child(kit.Badge(name, kit.Destructive, kit.Icon(lucide.Package)))
+			}
+			return badges
+		},
+		OnResult: func(confirmed bool) {
+			if confirmed {
+				enable()
+			}
+		},
+	}
 }
 
 // runToggle renames the mod folder. A second request for the same mod would target a path that no longer
@@ -213,11 +218,18 @@ func (s *Shell) runToggle(info mod.ModInfo, groupPath string, exclusive bool) {
 }
 
 func (s *Shell) showModToggleError(err error) {
-	s.showFolderError(err, "page.mod.hooks.use-mod-mutations.toggle-mutation.")
+	showFolderError(&s.toasts, err, "page.mod.hooks.use-mod-mutations.toggle-mutation.")
+}
+
+// expectedFolderError reports whether showFolderError names the cause of err, which then needs no log entry.
+func expectedFolderError(err error) bool {
+	text := err.Error()
+	return strings.Contains(text, "ALREADY_EXISTS") || strings.Contains(text, "MOD_FOLDER_LOCKED") ||
+		strings.Contains(text, "MOD_DOWNLOAD_IN_PROGRESS")
 }
 
 // showFolderError maps the errors of a folder rename to the messages under prefix.
-func (s *Shell) showFolderError(err error, prefix string) {
+func showFolderError(toasts *kit.Toaster, err error, prefix string) {
 	text := err.Error()
 	switch {
 	case strings.Contains(text, "ALREADY_EXISTS"):
@@ -225,22 +237,22 @@ func (s *Shell) showFolderError(err error, prefix string) {
 		if name == "" {
 			name = T("g.unknown")
 		}
-		s.toasts.Show(kit.ToastError, T(prefix+"0", "name", name), "")
+		toasts.Show(kit.ToastError, T(prefix+"0", "name", name), "")
 	case strings.Contains(text, "MOD_FOLDER_LOCKED"):
-		s.toasts.Show(kit.ToastWarning, lockedFolderMessage(text, prefix),
+		toasts.Show(kit.ToastWarning, lockedFolderMessage(text, prefix),
 			T("page.mod.hooks.use-mod-mutations.locked-retry"))
 	case strings.Contains(text, "MOD_DOWNLOAD_IN_PROGRESS"):
-		s.toasts.Show(kit.ToastWarning, T("page.mod.download_action_blocked"), "")
+		toasts.Show(kit.ToastWarning, T("page.mod.download_action_blocked"), "")
 	case errors.Is(err, os.ErrPermission):
-		s.toasts.Show(kit.ToastError, T("page.mod.hooks.use-mod-mutations.access-denied"),
+		toasts.Show(kit.ToastError, T("page.mod.hooks.use-mod-mutations.access-denied"),
 			T("page.mod.hooks.use-mod-mutations.access-denied-detail"))
 	case prefix == "page.mod.hooks.use-mod-mutations.rename-mutation." &&
 		(strings.Contains(text, "INVALID_WINDOWS_FILENAME") || strings.Contains(text, "INVALID_MOD_NAME")):
-		s.toasts.Show(kit.ToastError, T(prefix+"2"), "")
+		toasts.Show(kit.ToastError, T(prefix+"2"), "")
 	case prefix == "page.mod.hooks.use-mod-mutations.rename-mutation.":
-		s.toasts.Show(kit.ToastError, T(prefix+"3"), "")
+		toasts.Show(kit.ToastError, T(prefix+"3"), "")
 	default:
-		s.toasts.Show(kit.ToastError, T(prefix+"2"), "")
+		toasts.Show(kit.ToastError, T(prefix+"2"), "")
 	}
 }
 
@@ -631,7 +643,7 @@ func (s *Shell) renameDialog(cx *fairy.Cx) {
 			fairy.Go(func() {
 				d.busy = false
 				if err != nil {
-					s.showFolderError(err, "page.mod.hooks.use-mod-mutations.rename-mutation.")
+					showFolderError(&s.toasts, err, "page.mod.hooks.use-mod-mutations.rename-mutation.")
 					return
 				}
 				m.renameDraft = nil

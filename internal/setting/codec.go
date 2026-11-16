@@ -17,11 +17,19 @@ const (
 	defaultLogLevel     = "warn"
 	defaultLanguage     = "en"
 	defaultToggleHotkey = "ctrl H"
-	defaultToneMapping  = "neutral"
-	defaultEnvironment  = "studio"
-	defaultExposure     = 0.7
-	exposureMin         = 0.0
-	exposureMax         = 4.0
+	// defaultGameOverlayHotkey is in the chord notation of fairy/keyboard.ParseChord.
+	defaultGameOverlayHotkey = "Ctrl+Shift+F12"
+	// The overlay panel's position is the share of the free space left of and above it, in thousandths, so it
+	// keeps its place across game resolutions; its size is in DIPs, 0 for the default size.
+	gameOverlayPanelPlaceDefault = 500
+	gameOverlayPanelPlaceMax     = 1000
+	gameOverlayPanelSizeMax      = 8192
+	defaultGameOverlayModView    = "grid"
+	defaultToneMapping           = "neutral"
+	defaultEnvironment           = "studio"
+	defaultExposure              = 0.7
+	exposureMin                  = 0.0
+	exposureMax                  = 4.0
 
 	transferDownloadConcurrencyDefault = 32
 	transferDownloadConcurrencyMin     = 16
@@ -79,6 +87,7 @@ var (
 	archiveExtractPathModes   = []string{"flatten_single_root", "keep_archive_root", "ask_every_time"}
 	modGridLayoutModes        = []string{"responsive", "fixed_card_width", "fixed_column_count"}
 	sidebarLayoutModes        = []string{"row", "grid"}
+	gameOverlayModViews       = []string{"grid", "list"}
 	disabledPrefixStyles      = []string{"space", "underscore"}
 	modCompressionMethods     = []string{"zstd", "xpress4k"}
 	togglePresetStores        = []string{TogglePresetStoreMetadata, TogglePresetStoreDatabase}

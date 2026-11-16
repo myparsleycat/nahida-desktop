@@ -51,6 +51,12 @@ func (t *Tools) ApplyModelViewerToggleStateToGame(
 	return t.persist.ApplyStateToGame(ctx, iniPath, state, persistentOnly)
 }
 
+// ReadModToggleStateFromGame reads the global variables of one mod INI from the first running game that loads
+// it, keyed by the lowercase declared name without `$`.
+func (t *Tools) ReadModToggleStateFromGame(ctx context.Context, iniPath string) (map[string]float32, bool, error) {
+	return t.persist.ReadStateFromGame(ctx, iniPath)
+}
+
 // ModelViewerGameLinked reports whether a running game that loads the mod at path accepts toggle changes.
 func (t *Tools) ModelViewerGameLinked(path string) bool {
 	return t.persist.GameLinked(path)

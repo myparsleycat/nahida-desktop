@@ -289,3 +289,33 @@ func TestApplyStateToGameUsesTheNamesTheGameDeclares(t *testing.T) {
 		})
 	}
 }
+
+// The overlay shows these values by declared name, so the names the game answers with must map back to the
+// declarations, persist or not, and a variable the game lacks must not read as 0.
+func TestReadStateFromGameMapsGameNamesToDeclarations(t *testing.T) {
+	importer := t.TempDir()
+	path := filepath.Join(importer, "Mods", "Foo", "foo.ini")
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(
+		path,
+		[]byte("[Constants]\nglobal persist $Outfit = 0\nglobal $Hair = 0\nglobal $absent = 0\n"),
+		0o600,
+	); err != nil {
+		t.Fatal(err)
+	}
+	link := &fakeGameLink{
+		states:  []gamelink.State{linkedGame(20, "GIMI", importer)},
+		values:  map[string]float32{`$\mods\foo\foo.ini\outfit`: 2, `$\mods\foo\foo.ini\hair`: 1},
+		missing: map[string]bool{`$\mods\foo\foo.ini\absent`: true},
+	}
+
+	values, linked, err := NewWithOptions(Options{Link: link}).ReadStateFromGame(t.Context(), path)
+	if err != nil || !linked {
+		t.Fatalf("ReadStateFromGame linked %v, error %v", linked, err)
+	}
+	if want := map[string]float32{"outfit": 2, "hair": 1}; !reflect.DeepEqual(values, want) {
+		t.Fatalf("values = %v, want %v", values, want)
+	}
+}

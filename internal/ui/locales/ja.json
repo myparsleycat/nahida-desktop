@@ -3099,6 +3099,16 @@
           "moveTransferPageWhenStartTransferDescription": "ファイル転送が始まると自動的に転送ページへ移動します。",
           "powerSaveBlockInTransfer": "スリープを防止",
           "powerSaveBlockInTransferDescription": "転送または同期中はシステムがスリープ状態になるのを防ぎます。"
+        },
+        "gameOverlay": {
+          "title": "ゲーム内オーバーレイ",
+          "enabled": "オーバーレイを使用",
+          "enabledDescription": "内蔵ランチャーからNahida 3DMigotoビルドで起動したDirect3D 11のゲームでのみ動作します。",
+          "hotkey": "オーバーレイパネルのショートカット",
+          "reloadOnClose": "パネルを閉じるときにModを再読み込み",
+          "reloadOnCloseDescription": "Modを変更した場合、パネルを閉じるときにゲームにF10を送信します。",
+          "notices": "ゲーム内通知",
+          "noticesDescription": "再読み込みとダウンロードの通知をゲーム画面に表示します。"
         }
       },
       "mod": {
@@ -4243,5 +4253,67 @@
     "setting_load_failed": "設定を読み込めませんでした。",
     "settings_sections": "セクション",
     "edit": "編集"
+  },
+  "gameOverlay": {
+    "title": "ゲーム内オーバーレイ",
+    "shortcutTaken": "オーバーレイパネルのショートカット ({{chord}}) は既に使用されています。",
+    "panel": {
+      "move": "パネルを移動",
+      "resize": "パネルのサイズを変更"
+    },
+    "tabs": {
+      "mods": "Mod",
+      "presets": "プリセット"
+    },
+    "game": {
+      "waiting": "ゲームウィンドウを待機中",
+      "unregistered": "このゲームは登録されていません",
+      "unregisteredDescription": "Nahida Desktopでこのゲームを追加してください。",
+      "openApp": "Nahida Desktopを開く"
+    },
+    "link": {
+      "linked": "接続済み",
+      "connecting": "接続中",
+      "notLinked": "未接続",
+      "unsupported": "非対応"
+    },
+    "reload": {
+      "pending": "閉じるときに適用",
+      "pendingManual": "F10で適用"
+    },
+    "characters": {
+      "empty": "Modフォルダーがありません"
+    },
+    "mods": {
+      "search": "Modを検索",
+      "empty": "このフォルダーにModはありません",
+      "noMatch": "一致するModはありません",
+      "selectFolder": "フォルダーを選択してください",
+      "toggles": "トグル"
+    },
+    "toggles": {
+      "back": "戻る",
+      "none": "このModにはトグルがありません。",
+      "notLinked": "Nahida 3DMigotoビルドが必要です。",
+      "connecting": "ゲームに接続しています。",
+      "unsupported": "この3DMigotoビルドはトグルの変更に対応していません。",
+      "disabled": "Modを有効にして再読み込みしてください。",
+      "notLoaded": "ゲームに読み込まれていません。Modを再読み込みしてください。",
+      "presets": "トグルプリセット",
+      "applyFailed": "トグルの変更に失敗しました",
+      "readFailed": "トグル値の読み込みに失敗しました"
+    },
+    "presets": {
+      "empty": "プリセットはありません",
+      "legacy": "旧形式"
+    },
+    "notice": {
+      "reloaded": "Modを再読み込みしました",
+      "reloadSent": "F10を送信しました",
+      "reloadUnconfirmed": "再読み込みを確認できませんでした。ゲームでF10を押してください。",
+      "reloadManual": "変更を適用するには、ゲームでF10を押してください。",
+      "reloadElevated": "変更を適用するには、ゲームでF10を押してください。自動で再読み込みするには昇格ヘルパーが必要です。",
+      "downloaded": "{{name}}のダウンロードが完了しました"
+    }
   }
 }

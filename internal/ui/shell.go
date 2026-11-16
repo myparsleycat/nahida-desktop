@@ -88,10 +88,11 @@ type Shell struct {
 	pageErrorDetails bool
 
 	toasts kit.Toaster
+	// gameOverlayShortcut checks a recorded overlay shortcut before it is saved; nil saves it unchecked.
+	gameOverlayShortcut func(keyboard.Chord) error
 	// progress holds the loading toasts that progress events update in place, by the event's subject.
 	progress    map[string]kit.ToastID
-	confirms    []Confirmation
-	confirmSeq  int
+	confirms    confirmQueue
 	themeChoice string
 	dark        bool
 	blur        bool // the backdrop blur setting

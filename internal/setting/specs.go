@@ -213,6 +213,36 @@ func buildSpecs() map[string]spec {
 		},
 		KeyGeneralBackdropBlur: boolSpec(definitionsByKey[KeyGeneralBackdropBlur], true),
 		KeyGeneralUIScale:      uiScale,
+		KeyGeneralGameOverlay:  boolSpec(definitionsByKey[KeyGeneralGameOverlay], false),
+		// An empty hotkey is a cleared shortcut, so only a value never stored takes the default.
+		KeyGeneralGameOverlayHotkey: {
+			def:        definitionsByKey[KeyGeneralGameOverlayHotkey],
+			getDefault: func(*Setting) any { return defaultGameOverlayHotkey },
+			fromStored: func(_ *Setting, value *string) any {
+				if value == nil {
+					return defaultGameOverlayHotkey
+				}
+				return strings.TrimSpace(*value)
+			},
+			normalize: func(_ *Setting, value any) any { return strings.TrimSpace(asString(value)) },
+		},
+		KeyGeneralGameOverlayReloadOnClose: boolSpec(definitionsByKey[KeyGeneralGameOverlayReloadOnClose], true),
+		KeyGeneralGameOverlayNotices:       boolSpec(definitionsByKey[KeyGeneralGameOverlayNotices], true),
+		KeyGeneralGameOverlayPanelX: clampedIntSpec(
+			definitionsByKey[KeyGeneralGameOverlayPanelX], gameOverlayPanelPlaceDefault, 0, gameOverlayPanelPlaceMax,
+		),
+		KeyGeneralGameOverlayPanelY: clampedIntSpec(
+			definitionsByKey[KeyGeneralGameOverlayPanelY], gameOverlayPanelPlaceDefault, 0, gameOverlayPanelPlaceMax,
+		),
+		KeyGeneralGameOverlayPanelWidth: clampedIntSpec(
+			definitionsByKey[KeyGeneralGameOverlayPanelWidth], 0, 0, gameOverlayPanelSizeMax,
+		),
+		KeyGeneralGameOverlayPanelHeight: clampedIntSpec(
+			definitionsByKey[KeyGeneralGameOverlayPanelHeight], 0, 0, gameOverlayPanelSizeMax,
+		),
+		KeyGeneralGameOverlayModView: enumSpec(
+			definitionsByKey[KeyGeneralGameOverlayModView], defaultGameOverlayModView, gameOverlayModViews,
+		),
 
 		KeyModArchiveExtractPathMode: enumSpec(
 			definitionsByKey[KeyModArchiveExtractPathMode],

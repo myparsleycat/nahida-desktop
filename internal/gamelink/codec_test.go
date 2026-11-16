@@ -85,6 +85,9 @@ func readVector(t *testing.T, path string) (uint32, Message) {
 		"GetVars": &GetVars{}, "VarsReply": &VarsReply{}, "SetVars": &SetVars{}, "VarsApplied": &VarsApplied{},
 		"Event": &Event{}, "GetToggleLocks": &GetToggleLocks{}, "ToggleLocks": &ToggleLocks{},
 		"SetToggleLock": &SetToggleLock{}, "ToggleLockApplied": &ToggleLockApplied{},
+		"OverlaySurface": &OverlaySurface{}, "OverlaySetTexture": &OverlaySetTexture{},
+		"OverlayTextureSet": &OverlayTextureSet{}, "OverlayFrame": &OverlayFrame{}, "OverlayCapture": &OverlayCapture{},
+		"OverlayCaptured": &OverlayCaptured{}, "OverlayInput": &OverlayInput{},
 	}
 	target, ok := targets[vector.Type]
 	if !ok {

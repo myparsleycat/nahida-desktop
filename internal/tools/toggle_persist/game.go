@@ -92,6 +92,49 @@ func (t *Service) ApplyStateToGame(
 	return result, nil
 }
 
+// ReadStateFromGame reads the global variables the INI declares from the first running game that loads it,
+// keyed by the lowercase declared name without `$`. linked is false when no running game loads the INI
+// through the desktop channel; a variable the game does not have is left out.
+func (t *Service) ReadStateFromGame(ctx context.Context, iniPath string) (map[string]float32, bool, error) {
+	links, _ := t.gameLinks(iniPath)
+	if len(links) == 0 {
+		return nil, false, nil
+	}
+	content, _, err := readPersistINI(iniPath)
+	if err != nil {
+		return nil, true, err
+	}
+	link := links[0]
+	targets, _ := parsePersistTargets(string(content), link.namespace)
+	byKey := map[string]string{}
+	names := make([]string, 0, len(targets))
+	for _, target := range targets {
+		if _, seen := byKey[target.key]; !seen {
+			byKey[target.key] = strings.ToLower(target.varName)
+			names = append(names, target.key)
+		}
+	}
+	if len(names) == 0 {
+		return map[string]float32{}, true, nil
+	}
+
+	reply, err := t.readGameVars(ctx, link.pid, names)
+	if err != nil {
+		return nil, true, infra.AnnotateError(err, infra.Diagnostic{
+			Operation: "read-from-game",
+			Stage:     "get-vars",
+			Fields:    map[string]any{"importer": link.importer, "pid": link.pid, "iniPath": iniPath},
+		})
+	}
+	values := make(map[string]float32, len(reply.Values))
+	for _, value := range reply.Values {
+		if name, ok := byKey[strings.ToLower(value.Name)]; ok && value.Exists {
+			values[name] = value.Value
+		}
+	}
+	return values, true, nil
+}
+
 type gameLink struct {
 	importer string
 	pid      uint32

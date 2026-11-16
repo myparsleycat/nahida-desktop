@@ -1064,7 +1064,7 @@ const (
 func (s *Shell) driveDialogOpen() bool {
 	d := &s.drive
 	return d.rename != nil || d.mkdir != nil || d.conflict != nil || d.preview != nil || d.importer != nil ||
-		len(s.confirms) > 0 || len(s.paths) > 0
+		s.confirms.len() > 0 || len(s.paths) > 0
 }
 
 // driveKey handles the drive screen's keys as the React screen's window listener did.
