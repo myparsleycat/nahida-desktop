@@ -36,8 +36,9 @@ func (x *XXMI) Start(ctx context.Context) error {
 	return nil
 }
 
-// ServiceShutdown joins the watcher before the settings store is closed.
+// ServiceShutdown joins the watchers before the settings store is closed.
 func (x *XXMI) ServiceShutdown() error {
+	x.stopCloseAfterLaunch()
 	x.runningWatchMu.Lock()
 	defer x.runningWatchMu.Unlock()
 	if x.runningCancel == nil {

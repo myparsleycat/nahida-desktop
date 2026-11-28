@@ -148,6 +148,9 @@ type ImporterConfig struct {
 	// GameLaunch selects what starts the game: "Direct", "Steam", "Epic", "Nexon", "Custom", or "Manual". GameLaunches
 	// lists the values an importer accepts.
 	GameLaunch string `json:"gameLaunch"`
+	// CloseAfterLaunch names the Nexon processes a "Nexon" launch terminates once the game runs: "NGS-X",
+	// "NexonPlug", "Both", or empty for none.
+	CloseAfterLaunch string `json:"closeAfterLaunch"`
 	// GameProcessExe overrides the image name of the game process; empty resolves it from the game folder.
 	GameProcessExe                 string `json:"gameProcessExe"`
 	ConfigurePlatformLaunchOptions bool   `json:"configurePlatformLaunchOptions"`

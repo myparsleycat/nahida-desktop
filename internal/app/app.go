@@ -340,7 +340,13 @@ func (rt *runtime) quickStart(key string, first bool) {
 	}
 	if first {
 		background, err := rt.setting.GetRunInBackground(context.Background())
-		if err == nil && !background && !rt.window.hasShown() {
+		if err != nil || background || rt.window.hasShown() {
+			return
+		}
+		// Quitting cancels the watch that closes Nexon processes after the launch. The window may be opened while
+		// it runs, so whether to quit is checked again afterwards.
+		rt.xxmi.WaitCloseAfterLaunch(context.Background())
+		if !rt.window.hasShown() {
 			rt.quit()
 		}
 	}

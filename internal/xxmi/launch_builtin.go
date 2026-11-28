@@ -592,6 +592,9 @@ func (x *XXMI) launchBuiltinGameLocked(
 	if err != nil {
 		return err
 	}
+	if cfg.GameLaunch == "Nexon" {
+		x.startCloseAfterLaunch(key, cfg.CloseAfterLaunch, result.PID)
+	}
 	for _, warning := range result.Warnings {
 		warn(warning)
 	}

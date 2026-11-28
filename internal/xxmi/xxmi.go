@@ -217,6 +217,19 @@ type XXMI struct {
 	// gryphlinkFolders lists installed GRYPHLINK launcher folders from the registry and known paths; tests
 	// replace it so the host installation is not read.
 	gryphlinkFolders func() []string
+	// closeAfterCtx bounds the watches startCloseAfterLaunch runs after a launch; closeAfterMu orders their start
+	// against ServiceShutdown cancelling the context and waiting on closeAfterWG. closeAfterIdle is closed when
+	// the last of closeAfterActive watches ends, and is nil while none runs.
+	closeAfterMu     sync.Mutex
+	closeAfterCtx    context.Context
+	closeAfterCancel context.CancelFunc
+	closeAfterWG     sync.WaitGroup
+	closeAfterActive int
+	closeAfterIdle   chan struct{}
+	// listProcesses and terminateProcess reach the host processes for those watches; tests replace them so no
+	// host process is read or terminated.
+	listProcesses    func(context.Context) ([]processEntry, error)
+	terminateProcess func(processEntry) error
 }
 
 func New() *XXMI {
@@ -255,6 +268,9 @@ func NewWithOptions(opts Options) *XXMI {
 	x.runPlatformClient = startPlatformClient
 	x.openLaunchURI = openShellURI
 	x.gryphlinkFolders = installedGryphlinkFolders
+	x.closeAfterCtx, x.closeAfterCancel = context.WithCancel(context.Background())
+	x.listProcesses = snapshotProcessEntries
+	x.terminateProcess = terminateProcessEntry
 	return x
 }
 

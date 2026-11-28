@@ -54,6 +54,7 @@ func ValidateImporterSettings(key string, cfg ImporterConfig) error {
 		values      []string
 	}{
 		{"game launch", cfg.GameLaunch, GameLaunches(key)},
+		{"close after launch", cfg.CloseAfterLaunch, closeAfterLaunchTargets},
 		{"process start method", cfg.ProcessStartMethod, []string{"Native", "Shell"}},
 		{"injection method", cfg.InjectionMethod, []string{"", "Default", "Native"}},
 		{"XXMI DLL injection mode", cfg.XXMIDLLInjectMode, []string{"Hook", "Inject", "Bypass"}},

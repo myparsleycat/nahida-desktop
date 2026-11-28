@@ -576,6 +576,18 @@ func (s *Shell) importerGeneralTab(ic *importerContext) []*fairy.El {
 			xxmiAlert(lucide.ShieldAlert, false, "", T(prefix+"elevatedCommandWarning")),
 		))
 	}
+	if c.GameLaunch == "Nexon" {
+		closeItems := []kit.Item{
+			{Value: "", Label: T(prefix + "closeAfterLaunchNone")},
+			{Value: "NGS-X", Label: T(prefix + "closeAfterLaunchNGSX")},
+			{Value: "NexonPlug", Label: T(prefix + "closeAfterLaunchNexonPlug")},
+			{Value: "Both", Label: T(prefix + "closeAfterLaunchBoth")},
+		}
+		launch = append(launch, nested(selectRow("xxmi.close-after-launch", T(prefix+"closeAfterLaunch"),
+			T(prefix+"closeAfterLaunchDescription"), c.CloseAfterLaunch, closeItems, func(value string) {
+				ic.set(func(c *xxmi.ImporterConfig) { c.CloseAfterLaunch = value })
+			}).Pad(0)))
+	}
 	if c.GameLaunch == "Steam" {
 		steam := []*fairy.El{toggleRow(T(prefix+"configurePlatformLaunchOptions"),
 			T(prefix+"configurePlatformLaunchOptionsDescription"), c.ConfigurePlatformLaunchOptions, func(on bool) {
