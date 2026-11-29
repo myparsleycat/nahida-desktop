@@ -369,7 +369,7 @@ func TestLimitedImporterRejectsOtherGameLaunches(t *testing.T) {
 	if err := ValidateImporterSettings("GIMI", gimi); err == nil {
 		t.Fatal("GIMI accepted the Nexon game launch")
 	}
-	for _, launch := range []string{"Direct", "Steam", "Epic", "Custom"} {
+	for _, launch := range []string{"Steam", "Epic", "Custom"} {
 		cfg.GameLaunch = launch
 		cfg.CustomLaunch.Command = "game.exe"
 		if err := ValidateImporterSettings("APMI", cfg); err == nil {

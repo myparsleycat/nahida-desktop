@@ -144,7 +144,7 @@ var importerPackages = map[string]importerPackageSpec{
 			},
 		},
 		gameExeNames: []string{"AzurPromilia.exe", "AzurPromiliaJP.exe"},
-		gameLaunches: []string{"Manual", "Nexon"},
+		gameLaunches: []string{"Manual", "Nexon", "Direct"},
 		nexonGameID:  "2887",
 		nexonExeName: "AzurPromilia.exe",
 	},

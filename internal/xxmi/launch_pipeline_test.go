@@ -162,6 +162,21 @@ func TestAPMIManualLaunchUsesJapaneseExecutable(t *testing.T) {
 	if helper.calls != 1 || !bytes.Equal(afterRejectedLaunches, updated) {
 		t.Fatalf("rejected launch changed the INI or reached the helper, calls = %d", helper.calls)
 	}
+
+	// A direct launch starts the client chosen in the folder holding both, with the Yostar argument and no launch options.
+	service.processSnapshot = func(context.Context) (map[string]bool, error) { return nil, nil }
+	cfg.GameLaunch, cfg.GameProcessExe = "Direct", process
+	if err := service.SaveImporterConfig(ctx, "APMI", cfg); err != nil {
+		t.Fatal(err)
+	}
+	if err := service.StartGame(ctx, "APMI"); err != nil {
+		t.Fatal(err)
+	}
+	if helper.calls != 2 || helper.spec.StartMethod == "Manual" || helper.spec.ProcessName != process ||
+		!platform.SamePathFold(helper.spec.StartExe, game) ||
+		!slices.Equal(helper.spec.StartArgs, []string{"-start=azurpromilia_launcher"}) {
+		t.Fatalf("direct launch calls = %d, spec = %+v", helper.calls, helper.spec)
+	}
 }
 
 func TestLegacyLaunchPipelineWithTemporaryRuntime(t *testing.T) {
