@@ -787,6 +787,10 @@ func (x *XXMI) builtinLaunchSpec(
 	if renderer := rendererSwitch(key, cfg); renderer != "" {
 		spec.StartArgs = append([]string{renderer}, spec.StartArgs...)
 	}
+	if key == "APMI" && cfg.GameLaunch == "Direct" {
+		// The Japanese client expects the argument the Yostar launcher starts it with, whatever the launch options.
+		spec.StartArgs = append([]string{"-start=azurpromilia_launcher"}, spec.StartArgs...)
+	}
 	if usesFPSUnlocker(cfg) {
 		// The folder prepareFPSUnlocker configured, so the unlocker started is the one its config was written to.
 		if fpsUnlockerFolder == "" {

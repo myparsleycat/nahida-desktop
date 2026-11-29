@@ -554,7 +554,11 @@ func (s *Shell) importerGeneralTab(ic *importerContext) []*fairy.El {
 
 	launches := []kit.Item{}
 	for _, value := range xxmi.GameLaunches(key) {
-		launches = append(launches, kit.Item{Value: value, Label: T(prefix + "gameLaunch" + value)})
+		label := T(prefix + "gameLaunch" + value)
+		if key == "APMI" && value == "Direct" {
+			label = T(prefix + "apmiGameLaunchDirect")
+		}
+		launches = append(launches, kit.Item{Value: value, Label: label})
 	}
 	launch := []*fairy.El{selectRow("xxmi.game-launch", T(prefix+"gameLaunch"), T(prefix+"gameLaunchDescription"),
 		c.GameLaunch, launches, func(value string) { ic.set(func(c *xxmi.ImporterConfig) { c.GameLaunch = value }) })}

@@ -3309,6 +3309,7 @@
           "skipPlatformGameLauncherDescription": "Starts the game executable instead of the launcher Steam would open first.",
           "gameProcessExe": "Game process name",
           "gameProcessExeDescription": "The process to wait for and inject into. Leave it empty to detect it from the game folder.",
+          "apmiGameLaunchDirect": "Direct (Yostar)",
           "apmiGameProcessExeDescription": "The game executable APMI waits for. Leave it empty to detect the client from the game folder and Windows records.",
           "logLevel": "Log level",
           "logLevelDescription": "How much 3DMigoto writes to its log file. Info and Debug slow the game down.",

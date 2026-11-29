@@ -3263,6 +3263,7 @@
           "skipPlatformGameLauncherDescription": "Steam が最初に開くランチャーの代わりに、ゲームの実行ファイルを起動します。",
           "gameProcessExe": "ゲームのプロセス名",
           "gameProcessExeDescription": "待機して注入する対象のプロセスです。空欄の場合はゲームフォルダーから検出します。",
+          "apmiGameLaunchDirect": "直接起動 (Yostar)",
           "apmiGameProcessExeDescription": "APMI が起動を待つゲーム実行ファイルです。空欄の場合はゲームフォルダーと Windows の記録からクライアントを検出します。",
           "logLevel": "ログレベル",
           "logLevelDescription": "3DMigoto がログファイルに書き込む量です。Info と Debug はゲームの動作が重くなります。",

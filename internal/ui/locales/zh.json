@@ -3263,6 +3263,7 @@
           "skipPlatformGameLauncherDescription": "启动游戏可执行文件，而不是 Steam 首先打开的启动器。",
           "gameProcessExe": "游戏进程名称",
           "gameProcessExeDescription": "等待并注入的进程。留空时从游戏文件夹中检测。",
+          "apmiGameLaunchDirect": "直接启动 (Yostar)",
           "apmiGameProcessExeDescription": "APMI 等待启动的游戏可执行文件。留空时会根据游戏文件夹和 Windows 记录检测客户端。",
           "logLevel": "日志级别",
           "logLevelDescription": "3DMigoto 写入日志文件的详细程度。Info 和 Debug 会降低游戏性能。",
