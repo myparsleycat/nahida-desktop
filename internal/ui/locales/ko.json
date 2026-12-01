@@ -2297,9 +2297,9 @@
           "unified_growth": "변환한 메시의 정점 수가 정점이 가장 많은 프레임의 1.5배를 넘습니다."
         },
         "reason": {
-          "clock_unsupported": "프레임 변수가 지원하는 시간 수식으로 설정되지 않습니다.",
-          "clock_range_mutable": "프레임 범위가 실행 중에 바뀝니다.",
-          "clock_written_elsewhere": "프레임 변수를 다른 곳에서도 설정합니다.",
+          "clock_unsupported": "지원하는 프레임 재생 방식이 아닙니다.",
+          "clock_range_mutable": "고정된 프레임 범위 또는 재생 간격을 확인할 수 없습니다.",
+          "clock_written_elsewhere": "재생에 사용하는 변수를 다른 곳에서도 설정합니다.",
           "too_few_frames": "프레임이 두 개 미만입니다.",
           "selection_not_uniform": "프레임 분기가 리소스 이름과 정점 수 외에도 다릅니다.",
           "selection_range_mismatch": "프레임 분기가 프레임 범위를 모두 포함하지 않습니다.",

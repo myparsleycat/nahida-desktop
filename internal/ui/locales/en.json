@@ -2305,9 +2305,9 @@
           "unified_growth": "The converted mesh has more than 1.5 times the vertices of the largest frame."
         },
         "reason": {
-          "clock_unsupported": "The frame variable is not set by a supported time formula.",
-          "clock_range_mutable": "The frame range changes at run time.",
-          "clock_written_elsewhere": "The frame variable is also set elsewhere.",
+          "clock_unsupported": "This frame playback pattern is unsupported.",
+          "clock_range_mutable": "A fixed frame range or playback interval could not be determined.",
+          "clock_written_elsewhere": "A playback variable is also set elsewhere.",
           "too_few_frames": "Fewer than two frames.",
           "selection_not_uniform": "Frame branches differ in more than resource names and vertex counts.",
           "selection_range_mismatch": "Frame branches do not cover the frame range.",

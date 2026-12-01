@@ -1,6 +1,7 @@
 package frameinterp
 
 import (
+	"bytes"
 	"context"
 	"encoding/binary"
 	"errors"
@@ -710,6 +711,117 @@ func TestRecordsPresentStages(t *testing.T) {
 			copyOutput := strings.Index(ini, "ResourceNhdFI_Body_Out = copy ResourceNhdFI_Body_Work")
 			if bind < 0 || unbind <= bind || copyOutput <= unbind {
 				t.Fatalf("working UAV must be unbound before copying to the vertex buffer:\n%s", ini)
+			}
+		})
+	}
+}
+
+const counterModINI = `[Constants]
+global $period = 4
+global $start = 2
+global $end = 3
+global $swapvar = 3
+global $counter = 0
+
+[Present]
+if $counter % $period == 0
+    if $swapvar < $end
+        $swapvar = $swapvar + 1
+    else
+        $swapvar = $start
+    endif
+endif
+post $counter=$counter+1
+
+[TextureOverrideBody]
+hash = 11111111
+run = CommandListBody
+
+[CommandListBody]
+if $swapvar == 2
+    vb0 = ResourceBody.2
+else if $swapvar == 3
+    vb0 = ResourceBody.3
+endif
+
+[ResourceBody.2]
+type = Buffer
+stride = 40
+filename = Body0.buf
+
+[ResourceBody.3]
+type = Buffer
+stride = 40
+filename = Body1.buf
+`
+
+func TestConvertCounterAnimation(t *testing.T) {
+	init := positionRecords(1)
+	root := writeTestMod(t, map[string][]byte{
+		"mod.ini": []byte(counterModINI), "Body0.buf": positionRecords(0), "Body1.buf": init,
+	})
+	p, err := analyzeMod(t.Context(), root, "GIMI", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tracks := p.summaries(); len(tracks) != 1 || tracks[0].Frames != 2 || tracks[0].Clock != "$swapvar" {
+		t.Fatalf("tracks %+v, kept %+v", tracks, p.kept)
+	}
+	target := generateTestMod(t, p)
+	base, err := os.ReadFile(filepath.Join(target, outputDir, "Body_base.buf"))
+	if err != nil || !bytes.Equal(base, init) {
+		t.Fatalf("base buffer differs from the initial pose: %v", err)
+	}
+	ini := readTestINI(t, target)
+	if !strings.Contains(ini, "global $nhd_fi_phase_swapvar = 1\n") {
+		t.Fatalf("initial phase differs from the initial pose:\n%s", ini)
+	}
+	_, present, _ := strings.Cut(ini, "[Present]\n")
+	present, _, _ = strings.Cut(present, "\n[")
+	before, after, found := strings.Cut(present, "$nhd_fi_phase_swapvar = ")
+	phase, rest, _ := strings.Cut(after, "\n")
+	if !found || !strings.Contains(before, "    endif\nendif\n") ||
+		!strings.Contains(rest, "post $counter=$counter+1\n") ||
+		!strings.Contains(rest, "pre run = CommandListNhdFI_Render_Body\n") {
+		t.Fatalf("phase must follow frame selection and precede dispatch and counter advance:\n%s", present)
+	}
+	expr, ok := parseExpr(phase)
+	if !ok {
+		t.Fatalf("invalid phase %q", phase)
+	}
+	for tick, want := range []float64{0, 0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 0} {
+		frame := 2 + (tick/4)%2
+		got, ok := expr.eval(map[string]float64{"swapvar": float64(frame), "counter": float64(tick)})
+		if !ok || got != want {
+			t.Errorf("Present %d, frame %d: phase %v, want %v", tick, frame, got, want)
+		}
+	}
+}
+
+func TestCounterAnimationKeptReason(t *testing.T) {
+	for _, tt := range []struct {
+		name, old, replacement, reason string
+	}{
+		{"fractional period", "global $period = 4", "global $period = 0.5", ReasonClockUnsupported},
+		{"zero period", "global $period = 4", "global $period = 0", ReasonClockUnsupported},
+		{"period one", "global $period = 4", "global $period = 1", ReasonClockUnsupported},
+		{"start expression", "        $swapvar = $start\n", "        $swapvar = $start + 1\n", ReasonClockUnsupported},
+		{"initial frame outside range", "global $swapvar = 3", "global $swapvar = 0", ReasonClockUnsupported},
+		{"counter rewritten", "run = CommandListBody", "run = CommandListBody\n$counter = 0", ReasonClockWrittenElsewhere},
+		{"frame rewritten", "run = CommandListBody", "run = CommandListBody\n$swapvar = 2", ReasonClockWrittenElsewhere},
+		{"mutable period", "run = CommandListBody", "run = CommandListBody\n$period = 2", ReasonClockRangeMutable},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			ini := strings.Replace(counterModINI, tt.old, tt.replacement, 1)
+			root := writeTestMod(t, map[string][]byte{
+				"mod.ini": []byte(ini), "Body0.buf": positionRecords(0), "Body1.buf": positionRecords(1),
+			})
+			p, err := analyzeMod(t.Context(), root, "GIMI", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(p.tracks) != 0 || len(p.kept) != 1 || p.kept[0].Reason != tt.reason {
+				t.Fatalf("tracks %+v, kept %+v, want %s", p.summaries(), p.kept, tt.reason)
 			}
 		})
 	}

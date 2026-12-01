@@ -204,14 +204,15 @@ func (t *track) write(ctx context.Context, target string) error {
 	}
 	defer release()
 
-	first, err := readSourceRecords(os.ReadFile, t.position.paths[0], t.counts[0], stride)
+	initialFrame := t.clock.initialFrame
+	initial, err := readSourceRecords(os.ReadFile, t.position.paths[initialFrame], t.counts[initialFrame], stride)
 	if err != nil {
 		return err
 	}
 	if err := writeNewOutput(out(t.id+"_base.buf"), func(w io.Writer) error {
 		for v := range u.count {
-			offset := int(u.vertex(0, uint32(v))) * stride
-			if _, err := w.Write(first[offset : offset+stride]); err != nil {
+			offset := int(u.vertex(initialFrame, uint32(v))) * stride
+			if _, err := w.Write(initial[offset : offset+stride]); err != nil {
 				return err
 			}
 		}
@@ -260,8 +261,8 @@ func (t *track) write(ctx context.Context, target string) error {
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			data := first
-			if frame > 0 {
+			data := initial
+			if frame != initialFrame {
 				if data, err = readSourceRecords(
 					os.ReadFile,
 					t.position.paths[frame],

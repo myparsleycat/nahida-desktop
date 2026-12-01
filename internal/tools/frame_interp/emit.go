@@ -378,7 +378,7 @@ func (e *emission) clocks() []*clock {
 func (e *emission) constants() {
 	decls := []string{e.ed.line(markerBegin)}
 	for _, c := range e.clocks() {
-		decls = append(decls, e.ed.line("global "+phaseVar(c)+" = 0"))
+		decls = append(decls, e.ed.line("global "+phaseVar(c)+" = "+strconv.Itoa(c.initialFrame)))
 	}
 	decls = append(decls, e.ed.line("global "+savedVar+" = 0"))
 	efmi := false
@@ -404,9 +404,7 @@ func (e *emission) constants() {
 	e.ed.before[first] = append(e.ed.before[first], append(block, e.ed.line(""))...)
 }
 
-// present adds each clock's phase next to the clock, so it runs under the
-// same conditions, and at the end of [Present] the shaders of the tracks
-// drawn this frame.
+// The phase belongs after the clock update and before the shader dispatch.
 func (e *emission) present() {
 	for _, c := range e.clocks() {
 		raw := e.file.text.lines[c.line]

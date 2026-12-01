@@ -188,6 +188,14 @@ func (t *track) check(ctx context.Context, target string) error {
 		if err != nil {
 			return err
 		}
+		if frame == t.clock.initialFrame {
+			for v := range u.count {
+				offset := int(u.vertex(frame, uint32(v))) * stride
+				if !bytes.Equal(base[v*stride:(v+1)*stride], original[offset:offset+stride]) {
+					return fmt.Errorf("initial frame %d vertex %d differs", t.clock.start+frame, v)
+				}
+			}
+		}
 		if t.identity {
 			for v := range u.count {
 				if !bytes.Equal(record(frame, uint32(v)), original[v*stride:(v+1)*stride]) {

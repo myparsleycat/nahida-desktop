@@ -2297,9 +2297,9 @@
           "unified_growth": "转换后网格的顶点数超过顶点最多的帧的 1.5 倍。"
         },
         "reason": {
-          "clock_unsupported": "帧变量不是由支持的时间公式设置的。",
-          "clock_range_mutable": "帧范围在运行时会变化。",
-          "clock_written_elsewhere": "帧变量在其他位置也被设置。",
+          "clock_unsupported": "不支持这种帧播放方式。",
+          "clock_range_mutable": "无法确定固定的帧范围或播放间隔。",
+          "clock_written_elsewhere": "播放变量也在其他位置被设置。",
           "too_few_frames": "帧数少于两帧。",
           "selection_not_uniform": "帧分支除资源名称和顶点数外还有其他差异。",
           "selection_range_mismatch": "帧分支未覆盖整个帧范围。",

@@ -9,21 +9,19 @@ import (
 	"strings"
 )
 
-// clock is a frame clock: a [Present] assignment of the form
-// $v = (time * F % N + S) // 1 that picks frame S..S+N-1 every frame.
 type clock struct {
 	file *iniFile
 	// variable is the lowercase name without $.
 	variable string
-	// line is the assignment's line in file; post tells whether it runs
-	// after Present.
+	// The phase runs after this line, in the same Present stage as frame selection.
 	line int
 	post bool
-	// rate is time * F, written back as an expression; frames is N.
-	rate        string
-	frames      int
-	start       int
-	frameValues map[int]bool
+	// rate is the time expression for a clock without a counter.
+	rate         string
+	counter      *counterClock
+	frames       int
+	start        int
+	initialFrame int
 }
 
 var clockLineRE = regexp.MustCompile(`(?i)^(post\s+|pre\s+)?\$([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.+)$`)
@@ -204,7 +202,7 @@ func constantValues(file *iniFile, loaded []*iniFile) map[string]float64 {
 			}
 			name := strings.ToLower(match[1])
 			value, err := strconv.ParseFloat(strings.TrimSpace(match[2]), 64)
-			if err == nil && !assignedElsewhere(loaded, file, name, stmt.line, false) {
+			if err == nil && !assignedElsewhere(loaded, file, name, false, stmt.line) {
 				declared[name] = value
 			}
 		}
@@ -214,16 +212,17 @@ func constantValues(file *iniFile, loaded []*iniFile) map[string]float64 {
 
 var constantDeclRE = regexp.MustCompile(`(?i)^global\s+\$([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.+)$`)
 
-// findClocks returns the frame clocks of file, and for every [Present]
-// assignment of a time expression that is not one, why.
 func findClocks(file *iniFile, loaded []*iniFile) ([]*clock, []Kept) {
 	var clocks []*clock
 	var kept []Kept
 	constants := constantValues(file, loaded)
+	var present []*iniSection
 	for _, section := range file.sections {
-		if !strings.EqualFold(section.name, "Present") {
-			continue
+		if strings.EqualFold(section.name, "Present") {
+			present = append(present, section)
 		}
+	}
+	for _, section := range present {
 		walk(section.body, func(s *statement) {
 			if s.kind != statementPlain {
 				return
@@ -245,7 +244,7 @@ func findClocks(file *iniFile, loaded []*iniFile) ([]*clock, []Kept) {
 				}
 				return
 			}
-			if assignedElsewhere(loaded, file, name, s.line, true) {
+			if assignedElsewhere(loaded, file, name, true, s.line) {
 				kept = append(kept, Kept{Part: part, Reason: ReasonClockWrittenElsewhere})
 				return
 			}
@@ -254,11 +253,14 @@ func findClocks(file *iniFile, loaded []*iniFile) ([]*clock, []Kept) {
 			clocks = append(clocks, c)
 		})
 	}
+	if len(present) == 1 {
+		counters, excluded := findCounterClocks(file, loaded, present[0], constants)
+		clocks = append(clocks, counters...)
+		kept = append(kept, excluded...)
+	}
 	return clocks, kept
 }
 
-// selectsFrames reports a $name == k condition in the file, which makes a
-// time variable the converter rejects worth reporting.
 func selectsFrames(file *iniFile, name string) bool {
 	pattern := regexp.MustCompile(`(?i)\$` + regexp.QuoteMeta(name) + `\s*==\s*-?\d+\b`)
 	return slices.ContainsFunc(file.text.lines, func(line string) bool {
@@ -266,7 +268,7 @@ func selectsFrames(file *iniFile, name string) bool {
 	})
 }
 
-func assignedElsewhere(loaded []*iniFile, file *iniFile, name string, line int, allowInitializer bool) bool {
+func assignedElsewhere(loaded []*iniFile, file *iniFile, name string, allowInitializer bool, lines ...int) bool {
 	variable := regexp.QuoteMeta(name)
 	pattern := regexp.MustCompile(`(?i)^(?:post\s+|pre\s+|global\s+|persist\s+|local\s+)*\$` + variable + `\s*=`)
 	declaration := regexp.MustCompile(`(?i)^global\s+(?:persist\s+)?\$` + variable + `(?:\s*=|$)`)
@@ -275,7 +277,7 @@ func assignedElsewhere(loaded []*iniFile, file *iniFile, name string, line int, 
 		for _, section := range other.sections {
 			constants := strings.EqualFold(section.name, "Constants")
 			for index := section.header + 1; index < section.end; index++ {
-				if other == file && index == line {
+				if other == file && slices.Contains(lines, index) {
 					continue
 				}
 				text := statementText(other.text.lines[index])
@@ -334,15 +336,15 @@ func parseClock(expr *exprNode, constants map[string]float64) (*clock, string) {
 	if frames < 2 {
 		return nil, ReasonTooFewFrames
 	}
-	values := make(map[int]bool, frames)
-	for k := range frames {
-		values[first+k] = true
-	}
-	return &clock{rate: mod.left.String(), frames: frames, start: first, frameValues: values}, ""
+	return &clock{rate: mod.left.String(), frames: frames, start: first}, ""
 }
 
 // phaseExpr is the expression of the clock's phase inside its frame range,
 // whose integer part is the frame shown minus the start.
 func (c *clock) phaseExpr() string {
+	if c.counter != nil {
+		return fmt.Sprintf("($%s - (%d)) + (($%s %% %d) / %d)",
+			c.variable, c.start, c.counter.variable, c.counter.period, c.counter.period)
+	}
 	return fmt.Sprintf("%s %% %d", c.rate, c.frames)
 }

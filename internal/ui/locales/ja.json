@@ -2297,9 +2297,9 @@
           "unified_growth": "変換後のメッシュの頂点数が、頂点数が最も多いフレームの1.5倍を超えています。"
         },
         "reason": {
-          "clock_unsupported": "フレーム変数が対応する時間式で設定されていません。",
-          "clock_range_mutable": "フレーム範囲が実行中に変わります。",
-          "clock_written_elsewhere": "フレーム変数が別の場所でも設定されています。",
+          "clock_unsupported": "このフレーム再生方式には対応していません。",
+          "clock_range_mutable": "フレーム範囲または再生間隔が固定されていることを確認できません。",
+          "clock_written_elsewhere": "再生に使う変数が別の場所でも設定されています。",
           "too_few_frames": "フレームが2つ未満です。",
           "selection_not_uniform": "フレーム分岐がリソース名と頂点数以外でも異なります。",
           "selection_range_mismatch": "フレーム分岐がフレーム範囲をすべて含んでいません。",
