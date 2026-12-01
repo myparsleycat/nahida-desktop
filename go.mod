@@ -17,7 +17,7 @@ require (
 	github.com/in-toto/attestation v1.2.0
 	github.com/klauspost/compress v1.20.3
 	github.com/mholt/archives v0.1.5
-	github.com/modelcontextprotocol/go-sdk v1.8.0
+	github.com/modelcontextprotocol/go-sdk v1.9.0
 	github.com/myparsleycat/ddsutil v0.4.0
 	github.com/myparsleycat/fairy v0.1.37
 	github.com/openai/openai-go v1.12.0
