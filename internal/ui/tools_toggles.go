@@ -66,6 +66,11 @@ func (s *Shell) registerToolEvents(on func(string, func([]any))) {
 			tl.textureProgress = &event
 		}
 	})
+	on(tools.FrameInterpProgressEvent, func(data []any) {
+		if event, ok := first(data).(tools.FrameInterpProgress); ok && tl.frameInterpDialog != nil {
+			tl.frameInterpDialog.onProgress(event)
+		}
+	})
 	on(fixer4001ProgressEvent, func(data []any) {
 		if event, ok := first(data).(tools.Fixer4001ProgressEvent); ok {
 			s.on4001Progress(event)

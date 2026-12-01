@@ -551,7 +551,8 @@
       "applied-tools": {
         "body-shape": "体型変更を適用済み",
         "touch-profile": "タッチプロファイルを適用済み",
-        "liquid-emitter": "液体噴射ポイントを適用済み"
+        "liquid-emitter": "液体噴射ポイントを適用済み",
+        "frame-interpolation": "フレーム補間を適用済み"
       },
       "character-sidebar": {
         "add-to-character": "{{name}}に追加",
@@ -2213,6 +2214,117 @@
           "modified": "{{file}} は適用後に手動で編集されたため、変更しませんでした。",
           "stale": "MODファイルが変更されました。再読み込みしてからもう一度お試しください。",
           "unsupported": "{{file}} は未対応のエンコーディングです。"
+        }
+      },
+      "frame_interp": {
+        "title": "フレーム補間",
+        "analyzing": "MODを解析しています",
+        "load_error": "MODを解析できませんでした",
+        "apply": "変換",
+        "cancelled": "変換をキャンセルしました。",
+        "created": "変換後のMODを作成し、元のMODを無効にしました。ゲーム内で F10 を押してMODを再読み込みしてください。",
+        "restored": "変換後のMODを削除し、元のMODを再び有効にしました。",
+        "cleanup_pending": "元のModは復元されましたが、変換後のフォルダーを完全に削除できませんでした。",
+        "restored_disabled": "変換後のMODを削除しました。元のMODは無効のままです。",
+        "nothing_to_convert": "このMODには変換できるアニメーションがありません。",
+        "retry": "再試行",
+        "enable_and_analyze": "有効にして分析",
+        "summary": {
+          "game": "ゲーム",
+          "tracks": "変換されるメッシュ",
+          "kept": "変更されない部分",
+          "size": "サイズ"
+        },
+        "tracks": {
+          "title": "変換されるメッシュ",
+          "empty": "変換されるメッシュはありません。",
+          "frames": "フレーム: {{frames}}",
+          "vertices": "頂点: {{total}}個中{{moving}}個が移動"
+        },
+        "kept": {
+          "title": "フレーム切り替えのまま残る部分"
+        },
+        "generated": {
+          "description": "フレーム補間で作成したMODです。元のMODの場所: {{path}}",
+          "source_overlap": "元のフォルダーと変換後のフォルダーが入れ子になっているため復元できません。元のパス: {{path}}",
+          "legacy": "この変換済みModにはフォルダーの識別情報がありません。アプリからの復元と再変換はできません。元のパス: {{path}}",
+          "source_missing": "フレーム補間で作成したMODですが、元のMOD({{path}})が見つかりません。",
+          "copy": "フレーム補間で作成したMODのコピーのため、復元できません。",
+          "restore": "元のMODを復元",
+          "restore_title": "元のMODを復元しますか?",
+          "restore_description": "このMODを削除し、元のMODを有効にします。",
+          "restore_confirm": "復元",
+          "outdated_title": "以前のバージョンで変換したMOD",
+          "outdated": "以前のバージョンのフレーム補間で作成したMODです。再変換すると元のMODから作り直します。",
+          "reconvert": "再変換",
+          "reconvert_title": "このMODを再変換しますか？",
+          "reconvert_description": "このMODを削除して元のMODを復元し、再度変換します。",
+          "reconvert_confirm": "再変換"
+        },
+        "stage": {
+          "start": "開始しています",
+          "analyze": "解析しています",
+          "read": "フレームを読み込んでいます",
+          "unify": "頂点を対応付けています",
+          "verify_attributes": "属性を確認しています",
+          "write": "ファイルを書き込んでいます",
+          "self_check": "出力を検証しています",
+          "disable": "元のMODを無効にしています",
+          "complete": "完了",
+          "track": "メッシュ {{track}}/{{tracks}}"
+        },
+        "error": {
+          "unsupported_game": "フレーム補間はこのゲームに対応していません。",
+          "no_animation": "このMODにフレームアニメーションが見つかりませんでした。",
+          "generated_mod": "このMODはすでにフレーム補間で作成されています。",
+          "not_generated": "このMODはフレーム補間で作成されたものではありません。",
+          "source_missing": "元のMODが見つかりません: {{detail}}",
+          "source_changed": "解析後にMODが変更されました。再解析したので、もう一度変換してください。",
+          "source_compressed": "MODのファイルが圧縮されています。MODを有効にしてから変換してください。",
+          "unsupported_ini": "対応していないINIエンコーディングです: {{detail}}",
+          "restore_overlap": "元のフォルダーと変換後のフォルダーが入れ子になっています: {{detail}}",
+          "rollback_pending": "変換に失敗し、ロールバックが完了しませんでした。最後に確認されたフォルダーのパスは {{detail}} です。",
+          "restore_identity": "復元に必要なModフォルダーを確認できませんでした: {{detail}}",
+          "output_conflict": "生成ファイルのパスが既存のパスと競合しています: {{detail}}",
+          "verify_failed": "変換後のMODが検証に失敗しました: {{detail}}",
+          "unbound": "MODがゲームのMODs フォルダーにありません。"
+        },
+        "warning": {
+          "large_frame_jumps": "フレーム間の変化が大きい",
+          "unified_growth": "どのフレームよりも頂点が多い",
+          "nearest_flags": "近いフレームのフラグを使用"
+        },
+        "reason": {
+          "clock_unsupported": "フレーム変数が対応する時間式で設定されていません。",
+          "clock_range_mutable": "フレーム範囲が実行中に変わります。",
+          "clock_written_elsewhere": "フレーム変数が別の場所でも設定されています。",
+          "too_few_frames": "フレームが2つ未満です。",
+          "selection_not_uniform": "フレーム分岐がリソース名と頂点数以外でも異なります。",
+          "selection_range_mismatch": "フレーム分岐がフレーム範囲をすべて含んでいません。",
+          "resource_missing": "フレームのリソースまたはそのファイルがありません。",
+          "role_conflict": "1つのリソースが位置バッファと別のバッファの両方に使われています。",
+          "unknown_component": "メッシュのコンポーネントを特定できません。",
+          "layout_unknown": "対応していない頂点バッファレイアウトです。",
+          "buffer_size_mismatch": "バッファサイズがストライドと一致しません。",
+          "no_index_buffer": "フレームにインデックスバッファがありません。",
+          "topology_varies": "フレームごとにインデックス数が異なります。",
+          "index_out_of_range": "インデックスが頂点バッファの範囲外を指しています。",
+          "unreferenced_vertices": "どのインデックスにも使われていない頂点があります。",
+          "attribute_varies": "フレームごとにテクスチャ座標またはブレンドデータが異なります。",
+          "attribute_count_mismatch": "属性バッファのサイズが位置バッファと異なります。",
+          "position_consumed_elsewhere": "別のセクションが位置バッファを読み取っています。",
+          "unsupported_reference": "対応していない方法でフレームリソースを参照しています。",
+          "external_reference": "別のINIがフレームリソースを参照しています。",
+          "vertex_count_unmatched": "頂点数の行がフレームの頂点数と一致しません。",
+          "vertex_count_grows": "変換後のメッシュが固定の頂点数を超えます。",
+          "vertex_count_ambiguous": "頂点数の行がこのメッシュのものか判別できません。",
+          "layout_change_required": "フレームごとに異なる頂点順序が必要です。",
+          "wwmi_shapekey_per_frame": "フレームごとにシェイプキーが異なります。",
+          "shared_vertex_range": "別の描画呼び出しが同じ頂点範囲を使っています。",
+          "track_too_large": "アニメーションがGPUバッファのサイズ上限を超えます。",
+          "unbalanced_section": "セクションのifとendifの行が対応していません。",
+          "index_format_unsupported": "対応していないインデックス形式です。",
+          "duplicate_component": "同じメッシュが2回アニメーションされています。"
         }
       },
       "liquid_emitter": {

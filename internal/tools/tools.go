@@ -17,6 +17,7 @@ import (
 	fixinspection "nahida.live/desktop/internal/tools/fix_inspection"
 	fixtool "nahida.live/desktop/internal/tools/fix_tool"
 	fixer4001 "nahida.live/desktop/internal/tools/fixer_4001"
+	frameinterp "nahida.live/desktop/internal/tools/frame_interp"
 	liquidemitter "nahida.live/desktop/internal/tools/liquid_emitter"
 	"nahida.live/desktop/internal/tools/menumaker"
 	modbisect "nahida.live/desktop/internal/tools/mod_bisect"
@@ -87,6 +88,7 @@ type Tools struct {
 	fixInspection *fixinspection.Service
 	fixTool       *fixtool.Service
 	fixer4001     *fixer4001.Service
+	frameInterp   *frameinterp.Service
 	liquidEmitter *liquidemitter.Service
 	menuMaker     *menumaker.MenuMaker
 	modelViewer   *modelviewer.Service
@@ -174,6 +176,12 @@ func NewWithOptions(opts Options) *Tools {
 			GitHub:        opts.GitHub,
 			Elevated:      opts.Elevated,
 		}),
+		frameInterp: frameinterp.NewWithOptions(frameinterp.Options{
+			Log:       opts.Log,
+			Mod:       opts.Mod,
+			FS:        opts.FS,
+			EventEmit: opts.EventEmit,
+		}),
 		liquidEmitter: liquidemitter.NewWithOptions(liquidemitter.Options{
 			Log:      opts.Log,
 			Mod:      opts.Mod,
@@ -229,6 +237,7 @@ func (t *Tools) UseClient(client *db.Client) {
 	t.bisect.UseClient(client)
 	t.efmiOutline.UseClient(client)
 	t.liquidEmitter.UseClient(client)
+	t.frameInterp.UseClient(client)
 	t.fixInspection.UseClient(client)
 	t.fixTool.UseClient(client)
 	t.fixer4001.UseClient(client)

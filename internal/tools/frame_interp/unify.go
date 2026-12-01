@@ -1,0 +1,379 @@
+package frameinterp
+
+import (
+	"bytes"
+	"context"
+	"encoding/binary"
+	"errors"
+	"fmt"
+	"math"
+	"os"
+	"slices"
+	"strconv"
+
+	"nahida.live/desktop/internal/diskio"
+	"nahida.live/desktop/internal/infra"
+)
+
+// unified is a track's mesh in one vertex order for every frame.
+type unified struct {
+	count int
+	// ids holds the unified vertex of every corner of the index parts in
+	// order, and frameIdx the vertex of each frame behind every unified
+	// vertex. Both are nil when the track keeps its vertex order.
+	ids      []uint32
+	corners  []int
+	frameIdx [][]uint32
+	// animated lists the unified vertices whose record differs in any frame.
+	animated  []uint32
+	normalize bool
+}
+
+func (u *unified) vertex(frame int, v uint32) uint32 {
+	if u.frameIdx == nil {
+		return v
+	}
+	return u.frameIdx[frame][v]
+}
+
+type progressFunc func(stage string, done, total int)
+
+// reportFunc reports a stage of the track-th of tracks candidate tracks; both
+// are 0 for a stage over the whole mod.
+type reportFunc func(track, tracks int, stage string, done, total int)
+
+func (r reportFunc) track(track, tracks int) progressFunc {
+	if r == nil {
+		return nil
+	}
+	return func(stage string, done, total int) { r(track, tracks, stage, done, total) }
+}
+
+func readFile(ctx context.Context, path string) ([]byte, error) {
+	release, err := diskio.Acquire(ctx, path)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+	return os.ReadFile(path)
+}
+
+func readSourceRecords(read func(string) ([]byte, error), path string, count, stride int) ([]byte, error) {
+	data, err := read(path)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			err = infra.WithCause(infra.ContractError(ErrorSourceChanged+":"+path), err)
+		}
+		return nil, err
+	}
+	if len(data)%stride != 0 || len(data)/stride != count {
+		return nil, infra.ContractError(ErrorSourceChanged + ":" + path)
+	}
+	return data, nil
+}
+
+func decodeIndices(data []byte, size int) []uint32 {
+	out := make([]uint32, len(data)/size)
+	for index := range out {
+		if size == 2 {
+			out[index] = uint32(binary.LittleEndian.Uint16(data[2*index:]))
+		} else {
+			out[index] = binary.LittleEndian.Uint32(data[4*index:])
+		}
+	}
+	return out
+}
+
+// frameIndices reads the corners of every index part of one frame in order.
+func (t *track) frameIndices(ctx context.Context, frame int) ([]uint32, error) {
+	read := func(path string) ([]byte, error) { return readFile(ctx, path) }
+	var out []uint32
+	for _, p := range t.indices {
+		data, err := readSourceRecords(read, p.path(frame), p.elements, p.stride)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, decodeIndices(data, p.stride)...)
+	}
+	return out, nil
+}
+
+// analyze unifies the track's vertices across frames, checks every other
+// buffer drawn with it holds the same data for each unified vertex in every
+// frame, and finds the vertices that move. A reason means the track keeps
+// swapping frames.
+func (t *track) analyze(ctx context.Context, progress progressFunc) (string, string, error) {
+	u := &unified{}
+	t.unify = u
+	frames := len(t.counts)
+	if t.identity {
+		u.count = t.counts[0]
+	} else if reason, detail, err := t.refine(ctx, progress); reason != "" || err != nil {
+		return reason, detail, err
+	}
+
+	for _, p := range t.attrs {
+		if reason, detail, err := t.verifyAttribute(ctx, p); reason != "" || err != nil {
+			return reason, detail, err
+		}
+	}
+	if progress != nil {
+		progress(StageVerify, 1, 1)
+	}
+
+	stride := t.layout.stride
+	read := func(path string) ([]byte, error) { return readFile(ctx, path) }
+	base, err := readSourceRecords(read, t.position.paths[0], t.counts[0], stride)
+	if err != nil {
+		return "", "", err
+	}
+	moving := make([]bool, u.count)
+	for frame := 1; frame < frames; frame++ {
+		data, err := readSourceRecords(read, t.position.paths[frame], t.counts[frame], stride)
+		if err != nil {
+			return "", "", err
+		}
+		for v := range u.count {
+			if moving[v] {
+				continue
+			}
+			a := int(u.vertex(0, uint32(v))) * stride
+			b := int(u.vertex(frame, uint32(v))) * stride
+			if !bytes.Equal(base[a:a+stride], data[b:b+stride]) {
+				moving[v] = true
+			}
+		}
+		if progress != nil {
+			progress(StageRead, frame, frames-1)
+		}
+	}
+	for v, m := range moving {
+		if m {
+			u.animated = append(u.animated, uint32(v))
+		}
+	}
+	u.normalize = t.layout.kind == layoutRecords && unitNormals(base, t.layout, u)
+
+	if reason, detail := t.checkShaderLimits(); reason != "" {
+		return reason, detail, nil
+	}
+	if largest := maxInt(t.counts); float64(u.count) > 1.5*float64(largest) {
+		t.warnings = append(t.warnings, WarningUnifiedGrowth)
+	}
+	reason, detail := t.checkCounts()
+	return reason, detail, nil
+}
+
+func (t *track) checkShaderLimits() (string, string) {
+	if groups := t.dispatchGroups(); groups > maxDispatchGroups {
+		return ReasonTrackTooLarge, fmt.Sprintf("%d dispatch groups", groups)
+	}
+	moving := len(t.unify.animated)
+	if int64(moving)*int64(t.layout.stride)*int64(len(t.counts)) > maxFramesBytes {
+		return ReasonTrackTooLarge, fmt.Sprintf("%d moving vertices", moving)
+	}
+	return "", ""
+}
+
+// checkCounts fails when the unified mesh outgrows its index format, or
+// outgrows every frame with no vertex count line the converter can raise or
+// with one it cannot tie to the track, or when a line that may count the
+// track holds a smaller frame's count.
+func (t *track) checkCounts() (string, string) {
+	u := t.unify
+	for _, p := range t.indices {
+		if p.stride == 2 && u.count > 1<<16 {
+			return ReasonIndexFormatUnsupported, fmt.Sprintf("%s: %d vertices", p.name, u.count)
+		}
+	}
+	inScope, untied, short := t.countCandidates()
+	if len(short) > 0 {
+		return ReasonVertexCountAmbiguous, fmt.Sprintf("line %d holds a smaller frame's count", short[0]+1)
+	}
+	largest := maxInt(t.counts)
+	if u.count <= largest {
+		return "", ""
+	}
+	if len(untied) > 0 {
+		return ReasonVertexCountAmbiguous, fmt.Sprintf("line %d", untied[0]+1)
+	}
+	t.countLines = inScope
+	if len(t.countLines) > 0 || len(t.overrides) > 0 || t.hasCountSlot() {
+		return "", ""
+	}
+	return ReasonVertexCountGrows, fmt.Sprintf("%d to %d vertices", largest, u.count)
+}
+
+// hasCountSlot reports a vertex count that differs between the frames of a
+// group of the track, which the rewrite sets to the unified count.
+func (t *track) hasCountSlot() bool {
+	want := make([]string, len(t.counts))
+	for frame, count := range t.counts {
+		want[frame] = strconv.Itoa(count)
+	}
+	for _, g := range t.position.groups {
+		for _, s := range g.slots {
+			if s.kind == slotLiteral && slices.Equal(s.values, want) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func maxInt(values []int) int {
+	out := 0
+	for _, v := range values {
+		out = max(out, v)
+	}
+	return out
+}
+
+// refine numbers the unified vertices: two corners share one exactly when
+// they index the same vertex in every frame. Numbers follow the first corner
+// of each vertex, so the order is the same on every run.
+func (t *track) refine(ctx context.Context, progress progressFunc) (string, string, error) {
+	u := t.unify
+	frames := len(t.counts)
+	first, err := t.frameIndices(ctx, 0)
+	if err != nil {
+		return "", "", err
+	}
+	for _, p := range t.indices {
+		u.corners = append(u.corners, p.elements)
+	}
+	if reason, detail := checkBounds(first, t.counts[0], t.clock.start); reason != "" {
+		return reason, detail, nil
+	}
+	ids := first
+	for frame := 1; frame < frames; frame++ {
+		indices, err := t.frameIndices(ctx, frame)
+		if err != nil {
+			return "", "", err
+		}
+		if len(indices) != len(ids) {
+			return ReasonTopologyVaries, fmt.Sprintf("frame %d", t.clock.start+frame), nil
+		}
+		if reason, detail := checkBounds(indices, t.counts[frame], t.clock.start+frame); reason != "" {
+			return reason, detail, nil
+		}
+		dense := make(map[uint64]uint32, len(ids)/2)
+		next := make([]uint32, len(ids))
+		for c, id := range ids {
+			key := uint64(id)<<32 | uint64(indices[c])
+			v, ok := dense[key]
+			if !ok {
+				v = uint32(len(dense))
+				dense[key] = v
+			}
+			next[c] = v
+		}
+		ids = next
+		u.count = len(dense)
+		if progress != nil {
+			progress(StageUnify, frame, frames-1)
+		}
+	}
+	u.ids = ids
+
+	rep := make([]int, u.count)
+	for v := range rep {
+		rep[v] = -1
+	}
+	for c, v := range ids {
+		if rep[v] < 0 {
+			rep[v] = c
+		}
+	}
+	u.frameIdx = make([][]uint32, frames)
+	for frame := range frames {
+		indices := first
+		if frame > 0 {
+			if indices, err = t.frameIndices(ctx, frame); err != nil {
+				return "", "", err
+			}
+			if _, detail := checkBounds(indices, t.counts[frame], t.clock.start+frame); detail != "" {
+				return "", "", infra.ContractError(ErrorSourceChanged + ":" + detail)
+			}
+		}
+		column := make([]uint32, u.count)
+		seen := make([]bool, t.counts[frame])
+		covered := 0
+		for v, c := range rep {
+			column[v] = indices[c]
+			if !seen[indices[c]] {
+				seen[indices[c]] = true
+				covered++
+			}
+		}
+		if covered != t.counts[frame] {
+			return ReasonUnreferencedVertices, fmt.Sprintf(
+				"frame %d: %d of %d vertices", t.clock.start+frame, covered, t.counts[frame],
+			), nil
+		}
+		u.frameIdx[frame] = column
+	}
+	return "", "", nil
+}
+
+func checkBounds(indices []uint32, count, frame int) (string, string) {
+	for c, index := range indices {
+		if int(index) >= count {
+			return ReasonIndexOutOfRange, fmt.Sprintf("frame %d corner %d: %d of %d", frame, c, index, count)
+		}
+	}
+	return "", ""
+}
+
+// verifyAttribute checks a buffer drawn with the track holds the same bytes
+// for each unified vertex in every frame.
+func (t *track) verifyAttribute(ctx context.Context, p *part) (string, string, error) {
+	u := t.unify
+	read := func(path string) ([]byte, error) { return readFile(ctx, path) }
+	ref, err := readSourceRecords(read, p.path(0), t.counts[0], p.stride)
+	if err != nil {
+		return "", "", err
+	}
+	if p.family == nil && t.identity {
+		return "", "", nil
+	}
+	for frame := 1; frame < len(t.counts); frame++ {
+		data := ref
+		if p.family != nil {
+			if data, err = readSourceRecords(read, p.path(frame), t.counts[frame], p.stride); err != nil {
+				return "", "", err
+			}
+		}
+		for v := range u.count {
+			a := int(u.vertex(0, uint32(v))) * p.stride
+			b := int(u.vertex(frame, uint32(v))) * p.stride
+			if !bytes.Equal(ref[a:a+p.stride], data[b:b+p.stride]) {
+				return ReasonAttributeVaries, fmt.Sprintf(
+					"%s frame %d vertex %d", p.name, t.clock.start+frame, b/p.stride,
+				), nil
+			}
+		}
+	}
+	return "", "", nil
+}
+
+// unitNormals reports normals of unit length in nearly every vertex of the
+// first frame, which the shader then normalizes after blending.
+func unitNormals(base []byte, layout recordLayout, u *unified) bool {
+	if layout.normal < 0 || u.count == 0 {
+		return false
+	}
+	unit := 0
+	for v := range u.count {
+		offset := int(u.vertex(0, uint32(v)))*layout.stride + 4*layout.normal
+		var length float64
+		for axis := range 3 {
+			value := float64(math.Float32frombits(binary.LittleEndian.Uint32(base[offset+4*axis:])))
+			length += value * value
+		}
+		if length = math.Sqrt(length); length > 0.9 && length < 1.1 {
+			unit++
+		}
+	}
+	return unit*1000 >= u.count*999
+}

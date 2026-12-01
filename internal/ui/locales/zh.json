@@ -551,7 +551,8 @@
       "applied-tools": {
         "body-shape": "已应用体型修改",
         "touch-profile": "已应用触摸配置",
-        "liquid-emitter": "已应用液体喷射点"
+        "liquid-emitter": "已应用液体喷射点",
+        "frame-interpolation": "已应用帧插值"
       },
       "character-sidebar": {
         "add-to-character": "添加到 {{name}}",
@@ -2213,6 +2214,117 @@
           "modified": "{{file}} 在应用后被手动修改，因此未作更改。",
           "stale": "模组文件已变化。请重新加载后再试。",
           "unsupported": "{{file}} 使用了不支持的编码。"
+        }
+      },
+      "frame_interp": {
+        "title": "帧插值",
+        "analyzing": "正在分析模组",
+        "load_error": "无法分析模组",
+        "apply": "转换",
+        "cancelled": "已取消转换。",
+        "created": "已创建转换后的模组并禁用原模组。请在游戏中按 F10 重新加载模组。",
+        "restored": "已删除转换后的模组并重新启用原模组。",
+        "cleanup_pending": "原始模组已恢复，但未能完全删除转换后的文件夹。",
+        "restored_disabled": "已删除转换后的模组。原模组保持禁用。",
+        "nothing_to_convert": "此模组中没有可转换的动画。",
+        "retry": "重试",
+        "enable_and_analyze": "启用并分析",
+        "summary": {
+          "game": "游戏",
+          "tracks": "转换的网格",
+          "kept": "保持不变的部分",
+          "size": "大小"
+        },
+        "tracks": {
+          "title": "转换的网格",
+          "empty": "没有要转换的网格。",
+          "frames": "帧数：{{frames}}",
+          "vertices": "顶点：{{total}} 个中 {{moving}} 个移动"
+        },
+        "kept": {
+          "title": "保留为帧切换的部分"
+        },
+        "generated": {
+          "description": "此模组由帧插值创建。原模组位于 {{path}}。",
+          "source_overlap": "原始文件夹与转换后的文件夹互相嵌套，无法恢复。原始路径：{{path}}",
+          "legacy": "此转换结果没有文件夹标识。无法在应用中恢复或重新转换。原始路径：{{path}}",
+          "source_missing": "此模组由帧插值创建，但找不到原模组（{{path}}）。",
+          "copy": "此文件夹是帧插值所创建模组的副本，无法恢复。",
+          "restore": "恢复原模组",
+          "restore_title": "要恢复原模组吗？",
+          "restore_description": "删除此模组并启用原模组。",
+          "restore_confirm": "恢复",
+          "outdated_title": "由旧版本转换的模组",
+          "outdated": "此模组由旧版本的帧插值生成。重新转换会从原始模组重新生成。",
+          "reconvert": "重新转换",
+          "reconvert_title": "要重新转换此模组吗？",
+          "reconvert_description": "删除此模组，恢复原始模组后再次转换。",
+          "reconvert_confirm": "重新转换"
+        },
+        "stage": {
+          "start": "正在开始",
+          "analyze": "正在分析",
+          "read": "正在读取帧",
+          "unify": "正在匹配顶点",
+          "verify_attributes": "正在检查属性",
+          "write": "正在写入文件",
+          "self_check": "正在验证输出",
+          "disable": "正在禁用原模组",
+          "complete": "完成",
+          "track": "网格 {{track}}/{{tracks}}"
+        },
+        "error": {
+          "unsupported_game": "帧插值不支持此游戏。",
+          "no_animation": "此模组中未找到帧动画。",
+          "generated_mod": "此模组已由帧插值创建。",
+          "not_generated": "此模组不是由帧插值创建的。",
+          "source_missing": "找不到原模组：{{detail}}",
+          "source_changed": "分析后模组已更改。已重新分析，请重新转换。",
+          "source_compressed": "模组文件已压缩。请先启用模组再进行转换。",
+          "unsupported_ini": "不支持的 INI 编码：{{detail}}",
+          "restore_overlap": "原始文件夹与转换后的文件夹互相嵌套：{{detail}}",
+          "rollback_pending": "转换失败，回滚未完成。最后已知的文件夹路径为 {{detail}}。",
+          "restore_identity": "无法验证恢复所需的模组文件夹：{{detail}}",
+          "output_conflict": "生成文件的路径与现有路径冲突：{{detail}}",
+          "verify_failed": "转换后的模组未通过验证：{{detail}}",
+          "unbound": "模组不在游戏的 Mods 文件夹中。"
+        },
+        "warning": {
+          "large_frame_jumps": "帧间变化较大",
+          "unified_growth": "顶点多于任一帧",
+          "nearest_flags": "使用较近帧的标志"
+        },
+        "reason": {
+          "clock_unsupported": "帧变量不是由支持的时间公式设置的。",
+          "clock_range_mutable": "帧范围在运行时会变化。",
+          "clock_written_elsewhere": "帧变量在其他位置也被设置。",
+          "too_few_frames": "帧数少于两帧。",
+          "selection_not_uniform": "帧分支除资源名称和顶点数外还有其他差异。",
+          "selection_range_mismatch": "帧分支未覆盖整个帧范围。",
+          "resource_missing": "缺少帧资源或其文件。",
+          "role_conflict": "同一资源既用作位置缓冲区又用作其他缓冲区。",
+          "unknown_component": "无法识别网格组件。",
+          "layout_unknown": "不支持的顶点缓冲区布局。",
+          "buffer_size_mismatch": "缓冲区大小与步长不匹配。",
+          "no_index_buffer": "帧没有索引缓冲区。",
+          "topology_varies": "各帧的索引数不同。",
+          "index_out_of_range": "索引超出顶点缓冲区范围。",
+          "unreferenced_vertices": "存在未被任何索引使用的顶点。",
+          "attribute_varies": "各帧的纹理坐标或混合数据不同。",
+          "attribute_count_mismatch": "属性缓冲区大小与位置缓冲区不同。",
+          "position_consumed_elsewhere": "另一个节读取了位置缓冲区。",
+          "unsupported_reference": "以不支持的方式引用了帧资源。",
+          "external_reference": "另一个 INI 引用了帧资源。",
+          "vertex_count_unmatched": "顶点数行与该帧的顶点数不匹配。",
+          "vertex_count_grows": "转换后的网格超出固定的顶点数。",
+          "vertex_count_ambiguous": "无法确定顶点数行是否属于此网格。",
+          "layout_change_required": "各帧需要不同的顶点顺序。",
+          "wwmi_shapekey_per_frame": "各帧的形态键不同。",
+          "shared_vertex_range": "另一个绘制调用使用了相同的顶点范围。",
+          "track_too_large": "动画超出 GPU 缓冲区大小上限。",
+          "unbalanced_section": "节中的 if 与 endif 行不匹配。",
+          "index_format_unsupported": "不支持的索引格式。",
+          "duplicate_component": "同一网格被动画化了两次。"
         }
       },
       "liquid_emitter": {

@@ -211,11 +211,7 @@ func (s *Shell) showFolderError(err error, prefix string) {
 		}
 		s.toasts.Show(kit.ToastError, T(prefix+"0", "name", name), "")
 	case strings.Contains(text, "MOD_FOLDER_LOCKED"):
-		if _, processes, _ := strings.Cut(text, "MOD_FOLDER_LOCKED|"); processes != "" {
-			s.toasts.Show(kit.ToastWarning, T(prefix+"1", "processes", processes), "")
-		} else {
-			s.toasts.Show(kit.ToastWarning, T(prefix+"1-fallback"), "")
-		}
+		s.toasts.Show(kit.ToastWarning, lockedFolderMessage(text, prefix), "")
 	case strings.Contains(text, "MOD_DOWNLOAD_IN_PROGRESS"):
 		s.toasts.Show(kit.ToastWarning, T("page.mod.download_action_blocked"), "")
 	case prefix == "page.mod.hooks.use-mod-mutations.rename-mutation." &&
@@ -226,6 +222,17 @@ func (s *Shell) showFolderError(err error, prefix string) {
 	default:
 		s.toasts.Show(kit.ToastError, T(prefix+"2"), "")
 	}
+}
+
+// lockedFolderMessage returns the message under prefix for a MOD_FOLDER_LOCKED error text. The process names
+// end at the first line break, where errors joined after the lock begin.
+func lockedFolderMessage(text, prefix string) string {
+	_, processes, _ := strings.Cut(text, "MOD_FOLDER_LOCKED|")
+	processes, _, _ = strings.Cut(processes, "\n")
+	if processes = strings.TrimSpace(processes); processes == "" {
+		return T(prefix + "1-fallback")
+	}
+	return T(prefix+"1", "processes", processes)
 }
 
 func (s *Shell) deleteMod(info mod.ModInfo) {
@@ -428,14 +435,14 @@ func (s *Shell) modToolItems(info mod.ModInfo, nte bool) []kit.MenuItem {
 	return items
 }
 
-// modFileToolItems lists the tools that work on one mod's files, which the context menu and the card's tools
-// menu share.
 func (s *Shell) supportsLiquidEmitter() bool {
 	game := s.gameConfig()
 	return game != nil && deref(game.Importer) != "" && s.deps.Tools != nil &&
 		slices.Contains(s.deps.Tools.LiquidEmitterImporters(), deref(game.Importer))
 }
 
+// modFileToolItems lists the tools that work on one mod's files, which the context menu and the card's tools
+// menu share.
 func (s *Shell) modFileToolItems(info mod.ModInfo) []kit.MenuItem {
 	items := []kit.MenuItem{
 		{
@@ -465,6 +472,12 @@ func (s *Shell) modFileToolItems(info mod.ModInfo) []kit.MenuItem {
 		items = append(items, kit.MenuItem{
 			Label: T("page.tools.liquid_emitter.title") + " (" + T("g.beta") + ")", Icon: lucide.Droplets,
 			OnClick: func() { s.openLiquidEmitterDialog(info.Path, info.Name) },
+		})
+	}
+	if s.supportsFrameInterp() {
+		items = append(items, kit.MenuItem{
+			Label: T(frameInterpPrefix+"title") + " (" + T("g.beta") + ")", Icon: lucide.Film,
+			OnClick: func() { s.openFrameInterpDialog(info.Path, info.Name) },
 		})
 	}
 	return append(items, kit.MenuItem{
@@ -950,5 +963,6 @@ func (s *Shell) showModDialogs(cx *fairy.Cx) {
 	s.bodyShapeDialog(cx)
 	s.touchProfileDialog(cx)
 	s.liquidEmitterDialog(cx)
+	s.frameInterpDialog(cx)
 	s.modLightboxDialog(cx)
 }
