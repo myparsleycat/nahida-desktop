@@ -959,9 +959,8 @@ func (s *Shell) xxmiImporterRow(key string) *fairy.El {
 			running := T("page.setting.xxmi.builtin.running")
 			title.Child(fairy.Box().Size(8, 8).Shrink(0).Radius(4).Fill(t.Success).Label(running))
 		}
-		parts = append(parts, "XXMI")
 		if importer.Mode == xxmi.RuntimeLegacy {
-			parts[0] = "3DMigoto"
+			parts = append(parts, "3DMigoto")
 		}
 	}
 	if importer == nil || importer.PackageInfo.DeployedVersion == "" {
@@ -971,10 +970,14 @@ func (s *Shell) xxmiImporterRow(key string) *fairy.El {
 		parts = append(parts, T("page.setting.xxmi.builtin.customDll"))
 	}
 
-	status := fairy.Text(strings.Join(parts, " · ")).FontSize(12).LineHeight(16).Color(t.MutedForeground).Ellipsis()
+	content := fairy.Col(title).Gap(2).Grow(1).MinW(0)
+	if len(parts) > 0 {
+		content.Child(fairy.Text(strings.Join(parts, " · ")).FontSize(12).LineHeight(16).Color(t.MutedForeground).
+			Ellipsis())
+	}
 	open := fairy.Row(
 		s.importerIcon(key, 32),
-		fairy.Col(title, status).Gap(2).Grow(1).MinW(0),
+		content,
 	).Grow(1).MinW(0).Gap(10).Pad(8).Align(fairy.Center).Cursor(fairy.CursorPointer).Focusable().FocusRing(3, t.Ring.Alpha(0.5)).
 		Label(key).Selected(active).
 		OnClick(func() { s.openXXMIPage(key) })
