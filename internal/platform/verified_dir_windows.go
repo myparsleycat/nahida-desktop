@@ -1,0 +1,197 @@
+package platform
+
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+
+	"golang.org/x/sys/windows"
+)
+
+var ErrDirectoryIdentity = errors.New("directory identity could not be verified")
+
+func openDirectoryEntry(path string, access, sharing uint32) (windows.Handle, error) {
+	name, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		return 0, err
+	}
+	handle, err := windows.CreateFile(name, access, sharing, nil, windows.OPEN_EXISTING,
+		windows.FILE_FLAG_BACKUP_SEMANTICS|windows.FILE_FLAG_OPEN_REPARSE_POINT, 0)
+	if err != nil {
+		return 0, &os.PathError{Op: "open directory", Path: path, Err: err}
+	}
+	return handle, nil
+}
+
+func directoryIdentity(handle windows.Handle) (physical, id string, err error) {
+	var info windows.ByHandleFileInformation
+	if err := windows.GetFileInformationByHandle(handle, &info); err != nil {
+		return "", "", err
+	}
+	if info.FileAttributes&windows.FILE_ATTRIBUTE_DIRECTORY == 0 ||
+		info.FileAttributes&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+		return "", "", ErrDirectoryIdentity
+	}
+	physical, err = FinalPathOfHandle(handle)
+	if err != nil {
+		return "", "", err
+	}
+	id, err = fileIdentity(info)
+	return physical, id, err
+}
+
+func RegularDirectoryIdentity(path string) (physical, id string, err error) {
+	handle, err := openDirectoryEntry(path, windows.FILE_READ_ATTRIBUTES,
+		windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE)
+	if err != nil {
+		return "", "", err
+	}
+	defer func() { _ = windows.CloseHandle(handle) }()
+	return directoryIdentity(handle)
+}
+
+type DirectoryRef struct {
+	Path string
+	ID   string
+}
+
+var ErrDirectoryOverlap = errors.New("protected directory and deletion target overlap")
+
+// RemoveVerifiedDirectory uses the verified target handle for the final unlink and keeps the
+// protected directory out of the deletion tree for the entire operation.
+func RemoveVerifiedDirectory(root string, target, preserve DirectoryRef) error {
+	return withVerifiedDirectoryPair(root, target, preserve, func(handle windows.Handle, physical string) error {
+		relative, err := filepath.Rel(root, physical)
+		if err != nil {
+			return err
+		}
+		parent, err := os.OpenRoot(root)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = parent.Close() }()
+		dir, err := parent.OpenRoot(relative)
+		if err != nil {
+			return err
+		}
+		if err := errors.Join(emptyVerifiedDirectory(dir, target.ID), dir.Close()); err != nil {
+			return err
+		}
+		remove := byte(1)
+		if err := windows.SetFileInformationByHandle(handle, windows.FileDispositionInfo, &remove, 1); err != nil {
+			return &os.PathError{Op: "delete directory", Path: physical, Err: err}
+		}
+		return nil
+	})
+}
+
+func withVerifiedDirectoryPair(
+	root string, target, preserve DirectoryRef, use func(windows.Handle, string) error,
+) error {
+	const read = windows.FILE_READ_ATTRIBUTES | windows.FILE_LIST_DIRECTORY
+	const share = windows.FILE_SHARE_READ | windows.FILE_SHARE_WRITE
+
+	if target.ID == "" || preserve.ID == "" {
+		return ErrDirectoryIdentity
+	}
+	if target.ID == preserve.ID {
+		return ErrDirectoryOverlap
+	}
+	protected, err := openDirectoryEntry(preserve.Path, read, share)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = windows.CloseHandle(protected) }()
+	handle, err := openDirectoryEntry(target.Path, read|windows.DELETE, share)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = windows.CloseHandle(handle) }()
+
+	source, err := verifiedHandlePath(protected, root, preserve)
+	if err != nil {
+		return err
+	}
+	physical, err := verifiedHandlePath(handle, root, target)
+	if err != nil {
+		return err
+	}
+	if SameOrChildPath(source, physical) || SameOrChildPath(physical, source) {
+		return ErrDirectoryOverlap
+	}
+
+	// Moving a parent would move a pinned leaf without renaming the leaf itself.
+	var parents []windows.Handle
+	defer func() {
+		for _, parent := range parents {
+			_ = windows.CloseHandle(parent)
+		}
+	}()
+	seen := map[string]bool{}
+	for _, path := range []string{source, physical} {
+		for dir := filepath.Dir(path); !seen[PathFoldKey(dir)]; dir = filepath.Dir(dir) {
+			parent, err := openDirectoryEntry(dir, read, share)
+			if err != nil {
+				return err
+			}
+			parents = append(parents, parent)
+			actual, _, err := directoryIdentity(parent)
+			if err != nil || !SamePathFold(dir, actual) {
+				return fmt.Errorf("%w: %q", ErrDirectoryIdentity, dir)
+			}
+			seen[PathFoldKey(dir)] = true
+			if SamePathFold(root, dir) {
+				break
+			}
+		}
+	}
+	for _, leaf := range []struct {
+		handle windows.Handle
+		path   string
+	}{{protected, source}, {handle, physical}} {
+		actual, err := FinalPathOfHandle(leaf.handle)
+		if err != nil || !SamePathFold(leaf.path, actual) {
+			return fmt.Errorf("%w: %q", ErrDirectoryIdentity, leaf.path)
+		}
+	}
+	return use(handle, physical)
+}
+
+func verifiedHandlePath(handle windows.Handle, root string, directory DirectoryRef) (string, error) {
+	physical, id, err := directoryIdentity(handle)
+	if err != nil {
+		return "", fmt.Errorf("%w: %w", ErrDirectoryIdentity, err)
+	}
+	if id != directory.ID || !SameOrChildPath(root, physical) || SamePathFold(root, physical) {
+		return "", fmt.Errorf("%w: %q", ErrDirectoryIdentity, directory.Path)
+	}
+	return physical, nil
+}
+
+func emptyVerifiedDirectory(dir *os.Root, expectedID string) error {
+	file, err := dir.Open(".")
+	if err != nil {
+		return err
+	}
+	id, err := FileIdentity(file)
+	closeErr := file.Close()
+	if err := errors.Join(err, closeErr); err != nil {
+		return err
+	}
+	if id != expectedID {
+		return fmt.Errorf("%w: %q", ErrDirectoryIdentity, dir.Name())
+	}
+	entries, err := fs.ReadDir(dir.FS(), ".")
+	if err != nil {
+		return err
+	}
+	var failures []error
+	for _, entry := range entries {
+		if err := dir.RemoveAll(entry.Name()); err != nil {
+			failures = append(failures, err)
+		}
+	}
+	return errors.Join(failures...)
+}

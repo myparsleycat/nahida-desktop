@@ -18,6 +18,15 @@ func TestPathComparison(t *testing.T) {
 	if SamePathFold("", "") {
 		t.Fatal("empty paths must not compare equal")
 	}
+	// U+212A KELVIN SIGN folds to k under strings.EqualFold but not under strings.ToLower.
+	kelvin := filepath.Join(root, "Key", ".", "file.ini")
+	if PathFoldKey(kelvin) != PathFoldKey(filepath.Join(strings.ToUpper(root), "KEY", "file.ini")) ||
+		!SamePathFold(kelvin, filepath.Join(root, "key", "file.ini")) {
+		t.Fatal("paths equal under case folding have different keys")
+	}
+	if PathFoldKey(root) == PathFoldKey(sibling) {
+		t.Fatal("different paths share a key")
+	}
 	if !SameOrChildPath(root, child) || !SameOrChildPath(root, root) {
 		t.Fatal("root or descendant was not recognized")
 	}

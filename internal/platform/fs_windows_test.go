@@ -237,3 +237,107 @@ func TestResolveLinksAroundJunction(t *testing.T) {
 		t.Fatalf("entry = %q, %v", entry, err)
 	}
 }
+
+func TestRemoveVerifiedDirectoryThroughJunctionParent(t *testing.T) {
+	root, err := FinalPath(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(root, "target")
+	if err := os.Mkdir(target, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	alias := filepath.Join(t.TempDir(), "junction")
+	if output, err := exec.Command("cmd", "/c", "mklink", "/J", alias, root).CombinedOutput(); err != nil {
+		t.Fatalf("mklink: %v: %s", err, output)
+	}
+	path := filepath.Join(alias, "target")
+	physical, id, err := RegularDirectoryIdentity(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !SamePathFold(physical, target) {
+		t.Fatalf("physical directory: got %q, want %q", physical, target)
+	}
+	marker := filepath.Join(target, "data.txt")
+	if err := os.WriteFile(marker, []byte("data"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	source := filepath.Join(root, "source")
+	if err := os.Mkdir(source, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	_, sourceID, err := RegularDirectoryIdentity(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	protected := DirectoryRef{Path: source, ID: sourceID}
+	if err := RemoveVerifiedDirectory(
+		root,
+		DirectoryRef{Path: path, ID: id + "-wrong"},
+		protected,
+	); !errors.Is(
+		err,
+		ErrDirectoryIdentity,
+	) {
+		t.Fatalf("removal with wrong identity: %v", err)
+	}
+	if _, err := os.Stat(marker); err != nil {
+		t.Fatal(err)
+	}
+	if err := RemoveVerifiedDirectory(root, DirectoryRef{Path: path, ID: id}, protected); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(target); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("directory still present: %v", err)
+	}
+	if _, err := os.Stat(alias); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestVerifiedDirectoryPairProtectsTheOriginalTree(t *testing.T) {
+	root, err := FinalPath(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	parent := filepath.Join(root, "group")
+	sourcePath := filepath.Join(parent, "original")
+	targetPath := filepath.Join(root, "conversion")
+	for _, path := range []string{sourcePath, targetPath} {
+		if err := os.MkdirAll(path, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	identify := func(path string) DirectoryRef {
+		t.Helper()
+		_, id, err := RegularDirectoryIdentity(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return DirectoryRef{Path: path, ID: id}
+	}
+	source, target := identify(sourcePath), identify(targetPath)
+	movedParent := filepath.Join(targetPath, filepath.Base(parent))
+	movedSource := filepath.Join(targetPath, filepath.Base(sourcePath))
+	if err := withVerifiedDirectoryPair(root, target, source, func(_ windows.Handle, _ string) error {
+		for old, newPath := range map[string]string{sourcePath: movedSource, parent: movedParent} {
+			if err := os.Rename(old, newPath); err == nil {
+				t.Fatalf("moved protected directory %q during deletion", old)
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(sourcePath, movedSource); err != nil {
+		t.Fatalf("move after protection ended: %v", err)
+	}
+	source.Path = movedSource
+	if err := RemoveVerifiedDirectory(root, target, source); !errors.Is(err, ErrDirectoryOverlap) {
+		t.Fatalf("remove with nested original: %v", err)
+	}
+	if _, err := os.Stat(movedSource); err != nil {
+		t.Fatalf("original removed: %v", err)
+	}
+}

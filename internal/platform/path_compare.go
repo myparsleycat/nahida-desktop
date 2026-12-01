@@ -3,20 +3,38 @@ package platform
 import (
 	"path/filepath"
 	"strings"
+	"unicode"
 )
 
 // SamePathFold reports whether two paths point at the same file, comparing
 // case-insensitively because Windows path comparisons are case-insensitive.
 func SamePathFold(left, right string) bool {
-	if left == "" || right == "" {
-		return false
+	leftKey, rightKey := PathFoldKey(left), PathFoldKey(right)
+	return leftKey != "" && leftKey == rightKey
+}
+
+// PathFoldKey returns a map key for path: two paths have the same key exactly
+// when SamePathFold reports them the same. It returns "" for an empty path or
+// one that cannot be made absolute.
+func PathFoldKey(path string) string {
+	if path == "" {
+		return ""
 	}
-	leftAbs, leftErr := filepath.Abs(left)
-	rightAbs, rightErr := filepath.Abs(right)
-	if leftErr != nil || rightErr != nil {
-		return false
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return ""
 	}
-	return strings.EqualFold(filepath.Clean(leftAbs), filepath.Clean(rightAbs))
+	return strings.Map(foldRune, filepath.Clean(abs))
+}
+
+// foldRune maps r to the smallest rune of its simple case folding orbit, the
+// equivalence strings.EqualFold uses.
+func foldRune(r rune) rune {
+	smallest := r
+	for folded := unicode.SimpleFold(r); folded != r; folded = unicode.SimpleFold(folded) {
+		smallest = min(smallest, folded)
+	}
+	return smallest
 }
 
 // SameOrChildPath reports whether target is root itself or lives below it.

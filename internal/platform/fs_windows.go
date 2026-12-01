@@ -63,12 +63,20 @@ func fileTimesFromSys(info os.FileInfo) (ctime, birth time.Time) {
 
 // FileIdentity identifies an open file across renames without conflating copies with matching metadata.
 func FileIdentity(file *os.File) (string, error) {
-	var info windows.ByHandleFileInformation
-	err := windows.GetFileInformationByHandle(windows.Handle(file.Fd()), &info)
+	id, err := fileIdentityOfHandle(windows.Handle(file.Fd()))
 	runtime.KeepAlive(file)
-	if err != nil {
+	return id, err
+}
+
+func fileIdentityOfHandle(handle windows.Handle) (string, error) {
+	var info windows.ByHandleFileInformation
+	if err := windows.GetFileInformationByHandle(handle, &info); err != nil {
 		return "", err
 	}
+	return fileIdentity(info)
+}
+
+func fileIdentity(info windows.ByHandleFileInformation) (string, error) {
 	if info.FileIndexHigh == 0 && info.FileIndexLow == 0 {
 		return "", errors.New("file identity is unavailable")
 	}
