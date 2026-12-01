@@ -47,6 +47,15 @@ type frameInterpTool struct {
 	// or "".
 	ask    string
 	closed bool
+	// created marks the dialog a conversion moved to its new mod.
+	created    bool
+	showTracks bool
+	showKept   bool
+}
+
+var frameInterpNoticeCodes = []string{
+	frameinterp.ErrorNoAnimation, frameinterp.ErrorUnsupportedGame, frameinterp.ErrorUnbound,
+	frameinterp.ErrorGeneratedMod, frameinterp.ErrorSourceCompressed, frameinterp.ErrorUnsupportedINI,
 }
 
 func (s *Shell) supportsFrameInterp() bool {
@@ -108,6 +117,10 @@ func (ft *frameInterpTool) load() {
 				return
 			}
 			ft.analysis, ft.loadErr = &result, nil
+			ft.showTracks = slices.ContainsFunc(result.Tracks, func(track tools.FrameInterpTrack) bool {
+				return len(track.Warnings) > 0
+			})
+			ft.showKept = !result.CanApply
 			if ft.autoApply {
 				ft.autoApply = false
 				if result.Generated == nil {
@@ -148,20 +161,34 @@ func (ft *frameInterpTool) enableSource() {
 	})
 }
 
-func (ft *frameInterpTool) canEnableSource() bool {
-	return ft.loadErr != nil && strings.Contains(ft.loadErr.Error(), frameinterp.ErrorSourceCompressed) &&
-		modname.IsDisabled(filepath.Base(ft.modPath))
+func (ft *frameInterpTool) canEnableSource(code string) bool {
+	return code == frameinterp.ErrorSourceCompressed && modname.IsDisabled(filepath.Base(ft.modPath))
 }
 
-// moveTo follows the dialog to the mod a conversion created or a restore enabled.
-func (ft *frameInterpTool) moveTo(modPath, modName string, autoApply bool) {
+func (ft *frameInterpTool) loadErrorCode() string {
+	if ft.loadErr == nil {
+		return ""
+	}
+	match := frameInterpErrorPattern.FindStringSubmatch(ft.loadErr.Error())
+	if match == nil {
+		return ""
+	}
+	return "FRAME_INTERP_" + match[1]
+}
+
+// moveTo follows the dialog to the mod a conversion created or a restore
+// enabled, and returns the dialog it opened there, or nil when this one was
+// closed.
+func (ft *frameInterpTool) moveTo(modPath, modName string, autoApply bool) *frameInterpTool {
 	s := ft.shell
 	s.refreshListing()
 	if ft.closed || s.tools.frameInterpDialog != ft {
-		return
+		return nil
 	}
 	ft.dispose()
-	s.tools.frameInterpDialog = newFrameInterpTool(s, modPath, modName, autoApply)
+	next := newFrameInterpTool(s, modPath, modName, autoApply)
+	s.tools.frameInterpDialog = next
+	return next
 }
 
 func (ft *frameInterpTool) report(err error, action string) error {
@@ -206,8 +233,11 @@ func (ft *frameInterpTool) apply() {
 					ft.load()
 				}
 			default:
-				s.toasts.Show(kit.ToastSuccess, T(frameInterpPrefix+"created"), result.ModPath)
-				ft.moveTo(result.ModPath, result.ModName, false)
+				if next := ft.moveTo(result.ModPath, result.ModName, false); next != nil {
+					next.created = true
+				} else {
+					s.toasts.Show(kit.ToastSuccess, T(frameInterpPrefix+"created"), result.ModPath)
+				}
 			}
 		})
 	})
@@ -294,13 +324,13 @@ func frameInterpCode(group, code string) string {
 func frameInterpGeneratedText(g *frameinterp.Generated) string {
 	switch {
 	case g.Restorable:
-		return T(frameInterpPrefix+"generated.description", "path", g.Source)
+		return T(frameInterpPrefix + "generated.description")
 	case g.Legacy:
-		return T(frameInterpPrefix+"generated.legacy", "path", g.Source)
+		return T(frameInterpPrefix + "generated.legacy")
 	case g.Overlap:
-		return T(frameInterpPrefix+"generated.source_overlap", "path", g.Source)
+		return T(frameInterpPrefix + "generated.source_overlap")
 	case g.Source != "":
-		return T(frameInterpPrefix+"generated.source_missing", "path", g.Source)
+		return T(frameInterpPrefix + "generated.source_missing")
 	}
 	return T(frameInterpPrefix + "generated.copy")
 }

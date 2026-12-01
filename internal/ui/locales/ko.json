@@ -2229,15 +2229,14 @@
         "nothing_to_convert": "이 모드에는 변환할 수 있는 애니메이션이 없습니다.",
         "retry": "다시 시도",
         "enable_and_analyze": "활성화 후 분석",
-        "summary": {
-          "game": "게임",
-          "tracks": "변환되는 메시",
-          "kept": "유지되는 부분",
-          "size": "크기"
+        "stop": "변환 중지",
+        "plan": {
+          "convert_other": "메시 {{count}}개를 보간 애니메이션으로 변환합니다.",
+          "partial_other": "{{count}}개 부분은 프레임 교체 방식으로 유지됩니다.",
+          "effect": "변환한 모드를 새 폴더에 만들고 원본 모드를 비활성화합니다. 추가 용량: {{size}}"
         },
         "tracks": {
           "title": "변환되는 메시",
-          "empty": "변환되는 메시가 없습니다.",
           "frames": "프레임: {{frames}}",
           "vertices": "정점: {{total}}개 중 {{moving}}개 이동"
         },
@@ -2245,11 +2244,13 @@
           "title": "프레임 교체로 유지되는 부분"
         },
         "generated": {
-          "description": "프레임 보간으로 만든 모드입니다. 원본 위치: {{path}}",
-          "source_overlap": "원본과 변환본 폴더가 서로 중첩되어 복원할 수 없습니다. 원본 경로: {{path}}",
-          "legacy": "이 변환본에는 폴더 식별 정보가 없습니다. 앱에서 복원하거나 다시 변환할 수 없습니다. 원본 경로: {{path}}",
-          "source_missing": "프레임 보간으로 만든 모드이지만 원본({{path}})을 찾을 수 없습니다.",
+          "description": "프레임 보간으로 만든 모드입니다.",
+          "source_overlap": "원본과 변환본 폴더가 서로 중첩되어 복원할 수 없습니다.",
+          "legacy": "이 변환본에는 폴더 식별 정보가 없습니다. 앱에서 복원하거나 다시 변환할 수 없습니다.",
+          "source_missing": "프레임 보간으로 만든 모드이지만 원본을 찾을 수 없습니다.",
           "copy": "프레임 보간으로 만든 모드의 사본이므로 복원할 수 없습니다.",
+          "source_label": "원본 위치",
+          "expected_source_label": "예상 원본 위치",
           "restore": "원본 복원",
           "restore_title": "원본 모드를 복원하시겠습니까?",
           "restore_description": "이 모드를 삭제하고 원본을 활성화합니다.",
@@ -2280,7 +2281,7 @@
           "not_generated": "프레임 보간으로 만든 모드가 아닙니다.",
           "source_missing": "원본 모드를 찾을 수 없습니다: {{detail}}",
           "source_changed": "분석 후 모드가 바뀌었습니다. 다시 분석했으므로 다시 변환하세요.",
-          "source_compressed": "모드 파일이 압축되어 있습니다. 모드를 활성화한 뒤 변환하세요.",
+          "source_compressed": "모드 파일이 압축되어 있습니다.",
           "unsupported_ini": "지원하지 않는 INI 인코딩입니다: {{detail}}",
           "restore_overlap": "원본과 변환본 폴더가 서로 중첩되어 복원할 수 없습니다: {{detail}}",
           "rollback_pending": "변환에 실패했고 롤백을 완료하지 못했습니다. 마지막으로 확인된 폴더 경로는 {{detail}}입니다.",
@@ -2290,9 +2291,10 @@
           "unbound": "모드가 게임의 Mods 폴더에 있지 않습니다."
         },
         "warning": {
-          "large_frame_jumps": "프레임 간 변화가 큼",
-          "unified_growth": "어느 프레임보다 정점이 많음",
-          "nearest_flags": "가까운 프레임의 플래그 사용"
+          "unified_growth": "어느 프레임보다 정점이 많음"
+        },
+        "warning_detail": {
+          "unified_growth": "변환한 메시의 정점 수가 정점이 가장 많은 프레임의 1.5배를 넘습니다."
         },
         "reason": {
           "clock_unsupported": "프레임 변수가 지원하는 시간 수식으로 설정되지 않습니다.",

@@ -2229,15 +2229,14 @@
         "nothing_to_convert": "このMODには変換できるアニメーションがありません。",
         "retry": "再試行",
         "enable_and_analyze": "有効にして分析",
-        "summary": {
-          "game": "ゲーム",
-          "tracks": "変換されるメッシュ",
-          "kept": "変更されない部分",
-          "size": "サイズ"
+        "stop": "変換を中止",
+        "plan": {
+          "convert_other": "{{count}}個のメッシュを補間アニメーションに変換します。",
+          "partial_other": "{{count}}個の部分はフレーム切り替えのまま残ります。",
+          "effect": "変換後のMODを新しいフォルダーに作成し、元のMODを無効にします。追加サイズ: {{size}}"
         },
         "tracks": {
           "title": "変換されるメッシュ",
-          "empty": "変換されるメッシュはありません。",
           "frames": "フレーム: {{frames}}",
           "vertices": "頂点: {{total}}個中{{moving}}個が移動"
         },
@@ -2245,11 +2244,13 @@
           "title": "フレーム切り替えのまま残る部分"
         },
         "generated": {
-          "description": "フレーム補間で作成したMODです。元のMODの場所: {{path}}",
-          "source_overlap": "元のフォルダーと変換後のフォルダーが入れ子になっているため復元できません。元のパス: {{path}}",
-          "legacy": "この変換済みModにはフォルダーの識別情報がありません。アプリからの復元と再変換はできません。元のパス: {{path}}",
-          "source_missing": "フレーム補間で作成したMODですが、元のMOD({{path}})が見つかりません。",
+          "description": "フレーム補間で作成したMODです。",
+          "source_overlap": "元のフォルダーと変換後のフォルダーが入れ子になっているため復元できません。",
+          "legacy": "この変換済みModにはフォルダーの識別情報がありません。アプリからの復元と再変換はできません。",
+          "source_missing": "フレーム補間で作成したMODですが、元のMODが見つかりません。",
           "copy": "フレーム補間で作成したMODのコピーのため、復元できません。",
+          "source_label": "元の場所",
+          "expected_source_label": "元のMODの推定位置",
           "restore": "元のMODを復元",
           "restore_title": "元のMODを復元しますか?",
           "restore_description": "このMODを削除し、元のMODを有効にします。",
@@ -2280,7 +2281,7 @@
           "not_generated": "このMODはフレーム補間で作成されたものではありません。",
           "source_missing": "元のMODが見つかりません: {{detail}}",
           "source_changed": "解析後にMODが変更されました。再解析したので、もう一度変換してください。",
-          "source_compressed": "MODのファイルが圧縮されています。MODを有効にしてから変換してください。",
+          "source_compressed": "MODのファイルが圧縮されています。",
           "unsupported_ini": "対応していないINIエンコーディングです: {{detail}}",
           "restore_overlap": "元のフォルダーと変換後のフォルダーが入れ子になっています: {{detail}}",
           "rollback_pending": "変換に失敗し、ロールバックが完了しませんでした。最後に確認されたフォルダーのパスは {{detail}} です。",
@@ -2290,9 +2291,10 @@
           "unbound": "MODがゲームのMODs フォルダーにありません。"
         },
         "warning": {
-          "large_frame_jumps": "フレーム間の変化が大きい",
-          "unified_growth": "どのフレームよりも頂点が多い",
-          "nearest_flags": "近いフレームのフラグを使用"
+          "unified_growth": "どのフレームよりも頂点が多い"
+        },
+        "warning_detail": {
+          "unified_growth": "変換後のメッシュの頂点数が、頂点数が最も多いフレームの1.5倍を超えています。"
         },
         "reason": {
           "clock_unsupported": "フレーム変数が対応する時間式で設定されていません。",

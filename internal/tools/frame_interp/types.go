@@ -73,12 +73,7 @@ const (
 	ReasonDuplicateTrackComponents = "DUPLICATE_COMPONENT"
 )
 
-// Warnings about converted tracks.
-const (
-	WarningLargeFrameJumps = "LARGE_FRAME_JUMPS"
-	WarningUnifiedGrowth   = "UNIFIED_GROWTH"
-	WarningNearestFlags    = "NEAREST_FLAGS"
-)
+const WarningUnifiedGrowth = "UNIFIED_GROWTH"
 
 // Kept is a part of the mod that keeps swapping frames, and why.
 type Kept struct {

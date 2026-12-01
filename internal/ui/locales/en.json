@@ -2235,15 +2235,16 @@
         "nothing_to_convert": "No animation in this mod can be converted.",
         "retry": "Retry",
         "enable_and_analyze": "Enable and analyze",
-        "summary": {
-          "game": "Game",
-          "tracks": "Converted meshes",
-          "kept": "Unchanged parts",
-          "size": "Size"
+        "stop": "Stop conversion",
+        "plan": {
+          "convert_one": "Converts {{count}} mesh to interpolated animation.",
+          "convert_other": "Converts {{count}} meshes to interpolated animation.",
+          "partial_one": "{{count}} part stays as a frame swap.",
+          "partial_other": "{{count}} parts stay as frame swaps.",
+          "effect": "Creates the converted mod in a new folder and disables the original. Additional size: {{size}}"
         },
         "tracks": {
           "title": "Converted meshes",
-          "empty": "No meshes are converted.",
           "frames": "Frames: {{frames}}",
           "vertices": "Vertices: {{moving}} moving of {{total}}"
         },
@@ -2251,11 +2252,13 @@
           "title": "Parts kept as frame swaps"
         },
         "generated": {
-          "description": "This mod was created by frame interpolation. The original is at {{path}}.",
-          "source_overlap": "Restore is unavailable because the original and converted folders overlap. Original path: {{path}}",
-          "legacy": "This conversion has no recorded folder identity. Restore and reconversion are unavailable in the app. Original path: {{path}}",
-          "source_missing": "This mod was created by frame interpolation, but the original at {{path}} was not found.",
+          "description": "This mod was created by frame interpolation.",
+          "source_overlap": "Restore is unavailable because the original and converted folders overlap.",
+          "legacy": "This conversion has no recorded folder identity. Restore and reconversion are unavailable in the app.",
+          "source_missing": "This mod was created by frame interpolation, but the original was not found.",
           "copy": "This folder is a copy of a mod created by frame interpolation and cannot be restored.",
+          "source_label": "Original",
+          "expected_source_label": "Expected original location",
           "restore": "Restore original",
           "restore_title": "Restore the original mod?",
           "restore_description": "Deletes this mod and enables the original.",
@@ -2286,7 +2289,7 @@
           "not_generated": "This mod was not created by frame interpolation.",
           "source_missing": "The original mod was not found: {{detail}}",
           "source_changed": "The mod changed after analysis. It was analyzed again; convert again.",
-          "source_compressed": "The mod's files are compressed. Enable the mod, then convert it.",
+          "source_compressed": "The mod's files are compressed.",
           "unsupported_ini": "Unsupported INI encoding: {{detail}}",
           "restore_overlap": "The original and converted folders overlap: {{detail}}",
           "rollback_pending": "Conversion failed and rollback is incomplete. The last known folder path is {{detail}}.",
@@ -2296,9 +2299,10 @@
           "unbound": "The mod is not in a game's Mods folder."
         },
         "warning": {
-          "large_frame_jumps": "Large jumps between frames",
-          "unified_growth": "More vertices than any frame",
-          "nearest_flags": "Flags from the nearer frame"
+          "unified_growth": "More vertices than any frame"
+        },
+        "warning_detail": {
+          "unified_growth": "The converted mesh has more than 1.5 times the vertices of the largest frame."
         },
         "reason": {
           "clock_unsupported": "The frame variable is not set by a supported time formula.",

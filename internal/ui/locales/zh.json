@@ -2229,15 +2229,14 @@
         "nothing_to_convert": "此模组中没有可转换的动画。",
         "retry": "重试",
         "enable_and_analyze": "启用并分析",
-        "summary": {
-          "game": "游戏",
-          "tracks": "转换的网格",
-          "kept": "保持不变的部分",
-          "size": "大小"
+        "stop": "停止转换",
+        "plan": {
+          "convert_other": "将 {{count}} 个网格转换为插值动画。",
+          "partial_other": "{{count}} 个部分保留为帧切换。",
+          "effect": "在新文件夹中创建转换后的模组，并禁用原模组。额外占用：{{size}}"
         },
         "tracks": {
           "title": "转换的网格",
-          "empty": "没有要转换的网格。",
           "frames": "帧数：{{frames}}",
           "vertices": "顶点：{{total}} 个中 {{moving}} 个移动"
         },
@@ -2245,11 +2244,13 @@
           "title": "保留为帧切换的部分"
         },
         "generated": {
-          "description": "此模组由帧插值创建。原模组位于 {{path}}。",
-          "source_overlap": "原始文件夹与转换后的文件夹互相嵌套，无法恢复。原始路径：{{path}}",
-          "legacy": "此转换结果没有文件夹标识。无法在应用中恢复或重新转换。原始路径：{{path}}",
-          "source_missing": "此模组由帧插值创建，但找不到原模组（{{path}}）。",
+          "description": "此模组由帧插值创建。",
+          "source_overlap": "原始文件夹与转换后的文件夹互相嵌套，无法恢复。",
+          "legacy": "此转换结果没有文件夹标识。无法在应用中恢复或重新转换。",
+          "source_missing": "此模组由帧插值创建，但找不到原模组。",
           "copy": "此文件夹是帧插值所创建模组的副本，无法恢复。",
+          "source_label": "原始位置",
+          "expected_source_label": "原模组的预期位置",
           "restore": "恢复原模组",
           "restore_title": "要恢复原模组吗？",
           "restore_description": "删除此模组并启用原模组。",
@@ -2280,7 +2281,7 @@
           "not_generated": "此模组不是由帧插值创建的。",
           "source_missing": "找不到原模组：{{detail}}",
           "source_changed": "分析后模组已更改。已重新分析，请重新转换。",
-          "source_compressed": "模组文件已压缩。请先启用模组再进行转换。",
+          "source_compressed": "模组文件已压缩。",
           "unsupported_ini": "不支持的 INI 编码：{{detail}}",
           "restore_overlap": "原始文件夹与转换后的文件夹互相嵌套：{{detail}}",
           "rollback_pending": "转换失败，回滚未完成。最后已知的文件夹路径为 {{detail}}。",
@@ -2290,9 +2291,10 @@
           "unbound": "模组不在游戏的 Mods 文件夹中。"
         },
         "warning": {
-          "large_frame_jumps": "帧间变化较大",
-          "unified_growth": "顶点多于任一帧",
-          "nearest_flags": "使用较近帧的标志"
+          "unified_growth": "顶点多于任一帧"
+        },
+        "warning_detail": {
+          "unified_growth": "转换后网格的顶点数超过顶点最多的帧的 1.5 倍。"
         },
         "reason": {
           "clock_unsupported": "帧变量不是由支持的时间公式设置的。",
