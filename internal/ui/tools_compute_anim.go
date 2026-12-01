@@ -16,21 +16,21 @@ import (
 	"nahida.live/desktop/internal/modname"
 	"nahida.live/desktop/internal/platform"
 	"nahida.live/desktop/internal/tools"
-	frameinterp "nahida.live/desktop/internal/tools/frame_interp"
+	"nahida.live/desktop/internal/tools/computeanim"
 )
 
-const frameInterpPrefix = "page.tools.frame_interp."
+const computeAnimPrefix = "page.tools.compute_anim."
 
-var frameInterpErrorPattern = regexp.MustCompile(`FRAME_INTERP_([A-Z_]+)(?::([^\n]*))?`)
+var computeAnimErrorPattern = regexp.MustCompile(`COMPUTE_ANIM_([A-Z_]+)(?::([^\n]*))?`)
 
-// frameInterpTool is the frame interpolation dialog for one mod folder;
+// computeAnimTool is the animation interpolation dialog for one mod folder;
 // moving to the folder it created or restored makes a new one.
-type frameInterpTool struct {
+type computeAnimTool struct {
 	shell   *Shell
 	modPath string
 	modName string
 
-	analysis   *tools.FrameInterpAnalysis
+	analysis   *tools.ComputeAnimAnalysis
 	loadErr    error
 	cancelLoad context.CancelFunc
 	// autoApply starts the conversion once the analysis allows it, for a
@@ -40,7 +40,7 @@ type frameInterpTool struct {
 	busy string
 	// progress is the last progress event for modPath, while loading or
 	// converting.
-	progress   *tools.FrameInterpProgress
+	progress   *tools.ComputeAnimProgress
 	cancel     context.CancelFunc
 	cancelling bool
 	// ask names the question shown over the dialog: "restore", "reconvert"
@@ -53,60 +53,60 @@ type frameInterpTool struct {
 	showKept   bool
 }
 
-var frameInterpNoticeCodes = []string{
-	frameinterp.ErrorNoAnimation, frameinterp.ErrorUnsupportedGame, frameinterp.ErrorUnbound,
-	frameinterp.ErrorGeneratedMod, frameinterp.ErrorSourceCompressed, frameinterp.ErrorUnsupportedINI,
+var computeAnimNoticeCodes = []string{
+	computeanim.ErrorNoAnimation, computeanim.ErrorUnsupportedGame, computeanim.ErrorUnbound,
+	computeanim.ErrorGeneratedMod, computeanim.ErrorSourceCompressed, computeanim.ErrorUnsupportedINI,
 }
 
-func (s *Shell) supportsFrameInterp() bool {
+func (s *Shell) supportsComputeAnim() bool {
 	game := s.gameConfig()
 	return game != nil && s.deps.Tools != nil &&
-		slices.ContainsFunc(s.deps.Tools.FrameInterpImporters(), func(name string) bool {
+		slices.ContainsFunc(s.deps.Tools.ComputeAnimImporters(), func(name string) bool {
 			return strings.EqualFold(name, deref(game.Importer))
 		})
 }
 
-// openFrameInterpDialog shows the frame interpolation dialog for the mod at modPath.
-func (s *Shell) openFrameInterpDialog(modPath, modName string) {
-	if s.tools.frameInterpDialog != nil || s.deps.Tools == nil {
+// openComputeAnimDialog shows the animation interpolation dialog for the mod at modPath.
+func (s *Shell) openComputeAnimDialog(modPath, modName string) {
+	if s.tools.computeAnimDialog != nil || s.deps.Tools == nil {
 		return
 	}
-	s.tools.frameInterpDialog = newFrameInterpTool(s, modPath, modName, false)
+	s.tools.computeAnimDialog = newComputeAnimTool(s, modPath, modName, false)
 }
 
-func newFrameInterpTool(s *Shell, modPath, modName string, autoApply bool) *frameInterpTool {
-	ft := &frameInterpTool{shell: s, modPath: modPath, modName: modName, autoApply: autoApply}
+func newComputeAnimTool(s *Shell, modPath, modName string, autoApply bool) *computeAnimTool {
+	ft := &computeAnimTool{shell: s, modPath: modPath, modName: modName, autoApply: autoApply}
 	ft.load()
 	return ft
 }
 
-func (ft *frameInterpTool) requestClose() {
+func (ft *computeAnimTool) requestClose() {
 	if ft.busy != "" {
 		return
 	}
 	ft.dispose()
-	if ft.shell.tools.frameInterpDialog == ft {
-		ft.shell.tools.frameInterpDialog = nil
+	if ft.shell.tools.computeAnimDialog == ft {
+		ft.shell.tools.computeAnimDialog = nil
 	}
 }
 
 // dispose stops the analysis and drops the plan the service kept for it.
-func (ft *frameInterpTool) dispose() {
+func (ft *computeAnimTool) dispose() {
 	ft.closed = true
 	if ft.cancelLoad != nil {
 		ft.cancelLoad()
 	}
-	ft.shell.deps.Tools.FrameInterpForget(ft.modPath)
+	ft.shell.deps.Tools.ComputeAnimForget(ft.modPath)
 }
 
-func (ft *frameInterpTool) load() {
+func (ft *computeAnimTool) load() {
 	path := ft.modPath
 	s := ft.shell
 	ctx, cancel := context.WithCancel(context.Background())
 	ft.cancelLoad = cancel
 	s.background(func(context.Context) {
 		defer cancel()
-		result, err := s.deps.Tools.FrameInterpAnalyze(ctx, path)
+		result, err := s.deps.Tools.ComputeAnimAnalyze(ctx, path)
 		fairy.Go(func() {
 			if ft.closed {
 				return
@@ -117,7 +117,7 @@ func (ft *frameInterpTool) load() {
 				return
 			}
 			ft.analysis, ft.loadErr = &result, nil
-			ft.showTracks = slices.ContainsFunc(result.Tracks, func(track tools.FrameInterpTrack) bool {
+			ft.showTracks = slices.ContainsFunc(result.Tracks, func(track tools.ComputeAnimTrack) bool {
 				return len(track.Warnings) > 0
 			})
 			ft.showKept = !result.CanApply
@@ -131,7 +131,7 @@ func (ft *frameInterpTool) load() {
 	})
 }
 
-func (ft *frameInterpTool) retry() {
+func (ft *computeAnimTool) retry() {
 	if ft.busy != "" {
 		return
 	}
@@ -141,7 +141,7 @@ func (ft *frameInterpTool) retry() {
 
 // enableSource enables the disabled mod whose compressed files the analysis
 // could not read, which restores them, and analyzes it again.
-func (ft *frameInterpTool) enableSource() {
+func (ft *computeAnimTool) enableSource() {
 	if ft.busy != "" {
 		return
 	}
@@ -161,37 +161,37 @@ func (ft *frameInterpTool) enableSource() {
 	})
 }
 
-func (ft *frameInterpTool) canEnableSource(code string) bool {
-	return code == frameinterp.ErrorSourceCompressed && modname.IsDisabled(filepath.Base(ft.modPath))
+func (ft *computeAnimTool) canEnableSource(code string) bool {
+	return code == computeanim.ErrorSourceCompressed && modname.IsDisabled(filepath.Base(ft.modPath))
 }
 
-func (ft *frameInterpTool) loadErrorCode() string {
+func (ft *computeAnimTool) loadErrorCode() string {
 	if ft.loadErr == nil {
 		return ""
 	}
-	match := frameInterpErrorPattern.FindStringSubmatch(ft.loadErr.Error())
+	match := computeAnimErrorPattern.FindStringSubmatch(ft.loadErr.Error())
 	if match == nil {
 		return ""
 	}
-	return "FRAME_INTERP_" + match[1]
+	return "COMPUTE_ANIM_" + match[1]
 }
 
 // moveTo follows the dialog to the mod a conversion created or a restore
 // enabled, and returns the dialog it opened there, or nil when this one was
 // closed.
-func (ft *frameInterpTool) moveTo(modPath, modName string, autoApply bool) *frameInterpTool {
+func (ft *computeAnimTool) moveTo(modPath, modName string, autoApply bool) *computeAnimTool {
 	s := ft.shell
 	s.refreshListing()
-	if ft.closed || s.tools.frameInterpDialog != ft {
+	if ft.closed || s.tools.computeAnimDialog != ft {
 		return nil
 	}
 	ft.dispose()
-	next := newFrameInterpTool(s, modPath, modName, autoApply)
-	s.tools.frameInterpDialog = next
+	next := newComputeAnimTool(s, modPath, modName, autoApply)
+	s.tools.computeAnimDialog = next
 	return next
 }
 
-func (ft *frameInterpTool) report(err error, action string) error {
+func (ft *computeAnimTool) report(err error, action string) error {
 	if infra.IsCancellationError(err) {
 		return err
 	}
@@ -199,18 +199,18 @@ func (ft *frameInterpTool) report(err error, action string) error {
 	if _, ok := err.(infra.ContractError); ok { //nolint:errorlint // only an unwrapped contract error goes unlogged
 		return err
 	}
-	return infra.ReportError(ft.shell.deps.Log, err, "FrameInterp."+action, infra.Diagnostic{
-		Operation: "frame-interp-" + action, Fields: map[string]any{"modPath": ft.modPath},
+	return infra.ReportError(ft.shell.deps.Log, err, "ComputeAnim."+action, infra.Diagnostic{
+		Operation: "compute-anim-" + action, Fields: map[string]any{"modPath": ft.modPath},
 	})
 }
 
-func (ft *frameInterpTool) apply() {
+func (ft *computeAnimTool) apply() {
 	a := ft.analysis
 	if ft.busy != "" || a == nil || !a.CanApply {
 		return
 	}
 	ft.busy, ft.progress, ft.cancel, ft.cancelling = "apply", nil, nil, false
-	input := tools.FrameInterpApplyInput{ModPath: ft.modPath, Digest: a.Digest}
+	input := tools.ComputeAnimApplyInput{ModPath: ft.modPath, Digest: a.Digest}
 	s := ft.shell
 	s.background(func(parent context.Context) {
 		ctx, cancel := context.WithCancel(parent)
@@ -220,15 +220,15 @@ func (ft *frameInterpTool) apply() {
 				ft.cancel = cancel
 			}
 		})
-		result, err := s.deps.Tools.FrameInterpApply(ctx, input)
+		result, err := s.deps.Tools.ComputeAnimApply(ctx, input)
 		fairy.Go(func() {
 			ft.busy, ft.cancel, ft.cancelling, ft.progress = "", nil, false, nil
 			switch {
 			case infra.IsCancellationError(err):
-				s.toasts.Show(kit.ToastInfo, T(frameInterpPrefix+"cancelled"), "")
+				s.toasts.Show(kit.ToastInfo, T(computeAnimPrefix+"cancelled"), "")
 			case err != nil:
-				s.toasts.Show(kit.ToastError, frameInterpErrorMessage(ft.report(err, "apply")), "")
-				if strings.Contains(err.Error(), frameinterp.ErrorSourceChanged) {
+				s.toasts.Show(kit.ToastError, computeAnimErrorMessage(ft.report(err, "apply")), "")
+				if strings.Contains(err.Error(), computeanim.ErrorSourceChanged) {
 					ft.analysis = nil
 					ft.load()
 				}
@@ -236,14 +236,14 @@ func (ft *frameInterpTool) apply() {
 				if next := ft.moveTo(result.ModPath, result.ModName, false); next != nil {
 					next.created = true
 				} else {
-					s.toasts.Show(kit.ToastSuccess, T(frameInterpPrefix+"created"), result.ModPath)
+					s.toasts.Show(kit.ToastSuccess, T(computeAnimPrefix+"created"), result.ModPath)
 				}
 			}
 		})
 	})
 }
 
-func (ft *frameInterpTool) stop() {
+func (ft *computeAnimTool) stop() {
 	if ft.cancel != nil && !ft.cancelling {
 		ft.cancelling = true
 		ft.cancel()
@@ -252,7 +252,7 @@ func (ft *frameInterpTool) stop() {
 
 // restore deletes the converted mod and moves the dialog to its original;
 // a reconversion then converts the original again.
-func (ft *frameInterpTool) restore(reconvert bool) {
+func (ft *computeAnimTool) restore(reconvert bool) {
 	ft.ask = ""
 	if ft.busy != "" {
 		return
@@ -261,15 +261,15 @@ func (ft *frameInterpTool) restore(reconvert bool) {
 	path := ft.modPath
 	s := ft.shell
 	s.background(func(ctx context.Context) {
-		result, err := s.deps.Tools.FrameInterpRestore(ctx, path)
+		result, err := s.deps.Tools.ComputeAnimRestore(ctx, path)
 		fairy.Go(func() {
 			ft.busy = ""
 			if err != nil {
 				reported := ft.report(err, "restore")
 				if result.CleanupPendingPath != "" {
-					s.toasts.Show(kit.ToastWarning, T(frameInterpPrefix+"cleanup_pending"), result.CleanupPendingPath)
+					s.toasts.Show(kit.ToastWarning, T(computeAnimPrefix+"cleanup_pending"), result.CleanupPendingPath)
 				} else {
-					s.toasts.Show(kit.ToastError, frameInterpErrorMessage(reported), "")
+					s.toasts.Show(kit.ToastError, computeAnimErrorMessage(reported), "")
 				}
 				if result.ModPath != "" {
 					ft.moveTo(result.ModPath, result.ModName, false)
@@ -277,9 +277,9 @@ func (ft *frameInterpTool) restore(reconvert bool) {
 				return
 			}
 			if !reconvert {
-				message := T(frameInterpPrefix + "restored")
+				message := T(computeAnimPrefix + "restored")
 				if !result.SourceEnabled {
-					message = T(frameInterpPrefix + "restored_disabled")
+					message = T(computeAnimPrefix + "restored_disabled")
 				}
 				s.toasts.Show(kit.ToastSuccess, message, result.ModPath)
 			}
@@ -289,48 +289,46 @@ func (ft *frameInterpTool) restore(reconvert bool) {
 }
 
 // onProgress takes a progress event of the folder the dialog is working on.
-func (ft *frameInterpTool) onProgress(event tools.FrameInterpProgress) {
+func (ft *computeAnimTool) onProgress(event tools.ComputeAnimProgress) {
 	if platform.SamePathFold(event.ModPath, ft.modPath) && (ft.busy == "apply" || ft.analysis == nil) {
 		ft.progress = &event
 	}
 }
 
-func frameInterpErrorMessage(err error) string {
+func computeAnimErrorMessage(err error) string {
 	message := err.Error()
 	if errors.Is(err, mod.ErrModFolderLocked) {
 		return lockedFolderMessage(message, "page.mod.hooks.use-mod-mutations.toggle-mutation.")
 	}
-	match := frameInterpErrorPattern.FindStringSubmatch(message)
+	match := computeAnimErrorPattern.FindStringSubmatch(message)
 	if match == nil {
 		return message
 	}
-	key := frameInterpPrefix + "error." + strings.ToLower(match[1])
+	key := computeAnimPrefix + "error." + strings.ToLower(match[1])
 	if !catalog.Has(key) {
 		return message
 	}
 	return T(key, "detail", strings.TrimSpace(match[2]))
 }
 
-// frameInterpCode returns the text of a reason, warning or stage code under
+// computeAnimCode returns the text of a reason, warning or stage code under
 // group, or the code itself when no text exists for it.
-func frameInterpCode(group, code string) string {
-	key := frameInterpPrefix + group + "." + strings.ReplaceAll(strings.ToLower(code), "-", "_")
+func computeAnimCode(group, code string) string {
+	key := computeAnimPrefix + group + "." + strings.ReplaceAll(strings.ToLower(code), "-", "_")
 	if !catalog.Has(key) {
 		return code
 	}
 	return T(key)
 }
 
-func frameInterpGeneratedText(g *frameinterp.Generated) string {
+func computeAnimGeneratedText(g *computeanim.Generated) string {
 	switch {
 	case g.Restorable:
-		return T(frameInterpPrefix + "generated.description")
-	case g.Legacy:
-		return T(frameInterpPrefix + "generated.legacy")
+		return T(computeAnimPrefix + "generated.description")
 	case g.Overlap:
-		return T(frameInterpPrefix + "generated.source_overlap")
+		return T(computeAnimPrefix + "generated.source_overlap")
 	case g.Source != "":
-		return T(frameInterpPrefix + "generated.source_missing")
+		return T(computeAnimPrefix + "generated.source_missing")
 	}
-	return T(frameInterpPrefix + "generated.copy")
+	return T(computeAnimPrefix + "generated.copy")
 }

@@ -1,7 +1,8 @@
-package frameinterp
+package computeanim
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -14,6 +15,7 @@ import (
 	"nahida.live/desktop/internal/db"
 	"nahida.live/desktop/internal/infra"
 	"nahida.live/desktop/internal/mod/appliedtool"
+	"nahida.live/desktop/internal/mod/metadata"
 	"nahida.live/desktop/internal/platform"
 	"nahida.live/desktop/internal/tools/derivedmod"
 	"nahida.live/desktop/internal/tools/frameswap"
@@ -174,7 +176,7 @@ func (f *serviceFixture) assertUntouched(t *testing.T) {
 func stagingFolder(modsRoot string) string {
 	entries, _ := os.ReadDir(modsRoot)
 	for _, entry := range entries {
-		if strings.HasPrefix(entry.Name(), "DISABLED .nhd-fi-") {
+		if strings.HasPrefix(entry.Name(), "DISABLED .nhd-ca-") {
 			return filepath.Join(modsRoot, entry.Name())
 		}
 	}
@@ -194,6 +196,10 @@ func TestServiceApplyAndRestore(t *testing.T) {
 		[]byte(`{"modKey":"source"}`),
 		0o600,
 	); err != nil {
+		t.Fatal(err)
+	}
+	const sourceMetadata = `{"preview": "shot.png"}`
+	if err := os.WriteFile(filepath.Join(f.source, metadata.FileName), []byte(sourceMetadata), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	analysis := f.analyze(t)
@@ -225,10 +231,21 @@ func TestServiceApplyAndRestore(t *testing.T) {
 	if data, err := os.ReadFile(filepath.Join(disabled, "mod.ini")); err != nil || string(data) != string(f.ini) {
 		t.Fatalf("original changed: %v", err)
 	}
-	if tools, err := appliedtool.Detect(
-		result.ModPath,
-	); err != nil ||
-		!slices.Contains(tools, appliedtool.FrameInterpolation) {
+	output, err := metadata.Read(result.ModPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var document map[string]json.RawMessage
+	if err := json.Unmarshal(output, &document); err != nil || string(document["preview"]) != `"shot.png"` ||
+		document[appliedtool.ComputeAnimKey] == nil {
+		t.Fatalf("output metadata %s, %v", output, err)
+	}
+	if data, err := os.ReadFile(filepath.Join(disabled, metadata.FileName)); err != nil ||
+		string(data) != sourceMetadata {
+		t.Fatalf("original metadata %q, %v", data, err)
+	}
+	if tools, err := appliedtool.Detect(result.ModPath, output); err != nil ||
+		!slices.Contains(tools, appliedtool.ComputeAnim) {
 		t.Fatalf("detected %v, %v", tools, err)
 	}
 	generated, err := f.service.Analyze(ctx, result.ModPath)
@@ -361,7 +378,7 @@ func TestServiceRollbackKeepsOutputWhenRetireFails(t *testing.T) {
 		!strings.HasPrefix(err.Error(), ErrorRollbackPending+":"+output) {
 		t.Fatalf("apply: %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(output, appliedtool.FrameInterpManifestFile)); err != nil {
+	if _, generated, err := readManifest(output); err != nil || !generated {
 		t.Fatalf("converted manifest was not retained: %v", err)
 	}
 	if data, err := os.ReadFile(filepath.Join(f.source, "mod.ini")); err != nil || string(data) != string(f.ini) {
@@ -384,7 +401,7 @@ func TestServiceRestoreFailures(t *testing.T) {
 		if _, err := f.service.Restore(context.Background(), result.ModPath); err == nil {
 			t.Fatal("restore succeeded")
 		}
-		if _, err := os.Stat(filepath.Join(result.ModPath, appliedtool.FrameInterpManifestFile)); err != nil {
+		if _, generated, err := readManifest(result.ModPath); err != nil || !generated {
 			t.Fatalf("converted mod not enabled again: %v", err)
 		}
 		if _, err := os.Stat(result.SourcePath); err != nil {
@@ -548,7 +565,7 @@ func TestServiceApplyRejectsChangedBuffers(t *testing.T) {
 
 func TestServiceApplyPreservesExistingOutputResource(t *testing.T) {
 	f := newServiceFixture(t)
-	resource := filepath.Join(f.source, "FrameInterp", "Body_base.buf")
+	resource := filepath.Join(f.source, "ComputeAnim", "Body_base.buf")
 	if err := os.Mkdir(filepath.Dir(resource), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -556,7 +573,7 @@ func TestServiceApplyPreservesExistingOutputResource(t *testing.T) {
 	if err := os.WriteFile(resource, data, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	f.ini = append(f.ini, []byte("\n[ResourceExisting]\ntype = Buffer\nfilename = FrameInterp/Body_base.buf\n")...)
+	f.ini = append(f.ini, []byte("\n[ResourceExisting]\ntype = Buffer\nfilename = ComputeAnim/Body_base.buf\n")...)
 	if err := os.WriteFile(filepath.Join(f.source, "mod.ini"), f.ini, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -664,7 +681,7 @@ func TestServiceRestoreReportsDirectorySharingViolation(t *testing.T) {
 				!restored.SourceEnabled || restored.CleanupPendingPath != retired {
 				t.Fatalf("restore: %+v, %v", restored, err)
 			}
-			if _, err := os.Stat(filepath.Join(retired, appliedtool.FrameInterpManifestFile)); err != nil {
+			if _, generated, err := readManifest(retired); err != nil || !generated {
 				t.Fatalf("converted mod manifest: %v", err)
 			}
 		})
@@ -727,37 +744,6 @@ func TestServiceApplyPreservesConditionalFrameSelection(t *testing.T) {
 		t.Fatal("draw skip is missing from the valid-frame branch")
 	}
 	t.Fatal("CommandListBody is missing")
-}
-
-func TestServiceRestoreRejectsLegacyManifest(t *testing.T) {
-	f := newServiceFixture(t)
-	ctx := t.Context()
-	a := f.analyze(t)
-	result, err := f.service.Apply(ctx, ApplyInput{ModPath: f.source, Digest: a.Digest})
-	if err != nil {
-		t.Fatal(err)
-	}
-	m, _, err := readManifest(result.ModPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	m.Version = 1
-	m.SourceID, m.GeneratedID = "", ""
-	if err := writeManifest(result.ModPath, m, false); err != nil {
-		t.Fatal(err)
-	}
-	analysis, err := f.service.Analyze(ctx, result.ModPath)
-	if err != nil || analysis.Generated == nil || analysis.Generated.Restorable ||
-		!analysis.Generated.Legacy || analysis.Generated.Source != result.SourcePath {
-		t.Fatalf("legacy analysis: %+v, %v", analysis, err)
-	}
-	f.mods.enabled, f.mods.disabled = nil, nil
-	if _, err := f.service.Restore(ctx, result.ModPath); !hasCode(err, ErrorRestoreIdentity) {
-		t.Fatalf("restore: %v", err)
-	}
-	if len(f.mods.enabled) != 0 || len(f.mods.disabled) != 0 {
-		t.Fatalf("legacy restore toggled mods: %q, %q", f.mods.enabled, f.mods.disabled)
-	}
 }
 
 func TestServiceApplyRejectsEditedINI(t *testing.T) {
@@ -853,7 +839,7 @@ func TestServiceRollbackPreservesReplacementOutput(t *testing.T) {
 				if !strings.HasPrefix(err.Error(), ErrorRollbackPending+":"+target) || len(f.mods.disabled) != 0 {
 					t.Fatalf("rollback disabled %q, apply error: %v", f.mods.disabled, err)
 				}
-				if _, err := os.Stat(filepath.Join(moved, appliedtool.FrameInterpManifestFile)); err != nil {
+				if _, generated, err := readManifest(moved); err != nil || !generated {
 					t.Fatalf("moved output manifest: %v", err)
 				}
 			}
@@ -924,5 +910,17 @@ func TestServiceRestoreRejectsOverlappingFolders(t *testing.T) {
 				t.Fatalf("original INI changed: %v", err)
 			}
 		})
+	}
+}
+
+// The converter could not record its output in an nhd.json that is not a JSON
+// object, so the analysis names that file before any work.
+func TestServiceAnalyzeRejectsInvalidMetadata(t *testing.T) {
+	f := newServiceFixture(t)
+	if err := os.WriteFile(filepath.Join(f.source, metadata.FileName), []byte(`[1]`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.service.Analyze(t.Context(), f.source); !hasCode(err, ErrorInvalidMetadata) {
+		t.Fatalf("analyze: %v", err)
 	}
 }

@@ -531,7 +531,7 @@ var appliedToolIcons = []struct {
 	{appliedtool.BodyShape, "page.mod.applied-tools.body-shape", lucide.PersonStanding},
 	{appliedtool.TouchProfile, "page.mod.applied-tools.touch-profile", lucide.Hand},
 	{appliedtool.LiquidEmitter, "page.mod.applied-tools.liquid-emitter", lucide.Droplets},
-	{appliedtool.FrameInterpolation, "page.mod.applied-tools.frame-interpolation", lucide.Film},
+	{appliedtool.ComputeAnim, "page.mod.applied-tools.compute-anim", lucide.Film},
 	{appliedtool.VideoTexture, "page.mod.applied-tools.video-texture", lucide.Clapperboard},
 }
 

@@ -1,8 +1,8 @@
-// Package frameinterp converts frame-swap animation mods, which keep a copy
+// Package computeanim converts frame-swap animation mods, which keep a copy
 // of a mesh for every frame and pick one by time, into mods that keep one
 // copy and move its vertices between two frames every frame with a compute
 // shader, so the animation follows the game's frame rate.
-package frameinterp
+package computeanim
 
 import (
 	"nahida.live/desktop/internal/tools/derivedmod"
@@ -10,13 +10,13 @@ import (
 )
 
 const (
-	ProgressEvent   = "tools:frame-interp-progress"
+	ProgressEvent   = "tools:compute-anim-progress"
 	generatedSuffix = " (Interpolated)"
 	// ConverterVersion is recorded in the manifest of every converted mod.
 	ConverterVersion = "1.3.0"
 	// outputDir holds the converter's files inside the converted mod, next to
 	// the INI that uses them.
-	outputDir = "FrameInterp"
+	outputDir = "ComputeAnim"
 	// iniParam is the IniParams row the shaders read the phase from.
 	iniParam = 187
 	// maxFramesBytes bounds the packed frames of one track below the D3D11
@@ -28,20 +28,21 @@ const (
 
 // Error codes carried by infra.ContractError as CODE:detail.
 const (
-	ErrorUnsupportedGame  = "FRAME_INTERP_UNSUPPORTED_GAME"
-	ErrorNoAnimation      = "FRAME_INTERP_NO_ANIMATION"
-	ErrorGeneratedMod     = "FRAME_INTERP_GENERATED_MOD"
-	ErrorNotGenerated     = "FRAME_INTERP_NOT_GENERATED"
-	ErrorSourceMissing    = "FRAME_INTERP_SOURCE_MISSING"
-	ErrorSourceChanged    = "FRAME_INTERP_SOURCE_CHANGED"
-	ErrorOutputConflict   = "FRAME_INTERP_OUTPUT_CONFLICT"
-	ErrorRestoreIdentity  = "FRAME_INTERP_RESTORE_IDENTITY"
-	ErrorRestoreOverlap   = "FRAME_INTERP_RESTORE_OVERLAP"
-	ErrorRollbackPending  = "FRAME_INTERP_ROLLBACK_PENDING"
-	ErrorSourceCompressed = "FRAME_INTERP_SOURCE_COMPRESSED"
-	ErrorUnsupportedINI   = "FRAME_INTERP_UNSUPPORTED_INI"
-	ErrorVerifyFailed     = "FRAME_INTERP_VERIFY_FAILED"
-	ErrorUnbound          = "FRAME_INTERP_UNBOUND"
+	ErrorUnsupportedGame  = "COMPUTE_ANIM_UNSUPPORTED_GAME"
+	ErrorNoAnimation      = "COMPUTE_ANIM_NO_ANIMATION"
+	ErrorGeneratedMod     = "COMPUTE_ANIM_GENERATED_MOD"
+	ErrorNotGenerated     = "COMPUTE_ANIM_NOT_GENERATED"
+	ErrorSourceMissing    = "COMPUTE_ANIM_SOURCE_MISSING"
+	ErrorSourceChanged    = "COMPUTE_ANIM_SOURCE_CHANGED"
+	ErrorOutputConflict   = "COMPUTE_ANIM_OUTPUT_CONFLICT"
+	ErrorInvalidMetadata  = "COMPUTE_ANIM_INVALID_METADATA"
+	ErrorRestoreIdentity  = "COMPUTE_ANIM_RESTORE_IDENTITY"
+	ErrorRestoreOverlap   = "COMPUTE_ANIM_RESTORE_OVERLAP"
+	ErrorRollbackPending  = "COMPUTE_ANIM_ROLLBACK_PENDING"
+	ErrorSourceCompressed = "COMPUTE_ANIM_SOURCE_COMPRESSED"
+	ErrorUnsupportedINI   = "COMPUTE_ANIM_UNSUPPORTED_INI"
+	ErrorVerifyFailed     = "COMPUTE_ANIM_VERIFY_FAILED"
+	ErrorUnbound          = "COMPUTE_ANIM_UNBOUND"
 )
 
 // Reasons a part of a mod keeps swapping frames.
@@ -105,7 +106,6 @@ type TrackSummary struct {
 type Generated struct {
 	Source     string `json:"source"`
 	Restorable bool   `json:"restorable"`
-	Legacy     bool   `json:"legacy,omitempty"`
 	Overlap    bool   `json:"overlap,omitempty"`
 	// Outdated is set when an earlier converter version made the mod.
 	Outdated bool `json:"outdated"`

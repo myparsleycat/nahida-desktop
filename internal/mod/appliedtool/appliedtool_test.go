@@ -9,9 +9,10 @@ import (
 
 func TestDetect(t *testing.T) {
 	tests := []struct {
-		name  string
-		files map[string]string
-		want  []string
+		name     string
+		files    map[string]string
+		metadata string
+		want     []string
 	}{
 		{name: "no traces"},
 		{
@@ -24,44 +25,66 @@ func TestDetect(t *testing.T) {
 			files: map[string]string{BodyShapeChangeLogFile: "v1.2 변경사항\n" + BodyShapeChangeLogHeader},
 		},
 		{
-			name:  "touch manifest",
-			files: map[string]string{TouchProfileManifestFile: `{"kind":"nahida-touch-profile"}`},
+			name:     "touch record",
+			metadata: `{"touchProfile":{"runtimeVersion":"1"}}`,
+			want:     []string{TouchProfile},
+		},
+		{
+			name:  "legacy touch manifest",
+			files: map[string]string{LegacyTouchProfileFile: `{"kind":"nahida-touch-profile"}`},
 			want:  []string{TouchProfile},
 		},
 		{
-			name:  "foreign touch manifest",
-			files: map[string]string{TouchProfileManifestFile: `{"kind":"other"}`},
+			name:  "foreign legacy touch manifest",
+			files: map[string]string{LegacyTouchProfileFile: `{"kind":"other"}`},
 		},
 		{
-			name:  "broken touch manifest",
-			files: map[string]string{TouchProfileManifestFile: `{`},
+			name:  "broken legacy touch manifest",
+			files: map[string]string{LegacyTouchProfileFile: `{`},
 		},
 		{
-			name:  "liquid marker",
-			files: map[string]string{LiquidMarkerFile: `{"version":1,"modKey":"0123456789ab"}`},
+			name:     "liquid record",
+			metadata: `{"liquidEmitter":{"version":1,"modKey":"0123456789ab"}}`,
+			want:     []string{LiquidEmitter},
+		},
+		{
+			name:  "legacy liquid marker",
+			files: map[string]string{LegacyLiquidMarkerFile: `{"version":1,"modKey":"0123456789ab"}`},
 			want:  []string{LiquidEmitter},
 		},
 		{
-			name:  "liquid marker without emitters",
-			files: map[string]string{LiquidMarkerFile: `{"version":1,"modKey":"0123456789ab","empty":true}`},
+			name:     "legacy marker wins over liquid record",
+			files:    map[string]string{LegacyLiquidMarkerFile: `{"version":1,"modKey":"0123456789ab"}`},
+			metadata: `{"liquidEmitter":{"version":1,"modKey":"0123456789ab","empty":true}}`,
+			want:     []string{LiquidEmitter},
 		},
 		{
-			name:  "broken liquid marker",
-			files: map[string]string{LiquidMarkerFile: `{`},
+			name:  "broken legacy liquid marker",
+			files: map[string]string{LegacyLiquidMarkerFile: `{`},
 		},
 		{
-			name:  "video texture manifest",
-			files: map[string]string{VideoTextureManifestFile: `{"kind":"nahida-video-texture"}`},
-			want:  []string{VideoTexture},
+			name:     "compute animation and video texture records",
+			metadata: `{"preview":"a.png","computeAnim":{"version":2},"videoTexture":{"version":1}}`,
+			want:     []string{ComputeAnim, VideoTexture},
+		},
+		{
+			name:     "null record",
+			metadata: `{"computeAnim":null}`,
+		},
+		{
+			name:     "metadata that is not an object",
+			files:    map[string]string{LegacyLiquidMarkerFile: `{"modKey":"0123456789ab"}`},
+			metadata: `[1]`,
+			want:     []string{LiquidEmitter},
 		},
 		{
 			name: "several tools",
 			files: map[string]string{
-				BodyShapeChangeLogFile:   BodyShapeChangeLogHeader,
-				TouchProfileManifestFile: `{"kind":"nahida-touch-profile"}`,
-				LiquidMarkerFile:         `{"modKey":"0123456789ab"}`,
+				BodyShapeChangeLogFile: BodyShapeChangeLogHeader,
+				LegacyLiquidMarkerFile: `{"modKey":"0123456789ab"}`,
 			},
-			want: []string{BodyShape, TouchProfile, LiquidEmitter},
+			metadata: `{"touchProfile":{}}`,
+			want:     []string{BodyShape, TouchProfile, LiquidEmitter},
 		},
 	}
 	for _, test := range tests {
@@ -72,7 +95,11 @@ func TestDetect(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			got, err := Detect(root)
+			var metadata []byte
+			if test.metadata != "" {
+				metadata = []byte(test.metadata)
+			}
+			got, err := Detect(root, metadata)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -85,10 +112,10 @@ func TestDetect(t *testing.T) {
 
 func TestDetectReportsUnreadableTrace(t *testing.T) {
 	root := t.TempDir()
-	if err := os.Mkdir(filepath.Join(root, LiquidMarkerFile), 0o700); err != nil {
+	if err := os.Mkdir(filepath.Join(root, LegacyLiquidMarkerFile), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	got, err := Detect(root)
+	got, err := Detect(root, nil)
 	if err == nil || len(got) != 0 {
 		t.Fatalf("Detect = %v, %v", got, err)
 	}

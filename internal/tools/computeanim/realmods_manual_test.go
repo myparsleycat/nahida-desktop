@@ -1,6 +1,6 @@
 //go:build manual
 
-package frameinterp
+package computeanim
 
 import (
 	"context"
@@ -14,10 +14,10 @@ import (
 	"nahida.live/desktop/internal/tools/derivedmod"
 )
 
-// TestRealModsAnalyze analyzes the mods listed in NHD_FI_MODS, entries of
+// TestRealModsAnalyze analyzes the mods listed in NHD_CA_MODS, entries of
 // importer=path separated by |, and logs the result.
 func TestRealModsAnalyze(t *testing.T) {
-	for _, entry := range strings.Split(os.Getenv("NHD_FI_MODS"), "|") {
+	for _, entry := range strings.Split(os.Getenv("NHD_CA_MODS"), "|") {
 		importer, path, ok := strings.Cut(entry, "=")
 		if !ok {
 			continue
@@ -33,7 +33,7 @@ func TestRealModsAnalyze(t *testing.T) {
 			for _, k := range p.kept {
 				t.Logf("kept %+v", k)
 			}
-			out := os.Getenv("NHD_FI_OUT")
+			out := os.Getenv("NHD_CA_OUT")
 			if out == "" || len(p.tracks) == 0 {
 				return
 			}
@@ -81,8 +81,8 @@ func manualOutputDir(source, parent string) (string, error) {
 
 func TestRealModsAnalyzeKeepsOriginalAndPreviousOutput(t *testing.T) {
 	f := newServiceFixture(t)
-	t.Setenv("NHD_FI_MODS", "SRMI="+f.source)
-	t.Setenv("NHD_FI_OUT", f.modsRoot)
+	t.Setenv("NHD_CA_MODS", "SRMI="+f.source)
+	t.Setenv("NHD_CA_OUT", f.modsRoot)
 
 	TestRealModsAnalyze(t)
 	TestRealModsAnalyze(t)

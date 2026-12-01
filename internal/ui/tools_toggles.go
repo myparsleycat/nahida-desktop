@@ -66,9 +66,9 @@ func (s *Shell) registerToolEvents(on func(string, func([]any))) {
 			tl.textureProgress = &event
 		}
 	})
-	on(tools.FrameInterpProgressEvent, func(data []any) {
-		if event, ok := first(data).(tools.FrameInterpProgress); ok && tl.frameInterpDialog != nil {
-			tl.frameInterpDialog.onProgress(event)
+	on(tools.ComputeAnimProgressEvent, func(data []any) {
+		if event, ok := first(data).(tools.ComputeAnimProgress); ok && tl.computeAnimDialog != nil {
+			tl.computeAnimDialog.onProgress(event)
 		}
 	})
 	on(tools.VideoTextureProgressEvent, func(data []any) {

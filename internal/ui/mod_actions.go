@@ -474,10 +474,10 @@ func (s *Shell) modFileToolItems(info mod.ModInfo) []kit.MenuItem {
 			OnClick: func() { s.openLiquidEmitterDialog(info.Path, info.Name) },
 		})
 	}
-	if s.supportsFrameInterp() {
+	if s.supportsComputeAnim() {
 		items = append(items, kit.MenuItem{
-			Label: T(frameInterpPrefix+"title") + " (" + T("g.beta") + ")", Icon: lucide.Film,
-			OnClick: func() { s.openFrameInterpDialog(info.Path, info.Name) },
+			Label: T(computeAnimPrefix+"title") + " (" + T("g.beta") + ")", Icon: lucide.Film,
+			OnClick: func() { s.openComputeAnimDialog(info.Path, info.Name) },
 		})
 	}
 	if game := s.gameConfig(); game != nil && deref(game.Importer) != "" && s.deps.Tools != nil {
@@ -969,7 +969,7 @@ func (s *Shell) showModDialogs(cx *fairy.Cx) {
 	s.bodyShapeDialog(cx)
 	s.touchProfileDialog(cx)
 	s.liquidEmitterDialog(cx)
-	s.frameInterpDialog(cx)
+	s.computeAnimDialog(cx)
 	s.videoTextureDialog(cx)
 	s.modLightboxDialog(cx)
 }

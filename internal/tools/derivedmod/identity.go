@@ -13,7 +13,6 @@ import (
 )
 
 type Header struct {
-	Kind           string `json:"kind"`
 	Version        int    `json:"version"`
 	Converter      string `json:"converter"`
 	ModPath        string `json:"modPath"`

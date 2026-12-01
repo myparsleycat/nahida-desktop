@@ -753,6 +753,9 @@ func (t *Service) TouchProfileRegenerate(ctx context.Context, input TouchProfile
 	if err != nil {
 		return TouchApplyResult{}, err
 	}
+	if err = keepTouchOutputMetadata(outputRoot, staging); err != nil {
+		return TouchApplyResult{}, err
+	}
 	backup, err := replaceTouchOutput(staging, outputRoot)
 	if err != nil {
 		return TouchApplyResult{}, err

@@ -13,7 +13,8 @@ import (
 	"nahida.live/desktop/internal/platform"
 )
 
-const fileName = "nhd.json"
+// FileName is the name of the metadata file in a mod directory.
+const FileName = "nhd.json"
 
 var hideFile = platform.HideFile
 var removeBackup = os.Remove
@@ -45,7 +46,7 @@ func Initialize(modPath string, data []byte) error {
 	if err := requireDirectory(modPath); err != nil {
 		return err
 	}
-	path := filepath.Join(modPath, fileName)
+	path := filepath.Join(modPath, FileName)
 	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
 	if err != nil {
 		return err
@@ -79,7 +80,7 @@ func read(modPath string, readFile func(string) ([]byte, error)) ([]byte, error)
 	}
 	defer release()
 
-	return readFile(filepath.Join(modPath, fileName))
+	return readFile(filepath.Join(modPath, FileName))
 }
 
 // Write replaces nhd.json with the caller's complete JSON contents.
@@ -137,7 +138,7 @@ func update(
 	}
 	defer release()
 
-	current, err := readFile(filepath.Join(modPath, fileName))
+	current, err := readFile(filepath.Join(modPath, FileName))
 	if err != nil && (!allowMissing || !errors.Is(err, os.ErrNotExist)) {
 		return err
 	}
@@ -177,7 +178,7 @@ func UpdateBatch(dirs []string, change func(string, []byte) ([]byte, bool, error
 
 	entries := make([]WriteEntry, 0, len(dirs))
 	for _, dir := range dirs {
-		current, err := os.ReadFile(filepath.Join(dir, fileName))
+		current, err := os.ReadFile(filepath.Join(dir, FileName))
 		if errors.Is(err, os.ErrNotExist) {
 			continue
 		}
@@ -191,6 +192,31 @@ func UpdateBatch(dirs []string, change func(string, []byte) ([]byte, bool, error
 		if changed {
 			entries = append(entries, WriteEntry{Dir: dir, Data: next})
 		}
+	}
+	return writeBatch(entries, reports...)
+}
+
+// UpsertBatch replaces each directory's nhd.json with what change returns for its current contents, nil when
+// it is missing, while holding all directory reservations. The callback must not call metadata operations on
+// any of the reserved directories.
+func UpsertBatch(dirs []string, change func(string, []byte) ([]byte, error), reports ...func(error)) error {
+	release, err := reserve(dirs...)
+	if err != nil {
+		return err
+	}
+	defer release()
+
+	entries := make([]WriteEntry, 0, len(dirs))
+	for _, dir := range dirs {
+		current, err := os.ReadFile(filepath.Join(dir, FileName))
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		next, err := change(dir, current)
+		if err != nil {
+			return err
+		}
+		entries = append(entries, WriteEntry{Dir: dir, Data: next})
 	}
 	return writeBatch(entries, reports...)
 }
@@ -275,7 +301,7 @@ func requireDirectory(dir string) error {
 func backupFiles(dirs []string) ([]backup, error) {
 	backups := make([]backup, 0, len(dirs))
 	for _, dir := range dirs {
-		metadataPath := filepath.Join(dir, fileName)
+		metadataPath := filepath.Join(dir, FileName)
 		file := backup{metadataPath: metadataPath}
 		if _, err := os.Stat(metadataPath); err == nil {
 			file.backupPath = metadataPath + ".backup-" + uuid.NewString()

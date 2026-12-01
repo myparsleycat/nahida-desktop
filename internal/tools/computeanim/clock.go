@@ -1,4 +1,4 @@
-package frameinterp
+package computeanim
 
 import (
 	"fmt"

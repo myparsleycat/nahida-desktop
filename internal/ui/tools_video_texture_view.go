@@ -242,7 +242,7 @@ func (vt *videoTextureTool) videosSection(videos []tools.VideoTextureSummary) *f
 	}
 	title := T(videoTexturePrefix+"videos.title") + " (" + strconv.Itoa(len(videos)) + ")"
 	return kit.Collapsible("video-texture.videos", title, vt.showVideos, func(open bool) { vt.showVideos = open },
-		frameInterpList(rows))
+		computeAnimList(rows))
 }
 
 func (vt *videoTextureTool) keptSection(kept []tools.VideoTextureKept) *fairy.El {
@@ -258,7 +258,7 @@ func (vt *videoTextureTool) keptSection(kept []tools.VideoTextureKept) *fairy.El
 	}
 	title := T(videoTexturePrefix+"kept.title") + " (" + strconv.Itoa(len(kept)) + ")"
 	return kit.Collapsible("video-texture.kept", title, vt.showKept, func(open bool) { vt.showKept = open },
-		frameInterpList(rows))
+		computeAnimList(rows))
 }
 
 func videoTextureProgressBlock(p *tools.VideoTextureProgress, idle string) *fairy.El {

@@ -244,15 +244,16 @@ func scanModLight(groupPath, modPath, displayName string, reports ...func(error)
 	}
 	info.Preview = buckets.bestPath()
 	info.PreviewImages = sortedPreviewImages(images)
-	applyDefaultPreview(info, modPath, reports...)
+	raw := readScanMetadata(modPath, reports...)
+	applyDefaultPreview(info, modPath, raw, reports...)
 	// The full scan that follows reports a version it cannot read.
 	info.PreviewVersion = previewFileVersion(info.Preview)
-	applyAppliedTools(info, modPath, reports...)
+	applyAppliedTools(info, modPath, raw, reports...)
 	return info
 }
 
-func applyAppliedTools(info *ModInfo, modPath string, reports ...func(error)) {
-	tools, err := appliedtool.Detect(modPath)
+func applyAppliedTools(info *ModInfo, modPath string, raw []byte, reports ...func(error)) {
+	tools, err := appliedtool.Detect(modPath, raw)
 	reportScanFailure(err, reports)
 	info.AppliedTools = tools
 }
@@ -314,9 +315,10 @@ func walkMod(groupPath, modPath, displayName string, reports ...func(error)) *wa
 	info.Signature = strconv.FormatUint(signature.Sum64(), 16)
 	info.Preview = buckets.bestPath()
 	info.PreviewImages = sortedPreviewImages(images)
-	applyDefaultPreview(info, modPath, reports...)
+	raw := readScanMetadata(modPath, reports...)
+	applyDefaultPreview(info, modPath, raw, reports...)
 	info.PreviewVersion = previewFileVersion(info.Preview, reports...)
-	applyAppliedTools(info, modPath, reports...)
+	applyAppliedTools(info, modPath, raw, reports...)
 	return &walkedMod{info: info, iniPaths: iniPaths}
 }
 

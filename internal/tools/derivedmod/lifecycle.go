@@ -13,8 +13,9 @@ import (
 const stageResolve = "resolve"
 
 type Kind struct {
-	ManifestFile    string
-	ManifestKind    string
+	// MetadataKey is the nhd.json key that holds the record of a mod the
+	// converter made.
+	MetadataKey     string
 	Suffix          string
 	StagingPrefix   string
 	ErrorPrefix     string

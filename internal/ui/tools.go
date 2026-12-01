@@ -92,8 +92,8 @@ type toolsScreen struct {
 	touchDialog *touchProfile
 	// liquidDialog is the Liquid Emitter dialog the mod menu opened; nil while closed.
 	liquidDialog *liquidTool
-	// frameInterpDialog is the frame interpolation dialog the mod menu opened; nil while closed.
-	frameInterpDialog  *frameInterpTool
+	// computeAnimDialog is the animation interpolation dialog the mod menu opened; nil while closed.
+	computeAnimDialog  *computeAnimTool
 	videoTextureDialog *videoTextureTool
 	// textureRun is the texture process dialog running a batch, which receives the upscale progress.
 	textureRun *textureDialog

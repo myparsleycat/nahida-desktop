@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"nahida.live/desktop/internal/infra"
+	"nahida.live/desktop/internal/mod/appliedtool"
+	"nahida.live/desktop/internal/mod/metadata"
 	"nahida.live/desktop/internal/modname"
 )
 
@@ -194,17 +196,49 @@ func copyTouchRuntimeShaders(outputRoot string) error {
 }
 
 func writeTouchManifest(root, version string) error {
-	raw, err := json.MarshalIndent(
-		map[string]string{
-			"kind":           touchProfileManifestKind,
-			"runtimeVersion": version,
-			"createdAt":      time.Now().UTC().Format(time.RFC3339Nano),
-		},
-		"",
-		"  ",
-	)
+	value, err := json.Marshal(map[string]string{
+		"runtimeVersion": version,
+		"createdAt":      time.Now().UTC().Format(time.RFC3339Nano),
+	})
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(filepath.Join(root, touchProfileManifestFile), raw, 0600)
+	return metadata.UpdateKey(root, appliedtool.TouchProfileKey, func(json.RawMessage) (json.RawMessage, error) {
+		return value, nil
+	})
+}
+
+// keepTouchOutputMetadata gives the regenerated output in staging the settings of the output's nhd.json. Tool
+// records describe the files, which staging rebuilt from the source, so they come from staging. An output
+// nhd.json that is not a JSON object is replaced.
+func keepTouchOutputMetadata(output, staging string) error {
+	raw, err := metadata.Read(output)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	// Unmarshal checks the whole input first, so contents that are not an object leave the map nil.
+	var document map[string]json.RawMessage
+	_ = json.Unmarshal(raw, &document)
+	if document == nil {
+		return nil
+	}
+	for _, key := range appliedtool.RecordKeys() {
+		record, err := metadata.ReadKey(staging, key)
+		if err != nil {
+			return err
+		}
+		if record != nil {
+			document[key] = record
+		} else {
+			delete(document, key)
+		}
+	}
+	data, err := json.Marshal(document)
+	if err != nil {
+		return err
+	}
+	return metadata.Write(staging, data)
 }

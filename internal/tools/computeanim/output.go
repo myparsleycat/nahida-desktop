@@ -1,4 +1,4 @@
-package frameinterp
+package computeanim
 
 import (
 	"context"
@@ -128,7 +128,7 @@ func (t *track) write(ctx context.Context, target string) error {
 	if err != nil {
 		return err
 	}
-	if err := derivedmod.WriteNew(frameInterpKind, out(t.id+"_base.buf"), func(w io.Writer) error {
+	if err := derivedmod.WriteNew(kind, out(t.id+"_base.buf"), func(w io.Writer) error {
 		for v := range u.count {
 			offset := int(u.vertex(initialFrame, uint32(v))) * stride
 			if _, err := w.Write(initial[offset : offset+stride]); err != nil {
@@ -147,7 +147,7 @@ func (t *track) write(ctx context.Context, target string) error {
 				start += count
 			}
 			ids := u.ids[start : start+u.corners[index]]
-			if err := derivedmod.WriteNew(frameInterpKind, out(p.outputName(t)), func(w io.Writer) error {
+			if err := derivedmod.WriteNew(kind, out(p.outputName(t)), func(w io.Writer) error {
 				return writeIndices(w, ids, p.stride)
 			}); err != nil {
 				return err
@@ -158,7 +158,7 @@ func (t *track) write(ctx context.Context, target string) error {
 			if err != nil {
 				return err
 			}
-			if err := derivedmod.WriteNew(frameInterpKind, out(p.outputName(t)), func(w io.Writer) error {
+			if err := derivedmod.WriteNew(kind, out(p.outputName(t)), func(w io.Writer) error {
 				for v := range u.count {
 					offset := int(u.vertex(0, uint32(v))) * p.stride
 					if _, err := w.Write(data[offset : offset+p.stride]); err != nil {
@@ -175,7 +175,7 @@ func (t *track) write(ctx context.Context, target string) error {
 	if t.threads() == 0 {
 		return nil
 	}
-	if err := derivedmod.WriteNew(frameInterpKind, out(t.id+"_frames.buf"), func(w io.Writer) error {
+	if err := derivedmod.WriteNew(kind, out(t.id+"_frames.buf"), func(w io.Writer) error {
 		for frame := range t.counts {
 			if err := ctx.Err(); err != nil {
 				return err
@@ -210,13 +210,13 @@ func (t *track) write(ctx context.Context, target string) error {
 		for slot, v := range u.animated {
 			slots[v] = uint32(slot)
 		}
-		if err := derivedmod.WriteNew(frameInterpKind,
+		if err := derivedmod.WriteNew(kind,
 			out(t.id+"_index.buf"),
 			func(w io.Writer) error { return writeIndices(w, slots, 4) },
 		); err != nil {
 			return err
 		}
-	} else if err := derivedmod.WriteNew(frameInterpKind, out(t.id+"_map.buf"), func(w io.Writer) error {
+	} else if err := derivedmod.WriteNew(kind, out(t.id+"_map.buf"), func(w io.Writer) error {
 		return writeIndices(w, u.animated, 4)
 	}); err != nil {
 		return err
@@ -225,7 +225,7 @@ func (t *track) write(ctx context.Context, target string) error {
 	if err != nil {
 		return err
 	}
-	return derivedmod.WriteNew(frameInterpKind, out(t.id+".hlsl"), func(w io.Writer) error {
+	return derivedmod.WriteNew(kind, out(t.id+".hlsl"), func(w io.Writer) error {
 		_, err := w.Write(kernel)
 		return err
 	})

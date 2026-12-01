@@ -1,6 +1,7 @@
 package liquidemitter
 
 import (
+	"bytes"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -16,6 +17,8 @@ import (
 	"strings"
 
 	"nahida.live/desktop/internal/infra"
+	"nahida.live/desktop/internal/mod/appliedtool"
+	"nahida.live/desktop/internal/mod/metadata"
 	"nahida.live/desktop/internal/modruntime"
 	"nahida.live/desktop/internal/platform"
 )
@@ -243,28 +246,10 @@ func readIndex(layout runtimeLayout, modsRoot string) (profileIndex, error) {
 }
 
 func recoverOwners(index profileIndex, modsRoot string) error {
-	const maxDepth = 6
-	modsRoot = physicalPath(modsRoot)
-	return filepath.WalkDir(modsRoot, func(name string, entry fs.DirEntry, err error) error {
-		if err != nil {
-			if name == modsRoot {
-				return err
-			}
-			return nil
-		}
-		if entry.IsDir() {
-			depth := strings.Count(strings.TrimPrefix(name, modsRoot), string(filepath.Separator))
-			if name != modsRoot && (strings.HasPrefix(entry.Name(), ".") || depth > maxDepth) {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if entry.Name() != modMarkerFile {
-			return nil
-		}
+	return markerDirs(physicalPath(modsRoot), func(dir string) {
 		// A marker that cannot be read reserves nothing.
-		if key, markerErr := readModMarker(filepath.Dir(name)); markerErr == nil && key != "" {
-			for _, hooks := range modHooks(filepath.Dir(name)) {
+		if key, markerErr := walkedMarkerKey(dir); markerErr == nil && key != "" {
+			for _, hooks := range modHooks(dir) {
 				for pid := range hooks {
 					if !slices.Contains(index.Owners[key], pid) && index.ownerOf(pid) == "" {
 						index.Owners[key] = append(index.Owners[key], pid)
@@ -273,7 +258,6 @@ func recoverOwners(index profileIndex, modsRoot string) error {
 			}
 			slices.Sort(index.Owners[key])
 		}
-		return nil
 	})
 }
 
@@ -444,15 +428,86 @@ func readModMarker(modRoot string) (string, error) {
 }
 
 func readMarker(modRoot string) (modMarker, error) {
-	var marker modMarker
-	found, err := readJSON(filepath.Join(modRoot, modMarkerFile), &marker)
-	if err != nil || !found {
-		return modMarker{}, err
+	marker, _, err := readMarkerRecord(modRoot)
+	return marker, err
+}
+
+// readMarkerRecord reads the marker from the legacy file released versions
+// wrote and, when there is none, from the mod's nhd.json. A commit that stores
+// the record deletes the legacy file, so a file next to a record was written
+// later by an older version and wins. legacy reports that the marker came from
+// that file. An nhd.json that is not a JSON object holds no marker; a commit
+// that has to store one there fails instead.
+func readMarkerRecord(modRoot string) (marker modMarker, legacy bool, err error) {
+	source := filepath.Join(modRoot, legacyMarkerFile)
+	legacy, err = readJSON(source, &marker)
+	if err != nil {
+		return modMarker{}, false, err
+	}
+	if !legacy {
+		source = filepath.Join(modRoot, metadata.FileName)
+		raw, err := metadata.ReadKey(modRoot, appliedtool.LiquidEmitterKey)
+		if err != nil && !errors.Is(err, metadata.ErrInvalidDocument) {
+			return modMarker{}, false, err
+		}
+		if raw == nil {
+			return modMarker{}, false, nil
+		}
+		if err := json.Unmarshal(raw, &marker); err != nil {
+			return modMarker{}, false, fmt.Errorf("parse %s of %q: %w", appliedtool.LiquidEmitterKey, source, err)
+		}
 	}
 	if !modKeyRE.MatchString(marker.ModKey) {
-		return modMarker{}, fmt.Errorf("invalid liquid emitter key in %q", filepath.Join(modRoot, modMarkerFile))
+		return modMarker{}, false, fmt.Errorf("invalid liquid emitter key in %q", source)
 	}
-	return marker, nil
+	return marker, legacy, nil
+}
+
+// walkedMarkerKey is readModMarker for a tree walk. Most folders below Mods
+// have an nhd.json without a marker, so one is decoded only when its text
+// names the marker key or the folder holds the legacy file.
+func walkedMarkerKey(dir string) (string, error) {
+	raw, err := metadata.Read(dir)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return "", err
+	}
+	if !bytes.Contains(raw, []byte(`"`+appliedtool.LiquidEmitterKey+`"`)) {
+		if _, statErr := os.Lstat(filepath.Join(dir, legacyMarkerFile)); errors.Is(statErr, fs.ErrNotExist) {
+			return "", nil
+		}
+	}
+	return readModMarker(dir)
+}
+
+// markerDirs calls visit once for each folder below modsRoot, at most six
+// levels deep and outside hidden folders, that holds a file a marker can be
+// read from.
+func markerDirs(modsRoot string, visit func(dir string)) error {
+	const maxDepth = 6
+	seen := make(map[string]bool)
+	return filepath.WalkDir(modsRoot, func(name string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			if name == modsRoot {
+				return err
+			}
+			return nil
+		}
+		if entry.IsDir() {
+			depth := strings.Count(strings.TrimPrefix(name, modsRoot), string(filepath.Separator))
+			if name != modsRoot && (strings.HasPrefix(entry.Name(), ".") || depth > maxDepth) {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if entry.Name() != legacyMarkerFile && !strings.EqualFold(entry.Name(), metadata.FileName) {
+			return nil
+		}
+		if dir := filepath.Dir(name); !seen[dir] {
+			seen[dir] = true
+			visit(dir)
+		}
+		return nil
+	})
 }
 
 func samePhysicalPath(left, right string) bool {

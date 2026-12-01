@@ -19,7 +19,7 @@ const (
 	profilesDir       = "Profiles"
 	profileIndexFile  = "_index.json"
 	profileLoaderFile = "surface/ProfileLoader.ini"
-	modMarkerFile     = appliedtool.LiquidMarkerFile
+	legacyMarkerFile  = appliedtool.LegacyLiquidMarkerFile
 	// The loader reads every .ini below Mods, so the backup must not end in .ini.
 	backupSuffix = ".nhd-liquid-orig"
 

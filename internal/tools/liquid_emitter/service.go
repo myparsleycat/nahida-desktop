@@ -2,6 +2,7 @@ package liquidemitter
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -15,6 +16,8 @@ import (
 
 	"nahida.live/desktop/internal/db"
 	"nahida.live/desktop/internal/infra"
+	"nahida.live/desktop/internal/mod/appliedtool"
+	"nahida.live/desktop/internal/mod/metadata"
 	"nahida.live/desktop/internal/modname"
 	"nahida.live/desktop/internal/modruntime"
 	"nahida.live/desktop/internal/platform"
@@ -790,7 +793,7 @@ func (s *Service) remove(sc *scope, layout runtimeLayout, pids []int) error {
 	// A generated mod keeps its marker without emitters: it records the
 	// original to restore.
 	if empty && marker.Source == "" {
-		changes = append(changes, fileChange{path: filepath.Join(sc.root, modMarkerFile), remove: true})
+		changes = append(changes, markerChanges(sc.root, nil)...)
 	} else {
 		marker, err := markerChange(sc.root, key, sc.origin, empty)
 		if err != nil {
@@ -864,7 +867,7 @@ func (s *Service) ownedKey(sc *scope, layout runtimeLayout) (string, map[int]int
 // under this key, when origin records the mod this folder was copied from, or
 // when empty differs from what it records.
 func markerChange(root, key string, origin *modMarker, empty bool) ([]fileChange, error) {
-	marker, err := readMarker(root)
+	marker, legacy, err := readMarkerRecord(root)
 	if err != nil {
 		return nil, err
 	}
@@ -875,15 +878,25 @@ func markerChange(root, key string, origin *modMarker, empty bool) ([]fileChange
 	if origin != nil {
 		next.Source, next.ReenableSource = origin.Source, origin.ReenableSource
 	}
-	if marker.ModKey == key && marker.ModPath != "" && samePhysicalPath(marker.ModPath, root) &&
+	if !legacy && marker.ModKey == key && marker.ModPath != "" && samePhysicalPath(marker.ModPath, root) &&
 		marker.Source == next.Source && marker.ReenableSource == next.ReenableSource && marker.Empty == next.Empty {
 		return nil, nil
 	}
-	encoded, err := encodeJSON(next)
+	encoded, err := json.Marshal(next)
 	if err != nil {
 		return nil, err
 	}
-	return []fileChange{{path: filepath.Join(root, modMarkerFile), data: encoded}}, nil
+	return markerChanges(root, encoded), nil
+}
+
+// markerChanges stores the marker record in the nhd.json of root, or removes
+// it when record is nil, and deletes the legacy marker file, which would take
+// the record's place once it is removed.
+func markerChanges(root string, record []byte) []fileChange {
+	return []fileChange{
+		{path: root, marker: true, data: record, remove: record == nil},
+		{path: filepath.Join(root, legacyMarkerFile), remove: true},
+	}
 }
 
 func (s *Service) forkCopy(
@@ -949,9 +962,8 @@ func (s *Service) forkCopy(
 	slices.Sort(index.Owners[forked])
 	sc.fields["forkedKey"], sc.fields["forkedPIDs"] = forked, pids
 
-	marker := filepath.Join(sc.root, modMarkerFile)
 	if len(pids) == 0 {
-		return "", nil, s.commit(sc, []fileChange{{path: marker, remove: true}})
+		return "", nil, s.commit(sc, markerChanges(sc.root, nil))
 	}
 	var changes []fileChange
 	for name, text := range texts {
@@ -963,42 +975,26 @@ func (s *Service) forkCopy(
 	if err != nil {
 		return "", nil, err
 	}
-	encoded, err := encodeJSON(modMarker{Version: 1, ModKey: forked, ModPath: sc.root})
+	encoded, err := json.Marshal(modMarker{Version: 1, ModKey: forked, ModPath: sc.root})
 	if err != nil {
 		return "", nil, err
 	}
-	changes = append(append(changes, profileChanges...), fileChange{path: marker, data: encoded})
+	changes = append(append(changes, profileChanges...), markerChanges(sc.root, encoded)...)
 	return forked, pids, s.commit(sc, changes)
 }
 
 // markersElsewhere lists the mod folders other than self, enabled or not,
 // that carry the profile key.
 func markersElsewhere(modsRoot, self, key string) ([]string, error) {
-	const maxDepth = 6
-	modsRoot, self = physicalPath(modsRoot), physicalPath(self)
+	self = physicalPath(self)
 	var found []string
-	err := filepath.WalkDir(modsRoot, func(name string, entry fs.DirEntry, err error) error {
-		if err != nil {
-			if name == modsRoot {
-				return err
-			}
-			return nil
+	err := markerDirs(physicalPath(modsRoot), func(dir string) {
+		if platform.SamePathFold(dir, self) {
+			return
 		}
-		if entry.IsDir() {
-			depth := strings.Count(strings.TrimPrefix(name, modsRoot), string(filepath.Separator))
-			if name != modsRoot && (strings.HasPrefix(entry.Name(), ".") || depth > maxDepth) {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		dir := filepath.Dir(name)
-		if entry.Name() != modMarkerFile || platform.SamePathFold(dir, self) {
-			return nil
-		}
-		if other, err := readModMarker(dir); err == nil && other == key {
+		if other, err := walkedMarkerKey(dir); err == nil && other == key {
 			found = append(found, dir)
 		}
-		return nil
 	})
 	return found, err
 }
@@ -1076,10 +1072,13 @@ func (s *Service) profileChanges(
 	), nil
 }
 
+// fileChange writes data to path or removes it. A marker change is about the
+// marker record in the nhd.json of the folder at path instead.
 type fileChange struct {
 	path   string
 	data   []byte
 	remove bool
+	marker bool
 }
 
 type fileSnapshot struct {
@@ -1093,6 +1092,14 @@ func (s *Service) commit(sc *scope, changes []fileChange) error {
 	sc.stage = stageWrite
 	snapshots := make([]fileSnapshot, len(changes))
 	for index, change := range changes {
+		if change.marker {
+			record, err := metadata.ReadKey(change.path, appliedtool.LiquidEmitterKey)
+			if err != nil {
+				return err
+			}
+			snapshots[index] = fileSnapshot{data: record, existed: record != nil}
+			continue
+		}
 		data, err := os.ReadFile(change.path)
 		switch {
 		case err == nil:
@@ -1109,7 +1116,7 @@ func (s *Service) commit(sc *scope, changes []fileChange) error {
 		rollback := "restored"
 		var rollbackErrs []error
 		for undo := index - 1; undo >= 0; undo-- {
-			if undoErr := s.restore(changes[undo].path, snapshots[undo]); undoErr != nil {
+			if undoErr := s.restore(changes[undo], snapshots[undo]); undoErr != nil {
 				rollbackErrs = append(rollbackErrs, undoErr)
 			}
 		}
@@ -1126,17 +1133,31 @@ func (s *Service) commit(sc *scope, changes []fileChange) error {
 }
 
 func (s *Service) applyChange(change fileChange) error {
+	if change.marker {
+		return setMarker(change.path, change.data)
+	}
 	if change.remove {
 		return removeIfExists(change.path)
 	}
 	return s.writeFile(change.path, change.data)
 }
 
-func (s *Service) restore(path string, snapshot fileSnapshot) error {
-	if snapshot.existed {
-		return s.writeFile(path, snapshot.data)
+func (s *Service) restore(change fileChange, snapshot fileSnapshot) error {
+	if change.marker {
+		return setMarker(change.path, snapshot.data)
 	}
-	return removeIfExists(path)
+	if snapshot.existed {
+		return s.writeFile(change.path, snapshot.data)
+	}
+	return removeIfExists(change.path)
+}
+
+// setMarker replaces only the marker record, so a rollback keeps what the mod
+// service wrote to the other keys in the meantime.
+func setMarker(root string, record []byte) error {
+	return metadata.UpdateKey(root, appliedtool.LiquidEmitterKey, func(json.RawMessage) (json.RawMessage, error) {
+		return record, nil
+	})
 }
 
 func writeAtomic(path string, data []byte) (err error) {

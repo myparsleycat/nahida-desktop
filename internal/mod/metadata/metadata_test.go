@@ -64,7 +64,7 @@ func TestWriteReplacesReadOnlyFile(t *testing.T) {
 	if err := Initialize(dir, []byte(`{"id":"first"}`)); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Chmod(filepath.Join(dir, fileName), 0o444); err != nil {
+	if err := os.Chmod(filepath.Join(dir, FileName), 0o444); err != nil {
 		t.Fatal(err)
 	}
 	updated := []byte(`{"id":"second"}`)
@@ -294,7 +294,7 @@ func TestWriteBatchRestoresEveryDirectoryWhenHideFails(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	firstMetadata := filepath.Join(first, fileName)
+	firstMetadata := filepath.Join(first, FileName)
 	if err := os.WriteFile(firstMetadata, []byte("original metadata\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -318,10 +318,97 @@ func TestWriteBatchRestoresEveryDirectoryWhenHideFails(t *testing.T) {
 	if raw, err := os.ReadFile(firstMetadata); err != nil || string(raw) != "original metadata\n" {
 		t.Fatalf("restored first metadata = %q, %v", raw, err)
 	}
-	if _, err := os.Stat(filepath.Join(second, fileName)); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(second, FileName)); !os.IsNotExist(err) {
 		t.Fatalf("new second metadata should be removed, stat = %v", err)
 	}
 	if matches, err := filepath.Glob(filepath.Join(root, "*", "nhd.json.backup-*")); err != nil || len(matches) != 0 {
 		t.Fatalf("metadata backups = %v, %v", matches, err)
+	}
+}
+
+func TestKeyAccess(t *testing.T) {
+	tests := []struct {
+		name    string
+		initial string // "" means no file
+		value   string // "" removes the key
+		want    string // "" means no file afterwards
+		wantErr bool
+	}{
+		{name: "creates the file for a value", value: `{"a":1}`, want: `{"tool":{"a":1}}`},
+		{name: "removing from a missing file creates nothing", want: ""},
+		{
+			name:    "keeps the other keys",
+			initial: `{"preview":"a.png","big":1234567890123456789}`,
+			value:   `{"a":1}`,
+			want:    `{"big":1234567890123456789,"preview":"a.png","tool":{"a":1}}`,
+		},
+		{name: "removes the key", initial: `{"tool":{"a":1},"preview":"a.png"}`, want: `{"preview":"a.png"}`},
+		{name: "leaves an empty object", initial: `{"tool":{"a":1}}`, want: `{}`},
+		{name: "null counts as absent", initial: `{"tool":null}`, value: `null`, want: `{"tool":null}`},
+		{name: "rejects an array", initial: `[1]`, value: `{"a":1}`, want: `[1]`, wantErr: true},
+		{name: "rejects null", initial: `null`, value: `{"a":1}`, want: `null`, wantErr: true},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			dir := t.TempDir()
+			path := filepath.Join(dir, FileName)
+			if test.initial != "" {
+				if err := os.WriteFile(path, []byte(test.initial), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			var value json.RawMessage
+			if test.value != "" {
+				value = json.RawMessage(test.value)
+			}
+			err := UpdateKey(dir, "tool", func(json.RawMessage) (json.RawMessage, error) { return value, nil })
+			if (err != nil) != test.wantErr {
+				t.Fatalf("UpdateKey error = %v, want error %v", err, test.wantErr)
+			}
+			raw, readErr := os.ReadFile(path)
+			if test.want == "" {
+				if !errors.Is(readErr, os.ErrNotExist) {
+					t.Fatalf("metadata = %q, %v, want no file", raw, readErr)
+				}
+				return
+			}
+			if readErr != nil || compactJSON(raw) != test.want {
+				t.Fatalf("metadata = %s, %v, want %s", raw, readErr, test.want)
+			}
+			got, err := ReadKey(dir, "tool")
+			if test.wantErr {
+				if err == nil {
+					t.Fatalf("ReadKey of %s succeeded", test.initial)
+				}
+				return
+			}
+			wantValue := test.value
+			if wantValue == "null" {
+				wantValue = ""
+			}
+			if err != nil || compactJSON(got) != wantValue {
+				t.Fatalf("ReadKey = %s, %v, want %s", got, err, wantValue)
+			}
+		})
+	}
+}
+
+func TestUpdateKeyLeavesUnchangedFileAlone(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, FileName)
+	original := "{\"tool\": {\"a\": 1},\n\"other\": true}"
+	if err := os.WriteFile(path, []byte(original), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := UpdateKey(dir, "tool", func(current json.RawMessage) (json.RawMessage, error) {
+		if compactJSON(current) != `{"a":1}` {
+			t.Fatalf("current = %s", current)
+		}
+		return json.RawMessage(`{ "a" : 1 }`), nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if raw, err := os.ReadFile(path); err != nil || string(raw) != original {
+		t.Fatalf("metadata = %q, %v, want it untouched", raw, err)
 	}
 }

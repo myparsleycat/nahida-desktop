@@ -1,4 +1,4 @@
-package frameinterp
+package computeanim
 
 import (
 	"bytes"
@@ -699,9 +699,9 @@ func TestRecordsPresentStages(t *testing.T) {
 			if stage == "post" {
 				prefix = "post "
 			}
-			phase := strings.Index(present, prefix+"$nhd_fi_phase_swapvar =")
+			phase := strings.Index(present, prefix+"$nhd_ca_phase_swapvar =")
 			run := strings.Index(present, stage+" run = CommandListNhdFI_Render_Body")
-			reset := strings.Index(present, "post $nhd_fi_active_body = 0")
+			reset := strings.Index(present, "post $nhd_ca_active_body = 0")
 			if phase < 0 || run <= phase || reset <= run {
 				t.Fatalf("phase, dispatch and reset must run in order:\n%s", present)
 			}
@@ -775,12 +775,12 @@ func TestConvertCounterAnimation(t *testing.T) {
 		t.Fatalf("base buffer differs from the initial pose: %v", err)
 	}
 	ini := readTestINI(t, target)
-	if !strings.Contains(ini, "global $nhd_fi_phase_swapvar = 1\n") {
+	if !strings.Contains(ini, "global $nhd_ca_phase_swapvar = 1\n") {
 		t.Fatalf("initial phase differs from the initial pose:\n%s", ini)
 	}
 	_, present, _ := strings.Cut(ini, "[Present]\n")
 	present, _, _ = strings.Cut(present, "\n[")
-	before, after, found := strings.Cut(present, "$nhd_fi_phase_swapvar = ")
+	before, after, found := strings.Cut(present, "$nhd_ca_phase_swapvar = ")
 	phase, rest, _ := strings.Cut(after, "\n")
 	if !found || !strings.Contains(before, "    endif\nendif\n") ||
 		!strings.Contains(rest, "post $counter=$counter+1\n") ||

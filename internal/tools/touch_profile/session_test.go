@@ -3,6 +3,7 @@ package touchprofile
 import (
 	"context"
 	"encoding/binary"
+	"encoding/json"
 	"errors"
 	"math"
 	"net/http"
@@ -14,6 +15,8 @@ import (
 	"testing"
 
 	"nahida.live/desktop/internal/appdata"
+	"nahida.live/desktop/internal/mod/appliedtool"
+	"nahida.live/desktop/internal/mod/metadata"
 	"nahida.live/desktop/internal/modname"
 	"nahida.live/desktop/internal/tools/modmesh"
 )
@@ -143,11 +146,25 @@ func TestTouchProfileBoneApplyRegenerateRollback(t *testing.T) {
 	if issues := touchINIStructureErrors(string(ini)); len(issues) != 0 {
 		t.Fatalf("generated INI structure errors: %v", issues)
 	}
+	// Settings made on the output survive a regenerate; a record of another
+	// tool's edits does not, because the files it describes are rebuilt.
+	for key, value := range map[string]string{"preview": `"cover.png"`, appliedtool.LiquidEmitterKey: `{"modKey":"0123456789ab"}`} {
+		if err := metadata.UpdateKey(applied.OutputModRoot, key, func(json.RawMessage) (json.RawMessage, error) {
+			return json.RawMessage(value), nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if _, err = service.TouchProfileRegenerate(
 		ctx,
 		TouchProfileApplyInput{SessionID: inspection.SessionID},
 	); err != nil {
 		t.Fatal(err)
+	}
+	for key, want := range map[string]bool{"preview": true, appliedtool.LiquidEmitterKey: false, appliedtool.TouchProfileKey: true} {
+		if value, err := metadata.ReadKey(applied.OutputModRoot, key); err != nil || (value != nil) != want {
+			t.Fatalf("%s after regenerate = %s (err=%v)", key, value, err)
+		}
 	}
 	if _, err = service.TouchProfileAnalyzeComponents(ctx, analyzeInput); err != nil {
 		t.Fatalf("analyze after regenerate: %v", err)

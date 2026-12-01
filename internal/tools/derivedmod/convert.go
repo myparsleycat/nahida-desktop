@@ -114,7 +114,7 @@ func (s *Lifecycle) Convert(ctx context.Context, sc *Scope, conversion Conversio
 		return ConversionResult{}, undo(err)
 	}
 	m := Header{
-		Kind: s.kind.ManifestKind, Version: conversion.Version, Converter: conversion.Converter,
+		Version: conversion.Version, Converter: conversion.Converter,
 		ModPath: finalPath, Source: sc.Root, SourceID: sourceID, GeneratedID: generatedID, ReenableSource: !wasDisabled,
 	}
 	stagingPath, err = requireFolder(sc.ModsRoot, staging, generatedID)

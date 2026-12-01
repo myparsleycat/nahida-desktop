@@ -288,7 +288,7 @@ func nteModInfo(entry nteModEntry, reports ...func(error)) ModInfo {
 	})
 	info.Preview = buckets.bestPath()
 	info.PreviewImages = sortedPreviewImages(images)
-	applyDefaultPreview(&info, entry.path, reports...)
+	applyNtePreviewSelection(&info, entry.path, reports...)
 	if info.Preview == nil && entry.previewFallback != "" {
 		info.Preview = findPreview(entry.previewFallback, false, reports...)
 	}
@@ -306,7 +306,7 @@ func nteModInfoLight(entry nteModEntry, reports ...func(error)) ModInfo {
 	buckets, images := scanPreviewWalk(entry.path, previewSearchDepth, mediaExtensions, true, reports...)
 	info.Preview = buckets.bestPath()
 	info.PreviewImages = sortedPreviewImages(images)
-	applyDefaultPreview(&info, entry.path, reports...)
+	applyNtePreviewSelection(&info, entry.path, reports...)
 	if info.Preview == nil && entry.previewFallback != "" {
 		info.Preview = findPreview(entry.previewFallback, false, reports...)
 	}
@@ -592,4 +592,12 @@ func hasNtePathChanges(existing db.GamePathRow, updates GameUpdates) bool {
 		return true
 	}
 	return !samePath(*existing.LinkedModFolderPath, *updates.LinkedModFolderPath)
+}
+
+// applyNtePreviewSelection reads nhd.json only for a mod with preview images; NTE mods have no applied tools to
+// detect.
+func applyNtePreviewSelection(info *ModInfo, modPath string, reports ...func(error)) {
+	if len(info.PreviewImages) > 0 {
+		applyDefaultPreview(info, modPath, readScanMetadata(modPath, reports...), reports...)
+	}
 }

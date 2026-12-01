@@ -1,6 +1,6 @@
 //go:build windows
 
-package frameinterp
+package computeanim
 
 import (
 	"math"

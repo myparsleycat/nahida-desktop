@@ -552,7 +552,7 @@
         "body-shape": "已应用体型修改",
         "touch-profile": "已应用触摸配置",
         "liquid-emitter": "已应用液体喷射点",
-        "frame-interpolation": "已应用动画插值",
+        "compute-anim": "已应用动画插值",
         "video-texture": "已应用视频纹理转换"
       },
       "character-sidebar": {
@@ -2293,6 +2293,7 @@
           "rollback_pending": "转换失败，回滚未完成。最后已知的文件夹路径为 {{detail}}。",
           "restore_identity": "无法验证恢复所需的模组文件夹：{{detail}}",
           "output_conflict": "生成文件的路径与现有路径冲突：{{detail}}",
+          "invalid_metadata": "模组的 nhd.json 不是有效的 JSON 对象：{{detail}}",
           "verify_failed": "转换后的模组未通过验证：{{detail}}",
           "unbound": "模组不在游戏的 Mods 文件夹中。",
           "generic": "视频纹理操作失败。",
@@ -2349,7 +2350,7 @@
           "reconvert_confirm": "重新转换"
         }
       },
-      "frame_interp": {
+      "compute_anim": {
         "title": "动画插值",
         "analyzing": "正在分析模组",
         "load_error": "无法分析模组",
@@ -2379,7 +2380,6 @@
         "generated": {
           "description": "此模组由动画插值创建。",
           "source_overlap": "原始文件夹与转换后的文件夹互相嵌套，无法恢复。",
-          "legacy": "此转换结果没有文件夹标识。无法在应用中恢复或重新转换。",
           "source_missing": "此模组由动画插值创建，但找不到原模组。",
           "copy": "此文件夹是动画插值所创建模组的副本，无法恢复。",
           "source_label": "原始位置",
@@ -2420,6 +2420,7 @@
           "rollback_pending": "转换失败，回滚未完成。最后已知的文件夹路径为 {{detail}}。",
           "restore_identity": "无法验证恢复所需的模组文件夹：{{detail}}",
           "output_conflict": "生成文件的路径与现有路径冲突：{{detail}}",
+          "invalid_metadata": "模组的 nhd.json 不是有效的 JSON 对象：{{detail}}",
           "verify_failed": "转换后的模组未通过验证：{{detail}}",
           "unbound": "模组不在游戏的 Mods 文件夹中。"
         },

@@ -1,13 +1,6 @@
 package videotexture
 
 import (
-	"encoding/json"
-	"errors"
-	"io"
-	"os"
-	"path/filepath"
-
-	"nahida.live/desktop/internal/platform"
 	"nahida.live/desktop/internal/tools/derivedmod"
 )
 
@@ -24,18 +17,12 @@ type manifest struct {
 }
 
 func readManifest(root string) (manifest, bool, error) {
-	raw, err := os.ReadFile(filepath.Join(root, kind.ManifestFile))
-	if errors.Is(err, os.ErrNotExist) {
-		return manifest{}, false, nil
-	}
-	if err != nil {
-		return manifest{}, false, err
-	}
 	var m manifest
-	if json.Unmarshal(raw, &m) != nil {
+	generated, err := kind.ReadRecord(root, &m)
+	if !generated {
 		m = manifest{}
 	}
-	return m, m.Kind == kind.ManifestKind, nil
+	return m, generated, err
 }
 
 func readManifestHeader(root string) (derivedmod.Header, bool, error) {
@@ -44,17 +31,5 @@ func readManifestHeader(root string) (derivedmod.Header, bool, error) {
 }
 
 func writeManifest(root string, m manifest, create bool) error {
-	raw, err := json.MarshalIndent(m, "", "  ")
-	if err != nil {
-		return err
-	}
-	raw = append(raw, '\n')
-	path := filepath.Join(root, kind.ManifestFile)
-	if create {
-		return derivedmod.WriteNew(kind, path, func(w io.Writer) error {
-			_, err := w.Write(raw)
-			return err
-		})
-	}
-	return platform.WriteFileAtomic(path, raw, 0o644)
+	return kind.WriteRecord(root, m, create)
 }

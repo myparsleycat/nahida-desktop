@@ -1,4 +1,4 @@
-package frameinterp
+package computeanim
 
 import (
 	"context"
@@ -23,14 +23,13 @@ import (
 // lose them when the source is disabled.
 const shaderFixesMarker = ".nahida-shader-fixes.json"
 
-var frameInterpKind = derivedmod.Kind{
-	ManifestFile:    appliedtool.FrameInterpManifestFile,
-	ManifestKind:    appliedtool.FrameInterpManifestKind,
+var kind = derivedmod.Kind{
+	MetadataKey:     appliedtool.ComputeAnimKey,
 	Suffix:          generatedSuffix,
-	StagingPrefix:   "DISABLED .nhd-fi-",
-	ErrorPrefix:     "FRAME_INTERP",
-	DiagnosticWhere: "FrameInterp",
-	OperationPrefix: "frame-interp-",
+	StagingPrefix:   "DISABLED .nhd-ca-",
+	ErrorPrefix:     "COMPUTE_ANIM",
+	DiagnosticWhere: "ComputeAnim",
+	OperationPrefix: "compute-anim-",
 }
 
 var importers = []string{"GIMI", "SRMI", "ZZMI", "EFMI"}
@@ -65,7 +64,7 @@ type cachedPlan struct {
 
 func NewWithOptions(opts Options) *Service {
 	return &Service{
-		lifecycle: derivedmod.New(frameInterpKind, derivedmod.Options{
+		lifecycle: derivedmod.New(kind, derivedmod.Options{
 			Log: opts.Log, GamePaths: opts.GamePaths, Mod: opts.Mod, FS: opts.FS,
 		}),
 		emit: opts.EventEmit,
@@ -75,7 +74,7 @@ func NewWithOptions(opts Options) *Service {
 func (s *Service) UseClient(client *db.Client) {
 	if client != nil {
 		if s.lifecycle == nil {
-			s.lifecycle = derivedmod.New(frameInterpKind, derivedmod.Options{})
+			s.lifecycle = derivedmod.New(kind, derivedmod.Options{})
 		}
 		s.lifecycle.SetGamePaths(client.GamePaths)
 	}
@@ -97,11 +96,11 @@ func run[T any](
 ) (T, error) {
 	lifecycle := s.lifecycle
 	if lifecycle == nil {
-		lifecycle = derivedmod.New(frameInterpKind, derivedmod.Options{})
+		lifecycle = derivedmod.New(kind, derivedmod.Options{})
 	}
 	return derivedmod.Run(
 		ctx, lifecycle, operation, modPath, exclusive, supportedImporter,
-		errors.New("frame interpolation is not bound to a database"), action,
+		errors.New("animation interpolation is not bound to a database"), action,
 	)
 }
 
@@ -144,16 +143,13 @@ func (s *Service) analyze(ctx context.Context, sc *derivedmod.Scope, digest stri
 	if generated {
 		var source string
 		found, overlap := false, false
-		switch {
-		case m.Version == 1:
-			source = m.Source
-		case m.HasIdentity(manifestVersion) && derivedmod.MatchesFolder(sc.ModsRoot, sc.Root, m.GeneratedID):
+		if m.HasIdentity(manifestVersion) && derivedmod.MatchesFolder(sc.ModsRoot, sc.Root, m.GeneratedID) {
 			source = m.Source
 			if located, ok := derivedmod.LocateSource(ctx, sc.ModsRoot, m.Header); ok {
 				source = located
-				err := frameInterpKind.VerifyRestorePair(sc.ModsRoot, sc.Root, source, m.Header)
+				err := kind.VerifyRestorePair(sc.ModsRoot, sc.Root, source, m.Header)
 				found = err == nil
-				overlap = frameInterpKind.IsRestoreOverlap(err)
+				overlap = kind.IsRestoreOverlap(err)
 			}
 			if err := ctx.Err(); err != nil {
 				return Analysis{}, nil, err
@@ -165,7 +161,6 @@ func (s *Service) analyze(ctx context.Context, sc *derivedmod.Scope, digest stri
 			Generated: &Generated{
 				Source:     source,
 				Restorable: found,
-				Legacy:     m.Version == 1,
 				Overlap:    overlap,
 				Outdated:   outdated(m.Converter),
 			},
@@ -272,9 +267,9 @@ func (s *Service) Apply(ctx context.Context, input ApplyInput) (Result, error) {
 		}
 		switch {
 		case analysis.Generated != nil:
-			return Result{}, infra.ContractError(frameInterpKind.Code("GENERATED_MOD") + ":" + sc.Root)
+			return Result{}, infra.ContractError(kind.Code("GENERATED_MOD") + ":" + sc.Root)
 		case analysis.Digest != input.Digest:
-			return Result{}, infra.ContractError(frameInterpKind.Code("SOURCE_CHANGED") + ":" + sc.Root)
+			return Result{}, infra.ContractError(kind.Code("SOURCE_CHANGED") + ":" + sc.Root)
 		case !analysis.CanApply:
 			return Result{}, infra.ContractError(ErrorNoAnimation + ":" + sc.Root)
 		}

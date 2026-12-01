@@ -10,46 +10,46 @@ import (
 	"github.com/myparsleycat/fairy/kit"
 
 	"nahida.live/desktop/internal/tools"
-	frameinterp "nahida.live/desktop/internal/tools/frame_interp"
+	"nahida.live/desktop/internal/tools/computeanim"
 )
 
-func (s *Shell) frameInterpDialog(cx *fairy.Cx) {
-	ft := s.tools.frameInterpDialog
+func (s *Shell) computeAnimDialog(cx *fairy.Cx) {
+	ft := s.tools.computeAnimDialog
 	if ft == nil {
 		return
 	}
 	a := ft.analysis
 	loadCode := ft.loadErrorCode()
-	loadNotice := slices.Contains(frameInterpNoticeCodes, loadCode)
+	loadNotice := slices.Contains(computeAnimNoticeCodes, loadCode)
 	body := fairy.Col().Gap(16)
 	if ft.created {
-		body.Child(xxmiAlert(lucide.CircleCheck, false, "", T(frameInterpPrefix+"created")))
+		body.Child(xxmiAlert(lucide.CircleCheck, false, "", T(computeAnimPrefix+"created")))
 	}
 	if ft.busy == "apply" {
-		body.Child(frameInterpProgressBlock(ft.progress, T(frameInterpPrefix+"stage.start")))
+		body.Child(computeAnimProgressBlock(ft.progress, T(computeAnimPrefix+"stage.start")))
 	}
 	switch {
 	case loadNotice:
-		body.Child(xxmiAlert(lucide.Info, false, "", frameInterpErrorMessage(ft.loadErr)))
+		body.Child(xxmiAlert(lucide.Info, false, "", computeAnimErrorMessage(ft.loadErr)))
 	case ft.loadErr != nil:
-		body.Child(xxmiAlert(lucide.TriangleAlert, true, T(frameInterpPrefix+"load_error"),
-			frameInterpErrorMessage(ft.loadErr)))
+		body.Child(xxmiAlert(lucide.TriangleAlert, true, T(computeAnimPrefix+"load_error"),
+			computeAnimErrorMessage(ft.loadErr)))
 	case a == nil:
-		body.Child(frameInterpProgressBlock(ft.progress, T(frameInterpPrefix+"analyzing")))
+		body.Child(computeAnimProgressBlock(ft.progress, T(computeAnimPrefix+"analyzing")))
 	case a.Generated != nil:
-		body.Child(frameInterpGenerated(a.Generated))
+		body.Child(computeAnimGenerated(a.Generated))
 		if a.Generated.Outdated && a.Generated.Restorable {
-			body.Child(xxmiAlert(lucide.Info, false, T(frameInterpPrefix+"generated.outdated_title"),
-				T(frameInterpPrefix+"generated.outdated")))
+			body.Child(xxmiAlert(lucide.Info, false, T(computeAnimPrefix+"generated.outdated_title"),
+				T(computeAnimPrefix+"generated.outdated")))
 		}
 		if len(a.Tracks) > 0 {
 			body.Child(ft.tracksSection(a.Tracks))
 		}
 	case !a.CanApply:
-		body.Child(xxmiAlert(lucide.Info, false, "", T(frameInterpPrefix+"nothing_to_convert")))
+		body.Child(xxmiAlert(lucide.Info, false, "", T(computeAnimPrefix+"nothing_to_convert")))
 		body.Child(ft.keptSection(a.Kept))
 	default:
-		body.Child(frameInterpPlan(a))
+		body.Child(computeAnimPlan(a))
 		body.Child(ft.tracksSection(a.Tracks))
 		if len(a.Kept) > 0 {
 			body.Child(ft.keptSection(a.Kept))
@@ -59,7 +59,7 @@ func (s *Shell) frameInterpDialog(cx *fairy.Cx) {
 	closeLabel := T("g.close")
 	closeAction := ft.requestClose
 	if ft.busy == "apply" {
-		closeLabel, closeAction = T(frameInterpPrefix+"stop"), ft.stop
+		closeLabel, closeAction = T(computeAnimPrefix+"stop"), ft.stop
 	}
 	closeDisabled := ft.busy != "" && (ft.busy != "apply" || ft.cancel == nil || ft.cancelling)
 	actions := []*fairy.El{kit.Button(closeLabel, closeAction, kit.Outline, kit.Disabled(closeDisabled))}
@@ -67,40 +67,40 @@ func (s *Shell) frameInterpDialog(cx *fairy.Cx) {
 	case ft.loadErr != nil:
 		switch {
 		case ft.canEnableSource(loadCode):
-			actions = append(actions, kit.Button(T(frameInterpPrefix+"enable_and_analyze"), ft.enableSource,
+			actions = append(actions, kit.Button(T(computeAnimPrefix+"enable_and_analyze"), ft.enableSource,
 				kit.Icon(lucide.Play), kit.Loading(ft.busy == "enable"), kit.Disabled(ft.busy != "")))
-		case !loadNotice || loadCode == frameinterp.ErrorUnsupportedINI || loadCode == frameinterp.ErrorSourceCompressed:
-			actions = append(actions, kit.Button(T(frameInterpPrefix+"retry"), ft.retry, kit.Outline,
+		case !loadNotice || loadCode == computeanim.ErrorUnsupportedINI || loadCode == computeanim.ErrorSourceCompressed:
+			actions = append(actions, kit.Button(T(computeAnimPrefix+"retry"), ft.retry, kit.Outline,
 				kit.Icon(lucide.RefreshCw), kit.Disabled(ft.busy != "")))
 		}
 	case a != nil && a.Generated != nil:
 		outdated := a.Generated.Outdated && a.Generated.Restorable
-		actions = append(actions, kit.Button(T(frameInterpPrefix+"generated.restore"), func() { ft.ask = "restore" },
+		actions = append(actions, kit.Button(T(computeAnimPrefix+"generated.restore"), func() { ft.ask = "restore" },
 			kit.Outline, kit.Icon(lucide.RotateCcw), kit.Loading(ft.busy == "restore" && !outdated),
 			kit.Disabled(ft.busy != "" || !a.Generated.Restorable)))
 		if outdated {
-			actions = append(actions, kit.Button(T(frameInterpPrefix+"generated.reconvert"),
+			actions = append(actions, kit.Button(T(computeAnimPrefix+"generated.reconvert"),
 				func() { ft.ask = "reconvert" }, kit.Icon(lucide.RefreshCw), kit.Loading(ft.busy == "restore"),
 				kit.Disabled(ft.busy != "")))
 		}
 	case a != nil && a.CanApply:
-		actions = append(actions, kit.Button(T(frameInterpPrefix+"apply"), ft.apply, kit.Icon(lucide.Film),
+		actions = append(actions, kit.Button(T(computeAnimPrefix+"apply"), ft.apply, kit.Icon(lucide.Film),
 			kit.Loading(ft.busy == "apply"), kit.Disabled(ft.busy != "")))
 	}
 	kit.ShowDialog(cx, kit.DialogProps{
-		Title:           toolName(toolInfo{nameKey: frameInterpPrefix + "title", beta: true}),
+		Title:           toolName(toolInfo{nameKey: computeAnimPrefix + "title", beta: true}),
 		Description:     ft.modName,
 		Body:            body,
-		BodyKey:         "frame-interp:" + ft.modPath,
+		BodyKey:         "compute-anim:" + ft.modPath,
 		Width:           640,
 		Actions:         actions,
 		OnClose:         ft.requestClose,
 		HideCloseButton: ft.busy != "",
-		Key:             "frame-interp",
+		Key:             "compute-anim",
 	})
 
 	if ft.ask == "restore" || ft.ask == "reconvert" {
-		question := frameInterpPrefix + "generated." + ft.ask
+		question := computeAnimPrefix + "generated." + ft.ask
 		reconvert := ft.ask == "reconvert"
 		dismiss := func() { ft.ask = "" }
 		kit.ShowDialog(cx, kit.DialogProps{
@@ -112,41 +112,41 @@ func (s *Shell) frameInterpDialog(cx *fairy.Cx) {
 			},
 			OnClose: dismiss,
 			Width:   480,
-			Key:     "frame-interp." + ft.ask,
+			Key:     "compute-anim." + ft.ask,
 		})
 	}
 }
 
-// frameInterpPlan states what converting the analyzed mod does.
-func frameInterpPlan(a *tools.FrameInterpAnalysis) *fairy.El {
+// computeAnimPlan states what converting the analyzed mod does.
+func computeAnimPlan(a *tools.ComputeAnimAnalysis) *fairy.El {
 	t := kit.T()
 	plan := fairy.Col(
-		fairy.Text(T(frameInterpPrefix+"plan.convert", "count", len(a.Tracks))).FontSize(14).Medium().Wrap(),
+		fairy.Text(T(computeAnimPrefix+"plan.convert", "count", len(a.Tracks))).FontSize(14).Medium().Wrap(),
 	).Gap(4).Pad(12).Radius(6).Fill(t.Muted.Alpha(0.5))
 	if len(a.Kept) > 0 {
-		plan.Child(fairy.Text(T(frameInterpPrefix+"plan.partial", "count", len(a.Kept))).FontSize(13).Wrap())
+		plan.Child(fairy.Text(T(computeAnimPrefix+"plan.partial", "count", len(a.Kept))).FontSize(13).Wrap())
 	}
-	return plan.Child(fairy.Text(T(frameInterpPrefix+"plan.effect", "size", formatSize(a.OutputBytes))).
+	return plan.Child(fairy.Text(T(computeAnimPrefix+"plan.effect", "size", formatSize(a.OutputBytes))).
 		FontSize(13).Color(t.MutedForeground).Wrap())
 }
 
-func frameInterpGenerated(g *frameinterp.Generated) *fairy.El {
+func computeAnimGenerated(g *computeanim.Generated) *fairy.El {
 	t := kit.T()
-	info := fairy.Col(fairy.Text(frameInterpGeneratedText(g)).FontSize(13).Wrap()).Gap(4)
+	info := fairy.Col(fairy.Text(computeAnimGeneratedText(g)).FontSize(13).Wrap()).Gap(4)
 	if g.Source != "" {
 		label := "generated.source_label"
-		if !g.Restorable && !g.Legacy && !g.Overlap {
+		if !g.Restorable && !g.Overlap {
 			label = "generated.expected_source_label"
 		}
 		info.Child(fairy.Row(
-			fairy.Text(T(frameInterpPrefix+label)).FontSize(12).Color(t.MutedForeground).Shrink(0),
+			fairy.Text(T(computeAnimPrefix+label)).FontSize(12).Color(t.MutedForeground).Shrink(0),
 			fairy.Text(g.Source).FontSize(12).Color(t.MutedForeground).Wrap().Selectable().Grow(1).MinW(0),
 		).Gap(8))
 	}
 	return info
 }
 
-func frameInterpList(rows []*fairy.El) *fairy.El {
+func computeAnimList(rows []*fairy.El) *fairy.El {
 	t := kit.T()
 	list := fairy.Col().Border(1, t.Border).Radius(6)
 	for index, row := range rows {
@@ -158,18 +158,18 @@ func frameInterpList(rows []*fairy.El) *fairy.El {
 	return list
 }
 
-func (ft *frameInterpTool) tracksSection(tracks []tools.FrameInterpTrack) *fairy.El {
+func (ft *computeAnimTool) tracksSection(tracks []tools.ComputeAnimTrack) *fairy.El {
 	t := kit.T()
 	rows := make([]*fairy.El, 0, len(tracks))
 	for _, track := range tracks {
 		info := fairy.Row(
-			fairy.Text(T(frameInterpPrefix+"tracks.frames", "frames", track.Frames)).FontSize(12),
-			fairy.Text(T(frameInterpPrefix+"tracks.vertices", "moving", track.Moving, "total", track.Vertices)).
+			fairy.Text(T(computeAnimPrefix+"tracks.frames", "frames", track.Frames)).FontSize(12),
+			fairy.Text(T(computeAnimPrefix+"tracks.vertices", "moving", track.Moving, "total", track.Vertices)).
 				FontSize(12),
 		).Gap(12).Color(t.MutedForeground)
 		for _, warning := range track.Warnings {
-			badge := kit.Badge(frameInterpCode("warning", warning), kit.Outline, kit.WithTone(kit.ToneWarning))
-			if detail := frameInterpCode("warning_detail", warning); detail != warning {
+			badge := kit.Badge(computeAnimCode("warning", warning), kit.Outline, kit.WithTone(kit.ToneWarning))
+			if detail := computeAnimCode("warning_detail", warning); detail != warning {
 				badge.Tooltip(detail)
 			}
 			info.Child(badge)
@@ -182,34 +182,34 @@ func (ft *frameInterpTool) tracksSection(tracks []tools.FrameInterpTrack) *fairy
 			info.Wrap().RowGap(4),
 		).Gap(4).PadXY(12, 8))
 	}
-	title := T(frameInterpPrefix+"tracks.title") + " (" + strconv.Itoa(len(tracks)) + ")"
-	return kit.Collapsible("frame-interp.tracks", title, ft.showTracks, func(open bool) { ft.showTracks = open },
-		frameInterpList(rows))
+	title := T(computeAnimPrefix+"tracks.title") + " (" + strconv.Itoa(len(tracks)) + ")"
+	return kit.Collapsible("compute-anim.tracks", title, ft.showTracks, func(open bool) { ft.showTracks = open },
+		computeAnimList(rows))
 }
 
-func (ft *frameInterpTool) keptSection(kept []tools.FrameInterpKept) *fairy.El {
+func (ft *computeAnimTool) keptSection(kept []tools.ComputeAnimKept) *fairy.El {
 	t := kit.T()
 	rows := make([]*fairy.El, 0, len(kept))
 	for _, k := range kept {
-		reason := fairy.Text(frameInterpCode("reason", k.Reason)).FontSize(12).Color(t.MutedForeground).Wrap()
+		reason := fairy.Text(computeAnimCode("reason", k.Reason)).FontSize(12).Color(t.MutedForeground).Wrap()
 		row := fairy.Col(fairy.Text(k.Part).FontSize(12).Medium().Wrap(), reason).Gap(2).PadXY(12, 8)
 		if k.Detail != "" {
 			row.Tooltip(k.Detail)
 		}
 		rows = append(rows, row)
 	}
-	title := T(frameInterpPrefix+"kept.title") + " (" + strconv.Itoa(len(kept)) + ")"
-	return kit.Collapsible("frame-interp.kept", title, ft.showKept, func(open bool) { ft.showKept = open },
-		frameInterpList(rows))
+	title := T(computeAnimPrefix+"kept.title") + " (" + strconv.Itoa(len(kept)) + ")"
+	return kit.Collapsible("compute-anim.kept", title, ft.showKept, func(open bool) { ft.showKept = open },
+		computeAnimList(rows))
 }
 
-// frameInterpProgressBlock shows p, or idle while no progress event arrived yet.
-func frameInterpProgressBlock(p *tools.FrameInterpProgress, idle string) *fairy.El {
+// computeAnimProgressBlock shows p, or idle while no progress event arrived yet.
+func computeAnimProgressBlock(p *tools.ComputeAnimProgress, idle string) *fairy.El {
 	t := kit.T()
 	label := idle
 	bar := kit.Progress(0).Pulse(2, 0.5)
 	if p != nil {
-		label = frameInterpCode("stage", p.Stage)
+		label = computeAnimCode("stage", p.Stage)
 		fraction := 0.0
 		if p.Total > 0 {
 			label += " " + strconv.Itoa(min(p.Done, p.Total)) + "/" + strconv.Itoa(p.Total)
@@ -218,7 +218,7 @@ func frameInterpProgressBlock(p *tools.FrameInterpProgress, idle string) *fairy.
 		}
 		// An analysis stage covers one candidate mesh; the bar spans them all.
 		if p.Tracks > 0 {
-			label += " · " + T(frameInterpPrefix+"stage.track", "track", p.Track, "tracks", p.Tracks)
+			label += " · " + T(computeAnimPrefix+"stage.track", "track", p.Track, "tracks", p.Tracks)
 			bar = kit.Progress((float64(p.Track-1) + fraction) / float64(p.Tracks))
 		}
 	}

@@ -75,21 +75,27 @@ func TestScansReportAppliedTools(t *testing.T) {
 	if err := os.Mkdir(modPath, 0o700); err != nil {
 		t.Fatal(err)
 	}
+	writePreviewFile(t, modPath, "preview.png")
+	shot := writePreviewFile(t, modPath, "shot.png")
 	for name, content := range map[string]string{
-		"mod.ini":                    "[Constants]\n",
-		appliedtool.LiquidMarkerFile: `{"modKey":"0123456789ab"}`,
+		"mod.ini":         "[Constants]\n",
+		metadata.FileName: `{"preview":"shot.png","liquidEmitter":{"version":1,"modKey":"0123456789ab"}}`,
 	} {
 		if err := os.WriteFile(filepath.Join(modPath, name), []byte(content), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
 	want := []string{appliedtool.LiquidEmitter}
-	if got := scanMod(group, modPath).AppliedTools; !reflect.DeepEqual(got, want) {
-		t.Fatalf("full scan applied tools = %v", got)
+	full := scanMod(group, modPath)
+	if !reflect.DeepEqual(full.AppliedTools, want) {
+		t.Fatalf("full scan applied tools = %v", full.AppliedTools)
 	}
-	if got := scanModLight(group, modPath, filepath.Base(modPath)).AppliedTools; !reflect.DeepEqual(got, want) {
-		t.Fatalf("light scan applied tools = %v", got)
+	previewEqual(t, full.Preview, shot)
+	light := scanModLight(group, modPath, filepath.Base(modPath))
+	if !reflect.DeepEqual(light.AppliedTools, want) {
+		t.Fatalf("light scan applied tools = %v", light.AppliedTools)
 	}
+	previewEqual(t, light.Preview, shot)
 }
 
 func TestSetDefaultPreviewPreservesMetadataAndRejectsInvalidPaths(t *testing.T) {

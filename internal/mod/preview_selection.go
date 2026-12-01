@@ -13,16 +13,20 @@ import (
 	"nahida.live/desktop/internal/mod/metadata"
 )
 
-func applyDefaultPreview(info *ModInfo, modPath string, reports ...func(error)) {
-	if len(info.PreviewImages) == 0 {
-		return
-	}
+// readScanMetadata returns the mod's nhd.json for a scan, or nil when it has none or cannot be read.
+func readScanMetadata(modPath string, reports ...func(error)) []byte {
 	raw, err := metadata.Read(modPath)
-	if errors.Is(err, os.ErrNotExist) {
-		return
-	}
 	if err != nil {
-		reportScanFailure(fmt.Errorf("read preview selection for %s: %w", modPath, err), reports)
+		if !errors.Is(err, os.ErrNotExist) {
+			reportScanFailure(fmt.Errorf("read metadata of %s: %w", modPath, err), reports)
+		}
+		return nil
+	}
+	return raw
+}
+
+func applyDefaultPreview(info *ModInfo, modPath string, raw []byte, reports ...func(error)) {
+	if len(info.PreviewImages) == 0 || raw == nil {
 		return
 	}
 	var document struct {

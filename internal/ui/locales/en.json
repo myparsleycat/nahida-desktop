@@ -555,7 +555,7 @@
         "body-shape": "Body shape applied",
         "touch-profile": "Touch profile applied",
         "liquid-emitter": "Liquid emitter applied",
-        "frame-interpolation": "Animation interpolation applied",
+        "compute-anim": "Animation interpolation applied",
         "video-texture": "Video texture conversion applied"
       },
       "character-sidebar": {
@@ -2299,6 +2299,7 @@
           "rollback_pending": "Conversion failed and rollback is incomplete. The last known folder path is {{detail}}.",
           "restore_identity": "The mod folders could not be verified for restore: {{detail}}",
           "output_conflict": "A generated file conflicts with an existing path: {{detail}}",
+          "invalid_metadata": "The mod's nhd.json is not a valid JSON object: {{detail}}",
           "verify_failed": "The converted mod failed verification: {{detail}}",
           "unbound": "The mod is not in a game's Mods folder.",
           "generic": "The video texture operation failed.",
@@ -2355,7 +2356,7 @@
           "reconvert_confirm": "Reconvert"
         }
       },
-      "frame_interp": {
+      "compute_anim": {
         "title": "Animation interpolation",
         "analyzing": "Analyzing the mod",
         "load_error": "Could not analyze the mod",
@@ -2387,7 +2388,6 @@
         "generated": {
           "description": "This mod was created by animation interpolation.",
           "source_overlap": "Restore is unavailable because the original and converted folders overlap.",
-          "legacy": "This conversion has no recorded folder identity. Restore and reconversion are unavailable in the app.",
           "source_missing": "This mod was created by animation interpolation, but the original was not found.",
           "copy": "This folder is a copy of a mod created by animation interpolation and cannot be restored.",
           "source_label": "Original",
@@ -2428,6 +2428,7 @@
           "rollback_pending": "Conversion failed and rollback is incomplete. The last known folder path is {{detail}}.",
           "restore_identity": "The mod folders could not be verified for restore: {{detail}}",
           "output_conflict": "A generated file conflicts with an existing path: {{detail}}",
+          "invalid_metadata": "The mod's nhd.json is not a valid JSON object: {{detail}}",
           "verify_failed": "The converted mod failed verification: {{detail}}",
           "unbound": "The mod is not in a game's Mods folder."
         },

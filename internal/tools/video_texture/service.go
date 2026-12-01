@@ -22,8 +22,7 @@ import (
 )
 
 var kind = derivedmod.Kind{
-	ManifestFile:    appliedtool.VideoTextureManifestFile,
-	ManifestKind:    appliedtool.VideoTextureManifestKind,
+	MetadataKey:     appliedtool.VideoTextureKey,
 	Suffix:          " (Video)",
 	StagingPrefix:   "DISABLED .nhd-vt-",
 	ErrorPrefix:     "VIDEO_TEXTURE",

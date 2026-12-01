@@ -1,4 +1,4 @@
-package frameinterp
+package computeanim
 
 import (
 	"fmt"
@@ -11,20 +11,20 @@ import (
 )
 
 const (
-	markerBegin = "; nahida-frame-interp begin"
-	markerEnd   = "; nahida-frame-interp end"
+	markerBegin = "; nahida-compute-anim begin"
+	markerEnd   = "; nahida-compute-anim end"
 )
 
 // names of what the converter adds for a track.
 func (t *track) resourceName(suffix string) string { return "ResourceNhdFI_" + t.id + "_" + suffix }
 func (t *track) shaderName() string                { return "CustomShaderNhdFI_" + t.id }
 func (t *track) renderCommand() string             { return "CommandListNhdFI_Render_" + t.id }
-func (t *track) activeVar() string                 { return "$nhd_fi_active_" + strings.ToLower(t.id) }
-func phaseVar(c *frameswap.Clock) string           { return "$nhd_fi_phase_" + c.Variable }
+func (t *track) activeVar() string                 { return "$nhd_ca_active_" + strings.ToLower(t.id) }
+func phaseVar(c *frameswap.Clock) string           { return "$nhd_ca_phase_" + c.Variable }
 
 const (
-	savedVar     = "$nhd_fi_saved"
-	doneVar      = "$nhd_fi_done"
+	savedVar     = "$nhd_ca_saved"
+	doneVar      = "$nhd_ca_done"
 	applyCommand = "CommandListNhdFI_Apply"
 )
 

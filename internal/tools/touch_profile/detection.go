@@ -2,6 +2,7 @@ package touchprofile
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -9,6 +10,9 @@ import (
 	"strings"
 
 	"nahida.live/desktop/internal/infra"
+	"nahida.live/desktop/internal/mod/appliedtool"
+	"nahida.live/desktop/internal/mod/metadata"
+	"nahida.live/desktop/internal/platform"
 	"nahida.live/desktop/internal/tools/modmesh"
 )
 
@@ -27,11 +31,11 @@ func assertTouchProfileInputAllowed(modPath string) error {
 	if err != nil {
 		return err
 	}
-	return assertTouchProfileBundleAllowed(filepath.Dir(iniPath), sourcePaths)
+	return assertTouchProfileBundleAllowed(modPath, filepath.Dir(iniPath), sourcePaths)
 }
 
-func assertTouchProfileBundleAllowed(root string, sourcePaths []string) error {
-	detection, err := inspectTouchProfileBundle(root, sourcePaths)
+func assertTouchProfileBundleAllowed(modRoot, root string, sourcePaths []string) error {
+	detection, err := inspectTouchProfileBundle(modRoot, root, sourcePaths)
 	if err != nil {
 		return err
 	}
@@ -52,17 +56,37 @@ func assertTouchProfileBundleAllowed(root string, sourcePaths []string) error {
 	return infra.ContractError(fmt.Sprintf("%s: %s%s Path: %s", code, message, details, absolute))
 }
 
-func inspectTouchProfileBundle(root string, sourcePaths []string) (touchInputDetection, error) {
+// inspectTouchProfileBundle checks the mod at modRoot, whose primary INI is in
+// root, for an earlier touch conversion. The record is written to the mod root,
+// while released versions also wrote the legacy file next to the INI.
+func inspectTouchProfileBundle(modRoot, root string, sourcePaths []string) (touchInputDetection, error) {
+	modRoot, _ = filepath.Abs(modRoot)
 	root, _ = filepath.Abs(root)
-	if raw, err := os.ReadFile(filepath.Join(root, touchProfileManifestFile)); err == nil {
+	generated := func(dir, reason string) touchInputDetection {
+		return touchDetectionWithFiles(dir, touchInputDetection{Status: "generated", Reasons: []string{reason}})
+	}
+	// An nhd.json that is not a JSON object holds no record; the output write reports it.
+	record, err := metadata.ReadKey(modRoot, appliedtool.TouchProfileKey)
+	if err != nil && !errors.Is(err, metadata.ErrInvalidDocument) {
+		return touchInputDetection{}, err
+	}
+	if record != nil {
+		return generated(modRoot, "Nahida Touch Profile record found"), nil
+	}
+	dirs := []string{modRoot}
+	if !platform.SamePathFold(root, modRoot) {
+		dirs = append(dirs, root)
+	}
+	for _, dir := range dirs {
+		raw, err := os.ReadFile(filepath.Join(dir, appliedtool.LegacyTouchProfileFile))
+		if err != nil {
+			continue
+		}
 		var manifest struct {
 			Kind string `json:"kind"`
 		}
-		if json.Unmarshal(raw, &manifest) == nil && manifest.Kind == touchProfileManifestKind {
-			return touchDetectionWithFiles(
-				root,
-				touchInputDetection{Status: "generated", Reasons: []string{"Nahida Touch Profile manifest found"}},
-			), nil
+		if json.Unmarshal(raw, &manifest) == nil && manifest.Kind == appliedtool.LegacyTouchProfileKind {
+			return generated(dir, "Nahida Touch Profile manifest found"), nil
 		}
 	}
 	var builder strings.Builder

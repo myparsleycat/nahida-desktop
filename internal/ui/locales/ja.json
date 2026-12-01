@@ -552,7 +552,7 @@
         "body-shape": "体型変更を適用済み",
         "touch-profile": "タッチプロファイルを適用済み",
         "liquid-emitter": "液体噴射ポイントを適用済み",
-        "frame-interpolation": "アニメーション補間を適用済み",
+        "compute-anim": "アニメーション補間を適用済み",
         "video-texture": "動画テクスチャ変換を適用済み"
       },
       "character-sidebar": {
@@ -2293,6 +2293,7 @@
           "rollback_pending": "変換に失敗し、ロールバックが完了しませんでした。最後に確認されたフォルダーのパスは {{detail}} です。",
           "restore_identity": "復元に必要なModフォルダーを確認できませんでした: {{detail}}",
           "output_conflict": "生成ファイルのパスが既存のパスと競合しています: {{detail}}",
+          "invalid_metadata": "Modのnhd.jsonが有効なJSONオブジェクトではありません: {{detail}}",
           "verify_failed": "変換後のMODが検証に失敗しました: {{detail}}",
           "unbound": "MODがゲームのMODs フォルダーにありません。",
           "generic": "動画テクスチャの処理に失敗しました。",
@@ -2349,7 +2350,7 @@
           "reconvert_confirm": "再変換"
         }
       },
-      "frame_interp": {
+      "compute_anim": {
         "title": "アニメーション補間",
         "analyzing": "MODを解析しています",
         "load_error": "MODを解析できませんでした",
@@ -2379,7 +2380,6 @@
         "generated": {
           "description": "アニメーション補間で作成したMODです。",
           "source_overlap": "元のフォルダーと変換後のフォルダーが入れ子になっているため復元できません。",
-          "legacy": "この変換済みModにはフォルダーの識別情報がありません。アプリからの復元と再変換はできません。",
           "source_missing": "アニメーション補間で作成したMODですが、元のMODが見つかりません。",
           "copy": "アニメーション補間で作成したMODのコピーのため、復元できません。",
           "source_label": "元の場所",
@@ -2420,6 +2420,7 @@
           "rollback_pending": "変換に失敗し、ロールバックが完了しませんでした。最後に確認されたフォルダーのパスは {{detail}} です。",
           "restore_identity": "復元に必要なModフォルダーを確認できませんでした: {{detail}}",
           "output_conflict": "生成ファイルのパスが既存のパスと競合しています: {{detail}}",
+          "invalid_metadata": "Modのnhd.jsonが有効なJSONオブジェクトではありません: {{detail}}",
           "verify_failed": "変換後のMODが検証に失敗しました: {{detail}}",
           "unbound": "MODがゲームのMODs フォルダーにありません。"
         },

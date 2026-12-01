@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -20,6 +21,7 @@ import (
 	"nahida.live/desktop/internal/db"
 	"nahida.live/desktop/internal/infra"
 	"nahida.live/desktop/internal/mod/appliedtool"
+	"nahida.live/desktop/internal/mod/metadata"
 	"nahida.live/desktop/internal/modruntime"
 	modelviewer "nahida.live/desktop/internal/tools/model_viewer"
 )
@@ -907,12 +909,14 @@ func TestServiceApplyAndRemoveRestoreMod(t *testing.T) {
 	}
 	for _, leftover := range []string{
 		f.iniPath + backupSuffix,
-		filepath.Join(f.modRoot, modMarkerFile),
 		filepath.Join(runtimeRoot, profilesDir, key+".json"),
 	} {
 		if _, err := os.Stat(leftover); !errors.Is(err, os.ErrNotExist) {
 			t.Fatalf("%s still exists (err=%v)", leftover, err)
 		}
+	}
+	if record, err := metadata.ReadKey(f.modRoot, appliedtool.LiquidEmitterKey); err != nil || record != nil {
+		t.Fatalf("marker record = %s (err=%v)", record, err)
 	}
 }
 
@@ -1394,7 +1398,8 @@ func TestServiceNewModLeavesOriginalAndRestores(t *testing.T) {
 	key, _ := readModMarker(target)
 	reportsLiquid := func(want bool) {
 		t.Helper()
-		tools, err := appliedtool.Detect(target)
+		raw, _ := metadata.Read(target)
+		tools, err := appliedtool.Detect(target, raw)
 		if err != nil || slices.Contains(tools, appliedtool.LiquidEmitter) != want {
 			t.Fatalf("applied tools = %v, want liquid %v (err=%v)", tools, want, err)
 		}
@@ -1487,6 +1492,127 @@ func TestServiceApplyRollsBackFailedWrite(t *testing.T) {
 	}
 	if _, err := os.Stat(f.iniPath + backupSuffix); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("backup left behind (err=%v)", err)
+	}
+}
+
+// A mod marked by a released version keeps working: its first change moves
+// the marker into nhd.json, and a copy that carries only the legacy file is
+// still found and given its own key.
+func TestServiceMigratesLegacyMarker(t *testing.T) {
+	f := newServiceFixture(t)
+	ctx := context.Background()
+	if _, err := f.service.Apply(ctx, f.applyInput(0)); err != nil {
+		t.Fatal(err)
+	}
+	key, err := readModMarker(f.modRoot)
+	if err != nil || key == "" {
+		t.Fatalf("marker key=%q err=%v", key, err)
+	}
+	record, err := metadata.ReadKey(f.modRoot, appliedtool.LiquidEmitterKey)
+	if err != nil || record == nil {
+		t.Fatalf("marker record = %s (err=%v)", record, err)
+	}
+	if err := metadata.UpdateKey(
+		f.modRoot,
+		appliedtool.LiquidEmitterKey,
+		func(json.RawMessage) (json.RawMessage, error) {
+			return nil, nil
+		},
+	); err != nil {
+		t.Fatal(err)
+	}
+	copied := filepath.Join(f.modsRoot, "Chen", "Chen Copy")
+	if err := os.MkdirAll(copied, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, dir := range []string{f.modRoot, copied} {
+		if err := os.WriteFile(filepath.Join(dir, legacyMarkerFile), record, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, name := range []string{"mod.ini", "body.ib"} {
+		data, err := os.ReadFile(filepath.Join(f.modRoot, name))
+		if err == nil {
+			err = os.WriteFile(filepath.Join(copied, name), data, 0o644)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if legacy, err := readModMarker(f.modRoot); err != nil || legacy != key {
+		t.Fatalf("legacy marker key=%q err=%v", legacy, err)
+	}
+
+	if _, err := f.service.Apply(ctx, f.applyInput(1)); err != nil {
+		t.Fatal(err)
+	}
+	for _, dir := range []string{f.modRoot, copied} {
+		if _, err := os.Stat(filepath.Join(dir, legacyMarkerFile)); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("legacy marker left in %s (err=%v)", dir, err)
+		}
+	}
+	var marker modMarker
+	if raw, err := metadata.ReadKey(f.modRoot, appliedtool.LiquidEmitterKey); err != nil ||
+		json.Unmarshal(raw, &marker) != nil || marker.ModKey != key {
+		t.Fatalf("migrated marker = %s (err=%v)", raw, err)
+	}
+	if forked, err := readModMarker(copied); err != nil || forked == "" || forked == key {
+		t.Fatalf("copy key=%q, original %q (err=%v)", forked, key, err)
+	}
+
+	// A legacy file next to the record was written by an older version after
+	// the record, so it wins and the next change replaces the record with it.
+	legacyPath := filepath.Join(f.modRoot, legacyMarkerFile)
+	if err := os.WriteFile(legacyPath, []byte(`{"version":1,"modKey":"0123456789ab"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if newer, err := readModMarker(f.modRoot); err != nil || newer != "0123456789ab" {
+		t.Fatalf("marker key next to a legacy file = %q (err=%v)", newer, err)
+	}
+	current, err := metadata.ReadKey(f.modRoot, appliedtool.LiquidEmitterKey)
+	if err == nil {
+		err = os.WriteFile(legacyPath, current, 0o644)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.service.Apply(ctx, f.applyInput(0)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(legacyPath); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("legacy marker next to an equal record left (err=%v)", err)
+	}
+}
+
+// A failed write after the marker record was removed puts the record back.
+func TestServiceRemoveRestoresMarkerRecord(t *testing.T) {
+	f := newServiceFixture(t)
+	ctx := context.Background()
+	if _, err := f.service.Apply(ctx, f.applyInput(0)); err != nil {
+		t.Fatal(err)
+	}
+	before, err := metadata.ReadKey(f.modRoot, appliedtool.LiquidEmitterKey)
+	if err != nil || before == nil {
+		t.Fatalf("marker record = %s (err=%v)", before, err)
+	}
+	hooked, _ := os.ReadFile(f.iniPath)
+	failing := errors.New("disk full")
+	f.service.writeFile = func(path string, data []byte) error {
+		if filepath.Base(path) == profileIndexFile {
+			return failing
+		}
+		return writeAtomic(path, data)
+	}
+
+	if _, err := f.service.Remove(ctx, RemoveInput{ModPath: f.modRoot}); !errors.Is(err, failing) {
+		t.Fatalf("remove error = %v", err)
+	}
+	if after, err := metadata.ReadKey(f.modRoot, appliedtool.LiquidEmitterKey); err != nil ||
+		!bytes.Equal(after, before) {
+		t.Fatalf("marker record = %s, want %s (err=%v)", after, before, err)
+	}
+	if current, _ := os.ReadFile(f.iniPath); !bytes.Equal(current, hooked) {
+		t.Fatalf("INI lost its hook:\n%s", current)
 	}
 }
 
@@ -1772,4 +1898,25 @@ func missingShaderReferences(files fs.FS, iniPath string, ini []byte) []string {
 		}
 	}
 	return missing
+}
+
+// An nhd.json that is not a JSON object holds no marker, so the legacy file
+// still names the mod's key instead of the mod becoming unusable.
+func TestReadMarkerIgnoresInvalidMetadata(t *testing.T) {
+	root := t.TempDir()
+	for name, data := range map[string]string{
+		metadata.FileName: `[1]`,
+		legacyMarkerFile:  `{"version":1,"modKey":"0123456789ab"}`,
+	} {
+		if err := os.WriteFile(filepath.Join(root, name), []byte(data), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, read := range map[string]func(string) (string, error){
+		"readModMarker": readModMarker, "walkedMarkerKey": walkedMarkerKey,
+	} {
+		if key, err := read(root); err != nil || key != "0123456789ab" {
+			t.Fatalf("%s = %q, %v", name, key, err)
+		}
+	}
 }

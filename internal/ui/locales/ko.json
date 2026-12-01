@@ -552,7 +552,7 @@
         "body-shape": "체형 변경 적용됨",
         "touch-profile": "터치 프로필 적용됨",
         "liquid-emitter": "액체 분사 부착점 적용됨",
-        "frame-interpolation": "애니메이션 보간 적용됨",
+        "compute-anim": "애니메이션 보간 적용됨",
         "video-texture": "비디오 텍스처 변환 적용됨"
       },
       "character-sidebar": {
@@ -2293,6 +2293,7 @@
           "rollback_pending": "변환에 실패했고 롤백을 완료하지 못했습니다. 마지막으로 확인된 폴더 경로는 {{detail}}입니다.",
           "restore_identity": "복원에 필요한 모드 폴더를 확인할 수 없습니다: {{detail}}",
           "output_conflict": "생성 파일 경로가 기존 경로와 충돌합니다: {{detail}}",
+          "invalid_metadata": "모드의 nhd.json이 올바른 JSON 객체가 아닙니다: {{detail}}",
           "verify_failed": "변환된 모드가 검증을 통과하지 못했습니다: {{detail}}",
           "unbound": "모드가 게임의 Mods 폴더에 있지 않습니다.",
           "generic": "비디오 텍스처 작업에 실패했습니다.",
@@ -2349,7 +2350,7 @@
           "reconvert_confirm": "다시 변환"
         }
       },
-      "frame_interp": {
+      "compute_anim": {
         "title": "애니메이션 보간",
         "analyzing": "모드를 분석하는 중",
         "load_error": "모드를 분석하지 못했습니다",
@@ -2379,7 +2380,6 @@
         "generated": {
           "description": "애니메이션 보간으로 만든 모드입니다.",
           "source_overlap": "원본과 변환본 폴더가 서로 중첩되어 복원할 수 없습니다.",
-          "legacy": "이 변환본에는 폴더 식별 정보가 없습니다. 앱에서 복원하거나 다시 변환할 수 없습니다.",
           "source_missing": "애니메이션 보간으로 만든 모드이지만 원본을 찾을 수 없습니다.",
           "copy": "애니메이션 보간으로 만든 모드의 사본이므로 복원할 수 없습니다.",
           "source_label": "원본 위치",
@@ -2420,6 +2420,7 @@
           "rollback_pending": "변환에 실패했고 롤백을 완료하지 못했습니다. 마지막으로 확인된 폴더 경로는 {{detail}}입니다.",
           "restore_identity": "복원에 필요한 모드 폴더를 확인할 수 없습니다: {{detail}}",
           "output_conflict": "생성 파일 경로가 기존 경로와 충돌합니다: {{detail}}",
+          "invalid_metadata": "모드의 nhd.json이 올바른 JSON 객체가 아닙니다: {{detail}}",
           "verify_failed": "변환된 모드가 검증을 통과하지 못했습니다: {{detail}}",
           "unbound": "모드가 게임의 Mods 폴더에 있지 않습니다."
         },

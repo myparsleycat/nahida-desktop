@@ -83,7 +83,7 @@ func analyzeTouchMod(modPath string, warn func(string)) (TouchModAnalysis, error
 		return TouchModAnalysis{}, err
 	}
 	modRoot := filepath.Dir(iniPath)
-	if err := assertTouchProfileBundleAllowed(modRoot, sourcePaths); err != nil {
+	if err := assertTouchProfileBundleAllowed(resolved, modRoot, sourcePaths); err != nil {
 		return TouchModAnalysis{}, err
 	}
 	resources := modmesh.CollectResources(sections)
