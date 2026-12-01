@@ -1,6 +1,8 @@
 package ui
 
 import (
+	"context"
+
 	"github.com/myparsleycat/fairy/video"
 
 	"nahida.live/desktop/internal/infra"
@@ -13,8 +15,9 @@ const maxPreviewVideos = 8
 // without telling the screen, so a player is closed by the first view build after one in which nothing asked
 // for it. Rows that scrolled out keep decoding, unseen, until then.
 type previewVideos struct {
-	gen     int
-	players map[string]*previewPlayer
+	acquireCopyIO func(context.Context, ...string) (func(), error)
+	gen           int
+	players       map[string]*previewPlayer
 	// failed keeps the keys whose file could not be played, so they are reported once and not reopened.
 	failed map[string]bool
 }
@@ -82,7 +85,10 @@ func (p *previewVideos) open(key, path string, log *infra.Log, where string, lim
 			Fields:    map[string]any{"path": path},
 		})
 	}
-	vid, err := video.Open(path, video.Options{AutoPlay: true, Loop: true, Muted: true, OnError: fail})
+	vid, err := video.Open(path, video.Options{
+		AutoPlay: true, Loop: true, Muted: true, OnError: fail,
+		CopySource: p.acquireCopyIO != nil, AcquireCopyIO: p.acquireCopyIO,
+	})
 	if err != nil {
 		fail(err)
 		return nil

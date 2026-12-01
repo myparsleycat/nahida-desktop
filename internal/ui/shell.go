@@ -13,6 +13,7 @@ import (
 	"nahida.live/desktop/internal/auth"
 	"nahida.live/desktop/internal/backup"
 	"nahida.live/desktop/internal/blenderlink"
+	"nahida.live/desktop/internal/diskio"
 	"nahida.live/desktop/internal/drive"
 	"nahida.live/desktop/internal/feedback"
 	"nahida.live/desktop/internal/gamebanana"
@@ -158,6 +159,7 @@ func NewShell(deps Deps, font string) *Shell {
 	s.xxmi = newXXMIScreen()
 	s.gameBanana = newGameBananaScreen()
 	s.drive = newDriveScreen()
+	s.modVideos.acquireCopyIO = diskio.Acquire
 	go s.runSettingWrites()
 	on := deps.Events.On
 	s.registerModEvents(on)
