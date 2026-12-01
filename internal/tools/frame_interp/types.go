@@ -4,6 +4,11 @@
 // shader, so the animation follows the game's frame rate.
 package frameinterp
 
+import (
+	"nahida.live/desktop/internal/tools/derivedmod"
+	"nahida.live/desktop/internal/tools/frameswap"
+)
+
 const (
 	ProgressEvent   = "tools:frame-interp-progress"
 	generatedSuffix = " (Interpolated)"
@@ -41,13 +46,13 @@ const (
 
 // Reasons a part of a mod keeps swapping frames.
 const (
-	ReasonClockUnsupported         = "CLOCK_UNSUPPORTED"
-	ReasonClockRangeMutable        = "CLOCK_RANGE_MUTABLE"
-	ReasonClockWrittenElsewhere    = "CLOCK_WRITTEN_ELSEWHERE"
-	ReasonTooFewFrames             = "TOO_FEW_FRAMES"
-	ReasonSelectionNotUniform      = "SELECTION_NOT_UNIFORM"
-	ReasonSelectionRangeMismatch   = "SELECTION_RANGE_MISMATCH"
-	ReasonResourceMissing          = "RESOURCE_MISSING"
+	ReasonClockUnsupported         = frameswap.ReasonClockUnsupported
+	ReasonClockRangeMutable        = frameswap.ReasonClockRangeMutable
+	ReasonClockWrittenElsewhere    = frameswap.ReasonClockWrittenElsewhere
+	ReasonTooFewFrames             = frameswap.ReasonTooFewFrames
+	ReasonSelectionNotUniform      = frameswap.ReasonSelectionNotUniform
+	ReasonSelectionRangeMismatch   = frameswap.ReasonSelectionRangeMismatch
+	ReasonResourceMissing          = frameswap.ReasonResourceMissing
 	ReasonRoleConflict             = "ROLE_CONFLICT"
 	ReasonUnknownComponent         = "UNKNOWN_COMPONENT"
 	ReasonLayoutUnknown            = "LAYOUT_UNKNOWN"
@@ -68,7 +73,7 @@ const (
 	ReasonShapeKeysPerFrame        = "WWMI_SHAPEKEY_PER_FRAME"
 	ReasonSharedVertexRange        = "SHARED_VERTEX_RANGE"
 	ReasonTrackTooLarge            = "TRACK_TOO_LARGE"
-	ReasonUnbalancedSection        = "UNBALANCED_SECTION"
+	ReasonUnbalancedSection        = frameswap.ReasonUnbalancedSection
 	ReasonIndexFormatUnsupported   = "INDEX_FORMAT_UNSUPPORTED"
 	ReasonDuplicateTrackComponents = "DUPLICATE_COMPONENT"
 )
@@ -158,8 +163,8 @@ const (
 	StageRead      = "read"
 	StageUnify     = "unify"
 	StageVerify    = "verify-attributes"
-	StageWrite     = "write"
-	StageSelfCheck = "self-check"
-	StageDisable   = "disable"
-	StageComplete  = "complete"
+	StageWrite     = derivedmod.StageWrite
+	StageSelfCheck = derivedmod.StageSelfCheck
+	StageDisable   = derivedmod.StageDisable
+	StageComplete  = derivedmod.StageComplete
 )

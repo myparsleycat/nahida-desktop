@@ -13,6 +13,7 @@ import (
 
 	"nahida.live/desktop/internal/diskio"
 	"nahida.live/desktop/internal/infra"
+	"nahida.live/desktop/internal/tools/frameswap"
 )
 
 // unified is a track's mesh in one vertex order for every frame.
@@ -212,8 +213,8 @@ func (t *track) hasCountSlot() bool {
 		want[frame] = strconv.Itoa(count)
 	}
 	for _, g := range t.position.groups {
-		for _, s := range g.slots {
-			if s.kind == slotLiteral && slices.Equal(s.values, want) {
+		for _, s := range g.Slots {
+			if s.Kind == frameswap.SlotLiteral && slices.Equal(s.Values, want) {
 				return true
 			}
 		}
@@ -242,7 +243,7 @@ func (t *track) refine(ctx context.Context, progress progressFunc) (string, stri
 	for _, p := range t.indices {
 		u.corners = append(u.corners, p.elements)
 	}
-	if reason, detail := checkBounds(first, t.counts[0], t.clock.start); reason != "" {
+	if reason, detail := checkBounds(first, t.counts[0], t.clock.Start); reason != "" {
 		return reason, detail, nil
 	}
 	ids := first
@@ -252,9 +253,9 @@ func (t *track) refine(ctx context.Context, progress progressFunc) (string, stri
 			return "", "", err
 		}
 		if len(indices) != len(ids) {
-			return ReasonTopologyVaries, fmt.Sprintf("frame %d", t.clock.start+frame), nil
+			return ReasonTopologyVaries, fmt.Sprintf("frame %d", t.clock.Start+frame), nil
 		}
-		if reason, detail := checkBounds(indices, t.counts[frame], t.clock.start+frame); reason != "" {
+		if reason, detail := checkBounds(indices, t.counts[frame], t.clock.Start+frame); reason != "" {
 			return reason, detail, nil
 		}
 		dense := make(map[uint64]uint32, len(ids)/2)
@@ -292,7 +293,7 @@ func (t *track) refine(ctx context.Context, progress progressFunc) (string, stri
 			if indices, err = t.frameIndices(ctx, frame); err != nil {
 				return "", "", err
 			}
-			if _, detail := checkBounds(indices, t.counts[frame], t.clock.start+frame); detail != "" {
+			if _, detail := checkBounds(indices, t.counts[frame], t.clock.Start+frame); detail != "" {
 				return "", "", infra.ContractError(ErrorSourceChanged + ":" + detail)
 			}
 		}
@@ -308,7 +309,7 @@ func (t *track) refine(ctx context.Context, progress progressFunc) (string, stri
 		}
 		if covered != t.counts[frame] {
 			return ReasonUnreferencedVertices, fmt.Sprintf(
-				"frame %d: %d of %d vertices", t.clock.start+frame, covered, t.counts[frame],
+				"frame %d: %d of %d vertices", t.clock.Start+frame, covered, t.counts[frame],
 			), nil
 		}
 		u.frameIdx[frame] = column
@@ -349,7 +350,7 @@ func (t *track) verifyAttribute(ctx context.Context, p *part) (string, string, e
 			b := int(u.vertex(frame, uint32(v))) * p.stride
 			if !bytes.Equal(ref[a:a+p.stride], data[b:b+p.stride]) {
 				return ReasonAttributeVaries, fmt.Sprintf(
-					"%s frame %d vertex %d", p.name, t.clock.start+frame, b/p.stride,
+					"%s frame %d vertex %d", p.name, t.clock.Start+frame, b/p.stride,
 				), nil
 			}
 		}

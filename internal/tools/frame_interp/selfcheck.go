@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"nahida.live/desktop/internal/infra"
+	"nahida.live/desktop/internal/tools/frameswap"
 )
 
 // selfCheck reads the converted mod at target back and checks that at every
@@ -44,30 +45,30 @@ func selfCheck(ctx context.Context, p *plan, target string, progress progressFun
 func checkDangling(p *plan, out *modINIs) error {
 	removed := make(map[string]map[string]bool)
 	for _, t := range p.tracks {
-		set := removed[t.file.rel]
+		set := removed[t.file.Rel]
 		if set == nil {
 			set = make(map[string]bool)
-			removed[t.file.rel] = set
+			removed[t.file.Rel] = set
 		}
 		for _, name := range t.deletedNames() {
-			set[resourceKey(name)] = true
+			set[frameswap.ResourceKey(name)] = true
 		}
 	}
 	for _, file := range out.files {
-		set := removed[file.rel]
-		for line, raw := range file.text.lines {
-			for _, tok := range tokenize(raw) {
-				key := resourceKey(tok.text)
-				if set[key] && file.resources[key] == nil {
-					return fmt.Errorf("%s line %d names removed resource %s", file.rel, line+1, tok.text)
+		set := removed[file.Rel]
+		for line, raw := range file.Text.Lines {
+			for _, tok := range frameswap.Tokenize(raw) {
+				key := frameswap.ResourceKey(tok.Text)
+				if set[key] && file.Resources[key] == nil {
+					return fmt.Errorf("%s line %d names removed resource %s", file.Rel, line+1, tok.Text)
 				}
 			}
 		}
-		for key, r := range file.resources {
-			if r.filename == "" || r.path != "" || missingInSource(p.mod, file.rel, key) {
+		for key, r := range file.Resources {
+			if r.Filename == "" || r.Path != "" || missingInSource(p.mod, file.Rel, key) {
 				continue
 			}
-			return fmt.Errorf("%s: resource %s names missing file %s", file.rel, r.name, r.filename)
+			return fmt.Errorf("%s: resource %s names missing file %s", file.Rel, r.Name, r.Filename)
 		}
 	}
 	return nil
@@ -77,11 +78,11 @@ func checkDangling(p *plan, out *modINIs) error {
 // lacks, which the converted mod keeps as it is.
 func missingInSource(mod *modINIs, rel, key string) bool {
 	for _, file := range mod.files {
-		if file.rel != rel {
+		if file.Rel != rel {
 			continue
 		}
-		r := file.resources[key]
-		return r != nil && r.filename != "" && r.path == ""
+		r := file.Resources[key]
+		return r != nil && r.Filename != "" && r.Path == ""
 	}
 	return false
 }
@@ -188,18 +189,18 @@ func (t *track) check(ctx context.Context, target string) error {
 		if err != nil {
 			return err
 		}
-		if frame == t.clock.initialFrame {
+		if frame == t.clock.InitialFrame {
 			for v := range u.count {
 				offset := int(u.vertex(frame, uint32(v))) * stride
 				if !bytes.Equal(base[v*stride:(v+1)*stride], original[offset:offset+stride]) {
-					return fmt.Errorf("initial frame %d vertex %d differs", t.clock.start+frame, v)
+					return fmt.Errorf("initial frame %d vertex %d differs", t.clock.Start+frame, v)
 				}
 			}
 		}
 		if t.identity {
 			for v := range u.count {
 				if !bytes.Equal(record(frame, uint32(v)), original[v*stride:(v+1)*stride]) {
-					return fmt.Errorf("frame %d vertex %d differs", t.clock.start+frame, v)
+					return fmt.Errorf("frame %d vertex %d differs", t.clock.Start+frame, v)
 				}
 			}
 			continue
@@ -209,14 +210,14 @@ func (t *track) check(ctx context.Context, target string) error {
 			return err
 		}
 		if len(corners) != len(ids) {
-			return infra.ContractError(fmt.Sprintf("%s:frame %d index count", ErrorSourceChanged, t.clock.start+frame))
+			return infra.ContractError(fmt.Sprintf("%s:frame %d index count", ErrorSourceChanged, t.clock.Start+frame))
 		}
-		if _, detail := checkBounds(corners, t.counts[frame], t.clock.start+frame); detail != "" {
+		if _, detail := checkBounds(corners, t.counts[frame], t.clock.Start+frame); detail != "" {
 			return infra.ContractError(ErrorSourceChanged + ":" + detail)
 		}
 		for c, index := range corners {
 			if !bytes.Equal(record(frame, ids[c]), original[int(index)*stride:int(index+1)*stride]) {
-				return fmt.Errorf("frame %d corner %d position differs", t.clock.start+frame, c)
+				return fmt.Errorf("frame %d corner %d position differs", t.clock.Start+frame, c)
 			}
 		}
 		for a, p := range t.attrs {
@@ -228,7 +229,7 @@ func (t *track) check(ctx context.Context, target string) error {
 				want := data[int(index)*p.stride : int(index+1)*p.stride]
 				got := attrs[a][int(ids[c])*p.stride : int(ids[c]+1)*p.stride]
 				if !bytes.Equal(got, want) {
-					return fmt.Errorf("frame %d corner %d of %s differs", t.clock.start+frame, c, p.name)
+					return fmt.Errorf("frame %d corner %d of %s differs", t.clock.Start+frame, c, p.name)
 				}
 			}
 		}
@@ -237,8 +238,8 @@ func (t *track) check(ctx context.Context, target string) error {
 }
 
 // hasMarker reports an INI line the converter wrote.
-func hasMarker(text *lineText) bool {
-	return slices.ContainsFunc(text.lines, func(line string) bool {
+func hasMarker(text *frameswap.Text) bool {
+	return slices.ContainsFunc(text.Lines, func(line string) bool {
 		return strings.TrimSpace(strings.TrimSuffix(line, "\r")) == markerBegin
 	})
 }

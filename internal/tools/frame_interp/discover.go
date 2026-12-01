@@ -6,253 +6,49 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 
-	"nahida.live/desktop/internal/diskio"
 	"nahida.live/desktop/internal/infra"
-	"nahida.live/desktop/internal/platform"
-	"nahida.live/desktop/internal/tools/modmesh"
+	"nahida.live/desktop/internal/tools/frameswap"
 )
 
-// iniFile is an INI 3DMigoto loads from the mod.
 type iniFile struct {
-	path, rel, dir string
-	text           *lineText
-	sections       []*iniSection
-	resources      map[string]*resource
-	clocks         map[string]*clock
-	groups         []*group
-	families       []*family
-	refs           []*reference
-	calls          *callGraph
-	flow           *flow
+	*frameswap.File
+	families []*family
+	calls    *callGraph
+	flow     *flow
 }
 
 type modINIs struct {
-	root  string
+	*frameswap.Mod
 	files []*iniFile
-	// disabled holds the INIs 3DMigoto skips, read only for the files they
-	// name, and replaced the paths of those that only work in place of a
-	// loaded INI. keepAll is set when one of disabled could not be read.
-	disabled []*iniFile
-	replaced []string
-	keepAll  bool
 }
 
-// loadMod reads the INIs of the mod at root. Those in files or folders
-// named DISABLED* below root, which 3DMigoto skips, go to disabled, except
-// the sources explicitly listed by a merged INI.
 func loadMod(ctx context.Context, root string) (*modINIs, error) {
-	release, err := diskio.AcquireDir(ctx, root)
+	mod, err := frameswap.Load(ctx, root)
 	if err != nil {
+		if pathErr, ok := errors.AsType[*fs.PathError](err); ok && errors.Is(pathErr, frameswap.ErrUTF16) {
+			return nil, infra.ContractError(ErrorUnsupportedINI + ":" + pathErr.Path)
+		}
 		return nil, err
 	}
-	defer release()
-
-	mod := &modINIs{root: root}
-	var unreadable []string
-	err = filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		if entry.IsDir() || !strings.EqualFold(filepath.Ext(entry.Name()), ".ini") || !entry.Type().IsRegular() {
-			return nil
-		}
-		rel, err := filepath.Rel(root, path)
-		if err != nil {
-			return err
-		}
-		disabled := slices.ContainsFunc(strings.Split(rel, string(filepath.Separator)), func(name string) bool {
-			return strings.HasPrefix(strings.ToLower(name), "disabled")
-		})
-		text, err := readINIText(path)
-		if disabled && text == nil {
-			unreadable = append(unreadable, path)
-			return nil
-		}
-		if errors.Is(err, errUTF16INI) {
-			return infra.ContractError(ErrorUnsupportedINI + ":" + path)
-		}
-		if err != nil {
-			return err
-		}
-		file := &iniFile{path: path, rel: filepath.ToSlash(rel), dir: filepath.Dir(path), text: text}
-		file.sections = parseSections(text)
-		file.resources = collectResources(text, file.sections)
-		for _, r := range file.resources {
-			r.path = resolveResourceFile(root, file.dir, r.filename)
-		}
-		if disabled {
-			mod.disabled = append(mod.disabled, file)
-		} else {
-			mod.files = append(mod.files, file)
-		}
-		return nil
-	})
-	slices.SortFunc(mod.files, func(a, b *iniFile) int { return strings.Compare(a.rel, b.rel) })
-
-	replaced := mergeSources(mod.files)
-	mod.disabled = slices.DeleteFunc(mod.disabled, func(file *iniFile) bool {
-		if replacesINI(replaced, file.path) {
-			mod.replaced = append(mod.replaced, file.path)
-			return true
-		}
-		return false
-	})
-	for _, path := range unreadable {
-		if replacesINI(replaced, path) {
-			mod.replaced = append(mod.replaced, path)
-		} else {
-			mod.keepAll = true
-		}
+	wrapped := &modINIs{Mod: mod, files: make([]*iniFile, 0, len(mod.Files))}
+	for _, file := range mod.Files {
+		wrapped.files = append(wrapped.files, &iniFile{File: file})
 	}
-	return mod, err
+	return wrapped, nil
 }
 
-func readINIText(path string) (*lineText, error) {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return nil, err
-	}
-	return parseLineText(data)
-}
-
-// mergeSources lists the INIs named in the "; Merged Mod:" header comments
-// that merge tools write, which they disable after merging.
-func mergeSources(files []*iniFile) []string {
-	var out []string
-	for _, file := range files {
-		for _, line := range file.text.lines {
-			list, ok := strings.CutPrefix(strings.TrimSpace(line), "; Merged Mod:")
-			if !ok {
-				continue
-			}
-			for _, name := range strings.Split(list, ",") {
-				name = strings.TrimSpace(strings.ReplaceAll(name, `\`, "/"))
-				if name != "" {
-					out = append(out, filepath.Join(file.dir, filepath.FromSlash(name)))
-				}
-			}
-		}
-	}
-	return out
-}
-
-// replacesINI reports a disabled INI that names one of the replaced INIs
-// once the DISABLED prefix of its file name is removed.
-func replacesINI(replaced []string, path string) bool {
-	name := filepath.Base(path)
-	if !strings.HasPrefix(strings.ToLower(name), "disabled") {
-		return false
-	}
-	enabled := filepath.Join(filepath.Dir(path), strings.TrimLeft(name[len("disabled"):], " _-"))
-	return slices.ContainsFunc(replaced, func(other string) bool { return platform.SamePathFold(other, enabled) })
-}
-
-func resolveResourceFile(root, dir, filename string) string {
-	filename = strings.Trim(strings.TrimSpace(filename), `"`)
-	if filename == "" {
-		return ""
-	}
-	abs := filepath.Join(dir, filepath.FromSlash(strings.ReplaceAll(filename, `\`, "/")))
-	rel, err := filepath.Rel(root, abs)
-	if err != nil {
-		return ""
-	}
-	resolved, err := modmesh.ResolveResource(root, rel)
-	if err != nil {
-		return ""
-	}
-	return resolved
-}
-
-// reference is a resource name read by a statement outside the resource
-// sections.
-type reference struct {
-	file    *iniFile
-	section *iniSection
-	line    int
-	token   token
-	key     string
-	// group is the frame selection holding the statement, and slot the
-	// differing token it is, if any.
-	group *group
-	slot  *slot
-	// opaque marks a statement depending on a clock outside a valid group,
-	// or in a section whose if blocks do not balance.
-	opaque bool
-}
-
-func (r *reference) name() string { return resourceKey(r.token.text) }
-
-func collectReferences(file *iniFile) []*reference {
-	var refs []*reference
-	slotAt := make(map[[2]int]*slot)
-	for _, g := range file.groups {
-		if g.reason != "" {
-			continue
-		}
-		for _, s := range g.slots {
-			for _, b := range g.branches {
-				line := b.lines[s.position]
-				slotAt[[2]int{line.line, line.tokens[s.token].start}] = s
-			}
-		}
-	}
-	groupAt := func(line int) *group {
-		for _, g := range file.groups {
-			if g.reason == "" && line >= g.first && line <= g.last {
-				return g
-			}
-		}
-		return nil
-	}
-	add := func(section *iniSection, line int, key string, opaque bool) {
-		for _, tok := range tokenize(file.text.lines[line]) {
-			if !isResourceToken(tok.text) {
-				continue
-			}
-			g := groupAt(line)
-			refs = append(refs, &reference{
-				file: file, section: section, line: line, token: tok, key: key, group: g,
-				slot: slotAt[[2]int{line, tok.start}], opaque: opaque && g == nil,
-			})
-		}
-	}
-	for _, section := range file.sections {
-		if isResourceToken(section.name) {
-			continue
-		}
-		if section.body == nil {
-			for line := section.header + 1; line < section.end; line++ {
-				if text := statementText(file.text.lines[line]); text != "" {
-					add(section, line, (&statement{kind: statementPlain, text: text}).key(), true)
-				}
-			}
-			continue
-		}
-		var visit func(body []*statement, clocky bool)
-		visit = func(body []*statement, clocky bool) {
-			for _, s := range body {
-				if s.kind == statementPlain {
-					add(section, s.line, s.key(), clocky)
-					continue
-				}
-				for _, b := range s.branches {
-					visit(b.body, clocky || mentionsClock(b.cond, file.clocks))
-				}
-			}
-		}
-		visit(section.body, false)
-	}
-	return refs
+// literalKeys are the keys whose first value may differ between frames when
+// it is the frame's vertex count.
+var literalKeys = map[string]bool{
+	"draw":                  true,
+	`$\srmi\vertex_count`:   true,
+	`$\srmi\vertcount`:      true,
+	"override_vertex_count": true,
 }
 
 type familyRole int
@@ -283,13 +79,13 @@ var vbKeyRE = regexp.MustCompile(`^vb[1-7]$`)
 // same file, say).
 type family struct {
 	file  *iniFile
-	clock *clock
+	clock *frameswap.Clock
 	role  familyRole
 	// paths holds the file of each frame.
 	paths []string
 	// variants holds the resource names of each frame, one list per name set.
 	variants [][]string
-	groups   []*group
+	groups   []*frameswap.Group
 	conflict bool
 }
 
@@ -302,10 +98,10 @@ func (f *family) names() []string {
 }
 
 func (f *family) member(name string) bool {
-	key := resourceKey(name)
+	key := frameswap.ResourceKey(name)
 	for _, v := range f.variants {
 		for _, n := range v {
-			if resourceKey(n) == key {
+			if frameswap.ResourceKey(n) == key {
 				return true
 			}
 		}
@@ -314,50 +110,37 @@ func (f *family) member(name string) bool {
 }
 
 // buildFamilies groups the resource slots of the file's valid groups into
-// families. A group naming a missing resource becomes invalid.
+// families.
 func buildFamilies(file *iniFile) []*family {
 	var families []*family
 	byPaths := make(map[string]*family)
-	for _, g := range file.groups {
-		for _, s := range g.slots {
-			if g.reason != "" || s.kind != slotResource {
-				continue
-			}
-			for _, name := range s.values {
-				if r := file.resources[resourceKey(name)]; r == nil || r.path == "" {
-					g.reason = ReasonResourceMissing
-					break
-				}
-			}
-		}
-	}
-	for _, g := range file.groups {
-		if g.reason != "" {
+	for _, g := range file.Groups {
+		if g.Reason != "" {
 			continue
 		}
-		for _, s := range g.slots {
-			if s.kind != slotResource {
+		for _, s := range g.Slots {
+			if s.Kind != frameswap.SlotResource {
 				continue
 			}
-			paths := make([]string, len(s.values))
-			for index, name := range s.values {
-				paths[index] = file.resources[resourceKey(name)].path
+			paths := make([]string, len(s.Values))
+			for index, name := range s.Values {
+				paths[index] = file.Resources[frameswap.ResourceKey(name)].Path
 			}
-			key := strings.ToLower(g.clock.variable + "|" + strings.Join(paths, "|"))
+			key := strings.ToLower(g.Clock.Variable + "|" + strings.Join(paths, "|"))
 			f := byPaths[key]
 			if f == nil {
-				f = &family{file: file, clock: g.clock, role: roleOf(s.key), paths: paths}
+				f = &family{file: file, clock: g.Clock, role: roleOf(s.Key), paths: paths}
 				byPaths[key] = f
 				families = append(families, f)
 			}
-			if role := roleOf(s.key); role != f.role {
+			if role := roleOf(s.Key); role != f.role {
 				f.conflict = true
 			}
 			if !slices.ContainsFunc(
 				f.variants,
-				func(v []string) bool { return slices.EqualFunc(v, s.values, strings.EqualFold) },
+				func(v []string) bool { return slices.EqualFunc(v, s.Values, strings.EqualFold) },
 			) {
-				f.variants = append(f.variants, s.values)
+				f.variants = append(f.variants, s.Values)
 			}
 			if !slices.Contains(f.groups, g) {
 				f.groups = append(f.groups, g)
@@ -395,10 +178,10 @@ func positionComponent(name string) (label string, fallback bool) {
 // components lists the mesh names the file's resources use, longest first.
 func components(file *iniFile) []string {
 	set := make(map[string]bool)
-	for _, r := range file.resources {
-		if match := efmiFrameRE.FindStringSubmatch(r.name); match != nil {
+	for _, r := range file.Resources {
+		if match := efmiFrameRE.FindStringSubmatch(r.Name); match != nil {
 			set[strings.ToLower(match[1])] = true
-		} else if match := componentRE.FindStringSubmatch(r.name); match != nil {
+		} else if match := componentRE.FindStringSubmatch(r.Name); match != nil {
 			set[strings.ToLower(strings.TrimSuffix(match[1], "_"))] = true
 		}
 	}
@@ -448,7 +231,7 @@ type part struct {
 	elements int
 	family   *family
 	// static is the resource of a part every frame shares.
-	static *resource
+	static *frameswap.Resource
 	name   string
 	stride int
 	format string
@@ -458,18 +241,18 @@ func (p *part) path(frame int) string {
 	if p.family != nil {
 		return p.family.paths[frame]
 	}
-	return p.static.path
+	return p.static.Path
 }
 
 // resources returns the part's resource sections; the first is the one a
 // rewritten part keeps.
-func (p *part) resources() []*resource {
+func (p *part) resources() []*frameswap.Resource {
 	if p.static != nil {
-		return []*resource{p.static}
+		return []*frameswap.Resource{p.static}
 	}
-	var out []*resource
+	var out []*frameswap.Resource
 	for _, v := range p.family.variants {
-		out = append(out, p.family.file.resources[resourceKey(v[0])])
+		out = append(out, p.family.file.Resources[frameswap.ResourceKey(v[0])])
 	}
 	return out
 }
@@ -481,7 +264,7 @@ type track struct {
 	// label is comp as the mod spells it, for generated names.
 	label    string
 	file     *iniFile
-	clock    *clock
+	clock    *frameswap.Clock
 	position *family
 	layout   recordLayout
 	indices  []*part
@@ -536,33 +319,26 @@ func discover(mod *modINIs, importer string) ([]*track, []Kept) {
 	var tracks []*track
 	var kept []Kept
 	for _, file := range mod.files {
-		clocks, clockKept := findClocks(file, mod.files)
-		kept = append(kept, clockKept...)
-		file.clocks = make(map[string]*clock, len(clocks))
+		clocks, rejected := frameswap.FindClocks(file.File, mod.Files).Resolve(counterPhaseRejection)
+		kept = appendKept(kept, rejected)
+		file.Clocks = make(map[string]*frameswap.Clock, len(clocks))
 		for _, c := range clocks {
-			file.clocks[c.variable] = c
+			file.Clocks[c.Variable] = c
 		}
 		if len(clocks) == 0 {
 			continue
 		}
-		for _, section := range file.sections {
-			if section.body == nil && sectionMentionsClock(file, section) {
-				kept = append(kept, Kept{Part: file.rel + ": [" + section.name + "]", Reason: ReasonUnbalancedSection})
-				continue
-			}
-			if section.body != nil {
-				file.groups = append(file.groups, findGroups(file, section, file.clocks)...)
-			}
+		for _, section := range file.Sections {
+			groups, rejected := frameswap.FindGroups(file.File, section, file.Clocks, meshLiteral)
+			file.Groups = append(file.Groups, groups...)
+			kept = appendKept(kept, rejected)
 		}
 		families := settleFamilies(file)
 		file.families = families
-		file.refs = collectReferences(file)
-		for _, g := range file.groups {
-			if g.reason != "" {
-				kept = append(kept, Kept{
-					Part:   fmt.Sprintf("%s: [%s] line %d", file.rel, g.section.name, g.first+1),
-					Reason: g.reason,
-				})
+		file.Refs = frameswap.CollectReferences(file.File)
+		for _, g := range file.Groups {
+			if g.Reason != "" {
+				kept = append(kept, Kept(g.Rejection()))
 			}
 		}
 		comps := components(file)
@@ -572,7 +348,7 @@ func discover(mod *modINIs, importer string) ([]*track, []Kept) {
 			}
 			t, reason, detail := newTrack(mod, file, f, families, comps, importer)
 			if reason != "" {
-				kept = append(kept, Kept{Part: file.rel + ": " + f.variants[0][0], Reason: reason, Detail: detail})
+				kept = append(kept, Kept{Part: file.Rel + ": " + f.variants[0][0], Reason: reason, Detail: detail})
 				continue
 			}
 			tracks = append(tracks, t)
@@ -582,13 +358,15 @@ func discover(mod *modINIs, importer string) ([]*track, []Kept) {
 	return tracks, kept
 }
 
-func sectionMentionsClock(file *iniFile, section *iniSection) bool {
-	for line := section.header + 1; line < section.end; line++ {
-		if mentionsClock(statementText(file.text.lines[line]), file.clocks) {
-			return true
-		}
+func appendKept(kept []Kept, rejected []frameswap.Rejection) []Kept {
+	for _, r := range rejected {
+		kept = append(kept, Kept(r))
 	}
-	return false
+	return kept
+}
+
+func meshLiteral(key string, token int) bool {
+	return literalKeys[key] && token == 2
 }
 
 // settleFamilies builds the file's families, then invalidates each group
@@ -598,13 +376,13 @@ func settleFamilies(file *iniFile) []*family {
 	for {
 		families := buildFamilies(file)
 		changed := false
-		for _, g := range file.groups {
-			if g.reason != "" {
+		for _, g := range file.Groups {
+			if g.Reason != "" {
 				continue
 			}
-			for _, s := range g.slots {
-				if s.kind == slotLiteral && literalTrack(g, s, families) == nil {
-					g.reason = ReasonVertexCountUnmatched
+			for _, s := range g.Slots {
+				if s.Kind == frameswap.SlotLiteral && literalTrack(g, s, families) == nil {
+					g.Reason = ReasonVertexCountUnmatched
 					changed = true
 					break
 				}
@@ -618,7 +396,7 @@ func settleFamilies(file *iniFile) []*family {
 
 // literalTrack returns the position family of g whose per-frame vertex
 // counts the literal slot holds.
-func literalTrack(g *group, s *slot, families []*family) *family {
+func literalTrack(g *frameswap.Group, s *frameswap.Slot, families []*family) *family {
 	for _, f := range families {
 		if f.role != rolePosition || !slices.Contains(f.groups, g) {
 			continue
@@ -628,7 +406,7 @@ func literalTrack(g *group, s *slot, families []*family) *family {
 			continue
 		}
 		matches := true
-		for index, value := range s.values {
+		for index, value := range s.Values {
 			count, err := strconv.Atoi(value)
 			info, statErr := os.Stat(f.paths[index])
 			if err != nil || statErr != nil || info.Size() != int64(count*stride) {
@@ -646,11 +424,11 @@ func literalTrack(g *group, s *slot, families []*family) *family {
 func familyStride(f *family) int {
 	stride := 0
 	for _, v := range f.variants {
-		r := f.file.resources[resourceKey(v[0])]
-		if r == nil || r.stride <= 0 || (stride != 0 && r.stride != stride) {
+		r := f.file.Resources[frameswap.ResourceKey(v[0])]
+		if r == nil || r.Stride <= 0 || (stride != 0 && r.Stride != stride) {
 			return 0
 		}
-		stride = r.stride
+		stride = r.Stride
 	}
 	return stride
 }
@@ -721,17 +499,17 @@ func newTrack(
 	for frame, path := range position.paths {
 		info, err := os.Stat(path)
 		if err != nil || info.Size()%int64(stride) != 0 || info.Size() == 0 {
-			return nil, ReasonBufferSizeMismatch, fmt.Sprintf("frame %d: %s", position.clock.start+frame, path)
+			return nil, ReasonBufferSizeMismatch, fmt.Sprintf("frame %d: %s", position.clock.Start+frame, path)
 		}
 		t.counts = append(t.counts, int(info.Size()/int64(stride)))
 	}
 
-	for _, r := range file.refs {
-		if !position.member(r.token.text) {
+	for _, r := range file.Refs {
+		if !position.member(r.Token.Text) {
 			continue
 		}
-		if r.slot == nil || roleOf(r.slot.key) != rolePosition {
-			return nil, ReasonPositionConsumed, fmt.Sprintf("[%s] line %d", r.section.name, r.line+1)
+		if r.Slot == nil || roleOf(r.Slot.Key) != rolePosition {
+			return nil, ReasonPositionConsumed, fmt.Sprintf("[%s] line %d", r.Section.Name, r.Line+1)
 		}
 	}
 
@@ -764,32 +542,32 @@ func newTrack(
 		}
 	}
 	seen := make(map[string]bool)
-	var scope map[*iniSection]bool
+	var scope map[*frameswap.Section]bool
 	if fallback {
 		scope = t.drawScope()
 	}
-	for _, r := range file.refs {
-		role := roleOf(r.key)
-		if r.slot != nil || r.opaque || (role != roleIndex && role != roleAttribute) || seen[r.name()] {
+	for _, r := range file.Refs {
+		role := roleOf(r.Key)
+		if r.Slot != nil || r.Opaque || (role != roleIndex && role != roleAttribute) || seen[r.Name()] {
 			continue
 		}
-		owned := componentOf(r.token.text, comps, role) == comp
+		owned := componentOf(r.Token.Text, comps, role) == comp
 		if fallback {
-			owned = scope[r.section]
+			owned = scope[r.Section]
 		}
-		if !owned || inFamilies(families, r.token.text) {
+		if !owned || inFamilies(families, r.Token.Text) {
 			continue
 		}
-		seen[r.name()] = true
-		res := file.resources[r.name()]
+		seen[r.Name()] = true
+		res := file.Resources[r.Name()]
 		if res == nil {
 			// 3DMigoto drops a statement naming an undefined resource when it loads the INI.
 			continue
 		}
-		if res.path == "" {
-			return nil, ReasonResourceMissing, r.token.text
+		if res.Path == "" {
+			return nil, ReasonResourceMissing, r.Token.Text
 		}
-		p := &part{static: res, name: res.name}
+		p := &part{static: res, name: res.Name}
 		if reason, detail := t.checkPart(p, role); reason != "" {
 			return nil, reason, detail
 		}
@@ -801,9 +579,13 @@ func newTrack(
 	}
 	slices.SortFunc(
 		t.indices,
-		func(a, b *part) int { return strings.Compare(resourceKey(a.name), resourceKey(b.name)) },
+		func(a, b *part) int {
+			return strings.Compare(frameswap.ResourceKey(a.name), frameswap.ResourceKey(b.name))
+		},
 	)
-	slices.SortFunc(t.attrs, func(a, b *part) int { return strings.Compare(resourceKey(a.name), resourceKey(b.name)) })
+	slices.SortFunc(t.attrs, func(a, b *part) int {
+		return strings.Compare(frameswap.ResourceKey(a.name), frameswap.ResourceKey(b.name))
+	})
 
 	if reason, detail := t.checkReferences(mod); reason != "" {
 		return nil, reason, detail
@@ -833,10 +615,10 @@ func allEqual(values []int) bool {
 // frame, for an attribute, or a whole number of indices in one format.
 func (t *track) checkPart(p *part, role familyRole) (string, string) {
 	rs := p.resources()
-	p.stride, p.format = rs[0].stride, rs[0].format
+	p.stride, p.format = rs[0].Stride, rs[0].Format
 	for _, r := range rs[1:] {
-		if role == roleIndex && !strings.EqualFold(r.format, p.format) {
-			return ReasonIndexFormatUnsupported, r.name
+		if role == roleIndex && !strings.EqualFold(r.Format, p.format) {
+			return ReasonIndexFormatUnsupported, r.Name
 		}
 	}
 	if role == roleIndex {
@@ -858,9 +640,9 @@ func (t *track) checkPart(p *part, role familyRole) (string, string) {
 		elements := info.Size() / int64(p.stride)
 		switch {
 		case role == roleAttribute && elements != int64(t.counts[frame]):
-			return ReasonAttributeCountMismatch, fmt.Sprintf("%s frame %d", p.name, t.clock.start+frame)
+			return ReasonAttributeCountMismatch, fmt.Sprintf("%s frame %d", p.name, t.clock.Start+frame)
 		case role == roleIndex && first >= 0 && elements != first:
-			return ReasonTopologyVaries, fmt.Sprintf("%s frame %d", p.name, t.clock.start+frame)
+			return ReasonTopologyVaries, fmt.Sprintf("%s frame %d", p.name, t.clock.Start+frame)
 		}
 		first = elements
 	}
@@ -900,38 +682,38 @@ func (t *track) deletedNames() []string {
 func (t *track) checkReferences(mod *modINIs) (string, string) {
 	names := make(map[string]bool)
 	for _, n := range t.position.names() {
-		names[resourceKey(n)] = true
+		names[frameswap.ResourceKey(n)] = true
 	}
 	for _, p := range append(slices.Clone(t.indices), t.attrs...) {
 		for _, r := range p.resources() {
-			names[r.key] = true
+			names[r.Key] = true
 		}
 		if p.family != nil {
 			for _, n := range p.family.names() {
-				names[resourceKey(n)] = true
+				names[frameswap.ResourceKey(n)] = true
 			}
 		}
 	}
-	for _, r := range t.file.refs {
-		if !names[r.name()] || t.position.member(r.token.text) {
+	for _, r := range t.file.Refs {
+		if !names[r.Name()] || t.position.member(r.Token.Text) {
 			continue
 		}
-		role := roleOf(r.key)
-		perFrame := r.slot == nil && t.familyMember(r.token.text)
-		if r.opaque || perFrame || (r.slot == nil && role != roleIndex && role != roleAttribute) {
-			return ReasonUnsupportedReference, fmt.Sprintf("[%s] line %d", r.section.name, r.line+1)
+		role := roleOf(r.Key)
+		perFrame := r.Slot == nil && t.familyMember(r.Token.Text)
+		if r.Opaque || perFrame || (r.Slot == nil && role != roleIndex && role != roleAttribute) {
+			return ReasonUnsupportedReference, fmt.Sprintf("[%s] line %d", r.Section.Name, r.Line+1)
 		}
 	}
 	for _, other := range mod.files {
 		if other == t.file {
 			continue
 		}
-		for line, raw := range other.text.lines {
-			for _, tok := range tokenize(raw) {
-				lower := strings.ToLower(tok.text)
+		for line, raw := range other.Text.Lines {
+			for _, tok := range frameswap.Tokenize(raw) {
+				lower := strings.ToLower(tok.Text)
 				for name := range names {
 					if lower == name || strings.HasSuffix(lower, `\`+strings.TrimPrefix(name, "resource")) {
-						return ReasonExternalReference, fmt.Sprintf("%s line %d", other.rel, line+1)
+						return ReasonExternalReference, fmt.Sprintf("%s line %d", other.Rel, line+1)
 					}
 				}
 			}
@@ -953,15 +735,15 @@ func (t *track) familyMember(name string) bool {
 // sections that raise the mesh's vertex limit.
 func vertexCountOverrides(file *iniFile, comp string) []int {
 	var lines []int
-	for _, section := range file.sections {
-		lower := strings.ToLower(section.name)
+	for _, section := range file.Sections {
+		lower := strings.ToLower(section.Name)
 		if lower != "textureoverride"+comp+"draw" && lower != "textureoverride"+comp+"vertexlimitraise" {
 			continue
 		}
-		walk(section.body, func(s *statement) {
-			if s.key() == "override_vertex_count" {
-				if _, err := strconv.Atoi(s.value()); err == nil {
-					lines = append(lines, s.line)
+		frameswap.Walk(section.Body, func(s *frameswap.Statement) {
+			if s.Key() == "override_vertex_count" {
+				if _, err := strconv.Atoi(s.Value()); err == nil {
+					lines = append(lines, s.Line)
 				}
 			}
 		})

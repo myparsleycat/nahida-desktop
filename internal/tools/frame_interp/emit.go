@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"nahida.live/desktop/internal/tools/frameswap"
 )
 
 const (
@@ -13,96 +15,12 @@ const (
 	markerEnd   = "; nahida-frame-interp end"
 )
 
-// editor collects line edits of one INI and applies them in one pass.
-type editor struct {
-	text    *lineText
-	eol     string
-	replace map[int][]string
-	drop    map[int]bool
-	before  map[int][]string
-	after   map[int][]string
-	tail    []string
-	err     error
-}
-
-func newEditor(text *lineText) *editor {
-	return &editor{
-		text: text, eol: text.eol(), replace: map[int][]string{}, drop: map[int]bool{},
-		before: map[int][]string{}, after: map[int][]string{},
-	}
-}
-
-func (e *editor) line(text string) string { return text + e.eol }
-
-func (e *editor) setLine(index int, lines ...string) {
-	if _, ok := e.replace[index]; ok || e.drop[index] {
-		e.err = fmt.Errorf("line %d edited twice", index+1)
-		return
-	}
-	e.replace[index] = lines
-}
-
-func (e *editor) dropLines(first, last int) {
-	for index := first; index <= last; index++ {
-		if _, ok := e.replace[index]; ok || e.drop[index] {
-			e.err = fmt.Errorf("line %d edited twice", index+1)
-			return
-		}
-		e.drop[index] = true
-	}
-}
-
-func (e *editor) apply() ([]byte, error) {
-	if e.err != nil {
-		return nil, e.err
-	}
-	out := make([]string, 0, len(e.text.lines)+len(e.tail))
-	for index, line := range e.text.lines {
-		out = append(out, e.before[index]...)
-		switch {
-		case e.drop[index]:
-		case e.replace[index] != nil:
-			out = append(out, e.replace[index]...)
-		default:
-			out = append(out, line)
-		}
-		out = append(out, e.after[index]...)
-	}
-	if len(e.tail) > 0 {
-		if len(out) > 0 && statementText(out[len(out)-1]) != "" {
-			out = append(out, e.line(""))
-		}
-		out = append(out, e.tail...)
-	}
-	result := &lineText{bom: e.text.bom, lines: out, terminal: e.text.terminal || len(e.tail) > 0}
-	return result.bytes(), nil
-}
-
-// rewriteLine replaces tokens of a raw line by index.
-func rewriteLine(raw string, tokens []token, replacements map[int]string) string {
-	indices := make([]int, 0, len(replacements))
-	for index := range replacements {
-		indices = append(indices, index)
-	}
-	slices.Sort(indices)
-	var out strings.Builder
-	last := 0
-	for _, index := range indices {
-		tok := tokens[index]
-		out.WriteString(raw[last:tok.start])
-		out.WriteString(replacements[index])
-		last = tok.end
-	}
-	out.WriteString(raw[last:])
-	return out.String()
-}
-
 // names of what the converter adds for a track.
 func (t *track) resourceName(suffix string) string { return "ResourceNhdFI_" + t.id + "_" + suffix }
 func (t *track) shaderName() string                { return "CustomShaderNhdFI_" + t.id }
 func (t *track) renderCommand() string             { return "CommandListNhdFI_Render_" + t.id }
 func (t *track) activeVar() string                 { return "$nhd_fi_active_" + strings.ToLower(t.id) }
-func phaseVar(c *clock) string                     { return "$nhd_fi_phase_" + c.variable }
+func phaseVar(c *frameswap.Clock) string           { return "$nhd_fi_phase_" + c.Variable }
 
 const (
 	savedVar     = "$nhd_fi_saved"
@@ -114,7 +32,7 @@ const (
 // the INI names it and relative to the mod root.
 func (t *track) outputPath(name string) (string, string) {
 	inINI := outputDir + "/" + name
-	return inINI, path.Join(path.Dir(t.file.rel), inINI)
+	return inINI, path.Join(path.Dir(t.file.Rel), inINI)
 }
 
 func (p *part) outputName(t *track) string {
@@ -130,7 +48,7 @@ func (p *part) outputName(t *track) string {
 type emission struct {
 	file   *iniFile
 	tracks []*track
-	ed     *editor
+	ed     *frameswap.Editor
 	// deleted holds the keys of the resource sections removed, and
 	// rewritten the new filename of each resource the converter refills.
 	deleted   map[string]bool
@@ -142,19 +60,19 @@ type emission struct {
 
 func emitFile(file *iniFile, tracks []*track) (*emission, error) {
 	e := &emission{
-		file: file, tracks: tracks, ed: newEditor(file.text),
+		file: file, tracks: tracks, ed: frameswap.NewEditor(file.Text),
 		deleted: map[string]bool{}, rewritten: map[string]string{}, counted: map[int]bool{},
 	}
 	families := buildFamilies(file)
-	for _, g := range file.groups {
-		if g.reason == "" {
+	for _, g := range file.Groups {
+		if g.Reason == "" {
 			e.rewriteGroup(g, families)
 		}
 	}
 	for _, t := range tracks {
 		for _, line := range t.countLines {
 			if !e.counted[line] {
-				e.ed.setLine(line, e.withCount(line, file.text.lines[line]))
+				e.ed.SetLine(line, e.withCount(line, file.Text.Lines[line]))
 			}
 		}
 	}
@@ -162,18 +80,18 @@ func emitFile(file *iniFile, tracks []*track) (*emission, error) {
 	e.constants()
 	e.present()
 	e.generated()
-	return e, e.ed.err
+	return e, e.ed.Err()
 }
 
 // trackOf returns the track whose position family, or one of whose
 // per-frame parts, holds the resource slot s of g.
-func (e *emission) trackOf(g *group, s *slot) (*track, *part) {
+func (e *emission) trackOf(g *frameswap.Group, s *frameswap.Slot) (*track, *part) {
 	for _, t := range e.tracks {
-		if t.position.member(s.values[0]) && slices.Contains(t.position.groups, g) {
+		if t.position.member(s.Values[0]) && slices.Contains(t.position.groups, g) {
 			return t, nil
 		}
 		for _, p := range append(slices.Clone(t.indices), t.attrs...) {
-			if p.family != nil && p.family.member(s.values[0]) && slices.Contains(p.family.groups, g) {
+			if p.family != nil && p.family.member(s.Values[0]) && slices.Contains(p.family.groups, g) {
 				return t, p
 			}
 		}
@@ -184,28 +102,28 @@ func (e *emission) trackOf(g *group, s *slot) (*track, *part) {
 // rewriteGroup points the group's slots of converted tracks at what the
 // converter adds, and collapses the group to one branch when nothing else
 // differs between frames.
-func (e *emission) rewriteGroup(g *group, families []*family) {
-	targets := make(map[*slot][]string)
+func (e *emission) rewriteGroup(g *frameswap.Group, families []*family) {
+	targets := make(map[*frameswap.Slot][]string)
 	touched := false
-	for _, s := range g.slots {
-		values := slices.Clone(s.values)
-		switch s.kind {
-		case slotResource:
+	for _, s := range g.Slots {
+		values := slices.Clone(s.Values)
+		switch s.Kind {
+		case frameswap.SlotResource:
 			t, p := e.trackOf(g, s)
 			switch {
 			case t == nil:
 			case p == nil:
 				touched = true
-				for b, name := range s.values {
-					values[b] = t.positionOutput(s.key, name)
+				for b, name := range s.Values {
+					values[b] = t.positionOutput(s.Key, name)
 				}
 			default:
 				touched = true
 				for b := range values {
-					values[b] = s.values[0]
+					values[b] = s.Values[0]
 				}
 			}
-		case slotLiteral:
+		case frameswap.SlotLiteral:
 			f := literalTrack(g, s, families)
 			for _, t := range e.tracks {
 				if f != nil && t.position.member(f.variants[0][0]) {
@@ -229,56 +147,56 @@ func (e *emission) rewriteGroup(g *group, families []*family) {
 		}
 	}
 	lineFor := func(b int, position int) string {
-		line := g.branches[b].lines[position]
+		line := g.Branches[b].Lines[position]
 		replacements := map[int]string{}
-		for _, s := range g.slots {
-			if s.position == position && !strings.EqualFold(targets[s][b], s.values[b]) {
-				replacements[s.token] = targets[s][b]
+		for _, s := range g.Slots {
+			if s.Position == position && !strings.EqualFold(targets[s][b], s.Values[b]) {
+				replacements[s.Token] = targets[s][b]
 			}
 		}
-		raw := e.file.text.lines[line.line]
+		raw := e.file.Text.Lines[line.Line]
 		if len(replacements) == 0 {
 			return raw
 		}
-		return rewriteLine(raw, line.tokens, replacements)
+		return frameswap.RewriteLine(raw, line.Tokens, replacements)
 	}
 
 	if uniform {
-		branch := g.branches[0]
-		byLine := make(map[int]int, len(branch.lines))
-		for position, line := range branch.lines {
-			byLine[line.line] = position
+		branch := g.Branches[0]
+		byLine := make(map[int]int, len(branch.Lines))
+		for position, line := range branch.Lines {
+			byLine[line.Line] = position
 		}
-		indent := lineIndent(e.file.text.lines[g.first])
-		clock := "$" + g.clock.variable
-		first, last := g.clock.start, g.clock.start+g.clock.frames-1
+		indent := frameswap.LineIndent(e.file.Text.Lines[g.First])
+		clock := "$" + g.Clock.Variable
+		first, last := g.Clock.Start, g.Clock.Start+g.Clock.Frames-1
 		condition := fmt.Sprintf("%sif (%s >= %d && %s <= %d && (%s // 1) == %s)",
 			indent, clock, first, clock, last, clock, clock)
-		lines := []string{e.ed.line(condition)}
-		for index := branch.bodyStart; index < branch.bodyEnd; index++ {
-			raw := e.file.text.lines[index]
+		lines := []string{e.ed.Line(condition)}
+		for index := branch.BodyStart; index < branch.BodyEnd; index++ {
+			raw := e.file.Text.Lines[index]
 			if position, ok := byLine[index]; ok {
 				raw = lineFor(0, position)
 			}
 			lines = append(lines, e.withActivation(e.withCount(index, raw))...)
 		}
-		lines = append(lines, e.ed.line(indent+"endif"))
-		e.ed.setLine(g.first, lines...)
-		if g.last > g.first {
-			e.ed.dropLines(g.first+1, g.last)
+		lines = append(lines, e.ed.Line(indent+"endif"))
+		e.ed.SetLine(g.First, lines...)
+		if g.Last > g.First {
+			e.ed.DropLines(g.First+1, g.Last)
 		}
-		for index := g.first; index <= g.last; index++ {
+		for index := g.First; index <= g.Last; index++ {
 			e.counted[index] = true
 		}
 		return
 	}
-	for b, branch := range g.branches {
-		for position, line := range branch.lines {
-			raw := e.withCount(line.line, lineFor(b, position))
-			if raw == e.file.text.lines[line.line] {
+	for b, branch := range g.Branches {
+		for position, line := range branch.Lines {
+			raw := e.withCount(line.Line, lineFor(b, position))
+			if raw == e.file.Text.Lines[line.Line] {
 				continue
 			}
-			e.ed.setLine(line.line, e.withActivation(raw)...)
+			e.ed.SetLine(line.Line, e.withActivation(raw)...)
 		}
 	}
 }
@@ -289,7 +207,7 @@ func (e *emission) withCount(index int, raw string) string {
 	for _, t := range e.tracks {
 		if slices.Contains(t.countLines, index) {
 			e.counted[index] = true
-			return rewriteLine(raw, tokenize(raw), map[int]string{2: strconv.Itoa(t.unify.count)})
+			return frameswap.RewriteLine(raw, frameswap.Tokenize(raw), map[int]string{2: strconv.Itoa(t.unify.count)})
 		}
 	}
 	return raw
@@ -303,16 +221,16 @@ func (e *emission) withActivation(raw string) []string {
 		if t.threads() == 0 {
 			continue
 		}
-		for _, tok := range tokenize(raw) {
-			name := tok.text
+		for _, tok := range frameswap.Tokenize(raw) {
+			name := tok.Text
 			if !strings.EqualFold(name, t.resourceName("Out")) && !strings.EqualFold(name, t.resourceName("OutCS")) {
 				continue
 			}
-			indent := lineIndent(raw)
+			indent := frameswap.LineIndent(raw)
 			if t.layout.kind == layoutEFMI {
-				return []string{e.ed.line(indent + "run = " + applyCommand), raw}
+				return []string{e.ed.Line(indent + "run = " + applyCommand), raw}
 			}
-			return []string{raw, e.ed.line(indent + t.activeVar() + " = 1")}
+			return []string{raw, e.ed.Line(indent + t.activeVar() + " = 1")}
 		}
 	}
 	return []string{raw}
@@ -324,7 +242,7 @@ func (e *emission) withActivation(raw string) []string {
 func (e *emission) resources() {
 	for _, t := range e.tracks {
 		for _, name := range t.deletedNames() {
-			e.deleted[resourceKey(name)] = true
+			e.deleted[frameswap.ResourceKey(name)] = true
 		}
 		for _, p := range append(slices.Clone(t.indices), t.attrs...) {
 			if t.identity {
@@ -332,41 +250,43 @@ func (e *emission) resources() {
 			}
 			inINI, _ := t.outputPath(p.outputName(t))
 			for _, r := range p.resources() {
-				e.rewritten[r.key] = inINI
+				e.rewritten[r.Key] = inINI
 			}
 		}
 		for _, line := range t.overrides {
-			raw := e.file.text.lines[line]
-			value, _ := strconv.Atoi((&statement{kind: statementPlain, text: statementText(raw)}).value())
-			e.ed.setLine(
+			raw := e.file.Text.Lines[line]
+			value, _ := strconv.Atoi(
+				(&frameswap.Statement{Kind: frameswap.StatementPlain, Text: frameswap.StatementText(raw)}).Value(),
+			)
+			e.ed.SetLine(
 				line,
-				e.ed.line(lineIndent(raw)+"override_vertex_count = "+strconv.Itoa(max(value, t.unify.count))),
+				e.ed.Line(frameswap.LineIndent(raw)+"override_vertex_count = "+strconv.Itoa(max(value, t.unify.count))),
 			)
 		}
 	}
 	for key := range e.deleted {
 		delete(e.rewritten, key)
-		r := e.file.resources[key]
+		r := e.file.Resources[key]
 		if r == nil {
 			continue
 		}
-		last := r.section.header
-		for index := r.section.header + 1; index < r.section.end; index++ {
-			if statementText(e.file.text.lines[index]) != "" {
+		last := r.Section.Header
+		for index := r.Section.Header + 1; index < r.Section.End; index++ {
+			if frameswap.StatementText(e.file.Text.Lines[index]) != "" {
 				last = index
 			}
 		}
-		e.ed.dropLines(r.section.header, last)
+		e.ed.DropLines(r.Section.Header, last)
 	}
 	for key, filename := range e.rewritten {
-		r := e.file.resources[key]
-		raw := e.file.text.lines[r.filenameLine]
-		e.ed.setLine(r.filenameLine, e.ed.line(lineIndent(raw)+"filename = "+filename))
+		r := e.file.Resources[key]
+		raw := e.file.Text.Lines[r.FilenameLine]
+		e.ed.SetLine(r.FilenameLine, e.ed.Line(frameswap.LineIndent(raw)+"filename = "+filename))
 	}
 }
 
-func (e *emission) clocks() []*clock {
-	var out []*clock
+func (e *emission) clocks() []*frameswap.Clock {
+	var out []*frameswap.Clock
 	for _, t := range e.tracks {
 		if !slices.Contains(out, t.clock) {
 			out = append(out, t.clock)
@@ -376,53 +296,53 @@ func (e *emission) clocks() []*clock {
 }
 
 func (e *emission) constants() {
-	decls := []string{e.ed.line(markerBegin)}
+	decls := []string{e.ed.Line(markerBegin)}
 	for _, c := range e.clocks() {
-		decls = append(decls, e.ed.line("global "+phaseVar(c)+" = "+strconv.Itoa(c.initialFrame)))
+		decls = append(decls, e.ed.Line("global "+phaseVar(c)+" = "+strconv.Itoa(c.InitialFrame)))
 	}
-	decls = append(decls, e.ed.line("global "+savedVar+" = 0"))
+	decls = append(decls, e.ed.Line("global "+savedVar+" = 0"))
 	efmi := false
 	for _, t := range e.tracks {
 		if t.layout.kind == layoutEFMI {
 			efmi = true
 		} else if t.threads() > 0 {
-			decls = append(decls, e.ed.line("global "+t.activeVar()+" = 0"))
+			decls = append(decls, e.ed.Line("global "+t.activeVar()+" = 0"))
 		}
 	}
 	if efmi {
-		decls = append(decls, e.ed.line("global "+doneVar+" = 0"))
+		decls = append(decls, e.ed.Line("global "+doneVar+" = 0"))
 	}
-	decls = append(decls, e.ed.line(markerEnd))
-	for _, section := range e.file.sections {
-		if strings.EqualFold(section.name, "Constants") {
-			e.ed.after[section.header] = append(e.ed.after[section.header], decls...)
+	decls = append(decls, e.ed.Line(markerEnd))
+	for _, section := range e.file.Sections {
+		if strings.EqualFold(section.Name, "Constants") {
+			e.ed.InsertAfter(section.Header, decls...)
 			return
 		}
 	}
-	first := e.file.sections[0].header
-	block := append([]string{e.ed.line("[Constants]")}, decls...)
-	e.ed.before[first] = append(e.ed.before[first], append(block, e.ed.line(""))...)
+	first := e.file.Sections[0].Header
+	block := append([]string{e.ed.Line("[Constants]")}, decls...)
+	e.ed.InsertBefore(first, append(block, e.ed.Line(""))...)
 }
 
 // The phase belongs after the clock update and before the shader dispatch.
 func (e *emission) present() {
 	for _, c := range e.clocks() {
-		raw := e.file.text.lines[c.line]
+		raw := e.file.Text.Lines[c.Line]
 		prefix := ""
-		if c.post {
+		if c.Post {
 			prefix = "post "
 		}
-		e.ed.after[c.line] = append(e.ed.after[c.line],
-			e.ed.line(lineIndent(raw)+prefix+phaseVar(c)+" = "+c.phaseExpr()))
+		e.ed.InsertAfter(c.Line,
+			e.ed.Line(frameswap.LineIndent(raw)+prefix+phaseVar(c)+" = "+phaseExpr(c)))
 	}
 	section := e.presentSection()
-	last := section.header
-	for index := section.header + 1; index < section.end; index++ {
-		if statementText(e.file.text.lines[index]) != "" {
+	last := section.Header
+	for index := section.Header + 1; index < section.End; index++ {
+		if frameswap.StatementText(e.file.Text.Lines[index]) != "" {
 			last = index
 		}
 	}
-	lines := []string{e.ed.line(markerBegin)}
+	lines := []string{e.ed.Line(markerBegin)}
 	efmi := false
 	for _, t := range e.tracks {
 		if t.layout.kind == layoutEFMI {
@@ -433,34 +353,34 @@ func (e *emission) present() {
 			continue
 		}
 		prefix := "pre "
-		if t.clock.post {
+		if t.clock.Post {
 			prefix = "post "
 		}
 		lines = append(lines,
-			e.ed.line(prefix+"run = "+t.renderCommand()),
-			e.ed.line("post "+t.activeVar()+" = 0"),
+			e.ed.Line(prefix+"run = "+t.renderCommand()),
+			e.ed.Line("post "+t.activeVar()+" = 0"),
 		)
 	}
 	if efmi {
-		lines = append(lines, e.ed.line("post "+doneVar+" = 0"))
+		lines = append(lines, e.ed.Line("post "+doneVar+" = 0"))
 	}
-	lines = append(lines, e.ed.line(markerEnd))
-	e.ed.after[last] = append(e.ed.after[last], lines...)
+	lines = append(lines, e.ed.Line(markerEnd))
+	e.ed.InsertAfter(last, lines...)
 }
 
-func (e *emission) presentSection() *iniSection {
-	line := e.tracks[0].clock.line
-	for _, section := range e.file.sections {
-		if line > section.header && line < section.end {
+func (e *emission) presentSection() *frameswap.Section {
+	line := e.tracks[0].clock.Line
+	for _, section := range e.file.Sections {
+		if line > section.Header && line < section.End {
 			return section
 		}
 	}
-	return e.file.sections[0]
+	return e.file.Sections[0]
 }
 
 // generated appends the resources and shaders of every track.
 func (e *emission) generated() {
-	l := e.ed.line
+	l := e.ed.Line
 	out := []string{l(markerBegin)}
 	efmiTracks := []*track{}
 	for _, t := range e.tracks {
@@ -556,7 +476,7 @@ func (e *emission) generated() {
 		out = append(out, l("\tx"+strconv.Itoa(iniParam)+" = "+savedVar), l("endif"), l(""))
 	}
 	out = append(out, l(markerEnd))
-	e.ed.tail = append(e.ed.tail, out...)
+	e.ed.Append(out...)
 }
 
 // efmiOutputFormat is the view the EFMI output buffer's shader writes; a
@@ -565,7 +485,7 @@ const efmiOutputFormat = "DXGI_FORMAT_R32G32B32A32_UINT"
 
 func (t *track) positionOutput(key, name string) string {
 	if t.layout.kind == layoutRecords && key != "vb0" {
-		if r := t.file.resources[resourceKey(name)]; r != nil && r.structured() {
+		if r := t.file.Resources[frameswap.ResourceKey(name)]; r != nil && r.Structured() {
 			return t.resourceName("OutCS")
 		}
 	}
@@ -574,12 +494,12 @@ func (t *track) positionOutput(key, name string) string {
 
 func (t *track) positionOutputs() (plain, structured bool) {
 	for _, g := range t.position.groups {
-		for _, s := range g.slots {
-			if s.kind != slotResource || !t.position.member(s.values[0]) {
+		for _, s := range g.Slots {
+			if s.Kind != frameswap.SlotResource || !t.position.member(s.Values[0]) {
 				continue
 			}
-			for _, name := range s.values {
-				if t.positionOutput(s.key, name) == t.resourceName("OutCS") {
+			for _, name := range s.Values {
+				if t.positionOutput(s.Key, name) == t.resourceName("OutCS") {
 					structured = true
 				} else {
 					plain = true

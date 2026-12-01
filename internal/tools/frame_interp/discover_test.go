@@ -12,6 +12,8 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"nahida.live/desktop/internal/tools/frameswap"
 )
 
 // positionRecords returns four 40-byte records whose positions move with
@@ -785,13 +787,13 @@ func TestConvertCounterAnimation(t *testing.T) {
 		!strings.Contains(rest, "pre run = CommandListNhdFI_Render_Body\n") {
 		t.Fatalf("phase must follow frame selection and precede dispatch and counter advance:\n%s", present)
 	}
-	expr, ok := parseExpr(phase)
+	expr, ok := frameswap.ParseExpr(phase)
 	if !ok {
 		t.Fatalf("invalid phase %q", phase)
 	}
 	for tick, want := range []float64{0, 0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 0} {
 		frame := 2 + (tick/4)%2
-		got, ok := expr.eval(map[string]float64{"swapvar": float64(frame), "counter": float64(tick)})
+		got, ok := expr.Eval(map[string]float64{"swapvar": float64(frame), "counter": float64(tick)})
 		if !ok || got != want {
 			t.Errorf("Present %d, frame %d: phase %v, want %v", tick, frame, got, want)
 		}

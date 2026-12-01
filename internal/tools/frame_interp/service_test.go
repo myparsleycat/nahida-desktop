@@ -15,6 +15,8 @@ import (
 	"nahida.live/desktop/internal/infra"
 	"nahida.live/desktop/internal/mod/appliedtool"
 	"nahida.live/desktop/internal/platform"
+	"nahida.live/desktop/internal/tools/derivedmod"
+	"nahida.live/desktop/internal/tools/frameswap"
 )
 
 type fakeGamePaths []db.GamePathRow
@@ -286,13 +288,13 @@ func TestServiceApplyRefusesChangedSource(t *testing.T) {
 // A conversion that fails or is cancelled at any stage leaves the Mods
 // folder as it was, with the original enabled.
 func TestServiceApplyRollsBack(t *testing.T) {
-	stages := []string{StageWrite, StageSelfCheck, stageCommit, StageDisable, stageManifest}
+	stages := []string{StageWrite, StageSelfCheck, derivedmod.StageCommit, StageDisable, derivedmod.StageManifest}
 	for _, stage := range stages {
 		t.Run(stage, func(t *testing.T) {
 			f := newServiceFixture(t)
 			analysis := f.analyze(t)
 			failure := errors.New("injected failure")
-			f.service.checkpoint = func(reached string) error {
+			f.service.lifecycle.SetCheckpoint(func(reached string) error {
 				if reached == StageWrite || reached == StageSelfCheck {
 					if staging := stagingFolder(f.modsRoot); f.mods.holds[staging] != 1 {
 						t.Errorf("staging %q not held at %s: %v", staging, reached, f.mods.holds)
@@ -302,7 +304,7 @@ func TestServiceApplyRollsBack(t *testing.T) {
 					return failure
 				}
 				return nil
-			}
+			})
 			_, err := f.service.Apply(
 				context.Background(),
 				ApplyInput{ModPath: f.source, Digest: analysis.Digest},
@@ -312,7 +314,7 @@ func TestServiceApplyRollsBack(t *testing.T) {
 			}
 			output := filepath.Join(f.modsRoot, serviceModName+generatedSuffix)
 			if released := slices.Contains(f.mods.disabled, output); released != (stage == StageDisable ||
-				stage == stageManifest) {
+				stage == derivedmod.StageManifest) {
 				t.Fatalf("enabled output disabled before removal: %v (%q)", released, f.mods.disabled)
 			}
 			f.assertUntouched(t)
@@ -327,12 +329,12 @@ func TestServiceApplyRollsBack(t *testing.T) {
 		analysis := f.analyze(t)
 		ctx, cancel := context.WithCancel(context.Background())
 		defer cancel()
-		f.service.checkpoint = func(reached string) error {
+		f.service.lifecycle.SetCheckpoint(func(reached string) error {
 			if reached == StageWrite {
 				cancel()
 			}
 			return nil
-		}
+		})
 		_, err := f.service.Apply(ctx, ApplyInput{ModPath: f.source, Digest: analysis.Digest})
 		if !infra.IsCancellationError(err) {
 			t.Fatalf("apply: %v", err)
@@ -346,13 +348,13 @@ func TestServiceRollbackKeepsOutputWhenRetireFails(t *testing.T) {
 	a := f.analyze(t)
 	manifestFailure := errors.New("manifest update failed")
 	retireFailure := errors.New("shader cleanup failed")
-	f.service.checkpoint = func(stage string) error {
-		if stage == stageManifest {
+	f.service.lifecycle.SetCheckpoint(func(stage string) error {
+		if stage == derivedmod.StageManifest {
 			f.mods.failDisable = retireFailure
 			return manifestFailure
 		}
 		return nil
-	}
+	})
 	_, err := f.service.Apply(t.Context(), ApplyInput{ModPath: f.source, Digest: a.Digest})
 	output := filepath.Join(f.modsRoot, serviceModName+generatedSuffix)
 	if !errors.Is(err, manifestFailure) || !errors.Is(err, retireFailure) ||
@@ -418,7 +420,7 @@ func TestServiceRestoreFollowsRenames(t *testing.T) {
 	}
 
 	copied := filepath.Join(f.modsRoot, "Copy")
-	if err := copyTree(ctx, result.ModPath, copied, func(string) bool { return true }); err != nil {
+	if err := derivedmod.CopyTree(ctx, result.ModPath, copied, func(string) bool { return true }); err != nil {
 		t.Fatal(err)
 	}
 	if copy, err := f.service.Analyze(ctx, copied); err != nil || copy.Generated == nil || copy.Generated.Restorable {
@@ -529,12 +531,12 @@ func TestServiceApplyRejectsChangedBuffers(t *testing.T) {
 		t.Run(tc.stage, func(t *testing.T) {
 			f := newServiceFixture(t)
 			a := f.analyze(t)
-			f.service.checkpoint = func(stage string) error {
+			f.service.lifecycle.SetCheckpoint(func(stage string) error {
 				if stage == tc.stage {
 					return tc.change(filepath.Join(f.source, tc.name))
 				}
 				return nil
-			}
+			})
 			_, err := f.service.Apply(t.Context(), ApplyInput{ModPath: f.source, Digest: a.Digest})
 			if !hasCode(err, ErrorSourceChanged) {
 				t.Fatalf("apply: %v", err)
@@ -697,26 +699,26 @@ func TestServiceApplyPreservesConditionalFrameSelection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	parsed, err := parseLineText(data)
+	parsed, err := frameswap.ParseText(data)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, section := range parseSections(parsed) {
-		if section.name != "CommandListBody" {
+	for _, section := range frameswap.ParseSections(parsed) {
+		if section.Name != "CommandListBody" {
 			continue
 		}
-		for _, statement := range section.body {
-			if strings.HasPrefix(statement.text, "handling") || strings.HasPrefix(statement.text, "draw") {
-				t.Fatalf("unguarded draw command: %q", statement.text)
+		for _, statement := range section.Body {
+			if strings.HasPrefix(statement.Text, "handling") || strings.HasPrefix(statement.Text, "draw") {
+				t.Fatalf("unguarded draw command: %q", statement.Text)
 			}
 		}
-		for _, statement := range section.body {
-			for _, b := range statement.branches {
-				if b.cond != "($swapvar >= 1 && $swapvar <= 2 && ($swapvar // 1) == $swapvar)" {
+		for _, statement := range section.Body {
+			for _, b := range statement.Branches {
+				if b.Cond != "($swapvar >= 1 && $swapvar <= 2 && ($swapvar // 1) == $swapvar)" {
 					continue
 				}
-				for _, cmd := range b.body {
-					if cmd.text == "handling = skip" {
+				for _, cmd := range b.Body {
+					if cmd.Text == "handling = skip" {
 						return
 					}
 				}
@@ -780,12 +782,12 @@ func TestServiceApplyRejectsEditedINI(t *testing.T) {
 					t.Fatal(err)
 				}
 			} else {
-				f.service.checkpoint = func(reached string) error {
+				f.service.lifecycle.SetCheckpoint(func(reached string) error {
 					if reached == stage {
 						return change()
 					}
 					return nil
-				}
+				})
 			}
 			_, err := f.service.Apply(t.Context(), ApplyInput{ModPath: f.source, Digest: a.Digest})
 			if !hasCode(err, ErrorSourceChanged) {

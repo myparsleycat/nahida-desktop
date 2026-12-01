@@ -1,20 +1,17 @@
 package frameinterp
 
 import (
-	"bufio"
 	"context"
 	"encoding/binary"
-	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
 
 	"nahida.live/desktop/internal/diskio"
-	"nahida.live/desktop/internal/infra"
 	"nahida.live/desktop/internal/platform"
+	"nahida.live/desktop/internal/tools/derivedmod"
 )
 
 // generate writes the converted mod of p into the empty folder target.
@@ -28,17 +25,17 @@ func generate(ctx context.Context, p *plan, target string, progress progressFunc
 	for file, tracks := range byFile {
 		e, err := emitFile(file, tracks)
 		if err != nil {
-			return fmt.Errorf("rewrite %s: %w", file.rel, err)
+			return fmt.Errorf("rewrite %s: %w", file.Rel, err)
 		}
 		emissions[file] = e
 		for key := range e.deleted {
-			if r := file.resources[key]; r != nil && r.path != "" {
-				dropped[platform.PathFoldKey(r.path)] = true
+			if r := file.Resources[key]; r != nil && r.Path != "" {
+				dropped[platform.PathFoldKey(r.Path)] = true
 			}
 		}
 		for key := range e.rewritten {
-			if r := file.resources[key]; r != nil && r.path != "" {
-				dropped[platform.PathFoldKey(r.path)] = true
+			if r := file.Resources[key]; r != nil && r.Path != "" {
+				dropped[platform.PathFoldKey(r.Path)] = true
 			}
 		}
 	}
@@ -49,25 +46,25 @@ func generate(ctx context.Context, p *plan, target string, progress progressFunc
 	for path := range kept {
 		delete(dropped, path)
 	}
-	if p.mod.keepAll {
+	if p.mod.KeepAll {
 		clear(dropped)
 	}
-	for _, path := range p.mod.replaced {
+	for _, path := range p.mod.Replaced {
 		dropped[platform.PathFoldKey(path)] = true
 	}
-	dropped[platform.PathFoldKey(filepath.Join(p.mod.root, shaderFixesMarker))] = true
+	dropped[platform.PathFoldKey(filepath.Join(p.mod.Root, shaderFixesMarker))] = true
 
-	if err := copyTree(ctx, p.mod.root, target, func(path string) bool {
+	if err := derivedmod.CopyTree(ctx, p.mod.Root, target, func(path string) bool {
 		return !dropped[platform.PathFoldKey(path)]
 	}); err != nil {
 		return err
 	}
 	for file, e := range emissions {
-		data, err := e.ed.apply()
+		data, err := e.ed.Apply()
 		if err != nil {
-			return fmt.Errorf("rewrite %s: %w", file.rel, err)
+			return fmt.Errorf("rewrite %s: %w", file.Rel, err)
 		}
-		path := filepath.Join(target, filepath.FromSlash(file.rel))
+		path := filepath.Join(target, filepath.FromSlash(file.Rel))
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 			return err
 		}
@@ -95,99 +92,21 @@ func keptResourceFiles(mod *modINIs, emissions map[*iniFile]*emission) (map[stri
 	kept := make(map[string]bool)
 	for _, file := range mod.files {
 		e := emissions[file]
-		for key, r := range file.resources {
-			if r.path == "" || (e != nil && (e.deleted[key] || e.rewritten[key] != "")) {
+		for key, r := range file.Resources {
+			if r.Path == "" || (e != nil && (e.deleted[key] || e.rewritten[key] != "")) {
 				continue
 			}
-			kept[platform.PathFoldKey(r.path)] = true
+			kept[platform.PathFoldKey(r.Path)] = true
 		}
 	}
-	for _, file := range mod.disabled {
-		for _, r := range file.resources {
-			if r.path != "" {
-				kept[platform.PathFoldKey(r.path)] = true
+	for _, file := range mod.Disabled {
+		for _, r := range file.Resources {
+			if r.Path != "" {
+				kept[platform.PathFoldKey(r.Path)] = true
 			}
 		}
 	}
 	return kept, nil
-}
-
-// copyTree copies the regular files of source that keep accepts into
-// target, creating folders as needed.
-func copyTree(ctx context.Context, source, target string, keep func(string) bool) error {
-	return filepath.WalkDir(source, func(path string, entry fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		rel, err := filepath.Rel(source, path)
-		if err != nil || rel == "." {
-			return err
-		}
-		if entry.Type()&fs.ModeSymlink != 0 {
-			return fmt.Errorf("symbolic links are not supported in converted mods: %s", path)
-		}
-		if entry.IsDir() || !keep(path) {
-			return nil
-		}
-		info, err := entry.Info()
-		if err != nil {
-			return err
-		}
-		if !info.Mode().IsRegular() {
-			return fmt.Errorf("unsupported mod entry: %s", path)
-		}
-		return copyFile(ctx, path, filepath.Join(target, rel))
-	})
-}
-
-func copyFile(ctx context.Context, source, target string) error {
-	release, err := diskio.Acquire(ctx, source, target)
-	if err != nil {
-		return err
-	}
-	defer release()
-	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
-		return err
-	}
-	input, err := os.Open(source)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = input.Close() }()
-	output, err := os.OpenFile(target, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
-	if err != nil {
-		return err
-	}
-	_, copyErr := io.Copy(output, input)
-	return errors.Join(copyErr, output.Close())
-}
-
-func writeNewOutput(path string, write func(io.Writer) error) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		var pathErr *os.PathError
-		if errors.As(err, &pathErr) {
-			if info, statErr := os.Lstat(pathErr.Path); statErr == nil && !info.IsDir() {
-				return infra.WithCause(infra.ContractError(ErrorOutputConflict+":"+pathErr.Path), err)
-			}
-		}
-		return err
-	}
-	file, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
-	if err != nil {
-		if _, statErr := os.Lstat(path); errors.Is(err, os.ErrExist) || statErr == nil {
-			return infra.WithCause(infra.ContractError(ErrorOutputConflict+":"+path), err)
-		}
-		return err
-	}
-	buffered := bufio.NewWriterSize(file, 1<<20)
-	writeErr := write(buffered)
-	if writeErr == nil {
-		writeErr = buffered.Flush()
-	}
-	return errors.Join(writeErr, file.Close())
 }
 
 // write writes the track's buffers and shader under target.
@@ -204,12 +123,12 @@ func (t *track) write(ctx context.Context, target string) error {
 	}
 	defer release()
 
-	initialFrame := t.clock.initialFrame
+	initialFrame := t.clock.InitialFrame
 	initial, err := readSourceRecords(os.ReadFile, t.position.paths[initialFrame], t.counts[initialFrame], stride)
 	if err != nil {
 		return err
 	}
-	if err := writeNewOutput(out(t.id+"_base.buf"), func(w io.Writer) error {
+	if err := derivedmod.WriteNew(frameInterpKind, out(t.id+"_base.buf"), func(w io.Writer) error {
 		for v := range u.count {
 			offset := int(u.vertex(initialFrame, uint32(v))) * stride
 			if _, err := w.Write(initial[offset : offset+stride]); err != nil {
@@ -228,7 +147,7 @@ func (t *track) write(ctx context.Context, target string) error {
 				start += count
 			}
 			ids := u.ids[start : start+u.corners[index]]
-			if err := writeNewOutput(out(p.outputName(t)), func(w io.Writer) error {
+			if err := derivedmod.WriteNew(frameInterpKind, out(p.outputName(t)), func(w io.Writer) error {
 				return writeIndices(w, ids, p.stride)
 			}); err != nil {
 				return err
@@ -239,7 +158,7 @@ func (t *track) write(ctx context.Context, target string) error {
 			if err != nil {
 				return err
 			}
-			if err := writeNewOutput(out(p.outputName(t)), func(w io.Writer) error {
+			if err := derivedmod.WriteNew(frameInterpKind, out(p.outputName(t)), func(w io.Writer) error {
 				for v := range u.count {
 					offset := int(u.vertex(0, uint32(v))) * p.stride
 					if _, err := w.Write(data[offset : offset+p.stride]); err != nil {
@@ -256,7 +175,7 @@ func (t *track) write(ctx context.Context, target string) error {
 	if t.threads() == 0 {
 		return nil
 	}
-	if err := writeNewOutput(out(t.id+"_frames.buf"), func(w io.Writer) error {
+	if err := derivedmod.WriteNew(frameInterpKind, out(t.id+"_frames.buf"), func(w io.Writer) error {
 		for frame := range t.counts {
 			if err := ctx.Err(); err != nil {
 				return err
@@ -291,13 +210,13 @@ func (t *track) write(ctx context.Context, target string) error {
 		for slot, v := range u.animated {
 			slots[v] = uint32(slot)
 		}
-		if err := writeNewOutput(
+		if err := derivedmod.WriteNew(frameInterpKind,
 			out(t.id+"_index.buf"),
 			func(w io.Writer) error { return writeIndices(w, slots, 4) },
 		); err != nil {
 			return err
 		}
-	} else if err := writeNewOutput(out(t.id+"_map.buf"), func(w io.Writer) error {
+	} else if err := derivedmod.WriteNew(frameInterpKind, out(t.id+"_map.buf"), func(w io.Writer) error {
 		return writeIndices(w, u.animated, 4)
 	}); err != nil {
 		return err
@@ -306,7 +225,7 @@ func (t *track) write(ctx context.Context, target string) error {
 	if err != nil {
 		return err
 	}
-	return writeNewOutput(out(t.id+".hlsl"), func(w io.Writer) error {
+	return derivedmod.WriteNew(frameInterpKind, out(t.id+".hlsl"), func(w io.Writer) error {
 		_, err := w.Write(kernel)
 		return err
 	})
@@ -354,7 +273,7 @@ func (p *plan) outputBytes(sourceBytes int64) int64 {
 				drop(part.path(frame))
 			}
 			if part.family == nil && part.static != nil {
-				total += fileSize(part.static.path)
+				total += fileSize(part.static.Path)
 			} else {
 				total += fileSize(part.path(0))
 			}

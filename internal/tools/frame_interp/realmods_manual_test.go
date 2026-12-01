@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"nahida.live/desktop/internal/platform"
+	"nahida.live/desktop/internal/tools/derivedmod"
 )
 
 // TestRealModsAnalyze analyzes the mods listed in NHD_FI_MODS, entries of
@@ -53,11 +54,11 @@ func TestRealModsAnalyze(t *testing.T) {
 			if err := selfCheck(t.Context(), p, target, nil); err != nil {
 				t.Fatal(err)
 			}
-			source, _ := scanTree(context.Background(), path)
-			output, _ := scanTree(context.Background(), target)
+			source, _ := derivedmod.ScanTree(context.Background(), path)
+			output, _ := derivedmod.ScanTree(context.Background(), target)
 			t.Logf(
 				"converted to %s: %d -> %d bytes (estimate %d)",
-				target, source.bytes, output.bytes, p.outputBytes(source.bytes),
+				target, source.Bytes, output.Bytes, p.outputBytes(source.Bytes),
 			)
 		})
 	}
