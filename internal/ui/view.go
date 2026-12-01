@@ -181,19 +181,17 @@ func (s *Shell) updateAction() *fairy.El {
 
 func (s *Shell) nav() *fairy.El {
 	t := kit.T()
-	separator := func() *fairy.El { return fairy.Box().W(navButtonSize).H(1).Fill(t.Border) }
 
 	items := []*fairy.El{
 		s.transferButton(),
 		s.navButton(RouteGameBanana, lucide.Banana, "GameBanana", gameBananaYellow, false),
-		separator(),
 		s.navButton(RouteMod, lucide.Gamepad, T("page.mod.title"), t.Accent, false),
 		s.navButton(RouteTools, lucide.Wrench, routeTitle(RouteTools), t.Accent, false),
 	}
 	if s.agentAvailable {
 		items = append(items, s.navButton(RouteAgent, lucide.Sparkles, T("page.agent.title"), t.Accent, false))
 	}
-	items = append(items, s.navButton(RouteXXMI, lucide.Package, "XXMI", t.Accent, false), separator())
+	items = append(items, s.navButton(RouteXXMI, lucide.Package, "XXMI", t.Accent, false))
 	if s.signedIn() {
 		down := s.backendDown()
 		drive, share := T("page.drive.title"), T("page.share_drive.title")
@@ -204,7 +202,6 @@ func (s *Shell) nav() *fairy.El {
 			s.navButton(RouteDrive, lucide.HardDrive, drive, t.Accent, down),
 			s.navButton(RouteShare, lucide.Share2, share, t.Accent, down),
 			s.navButton(RouteBackup, lucide.DatabaseBackup, T("page.backup.title"), t.Accent, false),
-			separator(),
 		)
 	}
 	items = append(items, s.navButton(RouteSetting, lucide.Settings, T("page.setting.title"), t.Accent, false))
