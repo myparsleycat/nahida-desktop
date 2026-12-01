@@ -5,7 +5,7 @@ go 1.27.4
 require (
 	github.com/LoperLee/golang-hangul-toolkit v1.1.0
 	github.com/Microsoft/go-winio v0.6.4
-	github.com/anthropics/anthropic-sdk-go v1.73.0
+	github.com/anthropics/anthropic-sdk-go v1.84.0
 	github.com/bmatcuk/doublestar/v4 v4.10.4
 	github.com/coder/websocket v1.8.15
 	github.com/fxamacker/cbor/v2 v2.10.0
