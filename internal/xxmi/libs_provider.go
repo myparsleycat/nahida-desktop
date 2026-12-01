@@ -79,6 +79,9 @@ type libsProviderSpec struct {
 	// desktopChannelSince is the first provider release whose d3d11.dll reads [Desktop] channel and serves the
 	// named pipe of internal/gamelink; empty when no release does.
 	desktopChannelSince string
+	// videoTexturesSince is the first provider release whose d3d11.dll plays [Resource] sections with
+	// type = Video; empty when no release does.
+	videoTexturesSince string
 	// attestedSince is the first provider release whose d3d11.dll releaseWorkflow attested when it ran on the
 	// release tag; empty when no release is attested. From it on, the DLL must carry that build provenance.
 	attestedSince string
@@ -169,6 +172,7 @@ var libsProviders = []libsProviderSpec{
 		diagnostics:             true,
 		shaderSamplerSlotsSince: "1.2.2-nhd.13",
 		desktopChannelSince:     "1.2.2-nhd.30",
+		videoTexturesSince:      "1.3.4-nhd.39",
 		attestedSince:           "1.3.4-nhd.34",
 		filesAttestedSince:      "1.3.4-nhd.37",
 		releaseWorkflow:         ".github/workflows/zip-release.yml",
@@ -629,10 +633,11 @@ type DLLFeatures struct {
 	ShaderSamplerSlots bool
 	DX12               bool
 	DesktopChannel     bool
+	VideoTextures      bool
 }
 
 // customDLLFeaturesEnv lists, comma-separated, the features a user-provided d3d11.dll has: "sampler_slots",
-// "dx12", and "desktop_channel". It stands in for the provider release check when a provider build runs before
+// "dx12", "desktop_channel", and "video_textures". It stands in for the provider release check when a provider build runs before
 // its release; nothing reads the DLL itself.
 const customDLLFeaturesEnv = "NHD_CUSTOM_DLL_FEATURES"
 
@@ -655,7 +660,7 @@ func (x *XXMI) importerDLLFeatures(ctx context.Context, cfg ImporterConfig) (DLL
 		return DLLFeatures{}, nil
 	}
 	features := DLLFeatures{DX12: spec.dx12}
-	if spec.shaderSamplerSlotsSince == "" && spec.desktopChannelSince == "" {
+	if spec.shaderSamplerSlotsSince == "" && spec.desktopChannelSince == "" && spec.videoTexturesSince == "" {
 		return features, nil
 	}
 	// The release the next deployment writes decides, as the deployment resolves it: a pin to an older release
@@ -670,7 +675,47 @@ func (x *XXMI) importerDLLFeatures(ctx context.Context, cfg ImporterConfig) (DLL
 	}
 	features.ShaderSamplerSlots = providerFeatureAt(spec, version, spec.shaderSamplerSlotsSince)
 	features.DesktopChannel = providerFeatureAt(spec, version, spec.desktopChannelSince)
+	features.VideoTextures = providerFeatureAt(spec, version, spec.videoTexturesSince)
 	return features, nil
+}
+
+// DLLFeatureState is how far the d3d11.dll an importer's next deployment writes is known to have a feature.
+type DLLFeatureState string
+
+const (
+	DLLFeatureSupported   DLLFeatureState = "supported"
+	DLLFeatureUnsupported DLLFeatureState = "unsupported"
+	// DLLFeatureCustom is a user-provided d3d11.dll that does not declare the feature in NHD_CUSTOM_DLL_FEATURES.
+	DLLFeatureCustom DLLFeatureState = "custom"
+	// DLLFeatureUnknown is an importer whose configuration or provider release could not be resolved.
+	DLLFeatureUnknown DLLFeatureState = "unknown"
+)
+
+// VideoTexturesState reports whether the d3d11.dll the importer's next deployment writes plays type = Video
+// resources.
+func (x *XXMI) VideoTexturesState(ctx context.Context, importer string) DLLFeatureState {
+	cfg, err := x.GetImporterConfig(ctx, importer)
+	if err != nil {
+		return DLLFeatureUnknown
+	}
+	support := x.dllFeatureSupport(ctx, cfg, func(libsProviderSpec) bool { return true })
+	switch support.reason {
+	case dllFeatureCustomDLL:
+		if customDLLFeatures(os.Getenv(customDLLFeaturesEnv)).VideoTextures {
+			return DLLFeatureSupported
+		}
+		return DLLFeatureCustom
+	case dllFeatureProviderUnresolved:
+		return DLLFeatureUnknown
+	}
+	features, err := x.importerDLLFeatures(ctx, cfg)
+	if err != nil {
+		return DLLFeatureUnknown
+	}
+	if features.VideoTextures {
+		return DLLFeatureSupported
+	}
+	return DLLFeatureUnsupported
 }
 
 // DesktopChannelSupported reports whether a game of the importer started by the built-in launcher loads a d3d11.dll
@@ -698,6 +743,8 @@ func customDLLFeatures(declared string) DLLFeatures {
 			features.DX12 = true
 		case "desktop_channel":
 			features.DesktopChannel = true
+		case "video_textures":
+			features.VideoTextures = true
 		}
 	}
 	return features

@@ -555,7 +555,8 @@
         "body-shape": "Body shape applied",
         "touch-profile": "Touch profile applied",
         "liquid-emitter": "Liquid emitter applied",
-        "frame-interpolation": "Animation interpolation applied"
+        "frame-interpolation": "Animation interpolation applied",
+        "video-texture": "Video texture conversion applied"
       },
       "character-sidebar": {
         "add-to-character": "Add to {{name}}",
@@ -2220,6 +2221,138 @@
           "modified": "{{file}} was edited after applying, so it was not changed.",
           "stale": "The mod files changed. Reload and try again.",
           "unsupported": "{{file}} uses an unsupported encoding."
+        }
+      },
+      "video_texture": {
+        "title": "Video texture conversion",
+        "analyzing": "Analyzing the mod",
+        "load_error": "Could not analyze the mod",
+        "apply": "Convert",
+        "cancelled": "Conversion cancelled.",
+        "created": "Created the converted mod and disabled the original. Press F10 in game to reload mods.",
+        "restored": "Deleted the converted mod and enabled the original again.",
+        "cleanup_pending": "The original mod was restored. The converted folder could not be fully removed.",
+        "restored_disabled": "Deleted the converted mod. The original stays disabled.",
+        "nothing_to_convert": "No animation in this mod can be converted.",
+        "retry": "Retry",
+        "enable_and_analyze": "Enable and analyze",
+        "stop": "Stop conversion",
+        "plan": {
+          "convert": "Animations to convert: {{count}}",
+          "removed": "DDS files omitted from the converted mod: {{size}}",
+          "encoding": "Videos use lossy H.264 compression and have one mip level."
+        },
+        "timing": {
+          "title": "Playback timing",
+          "original": "Original timing (per game frame)",
+          "time": "Fixed frame rate",
+          "original_description": "{{option}}: Advance after the original number of game frames.",
+          "time_description": "{{option}}: Calculate the video frame rate using the selected game frame rate.",
+          "fps": "Assumed game frame rate (fps)"
+        },
+        "videos": {
+          "title": "Animations",
+          "period_one": "Every game frame",
+          "period_other": "Every {{count}} game frames",
+          "fps": "{{fps}} fps",
+          "stacked": "Stacked alpha",
+          "frames": "Frames: {{frames}}"
+        },
+        "encoder": {
+          "required": "FFmpeg {{version}} download ({{size}})",
+          "source": "Downloads the gyan.dev build of FFmpeg (GPLv3) from GitHub.",
+          "update": "Update",
+          "stage": {
+            "download": "Downloading FFmpeg",
+            "verify": "Verifying download",
+            "extract": "Extracting FFmpeg",
+            "install": "Installing FFmpeg"
+          }
+        },
+        "dll": {
+          "unsupported": "Conversion requires XXMI DLL 1.3.4-nhd.39 or newer.",
+          "custom": "A custom d3d11.dll is configured. Video texture support could not be verified.",
+          "unknown": "The XXMI DLL version could not be determined."
+        },
+        "stage": {
+          "start": "Starting",
+          "analyze": "Analyzing",
+          "write": "Writing files",
+          "self_check": "Verifying output",
+          "disable": "Disabling the original",
+          "complete": "Complete",
+          "decode": "Checking frame alpha",
+          "encode": "Encoding video",
+          "video": "Video {{video}}/{{videos}}",
+          "frame": "Frame {{frame}}/{{frames}}"
+        },
+        "error": {
+          "unsupported_game": "Video texture conversion does not support this game.",
+          "no_animation": "No frame animation was found in this mod.",
+          "generated_mod": "This mod was already created by video texture conversion.",
+          "not_generated": "This mod was not created by video texture conversion.",
+          "source_missing": "The original mod was not found: {{detail}}",
+          "source_changed": "The mod changed after analysis. It was analyzed again; convert again.",
+          "source_compressed": "The mod's files are compressed.",
+          "unsupported_ini": "Unsupported INI encoding: {{detail}}",
+          "restore_overlap": "The original and converted folders overlap: {{detail}}",
+          "rollback_pending": "Conversion failed and rollback is incomplete. The last known folder path is {{detail}}.",
+          "restore_identity": "The mod folders could not be verified for restore: {{detail}}",
+          "output_conflict": "A generated file conflicts with an existing path: {{detail}}",
+          "verify_failed": "The converted mod failed verification: {{detail}}",
+          "unbound": "The mod is not in a game's Mods folder.",
+          "generic": "The video texture operation failed.",
+          "encoder_missing": "Download the required FFmpeg version to convert this mod.",
+          "encoder_failed": "FFmpeg failed to encode the video.",
+          "encoder_checksum": "The FFmpeg download failed checksum verification.",
+          "encoder_invalid": "The FFmpeg build is incomplete or lacks a working H.264 encoder.",
+          "dll_unsupported": "Conversion requires XXMI DLL 1.3.4-nhd.39 or newer."
+        },
+        "reason": {
+          "clock_unsupported": "This frame playback pattern is unsupported.",
+          "clock_range_mutable": "A fixed frame range or playback interval could not be determined.",
+          "clock_written_elsewhere": "A playback variable is also set elsewhere.",
+          "too_few_frames": "Fewer than two frames.",
+          "selection_range_mismatch": "Frame branches do not cover the frame range.",
+          "resource_missing": "A frame resource or its file is missing.",
+          "unbalanced_section": "The section has unmatched if and endif lines.",
+          "selection_not_uniform": "Frame branches differ in more than their texture references.",
+          "slot_not_texture": "A frame branch changes a non-texture slot.",
+          "slot_form_unsupported": "The texture assignment requires a direct resource name.",
+          "resource_keys_unsupported": "The frame resource has unsupported settings.",
+          "resource_not_dds": "A frame resource uses a file other than DDS.",
+          "texture_layout_unsupported": "Conversion requires a single 2D texture per frame.",
+          "texture_format_unsupported": "The DDS pixel format is unsupported.",
+          "texture_size_mismatch": "Frame textures have different dimensions.",
+          "color_space_mixed": "Frame textures use different color spaces.",
+          "video_too_large": "The encoded dimensions exceed the H.264 level 5.2 limit."
+        },
+        "warning": {
+          "shared_frames_kept": "The converted mod keeps DDS files for shared frames.",
+          "stacked_for_height": "Stacked alpha preserves the odd texture height.",
+          "width_padded": "One column of pixels is added to make the video width even.",
+          "mipmaps_dropped": "Only the highest-resolution mip level is retained."
+        },
+        "kept": {
+          "title": "Parts kept as frame swaps"
+        },
+        "generated": {
+          "description": "This mod was created by video texture conversion.",
+          "source_overlap": "Restore is unavailable because the original and converted folders overlap.",
+          "source_missing": "This mod was created by video texture conversion, but the original was not found.",
+          "copy": "This folder is a copy of a mod created by video texture conversion and cannot be restored.",
+          "source_label": "Original",
+          "expected_source_label": "Expected original location",
+          "restore": "Restore original",
+          "restore_title": "Restore the original mod?",
+          "restore_description": "Deletes this mod and enables the original.",
+          "restore_confirm": "Restore",
+          "outdated_title": "Converted by an earlier version",
+          "outdated": "An earlier version of video texture conversion made this mod. Reconverting rebuilds it from the original.",
+          "reconvert": "Reconvert",
+          "reconvert_title": "Reconvert this mod?",
+          "reconvert_description": "Deletes this mod, restores the original, and converts it again.",
+          "reconvert_confirm": "Reconvert"
         }
       },
       "frame_interp": {

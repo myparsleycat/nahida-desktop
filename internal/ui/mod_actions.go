@@ -480,6 +480,12 @@ func (s *Shell) modFileToolItems(info mod.ModInfo) []kit.MenuItem {
 			OnClick: func() { s.openFrameInterpDialog(info.Path, info.Name) },
 		})
 	}
+	if game := s.gameConfig(); game != nil && deref(game.Importer) != "" && s.deps.Tools != nil {
+		items = append(items, kit.MenuItem{
+			Label: T(videoTexturePrefix+"title") + " (" + T("g.beta") + ")", Icon: lucide.Clapperboard,
+			OnClick: func() { s.openVideoTextureDialog(info.Path, info.Name) },
+		})
+	}
 	return append(items, kit.MenuItem{
 		Label: T("page.mod.context-menu.find-conflict"), Icon: lucide.Swords,
 		OnClick: func() { s.openConflictFinder(info) },
@@ -964,5 +970,6 @@ func (s *Shell) showModDialogs(cx *fairy.Cx) {
 	s.touchProfileDialog(cx)
 	s.liquidEmitterDialog(cx)
 	s.frameInterpDialog(cx)
+	s.videoTextureDialog(cx)
 	s.modLightboxDialog(cx)
 }

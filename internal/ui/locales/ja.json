@@ -552,7 +552,8 @@
         "body-shape": "体型変更を適用済み",
         "touch-profile": "タッチプロファイルを適用済み",
         "liquid-emitter": "液体噴射ポイントを適用済み",
-        "frame-interpolation": "アニメーション補間を適用済み"
+        "frame-interpolation": "アニメーション補間を適用済み",
+        "video-texture": "動画テクスチャ変換を適用済み"
       },
       "character-sidebar": {
         "add-to-character": "{{name}}に追加",
@@ -2214,6 +2215,138 @@
           "modified": "{{file}} は適用後に手動で編集されたため、変更しませんでした。",
           "stale": "MODファイルが変更されました。再読み込みしてからもう一度お試しください。",
           "unsupported": "{{file}} は未対応のエンコーディングです。"
+        }
+      },
+      "video_texture": {
+        "title": "動画テクスチャ変換",
+        "analyzing": "MODを解析しています",
+        "load_error": "MODを解析できませんでした",
+        "apply": "変換",
+        "cancelled": "変換をキャンセルしました。",
+        "created": "変換後のMODを作成し、元のMODを無効にしました。ゲーム内で F10 を押してMODを再読み込みしてください。",
+        "restored": "変換後のMODを削除し、元のMODを再び有効にしました。",
+        "cleanup_pending": "元のModは復元されましたが、変換後のフォルダーを完全に削除できませんでした。",
+        "restored_disabled": "変換後のMODを削除しました。元のMODは無効のままです。",
+        "nothing_to_convert": "このMODには変換できるアニメーションがありません。",
+        "retry": "再試行",
+        "enable_and_analyze": "有効にして分析",
+        "stop": "変換を中止",
+        "plan": {
+          "convert": "変換するアニメーション：{{count}} 件",
+          "removed": "変換後のMODから除くDDSファイルの合計サイズ：{{size}}",
+          "encoding": "動画はH.264で非可逆圧縮され、ミップレベルは1つです。"
+        },
+        "timing": {
+          "title": "再生タイミング",
+          "original": "元のタイミング（ゲームフレーム基準）",
+          "time": "固定フレームレート",
+          "original_description": "{{option}}：元の設定と同じゲームフレーム数が経過すると、次のフレームに進みます。",
+          "time_description": "{{option}}：選択したゲームのフレームレートを基に動画のフレームレートを計算します。",
+          "fps": "基準とするゲームのフレームレート（fps）"
+        },
+        "videos": {
+          "title": "アニメーション",
+          "period_one": "ゲームの各フレーム",
+          "period_other": "ゲームの{{count}}フレームごと",
+          "fps": "{{fps}} fps",
+          "stacked": "上下分割アルファ",
+          "frames": "フレーム: {{frames}}"
+        },
+        "encoder": {
+          "required": "FFmpeg {{version}} のダウンロード（{{size}}）",
+          "source": "GitHubからgyan.devビルドのFFmpeg（GPLv3）をダウンロードします。",
+          "update": "更新",
+          "stage": {
+            "download": "FFmpegをダウンロードしています",
+            "verify": "ダウンロードしたファイルを検証しています",
+            "extract": "FFmpegを展開しています",
+            "install": "FFmpegをインストールしています"
+          }
+        },
+        "dll": {
+          "unsupported": "変換にはXXMI DLL 1.3.4-nhd.39以降が必要です。",
+          "custom": "カスタムd3d11.dllが設定されているため、動画テクスチャへの対応を確認できません。",
+          "unknown": "XXMI DLLのバージョンを確認できません。"
+        },
+        "stage": {
+          "start": "開始しています",
+          "analyze": "解析しています",
+          "write": "ファイルを書き込んでいます",
+          "self_check": "出力を検証しています",
+          "disable": "元のMODを無効にしています",
+          "complete": "完了",
+          "decode": "フレームのアルファを確認しています",
+          "encode": "動画をエンコードしています",
+          "video": "動画 {{video}}/{{videos}}",
+          "frame": "フレーム {{frame}}/{{frames}}"
+        },
+        "error": {
+          "unsupported_game": "動画テクスチャ変換はこのゲームに対応していません。",
+          "no_animation": "このMODにフレームアニメーションが見つかりませんでした。",
+          "generated_mod": "このMODはすでに動画テクスチャ変換で作成されています。",
+          "not_generated": "このMODは動画テクスチャ変換で作成されたものではありません。",
+          "source_missing": "元のMODが見つかりません: {{detail}}",
+          "source_changed": "解析後にMODが変更されました。再解析したので、もう一度変換してください。",
+          "source_compressed": "MODのファイルが圧縮されています。",
+          "unsupported_ini": "対応していないINIエンコーディングです: {{detail}}",
+          "restore_overlap": "元のフォルダーと変換後のフォルダーが入れ子になっています: {{detail}}",
+          "rollback_pending": "変換に失敗し、ロールバックが完了しませんでした。最後に確認されたフォルダーのパスは {{detail}} です。",
+          "restore_identity": "復元に必要なModフォルダーを確認できませんでした: {{detail}}",
+          "output_conflict": "生成ファイルのパスが既存のパスと競合しています: {{detail}}",
+          "verify_failed": "変換後のMODが検証に失敗しました: {{detail}}",
+          "unbound": "MODがゲームのMODs フォルダーにありません。",
+          "generic": "動画テクスチャの処理に失敗しました。",
+          "encoder_missing": "このMODを変換するには、指定されたバージョンのFFmpegをダウンロードしてください。",
+          "encoder_failed": "FFmpegで動画をエンコードできませんでした。",
+          "encoder_checksum": "ダウンロードしたFFmpegのチェックサムが一致しません。",
+          "encoder_invalid": "FFmpegビルドが不完全か、H.264エンコーダーを使用できません。",
+          "dll_unsupported": "変換にはXXMI DLL 1.3.4-nhd.39以降が必要です。"
+        },
+        "reason": {
+          "clock_unsupported": "このフレーム再生方式には対応していません。",
+          "clock_range_mutable": "フレーム範囲または再生間隔が固定されていることを確認できません。",
+          "clock_written_elsewhere": "再生に使う変数が別の場所でも設定されています。",
+          "too_few_frames": "フレームが2つ未満です。",
+          "selection_range_mismatch": "フレーム分岐がフレーム範囲をすべて含んでいません。",
+          "resource_missing": "フレームのリソースまたはそのファイルがありません。",
+          "unbalanced_section": "セクションのifとendifの行が対応していません。",
+          "selection_not_uniform": "フレーム分岐にテクスチャ参照以外の違いがあります。",
+          "slot_not_texture": "フレーム分岐でテクスチャ以外のスロットが変更されています。",
+          "slot_form_unsupported": "テクスチャの代入にはリソース名を直接指定する必要があります。",
+          "resource_keys_unsupported": "フレームリソースに未対応の設定があります。",
+          "resource_not_dds": "フレームリソースがDDS以外のファイルを使用しています。",
+          "texture_layout_unsupported": "変換には各フレームに単一の2Dテクスチャが必要です。",
+          "texture_format_unsupported": "このDDSピクセル形式には対応していません。",
+          "texture_size_mismatch": "フレームテクスチャの幅または高さが一致しません。",
+          "color_space_mixed": "フレームテクスチャの色空間が一致しません。",
+          "video_too_large": "エンコード後の動画の寸法がH.264レベル5.2の上限を超えます。"
+        },
+        "warning": {
+          "shared_frames_kept": "変換後のMODにも共有フレームのDDSファイルを残します。",
+          "stacked_for_height": "奇数のテクスチャ高を維持するため、アルファを上下分割で格納します。",
+          "width_padded": "動画の幅を偶数にするため、ピクセルを1列追加します。",
+          "mipmaps_dropped": "最高解像度のミップレベルのみを保持します。"
+        },
+        "kept": {
+          "title": "フレーム切り替えのまま残る部分"
+        },
+        "generated": {
+          "description": "動画テクスチャ変換で作成したMODです。",
+          "source_overlap": "元のフォルダーと変換後のフォルダーが入れ子になっているため復元できません。",
+          "source_missing": "動画テクスチャ変換で作成したMODですが、元のMODが見つかりません。",
+          "copy": "動画テクスチャ変換で作成したMODのコピーのため、復元できません。",
+          "source_label": "元の場所",
+          "expected_source_label": "元のMODの推定位置",
+          "restore": "元のMODを復元",
+          "restore_title": "元のMODを復元しますか?",
+          "restore_description": "このMODを削除し、元のMODを有効にします。",
+          "restore_confirm": "復元",
+          "outdated_title": "以前のバージョンで変換したMOD",
+          "outdated": "以前のバージョンの動画テクスチャ変換で作成したMODです。再変換すると元のMODから作り直します。",
+          "reconvert": "再変換",
+          "reconvert_title": "このMODを再変換しますか？",
+          "reconvert_description": "このMODを削除して元のMODを復元し、再度変換します。",
+          "reconvert_confirm": "再変換"
         }
       },
       "frame_interp": {

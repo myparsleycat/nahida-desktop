@@ -71,6 +71,17 @@ func (s *Shell) registerToolEvents(on func(string, func([]any))) {
 			tl.frameInterpDialog.onProgress(event)
 		}
 	})
+	on(tools.VideoTextureProgressEvent, func(data []any) {
+		if event, ok := first(data).(tools.VideoTextureProgress); ok && tl.videoTextureDialog != nil {
+			tl.videoTextureDialog.onProgress(event)
+		}
+	})
+	on(tools.VideoTextureEncoderProgressEvent, func(data []any) {
+		if event, ok := first(data).(tools.VideoTextureEncoderProgress); ok && tl.videoTextureDialog != nil &&
+			tl.videoTextureDialog.busy == "install" {
+			tl.videoTextureDialog.encoderProgress = &event
+		}
+	})
 	on(fixer4001ProgressEvent, func(data []any) {
 		if event, ok := first(data).(tools.Fixer4001ProgressEvent); ok {
 			s.on4001Progress(event)

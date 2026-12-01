@@ -26,6 +26,7 @@ import (
 	togglepersist "nahida.live/desktop/internal/tools/toggle_persist"
 	toggleviewer "nahida.live/desktop/internal/tools/toggle_viewer"
 	touchprofile "nahida.live/desktop/internal/tools/touch_profile"
+	videotexture "nahida.live/desktop/internal/tools/video_texture"
 	wuwafixer "nahida.live/desktop/internal/tools/wuwa_fixer"
 	zzmifixer "nahida.live/desktop/internal/tools/zzmi_fixer"
 	"nahida.live/desktop/internal/xxmi"
@@ -96,6 +97,7 @@ type Tools struct {
 	persist       *togglepersist.Service
 	toggleViewer  *toggleviewer.Service
 	touchProfile  *touchprofile.Service
+	videoTexture  *videotexture.Service
 	wuwa          *wuwafixer.Service
 	zzmi          *zzmifixer.Service
 }
@@ -143,8 +145,12 @@ func NewWithOptions(opts Options) *Tools {
 	})
 	toggleViewerSettings, _ := opts.Settings.(toggleviewer.Settings)
 	var toggleViewerImporters toggleviewer.Importers
+	var videoSupport func(context.Context, string) string
 	if opts.XXMI != nil {
 		toggleViewerImporters = opts.XXMI
+		videoSupport = func(ctx context.Context, importer string) string {
+			return string(opts.XXMI.VideoTexturesState(ctx, importer))
+		}
 	}
 	return &Tools{
 		modFilesChanged: modFilesChanged,
@@ -181,6 +187,10 @@ func NewWithOptions(opts Options) *Tools {
 			Mod:       opts.Mod,
 			FS:        opts.FS,
 			EventEmit: opts.EventEmit,
+		}),
+		videoTexture: videotexture.NewWithOptions(videotexture.Options{
+			Log: opts.Log, Mod: opts.Mod, FS: opts.FS, EventEmit: opts.EventEmit,
+			Download: opts.Download, Archive: opts.Archive, Support: videoSupport,
 		}),
 		liquidEmitter: liquidemitter.NewWithOptions(liquidemitter.Options{
 			Log:      opts.Log,
@@ -238,6 +248,7 @@ func (t *Tools) UseClient(client *db.Client) {
 	t.efmiOutline.UseClient(client)
 	t.liquidEmitter.UseClient(client)
 	t.frameInterp.UseClient(client)
+	t.videoTexture.UseClient(client)
 	t.fixInspection.UseClient(client)
 	t.fixTool.UseClient(client)
 	t.fixer4001.UseClient(client)
@@ -258,6 +269,7 @@ func (t *Tools) UseAppData(data *appdata.Store) {
 	t.modelViewer.UseAppData(data)
 	t.texture.UseAppData(data)
 	t.touchProfile.UseAppData(data)
+	t.videoTexture.UseAppData(data)
 	t.wuwa.UseAppData(data)
 	t.zzmi.UseAppData(data)
 }

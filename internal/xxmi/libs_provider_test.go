@@ -2125,3 +2125,38 @@ func TestImporterDLLFeaturesFollowDeployedRelease(t *testing.T) {
 		t.Fatalf("undeclared custom DLL features = %+v", got)
 	}
 }
+
+func TestVideoTexturesStateFollowsDeployedRelease(t *testing.T) {
+	ctx := context.Background()
+	newer, older := testCustomDLLImage("1.3.4-nhd.39"), testCustomDLLImage("1.3.4-nhd.38")
+	service, _, _ := newProviderTestService(t, []providerTestRelease{
+		{tag: "v1.3.4-nhd.39", data: newer, digest: providerTestDigest(newer)},
+		{tag: "v1.3.4-nhd.38", data: older, digest: providerTestDigest(older)},
+	})
+	cfg, err := DefaultImporterConfig("GIMI", t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Enabled, cfg.LibsProvider = true, "myparsleycat"
+	state := func(pin VersionPin) DLLFeatureState {
+		t.Helper()
+		cfg.XXMIVersion = pin
+		if err := service.SaveImporterConfig(ctx, "GIMI", cfg); err != nil {
+			t.Fatal(err)
+		}
+		return service.VideoTexturesState(ctx, "GIMI")
+	}
+
+	if got := state(VersionPin{Pinned: "1.3.4-nhd.38"}); got != DLLFeatureUnsupported {
+		t.Fatalf("state pinned before video textures = %q", got)
+	}
+	if got := state(VersionPin{Pinned: "1.3.4-nhd.39"}); got != DLLFeatureSupported {
+		t.Fatalf("state at the first release with video textures = %q", got)
+	}
+	if got := state(VersionPin{Follow: "latest"}); got != DLLFeatureSupported {
+		t.Fatalf("state following the latest release = %q", got)
+	}
+	if got := customDLLFeatures("video_textures"); !got.VideoTextures {
+		t.Fatalf("declared custom DLL features = %+v", got)
+	}
+}

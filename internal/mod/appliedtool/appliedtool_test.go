@@ -50,6 +50,11 @@ func TestDetect(t *testing.T) {
 			files: map[string]string{LiquidMarkerFile: `{`},
 		},
 		{
+			name:  "video texture manifest",
+			files: map[string]string{VideoTextureManifestFile: `{"kind":"nahida-video-texture"}`},
+			want:  []string{VideoTexture},
+		},
+		{
 			name: "several tools",
 			files: map[string]string{
 				BodyShapeChangeLogFile:   BodyShapeChangeLogHeader,

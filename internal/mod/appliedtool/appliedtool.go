@@ -17,6 +17,7 @@ const (
 	TouchProfile       = "touch-profile"
 	LiquidEmitter      = "liquid-emitter"
 	FrameInterpolation = "frame-interpolation"
+	VideoTexture       = "video-texture"
 
 	BodyShapeChangeLogFile   = "변경사항.txt"
 	BodyShapeChangeLogHeader = "[체형 수정 내역]"
@@ -25,6 +26,8 @@ const (
 	LiquidMarkerFile         = ".nahida-liquid.json"
 	FrameInterpManifestFile  = ".nahida-frame-interp.json"
 	FrameInterpManifestKind  = "nahida-frame-interp"
+	VideoTextureManifestFile = ".nahida-video-texture.json"
+	VideoTextureManifestKind = "nahida-video-texture"
 )
 
 // Detect returns the tools whose output is in modPath. A copy made by another
@@ -56,6 +59,10 @@ func Detect(modPath string) ([]string, error) {
 	manifest.Kind = ""
 	if json.Unmarshal(read(FrameInterpManifestFile), &manifest) == nil && manifest.Kind == FrameInterpManifestKind {
 		tools = append(tools, FrameInterpolation)
+	}
+	manifest.Kind = ""
+	if json.Unmarshal(read(VideoTextureManifestFile), &manifest) == nil && manifest.Kind == VideoTextureManifestKind {
+		tools = append(tools, VideoTexture)
 	}
 
 	var marker struct {

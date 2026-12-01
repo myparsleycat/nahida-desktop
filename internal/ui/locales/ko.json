@@ -552,7 +552,8 @@
         "body-shape": "체형 변경 적용됨",
         "touch-profile": "터치 프로필 적용됨",
         "liquid-emitter": "액체 분사 부착점 적용됨",
-        "frame-interpolation": "애니메이션 보간 적용됨"
+        "frame-interpolation": "애니메이션 보간 적용됨",
+        "video-texture": "비디오 텍스처 변환 적용됨"
       },
       "character-sidebar": {
         "add-to-character": "{{name}}에 추가",
@@ -2214,6 +2215,138 @@
           "modified": "{{file}} 파일이 적용 후 직접 수정되어 변경하지 않았습니다.",
           "stale": "모드 파일이 변경되었습니다. 다시 불러온 뒤 다시 시도하세요.",
           "unsupported": "{{file}} 파일은 지원하지 않는 인코딩입니다."
+        }
+      },
+      "video_texture": {
+        "title": "비디오 텍스처 변환",
+        "analyzing": "모드를 분석하는 중",
+        "load_error": "모드를 분석하지 못했습니다",
+        "apply": "변환",
+        "cancelled": "변환을 취소했습니다.",
+        "created": "변환된 모드를 만들고 원본 모드를 비활성화했습니다. 게임에서 F10을 눌러 모드를 다시 불러오세요.",
+        "restored": "변환된 모드를 삭제하고 원본 모드를 다시 활성화했습니다.",
+        "cleanup_pending": "원본 모드는 복원했으나 변환 폴더를 완전히 삭제하지 못했습니다.",
+        "restored_disabled": "변환된 모드를 삭제했습니다. 원본 모드는 비활성화된 상태로 남습니다.",
+        "nothing_to_convert": "이 모드에는 변환할 수 있는 애니메이션이 없습니다.",
+        "retry": "다시 시도",
+        "enable_and_analyze": "활성화 후 분석",
+        "stop": "변환 중지",
+        "plan": {
+          "convert": "변환할 애니메이션 {{count}}개",
+          "removed": "변환본에서 제외할 DDS 파일 용량: {{size}}",
+          "encoding": "비디오는 H.264 손실 압축을 사용하며 밉 레벨은 하나입니다."
+        },
+        "timing": {
+          "title": "재생 타이밍",
+          "original": "원본 타이밍(게임 프레임 기준)",
+          "time": "고정 프레임률",
+          "original_description": "{{option}}: 원본과 같은 수의 게임 프레임이 지나면 다음 프레임을 표시합니다.",
+          "time_description": "{{option}}: 선택한 게임 프레임률을 기준으로 비디오 프레임률을 계산합니다.",
+          "fps": "기준 게임 프레임률(fps)"
+        },
+        "videos": {
+          "title": "애니메이션",
+          "period_one": "게임 프레임마다",
+          "period_other": "게임 {{count}}프레임마다",
+          "fps": "{{fps}} fps",
+          "stacked": "상하 분할 알파",
+          "frames": "프레임: {{frames}}"
+        },
+        "encoder": {
+          "required": "FFmpeg {{version}} 다운로드 ({{size}})",
+          "source": "GitHub에서 gyan.dev 빌드의 FFmpeg(GPLv3)를 다운로드합니다.",
+          "update": "업데이트",
+          "stage": {
+            "download": "FFmpeg 다운로드 중",
+            "verify": "다운로드 파일 검증 중",
+            "extract": "FFmpeg 압축 해제 중",
+            "install": "FFmpeg 설치 중"
+          }
+        },
+        "dll": {
+          "unsupported": "변환하려면 XXMI DLL 1.3.4-nhd.39 이상이 필요합니다.",
+          "custom": "사용자 지정 d3d11.dll이 설정되어 있어 비디오 텍스처 지원 여부를 확인할 수 없습니다.",
+          "unknown": "XXMI DLL 버전을 확인할 수 없습니다."
+        },
+        "stage": {
+          "start": "시작하는 중",
+          "analyze": "분석하는 중",
+          "write": "파일을 쓰는 중",
+          "self_check": "결과를 검증하는 중",
+          "disable": "원본을 비활성화하는 중",
+          "complete": "완료",
+          "decode": "프레임 알파 확인 중",
+          "encode": "비디오 인코딩 중",
+          "video": "비디오 {{video}}/{{videos}}",
+          "frame": "프레임 {{frame}}/{{frames}}"
+        },
+        "error": {
+          "unsupported_game": "비디오 텍스처 변환은 이 게임을 지원하지 않습니다.",
+          "no_animation": "이 모드에서 프레임 애니메이션을 찾지 못했습니다.",
+          "generated_mod": "이미 비디오 텍스처 변환으로 만든 모드입니다.",
+          "not_generated": "비디오 텍스처 변환으로 만든 모드가 아닙니다.",
+          "source_missing": "원본 모드를 찾을 수 없습니다: {{detail}}",
+          "source_changed": "분석 후 모드가 바뀌었습니다. 다시 분석했으므로 다시 변환하세요.",
+          "source_compressed": "모드 파일이 압축되어 있습니다.",
+          "unsupported_ini": "지원하지 않는 INI 인코딩입니다: {{detail}}",
+          "restore_overlap": "원본과 변환본 폴더가 서로 중첩되어 복원할 수 없습니다: {{detail}}",
+          "rollback_pending": "변환에 실패했고 롤백을 완료하지 못했습니다. 마지막으로 확인된 폴더 경로는 {{detail}}입니다.",
+          "restore_identity": "복원에 필요한 모드 폴더를 확인할 수 없습니다: {{detail}}",
+          "output_conflict": "생성 파일 경로가 기존 경로와 충돌합니다: {{detail}}",
+          "verify_failed": "변환된 모드가 검증을 통과하지 못했습니다: {{detail}}",
+          "unbound": "모드가 게임의 Mods 폴더에 있지 않습니다.",
+          "generic": "비디오 텍스처 작업에 실패했습니다.",
+          "encoder_missing": "이 모드를 변환하려면 지정된 버전의 FFmpeg를 다운로드하세요.",
+          "encoder_failed": "FFmpeg에서 비디오를 인코딩하지 못했습니다.",
+          "encoder_checksum": "다운로드한 FFmpeg 파일의 체크섬이 일치하지 않습니다.",
+          "encoder_invalid": "FFmpeg 빌드가 불완전하거나 H.264 인코더를 사용할 수 없습니다.",
+          "dll_unsupported": "변환하려면 XXMI DLL 1.3.4-nhd.39 이상이 필요합니다."
+        },
+        "reason": {
+          "clock_unsupported": "지원하는 프레임 재생 방식이 아닙니다.",
+          "clock_range_mutable": "고정된 프레임 범위 또는 재생 간격을 확인할 수 없습니다.",
+          "clock_written_elsewhere": "재생에 사용하는 변수를 다른 곳에서도 설정합니다.",
+          "too_few_frames": "프레임이 두 개 미만입니다.",
+          "selection_range_mismatch": "프레임 분기가 프레임 범위를 모두 포함하지 않습니다.",
+          "resource_missing": "프레임 리소스나 그 파일이 없습니다.",
+          "unbalanced_section": "섹션의 if와 endif 줄이 짝이 맞지 않습니다.",
+          "selection_not_uniform": "프레임 분기에서 텍스처 참조 외의 구문도 다릅니다.",
+          "slot_not_texture": "프레임 분기에서 텍스처 이외의 슬롯을 변경합니다.",
+          "slot_form_unsupported": "텍스처 대입문에는 리소스 이름을 직접 지정해야 합니다.",
+          "resource_keys_unsupported": "프레임 리소스에 지원하지 않는 설정이 있습니다.",
+          "resource_not_dds": "프레임 리소스가 DDS 이외의 파일을 사용합니다.",
+          "texture_layout_unsupported": "변환하려면 프레임마다 단일 2D 텍스처가 필요합니다.",
+          "texture_format_unsupported": "지원하지 않는 DDS 픽셀 형식입니다.",
+          "texture_size_mismatch": "프레임 텍스처의 가로 또는 세로 크기가 서로 다릅니다.",
+          "color_space_mixed": "프레임 텍스처의 색 공간이 서로 다릅니다.",
+          "video_too_large": "인코딩할 비디오 크기가 H.264 레벨 5.2 제한을 초과합니다."
+        },
+        "warning": {
+          "shared_frames_kept": "변환본에 공유 프레임의 DDS 파일을 유지합니다.",
+          "stacked_for_height": "홀수인 텍스처 높이를 유지하기 위해 알파를 상하 분할로 저장합니다.",
+          "width_padded": "비디오 너비가 짝수가 되도록 픽셀 열을 하나 추가합니다.",
+          "mipmaps_dropped": "해상도가 가장 높은 밉 레벨만 유지합니다."
+        },
+        "kept": {
+          "title": "프레임 교체로 유지되는 부분"
+        },
+        "generated": {
+          "description": "비디오 텍스처 변환으로 만든 모드입니다.",
+          "source_overlap": "원본과 변환본 폴더가 서로 중첩되어 복원할 수 없습니다.",
+          "source_missing": "비디오 텍스처 변환으로 만든 모드이지만 원본을 찾을 수 없습니다.",
+          "copy": "비디오 텍스처 변환으로 만든 모드의 사본이므로 복원할 수 없습니다.",
+          "source_label": "원본 위치",
+          "expected_source_label": "예상 원본 위치",
+          "restore": "원본 복원",
+          "restore_title": "원본 모드를 복원하시겠습니까?",
+          "restore_description": "이 모드를 삭제하고 원본을 활성화합니다.",
+          "restore_confirm": "복원",
+          "outdated_title": "이전 버전으로 변환한 모드",
+          "outdated": "이전 버전의 비디오 텍스처 변환으로 만든 모드입니다. 다시 변환하면 원본에서 새로 만듭니다.",
+          "reconvert": "다시 변환",
+          "reconvert_title": "모드를 다시 변환하시겠습니까?",
+          "reconvert_description": "이 모드를 삭제하고 원본을 복원한 뒤 다시 변환합니다.",
+          "reconvert_confirm": "다시 변환"
         }
       },
       "frame_interp": {

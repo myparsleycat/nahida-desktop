@@ -532,6 +532,7 @@ var appliedToolIcons = []struct {
 	{appliedtool.TouchProfile, "page.mod.applied-tools.touch-profile", lucide.Hand},
 	{appliedtool.LiquidEmitter, "page.mod.applied-tools.liquid-emitter", lucide.Droplets},
 	{appliedtool.FrameInterpolation, "page.mod.applied-tools.frame-interpolation", lucide.Film},
+	{appliedtool.VideoTexture, "page.mod.applied-tools.video-texture", lucide.Clapperboard},
 }
 
 // appliedToolIconsOf marks the tools whose output is in the mod, as ModAppliedToolIcons did.
