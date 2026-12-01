@@ -152,7 +152,7 @@ func TestStartCompressionPublishesTargetRestoreBeforeCompress(t *testing.T) {
 	}
 }
 
-func TestStartCompressionPublishesDecompressingForLeftoverZstd(t *testing.T) {
+func TestCompressionDisableRestoresZstdAfterLastHold(t *testing.T) {
 	ctx := context.Background()
 	base := t.TempDir()
 	settings, err := setting.Open(ctx, filepath.Join(base, "compression.db"))
@@ -160,12 +160,13 @@ func TestStartCompressionPublishesDecompressingForLeftoverZstd(t *testing.T) {
 		t.Fatal(err)
 	}
 	importer := filepath.Join(base, "Importer")
-	root := filepath.Join(importer, "Mods")
-	if err := os.MkdirAll(root, 0o755); err != nil {
+	root := filepath.Join(importer, "Mods", "group")
+	folder := filepath.Join(root, "held")
+	if err := os.MkdirAll(folder, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	want := bytes.Repeat([]byte("leftover-zstd-restore"), 32*1024)
-	path := filepath.Join(root, "payload.bin")
+	path := filepath.Join(folder, "payload.bin")
 	if err := os.WriteFile(path, want, 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -186,10 +187,35 @@ func TestStartCompressionPublishesDecompressingForLeftoverZstd(t *testing.T) {
 		_ = m.ServiceShutdown()
 		_ = settings.Close()
 	})
+	releaseParent, err := m.HoldCompression(ctx, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(releaseParent)
+	releaseChild, err := m.HoldCompression(ctx, folder)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(releaseChild)
 	if err := m.StartCompression(ctx); err != nil {
 		t.Fatal(err)
 	}
 	waitForCompression(t, m.compression)
+	if state := m.compression.snapshot(); state.Status != "decompressing" || state.CanConfigure {
+		t.Fatalf("state while restore is deferred: %+v", state)
+	}
+	if _, err := os.Stat(path + managedZstdExtension); err != nil {
+		t.Fatalf("held archive: %v", err)
+	}
+	releaseChild()
+	if _, err := os.Stat(path + managedZstdExtension); err != nil {
+		t.Fatalf("archive while parent hold remains: %v", err)
+	}
+	releaseParent()
+	waitForCompression(t, m.compression)
+	if state := m.compression.snapshot(); state.Status != "idle" || !state.CanConfigure {
+		t.Fatalf("state after deferred restore: %+v", state)
+	}
 	got := statuses()
 	found := false
 	for _, status := range got {

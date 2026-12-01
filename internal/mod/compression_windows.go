@@ -24,6 +24,7 @@ import (
 const (
 	wofProviderFile                 = 2
 	fileProviderCompressionXpress4K = 0
+	fsctlGetExternalBacking         = 0x90310
 	fsctlDeleteExternalBacking      = 0x90314
 	hresultCompressionNotBeneficial = 0x80070158
 )
@@ -36,6 +37,7 @@ var (
 	procGetDiskFreeSpaceW      = kernel32CompressionDLL.NewProc("GetDiskFreeSpaceW")
 	wofSetFileDataLocationCall = nativeWofSetFileDataLocation
 	deleteExternalBackingCall  = nativeDeleteExternalBacking
+	wofBackingProviderCall     = nativeWofBackingProvider
 	wofStateCall               = nativeWofState
 	unallocatedFilesCall       = nativeUnallocatedFiles
 	fileIdentityCall           = nativeFileIdentity
@@ -60,6 +62,7 @@ var xpressSkippedExtensions = map[string]struct{}{
 func applyXpress4K(
 	ctx context.Context,
 	roots []string,
+	guard *compressionCoordinator,
 	setTotals func(int, int64),
 	progress func(string, int64, bool),
 	ownership *compressionFileOwnership,
@@ -67,63 +70,59 @@ func applyXpress4K(
 	mark compressionMutationMarker,
 	onError func(string, error),
 ) error {
-	files, err := xpressCompressionFiles(ctx, roots, declined)
+	files, err := xpressCompressionFiles(ctx, roots, guard, declined)
 	if err != nil {
 		return err
 	}
 	setCompressionTotals(files, setTotals)
 	return runXpressWorkers(ctx, files, progress, onError, func(file compressionFile) error {
-		release, err := diskio.Acquire(ctx, file.path)
-		if err != nil {
-			// Only cancellation ends the wait, and that is not a failure of this file.
-			return nil
-		}
-		defer release()
+		return runCompressionFile(ctx, guard, file.path, compressionRetryScope, func() error {
+			handle, err := openXpressFile(file.path)
+			if errors.Is(err, windows.ERROR_SHARING_VIOLATION) {
+				// Another program holds the file for writing; its writes raise
+				// watcher events that bring the file back.
+				return nil
+			}
+			if err != nil {
+				return fmt.Errorf("open: %w", err)
+			}
+			defer func() { _ = windows.CloseHandle(handle) }()
+			id, err := fileIdentityCall(handle)
+			if err != nil {
+				return fmt.Errorf("identify: %w", err)
+			}
+			external, provider, _, err := wofStateCall(file.path)
+			if err != nil {
+				return fmt.Errorf("inspect WOF state: %w", err)
+			}
+			if external && provider == wofProviderFile {
+				return nil
+			}
 
-		handle, err := openXpressFile(file.path)
-		if errors.Is(err, windows.ERROR_SHARING_VIOLATION) {
-			// Another program holds the file for writing; its writes raise
-			// watcher events that bring the file back.
+			// The change event arrives when WOF finishes, which can be long after
+			// the call starts for a large texture, so the file is marked again then.
+			mark(file.path)
+			err = wofCompressHandle(handle)
+			mark(file.path)
+			if errors.Is(err, errCompressionNotBeneficial) {
+				declined.add(file)
+				return nil
+			}
+			if err != nil {
+				return err
+			}
+			if !external {
+				ownership.add(id)
+			}
 			return nil
-		}
-		if err != nil {
-			return fmt.Errorf("open: %w", err)
-		}
-		defer func() { _ = windows.CloseHandle(handle) }()
-		id, err := fileIdentityCall(handle)
-		if err != nil {
-			return fmt.Errorf("identify: %w", err)
-		}
-		external, provider, _, err := wofStateCall(file.path)
-		if err != nil {
-			return fmt.Errorf("inspect WOF state: %w", err)
-		}
-		if external && provider == wofProviderFile {
-			return nil
-		}
-
-		// The change event arrives when WOF finishes, which can be long after
-		// the call starts for a large texture, so the file is marked again then.
-		mark(file.path)
-		err = wofCompressHandle(handle)
-		mark(file.path)
-		if errors.Is(err, errCompressionNotBeneficial) {
-			declined.add(file)
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		if !external {
-			ownership.add(id)
-		}
-		return nil
+		})
 	})
 }
 
 func restoreWOF(
 	ctx context.Context,
 	roots []string,
+	guard *compressionCoordinator,
 	setTotals func(int, int64),
 	progress func(string, int64, bool),
 	ownership *compressionFileOwnership,
@@ -137,7 +136,7 @@ func restoreWOF(
 	if err != nil {
 		return err
 	}
-	work, err := ownedWofRestoreFiles(ctx, files, ownership, onError)
+	work, err := ownedWofRestoreFiles(ctx, files, guard, ownership, onError)
 	if err != nil {
 		return err
 	}
@@ -150,12 +149,9 @@ func restoreWOF(
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		release, err := diskio.Acquire(ctx, item.file.path)
-		if err != nil {
-			return err
-		}
-		err = restoreOwnedWofFile(item, ownership, mark)
-		release()
+		err = runCompressionFile(ctx, guard, item.file.path, compressionRetryRestore, func() error {
+			return restoreOwnedWofFile(item, ownership, mark)
+		})
 		if err != nil && onError != nil {
 			onError(item.file.path, err)
 		}
@@ -172,6 +168,7 @@ type wofRestoreWork struct {
 func ownedWofRestoreFiles(
 	ctx context.Context,
 	files []compressionFile,
+	guard *compressionCoordinator,
 	ownership *compressionFileOwnership,
 	onError func(string, error),
 ) ([]wofRestoreWork, error) {
@@ -185,21 +182,19 @@ func ownedWofRestoreFiles(
 		if err != nil {
 			return
 		}
-		defer release()
-
 		id, owned, err := isOwnedWofRestoreFile(file.path, ownership)
+		release()
 		if err != nil {
 			if onError != nil {
 				onError(file.path, err)
 			}
 			return
 		}
-		if !owned {
-			return
+		if owned && !guard.deferFile(file.path, compressionRetryRestore) {
+			mu.Lock()
+			work = append(work, wofRestoreWork{file: file, id: id})
+			mu.Unlock()
 		}
-		mu.Lock()
-		work = append(work, wofRestoreWork{file: file, id: id})
-		mu.Unlock()
 	})
 	if err != nil {
 		return work, err
@@ -238,18 +233,25 @@ func restoreOwnedWofFile(
 }
 
 func isOwnedWofRestoreFile(path string, ownership *compressionFileOwnership) (string, bool, error) {
-	external, provider, _, err := wofStateCall(path)
+	name, err := windows.UTF16PtrFromString(path)
 	if err != nil {
-		return "", false, fmt.Errorf("inspect WOF state: %w", err)
+		return "", false, err
 	}
-	if !external || provider != wofProviderFile {
-		return "", false, nil
-	}
-	handle, err := openXpressFile(path)
+	// This probe also runs in held folders, so its handle must allow a concurrent rename.
+	handle, err := windows.CreateFile(name, windows.FILE_READ_ATTRIBUTES,
+		windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE,
+		nil, windows.OPEN_EXISTING, windows.FILE_ATTRIBUTE_NORMAL, 0)
 	if err != nil {
 		return "", false, fmt.Errorf("open: %w", err)
 	}
 	defer func() { _ = windows.CloseHandle(handle) }()
+	provider, err := wofBackingProviderCall(handle)
+	if err != nil {
+		return "", false, fmt.Errorf("inspect WOF state: %w", err)
+	}
+	if provider != wofProviderFile {
+		return "", false, nil
+	}
 	id, err := fileIdentityCall(handle)
 	if err != nil {
 		return "", false, fmt.Errorf("identify: %w", err)
@@ -257,9 +259,29 @@ func isOwnedWofRestoreFile(path string, ownership *compressionFileOwnership) (st
 	return id, ownership.contains(id), nil
 }
 
+func nativeWofBackingProvider(handle windows.Handle) (uint32, error) {
+	// WOF_EXTERNAL_INFO starts with Version and Provider, followed by provider-specific data.
+	var backing [16]uint32
+	var returned uint32
+	err := windows.DeviceIoControl(handle, fsctlGetExternalBacking, nil, 0,
+		(*byte)(unsafe.Pointer(&backing[0])), uint32(unsafe.Sizeof(backing)), &returned, nil)
+	if errors.Is(err, windows.ERROR_OBJECT_NOT_EXTERNALLY_BACKED) || errors.Is(err, windows.ERROR_INVALID_FUNCTION) ||
+		errors.Is(err, windows.ERROR_NOT_SUPPORTED) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	if returned < 8 {
+		return 0, errors.New("incomplete WOF backing information")
+	}
+	return backing[1], nil
+}
+
 func xpressCompressionFiles(
 	ctx context.Context,
 	roots []string,
+	guard *compressionCoordinator,
 	declined *compressionDeclinedFiles,
 ) ([]compressionFile, error) {
 	files, scanErr := walkCompressionFiles(ctx, roots, func(path string, _ fs.FileInfo) bool {
@@ -307,19 +329,16 @@ func xpressCompressionFiles(
 	var mu sync.Mutex
 	result := make([]compressionFile, 0, len(candidates))
 	err := runXpressJobs(ctx, candidates, func(file compressionFile) {
-		release, err := diskio.Acquire(ctx, file.path)
-		if err != nil {
-			return
-		}
-		defer release()
-
-		external, provider, _, err := wofStateCall(file.path)
-		if err == nil && external && provider == wofProviderFile {
-			return
-		}
-		mu.Lock()
-		result = append(result, file)
-		mu.Unlock()
+		_ = runCompressionFile(ctx, guard, file.path, compressionRetryScope, func() error {
+			external, provider, _, err := wofStateCall(file.path)
+			if err == nil && external && provider == wofProviderFile {
+				return nil
+			}
+			mu.Lock()
+			result = append(result, file)
+			mu.Unlock()
+			return nil
+		})
 	})
 	slices.SortFunc(result, func(a, b compressionFile) int { return strings.Compare(a.path, b.path) })
 	return result, err

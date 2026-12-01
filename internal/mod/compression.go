@@ -84,13 +84,192 @@ type compressionCoordinator struct {
 	zstdDeclined         compressionDeclinedFiles
 	lastProgressEmit     time.Time
 	stopped              atomic.Bool
+	holds                map[string]*compressionHold
+	activeFiles          map[chan struct{}]string
 }
 
 func newCompressionCoordinator(owner *Mod) *compressionCoordinator {
 	return &compressionCoordinator{
-		owner: owner, pendingScopes: map[string]struct{}{}, selfChanges: map[string]time.Time{},
-		state: CompressionState{Method: "xpress4k", ThresholdMiB: 1, Status: "checking"},
+		owner:         owner,
+		pendingScopes: map[string]struct{}{},
+		selfChanges:   map[string]time.Time{},
+		holds:         map[string]*compressionHold{},
+		activeFiles:   map[chan struct{}]string{},
+		state:         CompressionState{Method: "xpress4k", ThresholdMiB: 1, Status: "checking"},
 	}
+}
+
+type compressionRetry int
+
+const (
+	compressionRetryScope compressionRetry = iota + 1
+	compressionRetryRestore
+)
+
+type compressionHold struct {
+	path  string
+	refs  int
+	retry compressionRetry
+}
+
+func (m *Mod) ScheduleCompression(path string) {
+	if m.compression != nil {
+		m.compression.scheduleScope(path)
+	}
+}
+
+// HoldCompression waits for background compression file operations inside path and blocks new ones until release.
+func (m *Mod) HoldCompression(ctx context.Context, path string) (func(), error) {
+	c := m.compression
+	if c == nil {
+		return func() {}, nil
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	physical, err := platform.FinalPath(path)
+	if errors.Is(err, os.ErrNotExist) {
+		physical, err = platform.FinalEntryPath(path)
+	}
+	if err != nil {
+		return nil, err
+	}
+	key := platform.PathFoldKey(physical)
+	c.mu.Lock()
+	hold := c.holds[key]
+	if hold == nil {
+		hold = &compressionHold{path: physical}
+		c.holds[key] = hold
+	}
+	hold.refs++
+	var pending []chan struct{}
+	for done, file := range c.activeFiles {
+		if platform.SameOrChildPath(physical, file) {
+			pending = append(pending, done)
+		}
+	}
+	c.mu.Unlock()
+
+	release := sync.OnceFunc(func() { c.releaseCompressionHold(key) })
+	for _, done := range pending {
+		select {
+		case <-done:
+		case <-ctx.Done():
+			release()
+			return nil, ctx.Err()
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		release()
+		return nil, err
+	}
+	return release, nil
+}
+
+func (c *compressionCoordinator) releaseCompressionHold(key string) {
+	c.requestMu.Lock()
+	defer c.requestMu.Unlock()
+	c.mu.Lock()
+	hold := c.holds[key]
+	hold.refs--
+	if hold.refs > 0 {
+		c.mu.Unlock()
+		return
+	}
+	delete(c.holds, key)
+	retry := hold.retry
+	if parent := c.coveringHoldLocked(hold.path); parent != nil {
+		parent.retry = max(parent.retry, retry)
+		retry = 0
+	}
+	if !c.stopped.Load() {
+		switch retry {
+		case compressionRetryRestore:
+			c.markFullPendingLocked()
+		case compressionRetryScope:
+			if !c.pendingFull {
+				addCompressionScope(c.pendingScopes, hold.path)
+			}
+		}
+	}
+	c.mu.Unlock()
+	if retry != 0 {
+		c.startPendingLocked()
+	}
+}
+
+func (c *compressionCoordinator) coveringHoldLocked(path string) *compressionHold {
+	var current *compressionHold
+	for _, hold := range c.holds {
+		if (current == nil || len(hold.path) > len(current.path)) && platform.SameOrChildPath(hold.path, path) {
+			current = hold
+		}
+	}
+	return current
+}
+
+func (c *compressionCoordinator) deferredRestoreLocked() bool {
+	for _, hold := range c.holds {
+		if hold.retry == compressionRetryRestore {
+			return true
+		}
+	}
+	return false
+}
+
+func (c *compressionCoordinator) deferFileLocked(path string, retry compressionRetry) bool {
+	hold := c.coveringHoldLocked(path)
+	if hold == nil {
+		return false
+	}
+	hold.retry = max(hold.retry, retry)
+	return true
+}
+
+func (c *compressionCoordinator) deferFile(path string, retry compressionRetry) bool {
+	if c == nil {
+		return false
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.deferFileLocked(path, retry)
+}
+
+func (c *compressionCoordinator) beginCompressionFile(path string, retry compressionRetry) (func(), bool) {
+	if c == nil {
+		return func() {}, true
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.deferFileLocked(path, retry) {
+		return nil, false
+	}
+	done := make(chan struct{})
+	c.activeFiles[done] = path
+	return func() {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		delete(c.activeFiles, done)
+		close(done)
+	}, true
+}
+
+// runCompressionFile runs work on path unless a hold covers it. The disk slot is taken first, so a hold never
+// waits on a file that is still queued for one.
+func runCompressionFile(
+	ctx context.Context, guard *compressionCoordinator, path string, retry compressionRetry, work func() error,
+) error {
+	release, err := diskio.Acquire(ctx, path)
+	if err != nil {
+		return err
+	}
+	defer release()
+	finish, ok := guard.beginCompressionFile(path, retry)
+	if !ok {
+		return nil
+	}
+	defer finish()
+	return work()
 }
 
 // StartCompression loads the desired setting and begins continuous reconciliation.
@@ -283,14 +462,18 @@ func ignoreCompressionMutations(...string) {}
 
 func (c *compressionCoordinator) enqueueFullLocked() {
 	c.mu.Lock()
+	c.markFullPendingLocked()
+	c.mu.Unlock()
+	c.startPendingLocked()
+}
+
+func (c *compressionCoordinator) markFullPendingLocked() {
 	c.pendingFull = true
 	clear(c.pendingScopes)
 	if c.debounceTimer != nil {
 		c.debounceTimer.Stop()
 		c.debounceTimer = nil
 	}
-	c.mu.Unlock()
-	c.startPendingLocked()
 }
 
 func (c *compressionCoordinator) scheduleScope(path string) {
@@ -489,6 +672,7 @@ func (c *compressionCoordinator) reconcile(ctx context.Context, work compression
 				restoreEnabledZstd(
 					ctx,
 					workRoots,
+					c,
 					c.addRestoreTotals,
 					c.progress,
 					c.markSelfChanges,
@@ -497,6 +681,7 @@ func (c *compressionCoordinator) reconcile(ctx context.Context, work compression
 				compressDisabledZstd(
 					ctx,
 					workRoots,
+					c,
 					int64(threshold)*1024*1024,
 					c.addCompressTotals,
 					c.progress,
@@ -509,6 +694,7 @@ func (c *compressionCoordinator) reconcile(ctx context.Context, work compression
 			err = applyXpress4K(
 				ctx,
 				workRoots,
+				c,
 				c.addCompressTotals,
 				c.progress,
 				&c.wofOwnership,
@@ -522,6 +708,7 @@ func (c *compressionCoordinator) reconcile(ctx context.Context, work compression
 			err = restoreAllZstd(
 				ctx,
 				workRoots,
+				c,
 				c.addRestoreTotals,
 				c.progress,
 				c.markSelfChanges,
@@ -531,6 +718,7 @@ func (c *compressionCoordinator) reconcile(ctx context.Context, work compression
 			err = restoreWOF(
 				ctx,
 				workRoots,
+				c,
 				c.addRestoreTotals,
 				c.progress,
 				&c.wofOwnership,
@@ -547,8 +735,13 @@ func (c *compressionCoordinator) reconcile(ctx context.Context, work compression
 		return
 	}
 	c.mu.Lock()
-	c.state.Status = "idle"
-	c.state.TargetEnabled = nil
+	if !target && (c.pendingFull || c.deferredRestoreLocked()) {
+		c.state.Status = "decompressing"
+		c.state.TargetEnabled = lo.ToPtr(false)
+	} else {
+		c.state.Status = "idle"
+		c.state.TargetEnabled = nil
+	}
 	c.state.CurrentFileName = ""
 	c.state.Error = ""
 	c.deriveCapabilitiesLocked()

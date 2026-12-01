@@ -36,6 +36,7 @@ var (
 func compressDisabledZstd(
 	ctx context.Context,
 	roots []string,
+	guard *compressionCoordinator,
 	threshold int64,
 	setTotals func(int, int64),
 	progress func(string, int64, bool),
@@ -49,12 +50,20 @@ func compressDisabledZstd(
 	}
 	var files []compressionFile
 	for _, folder := range folders {
-		found, err := collectZstdFiles(ctx, []string{folder}, func(path string, info fs.FileInfo) bool {
-			// Media and archives are compressed already; reading them every pass gains nothing.
-			_, compressed := xpressSkippedExtensions[strings.ToLower(filepath.Ext(path))]
-			return info.Size() >= threshold && !compressed && !isZstdArchivePath(path) &&
-				!isCompressionInProgressPath(path)
-		}, mark, onError)
+		found, err := collectZstdFiles(
+			ctx,
+			[]string{folder},
+			guard,
+			compressionRetryScope,
+			func(path string, info fs.FileInfo) bool {
+				// Media and archives are compressed already; reading them every pass gains nothing.
+				_, compressed := xpressSkippedExtensions[strings.ToLower(filepath.Ext(path))]
+				return info.Size() >= threshold && !compressed && !isZstdArchivePath(path) &&
+					!isCompressionInProgressPath(path)
+			},
+			mark,
+			onError,
+		)
 		files = append(files, found...)
 		if err != nil {
 			return err
@@ -66,34 +75,48 @@ func compressDisabledZstd(
 	setCompressionTotals(files, setTotals)
 	mark = serialZstdMarker(mark)
 	return runZstdWorkers(ctx, files, runtime.GOMAXPROCS(0), func(file compressionFile) error {
-		noGain, err := compressZstdFileIfSmaller(ctx, file.path, mark)
-		if noGain {
-			declined.add(file)
-		}
-		return err
+		return runCompressionFile(ctx, guard, file.path, compressionRetryScope, func() error {
+			noGain, err := compressZstdFileIfSmaller(ctx, file.path, mark)
+			if noGain {
+				declined.add(file)
+			}
+			return err
+		})
 	}, progress, onError)
 }
 
 func restoreAllZstd(
 	ctx context.Context,
 	roots []string,
+	guard *compressionCoordinator,
 	setTotals func(int, int64),
 	progress func(string, int64, bool),
 	mark compressionMutationMarker,
 	onError func(string, error),
 ) error {
-	return restoreZstdFiles(ctx, roots, func(string) bool { return true }, setTotals, progress, mark, onError)
+	return restoreZstdFiles(
+		ctx,
+		roots,
+		guard,
+		compressionRetryRestore,
+		func(string) bool { return true },
+		setTotals,
+		progress,
+		mark,
+		onError,
+	)
 }
 
 func restoreEnabledZstd(
 	ctx context.Context,
 	roots []string,
+	guard *compressionCoordinator,
 	setTotals func(int, int64),
 	progress func(string, int64, bool),
 	mark compressionMutationMarker,
 	onError func(string, error),
 ) error {
-	return restoreZstdFiles(ctx, roots, func(path string) bool {
+	return restoreZstdFiles(ctx, roots, guard, compressionRetryScope, func(path string) bool {
 		return !zstdPathIsDisabled(path, roots)
 	}, setTotals, progress, mark, onError)
 }
@@ -101,13 +124,15 @@ func restoreEnabledZstd(
 func restoreZstdFiles(
 	ctx context.Context,
 	roots []string,
+	guard *compressionCoordinator,
+	retry compressionRetry,
 	include func(string) bool,
 	setTotals func(int, int64),
 	progress func(string, int64, bool),
 	mark compressionMutationMarker,
 	onError func(string, error),
 ) error {
-	archives, err := collectZstdFiles(ctx, roots, func(path string, _ fs.FileInfo) bool {
+	archives, err := collectZstdFiles(ctx, roots, guard, retry, func(path string, _ fs.FileInfo) bool {
 		return isManagedZstdPath(path) && include(path)
 	}, mark, onError)
 	if err != nil {
@@ -121,7 +146,9 @@ func restoreZstdFiles(
 		archives,
 		zstdRestoreWorkerCount(archives, runtime.GOMAXPROCS(0)),
 		func(file compressionFile) error {
-			return restoreZstdFile(ctx, file.path, maxZstdRestoreSize, mark)
+			return runCompressionFile(ctx, guard, file.path, retry, func() error {
+				return restoreZstdFile(ctx, file.path, maxZstdRestoreSize, mark)
+			})
 		},
 		progress,
 		onError,
@@ -233,6 +260,8 @@ func restoreZstdFolder(
 	return restoreZstdFiles(
 		ctx,
 		[]string{folder},
+		nil,
+		compressionRetryScope,
 		func(string) bool { return true },
 		func(int, int64) {},
 		func(string, int64, bool) {},
@@ -303,14 +332,21 @@ func filesForZstd(folder string, threshold int64) ([]compressionFile, error) {
 func collectZstdFiles(
 	ctx context.Context,
 	roots []string,
+	guard *compressionCoordinator,
+	retry compressionRetry,
 	accept func(string, fs.FileInfo) bool,
 	mark compressionMutationMarker,
 	onError func(string, error),
 ) ([]compressionFile, error) {
 	return walkCompressionFiles(ctx, roots, func(path string, info fs.FileInfo) bool {
 		if !isLegacyZstdArtifact(path) {
-			return accept(path, info)
+			return accept(path, info) && !guard.deferFile(path, retry)
 		}
+		release, ok := guard.beginCompressionFile(path, retry)
+		if !ok {
+			return false
+		}
+		defer release()
 		mark(path)
 		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 			onError(path, err)
@@ -387,8 +423,10 @@ func zstdPathIsDisabled(path string, roots []string) bool {
 }
 
 func compressZstdFile(ctx context.Context, sourcePath string, mark compressionMutationMarker) error {
-	_, err := compressZstdFileIfSmaller(ctx, sourcePath, mark)
-	return err
+	return runCompressionFile(ctx, nil, sourcePath, compressionRetryScope, func() error {
+		_, err := compressZstdFileIfSmaller(ctx, sourcePath, mark)
+		return err
+	})
 }
 
 // compressZstdFileIfSmaller replaces sourcePath with its archive. It reports noGain, leaving the source as it
@@ -398,12 +436,6 @@ func compressZstdFileIfSmaller(
 	sourcePath string,
 	mark compressionMutationMarker,
 ) (noGain bool, returnErr error) {
-	release, err := diskio.Acquire(ctx, sourcePath)
-	if err != nil {
-		return false, err
-	}
-	defer release()
-
 	info, err := os.Stat(sourcePath)
 	if err != nil {
 		return false, err
@@ -470,11 +502,6 @@ func restoreZstdFile(ctx context.Context, targetPath string, limit int64, mark c
 	if !isManagedZstdPath(targetPath) {
 		return fmt.Errorf("not a managed zstd path: %s", targetPath)
 	}
-	release, err := diskio.Acquire(ctx, targetPath)
-	if err != nil {
-		return err
-	}
-	defer release()
 
 	targetInfo, err := os.Stat(targetPath)
 	if err != nil {

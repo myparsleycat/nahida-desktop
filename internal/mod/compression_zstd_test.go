@@ -369,6 +369,7 @@ func TestRestoreEnabledZstdSkipsDisabledFolders(t *testing.T) {
 	if err := restoreEnabledZstd(
 		context.Background(),
 		[]string{root},
+		nil,
 		func(int, int64) {},
 		func(string, int64, bool) {},
 		ignoreCompressionMutations,
@@ -404,6 +405,7 @@ func TestEveryNZstdFileIsTreatedAsManaged(t *testing.T) {
 	if err := restoreAllZstd(
 		context.Background(),
 		[]string{folder},
+		nil,
 		func(int, int64) {},
 		func(string, int64, bool) {},
 		ignoreCompressionMutations,
@@ -430,6 +432,7 @@ func TestOrdinaryZstdArchiveIsIgnored(t *testing.T) {
 	if err := restoreAllZstd(
 		context.Background(),
 		[]string{folder},
+		nil,
 		func(int, int64) {},
 		func(string, int64, bool) {},
 		ignoreCompressionMutations,

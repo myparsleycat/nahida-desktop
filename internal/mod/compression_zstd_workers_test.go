@@ -11,7 +11,10 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
+
+	"nahida.live/desktop/internal/platform"
 )
 
 func TestZstdWorkersFillPoolAndSerializeResults(t *testing.T) {
@@ -213,6 +216,7 @@ func TestZstdParallelRoundTripDeduplicatesRoots(t *testing.T) {
 	if err := compressDisabledZstd(
 		t.Context(),
 		roots,
+		nil,
 		1,
 		setTotals,
 		progress,
@@ -226,7 +230,7 @@ func TestZstdParallelRoundTripDeduplicatesRoots(t *testing.T) {
 		t.Fatalf("compression totals=%d processed=%d bytes=%d/%d", totals, processed, processedBytes, totalBytes)
 	}
 	processed, processedBytes = 0, 0
-	if err := restoreAllZstd(t.Context(), roots, setTotals, progress, mark, onError); err != nil {
+	if err := restoreAllZstd(t.Context(), roots, nil, setTotals, progress, mark, onError); err != nil {
 		t.Fatal(err)
 	}
 	if totals != 12 || processed != 12 || processedBytes != totalBytes {
@@ -274,6 +278,7 @@ func TestZstdRestoreNestedArchivesPreserveSerialOrder(t *testing.T) {
 	if err := restoreAllZstd(
 		t.Context(),
 		[]string{folder},
+		nil,
 		func(int, int64) {},
 		func(path string, _ int64, _ bool) { order = append(order, filepath.Base(path)) },
 		ignoreCompressionMutations,
@@ -375,7 +380,7 @@ func TestCompressDisabledZstdSkipsFilesThatDidNotShrink(t *testing.T) {
 	onError := func(path string, err error) { t.Errorf("%s: %v", path, err) }
 
 	for pass, want := range []int{1, 0} {
-		err := compressDisabledZstd(t.Context(), []string{folder}, 1, setTotals, func(string, int64, bool) {},
+		err := compressDisabledZstd(t.Context(), []string{folder}, nil, 1, setTotals, func(string, int64, bool) {},
 			ignoreCompressionMutations, declined, onError)
 		if err != nil {
 			t.Fatal(err)
@@ -387,4 +392,138 @@ func TestCompressDisabledZstdSkipsFilesThatDidNotShrink(t *testing.T) {
 	if got, err := os.ReadFile(path); err != nil || !bytes.Equal(got, noise) {
 		t.Fatalf("incompressible source changed: %v", err)
 	}
+}
+
+// A folder a tool holds keeps its files while it writes them, though its
+// disabled name puts it in every zstd pass.
+func TestCompressDisabledZstdSkipsHeldFolders(t *testing.T) {
+	root, err := platform.FinalPath(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	held := filepath.Join(root, "DISABLED Group", "DISABLED Held")
+	free := filepath.Join(root, "DISABLED Group", "Free")
+	for _, folder := range []string{held, free} {
+		if err := os.MkdirAll(folder, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(
+			filepath.Join(folder, "body.buf"),
+			bytes.Repeat([]byte("a"), 64*1024),
+			0o644,
+		); err != nil {
+			t.Fatal(err)
+		}
+	}
+	m := &Mod{compression: newCompressionCoordinator(nil)}
+	m.compression.running = true
+	link := filepath.Join(t.TempDir(), "Mods")
+	createJunction(t, root, link)
+	release, err := m.HoldCompression(t.Context(), filepath.Join(link, "DISABLED Group", "DISABLED Held"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(release)
+
+	err = compressDisabledZstd(t.Context(), []string{root}, m.compression, 1, func(int, int64) {},
+		func(string, int64, bool) {}, ignoreCompressionMutations, &compressionDeclinedFiles{},
+		func(path string, err error) { t.Errorf("%s: %v", path, err) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(held, "body.buf")); err != nil {
+		t.Fatalf("held folder compressed: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(free, "body.buf")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("free folder not compressed: %v", err)
+	}
+	release()
+	if finish, ok := m.compression.beginCompressionFile(held, compressionRetryScope); !ok {
+		t.Fatal("folder still held after release")
+	} else {
+		finish()
+	}
+	if len(m.compression.pendingScopes) != 1 {
+		t.Fatalf("pending scopes after release: %v", m.compression.pendingScopes)
+	}
+}
+
+func TestHoldCompressionWaitsForMatchingMutation(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		root, err := platform.FinalPath(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		held := filepath.Join(root, "Staging")
+		m := &Mod{compression: newCompressionCoordinator(nil)}
+		m.compression.running = true
+		path := filepath.Join(held, "body.buf")
+		finish, ok := m.compression.beginCompressionFile(path, compressionRetryScope)
+		if !ok {
+			t.Fatal("initial mutation was rejected")
+		}
+		finish = sync.OnceFunc(finish)
+		defer finish()
+
+		finishOther, ok := m.compression.beginCompressionFile(filepath.Join(root, "other.buf"), compressionRetryScope)
+		if !ok {
+			t.Fatal("unrelated mutation was rejected")
+		}
+		defer finishOther()
+
+		type holdResult struct {
+			release func()
+			err     error
+		}
+		result := make(chan holdResult, 1)
+		startHold := func(ctx context.Context) {
+			go func() {
+				release, err := m.HoldCompression(ctx, held)
+				result <- holdResult{release, err}
+			}()
+			synctest.Wait()
+		}
+
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		startHold(ctx)
+		cancel()
+		canceled := <-result
+		if canceled.release != nil || !errors.Is(canceled.err, context.Canceled) {
+			t.Fatalf("canceled hold: %+v", canceled)
+		}
+		m.compression.mu.Lock()
+		remaining := len(m.compression.holds)
+		m.compression.mu.Unlock()
+		if remaining != 0 {
+			t.Fatalf("canceled hold is still registered: %d", remaining)
+		}
+
+		startHold(t.Context())
+		select {
+		case <-result:
+			t.Fatal("hold returned before the matching mutation finished")
+		default:
+		}
+		if abort, ok := m.compression.beginCompressionFile(path, compressionRetryScope); ok {
+			abort()
+			t.Error("new mutation was admitted after hold registration")
+		}
+		finish()
+		synctest.Wait()
+		select {
+		case hold := <-result:
+			if hold.err != nil {
+				t.Fatal(hold.err)
+			}
+			hold.release()
+		default:
+			t.Fatal("hold waited for an unrelated mutation")
+		}
+		if done, ok := m.compression.beginCompressionFile(path, compressionRetryScope); ok {
+			done()
+		} else {
+			t.Fatal("mutation was rejected after hold release")
+		}
+	})
 }

@@ -12,10 +12,12 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"golang.org/x/sys/windows"
 
+	"nahida.live/desktop/internal/platform"
 	"nahida.live/desktop/internal/setting"
 )
 
@@ -74,7 +76,7 @@ func TestXpressCompressionFilesScansOnceAndCachesClusterSize(t *testing.T) {
 		return 4096, nil
 	}
 
-	files, err := xpressCompressionFiles(t.Context(), []string{root}, &compressionDeclinedFiles{})
+	files, err := xpressCompressionFiles(t.Context(), []string{root}, nil, &compressionDeclinedFiles{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,7 +105,7 @@ func TestXpressCompressionFilesSkipUnaddressableNames(t *testing.T) {
 	t.Cleanup(func() { volumeClusterSizeCall = previous })
 	volumeClusterSizeCall = func(string) (uint32, error) { return 4096, nil }
 
-	files, err := xpressCompressionFiles(t.Context(), []string{root}, &compressionDeclinedFiles{})
+	files, err := xpressCompressionFiles(t.Context(), []string{root}, nil, &compressionDeclinedFiles{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -130,7 +132,7 @@ func TestXpressCompressionFilesRuleOutWofBackedFilesFromTheListing(t *testing.T)
 		return nativeWofState(path)
 	}
 
-	files, err := xpressCompressionFiles(t.Context(), []string{root}, &compressionDeclinedFiles{})
+	files, err := xpressCompressionFiles(t.Context(), []string{root}, nil, &compressionDeclinedFiles{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -153,7 +155,7 @@ func TestApplyXpress4KSkipsWofBackedFilesBeforeTotals(t *testing.T) {
 	var mu sync.Mutex
 	var marked []string
 
-	err := applyXpress4K(t.Context(), []string{root}, func(files int, _ int64) {
+	err := applyXpress4K(t.Context(), []string{root}, nil, func(files int, _ int64) {
 		total.Store(int32(files))
 	}, func(string, int64, bool) {}, &compressionFileOwnership{}, &compressionDeclinedFiles{}, func(paths ...string) {
 		mu.Lock()
@@ -184,7 +186,7 @@ func TestApplyXpress4KRemembersNotBeneficialFilesUntilTheyChange(t *testing.T) {
 	run := func() {
 		t.Helper()
 		if err := applyXpress4K(
-			t.Context(), []string{root}, func(int, int64) {}, func(string, int64, bool) {},
+			t.Context(), []string{root}, nil, func(int, int64) {}, func(string, int64, bool) {},
 			&compressionFileOwnership{}, &declined, ignoreCompressionMutations,
 			func(_ string, err error) { t.Errorf("file error: %v", err) },
 		); err != nil {
@@ -223,12 +225,64 @@ func TestApplyXpress4KSkipsFilesOpenForWriting(t *testing.T) {
 	}
 
 	if err := applyXpress4K(
-		t.Context(), []string{root}, func(int, int64) {}, func(string, int64, bool) {},
+		t.Context(), []string{root}, nil, func(int, int64) {}, func(string, int64, bool) {},
 		&compressionFileOwnership{}, &compressionDeclinedFiles{}, ignoreCompressionMutations,
 		func(_ string, err error) { t.Errorf("file error: %v", err) },
 	); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func TestCompressionHoldWaitsForXpressHandleToClose(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		folder, err := platform.FinalPath(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		path := writeCompressionTestFileAt(t, folder, "data.buf", []byte("data"))
+		guard := newCompressionCoordinator(nil)
+		m := &Mod{compression: guard}
+		opened, closeFile := make(chan struct{}), make(chan struct{})
+		worker, held := make(chan error, 1), make(chan error, 1)
+		go func() {
+			worker <- runCompressionFile(t.Context(), guard, path, compressionRetryScope, func() error {
+				handle, err := openXpressFile(path)
+				if err != nil {
+					return err
+				}
+				close(opened)
+				<-closeFile
+				return windows.CloseHandle(handle)
+			})
+		}()
+		select {
+		case <-opened:
+		case err := <-worker:
+			t.Fatalf("open XPRESS file: %v", err)
+		}
+		go func() {
+			release, err := m.HoldCompression(t.Context(), folder)
+			if err == nil {
+				defer release()
+				err = os.Remove(path)
+			}
+			held <- err
+		}()
+		synctest.Wait()
+		select {
+		case err := <-held:
+			close(closeFile)
+			t.Fatalf("hold returned with the XPRESS handle open: %v", err)
+		default:
+		}
+		close(closeFile)
+		if err := <-worker; err != nil {
+			t.Fatal(err)
+		}
+		if err := <-held; err != nil {
+			t.Fatalf("delete after holding: %v", err)
+		}
+	})
 }
 
 // A texture whose WOF call outlives the self-change window used to raise a
@@ -334,7 +388,7 @@ func TestApplyXpress4KCallsEveryEligibleFileOnceAndContinuesAfterFailure(t *test
 	var fileErrors atomic.Int32
 	ownership := compressionFileOwnership{}
 	declined := compressionDeclinedFiles{}
-	err := applyXpress4K(context.Background(), []string{root}, func(files int, _ int64) {
+	err := applyXpress4K(context.Background(), []string{root}, nil, func(files int, _ int64) {
 		total.Store(int32(files))
 	}, func(string, int64, bool) {
 		processed.Add(1)
@@ -353,6 +407,7 @@ func TestApplyXpress4KCallsEveryEligibleFileOnceAndContinuesAfterFailure(t *test
 }
 
 func TestWofOwnershipPersistsAcrossReconciliation(t *testing.T) {
+	stubRestoreWofState(t)
 	root := t.TempDir()
 	writeCompressionTestFileAt(t, root, "payload.bin", bytes.Repeat([]byte{'x'}, 8192))
 	previousCluster := volumeClusterSizeCall
@@ -379,6 +434,7 @@ func TestWofOwnershipPersistsAcrossReconciliation(t *testing.T) {
 		if err := applyXpress4K(
 			context.Background(),
 			[]string{root},
+			nil,
 			func(int, int64) {},
 			func(string, int64, bool) {},
 			&ownership,
@@ -395,7 +451,7 @@ func TestWofOwnershipPersistsAcrossReconciliation(t *testing.T) {
 		return nil
 	}
 	if err := restoreWOF(
-		context.Background(), []string{root}, func(int, int64) {}, func(string, int64, bool) {},
+		context.Background(), []string{root}, nil, func(int, int64) {}, func(string, int64, bool) {},
 		&ownership, ignoreCompressionMutations, func(_ string, err error) { t.Error(err) },
 	); err != nil {
 		t.Fatal(err)
@@ -406,6 +462,7 @@ func TestWofOwnershipPersistsAcrossReconciliation(t *testing.T) {
 }
 
 func TestRestoreWOFInspectsEveryRegularFileAndDeletesOnlyOwnedBacking(t *testing.T) {
+	stubRestoreWofState(t)
 	root := t.TempDir()
 	paths := map[string]string{}
 	for _, name := range []string{"plain.bin", "xpress.bin", "wim.bin", "lzx.bin"} {
@@ -439,7 +496,7 @@ func TestRestoreWOFInspectsEveryRegularFileAndDeletesOnlyOwnedBacking(t *testing
 	var total, processed atomic.Int32
 	ownership := compressionFileOwnership{}
 	addTestWofOwnership(t, &ownership, paths["xpress.bin"])
-	if err := restoreWOF(context.Background(), []string{root}, func(files int, _ int64) {
+	if err := restoreWOF(context.Background(), []string{root}, nil, func(files int, _ int64) {
 		total.Store(int32(files))
 	}, func(string, int64, bool) {
 		processed.Add(1)
@@ -458,6 +515,7 @@ func TestRestoreWOFInspectsEveryRegularFileAndDeletesOnlyOwnedBacking(t *testing
 }
 
 func TestRestoreWOFContinuesAfterInspectionAndDeleteErrors(t *testing.T) {
+	stubRestoreWofState(t)
 	root := t.TempDir()
 	writeCompressionTestFileAt(t, root, "inspect-error.bin", []byte("payload"))
 	deletePath := writeCompressionTestFileAt(t, root, "delete-error.bin", []byte("payload"))
@@ -486,7 +544,7 @@ func TestRestoreWOFContinuesAfterInspectionAndDeleteErrors(t *testing.T) {
 	addTestWofOwnership(t, &ownership, deletePath, successPath)
 	deleteID := testFileIdentity(t, deletePath)
 	successID := testFileIdentity(t, successPath)
-	if err := restoreWOF(context.Background(), []string{root}, func(int, int64) {}, func(string, int64, bool) {
+	if err := restoreWOF(context.Background(), []string{root}, nil, func(int, int64) {}, func(string, int64, bool) {
 		processed.Add(1)
 	}, &ownership, ignoreCompressionMutations, func(string, error) {
 		fileErrors.Add(1)
@@ -505,6 +563,7 @@ func TestRestoreWOFContinuesAfterInspectionAndDeleteErrors(t *testing.T) {
 }
 
 func TestRestoreWOFRejectsChangedIdentity(t *testing.T) {
+	stubRestoreWofState(t)
 	root := t.TempDir()
 	keptPath := writeCompressionTestFileAt(t, root, "kept.bin", []byte("payload"))
 	replacedPath := writeCompressionTestFileAt(t, root, "replaced.bin", []byte("payload"))
@@ -541,7 +600,7 @@ func TestRestoreWOFRejectsChangedIdentity(t *testing.T) {
 	}
 	var marked []string
 	var processed, fileErrors atomic.Int32
-	if err := restoreWOF(context.Background(), []string{root}, func(int, int64) {}, func(string, int64, bool) {
+	if err := restoreWOF(context.Background(), []string{root}, nil, func(int, int64) {}, func(string, int64, bool) {
 		processed.Add(1)
 	}, &ownership, func(paths ...string) {
 		marked = append(marked, paths...)
@@ -567,6 +626,7 @@ func TestRestoreWOFRejectsChangedIdentity(t *testing.T) {
 }
 
 func TestRestoreWOFRestoresWorkInPathOrder(t *testing.T) {
+	stubRestoreWofState(t)
 	root := t.TempDir()
 	names := []string{"c-restore.bin", "a-restore.bin", "b-restore.bin"}
 	var paths []string
@@ -588,7 +648,7 @@ func TestRestoreWOFRestoresWorkInPathOrder(t *testing.T) {
 	var mu sync.Mutex
 	var order []string
 	var total atomic.Int32
-	if err := restoreWOF(context.Background(), []string{root}, func(files int, _ int64) {
+	if err := restoreWOF(context.Background(), []string{root}, nil, func(files int, _ int64) {
 		total.Store(int32(files))
 	}, func(path string, _ int64, _ bool) {
 		mu.Lock()
@@ -609,6 +669,7 @@ func TestRestoreWOFRestoresWorkInPathOrder(t *testing.T) {
 }
 
 func TestRestoreWOFSkipsScanWhenOwnershipIsEmpty(t *testing.T) {
+	stubRestoreWofState(t)
 	root := t.TempDir()
 	writeCompressionTestFileAt(t, root, "plain.bin", []byte("payload"))
 	previousState := wofStateCall
@@ -619,7 +680,7 @@ func TestRestoreWOFSkipsScanWhenOwnershipIsEmpty(t *testing.T) {
 		return true, wofProviderFile, fileProviderCompressionXpress4K, nil
 	}
 	var total atomic.Int32
-	if err := restoreWOF(context.Background(), []string{root}, func(files int, _ int64) {
+	if err := restoreWOF(context.Background(), []string{root}, nil, func(files int, _ int64) {
 		total.Store(int32(files))
 	}, func(string, int64, bool) {
 		t.Fatal("empty ownership should not report restore progress")
@@ -630,6 +691,65 @@ func TestRestoreWOFSkipsScanWhenOwnershipIsEmpty(t *testing.T) {
 	}
 	if inspected.Load() != 0 || total.Load() != 0 {
 		t.Fatalf("inspected=%d total=%d", inspected.Load(), total.Load())
+	}
+}
+
+func TestCompressionDisableDefersOnlyOwnedWofFiles(t *testing.T) {
+	for _, ownershipHeld := range []bool{false, true} {
+		name := "unowned files held"
+		if ownershipHeld {
+			name = "owned file held"
+		}
+		t.Run(name, func(t *testing.T) {
+			stubRestoreWofState(t)
+			state, remove := wofStateCall, deleteExternalBackingCall
+			t.Cleanup(func() { wofStateCall, deleteExternalBackingCall = state, remove })
+			wofStateCall = func(path string) (bool, uint32, uint32, error) {
+				return filepath.Base(path) != "plain.bin", wofProviderFile, 0, nil
+			}
+			var restored atomic.Int32
+			deleteExternalBackingCall = func(windows.Handle) error {
+				restored.Add(1)
+				return nil
+			}
+			importer := t.TempDir()
+			root := filepath.Join(importer, "Mods")
+			held := filepath.Join(root, "held")
+			if err := os.MkdirAll(held, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			writeCompressionTestFileAt(t, held, "plain.bin", []byte("plain"))
+			writeCompressionTestFileAt(t, held, "external.bin", []byte("external"))
+			ownedDir := root
+			if ownershipHeld {
+				ownedDir = held
+			}
+			owned := writeCompressionTestFileAt(t, ownedDir, "owned.bin", []byte("owned"))
+			m := NewWithOptions(Options{XXMI: compressionImporterSource{{Key: "A", ImporterFolder: importer}}})
+			t.Cleanup(func() { _ = m.ServiceShutdown() })
+			addTestWofOwnership(t, &m.compression.wofOwnership, owned)
+			release, err := m.HoldCompression(t.Context(), held)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(release)
+			m.compression.schedule()
+			waitForCompression(t, m.compression)
+			stateBefore := m.compression.snapshot()
+			if ownershipHeld {
+				if stateBefore.Status != "decompressing" || stateBefore.CanToggle || stateBefore.CanConfigure ||
+					restored.Load() != 0 {
+					t.Fatalf("state with an owned file held = %+v, restored = %d", stateBefore, restored.Load())
+				}
+			} else if stateBefore.Status != "idle" || !stateBefore.CanToggle || !stateBefore.CanConfigure {
+				t.Fatalf("state with only unowned files held = %+v", stateBefore)
+			}
+			release()
+			waitForCompression(t, m.compression)
+			if stateAfter := m.compression.snapshot(); stateAfter.Status != "idle" || restored.Load() != 1 {
+				t.Fatalf("state after release = %+v, restored = %d", stateAfter, restored.Load())
+			}
+		})
 	}
 }
 
@@ -660,6 +780,28 @@ func TestWofCompressionSucceedsWithReadOnlyHandleWhenSupported(t *testing.T) {
 	}
 	if !external || provider != wofProviderFile || algorithm != fileProviderCompressionXpress4K {
 		t.Fatalf("external=%v provider=%d algorithm=%d", external, provider, algorithm)
+	}
+	ownership := compressionFileOwnership{}
+	addTestWofOwnership(t, &ownership, path)
+	if _, owned, err := isOwnedWofRestoreFile(path, &ownership); err != nil || !owned {
+		t.Fatalf("restore probe = owned %v, %v", owned, err)
+	}
+}
+
+func stubRestoreWofState(t *testing.T) {
+	t.Helper()
+	previous := wofBackingProviderCall
+	t.Cleanup(func() { wofBackingProviderCall = previous })
+	wofBackingProviderCall = func(handle windows.Handle) (uint32, error) {
+		path, err := platform.FinalPathOfHandle(handle)
+		if err != nil {
+			return 0, err
+		}
+		external, provider, _, err := wofStateCall(path)
+		if !external {
+			provider = 0
+		}
+		return provider, err
 	}
 }
 
