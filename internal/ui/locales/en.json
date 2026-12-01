@@ -3334,6 +3334,7 @@
           "prereleases": "Include pre-releases",
           "importers": "Importers",
           "manage": "Manage",
+          "operationInProgress": "XXMI operation in progress",
           "updateAvailable": "Update available",
           "running": "Running",
           "notInstalled": "Not installed",

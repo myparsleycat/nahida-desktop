@@ -3286,6 +3286,7 @@
           "prereleases": "시험판 포함",
           "importers": "임포터",
           "manage": "관리",
+          "operationInProgress": "XXMI 작업 진행 중",
           "updateAvailable": "업데이트 있음",
           "running": "실행 중",
           "notInstalled": "설치되지 않음",

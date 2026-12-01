@@ -3286,6 +3286,7 @@
           "prereleases": "プレリリースを含める",
           "importers": "インポーター",
           "manage": "管理",
+          "operationInProgress": "XXMI の処理中",
           "updateAvailable": "更新あり",
           "running": "実行中",
           "notInstalled": "未インストール",

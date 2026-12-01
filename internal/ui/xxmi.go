@@ -832,11 +832,20 @@ func (s *Shell) xxmiSidebar() *fairy.El {
 	t := kit.T()
 	x := &s.xxmi
 	ov := x.overview.value
-	pending := installableUpdates(s.xxmiUpdates())
+	updates := s.xxmiUpdates()
 
-	navRow := func(page string, icon *fairy.El, label string, badge int) *fairy.El {
+	var manageIndicator *fairy.El
+	if len(x.busy) > 0 || x.installingUpdates() {
+		manageIndicator = fairy.Box(kit.Spinner(14).Color(t.MutedForeground)).Size(24, 20).Shrink(0).Center().
+			Role(fairy.RoleProgressBar).Label(T("page.setting.xxmi.builtin.operationInProgress"))
+	} else if pending := len(installableUpdates(updates)); pending > 0 {
+		manageIndicator = kit.Badge(itoa(pending))
+	}
+
+	navRow := func(page string, icon *fairy.El, label string, indicator *fairy.El) *fairy.El {
 		active := x.page == page
 		row := fairy.Row(icon, fairy.Text(label).FontSize(14).LineHeight(20).Grow(1).MinW(0).Ellipsis()).
+			Child(indicator).
 			Key("xxmi.nav:"+page).
 			PadXY(8, 8).
 			Gap(10).
@@ -851,9 +860,6 @@ func (s *Shell) xxmiSidebar() *fairy.El {
 			Label(label).
 			Selected(active).
 			OnClick(func() { s.openXXMIPage(page) })
-		if badge > 0 {
-			row.Child(kit.Badge(itoa(badge)))
-		}
 		if active {
 			row.Fill(t.SidebarAccent).Color(t.SidebarAccentForeground)
 		}
@@ -917,8 +923,8 @@ func (s *Shell) xxmiSidebar() *fairy.El {
 	return fairy.Col(
 		fairy.Col(
 			navRow(xxmiManagePage, fairy.Icon(xxmiLayoutDashboard).Size(16, 16).Color(t.MutedForeground),
-				T("page.setting.xxmi.builtin.manage"), len(pending)),
-			navRow(xxmiReShadePage, reshadeIcon, T("page.setting.xxmi.builtin.reshade.title"), 0),
+				T("page.setting.xxmi.builtin.manage"), manageIndicator),
+			navRow(xxmiReShadePage, reshadeIcon, T("page.setting.xxmi.builtin.reshade.title"), nil),
 		).Gap(2),
 		importers,
 	).W(256).HFull().Shrink(0).PadXY(8, 12).Gap(12).ScrollY().
