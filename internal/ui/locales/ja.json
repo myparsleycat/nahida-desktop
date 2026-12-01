@@ -552,7 +552,7 @@
         "body-shape": "体型変更を適用済み",
         "touch-profile": "タッチプロファイルを適用済み",
         "liquid-emitter": "液体噴射ポイントを適用済み",
-        "frame-interpolation": "フレーム補間を適用済み"
+        "frame-interpolation": "アニメーション補間を適用済み"
       },
       "character-sidebar": {
         "add-to-character": "{{name}}に追加",
@@ -2217,7 +2217,7 @@
         }
       },
       "frame_interp": {
-        "title": "フレーム補間",
+        "title": "アニメーション補間",
         "analyzing": "MODを解析しています",
         "load_error": "MODを解析できませんでした",
         "apply": "変換",
@@ -2244,11 +2244,11 @@
           "title": "フレーム切り替えのまま残る部分"
         },
         "generated": {
-          "description": "フレーム補間で作成したMODです。",
+          "description": "アニメーション補間で作成したMODです。",
           "source_overlap": "元のフォルダーと変換後のフォルダーが入れ子になっているため復元できません。",
           "legacy": "この変換済みModにはフォルダーの識別情報がありません。アプリからの復元と再変換はできません。",
-          "source_missing": "フレーム補間で作成したMODですが、元のMODが見つかりません。",
-          "copy": "フレーム補間で作成したMODのコピーのため、復元できません。",
+          "source_missing": "アニメーション補間で作成したMODですが、元のMODが見つかりません。",
+          "copy": "アニメーション補間で作成したMODのコピーのため、復元できません。",
           "source_label": "元の場所",
           "expected_source_label": "元のMODの推定位置",
           "restore": "元のMODを復元",
@@ -2256,7 +2256,7 @@
           "restore_description": "このMODを削除し、元のMODを有効にします。",
           "restore_confirm": "復元",
           "outdated_title": "以前のバージョンで変換したMOD",
-          "outdated": "以前のバージョンのフレーム補間で作成したMODです。再変換すると元のMODから作り直します。",
+          "outdated": "以前のバージョンのアニメーション補間で作成したMODです。再変換すると元のMODから作り直します。",
           "reconvert": "再変換",
           "reconvert_title": "このMODを再変換しますか？",
           "reconvert_description": "このMODを削除して元のMODを復元し、再度変換します。",
@@ -2275,10 +2275,10 @@
           "track": "メッシュ {{track}}/{{tracks}}"
         },
         "error": {
-          "unsupported_game": "フレーム補間はこのゲームに対応していません。",
+          "unsupported_game": "アニメーション補間はこのゲームに対応していません。",
           "no_animation": "このMODにフレームアニメーションが見つかりませんでした。",
-          "generated_mod": "このMODはすでにフレーム補間で作成されています。",
-          "not_generated": "このMODはフレーム補間で作成されたものではありません。",
+          "generated_mod": "このMODはすでにアニメーション補間で作成されています。",
+          "not_generated": "このMODはアニメーション補間で作成されたものではありません。",
           "source_missing": "元のMODが見つかりません: {{detail}}",
           "source_changed": "解析後にMODが変更されました。再解析したので、もう一度変換してください。",
           "source_compressed": "MODのファイルが圧縮されています。",

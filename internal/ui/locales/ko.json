@@ -552,7 +552,7 @@
         "body-shape": "체형 변경 적용됨",
         "touch-profile": "터치 프로필 적용됨",
         "liquid-emitter": "액체 분사 부착점 적용됨",
-        "frame-interpolation": "프레임 보간 적용됨"
+        "frame-interpolation": "애니메이션 보간 적용됨"
       },
       "character-sidebar": {
         "add-to-character": "{{name}}에 추가",
@@ -2217,7 +2217,7 @@
         }
       },
       "frame_interp": {
-        "title": "프레임 보간",
+        "title": "애니메이션 보간",
         "analyzing": "모드를 분석하는 중",
         "load_error": "모드를 분석하지 못했습니다",
         "apply": "변환",
@@ -2244,11 +2244,11 @@
           "title": "프레임 교체로 유지되는 부분"
         },
         "generated": {
-          "description": "프레임 보간으로 만든 모드입니다.",
+          "description": "애니메이션 보간으로 만든 모드입니다.",
           "source_overlap": "원본과 변환본 폴더가 서로 중첩되어 복원할 수 없습니다.",
           "legacy": "이 변환본에는 폴더 식별 정보가 없습니다. 앱에서 복원하거나 다시 변환할 수 없습니다.",
-          "source_missing": "프레임 보간으로 만든 모드이지만 원본을 찾을 수 없습니다.",
-          "copy": "프레임 보간으로 만든 모드의 사본이므로 복원할 수 없습니다.",
+          "source_missing": "애니메이션 보간으로 만든 모드이지만 원본을 찾을 수 없습니다.",
+          "copy": "애니메이션 보간으로 만든 모드의 사본이므로 복원할 수 없습니다.",
           "source_label": "원본 위치",
           "expected_source_label": "예상 원본 위치",
           "restore": "원본 복원",
@@ -2256,7 +2256,7 @@
           "restore_description": "이 모드를 삭제하고 원본을 활성화합니다.",
           "restore_confirm": "복원",
           "outdated_title": "이전 버전으로 변환한 모드",
-          "outdated": "이전 버전의 프레임 보간으로 만든 모드입니다. 다시 변환하면 원본에서 새로 만듭니다.",
+          "outdated": "이전 버전의 애니메이션 보간으로 만든 모드입니다. 다시 변환하면 원본에서 새로 만듭니다.",
           "reconvert": "다시 변환",
           "reconvert_title": "모드를 다시 변환하시겠습니까?",
           "reconvert_description": "이 모드를 삭제하고 원본을 복원한 뒤 다시 변환합니다.",
@@ -2275,10 +2275,10 @@
           "track": "메시 {{track}}/{{tracks}}"
         },
         "error": {
-          "unsupported_game": "프레임 보간은 이 게임을 지원하지 않습니다.",
+          "unsupported_game": "애니메이션 보간은 이 게임을 지원하지 않습니다.",
           "no_animation": "이 모드에서 프레임 애니메이션을 찾지 못했습니다.",
-          "generated_mod": "이미 프레임 보간으로 만든 모드입니다.",
-          "not_generated": "프레임 보간으로 만든 모드가 아닙니다.",
+          "generated_mod": "이미 애니메이션 보간으로 만든 모드입니다.",
+          "not_generated": "애니메이션 보간으로 만든 모드가 아닙니다.",
           "source_missing": "원본 모드를 찾을 수 없습니다: {{detail}}",
           "source_changed": "분석 후 모드가 바뀌었습니다. 다시 분석했으므로 다시 변환하세요.",
           "source_compressed": "모드 파일이 압축되어 있습니다.",

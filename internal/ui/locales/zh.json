@@ -552,7 +552,7 @@
         "body-shape": "已应用体型修改",
         "touch-profile": "已应用触摸配置",
         "liquid-emitter": "已应用液体喷射点",
-        "frame-interpolation": "已应用帧插值"
+        "frame-interpolation": "已应用动画插值"
       },
       "character-sidebar": {
         "add-to-character": "添加到 {{name}}",
@@ -2217,7 +2217,7 @@
         }
       },
       "frame_interp": {
-        "title": "帧插值",
+        "title": "动画插值",
         "analyzing": "正在分析模组",
         "load_error": "无法分析模组",
         "apply": "转换",
@@ -2244,11 +2244,11 @@
           "title": "保留为帧切换的部分"
         },
         "generated": {
-          "description": "此模组由帧插值创建。",
+          "description": "此模组由动画插值创建。",
           "source_overlap": "原始文件夹与转换后的文件夹互相嵌套，无法恢复。",
           "legacy": "此转换结果没有文件夹标识。无法在应用中恢复或重新转换。",
-          "source_missing": "此模组由帧插值创建，但找不到原模组。",
-          "copy": "此文件夹是帧插值所创建模组的副本，无法恢复。",
+          "source_missing": "此模组由动画插值创建，但找不到原模组。",
+          "copy": "此文件夹是动画插值所创建模组的副本，无法恢复。",
           "source_label": "原始位置",
           "expected_source_label": "原模组的预期位置",
           "restore": "恢复原模组",
@@ -2256,7 +2256,7 @@
           "restore_description": "删除此模组并启用原模组。",
           "restore_confirm": "恢复",
           "outdated_title": "由旧版本转换的模组",
-          "outdated": "此模组由旧版本的帧插值生成。重新转换会从原始模组重新生成。",
+          "outdated": "此模组由旧版本的动画插值生成。重新转换会从原始模组重新生成。",
           "reconvert": "重新转换",
           "reconvert_title": "要重新转换此模组吗？",
           "reconvert_description": "删除此模组，恢复原始模组后再次转换。",
@@ -2275,10 +2275,10 @@
           "track": "网格 {{track}}/{{tracks}}"
         },
         "error": {
-          "unsupported_game": "帧插值不支持此游戏。",
+          "unsupported_game": "动画插值不支持此游戏。",
           "no_animation": "此模组中未找到帧动画。",
-          "generated_mod": "此模组已由帧插值创建。",
-          "not_generated": "此模组不是由帧插值创建的。",
+          "generated_mod": "此模组已由动画插值创建。",
+          "not_generated": "此模组不是由动画插值创建的。",
           "source_missing": "找不到原模组：{{detail}}",
           "source_changed": "分析后模组已更改。已重新分析，请重新转换。",
           "source_compressed": "模组文件已压缩。",

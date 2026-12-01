@@ -555,7 +555,7 @@
         "body-shape": "Body shape applied",
         "touch-profile": "Touch profile applied",
         "liquid-emitter": "Liquid emitter applied",
-        "frame-interpolation": "Frame interpolation applied"
+        "frame-interpolation": "Animation interpolation applied"
       },
       "character-sidebar": {
         "add-to-character": "Add to {{name}}",
@@ -2223,7 +2223,7 @@
         }
       },
       "frame_interp": {
-        "title": "Frame interpolation",
+        "title": "Animation interpolation",
         "analyzing": "Analyzing the mod",
         "load_error": "Could not analyze the mod",
         "apply": "Convert",
@@ -2252,11 +2252,11 @@
           "title": "Parts kept as frame swaps"
         },
         "generated": {
-          "description": "This mod was created by frame interpolation.",
+          "description": "This mod was created by animation interpolation.",
           "source_overlap": "Restore is unavailable because the original and converted folders overlap.",
           "legacy": "This conversion has no recorded folder identity. Restore and reconversion are unavailable in the app.",
-          "source_missing": "This mod was created by frame interpolation, but the original was not found.",
-          "copy": "This folder is a copy of a mod created by frame interpolation and cannot be restored.",
+          "source_missing": "This mod was created by animation interpolation, but the original was not found.",
+          "copy": "This folder is a copy of a mod created by animation interpolation and cannot be restored.",
           "source_label": "Original",
           "expected_source_label": "Expected original location",
           "restore": "Restore original",
@@ -2264,7 +2264,7 @@
           "restore_description": "Deletes this mod and enables the original.",
           "restore_confirm": "Restore",
           "outdated_title": "Converted by an earlier version",
-          "outdated": "An earlier version of frame interpolation made this mod. Reconverting rebuilds it from the original.",
+          "outdated": "An earlier version of animation interpolation made this mod. Reconverting rebuilds it from the original.",
           "reconvert": "Reconvert",
           "reconvert_title": "Reconvert this mod?",
           "reconvert_description": "Deletes this mod, restores the original, and converts it again.",
@@ -2283,10 +2283,10 @@
           "track": "Mesh {{track}}/{{tracks}}"
         },
         "error": {
-          "unsupported_game": "Frame interpolation does not support this game.",
+          "unsupported_game": "Animation interpolation does not support this game.",
           "no_animation": "No frame animation was found in this mod.",
-          "generated_mod": "This mod was already created by frame interpolation.",
-          "not_generated": "This mod was not created by frame interpolation.",
+          "generated_mod": "This mod was already created by animation interpolation.",
+          "not_generated": "This mod was not created by animation interpolation.",
           "source_missing": "The original mod was not found: {{detail}}",
           "source_changed": "The mod changed after analysis. It was analyzed again; convert again.",
           "source_compressed": "The mod's files are compressed.",
