@@ -264,40 +264,52 @@ type Token struct {
 
 var tokenRE = regexp.MustCompile(`[A-Za-z_\\$][A-Za-z0-9_\\.$]*|\d+(?:\.\d+)?|\S`)
 
+var resourceNameSuffix = regexp.MustCompile(`^[A-Za-z0-9_.\\]+$`)
+
+// Tokenize splits a line into words. A resource name, namespaced or not,
+// keeps the hyphens written inside it, as in ResourceObj-2Body.0 or
+// Resource\ns\Obj-Body.0.
 func Tokenize(line string) []Token {
 	spans := tokenRE.FindAllStringIndex(line, -1)
-	out := make([]Token, 0, len(spans))
+	tokens := make([]Token, 0, len(spans))
 	for _, span := range spans {
 		if line[span[0]] == '\r' {
 			continue
 		}
-		out = append(out, Token{Text: line[span[0]:span[1]], Start: span[0], End: span[1]})
+		tokens = append(tokens, Token{Text: line[span[0]:span[1]], Start: span[0], End: span[1]})
 	}
-	return out
-}
 
-var resourceNameSuffix = regexp.MustCompile(`^[A-Za-z0-9_.]+$`)
-
-func tokenizeResourceNames(line string) []Token {
-	tokens := Tokenize(line)
 	out := tokens[:0]
 	for index := 0; index < len(tokens); index++ {
 		token := tokens[index]
-		if IsResourceToken(token.Text) || isQualifiedResource(token.Text) {
-			for index+2 < len(tokens) {
-				dash, next := tokens[index+1], tokens[index+2]
-				if dash.Text != "-" || dash.Start != token.End || dash.End != next.Start ||
-					!resourceNameSuffix.MatchString(next.Text) {
+		if IsResourceToken(token.Text) || isQualifiedResource(token.Text) || isNamespacedResource(token.Text) {
+			for index+1 < len(tokens) {
+				next := tokens[index+1]
+				if next.Start != token.End {
+					break
+				}
+				if next.Text == "-" {
+					if index+2 >= len(tokens) || tokens[index+2].Start != next.End ||
+						!resourceNameSuffix.MatchString(tokens[index+2].Text) {
+						break
+					}
+					next = tokens[index+2]
+					index++
+				} else if !resourceNameSuffix.MatchString(next.Text) {
 					break
 				}
 				token.End = next.End
-				token.Text = line[token.Start:token.End]
-				index += 2
+				index++
 			}
+			token.Text = line[token.Start:token.End]
 		}
 		out = append(out, token)
 	}
 	return out
+}
+
+func isNamespacedResource(text string) bool {
+	return len(text) > len(`resource\`) && strings.EqualFold(text[:len(`resource\`)], `resource\`)
 }
 
 // IsResourceToken reports a name of a resource of the same INI: Resource

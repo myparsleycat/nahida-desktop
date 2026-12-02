@@ -266,7 +266,7 @@ func CollectReferencesWithResourceNames(file *File) []*Reference {
 		if section != nil && IsResourceToken(section.Name) && key == "filename" {
 			continue
 		}
-		for _, token := range tokenizeResourceNames(raw) {
+		for _, token := range Tokenize(raw) {
 			name := token.Text[strings.LastIndexByte(token.Text, '\\')+1:]
 			if IsResourceToken(name) && (section == nil || !strings.EqualFold(section.Name, name)) {
 				refs = append(refs, &Reference{File: file, Section: section, Line: index, Token: token, Key: key})

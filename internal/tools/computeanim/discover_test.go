@@ -641,6 +641,30 @@ draw = 4, 0
 				}
 			},
 		},
+		{
+			name:     "another INI binding its own resource of the same name",
+			importer: "GIMI",
+			ini:      serviceModINI,
+			extra: map[string][]byte{
+				"other/other.ini": []byte(`[ResourceBodyPosition.0]
+type = Buffer
+stride = 40
+filename = other.buf
+
+[TextureOverrideOther]
+hash = 44444444
+vb0 = ResourceBodyPosition.0
+`),
+				"other/other.buf": positionRecords(0),
+			},
+			check: func(t *testing.T, p *plan) {
+				t.Helper()
+				if len(p.tracks) != 1 || len(p.kept) != 0 {
+					t.Fatalf("tracks %+v, kept %+v", p.summaries(), p.kept)
+				}
+				generateTestMod(t, p)
+			},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -869,6 +893,45 @@ func TestDiscoverReservesNaturalTrackIDs(t *testing.T) {
 		if _, err := os.Stat(filepath.Join(target, outputDir, id+".hlsl")); err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+func TestDiscoverHyphenatedResourceNames(t *testing.T) {
+	tests := []struct {
+		name, mesh, other, id, reason string
+	}{
+		{name: "hyphen", mesh: "Obj-Body", id: "ObjBody"},
+		{name: "digit after hyphen", mesh: "Obj-2Body", id: "Obj2Body"},
+		{
+			name:   "namespaced reference from another INI",
+			mesh:   "Obj-Body",
+			other:  "[TextureOverrideOther]\nhash = 33333333\nvb0 = Resource\\ns\\Obj-BodyPosition.0\n",
+			reason: ReasonExternalReference,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			files := meshFiles(tt.mesh)
+			files["mod.ini"] = []byte(strings.ReplaceAll(serviceModINI, "Body", tt.mesh))
+			if tt.other != "" {
+				files["other.ini"] = []byte(tt.other)
+			}
+			p, err := analyzeMod(t.Context(), writeTestMod(t, files), "GIMI", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if tt.reason != "" {
+				if len(p.tracks) != 0 || len(p.kept) != 1 || p.kept[0].Reason != tt.reason {
+					t.Fatalf("tracks %+v, kept %+v, want %s", p.summaries(), p.kept, tt.reason)
+				}
+				return
+			}
+			if len(p.tracks) != 1 || len(p.kept) != 0 || p.tracks[0].id != tt.id {
+				t.Fatalf("tracks %+v, kept %+v", p.summaries(), p.kept)
+			}
+			generateTestMod(t, p)
+		})
 	}
 }
 

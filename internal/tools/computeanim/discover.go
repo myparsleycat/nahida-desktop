@@ -712,7 +712,9 @@ func (t *track) checkReferences(mod *modINIs) (string, string) {
 			for _, tok := range frameswap.Tokenize(raw) {
 				lower := strings.ToLower(tok.Text)
 				for name := range names {
-					if lower == name || strings.HasSuffix(lower, `\`+strings.TrimPrefix(name, "resource")) {
+					// An INI that declares a resource of the same name binds its own.
+					if lower == name && other.Resources[name] == nil ||
+						strings.HasSuffix(lower, `\`+strings.TrimPrefix(name, "resource")) {
 						return ReasonExternalReference, fmt.Sprintf("%s line %d", other.Rel, line+1)
 					}
 				}

@@ -162,10 +162,6 @@ func newGroup(
 		File: file, Section: section, Clock: c, First: run[0].Line, Last: run[len(run)-1].End,
 		extendedNames: extendedNames,
 	}
-	tokenize := Tokenize
-	if extendedNames {
-		tokenize = tokenizeResourceNames
-	}
 	seen := make(map[int]bool)
 	for _, s := range run {
 		for index, b := range s.Branches {
@@ -179,7 +175,7 @@ func newGroup(
 			}
 			seen[frame] = true
 			g.Branches = append(g.Branches, GroupBranch{
-				Frame: frame, BodyStart: b.Line + 1, BodyEnd: end, Lines: flatten(file, b.Body, tokenize),
+				Frame: frame, BodyStart: b.Line + 1, BodyEnd: end, Lines: flatten(file, b.Body),
 			})
 		}
 	}
@@ -203,11 +199,11 @@ func framesCover(branches []GroupBranch, c *Clock) bool {
 	return true
 }
 
-func flatten(file *File, body []*Statement, tokenize func(string) []Token) []FlatLine {
+func flatten(file *File, body []*Statement) []FlatLine {
 	var out []FlatLine
 	add := func(line int, key string) {
 		text := StatementText(file.Text.Lines[line])
-		out = append(out, FlatLine{Line: line, Text: text, Key: key, Tokens: tokenize(file.Text.Lines[line])})
+		out = append(out, FlatLine{Line: line, Text: text, Key: key, Tokens: Tokenize(file.Text.Lines[line])})
 	}
 	var visit func([]*Statement)
 	visit = func(body []*Statement) {
