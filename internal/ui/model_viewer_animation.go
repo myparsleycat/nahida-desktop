@@ -217,11 +217,8 @@ func advanceAnimationFrame(
 	}
 	consumed = time.Duration(steps) * frameDuration
 	if clip.Loop {
-		if index := current + steps; index >= frameCount {
-			start := min(max(clip.LoopStart, 0), frameCount-1)
-			ended = 1 + (index-frameCount)/(frameCount-start)
-		}
-		return loopAnimationFrame(clip, current+steps), consumed, ended, false
+		frame, ended = loopAnimationFrame(clip, current, current+steps)
+		return frame, consumed, ended, false
 	}
 	frame = min(current+steps, frameCount-1)
 	if frame == frameCount-1 {
@@ -230,14 +227,42 @@ func advanceAnimationFrame(
 	return frame, consumed, 0, false
 }
 
-// loopAnimationFrame wraps a frame index past the end of a looping clip back into its loop section.
-func loopAnimationFrame(clip *modelviewer.ModelViewerAnimationClip, index int) int {
+// animationLoopBounds returns the loop section of a looping clip played from current: the frames from start up to
+// end. A clip played from within its end part, past LoopEnd, plays it out before it returns to the loop section.
+func animationLoopBounds(clip *modelviewer.ModelViewerAnimationClip, current int) (start, end int) {
 	frameCount := len(clip.Frames)
-	if index < frameCount {
-		return index
+	start, end = min(max(clip.LoopStart, 0), frameCount-1), frameCount
+	if clip.LoopEnd > start && clip.LoopEnd < frameCount && current < clip.LoopEnd {
+		end = clip.LoopEnd
 	}
-	start := min(max(clip.LoopStart, 0), frameCount-1)
-	return start + (index-start)%(frameCount-start)
+	return start, end
+}
+
+// loopAnimationFrame wraps index, reached by playing a looping clip forward from current, back into its loop
+// section, and returns how many times it wrapped.
+func loopAnimationFrame(clip *modelviewer.ModelViewerAnimationClip, current, index int) (frame, wraps int) {
+	start, end := animationLoopBounds(clip, current)
+	if index < end {
+		return index, 0
+	}
+
+	// Played from its end part, the clip returns to the loop section once and then repeats within it.
+	index, wraps = start+index-end, 1
+	if _, end = animationLoopBounds(clip, start); index >= end {
+		wraps += (index - start) / (end - start)
+		index = start + (index-start)%(end-start)
+	}
+	return index, wraps
+}
+
+// loopWrappedFrames returns how many frames in all the wraps of a looping clip played from current jumped back.
+func loopWrappedFrames(clip *modelviewer.ModelViewerAnimationClip, current, wraps int) int {
+	if wraps == 0 {
+		return 0
+	}
+	start, end := animationLoopBounds(clip, current)
+	_, loopEnd := animationLoopBounds(clip, start)
+	return end - start + (wraps-1)*(loopEnd-start)
 }
 
 // startTrack selects a clip of track and plays it from its first frame when it has more than one.
@@ -332,13 +357,14 @@ func (v *ModelViewer) nextFrame(track viewerTrack) (int, bool) {
 	if p == nil || clip == nil || len(clip.Frames) < 2 || track == trackMod && v.anim.awaitingClock {
 		return 0, false
 	}
+	if clip.Loop {
+		frame, _ := loopAnimationFrame(clip, p.frame, p.frame+1)
+		return frame, true
+	}
 	if p.frame+1 < len(clip.Frames) {
 		return p.frame + 1, true
 	}
-	if !clip.Loop {
-		return 0, false
-	}
-	return loopAnimationFrame(clip, p.frame+1), true
+	return 0, false
 }
 
 // interpolates reports whether track draws between its frames: while it plays and has a frame after the one shown.
@@ -611,8 +637,7 @@ func (v *ModelViewer) trackTick(track viewerTrack, p *viewerPlayback, clock uint
 	p.applied = p.applied.Add(consumed)
 	p.cycles += ended
 	if track == trackMod && clip.Loop && ended > 0 && v.anim.waves != nil {
-		loopStart := min(max(clip.LoopStart, 0), len(clip.Frames)-1)
-		v.applyAnimationFrame(frame, ended*(len(clip.Frames)-loopStart))
+		v.applyAnimationFrame(frame, loopWrappedFrames(clip, p.frame, ended))
 	} else if frame != p.frame {
 		v.setTrackFrame(track, frame)
 	}
@@ -693,11 +718,10 @@ func (v *ModelViewer) upcomingAnimationStates(form string) [][]modelviewer.Viewe
 	var upcoming [][]modelviewer.ViewerMeshState
 	for offset := 1; offset <= 2; offset++ {
 		index := v.anim.frame + offset
-		if index >= len(clip.Frames) {
-			if !clip.Loop {
-				break
-			}
-			index = loopAnimationFrame(clip, index)
+		if clip.Loop {
+			index, _ = loopAnimationFrame(clip, v.anim.frame, index)
+		} else if index >= len(clip.Frames) {
+			break
 		}
 		_, states := modelviewer.EvaluateViewerState(
 			v.scene.transport,

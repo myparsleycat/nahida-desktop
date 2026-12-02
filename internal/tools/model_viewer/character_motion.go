@@ -303,9 +303,12 @@ type CharacterMotionClip struct {
 	Name  string
 	Group string
 	Loop  bool
-	// LoopStart is the frame a looping clip continues from after its last frame.
+	// LoopStart is the frame a looping clip continues from at the end of its loop section: its last frame, or LoopEnd.
 	LoopStart int
-	Frames    int
+	// LoopEnd, when above LoopStart, ends the loop section: playback that reaches it returns to LoopStart, and the
+	// frames from LoopEnd on, the clip's end part, play only after a seek into them.
+	LoopEnd int
+	Frames  int
 
 	channels []motionChannel
 	morphs   []motionMorphChannel
@@ -743,11 +746,16 @@ func (m *CharacterMotion) readReference(
 func (m *CharacterMotion) readClips(doc *characterGLTF, accessor func(int, int) ([]float32, error)) error {
 	for a, animation := range doc.Animations {
 		clip := CharacterMotionClip{Name: animation.Name, Frames: 1}
-		var loopFrom *float64
+		var loopFrom, loopTo *float64
 		if a < len(doc.Extras.Clips) {
 			info := doc.Extras.Clips[a]
 			clip.Name, clip.Group, clip.Loop = info.Name, info.Group, info.Mode == "loop"
 			loopFrom = info.LoopFrom
+			for _, segment := range info.Segments {
+				if clip.Loop && segment.Part == "loop" && segment.To > segment.From {
+					loopFrom, loopTo = &segment.From, &segment.To
+				}
+			}
 		}
 		for _, channel := range animation.Channels {
 			if channel.Sampler < 0 || channel.Sampler >= len(animation.Samplers) || channel.Target.Node < 0 ||
@@ -788,6 +796,11 @@ func (m *CharacterMotion) readClips(doc *characterGLTF, accessor func(int, int) 
 		if loopFrom != nil && *loopFrom >= 0 {
 			clip.Loop = true
 			clip.LoopStart = min(int(math.Round(*loopFrom*m.FPS)), clip.Frames-1)
+		}
+		if loopTo != nil {
+			if end := int(math.Round(*loopTo * m.FPS)); end > clip.LoopStart && end < clip.Frames {
+				clip.LoopEnd = end
+			}
 		}
 		m.Clips = append(m.Clips, clip)
 	}

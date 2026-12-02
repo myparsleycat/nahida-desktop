@@ -559,7 +559,8 @@ func loadViewerMotion(
 		}
 		m.clips = append(m.clips, modelviewer.ModelViewerAnimationClip{
 			ID: strconv.Itoa(i), Label: clip.Name, FPS: motion.FPS,
-			FrameStart: 0, FrameEnd: clip.Frames - 1, Loop: clip.Loop, LoopStart: clip.LoopStart, Frames: frames,
+			FrameStart: 0, FrameEnd: clip.Frames - 1, Loop: clip.Loop, LoopStart: clip.LoopStart, LoopEnd: clip.LoopEnd,
+			Frames: frames,
 		})
 	}
 	return m, nil

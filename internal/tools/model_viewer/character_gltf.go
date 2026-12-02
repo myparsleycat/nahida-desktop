@@ -22,6 +22,12 @@ type characterGLTF struct {
 			Mode  string `json:"mode"`
 			// LoopFrom is the second a clip that plays once repeats from after its last frame.
 			LoopFrom *float64 `json:"loopFrom"`
+			// Segments split a Zenless clip into its start, loop and end parts, in seconds.
+			Segments []struct {
+				Part string  `json:"part"`
+				From float64 `json:"from"`
+				To   float64 `json:"to"`
+			} `json:"segments"`
 		} `json:"clips"`
 	} `json:"extras"`
 	Nodes []struct {

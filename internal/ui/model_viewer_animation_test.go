@@ -15,6 +15,9 @@ func TestAdvanceAnimationFrame(t *testing.T) {
 			Loop: loop, LoopStart: loopStart, Frames: make([]modelviewer.ModelViewerAnimationFrame, 10),
 		}
 	}
+	segmented := &modelviewer.ModelViewerAnimationClip{
+		Loop: true, LoopStart: 2, LoopEnd: 6, Frames: make([]modelviewer.ModelViewerAnimationFrame, 10),
+	}
 	tests := []struct {
 		name         string
 		clip         *modelviewer.ModelViewerAnimationClip
@@ -32,6 +35,12 @@ func TestAdvanceAnimationFrame(t *testing.T) {
 			wantEnded: 3},
 		{name: "a whole loop lands on the same frame", clip: clip(true, 0), current: 4, steps: 10, wantFrame: 4,
 			wantEnded: 1},
+		{name: "loop section ends before the end part", clip: segmented, current: 4, steps: 3, wantFrame: 3,
+			wantEnded: 1},
+		{name: "end part plays out before the loop section", clip: segmented, current: 7, steps: 4, wantFrame: 3,
+			wantEnded: 1},
+		{name: "end part wraps into the loop section and around it", clip: segmented, current: 7, steps: 9,
+			wantFrame: 4, wantEnded: 2},
 		{name: "once stops at the last frame", clip: clip(false, 0), current: 8, steps: 3, wantFrame: 9,
 			wantEnded: 1, wantComplete: true},
 	}
