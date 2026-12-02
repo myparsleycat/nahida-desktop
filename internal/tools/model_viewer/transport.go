@@ -259,8 +259,11 @@ type ModelViewerAnimationClip struct {
 	// LoopStart is the frame a looping clip continues from at the end of its loop section: its last frame, or LoopEnd.
 	LoopStart int `json:"loopStart,omitempty"`
 	// LoopEnd, when above LoopStart, ends the loop section: playback that reaches it returns to LoopStart.
-	LoopEnd int                         `json:"loopEnd,omitempty"`
-	Frames  []ModelViewerAnimationFrame `json:"frames"`
+	LoopEnd int `json:"loopEnd,omitempty"`
+	// LoopEntry, when inside the loop section past LoopStart, is the frame playback goes on to from the frame before
+	// LoopStart.
+	LoopEntry int                         `json:"loopEntry,omitempty"`
+	Frames    []ModelViewerAnimationFrame `json:"frames"`
 }
 
 // ModelViewerComputeSourceEncoding names the record layout the backend decoded

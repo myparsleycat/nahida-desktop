@@ -23,9 +23,21 @@ func TestCharacterMotion_StowedNodes(t *testing.T) {
 	move := func(node int, x, y, z float32) motionChannel {
 		return motionChannel{node: node, path: motionTranslation, values: []float32{x, y, z}}
 	}
+	// parted keeps the gun at x for a start part of start frames and at loop for a loop section of loop frames.
+	parted := func(start, loop int, x, away float32) motionChannel {
+		var values []float32
+		for f := range start + loop {
+			values = append(values, x, 0, 0)
+			if f >= start {
+				values[len(values)-3] = away
+			}
+		}
+		return motionChannel{node: gun, path: motionTranslation, values: values}
+	}
 	// The tail leaves its rest offset in every clip, as a joint whose rest the game's poses never use.
 	tailAway := move(tail, 0, 1, -3.5)
 	m := &CharacterMotion{
+		FPS: 60,
 		nodes: []motionNode{
 			root:   {parent: -1, rest: at(0, 0, 0)},
 			pelvis: {parent: root, rest: at(0, 1, 0)},
@@ -51,6 +63,14 @@ func TestCharacterMotion_StowedNodes(t *testing.T) {
 			}},
 			{Name: "carry", Frames: 1, channels: []motionChannel{move(gun, 2, 0, 0), tailAway}},
 			{Name: "idle", Frames: 1, channels: []motionChannel{tailAway}},
+			// The start part holds the gun in the hand for half a second, and the loop section keeps it away.
+			{Name: "draw", Loop: true, LoopStart: 30, LoopEnd: 60, Frames: 60, channels: []motionChannel{
+				parted(30, 30, 0.05, 3.5), tailAway,
+			}},
+			// A start part of two frames swings the gun away before the loop section holds it.
+			{Name: "glimpse", Loop: true, LoopStart: 2, LoopEnd: 32, Frames: 32, channels: []motionChannel{
+				parted(2, 30, 3.5, 0.05), tailAway,
+			}},
 		},
 	}
 	skin := []int{pelvis, hand, gun, barrel, hose, sword, tail, figure}
@@ -84,7 +104,7 @@ func TestCharacterMotion_StowedNodes(t *testing.T) {
 		name  string
 		clips []int
 	}{
-		{name: "all clips", clips: []int{0, 1, 2, 3}},
+		{name: "all clips", clips: []int{0, 1, 2, 3, 4, 5}},
 		// A joint half the clips put away is not one most clips move that way.
 		{name: "half the clips", clips: []int{0, 3}},
 	} {
@@ -98,15 +118,46 @@ func TestCharacterMotion_StowedNodes(t *testing.T) {
 			if err := m.markStowed(); err != nil {
 				t.Fatal(err)
 			}
-			for c, clip := range m.Clips {
+			if err := m.markPartStowed(); err != nil {
+				t.Fatal(err)
+			}
+			nodes := func(stowed []bool) []int {
 				var got []int
-				for node, hidden := range m.StowedNodes(c) {
+				for node, hidden := range stowed {
 					if hidden {
 						got = append(got, node)
 					}
 				}
-				if !slices.Equal(got, want[clip.Name]) {
+				return got
+			}
+			for c, clip := range m.Clips {
+				if got := nodes(m.StowedNodes(c)); !slices.Equal(got, want[clip.Name]) {
 					t.Errorf("clip %q stows %v, want %v", clip.Name, got, want[clip.Name])
+				}
+				switch clip.Name {
+				case "draw":
+					if got := nodes(m.StowedNodesAt(c, 29)); got != nil {
+						t.Errorf("start part of %q stows %v, want none", clip.Name, got)
+					}
+					if got, want := nodes(m.StowedNodesAt(c, 30)), []int{gun, barrel}; !slices.Equal(got, want) {
+						t.Errorf("loop section of %q stows %v, want %v", clip.Name, got, want)
+					}
+					// The gun is put away while the pose moves from the start part into the loop section.
+					if got, want := nodes(
+						m.StowedNodesBetween(c, 29, 30),
+					), []int{
+						gun,
+						barrel,
+					}; !slices.Equal(
+						got,
+						want,
+					) {
+						t.Errorf("%q between its parts stows %v, want %v", clip.Name, got, want)
+					}
+				case "glimpse":
+					if got := nodes(m.StowedNodesAt(c, 0)); got != nil {
+						t.Errorf("two-frame start part of %q stows %v, want none", clip.Name, got)
+					}
 				}
 			}
 		})

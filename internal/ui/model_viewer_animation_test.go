@@ -18,6 +18,9 @@ func TestAdvanceAnimationFrame(t *testing.T) {
 	segmented := &modelviewer.ModelViewerAnimationClip{
 		Loop: true, LoopStart: 2, LoopEnd: 6, Frames: make([]modelviewer.ModelViewerAnimationFrame, 10),
 	}
+	entered := &modelviewer.ModelViewerAnimationClip{
+		Loop: true, LoopStart: 2, LoopEnd: 6, LoopEntry: 4, Frames: make([]modelviewer.ModelViewerAnimationFrame, 10),
+	}
 	tests := []struct {
 		name         string
 		clip         *modelviewer.ModelViewerAnimationClip
@@ -41,19 +44,98 @@ func TestAdvanceAnimationFrame(t *testing.T) {
 			wantEnded: 1},
 		{name: "end part wraps into the loop section and around it", clip: segmented, current: 7, steps: 9,
 			wantFrame: 4, wantEnded: 2},
+		{name: "start part goes on at the loop entry", clip: entered, current: 1, steps: 2, wantFrame: 5},
+		{name: "start part wraps from the loop entry", clip: entered, current: 1, steps: 4, wantFrame: 3,
+			wantEnded: 1},
+		{name: "loop section wraps to its start, not its entry", clip: entered, current: 5, steps: 1, wantFrame: 2,
+			wantEnded: 1},
 		{name: "once stops at the last frame", clip: clip(false, 0), current: 8, steps: 3, wantFrame: 9,
 			wantEnded: 1, wantComplete: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			frame, _, ended, complete := advanceAnimationFrame(
+			frame, steps, _, ended, complete := advanceAnimationFrame(
 				tt.current, time.Duration(tt.steps)*time.Second, 1, tt.clip,
 			)
 			if frame != tt.wantFrame || ended != tt.wantEnded || complete != tt.wantComplete {
 				t.Errorf("got %d, %d, %v; want %d, %d, %v", frame, ended, complete, tt.wantFrame, tt.wantEnded,
 					tt.wantComplete)
 			}
+			if steps != tt.steps {
+				t.Errorf("stepped %d frames, want %d", steps, tt.steps)
+			}
 		})
+	}
+}
+
+// The frame shown last before playback goes on into the loop section is where the pose's jump there starts.
+func TestLoopEntrySource(t *testing.T) {
+	segmented := &modelviewer.ModelViewerAnimationClip{
+		Loop: true, LoopStart: 2, LoopEnd: 6, LoopEntry: 4, Frames: make([]modelviewer.ModelViewerAnimationFrame, 10),
+	}
+	tests := []struct {
+		name               string
+		current, steps     int
+		wantFrom, wantInto int
+		wantOK             bool
+	}{
+		{name: "start part into the loop entry", current: 0, steps: 3, wantFrom: 1, wantInto: 4, wantOK: true},
+		{name: "within the start part", current: 0, steps: 1},
+		{name: "within the loop section", current: 2, steps: 2},
+		{name: "loop section wraps", current: 5, steps: 1, wantFrom: 5, wantInto: 2, wantOK: true},
+		{name: "end part wraps", current: 8, steps: 2, wantFrom: 9, wantInto: 2, wantOK: true},
+		{name: "end part wraps and the loop section wraps again", current: 8, steps: 7, wantFrom: 5, wantInto: 2,
+			wantOK: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			frame, wraps := loopAnimationFrame(segmented, tt.current, tt.current+tt.steps)
+			from, into, ok := loopEntrySource(segmented, tt.current, frame, wraps)
+			if ok != tt.wantOK || ok && (from != tt.wantFrom || into != tt.wantInto) {
+				t.Errorf("got %d to %d, %v; want %d to %d, %v", from, into, ok, tt.wantFrom, tt.wantInto, tt.wantOK)
+			}
+		})
+	}
+}
+
+// A jump into the loop section that comes while the last one still eases out carries both, and each eases out over
+// the frames played since it, however the frames shown wrap.
+func TestViewerMotionSeams(t *testing.T) {
+	clip := &modelviewer.ModelViewerAnimationClip{
+		Loop: true, LoopStart: 2, LoopEnd: 20, LoopEntry: 15, FPS: 60,
+		Frames: make([]modelviewer.ModelViewerAnimationFrame, 25),
+	}
+	m := &viewerMotion{}
+	frame := 1
+	play := func(steps int) {
+		t.Helper()
+		next, wraps := loopAnimationFrame(clip, frame, frame+steps)
+		m.advanceSeams(clip, frame, next, wraps, steps)
+		frame = next
+	}
+
+	play(1)
+	play(4)
+	seams := m.seam(clip, frame, 2, 0.5)
+	if want := (modelviewer.CharacterMotionSeam{Last: 19, Entry: 2, Weight: 0.5}); seams[0] != want {
+		t.Errorf("rising seam = %+v, want %+v", seams[0], want)
+	}
+	if got := seams[1]; got.Last != 1 || got.Entry != 15 || got.Weight <= 0 || got.Weight >= 1 {
+		t.Errorf("entry seam while the next rises = %+v, want 1 to 15 still easing out", got)
+	}
+
+	play(1)
+	seams = m.seam(clip, frame, frame+1, 0)
+	if want := (modelviewer.CharacterMotionSeam{Last: 19, Entry: 2, Weight: 1}); seams[0] != want {
+		t.Errorf("wrap seam = %+v, want %+v", seams[0], want)
+	}
+	if got := seams[1]; got.Last != 1 || got.Entry != 15 || got.Weight <= 0 || got.Weight >= 1 {
+		t.Errorf("entry seam after the wrap = %+v, want 1 to 15 still easing out", got)
+	}
+
+	play(16)
+	if seams = m.seam(clip, frame, frame+1, 0); seams[0].Weight != 0 || seams[1].Weight != 0 {
+		t.Errorf("seams most of a loop later = %+v, want none", seams)
 	}
 }
 

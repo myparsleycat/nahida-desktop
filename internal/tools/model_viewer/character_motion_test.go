@@ -164,7 +164,7 @@ func TestCharacterMotionPose_EvaluateFrom(t *testing.T) {
 	evaluate := func(hold float64, clip int) [][12]float32 {
 		t.Helper()
 		out := make([][12]float32, m.NodeCount())
-		if err := pose.EvaluateFrom(hold, clip, 0, 0, 0, out); err != nil {
+		if err := pose.EvaluateFrom(hold, nil, clip, 0, 0, 0, out); err != nil {
 			t.Fatal(err)
 		}
 		return out
@@ -200,6 +200,253 @@ func TestCharacterMotionPose_EvaluateFrom(t *testing.T) {
 	pose.Hold()
 	if got := evaluate(1, 0); !near(got, halfway) {
 		t.Errorf("held mid-fade = %v, want the blend shown %v", got, halfway)
+	}
+}
+
+// A seam carries the jump between the pose its last frame moves on into and its entry frame, so a fully carried
+// entry shows that continued pose and the carry fades towards the entry's own keys.
+func TestCharacterMotionPose_EvaluateFromSeam(t *testing.T) {
+	// The rotation turns 30 degrees about X in one frame, then cuts to a quarter turn about Y; moving on would have
+	// turned it 60 degrees about X. The translation moves 1 along X, then cuts to (2.5, 1, 0).
+	x30 := []float32{float32(math.Sin(math.Pi / 12)), 0, 0, float32(math.Cos(math.Pi / 12))}
+	x60 := []float32{float32(math.Sin(math.Pi / 6)), 0, 0, float32(math.Cos(math.Pi / 6))}
+	y90 := []float32{0, float32(math.Sqrt(0.5)), 0, float32(math.Sqrt(0.5))}
+	turn := func(angle float64) []float32 {
+		return []float32{float32(math.Sin(angle / 2)), 0, 0, float32(math.Cos(angle / 2))}
+	}
+	m := &CharacterMotion{
+		nodes: []motionNode{{parent: -1, rest: motionTRS{r: [4]float64{0, 0, 0, 1}, s: [3]float64{1, 1, 1}}}},
+		Clips: []CharacterMotionClip{
+			{Name: "parts", Frames: 3, channels: []motionChannel{
+				{node: 0, path: motionRotation, values: slices.Concat([]float32{0, 0, 0, 1}, x30, y90), limit: 1},
+				{node: 0, path: motionTranslation, values: []float32{0, 0, 0, 1, 0, 0, 2.5, 1, 0}, limit: 5},
+			}},
+			{Name: "continued", Frames: 1, channels: []motionChannel{
+				{node: 0, path: motionRotation, values: x60},
+				{node: 0, path: motionTranslation, values: []float32{2, 0, 0}},
+			}},
+			// A scale that hides the node at the seam, as the hosted motions do, while it turns.
+			{Name: "props", Frames: 3, channels: []motionChannel{
+				{node: 0, path: motionScale, values: []float32{1, 1, 1, 0.001, 0.001, 0.001, 1, 1, 1}, limit: 2},
+				{node: 0, path: motionRotation, values: slices.Concat([]float32{0, 0, 0, 1}, x30, y90), limit: 1},
+			}},
+			{Name: "mirrored", Frames: 3, channels: []motionChannel{
+				{node: 0, path: motionScale, values: []float32{-1, 1, 1, -1, 1, 1, -1, 1, 1}, limit: 1},
+			}},
+			// A translation that holds still for most of the clip, then moves 1 a frame into a cut to 2.5.
+			{Name: "starting", Frames: 9, channels: []motionChannel{
+				newMotionChannel(0, motionTranslation, []float32{
+					0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 2, 0, 0, 2.5, 0, 0,
+				}),
+			}},
+			// A rotation about X that jitters for most of the clip, as baked keys do, then turns 0.1 a frame into a cut
+			// to a quarter turn about Y.
+			{Name: "turning", Frames: 9, channels: []motionChannel{
+				newMotionChannel(0, motionRotation, slices.Concat(
+					turn(0.4), turn(0.40001), turn(0.4), turn(0.40001), turn(0.4), turn(0.4), turn(0.5), turn(0.6), y90,
+				)),
+			}},
+			{Name: "turned", Frames: 1, channels: []motionChannel{{node: 0, path: motionRotation, values: turn(0.7)}}},
+			// A rotation that holds still, then flips 2 radians in one frame into the seam, past its limit.
+			{Name: "flipping", Frames: 3, channels: []motionChannel{
+				{node: 0, path: motionRotation, values: slices.Concat(turn(0), turn(2), turn(2)), limit: 0.5},
+			}},
+			{Name: "flipped", Frames: 1, channels: []motionChannel{{node: 0, path: motionRotation, values: turn(2)}}},
+			// A translation that puts the node away 4 m from its rest offset into the seam and brings it back there.
+			{Name: "parking", Frames: 3, channels: []motionChannel{
+				{node: 0, path: motionTranslation, values: []float32{0, 0, 0, 4, 0, 0, 0, 0, 0}, limit: 5},
+			}},
+		},
+	}
+	m.nodes[0].world = motionIdentity()
+	if err := m.bindSkeleton(motionIdentity()); err != nil {
+		t.Fatal(err)
+	}
+	pose := m.NewPose()
+	evaluate := func(clip, frame int, seam CharacterMotionSeam) [12]float32 {
+		t.Helper()
+		out := make([][12]float32, 1)
+		if err := pose.EvaluateFrom(0, []CharacterMotionSeam{seam}, clip, frame, frame, 0, out); err != nil {
+			t.Fatal(err)
+		}
+		return out[0]
+	}
+	near := func(got, want [12]float32) bool {
+		for i := range got {
+			if math.Abs(float64(got[i]-want[i])) > 1e-5 {
+				return false
+			}
+		}
+		return true
+	}
+
+	entry, continued := evaluate(0, 2, CharacterMotionSeam{}), evaluate(1, 0, CharacterMotionSeam{})
+	if got := evaluate(0, 2, CharacterMotionSeam{Last: 1, Entry: 2, Weight: 1}); !near(got, continued) {
+		t.Errorf("fully carried entry = %v, want the continued pose %v", got, continued)
+	}
+	if got := evaluate(0, 2, CharacterMotionSeam{Last: 1, Entry: 2, Weight: 0}); !near(got, entry) {
+		t.Errorf("uncarried entry = %v, want its own pose %v", got, entry)
+	}
+	if got := evaluate(0, 2, CharacterMotionSeam{Last: 1, Entry: 2, Weight: 0.5})[3]; math.Abs(
+		float64(got)-2.25,
+	) > 1e-5 {
+		t.Errorf("half carried entry moves X to %v, want 2.25", got)
+	}
+
+	if got, want := evaluate(2, 2, CharacterMotionSeam{Last: 1, Entry: 2, Weight: 1}), evaluate(
+		2,
+		2,
+		CharacterMotionSeam{},
+	); !near(got, want) {
+		t.Errorf("fully carried entry of a node shown there = %v, want the entry's own pose %v", got, want)
+	}
+	if got := evaluate(9, 2, CharacterMotionSeam{Last: 1, Entry: 2, Weight: 1})[3]; got != 0 {
+		t.Errorf("fully carried entry of a node brought back moves X to %v, want the entry's 0", got)
+	}
+	if got := evaluate(3, 2, CharacterMotionSeam{Last: 1, Entry: 2, Weight: 1})[0]; got != -1 {
+		t.Errorf("fully carried mirrored scale X = %v, want its -1", got)
+	}
+	if got := evaluate(4, 8, CharacterMotionSeam{Last: 7, Entry: 8, Weight: 1})[3]; math.Abs(float64(got)-3) > 1e-5 {
+		t.Errorf("fully carried entry of a channel still before it moves X to %v, want 3", got)
+	}
+	if got, want := evaluate(
+		5,
+		8,
+		CharacterMotionSeam{Last: 7, Entry: 8, Weight: 1},
+	), evaluate(
+		6,
+		0,
+		CharacterMotionSeam{},
+	); !near(
+		got,
+		want,
+	) {
+		t.Errorf("fully carried entry of a jittering rotation that turns = %v, want the turn continued %v", got, want)
+	}
+	if got, want := evaluate(
+		7,
+		2,
+		CharacterMotionSeam{Last: 1, Entry: 2, Weight: 1},
+	), evaluate(
+		8,
+		0,
+		CharacterMotionSeam{},
+	); !near(
+		got,
+		want,
+	) {
+		t.Errorf("fully carried entry after a flip = %v, want its last pose %v", got, want)
+	}
+}
+
+// Shape key weights carry a seam's jump like the pose does, within the range each key covers over the clip.
+func TestCharacterMotion_MorphWeightsSeam(t *testing.T) {
+	m := &CharacterMotion{
+		Morphs: []CharacterMotionMorph{{Mesh: "face", Targets: []string{"smile"}}},
+		Clips: []CharacterMotionClip{
+			{
+				Name:   "parts",
+				Frames: 3,
+				morphs: []motionMorphChannel{newMotionMorphChannel(0, 1, []float32{0.2, 0.6, 0.1})},
+			},
+		},
+	}
+	weights, driven := [][]float32{make([]float32, 1)}, make([]bool, 1)
+	weight := func(carry float64) float32 {
+		t.Helper()
+		seam := CharacterMotionSeam{Last: 1, Entry: 2, Weight: carry}
+		if err := m.MorphWeights(0, 2, 2, 0, []CharacterMotionSeam{seam}, weights, driven); err != nil {
+			t.Fatal(err)
+		}
+		return weights[0][0]
+	}
+
+	if got := weight(0); got != 0.1 {
+		t.Errorf("uncarried entry weight = %v, want its own 0.1", got)
+	}
+	// Moving on from 0.6 at the speed it rose would reach 1.0, past the 0.6 the clip ever shows.
+	if got := weight(1); math.Abs(float64(got)-0.6) > 1e-6 {
+		t.Errorf("fully carried entry weight = %v, want the clip's highest 0.6", got)
+	}
+	if got := weight(0.5); math.Abs(float64(got)-0.55) > 1e-6 {
+		t.Errorf("half carried entry weight = %v, want 0.55", got)
+	}
+}
+
+// The loop section is fitted to frames that repeat in pose and direction with the start part's cut outside it, and a
+// start part that cuts into the middle of the cycle goes on at the loop frame that follows its last two poses.
+func TestCharacterMotion_FitLoopSections(t *testing.T) {
+	cycle := func(phases ...int) []float32 {
+		xs := make([]float32, len(phases))
+		for i, k := range phases {
+			xs[i] = float32(math.Sin(2 * math.Pi * float64(k) / 12))
+		}
+		return xs
+	}
+	loop := cycle(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11)
+	// A cycle that moves three frames fast, a step past four times its median squared step, and the rest slowly.
+	burst := []float32{0, -1.0 / 6, 1.0 / 3, 5.0 / 6, 4.0 / 3, 7.0 / 6, 1, 5.0 / 6, 2.0 / 3, 0.5, 1.0 / 3, 1.0 / 6}
+	tests := []struct {
+		name                       string
+		xs                         []float32
+		loopStart, loopEnd         int
+		wantStart, wantEnd, wantIn int
+	}{
+		{
+			name:      "repeated first key and a start part cutting in mid-cycle",
+			xs:        slices.Concat(cycle(6, 7, 8, 9), loop, cycle(0), []float32{3, 3}),
+			loopStart: 4, loopEnd: 17, wantStart: 4, wantEnd: 16, wantIn: 14,
+		},
+		{
+			name:      "segment time a frame after the start part's cut",
+			xs:        slices.Concat(cycle(6, 7, 8, 9), loop, cycle(0), []float32{3, 3}),
+			loopStart: 5, loopEnd: 17, wantStart: 4, wantEnd: 16, wantIn: 14,
+		},
+		{
+			name:      "end part cutting in right after the loop",
+			xs:        slices.Concat(cycle(8, 9, 10, 11), loop, []float32{3, 3, 3}),
+			loopStart: 4, loopEnd: 16, wantStart: 4, wantEnd: 16, wantIn: 4,
+		},
+		{
+			name: "end part swinging back through the loop's first pose",
+			xs: []float32{
+				0, 0, 0, 0, 0, 0.3, 0.6, 0.8, 0.9, 0.8, 0.6, 0.3, 0, -0.2, -0.3, -0.2, 0.6, 0.3, 0,
+			},
+			loopStart: 4, loopEnd: 17, wantStart: 4, wantEnd: 16, wantIn: 4,
+		},
+		{
+			name:      "fast but continuous steps right after the loop start",
+			xs:        slices.Concat(burst[8:], burst, burst[:4]),
+			loopStart: 4, loopEnd: 16, wantStart: 4, wantEnd: 16, wantIn: 4,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m := mirroredTestMotion(t)
+			values := make([]float32, 0, len(tt.xs)*3)
+			for _, x := range tt.xs {
+				values = append(values, x, 0, 0)
+			}
+			m.Clips = []CharacterMotionClip{
+				{
+					Name:      "walk",
+					Loop:      true,
+					LoopStart: tt.loopStart,
+					LoopEnd:   tt.loopEnd,
+					LoopEntry: tt.loopStart,
+					Frames:    len(tt.xs),
+					channels:  []motionChannel{{node: 1, path: motionTranslation, values: values}},
+				},
+			}
+			if err := m.fitLoopSections(); err != nil {
+				t.Fatal(err)
+			}
+			if clip := m.Clips[0]; clip.LoopStart != tt.wantStart || clip.LoopEnd != tt.wantEnd ||
+				clip.LoopEntry != tt.wantIn {
+				t.Errorf("loop section %d-%d entered at %d, want %d-%d entered at %d", clip.LoopStart,
+					clip.LoopEnd, clip.LoopEntry, tt.wantStart, tt.wantEnd, tt.wantIn)
+			}
+		})
 	}
 }
 

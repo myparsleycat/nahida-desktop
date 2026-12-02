@@ -265,7 +265,8 @@ func (o *viewerOriginal) readMotionMorphs(m *viewerMotion) {
 		return
 	}
 	o.morph.at, o.morph.valid = at, true
-	if err := m.motion.MorphWeights(at.clip, at.frame, at.next, at.t, o.morph.weights, o.morph.driven); err != nil {
+	err := m.motion.MorphWeights(at.clip, at.frame, at.next, at.t, at.seams[:], o.morph.weights, o.morph.driven)
+	if err != nil {
 		clear(o.morph.driven)
 	}
 }

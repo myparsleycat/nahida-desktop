@@ -23,6 +23,11 @@ const (
 	motionStowClearance = 2.0
 	// motionStowShare is the largest share of the skin joints the subtree of a joint put away may hold.
 	motionStowShare = 0.125
+	// motionStowPartSeconds is how long a part of a clip must last for the joints it puts away to be put away in it
+	// alone, so a prop that only passes far from its rest offset is not hidden for a few frames. Of the hosted ZZMI
+	// motions, only Burnice's Walk puts joints away in some of its parts: its loop section of 70 frames and its end
+	// part of 181.
+	motionStowPartSeconds = 0.5
 )
 
 // StowedNodes reports, by node, which nodes clip puts out of sight, or returns nil when it puts none away. A clip
@@ -36,9 +41,138 @@ func (m *CharacterMotion) StowedNodes(clip int) []bool {
 	return m.Clips[clip].stowed
 }
 
+// StowedNodesAt is StowedNodes for the part of clip that frame lies in: a clip that puts a joint away in its loop
+// section only, after its start part holds it, puts it away there.
+func (m *CharacterMotion) StowedNodesAt(clip, frame int) []bool {
+	if clip < 0 || clip >= len(m.Clips) {
+		return nil
+	}
+	c := &m.Clips[clip]
+	part := 1
+	switch {
+	case frame < c.LoopStart:
+		part = 0
+	case c.LoopEnd > c.LoopStart && frame >= c.LoopEnd:
+		part = 2
+	}
+	if stowed := c.partStowed[part]; stowed != nil {
+		return stowed
+	}
+	return c.stowed
+}
+
+// StowedNodesBetween is StowedNodesAt for a pose drawn between frame and next of clip: a node that either frame's
+// part puts away is hidden while the pose moves between them.
+func (m *CharacterMotion) StowedNodesBetween(clip, frame, next int) []bool {
+	return UnionStowed(m.StowedNodesAt(clip, frame), m.StowedNodesAt(clip, next))
+}
+
+// UnionStowed marks the nodes a or b marks; it returns a or b itself when the other marks none or the same.
+func UnionStowed(a, b []bool) []bool {
+	if a == nil {
+		return b
+	}
+	if b == nil || slices.Equal(a, b) {
+		return a
+	}
+	out := make([]bool, max(len(a), len(b)))
+	for i := range out {
+		out[i] = i < len(a) && a[i] || i < len(b) && b[i]
+	}
+	return out
+}
+
 // markStowed records the nodes each clip puts out of sight (see StowedNodes).
 func (m *CharacterMotion) markStowed() error {
-	inSkin := make([]bool, len(m.nodes))
+	inSkin, eligible := m.stowable()
+	pose := m.NewPose()
+	put := make([][]bool, len(m.Clips))
+	counts := make([]int, len(m.nodes))
+	for c := range m.Clips {
+		var err error
+		if put[c], err = m.stowedJoints(pose, c, 0, m.Clips[c].Frames, inSkin, eligible); err != nil {
+			return fmt.Errorf("clip %s: %w", m.Clips[c].Name, err)
+		}
+		for node, ok := range put[c] {
+			if ok {
+				counts[node]++
+			}
+		}
+	}
+
+	// Joints most clips move this way stay shown.
+	m.stowKept = make([]bool, len(m.nodes))
+	for node, count := range counts {
+		m.stowKept[node] = count*2 > len(m.Clips)
+	}
+	for c, marked := range put {
+		if stowed := m.stowedBelow(marked); stowed != nil {
+			m.Clips[c].stowed = stowed
+		}
+	}
+	return nil
+}
+
+// markPartStowed records the nodes each part of a clip with a start part or an end part puts out of sight beyond
+// those the whole clip does (see StowedNodesAt).
+func (m *CharacterMotion) markPartStowed() error {
+	inSkin, eligible := m.stowable()
+	pose := m.NewPose()
+	fps := m.FPS
+	if !(fps > 0) {
+		fps = 60
+	}
+	shortest := int(math.Ceil(motionStowPartSeconds * fps))
+	for c := range m.Clips {
+		clip := &m.Clips[c]
+		clip.partStowed = [3][]bool{}
+		if !clip.Loop || clip.LoopStart <= 0 && (clip.LoopEnd <= clip.LoopStart || clip.LoopEnd >= clip.Frames) {
+			continue
+		}
+		end := clip.Frames
+		if clip.LoopEnd > clip.LoopStart {
+			end = min(clip.LoopEnd, clip.Frames)
+		}
+		for part, span := range [3][2]int{{0, clip.LoopStart}, {clip.LoopStart, end}, {end, clip.Frames}} {
+			if span[1]-span[0] < shortest {
+				continue
+			}
+			marked, err := m.stowedJoints(pose, c, span[0], span[1], inSkin, eligible)
+			if err != nil {
+				return fmt.Errorf("clip %s: %w", clip.Name, err)
+			}
+			stowed := m.stowedBelow(marked)
+			if stowed == nil {
+				continue
+			}
+			for node, ok := range clip.stowed {
+				stowed[node] = stowed[node] || ok
+			}
+			if !slices.Equal(stowed, clip.stowed) {
+				clip.partStowed[part] = stowed
+			}
+		}
+	}
+	return nil
+}
+
+// stowedBelow returns the nodes at or below a joint marked that most clips do not put away (see stowKept), or nil
+// for none.
+func (m *CharacterMotion) stowedBelow(marked []bool) []bool {
+	if marked == nil {
+		return nil
+	}
+	stowed := m.belowAny(func(node int) bool { return marked[node] && !m.stowKept[node] })
+	if !slices.Contains(stowed, true) {
+		return nil
+	}
+	return stowed
+}
+
+// stowable returns the skin joints, and which of them may be put away: those whose subtree holds at most
+// motionStowShare of the skin joints.
+func (m *CharacterMotion) stowable() (inSkin []bool, eligible func(node int) bool) {
+	inSkin = make([]bool, len(m.nodes))
 	joints := 0
 	for _, skin := range m.skins {
 		for _, node := range skin {
@@ -59,40 +193,15 @@ func (m *CharacterMotion) markStowed() error {
 		}
 	}
 
-	eligible := func(node int) bool { return float64(carried[node]) <= motionStowShare*float64(joints) }
-	pose := m.NewPose()
-	put := make([][]bool, len(m.Clips))
-	counts := make([]int, len(m.nodes))
-	for c := range m.Clips {
-		var err error
-		if put[c], err = m.stowedJoints(pose, c, inSkin, eligible); err != nil {
-			return fmt.Errorf("clip %s: %w", m.Clips[c].Name, err)
-		}
-		for node, ok := range put[c] {
-			if ok {
-				counts[node]++
-			}
-		}
-	}
-
-	for c, marked := range put {
-		if marked == nil {
-			continue
-		}
-		// Joints most clips move this way stay shown.
-		stowed := m.belowAny(func(node int) bool { return marked[node] && counts[node]*2 <= len(m.Clips) })
-		if slices.Contains(stowed, true) {
-			m.Clips[c].stowed = stowed
-		}
-	}
-	return nil
+	return inSkin, func(node int) bool { return float64(carried[node]) <= motionStowShare*float64(joints) }
 }
 
-// stowedJoints returns, by node, the skin joints clip puts away, those eligible accepts, or nil for none. pose
-// evaluates the clip's frames when a joint put away by its translation needs its clearance checked.
+// stowedJoints returns, by node, the skin joints clip puts away over its frames from from up to to, those eligible
+// accepts, or nil for none. pose evaluates those frames when a joint put away by its translation needs its clearance
+// checked.
 func (m *CharacterMotion) stowedJoints(
 	pose *CharacterMotionPose,
-	clip int,
+	clip, from, to int,
 	inSkin []bool,
 	eligible func(node int) bool,
 ) ([]bool, error) {
@@ -105,9 +214,9 @@ func (m *CharacterMotion) stowedJoints(
 			continue
 		}
 		switch {
-		case channel.path == motionScale && motionScaleStowed(channel.values):
+		case channel.path == motionScale && motionScaleStowed(channel.keys(from, to)):
 			put[node], translated[node] = true, false
-		case channel.path == motionTranslation && !put[node] && m.translationStowed(node, channel.values):
+		case channel.path == motionTranslation && !put[node] && m.translationStowed(node, channel.keys(from, to)):
 			put[node], translated[node] = true, true
 		}
 	}
@@ -131,7 +240,7 @@ func (m *CharacterMotion) stowedJoints(
 				body = append(body, node)
 			}
 		}
-		for frame := range m.Clips[clip].Frames {
+		for frame := from; frame < to; frame++ {
 			if err := pose.Evaluate(clip, frame, bones); err != nil {
 				return nil, err
 			}
@@ -154,33 +263,64 @@ func (m *CharacterMotion) stowedJoints(
 // translationStowed reports whether a translation channel of node keeps the node at least motionStowDistance from
 // its rest offset on every frame, measured in mod space.
 func (m *CharacterMotion) translationStowed(node int, values []float32) bool {
-	toMod := m.toMod
-	if parent := m.nodes[node].parent; parent >= 0 {
-		toMod = toMod.mul(m.nodes[parent].world)
-	}
-	limit := m.fromMetres(motionStowDistance)
-	rest := m.nodes[node].rest.t
 	for i := 0; i+3 <= len(values); i += 3 {
-		d := [3]float64{float64(values[i]) - rest[0], float64(values[i+1]) - rest[1], float64(values[i+2]) - rest[2]}
-		var moved [3]float64
-		for row := range 3 {
-			moved[row] = toMod[row*4]*d[0] + toMod[row*4+1]*d[1] + toMod[row*4+2]*d[2]
-		}
-		if !(math.Sqrt(moved[0]*moved[0]+moved[1]*moved[1]+moved[2]*moved[2]) >= limit) {
+		if !m.translationKeyStowed(node, values[i:i+3]) {
 			return false
 		}
 	}
 	return len(values) >= 3
 }
 
+// translationKeyStowed reports whether the translation key puts node at least motionStowDistance from its rest
+// offset, measured in mod space.
+func (m *CharacterMotion) translationKeyStowed(node int, key []float32) bool {
+	rest := m.nodes[node].rest.t
+	d := [3]float64{float64(key[0]) - rest[0], float64(key[1]) - rest[1], float64(key[2]) - rest[2]}
+	return m.translationLength(node, d) >= m.fromMetres(motionStowDistance)
+}
+
+// translationOffset returns how far node moves in mod space, at its parent's rest pose, between translation keys
+// from and to.
+func (m *CharacterMotion) translationOffset(node int, from, to []float32) float64 {
+	d := [3]float64{
+		float64(to[0]) - float64(from[0]),
+		float64(to[1]) - float64(from[1]),
+		float64(to[2]) - float64(from[2]),
+	}
+	return m.translationLength(node, d)
+}
+
+// translationLength returns the mod-space length of the change d in node's translation, at its parent's rest pose,
+// or 0 when it is not a number.
+func (m *CharacterMotion) translationLength(node int, d [3]float64) float64 {
+	toMod := m.toMod
+	if parent := m.nodes[node].parent; parent >= 0 {
+		toMod = toMod.mul(m.nodes[parent].world)
+	}
+	var moved [3]float64
+	for row := range 3 {
+		moved[row] = toMod[row*4]*d[0] + toMod[row*4+1]*d[1] + toMod[row*4+2]*d[2]
+	}
+	length := math.Sqrt(moved[0]*moved[0] + moved[1]*moved[1] + moved[2]*moved[2])
+	if math.IsNaN(length) {
+		return 0
+	}
+	return length
+}
+
 // motionScaleStowed reports whether a scale channel keeps some axis at motionStowScale or more on every frame.
 func motionScaleStowed(values []float32) bool {
 	for i := 0; i+3 <= len(values); i += 3 {
-		if !(max(values[i], values[i+1], values[i+2]) >= motionStowScale) {
+		if !motionScaleKeyStowed(values[i : i+3]) {
 			return false
 		}
 	}
 	return len(values) >= 3
+}
+
+// motionScaleKeyStowed reports whether the scale key has some axis at motionStowScale or more.
+func motionScaleKeyStowed(key []float32) bool {
+	return max(key[0], key[1], key[2]) >= motionStowScale
 }
 
 // nearestBody returns the distance, in mod units, from node to the nearest node of body, by world matrices.

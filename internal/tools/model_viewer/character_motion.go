@@ -296,6 +296,8 @@ type CharacterMotion struct {
 	refs []motionReference
 	// skins lists the joint nodes of each skin in palette order.
 	skins [][]int
+	// stowKept marks the joints most clips put away, which no clip or part of one puts away.
+	stowKept []bool
 }
 
 // CharacterMotionClip is a clip sampled at its motion's FPS.
@@ -308,12 +310,16 @@ type CharacterMotionClip struct {
 	// LoopEnd, when above LoopStart, ends the loop section: playback that reaches it returns to LoopStart, and the
 	// frames from LoopEnd on, the clip's end part, play only after a seek into them.
 	LoopEnd int
-	Frames  int
+	// LoopEntry is the frame of the loop section the start part continues into, from LoopStart up to LoopEnd.
+	LoopEntry int
+	Frames    int
 
 	channels []motionChannel
 	morphs   []motionMorphChannel
-	// stowed marks, by node, the nodes the clip puts out of sight, or is nil when it puts none away.
-	stowed []bool
+	// stowed marks, by node, the nodes the clip puts out of sight, or is nil when it puts none away. partStowed holds
+	// the same for the clip's start part, loop section and end part, each nil when it puts away no more than stowed.
+	stowed     []bool
+	partStowed [3][]bool
 }
 
 // CharacterMotionMorph names a mesh whose shape keys a motion drives, and those keys in the order the clips give
@@ -323,12 +329,50 @@ type CharacterMotionMorph struct {
 	Targets []string
 }
 
-// motionMorphChannel holds the weights of every key of Morphs[morph] per frame, or for a single frame, and how far
-// each key moves over the frames.
+// motionMorphChannel holds the weights of every key of Morphs[morph] per frame, or for a single frame, the lowest
+// weight of each key and how far it moves over the frames, and the largest step between two frames that a seam
+// carries on past it (see motionCarryStep).
 type motionMorphChannel struct {
 	morph  int
 	values []float32
+	low    []float32
 	ranges []float32
+	limit  float32
+}
+
+func newMotionMorphChannel(morph, count int, values []float32) motionMorphChannel {
+	low, high := slices.Clone(values[:count]), slices.Clone(values[:count])
+	for frame := count; frame < len(values); frame += count {
+		for k, w := range values[frame : frame+count] {
+			low[k], high[k] = min(low[k], w), max(high[k], w)
+		}
+	}
+	for k := range high {
+		high[k] -= low[k]
+	}
+	c := motionMorphChannel{morph: morph, values: values, low: low, ranges: high}
+	if frames := len(values) / count; frames > 1 {
+		steps := make([]float32, frames-1)
+		for f := range steps {
+			steps[f] = motionWeightStep(c.weights(f, count), c.weights(f+1, count))
+		}
+		c.limit = motionCarryStep * motionMovingMedian(steps)
+	}
+	return c
+}
+
+// weights returns the weights of the channel's count keys at frame, clamped to its frames.
+func (c motionMorphChannel) weights(frame, count int) []float32 {
+	return c.values[min(max(frame, 0), len(c.values)/count-1)*count:][:count]
+}
+
+// motionWeightStep is the largest change of any key from weights a to weights b.
+func motionWeightStep(a, b []float32) float32 {
+	var step float32
+	for k := range a {
+		step = max(step, abs32(b[k]-a[k]))
+	}
+	return step
 }
 
 type motionNode struct {
@@ -349,11 +393,89 @@ const (
 	motionScale
 )
 
-// motionChannel holds one record per frame, or a single record for a value the clip holds still.
+// motionChannel holds one record per frame, or a single record for a value the clip holds still. limit is the
+// largest step between two frames that a seam carries on past it (see motionCarryStep).
 type motionChannel struct {
 	node   int
 	path   int
 	values []float32
+	limit  float64
+}
+
+// motionCarryStep is how many times both its median step between the frames it moves and the step before it a
+// channel's step into a seam must be for the carry to hold its last pose rather than carry that motion on past the
+// seam: a prop or helper jumping. A step only past the median is a channel that mostly holds still and moves there.
+const motionCarryStep = 8.0
+
+// motionHidden is the scale below which a clip hides a node: the hosted motions hide nodes at a scale of 0 or 0.001.
+const motionHidden = 0.01
+
+func newMotionChannel(node, path int, values []float32) motionChannel {
+	c := motionChannel{node: node, path: path, values: values}
+	if frames := c.frames(); frames > 1 {
+		steps := make([]float64, frames-1)
+		for f := range steps {
+			steps[f] = motionKeyStep(path, c.key(f), c.key(f+1))
+		}
+		c.limit = motionCarryStep * motionMovingMedian(steps)
+	}
+	return c
+}
+
+// motionMovingMedian returns the median of the steps above zero, the frames a channel moves between, or 0 when it
+// never moves. It sorts steps.
+func motionMovingMedian[T float32 | float64](steps []T) T {
+	steps = slices.DeleteFunc(steps, func(step T) bool { return step <= 0 || math.IsNaN(float64(step)) })
+	if len(steps) == 0 {
+		return 0
+	}
+	slices.Sort(steps)
+	return steps[len(steps)/2]
+}
+
+func (c motionChannel) components() int {
+	if c.path == motionRotation {
+		return 4
+	}
+	return 3
+}
+
+func (c motionChannel) frames() int { return len(c.values) / c.components() }
+
+// keys returns the channel's values from frame from up to frame to, clamped to its keys and holding at least one.
+func (c motionChannel) keys(from, to int) []float32 {
+	frames, components := c.frames(), c.components()
+	from = min(max(from, 0), frames-1)
+	to = min(max(to, from+1), frames)
+	return c.values[from*components : to*components]
+}
+
+// key returns the channel's value at frame, clamped to its keys.
+func (c motionChannel) key(frame int) []float32 {
+	components := c.components()
+	return c.values[min(max(frame, 0), c.frames()-1)*components:][:components]
+}
+
+// motionKeyStep is how far a channel of path moves from key a to key b: the distance for a translation or scale,
+// the angle in radians for a rotation.
+func motionKeyStep(path int, a, b []float32) float64 {
+	if path == motionRotation {
+		qa, okA := normalizeMotionQuaternion(a)
+		qb, okB := normalizeMotionQuaternion(b)
+		if !okA || !okB {
+			return 0
+		}
+		// The vector part of the rotation between equal keys cancels to exactly 0, where acos of their dot product
+		// does not.
+		d := mulMotionQuaternion(conjugateMotionQuaternion(qa), qb)
+		return 2 * math.Atan2(math.Sqrt(d[0]*d[0]+d[1]*d[1]+d[2]*d[2]), math.Abs(d[3]))
+	}
+	var sum float64
+	for i := range 3 {
+		d := float64(b[i]) - float64(a[i])
+		sum += d * d
+	}
+	return math.Sqrt(sum)
 }
 
 // motionReference is a vertex of the source model in mod space with its skin and its four bone nodes and weights.
@@ -505,6 +627,12 @@ func parseCharacterMotion(compressed []byte, game string) (*CharacterMotion, err
 		return nil, err
 	}
 	if err := motion.markStowed(); err != nil {
+		return nil, err
+	}
+	if err := motion.fitLoopSections(); err != nil {
+		return nil, err
+	}
+	if err := motion.markPartStowed(); err != nil {
 		return nil, err
 	}
 	return motion, nil
@@ -791,7 +919,7 @@ func (m *CharacterMotion) readClips(doc *characterGLTF, accessor func(int, int) 
 				continue
 			}
 			clip.Frames = max(clip.Frames, len(values)/components)
-			clip.channels = append(clip.channels, motionChannel{node: channel.Target.Node, path: path, values: values})
+			clip.channels = append(clip.channels, newMotionChannel(channel.Target.Node, path, values))
 		}
 		if loopFrom != nil && *loopFrom >= 0 {
 			clip.Loop = true
@@ -802,6 +930,7 @@ func (m *CharacterMotion) readClips(doc *characterGLTF, accessor func(int, int) 
 				clip.LoopEnd = end
 			}
 		}
+		clip.LoopEntry = clip.LoopStart
 		m.Clips = append(m.Clips, clip)
 	}
 	return nil
@@ -836,16 +965,7 @@ func (m *CharacterMotion) readMorphChannel(
 	if len(values) == 0 {
 		return motionMorphChannel{}, nil
 	}
-	low, high := slices.Clone(values[:count]), slices.Clone(values[:count])
-	for frame := count; frame < len(values); frame += count {
-		for k, w := range values[frame : frame+count] {
-			low[k], high[k] = min(low[k], w), max(high[k], w)
-		}
-	}
-	for k := range high {
-		high[k] -= low[k]
-	}
-	return motionMorphChannel{morph: index, values: values, ranges: high}, nil
+	return newMotionMorphChannel(index, count, values), nil
 }
 
 // MorphRange is how far the clip moves key of Morphs[morph] over its frames, or 0 when it does not drive it.
@@ -862,9 +982,16 @@ func (m *CharacterMotion) MorphRange(clip, morph, key int) float32 {
 }
 
 // MorphWeights writes into weights[i], for each of Morphs the clip drives, the weights of its keys a fraction t of
-// the way from frame to next, and reports in driven which morphs the clip drives. Both slices are indexed like
-// Morphs, and weights[i] must hold one value per key.
-func (m *CharacterMotion) MorphWeights(clip, frame, next int, t float64, weights [][]float32, driven []bool) error {
+// the way from frame to next, carrying the jumps at seams as EvaluateFrom does within each key's range over the
+// clip, and reports in driven which morphs the clip drives. Both slices are indexed like Morphs, and weights[i] must
+// hold one value per key.
+func (m *CharacterMotion) MorphWeights(
+	clip, frame, next int,
+	t float64,
+	seams []CharacterMotionSeam,
+	weights [][]float32,
+	driven []bool,
+) error {
 	if clip < 0 || clip >= len(m.Clips) {
 		return fmt.Errorf("clip %d does not exist", clip)
 	}
@@ -882,11 +1009,31 @@ func (m *CharacterMotion) MorphWeights(clip, frame, next int, t float64, weights
 		if len(out) != count {
 			return errors.New("morph output does not match the motion")
 		}
-		last := len(channel.values)/count - 1
-		from := channel.values[min(max(frame, 0), last)*count:][:count]
-		to := channel.values[min(max(next, 0), last)*count:][:count]
+		from, to := channel.weights(frame, count), channel.weights(next, count)
 		for k := range out {
 			out[k] = from[k] + (to[k]-from[k])*float32(t)
+		}
+		carried := false
+		for _, seam := range seams {
+			carry := float32(min(max(seam.Weight, 0), 1))
+			if carry <= 0 || math.IsNaN(float64(carry)) {
+				continue
+			}
+			before := channel.weights(seam.Last-1, count)
+			last, entry := channel.weights(seam.Last, count), channel.weights(seam.Entry, count)
+			if step := motionWeightStep(before, last); step > channel.limit &&
+				step > motionCarryStep*motionWeightStep(channel.weights(seam.Last-2, count), before) {
+				before = last
+			}
+			for k := range out {
+				out[k] += (2*last[k] - before[k] - entry[k]) * carry
+			}
+			carried = true
+		}
+		if carried {
+			for k := range out {
+				out[k] = min(max(out[k], channel.low[k]), channel.low[k]+channel.ranges[k])
+			}
 		}
 		driven[channel.morph] = true
 	}
@@ -901,12 +1048,17 @@ type CharacterMotionPose struct {
 	// held is the local pose Hold kept, and evaluated reports that local holds an evaluated pose.
 	held      []motionTRS
 	evaluated bool
+	// uncarried is the local pose before seams are carried, and popped marks the nodes that show a seam's jump as the
+	// clip does.
+	uncarried []motionTRS
+	popped    []bool
 }
 
 func (m *CharacterMotion) NewPose() *CharacterMotionPose {
 	return &CharacterMotionPose{
 		motion: m, local: make([]motionTRS, len(m.nodes)), world: make([]motionAffine, len(m.nodes)),
-		held: make([]motionTRS, len(m.nodes)),
+		held: make([]motionTRS, len(m.nodes)), uncarried: make([]motionTRS, len(m.nodes)),
+		popped: make([]bool, len(m.nodes)),
 	}
 }
 
@@ -929,12 +1081,29 @@ func (p *CharacterMotionPose) Evaluate(clip, frame int, out [][12]float32) error
 // EvaluateBetween is Evaluate for the pose a fraction t of the way from frame to next: translations and scales
 // are interpolated linearly and rotations along the shorter arc.
 func (p *CharacterMotionPose) EvaluateBetween(clip, frame, next int, t float64, out [][12]float32) error {
-	return p.EvaluateFrom(0, clip, frame, next, t, out)
+	return p.EvaluateFrom(0, nil, clip, frame, next, t, out)
 }
 
-// EvaluateFrom is EvaluateBetween with the pose Hold kept mixed in by the share hold, from 0 for none to 1 for the
-// held pose alone, node by node in the same way frames are interpolated.
-func (p *CharacterMotionPose) EvaluateFrom(hold float64, clip, frame, next int, t float64, out [][12]float32) error {
+// CharacterMotionSeam is a step playback takes from frame Last of a clip to frame Entry, such as from the end of a
+// part into the start of a loop section, where the clip's keys need not continue.
+type CharacterMotionSeam struct {
+	Last, Entry int
+	// Weight is the share, from 0 to 1, of the jump at the seam that the pose carries: the difference between the
+	// pose Last leads to, moving on as it moved into Last, and the pose at Entry.
+	Weight float64
+}
+
+// EvaluateFrom is EvaluateBetween with the jump at each of seams carried by its weight, and then the pose Hold kept
+// mixed in by the share hold, from 0 for none to 1 for the held pose alone, node by node in the same way frames are
+// interpolated. A node that hides or shows, or is put away or brought back, at a seam (see seamPops) shows that
+// seam's jump as the clip does, and a carried scale keeps its sign.
+func (p *CharacterMotionPose) EvaluateFrom(
+	hold float64,
+	seams []CharacterMotionSeam,
+	clip, frame, next int,
+	t float64,
+	out [][12]float32,
+) error {
 	m := p.motion
 	if clip < 0 || clip >= len(m.Clips) {
 		return fmt.Errorf("clip %d does not exist", clip)
@@ -949,14 +1118,9 @@ func (p *CharacterMotionPose) EvaluateFrom(hold float64, clip, frame, next int, 
 	for i := range m.nodes {
 		p.local[i] = m.nodes[i].rest
 	}
-	for _, channel := range m.Clips[clip].channels {
-		components := 3
-		if channel.path == motionRotation {
-			components = 4
-		}
-		last := len(channel.values)/components - 1
-		from := channel.values[min(max(frame, 0), last)*components:][:components]
-		to := channel.values[min(max(next, 0), last)*components:][:components]
+	channels := m.Clips[clip].channels
+	for _, channel := range channels {
+		from, to := channel.key(frame), channel.key(next)
 		local := &p.local[channel.node]
 		switch channel.path {
 		case motionTranslation:
@@ -966,6 +1130,39 @@ func (p *CharacterMotionPose) EvaluateFrom(hold float64, clip, frame, next int, 
 		case motionRotation:
 			if q, ok := slerpMotionRotation(from, to, t); ok {
 				local.r = q
+			}
+		}
+	}
+	copied := false
+	for _, seam := range seams {
+		carry := min(max(seam.Weight, 0), 1)
+		if carry <= 0 || math.IsNaN(carry) {
+			continue
+		}
+		if !copied {
+			copy(p.uncarried, p.local)
+			copied = true
+		}
+		clear(p.popped)
+		for _, channel := range channels {
+			if m.seamPops(channel, seam) {
+				p.popped[channel.node] = true
+			}
+		}
+		for _, channel := range channels {
+			if !p.popped[channel.node] {
+				carrySeam(&p.local[channel.node], channel, seam, carry)
+			}
+		}
+	}
+	if copied {
+		for i := range p.local {
+			for k, value := range p.uncarried[i].s {
+				if value >= 0 {
+					p.local[i].s[k] = max(p.local[i].s[k], 0)
+				} else {
+					p.local[i].s[k] = min(p.local[i].s[k], 0)
+				}
 			}
 		}
 	}
@@ -992,6 +1189,72 @@ func (p *CharacterMotionPose) EvaluateFrom(hold float64, clip, frame, next int, 
 		}
 	}
 	return nil
+}
+
+// seamPops reports whether channel shows its node as the clip does at seam rather than carried across it: a scale
+// that hides or shows the node there (see motionHidden), or that puts it away or brings it back (see StowedNodes),
+// or a translation that puts it away or brings it back from motionStowClearance or further.
+func (m *CharacterMotion) seamPops(channel motionChannel, seam CharacterMotionSeam) bool {
+	last, entry := channel.key(seam.Last), channel.key(seam.Entry)
+	switch channel.path {
+	case motionScale:
+		if motionScaleKeyStowed(last) != motionScaleKeyStowed(entry) {
+			return true
+		}
+		for i := range 3 {
+			if (abs32(last[i]) < motionHidden) != (abs32(entry[i]) < motionHidden) {
+				return true
+			}
+		}
+	case motionTranslation:
+		return m.translationKeyStowed(channel.node, last) != m.translationKeyStowed(channel.node, entry) &&
+			m.translationOffset(channel.node, last, entry) >= m.fromMetres(motionStowClearance)
+	}
+	return false
+}
+
+// carrySeam adds to local the share carry of the jump channel makes at seam. A step into the seam that jumps (see
+// motionCarryStep) is not carried on.
+func carrySeam(local *motionTRS, channel motionChannel, seam CharacterMotionSeam, carry float64) {
+	before, last, entry := channel.key(seam.Last-1), channel.key(seam.Last), channel.key(seam.Entry)
+	if step := motionKeyStep(channel.path, before, last); step > channel.limit &&
+		step > motionCarryStep*motionKeyStep(channel.path, channel.key(seam.Last-2), before) {
+		before = last
+	}
+	if channel.path != motionRotation {
+		target := &local.t
+		if channel.path == motionScale {
+			target = &local.s
+		}
+		for i := range target {
+			target[i] += (2*float64(last[i]) - float64(before[i]) - float64(entry[i])) * carry
+		}
+		return
+	}
+
+	b, okB := normalizeMotionQuaternion(before)
+	l, okL := normalizeMotionQuaternion(last)
+	e, okE := normalizeMotionQuaternion(entry)
+	if !okB || !okL || !okE {
+		return
+	}
+	continued := mulMotionQuaternion(mulMotionQuaternion(l, conjugateMotionQuaternion(b)), l)
+	jump := mulMotionQuaternion(continued, conjugateMotionQuaternion(e))
+	local.r = mulMotionQuaternion(slerpMotionQuaternion([4]float64{0, 0, 0, 1}, jump, carry), local.r)
+}
+
+// mulMotionQuaternion returns the rotation b followed by a, for quaternions stored x, y, z, w.
+func mulMotionQuaternion(a, b [4]float64) [4]float64 {
+	return [4]float64{
+		a[3]*b[0] + a[0]*b[3] + a[1]*b[2] - a[2]*b[1],
+		a[3]*b[1] - a[0]*b[2] + a[1]*b[3] + a[2]*b[0],
+		a[3]*b[2] + a[0]*b[1] - a[1]*b[0] + a[2]*b[3],
+		a[3]*b[3] - a[0]*b[0] - a[1]*b[1] - a[2]*b[2],
+	}
+}
+
+func conjugateMotionQuaternion(q [4]float64) [4]float64 {
+	return [4]float64{-q[0], -q[1], -q[2], q[3]}
 }
 
 func lerpMotionVec3(from, to []float32, t float64) [3]float64 {

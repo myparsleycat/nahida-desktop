@@ -197,34 +197,34 @@ func (v *ModelViewer) animationDuration(clip *modelviewer.ModelViewerAnimationCl
 	return 0
 }
 
-// advanceAnimationFrame steps a clip from current by the whole frames that fit in elapsed. It returns the time
-// those frames took, how many plays of the clip ended on the way, and whether a clip that does not loop reached its
-// end.
+// advanceAnimationFrame steps a clip from current by the whole frames that fit in elapsed. It returns how many
+// frames it stepped and the time they took, how many plays of the clip ended on the way, and whether a clip that does
+// not loop reached its end.
 func advanceAnimationFrame(
 	current int,
 	elapsed time.Duration,
 	fps float64,
 	clip *modelviewer.ModelViewerAnimationClip,
-) (frame int, consumed time.Duration, ended int, complete bool) {
+) (frame, steps int, consumed time.Duration, ended int, complete bool) {
 	frameCount := len(clip.Frames)
 	if frameCount <= 1 {
-		return 0, 0, 1, true
+		return 0, 0, 0, 1, true
 	}
 	frameDuration := max(time.Nanosecond, time.Duration(float64(time.Second)/normalizeAnimationFPS(fps)))
-	steps := int(max(elapsed, 0) / frameDuration)
+	steps = int(max(elapsed, 0) / frameDuration)
 	if steps == 0 {
-		return current, 0, 0, false
+		return current, 0, 0, 0, false
 	}
 	consumed = time.Duration(steps) * frameDuration
 	if clip.Loop {
 		frame, ended = loopAnimationFrame(clip, current, current+steps)
-		return frame, consumed, ended, false
+		return frame, steps, consumed, ended, false
 	}
 	frame = min(current+steps, frameCount-1)
 	if frame == frameCount-1 {
-		return frame, consumed, 1, true
+		return frame, steps, consumed, 1, true
 	}
-	return frame, consumed, 0, false
+	return frame, steps, consumed, 0, false
 }
 
 // animationLoopBounds returns the loop section of a looping clip played from current: the frames from start up to
@@ -238,10 +238,24 @@ func animationLoopBounds(clip *modelviewer.ModelViewerAnimationClip, current int
 	return start, end
 }
 
+// animationLoopEntry returns the frame of a looping clip's loop section that playback goes on to from the frame
+// before it.
+func animationLoopEntry(clip *modelviewer.ModelViewerAnimationClip) int {
+	start, end := animationLoopBounds(clip, min(max(clip.LoopStart, 0), len(clip.Frames)-1))
+	if clip.LoopEntry > start && clip.LoopEntry < end {
+		return clip.LoopEntry
+	}
+	return start
+}
+
 // loopAnimationFrame wraps index, reached by playing a looping clip forward from current, back into its loop
-// section, and returns how many times it wrapped.
+// section, and returns how many times it wrapped. Played from before the loop section, it goes on into the section
+// at its entry frame.
 func loopAnimationFrame(clip *modelviewer.ModelViewerAnimationClip, current, index int) (frame, wraps int) {
 	start, end := animationLoopBounds(clip, current)
+	if current < start && index >= start {
+		index += animationLoopEntry(clip) - start
+	}
 	if index < end {
 		return index, 0
 	}
@@ -253,6 +267,23 @@ func loopAnimationFrame(clip *modelviewer.ModelViewerAnimationClip, current, ind
 		index = start + (index-start)%(end-start)
 	}
 	return index, wraps
+}
+
+// loopEntrySource returns the last jump a looping clip, played forward from current to frame with wraps wraps, made
+// into its loop section: the frame it showed last before the jump and the frame it went on to. It returns false when
+// it made none.
+func loopEntrySource(clip *modelviewer.ModelViewerAnimationClip, current, frame, wraps int) (from, entry int, ok bool) {
+	start, end := animationLoopBounds(clip, current)
+	switch {
+	case wraps == 1:
+		return end - 1, start, true
+	case wraps > 1:
+		_, end = animationLoopBounds(clip, start)
+		return end - 1, start, true
+	case current < start && frame >= start:
+		return start - 1, animationLoopEntry(clip), true
+	}
+	return 0, 0, false
 }
 
 // loopWrappedFrames returns how many frames in all the wraps of a looping clip played from current jumped back.
@@ -300,6 +331,7 @@ func (v *ModelViewer) seekTrackFrame(track viewerTrack, index int) {
 	if track == trackMotion {
 		if m := v.activeMotion(); m != nil {
 			m.fadeStart, m.fadeStowed = time.Time{}, nil
+			m.seams = [2]viewerMotionSeamMark{}
 		}
 	}
 	v.setTrackFrame(track, index)
@@ -331,6 +363,10 @@ func (v *ModelViewer) setTrackPlaying(track viewerTrack, playing bool) {
 	} else if track == trackMod {
 		v.syncNextFrame()
 	} else if track == trackMotion && !p.playing {
+		// A paused clip shows the frame it names, without the rest of a seam's carry.
+		if m := v.activeMotion(); m != nil {
+			m.seams = [2]viewerMotionSeamMark{}
+		}
 		if err := v.poseMotion(time.Now()); err != nil {
 			v.failMotionPlay(err, "evaluate-pose")
 			return
@@ -633,9 +669,12 @@ func (v *ModelViewer) trackTick(track viewerTrack, p *viewerPlayback, clock uint
 		}
 		v.anim.warmSince, p.applied = nil, time.Now()
 	}
-	frame, consumed, ended, complete := advanceAnimationFrame(p.frame, time.Since(p.applied), fps, clip)
+	frame, steps, consumed, ended, complete := advanceAnimationFrame(p.frame, time.Since(p.applied), fps, clip)
 	p.applied = p.applied.Add(consumed)
 	p.cycles += ended
+	if m := v.activeMotion(); track == trackMotion && m != nil && clip.Loop {
+		m.advanceSeams(clip, p.frame, frame, ended, steps)
+	}
 	if track == trackMod && clip.Loop && ended > 0 && v.anim.waves != nil {
 		v.applyAnimationFrame(frame, loopWrappedFrames(clip, p.frame, ended))
 	} else if frame != p.frame {

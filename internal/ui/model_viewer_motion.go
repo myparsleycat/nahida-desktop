@@ -57,6 +57,11 @@ type viewerMotion struct {
 	fadeStart  time.Time
 	fadeLength time.Duration
 	fadeStowed []bool
+	// seams are the last two jumps playback made into the clip's loop section since the last seek, newest first,
+	// and seamClock counts the clip's frames played. Clips join their parts and loops without blending, so the pose
+	// carries what the keys jump there and eases it out over viewerMotionFade of the clip's frames.
+	seams     [2]viewerMotionSeamMark
+	seamClock int
 	// palettes maps each blend palette's groups to skeleton nodes, as packMotionBlend takes them; a negative entry
 	// maps a group to no node. paletteEvidence counts, by palette and group, the most weighted vertices MapPalettes has
 	// seen for the group.
@@ -126,21 +131,6 @@ func hideStowed(bones [][12]float32, stowed []bool) {
 			bones[i] = viewerMotionHidden
 		}
 	}
-}
-
-// unionStowed marks the nodes a or b marks; it returns a or b itself when the other marks none.
-func unionStowed(a, b []bool) []bool {
-	if a == nil {
-		return b
-	}
-	if b == nil {
-		return a
-	}
-	out := make([]bool, max(len(a), len(b)))
-	for i := range out {
-		out[i] = i < len(a) && a[i] || i < len(b) && b[i]
-	}
-	return out
 }
 
 // motionNode is the skeleton node palette maps a bone weight's group to, or viewerMotionNoNode.
@@ -541,7 +531,9 @@ func loadViewerMotion(
 
 	pose, bones := motion.NewPose(), make([][12]float32, nodes)
 	for i, clip := range motion.Clips {
-		box, err := clipBox(pose, m.boxes, bones, i, clip.Frames, motion.StowedNodes(i))
+		box, err := clipBox(pose, m.boxes, bones, i, clip.Frames, func(frame int) []bool {
+			return motion.StowedNodesAt(i, frame)
+		})
 		if err != nil {
 			return nil, fmt.Errorf("clip %q: %w", clip.Name, err)
 		}
@@ -560,7 +552,8 @@ func loadViewerMotion(
 		m.clips = append(m.clips, modelviewer.ModelViewerAnimationClip{
 			ID: strconv.Itoa(i), Label: clip.Name, FPS: motion.FPS,
 			FrameStart: 0, FrameEnd: clip.Frames - 1, Loop: clip.Loop, LoopStart: clip.LoopStart, LoopEnd: clip.LoopEnd,
-			Frames: frames,
+			LoopEntry: clip.LoopEntry,
+			Frames:    frames,
 		})
 	}
 	return m, nil
@@ -761,9 +754,13 @@ func (v *ModelViewer) startMotionFade(clipID string, fade time.Duration) {
 		held = nil
 	}
 	m.fadeStart, m.fadeStowed = time.Time{}, nil
+	m.seams = [2]viewerMotionSeamMark{}
 	if fade > 0 && m.posed != 0 && m.pose.Hold() {
 		m.fadeStart, m.fadeLength = time.Now(), fade
-		m.fadeStowed = unionStowed(held, m.motion.StowedNodes(m.posedAt.clip))
+		m.fadeStowed = modelviewer.UnionStowed(
+			held,
+			m.motion.StowedNodesBetween(m.posedAt.clip, m.posedAt.frame, m.posedAt.next),
+		)
 	}
 	v.runTrackClock(trackMotion)
 	v.setMotionFrame(0)
@@ -809,7 +806,7 @@ func clipBox(
 	boxes []viewerMotionBox,
 	bones [][12]float32,
 	clip, frames int,
-	stowed []bool,
+	stowedAt func(frame int) []bool,
 ) (viewerMotionBox, error) {
 	for i := range bones {
 		bones[i] = viewerMotionIdentity
@@ -821,7 +818,7 @@ func clipBox(
 			if err := pose.Evaluate(clip, frame, bones); err != nil {
 				return box, fmt.Errorf("frame %d: %w", frame, err)
 			}
-			hideStowed(bones, stowed)
+			hideStowed(bones, stowedAt(frame))
 		}
 		if minimum, maximum, ok := motionBounds(boxes, bones); ok {
 			box.add(minimum)
@@ -847,7 +844,9 @@ func (m *viewerMotion) clipBoxFor(index int) viewerMotionBox {
 	}
 	clip := m.motion.Clips[index]
 	pose, bones := m.motion.NewPose(), make([][12]float32, m.motion.NodeCount())
-	box, err := clipBox(pose, m.boxes, bones, index, clip.Frames, m.motion.StowedNodes(index))
+	box, err := clipBox(pose, m.boxes, bones, index, clip.Frames, func(frame int) []bool {
+		return m.motion.StowedNodesAt(index, frame)
+	})
 	if err != nil {
 		return viewerMotionBox{}
 	}
@@ -895,11 +894,80 @@ func (m *viewerMotion) clipNumber(id string) int {
 	return max(slices.IndexFunc(m.clips, func(c modelviewer.ModelViewerAnimationClip) bool { return c.ID == id }), 0)
 }
 
-// viewerMotionPoseAt is a pose a share t of the way from frame to next of clip, mixed with the share hold of the pose
-// held at the last change of clip.
+// viewerMotionPoseAt is a pose a share t of the way from frame to next of clip, carrying seam, mixed with the share
+// hold of the pose held at the last change of clip.
 type viewerMotionPoseAt struct {
 	clip, frame, next int
 	t, hold           float64
+	seams             [2]modelviewer.CharacterMotionSeam
+}
+
+// viewerMotionSeamMark is a jump playback made from frame from to frame entry, at seamClock at.
+type viewerMotionSeamMark struct {
+	from, entry, at int
+	set             bool
+}
+
+// advanceSeams counts the steps frames a looping clip played forward from current to frame with wraps wraps, and
+// records the last jump it made into its loop section on the way.
+func (m *viewerMotion) advanceSeams(clip *modelviewer.ModelViewerAnimationClip, current, frame, wraps, steps int) {
+	m.seamClock += steps
+	from, entry, ok := loopEntrySource(clip, current, frame, wraps)
+	if !ok {
+		return
+	}
+	start, end := animationLoopBounds(clip, min(max(clip.LoopStart, 0), len(clip.Frames)-1))
+	along := frame - entry
+	if along < 0 {
+		along += end - start
+	}
+	m.seams[1] = m.seams[0]
+	m.seams[0] = viewerMotionSeamMark{from: from, entry: entry, at: m.seamClock - along, set: true}
+}
+
+// seam returns the jumps into clip's loop section that the pose a share t of the way from frame to next carries:
+// one rising to all of it on the way there, and those easing out after playback went into them.
+func (m *viewerMotion) seam(
+	clip *modelviewer.ModelViewerAnimationClip,
+	frame, next int,
+	t float64,
+) [2]modelviewer.CharacterMotionSeam {
+	var seams [2]modelviewer.CharacterMotionSeam
+	if !clip.Loop || len(clip.Frames) == 0 {
+		m.seams = [2]viewerMotionSeamMark{}
+		return seams
+	}
+	start, end := animationLoopBounds(clip, min(max(clip.LoopStart, 0), len(clip.Frames)-1))
+	n := 0
+	if t > 0 && next != frame && (next != frame+1 || next == start) {
+		seams[0], n = modelviewer.CharacterMotionSeam{Last: frame, Entry: next, Weight: t}, 1
+	}
+	if frame < start || frame >= end {
+		m.seams = [2]viewerMotionSeamMark{}
+		return seams
+	}
+
+	// A fade no longer than the loop section ends by the time the section's next jump lands, so at most two seams
+	// overlap.
+	fade := min(viewerMotionFade.Seconds()*normalizeAnimationFPS(clip.FPS), float64(end-start))
+	for i := range m.seams {
+		mark := &m.seams[i]
+		if !mark.set {
+			continue
+		}
+		played := (float64(m.seamClock-mark.at) + t) / fade
+		if played >= 1 {
+			mark.set = false
+			continue
+		}
+		if n < len(seams) {
+			seams[n] = modelviewer.CharacterMotionSeam{
+				Last: mark.from, Entry: mark.entry, Weight: 1 - played*played*(3-2*played),
+			}
+			n++
+		}
+	}
+	return seams
 }
 
 // setMotionFrame poses the skeleton at frame index of the motion's clip, or past it by the share of the frame
@@ -930,13 +998,14 @@ func (v *ModelViewer) poseMotion(now time.Time) error {
 			at.next, at.t = next, t
 		}
 	}
+	at.seams = m.seam(clip, at.frame, at.next, at.t)
 	if m.posed != 0 && at == m.posedAt {
 		return nil
 	}
-	if err := m.pose.EvaluateFrom(at.hold, at.clip, at.frame, at.next, at.t, m.bones); err != nil {
+	if err := m.pose.EvaluateFrom(at.hold, at.seams[:], at.clip, at.frame, at.next, at.t, m.bones); err != nil {
 		return err
 	}
-	hideStowed(m.bones, m.motion.StowedNodes(at.clip))
+	hideStowed(m.bones, m.motion.StowedNodesBetween(at.clip, at.frame, at.next))
 	if at.hold > 0 {
 		hideStowed(m.bones, m.fadeStowed)
 	}
