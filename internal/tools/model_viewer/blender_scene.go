@@ -244,6 +244,7 @@ func buildBlenderSceneMeshes(
 	var meshes []modelViewerDirectMesh
 	for partIndex, part := range result.Parts {
 		ib := result.Files[part.FullName+".ib"]
+		ahaHead := blenderAhaHeadPart(export.Game, part.FullName)
 		for drawIndex, draw := range part.Draws {
 			if draw.IndexCount == 0 {
 				continue
@@ -269,6 +270,7 @@ func buildBlenderSceneMeshes(
 			meshes = append(meshes, modelViewerDirectMesh{
 				id:                 blenderMeshID(key),
 				component:          part.FullName,
+				ahaHead:            ahaHead,
 				geometry:           geometry,
 				blend:              blend,
 				conditions:         modelViewerDNFTrue(),

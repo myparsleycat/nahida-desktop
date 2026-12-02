@@ -375,6 +375,7 @@ type modelViewerResolvedDraw struct {
 // Keep section identity outside this key: meshes can share geometry while retaining
 // their own visibility, textures, position overrides, and instance counts.
 type modelViewerDrawGeometryKey struct {
+	ahaHead                            AhaHeadPart
 	ib, position, vector, texcoord     string
 	ibFormat                           string
 	kind                               string
@@ -537,6 +538,7 @@ func buildModelViewerDirectScannedMeshesPrepared(
 		)
 	}
 	stageStartedAt = time.Now()
+	ahaSections := ahaHeadSections(sections)
 	efmi := isModelViewerEFMI(sections)
 	colors := detectModelViewerMaterialProfile(sections).traits().vertexColors
 	layoutName := detectModelViewerLayout(sections, resources)
@@ -650,7 +652,8 @@ func buildModelViewerDirectScannedMeshesPrepared(
 			}
 		}
 		sourceKey := modelViewerDrawGeometryKey{
-			ib: ib.Name, position: position.Name, vector: source.vector.Name, texcoord: source.texcoord.Name,
+			ahaHead: ahaSections[record.sectionName],
+			ib:      ib.Name, position: position.Name, vector: source.vector.Name, texcoord: source.texcoord.Name,
 			ibFormat: ib.Format,
 			kind:     source.kind, packedTexcoordOffset: source.packedTexcoordOffset,
 			packedTexcoordDeclared: source.packedTexcoordDeclared,
@@ -729,6 +732,9 @@ func buildModelViewerDirectScannedMeshesPrepared(
 		if !loaded {
 			continue
 		}
+		if sourceKey.ahaHead == AhaFace && source.kind == modelViewerDrawVertexMihoyo {
+			setAhaFaceLayout(&buffers.layout, buffers.posStride)
+		}
 		if buffers.posStride >= 40 && buffers.hasFrame {
 			buffers.layout.Elements = append(
 				buffers.layout.Elements,
@@ -755,7 +761,11 @@ func buildModelViewerDirectScannedMeshesPrepared(
 				buffers.stride,
 				buffers.layout,
 				active,
-				modelViewerGeometryOptions{includeTangents: true, includeColors: colors, compact: true},
+				modelViewerGeometryOptions{
+					includeTangents: true,
+					includeColors:   colors || sourceKey.ahaHead == AhaFace,
+					compact:         true,
+				},
 				nil,
 			)
 			if timing != nil {
@@ -807,6 +817,7 @@ func buildModelViewerDirectScannedMeshesPrepared(
 		}
 		mesh := modelViewerDirectMesh{
 			id:                     id,
+			ahaHead:                sourceKey.ahaHead,
 			component:              component,
 			sectionName:            record.sectionName,
 			commandForm:            record.commandForm,

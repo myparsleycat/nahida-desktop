@@ -468,13 +468,14 @@ func (s *blenderLinkScene) game(importer string) (xxmiExportGame, error) {
 	return parseXXMIExportGame(importer)
 }
 
-// contents identifies the objects of the scene and the texture keys they refer to, which a session cannot change
-// without opening again. The content behind a key changes in place.
+// Part names determine the material of an open mesh. Object geometry and texture pixels can change in place.
 func (s *blenderLinkScene) contents() string {
 	var builder strings.Builder
 	for _, component := range s.scene.Components {
 		for _, part := range component.Parts {
 			for _, object := range part.Objects {
+				builder.WriteString(part.Name)
+				builder.WriteByte(0)
 				builder.WriteString(object.ObjectKey)
 				builder.WriteByte(0)
 				for _, choice := range blenderTextureChoices(s.settings.Objects[object.ObjectKey].Textures) {

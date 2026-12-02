@@ -12,6 +12,7 @@ import (
 	"io"
 	"math"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 
@@ -513,6 +514,27 @@ func readOriginalPart(
 	colors, err := read("COLOR_0", 4, false)
 	if err != nil {
 		return part, err
+	}
+	if _, ok := part.AhaExpressionAtlas(); ok {
+		tags, err := read("COLOR_1", 4, false)
+		if err != nil {
+			return part, err
+		}
+		if len(tags) != 0 && len(tags) != count*4 {
+			return part, errors.New("expression colours differ in length")
+		}
+		// COLOR_1 stores the game vertex colour in linear space. Only the red channel selects a layer.
+		if len(tags) != 0 && len(colors) == count*4 {
+			colors = slices.Clone(colors)
+			for v := range count {
+				linear := float64(tags[v*4])
+				if linear <= 0.0031308 {
+					colors[v*4] = float32(12.92 * linear)
+				} else {
+					colors[v*4] = float32(1.055*math.Pow(linear, 1/2.4) - 0.055)
+				}
+			}
+		}
 	}
 	var eyeColors []float32
 	if _, ok := part.Textures[zenlessEyeColorSlot]; ok {

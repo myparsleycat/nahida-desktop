@@ -55,7 +55,8 @@ type viewerOriginal struct {
 	bangMeshes  []int
 	bangBlocked bool
 	// faceLight and faceShadow are the keys of the face maps of a shown face part, or "".
-	faceLight, faceShadow string
+	faceLight, faceShadow        string
+	expressionAtlas, eyeSpecular string
 	// skinFor is the motion skin holds the parts' bone weights for, and anchors the node turning each part's face
 	// direction.
 	skinFor *viewerMotion
@@ -468,6 +469,16 @@ func buildViewerOriginal(
 		key := originalTextureKey(texture)
 		addTextureRequest(requests, key, originalTextureRequest{texture: texture})
 		return key
+	}
+	for _, part := range data.Parts {
+		if atlas, ok := part.AhaExpressionAtlas(); ok {
+			o.expressionAtlas = requestFace(atlas)
+		}
+		if part.Material == "Nihilux_10_Mat_EyeSpecular" {
+			if t, ok := part.Textures["_MainTex"]; ok {
+				o.eyeSpecular = requestFace(t)
+			}
+		}
 	}
 	for i, part := range match.Sources {
 		if part < 0 {
@@ -961,6 +972,11 @@ func originalViewerMesh(part modelviewer.CharacterOriginalPart, game string) *vi
 	colors := part.Colors
 	if len(colors) != vertices*4 {
 		colors = nil
+	}
+	if _, ok := part.AhaExpressionAtlas(); ok {
+		mesh.info.AhaHead = modelviewer.AhaFace
+	} else if part.Material == "Nihilux_10_Mat_EyeSpecular" {
+		mesh.info.AhaHead = modelviewer.AhaEyeSpecular
 	}
 	mesh.hasTangents, mesh.hasColors = tangents != nil, colors != nil
 	mesh.tangentUsable = usableTangentFrame(tangents, mesh.normals, nil)

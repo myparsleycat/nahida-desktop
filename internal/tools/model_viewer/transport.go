@@ -133,11 +133,12 @@ type ModelViewerBounds struct {
 }
 
 type ModelViewerMeshTransport struct {
-	ID               string `json:"id"`
-	Component        string `json:"component"`
-	Form             string `json:"form,omitempty"`
-	GeometryURL      string `json:"geometryUrl"`
-	SourceIndicesURL string `json:"sourceIndicesUrl,omitempty"`
+	AhaHead          AhaHeadPart `json:"ahaHead,omitempty"`
+	ID               string      `json:"id"`
+	Component        string      `json:"component"`
+	Form             string      `json:"form,omitempty"`
+	GeometryURL      string      `json:"geometryUrl"`
+	SourceIndicesURL string      `json:"sourceIndicesUrl,omitempty"`
 	// BlendURL holds four bone groups then four UNORM16 weights per vertex, as uint16; BlendPalette names the
 	// bone palette the groups index, shared by meshes reading the same blend buffer.
 	BlendURL     string `json:"blendUrl,omitempty"`

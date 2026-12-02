@@ -23,6 +23,7 @@ import (
 
 type modelViewerDirectMesh struct {
 	id, component, sectionName, ibName string
+	ahaHead                            AhaHeadPart
 	// commandForm comes from an authored _<form>Sub draw wrapper. It becomes
 	// selectable only when the INI draws at least two distinct named forms.
 	commandForm      string
@@ -250,6 +251,7 @@ func buildModelViewerLegacyMeshes(build modelViewerLegacyBuild) ([]modelViewerDi
 		surfaceFiles map[string][32]byte
 		draws        []legacyPreparedDraw
 	}
+	ahaSections := ahaHeadSections(sections)
 	var prepared []legacyPreparedIB
 	drawTotal := 0
 	legacyPrepareStartedAt := time.Now()
@@ -287,6 +289,15 @@ func buildModelViewerLegacyMeshes(build modelViewerLegacyBuild) ([]modelViewerDi
 			layout, loadErr = inferModelViewerFmtLayout(*group, resources, layoutName, ib.Format)
 			if loadErr != nil {
 				continue
+			}
+			if len(ahaSections) > 0 && group.texcoordStride > 0 {
+				for _, binding := range draws {
+					if ahaSections[binding.SectionName] == AhaFace &&
+						modelViewerNormalizeKey(binding.IBResourceName) == modelViewerNormalizeKey(ib.Name) {
+						setAhaFaceLayout(&layout, group.Stride-group.texcoordStride)
+						break
+					}
+				}
 			}
 		}
 		ibPath := filepath.Join(modDir, filepath.FromSlash(ib.Filename))
@@ -388,7 +399,11 @@ func buildModelViewerLegacyMeshes(build modelViewerLegacyBuild) ([]modelViewerDi
 				task.entry.group.Stride,
 				task.entry.layout,
 				active,
-				modelViewerGeometryOptions{includeTangents: true, includeColors: colors, compact: true},
+				modelViewerGeometryOptions{
+					includeTangents: true,
+					includeColors:   colors || ahaSections[task.draw.section] == AhaFace,
+					compact:         true,
+				},
 				nil,
 			)
 			if err != nil || geometry == nil {
@@ -430,6 +445,7 @@ func buildModelViewerLegacyMeshes(build modelViewerLegacyBuild) ([]modelViewerDi
 			id:           id,
 			component:    component,
 			sectionName:  task.draw.section,
+			ahaHead:      ahaSections[task.draw.section],
 			ibName:       task.entry.ib.Name,
 			positionFile: positionFile,
 			geometry:     geometry,
@@ -788,6 +804,7 @@ func buildModelViewerDirectMeshPayload(
 ) (ModelViewerMeshTransport, modelViewerMeshPayload) {
 	item := ModelViewerMeshTransport{
 		ID:                  mesh.id,
+		AhaHead:             mesh.ahaHead,
 		Component:           mesh.component,
 		Form:                mesh.form,
 		Conditions:          mesh.conditions,

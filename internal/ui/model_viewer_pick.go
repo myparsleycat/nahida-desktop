@@ -8,6 +8,7 @@ import (
 	"github.com/myparsleycat/fairy"
 
 	"nahida.live/desktop/internal/infra"
+	modelviewer "nahida.live/desktop/internal/tools/model_viewer"
 )
 
 // viewerTool is a tool's use of the model viewer: it picks the surface, draws markers over the model and adds a
@@ -96,11 +97,22 @@ func rayTriangle(origin, direction, a, b, c vec3) (distance, u, w float64, ok bo
 func hitScene(scene *viewerScene, origin, direction vec3) (viewerHit, bool) {
 	var best viewerHit
 	found := false
+	selection, _ := scene.activeAhaExpression()
 	for i, mesh := range scene.meshes {
-		if !mesh.drawn() {
+		if !mesh.drawn() || selection.hidesEyeLayer(mesh.info.AhaHead) {
 			continue
 		}
+		if mesh.info.AhaHead == modelviewer.AhaEyeSpecular && scene.gpu != nil {
+			state := scene.original.fillState(i, mesh.state, scene.gpu.textures)
+			if _, ok := scene.texture(scene.ahaSpecularKey(state.TexKey)); !ok {
+				continue
+			}
+		}
+		grouped := mesh.hasAhaFaceGroups()
 		for face := 0; face*3+2 < len(mesh.indices); face++ {
+			if grouped && !selection.showsGroup(mesh.ahaFaceGroup(mesh.indices[face*3:face*3+3])) {
+				continue
+			}
 			_, points, ok := mesh.corners(face)
 			if !ok {
 				continue

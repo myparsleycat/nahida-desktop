@@ -5,12 +5,14 @@ import (
 	"cmp"
 	"context"
 	"encoding/binary"
+	"fmt"
 	"image"
 	"image/color"
 	"math"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -28,6 +30,92 @@ stride = 20
 filename = body.ib
 format = DXGI_FORMAT_R32_UINT
 `
+
+func TestAhaFaceExpressionUVs(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		stride   int
+		floatUVs bool
+	}{
+		{name: "half", stride: 16},
+		{name: "padded half", stride: 20},
+		{name: "float", stride: 20, floatUVs: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeViewerGeometry(t, dir)
+			texcoords := make([]byte, 8*tc.stride)
+			for v := range 8 {
+				row := texcoords[v*tc.stride:]
+				row[0] = 131
+				if tc.floatUVs {
+					binary.LittleEndian.PutUint32(row[4:], math.Float32bits(float32(v)/8))
+					binary.LittleEndian.PutUint32(row[8:], math.Float32bits(1-float32(v)/8))
+					binary.LittleEndian.PutUint32(row[12:], math.Float32bits(.5))
+					binary.LittleEndian.PutUint32(row[16:], math.Float32bits(.25))
+					continue
+				}
+				binary.LittleEndian.PutUint16(row[4:], uint16(0x3400+v*32))
+				binary.LittleEndian.PutUint16(row[6:], uint16(0x3800+v*32))
+				binary.LittleEndian.PutUint16(row[8:], 0x3800)
+				binary.LittleEndian.PutUint16(row[10:], 0x3400)
+			}
+			writeTextureFile(t, dir, "tc.buf", texcoords)
+			writeTextureFile(t, dir, "blend.buf", make([]byte, 8*32))
+			ini := fmt.Sprintf(`[TextureOverrideHeadA]
+hash = 37268e80
+match_first_index = 0
+ib = ResourceHeadAIB
+vb0 = ResourceHeadPosition
+vb1 = ResourceHeadTexcoord
+drawindexed = 3, 0, 0
+[ResourceHeadAIB]
+filename = body.ib
+format = DXGI_FORMAT_R32_UINT
+[ResourceHeadPosition]
+filename = pos.buf
+stride = 40
+[ResourceHeadTexcoord]
+filename = tc.buf
+stride = %d
+[ResourceHeadBlend]
+filename = blend.buf
+stride = 32
+`, tc.stride)
+			writeTextureFile(t, dir, "mod.ini", []byte(ini))
+			fixture := loadViewerDir(t, dir)
+			mesh := fixture.result.Meshes[0]
+			geometry := readViewerMesh(t, fixture.protocol, mesh.GeometryURL)
+			wantUVs := []float32{.5, .75, .5, .75, .5, .75}
+			if !slices.Equal(geometry.UVs1, wantUVs) ||
+				len(geometry.Colors) != 12 || geometry.Colors[0] != 131 {
+				t.Errorf("expression UVs = %v, colors = %v", geometry.UVs1, geometry.Colors)
+			}
+
+			sections := parseModINI(ini)
+			cache := newModelViewerBufferCache(t.Context())
+			defer cache.releaseAll()
+			legacy, err := buildModelViewerLegacyMeshes(modelViewerLegacyBuild{
+				iniPath: filepath.Join(
+					dir,
+					"mod.ini",
+				),
+				modDir:    dir,
+				sections:  sections,
+				resources: collectModelViewerResources(sections),
+				cache:     cache,
+			})
+			if err != nil || len(legacy) != 1 {
+				t.Fatalf("legacy meshes = %d, error %v", len(legacy), err)
+			}
+			g := legacy[0].geometry
+			if !slices.Equal(g.Texcoord1, wantUVs) || len(g.Color0) != 12 ||
+				math.Round(float64(g.Color0[0])*255) != 131 {
+				t.Errorf("legacy expression UVs = %v, colors = %v", g.Texcoord1, g.Color0)
+			}
+		})
+	}
+}
 
 func TestLoadModViewerInitialYaw(t *testing.T) {
 	for _, test := range []struct {

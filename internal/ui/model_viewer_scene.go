@@ -18,8 +18,9 @@ import (
 // viewerScene is a loaded mod: its transport, the meshes on the CPU and the GPU resources made from them.
 // It belongs to the UI thread once installed; the loader builds it on its own goroutine before that.
 type viewerScene struct {
-	transport modelviewer.ModelViewerTransport
-	meshes    []*viewerMesh
+	ahaExpression [2]uint32
+	transport     modelviewer.ModelViewerTransport
+	meshes        []*viewerMesh
 	// genshinFace is set when a GIMI mod draws a face, of its own or from the original model. Most replace only the
 	// body, hair and dress, and the game draws its face.
 	genshinFace bool

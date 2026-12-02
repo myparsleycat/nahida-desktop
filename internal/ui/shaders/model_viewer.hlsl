@@ -46,6 +46,8 @@ cbuffer Mesh : register(b1) {
     float4 efmiCutout; // cutoff, atlas tile XY, UV1 flag
     float characterScale;
     uint recordMorph; // 1: normalized directions, 2: linear directions
+    uint expressionTile; // one-based cell in Aha's 4 x 4 expression atlas
+    uint eyeSpecular;
 };
 
 // The character's stock material values, laid out as characterMaterial in model_viewer_character_material.go, which
@@ -1195,6 +1197,17 @@ float3 efmiToon(VSOut i, float3 n, float3 geometryNormal, float3 v, float3 albed
     return efmiFinish(toon, albedo, n, v, i.worldPos, skin ? n : normalize(radial), faceRim, faceRimMask);
 }
 
+Texture2D expressionAtlas : register(t18);
+
+float4 ahaExpression(float2 uv) {
+    uint cell = expressionTile - 1;
+    // UV1 spans the face. Both eyes share a mirrored quarter-width tile; the mouth is centred on the face.
+    float2 local = cell < 8 ? float2(abs(uv.x - 0.5), 0.71 - uv.y) : float2(uv.x - 0.375, 0.51 - uv.y);
+    if (any(local < 0) || any(local >= 0.25)) return 0;
+    float2 topDown = float2(cell % 4, cell / 4) * 0.25 + local;
+    return expressionAtlas.Sample(linearClamp, textureUV(topDown));
+}
+
 float4 decodeDiffuse(float2 uv) {
     float4 c = diffuseMap.Sample(linearWrap, uv);
     if ((flags & FLAG_MAP_SIGNED) != 0) c = c * 0.5 + 0.5;
@@ -1204,6 +1217,11 @@ float4 decodeDiffuse(float2 uv) {
 
 float4 ps_main(VSOut i, bool front : SV_IsFrontFace) : SV_Target {
     if (cutout(i.uv, i.uv1)) discard;
+    if (eyeSpecular != 0) {
+        float4 highlight = diffuseMap.Sample(linearWrap, i.uv);
+        if ((flags & FLAG_INVERT_ALPHA) != 0) highlight.a = 1 - highlight.a;
+        return float4(highlight.rgb * highlight.a, highlight.a);
+    }
     if ((flags & FLAG_EFMI_OVERLAY) != 0) {
         float mask = (flags & FLAG_DIFFUSE) != 0 ? diffuseMap.Sample(linearWrap, textureUV(i.uv)).g : 1;
         return float4(linearToSrgb(lerp(1, srgbToLinear(tint.rgb), tint.a * mask)), 1);
@@ -1222,6 +1240,10 @@ float4 ps_main(VSOut i, bool front : SV_IsFrontFace) : SV_Target {
         } else {
             albedo = float4((flags & FLAG_DIFFUSE_SRGB) != 0 ? srgbToLinear(c.rgb) : c.rgb, 1);
         }
+    }
+    if (expressionTile != 0) {
+        float4 expression = ahaExpression(i.uv1);
+        albedo.rgb = lerp(albedo.rgb, srgbToLinear(expression.rgb), expression.a);
     }
     if ((flags & FLAG_OVERLAY_COLOR) != 0) albedo.rgb = srgbToLinear(i.color.rgb);
     albedo.rgb *= tint.rgb;

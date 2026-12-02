@@ -1,6 +1,7 @@
 package modelviewer
 
 import (
+	"encoding/json"
 	"slices"
 	"testing"
 )
@@ -24,5 +25,38 @@ func TestCompactOriginalSharedBuffer(t *testing.T) {
 
 	if _, _, err := compactOriginalIndices([]float32{0, 1, 6}, 6); err == nil {
 		t.Error("index past the buffer was accepted")
+	}
+}
+
+func TestAhaOriginalFaceKeepsExpressionTags(t *testing.T) {
+	var doc characterGLTF
+	err := json.Unmarshal([]byte(`{
+		"meshes":[{"primitives":[{"material":0,"indices":4,"extras":{"role":"face"},
+			"attributes":{"POSITION":0,"JOINTS_0":1,"WEIGHTS_0":1,"COLOR_0":2,"COLOR_1":3}}]}],
+		"materials":[{"name":"Nihilux_10_Mat_Face","extras":{"textures":{
+			"_2DExpressionTex":{"color":{"file":"textures/atlas.webp","size":1}}
+		}}}]
+	}`), &doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	accessors := [][]float32{
+		{0, 0, 0, 1, 0, 0, 0, 1, 0}, make([]float32, 12),
+		{1, .5, 0, 1, 1, .5, 0, 1, 1, .5, 0, 1},
+		{.21586053, 0, 0, 0, .2269659, 0, 0, 0, .27467734, 0, 0, 0}, {0, 1, 2},
+	}
+	part, err := readOriginalPart(
+		&doc,
+		0,
+		0,
+		nil,
+		motionIdentity(),
+		func(i, _ int) ([]float32, error) { return accessors[i], nil },
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []uint8{128, 128, 0, 255, 131, 128, 0, 255, 143, 128, 0, 255}; !slices.Equal(part.Colors, want) {
+		t.Errorf("face colours = %v, want %v", part.Colors, want)
 	}
 }

@@ -140,14 +140,19 @@ func readViewerMesh(
 
 // viewerMeshUpload is what the GPU copy of a mesh is made from, taken on the UI thread.
 type viewerMeshUpload struct {
-	current []float32
-	uvs     []float32
-	extra   []byte
-	indices []uint32
+	current          []float32
+	uvs              []float32
+	extra            []byte
+	indices          []uint32
+	expressionCounts [ahaGroups]uint32
 }
 
 func (m *viewerMesh) upload() viewerMeshUpload {
-	return viewerMeshUpload{current: m.current, uvs: m.uvs, extra: m.extra, indices: m.indices}
+	upload := viewerMeshUpload{current: m.current, uvs: m.uvs, extra: m.extra, indices: m.indices}
+	if m.hasAhaFaceGroups() {
+		upload.indices, upload.expressionCounts = ahaFaceIndices(m)
+	}
+	return upload
 }
 
 // viewerMeshUploads takes the uploads of a scene's meshes. An unloaded mesh, or one that dropped its arrays, gives

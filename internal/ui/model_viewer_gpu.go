@@ -76,13 +76,14 @@ type viewerMeshGPU struct {
 	vertices d3d.Buffer
 	// next holds the mesh's geometry in the animation's next frame, laid out as vertices. It is made when the
 	// mesh first has one.
-	next         d3d.Buffer
-	nextExtra    d3d.Buffer
-	useNextExtra bool
-	uvs          d3d.Buffer
-	extra        d3d.Buffer
-	indices      d3d.Buffer
-	indexCount   uint32
+	next             d3d.Buffer
+	nextExtra        d3d.Buffer
+	useNextExtra     bool
+	uvs              d3d.Buffer
+	extra            d3d.Buffer
+	indices          d3d.Buffer
+	indexCount       uint32
+	expressionCounts [ahaGroups]uint32
 }
 
 type viewerTextureGPU struct {
@@ -149,6 +150,7 @@ func newViewerMeshGPU(dev d3d.Device, upload viewerMeshUpload) (viewerMeshGPU, e
 		return fail(err)
 	}
 	mesh.indexCount = uint32(len(upload.indices))
+	mesh.expressionCounts = upload.expressionCounts
 	return mesh, nil
 }
 
@@ -188,7 +190,8 @@ type viewerMeshConstants struct {
 	efmiCutout     [4]float32
 	characterScale float32
 	recordMorph    uint32
-	_              [2]float32
+	expressionTile uint32
+	eyeSpecular    uint32
 }
 
 // Shader flags the renderer adds per mesh, matching FLAG_* in model_viewer.hlsl.
@@ -714,6 +717,7 @@ type viewerShadowKey struct {
 	gpu             *viewerGPUSet
 	viewProj, world [16]float32
 	doubleSided     bool
+	ahaRegions      [2]bool
 	// posed is the pose of the character motion that posed the casters, or 0 without one.
 	posed uint64
 	morph float32
@@ -921,6 +925,7 @@ func (r *viewerRenderer) drawScene(
 		return err
 	}
 	ctx.PSSetSamplers(0, r.sampler, r.clamp, r.compare)
+	selection, atlas := scene.activeAhaExpression()
 	if shadowed && efmi {
 		if err := r.shadowTargets(f.GPU().Device, efmiShadowSize); err != nil {
 			return err
@@ -939,7 +944,7 @@ func (r *viewerRenderer) drawScene(
 			return err
 		}
 	} else if shadowed {
-		if err := r.drawShadowMap(ctx, f.GPU().Device, scene, opts, skin, originals, &frame); err != nil {
+		if err := r.drawShadowMap(ctx, f.GPU().Device, scene, opts, skin, originals, &frame, selection); err != nil {
 			return err
 		}
 	} else if r.shadowSRV.P != nil {
@@ -988,6 +993,11 @@ func (r *viewerRenderer) drawScene(
 		)
 	}
 
+	if atlas.P != nil {
+		ctx.PSSetShaderResources(18, atlas)
+		defer ctx.PSSetShaderResources(18, d3d.ShaderResourceView{})
+	}
+
 	// Coverage cards overlap in no fixed order, which one ink colour hides as long as they blend over the
 	// opaque meshes without writing depth over each other. Outlines draw with the opaque meshes, before them.
 	for _, pass := range []string{"opaque", "outline", "blended"} {
@@ -1029,10 +1039,23 @@ func (r *viewerRenderer) drawScene(
 			blend d3d.ShaderResourceView,
 			anchor int32,
 		) error {
-			if mesh.overlayShadow || pass == "outline" && efmi && mesh.toonEye {
+			if mesh.overlayShadow || pass == "outline" && efmi && mesh.toonEye ||
+				selection.hidesEyeLayer(mesh.info.AhaHead) {
 				return nil
 			}
+			specular := mesh.info.AhaHead == modelviewer.AhaEyeSpecular
+			if specular {
+				state.TexKey = scene.ahaSpecularKey(state.TexKey)
+				if _, ok := textures(state.TexKey); !ok {
+					return nil
+				}
+			}
 			material := meshMaterial(mesh, state, textures, opts)
+			if specular {
+				material.constants.eyeSpecular = 1
+				material.constants.flags &^= viewerFlagMultiply
+				material.constants.flags |= viewerFlagTranslucent
+			}
 			flags := material.constants.flags
 			blended := flags&(viewerFlagCoverage|viewerFlagMultiply|viewerFlagTranslucent) != 0
 			if blended != (pass == "blended") {
@@ -1101,8 +1124,7 @@ func (r *viewerRenderer) drawScene(
 				ctx.PSSetShaderResources(4, material.views[3])
 				ctx.PSSetShaderResources(10, material.views[5])
 			}
-			r.drawMesh(ctx, buffers)
-			return nil
+			return r.drawMeshWithExpression(ctx, buffers, &material.constants, selection, pass == "opaque")
 		}
 		for i, mesh := range scene.meshes {
 			if !mesh.drawn() || i >= len(gpu.meshes) || gpu.meshes[i].indexCount == 0 {
@@ -1248,6 +1270,7 @@ func (r *viewerRenderer) drawShadowMap(
 	skin *viewerSkinGPU,
 	originals []originalDraw,
 	frame *viewerFrameConstants,
+	selection ahaSelection,
 ) error {
 	if err := r.shadowTargets(dev, viewerShadowMapSize); err != nil {
 		return err
@@ -1260,20 +1283,20 @@ func (r *viewerRenderer) drawShadowMap(
 		}
 		// Coverage cards are flat ink decals that block no light, and neither do eye shadows.
 		if texture, ok := scene.texture(mesh.state.TexKey); (ok && texture.flags&viewerFlagCoverage != 0) ||
-			mesh.eyeShadow {
+			mesh.eyeShadow || mesh.info.AhaHead == modelviewer.AhaEyeSpecular {
 			continue
 		}
 		casters = append(casters, i)
 		buffers = append(buffers, gpu.meshes[i].vertices)
 	}
 	for _, part := range originals {
-		if part.mesh.layer == nil {
+		if part.mesh.layer == nil && part.mesh.info.AhaHead != modelviewer.AhaEyeSpecular {
 			buffers = append(buffers, part.gpu.vertices)
 		}
 	}
 	key := viewerShadowKey{
 		gpu: gpu, viewProj: frame.shadowViewProj, world: frame.world, doubleSided: opts.doubleSided,
-		morph: opts.morph,
+		morph: opts.morph, ahaRegions: [2]bool{selection[0] != 0, selection[1] != 0},
 	}
 	if skin != nil {
 		key.posed = skin.posed
@@ -1318,10 +1341,12 @@ func (r *viewerRenderer) drawShadowMap(
 			}
 			written = true
 		}
-		r.drawMesh(ctx, gpu.meshes[i])
+		if err := r.drawMeshWithExpression(ctx, gpu.meshes[i], nil, selection, true); err != nil {
+			return err
+		}
 	}
 	for _, part := range originals {
-		if part.mesh.layer != nil {
+		if part.mesh.layer != nil || part.mesh.info.AhaHead == modelviewer.AhaEyeSpecular {
 			continue
 		}
 		var flags uint32
@@ -1336,12 +1361,14 @@ func (r *viewerRenderer) drawShadowMap(
 			}
 			written = true
 		}
-		r.drawMesh(ctx, part.gpu)
+		if err := r.drawMeshWithExpression(ctx, part.gpu, nil, selection, true); err != nil {
+			return err
+		}
 	}
 	return nil
 }
 
-func (r *viewerRenderer) drawMesh(ctx d3d.Context, buffers viewerMeshGPU) {
+func (r *viewerRenderer) bindMesh(ctx d3d.Context, buffers viewerMeshGPU) {
 	next := buffers.next
 	if next.P == nil {
 		next = buffers.vertices
@@ -1353,7 +1380,13 @@ func (r *viewerRenderer) drawMesh(ctx d3d.Context, buffers viewerMeshGPU) {
 	ctx.IASetVertexBuffers(0, []d3d.Buffer{buffers.vertices, buffers.uvs, buffers.extra, next, nextExtra},
 		[]uint32{24, 16, viewerVertexExtraStride, 24, viewerVertexExtraStride}, []uint32{0, 0, 0, 0, 0})
 	ctx.IASetIndexBuffer(buffers.indices, d3d.FORMAT_R32_UINT, 0)
-	ctx.DrawIndexed(buffers.indexCount, 0, 0)
+}
+
+func (r *viewerRenderer) drawMesh(ctx d3d.Context, buffers viewerMeshGPU) {
+	r.bindMesh(ctx, buffers)
+	if count := buffers.baseIndexCount(); count != 0 {
+		ctx.DrawIndexed(count, 0, 0)
+	}
 }
 
 func cmpView(view, fallback d3d.ShaderResourceView) d3d.ShaderResourceView {

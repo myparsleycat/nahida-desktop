@@ -240,6 +240,64 @@ func TestBlenderXXMIExportMatchesXXMITools(t *testing.T) {
 	}
 }
 
+func TestBlenderAhaHeadParts(t *testing.T) {
+	var reload bool
+	service := NewWithOptions(Options{Protocol: infra.NewProtocol(), EventEmit: func(name string, data ...any) {
+		if name == EventLiveMeshes {
+			reload = data[0].(ModelViewerLiveUpdate).Reload
+		}
+	}})
+	ctx := t.Context()
+	link, client := service.BlenderLink(), blenderlink.Link{Session: 1}
+	scene, objects := blenderLinkCapture(
+		t,
+		filepath.Join("testdata", "blender_live", "xxmi", "srmi", "capture.json"),
+		1,
+	)
+	parts := scene.Components[0].Parts
+	parts[0].Name, parts[1].Name = "AeonAhaHeadA", "AeonAhaHeadB"
+	if _, err := link.Scene(ctx, client, scene); err != nil {
+		t.Fatal(err)
+	}
+	for _, object := range objects {
+		if _, err := link.Object(ctx, client, object); err != nil {
+			t.Fatal(err)
+		}
+	}
+	open := func() ModelViewerTransport {
+		t.Helper()
+		result, err := link.OpenScene(ctx, client.Session, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return result
+	}
+	initial := open()
+	for _, mesh := range initial.Meshes {
+		want := AhaFace
+		if mesh.Component == parts[1].Name {
+			want = AhaEyeSpecular
+		}
+		if mesh.AhaHead != want {
+			t.Errorf("%s role = %q, want %q", mesh.Component, mesh.AhaHead, want)
+		}
+	}
+
+	scene.SceneRev++
+	parts[1].Name = "AeonAhaHeadC"
+	if _, err := link.Scene(ctx, client, scene); err != nil {
+		t.Fatal(err)
+	}
+	if !reload {
+		t.Error("moving the eye reflection into the eye shadow part kept the old material")
+	}
+	if !slices.ContainsFunc(open().Meshes, func(m ModelViewerMeshTransport) bool {
+		return m.Component == parts[1].Name && m.AhaHead == AhaEyeShadow
+	}) {
+		t.Error("reopened scene has no eye shadow")
+	}
+}
+
 func copyXXMIFixture(t *testing.T, from string) string {
 	t.Helper()
 	to := t.TempDir()

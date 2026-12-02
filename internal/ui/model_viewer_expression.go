@@ -360,7 +360,7 @@ func (part *viewerOriginalPart) morphGeometry(targets []modelviewer.CharacterOri
 // expressionMenuItems are the Model menu's entries for the original face's expression: its presets that move a
 // shown part, and blinking when a shown part can blink.
 func (v *ModelViewer) expressionMenuItems(o *viewerOriginal) []kit.MenuItem {
-	if o == nil || !o.morphs {
+	if o == nil {
 		return nil
 	}
 	blinks := slices.ContainsFunc(o.parts, func(part *viewerOriginalPart) bool {
@@ -376,10 +376,15 @@ func (v *ModelViewer) expressionMenuItems(o *viewerOriginal) []kit.MenuItem {
 			presets = append(presets, v.expressionItem(preset.id, active))
 		}
 	}
-	if len(presets) == 0 && !blinks {
+	atlas := v.ahaExpressionItems(o)
+	if len(presets) == 0 && !blinks && len(atlas) == 0 {
 		return nil
 	}
-	submenu := append([]kit.MenuItem{v.expressionItem("", active)}, presets...)
+	var submenu []kit.MenuItem
+	if len(presets) > 0 || blinks {
+		submenu = append([]kit.MenuItem{v.expressionItem("", active)}, presets...)
+	}
+	submenu = append(submenu, atlas...)
 	if blinks {
 		submenu = append(submenu, kit.MenuItem{Separator: true}, kit.MenuItem{
 			Label: T("page.tools.model_viewer.menu.expression_blink"), Checkbox: true,

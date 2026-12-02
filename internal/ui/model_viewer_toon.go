@@ -557,6 +557,11 @@ func markStarRailMeshes(scene *viewerScene) {
 	}
 	for _, mesh := range scene.meshes {
 		info := mesh.info
+		if info.AhaHead != "" {
+			mesh.eyeShadow = info.AhaHead == modelviewer.AhaEyeShadow
+			mesh.toonFace = info.AhaHead == modelviewer.AhaFace
+			continue
+		}
 		mesh.eyeShadow = mesh.toonFace && info.IndexCount > 0 && info.IndexCount <= starRailEyeShadowMaxIndices &&
 			len(info.TextureVariants) == 0 && len(info.TextureChoices) == 0 &&
 			(!texturePresent(info.TexKey) || faceTextures[*info.TexKey])

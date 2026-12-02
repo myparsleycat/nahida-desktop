@@ -31,11 +31,12 @@ type modelViewerResource struct {
 }
 
 type modelViewerBufferGroup struct {
-	Key         string
-	VBFilename  string
-	VB          []byte
-	Stride      int
-	SourceFiles []string
+	Key            string
+	VBFilename     string
+	VB             []byte
+	Stride         int
+	SourceFiles    []string
+	texcoordStride int
 	// BlendFile is the group's blend file, when its layout is one modelViewerBlendStride reads, with its stride;
 	// BlendWWMI marks WWMI's blend layouts.
 	BlendFile   string
@@ -232,6 +233,7 @@ func collectModelViewerMihoyoGroups(
 			modelViewerBufferGroup{
 				Key: key, VBFilename: key + ".vb", VB: vb, Stride: stride, SourceFiles: sourceFiles,
 				BlendFile: entry.blend.Filename, BlendStride: entry.blend.Stride,
+				texcoordStride: entry.texcoord.Stride,
 			},
 		)
 	}

@@ -2,6 +2,7 @@ package ui
 
 import (
 	"image"
+	"slices"
 	"testing"
 
 	"github.com/myparsleycat/fairy/d3d"
@@ -105,4 +106,89 @@ func TestOriginalMotionNodeMapDuplicates(t *testing.T) {
 			}
 		}
 	})
+}
+
+func TestAhaFaceExpressionsWithoutMorphs(t *testing.T) {
+	part := modelviewer.CharacterOriginalPart{
+		Role: modelviewer.OriginalRoleFace, Material: "Nihilux_10_Mat_Face",
+		Textures: map[string]modelviewer.CharacterOriginalTexture{"_2DExpressionTex": {}},
+		Indices:  []uint32{0, 1, 2, 3, 4, 5, 6, 7, 8}, Positions: make([]float32, 27),
+		UVs1: make([]float32, 18), Colors: make([]byte, 36),
+	}
+	for v, tag := range []byte{143, 143, 143, 128, 128, 128, 131, 131, 131} {
+		part.Colors[v*4], part.UVs1[v*2] = tag, .5
+	}
+	mesh := originalViewerMesh(part, "SRMI")
+	upload := mesh.upload()
+	gpu := viewerMeshGPU{indexCount: 9, expressionCounts: upload.expressionCounts}
+	if got := upload.indices[:gpu.baseIndexCount()]; !slices.Equal(got, []uint32{3, 4, 5}) {
+		t.Fatalf("default face draws vertices %v", got)
+	}
+	o := &viewerOriginal{expressionAtlas: "atlas", textures: map[string]viewerTextureGPU{"atlas": {}},
+		parts: []*viewerOriginalPart{{shown: true, mesh: mesh, gpu: gpu}}}
+	scene := &viewerScene{original: o, gpu: &viewerGPUSet{}}
+	v := &ModelViewer{scene: scene}
+	menu := v.expressionMenuItems(o)
+	if len(menu) != 1 || len(menu[0].Submenu) != 2 {
+		t.Fatalf("expression menu = %v", menu)
+	}
+	eyes, mouth := menu[0].Submenu[0].Submenu, menu[0].Submenu[1].Submenu
+	eyes[1].OnClick()
+	mouth[1].OnClick()
+	eyes[0].OnClick()
+	if selected, _ := scene.activeAhaExpression(); selected != [2]uint32{0, 13} {
+		t.Errorf("returning eyes to default selected %v", selected)
+	}
+	o.parts[0].shown = false
+	if selected, _ := scene.activeAhaExpression(); selected != [2]uint32{} {
+		t.Errorf("hidden expression geometry still replaces the face: %v", selected)
+	}
+}
+
+func TestPickAhaExpressionSurface(t *testing.T) {
+	part := modelviewer.CharacterOriginalPart{
+		Role: modelviewer.OriginalRoleFace, Material: "Nihilux_10_Mat_Face",
+		Textures: map[string]modelviewer.CharacterOriginalTexture{"_2DExpressionTex": {}},
+	}
+	for i, tag := range []byte{131, 135, 129, 143} {
+		x, z := float32(i%2)*2, float32(1-i/2)
+		part.Positions = append(part.Positions, x, 0, z, x+1, 0, z, x, 1, z)
+		for corner := range 3 {
+			part.Indices = append(part.Indices, uint32(3*i+corner))
+			part.Colors = append(part.Colors, tag, 0, 0, 255)
+			part.UVs1 = append(part.UVs1, .5, .5)
+		}
+	}
+	mesh := originalViewerMesh(part, "SRMI")
+	scene := &viewerScene{
+		meshes: []*viewerMesh{mesh},
+		gpu: &viewerGPUSet{
+			meshes: []viewerMeshGPU{{indexCount: 12, expressionCounts: mesh.upload().expressionCounts}},
+		},
+		original: &viewerOriginal{expressionAtlas: "atlas", textures: map[string]viewerTextureGPU{"atlas": {}}},
+	}
+	for _, tc := range []struct {
+		selection [2]uint32
+		faces     [2]int
+	}{
+		{[2]uint32{}, [2]int{2, 1}},
+		{[2]uint32{1, 0}, [2]int{0, 1}},
+		{[2]uint32{0, 13}, [2]int{2, 3}},
+		{[2]uint32{5, 14}, [2]int{0, 3}},
+	} {
+		scene.ahaExpression = tc.selection
+		for region, want := range tc.faces {
+			hit, ok := hitScene(scene, vec3{.25 + float64(region)*2, .25, 3}, vec3{0, 0, -1})
+			if !ok || hit.face != want {
+				t.Errorf(
+					"selection %v region %d picked face %d (%t), want %d",
+					tc.selection,
+					region,
+					hit.face,
+					ok,
+					want,
+				)
+			}
+		}
+	}
 }
