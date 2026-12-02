@@ -3,6 +3,7 @@ package computeanim
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -18,7 +19,8 @@ import (
 
 // unified is a track's mesh in one vertex order for every frame.
 type unified struct {
-	count int
+	count     int
+	reordered bool
 	// ids holds the unified vertex of every corner of the index parts in
 	// order, and frameIdx the vertex of each frame behind every unified
 	// vertex. Both are nil when the track keeps its vertex order.
@@ -99,10 +101,7 @@ func (t *track) frameIndices(ctx context.Context, frame int) ([]uint32, error) {
 	return out, nil
 }
 
-// analyze unifies the track's vertices across frames, checks every other
-// buffer drawn with it holds the same data for each unified vertex in every
-// frame, and finds the vertices that move. A reason means the track keeps
-// swapping frames.
+// A reason leaves the track on its original frame selection.
 func (t *track) analyze(ctx context.Context, progress progressFunc) (string, string, error) {
 	u := &unified{}
 	t.unify = u
@@ -113,7 +112,13 @@ func (t *track) analyze(ctx context.Context, progress progressFunc) (string, str
 		return reason, detail, err
 	}
 
+	t.attrs = slices.DeleteFunc(t.attrs, func(p *part) bool {
+		return !u.reordered && p.family != nil && p.family.sharedTexcoord != ""
+	})
 	for _, p := range t.attrs {
+		if p.family != nil && p.family.sharedTexcoord != "" {
+			return ReasonUnsupportedReference, p.family.sharedTexcoord, nil
+		}
 		if reason, detail, err := t.verifyAttribute(ctx, p); reason != "" || err != nil {
 			return reason, detail, err
 		}
@@ -178,8 +183,7 @@ func (t *track) checkShaderLimits() (string, string) {
 
 // checkCounts fails when the unified mesh outgrows its index format, or
 // outgrows every frame with no vertex count line the converter can raise or
-// with one it cannot tie to the track, or when a line that may count the
-// track holds a smaller frame's count.
+// with one it cannot tie to the track, or a partial draw cannot be remapped.
 func (t *track) checkCounts() (string, string) {
 	u := t.unify
 	for _, p := range t.indices {
@@ -189,10 +193,18 @@ func (t *track) checkCounts() (string, string) {
 	}
 	inScope, untied, short := t.countCandidates()
 	if len(short) > 0 {
-		return ReasonVertexCountAmbiguous, fmt.Sprintf("line %d holds a smaller frame's count", short[0]+1)
+		if len(inScope) != 0 || len(untied) != 0 || !t.fixedSkinningCounts(short) {
+			return ReasonVertexCountAmbiguous, fmt.Sprintf("line %d holds a smaller frame's count", short[0]+1)
+		}
+		inScope = short
+	}
+	if u.reordered {
+		if file, line := t.partialDraw(inScope); file != nil {
+			return ReasonVertexCountAmbiguous, fmt.Sprintf("%s line %d uses an unmapped vertex range", file.Rel, line+1)
+		}
 	}
 	largest := maxInt(t.counts)
-	if u.count <= largest {
+	if u.count <= largest && len(short) == 0 {
 		return "", ""
 	}
 	if len(untied) > 0 {
@@ -302,6 +314,9 @@ func (t *track) refine(ctx context.Context, progress progressFunc) (string, stri
 		covered := 0
 		for v, c := range rep {
 			column[v] = indices[c]
+			if column[v] != uint32(v) {
+				u.reordered = true
+			}
 			if !seen[indices[c]] {
 				seen[indices[c]] = true
 				covered++
@@ -326,17 +341,97 @@ func checkBounds(indices []uint32, count, frame int) (string, string) {
 	return "", ""
 }
 
-// verifyAttribute checks a buffer drawn with the track holds the same bytes
-// for each unified vertex in every frame.
+func (t *track) frameTexcoords(p *part) bool {
+	if !t.srmi || p.family == nil || (p.stride != 4 && p.stride != 8) {
+		return false
+	}
+	for _, variant := range p.family.variants {
+		for _, name := range variant {
+			r := t.file.Resources[frameswap.ResourceKey(name)]
+			if r.Stride != p.stride || !texcoordNameRE.MatchString(name) {
+				return false
+			}
+		}
+	}
+	for _, g := range p.family.groups {
+		for _, s := range g.Slots {
+			if s.Kind == frameswap.SlotResource && p.family.member(s.Values[0]) && s.Key != "vb1" {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func (u *unified) remapRecords(data []byte, stride, frame int) []byte {
+	if u.frameIdx == nil {
+		return data
+	}
+	out := make([]byte, u.count*stride)
+	for v, source := range u.frameIdx[frame] {
+		offset := int(source) * stride
+		copy(out[v*stride:(v+1)*stride], data[offset:offset+stride])
+	}
+	return out
+}
+
+func (t *track) analyzeTexcoords(ctx context.Context, p *part) (string, string, error) {
+	read := func(path string) ([]byte, error) { return readFile(ctx, path) }
+	representatives := make([]int, len(t.counts))
+	seen := make(map[[sha256.Size]byte]int)
+	bindings := make(map[string]int)
+	for frame, count := range t.counts {
+		data, err := readSourceRecords(read, p.path(frame), count, p.stride)
+		if err != nil {
+			return "", "", err
+		}
+		digest := sha256.Sum256(t.unify.remapRecords(data, p.stride, frame))
+		first, ok := seen[digest]
+		if !ok {
+			first = frame
+			seen[digest] = frame
+		}
+		representatives[frame] = first
+		for _, variant := range p.family.variants {
+			key := frameswap.ResourceKey(variant[frame])
+			if previous, ok := bindings[key]; ok && previous != first {
+				return ReasonAttributeVaries, fmt.Sprintf(
+					"%s frame %d reuses a resource with different vertex order",
+					p.name,
+					t.clock.Start+frame,
+				), nil
+			}
+			bindings[key] = first
+		}
+	}
+	if len(seen) > 1 {
+		p.attributeFrames = representatives
+	}
+	return "", "", nil
+}
+
 func (t *track) verifyAttribute(ctx context.Context, p *part) (string, string, error) {
+	if t.frameTexcoords(p) {
+		return t.analyzeTexcoords(ctx, p)
+	}
 	u := t.unify
 	read := func(path string) ([]byte, error) { return readFile(ctx, path) }
 	ref, err := readSourceRecords(read, p.path(0), t.counts[0], p.stride)
 	if err != nil {
 		return "", "", err
 	}
-	if p.family == nil && t.identity {
-		return "", "", nil
+	if p.static != nil {
+		if t.identity {
+			return "", "", nil
+		}
+		for v := range t.counts[0] {
+			a := v * p.stride
+			b := int(u.vertex(0, uint32(v))) * p.stride
+			if !bytes.Equal(ref[a:a+p.stride], ref[b:b+p.stride]) {
+				p.changesStaticOrder = true
+				break
+			}
+		}
 	}
 	for frame := 1; frame < len(t.counts); frame++ {
 		data := ref

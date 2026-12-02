@@ -7,63 +7,74 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"slices"
 
 	"nahida.live/desktop/internal/diskio"
 	"nahida.live/desktop/internal/platform"
 	"nahida.live/desktop/internal/tools/derivedmod"
 )
 
-// generate writes the converted mod of p into the empty folder target.
-func generate(ctx context.Context, p *plan, target string, progress progressFunc) error {
+func (p *plan) prepareOutput() error {
+	p.rewrittenINIs = make(map[*iniFile][]byte)
 	byFile := make(map[*iniFile][]*track)
 	for _, t := range p.tracks {
+		t.assignPartNames()
 		byFile[t.file] = append(byFile[t.file], t)
+		if t.threads() > 0 {
+			shader, err := renderKernel(t.layout.kind, t.kernelParams())
+			if err != nil {
+				return err
+			}
+			t.shader = shader
+		}
 	}
 	emissions := make(map[*iniFile]*emission)
-	dropped := make(map[string]bool)
+	dropped := make(map[string]string)
 	for file, tracks := range byFile {
 		e, err := emitFile(file, tracks)
 		if err != nil {
 			return fmt.Errorf("rewrite %s: %w", file.Rel, err)
 		}
+		data, err := e.ed.Apply()
+		if err != nil {
+			return fmt.Errorf("rewrite %s: %w", file.Rel, err)
+		}
+		p.rewrittenINIs[file] = data
 		emissions[file] = e
 		for key := range e.deleted {
 			if r := file.Resources[key]; r != nil && r.Path != "" {
-				dropped[platform.PathFoldKey(r.Path)] = true
+				dropped[platform.PathFoldKey(r.Path)] = r.Path
 			}
 		}
 		for key := range e.rewritten {
 			if r := file.Resources[key]; r != nil && r.Path != "" {
-				dropped[platform.PathFoldKey(r.Path)] = true
+				dropped[platform.PathFoldKey(r.Path)] = r.Path
 			}
 		}
 	}
-	kept, err := keptResourceFiles(p.mod, emissions)
-	if err != nil {
-		return err
-	}
-	for path := range kept {
+	for path := range keptResourceFiles(p.mod, emissions) {
 		delete(dropped, path)
 	}
 	if p.mod.KeepAll {
 		clear(dropped)
 	}
 	for _, path := range p.mod.Replaced {
-		dropped[platform.PathFoldKey(path)] = true
+		dropped[platform.PathFoldKey(path)] = path
 	}
-	dropped[platform.PathFoldKey(filepath.Join(p.mod.Root, shaderFixesMarker))] = true
+	marker := filepath.Join(p.mod.Root, shaderFixesMarker)
+	dropped[platform.PathFoldKey(marker)] = marker
+	p.dropped = dropped
+	return nil
+}
 
+// generate writes the converted mod of p into the empty folder target.
+func generate(ctx context.Context, p *plan, target string, progress progressFunc) error {
 	if err := derivedmod.CopyTree(ctx, p.mod.Root, target, func(path string) bool {
-		return !dropped[platform.PathFoldKey(path)]
+		_, dropped := p.dropped[platform.PathFoldKey(path)]
+		return !dropped
 	}); err != nil {
 		return err
 	}
-	for file, e := range emissions {
-		data, err := e.ed.Apply()
-		if err != nil {
-			return fmt.Errorf("rewrite %s: %w", file.Rel, err)
-		}
+	for file, data := range p.rewrittenINIs {
 		path := filepath.Join(target, filepath.FromSlash(file.Rel))
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 			return err
@@ -88,7 +99,7 @@ func generate(ctx context.Context, p *plan, target string, progress progressFunc
 
 // keptResourceFiles returns the files the rewritten INIs, every untouched
 // INI and every disabled INI still name.
-func keptResourceFiles(mod *modINIs, emissions map[*iniFile]*emission) (map[string]bool, error) {
+func keptResourceFiles(mod *modINIs, emissions map[*iniFile]*emission) map[string]bool {
 	kept := make(map[string]bool)
 	for _, file := range mod.files {
 		e := emissions[file]
@@ -106,7 +117,7 @@ func keptResourceFiles(mod *modINIs, emissions map[*iniFile]*emission) (map[stri
 			}
 		}
 	}
-	return kept, nil
+	return kept
 }
 
 // write writes the track's buffers and shader under target.
@@ -153,19 +164,29 @@ func (t *track) write(ctx context.Context, target string) error {
 				return err
 			}
 		}
-		for _, p := range t.attrs {
-			data, err := readSourceRecords(os.ReadFile, p.path(0), t.counts[0], p.stride)
+	}
+	for _, p := range t.attrs {
+		if t.identity && p.attributeFrames == nil {
+			continue
+		}
+		for frame, count := range t.counts {
+			if p.attributeFrames == nil && frame != 0 {
+				break
+			}
+			if p.attributeFrames != nil && p.attributeFrames[frame] != frame {
+				continue
+			}
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			data, err := readSourceRecords(os.ReadFile, p.path(frame), count, p.stride)
 			if err != nil {
 				return err
 			}
-			if err := derivedmod.WriteNew(kind, out(p.outputName(t)), func(w io.Writer) error {
-				for v := range u.count {
-					offset := int(u.vertex(0, uint32(v))) * p.stride
-					if _, err := w.Write(data[offset : offset+p.stride]); err != nil {
-						return err
-					}
-				}
-				return nil
+			records := u.remapRecords(data, p.stride, frame)
+			if err := derivedmod.WriteNew(kind, out(p.attributeName(t, frame)), func(w io.Writer) error {
+				_, err := w.Write(records)
+				return err
 			}); err != nil {
 				return err
 			}
@@ -221,12 +242,8 @@ func (t *track) write(ctx context.Context, target string) error {
 	}); err != nil {
 		return err
 	}
-	kernel, err := renderKernel(t.layout.kind, t.kernelParams())
-	if err != nil {
-		return err
-	}
 	return derivedmod.WriteNew(kind, out(t.id+".hlsl"), func(w io.Writer) error {
-		_, err := w.Write(kernel)
+		_, err := w.Write(t.shader)
 		return err
 	})
 }
@@ -252,31 +269,33 @@ func writeIndices(w io.Writer, values []uint32, size int) error {
 // outputBytes estimates the size of the converted mod.
 func (p *plan) outputBytes(sourceBytes int64) int64 {
 	total := sourceBytes
-	seen := make(map[string]bool)
-	drop := func(path string) {
-		if path != "" && !seen[platform.PathFoldKey(path)] {
-			seen[platform.PathFoldKey(path)] = true
-			total -= fileSize(path)
-		}
+	for _, path := range p.dropped {
+		total -= fileSize(path)
+	}
+	for file, data := range p.rewrittenINIs {
+		total += int64(len(data)) - fileSize(file.Path)
 	}
 	for _, t := range p.tracks {
-		for _, path := range t.position.paths {
-			drop(path)
-		}
 		stride := int64(t.layout.stride)
-		total += int64(t.unify.count)*stride + int64(len(t.unify.animated))*(stride*int64(len(t.counts))+4)
-		if t.identity {
-			continue
+		total += int64(t.unify.count)*stride + int64(len(t.unify.animated))*stride*int64(len(t.counts))
+		total += int64(t.threads())*4 + int64(len(t.shader))
+		if !t.identity {
+			for _, part := range t.indices {
+				total += int64(part.elements) * int64(part.stride)
+			}
 		}
-		for _, part := range append(slices.Clone(t.indices), t.attrs...) {
-			for frame := range t.counts {
-				drop(part.path(frame))
+		for _, part := range t.attrs {
+			copies := 0
+			if part.attributeFrames != nil {
+				for frame, rep := range part.attributeFrames {
+					if frame == rep {
+						copies++
+					}
+				}
+			} else if !t.identity {
+				copies = 1
 			}
-			if part.family == nil && part.static != nil {
-				total += fileSize(part.static.Path)
-			} else {
-				total += fileSize(part.path(0))
-			}
+			total += int64(copies) * int64(t.unify.count) * int64(part.stride)
 		}
 	}
 	return max(total, 0)

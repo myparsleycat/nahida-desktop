@@ -68,8 +68,8 @@ func unwrapCond(cond string) string {
 	return cond
 }
 
-// clockCond returns the clock and frame of a $clock == k condition.
-func clockCond(cond string, clocks map[string]*Clock) (*Clock, int, bool) {
+// FrameCondition returns the clock and frame of a $clock == k condition.
+func FrameCondition(cond string, clocks map[string]*Clock) (*Clock, int, bool) {
 	match := clockCondRE.FindStringSubmatch(unwrapCond(cond))
 	if match == nil {
 		return nil, 0, false
@@ -98,7 +98,7 @@ func clockIf(s *Statement, clocks map[string]*Clock) *Clock {
 	}
 	var found *Clock
 	for _, b := range s.Branches {
-		c, _, ok := clockCond(b.Cond, clocks)
+		c, _, ok := FrameCondition(b.Cond, clocks)
 		if b.IsElse || !ok || (found != nil && found != c) {
 			return nil
 		}
@@ -165,7 +165,7 @@ func newGroup(
 	seen := make(map[int]bool)
 	for _, s := range run {
 		for index, b := range s.Branches {
-			_, frame, _ := clockCond(b.Cond, map[string]*Clock{c.Variable: c})
+			_, frame, _ := FrameCondition(b.Cond, map[string]*Clock{c.Variable: c})
 			end := s.End
 			if index+1 < len(s.Branches) {
 				end = s.Branches[index+1].Line

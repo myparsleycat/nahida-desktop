@@ -1,6 +1,8 @@
 package computeanim
 
 import (
+	"iter"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -17,7 +19,9 @@ type callGraph struct {
 	callees  map[*frameswap.Section][]*frameswap.Section
 	// hashed marks the sections the game runs on its own for a matching
 	// hash, whatever else runs them.
-	hashed map[*frameswap.Section]bool
+	hashed     map[*frameswap.Section]string
+	firstIndex map[*frameswap.Section]uint64
+	priority   map[*frameswap.Section]int
 }
 
 func (file *iniFile) callGraph() *callGraph {
@@ -25,11 +29,13 @@ func (file *iniFile) callGraph() *callGraph {
 		return file.calls
 	}
 	g := &callGraph{
-		byName:   make(map[string]*frameswap.Section, len(file.Sections)),
-		byHeader: make(map[int]*frameswap.Section, len(file.Sections)),
-		callers:  make(map[*frameswap.Section][]*frameswap.Section),
-		callees:  make(map[*frameswap.Section][]*frameswap.Section),
-		hashed:   make(map[*frameswap.Section]bool),
+		byName:     make(map[string]*frameswap.Section, len(file.Sections)),
+		byHeader:   make(map[int]*frameswap.Section, len(file.Sections)),
+		callers:    make(map[*frameswap.Section][]*frameswap.Section),
+		callees:    make(map[*frameswap.Section][]*frameswap.Section),
+		hashed:     make(map[*frameswap.Section]string),
+		firstIndex: make(map[*frameswap.Section]uint64),
+		priority:   make(map[*frameswap.Section]int),
 	}
 	for _, section := range file.Sections {
 		g.byName[strings.ToLower(section.Name)] = section
@@ -38,7 +44,21 @@ func (file *iniFile) callGraph() *callGraph {
 	for _, section := range file.Sections {
 		eachStatement(file, section, func(s *frameswap.Statement) {
 			if s.Key() == "hash" {
-				g.hashed[section] = true
+				g.hashed[section] = strings.ToLower(s.Value())
+			}
+			if s.Key() == "match_priority" {
+				g.priority[section], _ = strconv.Atoi(strings.TrimSpace(s.Value()))
+			}
+			if s.Key() == "match_first_index" {
+				value := strings.ToLower(s.Value())
+				digits, hex := strings.CutPrefix(value, "0x")
+				base := 10
+				if hex {
+					base = 16
+				}
+				if n, err := strconv.ParseUint(digits, base, 32); err == nil {
+					g.firstIndex[section] = n
+				}
 			}
 			if callee := g.callee(s); callee != nil {
 				g.callers[callee] = append(g.callers[callee], section)
@@ -61,10 +81,124 @@ func (file *iniFile) bindingFlow() *flow {
 
 // callee returns the section of the INI a run = statement runs.
 func (g *callGraph) callee(s *frameswap.Statement) *frameswap.Section {
-	if s.Key() != "run" {
+	switch s.Key() {
+	case "run", "pre run", "post run":
+	default:
 		return nil
 	}
 	return g.byName[strings.ToLower(s.Value())]
+}
+
+type commandTarget struct {
+	file    *iniFile
+	section *frameswap.Section
+}
+
+func (m *modINIs) indexCommands(file *iniFile) {
+	if len(file.Sections) == 0 {
+		return
+	}
+	var namespace string
+	for _, line := range file.Text.Lines[:file.Sections[0].Header] {
+		statement := frameswap.Statement{Kind: frameswap.StatementPlain, Text: frameswap.StatementText(line)}
+		if statement.Key() == "namespace" {
+			namespace = strings.ToLower(statement.Value())
+		}
+	}
+	if namespace == "" {
+		return
+	}
+
+	for _, section := range file.Sections {
+		name := strings.ToLower(section.Name)
+		for _, prefix := range []string{"commandlist", "customshader"} {
+			if suffix, ok := strings.CutPrefix(name, prefix); ok {
+				qualified := prefix + "\\" + namespace + "\\" + suffix
+				if _, exists := m.commands[qualified]; exists {
+					m.commands[qualified] = commandTarget{}
+				} else {
+					m.commands[qualified] = commandTarget{file, section}
+				}
+			}
+		}
+	}
+}
+
+type commandEffects struct {
+	writes uint64
+	draws  bool
+	aborts bool
+}
+
+func (file *iniFile) externalEffects(name string) commandEffects {
+	unknown := commandEffects{writes: 1<<slotCount - 1, draws: true, aborts: true}
+	name = strings.ToLower(name)
+	m := file.mod
+	if m == nil || m.commands[name].section == nil {
+		return unknown
+	}
+	if effects, ok := m.effects[name]; ok {
+		return effects
+	}
+
+	var effects commandEffects
+	pending := []commandTarget{m.commands[name]}
+	seen := make(map[commandTarget]bool)
+	for len(pending) > 0 {
+		target := pending[len(pending)-1]
+		pending = pending[:len(pending)-1]
+		if target.section == nil {
+			effects = unknown
+			break
+		}
+		if seen[target] {
+			continue
+		}
+		seen[target] = true
+		eachStatement(target.file, target.section, func(s *frameswap.Statement) {
+			key := unstagedKey(s.Key())
+			if slot, ok := bindingKeys[key]; ok {
+				effects.writes |= 1 << slot
+			}
+			switch {
+			case key == "run":
+				next := m.commands[strings.ToLower(s.Value())]
+				if local := target.file.callGraph().callee(s); local != nil {
+					next = commandTarget{target.file, local}
+				}
+				pending = append(pending, next)
+			case key == "checktextureoverride":
+				effects = unknown
+			case strings.HasPrefix(key, "draw"),
+				strings.HasPrefix(key, "dispatch"),
+				key == "$\\srmi\\vertex_count",
+				key == "$\\srmi\\vertcount":
+				effects.draws = true
+			case key == "handling" && strings.EqualFold(s.Value(), "abort"):
+				effects.aborts = true
+			}
+		})
+	}
+	m.effects[name] = effects
+	return effects
+}
+
+func (file *iniFile) canDraw(root *frameswap.Section) bool {
+	calls := file.callGraph()
+	for section := range withCallees(file, map[*frameswap.Section]bool{root: true}) {
+		draw := false
+		eachStatement(file, section, func(s *frameswap.Statement) {
+			key := unstagedKey(s.Key())
+			if strings.HasPrefix(key, "draw") ||
+				key == "run" && calls.callee(s) == nil && file.externalEffects(s.Value()).draws {
+				draw = true
+			}
+		})
+		if draw {
+			return true
+		}
+	}
+	return false
 }
 
 // callerScope returns the sections that run what groups select: their own
@@ -144,13 +278,40 @@ func eachStatement(file *iniFile, section *frameswap.Section, visit func(*frames
 
 // countBindings are the bindings that name the mesh a vertex count line
 // counts, by the key of the count.
-var countBindings = map[string]string{
-	"draw":                `vb0`,
-	`$\srmi\vertex_count`: `resource\srmi\positionbuffer`,
-	`$\srmi\vertcount`:    `resource\srmi\positionbuffer`,
+var countBindings = map[string]int{
+	"draw": posSlot, "drawinstanced": posSlot,
+	`$\srmi\vertex_count`: skinSlot, `$\srmi\vertcount`: skinSlot,
 }
 
-var bindingKeys = map[string]bool{`vb0`: true, `resource\srmi\positionbuffer`: true}
+const (
+	skinSlot = iota
+	skinBlendSlot
+	ibSlot
+	posSlot
+	uvSlot
+	blendSlot
+)
+
+const slotCount = posSlot + 32 // D3D11 input-assembler vertex buffer slots.
+
+var bindingKeys = func() map[string]int {
+	keys := map[string]int{
+		"ib":                           ibSlot,
+		`resource\srmi\positionbuffer`: skinSlot,
+		`resource\srmi\blendbuffer`:    skinBlendSlot,
+	}
+	for slot := posSlot; slot < slotCount; slot++ {
+		keys["vb"+strconv.Itoa(slot-posSlot)] = slot
+	}
+	return keys
+}()
+
+func countOperand(key string) (string, int) {
+	if plain := unstagedKey(key); plain != key && (plain == "draw" || plain == "drawinstanced") {
+		return plain, 3
+	}
+	return key, 2
+}
 
 func isSRMICount(key string) bool { return key == `$\srmi\vertex_count` || key == `$\srmi\vertcount` }
 
@@ -160,8 +321,7 @@ func isSRMICount(key string) bool { return key == `$\srmi\vertex_count` || key =
 // converter cannot tie to it: the SRMI vertex counts outside the scope, and
 // lines that may count it but also another mesh, an unknown resource, or a
 // frame selection kept as it is. short are the lines that may count it and
-// hold a smaller frame's count, which no count fits once the frames share
-// one mesh in another vertex order.
+// hold a smaller frame's count and need a separate whole-mesh check.
 func (t *track) countCandidates() (inScope, untied, short []int) {
 	t.countAlts = make(map[int][]string)
 	largest := strconv.Itoa(slices.Max(t.counts))
@@ -195,23 +355,23 @@ func (t *track) countCandidates() (inScope, untied, short []int) {
 	for _, section := range t.file.Sections {
 		inside := scope[section]
 		f.visitSection(section, func(s *frameswap.Statement, bound bindings) {
-			key := s.Key()
+			key, operand := countOperand(s.Key())
 			if !literalKeys[key] || excluded[s.Line] {
 				return
 			}
 			tokens := frameswap.Tokenize(t.file.Text.Lines[s.Line])
-			if len(tokens) < 3 || !frameCount[tokens[2].Text] {
+			if len(tokens) <= operand || !frameCount[tokens[operand].Text] {
 				return
 			}
 			owner := ownerTrack
 			if binding, ok := countBindings[key]; ok {
-				t.countAlts[s.Line] = slices.Clone(bound[binding])
-				owner = ownerOf(t.file, paths, sizes, home, bound[binding])
+				t.countAlts[s.Line] = bound.names(binding)
+				owner = ownerOf(t.file, paths, sizes, home, t.countAlts[s.Line])
 			}
 			relevant := inside || isSRMICount(key)
 			switch {
 			case owner == ownerOther || !relevant:
-			case tokens[2].Text != largest:
+			case tokens[operand].Text != largest:
 				short = append(short, s.Line)
 			case owner == ownerMixed || kept[s.Line] || !inside:
 				untied = append(untied, s.Line)
@@ -221,6 +381,467 @@ func (t *track) countCandidates() (inScope, untied, short []int) {
 		})
 	}
 	return inScope, untied, short
+}
+
+// Some SRMI exports use the first frame's full vertex count in both skinning
+// paths for every frame, even when later frames split additional vertices.
+func (t *track) fixedSkinningCounts(short []int) bool {
+	if !t.srmi || len(t.overrides) == 0 || slices.Min(t.counts) != t.counts[0] {
+		return false
+	}
+	n := strconv.Itoa(t.counts[0])
+	for _, line := range t.overrides {
+		tokens := frameswap.Tokenize(t.file.Text.Lines[line])
+		if len(tokens) != 3 || tokens[2].Text != n {
+			return false
+		}
+	}
+	candidates := make(map[int]bool, len(short))
+	for _, line := range short {
+		candidates[line] = true
+	}
+	for _, g := range t.position.groups {
+		for frame, branch := range g.Branches {
+			draw, srmi := false, false
+			for _, line := range branch.Lines {
+				key, operand := countOperand(line.Key)
+				if key != "draw" && !isSRMICount(key) {
+					continue
+				}
+				names := t.countAlts[line.Line]
+				if !candidates[line.Line] || len(names) != 1 ||
+					!slices.ContainsFunc(t.position.variants, func(v []string) bool {
+						return strings.EqualFold(v[frame], names[0])
+					}) {
+					return false
+				}
+				args := line.Tokens[operand:]
+				if len(args) == 0 || args[0].Text != n {
+					return false
+				}
+				if key == "draw" {
+					if len(args) != 3 || args[1].Text != "," || args[2].Text != "0" {
+						return false
+					}
+					draw = true
+				} else {
+					if len(args) != 1 {
+						return false
+					}
+					srmi = true
+				}
+				delete(candidates, line.Line)
+			}
+			if !draw || !srmi {
+				return false
+			}
+		}
+	}
+	return len(candidates) == 0
+}
+
+func (p *part) member(name string) bool {
+	if p.family != nil {
+		return p.family.member(name)
+	}
+	return strings.EqualFold(p.static.Name, name)
+}
+
+func (t *track) ownsIndex(name string) bool {
+	for _, part := range t.indices {
+		if part.member(name) {
+			return true
+		}
+	}
+	return false
+}
+
+func (m *modINIs) matchingOverrides(file *iniFile, section *frameswap.Section) iter.Seq2[*iniFile, *frameswap.Section] {
+	graph := file.callGraph()
+	hash := graph.hashed[section]
+	first, limited := graph.firstIndex[section]
+	return func(yield func(*iniFile, *frameswap.Section) bool) {
+		for _, otherFile := range m.files {
+			otherGraph := otherFile.callGraph()
+			for other, otherHash := range otherGraph.hashed {
+				second, otherLimited := otherGraph.firstIndex[other]
+				if other == section || hash != otherHash || limited && otherLimited && first != second {
+					continue
+				}
+				if !yield(otherFile, other) {
+					return
+				}
+			}
+		}
+	}
+}
+
+func (b bindings) alwaysSkips() bool {
+	for state := range b {
+		if !state.skip {
+			return false
+		}
+	}
+	return len(b) > 0
+}
+
+type overrideBindings struct {
+	position, index, skinned, skipped bool
+	before, game, post                attributeSlots
+}
+
+type attributeSlots struct {
+	unmapped, remapped uint64
+}
+
+func (a *attributeSlots) merge(other attributeSlots) {
+	a.unmapped |= other.unmapped
+	a.remapped |= other.remapped
+}
+
+func (t *track) attributeSlots(file *iniFile, state bindingState, inherited attributeSlots) attributeSlots {
+	slots := inherited
+	for slot, name := range state.buffers {
+		if (slot < uvSlot && slot != skinBlendSlot) || strings.HasPrefix(name, unboundPrefix) {
+			continue
+		}
+		bit := uint64(1) << slot
+		slots.unmapped &^= bit
+		slots.remapped &^= bit
+		if name == "null" {
+			continue
+		}
+		if file == t.file {
+			found := false
+			for _, p := range t.attrs {
+				if p.member(name) {
+					if p.changesStaticOrder {
+						slots.remapped |= bit
+					}
+					found = true
+					break
+				}
+			}
+			if found {
+				continue
+			}
+		}
+		slots.unmapped |= bit
+	}
+	return slots
+}
+
+func (t *track) overridePeers(home map[*frameswap.Section]bool) map[*frameswap.Section]overrideBindings {
+	calls := t.file.callGraph()
+	peers := make(map[*frameswap.Section]overrideBindings)
+	skinning := false
+	for section := range home {
+		if calls.hashed[section] != "" && (t.componentHook(section, "blend") || t.componentHook(section, "position")) {
+			skinning = true
+		}
+	}
+	for _, source := range t.mod.files {
+		calls := source.callGraph()
+		flow := source.bindingFlow()
+		for section := range calls.hashed {
+			end := flow.gameDrawBindings(section)
+			pos := source == t.file && slices.ContainsFunc(end.names(posSlot), t.position.member)
+			ib := source == t.file && slices.ContainsFunc(end.names(ibSlot), t.ownsIndex)
+			skinned := source == t.file && t.srmi && skinning && t.componentHook(section, "ib")
+			if skinned {
+				peer := peers[section]
+				peer.skinned = true
+				peers[section] = peer
+			}
+			skip := end.alwaysSkips() && strings.HasPrefix(strings.ToLower(section.Name), "textureoverride")
+			if skip {
+				eachStatement(source, section, func(s *frameswap.Statement) {
+					key := s.Key()
+					if (strings.HasPrefix(key, "match_") && key != "match_priority" && key != "match_first_index") ||
+						key == "filter_index" {
+						skip = false
+					}
+					if key == "match_first_index" {
+						if _, ok := calls.firstIndex[section]; !ok {
+							skip = false
+						}
+					}
+				})
+			}
+			var preAttrs, postAttrs attributeSlots
+			for state := range end {
+				preAttrs.merge(t.attributeSlots(source, state, attributeSlots{}))
+			}
+			for state := range flow.postDraws[section] {
+				postAttrs.merge(t.attributeSlots(source, state, attributeSlots{}))
+			}
+			if !pos && !ib && !skinned && !skip && preAttrs == (attributeSlots{}) && postAttrs == (attributeSlots{}) {
+				continue
+			}
+			for file, other := range t.mod.matchingOverrides(source, section) {
+				peer := peers[other]
+				peer.game.merge(preAttrs)
+				peer.post.merge(preAttrs)
+				if calls.priority[section] <= file.callGraph().priority[other] {
+					peer.before.merge(preAttrs)
+					peer.post.merge(postAttrs)
+				}
+				peer.position = peer.position || pos
+				peer.index = peer.index || ib
+				peer.skinned = peer.skinned || skinned
+				_, limited := calls.firstIndex[section]
+				_, otherLimited := file.callGraph().firstIndex[other]
+				if skip && (!limited || otherLimited) &&
+					strings.HasPrefix(strings.ToLower(other.Name), "textureoverride") {
+					peer.skipped = true
+				}
+				peers[other] = peer
+			}
+		}
+	}
+	return peers
+}
+
+func (t *track) componentHook(section *frameswap.Section, kind string) bool {
+	if section == nil {
+		return false
+	}
+	name := strings.TrimRight(strings.ToLower(section.Name), "0123456789")
+	return name == "textureoverride"+t.comp+kind
+}
+
+func (t *track) skinningDraw(state bindingState) bool {
+	if !t.srmi || t.file.callGraph().hashed[state.root] == "" || !t.position.member(state.buffers[posSlot]) {
+		return false
+	}
+	if !t.componentHook(state.root, "blend") && !t.componentHook(state.root, "position") {
+		return false
+	}
+	blend := strings.ToLower(state.buffers[blendSlot])
+	if !strings.HasPrefix(blend, "resource"+t.comp+"blend") {
+		return false
+	}
+	return slices.ContainsFunc(t.attrs, func(p *part) bool { return p.member(blend) })
+}
+
+func (t *track) partialDraw(countLines []int) (*iniFile, int) {
+	whole := make(map[int]bool, len(countLines))
+	for _, line := range countLines {
+		whole[line] = true
+	}
+	for _, g := range t.position.groups {
+		for _, s := range g.Slots {
+			key := unstagedKey(s.Key)
+			if s.Kind == frameswap.SlotLiteral && (key == "draw" || key == "drawinstanced") &&
+				literalTrack(g, s, t.file.families) == t.position {
+				for _, b := range g.Branches {
+					whole[b.Lines[s.Position].Line] = true
+				}
+			}
+		}
+	}
+	home := callerScope(t.file, t.position.groups)
+	sizes := t.frameSizes()
+	scope := withCallees(t.file, home)
+	peers := t.overridePeers(home)
+	shaders := make(map[*frameswap.Section]bool)
+	for _, section := range t.file.Sections {
+		if strings.HasPrefix(strings.ToLower(section.Name), "customshader") {
+			shaders[section] = true
+		}
+	}
+	shaders = withCallees(t.file, shaders)
+	for _, file := range t.mod.files {
+		local := file == t.file
+		flow := file.bindingFlow()
+		for _, section := range file.Sections {
+			partial := -1
+			attributes := func(state bindingState, game bool) attributeSlots {
+				peer := peers[state.root]
+				inherited := peer.before
+				if state.afterGameDraw {
+					inherited = peer.post
+				} else if game {
+					inherited = peer.game
+				}
+				return t.attributeSlots(file, state, inherited)
+			}
+			skinMismatch := func(state bindingState, attrs attributeSlots) bool {
+				skin := state.buffers[skinSlot]
+				own := local && t.position.member(skin)
+				const blend = uint64(1) << skinBlendSlot
+				return own && attrs.unmapped&blend != 0 || !own && attrs.remapped&blend != 0
+			}
+			indexed := func(state bindingState, zero, game bool) bool {
+				pos, ib := state.buffers[posSlot], state.buffers[ibSlot]
+				peer := peers[state.root]
+				gamePos, gameIB := strings.HasPrefix(pos, unboundPrefix), strings.HasPrefix(ib, unboundPrefix)
+				ownPos, ownIB := local && t.position.member(pos), local && t.ownsIndex(ib)
+				usesPos := ownPos || gamePos && peer.position
+				usesIB := ownIB || gameIB && peer.index
+				attrs := attributes(state, game)
+				if (usesPos || usesIB) && attrs.unmapped>>uvSlot != 0 ||
+					!usesPos && (!gamePos || !peer.skinned) && attrs.remapped>>uvSlot != 0 {
+					return true
+				}
+				if !ownIB && (ownPos || usesPos && !gameIB) {
+					return true
+				}
+				matchingPosition := ownPos || gamePos && (peer.skinned || !ownIB && peer.position)
+				if usesIB && !matchingPosition {
+					return true
+				}
+				return !zero && (usesIB || usesPos)
+			}
+			flow.visitSection(section, func(s *frameswap.Statement, bound bindings) {
+				if partial >= 0 {
+					return
+				}
+				key := unstagedKey(s.Key())
+				switch key {
+				case `$\srmi\vertex_count`, `$\srmi\vertcount`:
+					for state := range bound {
+						if skinMismatch(state, attributes(state, false)) {
+							partial = s.Line
+							return
+						}
+					}
+				case "run":
+					if flow.calls.callee(s) == nil && file.externalEffects(s.Value()).draws {
+						for state := range bound {
+							if indexed(state, false, false) || skinMismatch(state, attributes(state, false)) {
+								partial = s.Line
+								return
+							}
+						}
+					}
+				case "drawindexed", "drawindexedinstanced", "drawindexedinstancedindirect":
+					zero := zeroBaseVertex(key, s.Value())
+					for state := range bound {
+						if indexed(state, zero, false) ||
+							!zero && scope[section] &&
+								ownerOf(
+									t.file,
+									t.position.paths,
+									sizes,
+									home,
+									[]string{state.buffers[posSlot]},
+								) != ownerOther {
+							partial = s.Line
+							return
+						}
+					}
+				case "draw", "drawinstanced", "drawinstancedindirect", "drawauto":
+					start, count, ok := vertexRange(key, s.Value(), t.unify.count)
+					resized := local && whole[s.Line] && count != t.unify.count
+					for state := range bound {
+						pos := state.buffers[posSlot]
+						inherited := strings.HasPrefix(pos, unboundPrefix) && peers[state.root].position
+						attrs := attributes(state, false)
+						ownPos := local && t.position.member(pos)
+						if attrs.remapped>>uvSlot != 0 && !inherited && !ownPos {
+							partial = s.Line
+							return
+						}
+						if !inherited &&
+							(!scope[section] || ownerOf(t.file, t.position.paths, sizes, home, []string{pos}) == ownerOther) {
+							continue
+						}
+						if attrs.unmapped>>uvSlot != 0 {
+							partial = s.Line
+							return
+						}
+						if ok && !resized && t.unify.preservesRange(start, count, state.frame(t.clock)) {
+							continue
+						}
+						if local && whole[s.Line] && ok && start == 0 && key == "draw" && !shaders[section] &&
+							t.skinningDraw(state) {
+							continue
+						}
+						partial = s.Line
+						return
+					}
+				}
+			})
+			if partial >= 0 {
+				return file, partial
+			}
+			if file.callGraph().hashed[section] == "" {
+				continue
+			}
+			for end := range flow.gameDrawBindings(section) {
+				if skinMismatch(end, attributes(end, true)) ||
+					!end.skip && !peers[section].skipped && indexed(end, false, true) {
+					return file, section.Header
+				}
+				if local && t.componentHook(section, "texcoord") && t.unmappedAttribute(file, end.buffers[uvSlot]) {
+					return file, section.Header
+				}
+			}
+		}
+	}
+	return nil, -1
+}
+
+func (t *track) unmappedAttribute(file *iniFile, name string) bool {
+	if name == "null" || strings.HasPrefix(name, unboundPrefix) {
+		return false
+	}
+	return file != t.file || !slices.ContainsFunc(t.attrs, func(p *part) bool { return p.member(name) })
+}
+
+func zeroBaseVertex(key, value string) bool {
+	args := strings.Split(value, ",")
+	var base string
+	switch {
+	case key == "drawindexed" && strings.EqualFold(strings.TrimSpace(value), "auto"):
+		return true
+	case key == "drawindexed" && len(args) == 3:
+		base = args[2]
+	case key == "drawindexedinstanced" && len(args) == 5:
+		base = args[3]
+	default:
+		return false
+	}
+	n, err := strconv.Atoi(strings.TrimSpace(base))
+	return err == nil && n == 0
+}
+
+func vertexRange(key, value string, limit int) (start, count int, valid bool) {
+	args := strings.Split(value, ",")
+	var startArg string
+	switch {
+	case key == "draw" && len(args) == 2:
+		startArg = args[1]
+	case key == "drawinstanced" && len(args) == 4:
+		startArg = args[2]
+	default:
+		return 0, 0, false
+	}
+	start, err := strconv.Atoi(strings.TrimSpace(startArg))
+	if err != nil || start < 0 || start > limit {
+		return 0, 0, false
+	}
+	count, err = strconv.Atoi(strings.TrimSpace(args[0]))
+	if err != nil || count < 0 || count > limit-start {
+		return 0, 0, false
+	}
+	return start, count, true
+}
+
+func (u *unified) preservesRange(start, count, frame int) bool {
+	frames := u.frameIdx
+	if frame >= 0 && frame < len(frames) {
+		frames = frames[frame : frame+1]
+	}
+	for _, indices := range frames {
+		for v := start; v < start+count; v++ {
+			if indices[v] != uint32(v) {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 func (t *track) frameSizes() map[int64]bool {
@@ -284,13 +905,23 @@ func ownerOf(
 	return ownerTrack
 }
 
-// bindings holds, for each binding key, every resource it may name at a
-// point of a section; "?" stands for a value that is not a resource name.
-type bindings map[string][]string
+// Each state keeps the resources selected along one control-flow path together.
+type bindingState struct {
+	buffers       [slotCount]string
+	frames        *frameChoice
+	root          *frameswap.Section
+	skip          bool
+	aborted       bool
+	afterGameDraw bool
+}
 
-// inherited stands, in the bindings a section leaves, for the paths that
-// do not bind the key, which keep what the caller bound.
-const inherited = "\x00inherited"
+type frameChoice struct {
+	clock *frameswap.Clock
+	frame int
+	prior *frameChoice
+}
+
+type bindings map[bindingState]struct{}
 
 // unboundPrefix, followed by the line of a section's header, stands for
 // what a key holds when the game itself runs the section: its own binding
@@ -299,233 +930,379 @@ const unboundPrefix = "\x00unbound\x00"
 
 func unbound(section *frameswap.Section) string { return unboundPrefix + strconv.Itoa(section.Header) }
 
-// bind applies a binding statement. In a section whose if blocks do not
-// balance, accumulate keeps what the key held, since the statement may sit
-// in a branch that does not run.
-func (b bindings) bind(s *frameswap.Statement, accumulate bool) {
-	key := s.Key()
-	if !bindingKeys[key] {
-		return
+func uniformState(value string) bindingState {
+	var state bindingState
+	for slot := range state.buffers {
+		state.buffers[slot] = value
 	}
-	var name string
-	for _, tok := range frameswap.Tokenize(s.Value()) {
-		if frameswap.IsResourceToken(tok.Text) {
-			name = tok.Text
-		}
-	}
+	return state
+}
+
+func (b bindings) names(slot int) []string {
+	seen := make(map[string]bool)
 	var names []string
-	switch {
-	case name != "":
-		names = []string{name}
-	case strings.EqualFold(strings.TrimSpace(s.Value()), "null"):
-	default:
-		names = []string{"?"}
-	}
-	if accumulate {
-		names = appendNames(b[key], names...)
-	}
-	b[key] = names
-}
-
-func (b bindings) clone() bindings {
-	out := make(bindings, len(b))
-	for key, names := range b {
-		out[key] = slices.Clone(names)
-	}
-	return out
-}
-
-func appendNames(names []string, more ...string) []string {
-	for _, name := range more {
-		if !slices.ContainsFunc(names, func(n string) bool { return strings.EqualFold(n, name) }) {
+	for state := range b {
+		name := state.buffers[slot]
+		if !seen[name] {
+			seen[name] = true
 			names = append(names, name)
 		}
 	}
 	return names
 }
 
+func unstagedKey(key string) string {
+	return strings.TrimPrefix(strings.TrimPrefix(key, "pre "), "post ")
+}
+
+type callInput struct {
+	section *frameswap.Section
+	state   bindingState
+	post    bool
+}
+
 // flow follows bindings through the statements of one INI: into the
 // sections run = statements run, and from the statements that run a section
 // into it.
 type flow struct {
-	file    *iniFile
-	calls   *callGraph
-	exits   map[*frameswap.Section]bindings
-	entries map[*frameswap.Section]bindings
-	// active and entering mark the sections whose exit or entry bindings
-	// are being computed, to cut call cycles.
-	active, entering map[*frameswap.Section]bool
-	// groupLast holds the last line of each frame selection of one if
-	// block, which covers every frame and so leaves no path through it.
-	groupLast map[int]int
+	file      *iniFile
+	calls     *callGraph
+	observed  map[int]bindings
+	gameDraws map[*frameswap.Section]bindings
+	postDraws map[*frameswap.Section]bindings
+	outputs   map[callInput]bindings
+	active    map[*frameswap.Section]bool
+	groups    map[int]*frameswap.Group
+	choices   map[frameChoice]*frameChoice
+	tracked   map[*frameswap.Clock]bool
 }
 
 func newFlow(file *iniFile) *flow {
 	f := &flow{
-		file: file, calls: file.callGraph(),
-		exits: make(map[*frameswap.Section]bindings), entries: make(map[*frameswap.Section]bindings),
-		active: make(map[*frameswap.Section]bool), entering: make(map[*frameswap.Section]bool),
-		groupLast: make(map[int]int),
+		file:    file,
+		calls:   file.callGraph(),
+		outputs: make(map[callInput]bindings),
+		active:  make(map[*frameswap.Section]bool),
+		groups:  make(map[int]*frameswap.Group),
+		choices: make(map[frameChoice]*frameChoice),
+		tracked: make(map[*frameswap.Clock]bool),
 	}
 	for _, g := range file.Groups {
-		if g.Reason == "" {
-			f.groupLast[g.First] = g.Last
+		if g.Reason == "" && slices.ContainsFunc(g.Branches[0].Lines, func(line frameswap.FlatLine) bool {
+			key := unstagedKey(line.Key)
+			_, binds := bindingKeys[key]
+			return binds || literalKeys[key] || strings.HasPrefix(key, "draw") || key == "run" || key == "handling" ||
+				file.Clocks[strings.TrimPrefix(key, "$")] != nil
+		}) {
+			f.groups[g.First] = g
+			f.tracked[g.Clock] = true
 		}
 	}
 	return f
 }
 
-// visitSection visits a section's plain statements with the bindings that
-// may hold at each, before the statement applies.
+func (f *flow) evaluate() {
+	if f.observed != nil {
+		return
+	}
+	f.observed = make(map[int]bindings)
+	f.gameDraws = make(map[*frameswap.Section]bindings)
+	f.postDraws = make(map[*frameswap.Section]bindings)
+	for _, section := range f.file.Sections {
+		if len(f.calls.callers[section]) > 0 && f.calls.hashed[section] == "" {
+			continue
+		}
+		state := uniformState(unbound(section))
+		state.root = section
+		pre := f.phase(section, bindings{state: {}}, false)
+		f.gameDraws[section] = pre
+
+		// The game's post notification starts a new command-list invocation.
+		post := make(bindings, len(pre))
+		for state := range pre {
+			state.aborted = false
+			state.afterGameDraw = true
+			post[state] = struct{}{}
+		}
+		f.postDraws[section] = f.phase(section, post, true)
+	}
+}
+
+func (f *flow) gameDrawBindings(section *frameswap.Section) bindings {
+	f.evaluate()
+	return f.gameDraws[section]
+}
+
 func (f *flow) visitSection(section *frameswap.Section, visit func(*frameswap.Statement, bindings)) {
-	bound := f.entry(section).clone()
+	f.evaluate()
+	eachStatement(f.file, section, func(s *frameswap.Statement) {
+		if seen := f.observed[s.Line]; len(seen) > 0 {
+			visit(s, seen)
+		}
+	})
+}
+
+func (f *flow) phase(section *frameswap.Section, bound bindings, post bool) bindings {
+	stopped := make(bindings)
+	step := func(s *frameswap.Statement, before bindings) bindings {
+		key := s.Key()
+		implicitRun := key == "run" && !strings.HasPrefix(strings.ToLower(s.Value()), "customshader")
+		if !implicitRun && post != strings.HasPrefix(key, "post ") {
+			return before
+		}
+		if len(before) == 0 {
+			return before
+		}
+		if f.observed[s.Line] == nil {
+			f.observed[s.Line] = make(bindings)
+		}
+		maps.Copy(f.observed[s.Line], before)
+		after := f.step(s, before, section.Body == nil, post)
+		for state := range after {
+			if state.aborted {
+				stopped[state] = struct{}{}
+				delete(after, state)
+			}
+		}
+		return after
+	}
 	if section.Body == nil {
-		eachStatement(f.file, section, func(s *frameswap.Statement) {
-			visit(s, bound)
-			f.step(s, bound, true)
-		})
-		return
-	}
-	f.visitBlock(section.Body, bound, visit)
-}
-
-// entry returns the bindings that may hold when a section starts: the
-// game's own binding when the game runs it, for a section nothing else runs
-// or one with a hash, and what any statement that runs it may see.
-func (f *flow) entry(section *frameswap.Section) bindings {
-	if entry, ok := f.entries[section]; ok {
-		return entry
-	}
-	entry := bindings{}
-	callers := f.calls.callers[section]
-	if len(callers) == 0 || f.calls.hashed[section] {
-		for key := range bindingKeys {
-			entry[key] = []string{unbound(section)}
-		}
-	}
-	if len(callers) == 0 {
-		f.entries[section] = entry
-		return entry
-	}
-	if f.entering[section] {
-		for key := range bindingKeys {
-			entry[key] = appendNames(entry[key], "?")
-		}
-		return entry
-	}
-	f.entering[section] = true
-	seen := make(map[*frameswap.Section]bool, len(callers))
-	for _, caller := range callers {
-		if seen[caller] {
-			continue
-		}
-		seen[caller] = true
-		f.visitSection(caller, func(s *frameswap.Statement, bound bindings) {
-			if f.calls.callee(s) != section {
-				return
-			}
-			for key := range bindingKeys {
-				entry[key] = appendNames(entry[key], bound[key]...)
-			}
-		})
-	}
-	f.entering[section] = false
-	f.entries[section] = entry
-	return entry
-}
-
-// step applies a plain statement to the bindings: a binding of its own, or
-// what the section it runs leaves. A run = of a command list the INI does
-// not declare, such as the importers' shared ones, keeps the bindings.
-// accumulate keeps what each key held as well, as bind does.
-func (f *flow) step(s *frameswap.Statement, bound bindings, accumulate bool) {
-	bound.bind(s, accumulate)
-	callee := f.calls.callee(s)
-	if callee == nil {
-		return
-	}
-	exit := f.exit(callee)
-	for key := range bindingKeys {
-		var names []string
-		if accumulate {
-			names = slices.Clone(bound[key])
-		}
-		for _, name := range exit[key] {
-			if name == inherited {
-				names = appendNames(names, bound[key]...)
-			} else {
-				names = appendNames(names, name)
-			}
-		}
-		bound[key] = names
-	}
-}
-
-// exit returns the bindings a section leaves, with inherited for the paths
-// that keep the caller's. A custom shader may restore what it binds once it
-// has run, so what the caller held stays possible after one.
-func (f *flow) exit(section *frameswap.Section) bindings {
-	if exit, ok := f.exits[section]; ok {
-		return exit
-	}
-	start := bindings{}
-	for key := range bindingKeys {
-		start[key] = []string{inherited}
-	}
-	if f.active[section] {
-		for key := range bindingKeys {
-			start[key] = []string{"?"}
-		}
-		return start
-	}
-	f.active[section] = true
-	if section.Body == nil {
-		eachStatement(f.file, section, func(s *frameswap.Statement) { f.step(s, start, true) })
+		eachStatement(f.file, section, func(s *frameswap.Statement) { bound = step(s, bound) })
 	} else {
-		f.visitBlock(section.Body, start, nil)
+		bound = f.visitBlock(section.Body, bound, step)
 	}
-	if strings.HasPrefix(strings.ToLower(section.Name), "customshader") {
-		for key := range bindingKeys {
-			start[key] = appendNames(start[key], inherited)
-		}
+	if len(stopped) > 0 {
+		bound = maps.Clone(bound)
+		maps.Copy(bound, stopped)
 	}
-	f.active[section] = false
-	f.exits[section] = start
-	return start
+	return bound
 }
 
-// visitBlock visits a block's plain statements in order with the bindings
-// that may hold at each, before the statement applies. After an if block a
-// key may hold what any branch left, or what it held before when no else
-// branch exists and the block is not a frame selection covering every frame.
-func (f *flow) visitBlock(body []*frameswap.Statement, bound bindings, visit func(*frameswap.Statement, bindings)) {
-	for _, s := range body {
-		if s.Kind == frameswap.StatementPlain {
-			if visit != nil {
-				visit(s, bound)
-			}
-			f.step(s, bound, false)
+func (f *flow) call(callee *frameswap.Section, bound bindings, post bool) bindings {
+	result := make(bindings)
+	for state := range bound {
+		if state.aborted {
+			result[state] = struct{}{}
 			continue
 		}
-		after := make([]bindings, 0, len(s.Branches)+1)
-		for _, b := range s.Branches {
-			inner := bound.clone()
-			f.visitBlock(b.Body, inner, visit)
-			after = append(after, inner)
+		input := callInput{section: callee, state: state, post: post}
+		end, ok := f.outputs[input]
+		if !ok {
+			end = f.phase(callee, bindings{state: {}}, post)
+			f.outputs[input] = end
 		}
-		last, selection := f.groupLast[s.Line]
-		exhaustive := s.Branches[len(s.Branches)-1].IsElse || (selection && last == s.End)
-		if !exhaustive {
-			after = append(after, bound.clone())
+		maps.Copy(result, end)
+	}
+	return result
+}
+
+func (f *flow) step(s *frameswap.Statement, bound bindings, accumulate, post bool) bindings {
+	var result bindings
+	if slot, ok := bindingKeys[unstagedKey(s.Key())]; ok {
+		name := "?"
+		if strings.EqualFold(strings.TrimSpace(s.Value()), "null") {
+			name = "null"
 		}
-		for key := range bindingKeys {
-			var names []string
-			for _, inner := range after {
-				names = appendNames(names, inner[key]...)
+		for _, tok := range frameswap.Tokenize(s.Value()) {
+			if frameswap.IsResourceToken(tok.Text) {
+				name = tok.Text
 			}
-			bound[key] = names
+		}
+		result = make(bindings, len(bound))
+		for state := range bound {
+			state.buffers[slot] = name
+			result[state] = struct{}{}
+		}
+	} else if unstagedKey(s.Key()) == "handling" {
+		result = make(bindings, len(bound))
+		for state := range bound {
+			switch strings.ToLower(s.Value()) {
+			case "skip":
+				state.skip = true
+			case "abort":
+				state.aborted = true
+			}
+			result[state] = struct{}{}
+		}
+	} else if callee := f.calls.callee(s); callee != nil {
+		if f.active[callee] {
+			return bindings{uniformState("?"): {}}
+		}
+		f.active[callee] = true
+		custom := strings.HasPrefix(strings.ToLower(callee.Name), "customshader")
+		if custom || s.Key() != "run" {
+			result = f.call(callee, bound, false)
+			result = f.call(callee, result, true)
+		} else {
+			result = f.call(callee, bound, post)
+		}
+		delete(f.active, callee)
+		accumulate = accumulate || custom
+	} else if unstagedKey(s.Key()) == "run" {
+		effects := f.file.externalEffects(s.Value())
+		if effects.writes == 0 && !effects.aborts {
+			return bound
+		}
+		result = make(bindings, len(bound))
+		for state := range bound {
+			for slot := range state.buffers {
+				if effects.writes&(1<<slot) != 0 {
+					state.buffers[slot] = "?"
+				}
+			}
+			result[state] = struct{}{}
+			if effects.aborts {
+				state.aborted = true
+				result[state] = struct{}{}
+			}
+		}
+		accumulate = true
+	} else if f.file.Clocks[strings.TrimPrefix(unstagedKey(s.Key()), "$")] != nil {
+		result = make(bindings, len(bound))
+		for state := range bound {
+			state.frames = nil
+			result[state] = struct{}{}
+		}
+	} else {
+		return bound
+	}
+	if accumulate {
+		maps.Copy(result, bound)
+	}
+	return result
+}
+
+func (state bindingState) frame(clock *frameswap.Clock) int {
+	for choice := state.frames; choice != nil; choice = choice.prior {
+		if choice.clock == clock {
+			return choice.frame
 		}
 	}
+	return -1
+}
+
+func (f *flow) withFrame(state bindingState, clock *frameswap.Clock, frame int) bindingState {
+	choice := frameChoice{clock: clock, frame: frame, prior: state.frames}
+	if f.choices[choice] == nil {
+		f.choices[choice] = &choice
+	}
+	state.frames = f.choices[choice]
+	return state
+}
+
+func (f *flow) branchPaths(cond string, bound bindings) (selected, remaining bindings) {
+	clock, value, ok := frameswap.FrameCondition(cond, f.file.Clocks)
+	if !ok || !f.tracked[clock] {
+		return bound, bound
+	}
+	frame := value - clock.Start
+	selected, remaining = make(bindings), make(bindings)
+	for state := range bound {
+		known := state.frame(clock)
+		if frame < 0 || frame >= clock.Frames {
+			if clock.MayStartOutsideRange && (known < 0 || known == clock.Frames) {
+				selected[state] = struct{}{}
+			}
+			remaining[state] = struct{}{}
+			continue
+		}
+		if known == frame {
+			selected[state] = struct{}{}
+			continue
+		}
+		if known >= 0 {
+			remaining[state] = struct{}{}
+			continue
+		}
+		selected[f.withFrame(state, clock, frame)] = struct{}{}
+		count := clock.Frames
+		if clock.MayStartOutsideRange {
+			count++
+		}
+		for other := range count {
+			if other != frame {
+				remaining[f.withFrame(state, clock, other)] = struct{}{}
+			}
+		}
+	}
+	return selected, remaining
+}
+
+// splitFrames partitions the incoming paths by a validated frame selection. Separate command
+// lists reading the same clock see the same frame until the clock is assigned again.
+func (f *flow) splitFrames(bound bindings, g *frameswap.Group) []bindings {
+	count := len(g.Branches)
+	if g.Clock.MayStartOutsideRange {
+		count++
+	}
+	frames := make([]bindings, count)
+	for i := range frames {
+		frames[i] = make(bindings)
+	}
+	for state := range bound {
+		if known := state.frame(g.Clock); known >= 0 {
+			frames[known][state] = struct{}{}
+			continue
+		}
+		for frame, paths := range frames {
+			paths[f.withFrame(state, g.Clock, frame)] = struct{}{}
+		}
+	}
+	return frames
+}
+
+func (f *flow) visitBlock(
+	body []*frameswap.Statement,
+	bound bindings,
+	step func(*frameswap.Statement, bindings) bindings,
+) bindings {
+	for i := 0; i < len(body); i++ {
+		s := body[i]
+		if g := f.groups[s.Line]; g != nil {
+			frames := f.splitFrames(bound, g)
+			byLine := make(map[int]bindings, len(frames))
+			for j, branch := range g.Branches {
+				byLine[branch.BodyStart-1] = frames[j]
+			}
+			after := make(bindings)
+			if len(frames) > len(g.Branches) {
+				maps.Copy(after, frames[len(g.Branches)])
+			}
+			for {
+				for _, branch := range body[i].Branches {
+					if paths := byLine[branch.Line]; len(paths) > 0 {
+						maps.Copy(after, f.visitBlock(branch.Body, paths, step))
+					}
+				}
+				if body[i].End == g.Last {
+					break
+				}
+				i++
+			}
+			bound = after
+			continue
+		}
+		if s.Kind == frameswap.StatementPlain {
+			bound = step(s, bound)
+			continue
+		}
+		after := make(bindings)
+		remaining := bound
+		for _, branch := range s.Branches {
+			selected := remaining
+			if branch.IsElse {
+				remaining = nil
+			} else {
+				selected, remaining = f.branchPaths(branch.Cond, remaining)
+			}
+			if len(selected) > 0 {
+				maps.Copy(after, f.visitBlock(branch.Body, selected, step))
+			}
+		}
+		maps.Copy(after, remaining)
+		bound = after
+	}
+	return bound
 }
 
 // familyScope holds the caller scope and the draw scope of a family.

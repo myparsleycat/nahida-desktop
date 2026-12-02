@@ -100,7 +100,9 @@ const serviceModName = "Body Anim"
 var serviceModINI = clockINI + `
 [TextureOverrideBody]
 hash = 11111111
+handling = skip
 run = CommandListBody
+drawindexed = auto
 $\SRMI\vertcount = 4
 
 [TextureOverrideBodyVertexLimitRaise]

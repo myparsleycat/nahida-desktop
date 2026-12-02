@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"nahida.live/desktop/internal/infra"
+	"nahida.live/desktop/internal/platform"
 	"nahida.live/desktop/internal/tools/frameswap"
 )
 
@@ -26,11 +27,19 @@ func selfCheck(ctx context.Context, p *plan, target string, progress progressFun
 	if err := checkDangling(p, out); err != nil {
 		return err
 	}
+	files := make(map[string]*iniFile, len(out.files))
+	for _, file := range out.files {
+		files[file.Rel] = file
+	}
 	for index, t := range p.tracks {
 		if progress != nil {
 			progress(StageSelfCheck, index, len(p.tracks))
 		}
-		if err := t.check(ctx, target); err != nil {
+		file := files[t.file.Rel]
+		if file == nil {
+			return fmt.Errorf("missing converted INI %s", t.file.Rel)
+		}
+		if err := t.check(ctx, target, file); err != nil {
 			return fmt.Errorf("track %s: %w", t.id, err)
 		}
 	}
@@ -87,7 +96,7 @@ func missingInSource(mod *modINIs, rel, key string) bool {
 	return false
 }
 
-func (t *track) check(ctx context.Context, target string) error {
+func (t *track) check(ctx context.Context, target string, file *iniFile) error {
 	u := t.unify
 	stride := t.layout.stride
 	readSource := func(path string) ([]byte, error) { return readFile(ctx, path) }
@@ -171,14 +180,6 @@ func (t *track) check(ctx context.Context, target string) error {
 		if !slices.Equal(ids, u.ids) {
 			return fmt.Errorf("index buffers differ from the unified corners")
 		}
-		for index, p := range t.attrs {
-			if attrs[index], err = read(p.outputName(t)); err != nil {
-				return err
-			}
-			if len(attrs[index]) != u.count*p.stride {
-				return fmt.Errorf("%s holds %d bytes, want %d", p.name, len(attrs[index]), u.count*p.stride)
-			}
-		}
 	}
 
 	for frame := range t.counts {
@@ -194,6 +195,39 @@ func (t *track) check(ctx context.Context, target string) error {
 				offset := int(u.vertex(frame, uint32(v))) * stride
 				if !bytes.Equal(base[v*stride:(v+1)*stride], original[offset:offset+stride]) {
 					return fmt.Errorf("initial frame %d vertex %d differs", t.clock.Start+frame, v)
+				}
+			}
+		}
+		for a, p := range t.attrs {
+			if t.identity && p.attributeFrames == nil {
+				continue
+			}
+			if frame == 0 || p.attributeFrames != nil {
+				name := p.attributeName(t, frame)
+				if p.attributeFrames != nil {
+					_, rel := t.outputPath(name)
+					want := filepath.Join(target, filepath.FromSlash(rel))
+					for _, variant := range p.family.variants {
+						r := file.Resources[frameswap.ResourceKey(variant[frame])]
+						if r == nil || !platform.SamePathFold(r.Path, want) {
+							return fmt.Errorf("%s: %s must bind %s", file.Rel, variant[frame], rel)
+						}
+					}
+				}
+				if attrs[a], err = read(name); err != nil {
+					return err
+				}
+				if len(attrs[a]) != u.count*p.stride {
+					return fmt.Errorf("%s holds %d bytes, want %d", p.name, len(attrs[a]), u.count*p.stride)
+				}
+			}
+			if t.identity {
+				src, err := readSourceRecords(readSource, p.path(frame), t.counts[frame], p.stride)
+				if err != nil {
+					return err
+				}
+				if !bytes.Equal(src, attrs[a]) {
+					return fmt.Errorf("frame %d of %s differs", t.clock.Start+frame, p.name)
 				}
 			}
 		}

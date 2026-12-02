@@ -17,6 +17,7 @@ import (
 
 type iniFile struct {
 	*frameswap.File
+	mod      *modINIs
 	families []*family
 	calls    *callGraph
 	flow     *flow
@@ -24,7 +25,9 @@ type iniFile struct {
 
 type modINIs struct {
 	*frameswap.Mod
-	files []*iniFile
+	files    []*iniFile
+	commands map[string]commandTarget
+	effects  map[string]commandEffects
 }
 
 func loadMod(ctx context.Context, root string) (*modINIs, error) {
@@ -35,9 +38,16 @@ func loadMod(ctx context.Context, root string) (*modINIs, error) {
 		}
 		return nil, err
 	}
-	wrapped := &modINIs{Mod: mod, files: make([]*iniFile, 0, len(mod.Files))}
+	wrapped := &modINIs{
+		Mod:      mod,
+		files:    make([]*iniFile, 0, len(mod.Files)),
+		commands: make(map[string]commandTarget),
+		effects:  make(map[string]commandEffects),
+	}
 	for _, file := range mod.Files {
-		wrapped.files = append(wrapped.files, &iniFile{File: file})
+		entry := &iniFile{File: file, mod: wrapped}
+		wrapped.files = append(wrapped.files, entry)
+		wrapped.indexCommands(entry)
 	}
 	return wrapped, nil
 }
@@ -46,6 +56,7 @@ func loadMod(ctx context.Context, root string) (*modINIs, error) {
 // it is the frame's vertex count.
 var literalKeys = map[string]bool{
 	"draw":                  true,
+	"drawinstanced":         true,
 	`$\srmi\vertex_count`:   true,
 	`$\srmi\vertcount`:      true,
 	"override_vertex_count": true,
@@ -61,18 +72,17 @@ const (
 )
 
 func roleOf(key string) familyRole {
+	slot, binds := bindingKeys[key]
 	switch {
 	case key == "vb0" || key == `resource\srmi\positionbuffer`:
 		return rolePosition
 	case key == "ib":
 		return roleIndex
-	case key == `resource\srmi\blendbuffer` || vbKeyRE.MatchString(key):
+	case key == `resource\srmi\blendbuffer` || binds && slot >= uvSlot:
 		return roleAttribute
 	}
 	return roleOther
 }
-
-var vbKeyRE = regexp.MustCompile(`^vb[1-7]$`)
 
 // family is a set of per-frame resources that load the same file in each
 // frame, under one or several names (a Buffer and a StructuredBuffer of the
@@ -84,9 +94,10 @@ type family struct {
 	// paths holds the file of each frame.
 	paths []string
 	// variants holds the resource names of each frame, one list per name set.
-	variants [][]string
-	groups   []*frameswap.Group
-	conflict bool
+	variants       [][]string
+	groups         []*frameswap.Group
+	conflict       bool
+	sharedTexcoord string
 }
 
 func (f *family) names() []string {
@@ -156,6 +167,7 @@ var (
 	frameNameRE    = regexp.MustCompile(`(?i)^resource_?([a-z0-9_]*[a-z])_?\.?\d+$`)
 	componentRE    = regexp.MustCompile(`(?i)^resource(.+?)(?:position|blend|texcoord)`)
 	indexRestRE    = regexp.MustCompile(`(?i)^_?[a-z0-9_]*?ib(?:\.?\d+)?$`)
+	texcoordNameRE = regexp.MustCompile(`(?i)^resource.+?texcoord(?:_lod\d*)?(?:\.?\d+)?$`)
 	attrRestRE     = regexp.MustCompile(`(?i)^_?(?:blend|texcoord|vb[1-9])(?:_lod\d*)?(?:\.?\d+)?(?:cs)?$`)
 )
 
@@ -173,6 +185,20 @@ func positionComponent(name string) (label string, fallback bool) {
 		return match[1], true
 	}
 	return "", false
+}
+
+func (f *family) positionLabel() (label string, fallback bool, invalid string) {
+	for _, name := range f.names() {
+		c, byFrame := positionComponent(name)
+		if c == "" || (label != "" && !strings.EqualFold(c, label)) {
+			return "", true, name
+		}
+		if label == "" {
+			label = c
+		}
+		fallback = fallback || byFrame
+	}
+	return label, fallback, ""
 }
 
 // components lists the mesh names the file's resources use, longest first.
@@ -228,8 +254,11 @@ func componentOf(name string, comps []string, role familyRole) string {
 // part is an index or attribute buffer of a track: per-frame from a family,
 // or one resource every frame uses.
 type part struct {
-	elements int
-	family   *family
+	outputStem         string
+	changesStaticOrder bool
+	attributeFrames    []int // First frame with the same remapped records, when the attribute varies.
+	elements           int
+	family             *family
 	// static is the resource of a part every frame shares.
 	static *frameswap.Resource
 	name   string
@@ -259,10 +288,13 @@ func (p *part) resources() []*frameswap.Resource {
 
 // track is one mesh whose frames convert.
 type track struct {
-	id   string
-	comp string
+	srmi   bool
+	shader []byte
+	id     string
+	comp   string
 	// label is comp as the mod spells it, for generated names.
 	label    string
+	mod      *modINIs
 	file     *iniFile
 	clock    *frameswap.Clock
 	position *family
@@ -272,7 +304,7 @@ type track struct {
 	// counts holds the vertex count of each frame.
 	counts []int
 	// identity is set when every frame indexes the same vertices, so the mesh
-	// keeps its vertex order and the other buffers stay as they are.
+	// keeps its vertex order.
 	identity bool
 	unify    *unified
 	warnings []string
@@ -342,11 +374,12 @@ func discover(mod *modINIs, importer string) ([]*track, []Kept) {
 			}
 		}
 		comps := components(file)
+		parts := meshParts(mod, file, comps, strings.EqualFold(importer, "SRMI"))
 		for _, f := range families {
 			if f.role != rolePosition {
 				continue
 			}
-			t, reason, detail := newTrack(mod, file, f, families, comps, importer)
+			t, reason, detail := newTrack(mod, file, f, parts[f], comps, importer)
 			if reason != "" {
 				kept = append(kept, Kept{Part: file.Rel + ": " + f.variants[0][0], Reason: reason, Detail: detail})
 				continue
@@ -366,7 +399,8 @@ func appendKept(kept []Kept, rejected []frameswap.Rejection) []Kept {
 }
 
 func meshLiteral(key string, token int) bool {
-	return literalKeys[key] && token == 2
+	key, operand := countOperand(key)
+	return literalKeys[key] && token == operand
 }
 
 // settleFamilies builds the file's families, then invalidates each group
@@ -465,29 +499,148 @@ func assignTrackIDs(tracks []*track) {
 
 var nonAlphaNumRE = regexp.MustCompile(`[^A-Za-z0-9]`)
 
+// An INI resource has one filename, including when a mesh that keeps swapping
+// frames also binds it. Collect its owners before rejecting any tracks.
+func meshParts(mod *modINIs, file *iniFile, comps []string, srmi bool) map[*family][]*family {
+	parts := make(map[*family][]*family)
+	owners := make(map[*family]*family)
+	for _, pos := range file.families {
+		if pos.role != rolePosition {
+			continue
+		}
+		label, fallback, _ := pos.positionLabel()
+		comp := strings.ToLower(label)
+		for _, f := range file.families {
+			if pos.clock != f.clock || (f.role != roleAttribute && f.role != roleIndex) {
+				continue
+			}
+			sharesGroup := slices.ContainsFunc(f.groups, func(g *frameswap.Group) bool {
+				return slices.Contains(pos.groups, g)
+			})
+			if !sharesGroup && (fallback || componentOf(f.variants[0][0], comps, f.role) != comp) {
+				continue
+			}
+			parts[pos] = append(parts[pos], f)
+			if _, seen := owners[f]; seen {
+				owners[f] = nil
+			} else {
+				owners[f] = pos
+			}
+		}
+	}
+	if !srmi {
+		return parts
+	}
+	texcoords := make(map[string]*family)
+	for _, f := range file.families {
+		for _, name := range f.names() {
+			if !texcoordNameRE.MatchString(name) {
+				continue
+			}
+			key := frameswap.ResourceKey(name)
+			if prior := texcoords[key]; prior != nil && prior != f {
+				prior.sharedTexcoord = name
+				f.sharedTexcoord = name
+			}
+			if owners[f] == nil {
+				f.sharedTexcoord = name
+			}
+			texcoords[key] = f
+		}
+	}
+	if len(texcoords) > 0 {
+		markSharedTexcoordBindings(mod, file, texcoords, owners)
+	}
+	return parts
+}
+
+func markSharedTexcoordBindings(mod *modINIs, file *iniFile, texcoords map[string]*family, owners map[*family]*family) {
+	roots := make(map[*family]map[*frameswap.Section]bool)
+	for _, owner := range owners {
+		if owner == nil || roots[owner] != nil {
+			continue
+		}
+		home := callerScope(file, owner.groups)
+		roots[owner] = make(map[*frameswap.Section]bool)
+		label, fallback, invalid := owner.positionLabel()
+		if fallback || invalid != "" {
+			continue
+		}
+		prefix := strings.ToLower("TextureOverride" + label)
+		// SRMI can use paired Position or Blend and Texcoord overrides for several hashes of one mesh.
+		for name, section := range file.callGraph().byName {
+			suffix, ok := strings.CutPrefix(name, prefix+"texcoord")
+			if !ok || strings.Trim(suffix, "0123456789") != "" {
+				continue
+			}
+			if home[file.callGraph().byName[prefix+"blend"+suffix]] ||
+				home[file.callGraph().byName[prefix+"position"+suffix]] {
+				roots[owner][section] = true
+			}
+		}
+	}
+	check := func(state bindingState) {
+		uv := state.buffers[uvSlot]
+		f := texcoords[frameswap.ResourceKey(uv)]
+		if f == nil || f.sharedTexcoord != "" {
+			return
+		}
+		pos := state.buffers[posSlot]
+		owner := owners[f]
+		if strings.HasPrefix(pos, unboundPrefix) && roots[owner][state.root] {
+			return
+		}
+		if !owner.member(pos) {
+			f.sharedTexcoord = f.variants[0][0]
+		}
+	}
+	flow := file.bindingFlow()
+	for _, section := range file.Sections {
+		flow.visitSection(section, func(s *frameswap.Statement, bound bindings) {
+			keys := strings.Fields(s.Key())
+			if len(keys) > 0 && strings.HasPrefix(keys[len(keys)-1], "draw") {
+				for state := range bound {
+					check(state)
+				}
+			}
+		})
+		if file.callGraph().hashed[section] == "" {
+			continue
+		}
+		peerDraw := false
+		for otherFile, other := range mod.matchingOverrides(file, section) {
+			if otherFile.canDraw(other) {
+				peerDraw = true
+				break
+			}
+		}
+		for state := range flow.gameDrawBindings(section) {
+			if !state.skip || peerDraw {
+				check(state)
+			}
+		}
+	}
+}
+
 // newTrack checks a position family and the buffers drawn with it, and
 // returns the track or why it keeps swapping frames.
 func newTrack(
 	mod *modINIs,
 	file *iniFile,
 	position *family,
-	families []*family,
+	parts []*family,
 	comps []string,
 	importer string,
 ) (*track, string, string) {
+	if position.clock.UnknownInitialFrame {
+		return nil, ReasonClockUnsupported, "unknown initial value of $" + position.clock.Variable
+	}
 	if position.conflict {
 		return nil, ReasonRoleConflict, ""
 	}
-	label, fallback := "", false
-	for _, name := range position.names() {
-		c, byFrame := positionComponent(name)
-		if c == "" || (label != "" && !strings.EqualFold(c, label)) {
-			return nil, ReasonUnknownComponent, name
-		}
-		if label == "" {
-			label = c
-		}
-		fallback = fallback || byFrame
+	label, fallback, invalid := position.positionLabel()
+	if invalid != "" {
+		return nil, ReasonUnknownComponent, invalid
 	}
 	comp := strings.ToLower(label)
 	stride := familyStride(position)
@@ -495,7 +648,16 @@ func newTrack(
 	if !ok {
 		return nil, ReasonLayoutUnknown, fmt.Sprintf("stride %d", stride)
 	}
-	t := &track{comp: comp, label: label, file: file, clock: position.clock, position: position, layout: layout}
+	t := &track{
+		srmi:     strings.EqualFold(importer, "SRMI"),
+		comp:     comp,
+		label:    label,
+		file:     file,
+		mod:      mod,
+		clock:    position.clock,
+		position: position,
+		layout:   layout,
+	}
 	for frame, path := range position.paths {
 		info, err := os.Stat(path)
 		if err != nil || info.Size()%int64(stride) != 0 || info.Size() == 0 {
@@ -513,21 +675,7 @@ func newTrack(
 		}
 	}
 
-	shares := func(f *family) bool {
-		for _, g := range f.groups {
-			if slices.Contains(position.groups, g) {
-				return true
-			}
-		}
-		return false
-	}
-	for _, f := range families {
-		if f == position || f.clock != position.clock || (f.role != roleIndex && f.role != roleAttribute) {
-			continue
-		}
-		if !shares(f) && (fallback || componentOf(f.variants[0][0], comps, f.role) != comp) {
-			continue
-		}
+	for _, f := range parts {
 		if f.conflict {
 			return nil, ReasonRoleConflict, f.variants[0][0]
 		}
@@ -555,7 +703,7 @@ func newTrack(
 		if fallback {
 			owned = scope[r.Section]
 		}
-		if !owned || inFamilies(families, r.Token.Text) {
+		if !owned || inFamilies(file.families, r.Token.Text) {
 			continue
 		}
 		seen[r.Name()] = true
@@ -594,7 +742,7 @@ func newTrack(
 	if !t.identity && len(t.indices) == 0 {
 		return nil, ReasonNoIndexBuffer, ""
 	}
-	t.overrides = vertexCountOverrides(file, comp)
+	t.overrides = vertexCountOverrides(file, comp, t.srmi)
 	return t, "", ""
 }
 
@@ -661,16 +809,19 @@ func indexSize(format string) int {
 }
 
 // deletedNames lists the resources the converter removes for the track:
-// every frame of its position, and every frame but the first of its other
-// per-frame buffers, whose first frame it refills.
+// all positions and the redundant resources of parts collapsed to one buffer.
 func (t *track) deletedNames() []string {
 	out := t.position.names()
 	for _, p := range append(slices.Clone(t.indices), t.attrs...) {
-		if p.family == nil {
+		if p.family == nil || p.attributeFrames != nil {
 			continue
 		}
 		for _, v := range p.family.variants {
-			out = append(out, v[1:]...)
+			for _, name := range v[1:] {
+				if !strings.EqualFold(name, v[0]) {
+					out = append(out, name)
+				}
+			}
 		}
 	}
 	return out
@@ -735,11 +886,12 @@ func (t *track) familyMember(name string) bool {
 
 // vertexCountOverrides returns the override_vertex_count lines of the
 // sections that raise the mesh's vertex limit.
-func vertexCountOverrides(file *iniFile, comp string) []int {
+func vertexCountOverrides(file *iniFile, comp string, srmi bool) []int {
 	var lines []int
 	for _, section := range file.Sections {
-		lower := strings.ToLower(section.Name)
-		if lower != "textureoverride"+comp+"draw" && lower != "textureoverride"+comp+"vertexlimitraise" {
+		suffix, ok := strings.CutPrefix(strings.ToLower(section.Name), "textureoverride"+comp)
+		matched := suffix == "draw" || suffix == "vertexlimitraise" || srmi && suffix == "vertexlimitdraw"
+		if !ok || !matched {
 			continue
 		}
 		frameswap.Walk(section.Body, func(s *frameswap.Statement) {

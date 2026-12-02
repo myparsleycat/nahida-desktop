@@ -13,7 +13,7 @@ const (
 	ProgressEvent   = "tools:compute-anim-progress"
 	generatedSuffix = " (Interpolated)"
 	// ConverterVersion is recorded in the manifest of every converted mod.
-	ConverterVersion = "1.3.0"
+	ConverterVersion = "1.4.7"
 	// outputDir holds the converter's files inside the converted mod, next to
 	// the INI that uses them.
 	outputDir = "ComputeAnim"

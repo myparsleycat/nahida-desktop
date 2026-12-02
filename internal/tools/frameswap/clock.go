@@ -16,11 +16,13 @@ type Clock struct {
 	Line int
 	Post bool
 	// Rate is the time expression for a clock without a counter.
-	Rate         string
-	Counter      *Counter
-	Frames       int
-	Start        int
-	InitialFrame int
+	Rate                 string
+	Counter              *Counter
+	Frames               int
+	Start                int
+	InitialFrame         int
+	MayStartOutsideRange bool
+	UnknownInitialFrame  bool
 }
 
 var clockLineRE = regexp.MustCompile(`(?i)^(post\s+|pre\s+)?\$([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.+)$`)
@@ -277,6 +279,12 @@ func FindClocks(file *File, loaded []*File) ClockMatches {
 				return
 			}
 			c.File, c.Variable, c.Line = file, name, s.Line
+			initial, known := initialClockValue(file, c.Variable, constants)
+			c.UnknownInitialFrame = !known
+			c.MayStartOutsideRange = !known || initial < c.Start || initial-c.Start >= c.Frames
+			if !c.MayStartOutsideRange {
+				c.InitialFrame = initial - c.Start
+			}
 			c.Post = strings.HasPrefix(strings.ToLower(match[1]), "post")
 			matches.add(c, part, "", "")
 		})
@@ -285,6 +293,36 @@ func FindClocks(file *File, loaded []*File) ClockMatches {
 		findCounterClocks(&matches, file, loaded, present[0], constants)
 	}
 	return matches
+}
+
+func initialClockValue(file *File, variable string, constants map[string]float64) (int, bool) {
+	initial := 0
+	for _, section := range file.Sections {
+		if !strings.EqualFold(section.Name, "Constants") {
+			continue
+		}
+		for _, stmt := range section.Body {
+			fields := strings.Fields(strings.ToLower(strings.SplitN(stmt.Text, "=", 2)[0]))
+			if len(fields) < 2 || fields[0] != "global" || fields[len(fields)-1] != "$"+variable {
+				continue
+			}
+			if slices.Contains(fields, "persist") {
+				return 0, false
+			}
+			if _, expr, ok := strings.Cut(stmt.Text, "="); ok {
+				node, parsed := ParseExpr(expr)
+				if !parsed {
+					node = &Expr{leaf: strings.TrimSpace(expr)}
+				}
+				value, valid := EvalInt(node, constants)
+				if !valid {
+					return 0, false
+				}
+				initial = value
+			}
+		}
+	}
+	return initial, true
 }
 
 func SelectsFrames(file *File, name string) bool {

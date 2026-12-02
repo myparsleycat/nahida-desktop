@@ -35,13 +35,34 @@ func (t *track) outputPath(name string) (string, string) {
 	return inINI, path.Join(path.Dir(t.file.Rel), inINI)
 }
 
+func (t *track) assignPartNames() {
+	used := map[string]bool{"base": true, "frames": true, "map": true, "index": true}
+	for _, parts := range [][]*part{t.indices, t.attrs} {
+		for _, p := range parts {
+			stem := nonAlphaNumRE.ReplaceAllString(strings.TrimPrefix(strings.ToLower(p.name), "resource"), "")
+			p.outputStem = stem
+			for suffix := 2; used[p.outputStem]; suffix++ {
+				p.outputStem = stem + "_" + strconv.Itoa(suffix)
+			}
+			used[p.outputStem] = true
+		}
+	}
+}
+
 func (p *part) outputName(t *track) string {
-	name := nonAlphaNumRE.ReplaceAllString(strings.TrimPrefix(strings.ToLower(p.name), "resource"), "")
 	ext := ".buf"
 	if indexSize(p.format) > 0 && p.stride == indexSize(p.format) {
 		ext = ".ib"
 	}
-	return t.id + "_" + name + ext
+	return t.id + "_" + p.outputStem + ext
+}
+
+func (p *part) attributeName(t *track, frame int) string {
+	name := p.outputName(t)
+	if p.attributeFrames == nil || p.attributeFrames[frame] == 0 {
+		return name
+	}
+	return fmt.Sprintf("%s_frame%d.buf", strings.TrimSuffix(name, ".buf"), p.attributeFrames[frame])
 }
 
 // emission is the rewrite of one INI and the resources it drops.
@@ -117,7 +138,7 @@ func (e *emission) rewriteGroup(g *frameswap.Group, families []*family) {
 				for b, name := range s.Values {
 					values[b] = t.positionOutput(s.Key, name)
 				}
-			default:
+			case p.attributeFrames == nil:
 				touched = true
 				for b := range values {
 					values[b] = s.Values[0]
@@ -207,7 +228,13 @@ func (e *emission) withCount(index int, raw string) string {
 	for _, t := range e.tracks {
 		if slices.Contains(t.countLines, index) {
 			e.counted[index] = true
-			return frameswap.RewriteLine(raw, frameswap.Tokenize(raw), map[int]string{2: strconv.Itoa(t.unify.count)})
+			key, _, _ := strings.Cut(frameswap.StatementText(raw), "=")
+			_, operand := countOperand(strings.ToLower(strings.TrimSpace(key)))
+			return frameswap.RewriteLine(
+				raw,
+				frameswap.Tokenize(raw),
+				map[int]string{operand: strconv.Itoa(t.unify.count)},
+			)
 		}
 	}
 	return raw
@@ -245,6 +272,15 @@ func (e *emission) resources() {
 			e.deleted[frameswap.ResourceKey(name)] = true
 		}
 		for _, p := range append(slices.Clone(t.indices), t.attrs...) {
+			if p.attributeFrames != nil {
+				for _, variant := range p.family.variants {
+					for frame, name := range variant {
+						inINI, _ := t.outputPath(p.attributeName(t, frame))
+						e.rewritten[frameswap.ResourceKey(name)] = inINI
+					}
+				}
+				continue
+			}
 			if t.identity {
 				continue
 			}

@@ -12,10 +12,12 @@ import (
 // plan is an analyzed mod: its INIs, the tracks that convert and the parts
 // that keep swapping frames.
 type plan struct {
-	mod      *modINIs
-	importer string
-	tracks   []*track
-	kept     []Kept
+	mod           *modINIs
+	rewrittenINIs map[*iniFile][]byte
+	dropped       map[string]string
+	importer      string
+	tracks        []*track
+	kept          []Kept
 	// files is the scan hash of the folder the plan was made from.
 	files string
 }
@@ -52,6 +54,9 @@ func analyzeMod(ctx context.Context, root, importer string, report reportFunc) (
 			Part: t.file.Rel + ": " + t.position.variants[0][0], Reason: ReasonVertexCountAmbiguous,
 			Detail: "shared vertex count line",
 		})
+	}
+	if err := p.prepareOutput(); err != nil {
+		return nil, err
 	}
 	return p, nil
 }

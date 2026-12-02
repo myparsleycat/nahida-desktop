@@ -5,7 +5,9 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"io/fs"
+	"maps"
 	"math"
 	"os"
 	"path/filepath"
@@ -125,13 +127,20 @@ func keptReason(p *plan, part string) string {
 	return ""
 }
 
+func withBodySkinningPass(files map[string][]byte, ini, commands string) string {
+	files["skin.buf"] = make([]byte, 4*4)
+	return ini + "\n[TextureOverrideBodyPosition]\nhash = 99887766\nhandling = skip\nvb2 = ResourceBodyBlend\n" + commands +
+		"\n[ResourceBodyBlend]\ntype = Buffer\nstride = 4\nfilename = skin.buf\n"
+}
+
 func TestDiscoverVertexCountsAndReferences(t *testing.T) {
 	tests := []struct {
-		name     string
-		importer string
-		ini      string
-		extra    map[string][]byte
-		check    func(t *testing.T, p *plan)
+		name             string
+		importer         string
+		skinningCommands string
+		ini              string
+		extra            map[string][]byte
+		check            func(t *testing.T, p *plan)
 	}{
 		{
 			name:     "count in a calling section is raised",
@@ -139,7 +148,9 @@ func TestDiscoverVertexCountsAndReferences(t *testing.T) {
 			ini: clockINI + `
 [TextureOverrideBody]
 hash = 11111111
+handling = skip
 run = CommandListBody
+drawindexed = auto
 $\SRMI\vertcount = 4
 ` + meshINI("Body", "ResourceBodyPosition", ""),
 			check: func(t *testing.T, p *plan) {
@@ -154,8 +165,9 @@ $\SRMI\vertcount = 4
 			},
 		},
 		{
-			name:     "draw of another mesh keeps its count",
-			importer: "GIMI",
+			name:             "draw of another mesh keeps its count",
+			importer:         "SRMI",
+			skinningCommands: "run = CommandListBody",
 			ini: clockINI + meshINI("Body", "ResourceBodyPosition", `draw = 4, 0
 vb0 = ResourceOther
 draw = 4, 0
@@ -203,7 +215,7 @@ $\SRMI\vertcount = 4
 		{
 			name:     "undefined resource is ignored",
 			importer: "SRMI",
-			ini: clockINI + meshINI("Body", "ResourceBodyPosition", "draw = 4, 0") + `
+			ini: clockINI + meshINI("Body", "ResourceBodyPosition", `$\SRMI\vertcount = 4`) + `
 [TextureOverrideBodyLow]
 hash = 33333333
 vb2 = ResourceBodyBlend
@@ -258,7 +270,7 @@ ib = ResourceBodyIB.1
 		{
 			name:     "files of a disabled INI stay in the copy",
 			importer: "GIMI",
-			ini:      clockINI + meshINI("Body", "ResourceBodyPosition", "draw = 4, 0"),
+			ini:      clockINI + meshINI("Body", "ResourceBodyPosition", `$\SRMI\vertcount = 4`),
 			extra: map[string][]byte{"DISABLED_mod.ini": []byte(`[ResourceAlt]
 type = Buffer
 stride = 40
@@ -283,7 +295,7 @@ filename = Body1.buf
 			ini: `; Merged Mod: .\01\Body.ini` + "\n" + clockINI + meshINI(
 				"Body",
 				"ResourceBodyPosition",
-				"draw = 4, 0",
+				`$\SRMI\vertcount = 4`,
 			),
 			extra: map[string][]byte{"01/DISABLEDBody.ini": []byte(`[ResourceAlt]
 type = Buffer
@@ -327,11 +339,11 @@ $\SRMI\vertcount = 4
 			},
 		},
 		{
-			name:     "count after a run follows the bindings of the run section",
-			importer: "GIMI",
+			name:             "count after a run follows the bindings of the run section",
+			importer:         "SRMI",
+			skinningCommands: "run = CommandListBind",
 			ini: clockINI + `
-[TextureOverrideBody]
-hash = 11111111
+[CommandListBind]
 vb0 = ResourceOther
 run = CommandListBody
 draw = 4, 0
@@ -354,8 +366,9 @@ filename = other.buf
 			},
 		},
 		{
-			name:     "count in a command list the selection runs is raised",
-			importer: "GIMI",
+			name:             "count in a command list the selection runs is raised",
+			importer:         "SRMI",
+			skinningCommands: "run = CommandListBody",
 			ini: clockINI + meshINI("Body", "ResourceBodyPosition", "run = CommandListBodyDraw") + `
 [CommandListBodyDraw]
 draw = 4, 0
@@ -372,8 +385,9 @@ draw = 4, 0
 			},
 		},
 		{
-			name:     "count inside a kept frame selection keeps the track",
-			importer: "GIMI",
+			name:             "count inside a kept frame selection keeps the track",
+			importer:         "SRMI",
+			skinningCommands: "run = CommandListBody",
 			ini: clockINI + meshINI("Body", "ResourceBodyPosition", `draw = 4, 0
 if $swapvar == 0
 	ps-t0 = ResourceTex.0
@@ -417,7 +431,7 @@ filename = bodycs.buf
 		{
 			name:     "mesh named by frame number only takes no other mesh's buffers",
 			importer: "GIMI",
-			ini: clockINI + meshINI("Body", "ResourceBody", "draw = 4, 0") + `
+			ini: clockINI + meshINI("Body", "ResourceBody", `$\SRMI\vertcount = 4`) + `
 [TextureOverrideHair]
 hash = 33333333
 vb0 = ResourceHairVB
@@ -447,8 +461,9 @@ filename = hair.ib
 			},
 		},
 		{
-			name:     "count in a command list another mesh's section runs keeps the track",
-			importer: "GIMI",
+			name:             "count in a command list another mesh's section runs keeps the track",
+			importer:         "SRMI",
+			skinningCommands: "run = CommandListBody",
 			ini: clockINI + meshINI("Body", "ResourceBodyPosition", "run = CommandListDraw") + `
 [CommandListDraw]
 draw = 4, 0
@@ -465,8 +480,9 @@ run = CommandListDraw
 			},
 		},
 		{
-			name:     "command list run after another mesh's binding keeps its count",
-			importer: "GIMI",
+			name:             "command list run after another mesh's binding keeps its count",
+			importer:         "SRMI",
+			skinningCommands: "run = CommandListBody",
 			ini: clockINI + meshINI("Body", "ResourceBodyPosition", `draw = 4, 0
 vb0 = ResourceOther
 run = CommandListDraw`) + `
@@ -512,7 +528,9 @@ run = CommandListBody
 			ini: clockINI + `
 [TextureOverrideBody]
 hash = 11111111
+handling = skip
 run = CommandListBody
+drawindexed = auto
 $\SRMI\vertcount = 5
 ` + meshINI("Body", "ResourceBodyPosition", ""),
 			extra: fiveVertexFrame(),
@@ -545,8 +563,9 @@ $\SRMI\vertcount = 4
 			},
 		},
 		{
-			name:     "binding in an unbalanced command list keeps the track",
-			importer: "GIMI",
+			name:             "binding in an unbalanced command list keeps the track",
+			importer:         "SRMI",
+			skinningCommands: "run = CommandListBody",
 			ini: clockINI + meshINI("Body", "ResourceBodyPosition", `draw = 4, 0
 run = CommandListDraw`) + `
 [CommandListDraw]
@@ -563,8 +582,9 @@ draw = 4, 0
 			},
 		},
 		{
-			name:     "count in a hash section the selection also runs keeps the track",
-			importer: "GIMI",
+			name:             "count in a hash section the selection also runs keeps the track",
+			importer:         "SRMI",
+			skinningCommands: "run = CommandListBody",
 			ini: clockINI + meshINI("Body", "ResourceBodyPosition", "run = TextureOverrideOther") + `
 [TextureOverrideOther]
 hash = 44444444
@@ -578,8 +598,9 @@ draw = 4, 0
 			},
 		},
 		{
-			name:     "count after a custom shader binding another mesh keeps the track",
-			importer: "GIMI",
+			name:             "count after a custom shader binding another mesh keeps the track",
+			importer:         "SRMI",
+			skinningCommands: "run = CommandListBody",
 			ini: clockINI + meshINI("Body", "ResourceBodyPosition", `draw = 4, 0
 run = CustomShaderOutline
 draw = 4, 0`) + `
@@ -616,32 +637,6 @@ $\SRMI\vertcount = 4
 			},
 		},
 		{
-			name:     "sections sharing a name keep their own game binding",
-			importer: "GIMI",
-			ini: clockINI + `
-[TextureOverrideBody]
-hash = 11111111
-draw = 4, 0
-run = CommandListBody
-
-[TextureOverrideBody]
-hash = 22222222
-draw = 4, 0
-` + meshINI("Body", "ResourceBodyPosition", ""),
-			check: func(t *testing.T, p *plan) {
-				t.Helper()
-				if len(p.tracks) != 1 {
-					t.Fatalf("tracks %+v, kept %+v", p.summaries(), p.kept)
-				}
-				text := readTestINI(t, generateTestMod(t, p))
-				first := regexp.MustCompile(`hash = 11111111\r?\ndraw = 5, 0`)
-				second := regexp.MustCompile(`hash = 22222222\r?\ndraw = 4, 0`)
-				if !first.MatchString(text) || !second.MatchString(text) {
-					t.Fatalf("draw counts:\n%s", text)
-				}
-			},
-		},
-		{
 			name:     "another INI binding its own resource of the same name",
 			importer: "GIMI",
 			ini:      serviceModINI,
@@ -669,7 +664,11 @@ vb0 = ResourceBodyPosition.0
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			files := meshFiles("Body")
-			files["mod.ini"] = []byte(tt.ini)
+			ini := tt.ini
+			if tt.skinningCommands != "" {
+				ini = withBodySkinningPass(files, ini, tt.skinningCommands)
+			}
+			files["mod.ini"] = []byte(ini)
 			for name, data := range tt.extra {
 				files[name] = data
 			}
@@ -679,6 +678,26 @@ vb0 = ResourceBodyPosition.0
 			}
 			tt.check(t, p)
 		})
+	}
+}
+
+func TestDuplicateSectionsOwnTheirGameBinding(t *testing.T) {
+	files := meshFiles("Body")
+	files["mod.ini"] = []byte(
+		clockINI + "\n[TextureOverrideBody]\nhash = 11111111\ndraw = 4, 0\nrun = CommandListBody\n" +
+			"\n[TextureOverrideBody]\nhash = 22222222\ndraw = 4, 0\n" + meshINI("Body", "ResourceBodyPosition", ""),
+	)
+	mod, err := loadMod(t.Context(), writeTestMod(t, files))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tracks, kept := discover(mod, "GIMI")
+	if len(tracks) != 1 {
+		t.Fatalf("kept: %+v", kept)
+	}
+	owned, _, _ := tracks[0].countCandidates()
+	if len(owned) != 1 || !strings.Contains(mod.files[0].Text.Lines[owned[0]-1], "11111111") {
+		t.Fatalf("draw lines attributed to the track: %v", owned)
 	}
 }
 
@@ -780,6 +799,566 @@ type = Buffer
 stride = 40
 filename = Body1.buf
 `
+
+func TestSRMIFrameTexcoords(t *testing.T) {
+	files := meshFiles("Body")
+	ini := meshINI("Body", "ResourceBodyPosition", `$\SRMI\vertcount = 4`)
+	for _, frame := range []string{"0", "1"} {
+		bind := "vb0 = ResourceBodyPosition." + frame
+		ini = strings.Replace(ini, bind, bind+"\nvb1 = ResourceBodyTexcoord."+frame, 1)
+		variant := "ResourceBody_Texcoord." + frame
+		bindIB := "ib = ResourceBodyIB." + frame
+		ini = strings.Replace(ini, bindIB, bindIB+"\nif $fps\nvb1 = "+variant+"\nendif", 1)
+		ini += "\n[" + variant + "]\ntype = Buffer\nstride = 4\nfilename = " + variant + ".buf\n"
+		files[variant+".buf"] = indices16(1, 2, 3, 4, 5, 6, 7, 9)
+		ini += fmt.Sprintf(
+			"\n[ResourceBodyTexcoord.%s]\ntype = Buffer\nstride = 4\nfilename = uv%s.buf\n",
+			frame,
+			frame,
+		)
+	}
+	files["uv0.buf"] = indices16(1, 2, 3, 4, 5, 6, 7, 8)
+	files["uv1.buf"] = indices16(9, 10, 11, 12, 13, 14, 15, 16)
+	ini += "\n[TextureOverrideBody]\nhash = aabbccdd\nhandling = skip\nrun = CommandListBody\ndrawindexed = 6,0,0\nvb0 = ResourceOther\n[ResourceOther]\ntype = Buffer\nstride = 40\nfilename = other.buf\n"
+	files["other.buf"] = positionRecords(0)
+	files["mod.ini"] = []byte(clockINI + ini)
+	p, err := analyzeMod(t.Context(), writeTestMod(t, files), "SRMI", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(p.tracks) != 1 {
+		t.Fatalf("expected an animated body, kept %+v", p.kept)
+	}
+
+	target := generateTestMod(t, p)
+	out, err := loadMod(t.Context(), target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := out.files[0]
+	if !strings.Contains(readTestINI(t, target), "vb1 = ResourceBodyTexcoord.1") {
+		t.Fatal("second frame lost its texture-coordinate binding")
+	}
+	for frame, want := range [][]byte{
+		indices16(1, 2, 3, 4, 5, 6, 1, 2, 7, 8),
+		indices16(9, 10, 11, 12, 13, 14, 15, 16, 11, 12),
+	} {
+		key := fmt.Sprintf("resourcebodytexcoord.%d", frame)
+		resource := file.Resources[key]
+		if resource == nil {
+			t.Fatalf("missing %s", key)
+		}
+		got, err := os.ReadFile(resource.Path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(got, want) {
+			t.Errorf("frame %d texcoords %x, want %x", frame, got, want)
+		}
+	}
+	first := file.Resources["resourcebodytexcoord.0"].Filename
+	second := file.Resources["resourcebodytexcoord.1"].Filename
+	bad := strings.Replace(readTestINI(t, target), "filename = "+second, "filename = "+first, 1)
+	if err := os.WriteFile(filepath.Join(target, "mod.ini"), []byte(bad), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := selfCheck(t.Context(), p, target, nil); err == nil {
+		t.Fatal("self-check accepted the first frame's UV buffer for the second frame")
+	}
+}
+
+func TestSRMISharedFrameTexcoords(t *testing.T) {
+	for _, tc := range []struct {
+		name                                             string
+		staticOwner, originalOrder, gamePosition, toggle bool
+	}{
+		{name: "two remapped meshes"},
+		{name: "static position consumer", staticOwner: true},
+		{name: "game position consumer", staticOwner: true, gamePosition: true},
+		{name: "game position in sibling toggle branch", staticOwner: true, gamePosition: true, toggle: true},
+		{name: "original vertex order", originalOrder: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			files := meshFiles("Body")
+			maps.Copy(files, meshFiles("Hair"))
+			files["Hair0.ib"] = indices16(3, 2, 1, 3, 1, 0)
+			ini := clockINI
+			for _, mesh := range []string{"Body", "Hair"} {
+				group := meshINI(mesh, "Resource"+mesh+"Position", "draw = 4, 0")
+				for frame := range 2 {
+					bind := fmt.Sprintf("vb0 = Resource%sPosition.%d", mesh, frame)
+					group = strings.Replace(
+						group,
+						bind,
+						bind+fmt.Sprintf("\nvb1 = ResourceSharedTexcoord.%d", frame),
+						1,
+					)
+				}
+				if tc.originalOrder {
+					group = strings.ReplaceAll(group, "ib = Resource"+mesh+"IB.1", "ib = Resource"+mesh+"IB.0")
+				}
+				if tc.staticOwner && mesh == "Hair" {
+					group = strings.ReplaceAll(group, "vb0 = ResourceHairPosition.1", "vb0 = ResourceHairPosition.0")
+					group = strings.ReplaceAll(group, "ib = ResourceHairIB.1", "ib = ResourceHairIB.0")
+					if tc.gamePosition {
+						group = strings.ReplaceAll(group, "vb0 = ResourceHairPosition.0", "")
+						if tc.toggle {
+							ini += "\n[TextureOverrideMeshes]\nhash = 99887766\nif $toggle\nrun = CommandListBody\nelse\nrun = CommandListHair\nendif\ndrawindexed = 6,0,0\n"
+						} else {
+							group = strings.Replace(
+								group,
+								"[CommandListHair]",
+								"[TextureOverrideScenery]\nhash = 99887766",
+								1,
+							)
+						}
+					}
+				}
+				ini += group
+			}
+			for frame := range 2 {
+				ini += fmt.Sprintf(
+					"\n[ResourceSharedTexcoord.%d]\ntype = Buffer\nstride = 4\nfilename = uv%d.buf\n",
+					frame,
+					frame,
+				)
+			}
+			files["uv0.buf"] = indices16(1, 2, 3, 4, 5, 6, 7, 8)
+			files["uv1.buf"] = indices16(9, 10, 11, 12, 13, 14, 15, 16)
+			files["mod.ini"] = []byte(ini)
+			p, err := analyzeMod(t.Context(), writeTestMod(t, files), "SRMI", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.originalOrder {
+				if len(p.tracks) != 2 {
+					t.Fatalf("expected both tracks to convert, kept %+v", p.kept)
+				}
+				target := generateTestMod(t, p)
+				out, err := loadMod(t.Context(), target)
+				if err != nil {
+					t.Fatal(err)
+				}
+				for frame := range 2 {
+					name := fmt.Sprintf("ResourceSharedTexcoord.%d", frame)
+					r := out.files[0].Resources[frameswap.ResourceKey(name)]
+					if r == nil || strings.Count(readTestINI(t, target), "vb1 = "+name) != 2 {
+						t.Fatalf("lost shared UV binding %s", name)
+					}
+					got, err := os.ReadFile(r.Path)
+					if err != nil || !bytes.Equal(got, files[fmt.Sprintf("uv%d.buf", frame)]) {
+						t.Fatalf("frame %d UV changed: %x, %v", frame, got, err)
+					}
+				}
+				return
+			}
+			if got := keptReason(p, "ResourceBodyPosition.0"); got != ReasonUnsupportedReference {
+				t.Errorf("body kept for %q, want shared UV reference", got)
+			}
+			if !tc.staticOwner && keptReason(p, "ResourceHairPosition.0") != ReasonUnsupportedReference {
+				t.Errorf("shared hair converted: %+v", p.kept)
+			}
+		})
+	}
+}
+
+func TestToggleKeepsIndependentTexcoords(t *testing.T) {
+	files := meshFiles("Body")
+	maps.Copy(files, meshFiles("Hair"))
+	ini := strings.Replace(clockINI, "global $fps = 2", "global $fps = 2\nglobal $toggle = 0", 1) + `
+[TextureOverrideMeshes]
+hash = 11111111
+handling = skip
+if $toggle == 1
+ run = CommandListBody
+else
+ run = CommandListHair
+endif
+drawindexed = 6,0,0
+`
+	for index, mesh := range []string{"Body", "Hair"} {
+		group := meshINI(mesh, "Resource"+mesh+"Position", "")
+		for frame := range 2 {
+			bind := fmt.Sprintf("vb0 = Resource%sPosition.%d", mesh, frame)
+			uv := fmt.Sprintf("Resource%sTexcoord.%d", mesh, frame)
+			group = strings.Replace(group, bind, bind+"\nvb1 = "+uv, 1)
+			group += fmt.Sprintf("\n[%s]\ntype = Buffer\nstride = 4\nfilename = %s.buf\n", uv, uv)
+			files[uv+".buf"] = indices16(1, 2, 3, 4, 5, 6, 7, uint16(8+frame))
+		}
+		ini += group + fmt.Sprintf(
+			"\n[TextureOverride%sVertexLimitRaise]\nhash = %08x\noverride_vertex_count = 4\n",
+			mesh,
+			index+2,
+		)
+	}
+	files["mod.ini"] = []byte(ini)
+	p, err := analyzeMod(t.Context(), writeTestMod(t, files), "SRMI", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(p.tracks) != 2 {
+		t.Fatalf("independent tracks kept: %+v", p.kept)
+	}
+	generateTestMod(t, p)
+}
+
+func TestEqualFrameCountsPartialDraw(t *testing.T) {
+	for _, tc := range []struct{ name, draw string }{
+		{"partial draw", "draw = 1,3"},
+		{"indexed base", "drawindexed = 3,0,1"},
+		{"indexed instanced base", "drawindexedinstanced = 3,2,0,1,0"},
+		{"pre call", "pre run = CommandListDetail\n\n[CommandListDetail]\ndraw = 1,3"},
+		{"post call", "post run = CommandListDetail\n\n[CommandListDetail]\ndraw = 1,3"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			files := meshFiles("Body")
+			files["mod.ini"] = []byte(
+				clockINI + meshINI("Body", "ResourceBodyPosition", `$\SRMI\vertcount = 4`+"\n"+tc.draw),
+			)
+			p, err := analyzeMod(t.Context(), writeTestMod(t, files), "SRMI", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if reason := keptReason(p, "ResourceBodyPosition.0"); reason != ReasonVertexCountAmbiguous {
+				t.Fatalf("partial draw kept for %q", reason)
+			}
+		})
+	}
+}
+
+func TestEstimateRetainedBuffer(t *testing.T) {
+	files := meshFiles("Body")
+	files["mod.ini"] = []byte(clockINI + meshINI("Body", "ResourceBodyPosition", `$\SRMI\vertcount = 4`))
+	estimate := func(resource string) int64 {
+		files["DISABLED alt.ini"] = []byte(
+			"[ResourcePosition]\ntype = Buffer\nstride = 40\nfilename = " + resource + "\n",
+		)
+		p, err := analyzeMod(t.Context(), writeTestMod(t, files), "SRMI", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(p.tracks) != 1 {
+			t.Fatalf("kept: %+v", p.kept)
+		}
+		return p.outputBytes(10000)
+	}
+	if delta := estimate("Body0.buf") - estimate("Other.buf"); delta != int64(len(files["Body0.buf"])) {
+		t.Fatalf("retaining Body0.buf changed estimate by %d bytes, want %d", delta, len(files["Body0.buf"]))
+	}
+}
+
+func TestDrawWithReorderedPositions(t *testing.T) {
+	for _, tc := range []struct {
+		name, commands, extra, otherINI string
+		convert                         bool
+	}{
+		{name: "external setup leaves an attribute bound", extra: "[TextureOverrideBody]\nhash = aabbccdd\nhandling = skip\nrun = CommandList\\Detail\\Setup\nrun = CommandListBody\ndrawindexed = auto", otherINI: "namespace = Detail\n[CommandListSetup]\nvb2 = ResourceWeights\n[ResourceWeights]\ntype = Buffer\nstride = 4\nfilename = weights.buf"},
+		{name: "cleared external setup attribute", extra: "[TextureOverrideBody]\nhash = aabbccdd\nhandling = skip\nrun = CommandList\\Detail\\Setup\nrun = CommandListBody\nvb2 = null\ndrawindexed = auto", otherINI: "namespace = Detail\n[CommandListSetup]\nrun = CommandListWeights\n[CommandListWeights]\nvb2 = ResourceWeights\n[ResourceWeights]\ntype = Buffer\nstride = 4\nfilename = weights.buf", convert: true},
+		{name: "earlier override binds weights", extra: "[TextureOverrideWeights]\nhash = aabbccdd\nmatch_priority = 0\nvb2 = ResourceWeights\n[ResourceWeights]\ntype = Buffer\nstride = 4\nfilename = weights.buf\n[TextureOverrideBody]\nhash = aabbccdd\nmatch_priority = 1\nhandling = skip\nrun = CommandListBody\ndrawindexed = auto"},
+		{name: "abort before skip", extra: "[TextureOverrideBody]\nhash = aabbccdd\nrun = CommandListBody\nif $fps\nhandling = abort\nendif\nhandling = skip\ndrawindexed = auto"},
+		{name: "explicit pre run includes nested post", extra: "[TextureOverrideBody]\nhash = aabbccdd\npre run = CommandListWrapper\n[CommandListWrapper]\npost run = CommandListBody"},
+		{name: "cleared attribute", commands: "vb2 = null\ndrawindexed = auto", convert: true},
+		{name: "else inherits remaining frame", extra: "[TextureOverrideBody]\nhash = aabbccdd\nhandling = skip\nif $swapvar == 0\nrun = CommandListBody\nelse\nrun = CommandListBody\ndraw = 1,3\nendif", convert: true},
+		{name: "whole instanced draw", commands: "drawinstanced = 4,2,0,7"},
+		{name: "whole draw", commands: "draw = 4,0"},
+		{name: "unmapped detail indices", commands: "ib = ResourceDetail\ndrawindexed = 3,0,0", extra: "[ResourceDetail]\ntype = Buffer\nformat = DXGI_FORMAT_R16_UINT\nfilename = detail.ib"},
+		{name: "implicit draw with detail indices", extra: "[TextureOverrideBody]\nhash = aabbccdd\nrun = CommandListBody\nib = ResourceDetail\n[ResourceDetail]\ntype = Buffer\nformat = DXGI_FORMAT_R16_UINT\nfilename = detail.ib"},
+		{name: "game positions with remapped indices", extra: "[TextureOverrideScenery]\nhash = 99887766\nif $swapvar == 0\nib = ResourceBodyIB.0\nelse if $swapvar == 1\nib = ResourceBodyIB.1\nendif\ndrawindexed = 6,0,0"},
+		{name: "implicit draw has unknown base vertex", extra: "[TextureOverrideBody]\nhash = aabbccdd\nrun = CommandListBody"},
+		{name: "namespaced draw uses reordered position", extra: "[TextureOverrideBody]\nhash = aabbccdd\nhandling = skip\nrun = CommandListBody\nrun = CommandList\\Detail\\Draw", otherINI: "namespace = Detail\n[CommandListDraw]\ndraw = 1,3"},
+		{name: "partial draw on preserved frame", commands: "$temp = 0\nif $swapvar == 1\ndraw = 1,3\nendif", convert: true},
+		{name: "partial draw on remapped frame", commands: "$temp = 0\nif $swapvar == 0\ndraw = 1,3\nendif"},
+		{name: "same hash nonindexed draw", extra: "[TextureOverrideBodyIB]\nhash = aabbccdd\nhandling = skip\nrun = CommandListBody\n[TextureOverrideBodyA]\nhash = aabbccdd\nmatch_first_index = 0\ndraw = 1,3"},
+		{name: "same hash in another INI", extra: "[TextureOverrideBodyIB]\nhash = aabbccdd\nhandling = skip\nrun = CommandListBody", otherINI: "[TextureOverrideBodyA]\nhash = aabbccdd\nmatch_first_index = 0\ndrawindexed = 3,0,1"},
+		{name: "same hash indexed draw", extra: "[TextureOverrideBodyIB]\nhash = aabbccdd\nhandling = skip\nrun = CommandListBody\n[TextureOverrideBodyA]\nhash = aabbccdd\nmatch_first_index = 0\ndrawindexed = 3,0,1"},
+		{name: "pre draw in preserved range", commands: "pre draw = 1,0", convert: true},
+		{name: "post draw in preserved range", commands: "post draw = 1,0", convert: true},
+		{name: "remapped index buffer", commands: "drawindexed = 3,0,0", convert: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			files := meshFiles("Body")
+			if tc.otherINI != "" {
+				files["detail.ini"] = []byte(tc.otherINI)
+			}
+			files["weights.buf"] = make([]byte, 4*4)
+			files["detail.ib"] = indices16(0, 1, 3)
+			files["mod.ini"] = []byte(clockINI + meshINI("Body", "ResourceBodyPosition", tc.commands) +
+				"\n[TextureOverrideBodyVertexLimitRaise]\nhash = 12345678\noverride_vertex_count = 4\n" + tc.extra)
+			p, err := analyzeMod(t.Context(), writeTestMod(t, files), "SRMI", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.convert {
+				if len(p.tracks) != 1 {
+					t.Fatalf("kept %+v", p.kept)
+				}
+				generateTestMod(t, p)
+			} else if reason := keptReason(p, "ResourceBodyPosition.0"); reason != ReasonVertexCountAmbiguous {
+				t.Fatalf("unsafe draw kept for %q", reason)
+			}
+		})
+	}
+}
+
+func TestReorderedSkinningBuffers(t *testing.T) {
+	files := meshFiles("Body")
+	ini := meshINI("Body", "ResourceBodyPosition", "")
+	for frame := range 2 {
+		name := fmt.Sprintf("ResourceBodyPosition.%d", frame)
+		ini = strings.Replace(ini, "vb0 = "+name, "vb0 = "+name+"\nResource\\SRMI\\PositionBuffer = ref "+name+"CS", 1)
+		ini += fmt.Sprintf("\n[%sCS]\ntype = StructuredBuffer\nstride = 40\nfilename = Body%d.buf\n", name, frame)
+	}
+	files["weights.buf"] = make([]byte, 4*32)
+	files["mod.ini"] = []byte(
+		clockINI + ini + "\n[TextureOverrideBody]\nhash = aabbccdd\nhandling = skip\nrun = CommandListBody\nResource\\SRMI\\BlendBuffer = ref ResourceWeights\n$\\SRMI\\vertex_count = 4\n[ResourceWeights]\ntype = StructuredBuffer\nstride = 32\nfilename = weights.buf\n",
+	)
+	p, err := analyzeMod(t.Context(), writeTestMod(t, files), "SRMI", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(p.tracks) != 0 {
+		t.Fatal("raised the skinning count with an unmapped blend buffer")
+	}
+}
+
+func TestStaticAttributeConsumedByAnotherMesh(t *testing.T) {
+	files := meshFiles("Body")
+	files["Body0.ib"] = indices16(2, 1, 0, 2, 0, 3)
+	files["Body1.ib"] = indices16(2, 1, 0, 3, 0, 1)
+	files["shared.buf"] = indices16(1, 1, 2, 2, 2, 2, 2, 2)
+	ini := meshINI("Body", "ResourceBodyPosition", "")
+	files["mod.ini"] = []byte(
+		clockINI + ini + "\n[TextureOverrideBodyVertexLimitRaise]\nhash = 77777777\noverride_vertex_count = 4\n[TextureOverrideBody]\nhash = aabbccdd\nhandling = skip\nrun = CommandListBody\nvb2 = ResourceBodyBlend\ndrawindexed = auto\n[TextureOverrideOther]\nhash = 12345678\nhandling = skip\nvb2 = ResourceBodyBlend\ndraw = 1,0\n[ResourceBodyBlend]\ntype = Buffer\nstride = 4\nfilename = shared.buf\n",
+	)
+	p, err := analyzeMod(t.Context(), writeTestMod(t, files), "SRMI", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(p.tracks) != 0 {
+		t.Fatal("remapped the other mesh's blend buffer")
+	}
+}
+
+func TestInactiveFrameWithOuterDraw(t *testing.T) {
+	files := meshFiles("Body")
+	clock := strings.Replace(
+		clockINI,
+		"global $fps = 2",
+		"global $fps = 2\nglobal $enabled = 0\nglobal $swapvar = 0",
+		1,
+	)
+	clock = strings.Replace(
+		clock,
+		"$swapvar = (time * $fps % 2) // 1",
+		"if $enabled == 1\n$swapvar = (time * $fps % 2 + 1) // 1\nendif",
+		1,
+	)
+	mesh := strings.NewReplacer("$swapvar == 1", "$swapvar == 2", "$swapvar == 0", "$swapvar == 1").
+		Replace(meshINI("Body", "ResourceBodyPosition", ""))
+	files["mod.ini"] = []byte(withBodySkinningPass(files, clock+mesh, "run = CommandListBody\ndraw = 4,0"))
+	p, err := analyzeMod(t.Context(), writeTestMod(t, files), "SRMI", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if keptReason(p, "ResourceBodyPosition.0") != ReasonVertexCountAmbiguous {
+		t.Fatalf("inactive frame can reach the resized draw: %+v", p.kept)
+	}
+}
+
+func TestReorderedMeshWithIndependentAttributeClock(t *testing.T) {
+	for _, slot := range []string{"vb1", "vb2", "vb7", "vb31"} {
+		t.Run(slot, func(t *testing.T) {
+			files := meshFiles("Body")
+			ini := clockINI + "\n$uv = (time * $fps % 3) // 1\n" + meshINI("Body", "ResourceBodyPosition", "") +
+				"\n[TextureOverrideBodyVertexLimitRaise]\nhash = 77777777\noverride_vertex_count = 4\n[TextureOverrideMesh]\nhash = aabbccdd\nhandling = skip\nrun = CommandListBody\nrun = CommandListUV\ndrawindexed = 6,0,0\n[CommandListUV]\n"
+			var defs string
+			for frame := range 3 {
+				if frame > 0 {
+					ini += "else "
+				}
+				name := fmt.Sprintf("ResourceBody%s.%d", slot, frame)
+				ini += fmt.Sprintf("if $uv == %d\n%s = %s\n", frame, slot, name)
+				defs += fmt.Sprintf("\n[%s]\ntype = Buffer\nstride = 4\nfilename = %s.buf\n", name, name)
+				files[name+".buf"] = indices16(1, 2, 3, 4, 5, 6, 7, uint16(frame+8))
+			}
+			files["mod.ini"] = []byte(ini + "endif\n" + defs)
+			p, err := analyzeMod(t.Context(), writeTestMod(t, files), "SRMI", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(p.tracks) != 0 || len(p.kept) == 0 {
+				t.Fatalf("unmapped vertex attribute accepted: %+v", p.kept)
+			}
+		})
+	}
+}
+
+func TestCommandListsSelectSameFrame(t *testing.T) {
+	files := meshFiles("Body")
+	for frame := range 2 {
+		files[fmt.Sprintf("uv%d.buf", frame)] = indices16(1, 2, 3, 4, 5, 6, 7, 8)
+	}
+	ini := clockINI + `
+$texture = (time * $fps % 2) // 1
+
+[TextureOverrideBody]
+hash = 12345678
+if $texture == 0
+    ps-t0 = ResourceSkin.0
+else if $texture == 1
+    ps-t0 = ResourceSkin.1
+endif
+run = CommandListPos
+run = CommandListUV
+run = CommandListIB
+drawindexed = 6,0,0
+`
+	for _, part := range []struct{ section, slot, resource, layout, path string }{
+		{"Pos", "vb0", "Position", "stride = 40", "Body%d.buf"},
+		{"UV", "vb1", "Texcoord", "stride = 4", "uv%d.buf"},
+		{"IB", "ib", "IB", "format = DXGI_FORMAT_R16_UINT", "Body%d.ib"},
+	} {
+		ini += "\n[CommandList" + part.section + "]\n"
+		var defs string
+		for frame := range 2 {
+			if frame > 0 {
+				ini += "else "
+			}
+			name := fmt.Sprintf("ResourceBody%s.%d", part.resource, frame)
+			ini += fmt.Sprintf("if $swapvar == %d\n%s = %s\n", frame, part.slot, name)
+			defs += fmt.Sprintf(
+				"\n[%s]\ntype = Buffer\n%s\nfilename = %s\n",
+				name,
+				part.layout,
+				fmt.Sprintf(part.path, frame),
+			)
+		}
+		ini += "endif\n" + defs
+	}
+	ini += "\n[ResourceSkin.0]\nfilename = skin0.dds\n[ResourceSkin.1]\nfilename = skin1.dds\n"
+	files["skin0.dds"], files["skin1.dds"] = []byte{0}, []byte{1}
+	files["mod.ini"] = []byte(ini)
+	mod, err := loadMod(t.Context(), writeTestMod(t, files))
+	if err != nil {
+		t.Fatal(err)
+	}
+	discover(mod, "SRMI")
+	file := mod.files[0]
+	states := file.bindingFlow().gameDrawBindings(file.callGraph().byName["textureoverridebody"])
+	if len(states) != 2 {
+		t.Fatalf("draw can use %d buffer combinations, want two frames", len(states))
+	}
+	for state := range states {
+		_, frame, _ := strings.Cut(state.buffers[posSlot], ".")
+		if state.buffers[uvSlot] != "ResourceBodyTexcoord."+frame || state.buffers[ibSlot] != "ResourceBodyIB."+frame {
+			t.Fatalf("draw combines different frames: %v", state.buffers)
+		}
+	}
+}
+
+func TestSRMIFixedSkinningCounts(t *testing.T) {
+	for _, tc := range []struct {
+		name, draw, after, stage string
+		partial                  bool
+	}{
+		{name: "whole mesh", draw: "4,0"},
+		{name: "explicit pre skinning draw", draw: "4,0", stage: "pre "},
+		{name: "offset", draw: "4,1", partial: true},
+		{name: "additional partial draw", draw: "4,0", after: "draw = 1,3", partial: true},
+		{name: "partial instanced draw", draw: "4,0", after: "drawinstanced = 1,1,3,0", partial: true},
+		{name: "post draw", draw: "4,0", after: "post draw = 1,3", partial: true},
+		{name: "another buffer", draw: "4,0", after: "vb0 = ResourceOther\ndraw = 1,3"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			files := meshFiles("Body")
+			maps.Copy(files, fiveVertexFrame())
+			files["other.buf"] = append(positionRecords(0), positionRecords(1)...)
+			ini := meshINI("Body", "ResourceBodyPosition", tc.after)
+			for _, frame := range []string{"0", "1"} {
+				bind := "vb0 = ResourceBodyPosition." + frame
+				blend := "ResourceBodyBlend." + frame
+				count := len(files["Body"+frame+".buf"]) / 40
+				files[blend+".buf"] = make([]byte, count*4)
+				ini += "\n[" + blend + "]\ntype = Buffer\nstride = 4\nfilename = " + blend + ".buf\n"
+				lines := []string{
+					bind,
+					"vb2 = " + blend,
+					tc.stage + "draw = " + tc.draw,
+					`Resource\SRMI\PositionBuffer = ref ResourceBodyPosition.` + frame,
+					`$\SRMI\vertex_count = 4`,
+				}
+				ini = strings.Replace(ini, bind, strings.Join(lines, "\n"), 1)
+			}
+			files["mod.ini"] = []byte(clockINI + ini + `
+[TextureOverrideBodyBlend]
+hash = 11111111
+handling = skip
+run = CommandListBody
+
+[TextureOverrideBodyVertexLimitDraw]
+hash = 12345678
+override_vertex_count = 4
+
+[TextureOverrideOtherVertexLimitDraw]
+hash = 87654321
+override_vertex_count = 4
+
+[ResourceOther]
+type = Buffer
+stride = 40
+filename = other.buf
+`)
+			p, err := analyzeMod(t.Context(), writeTestMod(t, files), "SRMI", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.partial {
+				if reason := keptReason(p, "ResourceBodyPosition.0"); reason != ReasonVertexCountAmbiguous {
+					t.Errorf("partial draw kept for %q", reason)
+				}
+				return
+			}
+			if len(p.tracks) != 1 {
+				t.Fatalf("expected an animated body, kept %+v", p.kept)
+			}
+			got := readTestINI(t, generateTestMod(t, p))
+			for _, want := range []string{tc.stage + "draw = 6,0", `$\SRMI\vertex_count = 6`, "hash = 12345678\noverride_vertex_count = 6", "hash = 87654321\noverride_vertex_count = 4"} {
+				if !strings.Contains(got, want) {
+					t.Fatalf("missing %q in output:\n%s", want, got)
+				}
+			}
+		})
+	}
+}
+
+func TestConditionalTimeClockInitialPose(t *testing.T) {
+	clock := strings.Replace(
+		clockINI,
+		"[Present]",
+		"global $swapvar = 1\nglobal $enabled = 0\n[Present]\nif $enabled",
+		1,
+	) + "endif\n"
+	files := meshFiles("Body")
+	files["mod.ini"] = []byte(
+		clock + strings.ReplaceAll(
+			meshINI("Body", "ResourceBodyPosition", ""),
+			"ib = ResourceBodyIB.1",
+			"ib = ResourceBodyIB.0",
+		),
+	)
+	p, err := analyzeMod(t.Context(), writeTestMod(t, files), "SRMI", nil)
+	if err != nil || len(p.tracks) != 1 {
+		t.Fatalf("analyze: %v, plan %+v", err, p)
+	}
+	target := generateTestMod(t, p)
+	base, err := os.ReadFile(filepath.Join(target, outputDir, "Body_base.buf"))
+	if err != nil || !bytes.Equal(base, files["Body1.buf"]) {
+		t.Errorf("base differs from frame 1: %v", err)
+	}
+	if !strings.Contains(readTestINI(t, target), "global $nhd_ca_phase_swapvar = 1\n") {
+		t.Error("expected phase 1 while the clock is disabled")
+	}
+}
 
 func TestConvertCounterAnimation(t *testing.T) {
 	init := positionRecords(1)
