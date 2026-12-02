@@ -7,6 +7,7 @@
 // name, data) holding, per character:
 //   <game>/<key>/model.glb  skeleton nodes, skins and the skinned meshes' POSITION, JOINTS_0 and WEIGHTS_0
 //   <game>/<key>/anim.glb   (skowt) every clip as one animation
+//   <game>/<key>/animMore.glb  (skowt, Zenless Zone Zero) the clips the metadata marks `file: 2`
 //   <game>/<key>/clips/<name>.glb  (Warfarin, Wuthering Waves) one animation per clip
 //   <game>/<key>/meta.json  source names and clip metadata
 //
@@ -363,23 +364,42 @@ function convertCharacter(game, id, files) {
       clips.push({ name: label, group, mode: clip.loop ? 'loop' : 'once', seconds: Number(duration.toFixed(4)) });
     }
   } else {
-    const source = parseGLB(files.get('anim.glb'));
     const info = new Map(meta.animations.map((a) => [a.name, a]));
-    for (const animation of source.json.animations) {
-      const converted = convertAnimation(source, animation, nodeIndex, nodes, writer, stats);
-      animations.push(converted.animation);
-      const entry = info.get(animation.name) ?? {};
-      const clip = {
-        name: animation.name,
-        group: entry.group ?? 'extras',
-        // Star Rail clips carry no mode; looping keeps idle and locomotion clips from freezing on their last frame.
-        mode: entry.mode ?? 'loop',
-        seconds: Number(converted.duration.toFixed(4)),
-      };
-      if (entry.loopFrom != null) {
-        clip.loopFrom = entry.loopFrom;
+    for (const file of ['anim.glb', 'animMore.glb']) {
+      if (!files.has(file)) {
+        continue;
       }
-      clips.push(clip);
+      const source = parseGLB(files.get(file));
+      for (const animation of source.json.animations) {
+        const converted = convertAnimation(source, animation, nodeIndex, nodes, writer, stats);
+        animations.push(converted.animation);
+        const entry = info.get(animation.name) ?? {};
+        const clip = {
+          name: animation.name,
+          group: entry.group ?? 'extras',
+          // Star Rail clips carry no mode; looping keeps idle and locomotion clips from freezing on their last frame.
+          mode: entry.mode ?? 'loop',
+          seconds: Number(converted.duration.toFixed(4)),
+        };
+        if (entry.loopFrom != null) {
+          clip.loopFrom = entry.loopFrom;
+        }
+        // Zenless clips split into start, loop and end parts, in seconds.
+        if (Array.isArray(entry.segments) && entry.segments.length) {
+          clip.segments = entry.segments.map(({ part, from, to }) => ({ part, from, to }));
+        }
+        clips.push(clip);
+      }
+    }
+    const converted = new Set(clips.map((clip) => clip.name));
+    const absent = meta.animations.filter((a) => !converted.has(a.name));
+    // A missing `file: 2` clip means the animMore role was not captured; other gaps are skowt's own and only reported.
+    const uncaptured = absent.filter((a) => a.file === 2).map((a) => a.name);
+    if (uncaptured.length) {
+      throw new Error(`${game}/${id}: animMore clips are missing: ${uncaptured.join(', ')}`);
+    }
+    if (absent.length) {
+      console.warn(`${game}/${id}: clips listed in the metadata are missing: ${absent.map((a) => a.name).join(', ')}`);
     }
   }
 

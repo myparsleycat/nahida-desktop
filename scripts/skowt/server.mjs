@@ -2,6 +2,9 @@
 //
 //   bun scripts/skowt/server.mjs
 //
+// Listens on port 8788, or on SKOWT_PORT when Windows reserves 8788 (netsh int ipv4 show excludedportrange
+// protocol=tcp).
+//
 // GET  /ping       health check
 // GET  /targets    state/remaining.json (what capture-page.js loads)
 // GET  /all        state/targets.json
@@ -26,15 +29,24 @@ const headers = {
   'access-control-allow-credentials': 'true',
 };
 
+const PORT = Number(process.env.SKOWT_PORT || 8788);
+if (!Number.isInteger(PORT) || PORT < 1 || PORT > 65535) {
+  throw new Error(`SKOWT_PORT must be a port number, got ${process.env.SKOWT_PORT}`);
+}
+
 const server = Bun.serve({
-  port: 8788,
+  port: PORT,
   hostname: '127.0.0.1',
   async fetch(req) {
     const url = new URL(req.url);
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers });
     if (url.pathname === '/ping') return new Response('pong', { headers });
     if (url.pathname === '/script') {
-      return new Response(await Bun.file(path.join(ROOT, 'capture-page.js')).arrayBuffer(), {
+      const script = (await Bun.file(path.join(ROOT, 'capture-page.js')).text()).replace(
+        "'http://127.0.0.1:8788'",
+        `'http://127.0.0.1:${PORT}'`,
+      );
+      return new Response(script, {
         headers: { ...headers, 'content-type': 'text/javascript; charset=utf-8' },
       });
     }

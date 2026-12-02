@@ -7,11 +7,18 @@
 // Do not run this unless access to skowt's viewer is working normally for this
 // client. The receiver only accepts the gzip record stream; it does not post
 // anything to skowt.
+//
+// The desktop app's built-in browser blocks requests to 127.0.0.1. There, set
+// window.__skowtTargets = [[game, key, assetId], ...] before running the file:
+// the helper then builds each target's metadata from asset.getById, as prep.mjs
+// does, and saves each payload as a download named <game>-<key>.bin.gz.
 
 (async () => {
   const { MeshoptDecoder } = await import('https://cdn.jsdelivr.net/npm/meshoptimizer@0.22.0/meshopt_decoder.module.js');
   await MeshoptDecoder.ready;
 
+  // server.mjs rewrites this origin to the port it listens on when it serves the script.
+  const RECEIVER = 'http://127.0.0.1:8788';
   const enc = new TextEncoder();
   const wasmCache = new Map();
 
@@ -317,9 +324,12 @@
     const roles = meta.roles || ['model', 'anim', 'toon'];
     const model = await decode(id, 'model');
     const anim = await decode(id, 'anim');
+    // Zenless characters keep their story and city clips (metadata `file: 2`) in a second animation file.
+    const animMore = roles.includes('animMore') ? await decode(id, 'animMore') : null;
     const toon = roles.includes('toon') ? await decode(id, 'toon') : null;
     const liteM = liteModel(model);
     const liteA = liteAnim(anim, model);
+    const liteAM = animMore ? liteAnim(animMore, model) : null;
     const fullM = writeGLB(model.json, model.bin);
     const fullT = toon ? writeGLB(toon.json, toon.bin) : null;
     const metaM = {
@@ -334,6 +344,7 @@
       ['motion/' + game + '/' + key + '/meta.json', enc.encode(JSON.stringify(metaM))],
       ['original/' + game + '/' + key + '/model.glb', fullM],
     ];
+    if (liteAM) entries.splice(2, 0, ['motion/' + game + '/' + key + '/animMore.glb', liteAM]);
     if (fullT) entries.push(['original/' + game + '/' + key + '/toon.glb', fullT]);
     entries.push([
       'original/' + game + '/' + key + '/meta.json',
@@ -362,10 +373,62 @@
   window.__cap = { decode, writeGLB, liteModel, liteAnim, buildPayload };
   window.__job = { targets: null, idx: 0, done: [], errors: [], running: false };
 
+  const metaFor = async (game, key, id) => {
+    const input = encodeURIComponent(JSON.stringify({ id }));
+    for (let attempt = 0; attempt < 8; attempt++) {
+      const r = await fetch('https://den.skowt.cc/trpc/asset.getById?input=' + input, { cache: 'no-store' });
+      if (r.status === 429) {
+        await new Promise((done) => setTimeout(done, 6000 * (attempt + 1)));
+        continue;
+      }
+      if (!r.ok) throw new Error('asset.getById ' + r.status);
+      const data = (await r.json()).result.data;
+      const model = data.metadata?.model ?? {};
+      const meta = {
+        source: 'skowt.cc',
+        name: data.name,
+        publicId: data.publicId,
+        rev: model.rev ?? null,
+        heightM: model.heightM ?? null,
+        bones: model.bones ?? null,
+        animations: (model.animations ?? []).map(({ hold, ...animation }) => animation),
+        roles: model.viewer?.roles ?? null,
+      };
+      return { game, key, id, publicId: data.publicId, name: data.name, newRev: meta.rev, meta };
+    }
+    throw new Error('asset.getById: rate limited');
+  };
+
+  const DOWNLOAD = Array.isArray(window.__skowtTargets);
+
+  const save = async (name, payload) => {
+    if (!DOWNLOAD) {
+      const res = await fetch(RECEIVER + '/upload?name=' + encodeURIComponent(name), { method: 'POST', body: payload });
+      if (!res.ok) throw new Error('upload ' + res.status);
+      return;
+    }
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([payload], { type: 'application/gzip' }));
+    a.download = name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 120000);
+  };
+
   window.__loadTargets = async () => {
-    const r = await fetch('http://127.0.0.1:8788/targets');
+    if (DOWNLOAD) {
+      const targets = [];
+      for (const [game, key, id] of window.__skowtTargets) {
+        targets.push(await metaFor(game, key, id));
+        await new Promise((done) => setTimeout(done, 300));
+      }
+      window.__job.targets = targets;
+      window.__job.idx = 0;
+      window.__job.skipped = 0;
+      return targets.length;
+    }
+    const r = await fetch(RECEIVER + '/targets');
     const j = await r.json();
-    const rr = await fetch('http://127.0.0.1:8788/received');
+    const rr = await fetch(RECEIVER + '/received');
     const received = new Set((await rr.json()).received);
     const all = j.remaining ?? j.targets;
     window.__job.targets = all.filter((t) => !received.has(t.game + '-' + t.key));
@@ -393,11 +456,7 @@
       try {
         const payload = await buildPayload(t);
         const name = t.game + '-' + t.key + '.bin.gz';
-        const res = await fetch('http://127.0.0.1:8788/upload?name=' + encodeURIComponent(name), {
-          method: 'POST',
-          body: payload,
-        });
-        if (!res.ok) throw new Error('upload ' + res.status);
+        await save(name, payload);
         j.done.push(t.game + '/' + t.key);
         results.push({ key: t.game + '/' + t.key, bytes: payload.length, ms: Date.now() - started });
       } catch (e) {

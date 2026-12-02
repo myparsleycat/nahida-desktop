@@ -5,6 +5,9 @@
 //   bun scripts/skowt/diff.mjs
 //   bun scripts/skowt/prep.mjs
 //
+//   bun scripts/skowt/diff.mjs --recapture zzmi   also lists every captured character of a game as changed, for a
+//                                                 capture format change that live revisions do not show
+//
 // changed: captured characters whose live revision differs, joined by publicId so a renamed character keeps
 //          its slug.
 // missing: captured rows whose publicId no longer exists in the live catalog. Informational; they are not
@@ -19,6 +22,10 @@ const ROOT = path.resolve(import.meta.dir);
 const REPO = path.resolve(ROOT, '..', '..');
 const STATE = path.join(ROOT, 'state');
 const GAMES = ['gimi', 'srmi', 'zzmi'];
+
+const flag = process.argv.indexOf('--recapture');
+const recapture = flag >= 0 ? process.argv[flag + 1] : null;
+if (flag >= 0 && !GAMES.includes(recapture)) throw new Error(`--recapture needs one of ${GAMES.join(', ')}`);
 
 const live = JSON.parse(await readFile(path.join(STATE, 'live.json'), 'utf8'));
 const captured = JSON.parse(await readFile(path.join(STATE, 'captured.json'), 'utf8'));
@@ -73,7 +80,7 @@ for (const row of skowtCaptured) {
     missing.push({ key: row.key, publicId: row.publicId, name: row.name });
     continue;
   }
-  if (row.rev !== item.rev) {
+  if (row.rev !== item.rev || row.key.split('/')[0] === recapture) {
     changed.push({ key: row.key, publicId: item.publicId, oldRev: row.rev, newRev: item.rev, name: item.name });
   }
 }

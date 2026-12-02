@@ -26,6 +26,11 @@ running the update again.
   baseline (`state/captured.json`) is committed.
 - See `state/progress.json` and `state/recapture.json` for counts and run history.
 
+ZZMI recapture on 2026-12-03: all 63 captured ZZMI characters plus Promeia (64)
+were recaptured with the `animMore` role and clip `segments`, in download mode.
+Upload: 65 motion files (1,175 MB) and the original files. Not yet checked in
+the app.
+
 **Caution.** In `capture-page.js`, `liteAnim` uses the node's `mesh` index to find
 the source mesh and attach `{targetNames, mesh}`. Node and mesh names differ for
 many characters. Matching by name drops all shape key channels.
@@ -92,6 +97,10 @@ bun scripts/skowt/prep.mjs
 
 If `changed` and `newData` are both `0`, stop here.
 
+When the capture format changes (for example a newly captured role) rather than
+the assets, run `bun scripts/skowt/diff.mjs --recapture <game>` instead. It also
+lists every captured character of that game as `changed`.
+
 After completing the update, refresh the baseline so the next run does not
 select the same characters again.
 
@@ -123,6 +132,11 @@ Get-NetTCPConnection -LocalPort 8788 -State Listen -ErrorAction SilentlyContinue
 
 The command should print nothing. If a process is listening on port 8788, stop
 it and check again. If you cannot stop it, stop the run.
+
+Windows can also reserve the port without any process listening on it. Check
+with `netsh int ipv4 show excludedportrange protocol=tcp`. If 8788 falls in a
+reserved range, set `$env:SKOWT_PORT` to a free port (for example `18788`)
+before starting the receiver, and use that port in sections 3 and 4.
 
 ---
 
@@ -169,6 +183,14 @@ return `{ targets: 12, skipped: 30, first: "..." }`, for example.
 If the CSP blocks `eval`, paste the full contents of
 `scripts/skowt/capture-page.js` into the same `browser.evaluate` call.
 Reloading the page removes the helper. Repeat this step after a reload.
+
+The desktop app's built-in browser blocks requests from the page to
+`127.0.0.1` (`ERR_BLOCKED_BY_CLIENT`). In that browser, use download mode:
+paste `window.__skowtTargets = [[game, key, assetId], ...];` (from
+`state/targets.json`) followed by the full contents of `capture-page.js`. The
+helper then builds each target's metadata from `asset.getById` and saves each
+payload to `~/Downloads/<game>-<key>.bin.gz` instead of posting it. Move those
+files to `work/incoming` before step 7.
 
 If the step fails, record the error string and stop.
 
@@ -426,7 +448,7 @@ scripts/
   live.mjs              Fetches the live catalog
   diff.mjs              Identifies new or changed entries against the baseline
   prep.mjs              Builds the target list and adds metadata via asset.getById
-  server.mjs            Receiver at 127.0.0.1:8788
+  server.mjs            Receiver at 127.0.0.1:8788 (SKOWT_PORT overrides)
   capture-page.js       Capture helper that runs in the browser page
   split.mjs             Splits the received stream into importer batches
   merge-toon.mjs        Merges toon deltas
@@ -465,7 +487,7 @@ GET https://den.skowt.cc/viewer/links?a=<assetId>:<role>&g=3,4&l=1&vr=1
 Omitting `l=1` returns
 `409 {error:"Conflict", gate:"reload", notice:"Automated access … isn't permitted"}`.
 A missing role key in `assets[assetId]` means the asset does not provide that
-role. For example, Promeia provides `model` only.
+role.
 
 ### 18.2 Files and decoder
 
@@ -495,7 +517,14 @@ extract the JSON and binary chunks.
 - `model` is the full glTF with images embedded in the binary chunk.
 - `anim` contains clips. The nodes lack extras, so the helper must attach
   morph target names.
-- `toon` is an image-only glTF. Some assets, such as Promeia, omit it.
+- `animMore` (Zenless characters) has the same nodes as `anim` and holds the
+  clips the metadata marks `file: 2`, such as the story and city clips.
+- `toon` is an image-only glTF.
+- `props` and `physics` are not captured.
+
+Clip metadata comes from `asset.getById` (`metadata.model.animations`). Zenless
+locomotion and story clips carry `segments` (`start`, `loop`, `end`, in seconds);
+the importer keeps them and the viewer repeats the `loop` part.
 
 ### 18.4 Upload payload
 
@@ -505,6 +534,7 @@ The payload is a gzip-compressed record stream. Each record has the format
 ```text
 motion/<game>/<key>/model.glb    lite glTF with only POSITION/JOINTS_n/WEIGHTS_n
 motion/<game>/<key>/anim.glb     clips (with morph target names)
+motion/<game>/<key>/animMore.glb clips from the animMore role (if present)
 motion/<game>/<key>/meta.json    roles, animations, heightM …
 original/<game>/<key>/model.glb  full glTF (texture paths in material extras.textures)
 original/<game>/<key>/toon.glb   toon (if present)
