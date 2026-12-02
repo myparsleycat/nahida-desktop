@@ -718,14 +718,15 @@ endif`)
 		}
 	}
 
+	prepared := &modelViewerPreparedGeometry{sections: sections}
 	regular := newTransport()
-	configureModelViewerState(&regular, sections, nil, nil, nil, nil, false)
+	configureModelViewerState(&regular, prepared, false)
 	if len(regular.Variables) != 2 || regular.Variables[0].NoPreview || regular.Variables[1].NoPreview {
 		t.Fatalf("regular variables = %#v, want outfit and mood with preview", regular.Variables)
 	}
 
 	grid := newTransport()
-	configureModelViewerState(&grid, sections, nil, nil, nil, nil, true)
+	configureModelViewerState(&grid, prepared, true)
 	outfit := slices.IndexFunc(
 		grid.Variables,
 		func(variable ModelViewerVariable) bool { return variable.ID == "outfit" },

@@ -812,6 +812,7 @@ func buildModelViewerDirectScannedMeshesPrepared(
 			commandForm:            record.commandForm,
 			ibName:                 draw.state.ib,
 			positionFile:           position.Filename,
+			positionResource:       modelViewerNormalizeKey(position.Name),
 			geometry:               geometry,
 			conditions:             draw.conditions,
 			textureAuthored:        record.authoredDiffuse,

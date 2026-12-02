@@ -44,7 +44,8 @@ cbuffer Mesh : register(b1) {
     float morphWeight;  // share of the next animation frame's geometry the vertices move towards
     float4 efmiFaceRight;
     float4 efmiCutout; // cutoff, atlas tile XY, UV1 flag
-    float4 characterScale; // x: scale of the character's specular values
+    float characterScale;
+    uint recordMorph; // 1: normalized directions, 2: linear directions
 };
 
 // The character's stock material values, laid out as characterMaterial in model_viewer_character_material.go, which
@@ -201,6 +202,8 @@ struct VSIn {
     float3 normal : NORMAL;
     float3 nextPos : POSITION1; // the geometry of the animation's next frame
     float3 nextNormal : NORMAL1;
+    float4 nextTangent : TANGENT1;
+    float3 nextOutline : TEXCOORD3;
     float2 uv : TEXCOORD0;
     float2 uv1 : TEXCOORD2; // the second UV set, or the first where the mesh has none
     float4 tangent : TANGENT;
@@ -224,11 +227,30 @@ struct VSOut {
 float2 textureUV(float2 uv) { return float2(uv.x, 1 - uv.y); }
 
 // morph moves the vertex morphWeight of the way to the next frame's geometry, before a motion skins it.
-VSIn morph(VSIn i) {
-    if (morphWeight <= 0) return i;
-    i.pos = lerp(i.pos, i.nextPos, morphWeight);
-    float3 normal = lerp(i.normal, i.nextNormal, morphWeight);
-    i.normal = dot(normal, normal) > 0 ? normalize(normal) : i.normal;
+VSIn morph(VSIn i, float weight, uint directionMode) {
+    if (weight <= 0) return i;
+    i.pos = lerp(i.pos, i.nextPos, weight);
+    float3 normal = lerp(i.normal, i.nextNormal, weight);
+    if (directionMode != 0) {
+        if (weight >= 1) {
+            i.normal = i.nextNormal;
+            i.tangent = i.nextTangent;
+            i.outline = i.nextOutline;
+            return i;
+        }
+        float3 tangent = lerp(i.tangent.xyz, i.nextTangent.xyz, weight);
+        float3 outline = lerp(i.outline, i.nextOutline, weight);
+        if (directionMode == 1) {
+            normal = dot(normal, normal) > 1e-24 ? normalize(normal) : i.normal;
+            tangent = dot(tangent, tangent) > 1e-24 ? normalize(tangent) : i.tangent.xyz;
+            outline = dot(outline, outline) > 1e-24 ? normalize(outline) : i.outline;
+        }
+        i.normal = normal;
+        i.tangent = float4(tangent, weight < 0.5 ? i.tangent.w : i.nextTangent.w);
+        i.outline = outline;
+    } else {
+        i.normal = dot(normal, normal) > 0 ? normalize(normal) : i.normal;
+    }
     return i;
 }
 
@@ -276,7 +298,7 @@ VSIn skin(VSIn i, uint id) {
 }
 
 VSOut vs_main(VSIn i, uint id : SV_VertexID) {
-    i = skin(morph(i), id);
+    i = skin(morph(i, morphWeight, recordMorph), id);
     VSOut o;
     float4 worldPos = mul(world, float4(i.pos, 1));
     o.pos = mul(viewProj, worldPos);
@@ -300,7 +322,7 @@ struct DepthOut {
 };
 
 DepthOut depthVertex(VSIn i, uint id, float4x4 projection) {
-    i = skin(morph(i), id);
+    i = skin(morph(i, morphWeight, recordMorph), id);
     DepthOut o;
     o.pos = mul(projection, mul(world, float4(i.pos, 1)));
     o.uv = textureUV(i.uv);
@@ -637,7 +659,7 @@ float3 gimiToon(VSOut i, float3 n, float3 v, float3 albedo, float emissionMask) 
     float shininess = 10;
     if (values) {
         uint id = gimiMaterialIndex(lightTexel.a);
-        specularColor = character[id].rgb * character[5 + id].w * characterScale.x;
+        specularColor = character[id].rgb * character[5 + id].w * characterScale;
         shininess = character[id].w;
     }
     float term = pow(NoH, shininess);
@@ -725,7 +747,7 @@ float3 srmiToon(VSOut i, float3 n, float3 v, float3 albedo) {
         uint id = srmiMaterialIndex(lightTexel.a);
         float roughness = max(character[8 + id].w, 0.001);
         float t = saturate((rate * pow(NoH, character[id].w) - (1 - lightTexel.b) + roughness) / (2 * roughness));
-        specular = character[id].rgb * (t * t * (3 - 2 * t)) * character[16 + id].w * 0.35 * characterScale.x;
+        specular = character[id].rgb * (t * t * (3 - 2 * t)) * character[16 + id].w * 0.35 * characterScale;
         rimColor = character[16 + id].rgb;
     } else {
         float term = rate * pow(NoH, 10);
@@ -905,7 +927,7 @@ float3 zzmiToon(VSOut i, float3 n, float3 v, float3 albedo) {
     float4 specularMaterial = float4(ZZMI_SPECULAR_INTENSITY, ZZMI_GLOSSINESS, ZZMI_METALLIC, ZZMI_TOON_SPECULAR);
     float3 specularTint = 1;
     if ((characterUse & CHARACTER_VALUES) != 0) {
-        specularMaterial = float4(character[20].x * characterScale.x, character[20].yz, character[id].w);
+        specularMaterial = float4(character[20].x * characterScale, character[20].yz, character[id].w);
         specularTint = character[10 + id].rgb;
     }
     float3 specular = zzmiSpecular(color, n, l, v, lightTexel, materialTexel.g, shade, (flags & FLAG_HAIR) != 0,
@@ -1404,7 +1426,7 @@ OutlineOut srmiOutline(VSIn i) {
 // width that grows with distance in two linear pieces and scales with the vertex colour's alpha, and it is
 // pushed slightly away from the camera.
 OutlineOut vs_outline(VSIn i, uint id : SV_VertexID) {
-    i = skin(morph(i), id);
+    i = skin(morph(i, morphWeight, recordMorph), id);
     uint mode = toonMode();
     if (mode == TOON_SRMI) return srmiOutline(i);
     if (mode == TOON_ZZMI) return zzmiOutline(i);

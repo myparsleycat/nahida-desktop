@@ -18,6 +18,11 @@ import (
 // computeGeometryKey names the geometry a compute deformer wrote.
 const computeGeometryKey = "compute"
 
+const (
+	viewerRecordMorphNormalized uint32 = 1
+	viewerRecordMorphLinear     uint32 = 2
+)
+
 // viewerCompute plays the compute deformer of the clip being shown. Its kernel runs on a goroutine of its
 // own, one frame at a time, and the newest frame asked for while it runs is the next one, as with the React
 // viewer's compute worker. Everything but the kernel belongs to the UI thread.
@@ -74,6 +79,8 @@ type viewerComputeMesh struct {
 	hasTangents     bool
 	tangentUsable   bool
 	averagedOutline bool
+	recordMorph     uint32
+	recordStride    int
 }
 
 type viewerComputeResult struct {
@@ -121,7 +128,20 @@ func (v *ModelViewer) syncCompute() {
 		if url == "" {
 			url = mesh.info.SourceIndicesURL
 		}
+		var recordMorph uint32
+		var recordStride int
+		for _, track := range deformer.RecordTracks {
+			if slices.Contains(track.MeshIDs, mesh.info.ID) {
+				recordStride = track.Base.Stride
+				recordMorph = viewerRecordMorphLinear
+				if track.Normalize {
+					recordMorph = viewerRecordMorphNormalized
+				}
+				break
+			}
+		}
 		c.meshes = append(c.meshes, viewerComputeMesh{
+			recordMorph: recordMorph, recordStride: recordStride,
 			index: index, vertexCount: mesh.vertexCount, sourcesURL: url,
 			extra: mesh.extra, hasTangents: mesh.hasTangents, tangentUsable: mesh.tangentUsable,
 			averagedOutline: mesh.averagedOutline,
@@ -200,7 +220,7 @@ func (v *ModelViewer) requestCompute(clip *modelviewer.ModelViewerAnimationClip,
 		return
 	}
 	request := &viewerComputeRequest{
-		clip: clip, frame: index, duration: float64(len(clip.Frames)) / v.animationFPS(clip),
+		clip: clip, frame: index, duration: v.animationDuration(clip),
 	}
 	c.latest, c.last = request, request
 	v.dispatchCompute()
@@ -276,6 +296,9 @@ func (v *ModelViewer) computeAhead() {
 			mesh := c.scene.meshes[c.meshes[i].index]
 			if mesh.computed && len(result.current) == len(mesh.current) {
 				mesh.next, mesh.nextKey, mesh.nextDirty = result.current, computeGeometryKey, true
+				if c.meshes[i].recordMorph != 0 {
+					mesh.nextExtra = result.extra
+				}
 			}
 		}
 		v.revision++
@@ -325,6 +348,7 @@ func (v *ModelViewer) showComputeFrame(c *viewerCompute, results []viewerCompute
 		}
 		mesh.clearNext()
 		mesh.geometryKey, mesh.computed = computeGeometryKey, true
+		mesh.recordMorph = c.meshes[i].recordMorph
 		mesh.tangentUsable = result.tangentUsable
 		if result.extra != nil {
 			mesh.extra, mesh.extraDirty, c.wroteExtra = result.extra, true, true
@@ -371,26 +395,48 @@ func computeViewerFrame(
 			copy(current[vertex*6+3:vertex*6+6], frame.Normals[from:from+3])
 		}
 		result := viewerComputeResult{current: current, tangentUsable: mesh.tangentUsable}
+		authoredOutline := false
 		switch {
-		case frame.Tangents != nil:
+		case frame.Tangents != nil && (mesh.recordStride == 0 || mesh.recordStride >= 40):
 			// GIMI-style buffers keep the outline's direction in TANGENT, which then moves with the frame.
-			outline := mesh.hasTangents && !mesh.tangentUsable && !mesh.averagedOutline
+			authoredOutline = mesh.hasTangents && !mesh.tangentUsable && !mesh.averagedOutline
+			tangents := frame.Tangents
+			usable := usableTangentFrame(tangents, frame.Normals, mesh.sources)
+			if mesh.recordStride == 56 && !usable &&
+				usableTangentFrame(frame.SecondTangents, frame.Normals, mesh.sources) {
+				tangents, usable = frame.SecondTangents, true
+				authoredOutline = !mesh.averagedOutline
+			}
 			extra := slices.Clone(mesh.extra)
 			for vertex := range mesh.vertexCount {
 				at := extra[vertex*viewerVertexExtraStride:]
 				from := source(vertex) * 4
-				for axis, value := range frame.Tangents[from : from+4] {
+				for axis, value := range tangents[from : from+4] {
 					binary.LittleEndian.PutUint32(at[axis*4:], math.Float32bits(value))
 				}
-				if outline {
-					copy(at[16:28], at[:12])
+				if authoredOutline {
+					for axis, value := range frame.Tangents[from : from+3] {
+						binary.LittleEndian.PutUint32(at[16+axis*4:], math.Float32bits(value))
+					}
 				}
 			}
 			result.extra = extra
-			result.tangentUsable = usableTangentFrame(frame.Tangents, frame.Normals, mesh.sources)
+			result.tangentUsable = usable
 		case !kernel.KeepsTangents():
 			// The mesh's tangents no longer fit the frame, so the shader derives a frame where it may.
 			result.tangentUsable = false
+		}
+		if mesh.recordStride != 0 && !authoredOutline && mesh.vertexCount > 0 {
+			if result.extra == nil {
+				result.extra = slices.Clone(mesh.extra)
+			}
+			normals := averagedNormalsStrided(current, current[3:], 6)
+			for vertex := range mesh.vertexCount {
+				at := result.extra[vertex*viewerVertexExtraStride+16:]
+				for axis, value := range normals[vertex*3 : vertex*3+3] {
+					binary.LittleEndian.PutUint32(at[axis*4:], math.Float32bits(value))
+				}
+			}
 		}
 		results[i] = result
 	}
@@ -420,6 +466,7 @@ func (c *viewerCompute) restore() {
 			continue
 		}
 		mesh.computed, mesh.geometryKey = false, ""
+		mesh.recordMorph = 0
 		mesh.tangentUsable = baseline.tangentUsable
 		if c.wroteExtra {
 			mesh.extra, mesh.extraDirty = baseline.extra, true

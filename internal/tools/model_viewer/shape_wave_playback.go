@@ -14,7 +14,6 @@ type ShapeWavePlayback struct {
 	waves   map[string]ModelViewerShapeWave
 	phases  map[string]float64
 	clip    string
-	time    float64
 	started bool
 }
 
@@ -36,20 +35,18 @@ func NewShapeWavePlayback(meshes []ModelViewerMeshTransport) *ShapeWavePlayback 
 	return playback
 }
 
-// Advance moves the phases to time seconds into clip, which lasts duration seconds, and returns them by phase
-// variable. state is the viewer state the wave conditions and speeds are read from.
-func (p *ShapeWavePlayback) Advance(clip string, time, duration float64, state map[string]any) map[string]any {
+// Advance integrates signed frame steps at the clip rate before the viewer speed multiplier.
+func (p *ShapeWavePlayback) Advance(
+	clip string,
+	steps int,
+	fps float64,
+	state map[string]any,
+) map[string]any {
 	elapsed := 0.0
-	if p.started && clip == p.clip {
-		elapsed = time - p.time
+	if p.started && clip == p.clip && fps > 0 {
+		elapsed = float64(steps) / fps
 	}
-	// A step of more than half the clip is the clock wrapping around its end.
-	if elapsed < -duration/2 {
-		elapsed += duration
-	} else if elapsed > duration/2 {
-		elapsed -= duration
-	}
-	p.clip, p.time, p.started = clip, time, true
+	p.clip, p.started = clip, true
 
 	values := make(map[string]any, len(p.vars))
 	for _, phaseVar := range p.vars {
@@ -72,10 +69,10 @@ func (p *ShapeWavePlayback) Advance(clip string, time, duration float64, state m
 }
 
 // Peek returns what Advance would return for the same arguments, leaving the playback as it is.
-func (p *ShapeWavePlayback) Peek(clip string, time, duration float64, state map[string]any) map[string]any {
+func (p *ShapeWavePlayback) Peek(clip string, steps int, fps float64, state map[string]any) map[string]any {
 	copied := *p
 	copied.phases = maps.Clone(p.phases)
-	return copied.Advance(clip, time, duration, state)
+	return copied.Advance(clip, steps, fps, state)
 }
 
 // viewerStateNumber reads a state variable as a number, with zero for a missing or non-numeric one.

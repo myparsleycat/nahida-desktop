@@ -69,6 +69,16 @@ func modelViewerAssignmentTarget(left string) string {
 	return strings.TrimSpace(left)
 }
 
+func modelViewerSectionAssignments(section modINISection, visit func(key, value string)) {
+	for _, raw := range section.Lines {
+		line, _, _ := strings.Cut(raw, ";")
+		left, right, ok := strings.Cut(line, "=")
+		if ok {
+			visit(strings.ToLower(modelViewerAssignmentTarget(left)), strings.TrimSpace(right))
+		}
+	}
+}
+
 func regularFile(path string) bool {
 	info, err := os.Stat(path)
 	return err == nil && info.Mode().IsRegular()

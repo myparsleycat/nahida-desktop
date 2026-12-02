@@ -40,6 +40,9 @@ func buildViewerSchedule(
 	frames []modelviewer.ModelViewerAnimationFrame,
 	loop bool,
 ) *viewerSchedule {
+	if len(frames) > 1 && !transport.GeometryVariesByFrame(frames) {
+		frames = frames[:1]
+	}
 	schedule := &viewerSchedule{
 		frames: make([][]viewerScheduleItem, len(frames)),
 		uses:   map[viewerScheduleItem][]int{},
@@ -84,6 +87,9 @@ func (s *viewerSchedule) distance(item viewerScheduleItem, current int) int {
 	if len(uses) == 0 {
 		return viewerUnused
 	}
+	if len(s.frames) == 1 {
+		return 0
+	}
 	at, _ := slices.BinarySearch(uses, current)
 	if at < len(uses) {
 		return uses[at] - current
@@ -113,7 +119,7 @@ func (v *ModelViewer) syncSchedule() {
 		return
 	}
 	clip := v.animationClip()
-	if clip == nil || len(clip.Frames) < 2 || v.anim.waves != nil {
+	if clip == nil || len(clip.Frames) < 2 || v.anim.waves != nil || v.anim.awaitingClock {
 		v.cancelSchedule()
 		v.anim.scheduleKey, scene.schedule = viewerScheduleKey{}, nil
 		v.anim.scheduleRevision++

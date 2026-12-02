@@ -16,6 +16,8 @@ type modelViewerPreparedAnimationFrame struct {
 }
 
 type modelViewerPreparedAnimationClip struct {
+	recordGuard []modelViewerConditionClause
+	Rate        *ModelViewerAnimationRate
 	ID          string
 	Label       string
 	DeformerID  string
@@ -177,10 +179,13 @@ func buildModelViewerPreparedAnimationClip(
 	fps float64,
 	start, end int,
 ) *modelViewerPreparedAnimationClip {
-	fps = normalizeModelViewerAnimationFPS(fps)
-	if fps == 0 || !validModelViewerAnimationRange(start, end) {
+	if normalizeModelViewerAnimationFPS(fps) == 0 || !validModelViewerAnimationRange(start, end) {
 		return nil
 	}
+	return buildModelViewerFrameRange(variable, fps, start, end)
+}
+
+func buildModelViewerFrameRange(variable string, fps float64, start, end int) *modelViewerPreparedAnimationClip {
 	clip := &modelViewerPreparedAnimationClip{
 		ID:          variable,
 		Label:       humanizeModelViewerLabel(variable),
@@ -190,12 +195,16 @@ func buildModelViewerPreparedAnimationClip(
 		FrameEnd:    end,
 		Loop:        true,
 	}
+	timelineFPS := fps
+	if timelineFPS == 0 {
+		timelineFPS = computeGameFramesPerSecond
+	}
 	for frame := start; frame <= end; frame++ {
 		clip.Frames = append(
 			clip.Frames,
 			modelViewerPreparedAnimationFrame{
 				Index:  frame,
-				Time:   float64(frame-start) / fps,
+				Time:   float64(frame-start) / timelineFPS,
 				Values: map[string]any{variable: float64(frame)},
 			},
 		)
@@ -298,6 +307,41 @@ func detectModelViewerIncrementalAnimations(
 
 func validModelViewerAnimationRange(start, end int) bool {
 	return end > start && end-start+1 <= maxModelViewerAnimationFrames
+}
+
+func (clip *ModelViewerAnimationClip) ClockEnabled(state map[string]any) bool {
+	return clip.Rate == nil || clip.Rate.When == nil || viewerEvalDNFSatisfied(*clip.Rate.When, state)
+}
+
+func (clip *ModelViewerAnimationClip) PlaybackFPS(state map[string]any) float64 {
+	if !clip.ClockEnabled(state) {
+		return 0
+	}
+	if clip.Rate == nil {
+		return clip.FPS
+	}
+	fps := clip.Rate.Scale
+	for _, id := range clip.Rate.Multipliers {
+		value, ok := anyToFloat(state[id])
+		if !ok {
+			return clip.FPS
+		}
+		fps *= value
+	}
+	for _, id := range clip.Rate.Divisors {
+		value, ok := anyToFloat(state[id])
+		if !ok {
+			return clip.FPS
+		}
+		if value == 0 {
+			return 0
+		}
+		fps /= value
+	}
+	if fps != 0 && normalizeModelViewerAnimationFPS(fps) == 0 {
+		return clip.FPS
+	}
+	return fps
 }
 
 func normalizeModelViewerAnimationFPS(fps float64) float64 {

@@ -606,6 +606,12 @@ func modelViewerComputeOutputMatchesBase(
 }
 
 func collectModelViewerReachableComputeSections(sections []modINISection) map[string]bool {
+	return modelViewerReachableSections(sections, func(header string) bool {
+		return strings.EqualFold(header, "Present") || strings.EqualFold(header, "Constants")
+	})
+}
+
+func modelViewerReachableSections(sections []modINISection, root func(string) bool) map[string]bool {
 	lookup := make(map[string]modINISection)
 	for _, section := range sections {
 		if strings.EqualFold(section.Header, "CommandList") || strings.EqualFold(section.Header, "CustomShader") {
@@ -614,7 +620,7 @@ func collectModelViewerReachableComputeSections(sections []modINISection) map[st
 	}
 	queue := make([]modINISection, 0)
 	for _, section := range sections {
-		if strings.EqualFold(section.Header, "Present") || strings.EqualFold(section.Header, "Constants") {
+		if root(section.Header) {
 			queue = append(queue, section)
 		}
 	}

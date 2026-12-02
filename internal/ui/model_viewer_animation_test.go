@@ -1,7 +1,9 @@
 package ui
 
 import (
+	"math"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	modelviewer "nahida.live/desktop/internal/tools/model_viewer"
@@ -186,4 +188,164 @@ func TestSeekTrackFrameClearsMotionFade(t *testing.T) {
 		t.Errorf("seekTrackFrame did not clear fade: fadeStart=%v stowed=%v frame=%d hold=%v",
 			m.fadeStart, m.fadeStowed, m.play.frame, m.posedAt.hold)
 	}
+}
+
+func TestRecordClockHoldsAndResumesInterpolatedPose(t *testing.T) {
+	gate := modelviewer.ModelViewerDNF{{{Var: "enabled", Value: "1"}}}
+	clip := modelviewer.ModelViewerAnimationClip{
+		ID:   "frame",
+		FPS:  0.01,
+		Loop: true,
+		Rate: &modelviewer.ModelViewerAnimationRate{
+			When: &gate, Scale: 1, Multipliers: []string{"fps"},
+		},
+		Frames: make([]modelviewer.ModelViewerAnimationFrame, 4),
+	}
+	meshes := []modelviewer.ModelViewerMeshTransport{{ShapeTargets: []modelviewer.ModelViewerShapeTarget{{
+		Var: "wave", Wave: &modelviewer.ModelViewerShapeWave{
+			When: modelviewer.ModelViewerDNF{{}}, Rate: 0.01, Amplitude: 1, AngularScale: math.Pi / 2,
+		},
+	}}}}
+	v := &ModelViewer{
+		scene: &viewerScene{
+			transport: modelviewer.ModelViewerTransport{
+				Meshes:     meshes,
+				Animations: []modelviewer.ModelViewerAnimationClip{clip},
+			},
+		},
+	}
+	p := &v.anim.viewerPlayback
+	p.clipID, p.frame, p.playing = clip.ID, 2, true
+	now := time.Unix(0, 0)
+	p.applied = now.Add(-50 * time.Second)
+	p.rateState = map[string]any{"enabled": 1, "fps": 0.01}
+	v.anim.waves = modelviewer.NewShapeWavePlayback(meshes)
+	v.anim.values = v.anim.waves.Advance(clip.ID, 0, 0.01, p.rateState)
+	weight := func(at time.Time) float64 {
+		return v.nextAnimationStates()[0].ShapeWeights[0] * v.interpolation(trackMod, at)
+	}
+	if got := weight(now); math.Abs(got-0.5) > 1e-9 {
+		t.Fatalf("wave weight before hold = %g, want 0.5", got)
+	}
+	v.resolved = map[string]any{"enabled": 0, "fps": 0.01}
+	v.syncAnimationRate(now)
+	assertHalf := func(now time.Time) {
+		t.Helper()
+		if got := v.interpolation(trackMod, now); got < 0.49 || got > 0.51 || p.frame != 2 {
+			t.Fatalf("frame %d phase %g", p.frame, got)
+		}
+	}
+	now = now.Add(time.Hour)
+	assertHalf(now)
+	if got := weight(now); math.Abs(got-0.5) > 1e-9 {
+		t.Errorf("held wave weight = %g, want 0.5", got)
+	}
+	v.resolved = map[string]any{"enabled": 1, "fps": 0.01}
+	v.syncAnimationRate(now)
+	assertHalf(now)
+	if got := v.interpolation(trackMod, now.Add(25*time.Second)); got != 0.75 {
+		t.Fatalf("resumed phase %g", got)
+	}
+	v.resolved = map[string]any{"enabled": 1, "fps": 0}
+	v.syncAnimationRate(now)
+	if p.frame != 0 || v.interpolation(trackMod, now.Add(time.Hour)) != 0 {
+		t.Fatalf("zero rate left frame %d", p.frame)
+	}
+}
+
+func TestRecordClockStartsDisabled(t *testing.T) {
+	gate := modelviewer.ModelViewerDNF{{{Var: "enabled", Value: "1"}}}
+	clip := modelviewer.ModelViewerAnimationClip{
+		ID:   "swapvar",
+		FPS:  24,
+		Loop: true,
+		Rate: &modelviewer.ModelViewerAnimationRate{Scale: 24, When: &gate},
+		Frames: []modelviewer.ModelViewerAnimationFrame{
+			{Index: 1, Values: map[string]any{"swapvar": 1}}, {Index: 2, Values: map[string]any{"swapvar": 2}},
+		},
+	}
+	initial := map[string]any{"enabled": 0, "swapvar": 0}
+	v := &ModelViewer{
+		ctx:      t.Context(),
+		resolved: initial,
+		scene: &viewerScene{
+			transport: modelviewer.ModelViewerTransport{Animations: []modelviewer.ModelViewerAnimationClip{clip}},
+		},
+	}
+	v.anim.rateState = initial
+	v.startAnimation(clip.ID)
+	assertSelection := func(want int) {
+		t.Helper()
+		shown, _ := v.presentedState("")
+		if got := shown["swapvar"]; got != want {
+			t.Fatalf("displayed selection %v, want %d", got, want)
+		}
+	}
+	assertSelection(0)
+	v.anim.playing = false
+	v.resolved = map[string]any{"enabled": 1, "swapvar": 0}
+	v.syncAnimationRate(time.Now())
+	assertSelection(1)
+	v.setAnimationFrame(1)
+	v.resolved = initial
+	v.syncAnimationRate(time.Now())
+	assertSelection(2)
+}
+
+func TestShapeWaveWrapAfterRecordRateChange(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		clip := modelviewer.ModelViewerAnimationClip{
+			ID:     "record",
+			FPS:    24,
+			Loop:   true,
+			Rate:   &modelviewer.ModelViewerAnimationRate{Scale: 1, Multipliers: []string{"fps"}},
+			Frames: make([]modelviewer.ModelViewerAnimationFrame, 2),
+		}
+		for i := range clip.Frames {
+			clip.Frames[i].Time = float64(i) / 24
+		}
+		v := &ModelViewer{
+			scene: &viewerScene{
+				transport: modelviewer.ModelViewerTransport{Animations: []modelviewer.ModelViewerAnimationClip{clip}},
+			},
+			resolved: map[string]any{"fps": 24},
+		}
+		v.anim.rateState = v.resolved
+		v.anim.waves = modelviewer.NewShapeWavePlayback(
+			[]modelviewer.ModelViewerMeshTransport{
+				{
+					ShapeTargets: []modelviewer.ModelViewerShapeTarget{
+						{
+							Var:  "wave",
+							Wave: &modelviewer.ModelViewerShapeWave{When: modelviewer.ModelViewerDNF{{}}, Rate: 1},
+						},
+					},
+				},
+			},
+		)
+		v.setAnimationFrame(0)
+		v.resolved = map[string]any{"fps": 48}
+		v.syncAnimationRate(time.Now())
+		p := &v.anim.viewerPlayback
+		p.speed, p.playing = 2, true
+		tick := func(steps int) {
+			p.applied = time.Now().Add(-time.Duration(steps) * (time.Second / 96))
+			v.trackTick(trackMod, p, p.clock)
+		}
+		check := func(wantFrames int) {
+			t.Helper()
+			if got := v.anim.values["wave"].(float64); math.Abs(got-float64(wantFrames)/48) > 1e-9 {
+				t.Errorf("frame %d: phase %g, want %d/48", p.frame, got, wantFrames)
+			}
+		}
+		tick(1)
+		check(1)
+		tick(1)
+		check(2)
+		tick(4)
+		check(6)
+		tick(1)
+		v.seekTrackFrame(trackMod, 0)
+		check(6)
+	})
 }

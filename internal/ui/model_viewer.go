@@ -574,6 +574,7 @@ func (v *ModelViewer) evaluate() {
 		state = v.preview
 	}
 	v.resolved, v.toggleStates = modelviewer.EvaluateViewerState(v.scene.transport, state, v.shownForm())
+	v.syncAnimationRate(time.Now())
 	v.scenePreview = v.preview != nil
 	v.observeCompute()
 	v.present()

@@ -7,6 +7,7 @@ import (
 	"io"
 	"math"
 	"os"
+	"slices"
 
 	"nahida.live/desktop/internal/diskio"
 	"nahida.live/desktop/internal/infra"
@@ -131,6 +132,67 @@ func (t *Service) prepareModelViewerComputeSources(
 					return cache.load(ctx, bufferID, read)
 				},
 			)
+		}
+		if deformer.Kind == modelViewerFrameRecordsKind {
+			first := 0
+			for i := range deformer.RecordTracks {
+				track := &deformer.RecordTracks[i]
+				base := track.Base
+				end := first + int(base.ByteLength)/base.Stride
+				var selected []uint32
+				if sources != nil {
+					lo, _ := slices.BinarySearch(sources, uint32(first))
+					hi, _ := slices.BinarySearch(sources, uint32(end))
+					selected = make([]uint32, hi-lo)
+					for j, original := range sources[lo:hi] {
+						selected[j] = original - uint32(first)
+					}
+					track.Base.ByteLength = int64(len(selected)) * int64(base.Stride)
+				}
+				key := fmt.Sprintf("%s.track.%d", deformer.ID, i)
+				baseCount := int(track.Base.ByteLength) / base.Stride
+				if baseCount == end-first {
+					selected = nil
+				}
+				url, err := storeLoader(key+".base", base, func(ctx context.Context) ([]byte, error) {
+					return readModelViewerComputeRecords(ctx, base, selected, baseCount, false)
+				})
+				if err != nil {
+					return err
+				}
+				track.Base.URL = url
+				for j := 0; j < len(track.mapData); j += 4 {
+					vertex := binary.LittleEndian.Uint32(track.mapData[j:]) + uint32(first)
+					dest := vertex
+					if lookup != nil {
+						dest = math.MaxUint32
+						if used[vertex] {
+							dest = lookup[vertex]
+						}
+					}
+					binary.LittleEndian.PutUint32(track.mapData[j:], dest)
+				}
+				url, err = t.protocol.StoreMemoryBuffer(
+					sessionID,
+					key+".map",
+					track.mapData,
+					"application/octet-stream",
+				)
+				if err != nil {
+					return err
+				}
+				track.Map.URL = url
+				track.mapData = nil
+				frames := track.Frames
+				track.Frames.URL, err = storeLoader(key+".frames", frames, func(ctx context.Context) ([]byte, error) {
+					return readModelViewerComputeRecords(ctx, frames, nil, int(frames.ByteLength)/frames.Stride, false)
+				})
+				if err != nil {
+					return err
+				}
+				first = end
+			}
+			continue
 		}
 		registered := make(map[string]ModelViewerComputeBinarySource)
 		register := func(source *ModelViewerComputeBinarySource, packed bool) error {
@@ -292,7 +354,23 @@ func readModelViewerComputeRecords(
 	if packed {
 		stride = 28
 	}
+	if sources == nil && int64(vertexCount) > info.Size()/int64(source.Stride) {
+		return nil, io.ErrUnexpectedEOF
+	}
 	output := make([]byte, vertexCount*stride)
+	if sources == nil && !packed {
+		for at := 0; at < len(output); {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+			end := min(at+(1<<20), len(output))
+			if _, err := io.ReadFull(file, output[at:end]); err != nil {
+				return nil, err
+			}
+			at = end
+		}
+		return output, ctx.Err()
+	}
 	chunk := make([]byte, 64<<10)
 	start, end := int64(-1), int64(-1)
 	for vertex := range vertexCount {

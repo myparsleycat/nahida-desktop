@@ -27,9 +27,10 @@ const (
 // ComputeFrame is the geometry a compute deformer gives its vertices: three floats for a position and for a
 // normal, and four for a tangent. Tangents is nil for a kernel that writes none.
 type ComputeFrame struct {
-	Positions []float32
-	Normals   []float32
-	Tangents  []float32
+	Positions      []float32
+	Normals        []float32
+	Tangents       []float32
+	SecondTangents []float32
 }
 
 type computeKernel func(poseFrame, phaseSeconds float64, groupWeights []float64) (ComputeFrame, error)
@@ -73,6 +74,8 @@ func newComputeDeformer(
 		err     error
 	)
 	switch deformer.Kind {
+	case modelViewerFrameRecordsKind:
+		compute, err = bindRecordKernel(deformer, sources)
 	case modelViewerMergedDeltaKind:
 		compute, err = bindMergedDeltaKernel(deformer, sources)
 	case modelViewerPackedShapeKind:

@@ -238,15 +238,23 @@ type ModelViewerAnimationFrame struct {
 	Values map[string]any `json:"values"`
 }
 
+type ModelViewerAnimationRate struct {
+	When        *ModelViewerDNF `json:"when,omitempty"`
+	Scale       float64         `json:"scale"`
+	Multipliers []string        `json:"multipliers,omitempty"`
+	Divisors    []string        `json:"divisors,omitempty"`
+}
+
 type ModelViewerAnimationClip struct {
-	ID          string   `json:"id"`
-	Label       string   `json:"label"`
-	DeformerID  string   `json:"deformerId,omitempty"`
-	VariableIDs []string `json:"variableIds"`
-	FPS         float64  `json:"fps"`
-	FrameStart  int      `json:"frameStart"`
-	FrameEnd    int      `json:"frameEnd"`
-	Loop        bool     `json:"loop"`
+	Rate        *ModelViewerAnimationRate `json:"rate,omitempty"`
+	ID          string                    `json:"id"`
+	Label       string                    `json:"label"`
+	DeformerID  string                    `json:"deformerId,omitempty"`
+	VariableIDs []string                  `json:"variableIds"`
+	FPS         float64                   `json:"fps"`
+	FrameStart  int                       `json:"frameStart"`
+	FrameEnd    int                       `json:"frameEnd"`
+	Loop        bool                      `json:"loop"`
 	// LoopStart is the frame a looping clip continues from after its last frame.
 	LoopStart int                         `json:"loopStart,omitempty"`
 	Frames    []ModelViewerAnimationFrame `json:"frames"`
@@ -313,6 +321,7 @@ type ModelViewerComputePoseSource struct {
 type ModelViewerComputeDeformerKind string
 
 type ModelViewerComputeDeformerTransport struct {
+	RecordTracks      []ModelViewerRecordTrack        `json:"recordTracks,omitempty"`
 	MeshSourceIndices map[string]string               `json:"meshSourceIndices,omitempty"`
 	Kind              ModelViewerComputeDeformerKind  `json:"kind"`
 	ID                string                          `json:"id"`

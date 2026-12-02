@@ -301,7 +301,8 @@ func (v *ModelViewer) reportMissingShotClip(track viewerTrack, clip string) {
 func (v *ModelViewer) shotCycles(shot WallpaperShot) (cycles int, counted bool) {
 	track, t := shot.timingTrack()
 	p, clip := v.playback(track), v.trackClip(track)
-	if t == nil || t.Paused || p == nil || clip == nil || clip.ID != t.Clip || len(clip.Frames) < 2 {
+	if t == nil || t.Paused || p == nil || clip == nil || clip.ID != t.Clip || len(clip.Frames) < 2 ||
+		p.fps(clip) == 0 {
 		return 0, false
 	}
 	return p.cycles, true

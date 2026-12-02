@@ -25,35 +25,36 @@ func TestShapeWavePlayback(t *testing.T) {
 	t.Run("advances only while the wave is on, at the speed set then", func(t *testing.T) {
 		t.Parallel()
 		playback := NewShapeWavePlayback(meshes)
-		playback.Advance("clip", 0, 10, map[string]any{"on": 1, "speed": 0.5})
-		phase(t, playback.Advance("clip", 1, 10, map[string]any{"on": 1, "speed": 0.5}), 0.5)
-		phase(t, playback.Advance("clip", 2, 10, map[string]any{"on": 0, "speed": 0.5}), 0.5)
-		phase(t, playback.Advance("clip", 3, 10, map[string]any{"on": 1, "speed": 0.25}), 0.75)
+		playback.Advance("clip", 0, 1, map[string]any{"on": 1, "speed": 0.5})
+		phase(t, playback.Advance("clip", 1, 1, map[string]any{"on": 1, "speed": 0.5}), 0.5)
+		phase(t, playback.Advance("clip", 1, 1, map[string]any{"on": 0, "speed": 0.5}), 0.5)
+		phase(t, playback.Advance("clip", 1, 1, map[string]any{"on": 1, "speed": 0.25}), 0.75)
 	})
 
-	t.Run("keeps the phase when the clip loops", func(t *testing.T) {
+	t.Run("keeps the phase when another clip starts", func(t *testing.T) {
 		t.Parallel()
 		playback := NewShapeWavePlayback(meshes)
 		state := map[string]any{"on": 1, "speed": 1}
-		playback.Advance("clip", 9.5, 10, state)
-		phase(t, playback.Advance("clip", 0.5, 10, state), 1)
+		playback.Advance("clip", 0, 2, state)
+		playback.Advance("clip", 2, 2, state)
+		phase(t, playback.Advance("other", -2, 2, state), 1)
 	})
 
 	t.Run("a peek returns what the advance does and leaves the phases as they were", func(t *testing.T) {
 		t.Parallel()
 		playback := NewShapeWavePlayback(meshes)
 		state := map[string]any{"on": 1, "speed": 1}
-		playback.Advance("clip", 0, 10, state)
-		phase(t, playback.Peek("clip", 2, 10, state), 2)
-		phase(t, playback.Advance("clip", 1, 10, state), 1)
+		playback.Advance("clip", 0, 1, state)
+		phase(t, playback.Peek("clip", 2, 1, state), 2)
+		phase(t, playback.Advance("clip", 1, 1, state), 1)
 	})
 
 	t.Run("returns to the same phase when scrubbed back", func(t *testing.T) {
 		t.Parallel()
 		playback := NewShapeWavePlayback(meshes)
 		state := map[string]any{"on": 1, "speed": 1}
-		playback.Advance("clip", 1, 10, state)
-		playback.Advance("clip", 3, 10, state)
-		phase(t, playback.Advance("clip", 1, 10, state), 0)
+		playback.Advance("clip", 1, 1, state)
+		playback.Advance("clip", 2, 1, state)
+		phase(t, playback.Advance("clip", -2, 1, state), 0)
 	})
 }

@@ -21,11 +21,17 @@ type viewerEvalMesh struct {
 	ChoiceKeys []string
 }
 
+type viewerEvalClipClock struct {
+	enabled bool
+	fps     float64
+}
+
 type viewerEvalState struct {
 	State       map[string]any
 	Meshes      []viewerEvalMesh
 	FaceTexKey  string
 	HiddenBangs map[string]bool
+	clipClocks  []viewerEvalClipClock
 }
 
 func viewerEvalLookup(state map[string]any, variable string) (any, bool) {
@@ -153,10 +159,14 @@ func evaluateViewerTransport(payload ModelViewerTransport, state map[string]any)
 	return evaluateViewerTransportInForm(payload, state, "")
 }
 
+func (payload *ModelViewerTransport) ResolveState(state map[string]any) map[string]any {
+	return viewerEvalApplyStateRules(mergeViewerEvalState(payload.DefaultState, state), payload.StateRules)
+}
+
 // evaluateViewerTransportInForm hides the meshes outside form the way the
 // renderer's evaluateViewerState does; an empty form selects every mesh.
 func evaluateViewerTransportInForm(payload ModelViewerTransport, state map[string]any, form string) viewerEvalState {
-	resolved := viewerEvalApplyStateRules(mergeViewerEvalState(payload.DefaultState, state), payload.StateRules)
+	resolved := payload.ResolveState(state)
 	evaluated := viewerEvalState{
 		State:      resolved,
 		Meshes:     make([]viewerEvalMesh, len(payload.Meshes)),
@@ -303,7 +313,7 @@ type viewerBlockingVar struct {
 
 func viewerEvalStatesDiffer(left, right viewerEvalState) bool {
 	if len(left.Meshes) != len(right.Meshes) || left.FaceTexKey != right.FaceTexKey ||
-		!maps.Equal(left.HiddenBangs, right.HiddenBangs) {
+		!maps.Equal(left.HiddenBangs, right.HiddenBangs) || !slices.Equal(left.clipClocks, right.clipClocks) {
 		return true
 	}
 	for index := range left.Meshes {

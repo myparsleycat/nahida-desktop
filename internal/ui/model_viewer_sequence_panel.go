@@ -319,12 +319,7 @@ func (v *ModelViewer) captureShot() WallpaperShot {
 
 // shotCountable reports whether shot's timing clip plays, so its length can be counted in loops.
 func (v *ModelViewer) shotCountable(shot WallpaperShot) bool {
-	track, t := shot.timingTrack()
-	if t == nil || t.Paused {
-		return false
-	}
-	clip := v.findClip(track, t.Clip)
-	return clip != nil && len(clip.Frames) > 1
+	return v.shotLoopSeconds(shot) > 0
 }
 
 func (v *ModelViewer) findClip(track viewerTrack, id string) *modelviewer.ModelViewerAnimationClip {
@@ -337,17 +332,40 @@ func (v *ModelViewer) findClip(track viewerTrack, id string) *modelviewer.ModelV
 
 // shotLength is how long shot plays: its loops of its timing clip at the clip's rate, or its seconds.
 func (v *ModelViewer) shotLength(shot WallpaperShot) time.Duration {
-	if shot.Loops <= 0 || !v.shotCountable(shot) {
-		return shot.duration()
+	if shot.Loops > 0 {
+		if seconds := v.shotLoopSeconds(shot); seconds > 0 {
+			return time.Duration(float64(shot.Loops) * seconds * float64(time.Second))
+		}
 	}
+	return shot.duration()
+}
+
+func (v *ModelViewer) shotLoopSeconds(shot WallpaperShot) float64 {
 	track, t := shot.timingTrack()
+	if t == nil || t.Paused {
+		return 0
+	}
 	clip := v.findClip(track, t.Clip)
+	if clip == nil || len(clip.Frames) < 2 {
+		return 0
+	}
 	rate := t.Speed
 	if rate <= 0 {
 		rate = 1
 	}
-	seconds := float64(shot.Loops*len(clip.Frames)) / (normalizeAnimationFPS(clip.FPS) * rate)
-	return time.Duration(seconds * float64(time.Second))
+	fps := clip.FPS
+	if clip.Rate != nil {
+		state := maps.Clone(v.state)
+		if state == nil {
+			state = map[string]any{}
+		}
+		maps.Copy(state, shot.State)
+		fps = clip.PlaybackFPS(v.scene.transport.ResolveState(state))
+		if fps == 0 {
+			return 0
+		}
+	}
+	return float64(len(clip.Frames)) / (normalizeAnimationFPS(fps) * rate)
 }
 
 // syncSelectedShot records a change the user made in the viewer, to the camera, form, toggles or clips, into the

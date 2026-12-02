@@ -25,10 +25,11 @@ type modelViewerDirectMesh struct {
 	id, component, sectionName, ibName string
 	// commandForm comes from an authored _<form>Sub draw wrapper. It becomes
 	// selectable only when the INI draws at least two distinct named forms.
-	commandForm  string
-	form         string
-	positionFile string
-	geometry     *modelViewerGeometry
+	commandForm      string
+	form             string
+	positionFile     string
+	positionResource string
+	geometry         *modelViewerGeometry
 	// blend is the buffer holding the bone weights of the position rows, or nil.
 	blend                  *modelViewerBlendSource
 	conditions             ModelViewerDNF
@@ -75,15 +76,17 @@ type modelViewerDirectPositionAssignment struct {
 	sourceBytes int64
 }
 
-func modelViewerDirectGatingVariables(transport *ModelViewerTransport) map[string]bool {
-	output := make(map[string]bool)
-	addDNF := func(dnf ModelViewerDNF) {
-		for _, group := range dnf {
-			for _, clause := range group {
-				output[modelViewerNormalizeKey(clause.Var)] = true
-			}
+func addModelViewerConditionVariables(output map[string]bool, dnf ModelViewerDNF) {
+	for _, group := range dnf {
+		for _, clause := range group {
+			output[modelViewerNormalizeKey(clause.Var)] = true
 		}
 	}
+}
+
+func modelViewerDirectGatingVariables(transport *ModelViewerTransport) map[string]bool {
+	output := make(map[string]bool)
+	addDNF := func(dnf ModelViewerDNF) { addModelViewerConditionVariables(output, dnf) }
 	for _, mesh := range transport.Meshes {
 		addDNF(mesh.Conditions)
 		for _, variants := range mesh.textureVariantLists() {

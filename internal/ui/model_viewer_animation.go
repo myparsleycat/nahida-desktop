@@ -45,7 +45,9 @@ type viewerPlayback struct {
 	frame   int
 	playing bool
 	// speed multiplies the clip's rate; zero plays it at its own rate.
-	speed float64
+	speed     float64
+	rateState map[string]any
+	heldPhase float64
 	// stepped shows whole frames while playing, instead of drawing between them.
 	stepped bool
 	// clock numbers the running timer, so an earlier one stops when playback changes.
@@ -69,12 +71,24 @@ func (p *viewerPlayback) rate() float64 {
 
 // fps is the rate the clip plays at.
 func (p *viewerPlayback) fps(clip *modelviewer.ModelViewerAnimationClip) float64 {
-	return normalizeAnimationFPS(clip.FPS) * p.rate()
+	return p.sourceFPS(clip) * p.rate()
+}
+
+func (p *viewerPlayback) sourceFPS(clip *modelviewer.ModelViewerAnimationClip) float64 {
+	fps := clip.PlaybackFPS(p.rateState)
+	if clip.Rate != nil && fps == 0 {
+		return 0
+	}
+	return normalizeAnimationFPS(fps)
 }
 
 // phase is the share of the frame shown that has played at now, from 0 to 1.
 func (p *viewerPlayback) phase(clip *modelviewer.ModelViewerAnimationClip, now time.Time) float64 {
-	return min(max(now.Sub(p.applied).Seconds()*p.fps(clip), 0), 1)
+	fps := p.fps(clip)
+	if fps == 0 {
+		return p.heldPhase
+	}
+	return min(max(now.Sub(p.applied).Seconds()*fps, 0), 1)
 }
 
 // viewerAnimation is the playback of the transport's animation clips, and where the playback controller sits.
@@ -94,8 +108,10 @@ type viewerAnimation struct {
 	clipPicker *viewerTrack
 	clipGroup  string
 	// values are what the current frame sets over the toggles.
-	values map[string]any
-	waves  *modelviewer.ShapeWavePlayback
+	values         map[string]any
+	awaitingClock  bool
+	heldWavePhases map[string]any
+	waves          *modelviewer.ShapeWavePlayback
 	// warmSince is set while playback waits, from that time, for the frames ahead to load before its clock runs.
 	warmSince *time.Time
 	// nextStates are the mesh states of the frame after the one shown that the meshes move towards, or nil.
@@ -174,6 +190,13 @@ func (v *ModelViewer) animationFPS(clip *modelviewer.ModelViewerAnimationClip) f
 	return v.anim.fps(clip)
 }
 
+func (v *ModelViewer) animationDuration(clip *modelviewer.ModelViewerAnimationClip) float64 {
+	if fps := v.animationFPS(clip); fps > 0 {
+		return float64(len(clip.Frames)) / fps
+	}
+	return 0
+}
+
 // advanceAnimationFrame steps a clip from current by the whole frames that fit in elapsed. It returns the time
 // those frames took, how many plays of the clip ended on the way, and whether a clip that does not loop reached its
 // end.
@@ -187,7 +210,7 @@ func advanceAnimationFrame(
 	if frameCount <= 1 {
 		return 0, 0, 1, true
 	}
-	frameDuration := time.Duration(float64(time.Second) / normalizeAnimationFPS(fps))
+	frameDuration := max(time.Nanosecond, time.Duration(float64(time.Second)/normalizeAnimationFPS(fps)))
 	steps := int(max(elapsed, 0) / frameDuration)
 	if steps == 0 {
 		return current, 0, 0, false
@@ -230,12 +253,21 @@ func (v *ModelViewer) startTrack(track viewerTrack, clipID string) {
 // first frame when it has more than one.
 func (v *ModelViewer) startAnimation(clipID string) {
 	v.anim.clipID = clipID
+	v.anim.heldWavePhases = nil
 	v.anim.frame, v.anim.resume = 0, nil
 	clip := v.animationClip()
 	v.anim.playing = clip != nil && len(clip.Frames) > 1
-	v.syncCompute()
+	v.anim.awaitingClock = clip != nil && !clip.ClockEnabled(v.anim.rateState)
 	v.syncSchedule()
-	v.setAnimationFrame(0)
+	if v.anim.awaitingClock {
+		v.stopCompute(true)
+		v.anim.values = nil
+		v.scene.frame = 0
+		v.present()
+	} else {
+		v.syncCompute()
+		v.setAnimationFrame(0)
+	}
 	v.runTrackClock(trackMod)
 }
 
@@ -297,7 +329,7 @@ func (v *ModelViewer) setTrackStepped(track viewerTrack, stepped bool) {
 // nextFrame is the frame track plays after the one shown, and false when playback stops there.
 func (v *ModelViewer) nextFrame(track viewerTrack) (int, bool) {
 	p, clip := v.playback(track), v.trackClip(track)
-	if p == nil || clip == nil || len(clip.Frames) < 2 {
+	if p == nil || clip == nil || len(clip.Frames) < 2 || track == trackMod && v.anim.awaitingClock {
 		return 0, false
 	}
 	if p.frame+1 < len(clip.Frames) {
@@ -339,7 +371,7 @@ func (v *ModelViewer) interpolating() bool {
 	if v.interpolates(trackMotion) || v.activeMotion().fading() {
 		return true
 	}
-	if !v.interpolates(trackMod) || !v.modClockRunning() {
+	if !v.interpolates(trackMod) || !v.modClockRunning() || v.animationFPS(v.animationClip()) == 0 {
 		return false
 	}
 	return slices.ContainsFunc(v.scene.meshes, func(m *viewerMesh) bool { return m.next != nil })
@@ -379,11 +411,11 @@ func (v *ModelViewer) nextAnimationStates() []modelviewer.ViewerMeshState {
 	if clip == nil || !ok || !v.interpolates(trackMod) {
 		return nil
 	}
-	frame := clip.Frames[next]
-	state := v.animationFrameState(clip, next)
-	if v.anim.waves != nil {
-		duration := float64(len(clip.Frames)) / v.animationFPS(clip)
-		maps.Copy(state, v.anim.waves.Peek(clip.ID, frame.Time, duration, state))
+	state := animationFrameState(v.resolved, clip, next)
+	if v.anim.heldWavePhases != nil {
+		maps.Copy(state, v.anim.heldWavePhases)
+	} else if v.anim.waves != nil {
+		maps.Copy(state, v.anim.waves.Peek(clip.ID, 1, v.anim.sourceFPS(clip), state))
 	}
 	_, states := modelviewer.EvaluateViewerState(v.scene.transport, state, v.shownForm())
 	return states
@@ -391,6 +423,46 @@ func (v *ModelViewer) nextAnimationStates() []modelviewer.ViewerMeshState {
 
 func (v *ModelViewer) setAnimationPlaying(playing bool) {
 	v.setTrackPlaying(trackMod, playing)
+}
+
+func (v *ModelViewer) syncAnimationRate(now time.Time) {
+	p, clip := &v.anim.viewerPlayback, v.animationClip()
+	if clip == nil || clip.Rate == nil {
+		p.rateState = v.resolved
+		return
+	}
+	previous := p.rateState
+	oldFPS := clip.PlaybackFPS(previous)
+	fps := clip.PlaybackFPS(v.resolved)
+	enabled := clip.ClockEnabled(v.resolved)
+	if fps == oldFPS && enabled == clip.ClockEnabled(previous) {
+		p.rateState = v.resolved
+		return
+	}
+	phase := p.phase(clip, now)
+	if !v.modClockRunning() {
+		phase = 0
+	}
+	if !enabled && oldFPS > 0 && phase > 0 && v.anim.waves != nil && v.interpolates(trackMod) {
+		next, _ := v.nextFrame(trackMod)
+		state := animationFrameState(previous, clip, next)
+		v.anim.heldWavePhases = v.anim.waves.Peek(clip.ID, 1, oldFPS, state)
+	} else {
+		v.anim.heldWavePhases = nil
+	}
+	p.rateState = v.resolved
+	if enabled && v.anim.awaitingClock {
+		v.anim.awaitingClock = false
+		v.syncCompute()
+		v.setAnimationFrame(0)
+		phase = 0
+	} else if fps == 0 && enabled {
+		phase = 0
+		if p.frame != 0 {
+			v.setAnimationFrame(0)
+		}
+	}
+	v.retimeTrack(trackMod, p, clip, now, phase)
 }
 
 // setTrackSpeed changes track's speed. Playing, it keeps the share of the frame shown already played, so a clip drawn
@@ -412,14 +484,32 @@ func (v *ModelViewer) setTrackSpeed(track viewerTrack, speed float64) {
 		fading, faded = m, m.fadeProgress(now)
 	}
 	p.speed = speed
-	p.clock++
 	if fading != nil {
 		fading.fadeStart = now.Add(-time.Duration(faded * float64(fading.fade()) / p.rate()))
 	}
+	v.retimeTrack(track, p, clip, now, phase)
+}
+
+func (v *ModelViewer) retimeTrack(
+	track viewerTrack,
+	p *viewerPlayback,
+	clip *modelviewer.ModelViewerAnimationClip,
+	now time.Time,
+	phase float64,
+) {
+	p.clock++
 	if !p.playing || clip == nil {
 		return
 	}
-	frame := time.Duration(float64(time.Second) / p.fps(clip))
+	fps := p.fps(clip)
+	if fps == 0 {
+		p.heldPhase = phase
+		if track == trackMod {
+			v.anim.warmSince = nil
+		}
+		return
+	}
+	frame := time.Duration(float64(time.Second) / fps)
 	played := time.Duration(phase * float64(frame))
 	p.applied = now.Add(-played)
 	v.scheduleTrackTick(track, p, p.clock, max(frame-played, time.Millisecond))
@@ -432,11 +522,13 @@ func (v *ModelViewer) runTrackClock(track viewerTrack) {
 		return
 	}
 	p.clock++
+	p.heldPhase = 0
 	if track == trackMod {
+		v.anim.heldWavePhases = nil
 		v.anim.warmSince = nil
 	}
 	clip := v.trackClip(track)
-	if !p.playing || clip == nil {
+	if !p.playing || clip == nil || p.fps(clip) == 0 {
 		return
 	}
 	now := time.Now()
@@ -518,7 +610,10 @@ func (v *ModelViewer) trackTick(track viewerTrack, p *viewerPlayback, clock uint
 	frame, consumed, ended, complete := advanceAnimationFrame(p.frame, time.Since(p.applied), fps, clip)
 	p.applied = p.applied.Add(consumed)
 	p.cycles += ended
-	if frame != p.frame {
+	if track == trackMod && clip.Loop && ended > 0 && v.anim.waves != nil {
+		loopStart := min(max(clip.LoopStart, 0), len(clip.Frames)-1)
+		v.applyAnimationFrame(frame, ended*(len(clip.Frames)-loopStart))
+	} else if frame != p.frame {
 		v.setTrackFrame(track, frame)
 	}
 	if complete {
@@ -532,6 +627,10 @@ func (v *ModelViewer) trackTick(track viewerTrack, p *viewerPlayback, clock uint
 // setAnimationFrame shows frame index of the mod's clip: its values, with the phases of the wave shape targets
 // advanced to its time, go over the toggles, and its compute deformer computes the frame.
 func (v *ModelViewer) setAnimationFrame(index int) {
+	v.applyAnimationFrame(index, 0)
+}
+
+func (v *ModelViewer) applyAnimationFrame(index, wrappedFrames int) {
 	clip := v.animationClip()
 	if clip == nil || len(clip.Frames) == 0 {
 		v.anim.frame = 0
@@ -541,7 +640,19 @@ func (v *ModelViewer) setAnimationFrame(index int) {
 		}
 		return
 	}
-	v.anim.frame = min(max(index, 0), len(clip.Frames)-1)
+	if v.anim.awaitingClock {
+		return
+	}
+	if clip.Rate != nil && clip.ClockEnabled(v.anim.rateState) && clip.PlaybackFPS(v.anim.rateState) == 0 {
+		index = 0
+	}
+	index = min(max(index, 0), len(clip.Frames)-1)
+	if index != v.anim.frame && v.anim.heldWavePhases != nil {
+		v.anim.heldWavePhases = nil
+		v.anim.heldPhase = 0
+	}
+	steps := index - v.anim.frame + wrappedFrames
+	v.anim.frame = index
 	if v.scene != nil {
 		v.scene.frame = v.anim.frame
 	}
@@ -560,7 +671,7 @@ func (v *ModelViewer) setAnimationFrame(index int) {
 		}
 		maps.Copy(
 			values,
-			v.anim.waves.Advance(clip.ID, frame.Time, float64(len(clip.Frames))/v.animationFPS(clip), state),
+			v.anim.waves.Advance(clip.ID, steps, v.anim.sourceFPS(clip), state),
 		)
 	}
 	// A wave clip plays even while every wave is off, which leaves nothing to redraw.
@@ -576,7 +687,7 @@ func (v *ModelViewer) setAnimationFrame(index int) {
 // of them, paused or playing. A wave phase depends on the frames before it, so a clip with waves has none.
 func (v *ModelViewer) upcomingAnimationStates(form string) [][]modelviewer.ViewerMeshState {
 	clip := v.animationClip()
-	if clip == nil || len(clip.Frames) < 2 || v.anim.waves != nil {
+	if clip == nil || len(clip.Frames) < 2 || v.anim.waves != nil || v.anim.awaitingClock {
 		return nil
 	}
 	var upcoming [][]modelviewer.ViewerMeshState
@@ -588,15 +699,23 @@ func (v *ModelViewer) upcomingAnimationStates(form string) [][]modelviewer.Viewe
 			}
 			index = loopAnimationFrame(clip, index)
 		}
-		_, states := modelviewer.EvaluateViewerState(v.scene.transport, v.animationFrameState(clip, index), form)
+		_, states := modelviewer.EvaluateViewerState(
+			v.scene.transport,
+			animationFrameState(v.resolved, clip, index),
+			form,
+		)
 		upcoming = append(upcoming, states)
 	}
 	return upcoming
 }
 
 // animationFrameState is the toggle state frame index of the mod's clip sets, without its wave phases.
-func (v *ModelViewer) animationFrameState(clip *modelviewer.ModelViewerAnimationClip, index int) map[string]any {
-	state := maps.Clone(v.resolved)
+func animationFrameState(
+	resolved map[string]any,
+	clip *modelviewer.ModelViewerAnimationClip,
+	index int,
+) map[string]any {
+	state := maps.Clone(resolved)
 	if state == nil {
 		state = map[string]any{}
 	}
@@ -972,8 +1091,13 @@ func (v *ModelViewer) animationTime(
 	p *viewerPlayback,
 	clip *modelviewer.ModelViewerAnimationClip,
 ) *fairy.El {
-	fps := normalizeAnimationFPS(clip.FPS)
-	seconds := func(frames int) string { return strconv.FormatFloat(float64(frames)/fps, 'f', 2, 64) }
+	fps := p.sourceFPS(clip)
+	seconds := func(frames int) string {
+		if fps == 0 {
+			return "—"
+		}
+		return strconv.FormatFloat(float64(frames)/fps, 'f', 2, 64)
+	}
 	total := seconds(len(clip.Frames))
 	timeText := func(value string) *fairy.El {
 		return fairy.Text(T("page.tools.model_viewer.animation_time", "seconds", value)).

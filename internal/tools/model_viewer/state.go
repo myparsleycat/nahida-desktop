@@ -1,6 +1,12 @@
 package modelviewer
 
-import "slices"
+import (
+	"maps"
+	"math"
+	"slices"
+	"strconv"
+	"strings"
+)
 
 // modelViewerDrawnVariables extends the variables gating what the viewer draws with
 // those the state rules test to set them, transitively.
@@ -27,25 +33,93 @@ func modelViewerDrawnVariables(gating map[string]bool, rules []ModelViewerStateR
 	return drawn
 }
 
+func modelViewerDrawLiterals(scans []modelViewerGeometryScan, tracked map[string]bool) map[string]float64 {
+	draw := func(header string) bool {
+		return strings.EqualFold(header, "TextureOverride") || strings.EqualFold(header, "ShaderOverride")
+	}
+	literals := make(map[string]float64)
+	unknown := make(map[string]bool)
+	for _, scan := range scans {
+		reachable := modelViewerReachableSections(scan.sections, draw)
+		for _, section := range scan.sections {
+			if !draw(section.Header) && !reachable[modelViewerNormalizeKey(section.Header+section.Name)] {
+				continue
+			}
+			modelViewerSectionAssignments(section, func(key, value string) {
+				if !strings.HasPrefix(key, "$") {
+					return
+				}
+				id := modelViewerNormalizeKey(key)
+				if tracked[id] || unknown[id] {
+					return
+				}
+				n, err := strconv.ParseFloat(value, 64)
+				if previous, seen := literals[id]; err != nil || math.IsNaN(n) || math.IsInf(n, 0) ||
+					seen && previous != n {
+					unknown[id] = true
+					delete(literals, id)
+					return
+				}
+				literals[id] = n
+			})
+		}
+	}
+	return literals
+}
+
+func foldModelViewerDrawLiterals(dnf ModelViewerDNF, literals map[string]float64) ModelViewerDNF {
+	var result ModelViewerDNF
+groups:
+	for _, group := range dnf {
+		var kept []ModelViewerDNFClause
+		for _, clause := range group {
+			n, known := literals[modelViewerNormalizeKey(clause.Var)]
+			if !known {
+				kept = append(kept, clause)
+				continue
+			}
+			want, err := strconv.ParseFloat(clause.Value, 64)
+			if (err == nil && n == want) == clause.Negate {
+				continue groups
+			}
+		}
+		if len(kept) == 0 {
+			return modelViewerDNFTrue()
+		}
+		result = append(result, kept)
+	}
+	return absorbModelViewerDNF(result)
+}
+
 func configureModelViewerState(
 	transport *ModelViewerTransport,
-	allSections []modINISection,
-	allShapeKeys []modelViewerShapeKey,
-	variableNames map[string]modelViewerVariableName,
-	computeAnimations []modelViewerPreparedAnimationClip,
-	bufferRules []ModelViewerStateRule,
+	prepared *modelViewerPreparedGeometry,
 	includeAllVariables bool,
 ) {
+	allSections := prepared.sections
 	defaults := collectModelViewerDefaultVariables(allSections)
 	bindings := collectModelViewerSlotBindings(allSections, defaults)
-	animations := append(detectModelViewerPresentAnimations(allSections, defaults, bindings), computeAnimations...)
+	animations := detectModelViewerPresentAnimations(allSections, defaults, bindings)
+	for _, clip := range prepared.computeAnimations {
+		index := slices.IndexFunc(
+			animations,
+			func(existing modelViewerPreparedAnimationClip) bool {
+				return existing.DeformerID == "" && existing.ID == clip.ID
+			},
+		)
+		if index >= 0 {
+			animations[index] = clip
+		} else {
+			animations = append(animations, clip)
+		}
+	}
 	if clip, ok := modelViewerShapeWaveClip(transport.Meshes); ok {
 		animations = append(animations, clip)
 	}
 	stateRules := extractModelViewerDirectStateRules(allSections, defaults)
 	variables := prependModelViewerShapeVariables(
 		buildModelViewerDirectVariables(allSections, bindings, defaults),
-		allShapeKeys,
+		prepared.shapeKeys,
 		defaults,
 	)
 	tracked := make(map[string]bool)
@@ -58,7 +132,7 @@ func configureModelViewerState(
 	for _, rule := range stateRules {
 		tracked[modelViewerNormalizeKey(rule.Var)] = true
 	}
-	for _, rule := range bufferRules {
+	for _, rule := range prepared.bufferRules {
 		tracked[modelViewerNormalizeKey(rule.Var)] = true
 	}
 	for _, clip := range animations {
@@ -66,14 +140,40 @@ func configureModelViewerState(
 			tracked[modelViewerNormalizeKey(id)] = true
 		}
 	}
-	for _, rule := range bufferRules {
+	for _, rule := range prepared.bufferRules {
 		rule.Conditions = normalizeModelViewerDNFWithTracked(rule.Conditions, tracked)
 		stateRules = append(stateRules, rule)
 	}
 	normalizeModelViewerTransportConditions(transport, tracked)
 	gating := modelViewerDirectGatingVariables(transport)
 	animationVars := make(map[string]bool)
+	var clockVariables map[string]any
+	var drawLiterals map[string]float64
 	for _, clip := range animations {
+		if clip.Rate != nil {
+			if len(clip.recordGuard) > 0 {
+				if clockVariables == nil {
+					drawLiterals = modelViewerDrawLiterals(prepared.scans, tracked)
+					domains := maps.Clone(defaults)
+					for id, value := range drawLiterals {
+						domains["__domain:"+id] = []any{defaults[id], value}
+					}
+					clockVariables = modelViewerDirectConditionVariables(allSections, domains)
+				}
+				when := foldModelViewerDrawLiterals(
+					modelViewerConditionsToDNF(clip.recordGuard, clockVariables),
+					drawLiterals,
+				)
+				clip.Rate.When = &when
+				addModelViewerConditionVariables(gating, when)
+			}
+			for _, id := range clip.Rate.Multipliers {
+				gating[id] = true
+			}
+			for _, id := range clip.Rate.Divisors {
+				gating[id] = true
+			}
+		}
 		for _, id := range clip.VariableIDs {
 			animationVars[id] = true
 		}
@@ -102,6 +202,7 @@ func configureModelViewerState(
 	}
 	for _, prepared := range animations {
 		clip := ModelViewerAnimationClip{
+			Rate:        prepared.Rate,
 			ID:          prepared.ID,
 			Label:       prepared.Label,
 			DeformerID:  prepared.DeformerID,
@@ -129,6 +230,28 @@ func configureModelViewerState(
 			}
 		}
 	}
-	remapModelViewerTransportVariables(transport, variableNames)
+	remapModelViewerTransportVariables(transport, prepared.variableNames)
 	normalizeModelViewerTransportValueTypes(transport)
+}
+
+func (t *ModelViewerTransport) GeometryVariesByFrame(frames []ModelViewerAnimationFrame) bool {
+	gates := map[string]bool{}
+	for _, mesh := range t.Meshes {
+		addModelViewerConditionVariables(gates, mesh.Conditions)
+		for _, variant := range mesh.PositionVariants {
+			addModelViewerConditionVariables(gates, variant.Conditions)
+		}
+	}
+	if len(gates) == 0 {
+		return false
+	}
+	depends := modelViewerDrawnVariables(gates, t.StateRules)
+	for _, frame := range frames {
+		for id := range frame.Values {
+			if depends[modelViewerNormalizeKey(id)] {
+				return true
+			}
+		}
+	}
+	return false
 }

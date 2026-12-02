@@ -139,6 +139,25 @@ func (n *Expr) IsRate() bool {
 	return visit(n) && times == 1
 }
 
+// RateVariables lists the variable factors of a rate accepted by IsRate, including repeated factors.
+func (n *Expr) RateVariables() (multipliers, divisors []string) {
+	var walk func(*Expr, bool)
+	walk = func(node *Expr, divide bool) {
+		if node.op != "" {
+			walk(node.left, divide)
+			walk(node.right, divide != (node.op == "/"))
+		} else if name, ok := strings.CutPrefix(node.leaf, "$"); ok {
+			if divide {
+				divisors = append(divisors, strings.ToLower(name))
+			} else {
+				multipliers = append(multipliers, strings.ToLower(name))
+			}
+		}
+	}
+	walk(n, false)
+	return
+}
+
 // Eval evaluates a constant expression over the values of constants.
 func (n *Expr) Eval(constants map[string]float64) (float64, bool) {
 	return n.eval(constants, nil)
@@ -245,7 +264,7 @@ func FindClocks(file *File, loaded []*File) ClockMatches {
 				return
 			}
 			name := strings.ToLower(match[2])
-			c, reason := parseClock(expr, constants)
+			c, reason := ParseClock(expr, constants)
 			part := file.Rel + ": $" + match[2]
 			if reason != "" {
 				if SelectsFrames(file, name) {
@@ -309,9 +328,9 @@ func AssignedElsewhere(loaded []*File, file *File, name string, allowInitializer
 	return false
 }
 
-// parseClock matches (rate % frames + start) // 1 and its variants without
+// ParseClock matches (rate % frames + start) // 1 and its variants without
 // a start or with the start first.
-func parseClock(expr *Expr, constants map[string]float64) (*Clock, string) {
+func ParseClock(expr *Expr, constants map[string]float64) (*Clock, string) {
 	if expr.op != "//" || expr.right.op != "" || expr.right.leaf != "1" {
 		return nil, ReasonClockUnsupported
 	}

@@ -129,3 +129,33 @@ func TestDecodeViewerPositionTakesFrameTangents(t *testing.T) {
 		t.Fatalf("extra without frame tangents = %v, want %v", variant.extra, want)
 	}
 }
+
+func TestViewerScheduleSharesFrameIndependentGeometry(t *testing.T) {
+	frames := make([]modelviewer.ModelViewerAnimationFrame, 4097)
+	for i := range frames {
+		frames[i].Values = map[string]any{"frame": i}
+	}
+	tr := modelviewer.ModelViewerTransport{
+		Meshes: []modelviewer.ModelViewerMeshTransport{{Conditions: modelviewer.ModelViewerDNF{{}}}},
+	}
+	schedule := buildViewerSchedule(t.Context(), tr, nil, "", frames, true)
+	mesh := viewerScheduleItem{mesh: 0, variant: -1}
+	if len(schedule.frames) != 1 || schedule.distance(mesh, 4096) != 0 {
+		t.Errorf(
+			"stored %d geometry states, last frame distance %d",
+			len(schedule.frames),
+			schedule.distance(mesh, 4096),
+		)
+	}
+	tr.Meshes[0].PositionVariants = []modelviewer.ModelViewerPositionVariant{
+		{Conditions: modelviewer.ModelViewerDNF{{{Var: "show", Value: "1"}}}},
+	}
+	tr.StateRules = []modelviewer.ModelViewerStateRule{
+		{Var: "show", Value: "1", Conditions: modelviewer.ModelViewerDNF{{{Var: "frame", Value: "1"}}}},
+	}
+	tr.DefaultState = map[string]any{"show": "0"}
+	schedule = buildViewerSchedule(t.Context(), tr, nil, "", frames[:2], true)
+	if got := schedule.distance(viewerScheduleItem{0, 0}, 0); got != 1 {
+		t.Errorf("frame-dependent variant distance %d", got)
+	}
+}

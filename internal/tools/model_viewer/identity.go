@@ -91,6 +91,17 @@ func remapModelViewerTransportVariables(transport *ModelViewerTransport, names m
 		} else {
 			clip.ID = publicName(clip.ID)
 		}
+		if clip.Rate != nil {
+			if clip.Rate.When != nil {
+				remapDNF(*clip.Rate.When)
+			}
+			for i, id := range clip.Rate.Multipliers {
+				clip.Rate.Multipliers[i] = publicName(id)
+			}
+			for i, id := range clip.Rate.Divisors {
+				clip.Rate.Divisors[i] = publicName(id)
+			}
+		}
 		for variableIndex := range clip.VariableIDs {
 			clip.VariableIDs[variableIndex] = publicName(clip.VariableIDs[variableIndex])
 		}

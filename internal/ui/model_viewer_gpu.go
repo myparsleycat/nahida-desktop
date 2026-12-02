@@ -76,11 +76,13 @@ type viewerMeshGPU struct {
 	vertices d3d.Buffer
 	// next holds the mesh's geometry in the animation's next frame, laid out as vertices. It is made when the
 	// mesh first has one.
-	next       d3d.Buffer
-	uvs        d3d.Buffer
-	extra      d3d.Buffer
-	indices    d3d.Buffer
-	indexCount uint32
+	next         d3d.Buffer
+	nextExtra    d3d.Buffer
+	useNextExtra bool
+	uvs          d3d.Buffer
+	extra        d3d.Buffer
+	indices      d3d.Buffer
+	indexCount   uint32
 }
 
 type viewerTextureGPU struct {
@@ -96,6 +98,7 @@ type viewerTextureGPU struct {
 func (m *viewerMeshGPU) release() {
 	m.vertices.Release()
 	m.next.Release()
+	m.nextExtra.Release()
 	m.uvs.Release()
 	m.extra.Release()
 	m.indices.Release()
@@ -175,16 +178,17 @@ type viewerFrameConstants struct {
 }
 
 type viewerMeshConstants struct {
-	tint          [4]float32
-	faceForward   [4]float32
-	flags         uint32
-	normalMode    uint32
-	characterUse  uint32
-	morphWeight   float32
-	efmiFaceRight [4]float32
-	efmiCutout    [4]float32
-	// characterScale.x scales the character's specular values.
-	characterScale [4]float32
+	tint           [4]float32
+	faceForward    [4]float32
+	flags          uint32
+	normalMode     uint32
+	characterUse   uint32
+	morphWeight    float32
+	efmiFaceRight  [4]float32
+	efmiCutout     [4]float32
+	characterScale float32
+	recordMorph    uint32
+	_              [2]float32
 }
 
 // Shader flags the renderer adds per mesh, matching FLAG_* in model_viewer.hlsl.
@@ -458,6 +462,14 @@ func (r *viewerRenderer) create(dev d3d.Device) error {
 			AlignedByteOffset: 8,
 		},
 		{SemanticName: "TANGENT", Format: d3d.FORMAT_R32G32B32A32_FLOAT, InputSlot: 2},
+		{SemanticName: "TANGENT", SemanticIndex: 1, Format: d3d.FORMAT_R32G32B32A32_FLOAT, InputSlot: 4},
+		{
+			SemanticName:      "TEXCOORD",
+			SemanticIndex:     3,
+			Format:            d3d.FORMAT_R32G32B32_FLOAT,
+			InputSlot:         4,
+			AlignedByteOffset: 16,
+		},
 		{
 			SemanticName:      "TEXCOORD",
 			SemanticIndex:     1,
@@ -1064,6 +1076,7 @@ func (r *viewerRenderer) drawScene(
 				ctx.VSSetShaderResources(14, blend)
 			}
 			material.constants.morphWeight = morphWeight(mesh, buffers, opts.morph)
+			material.constants.recordMorph = mesh.recordMorph
 			if err := d3d.WriteData(ctx, r.meshCB, []viewerMeshConstants{material.constants}); err != nil {
 				return err
 			}
@@ -1154,7 +1167,19 @@ func (r *viewerRenderer) uploadGeometry(
 		d3d.UpdateData(ctx, buffers.vertices, mesh.current)
 		mesh.dirty, r.shadowDrawn = false, false
 	}
+	buffers.useNextExtra = mesh.nextExtra != nil
 	if mesh.nextDirty && len(mesh.next) == size {
+		if mesh.nextExtra != nil {
+			if buffers.nextExtra.P == nil {
+				next, err := d3d.CreateBufferData(dev, d3d.BIND_VERTEX_BUFFER, d3d.USAGE_DEFAULT, mesh.nextExtra)
+				if err != nil {
+					return fmt.Errorf("create model viewer next tangent buffer: %w", err)
+				}
+				buffers.nextExtra = next
+			} else {
+				d3d.UpdateData(ctx, buffers.nextExtra, mesh.nextExtra)
+			}
+		}
 		if buffers.next.P == nil {
 			next, err := d3d.CreateBufferData(dev, d3d.BIND_VERTEX_BUFFER, d3d.USAGE_DEFAULT, mesh.next)
 			if err != nil {
@@ -1321,8 +1346,12 @@ func (r *viewerRenderer) drawMesh(ctx d3d.Context, buffers viewerMeshGPU) {
 	if next.P == nil {
 		next = buffers.vertices
 	}
-	ctx.IASetVertexBuffers(0, []d3d.Buffer{buffers.vertices, buffers.uvs, buffers.extra, next},
-		[]uint32{24, 16, viewerVertexExtraStride, 24}, []uint32{0, 0, 0, 0})
+	nextExtra := buffers.extra
+	if buffers.useNextExtra {
+		nextExtra = buffers.nextExtra
+	}
+	ctx.IASetVertexBuffers(0, []d3d.Buffer{buffers.vertices, buffers.uvs, buffers.extra, next, nextExtra},
+		[]uint32{24, 16, viewerVertexExtraStride, 24, viewerVertexExtraStride}, []uint32{0, 0, 0, 0, 0})
 	ctx.IASetIndexBuffer(buffers.indices, d3d.FORMAT_R32_UINT, 0)
 	ctx.DrawIndexed(buffers.indexCount, 0, 0)
 }
@@ -1472,7 +1501,7 @@ func meshMaterial(
 	if values := opts.toon.materials.forMesh(mesh); values != nil && opts.toon.characterUse != 0 {
 		m.character = values
 		c.characterUse = opts.toon.characterUse
-		c.characterScale = [4]float32{opts.toon.characterScale}
+		c.characterScale = opts.toon.characterScale
 	}
 
 	face := mesh.toonFace

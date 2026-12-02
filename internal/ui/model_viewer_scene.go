@@ -312,9 +312,11 @@ type viewerMesh struct {
 	// next is the geometry of the animation's next frame, laid out as current, which the draw moves towards by
 	// the share of the frame played; nil without one. nextKey names it as geometryKey names current, and nextDirty
 	// marks it as newer than the GPU's copy. Like current, it is replaced, never changed in place.
-	next      []float32
-	nextKey   string
-	nextDirty bool
+	next        []float32
+	nextKey     string
+	nextDirty   bool
+	nextExtra   []byte
+	recordMorph uint32
 	// swapped asks the draw to swap the GPU's copies of current and next, after the two traded places.
 	swapped bool
 	// extraDirty marks extra as newer than the GPU's copy; the body shape editor and compute deformers change
@@ -374,6 +376,7 @@ func (m *viewerMesh) unload() {
 // clearNext drops the next frame's geometry. The GPU's copy of current stays where swapped says it is.
 func (m *viewerMesh) clearNext() {
 	m.next, m.nextKey, m.nextDirty = nil, "", false
+	m.nextExtra = nil
 }
 
 // promoteNext makes the next frame's geometry current, and current the next, without building or uploading
@@ -593,15 +596,19 @@ func meanNormal(normals []float32) vec3 {
 // averagedNormals averages the normals of vertices at the same position. Vertices split along UV seams carry
 // different normals, which would tear an outline hull open along every seam.
 func averagedNormals(positions, normals []float32) []float32 {
+	return averagedNormalsStrided(positions, normals, 3)
+}
+
+func averagedNormalsStrided(positions, normals []float32, stride int) []float32 {
 	type key [3]int64
 	at := func(v int) key {
 		var k key
 		for i := range 3 {
-			k[i] = int64(math.Round(float64(positions[v*3+i]) * 1e5))
+			k[i] = int64(math.Round(float64(positions[v*stride+i]) * 1e5))
 		}
 		return k
 	}
-	vertices := len(positions) / 3
+	vertices := len(positions) / stride
 	// An open-addressed table: a Go map hashing the three-word key costs most of a mesh's decode.
 	size := 1
 	for size < vertices*2 {
@@ -628,12 +635,14 @@ func averagedNormals(positions, normals []float32) []float32 {
 			sums = append(sums, vec3{})
 		}
 		groups[v] = group
-		sums[group] = sums[group].add(vec3{float64(normals[v*3]), float64(normals[v*3+1]), float64(normals[v*3+2])})
+		sums[group] = sums[group].add(
+			vec3{float64(normals[v*stride]), float64(normals[v*stride+1]), float64(normals[v*stride+2])},
+		)
 	}
 	for i := range sums {
 		sums[i] = sums[i].normalize()
 	}
-	averaged := make([]float32, len(positions))
+	averaged := make([]float32, vertices*3)
 	for v, group := range groups {
 		n := sums[group]
 		averaged[v*3], averaged[v*3+1], averaged[v*3+2] = float32(n[0]), float32(n[1]), float32(n[2])

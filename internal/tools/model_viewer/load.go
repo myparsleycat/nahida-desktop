@@ -283,15 +283,7 @@ func (t *Service) loadModViewer(
 	transport.Forms = prepared.forms
 	transport.INIs = prepared.inis
 	transport.bangOverrides = prepared.bangOverrides
-	configureModelViewerState(
-		&transport,
-		prepared.sections,
-		prepared.shapeKeys,
-		prepared.variableNames,
-		prepared.computeAnimations,
-		prepared.bufferRules,
-		options.includeAllStateVariables,
-	)
+	configureModelViewerState(&transport, prepared, options.includeAllStateVariables)
 	transport.OverlayMenus = t.serveModelViewerOverlayTextures(ctx, sessionID, buildModelViewerOverlayMenus(
 		ctx,
 		folder,
@@ -689,6 +681,18 @@ func (t *Service) prepareModelViewerGeometry(
 		if len(units) > 1 {
 			computeScopeID = modelViewerString(unitIndex)
 		}
+		recordDeformers, recordClips := detectRecordAnimations(
+			ctx,
+			folder,
+			filepath.Dir(iniPath),
+			sections,
+			meshes,
+			func(message string) {
+				t.log.Warn(fmt.Sprintf("INI=%q %s", iniPath, message), "StaticGlb.loadForViewer")
+			},
+		)
+		prepared.computeDeformers = append(prepared.computeDeformers, recordDeformers...)
+		prepared.computeAnimations = append(prepared.computeAnimations, recordClips...)
 		if deformer, clips := detectModelViewerComputeAnimation(
 			folder,
 			filepath.Dir(iniPath),

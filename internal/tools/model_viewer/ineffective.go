@@ -128,9 +128,17 @@ func (e *modelViewerEvaluator) evaluate(
 	}
 	e.ensureBlocking()
 	evaluate := func(state map[string]any) viewerEvalState {
-		return evaluateViewerTransportInForm(e.payload, state, form)
+		result := evaluateViewerTransportInForm(e.payload, state, form)
+		for _, clip := range e.payload.Animations {
+			if clip.Rate != nil {
+				result.clipClocks = append(result.clipClocks, viewerEvalClipClock{
+					enabled: clip.ClockEnabled(result.State), fps: clip.PlaybackFPS(result.State),
+				})
+			}
+		}
+		return result
 	}
-	resolved := viewerEvalApplyStateRules(mergeViewerEvalState(e.payload.DefaultState, state), e.payload.StateRules)
+	resolved := e.payload.ResolveState(state)
 	baseline := evaluate(resolved)
 	// A blocking variable's alternative is identical across tested values.
 	// Bound retention to one candidate per variable for this request.
