@@ -373,8 +373,8 @@ github.com/modelcontextprotocol/go-sdk v1.9.0 h1:XVjBrIMg82x7ff2bqwSPgRThLp4TC1l
 github.com/modelcontextprotocol/go-sdk v1.9.0/go.mod h1:dL7u98E/zjJTGzEq+j30jQ8K2k1mb6LeAH4inEcSGts=
 github.com/myparsleycat/ddsutil v0.4.0 h1:yryZgkGEZDOTACJFJGogZ1gIi2wTboOAW4bm23bUdf4=
 github.com/myparsleycat/ddsutil v0.4.0/go.mod h1:InioKuc7NG5WrBaWQ6LoqH0UsSyD4rIrDiSIqV+LsuQ=
-github.com/myparsleycat/fairy v0.1.37 h1:1zHuPKASvhH7swijvqPz8j3dxneKQntEXz+utEI/luo=
-github.com/myparsleycat/fairy v0.1.37/go.mod h1:u7xuYm720336iLXJTH6ORvFCsem9wIXGzmd/5sRziDs=
+github.com/myparsleycat/fairy v0.1.38 h1:wGNcK3wMPtFcikQrcrJ6umMymMmNi1SesTX5Uaki/Iw=
+github.com/myparsleycat/fairy v0.1.38/go.mod h1:u7xuYm720336iLXJTH6ORvFCsem9wIXGzmd/5sRziDs=
 github.com/natefinch/atomic v1.0.1 h1:ZPYKxkqQOx3KZ+RsbnP/YsgvxWQPGxjC0oBt2AhwV0A=
 github.com/natefinch/atomic v1.0.1/go.mod h1:N/D/ELrljoqDyT3rZrsUmtsuzvHkeB/wWjHV22AZRbM=
 github.com/ncruces/go-strftime v1.1.0 h1:vtPmPWMkb539RGV9WpWT9EwJGvrOCKvMNI4obWL47Hk=
