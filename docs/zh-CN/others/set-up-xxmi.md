@@ -9,7 +9,7 @@
 - **内置**：由 Nahida Desktop 自行安装和更新 Importer 包与 XXMI 库，并启动游戏。
 - **XXMI Launcher**：Nahida Desktop 使用已安装的 XXMI Launcher。
 
-切换时，两种方式的设置都会保留。
+默认为 `内置`。切换时，两种方式的设置都会保留。
 
 ## 内置启动器
 

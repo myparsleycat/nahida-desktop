@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"nahida.live/desktop/internal/db"
 )
@@ -65,17 +66,28 @@ func (x *XXMI) SetLauncherMode(ctx context.Context, mode LauncherMode) error {
 	return nil
 }
 
-// launcherMode defaults to the external XXMI Launcher, which most users already run;
-// the built-in runtime is used only after the user selects it.
+// launcherMode defaults to the built-in runtime. Without a stored choice, a saved external launcher path selects
+// the external launcher: installs from versions that defaulted to it store only the path.
 func launcherMode(ctx context.Context, client *db.Client) (LauncherMode, error) {
 	stored, err := client.Settings.GetValue(ctx, launcherModeKey)
 	if err != nil {
 		return "", err
 	}
-	if stored != nil && LauncherMode(*stored) == LauncherBuiltin {
-		return LauncherBuiltin, nil
+	if stored != nil {
+		switch mode := LauncherMode(*stored); mode {
+		case LauncherBuiltin, LauncherExternal:
+			return mode, nil
+		}
 	}
-	return LauncherExternal, nil
+
+	path, err := client.Settings.GetValue(ctx, xxmiPathKey)
+	if err != nil {
+		return "", err
+	}
+	if path != nil && strings.TrimSpace(*path) != "" {
+		return LauncherExternal, nil
+	}
+	return LauncherBuiltin, nil
 }
 
 func (x *XXMI) settingsClient() (*db.Client, error) {

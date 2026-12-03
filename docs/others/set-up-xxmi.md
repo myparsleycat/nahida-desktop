@@ -9,7 +9,7 @@ Select `Game launcher` at the top of the XXMI page:
 - **Built-in**: Nahida Desktop installs and updates the importer packages and XXMI libraries itself and starts the games.
 - **XXMI Launcher**: Nahida Desktop uses an installed XXMI Launcher.
 
-Settings for both are kept when you switch.
+`Built-in` is the default. Settings for both are kept when you switch.
 
 ## Built-in Launcher
 

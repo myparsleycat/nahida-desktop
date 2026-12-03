@@ -76,6 +76,9 @@ func TestBuiltinRunningStateSkipsExternalAndDisabledImporters(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	if err := service.SetLauncherMode(t.Context(), LauncherExternal); err != nil {
+		t.Fatal(err)
+	}
 	running, err := service.builtinRunningState(t.Context())
 	if err != nil || len(running) != 0 || calls != 0 {
 		t.Fatalf("external state = %v, calls = %d, err = %v", running, calls, err)

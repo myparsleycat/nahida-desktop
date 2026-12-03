@@ -1010,7 +1010,9 @@ func TestAutoUpdateLeavesPinnedPackagesUntouched(t *testing.T) {
 	if err := x.SaveImporterConfig(ctx, "GIMI", cfg); err != nil {
 		t.Fatal(err)
 	}
-	for pkg, latest := range map[string]string{"importer:GIMI": "1.1.0", "xxmi-libs": "1.7.7"} {
+	for pkg, latest := range map[string]string{
+		"importer:GIMI": "1.1.0", "xxmi-libs": "1.7.7", providerTestPackage: "1.7.7-nhd.1",
+	} {
 		if err := client.XXMIPackages.Upsert(ctx, db.XXMIPackageRow{
 			Package: pkg, LatestVersion: &latest, UpdateCheckTime: time.Now().Unix(),
 		}); err != nil {

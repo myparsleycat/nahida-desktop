@@ -84,22 +84,47 @@ func useExternalLauncher(t *testing.T, service *XXMI, root string) {
 	}
 }
 
-func TestLauncherModeDefaultsToExternalLauncher(t *testing.T) {
+func TestLauncherModeDefaultsToBuiltinRuntime(t *testing.T) {
 	ctx := context.Background()
 	client := newXXMITestClient(t)
 	service := New()
 	service.UseClient(client)
 
 	mode, err := service.GetLauncherMode(ctx)
-	if err != nil || mode != LauncherExternal {
+	if err != nil || mode != LauncherBuiltin {
 		t.Fatalf("fresh mode = %q, %v", mode, err)
 	}
-	if err := client.XXMIImporters.Upsert(ctx, "GIMI", `{"enabled":true}`); err != nil {
+
+	if err := service.SetLauncherMode(ctx, LauncherExternal); err != nil {
 		t.Fatal(err)
 	}
 	mode, err = service.GetLauncherMode(ctx)
 	if err != nil || mode != LauncherExternal {
-		t.Fatalf("mode with unselected built-in importers = %q, %v", mode, err)
+		t.Fatalf("selected mode = %q, %v", mode, err)
+	}
+	if err := service.SetLauncherMode(ctx, LauncherBuiltin); err != nil {
+		t.Fatal(err)
+	}
+	mode, err = service.GetLauncherMode(ctx)
+	if err != nil || mode != LauncherBuiltin {
+		t.Fatalf("mode after switching back = %q, %v", mode, err)
+	}
+}
+
+func TestLauncherModeKeepsExternalLauncherWithSavedPathAndNoStoredChoice(t *testing.T) {
+	ctx := context.Background()
+	root := t.TempDir()
+	writeXXMITestConfig(t, root)
+	client := newXXMITestClient(t)
+	service := New()
+	service.UseClient(client)
+
+	if err := service.SaveXXMIPath(ctx, root); err != nil {
+		t.Fatal(err)
+	}
+	mode, err := service.GetLauncherMode(ctx)
+	if err != nil || mode != LauncherExternal {
+		t.Fatalf("mode with saved launcher path = %q, %v", mode, err)
 	}
 
 	if err := service.SetLauncherMode(ctx, LauncherBuiltin); err != nil {
@@ -107,14 +132,7 @@ func TestLauncherModeDefaultsToExternalLauncher(t *testing.T) {
 	}
 	mode, err = service.GetLauncherMode(ctx)
 	if err != nil || mode != LauncherBuiltin {
-		t.Fatalf("selected mode = %q, %v", mode, err)
-	}
-	if err := service.SetLauncherMode(ctx, LauncherExternal); err != nil {
-		t.Fatal(err)
-	}
-	mode, err = service.GetLauncherMode(ctx)
-	if err != nil || mode != LauncherExternal {
-		t.Fatalf("mode after switching back = %q, %v", mode, err)
+		t.Fatalf("selected mode with saved launcher path = %q, %v", mode, err)
 	}
 }
 
@@ -130,7 +148,7 @@ func TestSetLauncherModeRejectsUnknownModeAndActiveLaunch(t *testing.T) {
 		t.Fatal("acquire importer")
 	}
 	defer service.releaseImporter("GIMI")
-	if err := service.SetLauncherMode(ctx, LauncherBuiltin); err == nil || err.Error() != "XXMI_BUSY" {
+	if err := service.SetLauncherMode(ctx, LauncherExternal); err == nil || err.Error() != "XXMI_BUSY" {
 		t.Fatalf("error = %v, want XXMI_BUSY", err)
 	}
 }
