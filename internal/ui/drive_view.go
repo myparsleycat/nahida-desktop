@@ -127,17 +127,19 @@ func (s *Shell) driveHeadButtons(v *driveView) *fairy.El {
 	importLabel := T("page.drive.head_buttons.import")
 	row.Child(kit.IconButton(lucide.Link, func() { s.openDriveImport(v, "") },
 		kit.Tooltip(importLabel)).Label(importLabel).MarginEdges(0, 0, 0, 4))
-	layoutIcon := lucide.LayoutGrid
+	layoutIcon, layoutLabel := lucide.LayoutGrid, T("page.mod.view.grid")
 	if d.grid {
-		layoutIcon = lucide.List
+		layoutIcon, layoutLabel = lucide.List, T("page.mod.view.list")
 	}
-	row.Child(kit.IconButton(layoutIcon, func() { d.grid = !d.grid }))
+	row.Child(kit.IconButton(layoutIcon, func() { d.grid = !d.grid }, kit.Tooltip(layoutLabel)).Label(layoutLabel))
 
 	download := T("page.drive.head_buttons.dropdown_menu.download")
-	row.Child(kit.DropdownMenu("drive.download", kit.IconButton(lucide.Download, nil).Label(download),
-		[]kit.MenuItem{{Label: download, Icon: lucide.Download, OnClick: func() {
-			s.downloadDriveItems(v.selectedItems(s.driveDisplay(v)))
-		}}}))
+	row.Child(
+		kit.DropdownMenu("drive.download", kit.IconButton(lucide.Download, nil, kit.Tooltip(download)).Label(download),
+			[]kit.MenuItem{{Label: download, Icon: lucide.Download, OnClick: func() {
+				s.downloadDriveItems(v.selectedItems(s.driveDisplay(v)))
+			}}}),
+	)
 
 	prefix := "page.drive.head_buttons.dropdown_menu.make_new."
 	noUpload := !canUploadTo(folder) || v.pickBusy
