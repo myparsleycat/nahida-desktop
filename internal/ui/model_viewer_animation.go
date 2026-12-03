@@ -805,16 +805,16 @@ const (
 	// viewerAnimationClipWidth is the width of the clip names while two lanes show, so their scrubbers line up.
 	viewerAnimationClipWidth = 136
 
-	viewerAnimationBarBorder  = 1
-	viewerAnimationBarPadX    = 4
-	viewerAnimationGripWidth  = 16
-	viewerAnimationBarGap     = 2
-	viewerStatusDividerMargin = 6
+	viewerAnimationBarBorder = 1
+	viewerAnimationBarPadX   = 4
+	viewerAnimationGripWidth = 16
+	viewerAnimationBarGap    = 2
+	viewerStatusSpace        = 12
 	// viewerAnimationBarChrome is the width of the bar's border, padding, grip and the gap after it, and
-	// viewerStatusDividerWidth that of the divider between the status chips and the lanes with its gaps and margins.
+	// viewerStatusSpaceWidth that of the space between the status chips and the lanes with its gaps.
 	viewerAnimationBarChrome = 2*viewerAnimationBarBorder + 2*viewerAnimationBarPadX + viewerAnimationGripWidth +
 		viewerAnimationBarGap
-	viewerStatusDividerWidth = 2*viewerAnimationBarGap + 2*viewerStatusDividerMargin + 1
+	viewerStatusSpaceWidth = 2*viewerAnimationBarGap + viewerStatusSpace
 )
 
 // viewerAnimationBarMotion is the 220ms ease-out of the bar moving, resizing, appearing and going.
@@ -853,9 +853,9 @@ func (v *ModelViewer) animationBarPlace(lanes int, status viewerStatus) (viewerB
 	chips := status.width()
 	rows := lanes
 	switch {
-	case lanes > 0 && shown && room-chips-viewerStatusDividerWidth >= viewerAnimationBarCompactWidth:
-		p.width = min(room, viewerAnimationBarMaxWidth+chips+viewerStatusDividerWidth)
-		p.laneWidth = p.width - chips - viewerStatusDividerWidth
+	case lanes > 0 && shown && room-chips-viewerStatusSpaceWidth >= viewerAnimationBarCompactWidth:
+		p.width = min(room, viewerAnimationBarMaxWidth+chips+viewerStatusSpaceWidth)
+		p.laneWidth = p.width - chips - viewerStatusSpaceWidth
 	case lanes > 0 && min(room, viewerAnimationBarMaxWidth) >= viewerAnimationBarMinWidth:
 		p.width = min(room, viewerAnimationBarMaxWidth)
 		p.laneWidth, p.stacked = p.width, shown
@@ -961,8 +961,7 @@ func (v *ModelViewer) animationBar(t kit.Theme, tracks []viewerTrack, status vie
 		content.Child(v.statusChips(t, status))
 	}
 	if !status.empty() && p.lanes && !p.stacked {
-		content.Child(kit.VSeparator().Key("model-viewer.status-divider").H(20).AlignSelf(fairy.Center).
-			MarginEdges(0, viewerStatusDividerMargin, 0, viewerStatusDividerMargin))
+		content.Child(fairy.Box().Key("model-viewer.status-space").W(viewerStatusSpace))
 	}
 	if p.lanes {
 		lanes := fairy.Col().Key("model-viewer.lanes")
@@ -1020,19 +1019,19 @@ func (v *ModelViewer) animationLane(t kit.Theme, track viewerTrack, width float3
 	}
 	full := width >= viewerAnimationBarFullWidth
 	lane := fairy.Row(
-		kit.IconButton(icon, func() { v.setTrackPlaying(track, !p.playing) }, kit.Ghost, kit.Small,
+		kit.IconButton(icon, func() { v.setTrackPlaying(track, !p.playing) }, kit.Small,
 			kit.Disabled(still)).Label(label),
 		v.animationClipPicker(t, track, clip, paired && full),
 	).Key("model-viewer.animation-lane." + track.key()).Gap(2).Align(fairy.Center).H(viewerAnimationBarHeight)
 	if full {
 		start := T("page.tools.model_viewer.animation_start")
-		lane.Child(kit.IconButton(lucide.SkipBack, func() { v.seekTrackFrame(track, 0) }, kit.Ghost, kit.Small,
+		lane.Child(kit.IconButton(lucide.SkipBack, func() { v.seekTrackFrame(track, 0) }, kit.Small,
 			kit.Disabled(still), kit.Tooltip(start)).Label(start))
 	}
 	lane.Child(v.animationScrubber(t, track, p, last))
 	if full {
 		end := T("page.tools.model_viewer.animation_end")
-		lane.Child(kit.IconButton(lucide.SkipForward, func() { v.seekTrackFrame(track, last) }, kit.Ghost, kit.Small,
+		lane.Child(kit.IconButton(lucide.SkipForward, func() { v.seekTrackFrame(track, last) }, kit.Small,
 			kit.Disabled(still), kit.Tooltip(end)).Label(end))
 	}
 	if width >= viewerAnimationBarCompactWidth {

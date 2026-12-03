@@ -31,7 +31,7 @@ func (s *Shell) liquidEmitterDialog(cx *fairy.Cx) {
 	}
 	header := fairy.Row(
 		fairy.Text(title).FontSize(16).LineHeight(24).SemiBold().Ellipsis().Grow(1).MinW(0),
-		kit.IconButton(lucide.X, lt.requestClose, kit.Ghost, kit.Small).Label(T("g.close")),
+		kit.IconButton(lucide.X, lt.requestClose, kit.Small).Label(T("g.close")),
 	).Gap(8).Align(fairy.Center).Shrink(0)
 	// A model that failed to load leaves nothing to edit, so the tool shows only the error, as React does.
 	var body *fairy.El
@@ -51,7 +51,7 @@ func (s *Shell) liquidEmitterDialog(cx *fairy.Cx) {
 func (lt *liquidTool) question(cx *fairy.Cx) {
 	dismiss := func() { lt.ask = "" }
 	props := kit.DialogProps{OnClose: dismiss, Width: 480, Key: "liquid-emitter." + lt.ask}
-	cancel := kit.Button(T("g.cancel"), dismiss, kit.Outline)
+	cancel := kit.Button(T("g.cancel"), dismiss, kit.Ghost)
 	switch lt.ask {
 	case "":
 		return
@@ -163,7 +163,7 @@ func (lt *liquidTool) anchorView(visible map[string]bool) (inForm, hidden bool) 
 func (lt *liquidTool) inspector() *fairy.El {
 	t := kit.T()
 	picks := lt.picking && lt.editable()
-	pickVariant := kit.Outline
+	pickVariant := kit.Ghost
 	if picks {
 		pickVariant = kit.Default
 	}
@@ -247,7 +247,7 @@ func liquidChoice(values []string, selected string, label func(string) string, d
 ) *fairy.El {
 	row := fairy.Row().Gap(4)
 	for _, value := range values {
-		variant := kit.Outline
+		variant := kit.Ghost
 		if value == selected {
 			variant = kit.Default
 		}
@@ -290,7 +290,7 @@ func (lt *liquidTool) runtimeSection() *fairy.El {
 		row.Child(kit.Badge(T(liquidPrefix+"runtime.state."+state), kit.WithTone(kit.ToneDestructive)))
 	}
 	if actionable {
-		variant := kit.Outline
+		variant := kit.Ghost
 		if required {
 			variant = kit.Default
 		}
@@ -334,7 +334,7 @@ func (lt *liquidTool) emitterSection() *fairy.El {
 
 	icon := func(vector *svg.Vector, key string, disabled bool, onClick func()) *fairy.El {
 		label := T(liquidPrefix + key)
-		return kit.IconButton(vector, onClick, kit.Ghost, kit.XS, kit.Tooltip(label), kit.Disabled(disabled)).
+		return kit.IconButton(vector, onClick, kit.XS, kit.Tooltip(label), kit.Disabled(disabled)).
 			Label(label)
 	}
 	actions := fairy.Row(
@@ -451,7 +451,7 @@ func (lt *liquidTool) emitterRow(
 		row.Child(kit.Badge(T(liquidPrefix+"emitters.unhooked"), kit.WithTone(kit.ToneDestructive)))
 	}
 	remove := T(liquidPrefix + "remove")
-	return row.Child(kit.IconButton(lucide.Trash, func() { lt.remove([]int{emitter.PID}) }, kit.Ghost, kit.XS,
+	return row.Child(kit.IconButton(lucide.Trash, func() { lt.remove([]int{emitter.PID}) }, kit.XS,
 		kit.Tooltip(remove), kit.Disabled(busy)).Label(remove))
 }
 
@@ -509,7 +509,7 @@ func (lt *liquidTool) offsetSection() *fairy.El {
 		return body.Child(kit.Button(T(liquidPrefix+"offset.reset"), func() {
 			clear(lt.positionDrafts)
 			lt.update("offset-reset", func(a *liquidAnchor) { a.offset = vec3{} })
-		}, kit.Outline, kit.Small, kit.Disabled(locked)).WFull())
+		}, kit.Ghost, kit.Small, kit.Disabled(locked)).WFull())
 	})
 }
 
@@ -533,7 +533,7 @@ func (lt *liquidTool) directionSection() *fairy.El {
 			kit.Button(T(liquidPrefix+"direction.down"), func() {
 				down := lt.down()
 				lt.update("direction-down", func(a *liquidAnchor) { a.direction = down })
-			}, kit.Outline, kit.Small, kit.Disabled(locked)).WFull(),
+			}, kit.Ghost, kit.Small, kit.Disabled(locked)).WFull(),
 			liquidCheck(lt.showTrajectory, false, T(liquidPrefix+"trajectory.label"),
 				T(liquidPrefix+"trajectory.hint"), func(on bool) { lt.showTrajectory = on }),
 		).Gap(12)
@@ -588,7 +588,7 @@ func (lt *liquidTool) modeSection() *fairy.El {
 			fairy.Text(T(liquidPrefix+"generated.title")).FontSize(13).Medium(),
 			fairy.Text(T(liquidPrefix+"generated.description", "path", inspection.SourcePath)).FontSize(12).
 				Color(t.MutedForeground).Wrap(),
-			kit.Button(T(liquidPrefix+"generated.restore"), func() { lt.ask = "restore" }, kit.Outline, kit.Small,
+			kit.Button(T(liquidPrefix+"generated.restore"), func() { lt.ask = "restore" }, kit.Ghost, kit.Small,
 				kit.Disabled(busy)).WFull(),
 		).Gap(8).PadXY(12, 8).Radius(6).Border(1, t.Border).Fill(t.Background.Alpha(0.4))).Pad(16)
 	}
@@ -613,7 +613,7 @@ func (lt *liquidTool) footer() *fairy.El {
 	row := fairy.Row().Gap(8)
 	if current != nil {
 		pid := current.PID
-		row.Child(kit.Button(T(liquidPrefix+"remove"), func() { lt.remove([]int{pid}) }, kit.Outline,
+		row.Child(kit.Button(T(liquidPrefix+"remove"), func() { lt.remove([]int{pid}) }, kit.Ghost,
 			kit.Disabled(busy)).Grow(1).Basis(0))
 	}
 	label := "apply"

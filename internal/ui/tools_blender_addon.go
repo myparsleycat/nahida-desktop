@@ -173,7 +173,7 @@ func (s *Shell) blenderAddonSection() *fairy.El {
 		rows = append(rows, s.blenderAddonRow(target))
 	}
 	rows = append(rows, fairy.Row(kit.Button(T(blenderAddonPrefix+"refresh"), s.refreshBlenderAddons,
-		kit.Small, kit.Outline, kit.Icon(lucide.RefreshCw), kit.Loading(a.loading),
+		kit.Small, kit.Ghost, kit.Icon(lucide.RefreshCw), kit.Loading(a.loading),
 		kit.Disabled(a.loading || a.busy != ""))))
 	return toolSection(T(blenderAddonPrefix+"title", "version", blenderlink.AddonVersion()), rows...)
 }
@@ -245,7 +245,7 @@ func (s *Shell) blenderAddonRow(target blenderlink.AddonTarget) *fairy.El {
 		target.State != blenderlink.AddonLinked
 	if owned || target.LegacyCopy {
 		controls.Child(kit.Button(T(blenderAddonPrefix+"remove"), func() { s.removeBlenderAddon(target.Version) },
-			kit.Small, kit.Outline, kit.Disabled(a.busy != "" || target.Running)))
+			kit.Small, kit.Ghost, kit.Disabled(a.busy != "" || target.Running)))
 	}
 	return fairy.Row(info, controls).Gap(12).Align(fairy.Center)
 }

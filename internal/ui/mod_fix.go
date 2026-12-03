@@ -325,7 +325,7 @@ func (s *Shell) fixLogDialog(cx *fairy.Cx) {
 			field.AutoFocus()
 		}
 		send := T(wuwaPrefix + "log.send_input")
-		body.Child(fairy.Row(field, kit.IconButton(lucide.SquareTerminal, s.sendFixInput, kit.Outline,
+		body.Child(fairy.Row(field, kit.IconButton(lucide.SquareTerminal, s.sendFixInput,
 			kit.Disabled(!r.running), kit.Tooltip(send)).Label(send)).Gap(8))
 	}
 	action := kit.Button(T("g.close"), func() { r.showLog = false })
@@ -535,7 +535,7 @@ func (s *Shell) wuwaDialogs(cx *fairy.Cx) {
 			Alert:       true,
 			Description: T(wuwaPrefix + "install.description"),
 			Actions: []*fairy.El{
-				kit.Button(T("g.cancel"), close, kit.Outline, kit.Disabled(r.preparing)),
+				kit.Button(T("g.cancel"), close, kit.Ghost, kit.Disabled(r.preparing)),
 				kit.Button(T(wuwaPrefix+"install.action"), func() { s.installWuwaFixer(w) }, kit.Loading(r.preparing)),
 			},
 			OnClose: close,
@@ -556,8 +556,8 @@ func (s *Shell) wuwaDialogs(cx *fairy.Cx) {
 			Description: strings.Join(lines, "\n"),
 			Width:       480,
 			Actions: []*fairy.El{
-				kit.Button(T("g.cancel"), close, kit.Outline, kit.Disabled(r.preparing)),
-				kit.Button(T(wuwaPrefix+"update.continue_without_update"), w.openOptions, kit.Outline,
+				kit.Button(T("g.cancel"), close, kit.Ghost, kit.Disabled(r.preparing)),
+				kit.Button(T(wuwaPrefix+"update.continue_without_update"), w.openOptions, kit.Ghost,
 					kit.Disabled(r.preparing)),
 				kit.Button(T(wuwaPrefix+"update.action"), func() { s.installWuwaFixer(w) }, kit.Loading(r.preparing)),
 			},
@@ -623,7 +623,7 @@ func (s *Shell) wuwaOptionsDialog(cx *fairy.Cx, w *wuwaFixer, close func()) {
 		BodyKey: "mod.wuwa-options." + w.tab,
 		Width:   576,
 		Actions: []*fairy.El{
-			kit.Button(T("g.cancel"), close, kit.Outline),
+			kit.Button(T("g.cancel"), close, kit.Ghost),
 			kit.Button(T(wuwaPrefix+"options.run"), func() { s.runWuwaFixer(w) },
 				kit.Disabled(r.running || w.busy)),
 		},
@@ -715,7 +715,7 @@ func (s *Shell) wuwaRollback(w *wuwaFixer) *fairy.El {
 	t := kit.T()
 	const p = wuwaPrefix + "rollback."
 	head := fairy.Row(
-		kit.Button(T(p+"refresh"), func() { s.loadWuwaBackups(w) }, kit.Outline, kit.Small, kit.Icon(lucide.RefreshCw),
+		kit.Button(T(p+"refresh"), func() { s.loadWuwaBackups(w) }, kit.Ghost, kit.Small, kit.Icon(lucide.RefreshCw),
 			kit.Loading(w.backupsBusy), kit.Disabled(w.busy)),
 		fairy.Box().Grow(1),
 	).Gap(8).Align(fairy.Center)
@@ -748,7 +748,7 @@ func (s *Shell) wuwaRollback(w *wuwaFixer) *fairy.El {
 		HoverFill(t.Muted.Alpha(0.5)).HoverColor(t.Foreground).Animate(motion.Fast).Cursor(fairy.CursorPointer).
 		Role(fairy.RoleButton).
 		Label(T(p + "advanced")).Expanded(w.advanced).OnClick(func() { w.advanced = !w.advanced })
-	col := fairy.Col(head, list, kit.Separator(), advancedLabel).Gap(12)
+	col := fairy.Col(head, list, advancedLabel).Gap(12)
 	if w.advanced {
 		col.Child(s.wuwaAdvanced(w))
 	}
@@ -778,11 +778,11 @@ func (s *Shell) wuwaBackupCard(w *wuwaFixer, index int, group tools.WuwaBackupGr
 		actions.Child(kit.Button(T(p+"confirm_restore"), func() { s.rollbackWuwa(w, group.GroupKey) }, kit.Destructive,
 			kit.Small, kit.Disabled(w.busy)))
 		actions.Child(
-			kit.Button(T("g.cancel"), func() { w.pending = "" }, kit.Outline, kit.Small, kit.Disabled(w.busy)),
+			kit.Button(T("g.cancel"), func() { w.pending = "" }, kit.Ghost, kit.Small, kit.Disabled(w.busy)),
 		)
 	} else {
 		key := group.GroupKey
-		actions.Child(kit.Button(T(p+"restore"), func() { w.pending = key }, kit.Outline, kit.Small,
+		actions.Child(kit.Button(T(p+"restore"), func() { w.pending = key }, kit.Ghost, kit.Small,
 			kit.Disabled(w.busy)))
 	}
 
@@ -797,7 +797,6 @@ func (s *Shell) wuwaBackupCard(w *wuwaFixer, index int, group tools.WuwaBackupGr
 	}
 	card := fairy.Col(
 		fairy.Row(badges, actions).Gap(12).Align(fairy.Center),
-		kit.Separator(),
 		fairy.Col(files).MaxH(150).ScrollY().Pad(12).Radius(8).Fill(t.Background.Alpha(0.6)),
 	).Gap(12).Pad(16).Radius(8).Fill(t.Muted.Alpha(0.5))
 	if pending {
@@ -837,11 +836,11 @@ func (s *Shell) wuwaAdvanced(w *wuwaFixer) *fairy.El {
 			fairy.Row(
 				kit.Button(T("g.confirm"), func() { s.rollbackWuwa(w, restoreAllKey) }, kit.Destructive, kit.Small,
 					kit.Disabled(w.busy)),
-				kit.Button(T("g.cancel"), func() { w.pending = "" }, kit.Outline, kit.Small, kit.Disabled(w.busy)),
+				kit.Button(T("g.cancel"), func() { w.pending = "" }, kit.Ghost, kit.Small, kit.Disabled(w.busy)),
 			).Gap(6),
 		).Gap(6).Align(fairy.End)
 	default:
-		restore = kit.Button(T(p+"restore_all_action"), func() { w.pending = restoreAllKey }, kit.Outline, kit.Small,
+		restore = kit.Button(T(p+"restore_all_action"), func() { w.pending = restoreAllKey }, kit.Ghost, kit.Small,
 			kit.Disabled(w.busy))
 	}
 
@@ -863,12 +862,12 @@ func (s *Shell) wuwaAdvanced(w *wuwaFixer) *fairy.El {
 					kit.Disabled(w.busy)).W(64).Grow(0).Font(monoFont),
 				kit.Button(T("g.confirm"), cleanup, kit.Destructive, kit.Small,
 					kit.Disabled(w.busy || strings.ToUpper(w.cleanInput) != "WIPE")),
-				kit.Button(T("g.cancel"), func() { w.cleanConfirm, w.cleanInput = false, "" }, kit.Outline, kit.Small,
+				kit.Button(T("g.cancel"), func() { w.cleanConfirm, w.cleanInput = false, "" }, kit.Ghost, kit.Small,
 					kit.Disabled(w.busy)),
 			).Gap(6).Align(fairy.Center),
 		).Gap(6).Align(fairy.End)
 	default:
-		clean = kit.Button(T(p+"clean_action"), func() { w.cleanConfirm = true }, kit.Outline, kit.Small,
+		clean = kit.Button(T(p+"clean_action"), func() { w.cleanConfirm = true }, kit.Ghost, kit.Small,
 			kit.Disabled(w.busy))
 	}
 	return fairy.Col(
@@ -1088,7 +1087,7 @@ func (s *Shell) zzmiDialogs(cx *fairy.Cx) {
 		kit.Badge(tag, kit.Secondary),
 		fairy.Text(commit).Font(monoFont).Color(t.MutedForeground),
 		fairy.Text(T(zzmiPrefix+"rules.source", "source", source)).Color(t.MutedForeground).Grow(1).MinW(0),
-		kit.Button(T(zzmiPrefix+"rules.refresh"), func() { s.refreshZZMIRules(z, false) }, kit.Outline, kit.Small,
+		kit.Button(T(zzmiPrefix+"rules.refresh"), func() { s.refreshZZMIRules(z, false) }, kit.Ghost, kit.Small,
 			kit.Icon(lucide.RefreshCw), kit.Loading(z.updateBusy)),
 	).Gap(8).Align(fairy.Center).Wrap().PadXY(12, 8).Radius(8).Fill(t.Muted.Alpha(0.5)).FontSize(12)).Gap(12)
 	if rules.UpdateAvailable {
@@ -1162,7 +1161,7 @@ func (s *Shell) zzmiRollback(z *zzmiFixer) *fairy.El {
 	head := fairy.Row(
 		fairy.Text(T(p+"summary", "count", len(z.backups), "size", formatSize(total))).FontSize(12).
 			Color(t.MutedForeground).Grow(1).MinW(0),
-		kit.Button(T(zzmiPrefix+"rules.refresh"), func() { s.loadZZMIBackups(z) }, kit.Outline, kit.Small,
+		kit.Button(T(zzmiPrefix+"rules.refresh"), func() { s.loadZZMIBackups(z) }, kit.Ghost, kit.Small,
 			kit.Icon(lucide.RefreshCw), kit.Disabled(z.busy)),
 		kit.Button(
 			T(p+"delete_all"),
@@ -1197,7 +1196,7 @@ func (s *Shell) zzmiRollback(z *zzmiFixer) *fairy.El {
 				kit.IconButton(lucide.RotateCcw, func() { s.restoreZZMI(z, zzmiTarget{session: id, entry: &entryID}, false) },
 					kit.Ghost, kit.Small, kit.Disabled(z.busy), kit.Tooltip(T(p+"restore_entry"))).
 					Label(T(p+"restore_entry")),
-				kit.IconButton(lucide.Trash, func() { z.remove = &zzmiTarget{session: id, entry: &entryID} }, kit.Ghost,
+				kit.IconButton(lucide.Trash, func() { z.remove = &zzmiTarget{session: id, entry: &entryID} },
 					kit.Small, kit.Disabled(z.busy), kit.Tooltip(T("g.delete"))).
 					Label(T("g.delete")),
 			).Gap(8).Align(fairy.Center).FontSize(12))
@@ -1213,8 +1212,8 @@ func (s *Shell) zzmiRollback(z *zzmiFixer) *fairy.El {
 						Color(t.MutedForeground),
 				).Gap(2).Grow(1).MinW(0),
 				kit.Button(T(p+"restore_session"), func() { s.restoreZZMI(z, zzmiTarget{session: id}, false) },
-					kit.Outline, kit.Small, kit.Icon(lucide.RotateCcw), kit.Disabled(z.busy)),
-				kit.IconButton(lucide.Trash, func() { z.remove = &zzmiTarget{session: id} }, kit.Ghost, kit.Small,
+					kit.Ghost, kit.Small, kit.Icon(lucide.RotateCcw), kit.Disabled(z.busy)),
+				kit.IconButton(lucide.Trash, func() { z.remove = &zzmiTarget{session: id} }, kit.Small,
 					kit.Disabled(z.busy), kit.Tooltip(T("g.delete"))).Label(T("g.delete")),
 			).Gap(8).Align(fairy.Start),
 			entries,
@@ -1245,7 +1244,7 @@ func (s *Shell) zzmiConfirmDialogs(cx *fairy.Cx, z *zzmiFixer) {
 			Description: T(p+"conflict_description", "count", len(z.conflicts)),
 			Body:        fairy.Col(files).MaxH(192).ScrollY().Pad(8).Radius(4).Border(1, t.Border),
 			Actions: []*fairy.El{
-				kit.Button(T("g.cancel"), dismiss, kit.Outline),
+				kit.Button(T("g.cancel"), dismiss, kit.Ghost),
 				kit.Button(T(p+"force"), func() { s.restoreZZMI(z, *target, true) }, kit.Loading(z.busy)),
 			},
 			OnClose: dismiss,
@@ -1259,7 +1258,7 @@ func (s *Shell) zzmiConfirmDialogs(cx *fairy.Cx, z *zzmiFixer) {
 			Alert:       true,
 			Description: T(p + "delete_description"),
 			Actions: []*fairy.El{
-				kit.Button(T("g.cancel"), dismiss, kit.Outline),
+				kit.Button(T("g.cancel"), dismiss, kit.Ghost),
 				kit.Button(T("g.delete"), func() {
 					z.remove = nil
 					s.zzmiBackupAction(z, "zzmi-fixer-delete-backup", func(ctx context.Context, path string) error {
@@ -1280,7 +1279,7 @@ func (s *Shell) zzmiConfirmDialogs(cx *fairy.Cx, z *zzmiFixer) {
 			Alert:       true,
 			Description: T(p + "delete_all_description"),
 			Actions: []*fairy.El{
-				kit.Button(T("g.cancel"), dismiss, kit.Outline),
+				kit.Button(T("g.cancel"), dismiss, kit.Ghost),
 				kit.Button(T("g.delete"), func() {
 					z.removeAll = false
 					s.zzmiBackupAction(z, "zzmi-fixer-delete-all-backups", s.deps.Tools.ZZMIFixerDeleteAllBackups)

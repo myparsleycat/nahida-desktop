@@ -284,7 +284,7 @@ func (s *Shell) builtinOptions() []*fairy.El {
 				launcher.Path+"\n"+T(prefix+"externalWarning"),
 				kit.Button(T(prefix+"import"), func() {
 					m.importOpen, m.importMode, m.userData, m.importStep = true, "", xxmi.ImportUserDataKeep, 0
-				}, kit.Outline, kit.Small)))
+				}, kit.Ghost, kit.Small)))
 		}
 	}
 
@@ -386,7 +386,7 @@ func (s *Shell) builtinOptions() []*fairy.El {
 				T(prefix+"customDllFallbackProvider", "importers", strings.Join(labels, ", "),
 					"provider", T(prefix+"libsProviders."+ov.SharedLibsProvider)),
 				kit.Button(T(prefix+"customDllEnableUnsafe"), func() { s.xxmi.manage.unsafePrompt = ignored },
-					kit.Outline, kit.Small)))
+					kit.Ghost, kit.Small)))
 		}
 	}
 
@@ -510,7 +510,7 @@ func (s *Shell) builtinPackages() []*fairy.El {
 			x.refresh()
 			s.toasts.Show(kit.ToastSuccess, T(prefix+"pruned", "count", len(removed)), "")
 		}, nil)
-	}, kit.Outline, kit.Small, kit.Icon(lucide.Trash), kit.Disabled(!prunable || x.installingUpdates()), kit.Loading(x.busy["prune-libs"]))))
+	}, kit.Ghost, kit.Small, kit.Icon(lucide.Trash), kit.Disabled(!prunable || x.installingUpdates()), kit.Loading(x.busy["prune-libs"]))))
 
 	var legacy []packageVersion
 	for _, entry := range ov.LegacyRuntimes {
@@ -534,13 +534,13 @@ func (s *Shell) builtinPackages() []*fairy.El {
 					s.toasts.Show(kit.ToastSuccess, T(prefix+"importedLegacy"), "")
 				}, nil)
 			})
-		}, kit.Outline, kit.Small, kit.Icon(lucide.FileArchive), kit.Loading(x.busy["import-legacy"])),
+		}, kit.Ghost, kit.Small, kit.Icon(lucide.FileArchive), kit.Loading(x.busy["import-legacy"])),
 		kit.Button(T(prefix+"downloadLegacy"), func() {
 			s.xxmiAction("update-legacy", func(ctx context.Context) error {
 				_, err := s.deps.XXMI.UpdateLegacyRuntime(ctx)
 				return err
 			}, x.refresh, nil)
-		}, kit.Outline, kit.Small, kit.Icon(lucide.Download), kit.Loading(x.busy["update-legacy"]))))
+		}, kit.Ghost, kit.Small, kit.Icon(lucide.Download), kit.Loading(x.busy["update-legacy"]))))
 
 	var fps []packageVersion
 	for _, version := range ov.FPSVersions {
@@ -554,7 +554,7 @@ func (s *Shell) builtinPackages() []*fairy.El {
 		s.xxmiAction("download-fps", func(ctx context.Context) error {
 			return s.deps.XXMI.EnsureFPSUnlockerVersion(ctx, latest)
 		}, x.refresh, nil)
-	}, kit.Outline, kit.Small, kit.Icon(lucide.Download),
+	}, kit.Ghost, kit.Small, kit.Icon(lucide.Download),
 		kit.Disabled(latest == "" || slices.Contains(ov.FPSVersions, latest) || x.installingUpdates()),
 		kit.Loading(x.busy["download-fps"]))))
 	return rows
@@ -606,7 +606,7 @@ func (s *Shell) pathField(id, label, description, value string, onChange func(st
 				platform.OpenDialogOptions{Title: label, DefaultPath: value, Properties: []string{"openDirectory"}},
 				func(paths []string) { onChange(paths[0]) },
 			)
-		}, kit.Outline, kit.Tooltip(browse)).Label(browse),
+		}, kit.Ghost, kit.Tooltip(browse)).Label(browse),
 	).Gap(8).Align(fairy.Center)
 	for _, el := range extra {
 		row.Child(el)
@@ -640,7 +640,7 @@ func (s *Shell) customDLLField(id, selectedID, selectedName string, busy bool, o
 				Properties: []string{"openFile"},
 				Role:       "xxmi-custom-dll",
 			}, func(paths []string) { onPick(paths[0]) }, func() { *picking = false })
-		}, kit.Outline, kit.Small, kit.Icon(lucide.FileUp), kit.Loading(busy || *picking)),
+		}, kit.Ghost, kit.Small, kit.Icon(lucide.FileUp), kit.Loading(busy || *picking)),
 	).Key(id).Gap(24).Align(fairy.Center).Radius(6).Animate(motion.Bezier(0.2, 0.4, 0, 0.2, 1)).
 		OnFileDrop(func(drop fairy.FileDrop) {
 			if len(drop.Paths) != 1 || !strings.EqualFold(fileExt(drop.Paths[0]), ".dll") {
@@ -673,7 +673,7 @@ func (s *Shell) manageDialogs(cx *fairy.Cx) {
 			Title:       T(prefix + "resetTitle"),
 			Description: T(prefix + "resetConfirmDescription"),
 			Actions: []*fairy.El{
-				kit.Button(T("g.cancel"), dismiss, kit.Outline, kit.Disabled(busy)),
+				kit.Button(T("g.cancel"), dismiss, kit.Ghost, kit.Disabled(busy)),
 				kit.Button(T(prefix+"resetConfirm"), s.resetBuiltin, kit.Destructive, kit.Loading(busy)),
 			},
 			OnClose: dismiss,
@@ -692,7 +692,7 @@ func (s *Shell) manageDialogs(cx *fairy.Cx) {
 			Title:       T(prefix + "customDllEnableUnsafeTitle"),
 			Description: T(prefix+"customDllEnableUnsafeShared", "importers", strings.Join(m.unsafePrompt, ", ")),
 			Actions: []*fairy.El{
-				kit.Button(T("g.cancel"), dismiss, kit.Outline, kit.Disabled(busy)),
+				kit.Button(T("g.cancel"), dismiss, kit.Ghost, kit.Disabled(busy)),
 				kit.Button(T(prefix+"customDllEnableUnsafeConfirm"), s.enableSharedUnsafeMode, kit.Loading(busy)),
 			},
 			OnClose: dismiss,
@@ -803,7 +803,7 @@ func (s *Shell) importDialog(cx *fairy.Cx, path string) {
 		)
 	}
 	if preview.err != nil || checkFailed {
-		body.Child(kit.Button(T(prefix+"importRetryVersions"), keyed(x.importPreview, path).invalidate, kit.Outline,
+		body.Child(kit.Button(T(prefix+"importRetryVersions"), keyed(x.importPreview, path).invalidate, kit.Ghost,
 			kit.Disabled(preview.loading || importing)))
 	}
 	// The version step exists only when there is a choice to make, as a step without an enabled answer
@@ -865,9 +865,9 @@ func (s *Shell) importDialog(cx *fairy.Cx, path string) {
 			m.importOpen = false
 		}
 	}
-	actions := []*fairy.El{kit.Button(T("g.cancel"), dismiss, kit.Outline, kit.Disabled(importing))}
+	actions := []*fairy.El{kit.Button(T("g.cancel"), dismiss, kit.Ghost, kit.Disabled(importing))}
 	if step > 0 {
-		actions = append(actions, kit.Button(T("g.previous"), func() { m.importStep = step - 1 }, kit.Outline,
+		actions = append(actions, kit.Button(T("g.previous"), func() { m.importStep = step - 1 }, kit.Ghost,
 			kit.Disabled(importing)))
 	}
 	if last {
@@ -974,7 +974,7 @@ func (s *Shell) externalLauncherSection() *fairy.El {
 	pathRow := fairy.Row(
 		kit.TextField(path, func(value string) { e.path = &value }, kit.Label(T("page.setting.xxmi.xxmiPath"))).
 			Key("xxmi.external-path").Grow(1).MinW(0),
-		kit.Button(T("page.setting.xxmi.autoScan"), s.findXXMIPath, kit.Outline, kit.Loading(x.busy["find-path"])),
+		kit.Button(T("page.setting.xxmi.autoScan"), s.findXXMIPath, kit.Ghost, kit.Loading(x.busy["find-path"])),
 		kit.Button(T("g.save"), func() { s.saveXXMIPath(path) }, kit.Disabled(path == "" || path == saved),
 			kit.Loading(x.busy["save-path"])),
 	).Gap(8).Align(fairy.Center)
@@ -985,7 +985,7 @@ func (s *Shell) externalLauncherSection() *fairy.El {
 		pathSection.Child(xxmiAlert(lucide.Info, false, T("page.setting.xxmi.fn.findXXMIPath.alert.title"),
 			T("page.setting.xxmi.fn.findXXMIPath.alert.description")))
 	}
-	sections = append(sections, kit.Separator(), s.externalDLLVersion(data))
+	sections = append(sections, s.externalDLLVersion(data))
 	if saved != "" {
 		if len(data.value.EnabledImporters) > 0 {
 			rows := []*fairy.El{fairy.Col(
@@ -996,9 +996,9 @@ func (s *Shell) externalLauncherSection() *fairy.El {
 			for _, importer := range data.value.EnabledImporters {
 				rows = append(rows, s.externalPackageRow(importer))
 			}
-			sections = append(sections, kit.Separator(), fairy.Col(rows...).Gap(4))
+			sections = append(sections, fairy.Col(rows...).Gap(4))
 		}
-		sections = append(sections, kit.Separator(), s.externalImporters(data.value))
+		sections = append(sections, s.externalImporters(data.value))
 	}
 	return fairy.Col(sections...).Gap(24).FontSize(14)
 }
@@ -1081,7 +1081,7 @@ func (s *Shell) externalDLLVersion(data *query[xxmi.Data]) *fairy.El {
 		control = fairy.Text(T(prefix + "persistNotFoundXXMI")).Color(t.MutedForeground)
 	case releases.err != nil:
 		control = fairy.Row(fairy.Text(T(prefix+"dllVersionLoadFailed")).Color(t.Destructive),
-			kit.Button(T(prefix+"dllVersionRetry"), keyed(x.releases, "external-libs").invalidate, kit.Outline,
+			kit.Button(T(prefix+"dllVersionRetry"), keyed(x.releases, "external-libs").invalidate, kit.Ghost,
 				kit.Small)).Gap(8).Align(fairy.Center)
 	case !releases.loaded:
 		control = fairy.Row(kit.Spinner(14), fairy.Text(T(prefix+"dllVersionLoading"))).Gap(8).Align(fairy.Center).
@@ -1148,7 +1148,7 @@ func (s *Shell) externalPackageRow(importer xxmi.EnabledImporter) *fairy.El {
 	case releases.err != nil:
 		control = fairy.Row(fairy.Text(T(prefix+"packageVersionLoadFailed")).Color(t.Destructive),
 			kit.Button(T(prefix+"packageVersionRetry"), keyed(x.releases, "external-importer:"+key).invalidate,
-				kit.Outline, kit.Small)).Gap(8).Align(fairy.Center)
+				kit.Ghost, kit.Small)).Gap(8).Align(fairy.Center)
 	case !releases.loaded:
 		control = fairy.Row(kit.Spinner(14), fairy.Text(T(prefix+"packageVersionLoading"))).Gap(8).Align(fairy.Center).
 			Color(t.MutedForeground)

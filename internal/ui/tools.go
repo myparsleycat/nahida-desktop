@@ -159,7 +159,7 @@ func (s *Shell) toolsPage(cx *fairy.Cx) *fairy.El {
 		), T(
 			"page.tools.dashboard.toggle_sidebar",
 		)
-		header.Child(kit.IconButton(icon, func() { s.tools.sidebarClosed = !s.tools.sidebarClosed }, kit.Ghost,
+		header.Child(kit.IconButton(icon, func() { s.tools.sidebarClosed = !s.tools.sidebarClosed },
 			kit.Small, kit.Tooltip(label)).Label(label))
 	}
 	header.Child(
@@ -345,7 +345,7 @@ func (s *Shell) toolXXMIMissing(title, message string) *fairy.El {
 			fairy.Text(title).FontSize(14).LineHeight(20).Medium().TextAlign(fairy.TextCenter),
 			fairy.Text(message).FontSize(14).LineHeight(20).Color(t.MutedForeground).TextAlign(fairy.TextCenter).Wrap(),
 		).Gap(4).Align(fairy.Center),
-		kit.Button(T("page.setting.xxmi.xxmiPath"), func() { s.navigatePath(string(RouteXXMI)) }, kit.Outline,
+		kit.Button(T("page.setting.xxmi.xxmiPath"), func() { s.navigatePath(string(RouteXXMI)) }, kit.Ghost,
 			kit.Small, kit.IconRight(lucide.ArrowRight)),
 	).WFull().HFull().Center().Gap(12).Pad(16)
 }

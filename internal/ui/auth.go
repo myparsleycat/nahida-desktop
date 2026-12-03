@@ -74,7 +74,7 @@ func (s *Shell) loginProgress() *fairy.El {
 		description.FontSize(13).LineHeight(20).TextAlign(fairy.TextCenter).WFull(),
 		link,
 		fairy.Row(
-			kit.Button(T("page.auth.reopen"), s.reopenLoginPage, kit.Outline, kit.Icon(lucide.ExternalLink)),
+			kit.Button(T("page.auth.reopen"), s.reopenLoginPage, kit.Ghost, kit.Icon(lucide.ExternalLink)),
 			cancel,
 		).Gap(8),
 	).WFull().MaxW(440).Align(fairy.Center).Gap(16)

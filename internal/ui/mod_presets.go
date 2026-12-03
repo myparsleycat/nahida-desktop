@@ -11,62 +11,82 @@ import (
 	"nahida.live/desktop/internal/mod"
 )
 
-// gameSelector is the bottom of the folder sidebar: the game and the preset to apply.
+// gameSelector is the bottom of the folder sidebar: the game with its launch button, and the preset to apply.
+// Adding and editing are items of the same menus.
 func (s *Shell) gameSelector() *fairy.El {
-	t := kit.T()
 	m := &s.mods
-	games := []kit.Item{{Label: T("page.mod.game-selector.games"), Heading: true}}
-	for _, game := range m.games {
-		games = append(games, kit.Item{Value: game.ID, Label: game.Game})
-	}
-	gamePlaceholder := T("page.mod.game-selector.select_game")
+	var games []kit.MenuItem
+	gameLabel, gamePlaceholder := "", T("page.mod.game-selector.select_game")
 	if len(m.games) == 0 {
 		gamePlaceholder = T("page.mod.game-selector.no_games")
+	} else {
+		games = append(games, kit.MenuItem{Label: T("page.mod.game-selector.games"), Heading: true})
 	}
+	for _, game := range m.games {
+		id := game.ID
+		if id == m.gameID {
+			gameLabel = game.Game
+		}
+		games = append(games, kit.MenuItem{
+			Label: game.Game, Radio: true, Checked: id == m.gameID,
+			OnClick: func() {
+				if id != m.gameID {
+					s.selectGame(id, true)
+				}
+			},
+		})
+	}
+	if len(games) > 0 {
+		games = append(games, kit.MenuItem{Separator: true})
+	}
+	if game := s.gameConfigByID(m.gameID); game != nil {
+		games = append(games, kit.MenuItem{
+			Label: T("page.mod.dialog.edit-game.title"), Icon: lucide.Pencil, OnClick: func() { s.openEditGame(*game) },
+		})
+	}
+	games = append(games, kit.MenuItem{
+		Label: T("page.mod.dialog.add-game.title"), Icon: lucide.Plus, OnClick: s.openAddGame,
+	})
 
-	presets := []kit.Item{{Label: T("page.mod.game-selector.presets"), Heading: true}}
+	var presets []kit.MenuItem
+	presetLabel, presetPlaceholder := "", T("page.mod.game-selector.select_preset")
+	if m.openPreset != nil {
+		presetLabel = m.openPreset.Name
+	}
+	if len(m.presets) == 0 {
+		presetPlaceholder = T("page.mod.game-selector.no_presets")
+	} else {
+		presets = append(presets, kit.MenuItem{Label: T("page.mod.game-selector.presets"), Heading: true})
+	}
 	for _, preset := range m.presets {
 		label := preset.Name
 		if preset.IsLegacy {
 			label += " (" + T("page.mod.dialog.preset-management.legacy-badge") + ")"
 		}
-		presets = append(presets, kit.Item{Value: preset.ID, Label: label})
+		id := preset.ID
+		presets = append(presets, kit.MenuItem{Label: label, OnClick: func() { s.openPresetDialog(id) }})
 	}
-	presetPlaceholder := T("page.mod.game-selector.select_preset")
-	if len(m.presets) == 0 {
-		presetPlaceholder = T("page.mod.game-selector.no_presets")
+	if len(presets) > 0 {
+		presets = append(presets, kit.MenuItem{Separator: true})
 	}
-	openID := ""
-	if m.openPreset != nil {
-		openID = m.openPreset.ID
-	}
-	newPreset := T("page.mod.dialog.add-preset.title")
+	presets = append(presets, kit.MenuItem{
+		Label: T("page.mod.dialog.add-preset.title"), Icon: lucide.Plus, Disabled: m.gameID == "",
+		OnClick: func() { m.presetDraft = &presetDraft{} },
+	})
 
-	gameRow := fairy.Row().Gap(4)
+	gameRow := fairy.Row(
+		kit.DropdownMenu("mod.game", kit.SelectTrigger(gameLabel, kit.Placeholder(gamePlaceholder)), games).
+			Grow(1).MinW(0),
+	).Gap(4).Align(fairy.Center)
 	if len(m.games) > 0 {
 		launch := T("page.mod.game-selector.launch_game")
-		gameRow.Child(kit.IconButton(lucide.Play, s.playGame, kit.Outline, kit.Disabled(m.gameID == ""),
+		gameRow.Child(kit.IconButton(lucide.Play, s.playGame, kit.Disabled(m.gameID == ""),
 			kit.Loading(s.gameStarting()), kit.Tooltip(launch)).Label(launch))
 	}
-	editGame := kit.RowAction(lucide.Pencil, T("page.mod.dialog.edit-game.title"), func(id string) {
-		if game := s.gameConfigByID(id); game != nil {
-			s.openEditGame(*game)
-		}
-	})
-	gameRow.Child(kit.Select("mod.game", m.gameID, games, func(id string) { s.selectGame(id, true) },
-		kit.Placeholder(gamePlaceholder), kit.Disabled(len(m.games) == 0), editGame).Grow(1).MinW(0))
-	addGame := T("page.mod.dialog.add-game.title")
-	gameRow.Child(kit.IconButton(lucide.Plus, s.openAddGame, kit.Outline, kit.Tooltip(addGame)).Label(addGame))
-
 	return fairy.Col(
 		gameRow,
-		fairy.Row(
-			kit.Select("mod.preset", openID, presets, s.openPresetDialog, kit.Placeholder(presetPlaceholder),
-				kit.Disabled(len(m.presets) == 0)).Grow(1).MinW(0),
-			kit.IconButton(lucide.Plus, func() { m.presetDraft = &presetDraft{} }, kit.Outline,
-				kit.Disabled(m.gameID == ""), kit.Tooltip(newPreset)).Label(newPreset),
-		).Gap(4),
-	).Shrink(0).Pad(8).Gap(12).BorderEdges(1, 0, 0, 0, t.Border)
+		kit.DropdownMenu("mod.preset", kit.SelectTrigger(presetLabel, kit.Placeholder(presetPlaceholder)), presets),
+	).Shrink(0).Pad(8).Gap(4)
 }
 
 func (s *Shell) openPresetDialog(id string) {
@@ -113,7 +133,7 @@ func (s *Shell) presetDialog(cx *fairy.Cx) {
 			kit.Button(T("g.delete"), func() { s.deletePreset(*preset) }, kit.Destructive, kit.Disabled(m.presetBusy)),
 		},
 		Actions: []*fairy.El{
-			kit.Button(T("g.cancel"), close, kit.Outline),
+			kit.Button(T("g.cancel"), close, kit.Ghost),
 			kit.Button(T("g.apply"), func() { s.applyPreset(*preset) }, kit.Disabled(preset.IsLegacy || m.presetBusy)),
 		},
 		OnClose: close,
@@ -234,7 +254,7 @@ func (s *Shell) presetDraftDialog(cx *fairy.Cx) {
 			).Gap(8),
 		).Gap(12),
 		Actions: []*fairy.El{
-			kit.Button(T("g.cancel"), close, kit.Outline),
+			kit.Button(T("g.cancel"), close, kit.Ghost),
 			kit.Button(T("g.create"), func() { s.createPreset(d, false) }, kit.Loading(d.busy),
 				kit.Disabled(name == "")),
 		},
@@ -279,7 +299,7 @@ func (s *Shell) presetConflictDialog(cx *fairy.Cx, d *presetDraft) {
 		Description: T(prefix + "description"),
 		Body:        list,
 		Actions: []*fairy.El{
-			kit.Button(T("g.cancel"), cancel, kit.Outline, kit.Disabled(d.busy)),
+			kit.Button(T("g.cancel"), cancel, kit.Ghost, kit.Disabled(d.busy)),
 			kit.Button(T(prefix+"action"), func() { s.createPreset(d, true) }, kit.Loading(d.busy)),
 		},
 		Key:      "mod.preset-conflicts",

@@ -188,7 +188,7 @@ func (s *Shell) transferPage(cx *fairy.Cx) *fairy.El {
 		kit.ShowDialog(cx, kit.DialogProps{
 			Title:   T("page.transfer.item.failed"),
 			Body:    fairy.Text(*ts.errorText).LineHeight(20),
-			Actions: []*fairy.El{kit.Button(T("g.close"), func() { ts.errorText = nil }, kit.Outline)},
+			Actions: []*fairy.El{kit.Button(T("g.close"), func() { ts.errorText = nil }, kit.Ghost)},
 			OnClose: func() { ts.errorText = nil },
 			Key:     "transfer.error",
 		})
@@ -266,7 +266,7 @@ func (s *Shell) transferToolbar(windowWidth float32) *fairy.El {
 	clearLabel := T("page.transfer.toolbar.clear_completed")
 	clearDone := kit.IconButton(lucide.BrushCleaning, func() {
 		s.transferAction("clear", "", s.deps.Transfer.Clear)
-	}, kit.Outline, kit.Small, kit.Disabled(completed == 0), kit.Tooltip(clearLabel)).W(36).Label(clearLabel)
+	}, kit.Ghost, kit.Small, kit.Disabled(completed == 0), kit.Tooltip(clearLabel)).W(36).Label(clearLabel)
 	if !t.Dark {
 		clearDone.Fill(fairy.Transparent)
 	}
@@ -287,7 +287,7 @@ func (s *Shell) transferToolbar(windowWidth float32) *fairy.El {
 			},
 		})
 	}
-	filterButton := kit.IconButton(lucide.Funnel, nil, kit.Outline, kit.Tooltip(filterLabel)).Label(filterLabel)
+	filterButton := kit.IconButton(lucide.Funnel, nil, kit.Tooltip(filterLabel)).Label(filterLabel)
 	if len(ts.statuses) > 0 {
 		filterButton.Border(1, t.Primary)
 	}
@@ -510,7 +510,7 @@ func (s *Shell) transferActions(item transfer.Snapshot, status string) *fairy.El
 	failed, completed := status == transferFailed, status == transferCompleted
 	canRetry := !slices.Contains(transferFinalErrors, item.ErrorCode)
 	button := func(icon *svg.Vector, label string, onClick func()) *fairy.El {
-		return kit.IconButton(icon, onClick, kit.Ghost, kit.Tooltip(label)).
+		return kit.IconButton(icon, onClick, kit.Tooltip(label)).
 			Label(label).
 			Color(t.MutedForeground).
 			HoverColor(t.Foreground)

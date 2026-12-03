@@ -211,7 +211,7 @@ func (s *Shell) togglePresetsDialog(cx *fairy.Cx) {
 	kit.ShowDialog(cx, kit.DialogProps{
 		Title:       T(togglePresetsPrefix + "title"),
 		Description: d.mod.Name,
-		Body:        body.Child(header, create, kit.Separator(), s.togglePresetList(d, allowed)),
+		Body:        body.Child(header, create, s.togglePresetList(d, allowed)),
 		Width:       480,
 		OnClose:     close,
 		Key:         "mod.toggle-presets",
@@ -235,9 +235,9 @@ func (s *Shell) togglePresetList(d *togglePresetsDialog, allowed bool) *fairy.El
 			list.Child(fairy.Row(
 				kit.TextField(d.renameName, func(v string) { d.renameName = v }, kit.Label(T("g.name")),
 					kit.Disabled(d.busy)).AutoFocus().OnSubmit(commit).Grow(1).MinW(0),
-				kit.IconButton(lucide.Check, func() { commit("") }, kit.Ghost, kit.Small, kit.Loading(d.busy),
+				kit.IconButton(lucide.Check, func() { commit("") }, kit.Small, kit.Loading(d.busy),
 					kit.Tooltip(T("g.save"))).Label(T("g.save")),
-				kit.IconButton(lucide.X, cancel, kit.Ghost, kit.Small, kit.Disabled(d.busy),
+				kit.IconButton(lucide.X, cancel, kit.Small, kit.Disabled(d.busy),
 					kit.Tooltip(T("g.cancel"))).Label(T("g.cancel")),
 			).Key("toggle-preset:"+preset.ID).Gap(4).Align(fairy.Center).PadXY(8, 6))
 			continue
@@ -256,7 +256,7 @@ func (s *Shell) togglePresetList(d *togglePresetsDialog, allowed bool) *fairy.El
 			// The rename row takes this row's key, so this row's OnHover never hears the pointer leave.
 			kit.IconButton(lucide.Pencil, func() { d.renamingID, d.renameName, d.hoverID = preset.ID, preset.Name, "" },
 				kit.Ghost, kit.Small, kit.Disabled(d.busy), kit.Tooltip(T("g.rename"))).Label(T("g.rename")),
-			kit.IconButton(lucide.Trash, func() { s.deleteTogglePreset(d, preset) }, kit.Ghost, kit.Small,
+			kit.IconButton(lucide.Trash, func() { s.deleteTogglePreset(d, preset) }, kit.Small,
 				kit.Disabled(d.busy), kit.Tooltip(T("g.delete"))).Label(T("g.delete")),
 		).Key("toggle-preset:"+preset.ID).Gap(4).Align(fairy.Center).PadXY(8, 6).Radius(t.RadiusMd()).
 			Fill(t.Muted.Alpha(0.5))
@@ -474,7 +474,7 @@ func (s *Shell) togglePresetCardMenu(info mod.ModInfo) *fairy.El {
 
 	applying := menu != nil && menu.applying
 	label := T(togglePresetsPrefix + "menu")
-	trigger := kit.IconButton(lucide.SlidersHorizontal, nil, kit.Ghost, kit.Small, kit.Loading(applying)).
+	trigger := kit.IconButton(lucide.SlidersHorizontal, nil, kit.Small, kit.Loading(applying)).
 		Label(label).Tooltip(label)
 	return fairy.Row(kit.DropdownMenuFunc(id, trigger, func() []kit.MenuItem {
 		return s.togglePresetCardItems(info, s.mods.togglePresetMenus[info.Path])
@@ -579,7 +579,7 @@ func togglePresetStoreChooser(
 		Description: T(prefix + "description"),
 		Body:        kit.RadioGroup(*pick, togglePresetStoreItems(true), func(store string) { *pick = store }),
 		Actions: []*fairy.El{
-			kit.Button(T("g.cancel"), onClose, kit.Outline, kit.Disabled(busy)),
+			kit.Button(T("g.cancel"), onClose, kit.Ghost, kit.Disabled(busy)),
 			kit.Button(T("g.confirm"), func() { onConfirm(*pick) }, kit.Loading(busy), kit.Disabled(*pick == "")),
 		},
 		OnClose: onClose,

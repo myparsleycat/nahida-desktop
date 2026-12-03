@@ -1355,7 +1355,7 @@ func (v *ModelViewer) header(t kit.Theme, onClose func()) *fairy.El {
 	if onClose != nil {
 		return fairy.Row(
 			fairy.Text(name).FontSize(16).LineHeight(24).SemiBold().Ellipsis().Grow(1).MinW(0),
-			kit.IconButton(lucide.X, onClose, kit.Ghost, kit.Small, kit.Tooltip(T("g.close"))).Label(T("g.close")),
+			kit.IconButton(lucide.X, onClose, kit.Small, kit.Tooltip(T("g.close"))).Label(T("g.close")),
 		).Gap(12).Align(fairy.Center).Shrink(0)
 	}
 	row := fairy.Row(
@@ -1364,7 +1364,7 @@ func (v *ModelViewer) header(t kit.Theme, onClose func()) *fairy.El {
 			fairy.Text(v.path).FontSize(12).LineHeight(16).Color(t.MutedForeground).Ellipsis(),
 		).Grow(1).MinW(0),
 		kit.Button(T("page.tools.model_viewer.open_folder"), v.openFolder,
-			kit.Small, kit.Outline).Shrink(0),
+			kit.Small, kit.Ghost).Shrink(0),
 	).Gap(12).Align(fairy.Center).Shrink(0)
 	return row
 }

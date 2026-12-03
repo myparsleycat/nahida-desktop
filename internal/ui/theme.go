@@ -67,6 +67,7 @@ func Theme(dark, blur bool, font string) kit.Theme {
 	}
 	t.Font = font
 	t.DialogTopInset = titleBarHeight
+	t.GhostFields = true
 	if blur {
 		t.SurfaceBlur, t.SurfaceAlpha = 16, 0.5
 		if !dark {
@@ -122,14 +123,6 @@ func hoverFill(t *kit.Theme) fairy.Color {
 // Input and Border tokens are already translucent.
 func opacity(c fairy.Color, a float32) fairy.Color {
 	return c.Alpha(c.A * a)
-}
-
-// inputFill is the fill of a shadcn/ui Input: dark:bg-input/30 over a transparent light field.
-func inputFill(t *kit.Theme) fairy.Color {
-	if t.Dark {
-		return opacity(t.Input, 0.3)
-	}
-	return fairy.Transparent
 }
 
 func accentHover(t *kit.Theme) fairy.Color {

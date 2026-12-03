@@ -244,7 +244,7 @@ func (s *Shell) bisectStatusCard(fields map[string]any, snapshot *tools.BisectSn
 			children = append(children, outOfSyncNote())
 		}
 		children = append(children, fairy.Row(
-			kit.Button(T(prefix+"undo"), undo, kit.Outline,
+			kit.Button(T(prefix+"undo"), undo, kit.Ghost,
 				kit.Disabled(answerDisabled || snapshot.UndoStackDepth == 0)),
 			kit.Button(T(prefix+"still_broken"), func() { respond(false) }, kit.Destructive,
 				kit.Disabled(answerDisabled)),
@@ -279,7 +279,7 @@ func (s *Shell) bisectStatusCard(fields map[string]any, snapshot *tools.BisectSn
 			children = append(children, outOfSyncNote())
 		}
 		children = append(children, fairy.Row(
-			kit.Button(T(prefix+"keep_disabled"), func() { finalize([]string{bad}) }, kit.Outline,
+			kit.Button(T(prefix+"keep_disabled"), func() { finalize([]string{bad}) }, kit.Ghost,
 				kit.Disabled(busy)),
 			kit.Button(T(prefix+"re_enable_all"), func() { finalize(nil) }, kit.Disabled(busy)),
 		).Gap(8).Wrap())
@@ -397,7 +397,7 @@ func (s *Shell) urlDownloadDialog(cx *fairy.Cx) {
 			kit.Field(T(prefix+"target_label"), kit.TextField(target, nil)),
 		).Gap(16),
 		Actions: []*fairy.El{
-			kit.Button(T("g.cancel"), close, kit.Outline, kit.Disabled(d.busy)),
+			kit.Button(T("g.cancel"), close, kit.Ghost, kit.Disabled(d.busy)),
 			kit.Button(T("g.download"), func() { s.submitURLDownload(d) }, kit.Loading(d.busy),
 				kit.Disabled(d.groupPath == "" || invalid)),
 		},

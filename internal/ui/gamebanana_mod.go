@@ -148,7 +148,7 @@ func (s *Shell) gbModHeader(data *gbModOverview) *fairy.El {
 	case signedIn:
 		tooltip = T("page.gamebanana.like_unavailable")
 	}
-	variant := kit.Outline
+	variant := kit.Ghost
 	if liked {
 		variant = kit.Default
 	}
@@ -326,7 +326,7 @@ func (s *Shell) gbComments() *fairy.El {
 		}
 		if last := len(g.posts) - 1; last >= 0 && !g.posts[last].Metadata.IsComplete {
 			section.Child(fairy.Row(kit.Button(T("page.gamebanana.load_more_comments"), s.gbLoadMorePosts,
-				kit.Outline, kit.Loading(g.postsLoading), kit.Disabled(g.postsLoading))).Justify(fairy.JustifyCenter))
+				kit.Ghost, kit.Loading(g.postsLoading), kit.Disabled(g.postsLoading))).Justify(fairy.JustifyCenter))
 		}
 	}
 	return section.Color(t.Foreground)

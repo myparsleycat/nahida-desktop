@@ -313,7 +313,7 @@ func (v *ModelViewer) toggleControls(
 	panel := fairy.Col().Gap(12).Pad(pad)
 	if v.gameLinked {
 		panel.Child(fairy.Row(
-			kit.Button(T("page.tools.model_viewer.menu.apply_to_game"), v.applyTogglesToGame, kit.Outline, kit.Small,
+			kit.Button(T("page.tools.model_viewer.menu.apply_to_game"), v.applyTogglesToGame, kit.Ghost, kit.Small,
 				kit.Icon(lucide.Gamepad2), kit.Disabled(v.applyingToGame), kit.Loading(v.applyingToGame)),
 		).Justify(fairy.JustifyEnd))
 	}
@@ -419,7 +419,7 @@ func (v *ModelViewer) listControl(t kit.Theme, variable modelviewer.ModelViewerV
 					change.ToValue,
 				)
 			}
-			item.Trailing = kit.IconButton(lucide.Check, func() { v.applyResolution(first) }, kit.Ghost, kit.Small,
+			item.Trailing = kit.IconButton(lucide.Check, func() { v.applyResolution(first) }, kit.Small,
 				kit.Tooltip(actionHint)).Label(T("page.tools.model_viewer.ineffective_apply")).
 				OnHover(func(in bool) bool {
 					if in {

@@ -155,7 +155,7 @@ func (lt *liquidTool) lookSection() *fairy.El {
 
 		if nozzle == liquidemitter.NozzleYogurt {
 			return body.Child(
-				kit.Button(T(liquidPrefix+"look.reset"), func() { update(resetLiquidLook) }, kit.Outline, kit.Small, kit.Disabled(locked)).
+				kit.Button(T(liquidPrefix+"look.reset"), func() { update(resetLiquidLook) }, kit.Ghost, kit.Small, kit.Disabled(locked)).
 					WFull(),
 			)
 		}
@@ -187,7 +187,7 @@ func (lt *liquidTool) lookSection() *fairy.El {
 				}), liquidHint(T(liquidPrefix+"look.material.roughness_hint"))).Gap(4),
 			kit.Button(T(liquidPrefix+"look.reset"), func() {
 				update(resetLiquidLook)
-			}, kit.Outline, kit.Small, kit.Disabled(locked || runtimeLook)).WFull(),
+			}, kit.Ghost, kit.Small, kit.Disabled(locked || runtimeLook)).WFull(),
 		)
 	})
 }

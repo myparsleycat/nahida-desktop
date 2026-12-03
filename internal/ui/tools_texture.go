@@ -168,7 +168,7 @@ func (s *Shell) textureWorkspaceView(cx *fairy.Cx, w *textureWorkspace, key stri
 
 	view := fairy.Col().Gap(16).Grow(1).MinH(0).WFull()
 	toolbar := fairy.Row().Gap(8).Wrap().RowGap(8).Align(fairy.Center)
-	toolbar.Child(kit.Button(T(prefix+"refresh"), func() { s.loadTextures(w, w.base) }, kit.Outline,
+	toolbar.Child(kit.Button(T(prefix+"refresh"), func() { s.loadTextures(w, w.base) }, kit.Ghost,
 		kit.Icon(lucide.RefreshCw), kit.Loading(w.listing), kit.Disabled(busy)))
 	if len(w.textures) > 0 {
 		toolbar.Child(
@@ -336,7 +336,7 @@ func (s *Shell) textureProcessDialog(cx *fairy.Cx, w *textureWorkspace, key stri
 	if !d.bulk && len(d.items) > 1 {
 		chips := fairy.Row().Gap(4).Wrap().RowGap(4)
 		for _, item := range d.items {
-			variant := kit.Outline
+			variant := kit.Ghost
 			if item.FilePath == d.active {
 				variant = kit.Default
 			}
@@ -447,7 +447,7 @@ func (s *Shell) textureProcessDialog(cx *fairy.Cx, w *textureWorkspace, key stri
 		Body:        body,
 		Width:       600,
 		Actions: []*fairy.El{
-			kit.Button(T("g.cancel"), cancelAction, kit.Outline,
+			kit.Button(T("g.cancel"), cancelAction, kit.Ghost,
 				kit.Disabled(d.running && (d.cancel == nil || d.cancelling))),
 			kit.Button(label, func() { s.processTextures(w, d) }, kit.Icon(lucide.Image), kit.Loading(d.running),
 				kit.Disabled(len(d.items) == 0 || d.running || !canProcess)),

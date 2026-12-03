@@ -76,7 +76,7 @@ func (s *Shell) videoTextureDialog(cx *fairy.Cx) {
 		closeLabel, closeAction = T(videoTexturePrefix+"stop"), vt.stop
 	}
 	closeDisabled := vt.busy != "" && (vt.busy != "apply" || vt.cancel == nil || vt.cancelling)
-	actions := []*fairy.El{kit.Button(closeLabel, closeAction, kit.Outline, kit.Disabled(closeDisabled))}
+	actions := []*fairy.El{kit.Button(closeLabel, closeAction, kit.Ghost, kit.Disabled(closeDisabled))}
 	switch {
 	case vt.loadErr != nil:
 		switch {
@@ -84,13 +84,13 @@ func (s *Shell) videoTextureDialog(cx *fairy.Cx) {
 			actions = append(actions, kit.Button(T(videoTexturePrefix+"enable_and_analyze"), vt.enableSource,
 				kit.Icon(lucide.Play), kit.Loading(vt.busy == "enable"), kit.Disabled(vt.busy != "")))
 		case !loadNotice || loadCode == videotexture.ErrorUnsupportedINI || loadCode == videotexture.ErrorSourceCompressed:
-			actions = append(actions, kit.Button(T(videoTexturePrefix+"retry"), vt.retry, kit.Outline,
+			actions = append(actions, kit.Button(T(videoTexturePrefix+"retry"), vt.retry, kit.Ghost,
 				kit.Icon(lucide.RefreshCw), kit.Disabled(vt.busy != "")))
 		}
 	case a != nil && a.Generated != nil:
 		outdated := a.Generated.Outdated && a.Generated.Restorable
 		actions = append(actions, kit.Button(T(videoTexturePrefix+"generated.restore"), func() { vt.ask = "restore" },
-			kit.Outline, kit.Icon(lucide.RotateCcw), kit.Loading(vt.busy == "restore"),
+			kit.Ghost, kit.Icon(lucide.RotateCcw), kit.Loading(vt.busy == "restore"),
 			kit.Disabled(vt.busy != "" || !a.Generated.Restorable)))
 		if outdated {
 			actions = append(actions, kit.Button(T(videoTexturePrefix+"generated.reconvert"),
@@ -121,7 +121,7 @@ func (s *Shell) videoTextureDialog(cx *fairy.Cx) {
 			Title:       T(question + "_title"),
 			Description: T(question + "_description"),
 			Actions: []*fairy.El{
-				kit.Button(T("g.cancel"), dismiss, kit.Outline),
+				kit.Button(T("g.cancel"), dismiss, kit.Ghost),
 				kit.Button(T(question+"_confirm"), func() { vt.restore(reconvert) }, kit.Destructive),
 			},
 			OnClose: dismiss,
@@ -154,7 +154,7 @@ func (vt *videoTextureTool) encoderBlock(status tools.VideoTextureEncoderStatus)
 		}
 		return block.Child(fairy.Row(
 			fairy.Text(label).FontSize(13).Wrap().Grow(1),
-			kit.Button(T("g.cancel"), vt.stop, kit.Outline, kit.Disabled(vt.cancelling)),
+			kit.Button(T("g.cancel"), vt.stop, kit.Ghost, kit.Disabled(vt.cancelling)),
 		).Gap(8).Align(fairy.Center), bar)
 	}
 	if status.Installed {
@@ -169,7 +169,7 @@ func (vt *videoTextureTool) encoderBlock(status tools.VideoTextureEncoderStatus)
 			FontSize(13).
 			Wrap().
 			Grow(1),
-		kit.Button(action, vt.installEncoder, kit.Outline, kit.Icon(lucide.Download), kit.Disabled(vt.busy != "")),
+		kit.Button(action, vt.installEncoder, kit.Ghost, kit.Icon(lucide.Download), kit.Disabled(vt.busy != "")),
 	).Gap(8).Align(fairy.Center),
 		fairy.Text(T(videoTexturePrefix+"encoder.source")).FontSize(12).Color(t.MutedForeground).Wrap())
 }

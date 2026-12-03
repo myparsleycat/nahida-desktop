@@ -379,7 +379,7 @@ func (s *Shell) gameRenameDialog(cx *fairy.Cx) {
 		Title: T(gameRenameLocale + "title"),
 		Body:  body,
 		Actions: []*fairy.El{
-			kit.Button(T("g.cancel"), close, kit.Outline, kit.Disabled(d.busy)),
+			kit.Button(T("g.cancel"), close, kit.Ghost, kit.Disabled(d.busy)),
 			kit.Button(T("g.save"), submit, kit.Loading(d.busy)),
 		},
 		OnClose: close,
@@ -434,7 +434,7 @@ func (s *Shell) gameDialog(cx *fairy.Cx) {
 	} else if editing != nil {
 		body.Child(kit.Button(T(gameRenameLocale+"title"), func() {
 			m.gameRename = &gameRenameDraft{gameID: editing.ID, name: editing.Game}
-		}, kit.Outline, kit.Icon(lucide.Pencil), kit.Disabled(d.busy)).AlignSelf(fairy.Start))
+		}, kit.Ghost, kit.Icon(lucide.Pencil), kit.Disabled(d.busy)).AlignSelf(fairy.Start))
 	}
 
 	body.Child(s.gameImporterField(d, editing))
@@ -470,7 +470,7 @@ func (s *Shell) gameDialog(cx *fairy.Cx) {
 		}
 		row := fairy.Row(
 			pathField,
-			kit.IconButton(lucide.FolderOpen, pick, kit.Outline, kit.Tooltip(T("g.browse")),
+			kit.IconButton(lucide.FolderOpen, pick, kit.Tooltip(T("g.browse")),
 				kit.Disabled(nte && d.resolving)).Label(T("g.browse")),
 		).Gap(8)
 		field := modDialogField(label, row)
@@ -517,7 +517,7 @@ func (s *Shell) gameDialog(cx *fairy.Cx) {
 		body.Child(s.gameOrderField(*editing))
 		body.Child(
 			fairy.Row(kit.Button(T("page.mod.dialog.delete-game.title"), func() { s.confirmDeleteGame(*editing) },
-				kit.Outline, kit.Icon(lucide.Trash), kit.Disabled(d.busy))).Justify(fairy.JustifyEnd),
+				kit.Ghost, kit.Icon(lucide.Trash), kit.Disabled(d.busy))).Justify(fairy.JustifyEnd),
 		)
 	}
 
@@ -535,7 +535,7 @@ func (s *Shell) gameDialog(cx *fairy.Cx) {
 		Body:  body,
 		Width: 384,
 		Actions: []*fairy.El{
-			kit.Button(T("g.cancel"), close, kit.Outline, kit.Disabled(d.busy)),
+			kit.Button(T("g.cancel"), close, kit.Ghost, kit.Disabled(d.busy)),
 			kit.Button(submit, func() { s.submitGame(d) }, kit.Loading(d.busy || d.resolving), kit.Disabled(invalid)),
 		},
 		OnClose: close,
@@ -585,7 +585,7 @@ func (s *Shell) gameImporterField(d *gameDraft, editing *mod.GameConfig) *fairy.
 			kit.Button(T("page.mod.dialog.add-game.open_xxmi_settings"), func() {
 				s.mods.gameDraft = nil
 				s.navigate(RouteXXMI)
-			}, kit.Outline).AlignSelf(fairy.Start),
+			}, kit.Ghost).AlignSelf(fairy.Start),
 		).Gap(12).PadXY(10, 8).Radius(t.RadiusLg()).Border(1, t.Border).Fill(t.Card))
 	}
 	return field
@@ -600,8 +600,8 @@ func (s *Shell) nteCustomFolderField(d *gameDraft) *fairy.El {
 		fairy.Row(
 			kit.TextField(d.customPath, nil).Label(label).Grow(1).MinW(0).
 				FocusVisibleBorder(t.Input).FocusRing(0, fairy.Transparent),
-			kit.IconButton(lucide.FolderOpen, pick, kit.Outline, kit.Tooltip(T("g.browse"))).Label(T("g.browse")),
-			kit.IconButton(lucide.X, func() { d.customPath = "" }, kit.Outline, kit.Tooltip(T("g.clear")),
+			kit.IconButton(lucide.FolderOpen, pick, kit.Tooltip(T("g.browse"))).Label(T("g.browse")),
+			kit.IconButton(lucide.X, func() { d.customPath = "" }, kit.Tooltip(T("g.clear")),
 				kit.Disabled(d.customPath == "")).Label(T("g.clear")),
 		).Gap(8),
 		fairy.Text(T("page.mod.dialog.add-game.nte_custom_mod_folder_description")).
@@ -677,9 +677,9 @@ func (s *Shell) gameOrderField(game mod.GameConfig) *fairy.El {
 		fairy.Row(
 			fairy.Text(T("page.mod.dialog.edit-game.order_value", "current", index+1, "total", len(games))).
 				FontSize(14).LineHeight(20).Color(t.MutedForeground).Grow(1),
-			kit.IconButton(lucide.ArrowUp, func() { move(-1) }, kit.Outline, kit.Tooltip(T("g.move_up")),
+			kit.IconButton(lucide.ArrowUp, func() { move(-1) }, kit.Tooltip(T("g.move_up")),
 				kit.Disabled(index <= 0)).Label(T("g.move_up")),
-			kit.IconButton(lucide.ArrowDown, func() { move(1) }, kit.Outline, kit.Tooltip(T("g.move_down")),
+			kit.IconButton(lucide.ArrowDown, func() { move(1) }, kit.Tooltip(T("g.move_down")),
 				kit.Disabled(index < 0 || index >= len(games)-1)).Label(T("g.move_down")),
 		).Gap(8).Align(fairy.Center).PadXY(12, 8).Radius(t.RadiusLg()).Fill(t.Muted.Alpha(0.5)),
 		fairy.Text(T("page.mod.dialog.edit-game.order_description")).
@@ -912,11 +912,11 @@ func (s *Shell) nteLaunchDialog(cx *fairy.Cx) {
 		Body: modDialogField(label, fairy.Row(
 			kit.TextField(d.path, nil).Label(label).Grow(1).MinW(0).AutoFocus().
 				FocusVisibleBorder(kit.T().Input).FocusRing(0, fairy.Transparent),
-			kit.IconButton(lucide.FolderOpen, pick, kit.Outline, kit.Tooltip(T("g.browse"))).Label(T("g.browse")),
+			kit.IconButton(lucide.FolderOpen, pick, kit.Tooltip(T("g.browse"))).Label(T("g.browse")),
 		).Gap(8)),
 		Width: 384,
 		Actions: []*fairy.El{
-			kit.Button(T("g.cancel"), close, kit.Outline, kit.Disabled(d.busy)),
+			kit.Button(T("g.cancel"), close, kit.Ghost, kit.Disabled(d.busy)),
 			kit.Button(T("page.mod.dialog.nte-launch.launch"), launch, kit.Loading(d.busy),
 				kit.Disabled(strings.TrimSpace(d.path) == "")),
 		},

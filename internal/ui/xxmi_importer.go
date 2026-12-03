@@ -275,7 +275,7 @@ func (s *Shell) importerSettingsPage(key string) *fairy.El {
 		kit.Button(
 			T(prefix+"launch"),
 			func() { s.startImporter(key) },
-			kit.Outline,
+			kit.Ghost,
 			kit.Icon(lucide.Play),
 			kit.Disabled(
 				dirty || needsInstall || p.saving,
@@ -516,7 +516,7 @@ func (s *Shell) importerGeneralTab(ic *importerContext) []*fairy.El {
 					p.detected = &found
 				}
 			})
-		}, kit.Outline, kit.Icon(xxmiScanSearch), kit.Loading(x.busy["detect-game:"+key])))
+		}, kit.Ghost, kit.Icon(xxmiScanSearch), kit.Loading(x.busy["detect-game:"+key])))
 	general := []*fairy.El{
 		s.importerIconField(key),
 		toggleRow(T(prefix+"enabled"), "", c.Enabled,
@@ -652,7 +652,7 @@ func (s *Shell) importerGeneralTab(ic *importerContext) []*fairy.El {
 		func(on bool) { ic.set(func(c *xxmi.ImporterConfig) { c.ReShade.Enabled = on }) },
 		reshadeUnsupported && !c.ReShade.Enabled,
 		settingRow("", T(prefix+"reshade.managePageDescription"), kit.Button(T(prefix+"reshade.managePage"),
-			func() { s.openXXMIPage(xxmiReShadePage) }, kit.Outline, kit.Small)).Pad(0)))
+			func() { s.openXXMIPage(xxmiReShadePage) }, kit.Ghost, kit.Small)).Pad(0)))
 
 	injection := c.InjectionMethod
 	if injection == "" {
@@ -726,7 +726,7 @@ func (s *Shell) importerIconField(key string) *fairy.El {
 			apply("reset-icon:"+key, func(ctx context.Context) (xxmi.ImporterIconChange, error) {
 				return s.deps.XXMI.ResetImporterIcon(ctx, key)
 			})
-		}, kit.Outline, kit.Small, kit.Icon(lucide.RotateCcw), kit.Loading(x.busy["reset-icon:"+key])))
+		}, kit.Ghost, kit.Small, kit.Icon(lucide.RotateCcw), kit.Loading(x.busy["reset-icon:"+key])))
 	}
 	actions.Child(kit.Button(T(prefix+"importerIconChange"), func() {
 		s.pickFile(platform.OpenDialogOptions{
@@ -740,7 +740,7 @@ func (s *Shell) importerIconField(key string) *fairy.El {
 				return s.deps.XXMI.SetImporterIcon(ctx, key, paths[0])
 			})
 		})
-	}, kit.Outline, kit.Small, kit.Icon(lucide.ImageUp), kit.Loading(x.busy["set-icon:"+key])))
+	}, kit.Ghost, kit.Small, kit.Icon(lucide.ImageUp), kit.Loading(x.busy["set-icon:"+key])))
 	return fairy.Row(fairy.Row(s.importerIcon(key, 40), text).Gap(12).Grow(1).MinW(0).Align(fairy.Center), actions).
 		Gap(24).Align(fairy.Center).PadXY(0, 12)
 }
@@ -788,7 +788,7 @@ func (s *Shell) modFolderField(ic *importerContext) *fairy.El {
 				platform.OpenDialogOptions{Title: label, DefaultPath: value, Properties: []string{"openDirectory"}},
 				func(paths []string) { p.modFolderTarget = &paths[0] },
 			)
-		}, kit.Outline, kit.Disabled(disabledReason != ""), kit.Tooltip(change)).Label(T(prefix+"modFolderChange")),
+		}, kit.Ghost, kit.Disabled(disabledReason != ""), kit.Tooltip(change)).Label(T(prefix+"modFolderChange")),
 	).Gap(8).Align(fairy.Center)
 	if linked {
 		unlink := T(prefix + "modFolderUnlink")
@@ -798,7 +798,7 @@ func (s *Shell) modFolderField(ic *importerContext) *fairy.El {
 		row.Child(kit.IconButton(lucide.Unlink, func() {
 			empty := ""
 			p.modFolderTarget = &empty
-		}, kit.Outline, kit.Disabled(disabledReason != ""), kit.Tooltip(unlink)).Label(T(prefix + "modFolderUnlink")))
+		}, kit.Ghost, kit.Disabled(disabledReason != ""), kit.Tooltip(unlink)).Label(T(prefix + "modFolderUnlink")))
 	}
 	field := fairy.Col(fairy.Col(title, fairy.Text(description).FontSize(12).LineHeight(16).
 		Color(t.MutedForeground).Wrap()).Gap(2), row).
@@ -961,7 +961,7 @@ func (s *Shell) importerPackageTab(ic *importerContext) []*fairy.El {
 			rows = append(rows, xxmiAlert(lucide.TriangleAlert, false, "", T(prefix+"customDllInactive"),
 				kit.Button(T(prefix+"customDllEnableUnsafe"), func() {
 					ic.set(func(c *xxmi.ImporterConfig) { c.Migoto.UnsafeMode = true })
-				}, kit.Outline, kit.Small)))
+				}, kit.Ghost, kit.Small)))
 		}
 		if ic.custom {
 			// Restoring saves the config on the backend, so a stale draft would turn unsafe mode back on.
@@ -986,7 +986,7 @@ func (s *Shell) importerPackageTab(ic *importerContext) []*fairy.El {
 							s.toasts.Show(kit.ToastWarning, warning, "")
 						}
 					}, nil)
-				}, kit.Outline, kit.Small, kit.Disabled(p.dirty(ic.saved)), kit.Tooltip(tip),
+				}, kit.Ghost, kit.Small, kit.Disabled(p.dirty(ic.saved)), kit.Tooltip(tip),
 					kit.Loading(s.xxmi.busy["restore-dll:"+key]))))
 		}
 		if choosesVersion {
@@ -1395,7 +1395,7 @@ func (s *Shell) importerD3DXTab(ic *importerContext) []*fairy.El {
 			fairy.Col(fairy.Text(T(prefix+"loadFailed")).FontSize(14).LineHeight(20).Color(t.Destructive),
 				fairy.Text(failure.Error()).FontSize(12).LineHeight(16).Color(t.MutedForeground).Wrap()).
 				Gap(2).Grow(1).MinW(0),
-			kit.Button(T("page.setting.xxmi.dllVersionRetry"), retry, kit.Outline, kit.Small,
+			kit.Button(T("page.setting.xxmi.dllVersionRetry"), retry, kit.Ghost, kit.Small,
 				kit.Loading(options.loading)),
 		).Gap(16).Align(fairy.Center).PadXY(4, 0)}
 	case !options.loaded:
@@ -1553,7 +1553,7 @@ func (s *Shell) importerToolsTab(ic *importerContext) []*fairy.El {
 			c.IniOptimizer.ResetCache,
 			func(on bool) { ic.set(func(c *xxmi.ImporterConfig) { c.IniOptimizer.ResetCache = on }) }, false),
 		fairy.Row(
-			kit.Button(T(prefix+"previewOptimization"), func() { optimize(true) }, kit.Outline,
+			kit.Button(T(prefix+"previewOptimization"), func() { optimize(true) }, kit.Ghost,
 				kit.Disabled(busy), kit.Loading(previewing)),
 			kit.Button(T(prefix+"applyOptimization"), func() { optimize(false) },
 				kit.Disabled(busy || p.optimization == nil || len(p.optimization.Changes) == 0), kit.Loading(applying)),
@@ -1593,7 +1593,7 @@ func (s *Shell) importerToolsTab(ic *importerContext) []*fairy.El {
 					s.toasts.Show(kit.ToastWarning, warning, "")
 				}
 			}, nil)
-		}, kit.Outline, kit.Tooltip(T(prefix+"repairRuntimeDescription")), kit.Loading(x.busy["repair-runtime:"+key])),
+		}, kit.Ghost, kit.Tooltip(T(prefix+"repairRuntimeDescription")), kit.Loading(x.busy["repair-runtime:"+key])),
 		kit.Button(T(prefix+"repairPackage"), func() {
 			s.xxmiAction("repair-package:"+key, func(ctx context.Context) error {
 				return s.deps.XXMI.RepairImporterPackage(ctx, key)
@@ -1603,18 +1603,18 @@ func (s *Shell) importerToolsTab(ic *importerContext) []*fairy.El {
 				s.invalidateImporterFiles(key)
 				s.toasts.Show(kit.ToastSuccess, T(prefix+"packageRepaired"), "")
 			}, importerFolderMessage)
-		}, kit.Outline, kit.Disabled(dirty), kit.Tooltip(repairPackageTip), kit.Loading(x.busy["repair-package:"+key])),
+		}, kit.Ghost, kit.Disabled(dirty), kit.Tooltip(repairPackageTip), kit.Loading(x.busy["repair-package:"+key])),
 		kit.Button(T(prefix+"openImporterFolder"), func() {
 			s.xxmiAction("open-folder:"+key, func(ctx context.Context) error {
 				return s.deps.XXMI.OpenImporterFolder(ctx, key)
 			}, nil, nil)
-		}, kit.Outline),
+		}, kit.Ghost),
 		kit.Button(T(prefix+"createShortcut"), func() {
 			s.xxmiAction("shortcut:"+key, func(ctx context.Context) error {
 				_, err := s.deps.XXMI.CreateShortcut(ctx, key)
 				return err
 			}, func() { s.toasts.Show(kit.ToastSuccess, T(prefix+"shortcutCreated"), "") }, nil)
-		}, kit.Outline, kit.Tooltip(T(prefix+"createShortcutDescription")), kit.Loading(x.busy["shortcut:"+key])),
+		}, kit.Ghost, kit.Tooltip(T(prefix+"createShortcutDescription")), kit.Loading(x.busy["shortcut:"+key])),
 	).Wrap().Gap(8).RowGap(8).PadXY(0, 12)
 	return []*fairy.El{
 		settingsGroup(T(prefix+"iniOptimizer"), optimizer...),
@@ -1669,7 +1669,7 @@ func (s *Shell) importerDialogs(cx *fairy.Cx) {
 				p.packageDialog, p.allowUnsigned = "", false
 			}
 		}
-		actions = append(actions, kit.Button(T("g.cancel"), dismiss, kit.Outline, kit.Disabled(p.saving)))
+		actions = append(actions, kit.Button(T("g.cancel"), dismiss, kit.Ghost, kit.Disabled(p.saving)))
 		if release != nil {
 			installed := ic.isInstalledPackage(release.Version)
 			if !installed {
@@ -1735,7 +1735,7 @@ func (s *Shell) importerDialogs(cx *fairy.Cx) {
 			Title:       T(prefix + "customDllEnableUnsafeTitle"),
 			Description: T(prefix + "customDllEnableUnsafeDescription"),
 			Actions: []*fairy.El{
-				kit.Button(T("g.cancel"), func() { p.pendingDLL = nil }, kit.Outline),
+				kit.Button(T("g.cancel"), func() { p.pendingDLL = nil }, kit.Ghost),
 				kit.Button(T(prefix+"customDllEnableUnsafeConfirm"), func() {
 					ic.set(func(c *xxmi.ImporterConfig) { c.CustomDLL, c.Migoto.UnsafeMode = dll.ID, true })
 					p.pendingDLL = nil
@@ -1779,7 +1779,7 @@ func (s *Shell) importerDialogs(cx *fairy.Cx) {
 		kit.ShowDialog(cx, kit.DialogProps{
 			Title: title, Description: description, Body: body,
 			Actions: []*fairy.El{
-				kit.Button(T("g.cancel"), dismiss, kit.Outline, kit.Disabled(busy)),
+				kit.Button(T("g.cancel"), dismiss, kit.Ghost, kit.Disabled(busy)),
 				kit.Button(confirm, func() { s.applyModFolder(key, value) }, kit.Loading(busy)),
 			},
 			OnClose: dismiss,

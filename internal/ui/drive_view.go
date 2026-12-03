@@ -64,7 +64,7 @@ func (s *Shell) driveError(v *driveView) *fairy.El {
 	return fairy.Col(
 		fairy.Icon(lucide.ServerCrash).Size(48, 48).Color(t.MutedForeground),
 		fairy.Text(v.loadErr.Error()).Color(t.MutedForeground).TextAlign(fairy.TextCenter).MaxW(480),
-		kit.Button(T("page.drive.import.retry"), func() { s.loadDriveFolder(v) }, kit.Outline,
+		kit.Button(T("page.drive.import.retry"), func() { s.loadDriveFolder(v) }, kit.Ghost,
 			kit.Icon(lucide.RefreshCw)),
 	).WFull().HFull().Center().Gap(12).Pad(24)
 }
@@ -76,7 +76,7 @@ func (s *Shell) driveBreadcrumb(v *driveView) *fairy.El {
 	row := fairy.Row().Grow(1).MinW(0).Gap(4).Align(fairy.Center)
 	if len(crumbs) > 1 {
 		back := T("page.drive.import.parent_folder")
-		row.Child(kit.IconButton(lucide.ChevronLeft, func() { s.driveBack(v, crumbs) }, kit.Ghost,
+		row.Child(kit.IconButton(lucide.ChevronLeft, func() { s.driveBack(v, crumbs) },
 			kit.Tooltip(back)).Label(back))
 	}
 	menu := make([]kit.MenuItem, 0, len(crumbs))
@@ -107,19 +107,8 @@ func (s *Shell) driveHeadButtons(v *driveView) *fairy.El {
 	if canSubdirs && d.includeSubdirs {
 		placeholder = T("page.drive.head_buttons.search_in_subdirs_placeholder")
 	}
-	search := fairy.Row(
-		fairy.Icon(lucide.Search).Size(16, 16).Color(t.MutedForeground).Shrink(0),
-		fairy.Input(v.search, func(text string) { s.setDriveSearch(v, text) }).
-			Key(driveSearchKey).
-			FontSize(14).
-			LineHeight(20).
-			Placeholder(placeholder).
-			PlaceholderColor(t.MutedForeground).
-			Label(placeholder).
-			Grow(1).
-			MinW(0),
-	).W(200).H(36).PadEdges(0, 10, 0, 8).Gap(4).Align(fairy.Center).Radius(t.RadiusMd()).
-		Border(1, t.Border)
+	search := kit.TextField(v.search, func(text string) { s.setDriveSearch(v, text) }, kit.Icon(lucide.Search),
+		kit.InputKey(driveSearchKey), kit.Placeholder(placeholder), kit.Label(placeholder), kit.Large).W(200)
 	row := fairy.Row(search).Shrink(0).Gap(4).Align(fairy.Center)
 	if canSubdirs {
 		label := T("page.drive.head_buttons.search_include_subdirs")
@@ -136,16 +125,16 @@ func (s *Shell) driveHeadButtons(v *driveView) *fairy.El {
 	}
 
 	importLabel := T("page.drive.head_buttons.import")
-	row.Child(kit.IconButton(lucide.Link, func() { s.openDriveImport(v, "") }, kit.Ghost,
+	row.Child(kit.IconButton(lucide.Link, func() { s.openDriveImport(v, "") },
 		kit.Tooltip(importLabel)).Label(importLabel).MarginEdges(0, 0, 0, 4))
 	layoutIcon := lucide.LayoutGrid
 	if d.grid {
 		layoutIcon = lucide.List
 	}
-	row.Child(kit.IconButton(layoutIcon, func() { d.grid = !d.grid }, kit.Ghost))
+	row.Child(kit.IconButton(layoutIcon, func() { d.grid = !d.grid }))
 
 	download := T("page.drive.head_buttons.dropdown_menu.download")
-	row.Child(kit.DropdownMenu("drive.download", kit.IconButton(lucide.Download, nil, kit.Ghost).Label(download),
+	row.Child(kit.DropdownMenu("drive.download", kit.IconButton(lucide.Download, nil).Label(download),
 		[]kit.MenuItem{{Label: download, Icon: lucide.Download, OnClick: func() {
 			s.downloadDriveItems(v.selectedItems(s.driveDisplay(v)))
 		}}}))
@@ -309,7 +298,7 @@ func (s *Shell) driveItems(cx *fairy.Cx, v *driveView, items []driveItem, more b
 	loadMore := func() *fairy.El {
 		return fairy.Row(kit.Button(T("page.drive.head_buttons.search_load_more"), func() {
 			s.fetchDriveResults(v, s.driveFolder(v), v.searchApplied, v.resultsCursor)
-		}, kit.Outline, kit.Loading(v.resultsBusy), kit.Disabled(v.resultsBusy))).WFull().Justify(fairy.JustifyCenter).
+		}, kit.Ghost, kit.Loading(v.resultsBusy), kit.Disabled(v.resultsBusy))).WFull().Justify(fairy.JustifyCenter).
 			Pad(12)
 	}
 	build := func(i int) *fairy.El {
@@ -641,7 +630,7 @@ func (s *Shell) showDriveRename(cx *fairy.Cx, r *driveRename) {
 	kit.ShowDialog(cx, kit.DialogProps{
 		Title: T("page.drive.dialog.rename.title"),
 		Body: fairy.Col(body, fairy.Row(
-			kit.Button(T("g.cancel"), closeDialog, kit.Outline),
+			kit.Button(T("g.cancel"), closeDialog, kit.Ghost),
 			kit.Button(T("g.confirm"), s.submitDriveRename, kit.Disabled(r.busy || message != ""), kit.Loading(r.busy)),
 		).Gap(8).Justify(fairy.JustifyEnd)).Gap(16),
 		OnClose: closeDialog,
@@ -671,7 +660,7 @@ func (s *Shell) showDriveMkdir(cx *fairy.Cx, m *driveMkdir) {
 	kit.ShowDialog(cx, kit.DialogProps{
 		Title: T("page.drive.dialog.create_dir.title"),
 		Body: fairy.Col(body, fairy.Row(
-			kit.Button(T("g.cancel"), closeDialog, kit.Outline),
+			kit.Button(T("g.cancel"), closeDialog, kit.Ghost),
 			kit.Button(T("g.confirm"), s.submitDriveMkdir, kit.Disabled(m.busy || message != ""), kit.Loading(m.busy)),
 		).Gap(8).Justify(fairy.JustifyEnd)).Gap(16),
 		OnClose: closeDialog,
@@ -689,22 +678,11 @@ func limitRunes(text string, n int) string {
 
 // driveField frames an input as kit.TextField does, keeping the input itself addressable by its key.
 func driveField(input *fairy.El, invalid bool) *fairy.El {
-	t := kit.T()
-	border := t.Input
-	if invalid {
-		border = t.Destructive
-	}
-	return input.H(40).PadXY(10, 0).Justify(fairy.JustifyCenter).Radius(t.RadiusMd()).Fill(t.Card).Border(1, border).
-		FocusBorder(t.Accent)
+	return kit.FieldBox(input.H(40).PadXY(10, 0).Justify(fairy.JustifyCenter), kit.Invalid(invalid))
 }
 
 func driveDialogInput(input *fairy.El, height float32) *fairy.El {
-	t := kit.T()
-	if t.Dark {
-		input.Fill(t.Input.Alpha(t.Input.A * 0.3))
-	}
-	return input.H(height).FontSize(14).LineHeight(20).PadXY(10, 0).Justify(fairy.JustifyCenter).
-		Radius(t.RadiusLg()).Border(1, t.Border).FocusBorder(t.Ring)
+	return kit.FieldBox(input.H(height).LineHeight(20).PadXY(10, 0).Justify(fairy.JustifyCenter))
 }
 
 func (s *Shell) showDriveConflict(cx *fairy.Cx, c *driveConflict) {
@@ -745,7 +723,7 @@ func (s *Shell) showDriveConflict(cx *fairy.Cx, c *driveConflict) {
 		Body:     body,
 		OnEscape: answer(""),
 		Actions: []*fairy.El{
-			kit.Button(T("g.cancel"), answer(""), kit.Outline),
+			kit.Button(T("g.cancel"), answer(""), kit.Ghost),
 			kit.Button(T(prefix+"action_skip"), answer(drive.UploadConflictSkip)),
 			kit.Button(T(prefix+"action_suffix"), answer(drive.UploadConflictSuffix)),
 		},

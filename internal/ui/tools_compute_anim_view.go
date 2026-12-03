@@ -62,7 +62,7 @@ func (s *Shell) computeAnimDialog(cx *fairy.Cx) {
 		closeLabel, closeAction = T(computeAnimPrefix+"stop"), ft.stop
 	}
 	closeDisabled := ft.busy != "" && (ft.busy != "apply" || ft.cancel == nil || ft.cancelling)
-	actions := []*fairy.El{kit.Button(closeLabel, closeAction, kit.Outline, kit.Disabled(closeDisabled))}
+	actions := []*fairy.El{kit.Button(closeLabel, closeAction, kit.Ghost, kit.Disabled(closeDisabled))}
 	switch {
 	case ft.loadErr != nil:
 		switch {
@@ -70,13 +70,13 @@ func (s *Shell) computeAnimDialog(cx *fairy.Cx) {
 			actions = append(actions, kit.Button(T(computeAnimPrefix+"enable_and_analyze"), ft.enableSource,
 				kit.Icon(lucide.Play), kit.Loading(ft.busy == "enable"), kit.Disabled(ft.busy != "")))
 		case !loadNotice || loadCode == computeanim.ErrorUnsupportedINI || loadCode == computeanim.ErrorSourceCompressed:
-			actions = append(actions, kit.Button(T(computeAnimPrefix+"retry"), ft.retry, kit.Outline,
+			actions = append(actions, kit.Button(T(computeAnimPrefix+"retry"), ft.retry, kit.Ghost,
 				kit.Icon(lucide.RefreshCw), kit.Disabled(ft.busy != "")))
 		}
 	case a != nil && a.Generated != nil:
 		outdated := a.Generated.Outdated && a.Generated.Restorable
 		actions = append(actions, kit.Button(T(computeAnimPrefix+"generated.restore"), func() { ft.ask = "restore" },
-			kit.Outline, kit.Icon(lucide.RotateCcw), kit.Loading(ft.busy == "restore" && !outdated),
+			kit.Ghost, kit.Icon(lucide.RotateCcw), kit.Loading(ft.busy == "restore" && !outdated),
 			kit.Disabled(ft.busy != "" || !a.Generated.Restorable)))
 		if outdated {
 			actions = append(actions, kit.Button(T(computeAnimPrefix+"generated.reconvert"),
@@ -107,7 +107,7 @@ func (s *Shell) computeAnimDialog(cx *fairy.Cx) {
 			Title:       T(question + "_title"),
 			Description: T(question + "_description"),
 			Actions: []*fairy.El{
-				kit.Button(T("g.cancel"), dismiss, kit.Outline),
+				kit.Button(T("g.cancel"), dismiss, kit.Ghost),
 				kit.Button(T(question+"_confirm"), func() { ft.restore(reconvert) }, kit.Destructive),
 			},
 			OnClose: dismiss,

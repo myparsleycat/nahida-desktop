@@ -528,7 +528,7 @@ func (s *Shell) showDriveImport(cx *fairy.Cx, v *driveView) {
 	}
 	head := fairy.Row(
 		fairy.Text(T("page.drive.import.title")).FontSize(15).SemiBold().Grow(1).MinW(0),
-		kit.IconButton(lucide.X, closeOverlay, kit.Ghost, kit.Small, kit.Tooltip(T("g.close"))).Label(T("g.close")),
+		kit.IconButton(lucide.X, closeOverlay, kit.Small, kit.Tooltip(T("g.close"))).Label(T("g.close")),
 	).PadXY(16, 8).Align(fairy.Center).BorderEdges(0, 0, 1, 0, t.Border)
 	var body *fairy.El
 	if tree {
@@ -584,7 +584,7 @@ func (s *Shell) driveImportURL(im *driveImport, destName string) *fairy.El {
 			label(nil, T("page.drive.import.password_label")),
 			fairy.Row(
 				driveField(password, im.badPassword).H(36).Grow(1).MinW(0),
-				kit.IconButton(lucide.Check, func() { s.resolveImport(im, 0) }, kit.Outline,
+				kit.IconButton(lucide.Check, func() { s.resolveImport(im, 0) },
 					kit.Disabled(strings.TrimSpace(im.password) == "" || im.resolving), kit.Loading(im.resolving),
 					kit.Tooltip(authenticate)).Label(authenticate),
 			).Gap(6).Align(fairy.Center),
@@ -632,7 +632,7 @@ func (s *Shell) driveImportTree(im *driveImport, destName string) *fairy.El {
 			BorderEdges(0, 0, 1, 0, t.Border),
 		body,
 		fairy.Row(
-			kit.Button(T("g.previous"), im.reset, kit.Outline, kit.Icon(lucide.ArrowLeft)).Grow(1),
+			kit.Button(T("g.previous"), im.reset, kit.Ghost, kit.Icon(lucide.ArrowLeft)).Grow(1),
 			kit.Button(T("page.drive.import.action"), func() { s.startDriveImport(im) }, kit.Icon(lucide.Download),
 				kit.Disabled(len(im.selected) == 0 || im.resolving)).Grow(1),
 		).Gap(8).Pad(12).BorderEdges(1, 0, 0, 0, t.Border),

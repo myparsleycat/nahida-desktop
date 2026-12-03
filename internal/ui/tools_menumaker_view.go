@@ -128,7 +128,7 @@ func (s *Shell) menuMakerHeader() *fairy.El {
 			T(prefix+"excluded"), stats.Disabled), kit.Secondary))
 	}
 	button := func(label string, icon *svg.Vector, onClick func(), disabled bool, opts ...kit.Option) *fairy.El {
-		return kit.Button(label, onClick, append([]kit.Option{kit.Outline, kit.Small, kit.Icon(icon),
+		return kit.Button(label, onClick, append([]kit.Option{kit.Ghost, kit.Small, kit.Icon(icon),
 			kit.Disabled(disabled)}, opts...)...)
 	}
 	header.Child(
@@ -361,7 +361,7 @@ func (s *Shell) menuMakerInspector() *fairy.El {
 func (s *Shell) menuMakerPanelImageButtons() *fairy.El {
 	m := &s.tools.menuMaker
 	row := fairy.Row(kit.Button(T("page.tools.menu_maker.panel_image"), func() { s.menuMakerPickImage("panel", "") },
-		kit.Outline, kit.Small, kit.Icon(lucide.Image)).Grow(1)).Gap(8)
+		kit.Ghost, kit.Small, kit.Icon(lucide.Image)).Grow(1)).Gap(8)
 	if m.settings.PanelImageDataURL != "" {
 		row.Child(kit.IconButton(lucide.X, func() {
 			m.settings.PanelImageDataURL, m.settings.panelImage = "", nil
@@ -491,7 +491,7 @@ func (s *Shell) menuMakerEmptyState() *fairy.El {
 		}
 	case m.scan != nil:
 		root := m.scan.RootPath
-		card.Child(kit.Button(T(prefix+"include_txt"), func() { s.menuMakerScan(root, true) }, kit.Outline,
+		card.Child(kit.Button(T(prefix+"include_txt"), func() { s.menuMakerScan(root, true) }, kit.Ghost,
 			kit.Disabled(m.busy)).AlignSelf(fairy.Start).MarginEdges(12, 0, 0, 0))
 	case m.busy:
 		card.Child(kit.Spinner(16))
@@ -555,11 +555,11 @@ func (s *Shell) menuMakerSlotEditor(twoColumns bool) *fairy.El {
 			{Value: "guiOnly", Label: T(prefix + "merge_gui_only")},
 			{Value: "allKeys", Label: T(prefix + "merge_all_keys")},
 		}, func(v string) { m.mergeMode = v }, kit.Small, kit.Disabled(empty)).Label(T(prefix+"merge")),
-		menuMakerButtonGroup(true, kit.Button(T(prefix+"merge"), s.menuMakerMerge, kit.Outline, kit.Small,
+		menuMakerButtonGroup(true, kit.Button(T(prefix+"merge"), s.menuMakerMerge, kit.Ghost, kit.Small,
 			kit.Icon(lucide.Merge), kit.Disabled(len(m.selected) < 2)),
 			kit.Button(T(prefix+"skip"), func() {
 				s.menuMakerMapSelected(func(slot *menuMakerSlot) { slot.Skip = true })
-			}, kit.Outline, kit.Small, kit.Icon(lucide.Ban), kit.Disabled(none)),
+			}, kit.Ghost, kit.Small, kit.Icon(lucide.Ban), kit.Disabled(none)),
 			kit.Button(T(prefix+"reset"), func() {
 				s.menuMakerMapSelected(func(slot *menuMakerSlot) {
 					slot.Skip = false
@@ -569,12 +569,12 @@ func (s *Shell) menuMakerSlotEditor(twoColumns bool) *fairy.El {
 						Color: menuMakerDefaultColor,
 					}, nil
 				})
-			}, kit.Outline, kit.Small, kit.Icon(lucide.RotateCcw), kit.Disabled(none)),
+			}, kit.Ghost, kit.Small, kit.Icon(lucide.RotateCcw), kit.Disabled(none)),
 			kit.Button(T(prefix+"auto_icon"), func() {
 				s.menuMakerMapSelected(func(slot *menuMakerSlot) {
 					slot.Icon, slot.image = suggestMenuMakerIcon(slot.MenuMakerSlot), nil
 				})
-			}, kit.Outline, kit.Small, kit.Icon(lucide.WandSparkles), kit.Disabled(none))),
+			}, kit.Ghost, kit.Small, kit.Icon(lucide.WandSparkles), kit.Disabled(none))),
 	).Wrap().Gap(8).RowGap(8).Align(fairy.Center)
 
 	body := fairy.Col(toolbar).Gap(12).Pad(12)
@@ -646,7 +646,7 @@ func (s *Shell) menuMakerSlotCard(index, columns int, slot menuMakerSlot) *fairy
 		s.menuMakerUpdateSlot(id, func(slot *menuMakerSlot) { slot.MenuMakerSlot = next })
 	}, kit.Small).Key("menu-maker.slot-key."+id).Font(monoFont).Label(slot.Key).
 		H(24).PadXY(4, 0).FontSize(10).LineHeight(15).TextAlign(fairy.TextCenter).Grow(1).MinW(0).OnDrag(blockDrag)
-	upload := kit.IconButton(lucide.Upload, func() { s.menuMakerPickImage("slot", id) }, kit.Ghost, kit.XS,
+	upload := kit.IconButton(lucide.Upload, func() { s.menuMakerPickImage("slot", id) }, kit.XS,
 		kit.Tooltip(T(prefix+"upload_icon"))).Label(T(prefix + "upload_icon")).OnDrag(blockDrag)
 
 	row := fairy.Col(

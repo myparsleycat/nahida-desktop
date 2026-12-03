@@ -37,7 +37,7 @@ func (s *Shell) bodyShapeDialog(cx *fairy.Cx) {
 	}
 	header := fairy.Row(
 		fairy.Text(title).SemiBold().FontSize(16).LineHeight(24).Grow(1).MinW(0).Ellipsis(),
-		kit.IconButton(lucide.X, s.closeBodyShapeDialog, kit.Ghost, kit.Small).Label(T("g.close")),
+		kit.IconButton(lucide.X, s.closeBodyShapeDialog, kit.Small).Label(T("g.close")),
 	).Gap(8).Align(fairy.Center).Shrink(0)
 	panel := fairy.Col(header, e.content(cx).Grow(1).MinH(0)).Gap(12).Pad(12).Radius(t.RadiusXl()).
 		Border(1, t.Border).Fill(t.Background).Clip().Shadow(0, 20, 50, 0, shadowColor(t)).Role(fairy.RoleDialog).
@@ -256,7 +256,7 @@ func (e *bodyShapeEditor) pathControls() *fairy.El {
 		kit.TextField(e.pathDraft, func(value string) { e.pathDraft = value },
 			kit.Placeholder(T(bodyShapePrefix+"mod_path_placeholder")), kit.OnSubmit(e.loadMod)).
 			Key(e.key("path")).Grow(1).MinW(0),
-		kit.IconButton(lucide.FolderOpen, pick, kit.Outline).Label(T("g.browse")),
+		kit.IconButton(lucide.FolderOpen, pick).Label(T("g.browse")),
 	).Gap(8)
 	label := T(bodyShapePrefix + "load")
 	if e.loading {
@@ -515,7 +515,7 @@ func (e *bodyShapeEditor) selectionButtons() *fairy.El {
 	m := e.mesh
 	noAdjacency := !e.hasSelection || m.Adjacency == nil
 	button := func(label string, icon *svg.Vector, onClick func(), disabled bool) *fairy.El {
-		opts := []kit.Option{kit.Outline, kit.Disabled(disabled)}
+		opts := []kit.Option{kit.Ghost, kit.Disabled(disabled)}
 		if icon != nil {
 			opts = append(opts, kit.Icon(icon))
 		}

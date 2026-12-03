@@ -562,7 +562,7 @@ func (s *Shell) agentSettings() *fairy.El {
 	case sec.loadErr != nil:
 		return settingsBody(fairy.Row(
 			fairy.Text(T("shell.setting_load_failed")).Color(t.Destructive),
-			kit.Button(T("page.setting.acc.retry"), s.loadAgentSettings, kit.Outline, kit.Small),
+			kit.Button(T("page.setting.acc.retry"), s.loadAgentSettings, kit.Ghost, kit.Small),
 		).Gap(8).Align(fairy.Center))
 	case sec.settings == nil:
 		s.loadAgentSettings()
@@ -650,7 +650,7 @@ func (s *Shell) agentProviderSettings() *fairy.El {
 		// the pointer is over it.
 		hovered := fairy.Local[bool]("settings.agent.model-hover")
 		model.OnHover(func(h bool) bool { *hovered = h; return true })
-		picker := kit.IconButton(lucide.ChevronDown, nil, kit.Ghost, kit.XS, kit.Tooltip(T("page.agent.model")))
+		picker := kit.IconButton(lucide.ChevronDown, nil, kit.XS, kit.Tooltip(T("page.agent.model")))
 		if !*hovered {
 			picker.Opacity(0)
 		}
@@ -733,7 +733,7 @@ func (s *Shell) agentProviderSettings() *fairy.El {
 	}
 	rows = append(rows, fairy.Row(
 		fairy.Spacer(),
-		kit.Button(T("page.agent.test_connection"), s.testAgentProvider, kit.Outline, disabled),
+		kit.Button(T("page.agent.test_connection"), s.testAgentProvider, kit.Ghost, disabled),
 		kit.Button(T("g.save"), s.saveAgentSettings, kit.Icon(lucide.Save), disabled),
 	).Gap(8))
 	return agentSettingsGroup(T("page.agent.provider"), T("page.agent.provider_hint"), rows...)
@@ -783,7 +783,7 @@ func (s *Shell) agentCredentialSettings(active *agent.AgentProviderView) *fairy.
 			).Gap(8).Align(fairy.Center).Pad(8).Radius(t.RadiusMd()).Fill(t.Muted.Alpha(0.5)).FontSize(12))
 			return col
 		}
-		body.Child(kit.Button(T("page.agent.connect_chatgpt"), s.connectAgentAccount, kit.Outline,
+		body.Child(kit.Button(T("page.agent.connect_chatgpt"), s.connectAgentAccount, kit.Ghost,
 			kit.Disabled(sec.busy || sec.login != nil)).AlignSelf(fairy.Start))
 		if sec.login != nil {
 			body.Child(fairy.Col(
@@ -877,13 +877,13 @@ func (s *Shell) agentMCPSettings() *fairy.El {
 			).Grow(1).MinW(0).Cursor(fairy.CursorPointer).Label(server.Name).OnClick(func() { s.editMCPServer(server) }),
 			kit.Button(T("page.agent.test_connection"), func() { s.testMCPServer(server.ID) }, kit.Ghost, kit.Small,
 				kit.Loading(sec.mcpTesting[server.ID])),
-			kit.IconButton(lucide.Trash, func() { s.deleteMCPServer(server.ID) }, kit.Ghost,
+			kit.IconButton(lucide.Trash, func() { s.deleteMCPServer(server.ID) },
 				kit.Tooltip(T("g.delete"))),
 		).Gap(8).Align(fairy.Center).PadXY(8, 6).Radius(t.RadiusMd()).HoverFill(hoverFill(t)))
 	}
 	list.Child(kit.Button(T("page.agent.add_server"), func() {
 		sec.mcp, sec.mcpArguments = &agent.MCPServerInput{Transport: "stdio"}, ""
-	}, kit.Outline, kit.Icon(lucide.Plus)).AlignSelf(fairy.Start).MarginEdges(8, 0, 0, 0))
+	}, kit.Ghost, kit.Icon(lucide.Plus)).AlignSelf(fairy.Start).MarginEdges(8, 0, 0, 0))
 	rows := []*fairy.El{list}
 	if sec.mcp != nil {
 		rows = append(rows, s.mcpEditor(sec.mcp))
@@ -998,8 +998,8 @@ func (s *Shell) agentSkillSettings() *fairy.El {
 		).Gap(4))
 	}
 	return agentSettingsGroup(T("page.agent.skills"), T("page.agent.skills_hint"), list, fairy.Row(
-		kit.Button(T("page.agent.reload"), s.reloadAgentSkills, kit.Outline, kit.Icon(lucide.RefreshCw)),
-		kit.Button(T("page.agent.open_skills_folder"), s.openAgentSkillsFolder, kit.Outline,
+		kit.Button(T("page.agent.reload"), s.reloadAgentSkills, kit.Ghost, kit.Icon(lucide.RefreshCw)),
+		kit.Button(T("page.agent.open_skills_folder"), s.openAgentSkillsFolder, kit.Ghost,
 			kit.Icon(lucide.FolderOpen)),
 	).Gap(8))
 }

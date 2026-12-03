@@ -200,7 +200,7 @@ func (s *Shell) outlineDialog(cx *fairy.Cx) {
 		Body:        body,
 		Width:       672,
 		Actions: []*fairy.El{
-			kit.Button(T("g.close"), close, kit.Outline),
+			kit.Button(T("g.close"), close, kit.Ghost),
 			kit.Button(T("g.apply"), func() { s.applyOutline(d) }, kit.Loading(d.busy),
 				kit.Disabled(d.loading || !d.dirty())),
 		},
@@ -216,7 +216,7 @@ func (s *Shell) outlineDialog(cx *fairy.Cx) {
 			Alert:       true,
 			Description: T(prefix + "modified.confirm_description"),
 			Actions: []*fairy.El{
-				kit.Button(T("g.cancel"), dismiss, kit.Outline),
+				kit.Button(T("g.cancel"), dismiss, kit.Ghost),
 				kit.Button(T(prefix+"modified.adopt"), func() {
 					d.adopt = ""
 					s.runOutline(d, "efmi-outline-adopt", prefix+"adopted",
@@ -255,14 +255,14 @@ func (s *Shell) outlineFileCard(d *outlineDraft, file efmioutline.OutlineFile) *
 				func(ctx context.Context) (tools.EFMIOutlineInspection, error) {
 					return s.deps.Tools.EFMIOutlineRevert(ctx, d.modPath, path)
 				})
-		}, kit.Outline, kit.Small, kit.Disabled(d.busy || d.loading)))
+		}, kit.Ghost, kit.Small, kit.Disabled(d.busy || d.loading)))
 	}
 	card := fairy.Col(head).Gap(4)
 
 	if file.State == efmioutline.StateModified {
 		path := file.Path
 		card.Child(xxmiAlert(lucide.TriangleAlert, true, T(prefix+"modified.title"), T(prefix+"modified.description"),
-			kit.Button(T(prefix+"modified.adopt"), func() { d.adopt = path }, kit.Outline, kit.Small,
+			kit.Button(T(prefix+"modified.adopt"), func() { d.adopt = path }, kit.Ghost, kit.Small,
 				kit.Disabled(d.busy || d.loading))))
 	}
 

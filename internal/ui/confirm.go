@@ -101,7 +101,7 @@ func (s *Shell) showConfirm(cx *fairy.Cx) {
 		Body:        body,
 		Width:       width,
 		Actions: []*fairy.El{
-			kit.Button(cancelLabel, func() { answer(false) }, kit.Outline, kit.Disabled(c.running)),
+			kit.Button(cancelLabel, func() { answer(false) }, kit.Ghost, kit.Disabled(c.running)),
 			kit.Button(confirmLabel, func() { answer(true) }, variant, kit.Loading(c.running)),
 		},
 		OnClose: func() { answer(false) },

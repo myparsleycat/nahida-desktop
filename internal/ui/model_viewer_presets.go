@@ -105,7 +105,7 @@ func (v *ModelViewer) togglePresetDialogs(cx *fairy.Cx) {
 			kit.Placeholder(T(togglePresetsPrefix+"name-placeholder")), kit.Label(T("g.name")),
 			kit.Disabled(d.busy)).AutoFocus().OnSubmit(save),
 		Actions: []*fairy.El{
-			kit.Button(T("g.cancel"), close, kit.Outline, kit.Disabled(d.busy)),
+			kit.Button(T("g.cancel"), close, kit.Ghost, kit.Disabled(d.busy)),
 			kit.Button(T("g.save"), func() { save("") }, kit.Loading(d.busy), kit.Disabled(name == "")),
 		},
 		OnClose: close,

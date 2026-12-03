@@ -200,12 +200,8 @@ func (s *Shell) modHeader() *fairy.El {
 	t := kit.T()
 	m := &s.mods
 	group := m.group
-	search := fairy.Row(
-		fairy.Input(m.search, s.setModSearch).Key("mod.search").Placeholder(T("g.search")).FontSize(14).LineHeight(20).
-			PlaceholderColor(t.MutedForeground).Grow(1).MinW(0).Label(T("g.search")).OnSubmit(s.submitModSearch),
-		fairy.Icon(lucide.Search).Size(16, 16).Color(t.MutedForeground),
-	).W(180).H(32).PadXY(10, 0).Gap(6).Align(fairy.Center).Radius(t.RadiusMd()).Fill(t.Card).
-		Border(1, t.Input)
+	search := kit.TextField(m.search, s.setModSearch, kit.Icon(lucide.Search), kit.InputKey("mod.search"),
+		kit.Placeholder(T("g.search")), kit.Label(T("g.search")), kit.OnSubmit(s.submitModSearch)).W(200)
 
 	sortIcon := map[string][2]*svg.Vector{
 		"name": {lucide.ArrowUpAZ, lucide.ArrowDownAZ},
@@ -216,10 +212,42 @@ func (s *Shell) modHeader() *fairy.El {
 	if m.sortDesc {
 		orderIcon = sortIcon[1]
 	}
-	viewIcon, viewLabel := lucide.List, T("page.mod.view.list")
+	viewIcon, viewMode := lucide.List, T("page.mod.view.list")
 	if m.list {
-		viewIcon, viewLabel = lucide.LayoutGrid, T("page.mod.view.grid")
+		viewIcon, viewMode = lucide.LayoutGrid, T("page.mod.view.grid")
 	}
+	viewLabel := T("page.mod.character-sidebar.toggle-layout", "mode", viewMode)
+	sortField := func(value, label string) kit.MenuItem {
+		return kit.MenuItem{
+			Label: label, Radio: true, Checked: m.sortType == value,
+			OnClick: func() {
+				if m.sortType != value {
+					s.setModSort(value)
+				}
+			},
+		}
+	}
+	sortLabel := T("page.mod.sort_order")
+	sort := kit.DropdownMenu(
+		"mod.sort",
+		kit.IconButton(orderIcon, nil, kit.Tooltip(sortLabel)).Label(sortLabel),
+		[]kit.MenuItem{
+			{Label: T("page.mod.character-sidebar.sort.field"), Heading: true},
+			sortField("name", T("g.name")),
+			sortField("date", T("g.date")),
+			sortField("size", T("g.size")),
+			{Separator: true},
+			{Label: T("page.mod.character-sidebar.sort.direction"), Heading: true},
+			{
+				Label: T("page.mod.character-sidebar.sort.ascending"), Icon: lucide.ArrowUp, Radio: true,
+				Checked: !m.sortDesc, OnClick: func() { m.sortDesc = false },
+			},
+			{
+				Label: T("page.mod.character-sidebar.sort.descending"), Icon: lucide.ArrowDown, Radio: true,
+				Checked: m.sortDesc, OnClick: func() { m.sortDesc = true },
+			},
+		},
+	)
 	items := []kit.MenuItem{
 		{
 			Label: T("page.mod.all_enabled"), Icon: lucide.Circle, Loading: m.bulkBusy, Disabled: m.bulkBusy,
@@ -247,7 +275,7 @@ func (s *Shell) modHeader() *fairy.El {
 	}
 	more := kit.DropdownMenu(
 		"mod.content-menu",
-		kit.IconButton(lucide.Ellipsis, nil, kit.Outline).
+		kit.IconButton(lucide.Ellipsis, nil).
 			Label(T("page.mod.character-sidebar.more-options")),
 		items,
 	)
@@ -259,28 +287,15 @@ func (s *Shell) modHeader() *fairy.El {
 	if m.mergeMode {
 		title.Child(s.mergeHeader())
 	}
-	sort := fairy.Row(
-		kit.Select("mod.sort", m.sortType, []kit.Item{
-			{Value: "name", Label: T("g.name")},
-			{Value: "date", Label: T("g.date")},
-			{Value: "size", Label: T("g.size")},
-		}, s.setModSort).W(80),
-		kit.IconButton(orderIcon, func() { m.sortDesc = !m.sortDesc }, kit.Outline).Label(T("page.mod.sort_order")),
-		kit.VSeparator(),
-		kit.IconButton(viewIcon, func() { m.list = !m.list }, kit.Outline, kit.Tooltip(viewLabel)).Label(viewLabel).
-			MarginEdges(0, 0, 0, 4),
-	).Gap(4).Align(fairy.Center)
-	return fairy.Row(
-		title,
-		search,
-		kit.VSeparator(),
+	tools := fairy.Row(
 		sort,
-		kit.VSeparator(),
-		kit.IconButton(lucide.Folder, func() { s.openPath(group.Path) }, kit.Outline,
-			kit.Tooltip(T("page.mod.context-menu.open-folder"))).Label(T("page.mod.context-menu.open-folder")).
-			MarginEdges(0, 0, 0, 4),
+		kit.IconButton(viewIcon, func() { m.list = !m.list }, kit.Tooltip(viewLabel)).Label(viewLabel),
+		kit.IconButton(lucide.Folder, func() { s.openPath(group.Path) },
+			kit.Tooltip(T("page.mod.context-menu.open-folder"))).Label(T("page.mod.context-menu.open-folder")),
 		more,
-	).Key("mod.header").H(48).Shrink(0).PadXY(12, 0).Gap(8).Align(fairy.Center).BorderEdges(0, 0, 1, 0, t.Border)
+	).Gap(4).Align(fairy.Center)
+	return fairy.Row(title, search, tools).
+		Key("mod.header").H(48).Shrink(0).PadXY(12, 0).Gap(12).Align(fairy.Center).BorderEdges(0, 0, 1, 0, t.Border)
 }
 
 // submitModSearch toggles the only mod left by the search on its own, disabling the rest of the folder, and
@@ -442,18 +457,18 @@ func (s *Shell) modCard(info mod.ModInfo) *fairy.El {
 	if !nte && s.deps.Tools != nil {
 		header.Child(
 			kit.DropdownMenuFunc("mod.tools:"+info.Path,
-				kit.IconButton(lucide.Wrench, nil, kit.Ghost, kit.Small).Label(T("page.mod.card.mod_tools")),
+				kit.IconButton(lucide.Wrench, nil, kit.Small).Label(T("page.mod.card.mod_tools")),
 				func() []kit.MenuItem { return s.modCardToolItems(info) }, kit.MaxWidth(208)),
-			kit.IconButton(lucide.Box, func() { s.openModelViewer(info.Path) }, kit.Ghost, kit.Small,
+			kit.IconButton(lucide.Box, func() { s.openModelViewer(info.Path) }, kit.Small,
 				kit.Loading(s.modelViewerOpening(info.Path))).
 				Label(T("page.mod.context-menu.open-model-viewer")).
 				Tooltip(T("page.mod.context-menu.open-model-viewer")),
 		)
 	}
 	header.Child(
-		kit.IconButton(lucide.Trash, func() { s.deleteMod(info) }, kit.Ghost, kit.Small).
+		kit.IconButton(lucide.Trash, func() { s.deleteMod(info) }, kit.Small).
 			Label(T("g.delete")).Tooltip(T("g.delete")),
-		kit.IconButton(lucide.Folder, func() { s.openPath(info.Path) }, kit.Ghost, kit.Small).
+		kit.IconButton(lucide.Folder, func() { s.openPath(info.Path) }, kit.Small).
 			Label(T("page.mod.context-menu.open-folder")).Tooltip(T("page.mod.context-menu.open-folder")),
 	)
 
@@ -665,7 +680,7 @@ func (s *Shell) modPreview(info mod.ModInfo, hovered bool, shown cardPreview) *f
 	fallback := fairy.Col(
 		fairy.Icon(lucide.Image).Size(48, 48).Color(t.MutedForeground.Alpha(0.5)),
 		fairy.Text(T("page.mod.no-preview")).FontSize(13).Color(t.MutedForeground),
-		kit.Button(T("page.mod.context-menu.paste-preview"), func() { s.pastePreview(info) }, kit.Outline, kit.Small,
+		kit.Button(T("page.mod.context-menu.paste-preview"), func() { s.pastePreview(info) }, kit.Ghost, kit.Small,
 			kit.Icon(lucide.Clipboard)),
 	).Gap(6).Align(fairy.Center)
 	content, modelPreview := s.cardModelPreview(info, fallback)
@@ -850,7 +865,7 @@ func (s *Shell) previewImageErr(key, path string, w, h float32, fit fairy.Fit) e
 
 func (s *Shell) modIniList(info mod.ModInfo) *fairy.El {
 	t := kit.T()
-	list := fairy.Col().Grow(1).MinH(0).ScrollY().Gap(8)
+	list := fairy.Col().Grow(1).MinH(0).ScrollY().Gap(16)
 	groupFill, groupShadow, badgeBorder := fairy.RGBA(
 		255,
 		255,
@@ -881,10 +896,7 @@ func (s *Shell) modIniList(info mod.ModInfo) *fairy.El {
 		}
 		return 1
 	})
-	for i, ini := range inis {
-		if i > 0 {
-			list.Child(kit.Separator())
-		}
+	for _, ini := range inis {
 		path := ini.Path
 		groups := fairy.Col().Gap(10)
 		for _, toggle := range ini.ToggleKeys {
@@ -908,7 +920,7 @@ func (s *Shell) modIniList(info mod.ModInfo) *fairy.El {
 		list.Child(fairy.Col(
 			fairy.Row(
 				fairy.Text(ini.Name).Opacity(0.8).Grow(1).MinW(0).Ellipsis(),
-				kit.IconButton(lucide.FileCog, func() { s.openPath(path) }, kit.Ghost, kit.Small).
+				kit.IconButton(lucide.FileCog, func() { s.openPath(path) }, kit.Small).
 					Label(T("page.mod.ini.open_file")).Tooltip(T("page.mod.ini.open_file")),
 			).Gap(4).Align(fairy.Center),
 			groups,

@@ -189,9 +189,9 @@ func (s *Shell) toggleViewerToolPage(cx *fairy.Cx) *fairy.El {
 		settingsGroup("",
 			settingRow(T(prefix+"hotkey"), "", hotkeyButton),
 			fairy.Row(
-				kit.Button(T(prefix+"batch_generate"), func() { s.runToggleViewerBatch("generate") }, kit.Outline,
+				kit.Button(T(prefix+"batch_generate"), func() { s.runToggleViewerBatch("generate") }, kit.Ghost,
 					kit.Disabled(busy)),
-				kit.Button(T(prefix+"batch_delete"), s.confirmToggleViewerDelete, kit.Outline, kit.Disabled(busy)),
+				kit.Button(T(prefix+"batch_delete"), s.confirmToggleViewerDelete, kit.Ghost, kit.Disabled(busy)),
 				kit.Button(T(prefix+"stop"), s.stopToggleViewer, kit.Destructive,
 					kit.Disabled(!state.IsRunning || tv.stopping)),
 				fairy.Text(status).FontSize(12).LineHeight(16).Color(kit.T().MutedForeground),
@@ -219,7 +219,7 @@ func (s *Shell) toggleViewerHotkeyDialog(cx *fairy.Cx) {
 		Title: T(prefix + "title"), Description: T(prefix + "description"),
 		Body: keyRecorder(r, T(prefix+"title"), "tools.toggle-viewer.hotkey-manual", save),
 		Actions: []*fairy.El{
-			kit.Button(T("g.cancel"), dismiss, kit.Outline),
+			kit.Button(T("g.cancel"), dismiss, kit.Ghost),
 			kit.Button(T("g.save"), save),
 		},
 		OnClose: dismiss,

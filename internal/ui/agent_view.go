@@ -89,7 +89,7 @@ func (s *Shell) agentSidebar() *fairy.El {
 			fairy.Icon(lucide.Sparkles).Size(22, 22).Color(t.Accent).Shrink(0),
 			fairy.Text(T("page.agent.title")).FontSize(17).LetterSpacing(-0.17).SemiBold().NoWrap().Ellipsis().MinW(0),
 		).H(60).Shrink(0).PadXY(4, 0).Gap(9).Align(fairy.Center).MarginEdges(0, 0, 8, 0),
-		kit.Button(T("page.agent.new_chat"), s.createAgentSession, kit.Outline, kit.Icon(lucide.MessageSquarePlus)).
+		kit.Button(T("page.agent.new_chat"), s.createAgentSession, kit.Ghost, kit.Icon(lucide.MessageSquarePlus)).
 			AlignSelf(fairy.Stretch).
 			H(38).
 			Radius(12).Fill(t.Background).Border(1, t.Border).HoverFill(t.Muted).Shrink(0).MarginEdges(0, 2, 12, 2),
@@ -225,7 +225,7 @@ func (s *Shell) agentHeader(windowWidth float32) *fairy.El {
 		if !s.agentShareBlocked() {
 			s.agent.share = &agentShare{target: a.snapshot.Summary}
 		}
-	}, kit.Outline, kit.Small, kit.Icon(lucide.HeartHandshake), kit.Disabled(s.agentShareBlocked())).
+	}, kit.Ghost, kit.Small, kit.Icon(lucide.HeartHandshake), kit.Disabled(s.agentShareBlocked())).
 		H(26).Radius(13).PadXY(10, 0).Gap(6).
 		FontSize(11).Weight(400).Color(t.MutedForeground).Label(T("page.agent.share"))
 
@@ -488,7 +488,7 @@ func (s *Shell) agentUserMessage(entry agentEntry, key string) *fairy.El {
 }
 
 func agentIconButton(icon *svg.Vector, label string, disabled bool, onClick func()) *fairy.El {
-	return kit.IconButton(icon, onClick, kit.Ghost, kit.Small, kit.Tooltip(label), kit.Disabled(disabled)).
+	return kit.IconButton(icon, onClick, kit.Small, kit.Tooltip(label), kit.Disabled(disabled)).
 		Label(label)
 }
 
@@ -667,11 +667,11 @@ func (s *Shell) agentApprovalCard(approval agent.AgentApproval) *fairy.El {
 	if approval.Status == "pending" {
 		buttons := fairy.Row(fairy.Spacer(), kit.Button(T("page.agent.reject"), func() {
 			s.decideAgentApproval(approval, false, false)
-		}, kit.Outline, kit.Small, kit.Icon(lucide.X), kit.Disabled(busy))).Gap(8).MarginEdges(7, 0, 0, 0)
+		}, kit.Ghost, kit.Small, kit.Icon(lucide.X), kit.Disabled(busy))).Gap(8).MarginEdges(7, 0, 0, 0)
 		if script {
 			buttons.Child(kit.Button(T("page.agent.approve_session"), func() {
 				s.decideAgentApproval(approval, true, true)
-			}, kit.Outline, kit.Small, kit.Disabled(busy)))
+			}, kit.Ghost, kit.Small, kit.Disabled(busy)))
 		}
 		buttons.Child(kit.Button(T("page.agent.approve"), func() { s.decideAgentApproval(approval, true, false) },
 			kit.Small, kit.Icon(lucide.Check), kit.Disabled(busy), kit.Loading(busy)))
@@ -710,7 +710,7 @@ func (s *Shell) agentComposer(empty bool) *fairy.El {
 					NoWrap().
 					Ellipsis(),
 			).Grow(1).MinW(0),
-			kit.Button(T("page.agent.revert_undo"), s.unrevertAgent, kit.Outline, kit.Small,
+			kit.Button(T("page.agent.revert_undo"), s.unrevertAgent, kit.Ghost, kit.Small,
 				kit.Disabled(a.reverting)),
 		).Gap(12).Align(fairy.Center).PadXY(12, 8).Radius(14).Fill(t.Background))
 	}
@@ -753,7 +753,7 @@ func (s *Shell) agentComposer(empty bool) *fairy.El {
 	left := fairy.Row().Gap(4).Align(fairy.Center).Grow(1).MinW(0)
 	if canAttach {
 		hint := T("page.agent.attach_hint", "count", agentMaxImages, "limit", agentMaxImageBytes>>20)
-		left.Child(kit.IconButton(lucide.Paperclip, s.pickAgentImages, kit.Ghost, kit.Small, kit.Tooltip(hint),
+		left.Child(kit.IconButton(lucide.Paperclip, s.pickAgentImages, kit.Small, kit.Tooltip(hint),
 			kit.Disabled(disabled)).Label(T("page.agent.attach_image")).Color(t.MutedForeground))
 	}
 	scope := T("page.agent.scope_global")
@@ -879,7 +879,7 @@ func (s *Shell) huntingControls(h hunting.Snapshot) *fairy.El {
 			fairy.Text(selected).FontSize(11).Color(t.MutedForeground).NoWrap().Ellipsis().Grow(1).MinW(0),
 			kit.Button(T("page.agent.hunting_found"), s.huntingFound, kit.Small, kit.Icon(lucide.Hash),
 				kit.Loading(busy == "found"), kit.Disabled(busy != "" || h.SelectedCategory == "")),
-			kit.Button(T("page.agent.hunting_cancel"), s.huntingCancel, kit.Outline, kit.Small,
+			kit.Button(T("page.agent.hunting_cancel"), s.huntingCancel, kit.Ghost, kit.Small,
 				kit.Loading(busy == "cancel"), kit.Disabled(busy != "")),
 		).Gap(8).Align(fairy.Center).MarginEdges(10, 0, 0, 0))
 	}
@@ -898,7 +898,7 @@ func (s *Shell) huntingControls(h hunting.Snapshot) *fairy.El {
 	}
 	if retryable {
 		card.Child(fairy.Row(fairy.Spacer(), kit.Button(T("page.agent.hunting_retry_cleanup"), s.huntingCancel,
-			kit.Outline, kit.Small, kit.Loading(busy == "cancel"), kit.Disabled(busy != ""),
+			kit.Ghost, kit.Small, kit.Loading(busy == "cancel"), kit.Disabled(busy != ""),
 			kit.Tooltip(h.Cleanup.Error))).MarginEdges(10, 0, 0, 0))
 	}
 	return card
@@ -1024,7 +1024,7 @@ func (s *Shell) showAgentDialogs(cx *fairy.Cx) {
 			Description: T("page.agent.rename_description"),
 			Body:        field,
 			Actions: []*fairy.El{
-				kit.Button(T("g.cancel"), closeDialog, kit.Outline, kit.Disabled(r.busy)),
+				kit.Button(T("g.cancel"), closeDialog, kit.Ghost, kit.Disabled(r.busy)),
 				kit.Button(T("page.agent.rename_confirm"), s.submitAgentRename,
 					kit.Disabled(r.busy || strings.TrimSpace(r.value) == ""), kit.Loading(r.busy)),
 			},
@@ -1063,7 +1063,7 @@ func (s *Shell) showAgentShare(cx *fairy.Cx, sh *agentShare) {
 					waiting = "page.auth.dialog_open_failed"
 				}
 				body.Child(fairy.Text(T(waiting)))
-				actions.Child(kit.Button(T("page.auth.copy_link"), s.copyLoginLink, kit.Outline, kit.Small,
+				actions.Child(kit.Button(T("page.auth.copy_link"), s.copyLoginLink, kit.Ghost, kit.Small,
 					kit.Icon(lucide.Copy)))
 			}
 			body.Child(actions.Child(kit.Button(T("page.auth.cancel"), s.stopLogin, kit.Ghost, kit.Small)))
@@ -1075,7 +1075,7 @@ func (s *Shell) showAgentShare(cx *fairy.Cx, sh *agentShare) {
 		Title:       T("page.agent.share_title"),
 		Description: T("page.agent.share_description"),
 		Body:        body,
-		Actions:     []*fairy.El{kit.Button(T("g.cancel"), closeDialog, kit.Outline, kit.Disabled(sh.busy)), confirm},
+		Actions:     []*fairy.El{kit.Button(T("g.cancel"), closeDialog, kit.Ghost, kit.Disabled(sh.busy)), confirm},
 		OnClose:     closeDialog,
 		Key:         "agent.share",
 	})

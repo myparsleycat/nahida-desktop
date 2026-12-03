@@ -372,7 +372,7 @@ func (s *Shell) errorPage() *fairy.El {
 			kit.Ghost,
 			kit.Icon(lucide.ArrowLeft),
 		),
-		kit.Button(T("page.root.error.refresh"), func() { s.pageFailure = nil }, kit.Outline,
+		kit.Button(T("page.root.error.refresh"), func() { s.pageFailure = nil }, kit.Ghost,
 			kit.Icon(lucide.RefreshCw)),
 	).Gap(8))
 	return fairy.Col(content).Grow(1).WFull().MinH(0).Pad(24).Center()

@@ -115,7 +115,7 @@ func (v *ModelViewer) timelineToolbar(t kit.Theme) *fairy.El {
 	pick := kit.Select("model-viewer.sequence", m.draft.ID, items, v.switchSequence, kit.Small,
 		kit.Label(T(sequencePrefix+"label")), kit.Disabled(busy)).W(200)
 	icon := func(glyph *svg.Vector, label string, onClick func(), disabled bool) *fairy.El {
-		return kit.IconButton(glyph, onClick, kit.Ghost, kit.Small, kit.Disabled(disabled), kit.Tooltip(label)).
+		return kit.IconButton(glyph, onClick, kit.Small, kit.Disabled(disabled), kit.Tooltip(label)).
 			Label(label)
 	}
 	sequence := fairy.Row(
@@ -157,7 +157,7 @@ func (v *ModelViewer) timelineToolbar(t kit.Theme) *fairy.El {
 	).Gap(8).Align(fairy.Center)
 
 	actions := fairy.Row(
-		kit.Button(T("g.save"), v.saveDraft, kit.Outline, kit.Small, kit.Icon(lucide.Save), kit.Loading(m.saving),
+		kit.Button(T("g.save"), v.saveDraft, kit.Ghost, kit.Small, kit.Icon(lucide.Save), kit.Loading(m.saving),
 			kit.Disabled(!m.dirty || m.loading)),
 	).Gap(6).Align(fairy.Center)
 	if v.shell.deps.Wallpaper != nil {
@@ -281,7 +281,7 @@ func (v *ModelViewer) shotInspector(t kit.Theme) *fairy.El {
 	i, shots := m.selected, m.draft.Shots
 	shot := &shots[i]
 	icon := func(glyph *svg.Vector, label string, onClick func(), disabled bool) *fairy.El {
-		return kit.IconButton(glyph, onClick, kit.Ghost, kit.Small, kit.Disabled(disabled), kit.Tooltip(label)).
+		return kit.IconButton(glyph, onClick, kit.Small, kit.Disabled(disabled), kit.Tooltip(label)).
 			Label(label)
 	}
 	card := makerCard(t,
@@ -403,11 +403,11 @@ func (v *ModelViewer) shotLengthField(shot *WallpaperShot, mode string) *fairy.E
 		label = T(sequencePrefix + "loops")
 	}
 	return fairy.Row(
-		kit.Button("-", func() { set(value - step) }, kit.Outline, kit.Small).Shrink(0),
+		kit.Button("-", func() { set(value - step) }, kit.Ghost, kit.Small).Shrink(0),
 		kit.TextField(text, func(next string) { m.numberDraft = &next }, kit.Label(label)).
 			Key("model-viewer.sequence.length:"+mode).OnBlur(commit).OnSubmit(func(string) { commit() }).
 			Grow(1).MinW(0),
-		kit.Button("+", func() { set(value + step) }, kit.Outline, kit.Small).Shrink(0),
+		kit.Button("+", func() { set(value + step) }, kit.Ghost, kit.Small).Shrink(0),
 	).Gap(4).Align(fairy.Center)
 }
 

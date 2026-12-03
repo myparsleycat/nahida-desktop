@@ -116,7 +116,7 @@ func (s *Shell) modRuntimesTab(ic *importerContext) []*fairy.El {
 	case !listing.loaded && listing.err != nil:
 		return section(fairy.Row(
 			fairy.Text(T(prefix+"loadFailed")).Color(t.Destructive).Grow(1),
-			kit.Button(T("page.setting.xxmi.dllVersionRetry"), listing.invalidate, kit.Outline, kit.Small),
+			kit.Button(T("page.setting.xxmi.dllVersionRetry"), listing.invalidate, kit.Ghost, kit.Small),
 		).Gap(16).Align(fairy.Center).PadXY(0, 12))
 	case !listing.loaded:
 		return section(fairy.Row(kit.Spinner(14), fairy.Text(T(prefix+"loading")).Color(t.MutedForeground)).Gap(8).
@@ -155,7 +155,7 @@ func (s *Shell) modRuntimeRow(importer string, hasMods bool, runtime modruntime.
 		case "current":
 			variant = kit.Secondary
 		case "disabled":
-			variant = kit.Outline
+			variant = kit.Ghost
 		}
 		title.Child(kit.Badge(T(prefix+"state."+state), variant))
 	}
@@ -187,11 +187,11 @@ func (s *Shell) modRuntimeRow(importer string, hasMods bool, runtime modruntime.
 		if slices.Contains(enabledRuntimeStates, state) {
 			actions.Child(kit.Button(T(prefix+"disable"), func() {
 				s.runModRuntime(importer, runtime, "disable", prefix+"disabled", s.deps.ModRuntime.Disable, nil)
-			}, kit.Outline, kit.Small, kit.Disabled(busy), kit.Loading(acting("disable"))))
+			}, kit.Ghost, kit.Small, kit.Disabled(busy), kit.Loading(acting("disable"))))
 		}
 		if state != "missing" {
 			path := runtime.Path
-			actions.Child(kit.Button(T(prefix+"openFolder"), func() { s.openPath(path) }, kit.Outline, kit.Small,
+			actions.Child(kit.Button(T(prefix+"openFolder"), func() { s.openPath(path) }, kit.Ghost, kit.Small,
 				kit.Icon(lucide.FolderOpen)))
 		}
 		if state != "missing" && state != "foreign" {
@@ -295,7 +295,7 @@ func (s *Shell) modRuntimeSettings(importer string, runtime modruntime.Status, b
 				keys.Child(kit.Kbd(keyLabel))
 			}
 			title, current := label(id), value
-			edit := fairy.Row(keys).PadXY(8, 4).Radius(t.RadiusMd()).Border(1, t.Border).HoverFill(hoverFill(t)).
+			edit := kit.FieldBox(fairy.Row(keys).PadXY(8, 4)).Radius(t.RadiusMd()).HoverFill(hoverFill(t)).
 				Cursor(fairy.CursorPointer).Focusable().Label(title).OnClick(func() {
 				p.key = &runtimeKeyDialog{runtime: runtime.Name, id: id, title: title,
 					keyRecording: keyRecording{value: current, otherKeys: others}}
@@ -425,7 +425,7 @@ func (s *Shell) modRuntimeDialogs(cx *fairy.Cx, importer string) {
 			Title:       T(prefix+"removeTitle", "name", runtime.Name),
 			Description: T(prefix + "removeDescription"),
 			Actions: []*fairy.El{
-				kit.Button(T("g.cancel"), dismiss, kit.Outline),
+				kit.Button(T("g.cancel"), dismiss, kit.Ghost),
 				kit.Button(T(prefix+"remove"), func() {
 					p.removing = nil
 					s.runModRuntime(importer, *runtime, "remove", prefix+"removed", s.deps.ModRuntime.Remove, nil)
@@ -467,7 +467,7 @@ func (s *Shell) modRuntimeDialogs(cx *fairy.Cx, importer string) {
 		Title: d.title, Description: T("page.setting.xxmi.modRuntimes.settings.keyDescription"),
 		Body: keyRecorder(&d.keyRecording, d.title, "xxmi.runtime-key-manual", save),
 		Actions: []*fairy.El{
-			kit.Button(T("g.cancel"), dismiss, kit.Outline),
+			kit.Button(T("g.cancel"), dismiss, kit.Ghost),
 			kit.Button(T("g.save"), save),
 		},
 		OnClose: dismiss,

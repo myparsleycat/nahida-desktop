@@ -290,7 +290,7 @@ func (s *Shell) modSidebar(cx *fairy.Cx) *fairy.El {
 
 	return fairy.Col(
 		s.folderToolbar(),
-		list,
+		list.ScrollEdgeFade(24),
 		s.gameSelector(),
 		handle,
 	).Key("mod.sidebar").W(width).Shrink(0).HFull().BorderEdges(0, 1, 0, 0, t.Border).
@@ -316,21 +316,9 @@ func (s *Shell) resizeModSidebar(e fairy.DragEvent) {
 }
 
 func (s *Shell) folderToolbar() *fairy.El {
-	t := kit.T()
 	m := &s.mods
-	search := fairy.Row(
-		fairy.Input(m.sidebarSearch, s.setFolderSearch).
-			Key("mod.folder-search").
-			Placeholder(T("g.search")).
-			FontSize(14).
-			LineHeight(20).
-			PlaceholderColor(t.MutedForeground).
-			Grow(1).
-			MinW(0).
-			Label(T("g.search")),
-		fairy.Icon(lucide.Search).Size(16, 16).Color(t.MutedForeground),
-	).H(32).Grow(1).MinW(0).PadEdges(0, 8, 0, 10).Gap(6).Align(fairy.Center).Radius(t.RadiusMd()).
-		Fill(inputFill(t)).Border(1, t.Border)
+	search := kit.TextField(m.sidebarSearch, s.setFolderSearch, kit.Icon(lucide.Search),
+		kit.InputKey("mod.folder-search"), kit.Placeholder(T("g.search")), kit.Label(T("g.search"))).Grow(1).MinW(0)
 	return fairy.Row(search, s.folderMenu()).H(48).Shrink(0).PadXY(8, 0).Gap(4).Align(fairy.Center)
 }
 
@@ -434,7 +422,7 @@ func (s *Shell) folderMenu() *fairy.El {
 		s.folderLayoutItem(),
 	}
 	label := T("page.mod.character-sidebar.more-options")
-	return kit.DropdownMenu("mod.folder-menu", kit.IconButton(lucide.Ellipsis, nil, kit.Ghost, kit.Tooltip(label)).
+	return kit.DropdownMenu("mod.folder-menu", kit.IconButton(lucide.Ellipsis, nil, kit.Tooltip(label)).
 		Label(label), items, kit.Width(224), kit.AlignEnd)
 }
 
@@ -944,7 +932,7 @@ func (s *Shell) folderDraftDialog(cx *fairy.Cx) {
 		Description: T("page.mod.dialog.create-folder.description", "name", d.parent.Name),
 		Body:        body,
 		Actions: []*fairy.El{
-			kit.Button(T("g.cancel"), close, kit.Outline, kit.Disabled(d.busy)),
+			kit.Button(T("g.cancel"), close, kit.Ghost, kit.Disabled(d.busy)),
 			kit.Button(T("g.create"), func() { submit(d.name) }, kit.Loading(d.busy),
 				kit.Disabled(name == "" || invalid != "")),
 		},

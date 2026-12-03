@@ -57,7 +57,7 @@ func (s *Shell) developmentPage() *fairy.El {
 		fairy.Row(
 			fairy.Text("Cloudflare trace for the app HTTP client against the Nahida API origin.").
 				FontSize(12).LineHeight(16).Color(t.MutedForeground).Grow(1).MinW(0).Wrap(),
-			kit.Button("Refresh", s.loadCDNTrace, kit.Outline, kit.Small, kit.Loading(d.traceBusy),
+			kit.Button("Refresh", s.loadCDNTrace, kit.Ghost, kit.Small, kit.Loading(d.traceBusy),
 				kit.Disabled(d.traceBusy)).Shrink(0),
 		).Gap(24).Align(fairy.Center).PadXY(0, 12),
 		trace.PadXY(0, 12),

@@ -165,7 +165,7 @@ func (s *Shell) fixScriptList(cx *fairy.Cx) *fairy.El {
 		list.Child(fairy.Row(
 			fixScriptIcon(script),
 			fairy.Text(script.Name).FontSize(14).Medium().Ellipsis().Grow(1).MinW(0).TooltipWhenTruncated(),
-			kit.IconButton(lucide.Plus, func() { f.picked = append(f.picked, script) }, kit.Outline,
+			kit.IconButton(lucide.Plus, func() { f.picked = append(f.picked, script) },
 				kit.Label(T(prefix+"add"))),
 			kit.IconButton(lucide.Trash, func() {
 				s.deleteFixItem("fix-tool.delete-script", "script:"+script.ID, map[string]any{"script": script.Name},
@@ -228,7 +228,7 @@ func (s *Shell) fixPresetBuilder() *fairy.El {
 			fairy.Text(script.Name).FontSize(14).Medium().Ellipsis().Grow(1).MinW(0),
 			kit.IconButton(lucide.X, func() {
 				f.picked = slices.DeleteFunc(f.picked, func(p db.ScriptBasicRow) bool { return p.ID == script.ID })
-			}, kit.Outline, kit.Label(T(prefix+"remove"))).Color(t.Destructive),
+			}, kit.Ghost, kit.Label(T(prefix+"remove"))).Color(t.Destructive),
 		).Key("tools.fix.picked."+script.ID).H(fixToolRowStep-8).PadXY(16, 0).Gap(12).Align(fairy.Center).
 			Radius(6).Fill(t.Muted.Alpha(0.5)).HoverFill(t.Muted).Animate(motion.Fast).Cursor(fairy.CursorMove).
 			OnDrag(func(e fairy.DragEvent) bool { s.dragFixScript(i, e); return true })

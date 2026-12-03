@@ -278,7 +278,7 @@ func (s *Shell) fixer4001Build(running, twoColumns bool) *fairy.El {
 		s.buildToolsPathField(running),
 		s.gitSourceField(running),
 		fields,
-		kit.Button(label, s.run4001Build, kit.Outline,
+		kit.Button(label, s.run4001Build, kit.Ghost,
 			kit.Disabled(running || f.importer == "" || f.versionsErr || len(f.versions) == 0)).AlignSelf(fairy.Start),
 	).Gap(16)
 }
@@ -297,7 +297,7 @@ func (s *Shell) fixer4001Diversify(running bool) *fairy.El {
 	case "diversify-dll":
 		label, icon = T(prefix+"obfuscating"), nil
 	}
-	opts := []kit.Option{kit.Outline, kit.Disabled(running || f.importer == "")}
+	opts := []kit.Option{kit.Ghost, kit.Disabled(running || f.importer == "")}
 	if icon != nil {
 		opts = append(opts, kit.Icon(icon))
 	}
@@ -417,10 +417,10 @@ func (s *Shell) buildToolsPathField(disabled bool) *fairy.El {
 		OnSubmit(func(string) { save() })
 	var action *fairy.El
 	if locked {
-		action = kit.IconButton(lucide.X, clearPath, kit.Outline, kit.Loading(b.busy),
+		action = kit.IconButton(lucide.X, clearPath, kit.Loading(b.busy),
 			kit.Label(T(prefix+"build_tools_path_clear")), kit.Disabled(disabled || b.busy))
 	} else {
-		action = kit.Button(T(prefix+"build_tools_path_save"), save, kit.Outline, kit.Loading(b.busy),
+		action = kit.Button(T(prefix+"build_tools_path_save"), save, kit.Ghost, kit.Loading(b.busy),
 			kit.Disabled(disabled || b.busy || strings.TrimSpace(b.draft) == ""))
 	}
 	hint := fairy.Text(T(prefix + "build_tools_path_hint")).FontSize(12).LineHeight(16).Color(t.MutedForeground).Wrap()

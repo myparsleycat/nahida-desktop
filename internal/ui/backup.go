@@ -333,7 +333,7 @@ func (s *Shell) backupStatusCard() *fairy.El {
 	}
 	var action *fairy.El
 	if running {
-		action = kit.Button(T("g.cancel"), func() { go s.deps.Backup.Cancel() }, kit.Outline, kit.Small,
+		action = kit.Button(T("g.cancel"), func() { go s.deps.Backup.Cancel() }, kit.Ghost, kit.Small,
 			kit.Icon(lucide.X))
 	} else {
 		action = kit.Button(T("page.backup.status.run_now"), func() {
@@ -519,7 +519,7 @@ func (s *Shell) backupTargetsCard() *fairy.El {
 				})
 			})
 		}()
-	}, kit.Outline, kit.Small, kit.Icon(lucide.FolderPlus))
+	}, kit.Ghost, kit.Small, kit.Icon(lucide.FolderPlus))
 
 	var rows []*fairy.El
 	if len(targets) == 0 {
@@ -594,7 +594,7 @@ func (s *Shell) backupSnapshotsCard() *fairy.El {
 	}
 	busy := s.backupBusy()
 	refreshLabel := T("page.backup.snapshots.refresh")
-	refresh := kit.IconButton(lucide.RefreshCw, s.loadBackupSnapshots, kit.Ghost, kit.Small,
+	refresh := kit.IconButton(lucide.RefreshCw, s.loadBackupSnapshots, kit.Small,
 		kit.Loading(b.snapshotsBusy), kit.Tooltip(refreshLabel)).Label(refreshLabel)
 
 	note := func(text string, color fairy.Color) *fairy.El {
@@ -652,8 +652,8 @@ func (s *Shell) backupSnapshotRow(snapshot backup.Snapshot, busy bool) *fairy.El
 		fairy.Col(title, fairy.Text(details).FontSize(12).LineHeight(16).Color(t.MutedForeground)).Grow(1).MinW(0),
 		kit.Button(T("page.backup.snapshots.restore"), func() {
 			s.openBackupRestore(snapshot)
-		}, kit.Outline, kit.Small, kit.Icon(lucide.ArchiveRestore), kit.Disabled(busy || snapshot.State != "COMPLETED")),
-		kit.IconButton(lucide.Trash, func() { s.confirmDeleteSnapshot(snapshot) }, kit.Ghost, kit.Small,
+		}, kit.Ghost, kit.Small, kit.Icon(lucide.ArchiveRestore), kit.Disabled(busy || snapshot.State != "COMPLETED")),
+		kit.IconButton(lucide.Trash, func() { s.confirmDeleteSnapshot(snapshot) }, kit.Small,
 			kit.Disabled(busy), kit.Tooltip(deleteLabel)).Label(deleteLabel),
 	).Key("backup.snapshot:"+snapshot.ID).Gap(12).Align(fairy.Center).PadXY(0, 12)
 }
@@ -786,7 +786,7 @@ func (s *Shell) showBackupRestore(cx *fairy.Cx) {
 		}()
 	}
 	body := fairy.Col(list, fairy.Row(
-		kit.Button(T("page.backup.restore.choose_folder"), pickFolder, kit.Outline, kit.Small,
+		kit.Button(T("page.backup.restore.choose_folder"), pickFolder, kit.Ghost, kit.Small,
 			kit.Icon(lucide.FolderOpen)),
 		fairy.Text(destination).
 			FontSize(12).
@@ -801,7 +801,7 @@ func (s *Shell) showBackupRestore(cx *fairy.Cx) {
 		Body:        body,
 		Width:       384,
 		Actions: []*fairy.El{
-			kit.Button(T("g.cancel"), closeDialog, kit.Outline),
+			kit.Button(T("g.cancel"), closeDialog, kit.Ghost),
 			kit.Button(T("page.backup.restore.start"), start,
 				kit.Disabled(r.destination == "" || len(chosen) == 0 || r.busy), kit.Loading(r.busy)),
 		},

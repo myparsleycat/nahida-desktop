@@ -188,7 +188,7 @@ func (v *ModelViewer) characterSelectionDialog(cx *fairy.Cx) {
 	var leading []*fairy.El
 	if selection.saved.HasOverride {
 		leading = append(leading, kit.Button(T(viewerCharacterPrefix+"clear"), func() { v.saveCharacterSelection(nil) },
-			kit.Outline, kit.Disabled(disabled)))
+			kit.Ghost, kit.Disabled(disabled)))
 	}
 	assignment := mod.CharacterAssignment{Game: d.game, ID: d.id}
 	unchanged := selection.saved.Override != nil && *selection.saved.Override == assignment
@@ -198,7 +198,7 @@ func (v *ModelViewer) characterSelectionDialog(cx *fairy.Cx) {
 		Body:           body,
 		LeadingActions: leading,
 		Actions: []*fairy.El{
-			kit.Button(T("g.cancel"), close, kit.Outline, kit.Disabled(d.busy)),
+			kit.Button(T("g.cancel"), close, kit.Ghost, kit.Disabled(d.busy)),
 			kit.Button(T("g.save"), func() { v.saveCharacterSelection(&assignment) },
 				kit.Loading(d.busy), kit.Disabled(disabled || d.id == "" || unchanged)),
 		},

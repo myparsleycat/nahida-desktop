@@ -116,7 +116,7 @@ func (s *Shell) characterDialog(cx *fairy.Cx) {
 	var leading []*fairy.El
 	if d.current != nil {
 		leading = append(leading, kit.Button(T("g.clear"), func() { s.saveFolderCharacter(d, nil) },
-			kit.Outline, kit.Disabled(d.busy)))
+			kit.Ghost, kit.Disabled(d.busy)))
 	}
 	kit.ShowDialog(cx, kit.DialogProps{
 		Title:          T(prefix + "title"),
@@ -124,7 +124,7 @@ func (s *Shell) characterDialog(cx *fairy.Cx) {
 		Body:           body,
 		LeadingActions: leading,
 		Actions: []*fairy.El{
-			kit.Button(T("g.cancel"), close, kit.Outline, kit.Disabled(d.busy)),
+			kit.Button(T("g.cancel"), close, kit.Ghost, kit.Disabled(d.busy)),
 			kit.Button(T("g.save"), func() {
 				s.saveFolderCharacter(d, &mod.CharacterAssignment{Game: d.game, ID: d.id})
 			}, kit.Loading(d.busy), kit.Disabled(disabled || d.id == "" || unchanged)),

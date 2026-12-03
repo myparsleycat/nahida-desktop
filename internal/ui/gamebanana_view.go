@@ -172,12 +172,11 @@ func (s *Shell) gbToolbar() *fairy.El {
 			OnClick: func() { s.gbSelectGame(key) },
 		})
 	}
-	// The menubar frames its trigger with 3px of padding, and only the trigger takes the hover fill.
-	trigger := fairy.Row(fairy.Row(
+	trigger := fairy.Row(
 		fairy.Text(T("page.gamebanana.game_menu")).FontSize(12).LineHeight(16).Color(t.MutedForeground),
 		fairy.Text(s.gbGameLabel()).FontSize(14).LineHeight(20).Medium().Ellipsis().MaxW(176),
-	).HFull().PadXY(12, 2).Gap(8).Align(fairy.Center).Radius(t.RadiusSm()).HoverFill(t.Muted)).
-		H(36).Pad(3).Radius(t.RadiusLg()).Border(1, t.Border).Cursor(fairy.CursorPointer).Shrink(0)
+	).H(36).PadXY(12, 0).Gap(8).Align(fairy.Center).Radius(t.RadiusLg()).HoverFill(t.Muted).
+		Cursor(fairy.CursorPointer).Shrink(0)
 	left.Child(kit.DropdownMenu("gamebanana.game", trigger, items))
 	left.Child(s.gbBreadcrumbBar())
 
@@ -193,29 +192,29 @@ func (s *Shell) gbToolbar() *fairy.El {
 		urlTurn = math.Pi
 	}
 	// Buttons after the first drop their left border, as in the React ButtonGroup.
-	right.Child(kit.Button("", s.gbToggleModURL, kit.Outline, kit.Icon(lucide.Link),
+	right.Child(kit.Button("", s.gbToggleModURL, kit.Ghost, kit.Icon(lucide.Link),
 		kit.Tooltip(T("page.gamebanana.open_mod_url.button"))).
 		Child(fairy.Icon(lucide.ChevronDown).Size(16, 16).Rotate(urlTurn).ScaleMotion(motion.Snappy)).
 		Radius(0).BorderEdges(1, 1, 1, 0, groupBorder).
 		Label(T("page.gamebanana.open_mod_url.button")).Expanded(g.modURLOpen))
 	if link := s.gbProfileURL(); link != "" {
-		right.Child(kit.Button("", func() { s.gbOpenExternal(link) }, kit.Outline, kit.Icon(lucide.ExternalLink),
+		right.Child(kit.Button("", func() { s.gbOpenExternal(link) }, kit.Ghost, kit.Icon(lucide.ExternalLink),
 			kit.Tooltip(T("page.gamebanana.open_profile"))).Label(T("page.gamebanana.open_profile")).
 			Radius(0).BorderEdges(1, 1, 1, 0, groupBorder))
 	}
 	if status := g.session.data; status != nil && status.Authenticated {
 		right.Child(fairy.Text(status.Username).FontSize(12).LineHeight(16).Ellipsis().MaxW(160).H(32).PadXY(10, 0).
 			Center().Medium().Fill(t.Muted).BorderEdges(1, 1, 1, 0, t.Border))
-		right.Child(kit.Button("", func() { g.logoutConfirm = true }, kit.Outline, kit.Icon(lucide.LogOut),
+		right.Child(kit.Button("", func() { g.logoutConfirm = true }, kit.Ghost, kit.Icon(lucide.LogOut),
 			kit.Loading(g.loggingOut), kit.Disabled(g.loggingOut), kit.Tooltip(T("page.gamebanana.logout"))).
 			Label(T("page.gamebanana.logout")).Radii(0, t.RadiusLg(), t.RadiusLg(), 0).
 			BorderEdges(1, 1, 1, 0, groupBorder))
 	} else {
-		right.Child(kit.Button(T("page.gamebanana.auth.sign_in"), s.gbSignInFromToolbar, kit.Outline,
+		right.Child(kit.Button(T("page.gamebanana.auth.sign_in"), s.gbSignInFromToolbar, kit.Ghost,
 			kit.Icon(lucide.LogIn), kit.Loading(g.signingIn), kit.Disabled(g.signingIn),
 			kit.Tooltip(T("page.gamebanana.auth.guest_notice"))).Radius(0).
 			BorderEdges(1, 1, 1, 0, groupBorder))
-		right.Child(kit.Button("", s.gbOpenManualRMC, kit.Outline, kit.Icon(lucide.KeyRound),
+		right.Child(kit.Button("", s.gbOpenManualRMC, kit.Ghost, kit.Icon(lucide.KeyRound),
 			kit.Tooltip(T("page.gamebanana.auth.manual_rmc.button"))).
 			Label(T("page.gamebanana.auth.manual_rmc.button")).
 			Radii(0, t.RadiusLg(), t.RadiusLg(), 0).BorderEdges(1, 1, 1, 0, groupBorder))
@@ -326,7 +325,7 @@ func (s *Shell) gbDialogs(cx *fairy.Cx) {
 			Description: T(prefix + "description"),
 			Body:        body,
 			Actions: []*fairy.El{
-				kit.Button(T("g.cancel"), closeDialog, kit.Outline, kit.Disabled(g.manualSaving)),
+				kit.Button(T("g.cancel"), closeDialog, kit.Ghost, kit.Disabled(g.manualSaving)),
 				kit.Button(T("g.save"), s.gbSaveManualRMC, kit.Loading(g.manualSaving), kit.Disabled(g.manualSaving)),
 			},
 			OnClose: closeDialog,
@@ -340,7 +339,7 @@ func (s *Shell) gbDialogs(cx *fairy.Cx) {
 			Alert:       true,
 			Description: T("page.gamebanana.logout_confirm.description"),
 			Actions: []*fairy.El{
-				kit.Button(T("g.cancel"), dismiss, kit.Outline),
+				kit.Button(T("g.cancel"), dismiss, kit.Ghost),
 				kit.Button(T("page.gamebanana.logout"), func() {
 					g.logoutConfirm = false
 					s.gbLogout()
@@ -679,9 +678,8 @@ func (s *Shell) gbPagination(
 			onPage(n)
 		}
 	}
-	field := fairy.Input(value, func(v string) { g.pageEdits[id] = v }).Key("gamebanana.page."+id).
-		W(56).H(28).PadXY(10, 0).TextAlign(fairy.TextCenter).FontSize(14).LineHeight(20).Radius(t.RadiusMd()).
-		Border(1, t.Input).FocusBorder(t.Accent).Fill(inputFill(t)).
+	field := kit.FieldBox(fairy.Input(value, func(v string) { g.pageEdits[id] = v }).Key("gamebanana.page."+id).
+		W(56).H(28).PadXY(10, 0).TextAlign(fairy.TextCenter).LineHeight(20)).Radius(t.RadiusMd()).
 		OnSubmit(func(string) {
 			commit()
 			s.win.Focus("")
@@ -700,10 +698,10 @@ func (s *Shell) gbPagination(
 		number.Child(fairy.Text("/ " + strconv.Itoa(totalPages)).FontSize(12).LineHeight(16).Color(t.MutedForeground))
 	}
 	return fairy.Row(
-		kit.Button(T("page.gamebanana.previous"), func() { onPage(page - 1) }, kit.Outline, kit.Small,
+		kit.Button(T("page.gamebanana.previous"), func() { onPage(page - 1) }, kit.Ghost, kit.Small,
 			kit.Disabled(disablePrev)),
 		number,
-		kit.Button(T("page.gamebanana.next"), func() { onPage(page + 1) }, kit.Outline, kit.Small,
+		kit.Button(T("page.gamebanana.next"), func() { onPage(page + 1) }, kit.Ghost, kit.Small,
 			kit.Disabled(disableNext)),
 	).Gap(8).Align(fairy.Center).Shrink(0)
 }

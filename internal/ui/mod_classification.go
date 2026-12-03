@@ -165,7 +165,7 @@ func (s *Shell) classificationDialog(cx *fairy.Cx) {
 		}
 		list.Child(button.Key("mod.classification:" + c.ID))
 	}
-	newButton := kit.Button(T(prefix+"new"), func() { e.load(nil) }, kit.Outline, kit.Icon(lucide.Plus),
+	newButton := kit.Button(T(prefix+"new"), func() { e.load(nil) }, kit.Ghost, kit.Icon(lucide.Plus),
 		kit.Disabled(busy))
 	if e.id == nil {
 		newButton.Border(1, t.Primary)
@@ -194,9 +194,9 @@ func (s *Shell) classificationDialog(cx *fairy.Cx) {
 		groups.Child(fairy.Row(
 			kit.TextField(g.name, edit, kit.Placeholder(T(prefix+"group-placeholder")), kit.Disabled(busy)).
 				Grow(1).MinW(0),
-			kit.IconButton(lucide.ArrowUp, func() { move(i, -1) }, kit.Ghost, kit.Disabled(busy || i == 0),
+			kit.IconButton(lucide.ArrowUp, func() { move(i, -1) }, kit.Disabled(busy || i == 0),
 				kit.Tooltip(T(prefix+"move-up"))).Label(T(prefix+"move-up")),
-			kit.IconButton(lucide.ArrowDown, func() { move(i, 1) }, kit.Ghost,
+			kit.IconButton(lucide.ArrowDown, func() { move(i, 1) },
 				kit.Disabled(busy || i == len(e.groups)-1), kit.Tooltip(T(prefix+"move-down"))).
 				Label(T(prefix+"move-down")),
 			kit.IconButton(lucide.Trash, func() {
@@ -210,7 +210,7 @@ func (s *Shell) classificationDialog(cx *fairy.Cx) {
 	addGroup := kit.Button(T(prefix+"add-group"), func() {
 		e.nextKey++
 		e.groups = append(e.groups, classificationGroupDraft{key: e.nextKey})
-	}, kit.Outline, kit.Icon(lucide.Plus), kit.Disabled(busy))
+	}, kit.Ghost, kit.Icon(lucide.Plus), kit.Disabled(busy))
 
 	editor := fairy.Col(
 		modDialogField(T(prefix+"name-label"), nameField),
@@ -232,7 +232,7 @@ func (s *Shell) classificationDialog(cx *fairy.Cx) {
 				kit.Disabled(busy || e.id == nil), kit.Loading(e.deleting)),
 			// Holds the delete button at the left edge, away from the dialog's own actions.
 			fairy.Box().Grow(1000),
-			kit.Button(T("g.close"), close, kit.Outline),
+			kit.Button(T("g.close"), close, kit.Ghost),
 			kit.Button(T("g.save"), func() { s.saveClassification(e) }, kit.Loading(e.saving),
 				kit.Disabled(busy || !e.canSave())),
 		},

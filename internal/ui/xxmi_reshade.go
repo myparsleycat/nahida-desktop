@@ -100,7 +100,7 @@ func (s *Shell) reshadeSettingsPage() *fairy.El {
 				_, err := s.deps.ReShade.Install(ctx)
 				return err
 			}, x.reshadeStatus.invalidate, nil)
-		}, kit.Outline, kit.Small, kit.Icon(lucide.Download), kit.Disabled(target == "" || status.Active == target),
+		}, kit.Ghost, kit.Small, kit.Icon(lucide.Download), kit.Disabled(target == "" || status.Active == target),
 			kit.Loading(x.busy["reshade-install"]))),
 		selectRow("reshade.version", T(prefix+"version"), versionDescription, version, versionItems,
 			func(value string) {
@@ -126,7 +126,7 @@ func (s *Shell) reshadeSettingsPage() *fairy.El {
 		kit.Loading(x.busy["reshade-presets"]))).Wrap().Gap(8).RowGap(8).PadXY(0, 12)
 	for _, folder := range []string{"shaders", "textures", "addons", "presets"} {
 		folders.Child(kit.Button(T(prefix+"folderNames."+folder), func() { s.openReShadeFolder("", folder) },
-			kit.Outline, kit.Small, kit.Icon(lucide.FolderOpen)))
+			kit.Ghost, kit.Small, kit.Icon(lucide.FolderOpen)))
 	}
 
 	return xxmiBody(
@@ -225,7 +225,7 @@ func (s *Shell) reshadeGameRow(importer string) *fairy.El {
 	return fairy.Row(
 		s.importerIcon(importer, 32),
 		text,
-		kit.IconButton(lucide.FolderOpen, func() { s.openReShadeFolder(importer, "game") }, kit.Ghost, kit.Small,
+		kit.IconButton(lucide.FolderOpen, func() { s.openReShadeFolder(importer, "game") }, kit.Small,
 			kit.Tooltip(folder)).Label(importer+": "+folder),
 		kit.Switch(enabled, func(next bool) { s.setReShadeEnabled(importer, next) },
 			kit.Disabled(!config.loaded || isPending || unsupported && !enabled)).Label(importer),
@@ -273,7 +273,7 @@ func (s *Shell) effectPackagesSection() *fairy.El {
 	case !query.loaded && query.err != nil:
 		return section(fairy.Row(
 			fairy.Text(T(prefix+"effectsLoadFailed")).FontSize(14).LineHeight(20).Color(t.Destructive).Grow(1),
-			kit.Button(T("page.setting.xxmi.dllVersionRetry"), x.effects.invalidate, kit.Outline, kit.Small),
+			kit.Button(T("page.setting.xxmi.dllVersionRetry"), x.effects.invalidate, kit.Ghost, kit.Small),
 		).Gap(16).Align(fairy.Center))
 	case !query.loaded:
 		return section(fairy.Row(kit.Spinner(14), fairy.Text(T(prefix+"effectsLoading")).FontSize(14).LineHeight(20).
@@ -345,7 +345,7 @@ func (s *Shell) effectPackagesSection() *fairy.El {
 	if category == effectsInstalled {
 		ids := picked
 		actions = kit.Button(T(prefix+"removeSelected", "count", len(picked)),
-			func() { run(effectsBatch, ids, remove(ids)) }, kit.Outline, kit.Small, kit.Icon(lucide.Trash),
+			func() { run(effectsBatch, ids, remove(ids)) }, kit.Ghost, kit.Small, kit.Icon(lucide.Trash),
 			kit.Disabled(busy || len(picked) == 0), kit.Loading(r.effectsRunning == effectsBatch))
 	} else {
 		ids := picked
@@ -357,7 +357,7 @@ func (s *Shell) effectPackagesSection() *fairy.El {
 						r.selected = append(r.selected, pkg.ID)
 					}
 				}
-			}, kit.Outline, kit.Small, kit.Disabled(busy)),
+			}, kit.Ghost, kit.Small, kit.Disabled(busy)),
 			kit.Button(T(prefix+"installSelected", "count", len(picked)), func() {
 				run(effectsBatch, ids, func(ctx context.Context) error {
 					_, err := s.deps.ReShade.InstallEffectPackages(ctx, ids)
@@ -432,7 +432,7 @@ func (s *Shell) effectPackageItem(pkg reshade.EffectPackage, checked bool, onCha
 	).Key("reshade.effect:" + pkg.ID).Gap(12).Align(fairy.Start).Pad(8).Radius(6).HoverFill(t.Muted.Alpha(0.5))
 	if pkg.Installed {
 		label := T(prefix+"removeEffect", "name", pkg.Name)
-		row.Child(kit.IconButton(lucide.Trash, onRemove, kit.Ghost, kit.Disabled(busy),
+		row.Child(kit.IconButton(lucide.Trash, onRemove, kit.Disabled(busy),
 			kit.Loading(running == pkg.ID), kit.Tooltip(label)).Label(label))
 	}
 	return row

@@ -362,14 +362,14 @@ func (s *Shell) menuMakerIconPickerDialog(cx *fairy.Cx) {
 			m.refreshIconResults()
 		}, kit.Placeholder(T(prefix+"icon_search")), kit.OnSubmit(func(string) { s.searchIconifyOnline() })).
 			Key("menu-maker.icon.query").Label(T(prefix+"icon_search")).AutoFocus().Grow(1).MinW(0),
-		kit.Button(T(prefix+"online_search"), s.searchIconifyOnline, kit.Outline, kit.Icon(lucide.Search),
+		kit.Button(T(prefix+"online_search"), s.searchIconifyOnline, kit.Ghost, kit.Icon(lucide.Search),
 			kit.Loading(p.online), kit.Disabled(strings.TrimSpace(p.query) == "" || p.online)),
 	).Gap(8).Align(fairy.Center)
 	collection := fairy.Row(
 		kit.TextField(p.prefix, func(value string) { p.prefix = value }, kit.Small,
 			kit.Placeholder(T(prefix+"collection_prefix"))).
 			Key("menu-maker.icon.prefix").Label(T(prefix+"collection_prefix")).Grow(1).MinW(0),
-		kit.Button(T(prefix+"download_collection"), s.downloadIconifyCollection, kit.Outline, kit.Small,
+		kit.Button(T(prefix+"download_collection"), s.downloadIconifyCollection, kit.Ghost, kit.Small,
 			kit.Disabled(strings.TrimSpace(p.prefix) == "" || p.online)),
 	).Gap(8).Align(fairy.Center)
 
@@ -379,13 +379,13 @@ func (s *Shell) menuMakerIconPickerDialog(cx *fairy.Cx) {
 	).Wrap().Gap(4).RowGap(4).Align(fairy.Center).FontSize(11).Color(t.MutedForeground)
 	for _, name := range prefixes {
 		star := lucide.Star
-		variant := kit.Outline
+		variant := kit.Ghost
 		if slices.Contains(m.favorites, name) {
 			variant = kit.Secondary
 		}
 		cache.Child(fairy.Row(
 			kit.Button(name, func() { s.toggleIconifyFavorite(name) }, variant, kit.Small, kit.Icon(star)),
-			kit.IconButton(lucide.X, func() { s.deleteIconifyPrefix(name) }, kit.Outline, kit.Small,
+			kit.IconButton(lucide.X, func() { s.deleteIconifyPrefix(name) }, kit.Small,
 				kit.Tooltip(T("g.delete"))).Label(T("g.delete")+" "+name),
 		).Gap(2))
 	}

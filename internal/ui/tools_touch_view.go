@@ -45,7 +45,7 @@ func (s *Shell) touchProfileDialog(cx *fairy.Cx) {
 	}
 	header := fairy.Row(
 		fairy.Text(title).FontSize(16).LineHeight(24).SemiBold().Ellipsis().Grow(1).MinW(0),
-		kit.IconButton(lucide.X, s.closeTouchProfileDialog, kit.Ghost, kit.Small).Label(T("g.close")),
+		kit.IconButton(lucide.X, s.closeTouchProfileDialog, kit.Small).Label(T("g.close")),
 	).Gap(8).Align(fairy.Center).Shrink(0)
 	panel := fairy.Col(header, s.touchProfileView(cx, tp)).Gap(12).Pad(12).
 		Fill(t.Background).Radius(t.RadiusXl()).Border(1, t.Border).Clip().Shadow(0, 20, 50, 0, shadowColor(t)).
@@ -75,12 +75,12 @@ func (s *Shell) touchProfileView(cx *fairy.Cx, tp *touchProfile) *fairy.El {
 						s.touchLoad(tp, value)
 					}
 				})).Grow(1).MinW(0),
-			kit.IconButton(lucide.FolderOpen, func() { s.touchSelectFolder(tp) }, kit.Outline,
+			kit.IconButton(lucide.FolderOpen, func() { s.touchSelectFolder(tp) },
 				kit.Disabled(tp.applying || tp.rollingBack)).Label(T(touchPrefix+"mod_path")),
 		).Gap(8)))
 	}
 	if tp.phase != touchSelect {
-		content.Child(kit.Button(T(touchPrefix+"discard"), func() { s.touchDiscard(tp) }, kit.Outline,
+		content.Child(kit.Button(T(touchPrefix+"discard"), func() { s.touchDiscard(tp) }, kit.Ghost,
 			kit.Disabled(tp.applied != nil || tp.applying)))
 	}
 	if tp.inputError != "" {
@@ -161,10 +161,10 @@ func (s *Shell) touchSelection(tp *touchProfile) []*fairy.El {
 		).Gap(12).FontSize(12).Color(t.MutedForeground),
 	).Gap(8)
 	bulk := fairy.Row(
-		kit.Button(T(touchPrefix+"mesh_select_all"), selectWhere(func(bool) bool { return true }), kit.Outline, kit.XS),
+		kit.Button(T(touchPrefix+"mesh_select_all"), selectWhere(func(bool) bool { return true }), kit.Ghost, kit.XS),
 		kit.Button(T(touchPrefix+"mesh_select_candidates"), selectWhere(func(candidate bool) bool { return candidate }),
-			kit.Outline, kit.XS),
-		kit.Button(T(touchPrefix+"mesh_select_none"), selectWhere(func(bool) bool { return false }), kit.Outline,
+			kit.Ghost, kit.XS),
+		kit.Button(T(touchPrefix+"mesh_select_none"), selectWhere(func(bool) bool { return false }), kit.Ghost,
 			kit.XS),
 	).Gap(8).Wrap()
 
@@ -454,7 +454,7 @@ func (s *Shell) touchReview(tp *touchProfile) []*fairy.El {
 		apply = T(touchPrefix + "create")
 	}
 	return append(out,
-		kit.Button(T(touchPrefix+"mesh_back"), tp.backToSelect, kit.Outline, kit.Disabled(tp.applying)),
+		kit.Button(T(touchPrefix+"mesh_back"), tp.backToSelect, kit.Ghost, kit.Disabled(tp.applying)),
 		kit.Button(apply, func() { s.touchApply(tp, !draft.CanAutoApply) }, kit.Loading(tp.applying),
 			kit.Disabled(tp.applying || tp.savePending || len(interactive) == 0)),
 	)
@@ -566,11 +566,11 @@ func touchZoneControls(
 			fairy.Text(touchPercent(settings.MaskRadiusScale)).FontSize(12).Color(t.MutedForeground),
 		).Align(fairy.Center),
 		fairy.Row(
-			kit.Button(T(touchPrefix+"mask_radius_shrink"), stepRadius(-step), kit.Outline, kit.Small,
+			kit.Button(T(touchPrefix+"mask_radius_shrink"), stepRadius(-step), kit.Ghost, kit.Small,
 				kit.Icon(lucide.Minimize2),
 				kit.Disabled(busy || settings.MaskRadiusScale <= touchprofile.MaskRadiusScaleRange.Min)).
 				Grow(1).Basis(0),
-			kit.Button(T(touchPrefix+"mask_radius_grow"), stepRadius(step), kit.Outline, kit.Small,
+			kit.Button(T(touchPrefix+"mask_radius_grow"), stepRadius(step), kit.Ghost, kit.Small,
 				kit.Icon(lucide.Maximize2),
 				kit.Disabled(busy || settings.MaskRadiusScale >= touchprofile.MaskRadiusScaleRange.Max)).
 				Grow(1).Basis(0),
@@ -600,7 +600,7 @@ func touchZoneControls(
 		col := fairy.Col(fairy.Row(
 			fairy.Text(T(touchPrefix+label)).Medium().Grow(1),
 			fairy.Text(value).FontSize(12).Color(t.MutedForeground),
-			kit.IconButton(lucide.RotateCcw, func() { apply(1) }, kit.Ghost, kit.XS,
+			kit.IconButton(lucide.RotateCcw, func() { apply(1) }, kit.XS,
 				kit.Tooltip(T(touchPrefix+reset))).Label(T(touchPrefix+reset)),
 		).Gap(4).Align(fairy.Center)).Gap(8)
 		if hint != "" {
@@ -667,7 +667,7 @@ func (s *Shell) touchResult(tp *touchProfile) *fairy.El {
 		fairy.Text(tp.applied.output).Color(t.MutedForeground).Wrap(),
 		fairy.Text(T(touchPrefix+"source")+": "+tp.applied.source).Color(t.MutedForeground).Wrap(),
 		fairy.Row(
-			kit.Button(T(touchPrefix+"open_folder"), func() { s.openPath(tp.applied.output) }, kit.Outline,
+			kit.Button(T(touchPrefix+"open_folder"), func() { s.openPath(tp.applied.output) }, kit.Ghost,
 				kit.Disabled(tp.rollingBack)),
 			kit.Button(rollback, func() { s.touchRollback(tp) }, kit.Destructive, kit.Icon(lucide.Undo2),
 				kit.Loading(tp.rollingBack), kit.Disabled(tp.rollingBack)),

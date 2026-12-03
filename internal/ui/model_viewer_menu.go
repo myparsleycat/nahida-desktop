@@ -309,14 +309,14 @@ func (v *ModelViewer) exposureControl(exposure float64) *fairy.El {
 	}
 	return fairy.Col(
 		fairy.Row(
-			kit.Button("-0.1", func() { v.commitExposure(exposure - 0.1) }, kit.Outline, kit.Small),
+			kit.Button("-0.1", func() { v.commitExposure(exposure - 0.1) }, kit.Ghost, kit.Small),
 			kit.Button(
 				T("page.tools.model_viewer.menu.reset"),
 				func() { v.commitExposure(viewerDefaultExposure) },
-				kit.Outline,
+				kit.Ghost,
 				kit.Small,
 			),
-			kit.Button("+0.1", func() { v.commitExposure(exposure + 0.1) }, kit.Outline, kit.Small),
+			kit.Button("+0.1", func() { v.commitExposure(exposure + 0.1) }, kit.Ghost, kit.Small),
 		).Gap(4),
 		kit.TextField(
 			text,
@@ -563,7 +563,7 @@ func (v *ModelViewer) dialogs(cx *fairy.Cx) {
 		Alert:       true,
 		Description: T("page.tools.model_viewer.dialog.overwrite_preview.description", "name", name),
 		Actions: []*fairy.El{
-			kit.Button(T("g.cancel"), close, kit.Outline),
+			kit.Button(T("g.cancel"), close, kit.Ghost),
 			kit.Button(T("page.tools.model_viewer.dialog.overwrite_preview.confirm"), func() {
 				close()
 				v.savePreview()

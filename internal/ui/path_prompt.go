@@ -193,7 +193,7 @@ func (s *Shell) downloadOverlay() *fairy.El {
 	}
 	canSelect := group != nil && (d.suggestedName == "" || strings.TrimSpace(d.fileName) != "") && !d.busy
 	card.Child(fairy.Row(
-		kit.Button(T("g.cancel"), s.cancelDownload, kit.Outline, kit.Disabled(d.busy)).Grow(1),
+		kit.Button(T("g.cancel"), s.cancelDownload, kit.Ghost, kit.Disabled(d.busy)).Grow(1),
 		kit.Button(T("g.select"), s.confirmDownload, kit.Icon(lucide.Download), kit.Disabled(!canSelect),
 			kit.Loading(d.busy)).Grow(1),
 	).Gap(8).MarginEdges(8, 0, 0, 0))

@@ -757,7 +757,7 @@ func xxmiButtonGroup(value, loading string, items []kit.Item, onChange func(stri
 	}
 	for i, item := range items {
 		active := item.Value == value
-		variant := kit.Outline
+		variant := kit.Ghost
 		if active {
 			variant = kit.Default
 		}
@@ -890,7 +890,7 @@ func (s *Shell) xxmiSidebar() *fairy.El {
 				Medium().
 				Color(t.MutedForeground).
 				Grow(1),
-			kit.IconButton(lucide.RefreshCw, s.checkXXMIUpdates, kit.Ghost, kit.XS,
+			kit.IconButton(lucide.RefreshCw, s.checkXXMIUpdates, kit.XS,
 				kit.Loading(x.busy["check-updates"]), kit.Tooltip(checkLabel)).Label(checkLabel),
 		).PadEdges(0, 8, 2, 8).Align(fairy.Center),
 	).Gap(2)
@@ -997,13 +997,13 @@ func (s *Shell) xxmiImporterRow(key string) *fairy.El {
 	}
 	if len(importerUpdates(x.updates.value, key)) > 0 {
 		label := T("page.setting.xxmi.builtin.updateAvailable")
-		row.Child(kit.IconButton(lucide.CircleArrowUp, func() { x.updateTarget = key }, kit.Ghost, kit.Small,
+		row.Child(kit.IconButton(lucide.CircleArrowUp, func() { x.updateTarget = key }, kit.Small,
 			kit.Disabled(importer.Running || x.installingUpdates() || x.guard.starting[key]),
 			kit.Loading(x.updatingImporter(key)), kit.Tooltip(label)).Label(label).Color(t.Primary).
 			HoverColor(t.Primary))
 	}
 	launch := T("page.setting.xxmi.builtin.launch")
-	return row.Child(kit.IconButton(lucide.Play, func() { s.startImporter(key) }, kit.Ghost, kit.Small,
+	return row.Child(kit.IconButton(lucide.Play, func() { s.startImporter(key) }, kit.Small,
 		kit.Disabled(importer.Running), kit.Loading(x.guard.starting[key]), kit.Tooltip(launch)).Label(launch))
 }
 
@@ -1109,7 +1109,7 @@ func (s *Shell) xxmiUpdateDialog(cx *fairy.Cx, importer string, updates []xxmi.U
 		Title:       T("page.setting.xxmi.builtin.updateDialogTitle", "importer", importer),
 		Description: description,
 		Body: fairy.Col(list, xxmiDialogButtons(
-			kit.Button(T("g.cancel"), onClose, kit.Outline, kit.Disabled(busy)),
+			kit.Button(T("g.cancel"), onClose, kit.Ghost, kit.Disabled(busy)),
 			kit.Button(confirmLabel, onConfirm, kit.Icon(lucide.Download), kit.Disabled(blocked && !busy),
 				kit.Loading(busy)),
 		)).Gap(16),

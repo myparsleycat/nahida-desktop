@@ -174,9 +174,9 @@ func (s *Shell) feedbackSettings() *fairy.El {
 	attachments.Child(
 		fairy.Row(
 			kit.Button(T(prefix+"attachments.add_files"), func() { s.addFeedbackPaths(s.feedbackFilePicker()) },
-				kit.Outline, kit.Small, kit.Icon(lucide.Paperclip), kit.Disabled(sending || rules == nil)),
+				kit.Ghost, kit.Small, kit.Icon(lucide.Paperclip), kit.Disabled(sending || rules == nil)),
 			kit.Button(T(prefix+"attachments.add_mod"), func() { s.addFeedbackPaths(s.pickFeedbackMod) },
-				kit.Outline, kit.Small, kit.Icon(lucide.FolderPlus), kit.Disabled(sending || !s.signedIn())),
+				kit.Ghost, kit.Small, kit.Icon(lucide.FolderPlus), kit.Disabled(sending || !s.signedIn())),
 		).Wrap().Gap(8),
 		fairy.Text(modNote).FontSize(12).LineHeight(16).Color(t.MutedForeground),
 	)
@@ -211,7 +211,7 @@ func (s *Shell) feedbackSettings() *fairy.El {
 	if problem != "" {
 		form.Child(fairy.Text(problem).FontSize(12).LineHeight(16).Color(t.Destructive))
 		if f.rulesFailed {
-			form.Child(kit.Button(T("page.setting.acc.retry"), s.loadFeedbackRules, kit.Outline, kit.Small).
+			form.Child(kit.Button(T("page.setting.acc.retry"), s.loadFeedbackRules, kit.Ghost, kit.Small).
 				AlignSelf(fairy.Start))
 		}
 	}
@@ -222,7 +222,7 @@ func (s *Shell) feedbackSettings() *fairy.El {
 	}
 	actions := fairy.Row().Gap(8).Justify(fairy.JustifyEnd)
 	if sending {
-		actions.Child(kit.Button(T(prefix+"cancel"), s.cancelFeedback, kit.Outline))
+		actions.Child(kit.Button(T(prefix+"cancel"), s.cancelFeedback, kit.Ghost))
 	}
 	actions.Child(kit.Button(submitLabel, s.submitFeedback, kit.Loading(sending),
 		kit.Disabled(sending || rules == nil || strings.TrimSpace(f.body) == "" || problem != "")))

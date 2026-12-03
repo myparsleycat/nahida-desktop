@@ -80,7 +80,7 @@ func (s *Shell) passwordListSetting() *fairy.El {
 	for i := range list.rows {
 		row := &list.rows[i]
 		id := row.id
-		removeButton := kit.IconButton(lucide.X, func() { remove(id) }, kit.Ghost, kit.Small, kit.Label(T("g.delete"))).
+		removeButton := kit.IconButton(lucide.X, func() { remove(id) }, kit.Small, kit.Label(T("g.delete"))).
 			Size(28, 28).Shrink(0)
 		if row.locked {
 			rows.Child(fairy.Row(
@@ -112,7 +112,7 @@ func (s *Shell) passwordListSetting() *fairy.El {
 		if len(list.rows) < drivePasswordListMax {
 			list.add("", false)
 		}
-	}, kit.Outline, kit.Small, kit.Icon(lucide.Plus), kit.Disabled(len(list.rows) >= drivePasswordListMax)).
+	}, kit.Ghost, kit.Small, kit.Icon(lucide.Plus), kit.Disabled(len(list.rows) >= drivePasswordListMax)).
 		AlignSelf(fairy.Start))
 
 	return fairy.Col(

@@ -11,7 +11,6 @@ import (
 	"github.com/myparsleycat/fairy"
 	"github.com/myparsleycat/fairy/icons/lucide"
 	"github.com/myparsleycat/fairy/kit"
-	"github.com/myparsleycat/fairy/motion"
 
 	"nahida.live/desktop/internal/mod"
 	"nahida.live/desktop/internal/modname"
@@ -64,7 +63,7 @@ func (s *Shell) mergeHeader() *fairy.El {
 	count := len(s.mergeSelection())
 	return fairy.Row(
 		fairy.Text(T("page.mod.merge.selected_count", "count", count)).FontSize(13).Color(t.MutedForeground).NoWrap(),
-		kit.Button(T("g.cancel"), func() { s.setMergeMode(false) }, kit.Outline, kit.Small),
+		kit.Button(T("g.cancel"), func() { s.setMergeMode(false) }, kit.Ghost, kit.Small),
 		kit.Button(T("page.mod.merge.next"), s.openMergeDialog, kit.Small, kit.Disabled(count < 2)),
 	).Gap(8).Align(fairy.Center).Shrink(0)
 }
@@ -222,7 +221,7 @@ func (s *Shell) mergeDialog(cx *fairy.Cx) {
 		}
 
 		choice := func(label string, selected bool, onClick func()) *fairy.El {
-			variant := kit.Outline
+			variant := kit.Ghost
 			if selected {
 				variant = kit.Default
 			}
@@ -263,7 +262,7 @@ func (s *Shell) mergeDialog(cx *fairy.Cx) {
 		Title: T(prefix+"dialog_title") + " (" + T("g.beta") + ")",
 		Width: dialogWidth,
 		Body: fairy.Col(body.Grow(1).MinH(0).Clip(), fairy.Row(
-			kit.Button(T("g.cancel"), close, kit.Outline, kit.Disabled(d.busy)).AutoFocus(),
+			kit.Button(T("g.cancel"), close, kit.Ghost, kit.Disabled(d.busy)).AutoFocus(),
 			kit.Button(T(prefix+"confirm"), func() { s.runMerge(d) }, kit.Loading(d.busy),
 				kit.Disabled(!canSubmit)),
 		).Gap(8).Justify(fairy.JustifyEnd).Shrink(0)).H(max(dialogHeight-80, 0)).Gap(16),
@@ -297,8 +296,8 @@ func (s *Shell) mergeKeyField(d *mergeDraft, which, label, value string) *fairy.
 			d.recording.otherKeys = []string{other}
 		}
 	}
-	button := keys.H(32).PadXY(8, 0).Radius(t.RadiusMd()).Border(1, t.Input).HoverFill(hoverFill(t)).
-		Animate(motion.Fast).Cursor(fairy.CursorPointer).Focusable().Role(fairy.RoleButton).OnClick(open)
+	button := kit.FieldBox(keys.H(32).PadXY(8, 0)).Radius(t.RadiusMd()).HoverFill(hoverFill(t)).
+		Cursor(fairy.CursorPointer).Focusable().Role(fairy.RoleButton).OnClick(open)
 	return kit.Field(label, button)
 }
 
@@ -323,7 +322,7 @@ func (s *Shell) mergeKeyDialog(cx *fairy.Cx, d *mergeDraft) {
 		Title: title,
 		Body:  keyRecorder(&d.recording, title, "mod.merge-key-manual", save),
 		Actions: []*fairy.El{
-			kit.Button(T("g.cancel"), dismiss, kit.Outline),
+			kit.Button(T("g.cancel"), dismiss, kit.Ghost),
 			kit.Button(T("g.save"), save),
 		},
 		OnClose: dismiss,
@@ -349,9 +348,9 @@ func (s *Shell) mergeGroupEditor(node *mod.MergePlanNode, packs map[string]mod.M
 			node.Children = children
 		}
 		buttons := fairy.Col(
-			kit.IconButton(lucide.ArrowUp, func() { move(index - 1) }, kit.Outline, kit.Small,
+			kit.IconButton(lucide.ArrowUp, func() { move(index - 1) }, kit.Small,
 				kit.Tooltip(T("g.move_up")), kit.Disabled(index == 0)).Label(T("g.move_up")),
-			kit.IconButton(lucide.ArrowDown, func() { move(index + 1) }, kit.Outline, kit.Small,
+			kit.IconButton(lucide.ArrowDown, func() { move(index + 1) }, kit.Small,
 				kit.Tooltip(T("g.move_down")), kit.Disabled(index == len(node.Children)-1)).Label(T("g.move_down")),
 		).Gap(4).Justify(fairy.JustifyCenter)
 		if allowGrouping && child.Kind == "leaf" && index+1 < len(node.Children) &&
@@ -369,13 +368,13 @@ func (s *Shell) mergeGroupEditor(node *mod.MergePlanNode, packs map[string]mod.M
 				}
 				node.Children = slices.Concat(node.Children[:index], []mod.MergePlanNode{group},
 					node.Children[index+2:])
-			}, kit.Outline, kit.Small, kit.Tooltip(label)).Label(label))
+			}, kit.Ghost, kit.Small, kit.Tooltip(label)).Label(label))
 		}
 		if child.Kind == "group" {
 			label := T("page.mod.merge.ungroup")
 			buttons.Child(kit.IconButton(lucide.Ungroup, func() {
 				node.Children = slices.Concat(node.Children[:index], child.Children, node.Children[index+1:])
-			}, kit.Outline, kit.Small, kit.Tooltip(label)).Label(label))
+			}, kit.Ghost, kit.Small, kit.Tooltip(label)).Label(label))
 		}
 
 		var content *fairy.El

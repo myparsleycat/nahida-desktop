@@ -119,7 +119,7 @@ func (s *Shell) blenderLinkRow(link blenderlink.LinkState) *fairy.El {
 		).Gap(6).Align(fairy.Center)
 		if series != "" && s.blenderAddonUpdatable(series) {
 			warning.Child(kit.Button(T(blenderAddonPrefix+"update"), func() { s.installBlenderAddon(series) },
-				kit.Small, kit.Outline, kit.Loading(b.addon.busy == series), kit.Disabled(b.addon.busy != "")).
+				kit.Small, kit.Ghost, kit.Loading(b.addon.busy == series), kit.Disabled(b.addon.busy != "")).
 				Shrink(0))
 		}
 		info.Child(warning)

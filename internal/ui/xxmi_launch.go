@@ -618,8 +618,8 @@ func (s *Shell) texturesDialog(cx *fairy.Cx) {
 		s.launchPendingTextures(paths)
 	}
 	body.Child(xxmiDialogButtons(
-		kit.Button(T("g.cancel"), s.closeTextures, kit.Outline),
-		kit.Button(T("page.mod.dialog.uncompressed-textures.ignore"), ignore, kit.Outline, kit.Disabled(busy)),
+		kit.Button(T("g.cancel"), s.closeTextures, kit.Ghost),
+		kit.Button(T("page.mod.dialog.uncompressed-textures.ignore"), ignore, kit.Ghost, kit.Disabled(busy)),
 		kit.Button(T("page.mod.dialog.uncompressed-textures.confirm"), s.compressTextures, kit.Disabled(busy)),
 	))
 	kit.ShowDialog(cx, kit.DialogProps{
@@ -670,11 +670,11 @@ func (s *Shell) presetEffectsDialog(cx *fairy.Cx, effects reshade.PresetEffects,
 	if len(effects.Packages) > 0 || onSkip != nil {
 		cancel = "g.cancel"
 	}
-	actions := []*fairy.El{kit.Button(T(cancel), onClose, kit.Outline, kit.Disabled(*busy))}
+	actions := []*fairy.El{kit.Button(T(cancel), onClose, kit.Ghost, kit.Disabled(*busy))}
 	if onSkip != nil {
 		variant := kit.Default
 		if len(effects.Packages) > 0 {
-			variant = kit.Outline
+			variant = kit.Ghost
 		}
 		actions = append(actions, kit.Button(skipLabel, onSkip, variant, kit.Disabled(*busy)))
 	}
@@ -752,7 +752,7 @@ func (s *Shell) blockerDialog(cx *fairy.Cx) {
 						g.detected = &found
 					}
 				})
-			}, kit.Outline, kit.Disabled(g.confirming), kit.Loading(s.xxmi.busy["detect-game:"+importer])),
+			}, kit.Ghost, kit.Disabled(g.confirming), kit.Loading(s.xxmi.busy["detect-game:"+importer])),
 		).Gap(8)).Gap(8)
 		if g.detected != nil {
 			body.Child(gameFolderChoices(*g.detected, func(path string) { g.gameFolder = path }))
@@ -779,9 +779,9 @@ func (s *Shell) blockerDialog(cx *fairy.Cx) {
 			AlignSelf(fairy.Start)
 	}
 
-	actions := []*fairy.El{kit.Button(T("g.cancel"), g.closeDialog, kit.Outline, kit.Disabled(g.confirming))}
+	actions := []*fairy.El{kit.Button(T("g.cancel"), g.closeDialog, kit.Ghost, kit.Disabled(g.confirming))}
 	if dialog == dialogWWMIWounded {
-		actions = append(actions, kit.Button(T("page.mod.dialog.wwmi-wounded.keep"), s.keepWoundedFX, kit.Outline,
+		actions = append(actions, kit.Button(T("page.mod.dialog.wwmi-wounded.keep"), s.keepWoundedFX, kit.Ghost,
 			kit.Disabled(g.confirming), kit.Loading(g.keeping)))
 	}
 	// An answer that launches without the dialog's fix, adding to those given earlier in the same launch.
@@ -791,7 +791,7 @@ func (s *Shell) blockerDialog(cx *fairy.Cx) {
 			answer(&options)
 			g.closeDialog()
 			s.launch(importer, options)
-		}, kit.Outline, kit.Disabled(g.confirming))
+		}, kit.Ghost, kit.Disabled(g.confirming))
 	}
 	switch dialog {
 	case dialogLogging:

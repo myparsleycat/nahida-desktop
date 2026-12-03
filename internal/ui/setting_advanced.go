@@ -60,7 +60,7 @@ func (s *Shell) advancedSettings(viewHeight float32) *fairy.El {
 	case adv.failed:
 		return fairy.Col(
 			fairy.Text(T("shell.setting_load_failed")).Color(t.Destructive),
-			kit.Button(T("page.setting.acc.retry"), s.loadAdvanced, kit.Outline, kit.Small),
+			kit.Button(T("page.setting.acc.retry"), s.loadAdvanced, kit.Ghost, kit.Small),
 		).Gap(10).Pad(16).Align(fairy.Start)
 	case adv.rows == nil:
 		s.loadAdvanced()
@@ -123,8 +123,8 @@ func (s *Shell) advancedRow(row setting.AdvancedRow, viewHeight float32) *fairy.
 			adv.editing = ""
 		}
 		action = fairy.Row(
-			kit.IconButton(lucide.Save, save, kit.Ghost, kit.Small, kit.Label(T("g.save"))).Size(32, 32),
-			kit.IconButton(lucide.X, func() { adv.editing = "" }, kit.Ghost, kit.Small, kit.Label(T("g.cancel"))).
+			kit.IconButton(lucide.Save, save, kit.Small, kit.Label(T("g.save"))).Size(32, 32),
+			kit.IconButton(lucide.X, func() { adv.editing = "" }, kit.Small, kit.Label(T("g.cancel"))).
 				Size(32, 32),
 		).Gap(4)
 	} else {
@@ -140,7 +140,7 @@ func (s *Shell) advancedRow(row setting.AdvancedRow, viewHeight float32) *fairy.
 				fairy.PopoverOptions{Align: fairy.AlignStart, OnDismiss: func() { adv.shown = "" }})
 		}
 		valueCell = text
-		action = kit.IconButton(lucide.Pencil, func() { adv.editing, adv.draft = key, value }, kit.Ghost, kit.Small,
+		action = kit.IconButton(lucide.Pencil, func() { adv.editing, adv.draft = key, value }, kit.Small,
 			kit.Label(T("shell.edit"))).Size(32, 32)
 	}
 	return fairy.Row(

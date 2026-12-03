@@ -114,7 +114,7 @@ func (s *Shell) proxySettings() *fairy.El {
 	case net.proxyFailed:
 		return settingsGroup(T(prefix+"title"), fairy.Row(
 			fairy.Text(T(prefix+"loadFailed")).FontSize(14).LineHeight(20).Color(t.Destructive),
-			kit.Button(T(prefix+"retry"), s.loadProxy, kit.Outline),
+			kit.Button(T(prefix+"retry"), s.loadProxy, kit.Ghost),
 		).Gap(8).Align(fairy.Center).PadXY(0, 12))
 	case net.proxy == nil:
 		s.loadProxy()
@@ -146,11 +146,11 @@ func (s *Shell) proxySettings() *fairy.El {
 	submit := func(string) { s.saveProxy() }
 	passwordButtons := fairy.Row(kit.Button(T(prefix+"clearPassword"), func() {
 		draft.Password, draft.PasswordAction = "", "clear"
-	}, kit.Outline, disabled)).Gap(8)
+	}, kit.Ghost, disabled)).Gap(8)
 	if saved.HasPassword {
 		passwordButtons.Child(kit.Button(T(prefix+"keepPassword"), func() {
 			draft.Password, draft.PasswordAction = "", "keep"
-		}, kit.Outline, disabled))
+		}, kit.Ghost, disabled))
 	}
 	password := fairy.Col(
 		networkField(T(prefix+"password"), kit.TextField(draft.Password, func(value string) {
@@ -312,7 +312,7 @@ func (s *Shell) githubTokenSettings() *fairy.El {
 	if net.githubFailed {
 		form.Child(fairy.Row(
 			fairy.Text(T("page.setting.network.loadFailed")).FontSize(14).LineHeight(20).Color(t.Destructive),
-			kit.Button(T("page.setting.network.retry"), s.loadGitHubToken, kit.Outline),
+			kit.Button(T("page.setting.network.retry"), s.loadGitHubToken, kit.Ghost),
 		).Gap(8).Align(fairy.Center))
 	}
 	status := net.github
@@ -342,7 +342,7 @@ func (s *Shell) githubTokenSettings() *fairy.El {
 	}
 	buttons := fairy.Row(kit.Button(label, func() { s.saveGitHubToken("replace") }, disabled)).Gap(8)
 	if configured {
-		buttons.Child(kit.Button(T(prefix+"remove"), func() { s.saveGitHubToken("clear") }, kit.Outline, disabled))
+		buttons.Child(kit.Button(T(prefix+"remove"), func() { s.saveGitHubToken("clear") }, kit.Ghost, disabled))
 	}
 	form.Child(buttons)
 	return settingsGroup(T(prefix+"title"), form)
@@ -401,7 +401,7 @@ func (s *Shell) imageCacheSettings() *fairy.El {
 		settingRow(T(prefix+"size.title"), T(prefix+"size.description"),
 			s.settingNumber(setting.KeyGeneralImageCacheSizeMib, T(prefix+"size.title"), 112)),
 		settingRow(T(prefix+"clear.title"), T(prefix+"clear.usage", "size", formatSize(s.deps.ImageCache.Usage())),
-			kit.Button(T(prefix+"clear.action"), s.clearImageCache, kit.Outline, kit.Disabled(clearing))),
+			kit.Button(T(prefix+"clear.action"), s.clearImageCache, kit.Ghost, kit.Disabled(clearing))),
 	)
 }
 

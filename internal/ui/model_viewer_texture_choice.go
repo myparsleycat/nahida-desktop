@@ -289,9 +289,6 @@ func (v *ModelViewer) textureInfoPopover(t kit.Theme, status viewerStatus) *fair
 		).Gap(10))
 	}
 	if groups := v.scene.textureChoices; len(groups) > 0 {
-		if status.gameParts > 0 {
-			body.Child(kit.Separator())
-		}
 		body.Child(fairy.Col(
 			fairy.Text(T("page.tools.model_viewer.texture_choices")).FontSize(13).LineHeight(20).Medium(),
 			muted(T("page.tools.model_viewer.texture_choices_hint")),

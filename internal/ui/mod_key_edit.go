@@ -95,7 +95,7 @@ func (s *Shell) modKeyDialog(cx *fairy.Cx) {
 		Description: description,
 		Body:        body,
 		Actions: []*fairy.El{
-			kit.Button(T("g.cancel"), dismiss, kit.Outline),
+			kit.Button(T("g.cancel"), dismiss, kit.Ghost),
 			kit.Button(T("g.save"), save),
 		},
 		OnClose: dismiss,

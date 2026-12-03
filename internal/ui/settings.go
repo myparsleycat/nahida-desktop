@@ -444,7 +444,7 @@ func (s *Shell) settingsLoading() *fairy.El {
 	t := kit.T()
 	return fairy.Col(
 		fairy.Text(T("shell.setting_load_failed")).Color(t.Destructive),
-		kit.Button(T("page.setting.acc.retry"), func() { s.settings.loadErr = nil }, kit.Outline, kit.Small),
+		kit.Button(T("page.setting.acc.retry"), func() { s.settings.loadErr = nil }, kit.Ghost, kit.Small),
 	).Gap(10).Pad(16).Align(fairy.Start)
 }
 

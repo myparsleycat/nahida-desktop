@@ -627,7 +627,7 @@ func (s *Shell) renameDialog(cx *fairy.Cx) {
 		Description: T("page.mod.dialog.rename-mod.description"),
 		Body:        field,
 		Actions: []*fairy.El{
-			kit.Button(T("g.cancel"), close, kit.Outline, kit.Disabled(d.busy)),
+			kit.Button(T("g.cancel"), close, kit.Ghost, kit.Disabled(d.busy)),
 			kit.Button(T("page.mod.dialog.rename-mod.confirm"), func() { submit(d.name) }, kit.Loading(d.busy)),
 		},
 		OnClose: close,
@@ -729,7 +729,7 @@ func (s *Shell) pasteDialog(cx *fairy.Cx) {
 		Description: T(prefix+".description", "name", d.mod.Name),
 		Body:        body,
 		Actions: []*fairy.El{
-			kit.Button(T("g.cancel"), close, kit.Outline),
+			kit.Button(T("g.cancel"), close, kit.Ghost),
 			kit.Button(T(prefix+".confirm"), func() {
 				m.pasteDraft = nil
 				s.savePastedPreview(d)
@@ -933,7 +933,7 @@ func (s *Shell) extractDialog(cx *fairy.Cx) {
 		).Gap(8),
 		Width: 520,
 		Actions: []*fairy.El{
-			kit.Button(T(prefix+"cancel"), func() { answer("") }, kit.Outline),
+			kit.Button(T(prefix+"cancel"), func() { answer("") }, kit.Ghost),
 			kit.Button(T(prefix+"flatten_single_root"), func() { answer("flatten_single_root") }),
 			kit.Button(T(prefix+"keep_archive_root"), func() { answer("keep_archive_root") }),
 		},

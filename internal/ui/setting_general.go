@@ -217,10 +217,10 @@ func (s *Shell) updateSettings() []*fairy.El {
 	busy := s.updateBusy || status.IsChecking || status.IsDownloading
 	switch {
 	case status.UpdateDownloaded:
-		action = kit.Button(T("updater.actions.install"), s.promptUpdate, kit.Outline, kit.Small,
+		action = kit.Button(T("updater.actions.install"), s.promptUpdate, kit.Ghost, kit.Small,
 			kit.Icon(lucide.RefreshCw), kit.Loading(busy))
 	case offerDownload:
-		action = kit.Button(T("updater.actions.download"), s.downloadUpdate, kit.Outline, kit.Small,
+		action = kit.Button(T("updater.actions.download"), s.downloadUpdate, kit.Ghost, kit.Small,
 			kit.Icon(lucide.Download), kit.Loading(busy))
 	}
 

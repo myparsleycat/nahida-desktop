@@ -182,7 +182,7 @@ func (s *Shell) menuMakerCropDialog(cx *fairy.Cx) {
 				WFull(),
 		).Gap(8).Align(fairy.Center),
 		Actions: []*fairy.El{
-			kit.Button(T("g.cancel"), func() { m.crop = nil }, kit.Outline),
+			kit.Button(T("g.cancel"), func() { m.crop = nil }, kit.Ghost),
 			kit.Button(T("g.confirm"), s.confirmMenuMakerCrop),
 		},
 	})

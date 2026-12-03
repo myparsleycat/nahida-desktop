@@ -727,7 +727,7 @@ func (v *ModelViewer) wallpaperMakerDialogs(cx *fairy.Cx) {
 			Title:       c.title,
 			Description: c.description,
 			Alert:       true,
-			Actions:     []*fairy.El{kit.Button(T("g.cancel"), close, kit.Outline), confirm},
+			Actions:     []*fairy.El{kit.Button(T("g.cancel"), close, kit.Ghost), confirm},
 			OnClose:     close,
 			Key:         "model-viewer.sequence.confirm",
 		})
@@ -761,7 +761,7 @@ func (v *ModelViewer) wallpaperMakerDialogs(cx *fairy.Cx) {
 		Body: kit.TextField(n.name, func(value string) { n.name = limitRunes(value, sequenceNameMaxRune) },
 			kit.Label(T("g.name"))).AutoFocus().OnSubmit(func(string) { submit() }),
 		Actions: []*fairy.El{
-			kit.Button(T("g.cancel"), close, kit.Outline),
+			kit.Button(T("g.cancel"), close, kit.Ghost),
 			kit.Button(T("g.save"), submit, kit.Disabled(name == "")),
 		},
 		OnClose: close,

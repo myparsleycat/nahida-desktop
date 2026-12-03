@@ -149,17 +149,17 @@ func (s *Shell) diagnosticsSection(key string, running, launchDisabled bool) *fa
 	}
 	if armed {
 		actions.Child(
-			kit.Button(T(prefix+"launch"), func() { s.startImporter(key) }, kit.Outline, kit.Small,
+			kit.Button(T(prefix+"launch"), func() { s.startImporter(key) }, kit.Ghost, kit.Small,
 				kit.Icon(lucide.Play), kit.Disabled(running || launchDisabled),
 				kit.Loading(s.xxmi.guard.starting[key])),
 			kit.Button(T(prefix+"collect"), openReport, kit.Small, kit.Disabled(running)),
-			kit.Button(T(prefix+"changeOptions"), openStart, kit.Outline, kit.Small),
+			kit.Button(T(prefix+"changeOptions"), openStart, kit.Ghost, kit.Small),
 		)
 	}
 	if collected {
 		actions.Child(kit.Button(T(prefix+"report"), openReport, kit.Small))
 		if supported {
-			actions.Child(kit.Button(T(prefix+"restart"), openStart, kit.Outline, kit.Small))
+			actions.Child(kit.Button(T(prefix+"restart"), openStart, kit.Ghost, kit.Small))
 		}
 	}
 	if session != nil {
@@ -167,7 +167,7 @@ func (s *Shell) diagnosticsSection(key string, running, launchDisabled bool) *fa
 		if armed {
 			label = prefix + "end"
 		}
-		actions.Child(kit.Button(T(label), func() { s.endDiagnostics(key) }, kit.Outline, kit.Small,
+		actions.Child(kit.Button(T(label), func() { s.endDiagnostics(key) }, kit.Ghost, kit.Small,
 			kit.Loading(s.xxmi.busy["diagnostics-end:"+key])))
 	}
 	content.Child(actions)
@@ -294,7 +294,7 @@ func (s *Shell) diagnosticsStartDialog(cx *fairy.Cx, key string, d *diagnosticsS
 	kit.ShowDialog(cx, kit.DialogProps{
 		Title: T(prefix + "startTitle"), Description: T(prefix + "startDescription"), Body: body, Width: 512,
 		Actions: []*fairy.El{
-			kit.Button(T("g.cancel"), dismiss, kit.Outline, kit.Disabled(d.busy)),
+			kit.Button(T("g.cancel"), dismiss, kit.Ghost, kit.Disabled(d.busy)),
 			kit.Button(T(confirm), start, kit.Loading(d.busy)),
 		},
 		OnClose:         dismiss,
@@ -362,7 +362,7 @@ func (s *Shell) diagnosticsReportDialog(cx *fairy.Cx, key string, r *diagnostics
 					Ellipsis().
 					Tooltip(bundle.Path),
 				fairy.Text(formatSize(bundle.Size)).FontSize(12).LineHeight(16).Color(t.MutedForeground).Shrink(0),
-				kit.IconButton(lucide.FolderOpen, func() { s.openPath(folder) }, kit.Ghost, kit.XS,
+				kit.IconButton(lucide.FolderOpen, func() { s.openPath(folder) }, kit.XS,
 					kit.Tooltip(T(prefix+"openFolder"))).Label(T(prefix+"openFolder")),
 			).Gap(8).Align(fairy.Center),
 			fairy.Text(T(prefix+"bundleSummary", "log", log, "dumps", bundle.Dumps, "events", bundle.CrashEvents)).
@@ -410,13 +410,13 @@ func (s *Shell) diagnosticsReportDialog(cx *fairy.Cx, key string, r *diagnostics
 			keyed(s.xxmi.diagnostics, key).invalidate()
 		}
 	}
-	cancel := kit.Button(T("g.close"), dismiss, kit.Outline)
+	cancel := kit.Button(T("g.close"), dismiss, kit.Ghost)
 	submitLabel := T(feedbackPrefix + "submit")
 	if sending {
 		cancel = kit.Button(T(feedbackPrefix+"cancel"), func() {
 			r.cancelled = true
 			go s.deps.Feedback.Cancel()
-		}, kit.Outline)
+		}, kit.Ghost)
 		submitLabel = T(feedbackPrefix + "sending")
 	}
 	send := func() {
@@ -515,7 +515,7 @@ func (s *Shell) diagnosticsModPicker(key string, r *diagnosticsReport, disabled 
 		for _, mod := range r.mods {
 			chips.Child(fairy.Row(
 				fairy.Text(mod.Relative).FontSize(12).LineHeight(16).MinW(0).Ellipsis().Tooltip(mod.Path),
-				kit.IconButton(lucide.X, func() { r.toggle(mod, false) }, kit.Ghost, kit.XS, kit.Disabled(disabled),
+				kit.IconButton(lucide.X, func() { r.toggle(mod, false) }, kit.XS, kit.Disabled(disabled),
 					kit.Label(T("page.setting.feedback.attachments.remove"))),
 			).Key("xxmi.diagnostics-mod:"+mod.Relative).Gap(2).Align(fairy.Center).PadEdges(2, 2, 2, 8).Radius(6).
 				Fill(t.Muted.Alpha(0.5)).MinW(0).Shrink(1))
@@ -579,7 +579,7 @@ func (s *Shell) diagnosticsModList(key string, r *diagnosticsReport, parent stri
 			if open {
 				turn, label = math.Pi/2, prefix+"collapseMod"
 			}
-			toggle = kit.IconButton(lucide.ChevronRight, func() { r.expanded[mod.Relative] = !open }, kit.Ghost,
+			toggle = kit.IconButton(lucide.ChevronRight, func() { r.expanded[mod.Relative] = !open },
 				kit.XS, kit.Label(T(label, "name", mod.Name))).Expanded(open).Rotate(turn).
 				ScaleMotion(motion.Snappy)
 		}

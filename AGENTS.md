@@ -30,6 +30,16 @@
 - `ui.Deps.Ready` (the runtime's `startup.wait`) blocks until startup maintenance finishes. Screens run mod service calls and setting writes after it (`Shell.background`, `runSettingWrites`); new screens that call services during startup must do the same.
 - The single-instance ID `com.nahida.desktop` in `app.go` names the mutex the installer checks (`scripts/nsis-uninstaller.test.mjs`); keep it a string literal and change both together.
 
+### UI style
+
+These rules apply to every screen and dialog.
+
+- Fields are ghost: `ui.Theme` sets `kit.Theme.GhostFields`, so text fields, selects, comboboxes and other kit fields take a Muted fill without a border. Do not pass `kit.Outline` to a field or draw field borders by hand. Style a custom input with `kit.FieldBox`; use `kit.TextField` with `kit.InputKey` when the input needs a key for `Window.Focus`.
+- Buttons are ghost unless they carry the primary or a destructive action: `kit.Default` for the primary action, `kit.Destructive` for a destructive one, `kit.Ghost` for the rest. `kit.IconButton` is ghost by default. Do not use `kit.Outline` on buttons; badges keep it.
+- Separate groups with spacing, not `kit.Separator` or `kit.VSeparator`. Menus keep their separator items.
+- Give one setting one control: a choice and its direction, such as a sort field and order, go in one icon `kit.DropdownMenu` with `Radio` items under `Heading` items. Actions on a choice, such as adding or editing one, go at the end of its menu (`kit.SelectTrigger` with `kit.DropdownMenu`), not in a `+` button beside it.
+- In a toolbar, keep icon buttons 4 pixels apart and groups 12 pixels apart, and give every icon button a `kit.Tooltip` and `Label`.
+
 ## Required Gateways
 
 Each cross-cutting policy below has one owning package. Go through it instead of calling the standard library or a third-party package directly, and take the shared instance wired in `internal/app/runtime.go` through the feature's options rather than constructing a second one. When a gateway lacks something, extend the gateway; do not bypass it.
