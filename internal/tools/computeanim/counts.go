@@ -476,6 +476,57 @@ func (m *modINIs) matchingOverrides(file *iniFile, section *frameswap.Section) i
 	}
 }
 
+func matchesWholeHash(file *iniFile, section *frameswap.Section) bool {
+	matches := true
+	eachStatement(file, section, func(s *frameswap.Statement) {
+		key := s.Key()
+		if (strings.HasPrefix(key, "match_") && key != "match_priority" && key != "match_first_index") ||
+			key == "filter_index" {
+			matches = false
+		}
+		if key == "match_first_index" {
+			if _, ok := file.callGraph().firstIndex[section]; !ok {
+				matches = false
+			}
+		}
+	})
+	return matches
+}
+
+func (file *iniFile) drawLink(v *frameswap.Section) *frameswap.Section {
+	calls := file.callGraph()
+	name := strings.ToLower(v.Name)
+	hash := calls.hashed[v]
+	if _, limited := calls.firstIndex[v]; limited || hash == "" || !strings.HasPrefix(name, "textureoverride") ||
+		calls.byName[name] != v || !matchesWholeHash(file, v) {
+		return nil
+	}
+
+	i := calls.byName[name+"ib"]
+	if i == nil {
+		return nil
+	}
+	if _, limited := calls.firstIndex[i]; limited || calls.hashed[i] == "" || calls.hashed[i] == hash ||
+		calls.byName[strings.ToLower(i.Name)] != i || !matchesWholeHash(file, i) ||
+		!file.bindingFlow().gameDrawBindings(i).alwaysSkips() {
+		return nil
+	}
+	return i
+}
+
+func (m *modINIs) drawLinkSide(file *iniFile, i *frameswap.Section) iter.Seq[*frameswap.Section] {
+	return func(yield func(*frameswap.Section) bool) {
+		if !yield(i) {
+			return
+		}
+		for _, section := range m.matchingOverrides(file, i) {
+			if !yield(section) {
+				return
+			}
+		}
+	}
+}
+
 func (b bindings) alwaysSkips() bool {
 	for state := range b {
 		if !state.skip {
@@ -540,6 +591,20 @@ func (t *track) overridePeers(home map[*frameswap.Section]bool) map[*frameswap.S
 			skinning = true
 		}
 	}
+
+	indexSide := make(map[*frameswap.Section][]*frameswap.Section)
+	vertexSide := make(map[*frameswap.Section][]*frameswap.Section)
+	for _, file := range t.mod.files {
+		for v := range file.callGraph().hashed {
+			if i := file.drawLink(v); i != nil {
+				for section := range t.mod.drawLinkSide(file, i) {
+					indexSide[v] = append(indexSide[v], section)
+					vertexSide[section] = append(vertexSide[section], v)
+				}
+			}
+		}
+	}
+
 	for _, source := range t.mod.files {
 		calls := source.callGraph()
 		flow := source.bindingFlow()
@@ -553,21 +618,8 @@ func (t *track) overridePeers(home map[*frameswap.Section]bool) map[*frameswap.S
 				peer.skinned = true
 				peers[section] = peer
 			}
-			skip := end.alwaysSkips() && strings.HasPrefix(strings.ToLower(section.Name), "textureoverride")
-			if skip {
-				eachStatement(source, section, func(s *frameswap.Statement) {
-					key := s.Key()
-					if (strings.HasPrefix(key, "match_") && key != "match_priority" && key != "match_first_index") ||
-						key == "filter_index" {
-						skip = false
-					}
-					if key == "match_first_index" {
-						if _, ok := calls.firstIndex[section]; !ok {
-							skip = false
-						}
-					}
-				})
-			}
+			skip := end.alwaysSkips() && strings.HasPrefix(strings.ToLower(section.Name), "textureoverride") &&
+				matchesWholeHash(source, section)
 			var preAttrs, postAttrs attributeSlots
 			for state := range end {
 				preAttrs.merge(t.attributeSlots(source, state, attributeSlots{}))
@@ -578,6 +630,7 @@ func (t *track) overridePeers(home map[*frameswap.Section]bool) map[*frameswap.S
 			if !pos && !ib && !skinned && !skip && preAttrs == (attributeSlots{}) && postAttrs == (attributeSlots{}) {
 				continue
 			}
+			_, limited := calls.firstIndex[section]
 			for file, other := range t.mod.matchingOverrides(source, section) {
 				peer := peers[other]
 				peer.game.merge(preAttrs)
@@ -589,12 +642,31 @@ func (t *track) overridePeers(home map[*frameswap.Section]bool) map[*frameswap.S
 				peer.position = peer.position || pos
 				peer.index = peer.index || ib
 				peer.skinned = peer.skinned || skinned
-				_, limited := calls.firstIndex[section]
 				_, otherLimited := file.callGraph().firstIndex[other]
 				if skip && (!limited || otherLimited) &&
 					strings.HasPrefix(strings.ToLower(other.Name), "textureoverride") {
 					peer.skipped = true
 				}
+				peers[other] = peer
+			}
+
+			// The index-buffer side draws with what the vertex-buffer side binds, as the GIMI object template expects.
+			for _, other := range indexSide[section] {
+				peer := peers[other]
+				peer.position = peer.position || pos
+				peer.index = peer.index || ib
+				peer.before.merge(preAttrs)
+				peer.game.merge(preAttrs)
+				peer.post.merge(preAttrs)
+				peer.post.merge(postAttrs)
+				peer.skipped = peer.skipped || skip
+				peers[other] = peer
+			}
+			for _, other := range vertexSide[section] {
+				peer := peers[other]
+				peer.skipped = peer.skipped || skip && !limited
+				peer.game.merge(preAttrs)
+				peer.post.merge(preAttrs)
 				peers[other] = peer
 			}
 		}
@@ -624,7 +696,7 @@ func (t *track) skinningDraw(state bindingState) bool {
 	return slices.ContainsFunc(t.attrs, func(p *part) bool { return p.member(blend) })
 }
 
-func (t *track) partialDraw(countLines []int) (*iniFile, int) {
+func (t *track) partialDraw(countLines []int) (file *iniFile, line int, countSensitive bool) {
 	whole := make(map[int]bool, len(countLines))
 	for _, line := range countLines {
 		whole[line] = true
@@ -672,13 +744,19 @@ func (t *track) partialDraw(countLines []int) (*iniFile, int) {
 				const blend = uint64(1) << skinBlendSlot
 				return own && attrs.unmapped&blend != 0 || !own && attrs.remapped&blend != 0
 			}
-			indexed := func(state bindingState, zero, game bool) bool {
+			indexedUsage := func(state bindingState) (ownPos, ownIB, usesPos, usesIB bool) {
 				pos, ib := state.buffers[posSlot], state.buffers[ibSlot]
 				peer := peers[state.root]
-				gamePos, gameIB := strings.HasPrefix(pos, unboundPrefix), strings.HasPrefix(ib, unboundPrefix)
-				ownPos, ownIB := local && t.position.member(pos), local && t.ownsIndex(ib)
-				usesPos := ownPos || gamePos && peer.position
-				usesIB := ownIB || gameIB && peer.index
+				ownPos, ownIB = local && t.position.member(pos), local && t.ownsIndex(ib)
+				usesPos = ownPos || strings.HasPrefix(pos, unboundPrefix) && peer.position
+				usesIB = ownIB || strings.HasPrefix(ib, unboundPrefix) && peer.index
+				return ownPos, ownIB, usesPos, usesIB
+			}
+			indexed := func(state bindingState, zero, game bool) bool {
+				ownPos, ownIB, usesPos, usesIB := indexedUsage(state)
+				gamePos := strings.HasPrefix(state.buffers[posSlot], unboundPrefix)
+				gameIB := strings.HasPrefix(state.buffers[ibSlot], unboundPrefix)
+				peer := peers[state.root]
 				attrs := attributes(state, game)
 				if (usesPos || usesIB) && attrs.unmapped>>uvSlot != 0 ||
 					!usesPos && (!gamePos || !peer.skinned) && attrs.remapped>>uvSlot != 0 {
@@ -705,6 +783,7 @@ func (t *track) partialDraw(countLines []int) (*iniFile, int) {
 							partial = s.Line
 							return
 						}
+						countSensitive = countSensitive || local && t.position.member(state.buffers[skinSlot])
 					}
 				case "run":
 					if flow.calls.callee(s) == nil && file.externalEffects(s.Value()).draws {
@@ -730,6 +809,8 @@ func (t *track) partialDraw(countLines []int) (*iniFile, int) {
 							partial = s.Line
 							return
 						}
+						_, _, usesPos, usesIB := indexedUsage(state)
+						countSensitive = countSensitive || zero && usesPos && !usesIB
 					}
 				case "draw", "drawinstanced", "drawinstancedindirect", "drawauto":
 					start, count, ok := vertexRange(key, s.Value(), t.unify.count)
@@ -743,6 +824,7 @@ func (t *track) partialDraw(countLines []int) (*iniFile, int) {
 							partial = s.Line
 							return
 						}
+						countSensitive = countSensitive || ownPos || inherited
 						if !inherited &&
 							(!scope[section] || ownerOf(t.file, t.position.paths, sizes, home, []string{pos}) == ownerOther) {
 							continue
@@ -764,7 +846,7 @@ func (t *track) partialDraw(countLines []int) (*iniFile, int) {
 				}
 			})
 			if partial >= 0 {
-				return file, partial
+				return file, partial, countSensitive
 			}
 			if file.callGraph().hashed[section] == "" {
 				continue
@@ -772,15 +854,15 @@ func (t *track) partialDraw(countLines []int) (*iniFile, int) {
 			for end := range flow.gameDrawBindings(section) {
 				if skinMismatch(end, attributes(end, true)) ||
 					!end.skip && !peers[section].skipped && indexed(end, false, true) {
-					return file, section.Header
+					return file, section.Header, countSensitive
 				}
 				if local && t.componentHook(section, "texcoord") && t.unmappedAttribute(file, end.buffers[uvSlot]) {
-					return file, section.Header
+					return file, section.Header, countSensitive
 				}
 			}
 		}
 	}
-	return nil, -1
+	return nil, -1, countSensitive
 }
 
 func (t *track) unmappedAttribute(file *iniFile, name string) bool {

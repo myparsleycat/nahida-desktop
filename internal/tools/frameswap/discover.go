@@ -28,17 +28,15 @@ type File struct {
 type Mod struct {
 	Root  string
 	Files []*File
-	// Disabled holds the INIs 3DMigoto skips, read only for the files they
-	// name, and Replaced the paths of those that only work in place of a
-	// loaded INI. KeepAll is set when one of Disabled could not be read.
-	Disabled []*File
-	Replaced []string
-	KeepAll  bool
+	// Replaced lists disabled merge sources. Other disabled INIs are split
+	// between Disabled and Unreadable according to whether they could be read.
+	Disabled   []*File
+	Unreadable []string
+	Replaced   []string
 }
 
-// Load reads the INIs of the mod at root. Those in files or folders
-// named DISABLED* below root, which 3DMigoto skips, go to Disabled, except
-// the sources explicitly listed by a merged INI.
+// Load treats DISABLED* file and folder names below root as disabled, including
+// merge sources explicitly listed by an enabled INI.
 func Load(ctx context.Context, root string) (*Mod, error) {
 	release, err := diskio.AcquireDir(ctx, root)
 	if err != nil {
@@ -103,10 +101,64 @@ func Load(ctx context.Context, root string) (*Mod, error) {
 		if replacesINI(replaced, path) {
 			mod.Replaced = append(mod.Replaced, path)
 		} else {
-			mod.KeepAll = true
+			mod.Unreadable = append(mod.Unreadable, path)
 		}
 	}
 	return mod, err
+}
+
+// LeftOut returns what a converted copy of the mod must not carry: the
+// unreadable disabled INIs, the disabled INIs that name a file removedFile
+// reports or reference a resource removedResource reports without declaring
+// their own resource of that name, and the files only those INIs name.
+// Disabled INIs never keep removed files in the copy.
+func (m *Mod) LeftOut(removedFile func(path string) bool, removedResource func(key string) bool) []string {
+	affected := func(file *File) bool {
+		for _, r := range file.Resources {
+			if r.Path != "" && removedFile(r.Path) {
+				return true
+			}
+		}
+		for _, ref := range CollectReferencesWithResourceNames(file) {
+			token := ref.Token.Text
+			key := ResourceKey(token[strings.LastIndexByte(token, '\\')+1:])
+			if file.Resources[key] == nil && removedResource(key) {
+				return true
+			}
+		}
+		return false
+	}
+
+	paths := slices.Clone(m.Unreadable)
+	named := make(map[string]bool)
+	var left []*File
+	for _, file := range m.Files {
+		for _, r := range file.Resources {
+			named[platform.PathFoldKey(r.Path)] = true
+		}
+	}
+	for _, file := range m.Disabled {
+		if affected(file) {
+			left = append(left, file)
+			paths = append(paths, file.Path)
+			continue
+		}
+		for _, r := range file.Resources {
+			named[platform.PathFoldKey(r.Path)] = true
+		}
+	}
+
+	for _, file := range left {
+		for _, r := range file.Resources {
+			key := platform.PathFoldKey(r.Path)
+			if r.Path != "" && !named[key] {
+				named[key] = true
+				paths = append(paths, r.Path)
+			}
+		}
+	}
+	slices.Sort(paths)
+	return paths
 }
 
 func readINIText(path string) (*Text, error) {

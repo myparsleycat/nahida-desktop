@@ -43,14 +43,13 @@ func (p *plan) findDropped(paths map[string]string, infos map[string]frameInfo) 
 		}
 	}
 	refs := make(map[string]bool)
-	for _, files := range [][]*frameswap.File{p.mod.Files, p.mod.Disabled} {
-		for _, file := range files {
-			resourceReferences(file, converted[file], func(key string) { refs[key] = true })
-		}
+	for _, file := range p.mod.Files {
+		resourceReferences(file, converted[file], func(key string) { refs[key] = true })
 	}
 
 	p.deleted = make(map[*frameswap.File]map[string]bool)
 	p.dropped = make(map[string]bool)
+	removedResources := make(map[string]bool)
 	for _, v := range p.videos {
 		deleted := p.deleted[v.file]
 		if deleted == nil {
@@ -61,28 +60,38 @@ func (p *plan) findDropped(paths map[string]string, infos map[string]frameInfo) 
 		v.anchor = v.resources[0].Section.Header
 		for _, r := range v.resources {
 			v.anchor = min(v.anchor, r.Section.Header)
-			if refs[r.Key] || p.mod.KeepAll {
+			if refs[r.Key] {
 				shared = true
 				continue
 			}
 			deleted[r.Key] = true
+			removedResources[r.Key] = true
 			p.dropped[platform.PathFoldKey(r.Path)] = true
 		}
 		if shared {
 			v.Warnings = append(v.Warnings, WarningSharedFramesKept)
 		}
 	}
-	for _, files := range [][]*frameswap.File{p.mod.Files, p.mod.Disabled} {
-		for _, file := range files {
-			for key, r := range file.Resources {
-				if r.Path != "" && !p.deleted[file][key] {
-					delete(p.dropped, platform.PathFoldKey(r.Path))
-				}
+	for _, file := range p.mod.Files {
+		for key, r := range file.Resources {
+			if r.Path != "" && !p.deleted[file][key] {
+				delete(p.dropped, platform.PathFoldKey(r.Path))
 			}
 		}
 	}
 	for path := range p.dropped {
 		p.removedBytes += infos[paths[path]].size
+	}
+
+	leftOut := p.mod.LeftOut(
+		func(path string) bool { return p.dropped[platform.PathFoldKey(path)] },
+		func(key string) bool { return removedResources[key] },
+	)
+	for _, path := range leftOut {
+		p.dropped[platform.PathFoldKey(path)] = true
+		if info, err := os.Stat(path); err == nil {
+			p.removedBytes += info.Size()
+		}
 	}
 }
 
@@ -123,7 +132,10 @@ func (p *plan) emitINI(file *frameswap.File, input ApplyInput) ([]byte, error) {
 		// Blank lines before another dropped section go too, so a run of frame sections leaves one separator.
 		// A comment among them, or a Video section taking the next one's place, keeps them.
 		if i+1 < len(file.Sections) && dropped(file.Sections[i+1]) && len(blocks[file.Sections[i+1].Header]) == 0 &&
-			!slices.ContainsFunc(lines[last+1:section.End], func(line string) bool { return strings.TrimSpace(line) != "" }) {
+			!slices.ContainsFunc(
+				lines[last+1:section.End],
+				func(line string) bool { return strings.TrimSpace(line) != "" },
+			) {
 			last = section.End - 1
 		}
 		ed.InsertBefore(section.Header, blocks[section.Header]...)

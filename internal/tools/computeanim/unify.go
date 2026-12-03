@@ -129,16 +129,25 @@ func (t *track) analyze(ctx context.Context, progress progressFunc) (string, str
 
 	stride := t.layout.stride
 	read := func(path string) ([]byte, error) { return readFile(ctx, path) }
-	base, err := readSourceRecords(read, t.position.paths[0], t.counts[0], stride)
-	if err != nil {
-		return "", "", err
-	}
+	var base []byte
 	moving := make([]bool, u.count)
-	for frame := 1; frame < frames; frame++ {
-		data, err := readSourceRecords(read, t.position.paths[frame], t.counts[frame], stride)
+	for frame, path := range t.position.paths {
+		data, err := readSourceRecords(read, path, t.counts[frame], stride)
 		if err != nil {
 			return "", "", err
 		}
+		if frame == 0 {
+			if t.layout.kind == layoutRecords && stride == 24 && packedPositionRecords(data) {
+				t.layout.packed = true
+				t.layout.normal = -1
+			}
+			base = data
+			continue
+		}
+		if t.layout.packed && !packedPositionRecords(data) {
+			return ReasonLayoutUnknown, fmt.Sprintf("%s frame %d", path, t.clock.Start+frame), nil
+		}
+
 		for v := range u.count {
 			if moving[v] {
 				continue
@@ -158,7 +167,7 @@ func (t *track) analyze(ctx context.Context, progress progressFunc) (string, str
 			u.animated = append(u.animated, uint32(v))
 		}
 	}
-	u.normalize = t.layout.kind == layoutRecords && unitNormals(base, t.layout, u)
+	u.normalize = t.layout.kind == layoutRecords && !t.layout.packed && unitNormals(base, t.layout, u)
 
 	if reason, detail := t.checkShaderLimits(); reason != "" {
 		return reason, detail, nil
@@ -182,8 +191,8 @@ func (t *track) checkShaderLimits() (string, string) {
 }
 
 // checkCounts fails when the unified mesh outgrows its index format, or
-// outgrows every frame with no vertex count line the converter can raise or
-// with one it cannot tie to the track, or a partial draw cannot be remapped.
+// outgrows every frame and a vertex count cannot be raised safely, or a
+// partial draw cannot be remapped.
 func (t *track) checkCounts() (string, string) {
 	u := t.unify
 	for _, p := range t.indices {
@@ -198,8 +207,11 @@ func (t *track) checkCounts() (string, string) {
 		}
 		inScope = short
 	}
+	sensitive := true
 	if u.reordered {
-		if file, line := t.partialDraw(inScope); file != nil {
+		file, line, countSensitive := t.partialDraw(inScope)
+		sensitive = countSensitive
+		if file != nil {
 			return ReasonVertexCountAmbiguous, fmt.Sprintf("%s line %d uses an unmapped vertex range", file.Rel, line+1)
 		}
 	}
@@ -211,10 +223,22 @@ func (t *track) checkCounts() (string, string) {
 		return ReasonVertexCountAmbiguous, fmt.Sprintf("line %d", untied[0]+1)
 	}
 	t.countLines = inScope
-	if len(t.countLines) > 0 || len(t.overrides) > 0 || t.hasCountSlot() {
+	if len(t.countLines) > 0 || len(t.overrides) > 0 || t.hasCountSlot() ||
+		!sensitive && t.layout.kind == layoutRecords && !t.skinsPositions() {
 		return "", ""
 	}
 	return ReasonVertexCountGrows, fmt.Sprintf("%d to %d vertices", largest, u.count)
+}
+
+func (t *track) skinsPositions() bool {
+	for _, g := range t.position.groups {
+		for _, s := range g.Slots {
+			if s.Key == `resource\srmi\positionbuffer` {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // hasCountSlot reports a vertex count that differs between the frames of a

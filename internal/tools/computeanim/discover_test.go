@@ -268,28 +268,6 @@ ib = ResourceBodyIB.1
 			},
 		},
 		{
-			name:     "files of a disabled INI stay in the copy",
-			importer: "GIMI",
-			ini:      clockINI + meshINI("Body", "ResourceBodyPosition", `$\SRMI\vertcount = 4`),
-			extra: map[string][]byte{"DISABLED_mod.ini": []byte(`[ResourceAlt]
-type = Buffer
-stride = 40
-filename = Body1.buf
-`)},
-			check: func(t *testing.T, p *plan) {
-				t.Helper()
-				if len(p.tracks) != 1 {
-					t.Fatalf("tracks %+v, kept %+v", p.summaries(), p.kept)
-				}
-				target := generateTestMod(t, p)
-				for _, name := range []string{"DISABLED_mod.ini", "Body1.buf"} {
-					if _, err := os.Stat(filepath.Join(target, name)); err != nil {
-						t.Fatal(err)
-					}
-				}
-			},
-		},
-		{
 			name:     "replaced disabled INIs are not copied",
 			importer: "GIMI",
 			ini: `; Merged Mod: .\01\Body.ini` + "\n" + clockINI + meshINI(
@@ -1026,11 +1004,77 @@ func TestEqualFrameCountsPartialDraw(t *testing.T) {
 	}
 }
 
+func TestDisabledINICopy(t *testing.T) {
+	const localReference = "[CommandListAlt]\nib = \\Object\\resourceBODYib.0\n"
+	for _, tt := range []struct {
+		name     string
+		ini      []byte
+		keepINI  bool
+		ownFiles bool
+	}{
+		{
+			name: "names a removed frame", ownFiles: true,
+			ini: []byte("[ResourceAlt]\nfilename = Body1.buf\n[ResourceOwn]\nfilename = Own.buf\n" +
+				"[ResourceShared]\nfilename = Shared.buf\n"),
+		},
+		{name: "references a rewritten resource", ini: []byte(localReference)},
+		{
+			name: "declares its own unrelated file", keepINI: true,
+			ini: []byte(localReference + "[ResourceBodyIB.0]\nfilename = Other.buf\n"),
+		},
+		{name: "unreadable UTF-16", ini: []byte{0xff, 0xfe, '[', 0}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			files := meshFiles("Body")
+			files["mod.ini"] = []byte(clockINI + meshINI("Body", "ResourceBodyPosition", `$\SRMI\vertcount = 4`))
+			files["DISABLED_mod.ini"] = tt.ini
+			if tt.keepINI {
+				files["Other.buf"] = positionRecords(0)
+			}
+			if tt.ownFiles {
+				files["Own.buf"] = positionRecords(0)
+				files["Shared.buf"] = positionRecords(0)
+				files["extra.ini"] = []byte("[ResourceShared]\nfilename = Shared.buf\n")
+			}
+			p, err := analyzeMod(t.Context(), writeTestMod(t, files), "GIMI", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(p.tracks) != 1 {
+				t.Fatalf("tracks %+v, kept %+v", p.summaries(), p.kept)
+			}
+			target := generateTestMod(t, p)
+			absent := []string{"Body0.buf", "Body1.buf", "Body0.ib", "Body1.ib"}
+			if tt.keepINI {
+				for _, name := range []string{"DISABLED_mod.ini", "Other.buf"} {
+					data, err := os.ReadFile(filepath.Join(target, name))
+					if err != nil || !bytes.Equal(data, files[name]) {
+						t.Errorf("copy of %s differs from source: %v", name, err)
+					}
+				}
+			} else {
+				absent = append(absent, "DISABLED_mod.ini")
+			}
+			if tt.ownFiles {
+				absent = append(absent, "Own.buf")
+				if _, err := os.Stat(filepath.Join(target, "Shared.buf")); err != nil {
+					t.Errorf("Shared.buf is named by an enabled INI and must stay: %v", err)
+				}
+			}
+			for _, name := range absent {
+				if _, err := os.Stat(filepath.Join(target, name)); !errors.Is(err, fs.ErrNotExist) {
+					t.Errorf("expected %s to be absent: %v", name, err)
+				}
+			}
+		})
+	}
+}
+
 func TestEstimateRetainedBuffer(t *testing.T) {
 	files := meshFiles("Body")
 	files["mod.ini"] = []byte(clockINI + meshINI("Body", "ResourceBodyPosition", `$\SRMI\vertcount = 4`))
 	estimate := func(resource string) int64 {
-		files["DISABLED alt.ini"] = []byte(
+		files["alt.ini"] = []byte(
 			"[ResourcePosition]\ntype = Buffer\nstride = 40\nfilename = " + resource + "\n",
 		)
 		p, err := analyzeMod(t.Context(), writeTestMod(t, files), "SRMI", nil)
@@ -1508,6 +1552,157 @@ func TestDiscoverHyphenatedResourceNames(t *testing.T) {
 			}
 			if len(p.tracks) != 1 || len(p.kept) != 0 || p.tracks[0].id != tt.id {
 				t.Fatalf("tracks %+v, kept %+v", p.summaries(), p.kept)
+			}
+			generateTestMod(t, p)
+		})
+	}
+}
+
+// gimiObjectINI is the GIMI object template merged into frames: vb0 under
+// the vertex buffer hash, the draw under the index buffer hash, and the
+// indices under a match_first_index override of that hash.
+func gimiObjectINI(bodyExtra, skip string, headIndices bool) string {
+	ini := clockINI + `
+[TextureOverrideBody]
+hash = 11111111
+run = CommandListBody
+
+[TextureOverrideBodyIB]
+hash = 22222222
+run = CommandListBodyIB
+
+[CommandListBody]
+if $swapvar == 0
+	vb0 = ResourceBody.0
+` + bodyExtra + `else if $swapvar == 1
+	vb0 = ResourceBody.1
+` + strings.ReplaceAll(bodyExtra, ".0", ".1") + `endif
+
+[CommandListBodyIB]
+if $swapvar == 0
+` + skip + `	drawindexed = auto
+else if $swapvar == 1
+` + skip + `	drawindexed = auto
+endif
+`
+	if headIndices {
+		ini += `
+[TextureOverrideBodyHead]
+hash = 22222222
+match_first_index = 0
+run = CommandListBodyHead
+
+[CommandListBodyHead]
+if $swapvar == 0
+	ib = ResourceBodyHeadIB.0
+else if $swapvar == 1
+	ib = ResourceBodyHeadIB.1
+endif
+`
+	}
+	for frame := range 2 {
+		ini += fmt.Sprintf(`
+[ResourceBody.%[1]d]
+type = Buffer
+stride = 40
+filename = Body%[1]d.buf
+
+[ResourceBodyHeadIB.%[1]d]
+type = Buffer
+format = DXGI_FORMAT_R16_UINT
+filename = Body%[1]d.ib
+`, frame)
+	}
+	return ini
+}
+
+func TestGIMIObjectDrawLink(t *testing.T) {
+	const skip = "\thandling = skip\n"
+	for _, tt := range []struct {
+		name   string
+		ini    string
+		reason string
+	}{
+		{name: "indices under the index buffer hash", ini: gimiObjectINI("", skip, true)},
+		{name: "indices with positions", ini: gimiObjectINI("\tib = ResourceBodyHeadIB.0\n", skip, false)},
+		{name: "game draw not skipped", ini: gimiObjectINI("", "", true), reason: ReasonNoIndexBuffer},
+		{
+			name:   "non-indexed draw",
+			ini:    gimiObjectINI("\tdraw = 1, 0\n", skip, true),
+			reason: ReasonVertexCountGrows,
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			files := meshFiles("Body")
+			maps.Copy(files, fiveVertexFrame())
+			files["mod.ini"] = []byte(tt.ini)
+			p, err := analyzeMod(t.Context(), writeTestMod(t, files), "GIMI", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if tt.reason != "" {
+				if len(p.tracks) != 0 || keptReason(p, "ResourceBody.0") != tt.reason {
+					t.Fatalf("tracks %+v, kept %+v, want %s", p.summaries(), p.kept, tt.reason)
+				}
+				return
+			}
+			if len(p.tracks) != 1 || len(p.kept) != 0 || p.tracks[0].unify.count != 6 {
+				t.Fatalf("tracks %+v, kept %+v", p.summaries(), p.kept)
+			}
+			ini := readTestINI(t, generateTestMod(t, p))
+			for _, want := range []string{"vb0 = ResourceNhdFI_Body_Out", "filename = ComputeAnim/Body_bodyheadib0.ib"} {
+				if !strings.Contains(ini, want) {
+					t.Errorf("converted INI lacks %q:\n%s", want, ini)
+				}
+			}
+			if strings.Contains(ini, "[ResourceBodyHeadIB.1]") {
+				t.Errorf("converted INI keeps the second frame's indices:\n%s", ini)
+			}
+		})
+	}
+}
+
+func TestGIMIPackedRecords(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		badW bool
+	}{
+		{name: "packed object"},
+		{name: "inconsistent second frame", badW: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			files := meshFiles("Body")
+			ini := gimiObjectINI("", "\thandling = skip\n", true)
+			files["mod.ini"] = []byte(strings.ReplaceAll(ini, "stride = 40", "stride = 24"))
+			for frame := range 2 {
+				var data []byte
+				for v := range 4 {
+					for _, word := range []uint32{
+						uint32(encodeHalf(float32(v + frame))), 0x3c000000, 0x7f7f0000, 0, 0, 0x7f00007f,
+					} {
+						data = binary.LittleEndian.AppendUint32(data, word)
+					}
+				}
+				if frame == 1 && tt.badW {
+					data[3*24+7] = 0
+				}
+				files[fmt.Sprintf("Body%d.buf", frame)] = data
+			}
+
+			p, err := analyzeMod(t.Context(), writeTestMod(t, files), "GIMI", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tt.badW {
+				if len(p.tracks) != 0 || len(p.kept) != 1 || p.kept[0].Reason != ReasonLayoutUnknown ||
+					!strings.HasSuffix(p.kept[0].Detail, "Body1.buf frame 1") {
+					t.Fatalf("tracks %+v, kept %+v, want layout rejection for Body1.buf frame 1", p.summaries(), p.kept)
+				}
+				return
+			}
+			if len(p.tracks) != 1 || len(p.kept) != 0 || !p.tracks[0].layout.packed {
+				t.Fatalf("want one packed track, got tracks %+v, kept %+v", p.summaries(), p.kept)
 			}
 			generateTestMod(t, p)
 		})

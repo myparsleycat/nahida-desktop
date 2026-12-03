@@ -129,7 +129,7 @@ func TestDetectAndEmit(t *testing.T) {
 		t.Fatalf("unexpected kept parts: %+v", p.kept)
 	}
 	for i, want := range [][]string{
-		{WarningSharedFramesKept}, {WarningSharedFramesKept}, {WarningStackedForHeight, WarningWidthPadded}, {},
+		{WarningSharedFramesKept}, {}, {WarningStackedForHeight, WarningWidthPadded}, {},
 	} {
 		if !slices.Equal(p.videos[i].Warnings, want) {
 			t.Errorf("%s warnings = %v, want %v", ids[i], p.videos[i].Warnings, want)
@@ -145,6 +145,8 @@ func TestDetectAndEmit(t *testing.T) {
 	dropped := []string{
 		"X1-2.dds",
 		"frames/Tint1.dds",
+		"frames/Tint2.dds",
+		"DISABLED extras.ini",
 		"Fast1.dds",
 		"Fast2.dds",
 		"frames/Glow1.dds",
@@ -163,7 +165,7 @@ func TestDetectAndEmit(t *testing.T) {
 		removedBytes += info.Size()
 	}
 	if len(p.dropped) != len(dropped) || p.removedBytes != removedBytes {
-		t.Fatalf("dropped = %v (%d bytes), want %v (%d bytes)", p.dropped, p.removedBytes, dropped, removedBytes)
+		t.Errorf("dropped = %v (%d bytes), want %v (%d bytes)", p.dropped, p.removedBytes, dropped, removedBytes)
 	}
 
 	input, err := normalizeInput(ApplyInput{})
@@ -174,7 +176,7 @@ func TestDetectAndEmit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := fixtureBytes("; NameCard\n; nahida-video-texture 1.0.0\n" +
+	want := fixtureBytes("; NameCard\n; nahida-video-texture 1.0.1\n" +
 		"; Animated textures play from type = Video resources (XXMI DLL 1.3.4-nhd.39 or newer).\n" +
 		"\n" + clockFixture + `[TextureOverrideSlow]
 this = ResourceX1
@@ -209,8 +211,6 @@ filename = frames\Tint.mp4
 clock = frame_number
 speed = 0.25
 color_space = Linear
-[ResourceTint2]
-filename = frames\Tint2.dds
 
 ; 2 frames, one every 2 game frames
 [ResourceFastVideo]

@@ -206,6 +206,142 @@ func TestRecordsKernel(t *testing.T) {
 	}
 }
 
+func encodeHalf(v float32) uint16 {
+	sign := uint16(math.Float32bits(v)>>16) & 0x8000
+	magnitude := math.Abs(float64(v))
+	if math.IsNaN(magnitude) {
+		return sign | 0x7e00
+	}
+	if magnitude >= 65520 {
+		return sign | 0x7c00
+	}
+	exp := max(-14, math.Ilogb(magnitude))
+	units := uint16(math.RoundToEven(math.Ldexp(magnitude, 10-exp)))
+	return sign | (uint16(exp+14)<<10 + units)
+}
+
+func decodeHalf(h uint16) float32 {
+	sign := uint32(h&0x8000) << 16
+	exp := uint32(h>>10) & 31
+	frac := uint32(h & 0x3ff)
+	switch exp {
+	case 0:
+		return math.Float32frombits(sign | math.Float32bits(float32(frac)*0x1p-24))
+	case 31:
+		return math.Float32frombits(sign | 0x7f800000 | frac<<13)
+	default:
+		return math.Float32frombits(sign | (exp+112)<<23 | frac<<13)
+	}
+}
+
+func TestPackedRecordsKernel(t *testing.T) {
+	const frames, vertices, words = 4, 19, 6
+	rng := rand.New(rand.NewPCG(24, 6))
+	data := make([]uint32, frames*vertices*words)
+	record := func(frame, v int) []uint32 {
+		start := (frame*vertices + v) * words
+		return data[start : start+words]
+	}
+	randomHalf := func() uint32 { return uint32(encodeHalf(8*rng.Float32() - 4)) }
+	for frame := range frames {
+		for v := range vertices {
+			r := record(frame, v)
+			for _, w := range []int{0, 3, 4} {
+				r[w] = randomHalf() | randomHalf()<<16
+			}
+			r[1] = randomHalf() | 0x3c000000
+			for _, w := range []int{2, 5} {
+				sign := int8(127 - 254*rng.IntN(2))
+				r[w] = uint32(uint8(sign)) << 24
+				for axis, x := range randomDirection(rng) {
+					r[w] |= uint32(uint8(int8(math.RoundToEven(float64(x)*127)))) << (8 * axis)
+				}
+			}
+		}
+	}
+
+	// Opposite unit vectors exercise the zero-length midpoint and the -128 SNORM encoding.
+	record(2, 0)[5], record(3, 0)[5] = 0x81000080, 0x7f00007f
+
+	params := kernelParams{
+		Param: iniParam, Words: words, Count: vertices, Frames: frames, Animated: vertices,
+		Packed: true, Normal: -1,
+	}
+	d := d3dtest.NewDevice(t)
+	shader := d.Shader(compileKernel(t, layoutRecords, params))
+	frameBuffer := d.Structured(d3dtest.Bytes(data), 4*words)
+	indices := make([]uint32, vertices)
+	for v := range indices {
+		indices[v] = uint32(v)
+	}
+	mapping := d.Typed(d3dtest.Bytes(indices), d3dtest.FormatR32Uint)
+	out := d.Typed(make([]byte, 4*words*vertices), d3dtest.FormatR32Uint)
+	for _, phase := range []float32{0, 2, 3, 1.25, 3.75, 2.5} {
+		ini := d.IniParams(map[int][4]float32{iniParam: {phase}})
+		d.Dispatch(shader, d3dtest.Bindings{
+			SRV: map[int]unsafe.Pointer{50: frameBuffer.SRV(), 51: mapping.SRV(), 120: ini},
+			UAV: map[int]unsafe.Pointer{5: out.UAV()},
+		}, [3]int{1, 1, 1})
+		result := d3dtest.Words(d.Read(out))
+		blend := phase - float32(int(phase))
+		for v := range vertices {
+			got := result[v*words : (v+1)*words]
+			a, b := record(int(phase), v), record((int(phase)+1)%frames, v)
+			if blend == 0 {
+				if !slices.Equal(got, a) {
+					t.Fatalf("phase %v vertex %d: got %x, want %x", phase, v, got, a)
+				}
+				continue
+			}
+			if got[1]>>16 != a[1]>>16 {
+				t.Fatalf("phase %v vertex %d position.w: got %04x, want %04x", phase, v, got[1]>>16, a[1]>>16)
+			}
+			for _, w := range []int{0, 1, 3, 4} {
+				for _, shift := range []int{0, 16} {
+					if w == 1 && shift == 16 {
+						continue
+					}
+					x, y := decodeHalf(uint16(a[w]>>shift)), decodeHalf(uint16(b[w]>>shift))
+					want := float64(x + blend*(y-x))
+					value := float64(decodeHalf(uint16(got[w] >> shift)))
+					ulp := math.Ldexp(1, max(-14, math.Ilogb(math.Abs(want)))-10)
+					if !(math.Abs(value-want) <= ulp) {
+						t.Fatalf("phase %v vertex %d word %d bit %d: got %v, want %v", phase, v, w, shift, value, want)
+					}
+				}
+			}
+			for _, w := range []int{2, 5} {
+				near := a[w]
+				if blend >= 0.5 {
+					near = b[w]
+				}
+				if got[w]>>24 != near>>24 {
+					t.Fatalf("phase %v vertex %d word %d sign: got %02x, want %02x", phase, v, w, got[w]>>24, near>>24)
+				}
+				snorm := func(word uint32, axis int) float64 {
+					return max(-1, float64(int8(word>>(8*axis)))/127)
+				}
+				var direction [3]float64
+				var length2 float64
+				for axis := range direction {
+					x, y := snorm(a[w], axis), snorm(b[w], axis)
+					direction[axis] = x + float64(blend)*(y-x)
+					length2 += direction[axis] * direction[axis]
+				}
+				for axis := range direction {
+					want := snorm(a[w], axis)
+					if length2 > 1e-24 {
+						want = direction[axis] / math.Sqrt(length2)
+					}
+					if value := snorm(got[w], axis); math.Abs(value-want) > 1.0/127+1e-6 {
+						t.Fatalf("phase %v vertex %d word %d axis %d: got %v, want %v", phase, v, w, axis, value, want)
+					}
+				}
+			}
+		}
+	}
+}
+
 func packEFMINormal(n [3]float32, high uint32) uint32 {
 	sum := float32(math.Abs(float64(n[0])) + math.Abs(float64(n[1])) + math.Abs(float64(n[2])))
 	x, y, z := n[0]/sum, n[1]/sum, n[2]/sum

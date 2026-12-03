@@ -320,6 +320,7 @@ type track struct {
 type recordLayout struct {
 	kind   string
 	stride int
+	packed bool
 	// normal and tangents are word offsets, -1 or empty when absent.
 	normal   int
 	tangents []int
@@ -343,6 +344,21 @@ func recordLayoutFor(importer string, stride int) (recordLayout, bool) {
 		return recordLayout{kind: layoutRecords, stride: 56, normal: 3, tangents: []int{6, 10}}, true
 	}
 	return recordLayout{}, false
+}
+
+// packedPositionRecords reports 24-byte records whose position is a half4
+// with w = 1. Such a record also holds a byte SNORM normal in word 2, half2
+// texcoords in words 3 and 4, and a byte SNORM tangent in word 5.
+func packedPositionRecords(data []byte) bool {
+	if len(data) == 0 || len(data)%24 != 0 {
+		return false
+	}
+	for offset := 6; offset < len(data); offset += 24 {
+		if data[offset] != 0 || data[offset+1] != 0x3c {
+			return false
+		}
+	}
+	return true
 }
 
 // discover finds the tracks of the mod and the parts that keep swapping
@@ -502,6 +518,45 @@ var nonAlphaNumRE = regexp.MustCompile(`[^A-Za-z0-9]`)
 // An INI resource has one filename, including when a mesh that keeps swapping
 // frames also binds it. Collect its owners before rejecting any tracks.
 func meshParts(mod *modINIs, file *iniFile, comps []string, srmi bool) map[*family][]*family {
+	scopes := make(map[*family]map[*frameswap.Section]bool)
+	for _, f := range file.families {
+		if f.role == roleIndex || f.role == roleAttribute {
+			scopes[f] = callerScope(file, f.groups)
+		}
+	}
+	links := make(map[*family]map[*family]bool)
+	linkOwners := make(map[*family]int)
+	for _, pos := range file.families {
+		if pos.role != rolePosition {
+			continue
+		}
+		linked := make(map[*frameswap.Section]bool)
+		for v := range callerScope(file, pos.groups) {
+			if i := file.drawLink(v); i != nil {
+				for section := range mod.drawLinkSide(file, i) {
+					linked[section] = true
+				}
+			}
+		}
+		if len(linked) == 0 {
+			continue
+		}
+		related := make(map[*family]bool)
+		for f, scope := range scopes {
+			if f.clock != pos.clock {
+				continue
+			}
+			for section := range scope {
+				if linked[section] {
+					related[f] = true
+					linkOwners[f]++
+					break
+				}
+			}
+		}
+		links[pos] = related
+	}
+
 	parts := make(map[*family][]*family)
 	owners := make(map[*family]*family)
 	for _, pos := range file.families {
@@ -517,7 +572,8 @@ func meshParts(mod *modINIs, file *iniFile, comps []string, srmi bool) map[*fami
 			sharesGroup := slices.ContainsFunc(f.groups, func(g *frameswap.Group) bool {
 				return slices.Contains(pos.groups, g)
 			})
-			if !sharesGroup && (fallback || componentOf(f.variants[0][0], comps, f.role) != comp) {
+			link := links[pos][f] && linkOwners[f] == 1
+			if !sharesGroup && !link && (fallback || componentOf(f.variants[0][0], comps, f.role) != comp) {
 				continue
 			}
 			parts[pos] = append(parts[pos], f)

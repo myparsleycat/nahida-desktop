@@ -29,6 +29,7 @@ func (p *plan) prepareOutput() error {
 	}
 	emissions := make(map[*iniFile]*emission)
 	dropped := make(map[string]string)
+	changedResources := make(map[string]bool)
 	for file, tracks := range byFile {
 		e, err := emitFile(file, tracks)
 		if err != nil {
@@ -41,11 +42,13 @@ func (p *plan) prepareOutput() error {
 		p.rewrittenINIs[file] = data
 		emissions[file] = e
 		for key := range e.deleted {
+			changedResources[key] = true
 			if r := file.Resources[key]; r != nil && r.Path != "" {
 				dropped[platform.PathFoldKey(r.Path)] = r.Path
 			}
 		}
 		for key := range e.rewritten {
+			changedResources[key] = true
 			if r := file.Resources[key]; r != nil && r.Path != "" {
 				dropped[platform.PathFoldKey(r.Path)] = r.Path
 			}
@@ -54,14 +57,18 @@ func (p *plan) prepareOutput() error {
 	for path := range keptResourceFiles(p.mod, emissions) {
 		delete(dropped, path)
 	}
-	if p.mod.KeepAll {
-		clear(dropped)
-	}
 	for _, path := range p.mod.Replaced {
 		dropped[platform.PathFoldKey(path)] = path
 	}
 	marker := filepath.Join(p.mod.Root, shaderFixesMarker)
 	dropped[platform.PathFoldKey(marker)] = marker
+	leftOut := p.mod.LeftOut(
+		func(path string) bool { return dropped[platform.PathFoldKey(path)] != "" },
+		func(key string) bool { return changedResources[key] },
+	)
+	for _, path := range leftOut {
+		dropped[platform.PathFoldKey(path)] = path
+	}
 	p.dropped = dropped
 	return nil
 }
@@ -97,8 +104,7 @@ func generate(ctx context.Context, p *plan, target string, progress progressFunc
 	return nil
 }
 
-// keptResourceFiles returns the files the rewritten INIs, every untouched
-// INI and every disabled INI still name.
+// keptResourceFiles returns the files enabled INIs still name after rewriting.
 func keptResourceFiles(mod *modINIs, emissions map[*iniFile]*emission) map[string]bool {
 	kept := make(map[string]bool)
 	for _, file := range mod.files {
@@ -108,13 +114,6 @@ func keptResourceFiles(mod *modINIs, emissions map[*iniFile]*emission) map[strin
 				continue
 			}
 			kept[platform.PathFoldKey(r.Path)] = true
-		}
-	}
-	for _, file := range mod.Disabled {
-		for _, r := range file.Resources {
-			if r.Path != "" {
-				kept[platform.PathFoldKey(r.Path)] = true
-			}
 		}
 	}
 	return kept

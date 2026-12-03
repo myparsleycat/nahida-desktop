@@ -1,7 +1,7 @@
 package videotexture
 
 const (
-	ConverterVersion     = "1.0.0"
+	ConverterVersion     = "1.0.1"
 	ProgressEvent        = "tools:video-texture-progress"
 	EncoderProgressEvent = "tools:video-texture-encoder-progress"
 )

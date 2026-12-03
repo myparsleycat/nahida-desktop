@@ -171,7 +171,17 @@ func (t *track) check(ctx context.Context, target string, file *iniFile) error {
 	attrs := make([][]byte, len(t.attrs))
 	if !t.identity {
 		for _, p := range t.indices {
-			data, err := read(p.outputName(t))
+			name := p.outputName(t)
+			if p.family != nil {
+				resource := p.resources()[0].Name
+				_, rel := t.outputPath(name)
+				want := filepath.Join(target, filepath.FromSlash(rel))
+				r := file.Resources[frameswap.ResourceKey(resource)]
+				if r == nil || !platform.SamePathFold(r.Path, want) {
+					return fmt.Errorf("%s: %s must bind %s", file.Rel, resource, rel)
+				}
+			}
+			data, err := read(name)
 			if err != nil {
 				return err
 			}
