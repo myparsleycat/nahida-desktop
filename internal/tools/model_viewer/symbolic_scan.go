@@ -33,6 +33,16 @@ type modelViewerSymbolicAssignment struct {
 	textureSlot int
 }
 
+// modelViewerTextureResolution holds how a role's texture history resolves until the section assigns the role
+// again: in scoped by the key of the draw conditions resolved for, and in all for every state once unscoped is set.
+// all may be wrong in the states unsure selects.
+type modelViewerTextureResolution struct {
+	scoped   map[string][]modelViewerSymbolicAssignment
+	all      []modelViewerSymbolicAssignment
+	unsure   ModelViewerDNF
+	unscoped bool
+}
+
 type modelViewerSymbolicBranchFrame struct {
 	current      ModelViewerDNF
 	seen         ModelViewerDNF
@@ -41,10 +51,13 @@ type modelViewerSymbolicBranchFrame struct {
 }
 
 type modelViewerSymbolicSectionState struct {
-	buffers               map[string][]modelViewerSymbolicAssignment
-	resolvedBuffers       map[string][]modelViewerSymbolicAssignment
-	textures              map[string][]modelViewerSymbolicAssignment
-	resolvedTextures      map[string][]modelViewerSymbolicAssignment
+	buffers          map[string][]modelViewerSymbolicAssignment
+	resolvedBuffers  map[string][]modelViewerSymbolicAssignment
+	textures         map[string][]modelViewerSymbolicAssignment
+	resolvedTextures map[string]modelViewerTextureResolution
+	// unsureTextures holds the roles whose history, resolved for every state, was unsure in every state. A history
+	// only grows, so their later histories are resolved per draw without trying that again.
+	unsureTextures        map[string]bool
 	thisHistory           []modelViewerSymbolicAssignment
 	resolvedThis          []modelViewerSymbolicAssignment
 	nonDiffuse            []string
@@ -588,7 +601,7 @@ func (c *modelViewerSymbolicScanContext) snapshotRecords(
 			textures = append(textures, assignment)
 		}
 	}
-	// Roles come from map iteration; slot order keeps record dedupe stable.
+	// Sorted role names put slot 10 before slot 2.
 	sort.SliceStable(slotTextures, func(i, j int) bool {
 		left, _ := modelViewerSlotTextureNumber(slotTextures[i].role)
 		right, _ := modelViewerSlotTextureNumber(slotTextures[j].role)
@@ -859,19 +872,64 @@ func (s *modelViewerSymbolicSectionState) bufferAssignments(slot string) []model
 }
 
 func effectiveModelViewerSymbolicAssignments(input []modelViewerSymbolicAssignment) []modelViewerSymbolicAssignment {
+	assignments, _ := effectiveModelViewerSymbolicAssignmentsWithin(input, modelViewerDNFTrue())
+	return assignments
+}
+
+// effectiveModelViewerSymbolicAssignmentsWithin resolves input for the states scope selects; the conditions it
+// returns hold only inside scope. Once later assignments cover scope, every earlier one is hidden there, so a draw
+// that rebinds its textures right before it does not resolve the whole history of the section. unsure selects the
+// states where the result may be wrong because an expression passed maxModelViewerDNFGroups.
+func effectiveModelViewerSymbolicAssignmentsWithin(
+	input []modelViewerSymbolicAssignment,
+	scope ModelViewerDNF,
+) (assignments []modelViewerSymbolicAssignment, unsure ModelViewerDNF) {
+	unsure = modelViewerDNFFalse()
 	if len(input) == 0 {
-		return nil
+		return nil, unsure
 	}
 	covered := modelViewerDNFFalse()
 	output := make([]modelViewerSymbolicAssignment, 0, len(input))
 	seen := make(map[string]bool)
-	for index := len(input) - 1; index >= 0; index-- {
+	for index := len(input) - 1; index >= 0 && !modelViewerDNFGroupsCover(covered, scope); index-- {
 		assignment := input[index]
-		conditions := modelViewerDNFAnd(assignment.conditions, modelViewerDNFNot(covered))
+		// Groups that share no state with scope neither show in the result nor hide anything in it.
+		// Dropping them keeps coverage small; conjoining with scope instead would add groups and
+		// clauses for the negation below to expand.
+		inScope := slices.DeleteFunc(
+			cloneModelViewerDNF(assignment.conditions),
+			func(group []ModelViewerDNFClause) bool {
+				return !modelViewerDNFIntersects(ModelViewerDNF{group}, scope)
+			},
+		)
+		if len(inScope) == 0 {
+			continue
+		}
+		// A covered group that shares no state with the assignment cannot hide it, and negating it
+		// would only bring the expansion limit closer.
+		hiding := slices.DeleteFunc(slices.Clone(covered), func(group []ModelViewerDNFClause) bool {
+			return !modelViewerDNFIntersects(ModelViewerDNF{group}, inScope)
+		})
+		visible, negationExact := modelViewerDNFNotExact(hiding)
+		conditions := modelViewerDNFAnd(inScope, visible)
+		merged := modelViewerDNFOr(covered, inScope)
+		// And and Or give True when their result would pass the expansion limit.
+		andOverflowed := modelViewerDNFIsTrue(conditions) &&
+			(!modelViewerDNFIsTrue(inScope) || !modelViewerDNFIsTrue(visible))
+		orOverflowed := modelViewerDNFIsTrue(merged) &&
+			!modelViewerDNFIsTrue(covered) && !modelViewerDNFIsTrue(inScope)
+		switch {
+		case andOverflowed || orOverflowed:
+			// The assignment then shows in every state, or the coverage hides every earlier assignment.
+			unsure = modelViewerDNFTrue()
+		case !negationExact:
+			// The assignment may show where later ones hide it.
+			unsure = modelViewerDNFOr(unsure, hiding)
+		}
 		// Without absorption the coverage of a long branch chain outgrows what
 		// negation can expand, and an overflowing negation keeps every earlier
 		// assignment alive.
-		covered = absorbModelViewerDNF(modelViewerDNFOr(covered, assignment.conditions))
+		covered = absorbModelViewerDNF(merged)
 		if len(conditions) == 0 {
 			continue
 		}
@@ -886,7 +944,7 @@ func effectiveModelViewerSymbolicAssignments(input []modelViewerSymbolicAssignme
 	for left, right := 0, len(output)-1; left < right; left, right = left+1, right-1 {
 		output[left], output[right] = output[right], output[left]
 	}
-	return output
+	return output, unsure
 }
 
 func modelViewerSymbolicTextureHistory(
@@ -894,20 +952,10 @@ func modelViewerSymbolicTextureHistory(
 	drawConditions ModelViewerDNF,
 ) []modelViewerDirectTextureAssignment {
 	var output []modelViewerDirectTextureAssignment
-	for role, history := range state.textures {
-		resolved, cached := state.resolvedTextures[role]
-		if !cached {
-			if role == "diffuse" {
-				resolved = effectiveModelViewerDiffuseAssignments(history)
-			} else {
-				resolved = effectiveModelViewerSymbolicAssignments(history)
-			}
-			if state.resolvedTextures == nil {
-				state.resolvedTextures = make(map[string][]modelViewerSymbolicAssignment)
-			}
-			state.resolvedTextures[role] = resolved
-		}
-		for _, assignment := range resolved {
+	scope := modelViewerSymbolicDNFKey(drawConditions)
+	// Record dedupe compares texture lists in order, so roles must not follow map order.
+	for _, role := range slices.Sorted(maps.Keys(state.textures)) {
+		for _, assignment := range state.textureResolution(role, state.textures[role], scope, drawConditions) {
 			conditions := modelViewerDNFAnd(drawConditions, assignment.conditions)
 			if len(conditions) == 0 || assignment.resource == "" {
 				continue
@@ -926,7 +974,64 @@ func modelViewerSymbolicTextureHistory(
 	return output
 }
 
-func effectiveModelViewerDiffuseAssignments(history []modelViewerSymbolicAssignment) []modelViewerSymbolicAssignment {
+// textureResolution resolves the history of role for a draw whose conditions have the key scope. The first draw
+// after the role changes resolves only its own states, which stops early when it rebinds its textures right before
+// the draw. A draw with other conditions resolves every state once, and later draws reuse that unless they select a
+// state where it may be wrong; those draws resolve their own states. Draws with the same conditions always get the
+// same resolution, so that identical draws still merge.
+func (s *modelViewerSymbolicSectionState) textureResolution(
+	role string,
+	history []modelViewerSymbolicAssignment,
+	scope string,
+	drawConditions ModelViewerDNF,
+) []modelViewerSymbolicAssignment {
+	resolution := s.resolvedTextures[role]
+	if assignments, ok := resolution.scoped[scope]; ok {
+		return assignments
+	}
+	if s.resolvedTextures == nil {
+		s.resolvedTextures = make(map[string]modelViewerTextureResolution)
+	}
+
+	if len(resolution.scoped) > 0 && !resolution.unscoped && !s.unsureTextures[role] {
+		resolution.all, resolution.unsure = resolveModelViewerTextureRole(role, history, modelViewerDNFTrue())
+		resolution.unscoped = true
+		s.resolvedTextures[role] = resolution
+		if modelViewerDNFIsTrue(resolution.unsure) {
+			if s.unsureTextures == nil {
+				s.unsureTextures = make(map[string]bool)
+			}
+			s.unsureTextures[role] = true
+		}
+	}
+	if resolution.unscoped && !modelViewerDNFIntersects(drawConditions, resolution.unsure) {
+		return resolution.all
+	}
+
+	assignments, _ := resolveModelViewerTextureRole(role, history, drawConditions)
+	if resolution.scoped == nil {
+		resolution.scoped = make(map[string][]modelViewerSymbolicAssignment)
+	}
+	resolution.scoped[scope] = assignments
+	s.resolvedTextures[role] = resolution
+	return assignments
+}
+
+func resolveModelViewerTextureRole(
+	role string,
+	history []modelViewerSymbolicAssignment,
+	scope ModelViewerDNF,
+) (assignments []modelViewerSymbolicAssignment, unsure ModelViewerDNF) {
+	if role == "diffuse" {
+		return effectiveModelViewerDiffuseAssignments(history, scope)
+	}
+	return effectiveModelViewerSymbolicAssignmentsWithin(history, scope)
+}
+
+func effectiveModelViewerDiffuseAssignments(
+	history []modelViewerSymbolicAssignment,
+	scope ModelViewerDNF,
+) (assignments []modelViewerSymbolicAssignment, unsure ModelViewerDNF) {
 	bySlot := make(map[int][]modelViewerSymbolicAssignment)
 	for _, assignment := range history {
 		if assignment.resource == "" {
@@ -939,9 +1044,14 @@ func effectiveModelViewerDiffuseAssignments(history []modelViewerSymbolicAssignm
 		bySlot[assignment.textureSlot] = append(bySlot[assignment.textureSlot], assignment)
 	}
 
+	// A slot resolution is wrong only inside its unsure states, so the final resolution below is right outside them.
 	var candidates []modelViewerSymbolicAssignment
-	for _, assignments := range bySlot {
-		for _, assignment := range effectiveModelViewerSymbolicAssignments(assignments) {
+	unsure = modelViewerDNFFalse()
+	// Slot order decides between candidates the sort below keeps equal, so it must not follow map order.
+	for _, slot := range slices.Sorted(maps.Keys(bySlot)) {
+		effective, slotUnsure := effectiveModelViewerSymbolicAssignmentsWithin(bySlot[slot], scope)
+		unsure = modelViewerDNFOr(unsure, slotUnsure)
+		for _, assignment := range effective {
 			if assignment.resource != "" {
 				candidates = append(candidates, assignment)
 			}
@@ -956,7 +1066,8 @@ func effectiveModelViewerDiffuseAssignments(history []modelViewerSymbolicAssignm
 		}
 		return candidates[i].textureSlot > candidates[j].textureSlot
 	})
-	return effectiveModelViewerSymbolicAssignments(candidates)
+	assignments, candidatesUnsure := effectiveModelViewerSymbolicAssignmentsWithin(candidates, scope)
+	return assignments, modelViewerDNFOr(unsure, candidatesUnsure)
 }
 
 // modelViewerSymbolicOtherStateTextures lists resources the section binds only
@@ -966,8 +1077,8 @@ func modelViewerSymbolicOtherStateTextures(
 	drawConditions ModelViewerDNF,
 ) []string {
 	var output []string
-	for _, history := range state.textures {
-		for _, assignment := range history {
+	for _, role := range slices.Sorted(maps.Keys(state.textures)) {
+		for _, assignment := range state.textures[role] {
 			if assignment.resource != "" && !modelViewerDNFIntersects(drawConditions, assignment.conditions) {
 				output = appendUniqueModelViewer(output, assignment.resource)
 			}

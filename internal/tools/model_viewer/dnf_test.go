@@ -126,6 +126,35 @@ func TestModelViewerDNFRemovesContradictoryGroup(t *testing.T) {
 	}
 }
 
+func TestModelViewerDNFNegatesOverlappingGroupsExactly(t *testing.T) {
+	// The else branch of `if ($dress == 5 && $top > 2)` negates one group for each value of $top above 2.
+	var input ModelViewerDNF
+	for top := 3; top <= 13; top++ {
+		input = append(
+			input,
+			[]ModelViewerDNFClause{{Var: "dress", Value: "5"}, {Var: "top", Value: modelViewerString(top)}},
+		)
+	}
+	negated, exact := modelViewerDNFNotExact(input)
+	if !exact {
+		t.Fatalf("negation passed the expansion limit: %#v", negated)
+	}
+	for _, test := range []struct {
+		dress, top string
+		want       bool
+	}{
+		{"5", "1", true},
+		{"5", "3", false},
+		{"5", "13", false},
+		{"4", "3", true},
+	} {
+		state := map[string]string{"dress": test.dress, "top": test.top}
+		if got := modelViewerDNFSatisfied(negated, state); got != test.want {
+			t.Fatalf("dress=%s top=%s satisfied = %v, want %v", test.dress, test.top, got, test.want)
+		}
+	}
+}
+
 func TestModelViewerDNFIntersectsBeyondMaterializationLimit(t *testing.T) {
 	left := make(ModelViewerDNF, maxModelViewerDNFGroups+1)
 	for index := range left {

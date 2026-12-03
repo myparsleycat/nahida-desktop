@@ -311,6 +311,78 @@ endif`)
 	}
 }
 
+// Parts that swap the material around their own draw and restore it afterwards
+// draw with their own material only, however many parts come before them.
+func TestModelViewerSymbolicTextureSwapAroundDrawHidesEarlierParts(t *testing.T) {
+	const parts = 12
+	var body strings.Builder
+	for part := range parts {
+		fmt.Fprintf(&body, `if $part == %d && ($size == 0 || $size == 2)
+Resource\Lib\Diffuse = ref ResourceSwap%d
+drawindexed = 3, %d, 0
+Resource\Lib\Diffuse = ref ResourceBase
+endif
+`, part, part, part*3)
+	}
+	sections := parseModINI(`[TextureOverrideBody]
+vb0 = ResourcePos
+ib = ResourceIB
+Resource\Lib\Diffuse = ref ResourceBase
+` + body.String())
+	records, err := collectModelViewerDirectDrawRecords(sections, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(records) != parts {
+		t.Fatalf("records = %d, want %d", len(records), parts)
+	}
+	for _, record := range records {
+		want := fmt.Sprintf("Swap%d", record.draw.StartIndex/3)
+		if len(record.textureHistory) != 1 || !strings.HasSuffix(record.textureHistory[0].resource, want) {
+			t.Fatalf("draw at %d: texture history = %#v, want only %s", record.draw.StartIndex, record.textureHistory,
+				want)
+		}
+	}
+}
+
+func TestModelViewerSymbolicTextureRebindHidesHistoryBeyondExpansionLimit(t *testing.T) {
+	// The swap conditions share no variables, so their negation multiplies out to 2^8 groups. Resolving the whole
+	// history therefore passes the expansion limit and must not decide what the later draws show.
+	var body strings.Builder
+	for swap := range 8 {
+		fmt.Fprintf(&body, "if $a%d == 1 && $b%d == 1\nResource\\Lib\\NormalMap = ref ResourceSwap%d\nendif\n",
+			swap, swap, swap)
+	}
+	sections := parseModINI(`[TextureOverrideBody]
+vb0 = ResourcePos
+ib = ResourceIB
+Resource\Lib\NormalMap = ref ResourceBase
+` + body.String() + `if $skirt == 0
+Resource\Lib\NormalMap = ref ResourceSkirt
+if $size == 0
+drawindexed = 3, 0, 0
+elif $size == 1
+drawindexed = 3, 3, 0
+else
+drawindexed = 3, 6, 0
+endif
+endif
+`)
+	records, err := collectModelViewerDirectDrawRecords(sections, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(records) != 3 {
+		t.Fatalf("records = %d, want 3", len(records))
+	}
+	for _, record := range records {
+		if len(record.textureHistory) != 1 || !strings.HasSuffix(record.textureHistory[0].resource, "Skirt") {
+			t.Fatalf("draw at %d: texture history = %#v, want only the skirt normal map", record.draw.StartIndex,
+				record.textureHistory)
+		}
+	}
+}
+
 func TestModelViewerSymbolicResourceScanPreservesHistories(t *testing.T) {
 	sections := parseModINI(`[CommandListRoot]
 ib = ResourceA

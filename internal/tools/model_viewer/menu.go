@@ -382,7 +382,11 @@ func (f *modelViewerEffectFlattener) flattenConditional(
 			}
 		}
 
-		if prior, ok = modelViewerExactDNFAnd(prior, modelViewerDNFNot(conditions[index])); !ok {
+		negated, exact := modelViewerDNFNotExact(conditions[index])
+		if !exact {
+			return nil, false
+		}
+		if prior, ok = modelViewerExactDNFAnd(prior, negated); !ok {
 			return nil, false
 		}
 	}

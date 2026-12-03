@@ -1,13 +1,17 @@
 package modelviewer
 
 import (
+	"cmp"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 )
 
-const maxModelViewerDNFGroups = 128
+const (
+	maxModelViewerDNFGroups          = 128
+	minModelViewerDNFNotAbsorbGroups = 8
+)
 
 var (
 	modelViewerDNFClauseRE = regexp.MustCompile(`^\$(\w+)\s*(==|!=|<=|>=|<|>)\s*(-?[\w.]+)$`)
@@ -126,11 +130,23 @@ func modelViewerDNFOr(left, right ModelViewerDNF) ModelViewerDNF {
 // absorbModelViewerDNF drops each group that another group of the expression
 // already implies: A || (A && B) selects the same states as A.
 func absorbModelViewerDNF(input ModelViewerDNF) ModelViewerDNF {
+	// Normalized, sorted and distinct clauses let the pairwise checks below run as one merge per pair.
+	normalized := make(ModelViewerDNF, len(input))
+	for index, group := range input {
+		clauses := make([]ModelViewerDNFClause, len(group))
+		for clause, value := range group {
+			value.Var = modelViewerNormalizeKey(value.Var)
+			clauses[clause] = value
+		}
+		slices.SortFunc(clauses, compareModelViewerDNFClause)
+		normalized[index] = slices.Compact(clauses)
+	}
+
 	output := make(ModelViewerDNF, 0, len(input))
 	for index, group := range input {
 		absorbed := false
 		for other, candidate := range input {
-			if other == index || !modelViewerDNFGroupImplies(group, candidate) {
+			if other == index || !modelViewerDNFNormalizedGroupImplies(normalized[index], normalized[other]) {
 				continue
 			}
 			// Of two equal groups, the first one stays.
@@ -160,26 +176,91 @@ func modelViewerDNFGroupImplies(group, candidate []ModelViewerDNFClause) bool {
 	return true
 }
 
+// modelViewerDNFNormalizedGroupImplies is modelViewerDNFGroupImplies for groups of normalized clauses sorted by
+// compareModelViewerDNFClause without duplicates.
+func modelViewerDNFNormalizedGroupImplies(group, candidate []ModelViewerDNFClause) bool {
+	if len(candidate) > len(group) {
+		return false
+	}
+	index := 0
+	for _, wanted := range candidate {
+		for index < len(group) && compareModelViewerDNFClause(group[index], wanted) < 0 {
+			index++
+		}
+		if index == len(group) || group[index] != wanted {
+			return false
+		}
+		index++
+	}
+	return true
+}
+
+func compareModelViewerDNFClause(left, right ModelViewerDNFClause) int {
+	if order := cmp.Compare(left.Var, right.Var); order != 0 {
+		return order
+	}
+	if order := cmp.Compare(left.Value, right.Value); order != 0 {
+		return order
+	}
+	switch {
+	case left.Negate == right.Negate:
+		return 0
+	case right.Negate:
+		return -1
+	default:
+		return 1
+	}
+}
+
+// modelViewerDNFGroupsCover reports whether each group of scope implies some group of covered, so every state scope
+// selects is covered. It misses coverage that only several covered groups give together.
+func modelViewerDNFGroupsCover(covered, scope ModelViewerDNF) bool {
+	for _, group := range scope {
+		if !slices.ContainsFunc(covered, func(candidate []ModelViewerDNFClause) bool {
+			return modelViewerDNFGroupImplies(group, candidate)
+		}) {
+			return false
+		}
+	}
+	return true
+}
+
 func modelViewerDNFNot(input ModelViewerDNF) ModelViewerDNF {
+	result, _ := modelViewerDNFNotExact(input)
+	return result
+}
+
+// modelViewerDNFNotExact also reports whether the negation stayed within maxModelViewerDNFGroups. When it did not,
+// the result may select states the negation does not.
+func modelViewerDNFNotExact(input ModelViewerDNF) (ModelViewerDNF, bool) {
 	if len(input) == 0 {
-		return modelViewerDNFTrue()
+		return modelViewerDNFTrue(), true
 	}
 	if modelViewerDNFIsTrue(input) {
-		return modelViewerDNFFalse()
+		return modelViewerDNFFalse(), true
 	}
 	result := modelViewerDNFTrue()
+	exact := true
 	for _, group := range input {
 		if len(group) == 0 {
-			return modelViewerDNFFalse()
+			return modelViewerDNFFalse(), true
 		}
 		var alternatives ModelViewerDNF
 		for _, clause := range group {
 			clause.Negate = !clause.Negate
 			alternatives = append(alternatives, []ModelViewerDNFClause{clause})
 		}
+		// Absorbing keeps the negation of overlapping groups, such as branches of one chain, within the limit.
+		// Small results seldom shrink, so absorbing them costs more than it saves.
 		result = modelViewerDNFAnd(result, alternatives)
+		if len(result) > minModelViewerDNFNotAbsorbGroups {
+			result = absorbModelViewerDNF(result)
+		}
+		if modelViewerDNFIsTrue(result) {
+			exact = false
+		}
 	}
-	return result
+	return result, exact
 }
 
 func modelViewerConditionsToDNF(conditions []modelViewerConditionClause, variables map[string]any) ModelViewerDNF {
