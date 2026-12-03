@@ -34,7 +34,7 @@ func resolveModelViewerBlendSource(
 	carrierStart int,
 	wwmi bool,
 	resourceMap map[string]modelViewerResource,
-	resources []modelViewerResource,
+	blends *modelViewerNamedBlends,
 	cache *modelViewerBufferCache,
 ) *modelViewerBlendSource {
 	candidates := []modelViewerResource{}
@@ -43,21 +43,12 @@ func resolveModelViewerBlendSource(
 			candidates = append(candidates, blend)
 		}
 	}
-	parse := parseModelViewerMihoyoResourceName
-	if wwmi {
-		parse = parseModelViewerWwmiResourceName
-	}
 	for _, name := range []string{position.Name, position.sourceName} {
 		if name == "" {
 			continue
 		}
-		if typed := parse(name); typed != nil && typed.Kind == "position" {
-			for _, resource := range resources {
-				if other := parse(resource.Name); other != nil && other.Kind == "blend" &&
-					modelViewerKeyMatches(other.Key, typed.Key, true) {
-					candidates = append(candidates, resource)
-				}
-			}
+		if typed := cache.typedResourceName(name, wwmi); typed != nil && typed.Kind == "position" {
+			candidates = append(candidates, blends.matching(typed.Key, wwmi, cache)...)
 		}
 		if name := modelViewerNormalizeKey(name); !wwmi && strings.HasSuffix(name, "vb0") {
 			if blend, ok := resourceMap[strings.TrimSuffix(name, "vb0")+"vb2"]; ok {
@@ -103,6 +94,40 @@ func resolveModelViewerBlendSource(
 		}
 	}
 	return nil
+}
+
+// modelViewerNamedBlends finds the blend resources named after a position buffer's key, in resource order. The
+// draws of one INI share it, so each key is matched against the resources once.
+type modelViewerNamedBlends struct {
+	resources []modelViewerResource
+	matches   map[modelViewerTypedNameKey][]modelViewerResource
+}
+
+func newModelViewerNamedBlends(resources []modelViewerResource) *modelViewerNamedBlends {
+	return &modelViewerNamedBlends{resources: resources}
+}
+
+func (b *modelViewerNamedBlends) matching(
+	positionKey string,
+	wwmi bool,
+	cache *modelViewerBufferCache,
+) []modelViewerResource {
+	key := modelViewerTypedNameKey{name: positionKey, wwmi: wwmi}
+	if matches, ok := b.matches[key]; ok {
+		return matches
+	}
+	var matches []modelViewerResource
+	for _, resource := range b.resources {
+		if other := cache.typedResourceName(resource.Name, wwmi); other != nil && other.Kind == "blend" &&
+			modelViewerKeyMatches(other.Key, positionKey, true) {
+			matches = append(matches, resource)
+		}
+	}
+	if b.matches == nil {
+		b.matches = make(map[modelViewerTypedNameKey][]modelViewerResource)
+	}
+	b.matches[key] = matches
+	return matches
 }
 
 // wwmiComponentPalette names the palette of one WWMI component's draws in a blend buffer. Mods without a merged

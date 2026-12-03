@@ -70,19 +70,35 @@ func collectModelViewerTextureJobs(
 		key := modelViewerNormalizeKey(resource.Name)
 		resourceMap[key] = resource
 	}
+	// listed holds the normalized names in resourceNames, so adding a name does not compare it with every earlier
+	// one as appendUniqueModelViewer would.
 	var resourceNames []string
+	listed := make(map[string]bool)
+	addName := func(name string) {
+		key := modelViewerNormalizeKey(name)
+		if listed[key] || strings.TrimSpace(name) == "" {
+			return
+		}
+		listed[key] = true
+		resourceNames = append(resourceNames, strings.TrimSpace(name))
+	}
 	bindingRoles := make(map[string]string)
 	for _, binding := range bindings {
 		for _, name := range appendUniqueModelViewer(binding.TextureResourceNames, binding.DiffuseResourceName) {
-			resourceNames = appendUniqueModelViewer(resourceNames, name)
+			addName(name)
 		}
 		for key, role := range binding.TextureRoles {
 			bindingRoles[key] = role
 		}
 	}
+	// The last role a mesh assigns to a resource wins.
+	assignedRoles := make(map[string]string)
 	for _, mesh := range meshes {
 		for _, assignment := range mesh.textureAssignments {
-			resourceNames = appendUniqueModelViewer(resourceNames, assignment.resource)
+			addName(assignment.resource)
+			if assignment.role != "" {
+				assignedRoles[modelViewerNormalizeKey(assignment.resource)] = assignment.role
+			}
 		}
 	}
 	jobs := make([]modelViewerTextureJob, 0, len(resourceNames))
@@ -101,12 +117,8 @@ func collectModelViewerTextureJobs(
 		if role == "" {
 			role = classifyModelViewerTextureRole(name)
 		}
-		for _, mesh := range meshes {
-			for _, assignment := range mesh.textureAssignments {
-				if modelViewerNormalizeKey(assignment.resource) == resourceKey && assignment.role != "" {
-					role = assignment.role
-				}
-			}
+		if assigned, ok := assignedRoles[resourceKey]; ok {
+			role = assigned
 		}
 		fileKey := modelViewerTextureVariantKey(resource.Filename, role, name)
 		texturePath, pathErr := cache.resourcePath(modDir, modDir, resource.Filename)

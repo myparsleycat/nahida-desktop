@@ -27,8 +27,10 @@ func collectModelViewerFaceTextures(
 	for _, resource := range resources {
 		resourceMap[modelViewerNormalizeKey(resource.Name)] = resource
 	}
-	var used []string
+	// usedKeys holds the PathFoldKey of each texture file a mesh uses.
+	var usedKeys map[string]bool
 	var variables map[string]any
+	var roots *modelViewerSymbolicRootScanner
 	for _, section := range sections {
 		if !strings.EqualFold(section.Header, "TextureOverride") || !modelViewerNameHasFace(section.Name) ||
 			faceTextureExcludeRE.MatchString(section.Name) || sectionHasIBOrDraw(section) ||
@@ -39,21 +41,27 @@ func collectModelViewerFaceTextures(
 			familyRoleFromSuffix(match[1]) != "diffuse" {
 			continue
 		}
-		if variables == nil {
+		if roots == nil {
 			defaults := collectModelViewerDefaultVariables(sections)
 			maps.Copy(defaults, domains)
 			variables = modelViewerDirectConditionVariables(sections, defaults)
-			used = modelViewerUsedTextureFiles(modDir, meshes, bindings, resourceMap)
+			roots = newModelViewerSymbolicRootScanner(sections, variables)
+			usedKeys = make(map[string]bool)
+			for _, file := range modelViewerUsedTextureFiles(modDir, meshes, bindings, resourceMap) {
+				if key := platform.PathFoldKey(file); key != "" {
+					usedKeys[key] = true
+				}
+			}
 		}
-		state, _, err := scanModelViewerSymbolicRoot(sections, section, variables)
+		state, _, err := roots.scan(section, nil)
 		if err != nil || state.explicitDraw {
 			continue
 		}
 
 		files := sectionReplacedImages(state, resourceMap, isHashImageResource, "diffuse")
 		claimed := slices.ContainsFunc(files, func(entry hashImageFile) bool {
-			file := modelViewerFacePath(modDir, entry.file)
-			return slices.ContainsFunc(used, func(other string) bool { return platform.SamePathFold(other, file) })
+			key := platform.PathFoldKey(modelViewerFacePath(modDir, entry.file))
+			return key != "" && usedKeys[key]
 		})
 		if len(files) == 0 || claimed {
 			continue

@@ -19,7 +19,7 @@ var modelViewerEFMIMarkerRE = regexp.MustCompile(
 func isModelViewerEFMI(sections []modINISection) bool {
 	for _, section := range sections {
 		for _, line := range section.Lines {
-			if modelViewerEFMIMarkerRE.MatchString(line) {
+			if modelViewerLineMayMatch(line, "efmi") && modelViewerEFMIMarkerRE.MatchString(line) {
 				return true
 			}
 		}

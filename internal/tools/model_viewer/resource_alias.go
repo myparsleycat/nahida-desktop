@@ -171,13 +171,15 @@ func collectModelViewerResourceAliases(
 				}
 				branch := parseModelViewerConditionDNF(expression, modelViewerAliases(variables), variables)
 				frame := &stack[len(stack)-1]
-				frame.current = modelViewerDNFAnd(modelViewerDNFNot(frame.seen), branch)
+				frame.notSeen = frame.notSeen.extend(frame.seen)
+				frame.current = modelViewerDNFAnd(frame.notSeen.result, branch)
 				frame.seen = modelViewerDNFOr(frame.seen, branch)
 				continue
 			case lower == "else":
 				if len(stack) > 0 {
 					frame := &stack[len(stack)-1]
-					frame.current = modelViewerDNFNot(frame.seen)
+					frame.notSeen = frame.notSeen.extend(frame.seen)
+					frame.current = copyModelViewerDNFExact(frame.notSeen.result)
 				}
 				continue
 			case lower == "endif":

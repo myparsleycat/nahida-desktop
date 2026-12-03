@@ -212,6 +212,7 @@ func collectFamilyRoleSections(
 	variables map[string]any,
 ) []familyRoleSection {
 	var output []familyRoleSection
+	roots := newModelViewerSymbolicRootScanner(sections, variables)
 	for _, section := range sections {
 		if !strings.EqualFold(section.Header, "TextureOverride") {
 			continue
@@ -221,7 +222,7 @@ func collectFamilyRoleSections(
 			continue
 		}
 		role := familyRoleFromSuffix(match[1])
-		state, _, err := scanModelViewerSymbolicRoot(sections, section, variables)
+		state, _, err := roots.scan(section, nil)
 		if err != nil {
 			continue
 		}
@@ -332,6 +333,12 @@ func roleResourceStem(ibRes string) (stem, family string) {
 }
 
 func roleResourceNamed(name, candidate string) bool {
+	if isModelViewerASCII(name) && isModelViewerASCII(candidate) {
+		if len(name) > len(candidate) && name[len(candidate)] != '.' || len(name) < len(candidate) {
+			return false
+		}
+		return strings.EqualFold(name[:len(candidate)], candidate)
+	}
 	lowered, want := strings.ToLower(name), strings.ToLower(candidate)
 	return lowered == want || strings.HasPrefix(lowered, want+".")
 }
@@ -736,12 +743,13 @@ func collectHashImageSlots(
 	modDir string,
 ) []hashImageSlot {
 	var slots []hashImageSlot
+	roots := newModelViewerSymbolicRootScanner(sections, variables)
 	for _, section := range sections {
 		if !strings.EqualFold(section.Header, "TextureOverride") || hashTextureSuffixRE.MatchString(section.Name) ||
 			sectionHasIBOrDraw(section) {
 			continue
 		}
-		state, _, err := scanModelViewerSymbolicRoot(sections, section, variables)
+		state, _, err := roots.scan(section, nil)
 		if err != nil || state.explicitDraw {
 			continue
 		}

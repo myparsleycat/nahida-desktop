@@ -66,6 +66,66 @@ func collectModelViewerDirectDrawRecords(
 	return records, err
 }
 
+// The conversions below stop compiling when a field is added to a type modelViewerDirectDrawRecordIdentity keys,
+// which would otherwise merge draws that differ only in that field.
+var (
+	_ = modelViewerDirectBufferState(struct{ ib, vb0, vb1, vb2 string }{})
+	_ = modelViewerDrawInstruction(struct {
+		IBResourceName                     string
+		IndexCount, StartIndex, BaseVertex int
+		Auto                               bool
+		Conditions                         []modelViewerConditionClause
+	}{})
+	_ = modelViewerConditionClause(struct {
+		Expression string
+		Expected   bool
+	}{})
+	_ = modelViewerDirectTextureAssignment(struct {
+		role, resource, file string
+		authored             bool
+		conditions           ModelViewerDNF
+		borrowed             bool
+	}{})
+	_ = ModelViewerDNFClause(struct {
+		Var, Value string
+		Negate     bool
+	}{})
+)
+
+// modelViewerDirectDrawRecordIdentity keys the fields of record that tell draws apart, as their %#v would.
+func modelViewerDirectDrawRecordIdentity(record modelViewerDirectDrawRecord) string {
+	var key modelViewerIdentityKey
+	key.str(record.sectionName)
+	key.str(record.commandForm)
+	for _, slot := range []string{record.state.ib, record.state.vb0, record.state.vb1, record.state.vb2} {
+		key.str(slot)
+	}
+	key.str(record.draw.IBResourceName)
+	key.num(record.draw.IndexCount)
+	key.num(record.draw.StartIndex)
+	key.num(record.draw.BaseVertex)
+	key.flag(record.draw.Auto)
+	key.length(record.draw.Conditions == nil, len(record.draw.Conditions))
+	for _, condition := range record.draw.Conditions {
+		key.str(condition.Expression)
+		key.flag(condition.Expected)
+	}
+	key.dnf(record.conditions)
+	for _, textures := range [][]modelViewerDirectTextureAssignment{record.textureHistory, record.slotTextures} {
+		key.length(textures == nil, len(textures))
+		for _, texture := range textures {
+			key.str(texture.role)
+			key.str(texture.resource)
+			key.str(texture.file)
+			key.flag(texture.authored)
+			key.dnf(texture.conditions)
+			key.flag(texture.borrowed)
+		}
+	}
+	key.flag(record.auto)
+	return string(key)
+}
+
 func splitModelViewerDirectConditional(lines []string, start int) ([]modelViewerDirectConditionalBranch, int, bool) {
 	first := strings.TrimSpace(lines[start])
 	expression := strings.TrimSpace(first[3:])
@@ -218,17 +278,7 @@ func dedupeModelViewerDirectDrawRecords(records []modelViewerDirectDrawRecord) [
 	seen := make(map[string]int)
 	output := make([]modelViewerDirectDrawRecord, 0, len(records))
 	for _, record := range records {
-		key := fmt.Sprintf(
-			"%s|%s|%#v|%#v|%#v|%#v|%#v|%t",
-			record.sectionName,
-			record.commandForm,
-			record.state,
-			record.draw,
-			record.conditions,
-			record.textureHistory,
-			record.slotTextures,
-			record.auto,
-		)
+		key := modelViewerDirectDrawRecordIdentity(record)
 		if index, exists := seen[key]; exists {
 			output[index].copies++
 			continue
@@ -245,11 +295,12 @@ func collectModelViewerDirectResourceConditions(
 	variables map[string]any,
 ) map[string]ModelViewerDNF {
 	output := make(map[string]ModelViewerDNF)
+	roots := newModelViewerSymbolicRootScanner(sections, variables)
 	for _, section := range sections {
 		if !strings.EqualFold(section.Header, "CommandList") {
 			continue
 		}
-		state, _, err := scanModelViewerSymbolicRoot(sections, section, variables)
+		state, _, err := roots.scan(section, nil)
 		if err != nil {
 			continue
 		}
@@ -596,6 +647,7 @@ func buildModelViewerDirectScannedMeshesPrepared(
 	geometryIndexes := make(map[geometryIndexKey]int)
 	geometries := make(map[modelViewerDrawGeometryKey]*modelViewerGeometry)
 	releaseAfter := modelViewerDrawBufferLastUses(modDir, draws, resourceMap, cache)
+	namedBlends := newModelViewerNamedBlends(resources)
 	// The draws release the buffers they were the last to read at the start of the next one, which also covers
 	// the draws the loop skips.
 	if len(releaseAfter) > 0 {
@@ -853,7 +905,7 @@ func buildModelViewerDirectScannedMeshesPrepared(
 				bound = record.blendBuffers
 			}
 			mesh.blend = resolveModelViewerBlendSource(
-				modDir, bound, position, source.carrierStart, wwmiDraw, resourceMap, resources, cache,
+				modDir, bound, position, source.carrierStart, wwmiDraw, resourceMap, namedBlends, cache,
 			)
 			if wwmiDraw && mesh.blend != nil {
 				mesh.blend.palette = wwmiComponentPalette(mesh.blend.palette, component)
@@ -953,11 +1005,12 @@ func collectModelViewerGlobalBuffers(
 	resourceMap map[string]modelViewerResource,
 ) modelViewerDirectBufferState {
 	var global modelViewerDirectBufferState
+	roots := newModelViewerSymbolicRootScanner(sections, variables)
 	for _, section := range sections {
 		if !strings.EqualFold(section.Header, "CommandList") {
 			continue
 		}
-		state, _, err := scanModelViewerSymbolicRoot(sections, section, variables)
+		state, _, err := roots.scan(section, nil)
 		if err != nil {
 			continue
 		}
@@ -1008,13 +1061,14 @@ func attachModelViewerDirectPositionOverrides(
 	cache *modelViewerBufferCache,
 ) error {
 	var assignments []modelViewerDirectPositionResourceAssignment
+	roots := newModelViewerSymbolicRootScanner(sections, variables)
 	for _, section := range sections {
 		if !strings.EqualFold(section.Header, "TextureOverride") ||
 			!strings.HasSuffix(strings.ToLower(section.Name), "position") {
 			continue
 		}
 		target := section.Name[:len(section.Name)-len("position")]
-		state, _, err := scanModelViewerSymbolicRoot(sections, section, variables)
+		state, _, err := roots.scan(section, nil)
 		if err != nil {
 			return err
 		}
@@ -1038,19 +1092,31 @@ func attachModelViewerDirectPositionOverrides(
 	for _, resource := range resources {
 		resourceMap[modelViewerNormalizeKey(resource.Name)] = resource
 	}
+	// sourceKeys holds the PathFoldKey of each assignment's resolved file, "" when it has none, once resolved.
+	var sourceKeys []string
 	for meshIndex := range meshes {
 		mesh := &meshes[meshIndex]
 		basePath, baseErr := cache.resourcePath(modDir, modDir, mesh.positionFile)
 		targets := make(map[string]bool)
-		for _, assignment := range assignments {
-			target := modelViewerNormalizeKey(assignment.target)
-			resource := resourceMap[modelViewerNormalizeKey(assignment.resource)]
-			if baseErr != nil || resource.Filename == "" {
-				continue
+		if baseErr == nil {
+			if sourceKeys == nil {
+				sourceKeys = make([]string, len(assignments))
+				for index, assignment := range assignments {
+					resource := resourceMap[modelViewerNormalizeKey(assignment.resource)]
+					if resource.Filename == "" {
+						continue
+					}
+					if sourcePath, err := cache.resourcePath(modDir, modDir, resource.Filename); err == nil {
+						sourceKeys[index] = platform.PathFoldKey(sourcePath)
+					}
+				}
 			}
-			sourcePath, err := cache.resourcePath(modDir, modDir, resource.Filename)
-			if err == nil && platform.SamePathFold(basePath, sourcePath) {
-				targets[target] = true
+			if baseKey := platform.PathFoldKey(basePath); baseKey != "" {
+				for index, assignment := range assignments {
+					if sourceKeys[index] == baseKey {
+						targets[modelViewerNormalizeKey(assignment.target)] = true
+					}
+				}
 			}
 		}
 
@@ -1192,10 +1258,11 @@ func mergeModelViewerTextureAssignment(
 	assignments []modelViewerDirectTextureAssignment,
 	assignment modelViewerDirectTextureAssignment,
 ) []modelViewerDirectTextureAssignment {
+	resource := modelViewerNormalizeKey(assignment.resource)
 	for index := range assignments {
 		existing := &assignments[index]
 		if existing.role != assignment.role ||
-			modelViewerNormalizeKey(existing.resource) != modelViewerNormalizeKey(assignment.resource) {
+			existing.resource != assignment.resource && modelViewerNormalizeKey(existing.resource) != resource {
 			continue
 		}
 		existing.conditions = modelViewerDNFOr(existing.conditions, assignment.conditions)
@@ -1363,6 +1430,7 @@ func collectModelViewerComponentCommandBuffers(
 ) (map[string]map[string][]modelViewerSymbolicAssignment, error) {
 	buffers := make(map[string]map[string][]modelViewerSymbolicAssignment)
 	directTexcoords := make(map[string]bool)
+	roots := newModelViewerSymbolicRootScanner(sections, variables)
 	for _, suffix := range []string{"Texcoord", "Blend", "Position"} {
 		for _, section := range sections {
 			component, ok := trimModelViewerOverrideSuffix(section.Name, suffix)
@@ -1377,7 +1445,7 @@ func collectModelViewerComponentCommandBuffers(
 			if modelViewerSectionValue(section, "run") == "" {
 				continue
 			}
-			state, conditionVariables, err := scanModelViewerSymbolicRoot(sections, section, variables)
+			state, conditionVariables, err := roots.scan(section, nil)
 			if err != nil {
 				return nil, err
 			}
@@ -1474,7 +1542,7 @@ func trimModelViewerOverrideSuffix(name, suffix string) (string, bool) {
 // "RobinSummerettoHead").
 func modelViewerComponentFromIB(ibResource string) string {
 	value := strings.TrimSpace(ibResource)
-	value = modelViewerNumericSuffixRE.ReplaceAllString(value, "")
+	value = trimModelViewerNumericSuffix(value)
 	value = strings.TrimSuffix(value, "IB")
 	if len(value) > 0 && value[len(value)-1] >= 'A' && value[len(value)-1] <= 'Z' {
 		value = value[:len(value)-1]

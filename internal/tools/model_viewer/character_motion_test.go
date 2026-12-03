@@ -871,13 +871,22 @@ func TestResolveModelViewerBlendSourceWWMI(t *testing.T) {
 	}
 	cache := newModelViewerBufferCache(context.Background())
 
-	source := resolveModelViewerBlendSource(dir, nil, resources[0], 0, true, resourceMap, resources, cache)
+	source := resolveModelViewerBlendSource(
+		dir,
+		nil,
+		resources[0],
+		0,
+		true,
+		resourceMap,
+		newModelViewerNamedBlends(resources),
+		cache,
+	)
 	if source == nil || filepath.Base(source.path) != "Blend.buf" {
 		t.Fatalf("blend source = %+v, want Blend.buf", source)
 	}
 	shapeKeyed := modelViewerResource{Name: "ResourceShapeKeyedPosition", Filename: "Position.buf", Stride: 12}
 	bound := resolveModelViewerBlendSource(dir, []string{"BlendBufferOverride", "ResourceBlendBuffer"}, shapeKeyed,
-		0, true, resourceMap, resources, cache)
+		0, true, resourceMap, newModelViewerNamedBlends(resources), cache)
 	if bound == nil || filepath.Base(bound.path) != "Blend.buf" {
 		t.Fatalf("vb4 blend source = %+v, want Blend.buf", bound)
 	}

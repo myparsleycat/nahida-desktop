@@ -44,8 +44,10 @@ type modelViewerTextureResolution struct {
 }
 
 type modelViewerSymbolicBranchFrame struct {
-	current      ModelViewerDNF
-	seen         ModelViewerDNF
+	current ModelViewerDNF
+	seen    ModelViewerDNF
+	// notSeen negates seen, which each else-if branch only extends.
+	notSeen      modelViewerDNFNegation
 	seq          int
 	shaderFilter bool
 }
@@ -68,6 +70,7 @@ type modelViewerSymbolicSectionState struct {
 	rabbitFXPending       bool
 	rabbitFXReleased      bool
 	rabbitFXCutoutPending bool
+	walks                 *modelViewerAssignmentWalks
 }
 
 type modelViewerSymbolicScanContext struct {
@@ -83,26 +86,36 @@ type modelViewerSymbolicScanContext struct {
 	derived       map[string]modelViewerSymbolicNumber
 }
 
-func scanModelViewerSymbolicRoot(
-	sections []modINISection,
-	section modINISection,
-	defaults map[string]any,
-) (*modelViewerSymbolicSectionState, map[string]any, error) {
-	return scanModelViewerSymbolicRootWithOverride(sections, section, defaults, nil)
+// modelViewerSymbolicRootScanner scans several root sections of one INI. The section lookup and condition
+// variables depend only on the sections and defaults, so they are built on the first scan and shared by the
+// later ones, which only read them; defaults must not change between scans.
+type modelViewerSymbolicRootScanner struct {
+	sections  []modINISection
+	defaults  map[string]any
+	lookup    map[string]modINISection
+	variables map[string]any
 }
 
-func scanModelViewerSymbolicRootWithOverride(
+func newModelViewerSymbolicRootScanner(
 	sections []modINISection,
-	section modINISection,
 	defaults map[string]any,
+) *modelViewerSymbolicRootScanner {
+	return &modelViewerSymbolicRootScanner{sections: sections, defaults: defaults}
+}
+
+func (s *modelViewerSymbolicRootScanner) scan(
+	section modINISection,
 	originalOverride *ModelViewerDNF,
 ) (*modelViewerSymbolicSectionState, map[string]any, error) {
-	lookup := modelViewerAssignmentSectionLookup(sections)
-	variables := modelViewerDirectConditionVariables(sections, defaults)
+	if s.lookup == nil {
+		s.lookup = modelViewerAssignmentSectionLookup(s.sections)
+		s.variables = modelViewerDirectConditionVariables(s.sections, s.defaults)
+	}
+	variables := s.variables
 
 	// These callers inspect resource histories, so draw snapshots would be discarded.
 	ctx := &modelViewerSymbolicScanContext{
-		lookup: lookup, variables: variables, sectionName: section.Name, resourcesOnly: true,
+		lookup: s.lookup, variables: variables, sectionName: section.Name, resourcesOnly: true,
 	}
 	state := &modelViewerSymbolicSectionState{
 		buffers:          make(map[string][]modelViewerSymbolicAssignment),
@@ -129,6 +142,7 @@ func collectModelViewerSymbolicDrawRecords(
 	var fallback []modelViewerSymbolicAssignment
 	seenFallback := map[string]bool{}
 	efmi := isModelViewerEFMI(sections)
+	walks := &modelViewerAssignmentWalks{}
 	for _, section := range sections {
 		if !strings.EqualFold(section.Header, "TextureOverride") {
 			continue
@@ -142,6 +156,7 @@ func collectModelViewerSymbolicDrawRecords(
 		state := &modelViewerSymbolicSectionState{
 			buffers:  make(map[string][]modelViewerSymbolicAssignment),
 			textures: make(map[string][]modelViewerSymbolicAssignment),
+			walks:    walks,
 		}
 		if err := ctx.scan(
 			section.Lines,
@@ -238,14 +253,16 @@ func (c *modelViewerSymbolicScanContext) scan(
 			// the DNF expansion limit and widen the surviving draw conditions.
 			branch = modelViewerDNFAnd(modelViewerSymbolicStackConditions(stack[:len(stack)-1]), branch)
 			frame := &stack[len(stack)-1]
-			frame.current = modelViewerDNFAnd(modelViewerDNFNot(frame.seen), branch)
+			frame.notSeen = frame.notSeen.extend(frame.seen)
+			frame.current = modelViewerDNFAnd(frame.notSeen.result, branch)
 			frame.seen = modelViewerDNFOr(frame.seen, branch)
 			continue
 		case lower == "else":
 			if len(stack) > 0 {
 				c.forgetAssignments(len(stack))
 				frame := &stack[len(stack)-1]
-				frame.current = modelViewerDNFNot(frame.seen)
+				frame.notSeen = frame.notSeen.extend(frame.seen)
+				frame.current = copyModelViewerDNFExact(frame.notSeen.result)
 			}
 			continue
 		case lower == "endif":
@@ -612,7 +629,7 @@ func (c *modelViewerSymbolicScanContext) snapshotRecords(
 		authored = authored || assignment.authored && assignment.role == "diffuse"
 	}
 	if state.resolvedThis == nil && len(state.thisHistory) != 0 {
-		state.resolvedThis = effectiveModelViewerSymbolicAssignments(state.thisHistory)
+		state.resolvedThis, _ = state.walks.effective(state.thisHistory, modelViewerDNFTrue())
 	}
 	thisFiles := modelViewerSymbolicResolvedResourceFiles(state.resolvedThis, drawConditions)
 	shaderFiltered := slices.ContainsFunc(stack, func(frame modelViewerSymbolicBranchFrame) bool {
@@ -866,7 +883,7 @@ func (s *modelViewerSymbolicSectionState) bufferAssignments(slot string) []model
 	if s.resolvedBuffers == nil {
 		s.resolvedBuffers = make(map[string][]modelViewerSymbolicAssignment)
 	}
-	assignments := effectiveModelViewerSymbolicAssignments(s.buffers[slot])
+	assignments, _ := s.walks.effective(s.buffers[slot], modelViewerDNFTrue())
 	s.resolvedBuffers[slot] = assignments
 	return assignments
 }
@@ -884,15 +901,133 @@ func effectiveModelViewerSymbolicAssignmentsWithin(
 	input []modelViewerSymbolicAssignment,
 	scope ModelViewerDNF,
 ) (assignments []modelViewerSymbolicAssignment, unsure ModelViewerDNF) {
-	unsure = modelViewerDNFFalse()
+	var walks *modelViewerAssignmentWalks
+	return walks.effective(input, scope)
+}
+
+// modelViewerAssignmentWalks keeps the conditions effectiveModelViewerSymbolicAssignmentsWithin resolved, which
+// depend only on scope and the conditions of the assignments, not on their resources. The texture roles of one draw,
+// such as a diffuse map with its normal and light maps, are usually assigned together, so their histories share
+// their conditions and each role would otherwise repeat the same walk. A nil cache resolves without keeping walks.
+type modelViewerAssignmentWalks struct {
+	entries []modelViewerAssignmentWalk
+	next    int
+	// negations holds the negated coverage of earlier walks by its key. Draws with different conditions that read
+	// the same history meet the same coverage, and its negation dominates a walk.
+	negations map[string]modelViewerNegation
+}
+
+type modelViewerNegation struct {
+	dnf   ModelViewerDNF
+	exact bool
+}
+
+const (
+	maxModelViewerAssignmentWalks = 16
+	maxModelViewerNegations       = 4096
+)
+
+// modelViewerAssignmentWalk holds, newest assignment first, the conditions of the assignments the walk read and the
+// conditions each one resolved to. A walk that stopped because later assignments covered scope applies to every
+// history ending in the same conditions; an exhausted one only to histories of its length.
+type modelViewerAssignmentWalk struct {
+	scope     ModelViewerDNF
+	read      []ModelViewerDNF
+	resolved  []ModelViewerDNF
+	exhausted bool
+	unsure    ModelViewerDNF
+}
+
+func (w *modelViewerAssignmentWalks) effective(
+	input []modelViewerSymbolicAssignment,
+	scope ModelViewerDNF,
+) (assignments []modelViewerSymbolicAssignment, unsure ModelViewerDNF) {
 	if len(input) == 0 {
-		return nil, unsure
+		return nil, modelViewerDNFFalse()
 	}
-	covered := modelViewerDNFFalse()
+	walk := w.find(input, scope)
+	if walk == nil {
+		computed := w.walk(input, scope)
+		w.add(computed)
+		walk = &computed
+	}
+
+	type assignmentKey struct {
+		sequence   int
+		resource   string
+		conditions string
+	}
 	output := make([]modelViewerSymbolicAssignment, 0, len(input))
-	seen := make(map[string]bool)
-	for index := len(input) - 1; index >= 0 && !modelViewerDNFGroupsCover(covered, scope); index-- {
+	seen := make(map[assignmentKey]bool)
+	for offset, conditions := range walk.resolved {
+		if len(conditions) == 0 {
+			continue
+		}
+		assignment := input[len(input)-1-offset]
+		key := assignmentKey{assignment.sequence, assignment.resource, modelViewerDNFIdentity(conditions)}
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		assignment.conditions = copyModelViewerDNFExact(conditions)
+		output = append(output, assignment)
+	}
+	for left, right := 0, len(output)-1; left < right; left, right = left+1, right-1 {
+		output[left], output[right] = output[right], output[left]
+	}
+	return output, copyModelViewerDNFExact(walk.unsure)
+}
+
+func (w *modelViewerAssignmentWalks) find(
+	input []modelViewerSymbolicAssignment,
+	scope ModelViewerDNF,
+) *modelViewerAssignmentWalk {
+	if w == nil {
+		return nil
+	}
+	for index := range w.entries {
+		walk := &w.entries[index]
+		if len(walk.read) > len(input) || walk.exhausted && len(walk.read) != len(input) ||
+			!equalModelViewerDNF(walk.scope, scope) {
+			continue
+		}
+		matched := true
+		for offset, conditions := range walk.read {
+			if !equalModelViewerDNF(conditions, input[len(input)-1-offset].conditions) {
+				matched = false
+				break
+			}
+		}
+		if matched {
+			return walk
+		}
+	}
+	return nil
+}
+
+func (w *modelViewerAssignmentWalks) add(walk modelViewerAssignmentWalk) {
+	if w == nil {
+		return
+	}
+	if len(w.entries) < maxModelViewerAssignmentWalks {
+		w.entries = append(w.entries, walk)
+		return
+	}
+	w.entries[w.next] = walk
+	w.next = (w.next + 1) % maxModelViewerAssignmentWalks
+}
+
+func (w *modelViewerAssignmentWalks) walk(
+	input []modelViewerSymbolicAssignment,
+	scope ModelViewerDNF,
+) modelViewerAssignmentWalk {
+	walk := modelViewerAssignmentWalk{scope: cloneModelViewerDNF(scope)}
+	unsure := modelViewerDNFFalse()
+	covered := modelViewerDNFFalse()
+	index := len(input) - 1
+	for ; index >= 0 && !modelViewerDNFGroupsCover(covered, scope); index-- {
 		assignment := input[index]
+		walk.read = append(walk.read, cloneModelViewerDNF(assignment.conditions))
 		// Groups that share no state with scope neither show in the result nor hide anything in it.
 		// Dropping them keeps coverage small; conjoining with scope instead would add groups and
 		// clauses for the negation below to expand.
@@ -903,6 +1038,7 @@ func effectiveModelViewerSymbolicAssignmentsWithin(
 			},
 		)
 		if len(inScope) == 0 {
+			walk.resolved = append(walk.resolved, nil)
 			continue
 		}
 		// A covered group that shares no state with the assignment cannot hide it, and negating it
@@ -910,7 +1046,7 @@ func effectiveModelViewerSymbolicAssignmentsWithin(
 		hiding := slices.DeleteFunc(slices.Clone(covered), func(group []ModelViewerDNFClause) bool {
 			return !modelViewerDNFIntersects(ModelViewerDNF{group}, inScope)
 		})
-		visible, negationExact := modelViewerDNFNotExact(hiding)
+		visible, negationExact := w.negate(hiding)
 		conditions := modelViewerDNFAnd(inScope, visible)
 		merged := modelViewerDNFOr(covered, inScope)
 		// And and Or give True when their result would pass the expansion limit.
@@ -930,21 +1066,62 @@ func effectiveModelViewerSymbolicAssignmentsWithin(
 		// negation can expand, and an overflowing negation keeps every earlier
 		// assignment alive.
 		covered = absorbModelViewerDNF(merged)
-		if len(conditions) == 0 {
-			continue
-		}
-		key := fmt.Sprintf("%d|%s|%s", assignment.sequence, assignment.resource, modelViewerSymbolicDNFKey(conditions))
-		if seen[key] {
-			continue
-		}
-		seen[key] = true
-		assignment.conditions = conditions
-		output = append(output, assignment)
+		walk.resolved = append(walk.resolved, conditions)
 	}
-	for left, right := 0, len(output)-1; left < right; left, right = left+1, right-1 {
-		output[left], output[right] = output[right], output[left]
+	walk.exhausted = index < 0 && !modelViewerDNFGroupsCover(covered, scope)
+	walk.unsure = unsure
+	return walk
+}
+
+// negate returns modelViewerDNFNotExact of dnf. The negation it keeps is shared between walks, which only conjoin
+// it into new expressions.
+func (w *modelViewerAssignmentWalks) negate(dnf ModelViewerDNF) (ModelViewerDNF, bool) {
+	if w == nil {
+		return modelViewerDNFNotExact(dnf)
 	}
-	return output, unsure
+	var key strings.Builder
+	for _, group := range dnf {
+		for _, clause := range group {
+			key.WriteString(clause.Var)
+			key.WriteByte(0)
+			key.WriteString(clause.Value)
+			key.WriteByte(0)
+			if clause.Negate {
+				key.WriteByte('!')
+			}
+			key.WriteByte(1)
+		}
+		key.WriteByte(2)
+	}
+	if negation, ok := w.negations[key.String()]; ok {
+		return negation.dnf, negation.exact
+	}
+	result, exact := modelViewerDNFNotExact(dnf)
+	if w.negations == nil {
+		w.negations = make(map[string]modelViewerNegation)
+	}
+	if len(w.negations) < maxModelViewerNegations {
+		w.negations[key.String()] = modelViewerNegation{dnf: result, exact: exact}
+	}
+	return result, exact
+}
+
+func equalModelViewerDNF(left, right ModelViewerDNF) bool {
+	return slices.EqualFunc(left, right, slices.Equal[[]ModelViewerDNFClause])
+}
+
+// copyModelViewerDNFExact copies dnf without turning empty groups into nil ones, which serialize differently.
+func copyModelViewerDNFExact(dnf ModelViewerDNF) ModelViewerDNF {
+	if dnf == nil {
+		return nil
+	}
+	output := make(ModelViewerDNF, len(dnf))
+	for index, group := range dnf {
+		if group != nil {
+			output[index] = append(make([]ModelViewerDNFClause, 0, len(group)), group...)
+		}
+	}
+	return output
 }
 
 func modelViewerSymbolicTextureHistory(
@@ -952,7 +1129,7 @@ func modelViewerSymbolicTextureHistory(
 	drawConditions ModelViewerDNF,
 ) []modelViewerDirectTextureAssignment {
 	var output []modelViewerDirectTextureAssignment
-	scope := modelViewerSymbolicDNFKey(drawConditions)
+	scope := modelViewerDNFIdentity(drawConditions)
 	// Record dedupe compares texture lists in order, so roles must not follow map order.
 	for _, role := range slices.Sorted(maps.Keys(state.textures)) {
 		for _, assignment := range state.textureResolution(role, state.textures[role], scope, drawConditions) {
@@ -994,7 +1171,7 @@ func (s *modelViewerSymbolicSectionState) textureResolution(
 	}
 
 	if len(resolution.scoped) > 0 && !resolution.unscoped && !s.unsureTextures[role] {
-		resolution.all, resolution.unsure = resolveModelViewerTextureRole(role, history, modelViewerDNFTrue())
+		resolution.all, resolution.unsure = resolveModelViewerTextureRole(role, history, modelViewerDNFTrue(), s.walks)
 		resolution.unscoped = true
 		s.resolvedTextures[role] = resolution
 		if modelViewerDNFIsTrue(resolution.unsure) {
@@ -1008,7 +1185,7 @@ func (s *modelViewerSymbolicSectionState) textureResolution(
 		return resolution.all
 	}
 
-	assignments, _ := resolveModelViewerTextureRole(role, history, drawConditions)
+	assignments, _ := resolveModelViewerTextureRole(role, history, drawConditions, s.walks)
 	if resolution.scoped == nil {
 		resolution.scoped = make(map[string][]modelViewerSymbolicAssignment)
 	}
@@ -1021,16 +1198,18 @@ func resolveModelViewerTextureRole(
 	role string,
 	history []modelViewerSymbolicAssignment,
 	scope ModelViewerDNF,
+	walks *modelViewerAssignmentWalks,
 ) (assignments []modelViewerSymbolicAssignment, unsure ModelViewerDNF) {
 	if role == "diffuse" {
-		return effectiveModelViewerDiffuseAssignments(history, scope)
+		return effectiveModelViewerDiffuseAssignments(history, scope, walks)
 	}
-	return effectiveModelViewerSymbolicAssignmentsWithin(history, scope)
+	return walks.effective(history, scope)
 }
 
 func effectiveModelViewerDiffuseAssignments(
 	history []modelViewerSymbolicAssignment,
 	scope ModelViewerDNF,
+	walks *modelViewerAssignmentWalks,
 ) (assignments []modelViewerSymbolicAssignment, unsure ModelViewerDNF) {
 	bySlot := make(map[int][]modelViewerSymbolicAssignment)
 	for _, assignment := range history {
@@ -1049,7 +1228,7 @@ func effectiveModelViewerDiffuseAssignments(
 	unsure = modelViewerDNFFalse()
 	// Slot order decides between candidates the sort below keeps equal, so it must not follow map order.
 	for _, slot := range slices.Sorted(maps.Keys(bySlot)) {
-		effective, slotUnsure := effectiveModelViewerSymbolicAssignmentsWithin(bySlot[slot], scope)
+		effective, slotUnsure := walks.effective(bySlot[slot], scope)
 		unsure = modelViewerDNFOr(unsure, slotUnsure)
 		for _, assignment := range effective {
 			if assignment.resource != "" {
@@ -1066,7 +1245,7 @@ func effectiveModelViewerDiffuseAssignments(
 		}
 		return candidates[i].textureSlot > candidates[j].textureSlot
 	})
-	assignments, candidatesUnsure := effectiveModelViewerSymbolicAssignmentsWithin(candidates, scope)
+	assignments, candidatesUnsure := walks.effective(candidates, scope)
 	return assignments, modelViewerDNFOr(unsure, candidatesUnsure)
 }
 
@@ -1077,11 +1256,17 @@ func modelViewerSymbolicOtherStateTextures(
 	drawConditions ModelViewerDNF,
 ) []string {
 	var output []string
+	// Once appendUniqueModelViewer has seen a resource, it leaves output unchanged for it, so later assignments of
+	// the resource skip the intersection.
+	listed := make(map[string]bool)
 	for _, role := range slices.Sorted(maps.Keys(state.textures)) {
 		for _, assignment := range state.textures[role] {
-			if assignment.resource != "" && !modelViewerDNFIntersects(drawConditions, assignment.conditions) {
-				output = appendUniqueModelViewer(output, assignment.resource)
+			if assignment.resource == "" || listed[assignment.resource] ||
+				modelViewerDNFIntersects(drawConditions, assignment.conditions) {
+				continue
 			}
+			output = appendUniqueModelViewer(output, assignment.resource)
+			listed[assignment.resource] = true
 		}
 	}
 	return output
@@ -1125,4 +1310,57 @@ func modelViewerAliases(variables map[string]any) map[string]ModelViewerDNF {
 
 func modelViewerSymbolicDNFKey(dnf ModelViewerDNF) string {
 	return fmt.Sprintf("%#v", dnf)
+}
+
+// modelViewerDNFIdentity returns a key that two expressions share exactly when modelViewerSymbolicDNFKey gives both
+// the same key, which also tells nil groups from empty ones. It is cheaper to build, but unlike that key it is no
+// stable name.
+func modelViewerDNFIdentity(dnf ModelViewerDNF) string {
+	var key modelViewerIdentityKey
+	key.dnf(dnf)
+	return string(key)
+}
+
+// modelViewerIdentityKey builds map keys for values that fmt's %#v would otherwise print: strings carry their
+// length, and slices tell nil from empty as %#v does.
+type modelViewerIdentityKey []byte
+
+func (k *modelViewerIdentityKey) str(value string) {
+	*k = strconv.AppendInt(*k, int64(len(value)), 10)
+	*k = append(*k, ':')
+	*k = append(*k, value...)
+}
+
+func (k *modelViewerIdentityKey) num(value int) {
+	*k = strconv.AppendInt(*k, int64(value), 10)
+	*k = append(*k, ';')
+}
+
+func (k *modelViewerIdentityKey) flag(value bool) {
+	if value {
+		*k = append(*k, 'T')
+	} else {
+		*k = append(*k, 'F')
+	}
+}
+
+// length writes the length of a slice, or N for a nil one.
+func (k *modelViewerIdentityKey) length(isNil bool, length int) {
+	if isNil {
+		*k = append(*k, 'N')
+		return
+	}
+	k.num(length)
+}
+
+func (k *modelViewerIdentityKey) dnf(dnf ModelViewerDNF) {
+	k.length(dnf == nil, len(dnf))
+	for _, group := range dnf {
+		k.length(group == nil, len(group))
+		for _, clause := range group {
+			k.str(clause.Var)
+			k.str(clause.Value)
+			k.flag(clause.Negate)
+		}
+	}
 }

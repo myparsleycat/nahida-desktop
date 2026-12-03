@@ -413,7 +413,7 @@ drawindexed = 3, 3, 0`)
 	if err := ctx.scan(sections[0].Lines, full, nil, map[string]bool{"commandlistroot": true}); err != nil {
 		t.Fatal(err)
 	}
-	resources, _, err := scanModelViewerSymbolicRoot(sections, sections[0], nil)
+	resources, _, err := newModelViewerSymbolicRootScanner(sections, nil).scan(sections[0], nil)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -198,6 +198,22 @@ func readModelViewerAttribute(
 		count = len(sourceIndices)
 	}
 	out := make([]float32, count*width)
+	if decoder.kind == modelViewerFormatF32 && width <= decoder.components {
+		for i := range count {
+			source := i
+			if sourceIndices != nil {
+				source = int(sourceIndices[i])
+			}
+			offset := source*stride + element.AlignedByteOffset
+			if offset < 0 || offset+decoder.byteSize > len(bytes) {
+				return nil, fmt.Errorf("out-of-bounds read at offset %d", offset)
+			}
+			for component := range width {
+				out[i*width+component] = math.Float32frombits(binary.LittleEndian.Uint32(bytes[offset+component*4:]))
+			}
+		}
+		return out, nil
+	}
 	values := make([]float32, max(decoder.components, width))
 	for i := range count {
 		source := i

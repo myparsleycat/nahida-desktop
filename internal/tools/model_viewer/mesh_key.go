@@ -5,14 +5,16 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
-var (
-	modelViewerNumericSuffixRE = regexp.MustCompile(`\.([0-9]+)$`)
-	modelViewerMeshFamilyRE    = regexp.MustCompile(
-		`(?i)(head|body|dress|hair|face|weapon|cloth|skirt|shoe|arm|leg|hand|foot)(?:[a-z0-9]+)?$`,
-	)
+var modelViewerMeshFamilyRE = regexp.MustCompile(
+	`(?i)(head|body|dress|hair|face|weapon|cloth|skirt|shoe|arm|leg|hand|foot)(?:[a-z0-9]+)?$`,
 )
+
+var modelViewerMeshFamilies = []string{
+	"head", "body", "dress", "hair", "face", "weapon", "cloth", "skirt", "shoe", "arm", "leg", "hand", "foot",
+}
 
 func modelViewerTrimResourcePrefix(value string) string {
 	value = strings.TrimSpace(value)
@@ -25,18 +27,61 @@ func modelViewerTrimResourcePrefix(value string) string {
 	return value
 }
 
+// modelViewerNumericSuffixDot returns the index of the dot that starts a trailing ".<digits>", or -1.
+func modelViewerNumericSuffixDot(value string) int {
+	start := len(value)
+	for start > 0 && value[start-1] >= '0' && value[start-1] <= '9' {
+		start--
+	}
+	if start == len(value) || start == 0 || value[start-1] != '.' {
+		return -1
+	}
+	return start - 1
+}
+
 func modelViewerNumericSuffix(value string) (int, bool) {
-	match := modelViewerNumericSuffixRE.FindStringSubmatch(value)
-	if match == nil {
+	dot := modelViewerNumericSuffixDot(value)
+	if dot < 0 {
 		return 0, false
 	}
-	parsed, err := strconv.Atoi(match[1])
+	parsed, err := strconv.Atoi(value[dot+1:])
 	return parsed, err == nil
+}
+
+func trimModelViewerNumericSuffix(value string) string {
+	if dot := modelViewerNumericSuffixDot(value); dot >= 0 {
+		return value[:dot]
+	}
+	return value
+}
+
+// trimModelViewerMeshFamily cuts what follows a mesh family word that ends the key in letters and digits, as
+// modelViewerMeshFamilyRE replaced with its group does. Keys outside ASCII go through the expression, whose
+// case folding also matches some non-ASCII letters.
+func trimModelViewerMeshFamily(value string) string {
+	tail := len(value)
+	for i := len(value) - 1; i >= 0; i-- {
+		c := value[i]
+		if c >= utf8.RuneSelf {
+			return modelViewerMeshFamilyRE.ReplaceAllString(value, "$1")
+		}
+		if tail == i+1 && (c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9') {
+			tail = i
+		}
+	}
+	for start := tail; start < len(value); start++ {
+		for _, family := range modelViewerMeshFamilies {
+			if len(value)-start >= len(family) && strings.EqualFold(value[start:start+len(family)], family) {
+				return value[:start+len(family)]
+			}
+		}
+	}
+	return value
 }
 
 func modelViewerCanonicalMeshKey(value string) string {
 	suffix, hasSuffix := modelViewerNumericSuffix(value)
-	value = modelViewerNumericSuffixRE.ReplaceAllString(value, "")
+	value = trimModelViewerNumericSuffix(value)
 	value = modelViewerTrimResourcePrefix(value)
 	lower := strings.ToLower(value)
 	if strings.HasSuffix(lower, "indexbuffer") {
@@ -44,7 +89,7 @@ func modelViewerCanonicalMeshKey(value string) string {
 	} else if strings.HasSuffix(lower, "ib") {
 		value = value[:len(value)-2]
 	}
-	value = modelViewerMeshFamilyRE.ReplaceAllString(value, "$1")
+	value = trimModelViewerMeshFamily(value)
 	if hasSuffix {
 		value += "." + strconv.Itoa(suffix)
 	}
@@ -67,10 +112,10 @@ func modelViewerKeyMatches(groupKey, ibKey string, strict bool) bool {
 			return false
 		}
 		groupBase := modelViewerNormalizeKey(
-			modelViewerNumericSuffixRE.ReplaceAllString(modelViewerCanonicalMeshKey(groupKey), ""),
+			trimModelViewerNumericSuffix(modelViewerCanonicalMeshKey(groupKey)),
 		)
 		ibBase := modelViewerNormalizeKey(
-			modelViewerNumericSuffixRE.ReplaceAllString(modelViewerCanonicalMeshKey(ibKey), ""),
+			trimModelViewerNumericSuffix(modelViewerCanonicalMeshKey(ibKey)),
 		)
 		if strict {
 			return groupBase == ibBase

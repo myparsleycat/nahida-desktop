@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"unicode/utf8"
 
 	"nahida.live/desktop/internal/platform"
 )
@@ -79,11 +80,12 @@ func detectModelViewerMaterialProfile(sections []modINISection) ModelViewerMater
 		srmi = srmi || strings.EqualFold(section.Header, "TextureOverride") &&
 			modelViewerSRMIBlendSectionRE.MatchString(section.Name)
 		for _, line := range section.Lines {
-			wwmi = wwmi || modelViewerWWMIMarkerRE.MatchString(line)
-			rabbitFX = rabbitFX || modelViewerRabbitFXRE.MatchString(line)
-			zzmi = zzmi || modelViewerZZMIMarkerRE.MatchString(line)
-			gimi = gimi || modelViewerGIMIMarkerRE.MatchString(line)
-			srmi = srmi || modelViewerSRMIMarkerRE.MatchString(line)
+			wwmi = wwmi || modelViewerLineMayMatch(line, "wwmi") && modelViewerWWMIMarkerRE.MatchString(line)
+			rabbitFX = rabbitFX || modelViewerLineMayMatch(line, "rabbitfx") && modelViewerRabbitFXRE.MatchString(line)
+			zzmi = zzmi || (modelViewerLineMayMatch(line, "zzmi") || modelViewerLineMayMatch(line, "skintexture")) &&
+				modelViewerZZMIMarkerRE.MatchString(line)
+			gimi = gimi || modelViewerLineMayMatch(line, "gimi") && modelViewerGIMIMarkerRE.MatchString(line)
+			srmi = srmi || modelViewerLineMayMatch(line, "srmi") && modelViewerSRMIMarkerRE.MatchString(line)
 		}
 	}
 	if wwmi && rabbitFX {
@@ -105,6 +107,27 @@ func detectModelViewerMaterialProfile(sections []modINISection) ModelViewerMater
 		return modelViewerSRMIProfile
 	}
 	return ""
+}
+
+// modelViewerLineMayMatch reports whether a case-insensitive expression that needs literal, which is lower-case ASCII
+// starting with a letter, can match line. Lines outside ASCII always may, since case folding also matches some
+// non-ASCII letters.
+func modelViewerLineMayMatch(line, literal string) bool {
+	for start := 0; start+len(literal) <= len(line); start++ {
+		if line[start]|0x20 == literal[0] && strings.EqualFold(line[start:start+len(literal)], literal) {
+			return true
+		}
+	}
+	return !isModelViewerASCII(line)
+}
+
+func isModelViewerASCII(value string) bool {
+	for i := range len(value) {
+		if value[i] >= utf8.RuneSelf {
+			return false
+		}
+	}
+	return true
 }
 
 // parseModelViewerINI is the Go equivalent of Electron's parseIniText. It is

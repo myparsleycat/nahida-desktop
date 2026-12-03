@@ -296,9 +296,9 @@ func lookupModelViewerFamilyTexcoord(
 	if !ok || posCount == 0 {
 		return modelViewerResource{}, false
 	}
-	if typed := parseModelViewerMihoyoResourceName(position.Name); typed != nil && typed.Kind == "position" {
+	if typed := cache.typedResourceName(position.Name, false); typed != nil && typed.Kind == "position" {
 		for _, resource := range resources {
-			other := parseModelViewerMihoyoResourceName(resource.Name)
+			other := cache.typedResourceName(resource.Name, false)
 			if other == nil || other.Kind != "texcoord" ||
 				modelViewerNormalizeKey(other.Key) != modelViewerNormalizeKey(typed.Key) ||
 				resource.Filename == "" {

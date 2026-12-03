@@ -28,6 +28,7 @@ func collectModelViewerBangOverrides(
 	form string,
 ) ([]modelViewerBangOverride, error) {
 	var overrides []modelViewerBangOverride
+	roots := newModelViewerSymbolicRootScanner(sections, defaults)
 	for _, section := range sections {
 		if !strings.EqualFold(section.Header, "TextureOverride") {
 			continue
@@ -43,7 +44,7 @@ func collectModelViewerBangOverrides(
 			}
 		}
 		var conditions ModelViewerDNF
-		_, variables, err := scanModelViewerSymbolicRootWithOverride(sections, section, defaults, &conditions)
+		_, variables, err := roots.scan(section, &conditions)
 		if err != nil {
 			return nil, err
 		}

@@ -37,6 +37,8 @@ func readSurfaceFile(ctx context.Context, name string) ([]byte, error) {
 
 // Capture provenance before scratch buffers are released, using only hashes of
 // the bytes read for decoding. Index hashes belong to the cached decoded format.
+// A vertex file is hashed from its cached bytes when first asked for, since most
+// buffers a load reads never need provenance.
 // A cache that does not hash its sources has no provenance and returns nil.
 func (c *modelViewerBufferCache) surfaceSourceFiles(
 	root, ibPath, ibFormat string,
@@ -45,10 +47,15 @@ func (c *modelViewerBufferCache) surfaceSourceFiles(
 	if !c.hashSources {
 		return nil, nil
 	}
+	type unhashed struct {
+		name, key string
+		data      []byte
+	}
+	var pending []unhashed
 	c.mu.Lock()
-	defer c.mu.Unlock()
 	digest, ok := c.sourceHashes[modelViewerIndicesKey(ibPath, ibFormat)]
 	if !ok {
+		c.mu.Unlock()
 		return nil, fmt.Errorf("surface index provenance unavailable: %s", ibPath)
 	}
 	files := map[string][32]byte{ibPath: digest}
@@ -59,13 +66,41 @@ func (c *modelViewerBufferCache) surfaceSourceFiles(
 		if !filepath.IsAbs(name) {
 			name = filepath.Join(root, filepath.FromSlash(name))
 		}
-		digest, ok := c.sourceHashes[strings.ToLower(name)]
+		key := strings.ToLower(name)
+		if digest, ok := c.sourceHashes[key]; ok {
+			files[name] = digest
+			continue
+		}
+		data, ok := c.files[key]
 		if !ok {
+			c.mu.Unlock()
 			return nil, fmt.Errorf("surface vertex provenance unavailable: %s", name)
 		}
-		files[name] = digest
+		pending = append(pending, unhashed{name: name, key: key, data: data})
 	}
+	c.mu.Unlock()
+	if len(pending) == 0 {
+		return files, nil
+	}
+
+	digests := make([][32]byte, len(pending))
+	for index, file := range pending {
+		digests[index] = sha256.Sum256(file.data)
+		files[file.name] = digests[index]
+	}
+	c.mu.Lock()
+	for index, file := range pending {
+		// A file released and read again meanwhile holds other bytes than the ones hashed.
+		if current, ok := c.files[file.key]; ok && sameModelViewerBytes(current, file.data) {
+			c.sourceHashes[file.key] = digests[index]
+		}
+	}
+	c.mu.Unlock()
 	return files, nil
+}
+
+func sameModelViewerBytes(left, right []byte) bool {
+	return len(left) == len(right) && (len(left) == 0 || &left[0] == &right[0])
 }
 
 func prepareSurfaceSnapshots(

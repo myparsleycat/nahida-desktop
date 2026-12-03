@@ -428,8 +428,8 @@ type modelViewerInterleavedBuffers struct {
 type modelViewerBufferCache struct {
 	// ctx is the load the cache belongs to; reads stop when it is cancelled.
 	ctx context.Context
-	// hashSources records the SHA-256 of every buffer read, which surface snapshots of a spooled load check
-	// against the files later.
+	// hashSources records the SHA-256 of decoded index buffers, and of vertex files when surface snapshots of a
+	// spooled load first ask for them, so the snapshots can be checked against the files later.
 	hashSources bool
 	logicalRoot string
 	// diagnostics collects the buffers the load skipped because they could not be read or decoded.
@@ -448,7 +448,42 @@ type modelViewerBufferCache struct {
 	interleaved     map[string]modelViewerInterleavedBuffers
 	// overlay replaces the contents of the files at its paths (lower case), for buffers that exist only in
 	// memory such as a live Blender export.
-	overlay map[string][]byte
+	overlay    map[string][]byte
+	typedNames map[modelViewerTypedNameKey]*modelViewerTypedResource
+}
+
+type modelViewerTypedNameKey struct {
+	name string
+	wwmi bool
+}
+
+// typedResourceName returns parseModelViewerWwmiResourceName of name for WWMI and parseModelViewerMihoyoResourceName
+// otherwise. Draws looking up their blend or sibling texcoord buffer by name parse the names of all resources, so
+// the results are kept.
+func (c *modelViewerBufferCache) typedResourceName(name string, wwmi bool) *modelViewerTypedResource {
+	parse := parseModelViewerMihoyoResourceName
+	if wwmi {
+		parse = parseModelViewerWwmiResourceName
+	}
+	if c == nil {
+		return parse(name)
+	}
+	key := modelViewerTypedNameKey{name: name, wwmi: wwmi}
+	c.mu.Lock()
+	typed, ok := c.typedNames[key]
+	c.mu.Unlock()
+	if ok {
+		return typed
+	}
+
+	typed = parse(name)
+	c.mu.Lock()
+	if c.typedNames == nil {
+		c.typedNames = make(map[modelViewerTypedNameKey]*modelViewerTypedResource)
+	}
+	c.typedNames[key] = typed
+	c.mu.Unlock()
+	return typed
 }
 
 type modelViewerResourcePathKey struct {
@@ -644,16 +679,9 @@ func (c *modelViewerBufferCache) read(path string) ([]byte, error) {
 	c.filesPending[key] = pending
 	c.mu.Unlock()
 	data, err := c.readFile(path)
-	var digest [32]byte
-	if err == nil && c.hashSources {
-		digest = sha256.Sum256(data)
-	}
 	c.mu.Lock()
 	if err == nil {
 		c.files[key] = data
-		if c.hashSources {
-			c.sourceHashes[key] = digest
-		}
 	}
 	pending.data, pending.err = data, err
 	delete(c.filesPending, key)
@@ -884,6 +912,23 @@ func modelViewerNormalizeKey(value string) string {
 	}
 	if clean {
 		return value
+	}
+	ascii := make([]byte, 0, len(value))
+	for i := range len(value) {
+		c := value[i]
+		if c >= utf8.RuneSelf {
+			ascii = nil
+			break
+		}
+		if c >= 'A' && c <= 'Z' {
+			c += 'a' - 'A'
+		}
+		if c >= 'a' && c <= 'z' || c >= '0' && c <= '9' {
+			ascii = append(ascii, c)
+		}
+	}
+	if ascii != nil {
+		return string(ascii)
 	}
 	var builder strings.Builder
 	for _, char := range strings.ToLower(value) {

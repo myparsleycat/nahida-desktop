@@ -1,7 +1,6 @@
 package modelviewer
 
 import (
-	"cmp"
 	"regexp"
 	"slices"
 	"strconv"
@@ -28,6 +27,15 @@ func modelViewerDNFIsTrue(dnf ModelViewerDNF) bool {
 }
 
 func modelViewerDNFAnd(left, right ModelViewerDNF) ModelViewerDNF {
+	return andModelViewerDNF(left, right, mergeModelViewerDNFGroup)
+}
+
+// andModelViewerDNF is modelViewerDNFAnd with merge in place of mergeModelViewerDNFGroup, for callers that know more
+// about their groups.
+func andModelViewerDNF(
+	left, right ModelViewerDNF,
+	merge func(left, right []ModelViewerDNFClause) ([]ModelViewerDNFClause, bool),
+) ModelViewerDNF {
 	if len(left) == 0 || len(right) == 0 {
 		return modelViewerDNFFalse()
 	}
@@ -41,18 +49,57 @@ func modelViewerDNFAnd(left, right ModelViewerDNF) ModelViewerDNF {
 	// Shared parent conditions make many input pairs contradictory or duplicates;
 	// only surviving alternatives count toward the expansion limit.
 	var output ModelViewerDNF
+	// Hashes skip the comparison with groups that cannot be equal, which dominated large products.
+	var hashes []uint64
 	for _, leftGroup := range left {
 		for _, rightGroup := range right {
-			merged, possible := mergeModelViewerDNFGroup(leftGroup, rightGroup)
-			if possible && !containsModelViewerDNFGroup(output, merged) {
-				output = append(output, merged)
-				if len(output) > maxModelViewerDNFGroups {
-					return modelViewerDNFTrue()
+			merged, possible := merge(leftGroup, rightGroup)
+			if !possible {
+				continue
+			}
+			hash := hashModelViewerDNFGroup(merged)
+			duplicate := false
+			for index, existing := range hashes {
+				if existing == hash && slices.Equal(output[index], merged) {
+					duplicate = true
+					break
 				}
+			}
+			if duplicate {
+				continue
+			}
+			output = append(output, merged)
+			hashes = append(hashes, hash)
+			if len(output) > maxModelViewerDNFGroups {
+				return modelViewerDNFTrue()
 			}
 		}
 	}
 	return output
+}
+
+// hashModelViewerDNFGroup hashes the clauses of group in order, as containsModelViewerDNFGroup compares them.
+func hashModelViewerDNFGroup(group []ModelViewerDNFClause) uint64 {
+	hash := uint64(14695981039346656037)
+	for _, clause := range group {
+		hash = (hash ^ hashModelViewerDNFClause(clause)) * 1099511628211
+	}
+	return hash
+}
+
+func hashModelViewerDNFClause(clause ModelViewerDNFClause) uint64 {
+	hash := uint64(14695981039346656037)
+	for index := range len(clause.Var) {
+		hash = (hash ^ uint64(clause.Var[index])) * 1099511628211
+	}
+	hash = (hash ^ 0xff) * 1099511628211
+	for index := range len(clause.Value) {
+		hash = (hash ^ uint64(clause.Value[index])) * 1099511628211
+	}
+	if clause.Negate {
+		hash = (hash ^ 0x1ff) * 1099511628211
+	}
+	return hash
 }
 
 // modelViewerDNFIntersects reports whether the two expressions select at
@@ -85,20 +132,24 @@ func modelViewerDNFClausesConflict(left, right ModelViewerDNFClause) bool {
 
 // Intersection only needs a contradiction check, not a materialized group.
 func modelViewerDNFGroupsCompatible(left, right []ModelViewerDNFClause) bool {
-	groups := [2][]ModelViewerDNFClause{left, right}
-	for gi, group := range groups {
-		for i, clause := range group {
-			key := modelViewerNormalizeKey(clause.Var)
-			for gj := gi; gj < len(groups); gj++ {
-				start := 0
-				if gi == gj {
-					start = i + 1
-				}
-				for _, other := range groups[gj][start:] {
-					if key == modelViewerNormalizeKey(other.Var) && modelViewerDNFClausesConflict(clause, other) {
-						return false
-					}
-				}
+	// Normalizing each variable once instead of once per pair keeps this cheap for the long groups of branch chains.
+	var scratch [32]string
+	keys := scratch[:0]
+	for _, group := range [2][]ModelViewerDNFClause{left, right} {
+		for _, clause := range group {
+			keys = append(keys, modelViewerNormalizeKey(clause.Var))
+		}
+	}
+	clause := func(index int) ModelViewerDNFClause {
+		if index < len(left) {
+			return left[index]
+		}
+		return right[index-len(left)]
+	}
+	for i := range keys {
+		for j := i + 1; j < len(keys); j++ {
+			if keys[i] == keys[j] && modelViewerDNFClausesConflict(clause(i), clause(j)) {
+				return false
 			}
 		}
 	}
@@ -130,23 +181,32 @@ func modelViewerDNFOr(left, right ModelViewerDNF) ModelViewerDNF {
 // absorbModelViewerDNF drops each group that another group of the expression
 // already implies: A || (A && B) selects the same states as A.
 func absorbModelViewerDNF(input ModelViewerDNF) ModelViewerDNF {
-	// Normalized, sorted and distinct clauses let the pairwise checks below run as one merge per pair.
 	normalized := make(ModelViewerDNF, len(input))
+	// A group implies another only if it holds each of its clauses, so a clause of the candidate whose bit the group
+	// lacks rules the pair out without comparing their clauses.
+	signatures := make([]uint64, len(input))
 	for index, group := range input {
-		clauses := make([]ModelViewerDNFClause, len(group))
+		normalized[index] = group
+		copied := false
 		for clause, value := range group {
-			value.Var = modelViewerNormalizeKey(value.Var)
-			clauses[clause] = value
+			if key := modelViewerNormalizeKey(value.Var); key != value.Var {
+				if !copied {
+					normalized[index] = slices.Clone(group)
+					copied = true
+				}
+				value.Var = key
+				normalized[index][clause].Var = key
+			}
+			signatures[index] |= 1 << (hashModelViewerDNFClause(value) % 64)
 		}
-		slices.SortFunc(clauses, compareModelViewerDNFClause)
-		normalized[index] = slices.Compact(clauses)
 	}
 
 	output := make(ModelViewerDNF, 0, len(input))
 	for index, group := range input {
 		absorbed := false
 		for other, candidate := range input {
-			if other == index || !modelViewerDNFNormalizedGroupImplies(normalized[index], normalized[other]) {
+			if other == index || signatures[other]&^signatures[index] != 0 ||
+				!modelViewerDNFNormalizedGroupHolds(normalized[index], normalized[other]) {
 				continue
 			}
 			// Of two equal groups, the first one stays.
@@ -176,40 +236,14 @@ func modelViewerDNFGroupImplies(group, candidate []ModelViewerDNFClause) bool {
 	return true
 }
 
-// modelViewerDNFNormalizedGroupImplies is modelViewerDNFGroupImplies for groups of normalized clauses sorted by
-// compareModelViewerDNFClause without duplicates.
-func modelViewerDNFNormalizedGroupImplies(group, candidate []ModelViewerDNFClause) bool {
-	if len(candidate) > len(group) {
-		return false
-	}
-	index := 0
+// modelViewerDNFNormalizedGroupHolds is modelViewerDNFGroupImplies for groups of normalized clauses.
+func modelViewerDNFNormalizedGroupHolds(group, candidate []ModelViewerDNFClause) bool {
 	for _, wanted := range candidate {
-		for index < len(group) && compareModelViewerDNFClause(group[index], wanted) < 0 {
-			index++
-		}
-		if index == len(group) || group[index] != wanted {
+		if !slices.Contains(group, wanted) {
 			return false
 		}
-		index++
 	}
 	return true
-}
-
-func compareModelViewerDNFClause(left, right ModelViewerDNFClause) int {
-	if order := cmp.Compare(left.Var, right.Var); order != 0 {
-		return order
-	}
-	if order := cmp.Compare(left.Value, right.Value); order != 0 {
-		return order
-	}
-	switch {
-	case left.Negate == right.Negate:
-		return 0
-	case right.Negate:
-		return -1
-	default:
-		return 1
-	}
 }
 
 // modelViewerDNFGroupsCover reports whether each group of scope implies some group of covered, so every state scope
@@ -233,34 +267,69 @@ func modelViewerDNFNot(input ModelViewerDNF) ModelViewerDNF {
 // modelViewerDNFNotExact also reports whether the negation stayed within maxModelViewerDNFGroups. When it did not,
 // the result may select states the negation does not.
 func modelViewerDNFNotExact(input ModelViewerDNF) (ModelViewerDNF, bool) {
-	if len(input) == 0 {
-		return modelViewerDNFTrue(), true
+	negation := newModelViewerDNFNegation()
+	negation.negate(input)
+	return negation.result, negation.exact
+}
+
+// modelViewerDNFNegation is modelViewerDNFNotExact part way through an expression. It negates group after group,
+// so the negation of an expression that grows by more groups, as the branches an else-if chain has seen do,
+// continues from the state it reached instead of starting again.
+type modelViewerDNFNegation struct {
+	read   ModelViewerDNF
+	result ModelViewerDNF
+	exact  bool
+	// canonical reports whether every group of result is canonical as mergeCanonicalModelViewerDNFClause needs.
+	// Groups merged by mergeModelViewerDNFGroup are, and so is result once its first groups are.
+	canonical bool
+	// done is set by an empty group, which makes the negation of every longer expression False as well.
+	done bool
+}
+
+func newModelViewerDNFNegation() modelViewerDNFNegation {
+	return modelViewerDNFNegation{result: modelViewerDNFTrue(), exact: true, canonical: true}
+}
+
+// extend returns the negation of input, continuing from n when input starts with the groups n has read. The zero
+// value has no result and starts again, as does a negation whose result went empty, which only costs time.
+func (n modelViewerDNFNegation) extend(input ModelViewerDNF) modelViewerDNFNegation {
+	if n.result == nil || len(n.read) > len(input) || !equalModelViewerDNF(n.read, input[:len(n.read)]) {
+		n = newModelViewerDNFNegation()
 	}
-	if modelViewerDNFIsTrue(input) {
-		return modelViewerDNFFalse(), true
-	}
-	result := modelViewerDNFTrue()
-	exact := true
-	for _, group := range input {
+	n.negate(input[len(n.read):])
+	n.read = cloneModelViewerDNF(input)
+	return n
+}
+
+func (n *modelViewerDNFNegation) negate(groups ModelViewerDNF) {
+	for _, group := range groups {
+		if n.done {
+			return
+		}
 		if len(group) == 0 {
-			return modelViewerDNFFalse(), true
+			n.result, n.exact, n.done = modelViewerDNFFalse(), true, true
+			return
 		}
 		var alternatives ModelViewerDNF
 		for _, clause := range group {
 			clause.Negate = !clause.Negate
 			alternatives = append(alternatives, []ModelViewerDNFClause{clause})
+			n.canonical = n.canonical && modelViewerNormalizeKey(clause.Var) == clause.Var
 		}
 		// Absorbing keeps the negation of overlapping groups, such as branches of one chain, within the limit.
 		// Small results seldom shrink, so absorbing them costs more than it saves.
-		result = modelViewerDNFAnd(result, alternatives)
-		if len(result) > minModelViewerDNFNotAbsorbGroups {
-			result = absorbModelViewerDNF(result)
+		if n.canonical {
+			n.result = andModelViewerDNF(n.result, alternatives, mergeCanonicalModelViewerDNFClause)
+		} else {
+			n.result = modelViewerDNFAnd(n.result, alternatives)
 		}
-		if modelViewerDNFIsTrue(result) {
-			exact = false
+		if len(n.result) > minModelViewerDNFNotAbsorbGroups {
+			n.result = absorbModelViewerDNF(n.result)
+		}
+		if modelViewerDNFIsTrue(n.result) {
+			n.exact = false
 		}
 	}
-	return result, exact
 }
 
 func modelViewerConditionsToDNF(conditions []modelViewerConditionClause, variables map[string]any) ModelViewerDNF {
@@ -533,8 +602,9 @@ func simplifyModelViewerDNFGroup(group []ModelViewerDNFClause) ([]ModelViewerDNF
 func mergeModelViewerDNFGroup(left, right []ModelViewerDNFClause) ([]ModelViewerDNFClause, bool) {
 	// Small groups dominate draw conditions. Avoid temporary concatenation and
 	// nested maps while preserving the original clause order and normalization.
-	if len(left)+len(right) <= 8 {
-		var scratch [8]ModelViewerDNFClause
+	// Pairwise checks stay cheaper than building the maps up to a few dozen clauses.
+	if len(left)+len(right) <= 32 {
+		var scratch [32]ModelViewerDNFClause
 		count := 0
 		for _, group := range [][]ModelViewerDNFClause{left, right} {
 			for _, clause := range group {
@@ -579,26 +649,30 @@ func mergeModelViewerDNFGroup(left, right []ModelViewerDNFClause) ([]ModelViewer
 	group = append(group, left...)
 	group = append(group, right...)
 	var output []ModelViewerDNFClause
-	positive := make(map[string]string)
-	negative := make(map[string]map[string]bool)
+	positive := make(map[string]string, len(group))
+	negative := make(map[[2]string]bool, len(group))
 	for _, clause := range group {
 		key := modelViewerNormalizeKey(clause.Var)
 		clause.Var = key
+		// A clause equal to an earlier one finds its variable and value already recorded, so the records also tell
+		// duplicates apart without comparing every earlier clause.
+		duplicate := false
 		if clause.Negate {
 			if value, exists := positive[key]; exists && value == clause.Value {
 				return nil, false
 			}
-			if negative[key] == nil {
-				negative[key] = make(map[string]bool)
-			}
-			negative[key][clause.Value] = true
+			excluded := [2]string{key, clause.Value}
+			duplicate = negative[excluded]
+			negative[excluded] = true
 		} else {
-			if existing, exists := positive[key]; exists && existing != clause.Value || negative[key][clause.Value] {
+			existing, exists := positive[key]
+			if exists && existing != clause.Value || negative[[2]string{key, clause.Value}] {
 				return nil, false
 			}
+			duplicate = exists
 			positive[key] = clause.Value
 		}
-		if !containsModelViewerDNFClause(output, clause) {
+		if !duplicate {
 			output = append(output, clause)
 		}
 	}
@@ -613,6 +687,41 @@ func mergeModelViewerDNFGroup(left, right []ModelViewerDNFClause) ([]ModelViewer
 		kept = append(kept, clause)
 	}
 	return kept, true
+}
+
+// mergeCanonicalModelViewerDNFClause is mergeModelViewerDNFGroup for a canonical left group, as that function
+// returns them, and a right group of one clause with a normalized variable. A canonical group has normalized
+// variables, no clause twice and no contradiction, and holds either one value or exclusions for each variable, so the
+// clause needs only one pass over it.
+func mergeCanonicalModelViewerDNFClause(group, right []ModelViewerDNFClause) ([]ModelViewerDNFClause, bool) {
+	clause := right[0]
+	fixed, duplicate := false, false
+	for _, existing := range group {
+		if existing.Var != clause.Var {
+			continue
+		}
+		if existing == clause {
+			duplicate = true
+			continue
+		}
+		if modelViewerDNFClausesConflict(existing, clause) {
+			return nil, false
+		}
+		fixed = fixed || !existing.Negate
+	}
+	if duplicate || clause.Negate && fixed {
+		return append([]ModelViewerDNFClause(nil), group...), true
+	}
+
+	output := make([]ModelViewerDNFClause, 0, len(group)+1)
+	for _, existing := range group {
+		// The value the clause fixes makes exclusions of its other values redundant.
+		if !clause.Negate && existing.Negate && existing.Var == clause.Var {
+			continue
+		}
+		output = append(output, existing)
+	}
+	return append(output, clause), true
 }
 
 func cloneModelViewerDNF(input ModelViewerDNF) ModelViewerDNF {
