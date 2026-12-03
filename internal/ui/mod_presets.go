@@ -74,15 +74,16 @@ func (s *Shell) gameSelector() *fairy.El {
 		OnClick: func() { m.presetDraft = &presetDraft{} },
 	})
 
-	gameRow := fairy.Row(
-		kit.DropdownMenu("mod.game", kit.SelectTrigger(gameLabel, kit.Placeholder(gamePlaceholder)), games).
-			Grow(1).MinW(0),
-	).Gap(4).Align(fairy.Center)
+	gameRow := fairy.Row().Gap(4).Align(fairy.Center)
 	if len(m.games) > 0 {
 		launch := T("page.mod.game-selector.launch_game")
 		gameRow.Child(kit.IconButton(lucide.Play, s.playGame, kit.Disabled(m.gameID == ""),
 			kit.Loading(s.gameStarting()), kit.Tooltip(launch)).Label(launch))
 	}
+	gameRow.Child(
+		kit.DropdownMenu("mod.game", kit.SelectTrigger(gameLabel, kit.Placeholder(gamePlaceholder)), games).
+			Grow(1).MinW(0),
+	)
 	return fairy.Col(
 		gameRow,
 		kit.DropdownMenu("mod.preset", kit.SelectTrigger(presetLabel, kit.Placeholder(presetPlaceholder)), presets),
