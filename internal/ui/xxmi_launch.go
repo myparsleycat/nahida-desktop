@@ -779,12 +779,10 @@ func (s *Shell) blockerDialog(cx *fairy.Cx) {
 			AlignSelf(fairy.Start)
 	}
 
-	var actions []*fairy.El
+	actions := []*fairy.El{kit.Button(T("g.cancel"), g.closeDialog, kit.Outline, kit.Disabled(g.confirming))}
 	if dialog == dialogWWMIWounded {
 		actions = append(actions, kit.Button(T("page.mod.dialog.wwmi-wounded.keep"), s.keepWoundedFX, kit.Outline,
 			kit.Disabled(g.confirming), kit.Loading(g.keeping)))
-	} else {
-		actions = append(actions, kit.Button(T("g.cancel"), g.closeDialog, kit.Outline, kit.Disabled(g.confirming)))
 	}
 	// An answer that launches without the dialog's fix, adding to those given earlier in the same launch.
 	launchAnyway := func(label string, answer func(*xxmi.LaunchOptions)) *fairy.El {
@@ -812,7 +810,7 @@ func (s *Shell) blockerDialog(cx *fairy.Cx) {
 		kit.Disabled(confirmDisabled)))
 
 	width := float32(0)
-	if dialog == dialogSmoothMotion || dialog == dialogLaunchBlockers {
+	if dialog == dialogSmoothMotion || dialog == dialogLaunchBlockers || dialog == dialogWWMIWounded {
 		width = 512
 	}
 	kit.ShowDialog(cx, kit.DialogProps{
