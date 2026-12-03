@@ -9,9 +9,10 @@ import (
 )
 
 const (
-	SchemaVersion       = 1
-	EmbeddedTag         = "zzz-mod-fixer-v2.1.0"
-	EmbeddedCommit      = "f34da9cbc5d998cdecc9c4ba1d6e2a0302cf5adf"
+	SchemaVersion       = 2
+	EmbeddedTag         = "zzz-mod-fixer-v2.4.0"
+	EmbeddedCommit      = "c45d500932980aa957ebaa725e8907e4904d2b0b"
+	EmbeddedPublished   = "2026-12-03T14:01:12Z"
 	ToolHash            = "hash"
 	ToolJane            = "jane"
 	ToolDialyn          = "dialyn"
@@ -33,15 +34,22 @@ type RemapperRules struct {
 }
 
 type RulePack struct {
-	SchemaVersion      int                  `json:"schemaVersion"`
-	UpstreamTag        string               `json:"upstreamTag"`
-	CommitSHA          string               `json:"commitSHA"`
-	ReleasePublishedAt string               `json:"releasePublishedAt,omitempty"`
-	GeneratedAt        string               `json:"generatedAt"`
-	HashCommands       map[string][]Command `json:"hashCommands"`
-	Jane               RemapperRules        `json:"jane"`
-	Dialyn             RemapperRules        `json:"dialyn"`
-	Collisions         int                  `json:"collisions"`
+	SchemaVersion      int                      `json:"schemaVersion"`
+	UpstreamTag        string                   `json:"upstreamTag"`
+	CommitSHA          string                   `json:"commitSHA"`
+	ReleasePublishedAt string                   `json:"releasePublishedAt,omitempty"`
+	GeneratedAt        string                   `json:"generatedAt"`
+	HashCommands       map[string][]Command     `json:"hashCommands"`
+	Variants           map[string]VariantAnchor `json:"variants,omitempty"`
+	VariantGroups      [][]string               `json:"variantGroups,omitempty"`
+	Jane               RemapperRules            `json:"jane"`
+	Dialyn             RemapperRules            `json:"dialyn"`
+	Collisions         int                      `json:"collisions"`
+}
+
+type VariantAnchor struct {
+	Titles []string `json:"titles"`
+	Group  int      `json:"group"`
 }
 
 type Change struct {
@@ -84,6 +92,23 @@ func (p *RulePack) Validate() error {
 			}
 			if err := validateCommand(command); err != nil {
 				return fmt.Errorf("invalid ZZMI operation %s for %s: %w", command.Op, hash, err)
+			}
+		}
+	}
+	for hash, anchor := range p.Variants {
+		if !isHash(hash) || len(anchor.Titles) == 0 || anchor.Group < 0 || anchor.Group >= len(p.VariantGroups) {
+			return fmt.Errorf("invalid ZZMI variant anchor for %q", hash)
+		}
+		for _, title := range anchor.Titles {
+			if title == "" {
+				return fmt.Errorf("empty ZZMI variant title for %s", hash)
+			}
+		}
+	}
+	for group, hashes := range p.VariantGroups {
+		for _, hash := range hashes {
+			if !isHash(hash) {
+				return fmt.Errorf("invalid ZZMI hash %q in variant group %d", hash, group)
 			}
 		}
 	}
@@ -162,20 +187,45 @@ func validateCommand(command Command) error {
 		if err := exactArgs(0); err != nil {
 			return err
 		}
+	case "skip_unfixable_update":
+		if len(command.Args) > 2 || len(command.Kwargs) != 0 {
+			return errors.New("expected up to two positional strings")
+		}
+		for _, arg := range command.Args {
+			if _, ok := arg.(string); !ok {
+				return errors.New("component and era must be strings")
+			}
+		}
 	case "zzz_12_shrink_texcoord_color":
-		if err := exactArgs(1); err != nil {
-			return err
+		if len(command.Args) < 1 || len(command.Args) > 2 || len(command.Kwargs) != 0 {
+			return errors.New("expected one or two positional arguments")
 		}
 		if _, ok := command.Args[0].(string); !ok {
 			return errors.New("fix id is not a string")
 		}
+		if len(command.Args) == 2 {
+			switch stride := command.Args[1].(type) {
+			case nil, int64:
+			case json.Number:
+				if _, err := stride.Int64(); err != nil {
+					return errors.New("invalid integer stride")
+				}
+			default:
+				return errors.New("invalid integer stride")
+			}
+		}
 	case "zzz_13_remap_texcoord":
-		if err := exactArgs(3); err != nil {
-			return err
+		if len(command.Args) < 3 || len(command.Args) > 4 || len(command.Kwargs) != 0 {
+			return errors.New("expected three or four positional arguments")
 		}
 		if _, ok := command.Args[0].(string); !ok || !validStringSequence(command.Args[1]) ||
 			!validStringSequence(command.Args[2]) {
 			return errors.New("invalid texcoord remap arguments")
+		}
+		if len(command.Args) == 4 && command.Args[3] != nil {
+			if hash, ok := command.Args[3].(string); !ok || !isHash(hash) {
+				return errors.New("invalid blend hash")
+			}
 		}
 	case "update_buffer_blend_indices":
 		if err := exactArgs(3); err != nil {
@@ -185,10 +235,32 @@ func validateCommand(command Command) error {
 		if !ok || !isHash(hash) || !validIntegerSequence(command.Args[1]) || !validIntegerSequence(command.Args[2]) {
 			return errors.New("invalid blend remap arguments")
 		}
-	case "transfer_indexed_sections":
-		if len(command.Args) != 0 || len(command.Kwargs) != 2 || !validStringSequence(command.Kwargs["src_indices"]) ||
-			!validStringSequence(command.Kwargs["trg_indices"]) {
-			return errors.New("invalid indexed-section transfer")
+	case "transfer_indexed_sections", "check_indexed_sections":
+		if len(command.Args) != 0 {
+			return errors.New("indexed sections require keyword arguments")
+		}
+		transfer := command.Op == "transfer_indexed_sections"
+		if transfer && (command.Kwargs["src_indices"] == nil || command.Kwargs["trg_indices"] == nil) {
+			return errors.New("missing transfer indices")
+		}
+		for key, value := range command.Kwargs {
+			switch key {
+			case "fix":
+				if _, ok := value.(bool); !ok {
+					return errors.New("fix must be a boolean")
+				}
+			case "src_counts", "drop_indices":
+				if transfer {
+					return fmt.Errorf("unexpected transfer keyword %q", key)
+				}
+				fallthrough
+			case "src_indices", "trg_indices", "trg_counts":
+				if !isStringSequence(value) {
+					return fmt.Errorf("%s must be a string sequence", key)
+				}
+			default:
+				return fmt.Errorf("unexpected indexed-section keyword %q", key)
+			}
 		}
 	}
 	return nil
@@ -213,7 +285,12 @@ func validHashValue(value any) bool {
 
 func validStringSequence(value any) bool {
 	items, ok := value.([]any)
-	if !ok || len(items) == 0 {
+	return ok && len(items) > 0 && isStringSequence(items)
+}
+
+func isStringSequence(value any) bool {
+	items, ok := value.([]any)
+	if !ok {
 		return false
 	}
 	for _, item := range items {
@@ -265,4 +342,5 @@ var allowedOperations = map[string]struct{}{
 	"multiply_section_if_missing": {}, "add_ib_check_if_missing": {},
 	"zzz_12_shrink_texcoord_color": {}, "zzz_13_remap_texcoord": {},
 	"update_buffer_blend_indices": {}, "transfer_indexed_sections": {},
+	"skip_unfixable_update": {}, "check_indexed_sections": {},
 }

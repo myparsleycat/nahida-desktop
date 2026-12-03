@@ -234,7 +234,8 @@ filename = hair.buf
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !res.NeedsFix || !slices.Contains(res.Details, "Jane Doe blend remapping required") {
-		t.Fatalf("expected NeedsFix: true with Jane remap for legacy hash, got %+v", res)
+	// Since v2.4.0 the upstream rules mark this hash unfixable instead of moving it to the Jane hash.
+	if !res.NeedsFix || slices.Contains(res.Details, "Jane Doe blend remapping required") {
+		t.Fatalf("expected an outdated-hash fix without Jane remap for legacy hash, got %+v", res)
 	}
 }

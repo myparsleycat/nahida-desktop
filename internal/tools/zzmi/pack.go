@@ -10,10 +10,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"math"
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -86,7 +88,6 @@ func CompileDirectory(root, tag, commit, published string) (*RulePack, error) {
 	if err != nil {
 		return nil, err
 	}
-	sort.Strings(modules)
 	files := make(map[string][]byte, len(modules)+2)
 	for _, filename := range modules {
 		if strings.EqualFold(filepath.Base(filename), "__init__.py") {
@@ -195,28 +196,49 @@ func isSelectedRulePath(clean string) bool {
 
 func compileFiles(files map[string][]byte, tag, commit, published string) (*RulePack, error) {
 	pack := NewPack(tag, commit, published)
+	const moduleDir = "Source Codes/Assets/PlayerCharacterPYData"
 	moduleNames := make([]string, 0, len(files))
-	for name := range files {
-		if strings.HasPrefix(name, "Source Codes/Assets/PlayerCharacterPYData/") {
-			moduleNames = append(moduleNames, name)
-		}
-	}
-	sort.Strings(moduleNames)
-	for _, name := range moduleNames {
-		commands, err := ParseCharacterModule(files[name])
-		if err != nil {
-			return nil, fmt.Errorf("parse %s: %w", name, err)
-		}
-		for hash, command := range commands {
-			if _, exists := pack.HashCommands[hash]; exists {
-				pack.Collisions++
-			}
-			pack.HashCommands[hash] = command
+	for filename := range files {
+		if path.Dir(filename) == moduleDir {
+			moduleNames = append(moduleNames, strings.TrimSuffix(path.Base(filename), ".py"))
 		}
 	}
 	if len(moduleNames) == 0 {
 		return nil, errors.New("ZZMI archive has no character modules")
 	}
+	sort.Strings(moduleNames)
+	var hashes []string
+	owners := make(map[string][]*characterModule)
+	for _, name := range moduleNames {
+		filename := path.Join(moduleDir, name+".py")
+		source := files[filename]
+		commands, err := ParseCharacterModule(source)
+		if err != nil {
+			return nil, fmt.Errorf("parse %s: %w", filename, err)
+		}
+		keys, err := moduleHashOrder(string(source))
+		if err != nil {
+			return nil, fmt.Errorf("read hash order in %s: %w", filename, err)
+		}
+		module := &characterModule{name: name, commands: commands}
+		for _, hash := range keys {
+			for _, command := range commands[hash] {
+				if err := validateCommand(command); err != nil {
+					return nil, fmt.Errorf("%s: %s for %s: %w", filename, command.Op, hash, err)
+				}
+			}
+			if len(owners[hash]) == 0 {
+				hashes = append(hashes, hash)
+			} else {
+				pack.Collisions++
+			}
+			owners[hash] = append(owners[hash], module)
+			pack.HashCommands[hash] = commands[hash]
+		}
+	}
+	registerIndexChecks(pack.HashCommands, hashes, owners)
+	preferBaseModules(&pack, hashes, owners)
+
 	var err error
 	pack.Jane, err = compileJane(files["Source Codes/Jane.remapper.py"])
 	if err != nil {
@@ -230,6 +252,166 @@ func compileFiles(files map[string][]byte, tag, commit, published string) (*Rule
 		return nil, err
 	}
 	return &pack, nil
+}
+
+type characterModule struct {
+	name     string
+	commands map[string][]Command
+}
+
+// ParseCharacterModule returns a map. Revisit the validated outer dictionary for Python's insertion order.
+func moduleHashOrder(source string) ([]string, error) {
+	function := strings.Index(source, "def get_hash_commands")
+	start := function + strings.Index(source[function:], "return") + len("return")
+	p := literalParser{source: source, pos: start}
+	p.skipSpace()
+	for source[p.pos] == '(' {
+		p.pos++
+		p.skipSpace()
+	}
+	p.pos++ // opening brace
+	p.skipSpace()
+	var keys []string
+	seen := map[string]bool{}
+	for source[p.pos] != '}' {
+		raw, err := p.parseValue()
+		if err != nil {
+			return nil, err
+		}
+		key, err := literalKey(raw)
+		if err != nil {
+			return nil, err
+		}
+		key = strings.ToLower(key)
+		if !seen[key] {
+			keys = append(keys, key)
+			seen[key] = true
+		}
+		p.skipSpace()
+		p.pos++ // colon
+		if _, err := p.parseValue(); err != nil {
+			return nil, err
+		}
+		p.skipSpace()
+		if source[p.pos] == ',' {
+			p.pos++
+			p.skipSpace()
+		}
+	}
+	return keys, nil
+}
+
+func firstCommand(commands []Command, op string) *Command {
+	for i := range commands {
+		if commands[i].Op == op {
+			return &commands[i]
+		}
+	}
+	return nil
+}
+
+func registerIndexChecks(merged map[string][]Command, hashes []string, owners map[string][]*characterModule) {
+	for _, hash := range hashes {
+		commands := merged[hash]
+		transfer := firstCommand(commands, "transfer_indexed_sections")
+		if transfer == nil {
+			continue
+		}
+		target := hash
+		if rename := firstCommand(commands, "update_hash"); rename != nil {
+			target = rename.Args[0].(string)
+		}
+		if firstCommand(merged[target], "check_indexed_sections") != nil {
+			continue
+		}
+		kwargs := make(map[string]any)
+		for _, field := range []string{"src_indices", "src_counts", "trg_indices", "trg_counts", "drop_indices", "fix"} {
+			if value, ok := transfer.Kwargs[field]; ok {
+				kwargs[field] = value
+			}
+		}
+		merged[target] = append(merged[target], Command{Op: "check_indexed_sections", Kwargs: kwargs})
+
+		// Python's merged dictionary shares this list with the last module that defined the target.
+		if modules := owners[target]; len(modules) > 0 {
+			modules[len(modules)-1].commands[target] = merged[target]
+		}
+	}
+}
+
+func preferBaseModules(pack *RulePack, hashes []string, owners map[string][]*characterModule) {
+	groups := map[string]int{}
+	pack.Variants = make(map[string]VariantAnchor)
+	for _, hash := range hashes {
+		modules := owners[hash]
+		if len(modules) < 2 {
+			continue
+		}
+		base := modules[0]
+		for _, module := range modules[1:] {
+			if len(module.name) < len(base.name) {
+				base = module
+			}
+		}
+		if slices.ContainsFunc(modules, func(module *characterModule) bool {
+			return !strings.HasPrefix(module.name, base.name)
+		}) {
+			continue
+		}
+
+		commands := slices.Clone(base.commands[hash])
+		if firstCommand(commands, "check_indexed_sections") == nil {
+			for _, command := range pack.HashCommands[hash] {
+				if command.Op == "check_indexed_sections" && command.Kwargs["fix"] == true {
+					commands = append(commands, command)
+				}
+			}
+		}
+		pack.HashCommands[hash] = commands
+
+		titles, exclusive := variantAnchorData(hash, base, modules)
+		if len(titles) == 0 {
+			continue
+		}
+		key := strings.Join(exclusive, "")
+		group, ok := groups[key]
+		if !ok {
+			group = len(pack.VariantGroups)
+			groups[key] = group
+			pack.VariantGroups = append(pack.VariantGroups, exclusive)
+		}
+		pack.Variants[hash] = VariantAnchor{Titles: titles, Group: group}
+	}
+}
+
+func variantAnchorData(hash string, base *characterModule, modules []*characterModule) ([]string, []string) {
+	titles := map[string]bool{}
+	exclusive := map[string]bool{}
+	for _, module := range modules {
+		if module == base {
+			continue
+		}
+		for key, commands := range module.commands {
+			if _, exists := base.commands[key]; !exists {
+				exclusive[key] = true
+			}
+			for _, command := range commands {
+				if command.Op != "add_section_if_missing" {
+					continue
+				}
+				targets, _ := hashArgs(command.Args, 0)
+				for _, target := range targets {
+					if strings.EqualFold(target, hash) {
+						titles[command.Args[1].(string)] = true
+						break
+					}
+				}
+			}
+		}
+	}
+	hashes := slices.AppendSeq(make([]string, 0, len(exclusive)), maps.Keys(exclusive))
+	slices.Sort(hashes)
+	return slices.Sorted(maps.Keys(titles)), hashes
 }
 
 func compileJane(source []byte) (RemapperRules, error) {

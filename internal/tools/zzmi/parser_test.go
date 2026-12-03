@@ -5,8 +5,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
+	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -17,11 +19,15 @@ func TestEmbeddedPack(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if pack.UpstreamTag != EmbeddedTag || pack.CommitSHA != EmbeddedCommit {
-		t.Fatalf("unexpected embedded identity: %s %s", pack.UpstreamTag, pack.CommitSHA)
+	if pack.SchemaVersion != 2 {
+		t.Fatalf("unexpected embedded schema: %d", pack.SchemaVersion)
 	}
-	if len(pack.HashCommands) != 5419 {
-		t.Fatalf("expected 5419 hashes, got %d", len(pack.HashCommands))
+	if pack.UpstreamTag != EmbeddedTag || pack.CommitSHA != EmbeddedCommit ||
+		pack.ReleasePublishedAt != EmbeddedPublished {
+		t.Fatalf("unexpected embedded identity: %s %s %s", pack.UpstreamTag, pack.CommitSHA, pack.ReleasePublishedAt)
+	}
+	if len(pack.HashCommands) != 5924 {
+		t.Fatalf("expected 5924 hashes, got %d", len(pack.HashCommands))
 	}
 	if pack.Jane.Mapping[26] != 4 || pack.Jane.Secondary[4] != 0 || pack.Dialyn.Mapping[18] != 20 {
 		t.Fatal("embedded remapper mappings are incomplete")
@@ -89,22 +95,10 @@ func TestCompileZipVerifiesGitBlob(t *testing.T) {
 def get_hash_commands(multiply_section_if_missing, **kwargs):
     return {'12345678': [(multiply_section_if_missing, ((("abcdef00", "abcdef01")), 'Texture'))]}
 `)
-	jane := []byte(`
-HAIR_MAPPINGS={26:4}
-HAND_MAPPINGS={4:0}
-POSITION_TO_BLEND={'33a09cfe':'e42171df','82e7c056':'d06a9206'}
-STRIDE=32
-`)
-	dialyn := []byte(`
-BLEND_MAPPING={18:20}
-POSITION_TO_BLEND={'ff36809b':'3d7e53cf'}
-STRIDE=32
-VALID_BLEND_HASHES={'3d7e53cf'}
-`)
 	files := map[string][]byte{
 		"repo/Source Codes/Assets/PlayerCharacterPYData/Test.py": module,
-		"repo/Source Codes/Jane.remapper.py":                     jane,
-		"repo/Source Codes/Dialyn.remapper.py":                   dialyn,
+		"repo/Source Codes/Jane.remapper.py":                     testJaneSource,
+		"repo/Source Codes/Dialyn.remapper.py":                   testDialynSource,
 	}
 	var buffer bytes.Buffer
 	writer := zip.NewWriter(&buffer)
@@ -163,6 +157,66 @@ VALID_BLEND_HASHES={'3d7e53cf'}
 		expected,
 	); err == nil {
 		t.Fatal("expected blob mismatch rejection")
+	}
+}
+
+var (
+	testJaneSource = []byte(`
+HAIR_MAPPINGS={26:4}
+HAND_MAPPINGS={4:0}
+POSITION_TO_BLEND={'33a09cfe':'e42171df','82e7c056':'d06a9206'}
+STRIDE=32
+`)
+	testDialynSource = []byte(`
+BLEND_MAPPING={18:20}
+POSITION_TO_BLEND={'ff36809b':'3d7e53cf'}
+STRIDE=32
+VALID_BLEND_HASHES={'3d7e53cf'}
+`)
+)
+
+// Expected values come from the upstream v2.4.0 loader run on the same two modules.
+func TestCompileFilesKeepsFixCheckOnBaseModule(t *testing.T) {
+	t.Parallel()
+	base := []byte(`
+def get_hash_commands(log, update_hash, transfer_indexed_sections, **kwargs):
+    return {
+        'aaaaaaa1': [
+            (transfer_indexed_sections, {'src_indices': ('0', '10'), 'trg_indices': ('0', '12'),
+                                         'trg_counts': ('12', '30'), 'fix': True}),
+            (update_hash, ('bbbbbbb1',)),
+        ],
+        'bbbbbbb1': [(log, ('base',))],
+    }
+`)
+	skin := []byte(`
+def get_hash_commands(log, add_section_if_missing, **kwargs):
+    return {
+        'bbbbbbb1': [(log, ('skin',))],
+        'eeeeeee1': [(add_section_if_missing, ('bbbbbbb1', 'BaseSkin.Hair.IB', 'match_priority = 0
+'))],
+    }
+`)
+	pack, err := compileFiles(map[string][]byte{
+		"Source Codes/Assets/PlayerCharacterPYData/Base.py":     base,
+		"Source Codes/Assets/PlayerCharacterPYData/BaseSkin.py": skin,
+		"Source Codes/Jane.remapper.py":                         testJaneSource,
+		"Source Codes/Dialyn.remapper.py":                       testDialynSource,
+	}, "tag", strings.Repeat("a", 40), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	commands := pack.HashCommands["bbbbbbb1"]
+	if len(commands) != 2 || commands[0].Op != "log" || commands[0].Args[0] != "base" ||
+		commands[1].Op != "check_indexed_sections" || commands[1].Kwargs["fix"] != true ||
+		commands[1].Kwargs["trg_counts"] == nil {
+		t.Fatalf("bbbbbbb1 commands = %+v", commands)
+	}
+	anchor, ok := pack.Variants["bbbbbbb1"]
+	if !ok || !slices.Equal(anchor.Titles, []string{"BaseSkin.Hair.IB"}) ||
+		!slices.Equal(pack.VariantGroups[anchor.Group], []string{"eeeeeee1"}) {
+		t.Fatalf("variant anchor = %+v, groups = %v", anchor, pack.VariantGroups)
 	}
 }
 
@@ -390,7 +444,7 @@ func TestRunDiscardsBufferChangesWhenINIProcessingFails(t *testing.T) {
 	pack.HashCommands = map[string][]Command{
 		hash: {
 			{Op: "update_buffer_blend_indices", Args: []any{hash, []any{int64(18)}, []any{int64(20)}}},
-			{Op: "zzz_12_shrink_texcoord_color", Args: []any{"broken-after-buffer-change"}},
+			{Op: "zzz_13_remap_texcoord", Args: []any{"broken-after-buffer-change", []any{"4B", "2e"}, []any{"4f"}}},
 		},
 	}
 	dir := t.TempDir()
@@ -421,7 +475,7 @@ filename = blend.buf
 	}
 }
 
-func TestRunRejectsNon32BlendStride(t *testing.T) {
+func TestRunWarnsOnPartialBlendVertex(t *testing.T) {
 	t.Parallel()
 	pack, err := LoadEmbedded()
 	if err != nil {
@@ -438,21 +492,168 @@ vb2 = ResourceBlend
 
 [ResourceBlend]
 type = Buffer
-stride = 64
+stride = 48
 filename = blend.buf
 `
 	if err := os.WriteFile(filepath.Join(dir, "mod.ini"), []byte(ini), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "blend.buf"), make([]byte, 64), 0o644); err != nil {
+	buffer := make([]byte, 48)
+	binary.LittleEndian.PutUint32(buffer[16:], 18)
+	if err := os.WriteFile(filepath.Join(dir, "blend.buf"), buffer, 0o644); err != nil {
 		t.Fatal(err)
 	}
 	result, err := Run(context.Background(), dir, ToolHash, pack, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result.SkippedFiles != 1 || result.ChangedBUF != 0 {
-		t.Fatalf("non-32 blend stride was accepted: %+v", result)
+	if result.SkippedFiles != 0 || len(result.Changes) != 0 ||
+		!strings.Contains(strings.Join(result.Warnings, "\n"), "32 byte blend stride") {
+		t.Fatalf("expected a blend stride warning with no edits: %+v", result)
+	}
+}
+
+func TestRunRerunLeavesConvertedBuffersAlone(t *testing.T) {
+	t.Parallel()
+	pack, err := LoadEmbedded()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pack.HashCommands = map[string][]Command{
+		"11111111": {
+			{Op: "update_hash", Args: []any{"22222222"}},
+			{Op: "zzz_12_shrink_texcoord_color", Args: []any{"test"}},
+			{Op: "update_buffer_blend_indices", Args: []any{"22222222", []any{int64(18)}, []any{int64(20)}}},
+		},
+	}
+	dir := t.TempDir()
+	ini := `[TextureOverrideTest]
+hash = 11111111
+vb1 = ResourceTexcoord
+vb2 = ResourceBlend
+
+[ResourceTexcoord]
+type = Buffer
+stride = 32
+filename = texcoord.buf
+
+[ResourceBlend]
+type = Buffer
+stride = 32
+filename = blend.buf
+`
+	texcoord := make([]byte, 3*32)
+	for offset := 0; offset < len(texcoord); offset += 32 {
+		for i := range 4 {
+			binary.LittleEndian.PutUint32(texcoord[offset+4*i:], math.Float32bits(0.5))
+		}
+	}
+	blend := make([]byte, 32)
+	binary.LittleEndian.PutUint32(blend[16:], 18)
+	for name, data := range map[string][]byte{"mod.ini": []byte(ini), "texcoord.buf": texcoord, "blend.buf": blend} {
+		if err := os.WriteFile(filepath.Join(dir, name), data, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	first, err := Run(context.Background(), dir, ToolHash, pack, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.ChangedINI != 1 || first.ChangedBUF != 2 {
+		t.Fatalf("first run changed %d INI and %d buffer files, want 1 and 2", first.ChangedINI, first.ChangedBUF)
+	}
+	for _, change := range first.Changes {
+		if err := os.WriteFile(change.Path, change.Data, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	converted, err := os.ReadFile(filepath.Join(dir, "texcoord.buf"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(converted) != 3*20 {
+		t.Fatalf("texcoord buffer was not shrunk under the updated hash: %d bytes", len(converted))
+	}
+
+	pack.HashCommands = map[string][]Command{
+		"11111111": {
+			{Op: "update_hash", Args: []any{"22222222"}},
+			{Op: "zzz_12_shrink_texcoord_color", Args: []any{"test"}},
+			{Op: "update_buffer_blend_indices", Args: []any{"22222222", []any{int64(20)}, []any{int64(24)}}},
+		},
+	}
+	second, err := Run(context.Background(), dir, ToolHash, pack, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, change := range second.Changes {
+		t.Errorf("second run changed %s again", filepath.Base(change.Path))
+	}
+}
+
+func TestRunEditsSectionSharedByCaseFoldedResourceNamesOnce(t *testing.T) {
+	t.Parallel()
+	pack, err := LoadEmbedded()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pack.HashCommands = map[string][]Command{
+		"abcd1234": {{Op: "zzz_12_shrink_texcoord_color", Args: []any{"test"}}},
+	}
+	dir := t.TempDir()
+	// σ and ς differ under ToLower but match one section header case-insensitively.
+	ini := `[TextureOverrideX]
+hash = abcd1234
+vb1 = ResourceTσ
+vb1 = ResourceTς
+
+[ResourceTσ]
+type = Buffer
+stride = 44
+filename = t.buf
+`
+	if err := os.WriteFile(filepath.Join(dir, "mod.ini"), []byte(ini), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "t.buf"), make([]byte, 44), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	result, err := Run(context.Background(), dir, ToolHash, pack, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, change := range result.Changes {
+		if change.Kind == "ini" && strings.Count(string(change.Data), "stride = 32") != 1 {
+			t.Fatalf("stride line edited more than once: %q", change.Data)
+		}
+	}
+}
+
+func TestRunRollsBackIBCheckWhenSectionsCannotBeRecreated(t *testing.T) {
+	t.Parallel()
+	pack, err := LoadEmbedded()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pack.HashCommands = map[string][]Command{"abcd1234": {{Op: "add_ib_check_if_missing"}}}
+	dir := t.TempDir()
+	// The command's internal placeholders are 🍰, 🌲 and 🤍; one left in the text blocks re-insertion.
+	ini := `[TextureOverrideA]
+hash = abcd1234
+match_first_index = 0
+; 🍰 note
+drawindexed = auto
+`
+	if err := os.WriteFile(filepath.Join(dir, "mod.ini"), []byte(ini), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	result, err := Run(context.Background(), dir, ToolHash, pack, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.SkippedFiles != 1 || len(result.Changes) != 0 {
+		t.Fatalf("expected the file to be skipped without changes: %+v", result)
 	}
 }
 

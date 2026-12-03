@@ -19,6 +19,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/x448/float16"
 	"golang.org/x/text/encoding/simplifiedchinese"
 	"golang.org/x/text/transform"
 
@@ -26,10 +27,7 @@ import (
 	"nahida.live/desktop/internal/platform"
 )
 
-var (
-	hashLinePattern   = regexp.MustCompile(`(?i)^\s*hash\s*=\s*([a-f0-9]{8})\s*$`)
-	assignmentPattern = regexp.MustCompile(`(?i)^\s*([a-z0-9_]+)\s*=\s*(.*?)\s*$`)
-)
+var assignmentPattern = regexp.MustCompile(`(?i)^\s*([a-z0-9_]+)\s*=\s*(.*?)\s*$`)
 
 type textEncoding struct {
 	name string
@@ -45,15 +43,18 @@ type section struct {
 }
 
 type engine struct {
-	ctx         context.Context
-	root        string
-	pack        *RulePack
-	log         Logger
-	buffers     map[string][]byte
-	bufferPaths map[string]string
-	bufferKind  map[string]string
-	applied     map[string]map[string]bool
-	warnings    []string
+	ctx           context.Context
+	root          string
+	pack          *RulePack
+	log           Logger
+	buffers       map[string][]byte
+	bufferPaths   map[string]string
+	bufferKind    map[string]string
+	applied       map[string]map[string]bool
+	repacked      map[bufferFix]bool
+	ledger        map[string][]ledgerEntry
+	loadedFolders map[string]bool
+	warnings      []string
 }
 
 func Run(ctx context.Context, target, tool string, pack *RulePack, log Logger) (Result, error) {
@@ -76,14 +77,17 @@ func Run(ctx context.Context, target, tool string, pack *RulePack, log Logger) (
 		return Result{}, fmt.Errorf("unsupported ZZMI fixer tool %q", tool)
 	}
 	eng := &engine{
-		ctx:         ctx,
-		root:        root,
-		pack:        pack,
-		log:         log,
-		buffers:     map[string][]byte{},
-		bufferPaths: map[string]string{},
-		bufferKind:  map[string]string{},
-		applied:     map[string]map[string]bool{},
+		ctx:           ctx,
+		root:          root,
+		pack:          pack,
+		log:           log,
+		buffers:       map[string][]byte{},
+		bufferPaths:   map[string]string{},
+		bufferKind:    map[string]string{},
+		applied:       map[string]map[string]bool{},
+		repacked:      map[bufferFix]bool{},
+		ledger:        map[string][]ledgerEntry{},
+		loadedFolders: map[string]bool{},
 	}
 	inis, err := eng.scanINI()
 	if err != nil {
@@ -98,10 +102,16 @@ func Run(ctx context.Context, target, tool string, pack *RulePack, log Logger) (
 		if log != nil {
 			log("Scanning " + relativeDisplay(root, filename))
 		}
+
+		// A failed INI rolls back its staged bytes, repack history and in-memory ledger together.
+		repackedBefore := maps.Clone(eng.repacked)
+		ledgerBefore := maps.Clone(eng.ledger)
+		foldersBefore := maps.Clone(eng.loadedFolders)
 		buffersBefore := maps.Clone(eng.buffers)
 		pathsBefore := maps.Clone(eng.bufferPaths)
 		kindsBefore := maps.Clone(eng.bufferKind)
 		appliedBefore := cloneApplied(eng.applied)
+
 		var fileChanges []Change
 		if tool == ToolHash {
 			fileChanges, err = eng.fixHashFile(filename)
@@ -109,6 +119,7 @@ func Run(ctx context.Context, target, tool string, pack *RulePack, log Logger) (
 			fileChanges, err = eng.fixRemapperFile(filename, tool)
 		}
 		if err != nil {
+			eng.repacked, eng.ledger, eng.loadedFolders = repackedBefore, ledgerBefore, foldersBefore
 			eng.buffers = buffersBefore
 			eng.bufferPaths = pathsBefore
 			eng.bufferKind = kindsBefore
@@ -162,6 +173,8 @@ func (e *engine) scanINI() ([]string, error) {
 			}
 			return nil
 		}
+
+		// Go skips disabled/desktop directories and accepts any case of the INI extension.
 		upper := strings.ToUpper(entry.Name())
 		if path != e.root && entry.IsDir() &&
 			(strings.HasPrefix(upper, "DISABLED") || strings.HasPrefix(upper, "DESKTOP")) {
@@ -180,8 +193,37 @@ func (e *engine) scanINI() ([]string, error) {
 		files = append(files, resolved)
 		return nil
 	})
+
+	// A stable file order also fixes the order of operations on shared buffers.
 	sort.Slice(files, func(i, j int) bool { return strings.ToLower(files[i]) < strings.ToLower(files[j]) })
 	return files, err
+}
+
+type hashINI struct {
+	*engine
+	filename string
+	content  string
+	hashes   []string
+	done     map[string]bool
+	touched  bool
+	skipped  []string
+	failed   []string
+}
+
+type hashBlock struct {
+	*hashINI
+	active      string
+	sectionHash string
+	data        map[string]string
+	keys        []string
+}
+
+type executionResult struct {
+	touched       bool
+	failed        bool
+	signalBreak   bool
+	queueHashes   []string
+	queueCommands []Command
 }
 
 func (e *engine) fixHashFile(filename string) ([]Change, error) {
@@ -189,397 +231,176 @@ func (e *engine) fixHashFile(filename string) ([]Change, error) {
 	if err != nil {
 		return nil, err
 	}
-	content, encoding, err := decodeINI(original)
+	text, encoding, err := decodeINI(original)
 	if err != nil {
 		return nil, err
 	}
-	content = strings.ReplaceAll(content, "\r\n", "\n")
-	hashes := collectHashes(content)
-	known := make(map[string]bool, len(hashes))
-	for _, hash := range hashes {
-		known[hash] = true
+	content := strings.ReplaceAll(text, "\r\n", "\n")
+	ini := &hashINI{
+		engine:   e,
+		filename: filename,
+		content:  content,
+		hashes:   collectHashes(content),
+		done:     map[string]bool{},
 	}
-	done := map[string]bool{}
-	for len(hashes) > 0 {
+	for len(ini.hashes) > 0 {
 		if err := e.ctx.Err(); err != nil {
 			return nil, err
 		}
-		hash := hashes[len(hashes)-1]
-		hashes = hashes[:len(hashes)-1]
-		if done[hash] {
+		last := len(ini.hashes) - 1
+		hash := ini.hashes[last]
+		ini.hashes = ini.hashes[:last]
+		if !ini.done[hash] {
+			block := hashBlock{hashINI: ini, active: hash, data: map[string]string{}}
+			if err := block.execute(e.pack.HashCommands[hash]); err != nil {
+				return nil, err
+			}
+			ini.done[hash] = true
+		}
+	}
+
+	for _, pair := range trailHashPairs(ini.content) {
+		if ini.done[pair[0]] {
 			continue
 		}
-		commands := e.pack.HashCommands[hash]
-		for _, command := range commands {
-			var queued []string
-			content, queued, err = e.executeCommand(filename, content, hash, known, command)
-			if err != nil {
-				return nil, fmt.Errorf("%s %s: %w", hash, command.Op, err)
-			}
-			for _, item := range queued {
-				item = strings.ToLower(item)
-				known[item] = true
-				if !done[item] {
-					hashes = append(hashes, item)
-				}
+		var commands []Command
+		for _, cmd := range e.pack.HashCommands[pair[0]] {
+			switch cmd.Op {
+			case "zzz_12_shrink_texcoord_color", "zzz_13_remap_texcoord", "update_buffer_blend_indices":
+				commands = append(commands, cmd)
 			}
 		}
-		done[hash] = true
+		block := hashBlock{hashINI: ini, active: pair[0], sectionHash: pair[1], data: map[string]string{}}
+		if err := block.execute(commands); err != nil {
+			return nil, err
+		}
 	}
-	updated, err := encodeINI(content, encoding)
-	if err != nil {
-		return nil, err
-	}
-	if bytes.Equal(original, updated) {
-		return nil, nil
-	}
-	return []Change{{Path: filename, Kind: "ini", Data: updated}}, nil
-}
 
-func (e *engine) executeCommand(
-	filename, content, activeHash string,
-	known map[string]bool,
-	command Command,
-) (string, []string, error) {
-	switch command.Op {
-	case "log":
-		if e.log != nil && len(command.Args) > 0 {
-			e.log(fmt.Sprint(command.Args[0]))
-		}
-		return content, nil, nil
-	case "update_hash":
-		newHash, err := stringArg(command.Args, 0)
-		if err != nil || !isHash(newHash) {
-			return content, nil, infra.WithCause(errors.New("invalid update_hash arguments"), err)
-		}
-		return replaceHashLines(content, activeHash, strings.ToLower(newHash)), []string{newHash}, nil
-	case "add_section_if_missing", "multiply_section_if_missing":
-		hashes, err := hashArgs(command.Args, 0)
-		if err != nil || len(hashes) == 0 {
-			return content, nil, infra.WithCause(errors.New("invalid equivalent hashes"), err)
-		}
-		for _, hash := range hashes {
-			if known[strings.ToLower(hash)] {
-				return content, nil, nil
-			}
-		}
-		active := firstHashSection(content, activeHash)
-		if active == nil {
-			return content, nil, errors.New("active hash section is missing")
-		}
-		title, err := stringArg(command.Args, 1)
+	var changes []Change
+	if ini.touched {
+		updated, err := encodeINI(ini.content, encoding)
 		if err != nil {
-			return content, nil, err
+			return nil, err
 		}
-		body := ""
-		if command.Op == "multiply_section_if_missing" {
-			body = criticalContent(active.body)
-		} else if len(command.Args) > 2 {
-			body, err = stringArg(command.Args, 2)
-			if err != nil {
-				return content, nil, err
-			}
-		}
-		newSection := fmt.Sprintf("\n[TextureOverride%s]\nhash = %s\n%s\n", title, hashes[0], body)
-		return content[:active.end] + newSection + content[active.end:], []string{hashes[0]}, nil
-	case "add_ib_check_if_missing":
-		return addIBChecks(content, activeHash), nil, nil
-	case "transfer_indexed_sections":
-		updated, err := transferIndexed(content, activeHash, command.Kwargs)
-		return updated, nil, err
-	case "update_buffer_blend_indices":
-		return content, nil, e.updateBlendBuffers(filename, content, command.Args)
-	case "zzz_12_shrink_texcoord_color":
-		updated, err := e.shrinkTexcoord(filename, content, activeHash, command.Args)
-		return updated, nil, err
-	case "zzz_13_remap_texcoord":
-		updated, err := e.remapTexcoord(filename, content, activeHash, command.Args)
-		return updated, nil, err
-	default:
-		return content, nil, fmt.Errorf("unsupported operation %s", command.Op)
-	}
-}
 
-func replaceHashLines(content, oldHash, newHash string) string {
-	lines := strings.Split(content, "\n")
-	for index, line := range lines {
-		match := hashLinePattern.FindStringSubmatch(line)
-		if len(match) == 2 && strings.EqualFold(match[1], oldHash) {
-			indent := line[:len(line)-len(strings.TrimLeft(line, " \t"))]
-			lines[index] = indent + "hash = " + newHash + "\n; " + line
+		// Run stages changes for its caller without creating upstream's backups.
+		if !bytes.Equal(original, updated) {
+			changes = append(changes, Change{Path: filename, Kind: "ini", Data: updated})
 		}
 	}
-	return strings.Join(lines, "\n")
-}
-
-func addIBChecks(content, hash string) string {
-	sections := parseSections(content)
-	for index := len(sections) - 1; index >= 0; index-- {
-		item := sections[index]
-		if !sectionHasHash(item.body, hash) || containsAssignment(item.body, "run", "CommandListSkinTexture") {
-			continue
-		}
-		lines := strings.Split(item.body, "\n")
-		insert := -1
-		for lineIndex, line := range lines {
-			match := assignmentPattern.FindStringSubmatch(line)
-			if len(match) != 3 {
-				continue
-			}
-			firstIndex := strings.EqualFold(match[1], "match_first_index")
-			if firstIndex || insert < 0 && strings.EqualFold(match[1], "hash") {
-				insert = lineIndex + 1
-				if firstIndex {
-					break
-				}
-			}
-		}
-		if insert < 0 {
-			continue
-		}
-		lines = append(lines, "")
-		copy(lines[insert+1:], lines[insert:])
-		lines[insert] = "run = CommandListSkinTexture"
-		body := strings.Join(lines, "\n")
-		content = content[:item.start] + body + content[item.end:]
-	}
-	return content
-}
-
-func transferIndexed(content, hash string, kwargs map[string]any) (string, error) {
-	source, err := stringSlice(kwargs["src_indices"])
-	if err != nil {
-		return content, err
-	}
-	target, err := stringSlice(kwargs["trg_indices"])
-	if err != nil || len(source) != len(target) {
-		return content, infra.WithCause(errors.New("invalid transfer indices"), err)
-	}
-	sections := parseSections(content)
-	matched := []section{}
-	for _, item := range sections {
-		if sectionHasHash(item.body, hash) {
-			matched = append(matched, item)
-		}
-	}
-	if len(matched) == 0 {
-		return content, nil
-	}
-	indexedCount := 0
-	for _, item := range matched {
-		if assignmentValue(item.body, "match_first_index") != "" {
-			indexedCount++
-		}
-	}
-	if indexedCount == 0 {
-		return content, nil
-	}
-	title, err := indexedSectionBaseTitle(matched[0])
-	if err != nil {
-		return content, err
-	}
-	critical := map[string]string{}
-	var unindexed string
-	for _, item := range matched {
-		index := assignmentValue(item.body, "match_first_index")
-		if index == "" {
-			unindexed = criticalContent(item.body)
-		} else {
-			critical[index] = criticalContent(item.body)
-		}
-	}
-	for _, index := range source {
-		if index != "-1" {
-			if _, ok := critical[index]; !ok {
-				return content, fmt.Errorf("source index %s is missing", index)
-			}
-		}
-	}
-	var replacement strings.Builder
-	if unindexed != "" {
-		fmt.Fprintf(&replacement, "[TextureOverride%sIB]\nhash = %s\n%s\n\n", title, hash, unindexed)
-	}
-	for index := range source {
-		letter := string(rune('A' + index))
-		fmt.Fprintf(
-			&replacement,
-			"[TextureOverride%s%s]\nhash = %s\nmatch_first_index = %s\n",
-			title,
-			letter,
-			hash,
-			target[index],
+	if len(ini.skipped) > 0 {
+		e.warn(
+			fmt.Sprintf(
+				"%d part(s) were left untouched: the model changed in a newer game version,\nso a hash replacement there would reuse old geometry and corrupt the mod.\n    - %s",
+				len(ini.skipped),
+				strings.Join(ini.skipped, "\n    - "),
+			),
 		)
-		if source[index] == "-1" {
-			replacement.WriteString("ib = null\n\n")
-		} else {
-			replacement.WriteString(critical[source[index]] + "\n\n")
-		}
 	}
-	var stripped strings.Builder
-	previousEnd := 0
-	for _, item := range matched {
-		stripped.WriteString(content[previousEnd:item.start])
-		previousEnd = item.end
+	if len(ini.failed) > 0 {
+		e.warn(
+			fmt.Sprintf(
+				"%d part(s) could not be repaired: the command chain stopped there,\nso the rest of that part was left as it was.\n    - %s",
+				len(ini.failed),
+				strings.Join(ini.failed, "\n    - "),
+			),
+		)
 	}
-	stripped.WriteString(content[previousEnd:])
-	withoutMatched := stripped.String()
-	position := matched[0].start
-	return withoutMatched[:position] + replacement.String() + withoutMatched[position:], nil
+	return changes, nil
 }
 
-func indexedSectionBaseTitle(item section) (string, error) {
-	const prefix = "TextureOverride"
-	if len(item.title) < len(prefix) || !strings.EqualFold(item.title[:len(prefix)], prefix) {
-		return "", errors.New("indexed section is not a TextureOverride")
-	}
-	title := item.title[len(prefix):]
-	if assignmentValue(item.body, "match_first_index") == "" {
-		if len(title) < 2 || !strings.EqualFold(title[len(title)-2:], "IB") {
-			return "", errors.New("unindexed section title is missing the IB suffix")
+func (b *hashBlock) execute(commands []Command) error {
+	for _, cmd := range commands {
+		if err := b.ctx.Err(); err != nil {
+			return err
 		}
-		return title[:len(title)-2], nil
-	}
-	if title == "" {
-		return "", errors.New("indexed section title is missing a suffix")
-	}
-	return title[:len(title)-1], nil
-}
-
-func (e *engine) updateBlendBuffers(filename, content string, args []any) error {
-	hash, err := stringArg(args, 0)
-	if err != nil {
-		return err
-	}
-	oldValues, err := uintSlice(args[1])
-	if err != nil {
-		return err
-	}
-	newValues, err := uintSlice(args[2])
-	if err != nil || len(oldValues) != len(newValues) {
-		return infra.WithCause(errors.New("invalid blend index mapping"), err)
-	}
-	mapping := make(map[uint32]uint32, len(oldValues))
-	for i := range oldValues {
-		mapping[oldValues[i]] = newValues[i]
-	}
-	for _, resource := range referencedResources(content, hash, "vb2") {
-		path, stride, err := e.resourceFile(filename, content, resource)
+		result, err := b.command(cmd)
 		if err != nil {
+			return fmt.Errorf("%s %s: %w", b.active, cmd.Op, err)
+		}
+		b.touched = b.touched || result.touched
+		if result.failed {
+			b.failed = append(b.failed, b.active)
+			return nil
+		}
+		for _, hash := range result.queueHashes {
+			hash = strings.ToLower(hash)
+			if !b.done[hash] {
+				b.hashes = append(b.hashes, hash)
+			}
+		}
+		if err := b.execute(result.queueCommands); err != nil {
 			return err
 		}
-		if stride != DefaultBufferStride {
-			return fmt.Errorf("blend resource stride is %d, expected %d", stride, DefaultBufferStride)
-		}
-		if err := e.remapBlend(path, mapping, "hash:"+hash); err != nil {
-			return err
+		if result.signalBreak {
+			return nil
 		}
 	}
 	return nil
 }
 
-func (e *engine) shrinkTexcoord(filename, content, hash string, args []any) (string, error) {
-	id, err := stringArg(args, 0)
-	if err != nil {
-		return content, err
-	}
-	for _, resource := range referencedResources(content, hash, "vb1") {
-		path, stride, err := e.resourceFile(filename, content, resource)
-		if err != nil {
-			return content, err
-		}
-		if stride < 16 {
-			return content, errors.New("texcoord stride is smaller than color data")
-		}
-		kind := id + ":shrink"
-		if e.alreadyApplied(path, kind) {
-			content = updateResourceStride(content, resource, stride-12)
-			continue
-		}
-		data, err := e.buffer(path)
-		if err != nil {
-			return content, err
-		}
-		if len(data)%stride != 0 {
-			return content, fmt.Errorf("buffer length is not divisible by stride %d", stride)
-		}
-		out := make([]byte, 0, len(data)-(len(data)/stride)*12)
-		for offset := 0; offset < len(data); offset += stride {
-			for component := range 4 {
-				value := math.Float32frombits(binary.LittleEndian.Uint32(data[offset+component*4:]))
-				out = append(out, unormByte(value))
-			}
-			out = append(out, data[offset+16:offset+stride]...)
-		}
-		e.setBuffer(path, out, kind)
-		e.markApplied(path, kind)
-		content = updateResourceStride(content, resource, stride-12)
-	}
-	return content, nil
+func logCommand(message string) Command {
+	return Command{Op: "log", Args: []any{message}}
 }
 
-func (e *engine) remapTexcoord(filename, content, hash string, args []any) (string, error) {
-	id, err := stringArg(args, 0)
-	if err != nil {
-		return content, err
-	}
-	oldFormat, err := stringSlice(args[1])
-	if err != nil {
-		return content, err
-	}
-	newFormat, err := stringSlice(args[2])
-	if err != nil || len(oldFormat) != len(newFormat) {
-		return content, infra.WithCause(errors.New("invalid texcoord formats"), err)
-	}
-	oldStride, err := formatStride(oldFormat)
-	if err != nil {
-		return content, err
-	}
-	newStride, err := formatStride(newFormat)
-	if err != nil {
-		return content, err
-	}
-	for _, resource := range referencedResources(content, hash, "vb1") {
-		path, stride, err := e.resourceFile(filename, content, resource)
-		if err != nil {
-			return content, err
-		}
-		if stride != oldStride {
-			return content, fmt.Errorf("resource stride %d does not match expected %d", stride, oldStride)
-		}
-		kind := id + ":remap"
-		if e.alreadyApplied(path, kind) {
-			content = updateResourceStride(content, resource, newStride)
-			continue
-		}
-		data, err := e.buffer(path)
-		if err != nil {
-			return content, err
-		}
-		if len(data)%stride != 0 {
-			return content, errors.New("texcoord buffer has a partial vertex")
-		}
-		out := make([]byte, 0, len(data)/stride*newStride)
-		for offset := 0; offset < len(data); offset += stride {
-			cursor := 0
-			for i := range oldFormat {
-				size, _ := chunkSize(oldFormat[i])
-				converted, convertErr := convertChunk(
-					data[offset+cursor:offset+cursor+size],
-					oldFormat[i],
-					newFormat[i],
-				)
-				if convertErr != nil {
-					return content, convertErr
-				}
-				out = append(out, converted...)
-				cursor += size
+func (b *hashBlock) command(cmd Command) (executionResult, error) {
+	var result executionResult
+	var err error
+	switch cmd.Op {
+	case "log":
+		if b.log != nil {
+			parts := make([]string, len(cmd.Args))
+			for i, arg := range cmd.Args {
+				parts[i] = fmt.Sprint(arg)
 			}
+			b.log(strings.Join(parts, " - "))
 		}
-		e.setBuffer(path, out, kind)
-		e.markApplied(path, kind)
-		content = updateResourceStride(content, resource, newStride)
+	case "skip_unfixable_update":
+		component, _ := stringArg(cmd.Args, 0)
+		era, _ := stringArg(cmd.Args, 1)
+		entry := strings.TrimSpace(b.active + " " + component)
+		if era != "" {
+			entry += " (changed in " + era + ")"
+		}
+		b.warn("Skipped (model changed): " + entry)
+		b.skipped = append(b.skipped, entry)
+	case "update_hash":
+		next := cmd.Args[0].(string)
+		var count int
+		b.content, count = replaceHashLines(b.content, b.active, next)
+		note := fmt.Sprintf("+ Updating %d hash(es) to %s", count, next)
+		if count == 0 {
+			note = "+ hash = " + b.active + " is already the latest"
+		}
+		b.active = next
+		result = executionResult{
+			touched:       count > 0,
+			queueHashes:   []string{next},
+			queueCommands: []Command{logCommand(note)},
+		}
+	case "add_section_if_missing", "multiply_section_if_missing":
+		result = b.addSection(cmd)
+	case "capture_section",
+		"remove_section",
+		"remove_indexed_sections",
+		"create_new_section",
+		"comment_sections",
+		"comment_commandlists":
+		result, err = b.editSections(cmd)
+	case "add_ib_check_if_missing":
+		result = b.addIBChecks()
+	case "transfer_indexed_sections":
+		result, err = b.planTransfer(cmd.Kwargs)
+	case "check_indexed_sections":
+		result = b.checkIndexed(cmd.Kwargs)
+	case "update_buffer_blend_indices":
+		result.touched, err = b.updateBlend(cmd.Args)
+	case "zzz_12_shrink_texcoord_color", "zzz_13_remap_texcoord":
+		result.touched, err = b.updateTexcoord(cmd)
+	default:
+		err = fmt.Errorf("unsupported operation %s", cmd.Op)
 	}
-	return content, nil
+	return result, err
 }
 
 func (e *engine) fixRemapperFile(filename, tool string) ([]Change, error) {
@@ -722,6 +543,7 @@ func (e *engine) resourceFile(iniPath, content, name string) (string, int, error
 	return "", 0, fmt.Errorf("resource %s was not found", name)
 }
 
+// Restrict all fixer reads to the selected tree, including indirect buffer references.
 func (e *engine) securePath(candidate string) (string, error) {
 	abs, err := filepath.Abs(candidate)
 	if err != nil {
@@ -829,7 +651,9 @@ func (e *engine) warn(message string) {
 }
 
 func decodeINI(data []byte) (string, textEncoding, error) {
-	encoding := textEncoding{crlf: bytes.Contains(data, []byte("\r\n"))}
+	// Go parses UTF-8 without its BOM, restores it on write, and uses GBK for legacy text.
+	pairs := bytes.Count(data, []byte("\r\n"))
+	encoding := textEncoding{crlf: pairs > 0 && pairs == bytes.Count(data, []byte("\n"))}
 	if bytes.HasPrefix(data, []byte{0xef, 0xbb, 0xbf}) {
 		encoding.name, encoding.bom, data = "utf8", true, data[3:]
 		return string(data), encoding, nil
@@ -890,30 +714,6 @@ func parseSections(content string) []section {
 	return sections
 }
 
-func collectHashes(content string) []string {
-	result := []string{}
-	for _, line := range strings.Split(content, "\n") {
-		if m := hashLinePattern.FindStringSubmatch(line); len(m) == 2 {
-			result = append(result, strings.ToLower(m[1]))
-		}
-	}
-	return result
-}
-
-func firstHashSection(content, hash string) *section {
-	for _, item := range parseSections(content) {
-		if sectionHasHash(item.body, hash) {
-			copy := item
-			return &copy
-		}
-	}
-	return nil
-}
-
-func sectionHasHash(body, hash string) bool {
-	return strings.EqualFold(assignmentValue(body, "hash"), hash)
-}
-
 func assignmentValue(body, key string) string {
 	for _, line := range strings.Split(body, "\n") {
 		if m := assignmentPattern.FindStringSubmatch(line); len(m) == 3 && strings.EqualFold(m[1], key) {
@@ -921,89 +721,6 @@ func assignmentValue(body, key string) string {
 		}
 	}
 	return ""
-}
-
-func containsAssignment(body, key, value string) bool {
-	return strings.EqualFold(assignmentValue(body, key), value)
-}
-
-func criticalContent(body string) string {
-	lines := strings.Split(body, "\n")
-	out := []string{}
-	for i, line := range lines {
-		if i == 0 && strings.HasPrefix(strings.TrimSpace(line), "[") {
-			continue
-		}
-		if m := assignmentPattern.FindStringSubmatch(
-			line,
-		); len(m) == 3 &&
-			(strings.EqualFold(m[1], "hash") || strings.EqualFold(m[1], "match_first_index")) {
-			continue
-		}
-		out = append(out, line)
-	}
-	return strings.Trim(strings.Join(out, "\n"), "\n")
-}
-
-func referencedResources(content, hash, target string) []string {
-	byTitle := map[string]section{}
-	for _, item := range parseSections(content) {
-		byTitle[strings.ToLower(item.title)] = item
-	}
-	seen := map[string]bool{}
-	visitedCommandLists := map[string]bool{}
-	resources := []string{}
-	var visit func(string)
-	visit = func(body string) {
-		for _, line := range strings.Split(body, "\n") {
-			m := assignmentPattern.FindStringSubmatch(line)
-			if len(m) != 3 {
-				continue
-			}
-			key, value := strings.ToLower(m[1]), strings.TrimSpace(m[2])
-			if key == strings.ToLower(target) {
-				if !seen[strings.ToLower(value)] {
-					seen[strings.ToLower(value)] = true
-					resources = append(resources, value)
-				}
-			} else if key == "run" {
-				title := strings.ToLower(value)
-				if visitedCommandLists[title] {
-					continue
-				}
-				if item, ok := byTitle[title]; ok {
-					visitedCommandLists[title] = true
-					visit(item.body)
-				}
-			}
-		}
-	}
-	for _, item := range parseSections(content) {
-		if sectionHasHash(item.body, hash) {
-			visit(item.body)
-		}
-	}
-	return resources
-}
-
-func updateResourceStride(content, resource string, stride int) string {
-	sections := parseSections(content)
-	for i := len(sections) - 1; i >= 0; i-- {
-		item := sections[i]
-		if !strings.EqualFold(item.title, "Resource"+trimResourcePrefix(resource)) {
-			continue
-		}
-		lines := strings.Split(item.body, "\n")
-		for j, line := range lines {
-			m := assignmentPattern.FindStringSubmatch(line)
-			if len(m) == 3 && strings.EqualFold(m[1], "stride") {
-				lines[j] = "stride = " + strconv.Itoa(stride) + "\n; " + line
-				break
-			}
-		}
-		content = content[:item.start] + strings.Join(lines, "\n") + content[item.end:]
-	}
-	return content
 }
 
 func stringArg(args []any, index int) (string, error) {
@@ -1086,6 +803,9 @@ func formatStride(chunks []string) (int, error) {
 		if err != nil {
 			return 0, err
 		}
+		if size > math.MaxInt-total {
+			return 0, errors.New("texcoord stride exceeds the maximum size")
+		}
 		total += size
 	}
 	return total, nil
@@ -1103,90 +823,57 @@ func chunkSize(chunk string) (int, error) {
 	if size == 0 {
 		return 0, errors.New("unsupported struct format")
 	}
+	if count < 0 || count > math.MaxInt/size {
+		return 0, errors.New("invalid texcoord element count")
+	}
 	return count * size, nil
 }
 
-func convertChunk(data []byte, oldChunk, newChunk string) ([]byte, error) {
-	if oldChunk == newChunk {
-		return bytes.Clone(data), nil
-	}
+func convertChunk(data []byte, oldChunk, newChunk string, first bool) ([]byte, error) {
 	oldCount, _ := strconv.Atoi(oldChunk[:len(oldChunk)-1])
 	newCount, _ := strconv.Atoi(newChunk[:len(newChunk)-1])
 	if oldCount != newCount {
 		return nil, errors.New("texcoord element count changed")
 	}
-	values := make([]float32, oldCount)
-	switch oldChunk[len(oldChunk)-1] {
-	case 'B':
-		for i := range values {
-			values[i] = float32(data[i]) / 255
-		}
-	case 'e':
-		for i := range values {
-			values[i] = halfToFloat(binary.LittleEndian.Uint16(data[i*2:]))
-		}
-	case 'f':
-		for i := range values {
-			values[i] = math.Float32frombits(binary.LittleEndian.Uint32(data[i*4:]))
-		}
-	default:
-		return nil, errors.New("unsupported old format")
-	}
+	colour := first && (oldChunk == "4B" && newChunk == "4f" || oldChunk == "4f" && newChunk == "4B")
 	size, _ := chunkSize(newChunk)
-	out := make([]byte, size)
-	switch newChunk[len(newChunk)-1] {
-	case 'B':
-		for i, v := range values {
-			out[i] = unormByte(v)
+	out := make([]byte, 0, size)
+	for i := range oldCount {
+		var value float32
+		switch oldChunk[len(oldChunk)-1] {
+		case 'B':
+			value = float32(data[i])
+			if colour {
+				value /= 255
+			}
+		case 'e':
+			raw := binary.LittleEndian.Uint16(data[i*2:])
+			value = float16.Frombits(raw).Float32()
+			if math.IsNaN(float64(value)) {
+				value = math.Float32frombits(uint32(raw&0x8000)<<16 | 0x7fc00000)
+			}
+		case 'f':
+			value = math.Float32frombits(binary.LittleEndian.Uint32(data[i*4:]))
 		}
-	case 'e':
-		for i, v := range values {
-			binary.LittleEndian.PutUint16(out[i*2:], floatToHalf(v))
-		}
-	case 'f':
-		for i, v := range values {
-			binary.LittleEndian.PutUint32(out[i*4:], math.Float32bits(v))
+		switch newChunk[len(newChunk)-1] {
+		case 'B':
+			if !colour || math.IsInf(float64(value), 0) {
+				return nil, errors.New("cannot pack texcoord value as a byte")
+			}
+			out = append(out, unormByte(value))
+		case 'f':
+			out = binary.LittleEndian.AppendUint32(out, math.Float32bits(value))
+		case 'e':
+			half := float16.Fromfloat32(value)
+			if half.IsInf(0) && !math.IsInf(float64(value), 0) {
+				return nil, errors.New("texcoord value overflows half precision")
+			}
+			bits := half.Bits()
+			if half.IsNaN() {
+				bits = bits&0x8000 | 0x7e00
+			}
+			out = binary.LittleEndian.AppendUint16(out, bits)
 		}
 	}
 	return out, nil
-}
-
-func halfToFloat(value uint16) float32 {
-	sign := uint32(value&0x8000) << 16
-	exp := (value >> 10) & 0x1f
-	mant := uint32(value & 0x3ff)
-	var bits uint32
-	switch exp {
-	case 0:
-		if mant == 0 {
-			bits = sign
-		} else {
-			shift := uint32(0)
-			for mant&0x400 == 0 {
-				mant <<= 1
-				shift++
-			}
-			mant &= 0x3ff
-			bits = sign | ((127 - 15 - shift) << 23) | (mant << 13)
-		}
-	case 31:
-		bits = sign | 0x7f800000 | (mant << 13)
-	default:
-		bits = sign | (uint32(exp+112) << 23) | (mant << 13)
-	}
-	return math.Float32frombits(bits)
-}
-
-func floatToHalf(value float32) uint16 {
-	bits := math.Float32bits(value)
-	sign := uint16(bits>>16) & 0x8000
-	exp := int((bits>>23)&0xff) - 127 + 15
-	mant := bits & 0x7fffff
-	if exp <= 0 {
-		return sign
-	}
-	if exp >= 31 {
-		return sign | 0x7c00
-	}
-	return sign | uint16(exp<<10) | uint16(mant>>13)
 }

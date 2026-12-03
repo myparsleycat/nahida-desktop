@@ -18,7 +18,7 @@ func main() {
 	)
 	tag := flag.String("tag", zzmi.EmbeddedTag, "upstream tag")
 	commit := flag.String("commit", zzmi.EmbeddedCommit, "upstream commit")
-	published := flag.String("published", "", "release publication timestamp")
+	published := flag.String("published", zzmi.EmbeddedPublished, "release publication timestamp")
 	flag.Parse()
 	if *source == "" {
 		fmt.Fprintln(os.Stderr, "-source is required")
