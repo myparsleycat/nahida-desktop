@@ -66,6 +66,14 @@ func preservesUserFile(
 	return !previous.deployedCustomDLL(name, currentHash)
 }
 
+// keepsUndeployedFiles reports whether a deployment leaves the files the previous one recorded and this one does
+// not write instead of removing them. A custom DLL stands in for the provider's d3d11.dll and is often a build
+// that loads the same companion libraries, which the user may also have replaced. A kept file the user did not
+// change stays recorded as deployed, so returning to the provider replaces it with the provider's current copy.
+func keepsUndeployedFiles(cfg ImporterConfig, previous runtimeManifest, custom *customRuntimeDLL) bool {
+	return custom != nil && previous.Mode == cfg.Mode
+}
+
 func (x *XXMI) DeployRuntime(ctx context.Context, key string) ([]string, error) {
 	cfg, err := x.GetImporterConfig(ctx, key)
 	if err != nil {
@@ -420,6 +428,7 @@ func deployCustomRuntimeFiles(
 		}
 		warnings = append(warnings, "Backed up corrupt runtime manifest")
 	}
+	keepUndeployed := keepsUndeployedFiles(cfg, previous, custom)
 	for name, previousHash := range previous.Files {
 		if _, keep := desired[name]; keep {
 			continue
@@ -430,6 +439,14 @@ func deployCustomRuntimeFiles(
 		}
 		if err != nil {
 			return nil, err
+		}
+		if keepUndeployed {
+			if hash := hashBytes(current); hash == previousHash {
+				manifest.Files[name] = hash
+			} else {
+				manifest.UserManaged[name] = hash
+			}
+			continue
 		}
 		if hashBytes(current) != previousHash {
 			if err := backup(name, current); err != nil {
@@ -454,6 +471,10 @@ func deployCustomRuntimeFiles(
 		}
 		if err != nil {
 			return nil, err
+		}
+		if keepUndeployed {
+			manifest.UserManaged[name] = hashBytes(current)
+			continue
 		}
 		if err := backup(name, current); err != nil {
 			return nil, err
@@ -574,8 +595,9 @@ func runtimeFilesNeedDeployment(
 	cfg ImporterConfig,
 	custom *customRuntimeDLL,
 ) (bool, error) {
+	keepUndeployed := keepsUndeployedFiles(cfg, previous, custom)
 	for name := range previous.Files {
-		if _, keep := desired[name]; keep {
+		if _, keep := desired[name]; keep || keepUndeployed {
 			continue
 		}
 		if _, _, err := root.readFile(name); err == nil {
@@ -585,7 +607,7 @@ func runtimeFilesNeedDeployment(
 		}
 	}
 	for name := range previous.UserManaged {
-		if _, keep := desired[name]; keep {
+		if _, keep := desired[name]; keep || keepUndeployed {
 			continue
 		}
 		if _, _, err := root.readFile(name); err == nil {

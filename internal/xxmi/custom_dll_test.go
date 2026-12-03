@@ -277,6 +277,77 @@ func TestDeployRuntimeReplacesCustomDLLWithoutUnsafeMode(t *testing.T) {
 	assertFileContent(t, filepath.Join(base, "backups", backups[0].Name(), customDLLName), "custom")
 }
 
+func TestDeployRuntimeKeepsProviderCompanionsUnderCustomDLL(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	base := t.TempDir()
+	importer := filepath.Join(base, "GIMI")
+	libs := filepath.Join(base, "libs")
+	for path, content := range map[string]string{
+		filepath.Join(importer, "d3dx.ini"): "[Loader]",
+		filepath.Join(libs, "d3d11.dll"):    "xxmi", filepath.Join(libs, "d3dcompiler_47.dll"): "compiler",
+	} {
+		writeTestFile(t, path, []byte(content))
+	}
+	cfg := ImporterConfig{ImporterFolder: importer, Mode: RuntimeXXMI, Migoto: MigotoOptions{UnsafeMode: true}}
+	provider := &providerRuntimeDLL{
+		source: "provider@1", data: []byte("provider"),
+		companions: map[string][]byte{"dxil.dll": []byte("dxil"), "dxcompiler.dll": []byte("dxc")},
+	}
+	custom := &customRuntimeDLL{id: hashBytes([]byte("custom"))[:12], data: []byte("custom")}
+	deploy := func(custom *customRuntimeDLL) runtimeManifest {
+		t.Helper()
+		if _, err := deployCustomRuntimeFiles(
+			ctx, "GIMI", cfg, libs, "xxmi-libs@1", base, false, noGameProcess, custom, provider,
+		); err != nil {
+			t.Fatal(err)
+		}
+		manifest, ok := readXXMIRuntimeManifest(importer)
+		if !ok {
+			t.Fatal("runtime manifest is unreadable")
+		}
+		return manifest
+	}
+	deploy(nil)
+
+	// Companions the custom DLL loads stay, whether the user replaced them or left the provider's copies.
+	writeTestFile(t, filepath.Join(importer, "dxcompiler.dll"), []byte("user dxc"))
+	for range 2 {
+		manifest := deploy(custom)
+		assertFileContent(t, filepath.Join(importer, "dxil.dll"), "dxil")
+		assertFileContent(t, filepath.Join(importer, "dxcompiler.dll"), "user dxc")
+		if manifest.Files["dxil.dll"] != hashBytes([]byte("dxil")) || manifest.UserManaged["dxil.dll"] != "" ||
+			manifest.UserManaged["dxcompiler.dll"] != hashBytes([]byte("user dxc")) {
+			t.Fatalf("manifest under custom DLL = %+v", manifest)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(base, "backups")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("custom DLL deployment made backups: %v", err)
+	}
+
+	// Returning to an updated provider replaces the copy the user left unchanged and keeps the replaced one.
+	provider.companions = map[string][]byte{"dxil.dll": []byte("dxil 2"), "dxcompiler.dll": []byte("dxc 2")}
+	deploy(nil)
+	assertFileContent(t, filepath.Join(importer, "dxil.dll"), "dxil 2")
+	assertFileContent(t, filepath.Join(importer, "dxcompiler.dll"), "user dxc")
+
+	// Leaving unsafe mode backs the kept files up and removes them.
+	cfg.Migoto.UnsafeMode = false
+	if _, err := deployRuntimeFiles(ctx, "GIMI", cfg, libs, "xxmi-libs@1", base, false, noGameProcess); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"dxil.dll", "dxcompiler.dll"} {
+		if _, err := os.Stat(filepath.Join(importer, name)); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("%s after leaving unsafe mode: %v", name, err)
+		}
+	}
+	found, err := filepath.Glob(filepath.Join(base, "backups", "GIMI *", "dxcompiler.dll"))
+	if err != nil || len(found) != 1 {
+		t.Fatalf("dxcompiler.dll backups = %v, err = %v", found, err)
+	}
+	assertFileContent(t, found[0], "user dxc")
+}
+
 func TestCustomDLLSelectionAndPruning(t *testing.T) {
 	ctx := context.Background()
 	service := New()
