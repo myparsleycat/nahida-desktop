@@ -70,11 +70,11 @@ func TestInstallBuiltinImporterPreservesModsAndExternalConfig(t *testing.T) {
 	httpClient := &http.Client{Transport: roundTripFunc(func(request *http.Request) (*http.Response, error) {
 		var body []byte
 		switch request.URL.String() {
-		case "https://api.github.com/repos/SilentNightSound/GIMI-Package/releases":
+		case "https://api.github.com/repos/SilentNightSound/GIMI-Package/releases?per_page=100&page=1":
 			body = []byte(releases)
 		case assetURL:
 			body = zipBody
-		case "https://api.github.com/repos/SpectrumQT/XXMI-Libs-Package/releases":
+		case "https://api.github.com/repos/SpectrumQT/XXMI-Libs-Package/releases?per_page=100&page=1":
 			body = []byte(`[]`)
 		default:
 			t.Fatalf("unexpected request %s", request.URL)
@@ -320,7 +320,7 @@ func TestInstallBuiltinImporterVerifiesProvenance(t *testing.T) {
 	}
 	httpClient := &http.Client{Transport: roundTripFunc(func(request *http.Request) (*http.Response, error) {
 		body, ok := files[request.URL.String()]
-		if request.URL.String() == "https://api.github.com/repos/myparsleycat/APMI-Package/releases" {
+		if request.URL.String() == "https://api.github.com/repos/myparsleycat/APMI-Package/releases?per_page=100&page=1" {
 			body, ok = []byte("["+strings.Join(releases, ",")+"]"), true
 		}
 		if !ok {
@@ -405,7 +405,7 @@ func TestInstallBuiltinImporterKeepsLinkedUserData(t *testing.T) {
 	)
 	httpClient := &http.Client{Transport: roundTripFunc(func(request *http.Request) (*http.Response, error) {
 		body := zipBody
-		if request.URL.String() == "https://api.github.com/repos/SilentNightSound/GIMI-Package/releases" {
+		if request.URL.String() == "https://api.github.com/repos/SilentNightSound/GIMI-Package/releases?per_page=100&page=1" {
 			body = []byte(releases)
 		}
 		return &http.Response{StatusCode: http.StatusOK, Status: "200 OK", Header: make(http.Header),

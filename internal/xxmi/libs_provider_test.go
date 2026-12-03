@@ -49,9 +49,15 @@ type providerTestRelease struct {
 	companionDigest string
 	// attestedTag is the tag the attestation of the DLL names; empty names the release's own tag. unattested
 	// publishes no attestation, and unattestedFiles one of the DLL alone, without the d3dx.ini and companions.
+	// unattestedFile leaves one companion out of the attestation.
 	attestedTag     string
 	unattested      bool
 	unattestedFiles bool
+	unattestedFile  string
+	// signed lists the release, by its tag and prerelease flag alone, under the signed SpectrumQT repository
+	// instead of the fork.
+	signed     bool
+	prerelease bool
 }
 
 // providerTestAttestation is the bundle the test verifier accepts for a d3d11.dll with data built on tag that
@@ -72,8 +78,8 @@ func providerTestAssetURL(tag string) string {
 	return "https://github.com/myparsleycat/XXMI-Libs-Package-Forked/releases/download/" + tag + "/d3d11.dll"
 }
 
-// newProviderTestService returns a built-in service whose GitHub serves releases for the fork and no
-// releases for every other repository. downloads counts fetched fork assets.
+// newProviderTestService returns a built-in service whose GitHub serves releases for the fork, the signed ones
+// for SpectrumQT, and no releases for every other repository. downloads counts fetched fork assets.
 func newProviderTestService(
 	t *testing.T,
 	releases []providerTestRelease,
@@ -91,13 +97,21 @@ func newProviderTestService(
 	}
 
 	listed := make([]map[string]any, 0, len(releases))
+	signedListed := []map[string]any{}
 	assets := map[string]providerTestRelease{}
 	attestations := map[string][]byte{}
 	for _, release := range releases {
+		if release.signed {
+			signedListed = append(signedListed, map[string]any{
+				"tag_name": release.tag, "prerelease": release.prerelease, "assets": []map[string]any{},
+			})
+			continue
+		}
 		if !release.unattested {
 			files := map[string][]byte{}
 			if !release.unattestedFiles {
 				maps.Copy(files, release.companions)
+				delete(files, release.unattestedFile)
 				if release.ini != nil {
 					files[providerININame] = release.ini
 				}
@@ -136,6 +150,10 @@ func newProviderTestService(
 	if err != nil {
 		t.Fatal(err)
 	}
+	signedList, err := json.Marshal(signedListed)
+	if err != nil {
+		t.Fatal(err)
+	}
 	downloads = &atomic.Int32{}
 	httpClient := &http.Client{Transport: roundTripFunc(func(request *http.Request) (*http.Response, error) {
 		status, body := http.StatusOK, []byte(`[]`)
@@ -149,6 +167,9 @@ func newProviderTestService(
 		case request.URL.Host == "api.github.com" &&
 			strings.Contains(request.URL.Path, "/myparsleycat/XXMI-Libs-Package-Forked/"):
 			body = releaseList
+		case request.URL.Host == "api.github.com" &&
+			strings.Contains(request.URL.Path, "/SpectrumQT/XXMI-Libs-Package/releases"):
+			body = signedList
 		case request.URL.Host == "api.github.com":
 		default:
 			asset, ok := assets[request.URL.String()]
@@ -1140,9 +1161,10 @@ func TestProviderReleasePinsSignedLibraries(t *testing.T) {
 	}
 }
 
-// Fork releases from 2.0.0 on carry no signed version, so they deploy over the latest signed release, while a
-// signed version pinned under the fork, even one numbered like a fork release, keeps naming that signed release.
-func TestUnmarkedProviderReleaseDeploysLatestSignedLibraries(t *testing.T) {
+// Fork releases from 2.0.0 on carry no signed version, so a user-provided DLL that follows one deploys over the
+// latest signed release, while a signed version pinned under the fork, even one numbered like a fork release, keeps
+// naming that signed release.
+func TestUnmarkedProviderReleaseNamesLatestSignedLibraries(t *testing.T) {
 	ctx := context.Background()
 	unmarked, marked := testCustomDLLImage("2.0.0"), testCustomDLLImage("1.2.2-nhd.31")
 	service, client, _ := newProviderTestService(t, []providerTestRelease{
@@ -2031,6 +2053,117 @@ func TestProviderDependencyManifestDecidesDeployedLibraries(t *testing.T) {
 			}
 		}
 	})
+}
+
+// A fork release from 2.0.0 on ships the loader and the compiler, so it deploys and launches while SpectrumQT lists
+// no release at all. One whose attestation leaves the loader out is not cached.
+func TestSelfContainedProviderReleaseNeedsNoSignedLibraries(t *testing.T) {
+	ctx := context.Background()
+	image := testCustomDLLImage("2.0.0")
+	loader, compiler := testCustomDLLImage("loader"), testCustomDLLImage("compiler")
+	release := providerTestRelease{
+		tag: "v2.0.0", data: image, digest: providerTestDigest(image),
+		companions: map[string][]byte{providerLoaderName: loader, providerCompilerName: compiler},
+	}
+
+	t.Run("deploys", func(t *testing.T) {
+		service, _, _ := newProviderTestService(t, []providerTestRelease{release})
+		service.findProcess = noGameProcess
+		folder := filepath.Join(t.TempDir(), "GIMI")
+		writeTestFile(t, filepath.Join(folder, "d3dx.ini"), []byte("[Loader]"))
+		if err := service.EnableImporter(ctx, "GIMI", folder); err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := service.GetImporterConfig(ctx, "GIMI")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := service.deployRuntime(ctx, "GIMI", cfg, false); err != nil {
+			t.Fatal(err)
+		}
+
+		manifest, ok := readXXMIRuntimeManifest(folder)
+		if want := providerTestPackage + "@2.0.0"; !ok || manifest.Source != want || manifest.Provider != want {
+			t.Fatalf("runtime manifest = %+v", manifest)
+		}
+		assertFileContent(t, filepath.Join(folder, customDLLName), string(image))
+		assertFileContent(t, filepath.Join(folder, providerCompilerName), string(compiler))
+		if _, err := os.Stat(filepath.Join(folder, providerLoaderName)); !os.IsNotExist(err) {
+			t.Fatalf("loader was deployed into the importer folder: %v", err)
+		}
+
+		// The launch takes the loader from the release and checks the compiler against it.
+		root, err := service.cacheRoot()
+		if err != nil {
+			t.Fatal(err)
+		}
+		libs, err := service.runtimeLibsFolder(ctx, root, manifest.Source, true)
+		if err != nil || libs != providerTestCache(t, service, "2.0.0") {
+			t.Fatalf("runtime libraries folder = %q, err = %v", libs, err)
+		}
+		assertFileContent(t, filepath.Join(libs, providerLoaderName), string(loader))
+		if err := validateXXMIRuntimeFiles(folder, libs, libs, nil, false); err != nil {
+			t.Fatal(err)
+		}
+	})
+
+	t.Run("unattested loader", func(t *testing.T) {
+		unattested := release
+		unattested.unattestedFile = providerLoaderName
+		service, _, _ := newProviderTestService(t, []providerTestRelease{unattested})
+		spec, _ := lookupOverlayPackage(providerTestPackage)
+		if err := service.ensureProviderDLL(ctx, spec, "2.0.0"); !errors.Is(err, provenance.ErrUnverified) {
+			t.Fatalf("release with an unattested loader: err = %v", err)
+		}
+		if _, err := os.Stat(providerTestCache(t, service, "2.0.0")); !os.IsNotExist(err) {
+			t.Fatalf("rejected release left a cache entry: %v", err)
+		}
+	})
+}
+
+// SpectrumQT can withdraw the release a marked fork release is built on. The loader and the compiler then come from
+// the stable release closest below it. A prerelease is still published.
+func TestMarkedProviderReleaseReplacesWithdrawnSignedRelease(t *testing.T) {
+	ctx := context.Background()
+	service, _, _ := newProviderTestService(t, []providerTestRelease{
+		{tag: "v1.4.0", signed: true, prerelease: true}, {tag: "v1.3.4-beta", signed: true, prerelease: true},
+		{tag: "v1.3.3", signed: true}, {tag: "v1.3.2", signed: true},
+	})
+	fork, _ := lookupLibsProvider(defaultLibsProvider)
+	for _, tc := range []struct{ version, want string }{
+		{"1.4.0-nhd.1", "1.4.0"},
+		{"1.3.4-nhd.44", "1.3.3"},
+		{"1.3.3-nhd.1", "1.3.3"},
+		// No listed release is below it, so the version stays.
+		{"1.3.0-nhd.1", "1.3.0"},
+	} {
+		if got, err := service.signedLibsOf(ctx, fork, tc.version, ""); err != nil || got != tc.want {
+			t.Errorf("signed libraries of %q = %q, err = %v, want %q", tc.version, got, err, tc.want)
+		}
+	}
+}
+
+// A release list that could not be refreshed may predate the signed release, so only one that already lists a later
+// release shows it withdrawn.
+func TestSignedLibsReplacementNeedsCurrentList(t *testing.T) {
+	stale := []github.Release{{TagName: "v1.3.3"}, {TagName: "v1.3.2"}}
+	later := []github.Release{{TagName: "v1.4.0"}, {TagName: "v1.3.3"}}
+	for _, tc := range []struct {
+		name      string
+		releases  []github.Release
+		confirmed bool
+		want      string
+	}{
+		{"unconfirmed list without later release", stale, false, ""},
+		{"unconfirmed list with later release", later, false, "1.3.3"},
+		{"confirmed list", stale, true, "1.3.3"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := signedLibsReplacement(tc.releases, "1.3.4", tc.confirmed); got != tc.want {
+				t.Fatalf("replacement = %q, want %q", got, tc.want)
+			}
+		})
+	}
 }
 
 // The enhanced runtime variant must not reach a fork release that drops its sampler lines.

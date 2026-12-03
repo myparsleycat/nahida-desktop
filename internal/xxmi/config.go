@@ -602,12 +602,14 @@ func (x *XXMI) setSharedLibsVersion(ctx context.Context, client *db.Client, vers
 		if err != nil {
 			return nil, err
 		}
-		signed, err := x.signedLibsToFetch(ctx, spec, version, "")
+		signed, err := x.signedLibsToFetch(ctx, spec, version)
 		if err != nil {
 			return nil, err
 		}
-		if err := x.EnsureLibsVersion(ctx, signed); err != nil {
-			return nil, err
+		if signed != "" {
+			if err := x.EnsureLibsVersion(ctx, signed); err != nil {
+				return nil, err
+			}
 		}
 	}
 	if err := client.Settings.Upsert(ctx, sharedLibsVersionKey, &version); err != nil {

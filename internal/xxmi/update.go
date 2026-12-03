@@ -90,8 +90,9 @@ func (x *XXMI) CheckUpdates(ctx context.Context, force bool) ([]UpdateStatus, er
 			return nil, err
 		}
 		providers[row.Key] = provider
-		// A provider release without the version mark deploys over the latest signed release, which is checked
-		// here too but not announced apart from the provider's own update, nor allowed to fail the check.
+		// A marked provider release whose signed release was withdrawn deploys over the one listed below it, so the
+		// signed releases are checked here too but not announced apart from the provider's own update, nor allowed
+		// to fail the check.
 		if followsSignedLibs(cfg, provider) || provider.overlayPackage != "" {
 			packages["xxmi-libs"] = struct{}{}
 			signedFollowed = signedFollowed || followsSignedLibs(cfg, provider)
@@ -583,23 +584,21 @@ func (x *XXMI) installLibsUpdate(ctx context.Context, importer, version string) 
 }
 
 // installProviderUpdate is installLibsUpdate for a provider release, cached together with the signed libraries
-// it deploys over. A release without the version mark brings the latest signed release along.
+// it deploys over. A self-contained release without the version mark deploys over none.
 func (x *XXMI) installProviderUpdate(
 	ctx context.Context,
 	importer string,
 	provider libsProviderSpec,
 	version string,
 ) error {
-	cfg, err := x.GetImporterConfig(ctx, importer)
+	signed, err := x.signedLibsToFetch(ctx, provider, version)
 	if err != nil {
 		return err
 	}
-	signed, err := x.signedLibsToFetch(ctx, provider, version, cfg.ImporterFolder)
-	if err != nil {
-		return err
-	}
-	if err := x.EnsureLibsVersion(ctx, signed); err != nil {
-		return err
+	if signed != "" {
+		if err := x.EnsureLibsVersion(ctx, signed); err != nil {
+			return err
+		}
 	}
 	if err := x.ensureProviderDLL(ctx, provider, version); err != nil {
 		return err

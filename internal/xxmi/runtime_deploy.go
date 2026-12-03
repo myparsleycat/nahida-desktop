@@ -94,19 +94,6 @@ func (x *XXMI) deployRuntime(ctx context.Context, key string, cfg ImporterConfig
 	var provider *providerRuntimeDLL
 	switch cfg.Mode {
 	case RuntimeXXMI:
-		version, err := x.resolveLibsVersion(ctx, cfg)
-		if err != nil {
-			return nil, err
-		}
-		sourceFolder = filepath.Join(cacheRoot, "packages", "xxmi-libs", version)
-		if err := x.EnsureLibsVersion(ctx, version); err != nil {
-			if info, statErr := os.Stat(sourceFolder); statErr == nil && info.IsDir() {
-				return nil, fmt.Errorf("XXMI_RUNTIME_CORRUPTED: %w", err)
-			}
-			return nil, err
-		}
-		sourceID = "xxmi-libs@" + version
-
 		id, err := x.customDLLID(ctx, cfg)
 		if err != nil {
 			return nil, err
@@ -123,6 +110,23 @@ func (x *XXMI) deployRuntime(ctx context.Context, key string, cfg ImporterConfig
 		if err != nil {
 			return nil, err
 		}
+		if provider != nil && provider.selfContained {
+			sourceFolder, sourceID = provider.folder, provider.source
+			break
+		}
+
+		version, err := x.resolveLibsVersion(ctx, cfg)
+		if err != nil {
+			return nil, err
+		}
+		sourceFolder = filepath.Join(cacheRoot, "packages", "xxmi-libs", version)
+		if err := x.EnsureLibsVersion(ctx, version); err != nil {
+			if info, statErr := os.Stat(sourceFolder); statErr == nil && info.IsDir() {
+				return nil, fmt.Errorf("XXMI_RUNTIME_CORRUPTED: %w", err)
+			}
+			return nil, err
+		}
+		sourceID = "xxmi-libs@" + version
 	case RuntimeLegacy:
 		id := cfg.LegacyRuntime
 		parent := filepath.Join(cacheRoot, "packages", "legacy-3dmigoto")

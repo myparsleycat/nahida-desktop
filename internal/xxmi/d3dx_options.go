@@ -368,8 +368,8 @@ func (x *XXMI) GetD3DXOptions(ctx context.Context, importer string) ([]D3DXOptio
 
 	// The next launch deploys the provider's release and rebuilds the file from its d3dx.ini, so its options are
 	// listed, can be edited, and are locked as that release reads them before that launch has run.
-	template, libsVersion := x.pendingProviderINI(ctx, cfg)
-	in := importerINIInput{key: importer, cfg: cfg, support: migotoINISupport(cfg, libsVersion), template: template}
+	template, libsSource := x.pendingProviderINI(ctx, cfg)
+	in := importerINIInput{key: importer, cfg: cfg, support: migotoINISupport(cfg, libsSource), template: template}
 	if len(in.template) > 0 {
 		in.base = x.readINIBase(importer, cfg.ImporterFolder)
 	}
@@ -412,9 +412,9 @@ func (x *XXMI) GetD3DXOptions(ctx context.Context, importer string) ([]D3DXOptio
 }
 
 // pendingProviderINI returns the cached d3dx.ini of the provider release the importer's next deployment
-// writes, along with the XXMI libraries release deployed under it, or nil and "". Nothing is downloaded: a
-// release that is not cached yet lists its options after the launch that fetches it.
-func (x *XXMI) pendingProviderINI(ctx context.Context, cfg ImporterConfig) (providerINI []byte, libsVersion string) {
+// writes, along with the runtime manifest Source of the XXMI libraries that deployment names, or nil and "".
+// Nothing is downloaded: a release that is not cached yet lists its options after the launch that fetches it.
+func (x *XXMI) pendingProviderINI(ctx context.Context, cfg ImporterConfig) (providerINI []byte, libsSource string) {
 	spec, err := x.deployedLibsProvider(ctx, cfg)
 	if err != nil || spec.overlayPackage == "" {
 		return nil, ""
@@ -438,9 +438,12 @@ func (x *XXMI) pendingProviderINI(ctx context.Context, cfg ImporterConfig) (prov
 	if err != nil {
 		return nil, ""
 	}
+	if spec.selfContained(version) {
+		return providerINI, spec.overlayPackage + "@" + version
+	}
 	signed, err := x.signedLibsOf(ctx, spec, version, cfg.ImporterFolder)
 	if err != nil {
 		return providerINI, ""
 	}
-	return providerINI, signed
+	return providerINI, "xxmi-libs@" + signed
 }

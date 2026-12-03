@@ -25,6 +25,8 @@ const (
 	maxJSONBytes              = 8 << 20
 	maxDiscardBytes           = 64 << 10
 	maxAttestationBundleBytes = 1 << 20
+	releasesPerPage           = 100
+	maxReleasePages           = 10
 )
 
 var (
@@ -115,17 +117,26 @@ func (c *Client) AllReleases(ctx context.Context, repo Repo) ([]Release, error) 
 	if err := repo.Validate(); err != nil {
 		return nil, err
 	}
-	var releases []Release
-	if err := c.getJSON(ctx, repo.apiURL("releases"), &releases); err != nil {
-		return nil, err
-	}
-
-	published := releases[:0]
-	for _, release := range releases {
-		if release.Draft {
-			continue
+	published := make([]Release, 0)
+	seen := make(map[string]bool)
+	for page := 1; page <= maxReleasePages; page++ {
+		var releases []Release
+		pageURL := repo.apiURL(fmt.Sprintf("releases?per_page=%d&page=%d", releasesPerPage, page))
+		if err := c.getJSON(ctx, pageURL, &releases); err != nil {
+			return nil, err
 		}
-		published = append(published, release)
+
+		// Pages are cached apart, so a release published between two of them can appear on both.
+		for _, release := range releases {
+			if release.Draft || seen[release.TagName] {
+				continue
+			}
+			seen[release.TagName] = true
+			published = append(published, release)
+		}
+		if len(releases) < releasesPerPage {
+			break
+		}
 	}
 	return published, nil
 }

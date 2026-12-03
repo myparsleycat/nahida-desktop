@@ -41,13 +41,19 @@ func (x *XXMI) RepairRuntime(ctx context.Context, key string) ([]string, error) 
 	warnings := []string{}
 	switch cfg.Mode {
 	case RuntimeXXMI:
-		version, err := x.resolveLibsVersion(ctx, cfg)
+		selfContained, err := x.deploysSelfContainedProvider(ctx, cfg)
 		if err != nil {
 			return nil, err
 		}
-		warnings, err = x.repairLibsCache(ctx, version)
-		if err != nil {
-			return nil, err
+		if !selfContained {
+			version, err := x.resolveLibsVersion(ctx, cfg)
+			if err != nil {
+				return nil, err
+			}
+			warnings, err = x.repairLibsCache(ctx, version)
+			if err != nil {
+				return nil, err
+			}
 		}
 
 		// The deployment below still writes the verified cached release when a fresh one cannot be fetched.

@@ -14,8 +14,6 @@ import (
 	"slices"
 	"strings"
 
-	"golang.org/x/mod/semver"
-
 	"nahida.live/desktop/internal/elevated"
 	"nahida.live/desktop/internal/infra"
 	"nahida.live/desktop/internal/platform"
@@ -354,16 +352,12 @@ func (x *XXMI) launchBuiltinGameLocked(
 		}
 		var providerINI []byte
 		if cfg.Mode == RuntimeXXMI {
-			version, ok := strings.CutPrefix(runtimeSource, "xxmi-libs@")
-			if !ok || !semver.IsValid("v"+version) {
-				return errors.New("XXMI_RUNTIME_CORRUPTED: invalid library source")
-			}
 			cacheRoot, err := x.cacheRoot()
 			if err != nil {
 				return err
 			}
-			cacheFolder := filepath.Join(cacheRoot, "packages", "xxmi-libs", version)
-			if err := verifyXXMILibsCache(cacheFolder, version); err != nil {
+			cacheFolder, err := x.runtimeLibsFolder(ctx, cacheRoot, runtimeSource, true)
+			if err != nil {
 				return fmt.Errorf("XXMI_RUNTIME_CORRUPTED: %w", err)
 			}
 			d3d11Folder := cacheFolder
@@ -826,17 +820,15 @@ func (x *XXMI) builtinLaunchSpec(
 		return spec, nil
 	}
 	if cfg.Mode == RuntimeXXMI && migotoDLLUsed {
-		version := strings.TrimPrefix(deployed.Source, "xxmi-libs@")
-		if version == deployed.Source || version == "" {
-			return inject.LaunchSpec{}, errors.New("XXMI_RUNTIME_CORRUPTED: invalid library source")
-		}
 		cacheRoot, err := x.cacheRoot()
 		if err != nil {
 			return inject.LaunchSpec{}, err
 		}
-		spec.LoaderDLL, err = verifiedLaunchFile(
-			filepath.Join(cacheRoot, "packages", "xxmi-libs", version, "3dmloader.dll"),
-		)
+		folder, err := x.runtimeLibsFolder(ctx, cacheRoot, deployed.Source, false)
+		if err != nil {
+			return inject.LaunchSpec{}, fmt.Errorf("XXMI_RUNTIME_CORRUPTED: %w", err)
+		}
+		spec.LoaderDLL, err = verifiedLaunchFile(filepath.Join(folder, providerLoaderName))
 		if err != nil {
 			return inject.LaunchSpec{}, err
 		}
@@ -888,6 +880,20 @@ func (x *XXMI) useExtraDLLInjector(ctx context.Context, cfg ImporterConfig, spec
 	if spec.InjectionMethod == "Native" || spec.LoaderDLL.Path != "" ||
 		len(spec.ExtraDLLs)+len(spec.PreloadDLLs) == 0 {
 		return nil
+	}
+	if cfg.Mode == RuntimeXXMI {
+		// Only a self-contained provider release is fetched for its injector. One that cannot be resolved here
+		// falls back to the signed injector.
+		if selfContained, err := x.deploysSelfContainedProvider(ctx, cfg); err == nil && selfContained {
+			provider, err := x.providerRuntimeDLL(ctx, cfg)
+			if err != nil {
+				return err
+			}
+			if provider != nil {
+				spec.LoaderDLL, err = verifiedLaunchFile(filepath.Join(provider.folder, providerLoaderName))
+				return err
+			}
+		}
 	}
 	pin, _, err := x.libsPin(ctx, cfg)
 	if err != nil {

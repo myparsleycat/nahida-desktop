@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -27,7 +28,8 @@ const testReleases = `[
 
 func TestReleasesSendsAPIHeadersAndFiltersPrereleases(t *testing.T) {
 	client := newTestClient(t, func(request *http.Request) (int, string) {
-		if request.URL.String() != "https://api.github.com/repos/SpectrumQT/XXMI-Libs-Package/releases" {
+		if request.URL.String() !=
+			"https://api.github.com/repos/SpectrumQT/XXMI-Libs-Package/releases?per_page=100&page=1" {
 			t.Errorf("URL = %s", request.URL)
 		}
 		if request.Header.Get("Accept") != "application/vnd.github+json" ||
@@ -44,6 +46,46 @@ func TestReleasesSendsAPIHeadersAndFiltersPrereleases(t *testing.T) {
 	}
 	if got := strings.Join(VersionTags(stable), ","); got != "v2,v1" {
 		t.Fatalf("stable releases = %s", got)
+	}
+}
+
+func TestAllReleasesReadsEveryPage(t *testing.T) {
+	var pages []string
+	client := newTestClient(t, func(request *http.Request) (int, string) {
+		page := request.URL.Query().Get("page")
+		pages = append(pages, page)
+		count := 0
+		switch page {
+		case "1":
+			count = releasesPerPage
+		case "2":
+			count = 2
+		}
+		releases := make([]Release, count)
+		for i := range releases {
+			releases[i].TagName = "v" + page + "." + strconv.Itoa(i)
+		}
+		// The first release of the next page repeats the last of this one, as when a release is published
+		// between the two requests.
+		if page == "2" {
+			releases[0].TagName = "v1." + strconv.Itoa(releasesPerPage-1)
+		}
+		data, err := json.Marshal(releases)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return http.StatusOK, string(data)
+	})
+
+	releases, err := client.AllReleases(context.Background(), testRepo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(pages, ",") != "1,2" {
+		t.Fatalf("pages = %v", pages)
+	}
+	if len(releases) != releasesPerPage+1 || releases[len(releases)-1].TagName != "v2.1" {
+		t.Fatalf("releases = %d, last = %s", len(releases), releases[len(releases)-1].TagName)
 	}
 }
 

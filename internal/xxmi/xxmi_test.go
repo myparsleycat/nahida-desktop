@@ -188,7 +188,8 @@ func TestGetLibsReleasesUsesLibsRepoAndCaches(t *testing.T) {
 	var requests atomic.Int32
 	httpClient := &http.Client{Transport: roundTripFunc(func(request *http.Request) (*http.Response, error) {
 		requests.Add(1)
-		if request.URL.Path != "/repos/SpectrumQT/XXMI-Libs-Package/releases" || request.URL.RawQuery != "" {
+		if request.URL.Path != "/repos/SpectrumQT/XXMI-Libs-Package/releases" ||
+			request.URL.RawQuery != "per_page=100&page=1" {
 			t.Fatalf("URL = %s", request.URL)
 		}
 		return &http.Response{

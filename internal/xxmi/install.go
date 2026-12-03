@@ -109,8 +109,10 @@ func (x *XXMI) installImporterPackage(
 			if err != nil {
 				return err
 			}
-			if err := x.ensureLibsVersionLocked(ctx, signed); err != nil {
-				return err
+			if signed != "" {
+				if err := x.ensureLibsVersionLocked(ctx, signed); err != nil {
+					return err
+				}
 			}
 		}
 	}

@@ -147,6 +147,11 @@ type XXMI struct {
 	shortcutMu sync.Mutex
 	// iconDiagnostic keeps a damaged custom icon from being logged on every icon list refresh.
 	iconDiagnostic infra.DiagnosticThrottle
+	// signedLibsDiagnostic keeps a withdrawn signed release from being logged on every resolution.
+	signedLibsDiagnostic infra.DiagnosticThrottle
+	// withdrawnSignedLibs holds, by signed release, the release that replaces one a refreshed list no longer has.
+	signedLibsMu        sync.Mutex
+	withdrawnSignedLibs map[string]signedLibsWithdrawal
 	// libsProviderMu keeps shared provider selections in the order they were made.
 	libsProviderMu sync.Mutex
 	// settingsINIMu orders the d3dx.ini writes that follow saved configs, so the last one writes the latest config.

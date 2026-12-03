@@ -197,21 +197,20 @@ func enforcedRenderingOptions(importer string) [][2]string {
 	return append(options, [2]string{"allow_buffer_resize", resize})
 }
 
-// migotoINISupport reports the options the d3d11.dll of the importer folder reads. libsVersion is the XXMI
-// libraries release the next deployment puts there, or "" for the one deployed now.
-func migotoINISupport(cfg ImporterConfig, libsVersion string) migotoSupport {
+// migotoINISupport reports the options the d3d11.dll of the importer folder reads. libsSource is the runtime
+// manifest Source of the XXMI libraries the next deployment puts there, or "" for the ones deployed now.
+func migotoINISupport(cfg ImporterConfig, libsSource string) migotoSupport {
 	var manifest runtimeManifest
 	if data, err := os.ReadFile(filepath.Join(cfg.ImporterFolder, runtimeManifestName)); err == nil {
 		_ = json.Unmarshal(data, &manifest)
 	}
 	if cfg.Mode == RuntimeXXMI && manifest.UserManaged[customDLLName] == "" {
-		if libsVersion == "" {
-			libsVersion, _ = deployedLibsVersion(cfg.ImporterFolder)
+		if libsSource == "" && manifest.Mode == RuntimeXXMI {
+			libsSource = manifest.Source
 		}
 		return migotoSupport{
-			system: true,
-			logLevel: semver.IsValid("v"+libsVersion) &&
-				semver.Compare("v"+libsVersion, migotoLogLevelVersion) >= 0,
+			system:         true,
+			logLevel:       libsSourceReadsLogLevel(libsSource),
 			desktopChannel: deployedDesktopChannel(manifest),
 		}
 	}
@@ -241,6 +240,16 @@ func migotoINISupport(cfg ImporterConfig, libsVersion string) migotoSupport {
 		desktopChannel: cfg.Mode == RuntimeXXMI &&
 			customDLLFeatures(os.Getenv(customDLLFeaturesEnv)).DesktopChannel,
 	}
+}
+
+// libsSourceReadsLogLevel reports whether the d3d11.dll of the XXMI libraries a runtime manifest Source names reads
+// the options migotoLogLevelVersion names. Self-contained provider releases continue the fork of signed release
+// 1.3.4.
+func libsSourceReadsLogLevel(source string) bool {
+	if version, ok := strings.CutPrefix(source, "xxmi-libs@"); ok {
+		return semver.IsValid("v"+version) && semver.Compare("v"+version, migotoLogLevelVersion) >= 0
+	}
+	return selfContainedSource(source)
 }
 
 // deployedDesktopChannel reports whether the provider d3d11.dll a deployment wrote serves the desktop channel.

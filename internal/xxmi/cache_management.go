@@ -20,8 +20,8 @@ type CachedLibs struct {
 	Referenced bool   `json:"referenced"`
 	// InUse marks the version selected for a launch; Referenced also protects older deployed versions.
 	InUse bool `json:"inUse"`
-	// InUseVersions names the releases launched from this version. A provider release deploys over the signed
-	// libraries it was built on, so it is listed here under its own version, as in "1.2.2-nhd.1".
+	// InUseVersions names the releases launched from this version. A marked provider release deploys over the
+	// signed libraries it was built on, so it is listed here under its own version, as in "1.2.2-nhd.1".
 	InUseVersions []string `json:"inUseVersions"`
 }
 
@@ -153,7 +153,7 @@ func (x *XXMI) libsCacheReferences(ctx context.Context) (string, map[string]Cach
 		}
 
 		// A provider d3d11.dll deploys over the signed libraries its release was built on, whichever
-		// signed release is the latest.
+		// signed release is the latest. A self-contained provider release takes nothing from them.
 		provider, err := x.deployedLibsProvider(ctx, cfg)
 		if err != nil {
 			return "", nil, err
@@ -161,6 +161,9 @@ func (x *XXMI) libsCacheReferences(ctx context.Context) (string, map[string]Cach
 		selected, release := "", ""
 		if provider.overlayPackage != "" {
 			version, err := x.resolveProviderDLLVersion(ctx, provider, pin, cfg.ImporterFolder)
+			if err == nil && provider.selfContained(version) {
+				continue
+			}
 			if err == nil {
 				if signed, err := x.signedLibsOf(ctx, provider, version, cfg.ImporterFolder); err == nil {
 					selected, release = signed, version
