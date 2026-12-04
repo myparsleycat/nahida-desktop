@@ -1,9 +1,12 @@
-// Lists the staged uploads that the embedded indexes no longer reference, then writes r2-orphans.json next to
-// the staging directory for delete-orphans.ps1. Run it after a merge that replaced existing characters.
+// Lists the staged uploads that neither the working tree's embedded indexes nor any released version's (v* tags)
+// reference, then writes r2-orphans.json next to the staging directory for delete-orphans.ps1. Released apps
+// download only the files their own indexes name, so those files stay on R2. Run it after a merge that replaced
+// existing characters.
 //
 //   bun scripts/skowt/orphans.mjs [upload-dir]
 //   pwsh -NoProfile -File scripts/skowt/delete-orphans.ps1 [-Manifest <path>]
 
+import { execFileSync } from 'node:child_process';
 import { readdirSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { gunzipSync } from 'node:zlib';
@@ -26,10 +29,12 @@ const walk = (dir, base = dir, out = []) => {
   return out;
 };
 
-const referenced = (index) => {
+const referenced = (indexes) => {
   const files = new Set();
-  for (const rows of Object.values(index.characters)) {
-    for (const row of Object.values(rows)) if (row.file) files.add(row.file);
+  for (const index of indexes) {
+    for (const rows of Object.values(index.characters)) {
+      for (const row of Object.values(rows)) if (row.file) files.add(row.file);
+    }
   }
   return files;
 };
@@ -45,12 +50,23 @@ const textureRefs = (file) => {
   return names;
 };
 
-const load = (name) =>
-  JSON.parse(readFileSync(path.join(REPO, `internal/tools/model_viewer/character_${name}_index.json`), 'utf8'));
+const git = (...args) => execFileSync('git', args, { cwd: REPO, encoding: 'utf8', maxBuffer: 256 << 20 });
+const RELEASES = git('tag', '--list', 'v*').split('\n').filter(Boolean);
+
+const load = (name) => {
+  const file = `internal/tools/model_viewer/character_${name}_index.json`;
+  const indexes = [JSON.parse(readFileSync(path.join(REPO, file), 'utf8'))];
+  for (const tag of RELEASES) {
+    if (git('ls-tree', '--name-only', tag, '--', file).trim()) {
+      indexes.push(JSON.parse(git('show', `${tag}:${file}`)));
+    }
+  }
+  return indexes;
+};
 
 const report = { motion: [], original: [], textures: [] };
 
-for (const [name, index] of [
+for (const [name, indexes] of [
   ['motion', load('motion')],
   ['original', load('original')],
 ]) {
@@ -62,7 +78,7 @@ for (const [name, index] of [
     console.error(`no staged ${name} files at ${dir}; run merge-index first`);
     process.exit(1);
   }
-  const refs = referenced(index);
+  const refs = referenced(indexes);
   for (const file of files) {
     if (!refs.has(file)) report[name].push(`desktop/character-${name}/${file}`);
   }

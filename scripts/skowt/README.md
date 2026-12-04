@@ -408,9 +408,15 @@ indexes, so verifying the R2 objects is sufficient.
 ### 13.1 Clean up superseded objects after recapturing existing characters
 
 ```powershell
+git fetch --tags
 bun scripts/skowt/orphans.mjs
 pwsh -NoProfile -File scripts/skowt/delete-orphans.ps1
 ```
+
+`orphans.mjs` keeps every object that the indexes of a released version (a `v*`
+tag) reference, because an installed app downloads only the files its embedded
+indexes name. Fetch the tags first so that no release is missing. Do not delete
+such objects by hand.
 
 The commands should print `unreferenced: motion <n>, original <n>, textures <n>`
 followed by `deleted <k>/<k>`. If all three counts are zero, there is nothing to
