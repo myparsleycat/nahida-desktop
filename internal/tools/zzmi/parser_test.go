@@ -667,6 +667,19 @@ drawindexed = auto
 func TestTransferIndexedSectionsPreservesUnrelatedSections(t *testing.T) {
 	t.Parallel()
 	const hash = "0f82a13e"
+	transfer := func(content string, source, target []any) string {
+		t.Helper()
+		ini := hashINI{engine: &engine{ctx: t.Context()}, content: content}
+		block := hashBlock{hashINI: &ini, active: hash, data: map[string]string{}}
+		command := Command{Op: "transfer_indexed_sections", Kwargs: map[string]any{
+			"src_indices": source, "trg_indices": target,
+		}}
+		if err := block.execute([]Command{command}); err != nil {
+			t.Fatal(err)
+		}
+		return ini.content
+	}
+
 	content := `[TextureOverrideGraceBodyIB]
 hash = 0f82a13e
 ib = ResourceGraceBodyIB
@@ -688,13 +701,7 @@ hash = 0f82a13e
 match_first_index = 42885
 ib = ResourceGraceBodyB
 `
-	updated, err := transferIndexed(content, hash, map[string]any{
-		"src_indices": []any{"0", "42885"},
-		"trg_indices": []any{"0", "42927"},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	updated := transfer(content, []any{"0", "42885"}, []any{"0", "42927"})
 	for _, expected := range []string{
 		"[TextureOverrideGraceBodyIB]", "[TextureOverrideGraceBodyA]", "[TextureOverrideGraceBodyB]",
 		"match_first_index = 42927", "[ResourceKeep]", "[CommandListKeep]",
@@ -708,11 +715,8 @@ ib = ResourceGraceBodyB
 	}
 
 	onlyUnindexed := "[TextureOverrideGraceBodyIB]\nhash = " + hash + "\n"
-	unchanged, err := transferIndexed(onlyUnindexed, hash, map[string]any{
-		"src_indices": []any{"0"}, "trg_indices": []any{"1"},
-	})
-	if err != nil || unchanged != onlyUnindexed {
-		t.Fatalf("unindexed-only input should be unchanged: %v\n%s", err, unchanged)
+	if unchanged := transfer(onlyUnindexed, []any{"0"}, []any{"1"}); unchanged != onlyUnindexed {
+		t.Fatalf("unindexed-only input should be unchanged:\n%s", unchanged)
 	}
 }
 

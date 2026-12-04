@@ -225,6 +225,18 @@ type AgentStreamEvent struct {
 	Payload   any    `json:"payload,omitempty"`
 }
 
+// ToolEndPayload is persisted as tool/end and sent live as tool-end.
+// Field order matches the stored JSON that is replayed to the model.
+type ToolEndPayload struct {
+	Artifact     *string      `json:"artifact,omitempty"`
+	ChangedFiles *[]string    `json:"changedFiles,omitempty"`
+	Error        *string      `json:"error,omitempty"`
+	Images       []AgentImage `json:"images,omitempty"`
+	Result       any          `json:"result"`
+	ToolCallID   string       `json:"toolCallId"`
+	ToolName     string       `json:"toolName"`
+}
+
 type SendResult struct {
 	RunID string `json:"runId"`
 }

@@ -94,18 +94,14 @@ type BackupRules struct {
 // BackupRules asks the server for its upload rules afresh, so a run sees rules
 // that changed while the app was open.
 func (d *Drive) BackupRules(ctx context.Context) (BackupRules, error) {
-	rules, decoded, err := d.fetchRules(ctx)
+	response, err := d.fetchRules(ctx)
 	if err != nil {
 		return BackupRules{}, err
 	}
-	// The whole answer is hashed, not only the fields this client reads, and
-	// its object keys are marshaled sorted, so the same rules name one version.
-	raw, err := json.Marshal(decoded)
-	if err != nil {
-		return BackupRules{}, err
-	}
-	sum := sha256.Sum256(raw)
+	// Include fields unknown to this client in the version.
+	sum := sha256.Sum256(response.canonicalJSON)
 
+	rules := response.rules
 	allowed := extensionMaxSizes(rules, nil)
 	return BackupRules{
 		Filter: func(name string, size int64) string {

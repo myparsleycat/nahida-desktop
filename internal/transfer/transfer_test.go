@@ -8,6 +8,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"nahida.live/desktop/internal/platform"
 )
 
 type testSettings struct {
@@ -323,8 +325,13 @@ func TestCreateEmitsStartNavigationOrToast(t *testing.T) {
 			if len(events) != 1 || events[0].name != test.want {
 				t.Fatalf("events = %+v", events)
 			}
-			if got := events[0].data; test.move && (len(got) != 1 || got[0] != "/transfer") {
-				t.Fatalf("navigation data = %#v", got)
+			got := events[0].data
+			var want any = platform.Toast{Title: "전송이 시작되었습니다", Body: "notified"}
+			if test.move {
+				want = "/transfer"
+			}
+			if len(got) != 1 || got[0] != want {
+				t.Fatalf("event data = %#v, want %#v", got, want)
 			}
 		})
 	}

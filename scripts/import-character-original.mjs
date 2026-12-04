@@ -238,6 +238,9 @@ function writeSkinning(model, writer, attributes, count) {
   };
 }
 
+/** @typedef {{vertices: number, triangles: number, targets: number, textures: number, textureBytes: number}} ModelStats */
+
+/** @param {ModelStats} stats */
 function convertMeshes(game, model, writer, stats, hidden) {
   const json = model.json;
   const meshes = [];
@@ -341,6 +344,7 @@ function convertMeshes(game, model, writer, stats, hidden) {
   return { meshes, map };
 }
 
+/** @returns {Promise<{glb: Uint8Array, stats: ModelStats}>} */
 async function convertCharacter(game, id, files, store) {
   const meta = JSON.parse(new TextDecoder().decode(files.get('meta.json')));
   const model = parseGLB(files.get('model.glb'));
@@ -367,7 +371,8 @@ async function convertCharacter(game, id, files, store) {
   }
 
   const writer = new Writer();
-  const stats = { vertices: 0, triangles: 0, targets: 0 };
+  /** @type {ModelStats} */
+  const stats = { vertices: 0, triangles: 0, targets: 0, textures: 0, textureBytes: 0 };
   const nodes = model.json.nodes.map((node) => {
     const out = {};
     for (const key of ['name', 'translation', 'rotation', 'scale', 'matrix', 'children']) {

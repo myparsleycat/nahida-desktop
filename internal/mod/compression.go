@@ -1182,9 +1182,10 @@ func (c *compressionCoordinator) logError(err error, stage, method, path string)
 
 func compressionDiagnostic(stage, method, path string) infra.Diagnostic {
 	return infra.Diagnostic{
-		Operation: "compression",
-		Stage:     stage,
-		Fields:    map[string]any{"method": method, "path": path, "cleanup": "pending"},
+		Operation:       "compression",
+		Stage:           stage,
+		ThrottleSubject: path,
+		Fields:          map[string]any{"method": method, "path": path, "cleanup": "pending"},
 	}
 }
 

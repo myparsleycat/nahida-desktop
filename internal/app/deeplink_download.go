@@ -6,6 +6,7 @@ import (
 
 	"nahida.live/desktop/internal/drive"
 	"nahida.live/desktop/internal/infra"
+	"nahida.live/desktop/internal/platform"
 )
 
 // dispatchDeepLinkDownload starts a nahida://download request found in args.
@@ -33,17 +34,18 @@ func (rt *runtime) runDeepLinkDownload(ctx context.Context, download deepLinkDow
 		})
 		var redemptionErr *drive.ModTicketRedemptionError
 		if errors.As(err, &redemptionErr) {
-			rt.emit("fn:toast", "다운로드 티켓을 사용할 수 없습니다", map[string]any{
-				"description": "웹에서 다시 다운로드를 요청해 주세요",
+			rt.emit("fn:toast", platform.Toast{
+				Title: "다운로드 티켓을 사용할 수 없습니다",
+				Body:  "웹에서 다시 다운로드를 요청해 주세요",
 			})
 			return
 		}
-		rt.emit("fn:toast", "다운로드를 시작하지 못했습니다", map[string]any{"description": download.Name})
+		rt.emit("fn:toast", platform.Toast{Title: "다운로드를 시작하지 못했습니다", Body: download.Name})
 	case status == "unauthorized":
-		rt.emit("fn:toast", "로그인이 필요합니다", map[string]any{"description": download.Name})
+		rt.emit("fn:toast", platform.Toast{Title: "로그인이 필요합니다", Body: download.Name})
 		rt.emit("fn:navi", "/auth")
 	case status == "canceled":
-		rt.emit("fn:toast", "다운로드가 취소되었습니다", map[string]any{"description": download.Name})
+		rt.emit("fn:toast", platform.Toast{Title: "다운로드가 취소되었습니다", Body: download.Name})
 	}
 }
 

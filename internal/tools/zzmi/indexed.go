@@ -1,7 +1,6 @@
 package zzmi
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"maps"
@@ -33,9 +32,7 @@ func indexSet(indices []string) map[string]bool {
 	return out
 }
 
-func (b *hashBlock) planTransfer(kwargs map[string]any) (executionResult, error) {
-	src, _ := stringSlice(kwargs["src_indices"])
-	trg, _ := stringSlice(kwargs["trg_indices"])
+func (b *hashBlock) planTransfer(sourceIndices, targetIndices []string) (executionResult, error) {
 	sections := hashSections(b.content, b.active)
 	title := ""
 	current := map[string]bool{}
@@ -59,11 +56,11 @@ func (b *hashBlock) planTransfer(kwargs map[string]any) (executionResult, error)
 			title = string(runes[:max(0, len(runes)-cut)])
 		}
 	}
-	targets := indexSet(trg)
+	targets := indexSet(targetIndices)
 	if indexed == 0 || maps.Equal(current, targets) {
 		return executionResult{}, nil
 	}
-	sources := indexSet(src)
+	sources := indexSet(sourceIndices)
 	var missing, outside []string
 	for _, i := range slices.Sorted(maps.Keys(sources)) {
 		if !current[i] {
@@ -93,12 +90,12 @@ func (b *hashBlock) planTransfer(kwargs map[string]any) (executionResult, error)
 		)
 	}
 	var out strings.Builder
-	for i := range min(len(src), len(trg)) {
+	for i := range min(len(sourceIndices), len(targetIndices)) {
 		if i >= 26 {
 			return executionResult{}, errors.New("indexed transfer exceeds 26 section suffixes")
 		}
-		body := "🤍" + src[i] + "🤍"
-		if src[i] == "-1" {
+		body := "🤍" + sourceIndices[i] + "🤍"
+		if sourceIndices[i] == "-1" {
 			body = "ib = null"
 		}
 		fmt.Fprintf(
@@ -107,30 +104,25 @@ func (b *hashBlock) planTransfer(kwargs map[string]any) (executionResult, error)
 			title,
 			'A'+i,
 			b.active,
-			trg[i],
+			targetIndices[i],
 			body,
 		)
 	}
-	params := map[string]any{"capture_indexed_content": "🤍", "capture_position": "🌲"}
-	create := func(text string) Command {
-		return Command{
-			Op:     "create_new_section",
-			Kwargs: map[string]any{"saved_position": "🌲", "section_content": text, "transfer": true},
-		}
+	capture := sectionEditOptions{captureIndexedContent: "🤍", capturePosition: "🌲"}
+	captureUnindexed := indexed < len(sections)
+	if captureUnindexed {
+		capture.captureContent = "🍰"
 	}
-	commands := []Command{{Op: "remove_indexed_sections", Kwargs: params}, create(out.String())}
-	if indexed < len(sections) {
-		params["capture_content"] = "🍰"
-		commands = append(commands, create("[TextureOverride"+title+"IB]\nhash = "+b.active+"\n🍰\n\n"))
+	create := queuedCommand{
+		operation: createSection,
+		section:   sectionEditOptions{savedPosition: "🌲", sectionContent: out.String(), transfer: true},
+	}
+	commands := []queuedCommand{{operation: removeIndexedSections, section: capture}, create}
+	if captureUnindexed {
+		create.section.sectionContent = "[TextureOverride" + title + "IB]\nhash = " + b.active + "\n🍰\n\n"
+		commands = append(commands, create)
 	}
 	return executionResult{queueCommands: commands}, nil
-}
-
-func transferIndexed(content, hash string, kwargs map[string]any) (string, error) {
-	ini := hashINI{engine: &engine{ctx: context.Background()}, content: content}
-	b := hashBlock{hashINI: &ini, active: hash, data: map[string]string{}}
-	err := b.execute([]Command{{Op: "transfer_indexed_sections", Kwargs: kwargs}})
-	return ini.content, err
 }
 
 func segmentCounts(indices, counts []string) map[string]string {
@@ -185,19 +177,23 @@ func indexedTitle(body string) string {
 	return ""
 }
 
-func (b *hashBlock) checkIndexed(kwargs map[string]any) executionResult {
-	src, _ := stringSlice(kwargs["src_indices"])
-	trg, _ := stringSlice(kwargs["trg_indices"])
-	srcCounts, _ := stringSlice(kwargs["src_counts"])
-	trgCounts, _ := stringSlice(kwargs["trg_counts"])
-	drop, _ := stringSlice(kwargs["drop_indices"])
-	fix, _ := kwargs["fix"].(bool)
-	added := len(src) > 0 && len(trg) > len(src)
-	expected := segmentCounts(trg, trgCounts)
-	legacy := segmentCounts(src, srcCounts)
+type indexedCheckOptions struct {
+	sourceIndices  []string
+	targetIndices  []string
+	sourceCounts   []string
+	targetCounts   []string
+	droppedIndices []string
+	fix            bool
+}
+
+func (b *hashBlock) checkIndexed(options indexedCheckOptions) executionResult {
+	sourceIndices, targetIndices := options.sourceIndices, options.targetIndices
+	added := len(sourceIndices) > 0 && len(targetIndices) > len(sourceIndices)
+	expected := segmentCounts(targetIndices, options.targetCounts)
+	legacy := segmentCounts(sourceIndices, options.sourceCounts)
 	last := ""
-	if len(trg) > 0 {
-		last = trg[len(trg)-1]
+	if len(targetIndices) > 0 {
+		last = targetIndices[len(targetIndices)-1]
 	}
 	var result executionResult
 	note := func(format string, args ...any) {
@@ -211,7 +207,7 @@ func (b *hashBlock) checkIndexed(kwargs map[string]any) executionResult {
 				continue
 			}
 			title := indexedTitle(body)
-			if filled := insertAfter(body, insertAfterHash, "match_first_index = 0"); fix && filled != body {
+			if filled := insertAfter(body, insertAfterHash, "match_first_index = 0"); options.fix && filled != body {
 				edits = append(edits, sectionEdit{s, filled})
 				note("+ %s: match_first_index = 0 added so the new segment %s stays out", title, last)
 			} else {
@@ -228,7 +224,7 @@ func (b *hashBlock) checkIndexed(kwargs map[string]any) executionResult {
 	}
 
 	present := map[string]bool{}
-	targets := indexSet(trg)
+	targets := indexSet(targetIndices)
 	for _, s := range hashSections(b.content, b.active) {
 		body := b.content[s.start:s.end]
 		first := checkFirst.FindStringSubmatch(body)
@@ -240,9 +236,9 @@ func (b *hashBlock) checkIndexed(kwargs map[string]any) executionResult {
 			note("! %s: duplicate section for index %s", title, index)
 		}
 		present[index] = true
-		if slices.Contains(drop, index) {
+		if slices.Contains(options.droppedIndices, index) {
 			note("! %s: index %s no longer exists in the new segments (section should be commented)", title, index)
-			if fix {
+			if options.fix {
 				edits = append(edits, sectionEdit{s, commentBlock(body)})
 			}
 			continue
@@ -260,13 +256,18 @@ func (b *hashBlock) checkIndexed(kwargs map[string]any) executionResult {
 				}
 			}
 			note("! %s: match_index_count = %s -> %s (%s)", title, value, want, why)
-			if fix {
+			if options.fix {
 				edits = append(edits, sectionEdit{s, body[:count[2]] + want + body[count[3]:]})
 			}
 		case !targets[index]:
 			note("! %s: index %s is outside the index map (left untouched)", title, index)
 		case added && count == nil && known && index != last:
-			if filled := insertAfter(body, insertAfterFirst, "match_index_count = "+want); fix && filled != body {
+			if filled := insertAfter(
+				body,
+				insertAfterFirst,
+				"match_index_count = "+want,
+			); options.fix &&
+				filled != body {
 				edits = append(edits, sectionEdit{s, filled})
 				note(
 					"+ %s: index %s got match_index_count = %s so the new segment %s stays out",
@@ -289,9 +290,9 @@ func (b *hashBlock) checkIndexed(kwargs map[string]any) executionResult {
 	b.content = applySectionEdits(b.content, edits)
 	result.touched = result.touched || len(edits) > 0
 	if len(present) > 0 {
-		for i := range min(len(src), len(trg)) {
-			if src[i] == "-1" && trg[i] != "-1" && !present[trg[i]] {
-				note("! missing section for index %s (ib = null)", trg[i])
+		for i := range min(len(sourceIndices), len(targetIndices)) {
+			if sourceIndices[i] == "-1" && targetIndices[i] != "-1" && !present[targetIndices[i]] {
+				note("! missing section for index %s (ib = null)", targetIndices[i])
 			}
 		}
 	}

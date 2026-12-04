@@ -364,9 +364,10 @@ func (v *ModelViewer) reportLiveBlend(err error, where, stage string, info model
 		v.liveBlendFailures[info.ID] = throttle
 	}
 	throttle.Report(v.log, err, where, infra.Diagnostic{
-		Severity:  infra.DiagnosticWarn,
-		Operation: "live-motion-blend",
-		Stage:     stage,
+		Severity:        infra.DiagnosticWarn,
+		Operation:       "live-motion-blend",
+		Stage:           stage,
+		ThrottleSubject: info.ID,
 		Fields: map[string]any{
 			"path": info.ID, "modPath": v.path, "blendURL": infra.SanitizeLogURL(info.BlendURL),
 		},

@@ -125,6 +125,9 @@ function restValue(node, path) {
   return node.translation ?? [0, 0, 0];
 }
 
+/** @typedef {{droppedChannels: number, restChannels: number, weightChannels: number}} MotionStats */
+
+/** @param {MotionStats} stats */
 function convertAnimation(source, animation, nodeIndex, nodes, writer, stats, hidden) {
   const channels = [];
   let duration = 0;
@@ -206,8 +209,11 @@ function convertAnimation(source, animation, nodeIndex, nodes, writer, stats, hi
   return { animation: out, duration };
 }
 
-// convertWeights resamples a shape key channel to times as normalized int16 weights, and names the keys on the
-// output node. It returns null for a channel that holds every key at zero.
+/**
+ * Resamples a shape key channel to times as normalized int16 weights, and names the keys on the
+ * output node. Returns null for a channel that holds every key at zero.
+ * @param {MotionStats} stats
+ */
 function convertWeights(source, channel, sampler, times, target, nodes, writer, stats, hidden) {
   const sourceNode = source.json.nodes[channel.target.node];
   const names = sourceNode.extras?.targetNames;
@@ -314,6 +320,7 @@ function convertMeshes(model, writer, hidden) {
   return { meshes, map };
 }
 
+/** @returns {{glb: Uint8Array, stats: MotionStats, clips: number}} */
 function convertCharacter(game, id, files) {
   const model = parseGLB(files.get('model.glb'));
   const meta = JSON.parse(new TextDecoder().decode(files.get('meta.json')));
@@ -353,6 +360,7 @@ function convertCharacter(game, id, files) {
     return out;
   });
 
+  /** @type {MotionStats} */
   const stats = { droppedChannels: 0, restChannels: 0, weightChannels: 0 };
   const animations = [];
   const clips = [];

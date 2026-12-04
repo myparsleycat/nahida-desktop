@@ -33,8 +33,9 @@ func TestUpdateAgentLiveEntriesKeepsRoundOrder(t *testing.T) {
 		event(1, "assistant-delta", map[string]any{"delta": "조사 "}),
 		event(2, "assistant-delta", map[string]any{"delta": "시작"}),
 		event(3, "tool-start", agent.ToolCall{ID: "tool-1", Name: "read_file"}),
-		event(4, "tool-end", map[string]any{
-			"toolName": "read_file", "toolCallId": "tool-1", "result": json.RawMessage(`{"ok":true}`),
+		event(4, "tool-end", agent.ToolEndPayload{
+			ToolName: "read_file", ToolCallID: "tool-1", Result: json.RawMessage(`{"ok":true}`),
+			ChangedFiles: new([]string{"mod.ini"}), Images: []agent.AgentImage{{Name: "preview.png"}},
 		}),
 		event(5, "reasoning-delta", map[string]any{"delta": "결과 확인"}),
 		event(6, "assistant-delta", map[string]any{"delta": "완료"}),
@@ -49,7 +50,8 @@ func TestUpdateAgentLiveEntriesKeepsRoundOrder(t *testing.T) {
 		t.Errorf("first message = %q streaming=%v, want settled text", e.Text, e.streaming)
 	}
 	if e := entries[1]; e.Type != "tool/end" || e.ToolCallID != "tool-1" || e.Sequence != 3 ||
-		string(e.Result) != `{"ok":true}` {
+		string(e.Result) != `{"ok":true}` || len(e.ChangedFiles) != 1 || e.ChangedFiles[0] != "mod.ini" ||
+		len(e.Images) != 1 || e.Images[0].Name != "preview.png" {
 		t.Errorf("tool entry = %+v, want tool-1 ended in place of its start", e)
 	}
 	if e := entries[2]; e.Reasoning != "결과 확인" || e.reasoningStreaming || e.Text != "" {

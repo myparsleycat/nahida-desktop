@@ -62,7 +62,10 @@ func collectModelViewerDirectDrawRecords(
 	sections []modINISection,
 	variables map[string]any,
 ) ([]modelViewerDirectDrawRecord, error) {
-	records, _, err := collectModelViewerSymbolicDrawRecords(sections, variables)
+	records, _, err := collectModelViewerSymbolicDrawRecords(
+		sections,
+		modelViewerConditionVariables{defaults: variables},
+	)
 	return records, err
 }
 
@@ -292,7 +295,7 @@ func dedupeModelViewerDirectDrawRecords(records []modelViewerDirectDrawRecord) [
 
 func collectModelViewerDirectResourceConditions(
 	sections []modINISection,
-	variables map[string]any,
+	variables modelViewerConditionVariables,
 ) map[string]ModelViewerDNF {
 	output := make(map[string]ModelViewerDNF)
 	roots := newModelViewerSymbolicRootScanner(sections, variables)
@@ -441,7 +444,7 @@ func completeModelViewerResolvedDraws(
 	fallback []modelViewerSymbolicAssignment,
 	commandBuffers, hashCommandBuffers map[string]map[string][]modelViewerSymbolicAssignment,
 	overrideHashes map[string]string,
-	conditionVariables map[string]any,
+	conditionVariables modelViewerConditionVariables,
 	resources map[string]modelViewerResource,
 	bufferConditions *modelViewerBufferConditions,
 ) []modelViewerResolvedDraw {
@@ -567,7 +570,7 @@ func buildModelViewerDirectScannedMeshesAt(
 		iniPath,
 		modDir,
 		sections,
-		variables,
+		modelViewerConditionVariables{defaults: variables},
 		resources,
 		nil,
 		cache,
@@ -579,7 +582,7 @@ func buildModelViewerDirectScannedMeshesAt(
 func buildModelViewerDirectScannedMeshesPrepared(
 	iniPath, modDir string,
 	sections []modINISection,
-	variables map[string]any,
+	variables modelViewerConditionVariables,
 	resources, siblingTextures []modelViewerResource,
 	cache *modelViewerBufferCache,
 	timing *modelViewerMeshBuildTiming,
@@ -611,7 +614,7 @@ func buildModelViewerDirectScannedMeshesPrepared(
 		resourceMap[modelViewerNormalizeKey(resource.Name)] = resource
 	}
 	globalBuffers := collectModelViewerGlobalBuffers(sections, variables, resources, resourceMap)
-	conditionVariables := modelViewerDirectConditionVariables(sections, variables)
+	conditionVariables := buildModelViewerConditionVariables(sections, variables)
 	hashPositions, hashTexcoords := collectHashVertexBuffers(sections)
 	componentPositions, componentTexcoords := collectModelViewerComponentBuffers(sections, resourceMap)
 	var commandBuffers, hashCommandBuffers map[string]map[string][]modelViewerSymbolicAssignment
@@ -966,13 +969,13 @@ func buildModelViewerDirectScannedMeshesPrepared(
 	for meshIndex := range output {
 		output[meshIndex].conditions = normalizeModelViewerDNFWithDomains(
 			output[meshIndex].conditions,
-			conditionVariables,
+			conditionVariables.domains,
 		)
-		normalizeModelViewerTextureAssignments(&output[meshIndex], conditionVariables)
+		normalizeModelViewerTextureAssignments(&output[meshIndex], conditionVariables.domains)
 		for assignmentIndex := range output[meshIndex].positionAssignments {
 			output[meshIndex].positionAssignments[assignmentIndex].conditions = normalizeModelViewerDNFWithDomains(
 				output[meshIndex].positionAssignments[assignmentIndex].conditions,
-				conditionVariables,
+				conditionVariables.domains,
 			)
 		}
 	}
@@ -1015,7 +1018,7 @@ func modelViewerDrawBufferLastUses(
 
 func collectModelViewerGlobalBuffers(
 	sections []modINISection,
-	variables map[string]any,
+	variables modelViewerConditionVariables,
 	resources []modelViewerResource,
 	resourceMap map[string]modelViewerResource,
 ) modelViewerDirectBufferState {
@@ -1072,7 +1075,7 @@ func attachModelViewerDirectPositionOverrides(
 	sections []modINISection,
 	resources []modelViewerResource,
 	modDir string,
-	variables map[string]any,
+	variables modelViewerConditionVariables,
 	cache *modelViewerBufferCache,
 ) error {
 	var assignments []modelViewerDirectPositionResourceAssignment
@@ -1457,7 +1460,7 @@ func collectModelViewerComponentBuffers(
 // draw sections whose own names do not share the component name.
 func collectModelViewerComponentCommandBuffers(
 	sections []modINISection,
-	variables map[string]any,
+	variables modelViewerConditionVariables,
 	resources map[string]modelViewerResource,
 	bufferConditions *modelViewerBufferConditions,
 ) (components, hashes map[string]map[string][]modelViewerSymbolicAssignment, err error) {
@@ -1517,7 +1520,7 @@ func collectModelViewerComponentCommandBuffers(
 				for _, assignment := range assignments {
 					covered = append(covered, assignment.conditions...)
 				}
-				covered = normalizeModelViewerDNFWithDomains(covered, conditionVariables)
+				covered = normalizeModelViewerDNFWithDomains(covered, conditionVariables.domains)
 				if unbound := bufferConditions.unbound(covered); len(unbound) != 0 {
 					assignments = append(slices.Clone(assignments), modelViewerSymbolicAssignment{conditions: unbound})
 				}

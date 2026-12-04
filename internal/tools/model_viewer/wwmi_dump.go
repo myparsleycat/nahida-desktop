@@ -168,7 +168,7 @@ func attachRenamedDumpDiffuse(
 	sections []modINISection,
 	resources []modelViewerResource,
 	modDir string,
-	variables map[string]any,
+	variables modelViewerConditionVariables,
 ) {
 	unbound := make(map[string][]*modelViewerDirectMesh)
 	partComponents := make(map[string][]string)

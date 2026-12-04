@@ -489,15 +489,15 @@ func (t *Service) notifyWuwaAutomaticUpdate(ctx context.Context, oldVersion, new
 			return
 		}
 	}
+	toast := platform.Toast{
+		Title: "Wuwa Mod Fixer updated",
+		Body:  fmt.Sprintf("v%s → v%s", oldVersion, newVersion),
+	}
 	if t.emit != nil {
-		t.emit(
-			"fn:toast",
-			"Wuwa Mod Fixer updated",
-			map[string]any{"description": fmt.Sprintf("v%s → v%s", oldVersion, newVersion)},
-		)
+		t.emit("fn:toast", toast)
 	}
 	if t.notify != nil {
-		if err := t.notify("Wuwa Mod Fixer updated", fmt.Sprintf("v%s → v%s", oldVersion, newVersion)); err != nil {
+		if err := t.notify(toast.Title, toast.Body); err != nil {
 			t.logError(err, "WuwaModFixer:autoUpdateNotification")
 		}
 	}

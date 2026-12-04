@@ -69,12 +69,12 @@ func TestModelViewerDNFParsesAndOrNot(t *testing.T) {
 }
 
 func TestModelViewerDNFExpandsComparisonAndFalseDomain(t *testing.T) {
-	variables := map[string]any{"__domain:top": []any{float64(0), float64(1), float64(2)}}
-	low := parseModelViewerConditionDNF("$top < 2", nil, variables)
+	domains := map[string][]any{"top": {float64(0), float64(1), float64(2)}}
+	low := parseModelViewerConditionDNF("$top < 2", nil, domains)
 	if len(low) != 2 || low[0][0].Value != "0" || low[1][0].Value != "1" {
 		t.Fatalf("low = %#v", low)
 	}
-	if impossible := parseModelViewerConditionDNF("$top > 5", nil, variables); len(impossible) != 0 {
+	if impossible := parseModelViewerConditionDNF("$top > 5", nil, domains); len(impossible) != 0 {
 		t.Fatalf("impossible = %#v", impossible)
 	}
 }
@@ -91,11 +91,13 @@ type = cycle
 $hat = 0,1
 [Present]
 $visible = $top == 1 && $hat != 0`)
-	variables := modelViewerDirectConditionVariables(sections, collectModelViewerDefaultVariables(sections))
+	variables := buildModelViewerConditionVariables(sections, modelViewerConditionVariables{
+		defaults: collectModelViewerDefaultVariables(sections),
+	})
 	dnf := modelViewerConditionsToDNF([]modelViewerConditionClause{{Expression: "$visible", Expected: true}}, variables)
 	wanted := ModelViewerDNF{{{Var: "top", Value: "1"}, {Var: "hat", Value: "0", Negate: true}}}
 	if !reflect.DeepEqual(dnf, wanted) {
-		t.Fatalf("dnf = %#v aliases=%#v", dnf, variables["__aliases"])
+		t.Fatalf("dnf = %#v aliases=%#v", dnf, variables.aliases)
 	}
 }
 

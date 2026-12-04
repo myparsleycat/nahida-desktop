@@ -223,7 +223,22 @@ type executionResult struct {
 	failed        bool
 	signalBreak   bool
 	queueHashes   []string
-	queueCommands []Command
+	queueCommands []queuedCommand
+}
+
+type queuedOperation string
+
+const (
+	logMessage            queuedOperation = "log"
+	captureSection        queuedOperation = "capture_section"
+	removeIndexedSections queuedOperation = "remove_indexed_sections"
+	createSection         queuedOperation = "create_new_section"
+)
+
+type queuedCommand struct {
+	operation queuedOperation
+	message   string
+	section   sectionEditOptions
 }
 
 func (e *engine) fixHashFile(filename string) ([]Change, error) {
@@ -315,32 +330,48 @@ func (b *hashBlock) execute(commands []Command) error {
 			return err
 		}
 		result, err := b.command(cmd)
-		if err != nil {
-			return fmt.Errorf("%s %s: %w", b.active, cmd.Op, err)
-		}
-		b.touched = b.touched || result.touched
-		if result.failed {
-			b.failed = append(b.failed, b.active)
-			return nil
-		}
-		for _, hash := range result.queueHashes {
-			hash = strings.ToLower(hash)
-			if !b.done[hash] {
-				b.hashes = append(b.hashes, hash)
-			}
-		}
-		if err := b.execute(result.queueCommands); err != nil {
+		stop, err := b.finishCommand(cmd.Op, result, err)
+		if stop || err != nil {
 			return err
-		}
-		if result.signalBreak {
-			return nil
 		}
 	}
 	return nil
 }
 
-func logCommand(message string) Command {
-	return Command{Op: "log", Args: []any{message}}
+func (b *hashBlock) executeQueued(commands []queuedCommand) error {
+	for _, command := range commands {
+		if err := b.ctx.Err(); err != nil {
+			return err
+		}
+		result, err := b.runQueuedCommand(command)
+		stop, err := b.finishCommand(string(command.operation), result, err)
+		if stop || err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (b *hashBlock) finishCommand(operation string, result executionResult, err error) (bool, error) {
+	if err != nil {
+		return true, fmt.Errorf("%s %s: %w", b.active, operation, err)
+	}
+	b.touched = b.touched || result.touched
+	if result.failed {
+		b.failed = append(b.failed, b.active)
+		return true, nil
+	}
+	for _, hash := range result.queueHashes {
+		hash = strings.ToLower(hash)
+		if !b.done[hash] {
+			b.hashes = append(b.hashes, hash)
+		}
+	}
+	return result.signalBreak, b.executeQueued(result.queueCommands)
+}
+
+func logCommand(message string) queuedCommand {
+	return queuedCommand{operation: logMessage, message: message}
 }
 
 func (b *hashBlock) command(cmd Command) (executionResult, error) {
@@ -376,23 +407,31 @@ func (b *hashBlock) command(cmd Command) (executionResult, error) {
 		result = executionResult{
 			touched:       count > 0,
 			queueHashes:   []string{next},
-			queueCommands: []Command{logCommand(note)},
+			queueCommands: []queuedCommand{logCommand(note)},
 		}
 	case "add_section_if_missing", "multiply_section_if_missing":
 		result = b.addSection(cmd)
-	case "capture_section",
-		"remove_section",
-		"remove_indexed_sections",
-		"create_new_section",
-		"comment_sections",
-		"comment_commandlists":
-		result, err = b.editSections(cmd)
 	case "add_ib_check_if_missing":
 		result = b.addIBChecks()
 	case "transfer_indexed_sections":
-		result, err = b.planTransfer(cmd.Kwargs)
+		sourceIndices, _ := stringSlice(cmd.Kwargs["src_indices"])
+		targetIndices, _ := stringSlice(cmd.Kwargs["trg_indices"])
+		result, err = b.planTransfer(sourceIndices, targetIndices)
 	case "check_indexed_sections":
-		result = b.checkIndexed(cmd.Kwargs)
+		sourceIndices, _ := stringSlice(cmd.Kwargs["src_indices"])
+		targetIndices, _ := stringSlice(cmd.Kwargs["trg_indices"])
+		sourceCounts, _ := stringSlice(cmd.Kwargs["src_counts"])
+		targetCounts, _ := stringSlice(cmd.Kwargs["trg_counts"])
+		droppedIndices, _ := stringSlice(cmd.Kwargs["drop_indices"])
+		fix, _ := cmd.Kwargs["fix"].(bool)
+		result = b.checkIndexed(indexedCheckOptions{
+			sourceIndices:  sourceIndices,
+			targetIndices:  targetIndices,
+			sourceCounts:   sourceCounts,
+			targetCounts:   targetCounts,
+			droppedIndices: droppedIndices,
+			fix:            fix,
+		})
 	case "update_buffer_blend_indices":
 		result.touched, err = b.updateBlend(cmd.Args)
 	case "zzz_12_shrink_texcoord_color", "zzz_13_remap_texcoord":

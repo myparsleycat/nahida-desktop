@@ -94,7 +94,8 @@ type agentShare struct {
 func (s *Shell) registerAgentEvents(on func(string, func([]any))) {
 	on("agent:update", func(data []any) {
 		if event, ok := first(data).(agent.AgentStreamEvent); ok {
-			if event.Type == "tool-end" && elevatedHelperRequired(agentPayloadString(event.Payload, "error")) {
+			if payload, ok := event.Payload.(agent.ToolEndPayload); event.Type == "tool-end" &&
+				ok && elevatedHelperRequired(lo.FromPtr(payload.Error)) {
 				s.promptElevatedHelper()
 			}
 			s.agentEvent(event)

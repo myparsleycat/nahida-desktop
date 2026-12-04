@@ -1,7 +1,6 @@
 package modelviewer
 
 import (
-	"maps"
 	"math"
 	"slices"
 	"strconv"
@@ -147,18 +146,21 @@ func configureModelViewerState(
 	normalizeModelViewerTransportConditions(transport, tracked)
 	gating := modelViewerDirectGatingVariables(transport)
 	animationVars := make(map[string]bool)
-	var clockVariables map[string]any
+	var clockVariables modelViewerConditionVariables
 	var drawLiterals map[string]float64
 	for _, clip := range animations {
 		if clip.Rate != nil {
 			if len(clip.recordGuard) > 0 {
-				if clockVariables == nil {
+				if clockVariables.domains == nil {
 					drawLiterals = modelViewerDrawLiterals(prepared.scans, tracked)
-					domains := maps.Clone(defaults)
+					domains := make(map[string][]any, len(drawLiterals))
 					for id, value := range drawLiterals {
-						domains["__domain:"+id] = []any{defaults[id], value}
+						domains[id] = []any{defaults[id], value}
 					}
-					clockVariables = modelViewerDirectConditionVariables(allSections, domains)
+					clockVariables = buildModelViewerConditionVariables(allSections, modelViewerConditionVariables{
+						defaults: defaults,
+						domains:  domains,
+					})
 				}
 				when := foldModelViewerDrawLiterals(
 					modelViewerConditionsToDNF(clip.recordGuard, clockVariables),

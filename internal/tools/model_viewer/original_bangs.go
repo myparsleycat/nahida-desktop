@@ -24,11 +24,11 @@ func (o modelViewerBangOverride) active(resolved map[string]any, form string) bo
 
 func collectModelViewerBangOverrides(
 	sections []modINISection,
-	defaults map[string]any,
+	domains map[string][]any,
 	form string,
 ) ([]modelViewerBangOverride, error) {
 	var overrides []modelViewerBangOverride
-	roots := newModelViewerSymbolicRootScanner(sections, defaults)
+	roots := newModelViewerSymbolicRootScanner(sections, modelViewerConditionVariables{domains: domains})
 	for _, section := range sections {
 		if !strings.EqualFold(section.Header, "TextureOverride") {
 			continue
@@ -48,7 +48,7 @@ func collectModelViewerBangOverrides(
 		if err != nil {
 			return nil, err
 		}
-		if conditions = normalizeModelViewerDNFWithDomains(conditions, variables); len(conditions) != 0 {
+		if conditions = normalizeModelViewerDNFWithDomains(conditions, variables.domains); len(conditions) != 0 {
 			overrides = append(
 				overrides,
 				modelViewerBangOverride{character: character, form: form, conditions: conditions},

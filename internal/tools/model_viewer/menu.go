@@ -155,9 +155,9 @@ func collectModelViewerKeyListBindings(
 	existing []modelViewerSlotBinding,
 ) []modelViewerSlotBinding {
 	flattener := &modelViewerEffectFlattener{
-		lists:     make(map[string][]string),
-		variables: make(map[string]any),
-		visiting:  make(map[string]bool),
+		lists:    make(map[string][]string),
+		domains:  make(map[string][]any),
+		visiting: make(map[string]bool),
 	}
 	for _, section := range sections {
 		if strings.EqualFold(section.Header, "CommandList") {
@@ -170,7 +170,7 @@ func collectModelViewerKeyListBindings(
 			flattener.lists[modelViewerNormalizeKey(section.Header+section.Name)] = lines
 		}
 	}
-	addModelViewerBindingDomains(flattener.variables, existing)
+	addModelViewerBindingDomains(flattener.domains, existing)
 
 	type step struct {
 		variable string
@@ -226,9 +226,8 @@ func collectModelViewerKeyListBindings(
 	}
 	for _, found := range steps {
 		values := modelViewerMenuCycleValues(0, found.count-1)
-		key := "__domain:" + found.variable
-		if _, known := flattener.variables[key]; !known {
-			flattener.variables[key] = values
+		if _, known := flattener.domains[found.variable]; !known {
+			flattener.domains[found.variable] = values
 		}
 	}
 
@@ -262,9 +261,9 @@ func collectModelViewerKeyListBindings(
 // the whole list, since a partial list would leave the model in a state the mod
 // never produces.
 type modelViewerEffectFlattener struct {
-	lists     map[string][]string
-	variables map[string]any
-	visiting  map[string]bool
+	lists    map[string][]string
+	domains  map[string][]any
+	visiting map[string]bool
 }
 
 func (f *modelViewerEffectFlattener) flatten(lines []string, guard ModelViewerDNF) ([]ModelViewerMenuEffect, bool) {
@@ -418,17 +417,17 @@ func (f *modelViewerEffectFlattener) parseGuard(expression string) (ModelViewerD
 			}
 			if match[2] != "==" && match[2] != "!=" {
 				variable := modelViewerNormalizeKey(match[1])
-				if _, known := f.variables["__domain:"+variable]; !known {
+				if _, known := f.domains[variable]; !known {
 					return nil, false
 				}
-				alternatives = len(expandModelViewerDNFComparison(variable, match[2], match[3], f.variables))
+				alternatives = len(expandModelViewerDNFComparison(variable, match[2], match[3], f.domains))
 			}
 		}
 		if bound *= alternatives + 1; bound > maxModelViewerDNFGroups {
 			return nil, false
 		}
 	}
-	return parseModelViewerConditionDNF(expression, nil, f.variables), true
+	return parseModelViewerConditionDNF(expression, nil, f.domains), true
 }
 
 func modelViewerGuardedEffects(guard ModelViewerDNF, variable, value string) []ModelViewerMenuEffect {

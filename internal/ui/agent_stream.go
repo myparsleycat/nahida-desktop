@@ -5,6 +5,8 @@ import (
 	"math"
 	"time"
 
+	"github.com/samber/lo"
+
 	"nahida.live/desktop/internal/agent"
 )
 
@@ -50,21 +52,21 @@ func updateAgentLiveEntries(entries []agentEntry, event agent.AgentStreamEvent) 
 		return entries
 	}
 
-	payload, _ := event.Payload.(map[string]any)
+	payload, _ := event.Payload.(agent.ToolEndPayload)
 	done := agentEntry{AgentChatEntry: agent.AgentChatEntry{
-		Sequence:   event.Sequence,
-		TurnID:     event.RunID,
-		Type:       "tool/end",
-		ToolName:   agentPayloadString(payload, "toolName"),
-		ToolCallID: agentPayloadString(payload, "toolCallId"),
-		Error:      agentPayloadString(payload, "error"),
-		CreatedAt:  agentNow(),
+		Sequence:     event.Sequence,
+		TurnID:       event.RunID,
+		Type:         "tool/end",
+		ToolName:     payload.ToolName,
+		ToolCallID:   payload.ToolCallID,
+		ChangedFiles: lo.FromPtr(payload.ChangedFiles),
+		Images:       payload.Images,
+		Error:        lo.FromPtr(payload.Error),
+		CreatedAt:    agentNow(),
 	}}
-	if result, ok := payload["result"]; ok && result != nil {
-		done.Result = agentRawJSON(result)
+	if payload.Result != nil {
+		done.Result = agentRawJSON(payload.Result)
 	}
-	done.ChangedFiles, _ = payload["changedFiles"].([]string)
-	done.Images, _ = payload["images"].([]agent.AgentImage)
 
 	if done.ToolCallID != "" {
 		for i := range entries {

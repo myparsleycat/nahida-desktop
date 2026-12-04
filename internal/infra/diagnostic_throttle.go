@@ -2,7 +2,6 @@ package infra
 
 import (
 	"encoding/json"
-	"fmt"
 	"sync"
 	"time"
 )
@@ -38,7 +37,7 @@ func (t *DiagnosticThrottle) ReportError(log *Log, err error, where string, diag
 		return err
 	}
 	now := log.now()
-	identity := fmt.Sprintf("%s:%s:%v", diagnostic.Operation, diagnostic.Stage, diagnostic.Fields["path"])
+	identity := diagnostic.Operation + ":" + diagnostic.Stage + ":" + diagnostic.ThrottleSubject
 	causes, _, _ := collectDiagnosticCauses(err, Diagnostic{}, false)
 	encoded, marshalErr := json.Marshal(causes)
 	key := string(encoded)

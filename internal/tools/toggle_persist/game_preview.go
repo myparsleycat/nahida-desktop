@@ -176,7 +176,9 @@ func (p *GamePreview) show(inis []GamePreviewINI) []uint32 {
 		content, err := p.content(ini.Path)
 		if err != nil {
 			p.failures.Report(p.service.log, err, "TogglePersist.gamePreview", infra.Diagnostic{
-				Operation: "game-preview", Stage: "read-ini", Fields: map[string]any{"path": ini.Path},
+				Operation: "game-preview", Stage: "read-ini",
+				ThrottleSubject: ini.Path,
+				Fields:          map[string]any{"path": ini.Path},
 			})
 			continue
 		}

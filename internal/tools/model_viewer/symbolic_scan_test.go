@@ -408,12 +408,15 @@ drawindexed = 3, 3, 0`)
 	}
 	ctx := &modelViewerSymbolicScanContext{
 		lookup:    lookup,
-		variables: modelViewerDirectConditionVariables(sections, nil),
+		variables: buildModelViewerConditionVariables(sections, modelViewerConditionVariables{}),
 	}
 	if err := ctx.scan(sections[0].Lines, full, nil, map[string]bool{"commandlistroot": true}); err != nil {
 		t.Fatal(err)
 	}
-	resources, _, err := newModelViewerSymbolicRootScanner(sections, nil).scan(sections[0], nil)
+	resources, _, err := newModelViewerSymbolicRootScanner(
+		sections,
+		modelViewerConditionVariables{},
+	).scan(sections[0], nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -440,7 +443,7 @@ if $swap == 1
 endif`)
 			slots := collectHashImageSlots(sections, map[string]modelViewerResource{
 				"diffuse": {Name: "Diffuse", Filename: "diffuse.png"},
-			}, nil, t.TempDir())
+			}, modelViewerConditionVariables{}, t.TempDir())
 			if draw != "" {
 				if len(slots) != 0 {
 					t.Fatalf("nested draw became a hash-image slot: %+v", slots)
@@ -507,7 +510,13 @@ endif`,
 					ibName:     "IndexBuffer",
 					conditions: ModelViewerDNF{{{Var: "t", Value: "1"}}},
 				}}
-				bindHashImageTextures(meshes, sections, resources, "", map[string]any{"t": 1.0})
+				bindHashImageTextures(
+					meshes,
+					sections,
+					resources,
+					"",
+					modelViewerConditionVariables{defaults: map[string]any{"t": 1.0}},
+				)
 				if meshes[0].textureDefaultFile != test.want {
 					t.Fatalf("default file = %q, want %q", meshes[0].textureDefaultFile, test.want)
 				}

@@ -1,7 +1,6 @@
 package modelviewer
 
 import (
-	"maps"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -19,7 +18,7 @@ func collectModelViewerFaceTextures(
 	modDir string,
 	sections []modINISection,
 	resources []modelViewerResource,
-	domains map[string]any,
+	domains map[string][]any,
 	meshes []modelViewerDirectMesh,
 	bindings []modelViewerTextureBinding,
 ) []hashImageFile {
@@ -29,7 +28,7 @@ func collectModelViewerFaceTextures(
 	}
 	// usedKeys holds the PathFoldKey of each texture file a mesh uses.
 	var usedKeys map[string]bool
-	var variables map[string]any
+	var variables modelViewerConditionVariables
 	var roots *modelViewerSymbolicRootScanner
 	for _, section := range sections {
 		if !strings.EqualFold(section.Header, "TextureOverride") || !modelViewerNameHasFace(section.Name) ||
@@ -42,9 +41,10 @@ func collectModelViewerFaceTextures(
 			continue
 		}
 		if roots == nil {
-			defaults := collectModelViewerDefaultVariables(sections)
-			maps.Copy(defaults, domains)
-			variables = modelViewerDirectConditionVariables(sections, defaults)
+			variables = buildModelViewerConditionVariables(sections, modelViewerConditionVariables{
+				defaults: collectModelViewerDefaultVariables(sections),
+				domains:  domains,
+			})
 			roots = newModelViewerSymbolicRootScanner(sections, variables)
 			usedKeys = make(map[string]bool)
 			for _, file := range modelViewerUsedTextureFiles(modDir, meshes, bindings, resourceMap) {
@@ -70,7 +70,7 @@ func collectModelViewerFaceTextures(
 			continue
 		}
 		for index := range files {
-			files[index].cond = normalizeModelViewerDNFWithDomains(files[index].cond, variables)
+			files[index].cond = normalizeModelViewerDNFWithDomains(files[index].cond, variables.domains)
 		}
 		return files
 	}

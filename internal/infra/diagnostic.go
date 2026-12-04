@@ -19,10 +19,11 @@ const (
 
 // Diagnostic describes safe, allow-listed context for one backend failure.
 type Diagnostic struct {
-	Severity  DiagnosticSeverity
-	Operation string
-	Stage     string
-	Fields    map[string]any
+	Severity        DiagnosticSeverity
+	Operation       string
+	Stage           string
+	ThrottleSubject string
+	Fields          map[string]any
 	// Causes are diagnostic-only: they never change the public error contract.
 	Causes []error
 }

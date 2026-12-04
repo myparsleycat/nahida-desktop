@@ -45,16 +45,20 @@ func testUploadRules() UploadRules {
 // withUploadRules injects fixed upload rules so a test drive never asks the
 // server for them.
 func withUploadRules(drive *Drive, rules UploadRules) *Drive {
-	drive.fetchRules = func(context.Context) (UploadRules, any, error) {
+	drive.fetchRules = func(context.Context) (uploadRulesResponse, error) {
 		raw, err := json.Marshal(rules)
 		if err != nil {
-			return UploadRules{}, nil, err
+			return uploadRulesResponse{}, err
 		}
 		var decoded any
 		if err := json.Unmarshal(raw, &decoded); err != nil {
-			return UploadRules{}, nil, err
+			return uploadRulesResponse{}, err
 		}
-		return rules, decoded, nil
+		canonical, err := json.Marshal(decoded)
+		if err != nil {
+			return uploadRulesResponse{}, err
+		}
+		return uploadRulesResponse{rules: rules, canonicalJSON: canonical}, nil
 	}
 	return drive
 }
@@ -167,13 +171,14 @@ func TestBackupRulesRefetchesAndVersionsTheAnswer(t *testing.T) {
 }
 
 func TestParseUploadRulesRejectsIncompletePayload(t *testing.T) {
-	if _, err := parseUploadRules(map[string]any{"maxFileSize": 1}); err == nil {
+	if _, err := parseUploadRules([]byte(`{"maxFileSize":1}`)); err == nil {
 		t.Fatal("expected unavailable rules")
 	}
 }
 
 func TestParseUploadRulesRequiresTheCompressionBlock(t *testing.T) {
-	payload := func(mutate func(rules map[string]any)) map[string]any {
+	payload := func(t *testing.T, mutate func(rules map[string]any)) []byte {
+		t.Helper()
 		raw, err := json.Marshal(testUploadRules())
 		if err != nil {
 			t.Fatal(err)
@@ -183,7 +188,11 @@ func TestParseUploadRulesRequiresTheCompressionBlock(t *testing.T) {
 			t.Fatal(err)
 		}
 		mutate(rules)
-		return rules
+		raw, err = json.Marshal(rules)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return raw
 	}
 	tests := []struct {
 		name   string
@@ -221,7 +230,7 @@ func TestParseUploadRulesRequiresTheCompressionBlock(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			if _, err := parseUploadRules(payload(tc.mutate)); err == nil {
+			if _, err := parseUploadRules(payload(t, tc.mutate)); err == nil {
 				t.Fatal("expected unavailable rules")
 			}
 		})

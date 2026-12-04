@@ -118,7 +118,9 @@ func (v *ModelViewer) viewerImage(source string, flipX, flipY bool) *fairy.Image
 	}
 	report := func(err error, stage string) {
 		v.imageFailures.Report(v.log, err, "ModelViewer.viewerImage", infra.Diagnostic{
-			Operation: "load-image", Stage: stage, Fields: map[string]any{"path": source, "modPath": v.path},
+			Operation: "load-image", Stage: stage,
+			ThrottleSubject: source,
+			Fields:          map[string]any{"path": source, "modPath": v.path},
 		})
 	}
 	read := func() ([]byte, error) {

@@ -1,6 +1,7 @@
 package modelviewer
 
 import (
+	"slices"
 	"sort"
 	"strings"
 )
@@ -152,28 +153,44 @@ func modelViewerDirectVariableMetadata(
 	return label, effects
 }
 
-func modelViewerDirectConditionVariables(sections []modINISection, defaults map[string]any) map[string]any {
-	output := cloneModelViewerState(defaults)
-	bindings := collectModelViewerSlotBindings(sections, defaults)
-	addModelViewerBindingDomains(output, bindings)
-	for _, clip := range detectModelViewerPresentAnimations(sections, defaults, bindings) {
+type modelViewerConditionVariables struct {
+	defaults map[string]any
+	aliases  map[string]ModelViewerDNF
+	domains  map[string][]any
+}
+
+func buildModelViewerConditionVariables(
+	sections []modINISection,
+	input modelViewerConditionVariables,
+) modelViewerConditionVariables {
+	domains := make(map[string][]any, len(input.domains))
+	for name, domain := range input.domains {
+		domains[name] = slices.Clip(domain)
+	}
+
+	bindings := collectModelViewerSlotBindings(sections, input.defaults)
+	addModelViewerBindingDomains(domains, bindings)
+	for _, clip := range detectModelViewerPresentAnimations(sections, input.defaults, bindings) {
 		for _, variable := range clip.VariableIDs {
-			key := "__domain:" + modelViewerNormalizeKey(variable)
-			current, _ := output[key].([]any)
+			key := modelViewerNormalizeKey(variable)
+			current := domains[key]
 			for frame := clip.FrameStart; frame <= clip.FrameEnd; frame++ {
 				current = appendUniqueModelViewerValue(current, float64(frame))
 			}
-			output[key] = current
+			domains[key] = current
 		}
 	}
-	output["__aliases"] = buildModelViewerBoolAliases(sections, output)
-	return output
+	return modelViewerConditionVariables{
+		defaults: input.defaults,
+		aliases:  buildModelViewerBoolAliases(sections, domains),
+		domains:  domains,
+	}
 }
 
-func addModelViewerBindingDomains(output map[string]any, bindings []modelViewerSlotBinding) {
+func addModelViewerBindingDomains(output map[string][]any, bindings []modelViewerSlotBinding) {
 	for _, binding := range bindings {
-		key := "__domain:" + modelViewerNormalizeKey(binding.Variable)
-		current, _ := output[key].([]any)
+		key := modelViewerNormalizeKey(binding.Variable)
+		current := output[key]
 		for _, value := range binding.Values {
 			current = appendUniqueModelViewerValue(current, value)
 		}
@@ -184,8 +201,8 @@ func addModelViewerBindingDomains(output map[string]any, bindings []modelViewerS
 // collectModelViewerBindingDomains returns the value domains the bindings of
 // every loaded INI give their variables. A unit is built from its own sections
 // alone, so a domain another unit's toggles define must be handed to it.
-func collectModelViewerBindingDomains(sections []modINISection) map[string]any {
-	domains := make(map[string]any)
+func collectModelViewerBindingDomains(sections []modINISection) map[string][]any {
+	domains := make(map[string][]any)
 	addModelViewerBindingDomains(
 		domains,
 		collectModelViewerSlotBindings(sections, collectModelViewerDefaultVariables(sections)),

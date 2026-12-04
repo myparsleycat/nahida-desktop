@@ -51,11 +51,11 @@ func (s *Service) repairInterruptedApprovals(ctx context.Context, client *db.Cli
 			}
 		}
 		if !hasToolEnd {
-			payload := map[string]any{
-				"toolName":   approvalToolName(row.ActionID),
-				"toolCallId": row.ToolCallID,
-				"result":     map[string]any{"completed": false},
-				"error":      interruptedApprovalErrorMessage,
+			payload := ToolEndPayload{
+				ToolName:   approvalToolName(row.ActionID),
+				ToolCallID: row.ToolCallID,
+				Result:     json.RawMessage(`{"completed":false}`),
+				Error:      new(interruptedApprovalErrorMessage),
 			}
 			if _, err := s.appendEvent(ctx, db.AgentEventRow{
 				SessionID: row.SessionID, TurnID: row.TurnID, EventType: "tool/end",
@@ -200,8 +200,10 @@ func (s *Service) executeApprovedAction(ctx context.Context, approvalID string) 
 		actionErr = s.reportActionError(actionErr, *row, rowScope(*session))
 	}
 	output, artifact := s.toolOutput(row.SessionID, row.TurnID, row.ToolCallID, result.Output)
-	payload := map[string]any{"toolName": approvalToolName(row.ActionID), "toolCallId": row.ToolCallID,
-		"result": output, "changedFiles": result.ChangedFiles, "artifact": artifact}
+	payload := ToolEndPayload{
+		ToolName: approvalToolName(row.ActionID), ToolCallID: row.ToolCallID, Result: output,
+		ChangedFiles: &result.ChangedFiles, Artifact: &artifact,
+	}
 	if len(result.Images) > 0 {
 		if images, imageErr := s.storeImages(row.SessionID, result.Images); imageErr != nil {
 			_ = infra.ReportError(s.log, imageErr, "Agent", infra.Diagnostic{
@@ -209,13 +211,13 @@ func (s *Service) executeApprovedAction(ctx context.Context, approvalID string) 
 				Fields: map[string]any{"sessionId": row.SessionID, "runId": row.TurnID, "tool": row.ActionID},
 			})
 		} else {
-			payload["images"] = images
+			payload.Images = images
 		}
 	}
 	status, errorMessage := "completed", ""
 	if actionErr != nil {
 		status, errorMessage = "failed", actionErr.Error()
-		payload["error"] = errorMessage
+		payload.Error = &errorMessage
 	}
 	encodedResult, _ := json.Marshal(output)
 	completedAt := time.Now().UTC().Format(time.RFC3339Nano)
@@ -263,10 +265,10 @@ func (s *Service) RejectAction(ctx context.Context, approvalID string) error {
 		return err
 	}
 	result := json.RawMessage(`{"approved":false,"reason":"user rejected the action"}`)
-	payload := map[string]any{
-		"toolName":   approvalToolName(row.ActionID),
-		"toolCallId": row.ToolCallID,
-		"result":     result,
+	payload := ToolEndPayload{
+		ToolName:   approvalToolName(row.ActionID),
+		ToolCallID: row.ToolCallID,
+		Result:     result,
 	}
 	completionEvents, updated, err := approvalCompletionEvents(*row, "rejected", string(result), "", now, payload)
 	if err != nil {
@@ -355,14 +357,17 @@ func (s *Service) failApproval(ctx context.Context, row db.AgentApprovalRow, cau
 		return errors.Join(cause, err)
 	}
 	now := time.Now().UTC().Format(time.RFC3339Nano)
-	payload := map[string]any{"toolName": approvalToolName(row.ActionID), "toolCallId": row.ToolCallID,
-		"result": map[string]any{"completed": false}, "error": cause.Error()}
-	completionEvents, updated, eventErr := approvalCompletionEvents(row, "failed", "", cause.Error(), now, payload)
+	errorMessage := cause.Error()
+	payload := ToolEndPayload{
+		ToolName: approvalToolName(row.ActionID), ToolCallID: row.ToolCallID,
+		Result: json.RawMessage(`{"completed":false}`), Error: &errorMessage,
+	}
+	completionEvents, updated, eventErr := approvalCompletionEvents(row, "failed", "", errorMessage, now, payload)
 	if eventErr != nil {
 		return errors.Join(cause, eventErr)
 	}
 	if completeErr := client.AgentApprovals.CompleteWithEvents(
-		ctx, row.ID, "executing", "failed", "", cause.Error(), now, completionEvents,
+		ctx, row.ID, "executing", "failed", "", errorMessage, now, completionEvents,
 	); completeErr != nil {
 		return errors.Join(cause, completeErr)
 	}
@@ -375,7 +380,7 @@ func (s *Service) failApproval(ctx context.Context, row db.AgentApprovalRow, cau
 func approvalCompletionEvents(
 	row db.AgentApprovalRow,
 	status, result, errorMessage, completedAt string,
-	toolPayload any,
+	toolPayload ToolEndPayload,
 ) ([]db.AgentEventRow, AgentApproval, error) {
 	row.Status = status
 	row.Result = result

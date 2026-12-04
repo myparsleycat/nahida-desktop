@@ -332,11 +332,13 @@ func (n *modelViewerDNFNegation) negate(groups ModelViewerDNF) {
 	}
 }
 
-func modelViewerConditionsToDNF(conditions []modelViewerConditionClause, variables map[string]any) ModelViewerDNF {
+func modelViewerConditionsToDNF(
+	conditions []modelViewerConditionClause,
+	variables modelViewerConditionVariables,
+) ModelViewerDNF {
 	result := modelViewerDNFTrue()
-	aliases, _ := variables["__aliases"].(map[string]ModelViewerDNF)
 	for _, condition := range conditions {
-		parsed := parseModelViewerConditionDNF(condition.Expression, aliases, variables)
+		parsed := parseModelViewerConditionDNF(condition.Expression, variables.aliases, variables.domains)
 		if !condition.Expected {
 			parsed = modelViewerDNFNot(parsed)
 		}
@@ -349,12 +351,12 @@ func modelViewerConditionsToDNF(conditions []modelViewerConditionClause, variabl
 }
 
 type modelViewerDNFParser struct {
-	tokens    []string
-	position  int
-	aliases   map[string]ModelViewerDNF
-	variables map[string]any
-	assigned  map[string]modelViewerAssignedValue
-	derived   map[string]modelViewerSymbolicNumber
+	tokens   []string
+	position int
+	aliases  map[string]ModelViewerDNF
+	domains  map[string][]any
+	assigned map[string]modelViewerAssignedValue
+	derived  map[string]modelViewerSymbolicNumber
 }
 
 // modelViewerAssignedValue is a literal a section assigned to a variable. Depth
@@ -367,9 +369,9 @@ type modelViewerAssignedValue struct {
 func parseModelViewerConditionDNF(
 	expression string,
 	aliases map[string]ModelViewerDNF,
-	variables map[string]any,
+	domains map[string][]any,
 ) ModelViewerDNF {
-	parser := &modelViewerDNFParser{tokens: tokenizeModelViewerDNF(expression), aliases: aliases, variables: variables}
+	parser := &modelViewerDNFParser{tokens: tokenizeModelViewerDNF(expression), aliases: aliases, domains: domains}
 	return parser.parseOr()
 }
 
@@ -419,7 +421,7 @@ func (p *modelViewerDNFParser) parseAtom() ModelViewerDNF {
 	if folded, ok := foldModelViewerAssignedAtom(token, p.assigned); ok {
 		return folded
 	}
-	return modelViewerDNFAtom(token, p.aliases, p.variables)
+	return modelViewerDNFAtom(token, p.aliases, p.domains)
 }
 
 // foldModelViewerAssignedAtom decides a comparison of a variable the running
@@ -509,7 +511,7 @@ func tokenizeModelViewerDNF(expression string) []string {
 	return tokens
 }
 
-func modelViewerDNFAtom(raw string, aliases map[string]ModelViewerDNF, variables map[string]any) ModelViewerDNF {
+func modelViewerDNFAtom(raw string, aliases map[string]ModelViewerDNF, domains map[string][]any) ModelViewerDNF {
 	atom := strings.TrimSpace(raw)
 	if atom == "" {
 		return modelViewerDNFTrue()
@@ -520,7 +522,7 @@ func modelViewerDNFAtom(raw string, aliases map[string]ModelViewerDNF, variables
 		if op == "==" || op == "!=" {
 			return ModelViewerDNF{{{Var: variable, Value: value, Negate: op == "!="}}}
 		}
-		return expandModelViewerDNFComparison(variable, op, value, variables)
+		return expandModelViewerDNFComparison(variable, op, value, domains)
 	}
 	if match := modelViewerDNFBareRE.FindStringSubmatch(atom); match != nil {
 		if alias, exists := aliases[match[1]]; exists {
@@ -535,8 +537,8 @@ func modelViewerDNFAtom(raw string, aliases map[string]ModelViewerDNF, variables
 	return modelViewerDNFTrue()
 }
 
-func expandModelViewerDNFComparison(variable, operator, rawRight string, variables map[string]any) ModelViewerDNF {
-	domain, _ := variables["__domain:"+variable].([]any)
+func expandModelViewerDNFComparison(variable, operator, rawRight string, domains map[string][]any) ModelViewerDNF {
+	domain := domains[variable]
 	right, err := strconv.ParseFloat(rawRight, 64)
 	if len(domain) == 0 || err != nil {
 		return modelViewerDNFTrue()
@@ -568,7 +570,7 @@ func expandModelViewerDNFComparison(variable, operator, rawRight string, variabl
 	return output
 }
 
-func buildModelViewerBoolAliases(sections []modINISection, variables map[string]any) map[string]ModelViewerDNF {
+func buildModelViewerBoolAliases(sections []modINISection, domains map[string][]any) map[string]ModelViewerDNF {
 	rawDefinitions := make(map[string]string)
 	for _, section := range sections {
 		for _, raw := range section.Lines {
@@ -586,7 +588,7 @@ func buildModelViewerBoolAliases(sections []modINISection, variables map[string]
 	aliases := make(map[string]ModelViewerDNF)
 	for range 2 {
 		for alias, expression := range rawDefinitions {
-			dnf := parseModelViewerConditionDNF(expression, aliases, variables)
+			dnf := parseModelViewerConditionDNF(expression, aliases, domains)
 			if len(dnf) > 0 && !modelViewerDNFIsTrue(dnf) {
 				aliases[alias] = dnf
 			}
@@ -760,7 +762,7 @@ func containsModelViewerDNFClause(group []ModelViewerDNFClause, wanted ModelView
 	return false
 }
 
-func normalizeModelViewerDNFWithDomains(dnf ModelViewerDNF, variables map[string]any) ModelViewerDNF {
+func normalizeModelViewerDNFWithDomains(dnf ModelViewerDNF, variableDomains map[string][]any) ModelViewerDNF {
 	if len(dnf) == 0 || modelViewerDNFIsTrue(dnf) {
 		return dnf
 	}
@@ -783,7 +785,7 @@ func normalizeModelViewerDNFWithDomains(dnf ModelViewerDNF, variables map[string
 	domains := make([][]any, len(names))
 	combinations := 1
 	for index, name := range names {
-		domain, _ := variables["__domain:"+name].([]any)
+		domain := variableDomains[name]
 		if len(domain) == 0 || combinations > 4096/len(domain) {
 			return dnf
 		}

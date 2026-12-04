@@ -678,7 +678,7 @@ drawindexed = 3, 9, 0
 Resource\RabbitFX\FXMap = ref ResourceSparkle
 run = CommandList\RabbitFX\Run
 drawindexed = 3, 12, 0`)
-	records, _, err := collectModelViewerSymbolicDrawRecords(sections, nil)
+	records, _, err := collectModelViewerSymbolicDrawRecords(sections, modelViewerConditionVariables{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -940,7 +940,14 @@ filename = BodyA.ib
 	defer cache.releaseAll()
 
 	scanned, _, err := buildModelViewerDirectScannedMeshesPrepared(
-		iniPath, dir, sections, collectModelViewerDefaultVariables(sections), resources, nil, cache, nil,
+		iniPath,
+		dir,
+		sections,
+		modelViewerConditionVariables{defaults: collectModelViewerDefaultVariables(sections)},
+		resources,
+		nil,
+		cache,
+		nil,
 	)
 	if err != nil || len(scanned) != 0 {
 		t.Fatalf("fixture must take the legacy build: scanned=%d err=%v", len(scanned), err)
@@ -1730,7 +1737,8 @@ endif`)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(records) != 1 || !modelViewerDNFIsTrue(modelViewerConditionsToDNF(records[0].draw.Conditions, nil)) {
+	if len(records) != 1 ||
+		!modelViewerDNFIsTrue(modelViewerConditionsToDNF(records[0].draw.Conditions, modelViewerConditionVariables{})) {
 		t.Fatalf("records = %#v", records)
 	}
 }
@@ -1821,7 +1829,14 @@ format = DXGI_FORMAT_R32_UINT`
 	resources := resolveModelViewerEffectiveResourcesAt(dir, dir, sections, collectModelViewerResources(sections), nil)
 	cache := newModelViewerBufferCache(context.Background())
 	meshes, _, err := buildModelViewerDirectScannedMeshesPrepared(
-		iniPath, dir, sections, collectModelViewerDefaultVariables(sections), resources, nil, cache, nil,
+		iniPath,
+		dir,
+		sections,
+		modelViewerConditionVariables{defaults: collectModelViewerDefaultVariables(sections)},
+		resources,
+		nil,
+		cache,
+		nil,
 	)
 	if err != nil {
 		t.Fatal(err)

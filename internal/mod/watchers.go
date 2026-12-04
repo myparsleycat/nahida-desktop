@@ -24,10 +24,11 @@ func (m *Mod) watcherReporter(path string) func(error) {
 			err,
 			"Mod",
 			infra.Diagnostic{
-				Severity:  infra.DiagnosticWarn,
-				Operation: "watch",
-				Stage:     "read",
-				Fields:    map[string]any{"path": path},
+				Severity:        infra.DiagnosticWarn,
+				Operation:       "watch",
+				Stage:           "read",
+				ThrottleSubject: path,
+				Fields:          map[string]any{"path": path},
 			},
 		)
 	}

@@ -108,32 +108,35 @@ func (d *Drive) UploadRules(ctx context.Context) (UploadRules, error) {
 	if d.http == nil {
 		return UploadRules{}, errDriveHTTPUnconfigured
 	}
-	rules, _, err := d.fetchRules(ctx)
-	return rules, err
+	response, err := d.fetchRules(ctx)
+	return response.rules, err
 }
 
-// fetchUploadRules asks the server for its upload rules and answers them with
-// the answer as the server sent it.
-func (d *Drive) fetchUploadRules(ctx context.Context) (UploadRules, any, error) {
+type uploadRulesResponse struct {
+	rules         UploadRules
+	canonicalJSON []byte
+}
+
+func (d *Drive) fetchUploadRules(ctx context.Context) (uploadRulesResponse, error) {
 	decoded, edenErr, err := d.doJSON(ctx, http.MethodGet, "/akasha/v2/upload-rules", nil, nil)
 	if err != nil {
-		return UploadRules{}, nil, err
+		return uploadRulesResponse{}, err
 	}
 	if edenErr != nil {
-		return UploadRules{}, nil, CreateDriveAPIError(edenErr.asAny(), "get:upload-rules", edenErr.Status)
+		return uploadRulesResponse{}, CreateDriveAPIError(edenErr.asAny(), "get:upload-rules", edenErr.Status)
 	}
-	rules, err := parseUploadRules(decoded)
-	if err != nil {
-		return UploadRules{}, nil, err
-	}
-	return rules, decoded, nil
-}
-
-func parseUploadRules(decoded any) (UploadRules, error) {
 	raw, err := json.Marshal(decoded)
 	if err != nil {
-		return UploadRules{}, err
+		return uploadRulesResponse{}, err
 	}
+	rules, err := parseUploadRules(raw)
+	if err != nil {
+		return uploadRulesResponse{}, err
+	}
+	return uploadRulesResponse{rules: rules, canonicalJSON: raw}, nil
+}
+
+func parseUploadRules(raw []byte) (UploadRules, error) {
 	var rules UploadRules
 	if err := json.Unmarshal(raw, &rules); err != nil {
 		return UploadRules{}, err

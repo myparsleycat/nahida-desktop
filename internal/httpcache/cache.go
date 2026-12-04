@@ -351,7 +351,8 @@ func (c *Cache) noteStale(key string, err error) {
 	}
 	c.staleServed.Report(c.log, err, "HTTPCache", infra.Diagnostic{
 		Severity: infra.DiagnosticWarn, Operation: "http-cache", Stage: "serve-stale",
-		Fields: map[string]any{"path": host, "url": infra.SanitizeLogURL(key)},
+		ThrottleSubject: host,
+		Fields:          map[string]any{"path": host, "url": infra.SanitizeLogURL(key)},
 	})
 }
 

@@ -152,7 +152,8 @@ func (c *Cache) write(ctx context.Context, name string, e *entry) {
 		if !infra.IsCancellationError(err) {
 			c.storeFailures.Report(c.log, err, "HTTPCache", infra.Diagnostic{
 				Severity: infra.DiagnosticWarn, Operation: "http-cache", Stage: "store",
-				Fields: map[string]any{"path": c.dir, "url": infra.SanitizeLogURL(e.URL)},
+				ThrottleSubject: c.dir,
+				Fields:          map[string]any{"path": c.dir, "url": infra.SanitizeLogURL(e.URL)},
 			})
 		}
 		return

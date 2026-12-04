@@ -5,8 +5,8 @@ import (
 	"strings"
 )
 
-func extractModelViewerDirectStateRules(sections []modINISection, variables map[string]any) []ModelViewerStateRule {
-	variables = modelViewerDirectConditionVariables(sections, variables)
+func extractModelViewerDirectStateRules(sections []modINISection, defaults map[string]any) []ModelViewerStateRule {
+	variables := buildModelViewerConditionVariables(sections, modelViewerConditionVariables{defaults: defaults})
 	assignmentRE := regexp.MustCompile(`^\$([\w.]+)\s*=\s*(-?\d+(?:\.\d+)?)\s*$`)
 	var rules []ModelViewerStateRule
 	for _, section := range sections {

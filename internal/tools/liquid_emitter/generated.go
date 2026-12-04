@@ -200,7 +200,7 @@ func (s *Service) applyAsNewMod(
 	case err != nil && !created:
 		return Inspection{}, err
 	case err != nil:
-		return Inspection{}, s.undoNewMod(ctx, sc, err, "")
+		return Inspection{}, s.undoNewMod(ctx, sc, target, "", err)
 	case !origin.ReenableSource:
 		return inspection, nil
 	}
@@ -208,7 +208,7 @@ func (s *Service) applyAsNewMod(
 	sc.stage = stageDisable
 	disabled, err := s.mod.Disable(ctx, sourceRoot)
 	if err != nil {
-		return Inspection{}, s.undoNewMod(ctx, sc, err, "")
+		return Inspection{}, s.undoNewMod(ctx, sc, target, "", err)
 	}
 	sc.fields["disabledSource"] = disabled
 
@@ -216,7 +216,7 @@ func (s *Service) applyAsNewMod(
 	// had until now.
 	origin.Source = disabled
 	if err := s.rewriteMarker(sc, origin); err != nil {
-		return Inspection{}, s.undoNewMod(ctx, sc, err, disabled)
+		return Inspection{}, s.undoNewMod(ctx, sc, target, disabled, err)
 	}
 	inspection.SourcePath = disabled
 	return inspection, nil
@@ -236,9 +236,8 @@ func (s *Service) rewriteMarker(sc *scope, origin *modMarker) error {
 
 // undoNewMod deletes the copy of a new-mod apply that failed with cause and,
 // when disabled is set, enables the original again.
-func (s *Service) undoNewMod(ctx context.Context, sc *scope, cause error, disabled string) error {
+func (s *Service) undoNewMod(ctx context.Context, sc *scope, target, disabled string, cause error) error {
 	ctx = context.WithoutCancel(ctx)
-	target, _ := sc.fields["target"].(string)
 	state := map[string]any{"copyRemoved": false, "sourceEnabled": disabled == ""}
 	var undoErrs []error
 	// The copy's profile and its split from the original are already

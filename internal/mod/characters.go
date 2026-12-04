@@ -127,7 +127,8 @@ func (m *Mod) ResolveModCharacter(ctx context.Context, modPath string) (*ModChar
 		if err != nil {
 			m.pathDiagnostic.Report(m.log, err, "Mod", infra.Diagnostic{
 				Severity: infra.DiagnosticWarn, Operation: "resolve-mod-character", Stage: "read-metadata",
-				Fields: map[string]any{"path": folder, "modPath": modPath},
+				ThrottleSubject: folder,
+				Fields:          map[string]any{"path": folder, "modPath": modPath},
 			})
 			continue
 		}

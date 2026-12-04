@@ -1395,9 +1395,11 @@ func escapesRoot(relative string) bool {
 // The throttle keys on the path field, so it carries the volume: one record per
 // drive instead of one per folder the user opens.
 func (m *Mod) reportUnresolvedPath(path string, err error) {
+	volume := filepath.VolumeName(path) + `\`
 	m.pathDiagnostic.Report(m.log, err, "Mod", infra.Diagnostic{
 		Severity: infra.DiagnosticWarn, Operation: "resolve-owned-path", Stage: "eval-symlinks",
-		Fields: map[string]any{"path": filepath.VolumeName(path) + `\`, "inputPath": path},
+		ThrottleSubject: volume,
+		Fields:          map[string]any{"path": volume, "inputPath": path},
 	})
 }
 

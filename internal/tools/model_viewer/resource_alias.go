@@ -121,12 +121,12 @@ func collectModelViewerResourceAliases(
 	for _, resource := range resources {
 		aliases.resources[modelViewerNormalizeKey(resource.Name)] = resource
 	}
-	variables := modelViewerDirectConditionVariables(sections, collectModelViewerDefaultVariables(sections))
+	variables := buildModelViewerConditionVariables(sections, modelViewerConditionVariables{
+		defaults: collectModelViewerDefaultVariables(sections),
+	})
 	defaultState := make(map[string]string)
-	for key, value := range variables {
-		if !strings.HasPrefix(key, "__") {
-			defaultState[modelViewerNormalizeKey(key)] = modelViewerString(value)
-		}
+	for key, value := range variables.defaults {
+		defaultState[key] = modelViewerString(value)
 	}
 	vertexPositions := make(map[string][]string)
 	vertexCaptures := make(map[string][]string)
@@ -156,8 +156,8 @@ func collectModelViewerResourceAliases(
 			case strings.HasPrefix(lower, "if "):
 				branch := parseModelViewerConditionDNF(
 					strings.TrimSpace(line[3:]),
-					modelViewerAliases(variables),
-					variables,
+					variables.aliases,
+					variables.domains,
 				)
 				stack = append(stack, modelViewerSymbolicBranchFrame{current: branch, seen: branch})
 				continue
@@ -169,7 +169,7 @@ func collectModelViewerResourceAliases(
 				if strings.HasPrefix(lower, "else if ") {
 					expression = strings.TrimSpace(line[8:])
 				}
-				branch := parseModelViewerConditionDNF(expression, modelViewerAliases(variables), variables)
+				branch := parseModelViewerConditionDNF(expression, variables.aliases, variables.domains)
 				frame := &stack[len(stack)-1]
 				frame.notSeen = frame.notSeen.extend(frame.seen)
 				frame.current = modelViewerDNFAnd(frame.notSeen.result, branch)

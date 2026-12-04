@@ -26,7 +26,7 @@ type modelViewerShapeWaveKey struct {
 // compute shader: it writes A*(sin(z0*S)+B) for the shape key in y0 into the custom
 // shape key values bound to cs-u5, and z0 is a Present accumulator.
 func findModelViewerShapeWaves(sections []modINISection, modDir string) []modelViewerShapeWaveKey {
-	var variables map[string]any
+	var variables modelViewerConditionVariables
 	var output []modelViewerShapeWaveKey
 	for _, section := range sections {
 		if !strings.EqualFold(section.Header, "CustomShader") {
@@ -87,8 +87,10 @@ func findModelViewerShapeWaves(sections []modINISection, modDir string) []modelV
 			continue
 		}
 
-		if variables == nil {
-			variables = modelViewerDirectConditionVariables(sections, collectModelViewerDefaultVariables(sections))
+		if variables.domains == nil {
+			variables = buildModelViewerConditionVariables(sections, modelViewerConditionVariables{
+				defaults: collectModelViewerDefaultVariables(sections),
+			})
 		}
 		guard, reached := modelViewerRunGuard(sections, section.Header+section.Name, variables, 0)
 		if !reached || len(guard) == 0 {
@@ -129,7 +131,7 @@ func modelViewerShapeWaveClip(meshes []ModelViewerMeshTransport) (modelViewerPre
 func modelViewerRunGuard(
 	sections []modINISection,
 	target string,
-	variables map[string]any,
+	variables modelViewerConditionVariables,
 	depth int,
 ) (ModelViewerDNF, bool) {
 	if depth > maxModelViewerRunGuardDepth {

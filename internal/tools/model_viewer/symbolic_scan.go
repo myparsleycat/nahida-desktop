@@ -75,7 +75,7 @@ type modelViewerSymbolicSectionState struct {
 
 type modelViewerSymbolicScanContext struct {
 	lookup        map[string]modINISection
-	variables     map[string]any
+	variables     modelViewerConditionVariables
 	expansions    int
 	draws         int
 	seq           int
@@ -91,25 +91,24 @@ type modelViewerSymbolicScanContext struct {
 // later ones, which only read them; defaults must not change between scans.
 type modelViewerSymbolicRootScanner struct {
 	sections  []modINISection
-	defaults  map[string]any
 	lookup    map[string]modINISection
-	variables map[string]any
+	variables modelViewerConditionVariables
 }
 
 func newModelViewerSymbolicRootScanner(
 	sections []modINISection,
-	defaults map[string]any,
+	variables modelViewerConditionVariables,
 ) *modelViewerSymbolicRootScanner {
-	return &modelViewerSymbolicRootScanner{sections: sections, defaults: defaults}
+	return &modelViewerSymbolicRootScanner{sections: sections, variables: variables}
 }
 
 func (s *modelViewerSymbolicRootScanner) scan(
 	section modINISection,
 	originalOverride *ModelViewerDNF,
-) (*modelViewerSymbolicSectionState, map[string]any, error) {
+) (*modelViewerSymbolicSectionState, modelViewerConditionVariables, error) {
 	if s.lookup == nil {
 		s.lookup = modelViewerAssignmentSectionLookup(s.sections)
-		s.variables = modelViewerDirectConditionVariables(s.sections, s.defaults)
+		s.variables = buildModelViewerConditionVariables(s.sections, s.variables)
 	}
 	variables := s.variables
 
@@ -124,19 +123,19 @@ func (s *modelViewerSymbolicRootScanner) scan(
 	}
 	visiting := map[string]bool{modelViewerNormalizeKey(section.Header + section.Name): true}
 	if err := ctx.scan(section.Lines, state, nil, visiting); err != nil {
-		return nil, nil, err
+		return nil, modelViewerConditionVariables{}, err
 	}
 	return state, variables, nil
 }
 
 func collectModelViewerSymbolicDrawRecords(
 	sections []modINISection,
-	defaults map[string]any,
+	variables modelViewerConditionVariables,
 ) ([]modelViewerDirectDrawRecord, []modelViewerSymbolicAssignment, error) {
 	lookup := modelViewerAssignmentSectionLookup(sections)
 	ctx := &modelViewerSymbolicScanContext{
 		lookup:    lookup,
-		variables: modelViewerDirectConditionVariables(sections, defaults),
+		variables: buildModelViewerConditionVariables(sections, variables),
 	}
 	var output []modelViewerDirectDrawRecord
 	var fallback []modelViewerSymbolicAssignment
@@ -336,7 +335,7 @@ func (c *modelViewerSymbolicScanContext) scan(
 				delete(state.resolvedBuffers, strings.ToLower(key))
 			}
 		case "drawindexed", "drawindexedinstanced":
-			draw, ok := parseModelViewerDrawIndexed(key, value, c.variables)
+			draw, ok := parseModelViewerDrawIndexed(key, value, c.variables.defaults)
 			if !ok {
 				continue
 			}
@@ -516,11 +515,11 @@ func (s *modelViewerSymbolicSectionState) keepRabbitFXReleasedDrawsOnGameTexture
 
 func (c *modelViewerSymbolicScanContext) parseCondition(expression string) ModelViewerDNF {
 	parser := &modelViewerDNFParser{
-		tokens:    tokenizeModelViewerDNF(expression),
-		aliases:   modelViewerAliases(c.variables),
-		variables: c.variables,
-		assigned:  c.assigned,
-		derived:   c.derived,
+		tokens:   tokenizeModelViewerDNF(expression),
+		aliases:  c.variables.aliases,
+		domains:  c.variables.domains,
+		assigned: c.assigned,
+		derived:  c.derived,
 	}
 	return parser.parseOr()
 }
@@ -1301,11 +1300,6 @@ func modelViewerSymbolicStackSequence(stack []modelViewerSymbolicBranchFrame) in
 		return 0
 	}
 	return stack[len(stack)-1].seq
-}
-
-func modelViewerAliases(variables map[string]any) map[string]ModelViewerDNF {
-	aliases, _ := variables["__aliases"].(map[string]ModelViewerDNF)
-	return aliases
 }
 
 func modelViewerSymbolicDNFKey(dnf ModelViewerDNF) string {

@@ -1419,10 +1419,12 @@ func (s *Service) executeRun(ctx context.Context, sessionID string, run queuedRu
 				return
 			}
 			output, artifact := s.toolOutput(sessionID, run.id, call.ID, result.Output)
-			payload := map[string]any{"toolName": call.Name, "toolCallId": call.ID, "result": output,
-				"changedFiles": result.ChangedFiles, "artifact": artifact}
+			payload := ToolEndPayload{
+				ToolName: call.Name, ToolCallID: call.ID, Result: output,
+				ChangedFiles: &result.ChangedFiles, Artifact: &artifact,
+			}
 			if toolErr != nil {
-				payload["error"] = toolErr.Error()
+				payload.Error = new(toolErr.Error())
 			}
 			if len(result.Images) > 0 {
 				if images, imageErr := s.storeImages(sessionID, result.Images); imageErr != nil {
@@ -1431,7 +1433,7 @@ func (s *Service) executeRun(ctx context.Context, sessionID string, run queuedRu
 						Fields: map[string]any{"sessionId": sessionID, "runId": run.id, "tool": call.Name},
 					})
 				} else {
-					payload["images"] = images
+					payload.Images = images
 				}
 			}
 			if _, err := s.appendEvent(
@@ -1468,9 +1470,9 @@ func (s *Service) appendSkippedToolCalls(
 			return err
 		}
 		s.emit(sessionID, runID, 0, "tool-start", call)
-		payload := map[string]any{
-			"toolName": call.Name, "toolCallId": call.ID,
-			"result": map[string]any{"completed": false}, "error": skippedToolErrorMessage,
+		payload := ToolEndPayload{
+			ToolName: call.Name, ToolCallID: call.ID,
+			Result: json.RawMessage(`{"completed":false}`), Error: new(skippedToolErrorMessage),
 		}
 		if _, err := s.appendEvent(
 			ctx,

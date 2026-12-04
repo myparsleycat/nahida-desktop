@@ -178,9 +178,11 @@ drawindexed = 3, 0, 0
 elif $frame == 3
 drawindexed = 3, 3, 0
 endif`)
-	variables := modelViewerDirectConditionVariables(sections, collectModelViewerDefaultVariables(sections))
+	variables := buildModelViewerConditionVariables(sections, modelViewerConditionVariables{
+		defaults: collectModelViewerDefaultVariables(sections),
+	})
 
-	dnf := parseModelViewerConditionDNF("$frame < 3", nil, variables)
+	dnf := parseModelViewerConditionDNF("$frame < 3", nil, variables.domains)
 	if len(dnf) != 3 {
 		t.Fatalf("frame gate DNF = %#v", dnf)
 	}
@@ -190,7 +192,7 @@ endif`)
 			t.Fatalf("frame gate DNF[%d] = %#v", index, group)
 		}
 	}
-	if impossible := parseModelViewerConditionDNF("$frame > 3", nil, variables); len(impossible) != 0 {
+	if impossible := parseModelViewerConditionDNF("$frame > 3", nil, variables.domains); len(impossible) != 0 {
 		t.Fatalf("out-of-range frame gate = %#v", impossible)
 	}
 }

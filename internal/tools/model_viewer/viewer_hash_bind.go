@@ -54,7 +54,7 @@ func attachFamilyAndStemTextures(
 	meshes []modelViewerDirectMesh,
 	sections []modINISection,
 	resources []modelViewerResource,
-	variables map[string]any,
+	variables modelViewerConditionVariables,
 ) {
 	resourceMap := make(map[string]modelViewerResource)
 	for _, resource := range resources {
@@ -194,10 +194,10 @@ func releaseBorrowedSiblingTextures(meshes []modelViewerDirectMesh) {
 	}
 }
 
-func normalizeModelViewerTextureAssignments(mesh *modelViewerDirectMesh, variables map[string]any) {
+func normalizeModelViewerTextureAssignments(mesh *modelViewerDirectMesh, domains map[string][]any) {
 	normalize := func(assignments []modelViewerDirectTextureAssignment) {
 		for index := range assignments {
-			assignments[index].conditions = normalizeModelViewerDNFWithDomains(assignments[index].conditions, variables)
+			assignments[index].conditions = normalizeModelViewerDNFWithDomains(assignments[index].conditions, domains)
 		}
 	}
 	normalize(mesh.textureAssignments)
@@ -209,7 +209,7 @@ func normalizeModelViewerTextureAssignments(mesh *modelViewerDirectMesh, variabl
 func collectFamilyRoleSections(
 	sections []modINISection,
 	resources map[string]modelViewerResource,
-	variables map[string]any,
+	variables modelViewerConditionVariables,
 ) []familyRoleSection {
 	var output []familyRoleSection
 	roots := newModelViewerSymbolicRootScanner(sections, variables)
@@ -582,7 +582,7 @@ func bindHashImageTextures(
 	sections []modINISection,
 	resources []modelViewerResource,
 	modDir string,
-	variables map[string]any,
+	variables modelViewerConditionVariables,
 ) {
 	// Authored components join only when no mesh carries any texture of its own:
 	// the standalone hash replacements are then the mod's sole texture evidence.
@@ -666,7 +666,7 @@ func bindHashImageTextures(
 					score:     score,
 					tightness: len(slot.vars),
 					defaultActive: slices.ContainsFunc(slot.files, func(entry hashImageFile) bool {
-						return viewerEvalDNFSatisfied(entry.cond, variables)
+						return viewerEvalDNFSatisfied(entry.cond, variables.defaults)
 					}),
 				})
 			}
@@ -754,7 +754,7 @@ func bindHashImageTextures(
 func collectHashImageSlots(
 	sections []modINISection,
 	resources map[string]modelViewerResource,
-	variables map[string]any,
+	variables modelViewerConditionVariables,
 	modDir string,
 ) []hashImageSlot {
 	var slots []hashImageSlot

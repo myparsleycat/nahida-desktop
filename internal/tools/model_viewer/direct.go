@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/binary"
 	"fmt"
-	"maps"
 	"math"
 	"path/filepath"
 	"runtime"
@@ -154,19 +153,19 @@ func buildModelViewerDirectMeshesPrepared(
 	iniPath, modDir, assetPath string,
 	sections []modINISection,
 	resources, siblingTextures []modelViewerResource,
-	domains map[string]any,
+	domains map[string][]any,
 	cache *modelViewerBufferCache,
 	timing *modelViewerMeshBuildTiming,
 ) ([]modelViewerDirectMesh, []modelViewerTextureBinding, []modelViewerResource, []modelViewerShapeKey, []ModelViewerStateRule, error) {
-	variables := collectModelViewerDefaultVariables(sections)
-	// Domains go in as defaults: condition parsing extends them with the unit's
-	// own bindings instead of replacing them.
-	maps.Copy(variables, domains)
+	variables := modelViewerConditionVariables{
+		defaults: collectModelViewerDefaultVariables(sections),
+		domains:  domains,
+	}
 	// Few overrides reach the slot fallback, so the INI scans run only for them.
 	wwmiSlots := sync.OnceValue(func() bool {
 		return detectModelViewerLayout(sections, resources) == "wwmi" && !isModelViewerEFMI(sections)
 	})
-	textures := collectModelViewerTextureBindings(sections, variables, wwmiSlots)
+	textures := collectModelViewerTextureBindings(sections, variables.defaults, wwmiSlots)
 	scanned, bufferRules, scanErr := buildModelViewerDirectScannedMeshesPrepared(
 		iniPath,
 		modDir,
@@ -209,7 +208,7 @@ type modelViewerLegacyBuild struct {
 	sections  []modINISection
 	resources []modelViewerResource
 	siblings  []modelViewerResource
-	variables map[string]any
+	variables modelViewerConditionVariables
 	textures  []modelViewerTextureBinding
 	cache     *modelViewerBufferCache
 	timing    *modelViewerMeshBuildTiming
@@ -234,10 +233,10 @@ func buildModelViewerLegacyMeshes(build modelViewerLegacyBuild) ([]modelViewerDi
 	if err != nil {
 		return nil, err
 	}
-	conditionVariables := modelViewerDirectConditionVariables(sections, variables)
+	conditionVariables := buildModelViewerConditionVariables(sections, variables)
 	legacyScanStartedAt := time.Now()
 	resourceConditions := collectModelViewerDirectResourceConditions(sections, variables)
-	draws := collectModelViewerDrawBindings(sections, variables)
+	draws := collectModelViewerDrawBindings(sections, variables.defaults)
 	ibs := collectModelViewerIBResources(resources, groups, sections, textures, draws)
 	if timing != nil {
 		timing.LegacyScanMs += time.Since(legacyScanStartedAt).Milliseconds()
@@ -549,13 +548,13 @@ func buildModelViewerLegacyMeshes(build modelViewerLegacyBuild) ([]modelViewerDi
 	for meshIndex := range output {
 		output[meshIndex].conditions = normalizeModelViewerDNFWithDomains(
 			output[meshIndex].conditions,
-			conditionVariables,
+			conditionVariables.domains,
 		)
-		normalizeModelViewerTextureAssignments(&output[meshIndex], conditionVariables)
+		normalizeModelViewerTextureAssignments(&output[meshIndex], conditionVariables.domains)
 		for assignmentIndex := range output[meshIndex].positionAssignments {
 			output[meshIndex].positionAssignments[assignmentIndex].conditions = normalizeModelViewerDNFWithDomains(
 				output[meshIndex].positionAssignments[assignmentIndex].conditions,
-				conditionVariables,
+				conditionVariables.domains,
 			)
 		}
 	}

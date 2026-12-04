@@ -84,7 +84,7 @@ func (c *modelViewerSymbolicScanContext) numericExpressionValues(
 			unknown = modelViewerDNFOr(unknown, derived.unknown)
 		} else if assigned, exists := c.assigned[name]; exists {
 			values = []modelViewerSymbolicNumericValue{{value: assigned.value, conditions: modelViewerDNFTrue()}}
-		} else if domain, exists := c.variables["__domain:"+name].([]any); exists {
+		} else if domain, exists := c.variables.domains[name]; exists {
 			for _, item := range domain {
 				number, numberErr := modelViewerNumber(item)
 				if numberErr != nil {

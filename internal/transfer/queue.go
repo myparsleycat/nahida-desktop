@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+
+	"nahida.live/desktop/internal/platform"
 )
 
 func (t *Transfer) Cancel(pid string) error {
@@ -270,7 +272,7 @@ func (t *Transfer) notifyStarted(ctx context.Context, name string) {
 		t.eventEmit("fn:navi", "/transfer")
 		return
 	}
-	t.eventEmit("fn:toast", "전송이 시작되었습니다", map[string]any{"description": name})
+	t.eventEmit("fn:toast", platform.Toast{Title: "전송이 시작되었습니다", Body: name})
 }
 
 func (t *Transfer) movesToTransferPage(ctx context.Context) bool {

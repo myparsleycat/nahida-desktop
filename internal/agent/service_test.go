@@ -589,6 +589,40 @@ func TestAppendSkippedToolCallsPersistsPairedResults(t *testing.T) {
 	}
 }
 
+func TestToolEndPayloadPreservesStoredJSON(t *testing.T) {
+	t.Parallel()
+	for _, test := range []struct {
+		name    string
+		payload ToolEndPayload
+		want    string
+	}{
+		{
+			name: "executed without changed files",
+			payload: ToolEndPayload{
+				ToolName: "read_file", ToolCallID: "tool", Result: json.RawMessage(`{"ok":true}`),
+				ChangedFiles: new([]string(nil)), Artifact: new(""),
+			},
+			want: `{"artifact":"","changedFiles":null,"result":{"ok":true},"toolCallId":"tool","toolName":"read_file"}`,
+		},
+		{
+			name: "skipped",
+			payload: ToolEndPayload{
+				ToolName: "read_file", ToolCallID: "tool", Result: json.RawMessage(`{"completed":false}`),
+				Error: new("skipped"),
+			},
+			want: `{"error":"skipped","result":{"completed":false},"toolCallId":"tool","toolName":"read_file"}`,
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := json.Marshal(test.payload)
+			if err != nil || string(got) != test.want {
+				t.Fatalf("tool result JSON = %s, %v; want %s", got, err, test.want)
+			}
+		})
+	}
+}
+
 func TestAppendEventPreservesSessionTitle(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()

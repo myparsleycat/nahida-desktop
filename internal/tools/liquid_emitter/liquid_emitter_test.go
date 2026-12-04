@@ -1341,6 +1341,48 @@ func (failingEnable) Enable(context.Context, string) (string, error) {
 	return "", errors.New("folder in use")
 }
 
+type failingDisable struct {
+	renamingMods
+	err error
+}
+
+func (m failingDisable) Disable(context.Context, string) (string, error) {
+	return "", m.err
+}
+
+func TestServiceNewModRollsBackWhenOriginalCannotBeDisabled(t *testing.T) {
+	f := newServiceFixture(t)
+	failing := errors.New("folder in use")
+	f.service.mod = failingDisable{err: failing}
+	input := f.applyInput(0)
+	input.Mode = ApplyNewMod
+
+	if _, err := f.service.Apply(t.Context(), input); !errors.Is(err, failing) {
+		t.Fatalf("apply error = %v, want %v", err, failing)
+	}
+	if _, err := os.Stat(f.modRoot + generatedSuffix); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("copy left behind (err=%v)", err)
+	}
+	if original, err := os.ReadFile(f.iniPath); err != nil || string(original) != characterINI {
+		t.Fatalf("original changed (err=%v)", err)
+	}
+
+	layout := runtimeLayout{root: runtimeRootFor(f.modsRoot)}
+	index, err := readIndex(layout, f.modsRoot)
+	if err != nil || len(index.Owners) != 0 {
+		t.Fatalf("profile slots left behind: %v (err=%v)", index.Owners, err)
+	}
+	files, err := os.ReadDir(filepath.Dir(layout.indexPath()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range files {
+		if file.Name() != profileIndexFile {
+			t.Errorf("profile file %q left behind", file.Name())
+		}
+	}
+}
+
 func TestServiceNewModLeavesOriginalAndRestores(t *testing.T) {
 	f := newServiceFixture(t)
 	f.service.mod = compressingMods{}

@@ -230,14 +230,9 @@ func NewShell(deps Deps, font string) *Shell {
 		s.setSession(session, session != nil)
 	})
 	on("fn:toast", func(data []any) {
-		title, _ := first(data).(string)
-		body := ""
-		if len(data) > 1 {
-			if args, ok := data[1].(map[string]any); ok {
-				body, _ = args["description"].(string)
-			}
+		if toast, ok := first(data).(platform.Toast); ok {
+			s.toasts.Show(kit.ToastInfo, toast.Title, toast.Body)
 		}
-		s.toasts.Show(kit.ToastInfo, title, body)
 	})
 	on("fn:navi", func(data []any) {
 		path, _ := first(data).(string)

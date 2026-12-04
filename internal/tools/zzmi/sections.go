@@ -245,27 +245,29 @@ func (b *hashBlock) addSection(cmd Command) executionResult {
 		} else if old := b.renameAnchor(hash, title, body); old != "" {
 			return executionResult{
 				touched:       true,
-				queueCommands: []Command{logCommand("+ Renaming Section " + old + " -> " + title)},
+				queueCommands: []queuedCommand{logCommand("+ Renaming Section " + old + " -> " + title)},
 			}
 		}
-		return executionResult{queueCommands: []Command{logCommand(note + " - " + hash + " - [..." + title + "]")}}
+		return executionResult{
+			queueCommands: []queuedCommand{logCommand(note + " - " + hash + " - [..." + title + "]")},
+		}
 	}
-	capture := map[string]any{"capture_position": "🌲"}
+	capture := sectionEditOptions{capturePosition: "🌲"}
 	note := "+ Adding Section"
 	if multiply {
-		capture["capture_content"] = "🍰"
+		capture.captureContent = "🍰"
 		body = "🍰\n"
 		note = "+ Multiplying Section"
 	}
 	hash := hashes[0]
-	return executionResult{queueHashes: []string{hash}, queueCommands: []Command{
+	return executionResult{queueHashes: []string{hash}, queueCommands: []queuedCommand{
 		logCommand(note + " - " + hash + " - [..." + title + "]"),
-		{Op: "capture_section", Kwargs: capture},
+		{operation: captureSection, section: capture},
 		{
-			Op: "create_new_section",
-			Kwargs: map[string]any{
-				"saved_position":  "🌲",
-				"section_content": "\n[TextureOverride" + title + "]\nhash = " + hash + "\n" + body,
+			operation: createSection,
+			section: sectionEditOptions{
+				savedPosition:  "🌲",
+				sectionContent: "\n[TextureOverride" + title + "]\nhash = " + hash + "\n" + body,
 			},
 		},
 	}}
@@ -320,25 +322,33 @@ func (b *hashBlock) capture(key, value string) {
 	b.data[key] = value
 }
 
-func (b *hashBlock) editSections(cmd Command) (executionResult, error) {
+type sectionEditOptions struct {
+	capturePosition       string
+	captureContent        string
+	captureIndexedContent string
+	savedPosition         string
+	sectionContent        string
+	transfer              bool
+}
+
+func (b *hashBlock) runQueuedCommand(command queuedCommand) (executionResult, error) {
 	var result executionResult
-	param := func(name string) string { v, _ := cmd.Kwargs[name].(string); return v }
-	switch cmd.Op {
-	case "capture_section", "remove_section":
+	options := command.section
+	switch command.operation {
+	case logMessage:
+		if b.log != nil {
+			b.log(command.message)
+		}
+	case captureSection:
 		m, ok := firstSection(b.content, b.active, true)
 		if !ok {
 			return result, errors.New("active hash section is missing")
 		}
 		critical, _ := criticalContent(b.content[m.start:m.end])
-		b.capture(param("capture_content"), critical)
+		b.capture(options.captureContent, critical)
 		pos := utf8.RuneCountInString(b.content[:m.end]) + 1
-		if cmd.Op == "remove_section" {
-			pos = utf8.RuneCountInString(b.content[:m.start])
-			b.content = b.content[:m.start] + b.content[m.end:]
-			result.touched = true
-		}
-		b.capture(param("capture_position"), strconv.Itoa(pos))
-	case "remove_indexed_sections":
+		b.capture(options.capturePosition, strconv.Itoa(pos))
+	case removeIndexedSections:
 		sections := hashSections(b.content, b.active)
 		var out strings.Builder
 		pos, previous := len(b.content), 0
@@ -347,10 +357,10 @@ func (b *hashBlock) editSections(cmd Command) (executionResult, error) {
 				pos = m.start
 			}
 			body := b.content[m.start:m.end]
-			key := param("capture_content")
+			key := options.captureContent
 			critical, index := criticalContent(body)
 			if indexAssignment.MatchString(body) {
-				key = param("capture_indexed_content")
+				key = options.captureIndexedContent
 				if key != "" {
 					key = key + index + key
 				}
@@ -359,12 +369,12 @@ func (b *hashBlock) editSections(cmd Command) (executionResult, error) {
 			out.WriteString(b.content[previous:m.start])
 			previous = m.spanEnd
 		}
-		b.capture(param("capture_position"), strconv.Itoa(utf8.RuneCountInString(b.content[:pos])))
+		b.capture(options.capturePosition, strconv.Itoa(utf8.RuneCountInString(b.content[:pos])))
 		out.WriteString(b.content[previous:])
 		b.content = out.String()
 		result.touched = len(sections) > 0
-	case "create_new_section":
-		body := param("section_content")
+	case createSection:
+		body := options.sectionContent
 		for _, key := range b.keys {
 			if !strings.HasPrefix(key, "_") {
 				body = strings.ReplaceAll(body, key, b.data[key])
@@ -372,17 +382,17 @@ func (b *hashBlock) editSections(cmd Command) (executionResult, error) {
 		}
 		if strings.ContainsAny(body, "🍰🌲🤍") {
 			// The indexed sections are already removed at this point; upstream saves the file without them.
-			if fatal, _ := cmd.Kwargs["transfer"].(bool); fatal {
+			if options.transfer {
 				return result, errors.New("indexed section substitution failed")
 			}
 			result.failed = true
 			return result, nil
 		}
 		pos := -1
-		if saved, ok := b.data[param("saved_position")]; ok {
+		if saved, ok := b.data[options.savedPosition]; ok {
 			pos, _ = strconv.Atoi(saved)
 		}
-		b.capture(param("capture_position"), strconv.Itoa(pos+utf8.RuneCountInString(body)))
+		b.capture(options.capturePosition, strconv.Itoa(pos+utf8.RuneCountInString(body)))
 		if pos < 0 {
 			pos = max(0, utf8.RuneCountInString(b.content)+pos)
 		}
@@ -394,17 +404,6 @@ func (b *hashBlock) editSections(cmd Command) (executionResult, error) {
 		}
 		b.content = b.content[:offset] + body + b.content[offset:]
 		result.touched = true
-	case "comment_sections", "comment_commandlists":
-		key := b.active
-		byHash := cmd.Op == "comment_sections"
-		if !byHash {
-			key, _ = stringArg(cmd.Args, 0)
-		}
-		sections := matchSections(b.content, key, byHash, false)
-		for _, m := range slices.Backward(sections) {
-			b.content = b.content[:m.start] + commentBlock(b.content[m.start:m.end]) + b.content[m.end:]
-		}
-		result.touched = len(sections) > 0
 	}
 	return result, nil
 }
@@ -440,14 +439,14 @@ func (b *hashBlock) addIBChecks() executionResult {
 		out.WriteString(span)
 	}
 	if !needed {
-		return executionResult{queueCommands: []Command{logCommand("/ Skipping CommandList Addition")}}
+		return executionResult{queueCommands: []queuedCommand{logCommand("/ Skipping CommandList Addition")}}
 	}
-	return executionResult{queueCommands: []Command{
+	return executionResult{queueCommands: []queuedCommand{
 		logCommand("+ Adding run = " + inject + " to indexed mesh"),
-		{Op: "remove_indexed_sections", Kwargs: map[string]any{"capture_position": "🌲"}},
+		{operation: removeIndexedSections, section: sectionEditOptions{capturePosition: "🌲"}},
 		{
-			Op:     "create_new_section",
-			Kwargs: map[string]any{"saved_position": "🌲", "section_content": out.String(), "transfer": true},
+			operation: createSection,
+			section:   sectionEditOptions{savedPosition: "🌲", sectionContent: out.String(), transfer: true},
 		},
 	}}
 }

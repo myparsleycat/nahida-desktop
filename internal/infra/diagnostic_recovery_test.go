@@ -12,6 +12,26 @@ import (
 	"time"
 )
 
+func TestDiagnosticThrottleSeparatesSubjects(t *testing.T) {
+	var output bytes.Buffer
+	now := time.Unix(1000, 0)
+	log := NewLogWithOptions(LogOptions{Writer: &output, DisableFile: true, Now: func() time.Time { return now }})
+	var throttle DiagnosticThrottle
+	diagnostic := Diagnostic{
+		Operation: "watch", Stage: "read", ThrottleSubject: "first",
+		Fields: map[string]any{"path": "shared"},
+	}
+	failure := errors.New("denied")
+	throttle.Report(log, failure, "Test", diagnostic)
+	throttle.Report(log, failure, "Test", diagnostic)
+	diagnostic.ThrottleSubject = "second"
+	throttle.Report(log, failure, "Test", diagnostic)
+	throttle.Report(log, failure, "Test", diagnostic)
+	if got := strings.Count(output.String(), "[Test]"); got != 2 {
+		t.Fatalf("logged %d failures, want one per subject: %s", got, &output)
+	}
+}
+
 func TestDiagnosticThrottleAndBatch(t *testing.T) {
 	var output bytes.Buffer
 	now := time.Unix(1000, 0)

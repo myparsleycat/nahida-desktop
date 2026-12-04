@@ -207,7 +207,7 @@ func TestModelViewerPositionOverridesPruneMutuallyExclusiveMeshes(t *testing.T) 
 		sections,
 		collectModelViewerResources(sections),
 		dir,
-		variables,
+		modelViewerConditionVariables{defaults: variables},
 		newModelViewerBufferCache(context.Background()),
 	); err != nil {
 		t.Fatal(err)
@@ -413,7 +413,10 @@ stride = 40
 [ResourcePosB]
 filename = pos.buf
 stride = 40`)
-	variables := map[string]any{"frame": float64(0), "__domain:frame": []any{float64(0), float64(1)}}
+	variables := modelViewerConditionVariables{
+		defaults: map[string]any{"frame": float64(0)},
+		domains:  map[string][]any{"frame": {float64(0), float64(1)}},
+	}
 	positions := make([]float32, 9)
 	meshes := []modelViewerDirectMesh{{
 		component:    "Body",
@@ -470,7 +473,10 @@ stride = 40
 [ResourcePlain]
 filename = ab/pos.buf
 stride = 40`)
-	variables := map[string]any{"frame": float64(0), "__domain:frame": []any{float64(0), float64(1)}}
+	variables := modelViewerConditionVariables{
+		defaults: map[string]any{"frame": float64(0)},
+		domains:  map[string][]any{"frame": {float64(0), float64(1)}},
+	}
 	meshes := []modelViewerDirectMesh{{
 		component:    "CharacterBody",
 		positionFile: "base.buf",
@@ -582,7 +588,9 @@ func TestModelViewerMemoryReleaseWaitsForIdleViewer(t *testing.T) {
 }
 
 func TestModelViewerDirectConditionDomainExpansion(t *testing.T) {
-	variables := map[string]any{"top": float64(0), "__domain:top": []any{float64(0), float64(1), float64(2)}}
+	variables := modelViewerConditionVariables{
+		domains: map[string][]any{"top": {float64(0), float64(1), float64(2)}},
+	}
 	dnf := modelViewerConditionsToDNF([]modelViewerConditionClause{{Expression: "$top < 2", Expected: true}}, variables)
 	if len(dnf) != 2 || dnf[0][0].Value != "0" || dnf[1][0].Value != "1" {
 		t.Fatalf("dnf = %#v", dnf)
