@@ -1254,7 +1254,11 @@ func (v *ModelViewer) content(cx *fairy.Cx, t kit.Theme, header *fairy.El) *fair
 			now := time.Now()
 			v.stopPreview()
 			v.advanceCamera(now)
-			v.motion.zoom(v.camera, float64(e.DY))
+			notches := float64(e.DY)
+			if e.Mods&keyboard.ModShift != 0 {
+				notches *= fineZoomScale
+			}
+			v.motion.zoom(v.camera, notches)
 			v.runCamera(now)
 			return true
 		}).

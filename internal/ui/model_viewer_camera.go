@@ -211,6 +211,8 @@ const (
 	// zoomPerNotch is the exponent a wheel notch scales the distance by: 100 pixels at 0.0015 a pixel, times
 	// the zoom speed of 1.5.
 	zoomPerNotch = 100 * 0.0015 * 1.5
+	// fineZoomScale scales wheel notches while Shift is held.
+	fineZoomScale = 1.0 / 5
 	// orbitPolePitch keeps the camera just short of the poles, where its up direction is undefined.
 	orbitPolePitch   = math.Pi/2 - 0.001
 	cameraResumeGap  = 250 * time.Millisecond
