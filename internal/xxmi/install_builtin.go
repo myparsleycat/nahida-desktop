@@ -81,12 +81,16 @@ func (x *XXMI) installBuiltinImporterPackage(
 		return fmt.Errorf("importer %s asset %s not found", spec.key, assetName)
 	}
 	var signature, bundleURL string
-	if spec.attestation != nil {
+	digested := false
+	switch {
+	case spec.attestation != nil:
 		bundleURL = releaseAssetURL(*release, fmt.Sprintf(spec.attestation.bundleFormat, version))
-	} else {
+	case spec.digestTrusted:
+		digested = releaseAssetDigested(*release, assetName)
+	default:
 		signature = releaseSignature(release.Body)
 	}
-	if signature == "" && bundleURL == "" && !input.AllowUnsigned {
+	if signature == "" && bundleURL == "" && !digested && !input.AllowUnsigned {
 		return errors.New("XXMI_UNSIGNED_RELEASE")
 	}
 	setStage("download")

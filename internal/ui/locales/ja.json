@@ -3353,7 +3353,9 @@
           "packageSourceMismatch": "インストール済みのパッケージは別の提供元のものです。下の一覧からインストールするバージョンを選択してください。",
           "packageSources": {
             "spectrumqt": "SpectrumQT",
-            "myparsleycat": "myparsleycat"
+            "myparsleycat": "myparsleycat",
+            "leotorrez": "leotorrez",
+            "satan1c": "Satan1c"
           },
           "packageInstalled": "インストール済み",
           "installedVerification": "{{version}} インストール時の検証: {{method}}",

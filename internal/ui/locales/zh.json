@@ -3353,7 +3353,9 @@
           "packageSourceMismatch": "已安装的软件包来自其他提供者。请从下方列表中选择要安装的版本。",
           "packageSources": {
             "spectrumqt": "SpectrumQT",
-            "myparsleycat": "myparsleycat"
+            "myparsleycat": "myparsleycat",
+            "leotorrez": "leotorrez",
+            "satan1c": "Satan1c"
           },
           "packageInstalled": "已安装",
           "installedVerification": "安装 {{version}} 时的验证方式：{{method}}",

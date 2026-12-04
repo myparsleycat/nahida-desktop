@@ -24,6 +24,9 @@ type importerPackageSource struct {
 	publicKey      string
 	// attestation verifies releases by their build provenance instead of a signature by publicKey.
 	attestation *packageAttestation
+	// digestTrusted is whether the GitHub release asset digest verifies the source's releases, which carry no
+	// signature or provenance.
+	digestTrusted bool
 	// beyondD3D11 is whether the package applies mods to a game rendering with DirectX 12 or Vulkan.
 	beyondD3D11 bool
 }
@@ -107,6 +110,11 @@ var importerPackages = map[string]importerPackageSpec{
 			assetFormat: "ZZMI-PACKAGE-v%s.zip", versionFile: filepath.Join("Core", "ZZMI", "main.ini"),
 			versionPattern: importerVersionPattern, publicKey: zzmiPublicKey,
 		},
+		alternatives: []importerPackageSource{{
+			id: "satan1c", repo: github.Repo{Owner: "Satan1c", Name: "ZZMI-Package"},
+			assetFormat: "ZZMI-Package-%s.zip", versionFile: filepath.Join("Core", "ZZMI", "main.ini"),
+			versionPattern: importerVersionPattern, digestTrusted: true,
+		}},
 		gameExeNames: []string{"ZenlessZoneZero.exe", "ZenlessZoneZeroBeta.exe"},
 	},
 	"HIMI": {

@@ -27,13 +27,22 @@ type ReleaseInfo struct {
 	Signed      bool   `json:"signed"`
 	// Attested reports a release that publishes a build provenance bundle, which the install verifies in place of
 	// a signature.
-	Attested bool   `json:"attested"`
+	Attested bool `json:"attested"`
+	// Digested reports a release of a source whose GitHub asset digest verifies it, and whose package asset has one.
+	Digested bool   `json:"digested"`
 	Notes    string `json:"notes"`
 }
 
 // Verifiable reports whether the release installs without the user accepting an unverified package.
 func (r ReleaseInfo) Verifiable() bool {
-	return r.Signed || r.Attested
+	return r.Signed || r.Attested || r.Digested
+}
+
+// releaseAssetDigested reports whether GitHub publishes a SHA-256 digest for the release asset named name.
+func releaseAssetDigested(release github.Release, name string) bool {
+	return slices.ContainsFunc(release.Assets, func(asset github.Asset) bool {
+		return asset.Name == name && strings.HasPrefix(asset.Digest, "sha256:")
+	})
 }
 
 func releaseSignature(body string) string {
@@ -143,9 +152,13 @@ func (x *XXMI) listReleases(ctx context.Context, pkg string, refresh bool) ([]Re
 			continue
 		}
 		info := releaseInfo(release)
-		if importer != nil && importer.attestation != nil {
+		switch {
+		case importer != nil && importer.attestation != nil:
 			info.Signed = false
 			info.Attested = releaseAssetURL(release, fmt.Sprintf(importer.attestation.bundleFormat, info.Version)) != ""
+		case importer != nil && importer.digestTrusted:
+			info.Signed = false
+			info.Digested = releaseAssetDigested(release, fmt.Sprintf(importer.assetFormat, info.Version))
 		}
 		if info.Version != "" {
 			out = append(out, info)

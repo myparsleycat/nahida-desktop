@@ -1684,6 +1684,8 @@ func (s *Shell) importerDialogs(cx *fairy.Cx) {
 				facts.Child(fairy.Text(T(prefix + "signed")).LineHeight(16))
 			case release.Attested:
 				facts.Child(fairy.Text(T(prefix + "verificationProvenance")).LineHeight(16))
+			case release.Digested:
+				facts.Child(fairy.Text(T(prefix + "verificationDigest")).LineHeight(16))
 			default:
 				facts.Child(kit.Badge(T(prefix+"unsigned"), kit.Destructive))
 			}

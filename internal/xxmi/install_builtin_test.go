@@ -373,6 +373,97 @@ func TestInstallBuiltinImporterVerifiesProvenance(t *testing.T) {
 	}
 }
 
+func TestInstallBuiltinImporterVerifiesTrustedDigest(t *testing.T) {
+	ctx := context.Background()
+	client, err := db.New(filepath.Join(t.TempDir(), "data.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = client.Close() }()
+	if err := client.Reconcile(ctx); err != nil {
+		t.Fatal(err)
+	}
+	const releaseURL = "https://github.com/Satan1c/ZZMI-Package/releases/download/"
+	files := map[string][]byte{}
+	var releases []string
+	for _, version := range []string{"1.6.1", "1.6.2", "1.6.3"} {
+		asset := "ZZMI-Package-" + version + ".zip"
+		// The source's packages wrap the importer folder in a ZZMI folder.
+		zip := writeXXMITestZip(t, map[string]string{
+			"ZZMI/Core/ZZMI/main.ini": "global $version = 1." + version[2:3] + version[4:] + "\n",
+			"ZZMI/d3dx.ini":           "package ini",
+		})
+		// A release without a digest is refused before its package is downloaded, so it serves none.
+		digest := ""
+		switch version {
+		case "1.6.2":
+			sum := sha256.Sum256([]byte("other build"))
+			digest = "sha256:" + hex.EncodeToString(sum[:])
+			files[releaseURL+"v"+version+"/"+asset] = zip
+		case "1.6.3":
+			sum := sha256.Sum256(zip)
+			digest = "sha256:" + hex.EncodeToString(sum[:])
+			files[releaseURL+"v"+version+"/"+asset] = zip
+		}
+		// A signature copied into the notes must not stand in for the digest.
+		releases = append(releases, fmt.Sprintf(
+			`{"tag_name":"v%s","body":"## Signature\n- AAAA","assets":[{"name":%q,"browser_download_url":%q,"digest":%q}]}`,
+			version,
+			asset,
+			releaseURL+"v"+version+"/"+asset,
+			digest,
+		))
+	}
+	httpClient := &http.Client{Transport: roundTripFunc(func(request *http.Request) (*http.Response, error) {
+		body, ok := files[request.URL.String()]
+		if request.URL.String() == "https://api.github.com/repos/Satan1c/ZZMI-Package/releases?per_page=100&page=1" {
+			body, ok = []byte("["+strings.Join(releases, ",")+"]"), true
+		}
+		if !ok {
+			t.Fatalf("unexpected request %s", request.URL)
+		}
+		return &http.Response{StatusCode: http.StatusOK, Status: "200 OK", Header: make(http.Header),
+			Body: io.NopCloser(bytes.NewReader(body)), Request: request}, nil
+	})}
+	infraClient := infra.NewClientWithOptions(infra.ClientOptions{HTTPClient: httpClient, Status: infra.BackendOnline})
+	download := infra.NewDownload()
+	download.UseClient(infraClient)
+	service := NewWithOptions(Options{HTTP: infraClient, Download: download, Archive: infra.NewArchive()})
+	useTestAppData(t, service)
+	service.UseClient(client)
+	useBuiltinLauncher(t, service)
+	cfg, err := service.GetImporterConfig(ctx, "ZZMI")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.ImporterFolder = filepath.Join(t.TempDir(), "ZZMI")
+	cfg.PackageSource = "satan1c"
+	if err := service.SaveImporterConfig(ctx, "ZZMI", cfg); err != nil {
+		t.Fatal(err)
+	}
+
+	err = service.InstallImporterPackage(ctx, InstallImporterPackageInput{Importer: "ZZMI", Version: "1.6.1"})
+	if err == nil || !strings.Contains(err.Error(), "XXMI_UNSIGNED_RELEASE") {
+		t.Fatalf("release without a digest installed without confirmation: %v", err)
+	}
+	err = service.InstallImporterPackage(ctx, InstallImporterPackageInput{Importer: "ZZMI", Version: "1.6.2"})
+	if err == nil || !strings.Contains(err.Error(), "digest mismatch") {
+		t.Fatalf("release whose digest names another build: %v", err)
+	}
+	if record, err := service.GetImporterPackageVerification(ctx, "ZZMI"); err != nil || record != nil {
+		t.Fatalf("rejected release recorded %+v, err = %v", record, err)
+	}
+	err = service.InstallImporterPackage(ctx, InstallImporterPackageInput{Importer: "ZZMI", Version: "1.6.3"})
+	if err != nil {
+		t.Fatalf("release with a matching digest: %v", err)
+	}
+	record, err := service.GetImporterPackageVerification(ctx, "ZZMI")
+	if err != nil || record == nil ||
+		*record != (PackageVerification{Version: "1.6.3", Method: "digest", Source: "satan1c"}) {
+		t.Fatalf("verification record = %+v, err = %v", record, err)
+	}
+}
+
 func TestInstallBuiltinImporterKeepsLinkedUserData(t *testing.T) {
 	ctx := context.Background()
 	client, err := db.New(filepath.Join(t.TempDir(), "data.db"))
