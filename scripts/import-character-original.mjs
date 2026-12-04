@@ -8,7 +8,8 @@
 //                                    Waves) images
 //   <game>/<key>/toon.glb            (skowt) the material textures that model.glb does not embed
 //   <game>/<key>/textures/<hash>     (Warfarin) the external image buffers model.glb references
-//   <game>/<key>/meta.json           source names
+//   <game>/<key>/meta.json           source names and the meshes the source hides, such as the other form of a
+//                                    character whose forms share one model; those meshes are left out
 //
 // Each character becomes <game>/<id>.<sha12>.glb.gz: the skeleton, the skins, every skinned primitive with indices and
 // all of its attributes (joints and weights folded to the four strongest influences), and one material per source
@@ -147,10 +148,10 @@ async function skowtTexture(images, name, store) {
   return ref;
 }
 
-async function convertMaterials(game, model, images, store) {
+async function convertMaterials(game, model, indices, images, store) {
   const json = model.json;
   const materials = [];
-  for (const material of json.materials ?? []) {
+  for (const material of indices.map((index) => json.materials[index])) {
     const textures = {};
     if (game === 'efmi' || game === 'wwmi') {
       for (const [slot, index] of Object.entries(material.extras?.textures ?? {})) {
@@ -237,7 +238,7 @@ function writeSkinning(model, writer, attributes, count) {
   };
 }
 
-function convertMeshes(game, model, writer, stats) {
+function convertMeshes(game, model, writer, stats, hidden) {
   const json = model.json;
   const meshes = [];
   const map = new Map();
@@ -250,7 +251,7 @@ function convertMeshes(game, model, writer, stats) {
     return written.get(key);
   };
   for (const node of json.nodes) {
-    if (node.mesh == null || node.skin == null || map.has(node.mesh)) {
+    if (node.mesh == null || node.skin == null || map.has(node.mesh) || hidden.has(json.meshes[node.mesh].name)) {
       continue;
     }
     const mesh = json.meshes[node.mesh];
@@ -376,7 +377,7 @@ async function convertCharacter(game, id, files, store) {
     }
     return out;
   });
-  const { meshes, map } = convertMeshes(game, model, writer, stats);
+  const { meshes, map } = convertMeshes(game, model, writer, stats, new Set(meta.hidden ?? []));
   model.json.nodes.forEach((node, index) => {
     if (node.mesh != null && map.has(node.mesh)) {
       nodes[index].mesh = map.get(node.mesh);
@@ -393,7 +394,16 @@ async function convertCharacter(game, id, files, store) {
     }
     return out;
   });
-  const materials = await convertMaterials(game, model, images, store);
+  // Only the kept meshes' materials are written, so the textures of a hidden mesh are neither stored nor downloaded.
+  const used = [...new Set(meshes.flatMap((mesh) => mesh.primitives.map((primitive) => primitive.material)))]
+    .filter((index) => index != null)
+    .sort((a, b) => a - b);
+  for (const primitive of meshes.flatMap((mesh) => mesh.primitives)) {
+    if (primitive.material != null) {
+      primitive.material = used.indexOf(primitive.material);
+    }
+  }
+  const materials = await convertMaterials(game, model, used, images, store);
 
   const json = {
     asset: { version: '2.0', generator: 'nahida-desktop import-character-original' },

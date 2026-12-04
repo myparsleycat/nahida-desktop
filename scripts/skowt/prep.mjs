@@ -72,6 +72,7 @@ for (const target of targets) {
     }),
     materials: (model.materials ?? []).map((m) => (typeof m === 'string' ? m : m.name)),
     roles: model.viewer?.roles ?? null,
+    hidden: model.visibility?.hidden ?? [],
   };
   if (!target.meta.materials.length || !target.meta.roles) {
     // metadata.model strips materials; take them from the decoded model during capture instead.

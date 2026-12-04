@@ -9,13 +9,14 @@
 //   <game>/<key>/anim.glb   (skowt) every clip as one animation
 //   <game>/<key>/animMore.glb  (skowt, Zenless Zone Zero) the clips the metadata marks `file: 2`
 //   <game>/<key>/clips/<name>.glb  (Warfarin, Wuthering Waves) one animation per clip
-//   <game>/<key>/meta.json  source names and clip metadata
+//   <game>/<key>/meta.json  source names, clip metadata and the meshes the source hides
 //
 // Each output file is a gzip-compressed GLB with the skeleton, the skins, the reference meshes (POSITION float32,
 // JOINTS_0 u8/u16, WEIGHTS_0 normalized u8) and the clips resampled to 60 fps, the sources' key rate (rotations as
 // normalized int16, translations and scales as float32, shape key weights as normalized int16 on the mesh's node,
 // whose extras name the mesh and its keys). A channel that never leaves the joint's rest value, or holds every
-// shape key at zero, is dropped. The sample rate and the clip metadata are in the root extras.
+// shape key at zero, is dropped. Meshes the source hides, such as the other form of a character whose forms share one
+// model, are left out with their shape key channels. The sample rate and the clip metadata are in the root extras.
 //
 // Usage: node scripts/import-character-motion.mjs <raw-dir> <out-dir> [index.json]
 //
@@ -124,7 +125,7 @@ function restValue(node, path) {
   return node.translation ?? [0, 0, 0];
 }
 
-function convertAnimation(source, animation, nodeIndex, nodes, writer, stats) {
+function convertAnimation(source, animation, nodeIndex, nodes, writer, stats, hidden) {
   const channels = [];
   let duration = 0;
   for (const channel of animation.channels) {
@@ -147,7 +148,7 @@ function convertAnimation(source, animation, nodeIndex, nodes, writer, stats) {
     const sampler = animation.samplers[channel.sampler];
     const path = channel.target.path;
     if (path === 'weights') {
-      const kept = convertWeights(source, channel, sampler, times, target, nodes, writer, stats);
+      const kept = convertWeights(source, channel, sampler, times, target, nodes, writer, stats, hidden);
       if (kept) {
         let input;
         if (kept.constant) {
@@ -207,11 +208,11 @@ function convertAnimation(source, animation, nodeIndex, nodes, writer, stats) {
 
 // convertWeights resamples a shape key channel to times as normalized int16 weights, and names the keys on the
 // output node. It returns null for a channel that holds every key at zero.
-function convertWeights(source, channel, sampler, times, target, nodes, writer, stats) {
+function convertWeights(source, channel, sampler, times, target, nodes, writer, stats, hidden) {
   const sourceNode = source.json.nodes[channel.target.node];
   const names = sourceNode.extras?.targetNames;
   const mesh = sourceNode.extras?.mesh;
-  if (!Array.isArray(names) || names.length === 0 || !mesh) {
+  if (!Array.isArray(names) || names.length === 0 || !mesh || hidden.has(mesh)) {
     stats.droppedChannels++;
     return null;
   }
@@ -245,11 +246,11 @@ function convertWeights(source, channel, sampler, times, target, nodes, writer, 
   };
 }
 
-function convertMeshes(model, writer) {
+function convertMeshes(model, writer, hidden) {
   const meshes = [];
   const map = new Map();
   for (const node of model.json.nodes) {
-    if (node.mesh == null || map.has(node.mesh)) {
+    if (node.mesh == null || map.has(node.mesh) || hidden.has(model.json.meshes[node.mesh].name)) {
       continue;
     }
     const mesh = model.json.meshes[node.mesh];
@@ -333,7 +334,8 @@ function convertCharacter(game, id, files) {
     }
   });
 
-  const { meshes, map } = convertMeshes(model, writer);
+  const hidden = new Set(meta.hidden ?? []);
+  const { meshes, map } = convertMeshes(model, writer, hidden);
   model.json.nodes.forEach((node, index) => {
     if (node.mesh != null && map.has(node.mesh)) {
       nodes[index].mesh = map.get(node.mesh);
@@ -358,7 +360,7 @@ function convertCharacter(game, id, files) {
     for (const clip of meta.clips) {
       const source = parseGLB(files.get(`clips/${clip.name}.glb`));
       const [group, label] = EFMI_CLIPS[clip.name] ?? [clip.group ?? 'extras', clip.label ?? clip.name];
-      const { animation, duration } = convertAnimation(source, source.json.animations[0], nodeIndex, nodes, writer, stats);
+      const { animation, duration } = convertAnimation(source, source.json.animations[0], nodeIndex, nodes, writer, stats, hidden);
       animation.name = label;
       animations.push(animation);
       clips.push({ name: label, group, mode: clip.loop ? 'loop' : 'once', seconds: Number(duration.toFixed(4)) });
@@ -371,7 +373,7 @@ function convertCharacter(game, id, files) {
       }
       const source = parseGLB(files.get(file));
       for (const animation of source.json.animations) {
-        const converted = convertAnimation(source, animation, nodeIndex, nodes, writer, stats);
+        const converted = convertAnimation(source, animation, nodeIndex, nodes, writer, stats, hidden);
         animations.push(converted.animation);
         const entry = info.get(animation.name) ?? {};
         const clip = {

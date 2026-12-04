@@ -95,8 +95,19 @@ for (const game of Object.keys(GAMES)) {
     } catch {
       // No toon file: the model's own images still cover every referenced texture.
     }
+    // The materials of the meshes the source hides, such as a second form of the character, share roles with the
+    // shown form's materials, so they are left out.
+    const hidden = new Set(JSON.parse(await readFile(path.join(dir, id, 'meta.json'), 'utf8')).hidden ?? []);
+    const shownMaterials = new Set();
+    const hiddenMaterials = new Set();
+    for (const mesh of model.json.meshes) {
+      for (const primitive of mesh.primitives) {
+        (hidden.has(mesh.name) ? hiddenMaterials : shownMaterials).add(primitive.material);
+      }
+    }
     const materials = [];
-    for (const material of model.json.materials ?? []) {
+    for (const [index, material] of (model.json.materials ?? []).entries()) {
+      if (hiddenMaterials.has(index) && !shownMaterials.has(index)) continue;
       const values = material.extras?.game;
       const match = spec.role.exec(material.name);
       const role = (match?.[1] ?? match?.[2])?.toLowerCase();

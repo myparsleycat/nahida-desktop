@@ -348,7 +348,7 @@
     if (fullT) entries.push(['original/' + game + '/' + key + '/toon.glb', fullT]);
     entries.push([
       'original/' + game + '/' + key + '/meta.json',
-      enc.encode(JSON.stringify({ source: 'skowt.cc', key, name: meta.name })),
+      enc.encode(JSON.stringify({ source: 'skowt.cc', key, name: meta.name, hidden: meta.hidden ?? [] })),
     ]);
     let total = 0;
     const parts = [];
@@ -393,6 +393,7 @@
         bones: model.bones ?? null,
         animations: (model.animations ?? []).map(({ hold, ...animation }) => animation),
         roles: model.viewer?.roles ?? null,
+        hidden: model.visibility?.hidden ?? [],
       };
       return { game, key, id, publicId: data.publicId, name: data.name, newRev: meta.rev, meta };
     }
