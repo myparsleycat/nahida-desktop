@@ -64,6 +64,32 @@ func (s *Shell) folderSearchParents() bool {
 	return !s.settingsLoaded(setting.KeyModSidebarSearchParents) || s.boolSetting(setting.KeyModSidebarSearchParents)
 }
 
+// folderStickyParents reads KeyModSidebarStickyParents, taking its default of on until the setting is loaded.
+func (s *Shell) folderStickyParents() bool {
+	return !s.settingsLoaded(setting.KeyModSidebarStickyParents) || s.boolSetting(setting.KeyModSidebarStickyParents)
+}
+
+// folderParents returns, for each sidebar row, the row of the folder it is listed under, or -1 for sections,
+// top-level folders and folders whose parent a search left out.
+func folderParents(rows []folderRow) []int {
+	parents := make([]int, len(rows))
+	var open []int // the folders above the row that may still have rows listed under them, innermost last
+	for i, row := range rows {
+		for len(open) > 0 && (row.section || rows[open[len(open)-1]].group.Path != row.collapsePath) {
+			open = open[:len(open)-1]
+		}
+		parents[i] = -1
+		if row.section {
+			continue
+		}
+		if len(open) > 0 {
+			parents[i] = open[len(open)-1]
+		}
+		open = append(open, i)
+	}
+	return parents
+}
+
 func modCount(g mod.FolderGroup) int { return g.ModCount }
 
 // visibleFolders filters and sorts folders as the sidebar menu asks.
@@ -283,6 +309,10 @@ func (s *Shell) modSidebar(cx *fairy.Cx) *fairy.El {
 			func(i int) string { return rows[i].rowKey() },
 			func(i int) *fairy.El { return s.folderRowView(rows[i]) },
 		).Key("mod.folders").Grow(1).MinH(0)
+		if s.folderStickyParents() {
+			parents := folderParents(rows)
+			list.StickyRows(func(i int) int { return parents[i] })
+		}
 	}
 
 	handleHover := fairy.Local[bool]("mod.sidebar.resize")
@@ -370,7 +400,7 @@ func (s *Shell) setFolderSearch(value string) {
 func (s *Shell) folderMenu() *fairy.El {
 	m := &s.mods
 	game := s.gameConfig()
-	searchParents := s.folderSearchParents()
+	searchParents, stickyParents := s.folderSearchParents(), s.folderStickyParents()
 	sortItem := func(key, label string) kit.MenuItem {
 		return kit.MenuItem{
 			Label:   label,
@@ -438,6 +468,13 @@ func (s *Shell) folderMenu() *fairy.El {
 			Icon:    lucide.FolderTree,
 			Checked: searchParents,
 			OnClick: func() { s.setSetting(setting.KeyModSidebarSearchParents, !searchParents) },
+		},
+		{
+			Label:    T("page.mod.character-sidebar.sticky-parent-folders"),
+			Icon:     lucide.Pin,
+			Checked:  stickyParents,
+			Disabled: s.folderGridLayout(),
+			OnClick:  func() { s.setSetting(setting.KeyModSidebarStickyParents, !stickyParents) },
 		},
 		s.folderLayoutItem(),
 	}
@@ -560,12 +597,11 @@ func (s *Shell) clickFolder(row folderRow) {
 	mods := s.win.Mods()
 	searching := strings.TrimSpace(m.sidebarSearch) != ""
 	if mods&keyboard.ModAlt != 0 {
-		path := cmp.Or(row.collapsePath, g.Path)
-		m.expanded[path] = !m.expanded[path]
+		s.toggleExpanded(cmp.Or(row.collapsePath, g.Path))
 		return
 	}
 	if !searching && mods&keyboard.ModCtrl == 0 && (m.persistent[g.Path] || m.expanded[g.Path]) {
-		m.expanded[g.Path] = !m.expanded[g.Path]
+		s.toggleExpanded(g.Path)
 		return
 	}
 	if mods&keyboard.ModCtrl != 0 {
@@ -585,6 +621,19 @@ func (s *Shell) clickFolder(row folderRow) {
 				s.win.ScrollToRow("mod.folders", i)
 			}
 		})
+	}
+}
+
+// toggleExpanded opens or closes the sub folders of the folder at path. A folder closed from its pinned row lies
+// above the rows left in view, so a closed folder is scrolled into view.
+func (s *Shell) toggleExpanded(path string) {
+	m := &s.mods
+	m.expanded[path] = !m.expanded[path]
+	if m.expanded[path] {
+		return
+	}
+	if i := s.folderListIndex(s.folderRows(), path); i >= 0 {
+		s.win.ScrollToRow("mod.folders", i)
 	}
 }
 
@@ -641,7 +690,7 @@ func (s *Shell) folderMenuItems(g mod.FolderGroup) []kit.MenuItem {
 		}
 		items = append(
 			items,
-			kit.MenuItem{Label: label, Icon: icon, OnClick: func() { m.expanded[g.Path] = !m.expanded[g.Path] }},
+			kit.MenuItem{Label: label, Icon: icon, OnClick: func() { s.toggleExpanded(g.Path) }},
 		)
 	}
 	persist, persistIcon := T("page.mod.character-sidebar.persist-subgroups"), lucide.FolderTree

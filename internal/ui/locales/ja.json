@@ -575,6 +575,7 @@
         "more-options": "その他",
         "hide-empty-folders": "空のフォルダーを非表示",
         "search-parent-folders": "検索時に親フォルダーを表示",
+        "sticky-parent-folders": "スクロール時に親フォルダーを固定",
         "toggle-layout": "{{mode}}に切り替え",
         "active-mod-count": "有効 {{enabled}} 件 / 全 {{total}} 件",
         "collapse-subgroups": "サブフォルダーを折りたたむ",

@@ -239,6 +239,7 @@ func buildSpecs() map[string]spec {
 			sidebarLayoutModes,
 		),
 		KeyModSidebarSearchParents: boolSpec(definitionsByKey[KeyModSidebarSearchParents], true),
+		KeyModSidebarStickyParents: boolSpec(definitionsByKey[KeyModSidebarStickyParents], true),
 		KeyModCharacterSidebarWidth: clampedIntSpec(
 			definitionsByKey[KeyModCharacterSidebarWidth],
 			modCharacterSidebarWidthDefault,

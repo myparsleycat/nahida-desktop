@@ -32,6 +32,7 @@ const (
 	KeyModCopyShaderFixesOnEnable          = "mod.copyShaderFixesOnEnable"
 	KeyModSidebarLayout                    = "mod.sidebarLayout"
 	KeyModSidebarSearchParents             = "mod.sidebarSearchParents"
+	KeyModSidebarStickyParents             = "mod.sidebarStickyParents"
 	KeyModCharacterSidebarWidth            = "mod.characterSidebarWidth"
 	KeyModGridLayoutMode                   = "mod.gridLayoutMode"
 	KeyModGridModelPreview                 = "mod.gridModelPreview"
@@ -148,6 +149,7 @@ var allDefinitions = []Definition{
 	{KeyModCopyShaderFixesOnEnable, ScopeMod, "mod_copy_shader_fixes_on_enable"},
 	{KeyModSidebarLayout, ScopeMod, "mod_sidebar_layout"},
 	{KeyModSidebarSearchParents, ScopeMod, "mod_sidebar_search_parents"},
+	{KeyModSidebarStickyParents, ScopeMod, "mod_sidebar_sticky_parents"},
 	{KeyModCharacterSidebarWidth, ScopeMod, "mod_character_sidebar_width"},
 	{KeyModGridLayoutMode, ScopeMod, "mod_grid_layout_mode"},
 	{KeyModGridModelPreview, ScopeMod, "mod_grid_model_preview"},
