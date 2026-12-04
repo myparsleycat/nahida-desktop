@@ -87,9 +87,14 @@ func (v *ModelViewer) syncCharacterForm() {
 		f.scene, f.found, f.shown, f.decided = scene, map[string]string{}, "", false
 	}
 	key := characterFormKey(scene)
-	// Without drawn geometry there is nothing to judge, so the form shown stays.
-	if f.decided && key == f.shown || key == "" {
+	if f.decided && key == f.shown {
 		v.cancelCharacterForm()
+		return
+	}
+	// Without drawn geometry there is nothing to judge, so the form shown stays and its data loads.
+	if key == "" {
+		v.cancelCharacterForm()
+		f.shown, f.decided = key, true
 		return
 	}
 	if key == f.detecting {
