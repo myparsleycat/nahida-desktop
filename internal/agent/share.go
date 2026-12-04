@@ -310,18 +310,7 @@ func trainingEntryFromEvent(event db.AgentEventRow) (trainingEntry, []AgentImage
 		Type:      event.EventType,
 		CreatedAt: event.CreatedAt,
 	}
-	var payload struct {
-		Text         string          `json:"text"`
-		Reasoning    string          `json:"reasoning"`
-		Images       []AgentImage    `json:"images"`
-		ToolName     string          `json:"toolName"`
-		ToolCallID   string          `json:"toolCallId"`
-		Arguments    json.RawMessage `json:"arguments"`
-		Result       json.RawMessage `json:"result"`
-		ChangedFiles []string        `json:"changedFiles"`
-		Error        string          `json:"error"`
-	}
-	_ = json.Unmarshal([]byte(event.Payload), &payload)
+	payload := decodeEventPayload(event)
 
 	switch event.EventType {
 	case "turn/start":
@@ -331,9 +320,7 @@ func trainingEntryFromEvent(event db.AgentEventRow) (trainingEntry, []AgentImage
 		entry.Role, entry.Text, entry.Reasoning = "assistant", payload.Text, payload.Reasoning
 		return entry, nil, true
 	case "tool/start":
-		var call ToolCall
-		_ = json.Unmarshal([]byte(event.Payload), &call)
-		entry.ToolName, entry.ToolCallID, entry.Arguments = call.Name, call.ID, call.Arguments
+		entry.ToolName, entry.ToolCallID, entry.Arguments = payload.ToolName, payload.ToolCallID, payload.Arguments
 		return entry, nil, true
 	case "tool/end":
 		entry.ToolName, entry.ToolCallID, entry.Result = payload.ToolName, payload.ToolCallID, payload.Result
