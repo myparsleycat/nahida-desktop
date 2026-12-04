@@ -574,6 +574,7 @@
         },
         "more-options": "더 보기",
         "hide-empty-folders": "빈 폴더 숨기기",
+        "search-parent-folders": "검색 시 상위 폴더 표시",
         "toggle-layout": "{{mode, josa(pair: 으로/로)}} 전환",
         "active-mod-count": "활성 {{enabled}}개 / 전체 {{total}}개",
         "collapse-subgroups": "하위 폴더 접기",

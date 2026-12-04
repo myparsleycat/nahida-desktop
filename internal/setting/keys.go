@@ -31,6 +31,7 @@ const (
 	KeyModAutoResolveDownloadTargetSources = "mod.autoResolveDownloadTargetSources"
 	KeyModCopyShaderFixesOnEnable          = "mod.copyShaderFixesOnEnable"
 	KeyModSidebarLayout                    = "mod.sidebarLayout"
+	KeyModSidebarSearchParents             = "mod.sidebarSearchParents"
 	KeyModCharacterSidebarWidth            = "mod.characterSidebarWidth"
 	KeyModGridLayoutMode                   = "mod.gridLayoutMode"
 	KeyModGridModelPreview                 = "mod.gridModelPreview"
@@ -146,6 +147,7 @@ var allDefinitions = []Definition{
 	{KeyModAutoResolveDownloadTargetSources, ScopeMod, "mod_auto_resolve_download_target_sources"},
 	{KeyModCopyShaderFixesOnEnable, ScopeMod, "mod_copy_shader_fixes_on_enable"},
 	{KeyModSidebarLayout, ScopeMod, "mod_sidebar_layout"},
+	{KeyModSidebarSearchParents, ScopeMod, "mod_sidebar_search_parents"},
 	{KeyModCharacterSidebarWidth, ScopeMod, "mod_character_sidebar_width"},
 	{KeyModGridLayoutMode, ScopeMod, "mod_grid_layout_mode"},
 	{KeyModGridModelPreview, ScopeMod, "mod_grid_model_preview"},

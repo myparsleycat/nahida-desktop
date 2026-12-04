@@ -59,6 +59,11 @@ func (s *Shell) activeClassification() *mod.Classification {
 	return nil
 }
 
+// folderSearchParents reads KeyModSidebarSearchParents, taking its default of on until the setting is loaded.
+func (s *Shell) folderSearchParents() bool {
+	return !s.settingsLoaded(setting.KeyModSidebarSearchParents) || s.boolSetting(setting.KeyModSidebarSearchParents)
+}
+
 func modCount(g mod.FolderGroup) int { return g.ModCount }
 
 // visibleFolders filters and sorts folders as the sidebar menu asks.
@@ -90,12 +95,13 @@ func (s *Shell) visibleFolders(groups []mod.FolderGroup, compare func(a, b strin
 
 // folderRows builds the sidebar lines, mirroring buildVisibleSidebarRows of the React screen: expanded folders
 // list their sub folders, collapsed ones only the folders marked as manual groups, and a search keeps the
-// matching folders with the parents that lead to them.
+// matching folders, with the folders above them when KeyModSidebarSearchParents is on.
 func (s *Shell) folderRows() []folderRow {
 	m := &s.mods
 	compare := s.nameCompare()
 	query := strings.ToLower(strings.TrimSpace(m.sidebarSearch))
 	searching := query != ""
+	searchParents := s.folderSearchParents()
 	matches := func(g mod.FolderGroup) bool { return strings.Contains(strings.ToLower(g.Name), query) }
 	classification := s.activeClassification()
 
@@ -138,11 +144,18 @@ func (s *Shell) folderRows() []folderRow {
 		if !showParent && len(children) == 0 {
 			return
 		}
-		if showParent {
+		// An expanded folder passes its children unfiltered, so a parent listed for its matches is taken back
+		// when none of them is listed.
+		lead := !showParent && searchParents
+		start := len(rows)
+		if showParent || lead {
 			rows = append(rows, folderRow{group: g, depth: depth, parentName: parentName, collapsePath: collapsePath})
 		}
 		for _, child := range children {
 			visit(child, depth+1, g.Name, g.Path)
+		}
+		if lead && len(rows) == start+1 {
+			rows = rows[:start]
 		}
 	}
 
@@ -357,6 +370,7 @@ func (s *Shell) setFolderSearch(value string) {
 func (s *Shell) folderMenu() *fairy.El {
 	m := &s.mods
 	game := s.gameConfig()
+	searchParents := s.folderSearchParents()
 	sortItem := func(key, label string) kit.MenuItem {
 		return kit.MenuItem{
 			Label:   label,
@@ -418,6 +432,12 @@ func (s *Shell) folderMenu() *fairy.El {
 		{
 			Label: T("page.mod.character-sidebar.hide-empty-folders"), Icon: lucide.FolderX, Checked: m.hideEmpty,
 			OnClick: func() { m.hideEmpty = !m.hideEmpty },
+		},
+		{
+			Label:   T("page.mod.character-sidebar.search-parent-folders"),
+			Icon:    lucide.FolderTree,
+			Checked: searchParents,
+			OnClick: func() { s.setSetting(setting.KeyModSidebarSearchParents, !searchParents) },
 		},
 		s.folderLayoutItem(),
 	}

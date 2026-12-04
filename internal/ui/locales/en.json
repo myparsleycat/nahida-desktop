@@ -577,6 +577,7 @@
         },
         "more-options": "More options",
         "hide-empty-folders": "Hide empty folders",
+        "search-parent-folders": "Show parent folders in search",
         "toggle-layout": "Switch to {{mode}}",
         "active-mod-count": "{{enabled}} active / {{total}} total",
         "collapse-subgroups": "Collapse subgroups",

@@ -257,6 +257,8 @@ func (s *Shell) startMods() {
 		return
 	}
 	m.started = true
+	// Starts loading the setting before the folders arrive, so the first search already uses the stored value.
+	s.settingsLoaded(setting.KeyModSidebarSearchParents)
 	s.loadFixLists()
 	s.backgroundRead(func(ctx context.Context) {
 		expanded, err := s.deps.Mod.GetExpandedGroups(ctx)
