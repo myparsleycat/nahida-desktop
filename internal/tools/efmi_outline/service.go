@@ -475,26 +475,8 @@ func (f *loadedFile) rollback() error {
 	return nil
 }
 
-func writeAtomic(path string, data []byte) (err error) {
-	temp, err := os.CreateTemp(filepath.Dir(path), ".nhd-efmi-*.tmp")
-	if err != nil {
-		return err
-	}
-	defer func() {
-		if err != nil {
-			err = errors.Join(err, removeIfExists(temp.Name()))
-		}
-	}()
-	if _, err = temp.Write(data); err != nil {
-		return errors.Join(err, temp.Close())
-	}
-	if err = temp.Sync(); err != nil {
-		return errors.Join(err, temp.Close())
-	}
-	if err = temp.Close(); err != nil {
-		return err
-	}
-	return platform.ReplaceAtomic(temp.Name(), path)
+func writeAtomic(path string, data []byte) error {
+	return platform.WriteFileAtomicWithOptions(path, data, 0o600, platform.AtomicWriteOptions{})
 }
 
 func removeIfExists(path string) error {

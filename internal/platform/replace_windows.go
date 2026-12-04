@@ -55,7 +55,7 @@ func WriteFileAtomic(path string, content []byte, mode os.FileMode, reports ...f
 // content need not be held in memory first.
 func WriteFileAtomicFunc(path string, mode os.FileMode, write func(io.Writer) error, reports ...func(error)) error {
 	report := func(err error) {
-		if err != nil && !errors.Is(err, os.ErrNotExist) {
+		if !errors.Is(err, os.ErrNotExist) {
 			for _, callback := range reports {
 				if callback != nil {
 					callback(err)
@@ -63,28 +63,67 @@ func WriteFileAtomicFunc(path string, mode os.FileMode, write func(io.Writer) er
 			}
 		}
 	}
-	temporary, err := os.CreateTemp(filepath.Dir(path), ".nhd-write-*")
+	return writeFileAtomic(path, mode, write, AtomicWriteOptions{
+		ReportCloseError:  report,
+		ReportRemoveError: report,
+	})
+}
+
+// AtomicWriteOptions controls how WriteFileAtomicWithOptions handles secondary errors.
+// A nil callback joins that error with the write failure.
+type AtomicWriteOptions struct {
+	ReportCloseError   func(error)
+	ReportRemoveError  func(error)
+	IncludeReplacePath bool
+}
+
+func WriteFileAtomicWithOptions(path string, content []byte, mode os.FileMode, opts AtomicWriteOptions) error {
+	return writeFileAtomic(path, mode, func(w io.Writer) error {
+		_, err := w.Write(content)
+		return err
+	}, opts)
+}
+
+func writeFileAtomic(path string, mode os.FileMode, write func(io.Writer) error, opts AtomicWriteOptions) (err error) {
+	handleSecondary := func(secondary error, report func(error)) {
+		if secondary == nil {
+			return
+		}
+		if report != nil {
+			report(secondary)
+		} else {
+			err = errors.Join(err, secondary)
+		}
+	}
+	temporary, err := os.CreateTemp(filepath.Dir(path), ".nhd-write-*.tmp")
 	if err != nil {
 		return err
 	}
 	temporaryPath := temporary.Name()
-	defer func() { report(os.Remove(temporaryPath)) }()
-	if err := write(temporary); err != nil {
-		report(temporary.Close())
+	defer func() {
+		if removeErr := os.Remove(temporaryPath); !errors.Is(removeErr, os.ErrNotExist) {
+			handleSecondary(removeErr, opts.ReportRemoveError)
+		}
+	}()
+	err = write(temporary)
+	if err == nil {
+		err = temporary.Sync()
+	}
+	if err == nil && mode != 0o600 {
+		err = temporary.Chmod(mode)
+	}
+	closeErr := temporary.Close()
+	if err != nil {
+		handleSecondary(closeErr, opts.ReportCloseError)
 		return err
 	}
-	if err := temporary.Sync(); err != nil {
-		report(temporary.Close())
-		return err
+	if closeErr != nil {
+		return closeErr
 	}
-	if err := temporary.Chmod(mode); err != nil {
-		report(temporary.Close())
-		return err
+	if err = ReplaceAtomic(temporaryPath, path); err != nil && opts.IncludeReplacePath {
+		return fmt.Errorf("replace %q: %w", path, err)
 	}
-	if err := temporary.Close(); err != nil {
-		return err
-	}
-	return ReplaceAtomic(temporaryPath, path)
+	return err
 }
 
 // MoveNoReplace renames source to destination and fails with an error wrapping fs.ErrExist when

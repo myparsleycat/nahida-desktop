@@ -1160,32 +1160,13 @@ func setMarker(root string, record []byte) error {
 	})
 }
 
-func writeAtomic(path string, data []byte) (err error) {
+func writeAtomic(path string, data []byte) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
-	temp, err := os.CreateTemp(filepath.Dir(path), ".nhd-liquid-*.tmp")
-	if err != nil {
-		return err
-	}
-	defer func() {
-		if err != nil {
-			err = errors.Join(err, removeIfExists(temp.Name()))
-		}
-	}()
-	if _, err = temp.Write(data); err != nil {
-		return errors.Join(err, temp.Close())
-	}
-	if err = temp.Sync(); err != nil {
-		return errors.Join(err, temp.Close())
-	}
-	if err = temp.Close(); err != nil {
-		return err
-	}
-	if err = platform.ReplaceAtomic(temp.Name(), path); err != nil {
-		return fmt.Errorf("replace %q: %w", path, err)
-	}
-	return nil
+	return platform.WriteFileAtomicWithOptions(path, data, 0o600, platform.AtomicWriteOptions{
+		IncludeReplacePath: true,
+	})
 }
 
 func removeIfExists(path string) error {

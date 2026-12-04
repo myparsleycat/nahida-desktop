@@ -743,32 +743,17 @@ func writeExclusive(path string, data []byte) error {
 }
 
 func writeAtomic(path string, data []byte, reports ...func(error)) error {
-	report := func(err error) {
-		if err != nil && !errors.Is(err, os.ErrNotExist) {
-			for _, callback := range reports {
-				callback(err)
-			}
-		}
-	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
-	temp, err := os.CreateTemp(filepath.Dir(path), ".menu-maker-write-*")
-	if err != nil {
-		return err
-	}
-	tempPath := temp.Name()
-	defer func() { report(os.Remove(tempPath)) }()
-	if _, err = temp.Write(data); err == nil {
-		err = temp.Sync()
-	}
-	if closeErr := temp.Close(); err == nil {
-		err = closeErr
-	}
-	if err != nil {
-		return err
-	}
-	return platform.ReplaceAtomic(tempPath, path)
+	return platform.WriteFileAtomicWithOptions(path, data, 0o600, platform.AtomicWriteOptions{
+		ReportCloseError: func(error) {},
+		ReportRemoveError: func(err error) {
+			for _, report := range reports {
+				report(err)
+			}
+		},
+	})
 }
 
 func sha256Hex(data []byte) string {

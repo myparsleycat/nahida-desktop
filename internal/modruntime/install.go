@@ -641,32 +641,11 @@ func encodeJSON(value any) ([]byte, error) {
 	return append(data, '\n'), nil
 }
 
-func writeAtomic(name string, data []byte) (err error) {
-	if err := os.MkdirAll(filepath.Dir(name), 0o755); err != nil {
+func writeAtomic(path string, data []byte) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
-	temp, err := os.CreateTemp(filepath.Dir(name), ".nhd-runtime-*.tmp")
-	if err != nil {
-		return err
-	}
-	defer func() {
-		if err != nil {
-			if removeErr := os.Remove(temp.Name()); removeErr != nil && !errors.Is(removeErr, fs.ErrNotExist) {
-				err = errors.Join(err, removeErr)
-			}
-		}
-	}()
-	if _, err = temp.Write(data); err != nil {
-		return errors.Join(err, temp.Close())
-	}
-	if err = temp.Sync(); err != nil {
-		return errors.Join(err, temp.Close())
-	}
-	if err = temp.Close(); err != nil {
-		return err
-	}
-	if err = platform.ReplaceAtomic(temp.Name(), name); err != nil {
-		return fmt.Errorf("replace %q: %w", name, err)
-	}
-	return nil
+	return platform.WriteFileAtomicWithOptions(path, data, 0o600, platform.AtomicWriteOptions{
+		IncludeReplacePath: true,
+	})
 }
