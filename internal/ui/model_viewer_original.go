@@ -158,6 +158,9 @@ func (v *ModelViewer) syncOriginal() {
 		v.cancelOriginal()
 		return
 	}
+	if v.characterFormPending() {
+		return
+	}
 	key := viewerCharacterKey{scene: scene, character: want}
 	if v.originalLoading == key {
 		return
@@ -240,6 +243,31 @@ type viewerOriginalSource struct {
 	empty     [fillSlots]bool
 }
 
+func newOriginalSource(mesh *viewerMesh) viewerOriginalSource {
+	source := viewerOriginalSource{info: mesh.info, averaged: mesh.averagedOutline}
+	if !mesh.unloaded && !mesh.cpuDropped && mesh.positions != nil {
+		source.positions, source.uvs = mesh.positions, mesh.uvs
+	}
+	return source
+}
+
+// matchMesh is the mesh as the original model's match reads it, read from its transport when not loaded.
+func (s viewerOriginalSource) matchMesh(ctx context.Context, read viewerReader) (modelviewer.OriginalMatchMesh, error) {
+	positions, uvs := s.positions, s.uvs
+	if positions == nil && s.info.GeometryURL != "" {
+		decoded, err := readViewerMesh(ctx, read, s.info, s.averaged)
+		if err != nil {
+			return modelviewer.OriginalMatchMesh{}, fmt.Errorf("mesh %s: %w", s.info.ID, err)
+		}
+		positions, uvs = decoded.positions, decoded.uvs
+	}
+	mesh := modelviewer.OriginalMatchMesh{Positions: positions, UVs: make([]float32, len(uvs)/2)}
+	for v := range len(uvs) / 4 {
+		mesh.UVs[v*2], mesh.UVs[v*2+1] = uvs[v*4], uvs[v*4+1]
+	}
+	return mesh, nil
+}
+
 // loadOriginal builds the original model of key on a background goroutine. previous is the scene's stale original,
 // or nil: it keeps drawing until the build replaces it, lends its model data, and the parts the user showed or hid
 // stay so.
@@ -263,10 +291,7 @@ func (v *ModelViewer) loadOriginal(key viewerCharacterKey, c *viewerCharacter, p
 	sources := make([]viewerOriginalSource, len(scene.meshes))
 	for i, mesh := range scene.meshes {
 		info := mesh.info
-		sources[i] = viewerOriginalSource{info: info, averaged: mesh.averagedOutline}
-		if !mesh.unloaded && !mesh.cpuDropped && mesh.positions != nil {
-			sources[i].positions, sources[i].uvs = mesh.positions, mesh.uvs
-		}
+		sources[i] = newOriginalSource(mesh)
 		keys := [fillSlots]*string{
 			info.TexKey, info.NormalMapKey, info.LightMapKey, info.MaterialMapKey,
 			info.FaceSDFMapKey, info.HighlightMapKey, info.RampMapKey,
@@ -403,18 +428,9 @@ func buildViewerOriginal(
 	}
 	meshes := make([]modelviewer.OriginalMatchMesh, len(sources))
 	for i, source := range sources {
-		positions, uvs := source.positions, source.uvs
-		if positions == nil && source.info.GeometryURL != "" {
-			decoded, err := readViewerMesh(ctx, read, source.info, source.averaged)
-			if err != nil {
-				return nil, 0, fmt.Errorf("mesh %s: %w", source.info.ID, err)
-			}
-			positions, uvs = decoded.positions, decoded.uvs
-		}
-		meshes[i].Positions = positions
-		meshes[i].UVs = make([]float32, len(uvs)/2)
-		for v := range len(uvs) / 4 {
-			meshes[i].UVs[v*2], meshes[i].UVs[v*2+1] = uvs[v*4], uvs[v*4+1]
+		var err error
+		if meshes[i], err = source.matchMesh(ctx, read); err != nil {
+			return nil, 0, err
 		}
 	}
 	match, err := modelviewer.MatchCharacterOriginal(ctx, data, meshes)
@@ -1236,6 +1252,7 @@ func (v *ModelViewer) originalMenuItems() []kit.MenuItem {
 		Loading: v.originalCancel != nil,
 		OnClick: func() {
 			v.originalFailed = viewerCharacterKey{}
+			v.characterForms.decided = false
 			v.setRenderSetting(setting.KeyModelViewerOriginalData, !enabled)
 		},
 	}}

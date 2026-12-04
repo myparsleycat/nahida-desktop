@@ -15,13 +15,24 @@ import (
 
 const viewerCharacterPrefix = "page.tools.model_viewer.dialog.character."
 
+// viewerCharacter is the character whose data the viewer shows. Character is a concrete entry: for an entry with
+// forms, auto is that entry and Character the form found for the mod.
 type viewerCharacter struct {
 	game string
 	character.Character
 	characterToon
+	auto *character.Character
 }
 
 func (c *viewerCharacter) styleKey() string { return c.game + "/" + c.ID }
+
+// selectionKey names the catalog entry the character was chosen as.
+func (c *viewerCharacter) selectionKey() string {
+	if c.auto != nil {
+		return c.game + "/" + c.auto.ID
+	}
+	return c.styleKey()
+}
 
 type viewerCharacterSelection struct {
 	saved   mod.ViewerCharacter
@@ -110,24 +121,47 @@ func (v *ModelViewer) finishCharacter(load viewerCharacterLoad) {
 	}
 }
 
+// catalogCharacter resolves a catalog entry; an entry with forms resolves to its default form.
 func (v *ModelViewer) catalogCharacter(game, id string) *viewerCharacter {
 	entry, ok := character.Lookup(game, id)
 	if !ok {
 		return nil
 	}
-	toon, err := loadCharacterToon(game, id)
-	if err != nil {
-		_ = infra.ReportError(v.log, err, "ModelViewer.loadCharacter", infra.Diagnostic{
-			Operation: "load-character-toon", Fields: map[string]any{"game": game, "character": id},
-		})
+	if len(entry.Forms) == 0 {
+		return v.characterForm(game, entry, nil)
 	}
-	return &viewerCharacter{game: game, Character: entry, characterToon: toon}
+	form, ok := character.Lookup(game, entry.Forms[0])
+	if !ok {
+		return nil
+	}
+	return v.characterForm(game, form, &entry)
 }
 
+func (v *ModelViewer) characterForm(
+	game string,
+	entry character.Character,
+	auto *character.Character,
+) *viewerCharacter {
+	toon, err := loadCharacterToon(game, entry.ID)
+	if err != nil {
+		_ = infra.ReportError(v.log, err, "ModelViewer.loadCharacter", infra.Diagnostic{
+			Operation: "load-character-toon", Fields: map[string]any{"game": game, "character": entry.ID},
+		})
+	}
+	return &viewerCharacter{game: game, Character: entry, characterToon: toon, auto: auto}
+}
+
+// applyCharacter shows another chosen character. An entry with forms chosen again keeps the form found before.
 func (v *ModelViewer) applyCharacter(next *viewerCharacter) {
-	if (v.character == nil) == (next == nil) && (next == nil || v.character.styleKey() == next.styleKey()) {
+	if (v.character == nil) == (next == nil) && (next == nil || v.character.selectionKey() == next.selectionKey()) {
 		return
 	}
+	v.resetCharacterForms()
+	v.showCharacter(next)
+}
+
+// showCharacter replaces the character whose data the viewer shows, dropping the data of the one before.
+func (v *ModelViewer) showCharacter(next *viewerCharacter) {
 	v.flushToonDraft()
 	v.stopMotion()
 	v.cancelOriginal()
@@ -149,6 +183,9 @@ func (v *ModelViewer) openCharacterSelection() {
 	d := &viewerCharacterDraft{game: viewerToonProfiles[v.toonProfile()].importer}
 	if c := v.character; c != nil {
 		d.game, d.id = c.game, c.ID
+		if c.auto != nil {
+			d.id = c.auto.ID
+		}
 	}
 	selection.draft = d
 }
@@ -167,7 +204,11 @@ func (v *ModelViewer) characterSelectionDialog(cx *fairy.Cx) {
 	}
 	current := T(viewerCharacterPrefix + "current_none")
 	if c := v.character; c != nil {
-		name := c.Name(catalog.Language())
+		lang := catalog.Language()
+		name := c.Name(lang)
+		if c.auto != nil {
+			name = T(viewerCharacterPrefix+"auto_form", "name", c.auto.Name(lang), "form", name)
+		}
 		switch {
 		case selection.saved.Override != nil:
 			current = T(viewerCharacterPrefix+"current_direct", "name", name)

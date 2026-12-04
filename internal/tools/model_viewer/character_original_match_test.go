@@ -1,6 +1,7 @@
 package modelviewer
 
 import (
+	"math"
 	"slices"
 	"testing"
 )
@@ -219,5 +220,24 @@ func TestMatchCharacterOriginalKeptHair(t *testing.T) {
 				t.Errorf("KeptParts = %v, want %v (Sources %v)", match.KeptParts, tt.want, match.Sources)
 			}
 		})
+	}
+}
+
+// Auto character forms pick the form whose original covers the most of a mod, so the score must separate forms and
+// ignore overlay cards that sit over another form's geometry.
+func TestOriginalCoverage(t *testing.T) {
+	adult := &CharacterOriginal{Game: "ZZMI", Parts: []CharacterOriginalPart{originalTestPart(OriginalRoleBody, 0, 0)}}
+	child := &CharacterOriginal{Game: "ZZMI", Parts: []CharacterOriginalPart{
+		originalTestPart(OriginalRoleBody, 0.1, 0),
+		originalTestPart(OriginalRoleOverlay, 0, 0),
+	}}
+	accessory := originalTestPart(OriginalRoleBody, 1, 0).Positions[:30]
+	meshes := []OriginalMatchMesh{{Positions: adult.Parts[0].Positions}, {Positions: accessory}}
+
+	if got, want := OriginalCoverage(adult, meshes), 2.0/3; math.Abs(got-want) > 1e-9 {
+		t.Errorf("adult coverage = %v, want %v", got, want)
+	}
+	if got := OriginalCoverage(child, meshes); got != 0 {
+		t.Errorf("child coverage = %v, want 0", got)
 	}
 }

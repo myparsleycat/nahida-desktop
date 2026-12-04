@@ -986,6 +986,7 @@
           "game": "ゲーム",
           "character": "キャラクター",
           "search-placeholder": "キャラクターを検索",
+          "auto": "{{name}}（自動）",
           "select-game": "ゲームを選択",
           "#": {
             "failed": "フォルダーのキャラクターを保存できませんでした。"
@@ -1813,6 +1814,7 @@
             "current_direct": "現在のキャラクター: {{name}}（この MOD に設定）",
             "current_inherited": "現在のキャラクター: {{name}}（{{folder}} から継承）",
             "current_none": "キャラクター未設定",
+            "auto_form": "{{name}}（自動：{{form}}）",
             "clear": "MOD の設定を解除",
             "load_failed": "キャラクターの設定を読み込めませんでした。",
             "save_failed": "キャラクターの設定を保存できませんでした。"
@@ -1844,6 +1846,7 @@
           "load_error": "モデルの読み込みに失敗しました",
           "motion_error": "キャラクターモーションの読み込みに失敗しました",
           "original_error": "ゲームの元データの読み込みに失敗しました",
+          "form_error": "キャラクターの体型を判別できませんでした",
           "original_textures_missing": "一部の元テクスチャの読み込みに失敗しました",
           "motion_play_error": "キャラクターモーションの再生に失敗しました",
           "motion_no_blend": "MOD にモーションを適用するボーンウェイトがありません"

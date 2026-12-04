@@ -296,7 +296,7 @@ func (v *ModelViewer) syncMotion() {
 		v.stopMotion()
 		return
 	}
-	if v.charMotion != nil || v.motionCancel != nil || v.motionFailed == v.motionKey() {
+	if v.charMotion != nil || v.motionCancel != nil || v.motionFailed == v.motionKey() || v.characterFormPending() {
 		return
 	}
 	v.startCharacterMotion(v.motionKey())

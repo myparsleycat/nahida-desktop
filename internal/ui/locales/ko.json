@@ -986,6 +986,7 @@
           "game": "게임",
           "character": "캐릭터",
           "search-placeholder": "캐릭터 검색",
+          "auto": "{{name}} (자동)",
           "select-game": "게임 선택",
           "#": {
             "failed": "폴더의 캐릭터를 저장하지 못했습니다."
@@ -1813,6 +1814,7 @@
             "current_direct": "현재 캐릭터: {{name}} (이 모드에 직접 지정)",
             "current_inherited": "현재 캐릭터: {{name}} ({{folder}} 폴더에서 상속)",
             "current_none": "지정된 캐릭터 없음",
+            "auto_form": "{{name}} (자동: {{form}})",
             "clear": "직접 지정 해제",
             "load_failed": "캐릭터 지정을 불러오지 못했습니다.",
             "save_failed": "캐릭터 지정을 저장하지 못했습니다."
@@ -1844,6 +1846,7 @@
           "load_error": "모델을 불러오지 못했습니다.",
           "motion_error": "캐릭터 모션을 불러오지 못했습니다.",
           "original_error": "원본 게임 데이터를 불러오지 못했습니다.",
+          "form_error": "캐릭터 체형을 판별하지 못했습니다.",
           "original_textures_missing": "일부 원본 텍스처를 불러오지 못했습니다.",
           "motion_play_error": "캐릭터 모션을 재생하지 못했습니다.",
           "motion_no_blend": "모드에 모션을 적용할 본 가중치가 없습니다."

@@ -41,3 +41,29 @@ func TestViewerCharacterChangeDiscardsPreviousLoads(t *testing.T) {
 		t.Fatalf("progress after old download completed = %+v; want only 1 of 4 bytes for new character", got)
 	}
 }
+
+// Choosing an entry with forms again keeps the form found for the mod; choosing the default form's own entry
+// replaces it and stops the detection.
+func TestViewerCharacterAutoSelection(t *testing.T) {
+	t.Parallel()
+	auto := &character.Character{ID: "sunbringer", Forms: []string{"sunbringer-adult", "lindverne-sunbringer"}}
+	detection, stopDetection := context.WithCancel(t.Context())
+	defer stopDetection()
+	v := &ModelViewer{
+		character: &viewerCharacter{
+			game: "ZZMI", Character: character.Character{ID: "lindverne-sunbringer"}, auto: auto,
+		},
+		characterForms: viewerCharacterForms{cancel: stopDetection, detecting: "body"},
+	}
+
+	v.applyCharacter(&viewerCharacter{game: "ZZMI", Character: character.Character{ID: "sunbringer-adult"}, auto: auto})
+	if v.character.ID != "lindverne-sunbringer" || detection.Err() != nil {
+		t.Fatalf("auto chosen again: form %s, detection stopped %v", v.character.ID, detection.Err() != nil)
+	}
+
+	v.applyCharacter(&viewerCharacter{game: "ZZMI", Character: character.Character{ID: "sunbringer-adult"}})
+	if v.character.ID != "sunbringer-adult" || v.character.auto != nil || detection.Err() == nil {
+		t.Fatalf("explicit form chosen: form %s, auto %v, detection stopped %v",
+			v.character.ID, v.character.auto, detection.Err() != nil)
+	}
+}

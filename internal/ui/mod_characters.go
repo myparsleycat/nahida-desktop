@@ -62,8 +62,12 @@ func characterItems(game string, compare func(a, b string) int) []kit.Item {
 	items := make([]kit.Item, len(characters))
 	for i, c := range characters {
 		// The combobox filters by label, so the English name stays searchable in every language.
-		label := c.Name(lang)
-		if english := c.Name("en"); english != label {
+		name := c.Name(lang)
+		label := name
+		if len(c.Forms) > 0 {
+			label = T(characterDialogPrefix+"auto", "name", name)
+		}
+		if english := c.Name("en"); english != name {
 			label += " · " + english
 		}
 		items[i] = kit.Item{Value: c.ID, Label: label}

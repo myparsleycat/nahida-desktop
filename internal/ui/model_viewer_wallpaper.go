@@ -146,6 +146,7 @@ func (v *ModelViewer) WallpaperView(cx *fairy.Cx) *fairy.El {
 	v.window = cx.Window()
 	v.syncFieldOfView()
 	v.runSequence(time.Now())
+	v.syncCharacterForm()
 	v.syncOriginal()
 	v.syncMotion()
 	v.syncToonAssets(v.toonStyle())

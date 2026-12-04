@@ -76,6 +76,7 @@ type ModelViewer struct {
 	originalCancel  context.CancelFunc
 	originalLoading viewerCharacterKey
 	originalFailed  viewerCharacterKey
+	characterForms  viewerCharacterForms
 	expression      viewerExpression
 	ineffective     viewerIneffective
 	overlayMenus    viewerOverlayMenus
@@ -285,6 +286,7 @@ func (v *ModelViewer) releaseScene() {
 	v.motionFailed = viewerCharacterKey{}
 	v.cancelOriginal()
 	v.originalFailed = viewerCharacterKey{}
+	v.cancelCharacterForm()
 	scene := v.scene
 	v.scene = nil
 	v.disposeScene(scene)
@@ -1231,6 +1233,7 @@ func (v *ModelViewer) content(cx *fairy.Cx, t kit.Theme, header *fairy.El) *fair
 	v.syncFieldOfView()
 	v.runSequence(time.Now())
 	v.advanceCamera(time.Now())
+	v.syncCharacterForm()
 	v.syncOriginal()
 	v.syncMotion()
 	v.syncToonAssets(v.toonStyle())

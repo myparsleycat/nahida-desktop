@@ -336,6 +336,35 @@ func MatchCharacterOriginal(
 	return match, nil
 }
 
+// OriginalCoverage is the share of the mod's vertices that lie near the original model's geometry. Body forms of one
+// character differ in height and build, so the form whose original covers the most of a mod is the one it replaces.
+func OriginalCoverage(original *CharacterOriginal, meshes []OriginalMatchMesh) float64 {
+	radius := originalCoverCell * modUnitsPerMetre(original.Game)
+	grid := map[[3]int32][]int32{}
+	var positions []float32
+	for _, part := range original.Parts {
+		if part.Role == OriginalRoleOverlay {
+			continue
+		}
+		for v := 0; v+2 < len(part.Positions); v += 3 {
+			at := part.Positions[v : v+3]
+			cell := motionCell(at[0], at[1], at[2], radius)
+			grid[cell] = append(grid[cell], int32(len(positions)/3))
+			positions = append(positions, at...)
+		}
+	}
+	covered, count := 0, 0
+	for _, mesh := range meshes {
+		for v := 0; v+2 < len(mesh.Positions); v += 3 {
+			if within(grid, positions, mesh.Positions[v:v+3], float32(radius)) {
+				covered++
+			}
+			count++
+		}
+	}
+	return float64(covered) / float64(max(count, 1))
+}
+
 // coveredShare is the share of the vertices at that lie within radius of a vertex of positions, which grid indexes
 // in cells of radius.
 func coveredShare(grid map[[3]int32][]int32, positions, at []float32, radius float32) float64 {

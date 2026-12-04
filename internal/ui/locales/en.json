@@ -989,6 +989,7 @@
           "game": "Game",
           "character": "Character",
           "search-placeholder": "Search characters",
+          "auto": "{{name}} (Auto)",
           "select-game": "Select a game",
           "#": {
             "failed": "Could not save the folder's character."
@@ -1819,6 +1820,7 @@
             "current_direct": "Current character: {{name}} (set for this mod)",
             "current_inherited": "Current character: {{name}} (from {{folder}})",
             "current_none": "No character set",
+            "auto_form": "{{name}} (Auto: {{form}})",
             "clear": "Clear Mod Assignment",
             "load_failed": "Could not load the character assignment.",
             "save_failed": "Could not save the character assignment."
@@ -1850,6 +1852,7 @@
           "load_error": "Failed to load the model",
           "motion_error": "Failed to load the character motion",
           "original_error": "Failed to load the original game data",
+          "form_error": "Could not detect the character's form",
           "original_textures_missing": "Failed to load some original textures",
           "motion_play_error": "Failed to play the character motion",
           "motion_no_blend": "The mod has no bone weights to animate"
