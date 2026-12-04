@@ -68,6 +68,41 @@ func TestAdvanceAnimationFrame(t *testing.T) {
 	}
 }
 
+// A shot timed in loops ends when the playback has counted them, so its length must match the frames stepped there.
+func TestAnimationPlayFrames(t *testing.T) {
+	frames := make([]modelviewer.ModelViewerAnimationFrame, 10)
+	tests := []struct {
+		name string
+		clip *modelviewer.ModelViewerAnimationClip
+	}{
+		{name: "whole clip loops", clip: &modelviewer.ModelViewerAnimationClip{Loop: true, Frames: frames}},
+		{name: "start part", clip: &modelviewer.ModelViewerAnimationClip{Loop: true, LoopStart: 3, Frames: frames}},
+		{name: "start, loop and end parts with a loop entry", clip: &modelviewer.ModelViewerAnimationClip{
+			Loop: true, LoopStart: 2, LoopEnd: 6, LoopEntry: 4, Frames: frames,
+		}},
+		{name: "once, played again at its end", clip: &modelviewer.ModelViewerAnimationClip{Frames: frames}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			frame, stepped, ended := 0, 0, 0
+			for loops := 1; loops <= 3; loops++ {
+				for ended < loops {
+					var n int
+					var complete bool
+					frame, _, _, n, complete = advanceAnimationFrame(frame, time.Second, 1, tt.clip)
+					stepped, ended = stepped+1, ended+n
+					if complete {
+						frame = 0
+					}
+				}
+				if got := animationPlayFrames(tt.clip, loops); got != stepped {
+					t.Errorf("animationPlayFrames(%d) = %d, want %d", loops, got, stepped)
+				}
+			}
+		})
+	}
+}
+
 // The frame shown last before playback goes on into the loop section is where the pose's jump there starts.
 func TestLoopEntrySource(t *testing.T) {
 	segmented := &modelviewer.ModelViewerAnimationClip{

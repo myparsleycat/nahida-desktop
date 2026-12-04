@@ -374,8 +374,10 @@ func TestCharacterMotion_MorphWeightsSeam(t *testing.T) {
 }
 
 // The loop section is fitted to frames that repeat in pose and direction with the start part's cut outside it, and a
-// start part that cuts into the middle of the cycle goes on at the loop frame that follows its last two poses.
-func TestCharacterMotion_FitLoopSections(t *testing.T) {
+// start part that cuts into the middle of the cycle goes on at the loop frame that follows its last two poses. A clip
+// that plays once is seamless when its end leads into its start the same way, leaving out a last frame that repeats
+// its first.
+func TestCharacterMotion_FitLoops(t *testing.T) {
 	cycle := func(phases ...int) []float32 {
 		xs := make([]float32, len(phases))
 		for i, k := range phases {
@@ -387,11 +389,40 @@ func TestCharacterMotion_FitLoopSections(t *testing.T) {
 	// A cycle that moves three frames fast, a step past four times its median squared step, and the rest slowly.
 	burst := []float32{0, -1.0 / 6, 1.0 / 3, 5.0 / 6, 4.0 / 3, 7.0 / 6, 1, 5.0 / 6, 2.0 / 3, 0.5, 1.0 / 3, 1.0 / 6}
 	tests := []struct {
-		name                       string
-		xs                         []float32
+		name string
+		xs   []float32
+		// weights are the frames' weights of one shape key, when the clip drives one.
+		weights                    []float32
+		once                       bool
 		loopStart, loopEnd         int
 		wantStart, wantEnd, wantIn int
+		wantSeamless               bool
 	}{
+		{
+			name: "once clip ending where its cycle starts again",
+			xs:   slices.Concat(loop, loop), once: true, wantSeamless: true,
+		},
+		{
+			name: "once clip repeating its first key as its last",
+			xs:   slices.Concat(loop, loop, cycle(0)), once: true, wantEnd: 24, wantSeamless: true,
+		},
+		{
+			name: "once clip whose shape key repeats with its joints",
+			xs:   slices.Concat(loop, loop), weights: slices.Concat(loop, loop), once: true, wantSeamless: true,
+		},
+		{
+			name: "once clip ending on another shape key weight",
+			xs: slices.Concat(
+				loop,
+				loop,
+			),
+			weights: slices.Concat(make([]float32, 12), slices.Repeat([]float32{1}, 12)),
+			once:    true,
+		},
+		{
+			name: "once clip ending mid-cycle",
+			xs:   slices.Concat(loop, cycle(0, 1, 2, 3, 4, 5)), once: true,
+		},
 		{
 			name:      "repeated first key and a start part cutting in mid-cycle",
 			xs:        slices.Concat(cycle(6, 7, 8, 9), loop, cycle(0), []float32{3, 3}),
@@ -430,7 +461,7 @@ func TestCharacterMotion_FitLoopSections(t *testing.T) {
 			m.Clips = []CharacterMotionClip{
 				{
 					Name:      "walk",
-					Loop:      true,
+					Loop:      !tt.once,
 					LoopStart: tt.loopStart,
 					LoopEnd:   tt.loopEnd,
 					LoopEntry: tt.loopStart,
@@ -438,13 +469,18 @@ func TestCharacterMotion_FitLoopSections(t *testing.T) {
 					channels:  []motionChannel{{node: 1, path: motionTranslation, values: values}},
 				},
 			}
-			if err := m.fitLoopSections(); err != nil {
+			if tt.weights != nil {
+				m.Morphs = []CharacterMotionMorph{{Mesh: "face", Targets: []string{"smile"}}}
+				m.Clips[0].morphs = []motionMorphChannel{newMotionMorphChannel(0, 1, tt.weights)}
+			}
+			if err := m.fitLoops(); err != nil {
 				t.Fatal(err)
 			}
 			if clip := m.Clips[0]; clip.LoopStart != tt.wantStart || clip.LoopEnd != tt.wantEnd ||
-				clip.LoopEntry != tt.wantIn {
-				t.Errorf("loop section %d-%d entered at %d, want %d-%d entered at %d", clip.LoopStart,
-					clip.LoopEnd, clip.LoopEntry, tt.wantStart, tt.wantEnd, tt.wantIn)
+				clip.LoopEntry != tt.wantIn || clip.Seamless != tt.wantSeamless {
+				t.Errorf("loop section %d-%d entered at %d, seamless %v; want %d-%d entered at %d, seamless %v",
+					clip.LoopStart, clip.LoopEnd, clip.LoopEntry, clip.Seamless, tt.wantStart, tt.wantEnd, tt.wantIn,
+					tt.wantSeamless)
 			}
 		})
 	}

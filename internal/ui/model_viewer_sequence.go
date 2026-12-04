@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/myparsleycat/fairy"
+	"github.com/samber/lo"
 
 	modelviewer "nahida.live/desktop/internal/tools/model_viewer"
 )
@@ -90,6 +91,10 @@ type sequencer struct {
 	wake uint64
 	// missing holds the clips shots name that the mod or motion lacks, which are logged once.
 	missing map[string]bool
+	// loops holds whether each clip of the motion loopsOf repeated before the shots set it, to restore when the
+	// sequence stops.
+	loops   []bool
+	loopsOf *viewerMotion
 }
 
 func (s *sequencer) elapsed(now time.Time) time.Duration {
@@ -211,6 +216,12 @@ func (v *ModelViewer) stopSequence() {
 	if s := v.sequence; s != nil {
 		s.wake++
 		v.sequence = nil
+		if m := v.activeMotion(); m != nil && m == s.loopsOf {
+			for i, loop := range s.loops {
+				m.clips[i].Loop = loop
+			}
+			v.revision++
+		}
 	}
 }
 
@@ -276,6 +287,13 @@ func (v *ModelViewer) playShotTrack(track viewerTrack, t *wallpaperTrack, fade t
 	}
 	v.setTrackSpeed(track, t.Speed)
 	v.setTrackStepped(track, t.Stepped)
+	if m := v.activeMotion(); track == trackMotion && m != nil {
+		if s := v.sequence; s != nil && s.loopsOf != m {
+			s.loopsOf = m
+			s.loops = lo.Map(m.clips, func(clip modelviewer.ModelViewerAnimationClip, _ int) bool { return clip.Loop })
+		}
+		m.loopClip(index, t.Loop)
+	}
 	if t.Paused {
 		v.setTrackPlaying(track, false)
 		v.setTrackFrame(track, min(max(t.Frame, 0), max(len(clips[index].Frames)-1, 0)))

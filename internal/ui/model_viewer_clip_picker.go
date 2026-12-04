@@ -93,9 +93,9 @@ func (v *ModelViewer) closeClipPicker(tracks []viewerTrack) {
 	}
 }
 
-// animationClipPicker names the clip track shows and, when it has others, opens a panel above the bar with the
-// clips as tiles, under a tab for each group when they have more than one. Its icon tells the mod's clips from the
-// character's motions.
+// animationClipPicker names the clip track shows and, when it has others or plays the character's motions, opens a
+// panel above the bar with the clips as tiles, under a tab for each group when they have more than one. Its icon
+// tells the mod's clips from the character's motions.
 func (v *ModelViewer) animationClipPicker(
 	t kit.Theme,
 	track viewerTrack,
@@ -114,7 +114,7 @@ func (v *ModelViewer) animationClipPicker(
 		trigger.W(viewerAnimationClipWidth)
 	}
 	clips := v.trackClips(track)
-	if len(clips) <= 1 {
+	if len(clips) <= 1 && track != trackMotion {
 		return trigger
 	}
 
@@ -140,8 +140,8 @@ func (v *ModelViewer) animationClipPicker(
 	})
 }
 
-// clipPickerPanel shows the clips of track as tiles, the one playing selected. The tab shown is the one last picked,
-// or the group of the clip playing.
+// clipPickerPanel shows the clips of track as tiles, the one playing selected, and for the character's motions
+// whether the clip playing repeats. The tab shown is the one last picked, or the group of the clip playing.
 func (v *ModelViewer) clipPickerPanel(
 	t kit.Theme,
 	track viewerTrack,
@@ -163,7 +163,8 @@ func (v *ModelViewer) clipPickerPanel(
 	group := groups[current]
 
 	columns := viewerClipTileColumns
-	if len(groups) == 1 {
+	// The motion panel keeps its full width so the loop checkbox's label stays on one line.
+	if len(groups) == 1 && track != trackMotion {
 		columns = min(len(clips), viewerClipTileColumns)
 	}
 	width := float32(columns)*viewerClipTileWidth + float32(columns-1)*viewerClipTileGap + 2*viewerClipPanelPad
@@ -185,6 +186,9 @@ func (v *ModelViewer) clipPickerPanel(
 		tiles.Child(v.clipTile(t, track, clips[i], clips[i].ID == clip.ID))
 	}
 	body.Child(tiles)
+	if track == trackMotion {
+		body.Child(kit.Checkbox(clip.Loop, v.setMotionLoop, kit.Label(T("page.tools.model_viewer.animation_loop"))))
+	}
 
 	return t.Surface(body, t.Popover).W(width).Pad(viewerClipPanelPad).
 		Radius(t.RadiusLg()).Ring(1, t.Foreground.Alpha(0.1)).Color(t.PopoverForeground).

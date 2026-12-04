@@ -19,11 +19,17 @@ const (
 	// motionLoopVisible, in square metres, is the mean squared joint distance below which two poses look the same:
 	// about 3 mm per joint, so a near-still clip keeps its segment times.
 	motionLoopVisible = 1e-5
+	// motionSeamSpan is how many frames at each end of a clip that plays once are measured to tell whether it repeats
+	// cleanly; shorter clips are never seamless.
+	motionSeamSpan = 8
+	// motionWeightVisible is the change of a shape key weight below which the face looks the same.
+	motionWeightVisible = 0.05
 )
 
-// fitLoopSections moves each loop section that does not repeat cleanly onto the nearby frames whose poses do, and
-// sets the frame the start part continues into when it does not join the loop section where it starts.
-func (m *CharacterMotion) fitLoopSections() error {
+// fitLoops moves each loop section that does not repeat cleanly onto the nearby frames whose poses do, sets the frame
+// the start part continues into when it does not join the loop section where it starts, and marks the clips that play
+// once but repeat cleanly as seamless.
+func (m *CharacterMotion) fitLoops() error {
 	pose := m.NewPose()
 	bones := make([][12]float32, len(m.nodes))
 	rest := make([][3]float64, len(m.nodes))
@@ -39,15 +45,15 @@ func (m *CharacterMotion) fitLoopSections() error {
 			}
 		}
 	}
+	// The joints are in mod units, which are centimetres in WWMI.
+	unit := m.fromMetres(1)
+	visible := motionLoopVisible * unit * unit
 	for c := range m.Clips {
 		clip := &m.Clips[c]
-		if !clip.Loop || clip.LoopEnd <= clip.LoopStart+motionLoopReach*2 {
+		once := !clip.Loop && clip.Frames >= motionSeamSpan*2
+		if !once && (!clip.Loop || clip.LoopEnd <= clip.LoopStart+motionLoopReach*2) {
 			continue
 		}
-
-		// Joint positions of every frame from just before the start part's end to just past the loop section's.
-		first := max(clip.LoopStart-motionLoopReach-2, 0)
-		last := min(clip.LoopEnd+motionLoopReach, clip.Frames-1)
 		var shown []int
 		stowed := m.StowedNodes(c)
 		for i, skin := range skinned {
@@ -55,6 +61,74 @@ func (m *CharacterMotion) fitLoopSections() error {
 				shown = append(shown, i)
 			}
 		}
+
+		if once {
+			// Joint positions of the first and the last motionSeamSpan frames.
+			frames := clip.Frames
+			joints := make([][][3]float64, motionSeamSpan*2)
+			frame := func(k int) int {
+				if k < motionSeamSpan {
+					return k
+				}
+				return frames - motionSeamSpan*2 + k
+			}
+			for k := range joints {
+				if err := pose.Evaluate(c, frame(k), bones); err != nil {
+					return err
+				}
+				joints[k] = posedJoints(bones, rest, shown)
+			}
+			at := func(f int) [][3]float64 {
+				if f < motionSeamSpan {
+					return joints[f]
+				}
+				return joints[f-frames+motionSeamSpan*2]
+			}
+
+			steps := make([]float64, 0, motionSeamSpan*2-2)
+			for k := 0; k+1 < len(joints); k++ {
+				if k+1 != motionSeamSpan {
+					steps = append(steps, jointDistance(joints[k], joints[k+1]))
+				}
+			}
+			slices.Sort(steps)
+			step := steps[len(steps)/2]
+
+			// The clip repeats cleanly as a loop section does, ending on its last frame or, when that repeats its
+			// first, on the one before.
+			wrap := func(end int) float64 {
+				return jointBend(at(end-2), at(end-1), at(0)) + jointBend(at(end-1), at(0), at(1))
+			}
+			end, best := frames, wrap(frames)
+			if d := wrap(frames - 1); d < best {
+				end, best = frames-1, d
+			}
+			seamless := best <= max(step, visible)
+			// A shape key may change at the wrap by twice its step on either side, as motionLoopCut lets the joints
+			// of a loop section, or by an amount too small to see.
+			for _, channel := range clip.morphs {
+				count := len(m.Morphs[channel.morph].Targets)
+				before, last := channel.weights(end-2, count), channel.weights(end-1, count)
+				first, after := channel.weights(0, count), channel.weights(1, count)
+				for k := range count {
+					near := max(abs32(last[k]-before[k]), abs32(after[k]-first[k]))
+					if abs32(first[k]-last[k]) > max(2*near, motionWeightVisible) {
+						seamless = false
+					}
+				}
+			}
+			if seamless {
+				clip.Seamless = true
+				if end < frames {
+					clip.LoopEnd = end
+				}
+			}
+			continue
+		}
+
+		// Joint positions of every frame from just before the start part's end to just past the loop section's.
+		first := max(clip.LoopStart-motionLoopReach-2, 0)
+		last := min(clip.LoopEnd+motionLoopReach, clip.Frames-1)
 		joints := make([][][3]float64, last-first+1)
 		for f := range joints {
 			if err := pose.Evaluate(c, first+f, bones); err != nil {
@@ -71,7 +145,7 @@ func (m *CharacterMotion) fitLoopSections() error {
 		}
 		slices.Sort(steps)
 		step := steps[len(steps)/2]
-		cutStep := max(step*motionLoopCut, motionLoopVisible)
+		cutStep := max(step*motionLoopCut, visible)
 
 		// A start part that cuts into the loop does so at the largest step near the segment time that stands far
 		// above the mean of the steps on both sides of it, which tells it from a fast but continuous move. The loop
@@ -105,7 +179,7 @@ func (m *CharacterMotion) fitLoopSections() error {
 		if start >= low && start <= high {
 			best = wrap(start, end)
 		}
-		if best > max(step, motionLoopVisible) {
+		if best > max(step, visible) {
 			for a := low; a <= high; a++ {
 				for b := clip.LoopEnd - motionLoopReach; b <= last; b++ {
 					if b > a+motionLoopReach {

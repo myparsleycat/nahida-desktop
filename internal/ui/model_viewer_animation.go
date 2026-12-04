@@ -56,6 +56,8 @@ type viewerPlayback struct {
 	applied time.Time
 	// cycles counts the plays of a clip that ended: each wrap of a looping clip and each end of one that does not.
 	cycles int
+	// ended marks a clip that does not loop stopped at its end by itself, not paused there.
+	ended bool
 	// resume holds whether playback continues once a drag of the frame slider ends.
 	resume *bool
 	// scrubWidth is the measured width of the frame scrubber.
@@ -248,6 +250,16 @@ func animationLoopEntry(clip *modelviewer.ModelViewerAnimationClip) int {
 	return start
 }
 
+// animationPlayFrames is how many frames a clip played from its first frame steps through until loops plays of it
+// ended: wraps of a looping clip, the first of which plays its start part, or ends of one that does not loop.
+func animationPlayFrames(clip *modelviewer.ModelViewerAnimationClip, loops int) int {
+	if !clip.Loop {
+		return loops * (len(clip.Frames) - 1)
+	}
+	start, end := animationLoopBounds(clip, 0)
+	return start + end - animationLoopEntry(clip) + (loops-1)*(end-start)
+}
+
 // loopAnimationFrame wraps index, reached by playing a looping clip forward from current, back into its loop
 // section, and returns how many times it wrapped. Played from before the loop section, it goes on into the section
 // at its entry frame.
@@ -310,7 +322,7 @@ func (v *ModelViewer) startTrack(track viewerTrack, clipID string) {
 func (v *ModelViewer) startAnimation(clipID string) {
 	v.anim.clipID = clipID
 	v.anim.heldWavePhases = nil
-	v.anim.frame, v.anim.resume = 0, nil
+	v.anim.frame, v.anim.resume, v.anim.ended = 0, nil, false
 	clip := v.animationClip()
 	v.anim.playing = clip != nil && len(clip.Frames) > 1
 	v.anim.awaitingClock = clip != nil && !clip.ClockEnabled(v.anim.rateState)
@@ -328,6 +340,9 @@ func (v *ModelViewer) startAnimation(clipID string) {
 }
 
 func (v *ModelViewer) seekTrackFrame(track viewerTrack, index int) {
+	if p := v.playback(track); p != nil {
+		p.ended = false
+	}
 	if track == trackMotion {
 		if m := v.activeMotion(); m != nil {
 			m.fadeStart, m.fadeStowed = time.Time{}, nil
@@ -353,6 +368,7 @@ func (v *ModelViewer) setTrackPlaying(track viewerTrack, playing bool) {
 	clip := v.trackClip(track)
 	wasPlaying := p.playing
 	p.playing = playing && clip != nil && len(clip.Frames) > 1
+	p.ended = false
 	restart := p.playing && !clip.Loop && p.frame >= len(clip.Frames)-1
 	if track == trackMod && !p.playing && v.untrimmed > 0 {
 		v.trimDevice()
@@ -681,7 +697,7 @@ func (v *ModelViewer) trackTick(track viewerTrack, p *viewerPlayback, clock uint
 		v.setTrackFrame(track, frame)
 	}
 	if complete {
-		p.playing = false
+		p.playing, p.ended = false, true
 		return
 	}
 	next := time.Duration(float64(time.Second)/fps) - time.Since(p.applied)

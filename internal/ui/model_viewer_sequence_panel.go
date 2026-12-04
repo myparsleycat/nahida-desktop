@@ -319,7 +319,7 @@ func (v *ModelViewer) captureShot() WallpaperShot {
 
 // shotCountable reports whether shot's timing clip plays, so its length can be counted in loops.
 func (v *ModelViewer) shotCountable(shot WallpaperShot) bool {
-	return v.shotLoopSeconds(shot) > 0
+	return v.shotPlaySeconds(shot) > 0
 }
 
 func (v *ModelViewer) findClip(track viewerTrack, id string) *modelviewer.ModelViewerAnimationClip {
@@ -333,21 +333,27 @@ func (v *ModelViewer) findClip(track viewerTrack, id string) *modelviewer.ModelV
 // shotLength is how long shot plays: its loops of its timing clip at the clip's rate, or its seconds.
 func (v *ModelViewer) shotLength(shot WallpaperShot) time.Duration {
 	if shot.Loops > 0 {
-		if seconds := v.shotLoopSeconds(shot); seconds > 0 {
-			return time.Duration(float64(shot.Loops) * seconds * float64(time.Second))
+		if seconds := v.shotPlaySeconds(shot); seconds > 0 {
+			return time.Duration(seconds * float64(time.Second))
 		}
 	}
 	return shot.duration()
 }
 
-func (v *ModelViewer) shotLoopSeconds(shot WallpaperShot) float64 {
+// shotPlaySeconds is how long shot's timing clip takes to end its loops, or one play when the shot is timed in
+// seconds, repeating as the shot has it; zero when the clip does not play.
+func (v *ModelViewer) shotPlaySeconds(shot WallpaperShot) float64 {
 	track, t := shot.timingTrack()
 	if t == nil || t.Paused {
 		return 0
 	}
-	clip := v.findClip(track, t.Clip)
-	if clip == nil || len(clip.Frames) < 2 {
+	found := v.findClip(track, t.Clip)
+	if found == nil || len(found.Frames) < 2 {
 		return 0
+	}
+	clip := *found
+	if m := v.activeMotion(); track == trackMotion && m != nil {
+		clip.Loop = m.shotLoop(m.clipNumber(clip.ID), t.Loop)
 	}
 	rate := t.Speed
 	if rate <= 0 {
@@ -365,7 +371,7 @@ func (v *ModelViewer) shotLoopSeconds(shot WallpaperShot) float64 {
 			return 0
 		}
 	}
-	return float64(len(clip.Frames)) / (normalizeAnimationFPS(fps) * rate)
+	return float64(animationPlayFrames(&clip, max(shot.Loops, 1))) / (normalizeAnimationFPS(fps) * rate)
 }
 
 // syncSelectedShot records a change the user made in the viewer, to the camera, form, toggles or clips, into the
@@ -428,7 +434,7 @@ func trackEqual(a, b *wallpaperTrack) bool {
 		return a == b
 	}
 	return a.Clip == b.Clip && a.Paused == b.Paused && a.Speed == b.Speed && a.Stepped == b.Stepped &&
-		(!a.Paused || a.Frame == b.Frame)
+		(!a.Paused || a.Frame == b.Frame) && (a.Loop == nil) == (b.Loop == nil) && (a.Loop == nil || *a.Loop == *b.Loop)
 }
 
 // stateEqual compares toggle states by their JSON, so a value read back from JSON as float64 equals the int it was.

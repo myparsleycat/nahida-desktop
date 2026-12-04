@@ -45,6 +45,8 @@ type wallpaperTrack struct {
 	Paused  bool    `json:"paused,omitempty"`
 	Speed   float64 `json:"speed,omitempty"`
 	Stepped bool    `json:"stepped,omitempty"`
+	// Loop is whether a motion clip repeats, set only where the user changed it from the clip's own.
+	Loop *bool `json:"loop,omitempty"`
 }
 
 type wallpaperCamera struct {
@@ -99,7 +101,13 @@ func (v *ModelViewer) wallpaperTrack(track viewerTrack) *wallpaperTrack {
 	if p == nil || p.clipID == "" {
 		return nil
 	}
-	return &wallpaperTrack{Clip: p.clipID, Frame: p.frame, Paused: !p.playing, Speed: p.speed, Stepped: p.stepped}
+	t := &wallpaperTrack{Clip: p.clipID, Frame: p.frame, Paused: !p.playing, Speed: p.speed, Stepped: p.stepped}
+	if m := v.activeMotion(); track == trackMotion && m != nil {
+		if n := m.clipNumber(p.clipID); m.clips[n].Loop != m.motion.Clips[n].Repeats() {
+			t.Loop = new(m.clips[n].Loop)
+		}
+	}
+	return t
 }
 
 // restoreWallpaperTrack plays the clip of t on track, once the track's clips are loaded. A clip the mod or the
@@ -121,6 +129,9 @@ func (v *ModelViewer) restoreWallpaperTrack(track viewerTrack, t *wallpaperTrack
 		v.setTrackSpeed(track, t.Speed)
 	}
 	v.setTrackStepped(track, t.Stepped)
+	if m := v.activeMotion(); track == trackMotion && m != nil {
+		m.loopClip(index, t.Loop)
+	}
 	if t.Paused {
 		v.setTrackPlaying(track, false)
 		frames := len(v.trackClips(track)[index].Frames)

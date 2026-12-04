@@ -15,6 +15,7 @@ import (
 	"github.com/myparsleycat/fairy"
 	"github.com/myparsleycat/fairy/d3d"
 	"github.com/myparsleycat/fairy/kit"
+	"github.com/samber/lo"
 
 	"nahida.live/desktop/internal/infra"
 	"nahida.live/desktop/internal/setting"
@@ -285,6 +286,20 @@ func (v *ModelViewer) setCharacterMotion(enabled bool) {
 	}
 }
 
+// setMotionLoop sets whether the motion clip playing repeats. Turning it on plays again a clip that stopped at its
+// end.
+func (v *ModelViewer) setMotionLoop(on bool) {
+	p, clip := v.playback(trackMotion), v.trackClip(trackMotion)
+	if p == nil || clip == nil {
+		return
+	}
+	clip.Loop = on
+	if on && p.ended {
+		v.setTrackPlaying(trackMotion, true)
+	}
+	v.revision++
+}
+
 // syncMotion starts the character's motions for the scene shown when they are wanted, or stops them when they are
 // not or no longer apply. Call it on each build.
 func (v *ModelViewer) syncMotion() {
@@ -393,6 +408,17 @@ func (m *viewerMotion) defaultClip() string {
 		}), 0)
 	}
 	return m.clips[index].ID
+}
+
+// loopClip sets whether clip n repeats as a wallpaper or shot has it.
+func (m *viewerMotion) loopClip(n int, loop *bool) {
+	m.clips[n].Loop = m.shotLoop(n, loop)
+}
+
+// shotLoop is whether clip n repeats as a wallpaper or shot has it: loop, or when that is nil, the repeat its motion
+// data sets.
+func (m *viewerMotion) shotLoop(n int, loop *bool) bool {
+	return lo.FromPtrOr(loop, m.motion.Clips[n].Repeats())
 }
 
 func (v *ModelViewer) reportMotionError(err error, c *viewerCharacter) {
@@ -551,7 +577,8 @@ func loadViewerMotion(
 		}
 		m.clips = append(m.clips, modelviewer.ModelViewerAnimationClip{
 			ID: strconv.Itoa(i), Label: clip.Name, FPS: motion.FPS,
-			FrameStart: 0, FrameEnd: clip.Frames - 1, Loop: clip.Loop, LoopStart: clip.LoopStart, LoopEnd: clip.LoopEnd,
+			FrameStart: 0, FrameEnd: clip.Frames - 1, Loop: clip.Repeats(), LoopStart: clip.LoopStart,
+			LoopEnd:   clip.LoopEnd,
 			LoopEntry: clip.LoopEntry,
 			Frames:    frames,
 		})
@@ -742,7 +769,7 @@ func (v *ModelViewer) startMotionFade(clipID string, fade time.Duration) {
 		return
 	}
 	m.play.clipID = clipID
-	m.play.frame, m.play.resume = 0, nil
+	m.play.frame, m.play.resume, m.play.ended = 0, nil, false
 	clip := v.trackClip(trackMotion)
 	m.play.playing = clip != nil && len(clip.Frames) > 1
 	m.clipBox = viewerMotionBox{}

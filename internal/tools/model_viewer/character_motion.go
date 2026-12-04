@@ -312,7 +312,9 @@ type CharacterMotionClip struct {
 	LoopEnd int
 	// LoopEntry is the frame of the loop section the start part continues into, from LoopStart up to LoopEnd.
 	LoopEntry int
-	Frames    int
+	// Seamless marks a clip that does not loop but ends on the pose it starts from, so it repeats without a jump.
+	Seamless bool
+	Frames   int
 
 	channels []motionChannel
 	morphs   []motionMorphChannel
@@ -321,6 +323,9 @@ type CharacterMotionClip struct {
 	stowed     []bool
 	partStowed [3][]bool
 }
+
+// Repeats reports whether the clip plays in a loop by default: a loop clip, or a seamless one.
+func (c *CharacterMotionClip) Repeats() bool { return c.Loop || c.Seamless }
 
 // CharacterMotionMorph names a mesh whose shape keys a motion drives, and those keys in the order the clips give
 // their weights.
@@ -629,7 +634,7 @@ func parseCharacterMotion(compressed []byte, game string) (*CharacterMotion, err
 	if err := motion.markStowed(); err != nil {
 		return nil, err
 	}
-	if err := motion.fitLoopSections(); err != nil {
+	if err := motion.fitLoops(); err != nil {
 		return nil, err
 	}
 	if err := motion.markPartStowed(); err != nil {
