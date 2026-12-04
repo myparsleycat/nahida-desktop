@@ -696,15 +696,15 @@ func (x *XXMI) providerRuntimeDLL(ctx context.Context, cfg ImporterConfig) (*pro
 	}
 	_, data, err := x.readVerifiedProviderDLL(ctx, root, spec, version)
 	if err != nil {
-		return nil, fmt.Errorf("XXMI_RUNTIME_CORRUPTED: %w", err)
+		return nil, fmt.Errorf(LaunchBlockerRuntime+": %w", err)
 	}
 	companions, err := x.readVerifiedProviderCompanions(ctx, root, spec, version)
 	if err != nil {
-		return nil, fmt.Errorf("XXMI_RUNTIME_CORRUPTED: %w", err)
+		return nil, fmt.Errorf(LaunchBlockerRuntime+": %w", err)
 	}
 	for _, name := range spec.runtimeFiles(version) {
 		if _, err := x.verifiedProviderRuntimeFile(ctx, root, spec, version, name); err != nil {
-			return nil, fmt.Errorf("XXMI_RUNTIME_CORRUPTED: %w", err)
+			return nil, fmt.Errorf(LaunchBlockerRuntime+": %w", err)
 		}
 	}
 	return &providerRuntimeDLL{

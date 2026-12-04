@@ -14,7 +14,7 @@ import (
 
 // ErrAPMIGameProcessSelectionRequired means APMI needs an explicit client before launch.
 var ErrAPMIGameProcessSelectionRequired = errors.New(
-	"APMI_GAME_PROCESS_SELECTION_REQUIRED: set the Game process name in APMI settings",
+	LaunchBlockerAPMIProcess + ": set the Game process name in APMI settings",
 )
 
 // APMIGameProcessNames returns the executables offered when an APMI client must be selected.

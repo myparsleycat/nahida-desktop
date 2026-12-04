@@ -146,7 +146,7 @@ func editWWMILocalStorage(ctx context.Context, folder string, cfg ImporterConfig
 			return err
 		}
 		if wounded == "1" && !cfg.WWMI.DisableWoundedFX && !cfg.WoundedFXDecided {
-			return errors.New("WWMI_WOUNDED_FX_DECISION_REQUIRED")
+			return errors.New(LaunchBlockerWWMIWounded)
 		}
 		value := "1"
 		if cfg.WWMI.DisableWoundedFX {

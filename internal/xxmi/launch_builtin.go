@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 
+	"nahida.live/desktop/internal/db"
 	"nahida.live/desktop/internal/elevated"
 	"nahida.live/desktop/internal/infra"
 	"nahida.live/desktop/internal/platform"
@@ -45,8 +46,7 @@ func (x *XXMI) launchBuiltinGameLocked(
 	}
 	runtimeProvider := ""
 	rollbackState := "not-started"
-	gameExe := ""
-	processName := ""
+	var game builtinGameTarget
 	defer func() {
 		if returnErr != nil {
 			if x.eventEmit != nil {
@@ -64,8 +64,8 @@ func (x *XXMI) launchBuiltinGameLocked(
 					"rollback":        rollbackState,
 					"importerFolder":  cfg.ImporterFolder,
 					"gameFolder":      cfg.GameFolder,
-					"gameExe":         gameExe,
-					"gameProcess":     processName,
+					"gameExe":         game.executable,
+					"gameProcess":     game.processName,
 					"gameLaunch":      cfg.GameLaunch,
 					"injectionMethod": cfg.InjectionMethod,
 					"packageVersion":  cfg.PackageVersion.Pinned,
@@ -99,38 +99,8 @@ func (x *XXMI) launchBuiltinGameLocked(
 			})
 		}
 	}
-	if !cfg.Enabled {
-		return errors.New("XXMI_NOT_CONFIGURED")
-	}
-	if err := ValidateImporterSettings(key, cfg); err != nil {
+	if err := x.checkBuiltinLaunch(ctx, key, cfg); err != nil {
 		return err
-	}
-	if err := validateInstalledImporterPackage(key, cfg); err != nil {
-		return err
-	}
-
-	// The question is asked before the pre-launch command so answering it does not run that command twice.
-	if wwmiResourceTierArgument(key, cfg) != "" && !cfg.WWMI.ResourceTierDecided {
-		return errWWMIResourceTierUndecided
-	}
-	if d3d11ModeNoticeRequired(key, cfg) {
-		return errD3D11ModeNoticeRequired
-	}
-	if key == "APMI" {
-		processes, err := x.processSnapshot(ctx)
-		if err != nil {
-			return fmt.Errorf("snapshot APMI game processes: %w", err)
-		}
-		if slices.ContainsFunc(
-			cfg.gameProcessNames(key),
-			func(name string) bool { return processes[strings.ToLower(name)] },
-		) {
-			return errors.New("XXMI_GAME_RUNNING")
-		}
-		// The game is resolved again after the pre-launch command, which may change what is installed.
-		if _, err := x.resolveAPMIGame(ctx, cfg); err != nil {
-			return err
-		}
 	}
 
 	// Like the reference launcher, the pre-launch command runs before any other launch step, so it can
@@ -181,70 +151,8 @@ func (x *XXMI) launchBuiltinGameLocked(
 	}
 	packageSpec, _ := resolveImporterPackage(key, cfg)
 	progress("resolve-game")
-	usesPlatform := cfg.GameLaunch == "Steam" || cfg.GameLaunch == "Epic"
-	var platform platformLaunch
-	if usesPlatform {
-		// A store client knows where it installed the game, so the configured game folder is not consulted.
-		resolved, err := x.resolvePlatformLaunch(key, cfg)
-		if err != nil {
-			return err
-		}
-		platform, cfg.GameFolder = resolved, resolved.installDir
-	}
-	if cfg.GameLaunch == "Nexon" && !x.nexonInstalled() {
-		return fmt.Errorf("%w: Nexon Game Manager is not installed", errPlatformNotFound)
-	}
-	findGame := validateGameFolder
-	if usesPlatform {
-		findGame = findStoreGameFolder
-	}
-	if key == "APMI" {
-		lookup := cfg
-		if cfg.GameLaunch == "Nexon" {
-			lookup.GameProcessExe = packageSpec.nexonExeName
-		}
-		target, err := x.resolveAPMIGame(ctx, lookup)
-		if err != nil {
-			return err
-		}
-		gameExe, processName = target.executable, target.processName
-		cfg.GameFolder = ""
-		if gameExe != "" {
-			cfg.GameFolder = filepath.Dir(gameExe)
-			// Neither a manual nor a Nexon launch runs the executable from the game folder, so a game folder
-			// that overlaps the importer folder only skips the steps that edit game files.
-			if err := ValidateImporterSettings(key, cfg); err != nil {
-				x.log.Warn(map[string]any{
-					"importer": key, "stage": stage, "gameLaunch": cfg.GameLaunch, "gameFolder": cfg.GameFolder,
-					"gameExe": gameExe, "error": err.Error(),
-				}, "XXMI.StartGame")
-				cfg.GameFolder, gameExe = "", ""
-			}
-		}
-	} else {
-		game, err := findGame(ctx, key, cfg.GameFolder, packageSpec)
-		if err == nil {
-			cfg.GameFolder = game.Path
-			err = ValidateImporterSettings(key, cfg)
-		}
-		switch {
-		case err == nil:
-			gameExe = game.ExePath
-		case cfg.GameLaunch == "Direct":
-			return fmt.Errorf("XXMI_GAME_FOLDER_NOT_CONFIGURED: %w", err)
-		default:
-			// Only a direct launch runs the executable from the game folder. A store install with an
-			// unexpected layout, or one that overlaps the importer folder, still launches; it just
-			// skips the steps that edit game files.
-			x.log.Warn(map[string]any{
-				"importer": key, "stage": stage, "gameLaunch": cfg.GameLaunch, "gameFolder": cfg.GameFolder,
-				"error": err.Error(),
-			}, "XXMI.StartGame")
-			cfg.GameFolder = ""
-		}
-		processName = launchProcessName(cfg, packageSpec, gameExe)
-	}
-	parentExe, err := x.efmiParentExe(key, cfg, gameExe)
+	game, err = x.resolveBuiltinGame(ctx, key, cfg, packageSpec)
+	cfg.GameFolder = game.folder
 	if err != nil {
 		return err
 	}
@@ -304,9 +212,9 @@ func (x *XXMI) launchBuiltinGameLocked(
 			checkDCR = false
 		}
 	}
-	blockerTarget := gameExe
+	blockerTarget := game.executable
 	if blockerTarget == "" {
-		blockerTarget = processName
+		blockerTarget = game.processName
 	}
 	launchSettings := x.builtinLaunchSettings(cfg, migotoDLLUsed, guards)
 	if err := x.rejectLaunchBlockersFrom(ctx, key, blockerTarget, checkDCR, launchSettings); err != nil {
@@ -348,7 +256,7 @@ func (x *XXMI) launchBuiltinGameLocked(
 		}
 		progress("validate-runtime")
 		if err := validateDeployedRuntime(cfg.ImporterFolder, cfg.Mode); err != nil {
-			return fmt.Errorf("XXMI_RUNTIME_CORRUPTED: %w", err)
+			return fmt.Errorf(LaunchBlockerRuntime+": %w", err)
 		}
 		var providerINI []byte
 		if cfg.Mode == RuntimeXXMI {
@@ -358,20 +266,20 @@ func (x *XXMI) launchBuiltinGameLocked(
 			}
 			cacheFolder, err := x.runtimeLibsFolder(ctx, cacheRoot, runtimeSource, true)
 			if err != nil {
-				return fmt.Errorf("XXMI_RUNTIME_CORRUPTED: %w", err)
+				return fmt.Errorf(LaunchBlockerRuntime+": %w", err)
 			}
 			d3d11Folder := cacheFolder
 			var companions []string
 			if runtimeProvider != "" && !cfg.Migoto.UnsafeMode {
 				d3d11Folder, companions, err = x.verifiedProviderDLLFolder(ctx, cacheRoot, runtimeProvider)
 				if err != nil {
-					return fmt.Errorf("XXMI_RUNTIME_CORRUPTED: %w", err)
+					return fmt.Errorf(LaunchBlockerRuntime+": %w", err)
 				}
 			}
 			if err := validateXXMIRuntimeFiles(
 				cfg.ImporterFolder, cacheFolder, d3d11Folder, companions, cfg.Migoto.UnsafeMode,
 			); err != nil {
-				return fmt.Errorf("XXMI_RUNTIME_CORRUPTED: %w", err)
+				return fmt.Errorf(LaunchBlockerRuntime+": %w", err)
 			}
 			if runtimeProvider != "" {
 				// Without the provider's d3dx.ini the file is only edited in place, so the launch goes on
@@ -384,7 +292,7 @@ func (x *XXMI) launchBuiltinGameLocked(
 		} else if !cfg.Migoto.UnsafeMode {
 			id, ok := strings.CutPrefix(runtimeSource, "legacy@")
 			if !ok || len(id) != 12 || strings.Trim(id, "0123456789abcdef") != "" {
-				return errors.New("XXMI_RUNTIME_CORRUPTED: invalid legacy source")
+				return errors.New(LaunchBlockerRuntime + ": invalid legacy source")
 			}
 			cacheRoot, err := x.cacheRoot()
 			if err != nil {
@@ -392,11 +300,11 @@ func (x *XXMI) launchBuiltinGameLocked(
 			}
 			cacheFolder := filepath.Join(cacheRoot, "packages", "legacy-3dmigoto", id)
 			if err := validateLegacyRuntimeFiles(cfg.ImporterFolder, cacheFolder); err != nil {
-				return fmt.Errorf("XXMI_RUNTIME_CORRUPTED: %w", err)
+				return fmt.Errorf(LaunchBlockerRuntime+": %w", err)
 			}
 		}
 		progress("update-ini")
-		if err := x.updateLaunchINI(ctx, key, cfg, processName, providerINI); err != nil {
+		if err := x.updateLaunchINI(ctx, key, cfg, game.processName, providerINI); err != nil {
 			return err
 		}
 
@@ -503,7 +411,7 @@ func (x *XXMI) launchBuiltinGameLocked(
 	}
 	fpsUnlockerFolder := ""
 	if usesFPSUnlocker(cfg) {
-		fpsUnlockerFolder, err = x.prepareFPSUnlocker(ctx, cfg, gameExe, warn)
+		fpsUnlockerFolder, err = x.prepareFPSUnlocker(ctx, cfg, game.executable, warn)
 		if err != nil {
 			return fmt.Errorf("GIMI_FPS_UNLOCKER_CONFIG_FAILED: %w", err)
 		}
@@ -518,14 +426,14 @@ func (x *XXMI) launchBuiltinGameLocked(
 	}
 	if cfg.GameLaunch == "Steam" {
 		progress("platform-options")
-		if cfg.ConfigurePlatformLaunchOptions && skipsPlatformGameLauncher(key, cfg) && gameExe == "" {
+		if cfg.ConfigurePlatformLaunchOptions && skipsPlatformGameLauncher(key, cfg) && game.executable == "" {
 			x.notifyLaunchWarning(key, launchWarning{
 				code: launchWarningLauncherNotSkipped,
 				err:  errors.New("game executable was not found in the Steam installation"),
 			})
 		}
-		options := platformCommandLine(key, cfg, gameExe)
-		if err := x.prepareSteamLaunch(ctx, platform, options, cfg.ConfigurePlatformLaunchOptions); err != nil {
+		options := platformCommandLine(key, cfg, game.executable)
+		if err := x.prepareSteamLaunch(ctx, game.store, options, cfg.ConfigurePlatformLaunchOptions); err != nil {
 			return err
 		}
 	}
@@ -534,7 +442,7 @@ func (x *XXMI) launchBuiltinGameLocked(
 		return err
 	}
 	launchSpec, err := x.builtinLaunchSpec(
-		ctx, key, cfg, gameExe, processName, parentExe, fpsUnlockerFolder, migotoDLLUsed,
+		ctx, key, cfg, game.executable, game.processName, game.parentExe, fpsUnlockerFolder, migotoDLLUsed,
 	)
 	if err != nil {
 		return err
@@ -551,13 +459,13 @@ func (x *XXMI) launchBuiltinGameLocked(
 			return err
 		}
 	}
-	if usesPlatform {
-		platform.apply(&launchSpec, cfg)
+	if game.usesPlatform {
+		game.store.apply(&launchSpec, cfg)
 	}
 	if migotoDLLUsed {
 		gameDir := ""
-		if gameExe != "" {
-			gameDir = filepath.Dir(gameExe)
+		if game.executable != "" {
+			gameDir = filepath.Dir(game.executable)
 		}
 		session, err := x.recordDiagnosticsLaunch(
 			ctx, key, cfg.ImporterFolder, launchSpec.WorkDir, gameDir, cfg.GameFolder, cfg.ImporterFolder,
@@ -576,7 +484,7 @@ func (x *XXMI) launchBuiltinGameLocked(
 	var result inject.LaunchResult
 	switch cfg.GameLaunch {
 	case "Epic":
-		uri := platform.epicApp.LaunchURI(platformCommandLine(key, cfg, gameExe))
+		uri := game.store.epicApp.LaunchURI(platformCommandLine(key, cfg, game.executable))
 		result, err = x.launchWithURI(ctx, launchSpec, uri)
 	case "Nexon":
 		result, err = x.launchWithURI(ctx, launchSpec, gameplatform.NexonLaunchURI(packageSpec.nexonGameID))
@@ -586,6 +494,151 @@ func (x *XXMI) launchBuiltinGameLocked(
 	if err != nil {
 		return err
 	}
+	if game.executable != "" {
+		hookDir = filepath.Dir(game.executable)
+	}
+	x.finishBuiltinLaunch(ctx, key, cfg, result, hookDir, client, progress, warn)
+	return nil
+}
+
+func (x *XXMI) checkBuiltinLaunch(ctx context.Context, key string, cfg ImporterConfig) error {
+	if !cfg.Enabled {
+		return errors.New("XXMI_NOT_CONFIGURED")
+	}
+	if err := ValidateImporterSettings(key, cfg); err != nil {
+		return err
+	}
+	if err := validateInstalledImporterPackage(key, cfg); err != nil {
+		return err
+	}
+
+	// The question is asked before the pre-launch command so answering it does not run that command twice.
+	if wwmiResourceTierArgument(key, cfg) != "" && !cfg.WWMI.ResourceTierDecided {
+		return errWWMIResourceTierUndecided
+	}
+	if d3d11ModeNoticeRequired(key, cfg) {
+		return errD3D11ModeNoticeRequired
+	}
+	if key == "APMI" {
+		processes, err := x.processSnapshot(ctx)
+		if err != nil {
+			return fmt.Errorf("snapshot APMI game processes: %w", err)
+		}
+		if slices.ContainsFunc(
+			cfg.gameProcessNames(key),
+			func(name string) bool { return processes[strings.ToLower(name)] },
+		) {
+			return errors.New("XXMI_GAME_RUNNING")
+		}
+		// The game is resolved again after the pre-launch command, which may change what is installed.
+		if _, err := x.resolveAPMIGame(ctx, cfg); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+type builtinGameTarget struct {
+	folder       string
+	executable   string
+	processName  string
+	parentExe    string
+	usesPlatform bool
+	store        platformLaunch
+}
+
+func (x *XXMI) resolveBuiltinGame(
+	ctx context.Context,
+	key string,
+	cfg ImporterConfig,
+	packageSpec importerPackageSpec,
+) (builtinGameTarget, error) {
+	game := builtinGameTarget{
+		folder:       cfg.GameFolder,
+		usesPlatform: cfg.GameLaunch == "Steam" || cfg.GameLaunch == "Epic",
+	}
+	if game.usesPlatform {
+		// A store client knows where it installed the game, so the configured game folder is not consulted.
+		resolved, err := x.resolvePlatformLaunch(key, cfg)
+		if err != nil {
+			return game, err
+		}
+		game.store, cfg.GameFolder = resolved, resolved.installDir
+		game.folder = cfg.GameFolder
+	}
+	if cfg.GameLaunch == "Nexon" && !x.nexonInstalled() {
+		return game, fmt.Errorf("%w: Nexon Game Manager is not installed", errPlatformNotFound)
+	}
+	findGame := validateGameFolder
+	if game.usesPlatform {
+		findGame = findStoreGameFolder
+	}
+	if key == "APMI" {
+		lookup := cfg
+		if cfg.GameLaunch == "Nexon" {
+			lookup.GameProcessExe = packageSpec.nexonExeName
+		}
+		target, err := x.resolveAPMIGame(ctx, lookup)
+		if err != nil {
+			return game, err
+		}
+		game.executable, game.processName = target.executable, target.processName
+		cfg.GameFolder = ""
+		if game.executable != "" {
+			cfg.GameFolder = filepath.Dir(game.executable)
+			// Neither a manual nor a Nexon launch runs the executable from the game folder, so a game folder
+			// that overlaps the importer folder only skips the steps that edit game files.
+			if err := ValidateImporterSettings(key, cfg); err != nil {
+				x.log.Warn(map[string]any{
+					"importer":   key,
+					"stage":      "resolve-game",
+					"gameLaunch": cfg.GameLaunch,
+					"gameFolder": cfg.GameFolder,
+					"gameExe":    game.executable,
+					"error":      err.Error(),
+				}, "XXMI.StartGame")
+				cfg.GameFolder, game.executable = "", ""
+			}
+		}
+	} else {
+		found, err := findGame(ctx, key, cfg.GameFolder, packageSpec)
+		if err == nil {
+			cfg.GameFolder = found.Path
+			err = ValidateImporterSettings(key, cfg)
+		}
+		switch {
+		case err == nil:
+			game.executable = found.ExePath
+		case cfg.GameLaunch == "Direct":
+			game.folder = cfg.GameFolder
+			return game, fmt.Errorf(LaunchBlockerGameFolder+": %w", err)
+		default:
+			// Only a direct launch runs the executable from the game folder. A store install with an
+			// unexpected layout, or one that overlaps the importer folder, still launches; it just
+			// skips the steps that edit game files.
+			x.log.Warn(map[string]any{
+				"importer": key, "stage": "resolve-game", "gameLaunch": cfg.GameLaunch, "gameFolder": cfg.GameFolder,
+				"error": err.Error(),
+			}, "XXMI.StartGame")
+			cfg.GameFolder = ""
+		}
+		game.processName = launchProcessName(cfg, packageSpec, game.executable)
+	}
+	game.folder = cfg.GameFolder
+	parentExe, err := x.efmiParentExe(key, cfg, game.executable)
+	game.parentExe = parentExe
+	return game, err
+}
+
+func (x *XXMI) finishBuiltinLaunch(
+	ctx context.Context,
+	key string,
+	cfg ImporterConfig,
+	result inject.LaunchResult,
+	hookDir string,
+	client *db.Client,
+	progress, warn func(string),
+) {
 	if cfg.GameLaunch == "Nexon" {
 		x.startCloseAfterLaunch(key, cfg.CloseAfterLaunch, result.PID)
 	}
@@ -601,9 +654,6 @@ func (x *XXMI) launchBuiltinGameLocked(
 
 	// The game is already running, so later failures are reported as warnings instead of a failed launch.
 	progress("post-load")
-	if gameExe != "" {
-		hookDir = filepath.Dir(gameExe)
-	}
 	if err := runLaunchHook(ctx, cfg.RunPostLoad, hookDir); err != nil {
 		var exit *exec.ExitError
 		if errors.As(err, &exit) {
@@ -618,7 +668,6 @@ func (x *XXMI) launchBuiltinGameLocked(
 	}
 	x.log.Info(fmt.Sprintf("Started %s (PID: %d, verified: %t)", key, result.PID, result.InjectionVerified),
 		"XXMI.StartGame")
-	return nil
 }
 
 func filterImporterAccessPaths(importerFolder string, paths []string) (allowed, excluded []string) {
@@ -826,7 +875,7 @@ func (x *XXMI) builtinLaunchSpec(
 		}
 		folder, err := x.runtimeLibsFolder(ctx, cacheRoot, deployed.Source, false)
 		if err != nil {
-			return inject.LaunchSpec{}, fmt.Errorf("XXMI_RUNTIME_CORRUPTED: %w", err)
+			return inject.LaunchSpec{}, fmt.Errorf(LaunchBlockerRuntime+": %w", err)
 		}
 		spec.LoaderDLL, err = verifiedLaunchFile(filepath.Join(folder, providerLoaderName))
 		if err != nil {
@@ -914,7 +963,7 @@ func (x *XXMI) useExtraDLLInjector(ctx context.Context, cfg ImporterConfig, spec
 	cacheFolder := filepath.Join(cacheRoot, "packages", "xxmi-libs", version)
 	if err := x.EnsureLibsVersion(ctx, version); err != nil {
 		if info, statErr := os.Stat(cacheFolder); statErr == nil && info.IsDir() {
-			return fmt.Errorf("XXMI_RUNTIME_CORRUPTED: %w", err)
+			return fmt.Errorf(LaunchBlockerRuntime+": %w", err)
 		}
 		return err
 	}
@@ -923,13 +972,12 @@ func (x *XXMI) useExtraDLLInjector(ctx context.Context, cfg ImporterConfig, spec
 }
 
 // errWWMIResourceTierUndecided stops the first direct WWMI launch until the user picks the resource
-// quality. The renderer keys its dialog off this literal; keep it in sync with use-launch-guard.tsx.
-var errWWMIResourceTierUndecided = errors.New("WWMI_RESOURCE_TIER_DECISION_REQUIRED")
+// quality.
+var errWWMIResourceTierUndecided = errors.New(LaunchBlockerResourceTier)
 
 // errD3D11ModeNoticeRequired stops the first Epic Games launch of a game that needs DirectX 11
-// until the user has seen how to turn it on. The renderer keys its dialog off this literal; keep
-// it in sync with use-launch-guard.tsx.
-var errD3D11ModeNoticeRequired = errors.New("XXMI_D3D11_MODE_NOTICE_REQUIRED")
+// until the user has seen how to turn it on.
+var errD3D11ModeNoticeRequired = errors.New(LaunchBlockerD3D11Mode)
 
 // d3d11ModeNoticeRequired reports whether the launch still owes the DirectX 11 reminder. The games'
 // official launchers, which Epic Games opens first, pick the renderer themselves. The launcher of

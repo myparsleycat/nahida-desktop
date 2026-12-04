@@ -17,18 +17,7 @@ import (
 	"nahida.live/desktop/internal/xxmi"
 )
 
-// Launch blocker codes, kept in sync with internal/xxmi/launch_guard.go and launch_builtin.go.
 const (
-	blockerDCR           = "GIMI_DCR_ENABLED"
-	blockerSmoothMotion  = "NVIDIA_SMOOTH_MOTION_ENABLED"
-	blockerWWMIWounded   = "WWMI_WOUNDED_FX_DECISION_REQUIRED"
-	blockerResourceTier  = "WWMI_RESOURCE_TIER_DECISION_REQUIRED"
-	blockerD3D11Mode     = "XXMI_D3D11_MODE_NOTICE_REQUIRED"
-	blockerLogging       = "XXMI_LOGGING_ENABLED"
-	blockerShaderCache   = "XXMI_SHADER_CACHE_DISABLED"
-	blockerGameFolder    = "XXMI_GAME_FOLDER_NOT_CONFIGURED"
-	blockerAPMIProcess   = "APMI_GAME_PROCESS_SELECTION_REQUIRED"
-	blockerRuntime       = "XXMI_RUNTIME_CORRUPTED"
 	dialogGameFolder     = "game-folder"
 	dialogAPMIProcess    = "apmi-game-process"
 	dialogRuntimeRepair  = "runtime-repair"
@@ -138,24 +127,30 @@ func launchErrorCode(message string) string {
 
 func launchDialog(message string) string {
 	switch {
-	case strings.Contains(message, blockerGameFolder):
+	case strings.Contains(message, xxmi.LaunchBlockerGameFolder):
 		return dialogGameFolder
-	case strings.Contains(message, blockerAPMIProcess):
+	case strings.Contains(message, xxmi.LaunchBlockerAPMIProcess):
 		return dialogAPMIProcess
-	case strings.Contains(message, blockerRuntime):
+	case strings.Contains(message, xxmi.LaunchBlockerRuntime):
 		return dialogRuntimeRepair
-	case strings.Contains(message, blockerResourceTier):
+	case strings.Contains(message, xxmi.LaunchBlockerResourceTier):
 		return dialogResourceTier
-	case strings.Contains(message, blockerD3D11Mode):
+	case strings.Contains(message, xxmi.LaunchBlockerD3D11Mode):
 		return dialogD3D11Mode
-	case strings.Contains(message, blockerLogging):
+	case strings.Contains(message, xxmi.LaunchBlockerLogging):
 		return dialogLogging
-	case strings.Contains(message, blockerShaderCache):
+	case strings.Contains(message, xxmi.LaunchBlockerShaderCache):
 		return dialogShaderCache
-	case strings.Contains(message, blockerWWMIWounded):
+	case strings.Contains(message, xxmi.LaunchBlockerWWMIWounded):
 		return dialogWWMIWounded
 	}
-	dcr, smoothMotion := strings.Contains(message, blockerDCR), strings.Contains(message, blockerSmoothMotion)
+	dcr, smoothMotion := strings.Contains(
+		message,
+		xxmi.LaunchBlockerDCR,
+	), strings.Contains(
+		message,
+		xxmi.LaunchBlockerSmoothMotion,
+	)
 	switch {
 	case dcr && smoothMotion:
 		return dialogLaunchBlockers

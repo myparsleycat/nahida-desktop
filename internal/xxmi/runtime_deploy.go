@@ -122,7 +122,7 @@ func (x *XXMI) deployRuntime(ctx context.Context, key string, cfg ImporterConfig
 		sourceFolder = filepath.Join(cacheRoot, "packages", "xxmi-libs", version)
 		if err := x.EnsureLibsVersion(ctx, version); err != nil {
 			if info, statErr := os.Stat(sourceFolder); statErr == nil && info.IsDir() {
-				return nil, fmt.Errorf("XXMI_RUNTIME_CORRUPTED: %w", err)
+				return nil, fmt.Errorf(LaunchBlockerRuntime+": %w", err)
 			}
 			return nil, err
 		}
@@ -146,14 +146,14 @@ func (x *XXMI) deployRuntime(ctx context.Context, key string, cfg ImporterConfig
 		sourceFolder = filepath.Join(parent, id)
 		data, err := os.ReadFile(filepath.Join(sourceFolder, "source.json"))
 		if err != nil {
-			return nil, fmt.Errorf("XXMI_RUNTIME_CORRUPTED: %w", err)
+			return nil, fmt.Errorf(LaunchBlockerRuntime+": %w", err)
 		}
 		var source LegacyRuntimeSource
 		if err := json.Unmarshal(data, &source); err != nil {
 			return nil, err
 		}
 		if err := verifyLegacyRuntimeCache(sourceFolder, source.ZipSHA256); err != nil {
-			return nil, fmt.Errorf("XXMI_RUNTIME_CORRUPTED: %w", err)
+			return nil, fmt.Errorf(LaunchBlockerRuntime+": %w", err)
 		}
 	default:
 		return nil, fmt.Errorf("invalid runtime mode %q", cfg.Mode)
@@ -334,7 +334,7 @@ func deployCustomRuntimeFiles(
 	if data, _, err := root.readFile(runtimeManifestName); err == nil {
 		if err := json.Unmarshal(data, &previous); err != nil {
 			if !repair {
-				return nil, fmt.Errorf("XXMI_RUNTIME_CORRUPTED: decode runtime manifest: %w", err)
+				return nil, fmt.Errorf(LaunchBlockerRuntime+": decode runtime manifest: %w", err)
 			}
 			// Keep the bytes. The verified cache supplies the replacement manifest
 			// after this copy is stored with the other runtime backups.

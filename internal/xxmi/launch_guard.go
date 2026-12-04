@@ -31,16 +31,14 @@ const (
 )
 
 var (
-	// The renderer keys the launch-guard dialogs off these literals. Keep them in sync with
-	// internal/ui/xxmi_launch.go.
-	errGimiDCREnabled      = errors.New("GIMI_DCR_ENABLED")
-	errSmoothMotionEnabled = errors.New("NVIDIA_SMOOTH_MOTION_ENABLED")
+	errGimiDCREnabled      = errors.New(LaunchBlockerDCR)
+	errSmoothMotionEnabled = errors.New(LaunchBlockerSmoothMotion)
 	// errLoggingEnabled asks before a launch with 3DMigoto logging on, which can slow the game down
 	// severely. Unlike the blockers above, the user may launch anyway through LaunchOptions.KeepLogging.
-	errLoggingEnabled = errors.New("XXMI_LOGGING_ENABLED")
+	errLoggingEnabled = errors.New(LaunchBlockerLogging)
 	// errShaderCacheDisabled asks before a launch whose d3dx.ini turns cache_shaders off, which compiles every
 	// custom shader of the mods again at each launch and config reload. The user may launch anyway.
-	errShaderCacheDisabled = errors.New("XXMI_SHADER_CACHE_DISABLED")
+	errShaderCacheDisabled = errors.New(LaunchBlockerShaderCache)
 
 	// errSmoothMotionUnreadable marks a failed NVIDIA settings read. The reference launcher has no such check,
 	// so a launch only warns about it instead of failing.

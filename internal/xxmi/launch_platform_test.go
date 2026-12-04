@@ -347,10 +347,16 @@ func TestEpicBypassLaunchNeedsNoImporterFiles(t *testing.T) {
 	}
 
 	helper := &readyLaunchHelper{}
-	var stages, opened []string
+	var stages, opened, postLoadWarnings []string
 	service := NewWithOptions(Options{Elevated: helper, EventEmit: func(name string, data ...any) {
 		if name == "xxmi:launch-progress" {
-			stages = append(stages, data[0].(map[string]any)["stage"].(string))
+			event := data[0].(map[string]any)
+			stage := event["stage"].(string)
+			if warning, ok := event["warning"].(string); stage == "post-load" && ok {
+				postLoadWarnings = append(postLoadWarnings, warning)
+				return
+			}
+			stages = append(stages, stage)
 		}
 	}})
 	useTestAppData(t, service)
@@ -377,6 +383,7 @@ func TestEpicBypassLaunchNeedsNoImporterFiles(t *testing.T) {
 		t.Fatalf("the game was started before the reminder: %d helper calls, opened %v", helper.calls, opened)
 	}
 	cfg.D3D11ModeNoticeShown = true
+	cfg.RunPostLoad = CommandHook{Enabled: true, Wait: true, Command: "exit /b 7"}
 	stages = nil
 	if err := service.launchBuiltinGameLocked(ctx, "EFMI", cfg, LaunchOptions{}, nil); err != nil {
 		t.Fatal(err)
@@ -386,6 +393,9 @@ func TestEpicBypassLaunchNeedsNoImporterFiles(t *testing.T) {
 		"inject-launch", "post-load", "finish"}
 	if !slices.Equal(stages, want) {
 		t.Fatalf("launch stages = %v; want %v", stages, want)
+	}
+	if !slices.Equal(postLoadWarnings, []string{"Post-load command exited with code 7"}) {
+		t.Fatalf("post-load warnings = %v; want exit code 7", postLoadWarnings)
 	}
 	wantURI := gameplatform.EpicURIPrefix + `ns%3Aitem%3Aart?action=launch&silent=true&args="-force-d3d11"`
 	if !slices.Equal(opened, []string{wantURI}) {
