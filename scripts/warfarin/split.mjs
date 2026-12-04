@@ -7,11 +7,14 @@
 //        work/batches/original/efmi-<slug>.bin.gz efmi/<slug>/{model.glb,textures/*,meta.json}
 //        work/raw-original/efmi/<slug>/...        extracted original files
 
-import { readFileSync, readdirSync, mkdirSync, writeFileSync } from 'node:fs';
-import { gunzipSync, gzipSync } from 'node:zlib';
+import { readFileSync, readdirSync } from 'node:fs';
+import { gunzipSync } from 'node:zlib';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const ROOT = path.resolve(import.meta.dir);
+import { writeCaptureBatches } from '../split-capture.mjs';
+
+const ROOT = fileURLToPath(new URL('.', import.meta.url));
 const IN = path.join(ROOT, 'work', 'incoming');
 const OUT = path.join(ROOT, 'work');
 
@@ -31,39 +34,7 @@ function readRecords(file) {
   return records;
 }
 
-function writeRecords(records) {
-  const parts = [];
-  for (const { name, data } of records) {
-    const nameBytes = Buffer.from(name, 'utf8');
-    const header = Buffer.alloc(8);
-    header.writeUInt32LE(nameBytes.length, 0);
-    header.writeUInt32LE(data.length, 4);
-    parts.push(header, nameBytes, data);
-  }
-  return gzipSync(Buffer.concat(parts), { level: 9 });
-}
-
 for (const file of readdirSync(IN).filter((f) => f.endsWith('.bin.gz')).sort()) {
   const records = readRecords(path.join(IN, file));
-  const groups = new Map();
-  for (const record of records) {
-    const [group, ...rest] = record.name.split('/');
-    if (!groups.has(group)) groups.set(group, []);
-    groups.get(group).push({ name: rest.join('/'), data: record.data });
-  }
-  const stem = file.replace(/\.bin\.gz$/, '');
-  for (const [group, groupRecords] of groups) {
-    const dir = path.join(OUT, group === 'motion' ? 'batches/motion' : 'batches/original');
-    mkdirSync(dir, { recursive: true });
-    writeFileSync(path.join(dir, `${stem}.bin.gz`), writeRecords(groupRecords));
-    if (group === 'original') {
-      const rawDir = path.join(OUT, 'raw-original');
-      for (const record of groupRecords) {
-        const target = path.join(rawDir, record.name);
-        mkdirSync(path.dirname(target), { recursive: true });
-        writeFileSync(target, record.data);
-      }
-    }
-  }
-  console.log(file, [...groups.keys()].join(','));
+  console.log(file, writeCaptureBatches(OUT, file, records).join(','));
 }
