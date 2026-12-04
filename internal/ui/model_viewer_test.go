@@ -5,8 +5,6 @@ import (
 	"errors"
 	"path/filepath"
 	"testing"
-
-	"github.com/myparsleycat/fairy/icons/lucide"
 )
 
 func TestModelViewerOpeningKeepsTheLastSelection(t *testing.T) {
@@ -40,14 +38,36 @@ func TestModelViewerOpeningKeepsTheLastSelection(t *testing.T) {
 
 func TestCaptureMenuOnlyOffersModPreviewForModFolders(t *testing.T) {
 	t.Parallel()
-	v := &ModelViewer{scene: &viewerScene{}}
-	items := v.captureMenuItems()
-	if len(items) != 2 || items[0].Icon != lucide.Camera || items[1].Icon != lucide.ImageDown {
-		t.Fatal("a mod viewer should offer capture to the mod preview and PNG export")
-	}
-	v.blender = &viewerBlenderSource{link: 1}
-	items = v.captureMenuItems()
-	if len(items) != 1 || items[0].Icon != lucide.ImageDown || items[0].Submenu == nil || items[0].Disabled {
-		t.Fatal("a Blender viewer should offer PNG export")
+	previewLabel := T("page.tools.model_viewer.menu.capture_set_preview")
+	pngLabel := T("page.tools.model_viewer.menu.save_png")
+	for _, tc := range []struct {
+		name    string
+		blender *viewerBlenderSource
+	}{
+		{name: "mod"},
+		{name: "Blender", blender: &viewerBlenderSource{link: 1}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			v := &ModelViewer{scene: &viewerScene{}, blender: tc.blender}
+			hasPreview, hasPNG := false, false
+			for _, item := range v.captureMenuItems() {
+				switch item.Label {
+				case previewLabel:
+					hasPreview = true
+					if item.Disabled || item.OnClick == nil {
+						t.Error("the mod preview action should be available")
+					}
+				case pngLabel:
+					hasPNG = !item.Disabled && len(item.Submenu) > 0
+				}
+			}
+			if hasPreview != (tc.blender == nil) {
+				t.Error("only mod viewers should offer capture to the mod preview")
+			}
+			if !hasPNG {
+				t.Error("PNG export should be available")
+			}
+		})
 	}
 }

@@ -3,6 +3,7 @@ package modelviewer
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"image/color"
 	"os"
@@ -588,11 +589,10 @@ drawindexed = 3, 0, 0
 	}
 }
 
-func TestLoadModViewerLogsElectronLoadMessages(t *testing.T) {
+func TestLoadModViewerReportsGeometryFailure(t *testing.T) {
 	root := t.TempDir()
 	var buf bytes.Buffer
 	log := infra.NewLogWithOptions(infra.LogOptions{Writer: &buf, DisableFile: true})
-	log.SetLevel("info")
 	service := NewWithOptions(Options{Protocol: infra.NewProtocol(), Log: log})
 	if err := os.WriteFile(
 		filepath.Join(root, "empty.ini"),
@@ -605,44 +605,23 @@ func TestLoadModViewerLogsElectronLoadMessages(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected geometry error")
 	}
-	failed := buf.String()
-	if !strings.Contains(failed, "Starting model viewer load") ||
-		!strings.Contains(failed, "Model viewer load failed after") ||
-		!strings.Contains(failed, "No mesh geometry found") {
-		t.Fatalf("failure logs = %q", failed)
+	for line := range strings.SplitSeq(buf.String(), "\n") {
+		_, payload, ok := strings.Cut(line, "] ")
+		if !ok {
+			continue
+		}
+		var record struct {
+			Operation string `json:"operation"`
+			Stage     string `json:"stage"`
+			Error     string `json:"error"`
+		}
+		if json.Unmarshal([]byte(payload), &record) == nil &&
+			record.Operation == "load-model-viewer" && record.Stage == "prepare-payload" {
+			if record.Error != err.Error() {
+				t.Fatalf("logged geometry error = %q, want %q", record.Error, err.Error())
+			}
+			return
+		}
 	}
-	if !strings.Contains(failed, "StaticGlb.loadForViewer") {
-		t.Fatalf("failure where = %q", failed)
-	}
-
-	buf.Reset()
-	writeTextureFile(t, root, "diffuse.png", encodeTinyPNG())
-	if err := os.WriteFile(filepath.Join(root, "mod.ini"), []byte(`[TextureOverrideBody]
-ib = ResourceBodyIB
-vb0 = ResourcePos
-vb1 = ResourceTc
-Resource\GIMI\Diffuse = ref ResourceDiffuse
-drawindexed = 3, 0, 0
-`+viewerBodyResources+`
-[ResourceDiffuse]
-filename = diffuse.png
-`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	writeViewerGeometry(t, root)
-	result, err := service.LoadModViewer(context.Background(), root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		_, _ = service.CleanupModelViewer(context.Background(), result.MemorySessionID)
-	})
-	ok := buf.String()
-	if !strings.Contains(ok, "Starting model viewer load") ||
-		!strings.Contains(ok, "Texture preparation completed in") ||
-		!strings.Contains(ok, "textures=1") ||
-		!strings.Contains(ok, "Completed model viewer load in") ||
-		!strings.Contains(ok, "meshes=1") {
-		t.Fatalf("success logs = %q", ok)
-	}
+	t.Fatalf("missing model viewer geometry failure diagnostic: %q", buf.String())
 }

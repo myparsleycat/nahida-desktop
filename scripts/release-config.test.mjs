@@ -47,7 +47,6 @@ test('commits source versions without publishing to npm', () => {
     '@semantic-release/git',
     '@semantic-release/github',
   ]);
-  assert.ok(!names.includes('@semantic-release/npm'));
 
   const git = config.plugins.find(
     (plugin) => Array.isArray(plugin) && plugin[0] === '@semantic-release/git',

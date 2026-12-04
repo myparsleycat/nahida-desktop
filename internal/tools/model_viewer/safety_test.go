@@ -138,7 +138,7 @@ func createViewerDirectoryLink(t *testing.T, kind, target, link string) {
 
 func TestSanitizeModelViewerLogValueStripsControlCharacters(t *testing.T) {
 	got := sanitizeModelViewerLogValue("Body" + string(rune(10)) + "Diffuse" + string(rune(27)) + "[31m")
-	if strings.ContainsRune(got, 10) || strings.ContainsRune(got, 27) || got != "BodyDiffuse[31m" {
+	if got != "BodyDiffuse[31m" {
 		t.Fatalf("got %q", got)
 	}
 }

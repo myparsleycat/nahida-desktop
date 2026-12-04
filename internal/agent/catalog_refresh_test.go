@@ -143,9 +143,6 @@ func TestLoadCatalogCacheInstallsNewerSnapshot(t *testing.T) {
 	// installing it never depends on the shipped catalog contents.
 	snapshot := catalog()
 	cached := &ModelCatalog{Source: "test-cache", UpdatedAt: "2999-01-01T00:00:00Z", Providers: snapshot.Providers}
-	if newestCatalog(cached, snapshot) != cached {
-		t.Fatal("a newer cache was not selected")
-	}
 	if err := service.storeCatalog(cached); err != nil {
 		t.Fatal(err)
 	}

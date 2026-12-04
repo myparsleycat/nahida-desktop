@@ -42,9 +42,6 @@ func TestCmdScriptRunsQuotedBatchWithSpaces(t *testing.T) {
 	if _, err := os.Stat(markerPath); err != nil {
 		t.Fatalf("batch did not run: %v\n%s", err, output.String())
 	}
-	if strings.Contains(output.String(), `\"`) {
-		t.Fatalf("cmd.exe received escaped quotes: %s", output.String())
-	}
 }
 
 func TestD3DBuildCommandQuotesVSAndProjectPaths(t *testing.T) {

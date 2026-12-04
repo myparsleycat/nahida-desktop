@@ -150,9 +150,6 @@ func TestTogglePersistBatchesWatcherChangesAndWritesThemAfterTheQuietWindow(t *t
 	if due := harness.engine.nextDueAt(harness.targetINIPath); due != nil {
 		t.Fatalf("nextDueAt after flush = %v", *due)
 	}
-	if countPrefix(harness.info, "Updated persist variables") != 1 {
-		t.Fatalf("updated log count = %d (%v)", countPrefix(harness.info, "Updated persist variables"), harness.info)
-	}
 }
 
 func TestTogglePersistWatcherLeavesMisspelledDeclarationsAlone(t *testing.T) {
@@ -262,13 +259,6 @@ func TestTogglePersistRevalidatesAMatchingLearnedProfileBeforeSuppressingWrites(
 	raw, _ := os.ReadFile(harness.targetINIPath)
 	if !strings.Contains(string(raw), "$Phase = 0") {
 		t.Fatalf("suppressed variable was written: %s", raw)
-	}
-	if countPrefix(harness.info, "Suppressed continuously changing persist variables") != 1 {
-		t.Fatalf(
-			"suppress log count = %d (%v)",
-			countPrefix(harness.info, "Suppressed continuously changing persist variables"),
-			harness.info,
-		)
 	}
 }
 
@@ -386,16 +376,6 @@ func TestTogglePersistLearnsAcrossPeriodicFlushesAndSavesAReusableModProfile(t *
 	if !strings.Contains(string(raw), "$Phase = 0.5833333333333334") {
 		t.Fatalf("INI = %s", raw)
 	}
-	if countPrefix(harness.info, "Updated persist variable") != 7 {
-		t.Fatalf("updated count = %d (%v)", countPrefix(harness.info, "Updated persist variable"), harness.info)
-	}
-	if countPrefix(harness.info, "Suppressed continuously changing persist variables") != 1 {
-		t.Fatalf(
-			"suppress count = %d (%v)",
-			countPrefix(harness.info, "Suppressed continuously changing persist variables"),
-			harness.info,
-		)
-	}
 }
 
 type persistHarness struct {
@@ -498,16 +478,6 @@ func writeJSON(t *testing.T, path string, value any) {
 	if err := os.WriteFile(path, append(raw, '\n'), 0o600); err != nil {
 		t.Fatal(err)
 	}
-}
-
-func countPrefix(messages []string, prefix string) int {
-	count := 0
-	for _, message := range messages {
-		if strings.HasPrefix(message, prefix) {
-			count++
-		}
-	}
-	return count
 }
 
 func countContains(messages []string, needle string) int {

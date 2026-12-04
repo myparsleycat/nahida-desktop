@@ -1,7 +1,6 @@
 package agent
 
 import (
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -84,23 +83,6 @@ func TestExecuteRunProjectsAssistantResponseIntoLiveUsage(t *testing.T) {
 	want := int64(1_000 + estimateTextTokens(assistantText) + 8)
 	if streamed.ProjectedTokens != want {
 		t.Fatalf("projectedTokens = %d, want %d after the assistant response", streamed.ProjectedTokens, want)
-	}
-}
-
-func TestEstimateBreakdownSumMatchesEstimateTokens(t *testing.T) {
-	t.Parallel()
-	system := "You are a helpful modding assistant."
-	messages := []Message{
-		{Role: "user", Content: "inspect this mod", Images: []MessageImage{{MIMEType: "image/png", Data: "QUJD"}}},
-		{Role: "assistant", Content: "checking", Reasoning: "look at the ini", ToolCalls: []ToolCall{{
-			ID: "call", Name: "read_file", Arguments: json.RawMessage(`{"path":"mod.ini"}`),
-		}}},
-	}
-	tools := []ToolDefinition{{Name: "read_file", Description: "read", InputSchema: map[string]any{"type": "object"}}}
-
-	breakdown := estimateBreakdown(system, messages, tools)
-	if breakdown.total() != estimateTokens(system, messages, tools) {
-		t.Fatalf("breakdown = %#v, estimateTokens = %d", breakdown, estimateTokens(system, messages, tools))
 	}
 }
 

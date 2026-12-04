@@ -1,5 +1,5 @@
 name: Validate desktop
-description: Runs the Go build, test, and lint gates and the release-script tests
+description: Runs the Go build, test, and lint gates, Blender audit tests, and release-script tests
 
 runs:
   using: composite
@@ -37,6 +37,15 @@ runs:
     - name: Lint Go backend
       shell: pwsh
       run: task lint
+
+    - name: Set up Python for Blender audit tests
+      uses: actions/setup-python@v7
+      with:
+        python-version: '3.13'
+
+    - name: Test Blender audit classification
+      shell: pwsh
+      run: python -I -B internal/agent/testdata/test_xxmi_audits.py
 
     - name: Test release scripts
       shell: pwsh

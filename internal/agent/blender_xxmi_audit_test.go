@@ -151,28 +151,3 @@ func TestXXMIAuditSourceIsEmbeddedAndReadOnly(t *testing.T) {
 		}
 	}
 }
-
-func TestXXMIAuditSourceUsesSemanticMMDAndImageClassification(t *testing.T) {
-	t.Parallel()
-
-	source, err := builtInSkills.ReadFile(xxmiAuditSourcePath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	text := string(source)
-	for _, behavior := range []string{
-		`marker_type == "ROOT"`,
-		`marker_type in {"RIGID_BODY", "RIGID"}`,
-		`marker_type == "JOINT"`,
-		`"requires_external_file": requires_external_file`,
-		`os.path.isfile(absolute)`,
-		`image["requires_external_file"] and not image["exists_on_disk"]`,
-	} {
-		if !strings.Contains(text, behavior) {
-			t.Errorf("embedded audit source is missing classification behavior %q", behavior)
-		}
-	}
-	if strings.Contains(text, `if markers or "mmd" in lowered or "pmx" in lowered`) {
-		t.Error("MMD root detection must not treat every object with registered MMD properties as a root")
-	}
-}

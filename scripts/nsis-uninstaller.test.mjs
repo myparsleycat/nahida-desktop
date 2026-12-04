@@ -60,5 +60,9 @@ test('preserves uninstall registration when executable removal fails', () => {
   assert.ok(deleteRegistration < failure);
   assert.doesNotMatch(section, /RMDir \/r "\$INSTDIR"/);
   assert.match(section.slice(failure), /SetErrorLevel 1/);
-  assert.match(section.slice(failure), /Abort "Uninstallation stopped/);
+  const abortBlock = section.slice(
+    section.indexOf('uninstallAbort:', failure),
+    section.indexOf('uninstallDone:', failure),
+  );
+  assert.match(abortBlock, /^[ \t]*Abort(?=[ \t]|\r?$)/m);
 });
