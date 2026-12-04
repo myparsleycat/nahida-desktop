@@ -1520,6 +1520,12 @@
   "name": "Dialyn · 3D model"
  },
  {
+  "key": "zzmi/dracaene-sunbringer",
+  "publicId": "Lcfp2vgjd",
+  "rev": "244f050218",
+  "name": "Dracaene Sunbringer · 3D model"
+ },
+ {
   "key": "zzmi/ellen",
   "publicId": "C7sbRpSCm",
   "rev": "4b3ba61604",
@@ -1572,6 +1578,12 @@
   "publicId": "KN4D7cajw",
   "rev": "3621d2be9f",
   "name": "Lighter · 3D model"
+ },
+ {
+  "key": "zzmi/lindverne-sunbringer",
+  "publicId": "fEStwIuvJ",
+  "rev": "04c0a61ce1",
+  "name": "Lindverne Sunbringer · 3D model"
  },
  {
   "key": "zzmi/lucia",
@@ -1688,6 +1700,12 @@
   "name": "Rina · 3D model"
  },
  {
+  "key": "zzmi/robin",
+  "publicId": "8eiffA2QG",
+  "rev": "f32b523eff",
+  "name": "Robin · 3D model"
+ },
+ {
   "key": "zzmi/roxy",
   "publicId": "4n0T02LzP",
   "rev": "2b8427fc66",
@@ -1742,6 +1760,12 @@
   "name": "Starlight - Billy · 3D model"
  },
  {
+  "key": "zzmi/sunbringer-adult",
+  "publicId": "jVCC8rSca",
+  "rev": "449b7aba3f",
+  "name": "Sunbringer · 3D model"
+ },
+ {
   "key": "zzmi/sunna",
   "publicId": "WfApuwU0y",
   "rev": "f3a00c05a7",
@@ -1756,7 +1780,7 @@
  {
   "key": "zzmi/velina",
   "publicId": "8EZz4lf4D",
-  "rev": "549685bfd1",
+  "rev": "93c10e88c5",
   "name": "Velina · 3D model"
  },
  {

@@ -1635,6 +1635,11 @@
         "size": 1269045,
         "sha256": "c7f43109f29554360d186d03f8a1d5b5713ca8bed34a0d6735d33a735a7fd154"
       },
+      "dracaene-sunbringer": {
+        "file": "zzmi/dracaene-sunbringer.43451e543f77.glb.gz",
+        "size": 1200523,
+        "sha256": "43451e543f7708addedb037fa2a3d706929cfdf05577e0fe87143ed2fb7bc3eb"
+      },
       "ellen": {
         "file": "zzmi/ellen.e2a476b5a421.glb.gz",
         "size": 1054851,
@@ -1679,6 +1684,11 @@
         "file": "zzmi/lighter.bfc43a17513f.glb.gz",
         "size": 926354,
         "sha256": "bfc43a17513f7a713e2af207e6af6321ff371f680a69e53e4a1959e67500ed91"
+      },
+      "lindverne-sunbringer": {
+        "file": "zzmi/lindverne-sunbringer.ff1c228a0eb3.glb.gz",
+        "size": 1457142,
+        "sha256": "ff1c228a0eb3d7a45499dd5eee6cfac74c5deb33a3b870b9f741c6cf3c961c81"
       },
       "lucia": {
         "file": "zzmi/lucia.51ef9259e317.glb.gz",
@@ -1775,6 +1785,11 @@
         "size": 1511802,
         "sha256": "ebdd457f5d6d75386d30f809f6564d5f2c131367e6a6b89d3a31b88ff73bb8dc"
       },
+      "robin": {
+        "file": "zzmi/robin.07bd2d9dd2ec.glb.gz",
+        "size": 1342097,
+        "sha256": "07bd2d9dd2ec40471106657a4ad865862210b2573ac885896767637923f9042f"
+      },
       "roxy": {
         "file": "zzmi/roxy.44879143d57f.glb.gz",
         "size": 1113623,
@@ -1820,6 +1835,11 @@
         "size": 1853143,
         "sha256": "000c2c3a6645121ef7da46c8965b5bd5a94a28b2404ff92d07e5af2e7a2f5bae"
       },
+      "sunbringer-adult": {
+        "file": "zzmi/sunbringer-adult.cd96a5075b79.glb.gz",
+        "size": 1460531,
+        "sha256": "cd96a5075b794c9fc5cc8e7e01cac595f32bf374e34814eace76de1994a3f6ea"
+      },
       "sunna": {
         "file": "zzmi/sunna.195e32bf9b86.glb.gz",
         "size": 1150146,
@@ -1831,9 +1851,9 @@
         "sha256": "621fb210107eab603fcccc37c2c18471afb89a3460f4b67f1df0bf9177841418"
       },
       "velina": {
-        "file": "zzmi/velina.5ad8d32597fe.glb.gz",
-        "size": 1508690,
-        "sha256": "5ad8d32597fe680df1c7d5386e74e2c0a9782f2a45558f9d5d01c7d696f0e356"
+        "file": "zzmi/velina.371a5bd0c572.glb.gz",
+        "size": 1508488,
+        "sha256": "371a5bd0c572078a46b89ff2718baa4d2c9cc22c23f1e9cc7dae0d354020bd16"
       },
       "vivian": {
         "file": "zzmi/vivian.b08d8466d6ab.glb.gz",

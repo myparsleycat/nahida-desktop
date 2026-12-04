@@ -31,6 +31,27 @@ were recaptured with the `animMore` role and clip `segments`, in download mode.
 Upload: 65 motion files (1,175 MB) and the original files. Not yet checked in
 the app.
 
+Velina update on 2026-12-04: the only revision change. Vertex positions moved by
+at most 0.05 mm, the Ultimate clip gained game camera channels, and the original
+model gained cloth physics extras. Upload: 1 motion file (16.6 MB), 1 original
+model, and 32 unchanged textures. Not yet checked in the app.
+
+New ZZMI characters on 2026-12-04: Robin and Sunbringer. Their catalog rows come
+from `scripts/update-character-catalog.mjs zzmi`, which also added Kafka (no
+skowt model yet). skowt's Sunbringer model holds both forms and its metadata
+hides the Lindverne meshes (`visibility.hidden`), so the importers and
+`merge-toon.mjs` leave those meshes and their materials out. Not yet checked in
+the app.
+
+Sunbringer forms on 2026-12-04: the catalog entry `sunbringer` lists its forms
+(`forms`) and has no data of its own; the model viewer picks a form per mod
+("Auto"). Each form is an entry of its own: `sunbringer-adult` (Eldreda, skowt
+`Sunbringer`, mapped in `SKOWT_SLUGS` in `diff.mjs`), `lindverne-sunbringer`
+and `dracaene-sunbringer`. `diff.mjs` skips entries with `forms`. The Lindverne
+item shares the adult model and hides the adult meshes. The earlier
+`zzmi/sunbringer` data was replaced by these three and deleted from R2. Not yet
+checked in the app.
+
 **Caution.** In `capture-page.js`, `liteAnim` uses the node's `mesh` index to find
 the source mesh and attach `{targetNames, mesh}`. Node and mesh names differ for
 many characters. Matching by name drops all shape key channels.
@@ -96,6 +117,11 @@ bun scripts/skowt/prep.mjs
   counterpart, such as `gimi/manekin`. Ignore these entries.
 
 If `changed` and `newData` are both `0`, stop here.
+
+Move a `work/` directory left by an earlier run out of `scripts/skowt` (for
+example to `.tmp/skowt-work-<date>`). The later steps process every file in
+`work/`, and `orphans.mjs` can use the old `work/upload` to list the objects
+this run supersedes.
 
 When the capture format changes (for example a newly captured role) rather than
 the assets, run `bun scripts/skowt/diff.mjs --recapture <game>` instead. It also
@@ -190,7 +216,10 @@ paste `window.__skowtTargets = [[game, key, assetId], ...];` (from
 `state/targets.json`) followed by the full contents of `capture-page.js`. The
 helper then builds each target's metadata from `asset.getById` and saves each
 payload to `~/Downloads/<game>-<key>.bin.gz` instead of posting it. Move those
-files to `work/incoming` before step 7.
+files to `work/incoming` before step 7. Keep the Browser pane displayed during
+the capture; while it is hidden, the downloads are not saved. One batch can
+also save only its first download, so compare the files in `~/Downloads` with
+the batch results and run `__runBatch(1)` from the missing target's index.
 
 If the step fails, record the error string and stop.
 
@@ -521,6 +550,10 @@ extract the JSON and binary chunks.
   clips the metadata marks `file: 2`, such as the story and city clips.
 - `toon` is an image-only glTF.
 - `props` and `physics` are not captured.
+
+`metadata.model.visibility.hidden` lists the meshes the viewer hides, such as
+the other form of a character whose forms share one model. The helper stores it
+as `hidden` in both `meta.json` files.
 
 Clip metadata comes from `asset.getById` (`metadata.model.animations`). Zenless
 locomotion and story clips carry `segments` (`start`, `loop`, `end`, in seconds);
