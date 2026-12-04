@@ -142,15 +142,18 @@ func buildModelViewerDirectMeshesAt(
 		cache,
 	)
 	meshes, bindings, resources, shapes, _, err := buildModelViewerDirectMeshesPrepared(
-		iniPath, modDir, assetPath, sections, resources, nil, cache, timing,
+		iniPath, modDir, assetPath, sections, resources, nil, nil, cache, timing,
 	)
 	return meshes, bindings, resources, shapes, err
 }
 
+// buildModelViewerDirectMeshesPrepared builds the meshes of one INI. siblingTextures are the textures that
+// texture-only INIs in the same folder replace; their dump-named files bind to the meshes of the IB they name, ahead
+// of the slot and name guesses.
 func buildModelViewerDirectMeshesPrepared(
 	iniPath, modDir, assetPath string,
 	sections []modINISection,
-	resources []modelViewerResource,
+	resources, siblingTextures []modelViewerResource,
 	domains map[string]any,
 	cache *modelViewerBufferCache,
 	timing *modelViewerMeshBuildTiming,
@@ -170,6 +173,7 @@ func buildModelViewerDirectMeshesPrepared(
 		sections,
 		variables,
 		resources,
+		siblingTextures,
 		cache,
 		timing,
 	)
@@ -185,6 +189,7 @@ func buildModelViewerDirectMeshesPrepared(
 		assetPath: assetPath,
 		sections:  sections,
 		resources: resources,
+		siblings:  siblingTextures,
 		variables: variables,
 		textures:  textures,
 		cache:     cache,
@@ -203,6 +208,7 @@ type modelViewerLegacyBuild struct {
 	assetPath string
 	sections  []modINISection
 	resources []modelViewerResource
+	siblings  []modelViewerResource
 	variables map[string]any
 	textures  []modelViewerTextureBinding
 	cache     *modelViewerBufferCache
@@ -536,7 +542,7 @@ func buildModelViewerLegacyMeshes(build modelViewerLegacyBuild) ([]modelViewerDi
 		return nil, err
 	}
 	attachFamilyAndStemTextures(output, sections, resources, conditionVariables)
-	attachIbComponentDumpTextures(output, resources)
+	attachIbComponentDumpTextures(output, sections, slices.Concat(resources, build.siblings))
 	bindHashImageTextures(output, sections, resources, modDir, conditionVariables)
 	attachWwmiDumpTextures(output, resources, modDir)
 	releaseBorrowedSiblingTextures(output)

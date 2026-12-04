@@ -468,7 +468,15 @@ func isAllDigits(value string) bool {
 	return true
 }
 
-func attachIbComponentDumpTextures(meshes []modelViewerDirectMesh, resources []modelViewerResource) {
+// attachIbComponentDumpTextures binds the dump-named textures among resources, named
+// <IB hash>_<index>_<texture hash>_Hash_<role>, to the meshes of that IB. A mesh's IB hash comes from its component
+// name, or else, for a mesh whose section name still ends in Component<index> after the mod renamed the rest, from
+// the hash of that override.
+func attachIbComponentDumpTextures(
+	meshes []modelViewerDirectMesh,
+	sections []modINISection,
+	resources []modelViewerResource,
+) {
 	var dumps []ibComponentDumpFile
 	for _, resource := range resources {
 		file := resource.Filename
@@ -489,9 +497,16 @@ func attachIbComponentDumpTextures(meshes []modelViewerDirectMesh, resources []m
 	if len(dumps) == 0 {
 		return
 	}
+	overrideHashes := collectModelViewerOverrideHashes(sections)
 	for index := range meshes {
 		mesh := &meshes[index]
 		refHash, refIndex, ok := ibComponentDumpRef(mesh.component)
+		if !ok {
+			// Without an index the unique-file fallback would give one part's dump to every part of the IB.
+			refIndex = wwmiComponentIndex(mesh.component)
+			refHash, ok = overrideHashes[modelViewerNormalizeKey(mesh.sectionName)]
+			ok = ok && refIndex != ""
+		}
 		if !ok {
 			continue
 		}

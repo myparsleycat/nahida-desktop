@@ -360,15 +360,11 @@ type modelViewerMeshBuildTiming struct {
 
 func completeModelViewerDrawBufferState(
 	state modelViewerDirectBufferState,
-	sectionName, component string,
+	hash, component string,
 	hashPositions, hashTexcoords, componentPositions, componentTexcoords map[string]string,
 ) modelViewerDirectBufferState {
 	if state.vb0 != "" && state.vb1 != "" {
 		return state
-	}
-	hash := extractSectionHash(sectionName)
-	if hash == "" {
-		hash = extractSectionHash(state.ib)
 	}
 	if state.vb0 == "" {
 		state.vb0 = hashPositions[hash]
@@ -443,7 +439,8 @@ func completeModelViewerResolvedDraws(
 	hashPositions, hashTexcoords, componentPositions, componentTexcoords map[string]string,
 	global modelViewerDirectBufferState,
 	fallback []modelViewerSymbolicAssignment,
-	commandBuffers map[string]map[string][]modelViewerSymbolicAssignment,
+	commandBuffers, hashCommandBuffers map[string]map[string][]modelViewerSymbolicAssignment,
+	overrideHashes map[string]string,
 	conditionVariables map[string]any,
 	resources map[string]modelViewerResource,
 	bufferConditions *modelViewerBufferConditions,
@@ -458,15 +455,30 @@ func completeModelViewerResolvedDraws(
 		state.ib = cmp.Or(state.ib, global.ib)
 		ib := resources[modelViewerNormalizeKey(state.ib)]
 		component := modelViewerComponentFromIB(cmp.Or(ib.Name, state.ib))
+		// DBMT names the vertex buffer overrides after the hash in the IB names, which can differ from the override's
+		// own hash key, so the key only stands in when the names hold none.
+		hash := cmp.Or(
+			extractSectionHash(record.sectionName),
+			extractSectionHash(state.ib),
+			overrideHashes[modelViewerNormalizeKey(record.sectionName)],
+		)
 		state = completeModelViewerDrawBufferState(
 			state,
-			record.sectionName,
+			hash,
 			component,
 			hashPositions,
 			hashTexcoords,
 			componentPositions,
 			componentTexcoords,
 		)
+		// Command buffers matched by hash only fill a slot that nothing closer bound.
+		commandAssignments := func(slot, bound string, direct map[string]string) []modelViewerSymbolicAssignment {
+			assignments := lookupModelViewerComponentValue(commandBuffers[slot], component, direct)
+			if len(assignments) > 0 || bound != "" {
+				return assignments
+			}
+			return hashCommandBuffers[slot][hash]
+		}
 		variants := []modelViewerSymbolicBufferVariant{{state: state, conditions: conditions}}
 		// A draw may keep one IB while its vertex buffers change, so the INI conditions select the frame.
 		if layoutName != "wwmi" && state.ib != "" {
@@ -474,7 +486,7 @@ func completeModelViewerResolvedDraws(
 				variants = bindModelViewerBufferVariants(
 					variants,
 					"vb0",
-					lookupModelViewerComponentValue(commandBuffers["vb0"], component, componentPositions),
+					commandAssignments("vb0", state.vb0, componentPositions),
 					bufferConditions.and,
 				)
 			}
@@ -482,13 +494,13 @@ func completeModelViewerResolvedDraws(
 				variants = bindModelViewerBufferVariants(
 					variants,
 					"vb1",
-					lookupModelViewerComponentValue(commandBuffers["vb1"], component, componentTexcoords),
+					commandAssignments("vb1", state.vb1, componentTexcoords),
 					bufferConditions.and,
 				)
 			}
 			if record.state.vb2 == "" {
 				variants = bindModelViewerBufferVariants(
-					variants, "vb2", lookupModelViewerComponentValue(commandBuffers["vb2"], component, nil),
+					variants, "vb2", commandAssignments("vb2", state.vb2, nil),
 					bufferConditions.and,
 				)
 			}
@@ -557,6 +569,7 @@ func buildModelViewerDirectScannedMeshesAt(
 		sections,
 		variables,
 		resources,
+		nil,
 		cache,
 		timing,
 	)
@@ -567,7 +580,7 @@ func buildModelViewerDirectScannedMeshesPrepared(
 	iniPath, modDir string,
 	sections []modINISection,
 	variables map[string]any,
-	resources []modelViewerResource,
+	resources, siblingTextures []modelViewerResource,
 	cache *modelViewerBufferCache,
 	timing *modelViewerMeshBuildTiming,
 ) ([]modelViewerDirectMesh, []ModelViewerStateRule, error) {
@@ -601,14 +614,14 @@ func buildModelViewerDirectScannedMeshesPrepared(
 	conditionVariables := modelViewerDirectConditionVariables(sections, variables)
 	hashPositions, hashTexcoords := collectHashVertexBuffers(sections)
 	componentPositions, componentTexcoords := collectModelViewerComponentBuffers(sections, resourceMap)
-	var commandBuffers map[string]map[string][]modelViewerSymbolicAssignment
+	var commandBuffers, hashCommandBuffers map[string]map[string][]modelViewerSymbolicAssignment
 	var bufferConditions modelViewerBufferConditions
 	streamOutputs := collectModelViewerStreamOutputs(modDir, sections, resourceMap, cache)
 	mergedSkinStarts := collectModelViewerMergedSkinStarts(modDir, filepath.Dir(iniPath), sections)
 	var packedResources map[string]int
 	var inlineResources map[string]modelViewerInlineObjectLayout
 	if layoutName != "wwmi" {
-		commandBuffers, err = collectModelViewerComponentCommandBuffers(
+		commandBuffers, hashCommandBuffers, err = collectModelViewerComponentCommandBuffers(
 			sections,
 			variables,
 			resourceMap,
@@ -630,6 +643,8 @@ func buildModelViewerDirectScannedMeshesPrepared(
 		globalBuffers,
 		fallbackVB0,
 		commandBuffers,
+		hashCommandBuffers,
+		collectModelViewerOverrideHashes(sections),
 		conditionVariables,
 		resourceMap,
 		&bufferConditions,
@@ -932,7 +947,7 @@ func buildModelViewerDirectScannedMeshesPrepared(
 	}
 	stageStartedAt = time.Now()
 	attachFamilyAndStemTextures(output, sections, resources, conditionVariables)
-	attachIbComponentDumpTextures(output, resources)
+	attachIbComponentDumpTextures(output, sections, slices.Concat(resources, siblingTextures))
 	bindHashImageTextures(output, sections, resources, modDir, conditionVariables)
 	attachRenamedDumpDiffuse(output, sections, resources, modDir, conditionVariables)
 	attachWwmiDumpTextures(output, resources, modDir)
@@ -1318,6 +1333,20 @@ func recordDrawCopies(record modelViewerDirectDrawRecord) int {
 	return record.copies
 }
 
+// collectModelViewerOverrideHashes maps each TextureOverride section, by normalized name, to the hash it matches.
+func collectModelViewerOverrideHashes(sections []modINISection) map[string]string {
+	hashes := make(map[string]string)
+	for _, section := range sections {
+		if !strings.EqualFold(section.Header, "TextureOverride") {
+			continue
+		}
+		if hash := strings.ToLower(strings.TrimSpace(modelViewerSectionValue(section, "hash"))); hash != "" {
+			hashes[modelViewerNormalizeKey(section.Name)] = hash
+		}
+	}
+	return hashes
+}
+
 func extractSectionHash(name string) string {
 	if match := sectionHashUnderscoreRE.FindStringSubmatch(name); len(match) > 1 {
 		return strings.ToLower(match[1])
@@ -1422,13 +1451,26 @@ func collectModelViewerComponentBuffers(
 	return componentPositions, componentTexcoords
 }
 
+// collectModelViewerComponentCommandBuffers returns, per slot, the vertex buffers that Texcoord, Blend and Position
+// overrides bind through command lists, keyed by the override's component name and, when the name holds one, by its
+// hash. DBMT names these overrides after the IB hash (TextureOverride_VB_<hash>_Position), which is the only link to
+// draw sections whose own names do not share the component name.
 func collectModelViewerComponentCommandBuffers(
 	sections []modINISection,
 	variables map[string]any,
 	resources map[string]modelViewerResource,
 	bufferConditions *modelViewerBufferConditions,
-) (map[string]map[string][]modelViewerSymbolicAssignment, error) {
-	buffers := make(map[string]map[string][]modelViewerSymbolicAssignment)
+) (components, hashes map[string]map[string][]modelViewerSymbolicAssignment, err error) {
+	components = make(map[string]map[string][]modelViewerSymbolicAssignment)
+	hashes = make(map[string]map[string][]modelViewerSymbolicAssignment)
+	store := func(buffers map[string]map[string][]modelViewerSymbolicAssignment, slot, key string,
+		assignments []modelViewerSymbolicAssignment,
+	) {
+		if buffers[slot] == nil {
+			buffers[slot] = make(map[string][]modelViewerSymbolicAssignment)
+		}
+		buffers[slot][key] = assignments
+	}
 	directTexcoords := make(map[string]bool)
 	roots := newModelViewerSymbolicRootScanner(sections, variables)
 	for _, suffix := range []string{"Texcoord", "Blend", "Position"} {
@@ -1445,15 +1487,18 @@ func collectModelViewerComponentCommandBuffers(
 			if modelViewerSectionValue(section, "run") == "" {
 				continue
 			}
-			state, conditionVariables, err := roots.scan(section, nil)
-			if err != nil {
-				return nil, err
+			state, conditionVariables, scanErr := roots.scan(section, nil)
+			if scanErr != nil {
+				return nil, nil, scanErr
 			}
 			if len(state.bufferAssignments("ib")) > 0 {
 				continue
 			}
+			hash := extractSectionHash(section.Name)
 			for _, slot := range []string{"vb0", "vb1", "vb2"} {
-				if len(buffers[slot][key]) > 0 {
+				byComponent := len(components[slot][key]) == 0
+				byHash := hash != "" && len(hashes[slot][hash]) == 0
+				if !byComponent && !byHash {
 					continue
 				}
 				assignments := state.bufferAssignments(slot)
@@ -1476,14 +1521,16 @@ func collectModelViewerComponentCommandBuffers(
 				if unbound := bufferConditions.unbound(covered); len(unbound) != 0 {
 					assignments = append(slices.Clone(assignments), modelViewerSymbolicAssignment{conditions: unbound})
 				}
-				if buffers[slot] == nil {
-					buffers[slot] = make(map[string][]modelViewerSymbolicAssignment)
+				if byComponent {
+					store(components, slot, key, assignments)
 				}
-				buffers[slot][key] = assignments
+				if byHash {
+					store(hashes, slot, hash, assignments)
+				}
 			}
 		}
 	}
-	return buffers, nil
+	return components, hashes, nil
 }
 
 type modelViewerBufferConditions struct {

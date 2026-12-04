@@ -1314,6 +1314,69 @@ this = Resource_Texture_beef0008
 	}
 }
 
+// DBMT mods may rename the IB override and keep the hash replacements in a texture-only INI beside it; the dump
+// file names and the override's hash still tie them together.
+func TestLoadModViewerBindsIBComponentDumpFromTextureINI(t *testing.T) {
+	dir := t.TempDir()
+	writeTextureFile(t, dir, "Texture/beef0006_1_beef0007_Hash_DiffuseMap.png", encodeTinyPNG())
+	writeTextureFile(t, dir, "Texture/beef0006_1_beef0008_Hash_LightMap.png", encodeTinyPNG())
+	writeTextureFile(t, dir, "textures.ini", []byte(`[Resource_Texture_beef0007]
+filename = Texture/beef0006_1_beef0007_Hash_DiffuseMap.png
+[TextureOverride_beef0007]
+hash = beef0007
+this = Resource_Texture_beef0007
+[Resource_Texture_beef0008]
+filename = Texture/beef0006_1_beef0008_Hash_LightMap.png
+[TextureOverride_beef0008]
+hash = beef0008
+this = Resource_Texture_beef0008
+`))
+	// An sRGB texture at a numbered slot is what the slot binder takes for a diffuse when nothing else names one.
+	const bc7SRGB = 99
+	writeTextureFile(t, dir, "Texture/T9.dds", encodeDX10HeaderDDS(8192, 8192, bc7SRGB))
+	result := loadViewerMod(t, dir, `[TextureOverride_IB_Body_Component1]
+hash = beef0006
+match_first_index = 0
+ib = Resource_beef0006_Component1
+vb0 = ResourcePos
+vb1 = ResourceTc
+ps-t9 = ResourceT9
+drawindexed = 3, 0, 0
+[TextureOverrideHair]
+hash = beef0006
+match_first_index = 3
+ib = ResourceHairIB
+vb0 = ResourcePos
+vb1 = ResourceTc
+drawindexed = 3, 0, 0
+[ResourcePos]
+filename = pos.buf
+stride = 40
+[ResourceTc]
+filename = tc.buf
+stride = 20
+[ResourceT9]
+filename = Texture/T9.dds
+[Resource_beef0006_Component1]
+filename = body.ib
+format = DXGI_FORMAT_R32_UINT
+[ResourceHairIB]
+filename = bodyb.ib
+format = DXGI_FORMAT_R32_UINT
+`)
+	if len(result.Meshes) != 2 {
+		t.Fatalf("mesh count %d, want 2", len(result.Meshes))
+	}
+	for _, mesh := range result.Meshes {
+		// The dump index comes from the component name, so a part named otherwise is left to the other binders.
+		hair := strings.Contains(mesh.ID, "hair")
+		if strings.Contains(texKey(mesh), "beef0007_Hash_DiffuseMap") == hair ||
+			strings.Contains(lightMapKey(mesh), "beef0008_Hash_LightMap") == hair {
+			t.Errorf("%s: texKey=%q light=%q", mesh.ID, texKey(mesh), lightMapKey(mesh))
+		}
+	}
+}
+
 func TestLoadModViewerDoesNotShareDistinctIBComponentDumpAtlases(t *testing.T) {
 	dir := t.TempDir()
 	writeTextureFile(t, dir, "Texture/beef0006_1_aaaaaaa1_Hash_DiffuseMap.png", encodeTinyPNG())

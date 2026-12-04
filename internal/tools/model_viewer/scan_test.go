@@ -557,6 +557,78 @@ stride = 32
 	}
 }
 
+// DBMT INIs bind each component's vertex buffers from overrides named after its IB hash, through command lists.
+func TestLoadModViewerMatchesCommandBuffersThroughIBHash(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	writeViewerGeometry(t, dir)
+	shifted := make([]byte, 8*40)
+	for vertex := range 8 {
+		for axis := range 3 {
+			binary.LittleEndian.PutUint32(shifted[vertex*40+axis*4:], math.Float32bits(float32(100+vertex)))
+		}
+	}
+	writeTextureFile(t, dir, "pos2.buf", shifted)
+	writeTextureFile(t, dir, "tc2.buf", make([]byte, 8*20))
+	writeTextureFile(t, dir, "weights1.buf", viewerTestBlendWeights(1))
+	writeTextureFile(t, dir, "weights2.buf", viewerTestBlendWeights(2))
+	var ini strings.Builder
+	// Only the override's hash key names the second component's IB.
+	for _, component := range []struct{ hash, position, texcoord, blend, ib, part, ibResource string }{
+		{"1a2b3c4d", "pos.buf", "tc.buf", "weights1.buf", "body.ib", "Upper", "Resource_1a2b3c4d_Component1"},
+		{"5e6f7a8b", "pos2.buf", "tc2.buf", "weights2.buf", "bodyb.ib", "Lower", "Resource_Lower_Component1"},
+	} {
+		fmt.Fprintf(&ini, `[TextureOverride_VB_%[1]s_Position]
+run = CommandList_VB_%[1]s_Position
+[TextureOverride_VB_%[1]s_Texcoord]
+run = CommandList_VB_%[1]s_Texcoord
+[CommandList_VB_%[1]s_Position]
+vb2 = Resource%[1]sBlend
+vb0 = Resource%[1]sPosition
+[CommandList_VB_%[1]s_Texcoord]
+vb1 = Resource%[1]sTexcoord
+[TextureOverride_IB_%[6]s_Component1]
+hash = %[1]s
+handling = skip
+ib = %[7]s
+run = CommandList_IB_%[6]s
+[CommandList_IB_%[6]s]
+drawindexed = 3, 0, 0
+[Resource%[1]sPosition]
+filename = %[2]s
+stride = 40
+[Resource%[1]sTexcoord]
+filename = %[3]s
+stride = 20
+[Resource%[1]sBlend]
+filename = %[4]s
+stride = 32
+[%[7]s]
+filename = %[5]s
+format = DXGI_FORMAT_R32_UINT
+`, component.hash, component.position, component.texcoord, component.blend, component.ib, component.part,
+			component.ibResource)
+	}
+	writeTextureFile(t, dir, "mod.ini", []byte(ini.String()))
+
+	meshes := loadViewerDir(t, dir).result.Meshes
+	if len(meshes) != 2 {
+		t.Fatalf("mesh count %d, want 2", len(meshes))
+	}
+	for index, want := range []struct {
+		palette string
+		shifted bool
+	}{{"weights1.buf#0", false}, {"weights2.buf#0", true}} {
+		mesh := meshes[index]
+		if mesh.BlendPalette != want.palette || mesh.Bounds == nil ||
+			(math.Abs(mesh.Bounds.Center[0]) > 50) != want.shifted {
+			t.Errorf("mesh %d: palette %q bounds %+v, want palette %q shifted %t",
+				index, mesh.BlendPalette, mesh.Bounds, want.palette, want.shifted)
+		}
+	}
+}
+
 func TestLoadModViewerKeepsGlobalBlendForSharedPosition(t *testing.T) {
 	t.Parallel()
 
@@ -868,7 +940,7 @@ filename = BodyA.ib
 	defer cache.releaseAll()
 
 	scanned, _, err := buildModelViewerDirectScannedMeshesPrepared(
-		iniPath, dir, sections, collectModelViewerDefaultVariables(sections), resources, cache, nil,
+		iniPath, dir, sections, collectModelViewerDefaultVariables(sections), resources, nil, cache, nil,
 	)
 	if err != nil || len(scanned) != 0 {
 		t.Fatalf("fixture must take the legacy build: scanned=%d err=%v", len(scanned), err)
@@ -879,6 +951,7 @@ filename = BodyA.ib
 		"",
 		sections,
 		resources,
+		nil,
 		nil,
 		cache,
 		nil,
@@ -1748,7 +1821,7 @@ format = DXGI_FORMAT_R32_UINT`
 	resources := resolveModelViewerEffectiveResourcesAt(dir, dir, sections, collectModelViewerResources(sections), nil)
 	cache := newModelViewerBufferCache(context.Background())
 	meshes, _, err := buildModelViewerDirectScannedMeshesPrepared(
-		iniPath, dir, sections, collectModelViewerDefaultVariables(sections), resources, cache, nil,
+		iniPath, dir, sections, collectModelViewerDefaultVariables(sections), resources, nil, cache, nil,
 	)
 	if err != nil {
 		t.Fatal(err)

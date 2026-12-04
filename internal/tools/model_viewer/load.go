@@ -610,6 +610,13 @@ func (t *Service) prepareModelViewerGeometry(
 		}
 		iniPath := iniPaths[unit.primary]
 		sections := built[unitIndex].scoped.sections
+		var siblingTextures []modelViewerResource
+		for otherIndex, other := range units {
+			if otherIndex != unitIndex &&
+				platform.SamePathFold(filepath.Dir(iniPaths[other.primary]), filepath.Dir(iniPath)) {
+				siblingTextures = append(siblingTextures, built[otherIndex].hashTextures...)
+			}
+		}
 		stageStartedAt = time.Now()
 		meshes, textureBindings, resources, shapeKeys, bufferRules, buildErr := buildModelViewerDirectMeshesPrepared(
 			iniPath,
@@ -617,6 +624,7 @@ func (t *Service) prepareModelViewerGeometry(
 			"",
 			sections,
 			built[unitIndex].resources,
+			siblingTextures,
 			domains,
 			prepared.cache,
 			prepared.timing,
@@ -663,13 +671,6 @@ func (t *Service) prepareModelViewerGeometry(
 			return detectModelViewerLayout(parsedINIs[member].Sections, resources) == "wwmi"
 		}) {
 			prepared.defaultYaw = 180
-			var siblingTextures []modelViewerResource
-			for otherIndex, other := range units {
-				if otherIndex != unitIndex &&
-					platform.SamePathFold(filepath.Dir(iniPaths[other.primary]), filepath.Dir(iniPath)) {
-					siblingTextures = append(siblingTextures, built[otherIndex].hashTextures...)
-				}
-			}
 			if err := attachSiblingWwmiDumpDiffuse(ctx, folder, meshes, siblingTextures); err != nil {
 				return nil, err
 			}
