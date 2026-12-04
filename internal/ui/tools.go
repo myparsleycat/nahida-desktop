@@ -35,21 +35,64 @@ type toolInfo struct {
 	initials string
 	beta     bool
 	// page tools take the whole screen, as the React frontend gave them their own route.
-	page bool
-	// unported tools are listed but show the not-ported notice.
-	unported bool
+	page   bool
+	render func(*Shell, *fairy.Cx) *fairy.El
 }
 
-var toolList = []toolInfo{
-	{id: tool4001Fixer, nameKey: "page.tools.4001_fixer.title", initials: "41"},
-	{id: toolPersist, nameKey: "page.setting.xxmi.persistToggles", initials: "TP"},
-	{id: toolMenuMaker, nameKey: "page.tools.menu_maker.title", initials: "MM", page: true},
-	{id: toolToggleViewer, nameKey: "page.tools.toggle_viewer_generator.title", initials: "TV"},
-	{id: toolFixTool, nameKey: "page.tools.fix-tool-manager.title", initials: "FT"},
-	{id: toolBisect, nameKey: "page.tools.mod_bisect.title", initials: "MB"},
-	{id: toolBodyShape, nameKey: "page.tools.body_shape.title", initials: "BS", beta: true},
-	{id: toolTouchProfile, nameKey: "page.tools.touch_profile.title", initials: "AT", beta: true},
-	{id: toolBlenderLink, nameKey: "page.tools.blender_link.title", initials: "BL", beta: true},
+var toolList []toolInfo
+
+func init() {
+	// Tool renderers can navigate through toolList, so they form a cycle in a variable initializer.
+	toolList = []toolInfo{
+		{id: tool4001Fixer, nameKey: "page.tools.4001_fixer.title", initials: "41", render: (*Shell).fixer4001ToolPage},
+		{
+			id:       toolPersist,
+			nameKey:  "page.setting.xxmi.persistToggles",
+			initials: "TP",
+			render:   func(s *Shell, _ *fairy.Cx) *fairy.El { return s.persistToolPage() },
+		},
+		{
+			id:       toolMenuMaker,
+			nameKey:  "page.tools.menu_maker.title",
+			initials: "MM",
+			page:     true,
+			render:   (*Shell).menuMakerToolPage,
+		},
+		{
+			id:       toolToggleViewer,
+			nameKey:  "page.tools.toggle_viewer_generator.title",
+			initials: "TV",
+			render:   (*Shell).toggleViewerToolPage,
+		},
+		{id: toolFixTool, nameKey: "page.tools.fix-tool-manager.title", initials: "FT", render: (*Shell).fixToolPage},
+		{
+			id:       toolBisect,
+			nameKey:  "page.tools.mod_bisect.title",
+			initials: "MB",
+			render:   func(s *Shell, _ *fairy.Cx) *fairy.El { return s.bisectToolPage() },
+		},
+		{
+			id:       toolBodyShape,
+			nameKey:  "page.tools.body_shape.title",
+			initials: "BS",
+			beta:     true,
+			render:   func(s *Shell, cx *fairy.Cx) *fairy.El { return s.bodyShapePage().page(cx) },
+		},
+		{
+			id:       toolTouchProfile,
+			nameKey:  "page.tools.touch_profile.title",
+			initials: "AT",
+			beta:     true,
+			render:   (*Shell).touchProfileToolPage,
+		},
+		{
+			id:       toolBlenderLink,
+			nameKey:  "page.tools.blender_link.title",
+			initials: "BL",
+			beta:     true,
+			render:   (*Shell).blenderLinkToolPage,
+		},
+	}
 }
 
 const toolsSidebarBreakpoint = 768
@@ -63,11 +106,12 @@ func toolName(tool toolInfo) string {
 }
 
 func toolByID(id toolID) (toolInfo, bool) {
-	i := slices.IndexFunc(toolList, func(tool toolInfo) bool { return tool.id == id })
-	if i < 0 {
-		return toolInfo{}, false
+	for _, tool := range toolList {
+		if tool.id == id {
+			return tool, true
+		}
 	}
-	return toolList[i], true
+	return toolInfo{}, false
 }
 
 // toolsScreen is the state of the tools screen. active is "" for the dashboard grid.
@@ -121,7 +165,7 @@ func (s *Shell) toolsPage(cx *fairy.Cx) *fairy.El {
 	t := kit.T()
 	active, hasActive := toolByID(s.tools.active)
 	// A page tool was its own React route outside the dashboard, without the tools sidebar or breadcrumb.
-	if hasActive && active.page && !active.unported {
+	if hasActive && active.page && active.render != nil {
 		return s.toolBody(cx, active).Key("tools." + string(active.id)).Grow(1).MinW(0).HFull().
 			Fill(t.Background.Alpha(0.7))
 	}
@@ -205,7 +249,7 @@ func (s *Shell) toolNavItem(tool toolInfo, active bool) *fairy.El {
 	case active:
 		row.Fill(t.SidebarAccent).Color(t.SidebarAccentForeground).
 			Child(fairy.Icon(lucide.ChevronRight).Size(12, 12).Color(t.Accent))
-	case tool.page && !tool.unported:
+	case tool.page && tool.render != nil:
 		row.Child(fairy.Icon(lucide.ExternalLink).Size(12, 12).Color(t.MutedForeground).
 			Opacity(toolHoverOpacity(*hovered)).Animate(motion.Fast))
 	}
@@ -237,7 +281,7 @@ func (s *Shell) toolsGrid(width float32) *fairy.El {
 		chip, ink := t.Secondary, t.MutedForeground
 		var trailing *fairy.El
 		switch {
-		case tool.unported:
+		case tool.render == nil:
 			subtitle = T("shell.not_ported")
 		case tool.page:
 			subtitle = T("page.tools.dashboard.external_page")
@@ -275,25 +319,8 @@ func (s *Shell) toolsGrid(width float32) *fairy.El {
 }
 
 func (s *Shell) toolBody(cx *fairy.Cx, tool toolInfo) *fairy.El {
-	switch tool.id {
-	case toolMenuMaker:
-		return s.menuMakerToolPage(cx)
-	case toolBodyShape:
-		return s.bodyShapePage().page(cx)
-	case toolTouchProfile:
-		return s.touchProfileToolPage(cx)
-	case toolPersist:
-		return s.persistToolPage()
-	case toolToggleViewer:
-		return s.toggleViewerToolPage(cx)
-	case toolBisect:
-		return s.bisectToolPage()
-	case tool4001Fixer:
-		return s.fixer4001ToolPage(cx)
-	case toolFixTool:
-		return s.fixToolPage(cx)
-	case toolBlenderLink:
-		return s.blenderLinkToolPage(cx)
+	if tool.render != nil {
+		return tool.render(s, cx)
 	}
 	return notPorted(lucide.Wrench, toolName(tool))
 }
