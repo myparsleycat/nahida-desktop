@@ -251,62 +251,15 @@ func (t *Service) loadModViewer(
 		),
 		"StaticGlb.loadForViewer",
 	)
-	if len(transport.Meshes) == 0 {
-		if resource := firstUnresolvedModelViewerPositionResource(prepared.scans); resource != "" {
-			return ModelViewerTransport{}, infra.ContractError(
-				fmt.Sprintf("Position resource Resource%s has no resolvable file-backed source.", resource),
-			)
-		}
-		hasGeometryGroups := false
-		for _, scan := range prepared.scans {
-			if modelViewerHasGeometryGroup(scan.sections, scan.resources) {
-				hasGeometryGroups = true
-				break
-			}
-		}
-		if !hasGeometryGroups {
-			return ModelViewerTransport{}, infra.ContractError(
-				fmt.Sprintf("No mesh geometry found across %d ini file(s).", len(iniPaths)),
-			)
-		}
-		if prepared.timing.SkippedMissingTexcoord {
-			return ModelViewerTransport{}, infra.ContractError("Draw sections are missing a texcoord buffer (vb1).")
-		}
-		return ModelViewerTransport{}, infra.ContractError("No mesh data could be extracted (buffer files missing?).")
+	if err := validateModelViewerMeshes(len(transport.Meshes), len(iniPaths), prepared); err != nil {
+		return ModelViewerTransport{}, err
 	}
 	if err := ctx.Err(); err != nil {
 		return ModelViewerTransport{}, err
 	}
 	stage = "configure-state"
 	stageStartedAt = time.Now()
-	transport.ComputeDeformers = prepared.computeDeformers
-	transport.Forms = prepared.forms
-	transport.INIs = prepared.inis
-	transport.bangOverrides = prepared.bangOverrides
-	configureModelViewerState(&transport, prepared, options.includeAllStateVariables)
-	transport.OverlayMenus = t.serveModelViewerOverlayTextures(ctx, sessionID, buildModelViewerOverlayMenus(
-		ctx,
-		folder,
-		prepared.scans,
-		slices.DeleteFunc(slices.Clone(transport.Variables), func(variable ModelViewerVariable) bool {
-			return !variable.gatesDirectly()
-		}),
-		prepared.variableNames,
-		modelViewerOverlayMenuOnlyVariables(&transport),
-	))
-	transport.Variables = withoutModelViewerOverlayStateVariables(transport.Variables, transport.OverlayMenus)
-	// An overlay menu that keeps the variable picking the forms as its own state leaves the forms to the menu.
-	detectModelViewerFormSelector(&transport)
-	transport.OverlayMenus = append(
-		transport.OverlayMenus,
-		t.serveModelViewerOverlayTextures(ctx, sessionID, buildModelViewerOverlayPanels(
-			ctx,
-			folder,
-			prepared.scans,
-			transport.ComputeDeformers,
-			prepared.variableNames,
-		))...,
-	)
+	t.configureLoadedModelViewerState(ctx, &transport, prepared, folder, options.includeAllStateVariables)
 	meshCount := len(transport.Meshes)
 	meshPayloads, meshAliases, consolidateErr := consolidateModelViewerMeshes(
 		ctx,
@@ -343,27 +296,7 @@ func (t *Service) loadModViewer(
 		}
 	}
 	if logicalRoot != "" {
-		// Toggle presets and tool requests address INIs through the mod path they opened.
-		requestedINIPath := func(path string) string {
-			if !platform.SameOrChildPath(folder, path) {
-				return path
-			}
-			if relative, err := filepath.Rel(folder, path); err == nil {
-				return filepath.Join(logicalRoot, relative)
-			}
-			return path
-		}
-		transport.INIPath = requestedINIPath(transport.INIPath)
-		for i := range transport.INIs {
-			transport.INIs[i].Path = requestedINIPath(transport.INIs[i].Path)
-		}
-		for id, source := range prepared.drawSources {
-			source.INIPath = requestedINIPath(source.INIPath)
-			source.UnitINIPaths = lo.Map(source.UnitINIPaths, func(path string, _ int) string {
-				return requestedINIPath(path)
-			})
-			prepared.drawSources[id] = source
-		}
+		restoreModelViewerINIPaths(&transport, prepared.drawSources, folder, logicalRoot)
 	}
 	stage = "write-payload"
 	if writeErr := writeModelViewerPayload(
@@ -411,6 +344,96 @@ func (t *Service) loadModViewer(
 		"StaticGlb.loadForViewer",
 	)
 	return transport, nil
+}
+
+func validateModelViewerMeshes(meshCount, iniCount int, prepared *modelViewerPreparedGeometry) error {
+	if meshCount != 0 {
+		return nil
+	}
+	if resource := firstUnresolvedModelViewerPositionResource(prepared.scans); resource != "" {
+		return infra.ContractError(
+			fmt.Sprintf("Position resource Resource%s has no resolvable file-backed source.", resource),
+		)
+	}
+	hasGeometryGroups := slices.ContainsFunc(prepared.scans, func(scan modelViewerGeometryScan) bool {
+		return modelViewerHasGeometryGroup(scan.sections, scan.resources)
+	})
+	if !hasGeometryGroups {
+		return infra.ContractError(fmt.Sprintf("No mesh geometry found across %d ini file(s).", iniCount))
+	}
+	if prepared.timing.SkippedMissingTexcoord {
+		return infra.ContractError("Draw sections are missing a texcoord buffer (vb1).")
+	}
+	return infra.ContractError("No mesh data could be extracted (buffer files missing?).")
+}
+
+func (t *Service) configureLoadedModelViewerState(
+	ctx context.Context,
+	transport *ModelViewerTransport,
+	prepared *modelViewerPreparedGeometry,
+	folder string,
+	includeAllStateVariables bool,
+) {
+	transport.ComputeDeformers = prepared.computeDeformers
+	transport.Forms = prepared.forms
+	transport.INIs = prepared.inis
+	transport.bangOverrides = prepared.bangOverrides
+	configureModelViewerState(transport, prepared, includeAllStateVariables)
+	transport.OverlayMenus = t.serveModelViewerOverlayTextures(
+		ctx,
+		transport.MemorySessionID,
+		buildModelViewerOverlayMenus(
+			ctx,
+			folder,
+			prepared.scans,
+			slices.DeleteFunc(slices.Clone(transport.Variables), func(variable ModelViewerVariable) bool {
+				return !variable.gatesDirectly()
+			}),
+			prepared.variableNames,
+			modelViewerOverlayMenuOnlyVariables(transport),
+		),
+	)
+	transport.Variables = withoutModelViewerOverlayStateVariables(transport.Variables, transport.OverlayMenus)
+	// An overlay menu that keeps the variable picking the forms as its own state leaves the forms to the menu.
+	detectModelViewerFormSelector(transport)
+	transport.OverlayMenus = append(
+		transport.OverlayMenus,
+		t.serveModelViewerOverlayTextures(ctx, transport.MemorySessionID, buildModelViewerOverlayPanels(
+			ctx,
+			folder,
+			prepared.scans,
+			transport.ComputeDeformers,
+			prepared.variableNames,
+		))...,
+	)
+}
+
+func restoreModelViewerINIPaths(
+	transport *ModelViewerTransport,
+	drawSources map[string]DrawSource,
+	folder, logicalRoot string,
+) {
+	// Toggle presets and tool requests address INIs through the mod path they opened.
+	requestedINIPath := func(path string) string {
+		if !platform.SameOrChildPath(folder, path) {
+			return path
+		}
+		if relative, err := filepath.Rel(folder, path); err == nil {
+			return filepath.Join(logicalRoot, relative)
+		}
+		return path
+	}
+	transport.INIPath = requestedINIPath(transport.INIPath)
+	for i := range transport.INIs {
+		transport.INIs[i].Path = requestedINIPath(transport.INIs[i].Path)
+	}
+	for id, source := range drawSources {
+		source.INIPath = requestedINIPath(source.INIPath)
+		source.UnitINIPaths = lo.Map(source.UnitINIPaths, func(path string, _ int) string {
+			return requestedINIPath(path)
+		})
+		drawSources[id] = source
+	}
 }
 
 func firstUnresolvedModelViewerPositionResource(scans []modelViewerGeometryScan) string {
