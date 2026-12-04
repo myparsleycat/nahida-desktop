@@ -43,14 +43,11 @@ func DetectFileMediaType(file *os.File) (string, bool) {
 // extension; the error only describes a failure to open or read the file.
 func DetectFormatExtension(path string) (string, error) {
 	detected, err := mimetype.DetectFile(path)
-	if detected == nil {
-		return "", err
-	}
 	return strings.Trim(strings.ToLower(detected.Extension()), "."), err
 }
 
 func detectServedType(detected *mimetype.MIME) (string, bool) {
-	if detected == nil || detected.Is("application/octet-stream") || isTextual(detected) {
+	if detected.Is("application/octet-stream") || isTextual(detected) {
 		return "", false
 	}
 	return servedContentType(detected), true

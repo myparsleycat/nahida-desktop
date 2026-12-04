@@ -15,10 +15,11 @@ import (
 
 func TestEmbeddedPack(t *testing.T) {
 	t.Parallel()
-	pack, err := LoadEmbedded()
+	loaded, err := LoadEmbedded()
 	if err != nil {
 		t.Fatal(err)
 	}
+	pack := loaded.rules
 	if pack.SchemaVersion != 2 {
 		t.Fatalf("unexpected embedded schema: %d", pack.SchemaVersion)
 	}
@@ -271,7 +272,7 @@ func TestRunHashFixProducesINIChangeWithoutWritingSource(t *testing.T) {
 	}
 	var oldHash string
 	var update Command
-	for hash, commands := range pack.HashCommands {
+	for hash, commands := range pack.rules.HashCommands {
 		for _, command := range commands {
 			if command.Op == "update_hash" {
 				oldHash = hash
@@ -286,7 +287,8 @@ func TestRunHashFixProducesINIChangeWithoutWritingSource(t *testing.T) {
 	if oldHash == "" {
 		t.Fatal("embedded rules contain no update_hash command")
 	}
-	pack.HashCommands = map[string][]Command{oldHash: {update}}
+	rules := *pack.rules
+	rules.HashCommands = map[string][]Command{oldHash: {update}}
 	newHash := update.Args[0].(string)
 	dir := t.TempDir()
 	original := []byte("[TextureOverrideTest]\r\nhash = " + oldHash + "\r\n")
@@ -294,7 +296,7 @@ func TestRunHashFixProducesINIChangeWithoutWritingSource(t *testing.T) {
 	if err := os.WriteFile(path, original, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	result, err := Run(context.Background(), dir, ToolHash, pack, nil)
+	result, err := Run(context.Background(), dir, ToolHash, validateRulesForTest(t, &rules), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -320,7 +322,7 @@ func TestRunDialynRemapProducesBufferChange(t *testing.T) {
 		t.Fatal(err)
 	}
 	var source, mapped uint32
-	for candidate, replacement := range pack.Dialyn.Mapping {
+	for candidate, replacement := range pack.rules.Dialyn.Mapping {
 		if candidate != replacement {
 			source, mapped = candidate, replacement
 			break
@@ -331,7 +333,7 @@ func TestRunDialynRemapProducesBufferChange(t *testing.T) {
 	}
 	dir := t.TempDir()
 	ini := `[TextureOverrideDialyn]
-hash = ` + pack.Dialyn.ValidHashes[0] + `
+hash = ` + pack.rules.Dialyn.ValidHashes[0] + `
 vb2 = ResourceDialynBlend
 
 [ResourceDialynBlend]
@@ -441,7 +443,8 @@ func TestRunDiscardsBufferChangesWhenINIProcessingFails(t *testing.T) {
 		t.Fatal(err)
 	}
 	const hash = "12345678"
-	pack.HashCommands = map[string][]Command{
+	rules := *pack.rules
+	rules.HashCommands = map[string][]Command{
 		hash: {
 			{Op: "update_buffer_blend_indices", Args: []any{hash, []any{int64(18)}, []any{int64(20)}}},
 			{Op: "zzz_13_remap_texcoord", Args: []any{"broken-after-buffer-change", []any{"4B", "2e"}, []any{"4f"}}},
@@ -466,7 +469,7 @@ filename = blend.buf
 	if err := os.WriteFile(filepath.Join(dir, "blend.buf"), buffer, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	result, err := Run(context.Background(), dir, ToolHash, pack, nil)
+	result, err := Run(context.Background(), dir, ToolHash, validateRulesForTest(t, &rules), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -482,7 +485,8 @@ func TestRunWarnsOnPartialBlendVertex(t *testing.T) {
 		t.Fatal(err)
 	}
 	const hash = "12345678"
-	pack.HashCommands = map[string][]Command{
+	rules := *pack.rules
+	rules.HashCommands = map[string][]Command{
 		hash: {{Op: "update_buffer_blend_indices", Args: []any{hash, []any{int64(18)}, []any{int64(20)}}}},
 	}
 	dir := t.TempDir()
@@ -503,7 +507,7 @@ filename = blend.buf
 	if err := os.WriteFile(filepath.Join(dir, "blend.buf"), buffer, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	result, err := Run(context.Background(), dir, ToolHash, pack, nil)
+	result, err := Run(context.Background(), dir, ToolHash, validateRulesForTest(t, &rules), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -519,7 +523,8 @@ func TestRunRerunLeavesConvertedBuffersAlone(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pack.HashCommands = map[string][]Command{
+	rules := *pack.rules
+	rules.HashCommands = map[string][]Command{
 		"11111111": {
 			{Op: "update_hash", Args: []any{"22222222"}},
 			{Op: "zzz_12_shrink_texcoord_color", Args: []any{"test"}},
@@ -556,7 +561,7 @@ filename = blend.buf
 		}
 	}
 
-	first, err := Run(context.Background(), dir, ToolHash, pack, nil)
+	first, err := Run(context.Background(), dir, ToolHash, validateRulesForTest(t, &rules), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -576,14 +581,14 @@ filename = blend.buf
 		t.Fatalf("texcoord buffer was not shrunk under the updated hash: %d bytes", len(converted))
 	}
 
-	pack.HashCommands = map[string][]Command{
+	rules.HashCommands = map[string][]Command{
 		"11111111": {
 			{Op: "update_hash", Args: []any{"22222222"}},
 			{Op: "zzz_12_shrink_texcoord_color", Args: []any{"test"}},
 			{Op: "update_buffer_blend_indices", Args: []any{"22222222", []any{int64(20)}, []any{int64(24)}}},
 		},
 	}
-	second, err := Run(context.Background(), dir, ToolHash, pack, nil)
+	second, err := Run(context.Background(), dir, ToolHash, validateRulesForTest(t, &rules), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -598,7 +603,8 @@ func TestRunEditsSectionSharedByCaseFoldedResourceNamesOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pack.HashCommands = map[string][]Command{
+	rules := *pack.rules
+	rules.HashCommands = map[string][]Command{
 		"abcd1234": {{Op: "zzz_12_shrink_texcoord_color", Args: []any{"test"}}},
 	}
 	dir := t.TempDir()
@@ -619,7 +625,7 @@ filename = t.buf
 	if err := os.WriteFile(filepath.Join(dir, "t.buf"), make([]byte, 44), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	result, err := Run(context.Background(), dir, ToolHash, pack, nil)
+	result, err := Run(context.Background(), dir, ToolHash, validateRulesForTest(t, &rules), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -636,7 +642,8 @@ func TestRunRollsBackIBCheckWhenSectionsCannotBeRecreated(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pack.HashCommands = map[string][]Command{"abcd1234": {{Op: "add_ib_check_if_missing"}}}
+	rules := *pack.rules
+	rules.HashCommands = map[string][]Command{"abcd1234": {{Op: "add_ib_check_if_missing"}}}
 	dir := t.TempDir()
 	// The command's internal placeholders are 🍰, 🌲 and 🤍; one left in the text blocks re-insertion.
 	ini := `[TextureOverrideA]
@@ -648,7 +655,7 @@ drawindexed = auto
 	if err := os.WriteFile(filepath.Join(dir, "mod.ini"), []byte(ini), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	result, err := Run(context.Background(), dir, ToolHash, pack, nil)
+	result, err := Run(context.Background(), dir, ToolHash, validateRulesForTest(t, &rules), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -774,4 +781,13 @@ STRIDE=32
 	if err == nil || err.Error() != "invalid remapper index" {
 		t.Fatalf("expected invalid remapper index, got %v", err)
 	}
+}
+
+func validateRulesForTest(t *testing.T, rules *RulePack) *ValidatedRulePack {
+	t.Helper()
+	pack, err := newValidatedRulePack(rules)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return pack
 }

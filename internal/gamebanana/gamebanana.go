@@ -207,9 +207,6 @@ func (g *GameBanana) SetManualRMCToken(ctx context.Context, input string) (Manua
 	if !valid {
 		return ManualRMCSaveResult{ErrorCode: "GAMEBANANA_INVALID_RMC"}, nil
 	}
-	if merged == "" {
-		merged = cookie
-	}
 	if !g.persistManualCookie(ctx, revision, merged) {
 		return ManualRMCSaveResult{ErrorCode: "GAMEBANANA_MANUAL_RMC_SAVE_FAILED"}, nil
 	}

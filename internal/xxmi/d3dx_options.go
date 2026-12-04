@@ -56,24 +56,36 @@ func validD3DXValue(value string) bool {
 		})
 }
 
-// validateD3DXValues checks that each value names one option of a settings section and stays one value on its
-// line.
-func validateD3DXValues(values map[string]string) error {
+type d3dxOptionValue struct {
+	optionKey string
+	section   string
+	key       string
+	value     string
+}
+
+func parseD3DXValues(values map[string]string) ([]d3dxOptionValue, error) {
+	options := make([]d3dxOptionValue, 0, len(values))
 	seen := make(map[string]bool, len(values))
 	for optionKey, value := range values {
-		if _, _, ok := splitD3DXOptionKey(optionKey); !ok {
-			return fmt.Errorf("invalid d3dx.ini option %q", optionKey)
+		section, key, ok := splitD3DXOptionKey(optionKey)
+		if !ok {
+			return nil, fmt.Errorf("invalid d3dx.ini option %q", optionKey)
 		}
 		// d3dx.ini names are case-insensitive, so of two spellings the file would get whichever sorts last.
-		if seen[strings.ToLower(optionKey)] {
-			return fmt.Errorf("duplicate d3dx.ini option %q", optionKey)
+		folded := strings.ToLower(optionKey)
+		if seen[folded] {
+			return nil, fmt.Errorf("duplicate d3dx.ini option %q", optionKey)
 		}
-		seen[strings.ToLower(optionKey)] = true
+		seen[folded] = true
 		if !validD3DXValue(value) {
-			return fmt.Errorf("invalid d3dx.ini value %q for %s", value, optionKey)
+			return nil, fmt.Errorf("invalid d3dx.ini value %q for %s", value, optionKey)
 		}
+		options = append(options, d3dxOptionValue{optionKey: optionKey, section: section, key: key, value: value})
 	}
-	return nil
+	slices.SortFunc(options, func(a, b d3dxOptionValue) int {
+		return strings.Compare(a.optionKey, b.optionKey)
+	})
+	return options, nil
 }
 
 // SetD3DXOptions writes values, keyed "Section.key", into the importer's d3dx.ini in place. An option the file
@@ -81,7 +93,8 @@ func validateD3DXValues(values map[string]string) error {
 // next save or launch writes the options the importer settings manage over these values.
 func (x *XXMI) SetD3DXOptions(ctx context.Context, importer string, values map[string]string) error {
 	importer = strings.ToUpper(strings.TrimSpace(importer))
-	if err := validateD3DXValues(values); err != nil {
+	options, err := parseD3DXValues(values)
+	if err != nil {
 		return err
 	}
 	// Taken before the importer, as syncSettingsINI does, so a save meanwhile waits instead of skipping its write.
@@ -98,16 +111,15 @@ func (x *XXMI) SetD3DXOptions(ctx context.Context, importer string, values map[s
 		stage = "write-ini"
 		err = x.writeImporterINI(ctx, importer, cfg.ImporterFolder, func(data []byte) (*iniDocument, bool, error) {
 			doc := parseINI(data)
-			for _, optionKey := range slices.Sorted(maps.Keys(values)) {
-				section, key, _ := splitD3DXOptionKey(optionKey)
-				doc.SetOption(section, key, values[optionKey], true)
+			for _, option := range options {
+				doc.SetOption(option.section, option.key, option.value, true)
 			}
 			return doc, false, nil
 		})
 	}
 	if err == nil {
 		stage = "release-base"
-		err = releaseINIBaseOptions(ctx, cfg.ImporterFolder, values)
+		err = releaseINIBaseOptions(ctx, cfg.ImporterFolder, options)
 	}
 	if err == nil || infra.IsCancellationError(err) {
 		return err

@@ -55,7 +55,7 @@ func (z *Inspector) Inspect(ctx context.Context, modPath string) (*fixinspection
 		return nil, err
 	}
 
-	janeHashes, dialynHashes := collectRemapperHashes(pack)
+	janeHashes, dialynHashes := pack.RemapperHashes()
 	hasJane, hasDialyn, err := z.checkRemapperHashes(ctx, target, janeHashes, dialynHashes)
 	if err != nil {
 		return nil, err
@@ -134,55 +134,6 @@ func (z *Inspector) Inspect(ctx context.Context, modPath string) (*fixinspection
 		Importer: "ZZMI",
 		ToolName: "ZZMI Mod Fixer",
 	}, nil
-}
-
-func collectRemapperHashes(pack *zzmiengine.RulePack) (janeHashes, dialynHashes map[string]bool) {
-	janeHashes = make(map[string]bool)
-	dialynHashes = make(map[string]bool)
-
-	for pos, blend := range pack.Jane.PositionToBlend {
-		janeHashes[strings.ToLower(pos)] = true
-		janeHashes[strings.ToLower(blend)] = true
-	}
-	for _, hash := range pack.Jane.ValidHashes {
-		janeHashes[strings.ToLower(hash)] = true
-	}
-
-	for pos, blend := range pack.Dialyn.PositionToBlend {
-		dialynHashes[strings.ToLower(pos)] = true
-		dialynHashes[strings.ToLower(blend)] = true
-	}
-	for _, hash := range pack.Dialyn.ValidHashes {
-		dialynHashes[strings.ToLower(hash)] = true
-	}
-
-	// Follow update_hash chains so indirect legacy hashes inherit remapper ownership.
-	for {
-		added := false
-		for oldHash, commands := range pack.HashCommands {
-			lowerOld := strings.ToLower(oldHash)
-			for _, cmd := range commands {
-				if cmd.Op == "update_hash" && len(cmd.Args) > 0 {
-					if targetHash, ok := cmd.Args[0].(string); ok {
-						lowerTarget := strings.ToLower(targetHash)
-						if janeHashes[lowerTarget] && !janeHashes[lowerOld] {
-							janeHashes[lowerOld] = true
-							added = true
-						}
-						if dialynHashes[lowerTarget] && !dialynHashes[lowerOld] {
-							dialynHashes[lowerOld] = true
-							added = true
-						}
-					}
-				}
-			}
-		}
-		if !added {
-			break
-		}
-	}
-
-	return janeHashes, dialynHashes
 }
 
 func (z *Inspector) checkRemapperHashes(

@@ -57,9 +57,9 @@ type engine struct {
 	warnings      []string
 }
 
-func Run(ctx context.Context, target, tool string, pack *RulePack, log Logger) (Result, error) {
-	if err := pack.Validate(); err != nil {
-		return Result{}, err
+func Run(ctx context.Context, target, tool string, pack *ValidatedRulePack, log Logger) (Result, error) {
+	if pack == nil || pack.rules == nil {
+		return Result{}, errors.New("nil ZZMI rule pack")
 	}
 	root, err := platform.ResolveLinks(target)
 	if err != nil {
@@ -79,7 +79,7 @@ func Run(ctx context.Context, target, tool string, pack *RulePack, log Logger) (
 	eng := &engine{
 		ctx:           ctx,
 		root:          root,
-		pack:          pack,
+		pack:          pack.rules,
 		log:           log,
 		buffers:       map[string][]byte{},
 		bufferPaths:   map[string]string{},

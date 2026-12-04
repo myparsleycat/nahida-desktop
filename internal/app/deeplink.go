@@ -76,9 +76,6 @@ func splitURLPath(path string) []string {
 }
 
 func validModID(value string) bool {
-	if value == "" || strings.HasPrefix(value, "+") || strings.HasPrefix(value, "-") {
-		return false
-	}
 	id, err := strconv.ParseUint(value, 10, 64)
 	return err == nil && id > 0 && id <= maxJavaScriptSafeInteger
 }

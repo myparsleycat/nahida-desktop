@@ -848,20 +848,14 @@ func gbErrorPresentation(err error) (string, string) {
 		return T("page.gamebanana.error_description_auth"), ""
 	case strings.HasPrefix(message, "GAMEBANANA_HTTP_ERROR:"):
 		parts := strings.SplitN(message, ":", 3)
-		status, statusText := "", ""
-		if len(parts) > 1 {
-			status = parts[1]
-		}
+		status, statusText := parts[1], ""
 		if len(parts) > 2 && parts[2] != "" {
 			statusText = " " + parts[2]
 		}
 		return T("page.gamebanana.error_description_http", "status", status, "statusText", statusText), ""
 	case strings.HasPrefix(message, "GAMEBANANA_SCHEMA_ERROR:"):
 		parts := strings.SplitN(message, ":", 3)
-		schema, details := "", ""
-		if len(parts) > 1 {
-			schema = strings.ReplaceAll(parts[1], "_", " ")
-		}
+		schema, details := strings.ReplaceAll(parts[1], "_", " "), ""
 		if len(parts) > 2 {
 			details = strings.TrimSpace(parts[2])
 		}

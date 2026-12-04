@@ -117,16 +117,12 @@ func (s *Shell) runConfirm(c Confirmation) {
 	go func() {
 		err := c.Run()
 		fairy.Go(func() {
-			i := slices.IndexFunc(s.confirms, func(q Confirmation) bool { return q.id == c.id })
-			if i < 0 {
-				return
-			}
-			s.confirms[i].running = false
+			s.confirms[0].running = false
 			if err != nil {
-				s.confirms[i].err = err
+				s.confirms[0].err = err
 				return
 			}
-			s.confirms = slices.Delete(s.confirms, i, i+1)
+			s.confirms = slices.Delete(s.confirms, 0, 1)
 			if c.OnResult != nil {
 				c.OnResult(true)
 			}

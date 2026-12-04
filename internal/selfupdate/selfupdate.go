@@ -259,7 +259,7 @@ func releaseCandidates(releases []github.Release, current string, includePrerele
 			continue
 		}
 		tag := canonicalVersion(release.TagName)
-		if !semver.IsValid(tag) || semver.Compare(tag, current) <= 0 {
+		if semver.Compare(tag, current) <= 0 {
 			continue
 		}
 		if !hasAsset(release, assetName) || !hasAsset(release, checksumAsset) || !hasAsset(release, bundleAsset) {

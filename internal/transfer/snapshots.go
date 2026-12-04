@@ -474,20 +474,13 @@ func CalculateWindowProgress(transfers []Snapshot) *WindowProgress {
 		mode = WindowProgressError
 	}
 
-	progress := AggregateProgress(transfers)
-	if progress == nil {
-		progress = fallbackWindowProgress(remaining)
+	if progress := AggregateProgress(transfers); progress != nil {
+		return &WindowProgress{Value: *progress, Mode: mode}
 	}
-	if progress == nil {
-		return nil
-	}
-	return &WindowProgress{Value: *progress, Mode: mode}
+	return &WindowProgress{Value: fallbackWindowProgress(remaining), Mode: mode}
 }
 
-func fallbackWindowProgress(transfers []Snapshot) *float64 {
-	if len(transfers) == 0 {
-		return nil
-	}
+func fallbackWindowProgress(transfers []Snapshot) float64 {
 	totalSize := int64(0)
 	for _, item := range transfers {
 		totalSize += max(0, item.TotalSize)
@@ -505,8 +498,7 @@ func fallbackWindowProgress(transfers []Snapshot) *float64 {
 		}
 		value /= float64(len(transfers))
 	}
-	value = clamp(value, 0, 100)
-	return &value
+	return clamp(value, 0, 100)
 }
 
 func isOpen(status Status) bool {

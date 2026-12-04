@@ -30,9 +30,6 @@ func (m *Mod) validateMergeRequest(ctx context.Context, request MergeModsRequest
 	if err := validateMergeNode(request.Root, 0, &count, &leaves); err != nil {
 		return err
 	}
-	if len(leaves) < 2 {
-		return &mergeValidationError{message: invalidMergeRequestMessage}
-	}
 	if !uniqueLexicalMergeLeaves(leaves) {
 		return &mergeValidationError{message: invalidMergeRequestMessage}
 	}

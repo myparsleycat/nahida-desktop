@@ -127,7 +127,7 @@ func paginateUploadFiles(files []FinalUploadFile, pageSize int) ([][]FinalUpload
 		if len(unit) > pageSize {
 			return nil, &UploadV2Error{Code: "nte_bundle_too_large"}
 		}
-		if len(page) > 0 && len(page)+len(unit) > pageSize {
+		if len(page)+len(unit) > pageSize {
 			pages = append(pages, page)
 			page = make([]FinalUploadFile, 0, pageSize)
 		}

@@ -47,6 +47,75 @@ type RulePack struct {
 	Collisions         int                      `json:"collisions"`
 }
 
+type ValidatedRulePack struct {
+	rules *RulePack
+}
+
+func newValidatedRulePack(rules *RulePack) (*ValidatedRulePack, error) {
+	if err := rules.Validate(); err != nil {
+		return nil, err
+	}
+	return &ValidatedRulePack{rules: rules}, nil
+}
+
+func (p *ValidatedRulePack) UpstreamTag() string {
+	return p.rules.UpstreamTag
+}
+
+func (p *ValidatedRulePack) CommitSHA() string {
+	return p.rules.CommitSHA
+}
+
+func (p *ValidatedRulePack) RemapperHashes() (janeHashes, dialynHashes map[string]bool) {
+	pack := p.rules
+	janeHashes = make(map[string]bool)
+	dialynHashes = make(map[string]bool)
+
+	for pos, blend := range pack.Jane.PositionToBlend {
+		janeHashes[strings.ToLower(pos)] = true
+		janeHashes[strings.ToLower(blend)] = true
+	}
+	for _, hash := range pack.Jane.ValidHashes {
+		janeHashes[strings.ToLower(hash)] = true
+	}
+
+	for pos, blend := range pack.Dialyn.PositionToBlend {
+		dialynHashes[strings.ToLower(pos)] = true
+		dialynHashes[strings.ToLower(blend)] = true
+	}
+	for _, hash := range pack.Dialyn.ValidHashes {
+		dialynHashes[strings.ToLower(hash)] = true
+	}
+
+	// Follow update_hash chains so indirect legacy hashes inherit remapper ownership.
+	for {
+		added := false
+		for oldHash, commands := range pack.HashCommands {
+			lowerOld := strings.ToLower(oldHash)
+			for _, cmd := range commands {
+				if cmd.Op == "update_hash" && len(cmd.Args) > 0 {
+					if targetHash, ok := cmd.Args[0].(string); ok {
+						lowerTarget := strings.ToLower(targetHash)
+						if janeHashes[lowerTarget] && !janeHashes[lowerOld] {
+							janeHashes[lowerOld] = true
+							added = true
+						}
+						if dialynHashes[lowerTarget] && !dialynHashes[lowerOld] {
+							dialynHashes[lowerOld] = true
+							added = true
+						}
+					}
+				}
+			}
+		}
+		if !added {
+			break
+		}
+	}
+
+	return janeHashes, dialynHashes
+}
+
 type VariantAnchor struct {
 	Titles []string `json:"titles"`
 	Group  int      `json:"group"`

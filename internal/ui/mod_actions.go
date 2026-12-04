@@ -243,21 +243,14 @@ func (s *Shell) deleteMod(info mod.ModInfo) {
 		})
 }
 
-func (s *Shell) deletePreview(info mod.ModInfo) {
-	if info.Preview == nil {
-		return
-	}
-	s.confirmTrash(*info.Preview, T("page.mod.dialog.delete-preview.title"),
-		T("page.mod.dialog.delete-preview.description", "name", info.Name), "", s.refreshListing)
+func (s *Shell) deletePreview(path, modName string) {
+	s.confirmTrash(path, T("page.mod.dialog.delete-preview.title"),
+		T("page.mod.dialog.delete-preview.description", "name", modName), "", s.refreshListing)
 }
 
-func (s *Shell) openPreviewViewer(info mod.ModInfo) {
-	if info.Preview == nil {
-		return
-	}
-	file := *info.Preview
+func (s *Shell) openPreviewViewer(path string) {
 	go func() {
-		if err := s.deps.Platform.OpenExternal(file); err != nil {
+		if err := s.deps.Platform.OpenExternal(path); err != nil {
 			s.toasts.Show(kit.ToastError, T("page.mod.toast.open-preview-failed"), err.Error())
 		}
 	}()
@@ -347,10 +340,15 @@ func (s *Shell) modMenuItems(info mod.ModInfo) []kit.MenuItem {
 		)
 	}
 	items = append(items, kit.MenuItem{Label: T("page.mod.context-menu.group-preview"), Heading: true})
-	if info.Preview != nil && isPreviewMedia(*info.Preview) {
+	var previewPath string
+	if info.Preview != nil {
+		previewPath = *info.Preview
+	}
+	hasPreview := isPreviewMedia(previewPath)
+	if hasPreview {
 		items = append(items, kit.MenuItem{
 			Label: T("page.mod.context-menu.open-preview-viewer"), Icon: lucide.Image,
-			OnClick: func() { s.openPreviewViewer(info) },
+			OnClick: func() { s.openPreviewViewer(previewPath) },
 		})
 	}
 	items = append(items, kit.MenuItem{
@@ -360,10 +358,10 @@ func (s *Shell) modMenuItems(info mod.ModInfo) []kit.MenuItem {
 		Icon:    lucide.Clipboard,
 		OnClick: func() { s.pastePreview(info) },
 	})
-	if info.Preview != nil && isPreviewMedia(*info.Preview) {
+	if hasPreview {
 		items = append(items, kit.MenuItem{
 			Label: T("page.mod.context-menu.delete-preview"), Icon: lucide.Trash, Danger: true,
-			OnClick: func() { s.deletePreview(info) },
+			OnClick: func() { s.deletePreview(previewPath, info.Name) },
 		})
 	}
 	items = append(items, kit.MenuItem{Separator: true})
@@ -492,7 +490,7 @@ func (s *Shell) modFileToolItems(info mod.ModInfo) []kit.MenuItem {
 	})
 }
 
-func (s *Shell) previewMenuItems(info mod.ModInfo) []kit.MenuItem {
+func (s *Shell) previewMenuItems(info mod.ModInfo, previewPath string) []kit.MenuItem {
 	return []kit.MenuItem{
 		{
 			Label: T("page.mod.context-menu.open-preview-lightbox"), Icon: lucide.ZoomIn,
@@ -500,7 +498,7 @@ func (s *Shell) previewMenuItems(info mod.ModInfo) []kit.MenuItem {
 		},
 		{
 			Label: T("page.mod.context-menu.open-preview-viewer"), Icon: lucide.Image,
-			OnClick: func() { s.openPreviewViewer(info) },
+			OnClick: func() { s.openPreviewViewer(previewPath) },
 		},
 		{Separator: true},
 		{
@@ -510,7 +508,7 @@ func (s *Shell) previewMenuItems(info mod.ModInfo) []kit.MenuItem {
 		},
 		{
 			Label: T("page.mod.context-menu.delete-preview"), Icon: lucide.Trash, Danger: true,
-			OnClick: func() { s.deletePreview(info) },
+			OnClick: func() { s.deletePreview(previewPath, info.Name) },
 		},
 	}
 }

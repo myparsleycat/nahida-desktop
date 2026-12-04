@@ -14,6 +14,9 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/klauspost/compress/zstd"
+
+	"nahida.live/desktop/internal/appdata"
 	"nahida.live/desktop/internal/db"
 	"nahida.live/desktop/internal/infra"
 	zzmiengine "nahida.live/desktop/internal/tools/zzmi"
@@ -181,19 +184,28 @@ func TestZZMICleanupMarksInterruptedSessionPartial(t *testing.T) {
 	}
 }
 
+func testZZMIRulePack() zzmiengine.RulePack {
+	pack := zzmiengine.NewPack("test-rules", zzmiengine.EmbeddedCommit, zzmiengine.EmbeddedPublished)
+	pack.HashCommands["fedcba98"] = []zzmiengine.Command{{Op: "update_hash", Args: []any{"fedcba99"}}}
+	pack.Jane = zzmiengine.RemapperRules{
+		Mapping: map[uint32]uint32{26: 4}, ValidHashes: []string{"33a09cfe"}, Stride: zzmiengine.DefaultBufferStride,
+	}
+	pack.Dialyn = zzmiengine.RemapperRules{
+		Mapping: map[uint32]uint32{18: 20}, ValidHashes: []string{"ff36809b"}, Stride: zzmiengine.DefaultBufferStride,
+	}
+	return pack
+}
+
 func TestZZMIActivePackRequiresMatchingManifestDigest(t *testing.T) {
 	t.Parallel()
 	service := New()
 	useToolsTestAppData(t, service, t.TempDir())
-	pack, err := zzmiengine.LoadEmbedded()
+	pack := testZZMIRulePack()
+	data, err := zzmiengine.EncodePack(pack)
 	if err != nil {
 		t.Fatal(err)
 	}
-	data, err := zzmiengine.EncodePack(*pack)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := service.zzmiStorePack(data, *pack); err != nil {
+	if err := service.zzmiStorePack(data, pack); err != nil {
 		t.Fatal(err)
 	}
 	if _, source, err := service.zzmiLoadActivePack(); err != nil || source != "cached" {
@@ -212,8 +224,54 @@ func TestZZMIActivePackRequiresMatchingManifestDigest(t *testing.T) {
 		t.Fatal(err)
 	}
 	loaded, source, err := service.zzmiLoadActivePack()
-	if err != nil || source != "embedded" || loaded.CommitSHA != zzmiengine.EmbeddedCommit {
+	if err != nil || source != "embedded" || loaded.CommitSHA() != zzmiengine.EmbeddedCommit {
 		t.Fatalf("tampered cached pack did not fall back: %s, %v", source, err)
+	}
+}
+
+func TestZZMIActivePackRejectsUnsupportedSchema(t *testing.T) {
+	t.Parallel()
+	service := New()
+	root := useToolsTestAppData(t, service, t.TempDir())
+
+	pack := testZZMIRulePack()
+	pack.SchemaVersion++
+	raw, err := json.Marshal(pack)
+	if err != nil {
+		t.Fatal(err)
+	}
+	encoder, err := zstd.NewWriter(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = encoder.Close() }()
+	data := encoder.EncodeAll(raw, nil)
+	digest := sha256Hex(data)
+	manifest, err := json.Marshal(map[string]string{
+		"tag": pack.UpstreamTag, "commit": pack.CommitSHA, "sha256": digest,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	dir := filepath.Join(root, appdata.ToolsDir, zzmiFixerDirName)
+	version := filepath.Join(dir, zzmiRulesCacheDirName, digest)
+	if err := os.MkdirAll(version, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for path, contents := range map[string][]byte{
+		filepath.Join(version, zzmiRulesFileName):     data,
+		filepath.Join(version, zzmiRulesManifestName): manifest,
+		filepath.Join(dir, zzmiRulesActiveName):       []byte(digest + "\n"),
+	} {
+		if err := os.WriteFile(path, contents, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	loaded, source, err := service.zzmiLoadActivePack()
+	if err != nil || source != "embedded" || loaded == nil || loaded.UpstreamTag() != zzmiengine.EmbeddedTag {
+		t.Fatalf("unsupported cached schema returned source %q and error %v, want embedded fallback", source, err)
 	}
 }
 
@@ -221,20 +279,17 @@ func TestZZMIInactivePackDoesNotReplaceActivePack(t *testing.T) {
 	t.Parallel()
 	service := New()
 	useToolsTestAppData(t, service, t.TempDir())
-	pack, err := zzmiengine.LoadEmbedded()
+	pack := testZZMIRulePack()
+	activeData, err := zzmiengine.EncodePack(pack)
 	if err != nil {
 		t.Fatal(err)
 	}
-	activeData, err := zzmiengine.EncodePack(*pack)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := service.zzmiStorePack(activeData, *pack); err != nil {
+	if err := service.zzmiStorePack(activeData, pack); err != nil {
 		t.Fatal(err)
 	}
 
-	inactive := *pack
-	inactive.GeneratedAt = "interrupted-promotion"
+	inactive := pack
+	inactive.UpstreamTag = "interrupted-promotion"
 	inactiveData, err := zzmiengine.EncodePack(inactive)
 	if err != nil {
 		t.Fatal(err)
@@ -252,7 +307,7 @@ func TestZZMIInactivePackDoesNotReplaceActivePack(t *testing.T) {
 	}
 
 	loaded, source, err := service.zzmiLoadActivePack()
-	if err != nil || source != "cached" || loaded.GeneratedAt != pack.GeneratedAt {
+	if err != nil || source != "cached" || loaded.UpstreamTag() != pack.UpstreamTag {
 		t.Fatalf("incomplete promotion replaced the active pack: source=%s pack=%+v err=%v", source, loaded, err)
 	}
 }

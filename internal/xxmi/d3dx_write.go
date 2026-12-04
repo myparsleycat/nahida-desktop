@@ -383,10 +383,10 @@ func storeINIBase(ctx context.Context, folder string, template []byte) error {
 	return root.writeFileAtomic(ctx, iniBaseName, bytes.NewReader(template), 0o600, snapshot)
 }
 
-// releaseINIBaseOptions removes from the base the options values sets to the value the base has. A rebuild takes an
+// releaseINIBaseOptions removes options whose new value matches the base. A rebuild takes an
 // option line that matches the base as the provider's, so a value the user chose that equals the previous provider
 // default would otherwise give way to a new default.
-func releaseINIBaseOptions(ctx context.Context, folder string, values map[string]string) error {
+func releaseINIBaseOptions(ctx context.Context, folder string, options []d3dxOptionValue) error {
 	root, err := openInstallRoot(folder)
 	if err != nil {
 		return err
@@ -402,10 +402,9 @@ func releaseINIBaseOptions(ctx context.Context, folder string, values map[string
 
 	// mergeINI reads the base with its line endings normalized the same way.
 	doc := parseINI(bytes.ReplaceAll(data, []byte("\r\n"), []byte("\n")))
-	for optionKey, value := range values {
-		section, key, _ := splitD3DXOptionKey(optionKey)
-		if current, ok := doc.Option(section, key); ok && current == value {
-			doc.RemoveOption(section, key)
+	for _, option := range options {
+		if current, ok := doc.Option(option.section, option.key); ok && current == option.value {
+			doc.RemoveOption(option.section, option.key)
 		}
 	}
 	if !doc.Changed() {

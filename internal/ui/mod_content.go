@@ -758,7 +758,10 @@ func (s *Shell) modPreview(info mod.ModInfo, hovered bool, shown cardPreview) *f
 	if info.Preview == nil || !isPreviewMedia(*info.Preview) {
 		return area
 	}
-	return kit.ContextMenu("mod.preview:"+info.Path, area, func() []kit.MenuItem { return s.previewMenuItems(info) })
+	previewPath := *info.Preview
+	return kit.ContextMenu("mod.preview:"+info.Path, area, func() []kit.MenuItem {
+		return s.previewMenuItems(info, previewPath)
+	})
 }
 
 // modVideo plays the preview video at path muted and looping, or returns nil when it cannot play now.

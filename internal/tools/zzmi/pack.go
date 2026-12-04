@@ -34,7 +34,7 @@ const (
 //go:embed default_rules.json.zst
 var embeddedFiles embed.FS
 
-func LoadEmbedded() (*RulePack, error) {
+func LoadEmbedded() (*ValidatedRulePack, error) {
 	raw, err := embeddedFiles.ReadFile("default_rules.json.zst")
 	if err != nil {
 		return nil, err
@@ -58,7 +58,7 @@ func EncodePack(pack RulePack) ([]byte, error) {
 	return encoder.EncodeAll(raw, nil), nil
 }
 
-func DecodePack(compressed []byte) (*RulePack, error) {
+func DecodePack(compressed []byte) (*ValidatedRulePack, error) {
 	decoder, err := zstd.NewReader(nil, zstd.WithDecoderMaxMemory(64<<20))
 	if err != nil {
 		return nil, err
@@ -77,10 +77,7 @@ func DecodePack(compressed []byte) (*RulePack, error) {
 	if err := jsonDecoder.Decode(&pack); err != nil {
 		return nil, fmt.Errorf("decode ZZMI rules: %w", err)
 	}
-	if err := pack.Validate(); err != nil {
-		return nil, err
-	}
-	return &pack, nil
+	return newValidatedRulePack(&pack)
 }
 
 func CompileDirectory(root, tag, commit, published string) (*RulePack, error) {

@@ -142,12 +142,12 @@ func (t *Service) ZZMIFixerPrepare(
 	if err != nil {
 		return ZZMIFixerPrepareResult{}, err
 	}
-	status := ZZMIFixerRuleStatus{ActiveSource: source, ActiveTag: pack.UpstreamTag, ActiveCommit: pack.CommitSHA}
+	status := ZZMIFixerRuleStatus{ActiveSource: source, ActiveTag: pack.UpstreamTag(), ActiveCommit: pack.CommitSHA()}
 	latest, checked, checkErr := t.zzmiCheckLatest(ctx, forceRefresh)
 	status.CheckedRemotely = checked
 	if latest != nil {
 		status.LatestTag, status.LatestCommit = &latest.Tag, &latest.Commit
-		status.UpdateAvailable = !strings.EqualFold(pack.CommitSHA, latest.Commit)
+		status.UpdateAvailable = !strings.EqualFold(pack.CommitSHA(), latest.Commit)
 	}
 	if checkErr != nil {
 		reason := checkErr.Error()
@@ -225,7 +225,7 @@ func (t *Service) ZZMIFixerRun(ctx context.Context, input ZZMIFixerRunInput) (ZZ
 	}
 	defer t.runner.Finish(run)
 	t.runner.Log(
-		fmt.Sprintf("ZZMI %s started with rules %s (%s)", input.Tool, pack.UpstreamTag, pack.CommitSHA[:8]),
+		fmt.Sprintf("ZZMI %s started with rules %s (%s)", input.Tool, pack.UpstreamTag(), pack.CommitSHA()[:8]),
 		false,
 	)
 	stage := "scan"
@@ -251,7 +251,7 @@ func (t *Service) ZZMIFixerRun(ctx context.Context, input ZZMIFixerRunInput) (ZZ
 		return output, nil
 	}
 	stage = "commit"
-	session, err := t.zzmiCommit(run.Context(), target, input.Tool, *pack, result.Changes)
+	session, err := t.zzmiCommit(run.Context(), target, input.Tool, pack, result.Changes)
 	if err != nil {
 		return ZZMIFixerRunResult{}, t.zzmiLogRunError(err, input, stage, pack, "automatic-rollback-attempted")
 	}
@@ -466,7 +466,7 @@ func (t *Service) zzmiRequireTarget(ctx context.Context, targetPath string) (str
 	return "", "", infra.ContractError("Path is outside the managed ZZMI mod folder")
 }
 
-func (t *Service) zzmiLoadActivePack() (*zzmiengine.RulePack, string, error) {
+func (t *Service) zzmiLoadActivePack() (*zzmiengine.ValidatedRulePack, string, error) {
 	dir, err := t.appDataPath(filepath.Join(appdata.ToolsDir, zzmiFixerDirName))
 	if err == nil {
 		active, readErr := os.ReadFile(filepath.Join(dir, zzmiRulesActiveName))
@@ -517,7 +517,7 @@ func (t *Service) zzmiStorePack(data []byte, pack zzmiengine.RulePack) error {
 	return writeAtomicBytes(filepath.Join(dir, zzmiRulesActiveName), []byte(digest+"\n"))
 }
 
-func loadZZMIPackVersion(dir, expectedDigest string) (*zzmiengine.RulePack, error) {
+func loadZZMIPackVersion(dir, expectedDigest string) (*zzmiengine.ValidatedRulePack, error) {
 	data, err := os.ReadFile(filepath.Join(dir, zzmiRulesFileName))
 	if err != nil || !strings.EqualFold(expectedDigest, sha256Hex(data)) {
 		return nil, infra.WithCause(errors.New("invalid cached ZZMI rule digest"), err)
@@ -535,7 +535,7 @@ func loadZZMIPackVersion(dir, expectedDigest string) (*zzmiengine.RulePack, erro
 		return nil, errors.New("invalid cached ZZMI rule manifest")
 	}
 	pack, err := zzmiengine.DecodePack(data)
-	if err != nil || pack.UpstreamTag != manifest.Tag || !strings.EqualFold(pack.CommitSHA, manifest.Commit) {
+	if err != nil || pack.UpstreamTag() != manifest.Tag || !strings.EqualFold(pack.CommitSHA(), manifest.Commit) {
 		return nil, infra.WithCause(errors.New("cached ZZMI rule identity does not match its manifest"), err)
 	}
 	return pack, nil
@@ -677,7 +677,7 @@ func (t *Service) zzmiSessionDir(target, sessionID string) (string, error) {
 func (t *Service) zzmiCommit(
 	ctx context.Context,
 	target, tool string,
-	pack zzmiengine.RulePack,
+	pack *zzmiengine.ValidatedRulePack,
 	changes []zzmiengine.Change,
 ) (ZZMIBackupSession, error) {
 	session := ZZMIBackupSession{
@@ -685,8 +685,8 @@ func (t *Service) zzmiCommit(
 		ID:            uuid.NewString(),
 		Tool:          tool,
 		TargetPath:    target,
-		RuleTag:       pack.UpstreamTag,
-		RuleCommit:    pack.CommitSHA,
+		RuleTag:       pack.UpstreamTag(),
+		RuleCommit:    pack.CommitSHA(),
 		CreatedAt:     time.Now().UTC().Format(time.RFC3339Nano),
 		Status:        "preparing",
 	}
@@ -1033,7 +1033,7 @@ func (t *Service) zzmiLogRunError(
 	err error,
 	input ZZMIFixerRunInput,
 	stage string,
-	pack *zzmiengine.RulePack,
+	pack *zzmiengine.ValidatedRulePack,
 	rollback string,
 ) error {
 	if err == nil {
@@ -1041,8 +1041,8 @@ func (t *Service) zzmiLogRunError(
 	}
 	fields := map[string]any{"tool": input.Tool, "path": input.Path, "rollback": rollback}
 	if pack != nil {
-		fields["rules"] = pack.UpstreamTag
-		fields["commit"] = pack.CommitSHA
+		fields["rules"] = pack.UpstreamTag()
+		fields["commit"] = pack.CommitSHA()
 	}
 	return infra.ReportError(t.log, err, "Tools", infra.Diagnostic{
 		Severity: infra.DiagnosticError, Operation: "zzmi-fixer", Stage: stage, Fields: fields,

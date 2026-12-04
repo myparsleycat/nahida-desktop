@@ -418,7 +418,7 @@ func cachedGitHubResult(entry githubCacheEntry) githubTransportResult {
 
 func validGitHubMetadata(request *http.Request, body []byte) bool {
 	trimmed := bytes.TrimSpace(body)
-	if !json.Valid(trimmed) || len(trimmed) == 0 {
+	if !json.Valid(trimmed) {
 		return false
 	}
 	if strings.HasSuffix(request.URL.Path, "/latest") {

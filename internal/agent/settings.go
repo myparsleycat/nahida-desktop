@@ -361,8 +361,6 @@ func resolveHeaderSecrets(
 		case "replace":
 			secrets[name] = header.Value
 		case "clear":
-		default:
-			return nil, fmt.Errorf("invalid header secret action %q", header.SecretAction)
 		}
 	}
 	return secrets, nil
@@ -492,9 +490,6 @@ func credentialFor(
 }
 
 func validateSettings(settings AgentSettingsView) error {
-	if settings.Provider != providerCustom && !isBuiltinProvider(settings.Provider) {
-		return fmt.Errorf("unsupported agent provider %q", settings.Provider)
-	}
 	switch settings.Protocol {
 	case protocolOpenAIResponses, protocolOpenAICompatible, protocolAnthropic:
 	default:
@@ -518,14 +513,6 @@ func validateSettings(settings AgentSettingsView) error {
 	case "auto", "none", "minimal", "low", "medium", "high", "xhigh", "max":
 	default:
 		return fmt.Errorf("unsupported reasoning effort %q", settings.Reasoning)
-	}
-	if spec, builtin := providerSpecFor(settings.Provider); builtin {
-		if settings.Endpoint != spec.Endpoint {
-			return fmt.Errorf("provider %s uses %s", spec.ID, spec.Endpoint)
-		}
-		if expected := resolveProtocol(settings.Provider, settings.Model); expected != settings.Protocol {
-			return fmt.Errorf("model %s uses protocol %s", settings.Model, expected)
-		}
 	}
 	return nil
 }

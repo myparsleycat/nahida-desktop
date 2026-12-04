@@ -39,11 +39,6 @@ func TestZZMIFixInspector(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	pack, err := zzmiengine.LoadEmbedded()
-	if err != nil {
-		t.Fatal(err)
-	}
-
 	cleanTarget := filepath.Join(root, "CleanMod")
 	if err := os.Mkdir(cleanTarget, 0o755); err != nil {
 		t.Fatal(err)
@@ -101,54 +96,6 @@ filename = hair.buf
 	}
 	if binary.LittleEndian.Uint32(originalContent[16:]) != 26 {
 		t.Fatal("inspection modified the file on disk! Dry-run invariant violated")
-	}
-
-	// Use a terminal, unconditional hash replacement. Arbitrary map entries can
-	// require additional sections/buffers or resolve back to the same hash.
-	var candidates []string
-	for hash, commands := range pack.HashCommands {
-		eligible, replaces := true, false
-		for _, command := range commands {
-			if command.Op == "log" {
-				continue
-			}
-			if command.Op != "update_hash" || len(command.Args) != 1 {
-				eligible = false
-				break
-			}
-			target, ok := command.Args[0].(string)
-			if !ok || target == hash || len(pack.HashCommands[target]) != 0 {
-				eligible = false
-				break
-			}
-			replaces = true
-		}
-		if eligible && replaces {
-			candidates = append(candidates, hash)
-		}
-	}
-	slices.Sort(candidates)
-	if len(candidates) == 0 {
-		t.Fatal("embedded rules have no terminal hash replacement fixture")
-	}
-	outdatedHash := candidates[0]
-	if outdatedHash != "" {
-		hashTarget := filepath.Join(root, "OutdatedHashMod")
-		if err := os.Mkdir(hashTarget, 0o755); err != nil {
-			t.Fatal(err)
-		}
-		hashIni := "[TextureOverrideOld]\nhash = " + outdatedHash + "\n"
-		if err := os.WriteFile(filepath.Join(hashTarget, "mod.ini"), []byte(hashIni), 0o644); err != nil {
-			t.Fatal(err)
-		}
-
-		res, err = inspections.InspectModForFix(ctx, hashTarget, "ZZMI")
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !res.NeedsFix || res.ActionTool != "hash" {
-			t.Fatalf("expected NeedsFix: true with ActionTool: 'hash', got %+v", res)
-		}
 	}
 
 	otherTarget := filepath.Join(root, "OtherMod")
@@ -237,5 +184,30 @@ filename = hair.buf
 	// Since v2.4.0 the upstream rules mark this hash unfixable instead of moving it to the Jane hash.
 	if !res.NeedsFix || slices.Contains(res.Details, "Jane Doe blend remapping required") {
 		t.Fatalf("expected an outdated-hash fix without Jane remap for legacy hash, got %+v", res)
+	}
+
+	pack := testZZMIRulePack()
+	data, err := zzmiengine.EncodePack(pack)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := service.zzmiStorePack(data, pack); err != nil {
+		t.Fatal(err)
+	}
+
+	hashTarget := filepath.Join(root, "OutdatedHashMod")
+	if err := os.Mkdir(hashTarget, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	hashINI := []byte("[TextureOverrideOld]\nhash = fedcba98\n")
+	if err := os.WriteFile(filepath.Join(hashTarget, "mod.ini"), hashINI, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	res, err = inspections.InspectModForFix(ctx, hashTarget, "ZZMI")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res.NeedsFix || res.ActionTool != "hash" {
+		t.Fatalf("expected NeedsFix: true with ActionTool: 'hash', got %+v", res)
 	}
 }
