@@ -63,29 +63,7 @@ func (b *Backup) Restore(ctx context.Context, snapshotID string, targetIDs []str
 	}
 	folders := restoreFolders(loaded.Snapshot.Targets, targetIDs)
 
-	b.mu.Lock()
-	if b.cancel != nil {
-		b.mu.Unlock()
-		return ErrRunning
-	}
-	parent := b.ctx
-	if parent == nil {
-		parent = context.Background()
-	}
-	runCtx, cancel := context.WithCancel(parent)
-	b.cancel = cancel
-	b.runs.Add(1)
-	b.mu.Unlock()
-
-	go func() {
-		defer b.runs.Done()
-		defer func() {
-			cancel()
-			b.mu.Lock()
-			b.cancel = nil
-			b.mu.Unlock()
-			b.setStatus(Status{State: StateIdle})
-		}()
+	return b.startOperation(func(runCtx context.Context) {
 		err := b.restore(runCtx, snapshotID, loaded, folders, destination)
 		outcome := OutcomeCompleted
 		message := ""
@@ -118,8 +96,7 @@ func (b *Backup) Restore(ctx context.Context, snapshotID string, targetIDs []str
 				"snapshotId": snapshotID, "destination": destination, "outcome": outcome, "error": message,
 			})
 		}
-	}()
-	return nil
+	})
 }
 
 func (b *Backup) restore(

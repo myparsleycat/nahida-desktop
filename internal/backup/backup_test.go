@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -1113,6 +1114,10 @@ func TestShutdownWaitsForTheRunToRecordItsResult(t *testing.T) {
 		t.Fatal(err)
 	}
 	<-remote.uploading
+	destination := filepath.Join(t.TempDir(), "restore")
+	if err := backup.Restore(t.Context(), "snapshot-1", nil, destination); !errors.Is(err, ErrRunning) {
+		t.Errorf("restore during backup = %v, want ErrRunning", err)
+	}
 	if err := backup.ServiceShutdown(); err != nil {
 		t.Fatal(err)
 	}
@@ -1126,6 +1131,100 @@ func TestShutdownWaitsForTheRunToRecordItsResult(t *testing.T) {
 	}
 	if !remote.aborted {
 		t.Fatal("the cancelled snapshot was not abandoned")
+	}
+}
+
+func TestRestoreReleasesBackupSlotWithIdleStatus(t *testing.T) {
+	t.Parallel()
+
+	client := testClient(t)
+	remote := &fakeRemote{files: map[string]map[string]string{
+		testGameTargetKey: {"a.ini": strings.Repeat("0", 64)},
+	}}
+	resultStarted := make(chan struct{})
+	releaseResult := make(chan struct{})
+	idleStarted := make(chan struct{})
+	releaseIdle := make(chan struct{})
+	var idleEmitted, scanningAfterIdle atomic.Bool
+	blockFirstIdle := sync.OnceFunc(func() {
+		close(idleStarted)
+		<-releaseIdle
+		idleEmitted.Store(true)
+	})
+	scanning := make(chan struct{})
+	markScanning := sync.OnceFunc(func() {
+		scanningAfterIdle.Store(idleEmitted.Load())
+		close(scanning)
+	})
+	backup := New(Options{
+		Remote: remote, Settings: setting.New(client), Session: loggedIn{},
+		EventEmit: func(name string, args ...any) {
+			switch name {
+			case "backup:restore":
+				close(resultStarted)
+				<-releaseResult
+			case EventStatus:
+				status, _ := args[0].(Status)
+				switch status.State {
+				case StateIdle:
+					blockFirstIdle()
+				case StateScanning:
+					markScanning()
+				}
+			}
+		},
+	})
+	backup.UseClient(client)
+	defer backup.runs.Wait()
+	unblockResult := sync.OnceFunc(func() { close(releaseResult) })
+	unblockIdle := sync.OnceFunc(func() { close(releaseIdle) })
+	defer unblockResult()
+	defer unblockIdle()
+
+	destination := filepath.Join(t.TempDir(), "restore")
+	if err := backup.Restore(
+		t.Context(),
+		"snapshot-1",
+		[]string{fakeTargetID(testGameTargetKey)},
+		destination,
+	); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-resultStarted:
+	case <-time.After(5 * time.Second):
+		t.Fatal("restore did not publish its result")
+	}
+	if _, err := os.Stat(destination); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("destination at result publication = %v, want missing", err)
+	}
+	if err := backup.RunNow(t.Context()); !errors.Is(err, ErrRunning) {
+		t.Fatalf("backup during restore = %v, want ErrRunning", err)
+	}
+
+	unblockResult()
+	select {
+	case <-idleStarted:
+	case <-time.After(5 * time.Second):
+		t.Fatal("restore did not publish idle status")
+	}
+	if err := backup.RunNow(t.Context()); err != nil {
+		t.Fatalf("backup while restore publishes idle status = %v, want started", err)
+	}
+	select {
+	case <-scanning:
+		t.Fatal("the next backup published its status before the restore's idle status")
+	case <-time.After(50 * time.Millisecond):
+	}
+
+	unblockIdle()
+	select {
+	case <-scanning:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the next backup did not publish its status")
+	}
+	if !scanningAfterIdle.Load() {
+		t.Fatal("the next backup published its status before the restore's idle status")
 	}
 }
 

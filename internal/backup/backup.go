@@ -155,10 +155,14 @@ type Overview struct {
 type Backup struct {
 	opts Options
 
-	mu     sync.Mutex
-	client *db.Client
-	status Status
-	cancel context.CancelFunc
+	// statusEmitMu keeps status events in the order status changes, so the
+	// next operation's first status cannot reach the page before the Idle of
+	// the one that just ended.
+	statusEmitMu sync.Mutex
+	mu           sync.Mutex
+	client       *db.Client
+	status       Status
+	cancel       context.CancelFunc
 	// runs counts the backup or restore goroutine, which shutdown waits for so
 	// it does not write its result into a closed database.
 	runs    sync.WaitGroup
@@ -495,9 +499,28 @@ func (b *Backup) lastSuccessAt(ctx context.Context, client *db.Client) (time.Tim
 }
 
 func (b *Backup) setStatus(status Status) {
+	b.statusEmitMu.Lock()
+	defer b.statusEmitMu.Unlock()
 	b.mu.Lock()
 	b.status = status
 	b.mu.Unlock()
+	b.emitStatus(status)
+}
+
+// finishOperation frees the run slot and records Idle in one step, so a caller
+// that sees Idle can start the next operation.
+func (b *Backup) finishOperation() {
+	b.statusEmitMu.Lock()
+	defer b.statusEmitMu.Unlock()
+	status := Status{State: StateIdle}
+	b.mu.Lock()
+	b.cancel = nil
+	b.status = status
+	b.mu.Unlock()
+	b.emitStatus(status)
+}
+
+func (b *Backup) emitStatus(status Status) {
 	if b.opts.EventEmit != nil {
 		b.opts.EventEmit(EventStatus, status)
 	}

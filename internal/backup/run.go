@@ -156,6 +156,13 @@ func (b *Backup) start(ctx context.Context, trigger string) error {
 		return ErrNotLoggedIn
 	}
 
+	return b.startOperation(func(runCtx context.Context) {
+		result := b.run(runCtx, client, trigger)
+		b.finish(context.WithoutCancel(runCtx), client, result)
+	})
+}
+
+func (b *Backup) startOperation(operation func(context.Context)) error {
 	b.mu.Lock()
 	if b.cancel != nil {
 		b.mu.Unlock()
@@ -174,13 +181,9 @@ func (b *Backup) start(ctx context.Context, trigger string) error {
 		defer b.runs.Done()
 		defer func() {
 			cancel()
-			b.mu.Lock()
-			b.cancel = nil
-			b.mu.Unlock()
-			b.setStatus(Status{State: StateIdle})
+			b.finishOperation()
 		}()
-		result := b.run(runCtx, client, trigger)
-		b.finish(context.WithoutCancel(runCtx), client, result)
+		operation(runCtx)
 	}()
 	return nil
 }
