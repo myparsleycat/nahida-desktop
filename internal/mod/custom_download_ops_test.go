@@ -152,6 +152,30 @@ func TestParseDownloadFileName(t *testing.T) {
 			disposition: `attachment; filename*=UTF-8''%E6%A8%A1.zip`,
 			want:        "模.zip",
 		},
+		{
+			name:        "literal plus in extended filename",
+			rawURL:      "https://example.test/fallback.bin",
+			disposition: "attachment; filename*=UTF-8''A+B.zip",
+			want:        "A+B.zip",
+		},
+		{
+			name:        "language in extended filename",
+			rawURL:      "https://example.test/fallback.bin",
+			disposition: "attachment; filename*=UTF-8'en'example.zip",
+			want:        "example.zip",
+		},
+		{
+			name:        "quoted filename with semicolon",
+			rawURL:      "https://example.test/fallback.bin",
+			disposition: "attachment; filename=\"pack; v2.zip\"",
+			want:        "pack; v2.zip",
+		},
+		{
+			name:        "legacy unquoted filename with spaces",
+			rawURL:      "https://example.test/fallback.bin",
+			disposition: "attachment; filename=mod pack.zip",
+			want:        "mod pack.zip",
+		},
 		{name: "url fallback", rawURL: "https://example.test/path/mod.zip", want: "mod.zip"},
 	}
 	for _, tt := range tests {

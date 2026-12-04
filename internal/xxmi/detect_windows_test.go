@@ -4,10 +4,13 @@ package xxmi
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"nahida.live/desktop/internal/platform"
 )
 
 func TestValidateGameFolder(t *testing.T) {
@@ -113,23 +116,48 @@ func TestReadGamePathHints(t *testing.T) {
 		t.Fatal(err)
 	}
 	var candidates []string
-	readGamePathHints(logPath, "GIMI", func(path string) { candidates = append(candidates, path) })
-	if len(candidates) != 1 || !strings.EqualFold(strings.TrimRight(candidates[0], `\/`), game) {
+	readGamePathHints(logPath, func(path string) { candidates = append(candidates, path) })
+	if len(candidates) != 1 || !platform.SamePathFold(strings.TrimRight(candidates[0], `\/`), game) {
 		t.Fatalf("detected candidates = %q, want %q", candidates, game)
+	}
+}
+
+func TestReadHoYoPlayKeepsOtherPathHints(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "gamedata.dat")
+	game := filepath.Join(root, "ZenlessZoneZero Game")
+	data, err := json.Marshal(map[string]string{"installPath": "relative", "otherPath": game})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var found bool
+	readGamePathHints(path, func(candidate string) {
+		found = found || platform.SamePathFold(candidate, game)
+	})
+	if !found {
+		t.Fatalf("missing installation candidate %s", game)
 	}
 }
 
 func TestReadHoYoPlayPathHint(t *testing.T) {
 	root := t.TempDir()
 	path := filepath.Join(root, "gamedata.dat")
-	game := filepath.Join(root, "ZenlessZoneZero Game")
-	data := `{"installPath":"` + strings.ReplaceAll(game, `\`, `\\`) + `"}`
+	game := filepath.Join(root, "ZenlessZoneZero 게임")
+	pathJSON, err := json.Marshal(game)
+	if err != nil {
+		t.Fatal(err)
+	}
+	encoded := strings.ReplaceAll(string(pathJSON), "게임", `\uac8c\uc784`)
+	data := "\xef\xbb\xbf" + `{"games":[{"\u0069nstallPath":` + encoded + `}]}`
 	if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	var candidates []string
-	readGamePathHints(path, "ZZMI", func(path string) { candidates = append(candidates, path) })
-	if len(candidates) == 0 || !strings.EqualFold(candidates[0], game) {
+	readGamePathHints(path, func(path string) { candidates = append(candidates, path) })
+	if len(candidates) != 1 || !platform.SamePathFold(candidates[0], game) {
 		t.Fatalf("detected candidates = %q, want %q", candidates, game)
 	}
 }

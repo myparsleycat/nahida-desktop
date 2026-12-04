@@ -82,9 +82,10 @@ var (
 		optionalField("_sFile220", stringSchema),
 		optionalField("_sFile530", stringSchema),
 	)
-	previewMediaSchema = objectSchema(
-		optionalField("screenshots", arraySchema(previewImageSchema)),
-	)
+	previewMediaObjectSchema = objectSchema(optionalField("screenshots", arraySchema(previewImageSchema)))
+	previewMediaSchema       = validation.By(func(value any) error {
+		return previewMediaObjectSchema.Validate(normalizePreviewMedia(value))
+	})
 	memberSchema = objectSchema(
 		requiredField("_sName", stringSchema),
 		optionalField("_sAvatarUrl", stringSchema),
@@ -205,6 +206,23 @@ var (
 	modCategoryProfileResponseSchema = responseSchema{"mod_category_profile", modCategoryProfileSchema}
 	modCategoriesResponseSchema      = responseSchema{"mod_categories", arraySchema(basicCategorySchema)}
 )
+
+func normalizePreviewMedia(value any) any {
+	switch typed := value.(type) {
+	case []any:
+		return map[string]any{"screenshots": typed}
+	case map[string]any:
+		if _, ok := typed["screenshots"]; ok {
+			return typed
+		}
+		if screenshot, ok := typed["screenshot"]; ok {
+			return map[string]any{"screenshots": []any{screenshot}}
+		}
+		return typed
+	default:
+		return value
+	}
+}
 
 func modelResponseSchema(model, suffix string, rule validation.Rule) responseSchema {
 	return responseSchema{context: strings.ToLower(model) + "_" + suffix, rule: rule}

@@ -80,12 +80,10 @@ func TestAPMIManualLaunchUsesJapaneseExecutable(t *testing.T) {
 		if name != "xxmi:launch-progress" || len(data) == 0 {
 			return
 		}
-		if payload, ok := data[0].(map[string]any); ok {
-			if stage, ok := payload["stage"].(string); ok {
-				stagesMu.Lock()
-				stages = append(stages, stage)
-				stagesMu.Unlock()
-			}
+		if progress := data[0].(LaunchProgress); progress.Stage != "" {
+			stagesMu.Lock()
+			stages = append(stages, progress.Stage)
+			stagesMu.Unlock()
 		}
 	}})
 	cacheRoot := useTestAppData(t, service)
@@ -299,17 +297,20 @@ func testLegacyLaunchPipeline(t *testing.T, restore, logging string) {
 	var logs bytes.Buffer
 	log := infra.NewLogWithOptions(infra.LogOptions{Writer: &logs, DisableFile: true})
 	optimized := 0
-	var stages []string
+	var failedStages, stages []string
 	var warnings []string
 	service := NewWithOptions(Options{Elevated: helper, Log: log, EventEmit: func(name string, data ...any) {
 		if name == "xxmi:launch-progress" {
-			payload := data[0].(map[string]any)
-			stages = append(stages, payload["stage"].(string))
-			if warning, ok := payload["warning"].(string); ok {
-				warnings = append(warnings, warning)
+			progress := data[0].(LaunchProgress)
+			stages = append(stages, progress.Stage)
+			if progress.StepFailed {
+				failedStages = append(failedStages, progress.Stage)
 			}
-			if count, ok := payload["optimized"].(int); ok {
-				optimized = count
+			if progress.Warning != "" {
+				warnings = append(warnings, progress.Warning)
+			}
+			if progress.Optimized > 0 {
+				optimized = progress.Optimized
 			}
 		}
 	}})
@@ -351,6 +352,9 @@ func testLegacyLaunchPipeline(t *testing.T, restore, logging string) {
 	}
 	if !slices.Equal(stages, want) {
 		t.Fatalf("launch stages = %v; want %v", stages, want)
+	}
+	if !slices.Equal(failedStages, []string{"mod-runtimes"}) {
+		t.Fatalf("recoverable launch failures = %v, want mod-runtimes", failedStages)
 	}
 	if !slices.Equal(runtimeUpdates, []string{"EFMI"}) {
 		t.Fatalf("mod runtime updates = %v, want one for EFMI that does not stop the launch", runtimeUpdates)

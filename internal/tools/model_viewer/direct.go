@@ -232,7 +232,7 @@ func buildModelViewerLegacyMeshes(build modelViewerLegacyBuild) ([]modelViewerDi
 	legacyScanStartedAt := time.Now()
 	resourceConditions := collectModelViewerDirectResourceConditions(sections, variables)
 	draws := collectModelViewerDrawBindings(sections, variables)
-	ibs := collectModelViewerIBResources(resources, groups, sections, variables, textures, draws, true)
+	ibs := collectModelViewerIBResources(resources, groups, sections, textures, draws)
 	if timing != nil {
 		timing.LegacyScanMs += time.Since(legacyScanStartedAt).Milliseconds()
 	}
@@ -563,10 +563,8 @@ func collectModelViewerIBResources(
 	resources []modelViewerResource,
 	groups []modelViewerBufferGroup,
 	sections []modINISection,
-	_ map[string]any,
 	textureBindings []modelViewerTextureBinding,
 	drawBindings []modelViewerDrawBinding,
-	_ bool,
 ) []modelViewerIbResource {
 	keys := sortedModelViewerGroupKeys(groups)
 	shaderInputs := modelViewerShaderInputResources(sections)

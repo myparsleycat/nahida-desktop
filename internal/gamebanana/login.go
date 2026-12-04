@@ -76,7 +76,7 @@ func (g *GameBanana) runLogin(ctx context.Context, call *loginCall, openLogin Op
 		if stored == "" {
 			break
 		}
-		valid, merged, err := g.validateStoredRMCCookie(ctx, stored)
+		valid, merged, err := g.validateRMCCookie(ctx, stored)
 		_, latest, snapshotErr := g.cookieSnapshot(ctx)
 		if snapshotErr != nil {
 			call.err = snapshotErr
@@ -120,7 +120,7 @@ func (g *GameBanana) runLogin(ctx context.Context, call *loginCall, openLogin Op
 	var validatedMu sync.Mutex
 	validatedCookies := make(map[string]string)
 	cookie, err := openLogin(ctx, func(vctx context.Context, candidate string) (bool, error) {
-		valid, merged, verr := g.validateCandidateRMCCookie(vctx, candidate)
+		valid, merged, verr := g.validateRMCCookie(vctx, candidate)
 		if valid && verr == nil {
 			if merged == "" {
 				merged = candidate

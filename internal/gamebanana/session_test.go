@@ -347,7 +347,7 @@ func TestRequestCannotMutateReplacedSession(t *testing.T) {
 			}
 			done := make(chan error, 1)
 			go func() {
-				r, err := service.request(
+				_, err := service.request(
 					ctx,
 					http.MethodGet,
 					server.URL+"/apiv13/test",
@@ -358,9 +358,6 @@ func TestRequestCannotMutateReplacedSession(t *testing.T) {
 						AuthFallback:            authFallbackNone,
 					},
 				)
-				if r != nil {
-					_ = r.Body.Close()
-				}
 				done <- err
 			}()
 			<-started

@@ -1,6 +1,7 @@
 package mod
 
 import (
+	"mime"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -11,11 +12,7 @@ import (
 	"github.com/google/uuid"
 )
 
-var (
-	archiveExtRE   = regexp.MustCompile(`(?i)\.(tar\.gz|tar\.bz2|tar\.xz|tgz|tbz2|txz)$`)
-	filenameStarRE = regexp.MustCompile(`(?i)filename\*\s*=\s*(?:UTF-8''|')?([^;]+)`)
-	filenameRE     = regexp.MustCompile(`(?i)filename\s*=\s*`)
-)
+var archiveExtRE = regexp.MustCompile(`(?i)\.(tar\.gz|tar\.bz2|tar\.xz|tgz|tbz2|txz)$`)
 
 func parseContentLength(contentLength string) *int64 {
 	if contentLength == "" {
@@ -28,29 +25,41 @@ func parseContentLength(contentLength string) *int64 {
 	return &size
 }
 
-func parseDownloadFileName(rawURL string, sanitize func(string) string, contentDisposition string) string {
-	if match := filenameStarRE.FindStringSubmatch(contentDisposition); len(match) > 1 {
-		value := strings.TrimSpace(match[1])
-		value = strings.TrimPrefix(strings.TrimSuffix(value, `"`), `"`)
-		if decoded, err := url.QueryUnescape(value); err == nil {
-			return sanitize(decoded)
-		}
+func contentDispositionFilename(contentDisposition string) string {
+	_, params, err := mime.ParseMediaType(contentDisposition)
+	if err == nil {
+		return strings.TrimSpace(params["filename"])
 	}
-	for _, location := range filenameRE.FindAllStringIndex(contentDisposition, -1) {
-		value := contentDisposition[location[1]:]
-		if strings.HasPrefix(value, `"`) {
-			value = value[1:]
-			end := strings.IndexAny(value, `";`)
-			if end < 0 || value[end] != '"' {
+
+	// Some servers repeat parameters or omit quotes around names containing spaces.
+	var fallback string
+	for parameter := range strings.SplitSeq(contentDisposition, ";") {
+		key, value, ok := strings.Cut(parameter, "=")
+		key = strings.ToLower(strings.TrimSpace(key))
+		if !ok || (key != "filename" && key != "filename*") {
+			continue
+		}
+		_, params, err := mime.ParseMediaType("attachment;" + parameter)
+		name := strings.TrimSpace(params["filename"])
+		if err != nil {
+			if key != "filename" || strings.ContainsRune(value, '"') {
 				continue
 			}
-			value = value[:end]
-		} else if end := strings.IndexAny(value, `";`); end >= 0 {
-			value = value[:end]
+			name = strings.TrimSpace(value)
 		}
-		if value = strings.TrimSpace(value); value != "" {
-			return sanitize(value)
+		if key == "filename*" && name != "" {
+			return name
 		}
+		if fallback == "" {
+			fallback = name
+		}
+	}
+	return fallback
+}
+
+func parseDownloadFileName(rawURL string, sanitize func(string) string, contentDisposition string) string {
+	if name := contentDispositionFilename(contentDisposition); name != "" {
+		return sanitize(name)
 	}
 	parsed, err := url.Parse(rawURL)
 	if err != nil {

@@ -260,8 +260,9 @@ func (s *Shell) registerXXMIEvents(on func(string, func([]any))) {
 		s.setXXMIRunning(running)
 	})
 	on("xxmi:launch-progress", func(data []any) {
-		payload, _ := first(data).(map[string]any)
-		s.xxmiLaunchProgress(payload)
+		if progress, ok := first(data).(xxmi.LaunchProgress); ok {
+			s.xxmiLaunchProgress(progress)
+		}
 	})
 	on("xxmi:update-progress", func(data []any) {
 		progress, ok := first(data).(xxmi.UpdateProgress)
@@ -419,42 +420,41 @@ func (s *Shell) setXXMIRunning(running map[string]bool) {
 	q.value.Importers = next
 }
 
-func (s *Shell) xxmiLaunchProgress(payload map[string]any) {
+func (s *Shell) xxmiLaunchProgress(progress xxmi.LaunchProgress) {
 	x := &s.xxmi
-	importer, _ := payload["importer"].(string)
+	importer := progress.Importer
 	if importer == "" {
 		return
 	}
-	if code, _ := payload["warningCode"].(string); code != "" {
+	if code := progress.WarningCode; code != "" {
 		// A launch retried after a guard dialog reports the same warning again.
 		if id := importer + ":" + code; !x.launchWarned[id] {
 			x.launchWarned[id] = true
 			s.toasts.Show(kit.ToastWarning, T("page.setting.xxmi.builtin.launchWarnings."+code), "")
 		}
-	} else if warning, _ := payload["warning"].(string); warning != "" {
+	} else if warning := progress.Warning; warning != "" {
 		s.toasts.Show(kit.ToastWarning, warning, "")
 	}
 
-	stage, ok := payload["stage"].(string)
-	if !ok {
+	stage := progress.Stage
+	if stage == "" {
 		return
 	}
-	_, failedStep := payload["detail"].(string)
 	// Every launch reports auto-update first, so a successful one starts the importer's failures afresh.
 	switch {
-	case failedStep && (stage == "auto-update" || stage == "mod-runtimes"):
+	case progress.StepFailed && (stage == "auto-update" || stage == "mod-runtimes"):
 		x.launchFailures[importer] = append(x.launchFailures[importer], stage)
 	case stage == "auto-update":
 		delete(x.launchFailures, importer)
 	}
 	switch {
-	case stage == "auto-update" && failedStep:
+	case stage == "auto-update" && progress.StepFailed:
 		s.toasts.Show(kit.ToastWarning, T("page.setting.xxmi.builtin.autoUpdateFailed", "importer", importer), "")
-	case stage == "mod-runtimes" && failedStep:
+	case stage == "mod-runtimes" && progress.StepFailed:
 		s.toasts.Show(kit.ToastWarning, T("page.setting.xxmi.modRuntimes.autoUpdateFailed", "importer", importer), "")
 	case stage == "ini-optimizer":
-		if optimized, ok := number(payload["optimized"]); ok && optimized > 0 {
-			s.toasts.Show(kit.ToastSuccess, T("page.setting.xxmi.builtin.optimized", "count", int(optimized)), "")
+		if progress.Optimized > 0 {
+			s.toasts.Show(kit.ToastSuccess, T("page.setting.xxmi.builtin.optimized", "count", progress.Optimized), "")
 		}
 	}
 	key := "xxmi-launch:" + importer

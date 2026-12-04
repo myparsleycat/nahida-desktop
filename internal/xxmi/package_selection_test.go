@@ -145,11 +145,9 @@ func TestSaveAndLaunchRejectUninstalledPackagePin(t *testing.T) {
 		t.Fatal(err)
 	}
 	stages := []string{}
-	service.eventEmit = func(_ string, data ...any) {
-		if payload, ok := data[0].(map[string]any); ok {
-			if stage, ok := payload["stage"].(string); ok {
-				stages = append(stages, stage)
-			}
+	service.eventEmit = func(name string, data ...any) {
+		if name == "xxmi:launch-progress" {
+			stages = append(stages, data[0].(LaunchProgress).Stage)
 		}
 	}
 	if err := service.StartGame(ctx, "GIMI"); err == nil ||

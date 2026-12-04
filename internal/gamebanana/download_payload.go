@@ -3,8 +3,6 @@ package gamebanana
 import (
 	"context"
 	"errors"
-	"fmt"
-	"net/http"
 	"net/url"
 	"strings"
 )
@@ -34,75 +32,33 @@ func (g *GameBanana) GetDownloadFilePayload(ctx context.Context, input DownloadF
 	if err != nil {
 		return DownloadFilePayload{}, err
 	}
-	profile, err := g.getModProfile(ctx, input.ItemID, model)
-	if err != nil {
-		return DownloadFilePayload{}, err
-	}
-	files, _ := profile["_aFiles"].([]any)
-	var file map[string]any
-	for _, entry := range files {
-		record, ok := entry.(map[string]any)
-		if !ok {
-			continue
+	profile := g.cachedModProfile(input.ItemID, model)
+	if profile == nil {
+		profile, err = g.fetchModProfile(ctx, input.ItemID, model)
+		if err != nil {
+			return DownloadFilePayload{}, err
 		}
-		if jsonInt(record["_idRow"]) == input.FileID {
-			file = record
-			break
-		}
+		g.cacheModProfile(input.ItemID, model, profile)
 	}
-	if file == nil {
-		return DownloadFilePayload{}, errors.New("GAMEBANANA_FILE_NOT_FOUND")
-	}
-	category, _ := profile["_aCategory"].(map[string]any)
-	game, _ := profile["_aGame"].(map[string]any)
-	submitter, _ := profile["_aSubmitter"].(map[string]any)
-	importer := importerForGameBananaID(jsonInt(game["_idRow"]))
-	preview := modPreviewURL(profile)
-	payload := DownloadFilePayload{
-		FileURL:      jsonString(file["_sDownloadUrl"]),
-		Title:        jsonString(file["_sFile"]),
-		CategoryName: jsonString(category["_sName"]),
-		ImporterKey:  importer,
-		PreviewURL:   preview,
-		ModID:        jsonInt(profile["_idRow"]),
-		ModPageURL:   jsonString(profile["_sProfileUrl"]),
-		AuthorName:   jsonStringPtr(submitter["_sName"]),
-		AuthorURL:    jsonStringPtr(submitter["_sProfileUrl"]),
-		FileMD5:      jsonStringPtr(file["_sMd5Checksum"]),
-		Version:      jsonStringPtr(file["_sVersion"]),
-	}
-	return payload, nil
-}
 
-func (g *GameBanana) getModProfile(ctx context.Context, itemID int, model string) (map[string]any, error) {
-	g.mu.Lock()
-	if g.lastProfileID == itemID && g.lastModelName == model && g.lastModProfile != nil {
-		cloned := cloneRecord(g.lastModProfile)
-		g.mu.Unlock()
-		return cloned, nil
+	for _, file := range profile.Files {
+		if int(file.ID) == input.FileID {
+			return DownloadFilePayload{
+				FileURL:      file.DownloadURL,
+				Title:        file.File,
+				CategoryName: profile.Category.Name,
+				ImporterKey:  importerForGameBananaID(int(profile.Game.ID)),
+				PreviewURL:   modPreviewURL(profile.Preview),
+				ModID:        int(profile.ID),
+				ModPageURL:   profile.ProfileURL,
+				AuthorName:   &profile.Submitter.Name,
+				AuthorURL:    profile.Submitter.ProfileURL,
+				FileMD5:      file.MD5,
+				Version:      file.Version,
+			}, nil
+		}
 	}
-	g.mu.Unlock()
-	value, err := g.getJSON(
-		ctx,
-		http.MethodGet,
-		fmt.Sprintf("/%s/%d/ProfilePage", model, itemID),
-		nil,
-		submissionReferer(model, itemID),
-		modelResponseSchema(model, "profile", modProfileSchema),
-	)
-	if err != nil {
-		return nil, err
-	}
-	profile, ok := value.(map[string]any)
-	if !ok {
-		return nil, errors.New("GAMEBANANA_SCHEMA_ERROR:mod_profile")
-	}
-	g.mu.Lock()
-	g.lastProfileID = itemID
-	g.lastModelName = model
-	g.lastModProfile = cloneRecord(profile)
-	g.mu.Unlock()
-	return profile, nil
+	return DownloadFilePayload{}, errors.New("GAMEBANANA_FILE_NOT_FOUND")
 }
 
 func importerForGameBananaID(id int) *string {
@@ -115,32 +71,22 @@ func importerForGameBananaID(id int) *string {
 	return nil
 }
 
-func modPreviewURL(profile map[string]any) *string {
-	previewContent, _ := profile["_aPreviewContent"].(map[string]any)
-	screenshots, _ := previewContent["screenshots"].([]any)
-	if len(screenshots) == 0 {
+func modPreviewURL(media *PreviewMedia) *string {
+	if media == nil || len(media.Screenshots) == 0 {
 		return nil
 	}
-	preview, _ := screenshots[0].(map[string]any)
-	if preview == nil {
-		return nil
-	}
-	candidates := []any{preview["_sFile"], preview["_sFile530"], preview["_sFile220"], preview["_sUrl"]}
-	for _, candidate := range candidates {
-		value := jsonString(candidate)
+	preview := media.Screenshots[0]
+	var relative string
+	for _, value := range []string{preview.File, preview.File530, preview.File220, preview.URL} {
 		lower := strings.ToLower(value)
-		if value != "" && (strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://")) {
+		if strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://") {
 			return &value
 		}
-	}
-	var relative string
-	for _, candidate := range candidates {
-		if value := jsonString(candidate); value != "" {
+		if relative == "" {
 			relative = value
-			break
 		}
 	}
-	base := jsonString(preview["_sBaseUrl"])
+	base := preview.BaseURL
 	if relative == "" || base == "" {
 		if strings.HasPrefix(strings.ToLower(base), "http://") || strings.HasPrefix(strings.ToLower(base), "https://") {
 			return &base
@@ -160,30 +106,4 @@ func modPreviewURL(profile map[string]any) *string {
 	}
 	joined := resolved.ResolveReference(ref).String()
 	return &joined
-}
-
-func jsonInt(value any) int {
-	switch typed := value.(type) {
-	case float64:
-		return int(typed)
-	case int:
-		return typed
-	case int64:
-		return int(typed)
-	default:
-		return 0
-	}
-}
-
-func jsonString(value any) string {
-	typed, _ := value.(string)
-	return typed
-}
-
-func jsonStringPtr(value any) *string {
-	typed, ok := value.(string)
-	if !ok {
-		return nil
-	}
-	return &typed
 }

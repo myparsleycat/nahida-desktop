@@ -516,7 +516,7 @@ func TestValidateCandidateDoesNotPersistOrClearStoredCookie(t *testing.T) {
 	if err := service.saveCookie(context.Background(), "rmc=saved"); err != nil {
 		t.Fatal(err)
 	}
-	valid, merged, err := service.validateCandidateRMCCookie(context.Background(), "rmc=candidate")
+	valid, merged, err := service.validateRMCCookie(context.Background(), "rmc=candidate")
 	if valid || merged != "" || err != nil {
 		t.Fatalf("valid=%v merged=%q err=%v", valid, merged, err)
 	}
@@ -536,7 +536,7 @@ func TestManualAndAutoValidationShareRules(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 	service, client := gameBananaTestService(t, server)
-	valid, merged, err := service.validateCandidateRMCCookie(context.Background(), "rmc=secret")
+	valid, merged, err := service.validateRMCCookie(context.Background(), "rmc=secret")
 	if err != nil || !valid || !strings.Contains(merged, "rmc=secret") {
 		t.Fatalf("auto valid=%v merged=%q err=%v", valid, merged, err)
 	}

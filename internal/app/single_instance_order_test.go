@@ -1,10 +1,12 @@
 package app
 
 import (
-	"os"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"path/filepath"
 	gostdruntime "runtime"
-	"strings"
+	"slices"
 	"testing"
 )
 
@@ -14,19 +16,46 @@ func TestRunAcquiresSingleInstanceBeforeBackendBoot(t *testing.T) {
 	if !ok {
 		t.Fatal("runtime.Caller")
 	}
-	data, err := os.ReadFile(filepath.Join(filepath.Dir(file), "app.go"))
+	source, err := parser.ParseFile(token.NewFileSet(), filepath.Join(filepath.Dir(file), "app.go"), nil, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	source := string(data)
-	lockIndex := strings.Index(source, "fairy.SingleInstance(")
-	bootIndex := strings.Index(source, "bootRuntime(context.Background(), rt, in)")
-	if lockIndex < 0 || bootIndex < 0 || lockIndex >= bootIndex {
-		t.Fatalf("fairy.SingleInstance must precede bootRuntime (indices %d, %d)", lockIndex, bootIndex)
+	var calls []string
+	for _, decl := range source.Decls {
+		run, ok := decl.(*ast.FuncDecl)
+		if !ok || run.Recv != nil || run.Name.Name != "Run" {
+			continue
+		}
+		for _, stmt := range run.Body.List {
+			var expr ast.Expr
+			switch stmt := stmt.(type) {
+			case *ast.ExprStmt:
+				expr = stmt.X
+			case *ast.AssignStmt:
+				if len(stmt.Rhs) == 1 {
+					expr = stmt.Rhs[0]
+				}
+			}
+			call, ok := ast.Unparen(expr).(*ast.CallExpr)
+			if !ok {
+				continue
+			}
+			switch fun := ast.Unparen(call.Fun).(type) {
+			case *ast.Ident:
+				if fun.Name == "waitPendingRelaunch" || fun.Name == "bootRuntime" {
+					calls = append(calls, fun.Name)
+				}
+			case *ast.SelectorExpr:
+				if pkg, ok := fun.X.(*ast.Ident); ok && pkg.Name == "fairy" && fun.Sel.Name == "SingleInstance" {
+					calls = append(calls, "fairy.SingleInstance")
+				}
+			}
+		}
+		break
 	}
-	// A relaunched instance would otherwise find the old one holding the lock and exit.
-	waitIndex := strings.Index(source, "waitPendingRelaunch()")
-	if waitIndex < 0 || waitIndex >= lockIndex {
-		t.Fatalf("waitPendingRelaunch must precede fairy.SingleInstance (indices %d, %d)", waitIndex, lockIndex)
+
+	want := []string{"waitPendingRelaunch", "fairy.SingleInstance", "bootRuntime"}
+	if !slices.Equal(calls, want) {
+		t.Fatalf("startup calls = %v, want %v", calls, want)
 	}
 }

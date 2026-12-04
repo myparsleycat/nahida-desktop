@@ -2,7 +2,6 @@ package ui
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -29,183 +28,19 @@ const (
 	gbMaxVisiblePreviews = 8
 )
 
-// gbNumber decodes a JSON number or a numeric string, as GameBanana sends row ids and counts both ways.
-type gbNumber int64
-
-func (n *gbNumber) UnmarshalJSON(data []byte) error {
-	text := strings.Trim(string(data), `"`)
-	if text == "" || text == "null" {
-		*n = 0
-		return nil
-	}
-	value, err := strconv.ParseFloat(text, 64)
-	if err != nil {
-		return err
-	}
-	*n = gbNumber(value)
-	return nil
-}
-
-// gbText decodes a JSON string or number as text.
-type gbText string
-
-func (t *gbText) UnmarshalJSON(data []byte) error {
-	var text string
-	if err := json.Unmarshal(data, &text); err == nil {
-		*t = gbText(text)
-		return nil
-	}
-	*t = gbText(strings.TrimSpace(string(data)))
-	return nil
-}
-
-type gbNamed struct {
-	Name       string `json:"_sName"`
-	AvatarURL  string `json:"_sAvatarUrl"`
-	ProfileURL string `json:"_sProfileUrl"`
-}
-
-type gbPreviewImage struct {
-	BaseURL string `json:"_sBaseUrl"`
-	URL     string `json:"_sUrl"`
-	Caption string `json:"_sCaption"`
-	File    string `json:"_sFile"`
-	File100 string `json:"_sFile100"`
-	File220 string `json:"_sFile220"`
-	File530 string `json:"_sFile530"`
-}
-
-type gbPreviewMedia struct {
-	Screenshots []gbPreviewImage `json:"screenshots"`
-}
-
-type gbSubmission struct {
-	ID           gbNumber        `json:"_idRow"`
-	ModelName    string          `json:"_sModelName"`
-	Name         string          `json:"_sName"`
-	Description  string          `json:"_sDescription"`
-	Preview      *gbPreviewMedia `json:"_aPreviewContent"`
-	Submitter    gbNamed         `json:"_aSubmitter"`
-	RootCategory *gbNamed        `json:"_aRootCategory"`
-	SubCategory  *gbNamed        `json:"_aSubCategory"`
-	DateAdded    *gbNumber       `json:"_tsDateAdded"`
-	DateModified *gbNumber       `json:"_tsDateModified"`
-	DateUpdated  *gbNumber       `json:"_tsDateUpdated"`
-	LikeCount    *gbNumber       `json:"_nLikeCount"`
-	PostCount    *gbNumber       `json:"_nPostCount"`
-	ViewCount    *gbNumber       `json:"_nViewCount"`
-}
-
-type gbMetadata struct {
-	RecordCount gbNumber `json:"_nRecordCount"`
-	PerPage     gbNumber `json:"_nPerpage"`
-	IsComplete  bool     `json:"_bIsComplete"`
-}
-
-type gbFeed struct {
-	Metadata gbMetadata     `json:"_aMetadata"`
-	Records  []gbSubmission `json:"_aRecords"`
-}
-
-type gbCategory struct {
-	ID        gbNumber  `json:"_idRow"`
-	Name      string    `json:"_sName"`
-	IconURL   string    `json:"_sIconUrl"`
-	ItemCount *gbNumber `json:"_nItemCount"`
-}
-
-type gbGameOverview struct {
-	Profile struct {
-		Name           string       `json:"_sName"`
-		ProfileURL     string       `json:"_sProfileUrl"`
-		RootCategories []gbCategory `json:"_aModRootCategories"`
-	} `json:"profile"`
-}
-
-type gbCategoryOverview struct {
-	Profile struct {
-		Name       string `json:"_sName"`
-		ProfileURL string `json:"_sProfileUrl"`
-	} `json:"profile"`
-	Index      gbFeed       `json:"index"`
-	Categories []gbCategory `json:"categories"`
-}
-
-type gbFile struct {
-	ID            gbNumber `json:"_idRow"`
-	File          string   `json:"_sFile"`
-	DownloadCount gbNumber `json:"_nDownloadCount"`
-	DateAdded     gbNumber `json:"_tsDateAdded"`
-}
-
 type gbModOverview struct {
-	Profile struct {
-		ID               gbNumber        `json:"_idRow"`
-		Name             string          `json:"_sName"`
-		ProfileURL       string          `json:"_sProfileUrl"`
-		Text             string          `json:"_sText"`
-		Preview          *gbPreviewMedia `json:"_aPreviewContent"`
-		Category         gbNamed         `json:"_aCategory"`
-		Submitter        gbNamed         `json:"_aSubmitter"`
-		Game             gbNamed         `json:"_aGame"`
-		LikeCount        gbNumber        `json:"_nLikeCount"`
-		PostCount        gbNumber        `json:"_nPostCount"`
-		ViewCount        gbNumber        `json:"_nViewCount"`
-		DownloadCount    gbNumber        `json:"_nDownloadCount"`
-		AccessorHasLiked *bool           `json:"_bAccessorHasLiked"`
-		Files            []gbFile        `json:"_aFiles"`
-	} `json:"profile"`
-	// markdown is Profile.Text converted once after decoding, off the UI thread.
+	*gamebanana.ModOverview
 	markdown string
-	Config   struct {
-		Access map[string]bool `json:"_aAccess"`
-	} `json:"config"`
 }
 
 type gbPost struct {
-	ID         gbNumber  `json:"_idRow"`
-	Status     gbText    `json:"_nStatus"`
-	Text       string    `json:"_sText"`
-	Poster     *gbNamed  `json:"_aPoster"`
-	DateAdded  *gbNumber `json:"_tsDateAdded"`
-	ReplyCount *gbNumber `json:"_nReplyCount"`
-	Stamps     []struct {
-		Count *gbNumber `json:"_nCount"`
-	} `json:"_aStamps"`
-	// body is Text as plain text, converted once after decoding.
+	gamebanana.Post
 	body string
 }
 
 type gbPosts struct {
-	Metadata gbMetadata `json:"_aMetadata"`
-	Records  []gbPost   `json:"_aRecords"`
-}
-
-// gbDecode converts the generic JSON value a GameBanana call returns into a typed view of it.
-func gbDecode[T any](value any) (*T, error) {
-	data, err := json.Marshal(value)
-	if err != nil {
-		return nil, err
-	}
-	var out T
-	if err := json.Unmarshal(data, &out); err != nil {
-		return nil, fmt.Errorf("GAMEBANANA_SCHEMA_ERROR:decode:%w", err)
-	}
-	if p, ok := any(&out).(interface{ prepare() }); ok {
-		p.prepare()
-	}
-	return &out, nil
-}
-
-func (m *gbModOverview) prepare() { m.markdown = gbHTMLToMarkdown(m.Profile.Text) }
-
-func (p *gbPosts) prepare() {
-	for i := range p.Records {
-		post := &p.Records[i]
-		if post.body = gbHTMLToText(post.Text); post.body == "" {
-			post.body = post.Text
-		}
-	}
+	Metadata gamebanana.FeedMetadata
+	Records  []gbPost
 }
 
 // gbQuery is one cached request. key identifies its inputs; a different key starts a new load and drops a
@@ -264,9 +99,9 @@ type gameBananaScreen struct {
 	// savedView is the view as last stored in the renderer state.
 	savedView string
 
-	overview gbQuery[gbGameOverview]
-	subfeed  gbQuery[gbFeed]
-	category gbQuery[gbCategoryOverview]
+	overview gbQuery[gamebanana.GameOverview]
+	subfeed  gbQuery[gamebanana.Feed]
+	category gbQuery[gamebanana.CategoryOverview]
 	modView  gbQuery[gbModOverview]
 
 	commentSort  string
@@ -306,7 +141,7 @@ func newGameBananaScreen() gameBananaScreen {
 }
 
 // gbLoad starts loading q when its key or the screen's generation changed. fetch runs off the UI thread.
-func gbLoad[T any](s *Shell, q *gbQuery[T], key string, operation string, fetch func(context.Context) (any, error)) {
+func gbLoad[T any](s *Shell, q *gbQuery[T], key string, operation string, fetch func(context.Context) (*T, error)) {
 	gen := s.gameBanana.generation
 	if q.key == key && q.gen == gen {
 		return
@@ -316,13 +151,7 @@ func gbLoad[T any](s *Shell, q *gbQuery[T], key string, operation string, fetch 
 	}
 	q.key, q.gen, q.loading = key, gen, q.data == nil
 	go func() {
-		data, err := gbFetchRetrying(func(ctx context.Context) (*T, error) {
-			value, err := fetch(ctx)
-			if err != nil {
-				return nil, err
-			}
-			return gbDecode[T](value)
-		})
+		data, err := gbFetchRetrying(fetch)
 		if err != nil && !infra.IsCancellationError(err) {
 			err = infra.ReportError(s.deps.Log, err, "GameBanana", infra.Diagnostic{
 				Severity: infra.DiagnosticWarn, Operation: operation, Fields: map[string]any{"key": key},
@@ -378,8 +207,9 @@ func gbRetryable(err error) bool {
 
 func (s *Shell) startGameBanana() {
 	g := &s.gameBanana
-	gbLoad(s, &g.session, "session", "session-status", func(ctx context.Context) (any, error) {
-		return s.deps.GameBanana.GetSessionStatus(ctx)
+	gbLoad(s, &g.session, "session", "session-status", func(ctx context.Context) (*gamebanana.SessionStatus, error) {
+		status, err := s.deps.GameBanana.GetSessionStatus(ctx)
+		return &status, err
 	})
 	games := s.deps.GameBanana.GetGameRegistry()
 	if len(games) == 0 {
@@ -397,17 +227,29 @@ func (s *Shell) startGameBanana() {
 		g.game = games[0].Key
 	}
 	gameID := gbGameID(games, g.game)
-	gbLoad(s, &g.overview, strconv.Itoa(gameID), "game-overview", func(ctx context.Context) (any, error) {
-		return s.deps.GameBanana.GetGameOverview(ctx, gameID)
-	})
+	gbLoad(
+		s,
+		&g.overview,
+		strconv.Itoa(gameID),
+		"game-overview",
+		func(ctx context.Context) (*gamebanana.GameOverview, error) {
+			return s.deps.GameBanana.GetGameOverview(ctx, gameID)
+		},
+	)
 	page := g.subfeedPage
-	gbLoad(s, &g.subfeed, fmt.Sprint(gameID, ":", page), "game-subfeed", func(ctx context.Context) (any, error) {
-		return s.deps.GameBanana.GetGameSubfeed(ctx, gamebanana.GameSubfeedInput{GameID: gameID, Page: page})
-	})
+	gbLoad(
+		s,
+		&g.subfeed,
+		fmt.Sprint(gameID, ":", page),
+		"game-subfeed",
+		func(ctx context.Context) (*gamebanana.Feed, error) {
+			return s.deps.GameBanana.GetGameSubfeed(ctx, gamebanana.GameSubfeedInput{GameID: gameID, Page: page})
+		},
+	)
 	if g.categoryID > 0 {
 		id, page, sort := g.categoryID, g.modsPage, g.modsSort
 		gbLoad(s, &g.category, fmt.Sprint(id, ":", page, ":", sort), "category-overview",
-			func(ctx context.Context) (any, error) {
+			func(ctx context.Context) (*gamebanana.CategoryOverview, error) {
 				return s.deps.GameBanana.GetModCategoryOverview(ctx, gamebanana.ModCategoryOverviewInput{
 					CategoryID: id, Page: page, ModSort: sort,
 				})
@@ -415,10 +257,8 @@ func (s *Shell) startGameBanana() {
 	}
 	if g.mod != nil {
 		sel := *g.mod
-		gbLoad(s, &g.modView, sel.key(), "mod-overview", func(ctx context.Context) (any, error) {
-			return s.deps.GameBanana.GetModOverview(ctx, gamebanana.ModOverviewInput{
-				ItemID: sel.id, ModelName: sel.model,
-			})
+		gbLoad(s, &g.modView, sel.key(), "mod-overview", func(ctx context.Context) (*gbModOverview, error) {
+			return s.gbFetchModOverview(ctx, sel)
 		})
 		s.gbLoadPosts(sel.key()+":"+g.commentSort, sel)
 	}
@@ -461,18 +301,22 @@ func (s *Shell) gbFetchPosts(key string, gen int, sel gbSelection, first, count 
 			err    error
 		)
 		for page := first; page < first+count && err == nil; page++ {
-			var posts *gbPosts
-			posts, err = gbFetchRetrying(func(ctx context.Context) (*gbPosts, error) {
-				value, err := s.deps.GameBanana.GetModPosts(ctx, gamebanana.ModPostsInput{
+			var posts *gamebanana.Posts
+			posts, err = gbFetchRetrying(func(ctx context.Context) (*gamebanana.Posts, error) {
+				return s.deps.GameBanana.GetModPosts(ctx, gamebanana.ModPostsInput{
 					ModID: sel.id, ModelName: sel.model, Page: page, PerPage: gbCommentsPerPage, Sort: sort,
 				})
-				if err != nil {
-					return nil, err
-				}
-				return gbDecode[gbPosts](value)
 			})
 			if err == nil {
-				loaded = append(loaded, *posts)
+				result := gbPosts{Metadata: posts.Metadata, Records: make([]gbPost, 0, len(posts.Records))}
+				for _, post := range posts.Records {
+					body := gbHTMLToText(post.Text)
+					if body == "" {
+						body = post.Text
+					}
+					result.Records = append(result.Records, gbPost{Post: post, body: body})
+				}
+				loaded = append(loaded, result)
 			}
 		}
 		if err != nil && !infra.IsCancellationError(err) {
@@ -508,15 +352,19 @@ func (s *Shell) gbRefresh() {
 	s.gbRetryFailedImages()
 }
 
-// gbRefetchMod loads the open mod again and waits for it. It runs off the UI thread.
-func (s *Shell) gbRefetchMod(ctx context.Context, sel gbSelection) error {
-	value, err := s.deps.GameBanana.GetModOverview(ctx, gamebanana.ModOverviewInput{
+func (s *Shell) gbFetchModOverview(ctx context.Context, sel gbSelection) (*gbModOverview, error) {
+	overview, err := s.deps.GameBanana.GetModOverview(ctx, gamebanana.ModOverviewInput{
 		ItemID: sel.id, ModelName: sel.model,
 	})
-	var data *gbModOverview
-	if err == nil {
-		data, err = gbDecode[gbModOverview](value)
+	if err != nil {
+		return nil, err
 	}
+	return &gbModOverview{ModOverview: overview, markdown: gbHTMLToMarkdown(overview.Profile.Text)}, nil
+}
+
+// gbRefetchMod loads the open mod again and waits for it. It runs off the UI thread.
+func (s *Shell) gbRefetchMod(ctx context.Context, sel gbSelection) error {
+	data, err := s.gbFetchModOverview(ctx, sel)
 	fairy.Go(func() {
 		g := &s.gameBanana
 		if g.mod == nil || *g.mod != sel || err != nil {

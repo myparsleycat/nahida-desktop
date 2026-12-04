@@ -158,7 +158,7 @@ func TestLaunchReportsGameResolutionFailure(t *testing.T) {
 	log := infra.NewLogWithOptions(infra.LogOptions{Writer: &output, DisableFile: true})
 	service := NewWithOptions(Options{Log: log, EventEmit: func(name string, data ...any) {
 		if name == "xxmi:launch-progress" {
-			stages = append(stages, data[0].(map[string]any)["stage"].(string))
+			stages = append(stages, data[0].(LaunchProgress).Stage)
 		}
 	}})
 	err = service.launchBuiltinGameLocked(context.Background(), "GIMI", cfg, LaunchOptions{}, nil)

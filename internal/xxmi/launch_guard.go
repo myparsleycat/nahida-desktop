@@ -279,11 +279,7 @@ func (x *XXMI) notifyLaunchWarning(importer string, warning launchWarning) {
 	if !infra.IsReportedError(warning.err) {
 		x.log.Warn(map[string]any{"importer": importer, "code": warning.code, "error": detail}, xxmiLaunchGuardWhere)
 	}
-	if x.eventEmit != nil {
-		x.eventEmit("xxmi:launch-progress", map[string]any{
-			"importer": importer, "warningCode": warning.code, "detail": detail,
-		})
-	}
+	x.emitLaunchProgress(LaunchProgress{Importer: importer, WarningCode: warning.code})
 }
 
 // rejectLaunchBlockersFrom fails the launch while a blocker is active. checkDCR is false when the launch

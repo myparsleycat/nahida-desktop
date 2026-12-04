@@ -38,7 +38,7 @@ func isArchiveByResponseOrContent(
 	if originalFileName != "" && isArchiveFileName(originalFileName) {
 		return true
 	}
-	if isArchiveFileName(header.Get("Content-Disposition")) {
+	if isArchiveFileName(contentDispositionFilename(header.Get("Content-Disposition"))) {
 		return true
 	}
 	contentType := strings.ToLower(strings.TrimSpace(strings.Split(header.Get("Content-Type"), ";")[0]))

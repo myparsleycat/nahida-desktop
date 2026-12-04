@@ -12,6 +12,8 @@ import (
 	"github.com/myparsleycat/fairy/kit"
 	"github.com/myparsleycat/fairy/motion"
 	"github.com/myparsleycat/fairy/svg"
+
+	"nahida.live/desktop/internal/gamebanana"
 )
 
 const (
@@ -409,7 +411,7 @@ func (s *Shell) gbHomePanel(windowWidth, mainWidth float32) *fairy.El {
 var gbModSorts = []string{"Generic_Newest", "Generic_MostLiked", "Generic_MostDownloaded", "Generic_MostViewed"}
 
 // gbFilteredMods filters the loaded page by name, as the React search box did.
-func (s *Shell) gbFilteredMods() []gbSubmission {
+func (s *Shell) gbFilteredMods() []gamebanana.Submission {
 	g := &s.gameBanana
 	if g.category.data == nil {
 		return nil
@@ -419,7 +421,7 @@ func (s *Shell) gbFilteredMods() []gbSubmission {
 	if query == "" {
 		return records
 	}
-	var out []gbSubmission
+	var out []gamebanana.Submission
 	for _, record := range records {
 		if strings.Contains(strings.ToLower(record.Name), query) {
 			out = append(out, record)
@@ -492,7 +494,7 @@ func (s *Shell) gbCategoryPanel(windowWidth, mainWidth float32, hasSidebar bool)
 }
 
 // gbPreviewCard is a submission with its first screenshot, as PreviewCard drew it.
-func (s *Shell) gbPreviewCard(item gbSubmission, width float32) *fairy.El {
+func (s *Shell) gbPreviewCard(item gamebanana.Submission, width float32) *fairy.El {
 	t := kit.T()
 	height := width * 10 / 16
 	media := fairy.Box().WFull().H(height).Fill(t.Muted.Alpha(0.4)).Clip()
@@ -529,7 +531,7 @@ func (s *Shell) gbPreviewCard(item gbSubmission, width float32) *fairy.El {
 	stats := fairy.Row().Gap(12).Wrap()
 	for _, stat := range []struct {
 		icon  *svg.Vector
-		value *gbNumber
+		value *gamebanana.Number
 	}{{lucide.Heart, item.LikeCount}, {lucide.MessageSquare, item.PostCount}, {lucide.Eye, item.ViewCount}} {
 		if stat.value != nil {
 			stats.Child(
@@ -560,7 +562,7 @@ func (s *Shell) gbCategorySidebar() *fairy.El {
 	t := kit.T()
 	g := &s.gameBanana
 	nested := g.categoryID > 0
-	var categories []gbCategory
+	var categories []gamebanana.Category
 	loading, err := g.overview.loading, g.overview.err
 	if nested {
 		loading, err = g.category.loading, g.category.err
@@ -611,7 +613,7 @@ func (s *Shell) gbCategorySidebar() *fairy.El {
 	return fairy.Col(top, fairy.Col(list).Key("gamebanana.categories").Grow(1).MinH(0).WFull().ScrollY())
 }
 
-func (s *Shell) gbCategoryRow(category gbCategory) *fairy.El {
+func (s *Shell) gbCategoryRow(category gamebanana.Category) *fairy.El {
 	t := kit.T()
 	id, name := int(category.ID), category.Name
 	active := s.gameBanana.categoryID == id
@@ -748,7 +750,7 @@ func gbErrorState(err error) *fairy.El {
 	)
 }
 
-func gbFormatNumber(n gbNumber) string { return catalog.Integer(int64(n)) }
+func gbFormatNumber(n gamebanana.Number) string { return catalog.Integer(int64(n)) }
 
 // gbFormatDate writes a Unix time as Intl.DateTimeFormat did with a short month: "Nov 9, 2026" in English.
 func gbFormatDate(seconds int64) string {
@@ -763,7 +765,7 @@ func gbFormatDate(seconds int64) string {
 	return date.Format("Jan 2, 2006")
 }
 
-func gbSubmissionTimestamp(item gbSubmission) *gbNumber {
+func gbSubmissionTimestamp(item gamebanana.Submission) *gamebanana.Number {
 	switch {
 	case item.DateAdded != nil:
 		return item.DateAdded

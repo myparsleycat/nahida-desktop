@@ -156,7 +156,7 @@ func TestGameBananaRequestsUseBrowserUserAgent(t *testing.T) {
 	defer server.Close()
 	service, _ := gameBananaTestService(t, server)
 
-	valid, _, err := service.validateCandidateRMCCookie(context.Background(), "rmc=secret")
+	valid, _, err := service.validateRMCCookie(context.Background(), "rmc=secret")
 	if err != nil || !valid {
 		t.Fatalf("valid=%v err=%v", valid, err)
 	}
@@ -523,18 +523,12 @@ func TestConcurrentRequestRetriesAnonymousAfterSiblingDropsSession(t *testing.T)
 
 	sibling := make(chan error, 1)
 	go func() {
-		response, err := service.request(ctx, http.MethodGet, server.URL+"/apiv13/sibling", nil, policy)
-		if response != nil {
-			_ = response.Body.Close()
-		}
+		_, err := service.request(ctx, http.MethodGet, server.URL+"/apiv13/sibling", nil, policy)
 		sibling <- err
 	}()
 	<-siblingStarted
 
-	response, err := service.request(ctx, http.MethodGet, server.URL+"/apiv13/owner", nil, policy)
-	if response != nil {
-		_ = response.Body.Close()
-	}
+	_, err := service.request(ctx, http.MethodGet, server.URL+"/apiv13/owner", nil, policy)
 	if err != nil {
 		t.Fatalf("session-dropping request = %v", err)
 	}
@@ -563,14 +557,11 @@ func TestAnonymousAuthRequiredResponseKeepsStoredSessionWritable(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	response, err := service.request(ctx, http.MethodGet, server.URL+"/apiv13/anonymous", nil, requestPolicy{
+	_, err = service.request(ctx, http.MethodGet, server.URL+"/apiv13/anonymous", nil, requestPolicy{
 		PersistResponseCookies:  true,
 		ClearStoredCookieOnAuth: true,
 		AuthFallback:            authFallbackAnonymous,
 	})
-	if response != nil {
-		_ = response.Body.Close()
-	}
 	if !errors.Is(err, ErrAuthRequired) {
 		t.Fatalf("error = %v, want %s", err, ErrAuthRequired)
 	}
@@ -603,17 +594,34 @@ func TestGetGameSubfeedNormalizesSingleScreenshotPreview(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	feed, ok := result.(map[string]any)
-	if !ok {
-		t.Fatalf("result = %T", result)
+	if len(result.Records) != 1 || result.Records[0].Preview == nil {
+		t.Fatalf("records = %+v", result.Records)
 	}
-	records, _ := feed["_aRecords"].([]any)
-	record, _ := records[0].(map[string]any)
-	previewContent, _ := record["_aPreviewContent"].(map[string]any)
-	screenshots, _ := previewContent["screenshots"].([]any)
-	preview, _ := screenshots[0].(map[string]any)
-	if preview == nil || preview["_sFile530"] != "abc_530.webp" {
-		t.Fatalf("preview = %v", previewContent)
+	screenshots := result.Records[0].Preview.Screenshots
+	if len(screenshots) != 1 || screenshots[0].File530 != "abc_530.webp" {
+		t.Fatalf("screenshots = %+v", screenshots)
+	}
+}
+
+func TestGetModPostsDecodesNumericIDAndStatus(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/apiv13/Mod/10/Posts" {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = io.WriteString(
+			w,
+			`{"_aMetadata":{"_nRecordCount":1,"_nPerpage":15,"_bIsComplete":true},"_aRecords":[{"_idRow":"42","_nStatus":3.0,"_sText":"removed"}]}`,
+		)
+	}))
+	t.Cleanup(server.Close)
+	service, _ := gameBananaTestService(t, server)
+	posts, err := service.GetModPosts(t.Context(), ModPostsInput{ModID: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(posts.Records) != 1 || posts.Records[0].ID != 42 || posts.Records[0].Status != "3" {
+		t.Fatalf("posts = %+v", posts.Records)
 	}
 }
 
@@ -623,7 +631,7 @@ func TestGetModOverviewNormalizesPreviewShapes(t *testing.T) {
 		case "/apiv13/Mod/10/ProfilePage":
 			_, _ = io.WriteString(
 				w,
-				`{"_idRow":10,"_sName":"Mod","_sProfileUrl":"https://gamebanana.com/mods/10","_aSubmitter":{"_sName":"author"},"_aGame":{"_idRow":8552,"_sName":"Game"},"_aCategory":{"_sName":"Category"},"_aPreviewContent":{"screenshot":{"_sBaseUrl":"https://images.gamebanana.com/img/ss/mods","_sFile":"abc.jpg"}},"_aFiles":[{"_idRow":20,"_sDownloadUrl":"https://gamebanana.com/dl/20","_sFile":"mod.zip","_tsDateAdded":1,"_nDownloadCount":1}]}`,
+				`{"_idRow":"10","_sName":"Mod","_sProfileUrl":"https://gamebanana.com/mods/10","_aSubmitter":{"_sName":"author"},"_aGame":{"_idRow":"8552","_sName":"Game"},"_aCategory":{"_sName":"Category"},"_aPreviewContent":{"screenshot":{"_sBaseUrl":"https://images.gamebanana.com/img/ss/mods","_sFile":"abc.jpg"}},"_aFiles":[{"_idRow":"20","_sDownloadUrl":"https://gamebanana.com/dl/20","_sFile":"mod.zip","_tsDateAdded":1,"_nDownloadCount":1}]}`,
 			)
 		case "/apiv13/Mod/10/Config":
 			_, _ = io.WriteString(w, `{}`)
@@ -637,12 +645,14 @@ func TestGetModOverviewNormalizesPreviewShapes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	profile, _ := overview["profile"].(map[string]any)
-	previewContent, _ := profile["_aPreviewContent"].(map[string]any)
-	screenshots, _ := previewContent["screenshots"].([]any)
-	if len(screenshots) != 1 || screenshots[0].(map[string]any)["_sFile"] != "abc.jpg" {
-		t.Fatalf("preview = %v", previewContent)
+	if overview.Profile.Preview == nil {
+		t.Fatal("mod profile did not include a preview")
 	}
+	screenshots := overview.Profile.Preview.Screenshots
+	if len(screenshots) != 1 || screenshots[0].File != "abc.jpg" {
+		t.Fatalf("screenshots = %+v", screenshots)
+	}
+	screenshots[0].File = "changed.jpg"
 	payload, err := service.GetDownloadFilePayload(context.Background(), DownloadFileInput{ItemID: 10, FileID: 20})
 	if err != nil {
 		t.Fatal(err)

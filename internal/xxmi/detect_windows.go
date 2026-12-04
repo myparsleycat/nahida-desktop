@@ -3,6 +3,7 @@
 package xxmi
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -26,7 +27,6 @@ type GameFolderCandidate struct {
 }
 
 var detectedWindowsPath = regexp.MustCompile(`(?i)[A-Z]:[/\\][^\r\n"']+`)
-var hoyoplayInstallPath = regexp.MustCompile(`(?i)"(?:persistentInstallPath|installPath)"\s*:\s*"([^"]+)"`)
 
 func (x *XXMI) DetectGameFolders(ctx context.Context, importer string) ([]GameFolderCandidate, error) {
 	spec, ok := lookupImporterPackage(importer)
@@ -51,7 +51,7 @@ func (x *XXMI) DetectGameFolders(ctx context.Context, importer string) ([]GameFo
 	if appdata != "" {
 		localLow := filepath.Join(filepath.Dir(appdata), "LocalLow")
 		for _, relative := range gameDetectionLogs(importer) {
-			readGamePathHints(filepath.Join(localLow, relative), importer, add)
+			readGamePathHints(filepath.Join(localLow, relative), add)
 		}
 		for _, source := range []struct{ folder, name string }{
 			{filepath.Join(appdata, "Cognosphere", "HYP"), "gamedata.dat"},
@@ -71,7 +71,7 @@ func (x *XXMI) DetectGameFolders(ctx context.Context, importer string) ([]GameFo
 					return nil
 				}
 				if !entry.IsDir() && entry.Name() == source.name {
-					readGamePathHints(path, importer, add)
+					readGamePathHints(path, add)
 				}
 				return nil
 			})
@@ -286,7 +286,7 @@ func gameDetectionLogs(importer string) []string {
 	}
 }
 
-func readGamePathHints(path, importer string, add func(string)) {
+func readGamePathHints(path string, add func(string)) {
 	info, err := os.Stat(path)
 	if err != nil || !info.Mode().IsRegular() || info.Size() > 8<<20 {
 		return
@@ -295,7 +295,8 @@ func readGamePathHints(path, importer string, add func(string)) {
 	if err != nil {
 		return
 	}
-	if filepath.Base(path) == "kr_starter_game.json" {
+	switch filepath.Base(path) {
+	case "kr_starter_game.json":
 		var launcher struct {
 			Path string `json:"path"`
 		}
@@ -303,14 +304,19 @@ func readGamePathHints(path, importer string, add func(string)) {
 			add(launcher.Path)
 		}
 		return
-	}
-	for _, match := range hoyoplayInstallPath.FindAllSubmatch(data, -1) {
-		var decoded string
-		if json.Unmarshal(append(append([]byte{'"'}, match[1]...), '"'), &decoded) == nil {
-			add(decoded)
+	case "gamedata.dat":
+		var document any
+		data = bytes.TrimPrefix(data, []byte("\xef\xbb\xbf"))
+		if json.Unmarshal(data, &document) == nil {
+			addHoYoPlayPathHints(document, add)
+			return
 		}
 	}
-	for _, match := range detectedWindowsPath.FindAllString(string(data), -1) {
+	addTextPathHints(string(data), add)
+}
+
+func addTextPathHints(text string, add func(string)) {
+	for _, match := range detectedWindowsPath.FindAllString(text, -1) {
 		candidate := strings.ReplaceAll(match, `\\`, `\`)
 		for _, child := range []string{"GenshinImpact_Data", "StarRail_Data", "ZenlessZoneZero_Data", "BH3_Data", "Endfield_Data", "Client"} {
 			if index := strings.Index(strings.ToLower(candidate), strings.ToLower(child)); index >= 0 {
@@ -318,6 +324,28 @@ func readGamePathHints(path, importer string, add func(string)) {
 			}
 		}
 		add(candidate)
+	}
+}
+
+func addHoYoPlayPathHints(value any, add func(string)) {
+	switch value := value.(type) {
+	case map[string]any:
+		for key, child := range value {
+			if path, ok := child.(string); ok &&
+				(strings.EqualFold(key, "installPath") || strings.EqualFold(key, "persistentInstallPath")) {
+				if strings.TrimSpace(path) != "" {
+					add(path)
+				}
+				continue
+			}
+			addHoYoPlayPathHints(child, add)
+		}
+	case []any:
+		for _, child := range value {
+			addHoYoPlayPathHints(child, add)
+		}
+	case string:
+		addTextPathHints(value, add)
 	}
 }
 

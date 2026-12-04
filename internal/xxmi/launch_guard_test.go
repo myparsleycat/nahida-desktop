@@ -79,12 +79,12 @@ func TestRejectLaunchBlockersIgnoresUnreadableSmoothMotion(t *testing.T) {
 
 func TestRejectLaunchBlockersAllowsUnreadableDCR(t *testing.T) {
 	t.Parallel()
-	var payload map[string]any
+	var payload LaunchProgress
 	service := NewWithOptions(Options{EventEmit: func(name string, data ...any) {
 		if name != "xxmi:launch-progress" || len(data) == 0 {
 			return
 		}
-		if event, ok := data[0].(map[string]any); ok {
+		if event, ok := data[0].(LaunchProgress); ok {
 			payload = event
 		}
 	}})
@@ -96,10 +96,10 @@ func TestRejectLaunchBlockersAllowsUnreadableDCR(t *testing.T) {
 	if err != nil {
 		t.Fatalf("error = %v, want an unreadable DCR setting to allow the launch", err)
 	}
-	if payload["warningCode"] != launchWarningGimiDCRUnreadable || payload["importer"] != "GIMI" {
+	if payload.WarningCode != launchWarningGimiDCRUnreadable || payload.Importer != "GIMI" {
 		t.Fatalf("warning payload = %v", payload)
 	}
-	if _, ok := payload["stage"]; ok {
+	if payload.Stage != "" {
 		t.Fatalf("warning payload must not report a progress stage: %v", payload)
 	}
 }

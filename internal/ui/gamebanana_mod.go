@@ -13,6 +13,8 @@ import (
 	"github.com/myparsleycat/fairy/motion"
 	"github.com/myparsleycat/fairy/svg"
 	"golang.org/x/net/html"
+
+	"nahida.live/desktop/internal/gamebanana"
 )
 
 const (
@@ -28,7 +30,7 @@ type gbPreview struct {
 
 // gbResolvePreview picks a screenshot URL, preferring the sizes React asked for: the 530px file for cards,
 // the original for the gallery and the lightbox.
-func gbResolvePreview(p gbPreviewImage, small bool) string {
+func gbResolvePreview(p gamebanana.PreviewImage, small bool) string {
 	candidates := []string{p.File, p.File530, p.File220, p.URL}
 	if small {
 		candidates = []string{p.File530, p.File220, p.File100, p.File, p.URL}
@@ -63,14 +65,14 @@ func gbAbsoluteURL(value string) bool {
 	return strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://")
 }
 
-func gbSubmissionPreviewURL(media *gbPreviewMedia) string {
+func gbSubmissionPreviewURL(media *gamebanana.PreviewMedia) string {
 	if media == nil || len(media.Screenshots) == 0 {
 		return ""
 	}
 	return gbResolvePreview(media.Screenshots[0], true)
 }
 
-func gbPreviewImages(media *gbPreviewMedia) []gbPreview {
+func gbPreviewImages(media *gamebanana.PreviewMedia) []gbPreview {
 	if media == nil {
 		return nil
 	}
@@ -283,7 +285,7 @@ func (s *Shell) gbLightbox(cx *fairy.Cx) {
 func (s *Shell) gbComments() *fairy.El {
 	t := kit.T()
 	g := &s.gameBanana
-	seen := map[gbNumber]bool{}
+	seen := map[gamebanana.Number]bool{}
 	var comments []gbPost
 	for _, page := range g.posts {
 		for _, post := range page.Records {
@@ -294,7 +296,7 @@ func (s *Shell) gbComments() *fairy.El {
 			comments = append(comments, post)
 		}
 	}
-	total := gbNumber(len(comments))
+	total := gamebanana.Number(len(comments))
 	if len(g.posts) > 0 {
 		total = g.posts[0].Metadata.RecordCount
 	}
@@ -352,11 +354,11 @@ func (s *Shell) gbComment(post gbPost) *fairy.El {
 			fairy.Text(gbFormatDate(int64(*post.DateAdded))).FontSize(12).LineHeight(16).Color(t.MutedForeground),
 		)
 	}
-	replies := gbNumber(0)
+	replies := gamebanana.Number(0)
 	if post.ReplyCount != nil {
 		replies = *post.ReplyCount
 	}
-	stamps := gbNumber(0)
+	stamps := gamebanana.Number(0)
 	for _, stamp := range post.Stamps {
 		if stamp.Count != nil {
 			stamps += *stamp.Count
@@ -410,12 +412,12 @@ func (s *Shell) gbFilesSidebar() *fairy.El {
 	case q.err != nil:
 		stats.Child(gbErrorState(q.err))
 	default:
-		var likes, posts, views, downloads gbNumber
+		var likes, posts, views, downloads gamebanana.Number
 		if q.data != nil {
 			p := q.data.Profile
 			likes, posts, views, downloads = p.LikeCount, p.PostCount, p.ViewCount, p.DownloadCount
 		}
-		stat := func(icon *svg.Vector, label string, value gbNumber) *fairy.El {
+		stat := func(icon *svg.Vector, label string, value gamebanana.Number) *fairy.El {
 			return fairy.Col(
 				fairy.Row(fairy.Icon(icon).Size(16, 16), fairy.Text(label).FontSize(12).LineHeight(16)).
 					Gap(8).
@@ -432,14 +434,14 @@ func (s *Shell) gbFilesSidebar() *fairy.El {
 		).Gap(12))
 	}
 
-	var files []gbFile
+	var files []gamebanana.File
 	if q.data != nil {
 		files = q.data.Profile.Files
 	}
 	head := fairy.Row(
 		fairy.Text(T("page.gamebanana.files")).FontSize(14).LineHeight(20).Medium().Color(t.MutedForeground),
 		fairy.Spacer(),
-		kit.Badge(gbFormatNumber(gbNumber(len(files))), kit.Outline),
+		kit.Badge(gbFormatNumber(gamebanana.Number(len(files))), kit.Outline),
 	).PadEdges(12, 16, 8, 16).Align(fairy.Center).Shrink(0)
 
 	list := fairy.Col().PadEdges(0, 12, 12, 12).Gap(2)
@@ -461,7 +463,7 @@ func (s *Shell) gbFilesSidebar() *fairy.El {
 	return fairy.Col(stats, head, fairy.Col(list).Key("gamebanana.files").Grow(1).MinH(0).WFull().ScrollY())
 }
 
-func (s *Shell) gbFileRow(itemID int, file gbFile) *fairy.El {
+func (s *Shell) gbFileRow(itemID int, file gamebanana.File) *fairy.El {
 	t := kit.T()
 	g := &s.gameBanana
 	fileID := int(file.ID)

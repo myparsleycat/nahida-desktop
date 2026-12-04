@@ -57,18 +57,6 @@ func TestGameBananaDescriptionDropsUnsafeContent(t *testing.T) {
 	}
 }
 
-func TestGameBananaDecodeAcceptsNumericStrings(t *testing.T) {
-	value := map[string]any{"_aMetadata": map[string]any{"_nRecordCount": 3, "_nPerpage": "15", "_bIsComplete": true},
-		"_aRecords": []any{map[string]any{"_idRow": "42", "_nStatus": 3, "_sText": "x"}}}
-	posts, err := gbDecode[gbPosts](value)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if posts.Metadata.PerPage != 15 || posts.Records[0].ID != 42 || posts.Records[0].Status != "3" {
-		t.Fatalf("decoded %+v", posts)
-	}
-}
-
 func TestGameBananaDescriptionKeepsStructure(t *testing.T) {
 	source := `<ol><li>first</li><li>second</li></ol><blockquote>quoted</blockquote><hr>` +
 		`<table><tr><th>Key</th><th>Action</th></tr><tr><td>F1</td><td>a|b</td></tr></table>` +

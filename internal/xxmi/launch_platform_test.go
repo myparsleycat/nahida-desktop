@@ -350,9 +350,9 @@ func TestEpicBypassLaunchNeedsNoImporterFiles(t *testing.T) {
 	var stages, opened, postLoadWarnings []string
 	service := NewWithOptions(Options{Elevated: helper, EventEmit: func(name string, data ...any) {
 		if name == "xxmi:launch-progress" {
-			event := data[0].(map[string]any)
-			stage := event["stage"].(string)
-			if warning, ok := event["warning"].(string); stage == "post-load" && ok {
+			event := data[0].(LaunchProgress)
+			stage := event.Stage
+			if warning := event.Warning; stage == "post-load" && warning != "" {
 				postLoadWarnings = append(postLoadWarnings, warning)
 				return
 			}

@@ -27,6 +27,21 @@ import (
 // timeout tuned for normal starts.
 const loggingWindowTimeoutSeconds = 300
 
+type LaunchProgress struct {
+	Importer    string
+	Stage       string
+	WarningCode string
+	Warning     string
+	Optimized   int
+	StepFailed  bool
+}
+
+func (x *XXMI) emitLaunchProgress(progress LaunchProgress) {
+	if x.eventEmit != nil {
+		x.eventEmit("xxmi:launch-progress", progress)
+	}
+}
+
 func (x *XXMI) launchBuiltinGameLocked(
 	ctx context.Context,
 	key string,
@@ -49,11 +64,7 @@ func (x *XXMI) launchBuiltinGameLocked(
 	var game builtinGameTarget
 	defer func() {
 		if returnErr != nil {
-			if x.eventEmit != nil {
-				x.eventEmit("xxmi:launch-progress", map[string]any{
-					"importer": key, "stage": "failed", "detail": stage,
-				})
-			}
+			x.emitLaunchProgress(LaunchProgress{Importer: key, Stage: "failed"})
 			returnErr = infra.ReportError(x.log, returnErr, "XXMI.StartGame", infra.Diagnostic{
 				Operation: "launch-game", Stage: stage,
 				Fields: map[string]any{
@@ -87,17 +98,11 @@ func (x *XXMI) launchBuiltinGameLocked(
 		default:
 			watch.Stage(next)
 		}
-		if x.eventEmit != nil {
-			x.eventEmit("xxmi:launch-progress", map[string]any{"importer": key, "stage": stage})
-		}
+		x.emitLaunchProgress(LaunchProgress{Importer: key, Stage: stage})
 	}
 	warn := func(warning string) {
 		x.log.Warn(map[string]any{"importer": key, "stage": stage, "warning": warning}, "XXMI.StartGame")
-		if x.eventEmit != nil {
-			x.eventEmit("xxmi:launch-progress", map[string]any{
-				"importer": key, "stage": stage, "warning": warning,
-			})
-		}
+		x.emitLaunchProgress(LaunchProgress{Importer: key, Stage: stage, Warning: warning})
 	}
 	if err := x.checkBuiltinLaunch(ctx, key, cfg); err != nil {
 		return err
@@ -170,11 +175,7 @@ func (x *XXMI) launchBuiltinGameLocked(
 			Severity: infra.DiagnosticWarn, Operation: "launch-game", Stage: stage,
 			Fields: map[string]any{"importer": key},
 		})
-		if x.eventEmit != nil {
-			x.eventEmit("xxmi:launch-progress", map[string]any{
-				"importer": key, "stage": stage, "detail": err.Error(),
-			})
-		}
+		x.emitLaunchProgress(LaunchProgress{Importer: key, Stage: stage, StepFailed: true})
 	}
 
 	progress("launch-guard")
@@ -323,11 +324,7 @@ func (x *XXMI) launchBuiltinGameLocked(
 					Severity: infra.DiagnosticWarn, Operation: "launch-game", Stage: stage,
 					Fields: map[string]any{"importer": key},
 				})
-				if x.eventEmit != nil {
-					x.eventEmit("xxmi:launch-progress", map[string]any{
-						"importer": key, "stage": stage, "detail": err.Error(),
-					})
-				}
+				x.emitLaunchProgress(LaunchProgress{Importer: key, Stage: stage, StepFailed: true})
 			}
 		}
 		if cfg.IniOptimizer.Enabled {
@@ -378,11 +375,7 @@ func (x *XXMI) launchBuiltinGameLocked(
 			if len(unreadable) > 0 {
 				warn("INI optimizer skipped files this app is not allowed to read: " + strings.Join(unreadable, ", "))
 			}
-			if x.eventEmit != nil {
-				x.eventEmit("xxmi:launch-progress", map[string]any{
-					"importer": key, "stage": stage, "optimized": len(report.Changes),
-				})
-			}
+			x.emitLaunchProgress(LaunchProgress{Importer: key, Stage: stage, Optimized: len(report.Changes)})
 		}
 	}
 

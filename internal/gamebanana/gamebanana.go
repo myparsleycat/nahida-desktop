@@ -1,7 +1,6 @@
 package gamebanana
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -116,7 +115,7 @@ type GameBanana struct {
 	sessionCookie  string
 	lastProfileID  int
 	lastModelName  string
-	lastModProfile map[string]any
+	lastModProfile *ModProfile
 
 	loginMu           sync.Mutex
 	login             *loginCall
@@ -193,7 +192,7 @@ func (g *GameBanana) SetManualRMCToken(ctx context.Context, input string) (Manua
 		g.reportRecovery(err, "load-manual-cookie")
 		return ManualRMCSaveResult{ErrorCode: "GAMEBANANA_MANUAL_RMC_SAVE_FAILED"}, nil
 	}
-	valid, merged, err := g.validateCandidateRMCCookie(ctx, cookie)
+	valid, merged, err := g.validateRMCCookie(ctx, cookie)
 	if err != nil {
 		g.reportRecovery(err, "validate-manual-cookie")
 		code := "GAMEBANANA_MANUAL_RMC_SAVE_FAILED"
@@ -265,28 +264,26 @@ func (g *GameBanana) Logout(ctx context.Context) error {
 }
 
 func (g *GameBanana) logoutWebSession(ctx context.Context, cookie string) error {
-	response, err := g.request(ctx, http.MethodGet, g.siteURL+"/members/account/logout", nil, requestPolicy{
+	_, err := g.request(ctx, http.MethodGet, g.siteURL+"/members/account/logout", nil, requestPolicy{
 		Cookie:                  cookie,
 		PersistResponseCookies:  false,
 		ClearStoredCookieOnAuth: false,
 		AuthFallback:            authFallbackNone,
 	})
-	if response != nil {
-		_ = response.Body.Close()
-	}
 	return err
 }
 
-func (g *GameBanana) GetGameOverview(ctx context.Context, gameID int) (map[string]any, error) {
-	var profile, top, subfeed any
+func (g *GameBanana) GetGameOverview(ctx context.Context, gameID int) (*GameOverview, error) {
+	var profile *GameProfile
+	var top *[]Submission
+	var subfeed *Feed
 	var profileErr, topErr, subfeedErr error
 	var wait sync.WaitGroup
 	wait.Add(3)
 	go func() {
 		defer wait.Done()
-		profile, profileErr = g.getJSON(
-			ctx,
-			http.MethodGet,
+		profile, profileErr = getJSON[GameProfile](
+			g, ctx,
 			fmt.Sprintf("/Game/%d/ProfilePage", gameID),
 			nil,
 			gameReferer(gameID),
@@ -295,9 +292,8 @@ func (g *GameBanana) GetGameOverview(ctx context.Context, gameID int) (map[strin
 	}()
 	go func() {
 		defer wait.Done()
-		top, topErr = g.getJSON(
-			ctx,
-			http.MethodGet,
+		top, topErr = getJSON[[]Submission](
+			g, ctx,
 			fmt.Sprintf("/Game/%d/TopSubs", gameID),
 			nil,
 			gameReferer(gameID),
@@ -318,10 +314,10 @@ func (g *GameBanana) GetGameOverview(ctx context.Context, gameID int) (map[strin
 	if subfeedErr != nil {
 		return nil, subfeedErr
 	}
-	return map[string]any{"profile": profile, "topSubs": top, "subfeed": subfeed}, nil
+	return &GameOverview{Profile: *profile, TopSubs: *top, Subfeed: *subfeed}, nil
 }
 
-func (g *GameBanana) GetGameSubfeed(ctx context.Context, input GameSubfeedInput) (any, error) {
+func (g *GameBanana) GetGameSubfeed(ctx context.Context, input GameSubfeedInput) (*Feed, error) {
 	if input.Sort == "" {
 		input.Sort = "default"
 	}
@@ -329,9 +325,8 @@ func (g *GameBanana) GetGameSubfeed(ctx context.Context, input GameSubfeedInput)
 		input.Page = 1
 	}
 	query := url.Values{"_sSort": []string{input.Sort}, "_nPage": []string{strconv.Itoa(input.Page)}}
-	return g.getJSON(
-		ctx,
-		http.MethodGet,
+	return getJSON[Feed](
+		g, ctx,
 		fmt.Sprintf("/Game/%d/Subfeed", input.GameID),
 		query,
 		gameReferer(input.GameID),
@@ -339,7 +334,7 @@ func (g *GameBanana) GetGameSubfeed(ctx context.Context, input GameSubfeedInput)
 	)
 }
 
-func (g *GameBanana) GetModIndex(ctx context.Context, input ModIndexInput) (any, error) {
+func (g *GameBanana) GetModIndex(ctx context.Context, input ModIndexInput) (*Feed, error) {
 	applyModIndexDefaults(&input)
 	query := url.Values{
 		"_nPerpage":                   []string{strconv.Itoa(input.PerPage)},
@@ -347,9 +342,8 @@ func (g *GameBanana) GetModIndex(ctx context.Context, input ModIndexInput) (any,
 		"_nPage":                      []string{strconv.Itoa(input.Page)},
 		"_sSort":                      []string{input.Sort},
 	}
-	return g.getJSON(
-		ctx,
-		http.MethodGet,
+	return getJSON[Feed](
+		g, ctx,
 		"/Mod/Index",
 		query,
 		categoryReferer(input.CategoryID),
@@ -360,7 +354,7 @@ func (g *GameBanana) GetModIndex(ctx context.Context, input ModIndexInput) (any,
 func (g *GameBanana) GetModCategoryOverview(
 	ctx context.Context,
 	input ModCategoryOverviewInput,
-) (map[string]any, error) {
+) (*CategoryOverview, error) {
 	indexInput := ModIndexInput{
 		CategoryID: input.CategoryID,
 		PerPage:    input.PerPage,
@@ -380,15 +374,16 @@ func (g *GameBanana) GetModCategoryOverview(
 		"_sSort":         []string{input.Sort},
 		"_bShowEmpty":    []string{strconv.FormatBool(showEmpty)},
 	}
-	var profile, index, categories any
+	var profile *CategoryProfile
+	var index *Feed
+	var categories *[]Category
 	var profileErr, indexErr, categoriesErr error
 	var wait sync.WaitGroup
 	wait.Add(3)
 	go func() {
 		defer wait.Done()
-		profile, profileErr = g.getJSON(
-			ctx,
-			http.MethodGet,
+		profile, profileErr = getJSON[CategoryProfile](
+			g, ctx,
 			fmt.Sprintf("/ModCategory/%d/ProfilePage", input.CategoryID),
 			nil,
 			categoryReferer(input.CategoryID),
@@ -401,9 +396,8 @@ func (g *GameBanana) GetModCategoryOverview(
 	}()
 	go func() {
 		defer wait.Done()
-		categories, categoriesErr = g.getJSON(
-			ctx,
-			http.MethodGet,
+		categories, categoriesErr = getJSON[[]Category](
+			g, ctx,
 			"/Mod/Categories",
 			query,
 			categoryReferer(input.CategoryID),
@@ -420,58 +414,67 @@ func (g *GameBanana) GetModCategoryOverview(
 	if categoriesErr != nil {
 		return nil, categoriesErr
 	}
-	return map[string]any{"profile": profile, "index": index, "categories": categories}, nil
+	return &CategoryOverview{Profile: *profile, Index: *index, Categories: *categories}, nil
 }
 
-func (g *GameBanana) GetModOverview(ctx context.Context, input ModOverviewInput) (map[string]any, error) {
+func (g *GameBanana) GetModOverview(ctx context.Context, input ModOverviewInput) (*ModOverview, error) {
 	model, err := normalizeModelName(input.ModelName)
 	if err != nil {
 		return nil, err
 	}
-	referer := submissionReferer(model, input.ItemID)
-	var profileValue, config any
+	var profile *ModProfile
+	var config *ModConfig
 	var profileErr, configErr error
 	var wait sync.WaitGroup
 	wait.Add(2)
 	go func() {
 		defer wait.Done()
-		profileValue, profileErr = g.getJSON(
-			ctx,
-			http.MethodGet,
-			fmt.Sprintf("/%s/%d/ProfilePage", model, input.ItemID),
-			nil,
-			referer,
-			modelResponseSchema(model, "profile", modProfileSchema),
-		)
+		profile, profileErr = g.fetchModProfile(ctx, input.ItemID, model)
 	}()
 	go func() {
 		defer wait.Done()
-		config, configErr = g.getJSON(
-			ctx,
-			http.MethodGet,
-			fmt.Sprintf("/%s/%d/Config", model, input.ItemID),
-			nil,
-			referer,
-			modelResponseSchema(model, "config", modConfigSchema),
-		)
+		config, configErr = g.fetchModConfig(ctx, input.ItemID, model)
 	}()
 	wait.Wait()
 	if profileErr != nil {
 		return nil, profileErr
 	}
-	profile, ok := profileValue.(map[string]any)
-	if !ok {
-		return nil, errors.New("GAMEBANANA_SCHEMA_ERROR:mod_profile")
-	}
-	g.mu.Lock()
-	g.lastProfileID = input.ItemID
-	g.lastModelName = model
-	g.lastModProfile = cloneRecord(profile)
-	g.mu.Unlock()
+	g.cacheModProfile(input.ItemID, model, profile)
 	if configErr != nil {
 		return nil, configErr
 	}
-	return map[string]any{"profile": profile, "config": config}, nil
+	return &ModOverview{Profile: *profile, Config: *config}, nil
+}
+
+func (g *GameBanana) fetchModProfile(ctx context.Context, itemID int, model string) (*ModProfile, error) {
+	return getJSON[ModProfile](
+		g, ctx, fmt.Sprintf("/%s/%d/ProfilePage", model, itemID), nil,
+		submissionReferer(model, itemID), modelResponseSchema(model, "profile", modProfileSchema),
+	)
+}
+
+func (g *GameBanana) fetchModConfig(ctx context.Context, itemID int, model string) (*ModConfig, error) {
+	return getJSON[ModConfig](
+		g, ctx, fmt.Sprintf("/%s/%d/Config", model, itemID), nil,
+		submissionReferer(model, itemID), modelResponseSchema(model, "config", modConfigSchema),
+	)
+}
+
+func (g *GameBanana) cacheModProfile(itemID int, model string, profile *ModProfile) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.lastProfileID = itemID
+	g.lastModelName = model
+	g.lastModProfile = profile.clone()
+}
+
+func (g *GameBanana) cachedModProfile(itemID int, model string) *ModProfile {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.lastProfileID != itemID || g.lastModelName != model || g.lastModProfile == nil {
+		return nil
+	}
+	return g.lastModProfile.clone()
 }
 
 func (g *GameBanana) ToggleModLike(ctx context.Context, input ModOverviewInput) (result ToggleLikeResult, err error) {
@@ -496,12 +499,7 @@ func (g *GameBanana) ToggleModLike(ctx context.Context, input ModOverviewInput) 
 	if err != nil {
 		return ToggleLikeResult{}, err
 	}
-	g.mu.Lock()
-	profile := map[string]any(nil)
-	if g.lastProfileID == input.ItemID && g.lastModelName == model {
-		profile = cloneRecord(g.lastModProfile)
-	}
-	g.mu.Unlock()
+	profile := g.cachedModProfile(input.ItemID, model)
 	if profile != nil {
 		cacheState = "hit"
 	}
@@ -511,34 +509,25 @@ func (g *GameBanana) ToggleModLike(ctx context.Context, input ModOverviewInput) 
 		if getErr != nil {
 			return ToggleLikeResult{}, getErr
 		}
-		profile, _ = overview["profile"].(map[string]any)
+		profile = &overview.Profile
 	}
-	wasLiked, known := profile["_bAccessorHasLiked"].(bool)
-	if !known {
+	var wasLiked bool
+	if profile.AccessorHasLiked != nil {
+		wasLiked = *profile.AccessorHasLiked
+	} else {
 		stage = "config-fetch"
-		config, getErr := g.getJSON(
-			ctx,
-			http.MethodGet,
-			fmt.Sprintf("/%s/%d/Config", model, input.ItemID),
-			nil,
-			submissionReferer(model, input.ItemID),
-			modelResponseSchema(model, "config", modConfigSchema),
-		)
+		config, getErr := g.fetchModConfig(ctx, input.ItemID, model)
 		if getErr != nil {
 			return ToggleLikeResult{}, getErr
 		}
-		if record, ok := config.(map[string]any); ok {
-			if access, accessOK := record["_aAccess"].(map[string]any); accessOK {
-				wasLiked, _ = access["Like_Trash"].(bool)
-			}
-		}
+		wasLiked = config.Access["Like_Trash"]
 	}
 	method := http.MethodPost
 	if wasLiked {
 		method = http.MethodDelete
 	}
 	stage = "like-mutation"
-	response, err := g.request(
+	_, err = g.request(
 		ctx,
 		method,
 		g.baseURL+fmt.Sprintf("/%s/%d/Like", model, input.ItemID),
@@ -552,14 +541,6 @@ func (g *GameBanana) ToggleModLike(ctx context.Context, input ModOverviewInput) 
 	if err != nil {
 		return ToggleLikeResult{}, err
 	}
-	body, err := io.ReadAll(response.Body)
-	_ = response.Body.Close()
-	if err != nil {
-		return ToggleLikeResult{}, err
-	}
-	if isLoginRequiredBody(body) {
-		return ToggleLikeResult{}, ErrAuthRequired
-	}
 	g.mu.Lock()
 	g.lastModProfile = nil
 	g.lastProfileID = 0
@@ -569,7 +550,7 @@ func (g *GameBanana) ToggleModLike(ctx context.Context, input ModOverviewInput) 
 	return ToggleLikeResult{Liked: !wasLiked}, nil
 }
 
-func (g *GameBanana) GetModPosts(ctx context.Context, input ModPostsInput) (any, error) {
+func (g *GameBanana) GetModPosts(ctx context.Context, input ModPostsInput) (*Posts, error) {
 	model, err := normalizeModelName(input.ModelName)
 	if err != nil {
 		return nil, err
@@ -588,9 +569,8 @@ func (g *GameBanana) GetModPosts(ctx context.Context, input ModPostsInput) (any,
 		"_nPerpage": []string{strconv.Itoa(input.PerPage)},
 		"_sSort":    []string{input.Sort},
 	}
-	return g.getJSON(
-		ctx,
-		http.MethodGet,
+	return getJSON[Posts](
+		g, ctx,
 		fmt.Sprintf("/%s/%d/Posts", model, input.ModID),
 		query,
 		submissionReferer(model, input.ModID),
@@ -598,13 +578,15 @@ func (g *GameBanana) GetModPosts(ctx context.Context, input ModPostsInput) (any,
 	)
 }
 
-func (g *GameBanana) getJSON(
+func getJSON[T any](
+	g *GameBanana,
 	ctx context.Context,
-	method, path string,
+	path string,
 	query url.Values,
 	referer string,
 	schema responseSchema,
-) (any, error) {
+) (*T, error) {
+	const method = http.MethodGet
 	rawURL := g.baseURL + path
 	if len(query) > 0 {
 		rawURL += "?" + query.Encode()
@@ -621,22 +603,24 @@ func (g *GameBanana) getJSON(
 	if err != nil {
 		return nil, err
 	}
-	defer func() { _ = response.Body.Close() }()
 	var value any
-	if err := json.NewDecoder(response.Body).Decode(&value); err != nil {
-		return nil, infra.AnnotateError(err, infra.HTTPDiagnostic(method, rawURL, "decode", response))
+	if err := response.decodeJSON(&value); err != nil {
+		return nil, infra.AnnotateError(err, infra.HTTPDiagnostic(method, rawURL, "decode", response.metadata))
 	}
-	if record, ok := value.(map[string]any); ok && record["_sErrorCode"] == "LOGIN_REQUIRED" {
-		return nil, ErrAuthRequired
-	}
-	value = normalizePreviewContent(value)
 	if err := schema.validate(value); err != nil {
 		return nil, infra.AnnotateError(err, infra.Diagnostic{
 			Severity: infra.DiagnosticError, Operation: "request-json", Stage: "validate-response",
 			Fields: map[string]any{"method": method, "endpoint": path},
 		})
 	}
-	return value, nil
+	var result T
+	if err := json.Unmarshal(response.body, &result); err != nil {
+		return nil, infra.AnnotateError(fmt.Errorf("GAMEBANANA_SCHEMA_ERROR:decode:%w", err), infra.Diagnostic{
+			Severity: infra.DiagnosticError, Operation: "request-json", Stage: "decode-response",
+			Fields: map[string]any{"method": method, "endpoint": path},
+		})
+	}
+	return &result, nil
 }
 
 func isLoginRequiredBody(body []byte) bool {
@@ -675,12 +659,24 @@ type requestPolicy struct {
 	AuthFallback            authFallback
 }
 
+type bufferedResponse struct {
+	metadata *http.Response
+	body     []byte
+}
+
+func (r *bufferedResponse) decodeJSON(target any) error {
+	if len(r.body) == 0 {
+		return io.EOF
+	}
+	return json.Unmarshal(r.body, target)
+}
+
 func (g *GameBanana) request(
 	ctx context.Context,
 	method, rawURL string,
 	header http.Header,
 	policy requestPolicy,
-) (result *http.Response, err error) {
+) (_ *bufferedResponse, err error) {
 	diagnostic := infra.HTTPDiagnostic(method, rawURL, "request", nil)
 	defer func() { err = infra.AnnotateError(err, diagnostic) }()
 	if header == nil {
@@ -754,8 +750,7 @@ func (g *GameBanana) request(
 			}
 		}
 	}
-	response.Body = io.NopCloser(bytes.NewReader(body))
-	return response, nil
+	return &bufferedResponse{metadata: response, body: body}, nil
 }
 
 // retryAnonymousRequest drops the rejected session and retries once without
@@ -767,7 +762,7 @@ func (g *GameBanana) retryAnonymousRequest(
 	header http.Header,
 	policy requestPolicy,
 	revision uint64,
-) (*http.Response, error) {
+) (*bufferedResponse, error) {
 	policy.AuthFallback = authFallbackNone
 	policy.Cookie = ""
 	// There is no session left to update, and an anonymous response must not
@@ -790,30 +785,13 @@ func (g *GameBanana) retryAnonymousRequest(
 	return g.request(ctx, method, rawURL, header, policy)
 }
 
-func (g *GameBanana) validateStoredRMCCookie(ctx context.Context, cookie string) (bool, string, error) {
-	return g.validateRMCCookie(ctx, cookie, requestPolicy{
+func (g *GameBanana) validateRMCCookie(ctx context.Context, cookie string) (bool, string, error) {
+	valid, session, err := g.resolveMemberSession(ctx, cookie, requestPolicy{
 		Cookie:                  cookie,
 		PersistResponseCookies:  false,
 		ClearStoredCookieOnAuth: false,
 		AuthFallback:            authFallbackNone,
 	})
-}
-
-func (g *GameBanana) validateCandidateRMCCookie(ctx context.Context, cookie string) (bool, string, error) {
-	return g.validateRMCCookie(ctx, cookie, requestPolicy{
-		Cookie:                  cookie,
-		PersistResponseCookies:  false,
-		ClearStoredCookieOnAuth: false,
-		AuthFallback:            authFallbackNone,
-	})
-}
-
-func (g *GameBanana) validateRMCCookie(
-	ctx context.Context,
-	cookie string,
-	policy requestPolicy,
-) (bool, string, error) {
-	valid, session, err := g.resolveMemberSession(ctx, cookie, policy)
 	return valid, session.cookie, err
 }
 
@@ -846,21 +824,17 @@ func (g *GameBanana) resolveMemberSession(
 		}
 		return false, memberSession{}, err
 	}
-	defer func() { _ = response.Body.Close() }()
 	diagnostic := infra.HTTPDiagnostic(
 		http.MethodGet,
 		g.baseURL+"/Member/Navigator/Personal",
 		"validate-cookie-response",
-		response,
+		response.metadata,
 	)
-	diagnostic.Fields["contentType"] = response.Header.Get("Content-Type")
+	diagnostic.Fields["contentType"] = response.metadata.Header.Get("Content-Type")
 	var value map[string]any
-	if err := json.NewDecoder(response.Body).Decode(&value); err != nil {
+	if err := response.decodeJSON(&value); err != nil {
 		diagnostic.Fields["reason"] = "invalid-profile-json"
 		return false, memberSession{}, infra.AnnotateError(infra.WithCause(ErrAuthCheckFailed, err), diagnostic)
-	}
-	if value["_sErrorCode"] == "LOGIN_REQUIRED" {
-		return false, memberSession{}, nil
 	}
 	username, usernameOK := value["_sUsername"].(string)
 	_, profileOK := value["_sProfileUrl"].(string)
@@ -871,7 +845,7 @@ func (g *GameBanana) resolveMemberSession(
 	}
 	return true, memberSession{
 		username: username,
-		cookie:   mergeSetCookies(cookie, response.Header.Values("Set-Cookie")),
+		cookie:   mergeSetCookies(cookie, response.metadata.Header.Values("Set-Cookie")),
 	}, nil
 }
 
@@ -1113,55 +1087,4 @@ func sanitizeLogMessage(msg string) string {
 		return "gamebanana request failed"
 	}
 	return msg
-}
-
-func cloneRecord(value map[string]any) map[string]any {
-	if value == nil {
-		return nil
-	}
-	raw, _ := json.Marshal(value)
-	var cloned map[string]any
-	_ = json.Unmarshal(raw, &cloned)
-	return cloned
-}
-
-// normalizePreviewContent rewrites every _aPreviewContent record in a decoded
-// response into the {"screenshots": [...]} shape the frontend expects. The
-// GameBanana API returns a single screenshot object for index and subfeed
-// records, while ProfilePage responses already use a screenshots array.
-func normalizePreviewContent(value any) any {
-	switch typed := value.(type) {
-	case map[string]any:
-		if preview, ok := typed["_aPreviewContent"]; ok {
-			typed["_aPreviewContent"] = normalizePreviewMedia(preview)
-		}
-		for key, child := range typed {
-			typed[key] = normalizePreviewContent(child)
-		}
-		return typed
-	case []any:
-		for index, child := range typed {
-			typed[index] = normalizePreviewContent(child)
-		}
-		return typed
-	default:
-		return value
-	}
-}
-
-func normalizePreviewMedia(value any) any {
-	switch typed := value.(type) {
-	case []any:
-		return map[string]any{"screenshots": typed}
-	case map[string]any:
-		if _, ok := typed["screenshots"]; ok {
-			return typed
-		}
-		if screenshot, ok := typed["screenshot"]; ok {
-			return map[string]any{"screenshots": []any{screenshot}}
-		}
-		return typed
-	default:
-		return value
-	}
 }
