@@ -321,6 +321,14 @@ func (x *XXMI) signedLibsOf(ctx context.Context, spec libsProviderSpec, version,
 	return x.latestSignedLibsVersion(ctx, folder, x.verifiedCachedLibsVersion)
 }
 
+func (x *XXMI) ensureProviderSignedLibs(ctx context.Context, spec libsProviderSpec, version string) error {
+	signed, err := x.signedLibsToFetch(ctx, spec, version)
+	if err != nil || signed == "" {
+		return err
+	}
+	return x.EnsureLibsVersion(ctx, signed)
+}
+
 // signedLibsToFetch returns the signed release to download ahead of a deployment of a version of spec, or "" for a
 // self-contained provider release, which needs none. A user-provided DLL that follows such a release downloads the
 // signed release it deploys over when it is deployed.

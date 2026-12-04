@@ -591,14 +591,8 @@ func (x *XXMI) installProviderUpdate(
 	provider libsProviderSpec,
 	version string,
 ) error {
-	signed, err := x.signedLibsToFetch(ctx, provider, version)
-	if err != nil {
+	if err := x.ensureProviderSignedLibs(ctx, provider, version); err != nil {
 		return err
-	}
-	if signed != "" {
-		if err := x.EnsureLibsVersion(ctx, signed); err != nil {
-			return err
-		}
 	}
 	if err := x.ensureProviderDLL(ctx, provider, version); err != nil {
 		return err
