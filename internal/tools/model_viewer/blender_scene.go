@@ -52,11 +52,17 @@ func (t *Service) openBlenderScene(
 	slots map[string]blenderTextureSlot,
 	pixels map[string]blenderPixels,
 ) (transport ModelViewerTransport, shown map[string]blenderTextureSlot, err error) {
+	ctx, endLoad := t.beginModelViewerLoad(ctx)
+	defer endLoad()
+	if err := ctx.Err(); err != nil {
+		return ModelViewerTransport{}, nil, err
+	}
+
 	sessionID := t.protocol.CreateMemorySession()
 	keep := false
 	defer func() {
 		if !keep {
-			t.protocol.CleanupMemorySession(sessionID)
+			t.releaseModelViewerResources(sessionID, nil)
 		}
 		if err != nil && !infra.IsCancellationError(err) {
 			err = infra.ReportError(t.log, err, "BlenderLink.OpenScene", infra.Diagnostic{
@@ -131,20 +137,12 @@ func (t *Service) openBlenderScene(
 		return ModelViewerTransport{}, nil, err
 	}
 
-	sessionContext, sessionCancel := context.WithCancel(context.Background())
-	t.modelViewerMu.Lock()
-	if err := ctx.Err(); err != nil {
-		t.modelViewerMu.Unlock()
-		sessionCancel()
+	if err := t.registerModelViewerSession(ctx, transport, &modelViewerSession{
+		modPath: "blender:" + name,
+		blender: &source,
+	}); err != nil {
 		return ModelViewerTransport{}, nil, err
 	}
-	t.modelViewerSessions[sessionID] = &modelViewerSession{
-		modPath:   "blender:" + name,
-		evaluator: newModelViewerEvaluator(sessionContext, transport),
-		cancel:    sessionCancel,
-		blender:   &source,
-	}
-	t.modelViewerMu.Unlock()
 	keep = true
 	return transport, shown, nil
 }

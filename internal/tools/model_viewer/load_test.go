@@ -305,3 +305,14 @@ func TestModelViewerFailedLoadPreservesExistingSession(t *testing.T) {
 		t.Fatal("existing buffers were released")
 	}
 }
+
+func TestBlenderSceneCannotOpenAfterShutdown(t *testing.T) {
+	service := New()
+	if err := service.Shutdown(); err != nil {
+		t.Fatal(err)
+	}
+	scene, _, err := service.openBlenderScene(t.Context(), blenderSceneSource{}, "test scene", nil, nil, nil)
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("open after shutdown returned session %q, error %v; want cancellation", scene.MemorySessionID, err)
+	}
+}

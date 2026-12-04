@@ -22,8 +22,29 @@ type modelViewerSession struct {
 	blender *blenderSceneSource
 }
 
-// closeSpool deletes a session's spool after its protocol entries are gone.
-func (t *Service) closeSpool(sessionID string, spool *modelViewerSpool) {
+func (t *Service) registerModelViewerSession(
+	ctx context.Context,
+	transport ModelViewerTransport,
+	session *modelViewerSession,
+) error {
+	t.modelViewerMu.Lock()
+	defer t.modelViewerMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if t.modelViewerShutdown {
+		return context.Canceled
+	}
+
+	sessionContext, cancel := context.WithCancel(context.Background())
+	session.cancel = cancel
+	session.evaluator = newModelViewerEvaluator(sessionContext, transport)
+	t.modelViewerSessions[transport.MemorySessionID] = session
+	return nil
+}
+
+func (t *Service) releaseModelViewerResources(sessionID string, spool *modelViewerSpool) {
+	t.protocol.CleanupMemorySession(sessionID)
 	if err := spool.close(); err != nil {
 		_ = infra.ReportError(t.log, err, "Tools.CleanupModelViewer", infra.Diagnostic{
 			Operation: "remove-spool",
@@ -42,6 +63,10 @@ func (t *Service) beginModelViewerLoad(ctx context.Context) (context.Context, fu
 	load := &modelViewerLoad{cancel: cancel}
 	t.modelViewerMu.Lock()
 	defer t.modelViewerMu.Unlock()
+	if t.modelViewerShutdown {
+		cancel()
+		return ctx, cancel
+	}
 	t.cancelModelViewerMemoryReleaseLocked()
 	t.modelViewerLoads[load] = struct{}{}
 	return ctx, func() {
@@ -119,8 +144,7 @@ func (t *Service) CleanupModelViewer(_ context.Context, memorySessionID string) 
 	}
 	t.modelViewerMu.Unlock()
 	if exists {
-		t.protocol.CleanupMemorySession(memorySessionID)
-		t.closeSpool(memorySessionID, session.spool)
+		t.releaseModelViewerResources(memorySessionID, session.spool)
 	}
 	return exists, nil
 }
@@ -142,8 +166,7 @@ func (t *Service) shutdownModelViewer() error {
 	clear(t.modelViewerSessions)
 	t.modelViewerMu.Unlock()
 	for id, session := range sessions {
-		t.protocol.CleanupMemorySession(id)
-		t.closeSpool(id, session.spool)
+		t.releaseModelViewerResources(id, session.spool)
 	}
 	return nil
 }

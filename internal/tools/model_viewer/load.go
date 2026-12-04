@@ -141,8 +141,7 @@ func (t *Service) loadModViewer(
 	keep := false
 	defer func() {
 		if !keep {
-			t.protocol.CleanupMemorySession(sessionID)
-			t.closeSpool(sessionID, options.spool)
+			t.releaseModelViewerResources(sessionID, options.spool)
 		}
 	}()
 	transport = ModelViewerTransport{
@@ -310,26 +309,13 @@ func (t *Service) loadModViewer(
 	); writeErr != nil {
 		return ModelViewerTransport{}, writeErr
 	}
-	sessionContext, sessionCancel := context.WithCancel(context.Background())
-	defer func() {
-		if !keep {
-			sessionCancel()
-		}
-	}()
-	evaluator := newModelViewerEvaluator(sessionContext, transport)
-	t.modelViewerMu.Lock()
-	if err := ctx.Err(); err != nil {
-		t.modelViewerMu.Unlock()
-		return ModelViewerTransport{}, err
-	}
-	t.modelViewerSessions[sessionID] = &modelViewerSession{
+	if err := t.registerModelViewerSession(ctx, transport, &modelViewerSession{
 		modPath:     requestedPath,
-		evaluator:   evaluator,
-		cancel:      sessionCancel,
 		drawSources: prepared.drawSources,
 		spool:       options.spool,
+	}); err != nil {
+		return ModelViewerTransport{}, err
 	}
-	t.modelViewerMu.Unlock()
 	keep = true
 	payloadWriteMs = time.Since(stageStartedAt).Milliseconds()
 	t.log.Info(
