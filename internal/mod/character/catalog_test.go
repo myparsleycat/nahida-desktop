@@ -42,5 +42,16 @@ func TestCatalogData(t *testing.T) {
 				t.Errorf("%s %s: avatar name %q is not one ramp file name part", game, c.ID, c.Genshin.Avatar)
 			}
 		}
+		for _, c := range characters {
+			if len(c.Forms) == 1 {
+				t.Errorf("%s %s: one form", game, c.ID)
+			}
+			for _, id := range c.Forms {
+				i := slices.IndexFunc(characters, func(form Character) bool { return form.ID == id })
+				if i < 0 || len(characters[i].Forms) > 0 {
+					t.Errorf("%s %s: form %q is missing or has forms itself", game, c.ID, id)
+				}
+			}
+		}
 	}
 }

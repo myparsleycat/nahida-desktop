@@ -12,8 +12,9 @@
 //          its slug.
 // missing: captured rows whose publicId no longer exists in the live catalog. Informational; they are not
 //          captured again.
-// newData: catalog characters with no bundled model yet. The live item is resolved by slugifying its name, and
-//          an unresolved character aborts the run instead of being skipped silently.
+// newData: catalog characters with no bundled model yet. The live item is resolved by slugifying its name, or by
+//          SKOWT_SLUGS where the catalog ID differs. A catalog entry with forms has no data of its own; its forms
+//          are entries of their own.
 
 import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -50,6 +51,9 @@ const slug = (name) =>
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-|-$/g, '');
+
+// Catalog IDs whose skowt item is named otherwise, by game/ID.
+const SKOWT_SLUGS = { 'zzmi/sunbringer-adult': 'sunbringer' };
 
 const allItems = Object.values(live).flat();
 const byPublicId = new Map(allItems.map((item) => [item.publicId, item]));
@@ -93,9 +97,10 @@ for (const game of GAMES) {
   ).characters;
   for (const character of catalog) {
     const key = character.id;
+    if (character.forms) continue;
     if (motion.characters[game]?.[key] && original.characters[game]?.[key]) continue;
     if (skippedKeys.has(`${game}/${key}`)) continue;
-    const item = bySlug.get(`${game}/${key}`);
+    const item = bySlug.get(`${game}/${SKOWT_SLUGS[`${game}/${key}`] ?? key}`);
     // A catalog character with no skowt item is not a capture target, such as the GIMI mannequin.
     if (!item) {
       unmatchedCatalog.push(`${game}/${key}`);

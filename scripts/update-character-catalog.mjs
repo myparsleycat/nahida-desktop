@@ -130,14 +130,45 @@ const ZZZ_PROXIES = [
   { key: 'wise', id: 'wise', names: { en: 'Wise', ko: '와이즈', ja: 'アキラ', zh: '哲' } },
 ];
 
+// Characters whose body forms have separate skeletons. The Enka entry becomes the automatic entry that lists the
+// forms; each form gets its own entry.
+const ZZZ_FORMS = {
+  1601: [
+    {
+      key: '1601-adult',
+      id: 'sunbringer-adult',
+      names: { en: 'Eldreda Sunbringer', ko: '엘드레다', ja: 'エルダ・サンブリンガー', zh: '艾尔妲·挽昼' },
+    },
+    {
+      key: '1601-lindverne',
+      id: 'lindverne-sunbringer',
+      names: { en: 'Lindverne Sunbringer', ko: '린드베른', ja: 'リンドヴェルヌ・サンブリンガー', zh: '林德薇恩·挽昼' },
+    },
+    {
+      key: '1601-dracaene',
+      id: 'dracaene-sunbringer',
+      names: { en: 'Dracaene Sunbringer', ko: '드라케나', ja: 'ドラキナ・サンブリンガー', zh: '德蕾琪娜·挽昼' },
+    },
+  ],
+};
+
 async function zenless() {
   const [avatars, locs] = await Promise.all([fetchJSON(`${ENKA}/zzz/avatars.json`), fetchJSON(`${ENKA}/zzz/locs.json`)]);
   const entries = [...ZZZ_PROXIES];
   for (const [key, avatar] of Object.entries(avatars)) {
     const names = localized((locale) => locs[locale]?.[avatar.Name]);
-    if (names.en) {
-      entries.push({ key, id: slug(names.en), names });
+    if (!names.en) {
+      continue;
     }
+    const entry = { key, id: slug(names.en), names };
+    const forms = ZZZ_FORMS[key] ?? [];
+    for (const form of forms) {
+      entries.push({ key: form.key, id: form.id, names: form.names });
+    }
+    if (forms.length > 0) {
+      entry.formKeys = forms.map((form) => form.key);
+    }
+    entries.push(entry);
   }
   return entries;
 }
@@ -242,6 +273,14 @@ for (const [file, { game, build }] of Object.entries(GAMES)) {
       throw new Error(`${file}: duplicate id ${entry.id} (key ${entry.key})`);
     }
     used.add(entry.id);
+  }
+  // An entry with forms names them by key until every entry's id is resolved.
+  const ids = new Map(entries.map((entry) => [entry.key, entry.id]));
+  for (const entry of entries) {
+    if (entry.formKeys) {
+      entry.forms = entry.formKeys.map((key) => ids.get(key));
+      delete entry.formKeys;
+    }
   }
   entries.sort((a, b) => a.id.localeCompare(b.id));
   await writeFile(target, format({ game, characters: entries }));

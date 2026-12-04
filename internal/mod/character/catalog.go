@@ -23,6 +23,9 @@ type Character struct {
 	Names   map[string]string `json:"names"`
 	Aliases []string          `json:"aliases,omitempty"`
 	Genshin *GenshinAvatar    `json:"genshin,omitempty"`
+	// Forms lists the IDs of the entries for the body forms of a character whose forms have separate skeletons. An
+	// entry with forms has no character data of its own; the first form is the default.
+	Forms []string `json:"forms,omitempty"`
 }
 
 // GenshinAvatar is what Genshin's shared textures need of a character.
