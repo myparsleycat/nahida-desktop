@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"slices"
 	"strconv"
 	"strings"
@@ -14,7 +13,6 @@ import (
 	"github.com/myparsleycat/fairy/kit"
 	"github.com/myparsleycat/fairy/motion"
 
-	"nahida.live/desktop/internal/infra"
 	"nahida.live/desktop/internal/platform"
 	"nahida.live/desktop/internal/xxmi"
 	"nahida.live/desktop/internal/xxmi/optimizer"
@@ -377,15 +375,8 @@ func (s *Shell) saveImporter(ic *importerContext, install *packageInstall) {
 		!ic.isInstalledPackage(next.PackageVersion.Pinned) {
 		return
 	}
-	key, saved := ic.key, ic.saved.value
+	key := ic.key
 	d3dx := p.d3dx
-	nextProvider := ic.deployedProvider(next)
-	pin := next.XXMIVersion.Pinned
-	pinChanged := pin != "" && pin != saved.XXMIVersion.Pinned
-	providerChanged := nextProvider != "" && (pinChanged || nextProvider != ic.deployedProvider(saved))
-	if next.XXMIVersion.Follow == "shared" {
-		pin = ic.ov.SharedLibsVersion
-	}
 	p.saving = true
 	s.background(func(ctx context.Context) {
 		err := func() error {
@@ -408,25 +399,7 @@ func (s *Shell) saveImporter(ic *importerContext, install *packageInstall) {
 					Importer: key, Version: install.version, AllowUnsigned: install.allowUnsigned, Config: &next,
 				})
 			}
-			// A launch downloads the libraries it deploys, so a download that fails does not hold back the save; the
-			// libraries section shows it. The download goes first because the save tells the mod runtimes, which
-			// resolve a release that is not cached yet to the one deployed before.
-			var errs []error
-			if pinChanged {
-				errs = append(errs, s.deps.XXMI.EnsurePinnedLibs(ctx, next))
-			}
-			if providerChanged {
-				errs = append(errs, s.deps.XXMI.EnsureLibsProvider(ctx, nextProvider, pin))
-			}
-			if err := errors.Join(errs...); infra.IsCancellationError(err) {
-				return err
-			} else if err != nil {
-				_ = infra.ReportError(s.deps.Log, err, "XXMI", infra.Diagnostic{
-					Severity: infra.DiagnosticWarn, Operation: "save-importer", Stage: "download",
-					Fields: map[string]any{"importer": key},
-				})
-			}
-			return s.deps.XXMI.SaveImporterConfig(ctx, key, next)
+			return s.deps.XXMI.SaveImporterConfigWithLibraries(ctx, key, next)
 		}()
 		fairy.Go(func() {
 			p.saving = false
@@ -1278,7 +1251,6 @@ func (s *Shell) importerGameTab(ic *importerContext) []*fairy.El {
 }
 
 func (s *Shell) importerAdvancedTab(ic *importerContext) []*fairy.El {
-	x := &s.xxmi
 	c := ic.c
 	const prefix = "page.setting.xxmi.builtin."
 	var commands []*fairy.El
@@ -1318,12 +1290,12 @@ func (s *Shell) importerAdvancedTab(ic *importerContext) []*fairy.El {
 	extraDescription := T(prefix + "extraLibrariesDescription")
 	extraDisabled := false
 	if legacyInjector {
-		cached := fetch(s, &x.cachedLibs, s.deps.XXMI.ListCachedLibs).value
-		if len(cached) == 0 {
+		cached := ic.ov.LibsCache
+		if !slices.ContainsFunc(cached, func(entry xxmi.CachedLibs) bool { return entry.Provider == "spectrumqt" }) {
 			extraDescription = T(prefix+"libs") + ": " + T(prefix+"notInstalled")
 		}
 		extraDisabled = !slices.ContainsFunc(cached, func(entry xxmi.CachedLibs) bool {
-			return libsPin == "" || entry.Version == libsPin
+			return entry.Provider == "spectrumqt" && (libsPin == "" || entry.Version == libsPin)
 		})
 	}
 	commands = append(commands, toggleRow(T(prefix+"extraLibraries"), extraDescription, c.ExtraLibraries.Enabled,

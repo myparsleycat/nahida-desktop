@@ -147,7 +147,6 @@ type xxmiScreen struct {
 	icons         query[[]xxmi.ImporterIcon]
 	launcher      query[*xxmi.ExternalLauncher]
 	data          query[xxmi.Data]
-	cachedLibs    query[[]xxmi.CachedLibs]
 	legacy        query[[]xxmi.LegacyRuntimeInfo]
 	releases      map[string]*query[[]xxmi.ReleaseInfo]
 	configs       map[string]*query[xxmi.ImporterConfig]
@@ -240,7 +239,6 @@ func (x *xxmiScreen) refresh() {
 	x.icons.invalidate()
 	x.launcher.invalidate()
 	x.data.invalidate()
-	x.cachedLibs.invalidate()
 	x.legacy.invalidate()
 	invalidateAll(x.releases)
 	invalidateAll(x.configs)
@@ -668,10 +666,20 @@ func (s *Shell) xxmiUpdates() []xxmi.UpdateStatus {
 func installableUpdates(updates []xxmi.UpdateStatus) []xxmi.UpdateStatus {
 	var out []xxmi.UpdateStatus
 	for _, entry := range updates {
-		if entry.Available && !entry.Pinned && !slices.ContainsFunc(out, func(u xxmi.UpdateStatus) bool {
+		if !entry.Available || entry.Pinned {
+			continue
+		}
+		index := slices.IndexFunc(out, func(u xxmi.UpdateStatus) bool {
 			return u.Package == entry.Package
-		}) {
+		})
+		if index < 0 {
 			out = append(out, entry)
+			continue
+		}
+		if entry.LibsProvider != "" && entry.DeployedVersion != "" &&
+			(out[index].DeployedVersion == "" || entry.DeployedAt.After(out[index].DeployedAt) ||
+				entry.DeployedAt.Equal(out[index].DeployedAt) && entry.Importer < out[index].Importer) {
+			out[index] = entry
 		}
 	}
 	return out
@@ -1174,7 +1182,7 @@ func (s *Shell) xxmiUpdateDialog(cx *fairy.Cx, importer string, updates []xxmi.U
 		list.Child(item)
 	}
 	description := T("page.setting.xxmi.builtin.updateDialogDescription")
-	if slices.ContainsFunc(updates, func(u xxmi.UpdateStatus) bool { return u.Downgrade }) {
+	if slices.ContainsFunc(updates, xxmi.UpdateStatus.DisplayDowngrade) {
 		description = T("page.setting.xxmi.builtin.updateDialogDowngradeDescription")
 	}
 	kit.ShowDialog(cx, kit.DialogProps{
@@ -1203,17 +1211,32 @@ func xxmiDialogButtons(actions ...*fairy.El) *fairy.El {
 }
 
 func updateLine(entry xxmi.UpdateStatus) string {
+	const prefix = "page.setting.xxmi.builtin."
 	installed := entry.Installed
 	if installed == "" {
-		installed = T("page.setting.xxmi.builtin.notInstalled")
+		installed = T(prefix + "notInstalled")
 	}
 	name, source := xxmi.SplitImporterPackageID(entry.Package)
 	if source != "" {
-		name += " (" + T("page.setting.xxmi.builtin.packageSources."+source) + ")"
+		name += " (" + T(prefix+"packageSources."+source) + ")"
 	}
-	line := name + ": " + installed + " → " + entry.LatestVersion
-	if entry.Downgrade {
-		line += " (" + T("page.setting.xxmi.builtin.downgrade") + ")"
+	if entry.LibsProvider != "" {
+		name = T(prefix+"libs") + " (" + T(prefix+"libsProviders."+entry.LibsProvider) + ")"
+		installed = entry.DeployedVersion
+		if entry.UpdatesPin && entry.Installed != entry.DeployedVersion {
+			if entry.DeployedVersion != "" {
+				name += " · " + T(prefix+"updateDeployedVersion", "version", entry.DeployedVersion)
+			}
+			installed = T(prefix+"updatePinnedVersion", "version", entry.Installed)
+		}
+	}
+	line := name + ": "
+	if installed != "" && installed != entry.LatestVersion {
+		line += installed + " → "
+	}
+	line += entry.LatestVersion
+	if entry.DisplayDowngrade() {
+		line += " (" + T(prefix+"downgrade") + ")"
 	}
 	return line
 }

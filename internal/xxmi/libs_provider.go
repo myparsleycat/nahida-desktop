@@ -577,7 +577,11 @@ type libsRelease struct {
 }
 
 func (r libsRelease) id() string {
-	return cmp.Or(r.spec.overlayPackage, "xxmi-libs") + "@" + r.version
+	return r.spec.packageID() + "@" + r.version
+}
+
+func (spec libsProviderSpec) packageID() string {
+	return cmp.Or(spec.overlayPackage, "xxmi-libs")
 }
 
 // selectedLibsReleases returns the libraries releases the next launches that follow the importer's libraries
@@ -1400,7 +1404,7 @@ func (x *XXMI) resolveProviderDLLVersion(
 		}
 		return version, nil
 	}
-	deployed := x.providerDLLBaseVersion(importerFolder, spec)
+	deployed := x.providerDLLBaseVersion(deployedProviderVersion(importerFolder, spec), spec)
 	cacheVerified := func(version string) bool { return x.verifiedProviderDLL(ctx, spec, version) }
 	pkg, err := client.XXMIPackages.Get(ctx, spec.overlayPackage)
 	if err != nil {
@@ -2283,8 +2287,12 @@ func deployedProviderVersion(folder string, spec libsProviderSpec) string {
 	if !ok {
 		return ""
 	}
-	version, _ := strings.CutPrefix(manifest.Provider, spec.overlayPackage+"@")
-	if version == manifest.Provider {
+	return manifest.providerVersion(spec)
+}
+
+func (m runtimeManifest) providerVersion(spec libsProviderSpec) string {
+	provider, version, err := parseProviderSource(m.Provider)
+	if err != nil || provider.id != spec.id {
 		return ""
 	}
 	return version
@@ -2293,8 +2301,8 @@ func deployedProviderVersion(folder string, spec libsProviderSpec) string {
 // providerDLLBaseVersion returns the provider release an importer already has: the deployed one, or for an
 // importer that has not deployed this provider yet the newest cached one. A skipped or not yet downloaded
 // update is then held back for a first deployment as well. A release that is no longer supported counts as none.
-func (x *XXMI) providerDLLBaseVersion(folder string, spec libsProviderSpec) string {
-	if deployed := deployedProviderVersion(folder, spec); deployed != "" && providerReleaseAttested(spec, deployed) {
+func (x *XXMI) providerDLLBaseVersion(deployed string, spec libsProviderSpec) string {
+	if deployed != "" && providerReleaseAttested(spec, deployed) {
 		return deployed
 	}
 	if cached := x.newestCachedPackageVersion(

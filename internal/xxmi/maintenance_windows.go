@@ -18,10 +18,15 @@ import (
 )
 
 func (x *XXMI) RepairRuntime(ctx context.Context, key string) ([]string, error) {
+	key = strings.ToUpper(strings.TrimSpace(key))
 	spec, ok := lookupImporterPackage(key)
 	if !ok {
 		return nil, errors.New("unknown XXMI importer")
 	}
+	if !x.acquireImporter(key) {
+		return nil, errors.New("XXMI_BUSY")
+	}
+	defer x.releaseImporter(key)
 	for _, name := range append(append([]string{}, spec.gameExeNames...), spec.processNames...) {
 		pid, err := findProcessPID(ctx, name)
 		if err != nil {

@@ -12,17 +12,15 @@ import (
 	"sort"
 	"strings"
 
-	"golang.org/x/mod/semver"
+	"nahida.live/desktop/internal/diskio"
 )
 
 type CachedLibs struct {
+	Provider   string `json:"provider"`
 	Version    string `json:"version"`
 	Referenced bool   `json:"referenced"`
 	// InUse marks the version selected for a launch; Referenced also protects older deployed versions.
 	InUse bool `json:"inUse"`
-	// InUseVersions names the releases launched from this version. A marked provider release deploys over the
-	// signed libraries it was built on, so it is listed here under its own version, as in "1.2.2-nhd.1".
-	InUseVersions []string `json:"inUseVersions"`
 }
 
 type LegacyRuntimeInfo struct {
@@ -30,166 +28,250 @@ type LegacyRuntimeInfo struct {
 	Source LegacyRuntimeSource `json:"source"`
 }
 
+type cachedLibsReferences struct {
+	releases   map[string]bool
+	unresolved map[string]bool
+}
+
+func (r cachedLibsReferences) add(release libsRelease, inUse bool) {
+	if release.version != "" {
+		id := strings.ToLower(release.id())
+		r.releases[id] = inUse || r.releases[id]
+	}
+}
+
 func (x *XXMI) ListCachedLibs(ctx context.Context) ([]CachedLibs, error) {
-	parent, referenced, err := x.libsCacheReferences(ctx)
+	root, err := x.cacheRoot()
 	if err != nil {
 		return nil, err
+	}
+	return x.listCachedLibs(ctx, root)
+}
+
+func (x *XXMI) listCachedLibs(ctx context.Context, root string) ([]CachedLibs, error) {
+	result := []CachedLibs{}
+	var listingErr error
+	for _, provider := range libsProviders {
+		cached, err := listProviderCachedLibs(root, provider)
+		result = append(result, cached...)
+		listingErr = errors.Join(listingErr, err)
+	}
+	if len(result) == 0 {
+		return result, listingErr
+	}
+
+	referenced, err := x.libsCacheReferences(ctx)
+	if err != nil {
+		for i := range result {
+			result[i].Referenced = true
+		}
+		return result, errors.Join(listingErr, err)
+	}
+	for i := range result {
+		entry := &result[i]
+		spec, _ := lookupLibsProvider(entry.Provider)
+		release := libsRelease{spec: spec, version: entry.Version}
+		inUse, known := referenced.releases[strings.ToLower(release.id())]
+		entry.InUse = inUse
+		entry.Referenced = known || referenced.unresolved[spec.id]
+	}
+	return result, listingErr
+}
+
+func listProviderCachedLibs(root string, provider libsProviderSpec) ([]CachedLibs, error) {
+	parent := filepath.Join(root, "packages", provider.packageID())
+	info, err := os.Lstat(parent)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if !info.IsDir() || isInstallReparsePoint(info) {
+		return nil, fmt.Errorf("invalid XXMI libraries cache directory %q", parent)
 	}
 	entries, err := os.ReadDir(parent)
 	if errors.Is(err, os.ErrNotExist) {
-		return []CachedLibs{}, nil
+		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	result := make([]CachedLibs, 0, len(entries))
+	cached := make([]CachedLibs, 0, len(entries))
 	for _, entry := range entries {
-		if entry.IsDir() && !strings.Contains(entry.Name(), ".tmp-") {
-			result = append(result, CachedLibs{
-				Version:       entry.Name(),
-				Referenced:    referenced[entry.Name()].Referenced,
-				InUse:         referenced[entry.Name()].InUse,
-				InUseVersions: referenced[entry.Name()].InUseVersions,
-			})
+		if !entry.IsDir() || strings.Contains(entry.Name(), ".tmp-") {
+			continue
+		}
+		info, err := entry.Info()
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		if !isInstallReparsePoint(info) {
+			cached = append(cached, CachedLibs{Provider: provider.id, Version: entry.Name()})
 		}
 	}
-	sort.Slice(result, func(i, j int) bool {
-		order := semver.Compare("v"+result[i].Version, "v"+result[j].Version)
-		if order != 0 {
-			return order > 0
+	slices.SortFunc(cached, func(a, b CachedLibs) int {
+		if order, ok := compareReleaseVersions(b.Version, a.Version); ok && order != 0 {
+			return order
 		}
-		return result[i].Version > result[j].Version
+		_, _, validA := releaseSemver(a.Version)
+		_, _, validB := releaseSemver(b.Version)
+		if validA != validB {
+			if validA {
+				return -1
+			}
+			return 1
+		}
+		return cmp.Compare(b.Version, a.Version)
 	})
-	return result, nil
+	return cached, nil
 }
 
 func (x *XXMI) PruneLibsCache(ctx context.Context) ([]string, error) {
 	x.updateMu.Lock()
 	defer x.updateMu.Unlock()
+	x.customDLLMu.Lock()
+	defer x.customDLLMu.Unlock()
 	x.packageMu.Lock()
 	defer x.packageMu.Unlock()
 
-	parent, referenced, err := x.libsCacheReferences(ctx)
+	acquired := make([]string, 0, len(importerPackages))
+	defer func() {
+		for _, key := range acquired {
+			x.releaseImporter(key)
+		}
+	}()
+	for key := range importerPackages {
+		if !x.acquireImporter(key) {
+			return nil, errors.New("XXMI_BUSY")
+		}
+		acquired = append(acquired, key)
+	}
+
+	cacheRoot, err := x.cacheRoot()
 	if err != nil {
 		return nil, err
 	}
-	entries, err := os.ReadDir(parent)
-	if errors.Is(err, os.ErrNotExist) {
-		return []string{}, nil
-	}
+	entries, err := x.listCachedLibs(ctx, cacheRoot)
 	if err != nil {
 		return nil, err
 	}
 	removed := []string{}
+	if len(entries) == 0 {
+		return removed, nil
+	}
+	root, err := openInstallRoot(cacheRoot)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = root.root.Close() }()
 	for _, entry := range entries {
+		if entry.Referenced {
+			continue
+		}
 		if err := ctx.Err(); err != nil {
 			return removed, err
 		}
-		if !entry.IsDir() || referenced[entry.Name()].Referenced || strings.Contains(entry.Name(), ".tmp-") {
-			continue
-		}
-		target := filepath.Join(parent, entry.Name())
-		relative, err := filepath.Rel(parent, target)
-		if err != nil || relative != entry.Name() || filepath.IsAbs(relative) {
-			return removed, fmt.Errorf("invalid cache entry %q", entry.Name())
-		}
-		info, err := os.Lstat(target)
+		spec, _ := lookupLibsProvider(entry.Provider)
+		relative := filepath.Join("packages", spec.packageID(), entry.Version)
+		release, err := diskio.AcquireDir(ctx, filepath.Join(cacheRoot, relative))
 		if err != nil {
 			return removed, err
 		}
-		if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
-			return removed, fmt.Errorf("invalid cache directory %q", target)
-		}
-		if err := os.RemoveAll(target); err != nil {
+		err = root.removeAll(relative)
+		release()
+		if err != nil {
 			return removed, err
 		}
-		removed = append(removed, entry.Name())
+		removed = append(removed, entry.Version)
 	}
 	return removed, nil
 }
 
-func (x *XXMI) libsCacheReferences(ctx context.Context) (string, map[string]CachedLibs, error) {
-	cacheRoot, err := x.cacheRoot()
+func (x *XXMI) libsCacheReferences(ctx context.Context) (cachedLibsReferences, error) {
+	referenced := cachedLibsReferences{releases: map[string]bool{}, unresolved: map[string]bool{}}
+	client, err := x.settingsClient()
 	if err != nil {
-		return "", nil, err
-	}
-	x.mu.RLock()
-	client := x.client
-	x.mu.RUnlock()
-	if client == nil {
-		return "", nil, errors.New("XXMI settings store is not configured")
+		return referenced, err
 	}
 	rows, err := client.XXMIImporters.List(ctx)
 	if err != nil {
-		return "", nil, err
+		return referenced, err
 	}
-	pkg, err := client.XXMIPackages.Get(ctx, "xxmi-libs")
-	if err != nil {
-		return "", nil, err
-	}
-	latest, skipped, downgrade := packageVersions(pkg)
-	referenced := map[string]CachedLibs{}
+	signed, _ := lookupLibsProvider(signedLibsProvider)
+	// The shared selection can be cached before any importer is configured.
+	configs := []ImporterConfig{{Enabled: true, Mode: RuntimeXXMI, XXMIVersion: VersionPin{Follow: followShared}}}
 	for _, row := range rows {
-		var cfg ImporterConfig
-		if err := json.Unmarshal([]byte(row.Config), &cfg); err != nil {
-			return "", nil, err
-		}
-		pin, _, err := x.libsPin(ctx, cfg)
+		cfg, err := x.GetImporterConfig(ctx, row.Key)
 		if err != nil {
-			return "", nil, err
+			return referenced, err
 		}
-		deployedVersion := ""
-		data, err := os.ReadFile(filepath.Join(cfg.ImporterFolder, runtimeManifestName))
-		if err == nil {
-			var deployed runtimeManifest
-			if json.Unmarshal(data, &deployed) == nil && strings.HasPrefix(deployed.Source, "xxmi-libs@") {
-				deployedVersion = strings.TrimPrefix(deployed.Source, "xxmi-libs@")
-				reference := referenced[deployedVersion]
-				reference.Referenced = true
-				referenced[deployedVersion] = reference
+		configs = append(configs, cfg)
+	}
+
+	for _, cfg := range configs {
+		if err := ctx.Err(); err != nil {
+			return referenced, err
+		}
+		if cfg.ImporterFolder != "" {
+			data, err := os.ReadFile(filepath.Join(cfg.ImporterFolder, runtimeManifestName))
+			switch {
+			case err == nil:
+				var manifest runtimeManifest
+				if json.Unmarshal(data, &manifest) != nil {
+					for _, spec := range libsProviders {
+						referenced.unresolved[spec.id] = true
+					}
+				} else {
+					referenced.add(libsRelease{spec: signed, version: manifest.signedLibsVersion()}, false)
+					for _, source := range []string{manifest.Source, manifest.Provider} {
+						if spec, version, err := parseProviderSource(source); err == nil {
+							referenced.add(libsRelease{spec: spec, version: version}, false)
+						}
+					}
+				}
+			case !errors.Is(err, os.ErrNotExist):
+				return referenced, err
 			}
-		} else if !errors.Is(err, os.ErrNotExist) {
-			return "", nil, err
 		}
 
-		// A provider d3d11.dll deploys over the signed libraries its release was built on, whichever
-		// signed release is the latest. A self-contained provider release takes nothing from them.
-		provider, err := x.deployedLibsProvider(ctx, cfg)
+		pin, _, err := x.libsPin(ctx, cfg)
 		if err != nil {
-			return "", nil, err
+			return referenced, err
 		}
-		selected, release := "", ""
-		if provider.overlayPackage != "" {
-			version, err := x.resolveProviderDLLVersion(ctx, provider, pin, cfg.ImporterFolder)
-			if err == nil && provider.selfContained(version) {
-				continue
+		var pinProvider libsProviderSpec
+		if pin != "" {
+			pinProvider, err = x.pinProvider(ctx, cfg)
+			if err != nil {
+				return referenced, err
 			}
-			if err == nil {
-				if signed, err := x.signedLibsOf(ctx, provider, version, cfg.ImporterFolder); err == nil {
-					selected, release = signed, version
-				}
-			}
+			referenced.add(libsRelease{spec: pinProvider, version: pin}, false)
 		}
-		if selected == "" && pin != "" {
-			if spec, err := x.pinProvider(ctx, cfg); err == nil {
-				selected, _ = x.signedLibsOf(ctx, spec, pin, cfg.ImporterFolder)
-			}
+
+		releases, err := x.libsReleases(ctx, cfg)
+		for _, release := range releases {
+			referenced.add(release, cfg.Enabled)
 		}
-		if selected == "" && cfg.Mode == RuntimeXXMI {
-			selected = cachedLibsVersion(latest, skipped, downgrade, deployedVersion, x.verifiedCachedLibsVersion)
-		} else if selected == "" && legacyUsesXXMIInjector(cfg) {
-			selected = x.cachedReleaseVersion(ctx, "xxmi-libs", x.verifiedCachedLibsVersion)
-		}
-		if selected != "" {
-			reference := referenced[selected]
-			reference.Version, reference.Referenced, reference.InUse = selected, true, true
-			if release = cmp.Or(release, selected); !slices.Contains(reference.InUseVersions, release) {
-				reference.InUseVersions = append(reference.InUseVersions, release)
+		if err != nil {
+			provider, providerErr := x.deployedLibsProvider(ctx, cfg)
+			if providerErr != nil {
+				return referenced, providerErr
 			}
-			referenced[selected] = reference
+			referenced.unresolved[provider.id] = true
+		}
+		// A pin can still name a signed dependency when the fork release or the legacy injector is unavailable.
+		if pin != "" && len(releases) == 0 && !pinProvider.selfContained(pin) {
+			version, err := x.signedLibsOf(ctx, pinProvider, pin, cfg.ImporterFolder)
+			if err != nil {
+				referenced.unresolved[signed.id] = true
+			}
+			referenced.add(libsRelease{spec: signed, version: version}, false)
 		}
 	}
-	return filepath.Join(cacheRoot, "packages", "xxmi-libs"), referenced, nil
+	return referenced, ctx.Err()
 }
 
 func (x *XXMI) GetLegacyRuntimes(ctx context.Context) ([]LegacyRuntimeInfo, error) {

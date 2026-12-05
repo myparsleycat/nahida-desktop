@@ -29,11 +29,24 @@ type UpdateStatus struct {
 	SkippedVersion string `json:"skippedVersion"`
 	Pinned         bool   `json:"pinned"`
 	Available      bool   `json:"available"`
+	LibsProvider   string `json:"libsProvider,omitempty"`
+	UpdatesPin     bool   `json:"updatesPin,omitempty"`
+	// DeployedVersion describes the recorded runtime independently of the cache used to decide update availability.
+	DeployedVersion string    `json:"deployedVersion,omitempty"`
+	DeployedAt      time.Time `json:"deployedAt,omitzero"`
 	// Downgrade marks an available release older than the installed one, as after a release is withdrawn.
 	Downgrade bool `json:"downgrade"`
 	// Shared marks the XXMI libraries of an importer that follows the shared version, whose update belongs to
 	// the runtime as a whole rather than to that importer.
 	Shared bool `json:"shared"`
+}
+
+func (s UpdateStatus) DisplayDowngrade() bool {
+	if s.LibsProvider == "" || s.UpdatesPin || s.DeployedVersion == "" {
+		return s.Downgrade
+	}
+	order, ok := compareReleaseVersions(s.LatestVersion, s.DeployedVersion)
+	return ok && order < 0
 }
 
 // UpdateProgress is the xxmi:update-progress payload. An install of one or more updates reports "start" with the
@@ -179,12 +192,20 @@ func (x *XXMI) CheckUpdates(ctx context.Context, force bool) ([]UpdateStatus, er
 		if err != nil {
 			return nil, err
 		}
-		if followsSignedLibs(cfg, providers[row.Key]) {
+		provider := providers[row.Key]
+		var manifest runtimeManifest
+		if cfg.Mode == RuntimeXXMI {
+			manifest, _ = readXXMIRuntimeManifest(cfg.ImporterFolder)
+		}
+		deployedAt, _ := time.Parse(time.RFC3339, manifest.DeployedAt)
+		if followsSignedLibs(cfg, provider) {
 			libs := updateStatus(row.Key, "xxmi-libs", states["xxmi-libs"])
+			libs.LibsProvider = signedLibsProvider
+			libs.DeployedVersion, libs.DeployedAt = manifest.signedLibsVersion(), deployedAt
 			libs.Pinned = pin != "" && !notify
 			libs.Shared = cfg.XXMIVersion.Follow == followShared
 			if cfg.Mode == RuntimeXXMI {
-				libs.Installed, _ = deployedLibsVersion(cfg.ImporterFolder)
+				libs.Installed = libs.DeployedVersion
 				if pin == "" {
 					_, _, downgrade := packageVersions(states["xxmi-libs"])
 					libs.Installed = cachedLibsVersion(
@@ -210,6 +231,7 @@ func (x *XXMI) CheckUpdates(ctx context.Context, force bool) ([]UpdateStatus, er
 				if spec, err := x.pinProvider(ctx, cfg); err == nil {
 					if signed, err := x.signedLibsOf(ctx, spec, pin, cfg.ImporterFolder); err == nil {
 						libs.Installed = signed
+						libs.UpdatesPin = signed != ""
 					}
 				}
 			}
@@ -218,8 +240,10 @@ func (x *XXMI) CheckUpdates(ctx context.Context, force bool) ([]UpdateStatus, er
 		}
 
 		// A provider d3d11.dll is tracked beside the signed libraries it is deployed over.
-		if provider := providers[row.Key]; provider.overlayPackage != "" {
+		if provider.overlayPackage != "" {
 			dll := updateStatus(row.Key, provider.overlayPackage, states[provider.overlayPackage])
+			dll.LibsProvider = provider.id
+			dll.DeployedVersion, dll.DeployedAt = manifest.providerVersion(provider), deployedAt
 			dll.Pinned = pin != "" && !notify
 			dll.Shared = cfg.LibsProvider == ""
 			if pin == "" {
@@ -228,11 +252,12 @@ func (x *XXMI) CheckUpdates(ctx context.Context, force bool) ([]UpdateStatus, er
 					dll.LatestVersion,
 					dll.SkippedVersion,
 					downgrade,
-					x.providerDLLBaseVersion(cfg.ImporterFolder, provider),
+					x.providerDLLBaseVersion(dll.DeployedVersion, provider),
 					func(version string) bool { return x.verifiedProviderDLL(ctx, provider, version) },
 				)
 			} else if version, err := x.resolveProviderDLLVersion(ctx, provider, pin, cfg.ImporterFolder); err == nil {
 				dll.Installed = version
+				dll.UpdatesPin = notify
 			}
 			dll.Available, dll.Downgrade = updateDirection(dll.LatestVersion, dll.Installed, dll.SkippedVersion)
 			statuses = append(statuses, dll)

@@ -529,6 +529,9 @@ func TestProviderInstallRefetchesReleaseListedBeforeItsAssets(t *testing.T) {
 					`{"attestations":[{"bundle":%s}]}`,
 					providerTestAttestation(image, "v0.2.0", nil),
 				)
+			} else if request.URL.Host == "api.github.com" &&
+				strings.HasPrefix(request.URL.Path, "/repos/SpectrumQT/XXMI-Libs-Package/") {
+				body = []byte(`[]`)
 			} else if request.URL.Host == "api.github.com" {
 				release := map[string]any{"tag_name": "v0.2.0", "assets": []map[string]any{}}
 				if uploaded {
@@ -1208,6 +1211,99 @@ func TestCheckUpdatesTracksProviderDLL(t *testing.T) {
 	}
 }
 
+func TestCheckUpdatesKeepsDeployedLibraryVersionAfterDownload(t *testing.T) {
+	ctx := t.Context()
+	latest := testCustomDLLImage("2.0.2")
+	service, _, _ := newProviderTestService(t, []providerTestRelease{
+		{
+			tag: "v2.0.2", data: latest, digest: providerTestDigest(latest),
+			companions: map[string][]byte{providerLoaderName: latest, providerCompilerName: latest},
+		},
+		{tag: "v1.4.5", signed: true},
+	})
+	deployed := time.Date(2026, 12, 6, 0, 0, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		key, provider, source, dll string
+	}{
+		{"WWMI", defaultLibsProvider, providerTestPackage + "@2.0.1", providerTestPackage + "@2.0.1"},
+		{"GIMI", signedLibsProvider, "xxmi-libs@1.4.4", ""},
+	} {
+		cfg, err := DefaultImporterConfig(tc.key, t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		cfg.Enabled, cfg.LibsProvider = true, tc.provider
+		if err := service.SaveImporterConfig(ctx, tc.key, cfg); err != nil {
+			t.Fatal(err)
+		}
+		manifest, err := json.Marshal(runtimeManifest{
+			Mode: RuntimeXXMI, Source: tc.source, Provider: tc.dll, DeployedAt: deployed.Format(time.RFC3339),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeTestFile(t, filepath.Join(cfg.ImporterFolder, runtimeManifestName), manifest)
+	}
+	statuses, err := service.CheckUpdates(ctx, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for pkg, version := range map[string]string{providerTestPackage: "2.0.1", "xxmi-libs": "1.4.4"} {
+		index := slices.IndexFunc(statuses, func(status UpdateStatus) bool { return status.Package == pkg })
+		if index < 0 || statuses[index].DeployedVersion != version || !statuses[index].DeployedAt.Equal(deployed) ||
+			!statuses[index].Available {
+			t.Fatalf("update for %s from %s missing in %+v", pkg, version, statuses)
+		}
+	}
+	if installed, err := service.InstallUpdates(
+		ctx,
+		"WWMI",
+		[]string{providerTestPackage},
+	); err != nil ||
+		!slices.Equal(installed, []string{providerTestPackage}) {
+		t.Fatalf("installed = %v, err = %v", installed, err)
+	}
+	statuses, err = service.CheckUpdates(ctx, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	index := slices.IndexFunc(statuses, func(status UpdateStatus) bool { return status.Package == providerTestPackage })
+	if index < 0 || statuses[index].DeployedVersion != "2.0.1" || statuses[index].Installed != "2.0.2" ||
+		statuses[index].Available {
+		t.Fatalf("shared download should clear the update without changing the deployed version: %+v", statuses)
+	}
+}
+
+func TestCheckUpdatesReportsPinSeparatelyWhenItsReleaseIsWithdrawn(t *testing.T) {
+	ctx := t.Context()
+	service, _, _ := newProviderTestService(t, []providerTestRelease{{tag: "v1.4.4", signed: true}})
+	cfg, err := DefaultImporterConfig("GIMI", t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Enabled, cfg.LibsProvider = true, signedLibsProvider
+	cfg.XXMIVersion = VersionPin{Pinned: "1.4.5", Notify: true}
+	if err := service.SaveImporterConfig(ctx, "GIMI", cfg); err != nil {
+		t.Fatal(err)
+	}
+	writeTestFile(t, filepath.Join(cfg.ImporterFolder, runtimeManifestName), []byte(`{
+		"mode":"xxmi","source":"xxmi-libs@1.4.3"
+	}`))
+	statuses, err := service.CheckUpdates(ctx, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	index := slices.IndexFunc(statuses, func(status UpdateStatus) bool { return status.Package == "xxmi-libs" })
+	if index < 0 {
+		t.Fatalf("signed library status is missing: %+v", statuses)
+	}
+	status := statuses[index]
+	if !status.Available || !status.UpdatesPin || !status.DisplayDowngrade() ||
+		status.DeployedVersion != "1.4.3" || status.Installed != "1.4.5" || status.LatestVersion != "1.4.4" {
+		t.Fatalf("signed library status = %+v", status)
+	}
+}
+
 func TestProviderReleaseRequiresProvenanceFromAttestedRelease(t *testing.T) {
 	ctx := context.Background()
 	images := map[string][]byte{}
@@ -1554,10 +1650,15 @@ func TestPruneLibsCacheKeepsProviderSignedLibraries(t *testing.T) {
 		}
 	}
 
-	_, referenced, err := service.libsCacheReferences(ctx)
-	if err != nil || !referenced["1.3.5"].InUse || !referenced["1.2.0"].Referenced ||
-		!slices.Equal(referenced["1.3.5"].InUseVersions, []string{forkLatest}) {
-		t.Fatalf("references = %+v, err = %v", referenced, err)
+	entries, err := service.ListCachedLibs(ctx)
+	want := []CachedLibs{
+		{Provider: signedLibsProvider, Version: "1.3.5", Referenced: true, InUse: true},
+		{Provider: signedLibsProvider, Version: "1.2.0", Referenced: true},
+		{Provider: signedLibsProvider, Version: "1.1.7"},
+		{Provider: defaultLibsProvider, Version: forkLatest, Referenced: true, InUse: true},
+	}
+	if err != nil || !slices.Equal(entries, want) {
+		t.Fatalf("cached libraries = %+v, err = %v, want %+v", entries, err, want)
 	}
 	removed, err := service.PruneLibsCache(ctx)
 	if err != nil || !slices.Equal(removed, []string{"1.1.7"}) {

@@ -2,9 +2,6 @@ package xxmi
 
 import (
 	"context"
-	"encoding/json"
-	"os"
-	"path/filepath"
 	"strings"
 )
 
@@ -32,14 +29,18 @@ func (x *XXMI) DeployedLibsVersion(ctx context.Context, importer string) (string
 }
 
 func deployedLibsVersion(folder string) (string, bool) {
-	data, err := os.ReadFile(filepath.Join(folder, runtimeManifestName))
-	if err != nil {
+	manifest, ok := readXXMIRuntimeManifest(folder)
+	if !ok {
 		return "", false
 	}
-	var manifest runtimeManifest
-	if json.Unmarshal(data, &manifest) != nil || manifest.Mode != RuntimeXXMI {
-		return "", false
+	version := manifest.signedLibsVersion()
+	return version, version != ""
+}
+
+func (m runtimeManifest) signedLibsVersion() string {
+	version, ok := strings.CutPrefix(m.Source, "xxmi-libs@")
+	if !ok {
+		return ""
 	}
-	version, ok := strings.CutPrefix(manifest.Source, "xxmi-libs@")
-	return version, ok && version != ""
+	return version
 }

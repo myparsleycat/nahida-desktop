@@ -492,22 +492,25 @@ func (s *Shell) builtinPackages() []*fairy.El {
 		rows = append(rows, xxmiAlert(lucide.TriangleAlert, true, T(prefix+"cacheIssue"), issue))
 	}
 
-	var libs []packageVersion
+	libs := make(map[string][]packageVersion, len(ov.LibsProviders))
 	prunable := false
 	for _, entry := range ov.LibsCache {
 		label := entry.Version
 		if entry.InUse {
-			names := strings.Join(entry.InUseVersions, ", ")
-			if names == "" {
-				names = entry.Version
-			}
-			label = names + " · " + T(prefix+"inUse")
+			label += " · " + T(prefix+"nextLaunch")
 		}
-		libs = append(libs, packageVersion{label: label, active: entry.InUse})
+		libs[entry.Provider] = append(libs[entry.Provider], packageVersion{label: label, active: entry.InUse})
 		prunable = prunable || !entry.Referenced
 	}
+	providers := fairy.Col().Gap(12)
+	for _, provider := range ov.LibsProviders {
+		providers.Child(fairy.Col(
+			fairy.Text(T(prefix+"libsProviders."+provider)).FontSize(12).LineHeight(16).Medium(),
+			packageVersions(libs[provider]),
+		).Gap(4))
+	}
 	var removed []string
-	rows = append(rows, packageRow(T(prefix+"libs"), libs, kit.Button(T(prefix+"prune"), func() {
+	rows = append(rows, packageSection(T(prefix+"libs"), providers, kit.Button(T(prefix+"prune"), func() {
 		s.xxmiAction("prune-libs", func(ctx context.Context) error {
 			var err error
 			removed, err = s.deps.XXMI.PruneLibsCache(ctx)
@@ -515,8 +518,15 @@ func (s *Shell) builtinPackages() []*fairy.El {
 		}, func() {
 			x.refresh()
 			s.toasts.Show(kit.ToastSuccess, T(prefix+"pruned", "count", len(removed)), "")
-		}, nil)
-	}, kit.Ghost, kit.Small, kit.Icon(lucide.Trash), kit.Disabled(!prunable || x.installingUpdates()), kit.Loading(x.busy["prune-libs"]))))
+		}, func(err error) string {
+			x.refresh()
+			if err.Error() == "XXMI_BUSY" {
+				return T("page.setting.xxmi.fn.installImporterPackage.errors.XXMI_BUSY")
+			}
+			return ""
+		})
+	}, kit.Ghost, kit.Small, kit.Icon(lucide.Trash),
+		kit.Disabled(!prunable || ov.LibsCacheIncomplete || x.installingUpdates()), kit.Loading(x.busy["prune-libs"]))))
 
 	var legacy []packageVersion
 	for _, entry := range ov.LegacyRuntimes {
@@ -572,6 +582,10 @@ type packageVersion struct {
 }
 
 func packageRow(title string, versions []packageVersion, actions ...*fairy.El) *fairy.El {
+	return packageSection(title, packageVersions(versions), actions...)
+}
+
+func packageVersions(versions []packageVersion) *fairy.El {
 	t := kit.T()
 	list := fairy.Row().Wrap().Gap(16).RowGap(4)
 	for _, version := range versions {
@@ -589,11 +603,15 @@ func packageRow(title string, versions []packageVersion, actions ...*fairy.El) *
 				Color(t.MutedForeground),
 		)
 	}
+	return list
+}
+
+func packageSection(title string, body *fairy.El, actions ...*fairy.El) *fairy.El {
 	return fairy.Col(
 		fairy.Row(fairy.Text(title).FontSize(14).LineHeight(20).Medium().Grow(1).MinW(0),
 			fairy.Row(actions...).Gap(8).RowGap(8).Wrap().Justify(fairy.JustifyEnd)).Gap(12).
 			Align(fairy.Center),
-		list,
+		body,
 	).Gap(8).PadXY(0, 12)
 }
 

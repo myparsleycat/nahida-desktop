@@ -90,13 +90,14 @@ type Overview struct {
 	// SharedLibsProvider is the XXMI libraries provider of importers that do not choose their own.
 	SharedLibsProvider string `json:"sharedLibsProvider"`
 	// LibsProviders lists the selectable provider IDs, the signed one first.
-	LibsProviders  []string            `json:"libsProviders"`
-	CustomDLLs     []CustomDLL         `json:"customDlls"`
-	Importers      []EnabledImporter   `json:"importers"`
-	LibsCache      []CachedLibs        `json:"libsCache"`
-	LegacyRuntimes []LegacyRuntimeInfo `json:"legacyRuntimes"`
-	FPSVersions    []string            `json:"fpsVersions"`
-	CacheIssues    []string            `json:"cacheIssues,omitempty"`
+	LibsProviders       []string            `json:"libsProviders"`
+	CustomDLLs          []CustomDLL         `json:"customDlls"`
+	Importers           []EnabledImporter   `json:"importers"`
+	LibsCache           []CachedLibs        `json:"libsCache"`
+	LibsCacheIncomplete bool                `json:"libsCacheIncomplete,omitempty"`
+	LegacyRuntimes      []LegacyRuntimeInfo `json:"legacyRuntimes"`
+	FPSVersions         []string            `json:"fpsVersions"`
+	CacheIssues         []string            `json:"cacheIssues,omitempty"`
 }
 
 func (x *XXMI) GetOverview(ctx context.Context) (Overview, error) {
@@ -189,6 +190,7 @@ func (x *XXMI) GetOverview(ctx context.Context) (Overview, error) {
 		overview.CacheIssues = append(overview.CacheIssues, "custom DLL: "+err.Error())
 	}
 	if overview.LibsCache, err = x.ListCachedLibs(ctx); err != nil {
+		overview.LibsCacheIncomplete = true
 		overview.CacheIssues = append(overview.CacheIssues, "XXMI libraries: "+err.Error())
 	}
 	if overview.LegacyRuntimes, err = x.GetLegacyRuntimes(ctx); err != nil {

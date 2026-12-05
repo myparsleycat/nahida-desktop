@@ -76,6 +76,11 @@ func keepsUndeployedFiles(cfg ImporterConfig, previous runtimeManifest, custom *
 }
 
 func (x *XXMI) DeployRuntime(ctx context.Context, key string) ([]string, error) {
+	key = strings.ToUpper(strings.TrimSpace(key))
+	if !x.acquireImporter(key) {
+		return nil, errors.New("XXMI_BUSY")
+	}
+	defer x.releaseImporter(key)
 	cfg, err := x.GetImporterConfig(ctx, key)
 	if err != nil {
 		return nil, err

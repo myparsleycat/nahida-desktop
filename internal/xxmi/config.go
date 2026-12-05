@@ -385,6 +385,48 @@ func (x *XXMI) SaveImporterConfig(ctx context.Context, key string, cfg ImporterC
 	return x.saveImporterConfigIf(ctx, key, cfg, nil)
 }
 
+// SaveImporterConfigWithLibraries keeps the downloaded releases protected until the selection is saved.
+func (x *XXMI) SaveImporterConfigWithLibraries(ctx context.Context, key string, cfg ImporterConfig) error {
+	x.updateMu.Lock()
+	defer x.updateMu.Unlock()
+
+	previous, err := x.GetImporterConfig(ctx, key)
+	if err != nil {
+		return err
+	}
+	previousProvider, err := x.libsProvider(ctx, previous)
+	if err != nil {
+		return err
+	}
+	provider, err := x.libsProvider(ctx, cfg)
+	if err != nil {
+		return err
+	}
+	pinChanged := cfg.XXMIVersion.Pinned != "" && cfg.XXMIVersion.Pinned != previous.XXMIVersion.Pinned
+	var downloadErr error
+	if pinChanged {
+		downloadErr = x.EnsurePinnedLibs(ctx, cfg)
+	}
+	if provider.overlayPackage != "" && (pinChanged || provider.id != previousProvider.id) &&
+		!infra.IsCancellationError(downloadErr) {
+		pin, _, err := x.libsPin(ctx, cfg)
+		if err != nil {
+			return err
+		}
+		downloadErr = errors.Join(downloadErr, x.EnsureLibsProvider(ctx, provider.id, pin))
+	}
+	if infra.IsCancellationError(downloadErr) {
+		return downloadErr
+	}
+	if downloadErr != nil {
+		_ = infra.ReportError(x.log, downloadErr, "XXMI.SaveImporterConfigWithLibraries", infra.Diagnostic{
+			Severity: infra.DiagnosticWarn, Operation: "save-importer", Stage: "download",
+			Fields: map[string]any{"importer": key},
+		})
+	}
+	return x.SaveImporterConfig(ctx, key, cfg)
+}
+
 // saveImporterConfigIf saves cfg only when check accepts the stored row, which is nil when none exists. check
 // runs under the same lock as every other save, so nothing can change the row between the check and the write.
 func (x *XXMI) saveImporterConfigIf(
@@ -551,6 +593,9 @@ type ImporterVersions struct {
 // SetImporterVersions caches the libraries the importer's new libraries version deploys, then saves the versions
 // it is held to. A download that fails leaves the versions saved and returns ErrLibsNotCached.
 func (x *XXMI) SetImporterVersions(ctx context.Context, key string, versions ImporterVersions) error {
+	x.updateMu.Lock()
+	defer x.updateMu.Unlock()
+
 	apply := func(cfg *ImporterConfig) {
 		if versions.XXMI != nil {
 			cfg.XXMIVersion = *versions.XXMI
