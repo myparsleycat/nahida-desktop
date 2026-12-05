@@ -154,7 +154,7 @@ func TestGetD3DXOptionsListsOptionsTheNextLaunchAdds(t *testing.T) {
 	if got := listed(); len(got) != 0 {
 		t.Fatalf("options without a provider d3dx.ini = %v", got)
 	}
-	if err := service.SetSharedLibsProvider(ctx, "myparsleycat"); err != nil {
+	if err := service.SetSharedLibsProvider(ctx, "myparsleycat"); !signedLibsUncached(err) {
 		t.Fatal(err)
 	}
 	got := listed()

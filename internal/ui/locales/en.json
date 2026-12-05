@@ -3191,6 +3191,8 @@
           "applying": "Applying",
           "sharedLibsProvider": "Shared XXMI libraries provider",
           "sharedLibsDescription": "Applies to importers that follow the shared settings.",
+          "libsNotCached": "Could not download the selected XXMI libraries.",
+          "retryDownload": "Download again",
           "libsFollowShared": "Follow shared version",
           "libsSharedCurrent": "Shared version: {{version}}",
           "libsProvider": "Provider",

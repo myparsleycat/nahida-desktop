@@ -942,17 +942,9 @@ func (x *XXMI) useExtraDLLInjector(ctx context.Context, cfg ImporterConfig, spec
 			}
 		}
 	}
-	pin, _, err := x.libsPin(ctx, cfg)
+	version, err := x.legacyInjectorVersion(ctx, cfg)
 	if err != nil {
 		return err
-	}
-	version := x.selectedLegacyInjectorVersion(ctx, cfg, pin)
-	if version == "" {
-		// Nothing is cached until a launch deploys the XXMI runtime, which this one does not.
-		version, err = x.resolveLibsVersion(ctx, cfg)
-		if err != nil {
-			return err
-		}
 	}
 	cacheRoot, err := x.cacheRoot()
 	if err != nil {
@@ -967,6 +959,20 @@ func (x *XXMI) useExtraDLLInjector(ctx context.Context, cfg ImporterConfig, spec
 	}
 	spec.LoaderDLL, err = verifiedLaunchFile(filepath.Join(cacheFolder, "3dmloader.dll"))
 	return err
+}
+
+// legacyInjectorVersion returns the signed libraries release whose injector useExtraDLLInjector takes for a launch
+// without a deployed XXMI runtime.
+func (x *XXMI) legacyInjectorVersion(ctx context.Context, cfg ImporterConfig) (string, error) {
+	pin, _, err := x.libsPin(ctx, cfg)
+	if err != nil {
+		return "", err
+	}
+	if version := x.selectedLegacyInjectorVersion(ctx, cfg, pin); version != "" {
+		return version, nil
+	}
+	// Nothing is cached until a launch deploys the XXMI runtime, which this one does not.
+	return x.resolveLibsVersion(ctx, cfg)
 }
 
 // errWWMIResourceTierUndecided stops the first direct WWMI launch until the user picks the resource

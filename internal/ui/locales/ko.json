@@ -3185,6 +3185,8 @@
           "applying": "적용 중",
           "sharedLibsProvider": "공용 XXMI 라이브러리 제공자",
           "sharedLibsDescription": "공용 설정을 따르는 임포터에 적용됩니다.",
+          "libsNotCached": "선택한 XXMI 라이브러리를 다운로드하지 못했습니다.",
+          "retryDownload": "다시 다운로드",
           "libsFollowShared": "공용 버전 따르기",
           "libsSharedCurrent": "공용 버전: {{version}}",
           "libsProvider": "제공자",

@@ -30,10 +30,11 @@ func (x *XXMI) EnsureLibsVersion(ctx context.Context, version string) error {
 }
 
 // ensureLibsVersionLocked shares the package lock with importer installation.
-func (x *XXMI) ensureLibsVersionLocked(ctx context.Context, version string) error {
+func (x *XXMI) ensureLibsVersionLocked(ctx context.Context, version string) (returnErr error) {
 	ctx = infra.WithGitHubOperation(ctx, "xxmi-install-libraries")
 	// Callers name the signed release itself; signedLibsOf maps a provider release to it.
 	version = normalizeVersion(version)
+	defer func() { x.recordLibsDownload("xxmi-libs@"+version, returnErr) }()
 	if version == "" || version == "." || version == ".." || strings.ContainsAny(version, `\/:*?"<>|`) ||
 		signedLibsVersion(version) != version {
 		return errors.New("invalid XXMI libraries version")

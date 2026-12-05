@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"slices"
 	"strconv"
 	"strings"
@@ -13,6 +14,7 @@ import (
 	"github.com/myparsleycat/fairy/kit"
 	"github.com/myparsleycat/fairy/motion"
 
+	"nahida.live/desktop/internal/infra"
 	"nahida.live/desktop/internal/platform"
 	"nahida.live/desktop/internal/xxmi"
 	"nahida.live/desktop/internal/xxmi/optimizer"
@@ -377,8 +379,13 @@ func (s *Shell) saveImporter(ic *importerContext, install *packageInstall) {
 	}
 	key, saved := ic.key, ic.saved.value
 	d3dx := p.d3dx
-	nextProvider, savedProvider := ic.deployedProvider(next), ic.deployedProvider(saved)
-	sharedVersion := ic.ov.SharedLibsVersion
+	nextProvider := ic.deployedProvider(next)
+	pin := next.XXMIVersion.Pinned
+	pinChanged := pin != "" && pin != saved.XXMIVersion.Pinned
+	providerChanged := nextProvider != "" && (pinChanged || nextProvider != ic.deployedProvider(saved))
+	if next.XXMIVersion.Follow == "shared" {
+		pin = ic.ov.SharedLibsVersion
+	}
 	p.saving = true
 	s.background(func(ctx context.Context) {
 		err := func() error {
@@ -401,20 +408,23 @@ func (s *Shell) saveImporter(ic *importerContext, install *packageInstall) {
 					Importer: key, Version: install.version, AllowUnsigned: install.allowUnsigned, Config: &next,
 				})
 			}
-			pin := next.XXMIVersion.Pinned
-			pinChanged := pin != "" && pin != saved.XXMIVersion.Pinned
+			// A launch downloads the libraries it deploys, so a download that fails does not hold back the save; the
+			// libraries section shows it. The download goes first because the save tells the mod runtimes, which
+			// resolve a release that is not cached yet to the one deployed before.
+			var errs []error
 			if pinChanged {
-				if err := s.deps.XXMI.EnsurePinnedLibs(ctx, next); err != nil {
-					return err
-				}
+				errs = append(errs, s.deps.XXMI.EnsurePinnedLibs(ctx, next))
 			}
-			if nextProvider != "" && (pinChanged || nextProvider != savedProvider) {
-				if next.XXMIVersion.Follow == "shared" {
-					pin = sharedVersion
-				}
-				if err := s.deps.XXMI.EnsureLibsProvider(ctx, nextProvider, pin); err != nil {
-					return err
-				}
+			if providerChanged {
+				errs = append(errs, s.deps.XXMI.EnsureLibsProvider(ctx, nextProvider, pin))
+			}
+			if err := errors.Join(errs...); infra.IsCancellationError(err) {
+				return err
+			} else if err != nil {
+				_ = infra.ReportError(s.deps.Log, err, "XXMI", infra.Diagnostic{
+					Severity: infra.DiagnosticWarn, Operation: "save-importer", Stage: "download",
+					Fields: map[string]any{"importer": key},
+				})
 			}
 			return s.deps.XXMI.SaveImporterConfig(ctx, key, next)
 		}()
@@ -1048,6 +1058,9 @@ func (s *Shell) importerPackageTab(ic *importerContext) []*fairy.El {
 						})
 					}, false))
 			}
+		}
+		if alert := s.libsDownloadAlert(ic.key, p.saving); alert != nil {
+			rows = append(rows, alert)
 		}
 		sections = append(sections, settingsGroup(T(prefix+"libs"), rows...))
 	}

@@ -3,6 +3,7 @@ package ui
 import (
 	"context"
 	"embed"
+	"errors"
 	"fmt"
 	"math"
 	"os"
@@ -170,6 +171,12 @@ type xxmiScreen struct {
 	// launchFailures holds, by importer, the launch stages that failed since its last launch started: "auto-update"
 	// and "mod-runtimes".
 	launchFailures map[string][]string
+	// libsFailures is, by importer or sharedLibsScope, the release the libraries selection deploys whose last
+	// download failed.
+	libsFailures map[string]*query[*xxmi.LibsDownloadFailure]
+	// sharedLibsUncached is whether the last change or download of the shared libraries selection left releases it
+	// deploys uncached.
+	sharedLibsUncached bool
 
 	manage   xxmiManage
 	external xxmiExternal
@@ -192,6 +199,9 @@ type updateRun struct {
 	downloading      bool
 }
 
+// sharedLibsScope keys the shared libraries selection in xxmiScreen.libsFailures beside the importer keys.
+const sharedLibsScope = "shared"
+
 func newXXMIScreen() xxmiScreen {
 	return xxmiScreen{
 		releases:       map[string]*query[[]xxmi.ReleaseInfo]{},
@@ -205,6 +215,7 @@ func newXXMIScreen() xxmiScreen {
 		busy:           map[string]bool{},
 		launchWarned:   map[string]bool{},
 		launchFailures: map[string][]string{},
+		libsFailures:   map[string]*query[*xxmi.LibsDownloadFailure]{},
 		external:       xxmiExternal{versions: map[string]string{}},
 		reshade:        reshadePage{pending: map[string]bool{}},
 		guard:          newLaunchGuard(),
@@ -238,6 +249,7 @@ func (x *xxmiScreen) refresh() {
 	invalidateAll(x.diagSupport)
 	invalidateAll(x.importPreview)
 	invalidateAll(x.desktopChannel)
+	invalidateAll(x.libsFailures)
 }
 
 func (s *Shell) registerXXMIEvents(on func(string, func([]any))) {
@@ -468,6 +480,8 @@ func (s *Shell) xxmiLaunchProgress(progress xxmi.LaunchProgress) {
 		x.overview.invalidate()
 		// A launch checks for updates before installing them, so the last reported status is outdated.
 		x.updates.invalidate()
+		// A launch downloads the libraries it deploys.
+		invalidateAll(x.libsFailures)
 		s.invalidateImporterFiles(importer)
 		return
 	}
@@ -518,6 +532,64 @@ func (s *Shell) xxmiFail(err error, operation string, fields map[string]any, mes
 		message = err.Error()
 	}
 	s.toasts.Show(kit.ToastError, message, "")
+}
+
+// libsDownloadAlert shows the failed download of a release the libraries selection of scope deploys, or a selection
+// that cannot be resolved, as its launch fails the same way. It returns nil when there is neither. The shared
+// selection itself is resolved without an importer folder, so failing to resolve its releases shows only after a
+// change or download of the selection left releases uncached.
+func (s *Shell) libsDownloadAlert(scope string, disabled bool) *fairy.El {
+	importer := scope
+	if scope == sharedLibsScope {
+		importer = ""
+	}
+	failure := fetch(
+		s,
+		keyed(s.xxmi.libsFailures, scope),
+		func(ctx context.Context) (*xxmi.LibsDownloadFailure, error) {
+			return s.deps.XXMI.SelectedLibsDownloadFailure(ctx, importer)
+		},
+	)
+	var detail string
+	switch {
+	case failure.err != nil:
+		if scope == sharedLibsScope && !s.xxmi.sharedLibsUncached {
+			return nil
+		}
+		detail = failure.err.Error()
+	case failure.value != nil:
+		detail = failure.value.Release + ": " + failure.value.Err.Error()
+	default:
+		return nil
+	}
+	const prefix = "page.setting.xxmi.builtin."
+	id := "libs-download:" + scope
+	return xxmiAlert(lucide.TriangleAlert, false, T(prefix+"libsNotCached"), detail,
+		kit.Button(T(prefix+"retryDownload"), func() {
+			s.applyLibsSelection(scope, id, func(ctx context.Context) error {
+				return s.deps.XXMI.DownloadSelectedLibs(ctx, importer)
+			})
+		}, kit.Ghost, kit.Small, kit.Disabled(disabled), kit.Loading(s.xxmi.busy[id])))
+}
+
+// applyLibsSelection runs apply, a change or download of the libraries selection of scope, as the action id. The
+// alert of scope shows releases that apply leaves uncached, so they do not fail the action.
+func (s *Shell) applyLibsSelection(scope, id string, apply func(context.Context) error) {
+	x := &s.xxmi
+	uncached := false
+	s.xxmiAction(id, func(ctx context.Context) error {
+		err := apply(ctx)
+		if errors.Is(err, xxmi.ErrLibsNotCached) {
+			uncached = true
+			return nil
+		}
+		return err
+	}, func() {
+		if scope == sharedLibsScope {
+			x.sharedLibsUncached = uncached
+		}
+		x.refresh()
+	}, nil)
 }
 
 // xxmiAction runs work in the background while the control named id shows as busy. A failure is reported as a

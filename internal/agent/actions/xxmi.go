@@ -3,6 +3,7 @@ package actions
 import (
 	"context"
 	"encoding/json"
+	"errors"
 
 	"nahida.live/desktop/internal/xxmi"
 )
@@ -57,7 +58,12 @@ func registerXXMIActions(registry *Registry, deps Dependencies) {
 				if input.Version == "latest" || input.Version == "shared" {
 					pin = xxmi.VersionPin{Follow: input.Version}
 				}
-				return actionOK(deps.XXMI.SetImporterVersions(ctx, input.Importer, xxmi.ImporterVersions{XXMI: &pin}))
+				err := deps.XXMI.SetImporterVersions(ctx, input.Importer, xxmi.ImporterVersions{XXMI: &pin})
+				if errors.Is(err, xxmi.ErrLibsNotCached) {
+					// The pin is saved; the launch downloads the libraries again.
+					return map[string]any{"completed": true, "librariesCached": false, "detail": err.Error()}, nil
+				}
+				return actionOK(err)
 			}),
 	)
 	registry.add(simpleAction("xxmi.set_mode", "Select XXMI or legacy 3DMigoto runtime for an importer.", "xxmi",

@@ -235,6 +235,12 @@ func useSignedSharedProvider(t *testing.T, client *db.Client) {
 	}
 }
 
+// signedLibsUncached reports whether err is nil or leaves only signed SpectrumQT releases uncached, as the fake
+// GitHub lists them without serving their packages.
+func signedLibsUncached(err error) bool {
+	return err == nil || errors.Is(err, ErrLibsNotCached) && !strings.Contains(err.Error(), providerTestPackage)
+}
+
 func providerTestCache(t *testing.T, service *XXMI, version string) string {
 	t.Helper()
 	root, err := service.cacheRoot()
@@ -259,8 +265,10 @@ func TestSetSharedLibsProviderCachesLatestVerifiedDLL(t *testing.T) {
 	if !slices.Equal(overview.LibsProviders, []string{signedLibsProvider, "myparsleycat"}) {
 		t.Fatalf("selectable providers = %v", overview.LibsProviders)
 	}
-	if err := service.SetSharedLibsProvider(ctx, "myparsleycat"); err != nil {
-		t.Fatal(err)
+	// The release deploys over the signed release it names, which the fake GitHub does not serve.
+	if err := service.SetSharedLibsProvider(ctx, "myparsleycat"); !errors.Is(err, ErrLibsNotCached) ||
+		!strings.Contains(err.Error(), "download xxmi-libs@0.2.0") {
+		t.Fatalf("provider selection: err = %v, want the signed release uncached", err)
 	}
 	cached := filepath.Join(providerTestCache(t, service, "0.2.0"), customDLLName)
 	if data, err := os.ReadFile(cached); err != nil || !bytes.Equal(data, latest) {
@@ -301,11 +309,12 @@ func TestSetSharedLibsProviderCachesLatestVerifiedDLL(t *testing.T) {
 		t.Fatalf("replaced DLL has %d bytes, err = %v", len(data), err)
 	}
 
-	// The signed provider adds nothing to download.
-	if err := service.SetSharedLibsProvider(ctx, signedLibsProvider); err != nil || downloads.Load() != 3 {
-		t.Fatalf("default provider downloaded %d times, err = %v", downloads.Load(), err)
+	// The signed provider downloads no fork release, but still its own, of which the fake GitHub lists none.
+	if err := service.SetSharedLibsProvider(ctx, signedLibsProvider); !errors.Is(err, ErrLibsNotCached) ||
+		downloads.Load() != 3 {
+		t.Fatalf("signed provider downloaded %d fork releases, err = %v", downloads.Load(), err)
 	}
-	if err := service.SetSharedLibsProvider(ctx, "myparsleycat"); err != nil {
+	if err := service.SetSharedLibsProvider(ctx, "myparsleycat"); !signedLibsUncached(err) {
 		t.Fatal(err)
 	}
 	if err := service.ResetBuiltinRuntime(ctx); err != nil {
@@ -316,7 +325,7 @@ func TestSetSharedLibsProviderCachesLatestVerifiedDLL(t *testing.T) {
 	}
 
 	// A reset keeps the package cache and the build provenance cached with it, so the cached DLL is reused.
-	if err := service.SetSharedLibsProvider(ctx, "myparsleycat"); err != nil || downloads.Load() != 3 {
+	if err := service.SetSharedLibsProvider(ctx, "myparsleycat"); !signedLibsUncached(err) || downloads.Load() != 3 {
 		t.Fatalf("reselect after reset downloaded %d times, err = %v", downloads.Load(), err)
 	}
 
@@ -390,8 +399,18 @@ func TestSetSharedLibsProviderReplacesSharedCustomDLL(t *testing.T) {
 		t.Fatalf("shared custom DLL after a rejected provider = %v, err = %v", stored, err)
 	}
 
-	if err := service.SetSharedLibsProvider(ctx, "myparsleycat"); err != nil {
+	// The importer's mod runtimes resolve the release it deploys when they are told, which has to be cached by the
+	// time the selection is complete. Moving the importer's pin tells them once before that.
+	var cachedWhenTold []bool
+	service.UseDLLChanged(func(_ context.Context, importer string) {
+		_, err := os.Stat(filepath.Join(providerTestCache(t, service, "0.2.0"), customDLLName))
+		cachedWhenTold = append(cachedWhenTold, importer == "GIMI" && err == nil)
+	})
+	if err := service.SetSharedLibsProvider(ctx, "myparsleycat"); !signedLibsUncached(err) {
 		t.Fatal(err)
+	}
+	if len(cachedWhenTold) == 0 || !cachedWhenTold[len(cachedWhenTold)-1] {
+		t.Fatalf("release cached when the importer was told: %v", cachedWhenTold)
 	}
 	if stored, err := client.Settings.GetValue(ctx, sharedCustomDLLKey); err != nil || stored == nil || *stored != "" {
 		t.Fatalf("shared custom DLL after selecting a provider = %v, err = %v", stored, err)
@@ -402,7 +421,9 @@ func TestSetSharedLibsProviderReplacesSharedCustomDLL(t *testing.T) {
 	}
 }
 
-func TestSetSharedLibsProviderRejectsUnverifiableReleases(t *testing.T) {
+// A release that cannot be cached does not hold back the selection: another release of the provider, or the next
+// launch, may still work.
+func TestSetSharedLibsProviderKeepsSelectionOfUncachedRelease(t *testing.T) {
 	image := testCustomDLLImage("fork")
 	for _, tc := range []struct {
 		name    string
@@ -451,31 +472,43 @@ func TestSetSharedLibsProviderRejectsUnverifiableReleases(t *testing.T) {
 			ctx := context.Background()
 			service, client, downloads := newProviderTestService(t, []providerTestRelease{tc.release})
 			err := service.SetSharedLibsProvider(ctx, "myparsleycat")
-			if err == nil || !strings.Contains(err.Error(), tc.want) {
-				t.Fatalf("error = %v, want %q", err, tc.want)
+			if !errors.Is(err, ErrLibsNotCached) || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("error = %v, want %v with %q", err, ErrLibsNotCached, tc.want)
 			}
 			if tc.release.size > customDLLSizeLimit && downloads.Load() != 0 {
 				t.Fatal("an asset published over the size limit was downloaded")
 			}
-			if stored, err := client.Settings.GetValue(ctx, sharedLibsProviderKey); err != nil || stored != nil {
-				t.Fatalf("rejected provider was selected: %v, err = %v", stored, err)
+			if stored, err := client.Settings.GetValue(ctx, sharedLibsProviderKey); err != nil || stored == nil ||
+				*stored != "myparsleycat" {
+				t.Fatalf("selected provider = %v, err = %v", stored, err)
 			}
 			if _, err := os.Stat(providerTestCache(t, service, "0.2.0")); !os.IsNotExist(err) {
-				t.Fatalf("rejected release was cached: %v", err)
+				t.Fatalf("unverified release was cached: %v", err)
 			}
 		})
 	}
 
 	t.Run("unknown provider", func(t *testing.T) {
-		service, _, _ := newProviderTestService(t, nil)
-		if err := service.SetSharedLibsProvider(context.Background(), "nobody"); err == nil {
-			t.Fatal("unknown provider was selected")
+		ctx := context.Background()
+		service, client, _ := newProviderTestService(t, nil)
+		err := service.SetSharedLibsProvider(ctx, "nobody")
+		if err == nil || errors.Is(err, ErrLibsNotCached) {
+			t.Fatalf("unknown provider: err = %v", err)
+		}
+		if stored, err := client.Settings.GetValue(ctx, sharedLibsProviderKey); err != nil || stored != nil {
+			t.Fatalf("unknown provider was selected: %v, err = %v", stored, err)
 		}
 	})
 	t.Run("no releases", func(t *testing.T) {
 		service, _, _ := newProviderTestService(t, nil)
-		if err := service.SetSharedLibsProvider(context.Background(), "myparsleycat"); err == nil {
-			t.Fatal("provider without releases was selected")
+		if err := service.SetSharedLibsProvider(
+			context.Background(),
+			"myparsleycat",
+		); !errors.Is(
+			err,
+			ErrLibsNotCached,
+		) {
+			t.Fatalf("provider without releases: err = %v", err)
 		}
 	})
 }
@@ -535,7 +568,7 @@ func TestProviderInstallRefetchesReleaseListedBeforeItsAssets(t *testing.T) {
 	uploaded = true
 	store.backdate(t, "v0.2.0", time.Now().Add(-2*time.Minute).UTC())
 	useGitHub()
-	if err := service.SetSharedLibsProvider(ctx, "myparsleycat"); err != nil {
+	if err := service.SetSharedLibsProvider(ctx, "myparsleycat"); !signedLibsUncached(err) {
 		t.Fatalf("install after the assets were uploaded: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(providerTestCache(t, service, "0.2.0"), "d3d11.dll")); err != nil {
@@ -709,13 +742,157 @@ func TestSetSharedLibsProviderKeepsSelectionOrder(t *testing.T) {
 	go func() { results <- service.SetSharedLibsProvider(ctx, signedLibsProvider) }()
 	close(proceed)
 	for range 2 {
-		if err := <-results; err != nil {
+		if err := <-results; !signedLibsUncached(err) {
 			t.Fatal(err)
 		}
 	}
 	overview, err := service.GetOverview(ctx)
 	if err != nil || overview.SharedLibsProvider != signedLibsProvider {
 		t.Fatalf("selected provider = %q, err = %v", overview.SharedLibsProvider, err)
+	}
+}
+
+// A legacy launch that injects extra DLLs takes the injector of the signed release the importer's pin names.
+func TestSetImporterVersionsCachesLegacyExtraDLLInjector(t *testing.T) {
+	ctx := context.Background()
+	service, _, _ := newProviderTestService(t, []providerTestRelease{{tag: "v1.3.5", signed: true}})
+	cfg, err := DefaultImporterConfig("GIMI", t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Mode = RuntimeLegacy
+	cfg.ExtraLibraries = ExtraLibraries{Enabled: true, Paths: []string{`C:\extra.dll`}}
+	if err := service.SaveImporterConfig(ctx, "GIMI", cfg); err != nil {
+		t.Fatal(err)
+	}
+
+	// The signed releases are only listed, so the download fails.
+	const signed = "xxmi-libs@1.3.5"
+	err = service.SetImporterVersions(ctx, "GIMI", ImporterVersions{XXMI: &VersionPin{Pinned: "1.3.5"}})
+	if !errors.Is(err, ErrLibsNotCached) || !strings.Contains(err.Error(), "download "+signed) {
+		t.Fatalf("legacy importer pin: err = %v, want %s uncached", err, signed)
+	}
+	if failure, err := service.SelectedLibsDownloadFailure(ctx, "GIMI"); err != nil || failure == nil ||
+		failure.Release != signed {
+		t.Fatalf("download failure of the legacy selection = %+v, err = %v", failure, err)
+	}
+}
+
+// The shared selection covers what every enabled importer that follows it deploys: a self-contained fork release
+// for the shared provider, the latest signed release for an importer of the signed provider, and nothing for a
+// legacy importer that injects no extra DLLs.
+func TestSharedLibsSelectionCachesWhatFollowersDeploy(t *testing.T) {
+	ctx := context.Background()
+	image := testCustomDLLImage("2.0.0")
+	service, client, _ := newProviderTestService(t, []providerTestRelease{
+		{
+			tag: "v2.0.0", data: image, digest: providerTestDigest(image),
+			companions: map[string][]byte{
+				providerLoaderName: testCustomDLLImage("loader"), providerCompilerName: testCustomDLLImage("compiler"),
+			},
+		},
+		{tag: "v1.3.5", signed: true},
+	})
+	follow := func(key string, mode RuntimeMode, provider string) {
+		t.Helper()
+		cfg, err := DefaultImporterConfig(key, t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		cfg.Enabled, cfg.Mode, cfg.LibsProvider = true, mode, provider
+		cfg.XXMIVersion = VersionPin{Follow: followShared}
+		if err := service.SaveImporterConfig(ctx, key, cfg); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	follow("SRMI", RuntimeLegacy, "")
+	if err := service.SetSharedLibsVersion(ctx, "2.0.0"); err != nil {
+		t.Fatalf("shared version with a legacy follower: err = %v", err)
+	}
+
+	// The signed releases are only listed, so the release of the signed importer fails, and the shared selection
+	// shows it and downloads it again.
+	const signed = "xxmi-libs@1.3.5"
+	follow("GIMI", RuntimeXXMI, signedLibsProvider)
+	if err := service.SetSharedLibsVersion(ctx, "2.0.0"); !errors.Is(err, ErrLibsNotCached) ||
+		!strings.Contains(err.Error(), "download "+signed) || strings.Contains(err.Error(), providerTestPackage) {
+		t.Fatalf("shared self-contained release: err = %v, want only %s uncached", err, signed)
+	}
+	if stored, err := client.Settings.GetValue(ctx, sharedLibsVersionKey); err != nil || stored == nil ||
+		*stored != "2.0.0" {
+		t.Fatalf("stored shared version = %v, err = %v", stored, err)
+	}
+	if failure, err := service.SelectedLibsDownloadFailure(ctx, ""); err != nil || failure == nil ||
+		failure.Release != signed {
+		t.Fatalf("download failure of the shared selection = %+v, err = %v", failure, err)
+	}
+	if err := service.DownloadSelectedLibs(ctx, ""); !errors.Is(err, ErrLibsNotCached) ||
+		!strings.Contains(err.Error(), signed) {
+		t.Fatalf("download of the shared selection: err = %v, want %s uncached", err, signed)
+	}
+
+	// Following the latest release caches it as well, which changes the DLL of an importer that follows the shared
+	// provider with a version of its own.
+	cfg, err := DefaultImporterConfig("ZZMI", t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Enabled, cfg.Mode, cfg.XXMIVersion = true, RuntimeXXMI, VersionPin{Follow: "latest"}
+	if err := service.SaveImporterConfig(ctx, "ZZMI", cfg); err != nil {
+		t.Fatal(err)
+	}
+	cache := providerTestCache(t, service, "2.0.0")
+	if err := os.RemoveAll(cache); err != nil {
+		t.Fatal(err)
+	}
+	var told []string
+	service.UseDLLChanged(func(_ context.Context, importer string) { told = append(told, importer) })
+	if err := service.SetSharedLibsVersion(ctx, ""); !signedLibsUncached(err) {
+		t.Fatalf("shared latest release: err = %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(cache, customDLLName)); err != nil {
+		t.Fatalf("latest release was not cached: %v", err)
+	}
+	if !slices.Contains(told, "ZZMI") {
+		t.Fatalf("importers told of the shared selection = %v", told)
+	}
+}
+
+func TestSetImporterVersionsKeepsConfigSavedDuringDownload(t *testing.T) {
+	ctx := context.Background()
+	image := testCustomDLLImage("1.3.5-nhd.1")
+	started, proceed := make(chan struct{}), make(chan struct{})
+	service, _, _ := newProviderTestService(t, []providerTestRelease{
+		{tag: "v1.3.5-nhd.1", data: image, digest: providerTestDigest(image), started: started, proceed: proceed},
+		{tag: "v1.3.5", signed: true},
+	})
+	cfg, err := DefaultImporterConfig("GIMI", t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Mode, cfg.LibsProvider = RuntimeXXMI, "myparsleycat"
+	if err := service.SaveImporterConfig(ctx, "GIMI", cfg); err != nil {
+		t.Fatal(err)
+	}
+
+	result := make(chan error, 1)
+	go func() {
+		result <- service.SetImporterVersions(ctx, "GIMI", ImporterVersions{XXMI: &VersionPin{Pinned: "1.3.5-nhd.1"}})
+	}()
+	<-started
+	cfg.Migoto.UnsafeMode = true
+	if err := service.SaveImporterConfig(ctx, "GIMI", cfg); err != nil {
+		t.Fatal(err)
+	}
+	close(proceed)
+	// The signed release is only listed, so its download fails.
+	if err := <-result; !errors.Is(err, ErrLibsNotCached) {
+		t.Fatalf("importer pin: err = %v", err)
+	}
+	saved, err := service.GetImporterConfig(ctx, "GIMI")
+	if err != nil || !saved.Migoto.UnsafeMode || saved.XXMIVersion.Pinned != "1.3.5-nhd.1" {
+		t.Fatalf("config after the pin = %+v, err = %v", saved, err)
 	}
 }
 
@@ -1212,7 +1389,7 @@ func TestProviderReleasePinsSignedLibraries(t *testing.T) {
 		if err := client.Settings.Upsert(ctx, sharedLibsVersionKey, &pinned); err != nil {
 			t.Fatal(err)
 		}
-		if err := service.SetSharedLibsProvider(ctx, provider); err != nil {
+		if err := service.SetSharedLibsProvider(ctx, provider); !signedLibsUncached(err) {
 			t.Fatal(err)
 		}
 		return sharedVersion()
@@ -1413,7 +1590,7 @@ func TestSharedProviderSelectionMovesImporterPins(t *testing.T) {
 	}
 
 	// An importer's own pin moves with the shared provider it follows, like the shared version does.
-	if err := service.SetSharedLibsProvider(ctx, "myparsleycat"); err != nil {
+	if err := service.SetSharedLibsProvider(ctx, "myparsleycat"); !signedLibsUncached(err) {
 		t.Fatal(err)
 	}
 	if got := pin("GIMI"); got != (VersionPin{Pinned: "1.3.5-nhd.2", Notify: true}) {
@@ -1426,7 +1603,7 @@ func TestSharedProviderSelectionMovesImporterPins(t *testing.T) {
 		t.Fatalf("moved pin's fork release was not cached: %v", err)
 	}
 
-	if err := service.SetSharedLibsProvider(ctx, signedLibsProvider); err != nil {
+	if err := service.SetSharedLibsProvider(ctx, signedLibsProvider); !signedLibsUncached(err) {
 		t.Fatal(err)
 	}
 	if got := pin("GIMI"); got != (VersionPin{Pinned: "1.3.5", Notify: true}) {
@@ -1436,9 +1613,11 @@ func TestSharedProviderSelectionMovesImporterPins(t *testing.T) {
 
 func TestSharedLibsVersionNeedsReleaseOfFollowingProviders(t *testing.T) {
 	ctx := context.Background()
-	latest := testCustomDLLImage("1.3.5-nhd.1")
+	latest, tampered := testCustomDLLImage("1.3.5-nhd.1"), testCustomDLLImage("1.3.5-nhd.2")
 	service, client, _ := newProviderTestService(t, []providerTestRelease{
+		{tag: "v1.3.5-nhd.2", data: tampered, digest: providerTestDigest([]byte("other"))},
 		{tag: "v1.3.5-nhd.1", data: latest, digest: providerTestDigest(latest)},
+		{tag: "v1.3.5", signed: true}, {tag: "v1.1.7", signed: true},
 	})
 	useSignedSharedProvider(t, client)
 	cfg, err := DefaultImporterConfig("GIMI", t.TempDir())
@@ -1451,13 +1630,83 @@ func TestSharedLibsVersionNeedsReleaseOfFollowingProviders(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// The shared provider is the signed one, but the importer deploys the fork over the shared version.
-	err = service.SetSharedLibsVersion(ctx, "1.1.7")
-	if err == nil || !strings.Contains(err.Error(), providerTestPackage) {
-		t.Fatalf("shared version without a fork release: err = %v", err)
+	// The shared provider is the signed one, but the importer deploys the fork over the shared version. A release
+	// that is not listed is refused whichever provider lacks it, before anything is downloaded.
+	for _, tc := range []struct{ version, lacking string }{
+		{"1.1.7", providerTestPackage},
+		{"1.3.5-nhd.99", providerTestPackage},
+		{"1.3.6-nhd.1", "xxmi-libs"},
+	} {
+		err = service.SetSharedLibsVersion(ctx, tc.version)
+		if err == nil || errors.Is(err, ErrLibsNotCached) ||
+			!strings.Contains(err.Error(), tc.lacking+" has no release") {
+			t.Fatalf("shared version %s: err = %v, want no release of %s", tc.version, err, tc.lacking)
+		}
 	}
 	if stored, err := client.Settings.GetValue(ctx, sharedLibsVersionKey); err != nil || stored != nil {
 		t.Fatalf("rejected shared version was stored: %v, err = %v", stored, err)
+	}
+	if err := service.SetImporterVersions(ctx, "GIMI", ImporterVersions{
+		XXMI: &VersionPin{Pinned: "1.3.5-nhd.99"},
+	}); err == nil || errors.Is(err, ErrLibsNotCached) {
+		t.Fatalf("importer pin to an unlisted release: err = %v", err)
+	}
+	if cfg, err := service.GetImporterConfig(ctx, "GIMI"); err != nil || cfg.XXMIVersion.Pinned != "" {
+		t.Fatalf("importer pin after a refused release = %+v, err = %v", cfg.XXMIVersion, err)
+	}
+
+	// A release that exists but cannot be cached is still selected.
+	if err := service.SetSharedLibsVersion(ctx, "1.3.5-nhd.2"); !errors.Is(err, ErrLibsNotCached) ||
+		!strings.Contains(err.Error(), "digest mismatch") {
+		t.Fatalf("shared version with an uncached release: err = %v", err)
+	}
+	if stored, err := client.Settings.GetValue(ctx, sharedLibsVersionKey); err != nil || stored == nil ||
+		*stored != "1.3.5-nhd.2" {
+		t.Fatalf("stored shared version = %v, err = %v", stored, err)
+	}
+	failure, err := service.SelectedLibsDownloadFailure(ctx, "GIMI")
+	if err != nil || failure == nil || failure.Release != providerTestPackage+"@1.3.5-nhd.2" {
+		t.Fatalf("download failure of the selection = %+v, err = %v", failure, err)
+	}
+
+	// The failure belongs to the release, so it goes with a selection of another one, and a download of the
+	// selection takes the release selected now. The signed releases are only listed, so 1.3.5 always fails.
+	const signed = "xxmi-libs@1.3.5"
+	if err := service.SetSharedLibsVersion(ctx, "1.3.5-nhd.1"); !errors.Is(err, ErrLibsNotCached) {
+		t.Fatalf("shared version 1.3.5-nhd.1: err = %v", err)
+	}
+	if failure, err := service.SelectedLibsDownloadFailure(ctx, "GIMI"); err != nil || failure == nil ||
+		failure.Release != signed {
+		t.Fatalf("download failure after selecting another release = %+v, err = %v", failure, err)
+	}
+	cache := providerTestCache(t, service, "1.3.5-nhd.1")
+	if err := os.RemoveAll(cache); err != nil {
+		t.Fatal(err)
+	}
+	if err := service.DownloadSelectedLibs(ctx, "GIMI"); !errors.Is(err, ErrLibsNotCached) ||
+		!strings.Contains(err.Error(), signed) {
+		t.Fatalf("download of the selection: err = %v, want %v for %s", err, ErrLibsNotCached, signed)
+	}
+	if _, err := os.Stat(cache); err != nil {
+		t.Fatalf("selected release was not downloaded: %v", err)
+	}
+
+	// An importer pin caches the provider release it deploys before the save tells the mod runtimes.
+	if err := os.RemoveAll(cache); err != nil {
+		t.Fatal(err)
+	}
+	var cachedWhenTold []bool
+	service.UseDLLChanged(func(context.Context, string) {
+		_, err := os.Stat(cache)
+		cachedWhenTold = append(cachedWhenTold, err == nil)
+	})
+	if err := service.SetImporterVersions(ctx, "GIMI", ImporterVersions{
+		XXMI: &VersionPin{Pinned: "1.3.5-nhd.1"},
+	}); !errors.Is(err, ErrLibsNotCached) {
+		t.Fatalf("importer pin to 1.3.5-nhd.1: err = %v", err)
+	}
+	if len(cachedWhenTold) == 0 || slices.Contains(cachedWhenTold, false) {
+		t.Fatalf("release cached when the mod runtimes were told: %v", cachedWhenTold)
 	}
 }
 
@@ -1955,6 +2204,27 @@ func TestProviderCompanionsAreCachedWithVerifiedDLL(t *testing.T) {
 		}
 		if provider, err := service.providerRuntimeDLL(ctx, cfg); err != nil || len(provider.companionFiles()) != 2 {
 			t.Fatalf("provider after the repair = %+v, err = %v", provider, err)
+		}
+
+		// A repair that cannot download the release again leaves the verified entry, which still deploys.
+		saved, err := DefaultImporterConfig("GIMI", t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		saved.Mode, saved.LibsProvider = RuntimeXXMI, "myparsleycat"
+		if err := service.SaveImporterConfig(ctx, "GIMI", saved); err != nil {
+			t.Fatal(err)
+		}
+		service.verifyProvenance = func(
+			context.Context, provenanceClaim, []json.RawMessage, trustSource,
+		) (json.RawMessage, error) {
+			return nil, provenance.ErrUnverified
+		}
+		if _, err := service.redownloadProviderRelease(ctx, saved); err == nil {
+			t.Fatal("release without provenance was downloaded again")
+		}
+		if failure, err := service.SelectedLibsDownloadFailure(ctx, "GIMI"); err != nil || failure != nil {
+			t.Fatalf("download failure after a failed repair = %+v, err = %v", failure, err)
 		}
 	})
 

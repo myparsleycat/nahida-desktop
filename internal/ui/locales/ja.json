@@ -3185,6 +3185,8 @@
           "applying": "適用中",
           "sharedLibsProvider": "共有 XXMI ライブラリの提供元",
           "sharedLibsDescription": "共有設定に従うインポーターに適用されます。",
+          "libsNotCached": "選択した XXMI ライブラリをダウンロードできませんでした。",
+          "retryDownload": "再ダウンロード",
           "libsFollowShared": "共有バージョンに従う",
           "libsSharedCurrent": "共有バージョン: {{version}}",
           "libsProvider": "提供元",

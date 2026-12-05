@@ -152,6 +152,11 @@ type XXMI struct {
 	// withdrawnSignedLibs holds, by signed release, the release that replaces one a refreshed list no longer has.
 	signedLibsMu        sync.Mutex
 	withdrawnSignedLibs map[string]signedLibsWithdrawal
+	// libsDownloadFailures holds, by "<package>@<version>", the error of the last download of a libraries release
+	// that failed and has not succeeded since. A cached release that fails to download again is left out, as its
+	// cached entry still deploys.
+	libsDownloadMu       sync.Mutex
+	libsDownloadFailures map[string]error
 	// libsProviderMu keeps shared provider selections in the order they were made.
 	libsProviderMu sync.Mutex
 	// settingsINIMu orders the d3dx.ini writes that follow saved configs, so the last one writes the latest config.

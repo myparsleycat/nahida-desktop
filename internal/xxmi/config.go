@@ -548,25 +548,64 @@ type ImporterVersions struct {
 	XXMI    *VersionPin `json:"xxmi,omitempty"`
 }
 
+// SetImporterVersions caches the libraries the importer's new libraries version deploys, then saves the versions
+// it is held to. A download that fails leaves the versions saved and returns ErrLibsNotCached.
 func (x *XXMI) SetImporterVersions(ctx context.Context, key string, versions ImporterVersions) error {
+	apply := func(cfg *ImporterConfig) {
+		if versions.XXMI != nil {
+			cfg.XXMIVersion = *versions.XXMI
+		}
+		if versions.Package != nil {
+			cfg.PackageVersion = *versions.Package
+		}
+	}
 	cfg, err := x.GetImporterConfig(ctx, key)
 	if err != nil {
 		return err
 	}
+	apply(&cfg)
+
+	var downloadErr error
+	stage := "download"
 	if versions.XXMI != nil {
-		cfg.XXMIVersion = *versions.XXMI
-		if err := x.EnsurePinnedLibs(ctx, cfg); err != nil {
+		if pin := normalizeVersion(cfg.XXMIVersion.Pinned); pin != "" {
+			spec, err := x.pinProvider(ctx, cfg)
+			if err != nil {
+				return err
+			}
+			if err := x.checkLibsPin(ctx, spec, pin); err != nil {
+				return err
+			}
+		}
+
+		// The save tells the mod runtimes, which resolve a release that is not cached yet to the one deployed
+		// before, so the download goes first.
+		releases, err := x.libsReleases(ctx, cfg)
+		if err != nil {
+			stage = "resolve"
+		} else {
+			err = x.downloadLibsReleases(ctx, releases)
+		}
+		if infra.IsCancellationError(err) {
 			return err
 		}
+		downloadErr = err
+
+		// The download can take a while, and the rest of the config may be saved meanwhile.
+		if cfg, err = x.GetImporterConfig(ctx, key); err != nil {
+			return err
+		}
+		apply(&cfg)
 	}
-	if versions.Package != nil {
-		cfg.PackageVersion = *versions.Package
+	if err := x.SaveImporterConfig(ctx, key, cfg); err != nil {
+		return err
 	}
-	return x.SaveImporterConfig(ctx, key, cfg)
+	return x.reportUncachedSelection(downloadErr, "set-importer-versions", stage)
 }
 
 // SetSharedLibsVersion selects the XXMI libraries version for importers that follow the shared version: a
-// release of the shared provider. An empty version follows the latest release.
+// release of the shared provider. An empty version follows the latest release. The releases the shared selection
+// deploys are cached after it is saved; a download that fails leaves it saved and returns ErrLibsNotCached.
 func (x *XXMI) SetSharedLibsVersion(ctx context.Context, version string) error {
 	x.updateMu.Lock()
 	defer x.updateMu.Unlock()
@@ -574,42 +613,47 @@ func (x *XXMI) SetSharedLibsVersion(ctx context.Context, version string) error {
 	if err != nil {
 		return err
 	}
-	version = normalizeVersion(version)
-	followers, err := x.setSharedLibsVersion(ctx, client, version)
-	if err != nil {
+	if err := x.setSharedLibsVersion(ctx, client, normalizeVersion(version)); err != nil {
 		return err
 	}
 	// The version decides which release each following importer deploys, and so what its mod runtimes may use.
-	x.notifyDLLChanged(ctx, followers...)
-	return nil
+	return x.cacheSharedSelection(ctx, "set-shared-libs-version")
 }
 
-func (x *XXMI) setSharedLibsVersion(ctx context.Context, client *db.Client, version string) ([]string, error) {
+// setSharedLibsVersion saves the shared version. Each provider that deploys a pinned version must have the release
+// it deploys for the version.
+func (x *XXMI) setSharedLibsVersion(
+	ctx context.Context,
+	client *db.Client,
+	version string,
+) error {
 	// A provider selection in progress moves the shared version too.
 	x.libsProviderMu.Lock()
 	defer x.libsProviderMu.Unlock()
 	if version != "" {
 		providers, err := x.sharedVersionProviders(ctx, client)
 		if err != nil {
-			return nil, err
+			return err
 		}
-		for _, provider := range providers {
-			if err := x.EnsureLibsProvider(ctx, provider, version); err != nil {
-				return nil, err
+		shared := providers[0]
+		for _, spec := range providers {
+			release := version
+			// An importer of the signed provider deploys the signed release a release of the shared provider is
+			// built on. A self-contained release is built on none, and the importer deploys the latest one.
+			if spec.overlayPackage == "" && shared.overlayPackage != "" {
+				if release, err = x.signedLibsToFetch(ctx, shared, version); err != nil {
+					return err
+				}
+				if release == "" {
+					continue
+				}
+			}
+			if err := x.checkLibsPin(ctx, spec, release); err != nil {
+				return err
 			}
 		}
-		spec, err := x.sharedLibsProvider(ctx)
-		if err != nil {
-			return nil, err
-		}
-		if err := x.ensureProviderSignedLibs(ctx, spec, version); err != nil {
-			return nil, err
-		}
 	}
-	if err := client.Settings.Upsert(ctx, sharedLibsVersionKey, &version); err != nil {
-		return nil, err
-	}
-	return x.sharedVersionFollowers(ctx, client)
+	return client.Settings.Upsert(ctx, sharedLibsVersionKey, &version)
 }
 
 // sharedVersionFollowers lists the XXMI importers whose libraries version is the shared one.
@@ -631,14 +675,14 @@ func (x *XXMI) sharedVersionFollowers(ctx context.Context, client *db.Client) ([
 	return followers, nil
 }
 
-// sharedVersionProviders lists the providers that deploy the shared libraries version: the shared provider and
-// the one of every enabled importer that follows the shared version. Each of them needs a release for it.
-func (x *XXMI) sharedVersionProviders(ctx context.Context, client *db.Client) ([]string, error) {
+// sharedVersionProviders lists the providers that deploy the shared libraries version: the shared provider first,
+// then the one of every enabled importer that follows the shared version and takes libraries.
+func (x *XXMI) sharedVersionProviders(ctx context.Context, client *db.Client) ([]libsProviderSpec, error) {
 	shared, err := x.sharedLibsProvider(ctx)
 	if err != nil {
 		return nil, err
 	}
-	providers := []string{shared.id}
+	providers := []libsProviderSpec{shared}
 	rows, err := client.XXMIImporters.List(ctx)
 	if err != nil {
 		return nil, err
@@ -648,15 +692,16 @@ func (x *XXMI) sharedVersionProviders(ctx context.Context, client *db.Client) ([
 		if err != nil {
 			return nil, err
 		}
-		if !cfg.Enabled || cfg.XXMIVersion.Follow != followShared {
+		if !cfg.Enabled || cfg.XXMIVersion.Follow != followShared ||
+			cfg.Mode != RuntimeXXMI && !legacyUsesXXMIInjector(cfg) {
 			continue
 		}
 		provider, err := x.libsProvider(ctx, cfg)
 		if err != nil {
 			return nil, err
 		}
-		if !slices.Contains(providers, provider.id) {
-			providers = append(providers, provider.id)
+		if !slices.ContainsFunc(providers, func(spec libsProviderSpec) bool { return spec.id == provider.id }) {
+			providers = append(providers, provider)
 		}
 	}
 	return providers, nil

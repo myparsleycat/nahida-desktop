@@ -3185,6 +3185,8 @@
           "applying": "正在应用",
           "sharedLibsProvider": "共用 XXMI 库提供者",
           "sharedLibsDescription": "应用于跟随共用设置的导入器。",
+          "libsNotCached": "无法下载所选的 XXMI 库。",
+          "retryDownload": "重新下载",
           "libsFollowShared": "跟随共用版本",
           "libsSharedCurrent": "共用版本：{{version}}",
           "libsProvider": "提供者",

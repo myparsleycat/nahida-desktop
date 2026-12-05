@@ -535,19 +535,304 @@ func (x *XXMI) GetLibsProviderReleases(ctx context.Context, provider string) ([]
 	return x.ListReleases(ctx, cmp.Or(spec.overlayPackage, "xxmi-libs"))
 }
 
+// ErrLibsNotCached marks a libraries selection that was saved while the releases it deploys could not be
+// downloaded. A launch downloads them again.
+var ErrLibsNotCached = errors.New("XXMI_LIBS_NOT_CACHED")
+
+// reportUncachedSelection logs a saved selection whose releases could not be resolved or downloaded, at stage, and
+// marks it with ErrLibsNotCached.
+func (x *XXMI) reportUncachedSelection(err error, operation, stage string) error {
+	if err == nil || infra.IsCancellationError(err) {
+		return err
+	}
+	err = infra.ReportError(x.log, err, "XXMI.reportUncachedSelection", infra.Diagnostic{
+		Severity: infra.DiagnosticWarn, Operation: operation, Stage: stage,
+	})
+	return fmt.Errorf("%w: %w", ErrLibsNotCached, err)
+}
+
+// recordLibsDownload keeps the outcome of a download of a libraries release, "<package>@<version>", for
+// SelectedLibsDownloadFailure. A cancelled download changes nothing.
+func (x *XXMI) recordLibsDownload(release string, err error) {
+	if infra.IsCancellationError(err) {
+		return
+	}
+	x.libsDownloadMu.Lock()
+	defer x.libsDownloadMu.Unlock()
+	if err == nil {
+		delete(x.libsDownloadFailures, release)
+		return
+	}
+	if x.libsDownloadFailures == nil {
+		x.libsDownloadFailures = map[string]error{}
+	}
+	x.libsDownloadFailures[release] = err
+}
+
+// libsRelease is a release a deployment takes its libraries from: one of a provider with its own DLL, or of the
+// signed libraries for the zero spec.
+type libsRelease struct {
+	spec    libsProviderSpec
+	version string
+}
+
+func (r libsRelease) id() string {
+	return cmp.Or(r.spec.overlayPackage, "xxmi-libs") + "@" + r.version
+}
+
+// selectedLibsReleases returns the libraries releases the next launches that follow the importer's libraries
+// selection take, without repeats. For an empty importer they are those of the shared selection itself, which has
+// no deployed release to keep while a newer one is not cached, and those of every enabled importer that follows the
+// shared provider or version. A launch whose releases cannot be resolved does not hold back the others; its error
+// is returned with the releases of the rest.
+func (x *XXMI) selectedLibsReleases(ctx context.Context, importer string) ([]libsRelease, error) {
+	var cfgs []ImporterConfig
+	if importer != "" {
+		cfg, err := x.GetImporterConfig(ctx, importer)
+		if err != nil {
+			return nil, err
+		}
+		cfgs = []ImporterConfig{cfg}
+	} else {
+		client, err := x.settingsClient()
+		if err != nil {
+			return nil, err
+		}
+		rows, err := client.XXMIImporters.List(ctx)
+		if err != nil {
+			return nil, err
+		}
+		cfgs = []ImporterConfig{{Mode: RuntimeXXMI, XXMIVersion: VersionPin{Follow: followShared}}}
+		for _, row := range rows {
+			cfg, err := x.GetImporterConfig(ctx, row.Key)
+			if err != nil {
+				return nil, err
+			}
+			if cfg.Enabled &&
+				(cfg.Mode == RuntimeXXMI && cfg.LibsProvider == "" || cfg.XXMIVersion.Follow == followShared) {
+				cfgs = append(cfgs, cfg)
+			}
+		}
+	}
+
+	var releases []libsRelease
+	var errs []error
+	for _, cfg := range cfgs {
+		selected, err := x.libsReleases(ctx, cfg)
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		for _, release := range selected {
+			if !slices.ContainsFunc(releases, func(other libsRelease) bool { return other.id() == release.id() }) {
+				releases = append(releases, release)
+			}
+		}
+	}
+	return releases, errors.Join(errs...)
+}
+
+// libsReleases returns the libraries releases a launch of cfg takes: those its deployment writes, resolved as
+// deployRuntime resolves them, or for the legacy runtime the signed release whose injector loads extra DLLs.
+func (x *XXMI) libsReleases(ctx context.Context, cfg ImporterConfig) ([]libsRelease, error) {
+	if cfg.Mode != RuntimeXXMI {
+		if !legacyUsesXXMIInjector(cfg) {
+			return nil, nil
+		}
+		version, err := x.legacyInjectorVersion(ctx, cfg)
+		if err != nil {
+			return nil, err
+		}
+		return []libsRelease{{version: version}}, nil
+	}
+	spec, err := x.libsProvider(ctx, cfg)
+	if err != nil {
+		return nil, err
+	}
+	if spec.overlayPackage == "" {
+		signed, err := x.resolveLibsVersion(ctx, cfg)
+		if err != nil {
+			return nil, err
+		}
+		return []libsRelease{{version: signed}}, nil
+	}
+
+	pin, _, err := x.libsPin(ctx, cfg)
+	if err != nil {
+		return nil, err
+	}
+	version, err := x.resolveProviderDLLVersion(ctx, spec, pin, cfg.ImporterFolder)
+	if err != nil {
+		return nil, err
+	}
+	releases := []libsRelease{{spec: spec, version: version}}
+	if spec.selfContained(version) {
+		return releases, nil
+	}
+	signed, err := x.signedLibsOf(ctx, spec, version, cfg.ImporterFolder)
+	if err != nil {
+		return nil, err
+	}
+	return append(releases, libsRelease{version: signed}), nil
+}
+
+// LibsDownloadFailure is a libraries release a selection deploys whose last download failed.
+type LibsDownloadFailure struct {
+	// Release is "<package>@<version>".
+	Release string
+	Err     error
+}
+
+// SelectedLibsDownloadFailure returns the first release selectedLibsReleases returns for the importer whose last
+// download failed, or else the error of a launch whose releases cannot be resolved, or nil when there is neither.
+func (x *XXMI) SelectedLibsDownloadFailure(ctx context.Context, importer string) (*LibsDownloadFailure, error) {
+	releases, resolveErr := x.selectedLibsReleases(ctx, importer)
+	x.libsDownloadMu.Lock()
+	defer x.libsDownloadMu.Unlock()
+	for _, release := range releases {
+		if err := x.libsDownloadFailures[release.id()]; err != nil {
+			return &LibsDownloadFailure{Release: release.id(), Err: err}, nil
+		}
+	}
+	return nil, resolveErr
+}
+
+// DownloadSelectedLibs caches the releases selectedLibsReleases returns for the importer and tells the importers
+// whose DLL it can change: the importer, or for the shared selection the importers that follow the shared provider
+// or version. A release that cannot be resolved or downloaded returns ErrLibsNotCached.
+func (x *XXMI) DownloadSelectedLibs(ctx context.Context, importer string) (returnErr error) {
+	defer func() {
+		returnErr = infra.ReportError(x.log, returnErr, "XXMI.DownloadSelectedLibs", infra.Diagnostic{
+			Operation: "download-selected-libs", Fields: map[string]any{"importer": importer},
+		})
+	}()
+	// A release that is not cached resolves to the one deployed before, so a download can change the DLL.
+	followers := []string{importer}
+	if importer == "" {
+		var err error
+		if followers, err = x.sharedSelectionFollowers(ctx); err != nil {
+			return err
+		}
+	}
+
+	downloadErr := x.reportUncachedSelection(
+		x.downloadSelectedLibs(ctx, importer),
+		"download-selected-libs",
+		"download",
+	)
+	x.notifyDLLChanged(ctx, followers...)
+	return downloadErr
+}
+
+// cacheSharedSelection caches the releases the saved shared selection deploys, then tells the importers that follow
+// it, as a release that is not cached yet resolves to the one deployed before. A release that cannot be resolved or
+// downloaded returns ErrLibsNotCached.
+func (x *XXMI) cacheSharedSelection(ctx context.Context, operation string) error {
+	followers, err := x.sharedSelectionFollowers(ctx)
+	if err != nil {
+		return err
+	}
+	cacheErr := x.downloadSelectedLibs(ctx, "")
+	x.notifyDLLChanged(ctx, followers...)
+	return x.reportUncachedSelection(cacheErr, operation, "download")
+}
+
+// sharedSelectionFollowers lists the importers whose d3d11.dll follows part of the shared libraries selection: the
+// shared provider and custom DLL, or the shared version.
+func (x *XXMI) sharedSelectionFollowers(ctx context.Context) ([]string, error) {
+	client, err := x.settingsClient()
+	if err != nil {
+		return nil, err
+	}
+	providerFollowers, err := x.sharedDLLFollowers(ctx, client)
+	if err != nil {
+		return nil, err
+	}
+	versionFollowers, err := x.sharedVersionFollowers(ctx, client)
+	if err != nil {
+		return nil, err
+	}
+	return slices.Compact(slices.Sorted(slices.Values(slices.Concat(providerFollowers, versionFollowers)))), nil
+}
+
+// downloadSelectedLibs caches the releases selectedLibsReleases returns for the importer.
+func (x *XXMI) downloadSelectedLibs(ctx context.Context, importer string) error {
+	releases, err := x.selectedLibsReleases(ctx, importer)
+	return errors.Join(err, x.downloadLibsReleases(ctx, releases))
+}
+
+func (x *XXMI) downloadLibsReleases(ctx context.Context, releases []libsRelease) error {
+	errs := make([]error, 0, len(releases))
+	for _, release := range releases {
+		var err error
+		if release.spec.overlayPackage != "" {
+			_, err = x.ensureProviderDLL(ctx, release.spec, release.version)
+		} else {
+			err = x.EnsureLibsVersion(ctx, release.version)
+		}
+		if err != nil {
+			errs = append(errs, fmt.Errorf("download %s: %w", release.id(), err))
+		}
+	}
+	return errors.Join(errs...)
+}
+
 // SetSharedLibsProvider selects the XXMI libraries provider for importers that do not choose their own, in
-// place of a shared custom DLL. The provider's libraries are cached first, so a provider that cannot be
-// downloaded is not selected.
-func (x *XXMI) SetSharedLibsProvider(ctx context.Context, provider string) (returnErr error) {
+// place of a shared custom DLL, then caches the libraries releases the selection deploys. A download that fails
+// leaves the provider selected and returns ErrLibsNotCached.
+func (x *XXMI) SetSharedLibsProvider(ctx context.Context, provider string) error {
+	spec, ok := lookupLibsProvider(strings.TrimSpace(provider))
+	if !ok {
+		return fmt.Errorf("unknown XXMI libraries provider %q", provider)
+	}
+	if err := x.setSharedLibsProvider(ctx, spec); err != nil {
+		return err
+	}
+	return x.cacheSharedSelection(ctx, "set-shared-libs-provider")
+}
+
+// checkLibsPin returns an error when spec has no release for the libraries version pin. A verified cached release
+// counts as one, as deploying it needs no download.
+func (x *XXMI) checkLibsPin(ctx context.Context, spec libsProviderSpec, pin string) error {
+	repo, pkg, version := libsRepo, "xxmi-libs", signedLibsVersion(pin)
+	if spec.overlayPackage != "" {
+		resolved, err := x.resolveProviderDLLVersion(ctx, spec, pin, "")
+		if err != nil {
+			return err
+		}
+		repo, pkg, version = spec.repo, spec.overlayPackage, resolved
+		if x.verifiedProviderDLL(ctx, spec, version) {
+			return nil
+		}
+	} else if x.verifiedCachedLibsVersion(version) {
+		return nil
+	}
+
+	ctx = infra.WithGitHubOperation(ctx, "xxmi-list-releases")
+	releases, err := x.github.AllReleases(infra.WithGitHubStaleFallback(ctx), repo)
+	if err != nil {
+		return fmt.Errorf("resolve %s for XXMI libraries %s: %w", pkg, pin, err)
+	}
+	if !slices.ContainsFunc(releases, func(release github.Release) bool {
+		return normalizeVersion(release.TagName) == version
+	}) {
+		return fmt.Errorf("%s has no release for XXMI libraries %s", pkg, pin)
+	}
+	return nil
+}
+
+// setSharedLibsProvider saves the shared provider and moves the pins that name releases of the previous one.
+func (x *XXMI) setSharedLibsProvider(
+	ctx context.Context,
+	spec libsProviderSpec,
+) (returnErr error) {
 	client, err := x.settingsClient()
 	if err != nil {
 		return err
 	}
-	provider = strings.TrimSpace(provider)
 
 	x.updateMu.Lock()
 	defer x.updateMu.Unlock()
-	// The download can take a while, and a later selection must not be overwritten when it finishes.
 	x.libsProviderMu.Lock()
 	defer x.libsProviderMu.Unlock()
 
@@ -565,14 +850,10 @@ func (x *XXMI) SetSharedLibsProvider(ctx context.Context, provider string) (retu
 	if err != nil {
 		return err
 	}
-	spec, known := lookupLibsProvider(provider)
-	if known && pinned != "" {
+	if pinned != "" {
 		if version, err = x.providerPin(ctx, from, spec, pinned); err != nil {
 			return err
 		}
-	}
-	if err := x.EnsureLibsProvider(ctx, provider, version); err != nil {
-		return err
 	}
 
 	// The shared custom DLL goes before the pins move, so the importers that launched it are moved with the
@@ -604,7 +885,6 @@ func (x *XXMI) SetSharedLibsProvider(ctx context.Context, provider string) (retu
 	if err != nil {
 		return err
 	}
-	var followers []string
 	for _, row := range rows {
 		cfg, err := x.GetImporterConfig(ctx, row.Key)
 		if err != nil {
@@ -613,7 +893,6 @@ func (x *XXMI) SetSharedLibsProvider(ctx context.Context, provider string) (retu
 		if cfg.Mode != RuntimeXXMI || cfg.LibsProvider != "" {
 			continue
 		}
-		followers = append(followers, row.Key)
 		own := normalizeVersion(cfg.XXMIVersion.Pinned)
 		if own == "" {
 			continue
@@ -624,9 +903,6 @@ func (x *XXMI) SetSharedLibsProvider(ctx context.Context, provider string) (retu
 		}
 		if moved == own {
 			continue
-		}
-		if err := x.EnsureLibsProvider(ctx, provider, moved); err != nil {
-			return err
 		}
 		cfg.XXMIVersion.Pinned = moved
 		if moved == "" {
@@ -641,10 +917,9 @@ func (x *XXMI) SetSharedLibsProvider(ctx context.Context, provider string) (retu
 			return err
 		}
 	}
-	if err := client.Settings.Upsert(ctx, sharedLibsProviderKey, &provider); err != nil {
+	if err := client.Settings.Upsert(ctx, sharedLibsProviderKey, &spec.id); err != nil {
 		return err
 	}
-	x.notifyDLLChanged(ctx, followers...)
 	return nil
 }
 
@@ -653,7 +928,7 @@ func (x *XXMI) SetSharedLibsProvider(ctx context.Context, provider string) (retu
 func (x *XXMI) EnsureLibsProvider(ctx context.Context, provider, pin string) (returnErr error) {
 	stage, version := "resolve-provider", ""
 	defer func() {
-		returnErr = infra.ReportError(x.log, returnErr, "XXMI.EnsureLibsProvider", infra.Diagnostic{
+		returnErr = infra.AnnotateError(returnErr, infra.Diagnostic{
 			Operation: "ensure-libs-provider", Stage: stage,
 			Fields: map[string]any{"provider": provider, "pin": pin, "version": version},
 		})
@@ -1176,12 +1451,18 @@ func (x *XXMI) ensureProviderDLLLocked(
 	spec libsProviderSpec,
 	version string,
 	redownload bool,
-) (*providerRelease, error) {
+) (_ *providerRelease, returnErr error) {
 	ctx = infra.WithGitHubOperation(ctx, "xxmi-install-provider-dll")
 	if redownload {
 		ctx = infra.WithGitHubRefresh(ctx, true)
 	}
 	version = normalizeVersion(strings.TrimSpace(version))
+	defer func() {
+		// A download again that fails leaves the cached entry as it was, which deploys as before.
+		if returnErr == nil || !redownload {
+			x.recordLibsDownload(spec.overlayPackage+"@"+version, returnErr)
+		}
+	}()
 	if version == "" || version == "." || version == ".." || strings.ContainsAny(version, `\/:*?"<>|`) {
 		return nil, fmt.Errorf("invalid %s version", spec.overlayPackage)
 	}

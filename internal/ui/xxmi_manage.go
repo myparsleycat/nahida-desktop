@@ -306,7 +306,7 @@ func (s *Shell) builtinOptions() []*fairy.El {
 	}
 
 	applyingProvider, applyingVersion := x.busy["set-shared-provider"], x.busy["set-shared-version"]
-	applying := applyingProvider || applyingVersion
+	applying := applyingProvider || applyingVersion || x.busy["libs-download:"+sharedLibsScope]
 	updating := x.installingUpdates()
 	// A failure leaves the overview as it was, so the stored choices show again; a success reads it anew.
 	if !applying && (x.overview.current || x.overview.err != nil) {
@@ -344,9 +344,9 @@ func (s *Shell) builtinOptions() []*fairy.El {
 				return
 			}
 			m.sharedProvider, m.sharedProgress = value, ""
-			s.xxmiAction("set-shared-provider", func(ctx context.Context) error {
+			s.applyLibsSelection(sharedLibsScope, "set-shared-provider", func(ctx context.Context) error {
 				return s.deps.XXMI.SetSharedLibsProvider(ctx, value)
-			}, x.refresh, nil)
+			})
 			x.overview.invalidate()
 		}, kit.Disabled(applying || updating)))
 
@@ -414,10 +414,16 @@ func (s *Shell) builtinOptions() []*fairy.El {
 				if value == followLatest {
 					value = ""
 				}
-				s.xxmiAction("set-shared-version", func(ctx context.Context) error {
+				s.applyLibsSelection(sharedLibsScope, "set-shared-version", func(ctx context.Context) error {
 					return s.deps.XXMI.SetSharedLibsVersion(ctx, value)
-				}, x.refresh, nil)
+				})
 			}, kit.Disabled(applying || updating)))
+		if alert := s.libsDownloadAlert(
+			sharedLibsScope,
+			applyingProvider || applyingVersion || updating,
+		); alert != nil {
+			rows = append(rows, alert)
+		}
 	}
 	return rows
 }
