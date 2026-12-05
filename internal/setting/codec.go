@@ -65,6 +65,7 @@ const (
 	defaultModGridLayout      = "responsive"
 	defaultDisabledPrefix     = "space"
 	defaultAutoUpdateMode     = "auto"
+	defaultUIScale            = "100"
 
 	ThemeSystem = "system"
 	ThemeLight  = "light"
@@ -89,6 +90,7 @@ var (
 	modelViewerEnvironments   = []string{"studio", "soft", "none"}
 	logLevels                 = []string{"trace", "debug", "info", "warn", "error", "fatal"}
 	themes                    = []string{ThemeSystem, ThemeLight, ThemeDark}
+	uiScales                  = []string{"80", "90", "100", "110", "125", "150", "175", "200"}
 	defaultDownloadSources    = []string{"gamebanana"}
 	sensitiveKeyParts         = []string{"password", "token", "secret", "credentials", "api_key"}
 )
@@ -167,6 +169,15 @@ func clampModelViewerExposure(value float64) float64 {
 		return exposureMax
 	}
 	return rounded
+}
+
+// UIScales returns the values the UI scale setting accepts, in percent.
+func UIScales() []string { return slices.Clone(uiScales) }
+
+// uiScaleFactor turns a stored UI scale into a factor, such as 1.25 for "125".
+func uiScaleFactor(value string) float32 {
+	n, _ := strconv.Atoi(normalizeEnum(value, uiScales, defaultUIScale))
+	return float32(n) / 100
 }
 
 func normalizeEnum(value string, allowed []string, fallback string) string {

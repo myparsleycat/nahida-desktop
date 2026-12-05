@@ -2966,6 +2966,8 @@
           "windowBackdropDescription": "ウィンドウの背景に Windows の Mica 効果を使用します。変更するとウィンドウが開き直されます。",
           "backdropBlur": "ぼかし効果",
           "backdropBlurDescription": "メニュー、ダイアログ、通知、オーバーレイの背後をぼかして表示します。動作が重い場合はオフにしてください。",
+          "uiScale": "UI の拡大率",
+          "uiScaleDescription": "アプリのウィンドウに表示される文字とコントロールのサイズを調整します。",
           "checkUpdate": "更新確認",
           "runInBackground": "バックグラウンド実行",
           "runInBackgroundDescription": "すべてのウィンドウを閉じてもアプリをバックグラウンドで実行し続けます。",

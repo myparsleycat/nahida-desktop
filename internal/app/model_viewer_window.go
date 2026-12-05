@@ -7,16 +7,18 @@ import (
 
 	"nahida.live/desktop/internal/infra"
 	"nahida.live/desktop/internal/platform"
+	"nahida.live/desktop/internal/setting"
 	"nahida.live/desktop/internal/ui"
 )
 
 // modelViewerWindows keeps one model viewer window per mod folder for --model-viewer launches; the mod list shows
 // the viewer in a dialog instead. Its methods run on the UI thread.
 type modelViewerWindows struct {
-	shell *ui.Shell
-	icon  []byte
-	font  string
-	log   *infra.Log
+	shell    *ui.Shell
+	icon     []byte
+	font     string
+	settings *setting.Setting
+	log      *infra.Log
 	// lastClosed runs after the last viewer window closed.
 	lastClosed func()
 	windows    map[*fairy.Window]modelViewerFolder
@@ -31,6 +33,7 @@ func newModelViewerWindows(
 	shell *ui.Shell,
 	icon []byte,
 	font string,
+	settings *setting.Setting,
 	log *infra.Log,
 	lastClosed func(),
 ) *modelViewerWindows {
@@ -38,6 +41,7 @@ func newModelViewerWindows(
 		shell:      shell,
 		icon:       icon,
 		font:       font,
+		settings:   settings,
 		log:        log,
 		lastClosed: lastClosed,
 		windows:    map[*fairy.Window]modelViewerFolder{},
@@ -60,15 +64,22 @@ func (m *modelViewerWindows) Open(path string) {
 		}
 	}
 
+	zoom, err := m.settings.GetUIScale(context.Background())
+	if err != nil {
+		_ = infra.ReportError(m.log, err, "ModelViewerWindow", infra.Diagnostic{
+			Operation: "create", Stage: "read-ui-scale",
+		})
+	}
 	viewer := m.shell.NewModelViewer(path)
 	dark, background, text := viewer.Colors()
 	var window *fairy.Window
-	window, err := fairy.NewWindow(fairy.Options{
+	window, err = fairy.NewWindow(fairy.Options{
 		Title:      viewer.Title(),
 		Width:      1200,
 		Height:     800,
 		MinWidth:   800,
 		MinHeight:  600,
+		Zoom:       zoom,
 		Dark:       dark,
 		Background: background,
 		TextColor:  text,
@@ -96,6 +107,13 @@ func (m *modelViewerWindows) Open(path string) {
 	}
 	m.windows[window] = modelViewerFolder{requested: path, comparison: comparison}
 	showModelViewerWindow(window)
+}
+
+// SetZoom applies the UI scale setting to the open viewer windows.
+func (m *modelViewerWindows) SetZoom(scale float32) {
+	for window := range m.windows {
+		window.SetZoom(scale)
+	}
 }
 
 func showModelViewerWindow(window *fairy.Window) {

@@ -28,6 +28,7 @@ var generalSettingKeys = []string{
 	setting.KeyGeneralBackdropBlur,
 	setting.KeyGeneralTheme,
 	setting.KeyGeneralNameSortPolicy,
+	setting.KeyGeneralUIScale,
 }
 
 type generalSection struct {
@@ -75,6 +76,7 @@ func (s *Shell) generalSettings() *fairy.El {
 	application = append(application,
 		s.settingSwitch(setting.KeyGeneralBackdropBlur, T("page.setting.gen.application.backdropBlur"),
 			T("page.setting.gen.application.backdropBlurDescription")),
+		s.uiScaleSetting(),
 		s.generalSelects(),
 	)
 
@@ -83,6 +85,16 @@ func (s *Shell) generalSettings() *fairy.El {
 		settingsGroup(T("page.setting.gen.sorting.title"), s.nameSortSetting()),
 		settingsGroup(T("page.setting.gen.update.title"), s.updateSettings()...),
 	)
+}
+
+func (s *Shell) uiScaleSetting() *fairy.El {
+	var scales []kit.Item
+	for _, scale := range setting.UIScales() {
+		scales = append(scales, kit.Item{Value: scale, Label: scale + "%"})
+	}
+	title := T("page.setting.gen.application.uiScale")
+	return settingRow(title, T("page.setting.gen.application.uiScaleDescription"),
+		s.settingSelect(setting.KeyGeneralUIScale, scales, 120, kit.Label(title)))
 }
 
 func (s *Shell) nameSortSetting() *fairy.El {

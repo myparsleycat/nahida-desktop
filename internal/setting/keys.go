@@ -22,6 +22,7 @@ const (
 	KeyGeneralBackdropBlur                       = "general.backdropBlur"
 	KeyGeneralNameSortPolicy                     = "general.nameSortPolicy"
 	KeyGeneralImageCacheSizeMib                  = "general.imageCacheSizeMib"
+	KeyGeneralUIScale                            = "general.uiScale"
 
 	KeyModArchiveExtractPathMode           = "mod.archiveExtractPathMode"
 	KeyModDeleteArchiveAfterExtract        = "mod.deleteArchiveAfterExtract"
@@ -139,6 +140,7 @@ var allDefinitions = []Definition{
 	{KeyGeneralBackdropBlur, ScopeGeneral, "general_backdrop_blur"},
 	{KeyGeneralNameSortPolicy, ScopeGeneral, "general_name_sort_policy"},
 	{KeyGeneralImageCacheSizeMib, ScopeGeneral, "general_image_cache_size_mib"},
+	{KeyGeneralUIScale, ScopeGeneral, "general_ui_scale"},
 
 	{KeyModArchiveExtractPathMode, ScopeMod, "mod_archive_extract_path_mode"},
 	{KeyModDeleteArchiveAfterExtract, ScopeMod, "mod_delete_archive_after_extract"},

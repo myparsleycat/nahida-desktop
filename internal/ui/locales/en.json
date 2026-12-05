@@ -2974,6 +2974,8 @@
           "windowBackdropDescription": "Use the Windows Mica effect for the window background. Changing this reopens the window.",
           "backdropBlur": "Blur effect",
           "backdropBlurDescription": "Blur the content behind menus, dialogs, toasts and overlays. Turn this off if the interface is slow.",
+          "uiScale": "UI scale",
+          "uiScaleDescription": "Adjust the size of text and controls in the app windows.",
           "checkUpdate": "Check for updates",
           "runInBackground": "Run in background",
           "runInBackgroundDescription": "Keep running in the background when all windows are closed.",

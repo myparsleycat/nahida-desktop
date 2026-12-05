@@ -106,9 +106,13 @@ func (w *Window) create() *fairy.Window {
 
 	dark, background, text := shell.WindowColors()
 	backdrop := fairy.BackdropNone
+	zoom := float32(1)
 	if settings != nil {
 		if enabled, err := settings.GetWindowBackdrop(context.Background()); err == nil {
 			backdrop = mainWindowBackdrop(enabled)
+		}
+		if scale, err := settings.GetUIScale(context.Background()); err == nil {
+			zoom = scale
 		}
 	}
 	window, err := fairy.NewWindow(fairy.Options{
@@ -117,6 +121,7 @@ func (w *Window) create() *fairy.Window {
 		Height:          mainWindowHeight,
 		MinWidth:        mainWindowMinWidth,
 		MinHeight:       mainWindowMinHeight,
+		Zoom:            zoom,
 		Frameless:       true,
 		Dark:            dark,
 		Background:      background,

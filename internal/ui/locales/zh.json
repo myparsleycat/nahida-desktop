@@ -2966,6 +2966,8 @@
           "windowBackdropDescription": "为窗口背景使用 Windows Mica 效果。更改后窗口会重新打开。",
           "backdropBlur": "模糊效果",
           "backdropBlurDescription": "对菜单、对话框、通知和浮层后面的内容进行模糊处理。界面卡顿时请关闭。",
+          "uiScale": "界面缩放",
+          "uiScaleDescription": "调整应用窗口中文字和控件的大小。",
           "checkUpdate": "检查更新",
           "runInBackground": "后台运行",
           "runInBackgroundDescription": "关闭所有窗口后，应用仍在后台继续运行。",

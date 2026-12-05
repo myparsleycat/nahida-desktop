@@ -358,6 +358,9 @@ func (s *Setting) AdvancedSet(ctx context.Context, key, value string) error {
 	if key == definitionsByKey[KeyGeneralWindowBackdrop].StorageKey {
 		s.opts.Hooks.windowBackdropChanged(parseBooleanSetting(&stored, true))
 	}
+	if key == definitionsByKey[KeyGeneralUIScale].StorageKey {
+		s.opts.Hooks.uiScaleChanged(uiScaleFactor(stored))
+	}
 	s.opts.Hooks.set(key, stored)
 	s.opts.Hooks.rendererReload()
 	return nil
@@ -442,6 +445,15 @@ func (s *Setting) GetTheme(ctx context.Context) (string, error) {
 
 func (s *Setting) GetWindowBackdrop(ctx context.Context) (bool, error) {
 	return s.getBool(ctx, KeyGeneralWindowBackdrop)
+}
+
+// GetUIScale returns the UI scale as a factor, such as 1.25 for 125%.
+func (s *Setting) GetUIScale(ctx context.Context) (float32, error) {
+	value, err := s.getString(ctx, KeyGeneralUIScale)
+	if err != nil {
+		return 1, err
+	}
+	return uiScaleFactor(value), nil
 }
 
 func (s *Setting) GetElevatedHelperEnabled(ctx context.Context) (bool, error) {

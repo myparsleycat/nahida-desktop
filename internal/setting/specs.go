@@ -113,6 +113,11 @@ func buildSpecs() map[string]spec {
 		s.opts.Hooks.logLevelChanged(asString(value))
 		return nil
 	}
+	uiScale := enumSpec(definitionsByKey[KeyGeneralUIScale], defaultUIScale, uiScales)
+	uiScale.afterSet = func(s *Setting, _ context.Context, value any) error {
+		s.opts.Hooks.uiScaleChanged(uiScaleFactor(asString(value)))
+		return nil
+	}
 	elevatedHelper := boolSpec(definitionsByKey[KeyGeneralElevatedHelperEnabled], false)
 	elevatedHelper.afterSet = func(s *Setting, _ context.Context, value any) error {
 		s.opts.Hooks.elevatedHelperChanged(asBool(value))
@@ -207,6 +212,7 @@ func buildSpecs() map[string]spec {
 			},
 		},
 		KeyGeneralBackdropBlur: boolSpec(definitionsByKey[KeyGeneralBackdropBlur], true),
+		KeyGeneralUIScale:      uiScale,
 
 		KeyModArchiveExtractPathMode: enumSpec(
 			definitionsByKey[KeyModArchiveExtractPathMode],

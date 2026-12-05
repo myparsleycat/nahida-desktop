@@ -56,6 +56,7 @@ type runtime struct {
 	transfer        *transfer.Transfer
 	gamebanana      *gamebanana.GameBanana
 	gameBananaLogin *gameBananaLogin
+	modelViewers    *modelViewerWindows
 	mod             *mod.Mod
 	modRuntime      *modruntime.Manager
 	gameLink        *gamelink.Manager

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -755,6 +756,31 @@ func TestToggleViewerSettingsInvokeHooksAndEnableBackground(t *testing.T) {
 	}
 	if len(hotkeys) != 1 || hotkeys[0] != defaultToggleHotkey {
 		t.Fatalf("hotkey hook values = %v, want [%q]", hotkeys, defaultToggleHotkey)
+	}
+}
+
+// The window applies the UI scale only through the hook, so a raw edit in the advanced section must reach it too.
+func TestUIScaleHookReceivesFactor(t *testing.T) {
+	t.Parallel()
+
+	var scales []float32
+	s, _ := openTemp(t, Options{Hooks: Hooks{AfterUIScaleChanged: func(scale float32) { scales = append(scales, scale) }}})
+	ctx := context.Background()
+
+	if err := s.Set(ctx, KeyGeneralUIScale, "125"); err != nil {
+		t.Fatalf("Set: %v", err)
+	}
+	if err := s.Set(ctx, KeyGeneralUIScale, "73"); err != nil {
+		t.Fatalf("Set unknown preset: %v", err)
+	}
+	if err := s.AdvancedSet(ctx, "general_ui_scale", "150"); err != nil {
+		t.Fatalf("AdvancedSet: %v", err)
+	}
+	if err := s.AdvancedSet(ctx, "general_ui_scale", "big"); err != nil {
+		t.Fatalf("AdvancedSet unknown preset: %v", err)
+	}
+	if want := []float32{1.25, 1, 1.5, 1}; !slices.Equal(scales, want) {
+		t.Fatalf("scale hook = %v, want %v", scales, want)
 	}
 }
 

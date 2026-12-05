@@ -110,7 +110,7 @@ func Run(icon []byte) (runErr error) {
 		Wallpaper:    rt.wallpaper,
 	}, font)
 	rt.wallpaper.shell = shell
-	viewers := newModelViewerWindows(shell, icon, font, rt.log, rt.modelViewerClosed)
+	rt.modelViewers = newModelViewerWindows(shell, icon, font, rt.setting, rt.log, rt.modelViewerClosed)
 	startElevatedHelper := sync.OnceFunc(rt.startElevatedHelperIfEnabled)
 	rt.window.Configure(rt.setting, rt.log, icon, shell, font, startElevatedHelper, rt.mainWindowClosed)
 	rt.configureGameBananaLogin(icon, font, shell.Dark)
@@ -165,7 +165,7 @@ func Run(icon []byte) (runErr error) {
 		rt.startup.start(rt.runStartupWork)
 		go rt.restoreWallpaper(rt.wallpaper)
 		launches.Start(fairy.Launch{Args: os.Args, Dir: in.Cwd}, newLaunchHandler(
-			viewers.Open,
+			rt.modelViewers.Open,
 			rt.window.open,
 			func([]string) { rt.window.show() },
 			func(args []string) {
@@ -244,6 +244,7 @@ func (rt *runtime) useSettingHooks() {
 		rt.configureElevatedHelper,
 	)
 	hooks.AfterWindowBackdropChanged = rt.window.SetBackdropEnabled
+	hooks.AfterUIScaleChanged = rt.setUIScale
 	afterSet := hooks.AfterSet
 	hooks.AfterSet = func(key string, value any) {
 		afterSet(key, value)
@@ -283,6 +284,17 @@ func (rt *runtime) useSettingHooks() {
 			Severity: infra.DiagnosticError, Operation: "App:syncAutostart", Stage: "background",
 		})
 	}
+}
+
+// setUIScale applies the UI scale setting to the open main and model viewer windows. It may be called from any
+// goroutine.
+func (rt *runtime) setUIScale(scale float32) {
+	fairy.Go(func() {
+		if window := rt.window.native(); window != nil {
+			window.SetZoom(scale)
+		}
+		rt.modelViewers.SetZoom(scale)
+	})
 }
 
 // mainWindowClosed quits unless the user keeps the app running in the background.

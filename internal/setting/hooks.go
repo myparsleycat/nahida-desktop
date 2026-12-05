@@ -15,6 +15,7 @@ type Hooks struct {
 	AfterBandwidthLimitChanged           func(mibps int)
 	AfterOpenConsoleChanged              func(enabled bool)
 	AfterWindowBackdropChanged           func(enabled bool)
+	AfterUIScaleChanged                  func(scale float32)
 	AfterPersistTogglesChanged           func(enabled bool)
 	AfterToggleViewerAutoGenerateChanged func(enabled bool)
 	AfterToggleViewerHotkeyChanged       func(hotkey string)
@@ -107,6 +108,12 @@ func (h Hooks) openConsoleChanged(enabled bool) {
 func (h Hooks) windowBackdropChanged(enabled bool) {
 	if h.AfterWindowBackdropChanged != nil {
 		h.AfterWindowBackdropChanged(enabled)
+	}
+}
+
+func (h Hooks) uiScaleChanged(scale float32) {
+	if h.AfterUIScaleChanged != nil {
+		h.AfterUIScaleChanged(scale)
 	}
 }
 
