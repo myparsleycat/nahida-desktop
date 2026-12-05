@@ -973,10 +973,11 @@ func TestFirstProviderDeploymentKeepsCachedRelease(t *testing.T) {
 	}
 }
 
-func TestCustomDLLFollowsProviderUpdates(t *testing.T) {
+func TestCustomDLLSkipsProviderRelease(t *testing.T) {
 	ctx := context.Background()
-	service, client, _ := newProviderTestService(t, []providerTestRelease{
-		{tag: "v0.2.0", data: testCustomDLLImage("0.2.0")},
+	image := testCustomDLLImage("0.2.0")
+	service, client, downloads := newProviderTestService(t, []providerTestRelease{
+		{tag: "v0.2.0", data: image, digest: providerTestDigest(image)},
 		{tag: "v1.3.5", signed: true},
 	})
 	fork := "myparsleycat"
@@ -998,8 +999,13 @@ func TestCustomDLLFollowsProviderUpdates(t *testing.T) {
 	if err := service.SaveImporterConfig(ctx, "GIMI", cfg); err != nil {
 		t.Fatal(err)
 	}
-	// The custom DLL replaces only the fork's d3d11.dll, so the fork's releases are followed and the signed
-	// libraries no deployment uses are not announced.
+	if provider, err := service.providerRuntimeDLL(ctx, cfg); err != nil || provider != nil || downloads.Load() != 0 {
+		t.Fatalf("provider release prepared for custom DLL = %t, downloads = %d, err = %v",
+			provider != nil, downloads.Load(), err)
+	}
+	if version, err := service.resolveLibsVersion(ctx, cfg); err != nil || version != "1.3.5" {
+		t.Fatalf("signed libraries for custom DLL = %q, err = %v", version, err)
+	}
 	statuses, err := service.CheckUpdates(ctx, false)
 	if err != nil {
 		t.Fatal(err)
@@ -1007,7 +1013,7 @@ func TestCustomDLLFollowsProviderUpdates(t *testing.T) {
 	tracked := func(pkg string) bool {
 		return slices.ContainsFunc(statuses, func(status UpdateStatus) bool { return status.Package == pkg })
 	}
-	if !tracked(providerTestPackage) || tracked("xxmi-libs") {
+	if tracked(providerTestPackage) || !tracked("xxmi-libs") {
 		t.Fatalf("updates under a custom DLL = %+v", statuses)
 	}
 }

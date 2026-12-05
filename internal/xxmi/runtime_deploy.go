@@ -195,7 +195,7 @@ func (x *XXMI) resolveLibsVersion(ctx context.Context, cfg ImporterConfig) (stri
 	}
 
 	// A provider d3d11.dll is built for one signed release, which is the one deployed under it.
-	provider, err := x.libsProvider(ctx, cfg)
+	provider, err := x.deployedLibsProvider(ctx, cfg)
 	if err != nil {
 		return "", err
 	}

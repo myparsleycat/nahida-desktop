@@ -154,7 +154,7 @@ func (x *XXMI) libsCacheReferences(ctx context.Context) (string, map[string]Cach
 
 		// A provider d3d11.dll deploys over the signed libraries its release was built on, whichever
 		// signed release is the latest. A self-contained provider release takes nothing from them.
-		provider, err := x.libsProvider(ctx, cfg)
+		provider, err := x.deployedLibsProvider(ctx, cfg)
 		if err != nil {
 			return "", nil, err
 		}

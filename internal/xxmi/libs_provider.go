@@ -645,7 +645,7 @@ func (x *XXMI) libsReleases(ctx context.Context, cfg ImporterConfig) ([]libsRele
 		}
 		return []libsRelease{{version: version}}, nil
 	}
-	spec, err := x.libsProvider(ctx, cfg)
+	spec, err := x.deployedLibsProvider(ctx, cfg)
 	if err != nil {
 		return nil, err
 	}
@@ -967,10 +967,7 @@ func (x *XXMI) sharedLibsProvider(ctx context.Context) (libsProviderSpec, error)
 	return fallback, nil
 }
 
-// libsProvider returns the provider whose libraries an importer deploys, which is also the one its updates
-// follow. Only the XXMI runtime has one; an importer without its own choice follows the shared provider. A
-// user-provided DLL replaces only the provider's d3d11.dll, so the provider's release still decides the libraries
-// deployed beside it.
+// libsProvider returns the configured provider. An XXMI importer without its own choice follows the shared provider.
 func (x *XXMI) libsProvider(ctx context.Context, cfg ImporterConfig) (libsProviderSpec, error) {
 	fallback, _ := lookupLibsProvider(signedLibsProvider)
 	if cfg.Mode != RuntimeXXMI {
@@ -1056,10 +1053,23 @@ func (x *XXMI) MigrateCustomDLLSignedPins(ctx context.Context) error {
 		time.Now().UTC().Format(time.RFC3339Nano))
 }
 
+// deployedLibsProvider selects the signed libraries when a configured user DLL supplies d3d11.dll.
+func (x *XXMI) deployedLibsProvider(ctx context.Context, cfg ImporterConfig) (libsProviderSpec, error) {
+	id, err := x.customDLLID(ctx, cfg)
+	if err != nil {
+		return libsProviderSpec{}, err
+	}
+	if id != "" {
+		provider, _ := lookupLibsProvider(signedLibsProvider)
+		return provider, nil
+	}
+	return x.libsProvider(ctx, cfg)
+}
+
 // providerRuntimeDLL returns the verified cached release of the importer's provider, or nil when the provider
-// ships the whole signed package.
+// uses the signed package or a configured user DLL supplies d3d11.dll.
 func (x *XXMI) providerRuntimeDLL(ctx context.Context, cfg ImporterConfig) (*providerRelease, error) {
-	spec, err := x.libsProvider(ctx, cfg)
+	spec, err := x.deployedLibsProvider(ctx, cfg)
 	if err != nil || spec.overlayPackage == "" {
 		return nil, err
 	}
@@ -1077,7 +1087,7 @@ func (x *XXMI) providerRuntimeDLL(ctx context.Context, cfg ImporterConfig) (*pro
 // deploysSelfContainedProvider reports whether the importer's next deployment writes a self-contained provider
 // release, which needs no signed libraries.
 func (x *XXMI) deploysSelfContainedProvider(ctx context.Context, cfg ImporterConfig) (bool, error) {
-	spec, err := x.libsProvider(ctx, cfg)
+	spec, err := x.deployedLibsProvider(ctx, cfg)
 	if err != nil || spec.overlayPackage == "" {
 		return false, err
 	}

@@ -38,6 +38,7 @@ func (x *XXMI) RepairRuntime(ctx context.Context, key string) ([]string, error) 
 	if err := ValidateImporterSettings(key, cfg); err != nil {
 		return nil, err
 	}
+	cfg.Migoto.UnsafeMode = false
 	warnings := []string{}
 	switch cfg.Mode {
 	case RuntimeXXMI:
@@ -75,7 +76,6 @@ func (x *XXMI) RepairRuntime(ctx context.Context, key string) ([]string, error) 
 			return nil, err
 		}
 	}
-	cfg.Migoto.UnsafeMode = false
 	deployment, err := x.deployRuntime(ctx, key, cfg, true)
 	return append(warnings, deployment.warnings...), err
 }
