@@ -85,7 +85,7 @@ func (x *XXMI) CheckUpdates(ctx context.Context, force bool) ([]UpdateStatus, er
 		}
 		source, _ := PackageSource(row.Key, cfg)
 		packages[ImporterPackageID(row.Key, source)] = struct{}{}
-		provider, err := x.deployedLibsProvider(ctx, cfg)
+		provider, err := x.libsProvider(ctx, cfg)
 		if err != nil {
 			return nil, err
 		}

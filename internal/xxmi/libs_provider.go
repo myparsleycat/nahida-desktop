@@ -70,8 +70,8 @@ type libsProviderSpec struct {
 	versionMark string
 	// unmarkedSince is the first provider release tagged without the version mark. Those releases are versioned
 	// apart from the signed releases and ship providerRuntimeFiles, so they deploy without a signed release. A
-	// user-provided DLL that follows one of them deploys over the latest signed release. A pin below it names a
-	// signed release, as pins of the provider may.
+	// signed runtime or injector that the shared version holds to one of them deploys the latest signed release.
+	// A pin below it names a signed release, as pins of the provider may.
 	unmarkedSince string
 	// smoothMotion is whether the provider's d3d11.dll renders alongside NVIDIA Smooth Motion. Without it,
 	// Smooth Motion has to be off for mods to load.
@@ -308,8 +308,8 @@ func (x *XXMI) signedPin(ctx context.Context, spec libsProviderSpec, version str
 }
 
 // signedLibsOf returns the signed libraries a version of spec deploys over. A provider release without the version
-// mark is self-contained and names none, so a user-provided DLL or an injector that follows it takes the latest
-// signed release, held back to the one deployed in folder until that is cached.
+// mark is self-contained and names none, so a signed runtime or an injector that follows it takes the latest signed
+// release, held back to the one deployed in folder until that is cached.
 func (x *XXMI) signedLibsOf(ctx context.Context, spec libsProviderSpec, version, folder string) (string, error) {
 	unmarked, err := x.unmarkedProviderRelease(ctx, spec, version)
 	if err != nil {
@@ -330,8 +330,8 @@ func (x *XXMI) ensureProviderSignedLibs(ctx context.Context, spec libsProviderSp
 }
 
 // signedLibsToFetch returns the signed release to download ahead of a deployment of a version of spec, or "" for a
-// self-contained provider release, which needs none. A user-provided DLL that follows such a release downloads the
-// signed release it deploys over when it is deployed.
+// self-contained provider release, which needs none. A signed runtime that follows such a release downloads the
+// signed release it deploys when it is deployed.
 func (x *XXMI) signedLibsToFetch(ctx context.Context, spec libsProviderSpec, version string) (string, error) {
 	unmarked, err := x.unmarkedProviderRelease(ctx, spec, version)
 	if err != nil || unmarked {
@@ -431,7 +431,7 @@ func signedLibsReplacement(releases []github.Release, signed string, confirmed b
 }
 
 // pinProvider returns the provider whose releases an importer's libraries pin names: the shared provider for the
-// shared version, otherwise the importer's own provider. A user-provided DLL does not change it.
+// shared version, otherwise the importer's own provider.
 func (x *XXMI) pinProvider(ctx context.Context, cfg ImporterConfig) (libsProviderSpec, error) {
 	if cfg.XXMIVersion.Follow == followShared {
 		return x.sharedLibsProvider(ctx)
@@ -552,22 +552,6 @@ func (x *XXMI) SetSharedLibsProvider(ctx context.Context, provider string) (retu
 		if own == "" {
 			continue
 		}
-
-		// A user-provided DLL deploys over the signed libraries, which a pin of either provider names unless it is a
-		// provider release without the version mark.
-		custom, err := x.launchesCustomDLL(ctx, cfg)
-		if err != nil {
-			return err
-		}
-		if custom {
-			signed, err := x.signedPin(ctx, from, own)
-			if err != nil {
-				return err
-			}
-			if signed != "" {
-				continue
-			}
-		}
 		moved, err := x.providerPin(ctx, from, spec, own)
 		if err != nil {
 			return err
@@ -641,8 +625,10 @@ func (x *XXMI) sharedLibsProvider(ctx context.Context) (libsProviderSpec, error)
 	return fallback, nil
 }
 
-// libsProvider returns the provider whose libraries an importer deploys. Only the XXMI runtime has one; an
-// importer without its own choice follows the shared provider.
+// libsProvider returns the provider whose libraries an importer deploys, which is also the one its updates
+// follow. Only the XXMI runtime has one; an importer without its own choice follows the shared provider. A
+// user-provided DLL replaces only the provider's d3d11.dll, so the provider's release still decides the libraries
+// deployed beside it.
 func (x *XXMI) libsProvider(ctx context.Context, cfg ImporterConfig) (libsProviderSpec, error) {
 	fallback, _ := lookupLibsProvider(signedLibsProvider)
 	if cfg.Mode != RuntimeXXMI {
@@ -657,25 +643,81 @@ func (x *XXMI) libsProvider(ctx context.Context, cfg ImporterConfig) (libsProvid
 	return fallback, nil
 }
 
-// deployedLibsProvider returns the provider whose d3d11.dll the importer's next deployment writes, which is
-// also the one its updates follow. A user-provided DLL takes that file's place, so the provider it hides is
-// neither downloaded nor allowed to hold back a launch.
-func (x *XXMI) deployedLibsProvider(ctx context.Context, cfg ImporterConfig) (libsProviderSpec, error) {
-	custom, err := x.launchesCustomDLL(ctx, cfg)
+// MigrateCustomDLLSignedPins gives the signed provider to importers that launch a user-provided DLL with a pin of
+// their own that names a signed release under a provider with its own DLL. Such a DLL used to deploy over the
+// signed release the pin names whatever the provider, which may have no release built on it, so following the
+// provider would fail launches that worked. An importer reached by the shared custom DLL takes it as its own, as
+// a provider of its own stops the shared one from reaching it.
+func (x *XXMI) MigrateCustomDLLSignedPins(ctx context.Context) error {
+	client, err := x.settingsClient()
 	if err != nil {
-		return libsProviderSpec{}, err
+		return err
 	}
-	if custom {
-		fallback, _ := lookupLibsProvider(signedLibsProvider)
-		return fallback, nil
+	state, err := client.SchemaState.Get(ctx, db.SchemaKeyXXMICustomDLLSignedPins)
+	if err != nil {
+		return err
 	}
-	return x.libsProvider(ctx, cfg)
+	if state != nil && state.Value == "1" {
+		return nil
+	}
+	rows, err := client.XXMIImporters.List(ctx)
+	if err != nil {
+		return err
+	}
+
+	var errs []error
+	for _, row := range rows {
+		err := func() error {
+			cfg, err := x.GetImporterConfig(ctx, row.Key)
+			if err != nil {
+				return err
+			}
+			pin := normalizeVersion(cfg.XXMIVersion.Pinned)
+			if cfg.Mode != RuntimeXXMI || cfg.XXMIVersion.Follow == followShared || pin == "" {
+				return nil
+			}
+			spec, err := x.libsProvider(ctx, cfg)
+			if err != nil {
+				return err
+			}
+			if spec.overlayPackage == "" || strings.Contains(pin, spec.versionMark) ||
+				spec.unmarkedSince != "" && semver.Compare("v"+pin, "v"+spec.unmarkedSince) >= 0 {
+				return nil
+			}
+			if custom, err := x.launchesCustomDLL(ctx, cfg); err != nil || !custom {
+				return err
+			}
+
+			if cfg.LibsProvider == "" && cfg.CustomDLL == "" {
+				if cfg.CustomDLL, err = x.customDLLID(ctx, cfg); err != nil {
+					return err
+				}
+			}
+			cfg.LibsProvider = signedLibsProvider
+			if err := x.SaveImporterConfig(ctx, row.Key, cfg); err != nil {
+				return err
+			}
+			x.log.Info(map[string]any{"importer": row.Key, "pin": pin, "from": spec.id, "customDll": cfg.CustomDLL},
+				"XXMI.MigrateCustomDLLSignedPins")
+			return nil
+		}()
+		if err != nil {
+			errs = append(errs, infra.AnnotateError(err, infra.Diagnostic{
+				Operation: "migrate-custom-dll-signed-pins", Fields: map[string]any{"importer": row.Key},
+			}))
+		}
+	}
+	if len(errs) > 0 {
+		return errors.Join(errs...)
+	}
+	return client.SchemaState.Upsert(ctx, db.SchemaKeyXXMICustomDLLSignedPins, "1",
+		time.Now().UTC().Format(time.RFC3339Nano))
 }
 
 // providerRuntimeDLL returns the cached d3d11.dll of the importer's provider, or nil when the provider
 // ships the whole signed package.
 func (x *XXMI) providerRuntimeDLL(ctx context.Context, cfg ImporterConfig) (*providerRuntimeDLL, error) {
-	spec, err := x.deployedLibsProvider(ctx, cfg)
+	spec, err := x.libsProvider(ctx, cfg)
 	if err != nil || spec.overlayPackage == "" {
 		return nil, err
 	}
@@ -717,7 +759,7 @@ func (x *XXMI) providerRuntimeDLL(ctx context.Context, cfg ImporterConfig) (*pro
 // deploysSelfContainedProvider reports whether the importer's next deployment writes a self-contained provider
 // release, which needs no signed libraries.
 func (x *XXMI) deploysSelfContainedProvider(ctx context.Context, cfg ImporterConfig) (bool, error) {
-	spec, err := x.deployedLibsProvider(ctx, cfg)
+	spec, err := x.libsProvider(ctx, cfg)
 	if err != nil || spec.overlayPackage == "" {
 		return false, err
 	}
@@ -1064,7 +1106,7 @@ func (x *XXMI) ensureProviderDLL(ctx context.Context, spec libsProviderSpec, ver
 // the digests they were downloaded with, so a release published again under its version is not fetched
 // otherwise. A download that fails leaves the cached entry as it was.
 func (x *XXMI) redownloadProviderRelease(ctx context.Context, cfg ImporterConfig) (string, error) {
-	spec, err := x.deployedLibsProvider(ctx, cfg)
+	spec, err := x.libsProvider(ctx, cfg)
 	if err != nil || spec.overlayPackage == "" {
 		return "", err
 	}

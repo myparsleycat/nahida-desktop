@@ -393,7 +393,7 @@ func TestCheckUpdatesDoesNotOfferDowngradeFromPublishedPrerelease(t *testing.T) 
 			x.UseClient(client)
 			useBuiltinLauncher(t, x)
 
-			// The signed provider makes the importer follow the SpectrumQT releases, as a user-provided DLL does.
+			// The signed provider makes the importer follow the SpectrumQT releases.
 			cfg, err := DefaultImporterConfig("GIMI", t.TempDir())
 			if err != nil {
 				t.Fatal(err)

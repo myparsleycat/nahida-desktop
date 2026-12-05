@@ -181,7 +181,7 @@ func (x *XXMI) resolveLibsVersion(ctx context.Context, cfg ImporterConfig) (stri
 	}
 
 	// A provider d3d11.dll is built for one signed release, which is the one deployed under it.
-	provider, err := x.deployedLibsProvider(ctx, cfg)
+	provider, err := x.libsProvider(ctx, cfg)
 	if err != nil {
 		return "", err
 	}
@@ -193,7 +193,8 @@ func (x *XXMI) resolveLibsVersion(ctx context.Context, cfg ImporterConfig) (stri
 		return x.signedLibsOf(ctx, provider, version, cfg.ImporterFolder)
 	}
 	if pin != "" {
-		// A user-provided DLL deploys over the signed libraries the pin of the importer's provider names.
+		// The shared version may name a release of a provider with its own DLL; the signed release it names is
+		// deployed here.
 		spec, err := x.pinProvider(ctx, cfg)
 		if err != nil {
 			return "", err

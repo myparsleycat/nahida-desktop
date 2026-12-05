@@ -120,6 +120,7 @@ func (rt *runtime) runStartupWork(ctx context.Context) {
 		{"d3d-builds", rt.tools.CleanupStaleD3DBuilds},
 	})
 	rt.runStartupSteps(ctx, []startupStep{
+		{"xxmi-custom-dll-pins", rt.xxmi.MigrateCustomDLLSignedPins},
 		{"d3dx-overrides", rt.xxmi.MigrateD3DXOverrides},
 		{"d3dx-shader-cache", rt.xxmi.MigrateShaderCache},
 		{"bisect-recovery", rt.tools.RecoverBisects},

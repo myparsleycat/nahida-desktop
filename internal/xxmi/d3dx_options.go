@@ -426,8 +426,12 @@ func (x *XXMI) GetD3DXOptions(ctx context.Context, importer string) ([]D3DXOptio
 // pendingProviderINI returns the cached d3dx.ini of the provider release the importer's next deployment
 // writes, along with the runtime manifest Source of the XXMI libraries that deployment names, or nil and "".
 // Nothing is downloaded: a release that is not cached yet lists its options after the launch that fetches it.
+// The d3dx.ini lists the options of the provider's d3d11.dll, so a user-provided DLL in its place has none.
 func (x *XXMI) pendingProviderINI(ctx context.Context, cfg ImporterConfig) (providerINI []byte, libsSource string) {
-	spec, err := x.deployedLibsProvider(ctx, cfg)
+	if custom, err := x.launchesCustomDLL(ctx, cfg); err != nil || custom {
+		return nil, ""
+	}
+	spec, err := x.libsProvider(ctx, cfg)
 	if err != nil || spec.overlayPackage == "" {
 		return nil, ""
 	}

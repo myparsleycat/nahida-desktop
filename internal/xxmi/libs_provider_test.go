@@ -751,56 +751,11 @@ func TestFirstProviderDeploymentKeepsCachedRelease(t *testing.T) {
 	}
 }
 
-func TestAdoptedDLLHidesProvider(t *testing.T) {
+func TestCustomDLLFollowsProviderUpdates(t *testing.T) {
 	ctx := context.Background()
-
-	// The fork release cannot be verified, so any attempt to download it fails.
-	service, client, downloads := newProviderTestService(t, []providerTestRelease{
+	service, client, _ := newProviderTestService(t, []providerTestRelease{
 		{tag: "v0.2.0", data: testCustomDLLImage("0.2.0")},
-	})
-	fork := "myparsleycat"
-	if err := client.Settings.Upsert(ctx, sharedLibsProviderKey, &fork); err != nil {
-		t.Fatal(err)
-	}
-	folder := filepath.Join(t.TempDir(), "GIMI")
-	writeTestFile(t, filepath.Join(folder, customDLLName), []byte("user build"))
-	if err := service.EnableImporter(ctx, "GIMI", folder); err != nil {
-		t.Fatal(err)
-	}
-	if err := service.AdoptUserRuntime(ctx, "GIMI", folder); err != nil {
-		t.Fatal(err)
-	}
-	cfg, err := service.GetImporterConfig(ctx, "GIMI")
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if provider, err := service.providerRuntimeDLL(ctx, cfg); err != nil || provider != nil {
-		t.Fatalf("provider DLL for a kept user DLL = %v, err = %v", provider, err)
-	}
-	statuses, err := service.CheckUpdates(ctx, false)
-	if err != nil || slices.ContainsFunc(statuses, func(status UpdateStatus) bool {
-		return status.Package == providerTestPackage
-	}) {
-		t.Fatalf("a provider hidden by the kept DLL was tracked: %+v, err = %v", statuses, err)
-	}
-	if downloads.Load() != 0 {
-		t.Fatalf("downloaded %d times", downloads.Load())
-	}
-
-	// Once the importer stops keeping the file, the provider's DLL is what the deployment needs.
-	cfg.Migoto.UnsafeMode = false
-	if _, err := service.providerRuntimeDLL(ctx, cfg); err == nil {
-		t.Fatal("an unverifiable provider release was accepted")
-	}
-}
-
-func TestCustomDLLHidesProviderUpdates(t *testing.T) {
-	ctx := context.Background()
-
-	// The fork release cannot be verified, so any attempt to install it fails.
-	service, client, downloads := newProviderTestService(t, []providerTestRelease{
-		{tag: "v0.2.0", data: testCustomDLLImage("0.2.0")},
+		{tag: "v1.3.5", signed: true},
 	})
 	fork := "myparsleycat"
 	if err := client.Settings.Upsert(ctx, sharedLibsProviderKey, &fork); err != nil {
@@ -821,43 +776,110 @@ func TestCustomDLLHidesProviderUpdates(t *testing.T) {
 	if err := service.SaveImporterConfig(ctx, "GIMI", cfg); err != nil {
 		t.Fatal(err)
 	}
-	tracksProvider := func() bool {
-		t.Helper()
-		statuses, err := service.CheckUpdates(ctx, false)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return slices.ContainsFunc(statuses, func(status UpdateStatus) bool {
-			return status.Package == providerTestPackage
-		})
+	// The custom DLL replaces only the fork's d3d11.dll, so the fork's releases are followed and the signed
+	// libraries no deployment uses are not announced.
+	statuses, err := service.CheckUpdates(ctx, false)
+	if err != nil {
+		t.Fatal(err)
 	}
+	tracked := func(pkg string) bool {
+		return slices.ContainsFunc(statuses, func(status UpdateStatus) bool { return status.Package == pkg })
+	}
+	if !tracked(providerTestPackage) || tracked("xxmi-libs") {
+		t.Fatalf("updates under a custom DLL = %+v", statuses)
+	}
+}
 
-	if tracksProvider() {
-		t.Fatal("a provider hidden by the custom DLL was tracked")
+func useTestSharedCustomDLL(t *testing.T, service *XXMI) string {
+	t.Helper()
+	ctx := context.Background()
+	source := filepath.Join(t.TempDir(), "d3d11.dll")
+	writeTestFile(t, source, testCustomDLLImage("shared"))
+	dll, err := service.ImportCustomDLL(ctx, source)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if err := service.autoUpdateForLaunch(ctx, "GIMI", nil); err != nil || downloads.Load() != 0 {
-		t.Fatalf("launch update downloaded %d times, err = %v", downloads.Load(), err)
+	if err := service.SetSharedCustomDLL(ctx, dll.ID); err != nil {
+		t.Fatal(err)
 	}
+	return dll.ID
+}
 
-	// Restoring the official DLL drops the custom DLL and keeps the fork from taking its place.
-	restored := officialDLLConfig(cfg, signedLibsVersion, "")
-	if spec, err := service.libsProvider(ctx, restored); err != nil || spec.id != signedLibsProvider {
-		t.Fatalf("restored provider = %q, err = %v", spec.id, err)
+func TestRestoreOfficialDLLDetachesSharedCustomDLL(t *testing.T) {
+	ctx := context.Background()
+	image := testCustomDLLImage("2.0.0")
+	service, _, _ := newProviderTestService(t, []providerTestRelease{{
+		tag: "v2.0.0", data: image, digest: providerTestDigest(image),
+		companions: map[string][]byte{
+			providerLoaderName: testCustomDLLImage("loader"), providerCompilerName: testCustomDLLImage("compiler"),
+		},
+	}})
+	service.findProcess = noGameProcess
+	useTestSharedCustomDLL(t, service)
+	folder := filepath.Join(t.TempDir(), "GIMI")
+	writeTestFile(t, filepath.Join(folder, "d3dx.ini"), []byte("[Loader]"))
+	if err := service.EnableImporter(ctx, "GIMI", folder); err != nil {
+		t.Fatal(err)
 	}
-	if id, err := service.customDLLID(ctx, restored); err != nil || id != "" || restored.Migoto.UnsafeMode {
-		t.Fatalf("restored custom DLL = %q, unsafe = %t, err = %v", id, restored.Migoto.UnsafeMode, err)
+	cfg, err := service.GetImporterConfig(ctx, "GIMI")
+	if err != nil {
+		t.Fatal(err)
 	}
-
-	// Without the custom DLL the fork is what the importer deploys, and its updates count again.
-	cfg.Migoto.UnsafeMode, cfg.CustomDLL = false, ""
+	cfg.Migoto.UnsafeMode = true
 	if err := service.SaveImporterConfig(ctx, "GIMI", cfg); err != nil {
 		t.Fatal(err)
 	}
-	if !tracksProvider() {
-		t.Fatal("the deployed provider was not tracked")
+
+	if _, err := service.RestoreOfficialDLL(ctx, "GIMI"); err != nil {
+		t.Fatal(err)
 	}
-	if err := service.autoUpdateForLaunch(ctx, "GIMI", nil); err == nil {
-		t.Fatal("an unverifiable provider release was installed")
+	assertFileContent(t, filepath.Join(folder, customDLLName), string(image))
+	// Unsafe mode is also what other user-managed files need, so turning it on again must not bring the DLL back.
+	restored, err := service.GetImporterConfig(ctx, "GIMI")
+	if err != nil {
+		t.Fatal(err)
+	}
+	restored.Migoto.UnsafeMode = true
+	if id, err := service.customDLLID(ctx, restored); err != nil || id != "" {
+		t.Fatalf("custom DLL after restoring = %q, err = %v", id, err)
+	}
+}
+
+func TestMigrateCustomDLLSignedPinsKeepsSignedLibraries(t *testing.T) {
+	ctx := context.Background()
+	service, _, _ := newProviderTestService(t, nil)
+	shared := useTestSharedCustomDLL(t, service)
+	save := func(key, provider string) {
+		t.Helper()
+		cfg, err := DefaultImporterConfig(key, t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		cfg.Enabled, cfg.LibsProvider, cfg.XXMIVersion = true, provider, VersionPin{Pinned: "1.3.5"}
+		cfg.Migoto.UnsafeMode = true
+		if err := service.SaveImporterConfig(ctx, key, cfg); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// GIMI launches the shared custom DLL over the signed release its pin names. SRMI is in unsafe mode with no
+	// DLL of its own, so the fork's DLL is what it launches.
+	save("GIMI", "")
+	save("SRMI", defaultLibsProvider)
+
+	if err := service.MigrateCustomDLLSignedPins(ctx); err != nil {
+		t.Fatal(err)
+	}
+	gimi, err := service.GetImporterConfig(ctx, "GIMI")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gimi.LibsProvider != signedLibsProvider || gimi.XXMIVersion.Pinned != "1.3.5" || gimi.CustomDLL != shared {
+		t.Fatalf("GIMI provider = %q, version = %+v, custom DLL = %q", gimi.LibsProvider, gimi.XXMIVersion,
+			gimi.CustomDLL)
+	}
+	srmi, err := service.GetImporterConfig(ctx, "SRMI")
+	if err != nil || srmi.LibsProvider != defaultLibsProvider {
+		t.Fatalf("SRMI provider = %q, err = %v", srmi.LibsProvider, err)
 	}
 }
 

@@ -3297,7 +3297,7 @@
           "cacheIssue": "Cache issue",
           "libs": "XXMI libraries",
           "customDll": "Custom DLL",
-          "customDllDescription": "A user-provided d3d11.dll is in use instead of the signed XXMI library. XXMI library updates will not replace it.",
+          "customDllDescription": "A user-provided d3d11.dll is in use instead of the XXMI library's d3d11.dll. XXMI library updates will not replace it.",
           "restoreOfficialDll": "Restore official DLL",
           "officialDllRestored": "Official DLL restored",
           "customDllSelect": "Select DLL",

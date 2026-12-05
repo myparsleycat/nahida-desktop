@@ -2,7 +2,6 @@ package xxmi
 
 import (
 	"bytes"
-	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -106,31 +105,10 @@ func (x *XXMI) AdoptUserRuntime(ctx context.Context, importer, folder string) er
 // ErrImporterChanged reports that the importer no longer uses the folder an operation was started for.
 var ErrImporterChanged = errors.New("XXMI_IMPORTER_CHANGED")
 
-// officialDLLConfig returns cfg changed to run the signed XXMI d3d11.dll. The provider is set on the importer
-// itself, so a shared provider that ships its own DLL does not bring that one back at the next launch. A version
-// that followed the shared settings becomes the importer's own with it: sharedVersion is the shared pin, which
-// names a release of the shared provider. signedPin returns the signed release a pin names, or "" for a provider
-// release without the version mark, which names none and leaves the importer following the latest one.
-func officialDLLConfig(cfg ImporterConfig, signedPin func(string) string, sharedVersion string) ImporterConfig {
-	cfg.Migoto.UnsafeMode = false
-	cfg.CustomDLL = ""
-	cfg.LibsProvider = signedLibsProvider
-	if cfg.XXMIVersion.Follow != followShared {
-		if cfg.XXMIVersion.Pinned != "" && signedPin(cfg.XXMIVersion.Pinned) == "" {
-			cfg.XXMIVersion = VersionPin{Follow: "latest"}
-		}
-		return cfg
-	}
-
-	cfg.XXMIVersion = VersionPin{Follow: "latest"}
-	if version := signedPin(sharedVersion); version != "" {
-		cfg.XXMIVersion = VersionPin{Pinned: version}
-	}
-	return cfg
-}
-
-// RestoreOfficialDLL replaces a user-provided or provider d3d11.dll with the signed XXMI library and turns
-// unsafe mode back off. A replaced user DLL is kept in the XXMI backup folder by the runtime deployment.
+// RestoreOfficialDLL replaces a user-provided d3d11.dll with the one of the importer's libraries provider and turns
+// unsafe mode back off. The provider and version selections stay as they are, except that an importer reached by
+// the shared custom DLL takes the shared provider and version as its own, so turning unsafe mode on again does
+// not bring that DLL back. A replaced user DLL is kept in the XXMI backup folder by the runtime deployment.
 func (x *XXMI) RestoreOfficialDLL(ctx context.Context, importer string) (warnings []string, returnErr error) {
 	stage := "acquire"
 	folder := ""
@@ -164,27 +142,38 @@ func (x *XXMI) RestoreOfficialDLL(ctx context.Context, importer string) (warning
 	if cfg.Mode != RuntimeXXMI {
 		return nil, errors.New("XXMI_LEGACY_RUNTIME_UNSUPPORTED")
 	}
+	if cfg.LibsProvider == "" {
+		client, err := x.settingsClient()
+		if err != nil {
+			return nil, err
+		}
+		sharedDLL, err := client.Settings.GetValue(ctx, sharedCustomDLLKey)
+		if err != nil {
+			return nil, err
+		}
+		if sharedDLL != nil && strings.TrimSpace(*sharedDLL) != "" {
+			spec, err := x.sharedLibsProvider(ctx)
+			if err != nil {
+				return nil, err
+			}
+			if cfg.XXMIVersion.Follow == followShared {
+				pin, _, err := x.libsPin(ctx, cfg)
+				if err != nil {
+					return nil, err
+				}
+				cfg.XXMIVersion = VersionPin{Follow: "latest"}
+				if pin != "" {
+					cfg.XXMIVersion = VersionPin{Pinned: pin}
+				}
+			}
+			cfg.LibsProvider = spec.id
+		}
+	}
 
 	// Without unsafe mode the deployment no longer preserves user-managed files, so it backs up the custom
-	// DLL and writes the signed one in its place.
+	// DLL and writes the provider's in its place.
 	stage = "deploy-runtime"
-	sharedVersion, _, err := x.libsPin(ctx, cfg)
-	if err != nil {
-		return nil, err
-	}
-	pinSpec, err := x.pinProvider(ctx, cfg)
-	if err != nil {
-		return nil, err
-	}
-	var pinErr error
-	cfg = officialDLLConfig(cfg, func(version string) string {
-		signed, err := x.signedPin(ctx, pinSpec, version)
-		pinErr = cmp.Or(pinErr, err)
-		return signed
-	}, sharedVersion)
-	if pinErr != nil {
-		return nil, pinErr
-	}
+	cfg.Migoto.UnsafeMode, cfg.CustomDLL = false, ""
 	warnings, err = x.deployRuntime(ctx, importer, cfg, false)
 	if err != nil {
 		return nil, err

@@ -183,10 +183,10 @@ func (ic *importerContext) launchesCustomDLL(c xxmi.ImporterConfig) bool {
 	return ic.appliedDLL(c) != "" || kept
 }
 
-// deployedProvider is the provider whose libraries the importer deploys. A legacy runtime and a user-provided DLL
-// deploy the first provider's signed libraries.
+// deployedProvider is the provider whose libraries the importer deploys. A legacy runtime deploys the first
+// provider's signed libraries.
 func (ic *importerContext) deployedProvider(c xxmi.ImporterConfig) string {
-	if c.Mode == xxmi.RuntimeXXMI && !ic.launchesCustomDLL(c) {
+	if c.Mode == xxmi.RuntimeXXMI {
 		if c.LibsProvider != "" {
 			return c.LibsProvider
 		}

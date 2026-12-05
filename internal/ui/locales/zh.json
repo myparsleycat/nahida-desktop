@@ -3249,7 +3249,7 @@
           "cacheIssue": "缓存问题",
           "libs": "XXMI 库",
           "customDll": "自定义 DLL",
-          "customDllDescription": "当前使用的是用户提供的 d3d11.dll，而不是已签名的 XXMI 库。更新 XXMI 库不会替换它。",
+          "customDllDescription": "当前使用的是用户提供的 d3d11.dll，而不是 XXMI 库的 d3d11.dll。更新 XXMI 库不会替换它。",
           "restoreOfficialDll": "恢复官方 DLL",
           "officialDllRestored": "已恢复官方 DLL",
           "customDllSelect": "选择 DLL",

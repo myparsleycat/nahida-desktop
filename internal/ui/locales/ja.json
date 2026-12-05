@@ -3249,7 +3249,7 @@
           "cacheIssue": "キャッシュの問題",
           "libs": "XXMI ライブラリ",
           "customDll": "カスタム DLL",
-          "customDllDescription": "署名済みの XXMI ライブラリではなく、ユーザー提供の d3d11.dll を使用しています。XXMI ライブラリを更新しても置き換えられません。",
+          "customDllDescription": "XXMI ライブラリの d3d11.dll ではなく、ユーザー提供の d3d11.dll を使用しています。XXMI ライブラリを更新しても置き換えられません。",
           "restoreOfficialDll": "公式 DLL に戻す",
           "officialDllRestored": "公式 DLL に戻しました",
           "customDllSelect": "DLL を選択",

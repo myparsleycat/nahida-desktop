@@ -3249,7 +3249,7 @@
           "cacheIssue": "캐시 문제",
           "libs": "XXMI 라이브러리",
           "customDll": "사용자 DLL",
-          "customDllDescription": "서명된 XXMI 라이브러리 대신 사용자가 제공한 d3d11.dll을 사용하고 있습니다. XXMI 라이브러리를 업데이트해도 교체되지 않습니다.",
+          "customDllDescription": "XXMI 라이브러리의 d3d11.dll 대신 사용자가 제공한 d3d11.dll을 사용하고 있습니다. XXMI 라이브러리를 업데이트해도 교체되지 않습니다.",
           "restoreOfficialDll": "공식 DLL로 복원",
           "officialDllRestored": "공식 DLL로 복원했습니다",
           "customDllSelect": "DLL 선택",

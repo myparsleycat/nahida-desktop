@@ -651,7 +651,7 @@ func (x *XXMI) sharedVersionProviders(ctx context.Context, client *db.Client) ([
 		if !cfg.Enabled || cfg.XXMIVersion.Follow != followShared {
 			continue
 		}
-		provider, err := x.deployedLibsProvider(ctx, cfg)
+		provider, err := x.libsProvider(ctx, cfg)
 		if err != nil {
 			return nil, err
 		}
