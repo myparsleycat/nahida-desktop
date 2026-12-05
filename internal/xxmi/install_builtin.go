@@ -128,10 +128,10 @@ func (x *XXMI) installBuiltinImporterPackage(
 		bundle, err := x.github.FetchFile(ctx, spec.repo, bundleURL, maxAttestationBytes)
 		if err == nil {
 			digest := sha256.Sum256(zipBytes)
-			err = x.verifyProvenance(ctx, provenanceClaim{
+			_, err = x.verifyProvenance(ctx, provenanceClaim{
 				build: spec.attestation.build, asset: assetName, digest: digest[:],
 				versionSubject: spec.attestation.versionSubject, version: version,
-			}, []json.RawMessage{bundle})
+			}, []json.RawMessage{bundle}, trustRefreshed)
 		}
 		if err != nil {
 			return infra.AnnotateError(err, infra.Diagnostic{

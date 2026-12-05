@@ -3314,6 +3314,7 @@
             "ELEVATED_HELPER_BLOCKED_BY_ANTIVIRUS": "ウイルス対策ソフトが昇格ヘルパーの実行ファイルをブロックしました。Windows セキュリティの保護の履歴で nahida-elevated-helper ファイルを許可するか、%USERPROFILE%\\.nahida-desktop\\elevated フォルダーをウイルス対策の除外に追加してください。",
             "XXMI_ELEVATION_DENIED": "ゲームの起動には管理者権限の承認が必要です。",
             "XXMI_LOADER_TOO_OLD": "選択した XXMI インジェクターが古すぎます。新しいライブラリを選んでください。",
+            "XXMI_PROVIDER_UNATTESTED": "選択したライブラリバージョンにはビルドの来歴証明がないため使用できません。新しいバージョンを選んでください。",
             "XXMI_INJECT_FAILED": "XXMI ランタイムをゲームに注入できませんでした。",
             "XXMI_GAME_START_TIMEOUT": "制限時間内にゲームが起動しませんでした。パスと起動設定を確認してください。",
             "XXMI_GAME_LAUNCHER_NOT_FOUND": "GRYPHLINK ランチャーが見つかりませんでした。インポーター設定で公式ランチャーフォルダーを指定してください。",

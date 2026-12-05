@@ -29,8 +29,11 @@ const (
 	signedLibsProvider    = "spectrumqt"
 	defaultLibsProvider   = "myparsleycat"
 	sharedLibsProviderKey = "xxmi_libs_provider"
-	providerDLLHashesKey  = "xxmi_libs_provider_hashes"
 	providerDLLMetadata   = "source.json"
+
+	// providerAttestationName is the Sigstore bundle cached with a provider release: the build provenance that
+	// attests its d3d11.dll and the files beside it.
+	providerAttestationName = "attestation.json"
 
 	// providerININame is the d3dx.ini a provider release may ship beside its d3d11.dll. It lists the options
 	// that DLL reads, and a launch rebuilds the importer's d3dx.ini from it.
@@ -91,13 +94,10 @@ type libsProviderSpec struct {
 	// videoTexturesSince is the first provider release whose d3d11.dll plays [Resource] sections with
 	// type = Video; empty when no release does.
 	videoTexturesSince string
-	// attestedSince is the first provider release whose d3d11.dll releaseWorkflow attested when it ran on the
-	// release tag; empty when no release is attested. From it on, the DLL must carry that build provenance.
-	attestedSince string
-	// filesAttestedSince is the first provider release whose attestation of the DLL also covers its d3dx.ini,
-	// dependency manifest and companion libraries; empty when none does.
-	filesAttestedSince string
-	releaseWorkflow    string
+	// attestedSince is the first provider release whose d3d11.dll and the files beside it releaseWorkflow
+	// attested when it ran on the release tag. Earlier releases are not deployed.
+	attestedSince   string
+	releaseWorkflow string
 	// legacyCompanions are the libraries a release without a dependency manifest, or with one of a newer schema
 	// than this build reads, may ship for its d3d11.dll to load, as releases did before the manifest.
 	legacyCompanions []string
@@ -178,6 +178,8 @@ func providerFileSizeLimit(name string) int64 {
 		return providerINISizeLimit
 	case providerDependenciesName:
 		return providerDependenciesSizeLimit
+	case providerAttestationName:
+		return maxAttestationBytes
 	}
 	return customDLLSizeLimit
 }
@@ -196,15 +198,13 @@ var libsProviders = []libsProviderSpec{
 		shaderSamplerSlotsSince: "1.2.2-nhd.13",
 		desktopChannelSince:     "1.2.2-nhd.30",
 		videoTexturesSince:      "1.3.4-nhd.39",
-		attestedSince:           "1.3.4-nhd.34",
-		filesAttestedSince:      "1.3.4-nhd.37",
+		attestedSince:           "1.3.4-nhd.37",
 		releaseWorkflow:         ".github/workflows/zip-release.yml",
 		legacyCompanions:        []string{"dxcompiler.dll", "dxil.dll"},
 	},
 }
 
-// providerDLLSource records where a cached provider d3d11.dll came from. Its releases are not signed, so the
-// hash GitHub published for the asset is what later reads check the file against.
+// providerDLLSource records where a cached provider d3d11.dll came from and what the cache entry holds beside it.
 type providerDLLSource struct {
 	Version   string `json:"version"`
 	Tag       string `json:"tag"`
@@ -214,18 +214,84 @@ type providerDLLSource struct {
 	// Searched names the files beside the DLL the release was searched for. A build that did not know of a
 	// file leaves its name out, so the release may ship one that was never downloaded.
 	Searched []string `json:"searched,omitempty"`
+	// Files names the files beside the DLL the entry holds, so one that goes missing is fetched again. Entries
+	// written before the field have none.
+	Files []string `json:"files,omitempty"`
 }
 
-// providerRuntimeDLL is the provider d3d11.dll a deployment writes instead of the signed one.
-type providerRuntimeDLL struct {
-	// source is the manifest entry, "<overlay package>@<version>".
-	source string
-	data   []byte
-	// companions are the libraries the release ships for the DLL to load, by file name.
-	companions map[string][]byte
-	// folder is the cache entry of the release. A self-contained release supplies the rest of the runtime from it.
-	folder        string
-	selfContained bool
+// providerRelease is the package cache entry of a provider release, read in full.
+type providerRelease struct {
+	spec    libsProviderSpec
+	version string
+	folder  string
+	source  providerDLLSource
+	dll     []byte
+	// files are the files cached beside the DLL, by name: its d3dx.ini, dependency manifest, companion libraries
+	// and, for a self-contained release, providerRuntimeFiles.
+	files map[string][]byte
+	// companions names the libraries the release ships for the DLL to load. listed is whether its dependency
+	// manifest names them, which makes each one required.
+	companions []string
+	listed     bool
+}
+
+// id is the entry's runtime manifest name, "<overlay package>@<version>".
+func (r *providerRelease) id() string {
+	return r.spec.overlayPackage + "@" + r.version
+}
+
+func (r *providerRelease) selfContained() bool {
+	return r.spec.selfContained(r.version)
+}
+
+// companionFiles returns the cached companion libraries by file name.
+func (r *providerRelease) companionFiles() map[string][]byte {
+	companions := map[string][]byte{}
+	for _, name := range r.companions {
+		if data, ok := r.files[name]; ok {
+			companions[name] = data
+		}
+	}
+	return companions
+}
+
+// fresh reports whether the entry holds what the release ships of a file beside the DLL: the release was searched
+// for it, and the entry has it unless the release ships none. A required file must be there.
+func (r *providerRelease) fresh(name string, required bool) bool {
+	if !slices.Contains(r.source.Searched, name) {
+		return false
+	}
+	if _, ok := r.files[name]; ok {
+		return true
+	}
+	return !required && !slices.Contains(r.source.Files, name)
+}
+
+// stale names the files beside the DLL that have to be fetched again.
+func (r *providerRelease) stale() []string {
+	stale := slices.DeleteFunc([]string{providerININame, providerDependenciesName}, func(name string) bool {
+		return r.fresh(name, false)
+	})
+	for _, name := range r.companions {
+		if !r.fresh(name, r.listed) {
+			stale = append(stale, name)
+		}
+	}
+	for _, name := range r.spec.runtimeFiles(r.version) {
+		if !r.fresh(name, true) {
+			stale = append(stale, name)
+		}
+	}
+	return stale
+}
+
+// claim returns what the build provenance of the release must attest: its DLL and every file cached beside it.
+func (r *providerRelease) claim() (provenanceClaim, error) {
+	hashes := make(map[string]string, len(r.files))
+	for name, data := range r.files {
+		hashes[name] = hashBytes(data)
+	}
+	return providerClaim(r.spec, r.source.Tag, hashBytes(r.dll), hashes)
 }
 
 func lookupLibsProvider(id string) (libsProviderSpec, bool) {
@@ -606,7 +672,8 @@ func (x *XXMI) EnsureLibsProvider(ctx context.Context, provider, pin string) (re
 		return err
 	}
 	stage = "download"
-	return x.ensureProviderDLL(ctx, spec, version)
+	_, err = x.ensureProviderDLL(ctx, spec, version)
+	return err
 }
 
 func (x *XXMI) sharedLibsProvider(ctx context.Context) (libsProviderSpec, error) {
@@ -714,9 +781,9 @@ func (x *XXMI) MigrateCustomDLLSignedPins(ctx context.Context) error {
 		time.Now().UTC().Format(time.RFC3339Nano))
 }
 
-// providerRuntimeDLL returns the cached d3d11.dll of the importer's provider, or nil when the provider
+// providerRuntimeDLL returns the verified cached release of the importer's provider, or nil when the provider
 // ships the whole signed package.
-func (x *XXMI) providerRuntimeDLL(ctx context.Context, cfg ImporterConfig) (*providerRuntimeDLL, error) {
+func (x *XXMI) providerRuntimeDLL(ctx context.Context, cfg ImporterConfig) (*providerRelease, error) {
 	spec, err := x.libsProvider(ctx, cfg)
 	if err != nil || spec.overlayPackage == "" {
 		return nil, err
@@ -729,31 +796,7 @@ func (x *XXMI) providerRuntimeDLL(ctx context.Context, cfg ImporterConfig) (*pro
 	if err != nil {
 		return nil, err
 	}
-	if err := x.ensureProviderDLL(ctx, spec, version); err != nil {
-		return nil, err
-	}
-	root, err := x.cacheRoot()
-	if err != nil {
-		return nil, err
-	}
-	_, data, err := x.readVerifiedProviderDLL(ctx, root, spec, version)
-	if err != nil {
-		return nil, fmt.Errorf(LaunchBlockerRuntime+": %w", err)
-	}
-	companions, err := x.readVerifiedProviderCompanions(ctx, root, spec, version)
-	if err != nil {
-		return nil, fmt.Errorf(LaunchBlockerRuntime+": %w", err)
-	}
-	for _, name := range spec.runtimeFiles(version) {
-		if _, err := x.verifiedProviderRuntimeFile(ctx, root, spec, version, name); err != nil {
-			return nil, fmt.Errorf(LaunchBlockerRuntime+": %w", err)
-		}
-	}
-	return &providerRuntimeDLL{
-		source: spec.overlayPackage + "@" + version, data: data, companions: companions,
-		folder:        filepath.Join(root, "packages", spec.overlayPackage, version),
-		selfContained: spec.selfContained(version),
-	}, nil
+	return x.ensureProviderDLL(ctx, spec, version)
 }
 
 // deploysSelfContainedProvider reports whether the importer's next deployment writes a self-contained provider
@@ -1095,7 +1138,7 @@ func (x *XXMI) resolveProviderDLLVersion(
 	return selectLibsVersion(latest, skipped, downgrade, deployed, cacheVerified), nil
 }
 
-func (x *XXMI) ensureProviderDLL(ctx context.Context, spec libsProviderSpec, version string) error {
+func (x *XXMI) ensureProviderDLL(ctx context.Context, spec libsProviderSpec, version string) (*providerRelease, error) {
 	x.packageMu.Lock()
 	defer x.packageMu.Unlock()
 	return x.ensureProviderDLLLocked(ctx, spec, version, false)
@@ -1121,48 +1164,76 @@ func (x *XXMI) redownloadProviderRelease(ctx context.Context, cfg ImporterConfig
 
 	x.packageMu.Lock()
 	defer x.packageMu.Unlock()
-	return spec.overlayPackage + "@" + version, x.ensureProviderDLLLocked(ctx, spec, version, true)
+	_, err = x.ensureProviderDLLLocked(ctx, spec, version, true)
+	return spec.overlayPackage + "@" + version, err
 }
 
-// ensureProviderDLLLocked downloads a provider d3d11.dll into the package cache unless a verified copy is
-// already there. redownload fetches the release again even then, with its metadata read from GitHub instead of
-// the cached listing. The caller must hold packageMu.
+// ensureProviderDLLLocked returns the verified cache entry of a provider release, downloading the release unless a
+// verified entry is already there. redownload fetches the release again even then, with its metadata read from
+// GitHub instead of the cached listing. The caller must hold packageMu.
 func (x *XXMI) ensureProviderDLLLocked(
 	ctx context.Context,
 	spec libsProviderSpec,
 	version string,
 	redownload bool,
-) error {
+) (*providerRelease, error) {
 	ctx = infra.WithGitHubOperation(ctx, "xxmi-install-provider-dll")
 	if redownload {
 		ctx = infra.WithGitHubRefresh(ctx, true)
 	}
 	version = normalizeVersion(strings.TrimSpace(version))
 	if version == "" || version == "." || version == ".." || strings.ContainsAny(version, `\/:*?"<>|`) {
-		return fmt.Errorf("invalid %s version", spec.overlayPackage)
+		return nil, fmt.Errorf("invalid %s version", spec.overlayPackage)
+	}
+	if !providerReleaseAttested(spec, version) {
+		return nil, fmt.Errorf("XXMI_PROVIDER_UNATTESTED: %s %s has no build provenance for its files",
+			spec.overlayPackage, version)
 	}
 	root, err := x.cacheRoot()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	parent := filepath.Join(root, "packages", spec.overlayPackage)
 	destination := filepath.Join(parent, version)
 	replace := false
 	if info, err := os.Lstat(destination); err == nil {
 		if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
-			return fmt.Errorf("%s cache is not a regular directory", spec.overlayPackage)
+			return nil, fmt.Errorf("%s cache is not a regular directory", spec.overlayPackage)
 		}
 		replace = true
-		source, _, err := x.readVerifiedProviderDLL(ctx, root, spec, version)
+		release, err := x.verifiedProviderRelease(ctx, root, spec, version, trustStored)
+		if errors.Is(err, errProviderAttestationMissing) {
+			release, err = x.attestCachedProviderRelease(ctx, root, spec, version)
+		}
+		if infra.IsCancellationError(err) {
+			return nil, err
+		}
+		// A download needs the same network and attestations, so it would fail the same way.
+		if errors.Is(err, github.ErrRateLimited) || infra.IsUnreachable(err) {
+			return nil, fmt.Errorf("attest cached %s %s: %w", spec.overlayPackage, version, err)
+		}
+		if err != nil {
+			_ = infra.ReportError(x.log, err, "XXMI.ensureProviderDLL", infra.Diagnostic{
+				Severity: infra.DiagnosticWarn, Operation: "ensure-libs-provider", Stage: "verify-cache",
+				Fields: map[string]any{"package": spec.overlayPackage, "version": version, "folder": destination},
+			})
+		}
 		if err == nil && !redownload {
-			stale := x.staleProviderFiles(ctx, root, spec, version, source)
+			stale := release.stale()
 			if len(stale) == 0 {
-				return nil
+				return release, nil
 			}
 
-			err := x.refreshProviderFiles(ctx, root, spec, version, destination, source, stale)
-			if err == nil || infra.IsCancellationError(err) {
-				return err
+			err := x.refreshProviderFiles(ctx, release, stale)
+			if err == nil {
+				release, err := x.verifiedProviderRelease(ctx, root, spec, version, trustStored)
+				if err != nil {
+					return nil, fmt.Errorf(LaunchBlockerRuntime+": %w", err)
+				}
+				return release, nil
+			}
+			if infra.IsCancellationError(err) {
+				return nil, err
 			}
 
 			// The DLL may not work without its companion libraries, and an entry that was never searched for
@@ -1170,11 +1241,12 @@ func (x *XXMI) ensureProviderDLLLocked(
 			// complete as releases before the manifest were, unless the release turns out to break it.
 			deferrable := func(name string) bool {
 				return name == providerININame ||
-					name == providerDependenciesName && !slices.Contains(source.Searched, providerDependenciesName)
+					name == providerDependenciesName &&
+						!slices.Contains(release.source.Searched, providerDependenciesName)
 			}
 			if errors.Is(err, errProviderReleaseUnusable) ||
 				slices.ContainsFunc(stale, func(name string) bool { return !deferrable(name) }) {
-				return fmt.Errorf("refresh %s %s: %w", spec.overlayPackage, version, err)
+				return nil, fmt.Errorf("refresh %s %s: %w", spec.overlayPackage, version, err)
 			}
 
 			// The verified DLL still launches, so a refresh that could not run only leaves the options of
@@ -1183,12 +1255,19 @@ func (x *XXMI) ensureProviderDLLLocked(
 				Severity: infra.DiagnosticWarn, Operation: "ensure-libs-provider", Stage: "refresh",
 				Fields: map[string]any{"package": spec.overlayPackage, "version": version},
 			})
-			return nil
+			return release, nil
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
-		return err
+		return nil, err
 	}
-	return x.downloadProviderRelease(ctx, spec, version, parent, replace)
+	if err := x.downloadProviderRelease(ctx, spec, version, parent, replace); err != nil {
+		return nil, err
+	}
+	release, err := x.verifiedProviderRelease(ctx, root, spec, version, trustStored)
+	if err != nil {
+		return nil, fmt.Errorf(LaunchBlockerRuntime+": %w", err)
+	}
+	return release, nil
 }
 
 // downloadProviderRelease downloads and verifies the files of a provider release and moves them into the
@@ -1297,8 +1376,16 @@ func (x *XXMI) downloadProviderRelease(
 	}
 	maps.Copy(files, runtime)
 	files[providerININame], files[providerDependenciesName] = iniHash, manifestHash
-	if err := x.verifyProviderProvenance(ctx, spec, version, release.TagName, hashBytes(data), files); err != nil {
+	claim, err := providerClaim(spec, release.TagName, hashBytes(data), files)
+	if err != nil {
+		return err
+	}
+	bundle, err := x.fetchProviderProvenance(ctx, spec, claim)
+	if err != nil {
 		return fmt.Errorf("%s %s: %w", spec.overlayPackage, version, err)
+	}
+	if err := os.WriteFile(filepath.Join(staging, providerAttestationName), bundle, 0o600); err != nil {
+		return err
 	}
 	metadata, err := json.MarshalIndent(providerDLLSource{
 		Version: version, Tag: release.TagName, SHA256: hashBytes(data), Size: int64(len(data)),
@@ -1306,6 +1393,7 @@ func (x *XXMI) downloadProviderRelease(
 		Searched: slices.Concat(
 			[]string{providerININame, providerDependenciesName}, names, spec.runtimeFiles(version),
 		),
+		Files: providerFileNames(files),
 	}, "", "  ")
 	if err != nil {
 		return err
@@ -1338,7 +1426,7 @@ func (x *XXMI) downloadProviderRelease(
 	if replace {
 		x.reportCleanup(os.RemoveAll(replaced), "replace-provider-release")
 	}
-	return x.recordProviderHashes(ctx, spec, version, hashBytes(data), files)
+	return nil
 }
 
 func (x *XXMI) findProviderRelease(
@@ -1489,122 +1577,42 @@ func (x *XXMI) downloadProviderCompanions(
 	return hashes, nil
 }
 
-// staleProviderFiles names the files beside a cached provider d3d11.dll that have to be fetched again: the ones
-// the release was never searched for, and the ones whose cached copy is no longer the verified download.
-func (x *XXMI) staleProviderFiles(
-	ctx context.Context,
-	root string,
-	spec libsProviderSpec,
-	version string,
-	source providerDLLSource,
-) []string {
-	stale := slices.DeleteFunc([]string{providerININame, providerDependenciesName}, func(name string) bool {
-		return x.providerFileFresh(ctx, root, spec, version, source, name, false)
-	})
-
-	// An entry whose manifest is stale deploys the libraries releases shipped before the manifest until the
-	// refresh fetches it, so those are what it is checked for.
-	var manifest []byte
-	if !slices.Contains(stale, providerDependenciesName) {
-		var err error
-		manifest, err = x.readVerifiedProviderFile(
-			ctx, root, spec, version, providerDependenciesName, providerDependenciesSizeLimit,
-		)
-		if err != nil {
-			return append(stale, providerDependenciesName)
-		}
-	}
-	names, listed, err := spec.dependencies(manifest)
-	if err != nil {
-		return append(stale, providerDependenciesName)
-	}
-	for _, name := range names {
-		if !x.providerFileFresh(ctx, root, spec, version, source, name, listed) {
-			stale = append(stale, name)
-		}
-	}
-	for _, name := range spec.runtimeFiles(version) {
-		if !x.providerFileFresh(ctx, root, spec, version, source, name, true) {
-			stale = append(stale, name)
-		}
-	}
-	return stale
-}
-
-// providerFileFresh is whether a file beside a cached provider d3d11.dll was searched for in its release and
-// is still the verified download. One the release shipped none of is fresh while absent unless required, as a
-// file a dependency manifest lists is.
-func (x *XXMI) providerFileFresh(
-	ctx context.Context,
-	root string,
-	spec libsProviderSpec,
-	version string,
-	source providerDLLSource,
-	name string,
-	required bool,
-) bool {
-	if !slices.Contains(source.Searched, name) {
-		return false
-	}
-	data, err := x.readVerifiedProviderFile(ctx, root, spec, version, name, providerFileSizeLimit(name))
-	return err == nil && (data != nil || !required)
-}
-
-// refreshProviderFiles brings the stale files of a cache entry in line with its release and leaves the verified
-// DLL and the other files in place. A stale dependency manifest is fetched first, and the libraries it lists are
-// then fetched where the entry lacks them and removed where it no longer lists them. A d3dx.ini that cannot be
-// fetched is reported and does not fail the refresh. The metadata is written last, so an entry that was only
-// partly refreshed is refreshed again. The caller must hold packageMu.
-func (x *XXMI) refreshProviderFiles(
-	ctx context.Context,
-	root string,
-	spec libsProviderSpec,
-	version, destination string,
-	source providerDLLSource,
-	stale []string,
-) error {
-	release, err := x.findProviderRelease(ctx, spec, version)
+// refreshProviderFiles brings the stale files of a cache entry in line with its release and leaves the DLL and the
+// other files in place. A stale dependency manifest is fetched first, and the libraries it lists are then fetched
+// where the entry lacks them and removed where it no longer lists them. A d3dx.ini that cannot be fetched is
+// reported and does not fail the refresh. The files fetched are verified with the rest against the build provenance
+// of the release, which replaces the cached bundle. The metadata is written last, so an entry that was only partly
+// refreshed is refreshed again. The caller must hold packageMu.
+func (x *XXMI) refreshProviderFiles(ctx context.Context, release *providerRelease, stale []string) error {
+	spec, version := release.spec, release.version
+	published, err := x.findProviderRelease(ctx, spec, version)
 	if err != nil {
 		return err
 	}
-	recorded, err := x.providerDLLHashes(ctx)
-	if err != nil {
-		return err
-	}
-	staging, err := os.MkdirTemp(filepath.Dir(destination), version+".tmp-")
+	staging, err := os.MkdirTemp(filepath.Dir(release.folder), version+".tmp-")
 	if err != nil {
 		return err
 	}
 	defer func() { _ = os.RemoveAll(staging) }()
 
-	// A file this refresh does not look for keeps its cached copy and its record.
-	prefix := providerFileHashKey(spec, version, "")
-	files := map[string]string{}
-	for key, hash := range recorded {
-		if name, ok := strings.CutPrefix(key, prefix); ok {
-			files[name] = hash
-		}
+	// A file this refresh does not look for keeps its cached copy.
+	files := make(map[string]string, len(release.files))
+	for name, data := range release.files {
+		files[name] = hashBytes(data)
 	}
 
 	// fetched tells whether the release ships each file this refresh looked for.
 	fetched := map[string]bool{}
-	searched := slices.Clone(source.Searched)
-	var manifest []byte
+	searched := slices.Clone(release.source.Searched)
+	manifest := release.files[providerDependenciesName]
 	if slices.Contains(stale, providerDependenciesName) {
 		var hash string
-		hash, manifest, err = x.downloadProviderDependencies(ctx, spec, version, *release, staging)
+		hash, manifest, err = x.downloadProviderDependencies(ctx, spec, version, *published, staging)
 		if err != nil {
 			return err
 		}
 		files[providerDependenciesName], fetched[providerDependenciesName] = hash, hash != ""
 		searched = append(searched, providerDependenciesName)
-	} else {
-		manifest, err = x.readVerifiedProviderFile(
-			ctx, root, spec, version, providerDependenciesName, providerDependenciesSizeLimit,
-		)
-		if err != nil {
-			return err
-		}
 	}
 	names, listed, err := spec.dependencies(manifest)
 	if err != nil {
@@ -1613,7 +1621,7 @@ func (x *XXMI) refreshProviderFiles(
 		)
 	}
 
-	// A library the release no longer ships goes with its record, so it is not deployed from this entry.
+	// A library the release no longer ships goes, so it is not deployed from this entry.
 	runtime := spec.runtimeFiles(version)
 	for name := range files {
 		if providerDependencyPattern.MatchString(name) && !slices.Contains(names, name) &&
@@ -1627,10 +1635,10 @@ func (x *XXMI) refreshProviderFiles(
 		required bool
 	}{{names, listed}, {runtime, true}} {
 		missing := slices.DeleteFunc(slices.Clone(group.names), func(name string) bool {
-			return x.providerFileFresh(ctx, root, spec, version, source, name, group.required)
+			return release.fresh(name, group.required)
 		})
 		downloaded, err := x.downloadProviderCompanions(
-			ctx, spec, version, *release, staging, missing, group.required,
+			ctx, spec, version, *published, staging, missing, group.required,
 		)
 		if err != nil {
 			return err
@@ -1642,10 +1650,10 @@ func (x *XXMI) refreshProviderFiles(
 	}
 
 	// A launch works without the d3dx.ini, so one that cannot be fetched does not hold back the companion
-	// libraries. The cached file and its record stay as they are, and the entry counts as never searched for
-	// it so that the next refresh looks again.
+	// libraries. The cached file stays as it is, and the entry counts as never searched for it so that the next
+	// refresh looks again.
 	if slices.Contains(stale, providerININame) {
-		hash, iniErr := x.downloadProviderINI(ctx, spec, version, *release, staging)
+		hash, iniErr := x.downloadProviderINI(ctx, spec, version, *published, staging)
 		switch {
 		case iniErr == nil:
 			files[providerININame], fetched[providerININame] = hash, hash != ""
@@ -1660,28 +1668,25 @@ func (x *XXMI) refreshProviderFiles(
 			searched = slices.DeleteFunc(searched, func(name string) bool { return name == providerININame })
 		}
 	}
-	// The files fetched again are held to the provenance of the cached DLL, as a download of the release is.
-	refreshed := map[string]string{}
-	for name, present := range fetched {
-		if present {
-			refreshed[name] = files[name]
+
+	attested := slices.Contains(slices.Collect(maps.Values(fetched)), true)
+	if attested {
+		claim, err := providerClaim(spec, release.source.Tag, hashBytes(release.dll), files)
+		if err != nil {
+			return err
 		}
-	}
-	if len(refreshed) > 0 && providerReleaseAttested(spec, version, spec.filesAttestedSince) {
-		if err := x.verifyProviderProvenance(
-			ctx,
-			spec,
-			version,
-			release.TagName,
-			source.SHA256,
-			refreshed,
-		); err != nil {
+		bundle, err := x.fetchProviderProvenance(ctx, spec, claim)
+		if err != nil {
 			return fmt.Errorf("%s %s: %w", spec.overlayPackage, version, err)
 		}
+		if err := os.WriteFile(filepath.Join(staging, providerAttestationName), bundle, 0o600); err != nil {
+			return err
+		}
 	}
-
+	source := release.source
 	slices.Sort(searched)
 	source.Searched = slices.Compact(searched)
+	source.Files = providerFileNames(files)
 	metadata, err := json.MarshalIndent(source, "", "  ")
 	if err != nil {
 		return err
@@ -1693,13 +1698,8 @@ func (x *XXMI) refreshProviderFiles(
 		return err
 	}
 
-	// The record goes first: it is the step a cancellation can still fail, and failing it here leaves the
-	// cached file and its old record in agreement.
-	if err := x.recordProviderHashes(ctx, spec, version, source.SHA256, files); err != nil {
-		return err
-	}
 	for name, present := range fetched {
-		cached := filepath.Join(destination, name)
+		cached := filepath.Join(release.folder, name)
 		if !present {
 			if err := os.Remove(cached); err != nil && !errors.Is(err, os.ErrNotExist) {
 				return err
@@ -1708,235 +1708,252 @@ func (x *XXMI) refreshProviderFiles(
 			return err
 		}
 	}
-	return platform.ReplaceAtomic(
-		filepath.Join(staging, providerDLLMetadata), filepath.Join(destination, providerDLLMetadata),
-	)
-}
-
-func providerFileHashKey(spec libsProviderSpec, version, name string) string {
-	return spec.overlayPackage + "@" + version + "/" + name
-}
-
-// providerDLLHashes returns the hashes of the provider files this installation checked against their published
-// digest, keyed "<overlay package>@<version>" for the DLL and providerFileHashKey for the files beside it. They are
-// stored outside the package cache, so a cache entry whose DLL and metadata were rewritten together does not
-// pass for the verified download.
-func (x *XXMI) providerDLLHashes(ctx context.Context) (map[string]string, error) {
-	client, err := x.settingsClient()
-	if err != nil {
-		return nil, err
-	}
-	stored, err := client.Settings.GetValue(ctx, providerDLLHashesKey)
-	if err != nil {
-		return nil, err
-	}
-	hashes := map[string]string{}
-	if stored != nil {
-		// An unreadable record verifies nothing, and the entries it covered are downloaded again.
-		_ = json.Unmarshal([]byte(*stored), &hashes)
-	}
-	// A stored JSON null decodes into a nil map, which recordProviderHashes could not add to.
-	if hashes == nil {
-		hashes = map[string]string{}
-	}
-	return hashes, nil
-}
-
-// recordProviderHashes remembers the downloaded and verified files of a provider release. files replaces the
-// records of the files beside the DLL by name, so one left out or without a hash, which the release no longer
-// ships, loses its record. The caller must hold packageMu.
-func (x *XXMI) recordProviderHashes(
-	ctx context.Context,
-	spec libsProviderSpec,
-	version, dll string,
-	files map[string]string,
-) error {
-	client, err := x.settingsClient()
-	if err != nil {
-		return err
-	}
-	hashes, err := x.providerDLLHashes(ctx)
-	if err != nil {
-		return err
-	}
-	hashes[spec.overlayPackage+"@"+version] = dll
-	prefix := providerFileHashKey(spec, version, "")
-	maps.DeleteFunc(hashes, func(key, _ string) bool { return strings.HasPrefix(key, prefix) })
-	for name, hash := range files {
-		if hash != "" {
-			hashes[prefix+name] = hash
+	if attested {
+		if err := platform.ReplaceAtomic(
+			filepath.Join(staging, providerAttestationName), filepath.Join(release.folder, providerAttestationName),
+		); err != nil {
+			return err
 		}
 	}
-	encoded, err := json.Marshal(hashes)
-	if err != nil {
-		return err
-	}
-	value := string(encoded)
-	return client.Settings.Upsert(ctx, providerDLLHashesKey, &value)
-}
-
-// readVerifiedProviderDLL returns a cached provider d3d11.dll that is still the file this installation
-// downloaded and verified.
-func (x *XXMI) readVerifiedProviderDLL(
-	ctx context.Context,
-	root string,
-	spec libsProviderSpec,
-	version string,
-) (providerDLLSource, []byte, error) {
-	source, data, err := readProviderDLL(root, spec, version)
-	if err != nil {
-		return providerDLLSource{}, nil, err
-	}
-	hashes, err := x.providerDLLHashes(ctx)
-	if err != nil {
-		return providerDLLSource{}, nil, err
-	}
-	if hashes[spec.overlayPackage+"@"+version] != source.SHA256 {
-		return providerDLLSource{}, nil, fmt.Errorf(
-			"%s %s is not the verified download", spec.overlayPackage, version,
-		)
-	}
-	return source, data, nil
-}
-
-// verifiedProviderINI returns the d3dx.ini cached with a deployed provider d3d11.dll, named by the runtime
-// manifest as "<overlay package>@<version>". It is nil when the release ships none.
-func (x *XXMI) verifiedProviderINI(ctx context.Context, root, source string) ([]byte, error) {
-	spec, version, err := parseProviderSource(source)
-	if err != nil {
-		return nil, err
-	}
-	return x.readVerifiedProviderINI(ctx, root, spec, version)
-}
-
-// readVerifiedProviderINI returns the cached d3dx.ini of a provider release, or nil when no d3dx.ini was
-// downloaded for it.
-func (x *XXMI) readVerifiedProviderINI(
-	ctx context.Context,
-	root string,
-	spec libsProviderSpec,
-	version string,
-) ([]byte, error) {
-	return x.readVerifiedProviderFile(ctx, root, spec, version, providerININame, providerINISizeLimit)
-}
-
-// readVerifiedProviderCompanions returns the cached companion libraries of a provider release by file name,
-// each still the file this installation downloaded and verified. They are the ones its cached dependency
-// manifest lists, all of which must be there.
-func (x *XXMI) readVerifiedProviderCompanions(
-	ctx context.Context,
-	root string,
-	spec libsProviderSpec,
-	version string,
-) (map[string][]byte, error) {
-	manifest, err := x.readVerifiedProviderFile(
-		ctx, root, spec, version, providerDependenciesName, providerDependenciesSizeLimit,
+	return platform.ReplaceAtomic(
+		filepath.Join(staging, providerDLLMetadata), filepath.Join(release.folder, providerDLLMetadata),
 	)
+}
+
+// providerClaim is what the build provenance of the provider release tagged tag must attest: its d3d11.dll and the
+// files beside it, by SHA-256 hash. A file without a hash, which the release does not ship, is left out.
+func providerClaim(spec libsProviderSpec, tag, dll string, files map[string]string) (provenanceClaim, error) {
+	digest, err := hex.DecodeString(dll)
+	if err != nil {
+		return provenanceClaim{}, fmt.Errorf("invalid %s hash: %w", customDLLName, err)
+	}
+	claim := provenanceClaim{
+		build: provenance.Build{
+			Repository: "https://github.com/" + spec.repo.String(),
+			Workflow:   spec.releaseWorkflow,
+			Refs:       []string{"refs/tags/" + tag},
+		},
+		asset:    customDLLName,
+		digest:   digest,
+		subjects: make(map[string][]byte, len(files)),
+	}
+	for name, hash := range files {
+		if hash == "" {
+			continue
+		}
+		if claim.subjects[name], err = hex.DecodeString(hash); err != nil {
+			return provenanceClaim{}, fmt.Errorf("invalid %s hash: %w", name, err)
+		}
+	}
+	return claim, nil
+}
+
+// fetchProviderProvenance reads the attestations GitHub holds for the d3d11.dll of claim and returns the one that
+// verifies as its build provenance.
+func (x *XXMI) fetchProviderProvenance(
+	ctx context.Context,
+	spec libsProviderSpec,
+	claim provenanceClaim,
+) (json.RawMessage, error) {
+	bundles, err := x.github.Attestations(ctx, spec.repo, claim.digest)
+	if err != nil {
+		return nil, fmt.Errorf("read attestations: %w", err)
+	}
+	return x.verifyProvenance(ctx, claim, bundles, trustRefreshed)
+}
+
+// providerFileNames returns the sorted names of the files that have a hash.
+func providerFileNames(files map[string]string) []string {
+	names := make([]string, 0, len(files))
+	for name, hash := range files {
+		if hash != "" {
+			names = append(names, name)
+		}
+	}
+	slices.Sort(names)
+	return names
+}
+
+// errProviderAttestationMissing marks a provider cache entry written before entries kept their build provenance.
+var errProviderAttestationMissing = errors.New("provider cache entry has no attestation")
+
+// verifiedProviderRelease reads the package cache entry of a provider release and verifies its files against the
+// build provenance cached with them, taking the Sigstore trusted root from source.
+func (x *XXMI) verifiedProviderRelease(
+	ctx context.Context,
+	root string,
+	spec libsProviderSpec,
+	version string,
+	source trustSource,
+) (*providerRelease, error) {
+	release, err := readProviderRelease(root, spec, version)
 	if err != nil {
 		return nil, err
 	}
-	names, listed, err := spec.dependencies(manifest)
+	bundle, err := readProviderFile(release.folder, providerAttestationName)
+	if err != nil {
+		return nil, err
+	}
+	if bundle == nil {
+		return nil, fmt.Errorf("%w: %s", errProviderAttestationMissing, release.id())
+	}
+	claim, err := release.claim()
+	if err != nil {
+		return nil, err
+	}
+	if _, err := x.verifyProvenance(ctx, claim, []json.RawMessage{bundle}, source); err != nil {
+		return nil, fmt.Errorf("%s: %w", release.id(), err)
+	}
+	return release, nil
+}
+
+// attestCachedProviderRelease fetches the build provenance of a cache entry written before entries kept it,
+// verifies the cached files against it and stores it with them. The caller must hold packageMu.
+func (x *XXMI) attestCachedProviderRelease(
+	ctx context.Context,
+	root string,
+	spec libsProviderSpec,
+	version string,
+) (*providerRelease, error) {
+	release, err := readProviderRelease(root, spec, version)
+	if err != nil {
+		return nil, err
+	}
+	claim, err := release.claim()
+	if err != nil {
+		return nil, err
+	}
+	bundle, err := x.fetchProviderProvenance(ctx, spec, claim)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", release.id(), err)
+	}
+	release.source.Files = slices.Sorted(maps.Keys(release.files))
+	metadata, err := json.MarshalIndent(release.source, "", "  ")
+	if err != nil {
+		return nil, err
+	}
+	if err := platform.WriteFileAtomic(
+		filepath.Join(release.folder, providerAttestationName),
+		bundle,
+		0o600,
+	); err != nil {
+		return nil, err
+	}
+	if err := platform.WriteFileAtomic(
+		filepath.Join(release.folder, providerDLLMetadata),
+		metadata,
+		0o600,
+	); err != nil {
+		return nil, err
+	}
+	return release, nil
+}
+
+// readProviderRelease reads the package cache entry of a provider release. It checks only that the entry is one of
+// version; verifiedProviderRelease ties its files to the release's build provenance.
+func readProviderRelease(root string, spec libsProviderSpec, version string) (*providerRelease, error) {
+	folder := filepath.Join(root, "packages", spec.overlayPackage, version)
+	metadata, err := os.ReadFile(filepath.Join(folder, providerDLLMetadata))
+	if err != nil {
+		return nil, err
+	}
+	// Builds before Searched recorded a search as one flag per kind of file. The companion flag stands for the
+	// two libraries those builds knew of, not for the ones added since.
+	var stored struct {
+		providerDLLSource
+		INIChecked        bool `json:"iniChecked"`
+		CompanionsChecked bool `json:"companionsChecked"`
+	}
+	if err := json.Unmarshal(metadata, &stored); err != nil {
+		return nil, fmt.Errorf("decode %s metadata: %w", spec.overlayPackage, err)
+	}
+	source := stored.providerDLLSource
+	var flagged []string
+	if stored.INIChecked {
+		flagged = append(flagged, providerININame)
+	}
+	if stored.CompanionsChecked {
+		flagged = append(flagged, "dxcompiler.dll", "dxil.dll")
+	}
+	for _, name := range flagged {
+		if !slices.Contains(source.Searched, name) {
+			source.Searched = append(source.Searched, name)
+		}
+	}
+	if source.Version != version || normalizeVersion(source.Tag) != version {
+		return nil, fmt.Errorf("%s metadata mismatch", spec.overlayPackage)
+	}
+
+	release := &providerRelease{
+		spec:    spec,
+		version: version,
+		folder:  folder,
+		source:  source,
+		files:   map[string][]byte{},
+	}
+	if release.dll, err = readProviderFile(folder, customDLLName); err != nil {
+		return nil, err
+	}
+	if release.dll == nil {
+		return nil, fmt.Errorf("%s %s has no cached %s", spec.overlayPackage, version, customDLLName)
+	}
+	read := func(names ...string) error {
+		for _, name := range names {
+			data, err := readProviderFile(folder, name)
+			if err != nil {
+				return err
+			}
+			if data != nil {
+				release.files[name] = data
+			}
+		}
+		return nil
+	}
+	if err := read(providerININame, providerDependenciesName); err != nil {
+		return nil, err
+	}
+	// An entry without a dependency manifest holds the libraries releases shipped before the manifest.
+	release.companions, release.listed, err = spec.dependencies(release.files[providerDependenciesName])
 	if err != nil {
 		return nil, fmt.Errorf("%s %s %s: %w", spec.overlayPackage, version, providerDependenciesName, err)
 	}
-	companions := map[string][]byte{}
-	for _, name := range names {
-		data, err := x.readVerifiedProviderFile(ctx, root, spec, version, name, customDLLSizeLimit)
-		if err != nil {
-			return nil, err
-		}
-		if data == nil && listed {
-			return nil, fmt.Errorf("%s %s has no cached %s", spec.overlayPackage, version, name)
-		}
-		if data != nil {
-			companions[name] = data
-		}
-	}
-	return companions, nil
-}
-
-// readVerifiedProviderFile returns a file cached beside a provider d3d11.dll, or nil when none was downloaded
-// for the release. A recorded file that is missing is an error like one that was rewritten.
-func (x *XXMI) readVerifiedProviderFile(
-	ctx context.Context,
-	root string,
-	spec libsProviderSpec,
-	version, name string,
-	sizeLimit int64,
-) ([]byte, error) {
-	hashes, err := x.providerDLLHashes(ctx)
-	if err != nil {
+	if err := read(slices.Concat(release.companions, spec.runtimeFiles(version))...); err != nil {
 		return nil, err
 	}
-	want, recorded := hashes[providerFileHashKey(spec, version, name)]
-	path := filepath.Join(root, "packages", spec.overlayPackage, version, name)
+	return release, nil
+}
+
+// readProviderFile returns a file of a provider cache entry, or nil when the entry has none.
+func readProviderFile(folder, name string) ([]byte, error) {
+	path := filepath.Join(folder, name)
 	info, err := os.Stat(path)
-	if errors.Is(err, os.ErrNotExist) && !recorded {
+	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	if !info.Mode().IsRegular() || info.Size() > sizeLimit {
+	if !info.Mode().IsRegular() || info.Size() > providerFileSizeLimit(name) {
 		return nil, fmt.Errorf("%s is not a regular file or exceeds size limit", path)
 	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return nil, err
-	}
-	if !recorded || want != hashBytes(data) {
-		return nil, fmt.Errorf("%s is not the verified download", path)
-	}
-	return data, nil
+	return os.ReadFile(path)
 }
 
-// verifiedProviderRuntimeFile returns the path of a file of providerRuntimeFiles cached with a self-contained
-// provider release, after checking that it is the file this installation downloaded and verified.
-func (x *XXMI) verifiedProviderRuntimeFile(
-	ctx context.Context,
-	root string,
-	spec libsProviderSpec,
-	version, name string,
-) (string, error) {
-	data, err := x.readVerifiedProviderFile(ctx, root, spec, version, name, customDLLSizeLimit)
-	if err != nil {
-		return "", err
-	}
-	if data == nil {
-		return "", fmt.Errorf("%s %s has no cached %s", spec.overlayPackage, version, name)
-	}
-	return filepath.Join(root, "packages", spec.overlayPackage, version, name), nil
-}
-
-// runtimeLibsFolder returns the cache folder the deployment a runtime manifest Source names took
-// d3dcompiler_47.dll from, and the loader with it: the signed libraries of "xxmi-libs@<version>", or the entry of
-// a self-contained provider release. verify checks the files in it first.
-func (x *XXMI) runtimeLibsFolder(ctx context.Context, root, source string, verify bool) (string, error) {
-	if version, ok := strings.CutPrefix(source, "xxmi-libs@"); ok {
-		if !semver.IsValid("v" + version) {
-			return "", errors.New("invalid library source")
-		}
-		folder := filepath.Join(root, "packages", "xxmi-libs", version)
-		if verify {
-			if err := verifyXXMILibsCache(folder, version); err != nil {
-				return "", err
-			}
-		}
-		return folder, nil
-	}
-
-	spec, version, err := parseProviderSource(source)
-	if err != nil || !spec.selfContained(version) {
+// runtimeLibsFolder returns the signed libraries cache that a deployment from "xxmi-libs@<version>" took
+// d3dcompiler_47.dll from, and the loader with it. verify checks the libraries in it first. A self-contained provider
+// release supplies those files from its verified providerRelease instead.
+func runtimeLibsFolder(root, source string, verify bool) (string, error) {
+	version, ok := strings.CutPrefix(source, "xxmi-libs@")
+	if !ok || !semver.IsValid("v"+version) {
 		return "", errors.New("invalid library source")
 	}
+	folder := filepath.Join(root, "packages", "xxmi-libs", version)
 	if verify {
-		for _, name := range providerRuntimeFiles {
-			if _, err := x.verifiedProviderRuntimeFile(ctx, root, spec, version, name); err != nil {
-				return "", err
-			}
+		if err := verifyXXMILibsCache(folder, version); err != nil {
+			return "", err
 		}
 	}
-	return filepath.Join(root, "packages", spec.overlayPackage, version), nil
+	return folder, nil
 }
 
 // selfContainedSource reports whether a runtime manifest Source names a self-contained provider release.
@@ -1955,75 +1972,15 @@ func parseProviderSource(source string) (libsProviderSpec, string, error) {
 	return spec, version, nil
 }
 
-// readProviderDLL returns a cached provider d3d11.dll after checking its bytes against its own metadata. That
-// alone only finds damage; readVerifiedProviderDLL ties the entry to the verified download.
-func readProviderDLL(root string, spec libsProviderSpec, version string) (providerDLLSource, []byte, error) {
-	folder := filepath.Join(root, "packages", spec.overlayPackage, version)
-	metadata, err := os.ReadFile(filepath.Join(folder, providerDLLMetadata))
-	if err != nil {
-		return providerDLLSource{}, nil, err
-	}
-	// Builds before Searched recorded a search as one flag per kind of file. The companion flag stands for the
-	// two libraries those builds knew of, not for the ones added since.
-	var stored struct {
-		providerDLLSource
-		INIChecked        bool `json:"iniChecked"`
-		CompanionsChecked bool `json:"companionsChecked"`
-	}
-	if err := json.Unmarshal(metadata, &stored); err != nil {
-		return providerDLLSource{}, nil, fmt.Errorf("decode %s metadata: %w", spec.overlayPackage, err)
-	}
-	source := stored.providerDLLSource
-	var flagged []string
-	if stored.INIChecked {
-		flagged = append(flagged, providerININame)
-	}
-	if stored.CompanionsChecked {
-		flagged = append(flagged, "dxcompiler.dll", "dxil.dll")
-	}
-	for _, name := range flagged {
-		if !slices.Contains(source.Searched, name) {
-			source.Searched = append(source.Searched, name)
-		}
-	}
-	if source.Version != version || source.SHA256 == "" {
-		return providerDLLSource{}, nil, fmt.Errorf("%s metadata mismatch", spec.overlayPackage)
-	}
-	data, err := os.ReadFile(filepath.Join(folder, customDLLName))
-	if err != nil {
-		return providerDLLSource{}, nil, err
-	}
-	if hashBytes(data) != source.SHA256 {
-		return providerDLLSource{}, nil, fmt.Errorf("%s hash mismatch", spec.overlayPackage)
-	}
-	return source, data, nil
-}
-
 func (x *XXMI) verifiedProviderDLL(ctx context.Context, spec libsProviderSpec, version string) bool {
 	root, err := x.cacheRoot()
 	if err != nil {
 		return false
 	}
-	_, _, err = x.readVerifiedProviderDLL(ctx, root, spec, version)
-	return err == nil
-}
-
-// verifiedProviderDLLFolder returns the cache folder of a deployed provider d3d11.dll, named by the runtime
-// manifest as "<overlay package>@<version>", and the names of the companion libraries cached in it, after
-// verifying the cached files.
-func (x *XXMI) verifiedProviderDLLFolder(ctx context.Context, root, source string) (string, []string, error) {
-	spec, version, err := parseProviderSource(source)
-	if err != nil {
-		return "", nil, err
-	}
-	if _, _, err := x.readVerifiedProviderDLL(ctx, root, spec, version); err != nil {
-		return "", nil, err
-	}
-	companions, err := x.readVerifiedProviderCompanions(ctx, root, spec, version)
-	if err != nil {
-		return "", nil, err
-	}
-	return filepath.Join(root, "packages", spec.overlayPackage, version), slices.Collect(maps.Keys(companions)), nil
+	// An entry that has not stored its build provenance yet counts: deploying it fetches and checks that provenance
+	// first.
+	_, err = x.verifiedProviderRelease(ctx, root, spec, version, trustOffline)
+	return err == nil || errors.Is(err, errProviderAttestationMissing)
 }
 
 // deployedProviderVersion returns the provider d3d11.dll version the last deployment wrote, or "".
@@ -2044,60 +2001,27 @@ func deployedProviderVersion(folder string, spec libsProviderSpec) string {
 
 // providerDLLBaseVersion returns the provider release an importer already has: the deployed one, or for an
 // importer that has not deployed this provider yet the newest cached one. A skipped or not yet downloaded
-// update is then held back for a first deployment as well.
+// update is then held back for a first deployment as well. A release that is no longer supported counts as none.
 func (x *XXMI) providerDLLBaseVersion(folder string, spec libsProviderSpec) string {
-	if deployed := deployedProviderVersion(folder, spec); deployed != "" {
+	if deployed := deployedProviderVersion(folder, spec); deployed != "" && providerReleaseAttested(spec, deployed) {
 		return deployed
 	}
-	return x.newestCachedPackageVersion(spec.overlayPackage)
+	if cached := x.newestCachedPackageVersion(
+		spec.overlayPackage,
+	); cached != "" &&
+		providerReleaseAttested(spec, cached) {
+		return cached
+	}
+	return ""
 }
 
-// verifyProviderProvenance checks that the provider's release workflow built the d3d11.dll with the SHA-256 hash
-// dll for the release tagged tag, from spec.attestedSince on, and attested files, by name and hash, with it, from
-// spec.filesAttestedSince on. A file without a hash, which the release does not ship, needs no attestation.
-func (x *XXMI) verifyProviderProvenance(
-	ctx context.Context, spec libsProviderSpec, version, tag, dll string, files map[string]string,
-) error {
-	if !providerReleaseAttested(spec, version, spec.attestedSince) {
-		return nil
-	}
-	digest, err := hex.DecodeString(dll)
-	if err != nil {
-		return fmt.Errorf("invalid %s hash: %w", customDLLName, err)
-	}
-	claim := provenanceClaim{
-		build: provenance.Build{
-			Repository: "https://github.com/" + spec.repo.String(),
-			Workflow:   spec.releaseWorkflow,
-			Refs:       []string{"refs/tags/" + tag},
-		},
-		asset:  customDLLName,
-		digest: digest,
-	}
-	if providerReleaseAttested(spec, version, spec.filesAttestedSince) {
-		claim.subjects = make(map[string][]byte, len(files))
-		for name, hash := range files {
-			if hash == "" {
-				continue
-			}
-			if claim.subjects[name], err = hex.DecodeString(hash); err != nil {
-				return fmt.Errorf("invalid %s hash: %w", name, err)
-			}
-		}
-	}
-
-	bundles, err := x.github.Attestations(ctx, spec.repo, digest)
-	if err != nil {
-		return fmt.Errorf("read attestations: %w", err)
-	}
-	return x.verifyProvenance(ctx, claim, bundles)
-}
-
-// providerReleaseAttested reports whether a provider release must carry the attestation releases carry from since
-// on. Only a release known to predate since is exempt; one whose version cannot be ordered against it is not.
-func providerReleaseAttested(spec libsProviderSpec, version, since string) bool {
-	if since == "" {
+// providerReleaseAttested reports whether a provider release is one whose files releaseWorkflow attests, as it does
+// from spec.attestedSince on. Only a release known to predate that is not; one whose version cannot be ordered
+// against it is held to the attestation.
+func providerReleaseAttested(spec libsProviderSpec, version string) bool {
+	if spec.attestedSince == "" {
 		return false
 	}
-	return !providerVersionAtLeast(spec, since, version) || providerVersionAtLeast(spec, version, since)
+	return !providerVersionAtLeast(spec, spec.attestedSince, version) ||
+		providerVersionAtLeast(spec, version, spec.attestedSince)
 }

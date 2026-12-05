@@ -594,7 +594,7 @@ func (x *XXMI) installProviderUpdate(
 	if err := x.ensureProviderSignedLibs(ctx, provider, version); err != nil {
 		return err
 	}
-	if err := x.ensureProviderDLL(ctx, provider, version); err != nil {
+	if _, err := x.ensureProviderDLL(ctx, provider, version); err != nil {
 		return err
 	}
 	return x.moveLibsPin(ctx, importer, version)

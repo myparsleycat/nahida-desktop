@@ -3314,6 +3314,7 @@
             "ELEVATED_HELPER_BLOCKED_BY_ANTIVIRUS": "백신 프로그램이 권한 상승 헬퍼 실행 파일을 차단했습니다. Windows 보안의 보호 기록에서 nahida-elevated-helper 파일을 허용하거나 %USERPROFILE%\\.nahida-desktop\\elevated 폴더를 백신 검사 제외 항목에 추가하세요.",
             "XXMI_ELEVATION_DENIED": "게임 실행에 관리자 권한 승인이 필요합니다.",
             "XXMI_LOADER_TOO_OLD": "선택한 XXMI 주입기가 너무 오래되었습니다. 새 라이브러리 버전을 선택하세요.",
+            "XXMI_PROVIDER_UNATTESTED": "선택한 라이브러리 버전은 빌드 출처 증명이 없어 사용할 수 없습니다. 새 버전을 선택하세요.",
             "XXMI_INJECT_FAILED": "XXMI 런타임을 게임에 주입하지 못했습니다.",
             "XXMI_GAME_START_TIMEOUT": "제한 시간 안에 게임이 시작되지 않았습니다. 게임 경로와 실행 설정을 확인하세요.",
             "XXMI_GAME_LAUNCHER_NOT_FOUND": "GRYPHLINK 런처를 찾지 못했습니다. 임포터 설정에서 공식 런처 폴더를 지정하세요.",

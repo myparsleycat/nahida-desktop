@@ -267,7 +267,7 @@ func TestDeployRuntimeReplacesCustomDLLWithoutUnsafeMode(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertFileContent(t, filepath.Join(importer, "d3d11.dll"), "xxmi")
-	if err := validateXXMIRuntimeFiles(importer, libs, libs, nil, false); err != nil {
+	if err := validateXXMIRuntimeFiles(importer, libs, nil, false); err != nil {
 		t.Fatal(err)
 	}
 	backups, err := os.ReadDir(filepath.Join(base, "backups"))
@@ -290,9 +290,11 @@ func TestDeployRuntimeKeepsProviderCompanionsUnderCustomDLL(t *testing.T) {
 		writeTestFile(t, path, []byte(content))
 	}
 	cfg := ImporterConfig{ImporterFolder: importer, Mode: RuntimeXXMI, Migoto: MigotoOptions{UnsafeMode: true}}
-	provider := &providerRuntimeDLL{
-		source: "provider@1", data: []byte("provider"),
-		companions: map[string][]byte{"dxil.dll": []byte("dxil"), "dxcompiler.dll": []byte("dxc")},
+	spec, _ := lookupOverlayPackage(providerTestPackage)
+	provider := &providerRelease{
+		spec: spec, version: "1", dll: []byte("provider"),
+		files:      map[string][]byte{"dxil.dll": []byte("dxil"), "dxcompiler.dll": []byte("dxc")},
+		companions: []string{"dxil.dll", "dxcompiler.dll"},
 	}
 	custom := &customRuntimeDLL{id: hashBytes([]byte("custom"))[:12], data: []byte("custom")}
 	deploy := func(custom *customRuntimeDLL) runtimeManifest {
@@ -326,7 +328,7 @@ func TestDeployRuntimeKeepsProviderCompanionsUnderCustomDLL(t *testing.T) {
 	}
 
 	// Returning to an updated provider replaces the copy the user left unchanged and keeps the replaced one.
-	provider.companions = map[string][]byte{"dxil.dll": []byte("dxil 2"), "dxcompiler.dll": []byte("dxc 2")}
+	provider.files = map[string][]byte{"dxil.dll": []byte("dxil 2"), "dxcompiler.dll": []byte("dxc 2")}
 	deploy(nil)
 	assertFileContent(t, filepath.Join(importer, "dxil.dll"), "dxil 2")
 	assertFileContent(t, filepath.Join(importer, "dxcompiler.dll"), "user dxc")

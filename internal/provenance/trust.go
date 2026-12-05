@@ -35,9 +35,12 @@ const (
 	githubHostedRunner  = "github-hosted"
 	trustRootCacheDays  = 1
 	trustRefreshTimeout = 10 * time.Second
+	trustedRootTarget   = "trusted_root.json"
 )
 
 var ErrUnverified = errors.New("build provenance could not be verified")
+
+var ErrNoStoredRoot = errors.New("no Sigstore trusted root is stored")
 
 // Build is the GitHub Actions workflow that must have signed a release's provenance.
 type Build struct {
@@ -202,6 +205,37 @@ func (s *Trust) Load(ctx context.Context) (*root.TrustedRoot, error) {
 		return nil, errors.Join(refreshErr, fmt.Errorf("load cached Sigstore trust: %w", err))
 	}
 	return cached, nil
+}
+
+// Stored returns the trusted root the last Load stored, without reaching the network or checking the expiry of the
+// TUF metadata it came with. Verify checks a certificate at the time the transparency log recorded its signature,
+// not the current time, so a stored root keeps verifying bundles after that metadata expires. It returns
+// ErrNoStoredRoot when no usable root is stored.
+func (s *Trust) Stored(ctx context.Context) (*root.TrustedRoot, error) {
+	cache, err := s.readTUFCache(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("read Sigstore trust cache: %w", err)
+	}
+	data := cache.Latest[tufMirrorPath()+"/targets/"+trustedRootTarget]
+	if data == nil {
+		return nil, ErrNoStoredRoot
+	}
+	trusted, err := root.NewTrustedRootFromJSON(data)
+	if err != nil {
+		s.warn(fmt.Errorf("decode cached Sigstore trusted root: %w", err), "trust-cache",
+			map[string]any{"directory": s.cacheDir})
+		return nil, ErrNoStoredRoot
+	}
+	return trusted, nil
+}
+
+// Cached returns the stored trusted root, or runs Load when none is stored.
+func (s *Trust) Cached(ctx context.Context) (*root.TrustedRoot, error) {
+	trusted, err := s.Stored(ctx)
+	if errors.Is(err, ErrNoStoredRoot) {
+		return s.Load(ctx)
+	}
+	return trusted, err
 }
 
 func (s *Trust) loadRoot(ctx context.Context, cacheDir string, cacheOnly bool) (*root.TrustedRoot, error) {

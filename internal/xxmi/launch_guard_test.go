@@ -562,9 +562,9 @@ func TestCollectLaunchBlockersHonorsCancellation(t *testing.T) {
 
 func TestBuiltinLaunchAllowsSmoothMotionWithSupportingProviderDLL(t *testing.T) {
 	ctx := context.Background()
-	image := testCustomDLLImage("1.2.2-nhd.10")
+	image := testCustomDLLImage("1.3.4-nhd.40")
 	service, _, _ := newProviderTestService(t, []providerTestRelease{
-		{tag: "v1.2.2-nhd.10", data: image, digest: providerTestDigest(image)},
+		{tag: "v1.3.4-nhd.40", data: image, digest: providerTestDigest(image)},
 	})
 	service.launchSettings = &fakeLaunch{smooth: true}
 	cfg, err := DefaultImporterConfig("WWMI", t.TempDir())
@@ -614,9 +614,9 @@ func TestBuiltinLaunchAllowsSmoothMotionWithSupportingProviderDLL(t *testing.T) 
 
 func TestDX12WarningFollowsProviderDLLSupport(t *testing.T) {
 	ctx := context.Background()
-	image := testCustomDLLImage("1.2.2-nhd.10")
+	image := testCustomDLLImage("1.3.4-nhd.40")
 	service, _, _ := newProviderTestService(t, []providerTestRelease{
-		{tag: "v1.2.2-nhd.10", data: image, digest: providerTestDigest(image)},
+		{tag: "v1.3.4-nhd.40", data: image, digest: providerTestDigest(image)},
 	})
 	cfg, err := DefaultImporterConfig("ZZMI", t.TempDir())
 	if err != nil {

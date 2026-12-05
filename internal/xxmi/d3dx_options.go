@@ -447,13 +447,11 @@ func (x *XXMI) pendingProviderINI(ctx context.Context, cfg ImporterConfig) (prov
 	if err != nil {
 		return nil, ""
 	}
-	if _, _, err := x.readVerifiedProviderDLL(ctx, root, spec, version); err != nil {
-		return nil, ""
-	}
-	providerINI, err = x.readVerifiedProviderINI(ctx, root, spec, version)
+	release, err := x.verifiedProviderRelease(ctx, root, spec, version, trustOffline)
 	if err != nil {
 		return nil, ""
 	}
+	providerINI = release.files[providerININame]
 	if spec.selfContained(version) {
 		return providerINI, spec.overlayPackage + "@" + version
 	}

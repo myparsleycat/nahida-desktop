@@ -11,6 +11,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -79,52 +80,65 @@ func (x *XXMI) DeployRuntime(ctx context.Context, key string) ([]string, error) 
 	if err != nil {
 		return nil, err
 	}
-	return x.deployRuntime(ctx, key, cfg, false)
+	deployment, err := x.deployRuntime(ctx, key, cfg, false)
+	return deployment.warnings, err
+}
+
+// runtimeDeployment is the outcome of deployRuntime.
+type runtimeDeployment struct {
+	warnings []string
+	// provider is the verified provider release the deployment took its files from, or nil.
+	provider *providerRelease
 }
 
 // deployRuntime copies the selected runtime into the importer folder.
 // repair backs up a corrupt manifest and rebuilds it from the verified cache.
-func (x *XXMI) deployRuntime(ctx context.Context, key string, cfg ImporterConfig, repair bool) ([]string, error) {
+func (x *XXMI) deployRuntime(
+	ctx context.Context,
+	key string,
+	cfg ImporterConfig,
+	repair bool,
+) (runtimeDeployment, error) {
 	cacheRoot, err := x.cacheRoot()
 	if err != nil {
-		return nil, err
+		return runtimeDeployment{}, err
 	}
 	var sourceFolder, sourceID string
 	var custom *customRuntimeDLL
-	var provider *providerRuntimeDLL
+	var provider *providerRelease
 	switch cfg.Mode {
 	case RuntimeXXMI:
 		id, err := x.customDLLID(ctx, cfg)
 		if err != nil {
-			return nil, err
+			return runtimeDeployment{}, err
 		}
 		if id != "" {
 			_, data, err := readCustomDLL(cacheRoot, id)
 			if err != nil {
-				return nil, fmt.Errorf("XXMI_CUSTOM_DLL_MISSING: %w", err)
+				return runtimeDeployment{}, fmt.Errorf("XXMI_CUSTOM_DLL_MISSING: %w", err)
 			}
 			custom = &customRuntimeDLL{id: id, data: data}
 		}
 
 		provider, err = x.providerRuntimeDLL(ctx, cfg)
 		if err != nil {
-			return nil, err
+			return runtimeDeployment{}, err
 		}
-		if provider != nil && provider.selfContained {
-			sourceFolder, sourceID = provider.folder, provider.source
+		if provider != nil && provider.selfContained() {
+			sourceFolder, sourceID = provider.folder, provider.id()
 			break
 		}
 
 		version, err := x.resolveLibsVersion(ctx, cfg)
 		if err != nil {
-			return nil, err
+			return runtimeDeployment{}, err
 		}
 		sourceFolder = filepath.Join(cacheRoot, "packages", "xxmi-libs", version)
 		if err := x.EnsureLibsVersion(ctx, version); err != nil {
 			if info, statErr := os.Stat(sourceFolder); statErr == nil && info.IsDir() {
-				return nil, fmt.Errorf(LaunchBlockerRuntime+": %w", err)
+				return runtimeDeployment{}, fmt.Errorf(LaunchBlockerRuntime+": %w", err)
 			}
-			return nil, err
+			return runtimeDeployment{}, err
 		}
 		sourceID = "xxmi-libs@" + version
 	case RuntimeLegacy:
@@ -136,34 +150,34 @@ func (x *XXMI) deployRuntime(ctx context.Context, key string, cfg ImporterConfig
 				id, err = x.UpdateLegacyRuntime(ctx)
 			}
 			if err != nil {
-				return nil, err
+				return runtimeDeployment{}, err
 			}
 		}
 		if len(id) != 12 || strings.Trim(id, "0123456789abcdef") != "" {
-			return nil, errors.New("invalid legacy runtime ID")
+			return runtimeDeployment{}, errors.New("invalid legacy runtime ID")
 		}
 		sourceID = "legacy@" + id
 		sourceFolder = filepath.Join(parent, id)
 		data, err := os.ReadFile(filepath.Join(sourceFolder, "source.json"))
 		if err != nil {
-			return nil, fmt.Errorf(LaunchBlockerRuntime+": %w", err)
+			return runtimeDeployment{}, fmt.Errorf(LaunchBlockerRuntime+": %w", err)
 		}
 		var source LegacyRuntimeSource
 		if err := json.Unmarshal(data, &source); err != nil {
-			return nil, err
+			return runtimeDeployment{}, err
 		}
 		if err := verifyLegacyRuntimeCache(sourceFolder, source.ZipSHA256); err != nil {
-			return nil, fmt.Errorf(LaunchBlockerRuntime+": %w", err)
+			return runtimeDeployment{}, fmt.Errorf(LaunchBlockerRuntime+": %w", err)
 		}
 	default:
-		return nil, fmt.Errorf("invalid runtime mode %q", cfg.Mode)
+		return runtimeDeployment{}, fmt.Errorf("invalid runtime mode %q", cfg.Mode)
 	}
 	before, _ := readXXMIRuntimeManifest(cfg.ImporterFolder)
 	warnings, err := deployCustomRuntimeFiles(
 		ctx, key, cfg, sourceFolder, sourceID, cacheRoot, repair, x.findProcess, custom, provider,
 	)
 	if err != nil {
-		return warnings, err
+		return runtimeDeployment{warnings: warnings}, err
 	}
 	// A deployment that writes another d3d11.dll than the last one changes what the importer's mod runtimes
 	// may use, which no setting announced when an update was the cause.
@@ -171,7 +185,7 @@ func (x *XXMI) deployRuntime(ctx context.Context, key string, cfg ImporterConfig
 		(after.Provider != before.Provider || after.Custom != before.Custom) {
 		x.notifyDLLChanged(ctx, key)
 	}
-	return warnings, nil
+	return runtimeDeployment{warnings: warnings, provider: provider}, nil
 }
 
 func (x *XXMI) resolveLibsVersion(ctx context.Context, cfg ImporterConfig) (string, error) {
@@ -319,7 +333,7 @@ func deployCustomRuntimeFiles(
 	repair bool,
 	findProcess func(context.Context, string) (int, error),
 	custom *customRuntimeDLL,
-	provider *providerRuntimeDLL,
+	provider *providerRelease,
 ) ([]string, error) {
 	root, err := openInstallRoot(cfg.ImporterFolder)
 	if err != nil {
@@ -349,18 +363,22 @@ func deployCustomRuntimeFiles(
 	}
 	desired := map[string][]byte{}
 	if cfg.Mode == RuntimeXXMI {
-		for _, name := range []string{"d3d11.dll", "d3dcompiler_47.dll"} {
-			data, err := os.ReadFile(filepath.Join(sourceFolder, name))
-			if err != nil {
-				return nil, err
+		if provider != nil && provider.selfContained() {
+			desired[providerCompilerName] = provider.files[providerCompilerName]
+		} else {
+			for _, name := range []string{customDLLName, providerCompilerName} {
+				data, err := os.ReadFile(filepath.Join(sourceFolder, name))
+				if err != nil {
+					return nil, err
+				}
+				desired[name] = data
 			}
-			desired[name] = data
 		}
 		if custom != nil {
 			desired[customDLLName] = custom.data
 		} else if provider != nil {
-			desired[customDLLName] = provider.data
-			maps.Copy(desired, provider.companions)
+			desired[customDLLName] = provider.dll
+			maps.Copy(desired, provider.companionFiles())
 		}
 	} else {
 		data, err := os.ReadFile(filepath.Join(sourceFolder, "source.json"))
@@ -540,7 +558,7 @@ func deployCustomRuntimeFiles(
 
 	// A custom DLL or a file unsafe mode kept is user-managed, and then the provider's DLL was not deployed.
 	if provider != nil && manifest.Files[customDLLName] != "" {
-		manifest.Provider = provider.source
+		manifest.Provider = provider.id()
 	}
 	data, err := json.MarshalIndent(manifest, "", "  ")
 	if err != nil {
@@ -718,14 +736,9 @@ func validateDeployedRuntime(folder string, mode RuntimeMode) error {
 	return nil
 }
 
-// validateXXMIRuntimeFiles checks the deployed runtime against the verified caches it was copied from.
-// d3d11Folder is the signed cache folder, or the provider's when its d3d11.dll was deployed instead, and
-// companions names the provider's libraries deployed with it.
-func validateXXMIRuntimeFiles(
-	importerFolder, cacheFolder, d3d11Folder string,
-	companions []string,
-	unsafeMode bool,
-) error {
+// validateXXMIRuntimeFiles compares the deployed runtime libraries with verified, the contents of a verified
+// provider release by name, and the ones verified does not hold with the signed libraries cache in cacheFolder.
+func validateXXMIRuntimeFiles(importerFolder, cacheFolder string, verified map[string][]byte, unsafeMode bool) error {
 	if unsafeMode {
 		return nil
 	}
@@ -734,22 +747,27 @@ func validateXXMIRuntimeFiles(
 		return err
 	}
 	defer func() { _ = root.Close() }()
-	folders := map[string]string{customDLLName: d3d11Folder, "d3dcompiler_47.dll": cacheFolder}
-	for _, name := range companions {
-		folders[name] = d3d11Folder
+	names := slices.Collect(maps.Keys(verified))
+	for _, name := range []string{customDLLName, providerCompilerName} {
+		if _, ok := verified[name]; !ok {
+			names = append(names, name)
+		}
 	}
-	for name, folder := range folders {
+	for _, name := range names {
 		deployed, _, err := root.readFile(name)
 		if err != nil {
 			return fmt.Errorf("read deployed %s: %w", name, err)
 		}
-		// The folder tells the signed libraries cache from a provider's download.
-		cached, err := os.ReadFile(filepath.Join(folder, name))
-		if err != nil {
-			return fmt.Errorf("read cached %s from %s: %w", name, folder, err)
+		want, ok := verified[name]
+		source := "the provider release"
+		if !ok {
+			source = cacheFolder
+			if want, err = os.ReadFile(filepath.Join(cacheFolder, name)); err != nil {
+				return fmt.Errorf("read cached %s from %s: %w", name, cacheFolder, err)
+			}
 		}
-		if hashBytes(deployed) != hashBytes(cached) {
-			return fmt.Errorf("deployed %s differs from the verified copy in %s", name, folder)
+		if !bytes.Equal(deployed, want) {
+			return fmt.Errorf("deployed %s differs from the verified copy in %s", name, source)
 		}
 	}
 	return nil

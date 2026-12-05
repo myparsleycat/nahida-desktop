@@ -14,6 +14,7 @@ const (
 	SchemaKeyModelViewerToonStylesMerged = "model_viewer_toon_styles_merged"
 	SchemaKeyXXMIShaderCacheRestored     = "xxmi_shader_cache_restored_importers"
 	SchemaKeyXXMICustomDLLSignedPins     = "xxmi_custom_dll_signed_pins"
+	SchemaKeyXXMIProviderHashesRemoved   = "xxmi_provider_hashes_removed"
 	NTEImporter                          = "NTE"
 	NTEGameExeKeepSuffix                 = "%htgame.exe"
 	// BlenderMCPTransport names the built-in Blender compatibility layer. It is the transport value

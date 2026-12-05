@@ -205,9 +205,11 @@ type XXMI struct {
 	installImporter func(context.Context, importerPackageSpec, ImporterConfig, InstallImporterPackageInput) error
 	// provenanceTrust is the Sigstore trust importer package provenance is verified against.
 	provenanceTrust *provenance.Trust
-	// verifyProvenance verifies the build provenance of a downloaded file; tests replace it so no Sigstore trust
-	// is loaded.
-	verifyProvenance func(ctx context.Context, claim provenanceClaim, bundles []json.RawMessage) error
+	// verifyProvenance verifies build provenance and returns the bundle that attests claim; tests replace it so no
+	// Sigstore trust is loaded.
+	verifyProvenance func(
+		ctx context.Context, claim provenanceClaim, bundles []json.RawMessage, source trustSource,
+	) (json.RawMessage, error)
 	// prepareImportLibraries prepares a verified cache; tests replace it to avoid signed GitHub releases.
 	prepareImportLibraries func(context.Context, string, string, string) error
 	// renameUserData moves imported user data; tests replace it to simulate folders on different volumes.

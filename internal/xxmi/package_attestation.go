@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/sigstore/sigstore-go/pkg/root"
+
 	"nahida.live/desktop/internal/provenance"
 )
 
@@ -33,25 +35,51 @@ type provenanceClaim struct {
 	subjects map[string][]byte
 }
 
+// trustSource is where verifyBuildProvenance takes the Sigstore trusted root from.
+type trustSource int
+
+const (
+	// trustRefreshed refreshes the trusted root first, for files just downloaded.
+	trustRefreshed trustSource = iota
+	// trustStored takes the root the last refresh stored, so cached files are verified without the network.
+	trustStored
+	// trustOffline takes the stored root like trustStored but fails instead of refreshing when none is stored.
+	trustOffline
+)
+
 // UseProvenance sets the Sigstore trust that downloaded files' build provenance is verified against.
 func (x *XXMI) UseProvenance(trust *provenance.Trust) {
 	x.provenanceTrust = trust
 }
 
-// verifyBuildProvenance checks that one of bundles is build provenance for claim.
-func (x *XXMI) verifyBuildProvenance(ctx context.Context, claim provenanceClaim, bundles []json.RawMessage) error {
+// verifyBuildProvenance checks that one of bundles is build provenance for claim and returns that bundle.
+func (x *XXMI) verifyBuildProvenance(
+	ctx context.Context,
+	claim provenanceClaim,
+	bundles []json.RawMessage,
+	source trustSource,
+) (json.RawMessage, error) {
 	if len(bundles) == 0 {
-		return fmt.Errorf("%w: %s has no attestation", provenance.ErrUnverified, claim.asset)
+		return nil, fmt.Errorf("%w: %s has no attestation", provenance.ErrUnverified, claim.asset)
 	}
 	if x.provenanceTrust == nil {
-		return errors.New("build provenance verification is not configured")
+		return nil, errors.New("build provenance verification is not configured")
 	}
-	trusted, err := x.provenanceTrust.Load(ctx)
+	var load func(context.Context) (*root.TrustedRoot, error)
+	switch source {
+	case trustRefreshed:
+		load = x.provenanceTrust.Load
+	case trustStored:
+		load = x.provenanceTrust.Cached
+	case trustOffline:
+		load = x.provenanceTrust.Stored
+	}
+	trusted, err := load(ctx)
 	if err != nil {
 		if ctxErr := ctx.Err(); ctxErr != nil {
-			return ctxErr
+			return nil, ctxErr
 		}
-		return fmt.Errorf("%w: %w", provenance.ErrUnverified, err)
+		return nil, fmt.Errorf("%w: %w", provenance.ErrUnverified, err)
 	}
 
 	var errs []error
@@ -69,9 +97,9 @@ func (x *XXMI) verifyBuildProvenance(ctx context.Context, claim provenanceClaim,
 			err = provenance.RequireSubject(statement, name, digest)
 		}
 		if err == nil {
-			return nil
+			return bundle, nil
 		}
 		errs = append(errs, err)
 	}
-	return errors.Join(errs...)
+	return nil, errors.Join(errs...)
 }

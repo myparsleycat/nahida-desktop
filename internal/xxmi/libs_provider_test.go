@@ -197,11 +197,13 @@ func newProviderTestService(
 		// An unconfigured overview looks for an external launcher, which would walk every drive of the host.
 		SearchRoots: func() ([]string, error) { return nil, nil },
 	})
-	service.verifyProvenance = func(_ context.Context, claim provenanceClaim, bundles []json.RawMessage) error {
+	service.verifyProvenance = func(
+		_ context.Context, claim provenanceClaim, bundles []json.RawMessage, _ trustSource,
+	) (json.RawMessage, error) {
 		for _, bundle := range bundles {
 			var statement string
 			if err := json.Unmarshal(bundle, &statement); err != nil {
-				return err
+				return nil, err
 			}
 			fields := strings.Fields(statement)
 			if claim.asset != customDLLName || claim.build.Workflow != ".github/workflows/zip-release.yml" ||
@@ -214,10 +216,10 @@ func newProviderTestService(
 				attested = attested && slices.Contains(fields[2:], name+"="+hex.EncodeToString(digest))
 			}
 			if attested {
-				return nil
+				return bundle, nil
 			}
 		}
-		return provenance.ErrUnverified
+		return nil, provenance.ErrUnverified
 	}
 	useTestAppData(t, service)
 	service.UseClient(client)
@@ -286,7 +288,7 @@ func TestSetSharedLibsProviderCachesLatestVerifiedDLL(t *testing.T) {
 
 	// An entry whose DLL and metadata were rewritten together is not the verified download either.
 	forged := testCustomDLLImage("forged")
-	metadata, err := json.Marshal(providerDLLSource{Version: "0.2.0", SHA256: hashBytes(forged)})
+	metadata, err := json.Marshal(providerDLLSource{Version: "0.2.0", Tag: "v0.2.0", SHA256: hashBytes(forged)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -313,9 +315,34 @@ func TestSetSharedLibsProviderCachesLatestVerifiedDLL(t *testing.T) {
 		t.Fatalf("reset kept provider %v, err = %v", stored, err)
 	}
 
-	// A reset keeps the package cache and the hashes that vouch for it, so the cached DLL is reused.
+	// A reset keeps the package cache and the build provenance cached with it, so the cached DLL is reused.
 	if err := service.SetSharedLibsProvider(ctx, "myparsleycat"); err != nil || downloads.Load() != 3 {
 		t.Fatalf("reselect after reset downloaded %d times, err = %v", downloads.Load(), err)
+	}
+
+	// Another release's files and provenance do not pass for this version's entry.
+	spec, _ := lookupOverlayPackage(providerTestPackage)
+	if _, err := service.ensureProviderDLL(ctx, spec, "0.1.0"); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{customDLLName, providerAttestationName} {
+		data, err := os.ReadFile(filepath.Join(providerTestCache(t, service, "0.1.0"), name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeTestFile(t, filepath.Join(providerTestCache(t, service, "0.2.0"), name), data)
+	}
+	metadata, err = json.Marshal(providerDLLSource{Version: "0.2.0", Tag: "v0.1.0", SHA256: hashBytes(older)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeTestFile(t, filepath.Join(providerTestCache(t, service, "0.2.0"), providerDLLMetadata), metadata)
+	before := downloads.Load()
+	if err := service.EnsureLibsProvider(ctx, "myparsleycat", ""); err != nil || downloads.Load() != before+1 {
+		t.Fatalf("entry holding another release downloaded %d times, err = %v", downloads.Load()-before, err)
+	}
+	if data, err := os.ReadFile(cached); err != nil || !bytes.Equal(data, latest) {
+		t.Fatalf("replaced DLL has %d bytes, err = %v", len(data), err)
 	}
 }
 
@@ -372,25 +399,6 @@ func TestSetSharedLibsProviderReplacesSharedCustomDLL(t *testing.T) {
 	cfg, err = service.GetImporterConfig(ctx, "GIMI")
 	if err != nil || cfg.XXMIVersion != (VersionPin{Follow: "latest"}) {
 		t.Fatalf("pin of the importer that launched the custom DLL = %+v, err = %v", cfg.XXMIVersion, err)
-	}
-}
-
-func TestProviderDLLHashesSurviveNullRecord(t *testing.T) {
-	ctx := context.Background()
-	data := testCustomDLLImage("0.2.0")
-	service, client, _ := newProviderTestService(t, []providerTestRelease{
-		{tag: "v0.2.0", data: data, digest: providerTestDigest(data)},
-	})
-	null := "null"
-	if err := client.Settings.Upsert(ctx, providerDLLHashesKey, &null); err != nil {
-		t.Fatal(err)
-	}
-
-	if err := service.SetSharedLibsProvider(ctx, "myparsleycat"); err != nil {
-		t.Fatal(err)
-	}
-	if !service.verifiedProviderDLL(ctx, libsProviders[1], "0.2.0") {
-		t.Fatal("downloaded DLL was not recorded as verified")
 	}
 }
 
@@ -601,11 +609,12 @@ func TestDeployRuntimeFilesWritesProviderDLL(t *testing.T) {
 		writeTestFile(t, path, []byte(content))
 	}
 	cfg := ImporterConfig{ImporterFolder: importer, Mode: RuntimeXXMI}
-	provider := &providerRuntimeDLL{
-		source: providerTestPackage + "@0.2.0", data: []byte("fork"),
-		companions: map[string][]byte{"dxcompiler.dll": []byte("dxc")},
+	spec, _ := lookupOverlayPackage(providerTestPackage)
+	provider := &providerRelease{
+		spec: spec, version: "0.2.0", folder: fork, dll: []byte("fork"),
+		files: map[string][]byte{"dxcompiler.dll": []byte("dxc")}, companions: []string{"dxcompiler.dll"},
 	}
-	deploy := func(cfg ImporterConfig, custom *customRuntimeDLL, provider *providerRuntimeDLL) runtimeManifest {
+	deploy := func(cfg ImporterConfig, custom *customRuntimeDLL, provider *providerRelease) runtimeManifest {
 		t.Helper()
 		if _, err := deployCustomRuntimeFiles(
 			ctx, "GIMI", cfg, libs, "xxmi-libs@1", base, false, noGameProcess, custom, provider,
@@ -626,32 +635,36 @@ func TestDeployRuntimeFilesWritesProviderDLL(t *testing.T) {
 	assertFileContent(t, filepath.Join(importer, "d3d11.dll"), "fork")
 	assertFileContent(t, filepath.Join(importer, "d3dcompiler_47.dll"), "compiler")
 	assertFileContent(t, filepath.Join(importer, "dxcompiler.dll"), "dxc")
-	if manifest.Provider != provider.source || manifest.Source != "xxmi-libs@1" ||
+	if manifest.Provider != provider.id() || manifest.Source != "xxmi-libs@1" ||
 		manifest.Files["d3d11.dll"] != hashBytes([]byte("fork")) ||
 		manifest.Files["dxcompiler.dll"] != hashBytes([]byte("dxc")) || len(manifest.UserManaged) != 0 {
 		t.Fatalf("provider manifest = %+v", manifest)
 	}
-	spec, _ := lookupOverlayPackage(providerTestPackage)
 	if got := deployedProviderVersion(importer, spec); got != "0.2.0" {
 		t.Fatalf("deployed provider version = %q", got)
 	}
 
-	// The launch accepts the provider's DLL without unsafe mode, but only against the provider's cache.
-	companions := []string{"dxcompiler.dll"}
-	if err := validateXXMIRuntimeFiles(importer, libs, fork, companions, false); err != nil {
+	// The launch accepts the provider's DLL without unsafe mode, but only against the provider release.
+	verified := map[string][]byte{"d3d11.dll": provider.dll, "dxcompiler.dll": provider.files["dxcompiler.dll"]}
+	if err := validateXXMIRuntimeFiles(importer, libs, verified, false); err != nil {
 		t.Fatal(err)
 	}
-	if err := validateXXMIRuntimeFiles(importer, libs, libs, nil, false); err == nil {
+	if err := validateXXMIRuntimeFiles(importer, libs, nil, false); err == nil {
 		t.Fatal("provider DLL passed the signed-cache comparison")
 	}
 	writeTestFile(t, filepath.Join(importer, "d3d11.dll"), []byte("tampered"))
-	if err := validateXXMIRuntimeFiles(importer, libs, fork, nil, false); err == nil {
+	if err := validateXXMIRuntimeFiles(
+		importer,
+		libs,
+		map[string][]byte{"d3d11.dll": provider.dll},
+		false,
+	); err == nil {
 		t.Fatal("tampered provider DLL passed validation")
 	}
 
 	writeTestFile(t, filepath.Join(importer, "d3d11.dll"), []byte("fork"))
 	writeTestFile(t, filepath.Join(importer, "dxcompiler.dll"), []byte("tampered"))
-	if err := validateXXMIRuntimeFiles(importer, libs, fork, companions, false); err == nil {
+	if err := validateXXMIRuntimeFiles(importer, libs, verified, false); err == nil {
 		t.Fatal("tampered companion library passed validation")
 	}
 
@@ -664,7 +677,7 @@ func TestDeployRuntimeFilesWritesProviderDLL(t *testing.T) {
 	if manifest.Provider != "" || deployedProviderVersion(importer, spec) != "" {
 		t.Fatalf("signed manifest = %+v", manifest)
 	}
-	if err := validateXXMIRuntimeFiles(importer, libs, libs, nil, false); err != nil {
+	if err := validateXXMIRuntimeFiles(importer, libs, nil, false); err != nil {
 		t.Fatal(err)
 	}
 
@@ -714,10 +727,10 @@ func TestFirstProviderDeploymentKeepsCachedRelease(t *testing.T) {
 		{tag: "v0.2.0", data: cached, digest: providerTestDigest(cached)},
 	})
 	spec, _ := lookupOverlayPackage(providerTestPackage)
-	if err := service.ensureProviderDLL(ctx, spec, "0.2.0"); err != nil {
+	if _, err := service.ensureProviderDLL(ctx, spec, "0.2.0"); err != nil {
 		t.Fatal(err)
 	}
-	resolve := func(skipped *string) string {
+	resolveIn := func(importer string, skipped *string) string {
 		t.Helper()
 		latest := "0.3.0"
 		if err := client.XXMIPackages.Upsert(ctx, db.XXMIPackageRow{
@@ -725,11 +738,15 @@ func TestFirstProviderDeploymentKeepsCachedRelease(t *testing.T) {
 		}); err != nil {
 			t.Fatal(err)
 		}
-		version, err := service.resolveProviderDLLVersion(ctx, spec, "", t.TempDir())
+		version, err := service.resolveProviderDLLVersion(ctx, spec, "", importer)
 		if err != nil {
 			t.Fatal(err)
 		}
 		return version
+	}
+	resolve := func(skipped *string) string {
+		t.Helper()
+		return resolveIn(t.TempDir(), skipped)
 	}
 
 	// Nothing of this provider is deployed yet, and the cached release still holds the newer one back.
@@ -740,14 +757,42 @@ func TestFirstProviderDeploymentKeepsCachedRelease(t *testing.T) {
 	if got := resolve(&skipped); got != "0.2.0" {
 		t.Fatalf("release with the update skipped = %q", got)
 	}
+
+	// A deployed release that is no longer supported holds nothing back.
+	unsupported := t.TempDir()
+	writeTestFile(
+		t,
+		filepath.Join(unsupported, runtimeManifestName),
+		[]byte(
+			`{"mode":"`+string(
+				RuntimeXXMI,
+			)+`","source":"xxmi-libs@1","provider":"`+providerTestPackage+`@1.3.4-nhd.36"}`,
+		),
+	)
+	if got := resolveIn(unsupported, nil); got != "0.2.0" {
+		t.Fatalf("release with an unsupported one deployed = %q", got)
+	}
 	if downloads.Load() != 1 {
 		t.Fatalf("resolving downloaded %d times", downloads.Load())
 	}
-	if err := service.ensureProviderDLL(ctx, spec, "0.3.0"); err != nil {
+	if _, err := service.ensureProviderDLL(ctx, spec, "0.3.0"); err != nil {
 		t.Fatal(err)
 	}
 	if got := resolve(nil); got != "0.3.0" {
 		t.Fatalf("release after the update is installed = %q", got)
+	}
+
+	// An update cached before entries kept their provenance replaces the deployed release; deploying it fetches the
+	// provenance.
+	if err := os.Remove(filepath.Join(providerTestCache(t, service, "0.3.0"), providerAttestationName)); err != nil {
+		t.Fatal(err)
+	}
+	deployed := t.TempDir()
+	writeTestFile(t, filepath.Join(deployed, runtimeManifestName), []byte(
+		`{"mode":"`+string(RuntimeXXMI)+`","source":"xxmi-libs@1","provider":"`+providerTestPackage+`@0.2.0"}`,
+	))
+	if got := resolveIn(deployed, nil); got != "0.3.0" {
+		t.Fatalf("release with the update cached without provenance = %q", got)
 	}
 }
 
@@ -947,7 +992,7 @@ func TestCheckUpdatesTracksProviderDLL(t *testing.T) {
 		t.Fatalf("update progress = %+v", progress)
 	}
 	spec, _ := lookupOverlayPackage(providerTestPackage)
-	if err := service.ensureProviderDLL(ctx, spec, "0.2.0"); err != nil {
+	if _, err := service.ensureProviderDLL(ctx, spec, "0.2.0"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -984,8 +1029,8 @@ func TestProviderReleaseRequiresProvenanceFromAttestedRelease(t *testing.T) {
 	ctx := context.Background()
 	images := map[string][]byte{}
 	for _, version := range []string{
-		"1.3.3-nhd.33", "1.3.4-nhd.34", "1.3.4-nhd.35", "1.3.4-nhd.36", "1.3.4-nhd.37-hotfix", "1.3.4-nhd.38",
-		"1.3.4-nhd.39", "1.3.4-nhd.40",
+		"1.3.3-nhd.33", "1.3.4-nhd.36", "1.3.4-nhd.37-hotfix", "1.3.4-nhd.38", "1.3.4-nhd.39", "1.3.4-nhd.40",
+		"1.3.4-nhd.41",
 	} {
 		images[version] = testCustomDLLImage(version)
 	}
@@ -998,24 +1043,38 @@ func TestProviderReleaseRequiresProvenanceFromAttestedRelease(t *testing.T) {
 			companions: map[string][]byte{"dxcompiler.dll": dxc},
 		}
 	}
-	before, unattested, retagged, attested := release("1.3.3-nhd.33"), release("1.3.4-nhd.34"),
-		release("1.3.4-nhd.35"), release("1.3.4-nhd.36")
+	// Releases before the first attested one are refused even when an attestation would verify.
+	before, unsupported := release("1.3.3-nhd.33"), release("1.3.4-nhd.36")
+	before.unattested = true
 	// A version that cannot be ordered against the first attested release is not exempt.
 	unordered := release("1.3.4-nhd.37-hotfix")
-	before.unattested, unattested.unattested, unordered.unattested = true, true, true
-	retagged.attestedTag = "v1.3.4-nhd.34"
-	// Releases before the first one whose attestation covers the companion libraries attest the DLL alone.
-	attested.unattestedFiles = true
-	filesUnattested, filesAttested, refreshed := release("1.3.4-nhd.38"), release("1.3.4-nhd.39"),
+	unordered.unattested = true
+	retagged := release("1.3.4-nhd.41")
+	retagged.attestedTag = "v1.3.4-nhd.39"
+	filesUnattested, attested, refreshed := release("1.3.4-nhd.38"), release("1.3.4-nhd.39"),
 		release("1.3.4-nhd.40")
 	filesUnattested.unattestedFiles, refreshed.unattestedFiles = true, true
 	service, _, _ := newProviderTestService(t, []providerTestRelease{
-		refreshed, filesAttested, filesUnattested, unordered, attested, retagged, unattested, before,
+		retagged, refreshed, attested, filesUnattested, unordered, unsupported, before,
 	})
 
+	releases, err := service.ListReleases(ctx, providerTestPackage)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var listed []string
+	for _, release := range releases {
+		listed = append(listed, release.Version)
+	}
+	slices.Sort(listed)
+	if want := []string{
+		"1.3.4-nhd.37-hotfix", "1.3.4-nhd.38", "1.3.4-nhd.39", "1.3.4-nhd.40", "1.3.4-nhd.41",
+	}; !slices.Equal(listed, want) {
+		t.Errorf("listed releases = %v, want %v", listed, want)
+	}
+
 	// A cache entry that never looked for its companion libraries fetches them in a refresh, which holds them to
-	// the provenance of the cached DLL as a download is.
-	spec, _ := lookupOverlayPackage(providerTestPackage)
+	// the provenance of the release as a download is.
 	cached := providerTestCache(t, service, "1.3.4-nhd.40")
 	metadata, err := json.Marshal(providerDLLSource{
 		Version: "1.3.4-nhd.40", Tag: "v1.3.4-nhd.40", SHA256: hashBytes(images["1.3.4-nhd.40"]),
@@ -1026,15 +1085,6 @@ func TestProviderReleaseRequiresProvenanceFromAttestedRelease(t *testing.T) {
 	}
 	writeTestFile(t, filepath.Join(cached, customDLLName), images["1.3.4-nhd.40"])
 	writeTestFile(t, filepath.Join(cached, providerDLLMetadata), metadata)
-	if err := service.recordProviderHashes(
-		ctx,
-		spec,
-		"1.3.4-nhd.40",
-		hashBytes(images["1.3.4-nhd.40"]),
-		nil,
-	); err != nil {
-		t.Fatal(err)
-	}
 	err = service.EnsureLibsProvider(ctx, "myparsleycat", "1.3.4-nhd.40")
 	if !errors.Is(err, provenance.ErrUnverified) {
 		t.Errorf("refresh of unattested companions: err = %v, want unverified", err)
@@ -1045,36 +1095,36 @@ func TestProviderReleaseRequiresProvenanceFromAttestedRelease(t *testing.T) {
 
 	for _, test := range []struct {
 		version string
-		ok      bool
+		want    string
 	}{
-		{version: "1.3.4-nhd.34"},
-		{version: "1.3.4-nhd.35"},
-		{version: "1.3.4-nhd.37-hotfix"},
-		{version: "1.3.4-nhd.38"},
-		{version: "1.3.3-nhd.33", ok: true},
-		{version: "1.3.4-nhd.36", ok: true},
-		{version: "1.3.4-nhd.39", ok: true},
+		{version: "1.3.3-nhd.33", want: "XXMI_PROVIDER_UNATTESTED"},
+		{version: "1.3.4-nhd.36", want: "XXMI_PROVIDER_UNATTESTED"},
+		{version: "1.3.4-nhd.37-hotfix", want: provenance.ErrUnverified.Error()},
+		{version: "1.3.4-nhd.38", want: provenance.ErrUnverified.Error()},
+		{version: "1.3.4-nhd.41", want: provenance.ErrUnverified.Error()},
+		{version: "1.3.4-nhd.39"},
 	} {
 		err := service.EnsureLibsProvider(ctx, "myparsleycat", test.version)
-		if test.ok != (err == nil) || err != nil && !errors.Is(err, provenance.ErrUnverified) {
-			t.Errorf("%s: err = %v, want ok = %t", test.version, err, test.ok)
+		if test.want == "" && err != nil ||
+			test.want != "" && (err == nil || !strings.Contains(err.Error(), test.want)) {
+			t.Errorf("%s: err = %v, want %q", test.version, err, test.want)
 		}
 		_, statErr := os.Stat(filepath.Join(providerTestCache(t, service, test.version), customDLLName))
-		if test.ok != (statErr == nil) {
-			t.Errorf("%s: cached DLL stat err = %v, want cached = %t", test.version, statErr, test.ok)
+		if cached := test.want == ""; cached != (statErr == nil) {
+			t.Errorf("%s: cached DLL stat err = %v, want cached = %t", test.version, statErr, cached)
 		}
 	}
 }
 
 func TestProviderReleasePinsSignedLibraries(t *testing.T) {
 	ctx := context.Background()
-	newest, first, old := testCustomDLLImage("1.2.2-nhd.2"), testCustomDLLImage("1.2.2-nhd.1"),
-		testCustomDLLImage("1.2.0-nhd.1")
+	newest, first, old := testCustomDLLImage("1.3.5-nhd.2"), testCustomDLLImage("1.3.5-nhd.1"),
+		testCustomDLLImage("1.3.4-nhd.40")
 	// GitHub can list an older release first, as it did with v1.2.2-nhd.9 ahead of v1.2.2-nhd.10.
 	service, client, _ := newProviderTestService(t, []providerTestRelease{
-		{tag: "v1.2.2-nhd.1", data: first, digest: providerTestDigest(first)},
-		{tag: "v1.2.2-nhd.2", data: newest, digest: providerTestDigest(newest)},
-		{tag: "v1.2.0-nhd.1", data: old, digest: providerTestDigest(old)},
+		{tag: "v1.3.5-nhd.1", data: first, digest: providerTestDigest(first)},
+		{tag: "v1.3.5-nhd.2", data: newest, digest: providerTestDigest(newest)},
+		{tag: "v1.3.4-nhd.40", data: old, digest: providerTestDigest(old)},
 	})
 	for version, signed := range map[string]string{
 		"v1.2.2-nhd.1": "1.2.2", "1.2.2": "1.2.2", "1.3.0-rc1": "1.3.0-rc1", "": "",
@@ -1085,7 +1135,7 @@ func TestProviderReleasePinsSignedLibraries(t *testing.T) {
 	}
 
 	releases, err := service.GetLibsProviderReleases(ctx, "myparsleycat")
-	if err != nil || len(releases) != 3 || releases[0].Version != "1.2.2-nhd.2" {
+	if err != nil || len(releases) != 3 || releases[0].Version != "1.3.5-nhd.2" {
 		t.Fatalf("fork releases = %+v, err = %v", releases, err)
 	}
 	if _, err := service.GetLibsProviderReleases(ctx, "nobody"); err == nil {
@@ -1099,11 +1149,11 @@ func TestProviderReleasePinsSignedLibraries(t *testing.T) {
 	cfg.Enabled, cfg.LibsProvider = true, "myparsleycat"
 	for pin, want := range map[string][2]string{
 		// A fork release deploys over the signed libraries it was built on.
-		"1.2.0-nhd.1": {"1.2.0-nhd.1", "1.2.0"},
+		"1.3.4-nhd.40": {"1.3.4-nhd.40", "1.3.4"},
 		// A signed version stands for the newest fork release built on it.
-		"1.2.2": {"1.2.2-nhd.2", "1.2.2"},
+		"1.3.5": {"1.3.5-nhd.2", "1.3.5"},
 		// Following the latest fork release keeps the signed libraries at its base.
-		"": {"1.2.2-nhd.2", "1.2.2"},
+		"": {"1.3.5-nhd.2", "1.3.5"},
 	} {
 		cfg.XXMIVersion = VersionPin{Pinned: pin}
 		if pin == "" {
@@ -1127,7 +1177,7 @@ func TestProviderReleasePinsSignedLibraries(t *testing.T) {
 	}
 
 	// A pinned fork importer follows only the fork's releases, and its pin holds the update back.
-	cfg.XXMIVersion = VersionPin{Pinned: "1.2.0-nhd.1"}
+	cfg.XXMIVersion = VersionPin{Pinned: "1.3.4-nhd.40"}
 	if err := service.SaveImporterConfig(ctx, "GIMI", cfg); err != nil {
 		t.Fatal(err)
 	}
@@ -1140,7 +1190,7 @@ func TestProviderReleasePinsSignedLibraries(t *testing.T) {
 		case "xxmi-libs":
 			t.Fatalf("fork importer follows the signed libraries: %+v", status)
 		case providerTestPackage:
-			if !status.Pinned || status.Installed != "1.2.0-nhd.1" || status.LatestVersion != "1.2.2-nhd.2" {
+			if !status.Pinned || status.Installed != "1.3.4-nhd.40" || status.LatestVersion != "1.3.5-nhd.2" {
 				t.Fatalf("pinned fork status = %+v", status)
 			}
 		}
@@ -1169,13 +1219,13 @@ func TestProviderReleasePinsSignedLibraries(t *testing.T) {
 	}
 
 	// The shared version moves to the selected provider's release of the same signed libraries.
-	if got := selectProvider("1.2.2", "myparsleycat"); got != "1.2.2-nhd.2" {
+	if got := selectProvider("1.3.5", "myparsleycat"); got != "1.3.5-nhd.2" {
 		t.Fatalf("shared version under the fork = %q", got)
 	}
-	if _, err := os.Stat(filepath.Join(providerTestCache(t, service, "1.2.2-nhd.2"), customDLLName)); err != nil {
+	if _, err := os.Stat(filepath.Join(providerTestCache(t, service, "1.3.5-nhd.2"), customDLLName)); err != nil {
 		t.Fatalf("pinned fork release was not cached: %v", err)
 	}
-	if got := selectProvider("1.2.0-nhd.1", signedLibsProvider); got != "1.2.0" {
+	if got := selectProvider("1.3.4-nhd.40", signedLibsProvider); got != "1.3.4" {
 		t.Fatalf("shared version under the signed provider = %q", got)
 	}
 	if got := selectProvider("1.1.7", "myparsleycat"); got != "" {
@@ -1188,10 +1238,10 @@ func TestProviderReleasePinsSignedLibraries(t *testing.T) {
 // naming that signed release.
 func TestUnmarkedProviderReleaseNamesLatestSignedLibraries(t *testing.T) {
 	ctx := context.Background()
-	unmarked, marked := testCustomDLLImage("2.0.0"), testCustomDLLImage("1.2.2-nhd.31")
+	unmarked, marked := testCustomDLLImage("2.0.0"), testCustomDLLImage("1.3.5-nhd.31")
 	service, client, _ := newProviderTestService(t, []providerTestRelease{
 		{tag: "v2.0.0", data: unmarked, digest: providerTestDigest(unmarked)},
-		{tag: "v1.2.2-nhd.31", data: marked, digest: providerTestDigest(marked)},
+		{tag: "v1.3.5-nhd.31", data: marked, digest: providerTestDigest(marked)},
 	})
 	latest := "1.3.1"
 	if err := client.XXMIPackages.Upsert(
@@ -1208,7 +1258,7 @@ func TestUnmarkedProviderReleaseNamesLatestSignedLibraries(t *testing.T) {
 		version, want string
 	}{
 		{fork, "v2.0.0", "1.3.1"},
-		{fork, "1.2.2-nhd.31", "1.2.2"},
+		{fork, "1.3.5-nhd.31", "1.3.5"},
 		{fork, "1.2.0", "1.2.0"},
 		// The fork has no 2.1.0 release, so the pin names the signed one.
 		{fork, "2.1.0", "2.1.0"},
@@ -1232,8 +1282,8 @@ func TestUnmarkedProviderReleaseNamesLatestSignedLibraries(t *testing.T) {
 		pin, want string
 	}{
 		{fork, signed, "2.0.0", ""},
-		{fork, signed, "1.2.2-nhd.31", "1.2.2"},
-		{signed, fork, "1.2.2", "1.2.2-nhd.31"},
+		{fork, signed, "1.3.5-nhd.31", "1.3.5"},
+		{signed, fork, "1.3.5", "1.3.5-nhd.31"},
 		{signed, fork, "2.0.0", ""},
 		{fork, fork, "2.0.0", "2.0.0"},
 	} {
@@ -1253,36 +1303,36 @@ func TestUnmarkedProviderReleaseNamesLatestSignedLibraries(t *testing.T) {
 
 func TestProviderUpdateKeepsPinWithoutSignedLibraries(t *testing.T) {
 	ctx := context.Background()
-	newer, pinned := testCustomDLLImage("1.2.2-nhd.1"), testCustomDLLImage("1.2.0-nhd.1")
+	newer, pinned := testCustomDLLImage("1.3.5-nhd.1"), testCustomDLLImage("1.3.4-nhd.40")
 	service, _, downloads := newProviderTestService(t, []providerTestRelease{
-		{tag: "v1.2.2-nhd.1", data: newer, digest: providerTestDigest(newer)},
-		{tag: "v1.2.0-nhd.1", data: pinned, digest: providerTestDigest(pinned)},
+		{tag: "v1.3.5-nhd.1", data: newer, digest: providerTestDigest(newer)},
+		{tag: "v1.3.4-nhd.40", data: pinned, digest: providerTestDigest(pinned)},
 	})
 	cfg, err := DefaultImporterConfig("GIMI", t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
 	cfg.Enabled, cfg.LibsProvider = true, "myparsleycat"
-	cfg.XXMIVersion = VersionPin{Pinned: "1.2.0-nhd.1", Notify: true}
+	cfg.XXMIVersion = VersionPin{Pinned: "1.3.4-nhd.40", Notify: true}
 	if err := service.SaveImporterConfig(ctx, "GIMI", cfg); err != nil {
 		t.Fatal(err)
 	}
 
-	// The fake GitHub has no signed 1.2.2 libraries, which the newer fork release deploys over.
+	// The fake GitHub has no signed 1.3.5 libraries, which the newer fork release deploys over.
 	if _, err := service.InstallUpdates(ctx, "GIMI", []string{providerTestPackage}); err == nil {
 		t.Fatal("a fork update was installed without its signed libraries")
 	}
 	saved, err := service.GetImporterConfig(ctx, "GIMI")
-	if err != nil || saved.XXMIVersion.Pinned != "1.2.0-nhd.1" || downloads.Load() != 0 {
+	if err != nil || saved.XXMIVersion.Pinned != "1.3.4-nhd.40" || downloads.Load() != 0 {
 		t.Fatalf("pin = %q, downloads = %d, err = %v", saved.XXMIVersion.Pinned, downloads.Load(), err)
 	}
 }
 
 func TestPruneLibsCacheKeepsProviderSignedLibraries(t *testing.T) {
 	ctx := context.Background()
-	latest := testCustomDLLImage("1.2.2-nhd.1")
+	latest := testCustomDLLImage("1.3.5-nhd.1")
 	service, client, _ := newProviderTestService(t, []providerTestRelease{
-		{tag: "v1.2.2-nhd.1", data: latest, digest: providerTestDigest(latest)},
+		{tag: "v1.3.5-nhd.1", data: latest, digest: providerTestDigest(latest)},
 	})
 	cfg, err := DefaultImporterConfig("GIMI", t.TempDir())
 	if err != nil {
@@ -1294,17 +1344,17 @@ func TestPruneLibsCacheKeepsProviderSignedLibraries(t *testing.T) {
 	}
 
 	// The importer still runs the signed 1.2.0 libraries, and the cached fork release moves the next launch
-	// to 1.2.2 while the signed releases are already at 1.3.0.
+	// to 1.3.5 while the signed releases are already at 1.4.0.
 	manifest, err := json.Marshal(runtimeManifest{Mode: RuntimeXXMI, Source: "xxmi-libs@1.2.0"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	writeTestFile(t, filepath.Join(cfg.ImporterFolder, runtimeManifestName), manifest)
 	spec, _ := lookupOverlayPackage(providerTestPackage)
-	if err := service.ensureProviderDLL(ctx, spec, "1.2.2-nhd.1"); err != nil {
+	if _, err := service.ensureProviderDLL(ctx, spec, "1.3.5-nhd.1"); err != nil {
 		t.Fatal(err)
 	}
-	signedLatest, forkLatest := "1.3.0", "1.2.2-nhd.1"
+	signedLatest, forkLatest := "1.4.0", "1.3.5-nhd.1"
 	for pkg, version := range map[string]*string{"xxmi-libs": &signedLatest, providerTestPackage: &forkLatest} {
 		if err := client.XXMIPackages.Upsert(ctx, db.XXMIPackageRow{Package: pkg, LatestVersion: version}); err != nil {
 			t.Fatal(err)
@@ -1315,15 +1365,15 @@ func TestPruneLibsCacheKeepsProviderSignedLibraries(t *testing.T) {
 		t.Fatal(err)
 	}
 	parent := filepath.Join(root, "packages", "xxmi-libs")
-	for _, version := range []string{"1.1.7", "1.2.0", "1.2.2"} {
+	for _, version := range []string{"1.1.7", "1.2.0", "1.3.5"} {
 		if err := os.MkdirAll(filepath.Join(parent, version), 0o700); err != nil {
 			t.Fatal(err)
 		}
 	}
 
 	_, referenced, err := service.libsCacheReferences(ctx)
-	if err != nil || !referenced["1.2.2"].InUse || !referenced["1.2.0"].Referenced ||
-		!slices.Equal(referenced["1.2.2"].InUseVersions, []string{forkLatest}) {
+	if err != nil || !referenced["1.3.5"].InUse || !referenced["1.2.0"].Referenced ||
+		!slices.Equal(referenced["1.3.5"].InUseVersions, []string{forkLatest}) {
 		t.Fatalf("references = %+v, err = %v", referenced, err)
 	}
 	removed, err := service.PruneLibsCache(ctx)
@@ -1334,14 +1384,14 @@ func TestPruneLibsCacheKeepsProviderSignedLibraries(t *testing.T) {
 
 func TestSharedProviderSelectionMovesImporterPins(t *testing.T) {
 	ctx := context.Background()
-	newest, first := testCustomDLLImage("1.2.2-nhd.2"), testCustomDLLImage("1.2.2-nhd.1")
+	newest, first := testCustomDLLImage("1.3.5-nhd.2"), testCustomDLLImage("1.3.5-nhd.1")
 	service, client, _ := newProviderTestService(t, []providerTestRelease{
-		{tag: "v1.2.2-nhd.2", data: newest, digest: providerTestDigest(newest)},
-		{tag: "v1.2.2-nhd.1", data: first, digest: providerTestDigest(first)},
+		{tag: "v1.3.5-nhd.2", data: newest, digest: providerTestDigest(newest)},
+		{tag: "v1.3.5-nhd.1", data: first, digest: providerTestDigest(first)},
 	})
 	useSignedSharedProvider(t, client)
 	for key, pin := range map[string]VersionPin{
-		"GIMI": {Pinned: "1.2.2", Notify: true},
+		"GIMI": {Pinned: "1.3.5", Notify: true},
 		"SRMI": {Pinned: "1.1.7"},
 	} {
 		cfg, err := DefaultImporterConfig(key, t.TempDir())
@@ -1366,29 +1416,29 @@ func TestSharedProviderSelectionMovesImporterPins(t *testing.T) {
 	if err := service.SetSharedLibsProvider(ctx, "myparsleycat"); err != nil {
 		t.Fatal(err)
 	}
-	if got := pin("GIMI"); got != (VersionPin{Pinned: "1.2.2-nhd.2", Notify: true}) {
+	if got := pin("GIMI"); got != (VersionPin{Pinned: "1.3.5-nhd.2", Notify: true}) {
 		t.Fatalf("pin under the fork = %+v", got)
 	}
 	if got := pin("SRMI"); got != (VersionPin{Follow: "latest"}) {
 		t.Fatalf("pin without a fork release = %+v", got)
 	}
-	if _, err := os.Stat(filepath.Join(providerTestCache(t, service, "1.2.2-nhd.2"), customDLLName)); err != nil {
+	if _, err := os.Stat(filepath.Join(providerTestCache(t, service, "1.3.5-nhd.2"), customDLLName)); err != nil {
 		t.Fatalf("moved pin's fork release was not cached: %v", err)
 	}
 
 	if err := service.SetSharedLibsProvider(ctx, signedLibsProvider); err != nil {
 		t.Fatal(err)
 	}
-	if got := pin("GIMI"); got != (VersionPin{Pinned: "1.2.2", Notify: true}) {
+	if got := pin("GIMI"); got != (VersionPin{Pinned: "1.3.5", Notify: true}) {
 		t.Fatalf("pin under the signed provider = %+v", got)
 	}
 }
 
 func TestSharedLibsVersionNeedsReleaseOfFollowingProviders(t *testing.T) {
 	ctx := context.Background()
-	latest := testCustomDLLImage("1.2.2-nhd.1")
+	latest := testCustomDLLImage("1.3.5-nhd.1")
 	service, client, _ := newProviderTestService(t, []providerTestRelease{
-		{tag: "v1.2.2-nhd.1", data: latest, digest: providerTestDigest(latest)},
+		{tag: "v1.3.5-nhd.1", data: latest, digest: providerTestDigest(latest)},
 	})
 	useSignedSharedProvider(t, client)
 	cfg, err := DefaultImporterConfig("GIMI", t.TempDir())
@@ -1446,14 +1496,17 @@ func TestProviderINIIsCachedWithVerifiedDLL(t *testing.T) {
 	ctx := context.Background()
 	image, ini := testCustomDLLImage("0.2.0"), []byte("[System]\nfork_option = 1\n")
 	spec, _ := lookupOverlayPackage(providerTestPackage)
-	source := providerTestPackage + "@0.2.0"
 	cachedINI := func(t *testing.T, service *XXMI) ([]byte, error) {
 		t.Helper()
 		root, err := service.cacheRoot()
 		if err != nil {
 			t.Fatal(err)
 		}
-		return service.verifiedProviderINI(ctx, root, source)
+		release, err := service.verifiedProviderRelease(ctx, root, spec, "0.2.0", trustStored)
+		if err != nil {
+			return nil, err
+		}
+		return release.files[providerININame], nil
 	}
 
 	t.Run("verified download", func(t *testing.T) {
@@ -1466,7 +1519,7 @@ func TestProviderINIIsCachedWithVerifiedDLL(t *testing.T) {
 				iniDigest: providerTestDigest(ini),
 			},
 		})
-		if err := service.ensureProviderDLL(ctx, spec, "0.2.0"); err != nil {
+		if _, err := service.ensureProviderDLL(ctx, spec, "0.2.0"); err != nil {
 			t.Fatal(err)
 		}
 		if got, err := cachedINI(t, service); err != nil || !bytes.Equal(got, ini) {
@@ -1491,7 +1544,7 @@ func TestProviderINIIsCachedWithVerifiedDLL(t *testing.T) {
 			if err := damage(); err != nil {
 				t.Fatal(err)
 			}
-			if err := service.ensureProviderDLL(ctx, spec, "0.2.0"); err != nil {
+			if _, err := service.ensureProviderDLL(ctx, spec, "0.2.0"); err != nil {
 				t.Fatal(err)
 			}
 			if got, err := cachedINI(t, service); err != nil || !bytes.Equal(got, ini) {
@@ -1505,7 +1558,7 @@ func TestProviderINIIsCachedWithVerifiedDLL(t *testing.T) {
 			{tag: "v0.2.0", data: image, digest: providerTestDigest(image)},
 		})
 		for range 2 {
-			if err := service.ensureProviderDLL(ctx, spec, "0.2.0"); err != nil {
+			if _, err := service.ensureProviderDLL(ctx, spec, "0.2.0"); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -1524,11 +1577,11 @@ func TestProviderINIIsCachedWithVerifiedDLL(t *testing.T) {
 				iniDigest: providerTestDigest(ini),
 			},
 		})
-		if err := service.ensureProviderDLL(ctx, spec, "0.2.0"); err != nil {
+		if _, err := service.ensureProviderDLL(ctx, spec, "0.2.0"); err != nil {
 			t.Fatal(err)
 		}
 		folder := providerTestCache(t, service, "0.2.0")
-		metadata, err := json.Marshal(providerDLLSource{Version: "0.2.0", SHA256: hashBytes(image)})
+		metadata, err := json.Marshal(providerDLLSource{Version: "0.2.0", Tag: "v0.2.0", SHA256: hashBytes(image)})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1537,13 +1590,13 @@ func TestProviderINIIsCachedWithVerifiedDLL(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		if err := service.ensureProviderDLL(ctx, spec, "0.2.0"); err != nil || downloads.Load() != 3 {
+		if _, err := service.ensureProviderDLL(ctx, spec, "0.2.0"); err != nil || downloads.Load() != 3 {
 			t.Fatalf("refresh downloaded %d files, err = %v", downloads.Load(), err)
 		}
 		if got, err := cachedINI(t, service); err != nil || !bytes.Equal(got, ini) {
 			t.Fatalf("refreshed d3dx.ini = %q, err = %v", got, err)
 		}
-		if err := service.ensureProviderDLL(ctx, spec, "0.2.0"); err != nil || downloads.Load() != 3 {
+		if _, err := service.ensureProviderDLL(ctx, spec, "0.2.0"); err != nil || downloads.Load() != 3 {
 			t.Fatalf("checked entry downloaded %d files, err = %v", downloads.Load(), err)
 		}
 	})
@@ -1558,12 +1611,13 @@ func TestProviderINIIsCachedWithVerifiedDLL(t *testing.T) {
 				iniDigest: providerTestDigest(ini),
 			},
 		})
-		if err := service.ensureProviderDLL(ctx, spec, "0.2.0"); err != nil {
+		if _, err := service.ensureProviderDLL(ctx, spec, "0.2.0"); err != nil {
 			t.Fatal(err)
 		}
 		folder := providerTestCache(t, service, "0.2.0")
 		metadata, err := json.Marshal(providerDLLSource{
 			Version:  "0.2.0",
+			Tag:      "v0.2.0",
 			SHA256:   hashBytes(image),
 			Searched: append(slices.Clone(spec.legacyCompanions), providerDependenciesName),
 		})
@@ -1586,7 +1640,7 @@ func TestProviderINIIsCachedWithVerifiedDLL(t *testing.T) {
 		}
 		defer func() { _ = syscall.CloseHandle(handle) }()
 
-		if err := service.ensureProviderDLL(ctx, spec, "0.2.0"); err != nil {
+		if _, err := service.ensureProviderDLL(ctx, spec, "0.2.0"); err != nil {
 			t.Fatal(err)
 		}
 		if !service.verifiedProviderDLL(ctx, spec, "0.2.0") {
@@ -1599,7 +1653,7 @@ func TestProviderINIIsCachedWithVerifiedDLL(t *testing.T) {
 			service, _, _ := newProviderTestService(t, []providerTestRelease{
 				{tag: "v0.2.0", data: image, digest: providerTestDigest(image), ini: ini, iniDigest: digest},
 			})
-			if err := service.ensureProviderDLL(ctx, spec, "0.2.0"); err == nil {
+			if _, err := service.ensureProviderDLL(ctx, spec, "0.2.0"); err == nil {
 				t.Fatalf("%s: release was cached", name)
 			}
 			if _, err := os.Stat(providerTestCache(t, service, "0.2.0")); !os.IsNotExist(err) {
@@ -1611,7 +1665,7 @@ func TestProviderINIIsCachedWithVerifiedDLL(t *testing.T) {
 
 func TestProviderCompanionsAreCachedWithVerifiedDLL(t *testing.T) {
 	ctx := context.Background()
-	const version = "1.2.2-nhd.10"
+	const version = "1.3.4-nhd.40"
 	image, dxc, dxil := testCustomDLLImage(version), testCustomDLLImage("dxc"), testCustomDLLImage("dxil")
 	spec, _ := lookupOverlayPackage(providerTestPackage)
 	release := providerTestRelease{
@@ -1623,8 +1677,8 @@ func TestProviderCompanionsAreCachedWithVerifiedDLL(t *testing.T) {
 	t.Run("verified download", func(t *testing.T) {
 		service, _, downloads := newProviderTestService(t, []providerTestRelease{release})
 		provider, err := service.providerRuntimeDLL(ctx, cfg)
-		if err != nil || !bytes.Equal(provider.companions["dxcompiler.dll"], dxc) ||
-			!bytes.Equal(provider.companions["dxil.dll"], dxil) || downloads.Load() != 3 {
+		if err != nil || !bytes.Equal(provider.companionFiles()["dxcompiler.dll"], dxc) ||
+			!bytes.Equal(provider.companionFiles()["dxil.dll"], dxil) || downloads.Load() != 3 {
 			t.Fatalf("provider = %+v, downloads = %d, err = %v", provider, downloads.Load(), err)
 		}
 
@@ -1632,19 +1686,19 @@ func TestProviderCompanionsAreCachedWithVerifiedDLL(t *testing.T) {
 		cached := filepath.Join(providerTestCache(t, service, version), "dxcompiler.dll")
 		writeTestFile(t, cached, testCustomDLLImage("evil"))
 		provider, err = service.providerRuntimeDLL(ctx, cfg)
-		if err != nil || !bytes.Equal(provider.companions["dxcompiler.dll"], dxc) {
+		if err != nil || !bytes.Equal(provider.companionFiles()["dxcompiler.dll"], dxc) {
 			t.Fatalf("repaired provider = %+v, err = %v", provider, err)
 		}
 	})
 
 	t.Run("entry cached before the lookup", func(t *testing.T) {
 		service, _, _ := newProviderTestService(t, []providerTestRelease{release})
-		if err := service.ensureProviderDLL(ctx, spec, version); err != nil {
+		if _, err := service.ensureProviderDLL(ctx, spec, version); err != nil {
 			t.Fatal(err)
 		}
 		folder := providerTestCache(t, service, version)
 		metadata, err := json.Marshal(providerDLLSource{
-			Version: version, SHA256: hashBytes(image), Searched: []string{providerININame},
+			Version: version, Tag: "v" + version, SHA256: hashBytes(image), Searched: []string{providerININame},
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -1655,32 +1709,26 @@ func TestProviderCompanionsAreCachedWithVerifiedDLL(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		if err := service.recordProviderHashes(ctx, spec, version, hashBytes(image), nil); err != nil {
-			t.Fatal(err)
-		}
 
 		provider, err := service.providerRuntimeDLL(ctx, cfg)
-		if err != nil || len(provider.companions) != 2 {
+		if err != nil || len(provider.companionFiles()) != 2 {
 			t.Fatalf("refreshed provider = %+v, err = %v", provider, err)
 		}
 	})
 
-	// seedEntry caches a release the way a build that did not look for companion libraries left it, with the
-	// metadata that build wrote.
+	// seedEntry caches a release the way a build that did not look for companion libraries or keep the build
+	// provenance left it, with the metadata that build wrote.
 	seedEntry := func(t *testing.T, service *XXMI, version string, iniChecked bool) {
 		t.Helper()
 		folder := providerTestCache(t, service, version)
 		metadata, err := json.Marshal(map[string]any{
-			"version": version, "sha256": hashBytes(image), "iniChecked": iniChecked,
+			"version": version, "tag": "v" + version, "sha256": hashBytes(image), "iniChecked": iniChecked,
 		})
 		if err != nil {
 			t.Fatal(err)
 		}
 		writeTestFile(t, filepath.Join(folder, customDLLName), image)
 		writeTestFile(t, filepath.Join(folder, providerDLLMetadata), metadata)
-		if err := service.recordProviderHashes(ctx, spec, version, hashBytes(image), nil); err != nil {
-			t.Fatal(err)
-		}
 	}
 
 	t.Run("lookup that fails", func(t *testing.T) {
@@ -1706,29 +1754,30 @@ func TestProviderCompanionsAreCachedWithVerifiedDLL(t *testing.T) {
 
 		// The d3dx.ini only adds options, so losing it does not hold back the libraries the DLL needs.
 		provider, err := service.providerRuntimeDLL(ctx, cfg)
-		if err != nil || len(provider.companions) != 2 {
+		if err != nil || len(provider.companionFiles()) != 2 {
 			t.Fatalf("provider = %+v, err = %v", provider, err)
 		}
 
 		// The entry stays marked as never searched, so the next launch looks for the d3dx.ini again. The
 		// libraries it already verified are not downloaded with it.
 		before := downloads.Load()
-		if err := service.ensureProviderDLL(ctx, spec, version); err != nil || downloads.Load() != before+1 {
+		if _, err := service.ensureProviderDLL(ctx, spec, version); err != nil || downloads.Load() != before+1 {
 			t.Fatalf("retry downloaded %d files, want the d3dx.ini alone, err = %v", downloads.Load()-before, err)
 		}
 		provider, err = service.providerRuntimeDLL(ctx, cfg)
-		if err != nil || len(provider.companions) != 2 {
+		if err != nil || len(provider.companionFiles()) != 2 {
 			t.Fatalf("provider after the retry = %+v, err = %v", provider, err)
 		}
 	})
 
 	t.Run("entry flagged by an earlier build", func(t *testing.T) {
 		service, _, downloads := newProviderTestService(t, []providerTestRelease{release})
-		if err := service.ensureProviderDLL(ctx, spec, version); err != nil {
+		if _, err := service.ensureProviderDLL(ctx, spec, version); err != nil {
 			t.Fatal(err)
 		}
 		metadata, err := json.Marshal(map[string]any{
-			"version": version, "sha256": hashBytes(image), "iniChecked": true, "companionsChecked": true,
+			"version": version, "tag": "v" + version, "sha256": hashBytes(image), "iniChecked": true,
+			"companionsChecked": true,
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -1738,7 +1787,7 @@ func TestProviderCompanionsAreCachedWithVerifiedDLL(t *testing.T) {
 		// The libraries that build verified stay as cached. Only the dependency manifest it never looked for is
 		// searched for, and this release ships none.
 		before := downloads.Load()
-		if err := service.ensureProviderDLL(ctx, spec, version); err != nil || downloads.Load() != before {
+		if _, err := service.ensureProviderDLL(ctx, spec, version); err != nil || downloads.Load() != before {
 			t.Fatalf("flagged entry downloaded %d files, err = %v", downloads.Load()-before, err)
 		}
 	})
@@ -1751,7 +1800,7 @@ func TestProviderCompanionsAreCachedWithVerifiedDLL(t *testing.T) {
 			"dxcompiler.dll": dxc, "dxil.dll": dxil, "extra.dll": extra, providerDependenciesName: manifest,
 		}
 		service, _, downloads := newProviderTestService(t, []providerTestRelease{shipped})
-		if err := service.ensureProviderDLL(ctx, spec, version); err != nil {
+		if _, err := service.ensureProviderDLL(ctx, spec, version); err != nil {
 			t.Fatal(err)
 		}
 
@@ -1760,6 +1809,7 @@ func TestProviderCompanionsAreCachedWithVerifiedDLL(t *testing.T) {
 		folder := providerTestCache(t, service, version)
 		metadata, err := json.Marshal(providerDLLSource{
 			Version:  version,
+			Tag:      "v" + version,
 			SHA256:   hashBytes(image),
 			Searched: []string{providerININame, "dxcompiler.dll", "dxil.dll"},
 		})
@@ -1772,43 +1822,33 @@ func TestProviderCompanionsAreCachedWithVerifiedDLL(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		if err := service.recordProviderHashes(ctx, spec, version, hashBytes(image), map[string]string{
-			"dxcompiler.dll": hashBytes(dxc),
-		}); err != nil {
-			t.Fatal(err)
-		}
 
 		// The entry is searched for the manifest and the libraries it requires, and the verified one is kept.
 		before := downloads.Load()
-		if err := service.ensureProviderDLL(ctx, spec, version); err != nil || downloads.Load() != before+3 {
+		if _, err := service.ensureProviderDLL(ctx, spec, version); err != nil || downloads.Load() != before+3 {
 			t.Fatalf("refresh downloaded %d files, want the manifest and two libraries, err = %v",
 				downloads.Load()-before, err)
 		}
 
-		// A listed library that is missing from the cache with no record is fetched again as well.
+		// A listed library that is missing from the cache is fetched again as well.
 		if err := os.Remove(filepath.Join(folder, "dxil.dll")); err != nil {
 			t.Fatal(err)
 		}
-		if err := service.recordProviderHashes(ctx, spec, version, hashBytes(image), map[string]string{
-			"dxcompiler.dll": hashBytes(
-				dxc,
-			),
-			"extra.dll":              hashBytes(extra),
-			providerDependenciesName: hashBytes(manifest),
-		}); err != nil {
-			t.Fatal(err)
-		}
 		before = downloads.Load()
-		if err := service.ensureProviderDLL(ctx, spec, version); err != nil || downloads.Load() != before+1 {
+		if _, err := service.ensureProviderDLL(ctx, spec, version); err != nil || downloads.Load() != before+1 {
 			t.Fatalf("refresh downloaded %d files, want dxil.dll alone, err = %v", downloads.Load()-before, err)
 		}
 		root, err := service.cacheRoot()
 		if err != nil {
 			t.Fatal(err)
 		}
-		companions, err := service.readVerifiedProviderCompanions(ctx, root, spec, version)
-		if err != nil || !bytes.Equal(companions["extra.dll"], extra) || len(companions) != 3 {
-			t.Fatalf("companions = %v, err = %v", slices.Collect(maps.Keys(companions)), err)
+		provider, err := service.verifiedProviderRelease(ctx, root, spec, version, trustStored)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if companions := provider.companionFiles(); !bytes.Equal(companions["extra.dll"], extra) ||
+			len(companions) != 3 {
+			t.Fatalf("companions = %v", slices.Collect(maps.Keys(companions)))
 		}
 	})
 
@@ -1819,7 +1859,8 @@ func TestProviderCompanionsAreCachedWithVerifiedDLL(t *testing.T) {
 			t.Helper()
 			folder := providerTestCache(t, service, version)
 			metadata, err := json.Marshal(map[string]any{
-				"version": version, "sha256": hashBytes(image), "iniChecked": true, "companionsChecked": true,
+				"version": version, "tag": "v" + version, "sha256": hashBytes(image), "iniChecked": true,
+				"companionsChecked": true,
 			})
 			if err != nil {
 				t.Fatal(err)
@@ -1828,26 +1869,24 @@ func TestProviderCompanionsAreCachedWithVerifiedDLL(t *testing.T) {
 			writeTestFile(t, filepath.Join(folder, "dxcompiler.dll"), dxc)
 			writeTestFile(t, filepath.Join(folder, "dxil.dll"), dxil)
 			writeTestFile(t, filepath.Join(folder, providerDLLMetadata), metadata)
-			if err := service.recordProviderHashes(ctx, spec, version, hashBytes(image), map[string]string{
-				"dxcompiler.dll": hashBytes(dxc), "dxil.dll": hashBytes(dxil),
-			}); err != nil {
-				t.Fatal(err)
-			}
+			writeTestFile(t, filepath.Join(folder, providerAttestationName), providerTestAttestation(
+				image, "v"+version, map[string][]byte{"dxcompiler.dll": dxc, "dxil.dll": dxil},
+			))
 		}
 
 		// With the release out of reach, the entry keeps launching with the libraries it has.
 		service, _, _ := newProviderTestService(t, nil)
 		legacyEntry(t, service)
-		if err := service.ensureProviderDLL(ctx, spec, version); err != nil {
+		if _, err := service.ensureProviderDLL(ctx, spec, version); err != nil {
 			t.Fatalf("unreachable manifest blocked a complete entry: %v", err)
 		}
 		root, err := service.cacheRoot()
 		if err != nil {
 			t.Fatal(err)
 		}
-		if companions, err := service.readVerifiedProviderCompanions(ctx, root, spec, version); err != nil ||
-			len(companions) != 2 {
-			t.Fatalf("companions = %v, err = %v", slices.Collect(maps.Keys(companions)), err)
+		if provider, err := service.verifiedProviderRelease(ctx, root, spec, version, trustStored); err != nil ||
+			len(provider.companionFiles()) != 2 {
+			t.Fatalf("provider = %+v, err = %v", provider, err)
 		}
 
 		// A release whose manifest names a file it does not ship is unusable all the same.
@@ -1858,14 +1897,55 @@ func TestProviderCompanionsAreCachedWithVerifiedDLL(t *testing.T) {
 		}
 		service, _, _ = newProviderTestService(t, []providerTestRelease{broken})
 		legacyEntry(t, service)
-		if err := service.ensureProviderDLL(ctx, spec, version); err == nil {
+		if _, err := service.ensureProviderDLL(ctx, spec, version); err == nil {
 			t.Fatal("entry of a release with an unusable manifest was kept")
+		}
+	})
+
+	t.Run("entry cached before its provenance", func(t *testing.T) {
+		service, _, downloads := newProviderTestService(t, []providerTestRelease{release})
+		if _, err := service.ensureProviderDLL(ctx, spec, version); err != nil {
+			t.Fatal(err)
+		}
+		folder := providerTestCache(t, service, version)
+		metadata, err := json.Marshal(providerDLLSource{
+			Version: version, Tag: "v" + version, SHA256: hashBytes(image),
+			Searched: []string{providerININame, providerDependenciesName, "dxcompiler.dll", "dxil.dll"},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeTestFile(t, filepath.Join(folder, providerDLLMetadata), metadata)
+		removeAttestation := func() {
+			t.Helper()
+			if err := os.Remove(filepath.Join(folder, providerAttestationName)); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		// The provenance is fetched for the cached files, which stay.
+		removeAttestation()
+		before := downloads.Load()
+		if _, err := service.ensureProviderDLL(ctx, spec, version); err != nil || downloads.Load() != before {
+			t.Fatalf("entry without provenance downloaded %d files, err = %v", downloads.Load()-before, err)
+		}
+		if !service.verifiedProviderDLL(ctx, spec, version) {
+			t.Fatal("fetched provenance was not stored with the entry")
+		}
+
+		// Cached files the provenance does not attest are downloaded again.
+		removeAttestation()
+		writeTestFile(t, filepath.Join(folder, "dxil.dll"), testCustomDLLImage("evil"))
+		before = downloads.Load()
+		provider, err := service.providerRuntimeDLL(ctx, cfg)
+		if err != nil || !bytes.Equal(provider.companionFiles()["dxil.dll"], dxil) || downloads.Load() != before+3 {
+			t.Fatalf("provider = %+v, downloaded %d files, err = %v", provider, downloads.Load()-before, err)
 		}
 	})
 
 	t.Run("repair downloads a verified entry again", func(t *testing.T) {
 		service, _, downloads := newProviderTestService(t, []providerTestRelease{release})
-		if err := service.ensureProviderDLL(ctx, spec, version); err != nil {
+		if _, err := service.ensureProviderDLL(ctx, spec, version); err != nil {
 			t.Fatal(err)
 		}
 		before := downloads.Load()
@@ -1873,7 +1953,7 @@ func TestProviderCompanionsAreCachedWithVerifiedDLL(t *testing.T) {
 		if err != nil || source != providerTestPackage+"@"+version || downloads.Load() != before+3 {
 			t.Fatalf("source = %q, downloaded %d files, err = %v", source, downloads.Load()-before, err)
 		}
-		if provider, err := service.providerRuntimeDLL(ctx, cfg); err != nil || len(provider.companions) != 2 {
+		if provider, err := service.providerRuntimeDLL(ctx, cfg); err != nil || len(provider.companionFiles()) != 2 {
 			t.Fatalf("provider after the repair = %+v, err = %v", provider, err)
 		}
 	})
@@ -1884,7 +1964,7 @@ func TestProviderCompanionsAreCachedWithVerifiedDLL(t *testing.T) {
 		text.companions = map[string][]byte{"dxil.dll": []byte("plain text")}
 		for name, release := range map[string]providerTestRelease{"digest mismatch": mismatch, "not a DLL": text} {
 			service, _, _ := newProviderTestService(t, []providerTestRelease{release})
-			if err := service.ensureProviderDLL(ctx, spec, version); err == nil {
+			if _, err := service.ensureProviderDLL(ctx, spec, version); err == nil {
 				t.Fatalf("%s: release was cached", name)
 			}
 			if _, err := os.Stat(providerTestCache(t, service, version)); !os.IsNotExist(err) {
@@ -1984,25 +2064,12 @@ func TestProviderDependencyManifestDecidesDeployedLibraries(t *testing.T) {
 			tag: "v" + version, data: image, digest: providerTestDigest(image), companions: companions,
 		}
 	}
-	cachedCompanions := func(t *testing.T, service *XXMI, version string) map[string][]byte {
-		t.Helper()
-		root, err := service.cacheRoot()
-		if err != nil {
-			t.Fatal(err)
-		}
-		companions, err := service.readVerifiedProviderCompanions(ctx, root, spec, version)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return companions
-	}
-
 	t.Run("library a later release drops", func(t *testing.T) {
 		service, _, _ := newProviderTestService(t, []providerTestRelease{
-			release("1.2.2-nhd.13", map[string][]byte{
+			release("1.3.4-nhd.43", map[string][]byte{
 				"dxcompiler.dll": dxc, providerDependenciesName: providerTestManifest("dxcompiler.dll"),
 			}),
-			release("1.2.2-nhd.12", map[string][]byte{
+			release("1.3.4-nhd.42", map[string][]byte{
 				"dxcompiler.dll": dxc, "SPIRV-Tools-shared.dll": spirv,
 				providerDependenciesName: providerTestManifest("dxcompiler.dll", "SPIRV-Tools-shared.dll"),
 			}),
@@ -2014,12 +2081,9 @@ func TestProviderDependencyManifestDecidesDeployedLibraries(t *testing.T) {
 		writeTestFile(t, filepath.Join(libs, "d3dcompiler_47.dll"), []byte("compiler"))
 		deploy := func(version string) {
 			t.Helper()
-			if err := service.ensureProviderDLL(ctx, spec, version); err != nil {
+			provider, err := service.ensureProviderDLL(ctx, spec, version)
+			if err != nil {
 				t.Fatal(err)
-			}
-			provider := &providerRuntimeDLL{
-				source: spec.overlayPackage + "@" + version, data: testCustomDLLImage(version),
-				companions: cachedCompanions(t, service, version),
 			}
 			if _, err := deployCustomRuntimeFiles(
 				ctx, "GIMI", ImporterConfig{ImporterFolder: importer, Mode: RuntimeXXMI}, libs, "xxmi-libs@1", base,
@@ -2029,9 +2093,9 @@ func TestProviderDependencyManifestDecidesDeployedLibraries(t *testing.T) {
 			}
 		}
 
-		deploy("1.2.2-nhd.12")
+		deploy("1.3.4-nhd.42")
 		assertFileContent(t, filepath.Join(importer, "SPIRV-Tools-shared.dll"), string(spirv))
-		deploy("1.2.2-nhd.13")
+		deploy("1.3.4-nhd.43")
 		assertFileContent(t, filepath.Join(importer, "dxcompiler.dll"), string(dxc))
 		if _, err := os.Stat(filepath.Join(importer, "SPIRV-Tools-shared.dll")); !os.IsNotExist(err) {
 			t.Fatalf("library the newer manifest dropped is still deployed: %v", err)
@@ -2039,24 +2103,25 @@ func TestProviderDependencyManifestDecidesDeployedLibraries(t *testing.T) {
 	})
 
 	t.Run("newer schema", func(t *testing.T) {
-		const version = "1.2.2-nhd.14"
+		const version = "1.3.4-nhd.44"
 		service, _, _ := newProviderTestService(t, []providerTestRelease{
 			release(version, map[string][]byte{
 				"dxcompiler.dll": dxc, "SPIRV-Tools-shared.dll": spirv,
 				providerDependenciesName: []byte(`{"schema":2,"libraries":["SPIRV-Tools-shared.dll"]}`),
 			}),
 		})
-		if err := service.ensureProviderDLL(ctx, spec, version); err != nil {
+		provider, err := service.ensureProviderDLL(ctx, spec, version)
+		if err != nil {
 			t.Fatal(err)
 		}
-		companions := cachedCompanions(t, service, version)
+		companions := provider.companionFiles()
 		if !bytes.Equal(companions["dxcompiler.dll"], dxc) || len(companions) != 1 {
 			t.Fatalf("companions = %v", slices.Collect(maps.Keys(companions)))
 		}
 	})
 
 	t.Run("unusable release", func(t *testing.T) {
-		const version = "1.2.2-nhd.15"
+		const version = "1.3.4-nhd.45"
 		for name, companions := range map[string]map[string][]byte{
 			"listed file without an asset": {
 				"dxcompiler.dll":         dxc,
@@ -2067,7 +2132,7 @@ func TestProviderDependencyManifestDecidesDeployedLibraries(t *testing.T) {
 			},
 		} {
 			service, _, _ := newProviderTestService(t, []providerTestRelease{release(version, companions)})
-			if err := service.ensureProviderDLL(ctx, spec, version); err == nil {
+			if _, err := service.ensureProviderDLL(ctx, spec, version); err == nil {
 				t.Fatalf("%s: release was cached", name)
 			}
 			if _, err := os.Stat(providerTestCache(t, service, version)); !os.IsNotExist(err) {
@@ -2100,7 +2165,8 @@ func TestSelfContainedProviderReleaseNeedsNoSignedLibraries(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := service.deployRuntime(ctx, "GIMI", cfg, false); err != nil {
+		deployment, err := service.deployRuntime(ctx, "GIMI", cfg, false)
+		if err != nil {
 			t.Fatal(err)
 		}
 
@@ -2115,16 +2181,17 @@ func TestSelfContainedProviderReleaseNeedsNoSignedLibraries(t *testing.T) {
 		}
 
 		// The launch takes the loader from the release and checks the compiler against it.
-		root, err := service.cacheRoot()
-		if err != nil {
-			t.Fatal(err)
+		launched := deployment.provider.launchFile(providerLoaderName)
+		if launched.Path != filepath.Join(providerTestCache(t, service, "2.0.0"), providerLoaderName) ||
+			launched.SHA256 != hashBytes(loader) {
+			t.Fatalf("loader = %+v", launched)
 		}
-		libs, err := service.runtimeLibsFolder(ctx, root, manifest.Source, true)
-		if err != nil || libs != providerTestCache(t, service, "2.0.0") {
-			t.Fatalf("runtime libraries folder = %q, err = %v", libs, err)
+		assertFileContent(t, launched.Path, string(loader))
+		verified := map[string][]byte{
+			customDLLName:        deployment.provider.dll,
+			providerCompilerName: deployment.provider.files[providerCompilerName],
 		}
-		assertFileContent(t, filepath.Join(libs, providerLoaderName), string(loader))
-		if err := validateXXMIRuntimeFiles(folder, libs, libs, nil, false); err != nil {
+		if err := validateXXMIRuntimeFiles(folder, "", verified, false); err != nil {
 			t.Fatal(err)
 		}
 	})
@@ -2134,7 +2201,7 @@ func TestSelfContainedProviderReleaseNeedsNoSignedLibraries(t *testing.T) {
 		unattested.unattestedFile = providerLoaderName
 		service, _, _ := newProviderTestService(t, []providerTestRelease{unattested})
 		spec, _ := lookupOverlayPackage(providerTestPackage)
-		if err := service.ensureProviderDLL(ctx, spec, "2.0.0"); !errors.Is(err, provenance.ErrUnverified) {
+		if _, err := service.ensureProviderDLL(ctx, spec, "2.0.0"); !errors.Is(err, provenance.ErrUnverified) {
 			t.Fatalf("release with an unattested loader: err = %v", err)
 		}
 		if _, err := os.Stat(providerTestCache(t, service, "2.0.0")); !os.IsNotExist(err) {
@@ -2231,10 +2298,10 @@ func TestProviderVersionAtLeast(t *testing.T) {
 // takes the enhanced runtime files away before that release warns about them.
 func TestImporterDLLFeaturesFollowDeployedRelease(t *testing.T) {
 	ctx := context.Background()
-	newer, older := testCustomDLLImage("1.2.2-nhd.13"), testCustomDLLImage("1.2.2-nhd.9")
+	newer, older := testCustomDLLImage("1.3.4-nhd.39"), testCustomDLLImage("1.3.4-nhd.38")
 	service, _, _ := newProviderTestService(t, []providerTestRelease{
-		{tag: "v1.2.2-nhd.13", data: newer, digest: providerTestDigest(newer)},
-		{tag: "v1.2.2-nhd.9", data: older, digest: providerTestDigest(older)},
+		{tag: "v1.3.4-nhd.39", data: newer, digest: providerTestDigest(newer)},
+		{tag: "v1.3.4-nhd.38", data: older, digest: providerTestDigest(older)},
 	})
 	var notified []string
 	service.UseDLLChanged(func(_ context.Context, importer string) { notified = append(notified, importer) })
@@ -2256,13 +2323,13 @@ func TestImporterDLLFeaturesFollowDeployedRelease(t *testing.T) {
 		return got
 	}
 
-	if got := features(VersionPin{Pinned: "1.2.2-nhd.13"}); !got.ShaderSamplerSlots || !got.DX12 {
-		t.Fatalf("features at the first release with sampler slots = %+v", got)
+	if got := features(VersionPin{Pinned: "1.3.4-nhd.39"}); !got.VideoTextures || !got.ShaderSamplerSlots || !got.DX12 {
+		t.Fatalf("features at the first release with video textures = %+v", got)
 	}
-	if got := features(VersionPin{Pinned: "1.2.2-nhd.9"}); got.ShaderSamplerSlots {
-		t.Fatalf("features pinned before sampler slots = %+v", got)
+	if got := features(VersionPin{Pinned: "1.3.4-nhd.38"}); got.VideoTextures {
+		t.Fatalf("features pinned before video textures = %+v", got)
 	}
-	if got := features(VersionPin{Follow: "latest"}); !got.ShaderSamplerSlots {
+	if got := features(VersionPin{Follow: "latest"}); !got.VideoTextures {
 		t.Fatalf("features following the latest release = %+v", got)
 	}
 	// Each pin change moves the deployed DLL, so the runtimes that depend on it are told each time.

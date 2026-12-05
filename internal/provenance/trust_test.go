@@ -436,6 +436,26 @@ func TestLoadTrustPreservesRotatedRootAfterCancellation(t *testing.T) {
 	}
 }
 
+func TestCachedTrustOutlivesExpiredMetadata(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		cacheDir := t.TempDir()
+		seedTrustCache(t, cacheDir)
+		time.Sleep(2 * time.Hour)
+		transport := trustTestTransport(func(req *http.Request) (*http.Response, error) {
+			t.Errorf("unexpected request: %s", req.URL.Path)
+			return nil, errors.New("offline")
+		})
+		client := infra.NewClientWithOptions(infra.ClientOptions{
+			HTTPClient: &http.Client{Transport: transport}, Status: infra.BackendOnline, RetryLimit: new(int),
+		})
+
+		if trusted, err := NewTrust(client, cacheDir, nil).Cached(t.Context()); trusted == nil || err != nil {
+			t.Fatalf("cached trust with expired metadata: loaded = %t, err = %v", trusted != nil, err)
+		}
+	})
+}
+
 type trustTestTransport func(*http.Request) (*http.Response, error)
 
 func (f trustTestTransport) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }

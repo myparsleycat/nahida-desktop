@@ -203,8 +203,7 @@ func (x *XXMI) GetOverview(ctx context.Context) (Overview, error) {
 	return overview, nil
 }
 
-// builtinSettingKeys are the setting rows owned by the built-in runtime. The launcher mode is not one of them,
-// and neither are the provider DLL hashes: they vouch for package cache entries, which a reset keeps.
+// builtinSettingKeys are the setting rows owned by the built-in runtime. The launcher mode is not one of them.
 var builtinSettingKeys = append([]string{
 	"xxmi_root", "xxmi_auto_update", "xxmi_include_prereleases", sharedLibsVersionKey, sharedCustomDLLKey,
 	sharedLibsProviderKey, diagnosticsSessionsKey,

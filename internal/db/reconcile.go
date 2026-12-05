@@ -99,7 +99,10 @@ func (c *Client) Reconcile(ctx context.Context) error {
 	if err := c.migrateModelViewerToonStyles(ctx); err != nil {
 		return err
 	}
-	return c.removeLegacyImageCache(ctx)
+	if err := c.removeLegacyImageCache(ctx); err != nil {
+		return err
+	}
+	return c.removeXXMIProviderHashes(ctx)
 }
 
 func (c *Client) reconcileTables(ctx context.Context) (err error) {
@@ -233,6 +236,27 @@ func (c *Client) removeLegacyImageCache(ctx context.Context) error {
 		return fmt.Errorf("remove legacy image cache: %w", err)
 	}
 	return c.SchemaState.Upsert(ctx, SchemaKeyImageCacheRemoved, "1", time.Now().UTC().Format(time.RFC3339Nano))
+}
+
+// removeXXMIProviderHashes deletes the hashes XXMI recorded for provider cache entries, which are now verified
+// against the build provenance cached with them.
+func (c *Client) removeXXMIProviderHashes(ctx context.Context) error {
+	removed, err := c.SchemaState.Get(ctx, SchemaKeyXXMIProviderHashesRemoved)
+	if err != nil {
+		return err
+	}
+	if removed != nil && removed.Value == "1" {
+		return nil
+	}
+	if err := c.exec(ctx, `DELETE FROM "setting" WHERE "key" = 'xxmi_libs_provider_hashes'`); err != nil {
+		return fmt.Errorf("remove XXMI provider hashes: %w", err)
+	}
+	return c.SchemaState.Upsert(
+		ctx,
+		SchemaKeyXXMIProviderHashesRemoved,
+		"1",
+		time.Now().UTC().Format(time.RFC3339Nano),
+	)
 }
 
 // seedBlenderMCPDefault publishes the built-in Blender transport as a ready-made MCP server entry.

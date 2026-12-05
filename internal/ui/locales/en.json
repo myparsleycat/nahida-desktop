@@ -3362,6 +3362,7 @@
             "ELEVATED_HELPER_BLOCKED_BY_ANTIVIRUS": "Antivirus software blocked the elevated helper executable. Allow the nahida-elevated-helper file in the Windows Security protection history, or add the %USERPROFILE%\\.nahida-desktop\\elevated folder to the antivirus exclusions.",
             "XXMI_ELEVATION_DENIED": "Administrator approval is needed to launch this game.",
             "XXMI_LOADER_TOO_OLD": "The selected XXMI injector is too old. Choose a newer library version.",
+            "XXMI_PROVIDER_UNATTESTED": "The selected library version has no build provenance and cannot be used. Choose a newer version.",
             "XXMI_INJECT_FAILED": "XXMI could not inject the runtime into the game.",
             "XXMI_GAME_START_TIMEOUT": "The game did not start before the timeout. Check its path and launch settings.",
             "XXMI_GAME_LAUNCHER_NOT_FOUND": "The GRYPHLINK launcher was not found. Set the official launcher folder in the importer settings.",

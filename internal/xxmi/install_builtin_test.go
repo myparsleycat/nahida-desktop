@@ -333,12 +333,14 @@ func TestInstallBuiltinImporterVerifiesProvenance(t *testing.T) {
 	download := infra.NewDownload()
 	download.UseClient(infraClient)
 	service := NewWithOptions(Options{HTTP: infraClient, Download: download, Archive: infra.NewArchive()})
-	service.verifyProvenance = func(_ context.Context, claim provenanceClaim, bundles []json.RawMessage) error {
+	service.verifyProvenance = func(
+		_ context.Context, claim provenanceClaim, bundles []json.RawMessage, _ trustSource,
+	) (json.RawMessage, error) {
 		if claim.versionSubject != "apmi-package-release-version" || len(bundles) != 1 ||
 			string(bundles[0]) != hex.EncodeToString(claim.digest)+" "+claim.asset+" "+claim.version {
-			return provenance.ErrUnverified
+			return nil, provenance.ErrUnverified
 		}
-		return nil
+		return bundles[0], nil
 	}
 	useTestAppData(t, service)
 	service.UseClient(client)

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -60,6 +61,8 @@ func (x *XXMI) launchBuiltinGameLocked(
 		runtimeSource = "xxmi-libs@" + normalizeVersion(cfg.XXMIVersion.Pinned)
 	}
 	runtimeProvider := ""
+	// provider is the verified provider release the deployment wrote files from, or nil.
+	var provider *providerRelease
 	rollbackState := "not-started"
 	var game builtinGameTarget
 	defer func() {
@@ -241,10 +244,11 @@ func (x *XXMI) launchBuiltinGameLocked(
 		progress("ensure-runtime")
 		progress("deploy-runtime")
 		rollbackState = "not-attempted"
-		warnings, err := x.deployRuntime(ctx, key, cfg, false)
+		deployment, err := x.deployRuntime(ctx, key, cfg, false)
 		if err != nil {
 			return err
 		}
+		provider = deployment.provider
 		if data, err := os.ReadFile(filepath.Join(cfg.ImporterFolder, runtimeManifestName)); err == nil {
 			var deployed runtimeManifest
 			if json.Unmarshal(data, &deployed) == nil && deployed.Source != "" {
@@ -252,7 +256,7 @@ func (x *XXMI) launchBuiltinGameLocked(
 				runtimeProvider = deployed.Provider
 			}
 		}
-		for _, warning := range warnings {
+		for _, warning := range deployment.warnings {
 			x.log.Warn(map[string]any{"importer": key, "warning": warning}, "XXMI.StartGame")
 		}
 		progress("validate-runtime")
@@ -261,34 +265,30 @@ func (x *XXMI) launchBuiltinGameLocked(
 		}
 		var providerINI []byte
 		if cfg.Mode == RuntimeXXMI {
-			cacheRoot, err := x.cacheRoot()
-			if err != nil {
-				return err
-			}
-			cacheFolder, err := x.runtimeLibsFolder(ctx, cacheRoot, runtimeSource, true)
-			if err != nil {
-				return fmt.Errorf(LaunchBlockerRuntime+": %w", err)
-			}
-			d3d11Folder := cacheFolder
-			var companions []string
-			if runtimeProvider != "" && !cfg.Migoto.UnsafeMode {
-				d3d11Folder, companions, err = x.verifiedProviderDLLFolder(ctx, cacheRoot, runtimeProvider)
+			var cacheFolder string
+			verified := map[string][]byte{}
+			if provider != nil && provider.selfContained() {
+				verified[customDLLName] = provider.dll
+				verified[providerCompilerName] = provider.files[providerCompilerName]
+			} else {
+				cacheRoot, err := x.cacheRoot()
 				if err != nil {
+					return err
+				}
+				if cacheFolder, err = runtimeLibsFolder(cacheRoot, runtimeSource, true); err != nil {
 					return fmt.Errorf(LaunchBlockerRuntime+": %w", err)
 				}
 			}
+			// The manifest names a provider only when deployRuntime wrote the DLL of the release it returned.
+			if runtimeProvider != "" {
+				verified[customDLLName] = provider.dll
+				maps.Copy(verified, provider.companionFiles())
+				providerINI = provider.files[providerININame]
+			}
 			if err := validateXXMIRuntimeFiles(
-				cfg.ImporterFolder, cacheFolder, d3d11Folder, companions, cfg.Migoto.UnsafeMode,
+				cfg.ImporterFolder, cacheFolder, verified, cfg.Migoto.UnsafeMode,
 			); err != nil {
 				return fmt.Errorf(LaunchBlockerRuntime+": %w", err)
-			}
-			if runtimeProvider != "" {
-				// Without the provider's d3dx.ini the file is only edited in place, so the launch goes on
-				// without one that cannot be read.
-				providerINI, err = x.verifiedProviderINI(ctx, cacheRoot, runtimeProvider)
-				if err != nil {
-					warn("Skipped the d3dx.ini options of " + runtimeProvider + ": " + err.Error())
-				}
 			}
 		} else if !cfg.Migoto.UnsafeMode {
 			id, ok := strings.CutPrefix(runtimeSource, "legacy@")
@@ -435,7 +435,7 @@ func (x *XXMI) launchBuiltinGameLocked(
 		return err
 	}
 	launchSpec, err := x.builtinLaunchSpec(
-		ctx, key, cfg, game.executable, game.processName, game.parentExe, fpsUnlockerFolder, migotoDLLUsed,
+		ctx, key, cfg, game.executable, game.processName, game.parentExe, fpsUnlockerFolder, migotoDLLUsed, provider,
 	)
 	if err != nil {
 		return err
@@ -770,6 +770,7 @@ func (x *XXMI) builtinLaunchSpec(
 	cfg ImporterConfig,
 	gameExe, processName, parentExe, fpsUnlockerFolder string,
 	migotoDLLUsed bool,
+	provider *providerRelease,
 ) (inject.LaunchSpec, error) {
 	// Nothing is deployed for a launch that leaves the XXMI DLL out, so it has no manifest to read.
 	var deployed runtimeManifest
@@ -862,11 +863,15 @@ func (x *XXMI) builtinLaunchSpec(
 		return spec, nil
 	}
 	if cfg.Mode == RuntimeXXMI && migotoDLLUsed {
+		if provider != nil && provider.selfContained() {
+			spec.LoaderDLL = provider.launchFile(providerLoaderName)
+			return spec, nil
+		}
 		cacheRoot, err := x.cacheRoot()
 		if err != nil {
 			return inject.LaunchSpec{}, err
 		}
-		folder, err := x.runtimeLibsFolder(ctx, cacheRoot, deployed.Source, false)
+		folder, err := runtimeLibsFolder(cacheRoot, deployed.Source, false)
 		if err != nil {
 			return inject.LaunchSpec{}, fmt.Errorf(LaunchBlockerRuntime+": %w", err)
 		}
@@ -932,8 +937,8 @@ func (x *XXMI) useExtraDLLInjector(ctx context.Context, cfg ImporterConfig, spec
 				return err
 			}
 			if provider != nil {
-				spec.LoaderDLL, err = verifiedLaunchFile(filepath.Join(provider.folder, providerLoaderName))
-				return err
+				spec.LoaderDLL = provider.launchFile(providerLoaderName)
+				return nil
 			}
 		}
 	}
@@ -1106,6 +1111,11 @@ func (x *XXMI) builtInDLLConfig(ctx context.Context, key string) (ImporterConfig
 		return cfg, diagnosticsDLLBypassed, nil
 	}
 	return cfg, "", nil
+}
+
+// launchFile names a file of the release for the injector, which checks it against the verified contents.
+func (r *providerRelease) launchFile(name string) inject.VerifiedFile {
+	return inject.VerifiedFile{Path: filepath.Join(r.folder, name), SHA256: hashBytes(r.files[name])}
 }
 
 func verifiedLaunchFile(path string) (inject.VerifiedFile, error) {

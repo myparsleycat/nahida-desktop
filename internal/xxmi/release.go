@@ -145,6 +145,7 @@ func (x *XXMI) listReleases(ctx context.Context, pkg string, refresh bool) ([]Re
 		}
 		includePrereleases = value != nil && *value == "true"
 	}
+	provider, overlay := lookupOverlayPackage(pkg)
 	out := make([]ReleaseInfo, 0, len(releases))
 	for _, release := range releases {
 		if strings.EqualFold(release.TagName, "main") ||
@@ -160,7 +161,7 @@ func (x *XXMI) listReleases(ctx context.Context, pkg string, refresh bool) ([]Re
 			info.Signed = false
 			info.Digested = releaseAssetDigested(release, fmt.Sprintf(importer.assetFormat, info.Version))
 		}
-		if info.Version != "" {
+		if info.Version != "" && (!overlay || providerReleaseAttested(provider, info.Version)) {
 			out = append(out, info)
 		}
 	}

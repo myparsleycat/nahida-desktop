@@ -174,10 +174,11 @@ func (x *XXMI) RestoreOfficialDLL(ctx context.Context, importer string) (warning
 	// DLL and writes the provider's in its place.
 	stage = "deploy-runtime"
 	cfg.Migoto.UnsafeMode, cfg.CustomDLL = false, ""
-	warnings, err = x.deployRuntime(ctx, importer, cfg, false)
+	deployment, err := x.deployRuntime(ctx, importer, cfg, false)
 	if err != nil {
 		return nil, err
 	}
+	warnings = deployment.warnings
 
 	stage = "save-config"
 	if err := x.SaveImporterConfig(ctx, importer, cfg); err != nil {
