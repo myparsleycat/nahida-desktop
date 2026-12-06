@@ -31,9 +31,10 @@ func newGUIHost(owner func() *fairy.Window, notices *trayNotices) uiHost {
 		dialog: platform.DialogBackend{
 			SaveFile: func(opts platform.SaveFileOptions) (string, error) {
 				path, err := dialog.SaveFile(owner(), dialog.FileOptions{
-					FileName: opts.SuggestedName,
-					Filters:  fileFilters(opts.Filters),
-					Role:     opts.Role,
+					FileName:   opts.SuggestedName,
+					DefaultExt: opts.DefaultExt,
+					Filters:    fileFilters(opts.Filters),
+					Role:       opts.Role,
 				})
 				return path, dialogError(err)
 			},

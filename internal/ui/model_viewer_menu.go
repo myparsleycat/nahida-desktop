@@ -95,6 +95,9 @@ func (v *ModelViewer) renderSettings() (tone, environment string, exposure float
 			exposure = clampViewerExposure(value)
 		}
 	}
+	if a := v.wallpaperAppearance(); a != nil {
+		tone, environment, exposure = a.Tone, a.Environment, a.Exposure
+	}
 	if v.exposureDraft != nil {
 		if value, err := strconv.ParseFloat(*v.exposureDraft, 64); err == nil {
 			exposure = clampViewerExposure(value)
@@ -104,6 +107,30 @@ func (v *ModelViewer) renderSettings() (tone, environment string, exposure float
 }
 
 func (v *ModelViewer) setRenderSetting(key string, value any) {
+	if a := v.editAppearance; a != nil {
+		switch key {
+		case setting.KeyModelViewerToneMapping:
+			a.Tone, _ = value.(string)
+		case setting.KeyModelViewerEnvironment:
+			a.Environment, _ = value.(string)
+		case setting.KeyModelViewerExposure:
+			a.Exposure, _ = value.(float64)
+		case setting.KeyModelViewerToonShadows:
+			a.Toon, _ = value.(bool)
+		case setting.KeyModelViewerOriginalData:
+			a.Original, _ = value.(bool)
+		case setting.KeyModelViewerCharacterMotion:
+			enabled, _ := value.(bool)
+			v.motionDismissed = !enabled
+		default:
+			if v.shell != nil {
+				v.shell.setSetting(key, value)
+			}
+		}
+		v.revision++
+		return
+	}
+
 	if v.shell != nil {
 		v.shell.setSetting(key, value)
 	}
@@ -284,10 +311,7 @@ func (v *ModelViewer) captureMenuItems() []kit.MenuItem {
 		Label: T("page.tools.model_viewer.menu.save_png"), Icon: lucide.ImageDown,
 		Disabled: v.scene == nil || v.savingPNG, Submenu: v.pngMenu(),
 	})
-	if wallpaper := v.wallpaperMenuItems(); len(wallpaper) > 0 {
-		items = append(items, kit.MenuItem{Separator: true})
-		items = append(items, wallpaper...)
-	}
+
 	return items
 }
 
@@ -666,6 +690,13 @@ func (v *ModelViewer) captureSize(scale int) (width, height int) {
 // releases the image; reading its pixels back may run on any goroutine.
 func (v *ModelViewer) capture(scale int) (*fairy.Image, error) {
 	width, height := v.captureSize(scale)
+	opts := v.drawOptions([4]float32{})
+	opts.singleSample = scale > 1
+	opts.pixelScale = float32(width) / float32(max(v.surfaceSize[0], 1))
+	return v.captureImage(width, height, opts)
+}
+
+func (v *ModelViewer) captureImage(width, height int, opts viewerDrawOptions) (*fairy.Image, error) {
 	scene := v.scene
 	// While the scene waits for a mesh it keeps drawing the frame it shows, so only a scene without its GPU set is
 	// incomplete.
@@ -673,16 +704,13 @@ func (v *ModelViewer) capture(scale int) (*fairy.Image, error) {
 		scene.gpu.generation != fairy.DeviceGeneration() {
 		return nil, errViewerCaptureNotReady
 	}
-	opts := v.drawOptions([4]float32{})
 	opts.morph = float32(v.interpolation(trackMod, time.Now()))
-	opts.singleSample = scale > 1
-	opts.pixelScale = float32(width) / float32(v.surfaceSize[0])
 	// The live surface may not draw again soon to bring the targets back to its size and sample count, so the
 	// capture's are not kept until then.
 	release := opts.singleSample || [2]int{width, height} != v.surfaceSize
 	var drawErr error
 	shot, err := fairy.SurfaceImage(width, height, 1, func(f fairy.SurfaceFrame) {
-		drawErr = v.renderer.draw(f, v.scene, opts)
+		drawErr = v.renderer.draw(f, scene, opts)
 		if release {
 			v.renderer.releaseTargets()
 		}

@@ -890,6 +890,23 @@ func (v *ModelViewer) toonCharacter() *viewerCharacter {
 // toonStyle returns the stored style of the model's toon profile, with the character's entry and then the shading
 // being changed over it, or the default until the settings load.
 func (v *ModelViewer) toonStyle() viewerToonStyle {
+	if a := v.wallpaperAppearance(); a != nil {
+		style := a.Style
+		style.characterShading = a.CharacterShading
+		if c := v.toonCharacter(); c != nil {
+			if c.Genshin != nil {
+				style.characterBody = c.Genshin.Body
+			}
+			style.rampAuto = style.rampAuto || (c.ramps != nil && style.Ramp == c.ramps.body)
+		}
+		if len(v.toonDraft) > 0 {
+			style.Shading = withToonShading(style.Shading, v.toonDraft)
+			style.characterShading = withToonShading(style.characterShading, v.toonDraft)
+		}
+
+		return style
+	}
+
 	style := defaultToonStyle
 	profile := v.toonProfile()
 	s := v.shell
@@ -990,6 +1007,18 @@ func (v *ModelViewer) updateToonStyle(change func(*viewerToonStyle)) {
 	after := before
 	change(&after)
 
+	if a := v.editAppearance; a != nil {
+		if after.AssetDir != before.AssetDir {
+			a.Textures = [5]string{}
+		}
+		a.Style = after
+		if v.toonCharacter() != nil {
+			a.CharacterShading = after.Shading
+		}
+		v.revision++
+		return
+	}
+
 	stored := s.stringSetting(setting.KeyModelViewerToonStyles)
 	c := v.toonCharacter()
 	if c == nil {
@@ -1010,6 +1039,9 @@ func (v *ModelViewer) updateToonStyle(change func(*viewerToonStyle)) {
 
 // hasCharacterToonStyle reports whether the mod's character has an entry in the character toon styles.
 func (v *ModelViewer) hasCharacterToonStyle() bool {
+	if a := v.editAppearance; a != nil {
+		return len(a.CharacterShading) > 0
+	}
 	c := v.toonCharacter()
 	if c == nil || v.shell == nil || !v.shell.settingsLoaded(setting.KeyModelViewerCharacterToonStyles) {
 		return false
@@ -1023,6 +1055,11 @@ func (v *ModelViewer) hasCharacterToonStyle() bool {
 }
 
 func (v *ModelViewer) clearCharacterToonStyle() {
+	if a := v.editAppearance; a != nil {
+		a.CharacterShading = nil
+		v.resetToonShading()
+		return
+	}
 	c := v.toonCharacter()
 	if c == nil || v.shell == nil {
 		return
@@ -1039,6 +1076,10 @@ func (v *ModelViewer) clearCharacterToonStyle() {
 
 // toonShadows reports the stored Toon Shadows switch, which is on until the setting loads, as its default is.
 func (v *ModelViewer) toonShadows() bool {
+	if a := v.wallpaperAppearance(); a != nil {
+		return a.Toon
+	}
+
 	if s := v.shell; s != nil && s.settingsLoaded(setting.KeyModelViewerToonShadows) {
 		return s.boolSetting(setting.KeyModelViewerToonShadows)
 	}
@@ -1174,6 +1215,17 @@ func (v *ModelViewer) toonTextureRequests(style viewerToonStyle) [5]toonTextureR
 		requests[0] = toonTextureRequest{url: c.ramps.url(c.ramps.body), srgb: true}
 		requests[1] = toonTextureRequest{url: c.ramps.url(cmp.Or(c.ramps.hair, c.ramps.body)), srgb: true}
 	}
+	if a := v.wallpaperAppearance(); a != nil && style.AssetDir == "" {
+		for i, name := range a.Textures {
+			if name != "" {
+				requests[i] = toonTextureRequest{url: wallpaperToonScheme + name, srgb: i < 3}
+			} else if v.wallpaper != nil && v.wallpaper.ToonSources[i] != "" {
+				requests[i] = toonTextureRequest{url: v.wallpaper.ToonSources[i], srgb: i < 3}
+			}
+		}
+		return requests
+	}
+
 	listed := v.toonAssets.listed
 	if listed == nil {
 		return requests
@@ -1254,6 +1306,8 @@ func (v *ModelViewer) loadToonTexture(request toonTextureRequest, generation uin
 		var err error
 		if strings.HasPrefix(request.url, bundledToonScheme) {
 			data, err = readBundledToonMap(request.url)
+		} else if name, ok := strings.CutPrefix(request.url, wallpaperToonScheme); ok && v.wallpaper != nil {
+			data, err = modelviewer.ReadWallpaperAsset(ctx, v.wallpaper.AssetDir, name, v.wallpaper.Assets)
 		} else {
 			data, err = v.read(ctx, request.url)
 		}

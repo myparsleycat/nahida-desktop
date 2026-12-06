@@ -258,6 +258,10 @@ func (v *ModelViewer) characterMotionAvailable() bool {
 // motionWanted reports whether the viewer plays the character's motions: the setting, unless they were dismissed
 // in this viewer. known is false while the setting loads. Settings that cannot be read leave the motions on.
 func (v *ModelViewer) motionWanted() (wanted, known bool) {
+	if v.wallpaper != nil || v.editAppearance != nil {
+		return !v.motionDismissed, true
+	}
+
 	if v.motionDismissed {
 		return false, true
 	}

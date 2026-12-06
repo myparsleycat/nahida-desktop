@@ -376,7 +376,7 @@ func (v *ModelViewer) scheduleSequenceWake() {
 			}
 			v.runSequence(time.Now())
 			if v.window != nil {
-				v.window.InvalidateSurface(modelViewerSurfaceKey)
+				v.window.InvalidateSurface(v.surfaceKey())
 			}
 		})
 	})

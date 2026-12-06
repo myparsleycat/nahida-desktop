@@ -21,7 +21,6 @@ import (
 	"golang.org/x/image/draw"
 
 	"nahida.live/desktop/internal/infra"
-	"nahida.live/desktop/internal/platform"
 	modelviewer "nahida.live/desktop/internal/tools/model_viewer"
 )
 
@@ -49,12 +48,14 @@ type wallpaperMaker struct {
 	sequences []WallpaperSequence
 	draft     WallpaperSequence
 	// selected is the index of the shot the viewer shows and edits, or -1.
-	selected int
-	dirty    bool
-	loading  bool
-	saving   bool
-	nextKey  int
-	monitor  string
+	selected               int
+	dirty                  bool
+	loading                bool
+	nextKey                int
+	undo, redo             []shotEdit
+	cameraChange, dragging bool
+	transitionChange       time.Time
+
 	// numberDraft is the shot length being typed, until it is committed.
 	numberDraft *string
 	naming      *sequenceNaming
@@ -68,8 +69,12 @@ type wallpaperMaker struct {
 	thumbTimer bool
 	// ticking is set while the timeline redraws a preview's progress.
 	ticking bool
-	// monitors are the displays the wallpaper can go on, listed when the Wallpaper Maker opened.
-	monitors []platform.Monitor
+}
+
+type shotEdit struct {
+	draft    WallpaperSequence
+	selected int
+	dirty    bool
 }
 
 // sequenceNaming is the dialog that names a new sequence or renames the one being edited.
@@ -87,6 +92,41 @@ type sequenceConfirm struct {
 func (m *wallpaperMaker) edit(sequence WallpaperSequence) {
 	m.draft = WallpaperSequence{ID: sequence.ID, Name: sequence.Name, Shots: m.keyed(sequence.Shots)}
 	m.selected, m.dirty, m.numberDraft, m.thumbKey = -1, false, nil, 0
+	m.undo, m.redo = nil, nil
+	m.cameraChange, m.transitionChange = false, time.Time{}
+}
+
+func (m *wallpaperMaker) shotEdit() shotEdit {
+	draft := m.draft
+	draft.Shots = cloneShots(draft.Shots)
+	return shotEdit{draft: draft, selected: m.selected, dirty: m.dirty}
+}
+
+func (m *wallpaperMaker) rememberShotEdit() {
+	m.undo = append(m.undo, m.shotEdit())
+	if len(m.undo) > 64 {
+		m.undo = m.undo[1:]
+	}
+	m.redo = nil
+	m.cameraChange, m.transitionChange = false, time.Time{}
+}
+
+func (m *wallpaperMaker) stepShotEdit(undo bool) bool {
+	from, to := &m.redo, &m.undo
+	if undo {
+		from, to = &m.undo, &m.redo
+	}
+	last := len(*from) - 1
+	if last < 0 {
+		return false
+	}
+	*to = append(*to, m.shotEdit())
+	edit := (*from)[last]
+	*from = slices.Delete(*from, last, last+1)
+	m.draft, m.selected, m.dirty = edit.draft, edit.selected, edit.dirty
+	m.numberDraft, m.thumbKey = nil, 0
+	m.cameraChange, m.transitionChange = false, time.Time{}
+	return true
 }
 
 // keyed copies shots with new card keys.
@@ -138,20 +178,15 @@ func newSequenceID() string { return strconv.FormatInt(time.Now().UnixNano(), 36
 func (v *ModelViewer) openWallpaperMaker() {
 	m := &wallpaperMaker{selected: -1, loading: true}
 	m.edit(WallpaperSequence{ID: newSequenceID(), Name: T(sequencePrefix + "default_name")})
-	monitors, err := platform.Monitors()
-	if err != nil {
-		v.log.Warn("Model viewer could not list the monitors: "+err.Error(), "ModelViewer.sequence")
-	}
-	m.monitors = monitors
 	v.maker = m
-	v.loadWallpaperSequences(m)
-}
-
-func (v *ModelViewer) closeWallpaperMaker() {
-	v.discardThen(func() {
-		v.stopSequence()
-		v.maker = nil
-	})
+	if v.wallpaper != nil && len(v.wallpaper.Shots) > 0 {
+		m.edit(WallpaperSequence{ID: newSequenceID(), Name: v.wallpaper.Sequence, Shots: cloneShots(v.wallpaper.Shots)})
+	}
+	if v.path != "" && v.shell.deps.Mod != nil {
+		v.loadWallpaperSequences(m)
+	} else {
+		m.loading = false
+	}
 }
 
 func (v *ModelViewer) loadWallpaperSequences(m *wallpaperMaker) {
@@ -176,65 +211,7 @@ func (v *ModelViewer) loadWallpaperSequences(m *wallpaperMaker) {
 				return
 			}
 			m.sequences = sequences
-			if v.maker == m && len(sequences) > 0 && !m.dirty && len(m.draft.Shots) == 0 {
-				m.edit(sequences[0])
-			}
 		})
-	})
-}
-
-// saveWallpaperSequences writes sequences to the mod's nhd.json and runs done once they are written.
-func (v *ModelViewer) saveWallpaperSequences(m *wallpaperMaker, sequences []WallpaperSequence, done func()) {
-	if m.saving {
-		return
-	}
-	data, err := json.Marshal(sequences)
-	if err != nil {
-		v.toasts.Show(kit.ToastError, T(sequencePrefix+"toast.save_error"), err.Error())
-		return
-	}
-	m.saving = true
-	path, toasts := v.path, v.toasts
-	v.shell.background(func(ctx context.Context) {
-		err := v.shell.deps.Mod.SetWallpaperSequences(ctx, path, data)
-		fairy.Go(func() {
-			m.saving = false
-			if err != nil {
-				toasts.Show(kit.ToastError, T(sequencePrefix+"toast.save_error"), err.Error())
-				return
-			}
-			m.sequences = sequences
-			done()
-		})
-	})
-}
-
-func (v *ModelViewer) saveDraft() {
-	m := v.maker
-	sequences := slices.Clone(m.sequences)
-	draft := WallpaperSequence{ID: m.draft.ID, Name: m.draft.Name, Shots: cloneShots(m.draft.Shots)}
-	if i := slices.IndexFunc(sequences, func(s WallpaperSequence) bool { return s.ID == draft.ID }); i >= 0 {
-		sequences[i] = draft
-	} else {
-		sequences = append(sequences, draft)
-	}
-	v.saveWallpaperSequences(m, sequences, func() {
-		m.dirty = false
-		v.toasts.Show(kit.ToastSuccess, T(sequencePrefix+"toast.saved"), "")
-	})
-}
-
-func (v *ModelViewer) deleteDraft() {
-	m := v.maker
-	id := m.draft.ID
-	sequences := slices.DeleteFunc(slices.Clone(m.sequences), func(s WallpaperSequence) bool { return s.ID == id })
-	v.saveWallpaperSequences(m, sequences, func() {
-		v.stopSequence()
-		if len(sequences) > 0 {
-			m.edit(sequences[0])
-			return
-		}
-		m.edit(WallpaperSequence{ID: newSequenceID(), Name: T(sequencePrefix + "default_name")})
 	})
 }
 
@@ -390,9 +367,19 @@ func (v *ModelViewer) syncSelectedShot() {
 	if v.activeMotion() == nil {
 		current.Motion = shot.Motion
 	}
+	cameraMoving := v.motion.running || m.dragging
 	if shotViewEqual(*shot, current) {
+		if !cameraMoving {
+			m.cameraChange = false
+		}
 		return
 	}
+	sameSubject := (cameraMoving || m.cameraChange) && shotSubjectEqual(*shot, current)
+	if !sameSubject || !m.cameraChange {
+		m.rememberShotEdit()
+	}
+	m.cameraChange = sameSubject && cameraMoving
+
 	shot.Camera, shot.Form, shot.State = current.Camera, current.Form, current.State
 	shot.Animation, shot.Motion = current.Animation, current.Motion
 	if shot.Loops > 0 && !v.shotCountable(*shot) {
@@ -407,7 +394,11 @@ func (v *ModelViewer) syncSelectedShot() {
 
 // shotViewEqual reports whether a and b show the same view, whatever their lengths.
 func shotViewEqual(a, b WallpaperShot) bool {
-	return cameraEqual(a.Camera, b.Camera) && a.Form == b.Form && trackEqual(a.Animation, b.Animation) &&
+	return cameraEqual(a.Camera, b.Camera) && shotSubjectEqual(a, b)
+}
+
+func shotSubjectEqual(a, b WallpaperShot) bool {
+	return a.Form == b.Form && trackEqual(a.Animation, b.Animation) &&
 		trackEqual(a.Motion, b.Motion) && stateEqual(a.State, b.State)
 }
 
@@ -452,6 +443,7 @@ func (v *ModelViewer) selectShot(i int) {
 	m := v.maker
 	v.stopSequence()
 	m.selected, m.numberDraft = i, nil
+	m.cameraChange, m.transitionChange = false, time.Time{}
 	v.showShot(i)
 }
 
@@ -469,6 +461,7 @@ func (v *ModelViewer) showShot(i int) {
 func (v *ModelViewer) addShot() {
 	m := v.maker
 	v.stopPreview()
+	m.rememberShotEdit()
 	shot := v.captureShot()
 	m.nextKey++
 	shot.key = m.nextKey
@@ -484,6 +477,7 @@ func (v *ModelViewer) addShot() {
 func (v *ModelViewer) duplicateShot(i int) {
 	m := v.maker
 	v.stopPreview()
+	m.rememberShotEdit()
 	shot := cloneShots(m.draft.Shots[i : i+1])[0]
 	m.nextKey++
 	shot.key = m.nextKey
@@ -495,6 +489,7 @@ func (v *ModelViewer) duplicateShot(i int) {
 func (v *ModelViewer) moveShot(i, direction int) {
 	m := v.maker
 	v.stopPreview()
+	m.rememberShotEdit()
 	shots := m.draft.Shots
 	shots[i], shots[i+direction] = shots[i+direction], shots[i]
 	switch m.selected {
@@ -509,6 +504,7 @@ func (v *ModelViewer) moveShot(i, direction int) {
 func (v *ModelViewer) deleteShot(i int) {
 	m := v.maker
 	v.stopSequence()
+	m.rememberShotEdit()
 	m.draft.Shots = slices.Delete(m.draft.Shots, i, i+1)
 	switch {
 	case m.selected == i:
@@ -517,6 +513,14 @@ func (v *ModelViewer) deleteShot(i int) {
 		m.selected--
 	}
 	m.dirty = true
+}
+
+func (v *ModelViewer) undoShotEdit(undo bool) {
+	v.stopPreview()
+	m := v.maker
+	if m.stepShotEdit(undo) && m.selected >= 0 {
+		v.showShot(m.selected)
+	}
 }
 
 func (v *ModelViewer) togglePreview() {
@@ -535,7 +539,7 @@ func (v *ModelViewer) togglePreview() {
 // stopPreview ends the Wallpaper Maker's preview and shows the selected shot again, so changes to the view keep
 // going into it. A wallpaper's sequence plays on.
 func (v *ModelViewer) stopPreview() {
-	if v.wallpaper != nil || v.sequence == nil {
+	if (v.wallpaper != nil && !v.editingWallpaper) || v.sequence == nil {
 		return
 	}
 	v.stopSequence()
@@ -694,21 +698,12 @@ func (v *ModelViewer) sequenceWallpaper(sequence WallpaperSequence, monitor stri
 	maps.Copy(state, first.State)
 	w.State = state
 	usesMotion := slices.ContainsFunc(sequence.Shots, func(s WallpaperShot) bool { return s.Motion != nil })
-	w.MotionOff = v.motionDismissed && !usesMotion
+	w.MotionOff = w.MotionOff && !usesMotion
 	w.Sequence, w.Shots = sequence.Name, cloneShots(sequence.Shots)
 	for i := range w.Shots {
 		w.Shots[i].Thumbnail, w.Shots[i].thumb = "", nil
 	}
 	return w
-}
-
-func (v *ModelViewer) setSequenceWallpaper() {
-	m := v.maker
-	host := v.shell.deps.Wallpaper
-	if m == nil || host == nil || len(m.draft.Shots) == 0 {
-		return
-	}
-	v.saveWallpaper(host, v.sequenceWallpaper(m.draft, m.monitor))
 }
 
 // wallpaperMakerDialogs shows the Wallpaper Maker's naming and confirmation dialogs.
@@ -749,6 +744,10 @@ func (v *ModelViewer) wallpaperMakerDialogs(cx *fairy.Cx) {
 		}
 		close()
 		if n.rename {
+			if name == m.draft.Name {
+				return
+			}
+			m.rememberShotEdit()
 			m.draft.Name = name
 			m.dirty = true
 			return

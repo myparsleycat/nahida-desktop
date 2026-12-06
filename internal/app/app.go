@@ -163,7 +163,7 @@ func Run(icon []byte) (runErr error) {
 			startElevatedHelper()
 		}
 		rt.startup.start(rt.runStartupWork)
-		rt.wallpaper.start(nil, nil)
+		rt.wallpaper.Restore()
 		launches.Start(fairy.Launch{Args: os.Args, Dir: in.Cwd}, newLaunchHandler(
 			rt.modelViewers.Open,
 			rt.window.open,

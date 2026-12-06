@@ -27,6 +27,7 @@ const (
 	toolBodyShape    toolID = "body-shape"
 	toolTouchProfile toolID = "touch-profile"
 	toolBlenderLink  toolID = "blender-link"
+	toolWallpaper    toolID = "live-wallpaper"
 )
 
 type toolInfo struct {
@@ -44,6 +45,13 @@ var toolList []toolInfo
 func init() {
 	// Tool renderers can navigate through toolList, so they form a cycle in a variable initializer.
 	toolList = []toolInfo{
+		{
+			id:       toolWallpaper,
+			nameKey:  wallpaperText + "title",
+			initials: "LW",
+			page:     true,
+			render:   (*Shell).liveWallpaperPage,
+		},
 		{id: tool4001Fixer, nameKey: "page.tools.4001_fixer.title", initials: "41", render: (*Shell).fixer4001ToolPage},
 		{
 			id:       toolPersist,
@@ -116,7 +124,8 @@ func toolByID(id toolID) (toolInfo, bool) {
 
 // toolsScreen is the state of the tools screen. active is "" for the dashboard grid.
 type toolsScreen struct {
-	active toolID
+	wallpaper liveWallpaperTool
+	active    toolID
 	// sidebarClosed hides the tool list in a narrow window, as the React dashboard did below its md breakpoint.
 	sidebarClosed bool
 
@@ -155,6 +164,11 @@ func (s *Shell) navigateTools(path string) {
 }
 
 func (s *Shell) openTool(id toolID) {
+	if id != toolWallpaper {
+		s.tools.wallpaper.modSourceOpen = false
+		s.tools.wallpaper.closePreview()
+		s.tools.wallpaper.closeEditor()
+	}
 	if id != toolBodyShape {
 		s.closeBodyShapePage()
 	}

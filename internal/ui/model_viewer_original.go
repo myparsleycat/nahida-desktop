@@ -126,6 +126,10 @@ func (o *viewerOriginal) releaseSkin() {
 
 // originalDataEnabled reports whether the viewer fills mods with their character's original model.
 func (v *ModelViewer) originalDataEnabled() bool {
+	if a := v.wallpaperAppearance(); a != nil {
+		return a.Original
+	}
+
 	if s := v.shell; s != nil && s.settingsLoaded(setting.KeyModelViewerOriginalData) {
 		return s.boolSetting(setting.KeyModelViewerOriginalData)
 	}

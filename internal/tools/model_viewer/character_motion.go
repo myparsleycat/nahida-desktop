@@ -140,6 +140,10 @@ func (t *Service) cachedCharacterFile(
 	destination string,
 	progress CharacterFileProgress,
 ) ([]byte, error) {
+	files, _ := ctx.Value(wallpaperCharacterKey{}).(wallpaperCharacterFiles)
+	if files.directory != "" {
+		return files.read(ctx, entry)
+	}
 	report := func(done int64, cached bool) {
 		if progress != nil {
 			progress(entry.File, done, entry.Size, cached)
@@ -147,7 +151,7 @@ func (t *Service) cachedCharacterFile(
 	}
 	if data, err := readCachedCharacterFile(ctx, destination, entry); err == nil {
 		report(entry.Size, true)
-		return data, nil
+		return files.capture(ctx, entry, data)
 	}
 	if t.download == nil {
 		return nil, errors.New("character data download is not available")
@@ -162,7 +166,7 @@ func (t *Service) cachedCharacterFile(
 	// Another viewer may have downloaded the file while this one waited.
 	if data, err := readCachedCharacterFile(ctx, destination, entry); err == nil {
 		report(entry.Size, true)
-		return data, nil
+		return files.capture(ctx, entry, data)
 	}
 	var done int64
 	report(0, false)
@@ -184,7 +188,7 @@ func (t *Service) cachedCharacterFile(
 		return nil, err
 	}
 	report(entry.Size, false)
-	return data, nil
+	return files.capture(ctx, entry, data)
 }
 
 // readCachedCharacterFile reads destination under a disk slot and checks it against entry.

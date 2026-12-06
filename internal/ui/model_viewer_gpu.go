@@ -239,6 +239,8 @@ type viewerToonDraw struct {
 
 // viewerDrawOptions are the view settings a draw takes from the screen.
 type viewerDrawOptions struct {
+	aspect float64
+	crop   [4]float64
 	camera orbitCamera
 	// world places the model: the scene's upright correction under the user's rotation.
 	world       mat4
@@ -825,9 +827,16 @@ func (r *viewerRenderer) drawScene(
 	if pixelScale <= 0 {
 		pixelScale = 1
 	}
-	aspect := float64(f.Width) / float64(max(f.Height, 1))
+	aspect := opts.aspect
+	if aspect <= 0 {
+		aspect = float64(f.Width) / float64(max(f.Height, 1))
+	}
 	eye := cam.eye()
 	view, proj := cam.view(), cam.projection(aspect)
+	if opts.crop[0] != 0 {
+		proj = applyWallpaperCrop(proj, opts.crop)
+	}
+
 	frame := viewerFrameConstants{
 		viewProj: proj.mul(view).float32s(),
 		world:    opts.world.float32s(),

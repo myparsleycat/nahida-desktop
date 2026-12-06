@@ -735,20 +735,27 @@ func (s *Shell) modSidebarWidth() float32 {
 
 func (s *Shell) modPage(cx *fairy.Cx) *fairy.El {
 	s.startMods()
-	if s.pendingFixReady() {
-		s.applyPendingFix()
+	picking := s.tools.wallpaper.pickingMod
+	if !picking {
+		if s.pendingFixReady() {
+			s.applyPendingFix()
+		}
+		s.resolveDownloadTarget()
+		s.applyDownloadTarget()
 	}
-	s.resolveDownloadTarget()
-	s.applyDownloadTarget()
 	t := kit.T()
 	m := &s.mods
 	m.dropTarget = cx.FileDropTarget()
 	content := fairy.Col().Key("mod.content").Grow(1).MinW(0).HFull().Clip().Fill(t.Background.Alpha(0.7))
+	if picking {
+		content.Child(s.wallpaperModSelectionBar())
+	}
+
 	if m.group != nil {
 		content.Child(s.modHeader())
 	}
 	content.Child(s.modBody(cx))
-	if m.group != nil {
+	if !picking && m.group != nil {
 		group := m.group
 		content.OnFileDrop(func(drop fairy.FileDrop) { s.dropIntoGroup(group.Path, drop.Paths) }).
 			DropFill(t.Accent.Alpha(0.08)).DropBorder(t.Accent)
@@ -756,19 +763,27 @@ func (s *Shell) modPage(cx *fairy.Cx) *fairy.El {
 			content.Child(s.modDropHint(group.Name))
 		}
 	}
-	if s.download != nil {
-		content.Child(s.downloadOverlay())
+	if !picking {
+		if s.download != nil {
+			content.Child(s.downloadOverlay())
+		}
+		s.showModDialogs(cx)
 	}
-	s.showModDialogs(cx)
 	return fairy.Row(s.modSidebar(cx), content).WFull().HFull().OnKey(s.modPageKey)
 }
 
-// modPageKey leaves merge mode with Escape. Open dialogs and menus take Escape before it reaches the page.
 func (s *Shell) modPageKey(k keyboard.KeyEvent) bool {
-	if !k.Is(keyboard.KeyEscape, 0) || !s.mods.mergeMode {
+	if !k.Is(keyboard.KeyEscape, 0) {
 		return false
 	}
-	s.setMergeMode(false)
+	switch {
+	case s.tools.wallpaper.pickingMod:
+		s.finishWallpaperModPick(false)
+	case s.mods.mergeMode:
+		s.setMergeMode(false)
+	default:
+		return false
+	}
 	return true
 }
 

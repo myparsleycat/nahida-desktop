@@ -69,7 +69,6 @@ func (s *Shell) showPathPrompt(cx *fairy.Cx) {
 	if len(s.paths) == 0 {
 		return
 	}
-	t := kit.T()
 	p := &s.paths[0]
 	const prefix = "components.path-selector-dialog."
 	description := T(prefix+"description", "name", p.suggestedName)
@@ -77,30 +76,13 @@ func (s *Shell) showPathPrompt(cx *fairy.Cx) {
 		description = T(prefix+"multiple_description", "count", len(p.suggestedNames))
 	}
 	id := p.id
-	choice := func(icon *svg.Vector, title, line1, line2 string, onClick func()) *fairy.El {
-		fill, hover, border := t.Background, t.Muted, t.Border
-		if t.Dark {
-			fill, hover, border = opacity(t.Input, 0.3), opacity(t.Input, 0.5), t.Input
-		}
-		return fairy.Col(
-			fairy.Icon(icon).Size(32, 32),
-			fairy.Col(
-				fairy.Text(title).FontSize(14).LineHeight(20).SemiBold().TextAlign(fairy.TextCenter),
-				fairy.Col(
-					fairy.Text(line1).FontSize(12).LineHeight(16).Color(t.MutedForeground).TextAlign(fairy.TextCenter),
-					fairy.Text(line2).FontSize(12).LineHeight(16).Color(t.MutedForeground).TextAlign(fairy.TextCenter),
-				).Align(fairy.Center),
-			).Align(fairy.Center),
-		).Grow(1).Basis(0).MinW(0).Pad(12).Gap(8).Align(fairy.Center).Radius(t.RadiusLg()).Border(1, border).
-			Fill(fill).HoverFill(hover).HoverColor(t.Foreground).Medium().Cursor(fairy.CursorPointer).Disabled(p.busy).
-			Role(fairy.RoleButton).Label(title).Focusable().FocusVisibleBorder(t.Ring).FocusRing(3, t.Ring.Alpha(0.5)).
-			Animate(motion.Fast).PressOffset(0, 1).OnClick(onClick)
-	}
 	body := fairy.Row(
-		choice(lucide.Grid3x3, T(prefix+"mod_manager.title"), T(prefix+"mod_manager.description.0"),
-			T(prefix+"mod_manager.description.1"), func() { s.choosePathInModManager(id) }),
-		choice(lucide.FolderOpen, T(prefix+"explorer.title"), T(prefix+"explorer.description.0"),
-			T(prefix+"explorer.description.1"), func() { s.choosePathInExplorer(id) }),
+		pathSourceChoice(lucide.Grid3x3, T(prefix+"mod_manager.title"), p.busy,
+			func() { s.choosePathInModManager(id) },
+			T(prefix+"mod_manager.description.0"), T(prefix+"mod_manager.description.1")),
+		pathSourceChoice(lucide.FolderOpen, T(prefix+"explorer.title"), p.busy,
+			func() { s.choosePathInExplorer(id) },
+			T(prefix+"explorer.description.0"), T(prefix+"explorer.description.1")),
 	).Gap(12).PadXY(0, 16)
 	kit.ShowDialog(cx, kit.DialogProps{
 		Title:           T(prefix + "title"),
@@ -112,6 +94,29 @@ func (s *Shell) showPathPrompt(cx *fairy.Cx) {
 		HideCloseButton: true,
 		Key:             "path-selector." + id,
 	})
+}
+
+func pathSourceChoice(icon *svg.Vector, title string, disabled bool, onClick func(), descriptions ...string) *fairy.El {
+	t := kit.T()
+	fill, hover, border := t.Background, t.Muted, t.Border
+	if t.Dark {
+		fill, hover, border = opacity(t.Input, 0.3), opacity(t.Input, 0.5), t.Input
+	}
+	lines := fairy.Col().Align(fairy.Center)
+	for _, description := range descriptions {
+		lines.Child(fairy.Text(description).FontSize(12).LineHeight(16).Color(t.MutedForeground).
+			TextAlign(fairy.TextCenter).Wrap())
+	}
+	return fairy.Col(
+		fairy.Icon(icon).Size(32, 32),
+		fairy.Col(
+			fairy.Text(title).FontSize(14).LineHeight(20).SemiBold().TextAlign(fairy.TextCenter).Wrap(),
+			lines,
+		).Align(fairy.Center),
+	).Grow(1).Basis(0).MinW(0).Pad(12).Gap(8).Align(fairy.Center).Radius(t.RadiusLg()).Border(1, border).
+		Fill(fill).HoverFill(hover).HoverColor(t.Foreground).Medium().Cursor(fairy.CursorPointer).Disabled(disabled).
+		Role(fairy.RoleButton).Label(title).Focusable().FocusVisibleBorder(t.Ring).FocusRing(3, t.Ring.Alpha(0.5)).
+		Animate(motion.Fast).PressOffset(0, 1).OnClick(onClick)
 }
 
 func (s *Shell) choosePathInExplorer(id string) {

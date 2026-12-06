@@ -194,8 +194,15 @@ type ModelViewer struct {
 
 	// wallpaper is the snapshot a desktop wallpaper viewer restores over each scene it installs, nil for other
 	// viewers. wallpaperPaused stops its surface animating while windows cover the desktop.
-	wallpaper       *ViewerWallpaper
-	wallpaperPaused bool
+	wallpaper           *ViewerWallpaper
+	wallpaperPaused     bool
+	wallpaperKey        string
+	wallpaperBounds     *wallpaperModelBounds
+	wallpaperAspect     float64
+	editingWallpaper    bool
+	editAppearance      *WallpaperAppearance
+	commitWallpaperEdit func()
+	wallpaperEditSize   [2]float32
 	// sequence plays a wallpaper's shots, or the Wallpaper Maker's preview; maker is the open Wallpaper Maker.
 	sequence *sequencer
 	maker    *wallpaperMaker
@@ -207,7 +214,11 @@ func (s *Shell) NewModelViewer(path string) *ModelViewer { return s.newModelView
 // newModelViewer opens a viewer of the mod at path, or of a Blender live link scene when blender is set; path is
 // then only the viewer's name.
 func (s *Shell) newModelViewer(path string, blender *viewerBlenderSource, wallpaper *ViewerWallpaper) *ModelViewer {
-	ctx, cancel := context.WithCancel(context.Background())
+	parent := context.Background()
+	if wallpaper != nil && wallpaper.AssetDir != "" {
+		parent = modelviewer.WithWallpaperCharacterFiles(parent, wallpaper.AssetDir, wallpaper.Assets)
+	}
+	ctx, cancel := context.WithCancel(parent)
 	v := &ModelViewer{
 		blender:     blender,
 		wallpaper:   wallpaper,
@@ -371,7 +382,7 @@ func (v *ModelViewer) loadScene(ctx context.Context) (scene *viewerScene, err er
 		return nil, fmt.Errorf("%s", T("page.tools.model_viewer.model_data_unavailable"))
 	}
 	// A --model-viewer launch opens the viewer while startup maintenance still runs.
-	if s := v.shell; v.wallpaper == nil && s != nil && s.deps.Ready != nil {
+	if s := v.shell; s != nil && s.deps.Ready != nil {
 		if err := s.deps.Ready(ctx); err != nil {
 			return nil, err
 		}
@@ -380,7 +391,7 @@ func (v *ModelViewer) loadScene(ctx context.Context) (scene *viewerScene, err er
 	var transport modelviewer.ModelViewerTransport
 	if b := v.blender; b != nil {
 		transport, err = v.tools.BlenderLink().OpenScene(ctx, b.link, b.importer)
-	} else if v.wallpaper != nil {
+	} else if v.wallpaper != nil && v.wallpaper.Scene != nil {
 		transport, err = v.tools.LoadWallpaperScene(ctx, v.wallpaper.Scene)
 	} else {
 		transport, err = v.tools.LoadModViewer(ctx, v.path)
@@ -394,7 +405,12 @@ func (v *ModelViewer) loadScene(ctx context.Context) (scene *viewerScene, err er
 		}
 	}
 	stage = "read-meshes"
-	_, states := modelviewer.EvaluateViewerState(transport, nil, "")
+	var state map[string]any
+	var form string
+	if v.wallpaper != nil {
+		state, form = v.wallpaper.State, v.wallpaper.Form
+	}
+	_, states := modelviewer.EvaluateViewerState(transport, state, form)
 	scene, err = buildViewerScene(ctx, v.read, transport, states)
 	if err != nil {
 		release()
@@ -501,7 +517,7 @@ func (v *ModelViewer) install(scene *viewerScene) {
 		v.restoreWallpaperTrack(trackMod, v.wallpaper.Animation)
 	}
 	v.stopSequence()
-	if v.wallpaper != nil && len(v.wallpaper.Shots) > 0 {
+	if v.wallpaper != nil && !v.editingWallpaper && len(v.wallpaper.Shots) > 0 {
 		v.startSequence(v.wallpaper.Shots, true)
 	}
 	v.refreshIneffective()
@@ -954,7 +970,7 @@ func (v *ModelViewer) installRecoveredGPU(
 // the viewer's window rebuilds only that window, where fairy.Go rebuilds every window; a window that closes
 // meanwhile drops the call, so results that hold GPU buffers to release still go through fairy.Go.
 func (v *ModelViewer) poster() func(func()) {
-	if v.window != nil {
+	if v.window != nil && (v.wallpaper == nil || v.editingWallpaper) {
 		return v.window.Post
 	}
 	return fairy.Go
@@ -978,9 +994,10 @@ func (v *ModelViewer) version(opts viewerDrawOptions) uint64 {
 	values := []float64{
 		c.target[0], c.target[1], c.target[2], c.distance, c.yaw, c.pitch, c.lens(), float64(v.revision),
 		float64(opts.background[0]), float64(opts.background[1]), float64(opts.background[2]),
-		opts.exposure, opts.metalness, opts.roughness,
+		opts.exposure, opts.metalness, opts.roughness, opts.aspect,
 	}
 	values = append(values, opts.world[:]...)
+	values = append(values, opts.crop[:]...)
 	for _, on := range []bool{opts.normalMaps, opts.doubleSided, opts.untextured != nil} {
 		if on {
 			values = append(values, 1)
@@ -1007,6 +1024,7 @@ func (v *ModelViewer) version(opts viewerDrawOptions) uint64 {
 func (v *ModelViewer) drawOptions(background [4]float32) viewerDrawOptions {
 	tone, environment, exposure := v.renderSettings()
 	opts := viewerDrawOptions{
+		aspect:      v.wallpaperAspect,
 		camera:      v.camera,
 		world:       v.world(),
 		background:  background,
@@ -1088,6 +1106,15 @@ func (v *ModelViewer) modelBounds(skin *viewerMotion, world mat4) (vec3, vec3) {
 // drag orbits with the left button and pans with the others or with Shift. The camera follows with the
 // damping of the React viewer's OrbitControls.
 func (v *ModelViewer) drag(d fairy.DragEvent) bool {
+	if m := v.maker; m != nil {
+		switch d.Phase {
+		case fairy.DragStart:
+			m.dragging, m.cameraChange = true, false
+		case fairy.DragEnd:
+			m.dragging = false
+		case fairy.DragMove:
+		}
+	}
 	v.dragAt(d, time.Now())
 	return true
 }
@@ -1224,7 +1251,14 @@ func (v *ModelViewer) viewportSurface(cx *fairy.Cx, scene *viewerScene, opts vie
 			cx.Window().Update()
 		}
 		return !v.wallpaperPaused && (moving || animated || interpolating || expressing)
-	}).Retain(v.version(opts)).Key(modelViewerSurfaceKey).WFull().HFull()
+	}).Retain(v.version(opts)).Key(v.surfaceKey()).WFull().HFull()
+}
+
+func (v *ModelViewer) surfaceKey() string {
+	if v.wallpaperKey != "" {
+		return v.wallpaperKey
+	}
+	return modelViewerSurfaceKey
 }
 
 // View builds the content of a viewer window of its own.
@@ -1355,6 +1389,23 @@ func (v *ModelViewer) content(cx *fairy.Cx, t kit.Theme, header *fairy.El) *fair
 	// The bar goes over the error messages so playback stays usable while they show.
 	if bar != nil {
 		viewport.Child(bar)
+	}
+
+	if v.editingWallpaper && v.wallpaperAspect > 0 {
+		area := fairy.Box().Grow(1).MinW(0).MinH(160).Center().Clip().OnLayout(func(w, h float32) bool {
+			size := [2]float32{w, h}
+			changed := v.wallpaperEditSize != size
+			v.wallpaperEditSize = size
+			return changed
+		})
+		width, height := v.wallpaperEditSize[0], v.wallpaperEditSize[1]
+		if width > 0 && height > 0 {
+			aspect := float32(v.wallpaperAspect)
+			width = min(width, height*aspect)
+			height = width / aspect
+			area.Child(viewport.Size(width, height).MinH(0).Grow(0))
+		}
+		viewport = area
 	}
 
 	main := fairy.Col().Gap(12).WFull().HFull().Fill(t.Background).Color(t.Foreground)

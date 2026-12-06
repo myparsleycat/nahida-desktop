@@ -19,6 +19,7 @@ type FileFilter struct {
 // SaveFileOptions is the Electron saveFileDialog argument.
 type SaveFileOptions struct {
 	SuggestedName string       `json:"suggestedName"`
+	DefaultExt    string       `json:"defaultExt,omitempty"`
 	Filters       []FileFilter `json:"filters"`
 	// Role keeps the last folder Windows remembers for this kind of dialog
 	// apart from dialogs with another role. Dialogs without a role share one.

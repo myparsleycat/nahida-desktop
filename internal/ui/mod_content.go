@@ -284,16 +284,20 @@ func (s *Shell) modHeader() *fairy.El {
 		Align(fairy.Center).
 		Grow(1).
 		MinW(0)
-	if m.mergeMode {
+	if m.mergeMode && !s.tools.wallpaper.pickingMod {
 		title.Child(s.mergeHeader())
 	}
 	tools := fairy.Row(
 		sort,
 		kit.IconButton(viewIcon, func() { m.list = !m.list }, kit.Tooltip(viewLabel)).Label(viewLabel),
-		kit.IconButton(lucide.Folder, func() { s.openPath(group.Path) },
-			kit.Tooltip(T("page.mod.context-menu.open-folder"))).Label(T("page.mod.context-menu.open-folder")),
-		more,
 	).Gap(4).Align(fairy.Center)
+	if !s.tools.wallpaper.pickingMod {
+		tools.Child(
+			kit.IconButton(lucide.Folder, func() { s.openPath(group.Path) },
+				kit.Tooltip(T("page.mod.context-menu.open-folder"))).Label(T("page.mod.context-menu.open-folder")),
+			more,
+		)
+	}
 	return fairy.Row(title, search, tools).
 		Key("mod.header").H(48).Shrink(0).PadXY(12, 0).Gap(12).Align(fairy.Center).BorderEdges(0, 0, 1, 0, t.Border)
 }
@@ -302,11 +306,15 @@ func (s *Shell) modHeader() *fairy.El {
 // clears the search. It does nothing in merge mode, as the React shortcut did.
 func (s *Shell) submitModSearch(string) {
 	m := &s.mods
-	if m.search == "" || m.mergeMode {
+	if m.search == "" || (m.mergeMode && !s.tools.wallpaper.pickingMod) {
 		return
 	}
 	mods := s.filteredMods()
 	if len(mods) != 1 || s.isModDownloading(mods[0].Path) {
+		return
+	}
+	if s.tools.wallpaper.pickingMod {
+		s.clickMod(mods[0])
 		return
 	}
 	s.toggleMod(mods[0], true)
@@ -454,31 +462,34 @@ func (s *Shell) modCard(info mod.ModInfo) *fairy.El {
 	}
 	title.Child(fairy.Text(info.Name).FontSize(14).LineHeight(20).SemiBold().Ellipsis().MinW(0).TooltipWhenTruncated())
 	header := fairy.Row(title).H(32).Shrink(0).Gap(4).Align(fairy.Center).PadEdges(0, 0, 4, 0)
-	header.Child(kit.IconButton(lucide.Sparkles, func() {
-		s.openAgentScope(agent.AgentScope{Type: "mod", ModPath: info.Path, ModName: info.Name})
-	}, kit.Ghost, kit.Small).Label(T("page.agent.title")).Tooltip(T("page.agent.title")))
-	if !nte && s.deps.Tools != nil {
+	picking := s.tools.wallpaper.pickingMod
+	if !picking {
+		header.Child(kit.IconButton(lucide.Sparkles, func() {
+			s.openAgentScope(agent.AgentScope{Type: "mod", ModPath: info.Path, ModName: info.Name})
+		}, kit.Ghost, kit.Small).Label(T("page.agent.title")).Tooltip(T("page.agent.title")))
+		if !nte && s.deps.Tools != nil {
+			header.Child(
+				kit.DropdownMenuFunc("mod.tools:"+info.Path,
+					kit.IconButton(lucide.Wrench, nil, kit.Small).Label(T("page.mod.card.mod_tools")),
+					func() []kit.MenuItem { return s.modCardToolItems(info) }, kit.MaxWidth(208)),
+				kit.IconButton(lucide.Box, func() { s.openModelViewer(info.Path) }, kit.Small,
+					kit.Loading(s.modelViewerOpening(info.Path))).
+					Label(T("page.mod.context-menu.open-model-viewer")).
+					Tooltip(T("page.mod.context-menu.open-model-viewer")),
+			)
+		}
 		header.Child(
-			kit.DropdownMenuFunc("mod.tools:"+info.Path,
-				kit.IconButton(lucide.Wrench, nil, kit.Small).Label(T("page.mod.card.mod_tools")),
-				func() []kit.MenuItem { return s.modCardToolItems(info) }, kit.MaxWidth(208)),
-			kit.IconButton(lucide.Box, func() { s.openModelViewer(info.Path) }, kit.Small,
-				kit.Loading(s.modelViewerOpening(info.Path))).
-				Label(T("page.mod.context-menu.open-model-viewer")).
-				Tooltip(T("page.mod.context-menu.open-model-viewer")),
+			kit.IconButton(lucide.Trash, func() { s.deleteMod(info) }, kit.Small).
+				Label(T("g.delete")).Tooltip(T("g.delete")),
+			kit.IconButton(lucide.Folder, func() { s.openPath(info.Path) }, kit.Small).
+				Label(T("page.mod.context-menu.open-folder")).Tooltip(T("page.mod.context-menu.open-folder")),
 		)
 	}
-	header.Child(
-		kit.IconButton(lucide.Trash, func() { s.deleteMod(info) }, kit.Small).
-			Label(T("g.delete")).Tooltip(T("g.delete")),
-		kit.IconButton(lucide.Folder, func() { s.openPath(info.Path) }, kit.Small).
-			Label(T("page.mod.context-menu.open-folder")).Tooltip(T("page.mod.context-menu.open-folder")),
-	)
 
 	shown := s.modCardPreview(info)
 	preview := s.modPreview(info, hovered, shown)
 	body := fairy.Row(preview).Grow(1).MinH(0).Gap(8)
-	if (!nte && len(info.Inis) > 0) || (nte && len(info.NteKeys) > 0) {
+	if !picking && ((!nte && len(info.Inis) > 0) || (nte && len(info.NteKeys) > 0)) {
 		key := modListingKey(m.group.Path, info.Path)
 		shut := m.iniShut[key]
 		label := T("page.mod.card.collapse_ini_list")
@@ -535,6 +546,10 @@ func (s *Shell) modCard(info mod.ModInfo) *fairy.El {
 		}
 		return card
 	}
+	if picking {
+		return s.wallpaperModTile(card, info)
+	}
+
 	if m.mergeMode && m.mergeSelected[info.Path] {
 		card.Ring(2, t.Primary)
 	}
@@ -669,6 +684,12 @@ func (s *Shell) hoverMod(path string, on bool) {
 }
 
 func (s *Shell) clickMod(info mod.ModInfo) {
+	if p := &s.tools.wallpaper; p.pickingMod {
+		if !s.isNteGame() && !s.isModDownloading(info.Path) {
+			p.togglePickedMod(info.Path)
+		}
+		return
+	}
 	if m := &s.mods; m.mergeMode {
 		m.mergeSelected[info.Path] = !m.mergeSelected[info.Path]
 		return
@@ -683,9 +704,14 @@ func (s *Shell) modPreview(info mod.ModInfo, hovered bool, shown cardPreview) *f
 	fallback := fairy.Col(
 		fairy.Icon(lucide.Image).Size(48, 48).Color(t.MutedForeground.Alpha(0.5)),
 		fairy.Text(T("page.mod.no-preview")).FontSize(13).Color(t.MutedForeground),
+	).Gap(6).Align(fairy.Center)
+	if s.tools.wallpaper.pickingMod {
+		return fairy.Box(s.previewImage(info, shown, fallback)).Grow(1).MinW(0).HFull().Center().Clip()
+	}
+	fallback.Child(
 		kit.Button(T("page.mod.context-menu.paste-preview"), func() { s.pastePreview(info) }, kit.Ghost, kit.Small,
 			kit.Icon(lucide.Clipboard)),
-	).Gap(6).Align(fairy.Center)
+	)
 	content, modelPreview := s.cardModelPreview(info, fallback)
 	if !modelPreview {
 		content = s.previewImage(info, shown, fallback)
@@ -1055,7 +1081,7 @@ func (s *Shell) modRow(info mod.ModInfo) *fairy.El {
 	thumb := fairy.Box(s.previewThumb(info.Preview, info.Mtime, imageKey, 40, 4,
 		fairy.Icon(lucide.Folder).Size(20, 20).Color(t.MutedForeground))).Size(40, 40).Radius(4).Fill(t.Muted).
 		Center().Clip()
-	if info.Preview != nil && isPreviewMedia(*info.Preview) {
+	if !s.tools.wallpaper.pickingMod && info.Preview != nil && isPreviewMedia(*info.Preview) {
 		thumb.Fill(t.Secondary).Cursor(fairy.CursorPointer).Label(T("page.mod.context-menu.open-preview-lightbox")).
 			OnClick(func() { s.openModLightbox(info) })
 	}
@@ -1095,6 +1121,10 @@ func (s *Shell) modRow(info mod.ModInfo) *fairy.El {
 		}
 		return row
 	}
+	if s.tools.wallpaper.pickingMod {
+		return s.wallpaperModTile(row, info)
+	}
+
 	if s.mods.mergeMode && s.mods.mergeSelected[info.Path] {
 		row.Ring(2, t.Primary)
 	}
@@ -1112,7 +1142,7 @@ func (s *Shell) modKey(info mod.ModInfo, k keyboard.KeyEvent) bool {
 	if !k.Is(keyboard.KeyEnter, keyboard.ModCtrl) {
 		return false
 	}
-	if s.mods.mergeMode {
+	if s.mods.mergeMode || s.tools.wallpaper.pickingMod {
 		s.clickMod(info)
 		return true
 	}

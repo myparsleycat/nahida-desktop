@@ -3,7 +3,6 @@ package ui
 import (
 	"cmp"
 	"math"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -63,7 +62,7 @@ func (v *ModelViewer) makerTimeline(t kit.Theme) *fairy.El {
 	shots := m.draft.Shots
 	playing := -1
 	var progress float64
-	if s := v.sequence; s != nil && v.wallpaper == nil {
+	if s := v.sequence; s != nil {
 		playing = s.index
 		if s.index < len(shots) {
 			if length := v.shotLength(shots[s.index]); length > 0 {
@@ -98,7 +97,7 @@ func (v *ModelViewer) makerTimeline(t kit.Theme) *fairy.El {
 
 func (v *ModelViewer) timelineToolbar(t kit.Theme) *fairy.El {
 	m := v.maker
-	busy := m.saving || m.loading
+	busy := m.loading
 	empty := len(m.draft.Shots) == 0
 
 	items := make([]kit.Item, 0, len(m.sequences)+1)
@@ -126,15 +125,8 @@ func (v *ModelViewer) timelineToolbar(t kit.Theme) *fairy.El {
 		icon(lucide.Pencil, T(sequencePrefix+"rename"), func() {
 			m.naming = &sequenceNaming{name: m.draft.Name, rename: true}
 		}, busy),
-		icon(lucide.Trash, T(sequencePrefix+"delete"), func() {
-			m.confirm = &sequenceConfirm{
-				title:       T(sequencePrefix + "dialog.delete.title"),
-				description: T(sequencePrefix+"dialog.delete.description", "name", m.draft.Name),
-				action:      T("g.delete"),
-				destructive: true,
-				run:         v.deleteDraft,
-			}
-		}, busy || !m.saved(m.draft.ID)),
+		icon(lucide.Undo2, T(wallpaperText+"undo"), func() { v.undoShotEdit(true) }, len(m.undo) == 0),
+		icon(lucide.Redo2, T(wallpaperText+"redo"), func() { v.undoShotEdit(false) }, len(m.redo) == 0),
 	).Gap(6).Align(fairy.Center)
 	if m.dirty {
 		sequence.Child(fairy.Text(T(sequencePrefix + "unsaved")).FontSize(12).LineHeight(16).
@@ -156,19 +148,7 @@ func (v *ModelViewer) timelineToolbar(t kit.Theme) *fairy.El {
 			Color(t.MutedForeground).Shrink(0),
 	).Gap(8).Align(fairy.Center)
 
-	actions := fairy.Row(
-		kit.Button(T("g.save"), v.saveDraft, kit.Ghost, kit.Small, kit.Icon(lucide.Save), kit.Loading(m.saving),
-			kit.Disabled(!m.dirty || m.loading)),
-	).Gap(6).Align(fairy.Center)
-	if host := v.shell.deps.Wallpaper; host != nil {
-		actions.Child(v.monitorSelect().W(200))
-		actions.Child(kit.Button(T(sequencePrefix+"set_wallpaper"), v.setSequenceWallpaper, kit.Small,
-			kit.Icon(lucide.Wallpaper), kit.Disabled(empty || host.Busy()), kit.Loading(host.Saving())))
-	}
-	actions.Child(icon(lucide.X, T("g.close"), v.closeWallpaperMaker, m.saving))
-
-	return fairy.Row(sequence, fairy.Box().Grow(1), playback, fairy.Box().Grow(1), actions).
-		Gap(12).Align(fairy.Center).Wrap()
+	return fairy.Row(sequence, fairy.Box().Grow(1), playback).Gap(12).Align(fairy.Center).Wrap()
 }
 
 // shotCard is shot i on the timeline: its thumbnail, number, clip and length. fraction is the share of it a running
@@ -317,6 +297,10 @@ func (v *ModelViewer) shotInspector(t kit.Theme) *fairy.El {
 		{Value: shotLengthLoops, Label: T(sequencePrefix + "loops"), Disabled: !countable},
 		{Value: shotLengthSeconds, Label: T(sequencePrefix + "seconds")},
 	}, func(next string) {
+		if mode == next {
+			return
+		}
+		m.rememberShotEdit()
 		m.numberDraft = nil
 		if next == shotLengthLoops {
 			shot.Loops = 1
@@ -337,7 +321,16 @@ func (v *ModelViewer) shotInspector(t kit.Theme) *fairy.El {
 		makerLabel(t, T(sequencePrefix+"seconds_value", "value", formatViewerNumber(transition))).Shrink(0),
 	).Gap(8))
 	card.Child(kit.Slider(transition, 0, maxShotTransition, shotTransitionStep, func(next float64) {
-		shot.Transition = math.Round(next*10) / 10
+		value := math.Round(next*10) / 10
+		if value == shot.Transition {
+			return
+		}
+		now := time.Now()
+		if now.Sub(m.transitionChange) > shotThumbRest {
+			m.rememberShotEdit()
+		}
+		m.transitionChange = now
+		shot.Transition = value
 		m.dirty = true
 	}, kit.Label(T(sequencePrefix+"transition"))).Key("model-viewer.sequence.transition").WFull())
 	card.Child(fairy.Text(from).FontSize(11).LineHeight(14).Color(t.MutedForeground).Wrap())
@@ -376,11 +369,18 @@ func (v *ModelViewer) shotLengthField(shot *WallpaperShot, mode string) *fairy.E
 		if math.IsNaN(next) || math.IsInf(next, 0) {
 			return
 		}
+		loops, seconds := shot.Loops, shot.Seconds
 		if mode == shotLengthLoops {
-			shot.Loops = min(max(int(math.Round(next)), 1), maxShotLoops)
+			loops = min(max(int(math.Round(next)), 1), maxShotLoops)
 		} else {
-			shot.Seconds = min(max(math.Round(next/shotSecondsStep)*shotSecondsStep, minShotSeconds), maxShotSeconds)
+			seconds = min(max(math.Round(next/shotSecondsStep)*shotSecondsStep, minShotSeconds), maxShotSeconds)
 		}
+		if shot.Loops == loops && shot.Seconds == seconds {
+			return
+		}
+		m.rememberShotEdit()
+		shot.Loops, shot.Seconds = loops, seconds
+
 		m.dirty = true
 	}
 	text := formatViewerNumber(value)
@@ -409,26 +409,4 @@ func (v *ModelViewer) shotLengthField(shot *WallpaperShot, mode string) *fairy.E
 			Grow(1).MinW(0),
 		kit.Button("+", func() { set(value + step) }, kit.Ghost, kit.Small).Shrink(0),
 	).Gap(4).Align(fairy.Center)
-}
-
-func (v *ModelViewer) monitorSelect() *fairy.El {
-	m := v.maker
-	items := make([]kit.Item, 0, len(m.monitors))
-	selected := ""
-	for i, monitor := range m.monitors {
-		key := "page.tools.model_viewer.menu.wallpaper_monitor"
-		if monitor.Primary {
-			key += "_primary"
-		}
-		items = append(items, kit.Item{Value: monitor.Device, Label: T(key, "index", itoa(i+1),
-			"width", itoa(monitor.Bounds.Dx()), "height", itoa(monitor.Bounds.Dy()))})
-		if monitor.Device == m.monitor || (selected == "" && monitor.Primary && m.monitor == "") {
-			selected = monitor.Device
-		}
-	}
-	if !slices.ContainsFunc(items, func(item kit.Item) bool { return item.Value == selected }) && len(items) > 0 {
-		selected = items[0].Value
-	}
-	return kit.Select("model-viewer.sequence.monitor", selected, items, func(device string) { m.monitor = device },
-		kit.Small, kit.Label(T(sequencePrefix+"monitor")))
 }

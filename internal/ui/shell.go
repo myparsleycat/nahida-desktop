@@ -70,7 +70,7 @@ type Deps struct {
 	Dev bool
 	// CDNTrace reads Cloudflare's trace for the development screen.
 	CDNTrace *infra.CDNTrace
-	// Wallpaper shows a model viewer as the desktop wallpaper; nil hides the viewer's wallpaper items.
+	// Wallpaper manages live wallpaper presets and desktop playback.
 	Wallpaper WallpaperHost
 }
 
@@ -364,9 +364,8 @@ func (s *Shell) OnKey(k keyboard.KeyEvent) bool {
 		return s.travel(s.router.Back)
 	case k.Is(keyboard.KeyBrowserForward, 0), k.Is(keyboard.KeyRight, keyboard.ModAlt):
 		return s.travel(s.router.Forward)
-	case k.Is(keyboard.KeyEscape, 0) && s.router.Current() == RouteMod && s.mods.mergeMode:
-		s.setMergeMode(false)
-		return true
+	case k.Is(keyboard.KeyEscape, 0) && s.router.Current() == RouteMod:
+		return s.modPageKey(k)
 	case k.Is('F', keyboard.ModCtrl) && s.router.Current() == RouteMod:
 		s.switchModSearch()
 		return true

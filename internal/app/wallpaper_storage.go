@@ -7,10 +7,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"nahida.live/desktop/internal/appdata"
-	"nahida.live/desktop/internal/diskio"
 	"nahida.live/desktop/internal/infra"
 	modelviewer "nahida.live/desktop/internal/tools/model_viewer"
 	"nahida.live/desktop/internal/ui"
@@ -92,39 +90,6 @@ func (h *wallpaperHost) clearWallpaper(ctx context.Context, scene *modelviewer.W
 		return err
 	}
 	return modelviewer.RemoveWallpaperScene(ctx, filename, scene)
-}
-
-func (h *wallpaperHost) cleanupStaleWallpaper(ctx context.Context, directory string) error {
-	release, err := diskio.AcquireDir(ctx, directory)
-	if err != nil {
-		return err
-	}
-	defer release()
-	root, err := os.OpenRoot(directory)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	defer func() { _ = root.Close() }()
-	entries, err := os.ReadDir(directory)
-	if err != nil {
-		return err
-	}
-	var cleanup error
-	for _, entry := range entries {
-		if ctx.Err() != nil {
-			return errors.Join(ctx.Err(), cleanup)
-		}
-		name := entry.Name()
-		if strings.HasPrefix(name, wallpaperPending) && !entry.IsDir() {
-			if err := root.Remove(name); !errors.Is(err, os.ErrNotExist) {
-				cleanup = errors.Join(cleanup, err)
-			}
-		}
-	}
-	return cleanup
 }
 
 func (h *wallpaperHost) removeWallpaperStaging(staging string) {

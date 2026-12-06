@@ -140,3 +140,10 @@ func (t *Tools) LoadCharacterOriginalTexture(
 ) (*image.NRGBA, error) {
 	return t.modelViewer.LoadCharacterOriginalTexture(ctx, texture, progress)
 }
+
+func (t *Tools) CollectWallpaperCharacterFiles(
+	ctx context.Context, game string, ids []string, motion, original bool,
+	record func(context.Context, string, []byte) error,
+) error {
+	return t.modelViewer.CollectWallpaperCharacterFiles(ctx, game, ids, motion, original, record)
+}

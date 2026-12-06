@@ -107,3 +107,22 @@ func TestShotViewEqualSurvivesStorage(t *testing.T) {
 		})
 	}
 }
+
+func TestWallpaperShotUndoRestoresSelectionAndTiming(t *testing.T) {
+	m := &wallpaperMaker{draft: WallpaperSequence{Shots: []WallpaperShot{{Seconds: 2}, {Seconds: 4}}}, selected: 1}
+	m.rememberShotEdit()
+	m.draft.Shots[1].Seconds = 8
+	m.dirty = true
+	m.rememberShotEdit()
+	m.draft.Shots, m.selected = m.draft.Shots[:1], -1
+
+	if !m.stepShotEdit(true) || m.selected != 1 || m.shot() == nil || m.shot().Seconds != 8 {
+		t.Fatalf("undo delete restored the wrong shot: selected %d, shots %+v", m.selected, m.draft.Shots)
+	}
+	if !m.stepShotEdit(true) || m.shot() == nil || m.shot().Seconds != 4 || m.dirty {
+		t.Fatalf("undo duration failed to restore the original draft: %+v", m.draft)
+	}
+	if !m.stepShotEdit(false) || m.shot() == nil || m.shot().Seconds != 8 || !m.dirty {
+		t.Fatalf("redo duration failed to restore the edited draft: %+v", m.draft)
+	}
+}

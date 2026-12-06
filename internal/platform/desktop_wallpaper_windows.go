@@ -30,6 +30,7 @@ const (
 var (
 	procSendMessageTimeoutW          = modUser32.NewProc("SendMessageTimeoutW")
 	procFindWindowExW                = modUser32.NewProc("FindWindowExW")
+	procEnumDisplayDevicesW          = modUser32.NewProc("EnumDisplayDevicesW")
 	procSHQueryUserNotificationState = windows.NewLazySystemDLL("shell32.dll").NewProc("SHQueryUserNotificationState")
 )
 
@@ -43,6 +44,7 @@ var desktopClasses = []string{
 // Monitor is one display in virtual-screen device pixels.
 type Monitor struct {
 	Device  string
+	ID      string
 	Bounds  image.Rectangle
 	Work    image.Rectangle
 	Primary bool
@@ -63,6 +65,7 @@ func Monitors() ([]Monitor, error) {
 		}
 		monitors = append(monitors, Monitor{
 			Device:  mi.SzDevice(),
+			ID:      monitorInterface(mi.SzDevice()),
 			Bounds:  rectangle(mi.RcMonitor),
 			Work:    rectangle(mi.RcWork),
 			Primary: mi.DwFlags&co.MONITORINFOF_PRIMARY != 0,
@@ -73,6 +76,37 @@ func Monitors() ([]Monitor, error) {
 		return nil, errors.New("enumerate monitors: none attached")
 	}
 	return monitors, nil
+}
+
+func monitorInterface(device string) string {
+	name, err := windows.UTF16PtrFromString(device)
+	if err != nil {
+		return device
+	}
+	var display struct {
+		size        uint32
+		name        [32]uint16
+		description [128]uint16
+		flags       co.DISPLAY_DEVICE
+		id, key     [128]uint16
+	}
+	display.size = uint32(unsafe.Sizeof(display))
+	for i := uintptr(0); ; i++ {
+		ok, _, _ := procEnumDisplayDevicesW.Call(
+			uintptr(
+				unsafe.Pointer(name),
+			),
+			i,
+			uintptr(unsafe.Pointer(&display)),
+			uintptr(co.EDD_GET_DEVICE_INTERFACE_NAME),
+		)
+		if ok == 0 {
+			return device
+		}
+		if id := windows.UTF16ToString(display.id[:]); display.flags&co.DISPLAY_DEVICE_ACTIVE != 0 && id != "" {
+			return id
+		}
+	}
 }
 
 // DesktopWallpaper is a window placed behind the desktop icons. Its methods that change the window run on the

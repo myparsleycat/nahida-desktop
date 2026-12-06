@@ -246,17 +246,23 @@ func newTray(rt *runtime, icon []byte) (*tray.Tray, error) {
 			if w := rt.wallpaper; w != nil && w.Active() {
 				items = append(items, fairy.MenuItem{Separator: true})
 				if w.Shown() {
-					pause := fairy.MenuItem{Label: "Pause Wallpaper", OnClick: func() { w.SetHeld(true) }}
+					pause := fairy.MenuItem{
+						Label:   ui.T("page.tools.live_wallpaper.pause"),
+						OnClick: func() { w.SetHeld(true) },
+					}
 					if w.Held() {
-						pause = fairy.MenuItem{Label: "Resume Wallpaper", OnClick: func() { w.SetHeld(false) }}
+						pause = fairy.MenuItem{
+							Label:   ui.T("page.tools.live_wallpaper.resume"),
+							OnClick: func() { w.SetHeld(false) },
+						}
 					}
 					items = append(items, pause)
 				}
 				items = append(items, fairy.MenuItem{
-					Label: "Remove Wallpaper", Disabled: w.Busy(), OnClick: func() {
+					Label: ui.T("page.tools.live_wallpaper.clear"), Disabled: w.Busy(), OnClick: func() {
 						w.Clear(func(err error) {
 							if err != nil {
-								title := ui.T("page.tools.model_viewer.toast.wallpaper_remove_error")
+								title := ui.T("page.tools.live_wallpaper.error")
 								go dialog.Message(nil, title, err.Error(), dialog.MessageError, dialog.ButtonsOK)
 							}
 						})

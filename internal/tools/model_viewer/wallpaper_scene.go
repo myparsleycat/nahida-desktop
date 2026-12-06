@@ -341,36 +341,82 @@ func readWallpaperSceneBlock(
 	block wallpaperSceneBlock,
 	end int64,
 ) ([]byte, error) {
+	var data []byte
+	err := decodeWallpaperSceneBlock(ctx, file, block, end, func(reader io.Reader) error {
+		data = make([]byte, int(block.Size))
+		_, err := io.ReadFull(reader, data)
+		return err
+	})
+	return data, err
+}
+
+func decodeWallpaperSceneBlock(
+	ctx context.Context, file io.ReaderAt, block wallpaperSceneBlock, end int64, consume func(io.Reader) error,
+) error {
 	compressed := io.NewSectionReader(file, block.Offset, end-block.Offset)
 	var prefix [zstd.HeaderMaxSize]byte
 	n, err := compressed.ReadAt(prefix[:], 0)
 	if err != nil && !errors.Is(err, io.EOF) {
-		return nil, err
+		return err
 	}
 	var header zstd.Header
 	if err := header.Decode(prefix[:n]); err != nil {
-		return nil, err
+		return err
 	}
 	if header.Skippable || (block.Size != 0 && !header.HasCheckSum) ||
 		(header.HasFCS && header.FrameContentSize != uint64(block.Size)) ||
 		(!header.HasFCS && block.Size >= 256) {
-		return nil, errors.New("invalid wallpaper scene zstd frame")
+		return errors.New("invalid wallpaper scene zstd frame")
 	}
 	decoder, err := zstd.NewReader(compressed, zstd.WithDecoderConcurrency(1), zstd.WithDecoderMaxMemory(64<<20))
 	if err != nil {
-		return nil, err
+		return err
 	}
 	defer decoder.Close()
 	reader := modelViewerContextReader{ctx: ctx, reader: decoder}
-	data := make([]byte, int(block.Size))
-	if _, err := io.ReadFull(reader, data); err != nil {
-		return nil, err
+	if err := consume(reader); err != nil {
+		return err
 	}
 	var extra [1]byte
 	if _, err := io.ReadFull(reader, extra[:]); !errors.Is(err, io.EOF) {
-		return nil, errors.Join(errors.New("invalid end of wallpaper scene block"), err)
+		return errors.Join(errors.New("invalid end of wallpaper scene block"), err)
 	}
-	return data, nil
+	return nil
+}
+
+func (s *WallpaperScene) ValidateResources(ctx context.Context) error {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	release, err := diskio.Acquire(ctx, s.filename)
+	if err != nil {
+		return err
+	}
+	defer release()
+	file, err := os.Open(s.filename)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = file.Close() }()
+	info, err := file.Stat()
+	if err != nil {
+		return err
+	}
+	if info.Size() != s.fileInfo.Size() || !os.SameFile(info, s.fileInfo) {
+		return errors.New("wallpaper scene file was replaced")
+	}
+	for i, block := range s.metadata.Resources {
+		end := s.metadataOffset
+		if i+1 < len(s.metadata.Resources) {
+			end = s.metadata.Resources[i+1].Offset
+		}
+		if err := decodeWallpaperSceneBlock(ctx, file, block, end, func(reader io.Reader) error {
+			_, err := io.CopyN(io.Discard, reader, block.Size)
+			return err
+		}); err != nil {
+			return fmt.Errorf("validate wallpaper resource %d: %w", i+1, err)
+		}
+	}
+	return nil
 }
 
 func (s *WallpaperScene) read(ctx context.Context, index int) ([]byte, error) {

@@ -1,19 +1,23 @@
 package ui
 
 import (
+	"errors"
+	"fmt"
+	"image"
 	"maps"
+	"math"
 	"slices"
-	"strconv"
+	"strings"
 	"time"
 
 	"github.com/myparsleycat/fairy"
-	"github.com/myparsleycat/fairy/icons/lucide"
-	"github.com/myparsleycat/fairy/kit"
 
+	"nahida.live/desktop/internal/infra"
 	"nahida.live/desktop/internal/mod"
-	"nahida.live/desktop/internal/platform"
 	modelviewer "nahida.live/desktop/internal/tools/model_viewer"
 )
+
+const wallpaperToonScheme = "wallpaper:"
 
 // wallpaperPausedTick is how often a paused wallpaper's mod animation checks whether it may play again.
 const wallpaperPausedTick = 250 * time.Millisecond
@@ -37,8 +41,23 @@ type ViewerWallpaper struct {
 	Animation *wallpaperTrack `json:"animation,omitempty"`
 	Motion    *wallpaperTrack `json:"motion,omitempty"`
 	// Shots, when set, play in a loop from the view above, which is the first shot's; Sequence is their name.
-	Sequence string          `json:"sequence,omitempty"`
-	Shots    []WallpaperShot `json:"shots,omitempty"`
+	Sequence    string               `json:"sequence,omitempty"`
+	Shots       []WallpaperShot      `json:"shots,omitempty"`
+	Appearance  *WallpaperAppearance `json:"appearance,omitempty"`
+	Assets      []string             `json:"assets,omitempty"`
+	AssetDir    string               `json:"-"`
+	ToonSources [5]string            `json:"-"`
+}
+
+type WallpaperAppearance struct {
+	Original         bool            `json:"original"`
+	Toon             bool            `json:"toon"`
+	Style            viewerToonStyle `json:"style"`
+	CharacterShading toonShading     `json:"characterShading,omitempty"`
+	Textures         [5]string       `json:"textures"`
+	Tone             string          `json:"tone"`
+	Environment      string          `json:"environment"`
+	Exposure         float64         `json:"exposure"`
 }
 
 // wallpaperTrack is the playback of one track: the clip, and the frame it stopped at when it does not play.
@@ -65,11 +84,20 @@ type wallpaperCamera struct {
 // WallpaperHost shows a model viewer behind the desktop icons. The app implements it; call its methods on the UI
 // thread.
 type WallpaperHost interface {
-	Set(ViewerWallpaper, func(error))
+	WallpaperLibrary
 	Clear(func(error))
 	Active() bool
 	Busy() bool
-	Saving() bool
+}
+
+func (v *ModelViewer) wallpaperAppearance() *WallpaperAppearance {
+	if v.editAppearance != nil {
+		return v.editAppearance
+	}
+	if v.wallpaper != nil {
+		return v.wallpaper.Appearance
+	}
+	return nil
 }
 
 func (v *ModelViewer) wallpaperSnapshot(monitor string) ViewerWallpaper {
@@ -103,6 +131,36 @@ func (v *ModelViewer) wallpaperSnapshot(monitor string) ViewerWallpaper {
 		}
 		w.Character = &mod.CharacterAssignment{Game: c.game, ID: id}
 	}
+	wanted, known := v.motionWanted()
+	if known && !wanted {
+		w.MotionOff = true
+	}
+	tone, environment, exposure := v.renderSettings()
+	style := v.toonStyle()
+	w.Appearance = &WallpaperAppearance{
+		Original: v.originalDataEnabled(), Toon: v.toonShadows(), Style: style,
+		CharacterShading: style.characterShading, Tone: tone, Environment: environment, Exposure: exposure,
+	}
+	w.Appearance.Style.AssetDir = ""
+	if v.wallpaper != nil {
+		w.Scene, w.Assets, w.AssetDir = v.wallpaper.Scene, v.wallpaper.Assets, v.wallpaper.AssetDir
+		if v.wallpaper.Appearance != nil {
+			w.Appearance.Textures = v.wallpaper.Appearance.Textures
+		}
+	}
+	if v.editAppearance != nil {
+		w.Appearance.Textures = v.editAppearance.Textures
+	}
+
+	if v.toonProfile() == gimiProfile && v.toonShadows() {
+		for i, request := range v.toonTextureRequests(style) {
+			if request.url != "" && !strings.HasPrefix(request.url, bundledToonScheme) &&
+				!strings.HasPrefix(request.url, wallpaperToonScheme) {
+				w.ToonSources[i] = request.url
+			}
+		}
+	}
+
 	return w
 }
 
@@ -164,12 +222,61 @@ func (v *ModelViewer) restoreWallpaperTrack(track viewerTrack, t *wallpaperTrack
 func (s *Shell) NewWallpaperViewer(w ViewerWallpaper, loaded func(error)) *ModelViewer {
 	v := s.newModelViewer(w.Path, nil, &w)
 	v.wallpaperLoaded = loaded
+	v.wallpaperKey = fmt.Sprintf("wallpaper.%p", v)
 	return v
 }
 
-// WallpaperView builds a wallpaper window: the viewport alone, which takes no input. The viewport clears to
-// transparent, so the desktop's own wallpaper shows around the model in a window made with Options.Transparent.
-func (v *ModelViewer) WallpaperView(cx *fairy.Cx) *fairy.El {
+func (v *ModelViewer) measureWallpaperModel(aspect float64, camera orbitCamera) (wallpaperModelBounds, bool) {
+	const referenceSize = 512
+	aspect = min(max(aspect, 1/maxWallpaperReferenceAspect), maxWallpaperReferenceAspect)
+	width := int(math.Round(referenceSize * min(aspect, 1)))
+	height := int(math.Round(referenceSize / max(aspect, 1)))
+	opts := v.drawOptions([4]float32{})
+	opts.aspect, opts.camera = float64(width)/float64(height), camera
+	opts.singleSample = true
+	shot, err := v.captureImage(width, height, opts)
+	if errors.Is(err, errViewerCaptureNotReady) {
+		return wallpaperModelBounds{}, false
+	}
+	if err == nil {
+		defer shot.Release()
+		var frame *image.NRGBA
+		frame, err = shot.NRGBA()
+		if err == nil {
+			return wallpaperAlphaBounds(frame), true
+		}
+	}
+	_ = infra.ReportError(v.log, err, "Wallpaper", infra.Diagnostic{
+		Operation: "measure-model", Fields: map[string]any{"modPath": v.path},
+	})
+	return wallpaperModelBounds{}, true
+}
+
+func wallpaperAlphaBounds(frame *image.NRGBA) wallpaperModelBounds {
+	rect := frame.Bounds()
+	left, top, right, bottom := rect.Max.X, rect.Max.Y, rect.Min.X, rect.Min.Y
+	for y := rect.Min.Y; y < rect.Max.Y; y++ {
+		alpha := frame.PixOffset(rect.Min.X, y) + 3
+		for x := rect.Min.X; x < rect.Max.X; x++ {
+			if frame.Pix[alpha] > 0 {
+				left, top, right, bottom = min(left, x), min(top, y), max(right, x+1), y+1
+			}
+			alpha += 4
+		}
+	}
+	if right <= left || bottom <= top {
+		return wallpaperModelBounds{}
+	}
+	halfWidth, halfHeight := float64(rect.Dx())/2, float64(rect.Dy())/2
+	return wallpaperModelBounds{
+		(float64(left-rect.Min.X) - halfWidth) / float64(rect.Dy()),
+		(float64(top-rect.Min.Y) - halfHeight) / float64(rect.Dy()),
+		(float64(right-rect.Min.X) - halfWidth) / float64(rect.Dy()),
+		(float64(bottom-rect.Min.Y) - halfHeight) / float64(rect.Dy()),
+	}
+}
+
+func (v *ModelViewer) wallpaperSurface(cx *fairy.Cx, aspect float64, projection [4]float64) *fairy.El {
 	v.window = cx.Window()
 	v.syncFieldOfView()
 	v.runSequence(time.Now())
@@ -178,7 +285,8 @@ func (v *ModelViewer) WallpaperView(cx *fairy.Cx) *fairy.El {
 	v.syncMotion()
 	v.syncToonAssets(v.toonStyle())
 	opts := v.drawOptions([4]float32{})
-	return fairy.Box(v.viewportSurface(cx, v.scene, opts)).WFull().HFull()
+	opts.aspect, opts.crop = aspect, projection
+	return v.viewportSurface(cx, v.scene, opts)
 }
 
 // SetPaused stops or resumes the wallpaper's animation.
@@ -187,77 +295,10 @@ func (v *ModelViewer) SetPaused(paused bool) {
 		return
 	}
 	v.wallpaperPaused = paused
+	v.revision++
 	v.pauseSequence(paused)
 	if !paused && v.window != nil {
-		v.window.InvalidateSurface(modelViewerSurfaceKey)
+		v.window.InvalidateSurface(v.surfaceKey())
 		v.window.Update()
 	}
-}
-
-func (v *ModelViewer) wallpaperMenuItems() []kit.MenuItem {
-	if v.shell == nil || v.shell.deps.Wallpaper == nil || v.blender != nil {
-		return nil
-	}
-	host := v.shell.deps.Wallpaper
-	monitors, err := platform.Monitors()
-	if err != nil {
-		v.log.Warn("Model viewer could not list the monitors: "+err.Error(), "ModelViewer.wallpaper")
-	}
-	choices := make([]kit.MenuItem, 0, len(monitors))
-	for i, m := range monitors {
-		key := "page.tools.model_viewer.menu.wallpaper_monitor"
-		if m.Primary {
-			key += "_primary"
-		}
-		device := m.Device
-		choices = append(choices, kit.MenuItem{
-			Label: T(key, "index", strconv.Itoa(i+1), "width", strconv.Itoa(m.Bounds.Dx()),
-				"height", strconv.Itoa(m.Bounds.Dy())),
-			OnClick: func() { v.setWallpaper(host, device) },
-		})
-	}
-	label := T("page.tools.model_viewer.menu.set_wallpaper")
-	if host.Saving() {
-		label = T("page.tools.model_viewer.menu.wallpaper_saving")
-	}
-	items := []kit.MenuItem{
-		{
-			Label: label, Icon: lucide.Wallpaper,
-			Disabled: v.scene == nil || len(choices) == 0 || host.Busy(), Submenu: choices,
-		},
-		{
-			Label: T("page.tools.model_viewer.menu.wallpaper_maker"), Icon: lucide.Clapperboard,
-			Disabled: v.scene == nil || v.tool != nil || v.maker != nil || v.shell.deps.Mod == nil,
-			OnClick:  v.openWallpaperMaker,
-		},
-	}
-	if host.Active() {
-		items = append(items, kit.MenuItem{
-			Label: T("page.tools.model_viewer.menu.remove_wallpaper"), Icon: lucide.MonitorOff, Disabled: host.Busy(),
-			OnClick: func() {
-				host.Clear(func(err error) {
-					if err != nil && !v.closed {
-						v.toasts.Show(
-							kit.ToastError,
-							T("page.tools.model_viewer.toast.wallpaper_remove_error"),
-							err.Error(),
-						)
-					}
-				})
-			},
-		})
-	}
-	return items
-}
-
-func (v *ModelViewer) setWallpaper(host WallpaperHost, monitor string) {
-	v.saveWallpaper(host, v.wallpaperSnapshot(monitor))
-}
-
-func (v *ModelViewer) saveWallpaper(host WallpaperHost, spec ViewerWallpaper) {
-	host.Set(spec, func(err error) {
-		if err != nil && !v.closed {
-			v.toasts.Show(kit.ToastError, T("page.tools.model_viewer.toast.wallpaper_error"), err.Error())
-		}
-	})
 }

@@ -6,6 +6,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -193,5 +194,48 @@ func TestSizedModPreviewRetriesRenamedFileWithThumbnail(t *testing.T) {
 				t.Fatalf("renamed preview still has a cached error: %v", err)
 			}
 		})
+	}
+}
+
+func TestWallpaperModPickKeepsSelectionAcrossFolders(t *testing.T) {
+	s := &Shell{router: NewRouter(RouteTools)}
+	s.openTool(toolWallpaper)
+	s.router.Record(s.location())
+	p := &s.tools.wallpaper
+	p.preset.Name = "Draft"
+	p.preset.Scene.Layers = make([]WallpaperLayer, maxWallpaperLayers-2)
+	p.pickingMod = true
+	s.navigate(RouteMod)
+
+	first := mod.ModInfo{Path: `C:\Mods\First\DISABLED Cape`, Name: "Cape"}
+	second := mod.ModInfo{Path: `C:\Mods\Second\Hat`, Name: "Hat"}
+	s.mods.group = &mod.FolderGroup{Path: `C:\Mods\First`}
+	s.mods.mergeMode = true
+	s.mods.mergeSelected = map[string]bool{}
+	s.clickMod(first)
+	if s.mods.mergeSelected[first.Path] {
+		t.Fatal("wallpaper selection also changed the merge selection")
+	}
+
+	s.selectGroup(nil)
+	s.clickMod(second)
+	s.clickMod(mod.ModInfo{Path: `C:\Mods\Second\Coat`, Name: "Coat"})
+	if !slices.Equal(p.pickedMods, []string{first.Path, second.Path}) {
+		t.Fatalf(
+			"selected mods = %v, want %s and %s in order within the layer limit",
+			p.pickedMods,
+			first.Path,
+			second.Path,
+		)
+	}
+
+	p.togglePickedMod(first.Path)
+	if !slices.Equal(p.pickedMods, []string{second.Path}) {
+		t.Fatalf("selected mods after removing the first choice = %v, want only %s", p.pickedMods, second.Path)
+	}
+	s.finishWallpaperModPick(false)
+	if s.router.Current() != RouteTools || s.tools.active != toolWallpaper || p.preset.Name != "Draft" ||
+		p.pickingMod || len(p.pickedMods) != 0 || p.editor != nil || len(p.preset.Scene.Layers) != maxWallpaperLayers-2 {
+		t.Fatal("cancel did not return to the existing wallpaper draft")
 	}
 }
