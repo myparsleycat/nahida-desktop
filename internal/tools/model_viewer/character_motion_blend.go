@@ -96,8 +96,7 @@ func resolveModelViewerBlendSource(
 	return nil
 }
 
-// modelViewerNamedBlends finds the blend resources named after a position buffer's key, in resource order. The
-// draws of one INI share it, so each key is matched against the resources once.
+// modelViewerNamedBlends puts exact keys before family matches, preserving resource order within each set.
 type modelViewerNamedBlends struct {
 	resources []modelViewerResource
 	matches   map[modelViewerTypedNameKey][]modelViewerResource
@@ -116,13 +115,23 @@ func (b *modelViewerNamedBlends) matching(
 	if matches, ok := b.matches[key]; ok {
 		return matches
 	}
-	var matches []modelViewerResource
+	positionBase := modelViewerNormalizeKey(trimModelViewerNumericSuffix(positionKey))
+	positionNumber, positionHasNumber := modelViewerNumericSuffix(positionKey)
+	var matches, family []modelViewerResource
 	for _, resource := range b.resources {
-		if other := cache.typedResourceName(resource.Name, wwmi); other != nil && other.Kind == "blend" &&
-			modelViewerKeyMatches(other.Key, positionKey, true) {
+		other := cache.typedResourceName(resource.Name, wwmi)
+		if other == nil || other.Kind != "blend" {
+			continue
+		}
+		number, hasNumber := modelViewerNumericSuffix(other.Key)
+		if number == positionNumber && hasNumber == positionHasNumber &&
+			modelViewerNormalizeKey(trimModelViewerNumericSuffix(other.Key)) == positionBase {
 			matches = append(matches, resource)
+		} else if modelViewerKeyMatches(other.Key, positionKey, true) {
+			family = append(family, resource)
 		}
 	}
+	matches = append(matches, family...)
 	if b.matches == nil {
 		b.matches = make(map[modelViewerTypedNameKey][]modelViewerResource)
 	}

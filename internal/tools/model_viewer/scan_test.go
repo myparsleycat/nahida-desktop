@@ -659,6 +659,99 @@ stride = 32
 	}
 }
 
+func TestLoadModViewerSeparatesNumberedBodyBlendPalettes(t *testing.T) {
+	t.Parallel()
+
+	const ini = `[TextureOverrideBodyPosition]
+hash = 20d44382
+vb0 = ResourceBodyPosition
+[TextureOverrideBody2Position]
+hash = bc6a9f6f
+vb0 = Resource_Body2Position%[1]s
+%[2]s
+[TextureOverrideBodyA]
+ib = ResourceBodyAIB
+vb1 = ResourceTexcoord
+drawindexed = 3, 0, 0
+[TextureOverrideBody2A]
+ib = ResourceBody2AIB
+vb1 = ResourceTexcoord
+drawindexed = 3, 0, 0
+[ResourceBodyAIB]
+filename = body.ib
+format = DXGI_FORMAT_R32_UINT
+[ResourceBody2AIB]
+filename = bodyb.ib
+format = DXGI_FORMAT_R32_UINT
+[ResourceBodyPosition]
+filename = pos.buf
+stride = 40
+[Resource_Body2Position%[1]s]
+filename = pos.buf
+stride = 40
+[ResourceTexcoord]
+filename = tc.buf
+stride = 20
+[ResourceBodyBlend]
+filename = body-blend.buf
+stride = 32
+[ResourceBody21Blend]
+filename = body21-blend.buf
+stride = 32
+[ResourceBody2Blend%[1]s]
+filename = body2-blend.buf
+stride = 32
+[ResourceCustomWeights]
+filename = custom-weights.buf
+stride = 32
+`
+	for _, test := range []struct {
+		name    string
+		suffix  string
+		binding string
+		palette string
+		group   uint16
+	}{
+		{name: "separator", palette: "body2-blend.buf#0", group: 7},
+		{name: "dotted suffix", suffix: ".1", palette: "body2-blend.buf#0", group: 7},
+		{name: "explicit binding", binding: "vb2 = ResourceCustomWeights", palette: "custom-weights.buf#0", group: 9},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+
+			dir := t.TempDir()
+			writeViewerGeometry(t, dir)
+			writeTextureFile(t, dir, "body-blend.buf", slices.Repeat(viewerTestBlendWeights(3), 2))
+			writeTextureFile(t, dir, "body21-blend.buf", viewerTestBlendWeights(5))
+			writeTextureFile(t, dir, "body2-blend.buf", viewerTestBlendWeights(7))
+			writeTextureFile(t, dir, "custom-weights.buf", viewerTestBlendWeights(9))
+			writeTextureFile(t, dir, "mod.ini", fmt.Appendf(nil, ini, test.suffix, test.binding))
+			fixture := loadViewerDir(t, dir)
+			for _, want := range []struct {
+				component string
+				palette   string
+				group     uint16
+			}{
+				{component: "BodyA", palette: "body-blend.buf#0", group: 3},
+				{component: "Body2A", palette: test.palette, group: test.group},
+			} {
+				meshes := meshesNamed(fixture.result, want.component)
+				if len(meshes) != 1 {
+					t.Fatalf("%s has %d meshes, want 1", want.component, len(meshes))
+				}
+				mesh := meshes[0]
+				if mesh.BlendPalette != want.palette {
+					t.Errorf("%s blend palette = %q, want %q", want.component, mesh.BlendPalette, want.palette)
+				}
+				blend := readModelViewerProtocolBytes(t, fixture.protocol, mesh.BlendURL)
+				if got := binary.LittleEndian.Uint16(blend); got != want.group {
+					t.Errorf("%s first vertex blend group = %d, want %d", want.component, got, want.group)
+				}
+			}
+		})
+	}
+}
+
 func TestModelViewerRabbitFXCutoutFollowsDraws(t *testing.T) {
 	sections := parseModINI(`[TextureOverrideParts]
 ib = ResourceIB
