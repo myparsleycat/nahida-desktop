@@ -199,18 +199,19 @@ func (s *Shell) fixMenuItems(path string) []kit.MenuItem {
 func (s *Shell) modCardToolItems(info mod.ModInfo) []kit.MenuItem {
 	r := &s.mods.fix
 	s.loadFixLists()
-	items := append([]kit.MenuItem{{Label: T("page.mod.card.mod_tools"), Heading: true}}, s.modFileToolItems(info)...)
+	tools := s.modFileToolItems(info)
 	if id, label := s.modFixer(); id != "" {
-		items = append(items, kit.MenuItem{
+		tools = append(tools, kit.MenuItem{
 			Label: label, Icon: lucide.Wrench, Image: modFixerImage(id, 16), Disabled: r.preparing,
 			OnClick: func() { s.openModFixer(info.Path) },
 		})
 	}
 
-	items = append(items,
-		kit.MenuItem{Separator: true},
-		kit.MenuItem{Label: T("page.mod.card.preset_count", "total", len(r.presets)), Heading: true},
-	)
+	items := []kit.MenuItem{
+		{Label: T("page.mod.context-menu.group-tools"), Icon: lucide.Wrench, Submenu: tools},
+		{Separator: true},
+		{Label: T("page.mod.card.preset_count", "total", len(r.presets)), Heading: true},
+	}
 	for _, preset := range r.presets {
 		id := preset.ID
 		items = append(items, kit.MenuItem{Label: preset.Name, OnClick: func() { s.runFixScript(true, id, info.Path) }})

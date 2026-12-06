@@ -24,7 +24,7 @@ A toggle preset saves the toggle values of one mod under a name and applies them
 
 ### Open Toggle Presets
 
-- Right-click a mod and select `Toggle presets`.
+- Right-click a mod, open the `Tools` submenu, and select `Toggle presets`.
 - In grid view, click the toggle preset button at the top of the card's INI list. It lists the saved presets and `Manage presets…`.
 - In the [Model Viewer](/features/mod-manager/model-viewer), select `Save as preset` or `Apply preset` in the `Toggle` menu.
 

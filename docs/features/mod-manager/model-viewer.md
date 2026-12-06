@@ -18,7 +18,7 @@ NTE mods are not supported.
 
 ## Open the Model Viewer
 
-- Right-click a mod and select `Model Viewer` in the `Tools` section.
+- Right-click a mod, open the `Tools` submenu, and select `Model Viewer`.
 - In grid view, click the `Open in model viewer` button (cube icon) on a mod card.
 - In grid view, right-click a [model preview](/features/mod-manager/previews#model-preview) and select `Open in model viewer`.
 - In Windows File Explorer, right-click a mod folder and select `Open in Model Viewer`. This item appears only in the installed version, and opens the Model Viewer in its own window.

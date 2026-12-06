@@ -399,17 +399,15 @@ func (s *Shell) modMenuItems(info mod.ModInfo) []kit.MenuItem {
 		},
 		kit.MenuItem{Separator: true},
 	)
-	items = append(items,
-		kit.MenuItem{Label: T("page.mod.context-menu.group-tools"), Heading: true},
-		kit.MenuItem{
-			Label: T("page.agent.title"), Icon: lucide.Sparkles,
-			OnClick: func() {
-				s.openAgentScope(agent.AgentScope{Type: "mod", ModPath: info.Path, ModName: info.Name})
-			},
+	tools := append([]kit.MenuItem{{
+		Label: T("page.agent.title"), Icon: lucide.Sparkles,
+		OnClick: func() {
+			s.openAgentScope(agent.AgentScope{Type: "mod", ModPath: info.Path, ModName: info.Name})
 		},
-	)
-	items = append(append(items, s.modToolItems(info, nte)...), kit.MenuItem{Separator: true})
+	}}, s.modToolItems(info, nte)...)
 	return append(items,
+		kit.MenuItem{Label: T("page.mod.context-menu.group-tools"), Icon: lucide.Wrench, Submenu: tools},
+		kit.MenuItem{Separator: true},
 		kit.MenuItem{Label: T("g.delete"), Icon: lucide.Trash, Danger: true, OnClick: func() { s.deleteMod(info) }},
 	)
 }
