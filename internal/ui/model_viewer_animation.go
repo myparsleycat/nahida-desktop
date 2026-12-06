@@ -656,8 +656,15 @@ func (v *ModelViewer) animationWarm(clip *modelviewer.ModelViewerAnimationClip) 
 	return true
 }
 
+func (v *ModelViewer) animationPoster() func(func()) {
+	if v.isWallpaperPlayback() {
+		return fairy.GoQuiet
+	}
+	return v.poster()
+}
+
 func (v *ModelViewer) scheduleTrackTick(track viewerTrack, p *viewerPlayback, clock uint64, delay time.Duration) {
-	post := v.poster()
+	post := v.animationPoster()
 	time.AfterFunc(delay, func() { post(func() { v.trackTick(track, p, clock) }) })
 }
 
@@ -685,6 +692,7 @@ func (v *ModelViewer) trackTick(track viewerTrack, p *viewerPlayback, clock uint
 		}
 		v.anim.warmSince, p.applied = nil, time.Now()
 	}
+	revision := v.revision
 	frame, steps, consumed, ended, complete := advanceAnimationFrame(p.frame, time.Since(p.applied), fps, clip)
 	p.applied = p.applied.Add(consumed)
 	p.cycles += ended
@@ -698,10 +706,14 @@ func (v *ModelViewer) trackTick(track viewerTrack, p *viewerPlayback, clock uint
 	}
 	if complete {
 		p.playing, p.ended = false, true
-		return
+	} else {
+		next := time.Duration(float64(time.Second)/fps) - time.Since(p.applied)
+		v.scheduleTrackTick(track, p, clock, max(next, time.Millisecond))
 	}
-	next := time.Duration(float64(time.Second)/fps) - time.Since(p.applied)
-	v.scheduleTrackTick(track, p, clock, max(next, time.Millisecond))
+	sequenceLoopEnded := ended > 0 && v.sequence != nil
+	if v.isWallpaperPlayback() && (revision != v.revision || complete || v.interpolating() || sequenceLoopEnded) {
+		v.redrawViewports()
+	}
 }
 
 // setAnimationFrame shows frame index of the mod's clip: its values, with the phases of the wave shape targets

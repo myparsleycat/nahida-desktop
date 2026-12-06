@@ -5,7 +5,67 @@ import (
 	"errors"
 	"path/filepath"
 	"testing"
+	"time"
 )
+
+func TestViewerFrameClockSkipsMissedSlots(t *testing.T) {
+	t.Parallel()
+	start := time.Unix(0, 0)
+	clock := viewerFrameClock{}
+	clock.advance(start)
+	if got := clock.next.Sub(start); got != time.Second/60 {
+		t.Fatalf("first frame interval = %v, want %v", got, time.Second/60)
+	}
+
+	clock.advance(start.Add(3*viewerFrameInterval + 5*time.Millisecond))
+	if got := clock.next.Sub(start); got != 4*viewerFrameInterval {
+		t.Errorf("next deadline after a stall = %v, want %v", got, 4*viewerFrameInterval)
+	}
+	next := clock.next
+	clock.advance(next.Add(-2 * viewerFrameInterval))
+	if !clock.next.Equal(next) {
+		t.Errorf("next deadline after an early paint = %v, want %v", clock.next, next)
+	}
+}
+
+func TestViewerViewportsShareFrameSlot(t *testing.T) {
+	t.Parallel()
+	next := time.Now().Add(time.Hour)
+	clock := viewerFrameClock{next: next}
+	viewer := &ModelViewer{}
+	first := &viewerViewport{frames: &clock, drawn: true}
+	second := &viewerViewport{frames: &clock, drawn: true}
+	newLayer := &viewerViewport{frames: &clock}
+	for _, viewport := range []*viewerViewport{first, second, newLayer} {
+		t.Cleanup(viewport.cancelFrame)
+		viewer.updateViewportOptions(nil, viewport, viewerDrawOptions{}, next)
+	}
+	if first.retain != 1 || second.retain != 1 || newLayer.retain != 0 || clock.timer != nil {
+		t.Fatalf("retain versions = (%d, %d, %d), pending timer = %t, want (1, 1, 0) and no timer",
+			first.retain, second.retain, newLayer.retain, clock.timer != nil)
+	}
+	first.didDraw(next)
+	second.didDraw(next)
+	if want := next.Add(viewerFrameInterval); !clock.next.Equal(want) {
+		t.Errorf("next deadline after both layers draw = %v, want %v", clock.next, want)
+	}
+
+	viewer.revision++
+	viewer.updateViewportOptions(nil, first, viewerDrawOptions{}, next)
+	viewer.updateViewportOptions(nil, second, viewerDrawOptions{}, next)
+	timer := clock.timer
+	if timer == nil || first.retain != 1 || second.retain != 1 {
+		t.Fatal("changes before the next slot must wait for the timer")
+	}
+	first.didDraw(next)
+	if clock.timer != timer {
+		t.Fatal("painting one layer early stopped the timer for the other layer")
+	}
+	second.didDraw(next)
+	if clock.timer != nil {
+		t.Fatal("painting the last pending layer did not stop the timer")
+	}
+}
 
 func TestModelViewerOpeningKeepsTheLastSelection(t *testing.T) {
 	t.Parallel()

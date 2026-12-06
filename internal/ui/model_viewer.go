@@ -98,16 +98,17 @@ type ModelViewer struct {
 	// exposureDraft is the exposure being typed, until it is committed.
 	exposureDraft *string
 	renderer      viewerRenderer
+	viewports     map[*fairy.Window]*viewerViewport
 	// surfaceSize is the device-pixel size of the last draw, which a preview capture renders at.
 	surfaceSize [2]int
-	// revision counts scene changes the camera does not show, for the surface's Retain version.
+	// revision counts scene changes the camera does not show, for viewport invalidation.
 	revision  uint64
 	uploading bool
 	drawErr   string
 	// uploadErr is set when the scene could not be uploaded again after the device was lost; it holds further
 	// attempts until Retry.
 	uploadErr string
-	// window is the window that last built the viewer.
+	// window is the window that hosts the interactive viewer.
 	window *fairy.Window
 	// imageFailures logs each menu or toggle picture that cannot be read once, not on every request for it.
 	imageFailures infra.DiagnosticThrottle
@@ -278,6 +279,10 @@ func (v *ModelViewer) Close() {
 		return
 	}
 	v.closed = true
+	for _, viewport := range v.viewports {
+		viewport.cancelFrame()
+	}
+	clear(v.viewports)
 	if v.shell != nil {
 		delete(v.shell.viewers, v)
 	}
@@ -970,7 +975,7 @@ func (v *ModelViewer) installRecoveredGPU(
 // the viewer's window rebuilds only that window, where fairy.Go rebuilds every window; a window that closes
 // meanwhile drops the call, so results that hold GPU buffers to release still go through fairy.Go.
 func (v *ModelViewer) poster() func(func()) {
-	if v.window != nil && (v.wallpaper == nil || v.editingWallpaper) {
+	if v.window != nil && !v.isWallpaperPlayback() {
 		return v.window.Post
 	}
 	return fairy.Go
@@ -987,7 +992,7 @@ func (v *ModelViewer) retryDraw() {
 	v.revision++
 }
 
-// version identifies the picture for the surface's Retain.
+// version identifies the picture built for a viewport.
 func (v *ModelViewer) version(opts viewerDrawOptions) uint64 {
 	h := fnv.New64a()
 	c := opts.camera
@@ -1199,15 +1204,21 @@ func (v *ModelViewer) advanceCamera(now time.Time) {
 	}
 }
 
-// viewportSurface draws the scene with opts; it stops animating while the wallpaper is paused.
-func (v *ModelViewer) viewportSurface(cx *fairy.Cx, scene *viewerScene, opts viewerDrawOptions) *fairy.El {
-	animated := opts.overlay != nil && opts.overlay.animated != nil
+func (v *ModelViewer) viewportSurface(
+	cx *fairy.Cx, opts viewerDrawOptions, frames *viewerFrameClock, now time.Time,
+) *fairy.El {
+	window := cx.Window()
+	viewport := v.viewport(window, frames)
+	v.updateViewportOptions(window, viewport, opts, now)
+
 	return fairy.Surface(func(f fairy.SurfaceFrame) bool {
+		now := time.Now()
+		viewport.didDraw(now)
+		scene, opts := v.scene, viewport.options
 		v.surfaceSize = [2]int{f.Width, f.Height}
 		if scene != nil && scene.gpu != nil && scene.gpu.generation != f.Generation && v.uploadErr == "" {
 			v.reupload()
 		}
-		now := time.Now()
 		opts.morph = float32(v.interpolation(trackMod, now))
 		interpolating := v.interpolating()
 		if err := v.poseMotion(now); err != nil {
@@ -1232,10 +1243,10 @@ func (v *ModelViewer) viewportSurface(cx *fairy.Cx, scene *viewerScene, opts vie
 			_ = infra.ReportError(v.log, err, "ModelViewer.draw", infra.Diagnostic{
 				Operation: "draw", Fields: map[string]any{"modPath": v.path},
 			})
-			cx.Window().Update()
+			window.Update()
 		case err == nil && v.drawErr != "":
 			v.drawErr = ""
-			cx.Window().Update()
+			window.Update()
 		}
 		if m := v.activeMotion(); m != nil && m.gpuErr != nil {
 			failed, stage := m.gpuErr, m.gpuStage
@@ -1246,12 +1257,12 @@ func (v *ModelViewer) viewportSurface(cx *fairy.Cx, scene *viewerScene, opts vie
 			})
 		}
 		moving := v.motion.running || v.sequenceMoving()
-		if moving {
-			// Rebuild before the next draw so the surface, gizmo and tools share one camera.
-			cx.Window().Update()
+		animated := opts.overlay != nil && opts.overlay.animated != nil
+		if !v.wallpaperPaused && (moving || animated || interpolating || expressing) {
+			v.requestViewportFrame(window, viewport)
 		}
-		return !v.wallpaperPaused && (moving || animated || interpolating || expressing)
-	}).Retain(v.version(opts)).Key(v.surfaceKey()).WFull().HFull()
+		return false
+	}).Retain(viewport.retain).Key(v.surfaceKey()).WFull().HFull()
 }
 
 func (v *ModelViewer) surfaceKey() string {
@@ -1303,7 +1314,7 @@ func (v *ModelViewer) content(cx *fairy.Cx, t kit.Theme, header *fairy.El) *fair
 	if v.tool != nil && v.tool.overlay != nil {
 		opts.overlay = v.tool.overlay()
 	}
-	surface := v.viewportSurface(cx, scene, opts).
+	surface := v.viewportSurface(cx, opts, nil, time.Now()).
 		Cursor(fairy.CursorMove).DragButtons(fairy.MouseLeft | fairy.MouseRight | fairy.MouseMiddle).
 		OnDrag(v.drag).
 		OnWheel(func(e fairy.WheelEvent) bool {

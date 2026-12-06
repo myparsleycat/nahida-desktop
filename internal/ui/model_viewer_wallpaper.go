@@ -276,17 +276,26 @@ func wallpaperAlphaBounds(frame *image.NRGBA) wallpaperModelBounds {
 	}
 }
 
-func (v *ModelViewer) wallpaperSurface(cx *fairy.Cx, aspect float64, projection [4]float64) *fairy.El {
-	v.window = cx.Window()
+func (v *ModelViewer) wallpaperSurface(
+	cx *fairy.Cx, frames *viewerFrameClock, aspect float64, projection [4]float64, now time.Time,
+) *fairy.El {
+	v.prepareWallpaperFrame(now)
+	opts := v.drawOptions([4]float32{})
+	opts.aspect, opts.crop = aspect, projection
+	return v.viewportSurface(cx, opts, frames, now)
+}
+
+func (v *ModelViewer) isWallpaperPlayback() bool {
+	return v.wallpaper != nil && !v.editingWallpaper
+}
+
+func (v *ModelViewer) prepareWallpaperFrame(now time.Time) {
 	v.syncFieldOfView()
-	v.runSequence(time.Now())
+	v.runSequence(now)
 	v.syncCharacterForm()
 	v.syncOriginal()
 	v.syncMotion()
 	v.syncToonAssets(v.toonStyle())
-	opts := v.drawOptions([4]float32{})
-	opts.aspect, opts.crop = aspect, projection
-	return v.viewportSurface(cx, v.scene, opts)
 }
 
 // SetPaused stops or resumes the wallpaper's animation.
@@ -297,8 +306,13 @@ func (v *ModelViewer) SetPaused(paused bool) {
 	v.wallpaperPaused = paused
 	v.revision++
 	v.pauseSequence(paused)
-	if !paused && v.window != nil {
-		v.window.InvalidateSurface(v.surfaceKey())
-		v.window.Update()
+	now := time.Now()
+	for window, viewport := range v.viewports {
+		viewport.cancelFrame()
+		if window.HWND() == 0 {
+			delete(v.viewports, window)
+		} else if !paused {
+			v.invalidateViewport(window, viewport, now)
+		}
 	}
 }

@@ -8,6 +8,7 @@ import (
 	"math"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/myparsleycat/fairy"
 
@@ -173,6 +174,7 @@ type wallpaperCanvas struct {
 	width, height float32
 	image         *fairy.Image
 	background    image.Image
+	frames        viewerFrameClock
 }
 
 func (c *wallpaperCanvas) view(
@@ -217,6 +219,7 @@ func (c *wallpaperCanvas) view(
 		}
 	}
 	aspect := float64(scene.Size.X) / float64(scene.Size.Y)
+	now := time.Now()
 	for i, layer := range scene.Layers {
 		if layer.Hidden || viewers[i] == nil {
 			continue
@@ -231,7 +234,7 @@ func (c *wallpaperCanvas) view(
 		projection := cropWallpaperProjection(
 			float64(lw), float64(lh), float64(x0-x), float64(y0-y), float64(x1-x0), float64(y1-y0),
 		)
-		surface := viewers[i].wallpaperSurface(cx, aspect, projection)
+		surface := viewers[i].wallpaperSurface(cx, &c.frames, aspect, projection, now)
 		canvas.Child(fairy.Box(surface).Left(x0).Top(y0).Size(x1-x0, y1-y0))
 	}
 	if overlay != nil {

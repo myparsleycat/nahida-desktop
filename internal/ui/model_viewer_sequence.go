@@ -327,7 +327,7 @@ func (v *ModelViewer) shotCycles(shot WallpaperShot) (cycles int, counted bool) 
 }
 
 // runSequence moves the sequence on at now: to the next shot once the one shown ran its length, and the camera
-// along the shot's transition. Call it on each build, before the draw options are taken.
+// along the shot's transition. Call it before the draw options are taken.
 func (v *ModelViewer) runSequence(now time.Time) {
 	s := v.sequence
 	if s == nil || v.closed || v.scene == nil {
@@ -355,8 +355,7 @@ func (v *ModelViewer) sequenceMoving() bool {
 	return v.sequence != nil && !v.sequence.settled && v.sequence.pausedAt.IsZero()
 }
 
-// scheduleSequenceWake ends a shot timed in seconds when its time is up, as nothing else may rebuild the viewer
-// then.
+// scheduleSequenceWake ends a shot timed in seconds even when the model is otherwise still.
 func (v *ModelViewer) scheduleSequenceWake() {
 	s := v.sequence
 	if s == nil || !s.pausedAt.IsZero() {
@@ -368,16 +367,14 @@ func (v *ModelViewer) scheduleSequenceWake() {
 	if _, counted := v.shotCycles(shot); counted && shot.Loops > 0 {
 		return
 	}
-	post := v.poster()
+	post := v.animationPoster()
 	time.AfterFunc(max(shot.duration()-s.elapsed(time.Now()), time.Millisecond), func() {
 		post(func() {
 			if v.closed || v.sequence != s || s.wake != wake {
 				return
 			}
 			v.runSequence(time.Now())
-			if v.window != nil {
-				v.window.InvalidateSurface(v.surfaceKey())
-			}
+			v.redrawViewports()
 		})
 	})
 }

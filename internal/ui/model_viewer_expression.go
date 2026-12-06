@@ -241,11 +241,17 @@ func (v *ModelViewer) expressOriginal(now time.Time) bool {
 	if blinkable && !animating && !v.expression.blink.armed {
 		b := &v.expression.blink
 		b.armed = true
-		post := v.poster()
+		post := v.animationPoster()
 		time.AfterFunc(max(b.start.Sub(now), time.Millisecond), func() {
 			post(func() {
+				if v.closed {
+					return
+				}
 				b.armed = false
 				v.revision++
+				if v.isWallpaperPlayback() && !v.wallpaperPaused {
+					v.redrawViewports()
+				}
 			})
 		})
 	}
