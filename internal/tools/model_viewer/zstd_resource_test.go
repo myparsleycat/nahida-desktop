@@ -44,6 +44,34 @@ func TestModelViewerZstdResourceNamesKeepOriginalExtensions(t *testing.T) {
 	}
 }
 
+func TestModelViewerComputeSourceAndRecordsReadZstdBuffers(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "Mesh.buf.zst")
+	sourceBytes := []byte{
+		1, 2, 3, 4,
+		5, 6, 7, 8,
+	}
+	writeModelViewerZstdTestFile(t, path, sourceBytes)
+
+	source, ok := modelViewerComputeSource(dir, modelViewerResource{
+		Name: "MeshPosition", Filename: "Mesh.buf.zst", Stride: 4,
+	})
+	if !ok {
+		t.Fatal("compressed compute resource was not discovered")
+	}
+	if source.ByteLength != int64(len(sourceBytes)) {
+		t.Fatalf("compute source byte length = %d, want %d", source.ByteLength, len(sourceBytes))
+	}
+
+	got, err := readModelViewerComputeRecords(context.Background(), source, nil, 2, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got, sourceBytes) {
+		t.Fatalf("compute records = %v, want %v", got, sourceBytes)
+	}
+}
+
 func TestModelViewerReadZstdResourceIsBoundedAndDoesNotModifySource(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "Body.buf.zst")
