@@ -98,7 +98,7 @@ func (x *XXMI) CheckUpdates(ctx context.Context, force bool) ([]UpdateStatus, er
 		}
 		source, _ := PackageSource(row.Key, cfg)
 		packages[ImporterPackageID(row.Key, source)] = struct{}{}
-		provider, err := x.deployedLibsProvider(ctx, cfg)
+		provider, err := x.libsProvider(ctx, cfg)
 		if err != nil {
 			return nil, err
 		}
@@ -239,7 +239,7 @@ func (x *XXMI) CheckUpdates(ctx context.Context, force bool) ([]UpdateStatus, er
 			statuses = append(statuses, libs)
 		}
 
-		// A provider d3d11.dll is tracked beside the signed libraries it is deployed over.
+		// A provider release also supplies runtime files when a custom DLL is selected.
 		if provider.overlayPackage != "" {
 			dll := updateStatus(row.Key, provider.overlayPackage, states[provider.overlayPackage])
 			dll.LibsProvider = provider.id

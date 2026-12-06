@@ -227,7 +227,7 @@ func (x *XXMI) libsCacheReferences(ctx context.Context) (cachedLibsReferences, e
 					}
 				} else {
 					referenced.add(libsRelease{spec: signed, version: manifest.signedLibsVersion()}, false)
-					for _, source := range []string{manifest.Source, manifest.Provider} {
+					for _, source := range []string{manifest.Source, manifest.Provider, manifest.ProviderRuntime} {
 						if spec, version, err := parseProviderSource(source); err == nil {
 							referenced.add(libsRelease{spec: spec, version: version}, false)
 						}
@@ -256,7 +256,7 @@ func (x *XXMI) libsCacheReferences(ctx context.Context) (cachedLibsReferences, e
 			referenced.add(release, cfg.Enabled)
 		}
 		if err != nil {
-			provider, providerErr := x.deployedLibsProvider(ctx, cfg)
+			provider, providerErr := x.libsProvider(ctx, cfg)
 			if providerErr != nil {
 				return referenced, providerErr
 			}

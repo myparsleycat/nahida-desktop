@@ -649,7 +649,7 @@ func (x *XXMI) libsReleases(ctx context.Context, cfg ImporterConfig) ([]libsRele
 		}
 		return []libsRelease{{version: version}}, nil
 	}
-	spec, err := x.deployedLibsProvider(ctx, cfg)
+	spec, err := x.libsProvider(ctx, cfg)
 	if err != nil {
 		return nil, err
 	}
@@ -1057,23 +1057,9 @@ func (x *XXMI) MigrateCustomDLLSignedPins(ctx context.Context) error {
 		time.Now().UTC().Format(time.RFC3339Nano))
 }
 
-// deployedLibsProvider selects the signed libraries when a configured user DLL supplies d3d11.dll.
-func (x *XXMI) deployedLibsProvider(ctx context.Context, cfg ImporterConfig) (libsProviderSpec, error) {
-	id, err := x.customDLLID(ctx, cfg)
-	if err != nil {
-		return libsProviderSpec{}, err
-	}
-	if id != "" {
-		provider, _ := lookupLibsProvider(signedLibsProvider)
-		return provider, nil
-	}
-	return x.libsProvider(ctx, cfg)
-}
-
-// providerRuntimeDLL returns the verified cached release of the importer's provider, or nil when the provider
-// uses the signed package or a configured user DLL supplies d3d11.dll.
-func (x *XXMI) providerRuntimeDLL(ctx context.Context, cfg ImporterConfig) (*providerRelease, error) {
-	spec, err := x.deployedLibsProvider(ctx, cfg)
+// providerRuntimeRelease returns the verified release that supplies the provider's runtime files.
+func (x *XXMI) providerRuntimeRelease(ctx context.Context, cfg ImporterConfig) (*providerRelease, error) {
+	spec, err := x.libsProvider(ctx, cfg)
 	if err != nil || spec.overlayPackage == "" {
 		return nil, err
 	}
@@ -1091,7 +1077,7 @@ func (x *XXMI) providerRuntimeDLL(ctx context.Context, cfg ImporterConfig) (*pro
 // deploysSelfContainedProvider reports whether the importer's next deployment writes a self-contained provider
 // release, which needs no signed libraries.
 func (x *XXMI) deploysSelfContainedProvider(ctx context.Context, cfg ImporterConfig) (bool, error) {
-	spec, err := x.deployedLibsProvider(ctx, cfg)
+	spec, err := x.libsProvider(ctx, cfg)
 	if err != nil || spec.overlayPackage == "" {
 		return false, err
 	}
@@ -2278,7 +2264,7 @@ func (x *XXMI) verifiedProviderDLL(ctx context.Context, spec libsProviderSpec, v
 	return err == nil || errors.Is(err, errProviderAttestationMissing)
 }
 
-// deployedProviderVersion returns the provider d3d11.dll version the last deployment wrote, or "".
+// deployedProviderVersion returns the version of the provider's deployed runtime.
 func deployedProviderVersion(folder string, spec libsProviderSpec) string {
 	if folder == "" || spec.overlayPackage == "" {
 		return ""
@@ -2291,7 +2277,7 @@ func deployedProviderVersion(folder string, spec libsProviderSpec) string {
 }
 
 func (m runtimeManifest) providerVersion(spec libsProviderSpec) string {
-	provider, version, err := parseProviderSource(m.Provider)
+	provider, version, err := parseProviderSource(cmp.Or(m.Provider, m.ProviderRuntime, m.Source))
 	if err != nil || provider.id != spec.id {
 		return ""
 	}

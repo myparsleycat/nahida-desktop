@@ -31,10 +31,12 @@ type runtimeManifest struct {
 	UserManaged map[string]string `json:"userManaged,omitempty"`
 	// Custom is the cached custom d3d11.dll this deployment wrote. The file is listed in UserManaged.
 	Custom string `json:"custom,omitempty"`
-	// Provider is the provider d3d11.dll this deployment wrote over the signed one, as
+	// Provider identifies the release that supplied the deployed d3d11.dll, as
 	// "<overlay package>@<version>". The file is listed in Files.
-	Provider   string `json:"provider,omitempty"`
-	DeployedAt string `json:"deployedAt"`
+	Provider string `json:"provider,omitempty"`
+	// ProviderRuntime identifies the overlay used with a custom DLL when Source is the signed base release.
+	ProviderRuntime string `json:"providerRuntime,omitempty"`
+	DeployedAt      string `json:"deployedAt"`
 }
 
 // deployedCustomDLL reports whether hash still belongs to the custom DLL the manifest recorded, as opposed
@@ -125,7 +127,7 @@ func (x *XXMI) deployRuntime(
 			custom = &customRuntimeDLL{id: id, data: data}
 		}
 
-		provider, err = x.providerRuntimeDLL(ctx, cfg)
+		provider, err = x.providerRuntimeRelease(ctx, cfg)
 		if err != nil {
 			return runtimeDeployment{}, err
 		}
@@ -134,7 +136,12 @@ func (x *XXMI) deployRuntime(
 			break
 		}
 
-		version, err := x.resolveLibsVersion(ctx, cfg)
+		var version string
+		if provider != nil {
+			version, err = x.signedLibsOf(ctx, provider.spec, provider.version, cfg.ImporterFolder)
+		} else {
+			version, err = x.resolveLibsVersion(ctx, cfg)
+		}
 		if err != nil {
 			return runtimeDeployment{}, err
 		}
@@ -199,8 +206,8 @@ func (x *XXMI) resolveLibsVersion(ctx context.Context, cfg ImporterConfig) (stri
 		return "", err
 	}
 
-	// A provider d3d11.dll is built for one signed release, which is the one deployed under it.
-	provider, err := x.deployedLibsProvider(ctx, cfg)
+	// A provider overlay uses the signed base release it was built on.
+	provider, err := x.libsProvider(ctx, cfg)
 	if err != nil {
 		return "", err
 	}
@@ -379,11 +386,12 @@ func deployCustomRuntimeFiles(
 				desired[name] = data
 			}
 		}
-		if custom != nil {
-			desired[customDLLName] = custom.data
-		} else if provider != nil {
+		if provider != nil {
 			desired[customDLLName] = provider.dll
 			maps.Copy(desired, provider.companionFiles())
+		}
+		if custom != nil {
+			desired[customDLLName] = custom.data
 		}
 	} else {
 		data, err := os.ReadFile(filepath.Join(sourceFolder, "source.json"))
@@ -561,9 +569,12 @@ func deployCustomRuntimeFiles(
 		deployed[name] = wantedHash
 	}
 
-	// A custom DLL or a file unsafe mode kept is user-managed, and then the provider's DLL was not deployed.
-	if provider != nil && manifest.Files[customDLLName] != "" {
-		manifest.Provider = provider.id()
+	if provider != nil {
+		if manifest.Files[customDLLName] != "" {
+			manifest.Provider = provider.id()
+		} else if custom != nil && !provider.selfContained() {
+			manifest.ProviderRuntime = provider.id()
+		}
 	}
 	data, err := json.MarshalIndent(manifest, "", "  ")
 	if err != nil {

@@ -722,11 +722,12 @@ func TestDeployRuntimeFilesWritesProviderDLL(t *testing.T) {
 	unsafe.Migoto.UnsafeMode = true
 	manifest = deploy(unsafe, &customRuntimeDLL{id: "abcdef123456", data: []byte("custom")}, provider)
 	assertFileContent(t, filepath.Join(importer, "d3d11.dll"), "custom")
-	if _, err := os.Stat(filepath.Join(importer, "dxcompiler.dll")); !os.IsNotExist(err) {
-		t.Fatalf("companion library deployed beside a custom DLL: %v", err)
-	}
+	assertFileContent(t, filepath.Join(importer, "dxcompiler.dll"), "dxc")
 	if manifest.Provider != "" || manifest.Custom != "abcdef123456" || manifest.Files["d3d11.dll"] != "" {
 		t.Fatalf("custom manifest = %+v", manifest)
+	}
+	if got := deployedProviderVersion(importer, spec); got != provider.version {
+		t.Fatalf("deployed runtime version with custom DLL = %q, want %q", got, provider.version)
 	}
 }
 
@@ -976,19 +977,39 @@ func TestFirstProviderDeploymentKeepsCachedRelease(t *testing.T) {
 	}
 }
 
-func TestCustomDLLSkipsProviderRelease(t *testing.T) {
+func TestCustomDLLFollowsConfiguredProvider(t *testing.T) {
 	ctx := context.Background()
-	image := testCustomDLLImage("0.2.0")
-	service, client, downloads := newProviderTestService(t, []providerTestRelease{
-		{tag: "v0.2.0", data: image, digest: providerTestDigest(image)},
-		{tag: "v1.3.5", signed: true},
+	olderDLL, newerDLL := testCustomDLLImage("2.0.0"), testCustomDLLImage("2.0.1")
+	loader, compiler, companion := testCustomDLLImage("loader"), testCustomDLLImage("compiler"),
+		testCustomDLLImage("companion")
+	service, client, _ := newProviderTestService(t, []providerTestRelease{
+		{
+			tag: "v2.0.1", data: newerDLL, digest: providerTestDigest(newerDLL),
+			companions: map[string][]byte{
+				providerLoaderName: loader, providerCompilerName: compiler, "dxcompiler.dll": companion,
+			},
+		},
+		{
+			tag: "v2.0.0", data: olderDLL, digest: providerTestDigest(olderDLL),
+			companions: map[string][]byte{providerLoaderName: loader, providerCompilerName: compiler},
+		},
+		{tag: "v1.4.4", signed: true},
 	})
-	fork := "myparsleycat"
+	service.findProcess = noGameProcess
+	fork, notify := defaultLibsProvider, launchUpdateNotify
 	if err := client.Settings.Upsert(ctx, sharedLibsProviderKey, &fork); err != nil {
 		t.Fatal(err)
 	}
+	if err := client.Settings.Upsert(ctx, "xxmi_auto_update", &notify); err != nil {
+		t.Fatal(err)
+	}
+	spec, _ := lookupLibsProvider(fork)
+	if _, err := service.ensureProviderDLL(ctx, spec, "2.0.0"); err != nil {
+		t.Fatal(err)
+	}
 	source := filepath.Join(t.TempDir(), "d3d11.dll")
-	writeTestFile(t, source, testCustomDLLImage("custom"))
+	customDLL := testCustomDLLImage("custom")
+	writeTestFile(t, source, customDLL)
 	custom, err := service.ImportCustomDLL(ctx, source)
 	if err != nil {
 		t.Fatal(err)
@@ -997,27 +1018,46 @@ func TestCustomDLLSkipsProviderRelease(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg.Enabled, cfg.CustomDLL, cfg.XXMIVersion = true, custom.ID, VersionPin{Follow: "latest"}
+	folder := cfg.ImporterFolder
+	writeTestFile(t, filepath.Join(folder, "d3dx.ini"), []byte("[Loader]"))
+	writeTestFile(t, filepath.Join(folder, runtimeManifestName), []byte(`{"mode":"xxmi","source":"xxmi-libs@1.3.4"}`))
+	cfg.Enabled, cfg.CustomDLL, cfg.XXMIVersion = true, custom.ID, VersionPin{Follow: followShared}
 	cfg.Migoto.UnsafeMode = true
 	if err := service.SaveImporterConfig(ctx, "GIMI", cfg); err != nil {
 		t.Fatal(err)
 	}
-	if provider, err := service.providerRuntimeDLL(ctx, cfg); err != nil || provider != nil || downloads.Load() != 0 {
-		t.Fatalf("provider release prepared for custom DLL = %t, downloads = %d, err = %v",
-			provider != nil, downloads.Load(), err)
+	pending, err := service.LaunchUpdates(ctx, "GIMI")
+	if err != nil || len(pending) != 1 || pending[0].Package != spec.overlayPackage ||
+		pending[0].LatestVersion != "2.0.1" {
+		t.Fatalf("launch updates under a custom DLL = %+v, err = %v", pending, err)
 	}
-	if version, err := service.resolveLibsVersion(ctx, cfg); err != nil || version != "1.3.5" {
-		t.Fatalf("signed libraries for custom DLL = %q, err = %v", version, err)
+	if _, err := service.InstallUpdates(ctx, "GIMI", []string{spec.overlayPackage}); err != nil {
+		t.Fatal(err)
 	}
-	statuses, err := service.CheckUpdates(ctx, false)
+	deployment, err := service.deployRuntime(ctx, "GIMI", cfg, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	tracked := func(pkg string) bool {
-		return slices.ContainsFunc(statuses, func(status UpdateStatus) bool { return status.Package == pkg })
+	assertFileContent(t, filepath.Join(folder, customDLLName), string(customDLL))
+	assertFileContent(t, filepath.Join(folder, providerCompilerName), string(compiler))
+	assertFileContent(t, filepath.Join(folder, "dxcompiler.dll"), string(companion))
+	manifest, ok := readXXMIRuntimeManifest(folder)
+	if !ok || manifest.Provider != "" || manifest.Custom != custom.ID || manifest.providerVersion(spec) != "2.0.1" {
+		t.Fatalf("runtime manifest with custom DLL = %+v", manifest)
 	}
-	if tracked(providerTestPackage) || !tracked("xxmi-libs") {
-		t.Fatalf("updates under a custom DLL = %+v", statuses)
+	launch, err := service.builtinLaunchSpec(ctx, "GIMI", cfg, "", "YuanShen.exe", "", "", true, deployment.provider)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := filepath.Join(
+		providerTestCache(t, service, "2.0.1"),
+		providerLoaderName,
+	); launch.LoaderDLL.Path != want ||
+		launch.LoaderDLL.SHA256 != hashBytes(loader) {
+		t.Fatalf("loader = %+v, want %q with the provider's hash", launch.LoaderDLL, want)
+	}
+	if pending, err := service.LaunchUpdates(ctx, "GIMI"); err != nil || len(pending) != 0 {
+		t.Fatalf("launch updates after deploying the provider runtime = %+v, err = %v", pending, err)
 	}
 }
 
@@ -2032,7 +2072,7 @@ func TestProviderCompanionsAreCachedWithVerifiedDLL(t *testing.T) {
 
 	t.Run("verified download", func(t *testing.T) {
 		service, _, downloads := newProviderTestService(t, []providerTestRelease{release})
-		provider, err := service.providerRuntimeDLL(ctx, cfg)
+		provider, err := service.providerRuntimeRelease(ctx, cfg)
 		if err != nil || !bytes.Equal(provider.companionFiles()["dxcompiler.dll"], dxc) ||
 			!bytes.Equal(provider.companionFiles()["dxil.dll"], dxil) || downloads.Load() != 3 {
 			t.Fatalf("provider = %+v, downloads = %d, err = %v", provider, downloads.Load(), err)
@@ -2041,7 +2081,7 @@ func TestProviderCompanionsAreCachedWithVerifiedDLL(t *testing.T) {
 		// The game loads the library, so a rewritten one is fetched again instead of deployed.
 		cached := filepath.Join(providerTestCache(t, service, version), "dxcompiler.dll")
 		writeTestFile(t, cached, testCustomDLLImage("evil"))
-		provider, err = service.providerRuntimeDLL(ctx, cfg)
+		provider, err = service.providerRuntimeRelease(ctx, cfg)
 		if err != nil || !bytes.Equal(provider.companionFiles()["dxcompiler.dll"], dxc) {
 			t.Fatalf("repaired provider = %+v, err = %v", provider, err)
 		}
@@ -2066,7 +2106,7 @@ func TestProviderCompanionsAreCachedWithVerifiedDLL(t *testing.T) {
 			}
 		}
 
-		provider, err := service.providerRuntimeDLL(ctx, cfg)
+		provider, err := service.providerRuntimeRelease(ctx, cfg)
 		if err != nil || len(provider.companionFiles()) != 2 {
 			t.Fatalf("refreshed provider = %+v, err = %v", provider, err)
 		}
@@ -2094,7 +2134,7 @@ func TestProviderCompanionsAreCachedWithVerifiedDLL(t *testing.T) {
 		seedEntry(t, service, version, true)
 
 		// An entry cached without its libraries is not deployed as a release that ships none.
-		if provider, err := service.providerRuntimeDLL(ctx, cfg); err == nil {
+		if provider, err := service.providerRuntimeRelease(ctx, cfg); err == nil {
 			t.Fatalf("provider without its companion libraries = %+v", provider)
 		}
 		if !service.verifiedProviderDLL(ctx, spec, version) {
@@ -2109,7 +2149,7 @@ func TestProviderCompanionsAreCachedWithVerifiedDLL(t *testing.T) {
 		seedEntry(t, service, version, false)
 
 		// The d3dx.ini only adds options, so losing it does not hold back the libraries the DLL needs.
-		provider, err := service.providerRuntimeDLL(ctx, cfg)
+		provider, err := service.providerRuntimeRelease(ctx, cfg)
 		if err != nil || len(provider.companionFiles()) != 2 {
 			t.Fatalf("provider = %+v, err = %v", provider, err)
 		}
@@ -2120,7 +2160,7 @@ func TestProviderCompanionsAreCachedWithVerifiedDLL(t *testing.T) {
 		if _, err := service.ensureProviderDLL(ctx, spec, version); err != nil || downloads.Load() != before+1 {
 			t.Fatalf("retry downloaded %d files, want the d3dx.ini alone, err = %v", downloads.Load()-before, err)
 		}
-		provider, err = service.providerRuntimeDLL(ctx, cfg)
+		provider, err = service.providerRuntimeRelease(ctx, cfg)
 		if err != nil || len(provider.companionFiles()) != 2 {
 			t.Fatalf("provider after the retry = %+v, err = %v", provider, err)
 		}
@@ -2293,7 +2333,7 @@ func TestProviderCompanionsAreCachedWithVerifiedDLL(t *testing.T) {
 		removeAttestation()
 		writeTestFile(t, filepath.Join(folder, "dxil.dll"), testCustomDLLImage("evil"))
 		before = downloads.Load()
-		provider, err := service.providerRuntimeDLL(ctx, cfg)
+		provider, err := service.providerRuntimeRelease(ctx, cfg)
 		if err != nil || !bytes.Equal(provider.companionFiles()["dxil.dll"], dxil) || downloads.Load() != before+3 {
 			t.Fatalf("provider = %+v, downloaded %d files, err = %v", provider, downloads.Load()-before, err)
 		}
@@ -2309,7 +2349,11 @@ func TestProviderCompanionsAreCachedWithVerifiedDLL(t *testing.T) {
 		if err != nil || source != providerTestPackage+"@"+version || downloads.Load() != before+3 {
 			t.Fatalf("source = %q, downloaded %d files, err = %v", source, downloads.Load()-before, err)
 		}
-		if provider, err := service.providerRuntimeDLL(ctx, cfg); err != nil || len(provider.companionFiles()) != 2 {
+		if provider, err := service.providerRuntimeRelease(
+			ctx,
+			cfg,
+		); err != nil ||
+			len(provider.companionFiles()) != 2 {
 			t.Fatalf("provider after the repair = %+v, err = %v", provider, err)
 		}
 

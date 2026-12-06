@@ -268,7 +268,6 @@ func (x *XXMI) launchBuiltinGameLocked(
 			var cacheFolder string
 			verified := map[string][]byte{}
 			if provider != nil && provider.selfContained() {
-				verified[customDLLName] = provider.dll
 				verified[providerCompilerName] = provider.files[providerCompilerName]
 			} else {
 				cacheRoot, err := x.cacheRoot()
@@ -932,7 +931,7 @@ func (x *XXMI) useExtraDLLInjector(ctx context.Context, cfg ImporterConfig, spec
 		// Only a self-contained provider release is fetched for its injector. One that cannot be resolved here
 		// falls back to the signed injector.
 		if selfContained, err := x.deploysSelfContainedProvider(ctx, cfg); err == nil && selfContained {
-			provider, err := x.providerRuntimeDLL(ctx, cfg)
+			provider, err := x.providerRuntimeRelease(ctx, cfg)
 			if err != nil {
 				return err
 			}
