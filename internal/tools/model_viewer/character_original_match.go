@@ -130,8 +130,8 @@ const (
 	originalUVShare = 0.25
 	// originalPlaceShare is the share of position-only votes one part must win when UVs match nowhere.
 	originalPlaceShare = 0.6
-	// originalKeptCovered is the share of a hair part that mod meshes matched to no part may cover before they count
-	// as a replacement for it.
+	// originalKeptCovered is the minimum share of original hair that nearby mod geometry must cover to replace it
+	// without a position and UV match.
 	originalKeptCovered = 0.3
 )
 
@@ -160,9 +160,9 @@ type OriginalMatch struct {
 }
 
 // MatchCharacterOriginal finds the original parts a mod does not cover and the original material behind each mod
-// mesh. A mesh whose vertices coincide with a part in position and UV belongs to it; otherwise a clear majority of
-// nearby original vertices decides. In games that draw each mesh apart, a hair mesh no mod mesh belongs to stays
-// drawn by the game.
+// mesh. A mesh whose vertices coincide with a part in position and UV takes its material; otherwise a clear
+// majority of nearby original vertices decides. Hair drawn separately can keep its geometry even if a nearby
+// mod mesh takes its material.
 func MatchCharacterOriginal(
 	ctx context.Context,
 	original *CharacterOriginal,
@@ -171,6 +171,7 @@ func MatchCharacterOriginal(
 	match := OriginalMatch{Sources: make([]int, len(meshes))}
 	unit := modUnitsPerMetre(original.Game)
 	coverCell, headCell, sameVertex := originalCoverCell*unit, originalHeadCell*unit, float32(originalSameVertex*unit)
+	coverRadius := float32(coverCell)
 
 	// Endfield mod buffers can lay out UVs differently from Warfarin's model, so a Warfarin texture fits only the
 	// meshes whose UVs agree with it.
@@ -182,9 +183,15 @@ func MatchCharacterOriginal(
 	var vertices []vertex
 	var positions []float32
 	grid := map[[3]int32][]int32{}
+	separateDraws := originalSeparateDraws[original.Game]
+	hairParts := map[string][]int{}
 	for p, part := range original.Parts {
 		if part.Role == OriginalRoleOverlay {
 			continue
+		}
+		// Genshin's Bang mesh has its own draw, while hair materials within Body share the body's buffers.
+		if part.Role == OriginalRoleHair && (separateDraws || original.Game == "GIMI" && part.Mesh == "Bang") {
+			hairParts[part.Mesh] = append(hairParts[part.Mesh], p)
 		}
 		for v := range len(part.Positions) / 3 {
 			at := part.Positions[v*3 : v*3+3]
@@ -198,6 +205,8 @@ func MatchCharacterOriginal(
 			positions = append(positions, at...)
 		}
 	}
+	drawn := map[string]bool{}
+	positionMatches := map[int]string{}
 	for m, mesh := range meshes {
 		if err := ctx.Err(); err != nil {
 			return OriginalMatch{}, err
@@ -243,50 +252,70 @@ func MatchCharacterOriginal(
 		}
 		if best := argmax(same); same[best] > 0 && float64(same[best]) >= originalUVShare*float64(count) {
 			match.Sources[m] = best
+			drawn[original.Parts[best].Mesh] = true
 		} else if best := argmax(near); placeVotes && voted > 0 &&
 			float64(near[best]) >= originalPlaceShare*float64(voted) {
 			match.Sources[m] = best
+			part := original.Parts[best]
+			// The viewer tracks Genshin's active Bang draw through the INI and the matched source.
+			if separateDraws && part.Role == OriginalRoleHair {
+				positionMatches[m] = part.Mesh
+			} else {
+				drawn[part.Mesh] = true
+			}
 		}
 	}
 
 	modGrid, headGrid := map[[3]int32][]int32{}, map[[3]int32][]int32{}
+	unmatchedGrid := map[[3]int32][]int32{}
+	positionGrids := map[string]map[[3]int32][]int32{}
 	var modPositions []float32
-	for _, mesh := range meshes {
+	for m, mesh := range meshes {
+		var coverageGrid map[[3]int32][]int32
+		if name, ok := positionMatches[m]; ok && !drawn[name] {
+			coverageGrid = positionGrids[name]
+			if coverageGrid == nil {
+				coverageGrid = map[[3]int32][]int32{}
+				positionGrids[name] = coverageGrid
+			}
+		} else if len(hairParts) > 0 && match.Sources[m] < 0 {
+			coverageGrid = unmatchedGrid
+		}
 		for v := 0; v+2 < len(mesh.Positions); v += 3 {
 			at, index := mesh.Positions[v:v+3], int32(len(modPositions)/3)
 			cell := motionCell(at[0], at[1], at[2], coverCell)
 			modGrid[cell] = append(modGrid[cell], index)
+			if coverageGrid != nil {
+				coverageGrid[cell] = append(coverageGrid[cell], index)
+			}
 			cell = motionCell(at[0], at[1], at[2], headCell)
 			headGrid[cell] = append(headGrid[cell], index)
 			modPositions = append(modPositions, at...)
 		}
 	}
 
-	// A hair mesh counts as left to the game unless a mod mesh is matched to it or mod meshes matched to no part
-	// cover it.
-	drawn, hair := map[string]bool{}, map[string]bool{}
-	// Genshin's Bang mesh has its own draw, while hair materials within Body share the body's buffers.
-	for _, part := range original.Parts {
-		if part.Role == OriginalRoleHair &&
-			(originalSeparateDraws[original.Game] || original.Game == "GIMI" && part.Mesh == "Bang") {
-			hair[part.Mesh] = true
-		}
-	}
-	unmatchedGrid := map[[3]int32][]int32{}
-	var unmatched []float32
-	if len(hair) > 0 {
-		for m, source := range match.Sources {
-			if source >= 0 {
-				drawn[original.Parts[source].Mesh] = true
+	if separateDraws {
+		for name, parts := range hairParts {
+			positionGrid := positionGrids[name]
+			if drawn[name] || len(positionGrid) == 0 && len(unmatchedGrid) == 0 {
 				continue
 			}
-			mesh := meshes[m].Positions
-			for v := 0; v+2 < len(mesh); v += 3 {
-				at := mesh[v : v+3]
-				cell := motionCell(at[0], at[1], at[2], coverCell)
-				unmatchedGrid[cell] = append(unmatchedGrid[cell], int32(len(unmatched)/3))
-				unmatched = append(unmatched, at...)
+			if err := ctx.Err(); err != nil {
+				return OriginalMatch{}, err
 			}
+			covered, count := 0, 0
+			for _, p := range parts {
+				positions := original.Parts[p].Positions
+				for v := range len(positions) / 3 {
+					at := positions[v*3 : v*3+3]
+					if within(positionGrid, modPositions, at, coverRadius) ||
+						within(unmatchedGrid, modPositions, at, coverRadius) {
+						covered++
+					}
+					count++
+				}
+			}
+			drawn[name] = count > 0 && float64(covered) >= originalKeptCovered*float64(count)
 		}
 	}
 
@@ -324,12 +353,12 @@ func MatchCharacterOriginal(
 			}
 			continue
 		}
-		if hair[part.Mesh] && !drawn[part.Mesh] &&
-			coveredShare(unmatchedGrid, unmatched, part.Positions, float32(coverCell)) < originalKeptCovered {
+		if len(hairParts[part.Mesh]) != 0 && !drawn[part.Mesh] &&
+			(separateDraws || coveredShare(unmatchedGrid, modPositions, part.Positions, coverRadius) < originalKeptCovered) {
 			match.KeptParts = append(match.KeptParts, p)
 			continue
 		}
-		if coveredShare(modGrid, modPositions, part.Positions, float32(coverCell)) < originalPartAbsent {
+		if coveredShare(modGrid, modPositions, part.Positions, coverRadius) < originalPartAbsent {
 			match.AbsentParts = append(match.AbsentParts, p)
 		}
 	}

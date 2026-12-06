@@ -154,10 +154,12 @@ func TestMatchCharacterOriginalKeptHair(t *testing.T) {
 	body.Mesh = "Body"
 	hair := originalTestPart(OriginalRoleHair, 1, 0.4)
 	hair.Mesh = "Hair"
+	secondHair := originalTestPart(OriginalRoleHair, 2, 0.5)
+	secondHair.Mesh = hair.Mesh
 	near := func(part CharacterOriginalPart, uv float32) OriginalMatchMesh {
 		var mesh OriginalMatchMesh
 		for v := range len(part.Positions) / 3 {
-			mesh.Positions = append(mesh.Positions, part.Positions[v*3], part.Positions[v*3+1], 0.01)
+			mesh.Positions = append(mesh.Positions, part.Positions[v*3], part.Positions[v*3+1], 0.012)
 			mesh.UVs = append(mesh.UVs, uv, part.UVs[v*2+1])
 		}
 		return mesh
@@ -171,13 +173,25 @@ func TestMatchCharacterOriginalKeptHair(t *testing.T) {
 	// The hood lies within the cover distance of the hair but belongs to the body mesh, as in a mod that replaces
 	// only the body draw.
 	hooded := join(OriginalMatchMesh{Positions: body.Positions, UVs: body.UVs}, near(hair, 0.9))
+	// Seven vertices cover 35% of one primitive and 17.5% of the two-primitive mesh.
+	partial := func(mesh OriginalMatchMesh) OriginalMatchMesh {
+		const vertices = 7
+		return OriginalMatchMesh{Positions: mesh.Positions[:vertices*3], UVs: mesh.UVs[:vertices*2]}
+	}
+	accessory := partial(near(hair, 0.9))
+	secondDraw := partial(near(secondHair, 0.9))
+	bodyDraw := near(body, 0.9)
+	partialBody := partial(bodyDraw)
 
 	tests := []struct {
-		name   string
-		game   string
-		bangs  bool
-		meshes []OriginalMatchMesh
-		want   []int
+		name         string
+		game         string
+		bangs        bool
+		twoHairParts bool
+		sharedMesh   bool
+		meshes       []OriginalMatchMesh
+		want         []int
+		wantSources  []int
 	}{
 		{name: "body only", game: "SRMI", meshes: []OriginalMatchMesh{hooded}, want: []int{1}},
 		{
@@ -190,6 +204,43 @@ func TestMatchCharacterOriginalKeptHair(t *testing.T) {
 			game:   "SRMI",
 			meshes: []OriginalMatchMesh{hooded, join(near(hair, 0.9), near(body, 0.9))},
 		},
+		{
+			name:         "accessory near one of two hair parts",
+			game:         "ZZMI",
+			twoHairParts: true,
+			meshes:       []OriginalMatchMesh{hooded, accessory},
+			want:         []int{1, 2},
+			wantSources:  []int{0, 1},
+		},
+		{
+			name:         "draws with different UVs together replace the hair",
+			game:         "ZZMI",
+			twoHairParts: true,
+			meshes:       []OriginalMatchMesh{hooded, accessory, secondDraw},
+			wantSources:  []int{0, 1, 2},
+		},
+		{
+			name:         "position match and unmatched draw together replace the hair",
+			game:         "ZZMI",
+			twoHairParts: true,
+			meshes:       []OriginalMatchMesh{hooded, accessory, join(secondDraw, partialBody)},
+			wantSources:  []int{0, 1, -1},
+		},
+		{
+			name:         "overlapping draws keep both hair parts",
+			game:         "SRMI",
+			twoHairParts: true,
+			meshes:       []OriginalMatchMesh{hooded, accessory, join(accessory, partialBody)},
+			want:         []int{1, 2},
+			wantSources:  []int{0, 1, -1},
+		},
+		{
+			name:        "non-hair position match replaces a shared draw",
+			game:        "ZZMI",
+			sharedMesh:  true,
+			meshes:      []OriginalMatchMesh{bodyDraw},
+			wantSources: []int{0},
+		},
 		{name: "one draw for the whole body", game: "GIMI", meshes: []OriginalMatchMesh{hooded}},
 		{
 			name:   "GIMI keeps separate bangs",
@@ -199,25 +250,36 @@ func TestMatchCharacterOriginalKeptHair(t *testing.T) {
 			want:   []int{1},
 		},
 		{
-			name:   "GIMI bangs replaced",
-			game:   "GIMI",
-			bangs:  true,
-			meshes: []OriginalMatchMesh{hooded, {Positions: hair.Positions, UVs: hair.UVs}},
+			name:        "GIMI bangs replaced by a position match",
+			game:        "GIMI",
+			bangs:       true,
+			meshes:      []OriginalMatchMesh{hooded, accessory},
+			wantSources: []int{0, 1},
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			bodyPart := body
 			hairPart := hair
 			if tt.bangs {
 				hairPart.Mesh = "Bang"
 			}
-			original := &CharacterOriginal{Game: tt.game, Parts: []CharacterOriginalPart{body, hairPart}}
+			if tt.sharedMesh {
+				bodyPart.Mesh = hairPart.Mesh
+			}
+			original := &CharacterOriginal{Game: tt.game, Parts: []CharacterOriginalPart{bodyPart, hairPart}}
+			if tt.twoHairParts {
+				original.Parts = append(original.Parts, secondHair)
+			}
 			match, err := MatchCharacterOriginal(t.Context(), original, tt.meshes)
 			if err != nil {
 				t.Fatal(err)
 			}
 			if !slices.Equal(match.KeptParts, tt.want) {
 				t.Errorf("KeptParts = %v, want %v (Sources %v)", match.KeptParts, tt.want, match.Sources)
+			}
+			if tt.wantSources != nil && !slices.Equal(match.Sources, tt.wantSources) {
+				t.Errorf("Sources = %v, want %v", match.Sources, tt.wantSources)
 			}
 		})
 	}
