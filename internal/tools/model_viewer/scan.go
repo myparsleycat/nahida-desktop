@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io/fs"
 	"maps"
-	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -1187,8 +1186,8 @@ func attachModelViewerDirectPositionOverrides(
 			if err != nil {
 				continue
 			}
-			info, err := os.Stat(sourcePath)
-			if err != nil || !info.Mode().IsRegular() {
+			data, err := cache.read(sourcePath)
+			if err != nil {
 				continue
 			}
 			stride := resource.Stride
@@ -1210,7 +1209,7 @@ func attachModelViewerDirectPositionOverrides(
 					conditions:  cloneModelViewerDNF(assignment.conditions),
 					sourcePath:  sourcePath,
 					stride:      stride,
-					sourceBytes: info.Size(),
+					sourceBytes: int64(len(data)),
 				},
 			)
 		}
