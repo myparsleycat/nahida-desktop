@@ -474,7 +474,7 @@ func (v *ModelViewer) applyTogglesToGame() {
 // refreshGameLinked rechecks whether a running game takes the mod's toggle changes. Call it on the UI thread; the
 // check resolves paths on disk, so it runs in the background and only the latest one sets gameLinked.
 func (v *ModelViewer) refreshGameLinked() {
-	if v.tools == nil || v.shell == nil {
+	if v.wallpaper != nil || v.tools == nil || v.shell == nil {
 		return
 	}
 	v.gameLinkCheck++

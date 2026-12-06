@@ -6,9 +6,11 @@ import (
 	"sync"
 
 	"github.com/myparsleycat/fairy"
+	"github.com/myparsleycat/fairy/dialog"
 	"github.com/myparsleycat/fairy/tray"
 
 	"nahida.live/desktop/internal/infra"
+	"nahida.live/desktop/internal/ui"
 )
 
 const updateCheckNotificationID = "updater-check"
@@ -250,10 +252,17 @@ func newTray(rt *runtime, icon []byte) (*tray.Tray, error) {
 					}
 					items = append(items, pause)
 				}
-				items = append(items,
-					fairy.MenuItem{Label: "Remove Wallpaper", OnClick: w.Clear},
-					fairy.MenuItem{Separator: true},
-				)
+				items = append(items, fairy.MenuItem{
+					Label: "Remove Wallpaper", Disabled: w.Busy(), OnClick: func() {
+						w.Clear(func(err error) {
+							if err != nil {
+								title := ui.T("page.tools.model_viewer.toast.wallpaper_remove_error")
+								go dialog.Message(nil, title, err.Error(), dialog.MessageError, dialog.ButtonsOK)
+							}
+						})
+					},
+				})
+				items = append(items, fairy.MenuItem{Separator: true})
 			}
 			return append(items,
 				fairy.MenuItem{Label: "Setting", OnClick: func() {

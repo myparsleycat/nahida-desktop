@@ -1,8 +1,10 @@
 package modelviewer
 
 import (
+	"bytes"
 	"context"
 	"encoding/binary"
+	"errors"
 	"math"
 	"os"
 	"path/filepath"
@@ -79,6 +81,33 @@ func TestModelViewerComputeSourcesCompactUnionAndDecodePacked(t *testing.T) {
 	}
 	if meshes[0].SourceIndices[0] != 3 {
 		t.Fatal("render mesh source indices were mutated")
+	}
+
+	file, err := os.Create(filepath.Join(t.TempDir(), "wallpaper.scene"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	writer, err := newWallpaperSceneWriter(file, []byte("{}"), transport)
+	if err != nil {
+		t.Fatal(errors.Join(err, file.Close()))
+	}
+	if err := errors.Join(writer.write(t.Context(), service.ReadResource), file.Close()); err != nil {
+		t.Fatal(err)
+	}
+	service.protocol.CleanupMemorySession(session)
+	scene, _, err := OpenWallpaperScene(t.Context(), file.Name())
+	if err != nil {
+		t.Fatal(err)
+	}
+	restarted := New()
+	restored, err := restarted.LoadWallpaperScene(t.Context(), scene)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = restarted.CleanupModelViewer(t.Context(), restored.MemorySessionID) })
+	indices, err := restarted.ReadResource(t.Context(), restored.ComputeDeformers[0].MeshSourceIndices["a"])
+	if err != nil || !bytes.Equal(indices, a) {
+		t.Fatalf("restored mesh mapping=%v, want %v: %v", indices, a, err)
 	}
 }
 

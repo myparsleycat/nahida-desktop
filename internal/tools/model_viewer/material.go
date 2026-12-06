@@ -883,10 +883,12 @@ func decodeModelViewerDDSMip(
 }
 
 func imageToNRGBA(src image.Image) *image.NRGBA {
-	if nrgba, ok := src.(*image.NRGBA); ok {
+	bounds := src.Bounds()
+	stride := bounds.Dx() * 4
+	if nrgba, ok := src.(*image.NRGBA); ok && bounds.Min == (image.Point{}) &&
+		nrgba.Stride == stride && len(nrgba.Pix) == stride*bounds.Dy() {
 		return nrgba
 	}
-	bounds := src.Bounds()
 	dst := image.NewNRGBA(image.Rect(0, 0, bounds.Dx(), bounds.Dy()))
 	draw.Draw(dst, dst.Bounds(), src, bounds.Min, draw.Src)
 	return dst

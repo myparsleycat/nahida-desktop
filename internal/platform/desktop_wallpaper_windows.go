@@ -87,8 +87,8 @@ type DesktopWallpaper struct {
 	raised bool
 }
 
-// AttachDesktopWallpaper moves the top-level window hwnd behind the desktop icons over bounds, given in
-// virtual-screen device pixels, and shows it without activating it.
+// AttachDesktopWallpaper places a hidden top-level window behind the desktop icons.
+// The bounds are in virtual-screen device pixels.
 func AttachDesktopWallpaper(hwnd uintptr, bounds image.Rectangle) (*DesktopWallpaper, error) {
 	d := &DesktopWallpaper{hwnd: win.HWND(hwnd)}
 	if err := d.findLayer(); err != nil {
@@ -100,9 +100,10 @@ func AttachDesktopWallpaper(hwnd uintptr, bounds image.Rectangle) (*DesktopWallp
 	if err := d.Place(bounds); err != nil {
 		return nil, err
 	}
-	d.hwnd.ShowWindow(co.SW_SHOWNA)
 	return d, nil
 }
+
+func (d *DesktopWallpaper) Show() { d.hwnd.ShowWindow(co.SW_SHOWNA) }
 
 // Raised reports whether the desktop uses the layered shell view of Windows 11 24H2 and later.
 func (d *DesktopWallpaper) Raised() bool { return d.raised }

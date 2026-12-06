@@ -10,6 +10,7 @@ import (
 	"github.com/myparsleycat/fairy/icons/lucide"
 	"github.com/myparsleycat/fairy/kit"
 
+	"nahida.live/desktop/internal/mod"
 	"nahida.live/desktop/internal/platform"
 	modelviewer "nahida.live/desktop/internal/tools/model_viewer"
 )
@@ -17,19 +18,21 @@ import (
 // wallpaperPausedTick is how often a paused wallpaper's mod animation checks whether it may play again.
 const wallpaperPausedTick = 250 * time.Millisecond
 
-// ViewerWallpaper is a model viewer shown as the desktop wallpaper: the mod and the view the user set, stored as
-// JSON in the modelViewer.wallpaper setting.
+// ViewerWallpaper describes the view to replay. Path identifies the source mod during save.
 type ViewerWallpaper struct {
-	Path string `json:"path"`
+	Path  string                      `json:"path,omitempty"`
+	Scene *modelviewer.WallpaperScene `json:"-"`
 	// Monitor is the device name of the display, such as \\.\DISPLAY1; empty is the primary display.
-	Monitor     string          `json:"monitor,omitempty"`
-	Camera      wallpaperCamera `json:"camera"`
-	Orientation [3]float64      `json:"orientation"`
-	Form        string          `json:"form,omitempty"`
-	State       map[string]any  `json:"state,omitempty"`
-	NormalMaps  bool            `json:"normalMaps"`
-	DoubleSided bool            `json:"doubleSided"`
-	MotionOff   bool            `json:"motionOff,omitempty"`
+	Monitor     string                   `json:"monitor,omitempty"`
+	Camera      wallpaperCamera          `json:"camera"`
+	Orientation [3]float64               `json:"orientation"`
+	Form        string                   `json:"form,omitempty"`
+	State       map[string]any           `json:"state,omitempty"`
+	NormalMaps  bool                     `json:"normalMaps"`
+	DoubleSided bool                     `json:"doubleSided"`
+	MotionOff   bool                     `json:"motionOff,omitempty"`
+	Character   *mod.CharacterAssignment `json:"character,omitempty"`
+	Textures    map[string]string        `json:"textures,omitempty"`
 	// Animation is the playback of the mod's clips, and Motion that of the character's game motions.
 	Animation *wallpaperTrack `json:"animation,omitempty"`
 	Motion    *wallpaperTrack `json:"motion,omitempty"`
@@ -62,9 +65,11 @@ type wallpaperCamera struct {
 // WallpaperHost shows a model viewer behind the desktop icons. The app implements it; call its methods on the UI
 // thread.
 type WallpaperHost interface {
-	Set(ViewerWallpaper) error
-	Clear()
+	Set(ViewerWallpaper, func(error))
+	Clear(func(error))
 	Active() bool
+	Busy() bool
+	Saving() bool
 }
 
 func (v *ModelViewer) wallpaperSnapshot(monitor string) ViewerWallpaper {
@@ -82,6 +87,21 @@ func (v *ModelViewer) wallpaperSnapshot(monitor string) ViewerWallpaper {
 	}
 	if v.scene != nil {
 		w.State = toggleState(v.state, &v.scene.transport)
+		for _, group := range v.scene.textureChoices {
+			if group.chosen != "" {
+				if w.Textures == nil {
+					w.Textures = make(map[string]string)
+				}
+				w.Textures[group.component] = group.chosen
+			}
+		}
+	}
+	if c := v.character; c != nil {
+		id := c.ID
+		if c.auto != nil {
+			id = c.auto.ID
+		}
+		w.Character = &mod.CharacterAssignment{Game: c.game, ID: id}
 	}
 	return w
 }
@@ -141,13 +161,9 @@ func (v *ModelViewer) restoreWallpaperTrack(track viewerTrack, t *wallpaperTrack
 
 // NewWallpaperViewer makes a viewer that draws the mod of w with its view, for a window behind the desktop icons.
 // Call it on the UI thread.
-func (s *Shell) NewWallpaperViewer(w ViewerWallpaper) *ModelViewer {
-	v := s.newModelViewer(w.Path, nil)
-	v.wallpaper = &w
-	// Nothing draws these toasts: the viewer's errors are logged, and they would otherwise show in the main window.
-	v.toasts = &v.windowToasts
-	v.normalMaps, v.doubleSided = w.NormalMaps, w.DoubleSided
-	v.motionDismissed = w.MotionOff
+func (s *Shell) NewWallpaperViewer(w ViewerWallpaper, loaded func(error)) *ModelViewer {
+	v := s.newModelViewer(w.Path, nil, &w)
+	v.wallpaperLoaded = loaded
 	return v
 }
 
@@ -200,10 +216,14 @@ func (v *ModelViewer) wallpaperMenuItems() []kit.MenuItem {
 			OnClick: func() { v.setWallpaper(host, device) },
 		})
 	}
+	label := T("page.tools.model_viewer.menu.set_wallpaper")
+	if host.Saving() {
+		label = T("page.tools.model_viewer.menu.wallpaper_saving")
+	}
 	items := []kit.MenuItem{
 		{
-			Label: T("page.tools.model_viewer.menu.set_wallpaper"), Icon: lucide.Wallpaper,
-			Disabled: v.scene == nil || len(choices) == 0, Submenu: choices,
+			Label: label, Icon: lucide.Wallpaper,
+			Disabled: v.scene == nil || len(choices) == 0 || host.Busy(), Submenu: choices,
 		},
 		{
 			Label: T("page.tools.model_viewer.menu.wallpaper_maker"), Icon: lucide.Clapperboard,
@@ -213,14 +233,31 @@ func (v *ModelViewer) wallpaperMenuItems() []kit.MenuItem {
 	}
 	if host.Active() {
 		items = append(items, kit.MenuItem{
-			Label: T("page.tools.model_viewer.menu.remove_wallpaper"), Icon: lucide.MonitorOff, OnClick: host.Clear,
+			Label: T("page.tools.model_viewer.menu.remove_wallpaper"), Icon: lucide.MonitorOff, Disabled: host.Busy(),
+			OnClick: func() {
+				host.Clear(func(err error) {
+					if err != nil && !v.closed {
+						v.toasts.Show(
+							kit.ToastError,
+							T("page.tools.model_viewer.toast.wallpaper_remove_error"),
+							err.Error(),
+						)
+					}
+				})
+			},
 		})
 	}
 	return items
 }
 
 func (v *ModelViewer) setWallpaper(host WallpaperHost, monitor string) {
-	if err := host.Set(v.wallpaperSnapshot(monitor)); err != nil {
-		v.toasts.Show(kit.ToastError, T("page.tools.model_viewer.toast.wallpaper_error"), err.Error())
-	}
+	v.saveWallpaper(host, v.wallpaperSnapshot(monitor))
+}
+
+func (v *ModelViewer) saveWallpaper(host WallpaperHost, spec ViewerWallpaper) {
+	host.Set(spec, func(err error) {
+		if err != nil && !v.closed {
+			v.toasts.Show(kit.ToastError, T("page.tools.model_viewer.toast.wallpaper_error"), err.Error())
+		}
+	})
 }

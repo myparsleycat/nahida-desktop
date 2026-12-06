@@ -77,7 +77,7 @@ func Run(icon []byte) (runErr error) {
 	if err != nil {
 		_ = infra.ReportError(rt.log, err, "App", infra.Diagnostic{Operation: "register-fonts"})
 	}
-	rt.wallpaper = newWallpaperHost(font, rt.log)
+	rt.wallpaper = newWallpaperHost(font, rt)
 	shell := ui.NewShell(ui.Deps{
 		Events:       events,
 		Settings:     rt.setting,
@@ -163,7 +163,7 @@ func Run(icon []byte) (runErr error) {
 			startElevatedHelper()
 		}
 		rt.startup.start(rt.runStartupWork)
-		go rt.restoreWallpaper(rt.wallpaper)
+		rt.wallpaper.start(nil, nil)
 		launches.Start(fairy.Launch{Args: os.Args, Dir: in.Cwd}, newLaunchHandler(
 			rt.modelViewers.Open,
 			rt.window.open,

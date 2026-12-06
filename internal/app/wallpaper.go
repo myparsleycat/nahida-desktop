@@ -2,17 +2,18 @@ package app
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"image"
-	"os"
+	"path/filepath"
 	"time"
 
 	"github.com/myparsleycat/fairy"
 
+	"nahida.live/desktop/internal/appdata"
 	"nahida.live/desktop/internal/infra"
 	"nahida.live/desktop/internal/platform"
 	"nahida.live/desktop/internal/setting"
+	modelviewer "nahida.live/desktop/internal/tools/model_viewer"
 	"nahida.live/desktop/internal/ui"
 )
 
@@ -30,11 +31,12 @@ type wallpaperHost struct {
 	shell *ui.Shell
 	font  string
 	log   *infra.Log
+	rt    *runtime
 
 	spec    *ui.ViewerWallpaper
-	viewer  *ui.ModelViewer
-	window  *fairy.Window
-	desktop *platform.DesktopWallpaper
+	saved   bool
+	request *wallpaperRequest
+	wallpaperWindow
 	// held is the user's pause, which outlasts reattaching; covered is set while windows cover the monitor.
 	held    bool
 	covered bool
@@ -44,47 +46,203 @@ type wallpaperHost struct {
 	failures   infra.DiagnosticThrottle
 }
 
+type wallpaperWindow struct {
+	viewer  *ui.ModelViewer
+	window  *fairy.Window
+	desktop *platform.DesktopWallpaper
+}
+
+type wallpaperRequest struct {
+	cancel         context.CancelFunc
+	saving         bool
+	resumeReattach func()
+	wallpaperWindow
+}
+
 var _ ui.WallpaperHost = (*wallpaperHost)(nil)
 
-func newWallpaperHost(font string, log *infra.Log) *wallpaperHost {
-	return &wallpaperHost{font: font, log: log}
+func newWallpaperHost(font string, rt *runtime) *wallpaperHost {
+	return &wallpaperHost{font: font, log: rt.log, rt: rt}
 }
 
-// Set shows spec as the wallpaper, playing, and stores it, so the next start shows it again. When it cannot be
-// shown, the wallpaper set before comes back. The first wallpaper turns on running in the background, so it stays
-// after the main window closes.
-func (h *wallpaperHost) Set(spec ui.ViewerWallpaper) error {
-	data, err := json.Marshal(spec)
-	if err != nil {
-		return fmt.Errorf("encode wallpaper: %w", err)
+func (h *wallpaperHost) Set(spec ui.ViewerWallpaper, done func(error)) {
+	if !h.Busy() {
+		h.start(&spec, done)
 	}
+}
 
-	prev, held := h.spec, h.held
-	h.held = false
-	if err := h.show(spec); err != nil {
-		h.spec, h.held = prev, held
-		if prev != nil {
-			h.showOrRetry(0)
+func (h *wallpaperHost) Clear(done func(error)) {
+	if h.Busy() || !h.Active() {
+		return
+	}
+	ctx, request := h.begin(false)
+	var scene *modelviewer.WallpaperScene
+	if h.spec != nil {
+		scene = h.spec.Scene
+	}
+	go func() {
+		err := h.clearWallpaper(ctx, scene)
+		err = infra.ReportError(h.log, err, "Wallpaper", infra.Diagnostic{Operation: "clear"})
+		fairy.Go(func() {
+			if h.request != request {
+				return
+			}
+			if err == nil {
+				h.closeWindow()
+				h.spec, h.saved, h.held = nil, false, false
+			}
+			h.finish(request, err != nil && ctx.Err() == nil)
+			if done != nil {
+				done(err)
+			}
+		})
+	}()
+}
+
+func (h *wallpaperHost) begin(saving bool) (context.Context, *wallpaperRequest) {
+	ctx, cancel := context.WithCancel(h.rt.startup.ctx)
+	request := &wallpaperRequest{cancel: cancel, saving: saving}
+	h.request = request
+	return ctx, request
+}
+
+func (h *wallpaperHost) finish(request *wallpaperRequest, resume bool) {
+	request.cancel()
+	request.close(false)
+	h.request = nil
+	if resume && request.resumeReattach != nil {
+		request.resumeReattach()
+	}
+}
+
+func (h *wallpaperHost) start(spec *ui.ViewerWallpaper, done func(error)) {
+	restore := spec == nil
+	ctx, request := h.begin(!restore)
+	var previous *modelviewer.WallpaperScene
+	if h.spec != nil {
+		previous = h.spec.Scene
+	}
+	go func() {
+		stage := "prepare"
+		var source string
+		var saved bool
+		var prepared *preparedWallpaper
+		var monitor platform.Monitor
+		var filename string
+		var err error
+		if restore {
+			filename, err = h.rt.appData.Resolve(filepath.Join(appdata.WallpaperDir, wallpaperFilename))
+			if err == nil {
+				source = filename
+				_ = infra.ReportError(h.log, h.cleanupStaleWallpaper(ctx, filepath.Dir(filename)), "Wallpaper",
+					infra.Diagnostic{Operation: "restore", Stage: "cleanup"})
+				prepared, saved, err = readWallpaper(ctx, filename)
+			}
+		} else {
+			source = spec.Path
+			if err = h.rt.startup.wait(ctx); err == nil {
+				var directory string
+				directory, err = h.rt.appData.EnsureDir(appdata.WallpaperDir)
+				if err == nil {
+					filename = filepath.Join(directory, wallpaperFilename)
+					prepared, err = h.prepareWallpaper(ctx, directory, *spec)
+				}
+			}
 		}
-		return err
-	}
 
-	if prev == nil {
-		h.shell.SaveSetting(setting.KeyGeneralRunInBackground, true)
-	}
-	h.shell.SaveSetting(setting.KeyModelViewerWallpaper, string(data))
-	return nil
+		if err == nil && prepared != nil {
+			monitor, stage, err = h.loadCandidate(ctx, request, prepared.spec)
+			if err == nil && !restore {
+				stage = "commit"
+				err = prepared.spec.Scene.Promote(ctx, filename, previous)
+			}
+		}
+		operation := "set"
+		if restore {
+			operation = "restore"
+		}
+		diagnostic := infra.Diagnostic{Operation: operation, Stage: stage, Fields: map[string]any{"path": source}}
+		err = infra.ReportError(h.log, err, "Wallpaper", diagnostic)
+		fairy.Do(func() {
+			if h.request != request {
+				return
+			}
+			if err == nil && prepared != nil {
+				first := !h.saved
+				h.adoptWallpaper(request, prepared, monitor)
+				if !restore && first {
+					h.shell.SaveSetting(setting.KeyGeneralRunInBackground, true)
+				}
+			} else if restore && stage == "attach" {
+				h.spec = &prepared.spec
+				h.retry(h.generation, 1)
+			}
+			h.finish(request, err != nil && ctx.Err() == nil)
+			if restore {
+				h.saved = h.saved || saved
+			}
+			if done != nil {
+				done(err)
+			}
+		})
+		if !restore && prepared != nil {
+			h.removeWallpaperStaging(prepared.staging)
+		}
+	}()
 }
 
-// Clear removes the wallpaper and forgets it.
-func (h *wallpaperHost) Clear() {
-	h.Close()
-	h.spec, h.held = nil, false
-	h.shell.SaveSetting(setting.KeyModelViewerWallpaper, "")
+type wallpaperLoadResult struct {
+	monitor platform.Monitor
+	stage   string
+	err     error
 }
 
-// Active reports whether a wallpaper is set.
-func (h *wallpaperHost) Active() bool { return h.spec != nil }
+func (h *wallpaperHost) loadCandidate(
+	ctx context.Context, request *wallpaperRequest, spec ui.ViewerWallpaper,
+) (platform.Monitor, string, error) {
+	result := make(chan wallpaperLoadResult, 1)
+	started := false
+	fairy.Do(func() {
+		if h.request != request || ctx.Err() != nil {
+			return
+		}
+		started = true
+		request.viewer = h.shell.NewWallpaperViewer(spec, func(err error) {
+			if err != nil {
+				result <- wallpaperLoadResult{stage: "load-scene", err: err}
+				return
+			}
+			monitor, err := h.open(&request.wallpaperWindow, spec)
+			result <- wallpaperLoadResult{monitor: monitor, stage: "attach", err: err}
+		})
+	})
+	if !started {
+		return platform.Monitor{}, "load-scene", context.Canceled
+	}
+	select {
+	case <-ctx.Done():
+		return platform.Monitor{}, "load-scene", ctx.Err()
+	case loaded := <-result:
+		return loaded.monitor, loaded.stage, loaded.err
+	}
+}
+
+func (h *wallpaperHost) adoptWallpaper(
+	request *wallpaperRequest,
+	prepared *preparedWallpaper,
+	monitor platform.Monitor,
+) {
+	h.closeWindow()
+	h.spec, h.saved, h.held = &prepared.spec, true, false
+	h.wallpaperWindow, request.wallpaperWindow = request.wallpaperWindow, wallpaperWindow{}
+	h.shown(monitor)
+}
+
+func (h *wallpaperHost) Active() bool { return h.saved }
+
+func (h *wallpaperHost) Busy() bool { return h.request != nil }
+
+func (h *wallpaperHost) Saving() bool { return h.request != nil && h.request.saving }
 
 // Shown reports whether the wallpaper's window exists, which it does not while it waits to be shown again.
 func (h *wallpaperHost) Shown() bool { return h.window != nil }
@@ -104,82 +262,38 @@ func (h *wallpaperHost) applyPause() {
 	}
 }
 
-// restore shows the wallpaper stored as data, unless one was set since startup.
-func (h *wallpaperHost) restore(data string) {
-	if data == "" || h.spec != nil {
-		return
-	}
-	var spec ui.ViewerWallpaper
-	if err := json.Unmarshal([]byte(data), &spec); err != nil {
-		h.log.Warn(fmt.Sprintf("Stored desktop wallpaper is unreadable and was removed: %v", err), "Wallpaper.restore")
-		h.shell.SaveSetting(setting.KeyModelViewerWallpaper, "")
-		return
-	}
-	h.spec = &spec
-	h.showOrRetry(0)
-}
-
-// showOrRetry shows h.spec, or tries again after a delay while its mod folder is unreachable, as on a drive that
-// mounts after sign-in, or Explorer is not ready to take it. The folder is checked off the UI thread, as a check
-// of an offline network share blocks until the share times out.
 func (h *wallpaperHost) showOrRetry(attempt int) {
-	generation, path := h.generation, h.spec.Path
-	go func() {
-		_, statErr := os.Stat(path)
-		fairy.GoQuiet(func() {
-			if generation != h.generation || h.spec == nil {
-				return
-			}
-			if statErr != nil {
-				// A window Explorer detached would otherwise stay until the folder comes back.
-				h.Close()
-				if attempt == 0 {
-					h.log.Warn(fmt.Sprintf("Desktop wallpaper mod folder is not reachable yet: %v", statErr),
-						"Wallpaper.show")
-				}
-				h.retry(h.generation, attempt+1)
-				return
-			}
-			if err := h.show(*h.spec); err != nil {
-				h.retry(h.generation, attempt+1)
-			}
+	h.closeWindow()
+	h.viewer = h.shell.NewWallpaperViewer(*h.spec, nil)
+	h.applyPause()
+	monitor, err := h.open(&h.wallpaperWindow, *h.spec)
+	if err != nil {
+		h.closeWindow()
+		h.failures.Report(h.log, err, "Wallpaper", infra.Diagnostic{
+			Operation: "reattach", Fields: map[string]any{"scene": wallpaperFilename, "monitor": h.spec.Monitor},
 		})
-	}()
+		h.retry(h.generation, attempt+1)
+		return
+	}
+	h.shown(monitor)
 }
 
-// show replaces the wallpaper with a new window that draws spec. A failure is logged before it is returned.
-func (h *wallpaperHost) show(spec ui.ViewerWallpaper) error {
-	h.Close()
-	h.spec = &spec
-	generation := h.generation
-
-	stage := "monitor"
-	monitor, err := wallpaperMonitor(spec.Monitor)
-	if err == nil {
-		stage = "window"
-		err = h.open(spec, monitor.Bounds)
-	}
-	if err != nil {
-		h.Close()
-		h.spec = &spec
-		return h.failures.ReportError(h.log, err, "Wallpaper", infra.Diagnostic{
-			Operation: "show", Stage: stage, Fields: map[string]any{"modPath": spec.Path, "monitor": spec.Monitor},
-		})
-	}
+func (h *wallpaperHost) shown(monitor platform.Monitor) {
+	h.desktop.Show()
 	h.failures.Report(h.log, nil, "Wallpaper", infra.Diagnostic{})
 	h.log.Info(fmt.Sprintf("Desktop wallpaper shown on %s %v (raised desktop %t): %s", monitor.Device, monitor.Bounds,
-		h.desktop.Raised(), spec.Path), "Wallpaper.show")
-	h.watch(generation, spec.Monitor, monitor.Bounds)
-	return nil
+		h.desktop.Raised(), wallpaperFilename), "Wallpaper.show")
+	h.watch(h.generation, h.spec.Monitor, monitor.Bounds)
 }
 
-func (h *wallpaperHost) open(spec ui.ViewerWallpaper, bounds image.Rectangle) error {
-	viewer := h.shell.NewWallpaperViewer(spec)
-	h.viewer = viewer
-	h.applyPause()
-	dark, background, text := viewer.Colors()
+func (h *wallpaperHost) open(playback *wallpaperWindow, spec ui.ViewerWallpaper) (platform.Monitor, error) {
+	monitor, err := wallpaperMonitor(spec.Monitor)
+	if err != nil {
+		return monitor, err
+	}
+	dark, background, text := playback.viewer.Colors()
 	window, err := fairy.NewWindow(fairy.Options{
-		Title:       viewer.Title(),
+		Title:       playback.viewer.Title(),
 		Width:       640,
 		Height:      360,
 		Dark:        dark,
@@ -188,40 +302,51 @@ func (h *wallpaperHost) open(spec ui.ViewerWallpaper, bounds image.Rectangle) er
 		Font:        h.font,
 		StartHidden: true,
 		Transparent: true,
-		View:        viewer.WallpaperView,
+		View:        playback.viewer.WallpaperView,
 	})
 	if err != nil {
-		return fmt.Errorf("create window: %w", err)
+		return monitor, fmt.Errorf("create window: %w", err)
 	}
-	h.window = window
-	desktop, err := platform.AttachDesktopWallpaper(window.HWND(), bounds)
+	playback.window = window
+	desktop, err := platform.AttachDesktopWallpaper(window.HWND(), monitor.Bounds)
 	if err != nil {
-		return fmt.Errorf("attach to desktop: %w", err)
+		return monitor, fmt.Errorf("attach to desktop: %w", err)
 	}
-	h.desktop = desktop
-	return nil
+	playback.desktop = desktop
+	return monitor, nil
 }
 
 // Close takes the wallpaper window down and frees its viewer, keeping the wallpaper set.
 func (h *wallpaperHost) Close() {
+	if h.request != nil {
+		h.finish(h.request, false)
+	}
+	h.closeWindow()
+	h.spec = nil
+}
+
+func (h *wallpaperHost) closeWindow() {
 	h.generation++
 	if h.stopWatch != nil {
 		h.stopWatch()
 		h.stopWatch = nil
 	}
-	if h.window != nil {
-		// Hidden first, so the desktop repaints the area before the static wallpaper is set again.
-		h.window.Hide()
-		if h.desktop != nil {
-			h.desktop.Detach()
-		}
-		h.window.Close()
-	}
-	if h.viewer != nil {
-		h.viewer.Close()
-	}
-	h.window, h.viewer, h.desktop = nil, nil, nil
+	h.close(true)
 	h.covered = false
+}
+
+func (w *wallpaperWindow) close(repaintDesktop bool) {
+	if w.window != nil {
+		if repaintDesktop && w.desktop != nil {
+			w.window.Hide()
+			w.desktop.Detach()
+		}
+		w.window.Close()
+	}
+	if w.viewer != nil {
+		w.viewer.Close()
+	}
+	*w = wallpaperWindow{}
 }
 
 // watch pauses the wallpaper while windows cover its monitor, follows the monitor's bounds and shows the
@@ -242,7 +367,7 @@ func (h *wallpaperHost) watch(generation uint64, device string, bounds image.Rec
 			}
 
 			if window.HWND() == 0 || !desktop.Healthy() {
-				fairy.GoQuiet(func() { h.reattach(generation) })
+				fairy.GoQuiet(func() { h.reattach(generation, 0) })
 				return
 			}
 			monitor, err := wallpaperMonitor(device)
@@ -281,12 +406,18 @@ func (h *wallpaperHost) cover(generation uint64, covered bool) {
 
 // reattach shows the wallpaper again in a new window after Explorer destroyed or replaced the desktop window it
 // was attached to.
-func (h *wallpaperHost) reattach(generation uint64) {
+func (h *wallpaperHost) reattach(generation uint64, attempt int) {
 	if generation != h.generation || h.spec == nil {
 		return
 	}
-	h.log.Info("Desktop wallpaper was detached from the desktop and is shown again", "Wallpaper.watch")
-	h.showOrRetry(0)
+	if h.request != nil {
+		h.request.resumeReattach = func() { h.reattach(generation, attempt) }
+		return
+	}
+	if attempt == 0 {
+		h.log.Info("Desktop wallpaper was detached from the desktop and is shown again", "Wallpaper.watch")
+	}
+	h.showOrRetry(attempt)
 }
 
 // retry runs attempt of showOrRetry after a delay, unless the wallpaper was replaced or removed meanwhile.
@@ -296,11 +427,7 @@ func (h *wallpaperHost) retry(generation uint64, attempt int) {
 		return
 	}
 	time.AfterFunc(wallpaperRetryDelay, func() {
-		fairy.GoQuiet(func() {
-			if generation == h.generation && h.spec != nil {
-				h.showOrRetry(attempt)
-			}
-		})
+		fairy.GoQuiet(func() { h.reattach(generation, attempt) })
 	})
 }
 
@@ -320,22 +447,4 @@ func wallpaperMonitor(device string) (platform.Monitor, error) {
 		}
 	}
 	return primary, nil
-}
-
-// restoreWallpaper shows the stored wallpaper once startup maintenance finished, as its viewer reads the mod.
-func (rt *runtime) restoreWallpaper(host *wallpaperHost) {
-	ctx := context.Background()
-	if err := rt.startup.wait(ctx); err != nil {
-		return
-	}
-	value, err := rt.setting.Get(ctx, setting.KeyModelViewerWallpaper)
-	if err != nil {
-		_ = infra.ReportError(rt.log, err, "Wallpaper", infra.Diagnostic{Operation: "restore", Stage: "setting"})
-		return
-	}
-	data, _ := value.(string)
-	if data == "" {
-		return
-	}
-	fairy.GoQuiet(func() { host.restore(data) })
 }

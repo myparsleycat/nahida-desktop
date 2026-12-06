@@ -173,17 +173,19 @@ type ModelViewerMeshTransport struct {
 }
 
 type ModelViewerTextureTransport struct {
-	URL          string `json:"url"`
-	FallbackURL  string `json:"fallbackUrl,omitempty"`
-	Role         string `json:"role"`
-	Encoding     string `json:"encoding"`
-	Format       string `json:"format,omitempty"`
-	Width        uint32 `json:"width,omitempty"`
-	Height       uint32 `json:"height,omitempty"`
-	MipCount     uint32 `json:"mipCount,omitempty"`
-	InvertAlpha  bool   `json:"invertAlpha,omitempty"`
-	CoverageMask bool   `json:"coverageMask,omitempty"`
-	OutlineMask  bool   `json:"outlineMask,omitempty"`
+	URL            string `json:"url"`
+	FallbackURL    string `json:"fallbackUrl,omitempty"`
+	FallbackWidth  uint32 `json:"fallbackWidth,omitempty"`
+	FallbackHeight uint32 `json:"fallbackHeight,omitempty"`
+	Role           string `json:"role"`
+	Encoding       string `json:"encoding"`
+	Format         string `json:"format,omitempty"`
+	Width          uint32 `json:"width,omitempty"`
+	Height         uint32 `json:"height,omitempty"`
+	MipCount       uint32 `json:"mipCount,omitempty"`
+	InvertAlpha    bool   `json:"invertAlpha,omitempty"`
+	CoverageMask   bool   `json:"coverageMask,omitempty"`
+	OutlineMask    bool   `json:"outlineMask,omitempty"`
 }
 
 type ModelViewerVariableValue struct {

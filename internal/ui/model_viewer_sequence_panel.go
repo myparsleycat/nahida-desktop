@@ -708,9 +708,7 @@ func (v *ModelViewer) setSequenceWallpaper() {
 	if m == nil || host == nil || len(m.draft.Shots) == 0 {
 		return
 	}
-	if err := host.Set(v.sequenceWallpaper(m.draft, m.monitor)); err != nil {
-		v.toasts.Show(kit.ToastError, T("page.tools.model_viewer.toast.wallpaper_error"), err.Error())
-	}
+	v.saveWallpaper(host, v.sequenceWallpaper(m.draft, m.monitor))
 }
 
 // wallpaperMakerDialogs shows the Wallpaper Maker's naming and confirmation dialogs.

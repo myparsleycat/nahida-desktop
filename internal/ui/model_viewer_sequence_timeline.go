@@ -160,10 +160,10 @@ func (v *ModelViewer) timelineToolbar(t kit.Theme) *fairy.El {
 		kit.Button(T("g.save"), v.saveDraft, kit.Ghost, kit.Small, kit.Icon(lucide.Save), kit.Loading(m.saving),
 			kit.Disabled(!m.dirty || m.loading)),
 	).Gap(6).Align(fairy.Center)
-	if v.shell.deps.Wallpaper != nil {
+	if host := v.shell.deps.Wallpaper; host != nil {
 		actions.Child(v.monitorSelect().W(200))
 		actions.Child(kit.Button(T(sequencePrefix+"set_wallpaper"), v.setSequenceWallpaper, kit.Small,
-			kit.Icon(lucide.Wallpaper), kit.Disabled(empty)))
+			kit.Icon(lucide.Wallpaper), kit.Disabled(empty || host.Busy()), kit.Loading(host.Saving())))
 	}
 	actions.Child(icon(lucide.X, T("g.close"), v.closeWallpaperMaker, m.saving))
 

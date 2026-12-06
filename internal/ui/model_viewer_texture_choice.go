@@ -166,6 +166,10 @@ func (v *ModelViewer) storesTextureChoices() bool {
 
 // loadTextureChoices applies the choices the mod's nhd.json records for the parts of scene.
 func (v *ModelViewer) loadTextureChoices(scene *viewerScene) {
+	if v.wallpaper != nil {
+		v.restoreTextureChoices(scene, v.wallpaper.Textures)
+		return
+	}
 	if len(scene.textureChoices) == 0 || !v.storesTextureChoices() {
 		return
 	}
@@ -179,13 +183,17 @@ func (v *ModelViewer) loadTextureChoices(scene *viewerScene) {
 			if v.scene != scene {
 				return
 			}
-			for g, group := range scene.textureChoices {
-				if source := saved[group.component]; group.chosen == "" && slices.Contains(group.sources, source) {
-					v.applyTextureChoice(g, source)
-				}
-			}
+			v.restoreTextureChoices(scene, saved)
 		})
 	})
+}
+
+func (v *ModelViewer) restoreTextureChoices(scene *viewerScene, saved map[string]string) {
+	for g, group := range scene.textureChoices {
+		if source := saved[group.component]; group.chosen == "" && slices.Contains(group.sources, source) {
+			v.applyTextureChoice(g, source)
+		}
+	}
 }
 
 // saveTextureChoice queues the write of part's choice. Writes run one at a time, so the last choice of a part is

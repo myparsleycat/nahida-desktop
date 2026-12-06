@@ -50,7 +50,8 @@ type viewerCharacterDraft struct {
 }
 
 func (v *ModelViewer) canLoadFolderCharacter() bool {
-	return !v.closed && v.scene != nil && v.blender == nil && v.shell != nil && v.shell.deps.Mod != nil
+	return !v.closed && v.scene != nil &&
+		v.wallpaper == nil && v.blender == nil && v.shell != nil && v.shell.deps.Mod != nil
 }
 
 func (v *ModelViewer) characterSelectionAvailable() bool {
@@ -65,6 +66,10 @@ type viewerCharacterLoad struct {
 
 // installCharacter applies the character resolved with the scene, so the first frame draws with its toon style.
 func (v *ModelViewer) installCharacter(scene *viewerScene) {
+	if v.wallpaper != nil {
+		v.applyCharacter(scene.character.next)
+		return
+	}
 	if scene.character == nil || !v.canLoadFolderCharacter() {
 		v.loadCharacter()
 		return
@@ -97,6 +102,13 @@ func (v *ModelViewer) loadCharacter() {
 
 // resolveCharacter reads the mod's character off the UI thread. It returns nil when the viewer has no mod service.
 func (v *ModelViewer) resolveCharacter(ctx context.Context, openedPath string) *viewerCharacterLoad {
+	if w := v.wallpaper; w != nil {
+		load := &viewerCharacterLoad{}
+		if c := w.Character; c != nil {
+			load.next = v.catalogCharacter(c.Game, c.ID)
+		}
+		return load
+	}
 	if v.shell == nil || v.shell.deps.Mod == nil {
 		return nil
 	}

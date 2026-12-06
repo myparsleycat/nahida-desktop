@@ -25,7 +25,7 @@ type viewerPresetDraft struct {
 }
 
 func (v *ModelViewer) loadTogglePresets() {
-	if v.shell == nil || v.shell.deps.Mod == nil {
+	if v.wallpaper != nil || v.shell == nil || v.shell.deps.Mod == nil {
 		return
 	}
 	v.shell.background(func(ctx context.Context) {

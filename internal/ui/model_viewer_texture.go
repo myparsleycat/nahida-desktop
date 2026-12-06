@@ -3,7 +3,6 @@ package ui
 import (
 	"bytes"
 	"context"
-	"encoding/binary"
 	"errors"
 	"fmt"
 	"image"
@@ -19,13 +18,12 @@ import (
 
 	_ "golang.org/x/image/webp" // The bundled character ramps are WebP.
 
+	"github.com/myparsleycat/ddsutil"
 	"github.com/myparsleycat/fairy/d3d"
 
 	"nahida.live/desktop/internal/infra"
 	modelviewer "nahida.live/desktop/internal/tools/model_viewer"
 )
-
-const modelViewerMaxTextureSize = 16384
 
 // viewerTextureData is a texture decoded in memory, ready for upload.
 type viewerTextureData struct {
@@ -70,10 +68,22 @@ func loadViewerTexture(
 ) (*viewerTextureData, error) {
 	var texture *viewerTextureData
 	var directErr error
-	if entry.Encoding == "dds" && entry.Width > 0 && entry.Height > 0 && entry.MipCount > 0 {
+	if entry.Encoding == "dds" && entry.URL != "" && entry.Width > 0 && entry.Height > 0 && entry.MipCount > 0 {
 		data, err := read(ctx, entry.URL)
 		if err == nil {
-			texture, err = parseViewerDDS(data)
+			var dds *modelviewer.DDS
+			dds, err = modelviewer.ParseDDS(data)
+			if err == nil {
+				texture = &viewerTextureData{
+					format: uint32(
+						dds.Format,
+					),
+					width:   dds.Width,
+					height:  dds.Height,
+					mips:    dds.Mips,
+					pitches: dds.Pitches,
+				}
+			}
 		}
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
@@ -101,7 +111,11 @@ func loadViewerTexture(
 		if err != nil {
 			return nil, errors.Join(directErr, err)
 		}
-		texture, err = decodeViewerImage(data)
+		if entry.FallbackWidth > 0 {
+			texture, err = rawViewerImage(data, entry.FallbackWidth, entry.FallbackHeight)
+		} else {
+			texture, err = decodeViewerImage(data)
+		}
 		if err != nil {
 			return nil, errors.Join(directErr, err)
 		}
@@ -111,9 +125,11 @@ func loadViewerTexture(
 	texture.sourceFormat = format
 	texture.outlineMask = entry.OutlineMask
 	direct := texture.format != d3d.FORMAT_R8G8B8A8_UNORM
-	switch texture.format {
-	case formatBC1, formatBC2, formatBC3, formatBC7:
+	switch ddsutil.DxgiFormat(texture.format) {
+	case ddsutil.DxgiFormatBC1_UNorm, ddsutil.DxgiFormatBC2_UNorm,
+		ddsutil.DxgiFormatBC3_UNorm, ddsutil.DxgiFormatBC7_UNorm:
 		texture.resample = len(texture.mips) == 1 && max(texture.width, texture.height) > viewerMipmapMinDimension
+	default:
 	}
 	bc4 := direct && strings.HasPrefix(format, "bc4-")
 	signed := direct && strings.HasSuffix(format, "snorm")
@@ -155,8 +171,8 @@ func decodeViewerImage(data []byte) (*viewerTextureData, error) {
 		return nil, fmt.Errorf("decode texture image: %w", err)
 	}
 	bounds := decoded.Bounds()
-	if bounds.Dx() <= 0 || bounds.Dy() <= 0 || bounds.Dx() > modelViewerMaxTextureSize ||
-		bounds.Dy() > modelViewerMaxTextureSize {
+	if bounds.Dx() <= 0 || bounds.Dy() <= 0 || bounds.Dx() > modelviewer.MaxTextureSize ||
+		bounds.Dy() > modelviewer.MaxTextureSize {
 		return nil, fmt.Errorf("texture image size %dx%d is unsupported", bounds.Dx(), bounds.Dy())
 	}
 	rgba, ok := decoded.(*image.NRGBA)
@@ -176,7 +192,7 @@ func decodeViewerImage(data []byte) (*viewerTextureData, error) {
 
 // rawViewerImage takes RGBA8 rows from the top as an image of width by height.
 func rawViewerImage(data []byte, width, height uint32) (*viewerTextureData, error) {
-	if width == 0 || height == 0 || width > modelViewerMaxTextureSize || height > modelViewerMaxTextureSize {
+	if width == 0 || height == 0 || width > modelviewer.MaxTextureSize || height > modelviewer.MaxTextureSize {
 		return nil, fmt.Errorf("texture image size %dx%d is unsupported", width, height)
 	}
 	if uint64(len(data)) != uint64(width)*uint64(height)*4 {
@@ -190,136 +206,6 @@ func rawViewerImage(data []byte, width, height uint32) (*viewerTextureData, erro
 		pitches:      []uint32{width * 4},
 		generateMips: true,
 	}, nil
-}
-
-const (
-	ddsMagic        = 0x20534444
-	ddsFourCCDX10   = 0x30315844
-	ddsCaps2Cubemap = 0x200
-	ddsCaps2Volume  = 0x200000
-)
-
-// parseViewerDDS reads a block-compressed 2D DDS into its mip levels. Levels larger than the device allows
-// are dropped.
-func parseViewerDDS(data []byte) (*viewerTextureData, error) {
-	if len(data) < 128 || binary.LittleEndian.Uint32(data) != ddsMagic || binary.LittleEndian.Uint32(data[4:]) != 124 {
-		return nil, errors.New("invalid DDS header")
-	}
-	height := binary.LittleEndian.Uint32(data[12:])
-	width := binary.LittleEndian.Uint32(data[16:])
-	mipCount := max(binary.LittleEndian.Uint32(data[28:]), 1)
-	if width == 0 || height == 0 || mipCount > 32 {
-		return nil, errors.New("invalid DDS dimensions")
-	}
-	if binary.LittleEndian.Uint32(data[112:])&(ddsCaps2Cubemap|ddsCaps2Volume) != 0 {
-		return nil, errors.New("DDS cube maps and volumes are unsupported")
-	}
-	offset := 128
-	format := ddsLegacyFormat(string(data[84:88]))
-	if binary.LittleEndian.Uint32(data[84:]) == ddsFourCCDX10 {
-		if len(data) < 148 || binary.LittleEndian.Uint32(data[132:]) != 3 ||
-			binary.LittleEndian.Uint32(data[140:]) != 1 {
-			return nil, errors.New("DDS arrays and non-2D resources are unsupported")
-		}
-		format = ddsDXGIFormat(binary.LittleEndian.Uint32(data[128:]))
-		offset = 148
-	}
-	if format == 0 {
-		return nil, errors.New("unsupported DDS format")
-	}
-	// Direct3D needs the top level of a block-compressed texture in whole blocks.
-	blockBytes := ddsBlockBytes(format)
-	texture := &viewerTextureData{format: format}
-	w, h := width, height
-	for range mipCount {
-		pitch := max((w+3)/4, 1) * uint32(blockBytes)
-		size := int(pitch) * int(max((h+3)/4, 1))
-		if offset+size > len(data) {
-			return nil, errors.New("DDS mip data is truncated")
-		}
-		fits := w <= modelViewerMaxTextureSize && h <= modelViewerMaxTextureSize
-		if fits && (len(texture.mips) > 0 || (w%4 == 0 && h%4 == 0)) {
-			if len(texture.mips) == 0 {
-				texture.width, texture.height = w, h
-			}
-			texture.mips = append(texture.mips, data[offset:offset+size])
-			texture.pitches = append(texture.pitches, pitch)
-		}
-		offset += size
-		w, h = max(w/2, 1), max(h/2, 1)
-	}
-	if len(texture.mips) == 0 {
-		return nil, errors.New("DDS has no level the device can sample")
-	}
-	return texture, nil
-}
-
-func ddsLegacyFormat(fourCC string) uint32 {
-	switch fourCC {
-	case "DXT1":
-		return formatBC1
-	case "DXT2", "DXT3":
-		return formatBC2
-	case "DXT4", "DXT5":
-		return formatBC3
-	case "ATI1", "BC4U":
-		return formatBC4
-	case "BC4S":
-		return formatBC4Signed
-	case "ATI2", "BC5U":
-		return formatBC5
-	case "BC5S":
-		return formatBC5Signed
-	}
-	return 0
-}
-
-// DXGI block-compressed formats. Colour is decoded to linear in the shader, so sRGB variants map to their
-// UNORM forms.
-const (
-	formatBC1        = 71
-	formatBC2        = 74
-	formatBC3        = 77
-	formatBC4        = 80
-	formatBC4Signed  = 81
-	formatBC5        = 83
-	formatBC5Signed  = 84
-	formatBC6HUnsign = 95
-	formatBC6HSigned = 96
-	formatBC7        = 98
-)
-
-func ddsDXGIFormat(format uint32) uint32 {
-	switch format {
-	case 70, 71, 72:
-		return formatBC1
-	case 73, 74, 75:
-		return formatBC2
-	case 76, 77, 78:
-		return formatBC3
-	case 79, 80:
-		return formatBC4
-	case 81:
-		return formatBC4Signed
-	case 82, 83:
-		return formatBC5
-	case 84:
-		return formatBC5Signed
-	case 94, 95:
-		return formatBC6HUnsign
-	case 96:
-		return formatBC6HSigned
-	case 97, 98, 99:
-		return formatBC7
-	}
-	return 0
-}
-
-func ddsBlockBytes(format uint32) int {
-	if format == formatBC1 || format == formatBC4 || format == formatBC4Signed {
-		return 8
-	}
-	return 16
 }
 
 // upload makes the texture on dev and returns a view of it. A texture that needs generated mips is filled

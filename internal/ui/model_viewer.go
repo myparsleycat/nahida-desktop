@@ -47,8 +47,9 @@ type ModelViewer struct {
 	scene   *viewerScene
 	// opened is set once a scene installs. Until then openFailed, when set, takes a load failure instead of the
 	// viewer showing it, as the mod screen keeps its dialog closed until the model loads.
-	opened     bool
-	openFailed func(error)
+	opened          bool
+	openFailed      func(error)
+	wallpaperLoaded func(error)
 	// state holds the transport's default values with the user's selections and their effects over them.
 	state map[string]any
 	// preview replaces state while a choice in an open list is highlighted, and previewForm the form.
@@ -201,14 +202,15 @@ type ModelViewer struct {
 }
 
 // NewModelViewer makes the viewer of the mod at path and starts loading it. Call it on the UI thread.
-func (s *Shell) NewModelViewer(path string) *ModelViewer { return s.newModelViewer(path, nil) }
+func (s *Shell) NewModelViewer(path string) *ModelViewer { return s.newModelViewer(path, nil, nil) }
 
 // newModelViewer opens a viewer of the mod at path, or of a Blender live link scene when blender is set; path is
 // then only the viewer's name.
-func (s *Shell) newModelViewer(path string, blender *viewerBlenderSource) *ModelViewer {
+func (s *Shell) newModelViewer(path string, blender *viewerBlenderSource, wallpaper *ViewerWallpaper) *ModelViewer {
 	ctx, cancel := context.WithCancel(context.Background())
 	v := &ModelViewer{
 		blender:     blender,
+		wallpaper:   wallpaper,
 		shell:       s,
 		tools:       s.deps.Tools,
 		platform:    s.deps.Platform,
@@ -228,15 +230,28 @@ func (s *Shell) newModelViewer(path string, blender *viewerBlenderSource) *Model
 		s.viewers = map[*ModelViewer]struct{}{}
 	}
 	s.viewers[v] = struct{}{}
-	v.refreshGameLinked()
-	v.loadTogglePresets()
+	if wallpaper == nil {
+		v.refreshGameLinked()
+		v.loadTogglePresets()
+	} else {
+		v.toasts = &v.windowToasts
+		v.normalMaps, v.doubleSided = wallpaper.NormalMaps, wallpaper.DoubleSided
+		v.motionDismissed = wallpaper.MotionOff
+	}
 	v.load()
 	return v
 }
 
 // Title is the window title for the viewer.
 func (v *ModelViewer) Title() string {
-	return modname.DisplayName(v.path) + " - " + T("page.tools.model_viewer.title")
+	title := T("page.tools.model_viewer.title")
+	if v.wallpaper != nil {
+		if v.scene != nil && v.scene.transport.Name != "" {
+			return v.scene.transport.Name + " - " + title
+		}
+		return title
+	}
+	return modname.DisplayName(v.path) + " - " + title
 }
 
 // Colors returns the window colours of the current theme.
@@ -325,6 +340,11 @@ func (v *ModelViewer) finishLoad(ctx context.Context, scene *viewerScene, err er
 		return
 	}
 	v.loading = false
+	if v.wallpaperLoaded != nil {
+		loaded := v.wallpaperLoaded
+		v.wallpaperLoaded = nil
+		defer loaded(err)
+	}
 	if err != nil {
 		if !v.opened && v.openFailed != nil {
 			v.openFailed(err)
@@ -351,7 +371,7 @@ func (v *ModelViewer) loadScene(ctx context.Context) (scene *viewerScene, err er
 		return nil, fmt.Errorf("%s", T("page.tools.model_viewer.model_data_unavailable"))
 	}
 	// A --model-viewer launch opens the viewer while startup maintenance still runs.
-	if s := v.shell; s != nil && s.deps.Ready != nil {
+	if s := v.shell; v.wallpaper == nil && s != nil && s.deps.Ready != nil {
 		if err := s.deps.Ready(ctx); err != nil {
 			return nil, err
 		}
@@ -360,6 +380,8 @@ func (v *ModelViewer) loadScene(ctx context.Context) (scene *viewerScene, err er
 	var transport modelviewer.ModelViewerTransport
 	if b := v.blender; b != nil {
 		transport, err = v.tools.BlenderLink().OpenScene(ctx, b.link, b.importer)
+	} else if v.wallpaper != nil {
+		transport, err = v.tools.LoadWallpaperScene(ctx, v.wallpaper.Scene)
 	} else {
 		transport, err = v.tools.LoadModViewer(ctx, v.path)
 	}
@@ -1406,7 +1428,7 @@ func (s *Shell) openViewer(path string, blender *viewerBlenderSource) {
 		}
 		s.closeModelViewer()
 	}
-	v := s.newModelViewer(path, blender)
+	v := s.newModelViewer(path, blender, nil)
 	v.openFailed = func(err error) {
 		if s.mods.viewer != v {
 			return

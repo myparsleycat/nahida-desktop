@@ -2,7 +2,9 @@ package tools
 
 import (
 	"context"
+	"encoding/json"
 	"image"
+	"os"
 
 	modelviewer "nahida.live/desktop/internal/tools/model_viewer"
 )
@@ -43,6 +45,17 @@ type (
 
 func (t *Tools) LoadModViewer(ctx context.Context, modPath string) (ModelViewerTransport, error) {
 	return t.modelViewer.LoadModViewer(ctx, modPath)
+}
+
+func (t *Tools) WriteWallpaperScene(ctx context.Context, file *os.File, source string, view json.RawMessage) error {
+	return t.modelViewer.WriteWallpaperScene(ctx, file, source, view)
+}
+
+func (t *Tools) LoadWallpaperScene(
+	ctx context.Context,
+	scene *modelviewer.WallpaperScene,
+) (ModelViewerTransport, error) {
+	return t.modelViewer.LoadWallpaperScene(ctx, scene)
 }
 
 // BlenderLink handles Blender live link clients for the model viewer.
