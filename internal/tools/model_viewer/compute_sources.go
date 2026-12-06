@@ -2,6 +2,7 @@ package modelviewer
 
 import (
 	"context"
+	"errors"
 	"encoding/binary"
 	"fmt"
 	"io"
@@ -386,7 +387,7 @@ func readModelViewerComputeRecords(
 		offset := int64(index) * int64(source.Stride)
 		if offset < start || offset+int64(source.Stride) > end {
 			n, readErr := file.ReadAt(chunk, offset)
-			if readErr != nil && readErr != io.EOF {
+			if readErr != nil && !errors.Is(readErr, io.EOF) {
 				return nil, readErr
 			}
 			start, end = offset, offset+int64(n)
