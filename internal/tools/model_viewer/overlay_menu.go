@@ -3,6 +3,7 @@ package modelviewer
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"image"
 	_ "image/jpeg" // Decoders for backdrops whose visible area is measured.
@@ -1357,11 +1358,26 @@ func modelViewerOverlayKnownImageExtension(path string) bool {
 // modelViewerOverlayImageType returns the content type of a file holding an image
 // the renderer can show, or nothing. Mods also ship textures under other extensions.
 func modelViewerOverlayImageType(path string) string {
-	data, err := modelViewerReadResourceFile(context.Background(), path, maxModelViewerBufferFileBytes)
-	if err != nil {
-		return ""
+	var header []byte
+	if modelViewerIsZstdPath(path) {
+		data, err := modelViewerReadResourceFile(context.Background(), path, maxModelViewerBufferFileBytes)
+		if err != nil {
+			return ""
+		}
+		header = data[:min(len(data), 512)]
+	} else {
+		file, err := os.Open(path)
+		if err != nil {
+			return ""
+		}
+		defer func() { _ = file.Close() }()
+		header = make([]byte, 512)
+		count, err := io.ReadFull(file, header)
+		if err != nil && !errors.Is(err, io.ErrUnexpectedEOF) {
+			return ""
+		}
+		header = header[:count]
 	}
-	header := data[:min(len(data), 512)]
 	if bytes.HasPrefix(header, []byte("DDS ")) {
 		return modelViewerOverlayDDSType
 	}
