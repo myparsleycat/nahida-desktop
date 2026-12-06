@@ -578,7 +578,7 @@ func decodeModelViewerTextureSource(ctx context.Context, path string) (*modelVie
 	if err != nil {
 		return nil, err
 	}
-	extension := filepath.Ext(path)
+	extension := modelViewerResourceExtension(path)
 	var rgba *image.NRGBA
 	if strings.EqualFold(extension, ".dds") {
 		// The DDS reader pulls the selected mip from the file while it decodes.
@@ -605,28 +605,7 @@ func decodeModelViewerTextureSource(ctx context.Context, path string) (*modelVie
 // readModelViewerTextureFile checks and reads through one handle, so a file replaced or grown after
 // the caller's stat cannot push the read past the size limit.
 func readModelViewerTextureFile(path string) ([]byte, error) {
-	file, err := os.Open(path)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = file.Close() }()
-
-	info, err := file.Stat()
-	if err != nil {
-		return nil, err
-	}
-	if !info.Mode().IsRegular() || info.Size() > maxModelViewerBufferFileBytes {
-		return nil, fmt.Errorf("viewer texture file is too large or invalid: %s", path)
-	}
-
-	raw, err := io.ReadAll(io.LimitReader(file, maxModelViewerBufferFileBytes+1))
-	if err != nil {
-		return nil, err
-	}
-	if int64(len(raw)) > maxModelViewerBufferFileBytes {
-		return nil, fmt.Errorf("viewer texture file is too large or invalid: %s", path)
-	}
-	return raw, nil
+	return modelViewerReadResourceFile(context.Background(), path, maxModelViewerBufferFileBytes)
 }
 
 func analyzeModelViewerTexture(rgba *image.NRGBA) *modelViewerDecodedTexture {
@@ -827,22 +806,23 @@ func decodeModelViewerDDSHint(path string, size int64) (*image.NRGBA, error) {
 
 func decodeModelViewerDDSWithMip(
 	path string,
-	size int64,
+	_ int64,
 	selectMip func(width, height, mipmaps uint32) (uint32, uint32, uint32),
 ) (*image.NRGBA, error) {
-	file, err := os.Open(path)
+	resource, err := openModelViewerResource(context.Background(), path, maxModelViewerBufferFileBytes)
 	if err != nil {
 		return nil, err
 	}
-	defer func() { _ = file.Close() }()
+	defer func() { _ = resource.Close() }()
+
 	// NewDdsReader can fail first with an unrelated format error for huge headers.
 	header := make([]byte, 20)
-	if n, headerErr := file.ReadAt(header, 0); headerErr == nil && n == 20 {
+	if n, headerErr := resource.ReadAt(header, 0); headerErr == nil && n == 20 {
 		if _, _, err := modelViewerTextureDimensions(header, ".dds"); err != nil {
 			return nil, err
 		}
 	}
-	reader, err := newModelViewerDDSReader(file, size)
+	reader, err := newModelViewerDDSReader(resource, resource.size)
 	if err != nil {
 		return nil, err
 	}

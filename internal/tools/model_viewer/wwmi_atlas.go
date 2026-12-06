@@ -306,7 +306,7 @@ func newWwmiAtlasInspector(
 		if found, ok := cache[file]; ok {
 			return found
 		}
-		if len(cache) >= maxWwmiRecoveryFiles || !strings.EqualFold(filepath.Ext(file), ".dds") {
+		if len(cache) >= maxWwmiRecoveryFiles || modelViewerResourceExtension(file) != ".dds" {
 			return wwmiAtlas{}
 		}
 		cache[file] = wwmiAtlas{}

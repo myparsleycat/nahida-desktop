@@ -54,6 +54,33 @@ func TestModelViewerResourceGrouping(t *testing.T) {
 	}
 }
 
+func TestCollectModelViewerMihoyoGroupsReadsZstdBuffers(t *testing.T) {
+	dir := t.TempDir()
+	files := map[string][]byte{
+		"pos.buf.zst":   {1, 2, 3, 4},
+		"blend.buf.zst": {5, 6},
+		"uv.buf.zst":    {7, 8, 9, 10},
+	}
+	for name, data := range files {
+		writeModelViewerZstdTestFile(t, filepath.Join(dir, name), data)
+	}
+	resources := []modelViewerResource{
+		{Name: "BodyPosition", Filename: "pos.buf.zst", Stride: 2},
+		{Name: "BodyBlend", Filename: "blend.buf.zst", Stride: 1},
+		{Name: "BodyTexcoord", Filename: "uv.buf.zst", Stride: 2},
+	}
+	groups, err := collectModelViewerMihoyoGroups(
+		dir, resources, newModelViewerBufferCache(context.Background()), nil,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(groups) != 1 || groups[0].Stride != 5 ||
+		!bytes.Equal(groups[0].VB, []byte{1, 2, 5, 7, 8, 3, 4, 6, 9, 10}) {
+		t.Fatalf("groups = %#v", groups)
+	}
+}
+
 func TestCollectModelViewerMihoyoGroupsSkipsInterleaveValidationErrors(t *testing.T) {
 	dir := t.TempDir()
 	files := map[string][]byte{

@@ -143,20 +143,12 @@ func readModelViewerDDSPreviewSurface(
 	}
 	defer release()
 
-	file, err := os.Open(path)
+	resource, err := openModelViewerResource(ctx, path, maxModelViewerBufferFileBytes)
 	if err != nil {
 		return nil, err
 	}
-	defer func() { _ = file.Close() }()
-
-	info, err := file.Stat()
-	if err != nil {
-		return nil, err
-	}
-	if !info.Mode().IsRegular() || info.Size() > maxModelViewerBufferFileBytes {
-		return nil, fmt.Errorf("viewer texture file is too large or invalid: %s", path)
-	}
-	reader, err := newModelViewerDDSReader(file, info.Size())
+	defer func() { _ = resource.Close() }()
+	reader, err := newModelViewerDDSReader(resource, resource.size)
 	if err != nil {
 		return nil, err
 	}
@@ -177,7 +169,7 @@ func readModelViewerDDSPreviewSurface(
 		surface, err = reader.ReadMip(0, plan.sourceMip)
 	} else {
 		var data []byte
-		data, err = readModelViewerDDSDecimatedMip(ctx, file, metadata.ImageFormat, plan)
+		data, err = readModelViewerDDSDecimatedMip(ctx, resource, metadata.ImageFormat, plan)
 		if err == nil {
 			surface = &ddsutil.Surface{
 				Width:       plan.width,
@@ -260,7 +252,7 @@ func fitModelViewerDDSPreview(width, height, maxDimension uint32) (uint32, uint3
 // and BC re-encoding on the model viewer's first load.
 func readModelViewerDDSDecimatedMip(
 	ctx context.Context,
-	file *os.File,
+	file io.ReaderAt,
 	format ddsutil.ImageFormat,
 	plan modelViewerDDSPreviewPlan,
 ) ([]byte, error) {
@@ -333,7 +325,7 @@ func readModelViewerDDSDecimatedMip(
 	return output, nil
 }
 
-func modelViewerDDSHeaderBytes(file *os.File) (int, error) {
+func modelViewerDDSHeaderBytes(file io.ReaderAt) (int, error) {
 	header := make([]byte, 128)
 	if _, err := file.ReadAt(header, 0); err != nil {
 		return 0, fmt.Errorf("read DDS header: %w", err)
@@ -396,20 +388,12 @@ func inspectModelViewerDDS(ctx context.Context, path string) (modelViewerDDSMeta
 	}
 	defer release()
 
-	file, err := os.Open(path)
+	resource, err := openModelViewerResource(ctx, path, maxModelViewerBufferFileBytes)
 	if err != nil {
 		return modelViewerDDSMetadata{}, err
 	}
-	defer func() { _ = file.Close() }()
-
-	info, err := file.Stat()
-	if err != nil {
-		return modelViewerDDSMetadata{}, err
-	}
-	if !info.Mode().IsRegular() || info.Size() > maxModelViewerBufferFileBytes {
-		return modelViewerDDSMetadata{}, fmt.Errorf("viewer texture file is too large or invalid: %s", path)
-	}
-	reader, err := newModelViewerDDSReader(file, info.Size())
+	defer func() { _ = resource.Close() }()
+	reader, err := newModelViewerDDSReader(resource, resource.size)
 	if err != nil {
 		return modelViewerDDSMetadata{}, err
 	}

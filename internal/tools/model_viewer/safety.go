@@ -236,7 +236,7 @@ func resolveModelViewerModBufferPath(modDir, filename string) (string, bool) {
 }
 
 func isModelViewerBufferResource(resource modelViewerResource) bool {
-	extension := strings.ToLower(filepath.Ext(resource.Filename))
+	extension := modelViewerResourceExtension(resource.Filename)
 	return resource.Stride > 0 || extension == ".buf" || extension == ".vb" || extension == ".ib" ||
 		strings.Contains(strings.ToUpper(resource.Format), "UINT")
 }

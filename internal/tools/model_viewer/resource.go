@@ -243,8 +243,8 @@ func collectModelViewerMihoyoGroups(
 // isModelViewerBufferFile reports whether a resource filename is a raw vertex
 // buffer dump, which is what the legacy single-resource grouping picks up.
 func isModelViewerBufferFile(filename string) bool {
-	extension := filepath.Ext(filename)
-	return strings.EqualFold(extension, ".buf") || strings.EqualFold(extension, ".vb")
+	extension := modelViewerResourceExtension(filename)
+	return extension == ".buf" || extension == ".vb"
 }
 
 func isModelViewerShapePositionVariant(name string) bool {
@@ -699,7 +699,7 @@ func (c *modelViewerBufferCache) readFile(path string) ([]byte, error) {
 		return nil, err
 	}
 	defer release()
-	return os.ReadFile(path)
+	return modelViewerReadResourceFile(c.ctx, path, maxModelViewerBufferFileBytes)
 }
 
 func (c *modelViewerBufferCache) overlayFile(path string) ([]byte, bool) {

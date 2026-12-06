@@ -190,6 +190,21 @@ func (t *Service) storeModelViewerTexture(
 
 	traits := profile.traits()
 	directURL := t.protocol.LocalFileURL(texture.Path, true)
+	if modelViewerIsZstdPath(texture.Path) {
+		directID := "tex-dds-zstd:" + id
+		var directErr error
+		directURL, directErr = t.protocol.StoreMemoryLoader(
+			sessionID,
+			directID,
+			func(loadCtx context.Context) ([]byte, error) {
+				return modelViewerReadResourceFile(loadCtx, texture.Path, maxModelViewerBufferFileBytes)
+			},
+		)
+		if directErr != nil {
+			return ModelViewerTextureTransport{}, ids, directErr
+		}
+		ids = append(ids, directID)
+	}
 	directMetadata := *texture.DDS
 	previewLimit, resample := modelViewerDDSPreviewLimit(*texture.DDS, options)
 

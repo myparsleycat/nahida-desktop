@@ -24,7 +24,7 @@ func loadModelViewerFmt(
 	stride int,
 	layout string,
 ) (modelViewerFmtLayout, error) {
-	stem := strings.TrimSuffix(filepath.Base(ib.Filename), filepath.Ext(ib.Filename))
+	stem := modelViewerResourceStem(ib.Filename)
 	local := filepath.Join(modDir, stem+".fmt")
 	if text, err := os.ReadFile(local); err == nil {
 		return parseModelViewerFmt(string(text), stride, ib.Format)

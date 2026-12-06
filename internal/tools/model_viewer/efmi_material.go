@@ -263,7 +263,7 @@ func classifyEFMIMaterialMap(resource, file, modDir string) string {
 		return efmiLightMapRole
 	}
 	path := viewerResourcePath(modDir, file)
-	if path == "" || !strings.EqualFold(filepath.Ext(path), ".dds") {
+	if path == "" || modelViewerResourceExtension(path) != ".dds" {
 		return ""
 	}
 
@@ -314,7 +314,7 @@ func classifyEFMIMaterialMap(resource, file, modDir string) string {
 
 func classifyEFMIRampMap(file, modDir string) string {
 	path := viewerResourcePath(modDir, file)
-	if path == "" || !strings.EqualFold(filepath.Ext(path), ".dds") {
+	if path == "" || modelViewerResourceExtension(path) != ".dds" {
 		return ""
 	}
 	info, err := os.Stat(path)

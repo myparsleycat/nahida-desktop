@@ -491,13 +491,13 @@ func inspectWwmiTextureHint(filePath string) *wwmiTextureHint {
 		return nil
 	}
 	size := info.Size()
-	ext := strings.ToLower(filepath.Ext(filePath))
+	ext := modelViewerResourceExtension(filePath)
 	if ext == ".png" {
 		area := pngIhdrArea(readFilePrefix(filePath, 24))
 		if size > maxHintDecodeBytes || area > maxHintDecodeArea {
 			return &wwmiTextureHint{SRGB: true, ColorSpace: "srgb", Area: area, Bytes: size}
 		}
-		raw, readErr := os.ReadFile(filePath)
+		raw, readErr := modelViewerReadResourceFile(context.Background(), filePath, maxModelViewerBufferFileBytes)
 		if readErr != nil {
 			return nil
 		}
@@ -749,6 +749,13 @@ func analyzeRGBA(data []byte, width, height int) wwmiRGBAAnalysis {
 }
 
 func readFilePrefix(path string, length int) []byte {
+	if modelViewerIsZstdPath(path) {
+		raw, err := modelViewerReadResourceFile(context.Background(), path, maxModelViewerBufferFileBytes)
+		if err != nil {
+			return nil
+		}
+		return raw[:min(len(raw), length)]
+	}
 	file, err := os.Open(path)
 	if err != nil {
 		return nil

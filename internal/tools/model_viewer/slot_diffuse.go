@@ -58,7 +58,7 @@ func attachSlotBoundDiffuse(meshes []modelViewerDirectMesh, modDir string, wwmi,
 	hints := make(map[string]*wwmiTextureHint)
 	hintOf := func(file string) *wwmiTextureHint {
 		// The hint reads any other file as an unknown color space, which counts as diffuse.
-		if !hashImageExtRE.MatchString(file) {
+		if !hashImageExtRE.MatchString(modelViewerResourceNameWithoutCompressionSuffix(file)) {
 			return nil
 		}
 		resolved := viewerResourcePath(modDir, file)
@@ -77,7 +77,7 @@ func attachSlotBoundDiffuse(meshes []modelViewerDirectMesh, modDir string, wwmi,
 		return hint != nil && isLikelyWwmiDiffuse(*hint)
 	}
 	declaredColorSpace := func(file string) string {
-		if !strings.EqualFold(filepath.Ext(file), ".dds") {
+		if modelViewerResourceExtension(file) != ".dds" {
 			return ""
 		}
 		if hint := hintOf(file); hint != nil {
@@ -92,7 +92,7 @@ func attachSlotBoundDiffuse(meshes []modelViewerDirectMesh, modDir string, wwmi,
 	normalMaps := make(map[string]bool)
 	isNormalMap := func(file string) bool {
 		resolved := viewerResourcePath(modDir, file)
-		if resolved == "" || !strings.EqualFold(filepath.Ext(file), ".dds") || declaredColorSpace(file) == "srgb" {
+		if resolved == "" || modelViewerResourceExtension(file) != ".dds" || declaredColorSpace(file) == "srgb" {
 			return false
 		}
 		normal, cached := normalMaps[resolved]
@@ -339,7 +339,7 @@ func meshDiffuseMatches(
 	match func(*wwmiTextureHint) bool,
 ) bool {
 	matches := func(file string) bool {
-		if !strings.EqualFold(filepath.Ext(file), ".dds") {
+		if modelViewerResourceExtension(file) != ".dds" {
 			return false
 		}
 		hint := hintOf(file)

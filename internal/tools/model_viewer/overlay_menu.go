@@ -1143,40 +1143,19 @@ func readModelViewerOverlayBackdrop(ctx context.Context, path string) ([]byte, e
 		return nil, err
 	}
 	defer release()
-	file, err := os.Open(path)
+	data, err := modelViewerReadResourceFile(ctx, path, maxModelViewerBufferFileBytes)
 	if err != nil {
 		return nil, err
 	}
-	defer func() { _ = file.Close() }()
-
-	header := make([]byte, 512)
-	count, err := io.ReadFull(file, header)
-	if err != nil && !errors.Is(err, io.ErrUnexpectedEOF) {
-		return nil, err
-	}
-	if modelViewerImageContentType(header[:count]) == "" {
+	header := data[:min(len(data), 512)]
+	if modelViewerImageContentType(header) == "" {
 		return nil, fmt.Errorf("overlay backdrop is not a supported image: %s", path)
 	}
-	if _, err := file.Seek(0, io.SeekStart); err != nil {
-		return nil, err
-	}
-	config, _, err := image.DecodeConfig(file)
+	config, _, err := image.DecodeConfig(bytes.NewReader(data))
 	if err != nil {
 		return nil, err
 	}
 	if int64(config.Width)*int64(config.Height) > maxModelViewerTextureInputPixels {
-		return nil, fmt.Errorf("overlay backdrop is too large: %s", path)
-	}
-	if _, err := file.Seek(0, io.SeekStart); err != nil {
-		return nil, err
-	}
-	data, err := io.ReadAll(
-		io.LimitReader(modelViewerContextReader{ctx: ctx, reader: file}, maxModelViewerBufferFileBytes+1),
-	)
-	if err != nil {
-		return nil, err
-	}
-	if int64(len(data)) > maxModelViewerBufferFileBytes {
 		return nil, fmt.Errorf("overlay backdrop is too large: %s", path)
 	}
 	return data, nil
@@ -1298,8 +1277,8 @@ func (t *Service) serveModelViewerOverlayTextures(
 ) []ModelViewerOverlayMenu {
 	served := make(map[string]string)
 	serve := func(path string) (string, error) {
-		isDDS := strings.EqualFold(filepath.Ext(path), ".dds")
-		if !isDDS && modelViewerOverlayKnownImageExtension(path) {
+		isDDS := modelViewerResourceExtension(path) == ".dds"
+		if !isDDS && modelViewerOverlayKnownImageExtension(path) && !modelViewerIsZstdPath(path) {
 			return path, nil
 		}
 		if url, ok := served[path]; ok {
@@ -1372,7 +1351,7 @@ func (t *Service) serveModelViewerOverlayTextures(
 }
 
 func modelViewerOverlayKnownImageExtension(path string) bool {
-	switch strings.ToLower(filepath.Ext(path)) {
+	switch modelViewerResourceExtension(path) {
 	case ".png", ".jpg", ".jpeg", ".webp", ".dds":
 		return true
 	}
@@ -1382,20 +1361,15 @@ func modelViewerOverlayKnownImageExtension(path string) bool {
 // modelViewerOverlayImageType returns the content type of a file holding an image
 // the renderer can show, or nothing. Mods also ship textures under other extensions.
 func modelViewerOverlayImageType(path string) string {
-	file, err := os.Open(path)
+	data, err := modelViewerReadResourceFile(context.Background(), path, maxModelViewerBufferFileBytes)
 	if err != nil {
 		return ""
 	}
-	defer func() { _ = file.Close() }()
-	header := make([]byte, 512)
-	count, err := io.ReadFull(file, header)
-	if err != nil && !errors.Is(err, io.ErrUnexpectedEOF) {
-		return ""
-	}
-	if bytes.HasPrefix(header[:count], []byte("DDS ")) {
+	header := data[:min(len(data), 512)]
+	if bytes.HasPrefix(header, []byte("DDS ")) {
 		return modelViewerOverlayDDSType
 	}
-	return modelViewerImageContentType(header[:count])
+	return modelViewerImageContentType(header)
 }
 
 // flipbook samples the frame expression over time, since menus compute their
@@ -1806,7 +1780,7 @@ func (p *modelViewerOverlayProgram) shaderSource(list, stage string) string {
 	if err != nil {
 		return ""
 	}
-	source, err := os.ReadFile(path)
+	source, err := p.paths.read(path)
 	if err != nil {
 		return ""
 	}

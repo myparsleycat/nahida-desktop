@@ -35,6 +35,33 @@ func TestInspectModelViewerDDS(t *testing.T) {
 	}
 }
 
+func TestInspectModelViewerDDSReadsZstdResources(t *testing.T) {
+	original := writeModelViewerDDSurface(
+		t, 32, 16, ddsutil.BC7RgbaUnorm, bytes.Repeat([]byte{0x5a}, 16*8*4),
+	)
+	raw, err := os.ReadFile(original)
+	if err != nil {
+		t.Fatal(err)
+	}
+	compressed := original + ".zst"
+	writeModelViewerZstdTestFile(t, compressed, raw)
+
+	metadata, err := inspectModelViewerDDS(context.Background(), compressed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if metadata.Format != "bc7-unorm" || metadata.Width != 32 || metadata.Height != 16 {
+		t.Fatalf("metadata = %#v", metadata)
+	}
+	fallback, err := prepareModelViewerDDSFallback(context.Background(), compressed, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(fallback) == 0 || !bytes.HasPrefix(fallback, []byte{137, 80, 78, 71}) {
+		t.Fatal("compressed DDS fallback was not decoded to PNG")
+	}
+}
+
 func TestModelViewerDDSFormat(t *testing.T) {
 	tests := map[ddsutil.ImageFormat]string{
 		ddsutil.BC1RgbaUnorm:     "bc1-unorm",

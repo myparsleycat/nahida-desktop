@@ -192,7 +192,7 @@ func runModelViewerTextureJobs(
 	directPaths := make(map[string]modelViewerDDSMetadata)
 	failedDirectPaths := make(map[string]bool)
 	for _, job := range jobs {
-		if !strings.EqualFold(filepath.Ext(job.path), ".dds") {
+		if modelViewerResourceExtension(job.path) != ".dds" {
 			imageJobs = append(imageJobs, job)
 			continue
 		}

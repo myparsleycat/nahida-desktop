@@ -281,7 +281,7 @@ func buildModelViewerLegacyMeshes(build modelViewerLegacyBuild) ([]modelViewerDi
 		}
 		localFMT := filepath.Join(
 			modDir,
-			strings.TrimSuffix(filepath.Base(ib.Filename), filepath.Ext(ib.Filename))+".fmt",
+			modelViewerResourceStem(ib.Filename)+".fmt",
 		)
 		fmtKey := fmt.Sprintf("%s|%s|%s|%d|%s|%s", modDir, assetPath, ib.Filename, group.Stride, layoutName, ib.Format)
 		layout, loadErr := cache.fmtLayout(fmtKey, func() (modelViewerFmtLayout, error) {
@@ -578,7 +578,7 @@ func collectModelViewerIBResources(
 	for _, resource := range resources {
 		filename := strings.TrimSpace(resource.Filename)
 		nameKey := strings.ToLower(resource.Name)
-		extension := strings.ToLower(filepath.Ext(filename))
+		extension := modelViewerResourceExtension(filename)
 		isIndexBuffer := extension == ".ib" || strings.HasSuffix(nameKey, "ib") ||
 			strings.Contains(nameKey, "indexbuffer") ||
 			strings.Contains(strings.ToUpper(resource.Format), "UINT") &&
@@ -591,7 +591,7 @@ func collectModelViewerIBResources(
 			continue
 		}
 		seen[identity] = true
-		stem := strings.TrimSuffix(filepath.Base(filename), filepath.Ext(filename))
+		stem := modelViewerResourceStem(filename)
 		ib := modelViewerIbResource{
 			Name:     resource.Name,
 			Filename: filename,
