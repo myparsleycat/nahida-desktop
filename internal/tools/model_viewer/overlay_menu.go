@@ -3,12 +3,10 @@ package modelviewer
 import (
 	"bytes"
 	"context"
-	"errors"
 	"fmt"
 	"image"
 	_ "image/jpeg" // Decoders for backdrops whose visible area is measured.
 	_ "image/png"
-	"io"
 	"maps"
 	"math"
 	"regexp"
