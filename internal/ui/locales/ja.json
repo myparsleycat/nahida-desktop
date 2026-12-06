@@ -985,7 +985,7 @@
           "description": "「{{name}}」内のMODは、モデルビューアーでこのキャラクターのトゥーンスタイルを使用します。",
           "game": "ゲーム",
           "character": "キャラクター",
-          "search-placeholder": "キャラクターを検索",
+          "search-placeholder": "キャラクターや衣装を検索",
           "auto": "{{name}}（自動）",
           "select-game": "ゲームを選択",
           "#": {

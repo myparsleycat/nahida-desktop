@@ -232,7 +232,7 @@ func (v *ModelViewer) characterSelectionDialog(cx *fairy.Cx) {
 		}
 	}
 	disabled := d.busy || selection.loading || !selection.saved.DirectoryMatched
-	body := fairy.Col(v.shell.characterFields(key, &d.game, &d.id, disabled)...).Gap(16)
+	body := fairy.Col(v.shell.characterFields(cx, key, &d.game, &d.id, disabled)...).Gap(16)
 	if d.failed {
 		body.Child(fairy.Text(T(viewerCharacterPrefix + "save_failed")).Color(kit.T().Destructive).Wrap())
 	} else if selection.failed {

@@ -257,6 +257,31 @@ function format(catalog) {
   return `{\n  "game": ${JSON.stringify(catalog.game)},\n  "characters": [\n${lines.join(',\n')}\n  ]\n}\n`;
 }
 
+async function addZenlessOutfits(entries, used) {
+  const captured = JSON.parse(await readFile(new URL('./skowt/state/captured.json', import.meta.url), 'utf8'));
+  const characters = new Map(entries.map((entry) => [entry.id, entry]));
+  const suffixes = { en: 'Outfit', ko: '의상', ja: '衣装', zh: '时装' };
+  for (const row of captured) {
+    const match = /^zzmi\/((.+)-outfit-([1-9]\d*))$/.exec(row.key);
+    if (!match) continue;
+    const [, id, baseID, number] = match;
+    const base = characters.get(baseID);
+    if (!base || base.forms?.length || base.outfit || used.has(id)) {
+      throw new Error(`Invalid Zenless outfit: ${id}`);
+    }
+    const names = Object.fromEntries(
+      Object.entries(base.names).map(([language, name]) => {
+        if (!Object.hasOwn(suffixes, language)) {
+          throw new Error(`Unsupported Zenless outfit language ${language}: ${id}`);
+        }
+        return [language, `${name} · ${suffixes[language]} ${number}`];
+      }),
+    );
+    used.add(id);
+    entries.push({ key: id, id, names, outfit: true });
+  }
+}
+
 const selected = process.argv.slice(2);
 for (const [file, { game, build }] of Object.entries(GAMES)) {
   if (selected.length > 0 && !selected.includes(file)) {
@@ -282,6 +307,7 @@ for (const [file, { game, build }] of Object.entries(GAMES)) {
       delete entry.formKeys;
     }
   }
+  if (file === 'zzmi') await addZenlessOutfits(entries, used);
   entries.sort((a, b) => a.id.localeCompare(b.id));
   await writeFile(target, format({ game, characters: entries }));
   console.log(`${file}: ${entries.length} characters`);

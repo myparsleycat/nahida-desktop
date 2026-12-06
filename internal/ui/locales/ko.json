@@ -985,7 +985,7 @@
           "description": "\"{{name}}\" 안의 모드는 모델 뷰어에서 이 캐릭터의 툰 스타일을 사용합니다.",
           "game": "게임",
           "character": "캐릭터",
-          "search-placeholder": "캐릭터 검색",
+          "search-placeholder": "캐릭터 또는 의상 검색",
           "auto": "{{name}} (자동)",
           "select-game": "게임 선택",
           "#": {

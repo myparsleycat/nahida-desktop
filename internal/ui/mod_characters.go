@@ -61,16 +61,20 @@ func characterItems(game string, compare func(a, b string) int) []kit.Item {
 	})
 	items := make([]kit.Item, len(characters))
 	for i, c := range characters {
-		// The combobox filters by label, so the English name stays searchable in every language.
 		name := c.Name(lang)
-		label := name
+		item := kit.Item{Value: c.ID, Label: name}
 		if len(c.Forms) > 0 {
-			label = T(characterDialogPrefix+"auto", "name", name)
+			item.Label = T(characterDialogPrefix+"auto", "name", name)
 		}
 		if english := c.Name("en"); english != name {
-			label += " · " + english
+			if c.Outfit {
+				item.Description = english
+			} else {
+				// The standard combobox searches only the visible label.
+				item.Label += " · " + english
+			}
 		}
-		items[i] = kit.Item{Value: c.ID, Label: label}
+		items[i] = item
 	}
 	return items
 }
@@ -109,7 +113,7 @@ func (s *Shell) characterDialog(cx *fairy.Cx) {
 	}
 	const prefix = characterDialogPrefix
 	disabled := d.busy || !d.loaded
-	body := fairy.Col(s.characterFields("mod.character", &d.game, &d.id, disabled)...).Gap(16)
+	body := fairy.Col(s.characterFields(cx, "mod.character", &d.game, &d.id, disabled)...).Gap(16)
 
 	close := func() {
 		if !d.busy {
@@ -138,7 +142,7 @@ func (s *Shell) characterDialog(cx *fairy.Cx) {
 	})
 }
 
-func (s *Shell) characterFields(key string, game, id *string, disabled bool) []*fairy.El {
+func (s *Shell) characterFields(cx *fairy.Cx, key string, game, id *string, disabled bool) []*fairy.El {
 	const prefix = characterDialogPrefix
 	games := character.Games()
 	gameItems := make([]kit.Item, len(games))
@@ -151,9 +155,16 @@ func (s *Shell) characterFields(key string, game, id *string, disabled bool) []*
 		}, kit.Placeholder(T(prefix+"select-game")), kit.Disabled(disabled))),
 		modDialogField(
 			T(prefix+"character"),
-			kit.Combobox(key+".id."+*game, *id, characterItems(*game, s.nameCompare()),
-				func(value string) { *id = value }, kit.Placeholder(T(prefix+"search-placeholder")),
-				kit.Disabled(disabled || *game == "")),
+			s.characterCombobox(
+				cx,
+				key+".id",
+				*game,
+				*id,
+				func(value string) { *id = value },
+				disabled || *game == "",
+				T(prefix+"character"),
+				T(prefix+"search-placeholder"),
+			),
 		),
 	}
 }

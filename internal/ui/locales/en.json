@@ -988,7 +988,7 @@
           "description": "Mods in \"{{name}}\" use this character's toon style in the model viewer.",
           "game": "Game",
           "character": "Character",
-          "search-placeholder": "Search characters",
+          "search-placeholder": "Search characters or outfits",
           "auto": "{{name}} (Auto)",
           "select-game": "Select a game",
           "#": {

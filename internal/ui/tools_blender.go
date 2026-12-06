@@ -68,7 +68,7 @@ func (s *Shell) blenderLinkToolPage(cx *fairy.Cx) *fairy.El {
 	}
 	if b.state.Listening {
 		for _, link := range b.state.Links {
-			rows = append(rows, s.blenderLinkRow(link))
+			rows = append(rows, s.blenderLinkRow(cx, link))
 		}
 	}
 	// The viewer opens over this page; the mod screen shows its own.
@@ -76,7 +76,7 @@ func (s *Shell) blenderLinkToolPage(cx *fairy.Cx) *fairy.El {
 	return page.Child(s.blenderAddonSection(), toolSection(T(prefix+"connections"), rows...))
 }
 
-func (s *Shell) blenderLinkRow(link blenderlink.LinkState) *fairy.El {
+func (s *Shell) blenderLinkRow(cx *fairy.Cx, link blenderlink.LinkState) *fairy.El {
 	t := kit.T()
 	const prefix = "page.tools.blender_link."
 	b := &s.tools.blenderLink
@@ -141,9 +141,16 @@ func (s *Shell) blenderLinkRow(link blenderlink.LinkState) *fairy.El {
 			choice.importer, choice.character = game, ""
 		}
 	}, kit.Placeholder(T(prefix+"game")), kit.Disabled(sceneGame != "")).MinW(120)
-	characterSelect := kit.Combobox("tools.blender_link.character."+id, choice.character,
-		characterItems(choice.importer, s.nameCompare()), func(character string) { choice.character = character },
-		kit.Placeholder(T(prefix+"character")), kit.Disabled(choice.importer == "")).MinW(224)
+	characterSelect := s.characterCombobox(
+		cx,
+		"tools.blender_link.character."+id,
+		choice.importer,
+		choice.character,
+		func(character string) { choice.character = character },
+		choice.importer == "",
+		T(prefix+"character"),
+		T(prefix+"character"),
+	).W(224)
 
 	session, label := link.Session, scenes.SceneName(link.Session)
 	opening := s.blenderViewerOpening(session)

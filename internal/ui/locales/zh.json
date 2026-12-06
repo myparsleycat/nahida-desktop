@@ -985,7 +985,7 @@
           "description": "“{{name}}”中的模组在模型查看器中使用此角色的卡通风格。",
           "game": "游戏",
           "character": "角色",
-          "search-placeholder": "搜索角色",
+          "search-placeholder": "搜索角色或时装",
           "auto": "{{name}}（自动）",
           "select-game": "选择游戏",
           "#": {
