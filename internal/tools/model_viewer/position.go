@@ -2,9 +2,9 @@ package modelviewer
 
 import (
 	"container/list"
-	"errors"
 	"context"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"io"
 	"math"
