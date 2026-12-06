@@ -2,6 +2,7 @@ package modelviewer
 
 import (
 	"context"
+	"encoding/json"
 	"math"
 	"os"
 	"path/filepath"
@@ -370,6 +371,86 @@ func TestCharacterMotion_MorphWeightsSeam(t *testing.T) {
 	}
 	if got := weight(0.5); math.Abs(float64(got)-0.55) > 1e-6 {
 		t.Errorf("half carried entry weight = %v, want 0.55", got)
+	}
+}
+
+func TestCharacterMotion_MorphWeightsDirectionalMouth(t *testing.T) {
+	var doc characterGLTF
+	if err := json.Unmarshal([]byte(`{
+		"nodes": [{"extras": {"morph": {"mesh": "face", "targets": [
+			"Fac_Mth_R_Down", "Fac_Mth_L_Up", "Fac_Mth_R_Up", "Fac_Eye_R_Wink"
+		]}}}],
+		"animations": [{"samplers": [{"output": 0}], "channels": [
+			{"sampler": 0, "target": {"node": 0, "path": "weights"}}
+		]}]
+	}`), &doc); err != nil {
+		t.Fatal(err)
+	}
+	values := []float32{
+		-0.25, -0.5, 0.25, -0.125,
+		-0.75, -0.5, 0.75, -0.125,
+		0.25, -0.5, -0.25, -0.125,
+	}
+	independent := slices.Clone(values)
+	independent[0] = 0.125
+	for _, tt := range []struct {
+		name        string
+		game        string
+		values      []float32
+		frame, next int
+		fraction    float64
+		seams       []CharacterMotionSeam
+		want        []float32
+	}{
+		{
+			name: "up", game: "ZZMI", values: values, frame: 1, next: 1,
+			want: []float32{0, -0.5, 0.75, -0.125},
+		},
+		{
+			name: "down", game: "ZZMI", values: values, frame: 2, next: 2,
+			want: []float32{0.25, -0.5, 0, -0.125},
+		},
+		{
+			name: "interpolated neutral", game: "ZZMI", values: values, frame: 1, next: 2, fraction: 0.75,
+			want: []float32{0, -0.5, 0, -0.125},
+		},
+		{
+			name: "seam changes direction", game: "ZZMI", values: values, frame: 2, next: 2,
+			seams: []CharacterMotionSeam{{Last: 1, Entry: 2, Weight: 0.5}},
+			want:  []float32{0, -0.5, 0.5, -0.125},
+		},
+		{
+			name: "independent tracks", game: "ZZMI", values: independent, frame: 1, next: 1,
+			want: values[4:8],
+		},
+		{
+			name: "other game", game: "GIMI", values: values, frame: 1, next: 1,
+			want: values[4:8],
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			motion := CharacterMotion{Game: tt.game, nodes: []motionNode{{}}}
+			if err := motion.readClips(&doc, func(int, int) ([]float32, error) {
+				return slices.Clone(tt.values), nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+			weights := [][]float32{make([]float32, len(tt.want))}
+			if err := motion.MorphWeights(
+				0,
+				tt.frame,
+				tt.next,
+				tt.fraction,
+				tt.seams,
+				weights,
+				make([]bool, 1),
+			); err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(weights[0], tt.want) {
+				t.Errorf("weights = %v, want %v", weights[0], tt.want)
+			}
+		})
 	}
 }
 

@@ -390,7 +390,15 @@ func parseCharacterOriginal(compressed []byte, game string) (*CharacterOriginal,
 		mesh := doc.Meshes[*node.Mesh]
 		toMod := skeleton.toMod.mul(binds[*node.Skin])
 		for p := range mesh.Primitives {
-			part, err := readOriginalPart(doc, *node.Mesh, p, doc.Skins[*node.Skin].Joints, toMod, accessor)
+			part, err := readOriginalPart(
+				doc,
+				original.Game,
+				*node.Mesh,
+				p,
+				doc.Skins[*node.Skin].Joints,
+				toMod,
+				accessor,
+			)
 			if err != nil {
 				return nil, fmt.Errorf("mesh %s: %w", mesh.Name, err)
 			}
@@ -451,6 +459,7 @@ func readOriginalTargets(
 
 func readOriginalPart(
 	doc *characterGLTF,
+	game string,
 	meshIndex, primitiveIndex int,
 	joints []int,
 	toMod motionAffine,
@@ -527,13 +536,26 @@ func readOriginalPart(
 		if len(tags) != 0 && len(colors) == count*4 {
 			colors = slices.Clone(colors)
 			for v := range count {
-				linear := float64(tags[v*4])
-				if linear <= 0.0031308 {
-					colors[v*4] = float32(12.92 * linear)
-				} else {
-					colors[v*4] = float32(1.055*math.Pow(linear, 1/2.4) - 0.055)
+				colors[v*4] = linearToSRGB(tags[v*4])
+			}
+		}
+	} else if game == "ZZMI" && part.Role == OriginalRoleFace {
+		faceColors, err := read("COLOR_1", 4, false)
+		if err != nil {
+			return part, err
+		}
+		if faceColors != nil {
+			if len(faceColors) != count*4 {
+				return part, errors.New("face colours differ in length")
+			}
+			// The hosted face stores outline widths and material flags as linear RGB in COLOR_1.
+			for v := range count {
+				for channel := range 3 {
+					i := v*4 + channel
+					faceColors[i] = linearToSRGB(faceColors[i])
 				}
 			}
+			colors = faceColors
 		}
 	}
 	var eyeColors []float32
@@ -655,6 +677,14 @@ func readOriginalPart(
 		}
 	}
 	return part, nil
+}
+
+func linearToSRGB(value float32) float32 {
+	linear := float64(value)
+	if linear <= 0.0031308 {
+		return float32(12.92 * linear)
+	}
+	return float32(1.055*math.Pow(linear, 1/2.4) - 0.055)
 }
 
 // facialExpressionAtlasSlot holds the expression atlas of Genshin's Character_Uber_FacialUVExpression shader.

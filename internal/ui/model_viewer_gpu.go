@@ -651,6 +651,8 @@ func (r *viewerRenderer) targets(dev d3d.Device, width, height int, singleSample
 	}
 	var err error
 	if r.samples > 1 {
+		// A render-target-only color texture can resolve with stray pixels along triangle edges.
+		desc.BindFlags |= d3d.BIND_SHADER_RESOURCE
 		if r.color, err = dev.CreateTexture2D(&desc, nil); err != nil {
 			return err
 		}

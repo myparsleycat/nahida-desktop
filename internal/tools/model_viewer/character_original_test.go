@@ -47,6 +47,7 @@ func TestAhaOriginalFaceKeepsExpressionTags(t *testing.T) {
 	}
 	part, err := readOriginalPart(
 		&doc,
+		"SRMI",
 		0,
 		0,
 		nil,
@@ -58,5 +59,48 @@ func TestAhaOriginalFaceKeepsExpressionTags(t *testing.T) {
 	}
 	if want := []uint8{128, 128, 0, 255, 131, 128, 0, 255, 143, 128, 0, 255}; !slices.Equal(part.Colors, want) {
 		t.Errorf("face colours = %v, want %v", part.Colors, want)
+	}
+}
+
+func TestZZMIOriginalFaceKeepsGameVertexColors(t *testing.T) {
+	var doc characterGLTF
+	if err := json.Unmarshal([]byte(`{
+		"meshes":[{"primitives":[{"indices":4,"extras":{"role":"face"},
+			"attributes":{"POSITION":0,"JOINTS_0":1,"WEIGHTS_0":1,"COLOR_0":2,"COLOR_1":3}}]}]
+	}`), &doc); err != nil {
+		t.Fatal(err)
+	}
+	accessors := [][]float32{
+		{0, 0, 0, 1, 0, 0, 0, 1, 0}, make([]float32, 12),
+		{1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1},
+		{0, 1, 3360.0 / 65535, 0, .21586053, 1, 340.0 / 65535, .5, 0, 1, 3464.0 / 65535, 1},
+		{0, 1, 2},
+	}
+	for _, tt := range []struct {
+		game string
+		want []uint8
+	}{
+		{"ZZMI", []uint8{0, 255, 64, 0, 128, 255, 16, 128, 0, 255, 65, 255}},
+		{"GIMI", []uint8{255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255}},
+	} {
+		t.Run(tt.game, func(t *testing.T) {
+			part, err := readOriginalPart(
+				&doc,
+				tt.game,
+				0,
+				0,
+				nil,
+				motionIdentity(),
+				func(i, _ int) ([]float32, error) {
+					return slices.Clone(accessors[i]), nil
+				},
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(part.Colors, tt.want) {
+				t.Errorf("face colours = %v, want %v", part.Colors, tt.want)
+			}
+		})
 	}
 }

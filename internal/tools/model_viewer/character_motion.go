@@ -342,11 +342,16 @@ type CharacterMotionMorph struct {
 // weight of each key and how far it moves over the frames, and the largest step between two frames that a seam
 // carries on past it (see motionCarryStep).
 type motionMorphChannel struct {
-	morph  int
-	values []float32
-	low    []float32
-	ranges []float32
-	limit  float32
+	morph            int
+	values           []float32
+	low              []float32
+	ranges           []float32
+	limit            float32
+	directionalPairs []motionMorphPair
+}
+
+type motionMorphPair struct {
+	positive, negative int
 }
 
 func newMotionMorphChannel(morph, count int, values []float32) motionMorphChannel {
@@ -974,10 +979,42 @@ func (m *CharacterMotion) readMorphChannel(
 	if len(values) == 0 {
 		return motionMorphChannel{}, nil
 	}
-	return newMotionMorphChannel(index, count, values), nil
+	channel := newMotionMorphChannel(index, count, values)
+	if m.Game == "ZZMI" {
+		channel.directionalPairs = zzmiMouthMorphPairs(morph.Targets, values)
+	}
+	return channel, nil
 }
 
-// MorphRange is how far the clip moves key of Morphs[morph] over its frames, or 0 when it does not drive it.
+func zzmiMouthMorphPairs(targets []string, values []float32) []motionMorphPair {
+	const tolerance = 2.0 / 32767 // Two steps in the motion export's normalized int16 weights.
+	var pairs []motionMorphPair
+pairNames:
+	for _, names := range [...][2]string{
+		{"R_Up", "R_Down"}, {"L_Up", "L_Down"}, {"R_Out", "R_In"}, {"L_Out", "L_In"},
+		{"Up", "Down"}, {"Right", "Left"},
+	} {
+		positive := slices.Index(targets, "Fac_Mth_"+names[0])
+		negative := slices.Index(targets, "Fac_Mth_"+names[1])
+		if positive < 0 || negative < 0 {
+			continue
+		}
+		active := false
+		for frame := range slices.Chunk(values, len(targets)) {
+			a, b := frame[positive], frame[negative]
+			if !(abs32(a+b) <= tolerance) {
+				continue pairNames
+			}
+			active = active || max(abs32(a), abs32(b)) > tolerance
+		}
+		if active {
+			pairs = append(pairs, motionMorphPair{positive: positive, negative: negative})
+		}
+	}
+	return pairs
+}
+
+// MorphRange is the source weight range of key of Morphs[morph] over the clip, or 0 when it does not drive it.
 func (m *CharacterMotion) MorphRange(clip, morph, key int) float32 {
 	if clip < 0 || clip >= len(m.Clips) {
 		return 0
@@ -1043,6 +1080,11 @@ func (m *CharacterMotion) MorphWeights(
 			for k := range out {
 				out[k] = min(max(out[k], channel.low[k]), channel.low[k]+channel.ranges[k])
 			}
+		}
+		// These pairs encode one signed axis. Splitting it earlier would blend two directions through zero.
+		for _, pair := range channel.directionalPairs {
+			direction := out[pair.positive]*0.5 - out[pair.negative]*0.5
+			out[pair.positive], out[pair.negative] = max(direction, 0), max(-direction, 0)
 		}
 		driven[channel.morph] = true
 	}

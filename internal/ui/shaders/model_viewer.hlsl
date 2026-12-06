@@ -116,6 +116,8 @@ static const uint TOON_SRMI = 2;
 static const uint TOON_ZZMI = 3;
 static const uint TOON_WWMI = 4;
 static const uint TOON_EFMI = 5;
+static const uint ZZMI_FACE_SURFACE = 16;
+static const uint ZZMI_MOUTH_INTERIOR = 64;
 
 uint toonMode() { return (uint)(toonLight.w + 0.5); }
 
@@ -223,6 +225,7 @@ struct VSOut {
     float3 bitangent : BINORMAL;
     float4 color : COLOR;
     float4 shadowCoord : TEXCOORD1;
+    float zzmiMouthInterior : TEXCOORD3;
 };
 
 // The mesh builder flips V for WebGL's bottom-up rows; Direct3D rows run top-down.
@@ -312,6 +315,9 @@ VSOut vs_main(VSIn i, uint id : SV_VertexID) {
     o.tangent = float4(tangent, i.tangent.w);
     o.bitangent = cross(o.normal, tangent) * i.tangent.w;
     o.color = i.color;
+    uint faceFlags = (uint)(i.color.b * 255 + 0.5);
+    bool mouthInterior = (faceFlags & (ZZMI_FACE_SURFACE | ZZMI_MOUTH_INTERIOR)) == ZZMI_MOUTH_INTERIOR;
+    o.zzmiMouthInterior = mouthInterior && (flags & (FLAG_FACE | FLAG_VERTEX_COLOR)) == (FLAG_FACE | FLAG_VERTEX_COLOR) ? 1 : 0;
     float3 normal = dot(o.normal, o.normal) > 0 ? normalize(o.normal) : 0;
     o.shadowCoord = mul(shadowViewProj, float4(worldPos.xyz + normal * toonShadow.z, 1));
     return o;
@@ -911,13 +917,13 @@ float3 zzmiToon(VSOut i, float3 n, float3 v, float3 albedo) {
     float shade = (normalData.b * occlusion * 2 - 1) * 2 + NoL * occlusion;
     if (face) {
         // The face SDF turns soft past its threshold; the bands sharpen it again.
-        float faceFlag = fmod(floor(floor(vertexColor.b * 255 + 0.5) / 16), 2);
-        float2 faceUV = vertexColors && (flags & FLAG_UV1) != 0 && faceFlag < 0.5 ? i.uv1 : i.uv;
+        bool faceSkin = ((uint)(vertexColor.b * 255 + 0.5) & ZZMI_FACE_SURFACE) != 0;
+        float2 faceUV = vertexColors && (flags & FLAG_UV1) != 0 && !faceSkin ? i.uv1 : i.uv;
         float2 faceLight = toonFaceLight(mul((float3x3)world, faceForward.xyz), l);
         if (faceLight.y > 0.5) faceUV.x = 1 - faceUV.x;
         float4 faceMap = (flags & FLAG_DATA_MAP) != 0 ? dataMap.Sample(linearWrap, faceUV) : ZZMI_NEUTRAL_DATA;
         float threshold = 0.5 - 0.5 * faceLight.x;
-        float faceAO = faceFlag > 0.5 ? faceMap.a : 1;
+        float faceAO = faceSkin ? faceMap.a : 1;
         float faceLit = smoothstep(threshold - 0.5, threshold + 0.5, faceMap.r * 0.9 + 0.1) * faceAO;
         shade = (faceLit * 2 - 1) * occlusion;
     }
@@ -936,8 +942,9 @@ float3 zzmiToon(VSOut i, float3 n, float3 v, float3 albedo) {
                                    specularMaterial, specularTint);
     color += face ? 0 : specular * (skin ? 0.1 : 1);
 
-    // HoyoToon's rim covers the band whose depth steps away past the silhouette, on the lit side.
-    color += zzmiRim(n, v, l, skin) * ZZMI_RIM_STRENGTH * toonSilhouetteBand(i, v, 4) * saturate(NoL * 10);
+    // The normal-based silhouette band also lights the folds inside an open mouth, where there is no silhouette.
+    float rimStrength = (1 - i.zzmiMouthInterior) * ZZMI_RIM_STRENGTH;
+    color += zzmiRim(n, v, l, skin) * rimStrength * toonSilhouetteBand(i, v, 4) * saturate(NoL * 10);
 
     // The material map's blue above 0.2 marks emission; below it is the matcap mask, and the game's matcaps are not
     // in mods.
