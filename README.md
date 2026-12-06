@@ -100,6 +100,7 @@ Character sidebar:
 ### Model Viewer
 
 - Game-specific toon shading for GIMI, SRMI, WWMI, ZZMI, and EFMI mods
+- Loads Zstandard-compressed `.dds.zst`, `.buf.zst`, `.ib.zst`, and `.vb.zst` resources without extracting or modifying the mod files
 - Animation playback
 - Preview a mod's toggles and save the values to the INI or as a toggle preset
 - Save screenshots as mod previews
