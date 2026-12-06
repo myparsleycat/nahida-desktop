@@ -10,7 +10,7 @@ import (
 	"testing"
 )
 
-const viewerStreamReplayINI = `
+const viewerStreamResourcesINI = `
 [ResourceSO]
 type = Buffer
 stride = 40
@@ -20,6 +20,15 @@ stride = 40
 [ResourcePrevious]
 type = Buffer
 stride = 40
+[ResourceSecondPosition]
+filename = second.buf
+stride = 40
+[ResourceSecondTexcoord]
+filename = second-tc.buf
+stride = 20
+`
+
+const viewerStreamReplayINI = viewerStreamResourcesINI + `
 [CommandListReplay]
 if $ready == 0
 so0 = ref ResourceSO
@@ -31,25 +40,41 @@ so0 = null
 ResourceCurrent = copy ResourceSO
 ResourcePrevious = copy ResourceCurrent
 endif
-[ResourceSecondPosition]
-filename = second.buf
+`
+
+const viewerStreamSlotCaptureINI = viewerStreamResourcesINI + `
+[ResourceSnapshot]
 stride = 40
-[ResourceSecondTexcoord]
-filename = second-tc.buf
-stride = 20
+[CommandListReplay]
+if $ready == 0
+so0 = ref ResourceSO
+ResourcePrevious = ref so0
+vb0 = ResourcePos
+draw = 3, 0
+ResourceSnapshot = copy so0
+vb0 = ResourceSecondPosition
+draw = 3, 0
+so0 = null
+ResourceCurrent = copy ResourceSnapshot
+endif
 `
 
 func TestLoadModViewerStreamOutputPreservesTexturesAndVariableMeshes(t *testing.T) {
-	dir := t.TempDir()
-	writeViewerGeometryN(t, dir, 3)
-	second := make([]byte, 3*40)
-	for i := range 3 {
-		binary.LittleEndian.PutUint32(second[i*40:], math.Float32bits(float32(10+i)))
-	}
-	writeTextureFile(t, dir, "second.buf", second)
-	writeTextureFile(t, dir, "second-tc.buf", make([]byte, 6*20))
-	writeTextureFile(t, dir, "diffuse.png", encodeColorPNG(2, 2))
-	ini := `[Constants]
+	for _, test := range []struct{ name, ini string }{
+		{"resource alias chain", viewerStreamReplayINI},
+		{"slot capture", viewerStreamSlotCaptureINI},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeViewerGeometryN(t, dir, 3)
+			second := make([]byte, 3*40)
+			for i := range 3 {
+				binary.LittleEndian.PutUint32(second[i*40:], math.Float32bits(float32(10+i)))
+			}
+			writeTextureFile(t, dir, "second.buf", second)
+			writeTextureFile(t, dir, "second-tc.buf", make([]byte, 6*20))
+			writeTextureFile(t, dir, "diffuse.png", encodeColorPNG(2, 2))
+			ini := `[Constants]
 global $ready = 0
 global persist $outfit = 0
 [KeyOutfit]
@@ -77,26 +102,29 @@ endif
 endif
 [ResourceDiffuse]
 filename = diffuse.png
-` + viewerBodyResources + viewerStreamReplayINI
-	writeTextureFile(t, dir, "mod.ini", []byte(ini))
-	fixture := loadViewerDir(t, dir)
-	if len(fixture.result.Meshes) != 2 || len(fixture.result.Textures) != 1 {
-		t.Fatalf("meshes=%d textures=%v", len(fixture.result.Meshes), fixture.result.Textures)
-	}
-	for i, mesh := range fixture.result.Meshes {
-		geometry := readViewerMesh(t, fixture.protocol, mesh.GeometryURL)
-		if len(geometry.Positions) != 9 || len(geometry.Indices) != 3 || geometry.Positions[0] != float32(i*10) {
-			t.Fatalf("mesh %d: positions=%v indices=%v", i, geometry.Positions, geometry.Indices)
-		}
-	}
-	for value := range 3 {
-		state := evaluateViewerTransport(fixture.result, map[string]any{"outfit": value})
-		for i, mesh := range state.Meshes {
-			wantVisible := (i == 0) == (value == 0)
-			if mesh.Visible != wantVisible || mesh.Visible && mesh.TexKey != "diffuse::diffuse.png" {
-				t.Fatalf("outfit=%d mesh=%+v wantVisible=%v", value, mesh, wantVisible)
+` + viewerBodyResources + test.ini
+			writeTextureFile(t, dir, "mod.ini", []byte(ini))
+			fixture := loadViewerDir(t, dir)
+			if len(fixture.result.Meshes) != 2 || len(fixture.result.Textures) != 1 {
+				t.Fatalf("meshes=%d textures=%v", len(fixture.result.Meshes), fixture.result.Textures)
 			}
-		}
+			for i, mesh := range fixture.result.Meshes {
+				geometry := readViewerMesh(t, fixture.protocol, mesh.GeometryURL)
+				if len(geometry.Positions) != 9 || len(geometry.Indices) != 3 ||
+					geometry.Positions[0] != float32(i*10) {
+					t.Fatalf("mesh %d: positions=%v indices=%v", i, geometry.Positions, geometry.Indices)
+				}
+			}
+			for value := range 3 {
+				state := evaluateViewerTransport(fixture.result, map[string]any{"outfit": value})
+				for i, mesh := range state.Meshes {
+					wantVisible := (i == 0) == (value == 0)
+					if mesh.Visible != wantVisible || mesh.Visible && mesh.TexKey != "diffuse::diffuse.png" {
+						t.Fatalf("outfit=%d mesh=%+v wantVisible=%v", value, mesh, wantVisible)
+					}
+				}
+			}
+		})
 	}
 }
 
@@ -139,6 +167,160 @@ endif
 	geometry := readViewerMesh(t, fixture.protocol, fixture.result.Meshes[0].GeometryURL)
 	if len(geometry.Positions) != 9 || len(geometry.Indices) != 3 || geometry.Positions[0] != 10 {
 		t.Fatalf("positions=%v indices=%v", geometry.Positions, geometry.Indices)
+	}
+}
+
+func TestLoadModViewerCapturesGameStreamOutput(t *testing.T) {
+	dir := t.TempDir()
+	writeViewerGeometryN(t, dir, 3)
+	second := make([]byte, 3*40)
+	for vertex := range 3 {
+		binary.LittleEndian.PutUint32(second[vertex*40:], math.Float32bits(float32(10+vertex)))
+	}
+	writeTextureFile(t, dir, "second.buf", second)
+	writeTextureFile(t, dir, "mod.ini", []byte(`[Constants]
+global persist $frame = 0
+[KeyFrame]
+type = cycle
+$frame = 0, 1, 2, 3
+[TextureOverrideBlend]
+run = CommandListCapture
+[CommandListCapture]
+if DRAW_TYPE == 2 || DRAW_TYPE == 4
+    checktextureoverride = ib
+elif DRAW_TYPE == 1
+    if $frame == 3
+        so0 = ResourceSO
+        vb0 = ResourcePos
+        draw = 3, 0
+    elif $frame == 0
+        vb0 = ResourcePos
+        ResourceCurrent = ref so0
+        draw = 3, 0
+    elif $frame == 1
+        vb0 = ResourceSecondPosition
+        draw = 3, 0
+        ResourceCurrent = copy so0
+    elif $frame == 2
+        vb0 = ResourcePos
+        draw = 2, 0
+        ResourceCurrent = copy so0
+    endif
+endif
+[TextureOverrideLegs]
+ib = ResourceBodyIB
+vb0 = ResourceCurrent
+vb1 = ResourceTc
+drawindexed = 3, 0, 0
+[ResourceCurrent]
+stride = 40
+[ResourceSO]
+stride = 40
+[ResourceSecondPosition]
+filename = second.buf
+stride = 40
+`+viewerBodyResources))
+
+	fixture := loadViewerDir(t, dir)
+	for frame := range 4 {
+		state := evaluateViewerTransport(fixture.result, map[string]any{"frame": frame})
+		visible := 0
+		for index, mesh := range state.Meshes {
+			if !mesh.Visible {
+				continue
+			}
+			visible++
+			positions := readViewerMesh(t, fixture.protocol, fixture.result.Meshes[index].GeometryURL).Positions
+			if len(positions) != 9 || positions[0] != float32(10*frame) {
+				t.Fatalf("frame=%d positions=%v", frame, positions)
+			}
+		}
+		wantVisible := 1
+		if frame >= 2 {
+			wantVisible = 0
+		}
+		if visible != wantVisible {
+			t.Fatalf("frame=%d visible meshes=%d want=%d", frame, visible, wantVisible)
+		}
+	}
+}
+
+func TestLoadModViewerRejectsConflictingStreamCaptures(t *testing.T) {
+	const replay = `
+[Present]
+so0 = ResourceSO
+vb0 = ResourcePos
+draw = 3, 0
+ResourceSnapshot = copy so0
+`
+	const inherited = `
+[TextureOverrideBlend]
+vb0 = ResourcePos
+draw = 3, 0
+ResourceSnapshot = copy so0
+`
+	for _, test := range []struct{ name, capture, position string }{
+		{name: "nested copy", capture: replay + "if $flag\nResourceSnapshot = copy so0\nendif\n"},
+		{
+			name: "invalid reference",
+			capture: replay + `ResourcePrevious = ref so0
+[CommandListInvalid]
+so0 = ResourceOtherSO
+run = CustomShaderUnknown
+ResourcePrevious = ref so0
+`,
+			position: "ResourcePrevious",
+		},
+		{name: "snapshot and slot alias", capture: replay + "draw = 3, 0\nResourceSnapshot = ref so0\n"},
+		{name: "snapshot and resource alias", capture: replay + "draw = 3, 0\nResourceSnapshot = copy ResourceSO\n"},
+		{name: "invalid explicit replay and inherited capture", capture: inherited + replay + "draw = 4, 0\n"},
+		{name: "partial overwrite", capture: inherited + "draw = 2, 0\nResourceSnapshot = copy so0\n"},
+		{
+			name:    "missing position overwrite",
+			capture: inherited + "vb0 = ResourceMissing\ndraw = 3, 0\nResourceSnapshot = copy so0\n",
+		},
+		{
+			name:    "cleared position overwrite",
+			capture: inherited + "vb0 = null\ndraw = 3, 0\nResourceSnapshot = copy so0\n",
+		},
+		{
+			name:    "overlapping positions",
+			capture: inherited + "vb0 = ResourceSecondPosition\ndraw = 3, 0\nResourceSnapshot = copy so0\n",
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeViewerGeometryN(t, dir, 3)
+			writeTextureFile(t, dir, "second.buf", make([]byte, 3*40))
+			position := test.position
+			if position == "" {
+				position = "ResourceSnapshot"
+			}
+			ini := viewerBodyResources + viewerStreamResourcesINI + `
+[ResourceSnapshot]
+stride = 40
+[ResourceOtherSO]
+stride = 40
+[TextureOverrideAnchor]
+ib = ResourceBodyIB
+vb0 = ResourcePos
+vb1 = ResourceTc
+drawindexed = 3, 0, 0
+[TextureOverrideCaptured]
+ib = ResourceBodyIB
+vb0 = ` + position + `
+vb1 = ResourceTc
+drawindexed = 3, 0, 0
+` + test.capture
+			path := filepath.Join(dir, "mod.ini")
+			meshes, _, _, _, err := buildModelViewerDirectMeshes(path, "", parseModelViewerINI(ini, path).Sections)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(meshes) != 1 || meshes[0].sectionName != "Anchor" {
+				t.Fatalf("expected only the anchor mesh, got %d meshes", len(meshes))
+			}
+		})
 	}
 }
 
@@ -220,7 +402,7 @@ func TestModelViewerStreamOutputRejectsUnsupportedReplay(t *testing.T) {
 				sections,
 				resources,
 				newModelViewerBufferCache(context.Background()),
-			)
+			).outputs
 			if len(outputs) != 0 {
 				t.Fatalf("unsupported replay produced %d outputs", len(outputs))
 			}
@@ -311,7 +493,7 @@ so0 = null
 				sections,
 				resources,
 				newModelViewerBufferCache(context.Background()),
-			)
+			).outputs
 			output, exists := outputs["so"]
 			if exists != test.want {
 				t.Fatalf("output exists=%v want=%v", exists, test.want)
@@ -359,7 +541,7 @@ so0 = null
 		sections,
 		resources,
 		newModelViewerBufferCache(context.Background()),
-	)
+	).outputs
 	if len(outputs) != 0 {
 		t.Fatalf("directory link outside the mod folder produced %d streams", len(outputs))
 	}
@@ -399,7 +581,7 @@ endif
 		sections,
 		resources,
 		newModelViewerBufferCache(context.Background()),
-	)
+	).outputs
 	output, exists := outputs["so"]
 	if !exists {
 		t.Fatal("the inactive else arm discarded the bound stream")

@@ -67,6 +67,7 @@ type modelViewerSymbolicSectionState struct {
 	draws                 []modelViewerDirectDrawRecord
 	explicitDraw          bool
 	nestedSkip            ModelViewerDNF
+	streamOutputChanged   ModelViewerDNF
 	originalOverride      *ModelViewerDNF
 	rabbitFXPending       bool
 	rabbitFXReleased      bool
@@ -75,25 +76,27 @@ type modelViewerSymbolicSectionState struct {
 }
 
 type modelViewerSymbolicScanContext struct {
-	lookup        map[string]modINISection
-	variables     modelViewerConditionVariables
-	expansions    int
-	draws         int
-	seq           int
-	sectionName   string
-	commandForm   string
-	resourcesOnly bool
-	assigned      map[string]modelViewerAssignedValue
-	derived       map[string]modelViewerSymbolicNumber
+	lookup         map[string]modINISection
+	variables      modelViewerConditionVariables
+	expansions     int
+	draws          int
+	seq            int
+	sectionName    string
+	commandForm    string
+	resourcesOnly  bool
+	streamCaptures *modelViewerGameStreamCaptures
+	assigned       map[string]modelViewerAssignedValue
+	derived        map[string]modelViewerSymbolicNumber
 }
 
 // modelViewerSymbolicRootScanner scans several root sections of one INI. The section lookup and condition
 // variables depend only on the sections and defaults, so they are built on the first scan and shared by the
 // later ones, which only read them; defaults must not change between scans.
 type modelViewerSymbolicRootScanner struct {
-	sections  []modINISection
-	lookup    map[string]modINISection
-	variables modelViewerConditionVariables
+	sections       []modINISection
+	lookup         map[string]modINISection
+	variables      modelViewerConditionVariables
+	streamCaptures *modelViewerGameStreamCaptures
 }
 
 func newModelViewerSymbolicRootScanner(
@@ -116,6 +119,7 @@ func (s *modelViewerSymbolicRootScanner) scan(
 	// These callers inspect resource histories, so draw snapshots would be discarded.
 	ctx := &modelViewerSymbolicScanContext{
 		lookup: s.lookup, variables: variables, sectionName: section.Name, resourcesOnly: true,
+		streamCaptures: s.streamCaptures,
 	}
 	state := &modelViewerSymbolicSectionState{
 		buffers:          make(map[string][]modelViewerSymbolicAssignment),
@@ -223,7 +227,7 @@ func (c *modelViewerSymbolicScanContext) scan(
 	visiting map[string]bool,
 ) error {
 	stack = append([]modelViewerSymbolicBranchFrame(nil), stack...)
-	for _, raw := range lines {
+	for lineIndex, raw := range lines {
 		line := strings.TrimSpace(strings.SplitN(raw, ";", 2)[0])
 		if line == "" {
 			continue
@@ -320,7 +324,15 @@ func (c *modelViewerSymbolicScanContext) scan(
 				}
 			}
 		case "vb0":
-			state.copyBuffer(key, value, conditions, sequence)
+			c.copyBuffer(state, key, value, conditions, sequence)
+		case "so0", "pre so0":
+			if c.streamCaptures != nil {
+				state.streamOutputChanged = modelViewerDNFMergeExact(state.streamOutputChanged, conditions)
+			}
+		case "draw":
+			if c.streamCaptures != nil {
+				c.streamCaptures.collect(lines, lineIndex, value, state, conditions)
+			}
 		case "ib", "vb1", "vb2", "vb4":
 			resource := modelViewerTrimResourcePrefix(value)
 			if state.originalOverride != nil && strings.EqualFold(key, "ib") && resource != "" {
@@ -355,7 +367,7 @@ func (c *modelViewerSymbolicScanContext) scan(
 			state.assignRabbitFXMap(value, conditions, sequence)
 		default:
 			if strings.HasPrefix(strings.ToLower(key), "resource") || modelViewerUAVSlotRE.MatchString(key) {
-				state.copyBuffer(key, value, conditions, sequence)
+				c.copyBuffer(state, key, value, conditions, sequence)
 			}
 			if modelViewerUndefinedLocalSlotResource(key, value, c.lookup) {
 				continue
@@ -515,8 +527,12 @@ func (s *modelViewerSymbolicSectionState) keepRabbitFXReleasedDrawsOnGameTexture
 }
 
 func (c *modelViewerSymbolicScanContext) parseCondition(expression string) ModelViewerDNF {
+	tokens := tokenizeModelViewerDNF(expression)
+	if c.streamCaptures != nil {
+		foldModelViewerStreamDrawType(tokens)
+	}
 	parser := &modelViewerDNFParser{
-		tokens:   tokenizeModelViewerDNF(expression),
+		tokens:   tokens,
 		aliases:  c.variables.aliases,
 		domains:  c.variables.domains,
 		assigned: c.assigned,
@@ -555,7 +571,12 @@ func (c *modelViewerSymbolicScanContext) forgetAssignments(depth int) {
 // Copies through a compute UAV keep the input's bind-pose vertex addresses.
 // An empty resource represents the inherited vertex buffer, which the draw's
 // component overrides resolve after scanning; it must not become a file name.
-func (s *modelViewerSymbolicSectionState) copyBuffer(key, value string, conditions ModelViewerDNF, sequence int) {
+func (c *modelViewerSymbolicScanContext) copyBuffer(
+	s *modelViewerSymbolicSectionState,
+	key, value string,
+	conditions ModelViewerDNF,
+	sequence int,
+) {
 	key = strings.ToLower(key)
 	value = strings.TrimSpace(value)
 	for _, prefix := range []string{"copy ", "ref "} {
@@ -569,7 +590,7 @@ func (s *modelViewerSymbolicSectionState) copyBuffer(key, value string, conditio
 		return
 	}
 	if source == "null" {
-		if key == "vb0" {
+		if key == "vb0" && c.streamCaptures == nil {
 			return
 		}
 		s.buffers[key] = append(s.buffers[key], modelViewerSymbolicAssignment{

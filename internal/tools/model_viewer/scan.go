@@ -446,6 +446,7 @@ func completeModelViewerResolvedDraws(
 	overrideHashes map[string]string,
 	conditionVariables modelViewerConditionVariables,
 	resources map[string]modelViewerResource,
+	streamPositions map[string][]modelViewerSymbolicAssignment,
 	bufferConditions *modelViewerBufferConditions,
 ) []modelViewerResolvedDraw {
 	output := make([]modelViewerResolvedDraw, 0, len(records))
@@ -511,7 +512,9 @@ func completeModelViewerResolvedDraws(
 		for _, variant := range variants {
 			variant.state = applyModelViewerGlobalVertexBuffers(variant.state, global, layoutName)
 			resolved := []modelViewerSymbolicBufferVariant{variant}
-			if layoutName != "wwmi" && variant.state.vb0 == "" {
+			if positions := streamPositions[modelViewerNormalizeKey(variant.state.vb0)]; len(positions) != 0 {
+				resolved = bindModelViewerBufferVariants(resolved, "vb0", positions, bufferConditions.and)
+			} else if layoutName != "wwmi" && variant.state.vb0 == "" {
 				resolved = applyModelViewerFallbackVertexBuffers(
 					variant.state, variant.conditions, fallback, bufferConditions.and,
 				)
@@ -619,11 +622,20 @@ func buildModelViewerDirectScannedMeshesPrepared(
 	componentPositions, componentTexcoords := collectModelViewerComponentBuffers(sections, resourceMap)
 	var commandBuffers, hashCommandBuffers map[string]map[string][]modelViewerSymbolicAssignment
 	var bufferConditions modelViewerBufferConditions
-	streamOutputs := collectModelViewerStreamOutputs(modDir, sections, resourceMap, cache)
+	streamReplays := collectModelViewerStreamOutputs(modDir, sections, resourceMap, cache)
+	var streamPositions map[string][]modelViewerSymbolicAssignment
 	mergedSkinStarts := collectModelViewerMergedSkinStarts(modDir, filepath.Dir(iniPath), sections)
 	var packedResources map[string]int
 	var inlineResources map[string]modelViewerInlineObjectLayout
 	if layoutName != "wwmi" {
+		streamPositions, err = collectModelViewerGameStreamPositions(modDir, sections, variables, resourceMap, cache)
+		if err != nil {
+			return nil, nil, err
+		}
+		maps.DeleteFunc(streamPositions, func(name string, _ []modelViewerSymbolicAssignment) bool {
+			_, replayed := streamReplays.outputs[name]
+			return replayed || streamReplays.ambiguous[name]
+		})
 		commandBuffers, hashCommandBuffers, err = collectModelViewerComponentCommandBuffers(
 			sections,
 			variables,
@@ -650,6 +662,7 @@ func buildModelViewerDirectScannedMeshesPrepared(
 		collectModelViewerOverrideHashes(sections),
 		conditionVariables,
 		resourceMap,
+		streamPositions,
 		&bufferConditions,
 	)
 	if timing != nil {
@@ -691,7 +704,7 @@ func buildModelViewerDirectScannedMeshesPrepared(
 		)
 		if source.kind == "" && layoutName != "wwmi" {
 			resource := modelViewerNormalizeKey(draw.state.vb0)
-			if stream, ok := streamOutputs[resource]; ok {
+			if stream, ok := streamReplays.outputs[resource]; ok {
 				ib := resourceMap[modelViewerNormalizeKey(draw.state.ib)]
 				tc := resourceMap[modelViewerNormalizeKey(draw.state.vb1)]
 				if ib.Filename != "" && tc.Filename != "" {

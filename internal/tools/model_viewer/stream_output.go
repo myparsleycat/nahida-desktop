@@ -3,6 +3,7 @@ package modelviewer
 import (
 	"bytes"
 	"crypto/sha256"
+	"maps"
 	"strconv"
 	"strings"
 )
@@ -13,12 +14,24 @@ type modelViewerStreamOutput struct {
 	surfaceFiles map[string][32]byte
 }
 
+type modelViewerStreamCopy struct {
+	name   string
+	output modelViewerStreamOutput
+}
+
+type modelViewerStreamReplays struct {
+	outputs   map[string]modelViewerStreamOutput
+	ambiguous map[string]bool
+}
+
 // Ordered three-valued logic: false < unknown < true. min/max implement AND/OR.
 type modelViewerStreamBranch struct {
 	active, seen    int
 	uncertain       bool
 	positionChanged bool
 	position        string
+	boundStream     bool
+	otherStreamArm  bool
 }
 
 func modelViewerStreamCondition(expression string) int {
@@ -49,7 +62,7 @@ func collectModelViewerStreamOutputs(
 	sections []modINISection,
 	resources map[string]modelViewerResource,
 	cache *modelViewerBufferCache,
-) map[string]modelViewerStreamOutput {
+) modelViewerStreamReplays {
 	outputs := make(map[string]modelViewerStreamOutput)
 	ambiguous := make(map[string]bool)
 	aliases := make(map[string][]string)
@@ -66,6 +79,7 @@ func collectModelViewerStreamOutputs(
 		depth, bindDepth := 0, 0
 		invalid := false
 		stream := modelViewerStreamOutput{}
+		var copies []modelViewerStreamCopy
 		var branches []modelViewerStreamBranch
 		// A stream is kept only when every draw ran at the depth that bound it and
 		// the branch around that binding closed; a replay that is not a plain
@@ -76,10 +90,17 @@ func collectModelViewerStreamOutputs(
 			}
 			if invalid || !closed {
 				ambiguous[target] = true
+				for _, snapshot := range copies {
+					ambiguous[snapshot.name] = true
+				}
 			} else if len(stream.data) > 0 {
 				store(target, stream)
+				for _, snapshot := range copies {
+					store(snapshot.name, snapshot.output)
+				}
 			}
 			target, stream, invalid = "", modelViewerStreamOutput{}, false
+			copies = nil
 		}
 		for _, raw := range section.Lines {
 			line := strings.TrimSpace(strings.SplitN(raw, ";", 2)[0])
@@ -119,6 +140,8 @@ func collectModelViewerStreamOutputs(
 				frame.active = min(2-frame.seen, condition)
 				frame.seen = max(frame.seen, condition)
 				frame.uncertain = frame.uncertain || frame.active == 1
+				// Captures in this arm cannot read a binding from another arm.
+				frame.otherStreamArm = frame.boundStream
 				if frame.uncertain {
 					position = frame.position
 				}
@@ -131,8 +154,10 @@ func collectModelViewerStreamOutputs(
 				continue
 			}
 			active := 2
+			boundInOtherArm := false
 			for _, branch := range branches {
 				active = min(active, branch.active)
+				boundInOtherArm = boundInOtherArm || branch.otherStreamArm
 			}
 			if active == 0 {
 				continue
@@ -147,12 +172,38 @@ func collectModelViewerStreamOutputs(
 			referenced := strings.HasPrefix(strings.ToLower(value), "ref ")
 			if strings.HasPrefix(key, "resource") && resource != "" && (copied || referenced) {
 				name := modelViewerNormalizeKey(modelViewerResourceToken(key))
-				aliases[name] = appendUniqueModelViewer(aliases[name], resource)
+				if name != resource {
+					aliases[name] = appendUniqueModelViewer(aliases[name], resource)
+				}
+			}
+			if target != "" && !boundInOtherArm && strings.HasPrefix(key, "resource") {
+				name, reference := modelViewerStreamCaptureTarget(line)
+				destination, exists := resources[name]
+				if exists && destination.Filename == "" {
+					switch {
+					case invalid || depth != bindDepth || !reference && len(stream.data) == 0 ||
+						destination.Stride != 0 && destination.Stride != resources[target].Stride:
+						ambiguous[name] = true
+					case reference:
+						if name != target {
+							aliases[name] = appendUniqueModelViewer(aliases[name], target)
+						}
+					default:
+						output := stream
+						output.data = output.data[:len(output.data):len(output.data)]
+						output.surfaceFiles = maps.Clone(stream.surfaceFiles)
+						copies = append(copies, modelViewerStreamCopy{name: name, output: output})
+					}
+				}
 			}
 			switch key {
-			case "so0":
+			case "so0", "pre so0":
 				release(depth == bindDepth)
 				target, bindDepth = resource, depth
+				for index := range branches {
+					branches[index].boundStream = target != ""
+					branches[index].otherStreamArm = false
+				}
 			case "vb0":
 				position = resource
 				for index := range branches {
@@ -211,20 +262,26 @@ func collectModelViewerStreamOutputs(
 		// no branch opened after the binding is still open.
 		release(depth <= bindDepth)
 	}
-	// Ambiguity is resolved before aliasing so a conflicting replay can never be
-	// propagated through a copy, then copies of the completed stream (including
-	// previous-frame buffers) retain the same bind-pose layout. Cycles stay
-	// unresolved.
+	// A snapshot and an alias can expose different points in the replay. With
+	// no single source, neither the destination nor its aliases can be used.
+	for name, sources := range aliases {
+		if _, stored := outputs[name]; stored || len(sources) > 1 {
+			ambiguous[name] = true
+		}
+	}
 	for name := range ambiguous {
 		delete(outputs, name)
 	}
 	for range maxModelViewerResourceAliasDepth {
 		changed := false
 		for name, sources := range aliases {
-			if _, exists := outputs[name]; exists || ambiguous[name] || len(sources) != 1 {
+			if _, exists := outputs[name]; exists || ambiguous[name] {
 				continue
 			}
-			if stream, ok := outputs[sources[0]]; ok {
+			if source := sources[0]; ambiguous[source] {
+				ambiguous[name] = true
+				changed = true
+			} else if stream, ok := outputs[source]; ok {
 				outputs[name] = stream
 				changed = true
 			}
@@ -233,5 +290,5 @@ func collectModelViewerStreamOutputs(
 			break
 		}
 	}
-	return outputs
+	return modelViewerStreamReplays{outputs: outputs, ambiguous: ambiguous}
 }
