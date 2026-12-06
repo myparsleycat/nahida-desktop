@@ -3,11 +3,14 @@ package modelviewer
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"math"
 	"os"
 	"path/filepath"
 	"slices"
+	"sync"
 	"testing"
+	"time"
 )
 
 // mirroredTestMotion is a root with a left joint at mesh +X and a right joint at mesh -X, for a game whose mods
@@ -1061,4 +1064,128 @@ func TestCharacterMotion_MapPalettesNonFiniteVertex(t *testing.T) {
 			t.Errorf("MapPalettes() = %v, want %v", got[0], want)
 		}
 	})
+}
+
+func TestCharacterMotion_LazyCarryLimitsConcurrent(t *testing.T) {
+	rest := motionTRS{r: [4]float64{0, 0, 0, 1}, s: [3]float64{1, 1, 1}}
+	// Frames 5 and 6 hold at 4 so step(5,6) == 0; frame 7 moves by 1, matching the moving median of 1 (limit = 8).
+	// Without the lazily computed limit (limit == 0), carrySeam clamps before=last and evaluates to 5 instead of 6.
+	values := []float32{
+		0, 0, 0,
+		1, 0, 0,
+		2, 0, 0,
+		3, 0, 0,
+		4, 0, 0,
+		4, 0, 0,
+		4, 0, 0,
+		5, 0, 0,
+		5.5, 0, 0,
+	}
+	m := &CharacterMotion{
+		nodes:     []motionNode{{parent: -1, rest: rest, world: motionIdentity()}},
+		nodeOrder: []int{0},
+		Clips: []CharacterMotionClip{{
+			Name:     "starting",
+			Frames:   9,
+			channels: []motionChannel{{node: 0, path: motionTranslation, values: values}},
+			carry:    &motionCarryLimits{},
+		}},
+	}
+	if err := m.bindSkeleton(motionIdentity()); err != nil {
+		t.Fatal(err)
+	}
+
+	var wg sync.WaitGroup
+	errs := make(chan error, 8)
+	for range 8 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			pose := m.NewPose()
+			out := make([][12]float32, 1)
+			seam := []CharacterMotionSeam{{Last: 7, Entry: 8, Weight: 1}}
+			if err := pose.EvaluateFrom(0, seam, 0, 8, 8, 0, out); err != nil {
+				errs <- err
+				return
+			}
+			if math.Abs(float64(out[0][3])-6) > 1e-5 {
+				errs <- fmt.Errorf("out[0][3] = %v, want 6", out[0][3])
+			}
+		}()
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		t.Fatalf("concurrent lazy carry evaluate failed: %v", err)
+	}
+}
+
+func TestService_CharacterMotionCache(t *testing.T) {
+	service := New()
+	defer func() { _ = service.Shutdown() }()
+
+	dir := t.TempDir()
+	writeFile := func(name string, size int) string {
+		t.Helper()
+		file := filepath.Join(dir, name)
+		if err := os.WriteFile(file, make([]byte, size), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return file
+	}
+
+	f1, f2, f3 := writeFile("a.glb.gz", 16), writeFile("b.glb.gz", 24), writeFile("c.glb.gz", 32)
+	k1 := characterMotionCacheKey{game: "GIMI", id: "a", sha256: "1", path: f1}
+	k2 := characterMotionCacheKey{game: "GIMI", id: "b", sha256: "2", path: f2}
+	k3 := characterMotionCacheKey{game: "GIMI", id: "c", sha256: "3", path: f3}
+	m1, m2, m3 := &CharacterMotion{Character: "a"}, &CharacterMotion{Character: "b"}, &CharacterMotion{Character: "c"}
+
+	service.storeCachedMotion(k1, m1)
+	service.storeCachedMotion(k2, m2)
+	// Touch k1 so k2 becomes the LRU entry to be evicted when k3 arrives.
+	if got, ok := service.cachedMotion(k1, 16); !ok || got != m1 {
+		t.Fatalf("cachedMotion(k1) = %v, %v; want %v, true", got, ok, m1)
+	}
+	service.storeCachedMotion(k3, m3)
+	service.motionCacheMu.Lock()
+	for _, slot := range service.motionCache[len(service.motionCache):cap(service.motionCache)] {
+		if slot.motion != nil {
+			service.motionCacheMu.Unlock()
+			t.Fatal("expected evicted cache slot to clear its motion pointer")
+		}
+	}
+	service.motionCacheMu.Unlock()
+	if _, ok := service.cachedMotion(k2, 24); ok {
+		t.Error("expected LRU entry k2 to be evicted")
+	}
+	if got, ok := service.cachedMotion(k1, 16); !ok || got != m1 {
+		t.Fatalf("cachedMotion(k1) after eviction = %v, %v; want %v, true", got, ok, m1)
+	}
+
+	// Changing the backing file's mtime with the same size invalidates the memory entry.
+	future := time.Now().Add(2 * time.Second)
+	if err := os.Chtimes(f3, future, future); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := service.cachedMotion(k3, 32); ok {
+		t.Error("expected modified backing file mtime to invalidate cache entry")
+	}
+	service.storeCachedMotion(k3, m3)
+
+	// Deleting the backing file invalidates the memory entry.
+	if err := os.Remove(f1); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := service.cachedMotion(k1, 16); ok {
+		t.Error("expected missing backing file to invalidate cache entry")
+	}
+	if got, ok := service.cachedMotion(k3, 32); !ok || got != m3 {
+		t.Fatalf("cachedMotion(k3) = %v, %v; want %v, true", got, ok, m3)
+	}
+	if err := service.Shutdown(); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := service.cachedMotion(k3, 32); ok {
+		t.Error("expected Shutdown to clear motion cache")
+	}
 }

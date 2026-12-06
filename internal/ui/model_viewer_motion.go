@@ -16,6 +16,7 @@ import (
 	"github.com/myparsleycat/fairy/d3d"
 	"github.com/myparsleycat/fairy/kit"
 	"github.com/samber/lo"
+	"golang.org/x/sync/errgroup"
 
 	"nahida.live/desktop/internal/infra"
 	"nahida.live/desktop/internal/setting"
@@ -308,6 +309,10 @@ func (v *ModelViewer) setMotionLoop(on bool) {
 // syncMotion starts the character's motions for the scene shown when they are wanted, or stops them when they are
 // not or no longer apply. Call it on each build.
 func (v *ModelViewer) syncMotion() {
+	if v.motionSuppressed {
+		v.stopMotion()
+		return
+	}
 	wanted, known := v.motionWanted()
 	if !known {
 		return
@@ -325,7 +330,6 @@ func (v *ModelViewer) syncMotion() {
 // viewerMotionSource is a UI-thread snapshot of a scene mesh used when loading character motions off-thread.
 type viewerMotionSource struct {
 	info      modelviewer.ModelViewerMeshTransport
-	averaged  bool
 	positions []float32
 }
 
@@ -351,7 +355,7 @@ func (v *ModelViewer) startCharacterMotion(key viewerCharacterKey) {
 	scene, c := v.scene, v.character
 	sources := make([]viewerMotionSource, len(scene.meshes))
 	for i, mesh := range scene.meshes {
-		sources[i] = viewerMotionSource{info: mesh.info, averaged: mesh.averagedOutline}
+		sources[i] = viewerMotionSource{info: mesh.info}
 		if mesh.info.BlendURL != "" && !mesh.unloaded && !mesh.cpuDropped && mesh.positions != nil {
 			sources[i].positions = mesh.positions
 		}
@@ -404,8 +408,9 @@ func (v *ModelViewer) startCharacterMotion(key viewerCharacterKey) {
 	}()
 }
 
-// defaultClip is the first idle clip. Star Rail motions have no groups, so their idle clip is found by name.
-func (m *viewerMotion) defaultClip() string {
+// defaultClipIndex is the index of the first idle clip. Star Rail motions have no groups, so their idle clip is
+// found by name.
+func (m *viewerMotion) defaultClipIndex() int {
 	clips := m.motion.Clips
 	index := slices.IndexFunc(clips, func(clip modelviewer.CharacterMotionClip) bool { return clip.Group == "idle" })
 	if index < 0 {
@@ -413,7 +418,12 @@ func (m *viewerMotion) defaultClip() string {
 			return strings.EqualFold(clip.Name, "idle")
 		}), 0)
 	}
-	return m.clips[index].ID
+	return index
+}
+
+// defaultClip is the first idle clip.
+func (m *viewerMotion) defaultClip() string {
+	return m.clips[m.defaultClipIndex()].ID
 }
 
 // loopClip sets whether clip n repeats as a wallpaper or shot has it.
@@ -457,47 +467,68 @@ func loadViewerMotion(
 	game, id string,
 	progress modelviewer.CharacterFileProgress,
 ) (*viewerMotion, error) {
-	motion, err := tools.LoadCharacterMotion(ctx, game, id, progress)
-	if err != nil {
-		return nil, err
-	}
-	if len(motion.Clips) == 0 {
-		return nil, fmt.Errorf("character motion %s/%s has no clips", game, id)
-	}
-
 	type weighted struct {
 		index     int
 		positions []float32
 		blend     []uint16
 	}
-	palettes := map[string][]weighted{}
-	var order []string
+	var motion *modelviewer.CharacterMotion
+	loaded := make([]weighted, len(sources))
+	hasBlend := make([]bool, len(sources))
+
+	group, groupCtx := errgroup.WithContext(ctx)
+	group.SetLimit(viewerLoadConcurrency + 1)
+	group.Go(func() error {
+		var err error
+		motion, err = tools.LoadCharacterMotion(groupCtx, game, id, progress)
+		if err != nil {
+			return err
+		}
+		if len(motion.Clips) == 0 {
+			return fmt.Errorf("character motion %s/%s has no clips", game, id)
+		}
+		return nil
+	})
 	for index, source := range sources {
 		info := source.info
 		if info.BlendURL == "" || info.BlendPalette == "" {
 			continue
 		}
-		data, err := read(ctx, info.BlendURL)
-		if err != nil {
-			return nil, fmt.Errorf("mesh %s bone weights: %w", info.ID, err)
-		}
+		hasBlend[index] = true
 		positions := source.positions
-		if positions == nil {
-			decoded, err := readViewerMesh(ctx, read, info, source.averaged)
+		group.Go(func() error {
+			data, err := read(groupCtx, info.BlendURL)
 			if err != nil {
-				return nil, fmt.Errorf("mesh %s: %w", info.ID, err)
+				return fmt.Errorf("mesh %s bone weights: %w", info.ID, err)
 			}
-			positions = decoded.positions
+			if positions == nil {
+				if positions, err = readViewerMeshPositions(groupCtx, read, info); err != nil {
+					return fmt.Errorf("mesh %s: %w", info.ID, err)
+				}
+			}
+			blend, err := decodeMotionBlend(info.ID, data, len(positions)/3)
+			if err != nil {
+				return err
+			}
+			loaded[index] = weighted{index: index, positions: positions, blend: blend}
+			return nil
+		})
+	}
+	if err := group.Wait(); err != nil {
+		return nil, err
+	}
+
+	palettes := map[string][]weighted{}
+	var order []string
+	for index, source := range sources {
+		if !hasBlend[index] {
+			continue
 		}
-		blend, err := decodeMotionBlend(info.ID, data, len(positions)/3)
-		if err != nil {
-			return nil, err
+		palette := source.info.BlendPalette
+		if _, ok := palettes[palette]; !ok {
+			order = append(order, palette)
 		}
-		if _, ok := palettes[info.BlendPalette]; !ok {
-			order = append(order, info.BlendPalette)
-		}
-		palettes[info.BlendPalette] = append(palettes[info.BlendPalette],
-			weighted{index: index, positions: positions, blend: blend})
+		palettes[palette] = append(palettes[palette], loaded[index])
 	}
 	if len(order) == 0 {
 		return nil, errMotionNoBlend
@@ -561,19 +592,8 @@ func loadViewerMotion(
 		}
 	}
 
-	pose, bones := motion.NewPose(), make([][12]float32, nodes)
+	m.clips = make([]modelviewer.ModelViewerAnimationClip, len(motion.Clips))
 	for i, clip := range motion.Clips {
-		box, err := clipBox(pose, m.boxes, bones, i, clip.Frames, func(frame int) []bool {
-			return motion.StowedNodesAt(i, frame)
-		})
-		if err != nil {
-			return nil, fmt.Errorf("clip %q: %w", clip.Name, err)
-		}
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		m.clipBoxes[i], m.clipBoxesValid[i] = box, true
-
 		frames := make([]modelviewer.ModelViewerAnimationFrame, clip.Frames)
 		for f := range frames {
 			frames[f] = modelviewer.ModelViewerAnimationFrame{
@@ -581,14 +601,29 @@ func loadViewerMotion(
 				Time:  float64(f) / motion.FPS,
 			}
 		}
-		m.clips = append(m.clips, modelviewer.ModelViewerAnimationClip{
+		m.clips[i] = modelviewer.ModelViewerAnimationClip{
 			ID: strconv.Itoa(i), Label: clip.Name, FPS: motion.FPS,
 			FrameStart: 0, FrameEnd: clip.Frames - 1, Loop: clip.Repeats(), LoopStart: clip.LoopStart,
 			LoopEnd:   clip.LoopEnd,
 			LoopEntry: clip.LoopEntry,
 			Frames:    frames,
-		})
+		}
 	}
+
+	// Precompute only the initial clip's bounds off-thread; other clips compute on demand in clipBoxFor.
+	defaultIndex := m.defaultClipIndex()
+	clip := motion.Clips[defaultIndex]
+	pose, bones := motion.NewPose(), make([][12]float32, nodes)
+	box, err := clipBox(pose, m.boxes, bones, defaultIndex, clip.Frames, func(frame int) []bool {
+		return motion.StowedNodesAt(defaultIndex, frame)
+	})
+	if err != nil {
+		return nil, fmt.Errorf("clip %q: %w", clip.Name, err)
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	m.clipBoxes[defaultIndex], m.clipBoxesValid[defaultIndex] = box, true
 	return m, nil
 }
 

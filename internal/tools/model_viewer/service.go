@@ -32,6 +32,13 @@ type Service struct {
 	motionFiles chan struct{}
 	// motionPrune clears the motion cache of files the index no longer names, once per process.
 	motionPrune sync.Once
+	// motionCache holds recently parsed character motions so reopening the same character skips disk verification,
+	// decompression and glTF parsing. Cleared on shutdown or after characterMotionCacheTTL of inactivity.
+	motionCacheMu     sync.Mutex
+	motionCache       []cachedCharacterMotion
+	motionCacheTimer  *time.Timer
+	motionCacheGen    uint64
+	motionCacheClosed bool
 	// originalFiles and originalPrune do the same for the original model cache.
 	originalFiles chan struct{}
 	originalPrune sync.Once

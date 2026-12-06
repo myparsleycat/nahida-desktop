@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
+	"fmt"
 	"math"
 	"slices"
 	"testing"
@@ -91,6 +92,7 @@ func TestLoadViewerMotionUsesSnapshot(t *testing.T) {
 	motion := &modelviewer.CharacterMotion{
 		FPS: 60,
 		Clips: []modelviewer.CharacterMotionClip{
+			{Name: "attack", Group: "combat", Frames: 2},
 			{Name: "idle", Group: "idle", Frames: 2, Loop: true},
 		},
 	}
@@ -108,8 +110,8 @@ func TestLoadViewerMotionUsesSnapshot(t *testing.T) {
 		{
 			info: modelviewer.ModelViewerMeshTransport{
 				ID: "hair", GeometryURL: "geom://2", BlendURL: "blend://2", BlendPalette: "hair",
+				ShapeTargets: []modelviewer.ModelViewerShapeTarget{{Var: "shape", PositionsURL: "shape://2"}},
 			},
-			averaged: true,
 		},
 	}
 	blendBytes := testRawBlend([4]uint16{0, 0, 0, 0}, [4]uint16{65535, 0, 0, 0})
@@ -121,8 +123,7 @@ func TestLoadViewerMotionUsesSnapshot(t *testing.T) {
 		case "geom://2":
 			return geomBytes, nil
 		default:
-			t.Fatalf("unexpected read of %s", url)
-			return nil, nil
+			return nil, fmt.Errorf("unexpected read of %s", url)
 		}
 	}
 
@@ -133,9 +134,12 @@ func TestLoadViewerMotionUsesSnapshot(t *testing.T) {
 	if m.scene != nil {
 		t.Error("loadViewerMotion attached a scene before UI-thread install")
 	}
-	if len(m.meshes) != 2 || len(m.clips) != 1 || !slices.Equal(m.clipBoxesValid, []bool{true}) {
-		t.Fatalf("loaded meshes=%d clips=%d valid=%v; want 2 meshes, 1 clip, [true]",
+	if len(m.meshes) != 2 || len(m.clips) != 2 || !slices.Equal(m.clipBoxesValid, []bool{false, true}) {
+		t.Fatalf("loaded meshes=%d clips=%d valid=%v; want 2 meshes, 2 clips, [false true]",
 			len(m.meshes), len(m.clips), m.clipBoxesValid)
+	}
+	if box := m.clipBoxFor(0); !box.ok || !m.clipBoxesValid[0] {
+		t.Errorf("clipBoxFor(0) = %+v (valid=%v), want computed box", box, m.clipBoxesValid[0])
 	}
 	if !m.restBox.ok || m.restBox.minimum != (vec3{-1, -2, -3}) || m.restBox.maximum != (vec3{4, 5, 6}) {
 		t.Errorf("restBox = %+v, want [-1 -2 -3]..[4 5 6]", m.restBox)

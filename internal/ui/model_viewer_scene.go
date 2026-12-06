@@ -438,12 +438,11 @@ func (m *viewerMesh) drawn() bool {
 	return m.state.Visible && !m.overlayShadow
 }
 
-// decodeViewerMesh reads the MVG3 mesh buffer the backend writes (see modelViewerMeshBytes).
-func decodeViewerMesh(data []byte, averagedOutline bool) (*viewerMesh, error) {
+// parseViewerMeshHeader validates the MVG3 header and layout, returning the seven element counts.
+func parseViewerMeshHeader(data []byte) (counts [7]int, err error) {
 	if len(data) < 32 || string(data[:4]) != "MVG3" {
-		return nil, errors.New("invalid model viewer mesh header")
+		return counts, errors.New("invalid model viewer mesh header")
 	}
-	var counts [7]int
 	for i := range counts {
 		counts[i] = int(binary.LittleEndian.Uint32(data[4+i*4:]))
 	}
@@ -458,8 +457,29 @@ func decodeViewerMesh(data []byte, averagedOutline bool) (*viewerMesh, error) {
 		uvs1 != 0 && uvs1 != vertices*2,
 		colors != 0 && colors != vertices*4,
 		len(data) != 32+colors+(positions+normals+tangents+uvs+uvs1+indices)*4:
-		return nil, errors.New("invalid model viewer mesh layout")
+		return counts, errors.New("invalid model viewer mesh layout")
 	}
+	return counts, nil
+}
+
+// decodeViewerMeshPositions reads only the vertex positions from an MVG3 mesh buffer.
+func decodeViewerMeshPositions(data []byte) ([]float32, error) {
+	counts, err := parseViewerMeshHeader(data)
+	if err != nil {
+		return nil, err
+	}
+	return float32s(data[32 : 32+counts[0]*4]), nil
+}
+
+// decodeViewerMesh reads the MVG3 mesh buffer the backend writes (see modelViewerMeshBytes).
+func decodeViewerMesh(data []byte, averagedOutline bool) (*viewerMesh, error) {
+	counts, err := parseViewerMeshHeader(data)
+	if err != nil {
+		return nil, err
+	}
+	positions, normals, tangents, uvs, uvs1, colors, indices := counts[0], counts[1], counts[2], counts[3],
+		counts[4], counts[5], counts[6]
+	vertices := positions / 3
 	offset := 32
 	floats := func(count int) []float32 {
 		values := float32s(data[offset : offset+count*4])

@@ -915,6 +915,7 @@ func (p *liveWallpaperTool) editLayer(s *Shell, index int, path string) {
 	}
 	v := p.editor
 	v.editingWallpaper = true
+	v.motionSuppressed = p.layerBatch != nil
 	v.wallpaperAspect = float64(p.preset.Scene.Size.X) / float64(p.preset.Scene.Size.Y)
 	v.openFailed = func(err error) {
 		if p.layerBatch != nil {

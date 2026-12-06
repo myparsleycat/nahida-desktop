@@ -4,7 +4,10 @@ import (
 	"cmp"
 	"context"
 	"math"
+	"runtime"
 	"slices"
+
+	"golang.org/x/sync/errgroup"
 )
 
 const (
@@ -136,11 +139,30 @@ func (m *CharacterMotion) MapPalettes(ctx context.Context, palettes []MotionPale
 	fallback := m.fallbackJoints()
 	votes := make([]motionVotes, len(palettes))
 	offsets := make([]int, len(palettes)+1)
-	for i, palette := range palettes {
-		if err := ctx.Err(); err != nil {
+	if len(palettes) <= 1 || runtime.GOMAXPROCS(0) <= 1 {
+		for i, palette := range palettes {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+			votes[i] = m.votePalette(grid, bones, palette)
+		}
+	} else {
+		group, groupCtx := errgroup.WithContext(ctx)
+		group.SetLimit(min(runtime.GOMAXPROCS(0), len(palettes)))
+		for i, palette := range palettes {
+			group.Go(func() error {
+				if err := groupCtx.Err(); err != nil {
+					return err
+				}
+				votes[i] = m.votePalette(grid, bones, palette)
+				return nil
+			})
+		}
+		if err := group.Wait(); err != nil {
 			return nil, err
 		}
-		votes[i] = m.votePalette(grid, bones, palette)
+	}
+	for i := range palettes {
 		offsets[i+1] = offsets[i] + len(votes[i].centres)
 	}
 	links, err := motionSeamLinks(ctx, palettes, offsets, m.fromMetres(motionSeamDistance))
@@ -895,27 +917,6 @@ func motionCell(x, y, z float32, size float64) [3]int32 {
 	}
 }
 
-// eachReference calls yield with every reference vertex bucketed in grid in a point's cell or a neighbouring one,
-// and its squared distance to the point.
-func (m *CharacterMotion) eachReference(
-	grid map[[3]int32][]int32,
-	x, y, z float32,
-	yield func(index int32, distance float32),
-) {
-	cell := motionCell(x, y, z, m.fromMetres(motionMapCell))
-	for dx := int32(-1); dx <= 1; dx++ {
-		for dy := int32(-1); dy <= 1; dy++ {
-			for dz := int32(-1); dz <= 1; dz++ {
-				for _, index := range grid[[3]int32{cell[0] + dx, cell[1] + dy, cell[2] + dz}] {
-					p := m.refs[index].position
-					ex, ey, ez := p[0]-x, p[1]-y, p[2]-z
-					yield(index, ex*ex+ey*ey+ez*ez)
-				}
-			}
-		}
-	}
-}
-
 // referenceWeights blends, into out, the bone weights of up to motionMapNeighbours reference vertices of skin, or of
 // any skin when it is negative, nearest a point in its grid neighbourhood, by inverse squared distance. It returns
 // the blended node weights, which sum to one, or none when no weighted one lies in the neighbourhood, and the
@@ -932,18 +933,30 @@ func (m *CharacterMotion) referenceWeights(
 	}
 	var nearest [motionMapNeighbours]near
 	count := 0
-	m.eachReference(grid, x, y, z, func(index int32, distance float32) {
-		if skin >= 0 && int(m.refs[index].skin) != skin ||
-			count == len(nearest) && distance >= nearest[count-1].distance {
-			return
+	cell := motionCell(x, y, z, m.fromMetres(motionMapCell))
+	for dx := int32(-1); dx <= 1; dx++ {
+		for dy := int32(-1); dy <= 1; dy++ {
+			for dz := int32(-1); dz <= 1; dz++ {
+				for _, index := range grid[[3]int32{cell[0] + dx, cell[1] + dy, cell[2] + dz}] {
+					ref := &m.refs[index]
+					if skin >= 0 && int(ref.skin) != skin {
+						continue
+					}
+					ex, ey, ez := ref.position[0]-x, ref.position[1]-y, ref.position[2]-z
+					distance := ex*ex + ey*ey + ez*ez
+					if count == len(nearest) && distance >= nearest[count-1].distance {
+						continue
+					}
+					i := min(count, len(nearest)-1)
+					for ; i > 0 && nearest[i-1].distance > distance; i-- {
+						nearest[i] = nearest[i-1]
+					}
+					nearest[i] = near{index: index, distance: distance}
+					count = min(count+1, len(nearest))
+				}
+			}
 		}
-		i := min(count, len(nearest)-1)
-		for ; i > 0 && nearest[i-1].distance > distance; i-- {
-			nearest[i] = nearest[i-1]
-		}
-		nearest[i] = near{index: index, distance: distance}
-		count = min(count+1, len(nearest))
-	})
+	}
 
 	out = out[:0]
 	if count == 0 {

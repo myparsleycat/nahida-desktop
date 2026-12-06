@@ -150,6 +150,7 @@ func (t *Service) CleanupModelViewer(_ context.Context, memorySessionID string) 
 }
 
 func (t *Service) shutdownModelViewer() error {
+	t.closeCharacterMotionCache()
 	t.modelViewerMu.Lock()
 	t.modelViewerShutdown = true
 	t.cancelModelViewerMemoryReleaseLocked()

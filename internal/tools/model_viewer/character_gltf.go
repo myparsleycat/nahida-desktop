@@ -144,8 +144,28 @@ func readCharacterAccessor(doc *characterGLTF, bin []byte, index, components int
 		return nil, fmt.Errorf("accessor %d does not exist", index)
 	}
 	accessor := doc.Accessors[index]
-	width := map[string]int{"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT4": 16}[accessor.Type]
-	size := map[int]int{5120: 1, 5121: 1, 5122: 2, 5123: 2, 5125: 4, 5126: 4}[accessor.ComponentType]
+	var width int
+	switch accessor.Type {
+	case "SCALAR":
+		width = 1
+	case "VEC2":
+		width = 2
+	case "VEC3":
+		width = 3
+	case "VEC4":
+		width = 4
+	case "MAT4":
+		width = 16
+	}
+	var size int
+	switch accessor.ComponentType {
+	case 5120, 5121:
+		size = 1
+	case 5122, 5123:
+		size = 2
+	case 5125, 5126:
+		size = 4
+	}
 	if width != components || size == 0 || accessor.BufferView == nil || accessor.Count < 0 {
 		return nil, fmt.Errorf("accessor %d has an unexpected layout", index)
 	}
@@ -165,38 +185,159 @@ func readCharacterAccessor(doc *characterGLTF, bin []byte, index, components int
 		}
 	}
 	out := make([]float32, accessor.Count*width)
-	for element := range accessor.Count {
-		at := start + element*stride
-		for component := range width {
-			raw := bin[at+component*size:]
-			var value float32
-			switch accessor.ComponentType {
-			case 5126:
-				value = math.Float32frombits(binary.LittleEndian.Uint32(raw))
-			case 5125:
-				value = float32(binary.LittleEndian.Uint32(raw))
-			case 5123:
-				value = float32(binary.LittleEndian.Uint16(raw))
-				if accessor.Normalized {
-					value /= 65535
+	if accessor.Count == 0 {
+		return out, nil
+	}
+	packed := stride == width*size
+	switch accessor.ComponentType {
+	case 5126:
+		if packed {
+			raw := bin[start : start+len(out)*4]
+			for i := range out {
+				out[i] = math.Float32frombits(binary.LittleEndian.Uint32(raw[i*4:]))
+			}
+			return out, nil
+		}
+		for element := range accessor.Count {
+			at := start + element*stride
+			for component := range width {
+				out[element*width+component] = math.Float32frombits(binary.LittleEndian.Uint32(bin[at+component*4:]))
+			}
+		}
+	case 5125:
+		if packed {
+			raw := bin[start : start+len(out)*4]
+			for i := range out {
+				out[i] = float32(binary.LittleEndian.Uint32(raw[i*4:]))
+			}
+			return out, nil
+		}
+		for element := range accessor.Count {
+			at := start + element*stride
+			for component := range width {
+				out[element*width+component] = float32(binary.LittleEndian.Uint32(bin[at+component*4:]))
+			}
+		}
+	case 5123:
+		if accessor.Normalized {
+			if packed {
+				raw := bin[start : start+len(out)*2]
+				for i := range out {
+					out[i] = float32(binary.LittleEndian.Uint16(raw[i*2:])) / 65535
 				}
-			case 5122:
-				value = float32(int16(binary.LittleEndian.Uint16(raw)))
-				if accessor.Normalized {
-					value = max(value/32767, -1)
-				}
-			case 5121:
-				value = float32(raw[0])
-				if accessor.Normalized {
-					value /= 255
-				}
-			case 5120:
-				value = float32(int8(raw[0]))
-				if accessor.Normalized {
-					value = max(value/127, -1)
+				return out, nil
+			}
+			for element := range accessor.Count {
+				at := start + element*stride
+				for component := range width {
+					out[element*width+component] = float32(binary.LittleEndian.Uint16(bin[at+component*2:])) / 65535
 				}
 			}
-			out[element*width+component] = value
+			return out, nil
+		}
+		if packed {
+			raw := bin[start : start+len(out)*2]
+			for i := range out {
+				out[i] = float32(binary.LittleEndian.Uint16(raw[i*2:]))
+			}
+			return out, nil
+		}
+		for element := range accessor.Count {
+			at := start + element*stride
+			for component := range width {
+				out[element*width+component] = float32(binary.LittleEndian.Uint16(bin[at+component*2:]))
+			}
+		}
+	case 5122:
+		if accessor.Normalized {
+			if packed {
+				raw := bin[start : start+len(out)*2]
+				for i := range out {
+					out[i] = max(float32(int16(binary.LittleEndian.Uint16(raw[i*2:])))/32767, -1)
+				}
+				return out, nil
+			}
+			for element := range accessor.Count {
+				at := start + element*stride
+				for component := range width {
+					v := float32(int16(binary.LittleEndian.Uint16(bin[at+component*2:])))
+					out[element*width+component] = max(v/32767, -1)
+				}
+			}
+			return out, nil
+		}
+		if packed {
+			raw := bin[start : start+len(out)*2]
+			for i := range out {
+				out[i] = float32(int16(binary.LittleEndian.Uint16(raw[i*2:])))
+			}
+			return out, nil
+		}
+		for element := range accessor.Count {
+			at := start + element*stride
+			for component := range width {
+				out[element*width+component] = float32(int16(binary.LittleEndian.Uint16(bin[at+component*2:])))
+			}
+		}
+	case 5121:
+		if accessor.Normalized {
+			if packed {
+				raw := bin[start : start+len(out)]
+				for i, b := range raw {
+					out[i] = float32(b) / 255
+				}
+				return out, nil
+			}
+			for element := range accessor.Count {
+				at := start + element*stride
+				for component := range width {
+					out[element*width+component] = float32(bin[at+component]) / 255
+				}
+			}
+			return out, nil
+		}
+		if packed {
+			raw := bin[start : start+len(out)]
+			for i, b := range raw {
+				out[i] = float32(b)
+			}
+			return out, nil
+		}
+		for element := range accessor.Count {
+			at := start + element*stride
+			for component := range width {
+				out[element*width+component] = float32(bin[at+component])
+			}
+		}
+	case 5120:
+		if accessor.Normalized {
+			if packed {
+				raw := bin[start : start+len(out)]
+				for i, b := range raw {
+					out[i] = max(float32(int8(b))/127, -1)
+				}
+				return out, nil
+			}
+			for element := range accessor.Count {
+				at := start + element*stride
+				for component := range width {
+					out[element*width+component] = max(float32(int8(bin[at+component]))/127, -1)
+				}
+			}
+			return out, nil
+		}
+		if packed {
+			raw := bin[start : start+len(out)]
+			for i, b := range raw {
+				out[i] = float32(int8(b))
+			}
+			return out, nil
+		}
+		for element := range accessor.Count {
+			at := start + element*stride
+			for component := range width {
+				out[element*width+component] = float32(int8(bin[at+component]))
+			}
 		}
 	}
 	return out, nil

@@ -138,6 +138,18 @@ func readViewerMesh(
 	return mesh, nil
 }
 
+func readViewerMeshPositions(
+	ctx context.Context,
+	read viewerReader,
+	info modelviewer.ModelViewerMeshTransport,
+) ([]float32, error) {
+	data, err := read(ctx, info.GeometryURL)
+	if err != nil {
+		return nil, err
+	}
+	return decodeViewerMeshPositions(data)
+}
+
 // viewerMeshUpload is what the GPU copy of a mesh is made from, taken on the UI thread.
 type viewerMeshUpload struct {
 	current          []float32

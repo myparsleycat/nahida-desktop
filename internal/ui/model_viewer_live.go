@@ -307,18 +307,14 @@ func (v *ModelViewer) reloadMotionBlend(scene *viewerScene, m *viewerMotion, i i
 	if v.meshLoads == nil {
 		v.meshLoads = make(chan struct{}, viewerLoadConcurrency)
 	}
-	ctx, loads, read, post, averaged := m.beginBlendLoad(v.ctx, i), v.meshLoads, v.read, v.poster(),
-		mesh.averagedOutline
+	ctx, loads, read, post := m.beginBlendLoad(v.ctx, i), v.meshLoads, v.read, v.poster()
 	go func() {
 		positions := held
 		var err error
 		if positions == nil {
 			select {
 			case loads <- struct{}{}:
-				var decoded *viewerMesh
-				if decoded, err = readViewerMesh(ctx, read, info, averaged); err == nil {
-					positions = decoded.positions
-				}
+				positions, err = readViewerMeshPositions(ctx, read, info)
 				<-loads
 			case <-ctx.Done():
 				err = ctx.Err()

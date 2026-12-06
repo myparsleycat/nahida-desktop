@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/sha256"
 	_ "embed"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -19,6 +20,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"nahida.live/desktop/internal/appdata"
 	"nahida.live/desktop/internal/diskio"
@@ -37,7 +39,111 @@ const (
 	characterMotionMaxGLB = 256 << 20
 	// characterMotionMaxFPS bounds the sample rate a motion file may declare.
 	characterMotionMaxFPS = 240
+	// characterMotionCacheMax caps parsed motions kept in memory so reopening the same character is instant without
+	// holding unbounded RAM.
+	characterMotionCacheMax = 2
+	characterMotionCacheTTL = 2 * time.Minute
 )
+
+type characterMotionCacheKey struct {
+	game   string
+	id     string
+	sha256 string
+	path   string
+}
+
+type cachedCharacterMotion struct {
+	key     characterMotionCacheKey
+	modTime time.Time
+	motion  *CharacterMotion
+}
+
+func (t *Service) cachedMotion(key characterMotionCacheKey, expectedSize int64) (*CharacterMotion, bool) {
+	t.motionCacheMu.Lock()
+	idx := slices.IndexFunc(t.motionCache, func(entry cachedCharacterMotion) bool { return entry.key == key })
+	if idx < 0 {
+		t.motionCacheMu.Unlock()
+		return nil, false
+	}
+	seen := t.motionCache[idx]
+	t.motionCacheMu.Unlock()
+
+	info, err := os.Stat(key.path)
+
+	t.motionCacheMu.Lock()
+	defer t.motionCacheMu.Unlock()
+	idx = slices.IndexFunc(t.motionCache, func(entry cachedCharacterMotion) bool { return entry.key == key })
+	if idx < 0 {
+		return nil, false
+	}
+	entry := t.motionCache[idx]
+	if err != nil || info.Size() != expectedSize || !info.ModTime().Equal(entry.modTime) {
+		if entry.motion == seen.motion {
+			t.motionCache = slices.Delete(t.motionCache, idx, idx+1)
+		}
+		return nil, false
+	}
+	if idx > 0 {
+		copy(t.motionCache[1:idx+1], t.motionCache[:idx])
+		t.motionCache[0] = entry
+	}
+	t.resetMotionCacheTimerLocked()
+	return entry.motion, true
+}
+
+func (t *Service) storeCachedMotion(key characterMotionCacheKey, motion *CharacterMotion) {
+	info, err := os.Stat(key.path)
+	if err != nil {
+		return
+	}
+	entry := cachedCharacterMotion{key: key, modTime: info.ModTime(), motion: motion}
+
+	t.motionCacheMu.Lock()
+	defer t.motionCacheMu.Unlock()
+	if t.motionCacheClosed {
+		return
+	}
+	if idx := slices.IndexFunc(
+		t.motionCache,
+		func(cached cachedCharacterMotion) bool { return cached.key == key },
+	); idx >= 0 {
+		t.motionCache = slices.Delete(t.motionCache, idx, idx+1)
+	}
+	t.motionCache = append([]cachedCharacterMotion{entry}, t.motionCache...)
+	if len(t.motionCache) > characterMotionCacheMax {
+		clear(t.motionCache[characterMotionCacheMax:])
+		t.motionCache = t.motionCache[:characterMotionCacheMax]
+	}
+	t.resetMotionCacheTimerLocked()
+}
+
+func (t *Service) resetMotionCacheTimerLocked() {
+	if t.motionCacheTimer != nil {
+		t.motionCacheTimer.Stop()
+	}
+	t.motionCacheGen++
+	gen := t.motionCacheGen
+	t.motionCacheTimer = time.AfterFunc(characterMotionCacheTTL, func() {
+		t.motionCacheMu.Lock()
+		if t.motionCacheGen == gen {
+			t.motionCacheTimer = nil
+			t.motionCache = nil
+		}
+		t.motionCacheMu.Unlock()
+	})
+}
+
+func (t *Service) closeCharacterMotionCache() {
+	t.motionCacheMu.Lock()
+	t.motionCacheClosed = true
+	t.motionCacheGen++
+	if t.motionCacheTimer != nil {
+		t.motionCacheTimer.Stop()
+		t.motionCacheTimer = nil
+	}
+	t.motionCache = nil
+	t.motionCacheMu.Unlock()
+}
 
 type characterFileEntry struct {
 	File   string `json:"file"`
@@ -95,7 +201,8 @@ func (t *Service) LoadCharacterMotion(
 	game, id string,
 	progress CharacterFileProgress,
 ) (*CharacterMotion, error) {
-	if files, _ := ctx.Value(wallpaperCharacterKey{}).(wallpaperCharacterFiles); files.directory != "" {
+	files, _ := ctx.Value(wallpaperCharacterKey{}).(wallpaperCharacterFiles)
+	if files.directory != "" {
 		data, err := readWallpaperCharacterFile(ctx, files.directory, files.character(game, id).Motion, 128<<20)
 		if err != nil {
 			return nil, fmt.Errorf("load wallpaper motion for %s/%s: %w", game, id, err)
@@ -121,6 +228,18 @@ func (t *Service) LoadCharacterMotion(
 	if err != nil {
 		return nil, err
 	}
+	cacheKey := characterMotionCacheKey{
+		game: strings.ToUpper(game), id: id, sha256: strings.ToLower(entry.SHA256), path: destination,
+	}
+	// Wallpaper capture needs the raw compressed bytes passed to files.record, so bypass the parsed cache then.
+	if files.record == nil {
+		if cached, hit := t.cachedMotion(cacheKey, entry.Size); hit {
+			if progress != nil {
+				progress(entry.File, entry.Size, entry.Size, true)
+			}
+			return cached, nil
+		}
+	}
 	data, err := t.cachedCharacterFile(ctx, t.motionFiles, characterMotionBaseURL, entry, destination, progress)
 	if err != nil {
 		return nil, infra.AnnotateError(err, infra.Diagnostic{
@@ -135,6 +254,7 @@ func (t *Service) LoadCharacterMotion(
 	if err != nil {
 		return nil, fmt.Errorf("parse character motion %s: %w", destination, err)
 	}
+	t.storeCachedMotion(cacheKey, motion)
 	return motion, nil
 }
 
@@ -294,6 +414,8 @@ type CharacterMotion struct {
 	Morphs []CharacterMotionMorph
 
 	nodes []motionNode
+	// nodeOrder lists node indices with every parent before its children, built by readNodes.
+	nodeOrder []int
 	// names holds each node's name, or "" for one without.
 	names []string
 	// toMod takes the skeleton's mesh space to mod space and fromMod back.
@@ -328,7 +450,9 @@ type CharacterMotionClip struct {
 	Frames   int
 
 	channels []motionChannel
-	morphs   []motionMorphChannel
+	// carry lazily computes per-channel seam step limits on first seam evaluation; nil for hand-built clips.
+	carry  *motionCarryLimits
+	morphs []motionMorphChannel
 	// stowed marks, by node, the nodes the clip puts out of sight, or is nil when it puts none away. partStowed holds
 	// the same for the clip's start part, loop section and end part, each nil when it puts away no more than stowed.
 	stowed     []bool
@@ -431,15 +555,36 @@ const motionCarryStep = 8.0
 // motionHidden is the scale below which a clip hides a node: the hosted motions hide nodes at a scale of 0 or 0.001.
 const motionHidden = 0.01
 
+type motionCarryLimits struct {
+	once   sync.Once
+	limits []float64
+}
+
+func (l *motionCarryLimits) forChannels(channels []motionChannel) []float64 {
+	l.once.Do(func() {
+		l.limits = make([]float64, len(channels))
+		for i, channel := range channels {
+			l.limits[i] = motionChannelLimit(channel)
+		}
+	})
+	return l.limits
+}
+
+func motionChannelLimit(c motionChannel) float64 {
+	frames := c.frames()
+	if frames <= 1 {
+		return 0
+	}
+	steps := make([]float64, frames-1)
+	for f := range steps {
+		steps[f] = motionKeyStep(c.path, c.key(f), c.key(f+1))
+	}
+	return motionCarryStep * motionMovingMedian(steps)
+}
+
 func newMotionChannel(node, path int, values []float32) motionChannel {
 	c := motionChannel{node: node, path: path, values: values}
-	if frames := c.frames(); frames > 1 {
-		steps := make([]float64, frames-1)
-		for f := range steps {
-			steps[f] = motionKeyStep(path, c.key(f), c.key(f+1))
-		}
-		c.limit = motionCarryStep * motionMovingMedian(steps)
-	}
+	c.limit = motionChannelLimit(c)
 	return c
 }
 
@@ -608,16 +753,9 @@ func motionTRSFromMatrix(m [16]float64) motionTRS {
 
 // parseCharacterMotion reads a gzip-compressed motion GLB written by scripts/import-character-motion.mjs.
 func parseCharacterMotion(compressed []byte, game string) (*CharacterMotion, error) {
-	reader, err := gzip.NewReader(bytes.NewReader(compressed))
+	glb, err := gunzipCharacterMotion(compressed, characterMotionMaxGLB)
 	if err != nil {
 		return nil, err
-	}
-	glb, err := io.ReadAll(io.LimitReader(reader, characterMotionMaxGLB+1))
-	if err != nil {
-		return nil, err
-	}
-	if len(glb) > characterMotionMaxGLB {
-		return nil, errors.New("character motion is too large")
 	}
 	doc, bin, err := splitCharacterGLB(glb)
 	if err != nil {
@@ -657,6 +795,32 @@ func parseCharacterMotion(compressed []byte, game string) (*CharacterMotion, err
 		return nil, err
 	}
 	return motion, nil
+}
+
+func gunzipCharacterMotion(compressed []byte, limit int64) ([]byte, error) {
+	reader, err := gzip.NewReader(bytes.NewReader(compressed))
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = reader.Close() }()
+	capacity := min(int64(len(compressed))*3, limit)
+	if len(compressed) >= 4 {
+		// The gzip trailer stores the uncompressed size mod 2^32; cap it by a bounded ratio against crafted headers.
+		isize := int64(binary.LittleEndian.Uint32(compressed[len(compressed)-4:]))
+		if isize > int64(len(compressed)) && isize <= min(int64(len(compressed))*16, limit) {
+			capacity = isize
+		}
+	}
+	// bytes.Buffer.ReadFrom grows whenever less than bytes.MinRead remains, including the final EOF read.
+	capacity = min(capacity+bytes.MinRead, limit+bytes.MinRead)
+	buf := bytes.NewBuffer(make([]byte, 0, int(capacity)))
+	if _, err := io.Copy(buf, io.LimitReader(reader, limit+1)); err != nil {
+		return nil, err
+	}
+	if int64(buf.Len()) > limit {
+		return nil, errors.New("character motion is too large")
+	}
+	return buf.Bytes(), nil
 }
 
 // modUnitsPerMetre is how many mod-space units make a metre: WWMI mods keep Unreal's centimetres, the other games'
@@ -711,6 +875,11 @@ func (m *CharacterMotion) readNodes(doc *characterGLTF) error {
 			m.nodes[child].parent = i
 		}
 	}
+	order, err := m.buildNodeOrder()
+	if err != nil {
+		return err
+	}
+	m.nodeOrder = order
 	rest := make([]motionTRS, len(m.nodes))
 	for i := range m.nodes {
 		rest[i] = m.nodes[i].rest
@@ -725,11 +894,9 @@ func (m *CharacterMotion) readNodes(doc *characterGLTF) error {
 	return nil
 }
 
-// worlds composes local transforms into world matrices, into out when it has room.
-func (m *CharacterMotion) worlds(local []motionTRS, out []motionAffine) ([]motionAffine, error) {
-	if len(out) != len(m.nodes) {
-		out = make([]motionAffine, len(m.nodes))
-	}
+// buildNodeOrder returns node indices in topological order (parents before children) and rejects cycles.
+func (m *CharacterMotion) buildNodeOrder() ([]int, error) {
+	order := make([]int, 0, len(m.nodes))
 	state := make([]uint8, len(m.nodes))
 	var visit func(int, int) error
 	visit = func(i, depth int) error {
@@ -740,20 +907,41 @@ func (m *CharacterMotion) worlds(local []motionTRS, out []motionAffine) ([]motio
 			return errors.New("node hierarchy has a cycle")
 		}
 		state[i] = 1
-		matrix := local[i].affine()
 		if parent := m.nodes[i].parent; parent >= 0 {
 			if err := visit(parent, depth+1); err != nil {
 				return err
 			}
-			matrix = out[parent].mul(matrix)
 		}
-		out[i], state[i] = matrix, 2
+		state[i] = 2
+		order = append(order, i)
 		return nil
 	}
 	for i := range m.nodes {
 		if err := visit(i, 0); err != nil {
 			return nil, err
 		}
+	}
+	return order, nil
+}
+
+// worlds composes local transforms into world matrices, into out when it has room.
+func (m *CharacterMotion) worlds(local []motionTRS, out []motionAffine) ([]motionAffine, error) {
+	if len(out) != len(m.nodes) {
+		out = make([]motionAffine, len(m.nodes))
+	}
+	order := m.nodeOrder
+	if len(order) != len(m.nodes) {
+		var err error
+		if order, err = m.buildNodeOrder(); err != nil {
+			return nil, err
+		}
+	}
+	for _, i := range order {
+		matrix := local[i].affine()
+		if parent := m.nodes[i].parent; parent >= 0 {
+			matrix = out[parent].mul(matrix)
+		}
+		out[i] = matrix
 	}
 	return out, nil
 }
@@ -940,7 +1128,10 @@ func (m *CharacterMotion) readClips(doc *characterGLTF, accessor func(int, int) 
 				continue
 			}
 			clip.Frames = max(clip.Frames, len(values)/components)
-			clip.channels = append(clip.channels, newMotionChannel(channel.Target.Node, path, values))
+			clip.channels = append(clip.channels, motionChannel{node: channel.Target.Node, path: path, values: values})
+		}
+		if len(clip.channels) > 0 {
+			clip.carry = &motionCarryLimits{}
 		}
 		if loopFrom != nil && *loopFrom >= 0 {
 			clip.Loop = true
@@ -1192,6 +1383,7 @@ func (p *CharacterMotionPose) EvaluateFrom(
 		}
 	}
 	copied := false
+	var limits []float64
 	for _, seam := range seams {
 		carry := min(max(seam.Weight, 0), 1)
 		if carry <= 0 || math.IsNaN(carry) {
@@ -1200,6 +1392,9 @@ func (p *CharacterMotionPose) EvaluateFrom(
 		if !copied {
 			copy(p.uncarried, p.local)
 			copied = true
+			if carryLimits := m.Clips[clip].carry; carryLimits != nil {
+				limits = carryLimits.forChannels(channels)
+			}
 		}
 		clear(p.popped)
 		for _, channel := range channels {
@@ -1207,9 +1402,13 @@ func (p *CharacterMotionPose) EvaluateFrom(
 				p.popped[channel.node] = true
 			}
 		}
-		for _, channel := range channels {
+		for idx, channel := range channels {
 			if !p.popped[channel.node] {
-				carrySeam(&p.local[channel.node], channel, seam, carry)
+				limit := channel.limit
+				if idx < len(limits) {
+					limit = limits[idx]
+				}
+				carrySeam(&p.local[channel.node], channel, limit, seam, carry)
 			}
 		}
 	}
@@ -1273,9 +1472,9 @@ func (m *CharacterMotion) seamPops(channel motionChannel, seam CharacterMotionSe
 
 // carrySeam adds to local the share carry of the jump channel makes at seam. A step into the seam that jumps (see
 // motionCarryStep) is not carried on.
-func carrySeam(local *motionTRS, channel motionChannel, seam CharacterMotionSeam, carry float64) {
+func carrySeam(local *motionTRS, channel motionChannel, limit float64, seam CharacterMotionSeam, carry float64) {
 	before, last, entry := channel.key(seam.Last-1), channel.key(seam.Last), channel.key(seam.Entry)
-	if step := motionKeyStep(channel.path, before, last); step > channel.limit &&
+	if step := motionKeyStep(channel.path, before, last); step > limit &&
 		step > motionCarryStep*motionKeyStep(channel.path, channel.key(seam.Last-2), before) {
 		before = last
 	}
@@ -1326,16 +1525,18 @@ func lerpMotionVec3(from, to []float32, t float64) [3]float64 {
 // slerpMotionRotation interpolates two quaternions along the shorter arc. A key with no length is left out, and
 // false reports that no key gives the rotation.
 func slerpMotionRotation(from, to []float32, t float64) ([4]float64, bool) {
+	if t == 0 {
+		return normalizeMotionQuaternion(from)
+	}
+	if t == 1 {
+		return normalizeMotionQuaternion(to)
+	}
 	a, okA := normalizeMotionQuaternion(from)
 	b, okB := normalizeMotionQuaternion(to)
-	switch {
-	case t == 0:
-		return a, okA
-	case t == 1:
+	if !okA {
 		return b, okB
-	case !okA:
-		return b, okB
-	case !okB:
+	}
+	if !okB {
 		return a, true
 	}
 	return slerpMotionQuaternion(a, b, t), true

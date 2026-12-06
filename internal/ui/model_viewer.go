@@ -65,11 +65,13 @@ type ModelViewer struct {
 	compute *viewerCompute
 	// charMotion plays the character's game motions; motionCancel stops them loading. motionFailed names the last
 	// motions that failed to load or play, which start again only for another scene or character, or after the
-	// setting is toggled. motionDismissed turns the motions off in this viewer only.
-	charMotion      *viewerMotion
-	motionCancel    context.CancelFunc
-	motionFailed    viewerCharacterKey
-	motionDismissed bool
+	// setting is toggled. motionDismissed turns the motions off in this viewer only. motionSuppressed skips loading
+	// motions in viewers that only snapshot a scene without affecting the persisted MotionOff state.
+	charMotion       *viewerMotion
+	motionCancel     context.CancelFunc
+	motionFailed     viewerCharacterKey
+	motionDismissed  bool
+	motionSuppressed bool
 	// downloads holds the progress of the character data the motions and the original model download.
 	downloads viewerDownloads
 	// originalCancel stops the original model named by originalLoading loading; originalFailed names the last one
@@ -414,6 +416,16 @@ func (v *ModelViewer) loadScene(ctx context.Context) (scene *viewerScene, err er
 			_, _ = v.tools.CleanupModelViewer(context.Background(), transport.MemorySessionID)
 		}
 	}
+	var charDone chan *viewerCharacterLoad
+	if v.blender == nil {
+		charCtx, cancelChar := context.WithCancel(ctx)
+		defer cancelChar()
+		charDone = make(chan *viewerCharacterLoad, 1)
+		openedPath := transport.OpenedModPath
+		go func() {
+			charDone <- v.resolveCharacter(charCtx, openedPath)
+		}()
+	}
 	stage = "read-meshes"
 	var state map[string]any
 	var form string
@@ -432,8 +444,8 @@ func (v *ModelViewer) loadScene(ctx context.Context) (scene *viewerScene, err er
 		release()
 		return nil, err
 	}
-	if v.blender == nil {
-		scene.character = v.resolveCharacter(ctx, transport.OpenedModPath)
+	if charDone != nil {
+		scene.character = <-charDone
 	}
 	return scene, nil
 }
@@ -493,9 +505,6 @@ func (v *ModelViewer) install(scene *viewerScene) {
 		shareViewerCacheBudgets(map[*ModelViewer]struct{}{v: {}})
 	}
 	markViewerMeshes(scene)
-	for _, mesh := range scene.meshes {
-		v.dropCPU(mesh)
-	}
 	v.state = v.defaultState()
 	v.preview, v.previewForm, v.previewVars = nil, nil, nil
 	v.form = ""
@@ -538,6 +547,18 @@ func (v *ModelViewer) install(scene *viewerScene) {
 	v.pendingLive = nil
 	for _, update := range pending {
 		v.applyLiveMeshes(update)
+		if v.scene != scene {
+			return
+		}
+	}
+
+	// Start form detection, original fill and motion before dropCPU frees static vertex arrays so their snapshots
+	// reuse the decoded positions and UVs without reading the mesh buffers again.
+	v.syncCharacterForm()
+	v.syncOriginal()
+	v.syncMotion()
+	for _, mesh := range scene.meshes {
+		v.dropCPU(mesh)
 	}
 }
 
