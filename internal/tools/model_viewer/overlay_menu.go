@@ -1794,7 +1794,14 @@ func (p *modelViewerOverlayProgram) shaderSource(list, stage string) string {
 	if err != nil {
 		return ""
 	}
-	source, err := p.paths.read(path)
+	var source []byte
+	if p.paths != nil {
+		source, err = p.paths.read(path)
+	} else {
+		// Some isolated menu tests build scans without a shared buffer cache.
+		// Keep those callers working while still recognizing compressed shaders.
+		source, err = modelViewerReadResourceFile(context.Background(), path, maxModelViewerBufferFileBytes)
+	}
 	if err != nil {
 		return ""
 	}
