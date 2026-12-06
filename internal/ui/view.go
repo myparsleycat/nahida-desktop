@@ -31,9 +31,8 @@ var (
 // Closed releases what the main window held when it closes; a later window starts afresh.
 func (s *Shell) Closed() {
 	p := &s.tools.wallpaper
-	p.modSourceOpen, p.pickingMod, p.pickedMods = false, false, nil
-	s.tools.wallpaper.closePreview()
-	s.tools.wallpaper.closeEditor()
+	p.pickingMod, p.pickedMods = false, nil
+	s.leaveWallpaper()
 	s.modVideos.closeAll()
 	s.driveVideos.closeAll()
 	s.drive.videos.cancelAll()
@@ -70,9 +69,7 @@ func (s *Shell) View(cx *fairy.Cx) *fairy.El {
 		wallpaper.pickingMod, wallpaper.pickedMods = false, nil
 	}
 	if s.router.Current() != RouteTools {
-		wallpaper.modSourceOpen = false
-		wallpaper.closePreview()
-		wallpaper.closeEditor()
+		s.leaveWallpaper()
 	}
 	s.modVideos.sweep()
 	s.driveVideos.sweep()

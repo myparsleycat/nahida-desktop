@@ -38,6 +38,7 @@ func TestLaunchHandlerOpensModelViewerWithoutMain(t *testing.T) {
 	var got []string
 	handler := newLaunchHandler(
 		func(path string) { got = append(got, path) },
+		nil,
 		func() { t.Fatal("unexpected main window") },
 		func([]string) { got = append(got, "arguments") },
 		func([]string) { t.Fatal("unexpected download") },
@@ -50,12 +51,44 @@ func TestLaunchHandlerOpensModelViewerWithoutMain(t *testing.T) {
 	}
 }
 
+func TestLaunchHandlerOpensWallpaperFilesOnColdAndForwardedLaunches(t *testing.T) {
+	dispatcher := &launchDispatcher{}
+	dispatcher.Enqueue(fairy.Launch{Args: []string{"app", "두 번째.NHDWP"}, Dir: `D:\Scenes`})
+	var got []string
+	dispatcher.Start(fairy.Launch{Args: []string{"app", `C:\Scenes\첫 씬.nhdwp`}}, newLaunchHandler(
+		nil,
+		func(path string) { got = append(got, path) },
+		func() {},
+		func([]string) {},
+		func([]string) {},
+		nil,
+	))
+	if want := []string{`C:\Scenes\첫 씬.nhdwp`, `D:\Scenes\두 번째.NHDWP`}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("wallpaper paths = %q, want %q", got, want)
+	}
+}
+
+func TestWallpaperFileArgumentRejectsOtherLaunches(t *testing.T) {
+	for _, args := range [][]string{
+		{"app"},
+		{"app", "--flag=scene.nhdwp"},
+		{"app", "nahida://gamebanana/scene.nhdwp"},
+		{"app", "scene.zip"},
+		{"app", "first.nhdwp", "second.nhdwp"},
+	} {
+		if got := wallpaperFileArgument(args, `C:\Scenes`); got != "" {
+			t.Errorf("wallpaperFileArgument(%q) = %q, want no wallpaper path", args, got)
+		}
+	}
+}
+
 func TestLaunchDispatcherPreservesColdAndForwardedLaunches(t *testing.T) {
 	d := &launchDispatcher{}
 	var got []string
 	d.Enqueue(fairy.Launch{Args: []string{"app", "queued"}})
 	handler := newLaunchHandler(
 		func(string) { t.Fatal("unexpected model viewer") },
+		nil,
 		func() { got = append(got, "main") },
 		func(args []string) { got = append(got, "arguments "+args[1]) },
 		func([]string) {},
@@ -86,6 +119,7 @@ func TestLaunchHandlerDispatchesDownloadOnColdAndForwardedLaunches(t *testing.T)
 	var got []string
 	handler := newLaunchHandler(
 		func(string) { t.Fatal("unexpected model viewer") },
+		nil,
 		func() { got = append(got, "main") },
 		func([]string) { got = append(got, "arguments") },
 		func(args []string) { got = append(got, "download "+args[1]) },
@@ -102,6 +136,7 @@ func TestLaunchHandlerDispatchesQuickStartWithoutOpeningMain(t *testing.T) {
 	var got []string
 	handler := newLaunchHandler(
 		func(string) { t.Fatal("unexpected model viewer") },
+		nil,
 		func() { t.Fatal("unexpected main window") },
 		func([]string) { t.Fatal("unexpected argument handler") },
 		func([]string) { t.Fatal("unexpected download") },
@@ -123,6 +158,7 @@ func TestLaunchDispatcherQueuesQuickStartDuringStartup(t *testing.T) {
 	var got []string
 	d.Start(fairy.Launch{Args: []string{"app", "--xxmi-launch", "GIMI"}}, newLaunchHandler(
 		func(string) { t.Fatal("unexpected model viewer") },
+		nil,
 		func() { t.Fatal("unexpected main window") },
 		func([]string) { t.Fatal("unexpected argument handler") },
 		func([]string) { t.Fatal("unexpected download") },

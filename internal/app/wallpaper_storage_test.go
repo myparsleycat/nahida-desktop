@@ -25,6 +25,81 @@ import (
 	"nahida.live/desktop/internal/ui"
 )
 
+func TestOpenWallpaperPresetFileReusesSavedPreset(t *testing.T) {
+	ctx := t.Context()
+	data, err := appdata.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	host := newWallpaperHost("", &runtime{appData: data})
+	filename := filepath.Join(t.TempDir(), "공유 씬.nhdwp")
+	source := ui.WallpaperPreset{Name: "Shared", Scene: ui.WallpaperScene{
+		Size: image.Pt(1280, 720), Background: "image", Image: image.NewNRGBA(image.Rect(0, 0, 2, 2)),
+	}}
+	if err := host.ExportPreset(ctx, source, filename); err != nil {
+		t.Fatal(err)
+	}
+	opened, err := host.OpenPresetFile(ctx, filename)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assetDir, err := host.assetsDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	discardedBackground := filepath.Join(assetDir, opened.Scene.ImageAsset)
+	if err := os.Remove(discardedBackground); err != nil {
+		t.Fatal(err)
+	}
+	restored, err := host.OpenPresetFile(ctx, filename)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if restored.ID != opened.ID || restored.Scene.Image == nil {
+		t.Fatalf("reopening did not repair a missing background in the saved preset: %+v", restored)
+	}
+
+	opened.Name = "Edited"
+	opened.Scene.Background = ""
+	if _, err := host.SavePreset(ctx, opened); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(discardedBackground); err != nil {
+		t.Fatal(err)
+	}
+
+	host = newWallpaperHost("", &runtime{appData: data})
+	reopened, err := host.OpenPresetFile(ctx, filename)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reopened.ID != opened.ID || reopened.Name != opened.Name {
+		t.Fatalf("reopened %q (%s), want %q (%s)", reopened.Name, reopened.ID, opened.Name, opened.ID)
+	}
+	if _, err := os.Stat(discardedBackground); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("reopening restored a discarded background, stat error = %v", err)
+	}
+	presets, err := host.Presets(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(presets) != 1 {
+		t.Fatalf("reopening created a duplicate: %+v", presets)
+	}
+
+	source.Scene.Size = image.Pt(1920, 1080)
+	if err := host.ExportPreset(ctx, source, filename); err != nil {
+		t.Fatal(err)
+	}
+	updated, err := host.OpenPresetFile(ctx, filename)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if updated.ID == opened.ID || updated.Scene.Size != source.Scene.Size {
+		t.Fatalf("updated file opened the old preset: %+v", updated)
+	}
+}
+
 func TestWallpaperBundlePreservesArchivedMotion(t *testing.T) {
 	ctx := t.Context()
 	data, err := appdata.Open(t.TempDir())

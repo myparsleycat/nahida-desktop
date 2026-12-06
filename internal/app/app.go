@@ -166,6 +166,10 @@ func Run(icon []byte) (runErr error) {
 		rt.wallpaper.Restore()
 		launches.Start(fairy.Launch{Args: os.Args, Dir: in.Cwd}, newLaunchHandler(
 			rt.modelViewers.Open,
+			func(path string) {
+				shell.OpenWallpaperFile(path)
+				rt.window.show()
+			},
 			rt.window.open,
 			func([]string) { rt.window.show() },
 			func(args []string) {
@@ -179,8 +183,7 @@ func Run(icon []byte) (runErr error) {
 	})
 }
 
-// registerShellIntegration records the installed version, the URL protocol and the notification identity. A
-// failure leaves the app usable, so it is only logged.
+// registerShellIntegration updates Windows shell registration. A failure leaves the app usable.
 func (rt *runtime) registerShellIntegration(icon []byte) {
 	report := func(err error, operation string) {
 		_ = infra.ReportError(rt.log, err, operation, infra.Diagnostic{
@@ -200,6 +203,9 @@ func (rt *runtime) registerShellIntegration(icon []byte) {
 	}
 	if err := platform.SyncInstalledVersion(); err != nil {
 		report(err, "App:syncInstalledVersion")
+	}
+	if err := platform.SyncWallpaperFileAssociation(); err != nil {
+		report(err, "App:syncWallpaperFileAssociation")
 	}
 }
 

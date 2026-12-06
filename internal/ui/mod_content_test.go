@@ -197,6 +197,48 @@ func TestSizedModPreviewRetriesRenamedFileWithThumbnail(t *testing.T) {
 	}
 }
 
+func TestWallpaperFileRequestIsDroppedWhenLeavingEditor(t *testing.T) {
+	for _, test := range []struct {
+		name  string
+		leave func(*Shell)
+	}{
+		{"other tool", func(s *Shell) { s.openTool("") }},
+		{"window closed", (*Shell).Closed},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			s := &Shell{router: NewRouter(RouteTools)}
+			s.OpenWallpaperFile(`C:\Scenes\waiting.nhdwp`)
+			test.leave(s)
+			if pending := s.tools.wallpaper.pendingFile; pending != "" {
+				t.Fatalf("leaving the editor kept a wallpaper open request for %q", pending)
+			}
+		})
+	}
+}
+
+func TestWallpaperFileRequestWaitsForLayerBatch(t *testing.T) {
+	s := &Shell{router: NewRouter(RouteTools)}
+	s.OpenWallpaperFile(`C:\Scenes\waiting.nhdwp`)
+	p := &s.tools.wallpaper
+	p.preset.Name = "Draft"
+	p.layerBatch = &wallpaperLayerBatch{}
+	p.openPendingFile(s)
+	if p.pendingFile == "" || len(s.confirms) != 0 {
+		t.Fatal("requested a draft discard before the layer batch finished")
+	}
+
+	p.layerBatch = nil
+	p.openPendingFile(s)
+	if len(s.confirms) != 1 {
+		t.Fatal("the pending file did not ask to replace the draft after the batch")
+	}
+	other := s.queueConfirmation(Confirmation{})
+	s.Closed()
+	if len(s.confirms) != 1 || s.confirms[0].id != other {
+		t.Fatal("closing the editor did not remove just the file-open confirmation")
+	}
+}
+
 func TestWallpaperModPickKeepsSelectionAcrossFolders(t *testing.T) {
 	s := &Shell{router: NewRouter(RouteTools)}
 	s.openTool(toolWallpaper)

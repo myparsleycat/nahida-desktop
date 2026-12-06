@@ -130,6 +130,15 @@ func (h *wallpaperHost) Presets(ctx context.Context) ([]ui.WallpaperPreset, erro
 }
 
 func (h *wallpaperHost) OpenPreset(ctx context.Context, id string) (ui.WallpaperPreset, error) {
+	preset, err := h.readPreset(id)
+	if err != nil {
+		return preset, err
+	}
+	err = h.resolveScene(ctx, &preset.Scene)
+	return preset, err
+}
+
+func (h *wallpaperHost) readPreset(id string) (ui.WallpaperPreset, error) {
 	var preset ui.WallpaperPreset
 	if !validWallpaperID(id) {
 		return preset, errors.New("invalid wallpaper scene identifier")
@@ -144,8 +153,7 @@ func (h *wallpaperHost) OpenPreset(ctx context.Context, id string) (ui.Wallpaper
 	if preset.ID != id {
 		return preset, errors.New("invalid wallpaper scene identifier")
 	}
-	err = h.resolveScene(ctx, &preset.Scene)
-	return preset, err
+	return preset, nil
 }
 
 func readWallpaperJSON(name string, value any) error {
@@ -658,7 +666,7 @@ func wallpaperViewAssets(view ui.ViewerWallpaper) []string {
 }
 
 func validateWallpaperPresetExtension(filename string) error {
-	if !strings.EqualFold(filepath.Ext(filename), "."+ui.WallpaperPresetExtension) {
+	if !strings.EqualFold(filepath.Ext(filename), "."+platform.WallpaperPresetExtension) {
 		return fmt.Errorf("%w: %q", ui.ErrWallpaperPresetExtension, filename)
 	}
 	return nil
@@ -723,22 +731,33 @@ func (h *wallpaperHost) ExportPreset(ctx context.Context, preset ui.WallpaperPre
 }
 
 func (h *wallpaperHost) ImportPreset(ctx context.Context, filename string) (ui.WallpaperPreset, error) {
+	return h.importPreset(ctx, filename, false)
+}
+
+func (h *wallpaperHost) OpenPresetFile(ctx context.Context, filename string) (ui.WallpaperPreset, error) {
+	return h.importPreset(ctx, filename, true)
+}
+
+func (h *wallpaperHost) importPreset(ctx context.Context, filename string, reuse bool) (ui.WallpaperPreset, error) {
 	var preset ui.WallpaperPreset
 	if err := validateWallpaperPresetExtension(filename); err != nil {
 		return preset, err
-	}
-	info, err := os.Stat(filename)
-	if err != nil {
-		return preset, err
-	}
-	if info.Size() > wallpaperBundleLimit {
-		return preset, errors.New("wallpaper scene file exceeds the size limit")
 	}
 	file, err := os.Open(filename)
 	if err != nil {
 		return preset, err
 	}
 	defer func() { _ = file.Close() }()
+	info, err := file.Stat()
+	if err != nil {
+		return preset, err
+	}
+	if !info.Mode().IsRegular() {
+		return preset, errors.New("invalid wallpaper scene file type")
+	}
+	if info.Size() > wallpaperBundleLimit {
+		return preset, errors.New("wallpaper scene file exceeds the size limit")
+	}
 	archive, err := zip.NewReader(file, info.Size())
 	if err != nil {
 		return preset, err
@@ -751,15 +770,30 @@ func (h *wallpaperHost) ImportPreset(ctx context.Context, filename string) (ui.W
 			(entry.Name != "preset.json" && !validWallpaperAsset(entry.Name)) || entries[entry.Name] != nil {
 			return preset, errors.New("invalid entry in wallpaper scene file")
 		}
+		if (strings.HasSuffix(entry.Name, ".png") || strings.HasSuffix(entry.Name, ".asset")) &&
+			entry.UncompressedSize64 > wallpaperImageLimit {
+			return preset, errors.New("wallpaper image or rendering resource exceeds the size limit")
+		}
 		total += entry.UncompressedSize64
 		entries[entry.Name] = entry
 	}
-	manifest, err := archive.Open("preset.json")
+	release, err := diskio.Acquire(ctx, filename)
 	if err != nil {
 		return preset, err
 	}
+	manifest, err := archive.Open("preset.json")
+	if err != nil {
+		release()
+		return preset, err
+	}
+	var input io.Reader = wallpaperReader{ctx, manifest}
+	hash := sha256.New()
+	if reuse {
+		input = io.TeeReader(input, hash)
+	}
 	var bundle wallpaperBundle
-	err = errors.Join(readWallpaperDocument(manifest, &bundle), manifest.Close())
+	err = errors.Join(readWallpaperDocument(input, &bundle), manifest.Close())
+	release()
 	if err != nil {
 		return preset, err
 	}
@@ -777,26 +811,61 @@ func (h *wallpaperHost) ImportPreset(ctx context.Context, filename string) (ui.W
 	if len(entries) != len(names)+1 {
 		return preset, errors.New("invalid asset list in wallpaper scene file")
 	}
+	for _, name := range names {
+		if !validWallpaperAsset(name) || entries[name] == nil {
+			return preset, fs.ErrInvalid
+		}
+	}
+
+	var id string
+	repair := false
+	if reuse {
+		// The manifest includes the content hashes of every bundled asset.
+		id = hex.EncodeToString(hash.Sum(nil)[:16])
+		h.openPresetMu.Lock()
+		defer h.openPresetMu.Unlock()
+		if err := ctx.Err(); err != nil {
+			return preset, err
+		}
+		saved, err := h.readPreset(id)
+		if err == nil {
+			needed := wallpaperAssetNames(saved.Scene)
+			if err := h.resolveScene(ctx, &saved.Scene); err == nil {
+				return saved, nil
+			} else if !errors.Is(err, fs.ErrNotExist) {
+				return preset, err
+			}
+			names = slices.DeleteFunc(needed, func(name string) bool {
+				return !validWallpaperAsset(name) || entries[name] == nil
+			})
+			repair = true
+		} else if !errors.Is(err, fs.ErrNotExist) {
+			return preset, err
+		}
+	}
 	dir, err := h.assetsDir()
 	if err != nil {
 		return preset, err
 	}
 	for _, name := range names {
-		entry := entries[name]
-		if !validWallpaperAsset(name) || entry == nil {
-			return preset, fs.ErrInvalid
-		}
 		path := filepath.Join(dir, name)
 		release, err := diskio.Acquire(ctx, filename, path)
 		if err != nil {
 			return preset, err
 		}
-		err = importWallpaperAsset(ctx, dir, name, entry)
+		err = importWallpaperAsset(ctx, dir, name, entries[name])
 		release()
 
 		if err != nil {
 			return preset, err
 		}
+	}
+	if repair {
+		saved, err := h.OpenPreset(ctx, id)
+		if err != nil {
+			return preset, err
+		}
+		return saved, nil
 	}
 	if err := h.resolveScene(ctx, &bundle.Scene); err != nil {
 		return preset, err
@@ -828,7 +897,11 @@ func (h *wallpaperHost) ImportPreset(ctx context.Context, filename string) (ui.W
 		}
 		validated[layer.Asset] = true
 	}
-	return h.savePreset(ctx, ui.WallpaperPreset{Name: bundle.Name, Scene: bundle.Scene})
+	saved, err := h.savePreset(ctx, ui.WallpaperPreset{ID: id, Name: bundle.Name, Scene: bundle.Scene})
+	if err != nil {
+		return preset, err
+	}
+	return saved, nil
 }
 
 func copyLegacyWallpaper(ctx context.Context, filename string, destination *os.File) error {
@@ -846,10 +919,6 @@ func copyLegacyWallpaper(ctx context.Context, filename string, destination *os.F
 }
 
 func importWallpaperAsset(ctx context.Context, dir, name string, entry *zip.File) error {
-	if (strings.HasSuffix(name, ".png") || strings.HasSuffix(name, ".asset")) &&
-		entry.UncompressedSize64 > wallpaperImageLimit {
-		return errors.New("wallpaper image or rendering resource exceeds the size limit")
-	}
 	out, err := os.CreateTemp(dir, wallpaperPending+"*")
 	if err != nil {
 		return err

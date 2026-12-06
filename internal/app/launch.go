@@ -6,6 +6,8 @@ import (
 	"sync"
 
 	"github.com/myparsleycat/fairy"
+
+	"nahida.live/desktop/internal/platform"
 )
 
 // modelViewerArgument returns the folder a --model-viewer launch names, which the installer's Explorer
@@ -40,8 +42,28 @@ func xxmiLaunchArgument(args []string) string {
 	return ""
 }
 
+func wallpaperFileArgument(args []string, workingDir string) string {
+	if len(args) != 2 {
+		return ""
+	}
+	path := args[1]
+	if strings.HasPrefix(path, "--") || !strings.EqualFold(filepath.Ext(path), "."+platform.WallpaperPresetExtension) ||
+		strings.HasPrefix(strings.ToLower(path), "nahida:") {
+		return ""
+	}
+	if !filepath.IsAbs(path) {
+		path = filepath.Join(workingDir, path)
+	}
+	absolute, err := filepath.Abs(path)
+	if err != nil {
+		return ""
+	}
+	return absolute
+}
+
 func newLaunchHandler(
 	openViewer func(string),
+	openWallpaper func(string),
 	openMain func(),
 	handleArguments func([]string),
 	download func([]string),
@@ -53,6 +75,10 @@ func newLaunchHandler(
 		initial = false
 		if path := modelViewerArgument(launch.Args, launch.Dir); path != "" {
 			openViewer(path)
+			return
+		}
+		if path := wallpaperFileArgument(launch.Args, launch.Dir); path != "" {
+			openWallpaper(path)
 			return
 		}
 		if key := xxmiLaunchArgument(launch.Args); key != "" {

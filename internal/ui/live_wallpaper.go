@@ -29,17 +29,19 @@ import (
 const wallpaperText = "page.tools.live_wallpaper."
 
 var wallpaperFileFilters = []platform.FileFilter{{
-	Name: "Nahida Live Wallpaper", Extensions: []string{WallpaperPresetExtension},
+	Name: "Nahida Live Wallpaper", Extensions: []string{platform.WallpaperPresetExtension},
 }}
 
 type liveWallpaperTool struct {
-	preset      WallpaperPreset
-	presets     []WallpaperPreset
-	previous    []WallpaperScene
-	next        []WallpaperScene
-	selected    int
-	drag        *WallpaperScene
-	heightDraft *string
+	preset           WallpaperPreset
+	presets          []WallpaperPreset
+	previous         []WallpaperScene
+	next             []WallpaperScene
+	selected         int
+	drag             *WallpaperScene
+	heightDraft      *string
+	pendingFile      string
+	fileConfirmation int
 
 	monitors []platform.Monitor
 	targets  map[string]bool
@@ -69,6 +71,14 @@ type wallpaperLayerBatch struct {
 	layers []WallpaperLayer
 }
 
+func (s *Shell) OpenWallpaperFile(filename string) {
+	if s.router.Current() == RouteXXMI && s.leaveImporterPage(func() { s.OpenWallpaperFile(filename) }) {
+		return
+	}
+	s.navigatePath(string(RouteTools) + "/" + string(toolWallpaper))
+	s.tools.wallpaper.pendingFile = filename
+}
+
 func (s *Shell) liveWallpaperPage(cx *fairy.Cx) *fairy.El {
 	p := &s.tools.wallpaper
 	host := s.deps.Wallpaper
@@ -84,6 +94,7 @@ func (s *Shell) liveWallpaperPage(cx *fairy.Cx) *fairy.El {
 			return func() { p.presets = presets }, err
 		})
 	}
+	p.openPendingFile(s)
 	settled := p.syncPreview(s)
 	t := kit.T()
 	view := p.canvas.view(
@@ -245,7 +256,7 @@ func (p *liveWallpaperTool) report(s *Shell, err error) {
 		err = infra.ReportError(s.deps.Log, err, "Wallpaper", infra.Diagnostic{Operation: "edit"})
 		detail := err.Error()
 		if errors.Is(err, ErrWallpaperPresetExtension) {
-			detail = T(wallpaperText+"invalid_preset_extension", "extension", WallpaperPresetExtension)
+			detail = T(wallpaperText+"invalid_preset_extension", "extension", platform.WallpaperPresetExtension)
 		}
 		s.toasts.Show(kit.ToastError, T(wallpaperText+"error"), detail)
 	}
@@ -286,22 +297,59 @@ func (p *liveWallpaperTool) dirty() bool {
 	return !reflect.DeepEqual(p.preset, p.clean)
 }
 
+func (p *liveWallpaperTool) openPendingFile(s *Shell) {
+	if p.pendingFile == "" || p.busy || p.layerBatch != nil || len(s.confirms) != 0 {
+		return
+	}
+	filename := p.pendingFile
+	p.pendingFile = ""
+	open := func(confirmed bool) {
+		p.fileConfirmation = 0
+		if confirmed {
+			p.modSourceOpen = false
+			p.closeEditor()
+			p.importPreset(s, filename)
+		}
+	}
+	if p.dirty() || p.editor != nil {
+		p.fileConfirmation = s.queueConfirmation(wallpaperDiscardConfirmation(open))
+		return
+	}
+	open(true)
+}
+
+func (s *Shell) leaveWallpaper() {
+	p := &s.tools.wallpaper
+	p.pendingFile = ""
+	if p.fileConfirmation != 0 {
+		s.confirms = slices.DeleteFunc(s.confirms, func(c Confirmation) bool { return c.id == p.fileConfirmation })
+		p.fileConfirmation = 0
+	}
+	p.modSourceOpen = false
+	p.closePreview()
+	p.closeEditor()
+}
+
 func (p *liveWallpaperTool) replaceDraft(s *Shell, next func()) {
-	if !p.dirty() {
+	if !p.dirty() && p.editor == nil {
 		next()
 		return
 	}
-	s.Confirm(Confirmation{
+	s.Confirm(wallpaperDiscardConfirmation(func(confirmed bool) {
+		if confirmed {
+			next()
+		}
+	}))
+}
+
+func wallpaperDiscardConfirmation(onResult func(bool)) Confirmation {
+	return Confirmation{
 		Title:        T(wallpaperText + "discard"),
 		Description:  T(wallpaperText + "discard_detail"),
 		ConfirmLabel: T(wallpaperText + "discard"),
 		Danger:       true,
-		OnResult: func(confirmed bool) {
-			if confirmed {
-				next()
-			}
-		},
-	})
+		OnResult:     onResult,
+	}
 }
 
 func (p *liveWallpaperTool) toolbar(s *Shell) *fairy.El {
@@ -314,7 +362,7 @@ func (p *liveWallpaperTool) toolbar(s *Shell) *fairy.El {
 		fairy.Row(
 			p.presetMenu(s),
 			button("new", lucide.FilePlus, func() { p.replaceDraft(s, p.newScene) }, p.busy),
-			button("import", lucide.FileUp, func() { p.replaceDraft(s, func() { p.importPreset(s) }) }, p.busy),
+			button("import", lucide.FileUp, func() { p.replaceDraft(s, func() { p.importPreset(s, "") }) }, p.busy),
 			button(
 				"export",
 				lucide.FileDown,
@@ -1081,26 +1129,36 @@ func (p *liveWallpaperTool) pickBackground(s *Shell) {
 	})
 }
 
-func (p *liveWallpaperTool) importPreset(s *Shell) {
+func (p *liveWallpaperTool) importPreset(s *Shell, filename string) {
 	p.run(s, func(ctx context.Context) (func(), error) {
-		result, err := s.deps.Dialog.ShowOpenDialog(platform.OpenDialogOptions{
-			Role: "wallpaper-import", Filters: wallpaperFileFilters, Properties: []string{"openFile"},
-		})
-		if err != nil || len(result.FilePaths) == 0 {
-			return nil, err
+		path := filename
+		open := s.deps.Wallpaper.OpenPresetFile
+		if path == "" {
+			result, err := s.deps.Dialog.ShowOpenDialog(platform.OpenDialogOptions{
+				Role: "wallpaper-import", Filters: wallpaperFileFilters, Properties: []string{"openFile"},
+			})
+			if err != nil || len(result.FilePaths) == 0 {
+				return nil, err
+			}
+			path, open = result.FilePaths[0], s.deps.Wallpaper.ImportPreset
 		}
-		preset, err := s.deps.Wallpaper.ImportPreset(ctx, result.FilePaths[0])
+		preset, err := open(ctx, path)
+		if err != nil {
+			return nil, infra.AnnotateError(err, infra.Diagnostic{
+				Operation: "open-preset-file", Fields: map[string]any{"path": path},
+			})
+		}
 		return func() {
 			p.upsert(preset)
 			p.open(preset)
-		}, err
+		}, nil
 	})
 }
 
 func (p *liveWallpaperTool) exportPreset(s *Shell) {
 	preset := p.preset
 	name := s.deps.FS.SanitizeWindowsFilename(preset.Name, "_")
-	extension := "." + WallpaperPresetExtension
+	extension := "." + platform.WallpaperPresetExtension
 	if !strings.EqualFold(filepath.Ext(name), extension) {
 		name += extension
 	}
@@ -1110,7 +1168,7 @@ func (p *liveWallpaperTool) exportPreset(s *Shell) {
 	p.run(s, func(ctx context.Context) (func(), error) {
 		result, err := s.deps.Dialog.SaveFile(platform.SaveFileOptions{
 			SuggestedName: name,
-			DefaultExt:    WallpaperPresetExtension,
+			DefaultExt:    platform.WallpaperPresetExtension,
 			Filters:       wallpaperFileFilters,
 			Role:          "wallpaper-export",
 		})

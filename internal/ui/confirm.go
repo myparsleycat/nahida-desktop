@@ -41,11 +41,14 @@ type Confirmation struct {
 
 // Confirm shows c after the confirmations already queued. It may be called from any goroutine.
 func (s *Shell) Confirm(c Confirmation) {
-	fairy.Go(func() {
-		s.confirmSeq++
-		c.id = s.confirmSeq
-		s.confirms = append(s.confirms, c)
-	})
+	fairy.Go(func() { s.queueConfirmation(c) })
+}
+
+func (s *Shell) queueConfirmation(c Confirmation) int {
+	s.confirmSeq++
+	c.id = s.confirmSeq
+	s.confirms = append(s.confirms, c)
+	return c.id
 }
 
 func (s *Shell) showConfirm(cx *fairy.Cx) {

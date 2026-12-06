@@ -13,6 +13,9 @@
 !define APP_SINGLE_INSTANCE_MUTEX "Local\nahida.fairy.com.nahida.desktop"
 
 !define MODEL_VIEWER_KEY "Software\Classes\Directory\shell\nahida.live.ModelViewer"
+!define WALLPAPER_EXTENSION_KEY "Software\Classes\.nhdwp"
+!define WALLPAPER_PROG_ID "NahidaDesktop.WallpaperScene"
+!define WALLPAPER_PROG_ID_KEY "Software\Classes\${WALLPAPER_PROG_ID}"
 
 !macro nahida.registerModelViewer
     SetRegView 64
@@ -20,13 +23,39 @@
     WriteRegStr HKCU "${MODEL_VIEWER_KEY}" "Icon" '$\"$INSTDIR\${PRODUCT_EXECUTABLE}$\",0'
     WriteRegStr HKCU "${MODEL_VIEWER_KEY}" "MultiSelectModel" "Single"
     WriteRegStr HKCU "${MODEL_VIEWER_KEY}\command" "" '$\"$INSTDIR\${PRODUCT_EXECUTABLE}$\" --model-viewer $\"%1$\"'
-    System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
 !macroend
 
 !macro nahida.unregisterModelViewer
     SetRegView 64
     DeleteRegKey HKCU "${MODEL_VIEWER_KEY}"
-    System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
+!macroend
+
+!macro nahida.registerWallpaperScene
+    SetRegView 64
+    ReadRegStr $0 HKCU "${WALLPAPER_EXTENSION_KEY}" ""
+    ReadRegStr $1 HKLM "${WALLPAPER_EXTENSION_KEY}" ""
+    ClearErrors
+    WriteRegStr HKCU "${WALLPAPER_PROG_ID_KEY}" "" "Nahida Live Wallpaper Scene"
+    WriteRegStr HKCU "${WALLPAPER_PROG_ID_KEY}\DefaultIcon" "" '$\"$INSTDIR\${PRODUCT_EXECUTABLE}$\",0'
+    WriteRegStr HKCU "${WALLPAPER_PROG_ID_KEY}\shell\open\command" "" '$\"$INSTDIR\${PRODUCT_EXECUTABLE}$\" $\"%1$\"'
+    WriteRegStr HKCU "${WALLPAPER_EXTENSION_KEY}\OpenWithProgids" "${WALLPAPER_PROG_ID}" ""
+    ${If} $0 == ""
+    ${AndIf} $1 == ""
+        WriteRegStr HKCU "${WALLPAPER_EXTENSION_KEY}" "" "${WALLPAPER_PROG_ID}"
+    ${EndIf}
+!macroend
+
+!macro nahida.unregisterWallpaperScene
+    SetRegView 64
+    ReadRegStr $0 HKCU "${WALLPAPER_EXTENSION_KEY}" ""
+    ${If} $0 == "${WALLPAPER_PROG_ID}"
+        DeleteRegValue HKCU "${WALLPAPER_EXTENSION_KEY}" ""
+    ${EndIf}
+    DeleteRegValue HKCU "${WALLPAPER_EXTENSION_KEY}\OpenWithProgids" "${WALLPAPER_PROG_ID}"
+    DeleteRegKey /ifempty HKCU "${WALLPAPER_EXTENSION_KEY}\OpenWithProgids"
+    DeleteRegKey /ifempty HKCU "${WALLPAPER_EXTENSION_KEY}"
+    DeleteRegKey HKCU "${WALLPAPER_PROG_ID_KEY}"
+    ClearErrors
 !macroend
 
 # The version information for this two must consist of 4 parts
@@ -110,6 +139,8 @@ Section
 
     !insertmacro nahida.registerProtocol
     !insertmacro nahida.registerModelViewer
+    !insertmacro nahida.registerWallpaperScene
+    System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
 
     !insertmacro nahida.writeUninstaller
 SectionEnd
@@ -136,6 +167,8 @@ Section "uninstall"
 
     !insertmacro nahida.unregisterProtocol
     !insertmacro nahida.unregisterModelViewer
+    !insertmacro nahida.unregisterWallpaperScene
+    System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
     # The application registers its notification identity at startup.
     DeleteRegKey HKCU "Software\Classes\AppUserModelId\com.nahida"
 

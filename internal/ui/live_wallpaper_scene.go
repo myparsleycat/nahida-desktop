@@ -96,8 +96,6 @@ type WallpaperCharacterUpdate struct {
 	ResetTracks int
 }
 
-const WallpaperPresetExtension = "nhdwp"
-
 var ErrWallpaperPresetExtension = errors.New("unsupported wallpaper scene file extension")
 
 type WallpaperTarget struct {
@@ -117,6 +115,7 @@ type WallpaperLibrary interface {
 	SavePreset(context.Context, WallpaperPreset) (WallpaperPreset, error)
 	DeletePreset(context.Context, string) error
 	ImportPreset(context.Context, string) (WallpaperPreset, error)
+	OpenPresetFile(context.Context, string) (WallpaperPreset, error)
 	ExportPreset(context.Context, WallpaperPreset, string) error
 	UpdateCharacterAssets(context.Context, WallpaperScene, func(completed int)) (WallpaperCharacterUpdate, error)
 	Apply(WallpaperScene, WallpaperTarget, func(error))

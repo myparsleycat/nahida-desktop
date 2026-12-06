@@ -165,9 +165,7 @@ func (s *Shell) navigateTools(path string) {
 
 func (s *Shell) openTool(id toolID) {
 	if id != toolWallpaper {
-		s.tools.wallpaper.modSourceOpen = false
-		s.tools.wallpaper.closePreview()
-		s.tools.wallpaper.closeEditor()
+		s.leaveWallpaper()
 	}
 	if id != toolBodyShape {
 		s.closeBodyShapePage()

@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/myparsleycat/fairy"
@@ -30,6 +31,8 @@ type wallpaperHost struct {
 	font  string
 	log   *infra.Log
 	rt    *runtime
+
+	openPresetMu sync.Mutex
 
 	active  []*wallpaperOutput
 	pending *wallpaperChange
