@@ -5,7 +5,6 @@ import (
 	"encoding/binary"
 	"fmt"
 	"math"
-	"os"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -807,10 +806,6 @@ func resolveModelViewerPackedTexcoordOffset(
 	for _, filename := range modelViewerSiblingTexcoordFilenames(position) {
 		resolved, ok := cache.modBufferPath(modDir, filename)
 		if !ok {
-			continue
-		}
-		info, err := os.Stat(resolved)
-		if err != nil || !info.Mode().IsRegular() || info.Size() != int64(len(packed)/stride)*4 {
 			continue
 		}
 		uv, err := cache.read(resolved)
