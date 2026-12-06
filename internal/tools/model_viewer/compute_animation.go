@@ -16,6 +16,7 @@ import (
 
 	"github.com/samber/lo"
 
+	"nahida.live/desktop/internal/diskio"
 	"nahida.live/desktop/internal/platform"
 )
 
@@ -449,6 +450,11 @@ func modelViewerComputeSource(folder string, resource modelViewerResource) (Mode
 	if err != nil || !platform.SameOrChildPath(folder, path) {
 		return ModelViewerComputeBinarySource{}, false
 	}
+	release, err := diskio.Acquire(context.Background(), path)
+	if err != nil {
+		return ModelViewerComputeBinarySource{}, false
+	}
+	defer release()
 	reader, err := openModelViewerResource(context.Background(), path, maxModelViewerBufferFileBytes)
 	if err != nil {
 		return ModelViewerComputeBinarySource{}, false
