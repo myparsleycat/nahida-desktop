@@ -40,6 +40,8 @@ type modelViewerDirectMesh struct {
 	textureDefaultFile     string
 	nonDiffuseTextureFiles []string
 	otherStateTextures     []string
+	drawTextureResources   []string
+	sectionDrawTextures    map[string]bool
 	slotTextureCandidates  []modelViewerDirectTextureAssignment
 	// textureChoices are the sibling texture sets the user may pick for a mesh the INI leaves without textures.
 	textureChoices []modelViewerDirectTextureChoice
@@ -872,6 +874,9 @@ func buildModelViewerDirectMeshPayload(
 		sort.Strings(candidates)
 		bestByRole := make(map[string]string)
 		for _, name := range candidates {
+			if mesh.textureBoundOnAnotherDraw(name) {
+				continue
+			}
 			role := binding.TextureRoles[modelViewerNormalizeKey(name)]
 			if role == "" {
 				role = classifyModelViewerTextureRole(name)

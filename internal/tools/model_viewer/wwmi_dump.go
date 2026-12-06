@@ -394,15 +394,8 @@ func attachWwmiDumpTextures(meshes []modelViewerDirectMesh, resources []modelVie
 		return pickWwmiDumpDiffuse(scored)
 	}
 	pickedByIndex := make(map[string]string)
-	boundPickedByIndex := make(map[string]string)
 	for index := range needsDump {
-		if picked := pick(filesByIndex[index]); picked != "" {
-			pickedByIndex[index] = picked
-			continue
-		}
-		if picked := pick(boundFilesByIndex[index]); picked != "" {
-			boundPickedByIndex[index] = picked
-		}
+		pickedByIndex[index] = pick(filesByIndex[index])
 	}
 
 	resourceByFile := make(map[string]string)
@@ -411,17 +404,28 @@ func attachWwmiDumpTextures(meshes []modelViewerDirectMesh, resources []modelVie
 			resourceByFile[slashPath(resource.Filename)] = resource.Name
 		}
 	}
+	pickForDraw := func(mesh *modelViewerDirectMesh, preferred string, files []string) string {
+		excluded := func(file string) bool {
+			resource := resourceByFile[slashPath(file)]
+			return mesh.textureBoundOnAnotherDraw(resource) || meshTextureBelongsToOtherState(mesh, resource)
+		}
+		if excluded(preferred) {
+			return pick(slices.DeleteFunc(slices.Clone(files), excluded))
+		}
+		return preferred
+	}
 
+	boundPickedByIndex := make(map[string]string)
 	for _, mesh := range targets {
 		index := wwmiComponentIndex(mesh.component)
-		dumpPick := pickedByIndex[index]
+		dumpPick := pickForDraw(mesh, pickedByIndex[index], filesByIndex[index])
 		if dumpPick == "" && mesh.textureDefaultFile == "" {
-			dumpPick = boundPickedByIndex[index]
-		}
-		if meshTextureBelongsToOtherState(mesh, resourceByFile[slashPath(dumpPick)]) {
-			dumpPick = pick(lo.Reject(filesByIndex[index], func(file string, _ int) bool {
-				return meshTextureBelongsToOtherState(mesh, resourceByFile[slashPath(file)])
-			}))
+			boundPick, cached := boundPickedByIndex[index]
+			if !cached {
+				boundPick = pick(boundFilesByIndex[index])
+				boundPickedByIndex[index] = boundPick
+			}
+			dumpPick = pickForDraw(mesh, boundPick, boundFilesByIndex[index])
 		}
 		if meshHasBoundAuthoredDiffuse(mesh) {
 			continue

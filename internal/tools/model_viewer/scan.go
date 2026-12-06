@@ -949,6 +949,7 @@ func buildModelViewerDirectScannedMeshesPrepared(
 		timing.OverridesMs += time.Since(stageStartedAt).Milliseconds()
 	}
 	stageStartedAt = time.Now()
+	recordModelViewerDrawTextureResources(output)
 	attachFamilyAndStemTextures(output, sections, resources, conditionVariables)
 	attachIbComponentDumpTextures(output, sections, slices.Concat(resources, siblingTextures))
 	bindHashImageTextures(output, sections, resources, modDir, conditionVariables)
@@ -983,6 +984,44 @@ func buildModelViewerDirectScannedMeshesPrepared(
 		timing.NormalizeMs += time.Since(stageStartedAt).Milliseconds()
 	}
 	return output, bufferConditions.rules, nil
+}
+
+// Capture the bindings before texture inference can add resources to a mesh.
+// A section-level fallback may classify a slot used by this draw, but it must
+// leave a slot empty when only other draws in the section bind its texture.
+func recordModelViewerDrawTextureResources(meshes []modelViewerDirectMesh) {
+	sections := make(map[string]map[string]bool)
+	for index := range meshes {
+		mesh := &meshes[index]
+		if mesh.sectionName == "" {
+			continue
+		}
+		section := strings.ToLower(mesh.sectionName)
+		resources := sections[section]
+		if resources == nil {
+			resources = make(map[string]bool)
+			sections[section] = resources
+		}
+		mesh.sectionDrawTextures = resources
+		for _, assignments := range [][]modelViewerDirectTextureAssignment{mesh.textureAssignments, mesh.slotTextureCandidates} {
+			for _, assignment := range assignments {
+				key := modelViewerNormalizeKey(assignment.resource)
+				if key == "" {
+					continue
+				}
+				resources[key] = true
+				mesh.drawTextureResources = append(mesh.drawTextureResources, key)
+			}
+		}
+	}
+}
+
+func (mesh *modelViewerDirectMesh) textureBoundOnAnotherDraw(resource string) bool {
+	if len(mesh.sectionDrawTextures) == 0 {
+		return false
+	}
+	key := modelViewerNormalizeKey(resource)
+	return mesh.sectionDrawTextures[key] && !slices.Contains(mesh.drawTextureResources, key)
 }
 
 // modelViewerDrawBufferLastUses lists, for each draw, the buffer files no later draw binds, so the build can

@@ -141,6 +141,9 @@ filename = Textures/Face_SDFMask.dds
 func TestLoadModViewerRecoversEFMIDumpMapsFromComponentList(t *testing.T) {
 	dir := t.TempDir()
 	writeEFMIComponentBuffers(t, dir, "Component3")
+	writeTextureFile(t, dir, "Meshes/Component3_IB.buf", []byte{0, 0, 1, 0, 2, 0, 0, 0, 2, 0, 1, 0})
+	const laterLightMap = "Textures/Components-3-4 t=00000001.dds"
+	writeTextureFile(t, dir, laterLightMap, efmiSolidDDS(64, efmiTestLightMap))
 	files := map[string]color.NRGBA{
 		"Components-3-4 t=11111111.dds":   efmiTestLightMap,
 		"Components-3-4 t=22222222.dds":   efmiTestNormalMap,
@@ -157,6 +160,10 @@ vb0 = ref Resource_Component3_VB0
 vb1 = ref Resource_Component3_VB1
 vb2 = ref Resource_Component3_VB2
 drawindexed = 3, 0, 0
+ps-t14 = ResourceLaterLightMap
+drawindexed = 3, 3, 0
+[ResourceLaterLightMap]
+filename = ` + laterLightMap + `
 [Resource_Diffuse]
 filename = Textures/Components-3-4 t=00000000 BC7-sRGB.dds
 [TextureOverride_Diffuse]
@@ -181,7 +188,7 @@ this = Resource_Diffuse
 	}
 
 	result := loadViewerDir(t, dir).result
-	if len(result.Meshes) != 1 {
+	if len(result.Meshes) != 2 {
 		t.Fatalf("meshes = %#v", result.Meshes)
 	}
 	mesh := result.Meshes[0]
@@ -193,6 +200,9 @@ this = Resource_Diffuse
 	}
 	if mesh.NormalMapKey == nil || !strings.Contains(*mesh.NormalMapKey, "t=22222222") {
 		t.Fatalf("normal map = %v", mesh.NormalMapKey)
+	}
+	if got := lightMapKey(result.Meshes[1]); !strings.HasSuffix(got, laterLightMap) {
+		t.Errorf("second draw light map = %q, want %s", got, laterLightMap)
 	}
 }
 

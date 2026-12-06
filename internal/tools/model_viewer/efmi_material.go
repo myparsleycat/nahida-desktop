@@ -209,6 +209,7 @@ func attachEFMIDumpMaps(
 			match := wwmiDumpTexRE.FindStringSubmatch(slashPath(resource.Filename))
 			if match == nil || meshBindsDiffuseFile(mesh, resource.Filename) ||
 				classify(resource.Name, resource.Filename) != role ||
+				mesh.textureBoundOnAnotherDraw(resource.Name) ||
 				meshTextureBelongsToOtherState(mesh, resource.Name) {
 				continue
 			}

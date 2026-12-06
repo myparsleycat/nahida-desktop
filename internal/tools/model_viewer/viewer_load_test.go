@@ -581,18 +581,21 @@ filename = light.png
 
 func TestLoadModViewerBindsUnlabeledPsTexturesBySlotRoles(t *testing.T) {
 	dir := t.TempDir()
+	writeViewerGeometry(t, dir)
+	writeTextureFile(t, dir, "body.ib", modelViewerUint32Bytes([]uint32{0, 1, 2, 3, 4, 5}))
 	for _, name := range []string{"objectAPst8.png", "objectAPst9.png", "objectAPst12.png", "objectAPst14.png"} {
 		writeTextureFile(t, dir, name, encodeTinyPNG())
 	}
-	fixture := loadViewerFixture(t, dir, `[TextureOverrideObjectA]
+	writeTextureFile(t, dir, "mod.ini", []byte(`[TextureOverrideObjectA]
 ib = ResourceBodyIB
 vb0 = ResourcePos
 vb1 = ResourceTc
+drawindexed = 3, 0, 0
 ps-t9 = ref ResourceObjectAPst8
 ps-t10 = ref ResourceObjectAPst9
 ps-t13 = ref ResourceObjectAPst12
 ps-t15 = ref ResourceObjectAPst14
-drawindexed = 3, 0, 0
+drawindexed = 3, 3, 0
 `+viewerBodyResources+`
 [ResourceObjectAPst8]
 filename = objectAPst8.png
@@ -602,11 +605,17 @@ filename = objectAPst9.png
 filename = objectAPst12.png
 [ResourceObjectAPst14]
 filename = objectAPst14.png
-`)
-	if len(fixture.result.Meshes) != 1 {
+`))
+	fixture := loadViewerDir(t, dir)
+	if len(fixture.result.Meshes) != 2 {
 		t.Fatalf("meshes = %#v", fixture.result.Meshes)
 	}
-	mesh := fixture.result.Meshes[0]
+	_, states := EvaluateViewerState(fixture.result, nil, "")
+	if early := states[0]; early.TexKey != "" || early.NormalMapKey != "" ||
+		early.LightMapKey != "" || early.MaterialMapKey != "" {
+		t.Errorf("draw before slot bindings inherited textures: %+v", early)
+	}
+	mesh := fixture.result.Meshes[1]
 	if !strings.HasSuffix(texKey(mesh), "objectAPst8.png") ||
 		mesh.NormalMapKey == nil || !strings.HasSuffix(*mesh.NormalMapKey, "objectAPst9.png") ||
 		mesh.LightMapKey == nil || !strings.HasSuffix(*mesh.LightMapKey, "objectAPst12.png") ||
@@ -615,6 +624,52 @@ filename = objectAPst14.png
 	}
 	if len(fixture.result.Textures) != 4 {
 		t.Fatalf("textures = %#v", fixture.result.Textures)
+	}
+}
+
+func TestLoadModViewerKeepsZZMITexturesOnTheirDraws(t *testing.T) {
+	dir := t.TempDir()
+	writeViewerGeometry(t, dir)
+	writeTextureFile(t, dir, "body.ib", modelViewerUint32Bytes([]uint32{0, 1, 2, 3, 4, 5}))
+	for _, name := range []string{"body.png", "light.png", "material.png"} {
+		writeTextureFile(t, dir, name, encodeTinyPNG())
+	}
+	writeTextureFile(t, dir, "mod.ini", []byte(`[TextureOverrideBody]
+ib = ResourceBodyIB
+vb0 = ResourcePos
+vb1 = ResourceTc
+Resource\ZZMI\MaterialMap = ref ResourceBaseMaterial
+run = CommandList\ZZMI\SetTextures
+drawindexed = 3, 0, 0
+run = CommandListBodyTextures
+run = CommandList\ZZMI\SetTextures
+drawindexed = 3, 3, 0
+[CommandListBodyTextures]
+Resource\ZZMI\Diffuse = ref ResourceBodyDiffuse
+Resource\ZZMI\LightMap = ref ResourceBodyLightMap
+`+viewerBodyResources+`
+[ResourceBodyDiffuse]
+filename = body.png
+[ResourceBodyLightMap]
+filename = light.png
+[ResourceBaseMaterial]
+filename = material.png
+`))
+	result := loadViewerDir(t, dir).result
+	_, states := EvaluateViewerState(result, nil, "")
+	if len(states) != 2 {
+		t.Fatalf("got %d draws, want 2", len(states))
+	}
+	for index, want := range []struct{ diffuse, light string }{
+		{},
+		{diffuse: "diffuse::body.png", light: "light_map::light.png"},
+	} {
+		mesh := states[index]
+		if mesh.TexKey != want.diffuse || mesh.LightMapKey != want.light ||
+			mesh.MaterialMapKey != "material_map::material.png" {
+			t.Errorf("draw %d textures = diffuse %q, light %q, material %q",
+				index, mesh.TexKey, mesh.LightMapKey, mesh.MaterialMapKey)
+		}
 	}
 }
 

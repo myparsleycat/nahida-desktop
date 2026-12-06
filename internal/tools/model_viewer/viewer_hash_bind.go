@@ -102,7 +102,7 @@ func attachFamilyAndStemTextures(
 			}
 			if found := lookupRoleResource(mesh.ibName, suffix, resources); found != "" {
 				file := resourceMap[modelViewerNormalizeKey(found)].Filename
-				if file == "" {
+				if file == "" || mesh.textureBoundOnAnotherDraw(found) {
 					continue
 				}
 				applyFamilyRoleFiles(mesh, []hashImageFile{{file: file, cond: modelViewerDNFTrue()}}, role, true)

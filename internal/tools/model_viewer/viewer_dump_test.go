@@ -247,10 +247,13 @@ func TestInspectWwmiTextureHintSkipsOversizedDDSUsingHeaderArea(t *testing.T) {
 
 func TestLoadModViewerBindsWWMIComponentDumpTextures(t *testing.T) {
 	dir := t.TempDir()
+	writeViewerGeometry(t, dir)
+	writeTextureFile(t, dir, "body.ib", modelViewerUint32Bytes([]uint32{0, 1, 2, 3, 4, 5}))
 	writeTextureFile(t, dir, "Textures/Components-2 t=beef001d.png", encodeColorPNG(16, 16))
 	writeTextureFile(t, dir, "Textures/Components-3 t=beef0010.jpg", encodeTinyPNG())
 	writeTextureFile(t, dir, "Textures/Components-3 t=beef001b.png", encodeColorPNG(32, 32))
-	result := loadViewerMod(t, dir, `[TextureOverrideComponent2]
+	writeTextureFile(t, dir, "Textures/Components-3 t=beef001c.png", encodeColorPNG(64, 64))
+	writeTextureFile(t, dir, "mod.ini", []byte(`[TextureOverrideComponent2]
 hash = beef000d
 ib = ResourceIndexBuffer
 vb0 = ResourcePositionBuffer
@@ -262,6 +265,8 @@ ib = ResourceIndexBuffer
 vb0 = ResourcePositionBuffer
 vb1 = ResourceTexCoordBuffer
 drawindexed = 3, 0, 0
+Resource\WWMI\Diffuse = ref ResourceLaterAtlas
+drawindexed = 3, 3, 0
 [ResourcePositionBuffer]
 filename = pos.buf
 stride = 40
@@ -286,10 +291,13 @@ filename = Textures/Components-3 t=beef001b.png
 [TextureOverrideTexture4]
 hash = beef0011
 this = ResourceTexture4
-`)
+[ResourceLaterAtlas]
+filename = Textures/Components-3 t=beef001c.png
+`))
+	result := loadViewerDir(t, dir).result
 	component2 := meshesNamed(result, "Component2")
 	component3 := meshesNamed(result, "Component3")
-	if len(component2) < 1 || len(component3) < 1 {
+	if len(component2) != 1 || len(component3) != 2 {
 		t.Fatalf("meshes = %#v", result.Meshes)
 	}
 	for _, mesh := range component2 {
@@ -297,9 +305,9 @@ this = ResourceTexture4
 			t.Fatalf("component2 texKey = %q", texKey(mesh))
 		}
 	}
-	for _, mesh := range component3 {
-		if !strings.Contains(texKey(mesh), "beef001b.png") || strings.Contains(texKey(mesh), "beef0010") {
-			t.Fatalf("component3 texKey = %q", texKey(mesh))
+	for index, want := range []string{"beef001b.png", "beef001c.png"} {
+		if got := texKey(component3[index]); !strings.HasSuffix(got, want) {
+			t.Errorf("component3 draw %d diffuse = %q, want %s", index, got, want)
 		}
 	}
 }
