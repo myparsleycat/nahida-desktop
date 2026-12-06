@@ -254,6 +254,8 @@ type viewerDrawOptions struct {
 	roughness   float64
 	profile     string
 	toon        *viewerToonDraw
+	// shadowMapSize overrides the default resolution for non-EFMI toon shadows.
+	shadowMapSize uint32
 	// minimum and maximum bound the model in viewer space, which the shadow map covers.
 	minimum, maximum vec3
 	// untextured replaces the linear tint of the meshes without a diffuse texture, or is nil.
@@ -806,7 +808,7 @@ func toonFrame(frame *viewerFrameConstants, toon *viewerToonDraw, opts viewerDra
 	}
 	lightView := lookAt(center.add(light.scale(2*radius)), center, up)
 	frame.shadowViewProj = orthographic(radius, radius*0.1, radius*4).mul(lightView).float32s()
-	frame.toonShadow = [4]float32{1, -0.0005, float32(radius * 0.003), viewerShadowMapSize}
+	frame.toonShadow = [4]float32{1, -0.0005, float32(radius * 0.003), float32(opts.shadowMapSize)}
 	return true
 }
 
@@ -884,6 +886,9 @@ func (r *viewerRenderer) drawScene(
 	for i, bands := range viewerPMREMBands() {
 		frame.envLevels[i] = [4]float32{float32(bands[0]), float32(bands[1]), float32(bands[2])}
 	}
+	if opts.shadowMapSize == 0 {
+		opts.shadowMapSize = viewerShadowMapSize
+	}
 	shadowed := opts.toon != nil && toonFrame(&frame, opts.toon, opts)
 	efmi := opts.toon != nil && opts.toon.profile == efmiProfile
 	if efmi {
@@ -941,6 +946,8 @@ func (r *viewerRenderer) drawScene(
 		if err := r.shadowTargets(f.GPU().Device, efmiShadowSize); err != nil {
 			return err
 		}
+		// EFMI can overwrite a cached toon shadow map of the same size.
+		r.shadowDrawn = false
 		ctx.PSSetShaderResources(9, d3d.ShaderResourceView{})
 		if err := r.drawEFMIDepth(
 			ctx,
@@ -1283,7 +1290,7 @@ func (r *viewerRenderer) drawShadowMap(
 	frame *viewerFrameConstants,
 	selection ahaSelection,
 ) error {
-	if err := r.shadowTargets(dev, viewerShadowMapSize); err != nil {
+	if err := r.shadowTargets(dev, opts.shadowMapSize); err != nil {
 		return err
 	}
 	gpu := scene.gpu
@@ -1323,7 +1330,8 @@ func (r *viewerRenderer) drawShadowMap(
 	ctx.PSSetShaderResources(9, d3d.ShaderResourceView{})
 	ctx.OMSetRenderTargets(nil, r.shadowDSV)
 	ctx.ClearDepthStencilView(r.shadowDSV, d3d.CLEAR_DEPTH, 1, 0)
-	ctx.RSSetViewports(d3d.Viewport{Width: viewerShadowMapSize, Height: viewerShadowMapSize, MaxDepth: 1})
+	size := float32(opts.shadowMapSize)
+	ctx.RSSetViewports(d3d.Viewport{Width: size, Height: size, MaxDepth: 1})
 	ctx.OMSetDepthStencilState(r.depthOn, 0)
 	ctx.OMSetBlendState(d3d.BlendState{}, [4]float32{}, 0xffffffff)
 	// three.js renders the shadows of single-sided materials from their back faces.

@@ -26,6 +26,7 @@ import (
 
 const (
 	modelPreviewSize         = 512
+	modelPreviewShadowSize   = 1024
 	modelPreviewCacheEntries = 64
 	modelPreviewTimeout      = 30 * time.Second
 	// Failures can be transient, such as a timeout or a lost device, so a failed preview is retried once after
@@ -578,6 +579,8 @@ func modelPreviewDrawOptions(scene *viewerScene, settings modelPreviewSettings) 
 		opts.toon = &viewerToonDraw{profile: toon, style: parseToonStyle(settings.ToonStyles, toon)}
 		if toon == efmiProfile {
 			opts.toon.efmi = efmiPreset("")
+		} else {
+			opts.shadowMapSize = modelPreviewShadowSize
 		}
 		opts.minimum, opts.maximum, _ = viewerBounds(scene.transport.Meshes, opts.world)
 	}
