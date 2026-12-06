@@ -218,7 +218,11 @@ func (s *Shell) NewModelViewer(path string) *ModelViewer { return s.newModelView
 func (s *Shell) newModelViewer(path string, blender *viewerBlenderSource, wallpaper *ViewerWallpaper) *ModelViewer {
 	parent := context.Background()
 	if wallpaper != nil && wallpaper.AssetDir != "" {
-		parent = modelviewer.WithWallpaperCharacterFiles(parent, wallpaper.AssetDir, wallpaper.Assets)
+		var game string
+		if wallpaper.Character != nil {
+			game = wallpaper.Character.Game
+		}
+		parent = modelviewer.WithWallpaperCharacterFiles(parent, wallpaper.AssetDir, game, wallpaper.CharacterAssets)
 	}
 	ctx, cancel := context.WithCancel(parent)
 	v := &ModelViewer{

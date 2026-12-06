@@ -76,7 +76,10 @@ func characterMotionLookup(game, id string) (characterFileEntry, bool) {
 
 // HasCharacterMotion reports whether game motions exist for the character id of game (GIMI, SRMI, ZZMI, WWMI or
 // EFMI).
-func HasCharacterMotion(game, id string) bool {
+func HasCharacterMotion(ctx context.Context, game, id string) bool {
+	if files, _ := ctx.Value(wallpaperCharacterKey{}).(wallpaperCharacterFiles); files.directory != "" {
+		return files.character(game, id).Motion != ""
+	}
 	_, ok := characterMotionLookup(game, id)
 	return ok
 }
@@ -92,6 +95,13 @@ func (t *Service) LoadCharacterMotion(
 	game, id string,
 	progress CharacterFileProgress,
 ) (*CharacterMotion, error) {
+	if files, _ := ctx.Value(wallpaperCharacterKey{}).(wallpaperCharacterFiles); files.directory != "" {
+		data, err := readWallpaperCharacterFile(ctx, files.directory, files.character(game, id).Motion, 128<<20)
+		if err != nil {
+			return nil, fmt.Errorf("load wallpaper motion for %s/%s: %w", game, id, err)
+		}
+		return parseCharacterMotion(data, game)
+	}
 	entry, ok := characterMotionLookup(game, id)
 	if !ok {
 		return nil, fmt.Errorf("no character motion for %s/%s", game, id)
@@ -141,9 +151,6 @@ func (t *Service) cachedCharacterFile(
 	progress CharacterFileProgress,
 ) ([]byte, error) {
 	files, _ := ctx.Value(wallpaperCharacterKey{}).(wallpaperCharacterFiles)
-	if files.directory != "" {
-		return files.read(ctx, entry)
-	}
 	report := func(done int64, cached bool) {
 		if progress != nil {
 			progress(entry.File, done, entry.Size, cached)

@@ -247,7 +247,8 @@ func (m *viewerMotion) cancelBlendLoad(i int) {
 // bone weights to play them with. A tool edits and picks the geometry the mod shows, so a viewer with one plays none.
 func (v *ModelViewer) characterMotionAvailable() bool {
 	c := v.character
-	if c == nil || v.scene == nil || v.tools == nil || v.tool != nil || !modelviewer.HasCharacterMotion(c.game, c.ID) {
+	if c == nil || v.scene == nil || v.tools == nil || v.tool != nil ||
+		!modelviewer.HasCharacterMotion(v.ctx, c.game, c.ID) {
 		return false
 	}
 	return slices.ContainsFunc(v.scene.transport.Meshes, func(mesh modelviewer.ModelViewerMeshTransport) bool {

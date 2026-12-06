@@ -1310,7 +1310,7 @@ func (v *ModelViewer) loadToonTexture(request toonTextureRequest, generation uin
 		if strings.HasPrefix(request.url, bundledToonScheme) {
 			data, err = readBundledToonMap(request.url)
 		} else if name, ok := strings.CutPrefix(request.url, wallpaperToonScheme); ok && v.wallpaper != nil {
-			data, err = modelviewer.ReadWallpaperAsset(ctx, v.wallpaper.AssetDir, name, v.wallpaper.Assets)
+			data, err = modelviewer.ReadWallpaperAsset(ctx, v.wallpaper.AssetDir, name)
 		} else {
 			data, err = v.read(ctx, request.url)
 		}

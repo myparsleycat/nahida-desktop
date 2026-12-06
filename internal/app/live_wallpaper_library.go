@@ -33,6 +33,7 @@ const (
 	wallpaperDocumentLimit = 8 << 20
 	wallpaperImageLimit    = 128 << 20
 	wallpaperBundleLimit   = int64(64 << 30)
+	wallpaperSceneVersion  = 2
 )
 
 func (h *wallpaperHost) libraryDir() (string, error) {
@@ -210,7 +211,7 @@ func (h *wallpaperHost) freezeScene(ctx context.Context, scene ui.WallpaperScene
 	}
 	scene.Layers = slices.Clone(scene.Layers)
 	var models []struct{ source, asset string }
-	characters := make(map[wallpaperCharacterSelection][]string)
+	characters := make(map[wallpaperCharacterSelection]modelviewer.WallpaperCharacterAssets)
 	for i := range scene.Layers {
 		layer := &scene.Layers[i]
 		if layer.Asset == "" {
@@ -255,6 +256,7 @@ func (h *wallpaperHost) freezeScene(ctx context.Context, scene ui.WallpaperScene
 			return scene, err
 		}
 	}
+	scene.Version = wallpaperSceneVersion
 	err = h.resolveScene(ctx, &scene)
 	return scene, err
 }
@@ -265,38 +267,24 @@ type wallpaperCharacterSelection struct {
 }
 
 func (h *wallpaperHost) freezeView(
-	ctx context.Context, dir string, view *ui.ViewerWallpaper, collected map[wallpaperCharacterSelection][]string,
+	ctx context.Context, dir string, view *ui.ViewerWallpaper,
+	collected map[wallpaperCharacterSelection]modelviewer.WallpaperCharacterAssets,
 ) error {
 	if view.AssetDir == "" && view.Character != nil {
 		selection := wallpaperCharacterSelection{
 			game: view.Character.Game, id: view.Character.ID, motion: !view.MotionOff,
 			original: view.Appearance == nil || view.Appearance.Original,
 		}
-		names, ok := collected[selection]
+		assets, ok := collected[selection]
 		if !ok {
-			ids := []string{selection.id}
-			if entry, ok := character.Lookup(selection.game, selection.id); ok && len(entry.Forms) != 0 {
-				ids = entry.Forms
-			}
-			err := h.rt.tools.CollectWallpaperCharacterFiles(ctx,
-				selection.game, ids, selection.motion, selection.original,
-				func(ctx context.Context, name string, data []byte) error {
-					if slices.Contains(names, name) {
-						return nil
-					}
-					if err := storeWallpaperResource(ctx, filepath.Join(dir, name), data); err != nil {
-						return err
-					}
-					names = append(names, name)
-					return nil
-				},
-			)
+			var err error
+			assets, err = h.collectWallpaperCharacterAssets(ctx, dir, selection)
 			if err != nil {
 				return err
 			}
-			collected[selection] = names
+			collected[selection] = assets
 		}
-		view.Assets = slices.Clone(names)
+		view.CharacterAssets = assets
 	}
 	if view.Appearance != nil {
 		appearance := *view.Appearance
@@ -317,15 +305,124 @@ func (h *wallpaperHost) freezeView(
 			if err := storeWallpaperResource(ctx, filepath.Join(dir, name), data); err != nil {
 				return err
 			}
-			view.Assets = append(slices.Clone(view.Assets), name)
 			appearance.Textures[index] = name
 		}
 	}
 	view.ToonSources = [5]string{}
-	view.Assets = slices.Clone(view.Assets)
-	slices.Sort(view.Assets)
-	view.Assets = slices.Compact(view.Assets)
 	return nil
+}
+
+func (h *wallpaperHost) collectWallpaperCharacterAssets(
+	ctx context.Context, dir string, selection wallpaperCharacterSelection,
+) (modelviewer.WallpaperCharacterAssets, error) {
+	ids := []string{selection.id}
+	original := selection.original
+	if entry, ok := character.Lookup(selection.game, selection.id); ok && len(entry.Forms) != 0 {
+		ids, original = entry.Forms, true
+	}
+	return h.rt.tools.CollectWallpaperCharacterFiles(ctx, selection.game, ids, selection.motion, original,
+		func(ctx context.Context, name string, data []byte) error {
+			return storeWallpaperResource(ctx, filepath.Join(dir, name), data)
+		},
+	)
+}
+
+func (h *wallpaperHost) UpdateCharacterAssets(
+	ctx context.Context, scene ui.WallpaperScene, progress func(completed int),
+) (ui.WallpaperCharacterUpdate, error) {
+	dir, err := h.assetsDir()
+	if err != nil {
+		return ui.WallpaperCharacterUpdate{}, err
+	}
+	scene.Layers = slices.Clone(scene.Layers)
+	var reset, completed int
+	for i := range scene.Layers {
+		layer := &scene.Layers[i]
+		changes := layer.View.CharacterAssetUpdates()
+		if len(changes) == 0 {
+			continue
+		}
+		count, err := h.updateWallpaperLayerAssets(ctx, dir, &layer.View, changes)
+		if err != nil {
+			return ui.WallpaperCharacterUpdate{}, fmt.Errorf("update wallpaper layer %s: %w", layer.Name, err)
+		}
+		reset += count
+		completed++
+		progress(completed)
+	}
+	return ui.WallpaperCharacterUpdate{Scene: scene, ResetTracks: reset}, nil
+}
+
+func (h *wallpaperHost) updateWallpaperLayerAssets(
+	ctx context.Context, dir string, view *ui.ViewerWallpaper, changes modelviewer.WallpaperCharacterAssets,
+) (int, error) {
+	game := view.Character.Game
+	previous := view.CharacterAssets
+	assets := make(modelviewer.WallpaperCharacterAssets, len(changes))
+	motionChanged := false
+	for i, change := range changes {
+		old := previous.For(change.ID)
+		if change.Motion == "" && change.Original == "" {
+			old.ID = change.ID
+			assets[i] = old
+			continue
+		}
+		updated, err := h.rt.tools.CollectWallpaperCharacterFiles(
+			ctx, game, []string{change.ID}, change.Motion != "", change.Original != "",
+			func(ctx context.Context, name string, data []byte) error {
+				return storeWallpaperResource(ctx, filepath.Join(dir, name), data)
+			},
+		)
+		if err != nil {
+			return 0, err
+		}
+		replacement := updated[0]
+		if replacement.Original == "" {
+			replacement.Original, replacement.Textures = old.Original, old.Textures
+		}
+		if replacement.Motion == "" {
+			replacement.Motion = old.Motion
+		} else {
+			motionChanged = true
+		}
+		assets[i] = replacement
+	}
+	motionChanged = motionChanged ||
+		slices.ContainsFunc(previous, func(asset modelviewer.WallpaperCharacterAsset) bool {
+			return asset.Motion != "" && assets.For(asset.ID).Motion == ""
+		})
+	if !motionChanged || (view.Motion == nil &&
+		!slices.ContainsFunc(view.Shots, func(shot ui.WallpaperShot) bool { return shot.Motion != nil })) {
+		view.CharacterAssets = assets
+		return 0, nil
+	}
+
+	oldContext := modelviewer.WithWallpaperCharacterFiles(ctx, dir, game, previous)
+	newContext := modelviewer.WithWallpaperCharacterFiles(ctx, dir, game, assets)
+	var motions []ui.WallpaperMotionChange
+	for _, oldAsset := range previous {
+		if oldAsset.Motion == "" {
+			continue
+		}
+		old, err := h.rt.tools.LoadCharacterMotion(oldContext, game, oldAsset.ID, nil)
+		if err != nil {
+			return 0, err
+		}
+		next := old
+		switch name := assets.For(oldAsset.ID).Motion; name {
+		case oldAsset.Motion:
+		case "":
+			next = nil
+		default:
+			next, err = h.rt.tools.LoadCharacterMotion(newContext, game, oldAsset.ID, nil)
+			if err != nil {
+				return 0, err
+			}
+		}
+		motions = append(motions, ui.WallpaperMotionChange{Previous: old, Current: next})
+	}
+	view.CharacterAssets = assets
+	return view.RemapMotionTracks(motions), nil
 }
 
 var wallpaperAssetWrite sync.Mutex
@@ -393,6 +490,12 @@ func (h *wallpaperHost) resolveScene(ctx context.Context, scene *ui.WallpaperSce
 	if err := scene.Validate(); err != nil {
 		return err
 	}
+	if scene.Version != 0 && scene.Version != wallpaperSceneVersion {
+		return errors.New("unsupported wallpaper scene version")
+	}
+	if err := validateWallpaperAssetVersion(*scene); err != nil {
+		return err
+	}
 	dir, err := h.assetsDir()
 	if err != nil {
 		return err
@@ -411,13 +514,49 @@ func (h *wallpaperHost) resolveScene(ctx context.Context, scene *ui.WallpaperSce
 			}
 			opened[layer.Asset] = source
 		}
-		for _, name := range layer.View.Assets {
+		for _, name := range wallpaperViewAssets(layer.View) {
 			if !validWallpaperAsset(name) || !strings.HasSuffix(name, ".asset") {
 				return errors.New("invalid wallpaper rendering resource")
 			}
 			if _, err := os.Stat(filepath.Join(dir, name)); err != nil {
-				return err
+				return fmt.Errorf("wallpaper layer %s: %w", layer.Name, err)
 			}
+		}
+		if c := layer.View.Character; c != nil && len(layer.View.LegacyAssets) != 0 {
+			layer.View.CharacterAssets, err = modelviewer.RecoverWallpaperCharacterAssets(
+				ctx, dir, c.Game, layer.View.LegacyAssets,
+			)
+			if err != nil {
+				return fmt.Errorf("recover wallpaper layer %s: %w", layer.Name, err)
+			}
+			if entry, ok := character.Lookup(c.Game, c.ID); ok && len(entry.Forms) != 0 {
+				position := func(id string) int {
+					if index := slices.Index(entry.Forms, id); index >= 0 {
+						return index
+					}
+					return len(entry.Forms)
+				}
+				slices.SortStableFunc(layer.View.CharacterAssets, func(a, b modelviewer.WallpaperCharacterAsset) int {
+					return position(a.ID) - position(b.ID)
+				})
+			}
+		}
+		layer.View.LegacyAssets = nil
+		ids := make(map[string]bool, len(layer.View.CharacterAssets))
+		for _, asset := range layer.View.CharacterAssets {
+			if layer.View.Character == nil || asset.ID == "" || ids[asset.ID] ||
+				(asset.Original == "" && len(asset.Textures) != 0) {
+				return fmt.Errorf("invalid character assets for wallpaper layer %s", layer.Name)
+			}
+			ids[asset.ID] = true
+		}
+		if !layer.View.MotionOff &&
+			(layer.View.Motion != nil || slices.ContainsFunc(layer.View.Shots, func(shot ui.WallpaperShot) bool {
+				return shot.Motion != nil
+			})) && !slices.ContainsFunc(layer.View.CharacterAssets, func(asset modelviewer.WallpaperCharacterAsset) bool {
+			return asset.Motion != ""
+		}) {
+			return fmt.Errorf("wallpaper layer %s is missing its saved motion", layer.Name)
 		}
 		if a := layer.View.Appearance; a != nil {
 			if a.Style.AssetDir != "" {
@@ -427,7 +566,7 @@ func (h *wallpaperHost) resolveScene(ctx context.Context, scene *ui.WallpaperSce
 				if name == "" {
 					continue
 				}
-				data, err := modelviewer.ReadWallpaperAsset(ctx, dir, name, layer.View.Assets)
+				data, err := modelviewer.ReadWallpaperAsset(ctx, dir, name)
 				if err != nil {
 					return err
 				}
@@ -438,12 +577,10 @@ func (h *wallpaperHost) resolveScene(ctx context.Context, scene *ui.WallpaperSce
 				}
 			}
 		}
-		if layer.View.Appearance != nil || len(layer.View.Assets) > 0 {
-			layer.View.AssetDir = dir
-		}
-
+		layer.View.AssetDir = dir
 		layer.View.Scene = source
 	}
+	scene.Version = wallpaperSceneVersion
 	if scene.ImageAsset != "" && scene.Image == nil {
 		if !validWallpaperAsset(scene.ImageAsset) || !strings.HasSuffix(scene.ImageAsset, ".png") {
 			return errors.New("invalid wallpaper image asset")
@@ -474,14 +611,47 @@ type wallpaperBundle struct {
 	Scene   ui.WallpaperScene `json:"scene"`
 }
 
+func validateWallpaperAssetVersion(scene ui.WallpaperScene) error {
+	for _, layer := range scene.Layers {
+		if scene.Version == 0 && len(layer.View.CharacterAssets) != 0 {
+			return errors.New("unexpected character assets in legacy wallpaper scene")
+		}
+		if scene.Version != 0 && len(layer.View.LegacyAssets) != 0 {
+			return errors.New("unexpected legacy wallpaper assets")
+		}
+	}
+	return nil
+}
+
 func wallpaperAssetNames(scene ui.WallpaperScene) []string {
 	var names []string
 	for _, layer := range scene.Layers {
-		names = append(names, layer.Asset)
-		names = append(names, layer.View.Assets...)
+		names = append(append(names, layer.Asset), wallpaperViewAssets(layer.View)...)
 	}
 	if scene.ImageAsset != "" {
 		names = append(names, scene.ImageAsset)
+	}
+	slices.Sort(names)
+	return slices.Compact(names)
+}
+
+func wallpaperViewAssets(view ui.ViewerWallpaper) []string {
+	names := slices.Clone(view.LegacyAssets)
+	if view.Appearance != nil {
+		for _, name := range view.Appearance.Textures {
+			if name != "" {
+				names = append(names, name)
+			}
+		}
+	}
+	for _, asset := range view.CharacterAssets {
+		if asset.Original != "" {
+			names = append(names, asset.Original)
+		}
+		if asset.Motion != "" {
+			names = append(names, asset.Motion)
+		}
+		names = append(names, asset.Textures...)
 	}
 	slices.Sort(names)
 	return slices.Compact(names)
@@ -508,7 +678,7 @@ func (h *wallpaperHost) ExportPreset(ctx context.Context, preset ui.WallpaperPre
 	}
 	return wallpaperAtomicFile(filename, func(out *os.File) error {
 		archive := zip.NewWriter(out)
-		data, err := json.Marshal(wallpaperBundle{Version: 1, Name: preset.Name, Scene: scene})
+		data, err := json.Marshal(wallpaperBundle{Version: wallpaperSceneVersion, Name: preset.Name, Scene: scene})
 		if err != nil || len(data) > wallpaperDocumentLimit {
 			return errors.Join(err, errors.New("cannot encode wallpaper scene manifest"))
 		}
@@ -593,10 +763,14 @@ func (h *wallpaperHost) ImportPreset(ctx context.Context, filename string) (ui.W
 	if err != nil {
 		return preset, err
 	}
-	if bundle.Version != 1 {
+	if (bundle.Version != 1 || bundle.Scene.Version != 0) &&
+		(bundle.Version != wallpaperSceneVersion || bundle.Scene.Version != wallpaperSceneVersion) {
 		return preset, errors.New("unsupported wallpaper scene file version")
 	}
 	if err := bundle.Scene.Validate(); err != nil {
+		return preset, err
+	}
+	if err := validateWallpaperAssetVersion(bundle.Scene); err != nil {
 		return preset, err
 	}
 	names := wallpaperAssetNames(bundle.Scene)
@@ -629,6 +803,16 @@ func (h *wallpaperHost) ImportPreset(ctx context.Context, filename string) (ui.W
 	}
 	validated := make(map[string]bool)
 	for _, layer := range bundle.Scene.Layers {
+		if c := layer.View.Character; c != nil {
+			if err := modelviewer.ValidateWallpaperCharacterAssets(
+				ctx,
+				dir,
+				c.Game,
+				layer.View.CharacterAssets,
+			); err != nil {
+				return preset, fmt.Errorf("validate wallpaper layer %s: %w", layer.Name, err)
+			}
+		}
 		if validated[layer.Asset] {
 			continue
 		}

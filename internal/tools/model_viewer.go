@@ -144,6 +144,6 @@ func (t *Tools) LoadCharacterOriginalTexture(
 func (t *Tools) CollectWallpaperCharacterFiles(
 	ctx context.Context, game string, ids []string, motion, original bool,
 	record func(context.Context, string, []byte) error,
-) error {
+) (modelviewer.WallpaperCharacterAssets, error) {
 	return t.modelViewer.CollectWallpaperCharacterFiles(ctx, game, ids, motion, original, record)
 }

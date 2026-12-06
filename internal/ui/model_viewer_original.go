@@ -140,7 +140,7 @@ func (v *ModelViewer) originalDataEnabled() bool {
 // the mod's own geometry, so a viewer with one shows none.
 func (v *ModelViewer) originalDataAvailable() bool {
 	c := v.character
-	return c != nil && v.tools != nil && v.tool == nil && modelviewer.HasCharacterOriginal(c.game, c.ID)
+	return c != nil && v.tools != nil && v.tool == nil && modelviewer.HasCharacterOriginal(v.ctx, c.game, c.ID)
 }
 
 // syncOriginal loads the original model for the scene and character shown, or drops one that no longer matches

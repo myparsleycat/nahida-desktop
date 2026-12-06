@@ -105,7 +105,18 @@ func (v *ModelViewer) resolveCharacter(ctx context.Context, openedPath string) *
 	if w := v.wallpaper; w != nil {
 		load := &viewerCharacterLoad{}
 		if c := w.Character; c != nil {
-			load.next = v.catalogCharacter(c.Game, c.ID)
+			if w.AssetDir == "" || len(w.CharacterAssets) == 0 {
+				load.next = v.catalogCharacter(c.Game, c.ID)
+			} else if first := w.CharacterAssets[0].ID; first == c.ID {
+				load.next = v.characterForm(c.Game, wallpaperCharacter(c.Game, first), nil)
+			} else {
+				entry := wallpaperCharacter(c.Game, c.ID)
+				entry.Forms = make([]string, 0, len(w.CharacterAssets))
+				for _, asset := range w.CharacterAssets {
+					entry.Forms = append(entry.Forms, asset.ID)
+				}
+				load.next = v.characterForm(c.Game, wallpaperCharacter(c.Game, first), &entry)
+			}
 		}
 		return load
 	}
@@ -122,6 +133,13 @@ func (v *ModelViewer) resolveCharacter(ctx context.Context, openedPath string) *
 		load.next = v.catalogCharacter(assignment.Game, assignment.ID)
 	}
 	return load
+}
+
+func wallpaperCharacter(game, id string) character.Character {
+	if entry, ok := character.Lookup(game, id); ok {
+		return entry
+	}
+	return character.Character{ID: id}
 }
 
 func (v *ModelViewer) finishCharacter(load viewerCharacterLoad) {

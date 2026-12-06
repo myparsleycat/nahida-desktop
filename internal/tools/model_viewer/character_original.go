@@ -64,7 +64,10 @@ func characterOriginalLookup(game, id string) (characterFileEntry, bool) {
 
 // HasCharacterOriginal reports whether the original model of the character id of game (GIMI, SRMI, ZZMI, WWMI or
 // EFMI) is hosted.
-func HasCharacterOriginal(game, id string) bool {
+func HasCharacterOriginal(ctx context.Context, game, id string) bool {
+	if files, _ := ctx.Value(wallpaperCharacterKey{}).(wallpaperCharacterFiles); files.directory != "" {
+		return files.character(game, id).Original != ""
+	}
 	_, ok := characterOriginalLookup(game, id)
 	return ok
 }
@@ -172,6 +175,13 @@ func (t *Service) LoadCharacterOriginal(
 	game, id string,
 	progress CharacterFileProgress,
 ) (*CharacterOriginal, error) {
+	if files, _ := ctx.Value(wallpaperCharacterKey{}).(wallpaperCharacterFiles); files.directory != "" {
+		data, err := readWallpaperCharacterFile(ctx, files.directory, files.character(game, id).Original, 128<<20)
+		if err != nil {
+			return nil, fmt.Errorf("load wallpaper original model for %s/%s: %w", game, id, err)
+		}
+		return t.prepareCharacterOriginal(ctx, data, game, progress)
+	}
 	entry, ok := characterOriginalLookup(game, id)
 	if !ok {
 		return nil, fmt.Errorf("no original model for %s/%s", game, id)
@@ -201,9 +211,15 @@ func (t *Service) LoadCharacterOriginal(
 			},
 		})
 	}
+	return t.prepareCharacterOriginal(ctx, data, game, progress)
+}
+
+func (t *Service) prepareCharacterOriginal(
+	ctx context.Context, data []byte, game string, progress CharacterFileProgress,
+) (*CharacterOriginal, error) {
 	original, err := parseCharacterOriginal(data, game)
 	if err != nil {
-		return nil, fmt.Errorf("parse character original %s: %w", destination, err)
+		return nil, fmt.Errorf("parse character original: %w", err)
 	}
 	if err := t.layerOriginalEyes(ctx, original, progress); err != nil {
 		return nil, err
@@ -255,6 +271,9 @@ func (t *Service) characterOriginalTextureFile(
 ) ([]byte, error) {
 	if !entry.valid() || entry.Size > characterOriginalMaxTexture || !strings.HasPrefix(entry.File, "textures/") {
 		return nil, fmt.Errorf("invalid character original texture %q", entry.File)
+	}
+	if files, _ := ctx.Value(wallpaperCharacterKey{}).(wallpaperCharacterFiles); files.directory != "" {
+		return files.read(ctx, entry)
 	}
 	if t.appData == nil {
 		return nil, errors.New("character original cache is not available")

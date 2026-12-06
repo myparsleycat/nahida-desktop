@@ -16,6 +16,7 @@ import (
 )
 
 type WallpaperScene struct {
+	Version    int              `json:"version,omitempty"`
 	Size       image.Point      `json:"size"`
 	Background string           `json:"background,omitempty"`
 	Color      uint32           `json:"color,omitempty"`
@@ -55,6 +56,13 @@ func (b wallpaperModelBounds) center(aspect float64) [2]float64 {
 	return [2]float64{(b[0] + b[2]) / (2 * aspect), (b[1] + b[3]) / 2}
 }
 
+func (b wallpaperModelBounds) viewportRect(layer WallpaperLayer, w, h float32) (x, y, width, height float32) {
+	frameHeight := float64(h) * layer.Scale
+	return w*float32(layer.Center[0]) + float32(frameHeight*b[0]),
+		h*float32(layer.Center[1]) + float32(frameHeight*b[1]),
+		float32(frameHeight * (b[2] - b[0])), float32(frameHeight * b.height())
+}
+
 func (b wallpaperModelBounds) resize(layer WallpaperLayer, aspect, height float64) WallpaperLayer {
 	scale := min(max(height/b.height(), minWallpaperLayerScale), maxWallpaperLayerScale)
 	center := b.center(aspect)
@@ -83,6 +91,11 @@ type WallpaperPreset struct {
 	Scene WallpaperScene `json:"scene"`
 }
 
+type WallpaperCharacterUpdate struct {
+	Scene       WallpaperScene
+	ResetTracks int
+}
+
 const WallpaperPresetExtension = "nhdwp"
 
 var ErrWallpaperPresetExtension = errors.New("unsupported wallpaper scene file extension")
@@ -105,6 +118,7 @@ type WallpaperLibrary interface {
 	DeletePreset(context.Context, string) error
 	ImportPreset(context.Context, string) (WallpaperPreset, error)
 	ExportPreset(context.Context, WallpaperPreset, string) error
+	UpdateCharacterAssets(context.Context, WallpaperScene, func(completed int)) (WallpaperCharacterUpdate, error)
 	Apply(WallpaperScene, WallpaperTarget, func(error))
 	CancelApply()
 	ClearTargets(WallpaperTarget, func(error))
@@ -202,7 +216,7 @@ func (c *wallpaperCanvas) view(
 		c.width, c.height = w, h
 		return changed
 	})
-	if scene.Size.X == 0 || scene.Size.Y == 0 || c.width <= 0 || c.height <= 0 || !scene.layersSettled(viewers) {
+	if scene.Size.X == 0 || scene.Size.Y == 0 || c.width <= 0 || c.height <= 0 {
 		return root
 	}
 	width, height := c.width, c.height
@@ -237,7 +251,7 @@ func (c *wallpaperCanvas) view(
 	aspect := float64(scene.Size.X) / float64(scene.Size.Y)
 	now := time.Now()
 	for i, layer := range scene.Layers {
-		if layer.Hidden || !viewers[i].wallpaperReady {
+		if layer.Hidden || i >= len(viewers) || viewers[i] == nil || !viewers[i].wallpaperReady {
 			continue
 		}
 		lw, lh := w*float32(layer.Scale), h*float32(layer.Scale)
@@ -250,8 +264,9 @@ func (c *wallpaperCanvas) view(
 		projection := cropWallpaperProjection(
 			float64(lw), float64(lh), float64(x0-x), float64(y0-y), float64(x1-x0), float64(y1-y0),
 		)
-		surface := viewers[i].wallpaperSurface(cx, &c.frames, aspect, projection, now)
-		canvas.Child(fairy.Box(surface).Left(x0).Top(y0).Size(x1-x0, y1-y0))
+		viewer := viewers[i]
+		surface := viewer.wallpaperSurface(cx, &c.frames, aspect, projection, now)
+		canvas.Child(fairy.Box(surface).Key(viewer.wallpaperKey+".layer").Left(x0).Top(y0).Size(x1-x0, y1-y0))
 	}
 	if overlay != nil {
 		canvas.Child(overlay(w, h))
@@ -311,6 +326,9 @@ func (s *Shell) NewWallpaperPlayback(scene WallpaperScene, done func(error)) *Wa
 func (p *WallpaperPlayback) OutputView(size image.Point, crop image.Rectangle) func(*fairy.Cx) *fairy.El {
 	canvas := &wallpaperCanvas{}
 	return func(cx *fairy.Cx) *fairy.El {
+		if !p.scene.layersSettled(p.viewers) {
+			return fairy.Box().WFull().HFull()
+		}
 		return canvas.view(cx, p.scene, p.viewers, size, crop, nil)
 	}
 }

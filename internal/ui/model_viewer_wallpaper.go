@@ -6,7 +6,9 @@ import (
 	"image"
 	"maps"
 	"math"
+	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -14,6 +16,7 @@ import (
 
 	"nahida.live/desktop/internal/infra"
 	"nahida.live/desktop/internal/mod"
+	"nahida.live/desktop/internal/mod/character"
 	modelviewer "nahida.live/desktop/internal/tools/model_viewer"
 )
 
@@ -41,12 +44,13 @@ type ViewerWallpaper struct {
 	Animation *wallpaperTrack `json:"animation,omitempty"`
 	Motion    *wallpaperTrack `json:"motion,omitempty"`
 	// Shots, when set, play in a loop from the view above, which is the first shot's; Sequence is their name.
-	Sequence    string               `json:"sequence,omitempty"`
-	Shots       []WallpaperShot      `json:"shots,omitempty"`
-	Appearance  *WallpaperAppearance `json:"appearance,omitempty"`
-	Assets      []string             `json:"assets,omitempty"`
-	AssetDir    string               `json:"-"`
-	ToonSources [5]string            `json:"-"`
+	Sequence        string                               `json:"sequence,omitempty"`
+	Shots           []WallpaperShot                      `json:"shots,omitempty"`
+	Appearance      *WallpaperAppearance                 `json:"appearance,omitempty"`
+	LegacyAssets    []string                             `json:"assets,omitempty"`
+	CharacterAssets modelviewer.WallpaperCharacterAssets `json:"characterAssets,omitempty"`
+	AssetDir        string                               `json:"-"`
+	ToonSources     [5]string                            `json:"-"`
 }
 
 type WallpaperAppearance struct {
@@ -58,6 +62,119 @@ type WallpaperAppearance struct {
 	Tone             string          `json:"tone"`
 	Environment      string          `json:"environment"`
 	Exposure         float64         `json:"exposure"`
+}
+
+// CharacterAssetUpdates lists the target forms in order, with hashes only for files that need updating.
+func (w ViewerWallpaper) CharacterAssetUpdates() modelviewer.WallpaperCharacterAssets {
+	if w.AssetDir == "" || w.Character == nil {
+		return nil
+	}
+	entry, ok := character.Lookup(w.Character.Game, w.Character.ID)
+	if !ok {
+		return nil
+	}
+	ids := entry.Forms
+	if len(ids) == 0 {
+		ids = []string{entry.ID}
+	}
+	changes := make(modelviewer.WallpaperCharacterAssets, len(ids))
+	changed := !slices.EqualFunc(
+		w.CharacterAssets,
+		ids,
+		func(asset modelviewer.WallpaperCharacterAsset, id string) bool {
+			return asset.ID == id
+		},
+	)
+	for i, id := range ids {
+		saved := w.CharacterAssets.For(id)
+		current := modelviewer.CurrentWallpaperCharacterAsset(w.Character.Game, id)
+		if w.MotionOff || current.Motion == saved.Motion {
+			current.Motion = ""
+		}
+		if (len(entry.Forms) == 0 && w.Appearance != nil && !w.Appearance.Original) ||
+			current.Original == saved.Original {
+			current.Original = ""
+		}
+		changes[i] = current
+		changed = changed || current.Motion != "" || current.Original != ""
+	}
+	if !changed {
+		return nil
+	}
+	return changes
+}
+
+type WallpaperMotionChange struct {
+	Previous *modelviewer.CharacterMotion
+	Current  *modelviewer.CharacterMotion
+}
+
+func (w *ViewerWallpaper) RemapMotionTracks(changes []WallpaperMotionChange) int {
+	if len(changes) == 0 {
+		return 0
+	}
+	reset := 0
+	remap := func(track *wallpaperTrack) *wallpaperTrack {
+		if track == nil {
+			return nil
+		}
+		index, err := strconv.Atoi(track.Clip)
+		var mapped wallpaperTrack
+		found := false
+		for _, change := range changes {
+			old, next := change.Previous, change.Current
+			if err != nil || old == nil || old.FPS <= 0 || index < 0 || index >= len(old.Clips) {
+				continue
+			}
+			if next == nil || next.FPS <= 0 {
+				found = false
+				break
+			}
+			clip := old.Clips[index]
+			match := index
+			if old != next {
+				match = -1
+				for i, candidate := range next.Clips {
+					if candidate.Name != clip.Name || candidate.Group != clip.Group {
+						continue
+					}
+					if match != -1 {
+						match = -1
+						break
+					}
+					match = i
+				}
+			}
+			if match == -1 {
+				found = false
+				break
+			}
+			frame := max(0, min(int(math.Round(float64(track.Frame)*next.FPS/old.FPS)), next.Clips[match].Frames-1))
+			if found && (mapped.Clip != strconv.Itoa(match) || mapped.Frame != frame) {
+				found = false
+				break
+			}
+			mapped = *track
+			mapped.Clip, mapped.Frame = strconv.Itoa(match), frame
+			found = true
+		}
+		if !found {
+			reset++
+			return nil
+		}
+		return &mapped
+	}
+	mirrorsFirstShot := len(w.Shots) != 0 && reflect.DeepEqual(w.Motion, w.Shots[0].Motion)
+	w.Shots = slices.Clone(w.Shots)
+	for i := range w.Shots {
+		w.Shots[i].Motion = remap(w.Shots[i].Motion)
+	}
+	if mirrorsFirstShot {
+		w.Motion = w.Shots[0].Motion
+	} else {
+		w.Motion = remap(w.Motion)
+	}
+	return reset
 }
 
 // wallpaperTrack is the playback of one track: the clip, and the frame it stopped at when it does not play.
@@ -124,7 +241,9 @@ func (v *ModelViewer) wallpaperSnapshot(monitor string) ViewerWallpaper {
 			}
 		}
 	}
-	if c := v.character; c != nil {
+	if v.wallpaper != nil {
+		w.Character = v.wallpaper.Character
+	} else if c := v.character; c != nil {
 		id := c.ID
 		if c.auto != nil {
 			id = c.auto.ID
@@ -143,7 +262,8 @@ func (v *ModelViewer) wallpaperSnapshot(monitor string) ViewerWallpaper {
 	}
 	w.Appearance.Style.AssetDir = ""
 	if v.wallpaper != nil {
-		w.Scene, w.Assets, w.AssetDir = v.wallpaper.Scene, v.wallpaper.Assets, v.wallpaper.AssetDir
+		w.Scene, w.AssetDir = v.wallpaper.Scene, v.wallpaper.AssetDir
+		w.CharacterAssets = v.wallpaper.CharacterAssets
 		if v.wallpaper.Appearance != nil {
 			w.Appearance.Textures = v.wallpaper.Appearance.Textures
 		}

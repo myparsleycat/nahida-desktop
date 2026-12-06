@@ -106,11 +106,11 @@ type characterGLTF struct {
 }
 
 func splitCharacterGLB(glb []byte) (*characterGLTF, []byte, error) {
-	if len(glb) < 20 || string(glb[:4]) != "glTF" || binary.LittleEndian.Uint32(glb[4:]) != 2 {
-		return nil, nil, errors.New("not a glTF 2 binary")
+	jsonLength, err := characterGLBJSONLength(glb)
+	if err != nil {
+		return nil, nil, err
 	}
-	jsonLength := int(binary.LittleEndian.Uint32(glb[12:]))
-	if binary.LittleEndian.Uint32(glb[16:]) != 0x4e4f534a || jsonLength > len(glb)-20 {
+	if jsonLength > len(glb)-20 {
 		return nil, nil, errors.New("invalid glTF JSON chunk")
 	}
 	var doc characterGLTF
@@ -126,6 +126,16 @@ func splitCharacterGLB(glb []byte) (*characterGLTF, []byte, error) {
 		return nil, nil, errors.New("invalid glTF binary chunk")
 	}
 	return &doc, rest[8 : 8+binLength], nil
+}
+
+func characterGLBJSONLength(header []byte) (int, error) {
+	if len(header) < 20 || string(header[:4]) != "glTF" || binary.LittleEndian.Uint32(header[4:]) != 2 {
+		return 0, errors.New("not a glTF 2 binary")
+	}
+	if binary.LittleEndian.Uint32(header[16:]) != 0x4e4f534a {
+		return 0, errors.New("invalid glTF JSON chunk")
+	}
+	return int(binary.LittleEndian.Uint32(header[12:])), nil
 }
 
 // readCharacterAccessor decodes an accessor of components values per element into floats.

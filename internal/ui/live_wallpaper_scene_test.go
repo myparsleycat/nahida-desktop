@@ -8,41 +8,146 @@ import (
 	"testing"
 
 	"github.com/myparsleycat/fairy"
+	"github.com/myparsleycat/fairy/keyboard"
 
+	"nahida.live/desktop/internal/mod"
 	"nahida.live/desktop/internal/platform"
 	modelviewer "nahida.live/desktop/internal/tools/model_viewer"
 )
 
-func TestWallpaperCanvasWaitsForAllVisibleLayers(t *testing.T) {
-	// The layers are outside the crop, so composing the canvas does not require a native viewport.
-	layer := WallpaperLayer{Center: [2]float64{2, 2}, Scale: 1}
-	scene := WallpaperScene{
-		Size:   image.Pt(100, 100),
-		Layers: []WallpaperLayer{layer, layer, {Hidden: true}},
+func TestWallpaperMotionUpdateKeepsClipIdentity(t *testing.T) {
+	previous := &modelviewer.CharacterMotion{FPS: 30, Clips: []modelviewer.CharacterMotionClip{
+		{Name: "Idle", Group: "idle", Frames: 60},
+		{Name: "Attack", Group: "combat", Frames: 30},
+	}}
+	current := &modelviewer.CharacterMotion{FPS: 60, Clips: []modelviewer.CharacterMotionClip{
+		{Name: "Walk", Group: "move", Frames: 60},
+		{Name: "Idle", Group: "idle", Frames: 120},
+	}}
+	view := ViewerWallpaper{
+		Motion: &wallpaperTrack{Clip: "0", Paused: true, Frame: 15, Speed: 0.5},
+		Shots:  []WallpaperShot{{Motion: &wallpaperTrack{Clip: "1"}, Seconds: 5}},
 	}
-	viewers := []*ModelViewer{
-		{wallpaperReady: true},
-		{scene: &viewerScene{}},
-		nil,
+	reset := view.RemapMotionTracks([]WallpaperMotionChange{{Previous: previous, Current: current}})
+	if want := (wallpaperTrack{Clip: "1", Frame: 30, Paused: true, Speed: 0.5}); view.Motion == nil ||
+		*view.Motion != want {
+		t.Fatalf("preview selected the wrong clip or frame after reindexing: %+v", view.Motion)
 	}
-	canvas := wallpaperCanvas{width: 100, height: 100}
-	showsCanvas := func() bool {
-		shown := false
-		canvas.view(nil, scene, viewers, image.Point{}, image.Rectangle{}, func(float32, float32) *fairy.El {
-			shown = true
-			return fairy.Box()
-		})
-		return shown
+	if reset != 1 || view.Shots[0].Motion != nil {
+		t.Fatalf("removed clip still selected or not reported: %+v, reset %d", view.Shots[0].Motion, reset)
 	}
-	if showsCanvas() {
-		t.Fatal("canvas was shown while one visible layer was still preparing")
+}
+
+func TestWallpaperMotionUpdateResetsMirroredFirstShotOnce(t *testing.T) {
+	previous := &modelviewer.CharacterMotion{FPS: 30, Clips: []modelviewer.CharacterMotionClip{{Name: "Removed"}}}
+	current := &modelviewer.CharacterMotion{FPS: 30}
+	loop := true
+	shotLoop := loop
+	view := ViewerWallpaper{
+		Motion: &wallpaperTrack{Clip: "0", Loop: &loop},
+		Shots:  []WallpaperShot{{Motion: &wallpaperTrack{Clip: "0", Loop: &shotLoop}}},
 	}
-	if scene.layersSettled(viewers[:1]) {
+	reset := view.RemapMotionTracks([]WallpaperMotionChange{{Previous: previous, Current: current}})
+	if reset != 1 || view.Motion != nil || view.Shots[0].Motion != nil {
+		t.Fatalf("removed first-shot motion: preview %+v, shot %+v, reset %d", view.Motion, view.Shots[0].Motion, reset)
+	}
+}
+
+func TestWallpaperMotionUpdateClampsFramesBeforeComparingForms(t *testing.T) {
+	motion := &modelviewer.CharacterMotion{
+		FPS:   30,
+		Clips: []modelviewer.CharacterMotionClip{{Name: "Idle", Frames: 60}},
+	}
+	view := ViewerWallpaper{Motion: &wallpaperTrack{Clip: "0", Frame: -1, Paused: true}}
+	reset := view.RemapMotionTracks([]WallpaperMotionChange{
+		{Previous: motion, Current: motion},
+		{Previous: motion, Current: motion},
+	})
+	if reset != 0 || view.Motion == nil || view.Motion.Frame != 0 {
+		t.Fatalf("expected a motion paused at frame zero, got %+v, reset %d", view.Motion, reset)
+	}
+}
+
+func TestWallpaperSnapshotKeepsArchivedTexturesForMissingCharacter(t *testing.T) {
+	view := ViewerWallpaper{
+		AssetDir:   t.TempDir(),
+		Character:  &mod.CharacterAssignment{Game: "GIMI", ID: "removed-character"},
+		Appearance: &WallpaperAppearance{Textures: [5]string{"archived-ramp.asset"}},
+	}
+	v := ModelViewer{wallpaper: &view}
+	v.character = v.resolveCharacter(t.Context(), "").next
+	snapshot := v.wallpaperSnapshot("")
+	if snapshot.AssetDir != view.AssetDir || snapshot.Appearance.Textures != view.Appearance.Textures {
+		t.Fatalf("snapshot lost the archived textures or their directory: %+v", snapshot)
+	}
+}
+
+func TestWallpaperPlaybackWaitsForAllVisibleLayers(t *testing.T) {
+	playback := WallpaperPlayback{
+		scene: WallpaperScene{Layers: []WallpaperLayer{{}, {}, {Hidden: true}}},
+		viewers: []*ModelViewer{
+			{wallpaperReady: true, wallpaperPaused: true},
+			{wallpaperPaused: true},
+			nil,
+		},
+	}
+	playback.SetPaused(false)
+	if !playback.viewers[0].wallpaperPaused {
+		t.Fatal("the ready layer resumed while another visible layer was preparing")
+	}
+	if playback.scene.layersSettled(playback.viewers[:1]) {
 		t.Fatal("a missing visible layer was treated as settled")
 	}
-	viewers[1].wallpaperReady = true
-	if !showsCanvas() {
-		t.Fatal("canvas was held back after both visible layers were ready")
+	playback.viewers[1].wallpaperReady = true
+	playback.SetPaused(false)
+	if playback.viewers[0].wallpaperPaused || playback.viewers[1].wallpaperPaused {
+		t.Fatal("playback did not resume after all visible layers were ready")
+	}
+}
+
+func TestWallpaperPreviewKeepsBackgroundWhenShowingUnreadyLayer(t *testing.T) {
+	background := image.NewNRGBA(image.Rect(0, 0, 100, 100))
+	scene := WallpaperScene{
+		Size: image.Pt(100, 100), Background: "image", Image: background,
+		Layers: []WallpaperLayer{{Scale: 1}},
+	}
+	canvas := wallpaperCanvas{width: 100, height: 100}
+	canvas.view(nil, scene, []*ModelViewer{nil}, image.Point{}, image.Rectangle{}, nil)
+	if canvas.image == nil {
+		t.Fatal("the editor background disappeared while a newly visible layer loaded")
+	}
+}
+
+func TestWallpaperWheelResizesTopmostVisibleLayer(t *testing.T) {
+	layer := WallpaperLayer{
+		Center: [2]float64{0.5, 0.5}, Scale: 1, ModelBounds: wallpaperModelBounds{-0.2, -0.3, 0.2, 0.3},
+	}
+	p := liveWallpaperTool{viewers: []*ModelViewer{
+		{wallpaperReady: true}, {wallpaperReady: true}, {wallpaperReady: true},
+	}}
+	p.open(WallpaperPreset{Scene: WallpaperScene{Size: image.Pt(100, 100), Layers: []WallpaperLayer{
+		layer, layer, {Center: layer.Center, Scale: layer.Scale, ModelBounds: layer.ModelBounds, Hidden: true},
+	}}})
+	e := fairy.WheelEvent{LocalX: 50, LocalY: 50, W: 100, H: 100, DY: -1}
+	if !p.resizeHoveredLayer(e) {
+		t.Fatal("wheel input did not resize the layer under the pointer")
+	}
+	layers := p.preset.Scene.Layers
+	normalScale := layers[1].Scale
+	if layers[0].Scale != 1 || normalScale <= 1 || layers[2].Scale != 1 {
+		t.Fatalf("wheel resized the wrong layers: %v, %v, %v", layers[0].Scale, normalScale, layers[2].Scale)
+	}
+	p.step(true)
+	e.Mods = keyboard.ModShift
+	if !p.resizeHoveredLayer(e) {
+		t.Fatal("Shift+wheel input did not resize the layer under the pointer")
+	}
+	if fine := p.preset.Scene.Layers[1].Scale; fine <= 1 || fine >= normalScale {
+		t.Fatalf("Shift+wheel scale = %v, want between 1 and %v", fine, normalScale)
+	}
+	e.LocalX = 10
+	if p.resizeHoveredLayer(e) {
+		t.Fatal("wheel input resized a layer outside its model bounds")
 	}
 }
 

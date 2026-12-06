@@ -182,7 +182,7 @@ func findCharacterForm(
 	for _, form := range forms {
 		original := originals[form]
 		if original == nil {
-			if !modelviewer.HasCharacterOriginal(game, form) {
+			if !modelviewer.HasCharacterOriginal(ctx, game, form) {
 				continue
 			}
 			var err error
@@ -207,6 +207,10 @@ func findCharacterForm(
 func (v *ModelViewer) showCharacterForm(id string) {
 	c := v.character
 	if c.ID == id {
+		return
+	}
+	if v.wallpaper != nil && v.wallpaper.AssetDir != "" {
+		v.showCharacter(v.characterForm(c.game, wallpaperCharacter(c.game, id), c.auto))
 		return
 	}
 	if entry, ok := character.Lookup(c.game, id); ok {

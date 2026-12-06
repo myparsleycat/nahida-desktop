@@ -27,7 +27,8 @@ func TestCharacterOutfitAssets(t *testing.T) {
 			}
 			file := characterOutfitPath(game, entry.ID)
 			delete(expected, file)
-			if !modelviewer.HasCharacterOriginal(game, entry.ID) || !modelviewer.HasCharacterMotion(game, entry.ID) {
+			if !modelviewer.HasCharacterOriginal(t.Context(), game, entry.ID) ||
+				!modelviewer.HasCharacterMotion(t.Context(), game, entry.ID) {
 				t.Errorf("%s/%s is missing model or motion data", game, entry.ID)
 			}
 			data, err := characterOutfits.ReadFile(file)

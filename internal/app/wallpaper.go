@@ -369,6 +369,17 @@ func (h *wallpaperHost) migrateWallpaper(ctx context.Context, filename string) (
 		Name: ui.T("page.tools.live_wallpaper.title"), Asset: asset, Center: [2]float64{0.5, 0.5},
 		Scale: 1, View: prepared.spec,
 	}}}
+	if len(prepared.spec.LegacyAssets) == 0 {
+		if err := validateWallpaperAssetVersion(scene); err != nil {
+			return nil, err
+		}
+		scene, err = h.freezeScene(ctx, scene)
+	} else {
+		err = h.resolveScene(ctx, &scene)
+	}
+	if err != nil {
+		return nil, err
+	}
 
 	preset := ui.WallpaperPreset{ID: asset[:32], Name: ui.T("page.tools.live_wallpaper.legacy"), Scene: scene}
 	if _, err := h.savePreset(ctx, preset); err != nil {

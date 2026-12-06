@@ -2,9 +2,16 @@ package app
 
 import (
 	"archive/zip"
+	"bytes"
+	"compress/gzip"
+	"crypto/sha256"
+	"encoding/binary"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"image"
 	"image/color"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -12,9 +19,202 @@ import (
 
 	"nahida.live/desktop/internal/appdata"
 	"nahida.live/desktop/internal/mod"
+	"nahida.live/desktop/internal/mod/character"
 	"nahida.live/desktop/internal/tools"
+	modelviewer "nahida.live/desktop/internal/tools/model_viewer"
 	"nahida.live/desktop/internal/ui"
 )
+
+func TestWallpaperBundlePreservesArchivedMotion(t *testing.T) {
+	ctx := t.Context()
+	data, err := appdata.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	host := newWallpaperHost("", &runtime{appData: data, tools: tools.New()})
+	source := filepath.Join(t.TempDir(), "Mod")
+	writeWallpaperTestMod(t, source)
+	preset, err := host.SavePreset(ctx, ui.WallpaperPreset{Name: "Archived motion", Scene: ui.WallpaperScene{
+		Size: image.Pt(1280, 720), Layers: []ui.WallpaperLayer{{
+			Name: "Alice", Scale: 1, View: ui.ViewerWallpaper{Path: source},
+		}},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := preset.Scene.Layers[0].View.AssetDir
+	modelName := preset.Scene.Layers[0].Asset
+	model, err := os.ReadFile(filepath.Join(dir, modelName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	document := []byte(`{
+		"extras":{"format":2,"game":"zzmi","character":"alice","fps":30},
+		"nodes":[{"name":"root"}],
+		"skins":[{"joints":[0],"inverseBindMatrices":0}],
+		"animations":[{"name":"Archived clip"}],
+		"accessors":[{"bufferView":0,"componentType":5126,"count":1,"type":"MAT4"}],
+		"bufferViews":[{"byteLength":64}]
+	}`)
+	for len(document)%4 != 0 {
+		document = append(document, ' ')
+	}
+	var compressed bytes.Buffer
+	gzipWriter := gzip.NewWriter(&compressed)
+	header := [5]uint32{0x46546c67, 2, uint32(20 + len(document) + 8 + 64), uint32(len(document)), 0x4e4f534a}
+	bin := [16]float32{0: 1, 5: 1, 10: 1, 15: 1}
+	if err := binary.Write(gzipWriter, binary.LittleEndian, header); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := gzipWriter.Write(document); err != nil {
+		t.Fatal(err)
+	}
+	if err := binary.Write(gzipWriter, binary.LittleEndian, [2]uint32{64, 0x004e4942}); err != nil {
+		t.Fatal(err)
+	}
+	if err := errors.Join(binary.Write(gzipWriter, binary.LittleEndian, bin), gzipWriter.Close()); err != nil {
+		t.Fatal(err)
+	}
+	motionName := fmt.Sprintf("%x.asset", sha256.Sum256(compressed.Bytes()))
+	t.Run("empty legacy assets can be frozen", func(t *testing.T) {
+		scene := preset.Scene
+		scene.Version = 0
+		scene.Layers = slices.Clone(scene.Layers)
+		if err := json.Unmarshal([]byte(`{"assets":[]}`), &scene.Layers[0].View); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := host.freezeScene(t.Context(), scene); err != nil {
+			t.Fatal(err)
+		}
+	})
+	legacy := preset.Scene
+	legacy.Layers = slices.Clone(legacy.Layers)
+	legacy.Version = 0
+	legacy.Layers[0].View = ui.ViewerWallpaper{
+		Character: &mod.CharacterAssignment{Game: "ZZMI", ID: "alice"}, LegacyAssets: []string{motionName},
+		Appearance: &ui.WallpaperAppearance{},
+	}
+	writeLegacyBundle := func(t *testing.T, scene ui.WallpaperScene) string {
+		t.Helper()
+		manifest, err := json.Marshal(wallpaperBundle{Version: 1, Name: preset.Name, Scene: scene})
+		if err != nil {
+			t.Fatal(err)
+		}
+		filename := filepath.Join(t.TempDir(), "motion.nhdwp")
+		if err := wallpaperAtomicFile(filename, func(out *os.File) error {
+			archive := zip.NewWriter(out)
+			for name, contents := range map[string][]byte{
+				"preset.json": manifest, modelName: model, motionName: compressed.Bytes(),
+			} {
+				entry, err := archive.CreateHeader(&zip.FileHeader{Name: name, Method: zip.Store})
+				if err != nil {
+					return err
+				}
+				if _, err := entry.Write(contents); err != nil {
+					return err
+				}
+			}
+			return archive.Close()
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return filename
+	}
+	v1 := writeLegacyBundle(t, legacy)
+	t.Run("legacy manifest rejects character assets before extraction", func(t *testing.T) {
+		scene := legacy
+		scene.Layers = slices.Clone(legacy.Layers)
+		scene.Layers[0].View.CharacterAssets = modelviewer.WallpaperCharacterAssets{{ID: "alice", Motion: motionName}}
+		filename := writeLegacyBundle(t, scene)
+		data, err := appdata.Open(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		receiver := newWallpaperHost("", &runtime{appData: data, tools: tools.New()})
+		if _, err := receiver.ImportPreset(t.Context(), filename); err == nil {
+			t.Fatal("imported a legacy manifest with character assets")
+		}
+		dir, err := receiver.assetsDir()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(filepath.Join(dir, motionName)); !errors.Is(err, fs.ErrNotExist) {
+			t.Fatalf("legacy manifest wrote a character asset: %v", err)
+		}
+	})
+	imported, err := host.ImportPreset(ctx, v1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v2 := filepath.Join(t.TempDir(), "portable.nhdwp")
+	if err := host.ExportPreset(ctx, imported, v2); err != nil {
+		t.Fatal(err)
+	}
+	other, err := appdata.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	receiver := newWallpaperHost("", &runtime{appData: other, tools: tools.New()})
+	portable, err := receiver.ImportPreset(ctx, v2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	portable, err = receiver.OpenPreset(ctx, portable.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	view := portable.Scene.Layers[0].View
+	changes := view.CharacterAssetUpdates()
+	if len(changes) != 1 || changes[0].Motion == "" || changes[0].Motion == motionName {
+		t.Fatalf("expected an update for the archived motion, got %+v", changes)
+	}
+	playback := modelviewer.WithWallpaperCharacterFiles(ctx, view.AssetDir, view.Character.Game, view.CharacterAssets)
+	motion, err := receiver.rt.tools.LoadCharacterMotion(playback, "ZZMI", "alice", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(motion.Clips) != 1 || motion.Clips[0].Name != "Archived clip" {
+		t.Fatalf("expected the archived motion on the receiving host, got %+v", motion.Clips)
+	}
+}
+
+func TestWallpaperCharacterUpdateUsesCurrentFormOrder(t *testing.T) {
+	const game, id = "ZZMI", "sunbringer"
+	entry, _ := character.Lookup(game, id)
+	want := make(modelviewer.WallpaperCharacterAssets, 0, len(entry.Forms))
+	for _, form := range entry.Forms {
+		asset := modelviewer.CurrentWallpaperCharacterAsset(game, form)
+		asset.Motion = ""
+		want = append(want, asset)
+	}
+	archived := slices.Clone(want)
+	slices.Reverse(archived)
+	archived = append(modelviewer.WallpaperCharacterAssets{{ID: id}}, archived...)
+
+	data, err := appdata.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	host := newWallpaperHost("", &runtime{appData: data, tools: tools.New()})
+	dir, err := host.assetsDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	scene := ui.WallpaperScene{Layers: []ui.WallpaperLayer{{View: ui.ViewerWallpaper{
+		AssetDir: dir, Character: &mod.CharacterAssignment{Game: game, ID: id},
+		CharacterAssets: archived, MotionOff: true,
+	}}}}
+	updated, err := host.UpdateCharacterAssets(t.Context(), scene, func(int) {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := updated.Scene.Layers[0].View.CharacterAssets
+	if !slices.EqualFunc(got, want, func(a, b modelviewer.WallpaperCharacterAsset) bool {
+		return a.ID == b.ID && a.Original == b.Original
+	}) {
+		t.Fatalf("updated forms = %+v, want %+v", got, want)
+	}
+}
 
 func TestWallpaperReplacementAndClear(t *testing.T) {
 	ctx := t.Context()
