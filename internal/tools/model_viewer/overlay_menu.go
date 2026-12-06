@@ -1,6 +1,8 @@
 package modelviewer
 
 import (
+	"io"
+	"os"
 	"bytes"
 	"context"
 	"errors"
