@@ -935,10 +935,12 @@ func (s *Shell) modIniList(info mod.ModInfo) *fairy.El {
 
 	panel := fairy.Col().W(modIniWidth).Shrink(0).HFull().Gap(8).Pad(6).Radius(4).Fill(t.Background.Alpha(0.1)).
 		FontSize(13)
+	// The header consumes clicks left unhandled by disabled buttons.
+	header := fairy.Row(s.modToggleLockButton(info)).Gap(4).Justify(fairy.JustifyEnd).OnClick(func() {})
 	if s.deps.Tools != nil && hasToggleKeys(info) {
-		panel.Child(s.togglePresetCardMenu(info))
+		header.Child(s.togglePresetCardMenu(info))
 	}
-	return panel.Child(list)
+	return panel.Child(header, list)
 }
 
 // modKeyTrigger shows one key binding of a toggle section, or placeholder when it is unset, and opens the key

@@ -476,9 +476,9 @@ func (s *Shell) togglePresetCardMenu(info mod.ModInfo) *fairy.El {
 	label := T(togglePresetsPrefix + "menu")
 	trigger := kit.IconButton(lucide.SlidersHorizontal, nil, kit.Small, kit.Loading(applying)).
 		Label(label).Tooltip(label)
-	return fairy.Row(kit.DropdownMenuFunc(id, trigger, func() []kit.MenuItem {
+	return kit.DropdownMenuFunc(id, trigger, func() []kit.MenuItem {
 		return s.togglePresetCardItems(info, s.mods.togglePresetMenus[info.Path])
-	}, kit.MaxWidth(240), kit.AlignEnd)).Justify(fairy.JustifyEnd)
+	}, kit.MaxWidth(240), kit.AlignEnd)
 }
 
 func (s *Shell) togglePresetCardItems(info mod.ModInfo, menu *togglePresetMenu) []kit.MenuItem {

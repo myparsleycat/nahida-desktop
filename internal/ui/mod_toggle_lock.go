@@ -109,6 +109,26 @@ func (s *Shell) modToggleLocked(path string) bool {
 	})
 }
 
+func (s *Shell) modToggleLockButton(info mod.ModInfo) *fairy.El {
+	item := s.modToggleLockMenuItem(info)
+	label := item.Label
+	switch {
+	case item.Loading:
+		label = T(modToggleLockText + "loading")
+	case item.Icon == lucide.Lock:
+		label = T(modToggleLockText + "active")
+	}
+	button := kit.IconButton(item.Icon, item.OnClick, kit.Small, kit.Disabled(item.Disabled),
+		kit.Loading(item.Loading), kit.Tooltip(label)).Label(label)
+	if !item.Disabled && len(item.Submenu) > 0 {
+		return kit.DropdownMenu("mod.toggle-lock:"+info.Path, button, item.Submenu, kit.MaxWidth(240), kit.AlignEnd)
+	}
+	if item.Checkbox {
+		button.Checked(item.Checked)
+	}
+	return button
+}
+
 func (s *Shell) modToggleLockMenuItem(info mod.ModInfo) kit.MenuItem {
 	m := &s.mods
 	title := T(modToggleLockText + "menu")
@@ -125,7 +145,11 @@ func (s *Shell) modToggleLockMenuItem(info mod.ModInfo) kit.MenuItem {
 		if len(items) == 1 {
 			return items[0]
 		}
-		return kit.MenuItem{Label: title, Submenu: items}
+		icon := lucide.LockOpen
+		if s.modToggleLocked(info.Path) {
+			icon = lucide.Lock
+		}
+		return kit.MenuItem{Label: title, Icon: icon, Submenu: items}
 	}
 	reason := "connection-required"
 	if !info.IsEnabled {
@@ -134,7 +158,7 @@ func (s *Shell) modToggleLockMenuItem(info mod.ModInfo) kit.MenuItem {
 		reason = "loading"
 	}
 	return kit.MenuItem{
-		Label: title, Checkbox: true, Disabled: true, Loading: m.toggleLockSearching,
+		Label: title, Icon: lucide.LockOpen, Checkbox: true, Disabled: true, Loading: m.toggleLockSearching,
 		Preview: func() *fairy.El { return fairy.Text(T(modToggleLockText + reason)).W(240).Pad(8) },
 	}
 }
@@ -142,7 +166,9 @@ func (s *Shell) modToggleLockMenuItem(info mod.ModInfo) kit.MenuItem {
 func (s *Shell) modToggleLockSessionItem(
 	info mod.ModInfo, session *modToggleLockSession, relative, label string,
 ) kit.MenuItem {
-	item := kit.MenuItem{Label: label, Checkbox: true, Disabled: session.pending, Loading: session.pending}
+	item := kit.MenuItem{
+		Label: label, Icon: lucide.LockOpen, Checkbox: true, Disabled: session.pending, Loading: session.pending,
+	}
 	if !session.ready {
 		if session.pending {
 			item.Preview = func() *fairy.El { return fairy.Text(T(modToggleLockText + "loading")).W(240).Pad(8) }
@@ -160,13 +186,14 @@ func (s *Shell) modToggleLockSessionItem(
 	for _, locked := range session.locked {
 		if platform.SamePathFold(locked, directory) {
 			item.Checked = true
+			item.Icon = lucide.Lock
 		} else if platform.SameOrChildPath(locked, directory) {
 			inherited = true
 		} else {
 			continue
 		}
 		lockItems = append(lockItems, kit.MenuItem{
-			Label: locked, Checkbox: true, Checked: true,
+			Label: locked, Icon: lucide.Lock, Checkbox: true, Checked: true,
 			Preview: func() *fairy.El { return fairy.Text(T(modToggleLockText + "unlock-folder")).W(240).Pad(8) },
 			OnClick: func() { s.setModToggleLock(info.Path, session, locked, false) },
 		})
