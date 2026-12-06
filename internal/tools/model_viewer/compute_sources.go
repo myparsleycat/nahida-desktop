@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"math"
-	"os"
 	"slices"
 
 	"nahida.live/desktop/internal/diskio"
@@ -338,23 +337,21 @@ func readModelViewerComputeRecords(
 	}
 	defer release()
 
-	file, err := os.Open(source.sourcePath)
+	file, err := openModelViewerResource(ctx, source.sourcePath, maxModelViewerBufferFileBytes)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = file.Close() }()
-	info, err := file.Stat()
-	if err != nil {
-		return nil, err
-	}
-	if !info.Mode().IsRegular() || info.Size() != source.ByteLength {
-		return nil, fmt.Errorf("compute source size changed: expected %d, received %d", source.ByteLength, info.Size())
+	if file.size != source.ByteLength {
+		return nil, fmt.Errorf(
+			"compute source size changed: expected %d, received %d", source.ByteLength, file.size,
+		)
 	}
 	stride := source.Stride
 	if packed {
 		stride = 28
 	}
-	if sources == nil && int64(vertexCount) > info.Size()/int64(source.Stride) {
+	if sources == nil && int64(vertexCount) > file.size/int64(source.Stride) {
 		return nil, io.ErrUnexpectedEOF
 	}
 	output := make([]byte, vertexCount*stride)

@@ -9,7 +9,6 @@ import (
 	"io"
 	"maps"
 	"math"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -32,7 +31,7 @@ func readSurfaceFile(ctx context.Context, name string) ([]byte, error) {
 		return nil, err
 	}
 	defer release()
-	return os.ReadFile(name)
+	return modelViewerReadResourceFile(ctx, name, maxModelViewerBufferFileBytes)
 }
 
 // Capture provenance before scratch buffers are released, using only hashes of

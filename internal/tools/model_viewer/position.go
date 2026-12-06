@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"math"
-	"os"
 	"sync"
 
 	"nahida.live/desktop/internal/diskio"
@@ -160,20 +159,16 @@ func readModelViewerVariantPositions(
 	}
 	defer release()
 
-	file, err := os.Open(source.sourcePath)
+	file, err := openModelViewerResource(ctx, source.sourcePath, maxModelViewerBufferFileBytes)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = file.Close() }()
-	info, err := file.Stat()
-	if err != nil {
-		return nil, err
-	}
-	if !info.Mode().IsRegular() || info.Size() != source.sourceBytes {
+	if file.size != source.sourceBytes {
 		return nil, fmt.Errorf(
 			"position source size changed: expected %d, received %d",
 			source.sourceBytes,
-			info.Size(),
+			file.size,
 		)
 	}
 	count := vertexCount

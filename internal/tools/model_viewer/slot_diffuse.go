@@ -2,7 +2,6 @@ package modelviewer
 
 import (
 	"os"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"sort"

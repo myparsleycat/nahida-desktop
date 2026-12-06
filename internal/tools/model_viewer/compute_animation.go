@@ -1,6 +1,7 @@
 package modelviewer
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"maps"
@@ -448,11 +449,16 @@ func modelViewerComputeSource(folder string, resource modelViewerResource) (Mode
 	if err != nil || !platform.SameOrChildPath(folder, path) {
 		return ModelViewerComputeBinarySource{}, false
 	}
-	info, err := os.Stat(path)
-	if err != nil || !info.Mode().IsRegular() || info.Size() <= 0 || info.Size()%int64(resource.Stride) != 0 {
+	reader, err := openModelViewerResource(context.Background(), path, maxModelViewerBufferFileBytes)
+	if err != nil {
 		return ModelViewerComputeBinarySource{}, false
 	}
-	return ModelViewerComputeBinarySource{ByteLength: info.Size(), Stride: resource.Stride, sourcePath: path}, true
+	size := reader.size
+	_ = reader.Close()
+	if size <= 0 || size%int64(resource.Stride) != 0 {
+		return ModelViewerComputeBinarySource{}, false
+	}
+	return ModelViewerComputeBinarySource{ByteLength: size, Stride: resource.Stride, sourcePath: path}, true
 }
 
 func modelViewerMeshUsesFile(positionFile, filename string) bool {

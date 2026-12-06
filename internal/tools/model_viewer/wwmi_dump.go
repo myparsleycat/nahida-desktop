@@ -2,6 +2,7 @@ package modelviewer
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
 	"image"
 	"image/draw"
@@ -491,13 +492,31 @@ func inspectWwmiTextureHint(filePath string) *wwmiTextureHint {
 		return nil
 	}
 	size := info.Size()
+	var zstdData []byte
+	if modelViewerIsZstdPath(filePath) {
+		zstdData, err = modelViewerReadResourceFile(context.Background(), filePath, maxModelViewerBufferFileBytes)
+		if err != nil {
+			return nil
+		}
+		size = int64(len(zstdData))
+	}
+	readPrefix := func(length int) []byte {
+		if zstdData != nil {
+			return zstdData[:min(len(zstdData), length)]
+		}
+		return readFilePrefix(filePath, length)
+	}
 	ext := modelViewerResourceExtension(filePath)
 	if ext == ".png" {
-		area := pngIhdrArea(readFilePrefix(filePath, 24))
+		area := pngIhdrArea(readPrefix(24))
 		if size > maxHintDecodeBytes || area > maxHintDecodeArea {
 			return &wwmiTextureHint{SRGB: true, ColorSpace: "srgb", Area: area, Bytes: size}
 		}
-		raw, readErr := modelViewerReadResourceFile(context.Background(), filePath, maxModelViewerBufferFileBytes)
+		raw := zstdData
+		var readErr error
+		if raw == nil {
+			raw, readErr = os.ReadFile(filePath)
+		}
 		if readErr != nil {
 			return nil
 		}
@@ -517,7 +536,7 @@ func inspectWwmiTextureHint(filePath string) *wwmiTextureHint {
 		return &wwmiTextureHint{ColorSpace: "unknown", Bytes: size}
 	}
 
-	header := readFilePrefix(filePath, int(min(int64(148), size)))
+	header := readPrefix(int(min(int64(148), size)))
 	if len(header) < 128 {
 		return &wwmiTextureHint{ColorSpace: "unknown", Bytes: size}
 	}

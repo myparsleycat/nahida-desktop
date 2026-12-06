@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"fmt"
-	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -210,7 +209,7 @@ func (d DrawSource) TriangleVertices(face int) ([3]uint32, error) {
 	if err != nil {
 		return [3]uint32{}, err
 	}
-	raw, err := os.ReadFile(d.IBPath)
+	raw, err := modelViewerReadResourceFile(context.Background(), d.IBPath, maxModelViewerBufferFileBytes)
 	if err != nil {
 		return [3]uint32{}, fmt.Errorf("read index buffer %q: %w", d.IBPath, err)
 	}

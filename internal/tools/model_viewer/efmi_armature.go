@@ -5,7 +5,6 @@ import (
 	"encoding/binary"
 	"fmt"
 	"math"
-	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -447,7 +446,7 @@ func readModelViewerEFMIFile(ctx context.Context, source ModelViewerComputeBinar
 	}
 	defer release()
 
-	raw, err := os.ReadFile(source.sourcePath)
+	raw, err := modelViewerReadResourceFile(ctx, source.sourcePath, maxModelViewerBufferFileBytes)
 	if err != nil {
 		return nil, err
 	}
@@ -725,7 +724,7 @@ func resolveModelViewerEFMIShapeKey(
 	index := slices.IndexFunc(segments, func(segment modelViewerEFMISegment) bool {
 		return segment.base.sourcePath == position.sourcePath
 	})
-	config, err := os.ReadFile(configs.sourcePath)
+	config, err := modelViewerReadResourceFile(context.Background(), configs.sourcePath, maxModelViewerBufferFileBytes)
 	if index < 0 || err != nil || int64(len(config)) != configs.ByteLength {
 		return modelViewerEFMIShapeKey{}, false
 	}
