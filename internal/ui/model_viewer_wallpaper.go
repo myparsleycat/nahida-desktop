@@ -289,13 +289,55 @@ func (v *ModelViewer) isWallpaperPlayback() bool {
 	return v.wallpaper != nil && !v.editingWallpaper
 }
 
+func (v *ModelViewer) finishWallpaperLoad(err error) {
+	if loaded := v.wallpaperLoaded; loaded != nil {
+		v.wallpaperLoaded = nil
+		loaded(err)
+	}
+}
+
+func (v *ModelViewer) prepareWallpaper() {
+	v.prepareWallpaperWithGPU(fairy.DeviceGeneration, v.reupload)
+}
+
+func (v *ModelViewer) prepareWallpaperWithGPU(deviceGeneration func() uint64, reupload func()) {
+	scene := v.scene
+	if !v.isWallpaperPlayback() || v.closed || v.wallpaperReady || scene == nil || v.uploadErr != "" {
+		return
+	}
+	generation := deviceGeneration()
+	if !scene.gpu.matchesGeneration(generation) {
+		reupload()
+		return
+	}
+	if scene.waiting {
+		return
+	}
+	v.prepareWallpaperFrame(time.Now())
+	if deviceGeneration() != generation {
+		reupload()
+		return
+	}
+	if !v.wallpaperAssetsPending() {
+		v.wallpaperReady = true
+		v.finishWallpaperLoad(nil)
+	}
+}
+
+func (v *ModelViewer) wallpaperAssetsPending() bool {
+	scene := v.scene
+	return scene == nil || scene.waiting || v.characterFormPending() ||
+		v.originalCancel != nil || v.motionCancel != nil || v.toonAssets.listing != nil ||
+		len(v.toonAssets.loading) != 0 || (scene.original != nil && len(scene.original.inflight) != 0)
+}
+
 func (v *ModelViewer) prepareWallpaperFrame(now time.Time) {
 	v.syncFieldOfView()
 	v.runSequence(now)
 	v.syncCharacterForm()
 	v.syncOriginal()
 	v.syncMotion()
-	v.syncToonAssets(v.toonStyle())
+	v.syncToonAssets(v.toonStyle(), fairy.DeviceGeneration())
 }
 
 // SetPaused stops or resumes the wallpaper's animation.

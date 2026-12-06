@@ -334,6 +334,9 @@ func (v *ModelViewer) loadOriginal(key viewerCharacterKey, c *viewerCharacter, p
 		fairy.Go(func() {
 			run.end()
 			current := v.originalLoading == key && ctx.Err() == nil && v.scene == scene && !v.closed
+			if current {
+				defer v.prepareWallpaper()
+			}
 			if !current || err != nil {
 				if o != nil {
 					_ = fairy.UseDevice(func(fairy.GPU) error {
@@ -844,6 +847,7 @@ func (v *ModelViewer) loadOriginalPartTextures(o *viewerOriginal, part *viewerOr
 		textures, generations, failed, err := loadOriginalTextures(ctx, tools, log, requests, reconstruct, run)
 		fairy.Go(func() {
 			run.end()
+			defer v.prepareWallpaper()
 			for key := range requests {
 				delete(o.inflight, key)
 			}

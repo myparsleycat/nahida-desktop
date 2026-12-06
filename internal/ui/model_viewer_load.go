@@ -229,7 +229,15 @@ func uploadViewerScene(
 	// A set that spans a lost device matches no generation, so the viewer uploads it again.
 	switch len(generations) {
 	case 0:
-		set.generation = fairy.DeviceGeneration()
+		if err := ctx.Err(); err != nil {
+			return fail(err)
+		}
+		if err := fairy.UseDevice(func(g fairy.GPU) error {
+			set.generation = g.Generation
+			return nil
+		}); err != nil {
+			return fail(err)
+		}
 	case 1:
 		for generation := range generations {
 			set.generation = generation

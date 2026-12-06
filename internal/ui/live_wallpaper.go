@@ -77,7 +77,7 @@ func (s *Shell) liveWallpaperPage(cx *fairy.Cx) *fairy.El {
 			return func() { p.presets = presets }, err
 		})
 	}
-	p.syncPreview(s)
+	settled := p.syncPreview(s)
 	t := kit.T()
 	view := p.canvas.view(
 		cx,
@@ -89,6 +89,9 @@ func (s *Shell) liveWallpaperPage(cx *fairy.Cx) *fairy.El {
 			return p.canvasControls(t, w, h)
 		},
 	)
+	if !settled {
+		view.Child(fairy.Box(kit.Spinner(24)).Absolute().Inset(0).Center().PassThrough())
+	}
 	layout := fairy.Col(
 		p.toolbar(s),
 		fairy.Row(
@@ -187,7 +190,7 @@ func (p *liveWallpaperTool) step(undo bool) {
 	p.selected = min(p.selected, len(p.preset.Scene.Layers)-1)
 }
 
-func (p *liveWallpaperTool) syncPreview(s *Shell) {
+func (p *liveWallpaperTool) syncPreview(s *Shell) bool {
 	previous := p.viewers
 	p.viewers = make([]*ModelViewer, len(p.preset.Scene.Layers))
 	for i, layer := range p.preset.Scene.Layers {
@@ -213,6 +216,13 @@ func (p *liveWallpaperTool) syncPreview(s *Shell) {
 			viewer.Close()
 		}
 	}
+	settled := p.preset.Scene.layersSettled(p.viewers)
+	for _, viewer := range p.viewers {
+		if viewer != nil {
+			viewer.SetPaused(!settled || !viewer.wallpaperReady)
+		}
+	}
+	return settled
 }
 
 func (p *liveWallpaperTool) closePreview() {
@@ -877,7 +887,7 @@ func (p *liveWallpaperTool) layerDialog(cx *fairy.Cx) {
 	}
 	if batch := p.layerBatch; batch != nil {
 		if v.scene != nil {
-			v.syncToonAssets(v.toonStyle())
+			v.syncToonAssets(v.toonStyle(), fairy.DeviceGeneration())
 			v.syncCharacterForm()
 			v.syncOriginal()
 			if v.toonAssets.listing == nil && !v.scene.waiting && !v.characterFormPending() && v.originalCancel == nil {

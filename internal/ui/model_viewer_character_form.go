@@ -138,6 +138,7 @@ func (v *ModelViewer) detectCharacterForm(key string) {
 			if stale {
 				return
 			}
+			defer v.prepareWallpaper()
 			f.cancel, f.detecting = nil, ""
 			f.originals = originals
 			if err != nil {

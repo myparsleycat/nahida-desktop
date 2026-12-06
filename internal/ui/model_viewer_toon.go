@@ -850,7 +850,7 @@ type viewerToonAssets struct {
 	dir     string
 	listed  *modelviewer.GenshinToonAssetsTransport
 	listing context.CancelFunc
-	// textures holds the loaded views by URL and colour space, on one device generation.
+	// textures holds uploaded views and empty views for failed requests, on one device generation.
 	generation uint64
 	textures   map[string]d3d.ShaderResourceView
 	loading    map[string]bool
@@ -1114,7 +1114,7 @@ func (v *ModelViewer) syncFieldOfView() {
 
 // syncToonAssets lists the GIMI texture folder the style names and loads the textures it selects and the
 // character's bundled ramps.
-func (v *ModelViewer) syncToonAssets(style viewerToonStyle) {
+func (v *ModelViewer) syncToonAssets(style viewerToonStyle, generation uint64) {
 	assets := &v.toonAssets
 	gimi := v.toonProfile() == gimiProfile
 	dir := ""
@@ -1131,6 +1131,9 @@ func (v *ModelViewer) syncToonAssets(style viewerToonStyle) {
 			v.listToonAssets(dir)
 		}
 	}
+	if generation == 0 {
+		return
+	}
 	requests := v.characterRampRequests()
 	if gimi {
 		fixed := v.toonTextureRequests(style)
@@ -1144,7 +1147,6 @@ func (v *ModelViewer) syncToonAssets(style viewerToonStyle) {
 	if len(requests) == 0 {
 		return
 	}
-	generation := fairy.DeviceGeneration()
 	if assets.generation != generation {
 		for _, view := range assets.textures {
 			view.Release()
@@ -1154,7 +1156,7 @@ func (v *ModelViewer) syncToonAssets(style viewerToonStyle) {
 	}
 	for _, request := range requests {
 		key := request.key()
-		if request.url == "" || assets.loading[key] || assets.textures[key].P != nil {
+		if _, loaded := assets.textures[key]; request.url == "" || assets.loading[key] || loaded {
 			continue
 		}
 		if assets.loading == nil {
@@ -1175,6 +1177,7 @@ func (v *ModelViewer) listToonAssets(dir string) {
 			if ctx.Err() != nil || v.toonAssets.dir != dir {
 				return
 			}
+			defer v.prepareWallpaper()
 			v.toonAssets.listing = nil
 			cancel()
 			if err != nil {
@@ -1342,15 +1345,16 @@ func (v *ModelViewer) loadToonTexture(request toonTextureRequest, generation uin
 				view.Release()
 				return
 			}
+			delete(assets.loading, key)
+			assets.textures[key] = view
 			if view.P != nil {
-				assets.textures[key] = view
 				if assets.faceRows == nil {
 					assets.faceRows = map[string]int{}
 				}
 				assets.faceRows[key] = faceRow
-				delete(assets.loading, key)
 				v.revision++
 			}
+			v.prepareWallpaper()
 		})
 	}()
 }

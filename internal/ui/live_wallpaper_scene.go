@@ -142,6 +142,22 @@ func (s WallpaperScene) Validate() error {
 	return nil
 }
 
+func (s WallpaperScene) layersSettled(viewers []*ModelViewer) bool {
+	for i, layer := range s.Layers {
+		if layer.Hidden {
+			continue
+		}
+		if i >= len(viewers) || viewers[i] == nil {
+			return false
+		}
+		viewer := viewers[i]
+		if !viewer.wallpaperReady && viewer.loadErr == "" && viewer.uploadErr == "" {
+			return false
+		}
+	}
+	return true
+}
+
 func (t WallpaperTarget) Bounds() image.Rectangle {
 	var bounds image.Rectangle
 	for _, screen := range t.Screens {
@@ -186,7 +202,7 @@ func (c *wallpaperCanvas) view(
 		c.width, c.height = w, h
 		return changed
 	})
-	if scene.Size.X == 0 || scene.Size.Y == 0 || c.width <= 0 || c.height <= 0 {
+	if scene.Size.X == 0 || scene.Size.Y == 0 || c.width <= 0 || c.height <= 0 || !scene.layersSettled(viewers) {
 		return root
 	}
 	width, height := c.width, c.height
@@ -221,7 +237,7 @@ func (c *wallpaperCanvas) view(
 	aspect := float64(scene.Size.X) / float64(scene.Size.Y)
 	now := time.Now()
 	for i, layer := range scene.Layers {
-		if layer.Hidden || viewers[i] == nil {
+		if layer.Hidden || !viewers[i].wallpaperReady {
 			continue
 		}
 		lw, lh := w*float32(layer.Scale), h*float32(layer.Scale)
@@ -258,6 +274,7 @@ func applyWallpaperCrop(projection mat4, crop [4]float64) mat4 {
 type WallpaperPlayback struct {
 	scene   WallpaperScene
 	viewers []*ModelViewer
+	paused  bool
 }
 
 func (s *Shell) NewWallpaperPlayback(scene WallpaperScene, done func(error)) *WallpaperPlayback {
@@ -277,15 +294,16 @@ func (s *Shell) NewWallpaperPlayback(scene WallpaperScene, done func(error)) *Wa
 		}
 		playback.viewers[i] = s.NewWallpaperViewer(layer.View, func(err error) {
 			remaining--
-			if done == nil {
-				return
+			if remaining == 0 {
+				playback.SetPaused(playback.paused)
 			}
-			if err != nil || remaining == 0 {
+			if done != nil && (err != nil || remaining == 0) {
 				callback := done
 				done = nil
 				callback(err)
 			}
 		})
+		playback.viewers[i].SetPaused(true)
 	}
 	return playback
 }
@@ -298,8 +316,12 @@ func (p *WallpaperPlayback) OutputView(size image.Point, crop image.Rectangle) f
 }
 
 func (p *WallpaperPlayback) SetPaused(paused bool) {
+	p.paused = paused
+	if !p.scene.layersSettled(p.viewers) {
+		return
+	}
 	for _, viewer := range p.viewers {
-		if viewer != nil {
+		if viewer != nil && viewer.wallpaperReady {
 			viewer.SetPaused(paused)
 		}
 	}

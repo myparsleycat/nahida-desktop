@@ -369,6 +369,7 @@ func (v *ModelViewer) startCharacterMotion(key viewerCharacterKey) {
 				cancel()
 				return
 			}
+			defer v.prepareWallpaper()
 			v.motionCancel = nil
 			v.revision++
 			changed, sameMeshes := changedMotionSources(scene.meshes, sources)

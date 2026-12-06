@@ -196,6 +196,7 @@ type ModelViewer struct {
 	// wallpaper is the snapshot a desktop wallpaper viewer restores over each scene it installs, nil for other
 	// viewers. wallpaperPaused stops its surface animating while windows cover the desktop.
 	wallpaper           *ViewerWallpaper
+	wallpaperReady      bool
 	wallpaperPaused     bool
 	wallpaperKey        string
 	wallpaperBounds     *wallpaperModelBounds
@@ -342,6 +343,7 @@ func (v *ModelViewer) read(ctx context.Context, url string) ([]byte, error) {
 // load reads the mod on a background goroutine and installs it on the UI thread.
 func (v *ModelViewer) load() {
 	v.loading, v.loadErr, v.uploadErr = true, "", ""
+	v.wallpaperReady = false
 	v.releaseScene()
 	ctx := v.ctx
 	go func() {
@@ -356,10 +358,8 @@ func (v *ModelViewer) finishLoad(ctx context.Context, scene *viewerScene, err er
 		return
 	}
 	v.loading = false
-	if v.wallpaperLoaded != nil {
-		loaded := v.wallpaperLoaded
-		v.wallpaperLoaded = nil
-		defer loaded(err)
+	if err != nil || !v.isWallpaperPlayback() {
+		defer v.finishWallpaperLoad(err)
 	}
 	if err != nil {
 		if !v.opened && v.openFailed != nil {
@@ -371,6 +371,7 @@ func (v *ModelViewer) finishLoad(ctx context.Context, scene *viewerScene, err er
 	}
 	v.opened = true
 	v.install(scene)
+	v.prepareWallpaper()
 }
 
 func (v *ModelViewer) loadScene(ctx context.Context) (scene *viewerScene, err error) {
@@ -704,6 +705,7 @@ func (v *ModelViewer) loadMesh(i int) {
 				releaseViewerMeshGPU(&buffers)
 				return
 			}
+			defer v.prepareWallpaper()
 			delete(v.pendingMeshes, i)
 			if !skipped && mesh.info.GeometryURL != info.GeometryURL {
 				// A Blender live link replaced the mesh while it loaded.
@@ -833,6 +835,7 @@ func (v *ModelViewer) loadVariant(i, index int) {
 			if v.scene != scene {
 				return
 			}
+			defer v.prepareWallpaper()
 			delete(v.pendingVariants, pending)
 			if skipped {
 				v.retryWanted(viewerScheduleItem{mesh: i, variant: index})
@@ -928,17 +931,21 @@ func (v *ModelViewer) reupload() {
 			if err != nil {
 				set.release()
 				if !infra.IsCancellationError(err) {
-					v.uploadErr = infra.ReportError(v.log, err, "ModelViewer.reupload", infra.Diagnostic{
+					err = infra.ReportError(v.log, err, "ModelViewer.reupload", infra.Diagnostic{
 						Operation: "reupload", Fields: map[string]any{"modPath": v.path},
-					}).Error()
+					})
+					v.uploadErr = err.Error()
+					if v.isWallpaperPlayback() {
+						v.finishWallpaperLoad(err)
+					}
 				}
 				return
 			}
 			generation := fairy.DeviceGeneration()
 			if !v.installRecoveredGPU(scene, set, generation, transport.Textures) {
 				set.release()
-				// The next draw on a replacement device restarts recovery if none is available yet.
-				if generation != 0 {
+				// A wallpaper waiting for its first frame has no surface draw to restart recovery.
+				if generation != 0 || v.isWallpaperPlayback() && !v.wallpaperReady {
 					v.reupload()
 				}
 			}
@@ -968,6 +975,7 @@ func (v *ModelViewer) installRecoveredGPU(
 	}
 	v.resumeLiveUploads(scene, textures)
 	v.present()
+	v.prepareWallpaper()
 	return true
 }
 
@@ -1303,7 +1311,7 @@ func (v *ModelViewer) content(cx *fairy.Cx, t kit.Theme, header *fairy.El) *fair
 	v.syncCharacterForm()
 	v.syncOriginal()
 	v.syncMotion()
-	v.syncToonAssets(v.toonStyle())
+	v.syncToonAssets(v.toonStyle(), fairy.DeviceGeneration())
 	v.syncSelectedShot()
 	gameTextures := v.gameTextureCount()
 	// The highlight's switch shows only while such parts exist, so the highlight ends with them.
