@@ -2,6 +2,7 @@ package modelviewer
 
 import (
 	"container/list"
+	"errors"
 	"context"
 	"encoding/binary"
 	"fmt"
@@ -195,7 +196,7 @@ func readModelViewerVariantPositions(
 		offset := int64(index) * int64(source.stride)
 		if offset < chunkStart || offset+12 > chunkEnd {
 			n, readErr := file.ReadAt(chunk, offset)
-			if readErr != nil && readErr != io.EOF {
+			if readErr != nil && !errors.Is(readErr, io.EOF) {
 				return nil, readErr
 			}
 			chunkStart, chunkEnd = offset, offset+int64(n)
