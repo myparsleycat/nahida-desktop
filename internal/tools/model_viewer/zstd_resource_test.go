@@ -17,7 +17,9 @@ func writeModelViewerZstdTestFile(t *testing.T, path string, source []byte) {
 		t.Fatal(err)
 	}
 	compressed := encoder.EncodeAll(source, nil)
-	encoder.Close()
+	if err := encoder.Close(); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(path, compressed, 0o600); err != nil {
 		t.Fatal(err)
 	}
