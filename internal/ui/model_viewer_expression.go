@@ -111,22 +111,26 @@ const (
 	blinkDoubleChance = 0.2
 	// clipBlinkRange is how far a clip must move a blink key for its own blinking to replace the viewer's.
 	clipBlinkRange = 0.3
+	// An open pose can retain a small positive weight on an eye-closing key.
+	clipEyeCloseWeight = 0.2
 )
 
 // viewerBlink times the blinks: start is when the next or current one begins, and armed marks a timer that will
 // redraw the viewer for it.
 type viewerBlink struct {
-	start  time.Time
-	double bool
-	armed  bool
+	start      time.Time
+	double     bool
+	armed      bool
+	suppressed bool
 }
 
 // closed is how far the eyes are closed at now, and whether a blink is under way. A blink that is over schedules
 // the next.
 func (b *viewerBlink) closed(now time.Time) (float32, bool) {
-	if b.start.IsZero() {
+	if b.start.IsZero() || (b.suppressed && !now.Before(b.start)) {
 		b.schedule(now)
 	}
+	b.suppressed = false
 	span := blinkSpan
 	if b.double {
 		span = 2*blinkSpan + blinkAgain
@@ -190,8 +194,13 @@ func (v *ModelViewer) expressOriginal(now time.Time) bool {
 	o.readMotionMorphs(m)
 	preset := v.shownPreset(o)
 
-	clipBlinks := m != nil && preset == nil && o.clipBlinks(m, m.posedAt.clip)
-	blinking := !v.expression.noBlink && (preset == nil || !preset.eyes) && !clipBlinks
+	blinking := !v.expression.noBlink && (preset == nil || !preset.eyes)
+	if blinking && m != nil && preset == nil {
+		blinking = !o.clipSuppressesBlink(m, m.posedAt.clip)
+		if !blinking {
+			v.expression.blink.suppressed = true
+		}
+	}
 	var closed float32
 	animating, blinkable := false, false
 	for _, part := range o.parts {
@@ -296,17 +305,45 @@ func (o *viewerOriginal) mapMotionMorphs(m *viewerMotion) {
 	}
 }
 
-// clipBlinks reports whether clip moves the shown parts' blink keys itself.
-func (o *viewerOriginal) clipBlinks(m *viewerMotion, clip int) bool {
+// clipSuppressesBlink covers clips with their own blinks and poses that close the eyes with other keys.
+func (o *viewerOriginal) clipSuppressesBlink(m *viewerMotion, clip int) bool {
 	for _, part := range o.parts {
 		if !part.shown || part.morph < 0 {
 			continue
 		}
+		targets := o.data.Parts[part.index].Targets
+		weights := o.morph.weights[part.morph]
+		driven := o.morph.driven[part.morph]
+		var both, left, right float32
 		for j, k := range part.morphKeys {
-			if k >= 0 && slices.Contains(part.blinkKeys, k) &&
-				m.motion.MorphRange(clip, part.morph, j) >= clipBlinkRange {
+			if k < 0 {
+				continue
+			}
+			blinkKey := slices.Contains(part.blinkKeys, k)
+			if blinkKey && m.motion.MorphRange(clip, part.morph, j) >= clipBlinkRange {
 				return true
 			}
+			if !driven {
+				continue
+			}
+			weight := weights[j]
+			switch targets[k].Name {
+			case "Fac_Eye_L_Wink", "Eye_Wink_L", "Eye_WinkA_L", "Eye_WinkB_L", "Eye_WinkC_L", "E_Close_L":
+				left += weight
+			case "Fac_Eye_R_Wink", "Eye_Wink_R", "Eye_WinkA_R", "Eye_WinkB_R", "Eye_WinkC_R", "E_Close_R":
+				right += weight
+			case "Fac_Eye_L_Open", "Fac_Eye_Open_L", "Eye_Open_L":
+				left -= weight
+			case "Fac_Eye_R_Open", "Fac_Eye_Open_R", "Eye_Open_R":
+				right -= weight
+			default:
+				if blinkKey {
+					both += weight
+				}
+			}
+		}
+		if both+max(left, right) >= clipEyeCloseWeight {
+			return true
 		}
 	}
 	return false
