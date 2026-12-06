@@ -1,0 +1,303 @@
+package modelviewer
+
+import (
+	"maps"
+	"math"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+
+	"nahida.live/desktop/internal/platform"
+)
+
+const (
+	zzmiSetTextures    = `CommandList\ZZMI\SetTextures`
+	zzmiResourcePrefix = `resource\zzmi\`
+	zzmiDiffuse        = zzmiResourcePrefix + "diffuse"
+)
+
+type zzmiDrawMatch struct {
+	hash, firstIndex, indexCount string
+}
+
+type zzmiTextureMatch struct {
+	zzmiDrawMatch
+	name     string
+	priority int
+}
+
+func zzmiTextureMatchOf(section modINISection) zzmiTextureMatch {
+	meta := sectionMatchMeta(section)
+	return zzmiTextureMatch{
+		zzmiDrawMatch: zzmiDrawMatch{
+			hash:       meta.hash,
+			firstIndex: modelViewerSectionValue(section, "match_first_index"),
+			indexCount: modelViewerSectionValue(section, "match_index_count"),
+		},
+		name:     strings.ToLower(section.Name),
+		priority: meta.priority,
+	}
+}
+
+func (match zzmiDrawMatch) mayMatchSameDraw(other zzmiDrawMatch) bool {
+	return match.hash == other.hash &&
+		zzmiDrawValuesOverlap(match.firstIndex, other.firstIndex) &&
+		zzmiDrawValuesOverlap(match.indexCount, other.indexCount)
+}
+
+func zzmiDrawValuesOverlap(left, right string) bool {
+	rightRanges := zzmiDrawIndexRanges(right)
+	for _, a := range zzmiDrawIndexRanges(left) {
+		for _, b := range rightRanges {
+			if max(a.start, b.start) < min(a.end, b.end) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+type zzmiDrawIndexRange struct {
+	start, end uint64
+}
+
+// Half-open ranges cover the UINT32 draw values. An unrecognized filter may match any value.
+func zzmiDrawIndexRanges(filter string) [2]zzmiDrawIndexRange {
+	const end = uint64(math.MaxUint32) + 1
+	all := [2]zzmiDrawIndexRange{{end: end}}
+	operand := strings.TrimLeft(filter, "<>=!")
+	value, err := strconv.ParseUint(strings.TrimSpace(operand), 10, 32)
+	if err != nil {
+		return all
+	}
+	switch filter[:len(filter)-len(operand)] {
+	case "", "=":
+		return [2]zzmiDrawIndexRange{{start: value, end: value + 1}}
+	case "<":
+		return [2]zzmiDrawIndexRange{{end: value}}
+	case "<=":
+		return [2]zzmiDrawIndexRange{{end: value + 1}}
+	case ">":
+		return [2]zzmiDrawIndexRange{{start: value + 1, end: end}}
+	case ">=":
+		return [2]zzmiDrawIndexRange{{start: value, end: end}}
+	case "!":
+		return [2]zzmiDrawIndexRange{{end: value}, {start: value + 1, end: end}}
+	default:
+		return all
+	}
+}
+
+type zzmiTextureOverride struct {
+	ini       int
+	resources map[string]modINISection
+}
+
+func collectSplitZZMITextures(
+	parsed []modelViewerParsedINI,
+	iniPaths []string,
+	drawINI int,
+) map[zzmiTextureMatch]zzmiTextureOverride {
+	dir := filepath.Dir(iniPaths[drawINI])
+	matches := make(map[zzmiTextureMatch]zzmiTextureOverride)
+	for index, ini := range parsed {
+		if index == drawINI || ini.Namespace != "" || !platform.SamePathFold(dir, filepath.Dir(iniPaths[index])) ||
+			slices.ContainsFunc(ini.Sections, sectionHasIBOrDraw) {
+			continue
+		}
+		scanner := newModelViewerSymbolicRootScanner(ini.Sections, modelViewerConditionVariables{})
+		for _, section := range ini.Sections {
+			if !strings.EqualFold(section.Header, "TextureOverride") {
+				continue
+			}
+			match := zzmiTextureMatchOf(section)
+			if match.hash == "" || match.firstIndex == "" || modelViewerSectionValue(section, "handling") != "" {
+				continue
+			}
+			resources := splitZZMISectionTextures(section, scanner)
+			if len(resources) == 0 {
+				continue
+			}
+			if _, ambiguous := matches[match]; ambiguous {
+				matches[match] = zzmiTextureOverride{}
+				continue
+			}
+			matches[match] = zzmiTextureOverride{ini: index, resources: resources}
+		}
+	}
+	return matches
+}
+
+func splitZZMISectionTextures(
+	section modINISection,
+	scanner *modelViewerSymbolicRootScanner,
+) map[string]modINISection {
+	setTextures := -1
+	for index, line := range section.Lines {
+		key, value, ok := strings.Cut(line, "=")
+		if strings.HasPrefix(strings.ToLower(line), "if ") {
+			return nil
+		}
+		if !ok {
+			continue
+		}
+		key, value = strings.ToLower(strings.TrimSpace(key)), strings.TrimSpace(value)
+		if key == "run" && strings.EqualFold(value, zzmiSetTextures) {
+			if setTextures >= 0 {
+				return nil
+			}
+			setTextures = index
+			continue
+		}
+		if setTextures >= 0 && strings.HasPrefix(key, zzmiResourcePrefix) {
+			if _, ok := modelViewerSemanticTextureRole(key); ok {
+				return nil
+			}
+		}
+	}
+	if setTextures < 0 {
+		return nil
+	}
+	section.Lines = section.Lines[:setTextures]
+	state, _, err := scanner.scan(section, nil)
+	if err != nil || state.explicitDraw || len(state.buffers["ib"]) != 0 {
+		return nil
+	}
+	bindings := make(map[string]modINISection)
+	for key := range state.buffers {
+		if _, ok := modelViewerSemanticTextureRole(key); !ok || !strings.HasPrefix(key, zzmiResourcePrefix) {
+			continue
+		}
+		assignments := state.bufferAssignments(key)
+		if len(assignments) != 1 || assignments[0].cleared || !modelViewerDNFIsTrue(assignments[0].conditions) {
+			continue
+		}
+		resource := scanner.lookup[modelViewerForeignSectionKey("Resource", assignments[0].resource)]
+		if isHashImageResource(modelViewerResource{Filename: modelViewerSectionValue(resource, "filename")}) {
+			bindings[key] = resource
+		}
+	}
+	return bindings
+}
+
+func splitZZMIHasMatchingDraw(match zzmiDrawMatch, parsed []modelViewerParsedINI, iniPaths []string, dir string) bool {
+	for index, ini := range parsed {
+		if !platform.SamePathFold(dir, filepath.Dir(iniPaths[index])) {
+			continue
+		}
+		scanner := newModelViewerSymbolicRootScanner(ini.Sections, modelViewerConditionVariables{})
+		for _, section := range ini.Sections {
+			if !strings.EqualFold(section.Header, "TextureOverride") ||
+				!match.mayMatchSameDraw(zzmiTextureMatchOf(section).zzmiDrawMatch) {
+				continue
+			}
+			if sectionHasIBOrDraw(section) {
+				return true
+			}
+			state, _, err := scanner.scan(section, nil)
+			if err != nil || state.explicitDraw || len(state.buffers["ib"]) != 0 {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// The two overrides match the same game draw. Seed the material before the mesh INI's own
+// commands so its bindings still win in each conditional branch.
+func applySplitZZMITextures(
+	sections []modINISection,
+	parsed []modelViewerParsedINI,
+	iniPaths []string,
+	drawINI int,
+	folder string,
+) ([]modINISection, string) {
+	if parsed[drawINI].Namespace != "" || len(parsed) < 2 ||
+		!slices.ContainsFunc(sections, sectionHasIBOrDraw) {
+		return sections, ""
+	}
+	matches := collectSplitZZMITextures(parsed, iniPaths, drawINI)
+	if len(matches) == 0 {
+		return sections, ""
+	}
+
+	lookup := modelViewerAssignmentSectionLookup(sections)
+	imported := make(map[string]string)
+	importTexture := func(ini int, resource modINISection) string {
+		alias := modelViewerForeignSectionPrefix(ini, "") + resource.Name
+		key := modelViewerNormalizeKey("Resource" + alias)
+		if _, exists := lookup[key]; exists {
+			return ""
+		}
+		if previous, exists := imported[key]; exists {
+			if previous != alias {
+				return ""
+			}
+			return alias
+		}
+		resource.Name = alias
+		setModelViewerSectionLines(&resource, resource.Lines)
+		added := []modINISection{resource}
+		rebaseModelViewerResources(added, iniPaths[ini], folder)
+		sections = append(sections, added[0])
+		imported[key] = alias
+		return alias
+	}
+	companions := make(map[int]bool)
+	for index, section := range sections {
+		if !strings.EqualFold(section.Header, "TextureOverride") || !sectionHasIBOrDraw(section) {
+			continue
+		}
+		match := zzmiTextureMatchOf(section)
+		override := matches[match]
+		if len(override.resources) == 0 || !slices.ContainsFunc(section.Lines, func(line string) bool {
+			key, value, ok := strings.Cut(line, "=")
+			return ok && strings.EqualFold(strings.TrimSpace(key), "run") &&
+				strings.EqualFold(strings.TrimSpace(value), zzmiSetTextures)
+		}) {
+			continue
+		}
+		var bindings []string
+		for _, key := range slices.Sorted(maps.Keys(override.resources)) {
+			if alias := importTexture(override.ini, override.resources[key]); alias != "" {
+				bindings = append(bindings, key+" = ref Resource"+alias)
+			}
+		}
+		if len(bindings) > 0 {
+			companions[override.ini] = true
+			setModelViewerSectionLines(&sections[index], append(bindings, section.Lines...))
+		}
+	}
+
+	// The game supplies the face mesh. Accept a face file from a paired INI only
+	// when the candidates agree and the draw is still supplied by the game.
+	var face modINISection
+	var faceINI int
+	draws := make(map[zzmiDrawMatch]bool)
+	dir := filepath.Dir(iniPaths[drawINI])
+	for match, override := range matches {
+		resource := override.resources[zzmiDiffuse]
+		file := modelViewerSectionValue(resource, "filename")
+		if !companions[override.ini] || !modelViewerNameHasFace(filepath.Base(file)) {
+			continue
+		}
+		hasDraw, found := draws[match.zzmiDrawMatch]
+		if !found {
+			hasDraw = splitZZMIHasMatchingDraw(match.zzmiDrawMatch, parsed, iniPaths, dir)
+			draws[match.zzmiDrawMatch] = hasDraw
+		}
+		if hasDraw {
+			continue
+		}
+		if face.Name != "" && !platform.SamePathFold(modelViewerSectionValue(face, "filename"), file) {
+			return sections, ""
+		}
+		face, faceINI = resource, override.ini
+	}
+	if face.Name == "" {
+		return sections, ""
+	}
+	alias := importTexture(faceINI, face)
+	return sections, alias
+}

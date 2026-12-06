@@ -37,6 +37,7 @@ func prepareModelViewerPayload(
 	if err != nil {
 		return nil, nil, textureStats, err
 	}
+	var fallbackFaces []ModelViewerFaceTexture
 	for batchIndex, work := range prepared.textures {
 		if err := ctx.Err(); err != nil {
 			return nil, nil, textureStats, err
@@ -74,7 +75,11 @@ func prepareModelViewerPayload(
 		if face, ok := buildModelViewerFaceTexture(work.form, work.face, textures); ok {
 			transport.FaceTextures = append(transport.FaceTextures, face)
 		}
+		if face, ok := buildModelViewerFaceTexture(work.form, work.fallbackFace, textures); ok {
+			fallbackFaces = append(fallbackFaces, face)
+		}
 	}
+	transport.FaceTextures = append(transport.FaceTextures, fallbackFaces...)
 	linkModelViewerDrawSources(transport, prepared.drawSources)
 	return meshPayloads, texturePayloads, textureStats, ctx.Err()
 }

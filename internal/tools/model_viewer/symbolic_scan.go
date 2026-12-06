@@ -28,6 +28,7 @@ var modelViewerShaderFilterGuardRE = regexp.MustCompile(`(?i)(?:^|[^$\w])vs\s*==
 type modelViewerSymbolicAssignment struct {
 	resource    string
 	authored    bool
+	cleared     bool
 	conditions  ModelViewerDNF
 	sequence    int
 	textureSlot int
@@ -430,7 +431,7 @@ func (s *modelViewerSymbolicSectionState) resourceAliases(
 	var output []modelViewerSymbolicAssignment
 	for _, alias := range s.bufferAssignments("resource" + strings.ToLower(resource)) {
 		aliasConditions := modelViewerDNFAnd(conditions, alias.conditions)
-		if alias.resource == "" || strings.EqualFold(alias.resource, "null") || len(aliasConditions) == 0 {
+		if alias.resource == "" || alias.cleared || len(aliasConditions) == 0 {
 			continue
 		}
 		output = append(output, modelViewerSymbolicAssignment{
@@ -572,7 +573,8 @@ func (s *modelViewerSymbolicSectionState) copyBuffer(key, value string, conditio
 			return
 		}
 		s.buffers[key] = append(s.buffers[key], modelViewerSymbolicAssignment{
-			resource: "null", conditions: cloneModelViewerDNF(conditions), sequence: sequence,
+			// Geometry bindings distinguish a cleared slot from an inherited slot by the null token.
+			resource: "null", cleared: true, conditions: cloneModelViewerDNF(conditions), sequence: sequence,
 		})
 		delete(s.resolvedBuffers, key)
 		return

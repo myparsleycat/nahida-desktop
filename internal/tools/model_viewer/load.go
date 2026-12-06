@@ -534,8 +534,10 @@ func (t *Service) prepareModelViewerGeometry(
 		}
 	}
 	type builtUnit struct {
-		scoped    modelViewerScopedUnit
-		resources []modelViewerResource
+		scoped            modelViewerScopedUnit
+		sections          []modINISection
+		resources         []modelViewerResource
+		splitFaceResource string
 		// hashTextures are the referenced resources of a unit that draws
 		// nothing, which can only replace textures by hash.
 		hashTextures []modelViewerResource
@@ -548,7 +550,13 @@ func (t *Service) prepareModelViewerGeometry(
 		}
 		parseStartedAt := time.Now()
 		scoped := scopeModelViewerUnit(units, unitIndex, parsedINIs, iniPaths, scopes, unitByNamespace, folder)
-		sections := scoped.sections
+		sections, splitFaceResource := applySplitZZMITextures(
+			scoped.sections,
+			parsedINIs,
+			iniPaths,
+			unit.primary,
+			folder,
+		)
 		for key, value := range scoped.names {
 			prepared.variableNames[key] = value
 		}
@@ -589,7 +597,9 @@ func (t *Service) prepareModelViewerGeometry(
 		prepared.validateMs += time.Since(stageStartedAt).Milliseconds()
 		prepared.sections = append(prepared.sections, sections...)
 		prepared.parseMs += time.Since(parseStartedAt).Milliseconds()
-		built[unitIndex] = builtUnit{scoped: scoped, resources: resources}
+		built[unitIndex] = builtUnit{
+			scoped: scoped, sections: sections, resources: resources, splitFaceResource: splitFaceResource,
+		}
 		if !slices.ContainsFunc(sections, sectionHasIBOrDraw) {
 			built[unitIndex].hashTextures = lo.Filter(resources, func(resource modelViewerResource, _ int) bool {
 				return resource.Filename != "" && referenced[modelViewerNormalizeKey(resource.Name)]
@@ -609,7 +619,7 @@ func (t *Service) prepareModelViewerGeometry(
 			return nil, err
 		}
 		iniPath := iniPaths[unit.primary]
-		sections := built[unitIndex].scoped.sections
+		sections := built[unitIndex].sections
 		var siblingTextures []modelViewerResource
 		for otherIndex, other := range units {
 			if otherIndex != unitIndex &&
@@ -726,14 +736,24 @@ func (t *Service) prepareModelViewerGeometry(
 		}
 		prepared.bangOverrides = append(prepared.bangOverrides, overrides...)
 		face := collectModelViewerFaceTextures(folder, sections, resources, domains, meshes, textureBindings)
+		var fallbackFace []hashImageFile
+		if splitFaceResource := built[unitIndex].splitFaceResource; splitFaceResource != "" {
+			if index := slices.IndexFunc(resources, func(resource modelViewerResource) bool {
+				return resource.Name == splitFaceResource
+			}); index >= 0 && resources[index].Filename != "" {
+				fallbackFace = []hashImageFile{{file: resources[index].Filename, cond: modelViewerDNFTrue()}}
+			}
+		}
+		faceAssignments := modelViewerFaceTextureAssignments(slices.Concat(face, fallbackFace))
 		prepared.textures = append(prepared.textures, modelViewerINITextureWork{
 			meshes:   meshes,
 			bindings: textureBindings,
 			shapes:   shapeKeys,
 			jobs: collectModelViewerTextureJobs(len(prepared.textures), folder, resources, textureBindings, meshes,
-				modelViewerFaceTextureAssignments(face), prepared.cache),
-			face: face,
-			form: scopes[unit.primary].form,
+				faceAssignments, prepared.cache),
+			face:         face,
+			fallbackFace: fallbackFace,
+			form:         scopes[unit.primary].form,
 		})
 	}
 	if err := ctx.Err(); err != nil {

@@ -1746,6 +1746,325 @@ filename = fire.png
 	}
 }
 
+func TestLoadModViewerBindsSplitZZMITextures(t *testing.T) {
+	dir := t.TempDir()
+	writeViewerGeometry(t, dir)
+	writeTextureFile(t, dir, "body.ib", modelViewerUint32Bytes([]uint32{0, 1, 2, 3, 4, 5}))
+	for _, name := range []string{"atlas.png", "detail.png", "face.png", "alternate.png"} {
+		writeTextureFile(t, dir, name, encodeTinyPNG())
+	}
+	writeTextureFile(t, dir, "textures.ini", []byte(`[TextureOverrideBody]
+hash = 8a512b21
+match_first_index = 0
+Resource\ZZMI\Diffuse = ref ResourceAtlas
+Resource\ZZMI\NormalMap = ref ResourceDetail
+run = CommandList\ZZMI\SetTextures
+[TextureOverrideOther]
+hash = 8a512b21
+match_first_index = 3
+Resource\ZZMI\Diffuse = ref ResourceAtlas
+run = CommandList\ZZMI\SetTextures
+[TextureOverride0FA]
+hash = b078ff22
+match_first_index = 0
+Resource\ZZMI\Diffuse = ref ResourceFace
+run = CommandList\ZZMI\SetTextures
+[ResourceAtlas]
+filename = atlas.png
+[ResourceDetail]
+filename = detail.png
+[ResourceFace]
+filename = face.png
+`))
+	writeTextureFile(t, dir, "draws.ini", []byte(`[Constants]
+global persist $color = 0
+[KeyColor]
+key = c
+type = cycle
+$color = 0,1
+[TextureOverrideBody]
+hash = 8a512b21
+match_first_index = 0
+ib = ResourceBodyIB
+vb0 = ResourcePos
+vb1 = ResourceTc
+if $color == 1
+    Resource\ZZMI\Diffuse = ref ResourceAtlas
+endif
+run = CommandList\ZZMI\SetTextures
+drawindexed = 3, 0, 0
+[TextureOverrideOther]
+hash = 8a512b21
+match_first_index = 6
+ib = ResourceBodyIB
+vb0 = ResourcePos
+vb1 = ResourceTc
+run = CommandList\ZZMI\SetTextures
+drawindexed = 3, 3, 0
+[ResourceAtlas]
+filename = alternate.png
+`+viewerBodyResources))
+
+	result := loadViewerDir(t, dir).result
+	for _, test := range []struct {
+		name, diffuse string
+		state         map[string]any
+	}{
+		{name: "default", diffuse: "atlas.png"},
+		{name: "local override", diffuse: "alternate.png", state: map[string]any{"draws::color": 1}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			resolved, meshes := EvaluateViewerState(result, test.state, "")
+			if face := ViewerFaceTexture(result, resolved, ""); !strings.HasSuffix(face, "face.png") {
+				t.Errorf("face = %q, want face.png", face)
+			}
+			if len(meshes) != 2 {
+				t.Fatalf("got %d meshes, want 2", len(meshes))
+			}
+			for index, mesh := range meshes {
+				switch result.Meshes[index].Component {
+				case "Body":
+					if !strings.HasSuffix(mesh.TexKey, test.diffuse) ||
+						!strings.HasSuffix(mesh.NormalMapKey, "detail.png") {
+						t.Errorf("body textures = %q, %q, want %s, detail.png",
+							mesh.TexKey, mesh.NormalMapKey, test.diffuse)
+					}
+				case "Other":
+					if mesh.TexKey != "" {
+						t.Errorf("other draw with a different first index inherited %q", mesh.TexKey)
+					}
+				default:
+					t.Errorf("unexpected component %q", result.Meshes[index].Component)
+				}
+			}
+		})
+	}
+}
+
+const viewerSplitZZMIBody = `[TextureOverrideBody]
+hash = 8a512b21
+match_first_index = 0
+`
+
+const viewerSplitZZMIDraw = `ib = ResourceBodyIB
+vb0 = ResourcePos
+vb1 = ResourceTc
+run = CommandList\ZZMI\SetTextures
+drawindexed = 3, 0, 0
+` + viewerBodyResources
+
+const viewerSplitZZMIBodyTexture = viewerSplitZZMIBody + `Resource\ZZMI\Diffuse = ref ResourceAtlas
+run = CommandList\ZZMI\SetTextures
+[ResourceAtlas]
+filename = atlas.png
+`
+
+func TestLoadModViewerPrefersExplicitFaceToSplitZZMIFallback(t *testing.T) {
+	dir := t.TempDir()
+	writeViewerGeometry(t, dir)
+	for _, file := range []string{"atlas.png", "face.png", "correct.png"} {
+		writeTextureFile(t, dir, file, encodeTinyPNG())
+	}
+	writeTextureFile(t, dir, "a-draw.ini", []byte(viewerSplitZZMIBody+viewerSplitZZMIDraw))
+	writeTextureFile(t, dir, "b-textures.ini", []byte(viewerSplitZZMIBodyTexture+`[TextureOverride0FA]
+hash = b078ff22
+match_first_index = 0
+Resource\ZZMI\Diffuse = ref ResourceFace
+run = CommandList\ZZMI\SetTextures
+[ResourceFace]
+filename = face.png
+`))
+	writeTextureFile(t, dir, "z-face.ini", []byte(`[Constants]
+global persist $face = 1
+[KeyFace]
+key = f
+type = cycle
+$face = 0,1
+[TextureOverrideFaceDiffuse]
+hash = 12345678
+if $face == 1
+    this = ResourceCorrect
+endif
+[ResourceCorrect]
+filename = correct.png
+`))
+
+	result := loadViewerDir(t, dir).result
+	for _, test := range []struct {
+		name string
+		face int
+		want string
+	}{
+		{name: "explicit active", face: 1, want: "correct.png"},
+		{name: "explicit inactive", face: 0, want: "face.png"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			resolved, _ := EvaluateViewerState(result, map[string]any{"z-face::face": test.face}, "")
+			if got := ViewerFaceTexture(result, resolved, ""); !strings.HasSuffix(got, test.want) {
+				t.Errorf("face = %q, want %s", got, test.want)
+			}
+		})
+	}
+}
+
+func TestLoadModViewerKeepsSplitZZMIAccessoryTextureOffFace(t *testing.T) {
+	dir := t.TempDir()
+	writeViewerGeometry(t, dir)
+	for _, file := range []string{"atlas.png", "face_cover.png"} {
+		writeTextureFile(t, dir, file, encodeTinyPNG())
+	}
+	const accessory = `[TextureOverride0Mask]
+hash = 98765432
+match_first_index = 0
+`
+	writeTextureFile(t, dir, "a-body.ini", []byte(viewerSplitZZMIBody+viewerSplitZZMIDraw))
+	writeTextureFile(t, dir, "b-accessory.ini", []byte(accessory+viewerSplitZZMIDraw))
+	writeTextureFile(
+		t,
+		dir,
+		"c-textures.ini",
+		[]byte(viewerSplitZZMIBodyTexture+accessory+`Resource\ZZMI\Diffuse = ref ResourceMask
+run = CommandList\ZZMI\SetTextures
+[ResourceMask]
+filename = face_cover.png
+`),
+	)
+
+	result := loadViewerDir(t, dir).result
+	accessories := meshesNamed(result, "0Mask")
+	if len(accessories) != 1 || !strings.HasSuffix(texKey(accessories[0]), "face_cover.png") {
+		t.Fatalf("accessory meshes = %+v, want one mesh with face_cover.png", accessories)
+	}
+	resolved, _ := EvaluateViewerState(result, nil, "")
+	if face := ViewerFaceTexture(result, resolved, ""); face != "" {
+		t.Errorf("face = %q, want original face material", face)
+	}
+}
+
+func TestLoadModViewerResolvesSplitZZMITextureResourceAlias(t *testing.T) {
+	dir := t.TempDir()
+	writeViewerGeometry(t, dir)
+	for _, file := range []string{"atlas.png", "replaced.png"} {
+		writeTextureFile(t, dir, file, encodeTinyPNG())
+	}
+	writeTextureFile(t, dir, "a-draw.ini", []byte(viewerSplitZZMIBody+viewerSplitZZMIDraw))
+	writeTextureFile(t, dir, "b-textures.ini", []byte(viewerSplitZZMIBody+`ResourceAtlas = ref ResourceReplaced
+Resource\ZZMI\Diffuse = ref ResourceAtlas
+run = CommandList\ZZMI\SetTextures
+[ResourceAtlas]
+filename = atlas.png
+[ResourceReplaced]
+filename = replaced.png
+`))
+
+	result := loadViewerDir(t, dir).result
+	_, states := EvaluateViewerState(result, nil, "")
+	if len(states) != 1 || !strings.HasSuffix(states[0].TexKey, "replaced.png") {
+		t.Fatalf("mesh materials = %+v, want the diffuse texture replaced.png", states)
+	}
+}
+
+func TestLoadModViewerMatchesSplitZZMIFaceDrawConditions(t *testing.T) {
+	for _, test := range []struct {
+		name           string
+		accessoryMatch string
+		wantFace       bool
+	}{
+		{name: "different first index", accessoryMatch: "match_first_index = 9954\n", wantFace: true},
+		{name: "different index count", accessoryMatch: "match_first_index = 0\nmatch_index_count = 120\n", wantFace: true},
+		{name: "same first index", accessoryMatch: "match_first_index = 0000\n"},
+		{name: "any first index"},
+		{name: "matching comparison", accessoryMatch: "match_first_index = >= 0\n"},
+		{name: "disjoint comparison", accessoryMatch: "match_first_index = >= 1\n", wantFace: true},
+		{name: "excluded first index", accessoryMatch: "match_first_index = ! 0\n", wantFace: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeViewerGeometry(t, dir)
+			for _, file := range []string{"atlas.png", "face.png", "accessory.png"} {
+				writeTextureFile(t, dir, file, encodeTinyPNG())
+			}
+			writeTextureFile(t, dir, "a-body.ini", []byte(viewerSplitZZMIBody+viewerSplitZZMIDraw))
+			writeTextureFile(t, dir, "b-accessory.ini", []byte(`[TextureOverride0Mask]
+hash = b078ff22
+`+test.accessoryMatch+`Resource\ZZMI\Diffuse = ref ResourceAccessory
+`+viewerSplitZZMIDraw+`
+[ResourceAccessory]
+filename = accessory.png
+`))
+			writeTextureFile(t, dir, "c-textures.ini", []byte(viewerSplitZZMIBodyTexture+`[TextureOverride0FA]
+hash = b078ff22
+match_first_index = 0
+match_index_count = 60
+Resource\ZZMI\Diffuse = ref ResourceFace
+run = CommandList\ZZMI\SetTextures
+[ResourceFace]
+filename = face.png
+`))
+
+			result := loadViewerDir(t, dir).result
+			resolved, _ := EvaluateViewerState(result, nil, "")
+			want := ""
+			if test.wantFace {
+				want = "diffuse::face.png"
+			}
+			if face := ViewerFaceTexture(result, resolved, ""); face != want {
+				t.Fatalf("face = %q, want %q", face, want)
+			}
+		})
+	}
+}
+
+func TestLoadModViewerDistinguishesSplitZZMIResourceNullFromClear(t *testing.T) {
+	for _, test := range []struct {
+		name        string
+		assignments string
+		want        string
+	}{
+		{
+			name:        "named resource",
+			assignments: `Resource\ZZMI\Diffuse = ref ResourceNull`,
+			want:        "diffuse::transparent.png",
+		},
+		{
+			name:        "lowercase named resource",
+			assignments: `Resource\ZZMI\Diffuse = ref resourcenull`,
+			want:        "diffuse::transparent.png",
+		},
+		{
+			name: "alias of named resource",
+			assignments: `ResourceAtlas = ref resourcenull
+Resource\ZZMI\Diffuse = ref ResourceAtlas`,
+			want: "diffuse::transparent.png",
+		},
+		{
+			name: "alias cleared before binding",
+			assignments: `ResourceAtlas = ref resourcenull
+ResourceAtlas = null
+Resource\ZZMI\Diffuse = ref ResourceAtlas`,
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeViewerGeometry(t, dir)
+			writeTextureFile(t, dir, "transparent.png", encodeTinyPNG())
+			writeTextureFile(t, dir, "a-draw.ini", []byte(viewerSplitZZMIBody+viewerSplitZZMIDraw))
+			writeTextureFile(t, dir, "b-textures.ini", []byte(viewerSplitZZMIBody+test.assignments+`
+run = CommandList\ZZMI\SetTextures
+[ResourceNull]
+filename = transparent.png
+[ResourceAtlas]
+`))
+
+			result := loadViewerDir(t, dir).result
+			_, states := EvaluateViewerState(result, nil, "")
+			if len(states) != 1 || states[0].TexKey != test.want {
+				t.Fatalf("mesh materials = %+v, want diffuse %q", states, test.want)
+			}
+		})
+	}
+}
+
 func TestLoadModViewerKeepsHashOnlyFaceDiffuseForTheGameFace(t *testing.T) {
 	dir := t.TempDir()
 	for _, name := range []string{"head.png", "face_a.png", "face_b.png", "other.png"} {

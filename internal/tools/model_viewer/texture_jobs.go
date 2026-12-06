@@ -27,9 +27,10 @@ type modelViewerINITextureWork struct {
 	bindings []modelViewerTextureBinding
 	shapes   []modelViewerShapeKey
 	jobs     []modelViewerTextureJob
-	// face holds the images the INI puts on the face the game draws, and form the form of the INI's meshes.
-	face []hashImageFile
-	form string
+	// Face candidates from split ZZMI INIs follow every explicit face override in the payload.
+	face         []hashImageFile
+	fallbackFace []hashImageFile
+	form         string
 }
 
 type modelViewerTextureJob struct {
