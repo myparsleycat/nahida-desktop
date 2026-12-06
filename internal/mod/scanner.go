@@ -101,7 +101,8 @@ func hasModContent(root string, reports ...func(error)) bool {
 			reportScanFailure(err, reports)
 			return err
 		}
-		if entry.Type().IsRegular() && !strings.EqualFold(entry.Name(), "nhd.json") {
+		if entry.Type().IsRegular() && !strings.EqualFold(entry.Name(), "nhd.json") &&
+			!strings.EqualFold(entry.Name(), legacyToggleLockFile) {
 			found = true
 			return fs.SkipAll
 		}
@@ -278,7 +279,7 @@ func walkMod(groupPath, modPath, displayName string, reports ...func(error)) *wa
 			reportScanFailure(err, reports)
 			return fs.SkipDir
 		}
-		if !entry.Type().IsRegular() {
+		if !entry.Type().IsRegular() || strings.EqualFold(entry.Name(), legacyToggleLockFile) {
 			return nil
 		}
 

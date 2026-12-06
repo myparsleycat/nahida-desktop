@@ -12,6 +12,7 @@ import (
 	"github.com/myparsleycat/fairy/keyboard"
 	"github.com/myparsleycat/fairy/kit"
 
+	"nahida.live/desktop/internal/gamelink"
 	"nahida.live/desktop/internal/infra"
 	"nahida.live/desktop/internal/mod"
 	"nahida.live/desktop/internal/platform"
@@ -92,14 +93,18 @@ type modScreen struct {
 	downloadPicked   string
 	downloadTarget   *downloadTarget
 
-	toggling      map[string]string
-	exclusive     map[string]bool
-	pendingEnable map[string]bool
-	stepping      map[string]bool
-	gameBanana    gameBananaSource
-	bulkBusy      bool
-	busyPaths     map[string]bool
-	presetBusy    bool
+	toggling            map[string]string
+	toggleLockRoot      string
+	toggleLockSeq       uint64
+	toggleLockSearching bool
+	toggleLockSessions  []*modToggleLockSession
+	exclusive           map[string]bool
+	pendingEnable       map[string]bool
+	stepping            map[string]bool
+	gameBanana          gameBananaSource
+	bulkBusy            bool
+	busyPaths           map[string]bool
+	presetBusy          bool
 
 	refreshPending bool
 	refreshGame    bool
@@ -179,6 +184,7 @@ func newModScreen() modScreen {
 }
 
 func (s *Shell) registerModEvents(on func(string, func([]any))) {
+	on(gamelink.EventState, func([]any) { s.refreshModToggleLocks() })
 	on("mod:update-game", func([]any) { s.scheduleModRefresh(true) })
 	on("mod:update-mods", func([]any) { s.scheduleModRefresh(false) })
 	on("download:completed", func(data []any) {
@@ -342,6 +348,7 @@ func (s *Shell) followModFolder(before *mod.GameConfig) {
 		return
 	}
 	gameID, name := after.ID, after.Game
+	s.refreshModToggleLocks()
 	clear(m.subGroups)
 	clear(m.manualGroups)
 	s.selectGroup(nil)
@@ -386,6 +393,7 @@ func (s *Shell) selectGame(id string, persist bool) {
 		return
 	}
 	m.gameID = id
+	s.refreshModToggleLocks()
 	m.characters, m.classifications, m.presets = nil, nil, nil
 	clear(m.subGroups)
 	clear(m.manualGroups)

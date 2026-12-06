@@ -1064,6 +1064,17 @@
           }
         }
       },
+      "toggle-lock": {
+        "menu": "Toggle lock",
+        "active": "Toggle lock on",
+        "description": "Blocks in-game toggle input for this mod in the current game session.",
+        "connection-required": "Connect to a game with toggle lock support.",
+        "loading": "Checking the game's toggle lock state.",
+        "retry": "Retry reading {{label}}",
+        "unlock-folder": "Clears the toggle lock for this folder and its subfolders.",
+        "mod-disabled": "Enable this mod before setting a toggle lock.",
+        "save-failed": "Could not apply toggle lock in the game."
+      },
       "toggle-presets": {
         "menu": "Toggle presets",
         "manage": "Manage presets…",

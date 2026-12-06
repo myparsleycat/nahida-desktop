@@ -78,6 +78,7 @@ All integers are little-endian. A frame is:
 - **`capabilities` bits:**
   - bit 0 `VARS`: GetVars and SetVars.
   - bit 1 `PICK_D3D11`: picking in the D3D11 path.
+  - bit 3 `TOGGLE_LOCK`: per-game-session toggle lock requests.
   - Other bits are reserved.
 - **Error** answers the request with the same `request_id`. Codes used in
   version 1:
@@ -86,7 +87,8 @@ All integers are little-endian. A frame is:
   - `NOT_READY` (sent before Hello)
   - `UNSUPPORTED` (capability missing)
   - `BUSY`
-  - `RESPONSE_TOO_LARGE` (the variable response would exceed 4 MiB)
+  - `RESPONSE_TOO_LARGE` (the reply would exceed the protocol limits)
+  - `INVALID_DIRECTORY` (the toggle lock directory is invalid)
 
 ### INI variables
 
@@ -112,6 +114,19 @@ All integers are little-endian. A frame is:
 - A request whose response would exceed 4 MiB is rejected with Error
   `RESPONSE_TOO_LARGE` and the same `request_id`. A rejected SetVars changes no
   variables. The client can retry with fewer variables on the same connection.
+
+### Toggle locks
+
+| Type | Name | Direction | Payload |
+|---|---|---|---|
+| `0x0030` | GetToggleLocks | client to server | empty |
+| `0x0031` | ToggleLocks | server to client | `u16 count`, then `str directory` per entry |
+| `0x0032` | SetToggleLock | client to server | `str directory`, `bool locked` |
+| `0x0033` | ToggleLockApplied | server to client | `str directory`, `bool locked` |
+
+- Use these messages when HelloReply advertises `TOGGLE_LOCK`. Requests are applied at the existing GameLink `Present` step. The reply confirms the state used by subsequent input dispatches.
+- A directory is relative to HelloReply's importer folder. Use backslashes and omit leading or trailing separators. Empty components, absolute paths, and `.` or `..` components receive `INVALID_DIRECTORY`. Matching is Windows ordinal case-insensitive and applies to key bindings in that directory and its descendants.
+- Locks are specific to the game process and survive disconnects and INI reloads. After reconnecting, use GetToggleLocks to obtain the current state. Each SetToggleLock sets the requested state explicitly. If adding a directory would exceed the snapshot's wire bounds, the server returns `RESPONSE_TOO_LARGE` before applying it.
 
 ### Events
 

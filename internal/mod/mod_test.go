@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"nahida.live/desktop/internal/db"
+	"nahida.live/desktop/internal/gamelink"
 	"nahida.live/desktop/internal/xxmi"
 )
 
@@ -477,6 +478,16 @@ func TestActionsRejectPathsOutsideManagedRoots(t *testing.T) {
 	}
 	if _, err := service.Toggle(ctx, outside); err == nil || err.Error() != "MOD_PATH_OUTSIDE_MANAGED_ROOT" {
 		t.Fatalf("outside error = %v", err)
+	}
+	if _, err := service.SetToggleLock(
+		ctx,
+		gamelink.SessionID{},
+		outside,
+		"",
+		true,
+	); err == nil ||
+		err.Error() != "MOD_PATH_OUTSIDE_MANAGED_ROOT" {
+		t.Fatalf("toggle lock outside error = %v", err)
 	}
 }
 

@@ -83,7 +83,8 @@ func readVector(t *testing.T, path string) (uint32, Message) {
 	targets := map[string]Message{
 		"Hello": &Hello{}, "HelloReply": &HelloReply{}, "Ping": &Ping{}, "Pong": &Pong{}, "ErrorReply": &ErrorReply{},
 		"GetVars": &GetVars{}, "VarsReply": &VarsReply{}, "SetVars": &SetVars{}, "VarsApplied": &VarsApplied{},
-		"Event": &Event{},
+		"Event": &Event{}, "GetToggleLocks": &GetToggleLocks{}, "ToggleLocks": &ToggleLocks{},
+		"SetToggleLock": &SetToggleLock{}, "ToggleLockApplied": &ToggleLockApplied{},
 	}
 	target, ok := targets[vector.Type]
 	if !ok {

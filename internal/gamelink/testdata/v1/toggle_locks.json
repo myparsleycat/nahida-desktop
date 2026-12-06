@@ -1,0 +1,10 @@
+{
+  "type": "ToggleLocks",
+  "requestId": 17,
+  "message": {
+    "directories": [
+      "Mods\\Character\\Costume",
+      "Mods\\의상"
+    ]
+  }
+}

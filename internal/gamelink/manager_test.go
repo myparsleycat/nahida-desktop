@@ -152,11 +152,24 @@ func TestManagerFollowsGameProcesses(t *testing.T) {
 		}
 	}
 
+	old := manager.States()[0].Session
 	processes.set(nil)
 	manager.Wake()
 	waitFor(t, func() bool { return len(manager.States()) == 0 })
 	if _, err := manager.Request(t.Context(), 20, SetVars{}); !errors.Is(err, ErrNotConnected) {
 		t.Fatalf("Request after the game exited: %v", err)
+	}
+	processes.set(map[uint32]string{20: "GIMI"})
+	manager.Wake()
+	waitFor(t, func() bool {
+		states := manager.States()
+		return len(states) == 1 && states[0].Status == StatusConnected
+	})
+	if _, err := manager.RequestSession(t.Context(), old, SetVars{}); !errors.Is(err, ErrNotConnected) {
+		t.Fatalf("request for the previous connection reached the replacement: %v", err)
+	}
+	if _, err := manager.RequestSession(t.Context(), manager.States()[0].Session, SetVars{}); err != nil {
+		t.Fatalf("request for the new connection: %v", err)
 	}
 }
 

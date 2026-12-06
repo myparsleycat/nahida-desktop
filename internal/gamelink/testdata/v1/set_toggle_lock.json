@@ -1,0 +1,8 @@
+{
+  "type": "SetToggleLock",
+  "requestId": 17,
+  "message": {
+    "directory": "Mods\\Character\\Costume",
+    "locked": true
+  }
+}

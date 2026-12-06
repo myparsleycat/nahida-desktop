@@ -282,7 +282,7 @@ func (t *Service) ApplyModState(ctx context.Context, modPath string, values INIV
 
 // loadedBy reports whether 3DMigoto loads path from the importer folder: no folder on the way is disabled.
 func loadedBy(importer, path string) bool {
-	relative, ok := gameRelativePath(importer, path)
+	relative, ok := gamelink.ImporterRelativePath(importer, path)
 	if !ok {
 		return false
 	}
@@ -367,7 +367,7 @@ func (t *Service) importerFor(ctx context.Context, path string) importerInfo {
 			if state.Status != gamelink.StatusConnected {
 				continue
 			}
-			if _, ok := gameRelativePath(state.Info.ImporterFolder, path); ok {
+			if _, ok := gamelink.ImporterRelativePath(state.Info.ImporterFolder, path); ok {
 				return importerInfo{folder: state.Info.ImporterFolder, running: true}
 			}
 		}
@@ -376,7 +376,7 @@ func (t *Service) importerFor(ctx context.Context, path string) importerInfo {
 		importers, err := t.xxmi.GetEnabledImporters(ctx)
 		if err == nil {
 			for _, importer := range importers {
-				if _, ok := gameRelativePath(importer.ImporterFolder, path); ok {
+				if _, ok := gamelink.ImporterRelativePath(importer.ImporterFolder, path); ok {
 					return importerInfo{folder: importer.ImporterFolder, running: importer.Running}
 				}
 			}
@@ -413,7 +413,7 @@ func userKeys(importer, iniPath, content string) map[string][]string {
 	if importer == "" {
 		return nil
 	}
-	relative, ok := gameRelativePath(importer, iniPath)
+	relative, ok := gamelink.ImporterRelativePath(importer, iniPath)
 	if !ok {
 		return nil
 	}

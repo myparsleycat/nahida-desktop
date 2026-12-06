@@ -370,6 +370,7 @@ func (s *Shell) modMenuItems(info mod.ModInfo) []kit.MenuItem {
 	}
 	items = append(items, kit.MenuItem{Label: T("page.mod.context-menu.group-mod"), Heading: true})
 	if !nte {
+		items = append(items, s.modToggleLockMenuItem(info))
 		items = append(items, kit.MenuItem{
 			Label: T("page.mod.context-menu.open-cmd"), Icon: lucide.SquareTerminal,
 			OnClick: func() {

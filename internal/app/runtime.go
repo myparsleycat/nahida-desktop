@@ -208,7 +208,7 @@ func newRuntime(host uiHost) *runtime {
 		FS: fs, Settings: settings, Archive: archive, HTTP: httpClient, EventEmit: eventEmit,
 		XXMI: xxmiService, Log: log, Dialog: dialog, Transfer: transferService,
 		GameBanana: gameBananaService, Native: native, Download: download, Elevated: elevatedFiles,
-		GameProcesses: xxmiService.GameProcesses, GitHub: githubClient,
+		GameProcesses: xxmiService.GameProcesses, GameLink: gameLink, GitHub: githubClient,
 	})
 	download.UseClient(httpClient)
 	modRuntime := modruntime.New(modruntime.Options{

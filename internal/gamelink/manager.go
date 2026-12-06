@@ -50,10 +50,16 @@ const (
 	StatusIncompatible Status = "incompatible"
 )
 
+type SessionID struct {
+	PID        uint32
+	Generation uint64
+}
+
 type State struct {
 	Importer string
 	PID      uint32
 	Status   Status
+	Session  SessionID
 	// Info is the DLL's handshake reply while Status is connected.
 	Info HelloReply
 }
@@ -76,6 +82,7 @@ type Manager struct {
 	links       map[uint32]*link
 	subscribers map[int]Subscriber
 	nextSub     int
+	nextSession uint64
 	cancel      context.CancelFunc
 	done        chan struct{}
 	dials       sync.WaitGroup
@@ -87,6 +94,7 @@ type link struct {
 	status   Status
 	conn     *Conn
 	dialing  bool
+	session  SessionID
 }
 
 func NewManager(opts Options) *Manager {
@@ -172,6 +180,7 @@ func (m *Manager) States() []State {
 		state := State{Importer: l.importer, PID: l.pid, Status: l.status}
 		if l.conn != nil {
 			state.Info = l.conn.Info()
+			state.Session = l.session
 		}
 		states = append(states, state)
 	}
@@ -187,6 +196,27 @@ func (m *Manager) Request(ctx context.Context, pid uint32, msg Message) (Message
 		return nil, ErrNotConnected
 	}
 	return conn.Request(ctx, msg)
+}
+
+func (m *Manager) RequestSession(ctx context.Context, id SessionID, msg Message) (Message, error) {
+	conn := m.sessionConnection(id)
+	if conn == nil {
+		return nil, ErrNotConnected
+	}
+	reply, err := conn.Request(ctx, msg)
+	if err == nil && m.sessionConnection(id) != conn {
+		return nil, ErrNotConnected
+	}
+	return reply, err
+}
+
+func (m *Manager) sessionConnection(id SessionID) *Conn {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if l := m.links[id.PID]; l != nil && l.session == id {
+		return l.conn
+	}
+	return nil
 }
 
 func (m *Manager) connected(pid uint32) *Conn {
@@ -290,6 +320,8 @@ func (m *Manager) dial(ctx context.Context, l *link) {
 	switch {
 	case !current:
 	case err == nil:
+		m.nextSession++
+		l.session = SessionID{PID: l.pid, Generation: m.nextSession}
 		l.conn, l.status = conn, StatusConnected
 	case errors.Is(err, ErrIncompatible) || errors.Is(err, ErrForeignServer):
 		l.status = StatusIncompatible

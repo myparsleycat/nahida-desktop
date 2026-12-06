@@ -77,6 +77,7 @@ type Options struct {
 	// GameProcesses finds the running game of each importer, adding extra image names per importer;
 	// nil reports no running game.
 	GameProcesses func(ctx context.Context, extra map[string][]string) (map[uint32]string, error)
+	GameLink      toggleLockGameLink
 	Log           *infra.Log
 	Dialog        *platform.Dialog
 	EventEmit     func(string, ...any)
@@ -100,6 +101,7 @@ type Mod struct {
 	download       *infra.Download
 	xxmi           ImporterSource
 	gameProcesses  func(context.Context, map[string][]string) (map[uint32]string, error)
+	gameLink       toggleLockGameLink
 	log            *infra.Log
 	pathDiagnostic infra.DiagnosticThrottle
 	// importerSyncDiagnostic keeps a failing importer folder lookup from logging on every game listing.
@@ -155,6 +157,7 @@ func NewWithOptions(opts Options) *Mod {
 		transfer: opts.Transfer, gamebanana: opts.GameBanana, native: opts.Native, elevated: opts.Elevated,
 		shaders: newShaderFixes(), extractPrompts: map[string]chan string{},
 		gameProcesses:        opts.GameProcesses,
+		gameLink:             opts.GameLink,
 		downloader:           infra.NewParallelDownloader(),
 		github:               opts.GitHub,
 		nteBootstrapArchives: defaultNteBootstrapArchives(),

@@ -1061,6 +1061,17 @@
           }
         }
       },
+      "toggle-lock": {
+        "menu": "切换锁定",
+        "active": "切换锁定已开启",
+        "description": "在当前游戏会话中阻止此模组的游戏内切换输入。",
+        "connection-required": "请连接到支持切换锁定的游戏。",
+        "loading": "正在读取游戏的切换锁定状态。",
+        "retry": "重新读取{{label}}状态",
+        "unlock-folder": "解除应用于此文件夹及其子文件夹的这项切换锁定。",
+        "mod-disabled": "请先启用此模组，再设置切换锁定。",
+        "save-failed": "无法在游戏中应用切换锁定。"
+      },
       "toggle-presets": {
         "menu": "切换状态预设",
         "manage": "管理预设…",

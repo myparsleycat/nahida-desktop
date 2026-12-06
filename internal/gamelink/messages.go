@@ -5,16 +5,20 @@ import "fmt"
 type MessageType uint16
 
 const (
-	TypeHello       MessageType = 0x0001
-	TypeHelloReply  MessageType = 0x0002
-	TypePing        MessageType = 0x0003
-	TypePong        MessageType = 0x0004
-	TypeError       MessageType = 0x00FF
-	TypeGetVars     MessageType = 0x0010
-	TypeVarsReply   MessageType = 0x0011
-	TypeSetVars     MessageType = 0x0012
-	TypeVarsApplied MessageType = 0x0013
-	TypeEvent       MessageType = 0x0020
+	TypeHello             MessageType = 0x0001
+	TypeHelloReply        MessageType = 0x0002
+	TypePing              MessageType = 0x0003
+	TypePong              MessageType = 0x0004
+	TypeError             MessageType = 0x00FF
+	TypeGetVars           MessageType = 0x0010
+	TypeVarsReply         MessageType = 0x0011
+	TypeSetVars           MessageType = 0x0012
+	TypeVarsApplied       MessageType = 0x0013
+	TypeEvent             MessageType = 0x0020
+	TypeGetToggleLocks    MessageType = 0x0030
+	TypeToggleLocks       MessageType = 0x0031
+	TypeSetToggleLock     MessageType = 0x0032
+	TypeToggleLockApplied MessageType = 0x0033
 )
 
 type RenderAPI uint8
@@ -28,7 +32,8 @@ const (
 type Capability uint64
 
 const (
-	CapabilityVars Capability = 1 << 0
+	CapabilityVars       Capability = 1 << 0
+	CapabilityToggleLock Capability = 1 << 3
 )
 
 const (
@@ -97,21 +102,36 @@ type VarsApplied struct {
 	Values []Var
 }
 
+type GetToggleLocks struct{}
+
+type ToggleLocks struct{ Directories []string }
+
+type SetToggleLock struct {
+	Directory string
+	Locked    bool
+}
+
+type ToggleLockApplied SetToggleLock
+
 type Event struct {
 	Kind  EventKind
 	Frame uint64
 }
 
-func (Hello) Type() MessageType       { return TypeHello }
-func (HelloReply) Type() MessageType  { return TypeHelloReply }
-func (Ping) Type() MessageType        { return TypePing }
-func (Pong) Type() MessageType        { return TypePong }
-func (ErrorReply) Type() MessageType  { return TypeError }
-func (GetVars) Type() MessageType     { return TypeGetVars }
-func (VarsReply) Type() MessageType   { return TypeVarsReply }
-func (SetVars) Type() MessageType     { return TypeSetVars }
-func (VarsApplied) Type() MessageType { return TypeVarsApplied }
-func (Event) Type() MessageType       { return TypeEvent }
+func (Hello) Type() MessageType             { return TypeHello }
+func (HelloReply) Type() MessageType        { return TypeHelloReply }
+func (Ping) Type() MessageType              { return TypePing }
+func (Pong) Type() MessageType              { return TypePong }
+func (ErrorReply) Type() MessageType        { return TypeError }
+func (GetVars) Type() MessageType           { return TypeGetVars }
+func (VarsReply) Type() MessageType         { return TypeVarsReply }
+func (SetVars) Type() MessageType           { return TypeSetVars }
+func (VarsApplied) Type() MessageType       { return TypeVarsApplied }
+func (GetToggleLocks) Type() MessageType    { return TypeGetToggleLocks }
+func (ToggleLocks) Type() MessageType       { return TypeToggleLocks }
+func (SetToggleLock) Type() MessageType     { return TypeSetToggleLock }
+func (ToggleLockApplied) Type() MessageType { return TypeToggleLockApplied }
+func (Event) Type() MessageType             { return TypeEvent }
 
 func (m Hello) encode(e *encoder) {
 	e.str(m.Client)
@@ -168,6 +188,22 @@ func encodeVars(e *encoder, values []Var) {
 	}
 }
 
+func (GetToggleLocks) encode(*encoder) {}
+
+func (m ToggleLocks) encode(e *encoder) {
+	e.count16(len(m.Directories))
+	for _, directory := range m.Directories {
+		e.str(directory)
+	}
+}
+
+func (m SetToggleLock) encode(e *encoder) {
+	e.str(m.Directory)
+	e.bool(m.Locked)
+}
+
+func (m ToggleLockApplied) encode(e *encoder) { SetToggleLock(m).encode(e) }
+
 func (m Event) encode(e *encoder) {
 	e.u16(uint16(m.Kind))
 	e.u64(m.Frame)
@@ -219,6 +255,18 @@ func Decode(frame Frame) (Message, error) {
 	case TypeVarsApplied:
 		frameNo := d.u64()
 		m = VarsApplied{Frame: frameNo, Values: decodeVars(&d)}
+	case TypeGetToggleLocks:
+		m = GetToggleLocks{}
+	case TypeToggleLocks:
+		directories := make([]string, d.count16(2))
+		for i := range directories {
+			directories[i] = d.str()
+		}
+		m = ToggleLocks{Directories: directories}
+	case TypeSetToggleLock:
+		m = SetToggleLock{Directory: d.str(), Locked: d.bool()}
+	case TypeToggleLockApplied:
+		m = ToggleLockApplied{Directory: d.str(), Locked: d.bool()}
 	case TypeEvent:
 		m = Event{Kind: EventKind(d.u16()), Frame: d.u64()}
 	default:

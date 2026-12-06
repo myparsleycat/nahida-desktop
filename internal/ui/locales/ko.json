@@ -1061,6 +1061,17 @@
           }
         }
       },
+      "toggle-lock": {
+        "menu": "토글 락",
+        "active": "토글 락 켜짐",
+        "description": "현재 게임 세션에서 이 모드의 인게임 토글 입력을 차단합니다.",
+        "connection-required": "토글 락을 지원하는 게임에 연결해야 합니다.",
+        "loading": "게임의 토글 락 상태를 확인하고 있습니다.",
+        "retry": "{{label}} 상태 다시 조회",
+        "unlock-folder": "이 폴더와 하위 폴더에 적용된 이 토글 락을 해제합니다.",
+        "mod-disabled": "토글 락을 설정하려면 모드를 활성화하세요.",
+        "save-failed": "게임에 토글 락 설정을 적용하지 못했습니다."
+      },
       "toggle-presets": {
         "menu": "토글 프리셋",
         "manage": "프리셋 관리…",
