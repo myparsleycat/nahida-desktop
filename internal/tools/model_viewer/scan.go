@@ -86,6 +86,7 @@ var (
 	}{})
 	_ = modelViewerDirectTextureAssignment(struct {
 		role, resource, file string
+		textureSlot          int
 		authored             bool
 		conditions           ModelViewerDNF
 		borrowed             bool
@@ -121,6 +122,7 @@ func modelViewerDirectDrawRecordIdentity(record modelViewerDirectDrawRecord) str
 			key.str(texture.role)
 			key.str(texture.resource)
 			key.str(texture.file)
+			key.num(texture.textureSlot)
 			key.flag(texture.authored)
 			key.dnf(texture.conditions)
 			key.flag(texture.borrowed)
@@ -626,7 +628,8 @@ func buildModelViewerDirectScannedMeshesPrepared(
 	stageStartedAt = time.Now()
 	ahaSections := ahaHeadSections(sections)
 	efmi := isModelViewerEFMI(sections)
-	colors := detectModelViewerMaterialProfile(sections).traits().vertexColors
+	profile := detectModelViewerMaterialProfile(sections)
+	colors := profile.traits().vertexColors
 	layoutName := detectModelViewerLayout(sections, resources)
 	resourceMap := make(map[string]modelViewerResource)
 	for _, resource := range resources {
@@ -644,6 +647,10 @@ func buildModelViewerDirectScannedMeshesPrepared(
 	var componentAssignments, hashAssignments map[string]map[string][]modelViewerSymbolicAssignment
 	var positionBlends map[string]string
 	var bufferConditions modelViewerBufferConditions
+	var zzmiTexcoords map[string]zzmiTexcoordMaterial
+	if profile == modelViewerZZMIProfile {
+		zzmiTexcoords = make(map[string]zzmiTexcoordMaterial)
+	}
 	streamReplays := collectModelViewerStreamOutputs(modDir, sections, resourceMap, cache)
 	var streamPositions map[string][]modelViewerSymbolicAssignment
 	mergedSkinStarts := collectModelViewerMergedSkinStarts(cache.source, modDir, filepath.Dir(iniPath), sections)
@@ -663,6 +670,7 @@ func buildModelViewerDirectScannedMeshesPrepared(
 			variables,
 			resourceMap,
 			&bufferConditions,
+			zzmiTexcoords,
 		)
 		if err != nil {
 			return nil, nil, err
@@ -745,6 +753,11 @@ func buildModelViewerDirectScannedMeshesPrepared(
 				timing.SkippedMissingTexcoord = true
 			}
 			continue
+		}
+		if len(zzmiTexcoords) != 0 && record.state.vb1 == "" {
+			component := modelViewerNormalizeKey(modelViewerComponentFromIB(source.ib.Name))
+			material := zzmiTexcoords[component]
+			record = material.bind(draw, &bufferConditions)
 		}
 		ib, position := source.ib, source.position
 		// A draw on the merged buffer starts at the carrier's rows, which sit at
@@ -1544,6 +1557,7 @@ func collectModelViewerComponentBufferAssignments(
 	variables modelViewerConditionVariables,
 	resources map[string]modelViewerResource,
 	bufferConditions *modelViewerBufferConditions,
+	zzmiTexcoords map[string]zzmiTexcoordMaterial,
 ) (components, hashes map[string]map[string][]modelViewerSymbolicAssignment, positionBlends map[string]string, err error) {
 	components = make(map[string]map[string][]modelViewerSymbolicAssignment)
 	hashes = make(map[string]map[string][]modelViewerSymbolicAssignment)
@@ -1574,11 +1588,14 @@ func collectModelViewerComponentBufferAssignments(
 				continue
 			}
 			key := modelViewerNormalizeKey(component)
-			if suffix == "Texcoord" && lod == nil && modelViewerSectionValue(section, "vb1") != "" {
+			directTexcoord := suffix == "Texcoord" && lod == nil && modelViewerSectionValue(section, "vb1") != ""
+			if directTexcoord {
 				directTexcoords[key] = true
 			}
 			hasRun := modelViewerSectionValue(section, "run") != ""
-			if lod == nil && !hasRun &&
+			collectMaterial := zzmiTexcoords != nil && suffix == "Texcoord" && lod == nil
+			scanDirectTexcoord := collectMaterial && directTexcoord
+			if lod == nil && !hasRun && !scanDirectTexcoord &&
 				(modelViewerSectionValue(section, "vb0") == "" || modelViewerSectionValue(section, "vb2") == "") {
 				continue
 			}
@@ -1588,6 +1605,13 @@ func collectModelViewerComponentBufferAssignments(
 			}
 			if len(state.bufferAssignments("ib")) > 0 {
 				continue
+			}
+			if collectMaterial && !state.explicitDraw {
+				if _, exists := zzmiTexcoords[key]; !exists {
+					if material, ok := collectZZMITexcoordMaterial(state); ok {
+						zzmiTexcoords[key] = material
+					}
+				}
 			}
 			if lod == nil && !hasRun {
 				blends := state.bufferAssignments("vb2")

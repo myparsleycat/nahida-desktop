@@ -18,6 +18,63 @@ const (
 	zzmiDiffuse        = zzmiResourcePrefix + "diffuse"
 )
 
+type zzmiTexcoordMaterial struct {
+	buffers  map[string]ModelViewerDNF
+	textures []modelViewerDirectTextureAssignment
+}
+
+func collectZZMITexcoordMaterial(state *modelViewerSymbolicSectionState) (zzmiTexcoordMaterial, bool) {
+	bindings := state.bufferAssignments("vb1")
+	if len(bindings) == 0 {
+		return zzmiTexcoordMaterial{}, false
+	}
+	material := zzmiTexcoordMaterial{}
+	for _, texture := range modelViewerSymbolicTextureHistory(state, modelViewerDNFTrue()) {
+		if texture.textureSlot >= 0 && zzmiOriginalRoles[texture.role] != "" {
+			material.textures = append(material.textures, texture)
+		}
+	}
+	if len(material.textures) != 0 {
+		material.buffers = make(map[string]ModelViewerDNF, len(bindings))
+		for _, binding := range bindings {
+			key := modelViewerNormalizeKey(binding.resource)
+			material.buffers[key] = modelViewerDNFOr(material.buffers[key], binding.conditions)
+		}
+	}
+	return material, true
+}
+
+func (material zzmiTexcoordMaterial) bind(
+	draw modelViewerResolvedDraw,
+	conditions *modelViewerBufferConditions,
+) modelViewerDirectDrawRecord {
+	record := draw.record
+	bufferScope := material.buffers[modelViewerNormalizeKey(draw.state.vb1)]
+	if len(bufferScope) == 0 {
+		return record
+	}
+	scope := conditions.and(draw.conditions, bufferScope)
+	var inherited []modelViewerDirectTextureAssignment
+	for _, texture := range material.textures {
+		var overridden ModelViewerDNF
+		for _, bindings := range [][]modelViewerDirectTextureAssignment{record.textureHistory, record.slotTextures} {
+			for _, binding := range bindings {
+				if binding.role == texture.role || binding.textureSlot == texture.textureSlot {
+					overridden = modelViewerDNFOr(overridden, binding.conditions)
+				}
+			}
+		}
+		texture.conditions = conditions.and(scope, conditions.and(texture.conditions, conditions.unbound(overridden)))
+		if len(texture.conditions) != 0 {
+			inherited = append(inherited, texture)
+		}
+	}
+	if len(inherited) > 0 {
+		record.textureHistory = append(inherited, record.textureHistory...)
+	}
+	return record
+}
+
 // ModelViewerZZMISkinTextures identifies draws that call the legacy skin texture
 // hook. Scope identifies their INI unit within the transport.
 type ModelViewerZZMISkinTextures struct {

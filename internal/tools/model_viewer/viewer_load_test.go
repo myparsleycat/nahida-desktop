@@ -673,6 +673,85 @@ filename = material.png
 	}
 }
 
+func TestLoadModViewerUsesZZMITexcoordTextures(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	writeViewerGeometry(t, dir)
+	for _, name := range []string{"atlas.png", "alternate.png", "draw.png", "normal.png", "light.png", "material.png"} {
+		writeTextureFile(t, dir, name, encodeTinyPNG())
+	}
+	writeTextureFile(t, dir, "mod.ini", []byte(`[Constants]
+global $variant = 0
+[KeyVariant]
+type = cycle
+$variant = 0, 1, 2
+[TextureOverrideBodyTexcoord]
+run = CommandListBodyTexcoord
+ps-t4 = ResourceAtlasNormalMap
+ps-t5 = ResourceAtlasLightMap
+ps-t6 = ResourceAtlasMaterialMap
+[CommandListBodyTexcoord]
+vb1 = ResourceTc
+if $variant == 0
+    ps-t3 = ResourceAtlasDiffuse
+else
+    ps-t3 = ResourceAlternateDiffuse
+endif
+[TextureOverrideBodyA]
+run = CommandListSkinTexture
+ib = ResourceBodyIB
+vb0 = ResourcePos
+if $variant == 2
+    ps-t3 = ResourceDrawDiffuse
+endif
+drawindexed = auto
+[TextureOverrideHeadA]
+run = CommandListSkinTexture
+ib = ResourceHeadIB
+vb0 = ResourcePos
+vb1 = ResourceTc
+drawindexed = auto
+`+viewerBodyResources+`
+[ResourceHeadIB]
+filename = bodyb.ib
+format = DXGI_FORMAT_R32_UINT
+[ResourceAtlasDiffuse]
+filename = atlas.png
+[ResourceAlternateDiffuse]
+filename = alternate.png
+[ResourceDrawDiffuse]
+filename = draw.png
+[ResourceAtlasNormalMap]
+filename = normal.png
+[ResourceAtlasLightMap]
+filename = light.png
+[ResourceAtlasMaterialMap]
+filename = material.png
+`))
+	result := loadViewerDir(t, dir).result
+	for variant, diffuse := range []string{"atlas.png", "alternate.png", "draw.png"} {
+		_, states := EvaluateViewerState(result, map[string]any{"variant": float64(variant)}, "")
+		var visible []ViewerMeshState
+		for _, state := range states {
+			if state.Visible {
+				visible = append(visible, state)
+			}
+		}
+		if len(visible) != 2 {
+			t.Fatalf("variant %d: got %d visible draws, want 2", variant, len(visible))
+		}
+		body, head := visible[0], visible[1]
+		if body.TexKey != "diffuse::"+diffuse || body.NormalMapKey != "normal_map::normal.png" ||
+			body.LightMapKey != "light_map::light.png" || body.MaterialMapKey != "material_map::material.png" {
+			t.Errorf("variant %d: body = %+v, want %s and the texcoord maps", variant, body, diffuse)
+		}
+		if head.TexKey != "" || head.NormalMapKey != "" || head.LightMapKey != "" || head.MaterialMapKey != "" {
+			t.Errorf("variant %d: unrelated head draw inherited the texcoord maps: %+v", variant, head)
+		}
+	}
+}
+
 func TestLoadModViewerSharesZZMIHashTexturesOnStockAtlas(t *testing.T) {
 	dir := t.TempDir()
 	writeViewerGeometry(t, dir)

@@ -1168,10 +1168,11 @@ func modelViewerSymbolicTextureHistory(
 			output = append(
 				output,
 				modelViewerDirectTextureAssignment{
-					role:       role,
-					resource:   assignment.resource,
-					authored:   assignment.authored,
-					conditions: conditions,
+					role:        role,
+					resource:    assignment.resource,
+					textureSlot: assignment.textureSlot,
+					authored:    assignment.authored,
+					conditions:  conditions,
 				},
 			)
 		}

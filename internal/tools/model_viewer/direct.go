@@ -56,11 +56,12 @@ type modelViewerDirectMesh struct {
 }
 
 type modelViewerDirectTextureAssignment struct {
-	role       string
-	resource   string
-	file       string
-	authored   bool
-	conditions ModelViewerDNF
+	role        string
+	resource    string
+	file        string
+	textureSlot int
+	authored    bool
+	conditions  ModelViewerDNF
 	// borrowed marks a texture of a sibling part that releaseBorrowedSiblingTextures takes off again.
 	borrowed bool
 }
