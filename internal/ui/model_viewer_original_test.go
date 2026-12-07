@@ -68,6 +68,49 @@ func TestOriginalHairFollowsIndexBufferOverride(t *testing.T) {
 	}
 }
 
+func TestOriginalTextureFillUsesPresentedZZMIOverride(t *testing.T) {
+	t.Parallel()
+
+	original := &viewerOriginal{
+		fills: map[int]viewerTextureFill{0: {fillDiffuse: "stock"}},
+		sharedOverrides: map[int][]modelviewer.ModelViewerZZMITextureOverride{0: {{
+			Role: modelviewer.OriginalTextureDiffuse,
+			Variants: []modelviewer.ModelViewerTextureVariant{{
+				Conditions: modelviewer.ModelViewerDNF{{{Var: "swap", Value: "1"}}},
+				TexKey:     "shared",
+			}},
+		}}},
+	}
+	textures := map[string]viewerTextureGPU{"explicit": {}, "shared": {}}
+	scene := &viewerScene{original: original, gpu: &viewerGPUSet{textures: textures}}
+	original.scene = scene
+	viewer := &ModelViewer{scene: scene, toggleStates: []modelviewer.ViewerMeshState{{Visible: true}}}
+	for _, test := range []struct {
+		name, want, bound string
+		swap              int
+	}{
+		{name: "active hash", swap: 1, want: "shared"},
+		{name: "inactive hash", swap: 0, want: "stock"},
+		{name: "explicit slot", swap: 1, want: "explicit", bound: "explicit"},
+	} {
+		viewer.updateOriginalVisibility(original, map[string]any{"swap": test.swap}, nil, "")
+		state := original.fillState(0, modelviewer.ViewerMeshState{TexKey: test.bound}, textures)
+		if state.TexKey != test.want {
+			t.Errorf("%s: texture = %q, want %q", test.name, state.TexKey, test.want)
+		}
+	}
+	if count := viewer.gameTextureCount(); count != 0 {
+		t.Errorf("shared diffuse loaded without stock pixels: missing texture count = %d, want 0", count)
+	}
+	delete(textures, "shared")
+	if state := original.fillState(0, modelviewer.ViewerMeshState{}, textures); state.TexKey != "stock" {
+		t.Errorf("unavailable override: texture = %q, want stock", state.TexKey)
+	}
+	if count := viewer.gameTextureCount(); count != 1 {
+		t.Errorf("neither diffuse loaded: missing texture count = %d, want 1", count)
+	}
+}
+
 func TestGameTextureCountSkipsOverlayShadows(t *testing.T) {
 	untextured := modelviewer.ViewerMeshState{Visible: true}
 	textured := modelviewer.ViewerMeshState{Visible: true, TexKey: "body"}

@@ -673,6 +673,210 @@ filename = material.png
 	}
 }
 
+func TestLoadModViewerSharesZZMIHashTexturesOnStockAtlas(t *testing.T) {
+	dir := t.TempDir()
+	writeViewerGeometry(t, dir)
+	writeTextureFile(t, dir, "body.ib", modelViewerUint32Bytes(slices.Repeat([]uint32{0, 1, 2}, 7)))
+	for _, file := range []string{"atlas.png", "alternate.png", "explicit.png", "light.png"} {
+		writeTextureFile(t, dir, file, encodeTinyPNG())
+	}
+	writeTextureFile(t, dir, "mod.ini", []byte(`[Constants]
+global persist $swap = 0
+global persist $finish = 0
+[KeySwap]
+key = z
+type = cycle
+$swap = 0,1,2
+[KeyFinish]
+key = x
+type = cycle
+$finish = 0,1
+[TextureOverrideGemA]
+hash = abcdef01
+run = CommandListReplace
+drawindexed = 3, 0, 0
+[TextureOverrideBootsA]
+hash = abcdef02
+run = CommandListReplace
+drawindexed = 3, 3, 0
+[TextureOverrideHairA]
+hash = abcdef03
+run = CommandListReplace
+drawindexed = 3, 6, 0
+[TextureOverrideCoatA]
+hash = abcdef04
+run = CommandListReplace
+drawindexed = 3, 9, 0
+[TextureOverrideSleevesA]
+hash = abcdef05
+ps-t0 = ResourceExplicit
+run = CommandListReplace
+drawindexed = 3, 12, 0
+[TextureOverrideGlovesA]
+hash = abcdef06
+if $swap == 1
+    run = CommandListSkinTexture
+endif
+ib = ResourceBodyIB
+vb0 = ResourcePos
+vb1 = ResourceTc
+drawindexed = 3, 15, 0
+[TextureOverrideOtherA]
+hash = abcdef0a
+run = CommandListReplace
+drawindexed = 3, 18, 0
+[CommandListReplace]
+run = CommandListSkinTexture
+ib = ResourceBodyIB
+vb0 = ResourcePos
+vb1 = ResourceTc
+[TextureOverrideGemADiffuse]
+hash = abcdef07
+if $swap == 0
+    this = ResourceAtlas
+else if $swap == 1
+    this = ResourceAlternate
+endif
+[TextureOverrideGemALightMap]
+hash = abcdef08
+if $finish == 0
+    this = ResourceLight
+else if $finish == 1
+    this = ResourceLight
+endif
+[TextureOverrideOtherALightMap]
+hash = abcdef08
+this = ResourceLight
+[TextureOverrideGemANormalMap]
+hash = abcdef0b
+this = ResourceMissing
+[ResourceAtlas]
+filename = atlas.png
+[ResourceAlternate]
+filename = alternate.png
+[ResourceLight]
+filename = light.png
+[ResourceExplicit]
+filename = explicit.png
+[ResourceMissing]
+filename = missing.png
+`+viewerBodyResources))
+	fixture := loadViewerDir(t, dir)
+	result := fixture.result
+	original := &CharacterOriginal{Game: "ZZMI", Parts: []CharacterOriginalPart{
+		{Textures: map[string]CharacterOriginalTexture{
+			"_MainTex":      {Color: characterFileEntry{File: "textures/stock.webp"}},
+			"_OtherDataTex": {Color: characterFileEntry{File: "textures/stock-light.webp"}},
+			"_LightTex":     {Color: characterFileEntry{File: "textures/stock-normal.webp"}},
+		}},
+		{Textures: map[string]CharacterOriginalTexture{
+			"_MainTex":      {Color: characterFileEntry{File: "textures/other.webp"}},
+			"_OtherDataTex": {Color: characterFileEntry{File: "textures/stock-light.webp"}},
+		}},
+	}}
+	sources := make([]int, len(result.Meshes))
+	indices := make(map[string]int, len(result.Meshes))
+	for index, mesh := range result.Meshes {
+		indices[mesh.Component] = index
+		if mesh.Component == "CoatA" {
+			sources[index] = 1
+		}
+	}
+	matches := MatchZZMISharedTextures(original, sources, result.Meshes)
+	finish := slices.IndexFunc(
+		result.Variables,
+		func(variable ModelViewerVariable) bool { return variable.ID == "finish" },
+	)
+	if finish < 0 || !result.Variables[finish].NoPreview {
+		t.Errorf("finish should not gate the light map it sets for every value: %v", result.Variables)
+	}
+	for _, name := range []string{"BootsA", "HairA", "CoatA", "SleevesA", "GlovesA"} {
+		index, found := indices[name]
+		if !found {
+			t.Fatalf("missing draw %s", name)
+		}
+		bindings := matches[index]
+		switch name {
+		case "CoatA", "GlovesA":
+			if len(bindings) != 0 {
+				t.Errorf("%s inherited textures without a shared atlas and skin texture call: %v", name, bindings)
+			}
+			continue
+		case "SleevesA":
+			if len(bindings) != 1 || bindings[0].Role != OriginalTextureLight {
+				t.Errorf("%s should inherit only the missing light map: %v", name, bindings)
+			}
+			continue
+		}
+		for _, test := range []struct {
+			swap int
+			want string
+		}{{0, "diffuse::atlas.png"}, {1, "diffuse::alternate.png"}, {2, ""}} {
+			resolved, _ := EvaluateViewerState(result, map[string]any{"swap": test.swap}, "")
+			got := make(map[string]string)
+			for _, binding := range bindings {
+				got[binding.Role] = binding.Resolve(resolved)
+			}
+			if got[OriginalTextureDiffuse] != test.want || got[OriginalTextureLight] != "light_map::light.png" {
+				t.Errorf("%s swap=%d inherited %v, want diffuse %q and light.png", name, test.swap, got, test.want)
+			}
+		}
+	}
+
+	gemIndex, found := indices["GemA"]
+	if !found || result.Meshes[gemIndex].ZZMISkinTextures == nil {
+		t.Fatal("missing GemA's ZZMI texture overrides")
+	}
+	gem := result.Meshes[gemIndex]
+	for _, test := range []struct {
+		shared      map[int][]ModelViewerZZMITextureOverride
+		ineffective bool
+	}{{nil, true}, {matches, false}} {
+		entries, err := fixture.service.GetModelViewerIneffectiveValues(
+			context.Background(), result.MemorySessionID, "", map[string]any{"swap": 0}, test.shared,
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ineffective := slices.ContainsFunc(entries, func(entry ModelViewerIneffectiveValue) bool {
+			return entry.VariableID == "swap" && entry.Value == "2"
+		})
+		if ineffective != test.ineffective {
+			t.Errorf("swap=2 ineffective with shared matches=%t: got %t, want %t",
+				len(test.shared) != 0, ineffective, test.ineffective)
+		}
+	}
+	competing := *gem.ZZMISkinTextures
+	competing.Overrides = slices.Clone(competing.Overrides)
+	for i := range competing.Overrides {
+		if competing.Overrides[i].Role == OriginalTextureDiffuse {
+			competing.Overrides[i].Hash = "abcdef09"
+		}
+	}
+	gem.ZZMISkinTextures = &competing
+	sources = append(sources, 0)
+	result.Meshes = append(result.Meshes, gem)
+	bindings := MatchZZMISharedTextures(original, sources, result.Meshes)[indices["BootsA"]]
+	if len(bindings) != 1 || bindings[0].Role != OriginalTextureLight {
+		t.Errorf("competing diffuse hashes should leave only the unambiguous light map: %v", bindings)
+	}
+}
+
+func TestZZMISkinTexturesRespectFinalMeshBindings(t *testing.T) {
+	normal := "bound-normal"
+	mesh := ModelViewerMeshTransport{
+		NormalMapKey: &normal,
+		LightMapVariants: []ModelViewerTextureVariant{{
+			Conditions: ModelViewerDNF{{{Var: "finish", Value: "1"}}},
+			TexKey:     "bound-light",
+		}},
+	}
+	binding := buildZZMISkinTextures(&modelViewerDirectMesh{}, &mesh, 1, nil)
+	if want := []string{OriginalTextureDiffuse, OriginalTextureMaterial}; !slices.Equal(binding.Unbound, want) {
+		t.Errorf("unbound texture slots = %v, want %v", binding.Unbound, want)
+	}
+}
+
 func TestLoadModViewerBindsTexturesAcrossPresentIBFrames(t *testing.T) {
 	dir := t.TempDir()
 	writeTextureFile(t, dir, "body.png", encodeTinyPNG())
@@ -1535,6 +1739,7 @@ filename = face_b.dds
 		result.MemorySessionID,
 		"",
 		map[string]any{"hat": "0", "face": "0", "outfit": "0"},
+		nil,
 	)
 	if err != nil {
 		t.Fatal(err)

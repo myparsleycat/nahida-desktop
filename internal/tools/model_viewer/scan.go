@@ -51,6 +51,7 @@ type modelViewerDirectDrawRecord struct {
 	copies          int
 	shaderFiltered  bool
 	foreignIB       bool
+	zzmiSkinTexture bool
 }
 
 type modelViewerDirectConditionalBranch struct {
@@ -126,6 +127,7 @@ func modelViewerDirectDrawRecordIdentity(record modelViewerDirectDrawRecord) str
 		}
 	}
 	key.flag(record.auto)
+	key.flag(record.zzmiSkinTexture)
 	return string(key)
 }
 
@@ -776,6 +778,7 @@ func buildModelViewerDirectScannedMeshesPrepared(
 			mesh := &output[existingIndex]
 			mesh.conditions = modelViewerDNFOr(mesh.conditions, draw.conditions)
 			mesh.textureAuthored = mesh.textureAuthored || record.authoredDiffuse
+			mesh.zzmiSkinTexture = mesh.zzmiSkinTexture && record.zzmiSkinTexture
 			mesh.nonDiffuseTextureFiles = unionSlashPaths(
 				mesh.nonDiffuseTextureFiles,
 				resourceFilenames(resourceMap, record.nonDiffuse),
@@ -930,6 +933,7 @@ func buildModelViewerDirectScannedMeshesPrepared(
 			geometry:               geometry,
 			conditions:             draw.conditions,
 			textureAuthored:        record.authoredDiffuse,
+			zzmiSkinTexture:        record.zzmiSkinTexture,
 			nonDiffuseTextureFiles: resourceFilenames(resourceMap, record.nonDiffuse),
 			otherStateTextures:     record.otherState,
 			indexCount:             indexCount,

@@ -34,6 +34,8 @@ type modelViewerDirectMesh struct {
 	blend                  *modelViewerBlendSource
 	conditions             ModelViewerDNF
 	originalHairOverride   ModelViewerDNF
+	zzmiSkinTexture        bool
+	zzmiHashTextures       []familyRoleSection
 	textureAssignments     []modelViewerDirectTextureAssignment
 	positionAssignments    []modelViewerDirectPositionAssignment
 	textureAuthored        bool

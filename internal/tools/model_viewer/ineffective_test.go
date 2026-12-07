@@ -56,7 +56,7 @@ func TestModelViewerIneffectiveServiceResolvesEffectsAndSuggestions(t *testing.T
 		evaluator: newModelViewerEvaluator(ctx, payload),
 		cancel:    cancel,
 	}
-	result, err := service.GetModelViewerIneffectiveValues(context.Background(), "test", "", map[string]any{})
+	result, err := service.GetModelViewerIneffectiveValues(context.Background(), "test", "", map[string]any{}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,17 +89,23 @@ func TestModelViewerIneffectiveServiceResolvesEffectsAndSuggestions(t *testing.T
 	}
 	cancelled, stop := context.WithCancel(context.Background())
 	stop()
-	_, err = service.GetModelViewerIneffectiveValues(cancelled, "test", "", nil)
+	_, err = service.GetModelViewerIneffectiveValues(cancelled, "test", "", nil, nil)
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("cancelled evaluation=%v", err)
 	}
-	if _, err := service.GetModelViewerIneffectiveValues(context.Background(), "test", "missing", nil); err == nil {
+	if _, err := service.GetModelViewerIneffectiveValues(
+		context.Background(),
+		"test",
+		"missing",
+		nil,
+		nil,
+	); err == nil {
 		t.Fatal("unknown form accepted")
 	}
 	if _, err := service.CleanupModelViewer(context.Background(), "test"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := service.GetModelViewerIneffectiveValues(context.Background(), "test", "", nil); err == nil {
+	if _, err := service.GetModelViewerIneffectiveValues(context.Background(), "test", "", nil, nil); err == nil {
 		t.Fatal("cleaned session accepted")
 	}
 }
@@ -131,7 +137,7 @@ func TestModelViewerIneffectiveValuesIgnoreMeshesOutsideForm(t *testing.T) {
 		form        string
 		ineffective bool
 	}{{"", false}, {"outfit::a.ini::A", false}, {"outfit::a.ini::B", true}} {
-		result, err := evaluator.evaluate(context.Background(), test.form, map[string]any{})
+		result, err := evaluator.evaluate(context.Background(), test.form, map[string]any{}, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -173,7 +179,7 @@ func TestModelViewerIneffectiveValuesCountTextureChoices(t *testing.T) {
 		}},
 	}
 	result, err := newModelViewerEvaluator(context.Background(), payload).
-		evaluate(context.Background(), "", map[string]any{})
+		evaluate(context.Background(), "", map[string]any{}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

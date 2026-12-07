@@ -44,7 +44,7 @@ var (
 	// Hash-override ZZMI exports bind no Resource\ZZMI slots; the ZZMI-only skin
 	// command list is then the evidence that the maps use ZZZ channel packing.
 	modelViewerZZMIMarkerRE = regexp.MustCompile(
-		`(?i)(?:Resource\\ZZMI\\(?:Diffuse|NormalMap|LightMap|MaterialMap)|^run\s*=\s*CommandListSkinTexture$)`,
+		`(?i)(?:Resource\\ZZMI\\(?:Diffuse|NormalMap|LightMap|MaterialMap)|^run\s*=\s*CommandList(?:\\ZZMIv1\\)?SkinTexture$)`,
 	)
 	modelViewerWWMIMarkerRE = regexp.MustCompile(
 		`(?i)(?:global\s+\$required_wwmi_version\b|(?:Resource|CommandList|\$)\\WWMIv1\\)`,

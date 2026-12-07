@@ -22,6 +22,25 @@ type viewerEvalMesh struct {
 	ChoiceKeys []string
 }
 
+func (mesh *viewerEvalMesh) fillZZMITextures(overrides []ModelViewerZZMITextureOverride, state map[string]any) {
+	for _, override := range overrides {
+		var key *string
+		switch override.Role {
+		case OriginalTextureDiffuse:
+			key = &mesh.TexKey
+		case OriginalTextureNormal:
+			key = &mesh.NormalMapKey
+		case OriginalTextureLight:
+			key = &mesh.LightMapKey
+		case OriginalTextureMaterial:
+			key = &mesh.MaterialMapKey
+		}
+		if key != nil && *key == "" {
+			*key = override.Resolve(state)
+		}
+	}
+}
+
 type viewerEvalClipClock struct {
 	enabled bool
 	fps     float64

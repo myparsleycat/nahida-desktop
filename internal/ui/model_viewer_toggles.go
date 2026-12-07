@@ -64,9 +64,13 @@ func (v *ModelViewer) refreshIneffective() {
 			}
 			ctx, cancel := context.WithCancel(v.ctx)
 			v.ineffective.cancel = cancel
+			var sharedTextures map[int][]modelviewer.ModelViewerZZMITextureOverride
+			if scene.original != nil {
+				sharedTextures = scene.original.sharedOverrides
+			}
 			go func() {
 				entries, err := v.tools.GetModelViewerIneffectiveValues(
-					ctx, scene.transport.MemorySessionID, form, state,
+					ctx, scene.transport.MemorySessionID, form, state, sharedTextures,
 				)
 				if err != nil && ctx.Err() == nil {
 					_ = infra.ReportError(v.log, err, "ModelViewer.ineffectiveValues", infra.Diagnostic{

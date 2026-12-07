@@ -59,6 +59,9 @@ func prepareModelViewerPayload(
 				work.shapes,
 				prepared.cache,
 			)
+			if transport.MaterialProfile == modelViewerZZMIProfile && mesh.zzmiSkinTexture {
+				item.ZZMISkinTextures = buildZZMISkinTextures(&mesh, &item, batchIndex+1, textures)
+			}
 			transport.Meshes = append(transport.Meshes, item)
 			meshPayloads = append(meshPayloads, payload)
 			if mesh.drawSource != nil {

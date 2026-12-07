@@ -462,7 +462,7 @@ func registerToolActions(registry *Registry, deps Dependencies) {
 			if err := decodeActionArguments(raw, &input); err != nil {
 				return nil, err
 			}
-			return deps.Tools.GetModelViewerIneffectiveValues(ctx, input.SessionID, input.Form, input.State)
+			return deps.Tools.GetModelViewerIneffectiveValues(ctx, input.SessionID, input.Form, input.State, nil)
 		}))
 	registry.add(simpleAction("tools.fixer_4001_state", "Get local 4001 fixer state.", "tools", RiskRead,
 		objectSchema(nil), func(context.Context, actionContext, json.RawMessage) (any, error) {

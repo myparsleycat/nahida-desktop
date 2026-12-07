@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"maps"
+	"reflect"
 	"regexp"
 	"slices"
 	"sort"
@@ -43,11 +44,12 @@ type hashImageSlot struct {
 }
 
 type familyRoleSection struct {
-	name     string
-	role     string
-	hash     string
-	priority int
-	files    []hashImageFile
+	name            string
+	role            string
+	hash            string
+	priority        int
+	files           []hashImageFile
+	replacesTexture bool
 }
 
 func attachFamilyAndStemTextures(
@@ -60,7 +62,10 @@ func attachFamilyAndStemTextures(
 	for _, resource := range resources {
 		resourceMap[modelViewerNormalizeKey(resource.Name)] = resource
 	}
-	roleSections := collapseSharedHashRoleSections(collectFamilyRoleSections(sections, resourceMap, variables))
+	roleSections := collapseSharedHashRoleSections(
+		collectFamilyRoleSections(sections, resourceMap, variables),
+		variables.domains,
+	)
 	byName := map[string]*familyRoleSection{}
 	for index := range roleSections {
 		section := &roleSections[index]
@@ -93,7 +98,15 @@ func attachFamilyAndStemTextures(
 			if source != nil && len(source.files) > 0 {
 				// familySiblingChoices offers choices only when neither the mesh's nor the family's section exists,
 				// so the section is a sibling's.
-				applyFamilyRoleFiles(mesh, source.files, role, true)
+				files := source.files
+				if mesh.zzmiSkinTexture && source.replacesTexture &&
+					strings.EqualFold(source.name, mesh.sectionName+suffix) {
+					files = normalizeZZMIHashFiles(files, variables.domains)
+					shared := *source
+					shared.files = files
+					mesh.zzmiHashTextures = append(mesh.zzmiHashTextures, shared)
+				}
+				applyFamilyRoleFiles(mesh, files, role, true)
 				lend(first)
 				continue
 			}
@@ -226,22 +239,27 @@ func collectFamilyRoleSections(
 		if err != nil {
 			continue
 		}
-		files := sectionReplacedImages(state, resources, func(resource modelViewerResource) bool {
+		keep := func(resource modelViewerResource) bool {
 			return resource.Filename != ""
-		}, role)
+		}
+		files := sectionReplacedImages(state, resources, keep, role)
 		if len(files) == 0 {
 			continue
 		}
 		meta := sectionMatchMeta(section)
 		output = append(
 			output,
-			familyRoleSection{name: section.Name, role: role, hash: meta.hash, priority: meta.priority, files: files},
+			familyRoleSection{
+				name: section.Name, role: role, hash: meta.hash, priority: meta.priority, files: files,
+				replacesTexture: meta.hash != "" && !state.explicitDraw && len(state.buffers) == 0 &&
+					len(state.thisHistory) > 0,
+			},
 		)
 	}
 	return output
 }
 
-func collapseSharedHashRoleSections(sections []familyRoleSection) []familyRoleSection {
+func collapseSharedHashRoleSections(sections []familyRoleSection, domains map[string][]any) []familyRoleSection {
 	groups := map[string][]int{}
 	order := []string{}
 	for index, section := range sections {
@@ -265,7 +283,16 @@ func collapseSharedHashRoleSections(sections []familyRoleSection) []familyRoleSe
 				winner = index
 			}
 		}
+		shared := sections[winner].replacesTexture
+		if shared {
+			files := normalizeZZMIHashFiles(sections[winner].files, domains)
+			shared = !slices.ContainsFunc(indexes, func(index int) bool {
+				return index != winner && (!sections[index].replacesTexture ||
+					!reflect.DeepEqual(normalizeZZMIHashFiles(sections[index].files, domains), files))
+			})
+		}
 		for _, index := range indexes {
+			sections[index].replacesTexture = shared
 			if index == winner {
 				continue
 			}
@@ -273,6 +300,25 @@ func collapseSharedHashRoleSections(sections []familyRoleSection) []familyRoleSe
 		}
 	}
 	return sections
+}
+
+func normalizeZZMIHashFiles(files []hashImageFile, domains map[string][]any) []hashImageFile {
+	output := make([]hashImageFile, 0, len(files))
+	for _, file := range files {
+		if last := len(output) - 1; last >= 0 && output[last].file == file.file {
+			output[last].cond = modelViewerDNFMergeExact(output[last].cond, file.cond)
+			continue
+		}
+		output = append(output, hashImageFile{file: file.file, cond: file.cond})
+	}
+	for index, file := range output {
+		conditions := normalizeModelViewerDNFWithDomains(file.cond, domains)
+		if modelViewerDNFIsTrue(conditions) {
+			conditions = modelViewerDNFTrue()
+		}
+		output[index].cond = conditions
+	}
+	return output
 }
 
 func lookupFamilyRoleSection(byName map[string]*familyRoleSection, sectionName, suffix string) *familyRoleSection {

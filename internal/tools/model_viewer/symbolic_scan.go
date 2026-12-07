@@ -69,6 +69,7 @@ type modelViewerSymbolicSectionState struct {
 	nestedSkip            ModelViewerDNF
 	streamOutputChanged   ModelViewerDNF
 	originalOverride      *ModelViewerDNF
+	zzmiSkinTexture       ModelViewerDNF
 	rabbitFXPending       bool
 	rabbitFXReleased      bool
 	rabbitFXCutoutPending bool
@@ -291,6 +292,10 @@ func (c *modelViewerSymbolicScanContext) scan(
 		if nested := modelViewerNestedSectionName(key, value); nested != "" {
 			name := modelViewerNormalizeKey(nested)
 			section, exists := c.lookup[name]
+			if !exists && !c.resourcesOnly && strings.EqualFold(key, "run") &&
+				(name == "commandlistskintexture" || name == "commandlistzzmiv1skintexture") {
+				state.zzmiSkinTexture = modelViewerDNFMergeExact(state.zzmiSkinTexture, conditions)
+			}
 			if !exists && name == modelViewerRabbitFXSetTextures && strings.EqualFold(key, "run") {
 				state.applyRabbitFXTextures(conditions)
 			}
@@ -682,6 +687,7 @@ func (c *modelViewerSymbolicScanContext) snapshotRecords(
 			draw:            recordDraw,
 			auto:            auto,
 			shaderFiltered:  shaderFiltered,
+			zzmiSkinTexture: modelViewerDNFGroupsCover(state.zzmiSkinTexture, variant.conditions),
 			foreignIB: len(state.buffers["ib"]) > 0 && modelViewerNormalizeKey(variant.state.ib) !=
 				modelViewerNormalizeKey(state.buffers["ib"][0].resource),
 		})

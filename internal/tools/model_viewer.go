@@ -89,8 +89,9 @@ func (t *Tools) GetModelViewerIneffectiveValues(
 	ctx context.Context,
 	sessionID, form string,
 	state map[string]any,
+	sharedTextures map[int][]modelviewer.ModelViewerZZMITextureOverride,
 ) ([]ModelViewerIneffectiveValue, error) {
-	return t.modelViewer.GetModelViewerIneffectiveValues(ctx, sessionID, form, state)
+	return t.modelViewer.GetModelViewerIneffectiveValues(ctx, sessionID, form, state, sharedTextures)
 }
 
 // CleanupStaleModelViewerDirs removes directories left by the Electron static

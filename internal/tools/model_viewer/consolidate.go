@@ -3,6 +3,7 @@ package modelviewer
 import (
 	"context"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 )
@@ -128,6 +129,10 @@ func dedupeModelViewerMeshes(
 		for _, earlier := range buckets[key] {
 			if modelViewerPayloadsEqual(payloads[earlier], payloads[index]) &&
 				slices.Equal(sources[transport.Meshes[earlier].ID].sourceFaces, source.sourceFaces) {
+				target := &transport.Meshes[earlier]
+				if !reflect.DeepEqual(target.ZZMISkinTextures, mesh.ZZMISkinTextures) {
+					target.ZZMISkinTextures = nil
+				}
 				removed[index] = true
 				aliases[mesh.ID] = transport.Meshes[earlier].ID
 				duplicate = true
@@ -295,6 +300,9 @@ func foldModelViewerFrames(
 	for _, index := range members {
 		mesh := transport.Meshes[index]
 		payload := payloads[index]
+		if !reflect.DeepEqual(target.ZZMISkinTextures, mesh.ZZMISkinTextures) {
+			target.ZZMISkinTextures = nil
+		}
 		conditions = modelViewerDNFOr(conditions, mesh.Conditions)
 		variants = append(variants, ModelViewerPositionVariant{Conditions: cloneModelViewerDNF(mesh.Conditions)})
 		frames = append(frames, modelViewerFrameGeometry{

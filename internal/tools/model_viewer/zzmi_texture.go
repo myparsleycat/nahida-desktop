@@ -4,6 +4,7 @@ import (
 	"maps"
 	"math"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -16,6 +17,140 @@ const (
 	zzmiResourcePrefix = `resource\zzmi\`
 	zzmiDiffuse        = zzmiResourcePrefix + "diffuse"
 )
+
+// ModelViewerZZMISkinTextures identifies draws that call the legacy skin texture
+// hook. Scope identifies their INI unit within the transport.
+type ModelViewerZZMISkinTextures struct {
+	Scope     int                              `json:"scope"`
+	Unbound   []string                         `json:"unbound,omitempty"`
+	Overrides []ModelViewerZZMITextureOverride `json:"overrides,omitempty"`
+}
+
+type ModelViewerZZMITextureOverride struct {
+	Role     string                      `json:"role"`
+	Hash     string                      `json:"hash"`
+	Variants []ModelViewerTextureVariant `json:"variants"`
+}
+
+var zzmiOriginalRoles = map[string]string{
+	"diffuse": OriginalTextureDiffuse, "normal_map": OriginalTextureNormal,
+	"light_map": OriginalTextureLight, "material_map": OriginalTextureMaterial,
+}
+
+func buildZZMISkinTextures(
+	mesh *modelViewerDirectMesh,
+	item *ModelViewerMeshTransport,
+	scope int,
+	textures map[string]modelViewerTexturePayload,
+) *ModelViewerZZMISkinTextures {
+	binding := &ModelViewerZZMISkinTextures{Scope: scope}
+	slots := textureChoiceSlots(item)
+	for index, role := range [4]string{"diffuse", "normal_map", "light_map", "material_map"} {
+		slot := slots[index]
+		key := *slot.key
+		if !meshHasRole(mesh, role) && (key == nil || *key == "") && len(*slot.variants) == 0 {
+			binding.Unbound = append(binding.Unbound, zzmiOriginalRoles[role])
+		}
+	}
+	for _, source := range mesh.zzmiHashTextures {
+		override := ModelViewerZZMITextureOverride{Role: zzmiOriginalRoles[source.role], Hash: source.hash}
+		for _, file := range source.files {
+			override.Variants = append(override.Variants, ModelViewerTextureVariant{
+				Conditions: copyModelViewerDNFExact(file.cond),
+				TexKey:     textures[modelViewerTextureVariantKey(file.file, source.role, file.file)].Key,
+			})
+		}
+		if !slices.ContainsFunc(override.Variants, func(variant ModelViewerTextureVariant) bool {
+			return variant.TexKey != ""
+		}) {
+			// Keep the hash as evidence of a competing override even when none of its images loaded.
+			override.Variants = nil
+		}
+		binding.Overrides = append(binding.Overrides, override)
+	}
+	return binding
+}
+
+// MatchZZMISharedTextures finds hash replacements for empty slots by the stock
+// texture those slots sample. A slot with competing replacements keeps its
+// original texture, since the INI does not identify the game's active hash.
+func MatchZZMISharedTextures(
+	original *CharacterOriginal,
+	sources []int,
+	meshes []ModelViewerMeshTransport,
+) map[int][]ModelViewerZZMITextureOverride {
+	if original == nil || original.Game != "ZZMI" || len(sources) != len(meshes) {
+		return nil
+	}
+	type imageFiles struct {
+		color, alpha, alphaChannel string
+	}
+	type textureSlot struct {
+		scope             int
+		form, role        string
+		diffuse, mapImage imageFiles
+	}
+	filesOf := func(part int, role string) imageFiles {
+		texture, ok := original.Texture(part, role)
+		if !ok {
+			return imageFiles{}
+		}
+		files := imageFiles{color: texture.Color.File}
+		if texture.Alpha != nil {
+			files.alpha, files.alphaChannel = texture.Alpha.File, texture.AlphaChannel
+		}
+		return files
+	}
+	slotOf := func(index int, role string) (textureSlot, bool) {
+		part := sources[index]
+		diffuse := filesOf(part, OriginalTextureDiffuse)
+		image := diffuse
+		if role != OriginalTextureDiffuse {
+			image = filesOf(part, role)
+		}
+		mesh := &meshes[index]
+		return textureSlot{
+			scope: mesh.ZZMISkinTextures.Scope, form: mesh.Form, role: role, diffuse: diffuse, mapImage: image,
+		}, diffuse.color != "" && image.color != ""
+	}
+	overrides := make(map[textureSlot]ModelViewerZZMITextureOverride)
+	for index, mesh := range meshes {
+		if mesh.ZZMISkinTextures == nil {
+			continue
+		}
+		for _, override := range mesh.ZZMISkinTextures.Overrides {
+			slot, ok := slotOf(index, override.Role)
+			if !ok {
+				continue
+			}
+			if previous, found := overrides[slot]; !found {
+				overrides[slot] = override
+			} else if !reflect.DeepEqual(previous, override) {
+				overrides[slot] = ModelViewerZZMITextureOverride{}
+			}
+		}
+	}
+	if len(overrides) == 0 {
+		return nil
+	}
+	matches := make(map[int][]ModelViewerZZMITextureOverride)
+	for index, mesh := range meshes {
+		if mesh.ZZMISkinTextures == nil || len(mesh.TextureChoices) != 0 {
+			continue
+		}
+		for _, role := range mesh.ZZMISkinTextures.Unbound {
+			slot, ok := slotOf(index, role)
+			if override := overrides[slot]; ok && len(override.Variants) > 0 {
+				matches[index] = append(matches[index], override)
+			}
+		}
+	}
+	return matches
+}
+
+func (t ModelViewerZZMITextureOverride) Resolve(state map[string]any) string {
+	return viewerEvalResolveTexture(t.Variants, nil, state)
+}
 
 type zzmiDrawMatch struct {
 	hash, firstIndex, indexCount string

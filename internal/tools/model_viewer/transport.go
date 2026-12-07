@@ -90,6 +90,11 @@ func (m *ModelViewerMeshTransport) textureVariantLists() [][]ModelViewerTextureV
 		lists = append(lists,
 			choice.TextureVariants, choice.NormalMapVariants, choice.LightMapVariants, choice.MaterialMapVariants)
 	}
+	if m.ZZMISkinTextures != nil {
+		for _, override := range m.ZZMISkinTextures.Overrides {
+			lists = append(lists, override.Variants)
+		}
+	}
 	return lists
 }
 
@@ -159,6 +164,7 @@ type ModelViewerMeshTransport struct {
 	CutoutMapKey        *string                      `json:"cutoutMapKey"`
 	CutoutMapVariants   []ModelViewerTextureVariant  `json:"cutoutMapVariants"`
 	TextureChoices      []ModelViewerTextureChoice   `json:"textureChoices,omitempty"`
+	ZZMISkinTextures    *ModelViewerZZMISkinTextures `json:"zzmiSkinTextures,omitempty"`
 	HighlightMapKey     *string                      `json:"highlightMapKey,omitempty"`
 	FaceSDFMapKey       *string                      `json:"faceSdfMapKey,omitempty"`
 	RampMapKey          *string                      `json:"rampMapKey,omitempty"`

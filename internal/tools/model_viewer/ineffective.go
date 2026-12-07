@@ -73,6 +73,7 @@ func (t *Service) GetModelViewerIneffectiveValues(
 	ctx context.Context,
 	sessionID, form string,
 	state map[string]any,
+	sharedTextures map[int][]ModelViewerZZMITextureOverride,
 ) (result []ModelViewerIneffectiveValue, err error) {
 	t.modelViewerMu.Lock()
 	session := t.modelViewerSessions[sessionID]
@@ -115,13 +116,14 @@ func (t *Service) GetModelViewerIneffectiveValues(
 	defer cancel()
 	stop := context.AfterFunc(session.evaluator.ctx, cancel)
 	defer stop()
-	return session.evaluator.evaluate(ctx, form, state)
+	return session.evaluator.evaluate(ctx, form, state, sharedTextures)
 }
 
 func (e *modelViewerEvaluator) evaluate(
 	ctx context.Context,
 	form string,
 	state map[string]any,
+	sharedTextures map[int][]ModelViewerZZMITextureOverride,
 ) ([]ModelViewerIneffectiveValue, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -129,6 +131,12 @@ func (e *modelViewerEvaluator) evaluate(
 	e.ensureBlocking()
 	evaluate := func(state map[string]any) viewerEvalState {
 		result := evaluateViewerTransportInForm(e.payload, state, form)
+		for index, overrides := range sharedTextures {
+			if index < 0 || index >= len(result.Meshes) || !result.Meshes[index].Visible {
+				continue
+			}
+			result.Meshes[index].fillZZMITextures(overrides, result.State)
+		}
 		for _, clip := range e.payload.Animations {
 			if clip.Rate != nil {
 				result.clipClocks = append(result.clipClocks, viewerEvalClipClock{

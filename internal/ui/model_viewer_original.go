@@ -44,16 +44,18 @@ type viewerTextureFill [fillSlots]string
 // game, the parts the mod lacks that the user turns on, and the original textures behind the slots the mod leaves
 // empty. It belongs to the UI thread; its GPU resources belong to the device generation it was made on.
 type viewerOriginal struct {
-	scene       *viewerScene
-	character   string
-	data        *modelviewer.CharacterOriginal
-	parts       []*viewerOriginalPart
-	fills       map[int]viewerTextureFill
-	textures    map[string]viewerTextureGPU
-	generation  uint64
-	bangs       []*viewerOriginalPart
-	bangMeshes  []int
-	bangBlocked bool
+	scene           *viewerScene
+	character       string
+	data            *modelviewer.CharacterOriginal
+	parts           []*viewerOriginalPart
+	fills           map[int]viewerTextureFill
+	sharedOverrides map[int][]modelviewer.ModelViewerZZMITextureOverride
+	sharedFills     map[int]viewerTextureFill
+	textures        map[string]viewerTextureGPU
+	generation      uint64
+	bangs           []*viewerOriginalPart
+	bangMeshes      []int
+	bangBlocked     bool
 	// faceLight and faceShadow are the keys of the face maps of a shown face part, or "".
 	faceLight, faceShadow        string
 	expressionAtlas, eyeSpecular string
@@ -207,6 +209,9 @@ func (v *ModelViewer) dropOriginal(scene *viewerScene) {
 		return
 	}
 	scene.original = nil
+	if len(o.sharedOverrides) > 0 {
+		v.refreshIneffective()
+	}
 	refreshGenshinFace(scene)
 	_ = fairy.UseDevice(func(fairy.GPU) error {
 		o.release()
@@ -359,13 +364,17 @@ func (v *ModelViewer) loadOriginal(key viewerCharacterKey, c *viewerCharacter, p
 			cancel()
 			o.ctx, o.cancel = context.WithCancel(v.ctx)
 			o.scene = scene
-			if old := scene.original; old != nil {
+			old := scene.original
+			if old != nil {
 				_ = fairy.UseDevice(func(fairy.GPU) error {
 					old.release()
 					return nil
 				})
 			}
 			scene.original = o
+			if len(o.sharedOverrides) > 0 || old != nil && len(old.sharedOverrides) > 0 {
+				v.refreshIneffective()
+			}
 			for _, part := range o.parts {
 				if shown, ok := toggled[part.index]; ok && !part.head && shown != part.shown {
 					v.toggleOriginalPart(o, part)
@@ -451,6 +460,16 @@ func buildViewerOriginal(
 	o := &viewerOriginal{
 		character: c.styleKey(), data: data, fills: map[int]viewerTextureFill{},
 		textures: map[string]viewerTextureGPU{},
+	}
+	if slices.ContainsFunc(
+		sources,
+		func(source viewerOriginalSource) bool { return source.info.ZZMISkinTextures != nil },
+	) {
+		meshInfo := make([]modelviewer.ModelViewerMeshTransport, len(sources))
+		for i, source := range sources {
+			meshInfo[i] = source.info
+		}
+		o.sharedOverrides = modelviewer.MatchZZMISharedTextures(data, match.Sources, meshInfo)
 	}
 	isBang := func(index int) bool {
 		return data.Game == "GIMI" && index >= 0 && data.Parts[index].Role == modelviewer.OriginalRoleHair &&
@@ -826,6 +845,18 @@ func (v *ModelViewer) updateOriginalVisibility(
 ) {
 	if o == nil {
 		return
+	}
+	if len(o.sharedOverrides) > 0 && o.sharedFills == nil {
+		o.sharedFills = make(map[int]viewerTextureFill, len(o.sharedOverrides))
+	}
+	for mesh, overrides := range o.sharedOverrides {
+		var fill viewerTextureFill
+		for _, override := range overrides {
+			if slot := slices.Index(fillRoles[:], override.Role); slot >= 0 {
+				fill[slot] = override.Resolve(state)
+			}
+		}
+		o.sharedFills[mesh] = fill
 	}
 	for _, part := range o.parts {
 		blocked := slices.ContainsFunc(part.hairReplacements, func(index int) bool {
@@ -1260,20 +1291,36 @@ func (o *viewerOriginal) fillState(
 	if o == nil {
 		return state
 	}
+	shared := o.sharedFills[i]
 	for slot, key := range o.fills[i] {
-		if _, shown := textures[*stateKey(&state, slot)]; key != "" && !shown {
-			*stateKey(&state, slot) = key
+		if key == "" && shared[slot] == "" {
+			continue
+		}
+		current := stateKey(&state, slot)
+		if _, shown := textures[*current]; shown {
+			continue
+		}
+		if fill := viewerFillTextureKey(key, shared[slot], textures); fill != "" {
+			*current = fill
 		}
 	}
 	return state
 }
 
-// fillsDiffuse reports whether an original texture that has loaded fills the diffuse slot scene mesh i leaves empty.
+func viewerFillTextureKey(stock, shared string, textures map[string]viewerTextureGPU) string {
+	if _, loaded := textures[shared]; shared != "" && loaded {
+		return shared
+	}
+	return stock
+}
+
+// fillsDiffuse reports whether a loaded texture fills the diffuse slot scene mesh i leaves empty.
 func (o *viewerOriginal) fillsDiffuse(i int) bool {
-	if o == nil || o.scene == nil {
+	if o == nil || o.scene == nil || o.scene.gpu == nil {
 		return false
 	}
-	_, ok := o.scene.texture(o.fills[i][fillDiffuse])
+	key := viewerFillTextureKey(o.fills[i][fillDiffuse], o.sharedFills[i][fillDiffuse], o.scene.gpu.textures)
+	_, ok := o.scene.texture(key)
 	return ok
 }
 
