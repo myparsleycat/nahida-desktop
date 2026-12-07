@@ -33,6 +33,7 @@ type modelViewerDirectMesh struct {
 	// blend is the buffer holding the bone weights of the position rows, or nil.
 	blend                  *modelViewerBlendSource
 	conditions             ModelViewerDNF
+	originalHairOverride   ModelViewerDNF
 	textureAssignments     []modelViewerDirectTextureAssignment
 	positionAssignments    []modelViewerDirectPositionAssignment
 	textureAuthored        bool
@@ -91,6 +92,7 @@ func modelViewerDirectGatingVariables(transport *ModelViewerTransport) map[strin
 	addDNF := func(dnf ModelViewerDNF) { addModelViewerConditionVariables(output, dnf) }
 	for _, mesh := range transport.Meshes {
 		addDNF(mesh.Conditions)
+		addDNF(mesh.OriginalHairOverride)
 		for _, variants := range mesh.textureVariantLists() {
 			for _, variant := range variants {
 				addDNF(variant.Conditions)
@@ -821,6 +823,7 @@ func buildModelViewerDirectMeshPayload(
 		ShapeTargets:        []ModelViewerShapeTarget{},
 		PositionVariants:    []ModelViewerPositionVariant{},
 	}
+	item.OriginalHairOverride = mesh.originalHairOverride
 	payload := modelViewerMeshPayload{
 		Positions:     mesh.geometry.Position,
 		Normals:       mesh.geometry.Normal,

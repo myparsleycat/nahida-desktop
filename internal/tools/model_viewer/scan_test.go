@@ -659,6 +659,141 @@ stride = 32
 	}
 }
 
+func TestLoadModViewerBindsDotLODBuffersPerComponent(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	writeViewerGeometryN(t, dir, 3)
+	var ini strings.Builder
+	ini.WriteString(`[Constants]
+global persist $jacket = 0
+global persist $hair = 0
+[KeyJacket]
+type = cycle
+$jacket = 0, 1
+[KeyHair]
+type = cycle
+$hair = 0, 1
+
+[TextureOverrideHairIB.LOD0]
+hash = 12345678
+if $hair == 1
+handling = skip
+endif
+[TextureOverrideHairA.LOD0]
+hash = 12345678
+if $hair == 1
+ib = ResourceHairAIB
+drawindexed = 3, 0, 0
+endif
+[TextureOverrideHairA.LOD1]
+hash = 87654321
+ib = ResourceHairAIB
+drawindexed = 3, 0, 0
+[TextureOverrideHairBlend.LOD0]
+if $hair == 1
+run = CommandListHair
+endif
+[CommandListHair]
+vb0 = ResourceHairPosition
+vb1 = ResourceHairTexcoord
+vb2 = ResourceHairBlend
+[ResourceHairPosition]
+filename = pos.buf
+stride = 40
+[ResourceHairTexcoord]
+filename = tc.buf
+stride = 20
+[ResourceHairBlend]
+filename = hair.buf
+stride = 32
+[ResourceHairAIB]
+filename = body.ib
+format = DXGI_FORMAT_R32_UINT
+
+[TextureOverrideWingPosition.LOD0]
+if $jacket == 0
+vb0 = ResourceWingPosition.On
+vb2 = ResourceWingBlend.On
+else
+vb0 = ResourceWingPosition.Off
+vb2 = ResourceWingBlend.Off
+endif
+[TextureOverrideWingTexcoord.LOD0]
+if $jacket == 0
+vb1 = ResourceWingTexcoord.On
+else
+vb1 = ResourceWingTexcoord.Off
+endif
+[TextureOverrideWingA.LOD0]
+if $jacket == 0
+ib = ResourceWingAIB.On
+else
+ib = ResourceWingAIB.Off
+endif
+drawindexed = 3, 0, 0
+`)
+	writeTextureFile(t, dir, "hair.buf", viewerTestBlendWeights(3))
+	for i, variant := range []string{"On", "Off"} {
+		position := make([]byte, 3*40)
+		texcoord := make([]byte, 3*20)
+		for vertex := range 3 {
+			binary.LittleEndian.PutUint32(position[vertex*40:], math.Float32bits(float32(10+20*i+vertex)))
+			binary.LittleEndian.PutUint32(position[vertex*40+4:], math.Float32bits(float32(vertex/2)))
+			uv := math.Float32bits(float32(i+1)/4 + float32(vertex)/16)
+			binary.LittleEndian.PutUint32(texcoord[vertex*20+4:], uv)
+			binary.LittleEndian.PutUint32(texcoord[vertex*20+8:], uv)
+		}
+		writeTextureFile(t, dir, "pos"+variant+".buf", position)
+		writeTextureFile(t, dir, "tc"+variant+".buf", texcoord)
+		writeTextureFile(t, dir, "blend"+variant+".buf", viewerTestBlendWeights(uint32(i+5)))
+		fmt.Fprintf(&ini, `[ResourceWingPosition.%[1]s]
+filename = pos%[1]s.buf
+stride = 40
+[ResourceWingTexcoord.%[1]s]
+filename = tc%[1]s.buf
+stride = 20
+[ResourceWingBlend.%[1]s]
+filename = blend%[1]s.buf
+stride = 32
+[ResourceWingAIB.%[1]s]
+filename = bodyb.ib
+format = DXGI_FORMAT_R32_UINT
+`, variant)
+	}
+	writeTextureFile(t, dir, "mod.ini", []byte(ini.String()))
+	fixture := loadViewerDir(t, dir)
+	hair := slices.IndexFunc(fixture.result.Meshes, func(mesh ModelViewerMeshTransport) bool {
+		return mesh.Component == "HairA.LOD0"
+	})
+	if hair < 0 {
+		t.Fatal("missing HairA.LOD0")
+	}
+	for i, variant := range []string{"on", "off"} {
+		state := map[string]any{"jacket": i, "hair": i}
+		_, meshes := EvaluateViewerState(fixture.result, state, "")
+		var visible []ModelViewerMeshTransport
+		for index, mesh := range meshes {
+			if mesh.Visible {
+				visible = append(visible, fixture.result.Meshes[index])
+			}
+		}
+		if len(visible) != i+1 {
+			t.Fatalf("jacket=%d, hair=%d: %d visible draws, want %d", i, i, len(visible), i+1)
+		}
+		wing := visible[len(visible)-1]
+		geometry := readViewerMesh(t, fixture.protocol, wing.GeometryURL)
+		if wing.Component != "WingA.LOD0" || wing.BlendPalette != "blend"+variant+".buf#0" ||
+			geometry.Positions[0] != float32(10+20*i) || geometry.UVs[0] != float32(i+1)/4 {
+			t.Errorf("jacket=%d: got %s with X=%v U=%v palette=%s",
+				i, wing.Component, geometry.Positions[0], geometry.UVs[0], wing.BlendPalette)
+		}
+		if meshes[hair].OriginalHairHidden != (i == 1) {
+			t.Errorf("hair=%d: the LOD0 hair must suppress the original only when its replacement is active", i)
+		}
+	}
+}
+
 func TestLoadModViewerSeparatesNumberedBodyBlendPalettes(t *testing.T) {
 	t.Parallel()
 

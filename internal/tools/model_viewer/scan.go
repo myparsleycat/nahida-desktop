@@ -450,6 +450,13 @@ func completeModelViewerResolvedDraws(
 	bufferConditions *modelViewerBufferConditions,
 ) []modelViewerResolvedDraw {
 	output := make([]modelViewerResolvedDraw, 0, len(records))
+	var blendPositionGuards map[string]string
+	if slices.ContainsFunc(records, func(record modelViewerDirectDrawRecord) bool {
+		return modelViewerDotLODRE.MatchString(record.sectionName)
+	}) {
+		// A component's own position binding takes precedence over a dotted LOD binding of its parent.
+		blendPositionGuards = componentPositions
+	}
 	for _, record := range records {
 		conditions := cloneModelViewerDNF(record.conditions)
 		if conditions == nil {
@@ -458,7 +465,14 @@ func completeModelViewerResolvedDraws(
 		state := record.state
 		state.ib = cmp.Or(state.ib, global.ib)
 		ib := resources[modelViewerNormalizeKey(state.ib)]
-		component := modelViewerComponentFromIB(cmp.Or(ib.Name, state.ib))
+		ibName := cmp.Or(ib.Name, state.ib)
+		component := modelViewerComponentFromIB(ibName)
+		dotLOD := modelViewerDotLODRE.MatchString(record.sectionName)
+		if dotLOD {
+			if base, _, qualified := strings.Cut(ibName, "."); qualified && strings.HasSuffix(base, "IB") {
+				component = modelViewerComponentFromIB(base)
+			}
+		}
 		// DBMT names the vertex buffer overrides after the hash in the IB names, which can differ from the override's
 		// own hash key, so the key only stands in when the names hold none.
 		hash := cmp.Or(
@@ -484,15 +498,12 @@ func completeModelViewerResolvedDraws(
 			return hashAssignments[slot][hash]
 		}
 		variants := []modelViewerSymbolicBufferVariant{{state: state, conditions: conditions}}
+		var positions []modelViewerSymbolicAssignment
 		// A draw may keep one IB while its vertex buffers change, so the INI conditions select the frame.
 		if layoutName != "wwmi" && state.ib != "" {
 			if record.state.vb0 == "" {
-				variants = bindModelViewerBufferVariants(
-					variants,
-					"vb0",
-					assignmentsForSlot("vb0", state.vb0, componentPositions),
-					bufferConditions.and,
-				)
+				positions = assignmentsForSlot("vb0", state.vb0, componentPositions)
+				variants = bindModelViewerBufferVariants(variants, "vb0", positions, bufferConditions.and)
 			}
 			if record.state.vb1 == "" {
 				variants = bindModelViewerBufferVariants(
@@ -504,12 +515,15 @@ func completeModelViewerResolvedDraws(
 			}
 			if record.state.vb2 == "" {
 				variants = bindModelViewerBufferVariants(
-					variants, "vb2", assignmentsForSlot("vb2", state.vb2, nil),
+					variants, "vb2", assignmentsForSlot("vb2", state.vb2, blendPositionGuards),
 					bufferConditions.and,
 				)
 			}
 		}
 		for _, variant := range variants {
+			if dotLOD && len(positions) > 0 && variant.state.vb0 == "" {
+				continue
+			}
 			variant.state = applyModelViewerGlobalVertexBuffers(variant.state, global, layoutName)
 			resolved := []modelViewerSymbolicBufferVariant{variant}
 			if positions := streamPositions[modelViewerNormalizeKey(variant.state.vb0)]; len(positions) != 0 {
@@ -618,6 +632,11 @@ func buildModelViewerDirectScannedMeshesPrepared(
 	}
 	globalBuffers := collectModelViewerGlobalBuffers(sections, variables, resources, resourceMap)
 	conditionVariables := buildModelViewerConditionVariables(sections, variables)
+	overrideHashes := collectModelViewerOverrideHashes(sections)
+	hairOverrides, err := collectModelViewerOriginalHairOverrides(sections, conditionVariables)
+	if err != nil {
+		return nil, nil, err
+	}
 	hashPositions, hashTexcoords := collectHashVertexBuffers(sections)
 	componentPositions, componentTexcoords := collectModelViewerComponentBuffers(sections, resourceMap)
 	var componentAssignments, hashAssignments map[string]map[string][]modelViewerSymbolicAssignment
@@ -660,7 +679,7 @@ func buildModelViewerDirectScannedMeshesPrepared(
 		fallbackVB0,
 		componentAssignments,
 		hashAssignments,
-		collectModelViewerOverrideHashes(sections),
+		overrideHashes,
 		conditionVariables,
 		resourceMap,
 		streamPositions,
@@ -930,6 +949,9 @@ func buildModelViewerDirectScannedMeshesPrepared(
 				carrierRows: record.draw.BaseVertex - vertexBase,
 			},
 		}
+		mesh.originalHairOverride = cloneModelViewerDNF(
+			hairOverrides[overrideHashes[modelViewerNormalizeKey(record.sectionName)]],
+		)
 		wwmiDraw := source.kind == modelViewerDrawVertexWWMI
 		if wwmiDraw || source.kind == modelViewerDrawVertexMihoyo && source.positionData == nil {
 			bound := []string{draw.state.vb2, positionBlends[modelViewerNormalizeKey(position.Name)]}
@@ -1419,11 +1441,13 @@ func sectionHandlingSkip(section modINISection) bool {
 
 var (
 	modelViewerLODOverrideRE = regexp.MustCompile(`(?i)_LOD\d*$`)
+	modelViewerDotLODRE      = regexp.MustCompile(`(?i)\.LOD(\d+)(?:_\d+)*$`)
 	modelViewerPreviewLOD    = ModelViewerDNF{{{Var: "lodlevel", Value: "0"}}}
 )
 
 func isModelViewerPreviewSkippedOverride(name string) bool {
-	return modelViewerLODOverrideRE.MatchString(name)
+	dotLOD := modelViewerDotLODRE.FindStringSubmatch(name)
+	return dotLOD != nil && dotLOD[1] != "0" || modelViewerLODOverrideRE.MatchString(name)
 }
 
 func keepModelViewerPreviewLODRecords(records []modelViewerDirectDrawRecord) []modelViewerDirectDrawRecord {
@@ -1507,9 +1531,8 @@ func collectModelViewerComponentBuffers(
 	return componentPositions, componentTexcoords
 }
 
-// collectModelViewerComponentBufferAssignments indexes command-list bindings by component and by hashes embedded
-// in override names. Standalone blend bindings follow the position resource, including draws that capture it from
-// another override.
+// collectModelViewerComponentBufferAssignments indexes command-list and dotted LOD bindings by component and by
+// hashes embedded in override names. Standalone blend bindings can also follow the position resource.
 func collectModelViewerComponentBufferAssignments(
 	sections []modINISection,
 	variables modelViewerConditionVariables,
@@ -1531,17 +1554,25 @@ func collectModelViewerComponentBufferAssignments(
 	roots := newModelViewerSymbolicRootScanner(sections, variables)
 	for _, suffix := range []string{"Texcoord", "Blend", "Position"} {
 		for _, section := range sections {
-			component, ok := trimModelViewerOverrideSuffix(section.Name, suffix)
-			if !ok || component == "" || !strings.EqualFold(section.Header, "TextureOverride") ||
+			if !strings.EqualFold(section.Header, "TextureOverride") ||
 				isModelViewerPreviewSkippedOverride(section.Name) {
 				continue
 			}
+			lod := modelViewerDotLODRE.FindStringIndex(section.Name)
+			name := section.Name
+			if lod != nil {
+				name = name[:lod[0]]
+			}
+			component, ok := trimModelViewerOverrideSuffix(name, suffix)
+			if !ok || component == "" {
+				continue
+			}
 			key := modelViewerNormalizeKey(component)
-			if suffix == "Texcoord" && modelViewerSectionValue(section, "vb1") != "" {
+			if suffix == "Texcoord" && lod == nil && modelViewerSectionValue(section, "vb1") != "" {
 				directTexcoords[key] = true
 			}
 			hasRun := modelViewerSectionValue(section, "run") != ""
-			if !hasRun &&
+			if lod == nil && !hasRun &&
 				(modelViewerSectionValue(section, "vb0") == "" || modelViewerSectionValue(section, "vb2") == "") {
 				continue
 			}
@@ -1552,7 +1583,7 @@ func collectModelViewerComponentBufferAssignments(
 			if len(state.bufferAssignments("ib")) > 0 {
 				continue
 			}
-			if !hasRun {
+			if lod == nil && !hasRun {
 				blends := state.bufferAssignments("vb2")
 				var blend string
 				if len(blends) == 1 && modelViewerDNFIsTrue(blends[0].conditions) {

@@ -115,6 +115,7 @@ func dedupeModelViewerMeshes(
 		key := strings.Join([]string{
 			mesh.Form,
 			fmt.Sprint(mesh.Conditions),
+			fmt.Sprint(mesh.OriginalHairOverride),
 			mesh.BlendPalette,
 			modelViewerMeshTextureKey(mesh),
 			strings.ToLower(source.INIPath),
@@ -176,6 +177,7 @@ func foldModelViewerFrameMeshes(
 		key := strings.Join([]string{
 			mesh.Form,
 			strings.ToLower(mesh.Component),
+			fmt.Sprint(mesh.OriginalHairOverride),
 			mesh.BlendPalette,
 			modelViewerOptionalKey(mesh.HighlightMapKey),
 			modelViewerOptionalKey(mesh.FaceSDFMapKey),

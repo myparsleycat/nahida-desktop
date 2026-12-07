@@ -86,6 +86,9 @@ type viewerOriginalPart struct {
 	label string
 	mesh  *viewerMesh
 	gpu   viewerMeshGPU
+
+	hairReplacements []int
+	hairBlocked      bool
 	// weights are the shape key weights the mesh's geometry has, once applied, and want those it should have.
 	// targetIndex finds a shape key by name, blinkKeys are those that close the eyes, and morphKeys maps the keys
 	// of the motion's morph to the part's, or -1.
@@ -368,10 +371,10 @@ func (v *ModelViewer) loadOriginal(key viewerCharacterKey, c *viewerCharacter, p
 					v.toggleOriginalPart(o, part)
 				}
 			}
-			if len(o.bangs) != 0 && !scene.waiting {
+			if !scene.waiting {
 				form := v.shownForm()
 				resolved, states := v.presentedState(form)
-				v.updateOriginalBangs(o, resolved, states, form)
+				v.updateOriginalVisibility(o, resolved, states, form)
 			}
 			refreshGenshinFace(scene)
 			if missing > 0 {
@@ -453,9 +456,30 @@ func buildViewerOriginal(
 		return data.Game == "GIMI" && index >= 0 && data.Parts[index].Role == modelviewer.OriginalRoleHair &&
 			data.Parts[index].Mesh == "Bang"
 	}
+	allHairDraws := make(map[string][]int)
+	conditionalHair := make(map[string]bool)
+	alwaysHiddenHair := make(map[string]bool)
 	for mesh, source := range match.Sources {
 		if isBang(source) {
 			o.bangMeshes = append(o.bangMeshes, mesh)
+		}
+		if data.Game == "ZZMI" && source >= 0 && data.Parts[source].Role == modelviewer.OriginalRoleHair {
+			name := data.Parts[source].Mesh
+			allHairDraws[name] = append(allHairDraws[name], mesh)
+			override := sources[mesh].info.OriginalHairOverride
+			if len(override) > 0 {
+				if len(override[0]) > 0 {
+					conditionalHair[name] = true
+				} else {
+					alwaysHiddenHair[name] = true
+				}
+			}
+		}
+	}
+	hairDraws := make(map[string][]int)
+	for name, draws := range allHairDraws {
+		if conditionalHair[name] && !alwaysHiddenHair[name] {
+			hairDraws[name] = draws
 		}
 	}
 	dynamicBangs := input.bangOverrides || len(o.bangMeshes) != 0
@@ -520,11 +544,15 @@ func buildViewerOriginal(
 
 	add := func(index int, head, kept, bang bool) {
 		part := data.Parts[index]
+		var hairReplacements []int
+		if part.Role == modelviewer.OriginalRoleHair {
+			hairReplacements = hairDraws[part.Mesh]
+		}
 		mesh := originalViewerMesh(part, data.Game)
 		shown := head || kept
 		into := requests
 		var pending map[string]originalTextureRequest
-		if !shown || bang {
+		if !shown || bang || len(hairReplacements) > 0 {
 			pending = map[string]originalTextureRequest{}
 			into = pending
 		}
@@ -546,7 +574,7 @@ func buildViewerOriginal(
 		}
 		originalPart := &viewerOriginalPart{
 			index: index, head: head, kept: kept, shown: shown, bang: bang, label: originalPartLabel(part), mesh: mesh,
-			pending: pending,
+			pending: pending, hairReplacements: hairReplacements, hairBlocked: len(hairReplacements) > 0,
 		}
 		o.parts = append(o.parts, originalPart)
 		if bang {
@@ -568,14 +596,18 @@ func buildViewerOriginal(
 		add(index, false, true, isBang(index))
 	}
 	for _, index := range match.AbsentParts {
-		if !isBang(index) || !dynamicBangs {
+		part := data.Parts[index]
+		dynamicHair := part.Role == modelviewer.OriginalRoleHair && len(hairDraws[part.Mesh]) > 0
+		if (!isBang(index) || !dynamicBangs) && !dynamicHair {
 			add(index, false, false, false)
 		}
 	}
-	if dynamicBangs {
-		for index := range data.Parts {
-			if isBang(index) && !slices.Contains(match.KeptParts, index) {
-				add(index, false, true, true)
+	if dynamicBangs || len(hairDraws) > 0 {
+		for index, part := range data.Parts {
+			bang := dynamicBangs && isBang(index)
+			hair := part.Role == modelviewer.OriginalRoleHair && len(hairDraws[part.Mesh]) > 0
+			if (bang || hair) && !slices.Contains(match.KeptParts, index) {
+				add(index, false, true, bang)
 			}
 		}
 	}
@@ -786,13 +818,25 @@ func loadOriginalTextures(
 	return textures, generations, failed, nil
 }
 
-func (v *ModelViewer) updateOriginalBangs(
+func (v *ModelViewer) updateOriginalVisibility(
 	o *viewerOriginal,
 	state map[string]any,
 	meshes []modelviewer.ViewerMeshState,
 	form string,
 ) {
-	if o == nil || len(o.bangs) == 0 {
+	if o == nil {
+		return
+	}
+	for _, part := range o.parts {
+		blocked := slices.ContainsFunc(part.hairReplacements, func(index int) bool {
+			return index < len(meshes) && (meshes[index].Visible || meshes[index].OriginalHairHidden)
+		})
+		if blocked != part.hairBlocked {
+			part.hairBlocked = blocked
+			v.loadOriginalPartTextures(o, part)
+		}
+	}
+	if len(o.bangs) == 0 {
 		return
 	}
 	blocked := o.scene.transport.OverridesGenshinBangs(o.data.Character, state, form) ||
@@ -811,7 +855,7 @@ func (v *ModelViewer) updateOriginalBangs(
 }
 
 func (o *viewerOriginal) shows(part *viewerOriginalPart) bool {
-	return part.shown && (!part.bang || !o.bangBlocked)
+	return part.shown && !part.hairBlocked && (!part.bang || !o.bangBlocked)
 }
 
 func (v *ModelViewer) toggleOriginalPart(o *viewerOriginal, part *viewerOriginalPart) {
@@ -1273,7 +1317,7 @@ func (v *ModelViewer) originalMenuItems() []kit.MenuItem {
 	}
 	var parts []kit.MenuItem
 	for _, part := range o.parts {
-		if part.head || part.bang && o.bangBlocked {
+		if part.head || part.hairBlocked || part.bang && o.bangBlocked {
 			continue
 		}
 		parts = append(parts, kit.MenuItem{

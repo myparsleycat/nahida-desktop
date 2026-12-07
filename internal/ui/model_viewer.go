@@ -666,7 +666,7 @@ func (v *ModelViewer) present() {
 	scene.faceTexture = modelviewer.ViewerFaceTexture(scene.transport, resolved, form)
 	scene.apply(states)
 	if !scene.waiting {
-		v.updateOriginalBangs(scene.original, resolved, states, form)
+		v.updateOriginalVisibility(scene.original, resolved, states, form)
 	}
 	v.syncNextFrame()
 	v.refreshLoads()

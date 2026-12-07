@@ -164,6 +164,8 @@ type ModelViewerMeshTransport struct {
 	RampMapKey          *string                      `json:"rampMapKey,omitempty"`
 	ShapeTargets        []ModelViewerShapeTarget     `json:"shapeTargets"`
 	PositionVariants    []ModelViewerPositionVariant `json:"positionVariants"`
+	// OriginalHairOverride describes when the source INI suppresses the stock hair draw.
+	OriginalHairOverride ModelViewerDNF `json:"originalHairOverride,omitempty"`
 	// DrawKey groups meshes of one INI draw with matching viewer-to-source face
 	// indices for surface tracking; empty when that draw is unknown.
 	DrawKey string `json:"drawKey,omitempty"`
@@ -458,6 +460,7 @@ func normalizeModelViewerTransportConditions(transport *ModelViewerTransport, tr
 	for meshIndex := range transport.Meshes {
 		mesh := &transport.Meshes[meshIndex]
 		mesh.Conditions = normalizeModelViewerDNFWithTracked(mesh.Conditions, tracked)
+		mesh.OriginalHairOverride = normalizeModelViewerDNFWithTracked(mesh.OriginalHairOverride, tracked)
 		for _, variants := range mesh.textureVariantLists() {
 			for variantIndex := range variants {
 				variants[variantIndex].Conditions = normalizeModelViewerDNFWithTracked(

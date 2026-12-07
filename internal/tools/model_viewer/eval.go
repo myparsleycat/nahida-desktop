@@ -17,6 +17,7 @@ type viewerEvalMesh struct {
 	MaterialMapKey       string
 	CutoutMapKey         string
 	PositionVariantIndex *int
+	OriginalHairHidden   bool
 	// ChoiceKeys holds the resolved keys of the mesh's texture choices, which the UI may draw in place of its own.
 	ChoiceKeys []string
 }
@@ -174,11 +175,13 @@ func evaluateViewerTransportInForm(payload ModelViewerTransport, state map[strin
 	}
 	for index, mesh := range payload.Meshes {
 		positionIndex := viewerEvalResolvePositionIndex(mesh.PositionVariants, resolved)
-		visible := viewerFormVisible(mesh.Form, form) && viewerEvalDNFSatisfied(mesh.Conditions, resolved) &&
+		inForm := viewerFormVisible(mesh.Form, form)
+		visible := inForm && viewerEvalDNFSatisfied(mesh.Conditions, resolved) &&
 			(len(mesh.PositionVariants) == 0 || positionIndex != nil)
 		evaluated.Meshes[index] = viewerEvalMesh{
 			ID:                   mesh.ID,
 			Visible:              visible,
+			OriginalHairHidden:   inForm && viewerEvalDNFSatisfied(mesh.OriginalHairOverride, resolved),
 			TexKey:               viewerEvalResolveTexture(mesh.TextureVariants, mesh.TexKey, resolved),
 			NormalMapKey:         viewerEvalResolveTexture(mesh.NormalMapVariants, mesh.NormalMapKey, resolved),
 			LightMapKey:          viewerEvalResolveTexture(mesh.LightMapVariants, mesh.LightMapKey, resolved),
@@ -224,6 +227,8 @@ type ViewerMeshState struct {
 	PositionVariant int
 	// ShapeWeights holds a weight per entry of the mesh's ShapeTargets.
 	ShapeWeights []float64
+
+	OriginalHairHidden bool
 }
 
 // EvaluateViewerState resolves state over the transport's defaults and state rules, and returns the
@@ -252,6 +257,8 @@ func EvaluateViewerState(
 			RampMapKey:      viewerEvalResolveTexture(nil, payload.Meshes[index].RampMapKey, nil),
 			PositionVariant: variant,
 			ShapeWeights:    viewerShapeWeights(payload.Meshes[index].ShapeTargets, evaluated.State),
+
+			OriginalHairHidden: mesh.OriginalHairHidden,
 		}
 	}
 	return evaluated.State, meshes
@@ -318,6 +325,7 @@ func viewerEvalStatesDiffer(left, right viewerEvalState) bool {
 	}
 	for index := range left.Meshes {
 		if left.Meshes[index].Visible != right.Meshes[index].Visible ||
+			left.Meshes[index].OriginalHairHidden != right.Meshes[index].OriginalHairHidden ||
 			left.Meshes[index].TexKey != right.Meshes[index].TexKey ||
 			left.Meshes[index].NormalMapKey != right.Meshes[index].NormalMapKey ||
 			left.Meshes[index].LightMapKey != right.Meshes[index].LightMapKey ||
@@ -366,6 +374,7 @@ func buildViewerBlockingVars(payload ModelViewerTransport, testedVar string, sta
 	}
 	for _, mesh := range payload.Meshes {
 		addDNF(mesh.Conditions)
+		addDNF(mesh.OriginalHairOverride)
 		for _, variant := range mesh.PositionVariants {
 			addDNF(variant.Conditions)
 		}

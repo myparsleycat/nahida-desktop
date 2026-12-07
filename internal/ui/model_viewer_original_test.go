@@ -38,6 +38,36 @@ func TestOriginalBangsFollowPresentedReplacement(t *testing.T) {
 	}
 }
 
+func TestOriginalHairFollowsIndexBufferOverride(t *testing.T) {
+	t.Parallel()
+
+	part := &viewerOriginalPart{
+		shown: true, hairReplacements: []int{0},
+		mesh: &viewerMesh{}, gpu: viewerMeshGPU{indexCount: 3},
+	}
+	scene := &viewerScene{
+		meshes: []*viewerMesh{{}},
+		transport: modelviewer.ModelViewerTransport{Meshes: []modelviewer.ModelViewerMeshTransport{{
+			Conditions:           modelviewer.ModelViewerDNF{{{Var: "hair", Value: "1"}}},
+			OriginalHairOverride: modelviewer.ModelViewerDNF{{{Var: "hair", Value: "0", Negate: true}}},
+		}}},
+	}
+	original := &viewerOriginal{scene: scene, parts: []*viewerOriginalPart{part}}
+	scene.original = original
+	viewer := &ModelViewer{scene: scene}
+	for _, state := range []string{"0", "1", "2", "0"} {
+		viewer.resolved, viewer.toggleStates = modelviewer.EvaluateViewerState(
+			scene.transport,
+			map[string]any{"hair": state},
+			"",
+		)
+		viewer.present()
+		if shown := len(original.draws(d3d.Device{}, nil, 0)) != 0; shown != (state == "0") {
+			t.Errorf("hair=%s: original drawn = %t", state, shown)
+		}
+	}
+}
+
 func TestGameTextureCountSkipsOverlayShadows(t *testing.T) {
 	untextured := modelviewer.ViewerMeshState{Visible: true}
 	textured := modelviewer.ViewerMeshState{Visible: true, TexKey: "body"}
