@@ -21,6 +21,7 @@ import (
 	"nahida.live/desktop/internal/infra"
 	"nahida.live/desktop/internal/mod/appliedtool"
 	"nahida.live/desktop/internal/modname"
+	"nahida.live/desktop/internal/nzst"
 	"nahida.live/desktop/internal/platform"
 )
 
@@ -295,6 +296,10 @@ func walkMod(groupPath, modPath, displayName string, reports ...func(error)) *wa
 				info.Mtime = mtime
 			}
 			signatureBuffer = writeSignatureEntry(signature, signatureBuffer, signatureRoot, path, metadata)
+		}
+		name, compressed := nzst.OriginalName(entry.Name())
+		if compressed && strings.EqualFold(filepath.Ext(name), ".ini") && !isDisabled(name) {
+			info.HasCompressedINI = true
 		}
 		if strings.EqualFold(filepath.Ext(path), ".ini") &&
 			!strings.HasPrefix(strings.ToLower(entry.Name()), "disabled") {

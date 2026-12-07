@@ -123,6 +123,9 @@ func collectModelViewerTextureJobs(
 		}
 		fileKey := modelViewerTextureVariantKey(resource.Filename, role, name)
 		texturePath, pathErr := cache.resourcePath(modDir, modDir, resource.Filename)
+		if pathErr == nil {
+			texturePath, pathErr = cache.modFiles().path(texturePath)
+		}
 		if pathErr != nil {
 			continue
 		}
@@ -153,6 +156,9 @@ func collectModelViewerTextureJobs(
 			continue
 		}
 		texturePath, pathErr := cache.resourcePath(modDir, modDir, assignment.file)
+		if pathErr == nil {
+			texturePath, pathErr = cache.modFiles().path(texturePath)
+		}
 		if pathErr != nil {
 			continue
 		}

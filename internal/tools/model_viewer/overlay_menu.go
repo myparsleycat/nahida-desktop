@@ -254,6 +254,9 @@ func (p *modelViewerOverlayProgram) loadTextures(folder string, scan modelViewer
 		}
 		path, err := p.paths.resourcePath(folder, folder, resource.Filename)
 		name := modelViewerNormalizeKey(modelViewerTrimResourcePrefix(resource.Name))
+		if err == nil {
+			path, err = p.paths.modFiles().path(path)
+		}
 		if err == nil && regularFile(path) {
 			p.textures[name] = path
 			if !modelViewerOverlayKnownImageExtension(path) && modelViewerOverlayImageType(path) != "" {
@@ -1294,41 +1297,39 @@ func modelViewerOverlayHoverChanges(idle, hovered []modelViewerOverlayTracedQuad
 func (t *Service) serveModelViewerOverlayTextures(
 	ctx context.Context,
 	sessionID string,
+	files *modFiles,
+	served map[string]string,
 	menus []ModelViewerOverlayMenu,
 ) []ModelViewerOverlayMenu {
-	served := make(map[string]string)
 	serve := func(path string) (string, error) {
 		isDDS := strings.EqualFold(filepath.Ext(path), ".dds")
-		if !isDDS && modelViewerOverlayKnownImageExtension(path) {
+		if !isDDS && modelViewerOverlayKnownImageExtension(path) && !files.staged(path) {
 			return path, nil
 		}
 		if url, ok := served[path]; ok {
 			return url, nil
 		}
-		// The renderer tells images apart by extension, which a renamed one does not have.
-		if imageType := modelViewerOverlayImageType(path); !isDDS && imageType != modelViewerOverlayDDSType {
-			url, err := t.protocol.StoreMemoryLoaderWithContentType(
-				sessionID,
-				"overlay-tex:"+strconv.Itoa(len(served)),
-				imageType,
-				func(loadCtx context.Context) ([]byte, error) { return readModelViewerOverlayImage(loadCtx, path) },
-			)
-			if err != nil {
+		imageType := ""
+		if !isDDS {
+			imageType = modelViewerOverlayImageType(path)
+		}
+		load := func(loadCtx context.Context) ([]byte, error) {
+			return readModelViewerOverlayImage(loadCtx, path)
+		}
+		if isDDS || imageType == modelViewerOverlayDDSType {
+			if _, err := inspectModelViewerDDS(ctx, path); err != nil {
 				return "", err
 			}
-			served[path] = url
-			return url, nil
-		}
-		if _, err := inspectModelViewerDDS(ctx, path); err != nil {
-			return "", err
+			imageType = "image/png"
+			load = func(loadCtx context.Context) ([]byte, error) {
+				return prepareModelViewerDDSFallback(loadCtx, path, 0)
+			}
 		}
 		url, err := t.protocol.StoreMemoryLoaderWithContentType(
 			sessionID,
 			"overlay-tex:"+strconv.Itoa(len(served)),
-			"image/png",
-			func(loadCtx context.Context) ([]byte, error) {
-				return prepareModelViewerDDSFallback(loadCtx, path, 0)
-			},
+			imageType,
+			files.guard(load),
 		)
 		if err != nil {
 			return "", err
@@ -1806,7 +1807,7 @@ func (p *modelViewerOverlayProgram) shaderSource(list, stage string) string {
 	if err != nil {
 		return ""
 	}
-	source, err := os.ReadFile(path)
+	source, err := p.paths.modFiles().readFile(path)
 	if err != nil {
 		return ""
 	}

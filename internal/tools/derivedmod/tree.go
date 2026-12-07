@@ -16,11 +16,8 @@ import (
 
 	"nahida.live/desktop/internal/diskio"
 	"nahida.live/desktop/internal/infra"
+	"nahida.live/desktop/internal/nzst"
 )
-
-// managedZstdExtension is the suffix background compression gives the
-// files it compresses in disabled mods.
-const managedZstdExtension = ".nzst"
 
 // Scan is what one pass over a mod folder found.
 type Scan struct {
@@ -59,7 +56,7 @@ func ScanTree(ctx context.Context, root string) (Scan, error) {
 			return err
 		}
 		scan.Bytes += info.Size()
-		if strings.EqualFold(filepath.Ext(entry.Name()), managedZstdExtension) {
+		if strings.EqualFold(filepath.Ext(entry.Name()), nzst.Extension) {
 			scan.Compressed = true
 		}
 		record := fmt.Sprintf("%q %d %d", filepath.ToSlash(rel), info.Size(), info.ModTime().UnixNano())

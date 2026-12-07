@@ -25,7 +25,11 @@ type modelViewerShapeWaveKey struct {
 // findModelViewerShapeWaves finds the WWMI shape keys a mod animates with its own
 // compute shader: it writes A*(sin(z0*S)+B) for the shape key in y0 into the custom
 // shape key values bound to cs-u5, and z0 is a Present accumulator.
-func findModelViewerShapeWaves(sections []modINISection, modDir string) []modelViewerShapeWaveKey {
+func findModelViewerShapeWaves(
+	inputFiles *modFiles,
+	sections []modINISection,
+	modDir string,
+) []modelViewerShapeWaveKey {
 	var variables modelViewerConditionVariables
 	var output []modelViewerShapeWaveKey
 	for _, section := range sections {
@@ -58,7 +62,7 @@ func findModelViewerShapeWaves(sections []modINISection, modDir string) []modelV
 			continue
 		}
 
-		shader, ok := readModelViewerComputeShader(modDir, modDir, shaderPath)
+		shader, ok := readModelViewerComputeShader(inputFiles, modDir, modDir, shaderPath)
 		if !ok {
 			continue
 		}

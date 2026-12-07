@@ -16,7 +16,6 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"nahida.live/desktop/internal/diskio"
 	"nahida.live/desktop/internal/infra"
 	"nahida.live/desktop/internal/platform"
 )
@@ -430,6 +429,7 @@ type modelViewerBufferCache struct {
 	ctx context.Context
 	// hashSources records the SHA-256 of decoded index buffers, and of vertex files when surface snapshots of a
 	// spooled load first ask for them, so the snapshots can be checked against the files later.
+	source      *modFiles
 	hashSources bool
 	logicalRoot string
 	// diagnostics collects the buffers the load skipped because they could not be read or decoded.
@@ -690,16 +690,21 @@ func (c *modelViewerBufferCache) read(path string) ([]byte, error) {
 	return data, err
 }
 
+func (c *modelViewerBufferCache) modFiles() *modFiles {
+	if c == nil {
+		return nil
+	}
+	return c.source
+}
+
 func (c *modelViewerBufferCache) readFile(path string) ([]byte, error) {
 	if data, ok := c.overlayFile(path); ok {
 		return data, nil
 	}
-	release, err := diskio.Acquire(c.ctx, path)
-	if err != nil {
-		return nil, err
+	if c.source != nil {
+		return c.source.readFile(path)
 	}
-	defer release()
-	return os.ReadFile(path)
+	return readModFile(c.ctx, path)
 }
 
 func (c *modelViewerBufferCache) overlayFile(path string) ([]byte, bool) {
@@ -728,7 +733,7 @@ func (c *modelViewerBufferCache) fileSize(path string) (int64, error) {
 	if data, ok := c.overlayFile(path); ok {
 		return int64(len(data)), nil
 	}
-	info, err := os.Stat(path)
+	info, err := c.modFiles().stat(path)
 	if err != nil {
 		return 0, err
 	}

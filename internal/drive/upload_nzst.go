@@ -10,23 +10,16 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
-
-	"github.com/klauspost/compress/zstd"
 
 	"nahida.live/desktop/internal/diskio"
 	"nahida.live/desktop/internal/infra"
+	"nahida.live/desktop/internal/nzst"
 )
 
 const (
-	uploadNZSTExtension = ".nzst"
+	uploadNZSTExtension = nzst.Extension
 	uploadNZSTMaxSize   = int64(64 << 30)
 )
-
-// A decoder allocates a window-sized history buffer, megabytes, on first use,
-// so it is kept for the next file. Only one that read its stream to the end
-// goes back.
-var uploadNZSTDecoders sync.Pool
 
 func isUploadNZST(path string) bool {
 	return strings.HasSuffix(strings.ToLower(path), uploadNZSTExtension)
@@ -66,41 +59,7 @@ func decodeUploadNZST(ctx context.Context, source *os.File, output io.Writer, li
 	if info.Size() == 0 {
 		return 0, io.ErrUnexpectedEOF
 	}
-	decoder, ok := uploadNZSTDecoders.Get().(*zstd.Decoder)
-	if !ok {
-		decoder, err = zstd.NewReader(nil, zstd.WithDecoderConcurrency(1))
-		if err != nil {
-			return 0, err
-		}
-	}
-	reusable := false
-	defer func() {
-		if !reusable {
-			decoder.Close()
-		}
-	}()
-	if err := decoder.Reset(source); err != nil {
-		return 0, err
-	}
-	written, err := io.Copy(output, io.LimitReader(&uploadNZSTReader{ctx: ctx, reader: decoder}, limit+1))
-	if err == nil && written <= limit {
-		_ = decoder.Reset(nil)
-		reusable = true
-		uploadNZSTDecoders.Put(decoder)
-	}
-	return written, err
-}
-
-type uploadNZSTReader struct {
-	ctx    context.Context
-	reader io.Reader
-}
-
-func (r *uploadNZSTReader) Read(buffer []byte) (int, error) {
-	if err := r.ctx.Err(); err != nil {
-		return 0, err
-	}
-	return r.reader.Read(buffer)
+	return nzst.Copy(ctx, output, source, limit)
 }
 
 type uploadSourceError struct {

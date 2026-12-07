@@ -1849,6 +1849,7 @@
           "wallpaper_monitor_primary": "モニター {{index}}（メイン） · {{width}}×{{height}}",
           "remove_wallpaper": "ライブ壁紙を解除",
           "wallpaper_saving": "ライブ壁紙を準備中…",
+          "compressed_mod_read_only": "編集するには、MODを有効にして開き直してください。",
           "save_to_ini": "INI に保存",
           "save_as_preset": "プリセットとして保存",
           "apply_preset": "プリセットを適用",

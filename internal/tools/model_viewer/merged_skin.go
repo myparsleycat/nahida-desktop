@@ -8,7 +8,11 @@ import (
 // collectModelViewerMergedSkinStarts finds carriers of a merged skeleton, whose
 // compute shader skins each Position buffer into one merged buffer the draws then
 // index. It maps the Position resource to the merged row its vertices start at.
-func collectModelViewerMergedSkinStarts(root, shaderBaseDir string, sections []modINISection) map[string]int {
+func collectModelViewerMergedSkinStarts(
+	inputFiles *modFiles,
+	root, shaderBaseDir string,
+	sections []modINISection,
+) map[string]int {
 	starts := make(map[string]int)
 	for _, section := range sections {
 		if !strings.EqualFold(section.Header, "CustomShader") {
@@ -20,7 +24,7 @@ func collectModelViewerMergedSkinStarts(root, shaderBaseDir string, sections []m
 		if shaderPath == "" || carrier == "" || err != nil || start <= 0 {
 			continue
 		}
-		shader, ok := readModelViewerComputeShader(root, shaderBaseDir, shaderPath)
+		shader, ok := readModelViewerComputeShader(inputFiles, root, shaderBaseDir, shaderPath)
 		if !ok || !isModelViewerMergedSkinShader(shader) {
 			continue
 		}

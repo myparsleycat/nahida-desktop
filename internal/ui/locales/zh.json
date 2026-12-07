@@ -1849,6 +1849,7 @@
           "wallpaper_monitor_primary": "显示器 {{index}}（主显示器） · {{width}}×{{height}}",
           "remove_wallpaper": "取消动态壁纸",
           "wallpaper_saving": "正在准备动态壁纸…",
+          "compressed_mod_read_only": "若要编辑，请启用此模组后重新打开。",
           "save_to_ini": "保存到 INI",
           "save_as_preset": "保存为预设",
           "apply_preset": "应用预设",

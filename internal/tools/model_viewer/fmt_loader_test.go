@@ -12,7 +12,7 @@ func TestLoadModelViewerFmtPrefersLocal(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(modDir, "Body.fmt"), []byte(text), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	layout, err := loadModelViewerFmt(
+	layout, err := loadModelViewerFmt(nil,
 		modDir,
 		assetDir,
 		modelViewerIbResource{Filename: "Body.ib", Format: "DXGI_FORMAT_R16_UINT"},

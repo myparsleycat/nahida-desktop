@@ -109,7 +109,7 @@ func (t *Service) prepareModelViewerComputeSources(
 			return t.protocol.StoreMemoryLoader(
 				sessionID,
 				bufferID,
-				func(ctx context.Context) (data []byte, err error) {
+				cache.files.guard(func(ctx context.Context) (data []byte, err error) {
 					defer func() {
 						if err != nil && ctx.Err() == nil {
 							err = infra.ReportError(
@@ -130,7 +130,7 @@ func (t *Service) prepareModelViewerComputeSources(
 						}
 					}()
 					return cache.load(ctx, bufferID, read)
-				},
+				}),
 			)
 		}
 		if deformer.Kind == modelViewerFrameRecordsKind {
@@ -206,7 +206,7 @@ func (t *Service) prepareModelViewerComputeSources(
 				*source = hit
 				return nil
 			}
-			if sources == nil && !packed && original.load == nil {
+			if sources == nil && !packed && original.load == nil && !cache.files.staged(original.sourcePath) {
 				source.URL = t.protocol.LocalFileURL(original.sourcePath, true)
 				registered[key] = *source
 				return nil
@@ -268,10 +268,15 @@ func (t *Service) prepareModelViewerComputeSources(
 				return err
 			}
 			frames := &deformer.Pose.Frames
-			if frames.load == nil {
+			if frames.load == nil && !cache.files.staged(frames.sourcePath) {
 				frames.URL = t.protocol.LocalFileURL(frames.sourcePath, true)
 			} else {
-				url, err := storeLoader(deformer.ID+".frames", *frames, frames.load)
+				read := frames.load
+				if read == nil {
+					path := frames.sourcePath
+					read = func(ctx context.Context) ([]byte, error) { return readModFile(ctx, path) }
+				}
+				url, err := storeLoader(deformer.ID+".frames", *frames, read)
 				if err != nil {
 					return err
 				}

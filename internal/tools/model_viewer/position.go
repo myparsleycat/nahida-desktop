@@ -22,6 +22,7 @@ type modelViewerPositionCacheEntry struct {
 }
 
 type modelViewerPositionCache struct {
+	files   *modFiles
 	mu      sync.Mutex
 	decode  chan struct{}
 	entries map[string]*list.Element
@@ -101,44 +102,48 @@ func (t *Service) registerModelViewerPosition(
 	cache *modelViewerPositionCache,
 ) (string, error) {
 	key := fmt.Sprintf("%s.variant.%d", meshID, variantIndex)
-	return t.protocol.StoreMemoryLoader(sessionID, key, func(ctx context.Context) (data []byte, err error) {
-		defer func() {
-			if err != nil && ctx.Err() == nil {
-				err = infra.ReportError(
-					t.log,
-					err,
-					"Tools.LoadModelViewerPosition",
-					infra.Diagnostic{
-						Operation: "load-position-variant",
-						Stage:     "prepare-geometry",
-						Fields: map[string]any{
-							"memorySessionId": sessionID,
-							"meshId":          meshID,
-							"variantIndex":    variantIndex,
-							"sourcePath":      source.sourcePath,
-							"sourceBytes":     source.sourceBytes,
-							"stride":          source.stride,
+	return t.protocol.StoreMemoryLoader(
+		sessionID,
+		key,
+		cache.files.guard(func(ctx context.Context) (data []byte, err error) {
+			defer func() {
+				if err != nil && ctx.Err() == nil {
+					err = infra.ReportError(
+						t.log,
+						err,
+						"Tools.LoadModelViewerPosition",
+						infra.Diagnostic{
+							Operation: "load-position-variant",
+							Stage:     "prepare-geometry",
+							Fields: map[string]any{
+								"memorySessionId": sessionID,
+								"meshId":          meshID,
+								"variantIndex":    variantIndex,
+								"sourcePath":      source.sourcePath,
+								"sourceBytes":     source.sourceBytes,
+								"stride":          source.stride,
+							},
 						},
-					},
-				)
-			}
-		}()
-		return cache.load(ctx, key, func(ctx context.Context) ([]byte, error) {
-			positions, err := readModelViewerVariantPositions(ctx, source, sources, vertexCount)
-			if err != nil {
-				return nil, err
-			}
-			bounds, err := modelViewerGeometryBounds(ctx, positions)
-			if err != nil {
-				return nil, err
-			}
-			normals, err := modelViewerVertexNormals(ctx, positions, indices)
-			if err != nil {
-				return nil, err
-			}
-			return modelViewerVariantBytes(bounds, positions, normals), nil
-		})
-	})
+					)
+				}
+			}()
+			return cache.load(ctx, key, func(ctx context.Context) ([]byte, error) {
+				positions, err := readModelViewerVariantPositions(ctx, source, sources, vertexCount)
+				if err != nil {
+					return nil, err
+				}
+				bounds, err := modelViewerGeometryBounds(ctx, positions)
+				if err != nil {
+					return nil, err
+				}
+				normals, err := modelViewerVertexNormals(ctx, positions, indices)
+				if err != nil {
+					return nil, err
+				}
+				return modelViewerVariantBytes(bounds, positions, normals), nil
+			})
+		}),
+	)
 }
 
 func readModelViewerVariantPositions(

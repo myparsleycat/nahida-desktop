@@ -194,17 +194,17 @@ func parseModelViewerINI(text, iniPath string) modelViewerParsedINI {
 	return parsed
 }
 
-func readModelViewerINI(iniPath string) (modelViewerParsedINI, error) {
-	raw, err := os.ReadFile(iniPath)
+func readModelViewerINI(iniPath string, files *modFiles) (modelViewerParsedINI, error) {
+	raw, err := files.readFile(iniPath)
 	if err != nil {
 		return modelViewerParsedINI{}, err
 	}
 	return parseModelViewerINI(string(raw), iniPath), nil
 }
 
-func discoverModelViewerActiveINIs(folder string, reports ...func(error)) ([]string, error) {
+func discoverModelViewerActiveINIs(folder string, files *modFiles, reports ...func(error)) ([]string, error) {
 	less := platform.NewLocaleLess()
-	paths := activeModelViewerINIs(folder, less, reports...)
+	paths := activeModelViewerINIs(folder, less, files, reports...)
 	if len(paths) >= maxModelViewerINIFiles {
 		return paths, nil
 	}
@@ -230,7 +230,7 @@ func discoverModelViewerActiveINIs(folder string, reports ...func(error)) ([]str
 		}
 		sort.SliceStable(dirs, func(i, j int) bool { return less(dirs[i].Name(), dirs[j].Name()) })
 		if depth > 0 {
-			for _, iniPath := range activeModelViewerINIs(current, less, reports...) {
+			for _, iniPath := range activeModelViewerINIs(current, less, files, reports...) {
 				paths = append(paths, iniPath)
 				if len(paths) >= maxModelViewerINIFiles {
 					return
@@ -251,8 +251,13 @@ func discoverModelViewerActiveINIs(folder string, reports ...func(error)) ([]str
 	return paths, nil
 }
 
-func activeModelViewerINIs(folder string, less func(string, string) bool, reports ...func(error)) []string {
-	entries, err := os.ReadDir(folder)
+func activeModelViewerINIs(
+	folder string,
+	less func(string, string) bool,
+	files *modFiles,
+	reports ...func(error),
+) []string {
+	entries, err := files.readDir(folder)
 	if err != nil {
 		for _, report := range reports {
 			report(err)

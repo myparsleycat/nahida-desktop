@@ -221,7 +221,7 @@ func recordBindings(s modINISection) recordPass {
 	return p
 }
 
-func readRecordTrack(
+func readRecordTrack(inputFiles *modFiles,
 	ctx context.Context,
 	root string,
 	p recordPass,
@@ -240,7 +240,7 @@ func readRecordTrack(
 			)
 		}
 		r.Stride = recordSize
-		source, ok := modelViewerComputeSource(root, r)
+		source, ok := modelViewerComputeSource(inputFiles, root, r)
 		if !ok || source.ByteLength > maxModelViewerBufferFileBytes {
 			return source, fmt.Errorf("%s: invalid %d-byte records", r.Filename, recordSize)
 		}
@@ -334,7 +334,7 @@ func parseRecordShader(shader string) (recordShaderLayout, bool) {
 	return layout, layout.stride > 0 && layout.moving > 0 && layout.frames >= 2
 }
 
-func detectRecordAnimations(
+func detectRecordAnimations(inputFiles *modFiles,
 	ctx context.Context,
 	root, dir string,
 	sections []modINISection,
@@ -361,7 +361,7 @@ func detectRecordAnimations(
 		if expressions[phase].value == "" {
 			continue
 		}
-		shader, ok := readModelViewerComputeShader(root, dir, modelViewerSectionValue(s, "cs"))
+		shader, ok := readModelViewerComputeShader(inputFiles, root, dir, modelViewerSectionValue(s, "cs"))
 		if !ok {
 			continue
 		}
@@ -379,7 +379,7 @@ func detectRecordAnimations(
 			clock.rate = &ModelViewerAnimationRate{Scale: clock.fps}
 		}
 		pass := recordBindings(s)
-		track, err := readRecordTrack(ctx, root, pass, resources, layout.stride, clock.count, layout.moving)
+		track, err := readRecordTrack(inputFiles, ctx, root, pass, resources, layout.stride, clock.count, layout.moving)
 		if err != nil {
 			if ctx.Err() == nil {
 				warn(fmt.Sprintf("Skipped frame record shader %s: %v", s.Name, err))

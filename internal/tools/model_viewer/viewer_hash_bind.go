@@ -577,7 +577,7 @@ func assignIbDump(mesh *modelViewerDirectMesh, file, role string) {
 	})
 }
 
-func bindHashImageTextures(
+func bindHashImageTextures(inputFiles *modFiles,
 	meshes []modelViewerDirectMesh,
 	sections []modINISection,
 	resources []modelViewerResource,
@@ -609,7 +609,7 @@ func bindHashImageTextures(
 	for _, resource := range resources {
 		resourceMap[modelViewerNormalizeKey(resource.Name)] = resource
 	}
-	slots := collectHashImageSlots(sections, resourceMap, variables, modDir)
+	slots := collectHashImageSlots(inputFiles, sections, resourceMap, variables, modDir)
 	if len(slots) == 0 {
 		return
 	}
@@ -751,7 +751,7 @@ func bindHashImageTextures(
 	}
 }
 
-func collectHashImageSlots(
+func collectHashImageSlots(inputFiles *modFiles,
 	sections []modINISection,
 	resources map[string]modelViewerResource,
 	variables modelViewerConditionVariables,
@@ -772,7 +772,7 @@ func collectHashImageSlots(
 		if len(files) == 0 {
 			continue
 		}
-		hint := hashImageHint(files[0].file, modDir)
+		hint := hashImageHint(inputFiles, files[0].file, modDir)
 		vars := map[string]bool{}
 		for _, entry := range files {
 			for _, name := range dnfVarNames(entry.cond) {
@@ -917,7 +917,7 @@ func applyHashImageSlot(meshes []*modelViewerDirectMesh, slot *hashImageSlot, li
 	}
 }
 
-func hashImageHint(relative, modDir string) (hint struct {
+func hashImageHint(inputFiles *modFiles, relative, modDir string) (hint struct {
 	role string
 	area int
 }) {
@@ -926,15 +926,15 @@ func hashImageHint(relative, modDir string) (hint struct {
 		return struct {
 			role string
 			area int
-		}{role: "light_map", area: peekImageArea(relative, modDir)}
+		}{role: "light_map", area: peekImageArea(inputFiles, relative, modDir)}
 	}
 	if hashDiffuseRE.MatchString(lower) || !strings.HasSuffix(lower, ".dds") || modDir == "" {
 		return struct {
 			role string
 			area int
-		}{role: "diffuse", area: peekImageArea(relative, modDir)}
+		}{role: "diffuse", area: peekImageArea(inputFiles, relative, modDir)}
 	}
-	if peeked := peekDdsRole(viewerResourcePath(modDir, relative)); peeked != nil {
+	if peeked := peekDdsRole(viewerResourcePath(inputFiles, modDir, relative)); peeked != nil {
 		return *peeked
 	}
 	return struct {
@@ -943,11 +943,11 @@ func hashImageHint(relative, modDir string) (hint struct {
 	}{role: "diffuse", area: 0}
 }
 
-func peekImageArea(relative, modDir string) int {
+func peekImageArea(inputFiles *modFiles, relative, modDir string) int {
 	if modDir == "" || !strings.HasSuffix(strings.ToLower(relative), ".dds") {
 		return 0
 	}
-	if peeked := peekDdsRole(viewerResourcePath(modDir, relative)); peeked != nil {
+	if peeked := peekDdsRole(viewerResourcePath(inputFiles, modDir, relative)); peeked != nil {
 		return peeked.area
 	}
 	return 0

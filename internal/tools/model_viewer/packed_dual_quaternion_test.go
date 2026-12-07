@@ -266,7 +266,7 @@ func TestPackedDualQuaternion24PresentStateClips(t *testing.T) {
 	}
 	sections := parseModINI(packedDualQuaternion24INI)
 	resources := resolveModelViewerEffectiveResources(sections, collectModelViewerResources(sections))
-	deformer, clips := detectModelViewerComputeAnimation(
+	deformer, clips := detectModelViewerComputeAnimation(nil,
 		dir,
 		dir,
 		"",
@@ -288,7 +288,7 @@ func TestPackedDualQuaternion24PresentStateClips(t *testing.T) {
 		clips[1].FrameStart != 3 || clips[1].FrameEnd != 5 || clips[1].FPS != 24 {
 		t.Fatalf("unexpected present-derived clips: %+v", clips)
 	}
-	packed := collectModelViewerPackedObjectResources(dir, dir, sections)
+	packed := collectModelViewerPackedObjectResources(nil, dir, dir, sections)
 	if packed[modelViewerNormalizeKey("position")] != 16 {
 		t.Fatalf("packed UV layout: %v", packed)
 	}
@@ -329,7 +329,7 @@ func TestPackedDualQuaternion24LegacyBody(t *testing.T) {
 	}
 	sections := parseModINI(ini)
 	resources := resolveModelViewerEffectiveResources(sections, collectModelViewerResources(sections))
-	deformer, clips := detectModelViewerComputeAnimation(
+	deformer, clips := detectModelViewerComputeAnimation(nil,
 		dir,
 		dir,
 		"",
@@ -382,7 +382,7 @@ func TestPackedDualQuaternion28LegacyBody(t *testing.T) {
 	}
 	sections := parseModINI(ini)
 	resources := resolveModelViewerEffectiveResources(sections, collectModelViewerResources(sections))
-	deformer, clips := detectModelViewerComputeAnimation(
+	deformer, clips := detectModelViewerComputeAnimation(nil,
 		dir,
 		dir,
 		"",
@@ -402,7 +402,7 @@ func TestPackedDualQuaternion28LegacyBody(t *testing.T) {
 	if len(clips) != 1 || clips[0].FrameStart != 6 || clips[0].FrameEnd != 5157 || clips[0].FPS != 24 {
 		t.Fatalf("unexpected clips: %+v", clips)
 	}
-	packed := collectModelViewerPackedObjectResources(dir, dir, sections)
+	packed := collectModelViewerPackedObjectResources(nil, dir, dir, sections)
 	if packed[modelViewerNormalizeKey("position")] != 20 ||
 		packed[modelViewerNormalizeKey("position1")] != 20 {
 		t.Fatalf("packed UV layout: %v", packed)
@@ -470,7 +470,7 @@ func TestPackedDualQuaternion28ObjectBody(t *testing.T) {
 	}
 	sections := parseModINI(ini)
 	resources := resolveModelViewerEffectiveResources(sections, collectModelViewerResources(sections))
-	deformer, clips := detectModelViewerComputeAnimation(
+	deformer, clips := detectModelViewerComputeAnimation(nil,
 		dir,
 		dir,
 		"",
@@ -492,7 +492,7 @@ func TestPackedDualQuaternion28ObjectBody(t *testing.T) {
 		clips[1].FrameStart != 3 || clips[1].FrameEnd != 5 || clips[1].FPS != 24 {
 		t.Fatalf("unexpected present-derived clips: %+v", clips)
 	}
-	packed := collectModelViewerPackedObjectResources(dir, dir, sections)
+	packed := collectModelViewerPackedObjectResources(nil, dir, dir, sections)
 	if packed[modelViewerNormalizeKey("position")] != 20 ||
 		packed[modelViewerNormalizeKey("position1")] != 20 {
 		t.Fatalf("packed UV layout: %v", packed)
@@ -616,7 +616,7 @@ func TestPackedDualQuaternion24CompoundGuardClips(t *testing.T) {
 			}
 			sections := parseModINI(ini)
 			resources := resolveModelViewerEffectiveResources(sections, collectModelViewerResources(sections))
-			deformer, clips := detectModelViewerComputeAnimation(
+			deformer, clips := detectModelViewerComputeAnimation(nil,
 				dir,
 				dir,
 				"",
@@ -658,7 +658,7 @@ func TestPackedDualQuaternionDetection(t *testing.T) {
 			sections := parseModINI(ini)
 			resources := resolveModelViewerEffectiveResources(sections, collectModelViewerResources(sections))
 			var diagnostics []string
-			deformer, clips := detectModelViewerComputeAnimation(
+			deformer, clips := detectModelViewerComputeAnimation(nil,
 				dir,
 				dir,
 				"",
@@ -697,7 +697,7 @@ func TestPackedDualQuaternionDetection(t *testing.T) {
 					t.Fatal("original resource was mutated")
 				}
 			}
-			packed := collectModelViewerPackedObjectResources(dir, dir, sections)
+			packed := collectModelViewerPackedObjectResources(nil, dir, dir, sections)
 			if packed["position"] != 16 || packed["position1"] != 16 {
 				t.Fatalf("alias layouts: %v", packed)
 			}
@@ -750,7 +750,7 @@ func TestPackedDualQuaternionRejectsChangedShaderAndBuffers(t *testing.T) {
 			}
 			sections := parseModINI(packedDualQuaternionINI)
 			resources := resolveModelViewerEffectiveResources(sections, collectModelViewerResources(sections))
-			deformer, _ := detectModelViewerComputeAnimation(
+			deformer, _ := detectModelViewerComputeAnimation(nil,
 				dir,
 				dir,
 				"",
@@ -810,7 +810,7 @@ func TestPackedDualQuaternionUVStreamEvidence(t *testing.T) {
 				modelViewerResourceMap(resources),
 				resources,
 				cache,
-				collectModelViewerPackedObjectResources(dir, dir, sections),
+				collectModelViewerPackedObjectResources(nil, dir, dir, sections),
 				nil,
 			)
 			buffers, ok, err := loadModelViewerDrawVertexBuffers(dir, source, cache)
@@ -899,7 +899,7 @@ func TestComputePoseInvalidStatePreservesValidClips(t *testing.T) {
 			sections := parseModINI(ini)
 			resources := resolveModelViewerEffectiveResources(sections, collectModelViewerResources(sections))
 			var diagnostics []string
-			deformer, clips := detectModelViewerComputeAnimation(
+			deformer, clips := detectModelViewerComputeAnimation(nil,
 				dir,
 				dir,
 				"",

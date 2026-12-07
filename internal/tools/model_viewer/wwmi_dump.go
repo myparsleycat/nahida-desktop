@@ -163,7 +163,7 @@ func meshHasBoundAuthoredDiffuse(mesh *modelViewerDirectMesh) bool {
 // no components, so the part toggle sharing its stem ($Body) finds the first one;
 // components sharing that one's largest dump map use the same atlas and join it,
 // unless they have a dedicated sRGB dump texture of their own.
-func attachRenamedDumpDiffuse(
+func attachRenamedDumpDiffuse(inputFiles *modFiles,
 	meshes []modelViewerDirectMesh,
 	sections []modINISection,
 	resources []modelViewerResource,
@@ -210,7 +210,7 @@ func attachRenamedDumpDiffuse(
 	}
 
 	// Every named part claims its own component before any atlas group spreads.
-	slots := collectHashImageSlots(sections, resourceMap, variables, modDir)
+	slots := collectHashImageSlots(inputFiles, sections, resourceMap, variables, modDir)
 	seedsBySlot := make(map[*hashImageSlot][]string)
 	for index := range slots {
 		slot := &slots[index]
@@ -226,8 +226,8 @@ func attachRenamedDumpDiffuse(
 	for index := range slots {
 		slot := &slots[index]
 		for _, seed := range seedsBySlot[slot] {
-			for _, component := range largestDumpGroup(resources, seed, modDir) {
-				if len(pending(component)) > 0 && !hasDedicatedDumpDiffuse(resources, component, modDir) {
+			for _, component := range largestDumpGroup(inputFiles, resources, seed, modDir) {
+				if len(pending(component)) > 0 && !hasDedicatedDumpDiffuse(inputFiles, resources, component, modDir) {
 					apply(component, slot)
 				}
 			}
@@ -246,7 +246,7 @@ func renamedDiffuseStem(slot *hashImageSlot) string {
 	return match[1]
 }
 
-func largestDumpGroup(resources []modelViewerResource, component, modDir string) []string {
+func largestDumpGroup(inputFiles *modFiles, resources []modelViewerResource, component, modDir string) []string {
 	var group []string
 	largest := -1
 	for _, resource := range resources {
@@ -258,20 +258,20 @@ func largestDumpGroup(resources []modelViewerResource, component, modDir string)
 		if !slices.Contains(components, component) {
 			continue
 		}
-		if area := peekImageArea(resource.Filename, modDir); area > largest {
+		if area := peekImageArea(inputFiles, resource.Filename, modDir); area > largest {
 			largest, group = area, components
 		}
 	}
 	return group
 }
 
-func hasDedicatedDumpDiffuse(resources []modelViewerResource, component, modDir string) bool {
+func hasDedicatedDumpDiffuse(inputFiles *modFiles, resources []modelViewerResource, component, modDir string) bool {
 	return slices.ContainsFunc(resources, func(resource modelViewerResource) bool {
 		match := wwmiDumpTexRE.FindStringSubmatch(slashPath(resource.Filename))
 		if match == nil || match[1] != component {
 			return false
 		}
-		resolved := viewerResourcePath(modDir, resource.Filename)
+		resolved := viewerResourcePath(inputFiles, modDir, resource.Filename)
 		if resolved == "" {
 			return false
 		}
@@ -280,7 +280,12 @@ func hasDedicatedDumpDiffuse(resources []modelViewerResource, component, modDir 
 	})
 }
 
-func attachWwmiDumpTextures(meshes []modelViewerDirectMesh, resources []modelViewerResource, modDir string) {
+func attachWwmiDumpTextures(
+	inputFiles *modFiles,
+	meshes []modelViewerDirectMesh,
+	resources []modelViewerResource,
+	modDir string,
+) {
 	targets := make([]*modelViewerDirectMesh, 0)
 	for index := range meshes {
 		mesh := &meshes[index]
@@ -298,7 +303,7 @@ func attachWwmiDumpTextures(meshes []modelViewerDirectMesh, resources []modelVie
 
 	hintCache := make(map[string]*wwmiTextureHint)
 	inspect := func(relative string) *wwmiTextureHint {
-		resolved := viewerResourcePath(modDir, relative)
+		resolved := viewerResourcePath(inputFiles, modDir, relative)
 		if resolved == "" {
 			return nil
 		}
@@ -763,7 +768,7 @@ func readFilePrefix(path string, length int) []byte {
 	return buf[:n]
 }
 
-func viewerResourcePath(modDir, relative string) string {
+func viewerResourcePath(inputFiles *modFiles, modDir, relative string) string {
 	relative = strings.TrimSpace(relative)
 	if relative == "" {
 		return ""
@@ -772,7 +777,11 @@ func viewerResourcePath(modDir, relative string) string {
 	if !platform.SameOrChildPath(modDir, cleaned) {
 		return ""
 	}
-	return cleaned
+	path, err := inputFiles.path(cleaned)
+	if err != nil {
+		return ""
+	}
+	return path
 }
 
 func slashPath(value string) string {

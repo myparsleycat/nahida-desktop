@@ -1,7 +1,6 @@
 package modelviewer
 
 import (
-	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -137,10 +136,9 @@ func (c *modelViewerGameStreamCaptures) collectPositions(
 		vertexCount, checked := c.vertexCounts[key]
 		if !checked {
 			if path, ok := c.cache.modBufferPath(c.modDir, input.Filename); ok {
-				info, err := os.Stat(path)
-				if err == nil && info.Mode().IsRegular() && info.Size() <= maxModelViewerBufferFileBytes &&
-					info.Size()%int64(input.Stride) == 0 {
-					vertexCount = int(info.Size() / int64(input.Stride))
+				size, err := c.cache.fileSize(path)
+				if err == nil && size <= maxModelViewerBufferFileBytes && size%int64(input.Stride) == 0 {
+					vertexCount = int(size / int64(input.Stride))
 				}
 			}
 			c.vertexCounts[key] = vertexCount

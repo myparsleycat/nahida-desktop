@@ -3,6 +3,7 @@ package modelviewer
 import (
 	"bytes"
 	"context"
+	"errors"
 	"image"
 	"image/color"
 	"image/draw"
@@ -12,6 +13,10 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/klauspost/compress/zstd"
+
+	"nahida.live/desktop/internal/appdata"
 )
 
 const overlayTestINI = `
@@ -928,6 +933,68 @@ func TestModelViewerOverlayMenuPageVariations(t *testing.T) {
 func TestModelViewerOverlayMenuSkipsTexturesTheRendererCannotShow(t *testing.T) {
 	if menus := buildOverlayTestMenu(t, "frame.tga"); len(menus) != 0 {
 		t.Fatalf("menus = %+v, want none", menus)
+	}
+}
+
+func TestModelViewerOverlayTexturesFollowStagedFileLifetime(t *testing.T) {
+	root := t.TempDir()
+	store, err := appdata.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := &modFiles{ctx: t.Context(), root: root, requested: root, store: store}
+	t.Cleanup(func() { _ = files.close() })
+	encoder, err := zstd.NewWriter(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = encoder.Close() }()
+
+	service := New()
+	session := service.protocol.CreateMemorySession()
+	t.Cleanup(func() { service.protocol.CleanupMemorySession(session) })
+	sources := []struct {
+		name  string
+		data  []byte
+		width int
+	}{
+		{"frame.png", encodeColorPNG(2, 2), 2},
+		{"frame.texture", encodeColorPNG(4, 4), 4},
+		{"frame.dds", encodeModelViewerBC1DDS(t, 16, 16, 1, 0), 16},
+	}
+	urls := make([]string, len(sources))
+	served := make(map[string]string)
+	for i, source := range sources {
+		writeTextureFile(t, root, source.name+".nzst", encoder.EncodeAll(source.data, nil))
+		path, err := files.path(filepath.Join(root, source.name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		menus := service.serveModelViewerOverlayTextures(t.Context(), session, files, served, []ModelViewerOverlayMenu{{
+			Pages: []ModelViewerOverlayPage{{Quads: []ModelViewerOverlayQuad{{Path: path}}}},
+		}})
+		if len(menus) != 1 {
+			t.Fatalf("overlay with %s was dropped", source.name)
+		}
+		urls[i] = menus[0].Pages[0].Quads[0].Path
+	}
+	for i, url := range urls {
+		data, err := service.ReadResource(t.Context(), url)
+		if err != nil {
+			t.Fatalf("read %s through session: %v", sources[i].name, err)
+		}
+		config, err := png.DecodeConfig(bytes.NewReader(data))
+		if err != nil || config.Width != sources[i].width {
+			t.Fatalf("overlay %s width = %d, decode error = %v", sources[i].name, config.Width, err)
+		}
+	}
+	if err := files.close(); err != nil {
+		t.Fatal(err)
+	}
+	for i, url := range urls {
+		if _, err := service.ReadResource(t.Context(), url); !errors.Is(err, context.Canceled) {
+			t.Errorf("read %s after staged files were closed: %v", sources[i].name, err)
+		}
 	}
 }
 

@@ -24,14 +24,14 @@ const (
 
 var wwmiRecoveryFileRE = regexp.MustCompile(`(?i)^Components-(\d+(?:-\d+)*)\s+t=[0-9a-f]{8}\.dds$`)
 
-func recoverWwmiDumpTextures(
+func recoverWwmiDumpTextures(inputFiles *modFiles,
 	ctx context.Context,
 	modDir string,
 	meshes []modelViewerDirectMesh,
 	resources []modelViewerResource,
 	declaredPaths []string,
 ) error {
-	inspect := newWwmiRecoveryInspector(ctx, modDir)
+	inspect := newWwmiRecoveryInspector(inputFiles, ctx, modDir)
 	directories := make(map[string][]string)
 	for meshIndex := range meshes {
 		if err := ctx.Err(); err != nil {
@@ -77,7 +77,7 @@ func recoverWwmiDumpTextures(
 				if len(directories) >= maxWwmiRecoveryDirectories {
 					continue
 				}
-				files = readWwmiRecoveryDirectory(ctx, modDir, dir)
+				files = readWwmiRecoveryDirectory(inputFiles, ctx, modDir, dir)
 				directories[key] = files
 			}
 			for _, file := range files {
@@ -114,7 +114,7 @@ func recoverWwmiDumpTextures(
 // a replacement to the mod's draws too, but the INI forms a unit of its own, so
 // the dump binders never saw its files. Only a dedicated dump name ties a file
 // to the component; a shared one is as likely a helper map of another part.
-func attachSiblingWwmiDumpDiffuse(
+func attachSiblingWwmiDumpDiffuse(inputFiles *modFiles,
 	ctx context.Context,
 	modDir string,
 	meshes []modelViewerDirectMesh,
@@ -123,7 +123,7 @@ func attachSiblingWwmiDumpDiffuse(
 	if len(siblings) == 0 {
 		return nil
 	}
-	inspect := newWwmiRecoveryInspector(ctx, modDir)
+	inspect := newWwmiRecoveryInspector(inputFiles, ctx, modDir)
 	for meshIndex := range meshes {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -179,7 +179,7 @@ func setInferredWwmiDiffuse(mesh *modelViewerDirectMesh, file string) {
 	mesh.textureDumpInferred = true
 }
 
-func newWwmiRecoveryInspector(ctx context.Context, modDir string) func(string) *wwmiTextureHint {
+func newWwmiRecoveryInspector(inputFiles *modFiles, ctx context.Context, modDir string) func(string) *wwmiTextureHint {
 	hints := make(map[string]*wwmiTextureHint)
 	remainingBytes := int64(maxWwmiRecoveryBytes)
 	return func(relative string) *wwmiTextureHint {
@@ -193,6 +193,10 @@ func newWwmiRecoveryInspector(ctx context.Context, modDir string) func(string) *
 		hints[key] = nil
 		path, err := resolveModelViewerResourcePath(modDir, modDir, relative)
 		if err != nil || !platform.SameOrChildPath(modDir, path) {
+			return nil
+		}
+		path, err = inputFiles.path(path)
+		if err != nil {
 			return nil
 		}
 		release, err := diskio.Acquire(ctx, path)
@@ -211,7 +215,7 @@ func newWwmiRecoveryInspector(ctx context.Context, modDir string) func(string) *
 	}
 }
 
-func readWwmiRecoveryDirectory(ctx context.Context, modDir, relative string) []string {
+func readWwmiRecoveryDirectory(inputFiles *modFiles, ctx context.Context, modDir, relative string) []string {
 	path, err := resolveModelViewerResourcePath(modDir, modDir, relative)
 	if err != nil || !platform.SameOrChildPath(modDir, path) {
 		return nil
@@ -231,7 +235,7 @@ func readWwmiRecoveryDirectory(ctx context.Context, modDir, relative string) []s
 		return nil
 	}
 	var files []string
-	for _, entry := range entries {
+	for _, entry := range inputFiles.logicalEntries(path, entries) {
 		if entry.Type().IsRegular() && wwmiRecoveryFileRE.MatchString(entry.Name()) {
 			files = append(files, filepath.ToSlash(filepath.Join(relative, entry.Name())))
 		}

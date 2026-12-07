@@ -14,7 +14,7 @@ var faceTextureExcludeRE = regexp.MustCompile(`(?i)light|normal|material|shadow|
 // collectModelViewerFaceTextures returns the images of the first face-named texture override of an INI that replaces
 // a game texture by hash without drawing, with the conditions under which each applies. Mods that leave the face mesh
 // to the game replace its diffuse this way; an override whose image a draw of the INI already uses is left out.
-func collectModelViewerFaceTextures(
+func collectModelViewerFaceTextures(inputFiles *modFiles,
 	modDir string,
 	sections []modINISection,
 	resources []modelViewerResource,
@@ -66,7 +66,8 @@ func collectModelViewerFaceTextures(
 		if len(files) == 0 || claimed {
 			continue
 		}
-		if !hashTextureSuffixRE.MatchString(section.Name) && hashImageHint(files[0].file, modDir).role != "diffuse" {
+		if !hashTextureSuffixRE.MatchString(section.Name) &&
+			hashImageHint(inputFiles, files[0].file, modDir).role != "diffuse" {
 			continue
 		}
 		for index := range files {

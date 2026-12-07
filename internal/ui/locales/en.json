@@ -1856,6 +1856,7 @@
           "wallpaper_monitor_primary": "Monitor {{index}} (primary) · {{width}}×{{height}}",
           "remove_wallpaper": "Remove Live Wallpaper",
           "wallpaper_saving": "Preparing live wallpaper…",
+          "compressed_mod_read_only": "Enable the mod and reopen it to edit.",
           "save_to_ini": "Save to INI",
           "save_as_preset": "Save as preset",
           "apply_preset": "Apply preset",

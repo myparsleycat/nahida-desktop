@@ -172,7 +172,8 @@ func (v *ModelViewer) gamePreviewEnabled() bool {
 // choice, to the running games that load the mod, or has the games set back their values once nothing is
 // previewed.
 func (v *ModelViewer) syncGamePreview() {
-	if v.preview == nil || v.scene == nil || v.tools == nil || !v.gameLinked || !v.gamePreviewEnabled() {
+	if v.preview == nil || v.scene == nil || v.tools == nil || !v.gameLinked || v.modReadOnly() ||
+		!v.gamePreviewEnabled() {
 		if v.gamePreviewShown {
 			v.gamePreviewShown = false
 			v.gamePreview.Show(nil)
@@ -311,7 +312,7 @@ func (v *ModelViewer) toggleControls(
 	const pad = 16
 	inner := width - 2*pad
 	panel := fairy.Col().Gap(12).Pad(pad)
-	if v.gameLinked {
+	if v.gameLinked && !v.modReadOnly() {
 		panel.Child(fairy.Row(
 			kit.Button(T("page.tools.model_viewer.menu.apply_to_game"), v.applyTogglesToGame, kit.Ghost, kit.Small,
 				kit.Icon(lucide.Gamepad2), kit.Disabled(v.applyingToGame), kit.Loading(v.applyingToGame)),

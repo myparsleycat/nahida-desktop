@@ -288,15 +288,16 @@ type IniResult struct {
 
 // ModInfo describes one mod folder. Name omits the DISABLED prefix; IsEnabled carries that state.
 type ModInfo struct {
-	ID            string      `json:"id"`
-	Name          string      `json:"name"`
-	Path          string      `json:"path"`
-	IsEnabled     bool        `json:"isEnabled"`
-	Preview       *string     `json:"preview,omitempty"`
-	PreviewImages []string    `json:"previewImages,omitempty"`
-	Mtime         float64     `json:"mtime"`
-	Size          float64     `json:"size"`
-	Inis          []IniResult `json:"inis"`
+	ID               string      `json:"id"`
+	Name             string      `json:"name"`
+	Path             string      `json:"path"`
+	IsEnabled        bool        `json:"isEnabled"`
+	Preview          *string     `json:"preview,omitempty"`
+	PreviewImages    []string    `json:"previewImages,omitempty"`
+	Mtime            float64     `json:"mtime"`
+	Size             float64     `json:"size"`
+	Inis             []IniResult `json:"inis"`
+	HasCompressedINI bool        `json:"-"`
 	// NteKeys is filled by the full scan of NTE mods, which have no INI.
 	NteKeys []NteKey `json:"nteKeys,omitempty"`
 	// Dependencies is filled by the full scan only; the light scan reads no INI.

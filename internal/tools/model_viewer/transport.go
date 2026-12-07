@@ -396,6 +396,7 @@ type ModelViewerTransport struct {
 	MemorySessionID string `json:"memorySessionId"`
 	INIPath         string `json:"iniPath"`
 	ModPath         string `json:"modPath"`
+	ReadOnly        bool   `json:"-"`
 	// OpenedModPath is the physical directory used to read a mod viewer scene.
 	OpenedModPath string  `json:"-"`
 	Name          string  `json:"name"`

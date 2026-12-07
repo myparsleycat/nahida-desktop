@@ -27,7 +27,7 @@ var (
 	modelViewerMultiScalarRE = regexp.MustCompile(`(?i)^x(88|89)\s*=\s*\$(\w+)\s*$`)
 )
 
-func collectAdditionalModelViewerShapeKeys(
+func collectAdditionalModelViewerShapeKeys(inputFiles *modFiles,
 	sections []modINISection,
 	resources map[string]modelViewerResource,
 	modDir string,
@@ -35,7 +35,7 @@ func collectAdditionalModelViewerShapeKeys(
 	var output []modelViewerShapeKey
 	output = append(output, collectSimpleModelViewerShapeKeys(sections, resources, modDir)...)
 	output = append(output, collectX88ModelViewerShapeKeys(sections, resources, modDir)...)
-	output = append(output, collectSparseModelViewerShapeKeys(sections, resources, modDir)...)
+	output = append(output, collectSparseModelViewerShapeKeys(inputFiles, sections, resources, modDir)...)
 	output = append(output, collectMultiModelViewerShapeKeys(sections, resources, modDir)...)
 	seen := make(map[string]bool)
 	kept := output[:0]
@@ -216,7 +216,7 @@ func collectX88ModelViewerShapeKeys(
 	return output
 }
 
-func collectSparseModelViewerShapeKeys(
+func collectSparseModelViewerShapeKeys(inputFiles *modFiles,
 	sections []modINISection,
 	resources map[string]modelViewerResource,
 	modDir string,
@@ -296,7 +296,7 @@ func collectSparseModelViewerShapeKeys(
 		seen[variable] = true
 		output = append(output, sparseKey(variable, shapeID+shapeID/127, nil))
 	}
-	for _, wave := range findModelViewerShapeWaves(sections, modDir) {
+	for _, wave := range findModelViewerShapeWaves(inputFiles, sections, modDir) {
 		output = append(output, sparseKey(wave.phase, wave.slot, &wave.wave))
 	}
 	return output

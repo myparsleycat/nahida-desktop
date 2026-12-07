@@ -291,7 +291,7 @@ func modelViewerEFMISegmentMeshIDs(
 	})
 }
 
-func detectModelViewerEFMIArmature(
+func detectModelViewerEFMIArmature(inputFiles *modFiles,
 	root, shaderBaseDir, scopeID string,
 	sections []modINISection,
 	effective, raw map[string]modelViewerResource,
@@ -318,7 +318,7 @@ func detectModelViewerEFMIArmature(
 		if !ok {
 			continue
 		}
-		shader, shaderOK := readModelViewerComputeShader(root, shaderBaseDir, pass.shader)
+		shader, shaderOK := readModelViewerComputeShader(inputFiles, root, shaderBaseDir, pass.shader)
 		if !shaderOK {
 			continue
 		}
@@ -327,9 +327,9 @@ func detectModelViewerEFMIArmature(
 			continue
 		}
 		base := effective[modelViewerNormalizeKey(pass.out)]
-		baseSource, baseOK := modelViewerComputeSource(root, base)
-		blendSource, blendOK := modelViewerComputeSource(root, raw[modelViewerNormalizeKey(pass.blend)])
-		currentPose, poseOK := modelViewerComputeSource(root, raw[modelViewerNormalizeKey(pass.pose)])
+		baseSource, baseOK := modelViewerComputeSource(inputFiles, root, base)
+		blendSource, blendOK := modelViewerComputeSource(inputFiles, root, raw[modelViewerNormalizeKey(pass.blend)])
+		currentPose, poseOK := modelViewerComputeSource(inputFiles, root, raw[modelViewerNormalizeKey(pass.pose)])
 		if raw[modelViewerNormalizeKey(pass.out)].Filename != "" || !baseOK || !blendOK || !poseOK ||
 			baseSource.Stride != modelViewerEFMIVertexStride || blendSource.Stride != kernel.blendStride ||
 			blendSource.ByteLength/int64(kernel.blendStride) != baseSource.ByteLength/modelViewerEFMIVertexStride ||
@@ -400,7 +400,7 @@ func detectModelViewerEFMIArmature(
 			FrameCount: frameCount,
 		},
 	}
-	deformer.ShapePasses = detectModelViewerEFMIShapePasses(
+	deformer.ShapePasses = detectModelViewerEFMIShapePasses(inputFiles,
 		root, deformerID, sections, effective, raw, defaults, runTargets, segments, total,
 	)
 	clips, explicitRange := detectModelViewerGIMIShapePoseClips(
@@ -612,7 +612,7 @@ func collectModelViewerEFMIShapeComponents(sections []modINISection) map[string]
 // detectModelViewerEFMIShapePasses turns the sine-driven shape keys of a run
 // command list into shape passes over the merged records. A key that cannot be
 // resolved leaves the pose animation intact without it.
-func detectModelViewerEFMIShapePasses(
+func detectModelViewerEFMIShapePasses(inputFiles *modFiles,
 	root, deformerID string,
 	sections []modINISection,
 	effective, raw map[string]modelViewerResource,
@@ -651,7 +651,7 @@ func detectModelViewerEFMIShapePasses(
 				if match == nil {
 					continue
 				}
-				key, ok := resolveModelViewerEFMIShapeKey(
+				key, ok := resolveModelViewerEFMIShapeKey(inputFiles,
 					root,
 					components[component],
 					shapeKey,
@@ -704,7 +704,7 @@ func detectModelViewerEFMIShapePasses(
 	return output
 }
 
-func resolveModelViewerEFMIShapeKey(
+func resolveModelViewerEFMIShapeKey(inputFiles *modFiles,
 	root string,
 	component modelViewerEFMIShapeComponent,
 	shapeKey int,
@@ -714,10 +714,14 @@ func resolveModelViewerEFMIShapeKey(
 	if shapeKey < 0 || shapeKey >= modelViewerEFMIShapeKeyLimit {
 		return modelViewerEFMIShapeKey{}, false
 	}
-	position, positionOK := modelViewerComputeSource(root, effective[modelViewerNormalizeKey(component.position)])
-	configs, configsOK := modelViewerComputeSource(root, raw[modelViewerNormalizeKey(component.configs)])
-	ids, idsOK := modelViewerComputeSource(root, raw[modelViewerNormalizeKey(component.ids)])
-	deltas, deltasOK := modelViewerComputeSource(root, raw[modelViewerNormalizeKey(component.deltas)])
+	position, positionOK := modelViewerComputeSource(
+		inputFiles,
+		root,
+		effective[modelViewerNormalizeKey(component.position)],
+	)
+	configs, configsOK := modelViewerComputeSource(inputFiles, root, raw[modelViewerNormalizeKey(component.configs)])
+	ids, idsOK := modelViewerComputeSource(inputFiles, root, raw[modelViewerNormalizeKey(component.ids)])
+	deltas, deltasOK := modelViewerComputeSource(inputFiles, root, raw[modelViewerNormalizeKey(component.deltas)])
 	if !positionOK || !configsOK || !idsOK || !deltasOK || ids.Stride != 4 || deltas.Stride != 2 ||
 		configs.ByteLength != modelViewerEFMIShapeConfigBytes || deltas.ByteLength != ids.ByteLength/4*6 {
 		return modelViewerEFMIShapeKey{}, false

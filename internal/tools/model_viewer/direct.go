@@ -184,7 +184,12 @@ func buildModelViewerDirectMeshesPrepared(
 		return nil, nil, nil, nil, nil, scanErr
 	}
 	if len(scanned) > 0 {
-		return scanned, textures, resources, collectModelViewerShapeKeys(sections, resources, modDir), bufferRules, nil
+		return scanned, textures, resources, collectModelViewerShapeKeys(
+			cache.source,
+			sections,
+			resources,
+			modDir,
+		), bufferRules, nil
 	}
 	output, legacyErr := buildModelViewerLegacyMeshes(modelViewerLegacyBuild{
 		iniPath:   iniPath,
@@ -201,7 +206,7 @@ func buildModelViewerDirectMeshesPrepared(
 	if legacyErr != nil {
 		return nil, nil, nil, nil, nil, legacyErr
 	}
-	return output, textures, resources, collectModelViewerShapeKeys(sections, resources, modDir), nil, nil
+	return output, textures, resources, collectModelViewerShapeKeys(cache.source, sections, resources, modDir), nil, nil
 }
 
 // modelViewerLegacyBuild carries the shared inputs of the legacy mesh build.
@@ -289,8 +294,9 @@ func buildModelViewerLegacyMeshes(build modelViewerLegacyBuild) ([]modelViewerDi
 		)
 		fmtKey := fmt.Sprintf("%s|%s|%s|%d|%s|%s", modDir, assetPath, ib.Filename, group.Stride, layoutName, ib.Format)
 		layout, loadErr := cache.fmtLayout(fmtKey, func() (modelViewerFmtLayout, error) {
-			if assetPath != "" || regularFile(localFMT) {
-				return loadModelViewerFmt(modDir, assetPath, ib, group.Stride, layoutName)
+			info, err := cache.source.probe(localFMT)
+			if assetPath != "" || err == nil && info.Mode().IsRegular() {
+				return loadModelViewerFmt(cache.source, modDir, assetPath, ib, group.Stride, layoutName)
 			}
 			return modelViewerFmtLayout{}, fmt.Errorf("asset layout path is not configured")
 		})
@@ -546,8 +552,8 @@ func buildModelViewerLegacyMeshes(build modelViewerLegacyBuild) ([]modelViewerDi
 	}
 	attachFamilyAndStemTextures(output, sections, resources, conditionVariables)
 	attachIbComponentDumpTextures(output, sections, slices.Concat(resources, build.siblings))
-	bindHashImageTextures(output, sections, resources, modDir, conditionVariables)
-	attachWwmiDumpTextures(output, resources, modDir)
+	bindHashImageTextures(cache.source, output, sections, resources, modDir, conditionVariables)
+	attachWwmiDumpTextures(cache.source, output, resources, modDir)
 	releaseBorrowedSiblingTextures(output)
 	for meshIndex := range output {
 		output[meshIndex].conditions = normalizeModelViewerDNFWithDomains(

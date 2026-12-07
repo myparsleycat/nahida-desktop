@@ -14,6 +14,7 @@ type modelViewerSession struct {
 	modPath   string
 	evaluator *modelViewerEvaluator
 	cancel    context.CancelFunc
+	files     *modFiles
 	// drawSources maps transport mesh IDs to their INI draw call.
 	drawSources map[string]DrawSource
 	// spool holds the session's mesh buffers, or is nil when they stay in memory.
@@ -49,6 +50,14 @@ func (t *Service) releaseModelViewerResources(sessionID string, spool *modelView
 		_ = infra.ReportError(t.log, err, "Tools.CleanupModelViewer", infra.Diagnostic{
 			Operation: "remove-spool",
 			Fields:    map[string]any{"memorySessionId": sessionID, "path": spool.path},
+		})
+	}
+}
+
+func (t *Service) removeModFiles(files *modFiles) {
+	if err := files.close(); err != nil {
+		_ = infra.ReportError(t.log, err, "Tools.CleanupModelViewer", infra.Diagnostic{
+			Operation: "remove-mod-files", Fields: map[string]any{"path": files.stagingDir()},
 		})
 	}
 }
@@ -145,6 +154,7 @@ func (t *Service) CleanupModelViewer(_ context.Context, memorySessionID string) 
 	t.modelViewerMu.Unlock()
 	if exists {
 		t.releaseModelViewerResources(memorySessionID, session.spool)
+		t.removeModFiles(session.files)
 	}
 	return exists, nil
 }
@@ -168,6 +178,7 @@ func (t *Service) shutdownModelViewer() error {
 	t.modelViewerMu.Unlock()
 	for id, session := range sessions {
 		t.releaseModelViewerResources(id, session.spool)
+		t.removeModFiles(session.files)
 	}
 	return nil
 }

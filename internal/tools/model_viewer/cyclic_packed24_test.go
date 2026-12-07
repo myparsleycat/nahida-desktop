@@ -1,6 +1,7 @@
 package modelviewer
 
 import (
+	"bytes"
 	"context"
 	"encoding/binary"
 	"math"
@@ -9,6 +10,10 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/klauspost/compress/zstd"
+
+	"nahida.live/desktop/internal/appdata"
 )
 
 var packedObjectAnimShader24 = strings.Replace(packedObjectAnimShader,
@@ -93,13 +98,14 @@ filename = WashroomANormalMap.png
 [ResourceWashroomALightMap]
 filename = WashroomALightMap.png
 `
-	for name, data := range map[string][]byte{
+	inputs := map[string][]byte{
 		"mod.ini": []byte(ini), "anim.hlsl": []byte(packedObjectAnimShader24),
 		"Washroom.buf": position, "WashroomA.ib": modelViewerUint32Bytes([]uint32{0, 1, 2}),
 		"blend.buf": make([]byte, 3*32), "pose.buf": make([]byte, 4*2*48),
 		"WashroomADiffuse.png": encodeTinyPNG(), "WashroomANormalMap.png": encodeTinyPNG(),
 		"WashroomALightMap.png": encodeTinyPNG(),
-	} {
+	}
+	for name, data := range inputs {
 		if err := os.WriteFile(filepath.Join(dir, name), data, 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -172,6 +178,51 @@ filename = WashroomALightMap.png
 			t.Fatalf("diffuse payload=%+v", payload.Textures[mesh.TexKey])
 		}
 	}
+
+	t.Run("compressed animation inputs", func(t *testing.T) {
+		encoder, err := zstd.NewWriter(nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = encoder.Close() }()
+		for _, name := range []string{"anim.hlsl", "Washroom.buf", "blend.buf", "pose.buf"} {
+			path := filepath.Join(dir, name)
+			if err := os.WriteFile(path+".nzst", encoder.EncodeAll(inputs[name], nil), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Remove(path); err != nil {
+				t.Fatal(err)
+			}
+		}
+		store, err := appdata.Open(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		compressed := New()
+		compressed.UseAppData(store)
+		got, err := compressed.LoadModViewer(t.Context(), dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _, _ = compressed.CleanupModelViewer(t.Context(), got.MemorySessionID) })
+		if len(got.ComputeDeformers) != 1 || len(got.Animations) != 1 || got.ComputeDeformers[0].Pose == nil {
+			t.Fatalf("compressed inputs did not produce the same animation: %+v", got.Animations)
+		}
+		deformer := got.ComputeDeformers[0]
+		if base := readModelViewerProtocolBytes(t, compressed.protocol, deformer.Base.URL); !bytes.Equal(base, data) {
+			t.Fatal("compressed base decoded differently")
+		}
+		if frames := readModelViewerProtocolBytes(
+			t,
+			compressed.protocol,
+			deformer.Pose.Frames.URL,
+		); !bytes.Equal(
+			frames,
+			inputs["pose.buf"],
+		) {
+			t.Fatal("compressed pose frames decoded differently")
+		}
+	})
 }
 
 func TestModelViewerCyclicPacked24RejectsMismatchedStride(t *testing.T) {
@@ -214,7 +265,7 @@ filename = pose.buf
 	meshes := []modelViewerDirectMesh{
 		{id: "mesh", positionFile: "base.buf", geometry: &modelViewerGeometry{VertexCount: 3}},
 	}
-	if deformer, clips := detectModelViewerComputeAnimation(
+	if deformer, clips := detectModelViewerComputeAnimation(nil,
 		dir,
 		dir,
 		"",

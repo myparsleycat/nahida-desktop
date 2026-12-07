@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"hash/fnv"
 	"maps"
@@ -27,6 +28,8 @@ import (
 
 const modelViewerSurfaceKey = "model-viewer.surface"
 
+var errViewerToolReadOnly = errors.New("the mod is read-only")
+
 // ModelViewer is the screen of one model viewer window: a mod rendered with an orbit camera beside the
 // toggles its INI declares. Its state belongs to the UI thread.
 type ModelViewer struct {
@@ -42,9 +45,10 @@ type ModelViewer struct {
 	cancel context.CancelFunc
 	closed bool
 
-	loading bool
-	loadErr string
-	scene   *viewerScene
+	loading      bool
+	loadErr      string
+	toolReadOnly bool
+	scene        *viewerScene
 	// opened is set once a scene installs. Until then openFailed, when set, takes a load failure instead of the
 	// viewer showing it, as the mod screen keeps its dialog closed until the model loads.
 	opened          bool
@@ -213,11 +217,15 @@ type ModelViewer struct {
 }
 
 // NewModelViewer makes the viewer of the mod at path and starts loading it. Call it on the UI thread.
-func (s *Shell) NewModelViewer(path string) *ModelViewer { return s.newModelViewer(path, nil, nil) }
+func (s *Shell) NewModelViewer(path string) *ModelViewer {
+	return s.newModelViewer(path, nil, nil, nil)
+}
 
 // newModelViewer opens a viewer of the mod at path, or of a Blender live link scene when blender is set; path is
 // then only the viewer's name.
-func (s *Shell) newModelViewer(path string, blender *viewerBlenderSource, wallpaper *ViewerWallpaper) *ModelViewer {
+func (s *Shell) newModelViewer(
+	path string, blender *viewerBlenderSource, wallpaper *ViewerWallpaper, tool *viewerTool,
+) *ModelViewer {
 	parent := context.Background()
 	if wallpaper != nil && wallpaper.AssetDir != "" {
 		var game string
@@ -230,6 +238,7 @@ func (s *Shell) newModelViewer(path string, blender *viewerBlenderSource, wallpa
 	v := &ModelViewer{
 		blender:     blender,
 		wallpaper:   wallpaper,
+		tool:        tool,
 		shell:       s,
 		tools:       s.deps.Tools,
 		platform:    s.deps.Platform,
@@ -349,6 +358,7 @@ func (v *ModelViewer) read(ctx context.Context, url string) ([]byte, error) {
 // load reads the mod on a background goroutine and installs it on the UI thread.
 func (v *ModelViewer) load() {
 	v.loading, v.loadErr, v.uploadErr = true, "", ""
+	v.toolReadOnly = false
 	v.wallpaperReady = false
 	v.releaseScene()
 	ctx := v.ctx
@@ -358,12 +368,20 @@ func (v *ModelViewer) load() {
 	}()
 }
 
+func (v *ModelViewer) modReadOnly() bool {
+	return v.toolReadOnly || v.scene != nil && v.scene.transport.ReadOnly
+}
+
 func (v *ModelViewer) finishLoad(ctx context.Context, scene *viewerScene, err error) {
 	if v.closed || ctx.Err() != nil {
 		v.disposeScene(scene)
 		return
 	}
 	v.loading = false
+	if errors.Is(err, errViewerToolReadOnly) {
+		v.toolReadOnly = true
+		return
+	}
 	if err != nil || !v.isWallpaperPlayback() {
 		defer v.finishWallpaperLoad(err)
 	}
@@ -384,7 +402,7 @@ func (v *ModelViewer) loadScene(ctx context.Context) (scene *viewerScene, err er
 	go warmViewerRenderer()
 	stage := "wait-startup"
 	defer func() {
-		if err != nil && !infra.IsCancellationError(err) && ctx.Err() == nil {
+		if err != nil && !errors.Is(err, errViewerToolReadOnly) && !infra.IsCancellationError(err) && ctx.Err() == nil {
 			err = infra.ReportError(v.log, err, "ModelViewer.load", infra.Diagnostic{
 				Operation: "load", Stage: stage, Fields: map[string]any{"modPath": v.path},
 			})
@@ -415,6 +433,10 @@ func (v *ModelViewer) loadScene(ctx context.Context) (scene *viewerScene, err er
 		if transport.MemorySessionID != "" {
 			_, _ = v.tools.CleanupModelViewer(context.Background(), transport.MemorySessionID)
 		}
+	}
+	if v.tool != nil && transport.ReadOnly {
+		release()
+		return nil, errViewerToolReadOnly
 	}
 	var charDone chan *viewerCharacterLoad
 	if v.blender == nil {
@@ -1523,7 +1545,7 @@ func (s *Shell) openViewer(path string, blender *viewerBlenderSource) {
 		}
 		s.closeModelViewer()
 	}
-	v := s.newModelViewer(path, blender, nil)
+	v := s.newModelViewer(path, blender, nil, nil)
 	v.openFailed = func(err error) {
 		if s.mods.viewer != v {
 			return

@@ -121,6 +121,7 @@ type modelViewerMeshPayload struct {
 }
 
 type modelViewerPayloadOptions struct {
+	files                  *modFiles
 	ddsPreviewMaxDimension uint32
 	// Smaller target reached through a stored mip, or else by decoding and
 	// scaling the texture into the fallback image.
@@ -194,7 +195,7 @@ func (t *Service) storeModelViewerTexture(
 	}
 
 	traits := profile.traits()
-	directURL := t.protocol.LocalFileURL(texture.Path, true)
+	var directURL string
 	directMetadata := *texture.DDS
 	previewLimit, resample := modelViewerDDSPreviewLimit(*texture.DDS, options)
 
@@ -212,7 +213,7 @@ func (t *Service) storeModelViewerTexture(
 		previewURL, previewErr := t.protocol.StoreMemoryLoader(
 			sessionID,
 			previewID,
-			func(loadCtx context.Context) ([]byte, error) {
+			options.files.guard(func(loadCtx context.Context) ([]byte, error) {
 				startedAt := time.Now()
 				data, loadErr := prepareModelViewerDDSPreviewWithLimit(
 					loadCtx,
@@ -256,7 +257,7 @@ func (t *Service) storeModelViewerTexture(
 					"StaticGlb.loadForViewer",
 				)
 				return data, nil
-			},
+			}),
 		)
 		if previewErr != nil {
 			return ModelViewerTextureTransport{}, ids, previewErr
@@ -272,7 +273,7 @@ func (t *Service) storeModelViewerTexture(
 		sessionID,
 		fallbackID,
 		"image/png",
-		func(loadCtx context.Context) ([]byte, error) {
+		options.files.guard(func(loadCtx context.Context) ([]byte, error) {
 			startedAt := time.Now()
 			data, loadErr := prepareModelViewerDDSFallback(
 				loadCtx,
@@ -315,7 +316,7 @@ func (t *Service) storeModelViewerTexture(
 				"StaticGlb.loadForViewer",
 			)
 			return data, nil
-		},
+		}),
 	)
 	if err != nil {
 		return ModelViewerTextureTransport{}, ids, err
@@ -326,6 +327,24 @@ func (t *Service) storeModelViewerTexture(
 		// loads the scaled fallback, while Format still drives its shader.
 		directURL = fallbackURL
 		directMetadata.Width, directMetadata.Height, directMetadata.MipCount = 0, 0, 0
+	}
+	if directURL == "" {
+		if options.files.staged(texture.Path) {
+			bufferID := "tex-dds:" + id
+			directURL, err = t.protocol.StoreMemoryLoader(
+				sessionID,
+				bufferID,
+				options.files.guard(func(ctx context.Context) ([]byte, error) {
+					return readModFile(ctx, texture.Path)
+				}),
+			)
+			if err != nil {
+				return ModelViewerTextureTransport{}, ids, err
+			}
+			ids = append(ids, bufferID)
+		} else {
+			directURL = t.protocol.LocalFileURL(texture.Path, true)
+		}
 	}
 	return ModelViewerTextureTransport{
 		URL:          directURL,
@@ -372,7 +391,7 @@ func writeModelViewerPayload(
 		}
 		transport.Textures[key] = entry
 	}
-	positionCache := &modelViewerPositionCache{limit: modelViewerPositionCacheBytes}
+	positionCache := &modelViewerPositionCache{limit: modelViewerPositionCacheBytes, files: options.files}
 	if err := t.prepareModelViewerComputeSources(ctx, sessionID, transport, meshes, positionCache); err != nil {
 		return err
 	}

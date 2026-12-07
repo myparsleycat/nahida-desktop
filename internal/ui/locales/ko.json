@@ -1849,6 +1849,7 @@
           "wallpaper_monitor_primary": "모니터 {{index}}(주 모니터) · {{width}}×{{height}}",
           "remove_wallpaper": "라이브 배경화면 해제",
           "wallpaper_saving": "라이브 배경화면 준비 중…",
+          "compressed_mod_read_only": "편집하려면 모드를 활성화한 뒤 다시 여세요.",
           "save_to_ini": "INI에 저장",
           "save_as_preset": "프리셋으로 저장",
           "apply_preset": "프리셋 적용",

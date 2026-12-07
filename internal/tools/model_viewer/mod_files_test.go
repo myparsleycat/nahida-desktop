@@ -1,0 +1,103 @@
+package modelviewer
+
+import (
+	"bytes"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/klauspost/compress/zstd"
+	"golang.org/x/sync/errgroup"
+
+	"nahida.live/desktop/internal/appdata"
+	"nahida.live/desktop/internal/platform"
+)
+
+func TestModFilesResolvesOneCopyAndPrefersOriginal(t *testing.T) {
+	root := t.TempDir()
+	store, err := appdata.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := &modFiles{ctx: t.Context(), root: root, requested: root, store: store}
+	t.Cleanup(func() { _ = files.close() })
+	encoder, err := zstd.NewWriter(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = encoder.Close() }()
+	logical := filepath.Join(root, "Mesh.buf")
+	payload := []byte("mesh bytes")
+	if err := os.WriteFile(logical+".NZST", encoder.EncodeAll(payload, nil), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var paths [2]string
+	var readers errgroup.Group
+	for index := range paths {
+		readers.Go(func() error {
+			requested := logical
+			if index == 1 {
+				requested = filepath.Join(root, "mesh.BUF")
+			}
+			path, err := files.path(requested)
+			paths[index] = path
+			return err
+		})
+	}
+	if err := readers.Wait(); err != nil {
+		t.Fatal(err)
+	}
+	if !files.staged(paths[0]) || !platform.SamePathFold(paths[0], paths[1]) {
+		t.Fatalf("concurrent reads resolved to %q and %q", paths[0], paths[1])
+	}
+	if data, err := files.readFile(logical); err != nil || !bytes.Equal(data, payload) {
+		t.Fatalf("restored contents = %q, %v", data, err)
+	}
+	if err := os.WriteFile(logical, []byte("original"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if data, err := files.readFile(logical); err != nil || string(data) != "original" {
+		t.Fatalf("plain file did not take priority: %q, %v", data, err)
+	}
+}
+
+func TestModFilesRejectsEscapingJunctionAndDiscardsCorruptOutput(t *testing.T) {
+	root, outside := t.TempDir(), t.TempDir()
+	store, err := appdata.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := &modFiles{ctx: t.Context(), root: root, requested: root, store: store}
+	t.Cleanup(func() { _ = files.close() })
+	encoder, err := zstd.NewWriter(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = encoder.Close() }()
+	encoded := encoder.EncodeAll(bytes.Repeat([]byte("buffer bytes"), 8192), nil)
+	if err := os.WriteFile(filepath.Join(outside, "asset.buf.nzst"), encoded, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(root, "Assets")
+	createViewerDirectoryLink(t, "junction", outside, link)
+	if _, err := files.path(filepath.Join(link, "asset.buf")); err == nil ||
+		!strings.Contains(err.Error(), "outside the resource folder") {
+		t.Fatalf("escaped archive: %v", err)
+	}
+	bad := filepath.Join(root, "bad.buf")
+	encoded[len(encoded)-1] ^= 1
+	if err := os.WriteFile(bad+".nzst", encoded, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if path, err := files.path(bad); err == nil || path != "" {
+		t.Fatalf("corrupt archive resolved to %q, %v", path, err)
+	}
+	if entries, err := os.ReadDir(files.stagingDir()); err != nil || len(entries) != 0 {
+		t.Fatalf("incomplete decoded files = %v, %v", entries, err)
+	}
+	if _, err := os.Stat(bad); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("corrupt archive created an original file: %v", err)
+	}
+}

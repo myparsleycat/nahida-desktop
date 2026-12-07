@@ -30,7 +30,7 @@ type modelViewerComputeBranchFrame struct {
 	variable, value, parentVariable, parentValue string
 }
 
-func detectModelViewerPackedShapeAnimation(
+func detectModelViewerPackedShapeAnimation(inputFiles *modFiles,
 	root, shaderBaseDir, scopeID string,
 	sections []modINISection,
 	reachable map[string]bool,
@@ -38,7 +38,14 @@ func detectModelViewerPackedShapeAnimation(
 	defaults map[string]any,
 	meshes []modelViewerDirectMesh,
 ) (*ModelViewerComputeDeformerTransport, []modelViewerPreparedAnimationClip) {
-	candidates := collectModelViewerPackedShapeCandidates(root, shaderBaseDir, sections, reachable, resources)
+	candidates := collectModelViewerPackedShapeCandidates(
+		inputFiles,
+		root,
+		shaderBaseDir,
+		sections,
+		reachable,
+		resources,
+	)
 	if len(candidates) == 0 {
 		return nil, nil
 	}
@@ -102,7 +109,7 @@ func detectModelViewerPackedShapeAnimation(
 	}, []modelViewerPreparedAnimationClip{buildModelViewerComputeFallbackClip(deformerID, "Shape Animation", frameCount, 30)}
 }
 
-func collectModelViewerPackedShapeCandidates(
+func collectModelViewerPackedShapeCandidates(inputFiles *modFiles,
 	root, shaderBaseDir string,
 	sections []modINISection,
 	reachable map[string]bool,
@@ -123,13 +130,13 @@ func collectModelViewerPackedShapeCandidates(
 			if !pass.usableForPackedShape() {
 				continue
 			}
-			shader, shaderOK := readModelViewerComputeShader(root, shaderBaseDir, pass.shader)
+			shader, shaderOK := readModelViewerComputeShader(inputFiles, root, shaderBaseDir, pass.shader)
 			angularScale, amplitude, bias, known := packedShapeShaderParameters(shader)
 			_, phaseOffset, expressionOK := parseModelViewerPhaseExpression(pass.x88)
 			base, baseOK := resources[modelViewerNormalizeKey(pass.t50)]
 			target, targetOK := resources[modelViewerNormalizeKey(pass.t51)]
-			baseSource, baseSourceOK := modelViewerComputeSource(root, base)
-			targetSource, targetSourceOK := modelViewerComputeSource(root, target)
+			baseSource, baseSourceOK := modelViewerComputeSource(inputFiles, root, base)
+			targetSource, targetSourceOK := modelViewerComputeSource(inputFiles, root, target)
 			if !shaderOK || !known || !expressionOK || !baseOK || !targetOK || !baseSourceOK || !targetSourceOK {
 				continue
 			}

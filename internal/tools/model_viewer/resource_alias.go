@@ -66,6 +66,7 @@ func resolveModelViewerEffectiveResourcesAt(
 	resources []modelViewerResource,
 	cache *modelViewerBufferCache,
 ) []modelViewerResource {
+	files := cache.modFiles()
 	candidates := append([]modelViewerResource(nil), resources...)
 	for index, resource := range candidates {
 		if resource.Filename == "" {
@@ -78,7 +79,7 @@ func resolveModelViewerEffectiveResourcesAt(
 
 		// Compute outputs can declare a file the mod omits and replace it at
 		// runtime. Follow their resource aliases only when that file is missing.
-		if _, err := os.Stat(path); os.IsNotExist(err) {
+		if _, err := files.probe(path); os.IsNotExist(err) {
 			candidates[index].Filename = ""
 		}
 	}
@@ -97,7 +98,7 @@ func resolveModelViewerEffectiveResourcesAt(
 			output[index] = resources[index]
 			continue
 		}
-		info, err := os.Stat(path)
+		info, err := files.probe(path)
 		if err != nil || !info.Mode().IsRegular() {
 			output[index] = resources[index]
 		}

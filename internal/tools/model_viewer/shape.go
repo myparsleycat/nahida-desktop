@@ -50,7 +50,7 @@ var (
 	modelViewerShapeDivideRE = regexp.MustCompile(`^\s*\$[\w.]+\s*/\s*(\d+(?:\.\d+)?)\s*$`)
 )
 
-func collectModelViewerShapeKeys(
+func collectModelViewerShapeKeys(inputFiles *modFiles,
 	sections []modINISection,
 	resources []modelViewerResource,
 	modDir string,
@@ -176,7 +176,7 @@ func collectModelViewerShapeKeys(
 		}
 		output = append(output, shape)
 	}
-	output = append(output, collectAdditionalModelViewerShapeKeys(sections, resourceMap, modDir)...)
+	output = append(output, collectAdditionalModelViewerShapeKeys(inputFiles, sections, resourceMap, modDir)...)
 	for index := range output {
 		output[index].modDir = modDir
 	}

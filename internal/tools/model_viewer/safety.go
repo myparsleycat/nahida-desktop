@@ -18,6 +18,7 @@ const (
 )
 
 type modelViewerLoadBudget struct {
+	files       *modFiles
 	root        string
 	logicalRoot string
 	seen        map[string]bool
@@ -68,7 +69,7 @@ func (b *modelViewerLoadBudget) validateReferencedResources(
 		if !isModelViewerBufferResource(resource) || b.seen[strings.ToLower(path)] {
 			continue
 		}
-		info, statErr := os.Stat(path)
+		info, statErr := b.files.stat(path)
 		if statErr != nil {
 			if os.IsNotExist(statErr) {
 				continue

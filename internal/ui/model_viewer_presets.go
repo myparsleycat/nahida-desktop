@@ -40,7 +40,7 @@ func (v *ModelViewer) loadTogglePresets() {
 }
 
 func (v *ModelViewer) togglePresetMenuItems() []kit.MenuItem {
-	if v.shell == nil || v.shell.deps.Mod == nil {
+	if v.shell == nil || v.shell.deps.Mod == nil || v.modReadOnly() {
 		return nil
 	}
 	presets := []kit.MenuItem{{Label: T("page.tools.model_viewer.menu.no_presets"), Disabled: true}}
@@ -175,7 +175,7 @@ func (v *ModelViewer) chooseStoreAndSave(store string) {
 
 // applyTogglePreset writes the preset to the INIs and the running games, then shows its values in the viewer.
 func (v *ModelViewer) applyTogglePreset(preset mod.TogglePreset) {
-	if v.applyingPreset || v.shell == nil {
+	if v.applyingPreset || v.shell == nil || v.modReadOnly() {
 		return
 	}
 	v.applyingPreset = true

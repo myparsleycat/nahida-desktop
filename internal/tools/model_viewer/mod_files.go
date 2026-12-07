@@ -1,0 +1,363 @@
+package modelviewer
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+
+	"golang.org/x/sys/windows"
+
+	"nahida.live/desktop/internal/appdata"
+	"nahida.live/desktop/internal/diskio"
+	"nahida.live/desktop/internal/nzst"
+	"nahida.live/desktop/internal/platform"
+)
+
+type modFiles struct {
+	ctx       context.Context
+	root      string
+	requested string
+	store     *appdata.Store
+	mu        sync.Mutex
+	readers   sync.RWMutex
+	closed    bool
+	dir       string
+	pending   map[string]*decodedModFile
+	bytes     int64
+	used      bool
+	failure   error
+}
+
+type decodedModFile struct {
+	done chan struct{}
+	path string
+	err  error
+}
+
+type modFileEntry struct {
+	fs.DirEntry
+	name string
+}
+
+func (e modFileEntry) Name() string { return e.name }
+
+func (s *modFiles) readDir(path string) ([]fs.DirEntry, error) {
+	if s == nil {
+		return os.ReadDir(path)
+	}
+	release, err := diskio.AcquireDir(s.ctx, path)
+	if err != nil {
+		return nil, err
+	}
+	entries, err := os.ReadDir(path)
+	release()
+	if err != nil {
+		return nil, err
+	}
+	return s.logicalEntries(path, entries), nil
+}
+
+func (s *modFiles) logicalEntries(path string, entries []fs.DirEntry) []fs.DirEntry {
+	if s == nil || s.bound(path) == "" {
+		return entries
+	}
+	names := make(map[string]bool, len(entries))
+	for _, entry := range entries {
+		names[strings.ToLower(entry.Name())] = true
+	}
+	returnEntries := entries[:0]
+	for _, entry := range entries {
+		name, compressed := nzst.OriginalName(entry.Name())
+		if !compressed || entry.IsDir() {
+			returnEntries = append(returnEntries, entry)
+		} else if !names[strings.ToLower(name)] && entry.Type().IsRegular() && platform.NewFS().IsValidWindowsFilename(name) {
+			returnEntries = append(returnEntries, modFileEntry{DirEntry: entry, name: name})
+		}
+	}
+	return returnEntries
+}
+
+func (s *modFiles) probe(logical string) (fs.FileInfo, error) {
+	info, err := os.Stat(logical)
+	if s != nil && errors.Is(err, fs.ErrNotExist) && s.bound(logical) != "" {
+		if archive, archiveErr := os.Lstat(logical + nzst.Extension); archiveErr != nil || !archive.IsDir() {
+			return archive, archiveErr
+		}
+	}
+	return info, err
+}
+
+func (s *modFiles) stat(logical string) (fs.FileInfo, error) {
+	info, err := os.Stat(logical)
+	if s == nil || !errors.Is(err, fs.ErrNotExist) {
+		return info, err
+	}
+	path, err := s.path(logical)
+	if err != nil {
+		return nil, err
+	}
+	return os.Stat(path)
+}
+
+func (s *modFiles) readFile(logical string) ([]byte, error) {
+	path, err := s.path(logical)
+	if err != nil {
+		return nil, err
+	}
+	if s == nil {
+		return os.ReadFile(path)
+	}
+	data, err := readModFile(s.ctx, path)
+	if errors.Is(err, fs.ErrNotExist) && platform.SamePathFold(path, logical) {
+		path, pathErr := s.path(logical)
+		if pathErr != nil {
+			return nil, pathErr
+		}
+		if !platform.SamePathFold(path, logical) {
+			return readModFile(s.ctx, path)
+		}
+	}
+	return data, err
+}
+
+func readModFile(ctx context.Context, path string) ([]byte, error) {
+	release, err := diskio.Acquire(ctx, path)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+	return os.ReadFile(path)
+}
+
+// path returns a seekable file for a logical path and leaves missing files to the caller's usual handling.
+func (s *modFiles) path(logical string) (string, error) {
+	if s == nil {
+		return logical, nil
+	}
+	if err := s.ctx.Err(); err != nil {
+		return "", err
+	}
+	bound := s.bound(logical)
+	if bound == "" || !platform.NewFS().IsValidWindowsFilename(filepath.Base(logical)) {
+		return logical, nil
+	}
+	if _, err := os.Lstat(logical); !errors.Is(err, fs.ErrNotExist) {
+		return logical, err
+	}
+	archive := logical + nzst.Extension
+	if info, err := os.Lstat(archive); errors.Is(err, fs.ErrNotExist) || err == nil && info.IsDir() {
+		return logical, nil
+	} else if err != nil {
+		return "", err
+	}
+	key := platform.PathFoldKey(logical)
+	s.mu.Lock()
+	if decoded := s.pending[key]; decoded != nil {
+		s.mu.Unlock()
+		select {
+		case <-decoded.done:
+			return decoded.path, decoded.err
+		case <-s.ctx.Done():
+			return "", s.ctx.Err()
+		}
+	}
+	if s.pending == nil {
+		s.pending = make(map[string]*decodedModFile)
+	}
+	decoded := &decodedModFile{done: make(chan struct{})}
+	s.pending[key] = decoded
+	s.mu.Unlock()
+
+	decoded.path, decoded.err = s.decode(archive, logical, bound)
+	if decoded.err != nil {
+		if errors.Is(decoded.err, fs.ErrNotExist) {
+			if _, err := os.Stat(logical); err == nil {
+				decoded.path, decoded.err = logical, nil
+			}
+		}
+		if decoded.err != nil {
+			decoded.err = fmt.Errorf("restore viewer resource %q: %w", archive, decoded.err)
+		}
+	}
+	s.mu.Lock()
+	if decoded.err != nil && s.failure == nil {
+		s.failure = decoded.err
+	}
+	s.used = s.used || decoded.err == nil && !platform.SamePathFold(decoded.path, logical)
+	close(decoded.done)
+	s.mu.Unlock()
+	return decoded.path, decoded.err
+}
+
+func (s *modFiles) bound(path string) string {
+	if platform.SameOrChildPath(s.root, path) {
+		return s.root
+	}
+	parent := filepath.Dir(s.requested)
+	if !platform.SameOrChildPath(parent, path) {
+		return ""
+	}
+	relative, err := filepath.Rel(parent, path)
+	if err != nil {
+		return ""
+	}
+	sibling, _, nested := strings.Cut(relative, string(filepath.Separator))
+	if !nested {
+		return parent
+	}
+	return filepath.Join(parent, sibling)
+}
+
+func (s *modFiles) tempDir() (string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.dir != "" {
+		return s.dir, nil
+	}
+	if s.store == nil {
+		return "", errors.New("model viewer temporary storage is unavailable")
+	}
+	root, err := s.store.EnsureDir(appdata.ModelViewerSpoolDir)
+	if err != nil {
+		return "", err
+	}
+	s.dir, err = os.MkdirTemp(root, "mod-files-")
+	return s.dir, err
+}
+
+func (s *modFiles) decode(archive, logical, bound string) (path string, err error) {
+	finalBound, err := platform.FinalPath(bound)
+	if err != nil {
+		return "", err
+	}
+	dir, err := s.tempDir()
+	if err != nil {
+		return "", err
+	}
+	release, err := diskio.Acquire(s.ctx, archive, filepath.Join(dir, filepath.Base(logical)))
+	if err != nil {
+		return "", err
+	}
+	defer release()
+	source, err := os.Open(archive)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = source.Close() }()
+	final, err := platform.FinalPathOfHandle(windows.Handle(source.Fd()))
+	if err != nil {
+		return "", err
+	}
+	info, err := source.Stat()
+	if err != nil {
+		return "", err
+	}
+	if !platform.SameOrChildPath(finalBound, final) || !info.Mode().IsRegular() {
+		return "", errors.New("compressed file is outside the resource folder or is not a regular file")
+	}
+	if info.Size() == 0 {
+		return "", io.ErrUnexpectedEOF
+	}
+	destination, err := os.MkdirTemp(dir, "file-")
+	if err != nil {
+		return "", err
+	}
+	path = filepath.Join(destination, filepath.Base(logical))
+	output, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		return "", errors.Join(err, os.RemoveAll(destination))
+	}
+	writer := &modFileWriter{files: s, output: output}
+	defer func() {
+		if err != nil {
+			s.mu.Lock()
+			s.bytes -= writer.bytes
+			s.mu.Unlock()
+			err = errors.Join(err, os.RemoveAll(destination))
+		}
+	}()
+	count, copyErr := nzst.Copy(s.ctx, writer, source, maxModelViewerBufferFileBytes)
+	if count > maxModelViewerBufferFileBytes {
+		copyErr = errors.New("decoded viewer file exceeds the 512 MiB limit")
+	}
+	if err := errors.Join(copyErr, output.Close()); err != nil {
+		return "", err
+	}
+	if err := s.ctx.Err(); err != nil {
+		return "", err
+	}
+	return path, nil
+}
+
+type modFileWriter struct {
+	files  *modFiles
+	output io.Writer
+	bytes  int64
+}
+
+func (w *modFileWriter) Write(data []byte) (int, error) {
+	s := w.files
+	s.mu.Lock()
+	size := int64(len(data))
+	if size > maxModelViewerTotalBufferBytes-s.bytes {
+		s.mu.Unlock()
+		return 0, errors.New("decoded viewer files exceed the 2 GiB limit")
+	}
+	s.bytes += size
+	w.bytes += size
+	s.mu.Unlock()
+	return w.output.Write(data)
+}
+
+func (s *modFiles) staged(path string) bool {
+	if s == nil {
+		return false
+	}
+	dir := s.stagingDir()
+	return dir != "" && platform.SameOrChildPath(dir, path)
+}
+
+func (s *modFiles) stagingDir() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.dir
+}
+
+func (s *modFiles) restorationStatus() (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.used, s.failure
+}
+
+func (s *modFiles) guard(load func(context.Context) ([]byte, error)) func(context.Context) ([]byte, error) {
+	if s == nil || s.stagingDir() == "" {
+		return load
+	}
+	return func(ctx context.Context) ([]byte, error) {
+		s.readers.RLock()
+		defer s.readers.RUnlock()
+		if s.closed {
+			return nil, context.Canceled
+		}
+		return load(ctx)
+	}
+}
+
+func (s *modFiles) close() error {
+	if s == nil {
+		return nil
+	}
+	s.readers.Lock()
+	defer s.readers.Unlock()
+	s.closed = true
+	if dir := s.stagingDir(); dir != "" {
+		return os.RemoveAll(dir)
+	}
+	return nil
+}

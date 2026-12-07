@@ -24,7 +24,9 @@ func (s *Shell) liquidEmitterDialog(cx *fairy.Cx) {
 		return
 	}
 	t := kit.T()
-	lt.sync()
+	if !lt.viewer.modReadOnly() {
+		lt.sync()
+	}
 	title := lt.modName
 	if title == "" {
 		title = toolName(toolInfo{nameKey: liquidPrefix + "title", beta: true})
@@ -37,6 +39,8 @@ func (s *Shell) liquidEmitterDialog(cx *fairy.Cx) {
 	var body *fairy.El
 	if err := lt.viewer.loadErr; err != "" {
 		body = fairy.Col(xxmiAlert(lucide.TriangleAlert, true, T(liquidPrefix+"load_error"), err))
+	} else if lt.viewer.modReadOnly() {
+		body = fairy.Col(xxmiAlert(lucide.Info, false, "", T("page.tools.model_viewer.menu.compressed_mod_read_only")))
 	} else {
 		body = fairy.Box(lt.viewer.content(cx, *t, nil)).Radius(t.RadiusMd()).Border(1, t.Border).Clip()
 	}

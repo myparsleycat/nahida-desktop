@@ -54,14 +54,14 @@ func modelViewerSlotTextureNumber(role string) (int, bool) {
 // diffuse-first slot order, and keeps every conditional assignment of that
 // slot so texture toggles still switch. The caller drops the candidates, so slot
 // roles never reach the payload.
-func attachSlotBoundDiffuse(meshes []modelViewerDirectMesh, modDir string, wwmi, efmi bool) {
+func attachSlotBoundDiffuse(inputFiles *modFiles, meshes []modelViewerDirectMesh, modDir string, wwmi, efmi bool) {
 	hints := make(map[string]*wwmiTextureHint)
 	hintOf := func(file string) *wwmiTextureHint {
 		// The hint reads any other file as an unknown color space, which counts as diffuse.
 		if !hashImageExtRE.MatchString(file) {
 			return nil
 		}
-		resolved := viewerResourcePath(modDir, file)
+		resolved := viewerResourcePath(inputFiles, modDir, file)
 		if resolved == "" {
 			return nil
 		}
@@ -91,7 +91,7 @@ func attachSlotBoundDiffuse(meshes []modelViewerDirectMesh, modDir string, wwmi,
 
 	normalMaps := make(map[string]bool)
 	isNormalMap := func(file string) bool {
-		resolved := viewerResourcePath(modDir, file)
+		resolved := viewerResourcePath(inputFiles, modDir, file)
 		if resolved == "" || !strings.EqualFold(filepath.Ext(file), ".dds") || declaredColorSpace(file) == "srgb" {
 			return false
 		}

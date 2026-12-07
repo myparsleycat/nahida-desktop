@@ -17,21 +17,16 @@ import (
 
 	"nahida.live/desktop/internal/diskio"
 	"nahida.live/desktop/internal/infra"
+	"nahida.live/desktop/internal/nzst"
 	"nahida.live/desktop/internal/platform"
 )
 
 const (
-	managedZstdExtension = ".nzst"
+	managedZstdExtension = nzst.Extension
 	maxZstdRestoreSize   = int64(64 << 30)
 )
 
-// Encoders and decoders allocate window-sized history buffers, megabytes each,
-// on first use, so they are kept for the next file instead. Only those that
-// finished their stream go back; a failed one is dropped with its state.
-var (
-	zstdEncoders sync.Pool
-	zstdDecoders sync.Pool
-)
+var zstdEncoders sync.Pool
 
 func compressDisabledZstd(
 	ctx context.Context,
@@ -637,22 +632,11 @@ func streamRestoreZstdWithLimit(ctx context.Context, sourcePath, tempPath string
 		return err
 	}
 	defer func() { _ = source.Close() }()
-	decoder, ok := zstdDecoders.Get().(*zstd.Decoder)
-	if !ok {
-		decoder, err = zstd.NewReader(nil, zstd.WithDecoderConcurrency(1))
-		if err != nil {
-			return err
-		}
-	}
-	if err := decoder.Reset(source); err != nil {
-		return err
-	}
 	temp, err := os.OpenFile(tempPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
 		return err
 	}
-	decoded := io.LimitReader(&contextReader{ctx: ctx, reader: decoder}, limit+1)
-	written, copyErr := io.Copy(temp, decoded)
+	written, copyErr := nzst.Copy(ctx, temp, source, limit)
 	if copyErr != nil {
 		return infra.WithCause(copyErr, temp.Close())
 	}
@@ -665,8 +649,6 @@ func streamRestoreZstdWithLimit(ctx context.Context, sourcePath, tempPath string
 	if written > limit {
 		return fmt.Errorf("zstd data exceeds restore limit: %s", sourcePath)
 	}
-	_ = decoder.Reset(nil)
-	zstdDecoders.Put(decoder)
 	return nil
 }
 

@@ -7,6 +7,9 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"nahida.live/desktop/internal/nzst"
+	"nahida.live/desktop/internal/platform"
 )
 
 type modelViewerIbResource struct {
@@ -18,7 +21,7 @@ type modelViewerIbResource struct {
 	OverrideHashes []string
 }
 
-func loadModelViewerFmt(
+func loadModelViewerFmt(inputFiles *modFiles,
 	modDir, assetDir string,
 	ib modelViewerIbResource,
 	stride int,
@@ -26,17 +29,17 @@ func loadModelViewerFmt(
 ) (modelViewerFmtLayout, error) {
 	stem := strings.TrimSuffix(filepath.Base(ib.Filename), filepath.Ext(ib.Filename))
 	local := filepath.Join(modDir, stem+".fmt")
-	if text, err := os.ReadFile(local); err == nil {
+	if text, err := inputFiles.readFile(local); err == nil {
 		return parseModelViewerFmt(string(text), stride, ib.Format)
 	}
-	assetFiles, err := walkModelViewerFiles(assetDir)
+	assetFiles, err := walkModelViewerFiles(inputFiles, assetDir)
 	if err != nil {
 		return modelViewerFmtLayout{}, err
 	}
 	for _, file := range assetFiles {
 		if strings.EqualFold(filepath.Ext(file), ".fmt") &&
 			strings.Contains(modelViewerNormalizeKey(filepath.Base(file)), modelViewerNormalizeKey(stem)) {
-			text, readErr := os.ReadFile(file)
+			text, readErr := inputFiles.readFile(file)
 			if readErr != nil {
 				return modelViewerFmtLayout{}, readErr
 			}
@@ -44,7 +47,7 @@ func loadModelViewerFmt(
 		}
 	}
 	if layout == "wwmi" {
-		if found, ok, findErr := findModelViewerWwmiFmt(assetFiles, ib, stride); findErr != nil || ok {
+		if found, ok, findErr := findModelViewerWwmiFmt(inputFiles, assetFiles, ib, stride); findErr != nil || ok {
 			return found, findErr
 		}
 	}
@@ -91,14 +94,19 @@ func loadModelViewerFmt(
 			assetDir,
 		)
 	}
-	text, err := os.ReadFile(vb0Path)
+	text, err := inputFiles.readFile(vb0Path)
 	if err != nil {
 		return modelViewerFmtLayout{}, err
 	}
 	return parseModelViewerFmt(extractModelViewerFmtFromVB0(string(text), stride, ib.Format), stride, ib.Format)
 }
 
-func findModelViewerWwmiFmt(files []string, ib modelViewerIbResource, stride int) (modelViewerFmtLayout, bool, error) {
+func findModelViewerWwmiFmt(
+	inputFiles *modFiles,
+	files []string,
+	ib modelViewerIbResource,
+	stride int,
+) (modelViewerFmtLayout, bool, error) {
 	for _, hash := range modelViewerHashCandidates(ib) {
 		var candidates []string
 		for _, file := range files {
@@ -106,7 +114,7 @@ func findModelViewerWwmiFmt(files []string, ib modelViewerIbResource, stride int
 				candidates = append(candidates, file)
 			}
 		}
-		if layout, ok, err := chooseModelViewerFmt(candidates, stride, ib.Format); err != nil || ok {
+		if layout, ok, err := chooseModelViewerFmt(inputFiles, candidates, stride, ib.Format); err != nil || ok {
 			return layout, ok, err
 		}
 	}
@@ -117,7 +125,7 @@ func findModelViewerWwmiFmt(files []string, ib modelViewerIbResource, stride int
 		var metadata struct {
 			VB0Hash string `json:"vb0_hash"`
 		}
-		raw, err := os.ReadFile(file)
+		raw, err := inputFiles.readFile(file)
 		if err != nil || json.Unmarshal(raw, &metadata) != nil {
 			continue
 		}
@@ -139,21 +147,32 @@ func findModelViewerWwmiFmt(files []string, ib modelViewerIbResource, stride int
 				candidates = append(candidates, candidate)
 			}
 		}
-		if layout, ok, chooseErr := chooseModelViewerFmt(candidates, stride, ib.Format); chooseErr != nil || ok {
+		if layout, ok, chooseErr := chooseModelViewerFmt(
+			inputFiles,
+			candidates,
+			stride,
+			ib.Format,
+		); chooseErr != nil ||
+			ok {
 			return layout, ok, chooseErr
 		}
 	}
 	return modelViewerFmtLayout{}, false, nil
 }
 
-func chooseModelViewerFmt(paths []string, stride int, indexFormat string) (modelViewerFmtLayout, bool, error) {
+func chooseModelViewerFmt(
+	inputFiles *modFiles,
+	paths []string,
+	stride int,
+	indexFormat string,
+) (modelViewerFmtLayout, bool, error) {
 	type candidate struct {
 		path   string
 		layout modelViewerFmtLayout
 	}
 	parsed := make([]candidate, 0, len(paths))
 	for _, path := range paths {
-		text, err := os.ReadFile(path)
+		text, err := inputFiles.readFile(path)
 		if err != nil {
 			return modelViewerFmtLayout{}, false, err
 		}
@@ -189,12 +208,13 @@ func modelViewerHashCandidates(ib modelViewerIbResource) []string {
 	return out
 }
 
-func walkModelViewerFiles(root string) ([]string, error) {
+func walkModelViewerFiles(inputFiles *modFiles, root string) ([]string, error) {
 	root, err := filepath.Abs(root)
 	if err != nil {
 		return nil, err
 	}
 	var files []string
+	seen := make(map[string]bool)
 	err = filepath.WalkDir(root, func(path string, entry os.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
@@ -206,7 +226,17 @@ func walkModelViewerFiles(root string) ([]string, error) {
 			return nil
 		}
 		if !entry.IsDir() {
-			files = append(files, path)
+			if name, compressed := nzst.OriginalName(
+				entry.Name(),
+			); compressed && inputFiles != nil &&
+				inputFiles.bound(path) != "" {
+				path = filepath.Join(filepath.Dir(path), name)
+			}
+			key := platform.PathFoldKey(path)
+			if !seen[key] {
+				files = append(files, path)
+				seen[key] = true
+			}
 		}
 		return nil
 	})

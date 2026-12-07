@@ -333,7 +333,7 @@ func TestAttachSlotBoundDiffuseReplacesGIMINormalMapNamedDiffuse(t *testing.T) {
 				},
 			}
 
-			attachSlotBoundDiffuse(meshes, dir, false, false)
+			attachSlotBoundDiffuse(nil, meshes, dir, false, false)
 
 			var diffuses, lightMaps []string
 			for _, assignment := range meshes[0].textureAssignments {
@@ -410,7 +410,7 @@ func TestAttachSlotBoundDiffuseReplacesLinearPsT0WithSRGBSlot(t *testing.T) {
 				slotTextureCandidates: candidates,
 			}}
 
-			attachSlotBoundDiffuse(meshes, dir, tt.wwmi, false)
+			attachSlotBoundDiffuse(nil, meshes, dir, tt.wwmi, false)
 
 			mesh := meshes[0]
 			want := "Textures/" + tt.want + ".dds"
@@ -493,7 +493,7 @@ func TestAttachSlotBoundDiffuseReadsWuWaSlotMaps(t *testing.T) {
 				},
 			}}
 
-			attachSlotBoundDiffuse(meshes, dir, true, false)
+			attachSlotBoundDiffuse(nil, meshes, dir, true, false)
 
 			mesh := meshes[0]
 			got := make(map[string]string)

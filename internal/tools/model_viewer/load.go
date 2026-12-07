@@ -93,6 +93,7 @@ func (t *Service) loadModViewer(
 	} else if !info.IsDir() {
 		return ModelViewerTransport{}, infra.ContractError("Model viewer path must be a folder.")
 	}
+	requestedRoot := folder
 	var openedPath, logicalRoot string
 	if fullViewer {
 		options.spoolGeometry = true
@@ -108,10 +109,17 @@ func (t *Service) loadModViewer(
 			})
 		}
 	}
+	files := &modFiles{ctx: ctx, root: folder, requested: requestedRoot, store: t.appData}
+	keep := false
+	defer func() {
+		if !keep {
+			t.removeModFiles(files)
+		}
+	}()
 	discoveryStartedAt := time.Now()
 	diagnostics := &infra.DiagnosticBatch{}
 	defer diagnostics.Report(t.log, "Tools", "model-viewer-discovery")
-	iniPaths, discoverErr := discoverModelViewerActiveINIs(folder, diagnostics.Add)
+	iniPaths, discoverErr := discoverModelViewerActiveINIs(folder, files, diagnostics.Add)
 	if discoverErr != nil {
 		return ModelViewerTransport{}, discoverErr
 	}
@@ -134,11 +142,12 @@ func (t *Service) loadModViewer(
 		return ModelViewerTransport{}, budgetErr
 	}
 	budget.logicalRoot = logicalRoot
+	budget.files = files
+	options.files = files
 	sessionID = t.protocol.CreateMemorySession()
 	if options.spoolGeometry {
 		options.spool = t.openSpool(sessionID)
 	}
-	keep := false
 	defer func() {
 		if !keep {
 			t.releaseModelViewerResources(sessionID, options.spool)
@@ -251,6 +260,9 @@ func (t *Service) loadModViewer(
 		"StaticGlb.loadForViewer",
 	)
 	if err := validateModelViewerMeshes(len(transport.Meshes), len(iniPaths), prepared); err != nil {
+		if _, restoreErr := files.restorationStatus(); restoreErr != nil {
+			err = fmt.Errorf("%w: %w", err, restoreErr)
+		}
 		return ModelViewerTransport{}, err
 	}
 	if err := ctx.Err(); err != nil {
@@ -277,7 +289,8 @@ func (t *Service) loadModViewer(
 	}
 	postProcessMs = time.Since(stageStartedAt).Milliseconds()
 	stageStartedAt = time.Now()
-	if options.spoolGeometry {
+	transport.ReadOnly, _ = files.restorationStatus()
+	if options.spoolGeometry && !transport.ReadOnly {
 		if err := prepareSurfaceSnapshots(
 			ctx,
 			prepared.drawSources,
@@ -309,10 +322,14 @@ func (t *Service) loadModViewer(
 	); writeErr != nil {
 		return ModelViewerTransport{}, writeErr
 	}
+	if transport.ReadOnly {
+		prepared.drawSources = nil
+	}
 	if err := t.registerModelViewerSession(ctx, transport, &modelViewerSession{
 		modPath:     requestedPath,
 		drawSources: prepared.drawSources,
 		spool:       options.spool,
+		files:       files,
 	}); err != nil {
 		return ModelViewerTransport{}, err
 	}
@@ -365,9 +382,13 @@ func (t *Service) configureLoadedModelViewerState(
 	transport.INIs = prepared.inis
 	transport.bangOverrides = prepared.bangOverrides
 	configureModelViewerState(transport, prepared, includeAllStateVariables)
+	servedTextures := make(map[string]string)
+	files := prepared.cache.modFiles()
 	transport.OverlayMenus = t.serveModelViewerOverlayTextures(
 		ctx,
 		transport.MemorySessionID,
+		files,
+		servedTextures,
 		buildModelViewerOverlayMenus(
 			ctx,
 			folder,
@@ -384,13 +405,19 @@ func (t *Service) configureLoadedModelViewerState(
 	detectModelViewerFormSelector(transport)
 	transport.OverlayMenus = append(
 		transport.OverlayMenus,
-		t.serveModelViewerOverlayTextures(ctx, transport.MemorySessionID, buildModelViewerOverlayPanels(
+		t.serveModelViewerOverlayTextures(
 			ctx,
-			folder,
-			prepared.scans,
-			transport.ComputeDeformers,
-			prepared.variableNames,
-		))...,
+			transport.MemorySessionID,
+			files,
+			servedTextures,
+			buildModelViewerOverlayPanels(
+				ctx,
+				folder,
+				prepared.scans,
+				transport.ComputeDeformers,
+				prepared.variableNames,
+			),
+		)...,
 	)
 }
 
@@ -498,6 +525,7 @@ func (t *Service) prepareModelViewerGeometry(
 	}
 	prepared.cache.hashSources = hashSources
 	prepared.cache.logicalRoot = budget.logicalRoot
+	prepared.cache.source = budget.files
 	defer prepared.cache.diagnostics.Report(t.log, "StaticGlb.loadForViewer", "model-viewer-buffers")
 	keep := false
 	defer func() {
@@ -517,7 +545,7 @@ func (t *Service) prepareModelViewerGeometry(
 			return nil, err
 		}
 		parseStartedAt := time.Now()
-		parsed, readErr := readModelViewerINI(iniPath)
+		parsed, readErr := readModelViewerINI(iniPath, budget.files)
 		if readErr != nil {
 			return nil, readErr
 		}
@@ -681,10 +709,17 @@ func (t *Service) prepareModelViewerGeometry(
 			return detectModelViewerLayout(parsedINIs[member].Sections, resources) == "wwmi"
 		}) {
 			prepared.defaultYaw = 180
-			if err := attachSiblingWwmiDumpDiffuse(ctx, folder, meshes, siblingTextures); err != nil {
+			if err := attachSiblingWwmiDumpDiffuse(budget.files, ctx, folder, meshes, siblingTextures); err != nil {
 				return nil, err
 			}
-			if err := recoverWwmiDumpTextures(ctx, folder, meshes, resources, declaredResourcePaths); err != nil {
+			if err := recoverWwmiDumpTextures(
+				budget.files,
+				ctx,
+				folder,
+				meshes,
+				resources,
+				declaredResourcePaths,
+			); err != nil {
 				return nil, err
 			}
 			if err := refineWwmiDumpAtlases(ctx, folder, meshes, resources, prepared.cache); err != nil {
@@ -701,7 +736,7 @@ func (t *Service) prepareModelViewerGeometry(
 		if len(units) > 1 {
 			computeScopeID = modelViewerString(unitIndex)
 		}
-		recordDeformers, recordClips := detectRecordAnimations(
+		recordDeformers, recordClips := detectRecordAnimations(budget.files,
 			ctx,
 			folder,
 			filepath.Dir(iniPath),
@@ -713,7 +748,7 @@ func (t *Service) prepareModelViewerGeometry(
 		)
 		prepared.computeDeformers = append(prepared.computeDeformers, recordDeformers...)
 		prepared.computeAnimations = append(prepared.computeAnimations, recordClips...)
-		if deformer, clips := detectModelViewerComputeAnimation(
+		if deformer, clips := detectModelViewerComputeAnimation(budget.files,
 			folder,
 			filepath.Dir(iniPath),
 			computeScopeID,
@@ -735,7 +770,15 @@ func (t *Service) prepareModelViewerGeometry(
 			return nil, fmt.Errorf("scan original Bang overrides in %s: %w", iniPath, err)
 		}
 		prepared.bangOverrides = append(prepared.bangOverrides, overrides...)
-		face := collectModelViewerFaceTextures(folder, sections, resources, domains, meshes, textureBindings)
+		face := collectModelViewerFaceTextures(
+			budget.files,
+			folder,
+			sections,
+			resources,
+			domains,
+			meshes,
+			textureBindings,
+		)
 		var fallbackFace []hashImageFile
 		if splitFaceResource := built[unitIndex].splitFaceResource; splitFaceResource != "" {
 			if index := slices.IndexFunc(resources, func(resource modelViewerResource) bool {

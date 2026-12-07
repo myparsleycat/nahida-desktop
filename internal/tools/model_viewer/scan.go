@@ -644,7 +644,7 @@ func buildModelViewerDirectScannedMeshesPrepared(
 	var bufferConditions modelViewerBufferConditions
 	streamReplays := collectModelViewerStreamOutputs(modDir, sections, resourceMap, cache)
 	var streamPositions map[string][]modelViewerSymbolicAssignment
-	mergedSkinStarts := collectModelViewerMergedSkinStarts(modDir, filepath.Dir(iniPath), sections)
+	mergedSkinStarts := collectModelViewerMergedSkinStarts(cache.source, modDir, filepath.Dir(iniPath), sections)
 	var packedResources map[string]int
 	var inlineResources map[string]modelViewerInlineObjectLayout
 	if layoutName != "wwmi" {
@@ -665,8 +665,8 @@ func buildModelViewerDirectScannedMeshesPrepared(
 		if err != nil {
 			return nil, nil, err
 		}
-		packedResources = collectModelViewerPackedObjectResources(modDir, filepath.Dir(iniPath), sections)
-		inlineResources = collectModelViewerInlineObjectResources(modDir, filepath.Dir(iniPath), sections)
+		packedResources = collectModelViewerPackedObjectResources(cache.source, modDir, filepath.Dir(iniPath), sections)
+		inlineResources = collectModelViewerInlineObjectResources(cache.source, modDir, filepath.Dir(iniPath), sections)
 	}
 	draws := completeModelViewerResolvedDraws(
 		records,
@@ -988,12 +988,12 @@ func buildModelViewerDirectScannedMeshesPrepared(
 	recordModelViewerDrawTextureResources(output)
 	attachFamilyAndStemTextures(output, sections, resources, conditionVariables)
 	attachIbComponentDumpTextures(output, sections, slices.Concat(resources, siblingTextures))
-	bindHashImageTextures(output, sections, resources, modDir, conditionVariables)
-	attachRenamedDumpDiffuse(output, sections, resources, modDir, conditionVariables)
-	attachWwmiDumpTextures(output, resources, modDir)
-	attachSlotBoundDiffuse(output, modDir, layoutName == "wwmi", efmi)
+	bindHashImageTextures(cache.source, output, sections, resources, modDir, conditionVariables)
+	attachRenamedDumpDiffuse(cache.source, output, sections, resources, modDir, conditionVariables)
+	attachWwmiDumpTextures(cache.source, output, resources, modDir)
+	attachSlotBoundDiffuse(cache.source, output, modDir, layoutName == "wwmi", efmi)
 	if efmi {
-		attachEFMIMaterialMaps(output, resources, modDir)
+		attachEFMIMaterialMaps(cache.source, output, resources, modDir)
 	}
 	releaseBorrowedSiblingTextures(output)
 	for meshIndex := range output {
@@ -1262,7 +1262,11 @@ func attachModelViewerDirectPositionOverrides(
 			if err != nil {
 				continue
 			}
-			info, err := os.Stat(sourcePath)
+			filePath, err := cache.source.path(sourcePath)
+			if err != nil {
+				continue
+			}
+			info, err := os.Stat(filePath)
 			if err != nil || !info.Mode().IsRegular() {
 				continue
 			}
@@ -1270,7 +1274,7 @@ func attachModelViewerDirectPositionOverrides(
 			if stride <= 0 {
 				stride = 40
 			}
-			key := strings.ToLower(filepath.Clean(sourcePath))
+			key := platform.PathFoldKey(sourcePath)
 			if existingIndex, exists := files[key]; exists {
 				variants[existingIndex].conditions = modelViewerDNFMergeExact(
 					variants[existingIndex].conditions,
@@ -1283,16 +1287,14 @@ func attachModelViewerDirectPositionOverrides(
 				variants,
 				modelViewerDirectPositionAssignment{
 					conditions:  cloneModelViewerDNF(assignment.conditions),
-					sourcePath:  sourcePath,
+					sourcePath:  filePath,
 					stride:      stride,
 					sourceBytes: info.Size(),
 				},
 			)
 		}
-		if len(variants) == 1 {
-			if baseErr == nil && platform.SamePathFold(basePath, variants[0].sourcePath) {
-				continue
-			}
+		if _, hasBase := files[platform.PathFoldKey(basePath)]; len(variants) == 1 && baseErr == nil && hasBase {
+			continue
 		}
 		mesh.positionAssignments = variants
 	}

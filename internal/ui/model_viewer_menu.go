@@ -255,11 +255,16 @@ func (v *ModelViewer) menuBar() *fairy.El {
 		menus = append(
 			menus,
 			kit.MenubarMenu{Label: T("page.tools.model_viewer.menu.toggle"), Items: func() []kit.MenuItem {
+				saveLabel := T("page.tools.model_viewer.menu.save_to_ini")
+				if v.modReadOnly() {
+					saveLabel = T("page.tools.model_viewer.menu.compressed_mod_read_only")
+				}
 				items := []kit.MenuItem{
 					{
-						Label:   T("page.tools.model_viewer.menu.save_to_ini"),
-						Icon:    lucide.Save,
-						OnClick: v.saveTogglesToINI,
+						Label:    saveLabel,
+						Disabled: v.modReadOnly(),
+						Icon:     lucide.Save,
+						OnClick:  v.saveTogglesToINI,
 					},
 				}
 				items = append(items, v.togglePresetMenuItems()...)
@@ -271,7 +276,7 @@ func (v *ModelViewer) menuBar() *fairy.El {
 				linkable, _ := v.desktopChannel()
 				items = append(items, kit.MenuItem{Separator: true}, kit.MenuItem{
 					Label: T("page.tools.model_viewer.menu.game_preview"), Checkbox: true, Checked: gamePreview,
-					Disabled: !linkable,
+					Disabled: !linkable || v.modReadOnly(),
 					OnClick:  func() { v.setRenderSetting(setting.KeyModelViewerGamePreview, !gamePreview) },
 				})
 
@@ -387,7 +392,7 @@ func (v *ModelViewer) resetToggles() {
 // running games that load the mod, so the game shows the values the INI now starts with.
 func (v *ModelViewer) saveTogglesToINI() {
 	scene := v.scene
-	if scene == nil || v.tools == nil || v.shell == nil {
+	if scene == nil || scene.transport.ReadOnly || v.tools == nil || v.shell == nil {
 		return
 	}
 	state := maps.Clone(v.state)
@@ -456,7 +461,7 @@ func (v *ModelViewer) saveTogglesToINI() {
 // without changing the INI files.
 func (v *ModelViewer) applyTogglesToGame() {
 	scene := v.scene
-	if scene == nil || v.tools == nil || v.shell == nil || v.applyingToGame {
+	if scene == nil || scene.transport.ReadOnly || v.tools == nil || v.shell == nil || v.applyingToGame {
 		return
 	}
 	state := toggleState(v.state, &scene.transport)
@@ -498,7 +503,7 @@ func (v *ModelViewer) applyTogglesToGame() {
 // refreshGameLinked rechecks whether a running game takes the mod's toggle changes. Call it on the UI thread; the
 // check resolves paths on disk, so it runs in the background and only the latest one sets gameLinked.
 func (v *ModelViewer) refreshGameLinked() {
-	if v.wallpaper != nil || v.tools == nil || v.shell == nil {
+	if v.wallpaper != nil || v.tools == nil || v.shell == nil || v.modReadOnly() {
 		return
 	}
 	v.gameLinkCheck++

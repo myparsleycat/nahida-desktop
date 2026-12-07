@@ -140,7 +140,7 @@ filename = StoveBodyNormalMap.png
 	}
 	iniPath := filepath.Join(dir, "mod.ini")
 	sections := parseModINI(ini)
-	inline := collectModelViewerInlineObjectResources(dir, dir, sections)
+	inline := collectModelViewerInlineObjectResources(nil, dir, dir, sections)
 	if inline[modelViewerNormalizeKey("Stove")].texcoordOffset != 24 ||
 		inline[modelViewerNormalizeKey("Stove.1")].stride != 44 {
 		t.Fatalf("inline resources = %+v", inline)

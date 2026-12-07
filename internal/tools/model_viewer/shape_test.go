@@ -33,7 +33,7 @@ stride = 40
 filename = small.buf
 [ResourceBodyBig]
 filename = big.buf`)
-	shapes := collectModelViewerShapeKeys(sections, collectModelViewerResources(sections), t.TempDir())
+	shapes := collectModelViewerShapeKeys(nil, sections, collectModelViewerResources(sections), t.TempDir())
 	if len(shapes) != 1 || len(shapes[0].Dimensions) != 1 || shapes[0].Dimensions[0].VariableID != "sliderbody" {
 		t.Fatalf("shapes = %#v", shapes)
 	}
@@ -59,7 +59,7 @@ stride = 40
 filename = small.buf
 [ResourceBodyBig]
 filename = big.buf`)
-	shapes := collectModelViewerShapeKeys(sections, collectModelViewerResources(sections), t.TempDir())
+	shapes := collectModelViewerShapeKeys(nil, sections, collectModelViewerResources(sections), t.TempDir())
 	if len(shapes) != 1 || len(shapes[0].Dimensions) != 1 || shapes[0].Dimensions[0].Divisor != 10 {
 		t.Fatalf("shapes = %#v", shapes)
 	}
@@ -78,7 +78,7 @@ stride = 40
 filename = face-smile.buf
 stride = 40`)
 
-	shapes := collectModelViewerShapeKeys(sections, collectModelViewerResources(sections), modDir)
+	shapes := collectModelViewerShapeKeys(nil, sections, collectModelViewerResources(sections), modDir)
 	if len(shapes) != 1 || len(shapes[0].Dimensions) != 1 {
 		t.Fatalf("shapes = %#v", shapes)
 	}
@@ -104,7 +104,7 @@ stride = 12
 [ResourceFaceTarget]
 filename = face-smile.buf
 stride = 12`)
-	shapes := collectModelViewerShapeKeys(sections, collectModelViewerResources(sections), modDir)
+	shapes := collectModelViewerShapeKeys(nil, sections, collectModelViewerResources(sections), modDir)
 	target := make([]byte, 36)
 	for index, value := range []float32{1, 0, 0, 2, 0, 0, 1, 1, 0} {
 		binary.LittleEndian.PutUint32(target[index*4:], math.Float32bits(value))
@@ -188,7 +188,7 @@ stride = 40
 filename = sneer-high.buf
 stride = 40`)
 
-	shapes := collectModelViewerShapeKeys(sections, collectModelViewerResources(sections), modDir)
+	shapes := collectModelViewerShapeKeys(nil, sections, collectModelViewerResources(sections), modDir)
 	byVariable := make(map[string]modelViewerShapeKey)
 	for _, shape := range shapes {
 		if len(shape.Dimensions) == 1 {
@@ -229,7 +229,7 @@ filename = smile.buf
 [ResourceFrown]
 filename = frown.buf`)
 
-	if shapes := collectModelViewerShapeKeys(
+	if shapes := collectModelViewerShapeKeys(nil,
 		sections,
 		collectModelViewerResources(sections),
 		t.TempDir(),
@@ -262,7 +262,7 @@ filename = vertex-ids.buf
 [ResourceShapeDeltas]
 filename = deltas.buf`)
 
-	shapes := collectModelViewerShapeKeys(sections, collectModelViewerResources(sections), modDir)
+	shapes := collectModelViewerShapeKeys(nil, sections, collectModelViewerResources(sections), modDir)
 	if len(shapes) != 1 || len(shapes[0].Dimensions) != 1 {
 		t.Fatalf("shapes = %#v", shapes)
 	}
@@ -301,7 +301,7 @@ filename = Meshes/offsets.buf
 filename = Meshes/vertex-ids.buf
 [ResourceShapeDeltas]
 filename = Meshes/deltas.buf`), 0, "", "")
-	shapes := collectModelViewerShapeKeys(sections, collectModelViewerResources(sections), modDir)
+	shapes := collectModelViewerShapeKeys(nil, sections, collectModelViewerResources(sections), modDir)
 
 	offsets := make([]byte, 130*4)
 	binary.LittleEndian.PutUint32(offsets[129*4:], 1)
@@ -381,7 +381,7 @@ filename = vertex-ids.buf
 [ResourceShapeDeltas]
 filename = deltas.buf`)
 
-	shapes := collectModelViewerShapeKeys(sections, collectModelViewerResources(sections), modDir)
+	shapes := collectModelViewerShapeKeys(nil, sections, collectModelViewerResources(sections), modDir)
 	if len(shapes) != 1 || len(shapes[0].Dimensions) != 1 || shapes[0].Dimensions[0].wave == nil {
 		t.Fatalf("shapes = %#v", shapes)
 	}
@@ -476,7 +476,7 @@ stride = 40
 filename = frown-low.buf
 stride = 40`)
 
-	shapes := collectModelViewerShapeKeys(sections, collectModelViewerResources(sections), modDir)
+	shapes := collectModelViewerShapeKeys(nil, sections, collectModelViewerResources(sections), modDir)
 	byVariable := make(map[string]modelViewerShapeKeyDimension)
 	for _, shape := range shapes {
 		if shape.BasePath != filepath.Join(modDir, "face.buf") || len(shape.Dimensions) != 1 {

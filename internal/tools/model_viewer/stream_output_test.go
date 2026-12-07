@@ -8,6 +8,10 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/klauspost/compress/zstd"
+
+	"nahida.live/desktop/internal/appdata"
 )
 
 const viewerStreamResourcesINI = `
@@ -171,14 +175,11 @@ endif
 }
 
 func TestLoadModViewerCapturesGameStreamOutput(t *testing.T) {
-	dir := t.TempDir()
-	writeViewerGeometryN(t, dir, 3)
 	second := make([]byte, 3*40)
 	for vertex := range 3 {
 		binary.LittleEndian.PutUint32(second[vertex*40:], math.Float32bits(float32(10+vertex)))
 	}
-	writeTextureFile(t, dir, "second.buf", second)
-	writeTextureFile(t, dir, "mod.ini", []byte(`[Constants]
+	ini := []byte(`[Constants]
 global persist $frame = 0
 [KeyFrame]
 type = cycle
@@ -219,29 +220,56 @@ stride = 40
 [ResourceSecondPosition]
 filename = second.buf
 stride = 40
-`+viewerBodyResources))
+` + viewerBodyResources)
 
-	fixture := loadViewerDir(t, dir)
-	for frame := range 4 {
-		state := evaluateViewerTransport(fixture.result, map[string]any{"frame": frame})
-		visible := 0
-		for index, mesh := range state.Meshes {
-			if !mesh.Visible {
-				continue
+	for _, name := range []string{"plain", "compressed"} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeViewerGeometryN(t, dir, 3)
+			writeTextureFile(t, dir, "mod.ini", ini)
+			service := New()
+			if name == "compressed" {
+				store, err := appdata.Open(t.TempDir())
+				if err != nil {
+					t.Fatal(err)
+				}
+				service.UseAppData(store)
+				encoder, err := zstd.NewWriter(nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer func() { _ = encoder.Close() }()
+				writeTextureFile(t, dir, "second.buf.nzst", encoder.EncodeAll(second, nil))
+			} else {
+				writeTextureFile(t, dir, "second.buf", second)
 			}
-			visible++
-			positions := readViewerMesh(t, fixture.protocol, fixture.result.Meshes[index].GeometryURL).Positions
-			if len(positions) != 9 || positions[0] != float32(10*frame) {
-				t.Fatalf("frame=%d positions=%v", frame, positions)
+			result, err := service.LoadModViewer(t.Context(), dir)
+			if err != nil {
+				t.Fatal(err)
 			}
-		}
-		wantVisible := 1
-		if frame >= 2 {
-			wantVisible = 0
-		}
-		if visible != wantVisible {
-			t.Fatalf("frame=%d visible meshes=%d want=%d", frame, visible, wantVisible)
-		}
+			t.Cleanup(func() { _, _ = service.CleanupModelViewer(context.Background(), result.MemorySessionID) })
+			for frame := range 4 {
+				state := evaluateViewerTransport(result, map[string]any{"frame": frame})
+				visible := 0
+				for index, mesh := range state.Meshes {
+					if !mesh.Visible {
+						continue
+					}
+					visible++
+					positions := readViewerMesh(t, service.protocol, result.Meshes[index].GeometryURL).Positions
+					if len(positions) != 9 || positions[0] != float32(10*frame) {
+						t.Fatalf("frame=%d positions=%v", frame, positions)
+					}
+				}
+				wantVisible := 0
+				if frame < 2 {
+					wantVisible = 1
+				}
+				if visible != wantVisible {
+					t.Fatalf("frame=%d visible meshes=%d want=%d", frame, visible, wantVisible)
+				}
+			}
+		})
 	}
 }
 

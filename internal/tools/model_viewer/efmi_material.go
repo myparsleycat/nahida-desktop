@@ -66,13 +66,18 @@ var (
 // mods bind beside their diffuse, either at the slots after it or as hash
 // replacements that dumped the same component list. Roles a name already
 // settled stay as they are.
-func attachEFMIMaterialMaps(meshes []modelViewerDirectMesh, resources []modelViewerResource, modDir string) {
+func attachEFMIMaterialMaps(
+	inputFiles *modFiles,
+	meshes []modelViewerDirectMesh,
+	resources []modelViewerResource,
+	modDir string,
+) {
 	cache := make(map[string]string)
 	classify := func(resource, file string) string {
 		key := slashPath(file)
 		role, cached := cache[key]
 		if !cached {
-			role = classifyEFMIMaterialMap(resource, file, modDir)
+			role = classifyEFMIMaterialMap(inputFiles, resource, file, modDir)
 			cache[key] = role
 		}
 		return role
@@ -95,7 +100,7 @@ func attachEFMIMaterialMaps(meshes []modelViewerDirectMesh, resources []modelVie
 		attachEFMISlotMaps(mesh, classify)
 		attachEFMIFaceMaps(mesh, classify)
 		attachEFMIRampMap(mesh, classify)
-		attachEFMIDumpMaps(mesh, resources, modDir, classify)
+		attachEFMIDumpMaps(inputFiles, mesh, resources, modDir, classify)
 	}
 }
 
@@ -187,7 +192,7 @@ func meshBindsDiffuseFile(mesh *modelViewerDirectMesh, file string) bool {
 // it came from, because one material's textures are drawn by the same components.
 // A map shared more widely must at least match the atlas resolution, except the
 // face's mask and highlight, which the game authors at a fixed size.
-func attachEFMIDumpMaps(
+func attachEFMIDumpMaps(inputFiles *modFiles,
 	mesh *modelViewerDirectMesh,
 	resources []modelViewerResource,
 	modDir string,
@@ -198,7 +203,7 @@ func attachEFMIDumpMaps(
 		return
 	}
 	component := wwmiComponentIndex(mesh.component)
-	diffuseArea := peekImageArea(mesh.textureDefaultFile, modDir)
+	diffuseArea := peekImageArea(inputFiles, mesh.textureDefaultFile, modDir)
 	for _, role := range []string{efmiLightMapRole, efmiNormalMapRole, efmiFaceMaskRole, efmiFaceHighlightRole} {
 		if meshHasRole(mesh, role) {
 			continue
@@ -214,7 +219,7 @@ func attachEFMIDumpMaps(
 				continue
 			}
 			exact := match[1] == diffuse[1]
-			area := peekImageArea(resource.Filename, modDir)
+			area := peekImageArea(inputFiles, resource.Filename, modDir)
 			components := strings.Split(match[1], "-")
 			faceMap := role == efmiFaceMaskRole || role == efmiFaceHighlightRole
 			if !exact && (len(components) > efmiMaxSharedMapComponents ||
@@ -244,10 +249,10 @@ func attachEFMIDumpMaps(
 // normal map, or "" for anything else. An unnamed map is told apart by its red
 // and green channels: normal XY stay near the center of the unit disk, while the
 // light map holds opposite extremes there (red near 0, green near 1).
-func classifyEFMIMaterialMap(resource, file, modDir string) string {
+func classifyEFMIMaterialMap(inputFiles *modFiles, resource, file, modDir string) string {
 	label := resource + " " + filepath.Base(slashPath(file))
 	if efmiNamedRampMapRE.MatchString(label) {
-		return classifyEFMIRampMap(file, modDir)
+		return classifyEFMIRampMap(inputFiles, file, modDir)
 	}
 	switch {
 	case efmiNamedSDFMaskRE.MatchString(label):
@@ -263,7 +268,7 @@ func classifyEFMIMaterialMap(resource, file, modDir string) string {
 	case efmiNamedLightMapRE.MatchString(label):
 		return efmiLightMapRole
 	}
-	path := viewerResourcePath(modDir, file)
+	path := viewerResourcePath(inputFiles, modDir, file)
 	if path == "" || !strings.EqualFold(filepath.Ext(path), ".dds") {
 		return ""
 	}
@@ -313,8 +318,8 @@ func classifyEFMIMaterialMap(resource, file, modDir string) string {
 	return role
 }
 
-func classifyEFMIRampMap(file, modDir string) string {
-	path := viewerResourcePath(modDir, file)
+func classifyEFMIRampMap(inputFiles *modFiles, file, modDir string) string {
+	path := viewerResourcePath(inputFiles, modDir, file)
 	if path == "" || !strings.EqualFold(filepath.Ext(path), ".dds") {
 		return ""
 	}

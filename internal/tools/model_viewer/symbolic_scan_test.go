@@ -441,7 +441,7 @@ this = ResourceDiffuse
 if $swap == 1
 ` + draw + `
 endif`)
-			slots := collectHashImageSlots(sections, map[string]modelViewerResource{
+			slots := collectHashImageSlots(nil, sections, map[string]modelViewerResource{
 				"diffuse": {Name: "Diffuse", Filename: "diffuse.png"},
 			}, modelViewerConditionVariables{}, t.TempDir())
 			if draw != "" {
@@ -510,7 +510,7 @@ endif`,
 					ibName:     "IndexBuffer",
 					conditions: ModelViewerDNF{{{Var: "t", Value: "1"}}},
 				}}
-				bindHashImageTextures(
+				bindHashImageTextures(nil,
 					meshes,
 					sections,
 					resources,

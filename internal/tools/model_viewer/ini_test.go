@@ -61,7 +61,7 @@ func TestDiscoverModelViewerINIsOrderDepthAndLimit(t *testing.T) {
 	// A merged mod nests each variant's INI as part/variant/part/mod.ini.
 	writeINI(filepath.Join("deep", "variant", "part", "kept.ini"))
 	writeINI(filepath.Join("deep", "variant", "part", "four", "ignored.ini"))
-	paths, err := discoverModelViewerActiveINIs(root)
+	paths, err := discoverModelViewerActiveINIs(root, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,7 +88,7 @@ func TestDiscoverModelViewerINIsKeepsAllRootFilesAtThreshold(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	paths, err := discoverModelViewerActiveINIs(root)
+	paths, err := discoverModelViewerActiveINIs(root, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

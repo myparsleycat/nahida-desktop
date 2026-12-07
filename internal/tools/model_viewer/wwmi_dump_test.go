@@ -384,7 +384,7 @@ func TestAttachWwmiDumpTextureDoesNotInventResourceName(t *testing.T) {
 		t.Fatal(err)
 	}
 	meshes := []modelViewerDirectMesh{{component: "Component0"}}
-	attachWwmiDumpTextures(meshes, []modelViewerResource{{Filename: relative}}, root)
+	attachWwmiDumpTextures(nil, meshes, []modelViewerResource{{Filename: relative}}, root)
 	if len(meshes[0].textureAssignments) != 1 {
 		t.Fatalf("texture assignments = %#v", meshes[0].textureAssignments)
 	}

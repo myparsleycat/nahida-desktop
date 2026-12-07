@@ -96,7 +96,7 @@ func modelViewerKnownBoneKernelForShader(shader string) (modelViewerKnownBoneKer
 	return modelViewerKnownBoneKernel{}, false
 }
 
-func detectModelViewerComputeAnimation(
+func detectModelViewerComputeAnimation(inputFiles *modFiles,
 	root, shaderBaseDir, scopeID string,
 	sections []modINISection,
 	effectiveResources []modelViewerResource,
@@ -112,14 +112,14 @@ func detectModelViewerComputeAnimation(
 	rawResources := modelViewerResourceMap(collectModelViewerResources(sections))
 	effective := modelViewerResourceMap(effectiveResources)
 	defaults := collectModelViewerDefaultVariables(sections)
-	if deformer, clips := detectModelViewerEFMIArmature(
+	if deformer, clips := detectModelViewerEFMIArmature(inputFiles,
 		root, shaderBaseDir, scopeID, sections, effective, rawResources, defaults, names, meshes, warn,
 	); deformer != nil {
 		return deformer, clips
 	}
 	reachable := collectModelViewerReachableComputeSections(sections)
 	shapeOnly := func() (*ModelViewerComputeDeformerTransport, []modelViewerPreparedAnimationClip) {
-		if deformer, clips := detectModelViewerShapeOnlyAnimation(
+		if deformer, clips := detectModelViewerShapeOnlyAnimation(inputFiles,
 			root,
 			shaderBaseDir,
 			scopeID,
@@ -131,7 +131,7 @@ func detectModelViewerComputeAnimation(
 		); deformer != nil {
 			return deformer, clips
 		}
-		if deformer, clips := detectModelViewerPackedShapeAnimation(
+		if deformer, clips := detectModelViewerPackedShapeAnimation(inputFiles,
 			root,
 			shaderBaseDir,
 			scopeID,
@@ -143,7 +143,7 @@ func detectModelViewerComputeAnimation(
 		); deformer != nil {
 			return deformer, clips
 		}
-		return detectModelViewerMergedDeltaAnimation(
+		return detectModelViewerMergedDeltaAnimation(inputFiles,
 			root,
 			shaderBaseDir,
 			scopeID,
@@ -154,7 +154,7 @@ func detectModelViewerComputeAnimation(
 			meshes,
 		)
 	}
-	posePass, poseSection, kernel, ok := detectModelViewerKnownBonePass(
+	posePass, poseSection, kernel, ok := detectModelViewerKnownBonePass(inputFiles,
 		root,
 		shaderBaseDir,
 		sections,
@@ -188,9 +188,9 @@ func detectModelViewerComputeAnimation(
 		pose.Stride != kernel.poseStride {
 		return shapeOnly()
 	}
-	baseSource, baseOK := modelViewerComputeSource(root, base)
-	blendSource, blendOK := modelViewerComputeSource(root, blend)
-	poseSource, poseOK := modelViewerComputeSource(root, pose)
+	baseSource, baseOK := modelViewerComputeSource(inputFiles, root, base)
+	blendSource, blendOK := modelViewerComputeSource(inputFiles, root, blend)
+	poseSource, poseOK := modelViewerComputeSource(inputFiles, root, pose)
 	if !baseOK || !blendOK || !poseOK || baseSource.ByteLength%int64(kernel.baseStride) != 0 {
 		return shapeOnly()
 	}
@@ -230,7 +230,7 @@ func detectModelViewerComputeAnimation(
 		},
 	}
 	if kernel.shapePasses {
-		deformer.ShapePasses = detectModelViewerKnownShapePasses(
+		deformer.ShapePasses = detectModelViewerKnownShapePasses(inputFiles,
 			root,
 			shaderBaseDir,
 			sections,
@@ -321,7 +321,7 @@ func bindModelViewerComputeBranch(
 	return clips
 }
 
-func detectModelViewerShapeOnlyAnimation(
+func detectModelViewerShapeOnlyAnimation(inputFiles *modFiles,
 	root, shaderBaseDir, scopeID string,
 	sections []modINISection,
 	reachable map[string]bool,
@@ -329,7 +329,14 @@ func detectModelViewerShapeOnlyAnimation(
 	defaults map[string]any,
 	meshes []modelViewerDirectMesh,
 ) (*ModelViewerComputeDeformerTransport, []modelViewerPreparedAnimationClip) {
-	base, source, vertexCount, ok := findModelViewerKnownShapeBase(root, shaderBaseDir, sections, reachable, resources)
+	base, source, vertexCount, ok := findModelViewerKnownShapeBase(
+		inputFiles,
+		root,
+		shaderBaseDir,
+		sections,
+		reachable,
+		resources,
+	)
 	if !ok {
 		return nil, nil
 	}
@@ -338,7 +345,7 @@ func detectModelViewerShapeOnlyAnimation(
 		return nil, nil
 	}
 	deformerID := modelViewerComputeDeformerID(scopeID, base.Name)
-	passes := detectModelViewerKnownShapePasses(
+	passes := detectModelViewerKnownShapePasses(inputFiles,
 		root,
 		shaderBaseDir,
 		sections,
@@ -371,7 +378,7 @@ func detectModelViewerShapeOnlyAnimation(
 	}
 }
 
-func findModelViewerKnownShapeBase(
+func findModelViewerKnownShapeBase(inputFiles *modFiles,
 	root, shaderBaseDir string,
 	sections []modINISection,
 	reachable map[string]bool,
@@ -383,13 +390,13 @@ func findModelViewerKnownShapeBase(
 			continue
 		}
 		for _, pass := range collectModelViewerComputePasses(section) {
-			shader, shaderOK := readModelViewerComputeShader(root, shaderBaseDir, pass.shader)
+			shader, shaderOK := readModelViewerComputeShader(inputFiles, root, shaderBaseDir, pass.shader)
 			stride, strideOK := modelViewerShapeShaderStride(shader)
 			if _, _, _, known := knownModelViewerShapeShaderParameters(shader); !shaderOK || !strideOK || !known {
 				continue
 			}
 			base, exists := resources[modelViewerNormalizeKey(pass.t50)]
-			source, sourceOK := modelViewerComputeSource(root, base)
+			source, sourceOK := modelViewerComputeSource(inputFiles, root, base)
 			if exists && sourceOK && source.Stride == stride && source.ByteLength%int64(stride) == 0 {
 				return base, source, int(source.ByteLength / int64(stride)), true
 			}
@@ -440,7 +447,11 @@ func modelViewerResourceMap(resources []modelViewerResource) map[string]modelVie
 	return output
 }
 
-func modelViewerComputeSource(folder string, resource modelViewerResource) (ModelViewerComputeBinarySource, bool) {
+func modelViewerComputeSource(
+	inputFiles *modFiles,
+	folder string,
+	resource modelViewerResource,
+) (ModelViewerComputeBinarySource, bool) {
 	if resource.Filename == "" || resource.Stride <= 0 {
 		return ModelViewerComputeBinarySource{}, false
 	}
@@ -448,11 +459,15 @@ func modelViewerComputeSource(folder string, resource modelViewerResource) (Mode
 	if err != nil || !platform.SameOrChildPath(folder, path) {
 		return ModelViewerComputeBinarySource{}, false
 	}
-	info, err := os.Stat(path)
+	filePath, err := inputFiles.path(path)
+	if err != nil {
+		return ModelViewerComputeBinarySource{}, false
+	}
+	info, err := os.Stat(filePath)
 	if err != nil || !info.Mode().IsRegular() || info.Size() <= 0 || info.Size()%int64(resource.Stride) != 0 {
 		return ModelViewerComputeBinarySource{}, false
 	}
-	return ModelViewerComputeBinarySource{ByteLength: info.Size(), Stride: resource.Stride, sourcePath: path}, true
+	return ModelViewerComputeBinarySource{ByteLength: info.Size(), Stride: resource.Stride, sourcePath: filePath}, true
 }
 
 func modelViewerMeshUsesFile(positionFile, filename string) bool {
@@ -470,7 +485,7 @@ func modelViewerComputeMeshIDs(meshes []modelViewerDirectMesh, filename string) 
 	return output
 }
 
-func detectModelViewerKnownBonePass(
+func detectModelViewerKnownBonePass(inputFiles *modFiles,
 	root, shaderBaseDir string,
 	sections []modINISection,
 	reachable map[string]bool,
@@ -494,7 +509,7 @@ func detectModelViewerKnownBonePass(
 			if !baseOK || !outputOK || base.Filename == "" || !platform.SamePathFold(output.Filename, base.Filename) {
 				continue
 			}
-			shader, ok := readModelViewerComputeShader(root, shaderBaseDir, pass.shader)
+			shader, ok := readModelViewerComputeShader(inputFiles, root, shaderBaseDir, pass.shader)
 			if !ok {
 				continue
 			}
@@ -507,7 +522,7 @@ func detectModelViewerKnownBonePass(
 	return modelViewerComputePass{}, modINISection{}, modelViewerKnownBoneKernel{}, false
 }
 
-func detectModelViewerKnownShapePasses(
+func detectModelViewerKnownShapePasses(inputFiles *modFiles,
 	root, shaderBaseDir string,
 	sections []modINISection,
 	reachable map[string]bool,
@@ -533,7 +548,7 @@ func detectModelViewerKnownShapePasses(
 			if pass.t50 == "" || pass.t51 == "" || pass.x88 == "" || pass.t52 != "" {
 				continue
 			}
-			shader, shaderOK := readModelViewerComputeShader(root, shaderBaseDir, pass.shader)
+			shader, shaderOK := readModelViewerComputeShader(inputFiles, root, shaderBaseDir, pass.shader)
 			angularScale, amplitude, bias, known := knownModelViewerShapeShaderParameters(shader)
 			if !shaderOK || !known {
 				continue
@@ -545,7 +560,7 @@ func detectModelViewerKnownShapePasses(
 				!platform.SamePathFold(passBase.Filename, base.Filename) {
 				continue
 			}
-			source, sourceOK := modelViewerComputeSource(root, target)
+			source, sourceOK := modelViewerComputeSource(inputFiles, root, target)
 			if !sourceOK || source.Stride != base.Stride || source.ByteLength != int64(vertexCount*base.Stride) {
 				continue
 			}
@@ -707,9 +722,13 @@ func collectModelViewerComputePasses(section modINISection) []modelViewerCompute
 	return output
 }
 
-func readModelViewerComputeShader(root, baseDir, relative string) (string, bool) {
+func readModelViewerComputeShader(inputFiles *modFiles, root, baseDir, relative string) (string, bool) {
 	path, err := resolveModelViewerResourcePath(root, baseDir, relative)
 	if err != nil || !platform.SameOrChildPath(root, path) {
+		return "", false
+	}
+	path, err = inputFiles.path(path)
+	if err != nil {
 		return "", false
 	}
 	file, err := os.Open(path)

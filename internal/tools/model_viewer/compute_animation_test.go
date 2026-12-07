@@ -146,7 +146,7 @@ filename = pose.buf
 	meshes := []modelViewerDirectMesh{
 		{id: "mesh", positionFile: "base.buf", geometry: &modelViewerGeometry{VertexCount: 3}},
 	}
-	deformer, clips := detectModelViewerComputeAnimation(dir, dir, "", sections, resources, meshes, names)
+	deformer, clips := detectModelViewerComputeAnimation(nil, dir, dir, "", sections, resources, meshes, names)
 	if deformer == nil {
 		t.Fatal("expected known GIMI shape/pose deformer")
 	}
@@ -173,8 +173,8 @@ filename = pose.buf
 	if err := os.WriteFile(filepath.Join(shaderDir, "bone.hlsl"), []byte(boneShader), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	scoped, _ := detectModelViewerComputeAnimation(dir, shaderDir, "ini0", sections, resources, meshes, names)
-	otherScoped, _ := detectModelViewerComputeAnimation(dir, shaderDir, "ini1", sections, resources, meshes, names)
+	scoped, _ := detectModelViewerComputeAnimation(nil, dir, shaderDir, "ini0", sections, resources, meshes, names)
+	otherScoped, _ := detectModelViewerComputeAnimation(nil, dir, shaderDir, "ini1", sections, resources, meshes, names)
 	if scoped == nil || otherScoped == nil || scoped.ID == deformer.ID || scoped.ID == otherScoped.ID {
 		t.Fatalf("compute scope IDs are not unique: base=%v first=%v second=%v", deformer, scoped, otherScoped)
 	}
@@ -182,7 +182,7 @@ filename = pose.buf
 	if err := os.Remove(filepath.Join(dir, "pose.buf")); err != nil {
 		t.Fatal(err)
 	}
-	shapeOnly, shapeClips := detectModelViewerComputeAnimation(dir, dir, "", sections, resources, meshes, names)
+	shapeOnly, shapeClips := detectModelViewerComputeAnimation(nil, dir, dir, "", sections, resources, meshes, names)
 	if shapeOnly == nil || shapeOnly.Pose != nil || len(shapeOnly.ShapePasses) != 2 || len(shapeClips) != 1 {
 		t.Fatalf(
 			"invalid bone data did not preserve shape-only animation: deformer=%+v clips=%+v",
@@ -250,7 +250,7 @@ filename = blend.buf
 [ResourcePose]
 stride = 56
 filename = pose.buf`, filepath.Join(dir, "mod.ini"))
-	if deformer, _ := detectModelViewerComputeAnimation(
+	if deformer, _ := detectModelViewerComputeAnimation(nil,
 		dir,
 		dir,
 		"",
@@ -278,7 +278,7 @@ func TestReadModelViewerComputeShaderRejectsOversizedFile(t *testing.T) {
 	if err := file.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := readModelViewerComputeShader(dir, dir, "huge.hlsl"); ok {
+	if _, ok := readModelViewerComputeShader(nil, dir, dir, "huge.hlsl"); ok {
 		t.Fatal("oversized compute shader was accepted")
 	}
 }
@@ -298,7 +298,7 @@ cs = anim_bone.hlsl
 cs-u5 = ResourcePosition
 ResourcePositionOut = ref cs-u5
 Dispatch = 1,1,1`, filepath.Join(dir, "mod.ini"))
-	if deformer, _ := detectModelViewerComputeAnimation(
+	if deformer, _ := detectModelViewerComputeAnimation(nil,
 		dir,
 		dir,
 		"",
@@ -386,7 +386,7 @@ filename = pose.buf
 	meshes := []modelViewerDirectMesh{
 		{id: "mesh", positionFile: "base.buf", geometry: &modelViewerGeometry{VertexCount: 3}},
 	}
-	deformer, clips := detectModelViewerComputeAnimation(dir, dir, "", sections, resources, meshes, names)
+	deformer, clips := detectModelViewerComputeAnimation(nil, dir, dir, "", sections, resources, meshes, names)
 	if deformer == nil || deformer.Kind != modelViewerPackedObjectKind {
 		t.Fatalf("deformer = %+v", deformer)
 	}
@@ -470,7 +470,7 @@ filename = pose.buf
 			meshes := []modelViewerDirectMesh{
 				{id: "mesh", positionFile: "base.buf", geometry: &modelViewerGeometry{VertexCount: 3}},
 			}
-			deformer, clips := detectModelViewerComputeAnimation(dir, dir, "", sections, resources, meshes, names)
+			deformer, clips := detectModelViewerComputeAnimation(nil, dir, dir, "", sections, resources, meshes, names)
 			if !test.want {
 				if deformer != nil || len(clips) != 0 {
 					t.Fatal("unmatched geometry enabled animation")
@@ -645,7 +645,7 @@ filename = Kimono4.buf
 	meshes := []modelViewerDirectMesh{
 		{id: "mesh", positionFile: "Kimono1.buf", geometry: &modelViewerGeometry{VertexCount: 3}},
 	}
-	deformer, clips := detectModelViewerComputeAnimation(dir, dir, "", sections, resources, meshes, names)
+	deformer, clips := detectModelViewerComputeAnimation(nil, dir, dir, "", sections, resources, meshes, names)
 	if deformer == nil || deformer.Kind != modelViewerPackedShapeKind {
 		t.Fatalf("deformer = %+v", deformer)
 	}
@@ -729,7 +729,7 @@ filename = key.buf
 	meshes := []modelViewerDirectMesh{
 		{id: "mesh", positionFile: "base.buf", geometry: &modelViewerGeometry{VertexCount: 3}},
 	}
-	deformer, _ := detectModelViewerComputeAnimation(dir, dir, "", sections, resources, meshes, names)
+	deformer, _ := detectModelViewerComputeAnimation(nil, dir, dir, "", sections, resources, meshes, names)
 	if deformer == nil || len(deformer.ShapeStages) != 2 {
 		t.Fatalf("deformer = %+v", deformer)
 	}
@@ -796,7 +796,7 @@ filename = key.buf
 	meshes := []modelViewerDirectMesh{
 		{id: "mesh", positionFile: "base.buf", geometry: &modelViewerGeometry{VertexCount: 3}},
 	}
-	deformer, _ := detectModelViewerComputeAnimation(dir, dir, "", sections, resources, meshes, names)
+	deformer, _ := detectModelViewerComputeAnimation(nil, dir, dir, "", sections, resources, meshes, names)
 	if deformer == nil || len(deformer.ShapeStages) != 2 {
 		t.Fatalf("deformer = %+v", deformer)
 	}
@@ -845,7 +845,7 @@ filename = key.buf
 	meshes := []modelViewerDirectMesh{
 		{id: "mesh", positionFile: "base.buf", geometry: &modelViewerGeometry{VertexCount: 3}},
 	}
-	deformer, clips := detectModelViewerComputeAnimation(dir, dir, "", sections, resources, meshes, names)
+	deformer, clips := detectModelViewerComputeAnimation(nil, dir, dir, "", sections, resources, meshes, names)
 	if deformer == nil || deformer.Kind != modelViewerPackedShapeKind || len(deformer.ShapePasses) != 0 ||
 		len(deformer.ShapeStages) != 1 {
 		t.Fatalf("deformer = %+v", deformer)
@@ -894,7 +894,7 @@ filename = key.buf
 	meshes := []modelViewerDirectMesh{
 		{id: "mesh", positionFile: "base.buf", geometry: &modelViewerGeometry{VertexCount: 3}},
 	}
-	deformer, clips := detectModelViewerComputeAnimation(dir, dir, "", sections, resources, meshes, names)
+	deformer, clips := detectModelViewerComputeAnimation(nil, dir, dir, "", sections, resources, meshes, names)
 	if deformer == nil || len(deformer.ShapeStages) != 1 {
 		t.Fatalf("deformer = %+v", deformer)
 	}
@@ -1038,7 +1038,7 @@ filename = key.buf
 	meshes := []modelViewerDirectMesh{
 		{id: "mesh", positionFile: "base.buf", geometry: &modelViewerGeometry{VertexCount: 3}},
 	}
-	deformer, clips := detectModelViewerComputeAnimation(dir, dir, "", sections, resources, meshes, names)
+	deformer, clips := detectModelViewerComputeAnimation(nil, dir, dir, "", sections, resources, meshes, names)
 	if deformer != nil || clips != nil {
 		t.Fatalf("unsequenced packed shape passes should fail closed: deformer=%+v clips=%+v", deformer, clips)
 	}

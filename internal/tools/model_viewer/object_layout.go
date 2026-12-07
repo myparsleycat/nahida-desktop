@@ -5,7 +5,6 @@ import (
 	"encoding/binary"
 	"fmt"
 	"math"
-	"os"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -121,7 +120,7 @@ type modelViewerInlineObjectLayout struct {
 	texcoordOffset int
 }
 
-func collectModelViewerInlineObjectResources(
+func collectModelViewerInlineObjectResources(inputFiles *modFiles,
 	root, shaderBaseDir string,
 	sections []modINISection,
 ) map[string]modelViewerInlineObjectLayout {
@@ -133,7 +132,7 @@ func collectModelViewerInlineObjectResources(
 			continue
 		}
 		for _, pass := range collectModelViewerComputePasses(section) {
-			shader, ok := readModelViewerComputeShader(root, shaderBaseDir, pass.shader)
+			shader, ok := readModelViewerComputeShader(inputFiles, root, shaderBaseDir, pass.shader)
 			if !ok {
 				continue
 			}
@@ -173,7 +172,11 @@ func isKnownModelViewerGIMICyclicPackedBoneShader(shader string) bool {
 	return strings.Contains(compact, "int4indicies") || strings.Contains(compact, "int4indices")
 }
 
-func collectModelViewerPackedObjectResources(root, shaderBaseDir string, sections []modINISection) map[string]int {
+func collectModelViewerPackedObjectResources(
+	inputFiles *modFiles,
+	root, shaderBaseDir string,
+	sections []modINISection,
+) map[string]int {
 	packed := map[string]int{}
 	reachable := collectModelViewerReachableComputeSections(sections)
 	add := func(name string, texcoordOffset int) {
@@ -187,7 +190,7 @@ func collectModelViewerPackedObjectResources(root, shaderBaseDir string, section
 			continue
 		}
 		for _, pass := range collectModelViewerComputePasses(section) {
-			shader, ok := readModelViewerComputeShader(root, shaderBaseDir, pass.shader)
+			shader, ok := readModelViewerComputeShader(inputFiles, root, shaderBaseDir, pass.shader)
 			if !ok {
 				continue
 			}
@@ -809,7 +812,7 @@ func resolveModelViewerPackedTexcoordOffset(
 		if !ok {
 			continue
 		}
-		info, err := os.Stat(resolved)
+		info, err := cache.modFiles().stat(resolved)
 		if err != nil || !info.Mode().IsRegular() || info.Size() != int64(len(packed)/stride)*4 {
 			continue
 		}

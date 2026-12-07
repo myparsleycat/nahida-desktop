@@ -170,7 +170,7 @@ func (s *Shell) modelPreviewEnabled(info mod.ModInfo) bool {
 		return false
 	}
 	return !s.isNteGame() && !s.isModDownloading(info.Path) && !s.isDownloadPlaceholder(info.Path) &&
-		len(info.Inis) > 0
+		(len(info.Inis) > 0 || info.HasCompressedINI)
 }
 
 // cardModelPreview is the preview area of a card that shows a model preview, and false for any other card:
@@ -224,7 +224,7 @@ func (s *Shell) modelPreview(info mod.ModInfo) (*fairy.Image, bool) {
 // it on the UI thread each time the preview is built, as modelPreview.
 func (s *Shell) togglePresetPreview(info mod.ModInfo, preset mod.TogglePreset) (*fairy.Image, bool) {
 	if s.deps.Tools == nil || s.isNteGame() || s.isModDownloading(info.Path) || s.isDownloadPlaceholder(info.Path) ||
-		len(info.Inis) == 0 {
+		len(info.Inis) == 0 && !info.HasCompressedINI {
 		return nil, false
 	}
 	return s.requestModelPreview(info, &preset)

@@ -311,6 +311,9 @@ func newWwmiAtlasInspector(
 		}
 		cache[file] = wwmiAtlas{}
 		path, err := paths.resourcePath(modDir, modDir, file)
+		if err == nil {
+			path, err = paths.modFiles().path(path)
+		}
 		if err != nil {
 			return wwmiAtlas{}
 		}
