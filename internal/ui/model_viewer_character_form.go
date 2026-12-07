@@ -128,6 +128,7 @@ func (v *ModelViewer) detectCharacterForm(key string) {
 
 	post := v.poster()
 	run := v.downloads.begin(downloadOriginal, post)
+	post = v.previewJob(post)
 	tools, read, game, auto := v.tools, v.read, c.game, c.auto
 	go func() {
 		form, err := findCharacterForm(ctx, tools, read, game, auto.Forms, originals, sources, run)

@@ -416,6 +416,39 @@ func (v *ModelViewer) finishWallpaperLoad(err error) {
 	}
 }
 
+func (v *ModelViewer) wallpaperSettled() bool {
+	return v != nil && (v.wallpaperReady || v.loadErr != "" || v.uploadErr != "")
+}
+
+// previewJob keeps a closing preview's slot until the result has been handled on the UI thread.
+func (v *ModelViewer) previewJob(post func(func())) func(func()) {
+	if !v.wallpaperPreview {
+		return post
+	}
+	v.previewJobs++
+	var received bool
+	return func(complete func()) {
+		post(func() {
+			if !received {
+				received = true
+				defer func() {
+					v.previewJobs--
+					v.finishPreviewClose()
+				}()
+			}
+			complete()
+		})
+	}
+}
+
+func (v *ModelViewer) finishPreviewClose() {
+	if v.previewClosed != nil && !v.loading && v.previewJobs == 0 {
+		done := v.previewClosed
+		v.previewClosed = nil
+		done()
+	}
+}
+
 func (v *ModelViewer) prepareWallpaper() {
 	v.prepareWallpaperWithGPU(fairy.DeviceGeneration, v.reupload)
 }

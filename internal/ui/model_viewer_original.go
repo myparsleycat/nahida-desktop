@@ -337,9 +337,10 @@ func (v *ModelViewer) loadOriginal(key viewerCharacterKey, c *viewerCharacter, p
 	}
 	run := v.downloads.begin(downloadOriginal, v.poster())
 	tools, read, log := v.tools, v.read, v.log
+	post := v.previewJob(fairy.Go)
 	go func() {
 		o, missing, err := buildViewerOriginal(ctx, tools, read, log, input, c, run)
-		fairy.Go(func() {
+		post(func() {
 			run.end()
 			current := v.originalLoading == key && ctx.Err() == nil && v.scene == scene && !v.closed
 			if current {
@@ -918,9 +919,10 @@ func (v *ModelViewer) loadOriginalPartTextures(o *viewerOriginal, part *viewerOr
 	}
 	ctx, tools, log, reconstruct := o.ctx, v.tools, v.log, o.reconstruct
 	run := v.downloads.begin(downloadOriginal, v.poster())
+	post := v.previewJob(fairy.Go)
 	go func() {
 		textures, generations, failed, err := loadOriginalTextures(ctx, tools, log, requests, reconstruct, run)
-		fairy.Go(func() {
+		post(func() {
 			run.end()
 			defer v.prepareWallpaper()
 			for key := range requests {

@@ -160,11 +160,7 @@ func (s WallpaperScene) layersSettled(viewers []*ModelViewer) bool {
 		if layer.Hidden {
 			continue
 		}
-		if i >= len(viewers) || viewers[i] == nil {
-			return false
-		}
-		viewer := viewers[i]
-		if !viewer.wallpaperReady && viewer.loadErr == "" && viewer.uploadErr == "" {
+		if i >= len(viewers) || !viewers[i].wallpaperSettled() {
 			return false
 		}
 	}

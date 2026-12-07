@@ -155,6 +155,7 @@ func (v *ModelViewer) syncCompute() {
 	c.playback.Observe(v.resolved)
 
 	meshes := c.meshes
+	post := v.previewJob(fairy.Go)
 	go func() {
 		kernel, err := v.tools.NewModelViewerComputeDeformer(ctx, deformer)
 		sources := make([][]uint32, len(meshes))
@@ -164,7 +165,7 @@ func (v *ModelViewer) syncCompute() {
 			}
 			sources[i], err = readComputeSourceIndices(ctx, v.read, scene.meshes[mesh.index].info.ID, mesh, kernel)
 		}
-		fairy.Go(func() {
+		post(func() {
 			if v.compute != c || ctx.Err() != nil {
 				return
 			}
@@ -317,7 +318,7 @@ func (v *ModelViewer) runCompute(
 ) {
 	c.busy = true
 	kernel, meshes := c.kernel, c.meshes
-	post := v.poster()
+	post := v.previewJob(v.poster())
 	go func() {
 		results, err := computeViewerFrame(kernel, meshes, poseFrame, phase, weights)
 		post(func() {

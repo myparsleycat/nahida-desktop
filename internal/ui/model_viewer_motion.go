@@ -365,6 +365,7 @@ func (v *ModelViewer) startCharacterMotion(key viewerCharacterKey) {
 	v.revision++
 	post := v.poster()
 	run := v.downloads.begin(downloadMotion, post)
+	post = v.previewJob(post)
 	tools, read := v.tools, v.read
 	go func() {
 		m, err := loadViewerMotion(ctx, tools, read, sources, c.game, c.ID, run.report)

@@ -2,6 +2,7 @@ package ui
 
 import (
 	"context"
+	"errors"
 	"image"
 	"image/draw"
 	"math"
@@ -115,6 +116,89 @@ func TestWallpaperPreviewKeepsBackgroundWhenShowingUnreadyLayer(t *testing.T) {
 	canvas.view(nil, scene, []*ModelViewer{nil}, image.Point{}, image.Rectangle{}, nil)
 	if canvas.image == nil {
 		t.Fatal("the editor background disappeared while a newly visible layer loaded")
+	}
+}
+
+func TestWallpaperPreviewStartsQueuedLayersAfterReadyOrFailed(t *testing.T) {
+	p := liveWallpaperTool{preset: WallpaperPreset{Scene: WallpaperScene{Layers: []WallpaperLayer{
+		{View: ViewerWallpaper{Path: "first"}},
+		{View: ViewerWallpaper{Path: "hidden"}, Hidden: true},
+		{View: ViewerWallpaper{Path: "second"}},
+		{View: ViewerWallpaper{Path: "third"}},
+		{View: ViewerWallpaper{Path: "fourth"}},
+	}}}}
+	start := func(view ViewerWallpaper) *ModelViewer {
+		t.Helper()
+		if view.Path == "hidden" {
+			t.Fatal("started a hidden layer")
+		}
+		return &ModelViewer{wallpaper: &view, loading: true}
+	}
+	if p.syncPreview(start) || p.viewers[0] == nil || p.viewers[2] == nil ||
+		p.viewers[3] != nil || p.viewers[4] != nil {
+		t.Fatal("expected only the first two visible layers to start")
+	}
+	first, second := p.viewers[0], p.viewers[2]
+	first.loading = false
+	if p.syncPreview(start) || p.viewers[3] != nil {
+		t.Fatal("a layer waiting for its assets released its slot after mesh upload")
+	}
+	first.wallpaperReady = true
+	if p.syncPreview(start) || p.viewers[3] == nil || p.viewers[4] != nil {
+		t.Fatal("a ready layer did not free exactly one slot")
+	}
+	second.finishLoad(t.Context(), nil, errors.New("missing wallpaper asset"))
+	if p.syncPreview(start) || p.viewers[4] == nil || p.viewers[2] != second {
+		t.Fatal("a failed layer blocked the queue or was retried")
+	}
+}
+
+func TestWallpaperPreviewWaitsForReplacedLayersToStop(t *testing.T) {
+	old := WallpaperLayer{View: ViewerWallpaper{Path: "old"}}
+	reused := WallpaperLayer{View: ViewerWallpaper{Path: "reused"}}
+	newLayer := WallpaperLayer{View: ViewerWallpaper{Path: "new"}}
+	p := liveWallpaperTool{preset: WallpaperPreset{Scene: WallpaperScene{Layers: []WallpaperLayer{old, reused}}}}
+	start := func(view ViewerWallpaper) *ModelViewer {
+		ctx, cancel := context.WithCancel(t.Context())
+		t.Cleanup(cancel)
+		return &ModelViewer{wallpaper: &view, wallpaperPreview: true, loading: true, ctx: ctx, cancel: cancel}
+	}
+	p.syncPreview(start)
+	retired, retained := p.viewers[0], p.viewers[1]
+	retired.loading = false
+	retired.wallpaperLoaded = func(error) { t.Error("a replaced layer reported a result") }
+	post := retired.previewJob(func(f func()) { f() })
+	postCleanup := retired.previewJob(func(f func()) { f() })
+
+	p.preset.Scene.Layers = []WallpaperLayer{reused, newLayer}
+	if p.syncPreview(start) || p.viewers[0] != retained || p.viewers[1] != nil || retired.ctx.Err() == nil {
+		t.Fatal("scene replacement lost its reused viewer or started before the old load stopped")
+	}
+	post(func() { retired.finishWallpaperLoad(nil) })
+	post(func() {})
+	if p.syncPreview(start) || p.viewers[1] != nil {
+		t.Fatal("a duplicate completion released the queue while another job was running")
+	}
+	postCleanup(func() {})
+	p.syncPreview(start)
+	if p.viewers[1] == nil || p.viewers[1].wallpaper.Path != "new" {
+		t.Fatal("the replaced layer's completion did not release the queue")
+	}
+
+	loading := p.viewers[1]
+	p.closePreview()
+	retained.finishLoad(retained.ctx, nil, retained.ctx.Err())
+	p.syncPreview(start)
+	if p.viewers[0] != nil || p.viewers[1] != nil {
+		t.Fatal("reopening the preview started layers while the previous load was still running")
+	}
+	loading.finishLoad(loading.ctx, nil, loading.ctx.Err())
+	if p.viewers[0] != nil || p.viewers[1] != nil {
+		t.Fatal("a completion attached a viewer outside the active preview build")
+	}
+	p.syncPreview(start)
+	if p.viewers[0] == nil || p.viewers[0] == retained || p.viewers[1] == nil || p.viewers[1] == loading {
+		t.Fatal("reopening the preview did not start fresh viewers after the previous loads stopped")
 	}
 }
 

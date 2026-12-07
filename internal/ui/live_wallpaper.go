@@ -28,6 +28,8 @@ import (
 
 const wallpaperText = "page.tools.live_wallpaper."
 
+const wallpaperPreviewLoadLimit = 2
+
 var wallpaperFileFilters = []platform.FileFilter{{
 	Name: "Nahida Live Wallpaper", Extensions: []string{platform.WallpaperPresetExtension},
 }}
@@ -43,16 +45,17 @@ type liveWallpaperTool struct {
 	pendingFile      string
 	fileConfirmation int
 
-	monitors []platform.Monitor
-	targets  map[string]bool
-	panorama bool
-	canvas   wallpaperCanvas
-	viewers  []*ModelViewer
-	editor   *ModelViewer
-	busy     bool
-	loaded   bool
-	cancel   context.CancelFunc
-	clean    WallpaperPreset
+	monitors       []platform.Monitor
+	targets        map[string]bool
+	panorama       bool
+	canvas         wallpaperCanvas
+	viewers        []*ModelViewer
+	closingViewers int
+	editor         *ModelViewer
+	busy           bool
+	loaded         bool
+	cancel         context.CancelFunc
+	clean          WallpaperPreset
 
 	characterUpdate *wallpaperCharacterProgress
 	modSourceOpen   bool
@@ -95,7 +98,11 @@ func (s *Shell) liveWallpaperPage(cx *fairy.Cx) *fairy.El {
 		})
 	}
 	p.openPendingFile(s)
-	settled := p.syncPreview(s)
+	settled := p.syncPreview(func(view ViewerWallpaper) *ModelViewer {
+		viewer := s.NewWallpaperViewer(view, func(err error) { p.report(s, err) })
+		viewer.wallpaperPreview = true
+		return viewer
+	})
 	t := kit.T()
 	view := p.canvas.view(
 		cx,
@@ -208,10 +215,11 @@ func (p *liveWallpaperTool) step(undo bool) {
 	p.selected = min(p.selected, len(p.preset.Scene.Layers)-1)
 }
 
-func (p *liveWallpaperTool) syncPreview(s *Shell) bool {
+func (p *liveWallpaperTool) syncPreview(start func(ViewerWallpaper) *ModelViewer) bool {
+	layers := p.preset.Scene.Layers
 	previous := p.viewers
-	p.viewers = make([]*ModelViewer, len(p.preset.Scene.Layers))
-	for i, layer := range p.preset.Scene.Layers {
+	p.viewers = make([]*ModelViewer, len(layers))
+	for i, layer := range layers {
 		if layer.Hidden {
 			continue
 		}
@@ -221,17 +229,28 @@ func (p *liveWallpaperTool) syncPreview(s *Shell) bool {
 				break
 			}
 		}
-		if p.viewers[i] == nil {
-			p.viewers[i] = s.NewWallpaperViewer(layer.View, func(err error) {
-				if err != nil {
-					p.report(s, err)
-				}
-			})
-		}
 	}
 	for _, viewer := range previous {
 		if viewer != nil {
-			viewer.Close()
+			p.closePreviewViewer(viewer)
+		}
+	}
+
+	if p.closingViewers == 0 {
+		slots := wallpaperPreviewLoadLimit
+		for _, viewer := range p.viewers {
+			if viewer != nil && !viewer.wallpaperReady && (!viewer.wallpaperSettled() || viewer.previewJobs != 0) {
+				slots--
+			}
+		}
+		for i, layer := range layers {
+			if slots <= 0 {
+				break
+			}
+			if !layer.Hidden && p.viewers[i] == nil {
+				p.viewers[i] = start(layer.View)
+				slots--
+			}
 		}
 	}
 	for _, viewer := range p.viewers {
@@ -245,10 +264,19 @@ func (p *liveWallpaperTool) syncPreview(s *Shell) bool {
 func (p *liveWallpaperTool) closePreview() {
 	for _, viewer := range p.viewers {
 		if viewer != nil {
-			viewer.Close()
+			p.closePreviewViewer(viewer)
 		}
 	}
 	p.viewers = nil
+}
+
+func (p *liveWallpaperTool) closePreviewViewer(viewer *ModelViewer) {
+	viewer.wallpaperLoaded = nil
+	viewer.Close()
+	if viewer.loading || viewer.previewJobs != 0 {
+		p.closingViewers++
+		viewer.previewClosed = func() { p.closingViewers-- }
+	}
 }
 
 func (p *liveWallpaperTool) report(s *Shell, err error) {

@@ -1171,9 +1171,10 @@ func (v *ModelViewer) listToonAssets(dir string) {
 	ctx, cancel := context.WithCancel(v.ctx)
 	v.toonAssets.listing = cancel
 	toasts := v.toasts
+	post := v.previewJob(fairy.Go)
 	go func() {
 		listed, err := v.tools.ListGenshinToonAssets(ctx, dir)
-		fairy.Go(func() {
+		post(func() {
 			if ctx.Err() != nil || v.toonAssets.dir != dir {
 				return
 			}
@@ -1303,6 +1304,7 @@ func (v *ModelViewer) toonTextures(style viewerToonStyle) viewerToonTextures {
 // that fails is logged and stays unloaded, so the built-in map shows in its place.
 func (v *ModelViewer) loadToonTexture(request toonTextureRequest, generation uint64) {
 	ctx, key := v.ctx, request.key()
+	post := v.previewJob(fairy.Go)
 	go func() {
 		var view d3d.ShaderResourceView
 		var data []byte
@@ -1339,7 +1341,7 @@ func (v *ModelViewer) loadToonTexture(request toonTextureRequest, generation uin
 				Operation: "load-toon-texture", Fields: map[string]any{"url": request.url},
 			})
 		}
-		fairy.Go(func() {
+		post(func() {
 			assets := &v.toonAssets
 			if v.closed || assets.generation != generation || assets.textures == nil {
 				view.Release()

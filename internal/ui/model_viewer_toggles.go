@@ -47,6 +47,9 @@ type viewerIneffective struct {
 // refreshIneffective asks the backend which toggle values have no effect in the current state. The previous
 // answer stays visible until the next arrives, so an open list does not flash.
 func (v *ModelViewer) refreshIneffective() {
+	if v.isWallpaperPlayback() {
+		return
+	}
 	scene := v.scene
 	if v.ineffective.cancel != nil {
 		v.ineffective.cancel()

@@ -136,15 +136,15 @@ func (v *ModelViewer) syncSchedule() {
 	ctx, cancel := context.WithCancel(v.ctx)
 	v.anim.scheduleCancel = cancel
 	transport, frames, loop := scene.snapshotMeshTransport(), clip.Frames, clip.Loop
-	post := v.poster()
+	post, preview := v.previewJob(v.poster()), v.wallpaperPreview
 	go func() {
 		defer cancel()
 		schedule := buildViewerSchedule(ctx, transport, key.state, key.form, frames, loop)
-		if schedule == nil {
+		if schedule == nil && !preview {
 			return
 		}
 		post(func() {
-			if v.scene != scene || v.anim.scheduleRevision != revision {
+			if schedule == nil || v.scene != scene || v.anim.scheduleRevision != revision {
 				return
 			}
 			v.anim.scheduleCancel = nil

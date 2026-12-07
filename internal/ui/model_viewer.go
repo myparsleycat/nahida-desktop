@@ -204,6 +204,9 @@ type ModelViewer struct {
 	wallpaper           *ViewerWallpaper
 	wallpaperReady      bool
 	wallpaperPaused     bool
+	wallpaperPreview    bool
+	previewJobs         int
+	previewClosed       func()
 	wallpaperKey        string
 	wallpaperBounds     *wallpaperModelBounds
 	wallpaperAspect     float64
@@ -310,10 +313,12 @@ func (v *ModelViewer) Close() {
 	v.flushToonDraft()
 	v.releaseScene()
 	v.toonAssets.release()
-	_ = fairy.UseDevice(func(fairy.GPU) error {
-		v.renderer.release()
-		return nil
-	})
+	if v.renderer.generation != 0 {
+		_ = fairy.UseDevice(func(fairy.GPU) error {
+			v.renderer.release()
+			return nil
+		})
+	}
 	// The driver keeps the system memory of the released mesh buffers until the device is trimmed.
 	if err := fairy.TrimDevice(); err != nil {
 		v.log.Warn(fmt.Sprintf("Model viewer could not trim the graphics device: %v", err), "ModelViewer.Close")
@@ -347,7 +352,16 @@ func (v *ModelViewer) disposeScene(scene *viewerScene) {
 	scene.original.release()
 	scene.original = nil
 	if id := scene.transport.MemorySessionID; id != "" && v.tools != nil {
-		go func() { _, _ = v.tools.CleanupModelViewer(context.Background(), id) }()
+		var post func(func())
+		if v.wallpaperPreview {
+			post = v.previewJob(fairy.Go)
+		}
+		go func() {
+			_, _ = v.tools.CleanupModelViewer(context.Background(), id)
+			if post != nil {
+				post(func() {})
+			}
+		}()
 	}
 }
 
@@ -373,11 +387,12 @@ func (v *ModelViewer) modReadOnly() bool {
 }
 
 func (v *ModelViewer) finishLoad(ctx context.Context, scene *viewerScene, err error) {
+	v.loading = false
+	defer v.finishPreviewClose()
 	if v.closed || ctx.Err() != nil {
 		v.disposeScene(scene)
 		return
 	}
-	v.loading = false
 	if errors.Is(err, errViewerToolReadOnly) {
 		v.toolReadOnly = true
 		return
@@ -728,6 +743,7 @@ func (v *ModelViewer) loadMesh(i int) {
 	}
 	ctx, loads, info, averagedOutline := v.ctx, v.meshLoads, mesh.info, mesh.averagedOutline
 	demand := scene.demand
+	post := v.previewJob(fairy.Go)
 	go func() {
 		var decoded *viewerMesh
 		var buffers viewerMeshGPU
@@ -747,7 +763,7 @@ func (v *ModelViewer) loadMesh(i int) {
 		case <-ctx.Done():
 			err = ctx.Err()
 		}
-		fairy.Go(func() {
+		post(func() {
 			if v.scene != scene {
 				releaseViewerMeshGPU(&buffers)
 				return
@@ -864,7 +880,7 @@ func (v *ModelViewer) loadVariant(i, index int) {
 	ctx, loads, demand := v.ctx, v.meshLoads, scene.demand
 	info, base := mesh.info, mesh.variantBase()
 	vertexCount := base.vertexCount
-	post := v.poster()
+	post := v.previewJob(v.poster())
 	go func() {
 		var variant *viewerPositionGeometry
 		var err error
@@ -956,6 +972,7 @@ func (v *ModelViewer) reupload() {
 		}
 	}
 	ctx := v.ctx
+	post := v.previewJob(fairy.Go)
 	go func() {
 		for i, mesh := range reread {
 			decoded, err := readViewerMesh(ctx, v.read, mesh.info, mesh.averaged)
@@ -969,7 +986,7 @@ func (v *ModelViewer) reupload() {
 			uploads[i] = decoded.upload()
 		}
 		set, err := uploadViewerScene(ctx, v.read, v.log, transport, uploads)
-		fairy.Go(func() {
+		post(func() {
 			if v.scene != scene {
 				set.release()
 				return
