@@ -1,11 +1,14 @@
 package ui
 
 import (
+	"context"
 	"math"
 	"testing"
 	"testing/synctest"
 	"time"
 
+	"nahida.live/desktop/internal/mod/character"
+	"nahida.live/desktop/internal/tools"
 	modelviewer "nahida.live/desktop/internal/tools/model_viewer"
 )
 
@@ -274,6 +277,46 @@ func TestSetTrackPlayingUpdatesPoseAndRevision(t *testing.T) {
 	if !m.play.playing || v.revision <= revBeforeResume {
 		t.Errorf("after resume: playing=%v revision=%d (was %d); want true, >%d",
 			m.play.playing, v.revision, revBeforeResume, revBeforeResume)
+	}
+}
+
+func TestWallpaperCropsReuseMotionPoseWithinFrame(t *testing.T) {
+	motion := &modelviewer.CharacterMotion{
+		FPS:   1,
+		Clips: []modelviewer.CharacterMotionClip{{Name: "idle", Frames: 4, Loop: true}},
+	}
+	scene := &viewerScene{transport: modelviewer.ModelViewerTransport{
+		Meshes: []modelviewer.ModelViewerMeshTransport{{BlendURL: "weights", BlendPalette: "bones"}},
+	}}
+	m := &viewerMotion{
+		scene: scene, motion: motion, pose: motion.NewPose(),
+		clips: []modelviewer.ModelViewerAnimationClip{{
+			ID: "0", FPS: 1, Loop: true, Frames: make([]modelviewer.ModelViewerAnimationFrame, 4),
+		}},
+	}
+	start := time.Unix(100, 0)
+	m.play.clipID, m.play.playing, m.play.applied = "0", true, start
+	viewer := &ModelViewer{
+		scene: scene, charMotion: m, tools: &tools.Tools{},
+		character: &viewerCharacter{game: "fixture", Character: character.Character{ID: "actor"}},
+		ctx: modelviewer.WithWallpaperCharacterFiles(context.Background(), t.TempDir(), "fixture",
+			modelviewer.WallpaperCharacterAssets{{ID: "actor", Motion: "motion"}}),
+	}
+	clock := &viewerFrameClock{shared: true}
+	left, right := &viewerViewport{frames: clock}, &viewerViewport{frames: clock}
+
+	clock.beginFrame()
+	viewer.updateWallpaperFrame(left, 1, start.Add(250*time.Millisecond))
+	first := m.posed
+	viewer.updateWallpaperFrame(right, 1, start.Add(500*time.Millisecond))
+	if first == 0 || m.posed != first || m.posedAt.t != 0.25 {
+		t.Fatalf("pose versions = (%d, %d), interpolation = %g; want one pose at 0.25", first, m.posed, m.posedAt.t)
+	}
+
+	clock.beginFrame()
+	viewer.updateWallpaperFrame(right, 1, start.Add(750*time.Millisecond))
+	if m.posed == first || m.posedAt.t != 0.75 {
+		t.Errorf("next frame pose = %d, interpolation = %g; want a new pose at 0.75", m.posed, m.posedAt.t)
 	}
 }
 

@@ -710,15 +710,9 @@ func (v *ModelViewer) captureImage(width, height int, opts viewerDrawOptions) (*
 		return nil, errViewerCaptureNotReady
 	}
 	opts.morph = float32(v.interpolation(trackMod, time.Now()))
-	// The live surface may not draw again soon to bring the targets back to its size and sample count, so the
-	// capture's are not kept until then.
-	release := opts.singleSample || [2]int{width, height} != v.surfaceSize
 	var drawErr error
 	shot, err := fairy.SurfaceImage(width, height, 1, func(f fairy.SurfaceFrame) {
-		drawErr = v.renderer.draw(f, scene, opts)
-		if release {
-			v.renderer.releaseTargets()
-		}
+		drawErr = v.renderer.draw(f, scene, opts, nil)
 	})
 	if err != nil {
 		return nil, err

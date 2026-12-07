@@ -310,6 +310,8 @@ type viewerMesh struct {
 	computed bool
 	// dirty marks current as newer than the GPU's copy.
 	dirty bool
+	// geometryVersion changes when the GPU's existing buffers are updated or swapped.
+	geometryVersion uint64
 	// next is the geometry of the animation's next frame, laid out as current, which the draw moves towards by
 	// the share of the frame played; nil without one. nextKey names it as geometryKey names current, and nextDirty
 	// marks it as newer than the GPU's copy. Like current, it is replaced, never changed in place.

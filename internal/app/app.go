@@ -48,9 +48,10 @@ func Run(icon []byte) (runErr error) {
 	// Runs once, when Run returns or when the Windows session ends, whichever comes first.
 	shutdown := sync.OnceValue(func() error {
 		watch := infra.NewStallWatch(rt.log, "Runtime", "shutdown", nil)
-		return closeWithin(func() error { return rt.Close(watch) }, watch, shutdownLimit, shutdownLogWait, func() {
-			os.Exit(1)
-		})
+		return closeWithin(func() error {
+			ui.ReleaseViewerDeviceResources()
+			return rt.Close(watch)
+		}, watch, shutdownLimit, shutdownLogWait, func() { os.Exit(1) })
 	})
 	defer func() {
 		runErr = errors.Join(runErr, shutdown())

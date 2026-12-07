@@ -204,6 +204,8 @@ type ModelViewer struct {
 	wallpaper           *ViewerWallpaper
 	wallpaperReady      bool
 	wallpaperPaused     bool
+	wallpaperFrame      wallpaperFrame
+	wallpaperSettings   wallpaperRenderSettings
 	wallpaperPreview    bool
 	previewJobs         int
 	previewClosed       func()
@@ -300,6 +302,7 @@ func (v *ModelViewer) Close() {
 	v.closed = true
 	for _, viewport := range v.viewports {
 		viewport.cancelFrame()
+		viewport.targets.release()
 	}
 	clear(v.viewports)
 	if v.shell != nil {
@@ -742,6 +745,7 @@ func (v *ModelViewer) loadMesh(i int) {
 		v.meshLoads = make(chan struct{}, viewerLoadConcurrency)
 	}
 	ctx, loads, info, averagedOutline := v.ctx, v.meshLoads, mesh.info, mesh.averagedOutline
+	pinned := mesh.pinned
 	demand := scene.demand
 	post := v.previewJob(fairy.Go)
 	go func() {
@@ -756,6 +760,7 @@ func (v *ModelViewer) loadMesh(i int) {
 			if skipped = demand != nil && !demand.wanted(viewerScheduleItem{mesh: i, variant: -1}); !skipped {
 				decoded, err = readViewerMesh(ctx, v.read, info, averagedOutline)
 				if err == nil {
+					decoded.pinned = pinned
 					buffers, generation, err = uploadViewerMesh(decoded.upload())
 				}
 			}
@@ -1035,7 +1040,7 @@ func (v *ModelViewer) installRecoveredGPU(
 		case mesh.unloaded && set.meshes[i].indexCount > 0:
 			releaseViewerMeshGPU(&set.meshes[i])
 		}
-		mesh.dirty, mesh.nextDirty, mesh.swapped = mesh.current != nil, mesh.next != nil, false
+		mesh.dirty, mesh.nextDirty, mesh.swapped = mesh.current != nil && !set.meshes[i].static, mesh.next != nil, false
 	}
 	v.resumeLiveUploads(scene, textures)
 	v.present()
@@ -1056,6 +1061,9 @@ func (v *ModelViewer) poster() func(func()) {
 // retryDraw makes the renderer create its device objects again, which it otherwise does not after a failure until
 // the device changes, and lets the scene upload again.
 func (v *ModelViewer) retryDraw() {
+	for _, viewport := range v.viewports {
+		viewport.targets.release()
+	}
 	_ = fairy.UseDevice(func(fairy.GPU) error {
 		v.renderer.release()
 		return nil
@@ -1099,6 +1107,14 @@ func (v *ModelViewer) version(opts viewerDrawOptions) uint64 {
 
 // drawOptions are the settings the surface draws with over background.
 func (v *ModelViewer) drawOptions(background [4]float32) viewerDrawOptions {
+	var style viewerToonStyle
+	if v.toonActive() {
+		style = v.toonStyle()
+	}
+	return v.drawOptionsWithToon(background, style)
+}
+
+func (v *ModelViewer) drawOptionsWithToon(background [4]float32, style viewerToonStyle) viewerDrawOptions {
 	tone, environment, exposure := v.renderSettings()
 	opts := viewerDrawOptions{
 		aspect:      v.wallpaperAspect,
@@ -1128,7 +1144,6 @@ func (v *ModelViewer) drawOptions(background [4]float32) viewerDrawOptions {
 	opts.profile = string(v.scene.transport.MaterialProfile)
 	opts.metalness, opts.roughness = viewerBaseMaterial(v.scene.transport.MaterialProfile)
 	if v.toonActive() {
-		style := v.toonStyle()
 		opts.toon = &viewerToonDraw{profile: v.toonProfile(), style: style, textures: v.toonTextures(style)}
 		c := v.toonCharacter()
 		if opts.toon.profile == efmiProfile {
@@ -1281,7 +1296,9 @@ func (v *ModelViewer) viewportSurface(
 ) *fairy.El {
 	window := cx.Window()
 	viewport := v.viewport(window, frames)
-	v.updateViewportOptions(window, viewport, opts, now)
+	if !viewport.frames.shared {
+		v.updateViewportOptions(viewport, opts, now)
+	}
 
 	return fairy.Surface(func(f fairy.SurfaceFrame) bool {
 		now := time.Now()
@@ -1291,24 +1308,13 @@ func (v *ModelViewer) viewportSurface(
 		if scene != nil && scene.gpu != nil && scene.gpu.generation != f.Generation && v.uploadErr == "" {
 			v.reupload()
 		}
-		opts.morph = float32(v.interpolation(trackMod, now))
-		interpolating := v.interpolating()
-		if err := v.poseMotion(now); err != nil {
-			m := v.activeMotion()
-			v.poster()(func() {
-				if m != nil && v.charMotion == m {
-					v.failMotionPlay(err, "evaluate-pose")
-				}
-			})
+		var prepared viewerPreparedFrame
+		if viewport.frames.shared {
+			prepared = v.wallpaperDrawFrame(viewport, f.Generation, now)
+		} else {
+			prepared = v.prepareDrawFrame(opts, now)
 		}
-		// A blend between clips can pass through poses neither clip's bounds hold.
-		if skin := opts.skin; opts.toon != nil && skin.fading() {
-			if lo, hi, ok := motionBounds(skin.boxes, skin.bones); ok {
-				extendBounds(&opts.minimum, &opts.maximum, lo, hi, opts.world)
-			}
-		}
-		expressing := v.expressOriginal(now)
-		err := v.renderer.draw(f, scene, opts)
+		err := v.renderer.draw(f, scene, prepared.options, &viewport.targets)
 		switch message := fmt.Sprint(err); {
 		case err != nil && message != v.drawErr:
 			v.drawErr = message
@@ -1328,10 +1334,8 @@ func (v *ModelViewer) viewportSurface(
 				}
 			})
 		}
-		moving := v.motion.running || v.sequenceMoving()
-		animated := opts.overlay != nil && opts.overlay.animated != nil
-		if !v.wallpaperPaused && (moving || animated || interpolating || expressing) {
-			v.requestViewportFrame(window, viewport)
+		if !v.wallpaperPaused && prepared.animated {
+			v.requestViewportFrame(viewport)
 		}
 		return false
 	}).Retain(viewport.retain).Key(v.surfaceKey()).WFull().HFull()
@@ -1375,14 +1379,15 @@ func (v *ModelViewer) content(cx *fairy.Cx, t kit.Theme, header *fairy.El) *fair
 	v.syncCharacterForm()
 	v.syncOriginal()
 	v.syncMotion()
-	v.syncToonAssets(v.toonStyle(), fairy.DeviceGeneration())
+	style := v.toonStyle()
+	v.syncToonAssets(style, fairy.DeviceGeneration())
 	v.syncSelectedShot()
 	gameTextures := v.gameTextureCount()
 	// The highlight's switch shows only while such parts exist, so the highlight ends with them.
 	if gameTextures == 0 {
 		v.highlightGameTextures = false
 	}
-	opts := v.drawOptions([4]float32{background.R, background.G, background.B, 1})
+	opts := v.drawOptionsWithToon([4]float32{background.R, background.G, background.B, 1}, style)
 	if v.tool != nil && v.tool.overlay != nil {
 		opts.overlay = v.tool.overlay()
 	}

@@ -1222,8 +1222,7 @@ float4 decodeDiffuse(float2 uv) {
     return c;
 }
 
-float4 ps_main(VSOut i, bool front : SV_IsFrontFace) : SV_Target {
-    if (cutout(i.uv, i.uv1)) discard;
+float4 shadeSurface(VSOut i, bool front) {
     if (eyeSpecular != 0) {
         float4 highlight = diffuseMap.Sample(linearWrap, i.uv);
         if ((flags & FLAG_INVERT_ALPHA) != 0) highlight.a = 1 - highlight.a;
@@ -1315,6 +1314,15 @@ float4 ps_main(VSOut i, bool front : SV_IsFrontFace) : SV_Target {
     else if (tone == TONE_ACES) color = acesFilmicToneMapping(color * shading.z);
     color = linearToSrgb(color);
     return float4(color * albedo.a, albedo.a);
+}
+
+float4 ps_main(VSOut i, bool front : SV_IsFrontFace) : SV_Target {
+    if (cutout(i.uv, i.uv1)) discard;
+    return shadeSurface(i, front);
+}
+
+float4 ps_main_opaque(VSOut i, bool front : SV_IsFrontFace) : SV_Target {
+    return shadeSurface(i, front);
 }
 
 struct OutlineOut {

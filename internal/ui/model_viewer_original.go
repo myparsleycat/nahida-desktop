@@ -7,7 +7,6 @@ import (
 	"maps"
 	"slices"
 	"sync"
-	"unsafe"
 
 	"github.com/myparsleycat/fairy"
 	"github.com/myparsleycat/fairy/d3d"
@@ -115,7 +114,7 @@ func (o *viewerOriginal) release() {
 		part.gpu.release()
 	}
 	for _, texture := range o.textures {
-		texture.view.Release()
+		texture.release()
 	}
 	o.releaseSkin()
 	o.parts, o.textures = nil, nil
@@ -123,8 +122,7 @@ func (o *viewerOriginal) release() {
 
 func (o *viewerOriginal) releaseSkin() {
 	for i := range o.skin {
-		o.skin[i].view.Release()
-		o.skin[i].buffer.Release()
+		o.skin[i].release()
 	}
 	o.skin, o.anchors, o.skinFor = nil, nil, nil
 }
@@ -504,10 +502,7 @@ func buildViewerOriginal(
 	}
 	dynamicBangs := input.bangOverrides || len(o.bangMeshes) != 0
 	fail := func(err error) (*viewerOriginal, int, error) {
-		_ = fairy.UseDevice(func(fairy.GPU) error {
-			o.release()
-			return nil
-		})
+		o.release()
 		return nil, 0, err
 	}
 	// requests are the textures loaded now; a hidden part keeps those only it uses in its own pending requests.
@@ -652,7 +647,9 @@ func buildViewerOriginal(
 		if err := ctx.Err(); err != nil {
 			return fail(err)
 		}
-		buffers, generation, err := uploadViewerMesh(part.mesh.upload())
+		upload := part.mesh.upload()
+		upload.static = len(part.weights) == 0
+		buffers, generation, err := uploadViewerMesh(upload)
 		if err != nil {
 			return fail(fmt.Errorf("upload original part %s: %w", part.label, err))
 		}
@@ -682,19 +679,20 @@ func buildViewerOriginal(
 	})
 	if err := group.Wait(); err != nil {
 		// Each load releases its own uploads when it fails, so only the one that finished holds any.
-		_ = fairy.UseDevice(func(fairy.GPU) error {
-			for _, texture := range textures {
-				texture.view.Release()
-			}
-			for _, texture := range faceTextures {
-				texture.view.Release()
-			}
-			return nil
-		})
+		for _, texture := range textures {
+			texture.release()
+		}
+		for _, texture := range faceTextures {
+			texture.release()
+		}
 		return fail(err)
 	}
 	o.textures, o.reconstruct = textures, reconstruct
-	maps.Copy(o.textures, faceTextures)
+	for key, texture := range faceTextures {
+		previous := o.textures[key]
+		o.textures[key] = texture
+		previous.release()
+	}
 	maps.Copy(generations, textureGenerations)
 	maps.Copy(generations, faceGenerations)
 	o.generation = fairy.DeviceGeneration()
@@ -806,8 +804,9 @@ func loadOriginalTextures(
 				}
 			}
 			texture := originalTextureData(image, req, reconstruct)
+			assetKey := texture.assetKey()
 			return fairy.UseDevice(func(g fairy.GPU) error {
-				view, err := texture.upload(g.Device, g.Context)
+				uploaded, err := texture.uploadAsset(g, assetKey)
 				if err != nil {
 					fail(key, req, fmt.Errorf("upload: %w", err))
 					return nil
@@ -815,20 +814,15 @@ func loadOriginalTextures(
 				mu.Lock()
 				defer mu.Unlock()
 				generations[g.Generation] = true
-				textures[key] = viewerTextureGPU{
-					view: view, flags: texture.flags, normalMode: texture.normalMode, format: texture.sourceFormat,
-				}
+				textures[key] = uploaded
 				return nil
 			})
 		})
 	}
 	if err := group.Wait(); err != nil {
-		_ = fairy.UseDevice(func(fairy.GPU) error {
-			for _, texture := range textures {
-				texture.view.Release()
-			}
-			return nil
-		})
+		for _, texture := range textures {
+			texture.release()
+		}
 		if ctx.Err() != nil {
 			return nil, nil, nil, ctx.Err()
 		}
@@ -930,16 +924,13 @@ func (v *ModelViewer) loadOriginalPartTextures(o *viewerOriginal, part *viewerOr
 			}
 			current := err == nil && ctx.Err() == nil && v.scene != nil && v.scene.original == o &&
 				(len(generations) == 0 || len(generations) == 1 && generations[o.generation])
-			_ = fairy.UseDevice(func(fairy.GPU) error {
-				for key, texture := range textures {
-					if _, ok := o.textures[key]; ok || !current {
-						texture.view.Release()
-						continue
-					}
-					o.textures[key] = texture
+			for key, texture := range textures {
+				if _, ok := o.textures[key]; ok || !current {
+					texture.release()
+					continue
 				}
-				return nil
-			})
+				o.textures[key] = texture
+			}
 			if !current {
 				return
 			}
@@ -1265,20 +1256,11 @@ func (o *viewerOriginal) makeSkin(dev d3d.Device, m *viewerMotion) {
 			packed[v*4+2] = weights[0] | weights[1]<<16
 			packed[v*4+3] = weights[2] | weights[3]<<16
 		}
-		blend := &o.skin[i]
-		var err error
-		if blend.buffer, err = dev.CreateBuffer(&d3d.BufferDesc{
-			ByteWidth: uint32(len(packed) * 4), Usage: d3d.USAGE_IMMUTABLE, BindFlags: d3d.BIND_SHADER_RESOURCE,
-			MiscFlags: d3d.RESOURCE_MISC_BUFFER_STRUCTURED, StructureByteStride: 16,
-		}, &d3d.SubresourceData{SysMem: unsafe.Pointer(&packed[0])}); err != nil {
+		blend, err := uploadViewerSkinBlend(dev, o.generation, packed)
+		if err != nil {
 			continue
 		}
-		if blend.view, err = structuredView(dev, blend.buffer, vertices); err != nil {
-			blend.buffer.Release()
-			blend.buffer = d3d.Buffer{}
-			continue
-		}
-		blend.vertices = vertices
+		o.skin[i] = blend
 		o.anchors[i] = anchorNode(totals, parents)
 	}
 }

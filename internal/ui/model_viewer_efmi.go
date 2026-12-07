@@ -7,6 +7,7 @@ import (
 	"image"
 	"math"
 	"path"
+	"slices"
 	"sync"
 
 	"github.com/myparsleycat/fairy/d3d"
@@ -181,23 +182,60 @@ func (m *viewerMesh) measureEFMIFace() {
 	m.efmiRight = side.sub(forward.scale(side.dot(forward))).normalize()
 }
 
-func (r *viewerRenderer) initEFMITextures(dev d3d.Device) (err error) {
+type viewerEFMIPipeline struct {
+	rimVS                                 d3d.VertexShader
+	efmiDepthPS                           d3d.PixelShader
+	efmiDepthStencil                      d3d.DepthStencilState
+	efmiOverlayDepth                      [2]d3d.DepthStencilState
+	efmiPreDepth                          d3d.DepthStencilState
+	efmiOverlayRaster, efmiPreDepthRaster d3d.RasterizerState
+	efmiMasks                             map[string]d3d.ShaderResourceView
+	efmiCutouts                           d3d.ShaderResourceView
+}
+
+func (r *viewerEFMIPipeline) release() {
+	for _, mask := range r.efmiMasks {
+		mask.Release()
+	}
+	r.efmiCutouts.Release()
+	r.rimVS.Release()
+	r.efmiDepthPS.Release()
+	r.efmiDepthStencil.Release()
+	r.efmiOverlayDepth[0].Release()
+	r.efmiOverlayDepth[1].Release()
+	r.efmiPreDepth.Release()
+	r.efmiOverlayRaster.Release()
+	r.efmiPreDepthRaster.Release()
+	*r = viewerEFMIPipeline{}
+}
+
+func (r *viewerEFMIPipeline) initEFMI(dev d3d.Device) (err error) {
 	if r.efmiCutouts.P != nil {
 		return nil
+	}
+	defer func() {
+		if err != nil {
+			r.release()
+		}
+	}()
+	code, err := viewerShaderCode()
+	if err != nil {
+		return err
+	}
+	if r.rimVS, err = dev.CreateVertexShader(code.rimVS); err != nil {
+		return err
+	}
+	if r.efmiDepthPS, err = dev.CreatePixelShader(code.efmiDepthPS); err != nil {
+		return err
+	}
+	if err := r.initEFMIDepthStates(dev); err != nil {
+		return err
 	}
 	overlays, err := efmiOverlays()
 	if err != nil {
 		return err
 	}
 	r.efmiMasks = make(map[string]d3d.ShaderResourceView)
-	defer func() {
-		if err != nil {
-			for _, mask := range r.efmiMasks {
-				mask.Release()
-			}
-			r.efmiMasks = nil
-		}
-	}()
 	for _, overlay := range overlays {
 		if overlay.Mask == "" || r.efmiMasks[overlay.Mask].P != nil {
 			continue
@@ -211,7 +249,7 @@ func (r *viewerRenderer) initEFMITextures(dev d3d.Device) (err error) {
 			return err
 		}
 		texture.generateMips = false
-		view, err := texture.upload(dev, d3d.Context{})
+		view, err := texture.upload(dev, d3d.Context{}, 0)
 		if err != nil {
 			return err
 		}
@@ -232,7 +270,7 @@ func (r *viewerRenderer) initEFMITextures(dev d3d.Device) (err error) {
 	r.efmiCutouts, err = (&viewerTextureData{
 		format: d3d.FORMAT_R8_UNORM, width: uint32(mask.Rect.Dx()), height: uint32(mask.Rect.Dy()),
 		mips: [][]byte{mask.Pix}, pitches: []uint32{uint32(mask.Stride)},
-	}).upload(dev, d3d.Context{})
+	}).upload(dev, d3d.Context{}, 0)
 	return err
 }
 
@@ -290,7 +328,7 @@ func (d *viewerDepthTexture) ensure(dev d3d.Device, width, height uint32) (err e
 	return err
 }
 
-func (r *viewerRenderer) initEFMIDepthStates(dev d3d.Device) (err error) {
+func (r *viewerEFMIPipeline) initEFMIDepthStates(dev d3d.Device) (err error) {
 	op := d3d.DepthStencilOpDesc{
 		StencilFailOp: d3d.STENCIL_OP_KEEP, StencilDepthFailOp: d3d.STENCIL_OP_KEEP,
 		StencilPassOp: d3d.STENCIL_OP_REPLACE, StencilFunc: d3d.COMPARISON_ALWAYS,
@@ -418,6 +456,80 @@ func fitEFMIShadow(frame *viewerFrameConstants, casters []originalDraw, opts vie
 	return true
 }
 
+type viewerEFMIShadowKey struct {
+	gpu             *viewerGPUSet
+	skin            *viewerSkinGPU
+	posed           uint64
+	viewProj, world [16]float32
+	light           [4]float32
+}
+
+type viewerEFMIShadowCaster struct {
+	mesh, texture uint64
+	geometry      uint64
+	blend         d3d.ShaderResourceView
+	mask          d3d.ShaderResourceView
+	cutout        [4]float32
+	weight        float32
+}
+
+type viewerEFMIShadowCache struct {
+	key              viewerEFMIShadowKey
+	casters, scratch []viewerEFMIShadowCaster
+	valid            bool
+}
+
+func (r *viewerRenderer) drawEFMIShadow(
+	ctx d3d.Context, dev d3d.Device, scene *viewerScene, draws []originalDraw,
+	opts viewerDrawOptions, skin *viewerSkinGPU, frame *viewerFrameConstants,
+) error {
+	if err := r.shadowTargets(dev, efmiShadowSize); err != nil {
+		return err
+	}
+	key := viewerEFMIShadowKey{
+		gpu: scene.gpu, skin: skin, viewProj: frame.shadowViewProj, world: frame.world, light: frame.toonLight,
+	}
+	if skin != nil {
+		key.posed = skin.posed
+	}
+	cache := &r.efmiShadow
+	casters := cache.scratch[:0]
+	for _, draw := range draws {
+		if draw.mesh.toonEye {
+			continue
+		}
+		var constants viewerMeshConstants
+		texture := r.efmiDepthCutout(scene, draw, &constants)
+		casters = append(casters, viewerEFMIShadowCaster{
+			mesh: draw.gpu.resourceID, texture: texture.resourceID, geometry: draw.mesh.geometryVersion,
+			blend: draw.blend, mask: texture.view, cutout: constants.efmiCutout,
+			weight: morphWeight(draw.mesh, draw.gpu, opts.morph),
+		})
+	}
+	if cache.valid && cache.key == key && slices.Equal(cache.casters, casters) {
+		cache.scratch = casters
+		return nil
+	}
+	cache.valid, r.shadowDrawn = false, false
+	ctx.PSSetShaderResources(9, d3d.ShaderResourceView{})
+	if err := r.drawEFMIDepth(ctx, scene, draws, opts, true, r.shadowDSV, efmiShadowSize, efmiShadowSize); err != nil {
+		cache.scratch = casters
+		return err
+	}
+	cache.key, cache.casters, cache.scratch, cache.valid = key, casters, cache.casters, true
+	return nil
+}
+
+func (r *viewerRenderer) efmiDepthCutout(
+	scene *viewerScene, draw originalDraw, constants *viewerMeshConstants,
+) viewerTextureGPU {
+	if texture, ok := scene.texture(draw.state.CutoutMapKey); ok {
+		constants.flags |= viewerFlagCutout
+		return texture
+	}
+	return viewerTextureGPU{view: r.efmiCutout(draw.mesh, constants)}
+}
+
 func (r *viewerRenderer) drawEFMIDepth(
 	ctx d3d.Context, scene *viewerScene, draws []originalDraw, opts viewerDrawOptions,
 	shadow bool, target d3d.DepthStencilView, width, height uint32,
@@ -427,30 +539,34 @@ func (r *viewerRenderer) drawEFMIDepth(
 	ctx.RSSetViewports(d3d.Viewport{Width: float32(width), Height: float32(height), MaxDepth: 1})
 	ctx.OMSetDepthStencilState(r.depthOn, 0)
 	ctx.RSSetState(r.raster)
-	ctx.PSSetShader(r.efmiDepthPS)
+	ctx.PSSetShader(d3d.PixelShader{})
 	if shadow {
 		ctx.VSSetShader(r.shadowVS)
 	} else {
 		ctx.VSSetShader(r.rimVS)
 	}
+	var masked bool
 	for _, draw := range draws {
 		if shadow && draw.mesh.toonEye {
 			continue
 		}
 		c := viewerMeshConstants{morphWeight: morphWeight(draw.mesh, draw.gpu, opts.morph)}
-		cutout, ok := scene.texture(draw.state.CutoutMapKey)
-		if ok {
-			c.flags |= viewerFlagCutout
-		}
+		cutout := r.efmiDepthCutout(scene, draw, &c)
 		if draw.skinned {
 			c.flags |= viewerFlagSkinned
 			ctx.VSSetShaderResources(14, draw.blend)
 		}
-		view := cutout.view
-		if mask := r.efmiCutout(draw.mesh, &c); mask.P != nil {
-			view = mask
+		if usesMask := c.flags&viewerFlagCutout != 0; usesMask != masked {
+			shader := d3d.PixelShader{}
+			if usesMask {
+				shader = r.efmiDepthPS
+			}
+			ctx.PSSetShader(shader)
+			masked = usesMask
 		}
-		ctx.PSSetShaderResources(2, view)
+		if masked {
+			ctx.PSSetShaderResources(2, cutout.view)
+		}
 		if err := d3d.WriteData(ctx, r.meshCB, []viewerMeshConstants{c}); err != nil {
 			return err
 		}

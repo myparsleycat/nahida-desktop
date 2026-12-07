@@ -373,7 +373,9 @@ func (v *ModelViewer) scheduleSequenceWake() {
 			if v.closed || v.sequence != s || s.wake != wake {
 				return
 			}
-			v.runSequence(time.Now())
+			if !v.usesWallpaperClock() {
+				v.runSequence(time.Now())
+			}
 			v.redrawViewports()
 		})
 	})

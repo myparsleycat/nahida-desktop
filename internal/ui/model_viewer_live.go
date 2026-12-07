@@ -104,7 +104,7 @@ func (v *ModelViewer) loadLiveTexture(scene *viewerScene, key string, entry mode
 			if v.liveTextureWanted[key] != entry.URL || !v.liveUploadReady(scene, gpu, fairy.DeviceGeneration()) ||
 				uploaded && !generations[gpu.generation] {
 				if uploaded {
-					texture.view.Release()
+					texture.release()
 				}
 				return
 			}
@@ -119,10 +119,7 @@ func (v *ModelViewer) loadLiveTexture(scene *viewerScene, key string, entry mode
 			old, replaced := gpu.textures[key]
 			gpu.textures[key] = texture
 			if replaced {
-				_ = fairy.UseDevice(func(fairy.GPU) error {
-					old.view.Release()
-					return nil
-				})
+				old.release()
 			}
 			v.revision++
 			v.present()
@@ -157,7 +154,7 @@ func (v *ModelViewer) loadLiveMesh(scene *viewerScene, i int, info modelviewer.M
 	if !v.liveUploadReady(scene, gpu, fairy.DeviceGeneration()) {
 		return
 	}
-	ctx, read, averagedOutline := v.ctx, v.read, mesh.averagedOutline
+	ctx, read, averagedOutline, pinned := v.ctx, v.read, mesh.averagedOutline, mesh.pinned
 	go func() {
 		var buffers viewerMeshGPU
 		var generation uint64
@@ -172,6 +169,7 @@ func (v *ModelViewer) loadLiveMesh(scene *viewerScene, i int, info modelviewer.M
 			}
 		}
 		if err == nil {
+			decoded.pinned = pinned
 			buffers, generation, err = uploadViewerMesh(decoded.upload())
 		}
 		fairy.Go(func() {

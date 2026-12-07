@@ -22,6 +22,7 @@ var sculptBaseTint = [3]float32{
 // the UI thread, and its GPU copy is made in the surface's draw.
 type sculptViewport struct {
 	renderer viewerRenderer
+	targets  viewerTargetLease
 	scene    *viewerScene
 	// key names the shown mesh; a new key frames the camera again.
 	key string
@@ -89,6 +90,7 @@ func (v *sculptViewport) release() {
 // close frees the mesh and the renderer. Call it on the UI thread when the viewport is no longer shown.
 func (v *sculptViewport) close() {
 	v.clear()
+	v.targets.release()
 	_ = fairy.UseDevice(func(fairy.GPU) error {
 		v.renderer.release()
 		return nil
@@ -268,7 +270,7 @@ func (v *sculptViewport) surface(background [4]float32, log *infra.Log, fields m
 	return fairy.Surface(func(f fairy.SurfaceFrame) bool {
 		err := v.upload(f, scene)
 		if err == nil {
-			err = v.renderer.draw(f, scene, opts)
+			err = v.renderer.draw(f, scene, opts, &v.targets)
 		}
 		if message := fmt.Sprint(err); err != nil && message != v.drawErr {
 			v.drawErr = message
@@ -287,7 +289,7 @@ func (v *sculptViewport) upload(f fairy.SurfaceFrame, scene *viewerScene) error 
 		return nil
 	}
 	mesh := scene.meshes[0]
-	buffers, err := newViewerMeshGPU(f.GPU().Device, viewerMeshUpload{
+	buffers, err := newViewerMeshGPU(f.GPU().Device, 0, viewerMeshUpload{
 		current: mesh.current, uvs: mesh.uvs, extra: mesh.extra, indices: mesh.indices,
 	})
 	if err != nil {

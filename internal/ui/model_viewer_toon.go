@@ -313,22 +313,35 @@ func toonStyleKey(profile string) string {
 
 // parseToonStyle reads a profile's entry of the stored toon styles; values of the wrong type keep the defaults.
 func parseToonStyle(stored, profile string) viewerToonStyle {
-	var styles map[string]map[string]any
-	if json.Unmarshal([]byte(stored), &styles) != nil {
-		return defaultToonStyle
-	}
-	return applyToonRecord(defaultToonStyle, toonStyleKey(profile), styles[toonStyleKey(profile)], false)
+	key := toonStyleKey(profile)
+	return applyToonRecord(defaultToonStyle, key, decodeToonRecords(stored)[key], false)
 }
 
 // parseCharacterToonStyle lays a character's entry of the stored character toon styles over style. The light
 // direction and the texture folder are not per character, and the shading values a character entry leaves out
 // keep style's.
 func parseCharacterToonStyle(style viewerToonStyle, stored, characterKey, profile string) viewerToonStyle {
+	return applyToonRecord(style, toonStyleKey(profile), decodeToonRecords(stored)[characterKey], true)
+}
+
+func decodeToonRecords(stored string) map[string]map[string]any {
 	var styles map[string]map[string]any
 	if json.Unmarshal([]byte(stored), &styles) != nil {
-		return style
+		return nil
 	}
-	return applyToonRecord(style, toonStyleKey(profile), styles[characterKey], true)
+	return styles
+}
+
+type viewerToonRecords struct {
+	stored  string
+	records map[string]map[string]any
+}
+
+func (r *viewerToonRecords) record(stored, key string) map[string]any {
+	if r.stored != stored {
+		r.stored, r.records = stored, decodeToonRecords(stored)
+	}
+	return r.records[key]
 }
 
 // applyToonRecord lays the fields of a stored style record over style; values of the wrong type are skipped.
@@ -909,9 +922,11 @@ func (v *ModelViewer) toonStyle() viewerToonStyle {
 
 	style := defaultToonStyle
 	profile := v.toonProfile()
+	key := toonStyleKey(profile)
 	s := v.shell
 	if s != nil && s.settingsLoaded(setting.KeyModelViewerToonStyles) {
-		style = parseToonStyle(s.stringSetting(setting.KeyModelViewerToonStyles), profile)
+		record := s.toonStyles.record(s.stringSetting(setting.KeyModelViewerToonStyles), key)
+		style = applyToonRecord(style, key, record, false)
 	}
 	if c := v.toonCharacter(); c != nil && s != nil && s.settingsLoaded(setting.KeyModelViewerCharacterToonStyles) {
 		genshin := c.Genshin
@@ -923,9 +938,9 @@ func (v *ModelViewer) toonStyle() viewerToonStyle {
 				style.Ramp = toonRampAuto
 			}
 		}
-		stored := s.stringSetting(setting.KeyModelViewerCharacterToonStyles)
-		style = parseCharacterToonStyle(style, stored, c.styleKey(), profile)
-		style.characterShading = parseCharacterToonStyle(viewerToonStyle{}, stored, c.styleKey(), profile).Shading
+		record := s.characterToonStyles.record(s.stringSetting(setting.KeyModelViewerCharacterToonStyles), c.styleKey())
+		style = applyToonRecord(style, key, record, true)
+		style.characterShading = parseToonShading(key, record["shading"])
 		if style.Ramp == toonRampAuto {
 			style.Ramp, style.rampAuto = "", true
 			if c.ramps != nil {
@@ -1332,7 +1347,7 @@ func (v *ModelViewer) loadToonTexture(request toonTextureRequest, generation uin
 					return nil
 				}
 				var uploadErr error
-				view, uploadErr = texture.upload(g.Device, g.Context)
+				view, uploadErr = texture.upload(g.Device, g.Context, g.Generation)
 				return uploadErr
 			})
 		}

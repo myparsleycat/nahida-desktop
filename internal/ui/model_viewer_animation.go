@@ -383,7 +383,9 @@ func (v *ModelViewer) setTrackPlaying(track viewerTrack, playing bool) {
 		if m := v.activeMotion(); m != nil {
 			m.seams = [2]viewerMotionSeamMark{}
 		}
-		if err := v.poseMotion(time.Now()); err != nil {
+		if v.usesWallpaperClock() {
+			v.revision++
+		} else if err := v.poseMotion(time.Now()); err != nil {
 			v.failMotionPlay(err, "evaluate-pose")
 			return
 		}

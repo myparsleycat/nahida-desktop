@@ -10,7 +10,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unsafe"
 
 	"github.com/myparsleycat/fairy"
 	"github.com/myparsleycat/fairy/d3d"
@@ -1039,14 +1038,16 @@ func (m *viewerMotion) seam(
 	return seams
 }
 
-// setMotionFrame poses the skeleton at frame index of the motion's clip, or past it by the share of the frame
-// already played.
 func (v *ModelViewer) setMotionFrame(index int) {
 	m, clip := v.activeMotion(), v.trackClip(trackMotion)
 	if m == nil || clip == nil || len(clip.Frames) == 0 {
 		return
 	}
 	m.play.frame = min(max(index, 0), len(clip.Frames)-1)
+	if v.usesWallpaperClock() {
+		v.revision++
+		return
+	}
 	if err := v.poseMotion(time.Now()); err != nil {
 		v.failMotionPlay(err, "evaluate-pose")
 	}
@@ -1144,15 +1145,19 @@ type viewerSkinGPU struct {
 }
 
 type viewerSkinBlend struct {
-	buffer   d3d.Buffer
 	view     d3d.ShaderResourceView
+	resource *viewerGPUResource[d3d.ShaderResourceView]
 	vertices int
+}
+
+func (b *viewerSkinBlend) release() {
+	releaseViewerGPUResource(b.resource, b.view)
+	*b = viewerSkinBlend{}
 }
 
 func (g *viewerSkinGPU) release() {
 	for i := range g.blends {
-		g.blends[i].view.Release()
-		g.blends[i].buffer.Release()
+		g.blends[i].release()
 	}
 	g.bonesView.Release()
 	g.bones.Release()
@@ -1189,17 +1194,9 @@ func (m *viewerMotion) skinGPU(ctx d3d.Context, dev d3d.Device, generation uint6
 			if mesh.vertices == 0 {
 				continue
 			}
-			blend := &g.blends[mesh.index]
-			if blend.buffer, err = dev.CreateBuffer(&d3d.BufferDesc{
-				ByteWidth: uint32(len(mesh.blend) * 4), Usage: d3d.USAGE_IMMUTABLE, BindFlags: d3d.BIND_SHADER_RESOURCE,
-				MiscFlags: d3d.RESOURCE_MISC_BUFFER_STRUCTURED, StructureByteStride: 16,
-			}, &d3d.SubresourceData{SysMem: unsafe.Pointer(&mesh.blend[0])}); err != nil {
+			if g.blends[mesh.index], err = uploadViewerSkinBlend(dev, generation, mesh.blend); err != nil {
 				return fail(err)
 			}
-			if blend.view, err = structuredView(dev, blend.buffer, mesh.vertices); err != nil {
-				return fail(err)
-			}
-			blend.vertices = mesh.vertices
 		}
 		if g.bones, err = dev.CreateBuffer(&d3d.BufferDesc{
 			ByteWidth: uint32(len(m.bones) * viewerSkinBoneStride), Usage: d3d.USAGE_DYNAMIC,

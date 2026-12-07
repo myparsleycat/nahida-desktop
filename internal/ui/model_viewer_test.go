@@ -38,7 +38,7 @@ func TestViewerViewportsShareFrameSlot(t *testing.T) {
 	newLayer := &viewerViewport{frames: &clock}
 	for _, viewport := range []*viewerViewport{first, second, newLayer} {
 		t.Cleanup(viewport.cancelFrame)
-		viewer.updateViewportOptions(nil, viewport, viewerDrawOptions{}, next)
+		viewer.updateViewportOptions(viewport, viewerDrawOptions{}, next)
 	}
 	if first.retain != 1 || second.retain != 1 || newLayer.retain != 0 || clock.timer != nil {
 		t.Fatalf("retain versions = (%d, %d, %d), pending timer = %t, want (1, 1, 0) and no timer",
@@ -51,8 +51,8 @@ func TestViewerViewportsShareFrameSlot(t *testing.T) {
 	}
 
 	viewer.revision++
-	viewer.updateViewportOptions(nil, first, viewerDrawOptions{}, next)
-	viewer.updateViewportOptions(nil, second, viewerDrawOptions{}, next)
+	viewer.updateViewportOptions(first, viewerDrawOptions{}, next)
+	viewer.updateViewportOptions(second, viewerDrawOptions{}, next)
 	timer := clock.timer
 	if timer == nil || first.retain != 1 || second.retain != 1 {
 		t.Fatal("changes before the next slot must wait for the timer")
