@@ -623,16 +623,16 @@ func (s *Shell) nteProgressView(active bool) *fairy.El {
 	}
 	t := kit.T()
 	const prefix = "page.mod.dialog.add-game.nte_bootstrap_progress."
-	var icon *fairy.El
+	status := kit.LoaderWorking
 	switch progress.Phase {
 	case "failed":
-		icon = fairy.Icon(lucide.CircleX).Size(16, 16).Color(t.Destructive)
+		status = kit.LoaderFailed
 	case "completed":
-		icon = fairy.Icon(lucide.CircleCheck).Size(16, 16).Color(t.Primary)
-	default:
-		icon = kit.Spinner(16)
+		status = kit.LoaderDone
 	}
-	value, amount := 0.15, T(prefix+"working")
+	label := T(prefix+progress.Phase, "archiveName", progress.ArchiveName)
+	value := 0.15
+	amount := ""
 	if progress.Progress != nil {
 		value = *progress.Progress / 100
 		amount = T(prefix+"percent", "value", int(math.Round(*progress.Progress)))
@@ -641,13 +641,26 @@ func (s *Shell) nteProgressView(active bool) *fairy.El {
 	if progress.Progress == nil {
 		bar.Pulse(2, 0.5)
 	}
+	header := fairy.Row(
+		kit.LatticeLoader(kit.LatticeLoaderProps{
+			ID:          "mod.nte-bootstrap",
+			Status:      status,
+			Label:       label,
+			DoneLabel:   label,
+			FailedLabel: label,
+			Pattern:     kit.LatticeOrbit(),
+			Color:       t.MutedForeground,
+			DoneColor:   t.Primary,
+			CellSize:    3.5,
+			Gap:         1.5,
+			FontSize:    12,
+		}).MinW(0).Grow(1),
+	).Gap(8).Align(fairy.Center).FontSize(12).Color(t.MutedForeground)
+	if amount != "" {
+		header.Child(fairy.Text(amount).FontSize(12).LineHeight(16).Shrink(0))
+	}
 	view := fairy.Col(
-		fairy.Row(
-			icon.Shrink(0),
-			fairy.Text(T(prefix+progress.Phase, "archiveName", progress.ArchiveName)).FontSize(12).LineHeight(16).
-				Ellipsis().Grow(1).MinW(0),
-			fairy.Text(amount).FontSize(12).LineHeight(16).Shrink(0),
-		).Gap(8).Align(fairy.Center).FontSize(12).Color(t.MutedForeground),
+		header,
 		bar,
 	).Gap(8).PadXY(12, 8).Radius(6).Fill(t.Muted.Alpha(0.5))
 	if progress.Message != "" {

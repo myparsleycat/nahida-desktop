@@ -16,6 +16,8 @@ type agentEntry struct {
 	agent.AgentChatEntry
 	streaming          bool
 	reasoningStreaming bool
+	startedAt          time.Time
+	elapsed            time.Duration
 }
 
 // acceptAgentEvent drops duplicate, stale and out-of-order events of a run.
@@ -43,10 +45,13 @@ func updateAgentLiveEntries(entries []agentEntry, event agent.AgentStreamEvent) 
 		if id == "" {
 			id = agentPayloadString(event.Payload, "id")
 		}
-		return append(settleAgentAssistant(entries), agentEntry{AgentChatEntry: agent.AgentChatEntry{
-			Sequence: event.Sequence, TurnID: event.RunID, Type: "tool/start", ToolName: name, ToolCallID: id,
-			CreatedAt: agentNow(),
-		}})
+		return append(settleAgentAssistant(entries), agentEntry{
+			AgentChatEntry: agent.AgentChatEntry{
+				Sequence: event.Sequence, TurnID: event.RunID, Type: "tool/start", ToolName: name, ToolCallID: id,
+				CreatedAt: agentNow(),
+			},
+			startedAt: time.Now(),
+		})
 	case "tool-end":
 	default:
 		return entries
@@ -72,6 +77,9 @@ func updateAgentLiveEntries(entries []agentEntry, event agent.AgentStreamEvent) 
 		for i := range entries {
 			if entries[i].ToolCallID == done.ToolCallID {
 				done.Sequence = entries[i].Sequence
+				if !entries[i].startedAt.IsZero() {
+					done.elapsed = time.Since(entries[i].startedAt)
+				}
 				next := append([]agentEntry(nil), entries...)
 				next[i] = done
 				return next

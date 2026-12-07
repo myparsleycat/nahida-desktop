@@ -184,8 +184,16 @@ func (s *Shell) mergeDialog(cx *fairy.Cx) {
 	canSubmit := false
 	switch {
 	case d.loading:
-		body = fairy.Row(kit.Spinner(16), fairy.Text(T(prefix+"classifying")).Color(t.MutedForeground)).Gap(8).
-			Align(fairy.Center).Justify(fairy.JustifyCenter).PadXY(0, 40)
+		body = fairy.Box(kit.LatticeLoader(kit.LatticeLoaderProps{
+			ID:       "mod.merge.classifying",
+			Status:   kit.LoaderWorking,
+			Label:    T(prefix + "classifying"),
+			Pattern:  kit.LatticeSweep(),
+			Color:    t.MutedForeground,
+			CellSize: 4,
+			Gap:      2,
+			FontSize: 14,
+		}).Color(t.MutedForeground)).Center().PadXY(0, 40)
 	case d.plan == nil:
 		body = fairy.Col(xxmiAlert(lucide.CircleAlert, true, "", T(prefix+"no_usable_mods"))).
 			Justify(fairy.JustifyCenter).PadXY(0, 40)

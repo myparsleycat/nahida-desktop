@@ -37,11 +37,16 @@ func (s *Shell) developmentPage() *fairy.El {
 	case d.traceErr != nil:
 		trace = fairy.Text(d.traceErr.Error()).FontSize(12).LineHeight(16).Color(t.Destructive).Wrap()
 	case !d.traceLoaded:
-		trace = fairy.Row(fairy.Spinner().Size(14, 14), fairy.Text("Fetching trace").LineHeight(16)).
-			Gap(8).
-			Align(fairy.Center).
-			FontSize(12).
-			Color(t.MutedForeground)
+		trace = kit.LatticeLoader(kit.LatticeLoaderProps{
+			ID:       "dev.cdn-trace",
+			Status:   kit.LoaderWorking,
+			Label:    "Fetching trace",
+			Pattern:  kit.LatticeOrbit(),
+			Color:    t.MutedForeground,
+			CellSize: 3.5,
+			Gap:      1.5,
+			FontSize: 12,
+		}).Color(t.MutedForeground)
 	default:
 		// A pre block draws no empty line for the response's final newline.
 		trace = fairy.Text(strings.TrimSuffix(d.trace, "\n")).Font(monoFont).FontSize(12).LineHeight(16).Wrap().WFull()

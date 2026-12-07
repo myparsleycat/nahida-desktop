@@ -129,8 +129,16 @@ func (s *Shell) touchViewport(tp *touchProfile) *fairy.El {
 			label = T(touchPrefix + "analyzing")
 		}
 		box.Child(
-			fairy.Box(fairy.Row(kit.Spinner(16), fairy.Text(label).FontSize(14).LineHeight(20)).Gap(8).Align(fairy.Center).
-				PadXY(12, 8).Radius(6).Border(1, t.Border).Fill(t.Background.Alpha(0.9))).
+			fairy.Box(kit.LatticeLoader(kit.LatticeLoaderProps{
+				ID:       tp.key + ".loading",
+				Status:   kit.LoaderWorking,
+				Label:    label,
+				Pattern:  kit.LatticePulse(),
+				Color:    t.Foreground,
+				CellSize: 4,
+				Gap:      2,
+				FontSize: 14,
+			}).PadXY(12, 8).Radius(6).Border(1, t.Border).Fill(t.Background.Alpha(0.9))).
 				Absolute().
 				Inset(0).
 				Center().

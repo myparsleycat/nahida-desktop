@@ -23,7 +23,8 @@
     "browse": "参照",
     "clear": "クリア",
     "move_up": "上へ移動",
-    "move_down": "下へ移動"
+    "move_down": "下へ移動",
+    "loading": "読み込み中…"
   },
   "page": {
     "auth": {

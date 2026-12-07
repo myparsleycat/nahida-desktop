@@ -343,8 +343,16 @@ func (s *Shell) diagnosticsReportDialog(cx *fairy.Cx, key string, r *diagnostics
 		}
 		body.Child(xxmiAlert(lucide.TriangleAlert, true, "", message))
 	case bundle == nil:
-		body.Child(fairy.Row(kit.Spinner(16), fairy.Text(T(prefix+"collecting")).Color(t.MutedForeground)).Gap(8).
-			Align(fairy.Center))
+		body.Child(kit.LatticeLoader(kit.LatticeLoaderProps{
+			ID:       "xxmi.diagnostics.collecting:" + r.startedAt,
+			Status:   kit.LoaderWorking,
+			Label:    T(prefix + "collecting"),
+			Pattern:  kit.LatticeSweep(),
+			Color:    t.MutedForeground,
+			CellSize: 4,
+			Gap:      2,
+			FontSize: 14,
+		}).Color(t.MutedForeground))
 	default:
 		folder := filepath.Dir(bundle.Path)
 		log := "-"

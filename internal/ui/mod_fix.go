@@ -1177,7 +1177,16 @@ func (s *Shell) zzmiRollback(z *zzmiFixer) *fairy.El {
 	list := fairy.Col().Gap(8)
 	switch {
 	case z.backupsBusy && !z.backupsLoaded:
-		list.Child(fairy.Box(kit.Spinner(20)).PadXY(0, 32).Center())
+		list.Child(fairy.Box(kit.LatticeLoader(kit.LatticeLoaderProps{
+			ID:       "mod.zzmi.backups.loading",
+			Status:   kit.LoaderWorking,
+			Label:    T("g.loading"),
+			Pattern:  kit.LatticeOrbit(),
+			Color:    t.MutedForeground,
+			CellSize: 4,
+			Gap:      2,
+			FontSize: 14,
+		}).Color(t.MutedForeground)).PadXY(0, 32).Center())
 	case len(z.backups) == 0:
 		list.Child(fairy.Text(T(p+"empty")).FontSize(14).Color(t.MutedForeground).PadXY(0, 32).Center())
 	}

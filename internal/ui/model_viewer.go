@@ -1424,9 +1424,16 @@ func (v *ModelViewer) content(cx *fairy.Cx, t kit.Theme, header *fairy.El) *fair
 	switch {
 	case v.loading:
 		viewport.Child(
-			frosted(fairy.Col(kit.Spinner(32), fairy.Text(T("page.tools.model_viewer.loading")).FontSize(14).
-				LineHeight(20).Color(t.MutedForeground)).
-				Absolute().Inset(0).Center().Gap(12).Radius(6).Fill(t.Muted.Alpha(0.7)).PassThrough(), 4),
+			frosted(fairy.Box(kit.LatticeLoader(kit.LatticeLoaderProps{
+				ID:       "model-viewer.loading",
+				Status:   kit.LoaderWorking,
+				Label:    T("page.tools.model_viewer.loading"),
+				Pattern:  kit.LatticePulse(),
+				Color:    t.MutedForeground,
+				CellSize: 5,
+				Gap:      2,
+				FontSize: 14,
+			}).Color(t.MutedForeground)).Absolute().Inset(0).Center().Radius(6).Fill(t.Muted.Alpha(0.7)).PassThrough(), 4),
 		)
 	case v.loadErr != "":
 		viewport.Child(fairy.Col(

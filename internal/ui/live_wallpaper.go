@@ -403,7 +403,16 @@ func (p *liveWallpaperTool) toolbar(s *Shell) *fairy.El {
 func (p *liveWallpaperTool) characterUpdateButton(s *Shell) *fairy.El {
 	if progress := p.characterUpdate; progress != nil {
 		label := T(wallpaperText+"character_updating", "current", progress.completed, "total", progress.total)
-		return fairy.Row(kit.Spinner(14), fairy.Text(label).FontSize(13)).Gap(8).Align(fairy.Center)
+		return kit.LatticeLoader(kit.LatticeLoaderProps{
+			ID:       "wallpaper.character-update",
+			Status:   kit.LoaderWorking,
+			Label:    label,
+			Pattern:  kit.LatticeOrbit(),
+			Color:    kit.T().Foreground,
+			CellSize: 3.5,
+			Gap:      1.5,
+			FontSize: 13,
+		})
 	}
 	var layers []string
 	for _, layer := range p.preset.Scene.Layers {
@@ -1058,9 +1067,16 @@ func (p *liveWallpaperTool) layerDialog(cx *fairy.Cx) {
 		progress := T(wallpaperText+"pick_loading", "current", len(batch.layers)+1, "total", len(batch.paths))
 		kit.ShowDialog(cx, kit.DialogProps{
 			Title: T(wallpaperText + "add"),
-			Body: fairy.Row(kit.Spinner(16), fairy.Text(progress)).
-				Gap(8).
-				Align(fairy.Center),
+			Body: kit.LatticeLoader(kit.LatticeLoaderProps{
+				ID:       "wallpaper.layer.loading",
+				Status:   kit.LoaderWorking,
+				Label:    progress,
+				Pattern:  kit.LatticeOrbit(),
+				Color:    kit.T().Foreground,
+				CellSize: 4,
+				Gap:      2,
+				FontSize: 14,
+			}),
 			Actions: []*fairy.El{kit.Button(T("g.cancel"), p.closeEditor, kit.Ghost)},
 			OnClose: p.closeEditor,
 			Key:     "wallpaper.layer.loading",

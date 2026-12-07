@@ -280,6 +280,17 @@ func videoTextureProgressBlock(p *tools.VideoTextureProgress, idle string) *fair
 			bar = kit.Progress(float64(done) / float64(p.Total))
 		}
 	}
-	return fairy.Col(fairy.Text(label).FontSize(12).Color(t.MutedForeground).Wrap(), bar).
-		Gap(8).Pad(12).Radius(6).Fill(t.Muted.Alpha(0.5))
+	return fairy.Col(
+		kit.LatticeLoader(kit.LatticeLoaderProps{
+			ID:       "tools.video-texture.progress",
+			Status:   kit.LoaderWorking,
+			Label:    label,
+			Pattern:  kit.LatticeSweep(),
+			Color:    t.MutedForeground,
+			CellSize: 3.5,
+			Gap:      1.5,
+			FontSize: 12,
+		}).Color(t.MutedForeground),
+		bar,
+	).Gap(8).Pad(12).Radius(6).Fill(t.Muted.Alpha(0.5))
 }

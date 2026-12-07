@@ -179,6 +179,20 @@ func (s *Shell) toggleViewerToolPage(cx *fairy.Cx) *fairy.El {
 	}
 	s.toggleViewerHotkeyDialog(cx)
 
+	statusEl := fairy.Text(status).FontSize(12).LineHeight(16).Color(kit.T().MutedForeground)
+	if mode == "generate" || mode == "delete" || mode == "scan" {
+		statusEl = kit.LatticeLoader(kit.LatticeLoaderProps{
+			ID:       "tools.toggle-viewer:" + mode,
+			Status:   kit.LoaderWorking,
+			Label:    status,
+			Pattern:  kit.LatticeSweep(),
+			Color:    kit.T().MutedForeground,
+			CellSize: 3.5,
+			Gap:      1.5,
+			FontSize: 12,
+		}).Color(kit.T().MutedForeground)
+	}
+
 	title := T(prefix + "auto_generate")
 	return toolPage(
 		toolHeading(title, T(prefix+"auto_generate_desc"),
@@ -194,7 +208,7 @@ func (s *Shell) toggleViewerToolPage(cx *fairy.Cx) *fairy.El {
 				kit.Button(T(prefix+"batch_delete"), s.confirmToggleViewerDelete, kit.Ghost, kit.Disabled(busy)),
 				kit.Button(T(prefix+"stop"), s.stopToggleViewer, kit.Destructive,
 					kit.Disabled(!state.IsRunning || tv.stopping)),
-				fairy.Text(status).FontSize(12).LineHeight(16).Color(kit.T().MutedForeground),
+				statusEl,
 			).Gap(8).Wrap().Align(fairy.Center).PadXY(0, 12),
 		),
 		toolSection(T(prefix+"logs"), toolLogList(logs.value, T(prefix+"no_logs"))),

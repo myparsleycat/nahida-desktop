@@ -325,8 +325,16 @@ func (s *Shell) agentChat(windowWidth, windowHeight float32) *fairy.El {
 	}
 	if a.runID != "" && len(a.live) == 0 {
 		rows = append(rows, chatRow{key: "thinking", build: func() *fairy.El {
-			return fairy.Text(T("page.agent.thinking")).FontSize(14).LineHeight(20).Medium().Color(t.Accent).H(26).
-				Shimmer(1.8, t.Accent.Mix(fairy.RGB(255, 255, 255), 0.65))
+			return kit.LatticeLoader(kit.LatticeLoaderProps{
+				ID:       "agent.thinking:" + a.runID,
+				Status:   kit.LoaderWorking,
+				Label:    T("page.agent.thinking"),
+				Pattern:  kit.LatticeOrbit(),
+				Color:    t.Accent,
+				CellSize: 4,
+				Gap:      2,
+				FontSize: 14,
+			}).H(26).Color(t.Accent)
 		}})
 	}
 	composerHeight := fairy.Local[float32]("agent.composer-height")
@@ -410,8 +418,21 @@ func (s *Shell) agentEntryView(entry agentEntry, key string) *fairy.El {
 	case entry.Role == "assistant":
 		col := fairy.Col().WFull().MinW(0).Clip()
 		if entry.Reasoning != "" {
-			col.Child(s.agentDisclosure(key+":reasoning", entry.reasoningStreaming, lucide.Brain,
-				T("page.agent.reasoning"), entry.reasoningStreaming,
+			title := T("page.agent.reasoning")
+			header := fairy.Row(fairy.Icon(lucide.Brain).Size(14, 14), fairy.Text(title)).Gap(7).Align(fairy.Center)
+			if entry.reasoningStreaming {
+				header = kit.LatticeLoader(kit.LatticeLoaderProps{
+					ID:       key + ":reasoning",
+					Status:   kit.LoaderWorking,
+					Label:    title,
+					Pattern:  kit.LatticePulse(),
+					Color:    t.MutedForeground,
+					CellSize: 3.5,
+					Gap:      1.5,
+					FontSize: 13,
+				})
+			}
+			col.Child(s.agentDisclosure(key+":reasoning", entry.reasoningStreaming, header, title,
 				fairy.Text(entry.Reasoning).FontSize(13).LineHeight(20).Color(t.MutedForeground).WFull().Selectable()))
 		}
 		if entry.Text != "" {
@@ -493,25 +514,21 @@ func agentIconButton(icon *svg.Vector, label string, disabled bool, onClick func
 }
 
 // agentDisclosure is a collapsible block; it follows open until the user toggles it.
-func (s *Shell) agentDisclosure(key string, open bool, icon *svg.Vector, title string, busy bool,
+func (s *Shell) agentDisclosure(key string, open bool, header *fairy.El, label string,
 	content *fairy.El,
 ) *fairy.El {
 	t := kit.T()
 	if toggled, ok := s.agent.expanded[key]; ok {
 		open = toggled
 	}
-	lead := fairy.Icon(icon).Size(14, 14)
-	if busy {
-		lead = fairy.Spinner().Size(14, 14)
-	}
 	turn := float32(0)
 	if open {
 		turn = math.Pi
 	}
 	chevron := fairy.Icon(lucide.ChevronDown).Size(14, 14).Rotate(turn).ScaleMotion(agentMotion120)
-	summary := fairy.Row(lead, fairy.Text(title), chevron).H(26).Gap(7).Align(fairy.Center).AlignSelf(fairy.Start).
+	summary := fairy.Row(header, chevron).H(26).Gap(7).Align(fairy.Center).AlignSelf(fairy.Start).
 		Radius(6).
-		Color(t.MutedForeground).HoverColor(t.Foreground).Cursor(fairy.CursorPointer).Expanded(open).Label(title).
+		Color(t.MutedForeground).HoverColor(t.Foreground).Cursor(fairy.CursorPointer).Expanded(open).Label(label).
 		OnClick(func() {
 			if s.agent.expanded == nil {
 				s.agent.expanded = map[string]bool{}
@@ -545,7 +562,28 @@ func (s *Shell) agentToolEntry(entry agentEntry, key string) *fairy.El {
 	if len(entry.Result) > 0 {
 		body.Child(agentCodeBlock(agentPrettyJSON(entry.Result), 256, true))
 	}
-	return s.agentDisclosure(key, running, lucide.Wrench, entry.ToolName, running, body)
+	status := kit.LoaderDone
+	switch {
+	case running:
+		status = kit.LoaderWorking
+	case entry.Error != "":
+		status = kit.LoaderFailed
+	}
+	header := kit.LatticeLoader(kit.LatticeLoaderProps{
+		ID:          key,
+		Status:      status,
+		Label:       entry.ToolName,
+		DoneLabel:   entry.ToolName,
+		FailedLabel: entry.ToolName,
+		Pattern:     kit.LatticeOrbit(),
+		Color:       t.MutedForeground,
+		CellSize:    3.5,
+		Gap:         1.5,
+		FontSize:    13,
+		HideTimer:   !running && entry.elapsed == 0,
+		Elapsed:     entry.elapsed,
+	})
+	return s.agentDisclosure(key, running, header, entry.ToolName, body)
 }
 
 func agentCodeBlock(text string, maxH float32, wrap bool) *fairy.El {

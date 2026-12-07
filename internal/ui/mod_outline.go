@@ -178,7 +178,16 @@ func (s *Shell) outlineDialog(cx *fairy.Cx) {
 	).Gap(16)
 	switch {
 	case d.loading && d.inspection == nil:
-		body.Child(fairy.Box(kit.Spinner(20)).Center())
+		body.Child(fairy.Box(kit.LatticeLoader(kit.LatticeLoaderProps{
+			ID:       "mod.outline.loading",
+			Status:   kit.LoaderWorking,
+			Label:    T("g.loading"),
+			Pattern:  kit.LatticeSweep(),
+			Color:    t.MutedForeground,
+			CellSize: 4,
+			Gap:      2,
+			FontSize: 14,
+		}).Color(t.MutedForeground)).PadXY(0, 24).Center())
 	case d.err != nil:
 		body.Child(xxmiAlert(lucide.TriangleAlert, true, "", outlineErrorMessage(d.err)))
 	case d.inspection != nil && len(d.inspection.Files) == 0:

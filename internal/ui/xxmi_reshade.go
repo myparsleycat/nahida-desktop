@@ -276,9 +276,16 @@ func (s *Shell) effectPackagesSection() *fairy.El {
 			kit.Button(T("page.setting.xxmi.dllVersionRetry"), x.effects.invalidate, kit.Ghost, kit.Small),
 		).Gap(16).Align(fairy.Center))
 	case !query.loaded:
-		return section(fairy.Row(kit.Spinner(14), fairy.Text(T(prefix+"effectsLoading")).FontSize(14).LineHeight(20).
-			Color(t.MutedForeground)).Gap(8).
-			Align(fairy.Center))
+		return section(kit.LatticeLoader(kit.LatticeLoaderProps{
+			ID:       "xxmi.reshade.effects",
+			Status:   kit.LoaderWorking,
+			Label:    T(prefix + "effectsLoading"),
+			Pattern:  kit.LatticeOrbit(),
+			Color:    t.MutedForeground,
+			CellSize: 3.5,
+			Gap:      1.5,
+			FontSize: 14,
+		}).Color(t.MutedForeground))
 	}
 
 	var installed, available []reshade.EffectPackage

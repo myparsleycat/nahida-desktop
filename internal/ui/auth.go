@@ -45,8 +45,16 @@ func (s *Shell) loginProgress() *fairy.El {
 	cancel := kit.Button(T("page.auth.cancel"), s.stopLogin, kit.Ghost)
 	if s.login.page == "" {
 		return fairy.Col(
-			fairy.Spinner().Size(32, 32).Color(t.MutedForeground),
-			fairy.Text(T("page.auth.preparing")).FontSize(14).LineHeight(20).Color(t.MutedForeground),
+			kit.LatticeLoader(kit.LatticeLoaderProps{
+				ID:       "auth.preparing:" + itoa(s.login.seq),
+				Status:   kit.LoaderWorking,
+				Label:    T("page.auth.preparing"),
+				Pattern:  kit.LatticeOrbit(),
+				Color:    t.MutedForeground,
+				CellSize: 5,
+				Gap:      2,
+				FontSize: 14,
+			}).Color(t.MutedForeground),
 			cancel,
 		).Align(fairy.Center).Gap(16)
 	}
@@ -67,10 +75,16 @@ func (s *Shell) loginProgress() *fairy.El {
 	).WFull().Align(fairy.Start).Gap(8).PadEdges(4, 4, 4, 12).Radius(t.RadiusMd()).Fill(t.Muted.Alpha(0.5)).
 		Border(1, t.Border)
 	return fairy.Col(
-		fairy.Row(
-			fairy.Spinner().Size(18, 18).Color(t.MutedForeground),
-			fairy.Text(T("page.auth.waiting_title")).FontSize(18).LineHeight(28).SemiBold(),
-		).Align(fairy.Center).Gap(10),
+		kit.LatticeLoader(kit.LatticeLoaderProps{
+			ID:       "auth.waiting:" + itoa(s.login.seq),
+			Status:   kit.LoaderWorking,
+			Label:    T("page.auth.waiting_title"),
+			Pattern:  kit.LatticeOrbit(),
+			Color:    t.MutedForeground,
+			CellSize: 5,
+			Gap:      2,
+			FontSize: 18,
+		}),
 		description.FontSize(13).LineHeight(20).TextAlign(fairy.TextCenter).WFull(),
 		link,
 		fairy.Row(

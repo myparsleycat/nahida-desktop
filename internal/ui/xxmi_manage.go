@@ -784,8 +784,16 @@ func (s *Shell) importDialog(cx *fairy.Cx, path string) {
 	switch {
 	case preview.loading:
 		body.Child(
-			fairy.Row(kit.Spinner(16), fairy.Text(T(prefix+"importCheckingVersions")).FontSize(14).LineHeight(20)).
-				Gap(8).Align(fairy.Center).Color(t.MutedForeground).Role(fairy.RoleStatusBar),
+			kit.LatticeLoader(kit.LatticeLoaderProps{
+				ID:       "xxmi.import.checking-versions",
+				Status:   kit.LoaderWorking,
+				Label:    T(prefix + "importCheckingVersions"),
+				Pattern:  kit.LatticeOrbit(),
+				Color:    t.MutedForeground,
+				CellSize: 4,
+				Gap:      2,
+				FontSize: 14,
+			}).Color(t.MutedForeground),
 		)
 	case preview.err != nil:
 		body.Child(xxmiAlert(lucide.TriangleAlert, true, "", preview.err.Error()))
@@ -1108,8 +1116,16 @@ func (s *Shell) externalDLLVersion(data *query[xxmi.Data]) *fairy.El {
 			kit.Button(T(prefix+"dllVersionRetry"), keyed(x.releases, "external-libs").invalidate, kit.Ghost,
 				kit.Small)).Gap(8).Align(fairy.Center)
 	case !releases.loaded:
-		control = fairy.Row(kit.Spinner(14), fairy.Text(T(prefix+"dllVersionLoading"))).Gap(8).Align(fairy.Center).
-			Color(t.MutedForeground)
+		control = kit.LatticeLoader(kit.LatticeLoaderProps{
+			ID:       "xxmi.external-dll.loading",
+			Status:   kit.LoaderWorking,
+			Label:    T(prefix + "dllVersionLoading"),
+			Pattern:  kit.LatticeOrbit(),
+			Color:    t.MutedForeground,
+			CellSize: 3.5,
+			Gap:      1.5,
+			FontSize: 14,
+		}).Color(t.MutedForeground)
 	case len(tags) == 0:
 		control = fairy.Text(T(prefix + "dllVersionEmpty")).Color(t.MutedForeground)
 	default:
@@ -1174,8 +1190,16 @@ func (s *Shell) externalPackageRow(importer xxmi.EnabledImporter) *fairy.El {
 			kit.Button(T(prefix+"packageVersionRetry"), keyed(x.releases, "external-importer:"+key).invalidate,
 				kit.Ghost, kit.Small)).Gap(8).Align(fairy.Center)
 	case !releases.loaded:
-		control = fairy.Row(kit.Spinner(14), fairy.Text(T(prefix+"packageVersionLoading"))).Gap(8).Align(fairy.Center).
-			Color(t.MutedForeground)
+		control = kit.LatticeLoader(kit.LatticeLoaderProps{
+			ID:       "xxmi.external-package.loading:" + key,
+			Status:   kit.LoaderWorking,
+			Label:    T(prefix + "packageVersionLoading"),
+			Pattern:  kit.LatticeOrbit(),
+			Color:    t.MutedForeground,
+			CellSize: 3.5,
+			Gap:      1.5,
+			FontSize: 14,
+		}).Color(t.MutedForeground)
 	case len(tags) == 0:
 		control = fairy.Text(T(prefix + "packageVersionEmpty")).Color(t.MutedForeground)
 	default:

@@ -245,8 +245,16 @@ func (s *Shell) fixer4001Build(running, twoColumns bool) *fairy.El {
 		versions = fairy.Row(fairy.Icon(lucide.CircleX).Size(12, 12), fairy.Text(T(prefix+"load_failed"))).Gap(8).
 			Align(fairy.Center).FontSize(12).Color(t.Destructive).PadXY(12, 6)
 	case f.versions == nil:
-		versions = fairy.Row(fairy.Spinner().Size(12, 12), fairy.Text(T(prefix+"loading"))).Gap(8).Align(fairy.Center).
-			FontSize(12).Color(t.MutedForeground).PadXY(12, 6)
+		versions = kit.LatticeLoader(kit.LatticeLoaderProps{
+			ID:       "tools.4001.versions:" + f.provider,
+			Status:   kit.LoaderWorking,
+			Label:    T(prefix + "loading"),
+			Pattern:  kit.LatticeOrbit(),
+			Color:    t.MutedForeground,
+			CellSize: 3.5,
+			Gap:      1.5,
+			FontSize: 12,
+		}).Color(t.MutedForeground).PadXY(12, 6)
 	case len(f.versions) == 0:
 		versions = fairy.Text(T(prefix+"no_versions")).FontSize(12).Color(t.MutedForeground).PadXY(12, 6)
 	default:
@@ -332,32 +340,49 @@ func (s *Shell) fixer4001Status(running bool) *fairy.El {
 	t := kit.T()
 	text := fixer4001ProgressText(f.progress)
 	failed := strings.Contains(f.progress, "ERR") || strings.Contains(f.progress, "Error")
+	succeeded := strings.Contains(f.progress, "SUCCESS") || strings.Contains(f.progress, "ALREADY")
 	ink := t.MutedForeground
 	if failed {
 		ink = t.Destructive
 	}
-	row := fairy.Row().Gap(8).Align(fairy.Start).FontSize(14).Medium().Color(ink)
-	switch {
-	case running:
-		row.Child(fairy.Spinner().Size(20, 20).Shrink(0))
-	case failed:
-		row.Child(fairy.Icon(lucide.CircleX).Size(20, 20).Shrink(0))
-	case strings.Contains(f.progress, "SUCCESS") || strings.Contains(f.progress, "ALREADY"):
-		row.Child(fairy.Icon(lucide.CircleCheck).Size(20, 20).Shrink(0))
+
+	card := fairy.Col().Gap(6).FontSize(14).Color(ink)
+	if running || failed || succeeded {
+		status := kit.LoaderDone
+		switch {
+		case running:
+			status = kit.LoaderWorking
+		case failed:
+			status = kit.LoaderFailed
+		}
+		card.Child(kit.LatticeLoader(kit.LatticeLoaderProps{
+			ID:       "tools.4001.status",
+			Status:   status,
+			Label:    text,
+			Pattern:  kit.LatticeOrbit(),
+			Color:    t.MutedForeground,
+			CellSize: 4,
+			Gap:      2,
+			FontSize: 14,
+		}))
+		if !running {
+			card.Child(fairy.Text(text).Wrap())
+		}
+	} else {
+		card.Child(fairy.Text(text).Medium().Wrap())
 	}
-	details := fairy.Col(fairy.Text(text).Wrap()).Gap(4).Grow(1).MinW(0)
 	if f.backupPath != "" {
-		details.Child(fairy.Text(T("page.tools.4001_fixer.backup_path", "path", f.backupPath)).FontSize(12).
+		card.Child(fairy.Text(T("page.tools.4001_fixer.backup_path", "path", f.backupPath)).FontSize(12).
 			Weight(400).Color(t.MutedForeground).Wrap())
 	}
 	if f.errorMessage != "" {
-		details.Child(
+		card.Child(
 			fairy.Col(fairy.Text(f.errorMessage).Wrap()).MaxH(160).ScrollY().Pad(8).Radius(4).Border(1, t.Border).
 				Fill(t.Muted.Alpha(0.4)).
 				Font(monoFont).FontSize(12).Weight(400).Color(t.Destructive).MarginEdges(4, 0, 0, 0),
 		)
 	}
-	return row.Child(details).Key("tools.4001.status").Pad(12).Radius(6).Fill(t.Muted.Alpha(0.5)).
+	return card.Key("tools.4001.status").Pad(12).Radius(6).Fill(t.Muted.Alpha(0.5)).
 		Enter(fairy.Fade().With(motion.Bezier(0.15, 0.25, 0.1, 0.25, 1)))
 }
 

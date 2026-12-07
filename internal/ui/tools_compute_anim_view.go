@@ -222,6 +222,17 @@ func computeAnimProgressBlock(p *tools.ComputeAnimProgress, idle string) *fairy.
 			bar = kit.Progress((float64(p.Track-1) + fraction) / float64(p.Tracks))
 		}
 	}
-	return fairy.Col(fairy.Text(strings.TrimSpace(label)).FontSize(12).Color(t.MutedForeground), bar).
-		Gap(8).Pad(12).Radius(6).Fill(t.Muted.Alpha(0.5))
+	return fairy.Col(
+		kit.LatticeLoader(kit.LatticeLoaderProps{
+			ID:       "tools.compute-anim.progress",
+			Status:   kit.LoaderWorking,
+			Label:    strings.TrimSpace(label),
+			Pattern:  kit.LatticeSweep(),
+			Color:    t.MutedForeground,
+			CellSize: 3.5,
+			Gap:      1.5,
+			FontSize: 12,
+		}).Color(t.MutedForeground),
+		bar,
+	).Gap(8).Pad(12).Radius(6).Fill(t.Muted.Alpha(0.5))
 }

@@ -602,8 +602,16 @@ func (s *Shell) driveImportURL(im *driveImport, destName string) *fairy.El {
 		).H(36).PadXY(10, 0).Gap(8).Align(fairy.Center).Radius(t.RadiusMd()).Border(1, t.Border).Fill(t.Muted),
 	).Gap(6))
 	if im.resolving {
-		col.Child(fairy.Row(fairy.Spinner().Size(14, 14), fairy.Text(T("page.drive.import.resolving"))).Gap(8).
-			Align(fairy.Center).FontSize(13).Color(t.MutedForeground))
+		col.Child(kit.LatticeLoader(kit.LatticeLoaderProps{
+			ID:       "drive.import.resolving",
+			Status:   kit.LoaderWorking,
+			Label:    T("page.drive.import.resolving"),
+			Pattern:  kit.LatticeOrbit(),
+			Color:    t.MutedForeground,
+			CellSize: 3.5,
+			Gap:      1.5,
+			FontSize: 13,
+		}).Color(t.MutedForeground))
 	}
 	return col
 }
@@ -642,8 +650,16 @@ func (s *Shell) driveImportTree(im *driveImport, destName string) *fairy.El {
 	nodes := im.importVisible()
 	switch {
 	case im.resolving:
-		list = fairy.Row(fairy.Spinner().Size(14, 14), small(T("page.drive.import.tree_loading"))).Gap(8).
-			Grow(1).WFull().Center()
+		list = fairy.Box(kit.LatticeLoader(kit.LatticeLoaderProps{
+			ID:       "drive.import.tree",
+			Status:   kit.LoaderWorking,
+			Label:    T("page.drive.import.tree_loading"),
+			Pattern:  kit.LatticeOrbit(),
+			Color:    t.MutedForeground,
+			CellSize: 3.5,
+			Gap:      1.5,
+			FontSize: 12,
+		}).Color(t.MutedForeground)).Grow(1).WFull().Center()
 	case len(nodes) == 0:
 		list = fairy.Col(small(T("page.drive.import.tree_empty"))).Grow(1).WFull().Center()
 	default:
