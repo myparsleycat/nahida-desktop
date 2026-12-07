@@ -406,7 +406,7 @@ func (s *Shell) setFolderSearch(value string) {
 	}
 	s.markDownloadPick()
 	selectSingleMatch(value, func() string { return m.sidebarSearch }, s.folderRows,
-		func(g mod.FolderGroup) { s.selectGroup(&g) })
+		func(g mod.FolderGroup) { s.selectGroup(&g) }, fairy.Go)
 }
 
 // selectSingleMatch waits for a pause in typing value and then picks the only folder of rows whose name contains
@@ -416,13 +416,14 @@ func selectSingleMatch(
 	current func() string,
 	rows func() []folderRow,
 	pick func(mod.FolderGroup),
-) {
+	post func(func()),
+) *time.Timer {
 	query := strings.ToLower(strings.TrimSpace(value))
 	if query == "" {
-		return
+		return nil
 	}
-	time.AfterFunc(300*time.Millisecond, func() {
-		fairy.Go(func() {
+	return time.AfterFunc(300*time.Millisecond, func() {
+		post(func() {
 			if current() != value {
 				return
 			}

@@ -91,6 +91,7 @@ All integers are little-endian. A frame is:
   - `RESPONSE_TOO_LARGE` (the reply would exceed the protocol limits)
   - `INVALID_DIRECTORY` (the toggle lock directory is invalid)
   - `OVERLAY_OPEN_FAILED`, `ADAPTER_MISMATCH` (OverlaySetTexture)
+  - `SUPERSEDED` (overlay state replaced in the queue)
 
 ### INI variables
 
@@ -330,15 +331,21 @@ area without scaling. The server answers OverlayTextureSet, or Error
 `ADAPTER_MISMATCH` when the texture is on another adapter. A failed request
 leaves no overlay set.
 
-**OverlayFrame.** The desktop finished drawing a new frame, numbered `seq`. At
-the next `Present`, if `seq` changed:
-- kind 1: the DLL calls `AcquireSync(0, 0)`. If it gets the key it copies the
-  texture and releases key 0; otherwise it draws its previous copy and retries
-  at the following `Present`. It never waits for the key.
-- kind 2: the DLL reads the mapping when its header `seq` changed.
-  The desktop sets `seq` to 0 before it writes the pixels and to the frame's
-  `seq` after, so the DLL skips a mapping whose `seq` is 0 and drops a copy
-  during which `seq` changed.
+**OverlayFrame.** For kind 1, the desktop sends the number of its new frame
+as `seq`. At the next `Present`, if `seq` changed, the DLL calls
+`AcquireSync(0, 0)`. If it gets the key it copies the texture and releases
+key 0. Otherwise it draws its previous copy and retries at the following
+`Present`. It never waits for the key. On `WAIT_ABANDONED` it drops the
+texture and sends OverlaySurface.
+
+For kind 2, the DLL checks the mapping's sequence number on every `Present`.
+The desktop sets the sequence number to 0 before it writes the pixels and
+sets it to the frame number after the write. The DLL skips a mapping whose
+sequence number is 0 and drops a copy during which the number changed.
+
+While waiting for `Present`, the DLL keeps only the newest queued request of
+each overlay state type, OverlaySetTexture and OverlayCapture. A request that
+replaces an earlier one returns Error `SUPERSEDED` with the earlier request ID.
 
 **OverlayCapture.** With `capture` 1 the server forwards input as OverlayInput
 and keeps it from the game: mouse, keyboard, character and `WM_INPUT` messages
@@ -347,6 +354,9 @@ of the window are not passed on, the cursor is shown, unclipped and set to
 0 arrow, 1 I-beam, 2 hand, 3 horizontal resize, 4 vertical resize, 5 not
 allowed, 6 wait. A request while capturing changes the cursor. With
 `capture` 0 input goes to the game again. The server answers OverlayCaptured.
+When Windows supplies IME text to the game window, the overlay forwards
+committed characters as OverlayInput. Windows handles the composition UI
+through the default window procedure.
 
 Capture ends without a request, with OverlayInput kind 6, when the window loses
 activation or focus, or the swap chain is released. Disconnecting ends capture

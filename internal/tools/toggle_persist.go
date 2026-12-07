@@ -3,6 +3,8 @@ package tools
 import (
 	"context"
 
+	"nahida.live/desktop/internal/gamelink"
+
 	togglepersist "nahida.live/desktop/internal/tools/toggle_persist"
 )
 
@@ -27,13 +29,15 @@ func (t *Tools) PersistModToggleValues(modPath string, inis map[string]map[strin
 	return t.persist.PersistValuesFromState(modPath, inis)
 }
 
-// ApplyModToggleState writes values to the mod INIs and d3dx_user.ini and sets them in the linked running games.
+// ApplyModToggleState writes values to the mod INIs, d3dx_user.ini and the selected game.
+// A zero session writes live values to all linked games that load the mod.
 func (t *Tools) ApplyModToggleState(
 	ctx context.Context,
 	modPath string,
 	values ToggleINIValues,
+	session gamelink.SessionID,
 ) (ToggleStateApplyResult, error) {
-	return t.persist.ApplyModState(ctx, modPath, values)
+	return t.persist.ApplyModState(ctx, modPath, values, session)
 }
 
 func (t *Tools) PersistModelViewerToggleState(iniPath string, state map[string]any) (PersistModelViewerResult, error) {
@@ -51,10 +55,16 @@ func (t *Tools) ApplyModelViewerToggleStateToGame(
 	return t.persist.ApplyStateToGame(ctx, iniPath, state, persistentOnly)
 }
 
-// ReadModToggleStateFromGame reads the global variables of one mod INI from the first running game that loads
-// it, keyed by the lowercase declared name without `$`.
-func (t *Tools) ReadModToggleStateFromGame(ctx context.Context, iniPath string) (map[string]float32, bool, error) {
-	return t.persist.ReadStateFromGame(ctx, iniPath)
+func (t *Tools) ReadModTogglesInSession(
+	ctx context.Context, session gamelink.SessionID, iniPath string,
+) (map[string]float32, bool, error) {
+	return t.persist.ReadStateInSession(ctx, session, iniPath)
+}
+
+func (t *Tools) ApplyModTogglesInSession(
+	ctx context.Context, session gamelink.SessionID, iniPath string, state map[string]any,
+) (GameApplyResult, error) {
+	return t.persist.ApplyStateInSession(ctx, session, iniPath, state, false)
 }
 
 // ModelViewerGameLinked reports whether a running game that loads the mod at path accepts toggle changes.

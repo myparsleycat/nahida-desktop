@@ -5,6 +5,7 @@ import (
 	"reflect"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"nahida.live/desktop/internal/gamelink"
@@ -15,16 +16,28 @@ type recordingLinks struct {
 	sent   []gamelink.Message
 	refuse map[uint32]string // texture handles the DLL refuses, with the error code
 	// transient counts the requests of a texture handle that still time out, as while the game does not Present.
-	transient map[uint32]int
-	got       chan struct{}
+	transient      map[uint32]int
+	textureBlocked <-chan struct{}
+	got            chan struct{}
 }
 
 func (l *recordingLinks) States() []gamelink.State             { return nil }
 func (l *recordingLinks) Subscribe(gamelink.Subscriber) func() { return func() {} }
 
-func (l *recordingLinks) Request(_ context.Context, _ uint32, msg gamelink.Message) (gamelink.Message, error) {
+func (l *recordingLinks) RequestSession(
+	ctx context.Context,
+	_ gamelink.SessionID,
+	msg gamelink.Message,
+) (gamelink.Message, error) {
 	l.record(msg)
 	if set, ok := msg.(gamelink.OverlaySetTexture); ok {
+		if l.textureBlocked != nil {
+			select {
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			case <-l.textureBlocked:
+			}
+		}
 		if code, refused := l.refuse[set.Handle]; refused {
 			return nil, &gamelink.RemoteError{Code: code}
 		}
@@ -42,7 +55,7 @@ func (l *recordingLinks) Request(_ context.Context, _ uint32, msg gamelink.Messa
 	return gamelink.OverlayCaptured{}, nil
 }
 
-func (l *recordingLinks) Send(_ context.Context, _ uint32, msg gamelink.Message) error {
+func (l *recordingLinks) SendSession(_ context.Context, _ gamelink.SessionID, msg gamelink.Message) error {
 	l.record(msg)
 	return nil
 }
@@ -76,15 +89,20 @@ func (l *recordingLinks) messages() []gamelink.Message {
 // texture it refused must not be requested again for every frame drawn into it.
 func TestOverlayOutputOrdersTextureAndFrames(t *testing.T) {
 	links := &recordingLinks{
-		refuse: map[uint32]string{7: gamelink.ErrorAdapterMismatch}, got: make(chan struct{}, 64),
+		refuse: map[uint32]string{7: gamelink.ErrorOverlayOpenFailed}, got: make(chan struct{}, 64),
 	}
 	mismatch := make(chan struct{}, 1)
-	out := newOverlayOutput(links, 42, func(error, string, map[string]any) {}, func() {
-		select {
-		case mismatch <- struct{}{}:
-		default:
-		}
-	})
+	out := newOverlayOutput(
+		links,
+		gamelink.SessionID{PID: 42, Generation: 1},
+		func(error, string, map[string]any) {},
+		func() {
+			select {
+			case mismatch <- struct{}{}:
+			default:
+			}
+		},
+	)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	done := make(chan struct{})
@@ -115,7 +133,7 @@ func TestOverlayOutputOrdersTextureAndFrames(t *testing.T) {
 	select {
 	case <-mismatch:
 	case <-time.After(5 * time.Second):
-		t.Fatal("adapter mismatch not reported")
+		t.Fatal("shared section fallback was not requested")
 	}
 	// The capture request makes the output run again while the refused texture is still the newest one.
 	out.setFrame(refused, 4)
@@ -127,27 +145,108 @@ func TestOverlayOutputOrdersTextureAndFrames(t *testing.T) {
 	want = []gamelink.Message{
 		gamelink.OverlayCapture{Capture: true},
 		gamelink.OverlayCapture{Capture: false},
-		gamelink.OverlaySetTexture{Kind: gamelink.OverlayTextureNone},
 	}
 	if !reflect.DeepEqual(got[4:], want) {
 		t.Fatalf("after the refused texture sent %#v, want %#v", got[4:], want)
 	}
 }
 
-// A texture request that only timed out is sent again without a new frame, or the overlay stays blank until the
-// game window is resized.
 func TestOverlayOutputRetriesTimedOutTexture(t *testing.T) {
-	links := &recordingLinks{transient: map[uint32]int{5: 1}, got: make(chan struct{}, 64)}
-	out := newOverlayOutput(links, 42, func(error, string, map[string]any) {}, nil)
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	go out.run(ctx)
+	synctest.Test(t, func(t *testing.T) {
+		links := &recordingLinks{transient: map[uint32]int{5: 1}, got: make(chan struct{}, 64)}
+		out := newOverlayOutput(
+			links,
+			gamelink.SessionID{PID: 42, Generation: 1},
+			func(error, string, map[string]any) {},
+			nil,
+		)
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		go out.run(ctx)
 
-	kmt := overlayTexture{kind: gamelink.OverlayTextureKMT, handle: 5, width: 640, height: 360}
-	out.setFrame(kmt, 1)
-	set := gamelink.OverlaySetTexture{Kind: gamelink.OverlayTextureKMT, Handle: 5, Width: 640, Height: 360}
-	want := []gamelink.Message{set, set, gamelink.OverlayFrame{Seq: 1}}
-	if got := links.wait(t, 3); !reflect.DeepEqual(got, want) {
-		t.Fatalf("sent %#v, want %#v", got, want)
+		kmt := overlayTexture{kind: gamelink.OverlayTextureKMT, handle: 5, width: 640, height: 360}
+		out.setFrame(kmt, 1)
+		links.wait(t, 1)
+		out.setFrame(kmt, 2)
+		synctest.Wait()
+		if got := links.messages(); len(got) != 1 {
+			t.Fatalf("frame woke the output before the retry deadline: %v", got)
+		}
+
+		set := gamelink.OverlaySetTexture{Kind: gamelink.OverlayTextureKMT, Handle: 5, Width: 640, Height: 360}
+		want := []gamelink.Message{set, set, gamelink.OverlayFrame{Seq: 2}}
+		if got := links.wait(t, 2); !reflect.DeepEqual(got, want) {
+			t.Fatalf("sent %#v, want %#v", got, want)
+		}
+	})
+}
+
+func TestOverlayCaptureReleaseDoesNotWaitForTexture(t *testing.T) {
+	for _, name := range []string{"request in flight", "retry backoff"} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				links := &recordingLinks{got: make(chan struct{}, 16)}
+				attempts := 1
+				if name == "request in flight" {
+					links.textureBlocked = make(chan struct{})
+				} else {
+					attempts = 4
+					links.transient = map[uint32]int{5: attempts}
+				}
+				out := newOverlayOutput(
+					links, gamelink.SessionID{PID: 42, Generation: 1},
+					func(error, string, map[string]any) {}, nil,
+				)
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				go out.run(ctx)
+
+				out.setCapture(true)
+				links.wait(t, 1)
+				out.setFrame(overlayTexture{kind: gamelink.OverlayTextureKMT, handle: 5, width: 640, height: 360}, 1)
+				links.wait(t, attempts)
+				synctest.Wait()
+
+				closedAt := time.Now()
+				<-out.setCapture(false)
+				if delay := time.Since(closedAt); delay != 0 {
+					t.Fatalf("texture delivery delayed the capture release by %s", delay)
+				}
+			})
+		})
 	}
+}
+
+func TestOverlayOutputResendsTextureOnUnchangedSurface(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		links := &recordingLinks{got: make(chan struct{}, 64)}
+		out := newOverlayOutput(
+			links,
+			gamelink.SessionID{PID: 42, Generation: 1},
+			func(error, string, map[string]any) {},
+			nil,
+		)
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		go out.run(ctx)
+
+		section := overlayTexture{
+			kind:    gamelink.OverlayTextureSection,
+			section: "overlay-test",
+			width:   640,
+			height:  360,
+		}
+		out.setFrame(section, 1)
+		links.wait(t, 1)
+		out.resetTexture(false)
+		out.setFrame(section, 2)
+		synctest.Wait()
+
+		set := gamelink.OverlaySetTexture{
+			Kind: gamelink.OverlayTextureSection, Section: "overlay-test", Width: 640, Height: 360,
+		}
+		if got, want := links.messages(), []gamelink.Message{set, set}; !reflect.DeepEqual(got, want) {
+			t.Fatalf("sent %#v, want %#v", got, want)
+		}
+	})
 }

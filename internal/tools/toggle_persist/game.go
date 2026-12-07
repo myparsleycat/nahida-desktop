@@ -20,6 +20,7 @@ const gameApplyTimeout = 5 * time.Second
 type Link interface {
 	States() []gamelink.State
 	Request(ctx context.Context, pid uint32, msg gamelink.Message) (gamelink.Message, error)
+	RequestSession(ctx context.Context, id gamelink.SessionID, msg gamelink.Message) (gamelink.Message, error)
 }
 
 // GameApplyResult reports what reached the running games. Games is 0 when no running game loads the INI
@@ -33,7 +34,7 @@ type GameApplyResult struct {
 
 // GameLinked reports whether a running game whose importer folder holds path accepts variable changes.
 func (t *Service) GameLinked(path string) bool {
-	_, linked := t.gameLinks(path)
+	_, linked := t.gameLinks(path, gamelink.SessionID{})
 	return linked
 }
 
@@ -46,7 +47,14 @@ func (t *Service) ApplyStateToGame(
 	state map[string]any,
 	persistentOnly bool,
 ) (GameApplyResult, error) {
-	links, _ := t.gameLinks(iniPath)
+	return t.ApplyStateInSession(ctx, gamelink.SessionID{}, iniPath, state, persistentOnly)
+}
+
+// ApplyStateInSession limits live writes to session. A zero session selects every matching game.
+func (t *Service) ApplyStateInSession(
+	ctx context.Context, session gamelink.SessionID, iniPath string, state map[string]any, persistentOnly bool,
+) (GameApplyResult, error) {
+	links, _ := t.gameLinks(iniPath, session)
 	if len(links) == 0 {
 		return GameApplyResult{}, nil
 	}
@@ -63,7 +71,7 @@ func (t *Service) ApplyStateToGame(
 			continue
 		}
 		requestCtx, cancel := context.WithTimeout(ctx, gameApplyTimeout)
-		reply, err := t.link.Request(requestCtx, link.pid, gamelink.SetVars{Vars: vars})
+		reply, err := t.requestGame(requestCtx, link, gamelink.SetVars{Vars: vars})
 		cancel()
 		if err != nil {
 			return result, infra.AnnotateError(err, infra.Diagnostic{
@@ -92,11 +100,14 @@ func (t *Service) ApplyStateToGame(
 	return result, nil
 }
 
-// ReadStateFromGame reads the global variables the INI declares from the first running game that loads it,
-// keyed by the lowercase declared name without `$`. linked is false when no running game loads the INI
-// through the desktop channel; a variable the game does not have is left out.
-func (t *Service) ReadStateFromGame(ctx context.Context, iniPath string) (map[string]float32, bool, error) {
-	links, _ := t.gameLinks(iniPath)
+// ReadStateInSession reads live values keyed by the lowercase declared name without a dollar sign.
+func (t *Service) ReadStateInSession(
+	ctx context.Context, session gamelink.SessionID, iniPath string,
+) (map[string]float32, bool, error) {
+	if session == (gamelink.SessionID{}) {
+		return nil, false, nil
+	}
+	links, _ := t.gameLinks(iniPath, session)
 	if len(links) == 0 {
 		return nil, false, nil
 	}
@@ -118,7 +129,7 @@ func (t *Service) ReadStateFromGame(ctx context.Context, iniPath string) (map[st
 		return map[string]float32{}, true, nil
 	}
 
-	reply, err := t.readGameVars(ctx, link.pid, names)
+	reply, err := t.readGameVars(ctx, link, names)
 	if err != nil {
 		return nil, true, infra.AnnotateError(err, infra.Diagnostic{
 			Operation: "read-from-game",
@@ -138,12 +149,20 @@ func (t *Service) ReadStateFromGame(ctx context.Context, iniPath string) (map[st
 type gameLink struct {
 	importer string
 	pid      uint32
+	session  gamelink.SessionID
 	// namespace is the one 3DMigoto gives an INI without a namespace line: its path relative to the folder of
 	// the d3d11.dll, which also holds d3dx.ini.
 	namespace string
 }
 
-func (t *Service) gameLinks(path string) ([]gameLink, bool) {
+func (t *Service) requestGame(ctx context.Context, link gameLink, msg gamelink.Message) (gamelink.Message, error) {
+	if link.session != (gamelink.SessionID{}) {
+		return t.link.RequestSession(ctx, link.session, msg)
+	}
+	return t.link.Request(ctx, link.pid, msg)
+}
+
+func (t *Service) gameLinks(path string, session gamelink.SessionID) ([]gameLink, bool) {
 	if t.link == nil || path == "" {
 		return nil, false
 	}
@@ -156,6 +175,9 @@ func (t *Service) gameLinks(path string) ([]gameLink, bool) {
 		if state.Status != gamelink.StatusConnected || state.Info.Capabilities&gamelink.CapabilityVars == 0 {
 			continue
 		}
+		if session != (gamelink.SessionID{}) && state.Session != session {
+			continue
+		}
 		relative, ok := gamelink.ImporterRelativePath(state.Info.ImporterFolder, path)
 		if !ok || slices.ContainsFunc(strings.Split(relative, string(filepath.Separator)), func(name string) bool {
 			return strings.HasPrefix(strings.ToLower(name), "disabled")
@@ -163,7 +185,7 @@ func (t *Service) gameLinks(path string) ([]gameLink, bool) {
 			continue
 		}
 		links = append(links, gameLink{
-			importer: state.Importer, pid: state.PID,
+			importer: state.Importer, pid: state.PID, session: session,
 			namespace: strings.ReplaceAll(relative, string(filepath.Separator), `\`),
 		})
 	}

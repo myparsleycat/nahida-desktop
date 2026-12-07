@@ -48,10 +48,12 @@ type threadMessage struct {
 }
 
 // WatchForeground calls f with the process that owns the foreground window, once with the current one and then
-// whenever it changes, until ctx ends. f runs on a dedicated thread.
-func WatchForeground(ctx context.Context, f func(pid uint32)) error {
+// whenever it changes, until ctx ends. f runs on a dedicated thread. The returned channel closes after that thread exits.
+func WatchForeground(ctx context.Context, f func(pid uint32)) (<-chan struct{}, error) {
+	done := make(chan struct{})
 	started := make(chan error, 1)
 	go func() {
+		defer close(done)
 		runtime.LockOSThread()
 		defer runtime.UnlockOSThread()
 
@@ -87,7 +89,7 @@ func WatchForeground(ctx context.Context, f func(pid uint32)) error {
 			}
 		}
 	}()
-	return <-started
+	return done, <-started
 }
 
 func foregroundEvent(hook, _, _, _, _, _, _ uintptr) uintptr {

@@ -6,7 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 	"unsafe"
@@ -22,47 +22,32 @@ import (
 	"nahida.live/desktop/internal/ui"
 )
 
-const (
-	// gameOverlayReloadSettle lets the DLL end input capture before F10 arrives, since it keeps captured keys
-	// from the game.
-	gameOverlayReloadSettle = 200 * time.Millisecond
-	// gameOverlayModifierWait bounds the wait for the modifiers of the panel shortcut to be released, since
-	// 3DMigoto ignores F10 pressed with them.
-	gameOverlayModifierWait = 2 * time.Second
-	gameOverlayModifierPoll = 25 * time.Millisecond
-	gameOverlayReloadKey    = "vk_f10"
-
-	// gameOverlayHUDCheck is how often a shown HUD is checked for notices that expired, so the game stops
-	// drawing an empty overlay.
-	gameOverlayHUDCheck = 250 * time.Millisecond
-	// gameOverlaySectionHeader is the size of the shared-memory header: u64 seq, u32 width, height, stride.
-	gameOverlaySectionHeader = 20
-)
-
-var gameOverlayReloadModifiers = []string{"ctrl", "alt", "shift", "win"}
+// gameOverlaySectionHeader is the size of the shared-memory header: u64 seq, u32 width, height, stride.
+const gameOverlaySectionHeader = 20
 
 var gameOverlaySectionSeq atomic.Uint64
 
 type settingReader interface {
 	Get(ctx context.Context, key string) (any, error)
+	GetUIScale(ctx context.Context) (float32, error)
 }
 
 type gameLinks interface {
 	States() []gamelink.State
 	Subscribe(gamelink.Subscriber) func()
-	Request(ctx context.Context, pid uint32, msg gamelink.Message) (gamelink.Message, error)
-	Send(ctx context.Context, pid uint32, msg gamelink.Message) error
+	RequestSession(ctx context.Context, id gamelink.SessionID, msg gamelink.Message) (gamelink.Message, error)
+	SendSession(ctx context.Context, id gamelink.SessionID, msg gamelink.Message) error
 }
 
-type foregroundInput interface {
-	AcquireForeground(ctx context.Context, target platform.WindowTarget) (platform.ForegroundController, error)
+type gameOverlayInput interface {
+	SendKeys(context.Context, platform.KeyRequest) (platform.KeyResult, error)
 }
 
 type gameOverlayOptions struct {
 	Shell    *ui.Shell
 	Settings settingReader
 	Links    gameLinks
-	Input    foregroundInput
+	Input    gameOverlayInput
 	Log      *infra.Log
 	Font     string
 	// Ready waits until the registered games can be read.
@@ -74,19 +59,25 @@ type gameOverlayOptions struct {
 // gameOverlay draws the overlay inside a running game through the desktop channel of the forked 3DMigoto DLL:
 // a headless window renders it into a shared texture that the DLL composites at Present, and the DLL forwards
 // the game window's input while the panel is open. It follows the first linked game whose DLL reports the overlay
-// capability. Its methods other than follow, linkMessage and input run on the UI thread.
+// capability. Window and session state belongs to the UI thread.
 type gameOverlay struct {
-	opts     gameOverlayOptions
-	ctx      context.Context
-	throttle infra.DiagnosticThrottle
-	wake     chan struct{}
+	opts           gameOverlayOptions
+	ctx            context.Context
+	cancel         context.CancelFunc
+	unsubscribe    func()
+	workers        sync.WaitGroup
+	foregroundDone <-chan struct{}
+	followThrottle infra.DiagnosticThrottle
+	outputThrottle infra.DiagnosticThrottle
+	wake           chan struct{}
 
 	enabled  bool
-	surfaces map[uint32]gamelink.OverlaySurface // the latest surface of each game by PID
+	zoom     float32
+	surfaces map[uint32]overlaySurface
 	session  *overlaySession
-	// failedPID is the game whose overlay window could not be created; it is not tried again until the game
-	// leaves or the overlay is turned off.
-	failedPID uint32
+	retiring map[gamelink.SessionID]bool
+	// A failed window creation is retried when the game reconnects or the overlay is turned off.
+	failedSession gamelink.SessionID
 	// target is the session that receives input from the connections' read goroutines.
 	target atomic.Pointer[overlaySession]
 
@@ -106,22 +97,28 @@ type gameOverlay struct {
 	foregroundKnown bool
 }
 
-// overlaySession is the overlay of one game process. Its fields belong to the UI thread; window is set before
-// the session becomes the input target and does not change afterwards.
+type overlaySurface struct {
+	session gamelink.SessionID
+	surface gamelink.OverlaySurface
+}
+
+// The session ID and window are immutable once published to the input goroutine.
 type overlaySession struct {
-	pid      uint32
-	importer string
-	surface  gamelink.OverlaySurface
-	window   *fairy.Window
-	view     *ui.GameOverlay
-	out      *overlayOutput
-	closing  bool
-	panel    bool
-	hudCheck bool // a HUD check is scheduled
+	id              gamelink.SessionID
+	importer        string
+	surface         gamelink.OverlaySurface
+	window          *fairy.Window
+	view            *ui.GameOverlay
+	out             *overlayOutput
+	closing         bool
+	panel           bool
+	rendering       bool
+	hudTimer        *time.Timer
+	captureReleased <-chan struct{}
 	// reloadOwed is an F10 a closed panel owes the game; it waits until the game has the foreground, so a panel
 	// closed by switching to another window does not pull the game back.
 	reloadOwed bool
-	reloading  bool // an F10 is being sent
+	reload     *overlayReload
 
 	// useSection sends the pixels through shared memory, for a desktop whose device is on another adapter than
 	// the game's.
@@ -132,13 +129,14 @@ type overlaySession struct {
 
 func newGameOverlay(opts gameOverlayOptions) *gameOverlay {
 	return &gameOverlay{
-		opts: opts, wake: make(chan struct{}, 1), surfaces: map[uint32]gamelink.OverlaySurface{},
-		reloadOnClose: true, notices: true,
+		opts: opts, wake: make(chan struct{}, 1), surfaces: map[uint32]overlaySurface{},
+		retiring: map[gamelink.SessionID]bool{}, reloadOnClose: true, notices: true, zoom: 1,
 	}
 }
 
 // Start subscribes to link and setting changes until ctx ends.
 func (o *gameOverlay) Start(ctx context.Context, events *ui.Events) {
+	ctx, o.cancel = context.WithCancel(ctx)
 	o.ctx = ctx
 	o.opts.Shell.UseGameOverlayShortcut(o.changeShortcut)
 	events.On("setting:update", func(data []any) {
@@ -154,7 +152,6 @@ func (o *gameOverlay) Start(ctx context.Context, events *ui.Events) {
 		}
 	})
 	// ui.Events has no way to remove a handler, so these forward to whichever session runs.
-	events.On(gamelink.EventState, func([]any) { o.reconcile() })
 	events.On("mod:update-mods", func([]any) { o.withView((*ui.GameOverlay).ModsChanged) })
 	events.On("mod:update-game", func([]any) { o.withView((*ui.GameOverlay).ModsChanged) })
 	events.On("download:completed", func(data []any) {
@@ -162,17 +159,46 @@ func (o *gameOverlay) Start(ctx context.Context, events *ui.Events) {
 		o.withView(func(view *ui.GameOverlay) { view.Downloaded(name) })
 	})
 	if o.opts.Links != nil {
-		unsubscribe := o.opts.Links.Subscribe(gamelink.Subscriber{OnMessage: o.linkMessage})
-		context.AfterFunc(ctx, unsubscribe)
+		o.unsubscribe = o.opts.Links.Subscribe(gamelink.Subscriber{
+			OnMessage: o.linkMessage,
+			OnChange:  func() { fairy.GoQuiet(o.reconcile) },
+		})
 	}
 	// The shortcut is registered only while the game has the foreground, so other programs get the chord.
-	err := platform.WatchForeground(ctx, func(pid uint32) { fairy.Go(func() { o.foregroundChanged(pid) }) })
+	done, err := platform.WatchForeground(ctx, func(pid uint32) {
+		fairy.GoQuiet(func() {
+			if ctx.Err() == nil {
+				o.foregroundChanged(pid)
+			}
+		})
+	})
 	if err != nil {
 		_ = infra.ReportError(o.opts.Log, err, "GameOverlay", infra.Diagnostic{
 			Severity: infra.DiagnosticWarn, Operation: "watch-foreground",
 		})
 	}
-	go o.follow(ctx)
+	o.foregroundDone = done
+	o.workers.Go(func() { o.follow(ctx) })
+}
+
+// Stop cancels the overlay and releases its windows on the UI thread.
+func (o *gameOverlay) Stop() {
+	if o.cancel == nil {
+		return
+	}
+	o.cancel()
+	o.cancel = nil
+	if o.unsubscribe != nil {
+		o.unsubscribe()
+	}
+	if o.session != nil {
+		o.end()
+	}
+}
+
+func (o *gameOverlay) wait() {
+	o.workers.Wait()
+	<-o.foregroundDone
 }
 
 func (o *gameOverlay) foregroundChanged(pid uint32) {
@@ -204,21 +230,26 @@ func (o *gameOverlay) withView(f func(*ui.GameOverlay)) {
 }
 
 // linkMessage runs on the connection's read goroutine.
-func (o *gameOverlay) linkMessage(_ string, pid uint32, msg gamelink.Message) {
+func (o *gameOverlay) linkMessage(_ string, id gamelink.SessionID, msg gamelink.Message) {
+	if o.ctx.Err() != nil {
+		return
+	}
 	switch m := msg.(type) {
 	case gamelink.Event:
 		if m.Kind != gamelink.EventReloaded {
 			return
 		}
-		fairy.Go(func() {
-			if s := o.session; s != nil && s.pid == pid {
-				s.view.GameReloaded()
+		fairy.GoQuiet(func() {
+			if s := o.session; s != nil && s.id == id {
+				if s.view.GameReloaded() && s.reload != nil {
+					s.reload.sent.Store(true)
+				}
 			}
 		})
 	case gamelink.OverlaySurface:
-		fairy.Go(func() { o.surfaceChanged(pid, m) })
+		fairy.GoQuiet(func() { o.surfaceChanged(id, m) })
 	case gamelink.OverlayInput:
-		o.input(pid, m)
+		o.input(id, m)
 	}
 }
 
@@ -230,6 +261,7 @@ func (o *gameOverlay) refresh() {
 }
 
 type gameOverlayState struct {
+	zoom          float32
 	enabled       bool
 	hotkey        string
 	reloadOnClose bool
@@ -251,12 +283,12 @@ func (o *gameOverlay) follow(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
-		o.throttle.Report(o.opts.Log, err, "GameOverlay.Follow", infra.Diagnostic{
+		o.followThrottle.Report(o.opts.Log, err, "GameOverlay.Follow", infra.Diagnostic{
 			Severity: infra.DiagnosticWarn, Operation: "read-overlay-settings", Stage: "read",
 		})
 		if err == nil && (first || state != last) {
 			first, last = false, state
-			fairy.Go(func() { o.apply(state, gen) })
+			fairy.GoQuiet(func() { o.apply(state, gen) })
 		}
 		select {
 		case <-ctx.Done():
@@ -285,35 +317,56 @@ func (o *gameOverlay) read(ctx context.Context) (gameOverlayState, error) {
 			*target, _ = stored.(string)
 		}
 	}
-	return state, nil
+	zoom, err := o.opts.Settings.GetUIScale(ctx)
+	state.zoom = zoom
+	return state, err
 }
 
 func (o *gameOverlay) apply(state gameOverlayState, gen uint64) {
+	if o.ctx.Err() != nil {
+		return
+	}
+	o.setZoom(state.zoom)
 	if gen == o.hotkeyGen.Load() {
 		o.hotkey = state.hotkey
 	}
 	o.enabled, o.reloadOnClose, o.notices = state.enabled, state.reloadOnClose, state.notices
 	if s := o.session; s != nil {
 		s.view.SetSettings(o.reloadOnClose, o.notices)
+		o.updateView(s)
 	}
 	o.reconcile()
 }
 
-func (o *gameOverlay) surfaceChanged(pid uint32, surface gamelink.OverlaySurface) {
-	if surface.Width == 0 || surface.Height == 0 {
-		delete(o.surfaces, pid)
-	} else {
-		o.surfaces[pid] = surface
+func (o *gameOverlay) setZoom(zoom float32) {
+	o.zoom = zoom
+	if s := o.session; s != nil {
+		s.window.SetZoom(zoom)
 	}
-	if s := o.session; s != nil && s.pid == pid && surface.Width != 0 && surface.Height != 0 {
+}
+
+func (o *gameOverlay) surfaceChanged(id gamelink.SessionID, surface gamelink.OverlaySurface) {
+	if o.ctx.Err() != nil || o.surfaces[id.PID].session.Generation > id.Generation {
+		return
+	}
+	o.surfaces[id.PID] = overlaySurface{id, surface}
+	if s := o.session; s != nil && s.id == id && surface.Width != 0 && surface.Height != 0 {
+		old := s.surface
 		s.surface = surface
-		s.window.SetHeadlessSize(int(surface.Width), int(surface.Height), surface.DPI)
+		s.out.resetTexture(old.Width != surface.Width || old.Height != surface.Height ||
+			old.LUIDLow != surface.LUIDLow || old.LUIDHigh != surface.LUIDHigh)
+		if s.rendering {
+			s.window.SetHeadlessSize(int(surface.Width), int(surface.Height), surface.DPI)
+		}
 	}
 	o.reconcile()
 }
 
 // reconcile starts the overlay for a game that can draw it and ends the one whose game can no longer.
 func (o *gameOverlay) reconcile() {
+	if o.ctx.Err() != nil {
+		return
+	}
 	linked := map[uint32]gamelink.State{}
 	present := map[uint32]bool{}
 	if o.opts.Links != nil {
@@ -324,35 +377,37 @@ func (o *gameOverlay) reconcile() {
 			}
 		}
 	}
-	// A surface can arrive just before its link reports connected, so only a game that left keeps none.
-	for pid := range o.surfaces {
-		if !present[pid] {
+	// Surface events can arrive before the handshake publishes the connected state.
+	for pid, observed := range o.surfaces {
+		if !present[pid] || linked[pid].Session.Generation > observed.session.Generation {
 			delete(o.surfaces, pid)
 		}
 	}
-	if !o.enabled || !present[o.failedPID] {
-		o.failedPID = 0
+	if !o.enabled || linked[o.failedSession.PID].Session != o.failedSession {
+		o.failedSession = gamelink.SessionID{}
 	}
 
 	if s := o.session; s != nil {
-		_, hasSurface := o.surfaces[s.pid]
-		state, ok := linked[s.pid]
-		if !o.enabled || !ok || !hasSurface {
+		observed := o.surfaces[s.id.PID]
+		state := linked[s.id.PID]
+		if !o.enabled || state.Session != s.id || observed.session != s.id ||
+			observed.surface.Width == 0 || observed.surface.Height == 0 {
 			o.end()
-		} else {
-			s.view.SetLink(state, true)
+		} else if s.view.SetLink(state, true) {
+			o.updateView(s)
 		}
 	}
 	if o.session == nil && o.enabled {
 		pids := make([]uint32, 0, len(o.surfaces))
-		for pid := range o.surfaces {
-			if _, ok := linked[pid]; ok && pid != o.failedPID {
+		for pid, observed := range o.surfaces {
+			if state, ok := linked[pid]; ok && state.Session == observed.session && state.Session != o.failedSession &&
+				!o.retiring[state.Session] && observed.surface.Width != 0 && observed.surface.Height != 0 {
 				pids = append(pids, pid)
 			}
 		}
 		if len(pids) > 0 {
 			pid := slices.Min(pids)
-			o.begin(linked[pid], o.surfaces[pid])
+			o.begin(linked[pid], o.surfaces[pid].surface)
 		}
 	}
 	o.syncShortcut()
@@ -364,35 +419,31 @@ func overlayCapable(state gamelink.State) bool {
 }
 
 func (o *gameOverlay) begin(state gamelink.State, surface gamelink.OverlaySurface) {
-	s := &overlaySession{pid: state.PID, importer: state.Importer, surface: surface}
+	s := &overlaySession{id: state.Session, importer: state.Importer, surface: surface}
 	s.view = o.opts.Shell.NewGameOverlay(ui.GameOverlayOptions{
-		ClosePanel: func() { o.setPanel(false, "panel") },
-		OpenApp:    o.opts.OpenApp,
+		ClosePanel:    func() { o.setPanel(false, "panel") },
+		OpenApp:       o.opts.OpenApp,
+		RequestFrame:  func() { o.updateView(s) },
+		RequestReload: func() { o.requestReload(s) },
 	})
 	s.view.SetSettings(o.reloadOnClose, o.notices)
-	s.view.SetGame(ui.GameOverlayTarget{PID: s.pid, Importer: s.importer})
-	s.view.SetLink(state, true)
-	s.out = newOverlayOutput(o.opts.Links, s.pid, func(err error, stage string, fields map[string]any) {
-		o.reportOutput(s, err, stage, fields)
+	s.out = newOverlayOutput(o.opts.Links, s.id, func(err error, stage string, fields map[string]any) {
+		s.window.PostQuiet(func() { o.reportOutput(s, err, stage, fields) })
 	}, func() {
-		fairy.Go(func() {
+		s.window.PostQuiet(func() {
 			if o.session == s && !s.useSection {
 				s.useSection = true
 				s.window.Update()
 			}
 		})
 	})
-	go s.out.run(o.ctx)
 
-	scale := float32(surface.DPI) / 96
-	if scale <= 0 {
-		scale = 1
-	}
 	window, err := fairy.NewWindow(fairy.Options{
 		Title:    "Nahida Overlay",
 		Headless: true,
-		Width:    float32(surface.Width) / scale,
-		Height:   float32(surface.Height) / scale,
+		Width:    1,
+		Height:   1,
+		Zoom:     o.zoom,
 		Font:     o.opts.Font,
 		View:     s.view.View,
 		OnClose:  func() bool { return s.closing },
@@ -400,17 +451,32 @@ func (o *gameOverlay) begin(state gamelink.State, surface gamelink.OverlaySurfac
 		OnCursor: func(c fairy.Cursor) { s.out.setCursor(overlayCursor(c)) },
 	})
 	if err != nil {
-		s.out.finish()
-		o.failedPID = s.pid
+		s.view.Close()
+		o.failedSession = s.id
 		_ = infra.ReportError(o.opts.Log, err, "GameOverlay", infra.Diagnostic{
-			Operation: "create-window", Fields: map[string]any{"pid": s.pid, "importer": s.importer},
+			Operation: "create-window", Fields: map[string]any{"pid": s.id.PID, "importer": s.importer},
 		})
 		return
 	}
 	s.window = window
-	window.SetHeadlessSize(int(surface.Width), int(surface.Height), surface.DPI)
+	window.SetHeadlessSize(0, 0, surface.DPI)
 	o.session = s
-	o.target.Store(s)
+	s.view.SetWindow(window)
+	s.view.SetGame(ui.GameOverlayTarget{PID: s.id.PID, Importer: s.importer})
+	s.view.SetLink(state, true)
+	o.workers.Go(func() {
+		s.out.run(o.ctx)
+		select {
+		case <-s.out.finishing:
+		case <-o.ctx.Done():
+		}
+		fairy.GoQuiet(func() {
+			delete(o.retiring, s.id)
+			if o.session != s {
+				o.reconcile()
+			}
+		})
+	})
 }
 
 func (o *gameOverlay) end() {
@@ -420,26 +486,55 @@ func (o *gameOverlay) end() {
 	o.unregisterShortcut()
 	o.shortcutFailed = ""
 	s.closing = true
+	if s.reload != nil {
+		s.reload.cancel()
+	}
+	if s.hudTimer != nil {
+		s.hudTimer.Stop()
+	}
+	s.view.Close()
+	o.workers.Go(s.view.Wait)
+	o.retiring[s.id] = true
 	s.out.finish()
 	s.window.Close()
 	if err := s.section.Close(); err != nil {
-		o.opts.Log.Warn(map[string]any{"action": "close-section", "pid": s.pid, "error": err.Error()}, "GameOverlay")
+		_ = infra.ReportError(o.opts.Log, err, "GameOverlay", infra.Diagnostic{
+			Severity: infra.DiagnosticWarn, Operation: "close-section", Fields: map[string]any{"pid": s.id.PID},
+		})
 	}
 	s.section = nil
 }
 
-// frame hands a drawn frame to the DLL, or asks it to draw nothing while the overlay has nothing to show.
+func (o *gameOverlay) updateView(s *overlaySession) {
+	active := s.panel || s.view.HasHUD()
+	if active != s.rendering {
+		s.rendering = active
+		if active {
+			s.window.SetHeadlessSize(int(s.surface.Width), int(s.surface.Height), s.surface.DPI)
+		} else {
+			s.out.setFrame(overlayTexture{}, 0)
+			s.window.SetHeadlessSize(0, 0, 0)
+		}
+	}
+	if active {
+		s.window.Update()
+	}
+}
+
 func (o *gameOverlay) frame(s *overlaySession, f fairy.Frame) {
-	if s.closing {
+	if s.closing || !s.rendering {
 		return
 	}
-	texture := overlayTexture{}
-	if s.panel || s.view.HasHUD() {
-		texture = o.frameTexture(s, f)
-		if !s.panel && texture.kind != gamelink.OverlayTextureNone {
-			s.view.Presented(time.Now())
-			o.scheduleHUDCheck(s)
-		}
+	if !s.panel && !s.view.HasHUD() {
+		o.updateView(s)
+		return
+	}
+	if f.Width != int(s.surface.Width) || f.Height != int(s.surface.Height) {
+		return
+	}
+	texture := o.frameTexture(s, f)
+	if !s.panel && texture.kind != gamelink.OverlayTextureNone {
+		o.scheduleHUDCheck(s, s.view.Presented(time.Now()))
 	}
 	s.out.setFrame(texture, f.Seq)
 }
@@ -457,10 +552,6 @@ func (o *gameOverlay) frameTexture(s *overlaySession, f fairy.Frame) overlayText
 	// A frame without a handle failed to reach the shared texture; only another adapter needs the section for good.
 	if !sameAdapter {
 		s.useSection = true
-	}
-	if s.window == nil {
-		// The first frame arrives inside NewWindow, before ReadFrame can be called.
-		return overlayTexture{}
 	}
 	name, err := o.writeSection(s, f)
 	if err != nil {
@@ -488,7 +579,7 @@ func (o *gameOverlay) writeSection(s *overlaySession, f fairy.Frame) (string, er
 			return "", fmt.Errorf("close section: %w", err)
 		}
 		// Numbered across sessions: the DLL may still hold the previous session's section open.
-		name := fmt.Sprintf(`Local\nahida-overlay-%d-%d`, s.pid, gameOverlaySectionSeq.Add(1))
+		name := fmt.Sprintf(`Local\nahida-overlay-%d-%d`, s.id.PID, gameOverlaySectionSeq.Add(1))
 		section, err := platform.NewSharedSection(name, size)
 		if err != nil {
 			return "", err
@@ -510,15 +601,18 @@ func (o *gameOverlay) writeSection(s *overlaySession, f fairy.Frame) (string, er
 	return s.section.Name, nil
 }
 
-// scheduleHUDCheck rebuilds the overlay shortly after a frame that shows the HUD, so the frame after its last
-// notice expires asks the DLL to draw nothing.
-func (o *gameOverlay) scheduleHUDCheck(s *overlaySession) {
-	window := s.window
-	if s.hudCheck || window == nil {
+func (o *gameOverlay) scheduleHUDCheck(s *overlaySession, delay time.Duration) {
+	if s.hudTimer != nil {
 		return
 	}
-	s.hudCheck = true
-	time.AfterFunc(gameOverlayHUDCheck, func() { window.Post(func() { s.hudCheck = false }) })
+	s.hudTimer = time.AfterFunc(delay, func() {
+		s.window.PostQuiet(func() {
+			if o.session == s {
+				s.hudTimer = nil
+				o.updateView(s)
+			}
+		})
+	})
 }
 
 func (o *gameOverlay) reportOutput(s *overlaySession, err error, stage string, fields map[string]any) {
@@ -529,18 +623,18 @@ func (o *gameOverlay) reportOutput(s *overlaySession, err error, stage string, f
 	if fields == nil {
 		fields = map[string]any{}
 	}
-	fields["pid"], fields["importer"] = s.pid, s.importer
+	fields["pid"], fields["importer"] = s.id.PID, s.importer
 	fields["surfaceWidth"], fields["surfaceHeight"] = s.surface.Width, s.surface.Height
 	fields["gameAdapter"] = fmt.Sprintf("%08x:%08x", uint32(s.surface.LUIDHigh), s.surface.LUIDLow)
-	o.throttle.Report(o.opts.Log, err, "GameOverlay.Output", infra.Diagnostic{
+	o.outputThrottle.Report(o.opts.Log, err, "GameOverlay.Output", infra.Diagnostic{
 		Severity: infra.DiagnosticWarn, Operation: "game-overlay.output", Stage: stage, Fields: fields,
 	})
 }
 
 // input runs on the connection's read goroutine; the inject methods queue the input for the UI thread.
-func (o *gameOverlay) input(pid uint32, in gamelink.OverlayInput) {
+func (o *gameOverlay) input(id gamelink.SessionID, in gamelink.OverlayInput) {
 	s := o.target.Load()
-	if s == nil || s.pid != pid {
+	if s == nil || s.id != id {
 		return
 	}
 	w := s.window
@@ -613,7 +707,7 @@ func (o *gameOverlay) togglePanel() {
 	if s == nil {
 		return
 	}
-	if !s.panel && platform.ForegroundPID() != s.pid {
+	if !s.panel && platform.ForegroundPID() != s.id.PID {
 		return
 	}
 	o.setPanel(!s.panel, "shortcut")
@@ -629,170 +723,26 @@ func (o *gameOverlay) setPanel(open bool, reason string) {
 	}
 	s.panel = open
 	s.view.SetPanel(open)
-	s.out.setCapture(open)
-	s.window.SetFocused(open)
-	if !open {
-		s.window.InjectPointerLeave()
-	}
-	s.window.Update()
 	if open {
-		return
-	}
-	o.opts.Log.Info(map[string]any{"action": "close-panel", "reason": reason, "pid": s.pid}, "GameOverlay")
-	if s.view.CloseReload() {
-		s.reloadOwed = true
-	}
-	o.flushReload(s)
-}
-
-// flushReload sends the F10 a closed panel owes once the game has the foreground; foregroundChanged calls it
-// again when the game comes back.
-func (o *gameOverlay) flushReload(s *overlaySession) {
-	if !s.reloadOwed || s.reloading || s.panel || o.opts.Input == nil {
-		return
-	}
-	if platform.ForegroundPID() != s.pid {
-		o.opts.Log.Info(map[string]any{"action": "reload-wait-foreground", "pid": s.pid}, "GameOverlay")
-		return
-	}
-	s.reloadOwed, s.reloading = false, true
-	go o.sendReload(o.ctx, s)
-}
-
-// sendReload presses F10 in the game, as the reload key of 3DMigoto.
-func (o *gameOverlay) sendReload(ctx context.Context, s *overlaySession) {
-	err := o.pressReload(ctx, s.pid)
-	if ctx.Err() != nil {
-		return
-	}
-	fairy.Go(func() {
-		s.reloading = false
-		s.view.ReloadSent(err)
-	})
-}
-
-func (o *gameOverlay) pressReload(ctx context.Context, pid uint32) error {
-	timer := time.NewTimer(gameOverlayReloadSettle)
-	select {
-	case <-ctx.Done():
-		timer.Stop()
-		return ctx.Err()
-	case <-timer.C:
-	}
-
-	lease, err := o.opts.Input.AcquireForeground(ctx, platform.WindowTarget{PID: pid})
-	if err != nil {
-		return o.reportReload(err, pid, "acquire-foreground")
-	}
-	defer func() { _ = lease.Close() }()
-	deadline := time.Now().Add(gameOverlayModifierWait)
-	for {
-		pressed, err := lease.PressedKeys(gameOverlayReloadModifiers)
-		if err != nil {
-			return o.reportReload(err, pid, "read-modifiers")
+		if s.reload != nil {
+			s.reload.cancel()
+			if !s.reload.sent.Load() {
+				s.reloadOwed = true
+				s.view.CancelReload()
+			}
+			s.reload = nil
 		}
-		if len(pressed) == 0 {
-			break
-		}
-		if time.Now().After(deadline) {
-			return fmt.Errorf("modifier keys held: %s", strings.Join(pressed, ", "))
-		}
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(gameOverlayModifierPoll):
-		}
-	}
-	// Input logs the failures of SendKeys itself.
-	_, err = lease.SendKeys(ctx, []string{gameOverlayReloadKey})
-	return err
-}
-
-func (o *gameOverlay) reportReload(err error, pid uint32, stage string) error {
-	if infra.IsCancellationError(err) || errors.Is(err, platform.ErrWindowNotForeground) {
-		return err
-	}
-	return infra.ReportError(o.opts.Log, err, "GameOverlay", infra.Diagnostic{
-		Severity: infra.DiagnosticWarn, Operation: "game-overlay.reload", Stage: stage,
-		Fields: map[string]any{"pid": pid},
-	})
-}
-
-// changeShortcut checks a shortcut recorded in the settings. While the overlay's game has the foreground it
-// registers the new chord before releasing the old one; otherwise it only checks that no other program holds it.
-func (o *gameOverlay) changeShortcut(chord keyboard.Chord) error {
-	if chord.Key == 0 {
-		o.unregisterShortcut()
-		o.hotkeyGen.Add(1)
-		o.hotkey = ""
-		return nil
-	}
-	// RegisterHotKey refuses a chord this process already holds, as it would one held by another program.
-	if chord.String() == o.shortcutSet {
-		o.hotkeyGen.Add(1)
-		o.hotkey, o.shortcutFailed = chord.String(), ""
-		return nil
-	}
-	id, err := shortcut.Register(chord, o.togglePanel)
-	if err != nil {
-		return err
-	}
-	o.hotkeyGen.Add(1)
-	o.hotkey, o.shortcutFailed = chord.String(), ""
-	if !o.shortcutWanted() {
-		shortcut.Unregister(id)
-		return nil
-	}
-	o.unregisterShortcut()
-	o.shortcutID, o.shortcutSet = id, chord.String()
-	return nil
-}
-
-func (o *gameOverlay) shortcutWanted() bool {
-	s := o.session
-	return s != nil && (!o.foregroundKnown || o.foregroundPID == s.pid)
-}
-
-func (o *gameOverlay) syncShortcut() {
-	if o.shortcutWanted() {
-		o.registerShortcut()
-	} else {
-		o.unregisterShortcut()
-	}
-}
-
-// registerShortcut registers the stored chord for the overlay's game unless it is already registered or
-// another program held it on the last attempt.
-func (o *gameOverlay) registerShortcut() {
-	chord, err := keyboard.ParseChord(o.hotkey)
-	if err != nil {
-		// A cleared shortcut is stored empty.
-		o.unregisterShortcut()
+		o.updateView(s)
+		s.window.SetFocused(true)
+		o.target.Store(s)
+		s.out.setCapture(true)
 		return
 	}
-	if chord.String() == o.shortcutSet || chord.String() == o.shortcutFailed {
-		return
-	}
-	o.unregisterShortcut()
-	id, err := shortcut.Register(chord, o.togglePanel)
-	if errors.Is(err, shortcut.ErrTaken) {
-		o.shortcutFailed = chord.String()
-		o.opts.Shell.GameOverlayShortcutTaken(chord.String())
-		return
-	}
-	if err != nil {
-		_ = infra.ReportError(o.opts.Log, err, "GameOverlay", infra.Diagnostic{
-			Operation: "register-shortcut", Fields: map[string]any{"chord": chord.String()},
-		})
-		return
-	}
-	o.shortcutID, o.shortcutSet = id, chord.String()
-}
-
-func (o *gameOverlay) unregisterShortcut() {
-	if o.shortcutSet == "" {
-		return
-	}
-	shortcut.Unregister(o.shortcutID)
-	o.shortcutID, o.shortcutSet = 0, ""
+	o.target.Store(nil)
+	s.captureReleased = s.out.setCapture(false)
+	s.window.SetFocused(false)
+	s.window.InjectPointerLeave()
+	o.opts.Log.Info(map[string]any{"action": "close-panel", "reason": reason, "pid": s.id.PID}, "GameOverlay")
+	o.updateView(s)
+	o.requestReload(s)
 }

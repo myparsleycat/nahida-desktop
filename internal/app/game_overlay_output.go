@@ -13,7 +13,8 @@ const (
 	// gameOverlayRequestTimeout bounds one overlay request to the DLL, which answers at its next Present.
 	gameOverlayRequestTimeout = 5 * time.Second
 	// gameOverlayRetryDelay is the wait before a request that failed without the DLL refusing it is sent again.
-	gameOverlayRetryDelay = time.Second
+	gameOverlayRetryDelay    = time.Second
+	gameOverlayMaxRetryDelay = 8 * time.Second
 )
 
 // overlayTexture is what the DLL is asked to draw; the zero value draws nothing.
@@ -29,92 +30,193 @@ type overlayCaptureState struct {
 	cursor gamelink.OverlayCursor
 }
 
-// overlayOutput sends the overlay state of one game to its DLL from its own goroutine, so the UI thread never
-// waits for the game. Only the newest state is sent: a texture before the frames drawn into it, and a frame only
-// once the DLL accepted its texture.
+// overlayOutput sends the latest capture and texture state independently so a texture request cannot delay
+// giving input back. A frame is sent only once the DLL accepted its texture.
 type overlayOutput struct {
-	links  gameLinks
-	pid    uint32
-	report func(err error, stage string, fields map[string]any)
-	// mismatch runs when the DLL cannot open a shared texture of Fairy's adapter.
-	mismatch func()
-	wake     chan struct{}
+	links     gameLinks
+	session   gamelink.SessionID
+	report    func(err error, stage string, fields map[string]any)
+	fallback  func()
+	frameWake chan struct{}
+	inputWake chan struct{}
+	finishing chan struct{}
 
-	mu       sync.Mutex
-	texture  overlayTexture
-	seq      uint64
-	capture  overlayCaptureState
-	finished bool
+	mu             sync.Mutex
+	texture        overlayTexture
+	seq            uint64
+	surfaceVersion uint64
+	capture        overlayCaptureState
+	captureRelease chan struct{}
 }
 
 func newOverlayOutput(
-	links gameLinks, pid uint32, report func(error, string, map[string]any), mismatch func(),
+	links gameLinks, session gamelink.SessionID, report func(error, string, map[string]any), fallback func(),
 ) *overlayOutput {
-	return &overlayOutput{links: links, pid: pid, report: report, mismatch: mismatch, wake: make(chan struct{}, 1)}
+	return &overlayOutput{
+		links: links, session: session, report: report, fallback: fallback,
+		frameWake: make(chan struct{}, 1), inputWake: make(chan struct{}, 1), finishing: make(chan struct{}),
+	}
 }
 
-func (out *overlayOutput) update(f func()) {
+func (out *overlayOutput) update(wake chan struct{}, f func()) {
 	out.mu.Lock()
 	f()
 	out.mu.Unlock()
 	select {
-	case out.wake <- struct{}{}:
+	case wake <- struct{}{}:
 	default:
 	}
 }
 
 func (out *overlayOutput) setFrame(texture overlayTexture, seq uint64) {
-	out.update(func() { out.texture, out.seq = texture, seq })
+	out.update(out.frameWake, func() { out.texture, out.seq = texture, seq })
 }
 
-func (out *overlayOutput) setCapture(on bool) { out.update(func() { out.capture.on = on }) }
+func (out *overlayOutput) resetTexture(resized bool) {
+	out.update(out.frameWake, func() {
+		out.surfaceVersion++
+		if resized {
+			out.texture, out.seq = overlayTexture{}, 0
+		}
+	})
+}
+
+func (out *overlayOutput) setCapture(on bool) <-chan struct{} {
+	var released chan struct{}
+	if !on {
+		released = make(chan struct{})
+	}
+	out.update(out.inputWake, func() { out.capture.on, out.captureRelease = on, released })
+	return released
+}
 
 func (out *overlayOutput) setCursor(cursor gamelink.OverlayCursor) {
-	out.update(func() { out.capture.cursor = cursor })
+	out.update(out.inputWake, func() { out.capture.cursor = cursor })
 }
 
-// finish asks the DLL to draw nothing and release the input, then stops the goroutine.
+// finish asks the DLL to draw nothing and release the input, then stops the workers.
 func (out *overlayOutput) finish() {
-	out.update(func() { out.texture, out.capture.on, out.finished = overlayTexture{}, false, true })
+	out.mu.Lock()
+	out.texture, out.capture.on = overlayTexture{}, false
+	close(out.finishing)
+	out.mu.Unlock()
 }
 
 func (out *overlayOutput) run(ctx context.Context) {
-	var (
-		sentTexture overlayTexture
-		sentSeq     uint64
-		sentCapture overlayCaptureState
-		// failed is the texture the DLL refused; it is not sent again until the frame brings another one.
-		failed      overlayTexture
-		failedValid bool
-		// retry fires once after a request failed for another reason, such as a game that did not Present in time.
-		retry <-chan time.Time
-	)
-	for {
-		out.mu.Lock()
-		texture, seq, capture, finished := out.texture, out.seq, out.capture, out.finished
-		out.mu.Unlock()
-		retryNeeded := false
+	var workers sync.WaitGroup
+	workers.Go(func() { out.runCapture(ctx) })
+	out.runFrames(ctx)
+	workers.Wait()
+}
 
-		// The cursor only matters while capturing, so a cursor change alone does not send a request.
-		if capture.on != sentCapture.on || capture.on && capture.cursor != sentCapture.cursor {
-			_, err := out.request(ctx, gamelink.OverlayCapture{Capture: capture.on, Cursor: capture.cursor})
-			if ctx.Err() != nil {
+func (out *overlayOutput) runCapture(ctx context.Context) {
+	timer := time.NewTimer(gameOverlayRetryDelay)
+	timer.Stop()
+	defer timer.Stop()
+	backoff := gameOverlayRetryDelay
+	var sent overlayCaptureState
+	var retryAt time.Time
+	var attempted bool
+	known := true
+	for ctx.Err() == nil {
+		out.mu.Lock()
+		capture, release := out.capture, out.captureRelease
+		finished := out.finished()
+		out.mu.Unlock()
+
+		if capture.on != attempted {
+			attempted, retryAt, backoff = capture.on, time.Time{}, gameOverlayRetryDelay
+		}
+		if delay := time.Until(retryAt); !finished && delay > 0 {
+			timer.Reset(delay)
+			select {
+			case <-ctx.Done():
 				return
+			case <-out.finishing:
+			case <-out.inputWake:
+			case <-timer.C:
 			}
-			if err == nil {
-				sentCapture = capture
-			} else {
-				out.report(err, "capture", map[string]any{"capture": capture.on})
-				retryNeeded = true
-			}
+			timer.Stop()
+			continue
 		}
 
-		if texture != sentTexture && (!failedValid || texture != failed) {
-			_, err := out.request(ctx, gamelink.OverlaySetTexture{
+		if !known || capture.on != sent.on || capture.on && capture.cursor != sent.cursor {
+			err := out.request(ctx, gamelink.OverlayCapture{Capture: capture.on, Cursor: capture.cursor})
+			if overlayDisconnected(ctx, err) {
+				return
+			}
+			known = err == nil
+			if known {
+				sent, retryAt, backoff = capture, time.Time{}, gameOverlayRetryDelay
+			} else {
+				out.report(err, "capture", map[string]any{"capture": capture.on})
+				retryAt = time.Now().Add(backoff)
+				backoff = min(backoff*2, gameOverlayMaxRetryDelay)
+			}
+		}
+		if known && release != nil && !capture.on {
+			out.mu.Lock()
+			if out.captureRelease == release {
+				close(release)
+				out.captureRelease = nil
+			}
+			out.mu.Unlock()
+		}
+		if finished {
+			return
+		}
+		if !known {
+			continue
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-out.finishing:
+		case <-out.inputWake:
+		}
+	}
+}
+
+// Read while holding mu to observe the final state together with the finish signal.
+func (out *overlayOutput) finished() bool {
+	select {
+	case <-out.finishing:
+		return true
+	default:
+		return false
+	}
+}
+
+func (out *overlayOutput) runFrames(ctx context.Context) {
+	timer := time.NewTimer(gameOverlayRetryDelay)
+	timer.Stop()
+	defer timer.Stop()
+	backoff := gameOverlayRetryDelay
+	var (
+		sentTexture  overlayTexture
+		sentSeq      uint64
+		sentSurface  uint64
+		textureKnown = true
+		// failed is the texture the DLL refused. A different texture or a new surface can be tried.
+		failed      overlayTexture
+		failedValid bool
+	)
+	for ctx.Err() == nil {
+		out.mu.Lock()
+		texture, seq, surface := out.texture, out.seq, out.surfaceVersion
+		finished := out.finished()
+		out.mu.Unlock()
+
+		retry := false
+		if surface != sentSurface {
+			sentSurface, failedValid, textureKnown = surface, false, false
+		}
+		if (!textureKnown || texture != sentTexture) && (!failedValid || texture != failed) {
+			err := out.request(ctx, gamelink.OverlaySetTexture{
 				Kind: texture.kind, Handle: texture.handle, Section: texture.section,
 				Width: texture.width, Height: texture.height,
 			})
-			if ctx.Err() != nil {
+			if overlayDisconnected(ctx, err) {
 				return
 			}
 			var remote *gamelink.RemoteError
@@ -122,52 +224,69 @@ func (out *overlayOutput) run(ctx context.Context) {
 				(remote.Code == gamelink.ErrorAdapterMismatch || remote.Code == gamelink.ErrorOverlayOpenFailed)
 			switch {
 			case err == nil:
-				sentTexture, sentSeq, failedValid = texture, 0, false
+				sentTexture, sentSeq, failedValid, textureKnown = texture, 0, false, true
 			case refused:
 				failed, failedValid = texture, true
+				// The DLL drops the previous texture before it tries to open this one.
+				sentTexture, textureKnown = overlayTexture{}, true
 			default:
-				retryNeeded = true
+				textureKnown, retry = false, true
 			}
 			if err != nil {
 				out.report(err, "set-texture", map[string]any{
 					"kind": texture.kind, "width": texture.width, "height": texture.height,
 				})
 			}
-			if refused && remote.Code == gamelink.ErrorAdapterMismatch && texture.kind == gamelink.OverlayTextureKMT &&
-				out.mismatch != nil {
-				out.mismatch()
+			if refused && texture.kind == gamelink.OverlayTextureKMT && out.fallback != nil {
+				out.fallback()
 			}
 		}
 
-		if texture == sentTexture && texture.kind != gamelink.OverlayTextureNone && seq != sentSeq {
-			if err := out.links.Send(ctx, out.pid, gamelink.OverlayFrame{Seq: seq}); err != nil {
-				if ctx.Err() != nil {
-					return
-				}
+		if textureKnown && texture == sentTexture && texture.kind == gamelink.OverlayTextureKMT && seq != sentSeq {
+			err := out.links.SendSession(ctx, out.session, gamelink.OverlayFrame{Seq: seq})
+			if overlayDisconnected(ctx, err) {
+				return
+			}
+			if err != nil {
 				out.report(err, "frame", nil)
+				retry = true
+			} else {
+				sentSeq = seq
 			}
-			sentSeq = seq
 		}
 
-		// A finished output tries once: a game that dropped the link has dropped the overlay itself.
 		if finished {
 			return
 		}
-		if retryNeeded && retry == nil {
-			retry = time.After(gameOverlayRetryDelay)
+		if retry {
+			timer.Reset(backoff)
+			backoff = min(backoff*2, gameOverlayMaxRetryDelay)
+			select {
+			case <-ctx.Done():
+				return
+			case <-out.finishing:
+				timer.Stop()
+			case <-timer.C:
+			}
+			continue
 		}
+		backoff = gameOverlayRetryDelay
 		select {
 		case <-ctx.Done():
 			return
-		case <-out.wake:
-		case <-retry:
-			retry = nil
+		case <-out.finishing:
+		case <-out.frameWake:
 		}
 	}
 }
 
-func (out *overlayOutput) request(ctx context.Context, msg gamelink.Message) (gamelink.Message, error) {
+func overlayDisconnected(ctx context.Context, err error) bool {
+	return ctx.Err() != nil || errors.Is(err, gamelink.ErrNotConnected) || errors.Is(err, gamelink.ErrClosed)
+}
+
+func (out *overlayOutput) request(ctx context.Context, msg gamelink.Message) error {
 	ctx, cancel := context.WithTimeout(ctx, gameOverlayRequestTimeout)
 	defer cancel()
-	return out.links.Request(ctx, out.pid, msg)
+	_, err := out.links.RequestSession(ctx, out.session, msg)
+	return err
 }

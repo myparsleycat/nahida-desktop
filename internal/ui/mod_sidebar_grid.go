@@ -7,6 +7,7 @@ import (
 	"github.com/myparsleycat/fairy/kit"
 	"github.com/myparsleycat/fairy/motion"
 
+	"nahida.live/desktop/internal/platform"
 	"nahida.live/desktop/internal/setting"
 )
 
@@ -79,7 +80,7 @@ func (s *Shell) folderListIndex(rows []folderRow, path string) int {
 func folderLineIndex(rows []folderRow, path string, grid bool, width float32) int {
 	if !grid {
 		for i, row := range rows {
-			if !row.section && row.group.Path == path {
+			if !row.section && platform.SamePathFold(row.group.Path, path) {
 				return i
 			}
 		}
@@ -88,7 +89,7 @@ func folderLineIndex(rows []folderRow, path string, grid bool, width float32) in
 	columns, _ := folderGridColumns(width)
 	for i, line := range folderLines(rows, columns) {
 		for _, cell := range line.cells {
-			if cell.group.Path == path {
+			if platform.SamePathFold(cell.group.Path, path) {
 				return i
 			}
 		}

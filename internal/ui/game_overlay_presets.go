@@ -25,15 +25,15 @@ func (o *GameOverlay) loadPresets() {
 	p := &o.presets
 	p.seq++
 	seq, game := p.seq, o.game.ID
-	o.shell.backgroundRead(func(ctx context.Context) {
+	o.backgroundRead(func(ctx context.Context) {
 		presets, err := o.shell.deps.Mod.GetPresets(ctx, game)
-		fairy.Go(func() {
+		o.post(func() {
 			if seq != p.seq {
 				return
 			}
 			if err != nil {
 				o.report(err, "read-presets", nil)
-				o.toasts.Show(kit.ToastError, err.Error(), "")
+				o.toasts.Show(kit.ToastError, T("gameOverlay.presets.readFailed"), "")
 				return
 			}
 			p.items, p.loaded = presets, true
@@ -47,11 +47,14 @@ func (o *GameOverlay) applyPreset(preset mod.Preset) {
 		return
 	}
 	p.busy = preset.ID
-	o.shell.background(func(ctx context.Context) {
+	o.background(func(ctx context.Context) {
 		result, err := o.shell.deps.Mod.ApplyPreset(ctx, preset.ID)
 		fairy.Go(func() {
 			p.busy = ""
 			o.shell.scheduleModRefresh(false)
+			if o.ctx.Err() != nil {
+				return
+			}
 			if err != nil {
 				o.report(err, "apply-preset", map[string]any{"presetId": preset.ID, "preset": preset.Name})
 				o.toasts.Show(kit.ToastError, presetApplyError(err), "")
@@ -59,7 +62,7 @@ func (o *GameOverlay) applyPreset(preset mod.Preset) {
 			}
 			showPresetApplyResult(&o.toasts, result)
 			if len(result.Applied)+len(result.Failed) > 0 {
-				o.reloadPending = true
+				o.modsNeedReload()
 			}
 			o.loadCharacters(true)
 		})
@@ -88,7 +91,7 @@ func (o *GameOverlay) presetsView() *fairy.El {
 		if preset.IsLegacy {
 			row.Child(kit.Badge(T("gameOverlay.presets.legacy"), kit.Outline))
 		}
-		row.Child(kit.Button(T("g.apply"), func() { o.applyPreset(preset) }, kit.Small,
+		row.Child(kit.Button(T("g.apply"), func() { o.applyPreset(preset) }, kit.Ghost, kit.Small,
 			kit.Disabled(preset.IsLegacy || p.busy != "" && p.busy != preset.ID), kit.Loading(p.busy == preset.ID)))
 		list.Child(row)
 	}

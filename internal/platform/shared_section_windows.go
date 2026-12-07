@@ -22,6 +22,9 @@ type SharedSection struct {
 // NewSharedSection creates the mapping name of size bytes. Only the current user may read or write it; a game
 // that runs elevated still reads it, since reading an object of lower integrity is allowed.
 func NewSharedSection(name string, size int) (*SharedSection, error) {
+	if size <= 0 {
+		return nil, fmt.Errorf("invalid shared section size: %d", size)
+	}
 	user, err := windows.GetCurrentProcessToken().GetTokenUser()
 	if err != nil {
 		return nil, fmt.Errorf("read token user: %w", err)

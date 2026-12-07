@@ -4266,7 +4266,6 @@
       "presets": "预设"
     },
     "game": {
-      "waiting": "正在等待游戏窗口",
       "unregistered": "此游戏未注册",
       "unregisteredDescription": "请在 Nahida Desktop 中添加此游戏。",
       "openApp": "打开 Nahida Desktop"
@@ -4285,6 +4284,7 @@
       "empty": "没有模组文件夹"
     },
     "mods": {
+      "readFailed": "无法加载模组",
       "search": "搜索模组",
       "empty": "此文件夹中没有模组",
       "noMatch": "没有匹配的模组",
@@ -4304,6 +4304,7 @@
       "readFailed": "读取切换项的值失败"
     },
     "presets": {
+      "readFailed": "无法加载预设",
       "empty": "没有预设",
       "legacy": "旧格式"
     },

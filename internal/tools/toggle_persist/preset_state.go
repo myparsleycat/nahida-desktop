@@ -79,7 +79,7 @@ func (t *Service) CaptureModState(ctx context.Context, modPath string) (Captured
 	if err != nil {
 		return CapturedState{}, err
 	}
-	importer := t.importerFor(ctx, modPath)
+	importer := t.importerFor(ctx, modPath, gamelink.SessionID{})
 	userContent := readUserINI(importer.folder)
 
 	captured := CapturedState{INIs: INIValues{}}
@@ -164,8 +164,10 @@ func (t *Service) PersistValuesFromState(modPath string, inis map[string]map[str
 }
 
 // ApplyModState writes values to the mod INIs and to the entries d3dx_user.ini holds for them, then sets them in
-// every running game that loads the mod. Variables the INIs no longer declare as persist are skipped.
-func (t *Service) ApplyModState(ctx context.Context, modPath string, values INIValues) (StateApplyResult, error) {
+// the selected game, or every matching game if session is zero. Only declared persist variables are written.
+func (t *Service) ApplyModState(
+	ctx context.Context, modPath string, values INIValues, session gamelink.SessionID,
+) (StateApplyResult, error) {
 	result := StateApplyResult{
 		Written: []string{}, Skipped: []string{}, MissingINIs: []string{}, Applied: []string{}, Missing: []string{},
 		Values: map[string]map[string]string{},
@@ -222,7 +224,7 @@ func (t *Service) ApplyModState(ctx context.Context, modPath string, values INIV
 		return result, nil
 	}
 
-	importer := t.importerFor(ctx, modPath)
+	importer := t.importerFor(ctx, modPath, session)
 	if err := func() error {
 		t.persistMu.Lock()
 		defer t.persistMu.Unlock()
@@ -258,7 +260,7 @@ func (t *Service) ApplyModState(ctx context.Context, modPath string, values INIV
 
 	linked := false
 	for _, u := range updates {
-		applied, err := t.ApplyStateToGame(ctx, u.ini.path, u.state, true)
+		applied, err := t.ApplyStateInSession(ctx, session, u.ini.path, u.state, true)
 		// A linked game that rejected the values is still linked; GameErr reports the failure.
 		linked = linked || applied.Games > 0
 		if err != nil {
@@ -361,10 +363,11 @@ func declaredPersistValues(content string) []declaredValue {
 
 // importerFor finds the importer folder that loads path: a linked game's, an enabled importer's, or the nearest
 // folder above it with a d3dx.ini.
-func (t *Service) importerFor(ctx context.Context, path string) importerInfo {
+func (t *Service) importerFor(ctx context.Context, path string, session gamelink.SessionID) importerInfo {
 	if t.link != nil {
 		for _, state := range t.link.States() {
-			if state.Status != gamelink.StatusConnected {
+			if state.Status != gamelink.StatusConnected ||
+				(session != (gamelink.SessionID{}) && state.Session != session) {
 				continue
 			}
 			if _, ok := gamelink.ImporterRelativePath(state.Info.ImporterFolder, path); ok {
@@ -442,7 +445,7 @@ func userKeys(importer, iniPath, content string) map[string][]string {
 // liveValues reads the persist variables of the INI from the first linked game that loads it, by lowercase name.
 // A game that fails to answer leaves the values to the files.
 func (t *Service) liveValues(ctx context.Context, iniPath, content string) map[string]string {
-	links, _ := t.gameLinks(iniPath)
+	links, _ := t.gameLinks(iniPath, gamelink.SessionID{})
 	if len(links) == 0 {
 		return nil
 	}
@@ -460,7 +463,7 @@ func (t *Service) liveValues(ctx context.Context, iniPath, content string) map[s
 		return nil
 	}
 
-	reply, err := t.readGameVars(ctx, link.pid, names)
+	reply, err := t.readGameVars(ctx, link, names)
 	if err != nil {
 		t.liveReadFailures.Report(t.log, err, "TogglePersist.captureModState", infra.Diagnostic{
 			Severity: infra.DiagnosticWarn, Operation: "toggle-preset.capture", Stage: "get-vars",
@@ -477,7 +480,7 @@ func (t *Service) liveValues(ctx context.Context, iniPath, content string) map[s
 	return values
 }
 
-func (t *Service) readGameVars(ctx context.Context, pid uint32, names []string) (gamelink.VarsReply, error) {
+func (t *Service) readGameVars(ctx context.Context, link gameLink, names []string) (gamelink.VarsReply, error) {
 	delays := append([]time.Duration{0}, gamePreviewRetryDelays...)
 	var err error
 	for _, delay := range delays {
@@ -492,7 +495,7 @@ func (t *Service) readGameVars(ctx context.Context, pid uint32, names []string) 
 		}
 		requestCtx, cancel := context.WithTimeout(ctx, gameApplyTimeout)
 		var reply gamelink.Message
-		reply, err = t.link.Request(requestCtx, pid, gamelink.GetVars{Names: names})
+		reply, err = t.requestGame(requestCtx, link, gamelink.GetVars{Names: names})
 		cancel()
 		if err == nil {
 			read, ok := reply.(gamelink.VarsReply)

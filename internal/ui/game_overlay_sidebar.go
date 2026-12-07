@@ -42,7 +42,7 @@ func (o *GameOverlay) sidebarView() *fairy.El {
 	grid := o.shell.folderGridLayout()
 
 	// A folder selected other than by a click on it, such as on opening or by the search, is scrolled into view.
-	if m.group != "" && m.scrolledFolder != m.group {
+	if m.group != "" && !platform.SamePathFold(m.scrolledFolder, m.group) {
 		if i := folderLineIndex(rows, m.group, grid, gameOverlaySidebarW); i >= 0 {
 			m.scrolledFolder = m.group
 			o.win.ScrollToRow(gameOverlayFoldersKey, i)
@@ -125,13 +125,21 @@ func (o *GameOverlay) folderMenu() *fairy.El {
 func (o *GameOverlay) setFolderSearch(value string) {
 	m := &o.mods
 	m.sidebarSearch = value
-	selectSingleMatch(value, func() string { return m.sidebarSearch }, o.folderTree().rows,
-		func(g mod.FolderGroup) { o.selectCharacter(g.Path) })
+	if o.searchTimer != nil {
+		o.searchTimer.Stop()
+	}
+	panelSeq := o.panelSeq
+	o.searchTimer = selectSingleMatch(value, func() string {
+		if !o.panel || o.panelSeq != panelSeq {
+			return ""
+		}
+		return m.sidebarSearch
+	}, o.folderTree().rows, func(g mod.FolderGroup) { o.selectCharacter(g.Path) }, o.post)
 }
 
 // scrollToFolder shows the folder at path once the sidebar lists it again after a search.
 func (o *GameOverlay) scrollToFolder(path string) {
-	fairy.Go(func() {
+	o.post(func() {
 		rows := o.folderTree().rows()
 		if i := folderLineIndex(rows, path, o.shell.folderGridLayout(), gameOverlaySidebarW); i >= 0 {
 			o.win.ScrollToRow(gameOverlayFoldersKey, i)
@@ -145,9 +153,9 @@ func (o *GameOverlay) setClassification(id *string) {
 		return
 	}
 	game := o.game.ID
-	o.shell.background(func(ctx context.Context) {
+	o.background(func(ctx context.Context) {
 		err := o.shell.deps.Mod.SetActiveClassification(ctx, game, id)
-		fairy.Go(func() {
+		o.post(func() {
 			if err != nil {
 				o.report(err, "set-active-classification", nil)
 				o.toasts.Show(kit.ToastError, classificationErrorText(err), "")

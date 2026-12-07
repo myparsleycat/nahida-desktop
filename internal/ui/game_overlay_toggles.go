@@ -3,7 +3,6 @@ package ui
 import (
 	"context"
 	"fmt"
-	"maps"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -14,6 +13,8 @@ import (
 	"github.com/myparsleycat/fairy/kit"
 
 	"nahida.live/desktop/internal/mod"
+	"nahida.live/desktop/internal/platform"
+	togglepersist "nahida.live/desktop/internal/tools/toggle_persist"
 )
 
 // gameOverlaySegmentLimit is the most values a toggle shows as segments; more use a select.
@@ -106,25 +107,25 @@ func (o *GameOverlay) resetToggles() {
 // readToggleValues reads the values of the open mod's toggles from the game.
 func (o *GameOverlay) readToggleValues() {
 	g := &o.toggles
+	g.readSeq++
 	info, ok := o.findMod(o.mods.detail)
-	if o.mods.detail == "" || !ok || !info.IsEnabled || o.linkStatus() != overlayLinked {
+	if !o.panel || o.mods.detail == "" || !ok || !info.IsEnabled || o.linkStatus() != overlayLinked {
 		g.values, g.reading = nil, false
 		return
 	}
 	var inis []string
 	for _, tg := range modToggles(info) {
-		if !slices.Contains(inis, tg.ini) {
+		if !slices.ContainsFunc(inis, func(ini string) bool { return platform.SamePathFold(ini, tg.ini) }) {
 			inis = append(inis, tg.ini)
 		}
 	}
-	g.readSeq++
-	seq := g.readSeq
+	seq, session := g.readSeq, o.link.Session
 	g.reading = true
-	o.shell.backgroundRead(func(ctx context.Context) {
+	o.backgroundRead(func(ctx context.Context) {
 		values := map[string]map[string]float32{}
 		var failed error
 		for _, ini := range inis {
-			read, linked, err := o.shell.deps.Tools.ReadModToggleStateFromGame(ctx, ini)
+			read, linked, err := o.shell.deps.Tools.ReadModTogglesInSession(ctx, session, ini)
 			if err != nil {
 				failed = err
 				continue
@@ -133,7 +134,7 @@ func (o *GameOverlay) readToggleValues() {
 				values[ini] = read
 			}
 		}
-		fairy.Go(func() {
+		o.post(func() {
 			if seq != g.readSeq {
 				return
 			}
@@ -150,9 +151,9 @@ func (o *GameOverlay) loadTogglePresets(modPath string) {
 	g := &o.toggles
 	g.presetsSeq++
 	seq := g.presetsSeq
-	o.shell.background(func(ctx context.Context) {
+	o.background(func(ctx context.Context) {
 		list, err := o.shell.deps.Mod.GetTogglePresets(ctx, modPath)
-		fairy.Go(func() {
+		o.post(func() {
 			if seq != g.presetsSeq {
 				return
 			}
@@ -184,49 +185,124 @@ func (o *GameOverlay) setToggle(tg overlayToggle, value string) {
 	}
 	g.busy[tg.id()] = true
 	state := map[string]any{tg.name: value}
-	o.shell.background(func(ctx context.Context) {
-		result, err := o.shell.deps.Tools.ApplyModelViewerToggleStateToGame(ctx, tg.ini, state, false)
-		fairy.Go(func() {
-			delete(g.busy, tg.id())
-			if err == nil && len(result.Applied) > 0 {
-				if o.liveOverrides[tg.ini] == nil {
-					o.liveOverrides[tg.ini] = map[string]any{}
-				}
-				o.liveOverrides[tg.ini][tg.name] = value
-				return
+	session, detail := o.link.Session, o.mods.detail
+	writeOverlayToggles(o, func(ctx context.Context) (togglepersist.GameApplyResult, error) {
+		return o.shell.deps.Tools.ApplyModTogglesInSession(ctx, session, tg.ini, state)
+	}, func(result togglepersist.GameApplyResult, err error) {
+		if err == nil && len(result.Applied) > 0 {
+			if o.liveOverrides[tg.ini] == nil {
+				o.liveOverrides[tg.ini] = map[string]struct{}{}
 			}
-			if current := g.values[tg.ini]; current != nil {
-				if had {
-					current[strings.ToLower(tg.name)] = previous
-				} else {
-					delete(current, strings.ToLower(tg.name))
-				}
+			o.liveOverrides[tg.ini][strings.ToLower(tg.name)] = struct{}{}
+		}
+		if o.mods.detail != detail {
+			return
+		}
+		delete(g.busy, tg.id())
+		if err == nil && len(result.Applied) > 0 {
+			return
+		}
+		if current := g.values[tg.ini]; current != nil {
+			if had {
+				current[strings.ToLower(tg.name)] = previous
+			} else {
+				delete(current, strings.ToLower(tg.name))
 			}
-			if err != nil {
-				o.report(err, "set-toggle", map[string]any{"iniPath": tg.ini, "variable": tg.name})
-				o.toasts.Show(kit.ToastError, T("gameOverlay.toggles.applyFailed"), "")
-				return
-			}
-			o.toasts.Show(kit.ToastWarning, T("gameOverlay.toggles.notLoaded"), "")
+		}
+		if err != nil {
+			o.report(err, "set-toggle", map[string]any{"iniPath": tg.ini, "variable": tg.name})
+			o.toasts.Show(kit.ToastError, T("gameOverlay.toggles.applyFailed"), "")
+			return
+		}
+		o.toasts.Show(kit.ToastWarning, T("gameOverlay.toggles.notLoaded"), "")
+	})
+}
+
+func writeOverlayToggles[T any](o *GameOverlay, write func(context.Context) (T, error), complete func(T, error)) {
+	o.toggleWrites++
+	o.workers.Go(func() {
+		var result T
+		ctx := o.ctx
+		err := ctx.Err()
+		if err == nil && o.shell.deps.Ready != nil {
+			err = o.shell.deps.Ready(ctx)
+		}
+		if err == nil {
+			result, err = write(ctx)
+		}
+		o.post(func() {
+			complete(result, err)
+			o.toggleWriteFinished()
 		})
 	})
 }
 
-// restoreLiveOverrides sets the variables changed this session again after the reload sent from the overlay
-// returned them to their INI values.
-func (o *GameOverlay) restoreLiveOverrides() {
-	// The inner maps are copied too: setToggle writes them on the UI thread while this restore reads them.
-	overrides := make(map[string]map[string]any, len(o.liveOverrides))
-	for ini, state := range o.liveOverrides {
-		overrides[ini] = maps.Clone(state)
+func (o *GameOverlay) toggleWriteFinished() {
+	o.toggleWrites--
+	if o.toggleWrites == 0 && !o.panel {
+		o.opts.RequestReload()
 	}
-	o.shell.background(func(ctx context.Context) {
-		for ini, state := range overrides {
-			if _, err := o.shell.deps.Tools.ApplyModelViewerToggleStateToGame(ctx, ini, state, false); err != nil {
-				o.report(err, "restore-toggles", map[string]any{"iniPath": ini})
+}
+
+type OverlayToggleSnapshot map[string]map[string]float32
+
+// ReloadSnapshot captures a reader for the variables changed through the overlay, or returns nil
+// until pending toggle writes have settled.
+func (o *GameOverlay) ReloadSnapshot() func(context.Context) OverlayToggleSnapshot {
+	if o.toggleWrites != 0 {
+		return nil
+	}
+	session := o.link.Session
+	tracked := make(map[string][]string, len(o.liveOverrides))
+	for ini, names := range o.liveOverrides {
+		for name := range names {
+			tracked[ini] = append(tracked[ini], name)
+		}
+	}
+	return func(ctx context.Context) OverlayToggleSnapshot {
+		snapshot := make(OverlayToggleSnapshot)
+		for ini, names := range tracked {
+			if ctx.Err() != nil {
+				break
+			}
+			values, linked, err := o.shell.deps.Tools.ReadModTogglesInSession(ctx, session, ini)
+			if err != nil {
+				o.post(func() { o.report(err, "snapshot-toggles", map[string]any{"iniPath": ini}) })
+				continue
+			}
+			if !linked {
+				o.post(func() { delete(o.liveOverrides, ini) })
+				continue
+			}
+			for _, name := range names {
+				if value, ok := values[name]; ok {
+					if snapshot[ini] == nil {
+						snapshot[ini] = map[string]float32{}
+					}
+					snapshot[ini][name] = value
+				}
 			}
 		}
-		fairy.Go(o.readToggleValues)
+		return snapshot
+	}
+}
+
+func (o *GameOverlay) restoreLiveOverrides(overrides OverlayToggleSnapshot) {
+	session := o.link.Session
+	o.background(func(ctx context.Context) {
+		for ini, values := range overrides {
+			state := make(map[string]any, len(values))
+			for name, value := range values {
+				state[name] = value
+			}
+			result, err := o.shell.deps.Tools.ApplyModTogglesInSession(ctx, session, ini, state)
+			if err != nil {
+				o.post(func() { o.report(err, "restore-toggles", map[string]any{"iniPath": ini}) })
+			} else if result.Games == 0 {
+				o.post(func() { delete(o.liveOverrides, ini) })
+			}
+		}
+		o.post(o.readToggleValues)
 	})
 }
 
@@ -236,20 +312,20 @@ func (o *GameOverlay) applyTogglePreset(info mod.ModInfo, preset mod.TogglePrese
 		return
 	}
 	g.presetBusy = preset.ID
-	o.shell.background(func(ctx context.Context) {
-		result, err := o.shell.deps.Mod.ApplyTogglePreset(ctx, info.Path, preset.ID)
-		fairy.Go(func() {
-			g.presetBusy = ""
-			if err != nil {
-				showTogglePresetError(&o.toasts, err)
-				return
-			}
-			showToggleApplyResult(&o.toasts, result)
-			if len(result.Written) > 0 && len(result.Applied) == 0 {
-				o.reloadPending = true
-			}
-			o.readToggleValues()
-		})
+	session := o.link.Session
+	writeOverlayToggles(o, func(ctx context.Context) (togglepersist.StateApplyResult, error) {
+		return o.shell.deps.Mod.ApplyTogglePresetInSession(ctx, info.Path, preset.ID, session)
+	}, func(result togglepersist.StateApplyResult, err error) {
+		g.presetBusy = ""
+		if err != nil {
+			showTogglePresetError(&o.toasts, err)
+			return
+		}
+		showToggleApplyResult(&o.toasts, result)
+		if len(result.Written) > 0 && len(result.Applied) == 0 {
+			o.modsNeedReload()
+		}
+		o.readToggleValues()
 	})
 }
 

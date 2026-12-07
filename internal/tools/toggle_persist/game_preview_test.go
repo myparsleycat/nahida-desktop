@@ -189,6 +189,12 @@ type gamePreviewRestoreLink struct {
 	canceled  chan struct{}
 }
 
+func (f *gamePreviewRestoreLink) RequestSession(
+	ctx context.Context, id gamelink.SessionID, msg gamelink.Message,
+) (gamelink.Message, error) {
+	return f.Request(ctx, id.PID, msg)
+}
+
 func (f *gamePreviewRestoreLink) Request(
 	ctx context.Context,
 	pid uint32,

@@ -4266,7 +4266,6 @@
       "presets": "プリセット"
     },
     "game": {
-      "waiting": "ゲームウィンドウを待機中",
       "unregistered": "このゲームは登録されていません",
       "unregisteredDescription": "Nahida Desktopでこのゲームを追加してください。",
       "openApp": "Nahida Desktopを開く"
@@ -4285,6 +4284,7 @@
       "empty": "Modフォルダーがありません"
     },
     "mods": {
+      "readFailed": "Modを読み込めませんでした",
       "search": "Modを検索",
       "empty": "このフォルダーにModはありません",
       "noMatch": "一致するModはありません",
@@ -4304,6 +4304,7 @@
       "readFailed": "トグル値の読み込みに失敗しました"
     },
     "presets": {
+      "readFailed": "プリセットを読み込めませんでした",
       "empty": "プリセットはありません",
       "legacy": "旧形式"
     },

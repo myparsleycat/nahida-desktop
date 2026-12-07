@@ -4266,7 +4266,6 @@
       "presets": "프리셋"
     },
     "game": {
-      "waiting": "게임 창 대기 중",
       "unregistered": "등록되지 않은 게임입니다",
       "unregisteredDescription": "Nahida Desktop에서 이 게임을 추가하세요.",
       "openApp": "Nahida Desktop 열기"
@@ -4285,6 +4284,7 @@
       "empty": "모드 폴더가 없습니다"
     },
     "mods": {
+      "readFailed": "모드를 불러오지 못했습니다",
       "search": "모드 검색",
       "empty": "이 폴더에 모드가 없습니다",
       "noMatch": "일치하는 모드가 없습니다",
@@ -4304,6 +4304,7 @@
       "readFailed": "토글 값을 불러오는 데 실패했습니다"
     },
     "presets": {
+      "readFailed": "프리셋을 불러오지 못했습니다",
       "empty": "프리셋이 없습니다",
       "legacy": "이전 형식"
     },

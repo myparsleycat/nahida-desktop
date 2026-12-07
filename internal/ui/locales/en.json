@@ -4277,7 +4277,6 @@
       "presets": "Presets"
     },
     "game": {
-      "waiting": "Waiting for the game window",
       "unregistered": "This game is not registered",
       "unregisteredDescription": "Add this game in Nahida Desktop.",
       "openApp": "Open Nahida Desktop"
@@ -4296,6 +4295,7 @@
       "empty": "No mod folders"
     },
     "mods": {
+      "readFailed": "Failed to load mods",
       "search": "Search mods",
       "empty": "No mods in this folder",
       "noMatch": "No matching mods",
@@ -4315,6 +4315,7 @@
       "readFailed": "Failed to read toggle values"
     },
     "presets": {
+      "readFailed": "Failed to load presets",
       "empty": "No presets",
       "legacy": "Legacy format"
     },

@@ -60,8 +60,7 @@ type overlayMods struct {
 	listingSeq  int
 	search      string
 	// detail is the mod whose toggles show, by modIdentity; empty for the list.
-	detail         string
-	refreshPending bool
+	detail string
 
 	filterKey overlayFilterKey
 	filtered  []mod.ModInfo
@@ -83,19 +82,17 @@ func modIdentity(path string) string {
 // loadCharacters reads the game's top folders and, with listing, the mods of the selected one. Sub folders are
 // read again as their rows show, since their counts may have changed too.
 func (o *GameOverlay) loadCharacters(listing bool) {
-	if o.game == nil {
+	if !o.panel || o.game == nil {
 		return
 	}
 	m := &o.mods
 	m.seq++
 	seq, game, first, classify := m.seq, o.game.ID, !m.loaded, !m.classificationsRead
-	o.shell.backgroundRead(func(ctx context.Context) {
+	o.backgroundRead(func(ctx context.Context) {
 		var persistent []string
+		var expansionErr error
 		if first {
-			var err error
-			if persistent, err = o.shell.deps.Mod.GetExpandedGroups(ctx); err != nil {
-				o.report(err, "read-expanded-groups", nil)
-			}
+			persistent, expansionErr = o.shell.deps.Mod.GetExpandedGroups(ctx)
 		}
 		groups, err := o.shell.deps.Mod.GetCharacters(ctx, game, nil)
 		var classifications []mod.Classification
@@ -103,9 +100,12 @@ func (o *GameOverlay) loadCharacters(listing bool) {
 		if classify {
 			classifications, classErr = o.shell.deps.Mod.GetClassifications(ctx, game)
 		}
-		fairy.Go(func() {
+		o.post(func() {
 			if seq != m.seq {
 				return
+			}
+			if expansionErr != nil {
+				o.report(expansionErr, "read-expanded-groups", nil)
 			}
 			switch {
 			case classErr != nil:
@@ -115,7 +115,7 @@ func (o *GameOverlay) loadCharacters(listing bool) {
 			}
 			if err != nil {
 				o.report(err, "read-characters", nil)
-				o.toasts.Show(kit.ToastError, err.Error(), "")
+				o.toasts.Show(kit.ToastError, T("gameOverlay.mods.readFailed"), "")
 				return
 			}
 			m.characters, m.loaded = groups, true
@@ -128,7 +128,7 @@ func (o *GameOverlay) loadCharacters(listing bool) {
 			if first {
 				o.useExpansion(persistent)
 			}
-			if group := o.pickCharacter(); group != m.group {
+			if group := o.pickCharacter(); (group != "" || m.group != "") && !platform.SamePathFold(group, m.group) {
 				m.group, m.listing, m.listingFull, m.detail = group, nil, false, ""
 				listing = true
 			}
@@ -240,7 +240,7 @@ func (o *GameOverlay) readSubGroups(path string, manual bool) {
 	}
 	m.loadingSub[key] = true
 	gen := o.gameSeq
-	o.shell.backgroundRead(func(ctx context.Context) {
+	o.backgroundRead(func(ctx context.Context) {
 		var groups []mod.FolderGroup
 		var err error
 		if manual {
@@ -248,7 +248,7 @@ func (o *GameOverlay) readSubGroups(path string, manual bool) {
 		} else {
 			groups, err = o.shell.deps.Mod.GetSubGroups(ctx, path, nil)
 		}
-		fairy.Go(func() {
+		o.post(func() {
 			if gen != o.gameSeq {
 				return
 			}
@@ -319,17 +319,17 @@ func (o *GameOverlay) selectCharacter(path string) {
 func (o *GameOverlay) loadListing() {
 	m := &o.mods
 	path := m.group
+	m.listingSeq++
 	if path == "" {
 		return
 	}
-	m.listingSeq++
 	seq := m.listingSeq
 	quick := m.listing == nil
-	o.shell.background(func(ctx context.Context) {
+	o.background(func(ctx context.Context) {
 		if quick {
 			group, err := o.shell.deps.Mod.GetModsLight(ctx, path)
 			if err == nil {
-				fairy.Go(func() {
+				o.post(func() {
 					if seq == m.listingSeq && m.listing == nil {
 						m.listing = &group
 					}
@@ -337,13 +337,13 @@ func (o *GameOverlay) loadListing() {
 			}
 		}
 		group, err := o.shell.deps.Mod.GetMods(ctx, path)
-		fairy.Go(func() {
+		o.post(func() {
 			if seq != m.listingSeq {
 				return
 			}
 			if err != nil {
 				o.report(err, "read-mods", map[string]any{"groupPath": path})
-				o.toasts.Show(kit.ToastError, err.Error(), "")
+				o.toasts.Show(kit.ToastError, T("gameOverlay.mods.readFailed"), "")
 				return
 			}
 			o.applyListing(path, group)
@@ -519,41 +519,55 @@ func imagePreview(path *string) *string {
 // with a missing dependency asks first.
 func (o *GameOverlay) toggleMod(info mod.ModInfo, exclusive bool) {
 	m := &o.mods
-	groupPath := m.group
-	enable := func() { o.runToggle(info, groupPath, exclusive) }
-	if info.IsEnabled {
-		enable()
-		return
+	groupPath, panelSeq, listingSeq := m.group, o.panelSeq, m.listingSeq
+	identity := modIdentity(info.Path)
+	current := func() bool {
+		return o.panel && o.panelSeq == panelSeq && m.listingSeq == listingSeq &&
+			platform.SamePathFold(groupPath, m.group)
 	}
 	check := func(scanned mod.ModInfo) {
+		enable := func() {
+			if current() {
+				o.runToggle(scanned, groupPath, exclusive)
+			}
+		}
+		if scanned.IsEnabled {
+			return
+		}
 		if missing := missingDependencies(scanned); len(missing) > 0 {
-			o.confirms.push(missingDependenciesConfirmation(scanned.Name, missing, enable))
+			o.confirms.enqueue(missingDependenciesConfirmation(scanned.Name, missing, enable))
 			return
 		}
 		enable()
 	}
+	if info.IsEnabled {
+		o.runToggle(info, groupPath, exclusive)
+		return
+	}
 	if m.listingFull {
-		if scanned, ok := o.findMod(modIdentity(info.Path)); ok {
-			info = scanned
+		if scanned, ok := o.findMod(identity); ok {
+			check(scanned)
 		}
-		check(info)
 		return
 	}
 
-	// The quick listing carries no dependencies, so an enable waits for the full scan.
-	o.shell.background(func(ctx context.Context) {
+	o.background(func(ctx context.Context) {
 		group, err := o.shell.deps.Mod.GetMods(ctx, groupPath)
-		fairy.Go(func() {
+		o.post(func() {
+			if !current() {
+				return
+			}
 			if err != nil {
 				o.report(err, "read-mods", map[string]any{"groupPath": groupPath})
-				o.toasts.Show(kit.ToastError, err.Error(), "")
+				o.toasts.Show(kit.ToastError, T("gameOverlay.mods.readFailed"), "")
 				return
 			}
 			o.applyListing(groupPath, group)
-			if scanned, ok := o.findMod(modIdentity(info.Path)); ok {
-				info = scanned
+			if index := slices.IndexFunc(group.Mods, func(info mod.ModInfo) bool {
+				return modIdentity(info.Path) == identity
+			}); index >= 0 {
+				check(group.Mods[index])
 			}
-			check(info)
 		})
 	})
 }
@@ -573,16 +587,23 @@ func (o *GameOverlay) runToggle(info mod.ModInfo, groupPath string, exclusive bo
 	if exclusive {
 		m.exclusive[groupPath] = true
 	}
-	o.shell.background(func(ctx context.Context) {
-		var err error
-		if exclusive {
-			_, err = o.shell.deps.Mod.ExclusiveToggle(ctx, info.Path)
-		} else {
-			_, err = o.shell.deps.Mod.Toggle(ctx, info.Path)
+	o.workers.Go(func() {
+		ctx := o.ctx
+		err := ctx.Err()
+		if err == nil && o.shell.deps.Ready != nil {
+			err = o.shell.deps.Ready(ctx)
+		}
+		if err == nil {
+			if exclusive {
+				_, err = o.shell.deps.Mod.ExclusiveToggle(ctx, info.Path)
+			} else {
+				_, err = o.shell.deps.Mod.Toggle(ctx, info.Path)
+			}
 		}
 		var group mod.FolderGroup
+		var readErr error
 		if err == nil {
-			group, err = o.shell.deps.Mod.GetMods(ctx, groupPath)
+			group, readErr = o.shell.deps.Mod.GetMods(ctx, groupPath)
 		}
 		fairy.Go(func() {
 			delete(m.toggling, info.Path)
@@ -590,6 +611,9 @@ func (o *GameOverlay) runToggle(info mod.ModInfo, groupPath string, exclusive bo
 				delete(m.exclusive, groupPath)
 			}
 			o.shell.scheduleModRefresh(false)
+			if o.ctx.Err() != nil {
+				return
+			}
 			if err != nil {
 				if !expectedFolderError(err) {
 					o.report(err, "toggle-mod", map[string]any{"modPath": info.Path, "exclusive": exclusive})
@@ -597,8 +621,12 @@ func (o *GameOverlay) runToggle(info mod.ModInfo, groupPath string, exclusive bo
 				showFolderError(&o.toasts, err, "page.mod.hooks.use-mod-mutations.toggle-mutation.")
 				return
 			}
-			o.reloadPending = true
-			o.applyListing(groupPath, group)
+			o.modsNeedReload()
+			if readErr != nil {
+				o.report(readErr, "read-mods", map[string]any{"groupPath": groupPath})
+			} else {
+				o.applyListing(groupPath, group)
+			}
 			o.loadCharacters(false)
 		})
 	})

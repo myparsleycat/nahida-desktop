@@ -3,6 +3,7 @@ package ui
 import (
 	"context"
 	"errors"
+	"sync"
 	"time"
 
 	"github.com/myparsleycat/fairy"
@@ -39,16 +40,26 @@ type GameOverlayOptions struct {
 	// ClosePanel asks the window owner to close the panel, which also gives the keyboard back to the game.
 	ClosePanel func()
 	// OpenApp shows the main window.
-	OpenApp func()
+	OpenApp       func()
+	RequestFrame  func()
+	RequestReload func()
 }
 
 // GameOverlay is the view drawn inside a running game. The HUD leaves input to the game; the panel opens with the
 // overlay shortcut and receives the game's input while open. Its state belongs to the UI thread.
 type GameOverlay struct {
-	shell *Shell
-	opts  GameOverlayOptions
-	win   *fairy.Window
-	panel bool
+	shell        *Shell
+	opts         GameOverlayOptions
+	win          *fairy.Window
+	ctx          context.Context
+	cancel       context.CancelFunc
+	workers      sync.WaitGroup
+	panel        bool
+	panelSeq     uint64
+	searchTimer  *time.Timer
+	refreshTimer *time.Timer
+	reloadTimer  *time.Timer
+	reloadExpiry *time.Timer
 
 	toasts   kit.Toaster
 	confirms confirmQueue
@@ -75,9 +86,10 @@ type GameOverlay struct {
 	// gameOverlayReloadOwnWindow passes; 0 when none.
 	awaitingReload uint64
 	reloadSeq      uint64
-	// liveOverrides are the variables set in the game this session, by INI path and declared name. A reload
-	// returns variables that are not persist to their INI values, so they are set again after an F10 sent here.
-	liveOverrides map[string]map[string]any
+	// A reload resets non-persist variables to their INI values.
+	liveOverrides    map[string]map[string]struct{}
+	pendingOverrides OverlayToggleSnapshot
+	toggleWrites     int
 
 	notices bool
 	hud     hudNotices
@@ -88,10 +100,58 @@ type GameOverlay struct {
 }
 
 func (s *Shell) NewGameOverlay(opts GameOverlayOptions) *GameOverlay {
+	ctx, cancel := context.WithCancel(context.Background())
 	return &GameOverlay{
+		ctx: ctx, cancel: cancel,
 		shell: s, opts: opts, tab: gameOverlayTabMods, prefs: s.newOverlayPrefs(), reloadOnClose: true, notices: true,
-		liveOverrides: map[string]map[string]any{},
+		liveOverrides: map[string]map[string]struct{}{},
 	}
+}
+
+func (o *GameOverlay) SetWindow(window *fairy.Window) {
+	o.win = window
+}
+
+func (o *GameOverlay) Close() {
+	o.SetPanel(false)
+	o.cancel()
+	o.stopReloadTimers()
+}
+
+func (o *GameOverlay) Wait() { o.workers.Wait() }
+
+func (o *GameOverlay) background(work func(context.Context)) {
+	o.runAfter(o.shell.deps.Ready, work)
+}
+
+func (o *GameOverlay) backgroundRead(work func(context.Context)) {
+	ready := o.shell.deps.LibraryReady
+	if ready == nil {
+		ready = o.shell.deps.Ready
+	}
+	o.runAfter(ready, work)
+}
+
+func (o *GameOverlay) runAfter(ready func(context.Context) error, work func(context.Context)) {
+	if o.ctx.Err() != nil {
+		return
+	}
+	o.workers.Go(func() {
+		if ready != nil && ready(o.ctx) != nil {
+			return
+		}
+		if o.ctx.Err() == nil {
+			work(o.ctx)
+		}
+	})
+}
+
+func (o *GameOverlay) post(fn func()) {
+	o.win.Post(func() {
+		if o.ctx.Err() == nil {
+			fn()
+		}
+	})
 }
 
 // UseGameOverlayShortcut sets how a shortcut recorded in the settings is checked: change registers it while a
@@ -126,9 +186,9 @@ func (o *GameOverlay) SetGame(target GameOverlayTarget) {
 		o.gameKnown = true
 		return
 	}
-	o.shell.backgroundRead(func(ctx context.Context) {
+	o.backgroundRead(func(ctx context.Context) {
 		game, err := o.shell.deps.Mod.GameForImporter(ctx, target.Importer)
-		fairy.Go(func() {
+		o.post(func() {
 			if seq != o.gameSeq {
 				return
 			}
@@ -144,12 +204,14 @@ func (o *GameOverlay) SetGame(target GameOverlayTarget) {
 }
 
 // SetLink sets the desktop channel state of the covered game; found is false when the game has no link.
-func (o *GameOverlay) SetLink(state gamelink.State, found bool) {
+func (o *GameOverlay) SetLink(state gamelink.State, found bool) bool {
 	before := o.linkStatus()
 	o.link, o.linkFound = state, found
-	if o.linkStatus() != before {
+	changed := o.linkStatus() != before
+	if changed {
 		o.readToggleValues()
 	}
+	return changed
 }
 
 func (o *GameOverlay) SetSettings(reloadOnClose, notices bool) {
@@ -166,16 +228,30 @@ func (o *GameOverlay) SetPanel(open bool) {
 		return
 	}
 	o.panel = open
+	o.panelSeq++
 	if open {
 		o.shell.settingsLoaded(gameOverlayPreloadKeys...)
 		o.hud = hudNotices{}
 		o.refresh()
+		return
+	}
+	o.confirms.items = nil
+	if o.searchTimer != nil {
+		o.searchTimer.Stop()
+		o.searchTimer = nil
+	}
+	if o.refreshTimer != nil {
+		o.refreshTimer.Stop()
+		o.refreshTimer = nil
 	}
 }
 
 // Notify tells the user about something that happened in the game: in the panel while it is open, and over the
 // game otherwise.
 func (o *GameOverlay) Notify(kind kit.ToastKind, title string) {
+	if o.opts.RequestFrame != nil {
+		defer o.opts.RequestFrame()
+	}
 	if o.panel {
 		o.toasts.Show(kind, title, "")
 		return
@@ -192,8 +268,27 @@ func (o *GameOverlay) HasHUD() bool {
 	return o.hud.visible()
 }
 
-// Presented tells the view that the HUD is on screen, which starts the time of its notices.
-func (o *GameOverlay) Presented(now time.Time) { o.hud.presented(now) }
+// Presented starts the HUD notices and returns the delay before their next visible change.
+func (o *GameOverlay) Presented(now time.Time) time.Duration {
+	o.hud.presented(now)
+	delay := hudNoticeDuration
+	for _, notice := range o.hud.items {
+		left := notice.until.Sub(now)
+		if left > hudNoticeFade {
+			delay = min(delay, left-hudNoticeFade)
+		} else {
+			delay = min(delay, left, time.Second/60)
+		}
+	}
+	return delay
+}
+
+func (o *GameOverlay) modsNeedReload() {
+	o.reloadPending = true
+	if !o.panel {
+		o.opts.RequestReload()
+	}
+}
 
 // CloseReload reports whether the owner should send F10 to the game as the user closes the panel, after the mod
 // folders changed. With the reload setting off it reminds the user to press F10 instead.
@@ -209,58 +304,90 @@ func (o *GameOverlay) CloseReload() bool {
 	return true
 }
 
+func (o *GameOverlay) PrepareReload(snapshot OverlayToggleSnapshot) {
+	o.stopReloadTimers()
+	o.reloadSeq++
+	o.awaitingReload = o.reloadSeq
+	o.pendingOverrides = snapshot
+}
+
+func (o *GameOverlay) CancelReload() {
+	o.awaitingReload = 0
+	o.pendingOverrides = nil
+	o.stopReloadTimers()
+}
+
 // ReloadSent reports the F10 the owner sent to the game with the error SendKeys returned.
 func (o *GameOverlay) ReloadSent(err error) {
 	switch {
 	case errors.Is(err, platform.ErrElevatedHelperRequired):
+		o.CancelReload()
 		o.Notify(kit.ToastWarning, T("gameOverlay.notice.reloadElevated"))
 	case err != nil:
+		o.CancelReload()
 		o.Notify(kit.ToastWarning, T("gameOverlay.notice.reloadManual"))
 	case o.linkStatus() == overlayLinked:
-		o.reloadSeq++
-		seq := o.reloadSeq
-		o.awaitingReload = seq
-		time.AfterFunc(gameOverlayReloadTimeout, func() {
-			fairy.Go(func() {
+		seq := o.awaitingReload
+		if seq == 0 {
+			return
+		}
+		o.reloadTimer = time.AfterFunc(gameOverlayReloadTimeout, func() {
+			o.post(func() {
 				if o.awaitingReload == seq {
 					o.Notify(kit.ToastWarning, T("gameOverlay.notice.reloadUnconfirmed"))
 				}
 			})
 		})
-		time.AfterFunc(gameOverlayReloadOwnWindow, func() {
-			fairy.Go(func() {
+		o.reloadExpiry = time.AfterFunc(gameOverlayReloadOwnWindow, func() {
+			o.post(func() {
 				if o.awaitingReload == seq {
-					o.awaitingReload = 0
+					o.CancelReload()
 				}
 			})
 		})
 	default:
+		o.CancelReload()
 		o.Notify(kit.ToastSuccess, T("gameOverlay.notice.reloadSent"))
 	}
 }
 
-// GameReloaded handles the reload the covered game reported through the desktop channel.
-func (o *GameOverlay) GameReloaded() {
-	own := o.awaitingReload != 0
-	o.awaitingReload = 0
-	o.Notify(kit.ToastSuccess, T("gameOverlay.notice.reloaded"))
-	if own && len(o.liveOverrides) > 0 {
-		o.restoreLiveOverrides()
-		return
+func (o *GameOverlay) stopReloadTimers() {
+	if o.reloadTimer != nil {
+		o.reloadTimer.Stop()
+		o.reloadTimer = nil
 	}
-	o.readToggleValues()
+	if o.reloadExpiry != nil {
+		o.reloadExpiry.Stop()
+		o.reloadExpiry = nil
+	}
+}
+
+// GameReloaded handles the reload the covered game reported through the desktop channel.
+func (o *GameOverlay) GameReloaded() bool {
+	own, overrides := o.awaitingReload != 0, o.pendingOverrides
+	o.CancelReload()
+	o.Notify(kit.ToastSuccess, T("gameOverlay.notice.reloaded"))
+	if !own {
+		clear(o.liveOverrides)
+	}
+	if len(overrides) > 0 {
+		o.restoreLiveOverrides(overrides)
+	} else {
+		o.readToggleValues()
+	}
+	return own
 }
 
 // ModsChanged reads the mods again shortly after their folders changed, while the panel is open.
 func (o *GameOverlay) ModsChanged() {
-	if !o.panel || o.mods.refreshPending {
+	if !o.panel || o.refreshTimer != nil {
 		return
 	}
-	o.mods.refreshPending = true
-	time.AfterFunc(gameOverlayRefreshDelay, func() {
-		fairy.Go(func() {
-			o.mods.refreshPending = false
-			if o.panel {
+	panelSeq := o.panelSeq
+	o.refreshTimer = time.AfterFunc(gameOverlayRefreshDelay, func() {
+		o.post(func() {
+			if o.panelSeq == panelSeq {
+				o.refreshTimer = nil
 				o.loadCharacters(true)
 			}
 		})
@@ -332,7 +459,6 @@ func (o *GameOverlay) View(cx *fairy.Cx) *fairy.El {
 	// The overlay has no title bar, so dialogs centre on the whole game window.
 	t.DialogTopInset = 0
 	kit.Use(t)
-	o.win = cx.Window()
 
 	root := fairy.Box().Key("game-overlay.hud").WFull().HFull().PassThrough()
 	if !o.panel {
