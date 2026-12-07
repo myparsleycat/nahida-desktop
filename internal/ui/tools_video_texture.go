@@ -144,6 +144,9 @@ func (vt *videoTextureTool) enableSource() {
 	s := vt.shell
 	s.background(func(ctx context.Context) {
 		enabled, err := s.deps.Mod.Toggle(ctx, path)
+		if err != nil {
+			s.modError(err, "enable-video-texture-source", map[string]any{"modPath": path})
+		}
 		fairy.Go(func() {
 			vt.busy = ""
 			if err != nil {

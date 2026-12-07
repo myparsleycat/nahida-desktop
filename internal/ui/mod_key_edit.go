@@ -132,8 +132,7 @@ func (s *Shell) saveNteKey(d modKeyEdit) {
 	newKey, _ := mod.NteKeyFromBinding(d.recording.value)
 	s.background(func(ctx context.Context) {
 		err := s.deps.Mod.UpdateNteKey(ctx, d.modPath, key.Container, key.Chunk, key.Key, newKey)
-		locked := errors.Is(err, mod.ErrModFolderLocked)
-		if err != nil && !locked {
+		if err != nil {
 			s.modError(err, "update-nte-key", map[string]any{
 				"modPath": d.modPath, "container": key.Container, "package": key.Package, "oldKey": key.Key,
 				"newKey": newKey,
@@ -141,7 +140,7 @@ func (s *Shell) saveNteKey(d modKeyEdit) {
 		}
 		fairy.Go(func() {
 			switch {
-			case locked:
+			case errors.Is(err, mod.ErrModFolderLocked):
 				s.showFolderError(err, "page.mod.hooks.use-mod-mutations.toggle-mutation.")
 			case err != nil:
 				s.toasts.Show(kit.ToastError, T("page.mod.ini.nte_key_save_failed"), "")

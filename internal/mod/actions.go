@@ -277,11 +277,7 @@ func (m *Mod) Rename(ctx context.Context, modPath, newName string) (string, erro
 	if err := os.Rename(modPath, next); err != nil {
 		return "", m.lockedFolderError(err, modPath)
 	}
-	renamed, err := finishFolderRename(modPath, next, boundary, m.reportMetadataCleanup)
-	if err != nil {
-		m.logActionError(err, "Mod:rename:preview")
-	}
-	return renamed, err
+	return m.finishFolderRename(modPath, next, boundary)
 }
 
 func (m *Mod) EnableAll(ctx context.Context, groupPath string) error {
@@ -491,19 +487,20 @@ func (m *Mod) enable(ctx context.Context, path string) (string, error) {
 	if err != nil {
 		return "", m.lockedFolderError(err, path)
 	}
-	renamed, err := finishFolderRename(path, result, boundary, m.reportMetadataCleanup)
-	if err != nil {
-		m.logActionError(err, "Mod:enable:preview")
-	}
-	return renamed, err
+	return m.finishFolderRename(path, result, boundary)
 }
 
-func finishFolderRename(oldPath, newPath, boundary string, reports ...func(error)) (string, error) {
-	if err := relocateSelectedPreviews(oldPath, newPath, boundary, reports...); err != nil {
+func (m *Mod) finishFolderRename(oldPath, newPath, boundary string) (string, error) {
+	if err := relocateSelectedPreviews(oldPath, newPath, boundary, m.reportMetadataCleanup); err != nil {
+		rollback := "restored"
 		if undoErr := os.Rename(newPath, oldPath); undoErr != nil {
-			return "", errors.Join(err, fmt.Errorf("restore renamed folder: %w", undoErr))
+			rollback = "failed"
+			err = errors.Join(err, fmt.Errorf("restore renamed folder: %w", undoErr))
 		}
-		return "", err
+		return "", infra.ReportError(m.log, err, "Mod", infra.Diagnostic{
+			Operation: "rename-mod-folder", Stage: "relocate-previews",
+			Fields: map[string]any{"oldPath": oldPath, "newPath": newPath, "rollback": rollback},
+		})
 	}
 	return newPath, nil
 }
@@ -529,11 +526,7 @@ func (m *Mod) disable(ctx context.Context, path string) (string, error) {
 	if err != nil {
 		return "", m.lockedFolderError(err, path)
 	}
-	renamed, err := finishFolderRename(path, result, boundary, m.reportMetadataCleanup)
-	if err != nil {
-		m.logActionError(err, "Mod:disable:preview")
-	}
-	return renamed, err
+	return m.finishFolderRename(path, result, boundary)
 }
 
 func (m *Mod) enableWithShaders(ctx context.Context, path string) (string, error) {
@@ -611,13 +604,9 @@ func (m *Mod) lockedFolderError(err error, modPath string) error {
 		return err
 	}
 	if len(lock.Processes) == 0 {
-		return ErrModFolderLocked
+		return infra.WithCause(ErrModFolderLocked, err)
 	}
-	names := make([]string, len(lock.Processes))
-	for i, proc := range lock.Processes {
-		names[i] = proc.Name
-	}
-	return fmt.Errorf("%w|%s", ErrModFolderLocked, strings.Join(names, ", "))
+	return infra.WithCause(fmt.Errorf("%w|%s", ErrModFolderLocked, m.fs.FormatProcessList(lock.Processes)), err)
 }
 
 func renameUnique(source, desiredName string) (string, error) {

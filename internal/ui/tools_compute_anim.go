@@ -150,6 +150,9 @@ func (ft *computeAnimTool) enableSource() {
 	s := ft.shell
 	s.background(func(ctx context.Context) {
 		enabled, err := s.deps.Mod.Toggle(ctx, path)
+		if err != nil {
+			s.modError(err, "enable-compute-animation-source", map[string]any{"modPath": path})
+		}
 		fairy.Go(func() {
 			ft.busy = ""
 			if err != nil {

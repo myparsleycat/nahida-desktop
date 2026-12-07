@@ -302,6 +302,10 @@ func (f *FS) IsLockedPathError(err error, pathStr string) LockedPathError {
 func (f *FS) FormatProcessList(processes []ProcessInfo) string {
 	parts := make([]string, len(processes))
 	for i, proc := range processes {
+		if proc.Name == "" {
+			parts[i] = fmt.Sprintf("PID %d", proc.PID)
+			continue
+		}
 		parts[i] = fmt.Sprintf("%s (%d)", proc.Name, proc.PID)
 	}
 	return strings.Join(parts, ", ")

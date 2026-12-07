@@ -1038,19 +1038,22 @@
           },
           "toggle-mutation": {
             "0": "The {{name}} folder already exists",
-            "1": "{{processes}} is using the folder, so it cannot be modified",
-            "1-fallback": "The folder is locked and cannot be modified",
+            "1": "Cannot change the mod while its folder or a file is in use by {{processes}}",
+            "1-fallback": "Cannot change the mod because its folder is locked. The program using it could not be identified.",
             "2": "Failed to change mod status",
             "busy": "Another mod in this folder is still being toggled. Try again when it finishes."
           },
           "rename-mutation": {
             "0": "The {{name}} folder already exists",
-            "1": "The folder is in use by {{processes}} and cannot be renamed",
-            "1-fallback": "The folder is locked and cannot be renamed",
+            "1": "Cannot rename the mod folder while it or a file inside it is in use by {{processes}}",
+            "1-fallback": "Cannot rename the locked folder. The program using it could not be identified.",
             "2": "Enter a valid mod name",
             "3": "Failed to rename mod"
           },
           "locked-description": "Used by: {{processes}}",
+          "locked-retry": "Close the mod folder or files in File Explorer, your editor, or any other program, then try again.",
+          "access-denied": "Windows denied access to a file or folder",
+          "access-denied-detail": "Close any open mod folders or files and check the permissions for the affected path.",
           "create-preset-mutation": {
             "duplicate-name": "A preset with that name already exists",
             "conflict-resolve-failed": "Some duplicate mod folders could not be resolved automatically",

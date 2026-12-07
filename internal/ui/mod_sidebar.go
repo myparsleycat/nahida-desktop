@@ -822,6 +822,13 @@ func (s *Shell) toggleFolder(g mod.FolderGroup) {
 	m.busyPaths[g.Path] = true
 	s.background(func(ctx context.Context) {
 		newPath, err := s.deps.Mod.ToggleFolder(ctx, g.Path)
+		if err != nil {
+			s.modError(
+				err,
+				"toggle-folder",
+				map[string]any{"groupPath": g.Path, "groupName": g.Name, "enable": !g.IsEnabled},
+			)
+		}
 		fairy.Go(func() {
 			delete(m.busyPaths, g.Path)
 			if err != nil {

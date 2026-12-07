@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"image"
 	"image/png"
@@ -172,15 +173,30 @@ func (s *Shell) runToggle(info mod.ModInfo, groupPath string, exclusive bool) {
 		m.exclusive[groupPath] = true
 	}
 	s.background(func(ctx context.Context) {
+		stage := "change-state"
+		var newPath string
 		var err error
 		if exclusive {
-			_, err = s.deps.Mod.ExclusiveToggle(ctx, info.Path)
+			newPath, err = s.deps.Mod.ExclusiveToggle(ctx, info.Path)
 		} else {
-			_, err = s.deps.Mod.Toggle(ctx, info.Path)
+			newPath, err = s.deps.Mod.Toggle(ctx, info.Path)
 		}
 		var group mod.FolderGroup
 		if err == nil {
+			stage = "refresh-listing"
 			group, err = s.deps.Mod.GetMods(ctx, groupPath)
+		}
+		if err != nil {
+			fields := map[string]any{
+				"modName": info.Name, "modPath": info.Path, "groupPath": groupPath,
+				"enable": !info.IsEnabled, "exclusive": exclusive,
+			}
+			if newPath != "" {
+				fields["newPath"] = newPath
+			}
+			_ = infra.ReportError(s.deps.Log, err, "Mod", infra.Diagnostic{
+				Operation: "toggle-mod", Stage: stage, Fields: fields,
+			})
 		}
 		fairy.Go(func() {
 			delete(m.toggling, info.Path)
@@ -211,9 +227,13 @@ func (s *Shell) showFolderError(err error, prefix string) {
 		}
 		s.toasts.Show(kit.ToastError, T(prefix+"0", "name", name), "")
 	case strings.Contains(text, "MOD_FOLDER_LOCKED"):
-		s.toasts.Show(kit.ToastWarning, lockedFolderMessage(text, prefix), "")
+		s.toasts.Show(kit.ToastWarning, lockedFolderMessage(text, prefix),
+			T("page.mod.hooks.use-mod-mutations.locked-retry"))
 	case strings.Contains(text, "MOD_DOWNLOAD_IN_PROGRESS"):
 		s.toasts.Show(kit.ToastWarning, T("page.mod.download_action_blocked"), "")
+	case errors.Is(err, os.ErrPermission):
+		s.toasts.Show(kit.ToastError, T("page.mod.hooks.use-mod-mutations.access-denied"),
+			T("page.mod.hooks.use-mod-mutations.access-denied-detail"))
 	case prefix == "page.mod.hooks.use-mod-mutations.rename-mutation." &&
 		(strings.Contains(text, "INVALID_WINDOWS_FILENAME") || strings.Contains(text, "INVALID_MOD_NAME")):
 		s.toasts.Show(kit.ToastError, T(prefix+"2"), "")
@@ -590,10 +610,23 @@ func (s *Shell) renameDialog(cx *fairy.Cx) {
 		}
 		d.busy = true
 		s.background(func(ctx context.Context) {
-			_, err := s.deps.Mod.Rename(ctx, d.mod.Path, name)
+			stage := "rename-folder"
+			newPath, err := s.deps.Mod.Rename(ctx, d.mod.Path, name)
 			var group mod.FolderGroup
 			if err == nil {
+				stage = "refresh-listing"
 				group, err = s.deps.Mod.GetMods(ctx, d.groupPath)
+			}
+			if err != nil {
+				fields := map[string]any{
+					"modName": d.mod.Name, "modPath": d.mod.Path, "groupPath": d.groupPath, "newName": name,
+				}
+				if newPath != "" {
+					fields["newPath"] = newPath
+				}
+				_ = infra.ReportError(s.deps.Log, err, "Mod", infra.Diagnostic{
+					Operation: "rename-mod", Stage: stage, Fields: fields,
+				})
 			}
 			fairy.Go(func() {
 				d.busy = false

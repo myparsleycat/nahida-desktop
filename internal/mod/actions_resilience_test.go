@@ -13,6 +13,8 @@ import (
 
 	"fmt"
 
+	"golang.org/x/sys/windows"
+
 	"nahida.live/desktop/internal/infra"
 	"nahida.live/desktop/internal/transfer"
 )
@@ -76,6 +78,22 @@ func TestRetryExclusiveToggleOperationRetriesPermissionFailures(t *testing.T) {
 	}
 	if attempts != 3 {
 		t.Fatalf("attempts = %d, want 3", attempts)
+	}
+}
+
+func TestLockedFolderErrorPreservesRenameCauseInLog(t *testing.T) {
+	path := t.TempDir()
+	cause := &os.LinkError{Op: "rename", Old: path, New: path + " disabled", Err: windows.ERROR_SHARING_VIOLATION}
+	err := New().lockedFolderError(cause, path)
+	if !errors.Is(err, ErrModFolderLocked) || err.Error() != ErrModFolderLocked.Error() {
+		t.Fatalf("locked folder error = %v, want %v", err, ErrModFolderLocked)
+	}
+
+	var output bytes.Buffer
+	log := infra.NewLogWithOptions(infra.LogOptions{Writer: &output, DisableFile: true})
+	_ = infra.ReportError(log, err, "Mod", infra.Diagnostic{})
+	if !strings.Contains(output.String(), cause.Err.Error()) {
+		t.Fatalf("log lacks the rename failure cause:\n%s", output.String())
 	}
 }
 

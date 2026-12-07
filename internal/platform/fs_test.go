@@ -241,8 +241,8 @@ func TestFormatProcessList(t *testing.T) {
 	t.Parallel()
 
 	fs := NewFS()
-	got := fs.FormatProcessList([]ProcessInfo{{Name: "game.exe", PID: 12}, {Name: "other", PID: 3}})
-	if got != "game.exe (12), other (3)" {
+	got := fs.FormatProcessList([]ProcessInfo{{Name: "game.exe", PID: 12}, {PID: 3}})
+	if got != "game.exe (12), PID 3" {
 		t.Fatalf("FormatProcessList = %q", got)
 	}
 }

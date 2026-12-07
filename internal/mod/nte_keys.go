@@ -196,10 +196,7 @@ func (m *Mod) UpdateNteKey(ctx context.Context, modPath, container, chunk, oldKe
 	if err == nil {
 		return nil
 	}
-	if locked := m.lockedFolderError(err, modPath); errors.Is(locked, ErrModFolderLocked) {
-		return locked
-	}
-	return infra.AnnotateError(err, infra.Diagnostic{
+	return infra.AnnotateError(m.lockedFolderError(err, modPath), infra.Diagnostic{
 		Operation: "update-nte-key",
 		Stage:     stage,
 		Fields: map[string]any{

@@ -1035,19 +1035,22 @@
           },
           "toggle-mutation": {
             "0": "{{name}} 文件夹已存在",
-            "1": "{{processes}} 正在使用该文件夹，无法修改",
-            "1-fallback": "文件夹被锁定，无法修改",
+            "1": "{{processes}} 正在使用模组文件夹或其中的文件，无法更改模组状态",
+            "1-fallback": "模组文件夹已锁定，无法更改状态，且未能确定正在使用它的程序。",
             "2": "修改模组状态失败",
             "busy": "此文件夹中的另一个模组正在切换。请在完成后重试。"
           },
           "rename-mutation": {
             "0": "{{name}} 文件夹已存在",
-            "1": "{{processes}} 正在使用该文件夹，无法重命名",
-            "1-fallback": "文件夹被锁定，无法重命名",
+            "1": "{{processes}} 正在使用模组文件夹或其中的文件，无法重命名",
+            "1-fallback": "文件夹已锁定，无法重命名，且未能确定正在使用它的程序。",
             "2": "请输入有效的模组名称",
             "3": "重命名模组失败"
           },
           "locked-description": "正在被以下进程使用：{{processes}}",
+          "locked-retry": "请关闭在文件资源管理器、编辑器或其他程序中打开的模组文件夹或文件，然后重试。",
+          "access-denied": "Windows 拒绝访问文件或文件夹",
+          "access-denied-detail": "请关闭已打开的模组文件夹或文件，并检查相关路径的访问权限。",
           "create-preset-mutation": {
             "duplicate-name": "该预设名称已存在",
             "conflict-resolve-failed": "部分重复模组文件夹无法自动整理",
