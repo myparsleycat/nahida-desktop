@@ -185,6 +185,10 @@ func (rt *runtime) Close(watch *infra.StallWatch) error {
 	}
 
 	step("github-rate", rt.githubRate.Close)
+	// Stopping startup also cancels the GameLink manager.
+	previewCtx, cancelPreviews := context.WithTimeout(context.Background(), gamePreviewShutdownTimeout)
+	shutdown("game-previews", func() error { return rt.tools.CloseGamePreviews(previewCtx) })
+	cancelPreviews()
 	step("startup", rt.startup.stop)
 	if rt.imageCache != nil {
 		step("image-cache", rt.imageCache.Close)

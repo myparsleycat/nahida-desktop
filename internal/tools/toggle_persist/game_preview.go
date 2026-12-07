@@ -37,6 +37,8 @@ type GamePreviewINI struct {
 type GamePreview struct {
 	service      *Service
 	wake         chan struct{}
+	done         chan struct{}
+	cancel       context.CancelFunc
 	restoreDelay time.Duration
 	failures     infra.DiagnosticThrottle
 
@@ -59,12 +61,47 @@ type previewGame struct {
 
 // NewGamePreview starts the preview of one model viewer. Close it when the viewer closes.
 func (t *Service) NewGamePreview() *GamePreview {
+	t.previewMu.Lock()
+	defer t.previewMu.Unlock()
+	if t.previewsClosed {
+		return &GamePreview{closed: true}
+	}
+	ctx, cancel := context.WithCancel(context.Background())
 	p := &GamePreview{
 		service: t, wake: make(chan struct{}, 1), restoreDelay: gamePreviewRestoreDelay,
-		games: map[uint32]*previewGame{},
+		done: make(chan struct{}), cancel: cancel, games: map[uint32]*previewGame{},
 	}
-	go p.run()
+	t.previews[p] = struct{}{}
+	go func() {
+		defer cancel()
+		p.run(ctx)
+		t.previewMu.Lock()
+		delete(t.previews, p)
+		close(p.done)
+		t.previewMu.Unlock()
+	}()
 	return p
+}
+
+func (t *Service) CloseGamePreviews(ctx context.Context) error {
+	t.previewMu.Lock()
+	t.previewsClosed = true
+	previews := slices.Collect(maps.Keys(t.previews))
+	t.previewMu.Unlock()
+	for _, p := range previews {
+		p.Close()
+	}
+	for _, p := range previews {
+		select {
+		case <-p.done:
+		case <-ctx.Done():
+			for _, p := range previews {
+				p.cancel()
+			}
+			return ctx.Err()
+		}
+	}
+	return nil
 }
 
 // Show previews inis in the games; nil ends the preview and sets back the values it changed.
@@ -96,22 +133,34 @@ func (p *GamePreview) signal() {
 	}
 }
 
-func (p *GamePreview) run() {
-	for range p.wake {
-		inis, closed := p.next()
-		failed := p.show(inis)
+func (p *GamePreview) run(ctx context.Context) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-p.wake:
+		}
+		inis, closed := p.next(ctx)
+		failed := p.show(ctx, inis)
 		for _, delay := range gamePreviewRetryDelays {
 			if len(failed) == 0 {
 				break
 			}
-			if !p.wait(delay) {
+			wake := (<-chan struct{})(p.wake)
+			if closed {
+				wake = nil
+			}
+			if !waitGamePreview(ctx, delay, wake) {
 				// A new state replaces the failed one; leave it for the loop to take.
 				p.signal()
 				failed = nil
 				break
 			}
 			inis, closed = p.take()
-			failed = p.show(inis)
+			failed = p.show(ctx, inis)
+		}
+		if ctx.Err() != nil {
+			return
 		}
 
 		// The values a game refused to take back stay in it; forgetting them keeps a later preview from setting
@@ -138,35 +187,35 @@ func (p *GamePreview) take() ([]GamePreviewINI, bool) {
 // next takes the state to show. The end of a preview is held back for restoreDelay: moving the pointer to the
 // next row of a list leaves the previous row first, and setting the values back in between would show them in
 // the game for a frame.
-func (p *GamePreview) next() ([]GamePreviewINI, bool) {
+func (p *GamePreview) next(ctx context.Context) ([]GamePreviewINI, bool) {
 	inis, closed := p.take()
 	if len(inis) > 0 || closed || len(p.games) == 0 {
 		return inis, closed
 	}
 	deadline := time.Now().Add(p.restoreDelay)
-	for !p.wait(time.Until(deadline)) {
-		if inis, closed := p.take(); len(inis) > 0 || closed {
+	for !waitGamePreview(ctx, time.Until(deadline), p.wake) {
+		if inis, closed := p.take(); len(inis) > 0 || closed || ctx.Err() != nil {
 			return inis, closed
 		}
 	}
 	return p.take()
 }
 
-// wait waits for d and reports whether it passed without a new state.
-func (p *GamePreview) wait(d time.Duration) bool {
+func waitGamePreview(ctx context.Context, d time.Duration, wake <-chan struct{}) bool {
 	timer := time.NewTimer(d)
 	defer timer.Stop()
 	select {
 	case <-timer.C:
 		return true
-	case <-p.wake:
+	case <-wake:
+		return false
+	case <-ctx.Done():
 		return false
 	}
 }
 
-// show sets every game to inis and returns the games that did not take it but may still: one that answered
-// BUSY or is reconnecting. Their records stay, since an earlier preview may still show in them.
-func (p *GamePreview) show(inis []GamePreviewINI) []uint32 {
+// show returns games that can retry, including those that have yet to confirm a restore.
+func (p *GamePreview) show(ctx context.Context, inis []GamePreviewINI) []uint32 {
 	desired := map[uint32]map[string]float32{}
 	for _, ini := range inis {
 		links, _ := p.service.gameLinks(ini.Path)
@@ -199,14 +248,17 @@ func (p *GamePreview) show(inis []GamePreviewINI) []uint32 {
 	}
 	var failed []uint32
 	for pid, values := range desired {
-		err := p.showGame(pid, values)
+		if _, closed := p.take(); ctx.Err() != nil || closed && len(inis) > 0 {
+			return failed
+		}
+		err := p.showGame(ctx, pid, values)
 		switch {
 		case err == nil:
 			continue
 		case !p.running(pid):
 			delete(p.games, pid)
 			continue
-		case !errors.Is(err, context.DeadlineExceeded):
+		case len(values) == 0 || !errors.Is(err, context.DeadlineExceeded):
 			failed = append(failed, pid)
 		}
 		p.failures.Report(p.service.log, err, "TogglePersist.gamePreview", infra.Diagnostic{
@@ -243,7 +295,7 @@ func (p *GamePreview) content(path string) (string, error) {
 
 // showGame sets the variables of one game to values, and the variables an earlier state previewed but values
 // leaves out back to what the game had.
-func (p *GamePreview) showGame(pid uint32, values map[string]float32) error {
+func (p *GamePreview) showGame(ctx context.Context, pid uint32, values map[string]float32) error {
 	game := p.games[pid]
 	if game == nil {
 		if len(values) == 0 {
@@ -261,7 +313,7 @@ func (p *GamePreview) showGame(pid uint32, values map[string]float32) error {
 	}
 	if len(unread) > 0 {
 		slices.Sort(unread)
-		reply, err := p.request(pid, gamelink.GetVars{Names: unread})
+		reply, err := p.request(ctx, pid, gamelink.GetVars{Names: unread})
 		if err != nil {
 			return fmt.Errorf("read game variables: %w", err)
 		}
@@ -284,12 +336,12 @@ func (p *GamePreview) showGame(pid uint32, values map[string]float32) error {
 		if !ok {
 			want = game.original[name]
 		}
-		if game.shown[name] != want {
+		if shown, confirmed := game.shown[name]; !confirmed || shown != want {
 			vars = append(vars, gamelink.Assign{Name: name, Value: want})
 		}
 	}
 	if len(vars) > 0 {
-		if err := p.setVars(pid, game, vars); err != nil {
+		if err := p.setVars(ctx, pid, game, vars, len(values) == 0); err != nil {
 			return err
 		}
 	}
@@ -300,15 +352,18 @@ func (p *GamePreview) showGame(pid uint32, values map[string]float32) error {
 	return nil
 }
 
-func (p *GamePreview) setVars(pid uint32, game *previewGame, vars []gamelink.Assign) error {
-	reply, err := p.request(pid, gamelink.SetVars{Vars: vars})
+func (p *GamePreview) setVars(
+	ctx context.Context, pid uint32, game *previewGame, vars []gamelink.Assign, restoring bool,
+) error {
+	reply, err := p.request(ctx, pid, gamelink.SetVars{Vars: vars})
 	if errors.Is(err, context.DeadlineExceeded) {
-		// A game that stopped presenting keeps the request queued and applies it in order once it presents
-		// again, so the values count as set and sending them again would only queue a copy.
+		// The game may apply a queued write after the deadline. Keep those values unconfirmed for restoration.
 		for _, v := range vars {
-			game.shown[v.Name] = v.Value
+			delete(game.shown, v.Name)
 		}
-		return nil
+		if !restoring {
+			return nil
+		}
 	}
 	if err != nil {
 		return fmt.Errorf("set game variables: %w", err)
@@ -320,13 +375,16 @@ func (p *GamePreview) setVars(pid uint32, game *previewGame, vars []gamelink.Ass
 	for _, value := range applied.Values {
 		if value.Exists {
 			game.shown[value.Name] = value.Value
+			if restoring && value.Value != game.original[value.Name] && err == nil {
+				err = fmt.Errorf("game kept %s at %v during restore", value.Name, value.Value)
+			}
 		}
 	}
-	return nil
+	return err
 }
 
-func (p *GamePreview) request(pid uint32, msg gamelink.Message) (gamelink.Message, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), gameApplyTimeout)
+func (p *GamePreview) request(ctx context.Context, pid uint32, msg gamelink.Message) (gamelink.Message, error) {
+	ctx, cancel := context.WithTimeout(ctx, gameApplyTimeout)
 	defer cancel()
 	return p.service.link.Request(ctx, pid, msg)
 }

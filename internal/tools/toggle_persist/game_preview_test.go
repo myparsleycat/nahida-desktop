@@ -1,10 +1,14 @@
 package togglepersist
 
 import (
+	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
+	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"nahida.live/desktop/internal/gamelink"
@@ -22,10 +26,13 @@ func TestGamePreviewSetsBackTheGameValues(t *testing.T) {
 	}
 	preview := &GamePreview{service: NewWithOptions(Options{Link: link}), games: map[uint32]*previewGame{}}
 
-	preview.show([]GamePreviewINI{{Path: path, State: map[string]any{"outfit": float64(1)}}})
-	preview.show([]GamePreviewINI{{Path: path, State: map[string]any{"outfit": float64(2), "hair": float64(1)}}})
-	preview.show([]GamePreviewINI{{Path: path, State: map[string]any{"outfit": float64(3)}}})
-	preview.show(nil)
+	preview.show(t.Context(), []GamePreviewINI{{Path: path, State: map[string]any{"outfit": float64(1)}}})
+	preview.show(
+		t.Context(),
+		[]GamePreviewINI{{Path: path, State: map[string]any{"outfit": float64(2), "hair": float64(1)}}},
+	)
+	preview.show(t.Context(), []GamePreviewINI{{Path: path, State: map[string]any{"outfit": float64(3)}}})
+	preview.show(t.Context(), nil)
 
 	want := []gamelink.Assign{
 		{Name: outfit, Value: 1},
@@ -44,8 +51,8 @@ func TestGamePreviewSetsBackTheGameValues(t *testing.T) {
 
 	// The next preview reads the game again, as its values may have changed in between.
 	link.values[outfit] = 4
-	preview.show([]GamePreviewINI{{Path: path, State: map[string]any{"outfit": float64(1)}}})
-	preview.show(nil)
+	preview.show(t.Context(), []GamePreviewINI{{Path: path, State: map[string]any{"outfit": float64(1)}}})
+	preview.show(t.Context(), nil)
 	if got := link.values[outfit]; got != 4 {
 		t.Fatalf("outfit after the second preview = %v, want 4", got)
 	}
@@ -71,12 +78,12 @@ func TestGamePreviewHoldsBackTheEndOfAPreview(t *testing.T) {
 	row := func(value float64) []GamePreviewINI {
 		return []GamePreviewINI{{Path: path, State: map[string]any{"outfit": value}}}
 	}
-	preview.show(row(1))
+	preview.show(t.Context(), row(1))
 	taken := func(next func()) []GamePreviewINI {
 		t.Helper()
 		result := make(chan []GamePreviewINI, 1)
 		go func() {
-			inis, _ := preview.next()
+			inis, _ := preview.next(t.Context())
 			result <- inis
 		}()
 		next()
@@ -112,7 +119,7 @@ func TestGamePreviewHoldsBackTheEndOfAPreview(t *testing.T) {
 }
 
 // After a failed request the preview keeps a game's original values only while the game can still take them
-// back, and sends a state again only when the game did not queue it.
+// back, including when the game might have queued the restore but hasn't confirmed it.
 func TestGamePreviewKeepsTheRecordWhileTheGameCanTakeItBack(t *testing.T) {
 	for _, tc := range []struct {
 		name                string
@@ -123,7 +130,7 @@ func TestGamePreviewKeepsTheRecordWhileTheGameCanTakeItBack(t *testing.T) {
 		{name: "reconnecting", fail: func(f *fakeGameLink) {
 			f.states[0].Status, f.disconnected = gamelink.StatusConnecting, true
 		}, wantRetry: true, wantKept: true},
-		{name: "timeout", fail: func(f *fakeGameLink) { f.timeouts = 1 }},
+		{name: "timeout", fail: func(f *fakeGameLink) { f.timeouts = 1 }, wantRetry: true, wantKept: true},
 		{name: "game closed", fail: func(f *fakeGameLink) { f.states, f.disconnected = nil, true }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -134,10 +141,10 @@ func TestGamePreviewKeepsTheRecordWhileTheGameCanTakeItBack(t *testing.T) {
 				sent:   map[uint32][]gamelink.Assign{},
 			}
 			preview := link.newPreview()
-			preview.show([]GamePreviewINI{{Path: path, State: map[string]any{"outfit": float64(1)}}})
+			preview.show(t.Context(), []GamePreviewINI{{Path: path, State: map[string]any{"outfit": float64(1)}}})
 
 			tc.fail(link)
-			failed := preview.show(nil)
+			failed := preview.show(t.Context(), nil)
 			if retry := len(failed) > 0; retry != tc.wantRetry {
 				t.Errorf("retry = %v (%v), want %v", retry, failed, tc.wantRetry)
 			}
@@ -160,7 +167,7 @@ func TestGamePreviewRetriesSettingBackARejectedValue(t *testing.T) {
 		set:    make(chan []gamelink.Assign, 4),
 	}
 	preview := link.newPreview()
-	go preview.run()
+	go preview.run(t.Context())
 
 	preview.Show([]GamePreviewINI{{Path: path, State: map[string]any{"outfit": float64(1)}}})
 	if got := waitSetVars(t, link); !reflect.DeepEqual(got, []gamelink.Assign{{Name: outfit, Value: 1}}) {
@@ -172,6 +179,101 @@ func TestGamePreviewRetriesSettingBackARejectedValue(t *testing.T) {
 	preview.Close()
 	if got := waitSetVars(t, link); !reflect.DeepEqual(got, []gamelink.Assign{{Name: outfit, Value: 3}}) {
 		t.Fatalf("closing sent %+v, want the game value back", got)
+	}
+}
+
+type gamePreviewRestoreLink struct {
+	*fakeGameLink
+	restoring chan struct{}
+	release   chan struct{}
+	canceled  chan struct{}
+}
+
+func (f *gamePreviewRestoreLink) Request(
+	ctx context.Context,
+	pid uint32,
+	msg gamelink.Message,
+) (gamelink.Message, error) {
+	if set, ok := msg.(gamelink.SetVars); ok && set.Vars[0].Value == 3 {
+		close(f.restoring)
+		select {
+		case <-f.release:
+		case <-ctx.Done():
+			close(f.canceled)
+			return nil, ctx.Err()
+		}
+	}
+	return f.fakeGameLink.Request(ctx, pid, msg)
+}
+
+func TestCloseGamePreviewsWaitsForRestore(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		viewerClosing bool
+		gameStalled   bool
+	}{
+		{name: "active viewer"},
+		{name: "viewer already closing", viewerClosing: true},
+		{name: "game stopped presenting", gameStalled: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			importer, path := writePreviewINI(t)
+			synctest.Test(t, func(t *testing.T) {
+				const name = `$\mods\foo\foo.ini\outfit`
+				link := &gamePreviewRestoreLink{
+					fakeGameLink: &fakeGameLink{
+						states: []gamelink.State{linkedGame(20, "GIMI", importer)},
+						values: map[string]float32{name: 3},
+						sent:   map[uint32][]gamelink.Assign{},
+						set:    make(chan []gamelink.Assign, 2),
+					},
+					restoring: make(chan struct{}),
+					release:   make(chan struct{}),
+					canceled:  make(chan struct{}),
+				}
+				release := sync.OnceFunc(func() { close(link.release) })
+				defer release()
+				service := NewWithOptions(Options{Link: link})
+				preview := service.NewGamePreview()
+				defer preview.Close()
+				preview.Show([]GamePreviewINI{{Path: path, State: map[string]any{"outfit": float64(1)}}})
+				waitSetVars(t, link.fakeGameLink)
+				if tc.viewerClosing {
+					preview.Close()
+					<-link.restoring
+				}
+
+				ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+				defer cancel()
+				done := make(chan error, 1)
+				go func() { done <- service.CloseGamePreviews(ctx) }()
+				synctest.Wait()
+				select {
+				case err := <-done:
+					t.Fatalf("shutdown returned before the game confirmed the restore: %v", err)
+				default:
+				}
+				select {
+				case <-link.restoring:
+				default:
+					t.Fatal("shutdown did not send the original value")
+				}
+				if tc.gameStalled {
+					if err := <-done; !errors.Is(err, context.DeadlineExceeded) {
+						t.Fatalf("shutdown with an unresponsive game: %v", err)
+					}
+					<-link.canceled
+					return
+				}
+				release()
+				if err := <-done; err != nil {
+					t.Fatal(err)
+				}
+				if value := link.values[name]; value != 3 {
+					t.Fatalf("game value after shutdown = %v, want 3", value)
+				}
+			})
+		})
 	}
 }
 

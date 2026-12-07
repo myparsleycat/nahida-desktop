@@ -26,6 +26,9 @@ type Service struct {
 	watchMu   sync.Mutex
 	persist   *persistEngine
 
+	previewMu        sync.Mutex
+	previews         map[*GamePreview]struct{}
+	previewsClosed   bool
 	liveReadFailures infra.DiagnosticThrottle
 }
 
@@ -39,6 +42,7 @@ func NewWithOptions(opts Options) *Service {
 		xxmi:     opts.XXMI,
 		link:     opts.Link,
 		persist:  newPersistEngine(),
+		previews: make(map[*GamePreview]struct{}),
 	}
 	t.persist.emit = func(logs []string) { t.emitEvent("setting:xxmi:persistLogs", logs) }
 	t.persist.infoFn = func(message string) {

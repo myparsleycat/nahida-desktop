@@ -13,6 +13,8 @@ const (
 	// after a hung shutdown still starts.
 	shutdownLimit   = 25 * time.Second
 	shutdownLogWait = 2 * time.Second
+
+	gamePreviewShutdownTimeout = 5 * time.Second
 )
 
 // closeWithin runs closeRuntime and calls exit if it has not returned within limit. After fairy.Main returns, a

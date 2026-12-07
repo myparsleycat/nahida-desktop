@@ -61,6 +61,10 @@ func (t *Tools) NewModelViewerGamePreview() *GamePreview {
 	return t.persist.NewGamePreview()
 }
 
+func (t *Tools) CloseGamePreviews(ctx context.Context) error {
+	return t.persist.CloseGamePreviews(ctx)
+}
+
 func (t *Tools) GetPersistLogs() []string {
 	return t.persist.GetPersistLogs()
 }
