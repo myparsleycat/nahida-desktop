@@ -3102,9 +3102,10 @@
         },
         "gameOverlay": {
           "title": "ゲーム内オーバーレイ",
-          "enabled": "オーバーレイを使用",
-          "enabledDescription": "内蔵ランチャーからNahida 3DMigotoビルドで起動したDirect3D 11のゲームでのみ動作します。",
-          "hotkey": "オーバーレイパネルのショートカット",
+          "description": "内蔵ランチャーからNahida 3DMigotoビルドで起動したDirect3D 11のゲームでのみ動作します。",
+          "modManager": "Modマネージャー",
+          "modManagerDescription": "ショートカットでゲーム画面にMod管理パネルを表示します。",
+          "hotkey": "Modマネージャーのショートカット",
           "reloadOnClose": "パネルを閉じるときにModを再読み込み",
           "reloadOnCloseDescription": "Modを変更した場合、パネルを閉じるときにゲームにF10を送信します。",
           "notices": "ゲーム内通知",
@@ -4256,7 +4257,7 @@
   },
   "gameOverlay": {
     "title": "ゲーム内オーバーレイ",
-    "shortcutTaken": "オーバーレイパネルのショートカット ({{chord}}) は既に使用されています。",
+    "shortcutTaken": "Modマネージャーのショートカット ({{chord}}) は既に使用されています。",
     "panel": {
       "move": "パネルを移動",
       "resize": "パネルのサイズを変更"

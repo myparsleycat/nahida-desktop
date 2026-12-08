@@ -3111,9 +3111,10 @@
         },
         "gameOverlay": {
           "title": "In-game overlay",
-          "enabled": "Enable overlay",
-          "enabledDescription": "Works only in Direct3D 11 games started from the built-in launcher with the Nahida 3DMigoto build.",
-          "hotkey": "Overlay panel shortcut",
+          "description": "Works only in Direct3D 11 games started from the built-in launcher with the Nahida 3DMigoto build.",
+          "modManager": "Mod manager",
+          "modManagerDescription": "Opens the mod manager panel in the game with a shortcut.",
+          "hotkey": "Mod manager shortcut",
           "reloadOnClose": "Reload mods on close",
           "reloadOnCloseDescription": "Sends F10 to the game when the panel closes after mods were changed.",
           "notices": "In-game notifications",
@@ -4267,7 +4268,7 @@
   },
   "gameOverlay": {
     "title": "In-game overlay",
-    "shortcutTaken": "The overlay panel shortcut ({{chord}}) is already in use.",
+    "shortcutTaken": "The mod manager shortcut ({{chord}}) is already in use.",
     "panel": {
       "move": "Move panel",
       "resize": "Resize panel"

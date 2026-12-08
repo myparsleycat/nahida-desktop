@@ -41,7 +41,7 @@ func (o *gameOverlay) changeShortcut(chord keyboard.Chord) error {
 
 func (o *gameOverlay) shortcutWanted() bool {
 	s := o.session
-	return s != nil && (!o.foregroundKnown || o.foregroundPID == s.id.PID)
+	return o.modManager && s != nil && (!o.foregroundKnown || o.foregroundPID == s.id.PID)
 }
 
 func (o *gameOverlay) syncShortcut() {

@@ -23,7 +23,7 @@ const (
 	KeyGeneralNameSortPolicy                     = "general.nameSortPolicy"
 	KeyGeneralImageCacheSizeMib                  = "general.imageCacheSizeMib"
 	KeyGeneralUIScale                            = "general.uiScale"
-	KeyGeneralGameOverlay                        = "general.gameOverlay"
+	KeyGeneralGameOverlayModManager              = "general.gameOverlayModManager"
 	KeyGeneralGameOverlayHotkey                  = "general.gameOverlayHotkey"
 	KeyGeneralGameOverlayReloadOnClose           = "general.gameOverlayReloadOnClose"
 	KeyGeneralGameOverlayNotices                 = "general.gameOverlayNotices"
@@ -149,7 +149,7 @@ var allDefinitions = []Definition{
 	{KeyGeneralNameSortPolicy, ScopeGeneral, "general_name_sort_policy"},
 	{KeyGeneralImageCacheSizeMib, ScopeGeneral, "general_image_cache_size_mib"},
 	{KeyGeneralUIScale, ScopeGeneral, "general_ui_scale"},
-	{KeyGeneralGameOverlay, ScopeGeneral, "general_game_overlay"},
+	{KeyGeneralGameOverlayModManager, ScopeGeneral, "general_game_overlay_mod_manager"},
 	{KeyGeneralGameOverlayHotkey, ScopeGeneral, "general_game_overlay_hotkey"},
 	{KeyGeneralGameOverlayReloadOnClose, ScopeGeneral, "general_game_overlay_reload_on_close"},
 	{KeyGeneralGameOverlayNotices, ScopeGeneral, "general_game_overlay_notices"},

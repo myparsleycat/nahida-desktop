@@ -3102,9 +3102,10 @@
         },
         "gameOverlay": {
           "title": "游戏内覆盖层",
-          "enabled": "启用覆盖层",
-          "enabledDescription": "仅适用于通过内置启动器以 Nahida 3DMigoto 版本启动的 Direct3D 11 游戏。",
-          "hotkey": "覆盖层面板快捷键",
+          "description": "仅适用于通过内置启动器以 Nahida 3DMigoto 版本启动的 Direct3D 11 游戏。",
+          "modManager": "模组管理器",
+          "modManagerDescription": "通过快捷键在游戏画面中显示模组管理面板。",
+          "hotkey": "模组管理器快捷键",
           "reloadOnClose": "关闭面板时重新加载模组",
           "reloadOnCloseDescription": "更改模组后关闭面板时向游戏发送 F10。",
           "notices": "游戏内通知",
@@ -4256,7 +4257,7 @@
   },
   "gameOverlay": {
     "title": "游戏内覆盖层",
-    "shortcutTaken": "覆盖层面板快捷键 ({{chord}}) 已被占用。",
+    "shortcutTaken": "模组管理器快捷键 ({{chord}}) 已被占用。",
     "panel": {
       "move": "移动面板",
       "resize": "调整面板大小"

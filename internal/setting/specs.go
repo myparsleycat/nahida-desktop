@@ -218,9 +218,9 @@ func buildSpecs() map[string]spec {
 				return nil
 			},
 		},
-		KeyGeneralBackdropBlur: boolSpec(definitionsByKey[KeyGeneralBackdropBlur], true),
-		KeyGeneralUIScale:      uiScale,
-		KeyGeneralGameOverlay:  boolSpec(definitionsByKey[KeyGeneralGameOverlay], false),
+		KeyGeneralBackdropBlur:          boolSpec(definitionsByKey[KeyGeneralBackdropBlur], true),
+		KeyGeneralUIScale:               uiScale,
+		KeyGeneralGameOverlayModManager: boolSpec(definitionsByKey[KeyGeneralGameOverlayModManager], false),
 		// An empty hotkey is a cleared shortcut, so only a value never stored takes the default.
 		KeyGeneralGameOverlayHotkey: {
 			def:        definitionsByKey[KeyGeneralGameOverlayHotkey],

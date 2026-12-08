@@ -71,12 +71,13 @@ type gameOverlay struct {
 	outputThrottle infra.DiagnosticThrottle
 	wake           chan struct{}
 
-	enabled  bool
-	zoom     float32
-	surfaces map[uint32]overlaySurface
-	session  *overlaySession
-	retiring map[gamelink.SessionID]bool
-	// A failed window creation is retried when the game reconnects or the overlay is turned off.
+	settingsReady bool
+	modManager    bool
+	zoom          float32
+	surfaces      map[uint32]overlaySurface
+	session       *overlaySession
+	retiring      map[gamelink.SessionID]bool
+	// A failed window creation is retried when the game reconnects or all overlay features are turned off.
 	failedSession gamelink.SessionID
 	// target is the session that receives input from the connections' read goroutines.
 	target atomic.Pointer[overlaySession]
@@ -95,6 +96,7 @@ type gameOverlay struct {
 	// whole session, as it does when the foreground cannot be watched.
 	foregroundPID   uint32
 	foregroundKnown bool
+	foreground      func() uint32
 }
 
 type overlaySurface struct {
@@ -156,7 +158,7 @@ func (o *gameOverlay) Start(ctx context.Context, events *ui.Events) {
 		payload, _ := data[0].(map[string]any)
 		key, _ := payload["key"].(string)
 		switch key {
-		case setting.KeyGeneralGameOverlay, setting.KeyGeneralGameOverlayHotkey,
+		case setting.KeyGeneralGameOverlayModManager, setting.KeyGeneralGameOverlayHotkey,
 			setting.KeyGeneralGameOverlayReloadOnClose, setting.KeyGeneralGameOverlayNotices:
 			o.refresh()
 		}
@@ -272,7 +274,7 @@ func (o *gameOverlay) refresh() {
 
 type gameOverlayState struct {
 	zoom          float32
-	enabled       bool
+	modManager    bool
 	hotkey        string
 	reloadOnClose bool
 	notices       bool
@@ -311,7 +313,7 @@ func (o *gameOverlay) follow(ctx context.Context) {
 func (o *gameOverlay) read(ctx context.Context) (gameOverlayState, error) {
 	state := gameOverlayState{}
 	for key, value := range map[string]any{
-		setting.KeyGeneralGameOverlay:              &state.enabled,
+		setting.KeyGeneralGameOverlayModManager:    &state.modManager,
 		setting.KeyGeneralGameOverlayHotkey:        &state.hotkey,
 		setting.KeyGeneralGameOverlayReloadOnClose: &state.reloadOnClose,
 		setting.KeyGeneralGameOverlayNotices:       &state.notices,
@@ -336,14 +338,22 @@ func (o *gameOverlay) apply(state gameOverlayState, gen uint64) {
 	if o.ctx.Err() != nil {
 		return
 	}
+	o.settingsReady = true
 	o.setZoom(state.zoom)
 	if gen == o.hotkeyGen.Load() {
 		o.hotkey = state.hotkey
 	}
-	o.enabled, o.reloadOnClose, o.notices = state.enabled, state.reloadOnClose, state.notices
-	if s := o.session; s != nil {
+	o.modManager, o.reloadOnClose, o.notices = state.modManager, state.reloadOnClose, state.notices
+	if !o.modManager {
+		o.shortcutFailed = ""
+	}
+	if s := o.session; s != nil && (o.modManager || o.notices) {
 		s.view.SetSettings(o.reloadOnClose, o.notices)
-		o.updateView(s)
+		if !o.modManager && s.panel {
+			o.setPanel(false, "disabled")
+		} else {
+			o.updateView(s)
+		}
 	}
 	o.reconcile()
 }
@@ -393,21 +403,22 @@ func (o *gameOverlay) reconcile() {
 			delete(o.surfaces, pid)
 		}
 	}
-	if !o.enabled || linked[o.failedSession.PID].Session != o.failedSession {
+	active := o.modManager || o.notices
+	if !active || linked[o.failedSession.PID].Session != o.failedSession {
 		o.failedSession = gamelink.SessionID{}
 	}
 
 	if s := o.session; s != nil {
 		observed := o.surfaces[s.id.PID]
 		state := linked[s.id.PID]
-		if !o.enabled || state.Session != s.id || observed.session != s.id ||
+		if !active || state.Session != s.id || observed.session != s.id ||
 			observed.surface.Width == 0 || observed.surface.Height == 0 {
 			o.end()
 		} else if s.view.SetLink(state, true) {
 			o.updateView(s)
 		}
 	}
-	if o.session == nil && o.enabled {
+	if o.session == nil && o.settingsReady && active {
 		pids := make([]uint32, 0, len(o.surfaces))
 		for pid, observed := range o.surfaces {
 			if state, ok := linked[pid]; ok && state.Session == observed.session && state.Session != o.failedSession &&
@@ -745,16 +756,30 @@ func overlayCursor(c fairy.Cursor) gamelink.OverlayCursor {
 	}
 }
 
+func (o *gameOverlay) currentForegroundPID() uint32 {
+	if o.foreground != nil {
+		return o.foreground()
+	}
+	return platform.ForegroundPID()
+}
+
 // togglePanel runs for the global shortcut, so it opens the panel only while the game has the foreground.
 func (o *gameOverlay) togglePanel() {
+	if !o.canTogglePanel() {
+		return
+	}
+	o.setPanel(!o.session.panel, "shortcut")
+}
+
+func (o *gameOverlay) canTogglePanel() bool {
 	s := o.session
 	if s == nil {
-		return
+		return false
 	}
-	if !s.panel && platform.ForegroundPID() != s.id.PID {
-		return
+	if s.panel {
+		return true
 	}
-	o.setPanel(!s.panel, "shortcut")
+	return o.modManager && o.currentForegroundPID() == s.id.PID
 }
 
 // setPanel opens or closes the panel. While it is open the DLL keeps the game's input from the game and

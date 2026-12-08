@@ -30,7 +30,7 @@ var generalSettingKeys = []string{
 	setting.KeyGeneralTheme,
 	setting.KeyGeneralNameSortPolicy,
 	setting.KeyGeneralUIScale,
-	setting.KeyGeneralGameOverlay,
+	setting.KeyGeneralGameOverlayModManager,
 	setting.KeyGeneralGameOverlayHotkey,
 	setting.KeyGeneralGameOverlayReloadOnClose,
 	setting.KeyGeneralGameOverlayNotices,
@@ -115,16 +115,26 @@ func (s *Shell) nameSortSetting() *fairy.El {
 }
 
 func (s *Shell) gameOverlaySettings() []*fairy.El {
+	t := kit.T()
 	// A cleared or unreadable shortcut shows as none.
 	chord, _ := keyboard.ParseChord(s.stringSetting(setting.KeyGeneralGameOverlayHotkey))
+	modManager := s.boolSetting(setting.KeyGeneralGameOverlayModManager)
 	return []*fairy.El{
-		s.settingSwitch(setting.KeyGeneralGameOverlay, T("page.setting.gen.gameOverlay.enabled"),
-			T("page.setting.gen.gameOverlay.enabledDescription")),
-		settingRow(T("page.setting.gen.gameOverlay.hotkey"), "",
-			kit.ShortcutRecorder("settings.game-overlay-hotkey", chord, s.setGameOverlayHotkey).
-				Label(T("page.setting.gen.gameOverlay.hotkey"))),
-		s.settingSwitch(setting.KeyGeneralGameOverlayReloadOnClose, T("page.setting.gen.gameOverlay.reloadOnClose"),
-			T("page.setting.gen.gameOverlay.reloadOnCloseDescription")),
+		fairy.Text(T("page.setting.gen.gameOverlay.description")).FontSize(12).LineHeight(16).
+			Color(t.MutedForeground).Wrap().PadEdges(0, 0, 4, 0),
+		toggleRow(
+			T("page.setting.gen.gameOverlay.modManager"),
+			T("page.setting.gen.gameOverlay.modManagerDescription"),
+			modManager,
+			func(on bool) { s.setSetting(setting.KeyGeneralGameOverlayModManager, on) },
+			false,
+			settingRow(T("page.setting.gen.gameOverlay.hotkey"), "",
+				kit.ShortcutRecorder("settings.game-overlay-hotkey", chord, s.setGameOverlayHotkey).
+					Label(T("page.setting.gen.gameOverlay.hotkey"))).Pad(0),
+			s.settingSwitch(setting.KeyGeneralGameOverlayReloadOnClose,
+				T("page.setting.gen.gameOverlay.reloadOnClose"),
+				T("page.setting.gen.gameOverlay.reloadOnCloseDescription")).Pad(0),
+		),
 		s.settingSwitch(setting.KeyGeneralGameOverlayNotices, T("page.setting.gen.gameOverlay.notices"),
 			T("page.setting.gen.gameOverlay.noticesDescription")),
 	}

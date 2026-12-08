@@ -46,7 +46,7 @@ func (o *gameOverlay) flushReload(s *overlaySession) {
 	if !s.reloadOwed || s.reload != nil || s.panel || o.opts.Input == nil {
 		return
 	}
-	if platform.ForegroundPID() != s.id.PID {
+	if o.currentForegroundPID() != s.id.PID {
 		o.opts.Log.Info(map[string]any{"action": "reload-wait-foreground", "pid": s.id.PID}, "GameOverlay")
 		return
 	}
@@ -166,7 +166,7 @@ func (o *gameOverlay) pressReload(ctx context.Context, pid uint32, beforeSend fu
 	ticker := time.NewTicker(gameOverlayModifierPoll)
 	defer ticker.Stop()
 	for ctx.Err() == nil {
-		if platform.ForegroundPID() != pid {
+		if o.currentForegroundPID() != pid {
 			return platform.ErrWindowNotForeground
 		}
 		pressed, err := platform.PressedKeys(gameOverlayReloadModifiers)

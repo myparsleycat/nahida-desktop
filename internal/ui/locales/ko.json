@@ -3102,9 +3102,10 @@
         },
         "gameOverlay": {
           "title": "게임 내 오버레이",
-          "enabled": "오버레이 사용",
-          "enabledDescription": "내장 런처에서 Nahida 3DMigoto 빌드로 실행한 Direct3D 11 게임에서만 동작합니다.",
-          "hotkey": "오버레이 패널 단축키",
+          "description": "내장 런처에서 Nahida 3DMigoto 빌드로 실행한 Direct3D 11 게임에서만 동작합니다.",
+          "modManager": "모드 매니저",
+          "modManagerDescription": "단축키로 게임 화면에 모드 관리 패널을 표시합니다.",
+          "hotkey": "모드 매니저 단축키",
           "reloadOnClose": "패널을 닫을 때 모드 다시 불러오기",
           "reloadOnCloseDescription": "모드를 변경한 경우 패널을 닫을 때 게임에 F10을 전송합니다.",
           "notices": "게임 내 알림",
@@ -4256,7 +4257,7 @@
   },
   "gameOverlay": {
     "title": "게임 내 오버레이",
-    "shortcutTaken": "오버레이 패널 단축키({{chord}})가 이미 사용 중입니다.",
+    "shortcutTaken": "모드 매니저 단축키({{chord}})가 이미 사용 중입니다.",
     "panel": {
       "move": "패널 이동",
       "resize": "패널 크기 조정"
