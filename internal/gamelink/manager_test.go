@@ -121,13 +121,13 @@ func TestManagerFollowsGameProcesses(t *testing.T) {
 		},
 	})
 	type received struct {
-		pid uint32
-		msg Message
+		session SessionID
+		msg     Message
 	}
 	messages := make(chan received, 4)
-	manager.Subscribe(Subscriber{OnMessage: func(importer string, pid uint32, m Message) {
+	manager.Subscribe(Subscriber{OnMessage: func(importer string, session SessionID, m Message) {
 		if importer == "GIMI" {
-			messages <- received{pid: pid, msg: m}
+			messages <- received{session: session, msg: m}
 		}
 	}})
 	manager.Start(t.Context())
@@ -137,15 +137,15 @@ func TestManagerFollowsGameProcesses(t *testing.T) {
 		states := manager.States()
 		return len(states) == 2 && states[0].Status == StatusConnected && states[1].Status == StatusConnected
 	})
-	for _, pid := range []uint32{20, 30} {
-		reply, err := manager.Request(t.Context(), pid, SetVars{})
+	for _, state := range manager.States() {
+		reply, err := manager.Request(t.Context(), state.PID, SetVars{})
 		if applied, ok := reply.(VarsApplied); err != nil || !ok || applied.Frame != 5 {
 			t.Fatalf("SetVars reply %#v, %v", reply, err)
 		}
 		select {
 		case got := <-messages:
-			if event, ok := got.msg.(Event); got.pid != pid || !ok || event.Kind != EventReloaded {
-				t.Fatalf("request to PID %d produced message from PID %d: %#v", pid, got.pid, got.msg)
+			if event, ok := got.msg.(Event); got.session != state.Session || !ok || event.Kind != EventReloaded {
+				t.Fatalf("request to session %v produced message from %v: %#v", state.Session, got.session, got.msg)
 			}
 		case <-time.After(time.Second):
 			t.Fatal("no unsolicited message")
@@ -197,7 +197,7 @@ func TestManagerShutdownWaitsForMessageHandlers(t *testing.T) {
 						return newConn(ctx, client, pid, handler)
 					},
 				})
-				manager.Subscribe(Subscriber{OnMessage: func(string, uint32, Message) {
+				manager.Subscribe(Subscriber{OnMessage: func(string, SessionID, Message) {
 					close(entered)
 					<-release
 					close(completed)

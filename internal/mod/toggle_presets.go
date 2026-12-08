@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"nahida.live/desktop/internal/db"
+	"nahida.live/desktop/internal/gamelink"
 	"nahida.live/desktop/internal/infra"
 	"nahida.live/desktop/internal/mod/metadata"
 	togglepersist "nahida.live/desktop/internal/tools/toggle_persist"
@@ -49,6 +50,7 @@ type ToggleState interface {
 		ctx context.Context,
 		modPath string,
 		values togglepersist.INIValues,
+		session gamelink.SessionID,
 	) (togglepersist.StateApplyResult, error)
 }
 
@@ -210,6 +212,13 @@ func (m *Mod) DeleteTogglePreset(ctx context.Context, modPath, id string) error 
 
 // ApplyTogglePreset writes the preset to the mod's INIs and d3dx_user.ini and sets it in the running games.
 func (m *Mod) ApplyTogglePreset(ctx context.Context, modPath, id string) (togglepersist.StateApplyResult, error) {
+	return m.ApplyTogglePresetInSession(ctx, modPath, id, gamelink.SessionID{})
+}
+
+// ApplyTogglePresetInSession writes the preset to disk and applies its live values to session.
+func (m *Mod) ApplyTogglePresetInSession(
+	ctx context.Context, modPath, id string, session gamelink.SessionID,
+) (togglepersist.StateApplyResult, error) {
 	m.togglePresetMu.Lock()
 	defer m.togglePresetMu.Unlock()
 
@@ -227,7 +236,7 @@ func (m *Mod) ApplyTogglePreset(ctx context.Context, modPath, id string) (toggle
 		return togglepersist.StateApplyResult{}, ErrTogglePresetNotFound
 	}
 	fields["name"] = presets[index].Name
-	result, err := m.toggleState.ApplyModToggleState(ctx, ref.path, presets[index].INIs)
+	result, err := m.toggleState.ApplyModToggleState(ctx, ref.path, presets[index].INIs, session)
 	return result, m.reportTogglePresetError(err, "toggle-preset.apply", ref, fields)
 }
 

@@ -326,7 +326,7 @@ func (p *liveWallpaperTool) dirty() bool {
 }
 
 func (p *liveWallpaperTool) openPendingFile(s *Shell) {
-	if p.pendingFile == "" || p.busy || p.layerBatch != nil || len(s.confirms) != 0 {
+	if p.pendingFile == "" || p.busy || p.layerBatch != nil || s.confirms.len() != 0 {
 		return
 	}
 	filename := p.pendingFile
@@ -340,7 +340,7 @@ func (p *liveWallpaperTool) openPendingFile(s *Shell) {
 		}
 	}
 	if p.dirty() || p.editor != nil {
-		p.fileConfirmation = s.queueConfirmation(wallpaperDiscardConfirmation(open))
+		p.fileConfirmation = s.confirms.enqueue(wallpaperDiscardConfirmation(open))
 		return
 	}
 	open(true)
@@ -350,7 +350,7 @@ func (s *Shell) leaveWallpaper() {
 	p := &s.tools.wallpaper
 	p.pendingFile = ""
 	if p.fileConfirmation != 0 {
-		s.confirms = slices.DeleteFunc(s.confirms, func(c Confirmation) bool { return c.id == p.fileConfirmation })
+		s.confirms.remove(p.fileConfirmation)
 		p.fileConfirmation = 0
 	}
 	p.modSourceOpen = false

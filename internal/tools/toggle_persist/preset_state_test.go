@@ -111,8 +111,11 @@ func TestApplyModStateWritesINIUserINIAndGame(t *testing.T) {
 		"$\\custom\\foo\\outfit = 1\n"+
 		"$\\mods\\foo\\foo.ini\\outfit = 1\n"+
 		"$\\mods\\baz\\baz.ini\\outfit = 1\n")
+	other, selected := linkedGame(10, "GIMI", importer), linkedGame(20, "GIMI", importer)
+	other.Session = gamelink.SessionID{PID: other.PID, Generation: 1}
+	selected.Session = gamelink.SessionID{PID: selected.PID, Generation: 2}
 	link := &fakeGameLink{
-		states: []gamelink.State{linkedGame(20, "GIMI", importer)}, sent: map[uint32][]gamelink.Assign{},
+		states: []gamelink.State{other, selected}, sent: map[uint32][]gamelink.Assign{},
 		values: map[string]float32{},
 	}
 	service := NewWithOptions(Options{Link: link})
@@ -120,7 +123,7 @@ func TestApplyModStateWritesINIUserINIAndGame(t *testing.T) {
 	result, err := service.ApplyModState(t.Context(), modPath, INIValues{
 		"FOO.ini": {"outfit": "3", "frame": "1", "gone": "1"},
 		"bar.ini": {"outfit": "1"},
-	})
+	}, selected.Session)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -145,7 +148,7 @@ func TestApplyModStateWritesINIUserINIAndGame(t *testing.T) {
 		t.Fatalf("d3dx_user.ini:\n%q\nwant\n%q", user, wantUser)
 	}
 	wantSent := []gamelink.Assign{{Name: `$\custom\foo\outfit`, Value: 3}}
-	if !reflect.DeepEqual(link.sent[20], wantSent) {
+	if len(link.sent) != 1 || !reflect.DeepEqual(link.sent[selected.PID], wantSent) {
 		t.Fatalf("sent %+v, want %+v", link.sent, wantSent)
 	}
 	if !reflect.DeepEqual(result.Skipped, []string{"foo.ini: frame", "foo.ini: gone"}) ||

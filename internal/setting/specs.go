@@ -10,6 +10,13 @@ import (
 	"nahida.live/desktop/internal/appdata"
 )
 
+// The overlay panel's stored position is the share of the free space left of and above it, in thousandths, so it
+// keeps its place across game resolutions; the UI converts the same scale when it places the panel.
+const (
+	GameOverlayPanelPlaceMax     = 1000
+	GameOverlayPanelPlaceDefault = 500
+)
+
 // unavailableDefault is returned by a default that depends on a service not injected yet.
 // Get then returns the zero value without seeding it, so the real default is stored later.
 type unavailableDefault struct{}
@@ -211,8 +218,38 @@ func buildSpecs() map[string]spec {
 				return nil
 			},
 		},
-		KeyGeneralBackdropBlur: boolSpec(definitionsByKey[KeyGeneralBackdropBlur], true),
-		KeyGeneralUIScale:      uiScale,
+		KeyGeneralBackdropBlur:          boolSpec(definitionsByKey[KeyGeneralBackdropBlur], true),
+		KeyGeneralUIScale:               uiScale,
+		KeyGeneralGameOverlayModManager: boolSpec(definitionsByKey[KeyGeneralGameOverlayModManager], false),
+		// An empty hotkey is a cleared shortcut, so only a value never stored takes the default.
+		KeyGeneralGameOverlayHotkey: {
+			def:        definitionsByKey[KeyGeneralGameOverlayHotkey],
+			getDefault: func(*Setting) any { return defaultGameOverlayHotkey },
+			fromStored: func(_ *Setting, value *string) any {
+				if value == nil {
+					return defaultGameOverlayHotkey
+				}
+				return strings.TrimSpace(*value)
+			},
+			normalize: func(_ *Setting, value any) any { return strings.TrimSpace(asString(value)) },
+		},
+		KeyGeneralGameOverlayReloadOnClose: boolSpec(definitionsByKey[KeyGeneralGameOverlayReloadOnClose], true),
+		KeyGeneralGameOverlayNotices:       boolSpec(definitionsByKey[KeyGeneralGameOverlayNotices], true),
+		KeyGeneralGameOverlayPanelX: clampedIntSpec(
+			definitionsByKey[KeyGeneralGameOverlayPanelX], GameOverlayPanelPlaceDefault, 0, GameOverlayPanelPlaceMax,
+		),
+		KeyGeneralGameOverlayPanelY: clampedIntSpec(
+			definitionsByKey[KeyGeneralGameOverlayPanelY], GameOverlayPanelPlaceDefault, 0, GameOverlayPanelPlaceMax,
+		),
+		KeyGeneralGameOverlayPanelWidth: clampedIntSpec(
+			definitionsByKey[KeyGeneralGameOverlayPanelWidth], 0, 0, gameOverlayPanelSizeMax,
+		),
+		KeyGeneralGameOverlayPanelHeight: clampedIntSpec(
+			definitionsByKey[KeyGeneralGameOverlayPanelHeight], 0, 0, gameOverlayPanelSizeMax,
+		),
+		KeyGeneralGameOverlayModView: enumSpec(
+			definitionsByKey[KeyGeneralGameOverlayModView], defaultGameOverlayModView, gameOverlayModViews,
+		),
 
 		KeyModArchiveExtractPathMode: enumSpec(
 			definitionsByKey[KeyModArchiveExtractPathMode],

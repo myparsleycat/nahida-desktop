@@ -143,10 +143,7 @@ func (c *Conn) Close() error {
 // Request sends a message and waits for the reply with its request ID. An Error
 // reply comes back as *RemoteError.
 func (c *Conn) Request(ctx context.Context, m Message) (Message, error) {
-	id := c.nextID.Add(1)
-	if id == 0 {
-		id = c.nextID.Add(1)
-	}
+	id := c.requestID()
 	reply := make(chan Message, 1)
 	c.mu.Lock()
 	if c.err != nil {
@@ -176,6 +173,19 @@ func (c *Conn) Request(ctx context.Context, m Message) (Message, error) {
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}
+}
+
+// Send writes a message the DLL does not answer, such as OverlayFrame.
+func (c *Conn) Send(ctx context.Context, m Message) error {
+	return c.write(ctx, c.requestID(), m)
+}
+
+func (c *Conn) requestID() uint32 {
+	id := c.nextID.Add(1)
+	if id == 0 {
+		id = c.nextID.Add(1)
+	}
+	return id
 }
 
 func (c *Conn) write(ctx context.Context, id uint32, m Message) error {

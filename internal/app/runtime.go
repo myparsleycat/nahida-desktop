@@ -61,7 +61,8 @@ type runtime struct {
 	modRuntime      *modruntime.Manager
 	gameLink        *gamelink.Manager
 	// wallpaper shows a model viewer behind the desktop icons; nil until the UI is built.
-	wallpaper *wallpaperHost
+	wallpaper   *wallpaperHost
+	gameOverlay *gameOverlay
 	// blenderLink is made once the app data folder is known; nil before.
 	blenderLink       *blenderlink.Manager
 	xxmi              *xxmi.XXMI

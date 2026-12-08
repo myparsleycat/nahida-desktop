@@ -380,8 +380,12 @@ func (l *ForegroundLease) SendKeys(ctx context.Context, keys []string) (KeyResul
 	})
 }
 
-// PressedKeys returns the configured keys that are currently held down.
 func (l *ForegroundLease) PressedKeys(keys []string) ([]string, error) {
+	return PressedKeys(keys)
+}
+
+// PressedKeys returns the configured keys that are currently held down.
+func PressedKeys(keys []string) ([]string, error) {
 	pressed := make([]string, 0, len(keys))
 	for _, token := range keys {
 		key, err := keyStateVirtualKey(token)
@@ -812,6 +816,9 @@ func (i *Input) sendForegroundKeys(
 	chords []keyChord,
 	options keyOptions,
 ) error {
+	if options.requireForeground {
+		return i.sendInjectedKeys(ctx, record, chords, options)
+	}
 	previous := i.foreground()
 	refocus := !windowInProcess(record, previous)
 	if refocus {
@@ -873,6 +880,9 @@ func (i *Input) sendInjectedKeys(
 			if err := waitForInput(ctx, options.interval); err != nil {
 				return err
 			}
+		}
+		if options.requireForeground && !windowInProcess(record, i.foreground()) {
+			return fmt.Errorf("%w: %s", ErrWindowNotForeground, record.describe())
 		}
 		if err := i.sendInjectedChord(ctx, chord, options.hold); err != nil {
 			return err

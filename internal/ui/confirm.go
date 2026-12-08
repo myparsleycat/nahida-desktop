@@ -39,33 +39,49 @@ type Confirmation struct {
 	err     error
 }
 
-// Confirm shows c after the confirmations already queued. It may be called from any goroutine.
-func (s *Shell) Confirm(c Confirmation) {
-	fairy.Go(func() { s.queueConfirmation(c) })
+// confirmQueue holds the confirmations of one window, shown one at a time. Its state belongs to the UI thread.
+type confirmQueue struct {
+	items []Confirmation
+	seq   int
 }
 
-func (s *Shell) queueConfirmation(c Confirmation) int {
-	s.confirmSeq++
-	c.id = s.confirmSeq
-	s.confirms = append(s.confirms, c)
+// push shows c after the confirmations already queued. It may be called from any goroutine.
+func (q *confirmQueue) push(c Confirmation) {
+	fairy.Go(func() { q.enqueue(c) })
+}
+
+func (q *confirmQueue) enqueue(c Confirmation) int {
+	q.seq++
+	c.id = q.seq
+	q.items = append(q.items, c)
 	return c.id
 }
 
-func (s *Shell) showConfirm(cx *fairy.Cx) {
-	if len(s.confirms) == 0 {
+func (q *confirmQueue) remove(id int) {
+	q.items = slices.DeleteFunc(q.items, func(c Confirmation) bool { return c.id == id })
+}
+
+func (q *confirmQueue) len() int { return len(q.items) }
+
+// Confirm shows c in the main window after the confirmations already queued. It may be called from any
+// goroutine.
+func (s *Shell) Confirm(c Confirmation) { s.confirms.push(c) }
+
+func (q *confirmQueue) show(cx *fairy.Cx) {
+	if len(q.items) == 0 {
 		return
 	}
-	c := s.confirms[0]
+	c := q.items[0]
 	// A second click that lands before the dialog leaves must not answer the next confirmation.
 	answer := func(confirmed bool) {
-		if len(s.confirms) == 0 || s.confirms[0].id != c.id || s.confirms[0].running {
+		if len(q.items) == 0 || q.items[0].id != c.id || q.items[0].running {
 			return
 		}
 		if confirmed && c.Run != nil {
-			s.runConfirm(c)
+			q.run(c)
 			return
 		}
-		s.confirms = s.confirms[1:]
+		q.items = q.items[1:]
 		if c.OnResult != nil {
 			c.OnResult(confirmed)
 		}
@@ -113,19 +129,22 @@ func (s *Shell) showConfirm(cx *fairy.Cx) {
 	})
 }
 
-// runConfirm runs the action of the confirmation at the head of the queue and closes it once the action
-// succeeds.
-func (s *Shell) runConfirm(c Confirmation) {
-	s.confirms[0].running, s.confirms[0].err = true, nil
+// run runs the action of the confirmation at the head of the queue and closes it once the action succeeds.
+func (q *confirmQueue) run(c Confirmation) {
+	q.items[0].running, q.items[0].err = true, nil
 	go func() {
 		err := c.Run()
 		fairy.Go(func() {
-			s.confirms[0].running = false
-			if err != nil {
-				s.confirms[0].err = err
+			i := slices.IndexFunc(q.items, func(item Confirmation) bool { return item.id == c.id })
+			if i < 0 {
 				return
 			}
-			s.confirms = slices.Delete(s.confirms, 0, 1)
+			q.items[i].running = false
+			if err != nil {
+				q.items[i].err = err
+				return
+			}
+			q.items = slices.Delete(q.items, i, i+1)
 			if c.OnResult != nil {
 				c.OnResult(true)
 			}

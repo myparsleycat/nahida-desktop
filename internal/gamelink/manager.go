@@ -67,7 +67,7 @@ type State struct {
 // Subscriber callbacks run outside the manager's lock. OnMessage gets what the
 // DLL sends without a request, from that connection's read goroutine.
 type Subscriber struct {
-	OnMessage func(importer string, pid uint32, m Message)
+	OnMessage func(importer string, session SessionID, m Message)
 	OnChange  func()
 }
 
@@ -219,6 +219,14 @@ func (m *Manager) sessionConnection(id SessionID) *Conn {
 	return nil
 }
 
+func (m *Manager) SendSession(ctx context.Context, id SessionID, msg Message) error {
+	conn := m.sessionConnection(id)
+	if conn == nil {
+		return ErrNotConnected
+	}
+	return conn.Send(ctx, msg)
+}
+
 func (m *Manager) connected(pid uint32) *Conn {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -285,8 +293,10 @@ func (m *Manager) reconcile(ctx context.Context) bool {
 		pending = true
 		if !l.dialing && ctx.Err() == nil {
 			l.dialing = true
+			m.nextSession++
+			id := SessionID{PID: pid, Generation: m.nextSession}
 			m.dials.Add(1)
-			go m.dial(ctx, l)
+			go m.dial(ctx, l, id)
 		}
 	}
 	m.mu.Unlock()
@@ -300,10 +310,10 @@ func (m *Manager) reconcile(ctx context.Context) bool {
 	return pending
 }
 
-func (m *Manager) dial(ctx context.Context, l *link) {
+func (m *Manager) dial(ctx context.Context, l *link, id SessionID) {
 	defer m.dials.Done()
 	dialCtx, cancel := context.WithTimeout(ctx, dialTimeout)
-	conn, err := m.opts.Dial(dialCtx, l.pid, func(msg Message) { m.dispatch(l.importer, l.pid, msg) })
+	conn, err := m.opts.Dial(dialCtx, l.pid, func(msg Message) { m.dispatch(l.importer, id, msg) })
 	cancel()
 	if err == nil {
 		// Keep callbacks within this dial's lifetime even after reconciliation removes the link.
@@ -320,9 +330,7 @@ func (m *Manager) dial(ctx context.Context, l *link) {
 	switch {
 	case !current:
 	case err == nil:
-		m.nextSession++
-		l.session = SessionID{PID: l.pid, Generation: m.nextSession}
-		l.conn, l.status = conn, StatusConnected
+		l.session, l.conn, l.status = id, conn, StatusConnected
 	case errors.Is(err, ErrIncompatible) || errors.Is(err, ErrForeignServer):
 		l.status = StatusIncompatible
 	case errors.Is(err, ErrPipeBusy):
@@ -373,10 +381,10 @@ func (m *Manager) dial(ctx context.Context, l *link) {
 	m.Wake()
 }
 
-func (m *Manager) dispatch(importer string, pid uint32, msg Message) {
+func (m *Manager) dispatch(importer string, id SessionID, msg Message) {
 	for _, s := range m.subscriberList() {
 		if s.OnMessage != nil {
-			s.OnMessage(importer, pid, msg)
+			s.OnMessage(importer, id, msg)
 		}
 	}
 }

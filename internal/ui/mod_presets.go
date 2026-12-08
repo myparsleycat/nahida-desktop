@@ -153,28 +153,35 @@ func (s *Shell) applyPreset(preset mod.Preset) {
 		fairy.Go(func() {
 			m.presetBusy = false
 			if err != nil {
-				message := err.Error()
-				if strings.Contains(message, "LEGACY_PRESET_NOT_SUPPORTED") {
-					message = T("page.mod.hooks.use-mod-mutations.apply-preset-mutation.legacy")
-				}
-				s.toasts.Show(kit.ToastError, message, "")
+				s.toasts.Show(kit.ToastError, presetApplyError(err), "")
 				return
 			}
 			m.openPreset = nil
 			s.refreshFolders()
 			s.refreshListing()
-			const prefix = "page.mod.hooks.use-mod-mutations.apply-preset-mutation."
-			if n := len(result.Failed); n > 0 {
-				s.toasts.Show(kit.ToastWarning, T(prefix+"failed", "count", n), "")
-			}
-			if n := len(result.Missing); n > 0 {
-				s.toasts.Show(kit.ToastWarning, T(prefix+"missing", "count", n), "")
-			}
-			if len(result.Failed) == 0 && len(result.Missing) == 0 {
-				s.toasts.Show(kit.ToastSuccess, T(prefix+"success"), "")
-			}
+			showPresetApplyResult(&s.toasts, result)
 		})
 	})
+}
+
+func presetApplyError(err error) string {
+	if strings.Contains(err.Error(), "LEGACY_PRESET_NOT_SUPPORTED") {
+		return T("page.mod.hooks.use-mod-mutations.apply-preset-mutation.legacy")
+	}
+	return err.Error()
+}
+
+func showPresetApplyResult(toasts *kit.Toaster, result mod.ApplyPresetResult) {
+	const prefix = "page.mod.hooks.use-mod-mutations.apply-preset-mutation."
+	if n := len(result.Failed); n > 0 {
+		toasts.Show(kit.ToastWarning, T(prefix+"failed", "count", n), "")
+	}
+	if n := len(result.Missing); n > 0 {
+		toasts.Show(kit.ToastWarning, T(prefix+"missing", "count", n), "")
+	}
+	if len(result.Failed) == 0 && len(result.Missing) == 0 {
+		toasts.Show(kit.ToastSuccess, T(prefix+"success"), "")
+	}
 }
 
 func (s *Shell) deletePreset(preset mod.Preset) {

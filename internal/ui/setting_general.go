@@ -7,6 +7,7 @@ import (
 
 	"github.com/myparsleycat/fairy"
 	"github.com/myparsleycat/fairy/icons/lucide"
+	"github.com/myparsleycat/fairy/keyboard"
 	"github.com/myparsleycat/fairy/kit"
 
 	"nahida.live/desktop/internal/infra"
@@ -29,6 +30,10 @@ var generalSettingKeys = []string{
 	setting.KeyGeneralTheme,
 	setting.KeyGeneralNameSortPolicy,
 	setting.KeyGeneralUIScale,
+	setting.KeyGeneralGameOverlayModManager,
+	setting.KeyGeneralGameOverlayHotkey,
+	setting.KeyGeneralGameOverlayReloadOnClose,
+	setting.KeyGeneralGameOverlayNotices,
 }
 
 type generalSection struct {
@@ -83,6 +88,7 @@ func (s *Shell) generalSettings() *fairy.El {
 	return settingsBody(
 		settingsGroup(T("page.setting.gen.application.title"), application...),
 		settingsGroup(T("page.setting.gen.sorting.title"), s.nameSortSetting()),
+		settingsGroup(T("page.setting.gen.gameOverlay.title"), s.gameOverlaySettings()...),
 		settingsGroup(T("page.setting.gen.update.title"), s.updateSettings()...),
 	)
 }
@@ -106,6 +112,48 @@ func (s *Shell) nameSortSetting() *fairy.El {
 	return settingRow(T(prefix+"title"), T(prefix+"description"),
 		s.settingSelect(setting.KeyGeneralNameSortPolicy, policies, 208,
 			kit.Placeholder(T(prefix+"select")), kit.Label(T(prefix+"title"))))
+}
+
+func (s *Shell) gameOverlaySettings() []*fairy.El {
+	t := kit.T()
+	// A cleared or unreadable shortcut shows as none.
+	chord, _ := keyboard.ParseChord(s.stringSetting(setting.KeyGeneralGameOverlayHotkey))
+	modManager := s.boolSetting(setting.KeyGeneralGameOverlayModManager)
+	return []*fairy.El{
+		fairy.Text(T("page.setting.gen.gameOverlay.description")).FontSize(12).LineHeight(16).
+			Color(t.MutedForeground).Wrap().PadEdges(0, 0, 4, 0),
+		toggleRow(
+			T("page.setting.gen.gameOverlay.modManager"),
+			T("page.setting.gen.gameOverlay.modManagerDescription"),
+			modManager,
+			func(on bool) { s.setSetting(setting.KeyGeneralGameOverlayModManager, on) },
+			false,
+			settingRow(T("page.setting.gen.gameOverlay.hotkey"), "",
+				kit.ShortcutRecorder("settings.game-overlay-hotkey", chord, s.setGameOverlayHotkey).
+					Label(T("page.setting.gen.gameOverlay.hotkey"))).Pad(0),
+			s.settingSwitch(setting.KeyGeneralGameOverlayReloadOnClose,
+				T("page.setting.gen.gameOverlay.reloadOnClose"),
+				T("page.setting.gen.gameOverlay.reloadOnCloseDescription")).Pad(0),
+		),
+		s.settingSwitch(setting.KeyGeneralGameOverlayNotices, T("page.setting.gen.gameOverlay.notices"),
+			T("page.setting.gen.gameOverlay.noticesDescription")),
+	}
+}
+
+// setGameOverlayHotkey saves a recorded shortcut once the overlay owner has registered it, or found it free
+// while no game runs, so the recorder shows a shortcut another program holds as refused.
+func (s *Shell) setGameOverlayHotkey(chord keyboard.Chord) error {
+	if s.gameOverlayShortcut != nil {
+		if err := s.gameOverlayShortcut(chord); err != nil {
+			return err
+		}
+	}
+	value := ""
+	if chord.Key != 0 {
+		value = chord.String()
+	}
+	s.setSetting(setting.KeyGeneralGameOverlayHotkey, value)
+	return nil
 }
 
 func (s *Shell) generalSelects() *fairy.El {

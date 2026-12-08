@@ -184,7 +184,10 @@ func (s *Shell) SaveSetting(key string, value any) { s.setSetting(key, value) }
 
 // setSetting shows value at once and saves it in the background. A failed save drops the cached value, so the
 // stored one is loaded again, or for revertOnSaveFailure shows the value from before the change.
-func (s *Shell) setSetting(key string, value any) {
+func (s *Shell) setSetting(key string, value any) { s.saveSetting(key, value, &s.toasts) }
+
+// saveSetting is setSetting for a window with its own toaster, which shows a failed save.
+func (s *Shell) saveSetting(key string, value any, toasts *kit.Toaster) {
 	st := &s.settings
 	previous, hadPrevious := st.values[key]
 	st.values[key] = value
@@ -212,10 +215,10 @@ func (s *Shell) setSetting(key string, value any) {
 				}
 			}
 			if revert {
-				s.toasts.Show(kit.ToastError, T("page.setting.tools.wuwaFixer.autoUpdateNotification.save_failed"), "")
+				toasts.Show(kit.ToastError, T("page.setting.tools.wuwaFixer.autoUpdateNotification.save_failed"), "")
 				return
 			}
-			s.toasts.Show(kit.ToastError, T("shell.setting_save_failed"), err.Error())
+			toasts.Show(kit.ToastError, T("shell.setting_save_failed"), err.Error())
 		})
 	}
 }

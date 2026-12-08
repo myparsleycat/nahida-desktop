@@ -36,17 +36,23 @@ func (n *Native) StartFocusTracking() {
 	n.focus.mu.Unlock()
 	go func() {
 		for {
-			hwnd, _, _ := procGetForegroundWindow.Call()
-			if hwnd != 0 {
-				var pid uint32
-				_, _, _ = procGetWindowThreadProcessId.Call(hwnd, uintptr(unsafe.Pointer(&pid)))
-				if pid != 0 {
-					n.focus.push(pid)
-				}
+			if pid := ForegroundPID(); pid != 0 {
+				n.focus.push(pid)
 			}
 			time.Sleep(100 * time.Millisecond)
 		}
 	}()
+}
+
+// ForegroundPID returns the process that owns the foreground window, or 0 when there is none.
+func ForegroundPID() uint32 {
+	hwnd, _, _ := procGetForegroundWindow.Call()
+	if hwnd == 0 {
+		return 0
+	}
+	var pid uint32
+	_, _, _ = procGetWindowThreadProcessId.Call(hwnd, uintptr(unsafe.Pointer(&pid)))
+	return pid
 }
 
 // focusHistoryLimit bounds the distinct processes remembered. Switching back and forth between the same
