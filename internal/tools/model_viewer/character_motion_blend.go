@@ -61,7 +61,7 @@ func resolveModelViewerBlendSource(
 	if !ok || position.Stride <= 0 {
 		return nil
 	}
-	positionSize, err := cache.fileSize(positionPath)
+	positionSize, err := cache.resourceSize(positionPath)
 	if err != nil {
 		return nil
 	}
@@ -74,7 +74,7 @@ func resolveModelViewerBlendSource(
 		if !ok {
 			continue
 		}
-		size, err := cache.fileSize(blendPath)
+		size, err := cache.resourceSize(blendPath)
 		if err != nil {
 			continue
 		}
