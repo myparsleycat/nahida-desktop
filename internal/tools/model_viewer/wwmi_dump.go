@@ -505,19 +505,7 @@ func inspectWwmiTextureHint(filePath string, knownDecodedSizes ...int64) *wwmiTe
 		}
 	}
 	ext := modelViewerResourceExtension(filePath)
-	var decodedDDS []byte
-	if modelViewerIsZstdPath(filePath) && ext == ".dds" && size <= maxHintDecodeBytes {
-		decodedDDS, err = modelViewerReadResourceFileWithLimits(
-			context.Background(), filePath, maxModelViewerBufferFileBytes, maxHintDecodeBytes,
-		)
-		if err != nil || int64(len(decodedDDS)) != size {
-			return nil
-		}
-	}
 	readPrefix := func(length int) []byte {
-		if decodedDDS != nil {
-			return decodedDDS[:min(length, len(decodedDDS))]
-		}
 		return readFilePrefix(filePath, length)
 	}
 	if ext == ".png" {
@@ -586,20 +574,29 @@ func inspectWwmiTextureHint(filePath string, knownDecodedSizes ...int64) *wwmiTe
 	if colorSpace == "linear" || packedFormat {
 		return unanalyzed
 	}
+	if texturePixelCount(width, height) > uint64(maxHintDecodeArea) || size > maxHintDecodeBytes {
+		return unanalyzed
+	}
 
 	// The hint samples a bounded number of texels, so even an 8K atlas without
 	// mips is cheap to analyze, and ranking it against other dumps needs the result.
 	var decoded *image.NRGBA
 	var decodeErr error
-	if decodedDDS != nil {
-		decoded, decodeErr = decodeModelViewerDDSHintBytes(decodedDDS)
+	if modelViewerIsZstdPath(filePath) {
+		var raw []byte
+		raw, decodeErr = modelViewerReadResourceFileWithLimits(
+			context.Background(), filePath, maxModelViewerBufferFileBytes, maxHintDecodeBytes,
+		)
+		if decodeErr == nil && int64(len(raw)) != size {
+			decodeErr = fmt.Errorf("expanded DDS size changed: expected %d, received %d", size, len(raw))
+		}
+		if decodeErr == nil {
+			decoded, decodeErr = decodeModelViewerDDSHintBytes(raw)
+		}
 	} else {
 		decoded, decodeErr = decodeModelViewerDDSHint(filePath, size)
 	}
 	if decodeErr != nil {
-		if texturePixelCount(width, height) > uint64(maxHintDecodeArea) || size > maxHintDecodeBytes {
-			return unanalyzed
-		}
 		return nil
 	}
 	return hintFromAnalysis(analyzeNRGBA(decoded), colorSpace, area, size)
