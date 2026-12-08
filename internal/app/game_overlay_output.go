@@ -37,6 +37,7 @@ type overlayOutput struct {
 	session   gamelink.SessionID
 	report    func(err error, stage string, fields map[string]any)
 	fallback  func()
+	accepted  func(version uint64)
 	frameWake chan struct{}
 	inputWake chan struct{}
 	finishing chan struct{}
@@ -45,15 +46,21 @@ type overlayOutput struct {
 	texture        overlayTexture
 	seq            uint64
 	surfaceVersion uint64
-	capture        overlayCaptureState
-	captureRelease chan struct{}
+	// acceptedVersion is the version of the frame the texture belongs to; the DLL's answer reports it.
+	acceptedVersion uint64
+	capture         overlayCaptureState
+	captureRelease  chan struct{}
 }
 
 func newOverlayOutput(
-	links gameLinks, session gamelink.SessionID, report func(error, string, map[string]any), fallback func(),
+	links gameLinks,
+	session gamelink.SessionID,
+	report func(error, string, map[string]any),
+	fallback func(),
+	accepted func(version uint64),
 ) *overlayOutput {
 	return &overlayOutput{
-		links: links, session: session, report: report, fallback: fallback,
+		links: links, session: session, report: report, fallback: fallback, accepted: accepted,
 		frameWake: make(chan struct{}, 1), inputWake: make(chan struct{}, 1), finishing: make(chan struct{}),
 	}
 }
@@ -68,8 +75,16 @@ func (out *overlayOutput) update(wake chan struct{}, f func()) {
 	}
 }
 
-func (out *overlayOutput) setFrame(texture overlayTexture, seq uint64) {
-	out.update(out.frameWake, func() { out.texture, out.seq = texture, seq })
+// setFrame publishes a frame with the version whose acceptance starts its HUD notices' time. A new version asks
+// the DLL to accept the texture again, so the answer belongs to the frame carrying the new notice.
+func (out *overlayOutput) setFrame(texture overlayTexture, seq, version uint64) {
+	out.update(out.frameWake, func() {
+		if version != out.acceptedVersion {
+			out.acceptedVersion = version
+			out.surfaceVersion++
+		}
+		out.texture, out.seq = texture, seq
+	})
 }
 
 func (out *overlayOutput) resetTexture(resized bool) {
@@ -203,7 +218,7 @@ func (out *overlayOutput) runFrames(ctx context.Context) {
 	)
 	for ctx.Err() == nil {
 		out.mu.Lock()
-		texture, seq, surface := out.texture, out.seq, out.surfaceVersion
+		texture, seq, surface, version := out.texture, out.seq, out.surfaceVersion, out.acceptedVersion
 		finished := out.finished()
 		out.mu.Unlock()
 
@@ -225,6 +240,9 @@ func (out *overlayOutput) runFrames(ctx context.Context) {
 			switch {
 			case err == nil:
 				sentTexture, sentSeq, failedValid, textureKnown = texture, 0, false, true
+				if texture.kind != gamelink.OverlayTextureNone && out.accepted != nil {
+					out.accepted(version)
+				}
 			case refused:
 				failed, failedValid = texture, true
 				// The DLL drops the previous texture before it tries to open this one.
@@ -243,7 +261,7 @@ func (out *overlayOutput) runFrames(ctx context.Context) {
 		}
 
 		if textureKnown && texture == sentTexture && texture.kind == gamelink.OverlayTextureKMT && seq != sentSeq {
-			err := out.links.SendSession(ctx, out.session, gamelink.OverlayFrame{Seq: seq})
+			err := out.send(ctx, gamelink.OverlayFrame{Seq: seq})
 			if overlayDisconnected(ctx, err) {
 				return
 			}
@@ -289,4 +307,12 @@ func (out *overlayOutput) request(ctx context.Context, msg gamelink.Message) err
 	defer cancel()
 	_, err := out.links.RequestSession(ctx, out.session, msg)
 	return err
+}
+
+// send bounds a frame the DLL does not answer, so a connection whose DLL stopped reading closes instead of
+// holding the write gate every other message waits for.
+func (out *overlayOutput) send(ctx context.Context, msg gamelink.Message) error {
+	ctx, cancel := context.WithTimeout(ctx, gameOverlayRequestTimeout)
+	defer cancel()
+	return out.links.SendSession(ctx, out.session, msg)
 }

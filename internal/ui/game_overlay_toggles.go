@@ -88,7 +88,7 @@ func unloadedINI(modPath, path string) bool {
 }
 
 func (o *GameOverlay) openToggles(info mod.ModInfo) {
-	o.mods.detail = modIdentity(info.Path)
+	o.mods.detail = info.Path
 	o.resetToggles()
 	o.readToggleValues()
 	o.loadTogglePresets(info.Path)

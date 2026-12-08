@@ -104,15 +104,20 @@ type overlaySurface struct {
 
 // The session ID and window are immutable once published to the input goroutine.
 type overlaySession struct {
-	id              gamelink.SessionID
-	importer        string
-	surface         gamelink.OverlaySurface
-	window          *fairy.Window
-	view            *ui.GameOverlay
-	out             *overlayOutput
-	closing         bool
-	panel           bool
-	rendering       bool
+	id        gamelink.SessionID
+	importer  string
+	surface   gamelink.OverlaySurface
+	window    *fairy.Window
+	view      *ui.GameOverlay
+	out       *overlayOutput
+	closing   bool
+	panel     bool
+	rendering bool
+	// textureAccepted is set once the DLL accepted the frame published after the HUD notice changed, so a notice
+	// queued while the game is minimized does not expire before the game presents it.
+	textureAccepted bool
+	// hudVersion names the frame that carries the current HUD notices; only its acceptance starts their time.
+	hudVersion      uint64
 	hudTimer        *time.Timer
 	captureReleased <-chan struct{}
 	// reloadOwed is an F10 a closed panel owes the game; it waits until the game has the foreground, so a panel
@@ -423,7 +428,7 @@ func (o *gameOverlay) begin(state gamelink.State, surface gamelink.OverlaySurfac
 	s.view = o.opts.Shell.NewGameOverlay(ui.GameOverlayOptions{
 		ClosePanel:    func() { o.setPanel(false, "panel") },
 		OpenApp:       o.opts.OpenApp,
-		RequestFrame:  func() { o.updateView(s) },
+		RequestFrame:  func() { o.requestFrame(s) },
 		RequestReload: func() { o.requestReload(s) },
 	})
 	s.view.SetSettings(o.reloadOnClose, o.notices)
@@ -436,6 +441,8 @@ func (o *gameOverlay) begin(state gamelink.State, surface gamelink.OverlaySurfac
 				s.window.Update()
 			}
 		})
+	}, func(version uint64) {
+		s.window.PostQuiet(func() { o.onTextureAccepted(s, version) })
 	})
 
 	window, err := fairy.NewWindow(fairy.Options{
@@ -462,7 +469,7 @@ func (o *gameOverlay) begin(state gamelink.State, surface gamelink.OverlaySurfac
 	window.SetHeadlessSize(0, 0, surface.DPI)
 	o.session = s
 	s.view.SetWindow(window)
-	s.view.SetGame(ui.GameOverlayTarget{PID: s.id.PID, Importer: s.importer})
+	s.view.SetGame(ui.GameOverlayTarget{PID: s.id.PID, Importer: s.importer, ExePath: state.Info.ExePath})
 	s.view.SetLink(state, true)
 	o.workers.Go(func() {
 		s.out.run(o.ctx)
@@ -512,13 +519,34 @@ func (o *gameOverlay) updateView(s *overlaySession) {
 		if active {
 			s.window.SetHeadlessSize(int(s.surface.Width), int(s.surface.Height), s.surface.DPI)
 		} else {
-			s.out.setFrame(overlayTexture{}, 0)
+			s.out.setFrame(overlayTexture{}, 0, s.hudVersion)
 			s.window.SetHeadlessSize(0, 0, 0)
 		}
 	}
 	if active {
 		s.window.Update()
 	}
+}
+
+// requestFrame redraws the overlay after a HUD notice changed. The next frame carries a new version, so only the
+// DLL accepting that frame starts the notices' time; a minimized game does not present the overlay until it
+// returns.
+func (o *gameOverlay) requestFrame(s *overlaySession) {
+	if !s.panel {
+		s.textureAccepted = false
+		s.hudVersion++
+	}
+	o.updateView(s)
+}
+
+// onTextureAccepted starts the HUD notices' time once the DLL accepts the frame carrying them, so a notice queued
+// while the game was minimized still shows for its full time.
+func (o *gameOverlay) onTextureAccepted(s *overlaySession, version uint64) {
+	if o.session != s || version != s.hudVersion {
+		return
+	}
+	s.textureAccepted = true
+	o.updateView(s)
 }
 
 func (o *gameOverlay) frame(s *overlaySession, f fairy.Frame) {
@@ -533,10 +561,10 @@ func (o *gameOverlay) frame(s *overlaySession, f fairy.Frame) {
 		return
 	}
 	texture := o.frameTexture(s, f)
-	if !s.panel && texture.kind != gamelink.OverlayTextureNone {
+	if !s.panel && texture.kind != gamelink.OverlayTextureNone && s.textureAccepted {
 		o.scheduleHUDCheck(s, s.view.Presented(time.Now()))
 	}
-	s.out.setFrame(texture, f.Seq)
+	s.out.setFrame(texture, f.Seq, s.hudVersion)
 }
 
 func (o *gameOverlay) frameTexture(s *overlaySession, f fairy.Frame) overlayTexture {

@@ -16,7 +16,6 @@ import (
 	"github.com/myparsleycat/fairy/motion"
 
 	"nahida.live/desktop/internal/mod"
-	"nahida.live/desktop/internal/modname"
 	"nahida.live/desktop/internal/platform"
 )
 
@@ -59,7 +58,7 @@ type overlayMods struct {
 	listingFull bool
 	listingSeq  int
 	search      string
-	// detail is the mod whose toggles show, by modIdentity; empty for the list.
+	// detail is the path of the mod whose toggles show; empty for the list.
 	detail string
 
 	filterKey overlayFilterKey
@@ -72,11 +71,6 @@ type overlayFilterKey struct {
 	sortType string
 	desc     bool
 	nameSort string
-}
-
-// modIdentity names a mod folder without its DISABLED prefixes, so it outlives a toggle's rename.
-func modIdentity(path string) string {
-	return strings.ToLower(modname.StripDisabledPath(filepath.ToSlash(path)))
 }
 
 // loadCharacters reads the game's top folders and, with listing, the mods of the selected one. Sub folders are
@@ -382,12 +376,13 @@ func (o *GameOverlay) filteredMods() []mod.ModInfo {
 	return m.filtered
 }
 
-func (o *GameOverlay) findMod(identity string) (mod.ModInfo, bool) {
+// findMod returns the listing entry at path.
+func (o *GameOverlay) findMod(path string) (mod.ModInfo, bool) {
 	if o.mods.listing == nil {
 		return mod.ModInfo{}, false
 	}
 	for _, info := range o.mods.listing.Mods {
-		if modIdentity(info.Path) == identity {
+		if platform.SamePathFold(info.Path, path) {
 			return info, true
 		}
 	}
@@ -520,7 +515,7 @@ func imagePreview(path *string) *string {
 func (o *GameOverlay) toggleMod(info mod.ModInfo, exclusive bool) {
 	m := &o.mods
 	groupPath, panelSeq, listingSeq := m.group, o.panelSeq, m.listingSeq
-	identity := modIdentity(info.Path)
+	path := info.Path
 	current := func() bool {
 		return o.panel && o.panelSeq == panelSeq && m.listingSeq == listingSeq &&
 			platform.SamePathFold(groupPath, m.group)
@@ -545,7 +540,7 @@ func (o *GameOverlay) toggleMod(info mod.ModInfo, exclusive bool) {
 		return
 	}
 	if m.listingFull {
-		if scanned, ok := o.findMod(identity); ok {
+		if scanned, ok := o.findMod(path); ok {
 			check(scanned)
 		}
 		return
@@ -564,7 +559,7 @@ func (o *GameOverlay) toggleMod(info mod.ModInfo, exclusive bool) {
 			}
 			o.applyListing(groupPath, group)
 			if index := slices.IndexFunc(group.Mods, func(info mod.ModInfo) bool {
-				return modIdentity(info.Path) == identity
+				return platform.SamePathFold(info.Path, path)
 			}); index >= 0 {
 				check(group.Mods[index])
 			}
@@ -593,11 +588,12 @@ func (o *GameOverlay) runToggle(info mod.ModInfo, groupPath string, exclusive bo
 		if err == nil && o.shell.deps.Ready != nil {
 			err = o.shell.deps.Ready(ctx)
 		}
+		var toggled string
 		if err == nil {
 			if exclusive {
-				_, err = o.shell.deps.Mod.ExclusiveToggle(ctx, info.Path)
+				toggled, err = o.shell.deps.Mod.ExclusiveToggle(ctx, info.Path)
 			} else {
-				_, err = o.shell.deps.Mod.Toggle(ctx, info.Path)
+				toggled, err = o.shell.deps.Mod.Toggle(ctx, info.Path)
 			}
 		}
 		var group mod.FolderGroup
@@ -620,6 +616,9 @@ func (o *GameOverlay) runToggle(info mod.ModInfo, groupPath string, exclusive bo
 				}
 				showFolderError(&o.toasts, err, "page.mod.hooks.use-mod-mutations.toggle-mutation.")
 				return
+			}
+			if toggled != "" && o.mods.detail != "" && platform.SamePathFold(o.mods.detail, info.Path) {
+				o.mods.detail = toggled
 			}
 			o.modsNeedReload()
 			if readErr != nil {

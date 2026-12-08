@@ -34,6 +34,7 @@ const (
 type GameOverlayTarget struct {
 	PID      uint32
 	Importer string
+	ExePath  string
 }
 
 type GameOverlayOptions struct {
@@ -170,37 +171,61 @@ func (o *GameOverlay) SetGame(target GameOverlayTarget) {
 	if target == o.target {
 		return
 	}
-	sameGame := target.Importer == o.target.Importer
+	sameGame := target.Importer == o.target.Importer && target.ExePath == o.target.ExePath
 	o.target = target
 	if sameGame && o.gameKnown {
 		return
 	}
-	o.game, o.gameKnown = nil, false
-	// The sequence numbers carry on, so results read for the previous game are dropped.
-	o.mods = overlayMods{seq: o.mods.seq + 1, listingSeq: o.mods.listingSeq + 1}
-	o.presets = overlayPresets{seq: o.presets.seq + 1}
-	o.resetToggles()
+	o.gameKnown = false
+	// Reads still running for the previous game carry the old sequence and are dropped.
 	o.gameSeq++
-	seq := o.gameSeq
+	o.readGame()
+}
+
+// readGame reads the game registered for the target and shows it once it arrives.
+func (o *GameOverlay) readGame() {
+	target, seq := o.target, o.gameSeq
 	if target.Importer == "" {
-		o.gameKnown = true
+		o.applyGame(nil)
 		return
 	}
 	o.backgroundRead(func(ctx context.Context) {
-		game, err := o.shell.deps.Mod.GameForImporter(ctx, target.Importer)
+		game, err := o.shell.deps.Mod.GameForImporter(ctx, target.Importer, target.ExePath)
 		o.post(func() {
 			if seq != o.gameSeq {
 				return
 			}
 			if err != nil {
 				o.report(err, "read-game", nil)
+				if o.gameKnown {
+					return
+				}
 			}
-			o.game, o.gameKnown = game, true
-			if o.panel {
-				o.refresh()
-			}
+			o.applyGame(game)
 		})
 	})
+}
+
+// applyGame keeps the state of a registered game that is already shown and otherwise resets the game-scoped state
+// and reloads the open panel.
+func (o *GameOverlay) applyGame(game *mod.GameConfig) {
+	if game == nil && o.game == nil {
+		o.gameKnown = true
+		return
+	}
+	if game != nil && o.game != nil && game.ID == o.game.ID {
+		o.game, o.gameKnown = game, true
+		return
+	}
+	o.game, o.gameKnown = game, true
+	// The sequence numbers carry on, so results read for the previous game are dropped.
+	o.gameSeq++
+	o.mods = overlayMods{seq: o.mods.seq + 1, listingSeq: o.mods.listingSeq + 1}
+	o.presets = overlayPresets{seq: o.presets.seq + 1}
+	o.resetToggles()
+	if o.panel && game != nil {
+		o.refresh()
+	}
 }
 
 // SetLink sets the desktop channel state of the covered game; found is false when the game has no link.
@@ -232,6 +257,8 @@ func (o *GameOverlay) SetPanel(open bool) {
 	if open {
 		o.shell.settingsLoaded(gameOverlayPreloadKeys...)
 		o.hud = hudNotices{}
+		// A game may have been registered in the main window since the session started.
+		o.readGame()
 		o.refresh()
 		return
 	}

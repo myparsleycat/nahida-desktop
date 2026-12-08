@@ -10,6 +10,7 @@ import (
 
 	"nahida.live/desktop/internal/db"
 	"nahida.live/desktop/internal/infra"
+	"nahida.live/desktop/internal/platform"
 )
 
 // GetPreviousFocusedGame returns the ID of the registered game whose process is running, preferring the most
@@ -42,17 +43,33 @@ func (m *Mod) GetPreviousFocusedGame(ctx context.Context) (*string, error) {
 	return runningGame(games, focused, running), nil
 }
 
-// GameForImporter returns the first registered game, in game order, that uses the importer key, or nil when none
-// does.
-func (m *Mod) GameForImporter(ctx context.Context, importer string) (*GameConfig, error) {
+// GameForImporter returns the registered game that uses the importer key and runs the executable at exePath.
+// A registration that names no executable is taken as a fallback, since its install cannot be confirmed.
+func (m *Mod) GameForImporter(ctx context.Context, importer, exePath string) (*GameConfig, error) {
 	games, err := m.listGames(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("list games: %w", err)
 	}
-	if i := slices.IndexFunc(games, func(game GameConfig) bool { return gameUsesImporter(game, importer) }); i >= 0 {
-		return &games[i], nil
+	var fallback *GameConfig
+	for i := range games {
+		if !gameUsesImporter(games[i], importer) {
+			continue
+		}
+		registered := ""
+		if games[i].GameExecutablePath != nil {
+			registered = strings.TrimSpace(*games[i].GameExecutablePath)
+		}
+		if registered == "" {
+			if fallback == nil {
+				fallback = &games[i]
+			}
+			continue
+		}
+		if exePath != "" && platform.SamePathFold(exePath, registered) {
+			return &games[i], nil
+		}
 	}
-	return nil, nil
+	return fallback, nil
 }
 
 func (m *Mod) reportFocusedGameError(err error, severity infra.DiagnosticSeverity, stage string) {
