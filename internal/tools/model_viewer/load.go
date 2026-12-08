@@ -583,7 +583,7 @@ func (t *Service) prepareModelViewerGeometry(
 		referenced := collectModelViewerReferencedResources(sections)
 		prepared.referencedMs += time.Since(stageStartedAt).Milliseconds()
 		stageStartedAt = time.Now()
-		if validationErr := budget.validateReferencedResources(folder, resources, referenced); validationErr != nil {
+		if validationErr := budget.validateReferencedResourcesContext(ctx, folder, resources, referenced); validationErr != nil {
 			return nil, validationErr
 		}
 		prepared.validateMs += time.Since(stageStartedAt).Milliseconds()
