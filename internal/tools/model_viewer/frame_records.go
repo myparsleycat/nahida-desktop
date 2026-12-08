@@ -240,7 +240,7 @@ func readRecordTrack(
 			)
 		}
 		r.Stride = recordSize
-		source, ok := modelViewerComputeSource(root, r)
+		source, ok := modelViewerComputeSourceContext(ctx, root, r)
 		if !ok || source.ByteLength > maxModelViewerBufferFileBytes {
 			return source, fmt.Errorf("%s: invalid %d-byte records", r.Filename, recordSize)
 		}
