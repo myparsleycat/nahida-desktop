@@ -738,6 +738,20 @@ func (c *modelViewerBufferCache) fileSize(path string) (int64, error) {
 	return info.Size(), nil
 }
 
+// resourceSize returns the expanded size of a resource without retaining its
+// contents. Overlay files are already decoded in memory; .zst files are
+// measured by streaming the decoder rather than filling the buffer cache.
+func (c *modelViewerBufferCache) resourceSize(path string) (int64, error) {
+	if data, ok := c.overlayFile(path); ok {
+		return int64(len(data)), nil
+	}
+	ctx := context.Background()
+	if c != nil && c.ctx != nil {
+		ctx = c.ctx
+	}
+	return modelViewerResourceDecodedSize(ctx, path, maxModelViewerBufferFileBytes)
+}
+
 // resourcePath is resolveModelViewerResourcePath memoized for the load: draws resolve the same filenames many
 // times, and each resolution opens the target and its folder to follow links. A nil cache resolves uncached.
 func (c *modelViewerBufferCache) resourcePath(root, baseDir, relative string) (string, error) {
