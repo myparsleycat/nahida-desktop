@@ -3,15 +3,12 @@ package modelviewer
 import (
 	"bytes"
 	"context"
-	"errors"
 	"fmt"
 	"image"
 	_ "image/jpeg" // Decoders for backdrops whose visible area is measured.
 	_ "image/png"
-	"io"
 	"maps"
 	"math"
-	"os"
 	"regexp"
 	"slices"
 	"strconv"
@@ -215,7 +212,7 @@ func buildModelViewerOverlayMenus(
 ) []ModelViewerOverlayMenu {
 	var menus []ModelViewerOverlayMenu
 	for _, scan := range scans {
-		program := newModelViewerOverlayProgram(folder, scan)
+		program := newModelViewerOverlayProgram(ctx, folder, scan)
 		if program == nil {
 			continue
 		}
@@ -246,8 +243,11 @@ func newModelViewerOverlayProgramBase(folder string, scan modelViewerGeometrySca
 	}
 }
 
-func (p *modelViewerOverlayProgram) loadTextures(folder string, scan modelViewerGeometryScan) {
+func (p *modelViewerOverlayProgram) loadTextures(ctx context.Context, folder string, scan modelViewerGeometryScan) {
 	for _, resource := range scan.resources {
+		if ctx.Err() != nil {
+			return
+		}
 		if resource.Filename == "" {
 			continue
 		}
@@ -255,8 +255,11 @@ func (p *modelViewerOverlayProgram) loadTextures(folder string, scan modelViewer
 		name := modelViewerNormalizeKey(modelViewerTrimResourcePrefix(resource.Name))
 		if err == nil && regularFile(path) {
 			p.textures[name] = path
-			if !modelViewerOverlayKnownImageExtension(path) && modelViewerOverlayImageType(path) != "" {
-				p.renamedImages[path] = true
+			if !modelViewerOverlayKnownImageExtension(path) {
+				imageType, imageErr := modelViewerOverlayImageType(ctx, path)
+				if imageErr == nil && imageType != "" {
+					p.renamedImages[path] = true
+				}
 			}
 		} else {
 			p.missingTextures[name] = true
@@ -264,7 +267,7 @@ func (p *modelViewerOverlayProgram) loadTextures(folder string, scan modelViewer
 	}
 }
 
-func newModelViewerOverlayProgram(folder string, scan modelViewerGeometryScan) *modelViewerOverlayProgram {
+func newModelViewerOverlayProgram(ctx context.Context, folder string, scan modelViewerGeometryScan) *modelViewerOverlayProgram {
 	program := newModelViewerOverlayProgramBase(folder, scan)
 	var clickKey *modINISection
 	for index := range scan.sections {
@@ -312,7 +315,7 @@ func newModelViewerOverlayProgram(folder string, scan modelViewerGeometryScan) *
 	if len(program.targets) == 0 {
 		return nil
 	}
-	program.loadTextures(folder, scan)
+	program.loadTextures(ctx, folder, scan)
 	return program
 }
 
@@ -1284,7 +1287,11 @@ func (t *Service) serveModelViewerOverlayTextures(
 			return url, nil
 		}
 		// The renderer tells images apart by extension, which a renamed one does not have.
-		if imageType := modelViewerOverlayImageType(path); !isDDS && imageType != modelViewerOverlayDDSType {
+		imageType, imageTypeErr := modelViewerOverlayImageType(ctx, path)
+		if imageTypeErr != nil {
+			return "", imageTypeErr
+		}
+		if !isDDS && imageType != modelViewerOverlayDDSType {
 			url, err := t.protocol.StoreMemoryLoaderWithContentType(
 				sessionID,
 				"overlay-tex:"+strconv.Itoa(len(served)),
@@ -1359,31 +1366,20 @@ func modelViewerOverlayKnownImageExtension(path string) bool {
 
 // modelViewerOverlayImageType returns the content type of a file holding an image
 // the renderer can show, or nothing. Mods also ship textures under other extensions.
-func modelViewerOverlayImageType(path string) string {
-	var header []byte
-	if modelViewerIsZstdPath(path) {
-		data, err := modelViewerReadResourceFile(context.Background(), path, maxModelViewerBufferFileBytes)
-		if err != nil {
-			return ""
-		}
-		header = data[:min(len(data), 512)]
-	} else {
-		file, err := os.Open(path)
-		if err != nil {
-			return ""
-		}
-		defer func() { _ = file.Close() }()
-		header = make([]byte, 512)
-		count, err := io.ReadFull(file, header)
-		if err != nil && !errors.Is(err, io.ErrUnexpectedEOF) {
-			return ""
-		}
-		header = header[:count]
+func modelViewerOverlayImageType(ctx context.Context, path string) (string, error) {
+	release, err := diskio.Acquire(ctx, path)
+	if err != nil {
+		return "", err
+	}
+	defer release()
+	header, err := modelViewerReadResourcePrefix(ctx, path, 512, maxModelViewerBufferFileBytes)
+	if err != nil {
+		return "", err
 	}
 	if bytes.HasPrefix(header, []byte("DDS ")) {
-		return modelViewerOverlayDDSType
+		return modelViewerOverlayDDSType, nil
 	}
-	return modelViewerImageContentType(header)
+	return modelViewerImageContentType(header), nil
 }
 
 // flipbook samples the frame expression over time, since menus compute their
