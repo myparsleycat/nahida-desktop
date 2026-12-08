@@ -749,6 +749,11 @@ func (c *modelViewerBufferCache) resourceSize(path string) (int64, error) {
 	if c != nil && c.ctx != nil {
 		ctx = c.ctx
 	}
+	release, err := diskio.Acquire(ctx, path)
+	if err != nil {
+		return 0, err
+	}
+	defer release()
 	return modelViewerResourceDecodedSize(ctx, path, maxModelViewerBufferFileBytes)
 }
 
