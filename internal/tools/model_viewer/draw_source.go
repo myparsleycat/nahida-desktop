@@ -213,6 +213,9 @@ func (d DrawSource) TriangleVertices(face int) ([3]uint32, error) {
 // TriangleVerticesContext is TriangleVertices with cancellation support for tools
 // that read an index buffer during a cancellable operation.
 func (d DrawSource) TriangleVerticesContext(ctx context.Context, face int) ([3]uint32, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	face, err := d.SourceFaceIndex(face)
 	if err != nil {
 		return [3]uint32{}, err
