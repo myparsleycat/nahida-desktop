@@ -43,14 +43,6 @@ func (b *modelViewerLoadBudget) validateResources(baseDir string, resources []mo
 	return b.validateReferencedResourcesContext(context.Background(), baseDir, resources, nil)
 }
 
-func (b *modelViewerLoadBudget) validateReferencedResources(
-	baseDir string,
-	resources []modelViewerResource,
-	referenced map[string]bool,
-) error {
-	return b.validateReferencedResourcesContext(context.Background(), baseDir, resources, referenced)
-}
-
 func (b *modelViewerLoadBudget) validateReferencedResourcesContext(
 	ctx context.Context,
 	baseDir string,
