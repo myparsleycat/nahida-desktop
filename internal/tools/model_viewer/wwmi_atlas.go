@@ -317,16 +317,19 @@ func newWwmiAtlasInspector(
 			return wwmiAtlas{}
 		}
 		defer release()
-		decodedSize, err := modelViewerResourceDecodedSize(ctx, path, maxModelViewerBufferFileBytes)
-		if err != nil || decodedSize > remaining/2 || decodedSize > maxHintDecodeBytes {
+		decodeLimit := min(int64(maxHintDecodeBytes), remaining/2)
+		if decodeLimit <= 0 {
 			return wwmiAtlas{}
 		}
+		// Bound and decode in one pass. A separate size probe would expand a
+		// compressed atlas once just to measure it, then expand it again here.
 		raw, err := modelViewerReadResourceFileWithLimits(
-			ctx, path, maxModelViewerBufferFileBytes, maxHintDecodeBytes,
+			ctx, path, maxModelViewerBufferFileBytes, decodeLimit,
 		)
-		if err != nil || int64(len(raw)) != decodedSize {
+		if err != nil {
 			return wwmiAtlas{}
 		}
+		decodedSize := int64(len(raw))
 		hint, pixels := inspectWwmiDDSHintBytes(raw)
 		if hint == nil || pixels == nil || hint.Area > maxHintDecodeArea || !isLikelyWwmiDiffuse(*hint) {
 			return wwmiAtlas{}
