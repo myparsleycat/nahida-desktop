@@ -1,6 +1,7 @@
 package modelviewer
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -80,16 +81,27 @@ func (b *modelViewerLoadBudget) validateReferencedResources(
 				fmt.Sprintf("Model Viewer resource is not a regular file: %s", resource.Filename),
 			)
 		}
-		if info.Size() > maxModelViewerBufferFileBytes {
+		resourceBytes := info.Size()
+		if modelViewerIsZstdPath(path) {
+			resourceBytes, statErr = modelViewerResourceDecodedSize(
+				context.Background(), path, maxModelViewerBufferFileBytes,
+			)
+			if statErr != nil {
+				return infra.ContractError(
+					fmt.Sprintf("Compressed buffer is invalid or exceeds the 512 MiB decoded limit: %s", resource.Filename),
+				)
+			}
+		}
+		if resourceBytes > maxModelViewerBufferFileBytes {
 			return infra.ContractError(
-				fmt.Sprintf("Buffer file is too large (%.1f MiB).", float64(info.Size())/1048576),
+				fmt.Sprintf("Buffer file is too large (%.1f MiB decoded).", float64(resourceBytes)/1048576),
 			)
 		}
-		if b.totalBytes+info.Size() > maxModelViewerTotalBufferBytes {
-			return infra.ContractError("Mod buffer data exceeds the 2 GiB safety limit.")
+		if b.totalBytes+resourceBytes > maxModelViewerTotalBufferBytes {
+			return infra.ContractError("Mod buffer data exceeds the 2 GiB decoded safety limit.")
 		}
 		b.seen[strings.ToLower(path)] = true
-		b.totalBytes += info.Size()
+		b.totalBytes += resourceBytes
 	}
 	return nil
 }
