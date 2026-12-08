@@ -160,22 +160,12 @@ func meshHasBoundAuthoredDiffuse(mesh *modelViewerDirectMesh) bool {
 	return mesh != nil && mesh.textureAuthored && mesh.textureDefaultFile != ""
 }
 
-// attachRenamedDumpDiffuse binds hash replacements renamed from their dump name
+// attachRenamedDumpDiffuseContext binds hash replacements renamed from their dump name
 // to a role name such as BodyDiffuseTexture.dds. They outrank the Components-
 // files, whose only sRGB entry can be an overlay or emission mask. The name lists
 // no components, so the part toggle sharing its stem ($Body) finds the first one;
 // components sharing that one's largest dump map use the same atlas and join it,
 // unless they have a dedicated sRGB dump texture of their own.
-func attachRenamedDumpDiffuse(
-	meshes []modelViewerDirectMesh,
-	sections []modINISection,
-	resources []modelViewerResource,
-	modDir string,
-	variables modelViewerConditionVariables,
-) {
-	attachRenamedDumpDiffuseContext(context.Background(), meshes, sections, resources, modDir, variables)
-}
-
 func attachRenamedDumpDiffuseContext(
 	ctx context.Context,
 	meshes []modelViewerDirectMesh,
@@ -277,10 +267,6 @@ func largestDumpGroup(resources []modelViewerResource, component, modDir string)
 		}
 	}
 	return group
-}
-
-func hasDedicatedDumpDiffuse(resources []modelViewerResource, component, modDir string) bool {
-	return hasDedicatedDumpDiffuseContext(context.Background(), resources, component, modDir)
 }
 
 func hasDedicatedDumpDiffuseContext(
@@ -662,7 +648,6 @@ func inspectWwmiTextureHintContext(ctx context.Context, filePath string, knownDe
 	return hintFromAnalysis(analyzeNRGBA(decoded), colorSpace, area, size)
 }
 
-
 // modelViewerDDSHintMipAvailable reports whether the selected mip's stored
 // bytes are present. It keeps metadata-only DDS placeholders useful without
 // trying to decode a missing payload, while allowing oversized base mips to
@@ -748,7 +733,6 @@ func modelViewerDDSHintMipAvailable(header []byte, size int64, width, height uin
 	}
 	return true
 }
-
 
 func inspectWwmiDDSHintBytes(raw []byte) (*wwmiTextureHint, *image.NRGBA) {
 	size := int64(len(raw))
