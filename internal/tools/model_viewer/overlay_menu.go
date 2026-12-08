@@ -1170,7 +1170,7 @@ func readModelViewerOverlayImage(ctx context.Context, path string) ([]byte, erro
 		return nil, err
 	}
 	defer release()
-	return readModelViewerTextureFile(path)
+	return readModelViewerTextureFileContext(ctx, path)
 }
 
 // modelViewerOverlayMenuOnlyVariables returns the listed variables nothing in the
