@@ -1,6 +1,7 @@
 package modelviewer
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"slices"
@@ -74,6 +75,25 @@ func TestDrawSourceMapsRecoveredFacesWithinDrawBounds(t *testing.T) {
 	source.Auto = true
 	if _, err := source.TriangleVertices(2); err == nil {
 		t.Fatal("accepted face beyond auto index buffer")
+	}
+}
+
+func TestDrawSourceTriangleVerticesReadsZstdIndexBufferAndHonorsCancellation(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "body.ib.zst")
+	writeModelViewerZstdTestFile(t, path, modelViewerUint32Bytes([]uint32{99, 99, 99, 0, 1, 2, 3, 4, 5}))
+	source := DrawSource{
+		IBPath: path, IBFormat: "DXGI_FORMAT_R32_UINT", StartIndex: 3, IndexCount: 6, BaseVertex: 10,
+		sourceFaces: []uint32{1},
+	}
+	vertices, err := source.TriangleVerticesContext(context.Background(), 0)
+	if err != nil || vertices != [3]uint32{13, 14, 15} {
+		t.Fatalf("compressed source vertices = %v, err = %v", vertices, err)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := source.TriangleVerticesContext(ctx, 0); err == nil {
+		t.Fatal("read succeeded after cancellation")
 	}
 }
 
