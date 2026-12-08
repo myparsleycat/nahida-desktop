@@ -619,6 +619,13 @@ func inspectWwmiTextureHintContext(ctx context.Context, filePath string, knownDe
 		return unanalyzed
 	}
 
+	// Do not decode a header-only or truncated DDS. Many mods contain placeholder
+	// headers, and their declared color space is still useful for slot selection.
+	// A complete large atlas can still be sampled from its base mip or selected mip.
+	if !modelViewerDDSHintMipAvailable(header, size, width, height) {
+		return unanalyzed
+	}
+
 	// A regular DDS can be sampled through ReaderAt without retaining its full
 	// payload: the decoder reads the selected mip and downsamples it to the
 	// bounded analysis size. Keep the tighter full-buffer cap for .zst, whose
@@ -654,6 +661,94 @@ func inspectWwmiTextureHintContext(ctx context.Context, filePath string, knownDe
 	}
 	return hintFromAnalysis(analyzeNRGBA(decoded), colorSpace, area, size)
 }
+
+
+// modelViewerDDSHintMipAvailable reports whether the selected mip's stored
+// bytes are present. It keeps metadata-only DDS placeholders useful without
+// trying to decode a missing payload, while allowing oversized base mips to
+// be sampled when the file actually contains the data.
+func modelViewerDDSHintMipAvailable(header []byte, size int64, width, height uint32) bool {
+	if len(header) < 128 || size < 128 || width == 0 || height == 0 {
+		return false
+	}
+
+	const maxUint64 = ^uint64(0)
+	var blockBytes, bytesPerPixel uint64
+	dataOffset := uint64(128)
+	fourcc := string(header[84:88])
+	if fourcc == "DX10" {
+		if len(header) < 148 {
+			return false
+		}
+		dataOffset = 148
+		switch binary.LittleEndian.Uint32(header[128:132]) {
+		case 70, 71, 72:
+			blockBytes = 8
+		case 73, 74, 75, 76, 77, 78:
+			blockBytes = 16
+		case 79, 80, 81:
+			blockBytes = 8
+		case 82, 83, 84, 94, 95, 96, 97, 98, 99:
+			blockBytes = 16
+		case 2:
+			bytesPerPixel = 16
+		case 10:
+			bytesPerPixel = 8
+		case 28, 29, 87, 88, 91, 93:
+			bytesPerPixel = 4
+		case 49:
+			bytesPerPixel = 2
+		case 61:
+			bytesPerPixel = 1
+		default:
+			return false
+		}
+	} else {
+		switch fourcc {
+		case "DXT1", "ATI1", "BC4U", "BC4S":
+			blockBytes = 8
+		case "DXT2", "DXT3", "DXT4", "DXT5", "ATI2", "BC5U", "BC5S":
+			blockBytes = 16
+		default:
+			pixelFlags := binary.LittleEndian.Uint32(header[80:84])
+			bitsPerPixel := binary.LittleEndian.Uint32(header[88:92])
+			if pixelFlags&0x40 == 0 || bitsPerPixel == 0 || bitsPerPixel > 128 {
+				return false
+			}
+			bytesPerPixel = uint64((bitsPerPixel + 7) / 8)
+		}
+	}
+
+	mipmap, _, _ := wwmiHintMipmap(width, height, binary.LittleEndian.Uint32(header[28:32]))
+	for level := uint32(0); level <= mipmap; level++ {
+		var levelBytes uint64
+		if blockBytes != 0 {
+			blocksX := (uint64(width) + 3) / 4
+			blocksY := (uint64(height) + 3) / 4
+			if blocksX != 0 && blocksY > maxUint64/blocksX {
+				return false
+			}
+			blocks := blocksX * blocksY
+			if blocks > maxUint64/blockBytes {
+				return false
+			}
+			levelBytes = blocks * blockBytes
+		} else {
+			pixels := uint64(width) * uint64(height)
+			if pixels > maxUint64/bytesPerPixel {
+				return false
+			}
+			levelBytes = pixels * bytesPerPixel
+		}
+		if dataOffset > uint64(size) || levelBytes > uint64(size)-dataOffset {
+			return false
+		}
+		dataOffset += levelBytes
+		width, height = max(uint32(1), width/2), max(uint32(1), height/2)
+	}
+	return true
+}
+
 
 func inspectWwmiDDSHintBytes(raw []byte) (*wwmiTextureHint, *image.NRGBA) {
 	size := int64(len(raw))
