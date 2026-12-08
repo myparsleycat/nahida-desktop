@@ -1,9 +1,9 @@
 package modelviewer
 
 import (
-	"fmt"
 	"bytes"
 	"context"
+	"fmt"
 	"encoding/binary"
 	"image"
 	"image/draw"
@@ -561,7 +561,7 @@ func inspectWwmiTextureHintContext(ctx context.Context, filePath string, knownDe
 		var readErr error
 		if modelViewerIsZstdPath(filePath) {
 			raw, readErr = modelViewerReadResourceFileWithLimits(
-				context.Background(), filePath, maxModelViewerBufferFileBytes, maxHintDecodeBytes,
+				ctx, filePath, maxModelViewerBufferFileBytes, maxHintDecodeBytes,
 			)
 		} else {
 			raw, readErr = os.ReadFile(filePath)
@@ -638,7 +638,7 @@ func inspectWwmiTextureHintContext(ctx context.Context, filePath string, knownDe
 			decoded, decodeErr = decodeModelViewerDDSHintBytes(raw)
 		}
 	} else {
-		decoded, decodeErr = decodeModelViewerDDSHint(filePath, size)
+		decoded, decodeErr = decodeModelViewerDDSHintContext(ctx, filePath, size)
 	}
 	if decodeErr != nil {
 		return nil
