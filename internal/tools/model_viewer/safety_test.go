@@ -221,6 +221,32 @@ func TestModelViewerSafetyRejectsOversizedBufferBeforeRead(t *testing.T) {
 	}
 }
 
+func TestModelViewerSafetyCountsDecodedZstdBytesAcrossFiles(t *testing.T) {
+	root := t.TempDir()
+	first := filepath.Join(root, "first.buf.zst")
+	second := filepath.Join(root, "second.buf.zst")
+	firstData := bytes.Repeat([]byte{0x31}, 40<<10)
+	secondData := bytes.Repeat([]byte{0x72}, 40<<10)
+	writeModelViewerZstdTestFile(t, first, firstData)
+	writeModelViewerZstdTestFile(t, second, secondData)
+
+	budget, err := newModelViewerLoadBudget(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	budget.totalLimit = 64 << 10
+	err = budget.validateResources(root, []modelViewerResource{
+		{Name: "First", Filename: "first.buf.zst", Stride: 4},
+		{Name: "Second", Filename: "second.buf.zst", Stride: 4},
+	})
+	if err == nil || !strings.Contains(err.Error(), "2 GiB decoded safety limit") {
+		t.Fatalf("decoded aggregate limit error = %v", err)
+	}
+	if budget.totalBytes != int64(len(firstData)) {
+		t.Fatalf("charged decoded bytes = %d, want %d", budget.totalBytes, len(firstData))
+	}
+}
+
 func TestModelViewerSafetyRejectsExcessiveDrawCount(t *testing.T) {
 	var ini strings.Builder
 	ini.WriteString("[TextureOverrideBody]\nib = ResourceIB\nvb0 = ResourcePos\nvb1 = ResourceTc\n")
