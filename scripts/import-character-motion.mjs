@@ -9,14 +9,17 @@
 //   <game>/<key>/anim.glb   (skowt) every clip as one animation
 //   <game>/<key>/animMore.glb  (skowt, Zenless Zone Zero) the clips the metadata marks `file: 2`
 //   <game>/<key>/clips/<name>.glb  (Warfarin, Wuthering Waves) one animation per clip
-//   <game>/<key>/meta.json  source names, clip metadata and the meshes the source hides
+//   <game>/<key>/meta.json  source names, clip metadata, the meshes the source hides, and the props' clip windows
+//                           with their hold transform
 //
 // Each output file is a gzip-compressed GLB with the skeleton, the skins, the reference meshes (POSITION float32,
 // JOINTS_0 u8/u16, WEIGHTS_0 normalized u8) and the clips resampled to 60 fps, the sources' key rate (rotations as
 // normalized int16, translations and scales as float32, shape key weights as normalized int16 on the mesh's node,
 // whose extras name the mesh and its keys). A channel that never leaves the joint's rest value, or holds every
 // shape key at zero, is dropped. Meshes the source hides, such as the other form of a character whose forms share one
-// model, are left out with their shape key channels. The sample rate and the clip metadata are in the root extras.
+// model, are left out with their shape key channels. The sample rate and the clip metadata are in the root extras, along
+// with the props the character holds (`props`, each with the clips it appears in) and the transform that attaches them
+// to a bone (`hold`), when the source provides them.
 //
 // Usage: node scripts/import-character-motion.mjs <raw-dir> <out-dir> [index.json]
 //
@@ -424,6 +427,8 @@ function convertCharacter(game, id, files) {
       sourceName: meta.name,
       heightM: meta.heightM ?? null,
       clips,
+      ...(meta.props?.length ? { props: meta.props } : {}),
+      ...(meta.hold ? { hold: meta.hold } : {}),
     },
     scene: 0,
     scenes: model.json.scenes ?? [{ nodes: [0] }],

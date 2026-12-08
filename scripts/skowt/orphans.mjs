@@ -33,7 +33,10 @@ const referenced = (indexes) => {
   const files = new Set();
   for (const index of indexes) {
     for (const rows of Object.values(index.characters)) {
-      for (const row of Object.values(rows)) if (row.file) files.add(row.file);
+      for (const row of Object.values(rows)) {
+        if (row.file) files.add(row.file);
+        if (row.props?.file) files.add(row.props.file);
+      }
     }
   }
   return files;

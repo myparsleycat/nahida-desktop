@@ -327,11 +327,13 @@
     // Zenless characters keep their story and city clips (metadata `file: 2`) in a second animation file.
     const animMore = roles.includes('animMore') ? await decode(id, 'animMore') : null;
     const toon = roles.includes('toon') ? await decode(id, 'toon') : null;
+    const props = roles.includes('props') ? await decode(id, 'props') : null;
     const liteM = liteModel(model);
     const liteA = liteAnim(anim, model);
     const liteAM = animMore ? liteAnim(animMore, model) : null;
     const fullM = writeGLB(model.json, model.bin);
     const fullT = toon ? writeGLB(toon.json, toon.bin) : null;
+    const fullP = props ? writeGLB(props.json, props.bin) : null;
     const metaM = {
       ...meta,
       materials: (model.json.materials || []).map((m) => m.name),
@@ -346,6 +348,7 @@
     ];
     if (liteAM) entries.splice(2, 0, ['motion/' + game + '/' + key + '/animMore.glb', liteAM]);
     if (fullT) entries.push(['original/' + game + '/' + key + '/toon.glb', fullT]);
+    if (fullP) entries.push(['original/' + game + '/' + key + '/props.glb', fullP]);
     entries.push([
       'original/' + game + '/' + key + '/meta.json',
       enc.encode(JSON.stringify({ source: 'skowt.cc', key, name: meta.name, hidden: meta.hidden ?? [] })),
@@ -394,6 +397,8 @@
         animations: (model.animations ?? []).map(({ hold, ...animation }) => animation),
         roles: model.viewer?.roles ?? null,
         hidden: model.visibility?.hidden ?? [],
+        props: model.props ?? null,
+        hold: model.hold ?? null,
       };
       return { game, key, id, publicId: data.publicId, name: data.name, newRev: meta.rev, meta };
     }

@@ -1,0 +1,229 @@
+import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { gunzipSync, gzipSync } from 'node:zlib';
+
+const IMPORTER = fileURLToPath(new URL('./import-character-original.mjs', import.meta.url));
+const MOTION_IMPORTER = fileURLToPath(new URL('./import-character-motion.mjs', import.meta.url));
+
+function glb(json, bin) {
+  const text = Buffer.from(JSON.stringify(json), 'utf8');
+  const jsonPad = (4 - (text.length % 4)) % 4;
+  const binPad = (4 - (bin.length % 4)) % 4;
+  const jsonLength = text.length + jsonPad;
+  const binLength = bin.length + binPad;
+  const out = Buffer.alloc(12 + 8 + jsonLength + 8 + binLength);
+  out.writeUInt32LE(0x46546c67, 0);
+  out.writeUInt32LE(2, 4);
+  out.writeUInt32LE(out.length, 8);
+  out.writeUInt32LE(jsonLength, 12);
+  out.writeUInt32LE(0x4e4f534a, 16);
+  text.copy(out, 20);
+  out.fill(0x20, 20 + text.length, 20 + jsonLength);
+  out.writeUInt32LE(binLength, 20 + jsonLength);
+  out.writeUInt32LE(0x004e4942, 24 + jsonLength);
+  bin.copy(out, 28 + jsonLength);
+  return out;
+}
+
+// A skinned triangle is the least the importer needs to keep a character: one skinned primitive whose vertices
+// carry POSITION, JOINTS_0 and WEIGHTS_0, with indices.
+function modelGLB() {
+  const positions = Buffer.alloc(36);
+  Float32Array.from([0, 0, 0, 1, 0, 0, 0, 1, 0]).forEach((value, index) => positions.writeFloatLE(value, index * 4));
+  const joints = Buffer.alloc(12);
+  const weights = Buffer.alloc(12);
+  for (let vertex = 0; vertex < 3; vertex++) {
+    weights.writeUInt8(255, vertex * 4);
+  }
+  const indices = Buffer.alloc(8);
+  [0, 1, 2].forEach((index, position) => indices.writeUInt16LE(index, position * 2));
+  const bin = Buffer.concat([positions, joints, weights, indices]);
+  return glb(
+    {
+      asset: { version: '2.0' },
+      scene: 0,
+      scenes: [{ nodes: [0] }],
+      nodes: [{ name: 'Armature', children: [1, 2] }, { name: 'Bone' }, { name: 'Body', mesh: 0, skin: 0 }],
+      meshes: [
+        {
+          name: 'Body',
+          primitives: [{ attributes: { POSITION: 0, JOINTS_0: 1, WEIGHTS_0: 2 }, indices: 3 }],
+        },
+      ],
+      skins: [{ joints: [1] }],
+      accessors: [
+        { bufferView: 0, componentType: 5126, count: 3, type: 'VEC3', min: [0, 0, 0], max: [1, 1, 0] },
+        { bufferView: 1, componentType: 5121, count: 3, type: 'VEC4' },
+        { bufferView: 2, componentType: 5121, count: 3, type: 'VEC4', normalized: true },
+        { bufferView: 3, componentType: 5123, count: 3, type: 'SCALAR' },
+      ],
+      bufferViews: [
+        { buffer: 0, byteOffset: 0, byteLength: 36 },
+        { buffer: 0, byteOffset: 36, byteLength: 12 },
+        { buffer: 0, byteOffset: 48, byteLength: 12 },
+        { buffer: 0, byteOffset: 60, byteLength: 8 },
+      ],
+      buffers: [{ byteLength: bin.length }],
+    },
+    bin,
+  );
+}
+
+// skowt's anim.glb repeats the model's nodes; the importer maps channels by node name.
+function animGLB() {
+  const times = Buffer.alloc(8);
+  times.writeFloatLE(0, 0);
+  times.writeFloatLE(1, 4);
+  const values = Buffer.alloc(24);
+  [0, 0, 0, 0, 1, 0].forEach((value, index) => values.writeFloatLE(value, index * 4));
+  const bin = Buffer.concat([times, values]);
+  return glb(
+    {
+      asset: { version: '2.0' },
+      nodes: [{ name: 'Armature', children: [1, 2] }, { name: 'Bone' }, { name: 'Body' }],
+      animations: [
+        {
+          name: 'Idle',
+          channels: [{ sampler: 0, target: { node: 1, path: 'translation' } }],
+          samplers: [{ input: 0, output: 1, interpolation: 'LINEAR' }],
+        },
+      ],
+      accessors: [
+        { bufferView: 0, componentType: 5126, count: 2, type: 'SCALAR', min: [0], max: [1] },
+        { bufferView: 1, componentType: 5126, count: 2, type: 'VEC3' },
+      ],
+      bufferViews: [
+        { buffer: 0, byteOffset: 0, byteLength: 8 },
+        { buffer: 0, byteOffset: 8, byteLength: 24 },
+      ],
+      buffers: [{ byteLength: bin.length }],
+    },
+    bin,
+  );
+}
+
+function capture(records) {
+  return Buffer.concat(
+    records.flatMap(([name, data]) => {
+      const filename = Buffer.from(name);
+      const header = Buffer.alloc(8);
+      header.writeUInt32LE(filename.length, 0);
+      header.writeUInt32LE(data.length, 4);
+      return [header, filename, data];
+    }),
+  );
+}
+
+test('stores captured props next to the original model and names them in the index', async (t) => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'nahida-character-props-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const raw = path.join(dir, 'raw');
+  const out = path.join(dir, 'out');
+  await mkdir(raw, { recursive: true });
+
+  const model = modelGLB();
+  const meta = Buffer.from(JSON.stringify({ source: 'skowt.cc', name: 'Sample', hidden: [] }));
+  const props = animGLB();
+  await writeFile(
+    path.join(raw, 'gimi-sample.bin.gz'),
+    gzipSync(
+      capture([
+        ['gimi/sample/model.glb', model],
+        ['gimi/sample/props.glb', props],
+        ['gimi/sample/meta.json', meta],
+        ['gimi/plain/model.glb', model],
+        ['gimi/plain/meta.json', meta],
+      ]),
+    ),
+  );
+  execFileSync(process.execPath, [IMPORTER, raw, out], { encoding: 'utf8' });
+
+  const index = JSON.parse(await readFile(path.join(out, 'index.json'), 'utf8'));
+  const row = index.characters.gimi.sample;
+  const packed = await readFile(path.join(out, row.props.file));
+  assert.deepEqual(gunzipSync(packed), props);
+  assert.equal(row.props.size, packed.length);
+  assert.equal(row.props.sha256, createHash('sha256').update(packed).digest('hex'));
+  assert.equal(row.props.file, `gimi/sample.props.${row.props.sha256.slice(0, 12)}.glb.gz`);
+  assert.equal(index.characters.gimi.plain.props, undefined);
+});
+
+// Shapes as skowt serves them: props list each prop's clip windows, and GIMI adds the weapon-bone transform.
+const PROPS = [{ slug: 'weapon', label: 'Weapon', moves: { Idle: [0, 4] } }];
+const HOLD = {
+  r: [0, 0, 0, 1],
+  s: [1, 1, 1],
+  t: [0, 0, 0],
+  bone: 'WeaponHold',
+  sheath: { r: [0.13051, -0.694958, 0.016832, 0.706906], t: [0.4, -0.334, -0.194], bone: 'Bip001 Spine2' },
+};
+
+test('carries captured props and hold into the motion extras', async (t) => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'nahida-character-props-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const raw = path.join(dir, 'raw');
+  const out = path.join(dir, 'out');
+  await mkdir(raw, { recursive: true });
+
+  const model = modelGLB();
+  const anim = animGLB();
+  const meta = (extra) =>
+    Buffer.from(
+      JSON.stringify({ source: 'skowt.cc', name: 'Sample', animations: [{ name: 'Idle' }], hidden: [], ...extra }),
+    );
+  await writeFile(
+    path.join(raw, 'gimi-sample.bin.gz'),
+    gzipSync(
+      capture([
+        ['gimi/sample/model.glb', model],
+        ['gimi/sample/anim.glb', anim],
+        ['gimi/sample/meta.json', meta({ props: PROPS, hold: HOLD })],
+        ['gimi/plain/model.glb', model],
+        ['gimi/plain/anim.glb', anim],
+        ['gimi/plain/meta.json', meta({})],
+      ]),
+    ),
+  );
+  execFileSync(process.execPath, [MOTION_IMPORTER, raw, out], { encoding: 'utf8' });
+
+  const index = JSON.parse(await readFile(path.join(out, 'index.json'), 'utf8'));
+  const extras = async (row) => {
+    const packed = gunzipSync(await readFile(path.join(out, row.file)));
+    return JSON.parse(packed.subarray(20, 20 + packed.readUInt32LE(12)).toString('utf8')).extras;
+  };
+  const sample = await extras(index.characters.gimi.sample);
+  assert.deepEqual(sample.props, PROPS);
+  assert.deepEqual(sample.hold, HOLD);
+  assert.deepEqual(sample.clips.map((clip) => clip.name), ['Idle']);
+  const plain = await extras(index.characters.gimi.plain);
+  assert.equal(plain.props, undefined);
+  assert.equal(plain.hold, undefined);
+});
+
+// orphans.mjs reads every staged original .glb.gz as a GLB, so a corrupt props record must fail the import.
+test('rejects a props record that is not a GLB', async (t) => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'nahida-character-props-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const raw = path.join(dir, 'raw');
+  await mkdir(raw, { recursive: true });
+
+  await writeFile(
+    path.join(raw, 'gimi-sample.bin.gz'),
+    gzipSync(
+      capture([
+        ['gimi/sample/model.glb', modelGLB()],
+        ['gimi/sample/props.glb', Buffer.from('captured props')],
+        ['gimi/sample/meta.json', Buffer.from(JSON.stringify({ source: 'skowt.cc', name: 'Sample', hidden: [] }))],
+      ]),
+    ),
+  );
+  const result = spawnSync(process.execPath, [IMPORTER, raw, path.join(dir, 'out')], { encoding: 'utf8' });
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /gimi\/sample: invalid props\.glb: not a GLB/);
+});

@@ -56,6 +56,12 @@ checked in the app.
 the source mesh and attach `{targetNames, mesh}`. Node and mesh names differ for
 many characters. Matching by name drops all shape key channels.
 
+Props capture (2026-12-08): `capture-page.js` decodes the `props` role when the
+asset lists it, `prep.mjs` and the helper copy `props` and `hold` into the motion
+metadata, and `import-character-original.mjs` stores the props glTF unchanged and
+links it from the original index row as `props`. No capture run has used this yet;
+characters captured earlier gain props only with `diff.mjs --recapture <game>`.
+
 ---
 
 ## 1. Access status and stop conditions
@@ -320,7 +326,7 @@ node scripts/import-character-original.mjs scripts/skowt/work/batches/original s
 Check the last line from each importer.
 
 - Motion: `N characters, ... MB`
-- Original: `N characters, models ... MB, M textures ... MB`
+- Original: `N characters, models ... MB, M textures ... MB, props ... MB`
 - `N` should match the file count from step 8.
 
 If either importer fails, record the `<game>/<key>` from the exception, then
@@ -446,7 +452,7 @@ Use this report format.
 
 ```text
 - Capture: <n>/<target> (by game: ...)
-- Conversion: motion <n>, original <n>, textures <n>
+- Conversion: motion <n>, original <n>, textures <n>, props <n>
 - Upload: motion <n> files <mb>, original <n> files <mb>
 - R2 verification: index <true/false>, model <true/false>, texture <true/false>
 - build/test/lint: <pass/fail>
@@ -555,7 +561,14 @@ extract the JSON and binary chunks.
 - `animMore` (Zenless characters) has the same nodes as `anim` and holds the
   clips the metadata marks `file: 2`, such as the story and city clips.
 - `toon` is an image-only glTF.
-- `props` and `physics` are not captured.
+- `props` holds the props the character carries, such as a weapon, a teacup or a
+  drone, as a glTF of its own. It is captured to
+  `original/<game>/<key>/props.glb`; `metadata.model.props` lists each prop as
+  `{slug, label, moves}`, where `moves` maps a clip name to its `[from, to]`
+  seconds. GIMI also serves `metadata.model.hold`, the `{r, s, t, bone}`
+  transform that attaches props to a bone plus an optional `sheath` transform.
+  Both are kept in the motion `meta.json` and the motion file's root extras.
+  `physics` is not captured.
 
 `metadata.model.visibility.hidden` lists the meshes the viewer hides, such as
 the other form of a character whose forms share one model. The helper stores it
@@ -577,6 +590,7 @@ motion/<game>/<key>/animMore.glb clips from the animMore role (if present)
 motion/<game>/<key>/meta.json    roles, animations, heightM …
 original/<game>/<key>/model.glb  full glTF (texture paths in material extras.textures)
 original/<game>/<key>/toon.glb   toon (if present)
+original/<game>/<key>/props.glb  held props (if present)
 original/<game>/<key>/meta.json
 ```
 

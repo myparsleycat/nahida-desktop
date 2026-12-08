@@ -7,6 +7,7 @@
 //   <game>/<key>/model.glb           the source model with every mesh attribute, its materials and (skowt, Wuthering
 //                                    Waves) images
 //   <game>/<key>/toon.glb            (skowt) the material textures that model.glb does not embed
+//   <game>/<key>/props.glb           (skowt) the props the character holds, as a glTF of their own
 //   <game>/<key>/textures/<hash>     (Warfarin) the external image buffers model.glb references
 //   <game>/<key>/meta.json           source names and the meshes the source hides, such as the other form of a
 //                                    character whose forms share one model; those meshes are left out
@@ -18,7 +19,8 @@
 // the eyes. Textures are written once as textures/<sha12>.webp,
 // shared between characters, and referenced by file, size and SHA-256. skowt splits some images into a colour image
 // (<name> or <name>.rgb) and a lossless alpha image (<name>.alpha) whose red channel is the alpha; the reference keeps
-// both and says which channel holds the alpha.
+// both and says which channel holds the alpha. Props are kept as the source's own glTF at
+// <game>/<id>.props.<sha12>.glb.gz, and the index row names it as `props`.
 //
 // Usage: node scripts/import-character-original.mjs <raw-dir> <out-dir> [index.json]
 //
@@ -458,6 +460,7 @@ async function main() {
   const store = new TextureStore(outDir);
   const index = {};
   let total = 0;
+  let propsTotal = 0;
   for (const batch of batches) {
     const characters = readBatch(await readFile(path.join(rawDir, batch)));
     for (const { game, key, files } of characters.values()) {
@@ -468,15 +471,34 @@ async function main() {
       const file = `${game}/${id}.${digest.slice(0, 12)}.glb.gz`;
       await mkdir(path.join(outDir, game), { recursive: true });
       await writeFile(path.join(outDir, file), packed);
+      let props;
+      if (files.has('props.glb')) {
+        const propsGLB = files.get('props.glb');
+        try {
+          parseGLB(propsGLB);
+        } catch (error) {
+          throw new Error(`${game}/${key}: invalid props.glb: ${error.message}`);
+        }
+        const propsPacked = gzipSync(propsGLB, { level: 9 });
+        const propsDigest = sha256(propsPacked);
+        props = {
+          file: `${game}/${id}.props.${propsDigest.slice(0, 12)}.glb.gz`,
+          size: propsPacked.length,
+          sha256: propsDigest,
+        };
+        await writeFile(path.join(outDir, props.file), propsPacked);
+        propsTotal += propsPacked.length;
+      }
       index[game] ??= {};
       if (index[game][id]) {
         throw new Error(`${game}/${id} appears twice`);
       }
-      index[game][id] = { file, size: packed.length, sha256: digest };
+      index[game][id] = { file, size: packed.length, sha256: digest, ...(props ? { props } : {}) };
       total += packed.length;
       console.log(
         `${game}/${id}: ${stats.vertices} vertices, ${stats.triangles} triangles, ${stats.targets} shape keys,` +
-          ` ${(packed.length / 1e6).toFixed(2)} MB; ${stats.textures} textures ${(stats.textureBytes / 1e6).toFixed(2)} MB`,
+          ` ${(packed.length / 1e6).toFixed(2)} MB; ${stats.textures} textures ${(stats.textureBytes / 1e6).toFixed(2)} MB` +
+          (props ? `; props ${(props.size / 1e6).toFixed(2)} MB` : ''),
       );
     }
   }
@@ -484,7 +506,7 @@ async function main() {
   const count = Object.values(index).reduce((n, rows) => n + Object.keys(rows).length, 0);
   console.log(
     `${count} characters, models ${(total / 1e6).toFixed(1)} MB, ` +
-      `${store.written.size} textures ${(store.bytes / 1e6).toFixed(1)} MB`,
+      `${store.written.size} textures ${(store.bytes / 1e6).toFixed(1)} MB, props ${(propsTotal / 1e6).toFixed(1)} MB`,
   );
 }
 

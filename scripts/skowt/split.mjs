@@ -4,7 +4,7 @@
 //
 // Reads  work/incoming/<game>-<key>.bin.gz   (records prefixed motion/ or original/)
 // Writes work/batches/motion/<game>-<key>.bin.gz    <game>/<key>/{model.glb,anim.glb,animMore.glb,meta.json}
-//        work/batches/original/<game>-<key>.bin.gz  <game>/<key>/{model.glb,toon.glb,meta.json}
+//        work/batches/original/<game>-<key>.bin.gz  <game>/<key>/{model.glb,toon.glb,props.glb,meta.json}
 //        work/raw-original/<game>/<key>/...         extracted original files (for merge-toon.mjs)
 
 import { createReadStream, readdirSync } from 'node:fs';
