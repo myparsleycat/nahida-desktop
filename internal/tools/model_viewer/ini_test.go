@@ -523,7 +523,7 @@ func TestModelViewerUnusedResourceDoesNotConsumeLoadBudget(t *testing.T) {
 		{Name: "Used", Filename: "missing.buf", Stride: 40},
 		{Name: "Unused", Filename: `..\..\escape.buf`, Stride: 40},
 	}
-	if err := budget.validateReferencedResources(root, resources, map[string]bool{"used": true}); err != nil {
+	if err := budget.validateReferencedResourcesContext(context.Background(), root, resources, map[string]bool{"used": true}); err != nil {
 		t.Fatalf("unused resource affected budget: %v", err)
 	}
 }
