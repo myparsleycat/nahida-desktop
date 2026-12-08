@@ -1,6 +1,7 @@
 package modelviewer
 
 import (
+	"fmt"
 	"bytes"
 	"context"
 	"encoding/binary"
