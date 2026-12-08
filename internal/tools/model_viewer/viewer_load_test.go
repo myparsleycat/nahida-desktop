@@ -371,6 +371,314 @@ format = DXGI_FORMAT_R32_UINT
 	}
 }
 
+func TestLoadModViewerBindsCapturedPositionsByIndexBuffer(t *testing.T) {
+	const legsBlend = `[TextureOverrideLegsBlend]
+run = CommandListLegsBlend
+`
+	const legsBlendLOD0 = `[TextureOverrideLegsBlend.LOD0]
+run = CommandListLegsBlend
+`
+	const frameZeroPosition = `[CommandListLegsBlend]
+if $frame == 0
+vb0 = ResourceLegsPosition.0
+endif
+`
+	const frameOnePosition = `if $frame == 1
+vb0 = ResourceLegsPosition.1
+endif
+`
+	const skippedCapture = `[TextureOverrideLegsA.LOD1]
+hash = 0133abcd
+handling = skip
+pre run = CommandListLegsLOD1
+[CommandListLegsLOD1]
+run = CommandListCopyLegs
+[CommandListCopyLegs]
+ResourceCaptured = copy vb0 unless_null
+`
+	for _, test := range []struct {
+		name, beforeCapture, extra    string
+		frameZeroIB, frameOneIB       string
+		positionOverrides, lodSuffix  string
+		afterFrameOneIB, capturePhase string
+		consumerPhase, consumerLOD    string
+		beforeDraw, producerIBs       string
+		want                          [2][]float32
+	}{
+		{name: "frame-specific positions", want: [2][]float32{{10}, {20}}},
+		{
+			name:        "producer inherits index buffer",
+			producerIBs: "handling = skip",
+			want:        [2][]float32{{10}, {20}},
+		},
+		{
+			name:        "producer clears its own index buffer",
+			producerIBs: "ib = null",
+			want:        [2][]float32{{10}, {20}},
+		},
+		{
+			name:        "inherited capture with unrelated index buffer",
+			producerIBs: "handling = skip",
+			frameZeroIB: "OtherAIB.0",
+			frameOneIB:  "OtherAIB.1",
+		},
+		{
+			name: "LOD0 position override",
+			positionOverrides: legsBlendLOD0 + `[TextureOverrideLegsBlend.LOD1]
+vb0 = ResourcePos
+` + frameZeroPosition + frameOnePosition,
+			want: [2][]float32{{10}, {20}},
+		},
+		{
+			name:              "qualified LOD0 index buffers",
+			frameZeroIB:       "LegsAIB.On",
+			frameOneIB:        "LegsAIB.Off",
+			positionOverrides: legsBlendLOD0 + frameZeroPosition + frameOnePosition,
+			lodSuffix:         ".LOD0",
+			want:              [2][]float32{{10}, {20}},
+		},
+		{
+			name:              "qualified index buffers read by LOD0 draw",
+			frameZeroIB:       "LegsAIB.On",
+			frameOneIB:        "LegsAIB.Off",
+			positionOverrides: legsBlendLOD0 + frameZeroPosition + frameOnePosition,
+			consumerLOD:       ".LOD0",
+			want:              [2][]float32{{10}, {20}},
+		},
+		{
+			name:              "shared capture name in skipped LOD",
+			positionOverrides: legsBlendLOD0 + frameZeroPosition + frameOnePosition,
+			lodSuffix:         ".LOD0",
+			extra: `[TextureOverrideLegsA.LOD1]
+hash = 0133abcd
+handling = skip
+ResourceCaptured = copy vb0 unless_null
+ib = ResourceLegsBIB
+`,
+			want: [2][]float32{{10}, {20}},
+		},
+		{
+			name:              "command lists called only by skipped LOD",
+			positionOverrides: legsBlendLOD0 + frameZeroPosition + frameOnePosition,
+			lodSuffix:         ".LOD0",
+			extra:             skippedCapture,
+			want:              [2][]float32{{10}, {20}},
+		},
+		{
+			name:              "command list also called by active LOD",
+			positionOverrides: legsBlendLOD0 + frameZeroPosition + frameOnePosition,
+			lodSuffix:         ".LOD0",
+			extra: skippedCapture + `[TextureOverrideOtherLegs.LOD0]
+hash = 1133abcd
+handling = skip
+run = CommandListCopyLegs
+`,
+		},
+		{
+			name:         "explicit pre capture",
+			capturePhase: "pre ",
+			want:         [2][]float32{{10}, {20}},
+		},
+		{
+			name:          "pre bindings in captured draw",
+			consumerPhase: "pre ",
+			want:          [2][]float32{{10}, {20}},
+		},
+		{
+			name:       "index buffer aliases with different components",
+			frameOneIB: "AlternateLegsAIB.1",
+			positionOverrides: legsBlend + frameZeroPosition + `[TextureOverrideAlternateLegsBlend]
+` + frameOnePosition,
+			want: [2][]float32{{10}, {20}},
+		},
+		{
+			name: "deferred position cleanup",
+			positionOverrides: legsBlend + `post run = CommandListLegsCleanup
+` + frameZeroPosition + frameOnePosition + `[CommandListLegsCleanup]
+vb0 = null
+`,
+			want: [2][]float32{{10}, {20}},
+		},
+		{
+			name: "conflicting position in one frame",
+			extra: `[TextureOverrideLegsPosition]
+if $frame == 1
+vb0 = ResourcePos
+endif
+`,
+			want: [2][]float32{{10}, nil},
+		},
+		{
+			name: "vb0 changed before capture",
+			beforeCapture: `if $frame == 1
+vb0 = null
+endif
+`,
+			want: [2][]float32{{10}, nil},
+		},
+		{
+			name: "custom shader run before capture",
+			beforeCapture: `if $frame == 1
+pre run = CustomShaderLegsCleanup
+endif
+`,
+			extra: `[CustomShaderLegsCleanup]
+vb0 = null
+`,
+			want: [2][]float32{{10}, nil},
+		},
+		{
+			name:            "index buffer cleared before draw",
+			afterFrameOneIB: "pre ib = null\n",
+			want:            [2][]float32{{10}, nil},
+		},
+		{
+			name: "index buffer cleared in captured draw",
+			beforeDraw: `if $frame == 1
+ib = null
+endif
+`,
+			want: [2][]float32{{10}, nil},
+		},
+		{
+			name: "position buffer cleared in captured draw",
+			beforeDraw: `if $frame == 1
+pre vb0 = null
+endif
+`,
+			want: [2][]float32{{10}, nil},
+		},
+		{
+			name:       "deferred consumer cleanup",
+			beforeDraw: "post run = CommandListClearConsumer\n",
+			extra: `[CommandListClearConsumer]
+ib = null
+vb0 = null
+`,
+			want: [2][]float32{{10}, {20}},
+		},
+		{
+			name:       "deferred consumer buffer restore",
+			beforeDraw: "post run = CommandListRestoreConsumer\n",
+			extra: `[CommandListRestoreConsumer]
+vb0 = ref ResourceLegsPosition.0
+`,
+			want: [2][]float32{{10}, {20}},
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			dir := t.TempDir()
+			frameZeroIB := cmp.Or(test.frameZeroIB, "LegsAIB.0")
+			frameOneIB := cmp.Or(test.frameOneIB, "LegsAIB.1")
+			for frame := range 2 {
+				positions := make([]byte, 8*40)
+				for vertex := range 8 {
+					row := positions[vertex*40:]
+					binary.LittleEndian.PutUint32(row, math.Float32bits(float32((frame+1)*10+vertex)))
+					binary.LittleEndian.PutUint32(row[4:], math.Float32bits(float32(vertex/2)))
+				}
+				writeTextureFile(t, dir, fmt.Sprintf("legs%d.buf", frame), positions)
+			}
+			fixture := loadViewerFixture(t, dir, `[Constants]
+global $frame = 0
+global $fps = 30
+global $useCapture = 1
+[KeyCapture]
+type = cycle
+$useCapture = 0,1
+[Present]
+$frame = (time * $fps) // 1
+[TextureOverrideBodyA`+cmp.Or(test.consumerLOD, test.lodSuffix)+`]
+hash = 8765abcd
+ib = ResourceBodyIB
+vb0 = ResourcePos
+vb1 = ResourceTc
+drawindexed = 3, 0, 0
+`+test.consumerPhase+`ib = Resource`+frameZeroIB+`
+`+test.consumerPhase+`vb0 = ResourceCaptured
+`+test.beforeDraw+`drawindexed = 3, 0, 0
+ib = ResourceLegsBIB
+drawindexed = 3, 0, 0
+[TextureOverrideLegsA`+test.lodSuffix+`]
+hash = 0123abcd
+match_first_index = 0
+handling = skip
+`+test.beforeCapture+`if $useCapture == 1
+`+test.capturePhase+`ResourceCaptured = copy vb0 unless_null
+endif
+`+cmp.Or(test.producerIBs, "run = CommandListLegsIB")+`
+[CommandListLegsIB]
+if $frame == 0
+ib = Resource`+frameZeroIB+`
+else if $frame == 1
+ib = Resource`+frameOneIB+`
+`+test.afterFrameOneIB+`endif
+`+cmp.Or(test.positionOverrides, legsBlend+frameZeroPosition+frameOnePosition)+`[ResourceCaptured]
+[Resource`+frameZeroIB+`]
+filename = bodyb.ib
+format = DXGI_FORMAT_R32_UINT
+[Resource`+frameOneIB+`]
+filename = bodyb.ib
+format = DXGI_FORMAT_R32_UINT
+[ResourceLegsBIB]
+filename = bodyc.ib
+format = DXGI_FORMAT_R32_UINT
+[ResourceLegsPosition.0]
+filename = legs0.buf
+stride = 40
+[ResourceLegsPosition.1]
+filename = legs1.buf
+stride = 40
+`+test.extra+viewerBodyResources)
+			for capture := range 2 {
+				for frame := range 2 {
+					_, evaluated := EvaluateViewerState(fixture.result, map[string]any{
+						"frame": frame, "useCapture": capture,
+					}, "")
+					var positions []float32
+					for index, mesh := range fixture.result.Meshes {
+						if !evaluated[index].Visible {
+							continue
+						}
+						source, ok := fixture.service.DrawSource(fixture.result.MemorySessionID, mesh.ID)
+						if ok && source.IB == "BodyIB" {
+							continue
+						}
+						if !ok || source.IB != frameZeroIB {
+							t.Fatalf("capture=%d frame=%d: unexpected draw %+v", capture, frame, source)
+						}
+						if variant := evaluated[index].PositionVariant; variant >= 0 {
+							data := readModelViewerProtocolBytes(
+								t,
+								fixture.protocol,
+								mesh.PositionVariants[variant].GeometryURL,
+							)
+							x := math.Float32frombits(binary.LittleEndian.Uint32(data[modelViewerVariantHeaderBytes:]))
+							positions = append(positions, x)
+							continue
+						}
+						geometry := readViewerMesh(t, fixture.protocol, mesh.GeometryURL)
+						positions = append(positions, geometry.Positions[0])
+					}
+					var want []float32
+					if capture == 1 {
+						want = test.want[frame]
+					}
+					if !slices.Equal(positions, want) {
+						t.Errorf(
+							"capture=%d frame=%d: visible positions = %v, want %v",
+							capture,
+							frame,
+							positions,
+							want,
+						)
+					}
+				}
+			}
+		})
+	}
+}
+
 func TestLoadModViewerLoadsINIBuffersAndTexturesWithoutAssetLayout(t *testing.T) {
 	dir := t.TempDir()
 	writeTextureFile(t, dir, "diffuse.png", encodeTinyPNG())

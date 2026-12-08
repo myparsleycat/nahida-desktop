@@ -85,9 +85,19 @@ type modelViewerSymbolicScanContext struct {
 	sectionName    string
 	commandForm    string
 	resourcesOnly  bool
+	postPhase      bool
+	postRuns       []modelViewerSymbolicPostRun
 	streamCaptures *modelViewerGameStreamCaptures
+	vertexCapture  *modelViewerVertexCaptureScan
 	assigned       map[string]modelViewerAssignedValue
 	derived        map[string]modelViewerSymbolicNumber
+}
+
+type modelViewerSymbolicPostRun struct {
+	line        string
+	commandForm string
+	stack       []modelViewerSymbolicBranchFrame
+	visiting    map[string]bool
 }
 
 // modelViewerSymbolicRootScanner scans several root sections of one INI. The section lookup and condition
@@ -98,6 +108,7 @@ type modelViewerSymbolicRootScanner struct {
 	lookup         map[string]modINISection
 	variables      modelViewerConditionVariables
 	streamCaptures *modelViewerGameStreamCaptures
+	vertexCapture  *modelViewerVertexCaptureScan
 }
 
 func newModelViewerSymbolicRootScanner(
@@ -120,7 +131,7 @@ func (s *modelViewerSymbolicRootScanner) scan(
 	// These callers inspect resource histories, so draw snapshots would be discarded.
 	ctx := &modelViewerSymbolicScanContext{
 		lookup: s.lookup, variables: variables, sectionName: section.Name, resourcesOnly: true,
-		streamCaptures: s.streamCaptures,
+		streamCaptures: s.streamCaptures, vertexCapture: s.vertexCapture,
 	}
 	state := &modelViewerSymbolicSectionState{
 		buffers:          make(map[string][]modelViewerSymbolicAssignment),
@@ -171,7 +182,6 @@ func collectModelViewerSymbolicDrawRecords(
 		); err != nil {
 			return nil, nil, err
 		}
-		state.keepRabbitFXReleasedDrawsOnGameTextures()
 		// EFMI overrides skip through their shared dispatcher, so a draw callback
 		// with its drawindexed removed hides the component instead of drawing it.
 		// The implicit draw survives only in states where that skip is not reached.
@@ -198,6 +208,17 @@ func collectModelViewerSymbolicDrawRecords(
 				state.bufferAssignments("vb0"),
 			)
 		}
+		ctx.postPhase = true
+		for _, run := range ctx.postRuns {
+			ctx.commandForm = run.commandForm
+			if err := ctx.scan([]string{run.line}, state, run.stack, run.visiting); err != nil {
+				return nil, nil, err
+			}
+		}
+		ctx.postPhase = false
+		ctx.postRuns = nil
+		ctx.commandForm = ""
+		state.keepRabbitFXReleasedDrawsOnGameTextures()
 		output = append(output, state.draws...)
 	}
 	output = dropModelViewerCrossIBSourceDraws(keepModelViewerPreviewLODRecords(output))
@@ -283,15 +304,51 @@ func (c *modelViewerSymbolicScanContext) scan(
 			continue
 		}
 		key, value = strings.TrimSpace(key), strings.TrimSpace(value)
+		if c.vertexCapture != nil {
+			phase, target := splitModelViewerAssignmentTarget(key)
+			if phase == "post" {
+				continue
+			}
+			key = target
+		} else if !c.resourcesOnly && strings.HasPrefix(lower, "pre") {
+			if phase, target := splitModelViewerAssignmentTarget(key); phase == "pre" {
+				switch strings.ToLower(target) {
+				case "ib", "vb0", "vb1", "vb2", "vb4":
+					key = target
+				}
+			}
+		}
 		conditions := modelViewerSymbolicStackConditions(stack)
 		sequence := modelViewerSymbolicStackSequence(stack)
 		if len(conditions) == 0 {
 			continue
 		}
+		if !c.resourcesOnly && strings.HasPrefix(lower, "post") {
+			if phase, target := splitModelViewerAssignmentTarget(
+				key,
+			); phase == "post" &&
+				strings.EqualFold(target, "run") {
+				if !c.postPhase {
+					c.postRuns = append(c.postRuns, modelViewerSymbolicPostRun{
+						line: line, commandForm: c.commandForm, stack: slices.Clone(stack), visiting: visiting,
+					})
+					continue
+				}
+				key = target
+			}
+		}
 		c.recordAssignment(key, value, len(stack), conditions)
+		if capture := c.vertexCapture; capture != nil && capture.target != "" && strings.EqualFold(key, "vb0") {
+			capture.changedVB0 = modelViewerDNFMergeExact(capture.changedVB0, conditions)
+		}
 		if nested := modelViewerNestedSectionName(key, value); nested != "" {
 			name := modelViewerNormalizeKey(nested)
 			section, exists := c.lookup[name]
+			bounded := exists && !visiting[name] && c.expansions < maxModelViewerDirectRunExpansions
+			if capture := c.vertexCapture; capture != nil &&
+				(!bounded || !strings.EqualFold(section.Header, "CommandList")) {
+				capture.changedVB0 = modelViewerDNFMergeExact(capture.changedVB0, conditions)
+			}
 			if !exists && !c.resourcesOnly && strings.EqualFold(key, "run") &&
 				(name == "commandlistskintexture" || name == "commandlistzzmiv1skintexture") {
 				state.zzmiSkinTexture = modelViewerDNFMergeExact(state.zzmiSkinTexture, conditions)
@@ -299,7 +356,7 @@ func (c *modelViewerSymbolicScanContext) scan(
 			if !exists && name == modelViewerRabbitFXSetTextures && strings.EqualFold(key, "run") {
 				state.applyRabbitFXTextures(conditions)
 			}
-			if !exists || visiting[name] || c.expansions >= maxModelViewerDirectRunExpansions {
+			if !bounded {
 				continue
 			}
 			c.expansions++
@@ -340,14 +397,17 @@ func (c *modelViewerSymbolicScanContext) scan(
 			}
 		case "ib", "vb1", "vb2", "vb4":
 			resource := modelViewerTrimResourcePrefix(value)
+			cleared := strings.EqualFold(value, "null")
 			if state.originalOverride != nil && strings.EqualFold(key, "ib") && resource != "" {
 				*state.originalOverride = modelViewerDNFOr(*state.originalOverride, conditions)
 			}
-			if resource != "" && !strings.EqualFold(resource, "null") {
+			if resource != "" && (!cleared ||
+				(c.vertexCapture != nil || !c.resourcesOnly) && strings.EqualFold(key, "ib")) {
 				state.buffers[strings.ToLower(key)] = append(
 					state.buffers[strings.ToLower(key)],
 					modelViewerSymbolicAssignment{
-						resource: resource, conditions: cloneModelViewerDNF(conditions), sequence: sequence,
+						resource: resource, cleared: cleared, conditions: cloneModelViewerDNF(conditions),
+						sequence: sequence,
 					},
 				)
 				delete(state.resolvedBuffers, strings.ToLower(key))
@@ -371,6 +431,13 @@ func (c *modelViewerSymbolicScanContext) scan(
 		case `resource\rabbitfx\fxmap`:
 			state.assignRabbitFXMap(value, conditions, sequence)
 		default:
+			if capture := c.vertexCapture; capture != nil && capture.target != "" &&
+				modelViewerNormalizeKey(modelViewerResourceToken(key)) == capture.target &&
+				modelViewerVB0CaptureRE.MatchString(value) {
+				if inherited, exact := excludeModelViewerConditions(conditions, capture.changedVB0); exact {
+					capture.conditions = inherited
+				}
+			}
 			if strings.HasPrefix(strings.ToLower(key), "resource") || modelViewerUAVSlotRE.MatchString(key) {
 				c.copyBuffer(state, key, value, conditions, sequence)
 			}
@@ -595,7 +662,7 @@ func (c *modelViewerSymbolicScanContext) copyBuffer(
 		return
 	}
 	if source == "null" {
-		if key == "vb0" && c.streamCaptures == nil {
+		if key == "vb0" && c.streamCaptures == nil && c.vertexCapture == nil && c.resourcesOnly {
 			return
 		}
 		s.buffers[key] = append(s.buffers[key], modelViewerSymbolicAssignment{
@@ -755,6 +822,9 @@ func bindModelViewerBufferVariants(
 	var next []modelViewerSymbolicBufferVariant
 	for _, variant := range variants {
 		for _, assignment := range assignments {
+			if assignment.cleared && (slot == "ib" || slot == "vb0") {
+				continue
+			}
 			conditions := conjoin(variant.conditions, assignment.conditions)
 			if len(conditions) == 0 {
 				continue
@@ -800,7 +870,7 @@ func appendModelViewerFallbackVertexBuffers(
 	assignments []modelViewerSymbolicAssignment,
 ) []modelViewerSymbolicAssignment {
 	for _, assignment := range assignments {
-		if assignment.resource == "" {
+		if assignment.resource == "" || assignment.cleared {
 			continue
 		}
 		key := modelViewerNormalizeKey(assignment.resource) + "|" + modelViewerSymbolicDNFKey(assignment.conditions)

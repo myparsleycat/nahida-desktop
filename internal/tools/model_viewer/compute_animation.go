@@ -627,6 +627,22 @@ func collectModelViewerReachableComputeSections(sections []modINISection) map[st
 }
 
 func modelViewerReachableSections(sections []modINISection, root func(string) bool) map[string]bool {
+	reachable, _ := walkModelViewerCommandSections(sections, func(section modINISection) bool {
+		return root(section.Header)
+	}, func(key, value string) string {
+		if strings.EqualFold(key, "run") {
+			return strings.TrimSpace(value)
+		}
+		return ""
+	})
+	return reachable
+}
+
+func walkModelViewerCommandSections(
+	sections []modINISection,
+	root func(modINISection) bool,
+	nestedName func(key, value string) string,
+) (map[string]bool, bool) {
 	lookup := make(map[string]modINISection)
 	for _, section := range sections {
 		if strings.EqualFold(section.Header, "CommandList") || strings.EqualFold(section.Header, "CustomShader") {
@@ -635,7 +651,7 @@ func modelViewerReachableSections(sections []modINISection, root func(string) bo
 	}
 	queue := make([]modINISection, 0)
 	for _, section := range sections {
-		if root(section.Header) {
+		if root(section) {
 			queue = append(queue, section)
 		}
 	}
@@ -647,10 +663,14 @@ func modelViewerReachableSections(sections []modINISection, root func(string) bo
 		for _, raw := range section.Lines {
 			line := strings.TrimSpace(strings.SplitN(raw, ";", 2)[0])
 			left, right, ok := strings.Cut(line, "=")
-			if !ok || !strings.EqualFold(modelViewerAssignmentTarget(left), "run") {
+			if !ok {
 				continue
 			}
-			key := modelViewerNormalizeKey(strings.TrimSpace(right))
+			name := nestedName(modelViewerAssignmentTarget(left), right)
+			if name == "" {
+				continue
+			}
+			key := modelViewerNormalizeKey(name)
 			nested, exists := lookup[key]
 			if !exists || reachable[key] {
 				continue
@@ -660,7 +680,7 @@ func modelViewerReachableSections(sections []modINISection, root func(string) bo
 			expansions++
 		}
 	}
-	return reachable
+	return reachable, len(queue) == 0
 }
 
 func collectModelViewerComputePasses(section modINISection) []modelViewerComputePass {

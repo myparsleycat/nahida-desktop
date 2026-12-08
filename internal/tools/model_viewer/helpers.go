@@ -62,11 +62,21 @@ func sectionValue(lines []string, key string) string {
 // modelViewerAssignmentTarget is the left side of a command list assignment
 // without the pre or post keyword that schedules it.
 func modelViewerAssignmentTarget(left string) string {
+	_, target := splitModelViewerAssignmentTarget(left)
+	return target
+}
+
+func splitModelViewerAssignmentTarget(left string) (phase, target string) {
 	fields := strings.Fields(left)
-	if len(fields) == 2 && (strings.EqualFold(fields[0], "pre") || strings.EqualFold(fields[0], "post")) {
-		return fields[1]
+	if len(fields) == 2 {
+		switch {
+		case strings.EqualFold(fields[0], "pre"):
+			return "pre", fields[1]
+		case strings.EqualFold(fields[0], "post"):
+			return "post", fields[1]
+		}
 	}
-	return strings.TrimSpace(left)
+	return "", strings.TrimSpace(left)
 }
 
 func modelViewerSectionAssignments(section modINISection, visit func(key, value string)) {

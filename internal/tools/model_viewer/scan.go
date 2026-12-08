@@ -451,6 +451,7 @@ func completeModelViewerResolvedDraws(
 	conditionVariables modelViewerConditionVariables,
 	resources map[string]modelViewerResource,
 	streamPositions map[string][]modelViewerSymbolicAssignment,
+	vertexCaptures map[string]modelViewerVertexCapture,
 	bufferConditions *modelViewerBufferConditions,
 ) []modelViewerResolvedDraw {
 	output := make([]modelViewerResolvedDraw, 0, len(records))
@@ -470,13 +471,8 @@ func completeModelViewerResolvedDraws(
 		state.ib = cmp.Or(state.ib, global.ib)
 		ib := resources[modelViewerNormalizeKey(state.ib)]
 		ibName := cmp.Or(ib.Name, state.ib)
-		component := modelViewerComponentFromIB(ibName)
 		dotLOD := modelViewerDotLODRE.MatchString(record.sectionName)
-		if dotLOD {
-			if base, _, qualified := strings.Cut(ibName, "."); qualified && strings.HasSuffix(base, "IB") {
-				component = modelViewerComponentFromIB(base)
-			}
-		}
+		component := modelViewerComponentFromIB(ibName, dotLOD)
 		// DBMT names the vertex buffer overrides after the hash in the IB names, which can differ from the override's
 		// own hash key, so the key only stands in when the names hold none.
 		hash := cmp.Or(
@@ -530,12 +526,20 @@ func completeModelViewerResolvedDraws(
 			}
 			variant.state = applyModelViewerGlobalVertexBuffers(variant.state, global, layoutName)
 			resolved := []modelViewerSymbolicBufferVariant{variant}
-			if positions := streamPositions[modelViewerNormalizeKey(variant.state.vb0)]; len(positions) != 0 {
+			positionKey := modelViewerNormalizeKey(variant.state.vb0)
+			if positions := streamPositions[positionKey]; len(positions) != 0 {
 				resolved = bindModelViewerBufferVariants(resolved, "vb0", positions, bufferConditions.and)
 			} else if layoutName != "wwmi" && variant.state.vb0 == "" {
 				resolved = applyModelViewerFallbackVertexBuffers(
 					variant.state, variant.conditions, fallback, bufferConditions.and,
 				)
+			} else if capture, ok := vertexCaptures[positionKey]; ok && capture.section != record.sectionName {
+				key := modelViewerVertexCaptureIB{
+					file:   modelViewerBufferFileOf(ib),
+					dotLOD: dotLOD || capture.dottedSection,
+				}
+				positions := capture.positionsByIB[key]
+				resolved = bindModelViewerBufferVariants(resolved, "vb0", positions, bufferConditions.and)
 			}
 			for _, bound := range resolved {
 				output = append(output, modelViewerResolvedDraw{
@@ -653,6 +657,7 @@ func buildModelViewerDirectScannedMeshesPrepared(
 	}
 	streamReplays := collectModelViewerStreamOutputs(modDir, sections, resourceMap, cache)
 	var streamPositions map[string][]modelViewerSymbolicAssignment
+	var vertexCaptures map[string]modelViewerVertexCapture
 	mergedSkinStarts := collectModelViewerMergedSkinStarts(cache.source, modDir, filepath.Dir(iniPath), sections)
 	var packedResources map[string]int
 	var inlineResources map[string]modelViewerInlineObjectLayout
@@ -665,6 +670,12 @@ func buildModelViewerDirectScannedMeshesPrepared(
 			_, replayed := streamReplays.outputs[name]
 			return replayed || streamReplays.ambiguous[name]
 		})
+		vertexCaptures, err = collectModelViewerVertexCaptures(
+			sections, variables, records, resourceMap, streamReplays, streamPositions,
+		)
+		if err != nil {
+			return nil, nil, err
+		}
 		componentAssignments, hashAssignments, positionBlends, err = collectModelViewerComponentBufferAssignments(
 			sections,
 			variables,
@@ -693,6 +704,7 @@ func buildModelViewerDirectScannedMeshesPrepared(
 		conditionVariables,
 		resourceMap,
 		streamPositions,
+		vertexCaptures,
 		&bufferConditions,
 	)
 	if timing != nil {
@@ -755,7 +767,7 @@ func buildModelViewerDirectScannedMeshesPrepared(
 			continue
 		}
 		if len(zzmiTexcoords) != 0 && record.state.vb1 == "" {
-			component := modelViewerNormalizeKey(modelViewerComponentFromIB(source.ib.Name))
+			component := modelViewerNormalizeKey(modelViewerComponentFromIB(source.ib.Name, false))
 			material := zzmiTexcoords[component]
 			record = material.bind(draw, &bufferConditions)
 		}
@@ -1723,14 +1735,20 @@ func trimModelViewerOverrideSuffix(name, suffix string) (string, bool) {
 // modelViewerComponentFromIB mirrors Electron's ibResToComponent for
 // scanner-trimmed IB resource names ("RobinSummerettoHeadAIB" ->
 // "RobinSummerettoHead").
-func modelViewerComponentFromIB(ibResource string) string {
-	value := strings.TrimSpace(ibResource)
-	value = trimModelViewerNumericSuffix(value)
-	value = strings.TrimSuffix(value, "IB")
+func modelViewerComponentFromIB(ibResource string, dotLOD bool) string {
+	value := strings.TrimSuffix(modelViewerIBBaseName(ibResource, dotLOD), "IB")
 	if len(value) > 0 && value[len(value)-1] >= 'A' && value[len(value)-1] <= 'Z' {
 		value = value[:len(value)-1]
 	}
 	return value
+}
+
+func modelViewerIBBaseName(ibResource string, dotLOD bool) string {
+	value := strings.TrimSpace(ibResource)
+	if base, _, qualified := strings.Cut(value, "."); dotLOD && qualified && strings.HasSuffix(base, "IB") {
+		return base
+	}
+	return trimModelViewerNumericSuffix(value)
 }
 
 // A direct binding at a closer component name already supplied the slot.

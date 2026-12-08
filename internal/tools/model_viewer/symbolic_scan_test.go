@@ -233,6 +233,7 @@ ib = ResourceA
 drawindexed = 3, 0, 0
 if $swap == 1
 ib = ResourceB
+post run = CommandListAfterDraw
 endif
 drawindexed = 3, 3, 0
 run = CommandListNested
@@ -243,6 +244,9 @@ vb0 = ResourceAlt
 endif
 drawindexed = 3, 6, 0
 ib = ResourceC
+[CommandListAfterDraw]
+vb0 = ResourcePostPos
+drawindexed = 3, 12, 0
 [TextureOverrideOther]
 vb0 = ResourceOtherPos
 ib = ResourceOtherIB
@@ -267,6 +271,9 @@ drawindexed = 3, 0, 0`)
 				"Body:6":  {ib: ib, vb0: position},
 				"Body:9":  {ib: "C", vb0: position},
 				"Other:0": {ib: "OtherIB", vb0: "OtherPos"},
+			}
+			if swap == "1" {
+				wanted["Body:12"] = modelViewerDirectBufferState{ib: "C", vb0: "PostPos"}
 			}
 			got := make(map[string]modelViewerDirectBufferState)
 			for _, record := range records {

@@ -72,7 +72,7 @@ func (c *modelViewerGameStreamCaptures) collect(
 ) {
 	inherited, exact := conditions, true
 	if modelViewerDNFIntersects(conditions, state.streamOutputChanged) {
-		inherited, exact = excludeModelViewerStreamConditions(conditions, state.streamOutputChanged)
+		inherited, exact = excludeModelViewerConditions(conditions, state.streamOutputChanged)
 		if len(inherited) == 0 {
 			return
 		}
@@ -107,7 +107,7 @@ func (c *modelViewerGameStreamCaptures) collect(
 			covered = c.collectPositions(target, resource, count, state.buffers["vb0"], inherited)
 		}
 		if !modelViewerDNFGroupsCover(covered, inherited) {
-			uncovered, _ := excludeModelViewerStreamConditions(inherited, covered)
+			uncovered, _ := excludeModelViewerConditions(inherited, covered)
 			c.unresolved[target] = modelViewerDNFMergeExact(c.unresolved[target], uncovered)
 		}
 	}
@@ -168,7 +168,7 @@ func (c *modelViewerGameStreamCaptures) collectPositions(
 	return covered
 }
 
-func excludeModelViewerStreamConditions(scope, exclusion ModelViewerDNF) (ModelViewerDNF, bool) {
+func excludeModelViewerConditions(scope, exclusion ModelViewerDNF) (ModelViewerDNF, bool) {
 	remaining, exact := modelViewerDNFNotExact(exclusion)
 	if exact {
 		if difference, exact := modelViewerExactDNFAnd(scope, remaining); exact {
