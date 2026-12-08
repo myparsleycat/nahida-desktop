@@ -324,10 +324,6 @@ func replaceNormalMapDiffuse(
 
 // Normal maps center X and Y and either omit Z or store it near full blue.
 // Sparse extreme texels must not disqualify an otherwise flat RGB normal map.
-func isModelViewerNormalMap(path string) bool {
-	return isModelViewerNormalMapContext(context.Background(), path)
-}
-
 func isModelViewerNormalMapContext(ctx context.Context, path string) bool {
 	release, err := diskio.Acquire(ctx, path)
 	if err != nil {
