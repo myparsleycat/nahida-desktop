@@ -3,8 +3,8 @@ package modelviewer
 import (
 	"bytes"
 	"context"
-	"fmt"
 	"encoding/binary"
+	"fmt"
 	"image"
 	"image/draw"
 	"image/png"
@@ -618,15 +618,24 @@ func inspectWwmiTextureHintContext(ctx context.Context, filePath string, knownDe
 	if colorSpace == "linear" || packedFormat {
 		return unanalyzed
 	}
-	if texturePixelCount(width, height) > uint64(maxHintDecodeArea) || size > maxHintDecodeBytes {
+
+	// A regular DDS can be sampled through ReaderAt without retaining its full
+	// payload: the decoder reads the selected mip and downsamples it to the
+	// bounded analysis size. Keep the tighter full-buffer cap for .zst, whose
+	// current seekable resource reader expands the compressed asset in memory.
+	isZstd := modelViewerIsZstdPath(filePath)
+	if isZstd {
+		if texturePixelCount(width, height) > uint64(maxHintDecodeArea) || size > maxHintDecodeBytes {
+			return unanalyzed
+		}
+	} else if texturePixelCount(width, height) > uint64(maxModelViewerTextureInputPixels) ||
+		size > maxModelViewerBufferFileBytes {
 		return unanalyzed
 	}
 
-	// The hint samples a bounded number of texels, so even an 8K atlas without
-	// mips is cheap to analyze, and ranking it against other dumps needs the result.
 	var decoded *image.NRGBA
 	var decodeErr error
-	if modelViewerIsZstdPath(filePath) {
+	if isZstd {
 		var raw []byte
 		raw, decodeErr = modelViewerReadResourceFileWithLimits(
 			ctx, filePath, maxModelViewerBufferFileBytes, maxHintDecodeBytes,
