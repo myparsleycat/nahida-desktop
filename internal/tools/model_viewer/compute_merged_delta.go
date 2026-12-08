@@ -91,6 +91,7 @@ type modelViewerMergedDeltaSegment struct {
 // and to intensity parameter. Every merged buffer of the INI joins one deformer,
 // since the same playback groups drive them all.
 func detectModelViewerMergedDeltaAnimation(
+	ctx context.Context,
 	root, shaderBaseDir, scopeID string,
 	sections []modINISection,
 	reachable map[string]bool,
@@ -104,6 +105,7 @@ func detectModelViewerMergedDeltaAnimation(
 	}
 
 	var segments []modelViewerMergedDeltaSegment
+	sourceSizes := make(map[string]int64)
 	var meshIDs []string
 	offsets := make(map[string]uint32)
 	keyIndex := make(map[string]uint32)
@@ -120,7 +122,7 @@ func detectModelViewerMergedDeltaAnimation(
 			if !shaderOK || !known {
 				continue
 			}
-			segment, ids, ok := resolveModelViewerMergedDeltaSegment(root, pass, slots, deltaStride, resources, meshes)
+			segment, ids, ok := resolveModelViewerMergedDeltaSegment(ctx, root, pass, slots, deltaStride, resources, meshes, sourceSizes)
 			if !ok || slices.ContainsFunc(segments, func(other modelViewerMergedDeltaSegment) bool {
 				return other.base.sourcePath == segment.base.sourcePath
 			}) {
@@ -228,17 +230,19 @@ func modelViewerMergedDeltaShaderLayout(shader string) (slots, deltaStride int, 
 }
 
 func resolveModelViewerMergedDeltaSegment(
+	ctx context.Context,
 	root string,
 	pass modelViewerComputePass,
 	slots, deltaStride int,
 	resources map[string]modelViewerResource,
 	meshes []modelViewerDirectMesh,
+	sourceSizes map[string]int64,
 ) (modelViewerMergedDeltaSegment, []string, bool) {
 	baseResource := resources[modelViewerNormalizeKey(pass.outputSource)]
-	base, baseOK := modelViewerComputeSource(root, baseResource)
-	deltas, deltasOK := modelViewerComputeSource(root, resources[modelViewerNormalizeKey(pass.t51)])
-	indices, indicesOK := modelViewerComputeSource(root, resources[modelViewerNormalizeKey(pass.t52)])
-	freqs, freqsOK := modelViewerComputeSource(root, resources[modelViewerNormalizeKey(pass.t53)])
+	base, baseOK := modelViewerComputeSourceContext(ctx, root, baseResource, sourceSizes)
+	deltas, deltasOK := modelViewerComputeSourceContext(ctx, root, resources[modelViewerNormalizeKey(pass.t51)], sourceSizes)
+	indices, indicesOK := modelViewerComputeSourceContext(ctx, root, resources[modelViewerNormalizeKey(pass.t52)], sourceSizes)
+	freqs, freqsOK := modelViewerComputeSourceContext(ctx, root, resources[modelViewerNormalizeKey(pass.t53)], sourceSizes)
 	if !baseOK || !deltasOK || !indicesOK || !freqsOK ||
 		base.Stride != 40 || deltas.Stride != deltaStride || indices.Stride != 4 || freqs.Stride != 4 {
 		return modelViewerMergedDeltaSegment{}, nil, false
