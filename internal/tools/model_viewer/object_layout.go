@@ -328,7 +328,7 @@ func lookupModelViewerFamilyTexcoord(
 			continue
 		}
 		return modelViewerResource{
-			Name:     strings.TrimSuffix(filepath.Base(filename), filepath.Ext(filename)),
+			Name:     modelViewerResourceStem(filename),
 			Filename: filename,
 			Stride:   stride,
 		}, true
