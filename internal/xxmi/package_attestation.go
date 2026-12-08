@@ -8,6 +8,7 @@ import (
 
 	"github.com/sigstore/sigstore-go/pkg/root"
 
+	"nahida.live/desktop/internal/github"
 	"nahida.live/desktop/internal/provenance"
 )
 
@@ -23,14 +24,20 @@ type packageAttestation struct {
 	versionSubject string
 }
 
-// provenanceClaim is what the build provenance of a downloaded file must attest.
-type provenanceClaim struct {
-	build  provenance.Build
-	asset  string
-	digest []byte
+type provenanceSigner struct {
+	build provenance.Build
 	// versionSubject, when set, names the attested file that holds version.
 	versionSubject string
-	version        string
+	// tagRepo requires the signed source commit to match the GitHub tag on download.
+	tagRepo github.Repo
+}
+
+// provenanceClaim is what the build provenance of a downloaded file must attest.
+type provenanceClaim struct {
+	signers []provenanceSigner
+	asset   string
+	digest  []byte
+	version string
 	// subjects are other files the same statement must attest, as SHA-256 digests by name.
 	subjects map[string][]byte
 }
@@ -81,25 +88,66 @@ func (x *XXMI) verifyBuildProvenance(
 		}
 		return nil, fmt.Errorf("%w: %w", provenance.ErrUnverified, err)
 	}
+	return x.verifyProvenanceBundles(ctx, trusted, claim, bundles, source)
+}
 
+func (x *XXMI) verifyProvenanceBundles(
+	ctx context.Context,
+	trusted root.TrustedMaterial,
+	claim provenanceClaim,
+	bundles []json.RawMessage,
+	source trustSource,
+) (json.RawMessage, error) {
 	var errs []error
-	for _, bundle := range bundles {
-		statement, err := provenance.Verify(trusted, claim.build, bundle, claim.digest)
-		if err == nil && claim.versionSubject != "" {
-			err = provenance.RequireRelease(statement, claim.asset, claim.digest, claim.versionSubject, claim.version)
-		} else if err == nil {
-			err = provenance.RequireSubject(statement, claim.asset, claim.digest)
-		}
-		for name, digest := range claim.subjects {
-			if err != nil {
-				break
+	for _, signer := range claim.signers {
+		var tagCommit string
+		for _, bundle := range bundles {
+			build, err := provenance.Verify(trusted, signer.build, bundle, claim.digest)
+			if err == nil {
+				err = claim.verifySubjects(signer, build)
 			}
-			err = provenance.RequireSubject(statement, name, digest)
+			if err == nil && signer.tagRepo != (github.Repo{}) && source == trustRefreshed {
+				if tagCommit == "" {
+					tagCommit, err = x.github.ResolveTagCommit(ctx, signer.tagRepo, claim.version)
+					if err != nil {
+						return nil, fmt.Errorf("resolve release tag %s: %w", claim.version, err)
+					}
+				}
+				if build.SourceCommit != tagCommit {
+					err = fmt.Errorf("%w: release tag %s points to %s, signed build used %s",
+						provenance.ErrUnverified, claim.version, tagCommit, build.SourceCommit)
+				}
+			}
+			if err == nil {
+				return bundle, nil
+			}
+			errs = append(errs, err)
 		}
-		if err == nil {
-			return bundle, nil
-		}
-		errs = append(errs, err)
 	}
 	return nil, errors.Join(errs...)
+}
+
+func (c provenanceClaim) verifySubjects(signer provenanceSigner, build provenance.VerifiedBuild) error {
+	if signer.versionSubject != "" {
+		if err := provenance.RequireRelease(
+			build.Statement,
+			c.asset,
+			c.digest,
+			signer.versionSubject,
+			c.version,
+		); err != nil {
+			return err
+		}
+	} else if err := provenance.RequireSubject(build.Statement, c.asset, c.digest); err != nil {
+		return err
+	}
+	if signer.tagRepo != (github.Repo{}) && build.SourceCommit == "" {
+		return fmt.Errorf("%w: release %s has no signed source commit", provenance.ErrUnverified, c.version)
+	}
+	for name, digest := range c.subjects {
+		if err := provenance.RequireSubject(build.Statement, name, digest); err != nil {
+			return err
+		}
+	}
+	return nil
 }

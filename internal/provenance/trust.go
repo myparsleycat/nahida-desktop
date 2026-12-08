@@ -72,17 +72,22 @@ func (b Build) certificateIdentity() (verify.CertificateIdentity, error) {
 	})
 }
 
+type VerifiedBuild struct {
+	Statement    *intoto.Statement
+	SourceCommit string
+}
+
 // Verify checks that bundleJSON is a Sigstore bundle whose SLSA provenance statement lists a subject with the
 // SHA-256 digest and was signed by build, with a Fulcio certificate, a certificate transparency timestamp and a
 // transparency log entry that trusted accepts, and returns that statement.
-func Verify(trusted root.TrustedMaterial, build Build, bundleJSON, digest []byte) (*intoto.Statement, error) {
+func Verify(trusted root.TrustedMaterial, build Build, bundleJSON, digest []byte) (VerifiedBuild, error) {
 	var entity bundle.Bundle
 	if err := entity.UnmarshalJSON(bytes.TrimSpace(bundleJSON)); err != nil {
-		return nil, fmt.Errorf("%w: parse bundle: %w", ErrUnverified, err)
+		return VerifiedBuild{}, fmt.Errorf("%w: parse bundle: %w", ErrUnverified, err)
 	}
 	identity, err := build.certificateIdentity()
 	if err != nil {
-		return nil, fmt.Errorf("%w: build identity: %w", ErrUnverified, err)
+		return VerifiedBuild{}, fmt.Errorf("%w: build identity: %w", ErrUnverified, err)
 	}
 	verifier, err := verify.NewVerifier(trusted,
 		verify.WithSignedCertificateTimestamps(1),
@@ -90,19 +95,22 @@ func Verify(trusted root.TrustedMaterial, build Build, bundleJSON, digest []byte
 		verify.WithObserverTimestamps(1),
 	)
 	if err != nil {
-		return nil, fmt.Errorf("%w: create verifier: %w", ErrUnverified, err)
+		return VerifiedBuild{}, fmt.Errorf("%w: create verifier: %w", ErrUnverified, err)
 	}
 	result, err := verifier.Verify(&entity, verify.NewPolicy(
 		verify.WithArtifactDigest("sha256", digest),
 		verify.WithCertificateIdentity(identity),
 	))
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrUnverified, err)
+		return VerifiedBuild{}, fmt.Errorf("%w: %w", ErrUnverified, err)
 	}
 	if result.Statement == nil || result.Statement.GetPredicateType() != slsaProvenanceType {
-		return nil, fmt.Errorf("%w: statement is not SLSA provenance", ErrUnverified)
+		return VerifiedBuild{}, fmt.Errorf("%w: statement is not SLSA provenance", ErrUnverified)
 	}
-	return result.Statement, nil
+	return VerifiedBuild{
+		Statement:    result.Statement,
+		SourceCommit: result.Signature.Certificate.SourceRepositoryDigest,
+	}, nil
 }
 
 // RequireRelease checks that statement attests digest under the asset name together with a file named

@@ -94,10 +94,11 @@ type libsProviderSpec struct {
 	// videoTexturesSince is the first provider release whose d3d11.dll plays [Resource] sections with
 	// type = Video; empty when no release does.
 	videoTexturesSince string
-	// attestedSince is the first provider release whose d3d11.dll and the files beside it releaseWorkflow
-	// attested when it ran on the release tag. Earlier releases are not deployed.
-	attestedSince   string
-	releaseWorkflow string
+	// attestedSince is the first provider release whose DLL and companion files have build provenance.
+	// Earlier releases are not deployed.
+	attestedSince         string
+	tagReleaseWorkflow    string
+	branchReleaseWorkflow string
 	// legacyCompanions are the libraries a release without a dependency manifest, or with one of a newer schema
 	// than this build reads, may ship for its d3d11.dll to load, as releases did before the manifest.
 	legacyCompanions []string
@@ -199,7 +200,8 @@ var libsProviders = []libsProviderSpec{
 		desktopChannelSince:     "1.2.2-nhd.30",
 		videoTexturesSince:      "1.3.4-nhd.39",
 		attestedSince:           "1.3.4-nhd.37",
-		releaseWorkflow:         ".github/workflows/zip-release.yml",
+		tagReleaseWorkflow:      ".github/workflows/zip-release.yml",
+		branchReleaseWorkflow:   ".github/workflows/release.yml",
 		legacyCompanions:        []string{"dxcompiler.dll", "dxil.dll"},
 	},
 }
@@ -2009,14 +2011,28 @@ func providerClaim(spec libsProviderSpec, tag, dll string, files map[string]stri
 		return provenanceClaim{}, fmt.Errorf("invalid %s hash: %w", customDLLName, err)
 	}
 	claim := provenanceClaim{
-		build: provenance.Build{
-			Repository: "https://github.com/" + spec.repo.String(),
-			Workflow:   spec.releaseWorkflow,
-			Refs:       []string{"refs/tags/" + tag},
-		},
+		signers: []provenanceSigner{{
+			build: provenance.Build{
+				Repository: "https://github.com/" + spec.repo.String(),
+				Workflow:   spec.tagReleaseWorkflow,
+				Refs:       []string{"refs/tags/" + tag},
+			},
+		}},
 		asset:    customDLLName,
 		digest:   digest,
+		version:  tag,
 		subjects: make(map[string][]byte, len(files)),
+	}
+	if spec.branchReleaseWorkflow != "" {
+		claim.signers = append(claim.signers, provenanceSigner{
+			build: provenance.Build{
+				Repository: "https://github.com/" + spec.repo.String(),
+				Workflow:   spec.branchReleaseWorkflow,
+				Refs:       []string{"refs/heads/master"},
+			},
+			versionSubject: "xxmi-release-tag",
+			tagRepo:        spec.repo,
+		})
 	}
 	for name, hash := range files {
 		if hash == "" {
@@ -2300,7 +2316,7 @@ func (x *XXMI) providerDLLBaseVersion(deployed string, spec libsProviderSpec) st
 	return ""
 }
 
-// providerReleaseAttested reports whether a provider release is one whose files releaseWorkflow attests, as it does
+// providerReleaseAttested reports whether a provider release is one whose files its release workflow attests, as it does
 // from spec.attestedSince on. Only a release known to predate that is not; one whose version cannot be ordered
 // against it is held to the attestation.
 func providerReleaseAttested(spec libsProviderSpec, version string) bool {

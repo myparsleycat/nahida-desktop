@@ -336,7 +336,8 @@ func TestInstallBuiltinImporterVerifiesProvenance(t *testing.T) {
 	service.verifyProvenance = func(
 		_ context.Context, claim provenanceClaim, bundles []json.RawMessage, _ trustSource,
 	) (json.RawMessage, error) {
-		if claim.versionSubject != "apmi-package-release-version" || len(bundles) != 1 ||
+		if len(claim.signers) != 1 || claim.signers[0].versionSubject != "apmi-package-release-version" ||
+			len(bundles) != 1 ||
 			string(bundles[0]) != hex.EncodeToString(claim.digest)+" "+claim.asset+" "+claim.version {
 			return nil, provenance.ErrUnverified
 		}

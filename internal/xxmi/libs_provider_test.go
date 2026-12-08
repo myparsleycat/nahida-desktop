@@ -206,9 +206,11 @@ func newProviderTestService(
 				return nil, err
 			}
 			fields := strings.Fields(statement)
-			if claim.asset != customDLLName || claim.build.Workflow != ".github/workflows/zip-release.yml" ||
-				len(claim.build.Refs) != 1 || len(fields) < 2 ||
-				fields[0] != hex.EncodeToString(claim.digest) || fields[1] != claim.build.Refs[0] {
+			if claim.asset != customDLLName || len(fields) < 2 || fields[0] != hex.EncodeToString(claim.digest) ||
+				!slices.ContainsFunc(claim.signers, func(signer provenanceSigner) bool {
+					return signer.build.Workflow == ".github/workflows/zip-release.yml" &&
+						slices.Contains(signer.build.Refs, fields[1])
+				}) {
 				continue
 			}
 			attested := true

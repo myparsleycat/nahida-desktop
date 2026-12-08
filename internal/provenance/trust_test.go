@@ -86,10 +86,13 @@ func TestVerifyProvenance(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
-			statement, err := Verify(trusted, test.build, test.bundle, test.digest)
+			build, err := Verify(trusted, test.build, test.bundle, test.digest)
 			if test.ok {
-				if err != nil || statement == nil {
-					t.Fatalf("statement = %v, err = %v", statement, err)
+				if err != nil || build.Statement == nil {
+					t.Fatalf("statement = %v, err = %v", build.Statement, err)
+				}
+				if build.SourceCommit != "e1219499a578b69e3437adaa31cd60614e23c802" {
+					t.Fatalf("signed source commit = %q", build.SourceCommit)
 				}
 				return
 			}

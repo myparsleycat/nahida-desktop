@@ -136,11 +136,11 @@ func New(opts Options) (*Engine, error) {
 			return opts.Provenance.Load(ctx)
 		},
 		verify: func(trusted root.TrustedMaterial, bundle []byte, version string, digest []byte) error {
-			statement, err := provenance.Verify(trusted, releaseBuild, bundle, digest)
+			build, err := provenance.Verify(trusted, releaseBuild, bundle, digest)
 			if err != nil {
 				return err
 			}
-			return provenance.RequireRelease(statement, assetName, digest, versionSubject, version)
+			return provenance.RequireRelease(build.Statement, assetName, digest, versionSubject, version)
 		},
 		readyTimeout: helperReadyTimeout,
 	}, nil

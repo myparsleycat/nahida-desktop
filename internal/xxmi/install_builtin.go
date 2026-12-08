@@ -129,8 +129,10 @@ func (x *XXMI) installBuiltinImporterPackage(
 		if err == nil {
 			digest := sha256.Sum256(zipBytes)
 			_, err = x.verifyProvenance(ctx, provenanceClaim{
-				build: spec.attestation.build, asset: assetName, digest: digest[:],
-				versionSubject: spec.attestation.versionSubject, version: version,
+				signers: []provenanceSigner{{
+					build: spec.attestation.build, versionSubject: spec.attestation.versionSubject,
+				}},
+				asset: assetName, digest: digest[:], version: version,
 			}, []json.RawMessage{bundle}, trustRefreshed)
 		}
 		if err != nil {
