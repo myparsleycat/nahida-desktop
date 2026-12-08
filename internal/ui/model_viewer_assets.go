@@ -127,7 +127,7 @@ func (t *viewerTextureData) assetKey() viewerTextureKey {
 	key := viewerTextureKey{
 		format: t.format, width: t.width, height: t.height, generateMips: t.generateMips, resample: t.resample,
 	}
-	hash.Sum(key.content[:0])
+	copy(key.content[:], hash.Sum(nil))
 	return key
 }
 
