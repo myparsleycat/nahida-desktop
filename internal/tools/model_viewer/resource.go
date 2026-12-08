@@ -738,31 +738,19 @@ func (c *modelViewerBufferCache) setOverlay(path string, data []byte) {
 	c.release(path)
 }
 
-// fileSize is the size of a regular file, or of its overlay contents.
-func (c *modelViewerBufferCache) fileSize(path string) (int64, error) {
-	if data, ok := c.overlayFile(path); ok {
-		return int64(len(data)), nil
-	}
-	info, err := os.Stat(path)
-	if err != nil {
-		return 0, err
-	}
-	if !info.Mode().IsRegular() {
-		return 0, fmt.Errorf("%s is not a regular file", path)
-	}
-	return info.Size(), nil
-}
-
 // resourceSize returns the expanded size of a resource without retaining its
 // contents. Overlay files are already decoded in memory; .zst files are
 // measured by streaming the decoder rather than filling the buffer cache.
 func (c *modelViewerBufferCache) resourceSize(path string) (int64, error) {
-	if data, ok := c.overlayFile(path); ok {
-		return int64(len(data)), nil
-	}
 	ctx := context.Background()
 	if c != nil && c.ctx != nil {
 		ctx = c.ctx
+	}
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
+	if data, ok := c.overlayFile(path); ok {
+		return int64(len(data)), nil
 	}
 	if c == nil {
 		release, err := diskio.Acquire(ctx, path)
