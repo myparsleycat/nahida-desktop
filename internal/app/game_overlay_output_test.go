@@ -21,6 +21,8 @@ type recordingLinks struct {
 	// transient counts the requests of a texture handle that still time out, as while the game does not Present.
 	transient      map[uint32]int
 	textureBlocked <-chan struct{}
+	// captureBlocked holds capture requests until it is closed.
+	captureBlocked <-chan struct{}
 	// send, when set, runs for each SendSession message after it is recorded.
 	send func(context.Context, gamelink.Message) error
 	got  chan struct{}
@@ -35,6 +37,13 @@ func (l *recordingLinks) RequestSession(
 	msg gamelink.Message,
 ) (gamelink.Message, error) {
 	l.record(msg)
+	if _, ok := msg.(gamelink.OverlayCapture); ok && l.captureBlocked != nil {
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-l.captureBlocked:
+		}
+	}
 	if set, ok := msg.(gamelink.OverlaySetTexture); ok {
 		if l.textureBlocked != nil {
 			select {
@@ -203,6 +212,33 @@ func TestOverlayOutputRetriesTimedOutTexture(t *testing.T) {
 		want := []gamelink.Message{set, set, gamelink.OverlayFrame{Seq: 2}}
 		if got := links.wait(t, 2); !reflect.DeepEqual(got, want) {
 			t.Fatalf("sent %#v, want %#v", got, want)
+		}
+	})
+}
+
+// The DLL can end capture without a request, so reopening the panel while a turn-on is in flight must ask for
+// capture again even though the answer to the in-flight request matches the current state.
+func TestOverlayOutputRequestsCaptureAgainAfterEnded(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		blocked := make(chan struct{})
+		links := &recordingLinks{got: make(chan struct{}, 16), captureBlocked: blocked}
+		out := newOverlayOutput(
+			links, gamelink.SessionID{PID: 42, Generation: 1},
+			func(error, string, map[string]any) {}, nil, nil,
+		)
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		go out.run(ctx)
+
+		out.setCapture(true)
+		links.wait(t, 1)
+		// The DLL ended capture while the turn-on was in flight, and the panel reopened before its answer.
+		out.setCapture(false)
+		out.setCapture(true)
+		close(blocked)
+		want := []gamelink.Message{gamelink.OverlayCapture{Capture: true}}
+		if got := links.wait(t, 1); !reflect.DeepEqual(got[1:], want) {
+			t.Fatalf("after the ended capture sent %#v, want %#v", got[1:], want)
 		}
 	})
 }

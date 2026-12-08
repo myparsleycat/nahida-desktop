@@ -50,6 +50,9 @@ type overlayOutput struct {
 	acceptedVersion uint64
 	capture         overlayCaptureState
 	captureRelease  chan struct{}
+	// captureEpoch advances when the overlay asks for a release: capture the DLL ended on its own leaves the last
+	// acknowledgment stale, so the next turn-on must reach the DLL even when it matches that state.
+	captureEpoch uint64
 }
 
 func newOverlayOutput(
@@ -101,7 +104,12 @@ func (out *overlayOutput) setCapture(on bool) <-chan struct{} {
 	if !on {
 		released = make(chan struct{})
 	}
-	out.update(out.inputWake, func() { out.capture.on, out.captureRelease = on, released })
+	out.update(out.inputWake, func() {
+		out.capture.on, out.captureRelease = on, released
+		if !on {
+			out.captureEpoch++
+		}
+	})
 	return released
 }
 
@@ -130,12 +138,13 @@ func (out *overlayOutput) runCapture(ctx context.Context) {
 	defer timer.Stop()
 	backoff := gameOverlayRetryDelay
 	var sent overlayCaptureState
+	var sentEpoch uint64
 	var retryAt time.Time
 	var attempted bool
 	known := true
 	for ctx.Err() == nil {
 		out.mu.Lock()
-		capture, release := out.capture, out.captureRelease
+		capture, release, epoch := out.capture, out.captureRelease, out.captureEpoch
 		finished := out.finished()
 		out.mu.Unlock()
 
@@ -155,14 +164,15 @@ func (out *overlayOutput) runCapture(ctx context.Context) {
 			continue
 		}
 
-		if !known || capture.on != sent.on || capture.on && capture.cursor != sent.cursor {
+		if !known || epoch != sentEpoch ||
+			capture.on != sent.on || capture.on && capture.cursor != sent.cursor {
 			err := out.request(ctx, gamelink.OverlayCapture{Capture: capture.on, Cursor: capture.cursor})
 			if overlayDisconnected(ctx, err) {
 				return
 			}
 			known = err == nil
 			if known {
-				sent, retryAt, backoff = capture, time.Time{}, gameOverlayRetryDelay
+				sent, sentEpoch, retryAt, backoff = capture, epoch, time.Time{}, gameOverlayRetryDelay
 			} else {
 				out.report(err, "capture", map[string]any{"capture": capture.on})
 				retryAt = time.Now().Add(backoff)
