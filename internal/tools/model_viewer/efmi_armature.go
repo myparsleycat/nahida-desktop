@@ -733,7 +733,7 @@ func resolveModelViewerEFMIShapeKey(
 	index := slices.IndexFunc(segments, func(segment modelViewerEFMISegment) bool {
 		return segment.base.sourcePath == position.sourcePath
 	})
-	config, err := modelViewerReadResourceFile(ctx, configs.sourcePath, maxModelViewerBufferFileBytes)
+	config, err := readModelViewerEFMIFile(ctx, configs)
 	if index < 0 || err != nil || int64(len(config)) != configs.ByteLength {
 		return modelViewerEFMIShapeKey{}, false
 	}
