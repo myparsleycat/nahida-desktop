@@ -629,7 +629,7 @@ func inspectWwmiTextureHintContext(ctx context.Context, filePath string, knownDe
 	if modelViewerIsZstdPath(filePath) {
 		var raw []byte
 		raw, decodeErr = modelViewerReadResourceFileWithLimits(
-			context.Background(), filePath, maxModelViewerBufferFileBytes, maxHintDecodeBytes,
+			ctx, filePath, maxModelViewerBufferFileBytes, maxHintDecodeBytes,
 		)
 		if decodeErr == nil && int64(len(raw)) != size {
 			decodeErr = fmt.Errorf("expanded DDS size changed: expected %d, received %d", size, len(raw))
