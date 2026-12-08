@@ -1,6 +1,7 @@
 package modelviewer
 
 import (
+	"context"
 	"os"
 	"regexp"
 	"slices"
@@ -53,6 +54,10 @@ func modelViewerSlotTextureNumber(role string) (int, bool) {
 // slot so texture toggles still switch. The caller drops the candidates, so slot
 // roles never reach the payload.
 func attachSlotBoundDiffuse(meshes []modelViewerDirectMesh, modDir string, wwmi, efmi bool) {
+	attachSlotBoundDiffuseContext(context.Background(), meshes, modDir, wwmi, efmi)
+}
+
+func attachSlotBoundDiffuseContext(ctx context.Context, meshes []modelViewerDirectMesh, modDir string, wwmi, efmi bool) {
 	hints := make(map[string]*wwmiTextureHint)
 	hintOf := func(file string) *wwmiTextureHint {
 		// The hint reads any other file as an unknown color space, which counts as diffuse.
@@ -65,7 +70,7 @@ func attachSlotBoundDiffuse(meshes []modelViewerDirectMesh, modDir string, wwmi,
 		}
 		hint, cached := hints[resolved]
 		if !cached {
-			hint = inspectWwmiTextureHint(resolved)
+			hint = inspectWwmiTextureHintContext(ctx, resolved)
 			hints[resolved] = hint
 		}
 		return hint
