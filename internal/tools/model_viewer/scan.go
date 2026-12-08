@@ -586,6 +586,10 @@ func buildModelViewerDirectScannedMeshesPrepared(
 	cache *modelViewerBufferCache,
 	timing *modelViewerMeshBuildTiming,
 ) ([]modelViewerDirectMesh, []ModelViewerStateRule, error) {
+	ctx := context.Background()
+	if cache != nil && cache.ctx != nil {
+		ctx = cache.ctx
+	}
 	stageStartedAt := time.Now()
 	records, fallbackVB0, err := collectModelViewerSymbolicDrawRecords(sections, variables)
 	if err != nil {
@@ -951,11 +955,11 @@ func buildModelViewerDirectScannedMeshesPrepared(
 	attachFamilyAndStemTextures(output, sections, resources, conditionVariables)
 	attachIbComponentDumpTextures(output, sections, slices.Concat(resources, siblingTextures))
 	bindHashImageTextures(output, sections, resources, modDir, conditionVariables)
-	attachRenamedDumpDiffuse(output, sections, resources, modDir, conditionVariables)
-	attachWwmiDumpTextures(output, resources, modDir)
-	attachSlotBoundDiffuse(output, modDir, layoutName == "wwmi", efmi)
+	attachRenamedDumpDiffuseContext(ctx, output, sections, resources, modDir, conditionVariables)
+	attachWwmiDumpTexturesContext(ctx, output, resources, modDir)
+	attachSlotBoundDiffuseContext(ctx, output, modDir, layoutName == "wwmi", efmi)
 	if efmi {
-		attachEFMIMaterialMaps(output, resources, modDir)
+		attachEFMIMaterialMapsContext(ctx, output, resources, modDir)
 	}
 	releaseBorrowedSiblingTextures(output)
 	for meshIndex := range output {
