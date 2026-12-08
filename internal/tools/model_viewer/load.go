@@ -703,7 +703,8 @@ func (t *Service) prepareModelViewerGeometry(
 		)
 		prepared.computeDeformers = append(prepared.computeDeformers, recordDeformers...)
 		prepared.computeAnimations = append(prepared.computeAnimations, recordClips...)
-		if deformer, clips := detectModelViewerComputeAnimation(
+		if deformer, clips := detectModelViewerComputeAnimationContext(
+			ctx,
 			folder,
 			filepath.Dir(iniPath),
 			computeScopeID,
