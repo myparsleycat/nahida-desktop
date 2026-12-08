@@ -319,7 +319,7 @@ func lookupModelViewerFamilyTexcoord(
 		if err != nil || !platform.SameOrChildPath(modDir, path) {
 			continue
 		}
-		size, err := cache.fileSize(path)
+		size, err := cache.resourceSize(path)
 		if err != nil || size <= 0 || size%int64(posCount) != 0 {
 			continue
 		}
@@ -353,7 +353,7 @@ func modelViewerResourceVertexCount(
 	if err != nil || !platform.SameOrChildPath(modDir, path) {
 		return 0, 0, false
 	}
-	size, err := cache.fileSize(path)
+	size, err := cache.resourceSize(path)
 	if err != nil || size <= 0 || size%int64(stride) != 0 {
 		return 0, 0, false
 	}
@@ -843,6 +843,11 @@ func normalizeModelViewerPackedObjectNormals(normals []float32) {
 func modelViewerSiblingTexcoordFilenames(position modelViewerResource) []string {
 	raw := strings.ReplaceAll(position.Filename, `\`, "/")
 	dir, base := path.Dir(raw), path.Base(raw)
+	compressionSuffix := ""
+	if modelViewerIsZstdPath(base) {
+		compressionSuffix = path.Ext(base)
+		base = strings.TrimSuffix(base, compressionSuffix)
+	}
 	ext := path.Ext(base)
 	stem := strings.TrimSuffix(base, ext)
 	join := func(name string) string {
@@ -868,11 +873,11 @@ func modelViewerSiblingTexcoordFilenames(position modelViewerResource) []string 
 		replaced,
 		stem,
 	) {
-		add(join(replaced + ext))
+		add(join(replaced + ext + compressionSuffix))
 	}
-	add(join(stem + "Texcoord" + ext))
+	add(join(stem + "Texcoord" + ext + compressionSuffix))
 	if typed := parseModelViewerMihoyoResourceName(position.Name); typed != nil && typed.Key != "" {
-		add(join(typed.Key + "Texcoord" + ext))
+		add(join(typed.Key + "Texcoord" + ext + compressionSuffix))
 	}
 	return names
 }
