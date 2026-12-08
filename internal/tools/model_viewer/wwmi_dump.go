@@ -486,35 +486,52 @@ func keepLikelyDiffuseAssignments(
 	return kept
 }
 
-func inspectWwmiTextureHint(filePath string) *wwmiTextureHint {
+func inspectWwmiTextureHint(filePath string, knownDecodedSizes ...int64) *wwmiTextureHint {
 	info, err := os.Stat(filePath)
 	if err != nil {
 		return nil
 	}
 	size := info.Size()
-	var zstdData []byte
 	if modelViewerIsZstdPath(filePath) {
-		zstdData, err = modelViewerReadResourceFile(context.Background(), filePath, maxModelViewerBufferFileBytes)
-		if err != nil {
+		if len(knownDecodedSizes) > 0 {
+			size = knownDecodedSizes[0]
+		} else {
+			size, err = modelViewerResourceDecodedSize(
+				context.Background(), filePath, maxModelViewerBufferFileBytes,
+			)
+			if err != nil {
+				return nil
+			}
+		}
+	}
+	ext := modelViewerResourceExtension(filePath)
+	var decodedDDS []byte
+	if modelViewerIsZstdPath(filePath) && ext == ".dds" && size <= maxHintDecodeBytes {
+		decodedDDS, err = modelViewerReadResourceFileWithLimits(
+			context.Background(), filePath, maxModelViewerBufferFileBytes, maxHintDecodeBytes,
+		)
+		if err != nil || int64(len(decodedDDS)) != size {
 			return nil
 		}
-		size = int64(len(zstdData))
 	}
 	readPrefix := func(length int) []byte {
-		if zstdData != nil {
-			return zstdData[:min(len(zstdData), length)]
+		if decodedDDS != nil {
+			return decodedDDS[:min(length, len(decodedDDS))]
 		}
 		return readFilePrefix(filePath, length)
 	}
-	ext := modelViewerResourceExtension(filePath)
 	if ext == ".png" {
 		area := pngIhdrArea(readPrefix(24))
 		if size > maxHintDecodeBytes || area > maxHintDecodeArea {
 			return &wwmiTextureHint{SRGB: true, ColorSpace: "srgb", Area: area, Bytes: size}
 		}
-		raw := zstdData
+		var raw []byte
 		var readErr error
-		if raw == nil {
+		if modelViewerIsZstdPath(filePath) {
+			raw, readErr = modelViewerReadResourceFileWithLimits(
+				context.Background(), filePath, maxModelViewerBufferFileBytes, maxHintDecodeBytes,
+			)
+		} else {
 			raw, readErr = os.ReadFile(filePath)
 		}
 		if readErr != nil {
@@ -572,7 +589,13 @@ func inspectWwmiTextureHint(filePath string) *wwmiTextureHint {
 
 	// The hint samples a bounded number of texels, so even an 8K atlas without
 	// mips is cheap to analyze, and ranking it against other dumps needs the result.
-	decoded, decodeErr := decodeModelViewerDDSHint(filePath, size)
+	var decoded *image.NRGBA
+	var decodeErr error
+	if decodedDDS != nil {
+		decoded, decodeErr = decodeModelViewerDDSHintBytes(decodedDDS)
+	} else {
+		decoded, decodeErr = decodeModelViewerDDSHint(filePath, size)
+	}
 	if decodeErr != nil {
 		if texturePixelCount(width, height) > uint64(maxHintDecodeArea) || size > maxHintDecodeBytes {
 			return unanalyzed
@@ -580,6 +603,44 @@ func inspectWwmiTextureHint(filePath string) *wwmiTextureHint {
 		return nil
 	}
 	return hintFromAnalysis(analyzeNRGBA(decoded), colorSpace, area, size)
+}
+
+func inspectWwmiDDSHintBytes(raw []byte) (*wwmiTextureHint, *image.NRGBA) {
+	size := int64(len(raw))
+	if len(raw) < 128 {
+		return nil, nil
+	}
+	header := raw[:min(148, len(raw))]
+	width := binary.LittleEndian.Uint32(header[16:20])
+	height := binary.LittleEndian.Uint32(header[12:16])
+	area := textureArea(width, height)
+	fourcc := string(header[84:88])
+	dxgi := uint32(0xFFFFFFFF)
+	if fourcc == "DX10" && len(header) >= 132 {
+		dxgi = binary.LittleEndian.Uint32(header[128:132])
+	}
+	colorSpace := "unknown"
+	if srgbState := parseDdsSrgbState(header); srgbState != nil {
+		if *srgbState {
+			colorSpace = "srgb"
+		} else {
+			colorSpace = "linear"
+		}
+	}
+	packedFormat := ddsPackedFourCC[fourcc] || ddsPackedDXGI[dxgi]
+	unanalyzed := &wwmiTextureHint{
+		SRGB: colorSpace == "srgb", ColorSpace: colorSpace, Area: area, Bytes: size,
+		IsLikelyNormal: packedFormat, IsLikelyPacked: packedFormat,
+	}
+	if colorSpace == "linear" || packedFormat || size > maxHintDecodeBytes ||
+		texturePixelCount(width, height) > uint64(maxHintDecodeArea) {
+		return unanalyzed, nil
+	}
+	pixels, err := decodeModelViewerDDSHintBytes(raw)
+	if err != nil {
+		return nil, nil
+	}
+	return hintFromAnalysis(analyzeNRGBA(pixels), colorSpace, area, size), pixels
 }
 
 func parseDdsSrgbState(header []byte) *bool {
@@ -768,21 +829,13 @@ func analyzeRGBA(data []byte, width, height int) wwmiRGBAAnalysis {
 }
 
 func readFilePrefix(path string, length int) []byte {
-	if modelViewerIsZstdPath(path) {
-		raw, err := modelViewerReadResourceFile(context.Background(), path, maxModelViewerBufferFileBytes)
-		if err != nil {
-			return nil
-		}
-		return raw[:min(len(raw), length)]
-	}
-	file, err := os.Open(path)
+	prefix, err := modelViewerReadResourcePrefix(
+		context.Background(), path, length, maxModelViewerBufferFileBytes,
+	)
 	if err != nil {
 		return nil
 	}
-	defer func() { _ = file.Close() }()
-	buf := make([]byte, length)
-	n, _ := file.Read(buf)
-	return buf[:n]
+	return prefix
 }
 
 func viewerResourcePath(modDir, relative string) string {
