@@ -206,7 +206,8 @@ func (t *Service) prepareModelViewerComputeSources(
 				*source = hit
 				return nil
 			}
-			if sources == nil && !packed && original.load == nil {
+			if sources == nil && !packed && original.load == nil &&
+				!modelViewerIsZstdPath(original.sourcePath) {
 				source.URL = t.protocol.LocalFileURL(original.sourcePath, true)
 				registered[key] = *source
 				return nil
@@ -268,10 +269,19 @@ func (t *Service) prepareModelViewerComputeSources(
 				return err
 			}
 			frames := &deformer.Pose.Frames
-			if frames.load == nil {
+			if frames.load == nil && !modelViewerIsZstdPath(frames.sourcePath) {
 				frames.URL = t.protocol.LocalFileURL(frames.sourcePath, true)
 			} else {
-				url, err := storeLoader(deformer.ID+".frames", *frames, frames.load)
+				frameSource := *frames
+				readFrames := frames.load
+				if readFrames == nil {
+					readFrames = func(ctx context.Context) ([]byte, error) {
+						return readModelViewerComputeRecords(
+							ctx, frameSource, nil, int(frameSource.ByteLength)/frameSource.Stride, false,
+						)
+					}
+				}
+				url, err := storeLoader(deformer.ID+".frames", *frames, readFrames)
 				if err != nil {
 					return err
 				}
