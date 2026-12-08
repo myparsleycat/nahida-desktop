@@ -76,8 +76,11 @@ type GameOverlay struct {
 	// game is the registered game of the target's importer; nil while gameKnown is false or when none is.
 	game      *mod.GameConfig
 	gameKnown bool
-	gameSeq   int
-	gameRetry *time.Timer
+	// gameSeq is the generation that invalidates state read for an earlier game.
+	gameSeq int
+	// gameReadSeq identifies the newest game read, so a result of an older read is dropped.
+	gameReadSeq uint64
+	gameRetry   *time.Timer
 	// gameRetries counts the reads tried again after a failure; a successful read or opening the panel resets it.
 	gameRetries    int
 	gameReadFailed bool
@@ -189,14 +192,15 @@ func (o *GameOverlay) SetGame(target GameOverlayTarget) {
 		return
 	}
 	o.gameKnown = false
-	// Reads still running for the previous game carry the old sequence and are dropped.
+	// Drops state read for the previous game; readGame drops a read still running for it.
 	o.gameSeq++
 	o.retryGame()
 }
 
 // readGame reads the game registered for the target and shows it once it arrives.
 func (o *GameOverlay) readGame() {
-	target, gameSeq, panelSeq := o.target, o.gameSeq, o.panelSeq
+	o.gameReadSeq++
+	target, readSeq, gameSeq, panelSeq := o.target, o.gameReadSeq, o.gameSeq, o.panelSeq
 	if target.Importer == "" {
 		o.finishGameRead(nil, nil)
 		return
@@ -204,7 +208,7 @@ func (o *GameOverlay) readGame() {
 	o.backgroundRead(func(ctx context.Context) {
 		game, err := o.shell.deps.Mod.GameForImporter(ctx, target.Importer, target.ExePath)
 		o.post(func() {
-			if gameSeq == o.gameSeq && panelSeq == o.panelSeq {
+			if readSeq == o.gameReadSeq && gameSeq == o.gameSeq && panelSeq == o.panelSeq {
 				o.finishGameRead(game, err)
 			}
 		})
@@ -233,10 +237,10 @@ func (o *GameOverlay) retryReadGame() {
 		return
 	}
 	o.gameRetries++
-	gameSeq, panelSeq := o.gameSeq, o.panelSeq
+	readSeq, gameSeq, panelSeq := o.gameReadSeq, o.gameSeq, o.panelSeq
 	o.gameRetry = time.AfterFunc(gameOverlayGameRetryDelay, func() {
 		o.post(func() {
-			if gameSeq != o.gameSeq || panelSeq != o.panelSeq {
+			if readSeq != o.gameReadSeq || gameSeq != o.gameSeq || panelSeq != o.panelSeq {
 				return
 			}
 			o.gameRetry = nil
