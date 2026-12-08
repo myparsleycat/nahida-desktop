@@ -1186,8 +1186,13 @@ func attachModelViewerDirectPositionOverrides(
 			if err != nil {
 				continue
 			}
-			data, err := cache.read(sourcePath)
+			sourceBytes, err := cache.resourceSize(sourcePath)
 			if err != nil {
+				if !infra.IsCancellationError(err) {
+					cache.diagnostics.Add(
+						fmt.Errorf("measure position override resource %s (%s): %w", resource.Name, sourcePath, err),
+					)
+				}
 				continue
 			}
 			stride := resource.Stride
@@ -1209,7 +1214,7 @@ func attachModelViewerDirectPositionOverrides(
 					conditions:  cloneModelViewerDNF(assignment.conditions),
 					sourcePath:  sourcePath,
 					stride:      stride,
-					sourceBytes: int64(len(data)),
+					sourceBytes: sourceBytes,
 				},
 			)
 		}
