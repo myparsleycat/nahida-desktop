@@ -582,11 +582,11 @@ func decodeModelViewerTextureSource(ctx context.Context, path string) (*modelVie
 	var rgba *image.NRGBA
 	if strings.EqualFold(extension, ".dds") {
 		// The DDS reader pulls the selected mip from the file while it decodes.
-		rgba, err = decodeModelViewerDDSFile(path, info.Size())
+		rgba, err = decodeModelViewerDDSFileContext(ctx, path, info.Size())
 		release()
 	} else {
 		var raw []byte
-		raw, err = readModelViewerTextureFile(path)
+		raw, err = readModelViewerTextureFileContext(ctx, path)
 		release()
 		if err == nil {
 			_, _, err = modelViewerTextureDimensions(raw, extension)
@@ -605,7 +605,11 @@ func decodeModelViewerTextureSource(ctx context.Context, path string) (*modelVie
 // readModelViewerTextureFile checks and reads through one handle, so a file replaced or grown after
 // the caller's stat cannot push the read past the size limit.
 func readModelViewerTextureFile(path string) ([]byte, error) {
-	return modelViewerReadResourceFile(context.Background(), path, maxModelViewerBufferFileBytes)
+	return readModelViewerTextureFileContext(context.Background(), path)
+}
+
+func readModelViewerTextureFileContext(ctx context.Context, path string) ([]byte, error) {
+	return modelViewerReadResourceFile(ctx, path, maxModelViewerBufferFileBytes)
 }
 
 func analyzeModelViewerTexture(rgba *image.NRGBA) *modelViewerDecodedTexture {
@@ -797,19 +801,54 @@ func decodeModelViewerDDS(raw []byte) (*image.NRGBA, error) {
 }
 
 func decodeModelViewerDDSFile(path string, size int64) (*image.NRGBA, error) {
-	return decodeModelViewerDDSWithMip(path, size, modelViewerPreviewMipmap)
+	return decodeModelViewerDDSFileContext(context.Background(), path, size)
+}
+
+func decodeModelViewerDDSFileContext(ctx context.Context, path string, size int64) (*image.NRGBA, error) {
+	return decodeModelViewerDDSWithMipContext(ctx, path, size, modelViewerPreviewMipmap)
 }
 
 func decodeModelViewerDDSHint(path string, size int64) (*image.NRGBA, error) {
-	return decodeModelViewerDDSWithMip(path, size, wwmiHintMipmap)
+	return decodeModelViewerDDSHintContext(context.Background(), path, size)
+}
+
+func decodeModelViewerDDSHintContext(ctx context.Context, path string, size int64) (*image.NRGBA, error) {
+	return decodeModelViewerDDSWithMipContext(ctx, path, size, wwmiHintMipmap)
+}
+
+func decodeModelViewerDDSHintBytes(raw []byte) (*image.NRGBA, error) {
+	if len(raw) >= 20 {
+		if _, _, err := modelViewerTextureDimensions(raw[:20], ".dds"); err != nil {
+			return nil, err
+		}
+	}
+	reader, err := newModelViewerDDSReader(bytes.NewReader(raw), int64(len(raw)))
+	if err != nil {
+		return nil, err
+	}
+	metadata := reader.Metadata()
+	if metadata.Depth != 1 {
+		return nil, fmt.Errorf("viewer texture must be two-dimensional: depth=%d", metadata.Depth)
+	}
+	mipmap, targetWidth, targetHeight := wwmiHintMipmap(metadata.Width, metadata.Height, metadata.Mipmaps)
+	return decodeModelViewerDDSMip(reader, mipmap, targetWidth, targetHeight)
 }
 
 func decodeModelViewerDDSWithMip(
 	path string,
+	size int64,
+	selectMip func(width, height, mipmaps uint32) (uint32, uint32, uint32),
+) (*image.NRGBA, error) {
+	return decodeModelViewerDDSWithMipContext(context.Background(), path, size, selectMip)
+}
+
+func decodeModelViewerDDSWithMipContext(
+	ctx context.Context,
+	path string,
 	_ int64,
 	selectMip func(width, height, mipmaps uint32) (uint32, uint32, uint32),
 ) (*image.NRGBA, error) {
-	resource, err := openModelViewerResource(context.Background(), path, maxModelViewerBufferFileBytes)
+	resource, err := openModelViewerResource(ctx, path, maxModelViewerBufferFileBytes)
 	if err != nil {
 		return nil, err
 	}
