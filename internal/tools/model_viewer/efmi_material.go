@@ -65,14 +65,10 @@ var (
 	efmiNamedHighlightRE = regexp.MustCompile(`(?i)face[^/\\]*(?:_hl_m|high[ _-]*light)\b`)
 )
 
-// attachEFMIMaterialMaps recovers the light and normal maps that unlabeled EFMI
-// mods bind beside their diffuse, either at the slots after it or as hash
+// attachEFMIMaterialMapsContext recovers the light and normal maps that unlabeled
+// EFMI mods bind beside their diffuse, either at the slots after it or as hash
 // replacements that dumped the same component list. Roles a name already
 // settled stay as they are.
-func attachEFMIMaterialMaps(meshes []modelViewerDirectMesh, resources []modelViewerResource, modDir string) {
-	attachEFMIMaterialMapsContext(context.Background(), meshes, resources, modDir)
-}
-
 func attachEFMIMaterialMapsContext(
 	ctx context.Context,
 	meshes []modelViewerDirectMesh,
@@ -251,14 +247,10 @@ func attachEFMIDumpMaps(
 	}
 }
 
-// classifyEFMIMaterialMap returns the role of a texture that may be a light or
-// normal map, or "" for anything else. An unnamed map is told apart by its red
-// and green channels: normal XY stay near the center of the unit disk, while the
-// light map holds opposite extremes there (red near 0, green near 1).
-func classifyEFMIMaterialMap(resource, file, modDir string) string {
-	return classifyEFMIMaterialMapContext(context.Background(), resource, file, modDir)
-}
-
+// classifyEFMIMaterialMapContext returns the role of a texture that may be a
+// light or normal map, or "" for anything else. An unnamed map is told apart by
+// its red and green channels: normal XY stay near the center of the unit disk,
+// while the light map holds opposite extremes there (red near 0, green near 1).
 func classifyEFMIMaterialMapContext(ctx context.Context, resource, file, modDir string) string {
 	label := resource + " " + filepath.Base(slashPath(file))
 	if efmiNamedRampMapRE.MatchString(label) {
@@ -331,10 +323,6 @@ func classifyEFMIMaterialMapContext(ctx context.Context, resource, file, modDir 
 		return ""
 	}
 	return role
-}
-
-func classifyEFMIRampMap(file, modDir string) string {
-	return classifyEFMIRampMapContext(context.Background(), file, modDir)
 }
 
 func classifyEFMIRampMapContext(ctx context.Context, file, modDir string) string {
