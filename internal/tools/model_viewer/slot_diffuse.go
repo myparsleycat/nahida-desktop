@@ -9,6 +9,8 @@ import (
 	"strconv"
 
 	"github.com/samber/lo"
+
+	"nahida.live/desktop/internal/diskio"
 )
 
 var modelViewerEFMIMarkerRE = regexp.MustCompile(
@@ -100,7 +102,7 @@ func attachSlotBoundDiffuseContext(ctx context.Context, meshes []modelViewerDire
 		}
 		normal, cached := normalMaps[resolved]
 		if !cached {
-			normal = isModelViewerNormalMap(resolved)
+			normal = isModelViewerNormalMapContext(ctx, resolved)
 			normalMaps[resolved] = normal
 		}
 		return normal
@@ -323,11 +325,23 @@ func replaceNormalMapDiffuse(
 // Normal maps center X and Y and either omit Z or store it near full blue.
 // Sparse extreme texels must not disqualify an otherwise flat RGB normal map.
 func isModelViewerNormalMap(path string) bool {
+	return isModelViewerNormalMapContext(context.Background(), path)
+}
+
+func isModelViewerNormalMapContext(ctx context.Context, path string) bool {
+	release, err := diskio.Acquire(ctx, path)
+	if err != nil {
+		return false
+	}
+	defer release()
+	if err := ctx.Err(); err != nil {
+		return false
+	}
 	info, err := os.Stat(path)
 	if err != nil {
 		return false
 	}
-	decoded, err := decodeModelViewerDDSHint(path, info.Size())
+	decoded, err := decodeModelViewerDDSHintContext(ctx, path, info.Size())
 	if err != nil {
 		return false
 	}
