@@ -19,6 +19,7 @@ import (
 
 	"github.com/samber/lo"
 
+	"nahida.live/desktop/internal/diskio"
 	"nahida.live/desktop/internal/platform"
 )
 
@@ -172,6 +173,17 @@ func attachRenamedDumpDiffuse(
 	modDir string,
 	variables modelViewerConditionVariables,
 ) {
+	attachRenamedDumpDiffuseContext(context.Background(), meshes, sections, resources, modDir, variables)
+}
+
+func attachRenamedDumpDiffuseContext(
+	ctx context.Context,
+	meshes []modelViewerDirectMesh,
+	sections []modINISection,
+	resources []modelViewerResource,
+	modDir string,
+	variables modelViewerConditionVariables,
+) {
 	unbound := make(map[string][]*modelViewerDirectMesh)
 	partComponents := make(map[string][]string)
 	for index := range meshes {
@@ -229,7 +241,7 @@ func attachRenamedDumpDiffuse(
 		slot := &slots[index]
 		for _, seed := range seedsBySlot[slot] {
 			for _, component := range largestDumpGroup(resources, seed, modDir) {
-				if len(pending(component)) > 0 && !hasDedicatedDumpDiffuse(resources, component, modDir) {
+				if len(pending(component)) > 0 && !hasDedicatedDumpDiffuseContext(ctx, resources, component, modDir) {
 					apply(component, slot)
 				}
 			}
@@ -268,6 +280,14 @@ func largestDumpGroup(resources []modelViewerResource, component, modDir string)
 }
 
 func hasDedicatedDumpDiffuse(resources []modelViewerResource, component, modDir string) bool {
+	return hasDedicatedDumpDiffuseContext(context.Background(), resources, component, modDir)
+}
+
+func hasDedicatedDumpDiffuseContext(
+	ctx context.Context,
+	resources []modelViewerResource,
+	component, modDir string,
+) bool {
 	return slices.ContainsFunc(resources, func(resource modelViewerResource) bool {
 		match := wwmiDumpTexRE.FindStringSubmatch(slashPath(resource.Filename))
 		if match == nil || match[1] != component {
@@ -277,12 +297,16 @@ func hasDedicatedDumpDiffuse(resources []modelViewerResource, component, modDir 
 		if resolved == "" {
 			return false
 		}
-		hint := inspectWwmiTextureHint(resolved)
+		hint := inspectWwmiTextureHintContext(ctx, resolved)
 		return hint != nil && hint.SRGB && isLikelyWwmiDiffuse(*hint)
 	})
 }
 
 func attachWwmiDumpTextures(meshes []modelViewerDirectMesh, resources []modelViewerResource, modDir string) {
+	attachWwmiDumpTexturesContext(context.Background(), meshes, resources, modDir)
+}
+
+func attachWwmiDumpTexturesContext(ctx context.Context, meshes []modelViewerDirectMesh, resources []modelViewerResource, modDir string) {
 	targets := make([]*modelViewerDirectMesh, 0)
 	for index := range meshes {
 		mesh := &meshes[index]
@@ -307,7 +331,7 @@ func attachWwmiDumpTextures(meshes []modelViewerDirectMesh, resources []modelVie
 		if cached, ok := hintCache[resolved]; ok {
 			return cached
 		}
-		hint := inspectWwmiTextureHint(resolved)
+		hint := inspectWwmiTextureHintContext(ctx, resolved)
 		hintCache[resolved] = hint
 		return hint
 	}
@@ -488,6 +512,21 @@ func keepLikelyDiffuseAssignments(
 }
 
 func inspectWwmiTextureHint(filePath string, knownDecodedSizes ...int64) *wwmiTextureHint {
+	return inspectWwmiTextureHintContext(context.Background(), filePath, knownDecodedSizes...)
+}
+
+func inspectWwmiTextureHintContext(ctx context.Context, filePath string, knownDecodedSizes ...int64) *wwmiTextureHint {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	release, err := diskio.Acquire(ctx, filePath)
+	if err != nil {
+		return nil
+	}
+	defer release()
+	if err := ctx.Err(); err != nil {
+		return nil
+	}
 	info, err := os.Stat(filePath)
 	if err != nil {
 		return nil
@@ -498,7 +537,7 @@ func inspectWwmiTextureHint(filePath string, knownDecodedSizes ...int64) *wwmiTe
 			size = knownDecodedSizes[0]
 		} else {
 			size, err = modelViewerResourceDecodedSize(
-				context.Background(), filePath, maxModelViewerBufferFileBytes,
+				ctx, filePath, maxModelViewerBufferFileBytes,
 			)
 			if err != nil {
 				return nil
@@ -507,7 +546,11 @@ func inspectWwmiTextureHint(filePath string, knownDecodedSizes ...int64) *wwmiTe
 	}
 	ext := modelViewerResourceExtension(filePath)
 	readPrefix := func(length int) []byte {
-		return readFilePrefix(filePath, length)
+		prefix, readErr := modelViewerReadResourcePrefix(ctx, filePath, length, maxModelViewerBufferFileBytes)
+		if readErr != nil {
+			return nil
+		}
+		return prefix
 	}
 	if ext == ".png" {
 		area := pngIhdrArea(readPrefix(24))
