@@ -209,6 +209,25 @@ filename = ObjectHead.ib`
 	}
 }
 
+func TestLookupModelViewerFamilyTexcoordUsesDecodedZstdSize(t *testing.T) {
+	dir := t.TempDir()
+	writeModelViewerZstdTestFile(t, filepath.Join(dir, "ObjectPosition.buf.zst"), make([]byte, 3*40))
+	writeModelViewerZstdTestFile(t, filepath.Join(dir, "ObjectTexcoord.buf.zst"), make([]byte, 3*8))
+
+	cache := newModelViewerBufferCache(context.Background())
+	defer cache.releaseAll()
+	position := modelViewerResource{
+		Name: "ObjectPosition", Filename: "ObjectPosition.buf.zst", Stride: 40,
+	}
+	texcoord, ok := lookupModelViewerFamilyTexcoord(dir, position, nil, cache)
+	if !ok {
+		t.Fatal("sibling texcoord with a compressed filename was not found")
+	}
+	if texcoord.Filename != "ObjectTexcoord.buf.zst" || texcoord.Stride != 8 {
+		t.Fatalf("texcoord resource = %#v", texcoord)
+	}
+}
+
 func TestModelViewerObjectBufferRejectsParentDirectoryTraversal(t *testing.T) {
 	dir := t.TempDir()
 	outsideName := filepath.Base(dir) + "-sensitive.buf"
