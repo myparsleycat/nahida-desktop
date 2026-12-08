@@ -1,6 +1,7 @@
 package modelviewer
 
 import (
+	"context"
 	"fmt"
 	"math"
 	"regexp"
@@ -31,6 +32,7 @@ type modelViewerComputeBranchFrame struct {
 }
 
 func detectModelViewerPackedShapeAnimation(
+	ctx context.Context,
 	root, shaderBaseDir, scopeID string,
 	sections []modINISection,
 	reachable map[string]bool,
@@ -38,7 +40,7 @@ func detectModelViewerPackedShapeAnimation(
 	defaults map[string]any,
 	meshes []modelViewerDirectMesh,
 ) (*ModelViewerComputeDeformerTransport, []modelViewerPreparedAnimationClip) {
-	candidates := collectModelViewerPackedShapeCandidates(root, shaderBaseDir, sections, reachable, resources)
+	candidates := collectModelViewerPackedShapeCandidates(ctx, root, shaderBaseDir, sections, reachable, resources)
 	if len(candidates) == 0 {
 		return nil, nil
 	}
@@ -103,12 +105,14 @@ func detectModelViewerPackedShapeAnimation(
 }
 
 func collectModelViewerPackedShapeCandidates(
+	ctx context.Context,
 	root, shaderBaseDir string,
 	sections []modINISection,
 	reachable map[string]bool,
 	resources map[string]modelViewerResource,
 ) []modelViewerPackedShapeCandidate {
 	var candidates []modelViewerPackedShapeCandidate
+	sourceSizes := make(map[string]int64)
 	for _, section := range sections {
 		if !strings.EqualFold(section.Header, "CustomShader") ||
 			!reachable[modelViewerNormalizeKey(section.Header+section.Name)] {
@@ -128,8 +132,8 @@ func collectModelViewerPackedShapeCandidates(
 			_, phaseOffset, expressionOK := parseModelViewerPhaseExpression(pass.x88)
 			base, baseOK := resources[modelViewerNormalizeKey(pass.t50)]
 			target, targetOK := resources[modelViewerNormalizeKey(pass.t51)]
-			baseSource, baseSourceOK := modelViewerComputeSource(root, base)
-			targetSource, targetSourceOK := modelViewerComputeSource(root, target)
+			baseSource, baseSourceOK := modelViewerComputeSourceContext(ctx, root, base, sourceSizes)
+			targetSource, targetSourceOK := modelViewerComputeSourceContext(ctx, root, target, sourceSizes)
 			if !shaderOK || !known || !expressionOK || !baseOK || !targetOK || !baseSourceOK || !targetSourceOK {
 				continue
 			}
