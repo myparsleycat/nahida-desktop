@@ -1113,6 +1113,11 @@ func attachModelViewerDirectPositionOverrides(
 	for _, resource := range resources {
 		resourceMap[modelViewerNormalizeKey(resource.Name)] = resource
 	}
+	type resourceSizeResult struct {
+		bytes int64
+		err   error
+	}
+	resourceSizes := make(map[string]resourceSizeResult)
 	// sourceKeys holds the PathFoldKey of each assignment's resolved file, "" when it has none, once resolved.
 	var sourceKeys []string
 	for meshIndex := range meshes {
@@ -1190,20 +1195,31 @@ func attachModelViewerDirectPositionOverrides(
 			if err != nil {
 				continue
 			}
-			sourceBytes, err := cache.resourceSize(sourcePath)
-			if err != nil {
-				if !infra.IsCancellationError(err) {
+			key := strings.ToLower(filepath.Clean(sourcePath))
+			sizeResult, measured := resourceSizes[key]
+			if !measured {
+				sizeResult.bytes, sizeResult.err = cache.resourceSize(sourcePath)
+				resourceSizes[key] = sizeResult
+				if sizeResult.err != nil && !infra.IsCancellationError(sizeResult.err) {
 					cache.diagnostics.Add(
-						fmt.Errorf("measure position override resource %s (%s): %w", resource.Name, sourcePath, err),
+						fmt.Errorf(
+							"measure position override resource %s (%s): %w",
+							resource.Name, sourcePath, sizeResult.err,
+						),
 					)
+				}
+			}
+			if sizeResult.err != nil {
+				if infra.IsCancellationError(sizeResult.err) {
+					return sizeResult.err
 				}
 				continue
 			}
+			sourceBytes := sizeResult.bytes
 			stride := resource.Stride
 			if stride <= 0 {
 				stride = 40
 			}
-			key := strings.ToLower(filepath.Clean(sourcePath))
 			if existingIndex, exists := files[key]; exists {
 				variants[existingIndex].conditions = modelViewerDNFMergeExact(
 					variants[existingIndex].conditions,
