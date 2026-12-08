@@ -8,6 +8,7 @@ import (
 	"strings"
 	"unicode"
 
+	"nahida.live/desktop/internal/diskio"
 	"nahida.live/desktop/internal/infra"
 	"nahida.live/desktop/internal/platform"
 )
@@ -39,7 +40,7 @@ func newModelViewerLoadBudget(root string) (*modelViewerLoadBudget, error) {
 }
 
 func (b *modelViewerLoadBudget) validateResources(baseDir string, resources []modelViewerResource) error {
-	return b.validateReferencedResources(baseDir, resources, nil)
+	return b.validateReferencedResourcesContext(context.Background(), baseDir, resources, nil)
 }
 
 func (b *modelViewerLoadBudget) validateReferencedResources(
@@ -47,7 +48,19 @@ func (b *modelViewerLoadBudget) validateReferencedResources(
 	resources []modelViewerResource,
 	referenced map[string]bool,
 ) error {
+	return b.validateReferencedResourcesContext(context.Background(), baseDir, resources, referenced)
+}
+
+func (b *modelViewerLoadBudget) validateReferencedResourcesContext(
+	ctx context.Context,
+	baseDir string,
+	resources []modelViewerResource,
+	referenced map[string]bool,
+) error {
 	for _, resource := range resources {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		if referenced != nil && !referenced[modelViewerNormalizeKey(resource.Name)] {
 			continue
 		}
@@ -83,13 +96,21 @@ func (b *modelViewerLoadBudget) validateReferencedResources(
 		}
 		resourceBytes := info.Size()
 		if modelViewerIsZstdPath(path) {
-			resourceBytes, statErr = modelViewerResourceDecodedSize(
-				context.Background(), path, maxModelViewerBufferFileBytes,
-			)
+			release, acquireErr := diskio.Acquire(ctx, path)
+			if acquireErr != nil {
+				return acquireErr
+			}
+			resourceBytes, statErr = modelViewerResourceDecodedSize(ctx, path, maxModelViewerBufferFileBytes)
+			release()
 			if statErr != nil {
-				return infra.ContractError(
-					fmt.Sprintf("Compressed buffer is invalid or exceeds the 512 MiB decoded limit: %s", resource.Filename),
-				)
+				if infra.IsCancellationError(statErr) {
+					return statErr
+				}
+				contractErr := infra.ContractError(fmt.Sprintf(
+					"Compressed buffer is invalid or exceeds the 512 MiB decoded limit: %s",
+					resource.Filename,
+				))
+				return fmt.Errorf("%w: %w", contractErr, statErr)
 			}
 		}
 		if resourceBytes > maxModelViewerBufferFileBytes {
