@@ -100,68 +100,80 @@ func (l *recordingLinks) messages() []gamelink.Message {
 // The DLL copies a frame only from the texture it opened, so a frame must follow the texture's acceptance, and a
 // texture it refused must not be requested again for every frame drawn into it.
 func TestOverlayOutputOrdersTextureAndFrames(t *testing.T) {
-	links := &recordingLinks{
-		refuse: map[uint32]string{7: gamelink.ErrorOverlayOpenFailed}, got: make(chan struct{}, 64),
-	}
-	mismatch := make(chan struct{}, 1)
-	out := newOverlayOutput(
-		links,
-		gamelink.SessionID{PID: 42, Generation: 1},
-		func(error, string, map[string]any) {},
-		func() {
-			select {
-			case mismatch <- struct{}{}:
-			default:
+	synctest.Test(t, func(t *testing.T) {
+		links := &recordingLinks{
+			refuse: map[uint32]string{7: gamelink.ErrorOverlayOpenFailed}, got: make(chan struct{}, 64),
+		}
+		mismatch := make(chan struct{}, 1)
+		out := newOverlayOutput(
+			links,
+			gamelink.SessionID{PID: 42, Generation: 1},
+			func(error, string, map[string]any) {},
+			func() {
+				select {
+				case mismatch <- struct{}{}:
+				default:
+				}
+			},
+			nil,
+		)
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			out.run(ctx)
+		}()
+
+		kmt := overlayTexture{kind: gamelink.OverlayTextureKMT, handle: 5, width: 640, height: 360}
+		out.setFrame(kmt, 1, 0)
+		got := links.wait(t, 2)
+		want := []gamelink.Message{
+			gamelink.OverlaySetTexture{Kind: gamelink.OverlayTextureKMT, Handle: 5, Width: 640, Height: 360},
+			gamelink.OverlayFrame{Seq: 1},
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Fatalf("sent %#v, want %#v", got, want)
+		}
+
+		out.setFrame(kmt, 2, 0)
+		if got := links.wait(t, 1); !reflect.DeepEqual(got[2], gamelink.OverlayFrame{Seq: 2}) {
+			t.Fatalf("second frame sent %#v, want only OverlayFrame 2", got[2:])
+		}
+
+		refused := overlayTexture{kind: gamelink.OverlayTextureKMT, handle: 7, width: 640, height: 360}
+		out.setFrame(refused, 3, 0)
+		links.wait(t, 1)
+		select {
+		case <-mismatch:
+		case <-time.After(5 * time.Second):
+			t.Fatal("shared section fallback was not requested")
+		}
+		// A newer frame into the refused texture must not ask for it again.
+		out.setFrame(refused, 4, 0)
+		out.setCapture(true)
+		synctest.Wait()
+		links.wait(t, 1)
+		out.finish()
+		<-done
+		got = links.messages()
+		want = []gamelink.Message{
+			gamelink.OverlayCapture{Capture: true},
+			gamelink.OverlayCapture{Capture: false},
+		}
+		if !reflect.DeepEqual(got[4:], want) {
+			t.Fatalf("after the refused texture sent %#v, want %#v", got[4:], want)
+		}
+		requests := 0
+		for _, msg := range got {
+			if set, ok := msg.(gamelink.OverlaySetTexture); ok && set.Handle == 7 {
+				requests++
 			}
-		},
-		nil,
-	)
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		out.run(ctx)
-	}()
-
-	kmt := overlayTexture{kind: gamelink.OverlayTextureKMT, handle: 5, width: 640, height: 360}
-	out.setFrame(kmt, 1, 0)
-	got := links.wait(t, 2)
-	want := []gamelink.Message{
-		gamelink.OverlaySetTexture{Kind: gamelink.OverlayTextureKMT, Handle: 5, Width: 640, Height: 360},
-		gamelink.OverlayFrame{Seq: 1},
-	}
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("sent %#v, want %#v", got, want)
-	}
-
-	out.setFrame(kmt, 2, 0)
-	if got := links.wait(t, 1); !reflect.DeepEqual(got[2], gamelink.OverlayFrame{Seq: 2}) {
-		t.Fatalf("second frame sent %#v, want only OverlayFrame 2", got[2:])
-	}
-
-	refused := overlayTexture{kind: gamelink.OverlayTextureKMT, handle: 7, width: 640, height: 360}
-	out.setFrame(refused, 3, 0)
-	links.wait(t, 1)
-	select {
-	case <-mismatch:
-	case <-time.After(5 * time.Second):
-		t.Fatal("shared section fallback was not requested")
-	}
-	// The capture request makes the output run again while the refused texture is still the newest one.
-	out.setFrame(refused, 4, 0)
-	out.setCapture(true)
-	links.wait(t, 1)
-	out.finish()
-	<-done
-	got = links.messages()
-	want = []gamelink.Message{
-		gamelink.OverlayCapture{Capture: true},
-		gamelink.OverlayCapture{Capture: false},
-	}
-	if !reflect.DeepEqual(got[4:], want) {
-		t.Fatalf("after the refused texture sent %#v, want %#v", got[4:], want)
-	}
+		}
+		if requests != 1 {
+			t.Fatalf("refused texture requested %d times, want once", requests)
+		}
+	})
 }
 
 func TestOverlayOutputRetriesTimedOutTexture(t *testing.T) {
