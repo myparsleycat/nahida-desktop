@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"nahida.live/desktop/internal/diskio"
 )
 
 // DrawSource locates the INI draw call behind one viewer mesh so a tool can
@@ -205,11 +207,22 @@ func (d DrawSource) SourceFaceIndex(viewerFace int) (int, error) {
 // TriangleVertices reads a viewer triangle in original index buffer order,
 // with BaseVertex already applied.
 func (d DrawSource) TriangleVertices(face int) ([3]uint32, error) {
+	return d.TriangleVerticesContext(context.Background(), face)
+}
+
+// TriangleVerticesContext is TriangleVertices with cancellation support for tools
+// that read an index buffer during a cancellable operation.
+func (d DrawSource) TriangleVerticesContext(ctx context.Context, face int) ([3]uint32, error) {
 	face, err := d.SourceFaceIndex(face)
 	if err != nil {
 		return [3]uint32{}, err
 	}
-	raw, err := modelViewerReadResourceFile(context.Background(), d.IBPath, maxModelViewerBufferFileBytes)
+	release, err := diskio.Acquire(ctx, d.IBPath)
+	if err != nil {
+		return [3]uint32{}, err
+	}
+	defer release()
+	raw, err := modelViewerReadResourceFile(ctx, d.IBPath, maxModelViewerBufferFileBytes)
 	if err != nil {
 		return [3]uint32{}, fmt.Errorf("read index buffer %q: %w", d.IBPath, err)
 	}
