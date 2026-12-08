@@ -65,14 +65,19 @@ func (o *gameOverlay) sendReload(
 	ctx context.Context, s *overlaySession, reload *overlayReload, released <-chan struct{},
 	snapshot func(context.Context) ui.OverlayToggleSnapshot,
 ) {
+	releaseTimer := time.NewTimer(gameOverlayRequestTimeout)
 	select {
 	case <-ctx.Done():
+		releaseTimer.Stop()
 		return
 	case <-released:
+		releaseTimer.Stop()
+	case <-releaseTimer.C:
+		o.captureReleaseTimedOut(s, reload, ctx, released)
+		return
 	}
-	snapshotCtx, cancel := context.WithTimeout(ctx, gameOverlayRequestTimeout)
-	overrides := snapshot(snapshotCtx)
-	cancel()
+	// The snapshot bounds each INI's read, so a slow INI does not drop the INIs after it.
+	overrides := snapshot(ctx)
 	err := o.pressReload(ctx, s.id.PID, func() error {
 		armed := make(chan struct{})
 		fairy.GoQuiet(func() {
@@ -109,6 +114,42 @@ func (o *gameOverlay) sendReload(
 			s.view.ReloadSent(err)
 		}
 		o.flushReload(s)
+	})
+}
+
+// captureReleaseTimedOut gives the owed F10 back when the DLL did not acknowledge the capture release, and sends it
+// once the release arrives or the game next takes the foreground. F10 pressed while the overlay still holds input
+// would go to the panel instead of the game, so it waits for the release.
+func (o *gameOverlay) captureReleaseTimedOut(
+	s *overlaySession, reload *overlayReload, ctx context.Context, released <-chan struct{},
+) {
+	fairy.GoQuiet(func() {
+		if o.session != s || s.reload != reload || ctx.Err() != nil {
+			return
+		}
+		_ = o.reportReload(errors.New("capture release not acknowledged"), s.id.PID, "wait-release")
+		reload.cancel()
+		s.reload = nil
+		s.reloadOwed = true
+		s.view.CancelReload()
+		if released == nil || s.releaseWatch != nil {
+			return
+		}
+		stop := make(chan struct{})
+		s.releaseWatch, s.releaseWatchStop = released, stop
+		o.workers.Go(func() {
+			select {
+			case <-o.ctx.Done():
+			case <-stop:
+			case <-released:
+				fairy.GoQuiet(func() {
+					if o.session == s && s.releaseWatch == released {
+						s.releaseWatch, s.releaseWatchStop = nil, nil
+						o.flushReload(s)
+					}
+				})
+			}
+		})
 	})
 }
 

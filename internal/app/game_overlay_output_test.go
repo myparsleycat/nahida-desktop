@@ -16,6 +16,8 @@ type recordingLinks struct {
 	mu     sync.Mutex
 	sent   []gamelink.Message
 	refuse map[uint32]string // texture handles the DLL refuses, with the error code
+	// refuseSection counts the shared sections the DLL refuses to open.
+	refuseSection map[string]int
 	// transient counts the requests of a texture handle that still time out, as while the game does not Present.
 	transient      map[uint32]int
 	textureBlocked <-chan struct{}
@@ -43,6 +45,10 @@ func (l *recordingLinks) RequestSession(
 		}
 		if code, refused := l.refuse[set.Handle]; refused {
 			return nil, &gamelink.RemoteError{Code: code}
+		}
+		if set.Kind == gamelink.OverlayTextureSection && l.refuseSection[set.Section] > 0 {
+			l.refuseSection[set.Section]--
+			return nil, &gamelink.RemoteError{Code: gamelink.ErrorOverlayOpenFailed}
 		}
 		l.mu.Lock()
 		timedOut := l.transient[set.Handle] > 0
@@ -255,6 +261,43 @@ func TestOverlayOutputResendsTextureOnUnchangedSurface(t *testing.T) {
 			Kind: gamelink.OverlayTextureSection, Section: "overlay-test", Width: 640, Height: 360,
 		}
 		if got, want := links.messages(), []gamelink.Message{set, set}; !reflect.DeepEqual(got, want) {
+			t.Fatalf("sent %#v, want %#v", got, want)
+		}
+	})
+}
+
+// A shared section the DLL fails to open is tried again after the retry delay, since no new surface or frame may
+// arrive to reset it and the overlay would otherwise stay undrawn for the session.
+func TestOverlayOutputRetriesRefusedSection(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		links := &recordingLinks{
+			refuseSection: map[string]int{"overlay-test": 1}, got: make(chan struct{}, 64),
+		}
+		out := newOverlayOutput(
+			links,
+			gamelink.SessionID{PID: 42, Generation: 1},
+			func(error, string, map[string]any) {},
+			nil,
+			nil,
+		)
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		go out.run(ctx)
+
+		section := overlayTexture{
+			kind: gamelink.OverlayTextureSection, section: "overlay-test", width: 640, height: 360,
+		}
+		out.setFrame(section, 1, 0)
+		links.wait(t, 1)
+		synctest.Wait()
+		if got := links.messages(); len(got) != 1 {
+			t.Fatalf("refused section was requested again before the retry deadline: %v", got)
+		}
+
+		set := gamelink.OverlaySetTexture{
+			Kind: gamelink.OverlayTextureSection, Section: "overlay-test", Width: 640, Height: 360,
+		}
+		if got, want := links.wait(t, 1), []gamelink.Message{set, set}; !reflect.DeepEqual(got, want) {
 			t.Fatalf("sent %#v, want %#v", got, want)
 		}
 	})

@@ -4268,7 +4268,9 @@
     "game": {
       "unregistered": "このゲームは登録されていません",
       "unregisteredDescription": "Nahida Desktopでこのゲームを追加してください。",
-      "openApp": "Nahida Desktopを開く"
+      "openApp": "Nahida Desktopを開く",
+      "readFailed": "ゲーム情報を読み取れませんでした",
+      "retry": "再試行"
     },
     "link": {
       "linked": "接続済み",

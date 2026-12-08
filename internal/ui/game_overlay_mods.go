@@ -58,8 +58,10 @@ type overlayMods struct {
 	listingFull bool
 	listingSeq  int
 	search      string
-	// detail is the path of the mod whose toggles show; empty for the list.
-	detail string
+	// detail is the path of the mod whose toggles show; empty for the list. detailSeq changes with every screen so
+	// writes started for an earlier one are dropped.
+	detail    string
+	detailSeq int
 
 	filterKey overlayFilterKey
 	filtered  []mod.ModInfo
@@ -123,7 +125,8 @@ func (o *GameOverlay) loadCharacters(listing bool) {
 				o.useExpansion(persistent)
 			}
 			if group := o.pickCharacter(); (group != "" || m.group != "") && !platform.SamePathFold(group, m.group) {
-				m.group, m.listing, m.listingFull, m.detail = group, nil, false, ""
+				m.group, m.listing, m.listingFull = group, nil, false
+				o.setDetail("")
 				listing = true
 			}
 			if listing {
@@ -304,7 +307,8 @@ func (o *GameOverlay) selectCharacter(path string) {
 	if platform.SamePathFold(path, m.group) {
 		return
 	}
-	m.group, m.listing, m.listingFull, m.detail, m.search = path, nil, false, "", ""
+	m.group, m.listing, m.listingFull, m.search = path, nil, false, ""
+	o.setDetail("")
 	o.loadListing()
 }
 
@@ -350,6 +354,13 @@ func (o *GameOverlay) applyListing(path string, group mod.FolderGroup) {
 	if !platform.SamePathFold(path, m.group) {
 		return
 	}
+	if m.detail != "" {
+		if next, ok := continueDetail(m.listing, &group, m.detail); !ok {
+			o.closeToggles()
+		} else if !platform.SamePathFold(next, m.detail) {
+			o.setDetail(next)
+		}
+	}
 	m.listing, m.listingFull = &group, true
 	o.readToggleValues()
 }
@@ -381,12 +392,52 @@ func (o *GameOverlay) findMod(path string) (mod.ModInfo, bool) {
 	if o.mods.listing == nil {
 		return mod.ModInfo{}, false
 	}
-	for _, info := range o.mods.listing.Mods {
+	return findModInfo(o.mods.listing.Mods, path)
+}
+
+func findModInfo(mods []mod.ModInfo, path string) (mod.ModInfo, bool) {
+	for _, info := range mods {
 		if platform.SamePathFold(info.Path, path) {
 			return info, true
 		}
 	}
 	return mod.ModInfo{}, false
+}
+
+// continueDetail returns the path that carries detail into next when another window or the file watcher toggled the
+// mod's folder. Toggling only changes the DISABLED prefix, which ModInfo.ID ignores; when either listing holds two
+// mods with that ID they cannot be told apart, so no new path is returned.
+func continueDetail(prev, next *mod.FolderGroup, detail string) (string, bool) {
+	if next == nil {
+		return "", false
+	}
+	if _, ok := findModInfo(next.Mods, detail); ok {
+		return detail, true
+	}
+	if prev == nil {
+		return "", false
+	}
+	before, ok := findModInfo(prev.Mods, detail)
+	if !ok {
+		return "", false
+	}
+	unique := func(mods []mod.ModInfo) (string, bool) {
+		path := ""
+		for _, info := range mods {
+			if info.ID != before.ID {
+				continue
+			}
+			if path != "" {
+				return "", false
+			}
+			path = info.Path
+		}
+		return path, path != ""
+	}
+	if _, ok := unique(prev.Mods); !ok {
+		return "", false
+	}
+	return unique(next.Mods)
 }
 
 func (o *GameOverlay) modsView() *fairy.El {
@@ -403,7 +454,9 @@ func (o *GameOverlay) modsView() *fairy.El {
 	if info, ok := o.findMod(m.detail); m.detail != "" && ok {
 		right = o.togglesView(info)
 	} else {
-		m.detail = ""
+		if m.detail != "" {
+			o.closeToggles()
+		}
 		right = o.modListView()
 	}
 	return fairy.Row(left, right.Grow(1).MinW(0)).Grow(1).MinH(0)
@@ -617,8 +670,9 @@ func (o *GameOverlay) runToggle(info mod.ModInfo, groupPath string, exclusive bo
 				showFolderError(&o.toasts, err, "page.mod.hooks.use-mod-mutations.toggle-mutation.")
 				return
 			}
-			if toggled != "" && o.mods.detail != "" && platform.SamePathFold(o.mods.detail, info.Path) {
-				o.mods.detail = toggled
+			if toggled != "" && platform.SamePathFold(o.mods.detail, info.Path) &&
+				!platform.SamePathFold(toggled, info.Path) {
+				o.setDetail(toggled)
 			}
 			o.modsNeedReload()
 			if readErr != nil {

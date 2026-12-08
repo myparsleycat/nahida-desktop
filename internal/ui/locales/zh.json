@@ -4268,7 +4268,9 @@
     "game": {
       "unregistered": "此游戏未注册",
       "unregisteredDescription": "请在 Nahida Desktop 中添加此游戏。",
-      "openApp": "打开 Nahida Desktop"
+      "openApp": "打开 Nahida Desktop",
+      "readFailed": "无法读取游戏信息",
+      "retry": "重试"
     },
     "link": {
       "linked": "已连接",

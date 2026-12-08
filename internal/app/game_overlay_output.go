@@ -247,6 +247,11 @@ func (out *overlayOutput) runFrames(ctx context.Context) {
 				failed, failedValid = texture, true
 				// The DLL drops the previous texture before it tries to open this one.
 				sentTexture, textureKnown = overlayTexture{}, true
+				// A refused shared section is tried again with the retry backoff, since the DLL can fail to open
+				// the mapping while the game is busy and no new surface may arrive to reset it.
+				if texture.kind == gamelink.OverlayTextureSection {
+					failedValid, retry = false, true
+				}
 			default:
 				textureKnown, retry = false, true
 			}

@@ -19,17 +19,14 @@ const (
 	defaultToggleHotkey = "ctrl H"
 	// defaultGameOverlayHotkey is in the chord notation of fairy/keyboard.ParseChord.
 	defaultGameOverlayHotkey = "Ctrl+Shift+F12"
-	// The overlay panel's position is the share of the free space left of and above it, in thousandths, so it
-	// keeps its place across game resolutions; its size is in DIPs, 0 for the default size.
-	gameOverlayPanelPlaceDefault = 500
-	gameOverlayPanelPlaceMax     = 1000
-	gameOverlayPanelSizeMax      = 8192
-	defaultGameOverlayModView    = "grid"
-	defaultToneMapping           = "neutral"
-	defaultEnvironment           = "studio"
-	defaultExposure              = 0.7
-	exposureMin                  = 0.0
-	exposureMax                  = 4.0
+	// The overlay panel's size is in DIPs, 0 for the default size.
+	gameOverlayPanelSizeMax   = 8192
+	defaultGameOverlayModView = "grid"
+	defaultToneMapping        = "neutral"
+	defaultEnvironment        = "studio"
+	defaultExposure           = 0.7
+	exposureMin               = 0.0
+	exposureMax               = 4.0
 
 	transferDownloadConcurrencyDefault = 32
 	transferDownloadConcurrencyMin     = 16

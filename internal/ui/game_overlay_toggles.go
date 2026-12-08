@@ -87,16 +87,22 @@ func unloadedINI(modPath, path string) bool {
 	})
 }
 
-func (o *GameOverlay) openToggles(info mod.ModInfo) {
-	o.mods.detail = info.Path
+func (o *GameOverlay) setDetail(path string) {
+	o.mods.detail = path
+	o.mods.detailSeq++
 	o.resetToggles()
+	if path != "" {
+		o.loadTogglePresets(path)
+	}
+}
+
+func (o *GameOverlay) openToggles(info mod.ModInfo) {
+	o.setDetail(info.Path)
 	o.readToggleValues()
-	o.loadTogglePresets(info.Path)
 }
 
 func (o *GameOverlay) closeToggles() {
-	o.mods.detail = ""
-	o.resetToggles()
+	o.setDetail("")
 }
 
 // resetToggles clears the toggles view and drops the reads still running for the previous mod.
@@ -185,7 +191,7 @@ func (o *GameOverlay) setToggle(tg overlayToggle, value string) {
 	}
 	g.busy[tg.id()] = true
 	state := map[string]any{tg.name: value}
-	session, detail := o.link.Session, o.mods.detail
+	session, detailSeq := o.link.Session, o.mods.detailSeq
 	writeOverlayToggles(o, func(ctx context.Context) (togglepersist.GameApplyResult, error) {
 		return o.shell.deps.Tools.ApplyModTogglesInSession(ctx, session, tg.ini, state)
 	}, func(result togglepersist.GameApplyResult, err error) {
@@ -195,7 +201,7 @@ func (o *GameOverlay) setToggle(tg overlayToggle, value string) {
 			}
 			o.liveOverrides[tg.ini][strings.ToLower(tg.name)] = struct{}{}
 		}
-		if o.mods.detail != detail {
+		if o.mods.detailSeq != detailSeq {
 			return
 		}
 		delete(g.busy, tg.id())
@@ -265,9 +271,13 @@ func (o *GameOverlay) ReloadSnapshot() func(context.Context) OverlayToggleSnapsh
 			if ctx.Err() != nil {
 				break
 			}
-			values, linked, err := o.shell.deps.Tools.ReadModTogglesInSession(ctx, session, ini)
+			readCtx, cancel := context.WithTimeout(ctx, gameOverlaySnapshotTimeout)
+			values, linked, err := o.shell.deps.Tools.ReadModTogglesInSession(readCtx, session, ini)
+			cancel()
 			if err != nil {
-				o.post(func() { o.report(err, "snapshot-toggles", map[string]any{"iniPath": ini}) })
+				o.post(func() {
+					o.report(err, "snapshot-toggles", map[string]any{"iniPath": ini, "variables": names})
+				})
 				continue
 			}
 			if !linked {

@@ -10,6 +10,13 @@ import (
 	"nahida.live/desktop/internal/appdata"
 )
 
+// The overlay panel's stored position is the share of the free space left of and above it, in thousandths, so it
+// keeps its place across game resolutions; the UI converts the same scale when it places the panel.
+const (
+	GameOverlayPanelPlaceMax     = 1000
+	GameOverlayPanelPlaceDefault = 500
+)
+
 // unavailableDefault is returned by a default that depends on a service not injected yet.
 // Get then returns the zero value without seeding it, so the real default is stored later.
 type unavailableDefault struct{}
@@ -229,10 +236,10 @@ func buildSpecs() map[string]spec {
 		KeyGeneralGameOverlayReloadOnClose: boolSpec(definitionsByKey[KeyGeneralGameOverlayReloadOnClose], true),
 		KeyGeneralGameOverlayNotices:       boolSpec(definitionsByKey[KeyGeneralGameOverlayNotices], true),
 		KeyGeneralGameOverlayPanelX: clampedIntSpec(
-			definitionsByKey[KeyGeneralGameOverlayPanelX], gameOverlayPanelPlaceDefault, 0, gameOverlayPanelPlaceMax,
+			definitionsByKey[KeyGeneralGameOverlayPanelX], GameOverlayPanelPlaceDefault, 0, GameOverlayPanelPlaceMax,
 		),
 		KeyGeneralGameOverlayPanelY: clampedIntSpec(
-			definitionsByKey[KeyGeneralGameOverlayPanelY], gameOverlayPanelPlaceDefault, 0, gameOverlayPanelPlaceMax,
+			definitionsByKey[KeyGeneralGameOverlayPanelY], GameOverlayPanelPlaceDefault, 0, GameOverlayPanelPlaceMax,
 		),
 		KeyGeneralGameOverlayPanelWidth: clampedIntSpec(
 			definitionsByKey[KeyGeneralGameOverlayPanelWidth], 0, 0, gameOverlayPanelSizeMax,

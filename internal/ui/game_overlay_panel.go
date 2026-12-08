@@ -16,10 +16,8 @@ const (
 	gameOverlayPanelMinH   float32 = 420
 	gameOverlayPanelMaxW   float32 = 1280
 	gameOverlayPanelMaxH   float32 = 860
-	// gameOverlayPlaceMax is the stored position's scale: thousandths of the free space left of and above the panel.
-	gameOverlayPlaceMax = 1000
-	gameOverlayEdge     = 6
-	gameOverlayGrip     = 16
+	gameOverlayEdge                = 6
+	gameOverlayGrip                = 16
 )
 
 var (
@@ -52,7 +50,7 @@ func (o *GameOverlay) panelRect(w, h float32) overlayRect {
 		w: min(max(w*0.8, gameOverlayPanelMinW), gameOverlayPanelMaxW),
 		h: min(max(h*0.8, gameOverlayPanelMinH), gameOverlayPanelMaxH),
 	}
-	px, py := float32(gameOverlayPlaceMax)/2, float32(gameOverlayPlaceMax)/2
+	px, py := float32(setting.GameOverlayPanelPlaceDefault), float32(setting.GameOverlayPanelPlaceDefault)
 	if loaded {
 		if v := s.intSetting(setting.KeyGeneralGameOverlayPanelWidth); v > 0 {
 			r.w = float32(v)
@@ -64,8 +62,8 @@ func (o *GameOverlay) panelRect(w, h float32) overlayRect {
 		py = float32(s.intSetting(setting.KeyGeneralGameOverlayPanelY))
 	}
 	r.w, r.h = clampPanelSize(r.w, w, gameOverlayPanelMinW), clampPanelSize(r.h, h, gameOverlayPanelMinH)
-	r.x = gameOverlayPanelMargin + max(w-2*gameOverlayPanelMargin-r.w, 0)*px/gameOverlayPlaceMax
-	r.y = gameOverlayPanelMargin + max(h-2*gameOverlayPanelMargin-r.h, 0)*py/gameOverlayPlaceMax
+	r.x = gameOverlayPanelMargin + max(w-2*gameOverlayPanelMargin-r.w, 0)*px/setting.GameOverlayPanelPlaceMax
+	r.y = gameOverlayPanelMargin + max(h-2*gameOverlayPanelMargin-r.h, 0)*py/setting.GameOverlayPanelPlaceMax
 	return r
 }
 
@@ -132,9 +130,9 @@ func (o *GameOverlay) savePanelRect(r overlayRect, w, h float32, sized bool) {
 	place := func(at, size, window float32) int {
 		free := window - 2*gameOverlayPanelMargin - size
 		if free <= 0 {
-			return gameOverlayPlaceMax / 2
+			return setting.GameOverlayPanelPlaceDefault
 		}
-		return int(min(max((at-gameOverlayPanelMargin)/free, 0), 1)*gameOverlayPlaceMax + 0.5)
+		return int(min(max((at-gameOverlayPanelMargin)/free, 0), 1)*setting.GameOverlayPanelPlaceMax + 0.5)
 	}
 	s := o.shell
 	set := func(key string, value int) {

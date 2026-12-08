@@ -28,6 +28,13 @@ const (
 	// gameOverlayReloadOwnWindow is how long a reload the game reports still counts as the sent F10, since
 	// 3DMigoto can take longer than gameOverlayReloadTimeout to reload many mods.
 	gameOverlayReloadOwnWindow = time.Minute
+	// gameOverlaySnapshotTimeout bounds the reload snapshot's read of one INI, so a slow INI does not drop the
+	// INIs after it.
+	gameOverlaySnapshotTimeout = 5 * time.Second
+	// gameOverlayGameRetryDelay is the wait before a failed game read is tried again while the panel is open.
+	gameOverlayGameRetryDelay = 2 * time.Second
+	// gameOverlayGameRetries bounds those retries; opening the panel reads the game again.
+	gameOverlayGameRetries = 3
 )
 
 // GameOverlayTarget is the game process the overlay is drawn in.
@@ -70,6 +77,10 @@ type GameOverlay struct {
 	game      *mod.GameConfig
 	gameKnown bool
 	gameSeq   int
+	gameRetry *time.Timer
+	// gameRetries counts the reads tried again after a failure; a successful read or opening the panel resets it.
+	gameRetries    int
+	gameReadFailed bool
 
 	link      gamelink.State
 	linkFound bool
@@ -117,6 +128,7 @@ func (o *GameOverlay) Close() {
 	o.SetPanel(false)
 	o.cancel()
 	o.stopReloadTimers()
+	o.stopGameRetry()
 }
 
 func (o *GameOverlay) Wait() { o.workers.Wait() }
@@ -179,31 +191,73 @@ func (o *GameOverlay) SetGame(target GameOverlayTarget) {
 	o.gameKnown = false
 	// Reads still running for the previous game carry the old sequence and are dropped.
 	o.gameSeq++
-	o.readGame()
+	o.retryGame()
 }
 
 // readGame reads the game registered for the target and shows it once it arrives.
 func (o *GameOverlay) readGame() {
-	target, seq := o.target, o.gameSeq
+	target, gameSeq, panelSeq := o.target, o.gameSeq, o.panelSeq
 	if target.Importer == "" {
-		o.applyGame(nil)
+		o.finishGameRead(nil, nil)
 		return
 	}
 	o.backgroundRead(func(ctx context.Context) {
 		game, err := o.shell.deps.Mod.GameForImporter(ctx, target.Importer, target.ExePath)
 		o.post(func() {
-			if seq != o.gameSeq {
-				return
+			if gameSeq == o.gameSeq && panelSeq == o.panelSeq {
+				o.finishGameRead(game, err)
 			}
-			if err != nil {
-				o.report(err, "read-game", nil)
-				if o.gameKnown {
-					return
-				}
-			}
-			o.applyGame(game)
 		})
 	})
+}
+
+func (o *GameOverlay) finishGameRead(game *mod.GameConfig, err error) {
+	if err != nil {
+		o.report(err, "read-game", nil)
+		if !o.gameKnown {
+			if o.gameRetries >= gameOverlayGameRetries {
+				o.gameReadFailed = true
+			} else {
+				o.retryReadGame()
+			}
+		}
+		return
+	}
+	o.stopGameRetry()
+	o.gameRetries, o.gameReadFailed = 0, false
+	o.applyGame(game)
+}
+
+func (o *GameOverlay) retryReadGame() {
+	if !o.panel || o.gameRetry != nil {
+		return
+	}
+	o.gameRetries++
+	gameSeq, panelSeq := o.gameSeq, o.panelSeq
+	o.gameRetry = time.AfterFunc(gameOverlayGameRetryDelay, func() {
+		o.post(func() {
+			if gameSeq != o.gameSeq || panelSeq != o.panelSeq {
+				return
+			}
+			o.gameRetry = nil
+			if !o.gameKnown {
+				o.readGame()
+			}
+		})
+	})
+}
+
+func (o *GameOverlay) stopGameRetry() {
+	if o.gameRetry != nil {
+		o.gameRetry.Stop()
+		o.gameRetry = nil
+	}
+}
+
+func (o *GameOverlay) retryGame() {
+	o.stopGameRetry()
+	o.gameRetries, o.gameReadFailed = 0, false
+	o.readGame()
 }
 
 // applyGame keeps the state of a registered game that is already shown and otherwise resets the game-scoped state
@@ -220,7 +274,9 @@ func (o *GameOverlay) applyGame(game *mod.GameConfig) {
 	o.game, o.gameKnown = game, true
 	// The sequence numbers carry on, so results read for the previous game are dropped.
 	o.gameSeq++
-	o.mods = overlayMods{seq: o.mods.seq + 1, listingSeq: o.mods.listingSeq + 1}
+	o.mods = overlayMods{
+		seq: o.mods.seq + 1, listingSeq: o.mods.listingSeq + 1, detailSeq: o.mods.detailSeq + 1,
+	}
 	o.presets = overlayPresets{seq: o.presets.seq + 1}
 	o.resetToggles()
 	if o.panel && game != nil {
@@ -258,10 +314,11 @@ func (o *GameOverlay) SetPanel(open bool) {
 		o.shell.settingsLoaded(gameOverlayPreloadKeys...)
 		o.hud = hudNotices{}
 		// A game may have been registered in the main window since the session started.
-		o.readGame()
+		o.retryGame()
 		o.refresh()
 		return
 	}
+	o.stopGameRetry()
 	o.confirms.items = nil
 	if o.searchTimer != nil {
 		o.searchTimer.Stop()
@@ -522,6 +579,8 @@ func (o *GameOverlay) panelView(cx *fairy.Cx) *fairy.El {
 
 	var body *fairy.El
 	switch {
+	case o.gameReadFailed:
+		body = o.gameErrorView()
 	case !o.gameKnown:
 		body = fairy.Box(kit.Spinner(20)).Grow(1).Center()
 	case o.game == nil:
@@ -610,6 +669,17 @@ func (o *GameOverlay) linkBadge() *fairy.El {
 		icon = lucide.RefreshCw
 	}
 	return kit.Badge(T("gameOverlay.link."+status), append(opts, kit.Icon(icon))...)
+}
+
+// gameErrorView shows a failed game read with a manual retry, after the automatic retries ran out.
+func (o *GameOverlay) gameErrorView() *fairy.El {
+	t := kit.T()
+	col := fairy.Col(
+		fairy.Icon(lucide.TriangleAlert).Size(32, 32).Color(t.MutedForeground),
+		fairy.Text(T("gameOverlay.game.readFailed")).FontSize(15).Medium(),
+	).Gap(8).Align(fairy.Center)
+	col.Child(kit.Button(T("gameOverlay.game.retry"), o.retryGame, kit.Default, kit.Icon(lucide.RefreshCw)))
+	return fairy.Box(col).Grow(1).Center().Pad(24)
 }
 
 func (o *GameOverlay) unregisteredView() *fairy.El {

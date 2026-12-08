@@ -124,6 +124,11 @@ type overlaySession struct {
 	// closed by switching to another window does not pull the game back.
 	reloadOwed bool
 	reload     *overlayReload
+	// releaseWatch is the capture release a closed panel waits for after the DLL did not acknowledge it in time;
+	// the release then sends the owed F10 without another foreground change. releaseWatchStop ends that wait when
+	// the panel reopens or the session ends.
+	releaseWatch     <-chan struct{}
+	releaseWatchStop chan struct{}
 
 	// useSection sends the pixels through shared memory, for a desktop whose device is on another adapter than
 	// the game's.
@@ -493,6 +498,7 @@ func (o *gameOverlay) end() {
 	o.unregisterShortcut()
 	o.shortcutFailed = ""
 	s.closing = true
+	o.stopReleaseWatch(s)
 	if s.reload != nil {
 		s.reload.cancel()
 	}
@@ -510,6 +516,16 @@ func (o *gameOverlay) end() {
 		})
 	}
 	s.section = nil
+}
+
+// stopReleaseWatch ends a wait for the capture release of a closed panel when the panel reopens or the session
+// ends; the next close starts its own wait.
+func (o *gameOverlay) stopReleaseWatch(s *overlaySession) {
+	if s.releaseWatchStop != nil {
+		close(s.releaseWatchStop)
+		s.releaseWatchStop = nil
+	}
+	s.releaseWatch = nil
 }
 
 func (o *gameOverlay) updateView(s *overlaySession) {
@@ -752,6 +768,7 @@ func (o *gameOverlay) setPanel(open bool, reason string) {
 	s.panel = open
 	s.view.SetPanel(open)
 	if open {
+		o.stopReleaseWatch(s)
 		if s.reload != nil {
 			s.reload.cancel()
 			if !s.reload.sent.Load() {
