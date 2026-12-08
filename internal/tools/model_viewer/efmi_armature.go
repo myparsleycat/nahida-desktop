@@ -291,6 +291,7 @@ func modelViewerEFMISegmentMeshIDs(
 }
 
 func detectModelViewerEFMIArmature(
+	ctx context.Context,
 	root, shaderBaseDir, scopeID string,
 	sections []modINISection,
 	effective, raw map[string]modelViewerResource,
@@ -307,6 +308,7 @@ func detectModelViewerEFMIArmature(
 	var segments []modelViewerEFMISegment
 	var meshIDs []string
 	offsets := make(map[string]uint32)
+	sourceSizes := make(map[string]int64)
 	total := 0
 	for _, section := range sections {
 		if !strings.EqualFold(section.Header, "CustomShader") ||
@@ -326,9 +328,9 @@ func detectModelViewerEFMIArmature(
 			continue
 		}
 		base := effective[modelViewerNormalizeKey(pass.out)]
-		baseSource, baseOK := modelViewerComputeSource(root, base)
-		blendSource, blendOK := modelViewerComputeSource(root, raw[modelViewerNormalizeKey(pass.blend)])
-		currentPose, poseOK := modelViewerComputeSource(root, raw[modelViewerNormalizeKey(pass.pose)])
+		baseSource, baseOK := modelViewerComputeSourceContext(ctx, root, base, sourceSizes)
+		blendSource, blendOK := modelViewerComputeSourceContext(ctx, root, raw[modelViewerNormalizeKey(pass.blend)], sourceSizes)
+		currentPose, poseOK := modelViewerComputeSourceContext(ctx, root, raw[modelViewerNormalizeKey(pass.pose)], sourceSizes)
 		if raw[modelViewerNormalizeKey(pass.out)].Filename != "" || !baseOK || !blendOK || !poseOK ||
 			baseSource.Stride != modelViewerEFMIVertexStride || blendSource.Stride != kernel.blendStride ||
 			blendSource.ByteLength/int64(kernel.blendStride) != baseSource.ByteLength/modelViewerEFMIVertexStride ||
@@ -400,7 +402,8 @@ func detectModelViewerEFMIArmature(
 		},
 	}
 	deformer.ShapePasses = detectModelViewerEFMIShapePasses(
-		root, deformerID, sections, effective, raw, defaults, runTargets, segments, total,
+		ctx,
+		root, deformerID, sections, effective, raw, defaults, runTargets, segments, sourceSizes, total,
 	)
 	clips, explicitRange := detectModelViewerGIMIShapePoseClips(
 		sections, poseSection, first.x88, defaults, names, deformerID, frameCount,
@@ -612,12 +615,14 @@ func collectModelViewerEFMIShapeComponents(sections []modINISection) map[string]
 // command list into shape passes over the merged records. A key that cannot be
 // resolved leaves the pose animation intact without it.
 func detectModelViewerEFMIShapePasses(
+	ctx context.Context,
 	root, deformerID string,
 	sections []modINISection,
 	effective, raw map[string]modelViewerResource,
 	defaults map[string]any,
 	runTargets map[string]bool,
 	segments []modelViewerEFMISegment,
+	sourceSizes map[string]int64,
 	total int,
 ) []ModelViewerComputeShapePass {
 	components := collectModelViewerEFMIShapeComponents(sections)
@@ -651,12 +656,14 @@ func detectModelViewerEFMIShapePasses(
 					continue
 				}
 				key, ok := resolveModelViewerEFMIShapeKey(
+					ctx,
 					root,
 					components[component],
 					shapeKey,
 					effective,
 					raw,
 					segments,
+					sourceSizes,
 				)
 				if !ok {
 					continue
@@ -704,19 +711,21 @@ func detectModelViewerEFMIShapePasses(
 }
 
 func resolveModelViewerEFMIShapeKey(
+	ctx context.Context,
 	root string,
 	component modelViewerEFMIShapeComponent,
 	shapeKey int,
 	effective, raw map[string]modelViewerResource,
 	segments []modelViewerEFMISegment,
+	sourceSizes map[string]int64,
 ) (modelViewerEFMIShapeKey, bool) {
 	if shapeKey < 0 || shapeKey >= modelViewerEFMIShapeKeyLimit {
 		return modelViewerEFMIShapeKey{}, false
 	}
-	position, positionOK := modelViewerComputeSource(root, effective[modelViewerNormalizeKey(component.position)])
-	configs, configsOK := modelViewerComputeSource(root, raw[modelViewerNormalizeKey(component.configs)])
-	ids, idsOK := modelViewerComputeSource(root, raw[modelViewerNormalizeKey(component.ids)])
-	deltas, deltasOK := modelViewerComputeSource(root, raw[modelViewerNormalizeKey(component.deltas)])
+	position, positionOK := modelViewerComputeSourceContext(ctx, root, effective[modelViewerNormalizeKey(component.position)], sourceSizes)
+	configs, configsOK := modelViewerComputeSourceContext(ctx, root, raw[modelViewerNormalizeKey(component.configs)], sourceSizes)
+	ids, idsOK := modelViewerComputeSourceContext(ctx, root, raw[modelViewerNormalizeKey(component.ids)], sourceSizes)
+	deltas, deltasOK := modelViewerComputeSourceContext(ctx, root, raw[modelViewerNormalizeKey(component.deltas)], sourceSizes)
 	if !positionOK || !configsOK || !idsOK || !deltasOK || ids.Stride != 4 || deltas.Stride != 2 ||
 		configs.ByteLength != modelViewerEFMIShapeConfigBytes || deltas.ByteLength != ids.ByteLength/4*6 {
 		return modelViewerEFMIShapeKey{}, false
@@ -724,7 +733,7 @@ func resolveModelViewerEFMIShapeKey(
 	index := slices.IndexFunc(segments, func(segment modelViewerEFMISegment) bool {
 		return segment.base.sourcePath == position.sourcePath
 	})
-	config, err := modelViewerReadResourceFile(context.Background(), configs.sourcePath, maxModelViewerBufferFileBytes)
+	config, err := modelViewerReadResourceFile(ctx, configs.sourcePath, maxModelViewerBufferFileBytes)
 	if index < 0 || err != nil || int64(len(config)) != configs.ByteLength {
 		return modelViewerEFMIShapeKey{}, false
 	}
