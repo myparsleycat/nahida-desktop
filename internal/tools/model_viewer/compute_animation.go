@@ -254,6 +254,7 @@ func detectModelViewerComputeAnimationContext(
 	}
 	if kernel.shapePasses {
 		deformer.ShapePasses = detectModelViewerKnownShapePasses(
+			ctx,
 			root,
 			shaderBaseDir,
 			sections,
