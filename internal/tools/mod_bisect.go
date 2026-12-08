@@ -49,6 +49,13 @@ func (t *Tools) BisectCancel(ctx context.Context) (BisectSnapshot, error) {
 	return t.bisect.BisectCancel(ctx)
 }
 
+func (t *Tools) BisectCancelVersion(ctx context.Context, version uint64) (BisectSnapshot, error) {
+	if err := ctx.Err(); err != nil {
+		return BisectSnapshot{}, err
+	}
+	return t.bisect.BisectCancelVersion(version)
+}
+
 func (t *Tools) BisectRecover(ctx context.Context, gameID string) (int, error) {
 	return t.bisect.BisectRecover(ctx, gameID)
 }

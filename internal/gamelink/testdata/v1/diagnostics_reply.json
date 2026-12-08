@@ -1,0 +1,18 @@
+{
+  "type": "DiagnosticsReply",
+  "requestId": 25,
+  "message": {
+    "reloadFrame": 504,
+    "loadDurationMs": 142,
+    "loadedInis": 37,
+    "diagnostics": [
+      {
+        "level": 3,
+        "iniPath": "Mods\\Character\\Broken\\mod.ini",
+        "line": 18,
+        "section": "TextureOverrideBody",
+        "message": "Unrecognised entry: typo = 1"
+      }
+    ]
+  }
+}

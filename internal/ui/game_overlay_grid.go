@@ -80,6 +80,10 @@ func (o *GameOverlay) modCard(info mod.ModInfo) *fairy.El {
 	preview := fairy.Box(content).Grow(1).MinH(0).WFull().Center().Radius(4).Clip()
 
 	title := fairy.Row().H(32).Shrink(0).Gap(4).Align(fairy.Center).PadEdges(0, 0, 0, 4)
+	if o.isModActive(info.Path) {
+		title.Child(fairy.Box().Size(7, 7).Radius(4).Fill(t.Success).Shrink(0).
+			Tooltip(T("gameOverlay.active.badge")))
+	}
 	if len(missing) > 0 {
 		title.Child(fairy.Icon(lucide.TriangleAlert).Size(14, 14).Shrink(0).Color(t.Destructive).
 			Tooltip(T("page.mod.dialog.missing-dependencies.badge") + "\n" + strings.Join(missing, ", ")))

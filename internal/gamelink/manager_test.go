@@ -43,9 +43,15 @@ func (f *fakeDLL) serve(t *testing.T) {
 		if err != nil {
 			return
 		}
-		if frame.Type == TypeSetVars {
+		switch frame.Type {
+		case TypeSetVars:
 			f.send(frame.RequestID, VarsApplied{Frame: 5})
 			f.send(0, Event{Kind: EventReloaded, Frame: 6})
+		case TypeReloadConfig:
+			f.send(0, Event{Kind: EventReloaded, Frame: 6})
+			f.send(frame.RequestID, ReloadQueued{Frame: 6})
+			f.send(0, Event{Kind: EventReloaded, Frame: 6})
+		default:
 		}
 	}
 }
@@ -138,17 +144,26 @@ func TestManagerFollowsGameProcesses(t *testing.T) {
 		return len(states) == 2 && states[0].Status == StatusConnected && states[1].Status == StatusConnected
 	})
 	for _, state := range manager.States() {
-		reply, err := manager.Request(t.Context(), state.PID, SetVars{})
-		if applied, ok := reply.(VarsApplied); err != nil || !ok || applied.Frame != 5 {
-			t.Fatalf("SetVars reply %#v, %v", reply, err)
+		reply, err := manager.Request(t.Context(), state.PID, ReloadConfig{})
+		queued, ok := reply.(ReloadQueued)
+		if err != nil || !ok || queued.Frame != 6 {
+			t.Fatalf("ReloadConfig reply %#v, %v", reply, err)
 		}
-		select {
-		case got := <-messages:
-			if event, ok := got.msg.(Event); got.session != state.Session || !ok || event.Kind != EventReloaded {
-				t.Fatalf("request to session %v produced message from %v: %#v", state.Session, got.session, got.msg)
+		var events [2]Event
+		for i := range events {
+			select {
+			case got := <-messages:
+				event, ok := got.msg.(Event)
+				if got.session != state.Session || !ok || event.Kind != EventReloaded {
+					t.Fatalf("request to session %v produced message from %v: %#v", state.Session, got.session, got.msg)
+				}
+				events[i] = event
+			case <-time.After(time.Second):
+				t.Fatal("no unsolicited message")
 			}
-		case <-time.After(time.Second):
-			t.Fatal("no unsolicited message")
+		}
+		if events[0].ReceiveSequence >= queued.ReceiveSequence || queued.ReceiveSequence >= events[1].ReceiveSequence {
+			t.Fatalf("received events %+v and queued reply %+v out of order", events, queued)
 		}
 	}
 
@@ -168,8 +183,20 @@ func TestManagerFollowsGameProcesses(t *testing.T) {
 	if _, err := manager.RequestSession(t.Context(), old, SetVars{}); !errors.Is(err, ErrNotConnected) {
 		t.Fatalf("request for the previous connection reached the replacement: %v", err)
 	}
-	if _, err := manager.RequestSession(t.Context(), manager.States()[0].Session, SetVars{}); err != nil {
-		t.Fatalf("request for the new connection: %v", err)
+	current := manager.States()[0].Session
+	reply, err := manager.RequestSession(t.Context(), current, SetVars{})
+	applied, ok := reply.(VarsApplied)
+	if err != nil || !ok || applied.ReceiveSequence == 0 {
+		t.Fatalf("request for the new connection: %#v, %v, want a sequenced VarsApplied", reply, err)
+	}
+	select {
+	case got := <-messages:
+		event, ok := got.msg.(Event)
+		if !ok || got.session != current || event.ReceiveSequence <= applied.ReceiveSequence {
+			t.Fatalf("event %#v from %v did not follow write %+v to %v", got.msg, got.session, applied, current)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("no reload event after SetVars reply")
 	}
 }
 

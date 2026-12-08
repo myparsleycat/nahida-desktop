@@ -1,0 +1,18 @@
+{
+  "type": "ActiveModsReply",
+  "requestId": 21,
+  "message": {
+    "frame": 500,
+    "mods": [
+      {"iniPath": "Mods\\Character\\Main\\mod.ini", "lastFrame": 500, "hitCount": 12}
+    ],
+    "conflicts": [
+      {
+        "kind": 1,
+        "hash": 2989203456,
+        "lastFrame": 499,
+        "iniPaths": ["Mods\\Character\\Alt\\mod.ini", "Mods\\Character\\Main\\mod.ini"]
+      }
+    ]
+  }
+}

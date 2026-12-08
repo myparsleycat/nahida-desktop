@@ -34,6 +34,7 @@ var generalSettingKeys = []string{
 	setting.KeyGeneralGameOverlayHotkey,
 	setting.KeyGeneralGameOverlayReloadOnClose,
 	setting.KeyGeneralGameOverlayNotices,
+	setting.KeyGeneralGameOverlayToggleChangeNotices,
 }
 
 type generalSection struct {
@@ -135,8 +136,16 @@ func (s *Shell) gameOverlaySettings() []*fairy.El {
 				T("page.setting.gen.gameOverlay.reloadOnClose"),
 				T("page.setting.gen.gameOverlay.reloadOnCloseDescription")).Pad(0),
 		),
-		s.settingSwitch(setting.KeyGeneralGameOverlayNotices, T("page.setting.gen.gameOverlay.notices"),
-			T("page.setting.gen.gameOverlay.noticesDescription")),
+		toggleRow(
+			T("page.setting.gen.gameOverlay.notices"),
+			T("page.setting.gen.gameOverlay.noticesDescription"),
+			s.boolSetting(setting.KeyGeneralGameOverlayNotices),
+			func(on bool) { s.setSetting(setting.KeyGeneralGameOverlayNotices, on) },
+			false,
+			s.settingSwitch(setting.KeyGeneralGameOverlayToggleChangeNotices,
+				T("page.setting.gen.gameOverlay.toggleChangeNotices"),
+				T("page.setting.gen.gameOverlay.toggleChangeNoticesDescription")).Pad(0),
+		),
 	}
 }
 

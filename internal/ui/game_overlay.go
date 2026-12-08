@@ -3,6 +3,7 @@ package ui
 import (
 	"context"
 	"errors"
+	"slices"
 	"sync"
 	"time"
 
@@ -23,10 +24,9 @@ const (
 
 	// gameOverlayRefreshDelay batches the file watcher events that arrive while the panel is open.
 	gameOverlayRefreshDelay = 300 * time.Millisecond
-	// gameOverlayReloadTimeout is how long a sent F10 waits for the linked game to report the reload.
+	// gameOverlayReloadTimeout is how long to wait before warning that a reload remains unconfirmed.
 	gameOverlayReloadTimeout = 5 * time.Second
-	// gameOverlayReloadOwnWindow is how long a reload the game reports still counts as the sent F10, since
-	// 3DMigoto can take longer than gameOverlayReloadTimeout to reload many mods.
+	// gameOverlayReloadOwnWindow allows 3DMigoto more time to finish reloading a large mod library.
 	gameOverlayReloadOwnWindow = time.Minute
 	// gameOverlaySnapshotTimeout bounds the reload snapshot's read of one INI, so a slow INI does not drop the
 	// INIs after it.
@@ -48,9 +48,11 @@ type GameOverlayOptions struct {
 	// ClosePanel asks the window owner to close the panel, which also gives the keyboard back to the game.
 	ClosePanel func()
 	// OpenApp shows the main window.
-	OpenApp       func()
-	RequestFrame  func()
-	RequestReload func()
+	OpenApp          func()
+	RequestFrame     func()
+	RequestReload    func()
+	RequestReloadNow func()
+	Request          func(context.Context, gamelink.Message) (gamelink.Message, error)
 }
 
 // GameOverlay is the view drawn inside a running game. The HUD leaves input to the game; the panel opens with the
@@ -93,10 +95,15 @@ type GameOverlay struct {
 	mods    overlayMods
 	presets overlayPresets
 	toggles overlayToggles
+	active  overlayActive
+	keys    overlayKeys
+	live    overlayLiveRefresh
+	diag    overlayDiagnostics
 
 	reloadOnClose bool
 	// reloadPending is set after a change to the mod folders, which the game loads on its next reload.
-	reloadPending bool
+	reloadPending   bool
+	nativeReloading bool
 	// awaitingReload is the F10 sent most recently until the game reports the reload or
 	// gameOverlayReloadOwnWindow passes; 0 when none.
 	awaitingReload uint64
@@ -106,8 +113,9 @@ type GameOverlay struct {
 	pendingOverrides OverlayToggleSnapshot
 	toggleWrites     int
 
-	notices bool
-	hud     hudNotices
+	notices             bool
+	toggleChangeNotices bool
+	hud                 hudNotices
 
 	// winW and winH are the overlay window's size at the last build, in DIPs.
 	winW, winH float32
@@ -119,12 +127,13 @@ func (s *Shell) NewGameOverlay(opts GameOverlayOptions) *GameOverlay {
 	return &GameOverlay{
 		ctx: ctx, cancel: cancel,
 		shell: s, opts: opts, tab: gameOverlayTabMods, prefs: s.newOverlayPrefs(), reloadOnClose: true, notices: true,
-		liveOverrides: map[string]map[string]struct{}{},
+		keys: overlayKeys{activeOnly: true}, liveOverrides: map[string]map[string]struct{}{},
 	}
 }
 
 func (o *GameOverlay) SetWindow(window *fairy.Window) {
 	o.win = window
+	o.live.post = window.PostQuiet
 }
 
 func (o *GameOverlay) Close() {
@@ -141,11 +150,18 @@ func (o *GameOverlay) background(work func(context.Context)) {
 }
 
 func (o *GameOverlay) backgroundRead(work func(context.Context)) {
+	o.runAfter(o.libraryReady, work)
+}
+
+func (o *GameOverlay) libraryReady(ctx context.Context) error {
 	ready := o.shell.deps.LibraryReady
 	if ready == nil {
 		ready = o.shell.deps.Ready
 	}
-	o.runAfter(ready, work)
+	if ready != nil {
+		return ready(ctx)
+	}
+	return ctx.Err()
 }
 
 func (o *GameOverlay) runAfter(ready func(context.Context) error, work func(context.Context)) {
@@ -192,6 +208,8 @@ func (o *GameOverlay) SetGame(target GameOverlayTarget) {
 		return
 	}
 	o.gameKnown = false
+	o.resetLiveResults()
+	o.refreshLive()
 	// Drops state read for the previous game; readGame drops a read still running for it.
 	o.gameSeq++
 	o.retryGame()
@@ -271,8 +289,13 @@ func (o *GameOverlay) applyGame(game *mod.GameConfig) {
 		o.gameKnown = true
 		return
 	}
-	if game != nil && o.game != nil && game.ID == o.game.ID {
+	if game != nil && o.game != nil && game.ID == o.game.ID &&
+		platform.SamePathFold(game.ModFolderPath, o.game.ModFolderPath) {
+		readAgain := !o.gameKnown
 		o.game, o.gameKnown = game, true
+		if readAgain {
+			o.refreshLive()
+		}
 		return
 	}
 	o.game, o.gameKnown = game, true
@@ -282,27 +305,50 @@ func (o *GameOverlay) applyGame(game *mod.GameConfig) {
 		seq: o.mods.seq + 1, listingSeq: o.mods.listingSeq + 1, detailSeq: o.mods.detailSeq + 1,
 	}
 	o.presets = overlayPresets{seq: o.presets.seq + 1}
+	o.active = overlayActive{}
+	o.keys = overlayKeys{activeOnly: o.keys.activeOnly}
+	o.diag = overlayDiagnostics{seq: o.diag.seq + 1}
 	o.resetToggles()
 	if o.panel && game != nil {
 		o.refresh()
+	} else {
+		o.refreshLive()
 	}
 }
 
 // SetLink sets the desktop channel state of the covered game; found is false when the game has no link.
 func (o *GameOverlay) SetLink(state gamelink.State, found bool) bool {
-	before := o.linkStatus()
+	previous, before := o.link, o.linkStatus()
 	o.link, o.linkFound = state, found
 	changed := o.linkStatus() != before
-	if changed {
+	liveChanged := changed || state.Session != previous.Session ||
+		state.Info.Capabilities != previous.Info.Capabilities ||
+		platform.PathFoldKey(state.Info.ImporterFolder) != platform.PathFoldKey(previous.Info.ImporterFolder)
+	if liveChanged {
+		o.resetLiveResults()
+		if state.Session != previous.Session {
+			o.keys.lockBusy = nil
+			o.toggles.pending = nil
+		}
+		o.refreshLive()
 		o.readToggleValues()
+		if o.panel {
+			o.loadDiagnostics()
+		}
 	}
-	return changed
+	return liveChanged
 }
 
-func (o *GameOverlay) SetSettings(reloadOnClose, notices bool) {
-	o.reloadOnClose, o.notices = reloadOnClose, notices
+func (o *GameOverlay) SetSettings(reloadOnClose, notices, toggleChangeNotices bool) {
+	o.reloadOnClose, o.notices, o.toggleChangeNotices = reloadOnClose, notices, toggleChangeNotices
 	if !notices {
 		o.hud = hudNotices{}
+		return
+	}
+	if !toggleChangeNotices {
+		o.hud.items = slices.DeleteFunc(o.hud.items, func(notice hudNotice) bool {
+			return notice.slot == toggleChangeNoticeSlot
+		})
 	}
 }
 
@@ -322,6 +368,8 @@ func (o *GameOverlay) SetPanel(open bool) {
 		o.refresh()
 		return
 	}
+	o.resetLiveResults()
+	o.refreshLive()
 	o.stopGameRetry()
 	o.confirms.items = nil
 	if o.searchTimer != nil {
@@ -337,6 +385,10 @@ func (o *GameOverlay) SetPanel(open bool) {
 // Notify tells the user about something that happened in the game: in the panel while it is open, and over the
 // game otherwise.
 func (o *GameOverlay) Notify(kind kit.ToastKind, title string) {
+	o.notifySlot("", kind, title)
+}
+
+func (o *GameOverlay) notifySlot(slot string, kind kit.ToastKind, title string) {
 	if o.opts.RequestFrame != nil {
 		defer o.opts.RequestFrame()
 	}
@@ -345,7 +397,7 @@ func (o *GameOverlay) Notify(kind kit.ToastKind, title string) {
 		return
 	}
 	if o.notices {
-		o.hud.push(time.Now(), kind, title)
+		o.hud.pushSlot(time.Now(), kind, slot, title)
 	}
 }
 
@@ -353,7 +405,7 @@ func (o *GameOverlay) Notify(kind kit.ToastKind, title string) {
 // asks the game to draw no overlay.
 func (o *GameOverlay) HasHUD() bool {
 	o.hud.prune(time.Now())
-	return o.hud.visible()
+	return o.hud.visible() || o.activeBisectBanner() != ""
 }
 
 // Presented starts the HUD notices and returns the delay before their next visible change.
@@ -392,6 +444,24 @@ func (o *GameOverlay) CloseReload() bool {
 	return true
 }
 
+func (o *GameOverlay) BeginNativeReload() {
+	o.reloadPending = false
+	o.nativeReloading = true
+	if o.panel && o.opts.RequestFrame != nil {
+		o.opts.RequestFrame()
+	}
+}
+
+func (o *GameOverlay) FinishNativeReload(retry bool) {
+	o.nativeReloading = false
+	if retry {
+		o.reloadPending = true
+		o.Notify(kit.ToastWarning, T("gameOverlay.notice.reloadRetry"))
+	} else if o.panel && o.opts.RequestFrame != nil {
+		o.opts.RequestFrame()
+	}
+}
+
 func (o *GameOverlay) PrepareReload(snapshot OverlayToggleSnapshot) {
 	o.stopReloadTimers()
 	o.reloadSeq++
@@ -405,8 +475,8 @@ func (o *GameOverlay) CancelReload() {
 	o.stopReloadTimers()
 }
 
-// ReloadSent reports the F10 the owner sent to the game with the error SendKeys returned.
-func (o *GameOverlay) ReloadSent(err error) {
+// ReloadSent reports the request outcome and expires a reload whose completion event is missing.
+func (o *GameOverlay) ReloadSent(err error, expired func()) {
 	switch {
 	case errors.Is(err, platform.ErrElevatedHelperRequired):
 		o.CancelReload()
@@ -414,7 +484,7 @@ func (o *GameOverlay) ReloadSent(err error) {
 	case err != nil:
 		o.CancelReload()
 		o.Notify(kit.ToastWarning, T("gameOverlay.notice.reloadManual"))
-	case o.linkStatus() == overlayLinked:
+	case o.nativeReloading || o.linkStatus() == overlayLinked:
 		seq := o.awaitingReload
 		if seq == 0 {
 			return
@@ -422,7 +492,11 @@ func (o *GameOverlay) ReloadSent(err error) {
 		o.reloadTimer = time.AfterFunc(gameOverlayReloadTimeout, func() {
 			o.post(func() {
 				if o.awaitingReload == seq {
-					o.Notify(kit.ToastWarning, T("gameOverlay.notice.reloadUnconfirmed"))
+					if o.nativeReloading {
+						o.Notify(kit.ToastWarning, T("gameOverlay.notice.reloadWaiting"))
+					} else {
+						o.Notify(kit.ToastWarning, T("gameOverlay.notice.reloadUnconfirmed"))
+					}
 				}
 			})
 		})
@@ -430,6 +504,9 @@ func (o *GameOverlay) ReloadSent(err error) {
 			o.post(func() {
 				if o.awaitingReload == seq {
 					o.CancelReload()
+					if expired != nil {
+						expired()
+					}
 				}
 			})
 		})
@@ -451,19 +528,33 @@ func (o *GameOverlay) stopReloadTimers() {
 }
 
 // GameReloaded handles the reload the covered game reported through the desktop channel.
-func (o *GameOverlay) GameReloaded() bool {
+func (o *GameOverlay) GameReloaded(restored func()) bool {
 	own, overrides := o.awaitingReload != 0, o.pendingOverrides
 	o.CancelReload()
+	o.gameReloaded(own, overrides, restored)
+	return own
+}
+
+func (o *GameOverlay) ExternalReloaded() {
+	o.gameReloaded(false, nil, nil)
+}
+
+func (o *GameOverlay) gameReloaded(own bool, overrides OverlayToggleSnapshot, restored func()) {
 	o.Notify(kit.ToastSuccess, T("gameOverlay.notice.reloaded"))
 	if !own {
 		clear(o.liveOverrides)
 	}
 	if len(overrides) > 0 {
-		o.restoreLiveOverrides(overrides)
+		o.restoreLiveOverrides(overrides, restored)
 	} else {
 		o.readToggleValues()
 	}
-	return own
+	o.loadDiagnostics()
+	o.active.snapshot = nil
+	o.refreshLive()
+	if len(overrides) == 0 && restored != nil {
+		restored()
+	}
 }
 
 // ToggleLockBlocked shows a HUD notice when a toggle lock blocks an in-game key binding.
@@ -486,6 +577,7 @@ func (o *GameOverlay) ModsChanged() {
 			if o.panelSeq == panelSeq {
 				o.refreshTimer = nil
 				o.loadCharacters(true)
+				o.activeModsChanged()
 			}
 		})
 	})
@@ -505,6 +597,9 @@ func (o *GameOverlay) refresh() {
 	}
 	o.mods.classificationsRead = false
 	o.loadCharacters(true)
+	o.refreshLive()
+	o.loadDiagnostics()
+	o.loadBisectState()
 	if o.tab == gameOverlayTabPresets || o.presets.loaded {
 		o.loadPresets()
 	}
@@ -559,8 +654,9 @@ func (o *GameOverlay) View(cx *fairy.Cx) *fairy.El {
 
 	root := fairy.Box().Key("game-overlay.hud").WFull().HFull().PassThrough()
 	if !o.panel {
-		if o.hud.visible() {
-			root.Child(o.hud.view(time.Now()))
+		banner := o.activeBisectBanner()
+		if o.hud.visible() || banner != "" {
+			root.Child(o.hud.view(time.Now(), banner))
 		}
 		return root
 	}
@@ -580,6 +676,8 @@ func (o *GameOverlay) dismiss() {
 		o.mods.search = ""
 	case o.tab == gameOverlayTabMods && o.mods.sidebarSearch != "":
 		o.mods.sidebarSearch = ""
+	case o.tab == gameOverlayTabKeys && o.keys.search != "":
+		o.keys.search = ""
 	default:
 		o.opts.ClosePanel()
 	}
@@ -600,6 +698,10 @@ func (o *GameOverlay) panelView(cx *fairy.Cx) *fairy.El {
 		body = o.unregisteredView()
 	case o.tab == gameOverlayTabPresets:
 		body = o.presetsView()
+	case o.tab == gameOverlayTabKeys:
+		body = o.keysView()
+	case o.tab == gameOverlayTabTools:
+		body = o.toolsView()
 	default:
 		body = o.modsView()
 	}
@@ -608,6 +710,8 @@ func (o *GameOverlay) panelView(cx *fairy.Cx) *fairy.El {
 		col.Child(fairy.Row(kit.Tabs(o.tab, []kit.Item{
 			{Value: gameOverlayTabMods, Label: T("gameOverlay.tabs.mods")},
 			{Value: gameOverlayTabPresets, Label: T("gameOverlay.tabs.presets")},
+			{Value: gameOverlayTabKeys, Label: T("gameOverlay.tabs.keys")},
+			{Value: gameOverlayTabTools, Label: T("gameOverlay.tabs.tools")},
 		}, o.selectTab, kit.Line)).PadXY(16, 0).Shrink(0))
 	}
 	col.Child(body.Grow(1).MinH(0))
@@ -625,10 +729,16 @@ func (o *GameOverlay) panelKey(k keyboard.KeyEvent) bool {
 	switch {
 	case k.Is('F', keyboard.ModCtrl) && o.tab == gameOverlayTabMods && o.mods.detail == "":
 		o.win.Focus(gameOverlaySearchKey)
+	case k.Is('F', keyboard.ModCtrl) && o.tab == gameOverlayTabKeys:
+		o.win.Focus(gameOverlayKeysSearchKey)
 	case k.Is('1', keyboard.ModCtrl):
 		o.selectTab(gameOverlayTabMods)
 	case k.Is('2', keyboard.ModCtrl):
 		o.selectTab(gameOverlayTabPresets)
+	case k.Is('3', keyboard.ModCtrl):
+		o.selectTab(gameOverlayTabKeys)
+	case k.Is('4', keyboard.ModCtrl):
+		o.selectTab(gameOverlayTabTools)
 	default:
 		return false
 	}
@@ -636,9 +746,19 @@ func (o *GameOverlay) panelKey(k keyboard.KeyEvent) bool {
 }
 
 func (o *GameOverlay) selectTab(tab string) {
-	o.tab = tab
-	if tab == gameOverlayTabPresets && !o.presets.loaded {
-		o.loadPresets()
+	if tab != o.tab {
+		o.tab = tab
+		o.resetLiveResults()
+		o.refreshLive()
+	}
+	switch tab {
+	case gameOverlayTabPresets:
+		if !o.presets.loaded {
+			o.loadPresets()
+		}
+	case gameOverlayTabTools:
+		o.loadDiagnostics()
+		o.loadBisectState()
 	}
 }
 
@@ -657,12 +777,22 @@ func (o *GameOverlay) header() *fairy.El {
 		head.Child(o.linkBadge())
 	}
 	head.Child(fairy.Box().Grow(1))
-	if o.reloadPending {
-		label := T("gameOverlay.reload.pendingManual")
-		if o.reloadOnClose {
-			label = T("gameOverlay.reload.pending")
+	if count := o.diagnosticCount(); count > 0 {
+		head.Child(kit.Button(T("gameOverlay.tools.diagnosticsBadge", "count", count), func() {
+			o.selectTab(gameOverlayTabTools)
+		}, kit.Ghost, kit.Small, kit.Icon(lucide.TriangleAlert)))
+	}
+	if o.reloadPending || o.nativeReloading {
+		if o.supportsNativeReload() && o.opts.RequestReloadNow != nil {
+			head.Child(kit.Button(T("gameOverlay.reload.now"), o.opts.RequestReloadNow,
+				kit.Default, kit.Small, kit.Icon(lucide.RefreshCw), kit.Loading(o.nativeReloading)))
+		} else {
+			label := T("gameOverlay.reload.pendingManual")
+			if o.reloadOnClose {
+				label = T("gameOverlay.reload.pending")
+			}
+			head.Child(kit.Badge(label, kit.Outline, kit.Icon(lucide.RefreshCw)))
 		}
-		head.Child(kit.Badge(label, kit.Outline, kit.Icon(lucide.RefreshCw)))
 	}
 	head.Child(kit.IconButton(lucide.X, o.opts.ClosePanel, kit.Ghost, kit.Small, kit.Tooltip(T("g.close"))).
 		Label(T("g.close")))

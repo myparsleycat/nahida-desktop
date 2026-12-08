@@ -235,6 +235,9 @@ func buildSpecs() map[string]spec {
 		},
 		KeyGeneralGameOverlayReloadOnClose: boolSpec(definitionsByKey[KeyGeneralGameOverlayReloadOnClose], true),
 		KeyGeneralGameOverlayNotices:       boolSpec(definitionsByKey[KeyGeneralGameOverlayNotices], true),
+		KeyGeneralGameOverlayToggleChangeNotices: boolSpec(
+			definitionsByKey[KeyGeneralGameOverlayToggleChangeNotices], false,
+		),
 		KeyGeneralGameOverlayPanelX: clampedIntSpec(
 			definitionsByKey[KeyGeneralGameOverlayPanelX], GameOverlayPanelPlaceDefault, 0, GameOverlayPanelPlaceMax,
 		),

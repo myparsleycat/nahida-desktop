@@ -161,6 +161,74 @@ func TestGameOverlayCanTogglePanel(t *testing.T) {
 	}
 }
 
+func TestGameOverlayCanNativeReload(t *testing.T) {
+	t.Parallel()
+
+	o := &gameOverlay{opts: gameOverlayOptions{Links: staticGameLinks{}}}
+	withCap := &overlaySession{capabilities: gamelink.CapabilityReload}
+	withoutCap := &overlaySession{capabilities: gamelink.CapabilityVars | gamelink.CapabilityOverlay}
+
+	if !o.canNativeReload(withCap) {
+		t.Fatal("expected canNativeReload true when CapabilityReload is advertised")
+	}
+	if o.canNativeReload(withoutCap) {
+		t.Fatal("expected canNativeReload false without CapabilityReload")
+	}
+	if o.canNativeReload(nil) {
+		t.Fatal("expected canNativeReload false for nil session")
+	}
+}
+
+func TestGameOverlayNativeReloadWaitsForItsCompletion(t *testing.T) {
+	t.Parallel()
+
+	ctx, cancel := context.WithCancel(t.Context())
+	view := (&ui.Shell{}).NewGameOverlay(ui.GameOverlayOptions{})
+	t.Cleanup(view.Close)
+	view.SetLink(gamelink.State{
+		Status: gamelink.StatusConnected,
+		Info:   gamelink.HelloReply{Capabilities: gamelink.CapabilityVars | gamelink.CapabilityReload},
+	}, true)
+	reload := &overlayReload{cancel: cancel, native: &nativeOverlayReload{}}
+	session := &overlaySession{view: view, reload: reload}
+	overlay := &gameOverlay{session: session}
+
+	// A reload may have completed in the same Present before the DLL queued this request.
+	overlay.gameReloaded(session, 1)
+	overlay.nativeReloadAcknowledged(session, reload, gamelink.ReloadQueued{Frame: 15, ReceiveSequence: 2}, nil)
+	if session.reload != reload || ctx.Err() != nil {
+		t.Fatal("the queued request was cleared by an earlier reload")
+	}
+
+	overlay.gameReloaded(session, 3)
+	if session.reload != nil || ctx.Err() == nil {
+		t.Fatal("the matching completion did not release the reload")
+	}
+}
+
+func TestGameOverlayRejectedNativeReloadStaysPending(t *testing.T) {
+	t.Parallel()
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	view := (&ui.Shell{}).NewGameOverlay(ui.GameOverlayOptions{})
+	t.Cleanup(view.Close)
+	view.BeginNativeReload()
+	reload := &overlayReload{cancel: cancel, native: &nativeOverlayReload{}}
+	session := &overlaySession{view: view, reload: reload, panel: true}
+	overlay := &gameOverlay{session: session}
+
+	overlay.nativeReloadAcknowledged(session, reload, gamelink.ReloadQueued{}, &gamelink.RemoteError{
+		Code: gamelink.ErrorBusy,
+	})
+	if session.reload != nil || ctx.Err() == nil {
+		t.Fatal("the rejected reload stayed in flight")
+	}
+	if !view.CloseReload() {
+		t.Fatal("closing the panel cannot retry the unapplied change")
+	}
+}
+
 func TestGameOverlayReconcileKeepsSessionWhenModManagerDisabled(t *testing.T) {
 	t.Parallel()
 

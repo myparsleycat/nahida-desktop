@@ -2,6 +2,7 @@ package modbisect
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -391,6 +392,9 @@ func TestBisectContractErrorMessagesMatchElectron(t *testing.T) {
 		t.Fatalf("recover error = %v", err)
 	}
 	stale := service.BisectGetState().Version - 1
+	if _, err := service.BisectCancelVersion(stale); !errors.Is(err, ErrBisectStateChanged) {
+		t.Fatalf("stale cancel error = %v, want %v", err, ErrBisectStateChanged)
+	}
 	if _, err := service.BisectRespond(ctx, stale, true); err == nil || err.Error() != bisectStateChanged {
 		t.Fatalf("stale respond error = %v", err)
 	}

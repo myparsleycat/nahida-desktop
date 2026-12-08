@@ -20,6 +20,7 @@ import (
 type fakeGameLink struct {
 	states  []gamelink.State
 	missing map[string]bool
+	locked  map[string]bool
 
 	mu sync.Mutex
 	// values are the game's variables, which GetVars reads and SetVars changes when set.
@@ -207,11 +208,15 @@ func (f *fakeGameLink) Request(_ context.Context, pid uint32, msg gamelink.Messa
 		f.timeouts--
 		return nil, context.DeadlineExceeded
 	}
-	applied := gamelink.VarsApplied{Frame: 1}
+	applied := gamelink.VarsApplied{Frame: 1, ReceiveSequence: 7}
 	for _, v := range set.Vars {
-		applied.Values = append(applied.Values, gamelink.Var{Name: v.Name, Exists: !f.missing[v.Name], Value: v.Value})
+		value := v.Value
+		if f.locked[v.Name] {
+			value = f.values[v.Name]
+		}
+		applied.Values = append(applied.Values, gamelink.Var{Name: v.Name, Exists: !f.missing[v.Name], Value: value})
 		if f.values != nil && !f.missing[v.Name] {
-			f.values[v.Name] = v.Value
+			f.values[v.Name] = value
 		}
 	}
 	if f.set != nil {
@@ -323,6 +328,7 @@ func TestOverlayToggleStateUsesSelectedGameSession(t *testing.T) {
 		sent:    map[uint32][]gamelink.Assign{},
 		values:  map[string]float32{`$\mods\foo\foo.ini\outfit`: 2, `$\mods\foo\foo.ini\hair`: 1},
 		missing: map[string]bool{`$\mods\foo\foo.ini\absent`: true},
+		locked:  map[string]bool{`$\mods\foo\foo.ini\outfit`: true},
 	}
 
 	service := NewWithOptions(Options{Link: link})
@@ -330,7 +336,11 @@ func TestOverlayToggleStateUsesSelectedGameSession(t *testing.T) {
 	if err != nil || !linked || link.lastSession != selected.Session {
 		t.Fatalf("read from %v, linked %v, error %v", link.lastSession, linked, err)
 	}
-	if want := map[string]float32{"outfit": 2, "hair": 1}; !reflect.DeepEqual(values, want) {
+	want := map[string]LiveToggleValue{
+		"outfit": {Key: `$\mods\foo\foo.ini\outfit`, Value: 2},
+		"hair":   {Key: `$\mods\foo\foo.ini\hair`, Value: 1},
+	}
+	if !reflect.DeepEqual(values, want) {
 		t.Fatalf("values = %v, want %v", values, want)
 	}
 
@@ -339,6 +349,10 @@ func TestOverlayToggleStateUsesSelectedGameSession(t *testing.T) {
 	if err != nil || result.Games != 1 || len(link.sent) != 1 || len(link.sent[selected.PID]) != 1 ||
 		link.lastSession != selected.Session {
 		t.Fatalf("apply to %v: result %+v, sent %+v, error %v", link.lastSession, result, link.sent, err)
+	}
+	key := want["outfit"].Key
+	if got := result.SessionValues[key]; got != (LiveToggleValue{Key: key, Value: 2, ReceiveSequence: 7}) {
+		t.Fatalf("locked outfit after write = %+v, want the game's acknowledged value 2 at sequence 7", got)
 	}
 
 	link.states[1].Session.Generation++

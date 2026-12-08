@@ -57,7 +57,7 @@ func (t *Tools) ApplyModelViewerToggleStateToGame(
 
 func (t *Tools) ReadModTogglesInSession(
 	ctx context.Context, session gamelink.SessionID, iniPath string,
-) (map[string]float32, bool, error) {
+) (map[string]togglepersist.LiveToggleValue, bool, error) {
 	return t.persist.ReadStateInSession(ctx, session, iniPath)
 }
 

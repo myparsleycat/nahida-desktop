@@ -3109,7 +3109,9 @@
           "reloadOnClose": "パネルを閉じるときにModを再読み込み",
           "reloadOnCloseDescription": "Modを変更した場合、パネルを閉じるときにゲームにF10を送信します。",
           "notices": "ゲーム内通知",
-          "noticesDescription": "再読み込み、ダウンロード、トグルロックの通知をゲーム画面に表示します。"
+          "noticesDescription": "再読み込み、ダウンロード、トグルロックの通知をゲーム画面に表示します。",
+          "toggleChangeNotices": "トグル変更通知",
+          "toggleChangeNoticesDescription": "ゲーム内のショートカットでトグルを変更すると、新しい値を画面に表示します。"
         }
       },
       "mod": {
@@ -4264,7 +4266,9 @@
     },
     "tabs": {
       "mods": "Mod",
-      "presets": "プリセット"
+      "presets": "プリセット",
+      "keys": "キー",
+      "tools": "ツール"
     },
     "game": {
       "unregistered": "このゲームは登録されていません",
@@ -4280,6 +4284,7 @@
       "unsupported": "非対応"
     },
     "reload": {
+      "now": "今すぐ適用",
       "pending": "閉じるときに適用",
       "pendingManual": "F10で適用"
     },
@@ -4315,10 +4320,50 @@
       "reloaded": "Modを再読み込みしました",
       "reloadSent": "F10を送信しました",
       "reloadUnconfirmed": "再読み込みを確認できませんでした。ゲームでF10を押してください。",
+      "reloadWaiting": "ゲームからの再読み込み完了通知を待っています。",
+      "reloadRetry": "再読み込みを確認できませんでした。オーバーレイで再試行してください。",
       "reloadManual": "変更を適用するには、ゲームでF10を押してください。",
       "reloadElevated": "変更を適用するには、ゲームでF10を押してください。自動で再読み込みするには昇格ヘルパーが必要です。",
       "downloaded": "{{name}}のダウンロードが完了しました",
       "toggleLocked": "このMODはトグルロックが有効なため、トグルを変更できません。"
+    },
+    "active": {
+      "title": "画面に表示中",
+      "description": "直近のフレームで一致したModと実行時のハッシュ競合です。",
+      "refresh": "更新",
+      "empty": "直近のフレームで有効なModは検出されませんでした。",
+      "badge": "画面に表示中",
+      "conflictsTitle": "ハッシュ競合 {{count}}件",
+      "disableMod": "無効化",
+      "enableMod": "有効化"
+    },
+    "keys": {
+      "search": "キーバインドを検索",
+      "activeOnly": "現在利用可能",
+      "empty": "読み込まれたキーバインドはありません。",
+      "emptyActive": "現在利用できるキーバインドはありません。",
+      "unsupported": "より新しいNahida 3DMigotoビルドが必要です。",
+      "readFailed": "キーバインドを読み込めませんでした",
+      "lockFailed": "トグルロックの更新に失敗しました",
+      "locked": "ロック中",
+      "lockAction": "このModのトグルをロック",
+      "unlockAction": "このModのトグルロックを解除"
+    },
+    "tools": {
+      "bisectOtherGame": "{{game}}でModの二分探索を実行中です。",
+      "bisectDescription": "自動再読み込み付きでゲーム内から競合Modを二分探索します。",
+      "bisectHudBanner": "二分探索 ラウンド {{round}}（残り {{remaining}}件）— オーバーレイを開いて回答",
+      "diagnosticsTitle": "INI読み込み診断",
+      "diagnosticsDescription": "前回の設定読み込み時に記録された警告とエラーです。",
+      "diagnosticsSummary": "INI {{inis}}件を {{ms}}ms で読み込み · 警告 {{count}}件",
+      "diagnosticsBadge": "INI警告 {{count}}件",
+      "diagnosticsReadFailed": "INIの診断情報を読み込めませんでした。",
+      "diagnosticsUnsupported": "より新しいNahida 3DMigotoビルドが必要です。",
+      "diagnosticsClean": "INIの警告やエラーはありません。",
+      "levelWarning": "警告",
+      "levelError": "エラー",
+      "fixWithAgent": "エージェントで修正",
+      "fixAllWithAgent": "すべてエージェントで修正"
     }
   }
 }

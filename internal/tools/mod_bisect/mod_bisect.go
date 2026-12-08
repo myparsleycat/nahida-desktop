@@ -436,7 +436,20 @@ func (t *Service) BisectCancel(ctx context.Context) (BisectSnapshot, error) {
 	if t.bisect == nil {
 		return t.broadcastBisect(emptyBisectSnapshot(BisectIdle)), nil
 	}
-	session := t.bisect
+	return t.cancelBisectAndBroadcastLocked(t.bisect)
+}
+
+func (t *Service) BisectCancelVersion(version uint64) (BisectSnapshot, error) {
+	t.bisectMu.Lock()
+	defer t.bisectMu.Unlock()
+	session, err := t.requireBisectVersionLocked(version)
+	if err != nil {
+		return BisectSnapshot{}, err
+	}
+	return t.cancelBisectAndBroadcastLocked(session)
+}
+
+func (t *Service) cancelBisectAndBroadcastLocked(session *bisectSession) (BisectSnapshot, error) {
 	t.broadcastBisect(snapshotFor(session, nil, BisectCancelled))
 	if err := t.cancelBisectLocked(); err != nil {
 		t.broadcastBisect(snapshotFor(session, nil, sessionStatus(session)))

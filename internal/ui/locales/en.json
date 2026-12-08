@@ -3118,7 +3118,9 @@
           "reloadOnClose": "Reload mods on close",
           "reloadOnCloseDescription": "Sends F10 to the game when the panel closes after mods were changed.",
           "notices": "In-game notifications",
-          "noticesDescription": "Shows reload, download, and toggle lock notifications in the game."
+          "noticesDescription": "Shows reload, download, and toggle lock notifications in the game.",
+          "toggleChangeNotices": "Toggle change notifications",
+          "toggleChangeNoticesDescription": "Shows the new toggle value on screen when you use an in-game shortcut."
         }
       },
       "mod": {
@@ -4275,7 +4277,9 @@
     },
     "tabs": {
       "mods": "Mods",
-      "presets": "Presets"
+      "presets": "Presets",
+      "keys": "Keys",
+      "tools": "Tools"
     },
     "game": {
       "unregistered": "This game is not registered",
@@ -4291,6 +4295,7 @@
       "unsupported": "Unsupported"
     },
     "reload": {
+      "now": "Apply now",
       "pending": "Applies on close",
       "pendingManual": "Press F10 to apply"
     },
@@ -4326,10 +4331,50 @@
       "reloaded": "Mods reloaded",
       "reloadSent": "F10 sent",
       "reloadUnconfirmed": "Reload not confirmed. Press F10 in the game.",
+      "reloadWaiting": "Waiting for the game to confirm the reload.",
+      "reloadRetry": "Reload not confirmed. Try again from the overlay.",
       "reloadManual": "Press F10 in the game to apply changes.",
       "reloadElevated": "Press F10 in the game to apply changes. Automatic reload requires the elevated helper.",
       "downloaded": "Downloaded {{name}}",
       "toggleLocked": "Toggle lock is active for this mod; toggles cannot be changed."
+    },
+    "active": {
+      "title": "On screen",
+      "description": "Mods matched by recent draw calls and runtime hash conflicts.",
+      "refresh": "Refresh",
+      "empty": "No active mods detected in recent frames.",
+      "badge": "Active on screen",
+      "conflictsTitle": "{{count}} active hash conflict(s)",
+      "disableMod": "Disable",
+      "enableMod": "Enable"
+    },
+    "keys": {
+      "search": "Search key bindings",
+      "activeOnly": "Available now",
+      "empty": "No key bindings loaded.",
+      "emptyActive": "No key bindings active right now.",
+      "unsupported": "Requires a newer Nahida 3DMigoto build.",
+      "readFailed": "Failed to read key bindings",
+      "lockFailed": "Failed to update toggle lock",
+      "locked": "Locked",
+      "lockAction": "Lock toggles for this mod",
+      "unlockAction": "Unlock toggles for this mod"
+    },
+    "tools": {
+      "bisectOtherGame": "A mod bisect is running for {{game}}.",
+      "bisectDescription": "Binary-search conflicting mods in-game with automatic config reload.",
+      "bisectHudBanner": "Bisect round {{round}} ({{remaining}} left) — open overlay to answer",
+      "diagnosticsTitle": "INI load diagnostics",
+      "diagnosticsDescription": "Warnings and errors recorded during the last config load.",
+      "diagnosticsSummary": "{{inis}} INIs loaded in {{ms}} ms · {{count}} warning(s)",
+      "diagnosticsBadge": "{{count}} INI warning(s)",
+      "diagnosticsReadFailed": "Could not read INI diagnostics.",
+      "diagnosticsUnsupported": "Requires a newer Nahida 3DMigoto build.",
+      "diagnosticsClean": "No INI warnings or errors.",
+      "levelWarning": "Warning",
+      "levelError": "Error",
+      "fixWithAgent": "Fix with Agent",
+      "fixAllWithAgent": "Fix all with Agent"
     }
   }
 }

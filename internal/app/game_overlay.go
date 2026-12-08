@@ -19,6 +19,7 @@ import (
 	"nahida.live/desktop/internal/infra"
 	"nahida.live/desktop/internal/platform"
 	"nahida.live/desktop/internal/setting"
+	"nahida.live/desktop/internal/tools"
 	"nahida.live/desktop/internal/ui"
 )
 
@@ -82,8 +83,9 @@ type gameOverlay struct {
 	// target is the session that receives input from the connections' read goroutines.
 	target atomic.Pointer[overlaySession]
 
-	reloadOnClose bool
-	notices       bool
+	reloadOnClose       bool
+	notices             bool
+	toggleChangeNotices bool
 
 	hotkey string // the stored chord
 	// hotkeyGen counts shortcuts recorded in the settings, so a state read before the recorded one was saved
@@ -106,15 +108,16 @@ type overlaySurface struct {
 
 // The session ID and window are immutable once published to the input goroutine.
 type overlaySession struct {
-	id        gamelink.SessionID
-	importer  string
-	surface   gamelink.OverlaySurface
-	window    *fairy.Window
-	view      *ui.GameOverlay
-	out       *overlayOutput
-	closing   bool
-	panel     bool
-	rendering bool
+	id           gamelink.SessionID
+	importer     string
+	capabilities gamelink.Capability
+	surface      gamelink.OverlaySurface
+	window       *fairy.Window
+	view         *ui.GameOverlay
+	out          *overlayOutput
+	closing      bool
+	panel        bool
+	rendering    bool
 	// textureAccepted is set once the DLL accepted the frame published after the HUD notice changed, so a notice
 	// queued while the game is minimized does not expire before the game presents it.
 	textureAccepted bool
@@ -122,10 +125,10 @@ type overlaySession struct {
 	hudVersion      uint64
 	hudTimer        *time.Timer
 	captureReleased <-chan struct{}
-	// reloadOwed is an F10 a closed panel owes the game; it waits until the game has the foreground, so a panel
-	// closed by switching to another window does not pull the game back.
-	reloadOwed bool
-	reload     *overlayReload
+	// A native manual reload can run with the panel open. An owed F10 waits for the game to regain focus.
+	reloadOwed    bool
+	reloadNowOwed bool
+	reload        *overlayReload
 	// releaseWatch is the capture release a closed panel waits for after the DLL did not acknowledge it in time;
 	// the release then sends the owed F10 without another foreground change. releaseWatchStop ends that wait when
 	// the panel reopens or the session ends.
@@ -159,7 +162,8 @@ func (o *gameOverlay) Start(ctx context.Context, events *ui.Events) {
 		key, _ := payload["key"].(string)
 		switch key {
 		case setting.KeyGeneralGameOverlayModManager, setting.KeyGeneralGameOverlayHotkey,
-			setting.KeyGeneralGameOverlayReloadOnClose, setting.KeyGeneralGameOverlayNotices:
+			setting.KeyGeneralGameOverlayReloadOnClose, setting.KeyGeneralGameOverlayNotices,
+			setting.KeyGeneralGameOverlayToggleChangeNotices:
 			o.refresh()
 		}
 	})
@@ -169,6 +173,14 @@ func (o *gameOverlay) Start(ctx context.Context, events *ui.Events) {
 	events.On("download:completed", func(data []any) {
 		name := downloadName(data)
 		o.withView(func(view *ui.GameOverlay) { view.Downloaded(name) })
+	})
+	events.On("tools:bisectState", func(data []any) {
+		if len(data) == 0 {
+			return
+		}
+		if snapshot, ok := data[0].(tools.BisectSnapshot); ok {
+			o.withView(func(view *ui.GameOverlay) { view.BisectChanged(snapshot) })
+		}
 	})
 	if o.opts.Links != nil {
 		o.unsubscribe = o.opts.Links.Subscribe(gamelink.Subscriber{
@@ -252,9 +264,7 @@ func (o *gameOverlay) linkMessage(_ string, id gamelink.SessionID, msg gamelink.
 		case gamelink.EventReloaded:
 			fairy.GoQuiet(func() {
 				if s := o.session; s != nil && s.id == id {
-					if s.view.GameReloaded() && s.reload != nil {
-						s.reload.sent.Store(true)
-					}
+					o.gameReloaded(s, m.ReceiveSequence)
 				}
 			})
 		case gamelink.EventToggleLockBlocked:
@@ -265,6 +275,12 @@ func (o *gameOverlay) linkMessage(_ string, id gamelink.SessionID, msg gamelink.
 			})
 		case gamelink.EventShutdown:
 		}
+	case gamelink.VarChanged:
+		fairy.GoQuiet(func() {
+			if s := o.session; s != nil && s.id == id {
+				s.view.VarChanged(m)
+			}
+		})
 	case gamelink.OverlaySurface:
 		fairy.GoQuiet(func() { o.surfaceChanged(id, m) })
 	case gamelink.OverlayInput:
@@ -280,11 +296,12 @@ func (o *gameOverlay) refresh() {
 }
 
 type gameOverlayState struct {
-	zoom          float32
-	modManager    bool
-	hotkey        string
-	reloadOnClose bool
-	notices       bool
+	zoom                float32
+	modManager          bool
+	hotkey              string
+	reloadOnClose       bool
+	notices             bool
+	toggleChangeNotices bool
 }
 
 // follow reads the settings off the UI thread and hands the UI thread only states that changed.
@@ -320,10 +337,11 @@ func (o *gameOverlay) follow(ctx context.Context) {
 func (o *gameOverlay) read(ctx context.Context) (gameOverlayState, error) {
 	state := gameOverlayState{}
 	for key, value := range map[string]any{
-		setting.KeyGeneralGameOverlayModManager:    &state.modManager,
-		setting.KeyGeneralGameOverlayHotkey:        &state.hotkey,
-		setting.KeyGeneralGameOverlayReloadOnClose: &state.reloadOnClose,
-		setting.KeyGeneralGameOverlayNotices:       &state.notices,
+		setting.KeyGeneralGameOverlayModManager:          &state.modManager,
+		setting.KeyGeneralGameOverlayHotkey:              &state.hotkey,
+		setting.KeyGeneralGameOverlayReloadOnClose:       &state.reloadOnClose,
+		setting.KeyGeneralGameOverlayNotices:             &state.notices,
+		setting.KeyGeneralGameOverlayToggleChangeNotices: &state.toggleChangeNotices,
 	} {
 		stored, err := o.opts.Settings.Get(ctx, key)
 		if err != nil {
@@ -351,11 +369,12 @@ func (o *gameOverlay) apply(state gameOverlayState, gen uint64) {
 		o.hotkey = state.hotkey
 	}
 	o.modManager, o.reloadOnClose, o.notices = state.modManager, state.reloadOnClose, state.notices
+	o.toggleChangeNotices = state.toggleChangeNotices
 	if !o.modManager {
 		o.shortcutFailed = ""
 	}
 	if s := o.session; s != nil && (o.modManager || o.notices) {
-		s.view.SetSettings(o.reloadOnClose, o.notices)
+		s.view.SetSettings(o.reloadOnClose, o.notices, o.toggleChangeNotices)
 		if !o.modManager && s.panel {
 			o.setPanel(false, "disabled")
 		} else {
@@ -447,14 +466,23 @@ func overlayCapable(state gamelink.State) bool {
 }
 
 func (o *gameOverlay) begin(state gamelink.State, surface gamelink.OverlaySurface) {
-	s := &overlaySession{id: state.Session, importer: state.Importer, surface: surface}
+	s := &overlaySession{
+		id: state.Session, importer: state.Importer, capabilities: state.Info.Capabilities, surface: surface,
+	}
 	s.view = o.opts.Shell.NewGameOverlay(ui.GameOverlayOptions{
-		ClosePanel:    func() { o.setPanel(false, "panel") },
-		OpenApp:       o.opts.OpenApp,
-		RequestFrame:  func() { o.requestFrame(s) },
-		RequestReload: func() { o.requestReload(s) },
+		ClosePanel:       func() { o.setPanel(false, "panel") },
+		OpenApp:          o.opts.OpenApp,
+		RequestFrame:     func() { o.requestFrame(s) },
+		RequestReload:    func() { o.requestReload(s) },
+		RequestReloadNow: func() { o.requestReloadNow(s) },
+		Request: func(ctx context.Context, msg gamelink.Message) (gamelink.Message, error) {
+			if o.opts.Links == nil {
+				return nil, gamelink.ErrNotConnected
+			}
+			return o.opts.Links.RequestSession(ctx, s.id, msg)
+		},
 	})
-	s.view.SetSettings(o.reloadOnClose, o.notices)
+	s.view.SetSettings(o.reloadOnClose, o.notices, o.toggleChangeNotices)
 	s.out = newOverlayOutput(o.opts.Links, s.id, func(err error, stage string, fields map[string]any) {
 		s.window.PostQuiet(func() { o.reportOutput(s, err, stage, fields) })
 	}, func() {
@@ -494,6 +522,7 @@ func (o *gameOverlay) begin(state gamelink.State, surface gamelink.OverlaySurfac
 	s.view.SetWindow(window)
 	s.view.SetGame(ui.GameOverlayTarget{PID: s.id.PID, Importer: s.importer, ExePath: state.Info.ExePath})
 	s.view.SetLink(state, true)
+	o.initSessionLink(s)
 	o.workers.Go(func() {
 		s.out.run(o.ctx)
 		select {
@@ -801,7 +830,7 @@ func (o *gameOverlay) setPanel(open bool, reason string) {
 	s.view.SetPanel(open)
 	if open {
 		o.stopReleaseWatch(s)
-		if s.reload != nil {
+		if s.reload != nil && !o.canNativeReload(s) {
 			s.reload.cancel()
 			if !s.reload.sent.Load() {
 				s.reloadOwed = true

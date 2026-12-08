@@ -722,14 +722,16 @@ func (s *Shell) agentComposer(empty bool) *fairy.El {
 	t := kit.T()
 	a := &s.agent
 	snapshot := a.snapshot
-	disabled := s.agentPending() || a.reverting || s.agentUnavailableReason() != ""
-	canAttach := snapshot != nil && snapshot.SupportsImages
+	disabled := snapshot == nil || snapshot.Summary.ID != a.shown || a.loading ||
+		s.agentPending() || a.reverting || s.agentUnavailableReason() != ""
+	canAttach := !disabled && snapshot.SupportsImages
+	draft := a.draftFor(a.shown)
 
 	panel := fairy.Col().Key("agent.composer").WFull().Gap(9).PadEdges(8, 8, 7, 8).Radius(22).
 		Fill(t.Card.Mix(t.Muted, 0.04)).Border(1, t.Border).FocusBorder(t.Border.Mix(t.Accent, 0.45)).FocusWithin().
 		Shadow(0, 8, 30, 0, shadowColor(t).Alpha(0.08)).Animate(agentMotion120)
 	if canAttach {
-		panel.OnFileDrop(func(drop fairy.FileDrop) { s.addAgentImages(drop.Paths) }).DropBorder(t.Accent)
+		panel.OnFileDrop(func(drop fairy.FileDrop) { s.addAgentImages(draft, drop.Paths) }).DropBorder(t.Accent)
 	}
 	if snapshot != nil && snapshot.Hunting != nil {
 		panel.Child(s.huntingControls(*snapshot.Hunting))
@@ -752,9 +754,9 @@ func (s *Shell) agentComposer(empty bool) *fairy.El {
 				kit.Disabled(a.reverting)),
 		).Gap(12).Align(fairy.Center).PadXY(12, 8).Radius(14).Fill(t.Background))
 	}
-	if len(a.images) > 0 {
+	if len(draft.images) > 0 {
 		thumbs := fairy.Row().Wrap().Gap(8).PadEdges(5, 7, 0, 7)
-		for i, image := range a.images {
+		for i, image := range draft.images {
 			data := image.data
 			img := fairy.Images.Load(agentDraftSrc(image.id), 128, 128, func() ([]byte, error) { return data, nil })
 			thumb := fairy.Box().Size(64, 64).Radius(10).Border(1, t.Border).Clip().Label(image.name)
@@ -765,8 +767,8 @@ func (s *Shell) agentComposer(empty bool) *fairy.El {
 			remove := fairy.Box(fairy.Icon(lucide.X).Size(12, 12)).Size(20, 20).Center().Radius(10).Fill(t.Background).
 				Border(1, t.Border).Color(t.MutedForeground).HoverColor(t.Foreground).Animate(agentMotion100).
 				Cursor(fairy.CursorPointer).Label(T("page.agent.remove_image")).OnClick(func() {
-				if index < len(a.images) {
-					a.images = append(a.images[:index:index], a.images[index+1:]...)
+				if index < len(draft.images) {
+					draft.images = append(draft.images[:index:index], draft.images[index+1:]...)
 				}
 			})
 			thumbs.Child(fairy.Box(thumb, remove.Absolute().Top(-6).Right(-6)))
@@ -776,22 +778,22 @@ func (s *Shell) agentComposer(empty bool) *fairy.El {
 
 	// Enter sends and Shift+Enter inserts a newline. Enter is taken even when the message cannot be sent, as in
 	// the React composer.
-	onChange := func(text string) { a.draft = text }
+	onChange := func(text string) { draft.text = text }
 	if disabled {
 		onChange = nil
 	}
-	input := kit.TextArea(a.draft, onChange,
+	input := kit.TextArea(draft.text, onChange,
 		kit.Placeholder(T("page.agent.placeholder")), kit.Label(T("page.agent.placeholder")), kit.Disabled(disabled),
 		kit.OnSubmit(func(string) { s.sendAgent() }),
-		kit.OnPaste(func() bool { return canAttach && s.pasteAgentImage() }),
-	).Key("agent.draft").MinH(52).MaxH(260).WFull().PadEdges(5, 7, 0, 7).Fill(fairy.Color{}).Border(0, fairy.Color{}).
+		kit.OnPaste(func() bool { return canAttach && s.pasteAgentImage(draft) }),
+	).Key("agent.draft."+a.shown).MinH(52).MaxH(260).WFull().PadEdges(5, 7, 0, 7).Fill(fairy.Color{}).Border(0, fairy.Color{}).
 		FocusBorder(fairy.Color{}).FocusRing(0, fairy.Transparent).FontSize(14).LineHeight(24)
 	panel.Child(input)
 
 	left := fairy.Row().Gap(4).Align(fairy.Center).Grow(1).MinW(0)
 	if canAttach {
 		hint := T("page.agent.attach_hint", "count", agentMaxImages, "limit", agentMaxImageBytes>>20)
-		left.Child(kit.IconButton(lucide.Paperclip, s.pickAgentImages, kit.Small, kit.Tooltip(hint),
+		left.Child(kit.IconButton(lucide.Paperclip, func() { s.pickAgentImages(draft) }, kit.Small, kit.Tooltip(hint),
 			kit.Disabled(disabled)).Label(T("page.agent.attach_image")).Color(t.MutedForeground))
 	}
 	scope := T("page.agent.scope_global")

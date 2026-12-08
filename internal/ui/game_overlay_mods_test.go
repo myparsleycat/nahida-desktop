@@ -26,7 +26,7 @@ func TestOverlayDetailRenameResetsToggleState(t *testing.T) {
 					group: group, detail: before,
 					listing: &mod.FolderGroup{Mods: []mod.ModInfo{{ID: "foo", Path: before}}},
 				},
-				toggles: overlayToggles{busy: map[string]bool{currentToggle.id(): true}, presetsLoaded: true},
+				toggles: overlayToggles{pending: map[string]float32{currentToggle.id(): 1}, presetsLoaded: true},
 			}
 			if fromOverlay {
 				view.setDetail(after)
@@ -35,7 +35,7 @@ func TestOverlayDetailRenameResetsToggleState(t *testing.T) {
 			if info, ok := view.findMod(view.mods.detail); !ok || info.Path != after {
 				t.Fatalf("detail after rename = %q, want %q", view.mods.detail, after)
 			}
-			if view.toggles.busy[currentToggle.id()] || view.toggles.presetsLoaded {
+			if _, pending := view.toggles.pending[currentToggle.id()]; pending || view.toggles.presetsLoaded {
 				t.Fatal("the renamed detail retained the previous path's toggle state")
 			}
 		})

@@ -3109,7 +3109,9 @@
           "reloadOnClose": "패널을 닫을 때 모드 다시 불러오기",
           "reloadOnCloseDescription": "모드를 변경한 경우 패널을 닫을 때 게임에 F10을 전송합니다.",
           "notices": "게임 내 알림",
-          "noticesDescription": "다시 불러오기, 다운로드 및 토글 락 알림을 게임 화면에 표시합니다."
+          "noticesDescription": "다시 불러오기, 다운로드 및 토글 락 알림을 게임 화면에 표시합니다.",
+          "toggleChangeNotices": "토글 변경 알림",
+          "toggleChangeNoticesDescription": "게임 내 단축키로 토글을 변경하면 새 값을 화면에 표시합니다."
         }
       },
       "mod": {
@@ -4264,7 +4266,9 @@
     },
     "tabs": {
       "mods": "모드",
-      "presets": "프리셋"
+      "presets": "프리셋",
+      "keys": "단축키",
+      "tools": "도구"
     },
     "game": {
       "unregistered": "등록되지 않은 게임입니다",
@@ -4280,6 +4284,7 @@
       "unsupported": "지원되지 않음"
     },
     "reload": {
+      "now": "지금 적용",
       "pending": "닫을 때 적용",
       "pendingManual": "F10으로 적용"
     },
@@ -4315,10 +4320,50 @@
       "reloaded": "모드를 다시 불러왔습니다",
       "reloadSent": "F10을 전송했습니다",
       "reloadUnconfirmed": "다시 불러오기가 확인되지 않았습니다. 게임에서 F10을 누르세요.",
+      "reloadWaiting": "게임의 다시 불러오기 완료를 기다리는 중입니다.",
+      "reloadRetry": "다시 불러오기가 확인되지 않았습니다. 오버레이에서 다시 시도하세요.",
       "reloadManual": "변경 사항을 적용하려면 게임에서 F10을 누르세요.",
       "reloadElevated": "변경 사항을 적용하려면 게임에서 F10을 누르세요. 자동으로 다시 불러오려면 권한 상승 헬퍼가 필요합니다.",
       "downloaded": "{{name}} 다운로드 완료",
       "toggleLocked": "현재 모드는 토글 락이 활성화되어 있어 토글을 변경할 수 없습니다."
+    },
+    "active": {
+      "title": "화면에 표시 중",
+      "description": "최근 프레임에서 실제로 렌더링된 모드와 실시간 해시 충돌 목록입니다.",
+      "refresh": "새로고침",
+      "empty": "최근 프레임에서 감지된 활성 모드가 없습니다.",
+      "badge": "화면에 표시 중",
+      "conflictsTitle": "실시간 해시 충돌 {{count}}건",
+      "disableMod": "비활성화",
+      "enableMod": "활성화"
+    },
+    "keys": {
+      "search": "단축키 검색",
+      "activeOnly": "지금 사용 가능",
+      "empty": "로드된 단축키가 없습니다.",
+      "emptyActive": "지금 사용할 수 있는 단축키가 없습니다.",
+      "unsupported": "최신 Nahida 3DMigoto 빌드가 필요합니다.",
+      "readFailed": "단축키 목록을 불러오지 못했습니다",
+      "lockFailed": "토글 잠금 상태를 변경하지 못했습니다",
+      "locked": "잠금",
+      "lockAction": "이 모드의 토글 잠금",
+      "unlockAction": "이 모드의 토글 잠금 해제"
+    },
+    "tools": {
+      "bisectOtherGame": "{{game}}에서 모드 이분 탐색이 진행 중입니다.",
+      "bisectDescription": "자동 리로드와 함께 게임 안에서 충돌 모드를 이진 탐색합니다.",
+      "bisectHudBanner": "이진 탐색 라운드 {{round}} (후보 {{remaining}}개) — 오버레이를 열어 결과 선택",
+      "diagnosticsTitle": "INI 로드 진단",
+      "diagnosticsDescription": "마지막 설정 로드 중 기록된 경고 및 오류 목록입니다.",
+      "diagnosticsSummary": "INI {{inis}}개 로드 ({{ms}}ms) · 경고 {{count}}건",
+      "diagnosticsBadge": "INI 경고 {{count}}건",
+      "diagnosticsReadFailed": "INI 진단을 읽지 못했습니다.",
+      "diagnosticsUnsupported": "최신 Nahida 3DMigoto 빌드가 필요합니다.",
+      "diagnosticsClean": "INI 경고나 오류가 없습니다.",
+      "levelWarning": "경고",
+      "levelError": "오류",
+      "fixWithAgent": "에이전트로 수정",
+      "fixAllWithAgent": "에이전트로 모두 수정"
     }
   }
 }

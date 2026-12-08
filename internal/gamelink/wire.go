@@ -37,6 +37,7 @@ func (e *encoder) str(v string) {
 	e.buf = append(e.buf, v...)
 }
 
+func (e *encoder) count8(n int)  { e.countOf(n, math.MaxUint8, func() { e.u8(uint8(n)) }) }
 func (e *encoder) count16(n int) { e.countOf(n, math.MaxUint16, func() { e.u16(uint16(n)) }) }
 
 func (e *encoder) countOf(n, limit int, write func()) {
@@ -139,6 +140,7 @@ func (d *decoder) count(n, minElementSize int) int {
 	return n
 }
 
+func (d *decoder) count8(minElementSize int) int  { return d.count(int(d.u8()), minElementSize) }
 func (d *decoder) count16(minElementSize int) int { return d.count(int(d.u16()), minElementSize) }
 
 func (d *decoder) finish() error {

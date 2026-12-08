@@ -44,21 +44,21 @@ type agentScreen struct {
 	sessions []agent.AgentSessionSummary
 	shown    string
 	// requested and requestScope name what enterAgent opens next: a conversation, or the latest of a scope.
-	requested    string
-	requestScope *agent.AgentScope
-	generation   int
-	snapshot     *agent.AgentSessionSnapshot
-	live         []agentEntry
-	runID        string
-	latest       map[string]int64
+	requested     string
+	requestScope  *agent.AgentScope
+	requestPrompt string
+	generation    int
+	snapshot      *agent.AgentSessionSnapshot
+	live          []agentEntry
+	runID         string
+	latest        map[string]int64
 	// ended holds the runs whose terminal event arrived, so a late Send result does not revive one.
 	ended map[string]bool
 	// usage is the context usage the running turn reported for usageSession; a reloaded snapshot replaces it.
 	usage        *agent.AgentContextUsage
 	usageSession string
 
-	draft    string
-	images   []agentDraftImage
+	drafts   map[string]*agentDraft
 	imageSeq int
 	// sentImages keeps the bytes of sent attachments until the stored conversation replaces the pending message.
 	sentImages  map[string][]byte
@@ -71,6 +71,23 @@ type agentScreen struct {
 	expanded  map[string]bool
 	copied    string
 	meterOpen bool
+}
+
+type agentDraft struct {
+	text   string
+	images []agentDraftImage
+}
+
+func (a *agentScreen) draftFor(id string) *agentDraft {
+	if a.drafts == nil {
+		a.drafts = make(map[string]*agentDraft)
+	}
+	draft := a.drafts[id]
+	if draft == nil {
+		draft = &agentDraft{}
+		a.drafts[id] = draft
+	}
+	return draft
 }
 
 type agentDraftImage struct {
@@ -201,14 +218,14 @@ func (s *Shell) agentFailed(err error) {
 func (s *Shell) enterAgent() {
 	a := &s.agent
 	a.active, a.loading = true, true
-	requested, scope := a.requested, a.requestScope
+	requested, scope, prompt := a.requested, a.requestScope, a.requestPrompt
 	if requested == "" && scope == nil {
 		requested = a.shown
 	}
 	if requested == "" && scope == nil {
 		scope = &agent.AgentScope{Type: "global"}
 	}
-	a.requested, a.requestScope = "", nil
+	a.requested, a.requestScope, a.requestPrompt = "", nil, ""
 	a.generation++
 	generation := a.generation
 	fields := map[string]any{"sessionId": requested}
@@ -222,7 +239,11 @@ func (s *Shell) enterAgent() {
 	agentCall(s, "enter", fields, func(ctx context.Context) (opened, error) {
 		id := requested
 		if scope != nil {
-			session, err := s.deps.Agent.OpenSession(ctx, *scope)
+			open := s.deps.Agent.OpenSession
+			if prompt != "" {
+				open = s.deps.Agent.CreateSession
+			}
+			session, err := open(ctx, *scope)
 			if err != nil {
 				return opened{}, err
 			}
@@ -237,6 +258,9 @@ func (s *Shell) enterAgent() {
 			return
 		}
 		a.sessions = result.sessions
+		if prompt != "" {
+			a.draftFor(result.id).text = prompt
+		}
 		// A conversation the user opened meanwhile, or a later entry, wins over this one.
 		if generation != a.generation {
 			a.loading = false
@@ -248,15 +272,20 @@ func (s *Shell) enterAgent() {
 
 // openAgentScope shows the latest conversation of scope, which the backend creates when there is none.
 func (s *Shell) openAgentScope(scope agent.AgentScope) {
+	s.OpenAgentPrompt(scope, "")
+}
+
+// OpenAgentPrompt opens a new conversation for a diagnostic prompt, or the latest conversation if it is empty.
+func (s *Shell) OpenAgentPrompt(scope agent.AgentScope, prompt string) {
 	a := &s.agent
-	a.requested, a.requestScope, a.active = "", &scope, false
+	a.requested, a.requestScope, a.requestPrompt, a.active = "", &scope, prompt, false
 	s.navigate(RouteAgent)
 }
 
 // openAgentSession shows conversation id, as the /agent?session= path does.
 func (s *Shell) openAgentSession(id string) {
 	a := &s.agent
-	a.requested, a.requestScope, a.active = id, nil, false
+	a.requested, a.requestScope, a.requestPrompt, a.active = id, nil, "", false
 }
 
 func (s *Shell) refreshAgentSessions() {
@@ -328,8 +357,12 @@ func (s *Shell) agentPending() bool {
 
 func (s *Shell) agentCanSend() bool {
 	a := &s.agent
-	return a.snapshot != nil && (strings.TrimSpace(a.draft) != "" || len(a.images) > 0) && a.runID == "" &&
-		!s.agentPending() && !a.reverting && a.snapshot.UnavailableReason == ""
+	if a.snapshot == nil || a.snapshot.Summary.ID != a.shown || a.loading || a.runID != "" ||
+		s.agentPending() || a.reverting || a.snapshot.UnavailableReason != "" {
+		return false
+	}
+	draft := a.draftFor(a.shown)
+	return strings.TrimSpace(draft.text) != "" || len(draft.images) > 0
 }
 
 func (s *Shell) sendAgent() {
@@ -337,8 +370,10 @@ func (s *Shell) sendAgent() {
 	if !s.agentCanSend() {
 		return
 	}
-	id, text, attachments := a.snapshot.Summary.ID, strings.TrimSpace(a.draft), a.images
-	a.draft, a.images, a.live = "", nil, nil
+	id := a.snapshot.Summary.ID
+	draft := a.draftFor(id)
+	text, attachments := strings.TrimSpace(draft.text), draft.images
+	*draft, a.live = agentDraft{}, nil
 
 	// Sending commits a staged revert, which deletes the reverted events, so they leave the screen now.
 	entries := make([]agent.AgentChatEntry, 0, len(a.snapshot.Entries)+1)
@@ -374,15 +409,15 @@ func (s *Shell) sendAgent() {
 		func(ctx context.Context) (agent.SendResult, error) {
 			return s.deps.Agent.Send(ctx, id, text, inputs)
 		}, func(run agent.SendResult, err error) {
+			if err != nil && strings.TrimSpace(draft.text) == "" && len(draft.images) == 0 {
+				draft.text, draft.images = text, attachments
+			}
 			if a.shown != id {
 				s.agentFailed(err)
 				return
 			}
 			if err != nil {
 				s.agentFailed(err)
-				if strings.TrimSpace(a.draft) == "" && len(a.images) == 0 {
-					a.draft, a.images = text, attachments
-				}
 				s.openAgentSnapshot(id)
 				return
 			}
@@ -505,6 +540,7 @@ func (s *Shell) deleteAgentSession(target agent.AgentSessionSummary) {
 					a.sessions = slices.DeleteFunc(a.sessions, func(session agent.AgentSessionSummary) bool {
 						return session.ID == target.ID
 					})
+					delete(a.drafts, target.ID)
 					if a.shown == target.ID {
 						s.openAgentSnapshot(next)
 					}
@@ -611,8 +647,9 @@ func (s *Shell) revertAgent(entry agentEntry) {
 		return s.deps.Agent.RevertSession(ctx, id, entry.Sequence)
 	}, func() {
 		a.live = nil
-		if entry.Text != "" && strings.TrimSpace(a.draft) == "" {
-			a.draft = entry.Text
+		draft := a.draftFor(a.snapshot.Summary.ID)
+		if entry.Text != "" && strings.TrimSpace(draft.text) == "" {
+			draft.text = entry.Text
 		}
 	})
 }
@@ -651,7 +688,7 @@ func (s *Shell) agentRevertCall(stage string, call func(context.Context, string)
 		})
 }
 
-func (s *Shell) pickAgentImages() {
+func (s *Shell) pickAgentImages(draft *agentDraft) {
 	go func() {
 		result, err := s.deps.Dialog.ShowOpenDialog(agentImagePickerOptions())
 		if err != nil {
@@ -660,16 +697,16 @@ func (s *Shell) pickAgentImages() {
 		fairy.Go(func() {
 			s.agentFailed(err)
 			if err == nil && !result.Canceled {
-				s.addAgentImages(result.FilePaths)
+				s.addAgentImages(draft, result.FilePaths)
 			}
 		})
 	}()
 }
 
 // addAgentImages attaches the image files in paths, up to the limits the agent accepts.
-func (s *Shell) addAgentImages(paths []string) {
+func (s *Shell) addAgentImages(draft *agentDraft, paths []string) {
 	a := &s.agent
-	room := agentMaxImages - len(a.images)
+	room := agentMaxImages - len(draft.images)
 	go func() {
 		var accepted []agentDraftImage
 		var problems []string
@@ -711,12 +748,12 @@ func (s *Shell) addAgentImages(paths []string) {
 				s.toasts.Show(kit.ToastError, T("page.agent.image_limit_reached", "count", agentMaxImages), "")
 			}
 			for _, image := range accepted {
-				if len(a.images) >= agentMaxImages {
+				if len(draft.images) >= agentMaxImages {
 					break
 				}
 				a.imageSeq++
 				image.id = itoa(a.imageSeq)
-				a.images = append(a.images, image)
+				draft.images = append(draft.images, image)
 			}
 		})
 	}()
@@ -724,7 +761,7 @@ func (s *Shell) addAgentImages(paths []string) {
 
 // pasteAgentImage attaches the clipboard image as a PNG when the clipboard holds an image and no text, so a
 // text paste still inserts the text. It reports whether it took the paste.
-func (s *Shell) pasteAgentImage() bool {
+func (s *Shell) pasteAgentImage(draft *agentDraft) bool {
 	if strings.TrimSpace(clipboard.Text()) != "" {
 		return false
 	}
@@ -733,7 +770,7 @@ func (s *Shell) pasteAgentImage() bool {
 		return false
 	}
 	a := &s.agent
-	if len(a.images) >= agentMaxImages {
+	if len(draft.images) >= agentMaxImages {
 		s.toasts.Show(kit.ToastError, T("page.agent.image_limit_reached", "count", agentMaxImages), "")
 		return true
 	}
@@ -753,11 +790,11 @@ func (s *Shell) pasteAgentImage() bool {
 			case buf.Len() > agentMaxImageBytes:
 				s.toasts.Show(kit.ToastError,
 					T("page.agent.image_too_large", "name", name, "limit", agentMaxImageBytes>>20), "")
-			case len(a.images) >= agentMaxImages:
+			case len(draft.images) >= agentMaxImages:
 				s.toasts.Show(kit.ToastError, T("page.agent.image_limit_reached", "count", agentMaxImages), "")
 			default:
 				a.imageSeq++
-				a.images = append(a.images, agentDraftImage{
+				draft.images = append(draft.images, agentDraftImage{
 					id: itoa(a.imageSeq), name: name, mimeType: "image/png", data: buf.Bytes(),
 				})
 			}

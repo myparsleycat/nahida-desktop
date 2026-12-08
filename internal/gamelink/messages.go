@@ -19,6 +19,17 @@ const (
 	TypeToggleLocks       MessageType = 0x0031
 	TypeSetToggleLock     MessageType = 0x0032
 	TypeToggleLockApplied MessageType = 0x0033
+	TypeGetActiveMods     MessageType = 0x0040
+	TypeActiveModsReply   MessageType = 0x0041
+	TypeGetKeyBindings    MessageType = 0x0050
+	TypeKeyBindingsReply  MessageType = 0x0051
+	TypeWatchVars         MessageType = 0x0052
+	TypeWatchVarsReply    MessageType = 0x0053
+	TypeVarChanged        MessageType = 0x0054
+	TypeReloadConfig      MessageType = 0x0060
+	TypeReloadQueued      MessageType = 0x0061
+	TypeGetDiagnostics    MessageType = 0x0062
+	TypeDiagnosticsReply  MessageType = 0x0063
 
 	TypeOverlaySurface    MessageType = 0x0200
 	TypeOverlaySetTexture MessageType = 0x0201
@@ -40,9 +51,54 @@ const (
 type Capability uint64
 
 const (
-	CapabilityVars       Capability = 1 << 0
-	CapabilityOverlay    Capability = 1 << 2
-	CapabilityToggleLock Capability = 1 << 3
+	CapabilityVars        Capability = 1 << 0
+	CapabilityOverlay     Capability = 1 << 2
+	CapabilityToggleLock  Capability = 1 << 3
+	CapabilityActiveMods  Capability = 1 << 4
+	CapabilityKeyBindings Capability = 1 << 5
+	CapabilityReload      Capability = 1 << 6
+)
+
+type OverrideKind uint8
+
+const (
+	OverrideTexture OverrideKind = 1
+	OverrideShader  OverrideKind = 2
+)
+
+type KeyBindingKind uint8
+
+const (
+	KeyBindingActivate KeyBindingKind = 1
+	KeyBindingHold     KeyBindingKind = 2
+	KeyBindingToggle   KeyBindingKind = 3
+	KeyBindingCycle    KeyBindingKind = 4
+)
+
+type WatchVarsMode uint8
+
+const (
+	WatchVarsOff      WatchVarsMode = 0
+	WatchVarsKeyBound WatchVarsMode = 1
+	WatchVarsExplicit WatchVarsMode = 2
+)
+
+type VarChangeSource uint8
+
+const (
+	VarChangeKey    VarChangeSource = 1
+	VarChangeScript VarChangeSource = 2
+)
+
+const ReloadFlagWipeUserConfig uint8 = 1 << 0
+
+type DiagnosticLevel uint8
+
+const (
+	DiagnosticInfo    DiagnosticLevel = 1
+	DiagnosticNotice  DiagnosticLevel = 2
+	DiagnosticWarning DiagnosticLevel = 3
+	DiagnosticError   DiagnosticLevel = 4
 )
 
 const (
@@ -100,7 +156,10 @@ type Var struct {
 	Value  float32
 }
 
-type VarsReply struct{ Values []Var }
+type VarsReply struct {
+	Values          []Var
+	ReceiveSequence uint64 `json:"-"`
+}
 
 type Assign struct {
 	Name  string
@@ -110,8 +169,9 @@ type Assign struct {
 type SetVars struct{ Vars []Assign }
 
 type VarsApplied struct {
-	Frame  uint64
-	Values []Var
+	Frame           uint64
+	Values          []Var
+	ReceiveSequence uint64 `json:"-"`
 }
 
 type GetToggleLocks struct{}
@@ -125,9 +185,110 @@ type SetToggleLock struct {
 
 type ToggleLockApplied SetToggleLock
 
+type GetActiveMods struct{ WindowFrames uint32 }
+
+type ActiveMod struct {
+	IniPath   string
+	LastFrame uint64
+	HitCount  uint32
+}
+
+type ActiveConflict struct {
+	Kind      OverrideKind
+	Hash      uint64
+	LastFrame uint64
+	IniPaths  []string
+}
+
+type ActiveModsReply struct {
+	Frame     uint64
+	Mods      []ActiveMod
+	Conflicts []ActiveConflict
+}
+
+type GetKeyBindings struct {
+	ActiveOnly   bool
+	WindowFrames uint32
+}
+
+type KeyBindingVar struct {
+	Name         string
+	CurrentValue float32
+	CycleValues  []float32
+}
+
+type KeyBinding struct {
+	Section      string
+	IniPath      string
+	Kind         KeyBindingKind
+	Active       bool
+	ConditionMet bool
+	ToggleLocked bool
+	Keys         []string
+	BackKeys     []string
+	CurrentIndex int32
+	Vars         []KeyBindingVar
+}
+
+type KeyBindingsReply struct {
+	Frame    uint64
+	Bindings []KeyBinding
+}
+
+type WatchVars struct {
+	Mode  WatchVarsMode
+	Names []string
+}
+
+type WatchVarsReply struct {
+	Mode         WatchVarsMode
+	WatchedCount uint32
+}
+
+type VarChange struct {
+	Name       string
+	OldValue   float32
+	NewValue   float32
+	IniPath    string
+	KeySection string
+	CycleMax   *float32
+}
+
+type VarChanged struct {
+	Frame           uint64
+	Source          VarChangeSource
+	Changes         []VarChange
+	ReceiveSequence uint64 `json:"-"`
+}
+
+type ReloadConfig struct{ Flags uint8 }
+
+type ReloadQueued struct {
+	Frame           uint64
+	ReceiveSequence uint64 `json:"-"`
+}
+
+type GetDiagnostics struct{}
+
+type Diagnostic struct {
+	Level   DiagnosticLevel
+	IniPath string
+	Line    uint32
+	Section string
+	Message string
+}
+
+type DiagnosticsReply struct {
+	ReloadFrame    uint64
+	LoadDurationMs uint32
+	LoadedInis     uint32
+	Diagnostics    []Diagnostic
+}
+
 type Event struct {
-	Kind  EventKind
-	Frame uint64
+	Kind            EventKind
+	Frame           uint64
+	ReceiveSequence uint64 `json:"-"`
 }
 
 // OverlaySurface describes the swap chain the overlay is drawn on; Width 0 means it is gone.
@@ -226,6 +387,17 @@ func (GetToggleLocks) Type() MessageType    { return TypeGetToggleLocks }
 func (ToggleLocks) Type() MessageType       { return TypeToggleLocks }
 func (SetToggleLock) Type() MessageType     { return TypeSetToggleLock }
 func (ToggleLockApplied) Type() MessageType { return TypeToggleLockApplied }
+func (GetActiveMods) Type() MessageType     { return TypeGetActiveMods }
+func (ActiveModsReply) Type() MessageType   { return TypeActiveModsReply }
+func (GetKeyBindings) Type() MessageType    { return TypeGetKeyBindings }
+func (KeyBindingsReply) Type() MessageType  { return TypeKeyBindingsReply }
+func (WatchVars) Type() MessageType         { return TypeWatchVars }
+func (WatchVarsReply) Type() MessageType    { return TypeWatchVarsReply }
+func (VarChanged) Type() MessageType        { return TypeVarChanged }
+func (ReloadConfig) Type() MessageType      { return TypeReloadConfig }
+func (ReloadQueued) Type() MessageType      { return TypeReloadQueued }
+func (GetDiagnostics) Type() MessageType    { return TypeGetDiagnostics }
+func (DiagnosticsReply) Type() MessageType  { return TypeDiagnosticsReply }
 func (Event) Type() MessageType             { return TypeEvent }
 
 func (OverlaySurface) Type() MessageType    { return TypeOverlaySurface }
@@ -347,6 +519,112 @@ func (m SetToggleLock) encode(e *encoder) {
 
 func (m ToggleLockApplied) encode(e *encoder) { SetToggleLock(m).encode(e) }
 
+func (m GetActiveMods) encode(e *encoder) { e.u32(m.WindowFrames) }
+
+func (m ActiveModsReply) encode(e *encoder) {
+	e.u64(m.Frame)
+	e.count16(len(m.Mods))
+	for _, mod := range m.Mods {
+		e.str(mod.IniPath)
+		e.u64(mod.LastFrame)
+		e.u32(mod.HitCount)
+	}
+	e.count16(len(m.Conflicts))
+	for _, c := range m.Conflicts {
+		e.u8(uint8(c.Kind))
+		e.u64(c.Hash)
+		e.u64(c.LastFrame)
+		e.count16(len(c.IniPaths))
+		for _, p := range c.IniPaths {
+			e.str(p)
+		}
+	}
+}
+
+func (m GetKeyBindings) encode(e *encoder) {
+	e.bool(m.ActiveOnly)
+	e.u32(m.WindowFrames)
+}
+
+func (m KeyBindingsReply) encode(e *encoder) {
+	e.u64(m.Frame)
+	e.count16(len(m.Bindings))
+	for _, b := range m.Bindings {
+		e.str(b.Section)
+		e.str(b.IniPath)
+		e.u8(uint8(b.Kind))
+		e.bool(b.Active)
+		e.bool(b.ConditionMet)
+		e.bool(b.ToggleLocked)
+		e.count8(len(b.Keys))
+		for _, k := range b.Keys {
+			e.str(k)
+		}
+		e.count8(len(b.BackKeys))
+		for _, k := range b.BackKeys {
+			e.str(k)
+		}
+		e.u32(uint32(b.CurrentIndex))
+		e.count8(len(b.Vars))
+		for _, v := range b.Vars {
+			e.str(v.Name)
+			e.f32(v.CurrentValue)
+			e.count16(len(v.CycleValues))
+			for _, cv := range v.CycleValues {
+				e.f32(cv)
+			}
+		}
+	}
+}
+
+func (m WatchVars) encode(e *encoder) {
+	e.u8(uint8(m.Mode))
+	e.count16(len(m.Names))
+	for _, name := range m.Names {
+		e.str(name)
+	}
+}
+
+func (m WatchVarsReply) encode(e *encoder) {
+	e.u8(uint8(m.Mode))
+	e.u32(m.WatchedCount)
+}
+
+func (m VarChanged) encode(e *encoder) {
+	e.u64(m.Frame)
+	e.u8(uint8(m.Source))
+	e.count16(len(m.Changes))
+	for _, c := range m.Changes {
+		e.str(c.Name)
+		e.f32(c.OldValue)
+		e.f32(c.NewValue)
+		e.str(c.IniPath)
+		e.str(c.KeySection)
+		e.bool(c.CycleMax != nil)
+		if c.CycleMax != nil {
+			e.f32(*c.CycleMax)
+		}
+	}
+}
+
+func (m ReloadConfig) encode(e *encoder) { e.u8(m.Flags) }
+func (m ReloadQueued) encode(e *encoder) { e.u64(m.Frame) }
+func (GetDiagnostics) encode(*encoder)   {}
+
+func (m DiagnosticsReply) encode(e *encoder) {
+	e.u64(m.ReloadFrame)
+	e.u32(m.LoadDurationMs)
+	e.u32(m.LoadedInis)
+	e.count16(len(m.Diagnostics))
+	for _, d := range m.Diagnostics {
+		e.u8(uint8(d.Level))
+		e.str(d.IniPath)
+		e.u32(d.Line)
+		e.str(d.Section)
+		e.str(d.Message)
+	}
+}
+
 func (m Event) encode(e *encoder) {
 	e.u16(uint16(m.Kind))
 	e.u64(m.Frame)
@@ -410,6 +688,106 @@ func Decode(frame Frame) (Message, error) {
 		m = SetToggleLock{Directory: d.str(), Locked: d.bool()}
 	case TypeToggleLockApplied:
 		m = ToggleLockApplied{Directory: d.str(), Locked: d.bool()}
+	case TypeGetActiveMods:
+		m = GetActiveMods{WindowFrames: d.u32()}
+	case TypeActiveModsReply:
+		frameNo := d.u64()
+		mods := make([]ActiveMod, d.count16(14))
+		for i := range mods {
+			mods[i] = ActiveMod{IniPath: d.str(), LastFrame: d.u64(), HitCount: d.u32()}
+		}
+		conflicts := make([]ActiveConflict, d.count16(19))
+		for i := range conflicts {
+			kind := OverrideKind(d.u8())
+			hash := d.u64()
+			lastFrame := d.u64()
+			paths := make([]string, d.count16(2))
+			for j := range paths {
+				paths[j] = d.str()
+			}
+			conflicts[i] = ActiveConflict{Kind: kind, Hash: hash, LastFrame: lastFrame, IniPaths: paths}
+		}
+		m = ActiveModsReply{Frame: frameNo, Mods: mods, Conflicts: conflicts}
+	case TypeGetKeyBindings:
+		m = GetKeyBindings{ActiveOnly: d.bool(), WindowFrames: d.u32()}
+	case TypeKeyBindingsReply:
+		frameNo := d.u64()
+		bindings := make([]KeyBinding, d.count16(15))
+		for i := range bindings {
+			section := d.str()
+			iniPath := d.str()
+			kind := KeyBindingKind(d.u8())
+			active := d.bool()
+			condMet := d.bool()
+			locked := d.bool()
+			keys := make([]string, d.count8(2))
+			for j := range keys {
+				keys[j] = d.str()
+			}
+			backKeys := make([]string, d.count8(2))
+			for j := range backKeys {
+				backKeys[j] = d.str()
+			}
+			currentIndex := int32(d.u32())
+			vars := make([]KeyBindingVar, d.count8(8))
+			for j := range vars {
+				name := d.str()
+				curVal := d.f32()
+				cycles := make([]float32, d.count16(4))
+				for k := range cycles {
+					cycles[k] = d.f32()
+				}
+				vars[j] = KeyBindingVar{Name: name, CurrentValue: curVal, CycleValues: cycles}
+			}
+			bindings[i] = KeyBinding{
+				Section: section, IniPath: iniPath, Kind: kind, Active: active,
+				ConditionMet: condMet, ToggleLocked: locked, Keys: keys, BackKeys: backKeys,
+				CurrentIndex: currentIndex, Vars: vars,
+			}
+		}
+		m = KeyBindingsReply{Frame: frameNo, Bindings: bindings}
+	case TypeWatchVars:
+		mode := WatchVarsMode(d.u8())
+		names := make([]string, d.count16(2))
+		for i := range names {
+			names[i] = d.str()
+		}
+		m = WatchVars{Mode: mode, Names: names}
+	case TypeWatchVarsReply:
+		m = WatchVarsReply{Mode: WatchVarsMode(d.u8()), WatchedCount: d.u32()}
+	case TypeVarChanged:
+		frameNo := d.u64()
+		source := VarChangeSource(d.u8())
+		changes := make([]VarChange, d.count16(15))
+		for i := range changes {
+			changes[i] = VarChange{
+				Name: d.str(), OldValue: d.f32(), NewValue: d.f32(), IniPath: d.str(), KeySection: d.str(),
+			}
+			if d.bool() {
+				maximum := d.f32()
+				changes[i].CycleMax = &maximum
+			}
+		}
+		m = VarChanged{Frame: frameNo, Source: source, Changes: changes}
+	case TypeReloadConfig:
+		m = ReloadConfig{Flags: d.u8()}
+	case TypeReloadQueued:
+		m = ReloadQueued{Frame: d.u64()}
+	case TypeGetDiagnostics:
+		m = GetDiagnostics{}
+	case TypeDiagnosticsReply:
+		reloadFrame := d.u64()
+		loadMs := d.u32()
+		loadedInis := d.u32()
+		diags := make([]Diagnostic, d.count16(11))
+		for i := range diags {
+			diags[i] = Diagnostic{
+				Level: DiagnosticLevel(d.u8()), IniPath: d.str(), Line: d.u32(), Section: d.str(), Message: d.str(),
+			}
+		}
+		m = DiagnosticsReply{
+			ReloadFrame: reloadFrame, LoadDurationMs: loadMs, LoadedInis: loadedInis, Diagnostics: diags,
+		}
 	case TypeEvent:
 		m = Event{Kind: EventKind(d.u16()), Frame: d.u64()}
 	case TypeOverlaySurface:

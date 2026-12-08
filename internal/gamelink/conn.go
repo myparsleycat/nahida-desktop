@@ -225,6 +225,7 @@ func (c *Conn) write(ctx context.Context, id uint32, m Message) error {
 
 func (c *Conn) readLoop() {
 	defer close(c.readDone)
+	var sequence uint64
 	for {
 		frame, err := ReadFrame(c.conn)
 		if err != nil {
@@ -241,6 +242,26 @@ func (c *Conn) readLoop() {
 		if err != nil {
 			c.fail(err)
 			return
+		}
+
+		// Replies and notifications can reach the UI through different goroutines.
+		sequence++
+		switch received := m.(type) {
+		case VarsReply:
+			received.ReceiveSequence = sequence
+			m = received
+		case VarsApplied:
+			received.ReceiveSequence = sequence
+			m = received
+		case VarChanged:
+			received.ReceiveSequence = sequence
+			m = received
+		case ReloadQueued:
+			received.ReceiveSequence = sequence
+			m = received
+		case Event:
+			received.ReceiveSequence = sequence
+			m = received
 		}
 
 		if ping, ok := m.(Ping); ok {

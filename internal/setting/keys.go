@@ -27,6 +27,7 @@ const (
 	KeyGeneralGameOverlayHotkey                  = "general.gameOverlayHotkey"
 	KeyGeneralGameOverlayReloadOnClose           = "general.gameOverlayReloadOnClose"
 	KeyGeneralGameOverlayNotices                 = "general.gameOverlayNotices"
+	KeyGeneralGameOverlayToggleChangeNotices     = "general.gameOverlayToggleChangeNotices"
 	KeyGeneralGameOverlayPanelX                  = "general.gameOverlayPanelX"
 	KeyGeneralGameOverlayPanelY                  = "general.gameOverlayPanelY"
 	KeyGeneralGameOverlayPanelWidth              = "general.gameOverlayPanelWidth"
@@ -153,6 +154,7 @@ var allDefinitions = []Definition{
 	{KeyGeneralGameOverlayHotkey, ScopeGeneral, "general_game_overlay_hotkey"},
 	{KeyGeneralGameOverlayReloadOnClose, ScopeGeneral, "general_game_overlay_reload_on_close"},
 	{KeyGeneralGameOverlayNotices, ScopeGeneral, "general_game_overlay_notices"},
+	{KeyGeneralGameOverlayToggleChangeNotices, ScopeGeneral, "general_game_overlay_toggle_change_notices"},
 	{KeyGeneralGameOverlayPanelX, ScopeGeneral, "general_game_overlay_panel_x"},
 	{KeyGeneralGameOverlayPanelY, ScopeGeneral, "general_game_overlay_panel_y"},
 	{KeyGeneralGameOverlayPanelWidth, ScopeGeneral, "general_game_overlay_panel_width"},

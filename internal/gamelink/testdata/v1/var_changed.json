@@ -1,0 +1,18 @@
+{
+  "type": "VarChanged",
+  "requestId": 0,
+  "message": {
+    "frame": 502,
+    "source": 1,
+    "changes": [
+      {
+        "name": "$\\Mods\\Character\\Main\\mod.ini\\outfit",
+        "oldValue": 1,
+        "newValue": 2,
+        "iniPath": "Mods\\Character\\Main\\mod.ini",
+        "keySection": "KeyCycle",
+        "cycleMax": 3
+      }
+    ]
+  }
+}

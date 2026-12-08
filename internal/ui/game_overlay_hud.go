@@ -24,6 +24,7 @@ const (
 
 type hudNotice struct {
 	id     uint64
+	slot   string
 	kind   kit.ToastKind
 	title  string
 	queued time.Time
@@ -40,12 +41,24 @@ type hudNotices struct {
 
 // push queues a notice. A notice with the same title already queued is shown again for its full time instead.
 func (q *hudNotices) push(now time.Time, kind kit.ToastKind, title string) {
-	if i := slices.IndexFunc(q.items, func(n hudNotice) bool { return n.title == title }); i >= 0 {
-		q.items[i].kind, q.items[i].queued, q.items[i].until = kind, now, time.Time{}
+	q.pushSlot(now, kind, "", title)
+}
+
+// pushSlot updates the queued notice sharing slot in place (keeping its id so it does not re-fade),
+// or deduplicates by title when slot is empty.
+func (q *hudNotices) pushSlot(now time.Time, kind kit.ToastKind, slot, title string) {
+	match := func(n hudNotice) bool {
+		if slot != "" {
+			return n.slot == slot
+		}
+		return n.slot == "" && n.title == title
+	}
+	if i := slices.IndexFunc(q.items, match); i >= 0 {
+		q.items[i].kind, q.items[i].title, q.items[i].queued, q.items[i].until = kind, title, now, time.Time{}
 		return
 	}
 	q.seq++
-	q.items = append(q.items, hudNotice{id: q.seq, kind: kind, title: title, queued: now})
+	q.items = append(q.items, hudNotice{id: q.seq, slot: slot, kind: kind, title: title, queued: now})
 	if len(q.items) > hudNoticeLimit {
 		q.items = q.items[len(q.items)-hudNoticeLimit:]
 	}
@@ -72,10 +85,18 @@ func (q *hudNotices) prune(now time.Time) {
 
 func (q *hudNotices) visible() bool { return len(q.items) > 0 }
 
-// view draws the notices at the top centre of the game. It is rebuilt on every overlay tick, so it stays small.
-func (q *hudNotices) view(now time.Time) *fairy.El {
+// view draws the notices and any active bisect banner at the top centre of the game.
+func (q *hudNotices) view(now time.Time, bisectBanner string) *fairy.El {
 	t := kit.T()
 	col := fairy.Col().Gap(6).Align(fairy.Center).PadEdges(12, 16, 0, 16).WFull().PassThrough()
+	if bisectBanner != "" {
+		col.Child(fairy.Row(
+			fairy.Icon(lucide.GitCompare).Size(15, 15).Color(t.Warning).Shrink(0),
+			fairy.Text(bisectBanner).FontSize(12).LineHeight(17).Medium().MinW(0),
+		).Key("game-overlay.bisect-banner").MaxW(460).PadXY(14, 7).Gap(8).Align(fairy.Center).
+			Radius(999).Fill(t.Popover.Alpha(0.92)).Border(1, t.Warning.Alpha(0.4)).Color(t.Foreground).
+			Shadow(0, 8, 24, 0, shadowColor(t)).PassThrough())
+	}
 	for _, n := range q.items {
 		opacity := float32(1)
 		if !n.until.IsZero() {

@@ -3109,7 +3109,9 @@
           "reloadOnClose": "关闭面板时重新加载模组",
           "reloadOnCloseDescription": "更改模组后关闭面板时向游戏发送 F10。",
           "notices": "游戏内通知",
-          "noticesDescription": "在游戏画面中显示重新加载、下载和切换锁定通知。"
+          "noticesDescription": "在游戏画面中显示重新加载、下载和切换锁定通知。",
+          "toggleChangeNotices": "切换变更通知",
+          "toggleChangeNoticesDescription": "使用游戏内快捷键切换时，在画面上显示新的值。"
         }
       },
       "mod": {
@@ -4264,7 +4266,9 @@
     },
     "tabs": {
       "mods": "模组",
-      "presets": "预设"
+      "presets": "预设",
+      "keys": "快捷键",
+      "tools": "工具"
     },
     "game": {
       "unregistered": "此游戏未注册",
@@ -4280,6 +4284,7 @@
       "unsupported": "不支持"
     },
     "reload": {
+      "now": "立即应用",
       "pending": "关闭时应用",
       "pendingManual": "按 F10 应用"
     },
@@ -4315,10 +4320,50 @@
       "reloaded": "已重新加载模组",
       "reloadSent": "已发送 F10",
       "reloadUnconfirmed": "未能确认重新加载。请在游戏中按 F10。",
+      "reloadWaiting": "正在等待游戏确认重新加载完成。",
+      "reloadRetry": "未能确认重新加载。请在叠加层中重试。",
       "reloadManual": "请在游戏中按 F10 以应用更改。",
       "reloadElevated": "请在游戏中按 F10 以应用更改。自动重新加载需要提权助手。",
       "downloaded": "已下载 {{name}}",
       "toggleLocked": "当前模组已开启切换锁定，无法更改切换状态。"
+    },
+    "active": {
+      "title": "画面中显示",
+      "description": "最近帧中实际匹配的模组及运行时哈希冲突。",
+      "refresh": "刷新",
+      "empty": "最近帧中未检测到活动模组。",
+      "badge": "画面中显示",
+      "conflictsTitle": "{{count}} 处运行时哈希冲突",
+      "disableMod": "禁用",
+      "enableMod": "启用"
+    },
+    "keys": {
+      "search": "搜索快捷键",
+      "activeOnly": "当前可用",
+      "empty": "未加载快捷键。",
+      "emptyActive": "当前没有可用的快捷键。",
+      "unsupported": "需要更新版本的 Nahida 3DMigoto。",
+      "readFailed": "无法读取快捷键",
+      "lockFailed": "更新切换锁定失败",
+      "locked": "已锁定",
+      "lockAction": "锁定此模组的切换项",
+      "unlockAction": "解锁此模组的切换项"
+    },
+    "tools": {
+      "bisectOtherGame": "正在为 {{game}} 执行模组二分查找。",
+      "bisectDescription": "在游戏内二分排查冲突模组并自动重新加载配置。",
+      "bisectHudBanner": "二分排查第 {{round}} 轮（剩余 {{remaining}} 个）— 打开覆盖层以选择结果",
+      "diagnosticsTitle": "INI 加载诊断",
+      "diagnosticsDescription": "上次加载配置时记录的警告和错误。",
+      "diagnosticsSummary": "已加载 {{inis}} 个 INI（{{ms}}ms）· {{count}} 条警告",
+      "diagnosticsBadge": "{{count}} 条 INI 警告",
+      "diagnosticsReadFailed": "无法读取 INI 诊断。",
+      "diagnosticsUnsupported": "需要更新版本的 Nahida 3DMigoto。",
+      "diagnosticsClean": "没有 INI 警告或错误。",
+      "levelWarning": "警告",
+      "levelError": "错误",
+      "fixWithAgent": "用 Agent 修复",
+      "fixAllWithAgent": "用 Agent 全部修复"
     }
   }
 }

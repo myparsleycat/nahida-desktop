@@ -66,7 +66,11 @@ func (o *GameOverlay) sidebarView() *fairy.El {
 			},
 		).Key(gameOverlayFoldersKey).Grow(1).MinH(0)
 	}
-	return fairy.Col(o.folderToolbar(), list.Grow(1).MinH(0)).W(gameOverlaySidebarW).Shrink(0).
+	sidebar := fairy.Col(o.folderToolbar())
+	if onScreen := o.onScreenSidebarButton(); onScreen != nil {
+		sidebar.Child(onScreen)
+	}
+	return sidebar.Child(list.Grow(1).MinH(0)).W(gameOverlaySidebarW).Shrink(0).
 		BorderEdges(0, 1, 0, 0, t.Border)
 }
 

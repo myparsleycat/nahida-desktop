@@ -1,0 +1,23 @@
+{
+  "type": "KeyBindingsReply",
+  "requestId": 22,
+  "message": {
+    "frame": 501,
+    "bindings": [
+      {
+        "section": "KeyCycle",
+        "iniPath": "Mods\\Character\\Main\\mod.ini",
+        "kind": 4,
+        "active": true,
+        "conditionMet": true,
+        "toggleLocked": false,
+        "keys": ["F1"],
+        "backKeys": ["F2"],
+        "currentIndex": 1,
+        "vars": [
+          {"name": "$\\Mods\\Character\\Main\\mod.ini\\outfit", "currentValue": 2, "cycleValues": [1, 2, 3]}
+        ]
+      }
+    ]
+  }
+}

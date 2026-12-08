@@ -168,6 +168,9 @@ func (o *GameOverlay) topFolder(path string) (mod.FolderGroup, bool) {
 // since its sub folders would list as mods.
 func (o *GameOverlay) pickCharacter() string {
 	m := &o.mods
+	if m.group == gameOverlayOnScreenGroup && o.supportsActiveMods() {
+		return gameOverlayOnScreenGroup
+	}
 	if _, ok := o.topFolder(m.group); ok && !m.persistent[m.group] {
 		return m.group
 	}
@@ -318,7 +321,7 @@ func (o *GameOverlay) loadListing() {
 	m := &o.mods
 	path := m.group
 	m.listingSeq++
-	if path == "" {
+	if path == "" || path == gameOverlayOnScreenGroup {
 		return
 	}
 	seq := m.listingSeq
@@ -389,6 +392,9 @@ func (o *GameOverlay) filteredMods() []mod.ModInfo {
 
 // findMod returns the listing entry at path.
 func (o *GameOverlay) findMod(path string) (mod.ModInfo, bool) {
+	if o.mods.group == gameOverlayOnScreenGroup {
+		return findModInfo(o.active.mods, path)
+	}
 	if o.mods.listing == nil {
 		return mod.ModInfo{}, false
 	}
@@ -454,10 +460,14 @@ func (o *GameOverlay) modsView() *fairy.El {
 	if info, ok := o.findMod(m.detail); m.detail != "" && ok {
 		right = o.togglesView(info)
 	} else {
-		if m.detail != "" {
+		if m.detail != "" && m.group != gameOverlayOnScreenGroup {
 			o.closeToggles()
 		}
-		right = o.modListView()
+		if m.group == gameOverlayOnScreenGroup {
+			right = o.activeModsView()
+		} else {
+			right = o.modListView()
+		}
 	}
 	return fairy.Row(left, right.Grow(1).MinW(0)).Grow(1).MinH(0)
 }
@@ -516,8 +526,13 @@ func (o *GameOverlay) modRow(info mod.ModInfo) *fairy.El {
 	thumb := fairy.Box(o.shell.previewThumb(imagePreview(info.Preview), nil,
 		func(file string) string { return modPreviewKey(info, file) }, gameOverlayThumbSize, 6, fallback)).
 		Size(gameOverlayThumbSize, gameOverlayThumbSize).Radius(6).Fill(t.Muted).Clip().Shrink(0).Center()
-	text := fairy.Col(fairy.Text(info.Name).FontSize(13).LineHeight(18).Medium().Ellipsis().MinW(0)).
-		Grow(1).MinW(0).Gap(2)
+	nameRow := fairy.Row().Gap(6).Align(fairy.Center)
+	if o.isModActive(info.Path) {
+		nameRow.Child(fairy.Box().Size(7, 7).Radius(4).Fill(t.Success).Shrink(0).
+			Tooltip(T("gameOverlay.active.badge")))
+	}
+	nameRow.Child(fairy.Text(info.Name).FontSize(13).LineHeight(18).Medium().Ellipsis().MinW(0))
+	text := fairy.Col(nameRow).Grow(1).MinW(0).Gap(2)
 	if missing {
 		text.Child(fairy.Row(
 			fairy.Icon(lucide.TriangleAlert).Size(12, 12).Shrink(0),
@@ -568,6 +583,11 @@ func imagePreview(path *string) *string {
 func (o *GameOverlay) toggleMod(info mod.ModInfo, exclusive bool) {
 	m := &o.mods
 	groupPath, panelSeq, listingSeq := m.group, o.panelSeq, m.listingSeq
+	if groupPath == gameOverlayOnScreenGroup {
+		groupPath = filepath.Dir(info.Path)
+		o.runToggle(info, groupPath, exclusive)
+		return
+	}
 	path := info.Path
 	current := func() bool {
 		return o.panel && o.panelSeq == panelSeq && m.listingSeq == listingSeq &&
@@ -680,6 +700,7 @@ func (o *GameOverlay) runToggle(info mod.ModInfo, groupPath string, exclusive bo
 			} else {
 				o.applyListing(groupPath, group)
 			}
+			o.activeModsChanged()
 			o.loadCharacters(false)
 		})
 	})

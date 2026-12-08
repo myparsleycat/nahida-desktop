@@ -27,9 +27,10 @@ type Link interface {
 // through the desktop channel. Missing lists the variables a game does not have, for example because the mod
 // is not loaded or the game has not reloaded since the declaration was added.
 type GameApplyResult struct {
-	Games   int      `json:"games"`
-	Applied []string `json:"applied"`
-	Missing []string `json:"missing"`
+	Games         int                        `json:"games"`
+	Applied       []string                   `json:"applied"`
+	Missing       []string                   `json:"missing"`
+	SessionValues map[string]LiveToggleValue `json:"-"`
 }
 
 // GameLinked reports whether a running game whose importer folder holds path accepts variable changes.
@@ -89,9 +90,18 @@ func (t *Service) ApplyStateInSession(
 		if !ok {
 			return result, fmt.Errorf("set game variables of %s: unexpected reply %T", link.importer, reply)
 		}
+		if session != (gamelink.SessionID{}) {
+			result.SessionValues = make(map[string]LiveToggleValue, len(applied.Values))
+		}
 		for _, value := range applied.Values {
 			if value.Exists {
 				result.Applied = append(result.Applied, value.Name)
+				if result.SessionValues != nil {
+					key := strings.ToLower(value.Name)
+					result.SessionValues[key] = LiveToggleValue{
+						Key: key, Value: value.Value, ReceiveSequence: applied.ReceiveSequence,
+					}
+				}
 			} else {
 				result.Missing = append(result.Missing, value.Name)
 			}
@@ -100,10 +110,16 @@ func (t *Service) ApplyStateInSession(
 	return result, nil
 }
 
+type LiveToggleValue struct {
+	Key             string
+	Value           float32
+	ReceiveSequence uint64
+}
+
 // ReadStateInSession reads live values keyed by the lowercase declared name without a dollar sign.
 func (t *Service) ReadStateInSession(
 	ctx context.Context, session gamelink.SessionID, iniPath string,
-) (map[string]float32, bool, error) {
+) (map[string]LiveToggleValue, bool, error) {
 	if session == (gamelink.SessionID{}) {
 		return nil, false, nil
 	}
@@ -126,7 +142,7 @@ func (t *Service) ReadStateInSession(
 		}
 	}
 	if len(names) == 0 {
-		return map[string]float32{}, true, nil
+		return map[string]LiveToggleValue{}, true, nil
 	}
 
 	reply, err := t.readGameVars(ctx, link, names)
@@ -137,10 +153,11 @@ func (t *Service) ReadStateInSession(
 			Fields:    map[string]any{"importer": link.importer, "pid": link.pid, "iniPath": iniPath},
 		})
 	}
-	values := make(map[string]float32, len(reply.Values))
+	values := make(map[string]LiveToggleValue, len(reply.Values))
 	for _, value := range reply.Values {
-		if name, ok := byKey[strings.ToLower(value.Name)]; ok && value.Exists {
-			values[name] = value.Value
+		key := strings.ToLower(value.Name)
+		if name, ok := byKey[key]; ok && value.Exists {
+			values[name] = LiveToggleValue{Key: key, Value: value.Value, ReceiveSequence: reply.ReceiveSequence}
 		}
 	}
 	return values, true, nil
