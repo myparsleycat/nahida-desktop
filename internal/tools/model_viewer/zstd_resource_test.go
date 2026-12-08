@@ -46,6 +46,26 @@ func TestModelViewerZstdResourceNamesKeepOriginalExtensions(t *testing.T) {
 	}
 }
 
+func writeModelViewerZstdTestFrames(t *testing.T, path string, frames ...[]byte) []byte {
+	t.Helper()
+	var compressed, decoded []byte
+	for _, frame := range frames {
+		encoder, err := zstd.NewWriter(nil, zstd.WithEncoderConcurrency(1))
+		if err != nil {
+			t.Fatal(err)
+		}
+		compressed = append(compressed, encoder.EncodeAll(frame, nil)...)
+		if err := encoder.Close(); err != nil {
+			t.Fatal(err)
+		}
+		decoded = append(decoded, frame...)
+	}
+	if err := os.WriteFile(path, compressed, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return decoded
+}
+
 func TestModelViewerComputeSourceAndRecordsReadZstdBuffers(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "Mesh.buf.zst")
@@ -169,6 +189,41 @@ func TestModelViewerReadZstdResourceEnforcesSeparateLimits(t *testing.T) {
 		context.Background(), path, info.Size()-1, int64(len(source)),
 	); err == nil {
 		t.Fatal("resource exceeding the compressed limit was accepted")
+	}
+}
+
+func TestModelViewerZstdDecodedLimitAppliesAcrossConcatenatedFrames(t *testing.T) {
+	dir := t.TempDir()
+	const limit = 64 << 10
+	first := bytes.Repeat([]byte{0x31}, 40<<10)
+	second := bytes.Repeat([]byte{0x72}, 40<<10)
+	overPath := filepath.Join(dir, "over-limit.buf.zst")
+	writeModelViewerZstdTestFrames(t, overPath, first, second)
+
+	if _, err := modelViewerReadResourceFileWithLimits(context.Background(), overPath, limit, limit); err == nil {
+		t.Fatal("resource whose concatenated frames exceed the decoded limit was accepted")
+	}
+	if _, err := modelViewerResourceDecodedSize(context.Background(), overPath, limit); err == nil {
+		t.Fatal("decoded-size probe accepted concatenated frames above the limit")
+	}
+
+	exactFirst := bytes.Repeat([]byte{0x13}, 32<<10)
+	exactSecond := bytes.Repeat([]byte{0x27}, 32<<10)
+	exactPath := filepath.Join(dir, "exact-limit.buf.zst")
+	want := writeModelViewerZstdTestFrames(t, exactPath, exactFirst, exactSecond)
+	got, err := modelViewerReadResourceFileWithLimits(context.Background(), exactPath, limit, limit)
+	if err != nil {
+		t.Fatalf("read exact-limit concatenated frames: %v", err)
+	}
+	if !bytes.Equal(got, want) {
+		t.Fatal("concatenated frames did not expand to the expected bytes")
+	}
+	size, err := modelViewerResourceDecodedSize(context.Background(), exactPath, limit)
+	if err != nil {
+		t.Fatalf("measure exact-limit concatenated frames: %v", err)
+	}
+	if size != limit {
+		t.Fatalf("decoded size = %d, want %d", size, limit)
 	}
 }
 
