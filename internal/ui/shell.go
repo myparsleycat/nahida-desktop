@@ -88,10 +88,11 @@ type Shell struct {
 	pageErrorDetails bool
 
 	toasts kit.Toaster
+	// gameOverlayShortcut checks a recorded overlay shortcut before it is saved; nil saves it unchecked.
+	gameOverlayShortcut func(keyboard.Chord) error
 	// progress holds the loading toasts that progress events update in place, by the event's subject.
 	progress    map[string]kit.ToastID
-	confirms    []Confirmation
-	confirmSeq  int
+	confirms    confirmQueue
 	themeChoice string
 	dark        bool
 	blur        bool // the backdrop blur setting
@@ -140,7 +141,8 @@ type Shell struct {
 	// paths are the download location prompts waiting for an answer, oldest first.
 	paths []pathPrompt
 	// viewers are the open model viewers, in dialogs, tools and their own windows.
-	viewers map[*ModelViewer]struct{}
+	viewers                         map[*ModelViewer]struct{}
+	toonStyles, characterToonStyles viewerToonRecords
 	// download is the mod manager download the user is choosing a folder for.
 	download *pathPrompt
 	// win is the main window, for handlers that read the clipboard, the modifier keys or move focus.

@@ -223,18 +223,18 @@ func TestWallpaperFileRequestWaitsForLayerBatch(t *testing.T) {
 	p.preset.Name = "Draft"
 	p.layerBatch = &wallpaperLayerBatch{}
 	p.openPendingFile(s)
-	if p.pendingFile == "" || len(s.confirms) != 0 {
+	if p.pendingFile == "" || s.confirms.len() != 0 {
 		t.Fatal("requested a draft discard before the layer batch finished")
 	}
 
 	p.layerBatch = nil
 	p.openPendingFile(s)
-	if len(s.confirms) != 1 {
+	if s.confirms.len() != 1 {
 		t.Fatal("the pending file did not ask to replace the draft after the batch")
 	}
-	other := s.queueConfirmation(Confirmation{})
+	other := s.confirms.enqueue(Confirmation{})
 	s.Closed()
-	if len(s.confirms) != 1 || s.confirms[0].id != other {
+	if s.confirms.len() != 1 || s.confirms.items[0].id != other {
 		t.Fatal("closing the editor did not remove just the file-open confirmation")
 	}
 }

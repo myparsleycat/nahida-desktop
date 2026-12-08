@@ -218,7 +218,7 @@ func waitGamePreview(ctx context.Context, d time.Duration, wake <-chan struct{})
 func (p *GamePreview) show(ctx context.Context, inis []GamePreviewINI) []uint32 {
 	desired := map[uint32]map[string]float32{}
 	for _, ini := range inis {
-		links, _ := p.service.gameLinks(ini.Path)
+		links, _ := p.service.gameLinks(ini.Path, gamelink.SessionID{})
 		if len(links) == 0 {
 			continue
 		}

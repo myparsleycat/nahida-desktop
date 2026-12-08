@@ -39,7 +39,7 @@ All integers are little-endian. A frame is:
   connection on a larger `length`, a `length` below 8, or nonzero flags.
 - `request_id` rules:
   - A client request carries a nonzero ID.
-  - The reply to it carries the same ID.
+  - A reply carries the same ID. OverlayFrame has no reply.
   - Messages the server sends on its own carry 0.
 - Receivers skip frames whose `type` they do not know, so later revisions can
   add messages without a version change.
@@ -78,6 +78,7 @@ All integers are little-endian. A frame is:
 - **`capabilities` bits:**
   - bit 0 `VARS`: GetVars and SetVars.
   - bit 1 `PICK_D3D11`: picking in the D3D11 path.
+  - bit 2 `OVERLAY`: the overlay messages, D3D11 only.
   - bit 3 `TOGGLE_LOCK`: per-game-session toggle lock requests.
   - Other bits are reserved.
 - **Error** answers the request with the same `request_id`. Codes used in
@@ -89,6 +90,8 @@ All integers are little-endian. A frame is:
   - `BUSY`
   - `RESPONSE_TOO_LARGE` (the reply would exceed the protocol limits)
   - `INVALID_DIRECTORY` (the toggle lock directory is invalid)
+  - `OVERLAY_OPEN_FAILED`, `ADAPTER_MISMATCH` (OverlaySetTexture)
+  - `SUPERSEDED` (overlay state replaced in the queue)
 
 ### INI variables
 
@@ -282,3 +285,92 @@ Override[u16] overrides
   game issued its draw, before any command list rebinds it.
 - A command list draw reports the game draw it ran in. Its own bindings are not
   reported.
+
+### Overlay
+
+The desktop draws its overlay into a texture or a shared memory section, and the
+DLL composites it over the game's frame at `Present`, before 3DMigoto's own
+overlay. While the desktop captures input, the DLL forwards the game window's
+mouse and keyboard input instead of passing it to the game.
+
+| Type | Name | Direction | Payload |
+|---|---|---|---|
+| `0x0200` | OverlaySurface | server to client, `request_id` 0 | `u32 hwnd`, `u32 width`, `u32 height`, `u32 dpi`, `u32 luid_low`, `i32 luid_high` |
+| `0x0201` | OverlaySetTexture | client to server | `u8 kind`, `u32 handle`, `str section`, `u32 width`, `u32 height` |
+| `0x0202` | OverlayTextureSet | server to client | empty |
+| `0x0203` | OverlayFrame | client to server, no reply | `u64 seq` |
+| `0x0204` | OverlayCapture | client to server | `bool capture`, `u8 cursor` |
+| `0x0205` | OverlayCaptured | server to client | empty |
+| `0x0206` | OverlayInput | server to client, `request_id` 0 | `u8 kind`, `i32 x`, `i32 y`, `u8 button`, `bool down`, `i16 delta`, `u16 vk`, `u16 scan`, `u32 mods`, `u32 rune` |
+
+**Surface.** The overlay follows the swap chain that drives the channel, as
+picking does. The server sends OverlaySurface after HelloReply when it has a
+driving swap chain, after the first `Present` of a new driving swap chain, and
+after `ResizeBuffers` changes its size. `width` 0 means the swap chain was
+released and the texture was dropped.
+- `hwnd` is the swap chain's output window, `width` and `height` its back buffer
+  size, and `dpi` the window's DPI.
+- `luid_low` and `luid_high` are the LUID of the adapter of the game's device.
+- Coordinates in the overlay messages are physical pixels of the window's client
+  area, with 0,0 at the top left.
+
+**OverlaySetTexture.** `kind`:
+- 0: no overlay. The DLL releases what it opened and draws nothing.
+- 1: `handle` is a legacy (KMT) shared handle of a `R8G8B8A8_UNORM` texture with
+  premultiplied alpha, created with `D3D11_RESOURCE_MISC_SHARED_KEYEDMUTEX` on
+  the adapter of OverlaySurface. `section` is empty.
+- 2: `section` names a file mapping holding the pixels; `handle` is 0. The
+  mapping starts with a header `u64 seq`, `u32 width`, `u32 height`,
+  `u32 stride`, followed by `height` rows of `stride` bytes of premultiplied
+  `R8G8B8A8_UNORM` pixels. This is for a desktop whose device is on another
+  adapter.
+
+`width` and `height` are the overlay's size; it is drawn at 0,0 of the client
+area without scaling. The server answers OverlayTextureSet, or Error
+`OVERLAY_OPEN_FAILED` when it cannot open the texture or mapping, or
+`ADAPTER_MISMATCH` when the texture is on another adapter. A failed request
+leaves no overlay set.
+
+**OverlayFrame.** For kind 1, the desktop sends the number of its new frame
+as `seq`. At the next `Present`, if `seq` changed, the DLL calls
+`AcquireSync(0, 0)`. If it gets the key it copies the texture and releases
+key 0. Otherwise it draws its previous copy and retries at the following
+`Present`. It never waits for the key. On `WAIT_ABANDONED` it drops the
+texture and sends OverlaySurface.
+
+For kind 2, the DLL checks the mapping's sequence number on every `Present`.
+The desktop sets the sequence number to 0 before it writes the pixels and
+sets it to the frame number after the write. The DLL skips a mapping whose
+sequence number is 0 and drops a copy during which the number changed.
+
+While waiting for `Present`, the DLL keeps only the newest queued request of
+each overlay state type, OverlaySetTexture and OverlayCapture. A request that
+replaces an earlier one returns Error `SUPERSEDED` with the earlier request ID.
+
+**OverlayCapture.** With `capture` 1 the server forwards input as OverlayInput
+and keeps it from the game: mouse, keyboard, character and `WM_INPUT` messages
+of the window are not passed on, the cursor is shown, unclipped and set to
+`cursor`, and the game's cursor clip is released at every `Present`. `cursor`:
+0 arrow, 1 I-beam, 2 hand, 3 horizontal resize, 4 vertical resize, 5 not
+allowed, 6 wait. A request while capturing changes the cursor. With
+`capture` 0 input goes to the game again. The server answers OverlayCaptured.
+When Windows supplies IME text to the game window, the overlay forwards
+committed characters as OverlayInput. Windows handles the composition UI
+through the default window procedure.
+
+Capture ends without a request, with OverlayInput kind 6, when the window loses
+activation or focus, or the swap chain is released. Disconnecting ends capture
+and drops the overlay.
+
+**OverlayInput.** `kind`:
+- 1 move: `x`, `y`.
+- 2 button: `x`, `y`, `button` (1 left, 2 right, 3 middle, 4 back, 5 forward),
+  `down`.
+- 3 wheel: `x`, `y`, `delta` in `WHEEL_DELTA` units, `button` 0 vertical, 1
+  horizontal.
+- 4 key: `vk`, `scan`, `down`.
+- 5 char: `rune`, a Unicode code point completed from `WM_CHAR`.
+- 6 capture ended.
+
+`mods` is set on every kind: bit 0 Shift, bit 1 Ctrl, bit 2 Alt, bit 3 Win.
+Fields a kind does not use are 0.

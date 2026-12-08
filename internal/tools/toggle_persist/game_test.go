@@ -23,9 +23,10 @@ type fakeGameLink struct {
 
 	mu sync.Mutex
 	// values are the game's variables, which GetVars reads and SetVars changes when set.
-	values map[string]float32
-	reads  [][]string
-	sent   map[uint32][]gamelink.Assign
+	values      map[string]float32
+	reads       [][]string
+	lastSession gamelink.SessionID
+	sent        map[uint32][]gamelink.Assign
 	// set, when not nil, receives every SetVars after it is applied.
 	set chan []gamelink.Assign
 	// busy is how many SetVars requests the game rejects next with Error BUSY, changing nothing, and timeouts how
@@ -170,6 +171,15 @@ func TestApplyStateToGamePreservesLinkedModsNamespace(t *testing.T) {
 
 func (f *fakeGameLink) States() []gamelink.State { return f.states }
 
+func (f *fakeGameLink) RequestSession(
+	ctx context.Context, id gamelink.SessionID, msg gamelink.Message,
+) (gamelink.Message, error) {
+	f.mu.Lock()
+	f.lastSession = id
+	f.mu.Unlock()
+	return f.Request(ctx, id.PID, msg)
+}
+
 func (f *fakeGameLink) Request(_ context.Context, pid uint32, msg gamelink.Message) (gamelink.Message, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -287,5 +297,53 @@ func TestApplyStateToGameUsesTheNamesTheGameDeclares(t *testing.T) {
 				t.Fatalf("a variable the game lacks was reported applied: %+v", result)
 			}
 		})
+	}
+}
+
+// The overlay shows these values by declared name, so the names the game answers with must map back to the
+// declarations, persist or not, and a variable the game lacks must not read as 0.
+func TestOverlayToggleStateUsesSelectedGameSession(t *testing.T) {
+	importer := t.TempDir()
+	path := filepath.Join(importer, "Mods", "Foo", "foo.ini")
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(
+		path,
+		[]byte("[Constants]\nglobal persist $Outfit = 0\nglobal $Hair = 0\nglobal $absent = 0\n"),
+		0o600,
+	); err != nil {
+		t.Fatal(err)
+	}
+	other, selected := linkedGame(10, "GIMI", importer), linkedGame(20, "GIMI", importer)
+	other.Session = gamelink.SessionID{PID: other.PID, Generation: 1}
+	selected.Session = gamelink.SessionID{PID: selected.PID, Generation: 2}
+	link := &fakeGameLink{
+		states:  []gamelink.State{other, selected},
+		sent:    map[uint32][]gamelink.Assign{},
+		values:  map[string]float32{`$\mods\foo\foo.ini\outfit`: 2, `$\mods\foo\foo.ini\hair`: 1},
+		missing: map[string]bool{`$\mods\foo\foo.ini\absent`: true},
+	}
+
+	service := NewWithOptions(Options{Link: link})
+	values, linked, err := service.ReadStateInSession(t.Context(), selected.Session, path)
+	if err != nil || !linked || link.lastSession != selected.Session {
+		t.Fatalf("read from %v, linked %v, error %v", link.lastSession, linked, err)
+	}
+	if want := map[string]float32{"outfit": 2, "hair": 1}; !reflect.DeepEqual(values, want) {
+		t.Fatalf("values = %v, want %v", values, want)
+	}
+
+	state := map[string]any{"outfit": float32(3)}
+	result, err := service.ApplyStateInSession(t.Context(), selected.Session, path, state, false)
+	if err != nil || result.Games != 1 || len(link.sent) != 1 || len(link.sent[selected.PID]) != 1 ||
+		link.lastSession != selected.Session {
+		t.Fatalf("apply to %v: result %+v, sent %+v, error %v", link.lastSession, result, link.sent, err)
+	}
+
+	link.states[1].Session.Generation++
+	if result, err := service.ApplyStateInSession(t.Context(), selected.Session, path, state, false); err != nil ||
+		result.Games != 0 {
+		t.Fatalf("apply after reconnect: result %+v, error %v", result, err)
 	}
 }

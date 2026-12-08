@@ -2,6 +2,7 @@ package ui
 
 import (
 	"context"
+	"crypto/sha256"
 	"fmt"
 	"maps"
 	"slices"
@@ -157,14 +158,28 @@ type viewerMeshUpload struct {
 	extra            []byte
 	indices          []uint32
 	expressionCounts [ahaGroups]uint32
+	static           bool
+	hashed           bool
+	verticesHash     [sha256.Size]byte
+	uvsHash          [sha256.Size]byte
+	extraHash        [sha256.Size]byte
+	indicesHash      [sha256.Size]byte
 }
 
 func (m *viewerMesh) upload() viewerMeshUpload {
-	upload := viewerMeshUpload{current: m.current, uvs: m.uvs, extra: m.extra, indices: m.indices}
+	upload := viewerMeshUpload{current: m.current, uvs: m.uvs, extra: m.extra, indices: m.indices, static: m.static()}
 	if m.hasAhaFaceGroups() {
 		upload.indices, upload.expressionCounts = ahaFaceIndices(m)
 	}
 	return upload
+}
+
+func (u *viewerMeshUpload) hashBuffers() {
+	if u.static {
+		u.verticesHash, u.extraHash = viewerBufferHash(u.current), viewerBufferHash(u.extra)
+	}
+	u.uvsHash, u.indicesHash = viewerBufferHash(u.uvs), viewerBufferHash(u.indices)
+	u.hashed = true
 }
 
 // viewerMeshUploads takes the uploads of a scene's meshes. An unloaded mesh, or one that dropped its arrays, gives
@@ -181,10 +196,11 @@ func viewerMeshUploads(scene *viewerScene) []viewerMeshUpload {
 func uploadViewerMesh(upload viewerMeshUpload) (viewerMeshGPU, uint64, error) {
 	var buffers viewerMeshGPU
 	var generation uint64
+	upload.hashBuffers()
 	err := fairy.UseDevice(func(g fairy.GPU) error {
 		generation = g.Generation
 		var err error
-		buffers, err = newViewerMeshGPU(g.Device, upload)
+		buffers, err = newViewerMeshGPU(g.Device, g.Generation, upload)
 		return err
 	})
 	return buffers, generation, err
@@ -217,10 +233,11 @@ func uploadViewerScene(
 		if err := ctx.Err(); err != nil {
 			return fail(err)
 		}
+		mesh.hashBuffers()
 		err := fairy.UseDevice(func(g fairy.GPU) error {
 			record(g.Generation)
 			var err error
-			set.meshes[i], err = newViewerMeshGPU(g.Device, mesh)
+			set.meshes[i], err = newViewerMeshGPU(g.Device, g.Generation, mesh)
 			return err
 		})
 		if err != nil {
@@ -283,33 +300,28 @@ func uploadViewerTextures(
 					key, entry.Role, entry.Format, err), "ModelViewer.loadTexture")
 				return nil
 			}
+			assetKey := data.assetKey()
 			return fairy.UseDevice(func(g fairy.GPU) error {
 				mu.Lock()
 				generations[g.Generation] = true
 				mu.Unlock()
-				view, err := data.upload(g.Device, g.Context)
+				texture, err := data.uploadAsset(g, assetKey)
 				if err != nil {
 					log.Warn(fmt.Sprintf("Model viewer texture %q could not be uploaded: %v", key, err),
 						"ModelViewer.loadTexture")
 					return nil
 				}
 				mu.Lock()
-				textures[key] = viewerTextureGPU{
-					view: view, flags: data.flags, normalMode: data.normalMode, format: data.sourceFormat,
-					outlineMask: data.outlineMask,
-				}
+				textures[key] = texture
 				mu.Unlock()
 				return nil
 			})
 		})
 	}
 	if err := group.Wait(); err != nil {
-		_ = fairy.UseDevice(func(fairy.GPU) error {
-			for _, texture := range textures {
-				texture.view.Release()
-			}
-			return nil
-		})
+		for _, texture := range textures {
+			texture.release()
+		}
 		return nil, nil, err
 	}
 	return textures, generations, nil

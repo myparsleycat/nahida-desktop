@@ -447,6 +447,7 @@ func (h *wallpaperHost) updateWindows(output *wallpaperOutput, monitors []platfo
 		})
 		window := output.windows[screen.ID]
 		if window != nil && (index < 0 || window.window.HWND() == 0 || !window.desktop.Healthy()) {
+			output.playback.RemoveWindow(window.window)
 			window.close(false)
 			delete(output.windows, screen.ID)
 			window = nil
@@ -486,9 +487,11 @@ func (h *wallpaperHost) updateWindows(output *wallpaperOutput, monitors []platfo
 		case covered && !window.hidden:
 			window.window.Hide()
 			window.hidden = true
+			output.playback.WindowVisibilityChanged(window.window)
 		case !covered && window.hidden:
 			window.desktop.Show()
 			window.hidden = false
+			output.playback.WindowVisibilityChanged(window.window)
 		}
 		visible = visible || !covered
 	}

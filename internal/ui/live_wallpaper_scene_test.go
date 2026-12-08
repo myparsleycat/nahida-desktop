@@ -7,14 +7,122 @@ import (
 	"image/draw"
 	"math"
 	"testing"
+	"time"
 
 	"github.com/myparsleycat/fairy"
 	"github.com/myparsleycat/fairy/keyboard"
 
 	"nahida.live/desktop/internal/mod"
 	"nahida.live/desktop/internal/platform"
+	"nahida.live/desktop/internal/setting"
 	modelviewer "nahida.live/desktop/internal/tools/model_viewer"
 )
+
+func TestWallpaperFrameUsesOneCameraForBothCrops(t *testing.T) {
+	start := time.Unix(100, 0)
+	clock := &viewerFrameClock{shared: true}
+	viewer := ModelViewer{
+		scene: &viewerScene{},
+		sequence: &sequencer{
+			shots: []WallpaperShot{{}}, start: start, ease: time.Second,
+			from: orbitCamera{distance: 2}, to: orbitCamera{distance: 4},
+		},
+	}
+	first := viewerViewport{frames: clock, options: viewerDrawOptions{crop: [4]float64{2, 1, 1}}}
+	second := viewerViewport{frames: clock, options: viewerDrawOptions{crop: [4]float64{2, 1, -1}}}
+
+	clock.beginFrame()
+	viewer.updateWallpaperFrame(&first, 1, start.Add(time.Second/2))
+	a := viewer.wallpaperDrawFrame(&first, 1, start.Add(time.Second/2))
+	viewer.updateWallpaperFrame(&second, 1, start.Add(time.Second))
+	b := viewer.wallpaperDrawFrame(&second, 1, start.Add(time.Second))
+	if a.options.camera.distance != 3 || b.options.camera != a.options.camera {
+		t.Fatalf("camera distances for one frame = (%g, %g), want (3, 3)",
+			a.options.camera.distance, b.options.camera.distance)
+	}
+	if a.options.crop != first.options.crop || b.options.crop != second.options.crop {
+		t.Fatal("a shared frame lost a window's crop")
+	}
+
+	clock.beginFrame()
+	viewer.updateWallpaperFrame(&second, 1, start.Add(time.Second))
+	next := viewer.wallpaperDrawFrame(&second, 1, start.Add(time.Second))
+	if next.options.camera.distance != 4 {
+		t.Errorf("camera distance for next frame = %g, want 4", next.options.camera.distance)
+	}
+}
+
+func TestWallpaperShadowMapSize(t *testing.T) {
+	for _, test := range []struct {
+		pixels float32
+		want   uint32
+	}{{0, 4096}, {1024, 1024}, {1024.5, 2048}, {2048, 2048}, {2048.5, 4096}} {
+		if got := wallpaperShadowMapSize(test.pixels); got != test.want {
+			t.Errorf("shadow size for %g pixels = %d, want %d", test.pixels, got, test.want)
+		}
+	}
+}
+
+func TestWallpaperPaintBeforePreparation(t *testing.T) {
+	start := time.Unix(100, 0)
+	clock := &viewerFrameClock{shared: true}
+	viewer := &ModelViewer{
+		scene: &viewerScene{},
+		sequence: &sequencer{
+			shots: []WallpaperShot{{}}, start: start, ease: time.Second,
+			from: orbitCamera{distance: 2}, to: orbitCamera{distance: 4},
+		},
+	}
+	viewport := &viewerViewport{frames: clock}
+	clock.beginFrame()
+	viewer.updateWallpaperFrame(viewport, 1, start)
+	clock.beginFrame()
+	now := start.Add(time.Second / 2)
+	if frame := viewer.wallpaperDrawFrame(viewport, 1, now); frame.options.camera.distance != 2 {
+		t.Fatal("another layer advancing the clock discarded this layer's prepared frame")
+	}
+	prepared := viewer.wallpaperFrame
+	viewer.revision++
+	if fallback := viewer.wallpaperDrawFrame(viewport, 2, now); fallback.options.camera.distance != 2 {
+		t.Fatal("the early paint lost the current camera")
+	}
+	if got := viewer.wallpaperFrame; got.id != prepared.id || got.revision != prepared.revision ||
+		got.generation != prepared.generation {
+		t.Fatal("an early paint replaced the prepared frame")
+	}
+	viewer.updateWallpaperFrame(viewport, 2, now)
+	if got := viewer.wallpaperDrawFrame(viewport, 2, now).options.camera.distance; got != 3 {
+		t.Fatalf("camera after preparing the new frame = %g, want 3", got)
+	}
+}
+
+func TestWallpaperLegacyOriginalDataChangeInvalidatesFrame(t *testing.T) {
+	shell := &Shell{}
+	shell.settings.values = map[string]any{
+		setting.KeyModelViewerToneMapping:  viewerToneNeutral,
+		setting.KeyModelViewerEnvironment:  viewerEnvironmentStudio,
+		setting.KeyModelViewerExposure:     viewerDefaultExposure,
+		setting.KeyModelViewerToonShadows:  true,
+		setting.KeyModelViewerOriginalData: true,
+	}
+	viewer := &ModelViewer{shell: shell, wallpaper: &ViewerWallpaper{}}
+	viewer.syncWallpaperRenderSettings()
+	revision := viewer.revision
+
+	shell.settings.values[setting.KeyModelViewerOriginalData] = false
+	viewer.syncWallpaperRenderSettings()
+	if viewer.revision == revision {
+		t.Fatal("changing Original Data did not invalidate the legacy wallpaper frame")
+	}
+}
+
+func TestWallpaperCancelFrameClearsInvalidation(t *testing.T) {
+	viewport := &viewerViewport{frames: &viewerFrameClock{shared: true}, invalidated: true}
+	viewport.cancelFrame()
+	if viewport.invalidated {
+		t.Fatal("a viewport still expects a paint after its frame was canceled")
+	}
+}
 
 func TestWallpaperMotionUpdateKeepsClipIdentity(t *testing.T) {
 	previous := &modelviewer.CharacterMotion{FPS: 30, Clips: []modelviewer.CharacterMotionClip{

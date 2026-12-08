@@ -48,9 +48,10 @@ func Run(icon []byte) (runErr error) {
 	// Runs once, when Run returns or when the Windows session ends, whichever comes first.
 	shutdown := sync.OnceValue(func() error {
 		watch := infra.NewStallWatch(rt.log, "Runtime", "shutdown", nil)
-		return closeWithin(func() error { return rt.Close(watch) }, watch, shutdownLimit, shutdownLogWait, func() {
-			os.Exit(1)
-		})
+		return closeWithin(func() error {
+			ui.ReleaseViewerDeviceResources()
+			return rt.Close(watch)
+		}, watch, shutdownLimit, shutdownLogWait, func() { os.Exit(1) })
 	})
 	defer func() {
 		runErr = errors.Join(runErr, shutdown())
@@ -111,6 +112,12 @@ func Run(icon []byte) (runErr error) {
 	}, font)
 	rt.wallpaper.shell = shell
 	rt.modelViewers = newModelViewerWindows(shell, icon, font, rt.setting, rt.log, rt.modelViewerClosed)
+	rt.gameOverlay = newGameOverlay(gameOverlayOptions{
+		Shell: shell, Settings: rt.setting, Links: rt.gameLink, Input: rt.input, Log: rt.log,
+		Font: font, Ready: rt.startup.waitLibrary, OpenApp: func() { rt.window.Focus() },
+	})
+	rt.gameOverlay.Start(context.Background(), events)
+	defer rt.gameOverlay.Stop()
 	startElevatedHelper := sync.OnceFunc(rt.startElevatedHelperIfEnabled)
 	rt.window.Configure(rt.setting, rt.log, icon, shell, font, startElevatedHelper, rt.mainWindowClosed)
 	rt.configureGameBananaLogin(icon, font, shell.Dark)
@@ -145,6 +152,7 @@ func Run(icon []byte) (runErr error) {
 
 	// Windows may end the process as soon as the session-end hook returns, before Main returns.
 	fairy.OnSessionEnd(func() {
+		rt.gameOverlay.Stop()
 		rt.window.SaveBounds()
 		rt.wallpaper.Close()
 		_ = shutdown()
@@ -292,14 +300,16 @@ func (rt *runtime) useSettingHooks() {
 	}
 }
 
-// setUIScale applies the UI scale setting to the open main and model viewer windows. It may be called from any
-// goroutine.
+// setUIScale applies the UI scale setting to the open windows. It may be called from any goroutine.
 func (rt *runtime) setUIScale(scale float32) {
 	fairy.Go(func() {
 		if window := rt.window.native(); window != nil {
 			window.SetZoom(scale)
 		}
 		rt.modelViewers.SetZoom(scale)
+		if rt.gameOverlay != nil {
+			rt.gameOverlay.refresh()
+		}
 	})
 }
 
@@ -322,11 +332,16 @@ func (rt *runtime) mainWindowClosed() {
 // run in order, so the save precedes the quit message. The desktop wallpaper is taken down the same way, so the
 // static wallpaper is repainted before its window is destroyed.
 func (rt *runtime) quit() {
-	fairy.Go(rt.window.SaveBounds)
-	if rt.wallpaper != nil {
-		fairy.Go(rt.wallpaper.Close)
-	}
-	fairy.Quit()
+	fairy.GoQuiet(func() {
+		rt.window.SaveBounds()
+		if rt.wallpaper != nil {
+			rt.wallpaper.Close()
+		}
+		if rt.gameOverlay != nil {
+			rt.gameOverlay.Stop()
+		}
+		fairy.Quit()
+	})
 }
 
 // quickStart launches a game for --xxmi-launch. A cold quick start that never showed the main window ends

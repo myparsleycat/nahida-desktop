@@ -19,7 +19,7 @@ import (
 var modelViewerHLSL []byte
 
 type viewerShaders struct {
-	vs, ps, outlineVS, outlinePS, shadowVS, rimVS, efmiDepthPS, ringVS, ringPS, overlayVS, overlayPS []byte
+	vs, ps, psOpaque, outlineVS, outlinePS, shadowVS, rimVS, efmiDepthPS, ringVS, ringPS, overlayVS, overlayPS []byte
 }
 
 // warmViewerRenderer compiles the viewer's shaders and computes its environment lighting while a model loads. The
@@ -40,6 +40,7 @@ var viewerShaderCode = sync.OnceValues(func() (viewerShaders, error) {
 	}{
 		{&code.vs, "vs_main", "vs_5_0"},
 		{&code.ps, "ps_main", "ps_5_0"},
+		{&code.psOpaque, "ps_main_opaque", "ps_5_0"},
 		{&code.outlineVS, "vs_outline", "vs_5_0"},
 		{&code.outlinePS, "ps_outline", "ps_5_0"},
 		{&code.shadowVS, "vs_shadow", "vs_5_0"},
@@ -71,8 +72,7 @@ func (s *viewerGPUSet) matchesGeneration(generation uint64) bool {
 }
 
 type viewerMeshGPU struct {
-	// vertices interleaves position and normal and follows the mesh's current geometry; uvs never change, and
-	// extra changes only for the body shape editor's colours.
+	// vertices holds interleaved positions and normals. extra holds tangents, outline normals and colors.
 	vertices d3d.Buffer
 	// next holds the mesh's geometry in the animation's next frame, laid out as vertices. It is made when the
 	// mesh first has one.
@@ -84,10 +84,18 @@ type viewerMeshGPU struct {
 	indices          d3d.Buffer
 	indexCount       uint32
 	expressionCounts [ahaGroups]uint32
+	static           bool
+	resourceID       uint64
+	sharedVertices   *viewerGPUResource[d3d.Buffer]
+	sharedUVs        *viewerGPUResource[d3d.Buffer]
+	sharedExtra      *viewerGPUResource[d3d.Buffer]
+	sharedIndices    *viewerGPUResource[d3d.Buffer]
 }
 
 type viewerTextureGPU struct {
 	view       d3d.ShaderResourceView
+	resource   *viewerGPUResource[d3d.ShaderResourceView]
+	resourceID uint64
 	flags      uint32
 	normalMode uint32
 	// format is the transport's lower-case format name, such as "bc1-unorm".
@@ -97,13 +105,18 @@ type viewerTextureGPU struct {
 }
 
 func (m *viewerMeshGPU) release() {
-	m.vertices.Release()
+	releaseViewerGPUResource(m.sharedVertices, m.vertices)
 	m.next.Release()
 	m.nextExtra.Release()
-	m.uvs.Release()
-	m.extra.Release()
-	m.indices.Release()
+	releaseViewerGPUResource(m.sharedUVs, m.uvs)
+	releaseViewerGPUResource(m.sharedExtra, m.extra)
+	releaseViewerGPUResource(m.sharedIndices, m.indices)
 	*m = viewerMeshGPU{}
+}
+
+func (t *viewerTextureGPU) release() {
+	releaseViewerGPUResource(t.resource, t.view)
+	*t = viewerTextureGPU{}
 }
 
 func (s *viewerGPUSet) release() {
@@ -114,43 +127,52 @@ func (s *viewerGPUSet) release() {
 		s.meshes[i].release()
 	}
 	for _, texture := range s.textures {
-		texture.view.Release()
+		texture.release()
 	}
 	s.meshes, s.textures = nil, nil
 }
 
-func newViewerMeshGPU(dev d3d.Device, upload viewerMeshUpload) (viewerMeshGPU, error) {
+func newViewerMeshGPU(dev d3d.Device, generation uint64, upload viewerMeshUpload) (viewerMeshGPU, error) {
 	var mesh viewerMeshGPU
 	if len(upload.current) == 0 || len(upload.indices) == 0 {
 		return mesh, nil
 	}
 	fail := func(err error) (viewerMeshGPU, error) {
-		mesh.vertices.Release()
-		mesh.uvs.Release()
-		mesh.extra.Release()
+		mesh.release()
 		return viewerMeshGPU{}, err
 	}
 	var err error
-	if mesh.vertices, err = d3d.CreateBufferData(
-		dev, d3d.BIND_VERTEX_BUFFER, d3d.USAGE_DEFAULT, upload.current,
+	if !upload.hashed {
+		generation = 0
+	}
+	usage := uint32(d3d.USAGE_DEFAULT)
+	if upload.static {
+		usage = d3d.USAGE_IMMUTABLE
+	}
+	if mesh.vertices, mesh.sharedVertices, err = uploadViewerBuffer(
+		dev, generation, d3d.BIND_VERTEX_BUFFER, usage, upload.current, upload.verticesHash,
 	); err != nil {
 		return fail(err)
 	}
-	if mesh.uvs, err = d3d.CreateBufferData(dev, d3d.BIND_VERTEX_BUFFER, d3d.USAGE_IMMUTABLE, upload.uvs); err != nil {
-		return fail(err)
-	}
-	if mesh.extra, err = d3d.CreateBufferData(
-		dev, d3d.BIND_VERTEX_BUFFER, d3d.USAGE_DEFAULT, upload.extra,
+	if mesh.uvs, mesh.sharedUVs, err = uploadViewerBuffer(
+		dev, generation, d3d.BIND_VERTEX_BUFFER, d3d.USAGE_IMMUTABLE, upload.uvs, upload.uvsHash,
 	); err != nil {
 		return fail(err)
 	}
-	if mesh.indices, err = d3d.CreateBufferData(
-		dev, d3d.BIND_INDEX_BUFFER, d3d.USAGE_IMMUTABLE, upload.indices,
+	if mesh.extra, mesh.sharedExtra, err = uploadViewerBuffer(
+		dev, generation, d3d.BIND_VERTEX_BUFFER, usage, upload.extra, upload.extraHash,
+	); err != nil {
+		return fail(err)
+	}
+	if mesh.indices, mesh.sharedIndices, err = uploadViewerBuffer(
+		dev, generation, d3d.BIND_INDEX_BUFFER, d3d.USAGE_IMMUTABLE, upload.indices, upload.indicesHash,
 	); err != nil {
 		return fail(err)
 	}
 	mesh.indexCount = uint32(len(upload.indices))
 	mesh.expressionCounts = upload.expressionCounts
+	mesh.static = upload.static
+	mesh.resourceID = viewerResourceID.Add(1)
 	return mesh, nil
 }
 
@@ -292,27 +314,41 @@ type viewerRingConstants struct {
 // viewerRingSegments matches RING_SEGMENTS in model_viewer.hlsl.
 const viewerRingSegments = 64
 
-// viewerRenderer holds the pipeline and the render targets of one viewer surface. Its resources belong to
-// one device generation and are made again after the device is lost.
 type viewerRenderer struct {
-	generation uint64
-	err        error
+	*viewerPipeline
+	generation  uint64
+	pipelineErr error
+	overlayVB   d3d.Buffer
 
-	vs          d3d.VertexShader
-	ps          d3d.PixelShader
-	outlineVS   d3d.VertexShader
-	outlinePS   d3d.PixelShader
-	shadowVS    d3d.VertexShader
-	rimVS       d3d.VertexShader
-	efmiDepthPS d3d.PixelShader
-	ringVS      d3d.VertexShader
-	ringPS      d3d.PixelShader
-	ringCB      d3d.Buffer
-	overlayVS   d3d.VertexShader
-	overlayPS   d3d.PixelShader
-	// overlayLayout and overlayVB draw viewerOverlayVertex lists; overlayVB grows to the largest list.
+	// The shadow map keeps the contents of the last successful shadow pass for this viewer.
+	shadow        d3d.Texture2D
+	shadowDSV     d3d.DepthStencilView
+	shadowSRV     d3d.ShaderResourceView
+	shadowKey     viewerShadowKey
+	shadowCasters []int
+	shadowBuffers []d3d.Buffer
+	casterScratch []int
+	bufferScratch []d3d.Buffer
+	shadowDrawn   bool
+	shadowSize    uint32
+	efmiShadow    viewerEFMIShadowCache
+	opaqueDraws   []viewerMeshDraw
+	blendedDraws  []viewerMeshDraw
+}
+
+type viewerPipeline struct {
+	vs            d3d.VertexShader
+	ps            d3d.PixelShader
+	psOpaque      d3d.PixelShader
+	outlineVS     d3d.VertexShader
+	outlinePS     d3d.PixelShader
+	shadowVS      d3d.VertexShader
+	ringVS        d3d.VertexShader
+	ringPS        d3d.PixelShader
+	ringCB        d3d.Buffer
+	overlayVS     d3d.VertexShader
+	overlayPS     d3d.PixelShader
 	overlayLayout d3d.InputLayout
-	overlayVB     d3d.Buffer
 	layout        d3d.InputLayout
 	frameCB       d3d.Buffer
 	meshCB        d3d.Buffer
@@ -329,91 +365,40 @@ type viewerRenderer struct {
 	// toonMaps holds the neutral light map, built-in ramp, bundled metal map, a white texture and the bundled
 	// face shadow.
 	toonMaps [5]d3d.ShaderResourceView
-	// shadow is the key light's depth map, made when self shadows are first drawn.
-	shadow    d3d.Texture2D
-	shadowDSV d3d.DepthStencilView
-	shadowSRV d3d.ShaderResourceView
-	// shadowKey, shadowCasters and shadowBuffers are what the shadow map was last drawn with; a draw that matches
-	// them and uploads no vertices keeps the map. A released buffer's address can be reused by a new one, so the
-	// casters are compared by index as well as by buffer. The scratch slices hold the next draw's casters.
-	shadowKey                             viewerShadowKey
-	shadowCasters                         []int
-	shadowBuffers                         []d3d.Buffer
-	casterScratch                         []int
-	bufferScratch                         []d3d.Buffer
-	shadowDrawn                           bool
-	depthOn                               d3d.DepthStencilState
-	depthRead                             d3d.DepthStencilState
-	efmiDepthStencil                      d3d.DepthStencilState
-	efmiOverlayDepth                      [2]d3d.DepthStencilState
-	efmiPreDepth                          d3d.DepthStencilState
-	efmiOverlayRaster, efmiPreDepthRaster d3d.RasterizerState
-	efmiMasks                             map[string]d3d.ShaderResourceView
-	efmiCutouts                           d3d.ShaderResourceView
-	efmiDepth                             viewerDepthTexture
-	shadowSize                            uint32
-	blend                                 d3d.BlendState
+	viewerEFMIPipeline
+	depthOn   d3d.DepthStencilState
+	depthRead d3d.DepthStencilState
+	blend     d3d.BlendState
 	// multiply multiplies the target's colour by the pixel's and keeps its alpha.
 	multiply d3d.BlendState
-
-	width, height         int
-	singleSample, stencil bool
-	samples               uint32
-	color                 d3d.Texture2D
-	colorRTV              d3d.RenderTargetView
-	depth                 d3d.Texture2D
-	dsv                   d3d.DepthStencilView
 }
 
 func (r *viewerRenderer) release() {
-	r.releaseTargets()
-	for _, mask := range r.efmiMasks {
-		mask.Release()
-	}
+	r.releaseShadow()
+	r.overlayVB.Release()
+	*r = viewerRenderer{}
+}
+
+func (r *viewerPipeline) release() {
+	r.viewerEFMIPipeline.release()
 	for _, release := range []func(){
-		r.vs.Release, r.ps.Release, r.outlineVS.Release, r.outlinePS.Release, r.shadowVS.Release, r.ringVS.Release,
+		r.vs.Release, r.ps.Release, r.psOpaque.Release, r.outlineVS.Release, r.outlinePS.Release,
+		r.shadowVS.Release, r.ringVS.Release,
 		r.ringPS.Release, r.ringCB.Release, r.overlayVS.Release, r.overlayPS.Release, r.overlayLayout.Release,
-		r.overlayVB.Release, r.layout.Release,
+		r.layout.Release,
 		r.frameCB.Release, r.meshCB.Release, r.characterCB.Release, r.sampler.Release, r.clamp.Release, r.dfg.Release, r.raster.Release,
 		r.culled.Release, r.frontCulled.Release, r.compare.Release, r.depthOn.Release, r.depthRead.Release,
-		r.blend.Release, r.multiply.Release, r.shadowSRV.Release, r.shadowDSV.Release, r.shadow.Release,
-		r.rimVS.Release, r.efmiDepthPS.Release, r.efmiDepthStencil.Release, r.efmiOverlayDepth[0].Release,
-		r.efmiCutouts.Release,
-		r.efmiOverlayDepth[1].Release, r.efmiPreDepth.Release, r.efmiOverlayRaster.Release, r.efmiPreDepthRaster.Release,
+		r.blend.Release, r.multiply.Release,
 	} {
 		release()
 	}
 	for _, view := range r.toonMaps {
 		view.Release()
 	}
-	*r = viewerRenderer{}
+	*r = viewerPipeline{}
 }
 
-func (r *viewerRenderer) releaseTargets() {
-	r.efmiDepth.release()
-	r.dsv.Release()
-	r.depth.Release()
-	r.colorRTV.Release()
-	r.color.Release()
-	r.color, r.colorRTV, r.depth, r.dsv = d3d.Texture2D{}, d3d.RenderTargetView{}, d3d.Texture2D{}, d3d.DepthStencilView{}
-	r.width, r.height = 0, 0
-}
-
-func (r *viewerRenderer) init(g fairy.GPU) error {
-	// A failed create can leave some objects made, so the error is checked first.
-	if r.generation == g.Generation && r.err != nil {
-		return r.err
-	}
-	if r.generation == g.Generation && r.vs.P != nil {
-		return nil
-	}
-	r.release()
-	r.generation = g.Generation
-	r.err = r.create(g.Device)
-	return r.err
-}
-
-func (r *viewerRenderer) create(dev d3d.Device) error {
+func (r *viewerPipeline) create(dev d3d.Device) error {
 	code, err := viewerShaderCode()
 	if err != nil {
 		return err
@@ -424,6 +409,9 @@ func (r *viewerRenderer) create(dev d3d.Device) error {
 	if r.ps, err = dev.CreatePixelShader(code.ps); err != nil {
 		return err
 	}
+	if r.psOpaque, err = dev.CreatePixelShader(code.psOpaque); err != nil {
+		return err
+	}
 	if r.outlineVS, err = dev.CreateVertexShader(code.outlineVS); err != nil {
 		return err
 	}
@@ -431,12 +419,6 @@ func (r *viewerRenderer) create(dev d3d.Device) error {
 		return err
 	}
 	if r.shadowVS, err = dev.CreateVertexShader(code.shadowVS); err != nil {
-		return err
-	}
-	if r.rimVS, err = dev.CreateVertexShader(code.rimVS); err != nil {
-		return err
-	}
-	if r.efmiDepthPS, err = dev.CreatePixelShader(code.efmiDepthPS); err != nil {
 		return err
 	}
 	if r.ringVS, err = dev.CreateVertexShader(code.ringVS); err != nil {
@@ -550,24 +532,24 @@ func (r *viewerRenderer) create(dev d3d.Device) error {
 		if r.toonMaps[i], err = (&viewerTextureData{
 			format: texture.format, width: texture.size, height: height,
 			mips: [][]byte{texture.pixels}, pitches: []uint32{texture.size * 4},
-		}).upload(dev, d3d.Context{}); err != nil {
+		}).upload(dev, d3d.Context{}, 0); err != nil {
 			return err
 		}
 	}
 	if r.toonMaps[3], err = (&viewerTextureData{
 		format: d3d.FORMAT_R8G8B8A8_UNORM, width: 1, height: 1,
 		mips: [][]byte{{255, 255, 255, 255}}, pitches: []uint32{4},
-	}).upload(dev, d3d.Context{}); err != nil {
+	}).upload(dev, d3d.Context{}, 0); err != nil {
 		return err
 	}
 	bundled, err := bundledToonMaps()
 	if err != nil {
 		return err
 	}
-	if r.toonMaps[2], err = bundled[0].upload(dev, d3d.Context{}); err != nil {
+	if r.toonMaps[2], err = bundled[0].upload(dev, d3d.Context{}, 0); err != nil {
 		return err
 	}
-	if r.toonMaps[4], err = bundled[1].upload(dev, d3d.Context{}); err != nil {
+	if r.toonMaps[4], err = bundled[1].upload(dev, d3d.Context{}, 0); err != nil {
 		return err
 	}
 	// Front faces wind counter-clockwise, as in three.js; SV_IsFrontFace follows the same rule.
@@ -599,9 +581,6 @@ func (r *viewerRenderer) create(dev d3d.Device) error {
 	}); err != nil {
 		return err
 	}
-	if err := r.initEFMIDepthStates(dev); err != nil {
-		return err
-	}
 	blend := d3d.BlendDesc{}
 	blend.RenderTarget[0] = d3d.RenderTargetBlendDesc{
 		BlendEnable: 1, SrcBlend: d3d.BLEND_ONE, DestBlend: d3d.BLEND_INV_SRC_ALPHA, BlendOp: d3d.BLEND_OP_ADD,
@@ -621,100 +600,65 @@ func (r *viewerRenderer) create(dev d3d.Device) error {
 	return err
 }
 
-// targets makes the multisampled colour and depth buffers for a frame size.
-func (r *viewerRenderer) targets(dev d3d.Device, width, height int, singleSample, stencil bool) error {
-	if r.width == width && r.height == height && r.singleSample == singleSample && r.stencil == stencil &&
-		r.dsv.P != nil {
-		return nil
-	}
-	r.releaseTargets()
-	r.samples = 1
-	r.singleSample = singleSample
-	depthFormat := uint32(d3d.FORMAT_D32_FLOAT)
-	if stencil {
-		depthFormat = d3d.FORMAT_D24_UNORM_S8_UINT
-	}
-	counts := []uint32{4, 2}
-	if singleSample {
-		counts = nil
-	}
-	// 8x would double the targets' memory at large sizes for little visible gain.
-	for _, count := range counts {
-		if dev.MultisampleQualityLevels(d3d.FORMAT_B8G8R8A8_UNORM, count) > 0 &&
-			dev.MultisampleQualityLevels(depthFormat, count) > 0 {
-			r.samples = count
-			break
-		}
-	}
-	desc := d3d.Texture2DDesc{
-		Width: uint32(width), Height: uint32(height), MipLevels: 1, ArraySize: 1,
-		Format: d3d.FORMAT_B8G8R8A8_UNORM, SampleDesc: d3d.SampleDesc{Count: r.samples},
-		BindFlags: d3d.BIND_RENDER_TARGET,
-	}
-	var err error
-	if r.samples > 1 {
-		// A render-target-only color texture can resolve with stray pixels along triangle edges.
-		desc.BindFlags |= d3d.BIND_SHADER_RESOURCE
-		if r.color, err = dev.CreateTexture2D(&desc, nil); err != nil {
-			return err
-		}
-		if r.colorRTV, err = dev.CreateRenderTargetView(r.color, &d3d.RTVDesc{
-			Format: d3d.FORMAT_B8G8R8A8_UNORM, ViewDimension: d3d.RTV_DIMENSION_TEXTURE2DMS,
-		}); err != nil {
-			return err
-		}
-	}
-	desc.Format, desc.BindFlags = depthFormat, d3d.BIND_DEPTH_STENCIL
-	if r.depth, err = dev.CreateTexture2D(&desc, nil); err != nil {
-		return err
-	}
-	dsvDesc := d3d.DSVDesc{Format: depthFormat, ViewDimension: d3d.DSV_DIMENSION_TEXTURE2D}
-	if r.samples > 1 {
-		dsvDesc.ViewDimension = d3d.DSV_DIMENSION_TEXTURE2DMS
-	}
-	if r.dsv, err = dev.CreateDepthStencilView(r.depth, &dsvDesc); err != nil {
-		return err
-	}
-	r.width, r.height, r.stencil = width, height, stencil
-	return nil
-}
-
-// draw renders scene into the frame. A scene whose GPU set belongs to another device generation draws
-// nothing; the caller uploads it again.
-func (r *viewerRenderer) draw(f fairy.SurfaceFrame, scene *viewerScene, opts viewerDrawOptions) error {
+// draw borrows the shared pipeline and targets while Fairy holds the device. A nil lease uses targets
+// for this draw only, as for an offscreen capture. The caller reuploads scenes from a different generation.
+func (r *viewerRenderer) draw(
+	f fairy.SurfaceFrame, scene *viewerScene, opts viewerDrawOptions, lease *viewerTargetLease,
+) error {
 	g := f.GPU()
-	if err := r.init(g); err != nil {
+	resources := &viewerResources
+	resources.mu.Lock()
+	defer resources.mu.Unlock()
+	if err := resources.selectGeneration(g.Generation); err != nil {
 		return err
+	}
+	if r.generation != g.Generation {
+		r.release()
+		r.generation = g.Generation
+	}
+	r.viewerPipeline = &resources.pipeline
+	if r.vs.P == nil {
+		if r.pipelineErr != nil {
+			return r.pipelineErr
+		}
+		if r.pipelineErr = resources.pipeline.create(g.Device); r.pipelineErr != nil {
+			resources.pipeline.release()
+			return r.pipelineErr
+		}
 	}
 	efmi := opts.toon != nil && opts.toon.profile == efmiProfile
 	if efmi {
-		if err := r.initEFMITextures(g.Device); err != nil {
+		if err := r.initEFMI(g.Device); err != nil {
 			return err
 		}
 	}
-	if err := r.targets(g.Device, f.Width, f.Height, opts.singleSample, efmi); err != nil {
-		r.releaseTargets()
+	if lease == nil {
+		lease = &viewerTargetLease{}
+		defer resources.releaseTarget(lease)
+	}
+	if err := resources.acquireTarget(g.Device, lease, f.Width, f.Height, opts.singleSample, efmi); err != nil {
 		return err
 	}
+	targets := lease.targets
 	ctx := g.Context
 	frameTexture, frameRTV := f.RenderTarget()
 	rtv := frameRTV
-	if r.samples > 1 {
-		rtv = r.colorRTV
+	if targets.colorRTV.P != nil {
+		rtv = targets.colorRTV
 	}
 	ctx.ClearRenderTargetView(rtv, opts.background)
 	clear := uint32(d3d.CLEAR_DEPTH)
 	if efmi {
 		clear |= d3d.CLEAR_STENCIL
 	}
-	ctx.ClearDepthStencilView(r.dsv, clear, 1, 0)
+	ctx.ClearDepthStencilView(targets.dsv, clear, 1, 0)
 	if scene != nil && scene.gpu != nil && scene.gpu.generation == f.Generation {
-		if err := r.drawScene(ctx, rtv, f, scene, opts); err != nil {
+		if err := r.drawScene(ctx, rtv, f, scene, opts, targets); err != nil {
 			return err
 		}
 	}
-	if r.samples > 1 {
-		ctx.ResolveSubresource(frameTexture, 0, r.color, 0, d3d.FORMAT_B8G8R8A8_UNORM)
+	if targets.color.P != nil {
+		ctx.ResolveSubresource(frameTexture, 0, targets.color, 0, d3d.FORMAT_B8G8R8A8_UNORM)
 	}
 	return nil
 }
@@ -735,6 +679,7 @@ func (r *viewerRenderer) releaseShadow() {
 	r.shadow.Release()
 	r.shadow, r.shadowDSV, r.shadowSRV = d3d.Texture2D{}, d3d.DepthStencilView{}, d3d.ShaderResourceView{}
 	r.shadowCasters, r.shadowBuffers, r.shadowDrawn = nil, nil, false
+	r.efmiShadow = viewerEFMIShadowCache{}
 }
 
 // shadowTargets makes the key light's depth map on first use.
@@ -825,6 +770,7 @@ func (r *viewerRenderer) drawScene(
 	f fairy.SurfaceFrame,
 	scene *viewerScene,
 	opts viewerDrawOptions,
+	targets *viewerTargets,
 ) error {
 	cam := opts.camera
 	pixelScale := opts.pixelScale
@@ -910,8 +856,6 @@ func (r *viewerRenderer) drawScene(
 	ctx.VSSetConstantBuffers(0, r.frameCB, r.meshCB)
 	ctx.PSSetConstantBuffers(0, r.frameCB, r.meshCB)
 	ctx.PSSetConstantBuffers(3, r.characterCB)
-	// A mod's meshes share a few stock materials, so the character constants are written only when they change.
-	var written *characterMaterial
 	// Without its buffers the motion leaves the meshes unposed; the viewer turns it off once the draw returns.
 	var skin *viewerSkinGPU
 	if opts.skin != nil {
@@ -943,22 +887,7 @@ func (r *viewerRenderer) drawScene(
 	ctx.PSSetSamplers(0, r.sampler, r.clamp, r.compare)
 	selection, atlas := scene.activeAhaExpression()
 	if shadowed && efmi {
-		if err := r.shadowTargets(f.GPU().Device, efmiShadowSize); err != nil {
-			return err
-		}
-		// EFMI can overwrite a cached toon shadow map of the same size.
-		r.shadowDrawn = false
-		ctx.PSSetShaderResources(9, d3d.ShaderResourceView{})
-		if err := r.drawEFMIDepth(
-			ctx,
-			scene,
-			efmiGeometry,
-			opts,
-			true,
-			r.shadowDSV,
-			efmiShadowSize,
-			efmiShadowSize,
-		); err != nil {
+		if err := r.drawEFMIShadow(ctx, f.GPU().Device, scene, efmiGeometry, opts, skin, &frame); err != nil {
 			return err
 		}
 	} else if shadowed {
@@ -974,7 +903,7 @@ func (r *viewerRenderer) drawScene(
 		return draw.mesh.toonHair
 	})
 	if hasRimDepth {
-		if err := r.efmiDepth.ensure(f.GPU().Device, uint32(f.Width), uint32(f.Height)); err != nil {
+		if err := targets.efmiDepth.ensure(f.GPU().Device, uint32(f.Width), uint32(f.Height)); err != nil {
 			return err
 		}
 		if err := r.drawEFMIDepth(
@@ -983,16 +912,16 @@ func (r *viewerRenderer) drawScene(
 			efmiGeometry,
 			opts,
 			false,
-			r.efmiDepth.dsv,
+			targets.efmiDepth.dsv,
 			uint32(f.Width),
 			uint32(f.Height),
 		); err != nil {
 			return err
 		}
 	}
-	ctx.OMSetRenderTargets([]d3d.RenderTargetView{rtv}, r.dsv)
+	ctx.OMSetRenderTargets([]d3d.RenderTargetView{rtv}, targets.dsv)
 	if hasRimDepth {
-		ctx.PSSetShaderResources(17, r.efmiDepth.srv)
+		ctx.PSSetShaderResources(17, targets.efmiDepth.srv)
 	}
 	ctx.RSSetViewports(d3d.Viewport{Width: float32(f.Width), Height: float32(f.Height), MaxDepth: 1})
 	ctx.VSSetSamplers(0, r.sampler)
@@ -1016,156 +945,8 @@ func (r *viewerRenderer) drawScene(
 		defer ctx.PSSetShaderResources(18, d3d.ShaderResourceView{})
 	}
 
-	// Coverage cards overlap in no fixed order, which one ink colour hides as long as they blend over the
-	// opaque meshes without writing depth over each other. Outlines draw with the opaque meshes, before them.
-	for _, pass := range []string{"opaque", "outline", "blended"} {
-		switch pass {
-		case "opaque":
-			ctx.OMSetDepthStencilState(r.depthOn, 0)
-			ctx.OMSetBlendState(d3d.BlendState{}, [4]float32{}, 0xffffffff)
-			ctx.VSSetShader(r.vs)
-			ctx.PSSetShader(r.ps)
-			if opts.doubleSided {
-				ctx.RSSetState(r.raster)
-			} else {
-				ctx.RSSetState(r.culled)
-			}
-		case "outline":
-			if opts.toon == nil || !opts.toon.style.Outlines {
-				continue
-			}
-			ctx.OMSetDepthStencilState(r.depthOn, 0)
-			ctx.VSSetShader(r.outlineVS)
-			ctx.PSSetShader(r.outlinePS)
-			ctx.RSSetState(r.frontCulled)
-		case "blended":
-			ctx.OMSetDepthStencilState(r.depthRead, 0)
-			ctx.OMSetBlendState(r.blend, [4]float32{}, 0xffffffff)
-			ctx.VSSetShader(r.vs)
-			ctx.PSSetShader(r.ps)
-			if opts.doubleSided {
-				ctx.RSSetState(r.raster)
-			} else {
-				ctx.RSSetState(r.culled)
-			}
-		}
-		textures := scene.texture
-		drawOne := func(
-			mesh *viewerMesh,
-			state modelviewer.ViewerMeshState,
-			buffers viewerMeshGPU,
-			blend d3d.ShaderResourceView,
-			anchor int32,
-		) error {
-			if mesh.overlayShadow || pass == "outline" && efmi && mesh.toonEye ||
-				selection.hidesEyeLayer(mesh.info.AhaHead) {
-				return nil
-			}
-			specular := mesh.info.AhaHead == modelviewer.AhaEyeSpecular
-			if specular {
-				state.TexKey = scene.ahaSpecularKey(state.TexKey)
-				if _, ok := textures(state.TexKey); !ok {
-					return nil
-				}
-			}
-			material := meshMaterial(mesh, state, textures, opts)
-			if specular {
-				material.constants.eyeSpecular = 1
-				material.constants.flags &^= viewerFlagMultiply
-				material.constants.flags |= viewerFlagTranslucent
-			}
-			flags := material.constants.flags
-			blended := flags&(viewerFlagCoverage|viewerFlagMultiply|viewerFlagTranslucent) != 0
-			if blended != (pass == "blended") {
-				return nil
-			}
-			if efmi {
-				if pass == "opaque" {
-					ctx.OMSetDepthStencilState(r.efmiDepthStencil, efmiStencil(mesh))
-				}
-				if mask := r.efmiCutout(mesh, &material.constants); mask.P != nil {
-					material.views[2] = mask
-				}
-			}
-			if pass == "blended" {
-				if flags&viewerFlagMultiply != 0 {
-					ctx.OMSetBlendState(r.multiply, [4]float32{}, 0xffffffff)
-				} else {
-					ctx.OMSetBlendState(r.blend, [4]float32{}, 0xffffffff)
-				}
-			}
-			if blend.P != nil {
-				material.constants.flags |= viewerFlagSkinned
-				if material.constants.flags&viewerFlagFace != 0 {
-					forward := opts.skin.turnBy(anchor, mesh.faceForward)
-					if efmi {
-						right := opts.skin.turnBy(anchor, vec3{
-							float64(material.constants.efmiFaceRight[0]), float64(material.constants.efmiFaceRight[1]),
-							float64(material.constants.efmiFaceRight[2]),
-						})
-						material.constants.efmiFaceRight = efmiVector(right, 0)
-						forward = opts.skin.turnBy(anchor, vec3{
-							float64(material.constants.faceForward[0]), float64(material.constants.faceForward[1]),
-							float64(material.constants.faceForward[2]),
-						})
-					}
-					row := material.constants.faceForward[3]
-					material.constants.faceForward = [4]float32{
-						float32(forward[0]), float32(forward[1]), float32(forward[2]), row,
-					}
-				}
-				ctx.VSSetShaderResources(14, blend)
-			}
-			material.constants.morphWeight = morphWeight(mesh, buffers, opts.morph)
-			material.constants.recordMorph = mesh.recordMorph
-			if err := d3d.WriteData(ctx, r.meshCB, []viewerMeshConstants{material.constants}); err != nil {
-				return err
-			}
-			if material.character != nil && material.character != written {
-				if err := d3d.WriteData(ctx, r.characterCB, []characterMaterial{*material.character}); err != nil {
-					return err
-				}
-				written = material.character
-			}
-			ctx.PSSetShaderResources(0, material.views[:3]...)
-			if opts.toon != nil {
-				white := r.toonMaps[3]
-				ctx.PSSetShaderResources(4, cmpView(material.views[3], r.toonMaps[0]),
-					cmpView(material.views[4], r.toonMaps[1]))
-				ctx.PSSetShaderResources(10, cmpView(material.views[5], white), cmpView(material.views[6], white),
-					cmpView(material.views[7], white))
-				ctx.VSSetShaderResources(13, cmpView(material.outlineMask, white))
-				if efmi {
-					ctx.PSSetShaderResources(16, material.efmiSDF)
-				}
-			} else {
-				ctx.PSSetShaderResources(4, material.views[3])
-				ctx.PSSetShaderResources(10, material.views[5])
-			}
-			return r.drawMeshWithExpression(ctx, buffers, &material.constants, selection, pass == "opaque")
-		}
-		for i, mesh := range scene.meshes {
-			if !mesh.drawn() || i >= len(gpu.meshes) || gpu.meshes[i].indexCount == 0 {
-				continue
-			}
-			blend, _ := skin.blend(i, mesh.vertexCount)
-			state := scene.original.fillState(i, mesh.state, gpu.textures)
-			if err := drawOne(mesh, state, gpu.meshes[i], blend, opts.skin.anchor(i)); err != nil {
-				return err
-			}
-		}
-		for _, part := range originals {
-			blend := d3d.ShaderResourceView{}
-			if part.skinned {
-				blend = part.blend
-			}
-			if err := drawOne(part.mesh, part.state, part.gpu, blend, part.anchor); err != nil {
-				return err
-			}
-		}
-		if pass == "blended" {
-			ctx.OMSetBlendState(r.blend, [4]float32{}, 0xffffffff)
-		}
+	if err := r.drawMaterials(ctx, scene, opts, skin, originals, selection); err != nil {
+		return err
 	}
 	if efmi {
 		if err := r.drawEFMIOverlays(ctx, scene, opts, skin, originals); err != nil {
@@ -1183,6 +964,205 @@ func (r *viewerRenderer) drawScene(
 	return nil
 }
 
+type viewerMeshDraw struct {
+	mesh     *viewerMesh
+	buffers  viewerMeshGPU
+	material viewerMeshMaterial
+	blend    d3d.ShaderResourceView
+}
+
+func (r *viewerRenderer) drawMaterials(
+	ctx d3d.Context,
+	scene *viewerScene,
+	opts viewerDrawOptions,
+	skin *viewerSkinGPU,
+	originals []originalDraw,
+	selection ahaSelection,
+) error {
+	efmi := opts.toon != nil && opts.toon.profile == efmiProfile
+	gpu := scene.gpu
+	prepare := func(
+		mesh *viewerMesh,
+		state modelviewer.ViewerMeshState,
+		buffers viewerMeshGPU,
+		blend d3d.ShaderResourceView,
+		anchor int32,
+	) {
+		if mesh.overlayShadow || selection.hidesEyeLayer(mesh.info.AhaHead) {
+			return
+		}
+		specular := mesh.info.AhaHead == modelviewer.AhaEyeSpecular
+		if specular {
+			state.TexKey = scene.ahaSpecularKey(state.TexKey)
+			if _, ok := scene.texture(state.TexKey); !ok {
+				return
+			}
+		}
+		material := meshMaterial(mesh, state, scene.texture, opts)
+		constants := &material.constants
+		if specular {
+			constants.eyeSpecular = 1
+			constants.flags &^= viewerFlagMultiply
+			constants.flags |= viewerFlagTranslucent
+		}
+		if efmi {
+			if mask := r.efmiCutout(mesh, constants); mask.P != nil {
+				material.views[2] = mask
+			}
+		}
+		if blend.P != nil {
+			constants.flags |= viewerFlagSkinned
+			if constants.flags&viewerFlagFace != 0 {
+				forward := opts.skin.turnBy(anchor, mesh.faceForward)
+				if efmi {
+					right := opts.skin.turnBy(anchor, vec3{
+						float64(constants.efmiFaceRight[0]),
+						float64(constants.efmiFaceRight[1]),
+						float64(constants.efmiFaceRight[2]),
+					})
+					constants.efmiFaceRight = efmiVector(right, 0)
+					forward = opts.skin.turnBy(anchor, vec3{
+						float64(constants.faceForward[0]),
+						float64(constants.faceForward[1]),
+						float64(constants.faceForward[2]),
+					})
+				}
+				constants.faceForward = efmiVector(forward, float64(constants.faceForward[3]))
+			}
+		}
+		constants.morphWeight = morphWeight(mesh, buffers, opts.morph)
+		constants.recordMorph = mesh.recordMorph
+		draw := viewerMeshDraw{mesh: mesh, buffers: buffers, material: material, blend: blend}
+		if constants.flags&(viewerFlagCoverage|viewerFlagMultiply|viewerFlagTranslucent) != 0 {
+			r.blendedDraws = append(r.blendedDraws, draw)
+		} else {
+			r.opaqueDraws = append(r.opaqueDraws, draw)
+		}
+	}
+	for i, mesh := range scene.meshes {
+		if !mesh.drawn() || i >= len(gpu.meshes) || gpu.meshes[i].indexCount == 0 {
+			continue
+		}
+		blend, _ := skin.blend(i, mesh.vertexCount)
+		state := scene.original.fillState(i, mesh.state, gpu.textures)
+		prepare(mesh, state, gpu.meshes[i], blend, opts.skin.anchor(i))
+	}
+	for _, part := range originals {
+		prepare(part.mesh, part.state, part.gpu, part.blend, part.anchor)
+	}
+	defer func() {
+		clear(r.opaqueDraws)
+		clear(r.blendedDraws)
+		r.opaqueDraws, r.blendedDraws = r.opaqueDraws[:0], r.blendedDraws[:0]
+	}()
+
+	raster := r.culled
+	if opts.doubleSided {
+		raster = r.raster
+	}
+	// Coverage cards overlap in no fixed order and blend over the opaque meshes and their outlines.
+	var written *characterMaterial
+	for _, pass := range [...]string{"opaque", "outline", "blended"} {
+		draws := r.opaqueDraws
+		switch pass {
+		case "opaque":
+			ctx.OMSetDepthStencilState(r.depthOn, 0)
+			ctx.OMSetBlendState(d3d.BlendState{}, [4]float32{}, 0xffffffff)
+			ctx.VSSetShader(r.vs)
+			ctx.RSSetState(raster)
+		case "outline":
+			if opts.toon == nil || !opts.toon.style.Outlines {
+				continue
+			}
+			ctx.OMSetDepthStencilState(r.depthOn, 0)
+			ctx.VSSetShader(r.outlineVS)
+			ctx.PSSetShader(r.outlinePS)
+			ctx.RSSetState(r.frontCulled)
+		case "blended":
+			draws = r.blendedDraws
+			ctx.OMSetDepthStencilState(r.depthRead, 0)
+			ctx.OMSetBlendState(r.blend, [4]float32{}, 0xffffffff)
+			ctx.VSSetShader(r.vs)
+			ctx.PSSetShader(r.ps)
+			ctx.RSSetState(raster)
+		}
+		var shader d3d.PixelShader
+		for i := range draws {
+			draw := &draws[i]
+			material := &draw.material
+			constants := material.constants
+			switch pass {
+			case "opaque":
+				pixel := r.psOpaque
+				if constants.flags&viewerFlagCutout != 0 {
+					pixel = r.ps
+				}
+				if pixel != shader {
+					ctx.PSSetShader(pixel)
+					shader = pixel
+				}
+				if efmi {
+					ctx.OMSetDepthStencilState(r.efmiDepthStencil, efmiStencil(draw.mesh))
+				}
+			case "outline":
+				if efmi && draw.mesh.toonEye {
+					continue
+				}
+			case "blended":
+				if constants.flags&viewerFlagMultiply != 0 {
+					ctx.OMSetBlendState(r.multiply, [4]float32{}, 0xffffffff)
+				} else {
+					ctx.OMSetBlendState(r.blend, [4]float32{}, 0xffffffff)
+				}
+			}
+			if draw.blend.P != nil {
+				ctx.VSSetShaderResources(14, draw.blend)
+			}
+			if err := d3d.WriteData(ctx, r.meshCB, []viewerMeshConstants{constants}); err != nil {
+				return err
+			}
+			if material.character != nil && material.character != written {
+				if err := d3d.WriteData(ctx, r.characterCB, []characterMaterial{*material.character}); err != nil {
+					return err
+				}
+				written = material.character
+			}
+			switch {
+			case pass == "outline":
+				ctx.PSSetShaderResources(0, material.views[0])
+				if efmi {
+					ctx.PSSetShaderResources(2, material.views[2])
+					ctx.PSSetShaderResources(5, cmpView(material.views[4], r.toonMaps[1]))
+					ctx.VSSetShaderResources(13, cmpView(material.outlineMask, r.toonMaps[3]))
+				} else {
+					ctx.PSSetShaderResources(4, cmpView(material.views[3], r.toonMaps[0]))
+				}
+			case opts.toon != nil:
+				ctx.PSSetShaderResources(0, material.views[:3]...)
+				ctx.PSSetShaderResources(4, cmpView(material.views[3], r.toonMaps[0]),
+					cmpView(material.views[4], r.toonMaps[1]))
+				white := r.toonMaps[3]
+				ctx.PSSetShaderResources(10, cmpView(material.views[5], white), cmpView(material.views[6], white),
+					cmpView(material.views[7], white))
+				if efmi {
+					ctx.PSSetShaderResources(16, material.efmiSDF)
+				}
+			default:
+				ctx.PSSetShaderResources(0, material.views[:3]...)
+				ctx.PSSetShaderResources(4, material.views[3])
+				ctx.PSSetShaderResources(10, material.views[5])
+			}
+			if err := r.drawMeshWithExpression(ctx, draw.buffers, &constants, selection, pass == "opaque"); err != nil {
+				return err
+			}
+		}
+		if pass == "blended" {
+			ctx.OMSetBlendState(r.blend, [4]float32{}, 0xffffffff)
+		}
+	}
+	return nil
+}
+
 // uploadGeometry brings the mesh's buffers up to date with its current and next geometry.
 func (r *viewerRenderer) uploadGeometry(
 	ctx d3d.Context,
@@ -1190,7 +1170,7 @@ func (r *viewerRenderer) uploadGeometry(
 	mesh *viewerMesh,
 	buffers *viewerMeshGPU,
 ) error {
-	if buffers.indexCount == 0 {
+	if buffers.indexCount == 0 || buffers.static {
 		return nil
 	}
 	if mesh.swapped {
@@ -1201,11 +1181,16 @@ func (r *viewerRenderer) uploadGeometry(
 			mesh.dirty, mesh.nextDirty = mesh.current != nil, mesh.next != nil
 		}
 		r.shadowDrawn = false
+		mesh.geometryVersion++
 	}
-	size := int(buffers.vertices.Desc().ByteWidth) / 4
+	var size int
+	if mesh.dirty || mesh.nextDirty {
+		size = int(buffers.vertices.Desc().ByteWidth) / 4
+	}
 	if mesh.dirty && len(mesh.current) == size {
 		d3d.UpdateData(ctx, buffers.vertices, mesh.current)
 		mesh.dirty, r.shadowDrawn = false, false
+		mesh.geometryVersion++
 	}
 	buffers.useNextExtra = mesh.nextExtra != nil
 	if mesh.nextDirty && len(mesh.next) == size {
@@ -1230,10 +1215,12 @@ func (r *viewerRenderer) uploadGeometry(
 			d3d.UpdateData(ctx, buffers.next, mesh.next)
 		}
 		mesh.nextDirty, r.shadowDrawn = false, false
+		mesh.geometryVersion++
 	}
 	if mesh.extraDirty && len(mesh.extra) == int(buffers.extra.Desc().ByteWidth) {
 		d3d.UpdateData(ctx, buffers.extra, mesh.extra)
 		mesh.extraDirty, r.shadowDrawn = false, false
+		mesh.geometryVersion++
 	}
 	return nil
 }
@@ -1325,7 +1312,8 @@ func (r *viewerRenderer) drawShadowMap(
 		return nil
 	}
 	r.casterScratch, r.bufferScratch = r.shadowCasters, r.shadowBuffers
-	r.shadowKey, r.shadowCasters, r.shadowBuffers, r.shadowDrawn = key, casters, buffers, true
+	r.shadowKey, r.shadowCasters, r.shadowBuffers, r.shadowDrawn = key, casters, buffers, false
+	r.efmiShadow.valid = false
 
 	ctx.PSSetShaderResources(9, d3d.ShaderResourceView{})
 	ctx.OMSetRenderTargets(nil, r.shadowDSV)
@@ -1384,6 +1372,7 @@ func (r *viewerRenderer) drawShadowMap(
 			return err
 		}
 	}
+	r.shadowDrawn = true
 	return nil
 }
 

@@ -183,13 +183,15 @@ func normalizeWindowText(value string) string {
 // KeyRequest is the payload of Input.SendKeys. Each Keys entry is one chord in
 // the notation KeyNotation documents: "vk_f10", "f12", "ctrl alt vk_f5",
 // "vk_decimal vk_numpad2", or a single character key. A plus sign is not a separator.
+// RequireForeground injects keys only while the target has focus and keeps the current foreground window.
 type KeyRequest struct {
-	Target       WindowTarget `json:"target"`
-	Keys         []string     `json:"keys"`
-	Delivery     KeyDelivery  `json:"delivery,omitempty"`
-	HoldMs       int          `json:"holdMs,omitempty"`
-	IntervalMs   int          `json:"intervalMs,omitempty"`
-	RestoreFocus *bool        `json:"restoreFocus,omitempty"`
+	Target            WindowTarget `json:"target"`
+	Keys              []string     `json:"keys"`
+	Delivery          KeyDelivery  `json:"delivery,omitempty"`
+	HoldMs            int          `json:"holdMs,omitempty"`
+	IntervalMs        int          `json:"intervalMs,omitempty"`
+	RestoreFocus      *bool        `json:"restoreFocus,omitempty"`
+	RequireForeground bool         `json:"requireForeground,omitempty"`
 }
 
 // KeyNotation is the keys-parameter spelling for SendKeys. It is not the action
@@ -238,10 +240,11 @@ type KeyResult struct {
 
 // keyOptions is the validated delivery and timing of one SendKeys request.
 type keyOptions struct {
-	delivery     KeyDelivery
-	hold         time.Duration
-	interval     time.Duration
-	restoreFocus bool
+	delivery          KeyDelivery
+	hold              time.Duration
+	interval          time.Duration
+	restoreFocus      bool
+	requireForeground bool
 }
 
 func resolveKeyRequest(request KeyRequest) ([]string, keyOptions, error) {
@@ -274,6 +277,10 @@ func resolveKeyRequest(request KeyRequest) ([]string, keyOptions, error) {
 	if options.delivery != KeyDeliveryForeground && options.delivery != KeyDeliveryMessage {
 		return nil, keyOptions{}, fmt.Errorf("%w: unknown delivery %q", ErrInputOptionInvalid, request.Delivery)
 	}
+	if request.RequireForeground && options.delivery != KeyDeliveryForeground {
+		return nil, keyOptions{}, fmt.Errorf("%w: requireForeground needs foreground delivery", ErrInputOptionInvalid)
+	}
+	options.requireForeground = request.RequireForeground
 
 	hold, err := resolveKeyDuration("holdMs", request.HoldMs, defaultKeyHold, maxKeyHold)
 	if err != nil {

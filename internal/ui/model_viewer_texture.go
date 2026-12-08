@@ -210,7 +210,7 @@ func rawViewerImage(data []byte, width, height uint32) (*viewerTextureData, erro
 
 // upload makes the texture on dev and returns a view of it. A texture that needs generated mips is filled
 // and mipped through ctx.
-func (t *viewerTextureData) upload(dev d3d.Device, ctx d3d.Context) (d3d.ShaderResourceView, error) {
+func (t *viewerTextureData) upload(dev d3d.Device, ctx d3d.Context, generation uint64) (d3d.ShaderResourceView, error) {
 	desc := d3d.Texture2DDesc{
 		Width: t.width, Height: t.height, MipLevels: uint32(len(t.mips)), ArraySize: 1,
 		Format: t.format, SampleDesc: d3d.SampleDesc{Count: 1},
@@ -254,7 +254,7 @@ func (t *viewerTextureData) upload(dev d3d.Device, ctx d3d.Context) (d3d.ShaderR
 	}
 	if t.resample && ctx.P != nil {
 		defer view.Release()
-		return resampleViewerTexture(dev, ctx, view, t.width, t.height)
+		return resampleViewerTexture(dev, ctx, generation, view, t.width, t.height)
 	}
 	return view, nil
 }
@@ -303,16 +303,69 @@ var viewerBlitCode = sync.OnceValues(func() (viewerBlitShaders, error) {
 	return code, nil
 })
 
+type viewerBlitPipeline struct {
+	vs      d3d.VertexShader
+	ps      d3d.PixelShader
+	sampler d3d.SamplerState
+}
+
+func (p *viewerBlitPipeline) release() {
+	p.vs.Release()
+	p.ps.Release()
+	p.sampler.Release()
+	*p = viewerBlitPipeline{}
+}
+
+func (p *viewerBlitPipeline) init(dev d3d.Device) (err error) {
+	if p.sampler.P != nil {
+		return nil
+	}
+	code, err := viewerBlitCode()
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err != nil {
+			p.release()
+		}
+	}()
+	if p.vs, err = dev.CreateVertexShader(code.vs); err != nil {
+		return err
+	}
+	if p.ps, err = dev.CreatePixelShader(code.ps); err != nil {
+		return err
+	}
+	p.sampler, err = dev.CreateSamplerState(&d3d.SamplerDesc{
+		Filter:   d3d.FILTER_MIN_MAG_MIP_LINEAR,
+		AddressU: d3d.TEXTURE_ADDRESS_CLAMP, AddressV: d3d.TEXTURE_ADDRESS_CLAMP, AddressW: d3d.TEXTURE_ADDRESS_CLAMP,
+		ComparisonFunc: d3d.COMPARISON_NEVER, MaxLOD: 3.4e38,
+	})
+	return err
+}
+
 // resampleViewerTexture draws source, a texture of width by height, into an uncompressed texture with a full
 // mip chain and returns a view of it. The values are copied as stored, so the result decodes as source does.
 func resampleViewerTexture(
 	dev d3d.Device,
 	ctx d3d.Context,
+	generation uint64,
 	source d3d.ShaderResourceView,
 	width, height uint32,
 ) (d3d.ShaderResourceView, error) {
-	code, err := viewerBlitCode()
-	if err != nil {
+	var local viewerBlitPipeline
+	blit := &local
+	if generation == 0 {
+		defer local.release()
+	} else {
+		resources := &viewerResources
+		resources.mu.Lock()
+		defer resources.mu.Unlock()
+		if err := resources.selectGeneration(generation); err != nil {
+			return d3d.ShaderResourceView{}, err
+		}
+		blit = &resources.blit
+	}
+	if err := blit.init(dev); err != nil {
 		return d3d.ShaderResourceView{}, err
 	}
 	scale := min(1, viewerMipmapMaxDimension/float64(max(width, height)))
@@ -333,25 +386,6 @@ func resampleViewerTexture(
 		return d3d.ShaderResourceView{}, err
 	}
 	defer rtv.Release()
-	vs, err := dev.CreateVertexShader(code.vs)
-	if err != nil {
-		return d3d.ShaderResourceView{}, err
-	}
-	defer vs.Release()
-	ps, err := dev.CreatePixelShader(code.ps)
-	if err != nil {
-		return d3d.ShaderResourceView{}, err
-	}
-	defer ps.Release()
-	sampler, err := dev.CreateSamplerState(&d3d.SamplerDesc{
-		Filter:   d3d.FILTER_MIN_MAG_MIP_LINEAR,
-		AddressU: d3d.TEXTURE_ADDRESS_CLAMP, AddressV: d3d.TEXTURE_ADDRESS_CLAMP, AddressW: d3d.TEXTURE_ADDRESS_CLAMP,
-		ComparisonFunc: d3d.COMPARISON_NEVER, MaxLOD: 3.4e38,
-	})
-	if err != nil {
-		return d3d.ShaderResourceView{}, err
-	}
-	defer sampler.Release()
 	view, err := dev.CreateShaderResourceView(target, nil)
 	if err != nil {
 		return d3d.ShaderResourceView{}, err
@@ -364,10 +398,10 @@ func resampleViewerTexture(
 	ctx.OMSetDepthStencilState(d3d.DepthStencilState{}, 0)
 	ctx.IASetInputLayout(d3d.InputLayout{})
 	ctx.IASetPrimitiveTopology(d3d.PRIMITIVE_TOPOLOGY_TRIANGLELIST)
-	ctx.VSSetShader(vs)
-	ctx.PSSetShader(ps)
+	ctx.VSSetShader(blit.vs)
+	ctx.PSSetShader(blit.ps)
 	ctx.PSSetShaderResources(0, source)
-	ctx.PSSetSamplers(0, sampler)
+	ctx.PSSetSamplers(0, blit.sampler)
 	ctx.Draw(3, 0)
 	// Neither texture may stay bound: the caller releases source, and target is sampled next.
 	ctx.OMSetRenderTargets(nil, d3d.DepthStencilView{})

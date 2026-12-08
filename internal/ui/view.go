@@ -90,7 +90,7 @@ func (s *Shell) View(cx *fairy.Cx) *fairy.El {
 	}
 	s.offerUpdateOnRouteChange()
 	s.showPathPrompt(cx)
-	s.showConfirm(cx)
+	s.confirms.show(cx)
 	cx.Overlay(s.toasts.View(), nil)
 	// The window buttons are the last overlay so they stay above dialogs and their backdrops, as the React title
 	// bar raised them above modal layers.

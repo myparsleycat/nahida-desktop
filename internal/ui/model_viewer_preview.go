@@ -482,7 +482,7 @@ func (s *Shell) renderModelPreview(
 			return
 		}
 		generation = f.Generation
-		drawErr = p.renderer.draw(f, scene, opts)
+		drawErr = p.renderer.draw(f, scene, opts, nil)
 	})
 	if err == nil && drawErr != nil {
 		img.Release()

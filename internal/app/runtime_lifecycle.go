@@ -184,6 +184,9 @@ func (rt *runtime) Close(watch *infra.StallWatch) error {
 		err = errors.Join(err, infra.AnnotateError(stop(), infra.Diagnostic{Stage: stage}))
 	}
 
+	if rt.gameOverlay != nil {
+		step("game-overlay", rt.gameOverlay.wait)
+	}
 	step("github-rate", rt.githubRate.Close)
 	// Stopping startup also cancels the GameLink manager.
 	previewCtx, cancelPreviews := context.WithTimeout(context.Background(), gamePreviewShutdownTimeout)

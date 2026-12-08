@@ -2,6 +2,7 @@ package app
 
 import (
 	"bytes"
+	"context"
 	"io"
 	"strings"
 	"sync/atomic"
@@ -11,6 +12,42 @@ import (
 
 	"nahida.live/desktop/internal/infra"
 )
+
+func TestOverlayWorkersAreWaitedForUnderShutdownWatchdog(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rt := newRuntime(uiHost{})
+		_, cancel := context.WithCancel(t.Context())
+		foregroundDone := make(chan struct{})
+		close(foregroundDone)
+		rt.gameOverlay = &gameOverlay{cancel: cancel, foregroundDone: foregroundDone}
+
+		release := make(chan struct{})
+		defer close(release)
+		rt.gameOverlay.workers.Go(func() { <-release })
+		var logs bytes.Buffer
+		log := infra.NewLogWithOptions(infra.LogOptions{Writer: &logs, DisableFile: true})
+		watch := infra.NewStallWatch(log, "Runtime", "shutdown", nil)
+		var exits atomic.Int32
+		stopped := make(chan struct{})
+		go func() {
+			rt.gameOverlay.Stop()
+			close(stopped)
+			_ = closeWithin(func() error { return rt.Close(watch) }, watch, time.Second, time.Second,
+				func() { exits.Add(1) })
+		}()
+
+		synctest.Wait()
+		select {
+		case <-stopped:
+		default:
+			t.Fatal("stopping the overlay on the UI thread waited for an unresponsive worker")
+		}
+		time.Sleep(3 * time.Second)
+		if exits.Load() != 1 || !strings.Contains(logs.String(), `"stage":"game-overlay"`) {
+			t.Fatalf("shutdown did not time out in the overlay worker stage: %s", logs.String())
+		}
+	})
+}
 
 func closeTestRuntime(rt *runtime) {
 	_ = rt.Close(infra.NewStallWatch(rt.log, "Runtime", "shutdown", nil))

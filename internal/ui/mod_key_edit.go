@@ -141,7 +141,7 @@ func (s *Shell) saveNteKey(d modKeyEdit) {
 		fairy.Go(func() {
 			switch {
 			case errors.Is(err, mod.ErrModFolderLocked):
-				s.showFolderError(err, "page.mod.hooks.use-mod-mutations.toggle-mutation.")
+				showFolderError(&s.toasts, err, "page.mod.hooks.use-mod-mutations.toggle-mutation.")
 			case err != nil:
 				s.toasts.Show(kit.ToastError, T("page.mod.ini.nte_key_save_failed"), "")
 			default:

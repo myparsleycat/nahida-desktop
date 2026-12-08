@@ -611,6 +611,40 @@ func TestSendKeysDoesNotInjectWithoutForeground(t *testing.T) {
 	}
 }
 
+func TestSendKeysRequireForegroundDoesNotRefocus(t *testing.T) {
+	title := "Nahida Input Test " + t.Name()
+	window := newTestWindow(t, title)
+	input := NewInput()
+	window.restrictTo(input)
+	current := win.HWND(0)
+	input.foreground = func() win.HWND { return current }
+	input.focus = func(handle win.HWND) {
+		t.Errorf("foreground-only delivery tried to focus %v", handle)
+		current = handle
+	}
+	var batches int
+	input.sendInput = func(inputs []win.INPUT) (int, error) {
+		batches++
+		return len(inputs), nil
+	}
+
+	request := KeyRequest{Target: WindowTarget{Title: title}, Keys: []string{"vk_f10"}, RequireForeground: true}
+	if _, err := input.SendKeys(t.Context(), request); !errors.Is(err, ErrWindowNotForeground) || batches != 0 {
+		t.Fatalf("background target: SendKeys = %v, batches = %d", err, batches)
+	}
+	current = window.handle
+	if _, err := input.SendKeys(t.Context(), request); err != nil || batches != 2 {
+		t.Fatalf("foreground target: SendKeys = %v, batches = %d", err, batches)
+	}
+	input.integrityLevel = func(uint32) (uint32, error) {
+		current = 0
+		return 0, nil
+	}
+	if _, err := input.SendKeys(t.Context(), request); !errors.Is(err, ErrWindowNotForeground) || batches != 2 {
+		t.Fatalf("target lost foreground during the request: SendKeys = %v, batches = %d", err, batches)
+	}
+}
+
 func TestSendKeysInjectsScanCodesAndRestoresFocus(t *testing.T) {
 	title := "Nahida Input Test " + t.Name()
 	window := newTestWindow(t, title)

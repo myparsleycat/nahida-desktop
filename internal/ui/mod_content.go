@@ -136,7 +136,18 @@ func (s *Shell) filteredMods() []mod.ModInfo {
 			delete(m.mergeSelected, path)
 		}
 	}
-	query := strings.ToLower(m.search)
+	out := orderMods(listed, m.search, m.sortType, m.sortDesc, downloading, s.nameCompare())
+	m.filterKey, m.filtered = key, out
+	return out
+}
+
+// orderMods keeps the mods matching query and sorts them as the mod screen does: mods being downloaded first,
+// then enabled mods, then by search relevance, then by sortType. downloading holds lowercased paths.
+func orderMods(
+	listed []mod.ModInfo, query, sortType string, desc bool, downloading map[string]bool,
+	compare func(a, b string) int,
+) []mod.ModInfo {
+	query = strings.ToLower(query)
 	type scored struct {
 		mod   mod.ModInfo
 		score int
@@ -151,7 +162,6 @@ func (s *Shell) filteredMods() []mod.ModInfo {
 		}
 		items = append(items, scored{info, score})
 	}
-	compare := s.nameCompare()
 	slices.SortStableFunc(items, func(a, b scored) int {
 		if da, db := downloading[strings.ToLower(a.mod.Path)], downloading[strings.ToLower(b.mod.Path)]; da != db {
 			if da {
@@ -169,7 +179,7 @@ func (s *Shell) filteredMods() []mod.ModInfo {
 			return cmp.Compare(b.score, a.score)
 		}
 		var c int
-		switch m.sortType {
+		switch sortType {
 		case "date":
 			c = cmp.Compare(a.mod.Mtime, b.mod.Mtime)
 		case "size":
@@ -177,7 +187,7 @@ func (s *Shell) filteredMods() []mod.ModInfo {
 		default:
 			c = compare(a.mod.Name, b.mod.Name)
 		}
-		if m.sortDesc {
+		if desc {
 			return -c
 		}
 		return c
@@ -186,50 +196,42 @@ func (s *Shell) filteredMods() []mod.ModInfo {
 	for i, item := range items {
 		out[i] = item.mod
 	}
-	m.filterKey, m.filtered = key, out
 	return out
 }
 
 func (s *Shell) setModSort(sortType string) {
-	m := &s.mods
-	m.sortType = sortType
-	m.sortDesc = sortType != "name"
+	applyModSort(&s.mods.sortType, &s.mods.sortDesc, sortType)
 }
 
-func (s *Shell) modHeader() *fairy.El {
-	t := kit.T()
-	m := &s.mods
-	group := m.group
-	search := kit.TextField(m.search, s.setModSearch, kit.Icon(lucide.Search), kit.InputKey("mod.search"),
-		kit.Placeholder(T("g.search")), kit.Label(T("g.search")), kit.OnSubmit(s.submitModSearch)).W(200)
+// applyModSort sorts by sortType, names ascending and the others newest or largest first.
+func applyModSort(sortType *string, desc *bool, value string) {
+	*sortType = value
+	*desc = value != "name"
+}
 
+func modSortMenu(id string, sortType *string, desc *bool) *fairy.El {
 	sortIcon := map[string][2]*svg.Vector{
 		"name": {lucide.ArrowUpAZ, lucide.ArrowDownAZ},
 		"date": {lucide.ArrowUp10, lucide.ArrowDown10},
 		"size": {lucide.ArrowUpWideNarrow, lucide.ArrowDownWideNarrow},
-	}[m.sortType]
+	}[*sortType]
 	orderIcon := sortIcon[0]
-	if m.sortDesc {
+	if *desc {
 		orderIcon = sortIcon[1]
 	}
-	viewIcon, viewMode := lucide.List, T("page.mod.view.list")
-	if m.list {
-		viewIcon, viewMode = lucide.LayoutGrid, T("page.mod.view.grid")
-	}
-	viewLabel := T("page.mod.character-sidebar.toggle-layout", "mode", viewMode)
 	sortField := func(value, label string) kit.MenuItem {
 		return kit.MenuItem{
-			Label: label, Radio: true, Checked: m.sortType == value,
+			Label: label, Radio: true, Checked: *sortType == value,
 			OnClick: func() {
-				if m.sortType != value {
-					s.setModSort(value)
+				if *sortType != value {
+					applyModSort(sortType, desc, value)
 				}
 			},
 		}
 	}
 	sortLabel := T("page.mod.sort_order")
-	sort := kit.DropdownMenu(
-		"mod.sort",
+	return kit.DropdownMenu(
+		id,
 		kit.IconButton(orderIcon, nil, kit.Tooltip(sortLabel)).Label(sortLabel),
 		[]kit.MenuItem{
 			{Label: T("page.mod.character-sidebar.sort.field"), Heading: true},
@@ -240,14 +242,28 @@ func (s *Shell) modHeader() *fairy.El {
 			{Label: T("page.mod.character-sidebar.sort.direction"), Heading: true},
 			{
 				Label: T("page.mod.character-sidebar.sort.ascending"), Icon: lucide.ArrowUp, Radio: true,
-				Checked: !m.sortDesc, OnClick: func() { m.sortDesc = false },
+				Checked: !*desc, OnClick: func() { *desc = false },
 			},
 			{
 				Label: T("page.mod.character-sidebar.sort.descending"), Icon: lucide.ArrowDown, Radio: true,
-				Checked: m.sortDesc, OnClick: func() { m.sortDesc = true },
+				Checked: *desc, OnClick: func() { *desc = true },
 			},
 		},
 	)
+}
+
+func (s *Shell) modHeader() *fairy.El {
+	t := kit.T()
+	m := &s.mods
+	group := m.group
+	search := kit.TextField(m.search, s.setModSearch, kit.Icon(lucide.Search), kit.InputKey("mod.search"),
+		kit.Placeholder(T("g.search")), kit.Label(T("g.search")), kit.OnSubmit(s.submitModSearch)).W(200)
+
+	viewIcon, viewMode := lucide.List, T("page.mod.view.list")
+	if m.list {
+		viewIcon, viewMode = lucide.LayoutGrid, T("page.mod.view.grid")
+	}
+	viewLabel := T("page.mod.character-sidebar.toggle-layout", "mode", viewMode)
 	items := []kit.MenuItem{
 		{
 			Label: T("page.mod.all_enabled"), Icon: lucide.Circle, Loading: m.bulkBusy, Disabled: m.bulkBusy,
@@ -288,7 +304,7 @@ func (s *Shell) modHeader() *fairy.El {
 		title.Child(s.mergeHeader())
 	}
 	tools := fairy.Row(
-		sort,
+		modSortMenu("mod.sort", &m.sortType, &m.sortDesc),
 		kit.IconButton(viewIcon, func() { m.list = !m.list }, kit.Tooltip(viewLabel)).Label(viewLabel),
 	).Gap(4).Align(fairy.Center)
 	if !s.tools.wallpaper.pickingMod {
@@ -603,6 +619,11 @@ func (p cardPreview) ready() bool {
 // modCardPreview loads the preview of the mod's card. While a newly selected image loads, the card keeps the
 // one it last drew, so that stepping through the images does not blank the backdrop behind the whole card.
 func (s *Shell) modCardPreview(info mod.ModInfo) cardPreview {
+	return s.heldCardPreview(info, &s.modCardShown)
+}
+
+// heldCardPreview is modCardPreview over the previews one screen's cards last drew, by mod path.
+func (s *Shell) heldCardPreview(info mod.ModInfo, last *map[string]shownCardPreview) cardPreview {
 	var want cardPreview
 	if info.Preview != nil && isPreviewImage(*info.Preview) {
 		file := *info.Preview
@@ -616,11 +637,11 @@ func (s *Shell) modCardPreview(info mod.ModInfo) cardPreview {
 			})
 		}
 	}
-	shown, ok := s.modCardShown[info.Path]
+	shown, ok := (*last)[info.Path]
 	if want.ready() {
 		if !ok || shown.image.Value() != want.image || shown.backdrop.Value() != want.backdrop {
-			if s.modCardShown == nil || len(s.modCardShown) >= maxModPreviewPaths {
-				s.modCardShown = map[string]shownCardPreview{}
+			if *last == nil || len(*last) >= maxModPreviewPaths {
+				*last = map[string]shownCardPreview{}
 			}
 			shown = shownCardPreview{key: want.key, image: weak.Make(want.image)}
 			if want.backdrop != nil {
@@ -628,7 +649,7 @@ func (s *Shell) modCardPreview(info mod.ModInfo) cardPreview {
 			} else {
 				shown.blurFailed = true
 			}
-			s.modCardShown[info.Path] = shown
+			(*last)[info.Path] = shown
 		}
 		return want
 	}
@@ -636,7 +657,7 @@ func (s *Shell) modCardPreview(info mod.ModInfo) cardPreview {
 	failed := want.key != "" &&
 		fairy.Images.SizedErr(want.key, modPreviewMaxWidth, modCardHeight, fairy.FitContain) != nil
 	if !ok || want.key == "" || failed {
-		delete(s.modCardShown, info.Path)
+		delete(*last, info.Path)
 		return want
 	}
 	held := cardPreview{key: shown.key, image: shown.image.Value(), backdrop: shown.backdrop.Value()}
@@ -653,11 +674,16 @@ func (s *Shell) pruneModCardShown(listing *mod.FolderGroup) {
 		return
 	}
 	s.modCardShownListing = listing
+	pruneCardShown(s.modCardShown, listing)
+}
+
+// pruneCardShown drops the held previews of mods that are not in listing.
+func pruneCardShown(held map[string]shownCardPreview, listing *mod.FolderGroup) {
 	present := make(map[string]bool, len(listing.Mods))
 	for _, info := range listing.Mods {
 		present[info.Path] = true
 	}
-	maps.DeleteFunc(s.modCardShown, func(path string, _ shownCardPreview) bool { return !present[path] })
+	maps.DeleteFunc(held, func(path string, _ shownCardPreview) bool { return !present[path] })
 }
 
 // modCardBackdrop is the mod's preview image blurred and faded over the whole card, or nil without one.

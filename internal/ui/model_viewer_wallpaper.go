@@ -17,6 +17,7 @@ import (
 	"nahida.live/desktop/internal/infra"
 	"nahida.live/desktop/internal/mod"
 	"nahida.live/desktop/internal/mod/character"
+	"nahida.live/desktop/internal/setting"
 	modelviewer "nahida.live/desktop/internal/tools/model_viewer"
 )
 
@@ -397,16 +398,119 @@ func wallpaperAlphaBounds(frame *image.NRGBA) wallpaperModelBounds {
 }
 
 func (v *ModelViewer) wallpaperSurface(
-	cx *fairy.Cx, frames *viewerFrameClock, aspect float64, projection [4]float64, now time.Time,
+	cx *fairy.Cx, frames *viewerFrameClock, aspect float64, projection [4]float64, layerPixels float32, now time.Time,
 ) *fairy.El {
-	v.prepareWallpaperFrame(now)
-	opts := v.drawOptions([4]float32{})
+	if frames.shared {
+		v.syncWallpaperRenderSettings()
+		viewport := v.viewport(cx.Window(), frames)
+		changed := viewport.options.aspect != aspect || viewport.options.crop != projection ||
+			viewport.layerPixels != layerPixels
+		viewport.options.aspect, viewport.options.crop, viewport.layerPixels = aspect, projection, layerPixels
+		generation := fairy.DeviceGeneration()
+		if v.wallpaperFrame.generation == 0 {
+			v.updateWallpaperFrame(viewport, generation, now)
+		}
+		if changed || v.wallpaperFrame.revision != v.revision || v.wallpaperFrame.generation != generation {
+			v.requestViewportFrame(viewport)
+		}
+		return v.viewportSurface(cx, viewerDrawOptions{}, frames, now)
+	}
+	style := v.prepareWallpaperFrame(now)
+	opts := v.drawOptionsWithToon([4]float32{}, style)
 	opts.aspect, opts.crop = aspect, projection
 	return v.viewportSurface(cx, opts, frames, now)
 }
 
+type wallpaperRenderSettings struct {
+	tone, environment, styles, characterStyles string
+	exposure                                   float64
+	toon, original                             bool
+}
+
+func (v *ModelViewer) syncWallpaperRenderSettings() {
+	s := v.shell
+	if s == nil || v.wallpaperAppearance() != nil {
+		return
+	}
+	tone, environment, exposure := v.renderSettings()
+	settings := wallpaperRenderSettings{
+		tone: tone, environment: environment, exposure: exposure, toon: v.toonShadows(),
+		original:        v.originalDataEnabled(),
+		styles:          s.stringSetting(setting.KeyModelViewerToonStyles),
+		characterStyles: s.stringSetting(setting.KeyModelViewerCharacterToonStyles),
+	}
+	if settings != v.wallpaperSettings {
+		v.wallpaperSettings = settings
+		v.revision++
+	}
+}
+
+type wallpaperFrame struct {
+	id, revision, generation uint64
+	frame                    viewerPreparedFrame
+}
+
+func (v *ModelViewer) updateWallpaperFrame(viewport *viewerViewport, generation uint64, now time.Time) {
+	if frame := v.wallpaperFrame; frame.id == viewport.frames.frame && frame.revision == v.revision &&
+		frame.generation == generation {
+		return
+	}
+	now = viewport.frames.timeForFrame(now)
+	style := v.prepareWallpaperFrame(now)
+	frame := v.prepareDrawFrame(v.wallpaperDrawOptions(viewport, style), now)
+	v.wallpaperFrame = wallpaperFrame{
+		id: viewport.frames.frame, revision: v.revision, generation: generation, frame: frame,
+	}
+}
+
+func (v *ModelViewer) wallpaperDrawFrame(
+	viewport *viewerViewport, generation uint64, now time.Time,
+) viewerPreparedFrame {
+	frame := v.wallpaperFrame
+	result := frame.frame
+	// The clock also advances for other layers. Reuse this layer's prepared state while it is still valid.
+	if frame.revision != v.revision || frame.generation != generation {
+		// A Surface holds the device lock. Draw from available state and run synchronization before the next paint.
+		v.requestViewportFrame(viewport)
+		var style viewerToonStyle
+		if v.toonActive() {
+			style = v.toonStyle()
+		}
+		result = v.prepareDrawFrame(v.wallpaperDrawOptions(viewport, style), viewport.frames.timeForFrame(now))
+	}
+	result.options.aspect, result.options.crop = viewport.options.aspect, viewport.options.crop
+	return result
+}
+
+func (v *ModelViewer) wallpaperDrawOptions(viewport *viewerViewport, style viewerToonStyle) viewerDrawOptions {
+	opts := v.drawOptionsWithToon([4]float32{}, style)
+	pixels := viewport.layerPixels
+	for window, output := range v.viewports {
+		if output.frames == viewport.frames && window.HWND() != 0 && window.IsVisible() {
+			pixels = max(pixels, output.layerPixels)
+		}
+	}
+	opts.shadowMapSize = wallpaperShadowMapSize(pixels)
+	return opts
+}
+
+func wallpaperShadowMapSize(pixels float32) uint32 {
+	switch {
+	case pixels > 0 && pixels <= 1024:
+		return 1024
+	case pixels > 0 && pixels <= 2048:
+		return 2048
+	default:
+		return viewerShadowMapSize
+	}
+}
+
 func (v *ModelViewer) isWallpaperPlayback() bool {
 	return v.wallpaper != nil && !v.editingWallpaper
+}
+
+func (v *ModelViewer) usesWallpaperClock() bool {
+	return v.isWallpaperPlayback() && !v.wallpaperPreview
 }
 
 func (v *ModelViewer) finishWallpaperLoad(err error) {
@@ -484,13 +588,15 @@ func (v *ModelViewer) wallpaperAssetsPending() bool {
 		len(v.toonAssets.loading) != 0 || (scene.original != nil && len(scene.original.inflight) != 0)
 }
 
-func (v *ModelViewer) prepareWallpaperFrame(now time.Time) {
+func (v *ModelViewer) prepareWallpaperFrame(now time.Time) viewerToonStyle {
 	v.syncFieldOfView()
 	v.runSequence(now)
 	v.syncCharacterForm()
 	v.syncOriginal()
 	v.syncMotion()
-	v.syncToonAssets(v.toonStyle(), fairy.DeviceGeneration())
+	style := v.toonStyle()
+	v.syncToonAssets(style, fairy.DeviceGeneration())
+	return style
 }
 
 // SetPaused stops or resumes the wallpaper's animation.
@@ -505,9 +611,12 @@ func (v *ModelViewer) SetPaused(paused bool) {
 	for window, viewport := range v.viewports {
 		viewport.cancelFrame()
 		if window.HWND() == 0 {
-			delete(v.viewports, window)
-		} else if !paused {
-			v.invalidateViewport(window, viewport, now)
+			v.removeViewport(window)
+		} else if !paused && !viewport.frames.shared {
+			v.invalidateViewport(viewport, now)
 		}
+	}
+	if !paused && v.usesWallpaperClock() {
+		v.redrawViewports()
 	}
 }
