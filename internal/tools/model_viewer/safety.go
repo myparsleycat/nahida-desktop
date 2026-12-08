@@ -25,6 +25,7 @@ type modelViewerLoadBudget struct {
 	seen        map[string]bool
 	resolved    map[string]string
 	totalBytes  int64
+	totalLimit  int64
 }
 
 func newModelViewerLoadBudget(root string) (*modelViewerLoadBudget, error) {
@@ -35,7 +36,8 @@ func newModelViewerLoadBudget(root string) (*modelViewerLoadBudget, error) {
 	return &modelViewerLoadBudget{
 		root:     filepath.Clean(resolved),
 		seen:     make(map[string]bool),
-		resolved: make(map[string]string),
+		resolved:   make(map[string]string),
+		totalLimit: maxModelViewerTotalBufferBytes,
 	}, nil
 }
 
@@ -110,7 +112,11 @@ func (b *modelViewerLoadBudget) validateReferencedResourcesContext(
 				fmt.Sprintf("Buffer file is too large (%.1f MiB decoded).", float64(resourceBytes)/1048576),
 			)
 		}
-		if b.totalBytes+resourceBytes > maxModelViewerTotalBufferBytes {
+		totalLimit := b.totalLimit
+		if totalLimit <= 0 {
+			totalLimit = maxModelViewerTotalBufferBytes
+		}
+		if resourceBytes > totalLimit-b.totalBytes {
 			return infra.ContractError("Mod buffer data exceeds the 2 GiB decoded safety limit.")
 		}
 		b.seen[strings.ToLower(path)] = true
