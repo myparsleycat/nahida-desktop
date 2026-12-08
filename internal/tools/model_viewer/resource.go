@@ -440,6 +440,8 @@ type modelViewerBufferCache struct {
 	geometryPending map[string]*modelViewerGeometryPending
 	filesPending    map[string]*modelViewerFilePending
 	files           map[string][]byte
+	resourceSizes   map[string]modelViewerResourceSizeResult
+	sizesPending    map[string]*modelViewerResourceSizePending
 	sourceHashes    map[string][32]byte
 	indices         map[string][]uint32
 	geometries      map[string]*modelViewerGeometry
@@ -501,6 +503,17 @@ type modelViewerFilePending struct {
 	err  error
 }
 
+type modelViewerResourceSizeResult struct {
+	size int64
+	err  error
+}
+
+type modelViewerResourceSizePending struct {
+	done chan struct{}
+	size int64
+	err  error
+}
+
 type modelViewerGeometryPending struct {
 	done     chan struct{}
 	geometry *modelViewerGeometry
@@ -559,6 +572,7 @@ func (c *modelViewerBufferCache) release(paths ...string) {
 	for key := range keys {
 		delete(c.files, key)
 		delete(c.sourceHashes, key)
+		delete(c.resourceSizes, key)
 	}
 	for key := range c.indices {
 		if path, _, ok := strings.Cut(key, "|"); ok && keys[path] {
@@ -578,6 +592,7 @@ func (c *modelViewerBufferCache) releaseAll() {
 	c.mu.Lock()
 	clear(c.files)
 	clear(c.sourceHashes)
+	clear(c.resourceSizes)
 	c.mu.Unlock()
 }
 
@@ -749,12 +764,56 @@ func (c *modelViewerBufferCache) resourceSize(path string) (int64, error) {
 	if c != nil && c.ctx != nil {
 		ctx = c.ctx
 	}
-	release, err := diskio.Acquire(ctx, path)
-	if err != nil {
-		return 0, err
+	if c == nil {
+		release, err := diskio.Acquire(ctx, path)
+		if err != nil {
+			return 0, err
+		}
+		defer release()
+		return modelViewerResourceDecodedSize(ctx, path, maxModelViewerBufferFileBytes)
 	}
-	defer release()
-	return modelViewerResourceDecodedSize(ctx, path, maxModelViewerBufferFileBytes)
+
+	key := strings.ToLower(path)
+	c.mu.Lock()
+	if cached, ok := c.resourceSizes[key]; ok {
+		c.mu.Unlock()
+		return cached.size, cached.err
+	}
+	if pending := c.sizesPending[key]; pending != nil {
+		c.mu.Unlock()
+		select {
+		case <-pending.done:
+			return pending.size, pending.err
+		case <-ctx.Done():
+			return 0, ctx.Err()
+		}
+	}
+	if c.sizesPending == nil {
+		c.sizesPending = make(map[string]*modelViewerResourceSizePending)
+	}
+	pending := &modelViewerResourceSizePending{done: make(chan struct{})}
+	c.sizesPending[key] = pending
+	c.mu.Unlock()
+
+	release, err := diskio.Acquire(ctx, path)
+	var size int64
+	if err == nil {
+		size, err = modelViewerResourceDecodedSize(ctx, path, maxModelViewerBufferFileBytes)
+		release()
+	}
+
+	c.mu.Lock()
+	if !infra.IsCancellationError(err) {
+		if c.resourceSizes == nil {
+			c.resourceSizes = make(map[string]modelViewerResourceSizeResult)
+		}
+		c.resourceSizes[key] = modelViewerResourceSizeResult{size: size, err: err}
+	}
+	pending.size, pending.err = size, err
+	delete(c.sizesPending, key)
+	close(pending.done)
+	c.mu.Unlock()
+	return size, err
 }
 
 // resourcePath is resolveModelViewerResourcePath memoized for the load: draws resolve the same filenames many
