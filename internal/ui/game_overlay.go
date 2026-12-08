@@ -466,6 +466,15 @@ func (o *GameOverlay) GameReloaded() bool {
 	return own
 }
 
+// ToggleLockBlocked shows a HUD notice when a toggle lock blocks an in-game key binding.
+// It is ignored while the overlay panel is open so input in the panel cannot trigger it.
+func (o *GameOverlay) ToggleLockBlocked() {
+	if o.panel || !o.notices {
+		return
+	}
+	o.Notify(kit.ToastWarning, T("gameOverlay.notice.toggleLocked"))
+}
+
 // ModsChanged reads the mods again shortly after their folders changed, while the panel is open.
 func (o *GameOverlay) ModsChanged() {
 	if !o.panel || o.refreshTimer != nil {

@@ -55,8 +55,9 @@ const (
 type EventKind uint16
 
 const (
-	EventReloaded EventKind = 1
-	EventShutdown EventKind = 2
+	EventReloaded          EventKind = 1
+	EventShutdown          EventKind = 2
+	EventToggleLockBlocked EventKind = 3
 )
 
 type Message interface {

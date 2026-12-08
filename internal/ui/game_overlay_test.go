@@ -30,3 +30,58 @@ func TestOverlayGameReadReportsFailureAfterFinalRetry(t *testing.T) {
 		}
 	})
 }
+
+func TestOverlayToggleLockBlocked(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		panel     bool
+		notices   bool
+		wantHUD   bool
+		wantFrame int
+	}{
+		{
+			name:      "panel closed with notices enabled",
+			panel:     false,
+			notices:   true,
+			wantHUD:   true,
+			wantFrame: 1,
+		},
+		{
+			name:      "panel closed with notices disabled",
+			panel:     false,
+			notices:   false,
+			wantHUD:   false,
+			wantFrame: 0,
+		},
+		{
+			name:      "panel open ignores in-game blocked event",
+			panel:     true,
+			notices:   true,
+			wantHUD:   false,
+			wantFrame: 0,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			frames := 0
+			view := &GameOverlay{
+				shell:   &Shell{},
+				panel:   tt.panel,
+				notices: tt.notices,
+				opts:    GameOverlayOptions{RequestFrame: func() { frames++ }},
+			}
+			view.ToggleLockBlocked()
+			if got := view.HasHUD(); got != tt.wantHUD {
+				t.Fatalf("HasHUD() = %v, want %v", got, tt.wantHUD)
+			}
+			if frames != tt.wantFrame {
+				t.Fatalf("RequestFrame calls = %d, want %d", frames, tt.wantFrame)
+			}
+		})
+	}
+}

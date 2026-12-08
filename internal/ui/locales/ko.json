@@ -3109,7 +3109,7 @@
           "reloadOnClose": "패널을 닫을 때 모드 다시 불러오기",
           "reloadOnCloseDescription": "모드를 변경한 경우 패널을 닫을 때 게임에 F10을 전송합니다.",
           "notices": "게임 내 알림",
-          "noticesDescription": "다시 불러오기 및 다운로드 알림을 게임 화면에 표시합니다."
+          "noticesDescription": "다시 불러오기, 다운로드 및 토글 락 알림을 게임 화면에 표시합니다."
         }
       },
       "mod": {
@@ -4317,7 +4317,8 @@
       "reloadUnconfirmed": "다시 불러오기가 확인되지 않았습니다. 게임에서 F10을 누르세요.",
       "reloadManual": "변경 사항을 적용하려면 게임에서 F10을 누르세요.",
       "reloadElevated": "변경 사항을 적용하려면 게임에서 F10을 누르세요. 자동으로 다시 불러오려면 권한 상승 헬퍼가 필요합니다.",
-      "downloaded": "{{name}} 다운로드 완료"
+      "downloaded": "{{name}} 다운로드 완료",
+      "toggleLocked": "현재 모드는 토글 락이 활성화되어 있어 토글을 변경할 수 없습니다."
     }
   }
 }

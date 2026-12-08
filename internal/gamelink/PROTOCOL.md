@@ -140,6 +140,7 @@ All integers are little-endian. A frame is:
 `kind`:
 - 1 `RELOADED`: the INI files were reloaded.
 - 2 `SHUTDOWN`: the DLL is unloading.
+- 3 `TOGGLE_LOCK_BLOCKED`: a toggle lock blocked an eligible in-game key binding press (emitted at most once per input dispatch pass).
 
 Events, VarsReply and VarsApplied arrive in the order the server produced them
 at `Present`. A `RELOADED` therefore precedes the replies to requests applied

@@ -3109,7 +3109,7 @@
           "reloadOnClose": "关闭面板时重新加载模组",
           "reloadOnCloseDescription": "更改模组后关闭面板时向游戏发送 F10。",
           "notices": "游戏内通知",
-          "noticesDescription": "在游戏画面中显示重新加载和下载通知。"
+          "noticesDescription": "在游戏画面中显示重新加载、下载和切换锁定通知。"
         }
       },
       "mod": {
@@ -4317,7 +4317,8 @@
       "reloadUnconfirmed": "未能确认重新加载。请在游戏中按 F10。",
       "reloadManual": "请在游戏中按 F10 以应用更改。",
       "reloadElevated": "请在游戏中按 F10 以应用更改。自动重新加载需要提权助手。",
-      "downloaded": "已下载 {{name}}"
+      "downloaded": "已下载 {{name}}",
+      "toggleLocked": "当前模组已开启切换锁定，无法更改切换状态。"
     }
   }
 }

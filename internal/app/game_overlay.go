@@ -248,16 +248,23 @@ func (o *gameOverlay) linkMessage(_ string, id gamelink.SessionID, msg gamelink.
 	}
 	switch m := msg.(type) {
 	case gamelink.Event:
-		if m.Kind != gamelink.EventReloaded {
-			return
-		}
-		fairy.GoQuiet(func() {
-			if s := o.session; s != nil && s.id == id {
-				if s.view.GameReloaded() && s.reload != nil {
-					s.reload.sent.Store(true)
+		switch m.Kind {
+		case gamelink.EventReloaded:
+			fairy.GoQuiet(func() {
+				if s := o.session; s != nil && s.id == id {
+					if s.view.GameReloaded() && s.reload != nil {
+						s.reload.sent.Store(true)
+					}
 				}
-			}
-		})
+			})
+		case gamelink.EventToggleLockBlocked:
+			fairy.GoQuiet(func() {
+				if s := o.session; s != nil && s.id == id {
+					s.view.ToggleLockBlocked()
+				}
+			})
+		case gamelink.EventShutdown:
+		}
 	case gamelink.OverlaySurface:
 		fairy.GoQuiet(func() { o.surfaceChanged(id, m) })
 	case gamelink.OverlayInput:

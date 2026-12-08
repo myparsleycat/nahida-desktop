@@ -3118,7 +3118,7 @@
           "reloadOnClose": "Reload mods on close",
           "reloadOnCloseDescription": "Sends F10 to the game when the panel closes after mods were changed.",
           "notices": "In-game notifications",
-          "noticesDescription": "Shows reload and download notifications in the game."
+          "noticesDescription": "Shows reload, download, and toggle lock notifications in the game."
         }
       },
       "mod": {
@@ -4328,7 +4328,8 @@
       "reloadUnconfirmed": "Reload not confirmed. Press F10 in the game.",
       "reloadManual": "Press F10 in the game to apply changes.",
       "reloadElevated": "Press F10 in the game to apply changes. Automatic reload requires the elevated helper.",
-      "downloaded": "Downloaded {{name}}"
+      "downloaded": "Downloaded {{name}}",
+      "toggleLocked": "Toggle lock is active for this mod; toggles cannot be changed."
     }
   }
 }

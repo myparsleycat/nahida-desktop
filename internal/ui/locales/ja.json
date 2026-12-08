@@ -3109,7 +3109,7 @@
           "reloadOnClose": "パネルを閉じるときにModを再読み込み",
           "reloadOnCloseDescription": "Modを変更した場合、パネルを閉じるときにゲームにF10を送信します。",
           "notices": "ゲーム内通知",
-          "noticesDescription": "再読み込みとダウンロードの通知をゲーム画面に表示します。"
+          "noticesDescription": "再読み込み、ダウンロード、トグルロックの通知をゲーム画面に表示します。"
         }
       },
       "mod": {
@@ -4317,7 +4317,8 @@
       "reloadUnconfirmed": "再読み込みを確認できませんでした。ゲームでF10を押してください。",
       "reloadManual": "変更を適用するには、ゲームでF10を押してください。",
       "reloadElevated": "変更を適用するには、ゲームでF10を押してください。自動で再読み込みするには昇格ヘルパーが必要です。",
-      "downloaded": "{{name}}のダウンロードが完了しました"
+      "downloaded": "{{name}}のダウンロードが完了しました",
+      "toggleLocked": "このMODはトグルロックが有効なため、トグルを変更できません。"
     }
   }
 }
