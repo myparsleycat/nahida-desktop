@@ -1,6 +1,7 @@
 package modelviewer
 
 import (
+	"bytes"
 	"fmt"
 	"os"
 	"os/exec"
