@@ -73,7 +73,7 @@ func buildModelViewerOverlayPanels(
 
 	var menus []ModelViewerOverlayMenu
 	for _, scan := range scans {
-		panel := newModelViewerOverlayPanel(folder, scan)
+		panel := newModelViewerOverlayPanel(ctx, folder, scan)
 		if panel == nil {
 			continue
 		}
@@ -85,7 +85,7 @@ func buildModelViewerOverlayPanels(
 	return menus
 }
 
-func newModelViewerOverlayPanel(folder string, scan modelViewerGeometryScan) *modelViewerOverlayPanel {
+func newModelViewerOverlayPanel(ctx context.Context, folder string, scan modelViewerGeometryScan) *modelViewerOverlayPanel {
 	program := newModelViewerOverlayProgramBase(folder, scan)
 	var pressSection []string
 	var presentLines [][]string
@@ -127,7 +127,7 @@ func newModelViewerOverlayPanel(folder string, scan modelViewerGeometryScan) *mo
 	if len(program.presents) == 0 {
 		return nil
 	}
-	program.loadTextures(folder, scan)
+	program.loadTextures(ctx, folder, scan)
 
 	gates := make(map[string]any)
 	condition := sectionValue(pressSection, "condition")
