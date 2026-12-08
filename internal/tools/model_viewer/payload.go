@@ -13,6 +13,8 @@ import (
 
 	"golang.org/x/sync/errgroup"
 
+	"nahida.live/desktop/internal/diskio"
+
 	"nahida.live/desktop/internal/infra"
 )
 
@@ -197,7 +199,26 @@ func (t *Service) storeModelViewerTexture(
 			sessionID,
 			directID,
 			func(loadCtx context.Context) ([]byte, error) {
-				return modelViewerReadResourceFile(loadCtx, texture.Path, maxModelViewerBufferFileBytes)
+				release, acquireErr := diskio.Acquire(loadCtx, texture.Path)
+				if acquireErr != nil {
+					return nil, acquireErr
+				}
+				defer release()
+				data, loadErr := modelViewerReadResourceFile(loadCtx, texture.Path, maxModelViewerBufferFileBytes)
+				if loadErr != nil {
+					if infra.IsCancellationError(loadErr) {
+						return nil, loadErr
+					}
+					t.log.Warn(
+						fmt.Sprintf(
+							"DDS direct read failed session=%q id=%q path=%q role=%q format=%q error=%v",
+							sessionID, id, texture.Path, texture.Role, texture.DDS.Format, loadErr,
+						),
+						"StaticGlb.loadForViewer",
+					)
+					return nil, fmt.Errorf("read DDS direct path=%q role=%q: %w", texture.Path, texture.Role, loadErr)
+				}
+				return data, nil
 			},
 		)
 		if directErr != nil {
