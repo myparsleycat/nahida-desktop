@@ -545,13 +545,9 @@ func inspectWwmiTextureHintContext(ctx context.Context, filePath string, knownDe
 		}
 		var raw []byte
 		var readErr error
-		if modelViewerIsZstdPath(filePath) {
-			raw, readErr = modelViewerReadResourceFileWithLimits(
-				ctx, filePath, maxModelViewerBufferFileBytes, maxHintDecodeBytes,
-			)
-		} else {
-			raw, readErr = os.ReadFile(filePath)
-		}
+		raw, readErr = modelViewerReadResourceFileWithLimits(
+			ctx, filePath, maxModelViewerBufferFileBytes, maxHintDecodeBytes,
+		)
 		if readErr != nil {
 			return nil
 		}
