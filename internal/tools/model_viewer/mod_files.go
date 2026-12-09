@@ -19,6 +19,23 @@ import (
 	"nahida.live/desktop/internal/platform"
 )
 
+const modelViewerXXMIZstdExtension = ".zst"
+
+func modelViewerModFileOriginalName(name string) (string, bool) {
+	if original, compressed := nzst.OriginalName(name); compressed {
+		return original, true
+	}
+	if len(name) > len(modelViewerXXMIZstdExtension) &&
+		strings.EqualFold(name[len(name)-len(modelViewerXXMIZstdExtension):], modelViewerXXMIZstdExtension) {
+		return name[:len(name)-len(modelViewerXXMIZstdExtension)], true
+	}
+	return name, false
+}
+
+func modelViewerModFileArchives(logical string) []string {
+	return []string{logical + nzst.Extension, logical + modelViewerXXMIZstdExtension}
+}
+
 type modFiles struct {
 	ctx       context.Context
 	root      string
@@ -72,23 +89,35 @@ func (s *modFiles) logicalEntries(path string, entries []fs.DirEntry) []fs.DirEn
 		names[strings.ToLower(entry.Name())] = true
 	}
 	returnEntries := entries[:0]
+	logicalNames := make(map[string]bool, len(entries))
 	for _, entry := range entries {
-		name, compressed := nzst.OriginalName(entry.Name())
+		name, compressed := modelViewerModFileOriginalName(entry.Name())
 		if !compressed || entry.IsDir() {
 			returnEntries = append(returnEntries, entry)
-		} else if !names[strings.ToLower(name)] && entry.Type().IsRegular() && platform.NewFS().IsValidWindowsFilename(name) {
-			returnEntries = append(returnEntries, modFileEntry{DirEntry: entry, name: name})
+			continue
 		}
+		key := strings.ToLower(name)
+		if names[key] || logicalNames[key] || !entry.Type().IsRegular() ||
+			!platform.NewFS().IsValidWindowsFilename(name) {
+			continue
+		}
+		logicalNames[key] = true
+		returnEntries = append(returnEntries, modFileEntry{DirEntry: entry, name: name})
 	}
 	return returnEntries
 }
 
 func (s *modFiles) probe(logical string) (fs.FileInfo, error) {
 	info, err := os.Stat(logical)
-	if s != nil && errors.Is(err, fs.ErrNotExist) && s.bound(logical) != "" {
-		if archive, archiveErr := os.Lstat(logical + nzst.Extension); archiveErr != nil || !archive.IsDir() {
-			return archive, archiveErr
+	if s == nil || !errors.Is(err, fs.ErrNotExist) || s.bound(logical) == "" {
+		return info, err
+	}
+	for _, archive := range modelViewerModFileArchives(logical) {
+		archiveInfo, archiveErr := os.Lstat(archive)
+		if errors.Is(archiveErr, fs.ErrNotExist) || archiveErr == nil && archiveInfo.IsDir() {
+			continue
 		}
+		return archiveInfo, archiveErr
 	}
 	return info, err
 }
@@ -150,11 +179,20 @@ func (s *modFiles) path(logical string) (string, error) {
 	if _, err := os.Lstat(logical); !errors.Is(err, fs.ErrNotExist) {
 		return logical, err
 	}
-	archive := logical + nzst.Extension
-	if info, err := os.Lstat(archive); errors.Is(err, fs.ErrNotExist) || err == nil && info.IsDir() {
+	var archive string
+	for _, candidate := range modelViewerModFileArchives(logical) {
+		info, err := os.Lstat(candidate)
+		if errors.Is(err, fs.ErrNotExist) || err == nil && info.IsDir() {
+			continue
+		}
+		if err != nil {
+			return "", err
+		}
+		archive = candidate
+		break
+	}
+	if archive == "" {
 		return logical, nil
-	} else if err != nil {
-		return "", err
 	}
 	key := platform.PathFoldKey(logical)
 	s.mu.Lock()

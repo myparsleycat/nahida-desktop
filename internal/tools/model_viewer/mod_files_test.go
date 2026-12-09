@@ -63,6 +63,53 @@ func TestModFilesResolvesOneCopyAndPrefersOriginal(t *testing.T) {
 	}
 }
 
+func TestModFilesResolvesXXMIZstandardAssetsAndHidesArchiveSuffix(t *testing.T) {
+	root := t.TempDir()
+	store, err := appdata.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := &modFiles{ctx: t.Context(), root: root, requested: root, store: store}
+	t.Cleanup(func() { _ = files.close() })
+
+	encoder, err := zstd.NewWriter(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = encoder.Close() }()
+	logical := filepath.Join(root, "Albedo.dds")
+	payload := []byte("decoded DDS bytes")
+	if err := os.WriteFile(logical+".zst", encoder.EncodeAll(payload, nil), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	entries, err := files.readDir(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 || entries[0].Name() != "Albedo.dds" {
+		t.Fatalf("logical entries = %v, want only Albedo.dds", entries)
+	}
+
+	resolved, err := files.path(logical)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !files.staged(resolved) || filepath.Ext(resolved) != ".dds" {
+		t.Fatalf("resolved path = %q, want a staged .dds file", resolved)
+	}
+	if data, err := files.readFile(logical); err != nil || !bytes.Equal(data, payload) {
+		t.Fatalf("decoded contents = %q, %v", data, err)
+	}
+
+	if err := os.WriteFile(logical, []byte("plain DDS"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if data, err := files.readFile(logical); err != nil || string(data) != "plain DDS" {
+		t.Fatalf("plain file did not take priority: %q, %v", data, err)
+	}
+}
+
 func TestModFilesRejectsEscapingJunctionAndDiscardsCorruptOutput(t *testing.T) {
 	root, outside := t.TempDir(), t.TempDir()
 	store, err := appdata.Open(t.TempDir())
