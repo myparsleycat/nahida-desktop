@@ -112,14 +112,23 @@ func TestModFilesResolvesXXMIZstandardAssetsWithoutChangingSource(t *testing.T) 
 
 func TestModelViewerCompressedResourceExtensionAndStem(t *testing.T) {
 	t.Parallel()
-	if got := modelViewerResourceExtension("Body.buf.zst"); got != ".buf" {
-		t.Fatalf("compressed buffer extension = %q, want .buf", got)
+	tests := []struct {
+		name      string
+		extension string
+		stem      string
+	}{
+		{name: "Body.buf.zst", extension: ".buf", stem: "Body"},
+		{name: "Mesh.vb.zst", extension: ".vb", stem: "Mesh"},
+		{name: "Indices.ib.zst", extension: ".ib", stem: "Indices"},
+		{name: "Diffuse.DDS.ZST", extension: ".dds", stem: "Diffuse"},
 	}
-	if got := modelViewerResourceExtension("Diffuse.DDS.ZST"); got != ".dds" {
-		t.Fatalf("compressed texture extension = %q, want .dds", got)
-	}
-	if got := modelViewerResourceStem("Mesh.ib.zst"); got != "Mesh" {
-		t.Fatalf("compressed resource stem = %q, want Mesh", got)
+	for _, test := range tests {
+		if got := modelViewerResourceExtension(test.name); got != test.extension {
+			t.Errorf("compressed resource extension for %q = %q, want %q", test.name, got, test.extension)
+		}
+		if got := modelViewerResourceStem(test.name); got != test.stem {
+			t.Errorf("compressed resource stem for %q = %q, want %q", test.name, got, test.stem)
+		}
 	}
 }
 
