@@ -163,7 +163,7 @@ func readModelViewerVariantPositions(
 	path := source.sourcePath
 	var err error
 	if files != nil {
-		path, err = files.path(path)
+		path, err = files.pathContext(ctx, path)
 		if err != nil {
 			return nil, err
 		}
