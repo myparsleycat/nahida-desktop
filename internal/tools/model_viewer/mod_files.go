@@ -408,7 +408,7 @@ func (s *modFiles) restorationStatus() (bool, error) {
 }
 
 func (s *modFiles) guard(load func(context.Context) ([]byte, error)) func(context.Context) ([]byte, error) {
-	if s == nil || s.stagingDir() == "" {
+	if s == nil {
 		return load
 	}
 	return func(ctx context.Context) ([]byte, error) {
