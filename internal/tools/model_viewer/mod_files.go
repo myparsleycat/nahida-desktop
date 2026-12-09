@@ -306,6 +306,9 @@ func (s *modFiles) decode(archive, logical, bound string) (path string, err erro
 	if !platform.SameOrChildPath(finalBound, final) || !info.Mode().IsRegular() {
 		return "", errors.New("compressed file is outside the resource folder or is not a regular file")
 	}
+	if info.Size() > maxModelViewerBufferFileBytes {
+		return "", errors.New("compressed viewer file exceeds the 512 MiB limit")
+	}
 	if info.Size() == 0 {
 		return "", io.ErrUnexpectedEOF
 	}
@@ -327,7 +330,7 @@ func (s *modFiles) decode(archive, logical, bound string) (path string, err erro
 			err = errors.Join(err, os.RemoveAll(destination))
 		}
 	}()
-	count, copyErr := nzst.Copy(s.ctx, writer, source, maxModelViewerBufferFileBytes)
+	count, copyErr := nzst.CopyWithMaxMemory(s.ctx, writer, source, maxModelViewerBufferFileBytes, uint64(maxModelViewerBufferFileBytes))
 	if count > maxModelViewerBufferFileBytes {
 		copyErr = errors.New("decoded viewer file exceeds the 512 MiB limit")
 	}

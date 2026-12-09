@@ -2,6 +2,7 @@ package nzst
 
 import (
 	"context"
+	"errors"
 	"io"
 	"strings"
 	"sync"
@@ -21,6 +22,38 @@ func OriginalName(name string) (string, bool) {
 }
 
 // Copy reads at most limit+1 decoded bytes so callers can distinguish an oversized file from a corrupt stream.
+// CopyWithMaxMemory decodes a Zstandard stream while bounding both the
+// expanded byte count and the decoder's window allocation. It intentionally
+// avoids the shared decoder pool because pooled decoders do not carry a
+// per-call memory limit.
+func CopyWithMaxMemory(
+	ctx context.Context,
+	destination io.Writer,
+	source io.Reader,
+	limit int64,
+	maxMemory uint64,
+) (int64, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if limit <= 0 || maxMemory == 0 {
+		return 0, errors.New("invalid Zstandard decode limits")
+	}
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
+	decoder, err := zstd.NewReader(
+		source,
+		zstd.WithDecoderConcurrency(1),
+		zstd.WithDecoderMaxMemory(maxMemory),
+	)
+	if err != nil {
+		return 0, err
+	}
+	defer decoder.Close()
+	return io.Copy(destination, io.LimitReader(contextReader{ctx: ctx, reader: decoder}, limit+1))
+}
+
 func Copy(ctx context.Context, destination io.Writer, source io.Reader, limit int64) (int64, error) {
 	if err := ctx.Err(); err != nil {
 		return 0, err
