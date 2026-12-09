@@ -5,6 +5,10 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+
+	"github.com/klauspost/compress/zstd"
+
+	"nahida.live/desktop/internal/appdata"
 )
 
 func TestLinkDrawSourcesSeparatesRecoveredFaceMappings(t *testing.T) {
@@ -74,6 +78,32 @@ func TestDrawSourceMapsRecoveredFacesWithinDrawBounds(t *testing.T) {
 	source.Auto = true
 	if _, err := source.TriangleVertices(2); err == nil {
 		t.Fatal("accepted face beyond auto index buffer")
+	}
+}
+
+func TestDrawSourceReadsZstandardIndexBuffer(t *testing.T) {
+	root := t.TempDir()
+	store, err := appdata.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := &modFiles{ctx: t.Context(), root: root, requested: root, store: store}
+	t.Cleanup(func() { _ = files.close() })
+
+	encoder, err := zstd.NewWriter(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = encoder.Close() }()
+	path := filepath.Join(root, "Body.ib.zst")
+	if err := os.WriteFile(path, encoder.EncodeAll(modelViewerUint32Bytes([]uint32{3, 4, 5}), nil), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	source := DrawSource{
+		IBPath: path, IBFormat: "DXGI_FORMAT_R32_UINT", IndexCount: 3, files: files,
+	}
+	if vertices, err := source.TriangleVertices(0); err != nil || vertices != [3]uint32{3, 4, 5} {
+		t.Fatalf("compressed source vertices=%v err=%v", vertices, err)
 	}
 }
 
