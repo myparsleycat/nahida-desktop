@@ -18,6 +18,90 @@ const (
 	zzmiDiffuse        = zzmiResourcePrefix + "diffuse"
 )
 
+type zzmiSlotDiffuse uint8
+
+const (
+	zzmiSlotDiffuseNone zzmiSlotDiffuse = iota
+	zzmiSlotDiffusePartial
+	zzmiSlotDiffuseComplete
+)
+
+func isZZMIAuxiliaryTexture(resource, file string) bool {
+	for _, name := range []string{resource, strings.TrimSuffix(filepath.Base(file), filepath.Ext(file))} {
+		key := modelViewerNormalizeKey(name)
+		if strings.HasSuffix(key, "glow") || strings.Contains(key, "glowmap") ||
+			strings.Contains(key, "glowgradient") || strings.Contains(key, "emission") ||
+			strings.Contains(key, "emissive") {
+			return true
+		}
+	}
+	return false
+}
+
+func attachZZMISlotDiffuse(
+	meshes []modelViewerDirectMesh,
+	conditions *modelViewerBufferConditions,
+	domains map[string][]any,
+) {
+	for index := range meshes {
+		mesh := &meshes[index]
+		if len(mesh.slotTextureCandidates) == 0 || meshHasRole(mesh, "diffuse") {
+			continue
+		}
+		var normal, light ModelViewerDNF
+		for _, assignment := range mesh.textureAssignments {
+			switch {
+			case assignment.role == "normal_map" && assignment.textureSlot == 4:
+				normal = modelViewerDNFMergeExact(normal, assignment.conditions)
+			case assignment.role == "light_map" && (assignment.textureSlot == 5 || assignment.textureSlot == 6):
+				light = modelViewerDNFMergeExact(light, assignment.conditions)
+			}
+		}
+		characterMaps := conditions.and(normal, light)
+		var coverage ModelViewerDNF
+		firstFile := ""
+		for _, candidate := range mesh.slotTextureCandidates {
+			filename := filepath.Base(candidate.file)
+			if candidate.textureSlot != 3 || !hashImageExtRE.MatchString(filename) ||
+				isZZMIAuxiliaryTexture(candidate.resource, candidate.file) ||
+				classifyModelViewerTextureRole(candidate.resource) != "diffuse" ||
+				classifyModelViewerTextureRole(filename) != "diffuse" {
+				continue
+			}
+			if !isModelViewerNamedDiffuse(filename) {
+				supported := characterMaps
+				for _, other := range mesh.slotTextureCandidates {
+					if other.textureSlot == 9 && platform.SamePathFold(candidate.file, other.file) {
+						supported = modelViewerDNFMergeExact(supported, other.conditions)
+					}
+				}
+				candidate.conditions = conditions.and(candidate.conditions, supported)
+				if len(candidate.conditions) == 0 {
+					continue
+				}
+			}
+			candidate.role = "diffuse"
+			mesh.textureAssignments = mergeModelViewerTextureAssignment(mesh.textureAssignments, candidate)
+			coverage = modelViewerDNFMergeExact(coverage, candidate.conditions)
+			if firstFile == "" {
+				firstFile = candidate.file
+			}
+		}
+		if firstFile == "" {
+			continue
+		}
+		mesh.textureDefaultFile = firstFile
+		mesh.textureAuthored = true
+		mesh.zzmiSlotDiffuse = zzmiSlotDiffusePartial
+		if modelViewerDNFGroupsCover(
+			normalizeModelViewerDNFWithDomains(coverage, domains),
+			normalizeModelViewerDNFWithDomains(mesh.conditions, domains),
+		) {
+			mesh.zzmiSlotDiffuse = zzmiSlotDiffuseComplete
+		}
+	}
+}
+
 type zzmiTexcoordMaterial struct {
 	buffers  map[string]ModelViewerDNF
 	textures []modelViewerDirectTextureAssignment

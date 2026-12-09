@@ -35,6 +35,7 @@ type modelViewerDirectMesh struct {
 	conditions             ModelViewerDNF
 	originalHairOverride   ModelViewerDNF
 	zzmiSkinTexture        bool
+	zzmiSlotDiffuse        zzmiSlotDiffuse
 	zzmiHashTextures       []familyRoleSection
 	textureAssignments     []modelViewerDirectTextureAssignment
 	positionAssignments    []modelViewerDirectPositionAssignment
@@ -861,6 +862,9 @@ func buildModelViewerDirectMeshPayload(
 		}
 	}
 	authoredRoles := applyModelViewerTextureAssignments(&item, mesh.textureAssignments, availableTextures)
+	if mesh.zzmiSlotDiffuse == zzmiSlotDiffusePartial {
+		item.TexKey = nil
+	}
 	for _, choice := range mesh.textureChoices {
 		var set ModelViewerMeshTransport
 		applyModelViewerTextureAssignments(&set, choice.assignments, availableTextures)
@@ -889,9 +893,17 @@ func buildModelViewerDirectMeshPayload(
 			if mesh.textureBoundOnAnotherDraw(name) {
 				continue
 			}
-			role := binding.TextureRoles[modelViewerNormalizeKey(name)]
+			key := modelViewerNormalizeKey(name)
+			role := binding.TextureRoles[key]
 			if role == "" {
 				role = classifyModelViewerTextureRole(name)
+			}
+			if authoredRoles[role] || role == "diffuse" && mesh.zzmiSlotDiffuse != zzmiSlotDiffuseNone ||
+				meshTextureBelongsToOtherState(&mesh, name) {
+				continue
+			}
+			if available, ok := availableTextures[key]; !ok || available.Role != role {
+				continue
 			}
 			existing := bestByRole[role]
 			if existing == "" || modelViewerTextureNamePriority(name) > modelViewerTextureNamePriority(existing) {
@@ -899,15 +911,7 @@ func buildModelViewerDirectMeshPayload(
 			}
 		}
 		for role, name := range bestByRole {
-			if authoredRoles[role] || meshTextureBelongsToOtherState(&mesh, name) {
-				continue
-			}
-			key := modelViewerNormalizeKey(name)
-			availableTexture, available := availableTextures[key]
-			if !available || availableTexture.Role != role {
-				continue
-			}
-			key = availableTexture.Key
+			key := availableTextures[modelViewerNormalizeKey(name)].Key
 			switch role {
 			case "diffuse":
 				item.TexKey = lo.ToPtr(key)

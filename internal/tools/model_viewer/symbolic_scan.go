@@ -718,10 +718,6 @@ func (c *modelViewerSymbolicScanContext) snapshotRecords(
 		right, _ := modelViewerSlotTextureNumber(slotTextures[j].role)
 		return left < right
 	})
-	authored := false
-	for _, assignment := range textures {
-		authored = authored || assignment.authored && assignment.role == "diffuse"
-	}
 	if state.resolvedThis == nil && len(state.thisHistory) != 0 {
 		state.resolvedThis, _ = state.walks.effective(state.thisHistory, modelViewerDNFTrue())
 	}
@@ -746,7 +742,6 @@ func (c *modelViewerSymbolicScanContext) snapshotRecords(
 			blendBuffers:    blendBuffers,
 			textureHistory:  append([]modelViewerDirectTextureAssignment(nil), textures...),
 			slotTextures:    append([]modelViewerDirectTextureAssignment(nil), slotTextures...),
-			authoredDiffuse: authored,
 			nonDiffuse:      append([]string(nil), state.nonDiffuse...),
 			otherState:      modelViewerSymbolicOtherStateTextures(state, drawConditions),
 			thisFiles:       thisFiles,

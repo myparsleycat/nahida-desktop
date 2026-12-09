@@ -76,6 +76,7 @@ func collectModelViewerTextureBindings(
 	wwmiSlots func() bool,
 ) []modelViewerTextureBinding {
 	lookup := modelViewerAssignmentSectionLookup(sections)
+	zzmi := detectModelViewerMaterialProfile(sections) == modelViewerZZMIProfile
 	var bindings []modelViewerTextureBinding
 	for _, section := range sections {
 		if !strings.EqualFold(section.Header, "TextureOverride") {
@@ -107,7 +108,7 @@ func collectModelViewerTextureBindings(
 		var slotTextures []modelViewerTextureSlotCandidate
 		for key, value := range assignments {
 			lowerValue := strings.ToLower(value)
-			_, semantic := modelViewerSemanticTextureRole(key)
+			role, semantic := modelViewerSemanticTextureRole(key)
 			if (strings.HasPrefix(key, "pst") || semantic) &&
 				(strings.HasPrefix(lowerValue, "resource") || strings.HasPrefix(lowerValue, "ref resource")) {
 				name := modelViewerTrimResourcePrefix(strings.TrimPrefix(value, "ref "))
@@ -118,8 +119,14 @@ func collectModelViewerTextureBindings(
 					variables,
 					make(map[string]bool),
 				); resolved != "" {
+					if zzmi && !semantic {
+						resource := lookup[modelViewerNormalizeKey("Resource"+resolved)]
+						if isZZMIAuxiliaryTexture(resolved, modelViewerSectionValue(resource, "filename")) {
+							continue
+						}
+					}
 					textureNames = appendUniqueModelViewer(textureNames, resolved)
-					if role, ok := modelViewerSemanticTextureRole(key); ok {
+					if semantic {
 						textureRoles[modelViewerNormalizeKey(resolved)] = role
 						if role == "diffuse" {
 							semanticDiffuse = resolved
@@ -142,8 +149,7 @@ func collectModelViewerTextureBindings(
 				continue
 			}
 			role := classifyModelViewerTextureRole(candidate.resource)
-			if role != "diffuse" || strings.Contains(key, "diffuse") ||
-				strings.Contains(key, "basecolor") || strings.Contains(key, "albedo") {
+			if role != "diffuse" || isModelViewerNamedDiffuse(key) {
 				textureRoles[key] = role
 			}
 		}
@@ -201,9 +207,7 @@ func collectModelViewerTextureBindings(
 		for _, ibName := range ibNames {
 			diffuse := semanticDiffuse
 			for _, name := range textureNames {
-				if strings.Contains(strings.ToLower(name), "diffuse") ||
-					strings.Contains(strings.ToLower(name), "basecolor") ||
-					strings.Contains(strings.ToLower(name), "albedo") {
+				if isModelViewerNamedDiffuse(name) {
 					diffuse = name
 					break
 				}
@@ -234,6 +238,11 @@ func collectModelViewerTextureBindings(
 		}
 	}
 	return bindings
+}
+
+func isModelViewerNamedDiffuse(name string) bool {
+	key := modelViewerNormalizeKey(name)
+	return strings.Contains(key, "diffuse") || strings.Contains(key, "basecolor") || strings.Contains(key, "albedo")
 }
 
 func modelViewerBindsWwmiSlotMaps(slotTextures []modelViewerTextureSlotCandidate) bool {

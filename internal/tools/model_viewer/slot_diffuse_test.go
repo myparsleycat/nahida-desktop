@@ -114,6 +114,122 @@ filename = Decoy.png
 	}
 }
 
+func TestLoadModViewerResolvesZZMISlotDiffuse(t *testing.T) {
+	for _, test := range []struct {
+		name      string
+		bindings  string
+		colorFile string
+		auxiliary string
+		missing   bool
+	}{
+		{"missing glow with duplicate color slot",
+			"if $color == 0\nps-t9 = ResourceBlue\nelif $color == 1\nps-t9 = ResourceRed\nendif\nps-t8 = ResourceAGlowMap",
+			"Blue.png", "Missing.png", false},
+		{"emission with character maps",
+			"ps-t4 = ResourceNormalMap\nps-t5 = ResourceLightMap\nps-t11 = ResourceA",
+			"Blue.png", "Emission.png", false},
+		{"color filename without companion maps",
+			"ps-t11 = ResourceA", "BlueDiffuse.png", "Emission.png", true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			dir := t.TempDir()
+			for index, file := range []string{test.colorFile, "RedDiffuse.png", "Normal.png", "Light.png"} {
+				if file == test.colorFile && test.missing {
+					continue
+				}
+				writeTextureFile(t, dir, file, encodeColorPNG(2+index, 2))
+			}
+			if test.auxiliary != "Missing.png" {
+				writeTextureFile(t, dir, test.auxiliary, encodeColorPNG(6, 2))
+			}
+			result := loadViewerMod(t, dir, `[Constants]
+global persist $color = 0
+[KeyColor]
+key = k
+type = cycle
+$color = 0,1,2
+[TextureOverrideBody]
+run = CommandListSkinTexture
+ib = ResourceBodyIB
+vb0 = ResourcePos
+vb1 = ResourceTc
+run = CommandListSlots
+drawindexed = 3, 0, 0
+[CommandListSlots]
+if $color == 0
+ps-t3 = ResourceBlue
+elif $color == 1
+ps-t3 = ResourceRed
+endif
+`+test.bindings+`
+[ResourceBlue]
+filename = `+test.colorFile+`
+[ResourceRed]
+filename = RedDiffuse.png
+[ResourceNormalMap]
+filename = Normal.png
+[ResourceLightMap]
+filename = Light.png
+[ResourceAGlowMap]
+filename = `+test.auxiliary+`
+[ResourceA]
+filename = `+test.auxiliary+"\n"+viewerBodyResources)
+
+			for value, file := range []string{test.colorFile, "RedDiffuse.png", ""} {
+				_, meshes := EvaluateViewerState(result, map[string]any{"color": value}, "")
+				if len(meshes) != 1 || !meshes[0].Visible {
+					t.Fatalf("color %d meshes = %+v", value, meshes)
+				}
+				want := "diffuse::" + file
+				if file == "" || value == 0 && test.missing {
+					want = ""
+				}
+				if got := meshes[0].TexKey; got != want {
+					t.Errorf("color %d diffuse = %q, want %q", value, got, want)
+				}
+			}
+			for key, texture := range result.Textures {
+				if texture.Role == "diffuse" && strings.HasSuffix(key, test.auxiliary) {
+					t.Errorf("loaded auxiliary image %q as diffuse", key)
+				}
+			}
+		})
+	}
+}
+
+func TestLoadModViewerKeepsZZMIOutlineDiffuse(t *testing.T) {
+	dir := t.TempDir()
+	for index, file := range []string{"Outline.png", "NormalMap.png", "Emission.png", "Light.png"} {
+		writeTextureFile(t, dir, file, encodeColorPNG(2+index, 2))
+	}
+	result := loadViewerMod(t, dir, `[TextureOverrideBody]
+run = CommandListSkinTexture
+ib = ResourceBodyIB
+vb0 = ResourcePos
+vb1 = ResourceTc
+ps-t2 = ResourceOutlineDiffuse
+ps-t3 = ResourcePacked
+ps-t4 = ResourceLightMap
+ps-t11 = ResourceDetailDiffuse
+drawindexed = 3, 0, 0
+[ResourceOutlineDiffuse]
+filename = Outline.png
+[ResourcePacked]
+filename = NormalMap.png
+[ResourceLightMap]
+filename = Light.png
+[ResourceDetailDiffuse]
+filename = Emission.png
+`+viewerBodyResources)
+	_, meshes := EvaluateViewerState(result, nil, "")
+	if len(meshes) != 1 || meshes[0].TexKey != "diffuse::Outline.png" {
+		t.Fatalf("meshes = %+v, want outline diffuse", meshes)
+	}
+	if _, loaded := result.Textures["diffuse::Emission.png"]; loaded {
+		t.Error("loaded emission as diffuse")
+	}
+}
+
 func TestLoadModViewerGIMINormalFirstLightMaps(t *testing.T) {
 	for _, withLightMap := range []bool{true, false} {
 		t.Run(fmt.Sprintf("light map=%t", withLightMap), func(t *testing.T) {

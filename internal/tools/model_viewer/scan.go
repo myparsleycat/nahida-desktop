@@ -40,7 +40,6 @@ type modelViewerDirectDrawRecord struct {
 	blendBuffers    []string
 	textureHistory  []modelViewerDirectTextureAssignment
 	slotTextures    []modelViewerDirectTextureAssignment
-	authoredDiffuse bool
 	nonDiffuse      []string
 	otherState      []string
 	thisFiles       []string
@@ -633,6 +632,7 @@ func buildModelViewerDirectScannedMeshesPrepared(
 	ahaSections := ahaHeadSections(sections)
 	efmi := isModelViewerEFMI(sections)
 	profile := detectModelViewerMaterialProfile(sections)
+	zzmi := profile == modelViewerZZMIProfile
 	colors := profile.traits().vertexColors
 	layoutName := detectModelViewerLayout(sections, resources)
 	resourceMap := make(map[string]modelViewerResource)
@@ -802,14 +802,13 @@ func buildModelViewerDirectScannedMeshesPrepared(
 		if existingIndex, exists := geometryIndexes[geometryKey]; exists {
 			mesh := &output[existingIndex]
 			mesh.conditions = modelViewerDNFOr(mesh.conditions, draw.conditions)
-			mesh.textureAuthored = mesh.textureAuthored || record.authoredDiffuse
 			mesh.zzmiSkinTexture = mesh.zzmiSkinTexture && record.zzmiSkinTexture
 			mesh.nonDiffuseTextureFiles = unionSlashPaths(
 				mesh.nonDiffuseTextureFiles,
 				resourceFilenames(resourceMap, record.nonDiffuse),
 			)
 			mesh.otherStateTextures = lo.Union(mesh.otherStateTextures, record.otherState)
-			appendModelViewerDirectTextureHistory(mesh, record.textureHistory, resourceMap)
+			appendModelViewerDirectTextureHistory(mesh, record.textureHistory, resourceMap, zzmi)
 			appendModelViewerSlotTextureCandidates(mesh, record.slotTextures, resourceMap)
 			continue
 		}
@@ -957,7 +956,6 @@ func buildModelViewerDirectScannedMeshesPrepared(
 			positionResource:       modelViewerNormalizeKey(position.Name),
 			geometry:               geometry,
 			conditions:             draw.conditions,
-			textureAuthored:        record.authoredDiffuse,
 			zzmiSkinTexture:        record.zzmiSkinTexture,
 			nonDiffuseTextureFiles: resourceFilenames(resourceMap, record.nonDiffuse),
 			otherStateTextures:     record.otherState,
@@ -994,7 +992,7 @@ func buildModelViewerDirectScannedMeshesPrepared(
 				mesh.blend.palette = wwmiComponentPalette(mesh.blend.palette, component)
 			}
 		}
-		appendModelViewerDirectTextureHistory(&mesh, record.textureHistory, resourceMap)
+		appendModelViewerDirectTextureHistory(&mesh, record.textureHistory, resourceMap, zzmi)
 		appendModelViewerSlotTextureCandidates(&mesh, record.slotTextures, resourceMap)
 		geometryIndexes[geometryKey] = len(output)
 		output = append(output, mesh)
@@ -1015,6 +1013,9 @@ func buildModelViewerDirectScannedMeshesPrepared(
 	}
 	stageStartedAt = time.Now()
 	recordModelViewerDrawTextureResources(output)
+	if zzmi {
+		attachZZMISlotDiffuse(output, &bufferConditions, conditionVariables.domains)
+	}
 	attachFamilyAndStemTextures(output, sections, resources, conditionVariables)
 	attachIbComponentDumpTextures(output, sections, slices.Concat(resources, siblingTextures))
 	bindHashImageTextures(cache.source, output, sections, resources, modDir, conditionVariables)
@@ -1347,6 +1348,7 @@ func appendModelViewerDirectTextureHistory(
 	mesh *modelViewerDirectMesh,
 	assignments []modelViewerDirectTextureAssignment,
 	resourceMap map[string]modelViewerResource,
+	zzmi bool,
 ) {
 	if mesh == nil {
 		return
@@ -1354,6 +1356,9 @@ func appendModelViewerDirectTextureHistory(
 	for _, assignment := range assignments {
 		if resource, ok := resourceMap[modelViewerNormalizeKey(assignment.resource)]; ok {
 			assignment.file = resource.Filename
+		}
+		if zzmi && assignment.textureSlot >= 0 && isZZMIAuxiliaryTexture(assignment.resource, assignment.file) {
+			continue
 		}
 		if assignment.role == "diffuse" {
 			mesh.textureAuthored = mesh.textureAuthored || assignment.authored
