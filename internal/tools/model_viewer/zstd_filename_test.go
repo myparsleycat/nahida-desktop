@@ -70,4 +70,3 @@ func TestPeekImageAreaReadsCompressedDDSResource(t *testing.T) {
 		t.Fatalf("compressed DDS area = %d, want %d", got, 32*16)
 	}
 }
-
