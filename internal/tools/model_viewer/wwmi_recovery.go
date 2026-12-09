@@ -22,31 +22,7 @@ const (
 	maxWwmiRecoveryBytes       = 64 * 1024 * 1024
 )
 
-var wwmiRecoveryFileRE = regexp.MustCompile(`(?i)^Components-(\d+(?:-\d+)*)\s+t=[0-9a-f]{8}\.dds(?:\.zst)?package modelviewer
-
-import (
-	"context"
-	"errors"
-	"io"
-	"os"
-	"path/filepath"
-	"regexp"
-	"slices"
-	"sort"
-	"strings"
-
-	"nahida.live/desktop/internal/diskio"
-	"nahida.live/desktop/internal/platform"
-)
-
-const (
-	maxWwmiRecoveryEntries     = 4096
-	maxWwmiRecoveryDirectories = 16
-	maxWwmiRecoveryFiles       = 64
-	maxWwmiRecoveryBytes       = 64 * 1024 * 1024
-)
-
-)
+var wwmiRecoveryFileRE = regexp.MustCompile(`(?i)^Components-(\d+(?:-\d+)*)\s+t=[0-9a-f]{8}\.dds(?:\.zst)?$`)
 
 func recoverWwmiDumpTextures(inputFiles *modFiles,
 	ctx context.Context,
