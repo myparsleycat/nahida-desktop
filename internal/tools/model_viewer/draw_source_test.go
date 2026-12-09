@@ -1,6 +1,8 @@
 package modelviewer
 
 import (
+	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -104,6 +106,38 @@ func TestDrawSourceReadsZstandardIndexBuffer(t *testing.T) {
 	}
 	if vertices, err := source.TriangleVertices(0); err != nil || vertices != [3]uint32{3, 4, 5} {
 		t.Fatalf("compressed source vertices=%v err=%v", vertices, err)
+	}
+}
+
+func TestDrawSourceUsesRequestContextAfterLoadContextIsCanceled(t *testing.T) {
+	root := t.TempDir()
+	store, err := appdata.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	loadCtx, cancelLoad := context.WithCancel(t.Context())
+	files := &modFiles{ctx: loadCtx, root: root, requested: root, store: store}
+	t.Cleanup(func() { _ = files.close() })
+
+	encoder, err := zstd.NewWriter(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = encoder.Close() }()
+	path := filepath.Join(root, "Body.ib.zst")
+	if err := os.WriteFile(path, encoder.EncodeAll(modelViewerUint32Bytes([]uint32{3, 4, 5}), nil), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	cancelLoad()
+	source := DrawSource{
+		IBPath: path, IBFormat: "DXGI_FORMAT_R32_UINT", IndexCount: 3, files: files,
+	}
+	if _, err := source.TriangleVerticesContext(loadCtx, 0); !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled request error = %v, want context.Canceled", err)
+	}
+	if vertices, err := source.TriangleVerticesContext(t.Context(), 0); err != nil || vertices != [3]uint32{3, 4, 5} {
+		t.Fatalf("request after load cancellation returned vertices=%v err=%v", vertices, err)
 	}
 }
 
