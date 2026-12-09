@@ -485,16 +485,16 @@ type CharacterMotionMorph struct {
 	Targets []string
 }
 
-// motionMorphChannel holds the weights of every key of Morphs[morph] per frame, or for a single frame, the lowest
-// weight of each key and how far it moves over the frames, and the largest step between two frames that a seam
-// carries on past it (see motionCarryStep).
+// motionMorphChannel holds the weights of every key of Morphs[morph] for each frame, or for a single held frame.
+// It also caches each key's bounds and the largest step that a seam carries (see motionCarryStep).
 type motionMorphChannel struct {
 	morph            int
 	values           []float32
 	low              []float32
-	ranges           []float32
+	high             []float32
 	limit            float32
 	directionalPairs []motionMorphPair
+	blink            *motionLoopBlink
 }
 
 type motionMorphPair struct {
@@ -508,10 +508,7 @@ func newMotionMorphChannel(morph, count int, values []float32) motionMorphChanne
 			low[k], high[k] = min(low[k], w), max(high[k], w)
 		}
 	}
-	for k := range high {
-		high[k] -= low[k]
-	}
-	c := motionMorphChannel{morph: morph, values: values, low: low, ranges: high}
+	c := motionMorphChannel{morph: morph, values: values, low: low, high: high}
 	if frames := len(values) / count; frames > 1 {
 		steps := make([]float32, frames-1)
 		for f := range steps {
@@ -807,6 +804,7 @@ func parseCharacterMotion(compressed []byte, game string) (*CharacterMotion, err
 	if err := motion.fitLoops(); err != nil {
 		return nil, err
 	}
+	motion.restoreLoopBlinks()
 	if err := motion.markPartStowed(); err != nil {
 		return nil, err
 	}
@@ -1228,35 +1226,44 @@ pairNames:
 	return pairs
 }
 
-// MorphRange is how far the source weight of a key moves over the half-open frame range.
-func (m *CharacterMotion) MorphRange(clip, morph, key int, frames [2]int) float32 {
+// MorphBounds returns the lowest and highest source weights of a key over the half-open frame range.
+func (m *CharacterMotion) MorphBounds(clip, morph, key int, frames [2]int) (low, high float32) {
 	channel := m.morphChannel(clip, morph, key)
 	if channel == nil || frames[0] >= frames[1] {
-		return 0
+		return 0, 0
 	}
-	count := len(channel.ranges)
+	count := len(channel.low)
 	last := len(channel.values)/count - 1
 	first := min(max(frames[0], 0), last)
 	end := min(max(frames[1]-1, 0), last)
 	if first == 0 && end == last {
-		return channel.ranges[key]
+		return channel.low[key], channel.high[key]
 	}
-	low, high := channel.values[first*count+key], channel.values[first*count+key]
+	low, high = channel.values[first*count+key], channel.values[first*count+key]
 	for frame := first + 1; frame <= end; frame++ {
 		weight := channel.values[frame*count+key]
 		low, high = min(low, weight), max(high, weight)
 	}
-	return high - low
+	return low, high
 }
 
-// MorphStep is the absolute difference between a key's source weights at two frames.
-func (m *CharacterMotion) MorphStep(clip, morph, key int, frames [2]int) float32 {
+// MorphWeight returns the source weight of a key at a frame, clamped to the channel's frames.
+func (m *CharacterMotion) MorphWeight(clip, morph, key, frame int) float32 {
 	channel := m.morphChannel(clip, morph, key)
 	if channel == nil {
 		return 0
 	}
-	count := len(channel.ranges)
-	return abs32(channel.weights(frames[1], count)[key] - channel.weights(frames[0], count)[key])
+	return channel.weights(frame, len(channel.low))[key]
+}
+
+// HasRestoredBlink reports whether the key has a reconstructed blink in the given loop section.
+func (m *CharacterMotion) HasRestoredBlink(clip, morph, key int, section [2]int) bool {
+	channel := m.morphChannel(clip, morph, key)
+	if channel == nil || channel.blink == nil {
+		return false
+	}
+	blink := channel.blink
+	return key == blink.keys.close && section == [2]int{blink.start, blink.start + len(blink.samples)}
 }
 
 func (m *CharacterMotion) morphChannel(clip, morph, key int) *motionMorphChannel {
@@ -1266,7 +1273,7 @@ func (m *CharacterMotion) morphChannel(clip, morph, key int) *motionMorphChannel
 	channels := m.Clips[clip].morphs
 	for i := range channels {
 		channel := &channels[i]
-		if channel.morph == morph && key < len(channel.ranges) {
+		if channel.morph == morph && key < len(channel.low) {
 			return channel
 		}
 	}
@@ -1295,7 +1302,10 @@ func (m *CharacterMotion) MorphWeights(
 	if math.IsNaN(t) {
 		t = 0
 	}
-	for _, channel := range m.Clips[clip].morphs {
+	current := &m.Clips[clip]
+	var restored *motionMorphChannel
+	for i := range current.morphs {
+		channel := &current.morphs[i]
 		count := len(m.Morphs[channel.morph].Targets)
 		out := weights[channel.morph]
 		if len(out) != count {
@@ -1324,7 +1334,7 @@ func (m *CharacterMotion) MorphWeights(
 		}
 		if carried {
 			for k := range out {
-				out[k] = min(max(out[k], channel.low[k]), channel.low[k]+channel.ranges[k])
+				out[k] = min(max(out[k], channel.low[k]), channel.high[k])
 			}
 		}
 		// These pairs encode one signed axis. Splitting it earlier would blend two directions through zero.
@@ -1332,7 +1342,13 @@ func (m *CharacterMotion) MorphWeights(
 			direction := out[pair.positive]*0.5 - out[pair.negative]*0.5
 			out[pair.positive], out[pair.negative] = max(direction, 0), max(-direction, 0)
 		}
+		if channel.blink != nil {
+			restored = channel
+		}
 		driven[channel.morph] = true
+	}
+	if restored != nil {
+		m.applyLoopBlink(current, restored, frame, next, t, seams, weights)
 	}
 	return nil
 }

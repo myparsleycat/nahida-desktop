@@ -5,6 +5,7 @@ import (
 	"compress/gzip"
 	"crypto/sha256"
 	"encoding/binary"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -147,7 +148,7 @@ func TestMotionEyeClosureSuppressesAutoBlink(t *testing.T) {
 	} {
 		t.Run(ending.name, func(t *testing.T) {
 			v.charMotion = &viewerMotion{
-				scene: scene, motion: loadBlinkAtPartBoundary(t, ending.weights),
+				scene: scene, motion: loadEyelidAtPartBoundary(t, "Fac_Eye_Close", ending.weights),
 				clips: []modelviewer.ModelViewerAnimationClip{{ID: "fixture"}},
 			}
 			for _, test := range []struct {
@@ -172,32 +173,164 @@ func TestMotionEyeClosureSuppressesAutoBlink(t *testing.T) {
 			}
 		})
 	}
+
+	for _, test := range []struct {
+		name   string
+		target string
+		ending [3]float32
+		at     viewerMotionPoseAt
+		want   [2]float32
+	}{
+		{
+			name: "positive Wink closes the eye", target: "Fac_Eye_L_Wink", ending: [3]float32{0.08, 0.7, 0.08},
+			at: viewerMotionPoseAt{frame: 4, next: 4}, want: [2]float32{0, 0.08},
+		},
+		{
+			name: "negative Wink opens the eye", target: "Fac_Eye_L_Wink", ending: [3]float32{0, -0.7, 0},
+			at: viewerMotionPoseAt{frame: 4, next: 4}, want: [2]float32{1, 0},
+		},
+		{
+			name: "negative Open closes the eye", target: "Fac_Eye_L_Open", ending: [3]float32{-0.08, -0.7, -0.08},
+			at: viewerMotionPoseAt{frame: 4, next: 4}, want: [2]float32{0, 0.08},
+		},
+		{
+			name: "negative Open closes the eye across parts", target: "Fac_Eye_L_Open",
+			ending: [3]float32{-0.5, -0.5, -0.5},
+			at:     viewerMotionPoseAt{frame: 3, next: 4, t: 0.25}, want: [2]float32{0, 0.125},
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			v.charMotion = &viewerMotion{
+				scene: scene, motion: loadEyelidAtPartBoundary(t, test.target, test.ending),
+				clips: []modelviewer.ModelViewerAnimationClip{{ID: "fixture"}},
+			}
+			v.charMotion.posedAt = test.at
+			v.expression.blink = viewerBlink{start: now.Add(-blinkClose), armed: true}
+			v.expressOriginal(now)
+			if got := [2]float32(part.mesh.current[:2]); got != test.want {
+				t.Errorf("bilateral blink and left eyelid contributions = %v, want %v", got, test.want)
+			}
+		})
+	}
+
+	for _, test := range []struct {
+		name string
+		wink [3]float32
+		open [3]float32
+		at   viewerMotionPoseAt
+		want [2]float32
+	}{
+		{
+			name: "paired keys close the same eye", wink: [3]float32{0.04, 0.2, 0.04}, open: [3]float32{-0.04, -0.2, -0.04},
+			at: viewerMotionPoseAt{frame: 4, next: 4}, want: [2]float32{0, 0.08},
+		},
+		{
+			name: "paired keys close the same eye across parts",
+			wink: [3]float32{0.2, 0.2, 0.2}, open: [3]float32{-0.2, -0.2, -0.2},
+			at: viewerMotionPoseAt{frame: 3, next: 4, t: 0.25}, want: [2]float32{0, 0.1},
+		},
+		{
+			name: "one key offsets the other", wink: [3]float32{0.04, 0.2, 0.04}, open: [3]float32{0.04, 0.2, 0.04},
+			at: viewerMotionPoseAt{frame: 4, next: 4}, want: [2]float32{1, 0},
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			v.charMotion = &viewerMotion{
+				scene: scene,
+				motion: loadEyelidsAtPartBoundary(t, []string{"Fac_Eye_L_Wink", "Fac_Eye_L_Open"}, [][3]float32{
+					test.wink, test.open,
+				}),
+				clips: []modelviewer.ModelViewerAnimationClip{{ID: "fixture"}},
+			}
+			v.charMotion.posedAt = test.at
+			v.expression.blink = viewerBlink{start: now.Add(-blinkClose), armed: true}
+			v.expressOriginal(now)
+			if got := [2]float32(part.mesh.current[:2]); got != test.want {
+				t.Errorf("bilateral blink and left eyelid contributions = %v, want %v", got, test.want)
+			}
+		})
+	}
 }
 
-func loadBlinkAtPartBoundary(t *testing.T, ending [3]float32) *modelviewer.CharacterMotion {
+func TestWinkOnSeparateMeshSuppressesAutoBlink(t *testing.T) {
+	const open = "Fac_Eye_Open_L"
+	motion := loadEyelidAtPartBoundary(t, open, [3]float32{-0.08, -0.7, -0.08})
+	motion.Morphs[0].Mesh = "eyelashes"
+	parts := []*viewerOriginalPart{
+		{index: 0, shown: true, mesh: &viewerMesh{positions: make([]float32, 3), current: make([]float32, 6)}},
+		{index: 1, shown: true, mesh: &viewerMesh{positions: make([]float32, 3), current: make([]float32, 6)}},
+	}
+	original := &viewerOriginal{
+		parts: parts,
+		data: &modelviewer.CharacterOriginal{Parts: []modelviewer.CharacterOriginalPart{
+			{
+				Mesh: "face", Positions: parts[0].mesh.positions, Blink: []string{"Fac_Eye_Close"},
+				Targets: []modelviewer.CharacterOriginalTarget{{Name: "Fac_Eye_Close", Positions: []float32{1, 0, 0}}},
+			},
+			{
+				Mesh: "eyelashes", Positions: parts[1].mesh.positions,
+				Targets: []modelviewer.CharacterOriginalTarget{{Name: open, Positions: []float32{-1, 0, 0}}},
+			},
+		}},
+	}
+	original.prepareMorphs()
+	scene := &viewerScene{original: original}
+	now := time.Unix(100, 0)
+	viewer := &ModelViewer{
+		scene: scene,
+		charMotion: &viewerMotion{
+			scene: scene, motion: motion, posedAt: viewerMotionPoseAt{frame: 4, next: 4},
+			clips: []modelviewer.ModelViewerAnimationClip{{ID: "fixture"}},
+		},
+		expression: viewerExpression{blink: viewerBlink{start: now.Add(-blinkClose), armed: true}},
+	}
+	viewer.expressOriginal(now)
+	if got := parts[0].weights[0]; got != 0 {
+		t.Errorf("bilateral auto blink over the separate wink = %g, want 0", got)
+	}
+	if got := parts[1].weights[0]; got != -0.08 {
+		t.Errorf("authored wink = %g, want -0.08", got)
+	}
+}
+
+func loadEyelidAtPartBoundary(t *testing.T, target string, ending [3]float32) *modelviewer.CharacterMotion {
 	t.Helper()
-	document := []byte(`{
+	return loadEyelidsAtPartBoundary(t, []string{target}, [][3]float32{ending})
+}
+
+func loadEyelidsAtPartBoundary(t *testing.T, names []string, ending [][3]float32) *modelviewer.CharacterMotion {
+	t.Helper()
+	targets, err := json.Marshal(names)
+	if err != nil {
+		t.Fatal(err)
+	}
+	document := fmt.Appendf(nil, `{
 		"extras":{"format":2,"character":"fixture","fps":10,"clips":[{
 			"name":"Fixture","mode":"loop","segments":[
 				{"part":"start","from":0,"to":0.2},{"part":"loop","from":0.2,"to":0.4},
 				{"part":"end","from":0.4,"to":0.7}
 			]
 		}]},
-		"nodes":[{"extras":{"morph":{"mesh":"face","targets":["Fac_Eye_Close"]}}}],
+		"nodes":[{"extras":{"morph":{"mesh":"face","targets":%s}}}],
 		"skins":[{"joints":[0],"inverseBindMatrices":0}],
 		"animations":[{"name":"Fixture","channels":[{"sampler":0,"target":{"node":0,"path":"weights"}}],
 			"samplers":[{"output":1}]}],
 		"accessors":[{"bufferView":0,"componentType":5126,"count":1,"type":"MAT4"},
-			{"bufferView":1,"componentType":5126,"count":7,"type":"SCALAR"}],
-		"bufferViews":[{"byteLength":64},{"byteOffset":64,"byteLength":28}]
-	}`)
+			{"bufferView":1,"componentType":5126,"count":%d,"type":"SCALAR"}],
+		"bufferViews":[{"byteLength":64},{"byteOffset":64,"byteLength":%d}]
+	}`, targets, 7*len(names), 28*len(names))
 	for len(document)%4 != 0 {
 		document = append(document, ' ')
 	}
 	var compressed bytes.Buffer
 	writer := gzip.NewWriter(&compressed)
 	bind := [16]float32{0: 1, 5: 1, 10: 1, 15: 1}
-	weights := [7]float32{4: ending[0], 5: ending[1], 6: ending[2]}
+	weights := make([]float32, 7*len(names))
+	for key, samples := range ending {
+		for offset, weight := range samples {
+			weights[(4+offset)*len(names)+key] = weight
+		}
+	}
 	binarySize := uint32(binary.Size(bind) + binary.Size(weights))
 	header := [5]uint32{0x46546c67, 2, 28 + uint32(len(document)) + binarySize, uint32(len(document)), 0x4e4f534a}
 	if err := binary.Write(writer, binary.LittleEndian, header); err != nil {

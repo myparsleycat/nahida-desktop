@@ -377,7 +377,7 @@ func TestCharacterMotion_MorphWeightsSeam(t *testing.T) {
 	}
 }
 
-func TestCharacterMotion_MorphRangeByPart(t *testing.T) {
+func TestCharacterMotion_MorphBoundsByPart(t *testing.T) {
 	clip := CharacterMotionClip{
 		Frames: 7, Loop: true, LoopStart: 2, LoopEnd: 5,
 		morphs: []motionMorphChannel{newMotionMorphChannel(0, 1, []float32{0, 0.8, 0.1, 0.1, 0.1, 0.6, 0})},
@@ -386,16 +386,461 @@ func TestCharacterMotion_MorphRangeByPart(t *testing.T) {
 	for _, test := range []struct {
 		name  string
 		frame int
-		want  float32
+		want  [2]float32
 	}{
-		{name: "start ends with a blink", frame: 1, want: 0.8},
-		{name: "loop starts with open eyes", frame: 2, want: 0},
-		{name: "loop ends with open eyes", frame: 4, want: 0},
-		{name: "end starts with a blink", frame: 5, want: 0.6},
+		{name: "start ends with a blink", frame: 1, want: [2]float32{0, 0.8}},
+		{name: "loop starts with open eyes", frame: 2, want: [2]float32{0.1, 0.1}},
+		{name: "loop ends with open eyes", frame: 4, want: [2]float32{0.1, 0.1}},
+		{name: "end starts with a blink", frame: 5, want: [2]float32{0, 0.6}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			if got := motion.MorphRange(0, 0, 0, clip.PartFrames(test.frame)); got != test.want {
-				t.Errorf("eye closure range at frame %d = %v, want %v", test.frame, got, test.want)
+			low, high := motion.MorphBounds(0, 0, 0, clip.PartFrames(test.frame))
+			if got := [2]float32{low, high}; got != test.want {
+				t.Errorf("eye closure bounds at frame %d = %v, want %v", test.frame, got, test.want)
+			}
+		})
+	}
+}
+
+func TestCharacterMotionRestoresLoopBlinks(t *testing.T) {
+	const loopStart, loopEnd, peak, frames = 5, 36, 20, 40
+	const loopFrames = loopEnd - loopStart
+	targets := []string{
+		"Fac_Eye_Close", "Fac_Eye_L_Wink", "Fac_Eye_R_Wink", "Fac_Eye_L_Open", "Fac_Eye_R_Open", "Fac_Mth_Uu",
+	}
+	for _, tt := range []struct {
+		name        string
+		rotation    [2][3]float64
+		peaks       []int
+		baseline    []float32
+		nativeBlink float32
+		nativeWink  float32
+		endsDown    bool
+		heldGlance  bool
+		implicitEnd bool
+		noSections  bool
+		restored    bool
+		openTarget  string
+		otherWink   string
+		mouthAtWrap bool
+	}{
+		{
+			name: "bilateral dip over a held squint", rotation: [2][3]float64{{0, 0, -8}, {0, 0, -8}},
+			baseline: []float32{0.05, 0.125, 0.125, -0.125, -0.125, 0.4}, restored: true,
+		},
+		{
+			name: "bilateral dip over a held squint with alternate Open key", rotation: [2][3]float64{{0, 0, -8}, {0, 0, -8}},
+			openTarget: "Fac_Eye_Open_L", baseline: []float32{0.05, 0.125, 0.125, -0.125, -0.125, 0.4},
+			restored: true,
+		},
+		{
+			name: "loop continues to end of clip", rotation: [2][3]float64{{0, 0, -8}, {0, 0, -8}},
+			implicitEnd: true, restored: true,
+		},
+		{
+			name: "dip just after loop start", rotation: [2][3]float64{{0, 0, -8}, {0, 0, -8}},
+			peaks: []int{loopStart + 5}, restored: true,
+		},
+		{
+			name: "dip across loop wrap", rotation: [2][3]float64{{0, 0, -8}, {0, 0, -8}},
+			peaks: []int{loopStart}, restored: true,
+		},
+		{
+			name: "dip across loop wrap with authored mouth movement", rotation: [2][3]float64{{0, 0, -8}, {0, 0, -8}},
+			peaks: []int{loopStart}, restored: true, mouthAtWrap: true,
+		},
+		{
+			name: "two dips with an open frame between them", rotation: [2][3]float64{{0, 0, -8}, {0, 0, -8}},
+			peaks: []int{peak - 6, peak + 6}, restored: true,
+		},
+		{
+			name: "two dips separated by the loop wrap", rotation: [2][3]float64{{0, 0, -8}, {0, 0, -8}},
+			peaks: []int{loopStart + 4, loopEnd - 8}, restored: true,
+		},
+		{
+			name: "native Idle blink", rotation: [2][3]float64{{0, 0, -8}, {0, 0, -8}},
+			nativeBlink: 0.8, noSections: true,
+		},
+		{
+			name: "authored blink on a segmented loop", rotation: [2][3]float64{{0, 0, -8}, {0, 0, -8}},
+			nativeBlink: 0.8,
+		},
+		{
+			name: "authored wink elsewhere in the loop", rotation: [2][3]float64{{0, 0, -8}, {0, 0, -8}},
+			nativeWink: 0.7,
+		},
+		{
+			name: "held wink", rotation: [2][3]float64{{0, 0, -8}, {0, 0, -8}},
+			baseline: []float32{0, 0.7, 0, -0.7, 0, 0.4},
+		},
+		{
+			name: "held wink on alternate Open key", rotation: [2][3]float64{{0, 0, -8}, {0, 0, -8}},
+			openTarget: "Fac_Eye_Open_L", baseline: []float32{0, 0, 0, -0.7, 0, 0.4},
+		},
+		{
+			name: "authored wink on another mesh", rotation: [2][3]float64{{0, 0, -8}, {0, 0, -8}},
+			otherWink: "Eye_WinkA_L",
+		},
+		{
+			name: "held closed eyes", rotation: [2][3]float64{{0, 0, -8}, {0, 0, -8}},
+			baseline: []float32{0, 1, 1, -1, -1, 0.4},
+		},
+		{name: "sideways glance", rotation: [2][3]float64{{0, 8, 0}, {0, 8, 0}}},
+		{name: "asymmetric eye motion", rotation: [2][3]float64{{0, 0, -8}, {0, 0, -4}}},
+		{name: "brief held downward glance", rotation: [2][3]float64{{0, 0, -8}, {0, 0, -8}}, heldGlance: true},
+		{name: "eyes stay looking down", rotation: [2][3]float64{{0, 0, -8}, {0, 0, -8}}, endsDown: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			targets := slices.Clone(targets)
+			if tt.openTarget != "" {
+				targets[3] = tt.openTarget
+			}
+			peaks := tt.peaks
+			if len(peaks) == 0 {
+				peaks = []int{peak}
+			}
+			base := tt.baseline
+			if base == nil {
+				base = make([]float32, len(targets))
+			}
+			values := slices.Clone(base)
+			if tt.nativeBlink > 0 || tt.nativeWink > 0 {
+				values = slices.Repeat(base, frames)
+				values[peak*len(targets)] = tt.nativeBlink
+				values[(peak+10)*len(targets)+1] = tt.nativeWink
+			}
+			if tt.mouthAtWrap {
+				values = slices.Repeat(base, frames)
+				for frame := loopStart + 1; frame < loopEnd-4; frame++ {
+					values[frame*len(targets)+5] = float32(frame-loopStart) * 0.01
+				}
+				values[(loopEnd-1)*len(targets)+5] = 0.5
+				values[(loopStart+12)*len(targets)+5] = 1
+			}
+			channels := make([]motionChannel, len(tt.rotation))
+			for side, rotation := range tt.rotation {
+				for frame := range frames {
+					distance := float64(frames)
+					for _, center := range peaks {
+						offset := math.Abs(float64(frame - center))
+						if frame >= loopStart && frame < loopEnd {
+							offset = min(offset, loopFrames-offset)
+						}
+						distance = min(distance, offset)
+					}
+					if len(tt.peaks) > 0 && (frame < loopStart || frame >= loopEnd) {
+						distance = frames
+					}
+					fraction := max(1-distance/5, 0)
+					if len(peaks) > 1 {
+						fraction = max(1-distance/4, 0)
+					}
+					if tt.heldGlance {
+						fraction = min(max((8-distance)/2, 0), 1)
+					}
+					if tt.endsDown && frame >= peak {
+						fraction = 1
+					}
+					q, _ := unitMotionQuaternion([4]float64{
+						rotation[0] * fraction * math.Pi / 360,
+						rotation[1] * fraction * math.Pi / 360,
+						rotation[2] * fraction * math.Pi / 360,
+						1,
+					})
+					channels[side].values = append(
+						channels[side].values,
+						float32(q[0]),
+						float32(q[1]),
+						float32(q[2]),
+						float32(q[3]),
+					)
+				}
+				channels[side].node, channels[side].path = side, motionRotation
+			}
+			clip := CharacterMotionClip{
+				Loop: true, LoopStart: loopStart, LoopEnd: loopEnd, Frames: frames, channels: channels,
+				morphs: []motionMorphChannel{newMotionMorphChannel(0, len(targets), values)},
+			}
+			if tt.noSections {
+				clip.LoopStart, clip.LoopEnd = 0, 0
+			}
+			if tt.implicitEnd {
+				clip.LoopEnd = 0
+			}
+			motion := CharacterMotion{
+				Game: "ZZMI", FPS: 60, names: []string{"Skn_L_Eye", "Skn_R_Eye"},
+				Morphs: []CharacterMotionMorph{{Mesh: "face", Targets: targets}},
+				Clips:  []CharacterMotionClip{clip},
+			}
+			weights := [][]float32{make([]float32, len(targets))}
+			if tt.otherWink != "" {
+				wink := make([]float32, frames)
+				wink[peak] = 0.7
+				motion.Morphs = append(
+					motion.Morphs,
+					CharacterMotionMorph{Mesh: "eyelashes", Targets: []string{tt.otherWink}},
+				)
+				motion.Clips[0].morphs = append(motion.Clips[0].morphs, newMotionMorphChannel(1, 1, wink))
+				weights = append(weights, make([]float32, 1))
+			}
+			driven := make([]bool, len(weights))
+			mouthAtWrap := func(carry float64) float32 {
+				t.Helper()
+				seam := CharacterMotionSeam{Last: loopEnd - 1, Entry: loopStart, Weight: carry}
+				if err := motion.MorphWeights(
+					0,
+					loopStart,
+					loopStart,
+					0,
+					[]CharacterMotionSeam{seam},
+					weights,
+					driven,
+				); err != nil {
+					t.Fatal(err)
+				}
+				return weights[0][5]
+			}
+			carries := [...]float64{0, 0.25, 0.5, 1}
+			var originalMouth [len(carries)]float32
+			if tt.mouthAtWrap {
+				for i, carry := range carries {
+					originalMouth[i] = mouthAtWrap(carry)
+				}
+			}
+			motion.restoreLoopBlinks()
+			if tt.mouthAtWrap {
+				for i, carry := range carries {
+					if got := mouthAtWrap(carry); got != originalMouth[i] {
+						t.Errorf(
+							"mouth weight at loop wrap with carry %g = %g, original %g",
+							carry,
+							got,
+							originalMouth[i],
+						)
+					}
+				}
+			}
+
+			checkFrame := func(frame int) []float32 {
+				t.Helper()
+				if err := motion.MorphWeights(0, frame, frame, 0, nil, weights, driven); err != nil {
+					t.Fatal(err)
+				}
+				return weights[0]
+			}
+			if tt.restored {
+				for _, center := range peaks {
+					for _, offset := range []int{-2, 2} {
+						frame := loopStart + (center-loopStart+offset+loopFrames)%loopFrames
+						if partial := checkFrame(frame)[0]; !(partial > base[0] && partial < 1) {
+							t.Errorf("closure at frame %d = %g, want partial closure", frame, partial)
+						}
+					}
+				}
+			}
+			checked := []int{loopStart - 1, loopEnd, frames - 1}
+			if len(tt.peaks) == 0 {
+				checked = append(checked, peak-6, peak+6, peak+10)
+			}
+			if len(peaks) == 2 {
+				checked = append(checked, (peaks[0]+peaks[1])/2)
+			}
+			for _, frame := range append(checked, peaks...) {
+				want := slices.Clone(base)
+				switch {
+				case tt.restored && slices.Contains(peaks, frame):
+					copy(want, []float32{1, 0, 0, 0, 0})
+				case frame == peak && tt.nativeBlink > 0:
+					want[0] = tt.nativeBlink
+				case frame == peak+10 && tt.nativeWink > 0:
+					want[1] = tt.nativeWink
+				}
+				if got := checkFrame(frame); !slices.Equal(got, want) {
+					t.Errorf("face weights at frame %d = %v, want %v", frame, got, want)
+				}
+			}
+			if tt.otherWink != "" && weights[1][0] != 0.7 {
+				t.Errorf("separate mesh wink weight = %g, want 0.7", weights[1][0])
+			}
+		})
+	}
+}
+
+func TestCharacterMotionRestoredBlinkAtSeam(t *testing.T) {
+	const start, end, frames = 12, 60, 70
+	motionWithPitch := func(pitch func(int) float64) *CharacterMotion {
+		motion := &CharacterMotion{
+			Game: "ZZMI", FPS: 60, names: []string{"Skn_L_Eye", "Skn_R_Eye"},
+			Morphs:  []CharacterMotionMorph{{Mesh: "face", Targets: []string{"Fac_Eye_Close"}}},
+			toMod:   motionIdentity(),
+			restInv: []motionAffine{motionIdentity(), motionIdentity()},
+			Clips: []CharacterMotionClip{{
+				Loop: true, LoopStart: start, LoopEnd: end, LoopEntry: start, Frames: frames,
+				carry:  &motionCarryLimits{},
+				morphs: []motionMorphChannel{newMotionMorphChannel(0, 1, []float32{0})},
+			}},
+		}
+		for side := range 2 {
+			motion.nodes = append(motion.nodes, motionNode{
+				parent: -1,
+				rest:   motionTRS{r: [4]float64{0, 0, 0, 1}, s: [3]float64{1, 1, 1}},
+			})
+			values := make([]float32, 0, 4*frames)
+			for frame := range frames {
+				angle := pitch(frame) * math.Pi / 360
+				values = append(values, 0, 0, float32(math.Sin(angle)), float32(math.Cos(angle)))
+			}
+			motion.Clips[0].channels = append(motion.Clips[0].channels, motionChannel{
+				node: side, path: motionRotation, values: values,
+			})
+		}
+		return motion
+	}
+	seamAt := func(last, elapsed int) []CharacterMotionSeam {
+		played := float64(elapsed) / 15
+		return []CharacterMotionSeam{{Last: last, Entry: start, Weight: 1 - played*played*(3-2*played)}}
+	}
+
+	t.Run("authored wink carries into the loop", func(t *testing.T) {
+		const peak = start + 5
+		motion := motionWithPitch(func(frame int) float64 {
+			return -8 * max(1-math.Abs(float64(frame-peak))/4, 0)
+		})
+		wink := make([]float32, frames)
+		for i := range start {
+			wink[i] = 0.75
+		}
+		motion.Morphs = append(motion.Morphs, CharacterMotionMorph{Mesh: "eyelashes", Targets: []string{"Eye_WinkA_L"}})
+		motion.Clips[0].morphs = append(motion.Clips[0].morphs, newMotionMorphChannel(1, 1, wink))
+		motion.restoreLoopBlinks()
+
+		weights, driven := [][]float32{{0}, {0}}, make([]bool, 2)
+		seams := seamAt(start-1, peak-start)
+		if err := motion.MorphWeights(0, peak, peak, 0, seams, weights, driven); err != nil {
+			t.Fatal(err)
+		}
+		wantWink := 0.75 * float32(seams[0].Weight)
+		if weights[0][0] != 0 || weights[1][0] != wantWink {
+			t.Errorf("bilateral blink and authored wink at loop entry = %v, want [[0] [%g]]", weights, wantWink)
+		}
+		if err := motion.MorphWeights(0, peak, peak, 0, nil, weights, driven); err != nil {
+			t.Fatal(err)
+		}
+		if weights[0][0] != 1 || weights[1][0] != 0 {
+			t.Errorf("bilateral blink and authored wink after transition = %v, want [[1] [0]]", weights)
+		}
+	})
+
+	t.Run("eyelids follow the held rotation across the wrap", func(t *testing.T) {
+		const reopened = start + 8
+		motion := motionWithPitch(func(frame int) float64 {
+			switch {
+			case frame == end-1:
+				return -8
+			case frame >= start && frame < start+5:
+				return -8 * (1 - float64(frame-start)/5)
+			case frame >= start+12 && frame < end-10:
+				return 0.1 * float64(frame%2)
+			default:
+				return 0
+			}
+		})
+		if err := motion.fitLoops(); err != nil {
+			t.Fatal(err)
+		}
+		motion.restoreLoopBlinks()
+
+		weights, driven := [][]float32{{0}}, make([]bool, 1)
+		if err := motion.MorphWeights(0, start, start, 0, seamAt(end-1, 0), weights, driven); err != nil {
+			t.Fatal(err)
+		}
+		if got := weights[0][0]; got != 1 {
+			t.Fatalf("eye closure at loop wrap = %g, want full closure", got)
+		}
+		seams := seamAt(end-1, reopened-start)
+		pose := motion.NewPose()
+		if err := pose.EvaluateFrom(0, seams, 0, reopened, reopened, 0, make([][12]float32, 2)); err != nil {
+			t.Fatal(err)
+		}
+		for side := range 2 {
+			if got := math.Abs(pose.local[side].r[2]); got > 1e-4 {
+				t.Fatalf("eye %d's rotation after reopening = %g, want neutral", side, got)
+			}
+		}
+		if err := motion.MorphWeights(0, reopened, reopened, 0, seams, weights, driven); err != nil {
+			t.Fatal(err)
+		}
+		if got := weights[0][0]; got != 0 {
+			t.Errorf("eyelid closure after the eyes return to neutral = %g, want 0", got)
+		}
+	})
+
+	for _, test := range []struct {
+		name             string
+		peak             int
+		eyelidNoise      bool
+		introHasPeakPose bool
+		entryMovesEye    bool
+		entryClosure     float32
+	}{
+		{name: "eye rotation continues from the intro", peak: start, introHasPeakPose: true, entryClosure: 1},
+		{name: "steady eyelid keys vary during the transition", peak: start + 5, eyelidNoise: true, entryClosure: 1},
+		{name: "eye rotation is carried from an open pose", peak: start, entryMovesEye: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			motion := motionWithPitch(func(frame int) float64 {
+				if frame < start || frame >= end {
+					if test.introHasPeakPose && frame >= start-3 && frame < start {
+						return -8
+					}
+					return 0
+				}
+				distance := math.Abs(float64(frame - test.peak))
+				distance = min(distance, float64(end-start)-distance)
+				return -8 * max(1-distance/5, 0)
+			})
+			if test.eyelidNoise {
+				motion.Morphs[0].Targets = append(motion.Morphs[0].Targets, "Fac_Eye_L_Wink", "Fac_Eye_Open_L")
+				values := make([]float32, 3*frames)
+				values[3*test.peak+1], values[3*test.peak+2] = 0.004, -0.004
+				motion.Clips[0].morphs[0] = newMotionMorphChannel(0, 3, values)
+			}
+			if err := motion.fitLoops(); err != nil {
+				t.Fatal(err)
+			}
+			motion.restoreLoopBlinks()
+
+			seams := seamAt(start-1, test.peak-start)
+			pose := motion.NewPose()
+			bones := make([][12]float32, 2)
+			if err := pose.Evaluate(0, test.peak, bones); err != nil {
+				t.Fatal(err)
+			}
+			rotation := pose.local[0].r
+			if err := pose.EvaluateFrom(0, seams, 0, test.peak, test.peak, 0, bones); err != nil {
+				t.Fatal(err)
+			}
+			changed := math.Abs(pose.local[0].r[2]-rotation[2]) > 1e-6
+			if changed != test.entryMovesEye {
+				t.Fatalf(
+					"eye rotation at entry: %v to %v, expected change: %t",
+					rotation,
+					pose.local[0].r,
+					test.entryMovesEye,
+				)
+			}
+			weights := [][]float32{make([]float32, len(motion.Morphs[0].Targets))}
+			driven := make([]bool, 1)
+			for _, sample := range []struct {
+				seams []CharacterMotionSeam
+				want  float32
+			}{{nil, 1}, {seams, test.entryClosure}} {
+				if err := motion.MorphWeights(0, test.peak, test.peak, 0, sample.seams, weights, driven); err != nil {
+					t.Fatal(err)
+				}
+				if got := weights[0][0]; got != sample.want {
+					t.Errorf("restored closure with transition %v = %g, want %g", sample.seams, got, sample.want)
+				}
 			}
 		})
 	}
