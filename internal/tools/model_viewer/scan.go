@@ -963,6 +963,7 @@ func buildModelViewerDirectScannedMeshesPrepared(
 			otherStateTextures:     record.otherState,
 			indexCount:             indexCount,
 			drawSource: &DrawSource{
+				files:      cache.modFiles(),
 				INIPath:    iniPath,
 				Section:    record.sectionName,
 				IB:         draw.state.ib,

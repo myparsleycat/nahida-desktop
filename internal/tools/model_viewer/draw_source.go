@@ -29,6 +29,7 @@ type DrawSource struct {
 	IBAliases  []string
 	IBPath     string
 	IBFormat   string
+	files      *modFiles
 	StartIndex int
 	IndexCount int
 	BaseVertex int
@@ -206,11 +207,31 @@ func (d DrawSource) SourceFaceIndex(viewerFace int) (int, error) {
 // TriangleVertices reads a viewer triangle in original index buffer order,
 // with BaseVertex already applied.
 func (d DrawSource) TriangleVertices(face int) ([3]uint32, error) {
+	return d.TriangleVerticesContext(context.Background(), face)
+}
+
+// TriangleVerticesContext supports cancellation while resolving and reading the index buffer.
+func (d DrawSource) TriangleVerticesContext(ctx context.Context, face int) ([3]uint32, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	face, err := d.SourceFaceIndex(face)
 	if err != nil {
 		return [3]uint32{}, err
 	}
-	raw, err := os.ReadFile(d.IBPath)
+	path := d.IBPath
+	if d.files != nil {
+		path, err = d.files.path(path)
+		if err != nil {
+			return [3]uint32{}, fmt.Errorf("resolve index buffer %q: %w", d.IBPath, err)
+		}
+	}
+	release, err := diskio.Acquire(ctx, path)
+	if err != nil {
+		return [3]uint32{}, err
+	}
+	defer release()
+	raw, err := os.ReadFile(path)
 	if err != nil {
 		return [3]uint32{}, fmt.Errorf("read index buffer %q: %w", d.IBPath, err)
 	}
