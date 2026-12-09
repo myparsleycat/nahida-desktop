@@ -66,7 +66,7 @@ func TestPeekImageAreaReadsCompressedDDSResource(t *testing.T) {
 	if err := os.WriteFile(path, encoder.EncodeAll(header, nil), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if got := peekImageArea(viewerResourcePath(files, root, "Textures/Diffuse.dds.zst")); got != 32*16 {
+	if got := peekImageArea(files, "Textures/Diffuse.dds.zst", root); got != 32*16 {
 		t.Fatalf("compressed DDS area = %d, want %d", got, 32*16)
 	}
 }
