@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"image"
 	"image/color"
+	"image/png"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -531,5 +532,57 @@ func TestDeleteWallpaperPresetKeepsSharedAssets(t *testing.T) {
 	}
 	if got := color.NRGBAModel.Convert(surviving.Scene.Image.At(0, 0)); got != background.NRGBAAt(0, 0) {
 		t.Errorf("surviving preset background = %v, want %v", got, background.At(0, 0))
+	}
+}
+
+func TestFreezeSceneCollectsCharacterAssetsAfterLayerReplacement(t *testing.T) {
+	ctx := t.Context()
+	home := t.TempDir()
+	data, err := appdata.Open(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	host := newWallpaperHost("", &runtime{appData: data, tools: tools.New()})
+	dir, err := host.assetsDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := filepath.Join(home, "ReplacementMod")
+	writeWallpaperTestMod(t, source)
+
+	var pngData bytes.Buffer
+	if err := png.Encode(&pngData, image.NewNRGBA(image.Rect(0, 0, 2, 2))); err != nil {
+		t.Fatal(err)
+	}
+	texName := fmt.Sprintf("%x.asset", sha256.Sum256(pngData.Bytes()))
+	if err := storeWallpaperResource(ctx, filepath.Join(dir, texName), pngData.Bytes()); err != nil {
+		t.Fatal(err)
+	}
+
+	scene := ui.WallpaperScene{
+		Size: image.Pt(1280, 720),
+		Layers: []ui.WallpaperLayer{{
+			Name:   "Replaced",
+			Center: [2]float64{0.5, 0.5},
+			Scale:  1,
+			View: ui.ViewerWallpaper{
+				Path:       source,
+				AssetDir:   dir,
+				MotionOff:  true,
+				Character:  &mod.CharacterAssignment{Game: "GIMI", ID: "amber"},
+				Appearance: &ui.WallpaperAppearance{Original: false, Textures: [5]string{texName}},
+			},
+		}},
+	}
+	frozen, err := host.freezeScene(ctx, scene)
+	if err != nil {
+		t.Fatalf("freezeScene after layer replacement: %v", err)
+	}
+	got := frozen.Layers[0]
+	if got.Asset == "" || len(got.View.CharacterAssets) != 1 || got.View.CharacterAssets[0].ID != "amber" {
+		t.Fatalf("frozen layer did not collect replacement character assets: %+v", got)
+	}
+	if got.View.Appearance == nil || got.View.Appearance.Textures[0] != texName {
+		t.Fatalf("frozen layer lost archived toon texture: %+v", got.View.Appearance)
 	}
 }

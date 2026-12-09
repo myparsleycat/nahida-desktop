@@ -67,7 +67,7 @@ type WallpaperAppearance struct {
 
 // CharacterAssetUpdates lists the target forms in order, with hashes only for files that need updating.
 func (w ViewerWallpaper) CharacterAssetUpdates() modelviewer.WallpaperCharacterAssets {
-	if w.AssetDir == "" || w.Character == nil {
+	if w.AssetDir == "" || len(w.CharacterAssets) == 0 || w.Character == nil {
 		return nil
 	}
 	entry, ok := character.Lookup(w.Character.Game, w.Character.ID)

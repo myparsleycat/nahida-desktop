@@ -232,7 +232,7 @@ func (s *Shell) newModelViewer(
 	path string, blender *viewerBlenderSource, wallpaper *ViewerWallpaper, tool *viewerTool,
 ) *ModelViewer {
 	parent := context.Background()
-	if wallpaper != nil && wallpaper.AssetDir != "" {
+	if wallpaper != nil && wallpaper.AssetDir != "" && len(wallpaper.CharacterAssets) > 0 {
 		var game string
 		if wallpaper.Character != nil {
 			game = wallpaper.Character.Game

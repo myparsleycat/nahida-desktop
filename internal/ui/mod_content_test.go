@@ -281,3 +281,48 @@ func TestWallpaperModPickKeepsSelectionAcrossFolders(t *testing.T) {
 		t.Fatal("cancel did not return to the existing wallpaper draft")
 	}
 }
+
+func TestWallpaperModReplaceSingleSelection(t *testing.T) {
+	s := &Shell{router: NewRouter(RouteTools)}
+	s.openTool(toolWallpaper)
+	s.router.Record(s.location())
+	p := &s.tools.wallpaper
+	p.preset.Name = "Full"
+	p.preset.Scene.Layers = make([]WallpaperLayer, maxWallpaperLayers)
+	p.openModSource(true, 3)
+	p.modSourceOpen = false
+	p.pickingMod = true
+	s.navigate(RouteMod)
+	// Leaving RouteTools for RouteMod runs leaveWallpaper on the next View frame.
+	s.leaveWallpaper()
+
+	first := mod.ModInfo{Path: `C:\Mods\First\SkinA`, Name: "SkinA"}
+	second := mod.ModInfo{Path: `C:\Mods\Second\SkinB`, Name: "SkinB"}
+	s.clickMod(first)
+	if !slices.Equal(p.pickedMods, []string{first.Path}) {
+		t.Fatalf("selected mod = %v, want [%s]", p.pickedMods, first.Path)
+	}
+	s.clickMod(second)
+	if !slices.Equal(p.pickedMods, []string{second.Path}) {
+		t.Fatalf("selecting a second mod in replace mode = %v, want [%s]", p.pickedMods, second.Path)
+	}
+	s.clickMod(second)
+	if len(p.pickedMods) != 0 {
+		t.Fatalf("toggling selected mod off = %v, want empty", p.pickedMods)
+	}
+
+	s.clickMod(second)
+	s.finishWallpaperModPick(true)
+	if s.router.Current() != RouteTools || s.tools.active != toolWallpaper {
+		t.Fatal("confirm did not return to live wallpaper")
+	}
+	if p.layerBatch == nil || !p.layerBatch.replace || p.layerBatch.replaceIndex != 3 ||
+		!slices.Equal(p.layerBatch.paths, []string{second.Path}) {
+		t.Fatalf("confirm started wrong layer batch: %+v", p.layerBatch)
+	}
+	p.closeEditor()
+	if p.pickingMod || p.replacingLayer || p.replaceIndex != 0 || len(p.pickedMods) != 0 ||
+		len(p.preset.Scene.Layers) != maxWallpaperLayers {
+		t.Fatal("confirm did not reset picker state cleanly")
+	}
+}

@@ -278,7 +278,7 @@ func (h *wallpaperHost) freezeView(
 	ctx context.Context, dir string, view *ui.ViewerWallpaper,
 	collected map[wallpaperCharacterSelection]modelviewer.WallpaperCharacterAssets,
 ) error {
-	if view.AssetDir == "" && view.Character != nil {
+	if (view.AssetDir == "" || len(view.CharacterAssets) == 0) && view.Character != nil {
 		selection := wallpaperCharacterSelection{
 			game: view.Character.Game, id: view.Character.ID, motion: !view.MotionOff,
 			original: view.Appearance == nil || view.Appearance.Original,

@@ -61,6 +61,8 @@ type liveWallpaperTool struct {
 	modSourceOpen   bool
 	pickingMod      bool
 	pickedMods      []string
+	replacingLayer  bool
+	replaceIndex    int
 	layerBatch      *wallpaperLayerBatch
 }
 
@@ -70,8 +72,10 @@ type wallpaperCharacterProgress struct {
 }
 
 type wallpaperLayerBatch struct {
-	paths  []string
-	layers []WallpaperLayer
+	paths        []string
+	layers       []WallpaperLayer
+	replace      bool
+	replaceIndex int
 }
 
 func (s *Shell) OpenWallpaperFile(filename string) {
@@ -334,7 +338,7 @@ func (p *liveWallpaperTool) openPendingFile(s *Shell) {
 	open := func(confirmed bool) {
 		p.fileConfirmation = 0
 		if confirmed {
-			p.modSourceOpen = false
+			p.closeModSource()
 			p.closeEditor()
 			p.importPreset(s, filename)
 		}
@@ -353,7 +357,7 @@ func (s *Shell) leaveWallpaper() {
 		s.confirms.remove(p.fileConfirmation)
 		p.fileConfirmation = 0
 	}
-	p.modSourceOpen = false
+	p.closeModSource()
 	p.closePreview()
 	p.closeEditor()
 }
@@ -739,6 +743,7 @@ func (p *liveWallpaperTool) layers(s *Shell) *fairy.El {
 		}
 		menu.Child(
 			button(lucide.Settings2, T(wallpaperText+"edit"), func() { p.editLayer(s, i, "") }, false),
+			button(lucide.ArrowLeftRight, T(wallpaperText+"replace_mod"), func() { p.openModSource(true, i) }, false),
 			button(lucide.ChevronUp, T(wallpaperText+"up"), func() { move(i + 1) }, i == len(scene.Layers)-1),
 			button(lucide.ChevronDown, T(wallpaperText+"down"), func() { move(i - 1) }, i == 0),
 			button(lucide.Copy, T(wallpaperText+"duplicate"), func() {
@@ -820,7 +825,7 @@ func (p *liveWallpaperTool) layers(s *Shell) *fairy.El {
 	}
 	return fairy.Col(
 		fairy.Row(fairy.Text(T(wallpaperText+"layers")).SemiBold().Grow(1),
-			kit.IconButton(lucide.Plus, func() { p.modSourceOpen = true }, kit.Small,
+			kit.IconButton(lucide.Plus, func() { p.openModSource(false, 0) }, kit.Small,
 				kit.Tooltip(T(wallpaperText+"add")), kit.Disabled(p.busy || len(scene.Layers) >= maxWallpaperLayers)).
 				Label(T(wallpaperText+"add")),
 		).Align(fairy.Center),
@@ -961,7 +966,7 @@ func (p *liveWallpaperTool) canvasControls(t *kit.Theme, w, h float32) *fairy.El
 	return el
 }
 
-func (p *liveWallpaperTool) pickModFolder(s *Shell) {
+func (p *liveWallpaperTool) pickModFolder(s *Shell, replace bool, index int) {
 	p.run(s, func(ctx context.Context) (func(), error) {
 		result, err := s.deps.Dialog.SelectDirectory("wallpaper-mod")
 		if err != nil || result.Canceled {
@@ -969,7 +974,11 @@ func (p *liveWallpaperTool) pickModFolder(s *Shell) {
 		}
 		return func() {
 			if s.router.Current() == RouteTools && s.tools.active == toolWallpaper {
-				p.addLayers(s, []string{result.FilePath})
+				if replace {
+					p.replaceLayerMod(s, index, result.FilePath)
+				} else {
+					p.addLayers(s, []string{result.FilePath})
+				}
 			}
 		}, nil
 	})
@@ -985,6 +994,18 @@ func (p *liveWallpaperTool) addLayers(s *Shell, paths []string) {
 	}
 	p.layerBatch = &wallpaperLayerBatch{paths: paths, layers: make([]WallpaperLayer, 0, len(paths))}
 	p.editLayer(s, -1, paths[0])
+}
+
+func (p *liveWallpaperTool) replaceLayerMod(s *Shell, index int, path string) {
+	if p.editor != nil || p.busy || path == "" || index < 0 || index >= len(p.preset.Scene.Layers) {
+		return
+	}
+	p.layerBatch = &wallpaperLayerBatch{
+		paths:        []string{path},
+		replace:      true,
+		replaceIndex: index,
+	}
+	p.editLayer(s, -1, path)
 }
 
 func (p *liveWallpaperTool) editLayer(s *Shell, index int, path string) {
@@ -1030,7 +1051,7 @@ func (p *liveWallpaperTool) editLayer(s *Shell, index int, path string) {
 		var bounds wallpaperModelBounds
 		if v.maker != nil && len(v.maker.draft.Shots) > 0 {
 			view = v.sequenceWallpaper(v.maker.draft, "")
-		} else if v.originalCancel == nil && !v.scene.waiting {
+		} else if (p.layerBatch == nil || !p.layerBatch.replace) && v.originalCancel == nil && !v.scene.waiting {
 			bounds, _ = v.measureWallpaperModel(v.wallpaperAspect, v.camera)
 		}
 
@@ -1038,17 +1059,37 @@ func (p *liveWallpaperTool) editLayer(s *Shell, index int, path string) {
 			if name == "" {
 				name = modname.DisplayName(v.path)
 			}
-			layer := newWallpaperLayer(name, view, bounds, v.wallpaperAspect)
-			batch.layers = append(batch.layers, layer)
-			if next := len(batch.layers); next < len(batch.paths) {
-				v.Close()
-				p.editor = nil
-				p.editLayer(s, -1, batch.paths[next])
-				return
+			if batch.replace {
+				if batch.replaceIndex >= 0 && batch.replaceIndex < len(p.preset.Scene.Layers) {
+					importer := viewerToonProfiles[v.toonProfile()].importer
+					replaced, resetTracks := replaceWallpaperLayer(
+						p.preset.Scene.Layers[batch.replaceIndex], name, view, importer,
+					)
+					p.remember()
+					p.preset.Scene.Layers[batch.replaceIndex] = replaced
+					p.selected = batch.replaceIndex
+					p.heightDraft = nil
+					if resetTracks > 0 {
+						s.toasts.Show(
+							kit.ToastWarning,
+							T(wallpaperText+"replace_mod_done"),
+							T(wallpaperText+"character_update_reset", "count", resetTracks),
+						)
+					}
+				}
+			} else {
+				layer := newWallpaperLayer(name, view, bounds, v.wallpaperAspect)
+				batch.layers = append(batch.layers, layer)
+				if next := len(batch.layers); next < len(batch.paths) {
+					v.Close()
+					p.editor = nil
+					p.editLayer(s, -1, batch.paths[next])
+					return
+				}
+				p.remember()
+				p.preset.Scene.Layers = append(p.preset.Scene.Layers, batch.layers...)
+				p.selected = len(p.preset.Scene.Layers) - 1
 			}
-			p.remember()
-			p.preset.Scene.Layers = append(p.preset.Scene.Layers, batch.layers...)
-			p.selected = len(p.preset.Scene.Layers) - 1
 		} else {
 			layer := p.preset.Scene.Layers[index]
 			if !reflect.DeepEqual(layer.View, view) {
@@ -1092,9 +1133,14 @@ func (p *liveWallpaperTool) layerDialog(cx *fairy.Cx) {
 				}
 			}
 		}
+		title := T(wallpaperText + "add")
 		progress := T(wallpaperText+"pick_loading", "current", len(batch.layers)+1, "total", len(batch.paths))
+		if batch.replace {
+			title = T(wallpaperText + "replace_mod")
+			progress = T(wallpaperText + "replace_loading")
+		}
 		kit.ShowDialog(cx, kit.DialogProps{
-			Title: T(wallpaperText + "add"),
+			Title: title,
 			Body: kit.LatticeLoader(kit.LatticeLoaderProps{
 				ID:       "wallpaper.layer.loading",
 				Status:   kit.LoaderWorking,

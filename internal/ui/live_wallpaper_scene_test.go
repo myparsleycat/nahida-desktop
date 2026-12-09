@@ -538,3 +538,193 @@ func TestWallpaperPanoramaProjectionKeepsScreenCoordinates(t *testing.T) {
 		}
 	}
 }
+
+func TestReplaceWallpaperLayer(t *testing.T) {
+	loop := false
+	archivedDir := t.TempDir()
+	baseCamera := wallpaperCamera{
+		Target:   [3]float64{0.1, 0.8, 0},
+		Distance: 2.0,
+		Yaw:      0.4,
+		Pitch:    -0.1,
+		Radius:   0.5,
+		Center:   [3]float64{0, 0.5, 0},
+		FOV:      0.6,
+	}
+	shotCamera := wallpaperCamera{
+		Target:   [3]float64{0, 0.6, 0},
+		Distance: 1.5,
+		Yaw:      1.2,
+		Pitch:    0.2,
+		Radius:   0.5,
+		Center:   [3]float64{0, 0.5, 0},
+		FOV:      0.7,
+	}
+	baseLayer := WallpaperLayer{
+		Name:        "Old Outfit",
+		Asset:       "deadbeef.scene",
+		Center:      [2]float64{0.35, 0.6},
+		Scale:       0.85,
+		Hidden:      true,
+		ModelBounds: wallpaperModelBounds{-0.2, -0.3, 0.2, 0.3},
+		View: ViewerWallpaper{
+			Scene:       &modelviewer.WallpaperScene{},
+			Camera:      baseCamera,
+			Orientation: [3]float64{0.1, 0.2, 0.3},
+			Form:        "ousia",
+			State:       map[string]any{"dress": 2},
+			NormalMaps:  true,
+			DoubleSided: false,
+			Character:   &mod.CharacterAssignment{Game: "GIMI", ID: "raiden"},
+			Textures:    map[string]string{"body": "alt"},
+			Animation:   &wallpaperTrack{Clip: "mod-clip", Frame: 4},
+			Motion:      &wallpaperTrack{Clip: "3", Frame: 18, Paused: true, Speed: 0.75, Loop: &loop},
+			Sequence:    "Loop",
+			Shots: []WallpaperShot{
+				{
+					Camera:     baseCamera,
+					Form:       "ousia",
+					State:      map[string]any{"dress": 1},
+					Animation:  &wallpaperTrack{Clip: "mod-clip"},
+					Motion:     &wallpaperTrack{Clip: "3", Frame: 18, Paused: true, Speed: 0.75, Loop: &loop},
+					Loops:      2,
+					Seconds:    4,
+					Transition: 0.5,
+					Thumbnail:  "base64",
+				},
+				{
+					Camera:     shotCamera,
+					Motion:     &wallpaperTrack{Clip: "5", Speed: 1.2},
+					Seconds:    6,
+					Transition: 0.8,
+				},
+			},
+			Appearance: &WallpaperAppearance{
+				Original:         true,
+				Toon:             true,
+				Style:            viewerToonStyle{Ramp: "custom-ramp"},
+				CharacterShading: toonShading{"shadowRampWidth": {0.2}},
+				Textures:         [5]string{"archived-ramp.asset"},
+				Tone:             "neutral",
+				Environment:      "studio",
+				Exposure:         1.25,
+			},
+			CharacterAssets: modelviewer.WallpaperCharacterAssets{
+				{ID: "raiden", Original: "orig.asset", Motion: "motion.asset", Textures: []string{"tex.asset"}},
+			},
+			AssetDir: archivedDir,
+		},
+	}
+
+	t.Run("same character keeps placement, camera, motion, shots, and frozen character assets", func(t *testing.T) {
+		fresh := ViewerWallpaper{
+			Path:      `C:\Mods\Raiden\NewOutfit`,
+			Character: &mod.CharacterAssignment{Game: "GIMI", ID: "raiden"},
+			Camera:    wallpaperCamera{Center: [3]float64{0, 0.9, 0}, Radius: 0.9, Distance: 3.0},
+		}
+		got, reset := replaceWallpaperLayer(baseLayer, "New Outfit", fresh, "GIMI")
+		if reset != 0 {
+			t.Fatalf("reset tracks = %d, want 0", reset)
+		}
+		if got.Name != "New Outfit" || got.Asset != "" || got.ModelBounds != (wallpaperModelBounds{}) {
+			t.Fatalf("mod identity was not reset: %+v", got)
+		}
+		if got.Center != baseLayer.Center || got.Scale != baseLayer.Scale || got.Hidden != baseLayer.Hidden {
+			t.Fatalf("placement changed: got %+v, want %+v", got, baseLayer)
+		}
+		if got.View.Path != fresh.Path || got.View.Scene != nil || got.View.Form != "" ||
+			got.View.State != nil || got.View.Textures != nil || got.View.Animation != nil {
+			t.Fatalf("mod-specific view fields were not cleared: %+v", got.View)
+		}
+		if got.View.Camera != baseCamera || got.View.Orientation != baseLayer.View.Orientation {
+			t.Fatalf("camera or orientation changed: %+v", got.View)
+		}
+		if got.View.Motion == nil || got.View.Motion.Clip != "3" || got.View.Motion.Frame != 18 ||
+			!got.View.Motion.Paused || got.View.Motion.Loop == nil || *got.View.Motion.Loop {
+			t.Fatalf("motion track was not preserved: %+v", got.View.Motion)
+		}
+		if len(got.View.Shots) != 2 || got.View.Shots[0].Motion == nil || got.View.Shots[0].Motion.Clip != "3" ||
+			got.View.Shots[0].State != nil || got.View.Shots[0].Form != "" || got.View.Shots[0].Animation != nil ||
+			got.View.Shots[0].Thumbnail != "" || got.View.Shots[1].Motion == nil || got.View.Shots[1].Motion.Clip != "5" {
+			t.Fatalf("shots were not preserved cleanly: %+v", got.View.Shots)
+		}
+		if got.View.AssetDir != archivedDir || len(got.View.CharacterAssets) != 1 ||
+			got.View.CharacterAssets[0].Motion != "motion.asset" {
+			t.Fatalf("character assets were not preserved: %+v", got.View)
+		}
+	})
+
+	t.Run("unassigned folder from same game inherits character and motion", func(t *testing.T) {
+		fresh := ViewerWallpaper{Path: `C:\Downloads\UnpackedSkin`}
+		got, reset := replaceWallpaperLayer(baseLayer, "UnpackedSkin", fresh, "GIMI")
+		if reset != 0 || got.View.Character == nil || *got.View.Character != *baseLayer.View.Character ||
+			got.View.Motion == nil || got.View.Motion.Clip != "3" {
+			t.Fatalf("compatible unassigned folder lost character or motion: %+v (reset=%d)", got.View, reset)
+		}
+	})
+
+	t.Run(
+		"different character in same game adapts camera, resets motion once for mirrored shot, and keeps archived toon textures",
+		func(t *testing.T) {
+			fresh := ViewerWallpaper{
+				Path:      `C:\Mods\Neuvillette\Suit`,
+				Character: &mod.CharacterAssignment{Game: "GIMI", ID: "neuvillette"},
+				Camera:    wallpaperCamera{Center: [3]float64{0, 1.0, 0}, Radius: 1.0, Distance: 3.0},
+				Appearance: &WallpaperAppearance{
+					CharacterShading: toonShading{"shadowRampWidth": {0.5}},
+				},
+			}
+			got, reset := replaceWallpaperLayer(baseLayer, "Suit", fresh, "GIMI")
+			if reset != 2 {
+				t.Fatalf("reset tracks = %d, want 2 (mirrored first shot counted once)", reset)
+			}
+			if got.View.Character == nil || got.View.Character.ID != "neuvillette" ||
+				len(got.View.CharacterAssets) != 0 {
+				t.Fatalf("character was not switched cleanly: %+v", got.View)
+			}
+			if got.View.Motion != nil || got.View.Shots[0].Motion != nil || got.View.Shots[1].Motion != nil {
+				t.Fatalf("motion tracks were not reset: %+v", got.View)
+			}
+			if got.View.AssetDir != archivedDir || got.View.Appearance == nil ||
+				got.View.Appearance.Textures[0] != "archived-ramp.asset" ||
+				got.View.Appearance.CharacterShading["shadowRampWidth"][0] != 0.5 {
+				t.Fatalf("same-game appearance was not preserved properly: %+v", got.View.Appearance)
+			}
+			if updates := got.View.CharacterAssetUpdates(); len(updates) != 0 {
+				t.Fatalf("unfrozen replacement reported character asset updates: %+v", updates)
+			}
+			wantTarget := [3]float64{0.2, 1.6, 0}
+			for axis := range 3 {
+				if math.Abs(got.View.Camera.Target[axis]-wantTarget[axis]) > 1e-9 {
+					t.Fatalf("adapted camera target = %v, want %v", got.View.Camera.Target, wantTarget)
+				}
+			}
+			if math.Abs(got.View.Camera.Distance-4.0) > 1e-9 || got.View.Camera.Yaw != baseCamera.Yaw ||
+				got.View.Camera.Pitch != baseCamera.Pitch || got.View.Camera.FOV != baseCamera.FOV {
+				t.Fatalf("adapted camera = %+v", got.View.Camera)
+			}
+		},
+	)
+
+	t.Run("different game drops incompatible toon textures and keeps rendering preferences", func(t *testing.T) {
+		fresh := ViewerWallpaper{
+			Path:      `C:\Mods\WWMI\Jinhsi`,
+			Character: &mod.CharacterAssignment{Game: "WWMI", ID: "jinhsi"},
+			Camera:    wallpaperCamera{Center: [3]float64{0, 0.8, 0}, Radius: 0.8, Distance: 2.4},
+			Appearance: &WallpaperAppearance{
+				Style: viewerToonStyle{Ramp: "wwmi-default"},
+			},
+		}
+		got, reset := replaceWallpaperLayer(baseLayer, "Jinhsi", fresh, "WWMI")
+		if reset != 2 {
+			t.Fatalf("reset tracks = %d, want 2", reset)
+		}
+		if got.View.AssetDir != "" || got.View.Appearance == nil || got.View.Appearance.Textures != ([5]string{}) {
+			t.Fatalf("cross-game replacement kept old game's archived textures: %+v", got.View)
+		}
+		if got.View.Appearance.Style.Ramp != "wwmi-default" || !got.View.Appearance.Original ||
+			!got.View.Appearance.Toon || got.View.Appearance.Exposure != 1.25 {
+			t.Fatalf("cross-game appearance preferences were lost: %+v", got.View.Appearance)
+		}
+	})
+}

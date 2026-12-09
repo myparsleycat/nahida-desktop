@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"maps"
 	"math"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -13,6 +15,7 @@ import (
 	"github.com/myparsleycat/fairy"
 
 	"nahida.live/desktop/internal/platform"
+	modelviewer "nahida.live/desktop/internal/tools/model_viewer"
 )
 
 type WallpaperScene struct {
@@ -83,6 +86,186 @@ func newWallpaperLayer(name string, view ViewerWallpaper, bounds wallpaperModelB
 	height := min(defaultWallpaperModelHeight, 0.9*aspect*bounds.height()/(bounds[2]-bounds[0]))
 	layer.ModelBounds = bounds
 	return bounds.resize(layer, aspect, height)
+}
+
+func replaceWallpaperLayer(
+	old WallpaperLayer, name string, fresh ViewerWallpaper, nextImporter string,
+) (WallpaperLayer, int) {
+	nextChar := fresh.Character
+	if nextChar == nil && old.View.Character != nil &&
+		(nextImporter == "" || strings.EqualFold(nextImporter, old.View.Character.Game)) {
+		nextChar = old.View.Character
+	}
+	keepCharacter := old.View.Character != nil && nextChar != nil &&
+		strings.EqualFold(old.View.Character.Game, nextChar.Game) &&
+		old.View.Character.ID == nextChar.ID
+
+	oldGame := ""
+	if old.View.Character != nil {
+		oldGame = old.View.Character.Game
+	}
+	newGame := nextImporter
+	if newGame == "" && nextChar != nil {
+		newGame = nextChar.Game
+	}
+	sameGame := keepCharacter || (oldGame != "" && newGame != "" && strings.EqualFold(oldGame, newGame))
+
+	view := ViewerWallpaper{
+		Path:        fresh.Path,
+		Camera:      old.View.Camera,
+		Orientation: old.View.Orientation,
+		NormalMaps:  old.View.NormalMaps,
+		DoubleSided: old.View.DoubleSided,
+		MotionOff:   old.View.MotionOff,
+		Sequence:    old.View.Sequence,
+	}
+	if !keepCharacter {
+		view.Camera = adaptWallpaperCamera(old.View.Camera, fresh.Camera)
+	}
+	if nextChar != nil {
+		copied := *nextChar
+		view.Character = &copied
+	}
+	if keepCharacter {
+		view.CharacterAssets = cloneWallpaperCharacterAssets(old.View.CharacterAssets)
+		view.AssetDir = old.View.AssetDir
+	}
+
+	if old.View.Appearance != nil {
+		if sameGame {
+			appearance := cloneWallpaperAppearance(old.View.Appearance)
+			if !keepCharacter && fresh.Appearance != nil {
+				appearance.CharacterShading = maps.Clone(fresh.Appearance.CharacterShading)
+			}
+			view.Appearance = appearance
+			view.ToonSources = old.View.ToonSources
+			if !keepCharacter && hasWallpaperTextures(appearance.Textures) {
+				view.AssetDir = old.View.AssetDir
+			}
+		} else if fresh.Appearance != nil {
+			appearance := cloneWallpaperAppearance(fresh.Appearance)
+			appearance.Original = old.View.Appearance.Original
+			appearance.Toon = old.View.Appearance.Toon
+			appearance.Tone = old.View.Appearance.Tone
+			appearance.Environment = old.View.Appearance.Environment
+			appearance.Exposure = old.View.Appearance.Exposure
+			view.Appearance = appearance
+			view.ToonSources = fresh.ToonSources
+		}
+	} else if fresh.Appearance != nil {
+		view.Appearance = cloneWallpaperAppearance(fresh.Appearance)
+		view.ToonSources = fresh.ToonSources
+	}
+
+	var resetTracks int
+	if keepCharacter {
+		view.Motion = cloneWallpaperTrack(old.View.Motion)
+		if len(old.View.Shots) > 0 {
+			view.Shots = cloneShots(old.View.Shots)
+			for i := range view.Shots {
+				view.Shots[i].Form = ""
+				view.Shots[i].State = nil
+				view.Shots[i].Animation = nil
+				view.Shots[i].Thumbnail = ""
+				view.Shots[i].thumb = nil
+			}
+		}
+	} else {
+		mirrorsFirstShot := len(old.View.Shots) > 0 && reflect.DeepEqual(old.View.Motion, old.View.Shots[0].Motion)
+		if old.View.Motion != nil && !mirrorsFirstShot {
+			resetTracks++
+		}
+		if len(old.View.Shots) > 0 {
+			view.Shots = cloneShots(old.View.Shots)
+			for i := range view.Shots {
+				if view.Shots[i].Motion != nil {
+					resetTracks++
+				}
+				view.Shots[i].Camera = adaptWallpaperCamera(view.Shots[i].Camera, fresh.Camera)
+				view.Shots[i].Form = ""
+				view.Shots[i].State = nil
+				view.Shots[i].Animation = nil
+				view.Shots[i].Motion = nil
+				view.Shots[i].Thumbnail = ""
+				view.Shots[i].thumb = nil
+			}
+		}
+	}
+
+	replaced := WallpaperLayer{
+		Name:   old.Name,
+		Center: old.Center,
+		Scale:  old.Scale,
+		Hidden: old.Hidden,
+		View:   view,
+	}
+	if name != "" {
+		replaced.Name = name
+	}
+	return replaced, resetTracks
+}
+
+func adaptWallpaperCamera(old, fresh wallpaperCamera) wallpaperCamera {
+	if old.Distance <= 0 || old.Radius <= 0 || fresh.Radius <= 0 {
+		return old
+	}
+	scale := fresh.Radius / old.Radius
+	return wallpaperCamera{
+		Target: [3]float64{
+			fresh.Center[0] + (old.Target[0]-old.Center[0])*scale,
+			fresh.Center[1] + (old.Target[1]-old.Center[1])*scale,
+			fresh.Center[2] + (old.Target[2]-old.Center[2])*scale,
+		},
+		Distance: old.Distance * scale,
+		Yaw:      old.Yaw,
+		Pitch:    old.Pitch,
+		Radius:   fresh.Radius,
+		Center:   fresh.Center,
+		FOV:      old.FOV,
+	}
+}
+
+func cloneWallpaperTrack(track *wallpaperTrack) *wallpaperTrack {
+	if track == nil {
+		return nil
+	}
+	copied := *track
+	if track.Loop != nil {
+		loop := *track.Loop
+		copied.Loop = &loop
+	}
+	return &copied
+}
+
+func cloneWallpaperCharacterAssets(assets modelviewer.WallpaperCharacterAssets) modelviewer.WallpaperCharacterAssets {
+	if len(assets) == 0 {
+		return nil
+	}
+	copied := slices.Clone(assets)
+	for i := range copied {
+		copied[i].Textures = slices.Clone(copied[i].Textures)
+	}
+	return copied
+}
+
+func cloneWallpaperAppearance(appearance *WallpaperAppearance) *WallpaperAppearance {
+	if appearance == nil {
+		return nil
+	}
+	copied := *appearance
+	copied.Style.Shading = maps.Clone(appearance.Style.Shading)
+	copied.Style.characterShading = maps.Clone(appearance.Style.characterShading)
+	copied.CharacterShading = maps.Clone(appearance.CharacterShading)
+	return &copied
+}
+
+func hasWallpaperTextures(textures [5]string) bool {
+	for _, name := range textures {
+		if name != "" {
+			return true
+		}
+	}
+	return false
 }
 
 type WallpaperPreset struct {
