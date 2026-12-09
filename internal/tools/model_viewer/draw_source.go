@@ -223,6 +223,11 @@ func (d DrawSource) TriangleVerticesContext(ctx context.Context, face int) ([3]u
 	}
 	path := d.IBPath
 	if d.files != nil {
+		d.files.readers.RLock()
+		defer d.files.readers.RUnlock()
+		if d.files.closed {
+			return [3]uint32{}, context.Canceled
+		}
 		path, err = d.files.pathContext(ctx, path)
 		if err != nil {
 			return [3]uint32{}, fmt.Errorf("resolve index buffer %q: %w", d.IBPath, err)
