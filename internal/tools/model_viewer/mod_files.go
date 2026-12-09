@@ -128,9 +128,8 @@ func (s *modFiles) probe(logical string) (fs.FileInfo, error) {
 }
 
 func (s *modFiles) stat(logical string) (fs.FileInfo, error) {
-	info, err := os.Stat(logical)
-	if s == nil || !errors.Is(err, fs.ErrNotExist) {
-		return info, err
+	if s == nil {
+		return os.Stat(logical)
 	}
 	path, err := s.path(logical)
 	if err != nil {

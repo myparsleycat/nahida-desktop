@@ -102,6 +102,9 @@ func TestModFilesResolvesXXMIZstandardAssetsWithoutChangingSource(t *testing.T) 
 	if data, err := files.readFile(logical); err != nil || !bytes.Equal(data, payload) {
 		t.Fatalf("decoded contents = %q, %v", data, err)
 	}
+	if info, err := files.stat(logical); err != nil || info.Size() != int64(len(payload)) {
+		t.Fatalf("decoded resource size = %v, %v; want %d", info, err, len(payload))
+	}
 	if source, err := os.ReadFile(logical); err != nil || !bytes.Equal(source, encoded) {
 		t.Fatalf("compressed source was modified: %v", err)
 	}
