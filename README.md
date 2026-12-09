@@ -100,6 +100,7 @@ Character sidebar:
 ### Model Viewer
 
 - Game-specific toon shading for GIMI, SRMI, WWMI, ZZMI, and EFMI mods
+- Loads XXMI Mods Optimizer Zstandard assets (`.dds.zst`, `.buf.zst`, `.vb.zst`, and `.ib.zst`) into temporary app-managed storage without modifying the original mod files
 - Animation playback
 - Preview a mod's toggles and save the values to the INI or as a toggle preset
 - Save screenshots as mod previews
