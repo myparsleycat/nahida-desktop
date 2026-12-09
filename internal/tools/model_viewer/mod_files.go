@@ -20,7 +20,7 @@ import (
 )
 
 const (
-	modelViewerZstdExtension = ".zst"
+	modelViewerZstdExtension            = ".zst"
 	modelViewerInspectionDecoderMemory = 64 << 20
 )
 
