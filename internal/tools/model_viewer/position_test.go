@@ -49,6 +49,43 @@ func TestModelViewerVariantPositionsCompactAndValidate(t *testing.T) {
 	}
 }
 
+func TestModelViewerVariantPositionsUsesRequestContextAfterLoadCancellation(t *testing.T) {
+	root := t.TempDir()
+	store, err := appdata.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	loadCtx, cancelLoad := context.WithCancel(t.Context())
+	files := &modFiles{ctx: loadCtx, root: root, requested: root, store: store}
+	t.Cleanup(func() { _ = files.close() })
+
+	encoder, err := zstd.NewWriter(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = encoder.Close() }()
+	path := filepath.Join(root, "positions.buf.zst")
+	raw := make([]byte, 3*40)
+	for vertex := range 3 {
+		for axis := range 3 {
+			binary.LittleEndian.PutUint32(raw[vertex*40+axis*4:], math.Float32bits(float32(vertex*3+axis+1)))
+		}
+	}
+	if err := os.WriteFile(path, encoder.EncodeAll(raw, nil), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	source := modelViewerDirectPositionAssignment{sourcePath: path, stride: 40, sourceBytes: int64(len(raw))}
+	cancelLoad()
+
+	if _, err := readModelViewerVariantPositions(loadCtx, files, source, nil, 3); !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled request error = %v, want context.Canceled", err)
+	}
+	positions, err := readModelViewerVariantPositions(t.Context(), files, source, []uint32{2, 0}, 2)
+	if err != nil || !slices.Equal(positions, []float32{7, 8, 9, 1, 2, 3}) {
+		t.Fatalf("positions after load cancellation = %v, err = %v", positions, err)
+	}
+}
+
 func TestModelViewerVariantPositionsReadsZstandardResource(t *testing.T) {
 	root := t.TempDir()
 	store, err := appdata.Open(t.TempDir())
