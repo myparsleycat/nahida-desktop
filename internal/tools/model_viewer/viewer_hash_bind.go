@@ -20,29 +20,7 @@ var (
 	ibComponentDumpRefRE = regexp.MustCompile(`(?i)(?:^|_)IB_([0-9a-f]{8})(?:_+[A-Za-z][A-Za-z0-9]*)*_+Component(\d+)$`)
 	hashLightMapRE       = regexp.MustCompile(`(?i)hash_lightmap|_lightmap\.`)
 	hashDiffuseRE        = regexp.MustCompile(`(?i)hash_diffusemap|diffuse`)
-	hashImageExtRE       = regexp.MustCompile(`(?i)\.(dds|png|jpe?g)(?:\.zst)?package modelviewer
-
-import (
-	"encoding/binary"
-	"fmt"
-	"maps"
-	"reflect"
-	"regexp"
-	"slices"
-	"sort"
-	"strconv"
-	"strings"
-)
-
-var (
-	hashTextureSuffixRE = regexp.MustCompile(`(?i)(Diffuse|NormalMap|LightMap|MaterialMap)$`)
-	ibComponentDumpRE   = regexp.MustCompile(
-		`(?i)(?:^|[/\\])([0-9a-f]{8})_(\d+)_([0-9a-f]{8})_Hash_(DiffuseMap|LightMap|NormalMap|MaterialMap)\.`,
-	)
-	ibComponentDumpRefRE = regexp.MustCompile(`(?i)(?:^|_)IB_([0-9a-f]{8})(?:_+[A-Za-z][A-Za-z0-9]*)*_+Component(\d+)$`)
-	hashLightMapRE       = regexp.MustCompile(`(?i)hash_lightmap|_lightmap\.`)
-	hashDiffuseRE        = regexp.MustCompile(`(?i)hash_diffusemap|diffuse`)
-	)
+	hashImageExtRE       = regexp.MustCompile(`(?i)\.(dds|png|jpe?g)(?:\.zst)?$`)
 	ddsSRGBDXGI          = map[uint32]bool{29: true, 72: true, 75: true, 78: true, 91: true, 93: true, 99: true}
 )
 
