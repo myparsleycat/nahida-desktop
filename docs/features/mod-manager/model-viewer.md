@@ -2,6 +2,10 @@
 
 The Model Viewer shows a mod's model, textures, and toggle states without launching the game.
 
+## Compressed mod resources
+
+The Model Viewer can load Zstandard-compressed resources produced by XXMI Mods Optimizer: `.dds.zst`, `.buf.zst`, `.vb.zst`, and `.ib.zst`. The app decompresses these files into temporary app-managed storage while loading the mod. The original mod files are not modified. This support applies only to the Model Viewer; it does not add Zstandard support to the game's runtime.
+
 ::: warning
 Some mods may fail to open in the viewer, or their models or textures may not display correctly.
 :::
