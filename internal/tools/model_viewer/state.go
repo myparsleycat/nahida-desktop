@@ -123,6 +123,7 @@ func configureModelViewerState(
 	)
 	tracked := make(map[string]bool)
 	for _, variable := range variables {
+		transport.DefaultState[variable.ID] = variable.DefaultValue
 		tracked[modelViewerNormalizeKey(variable.ID)] = true
 		for _, effect := range variable.Effects {
 			tracked[modelViewerNormalizeKey(effect.Var)] = true
@@ -138,6 +139,13 @@ func configureModelViewerState(
 		for _, id := range clip.VariableIDs {
 			tracked[modelViewerNormalizeKey(id)] = true
 		}
+	}
+	for name, value := range defaults {
+		transport.DefaultState[name] = value
+	}
+	if transport.MaterialProfile == modelViewerZZMIProfile {
+		initial := viewerEvalApplyStateRules(transport.DefaultState, stateRules)
+		trackZZMIFrameFlags(allSections, transport.Meshes, initial, tracked)
 	}
 	for _, rule := range prepared.bufferRules {
 		rule.Conditions = normalizeModelViewerDNFWithTracked(rule.Conditions, tracked)
@@ -197,10 +205,6 @@ func configureModelViewerState(
 		if includeAllVariables || !animationVars[variable.ID] && !hiddenCounter {
 			transport.Variables = append(transport.Variables, variable)
 		}
-		transport.DefaultState[variable.ID] = variable.DefaultValue
-	}
-	for key, value := range defaults {
-		transport.DefaultState[key] = value
 	}
 	for _, prepared := range animations {
 		clip := ModelViewerAnimationClip{

@@ -1,6 +1,7 @@
 package modelviewer
 
 import (
+	"math"
 	"regexp"
 	"slices"
 	"strconv"
@@ -520,7 +521,7 @@ func modelViewerDNFAtom(raw string, aliases map[string]ModelViewerDNF, domains m
 		variable := modelViewerNormalizeKey(match[1])
 		op, value := match[2], match[3]
 		if op == "==" || op == "!=" {
-			return ModelViewerDNF{{{Var: variable, Value: value, Negate: op == "!="}}}
+			return ModelViewerDNF{{{Var: variable, Value: canonicalModelViewerDNFValue(value), Negate: op == "!="}}}
 		}
 		return expandModelViewerDNFComparison(variable, op, value, domains)
 	}
@@ -535,6 +536,29 @@ func modelViewerDNFAtom(raw string, aliases map[string]ModelViewerDNF, domains m
 		return modelViewerDNFFalse()
 	}
 	return modelViewerDNFTrue()
+}
+
+func canonicalModelViewerDNFValue(value string) string {
+	number, err := strconv.ParseFloat(value, 64)
+	if err != nil || math.IsNaN(number) || math.IsInf(number, 0) {
+		return value
+	}
+	if number == 0 {
+		return "0"
+	}
+	return modelViewerString(number)
+}
+
+func equalModelViewerDNFValues(left, right string) bool {
+	if left == right {
+		return true
+	}
+	a, err := strconv.ParseFloat(left, 64)
+	if err != nil || math.IsInf(a, 0) {
+		return false
+	}
+	b, err := strconv.ParseFloat(right, 64)
+	return err == nil && a == b
 }
 
 func expandModelViewerDNFComparison(variable, operator, rawRight string, domains map[string][]any) ModelViewerDNF {
@@ -561,7 +585,8 @@ func expandModelViewerDNFComparison(variable, operator, rawRight string, domains
 			matched = left >= right
 		}
 		if matched {
-			output = append(output, []ModelViewerDNFClause{{Var: variable, Value: modelViewerString(value)}})
+			number := canonicalModelViewerDNFValue(modelViewerString(value))
+			output = append(output, []ModelViewerDNFClause{{Var: variable, Value: number}})
 		}
 	}
 	if len(output) == len(domain) {
@@ -845,7 +870,7 @@ func modelViewerDNFSatisfied(dnf ModelViewerDNF, state map[string]string) bool {
 	for _, group := range dnf {
 		matched := true
 		for _, clause := range group {
-			equal := state[modelViewerNormalizeKey(clause.Var)] == clause.Value
+			equal := equalModelViewerDNFValues(state[modelViewerNormalizeKey(clause.Var)], clause.Value)
 			if equal == clause.Negate {
 				matched = false
 				break

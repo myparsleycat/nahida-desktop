@@ -7,12 +7,81 @@ import (
 	"strings"
 
 	"nahida.live/desktop/internal/modname"
+	"nahida.live/desktop/internal/platform"
 )
 
 // Some exporters wrap form-specific draws in CommandList..._<form>Sub and
 // leave shared draws outside those wrappers. A single label is insufficient
 // evidence of multiple forms, and ordinary ...BaseSub lists remain shared.
 var modelViewerCommandFormRE = regexp.MustCompile(`(?i)_([a-z][a-z0-9]*)Sub$`)
+
+// InitialForm prefers the root form of a ZZMI mod when it draws in the opening state.
+func (t *ModelViewerTransport) InitialForm(state map[string]any) string {
+	if !t.preferRootForm || t.FormVariable != "" {
+		return ""
+	}
+	resolved := t.ResolveState(state)
+	for _, mesh := range t.Meshes {
+		if mesh.Form == "." && viewerEvalMeshVisible(mesh, resolved,
+			viewerEvalResolvePositionIndex(mesh.PositionVariants, resolved)) {
+			return "."
+		}
+	}
+	return ""
+}
+
+// Folder groups can be parts drawn together. Prefer the root only when each
+// other group draws over a game draw that the root also overrides or detects.
+func (p *modelViewerPreparedGeometry) hasZZMIAlternateForms(folder string) bool {
+	if len(p.forms) < 2 || !slices.ContainsFunc(p.forms, func(form ModelViewerForm) bool { return form.ID == "." }) {
+		return false
+	}
+	rootMatches := make(map[string][]zzmiDrawMatch)
+	for _, scan := range p.scans {
+		if !platform.SamePathFold(scan.iniDir, folder) {
+			continue
+		}
+		for _, section := range scan.sections {
+			if !strings.EqualFold(section.Header, "TextureOverride") {
+				continue
+			}
+			match := zzmiTextureMatchOf(section).zzmiDrawMatch
+			if match.hash == "" {
+				continue
+			}
+			detectsDraw := slices.ContainsFunc(section.Lines, func(line string) bool {
+				target, value, found := strings.Cut(line, "=")
+				return found && modelViewerDNFBareRE.MatchString(strings.TrimSpace(target)) &&
+					equalModelViewerDNFValues(strings.TrimSpace(value), "1")
+			})
+			if sectionHasIBOrDraw(section) || detectsDraw {
+				rootMatches[match.hash] = append(rootMatches[match.hash], match)
+			}
+		}
+	}
+	for _, form := range p.forms {
+		if form.ID == "." {
+			continue
+		}
+		directory, _, _ := strings.Cut(form.ID, "::")
+		directory = filepath.Join(folder, directory)
+		if !slices.ContainsFunc(p.scans, func(scan modelViewerGeometryScan) bool {
+			if !platform.SamePathFold(scan.iniDir, directory) {
+				return false
+			}
+			return slices.ContainsFunc(scan.sections, func(section modINISection) bool {
+				if !strings.EqualFold(section.Header, "TextureOverride") || !sectionHasIBOrDraw(section) {
+					return false
+				}
+				match := zzmiTextureMatchOf(section).zzmiDrawMatch
+				return slices.ContainsFunc(rootMatches[match.hash], match.mayMatchSameDraw)
+			})
+		}) {
+			return false
+		}
+	}
+	return true
+}
 
 func (p *modelViewerPreparedGeometry) scopeCommandForms(
 	meshes []modelViewerDirectMesh,

@@ -1867,6 +1867,210 @@ run = CommandList\ZZMI\SetTextures
 filename = atlas.png
 `
 
+func TestLoadModViewerBindsConditionalSplitZZMITextures(t *testing.T) {
+	for _, test := range []struct {
+		name, donorFilters, drawCount string
+	}{
+		{name: "exact index", donorFilters: "match_first_index = 0\n"},
+		{name: "any first index"},
+		{name: "any first index or count", drawCount: "match_index_count = 3\n"},
+		{name: "exact first index and any count", donorFilters: "match_first_index = 0\n", drawCount: "match_index_count = 3\n"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeViewerGeometry(t, dir)
+			for index, file := range []string{
+				"base.png", "alternate.png", "attack.png", "local.png", "light.png", "脸A.png", "脸B.png",
+			} {
+				writeTextureFile(t, dir, file, encodeColorPNG(2+index, 2))
+			}
+			writeTextureFile(t, dir, "draw.ini", []byte(`[Constants]
+global persist $color = 0
+[KeyColor]
+key = c
+type = cycle
+$color = 0,1
+`+viewerSplitZZMIBody+test.drawCount+`if $color == 1
+    Resource\ZZMI\Diffuse = ref ResourceAtlas
+endif
+`+viewerSplitZZMIDraw+`
+[ResourceAtlas]
+filename = local.png
+`))
+			writeTextureFile(t, dir, "textures.ini", []byte(`[Constants]
+global persist $color = 0
+global $attack = 0
+[KeyColor]
+key = c
+type = cycle
+$color = 0,1,2
+[TextureOverrideBody]
+hash = 8a512b21
+`+test.donorFilters+`if $attack > 0
+    Resource\ZZMI\Diffuse = ref ResourceAttack
+else
+    if $color == 0
+        Resource\ZZMI\Diffuse = ref ResourceAtlas
+    elif $color == 1.0 || $color == 2
+        Resource\ZZMI\Diffuse = ref ResourceAlternate
+    endif
+endif
+Resource\ZZMI\LightMap = ref ResourceLight
+run = CommandList\ZZMI\SetTextures
+[TextureOverride0YE脸A]
+hash = b078ff22
+match_first_index = 0
+if $color == 0
+    Resource\ZZMI\Diffuse = ref ResourceFaceA
+else
+    Resource\ZZMI\Diffuse = ref ResourceFaceB
+endif
+run = CommandList\ZZMI\SetTextures
+[TextureOverride0YE脸B]
+hash = b078ff23
+match_first_index = 0
+if $color != 0.0
+    Resource\ZZMI\Diffuse = ref ResourceFaceB
+else
+    Resource\ZZMI\Diffuse = ref ResourceFaceA
+endif
+run = CommandList\ZZMI\SetTextures
+[ResourceAtlas]
+filename = base.png
+[ResourceAlternate]
+filename = alternate.png
+[ResourceAttack]
+filename = attack.png
+[ResourceLight]
+filename = light.png
+[ResourceFaceA]
+filename = 脸A.png
+[ResourceFaceB]
+filename = 脸B.png
+`))
+
+			result := loadViewerDir(t, dir).result
+			for _, test := range []struct {
+				drawColor, textureColor int
+				diffuse                 string
+				face                    string
+			}{
+				{0, 0, "base.png", "脸A.png"},
+				{0, 1, "alternate.png", "脸B.png"},
+				{0, 2, "alternate.png", "脸B.png"},
+				{1, 0, "local.png", "脸A.png"},
+				{1, 2, "local.png", "脸B.png"},
+			} {
+				resolved, states := EvaluateViewerState(result, map[string]any{
+					"draw::color": test.drawColor, "textures::color": test.textureColor,
+				}, "")
+				if len(states) != 1 || states[0].TexKey != "diffuse::"+test.diffuse ||
+					states[0].LightMapKey != "light_map::light.png" {
+					t.Errorf("draw color %d, donor color %d: meshes = %+v, want %s and light.png",
+						test.drawColor, test.textureColor, states, test.diffuse)
+				}
+				if face := ViewerFaceTexture(result, resolved, ""); face != "diffuse::"+test.face {
+					t.Errorf("donor color %d: face = %q, want %s", test.textureColor, face, test.face)
+				}
+			}
+		})
+	}
+}
+
+func TestLoadModViewerBindsSplitZZMITextureViaIndirectState(t *testing.T) {
+	for _, test := range []struct {
+		name   string
+		update string
+	}{
+		{"key effect", "$palette = 1\n"},
+		{"present rule", `[Present]
+if $mode == 1
+    $palette = 1.0
+else
+    $palette = 0
+endif
+`},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeViewerGeometry(t, dir)
+			for index, file := range []string{"base.png", "alternate.png"} {
+				writeTextureFile(t, dir, file, encodeColorPNG(2+index, 2))
+			}
+			writeTextureFile(t, dir, "draw.ini", []byte(viewerSplitZZMIBody+viewerSplitZZMIDraw))
+			writeTextureFile(t, dir, "textures.ini", []byte(`[Constants]
+global persist $mode = 0
+global $palette = 0
+[KeyMode]
+key = c
+type = cycle
+$mode = 0,1
+`+test.update+viewerSplitZZMIBody+`if $palette == 0
+    Resource\ZZMI\Diffuse = ref ResourceBase
+else
+    Resource\ZZMI\Diffuse = ref ResourceAlt
+endif
+run = CommandList\ZZMI\SetTextures
+[ResourceBase]
+filename = base.png
+[ResourceAlt]
+filename = alternate.png
+`))
+			result := loadViewerDir(t, dir).result
+			mode := findViewerVariable(result, "textures::mode")
+			if mode == nil {
+				t.Fatal("missing donor mode toggle")
+			}
+			for _, state := range []struct {
+				values map[string]any
+				want   string
+			}{
+				{nil, "diffuse::base.png"},
+				{ApplyViewerVariableSelection(result.DefaultState, *mode, 1), "diffuse::alternate.png"},
+			} {
+				_, meshes := EvaluateViewerState(result, state.values, "")
+				if len(meshes) != 1 || meshes[0].TexKey != state.want {
+					t.Errorf("meshes = %+v, want %q", meshes, state.want)
+				}
+			}
+		})
+	}
+}
+
+func TestLoadModViewerRejectsIncompleteSplitZZMITexturesInEitherINIOrder(t *testing.T) {
+	const donor = `[Constants]
+global persist $color = 0
+[KeyColor]
+type = cycle
+key = c
+$color = 0,1
+` + viewerSplitZZMIBody + `if $color == 0
+    Resource\ZZMI\Diffuse = ref ResourceSafe
+else
+    Resource\ZZMI\Diffuse = ref ResourceEscapes
+endif
+run = CommandList\ZZMI\SetTextures
+[ResourceSafe]
+filename = valid.png
+[ResourceEscapes]
+filename = ..\..\outside.png
+`
+	for _, files := range [][2]string{{"a-draw.ini", "b-textures.ini"}, {"b-draw.ini", "a-textures.ini"}} {
+		t.Run(files[0], func(t *testing.T) {
+			dir := t.TempDir()
+			writeViewerGeometry(t, dir)
+			writeTextureFile(t, dir, "valid.png", encodeTinyPNG())
+			writeTextureFile(t, dir, files[0], []byte(viewerSplitZZMIBody+viewerSplitZZMIDraw))
+			writeTextureFile(t, dir, files[1], []byte(donor))
+			result := loadViewerDir(t, dir).result
+			_, meshes := EvaluateViewerState(result, nil, "")
+			if len(meshes) != 1 || meshes[0].TexKey != "" {
+				t.Fatalf("meshes = %+v, want no diffuse from the incomplete override", meshes)
+			}
+		})
+	}
+}
+
 func TestLoadModViewerPrefersExplicitFaceToSplitZZMIFallback(t *testing.T) {
 	dir := t.TempDir()
 	writeViewerGeometry(t, dir)

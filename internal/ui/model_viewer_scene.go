@@ -20,6 +20,7 @@ import (
 type viewerScene struct {
 	ahaExpression [2]uint32
 	transport     modelviewer.ModelViewerTransport
+	initialForm   string
 	meshes        []*viewerMesh
 	// genshinFace is set when a GIMI mod draws a face, of its own or from the original model. Most replace only the
 	// body, hair and dress, and the game draws its face.

@@ -48,11 +48,16 @@ func buildViewerScene(
 		scene.meshes[i].pinned = deformed[info.ID]
 	}
 
+	var visible []modelviewer.ModelViewerMeshTransport
 	decoded := make([]*viewerMesh, len(scene.meshes))
 	group, groupCtx := errgroup.WithContext(ctx)
 	group.SetLimit(viewerLoadConcurrency)
 	for i, mesh := range scene.meshes {
-		if !mesh.pinned && (i >= len(states) || !states[i].Visible) {
+		shown := i < len(states) && states[i].Visible
+		if shown {
+			visible = append(visible, mesh.info)
+		}
+		if !mesh.pinned && !shown {
 			continue
 		}
 		group.Go(func() error {
@@ -65,6 +70,9 @@ func buildViewerScene(
 	}
 	if err := group.Wait(); err != nil {
 		return nil, err
+	}
+	if minimum, maximum, ok := viewerBounds(visible, scene.world); ok {
+		scene.minimum, scene.maximum = minimum, maximum
 	}
 	for i, mesh := range decoded {
 		if mesh != nil {

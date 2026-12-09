@@ -322,6 +322,28 @@ func (match zzmiDrawMatch) mayMatchSameDraw(other zzmiDrawMatch) bool {
 		zzmiDrawValuesOverlap(match.indexCount, other.indexCount)
 }
 
+func matchSplitZZMITexture(
+	matches map[zzmiTextureMatch]zzmiTextureOverride,
+	draw zzmiTextureMatch,
+) zzmiTextureOverride {
+	if exact, exists := matches[draw]; exists {
+		return exact
+	}
+	var match zzmiTextureOverride
+	for key, override := range matches {
+		if key.hash != draw.hash || key.name != draw.name || key.priority != draw.priority ||
+			key.firstIndex != "" && key.firstIndex != draw.firstIndex ||
+			key.indexCount != "" && key.indexCount != draw.indexCount {
+			continue
+		}
+		if override.bindings == nil || match.bindings != nil {
+			return zzmiTextureOverride{}
+		}
+		match = override
+	}
+	return match
+}
+
 func zzmiDrawValuesOverlap(left, right string) bool {
 	rightRanges := zzmiDrawIndexRanges(right)
 	for _, a := range zzmiDrawIndexRanges(left) {
@@ -366,40 +388,66 @@ func zzmiDrawIndexRanges(filter string) [2]zzmiDrawIndexRange {
 }
 
 type zzmiTextureOverride struct {
-	ini       int
-	resources map[string]modINISection
+	ini      int
+	bindings map[string][]zzmiTextureBinding
+	domains  map[string][]any
+}
+
+type zzmiTextureBinding struct {
+	resource   modINISection
+	conditions ModelViewerDNF
 }
 
 func collectSplitZZMITextures(
-	parsed []modelViewerParsedINI,
+	unnamespacedINIs [][]modINISection,
 	iniPaths []string,
 	drawINI int,
 ) map[zzmiTextureMatch]zzmiTextureOverride {
 	dir := filepath.Dir(iniPaths[drawINI])
 	matches := make(map[zzmiTextureMatch]zzmiTextureOverride)
-	for index, ini := range parsed {
-		if index == drawINI || ini.Namespace != "" || !platform.SamePathFold(dir, filepath.Dir(iniPaths[index])) ||
-			slices.ContainsFunc(ini.Sections, sectionHasIBOrDraw) {
+	for index, sections := range unnamespacedINIs {
+		if index == drawINI || len(sections) == 0 || !platform.SamePathFold(dir, filepath.Dir(iniPaths[index])) ||
+			slices.ContainsFunc(sections, sectionHasIBOrDraw) {
 			continue
 		}
-		scanner := newModelViewerSymbolicRootScanner(ini.Sections, modelViewerConditionVariables{})
-		for _, section := range ini.Sections {
+		defaults := collectModelViewerDefaultVariables(sections)
+		domains := make(map[string][]any, len(defaults))
+		for name, value := range defaults {
+			if _, err := modelViewerNumber(value); err == nil {
+				domains[name] = []any{value}
+			}
+		}
+		for _, binding := range collectModelViewerSlotBindings(sections, defaults) {
+			_, effects := modelViewerDirectVariableMetadata(sections, binding, "")
+			for _, effect := range effects {
+				name := modelViewerNormalizeKey(effect.Var)
+				domains[name] = appendUniqueModelViewerValue(domains[name], effect.Value)
+			}
+		}
+		for _, rule := range extractModelViewerDirectStateRules(sections, defaults) {
+			domains[rule.Var] = appendUniqueModelViewerValue(domains[rule.Var], rule.Value)
+		}
+		scanner := newModelViewerSymbolicRootScanner(sections, modelViewerConditionVariables{
+			defaults: defaults,
+			domains:  domains,
+		})
+		for _, section := range sections {
 			if !strings.EqualFold(section.Header, "TextureOverride") {
 				continue
 			}
 			match := zzmiTextureMatchOf(section)
-			if match.hash == "" || match.firstIndex == "" || modelViewerSectionValue(section, "handling") != "" {
+			if match.hash == "" || modelViewerSectionValue(section, "handling") != "" {
 				continue
 			}
-			resources := splitZZMISectionTextures(section, scanner)
-			if len(resources) == 0 {
+			bindings := splitZZMISectionTextures(section, scanner)
+			if len(bindings) == 0 {
 				continue
 			}
 			if _, ambiguous := matches[match]; ambiguous {
 				matches[match] = zzmiTextureOverride{}
 				continue
 			}
-			matches[match] = zzmiTextureOverride{ini: index, resources: resources}
+			matches[match] = zzmiTextureOverride{ini: index, bindings: bindings, domains: scanner.variables.domains}
 		}
 	}
 	return matches
@@ -408,19 +456,24 @@ func collectSplitZZMITextures(
 func splitZZMISectionTextures(
 	section modINISection,
 	scanner *modelViewerSymbolicRootScanner,
-) map[string]modINISection {
+) map[string][]zzmiTextureBinding {
 	setTextures := -1
+	depth := 0
 	for index, line := range section.Lines {
-		key, value, ok := strings.Cut(line, "=")
-		if strings.HasPrefix(strings.ToLower(line), "if ") {
-			return nil
+		line = strings.TrimSpace(strings.SplitN(line, ";", 2)[0])
+		switch lower := strings.ToLower(line); {
+		case strings.HasPrefix(lower, "if "):
+			depth++
+		case lower == "endif":
+			depth--
 		}
+		key, value, ok := strings.Cut(line, "=")
 		if !ok {
 			continue
 		}
 		key, value = strings.ToLower(strings.TrimSpace(key)), strings.TrimSpace(value)
 		if key == "run" && strings.EqualFold(value, zzmiSetTextures) {
-			if setTextures >= 0 {
+			if setTextures >= 0 || depth != 0 {
 				return nil
 			}
 			setTextures = index
@@ -436,22 +489,49 @@ func splitZZMISectionTextures(
 		return nil
 	}
 	section.Lines = section.Lines[:setTextures]
-	state, _, err := scanner.scan(section, nil)
+	state, variables, err := scanner.scan(section, nil)
 	if err != nil || state.explicitDraw || len(state.buffers["ib"]) != 0 {
 		return nil
 	}
-	bindings := make(map[string]modINISection)
-	for key := range state.buffers {
-		if _, ok := modelViewerSemanticTextureRole(key); !ok || !strings.HasPrefix(key, zzmiResourcePrefix) {
+	// Render-time guards such as attack flags use their declared defaults when the viewer has no selector.
+	fixed := make(map[string]float64)
+	for name, value := range variables.defaults {
+		if len(variables.domains[name]) == 1 &&
+			modelViewerString(variables.domains[name][0]) == modelViewerString(value) {
+			if number, err := modelViewerNumber(value); err == nil {
+				fixed[name] = number
+			}
+		}
+	}
+	bindings := make(map[string][]zzmiTextureBinding)
+	for key, history := range state.buffers {
+		if !strings.HasPrefix(key, zzmiResourcePrefix) {
 			continue
 		}
-		assignments := state.bufferAssignments(key)
-		if len(assignments) != 1 || assignments[0].cleared || !modelViewerDNFIsTrue(assignments[0].conditions) {
+		if _, ok := modelViewerSemanticTextureRole(key); !ok {
 			continue
 		}
-		resource := scanner.lookup[modelViewerForeignSectionKey("Resource", assignments[0].resource)]
-		if isHashImageResource(modelViewerResource{Filename: modelViewerSectionValue(resource, "filename")}) {
-			bindings[key] = resource
+		assignments, unsure := state.walks.effective(history, modelViewerDNFTrue())
+		if len(unsure) > 0 {
+			continue
+		}
+		var variants []zzmiTextureBinding
+		var covered ModelViewerDNF
+		for _, assignment := range assignments {
+			conditions := foldModelViewerDrawLiterals(assignment.conditions, fixed)
+			if assignment.cleared || len(conditions) == 0 {
+				continue
+			}
+			resource := scanner.lookup[modelViewerForeignSectionKey("Resource", assignment.resource)]
+			if isHashImageResource(modelViewerResource{Filename: modelViewerSectionValue(resource, "filename")}) {
+				variants = append(variants, zzmiTextureBinding{resource: resource, conditions: conditions})
+				covered = modelViewerDNFMergeExact(covered, conditions)
+			}
+		}
+		// An uncovered state may still use a game texture. Seeding a partial set would promote its first file
+		// to the mesh's default texture.
+		if modelViewerDNFIsTrue(normalizeModelViewerDNFWithDomains(covered, variables.domains)) {
+			bindings[key] = variants
 		}
 	}
 	return bindings
@@ -485,17 +565,17 @@ func splitZZMIHasMatchingDraw(match zzmiDrawMatch, parsed []modelViewerParsedINI
 func applySplitZZMITextures(
 	sections []modINISection,
 	parsed []modelViewerParsedINI,
+	unnamespacedINIs [][]modINISection,
 	iniPaths []string,
 	drawINI int,
-	folder string,
-) ([]modINISection, string) {
+) ([]modINISection, []zzmiTextureBinding) {
 	if parsed[drawINI].Namespace != "" || len(parsed) < 2 ||
 		!slices.ContainsFunc(sections, sectionHasIBOrDraw) {
-		return sections, ""
+		return sections, nil
 	}
-	matches := collectSplitZZMITextures(parsed, iniPaths, drawINI)
+	matches := collectSplitZZMITextures(unnamespacedINIs, iniPaths, drawINI)
 	if len(matches) == 0 {
-		return sections, ""
+		return sections, nil
 	}
 
 	lookup := modelViewerAssignmentSectionLookup(sections)
@@ -513,10 +593,7 @@ func applySplitZZMITextures(
 			return alias
 		}
 		resource.Name = alias
-		setModelViewerSectionLines(&resource, resource.Lines)
-		added := []modINISection{resource}
-		rebaseModelViewerResources(added, iniPaths[ini], folder)
-		sections = append(sections, added[0])
+		sections = append(sections, resource)
 		imported[key] = alias
 		return alias
 	}
@@ -525,9 +602,8 @@ func applySplitZZMITextures(
 		if !strings.EqualFold(section.Header, "TextureOverride") || !sectionHasIBOrDraw(section) {
 			continue
 		}
-		match := zzmiTextureMatchOf(section)
-		override := matches[match]
-		if len(override.resources) == 0 || !slices.ContainsFunc(section.Lines, func(line string) bool {
+		override := matchSplitZZMITexture(matches, zzmiTextureMatchOf(section))
+		if len(override.bindings) == 0 || !slices.ContainsFunc(section.Lines, func(line string) bool {
 			key, value, ok := strings.Cut(line, "=")
 			return ok && strings.EqualFold(strings.TrimSpace(key), "run") &&
 				strings.EqualFold(strings.TrimSpace(value), zzmiSetTextures)
@@ -535,9 +611,11 @@ func applySplitZZMITextures(
 			continue
 		}
 		var bindings []string
-		for _, key := range slices.Sorted(maps.Keys(override.resources)) {
-			if alias := importTexture(override.ini, override.resources[key]); alias != "" {
-				bindings = append(bindings, key+" = ref Resource"+alias)
+		for _, key := range slices.Sorted(maps.Keys(override.bindings)) {
+			for _, binding := range override.bindings[key] {
+				if alias := importTexture(override.ini, binding.resource); alias != "" {
+					bindings = appendSplitZZMITextureLines(bindings, key+" = ref Resource"+alias, binding.conditions)
+				}
 			}
 		}
 		if len(bindings) > 0 {
@@ -546,16 +624,17 @@ func applySplitZZMITextures(
 		}
 	}
 
-	// The game supplies the face mesh. Accept a face file from a paired INI only
-	// when the candidates agree and the draw is still supplied by the game.
-	var face modINISection
-	var faceINI int
+	// Accept the face variants only if the paired texture overrides agree and the game still draws the face.
+	var face zzmiTextureOverride
 	draws := make(map[zzmiDrawMatch]bool)
 	dir := filepath.Dir(iniPaths[drawINI])
 	for match, override := range matches {
-		resource := override.resources[zzmiDiffuse]
-		file := modelViewerSectionValue(resource, "filename")
-		if !companions[override.ini] || !modelViewerNameHasFace(filepath.Base(file)) {
+		diffuse := override.bindings[zzmiDiffuse]
+		if match.firstIndex == "" || !companions[override.ini] || len(diffuse) == 0 ||
+			slices.ContainsFunc(diffuse, func(binding zzmiTextureBinding) bool {
+				name := filepath.Base(modelViewerSectionValue(binding.resource, "filename"))
+				return !modelViewerNameHasFace(name) && !strings.ContainsAny(name, "脸臉")
+			}) {
 			continue
 		}
 		hasDraw, found := draws[match.zzmiDrawMatch]
@@ -566,14 +645,70 @@ func applySplitZZMITextures(
 		if hasDraw {
 			continue
 		}
-		if face.Name != "" && !platform.SamePathFold(modelViewerSectionValue(face, "filename"), file) {
-			return sections, ""
+		if face.bindings != nil && !splitZZMIFaceTexturesAgree(face, override) {
+			return sections, nil
 		}
-		face, faceINI = resource, override.ini
+		face = override
 	}
-	if face.Name == "" {
-		return sections, ""
+	faceBindings := face.bindings[zzmiDiffuse]
+	importedFace := make([]zzmiTextureBinding, 0, len(faceBindings))
+	for _, binding := range faceBindings {
+		alias := importTexture(face.ini, binding.resource)
+		if alias == "" {
+			return sections, nil
+		}
+		binding.resource.Name = alias
+		importedFace = append(importedFace, binding)
 	}
-	alias := importTexture(faceINI, face)
-	return sections, alias
+	return sections, importedFace
+}
+
+// Each pass covers its domain with effective bindings. They disagree only if
+// two different files can be selected in the same state.
+func splitZZMIFaceTexturesAgree(left, right zzmiTextureOverride) bool {
+	domains := left.domains
+	if left.ini != right.ini {
+		domains = maps.Clone(domains)
+		for name, values := range right.domains {
+			combined := slices.Clip(domains[name])
+			for _, value := range values {
+				combined = appendUniqueModelViewerValue(combined, value)
+			}
+			domains[name] = combined
+		}
+	}
+	for _, a := range left.bindings[zzmiDiffuse] {
+		for _, b := range right.bindings[zzmiDiffuse] {
+			if platform.SamePathFold(
+				modelViewerSectionValue(a.resource, "filename"),
+				modelViewerSectionValue(b.resource, "filename"),
+			) || !modelViewerDNFIntersects(a.conditions, b.conditions) {
+				continue
+			}
+			disjoint, exact := modelViewerDNFNotExact(modelViewerDNFAnd(a.conditions, b.conditions))
+			if !exact || !modelViewerDNFIsTrue(normalizeModelViewerDNFWithDomains(disjoint, domains)) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func appendSplitZZMITextureLines(lines []string, assignment string, conditions ModelViewerDNF) []string {
+	if modelViewerDNFIsTrue(conditions) {
+		return append(lines, assignment)
+	}
+	groups := make([]string, 0, len(conditions))
+	for _, group := range conditions {
+		clauses := make([]string, 0, len(group))
+		for _, clause := range group {
+			operator := " == "
+			if clause.Negate {
+				operator = " != "
+			}
+			clauses = append(clauses, "$"+clause.Var+operator+clause.Value)
+		}
+		groups = append(groups, strings.Join(clauses, " && "))
+	}
+	return append(lines, "if "+strings.Join(groups, " || "), assignment, "endif")
 }

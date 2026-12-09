@@ -1,14 +1,59 @@
 package ui
 
 import (
+	"context"
+	"fmt"
 	"math"
 	"testing"
 	"time"
 
 	"github.com/myparsleycat/fairy"
+
+	modelviewer "nahida.live/desktop/internal/tools/model_viewer"
 )
 
 const cameraTestStep = 1.0 / 60
+
+func TestViewerOpeningCameraFramesInitialMeshes(t *testing.T) {
+	transport := modelviewer.ModelViewerTransport{
+		MaterialProfile: "zzmi",
+		Forms:           []modelviewer.ModelViewerForm{{ID: "."}, {ID: "Transformation"}},
+		Meshes: []modelviewer.ModelViewerMeshTransport{
+			{
+				ID: "base", Form: ".", GeometryURL: "base", Conditions: modelviewer.ModelViewerDNF{{}},
+				Bounds: &modelviewer.ModelViewerBounds{Min: [3]float64{-1, 0, -1}, Max: [3]float64{1, 2, 1}},
+			},
+			{
+				ID:          "transformed",
+				Form:        "Transformation",
+				GeometryURL: "transformed",
+				Conditions:  modelviewer.ModelViewerDNF{{}},
+				Bounds:      &modelviewer.ModelViewerBounds{Min: [3]float64{99, 0, -1}, Max: [3]float64{101, 2, 1}},
+			},
+		},
+	}
+	const form = "."
+	_, states := modelviewer.EvaluateViewerState(transport, nil, form)
+	read := func(_ context.Context, url string) ([]byte, error) {
+		if url != "base" {
+			return nil, fmt.Errorf("unexpected geometry: %s", url)
+		}
+		return testMVG3SingleVertex([3]float32{0, 0, 0}), nil
+	}
+	scene, err := buildViewerScene(t.Context(), read, transport, states)
+	if err != nil {
+		t.Fatal(err)
+	}
+	camera := frameOrbit(scene.minimum, scene.maximum)
+	if camera.target != (vec3{0, 1, 0}) || camera.radius != 1 {
+		t.Fatalf(
+			"initial form %q with base geometry only frames center %v, radius %v",
+			form,
+			camera.target,
+			camera.radius,
+		)
+	}
+}
 
 func TestModelViewerDragRespondsImmediately(t *testing.T) {
 	t.Parallel()

@@ -379,6 +379,8 @@ func (t *Service) configureLoadedModelViewerState(
 ) {
 	transport.ComputeDeformers = prepared.computeDeformers
 	transport.Forms = prepared.forms
+	transport.preferRootForm = transport.MaterialProfile == modelViewerZZMIProfile &&
+		prepared.hasZZMIAlternateForms(folder)
 	transport.INIs = prepared.inis
 	transport.bangOverrides = prepared.bangOverrides
 	configureModelViewerState(transport, prepared, includeAllStateVariables)
@@ -562,38 +564,52 @@ func (t *Service) prepareModelViewerGeometry(
 		}
 	}
 	type builtUnit struct {
-		scoped            modelViewerScopedUnit
-		sections          []modINISection
-		resources         []modelViewerResource
-		splitFaceResource string
+		scoped    modelViewerScopedUnit
+		sections  []modINISection
+		resources []modelViewerResource
+		splitFace []zzmiTextureBinding
 		// hashTextures are the referenced resources of a unit that draws
 		// nothing, which can only replace textures by hash.
 		hashTextures []modelViewerResource
 	}
 	built := make([]builtUnit, len(units))
-	var declaredResourcePaths []string
+	unnamespacedINIs := make([][]modINISection, len(iniPaths))
 	for unitIndex, unit := range units {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
 		parseStartedAt := time.Now()
 		scoped := scopeModelViewerUnit(units, unitIndex, parsedINIs, iniPaths, scopes, unitByNamespace, folder)
-		sections, splitFaceResource := applySplitZZMITextures(
-			scoped.sections,
-			parsedINIs,
-			iniPaths,
-			unit.primary,
-			folder,
-		)
-		for key, value := range scoped.names {
-			prepared.variableNames[key] = value
-		}
-		for _, resource := range sanitizeModelViewerResourcePaths(sections, folder, folder, prepared.cache) {
+		for _, resource := range sanitizeModelViewerResourcePaths(scoped.sections, folder, folder, prepared.cache) {
 			t.log.Warn(
 				"Skipped unsafe Model Viewer resource path: "+sanitizeModelViewerLogValue(resource),
 				"StaticGlb.loadForViewer",
 			)
 		}
+		built[unitIndex].scoped = scoped
+		if unit.namespace == "" {
+			unnamespacedINIs[unit.primary] = scoped.sections
+		}
+		for key, value := range scoped.names {
+			prepared.variableNames[key] = value
+		}
+		prepared.parseMs += time.Since(parseStartedAt).Milliseconds()
+	}
+
+	var declaredResourcePaths []string
+	for unitIndex, unit := range units {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		parseStartedAt := time.Now()
+		scoped := built[unitIndex].scoped
+		sections, splitFace := applySplitZZMITextures(
+			scoped.sections,
+			parsedINIs,
+			unnamespacedINIs,
+			iniPaths,
+			unit.primary,
+		)
 		resources := resolveModelViewerEffectiveResourcesAt(
 			folder,
 			folder,
@@ -626,7 +642,7 @@ func (t *Service) prepareModelViewerGeometry(
 		prepared.sections = append(prepared.sections, sections...)
 		prepared.parseMs += time.Since(parseStartedAt).Milliseconds()
 		built[unitIndex] = builtUnit{
-			scoped: scoped, sections: sections, resources: resources, splitFaceResource: splitFaceResource,
+			scoped: scoped, sections: sections, resources: resources, splitFace: splitFace,
 		}
 		if !slices.ContainsFunc(sections, sectionHasIBOrDraw) {
 			built[unitIndex].hashTextures = lo.Filter(resources, func(resource modelViewerResource, _ int) bool {
@@ -780,11 +796,14 @@ func (t *Service) prepareModelViewerGeometry(
 			textureBindings,
 		)
 		var fallbackFace []hashImageFile
-		if splitFaceResource := built[unitIndex].splitFaceResource; splitFaceResource != "" {
+		for _, binding := range built[unitIndex].splitFace {
 			if index := slices.IndexFunc(resources, func(resource modelViewerResource) bool {
-				return resource.Name == splitFaceResource
+				return resource.Name == binding.resource.Name
 			}); index >= 0 && resources[index].Filename != "" {
-				fallbackFace = []hashImageFile{{file: resources[index].Filename, cond: modelViewerDNFTrue()}}
+				fallbackFace = append(
+					fallbackFace,
+					hashImageFile{file: resources[index].Filename, cond: binding.conditions},
+				)
 			}
 		}
 		faceAssignments := modelViewerFaceTextureAssignments(slices.Concat(face, fallbackFace))

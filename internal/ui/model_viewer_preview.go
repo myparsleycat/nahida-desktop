@@ -448,7 +448,7 @@ func (s *Shell) renderModelPreview(
 	if job.preset != nil {
 		state = viewerStateWithValues(state, transport.INIs, presetINIValues(job.info.Path, job.preset.INIs))
 	}
-	_, states := modelviewer.EvaluateViewerState(transport, state, "")
+	_, states := modelviewer.EvaluateViewerState(transport, state, transport.InitialForm(state))
 	transport, states = visiblePreviewTransport(transport, states)
 	if len(transport.Meshes) == 0 {
 		return nil, 0, errors.New("the mod draws no mesh in this toggle state")

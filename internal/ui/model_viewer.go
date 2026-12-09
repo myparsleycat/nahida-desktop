@@ -471,6 +471,8 @@ func (v *ModelViewer) loadScene(ctx context.Context) (scene *viewerScene, err er
 	var form string
 	if v.wallpaper != nil {
 		state, form = v.wallpaper.State, v.wallpaper.Form
+	} else {
+		form = transport.InitialForm(state)
 	}
 	_, states := modelviewer.EvaluateViewerState(transport, state, form)
 	scene, err = buildViewerScene(ctx, v.read, transport, states)
@@ -478,6 +480,7 @@ func (v *ModelViewer) loadScene(ctx context.Context) (scene *viewerScene, err er
 		release()
 		return nil, err
 	}
+	scene.initialForm = form
 	stage = "upload"
 	scene.gpu, err = uploadViewerScene(ctx, v.read, v.log, transport, viewerMeshUploads(scene))
 	if err != nil {
@@ -547,7 +550,7 @@ func (v *ModelViewer) install(scene *viewerScene) {
 	markViewerMeshes(scene)
 	v.state = v.defaultState()
 	v.preview, v.previewForm, v.previewVars = nil, nil, nil
-	v.form = ""
+	v.form = scene.initialForm
 	v.highlightGameTextures, v.textureInfoOpen = false, false
 	v.pendingVariants, v.pendingMeshes = nil, nil
 	v.liveBlendFailures = nil

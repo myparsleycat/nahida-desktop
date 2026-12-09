@@ -1360,6 +1360,173 @@ endif
 	}
 }
 
+func TestLoadModViewerKeepsZZMIFrameFlagsAtRest(t *testing.T) {
+	dir := t.TempDir()
+	writeViewerGeometry(t, dir)
+	writeTextureFile(t, dir, "body.ib", modelViewerUint32Bytes([]uint32{0, 1, 2, 3, 4, 5, 1, 2, 3}))
+	writeTextureFile(t, dir, "body.png", encodeTinyPNG())
+	writeTextureFile(t, dir, "mod.ini", []byte(`[Constants]
+global $active = 0
+global $object_detected = 0
+global $attack = 0
+global $transformed = 0
+global persist $debug = 0
+[KeyDebug]
+type = cycle
+key = d
+$debug = 0,1
+[Present]
+$active = $object_detected
+$object_detected = 0
+$transformed = $attack
+$attack = 0
+[TextureOverrideAttack]
+hash = 12345678
+$attack = 1
+[TextureOverrideDetector]
+hash = 3456789a
+$object_detected = 1
+[TextureOverrideBody]
+hash = 23456789
+ib = ResourceBodyIB
+vb0 = ResourcePos
+vb1 = ResourceTc
+Resource\ZZMI\Diffuse = ref ResourceDiffuse
+run = CommandList\ZZMI\SetTextures
+if $active == 1
+    if $transformed == 0
+        drawindexed = 3, 0, 0
+    else
+        drawindexed = 3, 3, 0
+    endif
+endif
+if $active == 0 && $debug == 1
+    drawindexed = 3, 6, 0
+endif
+[ResourceDiffuse]
+filename = body.png
+`+viewerBodyResources))
+	result := loadViewerDir(t, dir).result
+
+	_, states := EvaluateViewerState(result, nil, "")
+	var visible []int
+	for index, state := range states {
+		if state.Visible {
+			visible = append(visible, index)
+		}
+	}
+	if !slices.Equal(visible, []int{0}) {
+		t.Fatalf("visible draws = %v, want only the resting draw", visible)
+	}
+}
+
+func TestLoadModViewerKeepsMeshDrawsWithJointZZMIFrameFlags(t *testing.T) {
+	dir := t.TempDir()
+	writeViewerGeometry(t, dir)
+	writeTextureFile(t, dir, "body.ib", modelViewerUint32Bytes([]uint32{0, 1, 2, 3, 4, 5}))
+	writeTextureFile(t, dir, "body.png", encodeTinyPNG())
+	writeTextureFile(t, dir, "mod.ini", []byte(`[Constants]
+global $mainDetected = 0
+global $alternateDetected = 0
+global $main = 0
+global $alternate = 0
+[Present]
+$main = $mainDetected
+$alternate = $alternateDetected
+$mainDetected = 0
+$alternateDetected = 0
+[TextureOverrideMainDetector]
+hash = 12345678
+$mainDetected = 1
+[TextureOverrideAlternateDetector]
+hash = 3456789a
+$alternateDetected = 1
+[TextureOverrideBody]
+hash = 23456789
+ib = ResourceBodyIB
+vb0 = ResourcePos
+vb1 = ResourceTc
+Resource\ZZMI\Diffuse = ref ResourceDiffuse
+run = CommandList\ZZMI\SetTextures
+if $main == 1 && $alternate == 0
+    drawindexed = 3, 0, 0
+endif
+if $main == 0 && $alternate == 1
+    drawindexed = 3, 3, 0
+endif
+[ResourceDiffuse]
+filename = body.png
+`+viewerBodyResources))
+	result := loadViewerDir(t, dir).result
+	_, states := EvaluateViewerState(result, nil, "")
+	if !slices.ContainsFunc(states, func(state ViewerMeshState) bool { return state.Visible }) {
+		t.Fatalf("joint frame flags hid every draw: %+v", states)
+	}
+}
+
+func TestLoadModViewerOpensZZMIRootOnlyForAlternateDraws(t *testing.T) {
+	for _, test := range []struct {
+		name, hash, firstIndex, wantForm, extraRoot string
+	}{
+		{name: "alternate draw", hash: "23456789", firstIndex: "0", wantForm: "."},
+		{name: "separate draw range", hash: "23456789", firstIndex: "3"},
+		{name: "independent component", hash: "12345678", firstIndex: "0"},
+		{
+			name: "independent component with a root texture override", hash: "12345678", firstIndex: "0",
+			extraRoot: `[TextureOverridePartDiffuse]
+hash = 12345678
+this = ResourceBody
+`,
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeViewerGeometry(t, dir)
+			writeTextureFile(t, dir, "body.png", encodeTinyPNG())
+			writeTextureFile(t, dir, "mod.ini", []byte(`[Constants]
+global persist $body = 1
+[KeyBody]
+type = cycle
+key = c
+$body = 0,1
+[TextureOverrideBody]
+hash = 23456789
+match_first_index = 0
+ib = ResourceBodyIB
+vb0 = ResourcePos
+vb1 = ResourceTc
+Resource\ZZMI\Diffuse = ref ResourceBody
+run = CommandList\ZZMI\SetTextures
+if $body == 1
+    drawindexed = 3, 0, 0
+endif
+[ResourceBody]
+filename = body.png
+`+viewerBodyResources+test.extraRoot))
+			writeTextureFile(t, dir, "Alternate/mod.ini", []byte("[TextureOverridePart]\nhash = "+test.hash+
+				"\nmatch_first_index = "+test.firstIndex+"\n"+viewerSplitZZMIDraw))
+			writeViewerGeometry(t, filepath.Join(dir, "Alternate"))
+			result := loadViewerDir(t, dir).result
+
+			if form := result.InitialForm(nil); form != test.wantForm {
+				t.Fatalf("default form = %q, want %q", form, test.wantForm)
+			}
+			state := map[string]any{"mod::body": 0}
+			form := result.InitialForm(state)
+			_, meshes := EvaluateViewerState(result, state, form)
+			var visibleForms []string
+			for index, mesh := range meshes {
+				if mesh.Visible {
+					visibleForms = append(visibleForms, result.Meshes[index].Form)
+				}
+			}
+			if form != "" || !slices.Equal(visibleForms, []string{"Alternate"}) {
+				t.Fatalf("form = %q, visible forms = %v, want All showing Alternate", form, visibleForms)
+			}
+		})
+	}
+}
+
 func TestLoadModViewerKeepsCrossIBTargetDraw(t *testing.T) {
 	const skinIB = `
 [ResourceSkinIB]

@@ -80,7 +80,7 @@ func viewerEvalDNFSatisfied(dnf ModelViewerDNF, state map[string]any) bool {
 			if !ok {
 				continue
 			}
-			equal := modelViewerString(current) == clause.Value
+			equal := equalModelViewerDNFValues(modelViewerString(current), clause.Value)
 			if equal == clause.Negate {
 				matched = false
 				break
@@ -195,11 +195,9 @@ func evaluateViewerTransportInForm(payload ModelViewerTransport, state map[strin
 	for index, mesh := range payload.Meshes {
 		positionIndex := viewerEvalResolvePositionIndex(mesh.PositionVariants, resolved)
 		inForm := viewerFormVisible(mesh.Form, form)
-		visible := inForm && viewerEvalDNFSatisfied(mesh.Conditions, resolved) &&
-			(len(mesh.PositionVariants) == 0 || positionIndex != nil)
 		evaluated.Meshes[index] = viewerEvalMesh{
 			ID:                   mesh.ID,
-			Visible:              visible,
+			Visible:              inForm && viewerEvalMeshVisible(mesh, resolved, positionIndex),
 			OriginalHairHidden:   inForm && viewerEvalDNFSatisfied(mesh.OriginalHairOverride, resolved),
 			TexKey:               viewerEvalResolveTexture(mesh.TextureVariants, mesh.TexKey, resolved),
 			NormalMapKey:         viewerEvalResolveTexture(mesh.NormalMapVariants, mesh.NormalMapKey, resolved),
@@ -219,6 +217,11 @@ func evaluateViewerTransportInForm(payload ModelViewerTransport, state map[strin
 		}
 	}
 	return evaluated
+}
+
+func viewerEvalMeshVisible(mesh ModelViewerMeshTransport, resolved map[string]any, positionIndex *int) bool {
+	return viewerEvalDNFSatisfied(mesh.Conditions, resolved) &&
+		(len(mesh.PositionVariants) == 0 || positionIndex != nil)
 }
 
 func viewerEvalChoiceKeys(choices []ModelViewerTextureChoice, resolved map[string]any) []string {
