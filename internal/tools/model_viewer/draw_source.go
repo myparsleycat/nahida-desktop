@@ -223,7 +223,7 @@ func (d DrawSource) TriangleVerticesContext(ctx context.Context, face int) ([3]u
 	}
 	path := d.IBPath
 	if d.files != nil {
-		path, err = d.files.path(path)
+		path, err = d.files.pathContext(ctx, path)
 		if err != nil {
 			return [3]uint32{}, fmt.Errorf("resolve index buffer %q: %w", d.IBPath, err)
 		}
