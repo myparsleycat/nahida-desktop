@@ -1,18 +1,3 @@
-func TestModelViewerSiblingTexcoordFilenamesPreserveZstandardSuffix(t *testing.T) {
-	t.Parallel()
-	got := modelViewerSiblingTexcoordFilenames(modelViewerResource{
-		Name: "BodyPosition",
-		Filename: "Textures/BodyPosition.buf.zst",
-	})
-	want := []string{
-		"Textures/BodyTexcoord.buf.zst",
-		"Textures/BodyPositionTexcoord.buf.zst",
-	}
-	if !slices.Equal(got, want) {
-		t.Fatalf("sibling candidates = %v, want %v", got, want)
-	}
-}
-
 package modelviewer
 
 import (
@@ -27,6 +12,21 @@ import (
 
 	"nahida.live/desktop/internal/infra"
 )
+
+func TestModelViewerSiblingTexcoordFilenamesPreserveZstandardSuffix(t *testing.T) {
+	t.Parallel()
+	got := modelViewerSiblingTexcoordFilenames(modelViewerResource{
+		Name:     "BodyPosition",
+		Filename: "Textures/BodyPosition.buf.zst",
+	})
+	want := []string{
+		"Textures/BodyTexcoord.buf.zst",
+		"Textures/BodyPositionTexcoord.buf.zst",
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("sibling candidates = %v, want %v", got, want)
+	}
+}
 
 const packedObjectAnimShader = `
 struct VertexAttributes {
