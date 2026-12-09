@@ -63,7 +63,7 @@ func TestModFilesResolvesOneCopyAndPrefersOriginal(t *testing.T) {
 	}
 }
 
-func TestModFilesResolvesXXMIZstandardAssetsAndHidesArchiveSuffix(t *testing.T) {
+func TestModFilesResolvesXXMIZstandardAssetsWithoutChangingSource(t *testing.T) {
 	root := t.TempDir()
 	store, err := appdata.Open(t.TempDir())
 	if err != nil {
@@ -77,9 +77,10 @@ func TestModFilesResolvesXXMIZstandardAssetsAndHidesArchiveSuffix(t *testing.T) 
 		t.Fatal(err)
 	}
 	defer func() { _ = encoder.Close() }()
-	logical := filepath.Join(root, "Albedo.dds")
+	logical := filepath.Join(root, "Albedo.dds.zst")
 	payload := []byte("decoded DDS bytes")
-	if err := os.WriteFile(logical+".zst", encoder.EncodeAll(payload, nil), 0o600); err != nil {
+	encoded := encoder.EncodeAll(payload, nil)
+	if err := os.WriteFile(logical, encoded, 0o600); err != nil {
 		t.Fatal(err)
 	}
 
@@ -87,8 +88,8 @@ func TestModFilesResolvesXXMIZstandardAssetsAndHidesArchiveSuffix(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(entries) != 1 || entries[0].Name() != "Albedo.dds" {
-		t.Fatalf("logical entries = %v, want only Albedo.dds", entries)
+	if len(entries) != 1 || entries[0].Name() != "Albedo.dds.zst" {
+		t.Fatalf("directory entries = %v, want Albedo.dds.zst", entries)
 	}
 
 	resolved, err := files.path(logical)
@@ -101,12 +102,21 @@ func TestModFilesResolvesXXMIZstandardAssetsAndHidesArchiveSuffix(t *testing.T) 
 	if data, err := files.readFile(logical); err != nil || !bytes.Equal(data, payload) {
 		t.Fatalf("decoded contents = %q, %v", data, err)
 	}
-
-	if err := os.WriteFile(logical, []byte("plain DDS"), 0o600); err != nil {
-		t.Fatal(err)
+	if source, err := os.ReadFile(logical); err != nil || !bytes.Equal(source, encoded) {
+		t.Fatalf("compressed source was modified: %v", err)
 	}
-	if data, err := files.readFile(logical); err != nil || string(data) != "plain DDS" {
-		t.Fatalf("plain file did not take priority: %q, %v", data, err)
+}
+
+func TestModelViewerCompressedResourceExtensionAndStem(t *testing.T) {
+	t.Parallel()
+	if got := modelViewerResourceExtension("Body.buf.zst"); got != ".buf" {
+		t.Fatalf("compressed buffer extension = %q, want .buf", got)
+	}
+	if got := modelViewerResourceExtension("Diffuse.DDS.ZST"); got != ".dds" {
+		t.Fatalf("compressed texture extension = %q, want .dds", got)
+	}
+	if got := modelViewerResourceStem("Mesh.ib.zst"); got != "Mesh" {
+		t.Fatalf("compressed resource stem = %q, want Mesh", got)
 	}
 }
 
