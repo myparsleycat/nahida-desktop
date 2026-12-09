@@ -13,18 +13,43 @@ import (
 	"nahida.live/desktop/internal/infra"
 )
 
-func TestModelViewerSiblingTexcoordFilenamesPreserveZstandardSuffix(t *testing.T) {
+func TestModelViewerSiblingTexcoordFilenamesProbeMixedCompression(t *testing.T) {
 	t.Parallel()
-	got := modelViewerSiblingTexcoordFilenames(modelViewerResource{
-		Name:     "BodyPosition",
-		Filename: "Textures/BodyPosition.buf.zst",
-	})
-	want := []string{
-		"Textures/BodyTexcoord.buf.zst",
-		"Textures/BodyPositionTexcoord.buf.zst",
+	tests := []struct {
+		name     string
+		filename string
+		want     []string
+	}{
+		{
+			name:     "compressed position prefers compressed sibling then plain fallback",
+			filename: "Textures/BodyPosition.buf.zst",
+			want: []string{
+				"Textures/BodyTexcoord.buf.zst",
+				"Textures/BodyTexcoord.buf",
+				"Textures/BodyPositionTexcoord.buf.zst",
+				"Textures/BodyPositionTexcoord.buf",
+			},
+		},
+		{
+			name:     "plain position prefers plain sibling then compressed fallback",
+			filename: "Textures/BodyPosition.buf",
+			want: []string{
+				"Textures/BodyTexcoord.buf",
+				"Textures/BodyTexcoord.buf.zst",
+				"Textures/BodyPositionTexcoord.buf",
+				"Textures/BodyPositionTexcoord.buf.zst",
+			},
+		},
 	}
-	if !slices.Equal(got, want) {
-		t.Fatalf("sibling candidates = %v, want %v", got, want)
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			got := modelViewerSiblingTexcoordFilenames(modelViewerResource{
+				Name: "BodyPosition", Filename: test.filename,
+			})
+			if !slices.Equal(got, test.want) {
+				t.Fatalf("sibling candidates = %v, want %v", got, test.want)
+			}
+		})
 	}
 }
 

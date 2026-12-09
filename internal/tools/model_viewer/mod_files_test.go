@@ -110,6 +110,63 @@ func TestModFilesResolvesXXMIZstandardAssetsWithoutChangingSource(t *testing.T) 
 	}
 }
 
+func TestModFilesInspectionRestoreIsBoundedAndEphemeral(t *testing.T) {
+	root := t.TempDir()
+	store, err := appdata.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := &modFiles{ctx: t.Context(), root: root, requested: root, store: store}
+	t.Cleanup(func() { _ = files.close() })
+
+	encoder, err := zstd.NewWriter(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = encoder.Close() }()
+
+	limit := int64(1 << 20)
+	oversized := filepath.Join(root, "Oversized.dds.zst")
+	oversizedBytes := encoder.EncodeAll(bytes.Repeat([]byte("x"), int(limit)+1), nil)
+	if err := os.WriteFile(oversized, oversizedBytes, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := files.inspectionPath(t.Context(), oversized, limit); !errors.Is(err, errModelViewerInspectionLimit) {
+		t.Fatalf("oversized inspection error = %v, want inspection limit", err)
+	}
+	if files.bytes != 0 {
+		t.Fatalf("inspection charged %d retained bytes, want 0", files.bytes)
+	}
+	if used, failure := files.restorationStatus(); used || failure != nil {
+		t.Fatalf("inspection changed restoration status: used=%t failure=%v", used, failure)
+	}
+	entries, err := os.ReadDir(files.stagingDir())
+	if err != nil || len(entries) != 0 {
+		t.Fatalf("rejected inspection files = %v, %v; want empty staging directory", entries, err)
+	}
+
+	payload := []byte("short-lived texture inspection")
+	logical := filepath.Join(root, "Small.dds.zst")
+	if err := os.WriteFile(logical, encoder.EncodeAll(payload, nil), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	path, cleanup, err := files.inspectionPath(t.Context(), logical, int64(len(payload)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	decoded, err := os.ReadFile(path)
+	if err != nil || !bytes.Equal(decoded, payload) {
+		t.Fatalf("inspection bytes = %q, %v", decoded, err)
+	}
+	cleanup()
+	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("inspection output still exists after cleanup: %v", err)
+	}
+	if files.bytes != 0 {
+		t.Fatalf("successful inspection charged %d retained bytes, want 0", files.bytes)
+	}
+}
+
 func TestModelViewerCompressedResourceExtensionAndStem(t *testing.T) {
 	t.Parallel()
 	tests := []struct {

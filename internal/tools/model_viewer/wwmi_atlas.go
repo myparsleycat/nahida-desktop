@@ -310,12 +310,18 @@ func newWwmiAtlasInspector(
 		}
 		cache[file] = wwmiAtlas{}
 		path, err := paths.resourcePath(modDir, modDir, file)
+		cleanup := func() {}
 		if err == nil {
-			path, err = paths.modFiles().path(path)
+			inspectionLimit := min(int64(maxHintDecodeBytes), remaining/2)
+			if inspectionLimit <= 0 {
+				return wwmiAtlas{}
+			}
+			path, cleanup, err = paths.modFiles().inspectionPath(ctx, path, inspectionLimit)
 		}
 		if err != nil {
 			return wwmiAtlas{}
 		}
+		defer cleanup()
 		release, err := diskio.Acquire(ctx, path)
 		if err != nil {
 			return wwmiAtlas{}

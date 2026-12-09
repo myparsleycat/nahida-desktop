@@ -195,10 +195,15 @@ func newWwmiRecoveryInspector(inputFiles *modFiles, ctx context.Context, modDir 
 		if err != nil || !platform.SameOrChildPath(modDir, path) {
 			return nil
 		}
-		path, err = inputFiles.path(path)
+		inspectionLimit := min(remainingBytes, int64(maxHintDecodeBytes))
+		if inspectionLimit <= 0 {
+			return nil
+		}
+		path, cleanup, err := inputFiles.inspectionPath(ctx, path, inspectionLimit)
 		if err != nil {
 			return nil
 		}
+		defer cleanup()
 		release, err := diskio.Acquire(ctx, path)
 		if err != nil {
 			return nil

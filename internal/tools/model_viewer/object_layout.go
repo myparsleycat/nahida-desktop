@@ -873,6 +873,15 @@ func modelViewerSiblingTexcoordFilenames(position modelViewerResource) []string 
 		seen[key] = true
 		names = append(names, name)
 	}
+	addSibling := func(name string) {
+		preferred := compressionSuffix
+		alternate := ".zst"
+		if preferred != "" {
+			alternate = ""
+		}
+		add(join(name + ext + preferred))
+		add(join(name + ext + alternate))
+	}
 	if replaced := modelViewerFilenamePositionRE.ReplaceAllString(
 		stem,
 		"Texcoord",
@@ -880,11 +889,11 @@ func modelViewerSiblingTexcoordFilenames(position modelViewerResource) []string 
 		replaced,
 		stem,
 	) {
-		add(join(replaced + ext + compressionSuffix))
+		addSibling(replaced)
 	}
-	add(join(stem + "Texcoord" + ext + compressionSuffix))
+	addSibling(stem + "Texcoord")
 	if typed := parseModelViewerMihoyoResourceName(position.Name); typed != nil && typed.Key != "" {
-		add(join(typed.Key + "Texcoord" + ext + compressionSuffix))
+		addSibling(typed.Key + "Texcoord")
 	}
 	return names
 }
