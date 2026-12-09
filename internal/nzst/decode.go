@@ -21,7 +21,6 @@ func OriginalName(name string) (string, bool) {
 	return name[:len(name)-len(Extension)], true
 }
 
-// Copy reads at most limit+1 decoded bytes so callers can distinguish an oversized file from a corrupt stream.
 // CopyWithMaxMemory decodes a Zstandard stream while bounding both the
 // expanded byte count and the decoder's window allocation. It intentionally
 // avoids the shared decoder pool because pooled decoders do not carry a
