@@ -168,12 +168,25 @@ func readModFile(ctx context.Context, path string) ([]byte, error) {
 	return os.ReadFile(path)
 }
 
-// path returns a seekable file for a logical path and leaves missing files to the caller's usual handling.
+// path uses the load context for resources restored while loading the mod.
 func (s *modFiles) path(logical string) (string, error) {
 	if s == nil {
 		return logical, nil
 	}
-	if err := s.ctx.Err(); err != nil {
+	return s.pathContext(s.ctx, logical)
+}
+
+// pathContext resolves a seekable resource using the lifetime of the operation
+// requesting it. Draw sources outlive the load operation, so they must not use
+// the load context retained by modFiles.
+func (s *modFiles) pathContext(ctx context.Context, logical string) (string, error) {
+	if s == nil {
+		return logical, nil
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
 		return "", err
 	}
 	bound := s.bound(logical)
@@ -201,43 +214,54 @@ func (s *modFiles) path(logical string) (string, error) {
 			return "", archiveErr
 		}
 	}
-	key := platform.PathFoldKey(logical)
-	s.mu.Lock()
-	if decoded := s.pending[key]; decoded != nil {
-		s.mu.Unlock()
-		select {
-		case <-decoded.done:
-			return decoded.path, decoded.err
-		case <-s.ctx.Done():
-			return "", s.ctx.Err()
-		}
-	}
-	if s.pending == nil {
-		s.pending = make(map[string]*decodedModFile)
-	}
-	decoded := &decodedModFile{done: make(chan struct{})}
-	s.pending[key] = decoded
-	s.mu.Unlock()
 
-	decoded.path, decoded.err = s.decode(archive, decodedName, bound)
-	if decoded.err != nil {
-		if errors.Is(decoded.err, fs.ErrNotExist) {
-			if _, err := os.Stat(logical); err == nil {
-				decoded.path, decoded.err = logical, nil
+	key := platform.PathFoldKey(logical)
+	for {
+		s.mu.Lock()
+		if decoded := s.pending[key]; decoded != nil {
+			s.mu.Unlock()
+			select {
+			case <-decoded.done:
+				if errors.Is(decoded.err, context.Canceled) || errors.Is(decoded.err, context.DeadlineExceeded) {
+					continue
+				}
+				return decoded.path, decoded.err
+			case <-ctx.Done():
+				return "", ctx.Err()
 			}
 		}
-		if decoded.err != nil {
-			decoded.err = fmt.Errorf("restore viewer resource %q: %w", archive, decoded.err)
+		if s.pending == nil {
+			s.pending = make(map[string]*decodedModFile)
 		}
+		decoded := &decodedModFile{done: make(chan struct{})}
+		s.pending[key] = decoded
+		s.mu.Unlock()
+
+		decoded.path, decoded.err = s.decode(ctx, archive, decodedName, bound)
+		if decoded.err != nil {
+			if errors.Is(decoded.err, fs.ErrNotExist) {
+				if _, err := os.Stat(logical); err == nil {
+					decoded.path, decoded.err = logical, nil
+				}
+			}
+			if decoded.err != nil {
+				decoded.err = fmt.Errorf("restore viewer resource %q: %w", archive, decoded.err)
+			}
+		}
+
+		s.mu.Lock()
+		if decoded.err != nil && (errors.Is(decoded.err, context.Canceled) || errors.Is(decoded.err, context.DeadlineExceeded)) {
+			if s.pending[key] == decoded {
+				delete(s.pending, key)
+			}
+		} else if decoded.err != nil && s.failure == nil {
+			s.failure = decoded.err
+		}
+		s.used = s.used || decoded.err == nil && !platform.SamePathFold(decoded.path, logical)
+		close(decoded.done)
+		s.mu.Unlock()
+		return decoded.path, decoded.err
 	}
-	s.mu.Lock()
-	if decoded.err != nil && s.failure == nil {
-		s.failure = decoded.err
-	}
-	s.used = s.used || decoded.err == nil && !platform.SamePathFold(decoded.path, logical)
-	close(decoded.done)
-	s.mu.Unlock()
-	return decoded.path, decoded.err
 }
 
 func (s *modFiles) bound(path string) string {
@@ -276,7 +300,7 @@ func (s *modFiles) tempDir() (string, error) {
 	return s.dir, err
 }
 
-func (s *modFiles) decode(archive, logical, bound string) (path string, err error) {
+func (s *modFiles) decode(ctx context.Context, archive, logical, bound string) (path string, err error) {
 	finalBound, err := platform.FinalPath(bound)
 	if err != nil {
 		return "", err
@@ -285,7 +309,7 @@ func (s *modFiles) decode(archive, logical, bound string) (path string, err erro
 	if err != nil {
 		return "", err
 	}
-	release, err := diskio.Acquire(s.ctx, archive, filepath.Join(dir, filepath.Base(logical)))
+	release, err := diskio.Acquire(ctx, archive, filepath.Join(dir, filepath.Base(logical)))
 	if err != nil {
 		return "", err
 	}
@@ -330,14 +354,14 @@ func (s *modFiles) decode(archive, logical, bound string) (path string, err erro
 			err = errors.Join(err, os.RemoveAll(destination))
 		}
 	}()
-	count, copyErr := nzst.CopyWithMaxMemory(s.ctx, writer, source, maxModelViewerBufferFileBytes, uint64(maxModelViewerBufferFileBytes))
+	count, copyErr := nzst.CopyWithMaxMemory(ctx, writer, source, maxModelViewerBufferFileBytes, uint64(maxModelViewerBufferFileBytes))
 	if count > maxModelViewerBufferFileBytes {
 		copyErr = errors.New("decoded viewer file exceeds the 512 MiB limit")
 	}
 	if err := errors.Join(copyErr, output.Close()); err != nil {
 		return "", err
 	}
-	if err := s.ctx.Err(); err != nil {
+	if err := ctx.Err(); err != nil {
 		return "", err
 	}
 	return path, nil
