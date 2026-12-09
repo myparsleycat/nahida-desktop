@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"nahida.live/desktop/internal/diskio"
 )
 
 // DrawSource locates the INI draw call behind one viewer mesh so a tool can
