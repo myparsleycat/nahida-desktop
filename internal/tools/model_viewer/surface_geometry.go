@@ -30,7 +30,12 @@ func readSurfaceFile(ctx context.Context, files *modFiles, name string) ([]byte,
 	path := name
 	var err error
 	if files != nil {
-		path, err = files.path(path)
+		files.readers.RLock()
+		defer files.readers.RUnlock()
+		if files.closed {
+			return nil, context.Canceled
+		}
+		path, err = files.pathContext(ctx, path)
 		if err != nil {
 			return nil, err
 		}
