@@ -14,7 +14,11 @@ func TestCopyWithMaxMemoryDecodesWithinOutputLimit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer encoder.Close()
+	defer func() {
+		if err := encoder.Close(); err != nil {
+			t.Errorf("close encoder: %v", err)
+		}
+	}()
 
 	payload := []byte("bounded Zstandard payload")
 	var output bytes.Buffer
@@ -39,7 +43,11 @@ func TestCopyWithMaxMemoryHonorsCancellation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer encoder.Close()
+	defer func() {
+		if err := encoder.Close(); err != nil {
+			t.Errorf("close encoder: %v", err)
+		}
+	}()
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	var output bytes.Buffer
@@ -47,4 +55,3 @@ func TestCopyWithMaxMemoryHonorsCancellation(t *testing.T) {
 		t.Fatal("cancelled decode unexpectedly succeeded")
 	}
 }
-
