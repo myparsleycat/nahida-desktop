@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"math"
 	"path"
-	"path/filepath"
 	"regexp"
 	"strings"
 
