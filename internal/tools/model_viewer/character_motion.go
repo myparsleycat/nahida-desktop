@@ -462,6 +462,22 @@ type CharacterMotionClip struct {
 // Repeats reports whether the clip plays in a loop by default: a loop clip, or a seamless one.
 func (c *CharacterMotionClip) Repeats() bool { return c.Loop || c.Seamless }
 
+// PartFrames returns the half-open frame range of the clip's start, loop or end part containing frame.
+func (c *CharacterMotionClip) PartFrames(frame int) [2]int {
+	start, end := c.LoopStart, c.Frames
+	if c.LoopEnd > start {
+		end = min(c.LoopEnd, end)
+	}
+	switch {
+	case frame < start:
+		return [2]int{0, start}
+	case frame >= end:
+		return [2]int{end, c.Frames}
+	default:
+		return [2]int{start, end}
+	}
+}
+
 // CharacterMotionMorph names a mesh whose shape keys a motion drives, and those keys in the order the clips give
 // their weights.
 type CharacterMotionMorph struct {
@@ -1212,17 +1228,49 @@ pairNames:
 	return pairs
 }
 
-// MorphRange is the source weight range of key of Morphs[morph] over the clip, or 0 when it does not drive it.
-func (m *CharacterMotion) MorphRange(clip, morph, key int) float32 {
-	if clip < 0 || clip >= len(m.Clips) {
+// MorphRange is how far the source weight of a key moves over the half-open frame range.
+func (m *CharacterMotion) MorphRange(clip, morph, key int, frames [2]int) float32 {
+	channel := m.morphChannel(clip, morph, key)
+	if channel == nil || frames[0] >= frames[1] {
 		return 0
 	}
-	for _, channel := range m.Clips[clip].morphs {
-		if channel.morph == morph && key >= 0 && key < len(channel.ranges) {
-			return channel.ranges[key]
+	count := len(channel.ranges)
+	last := len(channel.values)/count - 1
+	first := min(max(frames[0], 0), last)
+	end := min(max(frames[1]-1, 0), last)
+	if first == 0 && end == last {
+		return channel.ranges[key]
+	}
+	low, high := channel.values[first*count+key], channel.values[first*count+key]
+	for frame := first + 1; frame <= end; frame++ {
+		weight := channel.values[frame*count+key]
+		low, high = min(low, weight), max(high, weight)
+	}
+	return high - low
+}
+
+// MorphStep is the absolute difference between a key's source weights at two frames.
+func (m *CharacterMotion) MorphStep(clip, morph, key int, frames [2]int) float32 {
+	channel := m.morphChannel(clip, morph, key)
+	if channel == nil {
+		return 0
+	}
+	count := len(channel.ranges)
+	return abs32(channel.weights(frames[1], count)[key] - channel.weights(frames[0], count)[key])
+}
+
+func (m *CharacterMotion) morphChannel(clip, morph, key int) *motionMorphChannel {
+	if clip < 0 || clip >= len(m.Clips) || key < 0 {
+		return nil
+	}
+	channels := m.Clips[clip].morphs
+	for i := range channels {
+		channel := &channels[i]
+		if channel.morph == morph && key < len(channel.ranges) {
+			return channel
 		}
 	}
-	return 0
+	return nil
 }
 
 // MorphWeights writes into weights[i], for each of Morphs the clip drives, the weights of its keys a fraction t of

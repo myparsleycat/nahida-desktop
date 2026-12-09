@@ -97,6 +97,9 @@ type viewerOriginalPart struct {
 	applied       bool
 	targetIndex   map[string]int
 	blinkKeys     []int
+	eyelids       []viewerEyelidKey
+	authoredBlink bool
+	steadyEyelids bool
 	morph         int
 	morphKeys     []int
 	// pending are the textures this part uses that are not loaded yet; it loads them when it shows.

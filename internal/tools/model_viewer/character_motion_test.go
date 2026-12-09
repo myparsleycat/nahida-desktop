@@ -377,6 +377,30 @@ func TestCharacterMotion_MorphWeightsSeam(t *testing.T) {
 	}
 }
 
+func TestCharacterMotion_MorphRangeByPart(t *testing.T) {
+	clip := CharacterMotionClip{
+		Frames: 7, Loop: true, LoopStart: 2, LoopEnd: 5,
+		morphs: []motionMorphChannel{newMotionMorphChannel(0, 1, []float32{0, 0.8, 0.1, 0.1, 0.1, 0.6, 0})},
+	}
+	motion := &CharacterMotion{Clips: []CharacterMotionClip{clip}}
+	for _, test := range []struct {
+		name  string
+		frame int
+		want  float32
+	}{
+		{name: "start ends with a blink", frame: 1, want: 0.8},
+		{name: "loop starts with open eyes", frame: 2, want: 0},
+		{name: "loop ends with open eyes", frame: 4, want: 0},
+		{name: "end starts with a blink", frame: 5, want: 0.6},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if got := motion.MorphRange(0, 0, 0, clip.PartFrames(test.frame)); got != test.want {
+				t.Errorf("eye closure range at frame %d = %v, want %v", test.frame, got, test.want)
+			}
+		})
+	}
+}
+
 func TestCharacterMotion_MorphWeightsDirectionalMouth(t *testing.T) {
 	var doc characterGLTF
 	if err := json.Unmarshal([]byte(`{

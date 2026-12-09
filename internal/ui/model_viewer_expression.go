@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"math"
 	"math/rand/v2"
 	"slices"
 	"time"
@@ -113,6 +114,8 @@ const (
 	clipBlinkRange = 0.3
 	// An open pose can retain a small positive weight on an eye-closing key.
 	clipEyeCloseWeight = 0.2
+	// Signed ZZMI eyelid pairs can differ slightly after quantization or seam interpolation.
+	eyelidPairTolerance = 0.005
 )
 
 // viewerBlink times the blinks: start is when the next or current one begins, and armed marks a timer that will
@@ -169,11 +172,14 @@ func (b *viewerBlink) schedule(after time.Time) {
 // viewerOriginalMorph is what an original model keeps to read a motion's shape key weights: the motion it read
 // them for and the pose they were evaluated at.
 type viewerOriginalMorph struct {
-	motion  *viewerMotion
-	at      viewerMotionPoseAt
-	valid   bool
-	weights [][]float32
-	driven  []bool
+	motion          *viewerMotion
+	at              viewerMotionPoseAt
+	valid           bool
+	weights         [][]float32
+	driven          []bool
+	blinkClip       int
+	blinkFrames     [2][2]int
+	blinkTransition [2]int
 }
 
 // expressOriginal sets the shape keys of the original model's shown parts for now and reports whether they keep
@@ -194,15 +200,6 @@ func (v *ModelViewer) expressOriginal(now time.Time) bool {
 	o.readMotionMorphs(m)
 	preset := v.shownPreset(o)
 
-	blinking := !v.expression.noBlink && (preset == nil || !preset.eyes)
-	if blinking && m != nil && preset == nil {
-		blinking = !o.clipSuppressesBlink(m, m.posedAt.clip)
-		if !blinking {
-			v.expression.blink.suppressed = true
-		}
-	}
-	var closed float32
-	animating, blinkable := false, false
 	for _, part := range o.parts {
 		if !part.shown || len(part.weights) == 0 {
 			continue
@@ -221,13 +218,35 @@ func (v *ModelViewer) expressOriginal(now time.Time) bool {
 				}
 			}
 		}
+	}
+
+	blinking := !v.expression.noBlink && (preset == nil || !preset.eyes)
+	if blinking && m != nil && preset == nil {
+		blinking = !o.motionSuppressesBlink(m)
+	}
+	if !blinking {
+		v.expression.blink.suppressed = true
+	}
+	var closed float32
+	animating, blinkable := false, false
+	for _, part := range o.parts {
+		if !part.shown || len(part.weights) == 0 {
+			continue
+		}
+		want := part.want
 		if blinking && len(part.blinkKeys) > 0 {
 			if !blinkable {
 				closed, animating = v.expression.blink.closed(now)
 				blinkable = true
 			}
-			for _, k := range part.blinkKeys {
-				want[k] += (1 - want[k]) * closed
+			if closed > 0 {
+				for _, key := range part.eyelids {
+					if key.blink {
+						want[key.index] += (1 - want[key.index]) * closed
+					} else {
+						want[key.index] *= 1 - closed
+					}
+				}
 			}
 		}
 		if part.applied && slices.Equal(want, part.weights) {
@@ -311,48 +330,103 @@ func (o *viewerOriginal) mapMotionMorphs(m *viewerMotion) {
 	}
 }
 
-// clipSuppressesBlink covers clips with their own blinks and poses that close the eyes with other keys.
-func (o *viewerOriginal) clipSuppressesBlink(m *viewerMotion, clip int) bool {
+type viewerEyelidKey struct {
+	index int
+	blink bool
+	eyes  [2]float32
+}
+
+func (o *viewerOriginal) motionSuppressesBlink(m *viewerMotion) bool {
+	o.measureEyelidMotion(m.motion, m.posedAt)
 	for _, part := range o.parts {
-		if !part.shown || part.morph < 0 {
+		if !part.shown || part.morph < 0 || !o.morph.driven[part.morph] {
 			continue
 		}
-		targets := o.data.Parts[part.index].Targets
-		weights := o.morph.weights[part.morph]
-		driven := o.morph.driven[part.morph]
-		var both, left, right float32
-		for j, k := range part.morphKeys {
-			if k < 0 {
-				continue
-			}
-			blinkKey := slices.Contains(part.blinkKeys, k)
-			if blinkKey && m.motion.MorphRange(clip, part.morph, j) >= clipBlinkRange {
-				return true
-			}
-			if !driven {
-				continue
-			}
-			weight := weights[j]
-			switch targets[k].Name {
-			case "Fac_Eye_L_Wink", "Eye_Wink_L", "Eye_WinkA_L", "Eye_WinkB_L", "Eye_WinkC_L", "E_Close_L":
-				left += weight
-			case "Fac_Eye_R_Wink", "Eye_Wink_R", "Eye_WinkA_R", "Eye_WinkB_R", "Eye_WinkC_R", "E_Close_R":
-				right += weight
-			case "Fac_Eye_L_Open", "Fac_Eye_Open_L", "Eye_Open_L":
-				left -= weight
-			case "Fac_Eye_R_Open", "Fac_Eye_Open_R", "Eye_Open_R":
-				right -= weight
-			default:
-				if blinkKey {
-					both += weight
-				}
+		if part.authoredBlink {
+			return true
+		}
+		var eyes [2]float32
+		for _, key := range part.eyelids {
+			for side, influence := range key.eyes {
+				eyes[side] += part.want[key.index] * influence
 			}
 		}
-		if both+max(left, right) >= clipEyeCloseWeight {
+		if part.steadyEyelids {
+			squint := part.heldSquint()
+			eyes[0] -= squint[0]
+			eyes[1] -= squint[1]
+		}
+		if max(eyes[0], eyes[1]) >= clipEyeCloseWeight {
 			return true
 		}
 	}
 	return false
+}
+
+func (o *viewerOriginal) measureEyelidMotion(motion *modelviewer.CharacterMotion, at viewerMotionPoseAt) {
+	clip := &motion.Clips[at.clip]
+	frames := clip.PartFrames(at.frame)
+	next := frames
+	if at.t > 0 {
+		next = clip.PartFrames(at.next)
+		if at.t >= 1 {
+			frames = next
+		}
+	}
+	sections := [2][2]int{frames, next}
+	var transition [2]int
+	if frames != next {
+		transition = [2]int{at.frame, at.next}
+	}
+	if o.morph.blinkClip == at.clip && o.morph.blinkFrames == sections && o.morph.blinkTransition == transition {
+		return
+	}
+	o.morph.blinkClip, o.morph.blinkFrames, o.morph.blinkTransition = at.clip, sections, transition
+	segmentedLoop := clip.Loop && (clip.LoopStart > 0 || clip.LoopEnd > 0)
+	steadyLoop := segmentedLoop && frames == next && frames == clip.PartFrames(clip.LoopStart)
+	for _, part := range o.parts {
+		part.authoredBlink = false
+		part.steadyEyelids = motion.Game == "ZZMI" && steadyLoop
+		for _, key := range part.eyelids {
+			channel := slices.Index(part.morphKeys, key.index)
+			if channel < 0 {
+				continue
+			}
+			span := motion.MorphRange(at.clip, part.morph, channel, frames)
+			if key.blink {
+				if frames != next && span < clipBlinkRange {
+					span = max(
+						span,
+						motion.MorphRange(at.clip, part.morph, channel, next),
+						motion.MorphStep(at.clip, part.morph, channel, transition),
+					)
+				}
+				part.authoredBlink = part.authoredBlink || span >= clipBlinkRange
+			} else if span > eyelidPairTolerance {
+				part.steadyEyelids = false
+			}
+		}
+	}
+}
+
+// ZZMI can hold a partial squint through a loop with equal-and-opposite Wink and Open weights.
+func (part *viewerOriginalPart) heldSquint() [2]float32 {
+	leftWink, hasLeftWink := part.targetIndex["Fac_Eye_L_Wink"]
+	rightWink, hasRightWink := part.targetIndex["Fac_Eye_R_Wink"]
+	leftOpen, hasLeftOpen := part.targetIndex["Fac_Eye_L_Open"]
+	rightOpen, hasRightOpen := part.targetIndex["Fac_Eye_R_Open"]
+	if !hasLeftWink || !hasRightWink || !hasLeftOpen || !hasRightOpen {
+		return [2]float32{}
+	}
+	left, right := part.want[leftWink], part.want[rightWink]
+	openLeft, openRight := part.want[leftOpen], part.want[rightOpen]
+	partialWink := min(left, right) > 0 && max(left, right) < 1-eyelidPairTolerance
+	if !partialWink || math.Abs(float64(left-right)) > eyelidPairTolerance ||
+		math.Abs(float64(left+openLeft)) > eyelidPairTolerance ||
+		math.Abs(float64(right+openRight)) > eyelidPairTolerance {
+		return [2]float32{}
+	}
+	return [2]float32{left - openLeft, right - openRight}
 }
 
 // prepareMorphs gives the parts with shape keys their weight buffers and name lookups.
@@ -374,6 +448,27 @@ func (o *viewerOriginal) prepareMorphs() {
 		for _, name := range source.Blink {
 			if k, ok := part.targetIndex[name]; ok {
 				part.blinkKeys = append(part.blinkKeys, k)
+			}
+		}
+		for k, target := range source.Targets {
+			blink := slices.Contains(part.blinkKeys, k)
+			var eyes [2]float32
+			switch target.Name {
+			case "Fac_Eye_L_Wink", "Eye_Wink_L", "Eye_WinkA_L", "Eye_WinkB_L", "Eye_WinkC_L", "E_Close_L":
+				eyes[0] = 1
+			case "Fac_Eye_R_Wink", "Eye_Wink_R", "Eye_WinkA_R", "Eye_WinkB_R", "Eye_WinkC_R", "E_Close_R":
+				eyes[1] = 1
+			case "Fac_Eye_L_Open", "Fac_Eye_Open_L", "Eye_Open_L":
+				eyes[0] = -1
+			case "Fac_Eye_R_Open", "Fac_Eye_Open_R", "Eye_Open_R":
+				eyes[1] = -1
+			default:
+				if blink {
+					eyes = [2]float32{1, 1}
+				}
+			}
+			if eyes != [2]float32{} {
+				part.eyelids = append(part.eyelids, viewerEyelidKey{index: k, blink: blink, eyes: eyes})
 			}
 		}
 		part.morph = -1
