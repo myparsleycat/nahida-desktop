@@ -3296,6 +3296,14 @@
           "sharedLibsProvider": "Shared XXMI libraries provider",
           "sharedLibsDescription": "Applies to importers that follow the shared settings.",
           "libsNotCached": "Could not download the selected XXMI libraries.",
+          "defenderAutoExclusions": "Automatic Defender exclusions",
+          "defenderAutoExclusionsDescription": "Excludes only verified official XXMI files from scans.",
+          "defenderExclusion": {
+            "title": "Turn on automatic Defender exclusions?",
+            "description": "Only verified official XXMI files will be excluded from scans. You can turn this off in XXMI settings.",
+            "continue": "Turn on and continue",
+            "skip": "Continue without an exclusion"
+          },
           "retryDownload": "Download again",
           "libsFollowShared": "Follow shared version",
           "libsSharedCurrent": "Shared version: {{version}}",
@@ -3343,7 +3351,7 @@
           "launchConfiguring": "Applying game settings",
           "launchStarting": "Starting game",
           "autoUpdateFailed": "{{importer}} automatic update failed; trying to launch with the current files",
-          "runtimeRepairPrompt": "The runtime files may be damaged. If antivirus quarantined a DLL, it may be a false positive; check its protection history and any file path shown in the error. Recheck the cache and replace the deployed files? Modified files will be backed up.",
+          "runtimeRepairPrompt": "Repair the runtime and continue launching the game?",
           "gameTweaks": "Game settings",
           "configureGame": "Configure game settings",
           "unlockFPS": "Unlock FPS",

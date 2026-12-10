@@ -692,7 +692,8 @@ func buildSpecs() map[string]spec {
 				return normalizeAutoUpdateMode(asString(value))
 			},
 		},
-		KeyXXMIIncludePrereleases: boolSpec(definitionsByKey[KeyXXMIIncludePrereleases], false),
+		KeyXXMIIncludePrereleases:     boolSpec(definitionsByKey[KeyXXMIIncludePrereleases], false),
+		KeyXXMIDefenderAutoExclusions: boolSpec(definitionsByKey[KeyXXMIDefenderAutoExclusions], true),
 
 		// The launch reads these stored values itself in internal/xxmi/launch_guard.go.
 		KeyXXMILaunchGuard:             boolSpec(definitionsByKey[KeyXXMILaunchGuard], true),

@@ -22,11 +22,27 @@ type FileRequest struct {
 
 // DownloadFile streams a file to disk through the shared download policy.
 func (c *Client) DownloadFile(ctx context.Context, request FileRequest) error {
-	if err := request.Repo.Validate(); err != nil {
+	download, err := c.downloadRequest(request)
+	if err != nil {
 		return err
 	}
+	return c.download.File(ctx, download)
+}
+
+func (c *Client) DownloadBytes(ctx context.Context, request FileRequest) ([]byte, error) {
+	download, err := c.downloadRequest(request)
+	if err != nil {
+		return nil, err
+	}
+	return c.download.Bytes(ctx, download)
+}
+
+func (c *Client) downloadRequest(request FileRequest) (infra.DownloadRequest, error) {
+	if err := request.Repo.Validate(); err != nil {
+		return infra.DownloadRequest{}, err
+	}
 	if c.download == nil {
-		return errors.New("GitHub download client is not configured")
+		return infra.DownloadRequest{}, errors.New("GitHub download client is not configured")
 	}
 	download := infra.DownloadRequest{
 		URL:         request.URL,
@@ -45,7 +61,7 @@ func (c *Client) DownloadFile(ctx context.Context, request FileRequest) error {
 			request.Progress(downloaded, total)
 		}
 	}
-	return c.download.File(ctx, download)
+	return download, nil
 }
 
 // FetchFile reads a release file or raw repository file of at most limit bytes into memory.

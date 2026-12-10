@@ -304,6 +304,18 @@ func (s *Shell) builtinOptions() []*fairy.El {
 				s.boolSetting(setting.KeyXXMIIncludePrereleases),
 				func(on bool) { s.setSetting(setting.KeyXXMIIncludePrereleases, on) }, false))
 	}
+	const defenderAction = "set-defender-auto-exclusions"
+	rows = append(rows, toggleRow(
+		T(prefix+"defenderAutoExclusions"),
+		T(prefix+"defenderAutoExclusionsDescription"),
+		ov.DefenderAutoExclusions,
+		func(enabled bool) {
+			s.xxmiAction(defenderAction, func(ctx context.Context) error {
+				return s.deps.XXMI.SetDefenderAutoExclusions(ctx, enabled)
+			}, nil, nil)
+		},
+		x.busy[defenderAction] || !x.overview.current,
+	))
 
 	applyingProvider, applyingVersion := x.busy["set-shared-provider"], x.busy["set-shared-version"]
 	applying := applyingProvider || applyingVersion || x.busy["libs-download:"+sharedLibsScope]

@@ -68,15 +68,16 @@ type helperSession struct {
 
 // Client owns one authenticated connection to the elevated helper.
 type Client struct {
-	mu         sync.Mutex
-	conn       net.Conn
-	process    windows.Handle
-	pid        uint32
-	secret     string
-	wanted     bool
-	generation uint64
-	nextID     atomic.Uint64
-	watchStop  windows.Handle
+	mu           sync.Mutex
+	conn         net.Conn
+	process      windows.Handle
+	pid          uint32
+	secret       string
+	wanted       bool
+	generation   uint64
+	nextID       atomic.Uint64
+	watchStop    windows.Handle
+	defenderUsed bool
 	// onDisconnect is called after an unexpected connection loss. It must not
 	// take mu; the client invokes it after releasing the state lock.
 	onDisconnect func()
@@ -561,6 +562,9 @@ func (c *Client) callLocked(ctx context.Context, operation string, payload json.
 	}
 	id := c.nextID.Add(1)
 	request := message{Version: protocolVersion, ID: id, Operation: operation, Secret: c.secret, Payload: payload}
+	if operation == OperationXXMIDLLExclusion {
+		c.defenderUsed = true
+	}
 	if err := writeMessage(conn, request); err != nil {
 		return failIO(fmt.Errorf("write elevated helper request: %w", err))
 	}
@@ -608,7 +612,11 @@ func (c *Client) closeLocked() error {
 	}
 	c.conn, c.secret = nil, ""
 	if c.process != 0 {
-		if stopErr := stopHelperProcess(c.process); stopErr != nil {
+		grace := helperShutdownGrace
+		if c.defenderUsed {
+			grace = defenderShutdownGrace
+		}
+		if stopErr := stopHelperProcess(c.process, grace); stopErr != nil {
 			err = errors.Join(err, c.annotateLocked(stopErr, "stop-process",
 				map[string]any{"helperPID": c.pid, "cleanupPending": true}))
 		} else {
@@ -617,6 +625,9 @@ func (c *Client) closeLocked() error {
 		}
 	} else {
 		c.pid = 0
+	}
+	if c.process == 0 {
+		c.defenderUsed = false
 	}
 	if hadConn {
 		// Transport errors and process death reuse this path without Close, so

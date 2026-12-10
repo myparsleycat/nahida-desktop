@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"nahida.live/desktop/internal/db"
+	"nahida.live/desktop/internal/diskio"
 	"nahida.live/desktop/internal/infra"
 )
 
@@ -138,6 +140,7 @@ func isValidConfig(path string) bool {
 func (x *XXMI) ImportExternalLauncher(
 	ctx context.Context, input ImportExternalLauncherInput,
 ) (imported []ImportedImporter, returnErr error) {
+	ctx = withDLLExclusionAttempt(ctx)
 	path := strings.TrimSpace(input.Path)
 	root := strings.TrimSpace(input.Root)
 	stage := "validate-input"
@@ -317,6 +320,10 @@ func (x *XXMI) ImportExternalLauncher(
 	defer x.packageMu.Unlock()
 	stage = "check-importer-folders"
 	for _, plan := range plans {
+		if !x.acquireImporter(plan.spec.key) {
+			return nil, errors.New("XXMI_BUSY")
+		}
+		defer x.releaseImporter(plan.spec.key)
 		if err := checkImporterFolderMigration(plan.spec.key, plan.source, plan.cfg.ImporterFolder); err != nil {
 			return nil, err
 		}
@@ -332,9 +339,19 @@ func (x *XXMI) ImportExternalLauncher(
 	}
 
 	stage = "import-shared-packages"
+	var cacheRoot string
+	var runtimeSource runtimeFileSource
 	if selectedLibs != "" {
 		if err := x.prepareImportLibraries(ctx, path, installedLibs, selectedLibs); err != nil {
 			return nil, fmt.Errorf("prepare XXMI libraries %s: %w", selectedLibs, err)
+		}
+		cacheRoot, err = x.cacheRoot()
+		if err != nil {
+			return nil, err
+		}
+		runtimeSource = runtimeFileSource{
+			folder: filepath.Join(cacheRoot, "packages", "xxmi-libs", selectedLibs),
+			id:     "xxmi-libs@" + selectedLibs,
 		}
 	}
 	if fileExists(filepath.Join(path, "Resources", "Packages", "GI-FPS-Unlocker", "Manifest.json")) {
@@ -358,6 +375,7 @@ func (x *XXMI) ImportExternalLauncher(
 
 	migration := &importerFolderMigration{mode: input.UserData, rename: x.renameUserData}
 	runtimeRollbacks := []func() error{}
+	importExclusions := make(map[string]func(bool) error)
 	if x.eventEmit != nil {
 		migration.progress = func(importer, name string, copied, total int64) {
 			x.eventEmit("xxmi:import-progress", map[string]any{
@@ -367,7 +385,7 @@ func (x *XXMI) ImportExternalLauncher(
 		defer x.eventEmit("xxmi:import-progress", map[string]any{"stage": "done"})
 	}
 	defer func() {
-		if returnErr == nil || rollbackState == "not-started" {
+		if returnErr == nil || rollbackState != "pending" {
 			return
 		}
 		rollbackState = "rolling-back"
@@ -397,7 +415,24 @@ func (x *XXMI) ImportExternalLauncher(
 			if err != nil {
 				return nil, err
 			}
-			runtimeRollbacks = append(runtimeRollbacks, undo)
+			runtimeRollbacks = append(runtimeRollbacks, func() error {
+				if finish := importExclusions[plan.spec.key]; finish != nil {
+					if err := finish(false); err != nil {
+						return err
+					}
+				}
+				x.defenderMu.Lock()
+				err := x.retryPendingDefenderExclusion(
+					context.WithoutCancel(ctx),
+					client,
+					defenderImporterPrefix+plan.spec.key,
+				)
+				x.defenderMu.Unlock()
+				if err != nil {
+					return err
+				}
+				return undo()
+			})
 		}
 		stage = "install-" + plan.spec.key
 		if err := x.installImporter(ctx, plan.spec, plan.cfg, InstallImporterPackageInput{
@@ -407,15 +442,14 @@ func (x *XXMI) ImportExternalLauncher(
 		}
 		if selectedLibs != "" {
 			stage = "deploy-runtime-" + plan.spec.key
-			cacheRoot, err := x.cacheRoot()
-			if err != nil {
-				return nil, err
-			}
-			if _, err := deployRuntimeFiles(ctx, plan.spec.key, plan.cfg,
-				filepath.Join(cacheRoot, "packages", "xxmi-libs", selectedLibs),
-				"xxmi-libs@"+selectedLibs, cacheRoot, false, x.findProcess); err != nil {
+			before, _ := readXXMIRuntimeManifest(plan.cfg.ImporterFolder)
+			var finish func(bool) error
+			if _, err := x.writeImporterRuntime(
+				ctx, plan.spec.key, plan.cfg, runtimeSource, cacheRoot, before, runtimeImport, nil, &finish,
+			); err != nil {
 				return nil, fmt.Errorf("deploy %s XXMI libraries: %w", plan.spec.key, err)
 			}
+			importExclusions[plan.spec.key] = finish
 		}
 		data, err := json.Marshal(plan.cfg)
 		if err != nil {
@@ -448,10 +482,28 @@ func (x *XXMI) ImportExternalLauncher(
 		provider := signedLibsProvider
 		settings[sharedLibsProviderKey] = &provider
 	}
-	if err := client.XXMIImporters.ApplyImport(ctx, importRows, packageRows, settings); err != nil {
+	x.defenderMu.Lock()
+	err = client.XXMIImporters.ApplyImport(ctx, importRows, packageRows, settings)
+	x.defenderMu.Unlock()
+	if err != nil {
 		return nil, err
 	}
 	rollbackState = "committed"
+	for _, plan := range plans {
+		keepFinal := !plan.cfg.Migoto.UnsafeMode
+		if finish := importExclusions[plan.spec.key]; finish != nil {
+			x.reportCleanup(finish(keepFinal), "import-defender-exclusion")
+			if keepFinal {
+				continue
+			}
+		}
+		x.defenderMu.Lock()
+		err := x.reconcileDefenderImporterExclusion(
+			context.WithoutCancel(ctx), client, plan.spec.key, plan.cfg, keepFinal,
+		)
+		x.defenderMu.Unlock()
+		x.reportCleanup(err, "import-defender-exclusion")
+	}
 	return imported, nil
 }
 
@@ -630,7 +682,7 @@ func fileExists(path string) bool {
 	return err == nil && info.Mode().IsRegular()
 }
 
-func (x *XXMI) importExternalLibs(externalRoot, version string) error {
+func (x *XXMI) importExternalLibs(ctx context.Context, externalRoot, version string) error {
 	version = normalizeVersion(strings.TrimSpace(version))
 	if version == "" || version == "." || version == ".." || strings.ContainsAny(version, `\/:*?"<>|`) {
 		return errors.New("invalid external XXMI libraries version")
@@ -646,31 +698,58 @@ func (x *XXMI) importExternalLibs(externalRoot, version string) error {
 			return errors.New("XXMI libraries cache is not a regular directory")
 		}
 		if verifyXXMILibsCache(destination, version) == nil {
-			return nil
+			return x.reconcileVerifiedCacheDLLs(ctx, "xxmi-libs", version, xxmiLibraryFiles)
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	if err := os.MkdirAll(parent, 0o700); err != nil {
-		return err
-	}
-	staging, err := os.MkdirTemp(parent, version+".tmp-")
+	source := filepath.Join(externalRoot, "Resources", "Packages", "XXMI")
+	manifestBytes, err := readExternalXXMILibrary(ctx, filepath.Join(source, "Manifest.json"), 1<<20)
 	if err != nil {
 		return err
 	}
-	defer func() { _ = os.RemoveAll(staging) }()
-	source := filepath.Join(externalRoot, "Resources", "Packages", "XXMI")
-	for _, name := range append([]string{"Manifest.json"}, xxmiLibraryFiles...) {
-		data, err := os.ReadFile(filepath.Join(source, name))
+	manifest, err := decodeXXMILibraryManifest(manifestBytes, version)
+	if err != nil {
+		return err
+	}
+	libraries := make(map[string][]byte, len(xxmiLibraryFiles))
+	for _, name := range xxmiLibraryFiles {
+		data, err := readExternalXXMILibrary(ctx, filepath.Join(source, name), signedLibrarySizeLimit)
 		if err != nil {
 			return err
 		}
-		if err := os.WriteFile(filepath.Join(staging, name), data, 0o600); err != nil {
-			return err
+		if err := verifyPackageSignature(spectrumPublicKey, manifest.Signatures[name], data); err != nil {
+			return fmt.Errorf("verify imported XXMI library %s: %w", name, err)
 		}
+		libraries[name] = data
 	}
-	if err := verifyXXMILibsCache(staging, version); err != nil {
-		return err
+	return x.installSignedLibsCache(ctx, cacheRoot, version, manifestBytes, libraries)
+}
+
+func readExternalXXMILibrary(ctx context.Context, path string, limit int64) ([]byte, error) {
+	release, err := diskio.Acquire(ctx, path)
+	if err != nil {
+		return nil, err
 	}
-	return replaceCorruptLibsCache(cacheRoot, staging, destination, version)
+	defer release()
+	info, err := os.Stat(path)
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() || info.Size() > limit {
+		return nil, fmt.Errorf("%s is not a regular file or exceeds size limit", path)
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = file.Close() }()
+	data, err := io.ReadAll(io.LimitReader(file, limit+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(data)) > limit {
+		return nil, fmt.Errorf("%s exceeds size limit", path)
+	}
+	return data, nil
 }

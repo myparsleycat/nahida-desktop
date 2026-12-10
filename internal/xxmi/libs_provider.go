@@ -763,6 +763,7 @@ func (x *XXMI) sharedSelectionFollowers(ctx context.Context) ([]string, error) {
 
 // downloadSelectedLibs caches the releases selectedLibsReleases returns for the importer.
 func (x *XXMI) downloadSelectedLibs(ctx context.Context, importer string) error {
+	ctx = withDLLExclusionAttempt(ctx)
 	releases, err := x.selectedLibsReleases(ctx, importer)
 	return errors.Join(err, x.downloadLibsReleases(ctx, releases))
 }
@@ -932,6 +933,7 @@ func (x *XXMI) setSharedLibsProvider(
 // EnsureLibsProvider caches the libraries a provider adds to the signed package, so the next launch deploys
 // them without downloading. An empty pin caches the release an importer following the latest one deploys.
 func (x *XXMI) EnsureLibsProvider(ctx context.Context, provider, pin string) (returnErr error) {
+	ctx = withDLLExclusionAttempt(ctx)
 	stage, version := "resolve-provider", ""
 	defer func() {
 		returnErr = infra.AnnotateError(returnErr, infra.Diagnostic{
@@ -1454,6 +1456,7 @@ func (x *XXMI) ensureProviderDLLLocked(
 	version string,
 	redownload bool,
 ) (_ *providerRelease, returnErr error) {
+	ctx = withDLLExclusionAttempt(ctx)
 	ctx = infra.WithGitHubOperation(ctx, "xxmi-install-provider-dll")
 	if redownload {
 		ctx = infra.WithGitHubRefresh(ctx, true)
@@ -1491,8 +1494,10 @@ func (x *XXMI) ensureProviderDLLLocked(
 		if infra.IsCancellationError(err) {
 			return nil, err
 		}
-		// A download needs the same network and attestations, so it would fail the same way.
-		if errors.Is(err, github.ErrRateLimited) || infra.IsUnreachable(err) {
+		// A download needs the same network and attestations. Local file errors can be replaced.
+		pathErr, hasPath := errors.AsType[*os.PathError](err)
+		cacheFileError := hasPath && platform.SamePathFold(filepath.Dir(pathErr.Path), destination)
+		if errors.Is(err, github.ErrRateLimited) || !cacheFileError && infra.IsUnreachable(err) {
 			return nil, fmt.Errorf("attest cached %s %s: %w", spec.overlayPackage, version, err)
 		}
 		if err != nil {
@@ -1504,7 +1509,7 @@ func (x *XXMI) ensureProviderDLLLocked(
 		if err == nil && !redownload {
 			stale := release.stale()
 			if len(stale) == 0 {
-				return release, nil
+				return release, x.reconcileProviderCacheDLLs(ctx, release)
 			}
 
 			err := x.refreshProviderFiles(ctx, release, stale)
@@ -1513,7 +1518,7 @@ func (x *XXMI) ensureProviderDLLLocked(
 				if err != nil {
 					return nil, fmt.Errorf(LaunchBlockerRuntime+": %w", err)
 				}
-				return release, nil
+				return release, x.reconcileProviderCacheDLLs(ctx, release)
 			}
 			if infra.IsCancellationError(err) {
 				return nil, err
@@ -1538,19 +1543,17 @@ func (x *XXMI) ensureProviderDLLLocked(
 				Severity: infra.DiagnosticWarn, Operation: "ensure-libs-provider", Stage: "refresh",
 				Fields: map[string]any{"package": spec.overlayPackage, "version": version},
 			})
-			return release, nil
+			return release, x.reconcileProviderCacheDLLs(ctx, release)
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return nil, err
 	}
-	if err := x.downloadProviderRelease(ctx, spec, version, parent, replace); err != nil {
-		return nil, err
-	}
-	release, err := x.verifiedProviderRelease(ctx, root, spec, version, trustStored)
-	if err != nil {
-		return nil, fmt.Errorf(LaunchBlockerRuntime+": %w", err)
-	}
-	return release, nil
+	return x.downloadProviderRelease(ctx, spec, version, root, parent, replace)
+}
+
+func (x *XXMI) reconcileProviderCacheDLLs(ctx context.Context, release *providerRelease) error {
+	names := append([]string{customDLLName}, slices.Sorted(maps.Keys(release.files))...)
+	return x.reconcileVerifiedCacheDLLs(ctx, release.spec.overlayPackage, release.version, names)
 }
 
 // downloadProviderRelease downloads and verifies the files of a provider release and moves them into the
@@ -1559,13 +1562,13 @@ func (x *XXMI) ensureProviderDLLLocked(
 func (x *XXMI) downloadProviderRelease(
 	ctx context.Context,
 	spec libsProviderSpec,
-	version, parent string,
+	version, root, parent string,
 	replace bool,
-) error {
+) (_ *providerRelease, returnErr error) {
 	destination := filepath.Join(parent, version)
 	release, err := x.findProviderRelease(ctx, spec, version)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	isDLL := func(asset github.Asset) bool {
 		return asset.Name == customDLLName && asset.BrowserDownloadURL != ""
@@ -1577,101 +1580,79 @@ func (x *XXMI) downloadProviderRelease(
 	if assetIndex < 0 {
 		release, err = x.findProviderRelease(infra.WithGitHubRefresh(ctx, true), spec, version)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		assetIndex = slices.IndexFunc(release.Assets, isDLL)
 	}
 	if assetIndex < 0 {
-		return fmt.Errorf("%s release %s has no %s", spec.overlayPackage, version, customDLLName)
+		return nil, fmt.Errorf("%s release %s has no %s", spec.overlayPackage, version, customDLLName)
 	}
 	asset := release.Assets[assetIndex]
 
-	// The published size keeps an oversized asset from being downloaded at all. Metadata without one, or
-	// with a wrong one, is still held to the limit while the file streams.
-	if asset.Size > customDLLSizeLimit {
-		return fmt.Errorf("%s %s exceeds size limit", spec.overlayPackage, version)
-	}
-
 	if err := os.MkdirAll(parent, 0o700); err != nil {
-		return err
+		return nil, err
 	}
 	staging, err := os.MkdirTemp(parent, version+".tmp-")
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer func() { _ = os.RemoveAll(staging) }()
-	dllPath := filepath.Join(staging, customDLLName)
-	if err := x.downloadPackageFile(
-		ctx,
-		spec.overlayPackage, version,
-		github.FileRequest{
-			Repo: spec.repo, URL: asset.BrowserDownloadURL, Destination: dllPath, MaxSize: customDLLSizeLimit,
-		},
-	); err != nil {
-		return fmt.Errorf("download %s %s: %w", spec.overlayPackage, version, err)
-	}
-	info, err := os.Stat(dllPath)
+	install := libsInstall{x: x, pkg: spec.overlayPackage, version: version, staging: staging}
+	defer install.settle(&returnErr)
+	data, err := x.downloadProviderDLL(ctx, spec, asset, version, customDLLSizeLimit)
 	if err != nil {
-		return err
-	}
-	if !info.Mode().IsRegular() || info.Size() > customDLLSizeLimit {
-		return fmt.Errorf("%s %s is not a regular file or exceeds size limit", spec.overlayPackage, version)
-	}
-	data, err := os.ReadFile(dllPath)
-	if err != nil {
-		return err
-	}
-
-	// The release is unsigned, so a file GitHub published no digest for cannot be checked at all.
-	verified, err := verifyReleaseDigest(*release, customDLLName, data)
-	if err != nil {
-		return fmt.Errorf("%s %s: %w", spec.overlayPackage, version, err)
-	}
-	if !verified {
-		return fmt.Errorf("%s release %s has no asset digest", spec.overlayPackage, version)
-	}
-	if err := validateCustomDLLImage(data); err != nil {
-		return fmt.Errorf("%s %s: %w", spec.overlayPackage, version, err)
+		return nil, fmt.Errorf("download %s %s %s: %w", spec.overlayPackage, version, customDLLName, err)
 	}
 	iniHash, err := x.downloadProviderINI(ctx, spec, version, *release, staging)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	manifestHash, manifest, err := x.downloadProviderDependencies(ctx, spec, version, *release, staging)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	names, listed, err := spec.dependencies(manifest)
 	if err != nil {
-		return fmt.Errorf(
+		return nil, fmt.Errorf(
 			"%w: %s %s %s: %w", errProviderReleaseUnusable, spec.overlayPackage, version, providerDependenciesName, err,
 		)
 	}
-	files, err := x.downloadProviderCompanions(ctx, spec, version, *release, staging, names, listed)
+	dlls := map[string][]byte{customDLLName: data}
+	files, err := x.downloadProviderCompanions(ctx, spec, *release, version, names, listed, dlls)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	runtime, err := x.downloadProviderCompanions(
-		ctx, spec, version, *release, staging, spec.runtimeFiles(version), true,
+		ctx, spec, *release, version, spec.runtimeFiles(version), true, dlls,
 	)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	maps.Copy(files, runtime)
 	files[providerININame], files[providerDependenciesName] = iniHash, manifestHash
-	claim, err := providerClaim(spec, release.TagName, hashBytes(data), files)
+	dllHash := hashBytes(data)
+	claim, err := providerClaim(spec, release.TagName, dllHash, files)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	bundle, err := x.fetchProviderProvenance(ctx, spec, claim)
 	if err != nil {
-		return fmt.Errorf("%s %s: %w", spec.overlayPackage, version, err)
+		return nil, fmt.Errorf("%s %s: %w", spec.overlayPackage, version, err)
+	}
+	if err := install.writeVerifiedDLL(ctx, customDLLName, data); err != nil {
+		return nil, err
+	}
+	delete(dlls, customDLLName)
+	for _, name := range slices.Sorted(maps.Keys(dlls)) {
+		if err := install.writeVerifiedDLL(ctx, name, dlls[name]); err != nil {
+			return nil, err
+		}
 	}
 	if err := os.WriteFile(filepath.Join(staging, providerAttestationName), bundle, 0o600); err != nil {
-		return err
+		return nil, err
 	}
 	metadata, err := json.MarshalIndent(providerDLLSource{
-		Version: version, Tag: release.TagName, SHA256: hashBytes(data), Size: int64(len(data)),
+		Version: version, Tag: release.TagName, SHA256: dllHash, Size: int64(len(data)),
 		FetchedAt: time.Now().UTC().Format(time.RFC3339),
 		Searched: slices.Concat(
 			[]string{providerININame, providerDependenciesName}, names, spec.runtimeFiles(version),
@@ -1679,13 +1660,13 @@ func (x *XXMI) downloadProviderRelease(
 		Files: providerFileNames(files),
 	}, "", "  ")
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if err := os.WriteFile(filepath.Join(staging, providerDLLMetadata), metadata, 0o600); err != nil {
-		return err
+		return nil, err
 	}
 	if err := ctx.Err(); err != nil {
-		return err
+		return nil, err
 	}
 
 	// The entry is moved aside instead of deleted. A folder with a file some process holds open refuses the
@@ -1694,22 +1675,30 @@ func (x *XXMI) downloadProviderRelease(
 	replaced := destination + "~replaced"
 	if replace {
 		if err := os.RemoveAll(replaced); err != nil {
-			return err
+			return nil, err
 		}
 		if err := os.Rename(destination, replaced); err != nil {
-			return err
+			return nil, err
 		}
 	}
 	if err := os.Rename(staging, destination); err != nil {
 		if replace {
 			err = errors.Join(err, os.Rename(replaced, destination))
 		}
-		return err
+		return nil, err
+	}
+	verified, err := x.verifiedProviderRelease(ctx, root, spec, version, trustStored)
+	if err != nil {
+		err = errors.Join(fmt.Errorf(LaunchBlockerRuntime+": %w", err), os.Rename(destination, staging))
+		if replace {
+			err = errors.Join(err, os.Rename(replaced, destination))
+		}
+		return nil, err
 	}
 	if replace {
 		x.reportCleanup(os.RemoveAll(replaced), "replace-provider-release")
 	}
-	return nil
+	return verified, nil
 }
 
 func (x *XXMI) findProviderRelease(
@@ -1804,13 +1793,17 @@ func (x *XXMI) downloadProviderTextFile(
 func (x *XXMI) downloadProviderCompanions(
 	ctx context.Context,
 	spec libsProviderSpec,
-	version string,
 	release github.Release,
-	staging string,
+	version string,
 	names []string,
 	required bool,
+	dlls map[string][]byte,
 ) (map[string]string, error) {
 	hashes := map[string]string{}
+	remaining := int64(256 << 20)
+	for _, data := range dlls {
+		remaining -= int64(len(data))
+	}
 	for _, name := range names {
 		index := slices.IndexFunc(release.Assets, func(asset github.Asset) bool {
 			return asset.Name == name && asset.BrowserDownloadURL != ""
@@ -1824,40 +1817,43 @@ func (x *XXMI) downloadProviderCompanions(
 			continue
 		}
 		asset := release.Assets[index]
-		if asset.Size > customDLLSizeLimit {
-			return nil, fmt.Errorf("%s %s %s exceeds size limit", spec.overlayPackage, version, name)
+		if remaining == 0 {
+			return nil, fmt.Errorf("%s %s exceeds the package DLL size limit", spec.overlayPackage, version)
 		}
-		if asset.Digest == "" {
-			return nil, fmt.Errorf("%s release %s has no asset digest for %s", spec.overlayPackage, version, name)
-		}
-
-		path := filepath.Join(staging, name)
-		if err := x.downloadPackageFile(
-			ctx,
-			spec.overlayPackage, version,
-			github.FileRequest{
-				Repo: spec.repo, URL: asset.BrowserDownloadURL, Destination: path, MaxSize: customDLLSizeLimit,
-			},
-		); err != nil {
-			return nil, fmt.Errorf("download %s %s %s: %w", spec.overlayPackage, version, name, err)
-		}
-		data, err := os.ReadFile(path)
-		if err != nil {
-			return nil, err
-		}
-		verified, err := verifyReleaseDigest(release, name, data)
-		if err == nil && !verified {
-			err = errors.New("no asset digest")
-		}
-		if err == nil {
-			err = validateCustomDLLImage(data)
-		}
+		data, err := x.downloadProviderDLL(ctx, spec, asset, version, min(remaining, customDLLSizeLimit))
 		if err != nil {
 			return nil, fmt.Errorf("%s %s %s: %w", spec.overlayPackage, version, name, err)
 		}
+		remaining -= int64(len(data))
+		dlls[name] = data
 		hashes[name] = hashBytes(data)
 	}
 	return hashes, nil
+}
+
+func (x *XXMI) downloadProviderDLL(
+	ctx context.Context,
+	spec libsProviderSpec,
+	asset github.Asset,
+	version string,
+	maxSize int64,
+) ([]byte, error) {
+	if asset.Size > maxSize {
+		return nil, fmt.Errorf("%s exceeds size limit", asset.Name)
+	}
+	if asset.Digest == "" {
+		return nil, fmt.Errorf("release has no asset digest for %s", asset.Name)
+	}
+	data, err := x.downloadPackageBytes(ctx, spec.overlayPackage, version, github.FileRequest{
+		Repo: spec.repo, URL: asset.BrowserDownloadURL, MaxSize: maxSize,
+	})
+	if err != nil {
+		return nil, err
+	}
+	if err := verifyAssetDigest(asset.Digest, data); err != nil {
+		return nil, err
+	}
+	return data, validateCustomDLLImage(data)
 }
 
 // refreshProviderFiles brings the stale files of a cache entry in line with its release and leaves the DLL and the
@@ -1866,7 +1862,7 @@ func (x *XXMI) downloadProviderCompanions(
 // reported and does not fail the refresh. The files fetched are verified with the rest against the build provenance
 // of the release, which replaces the cached bundle. The metadata is written last, so an entry that was only partly
 // refreshed is refreshed again. The caller must hold packageMu.
-func (x *XXMI) refreshProviderFiles(ctx context.Context, release *providerRelease, stale []string) error {
+func (x *XXMI) refreshProviderFiles(ctx context.Context, release *providerRelease, stale []string) (returnErr error) {
 	spec, version := release.spec, release.version
 	published, err := x.findProviderRelease(ctx, spec, version)
 	if err != nil {
@@ -1877,6 +1873,8 @@ func (x *XXMI) refreshProviderFiles(ctx context.Context, release *providerReleas
 		return err
 	}
 	defer func() { _ = os.RemoveAll(staging) }()
+	install := libsInstall{x: x, pkg: spec.overlayPackage, version: version, staging: staging}
+	defer install.settle(&returnErr)
 
 	// A file this refresh does not look for keeps its cached copy.
 	files := make(map[string]string, len(release.files))
@@ -1913,6 +1911,7 @@ func (x *XXMI) refreshProviderFiles(ctx context.Context, release *providerReleas
 			fetched[name] = false
 		}
 	}
+	dlls := map[string][]byte{}
 	for _, group := range []struct {
 		names    []string
 		required bool
@@ -1921,7 +1920,7 @@ func (x *XXMI) refreshProviderFiles(ctx context.Context, release *providerReleas
 			return release.fresh(name, group.required)
 		})
 		downloaded, err := x.downloadProviderCompanions(
-			ctx, spec, version, *published, staging, missing, group.required,
+			ctx, spec, *published, version, missing, group.required, dlls,
 		)
 		if err != nil {
 			return err
@@ -1961,6 +1960,11 @@ func (x *XXMI) refreshProviderFiles(ctx context.Context, release *providerReleas
 		bundle, err := x.fetchProviderProvenance(ctx, spec, claim)
 		if err != nil {
 			return fmt.Errorf("%s %s: %w", spec.overlayPackage, version, err)
+		}
+		for _, name := range slices.Sorted(maps.Keys(dlls)) {
+			if err := install.writeVerifiedDLL(ctx, name, dlls[name]); err != nil {
+				return err
+			}
 		}
 		if err := os.WriteFile(filepath.Join(staging, providerAttestationName), bundle, 0o600); err != nil {
 			return err
@@ -2083,7 +2087,7 @@ func (x *XXMI) verifiedProviderRelease(
 	version string,
 	source trustSource,
 ) (*providerRelease, error) {
-	release, err := readProviderRelease(root, spec, version)
+	release, err := x.readProviderCache(root, spec, version)
 	if err != nil {
 		return nil, err
 	}
@@ -2112,7 +2116,7 @@ func (x *XXMI) attestCachedProviderRelease(
 	spec libsProviderSpec,
 	version string,
 ) (*providerRelease, error) {
-	release, err := readProviderRelease(root, spec, version)
+	release, err := x.readProviderCache(root, spec, version)
 	if err != nil {
 		return nil, err
 	}
@@ -2192,7 +2196,7 @@ func readProviderRelease(root string, spec libsProviderSpec, version string) (*p
 		return nil, err
 	}
 	if release.dll == nil {
-		return nil, fmt.Errorf("%s %s has no cached %s", spec.overlayPackage, version, customDLLName)
+		return nil, &os.PathError{Op: "read", Path: filepath.Join(folder, customDLLName), Err: os.ErrNotExist}
 	}
 	read := func(names ...string) error {
 		for _, name := range names {
@@ -2237,20 +2241,14 @@ func readProviderFile(folder, name string) ([]byte, error) {
 }
 
 // runtimeLibsFolder returns the signed libraries cache that a deployment from "xxmi-libs@<version>" took
-// d3dcompiler_47.dll from, and the loader with it. verify checks the libraries in it first. A self-contained provider
+// d3dcompiler_47.dll from, and the loader with it. A self-contained provider
 // release supplies those files from its verified providerRelease instead.
-func runtimeLibsFolder(root, source string, verify bool) (string, error) {
+func runtimeLibsFolder(root, source string) (string, error) {
 	version, ok := strings.CutPrefix(source, "xxmi-libs@")
 	if !ok || !semver.IsValid("v"+version) {
 		return "", errors.New("invalid library source")
 	}
-	folder := filepath.Join(root, "packages", "xxmi-libs", version)
-	if verify {
-		if err := verifyXXMILibsCache(folder, version); err != nil {
-			return "", err
-		}
-	}
-	return folder, nil
+	return filepath.Join(root, "packages", "xxmi-libs", version), nil
 }
 
 // selfContainedSource reports whether a runtime manifest Source names a self-contained provider release.

@@ -116,7 +116,7 @@ func TestFailedTerminationRetainsProcessAndBlocksStart(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = windows.CloseHandle(killer) }()
-	if err := stopHelperProcess(killer); err != nil {
+	if err := stopHelperProcess(killer, helperShutdownGrace); err != nil {
 		t.Fatal(err)
 	}
 	if err := client.Close(); err != nil {
@@ -141,7 +141,7 @@ func TestCloseCleansDisconnectedProcess(t *testing.T) {
 	}
 }
 
-func TestStopHelperProcessAllowsCleanupBeforeExit(t *testing.T) {
+func TestCloseWaitsForDefenderCleanupBeforeTerminatingHelper(t *testing.T) {
 	t.Parallel()
 
 	executable, err := os.Executable()
@@ -167,8 +167,8 @@ func TestStopHelperProcessAllowsCleanupBeforeExit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = windows.CloseHandle(process) }()
-	if err := stopHelperProcess(process); err != nil {
+	client := &Client{process: process, pid: uint32(command.Process.Pid), defenderUsed: true}
+	if err := client.Close(); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(marker); err != nil {
@@ -196,7 +196,7 @@ func TestDialPipeStopsWhenHelperExits(t *testing.T) {
 
 func TestElevatedProcessChild(t *testing.T) {
 	if os.Getenv("NAHIDA_ELEVATED_PROCESS_TEST") == "cleanup" {
-		time.Sleep(250 * time.Millisecond)
+		time.Sleep(helperShutdownGrace + time.Second)
 		if err := os.WriteFile(os.Getenv("NAHIDA_ELEVATED_CLEANUP_MARKER"), []byte("done"), 0o600); err != nil {
 			t.Fatal(err)
 		}

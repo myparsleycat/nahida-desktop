@@ -40,8 +40,16 @@ type Options struct {
 	EventEmit   func(name string, data ...any)
 	SearchRoots func() ([]string, error)
 	// GitHub serves release lists and files; nil builds one from HTTP and Download.
-	GitHub                       *github.Client
-	Elevated                     elevatedLauncher
+	GitHub             *github.Client
+	Elevated           elevatedLauncher
+	ExcludeOfficialDLL func(context.Context, elevated.XXMIDLLExclusion, elevated.RecordXXMIDLLExclusion) (
+		elevated.FinishXXMIDLLExclusion, error,
+	)
+	RemovePendingDLLExclusion func(context.Context, elevated.XXMIDLLExclusion, elevated.XXMIDLLExclusionOwnership) (
+		*elevated.XXMIDLLExclusionOwnership, error,
+	)
+	RemoveCacheDLLExclusion      func(context.Context, elevated.XXMIDLLExclusion) error
+	RemoveImporterDLLExclusion   func(context.Context, string) error
 	FindImporterLockingProcesses func(context.Context, string) []platform.ProcessInfo
 	// ReShade prepares the module a launch injects for importers that turn ReShade on.
 	ReShade reshadeProvider
@@ -128,6 +136,9 @@ type externalImporter struct {
 }
 
 type XXMI struct {
+	defender                     libsDefender
+	defenderMu                   sync.Mutex
+	defenderConsentMu            sync.Mutex
 	compressUncompressedTextures launchTextureCompressor
 	findImporterLockingProcesses func(context.Context, string) []platform.ProcessInfo
 	mu                           sync.RWMutex
@@ -209,7 +220,8 @@ type XXMI struct {
 	// installImporter installs an importer package; tests replace it to avoid signed GitHub releases.
 	installImporter func(context.Context, importerPackageSpec, ImporterConfig, InstallImporterPackageInput) error
 	// provenanceTrust is the Sigstore trust importer package provenance is verified against.
-	provenanceTrust *provenance.Trust
+	provenanceTrust   *provenance.Trust
+	readProviderCache func(root string, spec libsProviderSpec, version string) (*providerRelease, error)
 	// verifyProvenance verifies build provenance and returns the bundle that attests claim; tests replace it so no
 	// Sigstore trust is loaded.
 	verifyProvenance func(
@@ -258,15 +270,28 @@ func NewWithOptions(opts Options) *XXMI {
 		githubClient = github.New(github.Options{HTTP: opts.HTTP, Download: opts.Download, Log: opts.Log})
 	}
 	x := &XXMI{
-		log: opts.Log, github: githubClient, archive: opts.Archive,
-		eventEmit: opts.EventEmit, searchRoots: searchRoots, elevated: opts.Elevated, reshade: opts.ReShade,
-		runningWake: make(chan struct{}, 1), processSnapshot: snapshotProcessNames,
+		log:                          opts.Log,
+		github:                       githubClient,
+		archive:                      opts.Archive,
+		eventEmit:                    opts.EventEmit,
+		searchRoots:                  searchRoots,
+		elevated:                     opts.Elevated,
+		reshade:                      opts.ReShade,
+		runningWake:                  make(chan struct{}, 1),
+		processSnapshot:              snapshotProcessNames,
 		findImporterLockingProcesses: opts.FindImporterLockingProcesses,
+		defender: libsDefender{
+			exclude:        opts.ExcludeOfficialDLL,
+			removePending:  opts.RemovePendingDLLExclusion,
+			removeCache:    opts.RemoveCacheDLLExclusion,
+			removeImporter: opts.RemoveImporterDLLExclusion,
+		},
 	}
 	x.installImporter = func(ctx context.Context, spec importerPackageSpec, cfg ImporterConfig, input InstallImporterPackageInput) error {
 		return x.installBuiltinImporterPackage(ctx, spec, cfg, input, nil, nil)
 	}
 	x.verifyProvenance = x.verifyBuildProvenance
+	x.readProviderCache = readProviderRelease
 	x.prepareImportLibraries = x.cacheImportLibraries
 	x.findProcess = findProcessPID
 	x.registryGameExecutables = registryGameExecutablePaths

@@ -2,6 +2,7 @@ package xxmi
 
 import (
 	"archive/zip"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -15,6 +16,8 @@ import (
 	"nahida.live/desktop/internal/github"
 	"nahida.live/desktop/internal/infra"
 )
+
+const signedLibrarySizeLimit = 64 << 20
 
 var xxmiLibraryFiles = []string{"3dmloader.dll", "d3d11.dll", "d3dcompiler_47.dll"}
 
@@ -31,6 +34,7 @@ func (x *XXMI) EnsureLibsVersion(ctx context.Context, version string) error {
 
 // ensureLibsVersionLocked shares the package lock with importer installation.
 func (x *XXMI) ensureLibsVersionLocked(ctx context.Context, version string) (returnErr error) {
+	ctx = withDLLExclusionAttempt(ctx)
 	ctx = infra.WithGitHubOperation(ctx, "xxmi-install-libraries")
 	// Callers name the signed release itself; signedLibsOf maps a provider release to it.
 	version = normalizeVersion(version)
@@ -50,7 +54,7 @@ func (x *XXMI) ensureLibsVersionLocked(ctx context.Context, version string) (ret
 			return errors.New("XXMI libraries cache is not a regular directory")
 		}
 		if verifyXXMILibsCache(destination, version) == nil {
-			return nil
+			return x.reconcileVerifiedCacheDLLs(ctx, "xxmi-libs", version, xxmiLibraryFiles)
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
@@ -78,32 +82,11 @@ func (x *XXMI) ensureLibsVersionLocked(ctx context.Context, version string) (ret
 	if zipURL == "" {
 		return fmt.Errorf("XXMI libraries asset %s not found", assetName)
 	}
-	if err := os.MkdirAll(parent, 0o700); err != nil {
-		return err
-	}
-	staging, err := os.MkdirTemp(parent, version+".tmp-")
+	zipBytes, err := x.downloadPackageBytes(ctx, "xxmi-libs", version, github.FileRequest{
+		Repo: libsRepo, URL: zipURL, MaxSize: 256 << 20,
+	})
 	if err != nil {
-		return err
-	}
-	defer func() { _ = os.RemoveAll(staging) }()
-	zipPath := filepath.Join(staging, "package.zip")
-	if err := x.downloadPackageFile(
-		ctx,
-		"xxmi-libs", version,
-		github.FileRequest{Repo: libsRepo, URL: zipURL, Destination: zipPath},
-	); err != nil {
 		return fmt.Errorf("download XXMI libraries %s: %w", version, err)
-	}
-	zipInfo, err := os.Stat(zipPath)
-	if err != nil {
-		return err
-	}
-	if !zipInfo.Mode().IsRegular() || zipInfo.Size() > 256<<20 {
-		return errors.New("XXMI libraries archive is not a regular file or exceeds size limit")
-	}
-	zipBytes, err := os.ReadFile(zipPath)
-	if err != nil {
-		return err
 	}
 	if err := verifyPackageSignature(spectrumPublicKey, signature, zipBytes); err != nil {
 		return fmt.Errorf("XXMI libraries %s: %w", version, err)
@@ -116,43 +99,77 @@ func (x *XXMI) ensureLibsVersionLocked(ctx context.Context, version string) (ret
 			return err
 		}
 	}
-	reader, err := zip.OpenReader(zipPath)
+	reader, err := zip.NewReader(bytes.NewReader(zipBytes), int64(len(zipBytes)))
 	if err != nil {
 		return err
 	}
-	defer func() { _ = reader.Close() }()
-	for _, entry := range reader.File {
-		name := filepath.Base(entry.Name)
-		if name != entry.Name {
-			return fmt.Errorf("unexpected XXMI libraries archive path %q", entry.Name)
-		}
-		if name == "Manifest.json" && manifestBytes == nil {
-			manifestBytes, err = readZipEntry(entry, 1<<20)
-			if err != nil {
-				return err
+	if manifestBytes == nil {
+		for _, entry := range reader.File {
+			if entry.Name == "Manifest.json" {
+				manifestBytes, err = readZipEntry(entry, 1<<20)
+				if err != nil {
+					return err
+				}
+				break
 			}
-		}
-		if !containsString(xxmiLibraryFiles, name) {
-			continue
-		}
-		data, err := readZipEntry(entry, 64<<20)
-		if err != nil {
-			return err
-		}
-		if err := os.WriteFile(filepath.Join(staging, name), data, 0o600); err != nil {
-			return err
 		}
 	}
 	if len(manifestBytes) == 0 {
 		return errors.New("XXMI libraries Manifest.json is missing")
 	}
-	if err := os.WriteFile(filepath.Join(staging, "Manifest.json"), manifestBytes, 0o600); err != nil {
+	manifest, err := decodeXXMILibraryManifest(manifestBytes, version)
+	if err != nil {
 		return err
 	}
-	if err := reader.Close(); err != nil {
+	entries := make(map[string][]byte, len(xxmiLibraryFiles))
+	for _, entry := range reader.File {
+		name := filepath.Base(entry.Name)
+		if name != entry.Name {
+			return fmt.Errorf("unexpected XXMI libraries archive path %q", entry.Name)
+		}
+		if !containsString(xxmiLibraryFiles, name) {
+			continue
+		}
+		if _, exists := entries[name]; exists {
+			return fmt.Errorf("duplicate XXMI library %q", name)
+		}
+		data, err := readZipEntry(entry, signedLibrarySizeLimit)
+		if err != nil {
+			return err
+		}
+		if err := verifyPackageSignature(spectrumPublicKey, manifest.Signatures[name], data); err != nil {
+			return fmt.Errorf("verify XXMI library %s: %w", name, err)
+		}
+		entries[name] = data
+	}
+	for _, name := range xxmiLibraryFiles {
+		if _, exists := entries[name]; !exists {
+			return fmt.Errorf("XXMI library %q is missing from the archive", name)
+		}
+	}
+	return x.installSignedLibsCache(ctx, root, version, manifestBytes, entries)
+}
+
+func (x *XXMI) installSignedLibsCache(
+	ctx context.Context, root, version string, manifest []byte, libraries map[string][]byte,
+) (returnErr error) {
+	parent := filepath.Join(root, "packages", "xxmi-libs")
+	if err := os.MkdirAll(parent, 0o700); err != nil {
 		return err
 	}
-	if err := os.Remove(zipPath); err != nil {
+	staging, err := os.MkdirTemp(parent, version+".tmp-")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.RemoveAll(staging) }()
+	install := libsInstall{x: x, pkg: "xxmi-libs", version: version, staging: staging}
+	defer install.settle(&returnErr)
+	for _, name := range xxmiLibraryFiles {
+		if err := install.writeVerifiedDLL(ctx, name, libraries[name]); err != nil {
+			return err
+		}
+	}
+	if err := os.WriteFile(filepath.Join(staging, "Manifest.json"), manifest, 0o600); err != nil {
 		return err
 	}
 	if err := verifyXXMILibsCache(staging, version); err != nil {
@@ -161,7 +178,7 @@ func (x *XXMI) ensureLibsVersionLocked(ctx context.Context, version string) (ret
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	return replaceCorruptLibsCache(root, staging, destination, version)
+	return replaceCorruptLibsCache(root, staging, filepath.Join(parent, version), version)
 }
 
 func replaceCorruptLibsCache(root, staging, destination, version string) error {
@@ -198,12 +215,9 @@ func verifyXXMILibsCache(folder, version string) error {
 	if err != nil {
 		return err
 	}
-	var manifest xxmiLibraryManifest
-	if err := json.Unmarshal(data, &manifest); err != nil {
-		return fmt.Errorf("decode XXMI library manifest: %w", err)
-	}
-	if normalizeVersion(manifest.Version) != version {
-		return fmt.Errorf("XXMI library manifest version mismatch: %q", manifest.Version)
+	manifest, err := decodeXXMILibraryManifest(data, version)
+	if err != nil {
+		return err
 	}
 	for _, name := range xxmiLibraryFiles {
 		data, err := os.ReadFile(filepath.Join(folder, name))
@@ -215,6 +229,17 @@ func verifyXXMILibsCache(folder, version string) error {
 		}
 	}
 	return nil
+}
+
+func decodeXXMILibraryManifest(data []byte, version string) (xxmiLibraryManifest, error) {
+	var manifest xxmiLibraryManifest
+	if err := json.Unmarshal(data, &manifest); err != nil {
+		return manifest, fmt.Errorf("decode XXMI library manifest: %w", err)
+	}
+	if normalizeVersion(manifest.Version) != version {
+		return manifest, fmt.Errorf("XXMI library manifest version mismatch: %q", manifest.Version)
+	}
+	return manifest, nil
 }
 
 func releaseAssetURL(release github.Release, name string) string {

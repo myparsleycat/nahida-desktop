@@ -237,6 +237,28 @@ func TestImportExternalLauncherPreparesLibrariesBeforeMovingUserData(t *testing.
 	}
 }
 
+func TestImportExternalLibrariesVerifiesDLLBeforeStaging(t *testing.T) {
+	t.Parallel()
+	ctx, _, service, external := newImportTest(t)
+	const version = "1.7.6"
+	writeImportLibsManifest(t, external, version)
+	source := filepath.Join(external, "Resources", "Packages", "XXMI")
+	writeTestFile(t, filepath.Join(source, xxmiLibraryFiles[0]), []byte("unsigned DLL"))
+
+	// The other libraries are missing. The first DLL must fail verification before the import can proceed.
+	err := service.importExternalLibs(ctx, external, version)
+	if err == nil || errors.Is(err, os.ErrNotExist) || !strings.Contains(err.Error(), "signature") {
+		t.Fatalf("import returned %v, want rejection of the first DLL's signature", err)
+	}
+	root, err := service.cacheRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "packages", "xxmi-libs")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("an unverified library created the cache directory: %v", err)
+	}
+}
+
 func TestSnapshotImportRuntimeRestoresReusedFolder(t *testing.T) {
 	t.Parallel()
 	folder := t.TempDir()

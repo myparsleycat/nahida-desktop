@@ -120,14 +120,32 @@ func TestDeployRuntimeSwitchesModesWithoutReplacingContent(t *testing.T) {
 	}
 	cfg := ImporterConfig{ImporterFolder: importer, Mode: RuntimeXXMI}
 	ctx := context.Background()
-	if _, err := deployRuntimeFiles(ctx, "GIMI", cfg, libs, "xxmi-libs@1", base, false, noGameProcess); err != nil {
+	if _, err := deployRuntimeFiles(
+		ctx,
+		"GIMI",
+		cfg,
+		runtimeFileSource{folder: libs, id: "xxmi-libs@1"},
+		base,
+		false,
+		noGameProcess,
+		"",
+	); err != nil {
 		t.Fatal(err)
 	}
 	if err := validateDeployedRuntime(importer, RuntimeXXMI); err != nil {
 		t.Fatal(err)
 	}
 	cfg.Mode = RuntimeLegacy
-	if _, err := deployRuntimeFiles(ctx, "GIMI", cfg, legacy, "legacy@abc", base, false, noGameProcess); err != nil {
+	if _, err := deployRuntimeFiles(
+		ctx,
+		"GIMI",
+		cfg,
+		runtimeFileSource{folder: legacy, id: "legacy@abc"},
+		base,
+		false,
+		noGameProcess,
+		"",
+	); err != nil {
 		t.Fatal(err)
 	}
 	if err := validateDeployedRuntime(importer, RuntimeLegacy); err != nil {
@@ -139,7 +157,16 @@ func TestDeployRuntimeSwitchesModesWithoutReplacingContent(t *testing.T) {
 		t.Fatalf("old compiler still deployed: %v", err)
 	}
 	cfg.Mode = RuntimeXXMI
-	if _, err := deployRuntimeFiles(ctx, "GIMI", cfg, libs, "xxmi-libs@1", base, false, noGameProcess); err != nil {
+	if _, err := deployRuntimeFiles(
+		ctx,
+		"GIMI",
+		cfg,
+		runtimeFileSource{folder: libs, id: "xxmi-libs@1"},
+		base,
+		false,
+		noGameProcess,
+		"",
+	); err != nil {
 		t.Fatal(err)
 	}
 	if err := validateDeployedRuntime(importer, RuntimeXXMI); err != nil {
@@ -218,7 +245,14 @@ func TestValidateDeployedRuntimeDetectsChangedFile(t *testing.T) {
 	}
 	cfg := ImporterConfig{ImporterFolder: importer, Mode: RuntimeXXMI}
 	if _, err := deployRuntimeFiles(
-		context.Background(), "GIMI", cfg, libs, "xxmi-libs@1", base, false, noGameProcess,
+		context.Background(),
+		"GIMI",
+		cfg,
+		runtimeFileSource{folder: libs, id: "xxmi-libs@1"},
+		base,
+		false,
+		noGameProcess,
+		"",
 	); err != nil {
 		t.Fatal(err)
 	}
@@ -255,8 +289,12 @@ func TestValidateXXMIRuntimeFilesRejectsChangedDLLWithRewrittenManifest(t *testi
 		}
 	}
 	writeManifest()
-	if err := validateXXMIRuntimeFiles(importer, cache, nil, false); err != nil {
+	if err := validateXXMIRuntimeFiles(importer, cache, nil); err != nil {
 		t.Fatal(err)
+	}
+	cfg := ImporterConfig{ImporterFolder: importer, Mode: RuntimeXXMI}
+	if err := validateLaunchRuntime(cfg, runtimeDeployment{sourceFolder: cache}); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("safe launch accepted a cache without a signed manifest: %v", err)
 	}
 	modified := []byte("modified d3d11")
 	if err := os.WriteFile(filepath.Join(importer, "d3d11.dll"), modified, 0o600); err != nil {
@@ -267,10 +305,11 @@ func TestValidateXXMIRuntimeFilesRejectsChangedDLLWithRewrittenManifest(t *testi
 	if err := validateDeployedRuntime(importer, RuntimeXXMI); err != nil {
 		t.Fatalf("rewritten manifest should pass its own hash check: %v", err)
 	}
-	if err := validateXXMIRuntimeFiles(importer, cache, nil, false); err == nil {
+	if err := validateXXMIRuntimeFiles(importer, cache, nil); err == nil {
 		t.Fatal("modified DLL passed signed-cache comparison")
 	}
-	if err := validateXXMIRuntimeFiles(importer, cache, nil, true); err != nil {
+	cfg.Migoto.UnsafeMode = true
+	if err := validateLaunchRuntime(cfg, runtimeDeployment{sourceFolder: cache}); err != nil {
 		t.Fatalf("unsafe mode rejected a user-managed DLL: %v", err)
 	}
 }
@@ -346,7 +385,14 @@ func TestDeployRuntimeUnsafePreservesThirdPartyDLL(t *testing.T) {
 	}
 	cfg := ImporterConfig{ImporterFolder: importer, Mode: RuntimeXXMI, Migoto: MigotoOptions{UnsafeMode: true}}
 	warnings, err := deployRuntimeFiles(
-		context.Background(), "GIMI", cfg, libs, "xxmi-libs@1", base, false, noGameProcess,
+		context.Background(),
+		"GIMI",
+		cfg,
+		runtimeFileSource{folder: libs, id: "xxmi-libs@1"},
+		base,
+		false,
+		noGameProcess,
+		"",
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -362,7 +408,14 @@ func TestDeployRuntimeUnsafePreservesThirdPartyDLL(t *testing.T) {
 		t.Fatal("preserved third-party DLL is not reported as custom")
 	}
 	warnings, err = deployRuntimeFiles(
-		context.Background(), "GIMI", cfg, libs, "xxmi-libs@2", base, false, noGameProcess,
+		context.Background(),
+		"GIMI",
+		cfg,
+		runtimeFileSource{folder: libs, id: "xxmi-libs@2"},
+		base,
+		false,
+		noGameProcess,
+		"",
 	)
 	if err != nil || len(warnings) == 0 {
 		t.Fatalf("repeat deployment warnings = %v, error = %v", warnings, err)
@@ -370,7 +423,14 @@ func TestDeployRuntimeUnsafePreservesThirdPartyDLL(t *testing.T) {
 	assertFileContent(t, filepath.Join(importer, "d3d11.dll"), "fixer")
 	cfg.Migoto.UnsafeMode = false
 	if _, err := deployRuntimeFiles(
-		context.Background(), "GIMI", cfg, libs, "xxmi-libs@2", base, false, noGameProcess,
+		context.Background(),
+		"GIMI",
+		cfg,
+		runtimeFileSource{folder: libs, id: "xxmi-libs@2"},
+		base,
+		false,
+		noGameProcess,
+		"",
 	); err != nil {
 		t.Fatal(err)
 	}
@@ -415,14 +475,28 @@ func TestDeployRuntimeModeSwitchBacksUpUserManagedDLLs(t *testing.T) {
 	}
 	cfg := ImporterConfig{ImporterFolder: importer, Mode: RuntimeXXMI, Migoto: MigotoOptions{UnsafeMode: true}}
 	if _, err := deployRuntimeFiles(
-		context.Background(), "GIMI", cfg, libs, "xxmi-libs@1", base, false, noGameProcess,
+		context.Background(),
+		"GIMI",
+		cfg,
+		runtimeFileSource{folder: libs, id: "xxmi-libs@1"},
+		base,
+		false,
+		noGameProcess,
+		"",
 	); err != nil {
 		t.Fatal(err)
 	}
 	assertFileContent(t, filepath.Join(importer, "d3d11.dll"), "fixer")
 	cfg.Mode = RuntimeLegacy
 	if _, err := deployRuntimeFiles(
-		context.Background(), "GIMI", cfg, legacy, "legacy@abc", base, false, noGameProcess,
+		context.Background(),
+		"GIMI",
+		cfg,
+		runtimeFileSource{folder: legacy, id: "legacy@abc"},
+		base,
+		false,
+		noGameProcess,
+		"",
 	); err != nil {
 		t.Fatal(err)
 	}
@@ -445,7 +519,14 @@ func TestDeployRuntimeModeSwitchBacksUpUserManagedDLLs(t *testing.T) {
 	}
 	cfg.Mode = RuntimeXXMI
 	if _, err := deployRuntimeFiles(
-		context.Background(), "GIMI", cfg, libs, "xxmi-libs@1", base, false, noGameProcess,
+		context.Background(),
+		"GIMI",
+		cfg,
+		runtimeFileSource{folder: libs, id: "xxmi-libs@1"},
+		base,
+		false,
+		noGameProcess,
+		"",
 	); err != nil {
 		t.Fatal(err)
 	}
@@ -628,7 +709,14 @@ func TestDeployRuntimeFilesRejectsCorruptManifest(t *testing.T) {
 	base, importer, legacy, corrupt := corruptLegacyRuntime(t)
 	cfg := ImporterConfig{ImporterFolder: importer, Mode: RuntimeLegacy}
 	_, err := deployRuntimeFiles(
-		context.Background(), "GIMI", cfg, legacy, "legacy@abcdef123456", base, false, noGameProcess,
+		context.Background(),
+		"GIMI",
+		cfg,
+		runtimeFileSource{folder: legacy, id: "legacy@abcdef123456"},
+		base,
+		false,
+		noGameProcess,
+		"",
 	)
 	if err == nil || !strings.HasPrefix(err.Error(), "XXMI_RUNTIME_CORRUPTED:") {
 		t.Fatalf("deploy = %v, want XXMI_RUNTIME_CORRUPTED first", err)
@@ -651,7 +739,14 @@ func TestDeployRuntimeFilesRepairsCorruptManifest(t *testing.T) {
 	base, importer, legacy, corrupt := corruptLegacyRuntime(t)
 	cfg := ImporterConfig{ImporterFolder: importer, Mode: RuntimeLegacy}
 	warnings, err := deployRuntimeFiles(
-		context.Background(), "GIMI", cfg, legacy, "legacy@abcdef123456", base, true, noGameProcess,
+		context.Background(),
+		"GIMI",
+		cfg,
+		runtimeFileSource{folder: legacy, id: "legacy@abcdef123456"},
+		base,
+		true,
+		noGameProcess,
+		"",
 	)
 	if err != nil {
 		t.Fatal(err)

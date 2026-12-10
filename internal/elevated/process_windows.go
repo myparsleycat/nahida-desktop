@@ -67,8 +67,8 @@ func lockHelperInstance(userSID string) (windows.Handle, error) {
 // stopHelperProcess first allows a stopped/disconnected server to exit normally.
 // A hung server is terminated, and its handle is retained by the caller if exit
 // cannot be confirmed. Closing a handle alone must never permit a replacement.
-func stopHelperProcess(process windows.Handle) error {
-	event, err := windows.WaitForSingleObject(process, uint32(helperShutdownGrace/time.Millisecond))
+func stopHelperProcess(process windows.Handle, grace time.Duration) error {
+	event, err := windows.WaitForSingleObject(process, uint32(grace/time.Millisecond))
 	if err != nil {
 		return fmt.Errorf("wait for elevated helper exit: %w", err)
 	}

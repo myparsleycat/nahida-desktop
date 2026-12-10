@@ -378,7 +378,7 @@ func (s *Shell) saveImporter(ic *importerContext, install *packageInstall) {
 	key := ic.key
 	d3dx := p.d3dx
 	p.saving = true
-	s.background(func(ctx context.Context) {
+	s.backgroundXXMI(func(ctx context.Context) {
 		err := func() error {
 			// A disabled importer never launches, so a game folder that no longer holds the game must not keep it
 			// from being turned off.

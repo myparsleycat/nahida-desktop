@@ -30,6 +30,9 @@ var (
 
 // Closed releases what the main window held when it closes; a later window starts afresh.
 func (s *Shell) Closed() {
+	if cancel := s.xxmi.cancelDLLExclusionPrompt; cancel != nil {
+		cancel()
+	}
 	p := &s.tools.wallpaper
 	p.clearModPick()
 	s.leaveWallpaper()

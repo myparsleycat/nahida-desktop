@@ -465,6 +465,9 @@ var _ elevatedHelperClient = (*elevated.Client)(nil)
 type xxmiLaunchClient interface {
 	elevated.Caller
 	ApplyFiles(context.Context, []elevated.FileOp) error
+	BeginXXMIDLLExclusion(context.Context, elevated.XXMIDLLExclusion, elevated.RecordXXMIDLLExclusion) (
+		elevated.FinishXXMIDLLExclusion, error,
+	)
 	HelperImageName() string
 }
 
@@ -493,6 +496,61 @@ func (l xxmiElevatedLauncher) ApplyFiles(ctx context.Context, ops []elevated.Fil
 
 func (l xxmiElevatedLauncher) HelperImageName() string {
 	return l.client.HelperImageName()
+}
+
+func (l xxmiElevatedLauncher) beginDLLExclusion(
+	ctx context.Context, request elevated.XXMIDLLExclusion, record elevated.RecordXXMIDLLExclusion,
+) (elevated.FinishXXMIDLLExclusion, error) {
+	release, err := l.Acquire(ctx)
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := l.lifecycle.bindShutdown(ctx)
+	finish, err := l.client.BeginXXMIDLLExclusion(ctx, request, record)
+	cancel()
+	if err != nil {
+		release()
+		return nil, err
+	}
+	return func(keep bool) (*elevated.XXMIDLLExclusionSettlement, error) {
+		defer release()
+		return finish(keep)
+	}, nil
+}
+
+func (l xxmiElevatedLauncher) removePendingDLLExclusion(
+	ctx context.Context, target elevated.XXMIDLLExclusion, ownership elevated.XXMIDLLExclusionOwnership,
+) (*elevated.XXMIDLLExclusionOwnership, error) {
+	release, err := l.Acquire(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+	ctx, cancel := l.lifecycle.bindShutdown(ctx)
+	defer cancel()
+	return elevated.RemovePendingXXMIDLLExclusion(ctx, l.client, target, ownership)
+}
+
+func (l xxmiElevatedLauncher) removeCacheDLLExclusion(ctx context.Context, target elevated.XXMIDLLExclusion) error {
+	release, err := l.Acquire(ctx)
+	if err != nil {
+		return err
+	}
+	defer release()
+	ctx, cancel := l.lifecycle.bindShutdown(ctx)
+	defer cancel()
+	return elevated.RemoveXXMICacheExclusion(ctx, l.client, target)
+}
+
+func (l xxmiElevatedLauncher) removeImporterDLLExclusion(ctx context.Context, folder string) error {
+	release, err := l.Acquire(ctx)
+	if err != nil {
+		return err
+	}
+	defer release()
+	ctx, cancel := l.lifecycle.bindShutdown(ctx)
+	defer cancel()
+	return elevated.RemoveXXMIImporterExclusion(ctx, l.client, folder)
 }
 
 type elevatedFileClient interface {

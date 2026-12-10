@@ -231,7 +231,7 @@ func (s *Shell) launch(key string, options xxmi.LaunchOptions) {
 	g := &s.xxmi.guard
 	g.options = options
 	g.starting[key] = true
-	s.background(func(ctx context.Context) {
+	s.backgroundXXMI(func(ctx context.Context) {
 		err := s.deps.XXMI.StartGameWithOptions(ctx, key, options)
 		fairy.Go(func() {
 			delete(g.starting, key)
@@ -243,6 +243,9 @@ func (s *Shell) launch(key string, options xxmi.LaunchOptions) {
 }
 
 func (s *Shell) launchFailed(key string, err error) {
+	if infra.IsCancellationError(err) {
+		return
+	}
 	g := &s.xxmi.guard
 	message := err.Error()
 	if strings.Contains(message, "XXMI_NOT_CONFIGURED") || strings.Contains(message, "XXMI_IMPORTER_NOT_INSTALLED") {
@@ -295,7 +298,7 @@ func (s *Shell) confirmBlocker() {
 	g.generation++
 	generation := g.generation
 	g.confirming = true
-	s.background(func(ctx context.Context) {
+	s.backgroundXXMI(func(ctx context.Context) {
 		var warnings []string
 		err := s.applyBlockerFix(ctx, importer, dialog, folder, process, tier, options, &warnings)
 		fairy.Go(func() {
@@ -325,7 +328,7 @@ func (s *Shell) confirmBlocker() {
 				return
 			}
 			g.starting[importer] = true
-			s.background(func(ctx context.Context) {
+			s.backgroundXXMI(func(ctx context.Context) {
 				err := s.deps.XXMI.StartGameWithOptions(ctx, importer, options)
 				fairy.Go(func() {
 					delete(g.starting, importer)
@@ -431,16 +434,7 @@ func (s *Shell) keepWoundedFX() {
 				return
 			}
 			g.importer = ""
-			g.starting[importer] = true
-			s.background(func(ctx context.Context) {
-				err := s.deps.XXMI.StartGameWithOptions(ctx, importer, options)
-				fairy.Go(func() {
-					delete(g.starting, importer)
-					if err != nil {
-						s.xxmiFail(err, "start-game", map[string]any{"importer": importer}, "")
-					}
-				})
-			})
+			s.launch(importer, options)
 		})
 	})
 }
@@ -480,10 +474,15 @@ func (s *Shell) installLaunchUpdates(u *pendingUpdate) {
 		return
 	}
 	u.busy = true
-	s.background(func(ctx context.Context) {
+	s.backgroundXXMI(func(ctx context.Context) {
 		_, err := s.deps.XXMI.InstallUpdates(ctx, u.importer, packagesOf(u.updates))
 		fairy.Go(func() {
-			if err != nil && !infra.IsCancellationError(err) {
+			if infra.IsCancellationError(err) {
+				x.guard.update = nil
+				x.refresh()
+				return
+			}
+			if err != nil {
 				err = infra.ReportError(s.deps.Log, err, "XXMI", infra.Diagnostic{
 					Operation: "launch-updates", Fields: map[string]any{"importer": u.importer},
 				})
@@ -739,7 +738,7 @@ func (s *Shell) blockerDialog(cx *fairy.Cx) {
 		title, description, confirm = T("page.setting.xxmi.builtin.gameFolder"), "", T("g.save")
 	case dialogRuntimeRepair:
 		title = T("page.setting.xxmi.builtin.repairRuntime")
-		description = T("page.setting.xxmi.builtin.runtimeRepairPrompt", "importer", importer)
+		description = T("page.setting.xxmi.builtin.runtimeRepairPrompt")
 		confirm = title
 	}
 

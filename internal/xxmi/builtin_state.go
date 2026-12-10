@@ -80,9 +80,10 @@ func (x *XXMI) builtinEnabledImporters(ctx context.Context) ([]EnabledImporter, 
 }
 
 type Overview struct {
-	LauncherMode LauncherMode `json:"launcherMode"`
-	Configured   bool         `json:"configured"`
-	Root         string       `json:"root"`
+	LauncherMode           LauncherMode `json:"launcherMode"`
+	Configured             bool         `json:"configured"`
+	Root                   string       `json:"root"`
+	DefenderAutoExclusions bool         `json:"defenderAutoExclusions"`
 	// SharedLibsVersion is empty while importers following the shared version use the latest release.
 	SharedLibsVersion string `json:"sharedLibsVersion"`
 	// SharedCustomDLL is the custom d3d11.dll for importers that follow the shared provider, or empty.
@@ -176,6 +177,9 @@ func (x *XXMI) GetOverview(ctx context.Context) (Overview, error) {
 		SharedLibsProvider: sharedProvider.id,
 		LibsProviders:      libsProviderIDs(),
 	}
+	if overview.DefenderAutoExclusions, err = defenderExclusionsEnabled(ctx, client); err != nil {
+		return Overview{}, err
+	}
 	if sharedLibs != nil {
 		overview.SharedLibsVersion = normalizeVersion(*sharedLibs)
 	}
@@ -208,7 +212,7 @@ func (x *XXMI) GetOverview(ctx context.Context) (Overview, error) {
 // builtinSettingKeys are the setting rows owned by the built-in runtime. The launcher mode is not one of them.
 var builtinSettingKeys = append([]string{
 	"xxmi_root", "xxmi_auto_update", "xxmi_include_prereleases", sharedLibsVersionKey, sharedCustomDLLKey,
-	sharedLibsProviderKey, diagnosticsSessionsKey,
+	sharedLibsProviderKey, diagnosticsSessionsKey, defenderAutoExclusionsKey,
 }, importerIconSettingKeys()...)
 
 // importerIconSettingKey names the setting row holding the custom icon ID of an importer. It lives outside
@@ -298,7 +302,16 @@ func (x *XXMI) ResetBuiltinRuntime(ctx context.Context) (returnErr error) {
 	}
 
 	stage = "delete-state"
-	if err := client.XXMIImporters.Reset(ctx, builtinSettingKeys); err != nil {
+	x.defenderMu.Lock()
+	err = x.removeDefenderImporterExclusions(ctx, client)
+	if err == nil {
+		err = x.removeDefenderCacheExclusions(ctx, client, defenderCachePrefix)
+	}
+	if err == nil {
+		err = client.XXMIImporters.Reset(ctx, builtinSettingKeys)
+	}
+	x.defenderMu.Unlock()
+	if err != nil {
 		return err
 	}
 	for key, record := range sessions {

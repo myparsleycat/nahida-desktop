@@ -92,10 +92,11 @@ const (
 	KeyModelViewerCharacterMotion     = "modelViewer.characterMotion"
 	KeyModelViewerBlenderLink         = "modelViewer.blenderLink"
 
-	KeyXXMIRoot               = "xxmi.root"
-	KeyXXMIAutoUpdate         = "xxmi.autoUpdate"
-	KeyXXMIIncludePrereleases = "xxmi.includePrereleases"
-	KeyXXMIPersistToggles     = "xxmi.persistToggles"
+	KeyXXMIRoot                   = "xxmi.root"
+	KeyXXMIAutoUpdate             = "xxmi.autoUpdate"
+	KeyXXMIDefenderAutoExclusions = "xxmi.defenderAutoRecovery"
+	KeyXXMIIncludePrereleases     = "xxmi.includePrereleases"
+	KeyXXMIPersistToggles         = "xxmi.persistToggles"
 
 	KeyXXMIToggleViewerAutoGenerate = "xxmi.toggleViewerAutoGenerate"
 	KeyXXMIToggleViewerHotkey       = "xxmi.toggleViewerHotkey"
@@ -224,6 +225,7 @@ var allDefinitions = []Definition{
 	{KeyXXMIToggleViewerHotkey, ScopeXXMI, "xxmi_toggle_viewer_hotkey"},
 	{KeyXXMIRoot, ScopeXXMI, "xxmi_root"},
 	{KeyXXMIAutoUpdate, ScopeXXMI, "xxmi_auto_update"},
+	{KeyXXMIDefenderAutoExclusions, ScopeXXMI, "xxmi_defender_auto_recovery"},
 	{KeyXXMIIncludePrereleases, ScopeXXMI, "xxmi_include_prereleases"},
 
 	{KeyXXMILaunchGuard, ScopeXXMI, "xxmi_launch_guard"},

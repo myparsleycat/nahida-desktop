@@ -24,11 +24,14 @@ type ServerOptions struct {
 	ParentExe string
 	// Handlers is the complete set of operations the helper serves besides the session ones.
 	Handlers map[string]Handler
+	// Cleanup runs after serving the connection, while this helper still owns the instance lock.
+	Cleanup func() error
 }
 
 // Peer is the verified parent process the helper serves.
 type Peer struct {
 	UserSID *windows.SID
+	process windows.Handle
 }
 
 // Handler serves one helper operation. The server cancels Run after Timeout or when the client
@@ -211,7 +214,11 @@ func RunServer(ctx context.Context, options ServerOptions) error {
 	if clientPID != options.ParentPID {
 		return fmt.Errorf("%w: pid %d, expected %d", errServerClient, clientPID, options.ParentPID)
 	}
-	return serveHelperConnection(ctx, conn, options.Secret, Peer{UserSID: parentSID}, options.Handlers)
+	err = serveHelperConnection(ctx, conn, options.Secret, Peer{UserSID: parentSID, process: parent}, options.Handlers)
+	if options.Cleanup != nil {
+		err = errors.Join(err, options.Cleanup())
+	}
+	return err
 }
 
 // serveHelperConnection reads independently of the current operation so a

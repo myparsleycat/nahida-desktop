@@ -218,6 +218,17 @@ func (r *installRoot) writeFileAtomic(
 	perm fs.FileMode,
 	expected *installFileSnapshot,
 ) error {
+	return r.writeFileAtomicWithTemp(ctx, relative, input, perm, expected, "")
+}
+
+func (r *installRoot) writeFileAtomicWithTemp(
+	ctx context.Context,
+	relative string,
+	input io.Reader,
+	perm fs.FileMode,
+	expected *installFileSnapshot,
+	temporary string,
+) error {
 	return r.withParent(relative, true, 0o755, func(parent *os.Root, name string) (operationErr error) {
 		before, err := parent.Lstat(name)
 		switch {
@@ -236,7 +247,12 @@ func (r *installRoot) writeFileAtomic(
 			return err
 		}
 
-		temporary, file, err := createInstallTempFile(parent, ".nahida-write-", perm)
+		var file *os.File
+		if temporary == "" {
+			temporary, file, err = createInstallTempFile(parent, installWriteTempPrefix, perm)
+		} else {
+			file, err = parent.OpenFile(temporary, os.O_CREATE|os.O_EXCL|os.O_WRONLY, perm)
+		}
 		if err != nil {
 			return err
 		}
@@ -393,11 +409,17 @@ func (r *installRoot) renameChild(oldName, newName string) error {
 	return r.root.Rename(oldName, newName)
 }
 
+const installWriteTempPrefix = ".nahida-write-"
+
+func installTemporaryName(prefix string) string {
+	var random [16]byte
+	_, _ = rand.Read(random[:])
+	return prefix + hex.EncodeToString(random[:])
+}
+
 func createInstallTempFile(root *os.Root, prefix string, perm fs.FileMode) (string, *os.File, error) {
 	for range 32 {
-		random := make([]byte, 16)
-		_, _ = rand.Read(random)
-		name := prefix + hex.EncodeToString(random)
+		name := installTemporaryName(prefix)
 		file, err := root.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, perm)
 		if errors.Is(err, fs.ErrExist) {
 			continue

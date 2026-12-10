@@ -172,7 +172,8 @@ type xxmiScreen struct {
 	launchFailures map[string][]string
 	// libsFailures is, by importer or sharedLibsScope, the release the libraries selection deploys whose last
 	// download failed.
-	libsFailures map[string]*query[*xxmi.LibsDownloadFailure]
+	libsFailures             map[string]*query[*xxmi.LibsDownloadFailure]
+	cancelDLLExclusionPrompt func()
 	// sharedLibsUncached is whether the last change or download of the shared libraries selection left releases it
 	// deploys uncached.
 	sharedLibsUncached bool
@@ -264,6 +265,9 @@ func (s *Shell) registerXXMIEvents(on func(string, func([]any))) {
 		if importer, ok := payload["importer"].(string); ok {
 			keyed(x.diagnostics, importer).invalidate()
 		}
+	})
+	on("xxmi:defender-auto-exclusions-changed", func([]any) {
+		x.overview.invalidate()
 	})
 	on("xxmi:running-changed", func(data []any) {
 		running, _ := first(data).(map[string]bool)
@@ -599,7 +603,7 @@ func (s *Shell) xxmiAction(id string, work func(context.Context) error, done fun
 		return
 	}
 	x.busy[id] = true
-	s.background(func(ctx context.Context) {
+	s.backgroundXXMI(func(ctx context.Context) {
 		err := work(ctx)
 		fairy.Go(func() {
 			delete(x.busy, id)
@@ -616,6 +620,68 @@ func (s *Shell) xxmiAction(id string, work func(context.Context) error, done fun
 			}
 		})
 	})
+}
+
+func (s *Shell) backgroundXXMI(work func(context.Context)) {
+	s.background(func(ctx context.Context) {
+		work(xxmi.WithDLLExclusionConfirmation(ctx, s.confirmXXMIDLLExclusion))
+	})
+}
+
+func (s *Shell) confirmXXMIDLLExclusion(ctx context.Context, _ xxmi.DLLExclusion) xxmi.DLLExclusionDecision {
+	const prefix = "page.setting.xxmi.builtin.defenderExclusion."
+	result := make(chan xxmi.DLLExclusionDecision, 1)
+	fairy.Go(func() {
+		if ctx.Err() != nil || s.win == nil || s.win.HWND() == 0 {
+			result <- xxmi.DLLExclusionCanceled
+			return
+		}
+		var stop func() bool
+		var id int
+		answer := func(decision xxmi.DLLExclusionDecision) {
+			stop()
+			s.confirms.remove(id)
+			s.xxmi.cancelDLLExclusionPrompt = nil
+			select {
+			case result <- decision:
+			default:
+			}
+		}
+		id = s.confirms.enqueue(Confirmation{
+			Title:        T(prefix + "title"),
+			Description:  T(prefix + "description"),
+			ConfirmLabel: T(prefix + "continue"),
+			Width:        560,
+			Body: func() *fairy.El {
+				return kit.Button(T(prefix+"skip"), func() { answer(xxmi.DLLExclusionSkipped) }, kit.Ghost)
+			},
+			OnResult: func(confirmed bool) {
+				if confirmed {
+					answer(xxmi.DLLExclusionApproved)
+				} else {
+					answer(xxmi.DLLExclusionCanceled)
+				}
+			},
+		})
+		cancel := func() { answer(xxmi.DLLExclusionCanceled) }
+		s.xxmi.cancelDLLExclusionPrompt = cancel
+		stop = context.AfterFunc(ctx, func() {
+			fairy.Go(func() {
+				for _, item := range s.confirms.items {
+					if item.id == id {
+						cancel()
+						break
+					}
+				}
+			})
+		})
+	})
+	select {
+	case decision := <-result:
+		return decision
+	case <-ctx.Done():
+		return xxmi.DLLExclusionCanceled
+	}
 }
 
 // pickFile shows the open dialog in the background and runs picked on the UI thread with the chosen paths.

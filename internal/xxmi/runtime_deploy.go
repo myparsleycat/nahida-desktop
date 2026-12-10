@@ -17,6 +17,7 @@ import (
 
 	"golang.org/x/mod/semver"
 
+	"nahida.live/desktop/internal/elevated"
 	"nahida.live/desktop/internal/platform"
 )
 
@@ -87,24 +88,33 @@ func (x *XXMI) DeployRuntime(ctx context.Context, key string) ([]string, error) 
 	if err != nil {
 		return nil, err
 	}
-	deployment, err := x.deployRuntime(ctx, key, cfg, false)
+	deployment, err := x.deployRuntime(ctx, key, cfg, runtimeDeploy, nil)
 	return deployment.warnings, err
 }
 
-// runtimeDeployment is the outcome of deployRuntime.
 type runtimeDeployment struct {
-	warnings []string
+	warnings        []string
+	sourceFolder    string
+	finishExclusion func(bool) error
 	// provider is the verified provider release the deployment took its files from, or nil.
 	provider *providerRelease
 }
 
-// deployRuntime copies the selected runtime into the importer folder.
-// repair backs up a corrupt manifest and rebuilds it from the verified cache.
+type runtimeDeploymentAction uint8
+
+const (
+	runtimeDeploy runtimeDeploymentAction = iota
+	runtimeRepair
+	runtimeRestoreOfficial
+	runtimeImport
+)
+
 func (x *XXMI) deployRuntime(
 	ctx context.Context,
 	key string,
 	cfg ImporterConfig,
-	repair bool,
+	action runtimeDeploymentAction,
+	lease *elevated.FileLease,
 ) (runtimeDeployment, error) {
 	cacheRoot, err := x.cacheRoot()
 	if err != nil {
@@ -185,9 +195,13 @@ func (x *XXMI) deployRuntime(
 		return runtimeDeployment{}, fmt.Errorf("invalid runtime mode %q", cfg.Mode)
 	}
 	before, _ := readXXMIRuntimeManifest(cfg.ImporterFolder)
-	warnings, err := deployCustomRuntimeFiles(
-		ctx, key, cfg, sourceFolder, sourceID, cacheRoot, repair, x.findProcess, custom, provider,
-	)
+	source := runtimeFileSource{folder: sourceFolder, id: sourceID, provider: provider, custom: custom}
+	var finishExclusion func(bool) error
+	var deferredExclusion *func(bool) error
+	if action == runtimeRestoreOfficial {
+		deferredExclusion = &finishExclusion
+	}
+	warnings, err := x.writeImporterRuntime(ctx, key, cfg, source, cacheRoot, before, action, lease, deferredExclusion)
 	if err != nil {
 		return runtimeDeployment{warnings: warnings}, err
 	}
@@ -197,7 +211,68 @@ func (x *XXMI) deployRuntime(
 		(after.Provider != before.Provider || after.Custom != before.Custom) {
 		x.notifyDLLChanged(ctx, key)
 	}
-	return runtimeDeployment{warnings: warnings, provider: provider}, nil
+	return runtimeDeployment{
+		warnings: warnings, sourceFolder: sourceFolder, provider: provider, finishExclusion: finishExclusion,
+	}, nil
+}
+
+func (x *XXMI) writeImporterRuntime(
+	ctx context.Context,
+	key string,
+	cfg ImporterConfig,
+	source runtimeFileSource,
+	cacheRoot string,
+	before runtimeManifest,
+	action runtimeDeploymentAction,
+	lease *elevated.FileLease,
+	deferredExclusion *func(bool) error,
+) ([]string, error) {
+	deploy := func(temporary string) ([]string, error) {
+		return deployRuntimeFiles(
+			ctx, key, cfg, source, cacheRoot, action == runtimeRepair, x.findProcess, temporary,
+		)
+	}
+	if x.defender.exclude != nil && cfg.Enabled && cfg.Mode == RuntimeXXMI && source.custom == nil {
+		dll, err := verifiedRuntimeDLL(source.folder, source.id, source.provider)
+		if err != nil {
+			return nil, fmt.Errorf(LaunchBlockerRuntime+": %w", err)
+		}
+		source.officialDLL = dll
+		return x.deployOfficialImporterDLL(ctx, key, cfg, source, before, action, lease, deploy, deferredExclusion)
+	}
+	if action != runtimeImport {
+		if err := x.revokeImporterDLLExclusion(ctx, key); err != nil {
+			return nil, err
+		}
+	}
+	return deploy("")
+}
+
+func validateLaunchRuntime(cfg ImporterConfig, deployment runtimeDeployment) error {
+	if err := validateDeployedRuntime(cfg.ImporterFolder, cfg.Mode); err != nil {
+		return err
+	}
+	if cfg.Migoto.UnsafeMode {
+		return nil
+	}
+	if cfg.Mode == RuntimeLegacy {
+		return validateLegacyRuntimeFiles(cfg.ImporterFolder, deployment.sourceFolder)
+	}
+	verified := map[string][]byte{}
+	if provider := deployment.provider; provider != nil {
+		verified[customDLLName] = provider.dll
+		maps.Copy(verified, provider.companionFiles())
+		if provider.selfContained() {
+			verified[providerCompilerName] = provider.files[providerCompilerName]
+		}
+	}
+	if deployment.provider == nil || !deployment.provider.selfContained() {
+		version := filepath.Base(deployment.sourceFolder)
+		if err := verifyXXMILibsCache(deployment.sourceFolder, version); err != nil {
+			return err
+		}
+	}
+	return validateXXMIRuntimeFiles(cfg.ImporterFolder, deployment.sourceFolder, verified)
 }
 
 func (x *XXMI) resolveLibsVersion(ctx context.Context, cfg ImporterConfig) (string, error) {
@@ -324,29 +399,24 @@ func newestLegacyRuntime(parent string) (string, error) {
 	return newest, nil
 }
 
+type runtimeFileSource struct {
+	folder, id  string
+	custom      *customRuntimeDLL
+	provider    *providerRelease
+	officialDLL []byte
+}
+
 func deployRuntimeFiles(
 	ctx context.Context,
 	key string,
 	cfg ImporterConfig,
-	sourceFolder, sourceID, cacheRoot string,
+	source runtimeFileSource,
+	cacheRoot string,
 	repair bool,
 	findProcess func(context.Context, string) (int, error),
+	temporaryDLL string,
 ) ([]string, error) {
-	return deployCustomRuntimeFiles(ctx, key, cfg, sourceFolder, sourceID, cacheRoot, repair, findProcess, nil, nil)
-}
-
-// deployCustomRuntimeFiles deploys the runtime with custom, or else provider, in place of the signed
-// d3d11.dll when one is set. A provider's companion libraries are written beside it.
-func deployCustomRuntimeFiles(
-	ctx context.Context,
-	key string,
-	cfg ImporterConfig,
-	sourceFolder, sourceID, cacheRoot string,
-	repair bool,
-	findProcess func(context.Context, string) (int, error),
-	custom *customRuntimeDLL,
-	provider *providerRelease,
-) ([]string, error) {
+	custom, provider := source.custom, source.provider
 	root, err := openInstallRoot(cfg.ImporterFolder)
 	if err != nil {
 		return nil, err
@@ -375,38 +445,42 @@ func deployCustomRuntimeFiles(
 	}
 	desired := map[string][]byte{}
 	if cfg.Mode == RuntimeXXMI {
-		if provider != nil && provider.selfContained() {
-			desired[providerCompilerName] = provider.files[providerCompilerName]
-		} else {
-			for _, name := range []string{customDLLName, providerCompilerName} {
-				data, err := os.ReadFile(filepath.Join(sourceFolder, name))
-				if err != nil {
-					return nil, err
-				}
-				desired[name] = data
-			}
-		}
 		if provider != nil {
 			desired[customDLLName] = provider.dll
 			maps.Copy(desired, provider.companionFiles())
+			if provider.selfContained() {
+				desired[providerCompilerName] = provider.files[providerCompilerName]
+			}
+		} else if source.officialDLL != nil {
+			desired[customDLLName] = source.officialDLL
 		}
 		if custom != nil {
 			desired[customDLLName] = custom.data
 		}
+		for _, name := range []string{customDLLName, providerCompilerName} {
+			if _, ok := desired[name]; ok {
+				continue
+			}
+			data, err := os.ReadFile(filepath.Join(source.folder, name))
+			if err != nil {
+				return nil, err
+			}
+			desired[name] = data
+		}
 	} else {
-		data, err := os.ReadFile(filepath.Join(sourceFolder, "source.json"))
+		data, err := os.ReadFile(filepath.Join(source.folder, "source.json"))
 		if err != nil {
 			return nil, err
 		}
-		var source LegacyRuntimeSource
-		if err := json.Unmarshal(data, &source); err != nil {
+		var legacy LegacyRuntimeSource
+		if err := json.Unmarshal(data, &legacy); err != nil {
 			return nil, err
 		}
-		for name := range source.Files {
+		for name := range legacy.Files {
 			if filepath.Base(name) != name {
 				return nil, fmt.Errorf("invalid runtime filename %q", name)
 			}
-			data, err := os.ReadFile(filepath.Join(sourceFolder, name))
+			data, err := os.ReadFile(filepath.Join(source.folder, name))
 			if err != nil {
 				return nil, err
 			}
@@ -421,7 +495,7 @@ func deployCustomRuntimeFiles(
 	warnings := []string{}
 	manifest := runtimeManifest{
 		Mode:        cfg.Mode,
-		Source:      sourceID,
+		Source:      source.id,
 		Files:       map[string]string{},
 		UserManaged: map[string]string{},
 		DeployedAt:  time.Now().UTC().Format(time.RFC3339),
@@ -563,7 +637,18 @@ func deployCustomRuntimeFiles(
 			}
 			warnings = append(warnings, "Backed up modified runtime file "+name)
 		}
-		if err := root.writeFileAtomic(ctx, name, bytes.NewReader(desiredBytes), 0o600, info); err != nil {
+		temporary := ""
+		if name == customDLLName {
+			temporary = temporaryDLL
+		}
+		if err := root.writeFileAtomicWithTemp(
+			ctx,
+			name,
+			bytes.NewReader(desiredBytes),
+			0o600,
+			info,
+			temporary,
+		); err != nil {
 			return nil, runtimeFileError(err, filepath.Join(cfg.ImporterFolder, name))
 		}
 		deployed[name] = wantedHash
@@ -754,10 +839,7 @@ func validateDeployedRuntime(folder string, mode RuntimeMode) error {
 
 // validateXXMIRuntimeFiles compares the deployed runtime libraries with verified, the contents of a verified
 // provider release by name, and the ones verified does not hold with the signed libraries cache in cacheFolder.
-func validateXXMIRuntimeFiles(importerFolder, cacheFolder string, verified map[string][]byte, unsafeMode bool) error {
-	if unsafeMode {
-		return nil
-	}
+func validateXXMIRuntimeFiles(importerFolder, cacheFolder string, verified map[string][]byte) error {
 	root, err := openInstallRoot(importerFolder)
 	if err != nil {
 		return err

@@ -54,7 +54,15 @@ func (x *XXMI) SetLauncherMode(ctx context.Context, mode LauncherMode) error {
 	}
 
 	value := string(mode)
-	if err := client.Settings.Upsert(ctx, launcherModeKey, &value); err != nil {
+	x.defenderMu.Lock()
+	if mode == LauncherExternal {
+		err = x.removeDefenderImporterExclusions(ctx, client)
+	}
+	if err == nil {
+		err = client.Settings.Upsert(ctx, launcherModeKey, &value)
+	}
+	x.defenderMu.Unlock()
+	if err != nil {
 		return err
 	}
 	x.wakeRunningWatch()

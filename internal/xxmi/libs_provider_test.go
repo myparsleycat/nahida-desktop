@@ -102,9 +102,17 @@ func newProviderTestService(
 	attestations := map[string][]byte{}
 	for _, release := range releases {
 		if release.signed {
-			signedListed = append(signedListed, map[string]any{
+			entry := map[string]any{
 				"tag_name": release.tag, "prerelease": release.prerelease, "assets": []map[string]any{},
-			})
+			}
+			if release.data != nil {
+				name := "XXMI-PACKAGE-" + release.tag + ".zip"
+				url := github.ReleaseFileURL(libsRepo, release.tag, name)
+				entry["body"] = "## Signature\n- YWJjZA=="
+				entry["assets"] = []map[string]any{{"name": name, "browser_download_url": url}}
+				assets[url] = release
+			}
+			signedListed = append(signedListed, entry)
 			continue
 		}
 		if !release.unattested {
@@ -654,8 +662,9 @@ func TestDeployRuntimeFilesWritesProviderDLL(t *testing.T) {
 	}
 	deploy := func(cfg ImporterConfig, custom *customRuntimeDLL, provider *providerRelease) runtimeManifest {
 		t.Helper()
-		if _, err := deployCustomRuntimeFiles(
-			ctx, "GIMI", cfg, libs, "xxmi-libs@1", base, false, noGameProcess, custom, provider,
+		if _, err := deployRuntimeFiles(
+			ctx, "GIMI", cfg, runtimeFileSource{folder: libs, id: "xxmi-libs@1", custom: custom, provider: provider},
+			base, false, noGameProcess, "",
 		); err != nil {
 			t.Fatal(err)
 		}
@@ -684,10 +693,10 @@ func TestDeployRuntimeFilesWritesProviderDLL(t *testing.T) {
 
 	// The launch accepts the provider's DLL without unsafe mode, but only against the provider release.
 	verified := map[string][]byte{"d3d11.dll": provider.dll, "dxcompiler.dll": provider.files["dxcompiler.dll"]}
-	if err := validateXXMIRuntimeFiles(importer, libs, verified, false); err != nil {
+	if err := validateXXMIRuntimeFiles(importer, libs, verified); err != nil {
 		t.Fatal(err)
 	}
-	if err := validateXXMIRuntimeFiles(importer, libs, nil, false); err == nil {
+	if err := validateXXMIRuntimeFiles(importer, libs, nil); err == nil {
 		t.Fatal("provider DLL passed the signed-cache comparison")
 	}
 	writeTestFile(t, filepath.Join(importer, "d3d11.dll"), []byte("tampered"))
@@ -695,14 +704,13 @@ func TestDeployRuntimeFilesWritesProviderDLL(t *testing.T) {
 		importer,
 		libs,
 		map[string][]byte{"d3d11.dll": provider.dll},
-		false,
 	); err == nil {
 		t.Fatal("tampered provider DLL passed validation")
 	}
 
 	writeTestFile(t, filepath.Join(importer, "d3d11.dll"), []byte("fork"))
 	writeTestFile(t, filepath.Join(importer, "dxcompiler.dll"), []byte("tampered"))
-	if err := validateXXMIRuntimeFiles(importer, libs, verified, false); err == nil {
+	if err := validateXXMIRuntimeFiles(importer, libs, verified); err == nil {
 		t.Fatal("tampered companion library passed validation")
 	}
 
@@ -715,7 +723,7 @@ func TestDeployRuntimeFilesWritesProviderDLL(t *testing.T) {
 	if manifest.Provider != "" || deployedProviderVersion(importer, spec) != "" {
 		t.Fatalf("signed manifest = %+v", manifest)
 	}
-	if err := validateXXMIRuntimeFiles(importer, libs, nil, false); err != nil {
+	if err := validateXXMIRuntimeFiles(importer, libs, nil); err != nil {
 		t.Fatal(err)
 	}
 
@@ -1036,7 +1044,7 @@ func TestCustomDLLFollowsConfiguredProvider(t *testing.T) {
 	if _, err := service.InstallUpdates(ctx, "GIMI", []string{spec.overlayPackage}); err != nil {
 		t.Fatal(err)
 	}
-	deployment, err := service.deployRuntime(ctx, "GIMI", cfg, false)
+	deployment, err := service.deployRuntime(ctx, "GIMI", cfg, runtimeDeploy, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2508,9 +2516,9 @@ func TestProviderDependencyManifestDecidesDeployedLibraries(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := deployCustomRuntimeFiles(
-				ctx, "GIMI", ImporterConfig{ImporterFolder: importer, Mode: RuntimeXXMI}, libs, "xxmi-libs@1", base,
-				false, noGameProcess, nil, provider,
+			if _, err := deployRuntimeFiles(
+				ctx, "GIMI", ImporterConfig{ImporterFolder: importer, Mode: RuntimeXXMI},
+				runtimeFileSource{folder: libs, id: "xxmi-libs@1", provider: provider}, base, false, noGameProcess, "",
 			); err != nil {
 				t.Fatal(err)
 			}
@@ -2588,7 +2596,7 @@ func TestSelfContainedProviderReleaseNeedsNoSignedLibraries(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		deployment, err := service.deployRuntime(ctx, "GIMI", cfg, false)
+		deployment, err := service.deployRuntime(ctx, "GIMI", cfg, runtimeDeploy, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -2614,7 +2622,7 @@ func TestSelfContainedProviderReleaseNeedsNoSignedLibraries(t *testing.T) {
 			customDLLName:        deployment.provider.dll,
 			providerCompilerName: deployment.provider.files[providerCompilerName],
 		}
-		if err := validateXXMIRuntimeFiles(folder, "", verified, false); err != nil {
+		if err := validateXXMIRuntimeFiles(folder, "", verified); err != nil {
 			t.Fatal(err)
 		}
 	})

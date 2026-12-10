@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -50,6 +49,7 @@ func (x *XXMI) launchBuiltinGameLocked(
 	options LaunchOptions,
 	watch *infra.StallWatch,
 ) (returnErr error) {
+	ctx = withDLLExclusionAttempt(ctx)
 	stage := "validate"
 	runtimeSource := "xxmi-libs@latest"
 	if cfg.Mode == RuntimeLegacy {
@@ -244,7 +244,7 @@ func (x *XXMI) launchBuiltinGameLocked(
 		progress("ensure-runtime")
 		progress("deploy-runtime")
 		rollbackState = "not-attempted"
-		deployment, err := x.deployRuntime(ctx, key, cfg, false)
+		deployment, err := x.deployRuntime(ctx, key, cfg, runtimeDeploy, lease)
 		if err != nil {
 			return err
 		}
@@ -260,48 +260,12 @@ func (x *XXMI) launchBuiltinGameLocked(
 			x.log.Warn(map[string]any{"importer": key, "warning": warning}, "XXMI.StartGame")
 		}
 		progress("validate-runtime")
-		if err := validateDeployedRuntime(cfg.ImporterFolder, cfg.Mode); err != nil {
+		if err := validateLaunchRuntime(cfg, deployment); err != nil {
 			return fmt.Errorf(LaunchBlockerRuntime+": %w", err)
 		}
 		var providerINI []byte
-		if cfg.Mode == RuntimeXXMI {
-			var cacheFolder string
-			verified := map[string][]byte{}
-			if provider != nil && provider.selfContained() {
-				verified[providerCompilerName] = provider.files[providerCompilerName]
-			} else {
-				cacheRoot, err := x.cacheRoot()
-				if err != nil {
-					return err
-				}
-				if cacheFolder, err = runtimeLibsFolder(cacheRoot, runtimeSource, true); err != nil {
-					return fmt.Errorf(LaunchBlockerRuntime+": %w", err)
-				}
-			}
-			// The manifest names a provider only when deployRuntime wrote the DLL of the release it returned.
-			if runtimeProvider != "" {
-				verified[customDLLName] = provider.dll
-				maps.Copy(verified, provider.companionFiles())
-				providerINI = provider.files[providerININame]
-			}
-			if err := validateXXMIRuntimeFiles(
-				cfg.ImporterFolder, cacheFolder, verified, cfg.Migoto.UnsafeMode,
-			); err != nil {
-				return fmt.Errorf(LaunchBlockerRuntime+": %w", err)
-			}
-		} else if !cfg.Migoto.UnsafeMode {
-			id, ok := strings.CutPrefix(runtimeSource, "legacy@")
-			if !ok || len(id) != 12 || strings.Trim(id, "0123456789abcdef") != "" {
-				return errors.New(LaunchBlockerRuntime + ": invalid legacy source")
-			}
-			cacheRoot, err := x.cacheRoot()
-			if err != nil {
-				return err
-			}
-			cacheFolder := filepath.Join(cacheRoot, "packages", "legacy-3dmigoto", id)
-			if err := validateLegacyRuntimeFiles(cfg.ImporterFolder, cacheFolder); err != nil {
-				return fmt.Errorf(LaunchBlockerRuntime+": %w", err)
-			}
+		if provider != nil && runtimeProvider == provider.id() {
+			providerINI = provider.files[providerININame]
 		}
 		progress("update-ini")
 		if err := x.updateLaunchINI(ctx, key, cfg, game.processName, providerINI); err != nil {
@@ -870,7 +834,7 @@ func (x *XXMI) builtinLaunchSpec(
 		if err != nil {
 			return inject.LaunchSpec{}, err
 		}
-		folder, err := runtimeLibsFolder(cacheRoot, deployed.Source, false)
+		folder, err := runtimeLibsFolder(cacheRoot, deployed.Source)
 		if err != nil {
 			return inject.LaunchSpec{}, fmt.Errorf(LaunchBlockerRuntime+": %w", err)
 		}

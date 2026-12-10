@@ -345,15 +345,20 @@ func verifyReleaseDigest(release github.Release, assetName string, data []byte) 
 		if asset.Name != assetName || asset.Digest == "" {
 			continue
 		}
-		want, ok := strings.CutPrefix(asset.Digest, "sha256:")
-		if !ok {
-			return false, errors.New("unsupported release asset digest")
-		}
-		digest := sha256.Sum256(data)
-		if !strings.EqualFold(want, hex.EncodeToString(digest[:])) {
-			return false, errors.New("release asset digest mismatch")
-		}
-		return true, nil
+		err := verifyAssetDigest(asset.Digest, data)
+		return err == nil, err
 	}
 	return false, nil
+}
+
+func verifyAssetDigest(digest string, data []byte) error {
+	want, ok := strings.CutPrefix(digest, "sha256:")
+	if !ok {
+		return errors.New("unsupported release asset digest")
+	}
+	got := sha256.Sum256(data)
+	if !strings.EqualFold(want, hex.EncodeToString(got[:])) {
+		return errors.New("release asset digest mismatch")
+	}
+	return nil
 }

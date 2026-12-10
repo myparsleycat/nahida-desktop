@@ -203,6 +203,36 @@ func TestImportExternalLauncherRollsBackFailedInstall(t *testing.T) {
 	}
 }
 
+func TestFailedImporterMigrationPreservesExistingDLLExclusion(t *testing.T) {
+	t.Parallel()
+	ctx, client, service, external := newImportTest(t)
+	writeImportSourceFiles(t, filepath.Join(external, "GIMI"))
+	existing := t.TempDir()
+	if err := service.EnableImporter(ctx, "GIMI", existing); err != nil {
+		t.Fatal(err)
+	}
+	key := defenderImporterPrefix + "GIMI"
+	if err := client.AppState.Upsert(ctx, key, existing, ""); err != nil {
+		t.Fatal(err)
+	}
+	service.defender.removeImporter = func(context.Context, string) error {
+		t.Fatal("removed existing importer exclusion before the migration committed")
+		return nil
+	}
+	installErr := errors.New("importer installation failed")
+	fakeImportInstaller(t, service, installErr)
+	_, err := service.ImportExternalLauncher(ctx, ImportExternalLauncherInput{
+		Path: external, Root: t.TempDir(), UserData: ImportUserDataKeep,
+	})
+	if !errors.Is(err, installErr) {
+		t.Fatalf("unexpected import result: %v", err)
+	}
+	row, err := client.AppState.Get(ctx, key)
+	if err != nil || row == nil || row.Value != existing {
+		t.Fatalf("failed migration changed the existing exclusion: %v, %v", row, err)
+	}
+}
+
 func TestImportExternalLauncherInstallsLatestWhenVersionUnreadable(t *testing.T) {
 	t.Parallel()
 	ctx, _, service, external := newImportTest(t)

@@ -3267,7 +3267,7 @@
           "launchConfiguring": "ゲーム設定を適用中",
           "launchStarting": "ゲームを起動中",
           "autoUpdateFailed": "{{importer}} の自動更新に失敗しました。現在のファイルで起動を試みます",
-          "runtimeRepairPrompt": "ランタイムファイルが破損している可能性があります。ウイルス対策ソフトが DLL を隔離した場合は誤検知の可能性があるため、保護履歴とエラーにファイルパスが表示されていればそのパスを確認してください。キャッシュを再確認して配置済みファイルを置き換えますか？変更されたファイルはバックアップします。",
+          "runtimeRepairPrompt": "ランタイムを修復してゲームの起動を続行しますか？",
           "gameTweaks": "ゲーム設定",
           "configureGame": "ゲーム設定を調整",
           "unlockFPS": "FPS制限を解除",
@@ -3289,6 +3289,14 @@
           "sharedLibsProvider": "共有 XXMI ライブラリの提供元",
           "sharedLibsDescription": "共有設定に従うインポーターに適用されます。",
           "libsNotCached": "選択した XXMI ライブラリをダウンロードできませんでした。",
+          "defenderAutoExclusions": "Defender の自動除外",
+          "defenderAutoExclusionsDescription": "検証済みの公式 XXMI ファイルだけをスキャン対象から除外します。",
+          "defenderExclusion": {
+            "title": "Defender の自動除外を有効にしますか？",
+            "description": "検証済みの公式 XXMI ファイルだけをスキャン対象から除外します。XXMI の設定で無効にできます。",
+            "continue": "有効にして続行",
+            "skip": "除外せずに続行"
+          },
           "retryDownload": "再ダウンロード",
           "libsFollowShared": "共有バージョンに従う",
           "libsSharedCurrent": "共有バージョン: {{version}}",

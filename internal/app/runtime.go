@@ -189,9 +189,14 @@ func newRuntime(host uiHost) *runtime {
 			return *root, nil
 		},
 	})
+	xxmiLauncher := xxmiElevatedLauncher{lifecycle: elevatedHelper, client: elevatedClient}
 	xxmiService = xxmi.NewWithOptions(xxmi.Options{
 		HTTP: httpClient, Log: log, Download: download, Archive: archive, EventEmit: eventEmit, GitHub: githubClient,
-		Elevated:                     xxmiElevatedLauncher{lifecycle: elevatedHelper, client: elevatedClient},
+		Elevated:                     xxmiLauncher,
+		ExcludeOfficialDLL:           xxmiLauncher.beginDLLExclusion,
+		RemovePendingDLLExclusion:    xxmiLauncher.removePendingDLLExclusion,
+		RemoveCacheDLLExclusion:      xxmiLauncher.removeCacheDLLExclusion,
+		RemoveImporterDLLExclusion:   xxmiLauncher.removeImporterDLLExclusion,
 		ReShade:                      reshadeService,
 		FindImporterLockingProcesses: fs.FindDirectoryLockingProcesses,
 	})

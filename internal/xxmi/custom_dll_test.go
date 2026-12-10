@@ -150,8 +150,15 @@ func TestDeployRuntimeAppliesCustomDLLOncePerSelection(t *testing.T) {
 	}
 	deploy := func(custom *customRuntimeDLL) runtimeManifest {
 		t.Helper()
-		if _, err := deployCustomRuntimeFiles(
-			ctx, "GIMI", cfg, libs, "xxmi-libs@1", base, false, noGameProcess, custom, nil,
+		if _, err := deployRuntimeFiles(
+			ctx,
+			"GIMI",
+			cfg,
+			runtimeFileSource{folder: libs, id: "xxmi-libs@1", custom: custom},
+			base,
+			false,
+			noGameProcess,
+			"",
 		); err != nil {
 			t.Fatal(err)
 		}
@@ -254,8 +261,15 @@ func TestDeployRuntimeReplacesCustomDLLWithoutUnsafeMode(t *testing.T) {
 	}
 	cfg := ImporterConfig{ImporterFolder: importer, Mode: RuntimeXXMI, Migoto: MigotoOptions{UnsafeMode: true}}
 	custom := &customRuntimeDLL{id: hashBytes([]byte("custom"))[:12], data: []byte("custom")}
-	if _, err := deployCustomRuntimeFiles(
-		ctx, "GIMI", cfg, libs, "xxmi-libs@1", base, false, noGameProcess, custom, nil,
+	if _, err := deployRuntimeFiles(
+		ctx,
+		"GIMI",
+		cfg,
+		runtimeFileSource{folder: libs, id: "xxmi-libs@1", custom: custom},
+		base,
+		false,
+		noGameProcess,
+		"",
 	); err != nil {
 		t.Fatal(err)
 	}
@@ -263,11 +277,20 @@ func TestDeployRuntimeReplacesCustomDLLWithoutUnsafeMode(t *testing.T) {
 
 	// Without unsafe mode the service resolves no custom DLL, so the deployment receives none.
 	cfg.Migoto.UnsafeMode = false
-	if _, err := deployRuntimeFiles(ctx, "GIMI", cfg, libs, "xxmi-libs@1", base, false, noGameProcess); err != nil {
+	if _, err := deployRuntimeFiles(
+		ctx,
+		"GIMI",
+		cfg,
+		runtimeFileSource{folder: libs, id: "xxmi-libs@1"},
+		base,
+		false,
+		noGameProcess,
+		"",
+	); err != nil {
 		t.Fatal(err)
 	}
 	assertFileContent(t, filepath.Join(importer, "d3d11.dll"), "xxmi")
-	if err := validateXXMIRuntimeFiles(importer, libs, nil, false); err != nil {
+	if err := validateXXMIRuntimeFiles(importer, libs, nil); err != nil {
 		t.Fatal(err)
 	}
 	backups, err := os.ReadDir(filepath.Join(base, "backups"))
@@ -299,8 +322,15 @@ func TestDeployRuntimeKeepsProviderCompanionsUnderCustomDLL(t *testing.T) {
 	custom := &customRuntimeDLL{id: hashBytes([]byte("custom"))[:12], data: []byte("custom")}
 	deploy := func(custom *customRuntimeDLL) runtimeManifest {
 		t.Helper()
-		if _, err := deployCustomRuntimeFiles(
-			ctx, "GIMI", cfg, libs, "xxmi-libs@1", base, false, noGameProcess, custom, provider,
+		if _, err := deployRuntimeFiles(
+			ctx,
+			"GIMI",
+			cfg,
+			runtimeFileSource{folder: libs, id: "xxmi-libs@1", custom: custom, provider: provider},
+			base,
+			false,
+			noGameProcess,
+			"",
 		); err != nil {
 			t.Fatal(err)
 		}
@@ -335,7 +365,16 @@ func TestDeployRuntimeKeepsProviderCompanionsUnderCustomDLL(t *testing.T) {
 
 	// Leaving unsafe mode backs the kept files up and removes them.
 	cfg.Migoto.UnsafeMode = false
-	if _, err := deployRuntimeFiles(ctx, "GIMI", cfg, libs, "xxmi-libs@1", base, false, noGameProcess); err != nil {
+	if _, err := deployRuntimeFiles(
+		ctx,
+		"GIMI",
+		cfg,
+		runtimeFileSource{folder: libs, id: "xxmi-libs@1"},
+		base,
+		false,
+		noGameProcess,
+		"",
+	); err != nil {
 		t.Fatal(err)
 	}
 	for _, name := range []string{"dxil.dll", "dxcompiler.dll"} {
@@ -602,9 +641,19 @@ func TestCustomDLLSelectionChangeBacksUpPrunedDLL(t *testing.T) {
 			libs := filepath.Join(t.TempDir(), "libs")
 			writeTestFile(t, filepath.Join(libs, customDLLName), []byte("official"))
 			writeTestFile(t, filepath.Join(libs, "d3dcompiler_47.dll"), []byte("compiler"))
-			if _, err := deployCustomRuntimeFiles(
-				ctx, "GIMI", cfg, libs, "xxmi-libs@1", root, false, noGameProcess,
-				&customRuntimeDLL{id: first.ID, data: firstData}, nil,
+			if _, err := deployRuntimeFiles(
+				ctx,
+				"GIMI",
+				cfg,
+				runtimeFileSource{
+					folder: libs,
+					id:     "xxmi-libs@1",
+					custom: &customRuntimeDLL{id: first.ID, data: firstData},
+				},
+				root,
+				false,
+				noGameProcess,
+				"",
 			); err != nil {
 				t.Fatal(err)
 			}
@@ -633,8 +682,15 @@ func TestCustomDLLSelectionChangeBacksUpPrunedDLL(t *testing.T) {
 			if _, _, err := readCustomDLL(root, first.ID); !errors.Is(err, os.ErrNotExist) {
 				t.Fatalf("previous DLL cache was not pruned: %v", err)
 			}
-			if _, err := deployCustomRuntimeFiles(
-				ctx, "GIMI", cfg, libs, "xxmi-libs@1", root, false, noGameProcess, custom, nil,
+			if _, err := deployRuntimeFiles(
+				ctx,
+				"GIMI",
+				cfg,
+				runtimeFileSource{folder: libs, id: "xxmi-libs@1", custom: custom},
+				root,
+				false,
+				noGameProcess,
+				"",
 			); err != nil {
 				t.Fatal(err)
 			}

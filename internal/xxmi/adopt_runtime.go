@@ -174,14 +174,23 @@ func (x *XXMI) RestoreOfficialDLL(ctx context.Context, importer string) (warning
 	// DLL and writes the provider's in its place.
 	stage = "deploy-runtime"
 	cfg.Migoto.UnsafeMode, cfg.CustomDLL = false, ""
-	deployment, err := x.deployRuntime(ctx, importer, cfg, false)
+	deployment, err := x.deployRuntime(ctx, importer, cfg, runtimeRestoreOfficial, nil)
 	if err != nil {
 		return nil, err
 	}
 	warnings = deployment.warnings
 
 	stage = "save-config"
-	if err := x.SaveImporterConfig(ctx, importer, cfg); err != nil {
+	err = x.SaveImporterConfig(ctx, importer, cfg)
+	if deployment.finishExclusion != nil {
+		finishErr := deployment.finishExclusion(err == nil)
+		if err == nil {
+			x.reportCleanup(finishErr, "restore-official-defender-exclusion")
+		} else {
+			err = errors.Join(err, finishErr)
+		}
+	}
+	if err != nil {
 		return nil, err
 	}
 	x.log.Info(map[string]any{"importer": importer, "importer_folder": folder, "warnings": warnings},

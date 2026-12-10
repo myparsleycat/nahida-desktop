@@ -92,14 +92,15 @@ func (x *XXMI) SetSharedCustomDLL(ctx context.Context, id string) error {
 			return err
 		}
 	}
-	if err := client.Settings.Upsert(ctx, sharedCustomDLLKey, &id); err != nil {
-		return err
-	}
-	x.reportCleanup(x.pruneCustomDLLsLocked(ctx), "prune-custom-dll")
 	followers, err := x.sharedDLLFollowers(ctx, client)
 	if err != nil {
 		return err
 	}
+	err = x.saveSharedCustomDLL(ctx, client, id, followers)
+	if err != nil {
+		return err
+	}
+	x.reportCleanup(x.pruneCustomDLLsLocked(ctx), "prune-custom-dll")
 	x.notifyDLLChanged(ctx, followers...)
 	return nil
 }

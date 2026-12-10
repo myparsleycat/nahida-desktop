@@ -20,7 +20,7 @@ func TestPackageCacheRejectsDotVersions(t *testing.T) {
 			if err := service.EnsureFPSUnlockerVersion(context.Background(), version); err == nil {
 				t.Fatal("GI FPS Unlocker accepted a dot version")
 			}
-			if err := service.importExternalLibs(t.TempDir(), version); err == nil {
+			if err := service.importExternalLibs(t.Context(), t.TempDir(), version); err == nil {
 				t.Fatal("external XXMI libraries accepted a dot version")
 			}
 		})

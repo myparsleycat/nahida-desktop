@@ -3267,7 +3267,7 @@
           "launchConfiguring": "正在应用游戏设置",
           "launchStarting": "正在启动游戏",
           "autoUpdateFailed": "{{importer}} 自动更新失败，将尝试使用当前文件启动",
-          "runtimeRepairPrompt": "运行时文件可能已损坏。如果杀毒软件隔离了 DLL，可能是误报；请检查保护历史记录，以及错误信息中显示的文件路径。是否重新检查缓存并替换已部署的文件？修改过的文件会被备份。",
+          "runtimeRepairPrompt": "是否修复运行时并继续启动游戏？",
           "gameTweaks": "游戏设置",
           "configureGame": "调整游戏设置",
           "unlockFPS": "解除帧率限制",
@@ -3289,6 +3289,14 @@
           "sharedLibsProvider": "共用 XXMI 库提供者",
           "sharedLibsDescription": "应用于跟随共用设置的导入器。",
           "libsNotCached": "无法下载所选的 XXMI 库。",
+          "defenderAutoExclusions": "自动添加 Defender 排除项",
+          "defenderAutoExclusionsDescription": "仅将已验证的 XXMI 官方文件排除在扫描之外。",
+          "defenderExclusion": {
+            "title": "开启 Defender 自动排除？",
+            "description": "仅将已验证的 XXMI 官方文件排除在扫描之外。可在 XXMI 设置中关闭。",
+            "continue": "开启并继续",
+            "skip": "不应用排除项并继续"
+          },
           "retryDownload": "重新下载",
           "libsFollowShared": "跟随共用版本",
           "libsSharedCurrent": "共用版本：{{version}}",

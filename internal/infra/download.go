@@ -1,6 +1,7 @@
 package infra
 
 import (
+	"bytes"
 	"compress/gzip"
 	"context"
 	"errors"
@@ -132,6 +133,56 @@ func (d *Download) File(ctx context.Context, request DownloadRequest) error {
 	}
 
 	temporaryPath := request.Destination + ".ntmp"
+	err := retryDownload(ctx, request, func() error {
+		return d.downloadAttempt(ctx, request, temporaryPath)
+	})
+	if errors.Is(err, ErrDownloadTooLarge) {
+		_ = os.Remove(temporaryPath)
+	}
+	if err != nil {
+		return err
+	}
+	if err := replaceFile(temporaryPath, request.Destination); err != nil {
+		return fmt.Errorf("finalize download: %w", err)
+	}
+	return nil
+}
+
+func (d *Download) Bytes(ctx context.Context, request DownloadRequest) ([]byte, error) {
+	if request.URL == "" || request.MaxSize <= 0 || request.Resume || request.Compression != "" {
+		return nil, errors.New(
+			"memory downloads require a URL and a size limit and do not support resuming or decompression",
+		)
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	var data bytes.Buffer
+	err := retryDownload(ctx, request, func() error {
+		data.Reset()
+		response, err := d.fetch(ctx, request, 0)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = response.Body.Close() }()
+		if response.StatusCode < 200 || response.StatusCode >= 300 {
+			return &DownloadHTTPError{Status: response.StatusCode, StatusText: response.Status}
+		}
+		if response.ContentLength > request.MaxSize {
+			return fmt.Errorf("%w of %d bytes", ErrDownloadTooLarge, request.MaxSize)
+		}
+		if request.OnResponse != nil {
+			request.OnResponse(response.ContentLength)
+		}
+		return d.copyResponse(ctx, request, response.Body, &data, 0)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return data.Bytes(), nil
+}
+
+func retryDownload(ctx context.Context, request DownloadRequest, attemptDownload func() error) error {
 	retries := downloadRetries
 	if request.Retries != nil {
 		retries = max(0, *request.Retries)
@@ -141,15 +192,11 @@ func (d *Download) File(ctx context.Context, request DownloadRequest) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		lastErr = d.downloadAttempt(ctx, request, temporaryPath)
+		lastErr = attemptDownload()
 		if lastErr == nil {
-			if err := replaceFile(temporaryPath, request.Destination); err != nil {
-				return fmt.Errorf("finalize download: %w", err)
-			}
 			return nil
 		}
 		if errors.Is(lastErr, ErrDownloadTooLarge) {
-			_ = os.Remove(temporaryPath)
 			break
 		}
 		var httpErr *DownloadHTTPError

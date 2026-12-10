@@ -545,7 +545,17 @@ func (x *XXMI) saveImporterConfig(
 	if err != nil {
 		return configChanges{}, err
 	}
-	if err := client.XXMIImporters.Upsert(ctx, key, string(data)); err != nil {
+	x.defenderMu.Lock()
+	custom, err := x.customDLLID(ctx, cfg)
+	if err == nil {
+		keepExclusion := cfg.Enabled && cfg.Mode == RuntimeXXMI && custom == "" && !cfg.Migoto.UnsafeMode
+		err = x.reconcileDefenderImporterExclusion(ctx, client, key, cfg, keepExclusion)
+	}
+	if err == nil {
+		err = client.XXMIImporters.Upsert(ctx, key, string(data))
+	}
+	x.defenderMu.Unlock()
+	if err != nil {
 		return configChanges{}, err
 	}
 	if cfg.CustomDLL != previousCustomDLL {

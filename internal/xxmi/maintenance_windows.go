@@ -18,6 +18,7 @@ import (
 )
 
 func (x *XXMI) RepairRuntime(ctx context.Context, key string) ([]string, error) {
+	ctx = withDLLExclusionAttempt(ctx)
 	key = strings.ToUpper(strings.TrimSpace(key))
 	spec, ok := lookupImporterPackage(key)
 	if !ok {
@@ -28,7 +29,7 @@ func (x *XXMI) RepairRuntime(ctx context.Context, key string) ([]string, error) 
 	}
 	defer x.releaseImporter(key)
 	for _, name := range append(append([]string{}, spec.gameExeNames...), spec.processNames...) {
-		pid, err := findProcessPID(ctx, name)
+		pid, err := x.findProcess(ctx, name)
 		if err != nil {
 			return nil, err
 		}
@@ -81,7 +82,7 @@ func (x *XXMI) RepairRuntime(ctx context.Context, key string) ([]string, error) 
 			return nil, err
 		}
 	}
-	deployment, err := x.deployRuntime(ctx, key, cfg, true)
+	deployment, err := x.deployRuntime(ctx, key, cfg, runtimeRepair, nil)
 	return append(warnings, deployment.warnings...), err
 }
 

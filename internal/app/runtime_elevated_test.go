@@ -451,6 +451,12 @@ func (b *blockingHelperClient) ApplyFiles(ctx context.Context, _ []elevated.File
 
 func (b *blockingHelperClient) HelperImageName() string { return "" }
 
+func (b *blockingHelperClient) BeginXXMIDLLExclusion(
+	context.Context, elevated.XXMIDLLExclusion, elevated.RecordXXMIDLLExclusion,
+) (elevated.FinishXXMIDLLExclusion, error) {
+	return nil, errors.New("unexpected Defender exclusion request")
+}
+
 func TestElevatedFileGatewayStartsHelperOncePerLease(t *testing.T) {
 	t.Parallel()
 

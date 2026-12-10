@@ -3267,7 +3267,7 @@
           "launchConfiguring": "게임 설정 적용 중",
           "launchStarting": "게임 시작 중",
           "autoUpdateFailed": "{{importer}} 자동 업데이트에 실패했습니다. 현재 파일로 실행을 시도합니다",
-          "runtimeRepairPrompt": "런타임 파일이 손상되었을 수 있습니다. 백신 프로그램이 DLL을 격리했다면 오탐일 수 있으므로, 보호 기록과 오류 메시지에 표시된 파일 경로를 확인하세요. 캐시를 다시 확인하고 배포된 파일을 교체할까요? 변경된 파일은 백업합니다.",
+          "runtimeRepairPrompt": "런타임을 복구한 뒤 게임 실행을 계속할까요?",
           "gameTweaks": "게임 설정",
           "configureGame": "게임 설정 조정",
           "unlockFPS": "FPS 제한 해제",
@@ -3289,6 +3289,14 @@
           "sharedLibsProvider": "공용 XXMI 라이브러리 제공자",
           "sharedLibsDescription": "공용 설정을 따르는 임포터에 적용됩니다.",
           "libsNotCached": "선택한 XXMI 라이브러리를 다운로드하지 못했습니다.",
+          "defenderAutoExclusions": "Defender 예외 자동 적용",
+          "defenderAutoExclusionsDescription": "검증된 공식 XXMI 파일만 검사에서 제외합니다.",
+          "defenderExclusion": {
+            "title": "Defender 자동 예외를 켤까요?",
+            "description": "검증된 공식 XXMI 파일만 검사에서 제외합니다. XXMI 설정에서 끌 수 있습니다.",
+            "continue": "켜고 계속",
+            "skip": "예외 없이 계속"
+          },
           "retryDownload": "다시 다운로드",
           "libsFollowShared": "공용 버전 따르기",
           "libsSharedCurrent": "공용 버전: {{version}}",

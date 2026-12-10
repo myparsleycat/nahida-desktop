@@ -163,6 +163,10 @@ func (x *XXMI) PruneLibsCache(ctx context.Context) ([]string, error) {
 	if len(entries) == 0 {
 		return removed, nil
 	}
+	client, err := x.settingsClient()
+	if err != nil {
+		return nil, err
+	}
 	root, err := openInstallRoot(cacheRoot)
 	if err != nil {
 		return nil, err
@@ -176,6 +180,12 @@ func (x *XXMI) PruneLibsCache(ctx context.Context) ([]string, error) {
 			return removed, err
 		}
 		spec, _ := lookupLibsProvider(entry.Provider)
+		x.defenderMu.Lock()
+		err := x.removeDefenderCacheExclusions(ctx, client, defenderCachePrefix+spec.packageID()+":"+entry.Version+":")
+		x.defenderMu.Unlock()
+		if err != nil {
+			return removed, err
+		}
 		relative := filepath.Join("packages", spec.packageID(), entry.Version)
 		release, err := diskio.AcquireDir(ctx, filepath.Join(cacheRoot, relative))
 		if err != nil {
