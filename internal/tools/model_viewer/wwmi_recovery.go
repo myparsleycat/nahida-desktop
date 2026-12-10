@@ -195,7 +195,9 @@ func newWwmiRecoveryInspector(inputFiles *modFiles, ctx context.Context, modDir 
 		if err != nil || !platform.SameOrChildPath(modDir, path) {
 			return nil
 		}
-		inspectionLimit := min(remainingBytes, int64(maxHintDecodeBytes))
+		// Recovery already has a 64 MiB aggregate budget; keep its historical per-candidate range.
+		// inspectionPath enforces this limit only for ephemeral compressed restores.
+		inspectionLimit := remainingBytes
 		if inspectionLimit <= 0 {
 			return nil
 		}
