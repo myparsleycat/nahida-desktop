@@ -285,6 +285,6 @@ func (x *XXMI) reconcileCachedDLLExclusion(
 	return client.AppState.ApplyBatch(context.WithoutCancel(ctx), upserts, deleteKeys)
 }
 
-func antivirusBlockedFile(err error) bool {
+func IsAntivirusBlockedFile(err error) bool {
 	return errors.Is(err, windows.ERROR_VIRUS_INFECTED) || errors.Is(err, windows.ERROR_VIRUS_DELETED)
 }

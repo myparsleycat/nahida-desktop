@@ -3352,6 +3352,7 @@
           "launchStarting": "Starting game",
           "autoUpdateFailed": "{{importer}} automatic update failed; trying to launch with the current files",
           "runtimeRepairPrompt": "Repair the runtime and continue launching the game?",
+          "antivirusFileBlocked": "Antivirus software blocked a file. Check Protection history in Windows Security for the detection details.",
           "gameTweaks": "Game settings",
           "configureGame": "Configure game settings",
           "unlockFPS": "Unlock FPS",

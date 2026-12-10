@@ -1,6 +1,14 @@
 package ui
 
-import "testing"
+import (
+	"fmt"
+	"io/fs"
+	"testing"
+
+	"golang.org/x/sys/windows"
+
+	"nahida.live/desktop/internal/xxmi"
+)
 
 func TestLaunchDialog(t *testing.T) {
 	tests := []struct {
@@ -30,6 +38,25 @@ func TestLaunchDialog(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			if got := launchDialog(tt.message); got != tt.want {
 				t.Errorf("launchDialog(%q) = %q, want %q", tt.message, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestLaunchFailureDoesNotOfferRepairForAntivirusBlock(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		code windows.Errno
+	}{
+		{"blocked", windows.ERROR_VIRUS_INFECTED},
+		{"removed", windows.ERROR_VIRUS_DELETED},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			var shell Shell
+			cause := &fs.PathError{Op: "statat", Path: "d3d11.dll", Err: tt.code}
+			shell.launchFailed("ZZMI", fmt.Errorf("%s: %w", xxmi.LaunchBlockerRuntime, cause))
+			if importer := shell.xxmi.guard.importer; importer != "" {
+				t.Fatalf("opened %s dialog for %s after antivirus block", shell.xxmi.guard.dialog, importer)
 			}
 		})
 	}

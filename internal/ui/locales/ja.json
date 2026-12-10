@@ -3268,6 +3268,7 @@
           "launchStarting": "ゲームを起動中",
           "autoUpdateFailed": "{{importer}} の自動更新に失敗しました。現在のファイルで起動を試みます",
           "runtimeRepairPrompt": "ランタイムを修復してゲームの起動を続行しますか？",
+          "antivirusFileBlocked": "ウイルス対策ソフトウェアがファイルをブロックしました。検出の詳細は Windows セキュリティの保護の履歴で確認してください。",
           "gameTweaks": "ゲーム設定",
           "configureGame": "ゲーム設定を調整",
           "unlockFPS": "FPS制限を解除",

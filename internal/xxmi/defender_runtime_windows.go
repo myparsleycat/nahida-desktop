@@ -94,7 +94,7 @@ func (x *XXMI) deployOfficialImporterDLL(
 	}
 	got, _, readErr := root.readFile(customDLLName)
 	_ = root.Close()
-	if readErr != nil && !errors.Is(readErr, os.ErrNotExist) && !antivirusBlockedFile(readErr) {
+	if readErr != nil && !errors.Is(readErr, os.ErrNotExist) && !IsAntivirusBlockedFile(readErr) {
 		return nil, readErr
 	}
 	var pending bool
@@ -113,7 +113,7 @@ func (x *XXMI) deployOfficialImporterDLL(
 			return deploy("")
 		}
 	}
-	blocked := antivirusBlockedFile(readErr)
+	blocked := IsAntivirusBlockedFile(readErr)
 	if blocked && cfg.Migoto.UnsafeMode && previous.Files[customDLLName] == "" {
 		return nil, fmt.Errorf(LaunchBlockerRuntime+": %w", readErr)
 	}
@@ -287,7 +287,7 @@ func waitForImporterDLL(ctx context.Context, path string) error {
 	defer ticker.Stop()
 	for {
 		_, err := os.Lstat(path)
-		if !antivirusBlockedFile(err) {
+		if !IsAntivirusBlockedFile(err) {
 			if errors.Is(err, os.ErrNotExist) {
 				return nil
 			}

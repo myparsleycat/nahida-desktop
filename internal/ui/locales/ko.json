@@ -3268,6 +3268,7 @@
           "launchStarting": "게임 시작 중",
           "autoUpdateFailed": "{{importer}} 자동 업데이트에 실패했습니다. 현재 파일로 실행을 시도합니다",
           "runtimeRepairPrompt": "런타임을 복구한 뒤 게임 실행을 계속할까요?",
+          "antivirusFileBlocked": "백신 프로그램이 파일을 차단했습니다. Windows 보안의 보호 기록에서 탐지 세부 정보를 확인하세요.",
           "gameTweaks": "게임 설정",
           "configureGame": "게임 설정 조정",
           "unlockFPS": "FPS 제한 해제",

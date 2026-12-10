@@ -3268,6 +3268,7 @@
           "launchStarting": "正在启动游戏",
           "autoUpdateFailed": "{{importer}} 自动更新失败，将尝试使用当前文件启动",
           "runtimeRepairPrompt": "是否修复运行时并继续启动游戏？",
+          "antivirusFileBlocked": "防病毒软件已阻止文件。请在 Windows 安全中心的保护历史记录中查看检测详情。",
           "gameTweaks": "游戏设置",
           "configureGame": "调整游戏设置",
           "unlockFPS": "解除帧率限制",

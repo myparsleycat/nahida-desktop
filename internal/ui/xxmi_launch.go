@@ -246,6 +246,10 @@ func (s *Shell) launchFailed(key string, err error) {
 	if infra.IsCancellationError(err) {
 		return
 	}
+	if xxmi.IsAntivirusBlockedFile(err) {
+		s.xxmiFail(err, "start-game", map[string]any{"importer": key}, "")
+		return
+	}
 	g := &s.xxmi.guard
 	message := err.Error()
 	if strings.Contains(message, "XXMI_NOT_CONFIGURED") || strings.Contains(message, "XXMI_IMPORTER_NOT_INSTALLED") {
@@ -310,7 +314,9 @@ func (s *Shell) confirmBlocker() {
 				s.toasts.Show(kit.ToastWarning, warning, "")
 			}
 			if err != nil {
-				if kind := launchDialog(err.Error()); kind != "" {
+				if xxmi.IsAntivirusBlockedFile(err) {
+					g.closeDialog()
+				} else if kind := launchDialog(err.Error()); kind != "" {
 					g.dialog = kind
 					g.runtimeError = ""
 					if kind == dialogRuntimeRepair {

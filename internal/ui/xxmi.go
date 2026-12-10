@@ -524,13 +524,15 @@ func downloadProgress(done, total float64) string {
 	return itoa(int(math.Round(done/(1024*1024)))) + " MiB"
 }
 
-// xxmiFail logs err and shows message, or the error text, as a toast. Cancellation is not a failure.
 func (s *Shell) xxmiFail(err error, operation string, fields map[string]any, message string) {
 	if infra.IsCancellationError(err) {
 		return
 	}
 	err = infra.ReportError(s.deps.Log, err, "XXMI", infra.Diagnostic{Operation: operation, Fields: fields})
-	if message == "" {
+	switch {
+	case xxmi.IsAntivirusBlockedFile(err):
+		message = T("page.setting.xxmi.builtin.antivirusFileBlocked")
+	case message == "":
 		message = err.Error()
 	}
 	s.toasts.Show(kit.ToastError, message, "")
