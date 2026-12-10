@@ -16,6 +16,8 @@ import (
 	"syscall"
 
 	"golang.org/x/sys/windows"
+
+	"nahida.live/desktop/internal/platform"
 )
 
 // errInstallReparsePoint marks a symbolic link or junction met below an installation root. Callers that
@@ -218,7 +220,71 @@ func (r *installRoot) writeFileAtomic(
 	perm fs.FileMode,
 	expected *installFileSnapshot,
 ) error {
-	return r.writeFileAtomicWithTemp(ctx, relative, input, perm, expected, "")
+	return r.writeFileAtomicWithTemp(ctx, relative, input, perm, expected, nil)
+}
+
+type installTempFile struct {
+	root *os.Root
+	name string
+	file *os.File
+	info os.FileInfo
+}
+
+func (f *installTempFile) close() error {
+	if f.file == nil {
+		return nil
+	}
+	err := f.file.Close()
+	f.file = nil
+	return err
+}
+
+func (f *installTempFile) verify(root *os.Root) error {
+	info, err := root.Lstat(f.name)
+	if err != nil {
+		return err
+	}
+	if !os.SameFile(f.info, info) {
+		return fmt.Errorf("temporary file identity changed: %s", f.name)
+	}
+	return nil
+}
+
+func (f *installTempFile) cleanup(emptyOnly bool) error {
+	closeErr := f.close()
+	if f.name == "" {
+		return closeErr
+	}
+	info, err := f.root.Lstat(f.name)
+	if errors.Is(err, os.ErrNotExist) {
+		return closeErr
+	}
+	if err == nil {
+		if !os.SameFile(f.info, info) || emptyOnly && info.Size() != 0 {
+			err = fmt.Errorf("temporary file changed: %s", f.name)
+		} else {
+			err = f.root.Remove(f.name)
+		}
+	}
+	return errors.Join(closeErr, err)
+}
+
+func openInstallTempFile(root *os.Root, name string, perm fs.FileMode) (*installTempFile, error) {
+	var file *os.File
+	var err error
+	if name == "" {
+		name, file, err = createInstallTempFile(root, installWriteTempPrefix, perm)
+	} else {
+		file, err = root.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, perm)
+	}
+	if err != nil {
+		return nil, err
+	}
+	info, err := file.Stat()
+	if err != nil {
+		return nil, errors.Join(err, file.Close())
+	}
+	return &installTempFile{root: root, name: name, file: file, info: info}, nil
 }
 
 func (r *installRoot) writeFileAtomicWithTemp(
@@ -227,7 +293,7 @@ func (r *installRoot) writeFileAtomicWithTemp(
 	input io.Reader,
 	perm fs.FileMode,
 	expected *installFileSnapshot,
-	temporary string,
+	temporary *installTempFile,
 ) error {
 	return r.withParent(relative, true, 0o755, func(parent *os.Root, name string) (operationErr error) {
 		before, err := parent.Lstat(name)
@@ -247,25 +313,19 @@ func (r *installRoot) writeFileAtomicWithTemp(
 			return err
 		}
 
-		var file *os.File
-		if temporary == "" {
-			temporary, file, err = createInstallTempFile(parent, installWriteTempPrefix, perm)
-		} else {
-			file, err = parent.OpenFile(temporary, os.O_CREATE|os.O_EXCL|os.O_WRONLY, perm)
-		}
-		if err != nil {
+		if temporary == nil {
+			temporary, err = openInstallTempFile(parent, "", perm)
+			if err != nil {
+				return err
+			}
+			defer func() { operationErr = errors.Join(operationErr, temporary.cleanup(false)) }()
+		} else if err := temporary.verify(parent); err != nil {
 			return err
 		}
-		removeTemporary := true
-		defer func() {
-			if removeTemporary {
-				operationErr = errors.Join(operationErr, parent.Remove(temporary))
-			}
-		}()
 
-		_, copyErr := io.Copy(file, &contextReader{ctx: ctx, reader: input})
-		syncErr := file.Sync()
-		closeErr := file.Close()
+		_, copyErr := io.Copy(temporary.file, &contextReader{ctx: ctx, reader: input})
+		syncErr := temporary.file.Sync()
+		closeErr := temporary.close()
 		if err := errors.Join(copyErr, syncErr, closeErr); err != nil {
 			return err
 		}
@@ -301,10 +361,13 @@ func (r *installRoot) writeFileAtomicWithTemp(
 				return fmt.Errorf("file content changed before replacing %q", filepath.Join(r.path, relative))
 			}
 		}
-		if err := parent.Rename(temporary, name); err != nil {
+		if err := temporary.verify(parent); err != nil {
 			return err
 		}
-		removeTemporary = false
+		if err := platform.ReplaceAtomicAt(parent, temporary.name, name); err != nil {
+			return err
+		}
+		temporary.name = ""
 		return nil
 	})
 }

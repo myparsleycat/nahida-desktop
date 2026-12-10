@@ -548,7 +548,7 @@ func (x *XXMI) saveImporterConfig(
 	x.defenderMu.Lock()
 	custom, err := x.customDLLID(ctx, cfg)
 	if err == nil {
-		keepExclusion := cfg.Enabled && cfg.Mode == RuntimeXXMI && custom == "" && !cfg.Migoto.UnsafeMode
+		keepExclusion := cfg.Enabled && cfg.Mode == RuntimeXXMI && custom == ""
 		err = x.reconcileDefenderImporterExclusion(ctx, client, key, cfg, keepExclusion)
 	}
 	if err == nil {

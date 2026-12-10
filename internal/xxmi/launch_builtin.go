@@ -691,6 +691,7 @@ func (x *XXMI) releaseImporter(key string) {
 	x.mu.Lock()
 	delete(x.busy, key)
 	x.mu.Unlock()
+	x.wakeDefenderWatch()
 }
 
 // withoutReplacedReShadeLibraries returns cfg as a launch with the built-in ReShade runs it, along with a

@@ -535,7 +535,15 @@ func (s *Shell) xxmiFail(err error, operation string, fields map[string]any, mes
 	case message == "":
 		message = err.Error()
 	}
-	s.toasts.Show(kit.ToastError, message, "")
+	detail := ""
+	var rollback *xxmi.RuntimeRestoreRollbackError
+	if errors.As(err, &rollback) {
+		detail = T("page.setting.xxmi.builtin.runtimeRestoreRollbackFailed")
+		if rollback.BackupFolder != "" {
+			detail = T("page.setting.xxmi.builtin.runtimeRestoreBackup", "path", rollback.BackupFolder)
+		}
+	}
+	s.toasts.Show(kit.ToastError, message, detail)
 }
 
 // libsDownloadAlert shows the failed download of a release the libraries selection of scope deploys, or a selection

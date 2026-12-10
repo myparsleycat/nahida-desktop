@@ -128,7 +128,7 @@ func TestDeployRuntimeSwitchesModesWithoutReplacingContent(t *testing.T) {
 		base,
 		false,
 		noGameProcess,
-		"",
+		nil,
 	); err != nil {
 		t.Fatal(err)
 	}
@@ -144,7 +144,7 @@ func TestDeployRuntimeSwitchesModesWithoutReplacingContent(t *testing.T) {
 		base,
 		false,
 		noGameProcess,
-		"",
+		nil,
 	); err != nil {
 		t.Fatal(err)
 	}
@@ -165,7 +165,7 @@ func TestDeployRuntimeSwitchesModesWithoutReplacingContent(t *testing.T) {
 		base,
 		false,
 		noGameProcess,
-		"",
+		nil,
 	); err != nil {
 		t.Fatal(err)
 	}
@@ -252,7 +252,7 @@ func TestValidateDeployedRuntimeDetectsChangedFile(t *testing.T) {
 		base,
 		false,
 		noGameProcess,
-		"",
+		nil,
 	); err != nil {
 		t.Fatal(err)
 	}
@@ -392,7 +392,7 @@ func TestDeployRuntimeUnsafePreservesThirdPartyDLL(t *testing.T) {
 		base,
 		false,
 		noGameProcess,
-		"",
+		nil,
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -415,7 +415,7 @@ func TestDeployRuntimeUnsafePreservesThirdPartyDLL(t *testing.T) {
 		base,
 		false,
 		noGameProcess,
-		"",
+		nil,
 	)
 	if err != nil || len(warnings) == 0 {
 		t.Fatalf("repeat deployment warnings = %v, error = %v", warnings, err)
@@ -430,7 +430,7 @@ func TestDeployRuntimeUnsafePreservesThirdPartyDLL(t *testing.T) {
 		base,
 		false,
 		noGameProcess,
-		"",
+		nil,
 	); err != nil {
 		t.Fatal(err)
 	}
@@ -482,7 +482,7 @@ func TestDeployRuntimeModeSwitchBacksUpUserManagedDLLs(t *testing.T) {
 		base,
 		false,
 		noGameProcess,
-		"",
+		nil,
 	); err != nil {
 		t.Fatal(err)
 	}
@@ -496,7 +496,7 @@ func TestDeployRuntimeModeSwitchBacksUpUserManagedDLLs(t *testing.T) {
 		base,
 		false,
 		noGameProcess,
-		"",
+		nil,
 	); err != nil {
 		t.Fatal(err)
 	}
@@ -526,7 +526,7 @@ func TestDeployRuntimeModeSwitchBacksUpUserManagedDLLs(t *testing.T) {
 		base,
 		false,
 		noGameProcess,
-		"",
+		nil,
 	); err != nil {
 		t.Fatal(err)
 	}
@@ -716,7 +716,7 @@ func TestDeployRuntimeFilesRejectsCorruptManifest(t *testing.T) {
 		base,
 		false,
 		noGameProcess,
-		"",
+		nil,
 	)
 	if err == nil || !strings.HasPrefix(err.Error(), "XXMI_RUNTIME_CORRUPTED:") {
 		t.Fatalf("deploy = %v, want XXMI_RUNTIME_CORRUPTED first", err)
@@ -746,7 +746,7 @@ func TestDeployRuntimeFilesRepairsCorruptManifest(t *testing.T) {
 		base,
 		true,
 		noGameProcess,
-		"",
+		nil,
 	)
 	if err != nil {
 		t.Fatal(err)

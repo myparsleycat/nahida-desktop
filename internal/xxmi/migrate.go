@@ -490,17 +490,17 @@ func (x *XXMI) ImportExternalLauncher(
 	}
 	rollbackState = "committed"
 	for _, plan := range plans {
-		keepFinal := !plan.cfg.Migoto.UnsafeMode
 		if finish := importExclusions[plan.spec.key]; finish != nil {
-			x.reportCleanup(finish(keepFinal), "import-defender-exclusion")
-			if keepFinal {
-				continue
-			}
+			x.reportCleanup(finish(true), "import-defender-exclusion")
+			continue
 		}
 		x.defenderMu.Lock()
-		err := x.reconcileDefenderImporterExclusion(
-			context.WithoutCancel(ctx), client, plan.spec.key, plan.cfg, keepFinal,
-		)
+		cleanupCtx := context.WithoutCancel(ctx)
+		custom, err := x.customDLLID(cleanupCtx, plan.cfg)
+		if err == nil {
+			keep := plan.cfg.Enabled && plan.cfg.Mode == RuntimeXXMI && custom == ""
+			err = x.reconcileDefenderImporterExclusion(cleanupCtx, client, plan.spec.key, plan.cfg, keep)
+		}
 		x.defenderMu.Unlock()
 		x.reportCleanup(err, "import-defender-exclusion")
 	}

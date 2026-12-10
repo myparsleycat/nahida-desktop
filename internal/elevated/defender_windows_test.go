@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -18,6 +19,29 @@ import (
 	"nahida.live/desktop/internal/appdata"
 	"nahida.live/desktop/internal/platform"
 )
+
+func TestWaitForDefenderExclusions(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		paths := xxmiExclusions{final: "d3d11.dll", staging: ".nahida-write"}
+		var queried []string
+		err := waitForDefenderExclusions(t.Context(), paths, func(_ context.Context, path string) (bool, error) {
+			queried = append(queried, path)
+			return path == paths.final || len(queried) > 2, nil
+		})
+		if want := []string{paths.final, paths.staging, paths.final, paths.staging}; err != nil ||
+			!slices.Equal(queried, want) {
+			t.Fatalf("queries = %v, error = %v, want %v", queried, err, want)
+		}
+
+		err = waitForDefenderExclusions(t.Context(), paths, func(_ context.Context, path string) (bool, error) {
+			return path == paths.final, nil
+		})
+		if !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), paths.staging) {
+			t.Fatalf("inactive staging exclusion = %v", err)
+		}
+	})
+}
 
 func TestDefenderRequestAllowsSlowHelperResponse(t *testing.T) {
 	t.Parallel()
@@ -229,6 +253,20 @@ func TestDefenderImporterExclusionIsLimitedToOrdinaryDLLFile(t *testing.T) {
 	unrelated.File = "other.dll"
 	if _, _, err := defenderExclusionPaths(peer, unrelated); err == nil {
 		t.Error("accepted a different importer DLL")
+	}
+	launch := request
+	launch.Staging = ""
+	if _, _, err := defenderExclusionPaths(peer, launch); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("launch exclusion for nonexistent DLL returned %v", err)
+	}
+	if err := os.WriteFile(final, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if actual, staging, err := defenderExclusionPaths(peer, launch); err != nil || actual != final || staging != "" {
+		t.Fatalf("launch exclusion = %q, %q, %v", actual, staging, err)
+	}
+	if err := os.Remove(final); err != nil {
+		t.Fatal(err)
 	}
 	if err := os.Mkdir(final, 0o700); err != nil {
 		t.Fatal(err)

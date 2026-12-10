@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -123,6 +124,25 @@ func defenderCacheExclusion(request elevated.XXMIDLLExclusion) (db.AppStateRow, 
 	return db.AppStateRow{Key: key, Value: string(value)}, nil
 }
 
+type defenderImporterExclusion struct {
+	Folder string
+	SHA256 string
+}
+
+func newDefenderImporterExclusion(importer, folder, hash string) (db.AppStateRow, error) {
+	value, err := json.Marshal(defenderImporterExclusion{Folder: folder, SHA256: hash})
+	return db.AppStateRow{Key: defenderImporterPrefix + importer, Value: string(value)}, err
+}
+
+func readDefenderImporterExclusion(row db.AppStateRow) (defenderImporterExclusion, error) {
+	if !strings.HasPrefix(row.Value, "{") {
+		return defenderImporterExclusion{Folder: row.Value}, nil
+	}
+	var exclusion defenderImporterExclusion
+	err := json.Unmarshal([]byte(row.Value), &exclusion)
+	return exclusion, err
+}
+
 func (x *XXMI) removeDefenderImporterExclusions(ctx context.Context, client *db.Client) error {
 	pendingErr := x.removePendingDefenderExclusions(ctx, client, defenderImporterPrefix)
 	rows, err := client.AppState.ListByPrefix(ctx, defenderImporterPrefix)
@@ -130,21 +150,29 @@ func (x *XXMI) removeDefenderImporterExclusions(ctx context.Context, client *db.
 		return errors.Join(pendingErr, err)
 	}
 	for _, row := range rows {
-		if err := x.removeDefenderImporterExclusion(ctx, client, row.Key, row.Value); err != nil {
+		if err := x.removeDefenderImporterExclusion(ctx, client, row); err != nil {
 			return errors.Join(pendingErr, err)
 		}
 	}
 	return pendingErr
 }
 
-func (x *XXMI) removeDefenderImporterExclusion(ctx context.Context, client *db.Client, key, folder string) error {
+func (x *XXMI) removeDefenderImporterExclusion(ctx context.Context, client *db.Client, row db.AppStateRow) error {
 	if x.defender.removeImporter == nil {
 		return errors.New("cannot remove Microsoft Defender exclusion without the elevated helper")
 	}
-	if err := x.defender.removeImporter(ctx, folder); err != nil {
-		return fmt.Errorf("remove Microsoft Defender DLL exclusion from %s: %w", folder, err)
+	exclusion, err := readDefenderImporterExclusion(row)
+	if err != nil {
+		return err
 	}
-	return client.AppState.Delete(ctx, key)
+	if err := x.defender.removeImporter(ctx, exclusion.Folder); err != nil {
+		return fmt.Errorf("remove Microsoft Defender DLL exclusion from %s: %w", exclusion.Folder, err)
+	}
+	if err := client.AppState.Delete(ctx, row.Key); err != nil {
+		return err
+	}
+	x.wakeDefenderWatch()
+	return nil
 }
 
 func (x *XXMI) reconcileDefenderImporterExclusion(
@@ -165,11 +193,15 @@ func (x *XXMI) reconcileDefenderImporterExclusion(
 		resolved, _ = platform.FinalPath(cfg.ImporterFolder)
 	}
 	for _, row := range rows {
-		sameFolder := resolved != "" && platform.SamePathFold(resolved, row.Value)
+		exclusion, err := readDefenderImporterExclusion(row)
+		if err != nil {
+			return err
+		}
+		sameFolder := resolved != "" && platform.SamePathFold(resolved, exclusion.Folder)
 		if row.Key == key && keep && sameFolder || row.Key != key && !sameFolder {
 			continue
 		}
-		if err := x.removeDefenderImporterExclusion(ctx, client, row.Key, row.Value); err != nil {
+		if err := x.removeDefenderImporterExclusion(ctx, client, row); err != nil {
 			return err
 		}
 	}
@@ -198,7 +230,7 @@ func (x *XXMI) removeOwnedImporterDLLExclusion(ctx context.Context, client *db.C
 	if err != nil || row == nil {
 		return err
 	}
-	return x.removeDefenderImporterExclusion(ctx, client, key, row.Value)
+	return x.removeDefenderImporterExclusion(ctx, client, *row)
 }
 
 func (x *XXMI) saveSharedCustomDLL(ctx context.Context, client *db.Client, id string, followers []string) error {
@@ -226,10 +258,32 @@ type pendingDLLExclusion struct {
 	Confirmed bool
 }
 
+func (x *XXMI) beginDLLWriteExclusion(
+	ctx context.Context, client *db.Client, request elevated.XXMIDLLExclusion, row db.AppStateRow,
+	directory *os.Root, destination string,
+) (func(bool) error, error) {
+	// CheckExclusion needs a file at the final path, even before a new installation is published.
+	placeholder, err := openInstallTempFile(directory, request.File, 0o600)
+	if err != nil && !errors.Is(err, os.ErrExist) {
+		return nil, fmt.Errorf("prepare Defender exclusion path %s: %w", destination, err)
+	}
+	finish, err := x.beginTrackedDLLExclusion(ctx, client, request, row)
+	if placeholder != nil {
+		err = errors.Join(err, placeholder.cleanup(true))
+	}
+	if err != nil {
+		if finish != nil {
+			err = errors.Join(err, finish(false))
+		}
+		return nil, fmt.Errorf("prepare Microsoft Defender DLL exclusions for %s: %w", destination, err)
+	}
+	return finish, nil
+}
+
 func (x *XXMI) beginTrackedDLLExclusion(
 	ctx context.Context, client *db.Client, request elevated.XXMIDLLExclusion, final db.AppStateRow,
 ) (func(bool) error, error) {
-	if request.Staging != "" {
+	if request.Staging != "" || request.ImporterFolder != "" {
 		if err := x.retryPendingDefenderExclusion(ctx, client, final.Key); err != nil {
 			return nil, err
 		}
@@ -271,7 +325,24 @@ func (x *XXMI) beginTrackedDLLExclusion(
 		}
 		pending.Confirmed = true
 		pending.Ownership = settled.Remaining
-		if settled.Retained {
+		retained := settled.Retained
+		if keep && request.ImporterFolder != "" {
+			defer x.wakeDefenderWatch()
+			if !retained {
+				owned, err := client.AppState.Get(cleanupCtx, final.Key)
+				if err != nil {
+					return errors.Join(finishErr, err)
+				}
+				if owned != nil {
+					exclusion, err := readDefenderImporterExclusion(*owned)
+					if err != nil {
+						return errors.Join(finishErr, err)
+					}
+					retained = platform.SamePathFold(exclusion.Folder, request.ImporterFolder)
+				}
+			}
+		}
+		if retained {
 			final.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
 			if pending.Ownership == (elevated.XXMIDLLExclusionOwnership{}) {
 				err := client.AppState.ApplyBatch(cleanupCtx, []db.AppStateRow{final}, []string{key})
@@ -354,27 +425,6 @@ func (x *XXMI) retryPendingDefenderExclusion(ctx context.Context, client *db.Cli
 		err = errors.Join(err, removeErr)
 	}
 	return err
-}
-
-func (x *XXMI) hasPendingImporterDLLExclusion(ctx context.Context, importer, folder string) (bool, error) {
-	client, err := x.settingsClient()
-	if err != nil {
-		return false, err
-	}
-	rows, err := pendingDefenderExclusions(ctx, client, defenderImporterPrefix+importer, true)
-	if err != nil || len(rows) == 0 {
-		return false, err
-	}
-	resolved, err := platform.FinalPath(folder)
-	if err != nil {
-		return false, err
-	}
-	for _, row := range rows {
-		if row.Ownership.Final && platform.SamePathFold(resolved, row.Target.ImporterFolder) {
-			return true, nil
-		}
-	}
-	return false, nil
 }
 
 func (x *XXMI) removePendingDefenderExclusions(ctx context.Context, client *db.Client, prefix string) error {

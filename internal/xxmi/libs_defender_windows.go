@@ -14,7 +14,6 @@ import (
 
 	"nahida.live/desktop/internal/db"
 	"nahida.live/desktop/internal/elevated"
-	"nahida.live/desktop/internal/infra"
 )
 
 type DLLExclusion struct {
@@ -87,7 +86,7 @@ func (r *libsInstall) settle(err *error) {
 	}
 }
 
-func (r *libsInstall) writeVerifiedDLL(ctx context.Context, name string, data []byte) error {
+func (r *libsInstall) writeVerifiedDLL(ctx context.Context, name string, data []byte) (returnErr error) {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -99,42 +98,31 @@ func (r *libsInstall) writeVerifiedDLL(ctx context.Context, name string, data []
 	if err != nil {
 		return err
 	}
-	var exclusionErr error
+	stage, err := openInstallRoot(r.staging)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = stage.Close() }()
+	temporary, err := openInstallTempFile(stage.root, name, 0o600)
+	if err != nil {
+		return err
+	}
+	defer func() { returnErr = errors.Join(returnErr, temporary.close()) }()
 	if enabled {
-		finish, err := r.x.beginCacheDLLExclusion(ctx, request)
-		if infra.IsCancellationError(err) {
+		finish, err := r.x.beginCacheDLLExclusion(ctx, request, destination)
+		if err != nil {
 			return err
 		}
-		if err != nil {
-			noteDefenderElevationDeclined(ctx, err)
-			exclusionErr = err
-		} else {
-			r.finish = append(r.finish, finish)
+		r.finish = append(r.finish, finish)
+		if err := temporary.verify(stage.root); err != nil {
+			return err
 		}
 	}
 	if err := ctx.Err(); err != nil {
-		return errors.Join(err, exclusionErr)
+		return err
 	}
-	file, err := os.OpenFile(filepath.Join(r.staging, name), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if err == nil {
-		_, err = file.Write(data)
-		err = errors.Join(err, file.Close())
-	}
-	return r.x.reportDefenderFallback(destination, err, exclusionErr)
-}
-
-func (x *XXMI) reportDefenderFallback(path string, writeErr, exclusionErr error) error {
-	if exclusionErr == nil {
-		return writeErr
-	}
-	exclusionErr = fmt.Errorf("apply Microsoft Defender DLL exclusion to %s: %w", path, exclusionErr)
-	if writeErr != nil {
-		return errors.Join(writeErr, exclusionErr)
-	}
-	_ = infra.ReportError(x.log, exclusionErr, "XXMI", infra.Diagnostic{
-		Operation: "apply-defender-exclusion", Severity: infra.DiagnosticWarn,
-	})
-	return nil
+	_, err = temporary.file.Write(data)
+	return err
 }
 
 func (x *XXMI) approveDLLExclusion(ctx context.Context, request elevated.XXMIDLLExclusion, path string) (bool, error) {
@@ -147,16 +135,19 @@ func (x *XXMI) approveDLLExclusion(ctx context.Context, request elevated.XXMIDLL
 		return false, err
 	}
 	confirmation, _ := ctx.Value(dllExclusionKey{}).(*dllExclusionConfirmation)
-	if confirmation != nil && confirmation.elevationDeclined.Load() {
-		return false, nil
-	}
 	client, err := x.settingsClient()
 	if err != nil {
 		return false, err
 	}
 	enabled, err := defenderExclusionsEnabled(ctx, client)
-	if err != nil || enabled {
-		return enabled, err
+	if err != nil {
+		return false, err
+	}
+	if enabled {
+		if confirmation != nil && confirmation.elevationDeclined.Load() {
+			return false, windows.ERROR_CANCELLED
+		}
+		return true, nil
 	}
 	if confirmation == nil || confirmation.confirm == nil || confirmation.skipped {
 		return false, nil
@@ -180,8 +171,8 @@ func (x *XXMI) approveDLLExclusion(ctx context.Context, request elevated.XXMIDLL
 }
 
 func (x *XXMI) beginCacheDLLExclusion(
-	ctx context.Context, request elevated.XXMIDLLExclusion,
-) (func(bool) error, error) {
+	ctx context.Context, request elevated.XXMIDLLExclusion, destination string,
+) (finish func(bool) error, returnErr error) {
 	x.defenderMu.Lock()
 	defer x.defenderMu.Unlock()
 	client, err := x.settingsClient()
@@ -199,7 +190,53 @@ func (x *XXMI) beginCacheDLLExclusion(
 	if err != nil {
 		return nil, err
 	}
-	return x.beginTrackedDLLExclusion(ctx, client, request, row)
+	parent, err := openInstallRoot(filepath.Dir(filepath.Dir(destination)))
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = parent.Close() }()
+	directory, err := parent.openChild(request.Version)
+	created := false
+	if errors.Is(err, os.ErrNotExist) {
+		mkdirErr := parent.root.Mkdir(request.Version, 0o700)
+		if mkdirErr != nil && !errors.Is(mkdirErr, os.ErrExist) {
+			return nil, mkdirErr
+		}
+		created = mkdirErr == nil
+		directory, err = parent.openChild(request.Version)
+	}
+	if err != nil {
+		return nil, err
+	}
+	var createdInfo os.FileInfo
+	defer func() {
+		_ = directory.Close()
+		if createdInfo == nil {
+			return
+		}
+		current, err := parent.root.Lstat(request.Version)
+		if err == nil {
+			if !os.SameFile(createdInfo, current) {
+				err = fmt.Errorf("directory changed while verifying Defender exclusions: %s", directory.path)
+			} else {
+				err = parent.root.Remove(request.Version)
+			}
+		}
+		if err != nil {
+			returnErr = errors.Join(returnErr, err)
+			if finish != nil {
+				returnErr = errors.Join(returnErr, finish(false))
+				finish = nil
+			}
+		}
+	}()
+	if created {
+		createdInfo, err = directory.root.Stat(".")
+		if err != nil {
+			return nil, err
+		}
+	}
+	return x.beginDLLWriteExclusion(ctx, client, request, row, directory.root, destination)
 }
 
 func (x *XXMI) reconcileVerifiedCacheDLLs(ctx context.Context, pkg, version string, names []string) error {

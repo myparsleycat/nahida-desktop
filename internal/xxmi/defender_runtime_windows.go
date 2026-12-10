@@ -5,14 +5,16 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
+	"golang.org/x/sys/windows"
+
 	"nahida.live/desktop/internal/db"
 	"nahida.live/desktop/internal/elevated"
-	"nahida.live/desktop/internal/infra"
 	"nahida.live/desktop/internal/platform"
 )
 
@@ -55,6 +57,47 @@ func validateOfficialImporterDLL(folder string, want []byte) error {
 	return nil
 }
 
+func lockOfficialImporterDLL(root *installRoot, path string, want []byte) (_ *os.File, returnErr error) {
+	name, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		return nil, err
+	}
+	// Keep the verified file from being replaced while Defender checks its path.
+	handle, err := windows.CreateFile(name, windows.GENERIC_READ, windows.FILE_SHARE_READ, nil, windows.OPEN_EXISTING,
+		windows.FILE_FLAG_OPEN_REPARSE_POINT, 0)
+	if err != nil {
+		return nil, err
+	}
+	file := os.NewFile(uintptr(handle), path)
+	defer func() {
+		if returnErr != nil {
+			returnErr = errors.Join(returnErr, file.Close())
+		}
+	}()
+	info, err := file.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if err := validateInstallFile(info, path); err != nil {
+		return nil, err
+	}
+	installed, err := root.root.Lstat(customDLLName)
+	if err != nil {
+		return nil, err
+	}
+	if !os.SameFile(info, installed) {
+		return nil, errors.New("deployed d3d11.dll changed while preparing launch")
+	}
+	data, err := io.ReadAll(io.LimitReader(file, int64(len(want))+1))
+	if err != nil {
+		return nil, err
+	}
+	if !bytes.Equal(data, want) {
+		return nil, errors.New("deployed d3d11.dll differs from the verified XXMI release")
+	}
+	return file, nil
+}
+
 func (x *XXMI) deployOfficialImporterDLL(
 	ctx context.Context,
 	importer string,
@@ -63,10 +106,10 @@ func (x *XXMI) deployOfficialImporterDLL(
 	previous runtimeManifest,
 	action runtimeDeploymentAction,
 	lease *elevated.FileLease,
-	deploy func(string) ([]string, error),
+	deploy func(*installTempFile) ([]string, error),
 	deferredExclusion *func(bool) error,
 ) ([]string, error) {
-	writeOfficial := func(temporary string) ([]string, error) {
+	writeOfficial := func(temporary *installTempFile) ([]string, error) {
 		warnings, err := deploy(temporary)
 		if err == nil {
 			if err := validateOfficialImporterDLL(cfg.ImporterFolder, source.officialDLL); err != nil {
@@ -75,43 +118,23 @@ func (x *XXMI) deployOfficialImporterDLL(
 		}
 		return warnings, err
 	}
-	unsafeMode := cfg.Migoto.UnsafeMode
-	if action == runtimeRepair || action == runtimeRestoreOfficial {
-		current, err := x.GetImporterConfig(ctx, importer)
-		if err != nil {
-			return nil, err
-		}
-		unsafeMode = current.Migoto.UnsafeMode
-	}
-	if unsafeMode && action != runtimeImport {
-		if err := x.revokeImporterDLLExclusion(ctx, importer); err != nil {
-			return nil, err
-		}
-	}
 	root, err := openInstallRoot(cfg.ImporterFolder)
 	if err != nil {
 		return nil, err
 	}
+	defer func() { _ = root.Close() }()
 	got, _, readErr := root.readFile(customDLLName)
-	_ = root.Close()
 	if readErr != nil && !errors.Is(readErr, os.ErrNotExist) && !IsAntivirusBlockedFile(readErr) {
 		return nil, readErr
 	}
-	var pending bool
-	if readErr == nil {
-		matches := bytes.Equal(got, source.officialDLL)
-		if matches && deferredExclusion == nil {
-			pending, err = x.hasPendingImporterDLLExclusion(ctx, importer, cfg.ImporterFolder)
-			if err != nil {
+	matches := readErr == nil && bytes.Equal(got, source.officialDLL)
+	if readErr == nil && !matches && preservesUserFile(cfg, previous, nil, customDLLName, hashBytes(got)) {
+		if action != runtimeImport {
+			if err := x.revokeImporterDLLExclusion(ctx, importer); err != nil {
 				return nil, err
 			}
-			if !pending {
-				return writeOfficial("")
-			}
 		}
-		if !matches && preservesUserFile(cfg, previous, nil, customDLLName, hashBytes(got)) {
-			return deploy("")
-		}
+		return deploy(nil)
 	}
 	blocked := IsAntivirusBlockedFile(readErr)
 	if blocked && cfg.Migoto.UnsafeMode && previous.Files[customDLLName] == "" {
@@ -125,7 +148,7 @@ func (x *XXMI) deployOfficialImporterDLL(
 	pkg, version, _ := strings.Cut(source.id, "@")
 	request := elevated.XXMIDLLExclusion{
 		ImporterFolder: folder, Package: pkg, Version: version,
-		Staging: installTemporaryName(installWriteTempPrefix), File: customDLLName,
+		File: customDLLName,
 	}
 	final := filepath.Join(folder, customDLLName)
 	enabled, err := x.approveDLLExclusion(ctx, request, final)
@@ -133,7 +156,7 @@ func (x *XXMI) deployOfficialImporterDLL(
 		return nil, err
 	}
 	if !enabled {
-		return writeOfficial("")
+		return writeOfficial(nil)
 	}
 
 	x.defenderMu.Lock()
@@ -147,7 +170,7 @@ func (x *XXMI) deployOfficialImporterDLL(
 		return nil, err
 	}
 	if !enabled {
-		return writeOfficial("")
+		return writeOfficial(nil)
 	}
 	current := cfg
 	if action != runtimeImport {
@@ -159,7 +182,6 @@ func (x *XXMI) deployOfficialImporterDLL(
 	if err := x.validateImporterExclusionConfig(ctx, cfg, current, action); err != nil {
 		return nil, err
 	}
-	keepFinal := !current.Migoto.UnsafeMode
 	importers, err := client.XXMIImporters.List(ctx)
 	if err != nil {
 		return nil, err
@@ -174,44 +196,62 @@ func (x *XXMI) deployOfficialImporterDLL(
 		}
 		otherFolder, err := platform.FinalPath(other.ImporterFolder)
 		if other.Enabled && err == nil && platform.SamePathFold(folder, otherFolder) {
-			warnings, err := writeOfficial("")
-			return warnings, x.reportDefenderFallback(final, err,
-				errors.New("automatic Defender exclusions require a dedicated XXMI importer folder"))
+			return nil, errors.New("automatic Defender exclusions require a dedicated XXMI importer folder")
 		}
 	}
 	if action != runtimeImport {
-		if err := x.reconcileDefenderImporterExclusion(ctx, client, importer, current, keepFinal); err != nil {
+		if err := x.reconcileDefenderImporterExclusion(ctx, client, importer, current, true); err != nil {
 			return nil, err
 		}
 	}
-	var startErr error
+	row, err := newDefenderImporterExclusion(importer, folder, hashBytes(source.officialDLL))
+	if err != nil {
+		return nil, err
+	}
 	if lease != nil {
-		startErr = lease.Hold(ctx)
+		if err := lease.Hold(ctx); err != nil {
+			return nil, err
+		}
+	}
+	if blocked {
+		if err := waitForImporterDLL(ctx, final); err != nil {
+			return nil, err
+		}
+	}
+	var staged *installTempFile
+	var lockedDLL *os.File
+	if matches {
+		lockedDLL, err = lockOfficialImporterDLL(root, final, source.officialDLL)
+	} else {
+		staged, err = openInstallTempFile(root.root, "", 0o600)
+		if err == nil {
+			request.Staging = staged.name
+		}
+	}
+	if err != nil {
+		return nil, runtimeFileError(err, final)
 	}
 	var finish func(bool) error
-	if startErr == nil {
-		row := db.AppStateRow{Key: defenderImporterPrefix + importer, Value: folder}
-		finish, startErr = x.beginTrackedDLLExclusion(ctx, client, request, row)
+	if staged == nil {
+		finish, err = x.beginTrackedDLLExclusion(ctx, client, request, row)
+	} else {
+		finish, err = x.beginDLLWriteExclusion(ctx, client, request, row, root.root, final)
 	}
-	if startErr != nil {
-		if err := ctx.Err(); err != nil {
-			return nil, errors.Join(err, startErr)
+	if err != nil {
+		if lockedDLL != nil {
+			return nil, errors.Join(err, lockedDLL.Close())
 		}
-		if infra.IsCancellationError(startErr) {
-			return nil, startErr
-		}
-		noteDefenderElevationDeclined(ctx, startErr)
-		warnings, err := writeOfficial("")
-		return warnings, x.reportDefenderFallback(final, err, startErr)
+		return nil, errors.Join(err, staged.cleanup(false))
 	}
-	if blocked || pending {
-		if err := waitForImporterDLL(ctx, final); err != nil {
-			return nil, errors.Join(err, finish(false))
-		}
+	warnings, err := writeOfficial(staged)
+	if lockedDLL != nil {
+		err = errors.Join(err, lockedDLL.Close())
 	}
-	warnings, err := writeOfficial(request.Staging)
+	if staged != nil {
+		err = errors.Join(err, staged.cleanup(false))
+	}
 	if err != nil || deferredExclusion == nil {
-		keep := err == nil && keepFinal
+		keep := err == nil
 		finishErr := finish(keep)
 		if keep {
 			x.reportCleanup(finishErr, "finish-xxmi-importer-defender-exclusion")
@@ -249,7 +289,7 @@ func (x *XXMI) commitImporterDLLExclusion(
 		return errors.Join(err, finish(false))
 	}
 	resolved, err := platform.FinalPath(current.ImporterFolder)
-	if err != nil || !current.Enabled || current.Mode != RuntimeXXMI || current.Migoto.UnsafeMode ||
+	if err != nil || !current.Enabled || current.Mode != RuntimeXXMI ||
 		!platform.SamePathFold(folder, resolved) {
 		return errors.Join(err, finish(false))
 	}

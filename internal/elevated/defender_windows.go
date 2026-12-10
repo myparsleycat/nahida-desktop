@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/registry"
 
 	"nahida.live/desktop/internal/appdata"
 	"nahida.live/desktop/internal/platform"
@@ -198,6 +199,7 @@ type xxmiExclusions struct {
 type xxmiExclusionTransaction struct {
 	planned xxmiExclusions
 	added   xxmiExclusions
+	verify  xxmiExclusions
 	applied bool
 }
 
@@ -259,7 +261,11 @@ func NewXXMIDLLExclusionHandler() (Handler, func() error) {
 			return nil, err
 		}
 		nextID++
-		pending[nextID] = &xxmiExclusionTransaction{planned: planned}
+		transaction := &xxmiExclusionTransaction{
+			planned: planned,
+			verify:  xxmiExclusions{final: final, staging: staging},
+		}
+		pending[nextID] = transaction
 		return json.Marshal(xxmiExclusionReply{ID: nextID, Ownership: planned.ownership()})
 	}
 	return handler, func() error {
@@ -301,6 +307,9 @@ func (t *xxmiExclusionTransaction) apply(ctx context.Context) (json.RawMessage, 
 	}
 	if err == nil && t.planned.staging != "" {
 		t.added.staging, err = addDefenderFileExclusion(ctx, t.planned.staging)
+	}
+	if err == nil {
+		err = verifyDefenderExclusions(ctx, t.verify)
 	}
 	if err != nil {
 		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), defenderCleanupTimeout)
@@ -364,6 +373,9 @@ func defenderExclusionPaths(peer Peer, request XXMIDLLExclusion) (string, string
 		return "", "", err
 	}
 	for _, target := range []string{final, staging} {
+		if target == "" {
+			continue
+		}
 		attributes, err := windows.UTF16PtrFromString(target)
 		if err != nil {
 			return "", "", err
@@ -371,7 +383,9 @@ func defenderExclusionPaths(peer Peer, request XXMIDLLExclusion) (string, string
 		flags, err := windows.GetFileAttributes(attributes)
 		if errors.Is(err, os.ErrNotExist) || errors.Is(err, windows.ERROR_VIRUS_INFECTED) ||
 			errors.Is(err, windows.ERROR_VIRUS_DELETED) {
-			continue
+			if staging != "" {
+				continue
+			}
 		}
 		if err != nil {
 			return "", "", err
@@ -388,12 +402,18 @@ func xxmiImporterExclusionPaths(request XXMIDLLExclusion) (string, string, error
 	if err != nil {
 		return "", "", err
 	}
-	suffix, ok := strings.CutPrefix(request.Staging, ".nahida-write-")
-	if request.File != "d3d11.dll" || !ok || len(suffix) != 32 ||
-		strings.Trim(suffix, "0123456789abcdef") != "" {
+	if request.File != "d3d11.dll" {
 		return "", "", errors.New("invalid XXMI importer DLL exclusion target")
 	}
-	return filepath.Join(folder, request.File), filepath.Join(folder, request.Staging), nil
+	final := filepath.Join(folder, request.File)
+	if request.Staging == "" {
+		return final, "", nil
+	}
+	suffix, ok := strings.CutPrefix(request.Staging, ".nahida-write-")
+	if !ok || len(suffix) != 32 || strings.Trim(suffix, "0123456789abcdef") != "" {
+		return "", "", errors.New("invalid XXMI importer DLL exclusion target")
+	}
+	return final, filepath.Join(folder, request.Staging), nil
 }
 
 func defenderPendingRemovalPaths(
@@ -575,12 +595,12 @@ func defenderReparsePoint(info os.FileInfo) bool {
 
 func addDefenderFileExclusion(ctx context.Context, path string) (string, error) {
 	entry := defenderFileEntry(path)
-	result, err := runDefenderPreference(ctx, path, entry, `
+	script := `
 $paths = (Get-MpPreference).ExclusionPath
 if ($paths -contains $env:NAHIDA_DEFENDER_ENTRY -or $paths -contains $env:NAHIDA_DEFENDER_PATH) { exit 0 }
 Add-MpPreference -ExclusionPath $env:NAHIDA_DEFENDER_ENTRY
-if ((Get-MpPreference).ExclusionPath -notcontains $env:NAHIDA_DEFENDER_ENTRY) { throw 'Microsoft Defender did not apply the file exclusion.' }
-'added'`)
+'added'`
+	result, err := runDefenderPreference(ctx, path, entry, script)
 	for line := range strings.Lines(result) {
 		if strings.TrimSpace(line) == "added" {
 			return entry, err
@@ -590,6 +610,72 @@ if ((Get-MpPreference).ExclusionPath -notcontains $env:NAHIDA_DEFENDER_ENTRY) { 
 }
 
 func defenderFileEntry(path string) string { return path + `\:{PathType:file}` }
+
+func verifyDefenderExclusions(ctx context.Context, paths xxmiExclusions) error {
+	key, err := registry.OpenKey(registry.LOCAL_MACHINE, `SOFTWARE\Microsoft\Windows Defender`,
+		registry.QUERY_VALUE|registry.WOW64_64KEY)
+	if err != nil {
+		return fmt.Errorf("locate Microsoft Defender: %w", err)
+	}
+	directory, _, err := key.GetStringValue("InstallLocation")
+	closeErr := key.Close()
+	if err := errors.Join(err, closeErr); err != nil {
+		return fmt.Errorf("locate Microsoft Defender: %w", err)
+	}
+	if !filepath.IsAbs(directory) {
+		return errors.New("invalid Microsoft Defender installation directory")
+	}
+	executable := filepath.Join(directory, "MpCmdRun.exe")
+	return waitForDefenderExclusions(ctx, paths, func(ctx context.Context, path string) (bool, error) {
+		cmd := exec.CommandContext(ctx, executable, "-CheckExclusion", "-Path", path)
+		cmd.Dir = directory
+		cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_NO_WINDOW}
+		output, err := cmd.CombinedOutput()
+		if err == nil {
+			return true, nil
+		}
+		if ctx.Err() != nil {
+			return false, ctx.Err()
+		}
+		var exit *exec.ExitError
+		if errors.As(err, &exit) && exit.ExitCode() == 1 {
+			return false, nil
+		}
+		return false, fmt.Errorf("%w: %s", err, strings.TrimSpace(string(output)))
+	})
+}
+
+func waitForDefenderExclusions(
+	ctx context.Context, paths xxmiExclusions, excluded func(context.Context, string) (bool, error),
+) error {
+	ctx, cancel := context.WithTimeout(ctx, 6*time.Second)
+	defer cancel()
+	ticker := time.NewTicker(200 * time.Millisecond)
+	defer ticker.Stop()
+
+retry:
+	for {
+		for _, path := range []string{paths.final, paths.staging} {
+			if path == "" {
+				continue
+			}
+			active, err := excluded(ctx, path)
+			if err != nil {
+				return fmt.Errorf("check Microsoft Defender exclusion for %s: %w", path, err)
+			}
+			if active {
+				continue
+			}
+			select {
+			case <-ctx.Done():
+				return fmt.Errorf("wait for Microsoft Defender to exclude %s: %w", path, ctx.Err())
+			case <-ticker.C:
+			}
+			continue retry
+		}
+		return nil
+	}
+}
 
 func (p xxmiExclusions) remove(ctx context.Context) error {
 	return p.removeOwned(ctx)

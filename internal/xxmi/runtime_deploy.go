@@ -96,6 +96,7 @@ type runtimeDeployment struct {
 	warnings        []string
 	sourceFolder    string
 	finishExclusion func(bool) error
+	restore         *runtimeRestore
 	// provider is the verified provider release the deployment took its files from, or nil.
 	provider *providerRelease
 }
@@ -200,19 +201,23 @@ func (x *XXMI) deployRuntime(
 	var deferredExclusion *func(bool) error
 	if action == runtimeRestoreOfficial {
 		deferredExclusion = &finishExclusion
+		source.restore = &runtimeRestore{folder: cfg.ImporterFolder}
 	}
 	warnings, err := x.writeImporterRuntime(ctx, key, cfg, source, cacheRoot, before, action, lease, deferredExclusion)
 	if err != nil {
-		return runtimeDeployment{warnings: warnings}, err
+		return runtimeDeployment{warnings: warnings, restore: source.restore}, err
 	}
 	// A deployment that writes another d3d11.dll than the last one changes what the importer's mod runtimes
 	// may use, which no setting announced when an update was the cause.
-	if after, ok := readXXMIRuntimeManifest(cfg.ImporterFolder); ok &&
-		(after.Provider != before.Provider || after.Custom != before.Custom) {
-		x.notifyDLLChanged(ctx, key)
+	if source.restore == nil {
+		if after, ok := readXXMIRuntimeManifest(cfg.ImporterFolder); ok &&
+			(after.Provider != before.Provider || after.Custom != before.Custom) {
+			x.notifyDLLChanged(ctx, key)
+		}
 	}
 	return runtimeDeployment{
 		warnings: warnings, sourceFolder: sourceFolder, provider: provider, finishExclusion: finishExclusion,
+		restore: source.restore,
 	}, nil
 }
 
@@ -227,7 +232,7 @@ func (x *XXMI) writeImporterRuntime(
 	lease *elevated.FileLease,
 	deferredExclusion *func(bool) error,
 ) ([]string, error) {
-	deploy := func(temporary string) ([]string, error) {
+	deploy := func(temporary *installTempFile) ([]string, error) {
 		return deployRuntimeFiles(
 			ctx, key, cfg, source, cacheRoot, action == runtimeRepair, x.findProcess, temporary,
 		)
@@ -245,7 +250,7 @@ func (x *XXMI) writeImporterRuntime(
 			return nil, err
 		}
 	}
-	return deploy("")
+	return deploy(nil)
 }
 
 func validateLaunchRuntime(cfg ImporterConfig, deployment runtimeDeployment) error {
@@ -404,6 +409,7 @@ type runtimeFileSource struct {
 	custom      *customRuntimeDLL
 	provider    *providerRelease
 	officialDLL []byte
+	restore     *runtimeRestore
 }
 
 func deployRuntimeFiles(
@@ -414,7 +420,7 @@ func deployRuntimeFiles(
 	cacheRoot string,
 	repair bool,
 	findProcess func(context.Context, string) (int, error),
-	temporaryDLL string,
+	temporaryDLL *installTempFile,
 ) ([]string, error) {
 	custom, provider := source.custom, source.provider
 	root, err := openInstallRoot(cfg.ImporterFolder)
@@ -422,6 +428,12 @@ func deployRuntimeFiles(
 		return nil, err
 	}
 	defer func() { _ = root.Close() }()
+	if source.restore != nil {
+		source.restore.folderInfo, err = root.root.Stat(".")
+		if err != nil {
+			return nil, err
+		}
+	}
 	if _, err := os.Stat(filepath.Join(cfg.ImporterFolder, "d3dx.ini")); err != nil {
 		return nil, fmt.Errorf("XXMI_IMPORTER_NOT_INSTALLED: %w", err)
 	}
@@ -529,6 +541,9 @@ func deployRuntimeFiles(
 				return err
 			}
 			backupFolder = folder
+			if source.restore != nil {
+				source.restore.backupFolder = folder
+			}
 		}
 		return os.WriteFile(filepath.Join(backupFolder, name), data, 0o600)
 	}
@@ -567,6 +582,7 @@ func deployRuntimeFiles(
 		if err := root.removeAll(name); err != nil {
 			return nil, runtimeFileError(err, filepath.Join(cfg.ImporterFolder, name))
 		}
+		source.restore.record(name, current, "")
 	}
 	for name := range previous.UserManaged {
 		if _, tracked := previous.Files[name]; tracked {
@@ -592,6 +608,7 @@ func deployRuntimeFiles(
 		if err := root.removeAll(name); err != nil {
 			return nil, runtimeFileError(err, filepath.Join(cfg.ImporterFolder, name))
 		}
+		source.restore.record(name, current, "")
 		warnings = append(warnings, "Backed up modified runtime file "+name)
 	}
 	if cfg.Mode == RuntimeXXMI {
@@ -602,6 +619,7 @@ func deployRuntimeFiles(
 			if err := root.removeAll("nvapi64.dll"); err != nil {
 				return nil, runtimeFileError(err, filepath.Join(cfg.ImporterFolder, "nvapi64.dll"))
 			}
+			source.restore.record("nvapi64.dll", current, "")
 			warnings = append(warnings, "Backed up deprecated nvapi64.dll")
 		} else if !errors.Is(err, os.ErrNotExist) {
 			return nil, err
@@ -637,7 +655,7 @@ func deployRuntimeFiles(
 			}
 			warnings = append(warnings, "Backed up modified runtime file "+name)
 		}
-		temporary := ""
+		var temporary *installTempFile
 		if name == customDLLName {
 			temporary = temporaryDLL
 		}
@@ -651,6 +669,7 @@ func deployRuntimeFiles(
 		); err != nil {
 			return nil, runtimeFileError(err, filepath.Join(cfg.ImporterFolder, name))
 		}
+		source.restore.record(name, current, wantedHash)
 		deployed[name] = wantedHash
 	}
 
@@ -665,12 +684,15 @@ func deployRuntimeFiles(
 	if err != nil {
 		return nil, err
 	}
-	_, info, err := root.readFile(runtimeManifestName)
+	current, info, err := root.readFile(runtimeManifestName)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, err
 	}
 	if err := root.writeFileAtomic(ctx, runtimeManifestName, bytes.NewReader(data), 0o600, info); err != nil {
 		return nil, runtimeFileError(err, filepath.Join(cfg.ImporterFolder, runtimeManifestName))
+	}
+	if source.restore != nil {
+		source.restore.record(runtimeManifestName, current, hashBytes(data))
 	}
 	return warnings, nil
 }

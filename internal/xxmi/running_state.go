@@ -7,6 +7,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"nahida.live/desktop/internal/db"
@@ -31,7 +32,10 @@ func (x *XXMI) Start(ctx context.Context) error {
 	done := x.runningDone
 	go func() {
 		defer close(done)
+		var defenders sync.WaitGroup
+		defenders.Go(func() { x.watchDefenderImporterExclusions(ctx) })
 		x.watchRunning(ctx, x.builtinRunningState)
+		defenders.Wait()
 	}()
 	return nil
 }

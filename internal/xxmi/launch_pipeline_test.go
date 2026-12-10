@@ -29,6 +29,7 @@ type recordingLaunchHelper struct {
 	leases     int
 	released   int
 	applyFiles func(context.Context, []elevated.FileOp) error
+	launch     func(inject.LaunchSpec) error
 }
 
 func (h *recordingLaunchHelper) Acquire(context.Context) (func(), error) {
@@ -39,6 +40,11 @@ func (h *recordingLaunchHelper) Acquire(context.Context) (func(), error) {
 func (h *recordingLaunchHelper) LaunchXXMI(_ context.Context, spec inject.LaunchSpec) (inject.LaunchResult, error) {
 	h.spec = spec
 	h.calls++
+	if h.launch != nil {
+		if err := h.launch(spec); err != nil {
+			return inject.LaunchResult{}, err
+		}
+	}
 	return inject.LaunchResult{PID: 42, InjectionVerified: true, Warnings: h.warnings}, nil
 }
 
@@ -50,6 +56,130 @@ func (h *recordingLaunchHelper) ApplyFiles(ctx context.Context, ops []elevated.F
 }
 
 func (*recordingLaunchHelper) HelperImageName() string { return "nahida-elevated-helper-test.exe" }
+
+func TestUnsafeLaunchKeepsVerifiedDLLExclusionAfterLoad(t *testing.T) {
+	ctx := t.Context()
+	official := testCustomDLLImage("official")
+	next := testCustomDLLImage("next release")
+	companions := map[string][]byte{
+		providerLoaderName: testCustomDLLImage("loader"), providerCompilerName: testCustomDLLImage("compiler"),
+	}
+	service, client, _ := newProviderTestService(t, []providerTestRelease{
+		{tag: "v2.0.0", data: official, digest: providerTestDigest(official), companions: companions},
+		{tag: "v2.0.1", data: next, digest: providerTestDigest(next), companions: companions},
+	})
+	helper := &recordingLaunchHelper{}
+	service.elevated = helper
+	service.findProcess = noGameProcess
+	service.processSnapshot = func(context.Context) (map[string]bool, error) { return nil, nil }
+	service.registryGameExecutables = func(context.Context, []string) ([]string, error) { return nil, nil }
+	service.launchSettings = &fakeLaunch{}
+	disabled := "false"
+	if err := client.Settings.Upsert(ctx, "xxmi_auto_update", &disabled); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := DefaultImporterConfig("APMI", t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Enabled, cfg.ConfigureGame, cfg.Migoto.UnsafeMode = true, false, true
+	cfg.LibsProvider = "myparsleycat"
+	cfg.XXMIVersion = VersionPin{Pinned: "2.0.0"}
+	cfg.GameFolder = t.TempDir()
+	writeTestFile(t, filepath.Join(cfg.GameFolder, "AzurPromiliaJP.exe"), nil)
+	writeTestFile(t, filepath.Join(cfg.ImporterFolder, "Core", "APMI", "main.ini"), []byte("global $version = 1.23\n"))
+	writeTestFile(
+		t,
+		filepath.Join(cfg.ImporterFolder, "d3dx.ini"),
+		[]byte("[Loader]\n[Rendering]\ncache_shaders = 1\n"),
+	)
+	if err := service.SaveImporterConfig(ctx, "APMI", cfg); err != nil {
+		t.Fatal(err)
+	}
+	dll := filepath.Join(cfg.ImporterFolder, customDLLName)
+	active := false
+	service.defender.exclude = func(_ context.Context, target elevated.XXMIDLLExclusion,
+		record elevated.RecordXXMIDLLExclusion,
+	) (elevated.FinishXXMIDLLExclusion, error) {
+		if target.ImporterFolder == "" {
+			return func(bool) (*elevated.XXMIDLLExclusionSettlement, error) {
+				return &elevated.XXMIDLLExclusionSettlement{}, nil
+			}, nil
+		}
+		added := !active
+		active = true
+		if err := record(
+			elevated.XXMIDLLExclusionOwnership{Final: added, Staging: target.Staging != ""},
+			true,
+		); err != nil {
+			return nil, err
+		}
+		return func(keep bool) (*elevated.XXMIDLLExclusionSettlement, error) {
+			if added && !keep {
+				active = false
+			}
+			return &elevated.XXMIDLLExclusionSettlement{Retained: added && keep}, nil
+		}, nil
+	}
+	service.defender.removeImporter = func(context.Context, string) error {
+		active = false
+		return nil
+	}
+	loadErr := errors.New("launch failed")
+	want := official
+	helper.launch = func(inject.LaunchSpec) error {
+		if !active {
+			t.Fatal("official DLL reached the loader without an active exception")
+		}
+		assertFileContent(t, dll, string(want))
+		if helper.calls == 2 {
+			return loadErr
+		}
+		return nil
+	}
+	if err := service.StartGame(ctx, "APMI"); err != nil || !active {
+		t.Fatalf("first launch = %v, exception left active = %v", err, active)
+	}
+	if err := service.StartGame(ctx, "APMI"); !errors.Is(err, loadErr) || !active {
+		t.Fatalf("relaunch = %v, exception left active = %v", err, active)
+	}
+	active = false
+	if err := service.StartGame(ctx, "APMI"); err != nil || !active {
+		t.Fatalf("relaunch after external exception removal = %v, exception active = %v", err, active)
+	}
+	cfg.XXMIVersion.Pinned = "2.0.1"
+	if err := service.SaveImporterConfig(ctx, "APMI", cfg); err != nil || !active {
+		t.Fatalf("change version = %v, exception active = %v", err, active)
+	}
+	want = next
+	if err := service.StartGame(ctx, "APMI"); err != nil || !active {
+		t.Fatalf("launch after version change = %v, exception active = %v", err, active)
+	}
+	if _, err := service.checkDefenderImporterExclusions(ctx); err != nil || !active {
+		t.Fatalf("new verified DLL lost its exception during reconciliation: %v, active = %v", err, active)
+	}
+	if err := service.SetDefenderAutoExclusions(ctx, false); err != nil || active {
+		t.Fatalf("turn off auto-exclusions = %v, exception active = %v", err, active)
+	}
+	if err := service.SetDefenderAutoExclusions(ctx, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := service.StartGame(ctx, "APMI"); err != nil || !active {
+		t.Fatalf("launch after re-enabling = %v, exception active = %v", err, active)
+	}
+	userDLL := testCustomDLLImage("user DLL")
+	writeTestFile(t, dll, userDLL)
+	helper.launch = func(inject.LaunchSpec) error {
+		if active {
+			t.Fatal("the user DLL inherited a Defender exception")
+		}
+		assertFileContent(t, dll, string(userDLL))
+		return nil
+	}
+	if err := service.StartGame(ctx, "APMI"); err != nil || helper.calls != 6 || active {
+		t.Fatalf("user DLL launch = %v, calls = %d, exception left active = %v", err, helper.calls, active)
+	}
+}
 
 func TestAPMIManualLaunchUsesJapaneseExecutable(t *testing.T) {
 	t.Parallel()

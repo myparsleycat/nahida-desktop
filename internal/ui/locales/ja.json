@@ -3269,6 +3269,8 @@
           "autoUpdateFailed": "{{importer}} の自動更新に失敗しました。現在のファイルで起動を試みます",
           "runtimeRepairPrompt": "ランタイムを修復してゲームの起動を続行しますか？",
           "antivirusFileBlocked": "ウイルス対策ソフトウェアがファイルをブロックしました。検出の詳細は Windows セキュリティの保護の履歴で確認してください。",
+          "runtimeRestoreRollbackFailed": "以前の XXMI ランタイムを復旧できませんでした。",
+          "runtimeRestoreBackup": "以前の XXMI ランタイムを復旧できませんでした。バックアップ先は {{path}} です。",
           "gameTweaks": "ゲーム設定",
           "configureGame": "ゲーム設定を調整",
           "unlockFPS": "FPS制限を解除",

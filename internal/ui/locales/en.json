@@ -3353,6 +3353,8 @@
           "autoUpdateFailed": "{{importer}} automatic update failed; trying to launch with the current files",
           "runtimeRepairPrompt": "Repair the runtime and continue launching the game?",
           "antivirusFileBlocked": "Antivirus software blocked a file. Check Protection history in Windows Security for the detection details.",
+          "runtimeRestoreRollbackFailed": "Could not recover the previous XXMI runtime.",
+          "runtimeRestoreBackup": "Could not recover the previous XXMI runtime. Backup folder: {{path}}",
           "gameTweaks": "Game settings",
           "configureGame": "Configure game settings",
           "unlockFPS": "Unlock FPS",

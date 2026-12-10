@@ -139,6 +139,7 @@ type XXMI struct {
 	defender                     libsDefender
 	defenderMu                   sync.Mutex
 	defenderConsentMu            sync.Mutex
+	defenderWake                 chan struct{}
 	compressUncompressedTextures launchTextureCompressor
 	findImporterLockingProcesses func(context.Context, string) []platform.ProcessInfo
 	mu                           sync.RWMutex
@@ -278,6 +279,7 @@ func NewWithOptions(opts Options) *XXMI {
 		elevated:                     opts.Elevated,
 		reshade:                      opts.ReShade,
 		runningWake:                  make(chan struct{}, 1),
+		defenderWake:                 make(chan struct{}, 1),
 		processSnapshot:              snapshotProcessNames,
 		findImporterLockingProcesses: opts.FindImporterLockingProcesses,
 		defender: libsDefender{

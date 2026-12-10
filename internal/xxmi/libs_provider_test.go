@@ -664,7 +664,7 @@ func TestDeployRuntimeFilesWritesProviderDLL(t *testing.T) {
 		t.Helper()
 		if _, err := deployRuntimeFiles(
 			ctx, "GIMI", cfg, runtimeFileSource{folder: libs, id: "xxmi-libs@1", custom: custom, provider: provider},
-			base, false, noGameProcess, "",
+			base, false, noGameProcess, nil,
 		); err != nil {
 			t.Fatal(err)
 		}
@@ -2518,7 +2518,7 @@ func TestProviderDependencyManifestDecidesDeployedLibraries(t *testing.T) {
 			}
 			if _, err := deployRuntimeFiles(
 				ctx, "GIMI", ImporterConfig{ImporterFolder: importer, Mode: RuntimeXXMI},
-				runtimeFileSource{folder: libs, id: "xxmi-libs@1", provider: provider}, base, false, noGameProcess, "",
+				runtimeFileSource{folder: libs, id: "xxmi-libs@1", provider: provider}, base, false, noGameProcess, nil,
 			); err != nil {
 				t.Fatal(err)
 			}

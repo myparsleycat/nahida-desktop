@@ -112,10 +112,11 @@ var ErrImporterChanged = errors.New("XXMI_IMPORTER_CHANGED")
 func (x *XXMI) RestoreOfficialDLL(ctx context.Context, importer string) (warnings []string, returnErr error) {
 	stage := "acquire"
 	folder := ""
+	rollback := ""
 	defer func() {
 		returnErr = infra.ReportError(x.log, returnErr, "XXMI.RestoreOfficialDLL", infra.Diagnostic{
 			Operation: "restore-official-dll", Stage: stage,
-			Fields: map[string]any{"importer": importer, "importer_folder": folder},
+			Fields: map[string]any{"importer": importer, "importer_folder": folder, "rollback": rollback},
 		})
 	}()
 	if !x.acquireImporter(importer) {
@@ -173,8 +174,29 @@ func (x *XXMI) RestoreOfficialDLL(ctx context.Context, importer string) (warning
 	// Without unsafe mode the deployment no longer preserves user-managed files, so it backs up the custom
 	// DLL and writes the provider's in its place.
 	stage = "deploy-runtime"
+	wasUnsafe := cfg.Migoto.UnsafeMode
 	cfg.Migoto.UnsafeMode, cfg.CustomDLL = false, ""
 	deployment, err := x.deployRuntime(ctx, importer, cfg, runtimeRestoreOfficial, nil)
+	defer func() {
+		restore := deployment.restore
+		if returnErr == nil || restore == nil || len(restore.changes) == 0 {
+			return
+		}
+		var rollbackErr error
+		if wasUnsafe {
+			rollbackErr = x.revokeImporterDLLExclusion(context.WithoutCancel(ctx), importer)
+		}
+		if rollbackErr == nil {
+			rollbackErr = restore.rollback(ctx)
+		}
+		rollback = "restored"
+		if rollbackErr != nil {
+			rollback = "failed"
+			returnErr = errors.Join(returnErr, &RuntimeRestoreRollbackError{
+				BackupFolder: restore.backupFolder, Err: rollbackErr,
+			})
+		}
+	}()
 	if err != nil {
 		return nil, err
 	}
