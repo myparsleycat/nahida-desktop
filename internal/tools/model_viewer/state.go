@@ -143,7 +143,12 @@ func configureModelViewerState(
 	for name, value := range defaults {
 		transport.DefaultState[name] = value
 	}
-	if transport.MaterialProfile == modelViewerZZMIProfile {
+	profile := transport.MaterialProfile
+	if profile == modelViewerZZMIProfile || profile == modelViewerEFMIProfile ||
+		profile == modelViewerWWMIProfile || profile == modelViewerRabbitFXProfile {
+		trackModelViewerPersistedSelectors(allSections, tracked)
+	}
+	if profile == modelViewerZZMIProfile {
 		initial := viewerEvalApplyStateRules(transport.DefaultState, stateRules)
 		trackZZMIFrameFlags(allSections, transport.Meshes, initial, tracked)
 	}
@@ -238,6 +243,44 @@ func configureModelViewerState(
 	}
 	remapModelViewerTransportVariables(transport, prepared.variableNames)
 	normalizeModelViewerTransportValueTypes(transport)
+}
+
+func trackModelViewerPersistedSelectors(sections []modINISection, tracked map[string]bool) {
+	isDraw := func(header string) bool {
+		return strings.EqualFold(header, "TextureOverride") || strings.EqualFold(header, "ShaderOverride")
+	}
+	reachable := modelViewerReachableSections(sections, isDraw)
+	runtime := make(map[string]bool)
+	for _, section := range sections {
+		if !isDraw(section.Header) && !strings.EqualFold(section.Header, "Present") &&
+			!reachable[modelViewerNormalizeKey(section.Header+section.Name)] {
+			continue
+		}
+		modelViewerSectionAssignments(section, func(key, _ string) {
+			if match := modelViewerDNFBareRE.FindStringSubmatch(key); match != nil {
+				runtime[modelViewerNormalizeKey(match[1])] = true
+			}
+		})
+	}
+	for _, section := range sections {
+		if !strings.EqualFold(section.Header, "Constants") {
+			continue
+		}
+		for _, line := range section.Lines {
+			key, _, ok := strings.Cut(line, "=")
+			fields := strings.Fields(key)
+			if !ok || len(fields) != 3 {
+				continue
+			}
+			first, second := strings.ToLower(fields[0]), strings.ToLower(fields[1])
+			if (first != "global" || second != "persist") && (first != "persist" || second != "global") {
+				continue
+			}
+			if name := modelViewerNormalizeKey(fields[2]); !runtime[name] {
+				tracked[name] = true
+			}
+		}
+	}
 }
 
 func (t *ModelViewerTransport) GeometryVariesByFrame(frames []ModelViewerAnimationFrame) bool {

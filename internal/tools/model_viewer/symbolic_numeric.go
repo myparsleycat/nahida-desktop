@@ -18,7 +18,7 @@ func (c *modelViewerSymbolicScanContext) recordDerivedAssignment(
 	variable, expression string,
 	conditions ModelViewerDNF,
 ) {
-	resolved, ok := c.numericExpressionValues(expression)
+	resolved, ok := c.numericExpressionValues(expression, nil)
 	if !ok {
 		if _, exists := c.derived[variable]; !exists {
 			return
@@ -28,7 +28,7 @@ func (c *modelViewerSymbolicScanContext) recordDerivedAssignment(
 
 	previous, exists := c.derived[variable]
 	if !exists {
-		previous, ok = c.numericExpressionValues("$" + variable)
+		previous, ok = c.numericExpressionValues("$"+variable, nil)
 		if !ok {
 			previous = modelViewerSymbolicNumber{unknown: modelViewerDNFTrue()}
 		}
@@ -58,6 +58,7 @@ func (c *modelViewerSymbolicScanContext) recordDerivedAssignment(
 
 func (c *modelViewerSymbolicScanContext) numericExpressionValues(
 	expression string,
+	fallback map[string]any,
 ) (modelViewerSymbolicNumber, bool) {
 	tokens, err := tokenizeModelViewerExpression(expression)
 	if err != nil {
@@ -93,6 +94,10 @@ func (c *modelViewerSymbolicScanContext) numericExpressionValues(
 				values = append(values, modelViewerSymbolicNumericValue{
 					value: number, conditions: ModelViewerDNF{{{Var: name, Value: modelViewerString(item)}}},
 				})
+			}
+		} else if value, exists := fallback[name]; exists {
+			if number, err := modelViewerNumber(value); err == nil {
+				values = []modelViewerSymbolicNumericValue{{value: number, conditions: modelViewerDNFTrue()}}
 			}
 		}
 		if len(values) == 0 || combinations > maxModelViewerDNFGroups/len(values) {

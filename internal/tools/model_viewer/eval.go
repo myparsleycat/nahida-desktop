@@ -16,6 +16,7 @@ type viewerEvalMesh struct {
 	LightMapKey          string
 	MaterialMapKey       string
 	CutoutMapKey         string
+	MatCaps              [MatCapLayers]ViewerMatCapState
 	PositionVariantIndex *int
 	OriginalHairHidden   bool
 	// ChoiceKeys holds the resolved keys of the mesh's texture choices, which the UI may draw in place of its own.
@@ -204,6 +205,7 @@ func evaluateViewerTransportInForm(payload ModelViewerTransport, state map[strin
 			LightMapKey:          viewerEvalResolveTexture(mesh.LightMapVariants, mesh.LightMapKey, resolved),
 			MaterialMapKey:       viewerEvalResolveTexture(mesh.MaterialMapVariants, mesh.MaterialMapKey, resolved),
 			CutoutMapKey:         viewerEvalResolveTexture(mesh.CutoutMapVariants, mesh.CutoutMapKey, resolved),
+			MatCaps:              mesh.matCapsAt(resolved),
 			PositionVariantIndex: positionIndex,
 			ChoiceKeys:           viewerEvalChoiceKeys(mesh.TextureChoices, resolved),
 		}
@@ -242,6 +244,7 @@ type ViewerMeshState struct {
 	LightMapKey     string
 	MaterialMapKey  string
 	CutoutMapKey    string
+	MatCaps         [MatCapLayers]ViewerMatCapState
 	FaceSDFMapKey   string
 	HighlightMapKey string
 	RampMapKey      string
@@ -274,6 +277,7 @@ func EvaluateViewerState(
 			LightMapKey:     mesh.LightMapKey,
 			MaterialMapKey:  mesh.MaterialMapKey,
 			CutoutMapKey:    mesh.CutoutMapKey,
+			MatCaps:         mesh.MatCaps,
 			FaceSDFMapKey:   viewerEvalResolveTexture(nil, payload.Meshes[index].FaceSDFMapKey, nil),
 			HighlightMapKey: viewerEvalResolveTexture(nil, payload.Meshes[index].HighlightMapKey, nil),
 			RampMapKey:      viewerEvalResolveTexture(nil, payload.Meshes[index].RampMapKey, nil),
@@ -353,6 +357,7 @@ func viewerEvalStatesDiffer(left, right viewerEvalState) bool {
 			left.Meshes[index].LightMapKey != right.Meshes[index].LightMapKey ||
 			left.Meshes[index].MaterialMapKey != right.Meshes[index].MaterialMapKey ||
 			left.Meshes[index].CutoutMapKey != right.Meshes[index].CutoutMapKey ||
+			left.Meshes[index].MatCaps != right.Meshes[index].MatCaps ||
 			!slices.Equal(left.Meshes[index].ChoiceKeys, right.Meshes[index].ChoiceKeys) ||
 			viewerEvalIndexValue(
 				left.Meshes[index].PositionVariantIndex,

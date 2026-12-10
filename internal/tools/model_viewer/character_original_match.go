@@ -3,6 +3,7 @@ package modelviewer
 import (
 	"context"
 	"math"
+	"slices"
 )
 
 // Texture roles an original part can supply, matching the viewer's mesh texture keys and toon face maps.
@@ -141,8 +142,9 @@ var originalSeparateDraws = map[string]bool{"SRMI": true, "ZZMI": true, "WWMI": 
 
 // OriginalMatchMesh is a mod mesh in mod space, with its UVs when it has them.
 type OriginalMatchMesh struct {
-	Positions []float32
-	UVs       []float32
+	Positions  []float32
+	UVs        []float32
+	Conditions ModelViewerDNF
 }
 
 // OriginalMatch tells how a mod relates to its character's original model.
@@ -151,6 +153,8 @@ type OriginalMatch struct {
 	OverlayParts []int
 	// HeadParts are the face group parts the mod does not replace, which the game draws itself.
 	HeadParts []int
+	// HeadReplacements lists the conditional mod draws that replace each original head part.
+	HeadReplacements map[int][]int
 	// KeptParts are the parts of hair meshes that no mod mesh draws in place of, which the game keeps drawing.
 	KeptParts []int
 	// AbsentParts are the other parts with almost no mod geometry, which the mod may have removed on purpose.
@@ -267,10 +271,31 @@ func MatchCharacterOriginal(
 	}
 
 	modGrid, headGrid := map[[3]int32][]int32{}, map[[3]int32][]int32{}
+	type headDraw struct {
+		grid   map[[3]int32][]int32
+		meshes []int
+	}
+	conditionalHead := map[string]int{}
+	var headDraws []headDraw
 	unmatchedGrid := map[[3]int32][]int32{}
 	positionGrids := map[string]map[[3]int32][]int32{}
 	var modPositions []float32
 	for m, mesh := range meshes {
+		head := headGrid
+		if source := match.Sources[m]; original.Game == "ZZMI" &&
+			len(mesh.Conditions) > 0 && !modelViewerDNFIsTrue(mesh.Conditions) && source >= 0 &&
+			IsHeadRole(original.Parts[source].Role) {
+			key := modelViewerDNFIdentity(mesh.Conditions)
+			index, exists := conditionalHead[key]
+			if !exists {
+				index = len(headDraws)
+				headDraws = append(headDraws, headDraw{grid: make(map[[3]int32][]int32)})
+				conditionalHead[key] = index
+			}
+			group := &headDraws[index]
+			group.meshes = append(group.meshes, m)
+			head = group.grid
+		}
 		var coverageGrid map[[3]int32][]int32
 		if name, ok := positionMatches[m]; ok && !drawn[name] {
 			coverageGrid = positionGrids[name]
@@ -289,7 +314,7 @@ func MatchCharacterOriginal(
 				coverageGrid[cell] = append(coverageGrid[cell], index)
 			}
 			cell = motionCell(at[0], at[1], at[2], headCell)
-			headGrid[cell] = append(headGrid[cell], index)
+			head[cell] = append(head[cell], index)
 			modPositions = append(modPositions, at...)
 		}
 	}
@@ -333,6 +358,9 @@ func MatchCharacterOriginal(
 	for from, positions := range splitPositions {
 		splitCovered[from] = headCovered(positions)
 	}
+	if len(conditionalHead) > 0 {
+		match.HeadReplacements = make(map[int][]int)
+	}
 	for p, part := range original.Parts {
 		if err := ctx.Err(); err != nil {
 			return OriginalMatch{}, err
@@ -350,6 +378,21 @@ func MatchCharacterOriginal(
 			}
 			if !covered {
 				match.HeadParts = append(match.HeadParts, p)
+				positions := part.Positions
+				if part.splitFrom != 0 {
+					positions = splitPositions[part.splitFrom]
+				}
+				for _, draw := range headDraws {
+					if coveredShare(
+						draw.grid,
+						modPositions,
+						positions,
+						float32(headCell),
+						headGrid,
+					) >= originalHeadCovered {
+						match.HeadReplacements[p] = append(match.HeadReplacements[p], draw.meshes...)
+					}
+				}
 			}
 			continue
 		}
@@ -396,11 +439,17 @@ func OriginalCoverage(original *CharacterOriginal, meshes []OriginalMatchMesh) f
 
 // coveredShare is the share of the vertices at that lie within radius of a vertex of positions, which grid indexes
 // in cells of radius.
-func coveredShare(grid map[[3]int32][]int32, positions, at []float32, radius float32) float64 {
+func coveredShare(
+	grid map[[3]int32][]int32, positions, at []float32, radius float32, extra ...map[[3]int32][]int32,
+) float64 {
 	count := len(at) / 3
 	covered := 0
 	for v := range count {
-		if within(grid, positions, at[v*3:v*3+3], radius) {
+		vertex := at[v*3 : v*3+3]
+		if within(grid, positions, vertex, radius) ||
+			slices.ContainsFunc(extra, func(other map[[3]int32][]int32) bool {
+				return within(other, positions, vertex, radius)
+			}) {
 			covered++
 		}
 	}

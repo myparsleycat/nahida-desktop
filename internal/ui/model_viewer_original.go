@@ -89,6 +89,7 @@ type viewerOriginalPart struct {
 	gpu   viewerMeshGPU
 
 	hairReplacements []int
+	headReplacements []int
 	hairBlocked      bool
 	// weights are the shape key weights the mesh's geometry has, once applied, and want those it should have.
 	// targetIndex finds a shape key by name, blinkKeys are those that close the eyes, and morphKeys maps the keys
@@ -274,7 +275,9 @@ func (s viewerOriginalSource) matchMesh(ctx context.Context, read viewerReader) 
 		}
 		positions, uvs = decoded.positions, decoded.uvs
 	}
-	mesh := modelviewer.OriginalMatchMesh{Positions: positions, UVs: make([]float32, len(uvs)/2)}
+	mesh := modelviewer.OriginalMatchMesh{
+		Positions: positions, UVs: make([]float32, len(uvs)/2), Conditions: s.info.Conditions,
+	}
 	for v := range len(uvs) / 4 {
 		mesh.UVs[v*2], mesh.UVs[v*2+1] = uvs[v*4], uvs[v*4+1]
 	}
@@ -593,6 +596,7 @@ func buildViewerOriginal(
 		originalPart := &viewerOriginalPart{
 			index: index, head: head, kept: kept, shown: shown, bang: bang, label: originalPartLabel(part), mesh: mesh,
 			pending: pending, hairReplacements: hairReplacements, hairBlocked: len(hairReplacements) > 0,
+			headReplacements: match.HeadReplacements[index],
 		}
 		o.parts = append(o.parts, originalPart)
 		if bang {
@@ -884,7 +888,10 @@ func (v *ModelViewer) updateOriginalVisibility(
 }
 
 func (o *viewerOriginal) shows(part *viewerOriginalPart) bool {
-	return part.shown && !part.hairBlocked && (!part.bang || !o.bangBlocked)
+	return part.shown && !part.hairBlocked && (!part.bang || !o.bangBlocked) &&
+		(o.scene == nil || !slices.ContainsFunc(part.headReplacements, func(index int) bool {
+			return index < len(o.scene.meshes) && o.scene.meshes[index].state.Visible
+		}))
 }
 
 func (v *ModelViewer) toggleOriginalPart(o *viewerOriginal, part *viewerOriginalPart) {

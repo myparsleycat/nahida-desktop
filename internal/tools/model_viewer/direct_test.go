@@ -619,6 +619,32 @@ func TestDetectModelViewerUVBestChoosesFloat32AndOffsetFour(t *testing.T) {
 	}
 }
 
+func TestDetectModelViewerUVBestSkipsFloatColorBeforeFaceUV(t *testing.T) {
+	const stride = 48
+	for _, test := range []struct {
+		name   string
+		colors [3][4]float32
+	}{
+		{"face", [3][4]float32{{97.0 / 255, 1, 16.0 / 255, 0}, {120.0 / 255, 0, 32.0 / 255, 1}, {0, 1, 64.0 / 255, 1}}},
+		{"brows", [3][4]float32{{0, 1, 0, 1}, {0, 1, 0, 1}, {0, 1, 0, 1}}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			uvs := [3][2]float32{{0.61, 0.39}, {0.03, 0.73}, {0.48, 0.08}}
+			data := make([]byte, len(uvs)*stride)
+			for vertex, uv := range uvs {
+				row := append(test.colors[vertex][:], uv[:]...)
+				for field, value := range row {
+					binary.LittleEndian.PutUint32(data[vertex*stride+field*4:], math.Float32bits(value))
+				}
+			}
+			offset, format := detectModelViewerUVBest(data, stride, 0, stride)
+			if offset != 16 || format != "DXGI_FORMAT_R32G32_FLOAT" {
+				t.Fatalf("UV0 = (%d, %s), want (16, float2) after the float4 vertex color", offset, format)
+			}
+		})
+	}
+}
+
 func TestDetectModelViewerUVBestKeepsTiledFloat32(t *testing.T) {
 	const stride, vertices = 8, 256
 	data := make([]byte, vertices*stride)

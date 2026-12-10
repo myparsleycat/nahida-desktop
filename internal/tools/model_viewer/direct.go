@@ -38,6 +38,7 @@ type modelViewerDirectMesh struct {
 	zzmiSlotDiffuse        zzmiSlotDiffuse
 	zzmiHashTextures       []familyRoleSection
 	textureAssignments     []modelViewerDirectTextureAssignment
+	matCapParameters       []modelViewerMatCapParameter
 	positionAssignments    []modelViewerDirectPositionAssignment
 	textureAuthored        bool
 	textureDumpInferred    bool
@@ -101,6 +102,9 @@ func modelViewerDirectGatingVariables(transport *ModelViewerTransport) map[strin
 			for _, variant := range variants {
 				addDNF(variant.Conditions)
 			}
+		}
+		for _, parameter := range mesh.MatCapParameters {
+			addDNF(parameter.Conditions)
 		}
 		for _, variant := range mesh.PositionVariants {
 			addDNF(variant.Conditions)
@@ -797,16 +801,19 @@ func inferModelViewerFmtLayout(
 	return layout, nil
 }
 
-// appendModelViewerMihoyoColor declares the R8G8B8A8 vertex color that a
-// miHoYo texcoord buffer stores ahead of UV0. GIMI's toon shading reads it as
-// AO (R), ramp width (G), and outline width (A).
 func appendModelViewerMihoyoColor(layout *modelViewerFmtLayout, texcoordOffset, uvOffset int) {
-	if uvOffset != texcoordOffset+4 {
+	var format string
+	switch uvOffset - texcoordOffset {
+	case 4:
+		format = "DXGI_FORMAT_R8G8B8A8_UNORM"
+	case 16:
+		format = "DXGI_FORMAT_R32G32B32A32_FLOAT"
+	default:
 		return
 	}
 	layout.Elements = append(layout.Elements, modelViewerFmtElement{
 		SemanticName:      "COLOR",
-		Format:            "DXGI_FORMAT_R8G8B8A8_UNORM",
+		Format:            format,
 		AlignedByteOffset: texcoordOffset,
 		InputSlotClass:    "per-vertex",
 	})
@@ -832,6 +839,7 @@ func buildModelViewerDirectMeshPayload(
 		CutoutMapVariants:   []ModelViewerTextureVariant{},
 		ShapeTargets:        []ModelViewerShapeTarget{},
 		PositionVariants:    []ModelViewerPositionVariant{},
+		MatCapParameters:    mesh.matCapParameters,
 	}
 	item.OriginalHairOverride = mesh.originalHairOverride
 	payload := modelViewerMeshPayload{
@@ -1040,6 +1048,9 @@ func applyModelViewerTextureAssignments(
 			key = availableTexture.Key
 		}
 		authoredRoles[assignment.role] = true
+		if item.assignMatCapTexture(assignment.role, key, assignment.conditions) {
+			continue
+		}
 		if assignment.role == "diffuse" && firstDiffuseKey == "" {
 			firstDiffuseKey = key
 		}

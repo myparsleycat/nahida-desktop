@@ -23,6 +23,10 @@ func modelViewerTrimResourcePrefix(value string) string {
 	}
 	if strings.HasPrefix(strings.ToLower(value), "resource") {
 		value = value[len("resource"):]
+		if space := strings.LastIndexAny(value, " \t"); space >= 0 &&
+			strings.EqualFold(value[space+1:], "unless_null") {
+			value = strings.TrimSpace(value[:space])
+		}
 	}
 	return value
 }

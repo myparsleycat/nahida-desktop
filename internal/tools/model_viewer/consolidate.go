@@ -187,6 +187,7 @@ func foldModelViewerFrameMeshes(
 			modelViewerOptionalKey(mesh.HighlightMapKey),
 			modelViewerOptionalKey(mesh.FaceSDFMapKey),
 			modelViewerOptionalKey(mesh.RampMapKey),
+			modelViewerMatCapKey(mesh),
 			strings.ToLower(source.INIPath),
 			strings.ToLower(source.Section),
 			strings.ToLower(source.IBPath),
@@ -373,6 +374,7 @@ func modelViewerMeshTextureKey(mesh ModelViewerMeshTransport) string {
 	key.WriteString(modelViewerOptionalKey(mesh.HighlightMapKey))
 	key.WriteString(modelViewerOptionalKey(mesh.FaceSDFMapKey))
 	key.WriteString(modelViewerOptionalKey(mesh.RampMapKey))
+	key.WriteString(modelViewerMatCapKey(mesh))
 	for _, choice := range mesh.TextureChoices {
 		key.WriteString(choice.Source)
 		for _, slot := range []*string{choice.TexKey, choice.NormalMapKey, choice.LightMapKey, choice.MaterialMapKey} {
@@ -382,6 +384,19 @@ func modelViewerMeshTextureKey(mesh ModelViewerMeshTransport) string {
 			choice.MaterialMapVariants)
 		key.WriteByte(0)
 	}
+	return key.String()
+}
+
+func modelViewerMatCapKey(mesh ModelViewerMeshTransport) string {
+	var key strings.Builder
+	for _, layer := range mesh.MatCaps {
+		key.WriteString(modelViewerOptionalKey(layer.TextureKey))
+		key.WriteByte(0)
+		key.WriteString(modelViewerOptionalKey(layer.MaskKey))
+		fmt.Fprint(&key, layer.TextureVariants, layer.MaskVariants)
+		key.WriteByte(0)
+	}
+	fmt.Fprint(&key, mesh.MatCapParameters)
 	return key.String()
 }
 

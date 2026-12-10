@@ -37,20 +37,21 @@ type modelViewerDirectDrawRecord struct {
 	// blendBuffers lists the resources bound as vb4 under the draw's conditions, in binding order. They do not fork
 	// the record the way the slots of state do: WWMI binds its blend buffer there, often as one branch of a runtime
 	// override.
-	blendBuffers    []string
-	textureHistory  []modelViewerDirectTextureAssignment
-	slotTextures    []modelViewerDirectTextureAssignment
-	nonDiffuse      []string
-	otherState      []string
-	thisFiles       []string
-	conditions      ModelViewerDNF
-	draw            modelViewerDrawInstruction
-	auto            bool
-	implicit        bool
-	copies          int
-	shaderFiltered  bool
-	foreignIB       bool
-	zzmiSkinTexture bool
+	blendBuffers     []string
+	textureHistory   []modelViewerDirectTextureAssignment
+	matCapParameters []modelViewerMatCapParameter
+	slotTextures     []modelViewerDirectTextureAssignment
+	nonDiffuse       []string
+	otherState       []string
+	thisFiles        []string
+	conditions       ModelViewerDNF
+	draw             modelViewerDrawInstruction
+	auto             bool
+	implicit         bool
+	copies           int
+	shaderFiltered   bool
+	foreignIB        bool
+	zzmiSkinTexture  bool
 }
 
 type modelViewerDirectConditionalBranch struct {
@@ -126,6 +127,12 @@ func modelViewerDirectDrawRecordIdentity(record modelViewerDirectDrawRecord) str
 			key.dnf(texture.conditions)
 			key.flag(texture.borrowed)
 		}
+	}
+	for _, parameter := range record.matCapParameters {
+		key.num(int(parameter.Layer))
+		key.num(int(parameter.Parameter))
+		key.str(modelViewerString(parameter.Value))
+		key.dnf(parameter.Conditions)
 	}
 	key.flag(record.auto)
 	key.flag(record.zzmiSkinTexture)
@@ -809,6 +816,7 @@ func buildModelViewerDirectScannedMeshesPrepared(
 			)
 			mesh.otherStateTextures = lo.Union(mesh.otherStateTextures, record.otherState)
 			appendModelViewerDirectTextureHistory(mesh, record.textureHistory, resourceMap, zzmi)
+			mesh.matCapParameters = append(mesh.matCapParameters, record.matCapParameters...)
 			appendModelViewerSlotTextureCandidates(mesh, record.slotTextures, resourceMap)
 			continue
 		}
@@ -956,6 +964,7 @@ func buildModelViewerDirectScannedMeshesPrepared(
 			positionResource:       modelViewerNormalizeKey(position.Name),
 			geometry:               geometry,
 			conditions:             draw.conditions,
+			matCapParameters:       slices.Clone(record.matCapParameters),
 			zzmiSkinTexture:        record.zzmiSkinTexture,
 			nonDiffuseTextureFiles: resourceFilenames(resourceMap, record.nonDiffuse),
 			otherStateTextures:     record.otherState,

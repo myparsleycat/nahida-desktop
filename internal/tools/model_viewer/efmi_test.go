@@ -593,6 +593,67 @@ filename = Texture/809f7872-114840-0-DiffuseMap.png
 	}
 }
 
+func TestLoadModViewerBindsEFMIMatCapThirdLayer(t *testing.T) {
+	dir := t.TempDir()
+	writeEFMIDumpBuffers(t, dir)
+	writeTextureFile(t, dir, "reflection.png", encodeTinyPNG())
+	writeTextureFile(t, dir, "mask.png", encodeTinyPNG())
+	writeTextureFile(t, dir, "mod.ini", []byte(`[Constants]
+global $required_efmi_version = 1.46
+global persist $effect = 0
+global persist $opacity = 0.25
+[CommandListRegister]
+run = CommandList\EFMIv1\RegisterMod
+[TextureOverride_EntryPoint_Component0]
+hash = 809f7872
+handling = skip
+vb0 = ResourcePosition
+vb1 = ResourceTexcoord
+vb2 = ResourceBlend
+ib = ResourceIndex
+if $effect == 0
+    ps-t123 = ref ResourceReflection
+    ps-t122 = ref ResourceMask
+    $\KatFXMatcap\matcap3_alpha = $opacity
+    run = CommandList\KatFXMatcap\Set
+    drawindexedinstanced = 3, INSTANCE_COUNT, 0, 0, FIRST_INSTANCE
+endif
+[ResourcePosition]
+stride = 16
+filename = Buffer/809f7872-114840-0-Position.buf
+[ResourceTexcoord]
+stride = 12
+filename = Buffer/809f7872-114840-0-Texcoord.buf
+[ResourceBlend]
+stride = 12
+filename = Buffer/809f7872-114840-0-Blend.buf
+[ResourceIndex]
+format = DXGI_FORMAT_R32_UINT
+filename = Buffer/809f7872-114840-0-Index.buf
+[ResourceReflection]
+filename = reflection.png
+[ResourceMask]
+filename = mask.png
+`))
+	result := loadViewerDir(t, dir).result
+	if result.MaterialProfile != modelViewerEFMIProfile {
+		t.Fatalf("material profile = %s, want EFMI", result.MaterialProfile)
+	}
+	_, states := EvaluateViewerState(result, nil, "")
+	if len(states) != 1 || !states[0].Visible {
+		t.Fatalf("expected one visible draw at the default, got %+v", states)
+	}
+	layer := states[0].MatCaps[2]
+	if layer.Opacity != 0.25 || !strings.HasSuffix(layer.TextureKey, "reflection.png") ||
+		!strings.HasSuffix(layer.MaskKey, "mask.png") {
+		t.Errorf("third MatCap layer = %+v", layer)
+	}
+	_, states = EvaluateViewerState(result, map[string]any{"effect": 1}, "")
+	if states[0].Visible {
+		t.Errorf("draw is visible with effect=1: %+v", states[0])
+	}
+}
+
 func TestModelViewerScannerFollowsEFMICallbackDraw(t *testing.T) {
 	sections := parseModINI(`[CommandList_Draw_Component0]
 ib = ref Resource_Component0_IB

@@ -1,6 +1,8 @@
 package modelviewer
 
 import (
+	"encoding/binary"
+	"math"
 	"sort"
 )
 
@@ -16,6 +18,9 @@ func detectModelViewerUVBest(data []byte, vertexStride, baseOffset, texcoordStri
 	}
 	if total == 0 {
 		return baseOffset + 4, "DXGI_FORMAT_R16G16_FLOAT"
+	}
+	if texcoordStride == 48 && modelViewerFloatColorTexcoords(data, vertexStride, baseOffset, total) {
+		return baseOffset + 16, "DXGI_FORMAT_R32G32_FLOAT"
 	}
 	type score struct {
 		live            bool
@@ -104,4 +109,35 @@ func detectModelViewerUVBest(data []byte, vertexStride, baseOffset, texcoordStri
 		return baseOffset + 4, "DXGI_FORMAT_R16G16_FLOAT"
 	}
 	return baseOffset, "DXGI_FORMAT_R16G16_FLOAT"
+}
+
+// Some ZZMI exports expand the four UNORM8 color channels to floats before UV0.
+func modelViewerFloatColorTexcoords(data []byte, stride, offset, vertices int) bool {
+	if offset < 0 || offset+24 > stride {
+		return false
+	}
+	sampled, matching, hasColor := 0, 0, false
+	for index := 0; index < vertices; index += max(1, vertices/512) {
+		row := data[index*stride+offset : index*stride+offset+24]
+		sampled++
+		color := true
+		meaningful := false
+		for channel := range 4 {
+			value := float64(math.Float32frombits(binary.LittleEndian.Uint32(row[channel*4:])))
+			channel8 := value * 255
+			quantized := math.Round(channel8)
+			if !(value == 0 || value > 0 && value <= 1 && quantized > 0 && math.Abs(channel8-quantized) < 0.0001) {
+				color = false
+				break
+			}
+			meaningful = meaningful || value > 0
+		}
+		u := math.Float32frombits(binary.LittleEndian.Uint32(row[16:]))
+		v := math.Float32frombits(binary.LittleEndian.Uint32(row[20:]))
+		if color && u >= -0.01 && u <= 2 && v >= -0.01 && v <= 2 {
+			matching++
+			hasColor = hasColor || meaningful
+		}
+	}
+	return hasColor && matching*100 >= sampled*95
 }

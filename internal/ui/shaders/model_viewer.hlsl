@@ -48,6 +48,10 @@ cbuffer Mesh : register(b1) {
     uint recordMorph; // 1: normalized directions, 2: linear directions
     uint expressionTile; // one-based cell in Aha's 4 x 4 expression atlas
     uint eyeSpecular;
+    float4 matCaps[3];  // blend mode, opacity, strength, mask opacity
+    uint matCapMasks;
+    uint matCapSRGB;
+    float2 matCapPadding;
 };
 
 // The character's stock material values, laid out as characterMaterial in model_viewer_character_material.go, which
@@ -1205,6 +1209,32 @@ float3 efmiToon(VSOut i, float3 n, float3 geometryNormal, float3 v, float3 albed
 }
 
 Texture2D expressionAtlas : register(t18);
+Texture2D matCapMaps[6] : register(t19);
+
+float3 applyMatCap(float3 color, float2 sphereUV, float2 uv, uint layer,
+                   Texture2D reflectionMap, Texture2D maskMap) {
+    float4 settings = matCaps[layer];
+    if (settings.y <= 0) return color;
+    float factor = settings.y;
+    if ((matCapMasks & (1u << layer)) != 0)
+        factor *= maskMap.Sample(linearWrap, uv).r * settings.w;
+    float3 reflection = reflectionMap.Sample(linearClamp, sphereUV).rgb;
+    if ((matCapSRGB & (1u << layer)) != 0) reflection = srgbToLinear(reflection);
+    reflection *= settings.z == 0 ? 1 : settings.z;
+    uint mode = (uint)settings.x;
+    if (mode == 0) return lerp(color, reflection, factor);
+    if (mode == 1) return color + reflection * factor;
+    if (mode == 2) return color + (1 - color) * reflection * factor;
+    return color * lerp(1, reflection, factor);
+}
+
+float3 applyMatCaps(float3 color, float3 normal, float2 uv) {
+    if (matCaps[0].y <= 0 && matCaps[1].y <= 0 && matCaps[2].y <= 0) return color;
+    float2 sphereUV = mul((float3x3)view, normal).xy * float2(0.5, -0.5) + 0.5;
+    color = applyMatCap(color, sphereUV, uv, 0, matCapMaps[0], matCapMaps[1]);
+    color = applyMatCap(color, sphereUV, uv, 1, matCapMaps[2], matCapMaps[3]);
+    return applyMatCap(color, sphereUV, uv, 2, matCapMaps[4], matCapMaps[5]);
+}
 
 float4 ahaExpression(float2 uv) {
     uint cell = expressionTile - 1;
@@ -1276,7 +1306,7 @@ float4 shadeSurface(VSOut i, bool front) {
         else if (mode == TOON_WWMI) toon = wwmiToon(i, geometryNormal, v, albedo.rgb);
         else if (mode == TOON_EFMI) toon = efmiToon(i, n, geometryNormal, v, albedo.rgb, emissionMask);
         else toon = gimiToon(i, n, v, albedo.rgb, (flags & FLAG_COVERAGE) != 0 ? albedo.a : emissionMask);
-        return float4(linearToSrgb(toon) * albedo.a, albedo.a);
+        return float4(linearToSrgb(applyMatCaps(toon, n, i.uv)) * albedo.a, albedo.a);
     }
 
     // Only ZZMI sets these flags without toon shading: green of its light map is metalness and green of its
@@ -1309,6 +1339,7 @@ float4 shadeSurface(VSOut i, bool front) {
     color += radiance * single + multi * cosineWeightedIrradiance;
     color += diffuse * (1 - dielectricScattering) * cosineWeightedIrradiance;
 
+    color = applyMatCaps(color, n, i.uv);
     uint tone = (uint)shading.w;
     if (tone == TONE_NEUTRAL) color = neutralToneMapping(color * shading.z);
     else if (tone == TONE_ACES) color = acesFilmicToneMapping(color * shading.z);

@@ -90,6 +90,11 @@ func (m *ModelViewerMeshTransport) textureVariantLists() [][]ModelViewerTextureV
 		lists = append(lists,
 			choice.TextureVariants, choice.NormalMapVariants, choice.LightMapVariants, choice.MaterialMapVariants)
 	}
+	for _, layer := range m.MatCaps {
+		if len(layer.TextureVariants) > 0 || len(layer.MaskVariants) > 0 {
+			lists = append(lists, layer.TextureVariants, layer.MaskVariants)
+		}
+	}
 	if m.ZZMISkinTextures != nil {
 		for _, override := range m.ZZMISkinTextures.Overrides {
 			lists = append(lists, override.Variants)
@@ -149,27 +154,29 @@ type ModelViewerMeshTransport struct {
 	BlendURL     string `json:"blendUrl,omitempty"`
 	BlendPalette string `json:"blendPalette,omitempty"`
 	// VertexCount and IndexCount size the geometry, so a viewer can plan a mesh before it reads it.
-	VertexCount         int                          `json:"vertexCount"`
-	IndexCount          int                          `json:"indexCount"`
-	Bounds              *ModelViewerBounds           `json:"bounds,omitempty"`
-	Conditions          ModelViewerDNF               `json:"conditions"`
-	TexKey              *string                      `json:"texKey"`
-	TextureVariants     []ModelViewerTextureVariant  `json:"textureVariants"`
-	NormalMapKey        *string                      `json:"normalMapKey"`
-	NormalMapVariants   []ModelViewerTextureVariant  `json:"normalMapVariants"`
-	LightMapKey         *string                      `json:"lightMapKey"`
-	LightMapVariants    []ModelViewerTextureVariant  `json:"lightMapVariants"`
-	MaterialMapKey      *string                      `json:"materialMapKey"`
-	MaterialMapVariants []ModelViewerTextureVariant  `json:"materialMapVariants"`
-	CutoutMapKey        *string                      `json:"cutoutMapKey"`
-	CutoutMapVariants   []ModelViewerTextureVariant  `json:"cutoutMapVariants"`
-	TextureChoices      []ModelViewerTextureChoice   `json:"textureChoices,omitempty"`
-	ZZMISkinTextures    *ModelViewerZZMISkinTextures `json:"zzmiSkinTextures,omitempty"`
-	HighlightMapKey     *string                      `json:"highlightMapKey,omitempty"`
-	FaceSDFMapKey       *string                      `json:"faceSdfMapKey,omitempty"`
-	RampMapKey          *string                      `json:"rampMapKey,omitempty"`
-	ShapeTargets        []ModelViewerShapeTarget     `json:"shapeTargets"`
-	PositionVariants    []ModelViewerPositionVariant `json:"positionVariants"`
+	VertexCount         int                             `json:"vertexCount"`
+	IndexCount          int                             `json:"indexCount"`
+	Bounds              *ModelViewerBounds              `json:"bounds,omitempty"`
+	Conditions          ModelViewerDNF                  `json:"conditions"`
+	TexKey              *string                         `json:"texKey"`
+	TextureVariants     []ModelViewerTextureVariant     `json:"textureVariants"`
+	NormalMapKey        *string                         `json:"normalMapKey"`
+	NormalMapVariants   []ModelViewerTextureVariant     `json:"normalMapVariants"`
+	LightMapKey         *string                         `json:"lightMapKey"`
+	LightMapVariants    []ModelViewerTextureVariant     `json:"lightMapVariants"`
+	MaterialMapKey      *string                         `json:"materialMapKey"`
+	MaterialMapVariants []ModelViewerTextureVariant     `json:"materialMapVariants"`
+	CutoutMapKey        *string                         `json:"cutoutMapKey"`
+	CutoutMapVariants   []ModelViewerTextureVariant     `json:"cutoutMapVariants"`
+	MatCaps             [MatCapLayers]ModelViewerMatCap `json:"matCaps,omitzero"`
+	MatCapParameters    []modelViewerMatCapParameter    `json:"matCapParameters,omitempty"`
+	TextureChoices      []ModelViewerTextureChoice      `json:"textureChoices,omitempty"`
+	ZZMISkinTextures    *ModelViewerZZMISkinTextures    `json:"zzmiSkinTextures,omitempty"`
+	HighlightMapKey     *string                         `json:"highlightMapKey,omitempty"`
+	FaceSDFMapKey       *string                         `json:"faceSdfMapKey,omitempty"`
+	RampMapKey          *string                         `json:"rampMapKey,omitempty"`
+	ShapeTargets        []ModelViewerShapeTarget        `json:"shapeTargets"`
+	PositionVariants    []ModelViewerPositionVariant    `json:"positionVariants"`
 	// OriginalHairOverride describes when the source INI suppresses the stock hair draw.
 	OriginalHairOverride ModelViewerDNF `json:"originalHairOverride,omitempty"`
 	// DrawKey groups meshes of one INI draw with matching viewer-to-source face
@@ -476,6 +483,10 @@ func normalizeModelViewerTransportConditions(transport *ModelViewerTransport, tr
 					tracked,
 				)
 			}
+		}
+		for index := range mesh.MatCapParameters {
+			parameter := &mesh.MatCapParameters[index]
+			parameter.Conditions = normalizeModelViewerDNFWithTracked(parameter.Conditions, tracked)
 		}
 		for variantIndex := range mesh.PositionVariants {
 			mesh.PositionVariants[variantIndex].Conditions = normalizeModelViewerDNFWithTracked(

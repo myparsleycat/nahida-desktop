@@ -536,6 +536,10 @@ func visiblePreviewTransport(
 		}
 		meshes, shown = append(meshes, mesh), append(shown, states[i])
 		state := states[i]
+		for _, layer := range state.MatCaps {
+			used[layer.TextureKey] = true
+			used[layer.MaskKey] = true
+		}
 		for _, key := range []string{
 			state.TexKey, state.NormalMapKey, state.LightMapKey, state.MaterialMapKey, state.CutoutMapKey,
 		} {

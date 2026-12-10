@@ -407,6 +407,132 @@ filename = `+cloth+`
 	}
 }
 
+func TestLoadModViewerEvaluatesZZMIPersistedDrawAndMatCap(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range []string{"base", "gloss", "mask"} {
+		writeTextureFile(t, dir, name+".png", encodeTinyPNG())
+	}
+	writeTextureFile(t, dir, "parts.ib", modelViewerUint32Bytes([]uint32{0, 1, 2, 1, 2, 3, 2, 3, 4}))
+	result := loadViewerMod(t, dir, `[Constants]
+global persist $active = 0
+global persist $expression = 0
+global persist $gloss = 1
+[Present]
+post $active = $seen
+post $seen = 0
+[TextureOverrideBodyA]
+hash = beef000d
+ib = ResourceIndexBuffer
+vb0 = ResourcePositionBuffer
+vb1 = ResourceTexCoordBuffer
+$seen = 1
+Resource\ZZMI\Diffuse = ref ResourceBase
+run = CommandList\ZZMI\SetTextures
+local $strength = 0.5
+ps-t125 = ResourceGloss
+ps-t126 = ResourceMask
+if $gloss
+$\KatMatcapFX\matcap1_opacity = $strength
+else
+$\KatMatcapFX\matcap1_opacity = 0
+endif
+run = CommandList\KatMatcapFX\SetParams
+drawindexed = 3, 0, 0
+run = CommandList\KatMatcapFX\Clear
+drawindexed = 3, 3, 0
+if $active && $expression
+drawindexed = 3, 6, 0
+endif
+[ResourcePositionBuffer]
+filename = pos.buf
+stride = 40
+[ResourceTexCoordBuffer]
+filename = tc.buf
+stride = 20
+[ResourceIndexBuffer]
+filename = parts.ib
+format = DXGI_FORMAT_R32_UINT
+[ResourceBase]
+filename = base.png
+[ResourceGloss]
+filename = gloss.png
+[ResourceMask]
+filename = mask.png
+`)
+	_, defaults := EvaluateViewerState(result, nil, "")
+	if len(defaults) != 3 {
+		t.Fatalf("draw count = %d, want 3", len(defaults))
+	}
+	if !defaults[0].Visible || !defaults[1].Visible || defaults[2].Visible {
+		t.Errorf("default draw visibility = %+v", defaults)
+	}
+	layer := defaults[0].MatCaps[0]
+	if layer.Opacity != 0.5 || !strings.HasSuffix(layer.TextureKey, "gloss.png") ||
+		!strings.HasSuffix(layer.MaskKey, "mask.png") || !strings.HasSuffix(defaults[0].TexKey, "base.png") {
+		t.Errorf("reflected draw = %+v", defaults[0])
+	}
+	if defaults[1].MatCaps[0].TextureKey != "" {
+		t.Errorf("MatCap leaked past Clear: %+v", defaults[1])
+	}
+	_, changed := EvaluateViewerState(result, map[string]any{"gloss": "0", "expression": "1"}, "")
+	if changed[0].MatCaps[0].Opacity != 0 || !changed[2].Visible {
+		t.Errorf("changed draw state = %+v", changed)
+	}
+}
+
+func TestLoadModViewerKeepsZZMIHeadWithUnlessNullPosition(t *testing.T) {
+	dir := t.TempDir()
+	writeTextureFile(t, dir, "blend.buf", make([]byte, 8*32))
+	result := loadViewerMod(t, dir, `[TextureOverrideBodyA]
+hash = beef000c
+ib = ResourceBodyAIB
+vb0 = ResourceHeadPosition
+vb1 = ResourceHeadTexcoord
+drawindexed = 3, 0, 0
+[TextureOverrideHeadBlend]
+hash = beef000d
+if DRAW_TYPE == 1
+run = CommandList\ZZMI\ApplyShapeKeys
+vb0 = ResourceHeadPosition
+vb0 = ref ResourceHeadShapeKeyResult UNLESS_NULL
+vb2 = ResourceHeadBlend
+draw = 8, 0
+endif
+[TextureOverrideHeadTexcoord]
+hash = beef0010
+vb1 = ResourceHeadTexcoord
+[TextureOverrideHeadA]
+hash = beef0011
+match_first_index = 0
+ib = ResourceHeadAIB
+run = CommandList\ZZMI\SetTextures
+drawindexed = 3, 0, 0
+[ResourceHeadPosition]
+filename = pos.buf
+stride = 40
+[ResourceHeadShapeKeyResult]
+type = RWByteAddressBuffer
+filename = pos.buf
+stride = 40
+[ResourceHeadTexcoord]
+filename = tc.buf
+stride = 20
+[ResourceHeadBlend]
+filename = blend.buf
+stride = 32
+[ResourceBodyAIB]
+filename = bodyb.ib
+format = DXGI_FORMAT_R32_UINT
+[ResourceHeadAIB]
+filename = body.ib
+format = DXGI_FORMAT_R32_UINT
+`)
+	_, states := EvaluateViewerState(result, nil, "")
+	if len(states) != 2 || !states[1].Visible || result.Meshes[1].Component != "HeadA" {
+		t.Fatalf("expected visible HeadA, got meshes %+v states %+v", result.Meshes, states)
+	}
+}
+
 func TestModelViewerSelectorAssignmentEndsWithItsBranch(t *testing.T) {
 	sections := parseModINI(`[Constants]
 global $selector = 1

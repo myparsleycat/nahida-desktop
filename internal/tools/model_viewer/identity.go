@@ -28,6 +28,9 @@ func remapModelViewerTransportVariables(transport *ModelViewerTransport, names m
 				remapDNF(variants[variantIndex].Conditions)
 			}
 		}
+		for _, parameter := range mesh.MatCapParameters {
+			remapDNF(parameter.Conditions)
+		}
 		for targetIndex := range mesh.ShapeTargets {
 			target := &mesh.ShapeTargets[targetIndex]
 			target.Var = publicName(target.Var)

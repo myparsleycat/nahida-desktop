@@ -6,6 +6,8 @@ import (
 	"strconv"
 	"testing"
 	"unsafe"
+
+	modelviewer "nahida.live/desktop/internal/tools/model_viewer"
 )
 
 // The shader reads the character array and the Mesh constants at the offsets the Go structs write, so a length or
@@ -19,9 +21,27 @@ func TestCharacterMaterialMatchesShaderConstants(t *testing.T) {
 	if slots, _ := strconv.Atoi(string(match[1])); slots != characterMaterialSlots {
 		t.Errorf("shader holds %d character slots, Go %d", slots, characterMaterialSlots)
 	}
-	const meshRegisters = 6
+	const meshRegisters = 10
 	if size := unsafe.Sizeof(viewerMeshConstants{}); size != meshRegisters*16 {
 		t.Errorf("Mesh constants are %d bytes, want %d HLSL registers", size, meshRegisters)
+	}
+}
+
+func TestMeshMaterialBindsMatCapAcrossProfiles(t *testing.T) {
+	t.Parallel()
+	state := modelviewer.ViewerMeshState{}
+	state.MatCaps[0] = modelviewer.ViewerMatCapState{
+		TextureKey: "reflection", MaskKey: "mask", Blend: 1, Opacity: 0.5, Strength: 1, MaskOpacity: 1,
+	}
+	textures := func(key string) (viewerTextureGPU, bool) {
+		return viewerTextureGPU{format: "bc7-srgb"}, key == "reflection" || key == "mask"
+	}
+	for _, profile := range []string{efmiProfile, wwmiProfile, rabbitFXProfile, zzmiProfile} {
+		material := meshMaterial(&viewerMesh{}, state, textures, viewerDrawOptions{profile: profile})
+		if material.constants.matCaps[0][1] != state.MatCaps[0].Opacity ||
+			material.constants.matCapMasks != 1 || material.constants.matCapSRGB != 1 {
+			t.Errorf("%s MatCap shader constants = %+v", profile, material.constants)
+		}
 	}
 }
 

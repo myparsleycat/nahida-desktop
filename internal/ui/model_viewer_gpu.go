@@ -214,6 +214,10 @@ type viewerMeshConstants struct {
 	recordMorph    uint32
 	expressionTile uint32
 	eyeSpecular    uint32
+	matCaps        [modelviewer.MatCapLayers][4]float32
+	matCapMasks    uint32
+	matCapSRGB     uint32
+	_              [2]float32
 }
 
 // Shader flags the renderer adds per mesh, matching FLAG_* in model_viewer.hlsl.
@@ -1152,6 +1156,9 @@ func (r *viewerRenderer) drawMaterials(
 				ctx.PSSetShaderResources(4, material.views[3])
 				ctx.PSSetShaderResources(10, material.views[5])
 			}
+			if pass != "outline" && constants.matCaps != ([modelviewer.MatCapLayers][4]float32{}) {
+				ctx.PSSetShaderResources(19, material.matCapViews[:]...)
+			}
 			if err := r.drawMeshWithExpression(ctx, draw.buffers, &constants, selection, pass == "opaque"); err != nil {
 				return err
 			}
@@ -1418,6 +1425,7 @@ type viewerMeshMaterial struct {
 	// outlineMask is EFMI's outline width mask, read by the hull's vertex shader.
 	outlineMask d3d.ShaderResourceView
 	efmiSDF     d3d.ShaderResourceView
+	matCapViews [modelviewer.MatCapLayers * 2]d3d.ShaderResourceView
 }
 
 // meshMaterial picks the textures and shader flags state selects for mesh, looking them up with textures.
@@ -1472,6 +1480,21 @@ func meshMaterial(
 	lookup := func(key string) (viewerTextureGPU, bool) {
 		texture, ok := textures(key)
 		return texture, ok && key != ""
+	}
+	for index, layer := range state.MatCaps {
+		texture, ok := lookup(layer.TextureKey)
+		if !ok || layer.Opacity <= 0 {
+			continue
+		}
+		m.matCapViews[index*2] = texture.view
+		c.matCaps[index] = [4]float32{layer.Blend, layer.Opacity, layer.Strength, layer.MaskOpacity}
+		if texture.format == "" || strings.HasSuffix(texture.format, "-srgb") {
+			c.matCapSRGB |= 1 << index
+		}
+		if mask, ok := lookup(layer.MaskKey); ok {
+			m.matCapViews[index*2+1] = mask.view
+			c.matCapMasks |= 1 << index
+		}
 	}
 	if opts.toon == nil {
 		// Without toon shading ZZMI's packed maps drive the standard material: green of the light map is

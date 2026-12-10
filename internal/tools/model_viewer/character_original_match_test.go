@@ -87,6 +87,20 @@ func TestMatchCharacterOriginalSplitEyeCoveredTogether(t *testing.T) {
 	if len(match.HeadParts) != 0 {
 		t.Errorf("HeadParts = %v, want neither piece of the covered eye", match.HeadParts)
 	}
+
+	conditions := ModelViewerDNF{{{Var: "expression", Value: "1"}}}
+	match, err = MatchCharacterOriginal(t.Context(), original, []OriginalMatchMesh{
+		{Positions: iris.Positions[:27], UVs: iris.UVs[:18], Conditions: conditions},
+		{Positions: iris.Positions[27:], UVs: iris.UVs[18:], Conditions: conditions},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(match.HeadParts, []int{0, 1}) ||
+		!slices.Equal(match.HeadReplacements[0], []int{0, 1}) ||
+		!slices.Equal(match.HeadReplacements[1], []int{0, 1}) {
+		t.Errorf("conditional eye coverage: heads %v, replacements %v", match.HeadParts, match.HeadReplacements)
+	}
 }
 
 func TestCharacterOriginalEFMISkinLUT(t *testing.T) {

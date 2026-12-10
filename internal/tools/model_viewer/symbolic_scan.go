@@ -73,6 +73,7 @@ type modelViewerSymbolicSectionState struct {
 	rabbitFXPending       bool
 	rabbitFXReleased      bool
 	rabbitFXCutoutPending bool
+	matCaps               modelViewerMatCapBindings
 	walks                 *modelViewerAssignmentWalks
 }
 
@@ -91,6 +92,8 @@ type modelViewerSymbolicScanContext struct {
 	vertexCapture  *modelViewerVertexCaptureScan
 	assigned       map[string]modelViewerAssignedValue
 	derived        map[string]modelViewerSymbolicNumber
+	matCap         bool
+	efmi           bool
 }
 
 type modelViewerSymbolicPostRun struct {
@@ -150,14 +153,16 @@ func collectModelViewerSymbolicDrawRecords(
 	variables modelViewerConditionVariables,
 ) ([]modelViewerDirectDrawRecord, []modelViewerSymbolicAssignment, error) {
 	lookup := modelViewerAssignmentSectionLookup(sections)
+	efmi := isModelViewerEFMI(sections)
 	ctx := &modelViewerSymbolicScanContext{
 		lookup:    lookup,
 		variables: buildModelViewerConditionVariables(sections, variables),
+		matCap:    hasMatCapCommands(sections),
+		efmi:      efmi,
 	}
 	var output []modelViewerDirectDrawRecord
 	var fallback []modelViewerSymbolicAssignment
 	seenFallback := map[string]bool{}
-	efmi := isModelViewerEFMI(sections)
 	walks := &modelViewerAssignmentWalks{}
 	for _, section := range sections {
 		if !strings.EqualFold(section.Header, "TextureOverride") {
@@ -337,11 +342,24 @@ func (c *modelViewerSymbolicScanContext) scan(
 				key = target
 			}
 		}
-		c.recordAssignment(key, value, len(stack), conditions)
+		assignmentKey := key
+		if c.matCap {
+			if strings.HasPrefix(strings.ToLower(key), "local ") {
+				assignmentKey = strings.TrimSpace(key[6:])
+			}
+			c.assignMatCapParameter(state, assignmentKey, value, conditions)
+		}
+		c.recordAssignment(assignmentKey, value, len(stack), conditions)
 		if capture := c.vertexCapture; capture != nil && capture.target != "" && strings.EqualFold(key, "vb0") {
 			capture.changedVB0 = modelViewerDNFMergeExact(capture.changedVB0, conditions)
 		}
 		if nested := modelViewerNestedSectionName(key, value); nested != "" {
+			if c.matCap && strings.EqualFold(key, "run") {
+				if command := matCapCommand.FindStringSubmatch(nested); command != nil {
+					state.applyMatCapCommand(command[1], conditions)
+					continue
+				}
+			}
 			name := modelViewerNormalizeKey(nested)
 			section, exists := c.lookup[name]
 			bounded := exists && !visiting[name] && c.expansions < maxModelViewerDirectRunExpansions
@@ -466,6 +484,14 @@ func (c *modelViewerSymbolicScanContext) scan(
 				state.nonDiffuse = appendUniqueModelViewer(state.nonDiffuse, resource)
 			}
 			role, textureResource, authored, texture := modelViewerTextureAssignment(key, value, c.sectionName)
+			if slot, ok := modelViewerPsSlotNumber(key); c.matCap && ok {
+				if effect := matCapSlotRole(slot, c.efmi); effect != "" {
+					role, textureResource, authored, texture = effect, resource, true, true
+					if strings.EqualFold(resource, "null") {
+						textureResource = ""
+					}
+				}
+			}
 			if !texture {
 				// An unnamed resource at ps-tN keeps its slot as a role; only
 				// attachSlotBoundDiffuse may turn it into a texture role.
@@ -475,7 +501,7 @@ func (c *modelViewerSymbolicScanContext) scan(
 			}
 			if texture {
 				slot, psSlot := modelViewerPsSlotNumber(key)
-				if !psSlot {
+				if !psSlot || c.matCap && matCapSlotRole(slot, c.efmi) != "" {
 					slot = -1
 				}
 				state.rabbitFXPending = state.rabbitFXPending ||
@@ -712,6 +738,12 @@ func (c *modelViewerSymbolicScanContext) snapshotRecords(
 			textures = append(textures, assignment)
 		}
 	}
+	var matCapParameters []modelViewerMatCapParameter
+	if c.matCap && slices.ContainsFunc(textures, func(assignment modelViewerDirectTextureAssignment) bool {
+		return strings.HasPrefix(assignment.role, "matcap")
+	}) {
+		matCapParameters = state.matCapParametersAt(drawConditions)
+	}
 	// Sorted role names put slot 10 before slot 2.
 	sort.SliceStable(slotTextures, func(i, j int) bool {
 		left, _ := modelViewerSlotTextureNumber(slotTextures[i].role)
@@ -736,20 +768,21 @@ func (c *modelViewerSymbolicScanContext) snapshotRecords(
 		recordDraw := draw
 		recordDraw.IBResourceName = variant.state.ib
 		records = append(records, modelViewerDirectDrawRecord{
-			sectionName:     c.sectionName,
-			commandForm:     c.commandForm,
-			state:           variant.state,
-			blendBuffers:    blendBuffers,
-			textureHistory:  append([]modelViewerDirectTextureAssignment(nil), textures...),
-			slotTextures:    append([]modelViewerDirectTextureAssignment(nil), slotTextures...),
-			nonDiffuse:      append([]string(nil), state.nonDiffuse...),
-			otherState:      modelViewerSymbolicOtherStateTextures(state, drawConditions),
-			thisFiles:       thisFiles,
-			conditions:      cloneModelViewerDNF(variant.conditions),
-			draw:            recordDraw,
-			auto:            auto,
-			shaderFiltered:  shaderFiltered,
-			zzmiSkinTexture: modelViewerDNFGroupsCover(state.zzmiSkinTexture, variant.conditions),
+			sectionName:      c.sectionName,
+			commandForm:      c.commandForm,
+			state:            variant.state,
+			blendBuffers:     blendBuffers,
+			textureHistory:   append([]modelViewerDirectTextureAssignment(nil), textures...),
+			matCapParameters: matCapParameters,
+			slotTextures:     append([]modelViewerDirectTextureAssignment(nil), slotTextures...),
+			nonDiffuse:       append([]string(nil), state.nonDiffuse...),
+			otherState:       modelViewerSymbolicOtherStateTextures(state, drawConditions),
+			thisFiles:        thisFiles,
+			conditions:       cloneModelViewerDNF(variant.conditions),
+			draw:             recordDraw,
+			auto:             auto,
+			shaderFiltered:   shaderFiltered,
+			zzmiSkinTexture:  modelViewerDNFGroupsCover(state.zzmiSkinTexture, variant.conditions),
 			foreignIB: len(state.buffers["ib"]) > 0 && modelViewerNormalizeKey(variant.state.ib) !=
 				modelViewerNormalizeKey(state.buffers["ib"][0].resource),
 		})
