@@ -7,7 +7,6 @@ import (
 	"maps"
 	"math"
 	"os"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"sort"
@@ -306,17 +305,23 @@ func newWwmiAtlasInspector(
 		if found, ok := cache[file]; ok {
 			return found
 		}
-		if len(cache) >= maxWwmiRecoveryFiles || !strings.EqualFold(filepath.Ext(file), ".dds") {
+		if len(cache) >= maxWwmiRecoveryFiles || modelViewerResourceExtension(file) != ".dds" {
 			return wwmiAtlas{}
 		}
 		cache[file] = wwmiAtlas{}
 		path, err := paths.resourcePath(modDir, modDir, file)
+		cleanup := func() {}
 		if err == nil {
-			path, err = paths.modFiles().path(path)
+			inspectionLimit := min(int64(maxHintDecodeBytes), remaining/2)
+			if inspectionLimit <= 0 {
+				return wwmiAtlas{}
+			}
+			path, cleanup, err = paths.modFiles().inspectionPath(ctx, path, inspectionLimit)
 		}
 		if err != nil {
 			return wwmiAtlas{}
 		}
+		defer cleanup()
 		release, err := diskio.Acquire(ctx, path)
 		if err != nil {
 			return wwmiAtlas{}

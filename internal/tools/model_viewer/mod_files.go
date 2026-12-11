@@ -19,6 +19,38 @@ import (
 	"nahida.live/desktop/internal/platform"
 )
 
+const (
+	modelViewerZstdExtension           = ".zst"
+	modelViewerInspectionDecoderMemory = 64 << 20
+)
+
+var errModelViewerInspectionLimit = errors.New("decoded viewer inspection exceeds its byte limit")
+
+func modelViewerIsZstdPath(path string) bool {
+	return strings.EqualFold(filepath.Ext(path), modelViewerZstdExtension)
+}
+
+// modelViewerResourceExtension returns the underlying asset extension for
+// names such as Body.buf.zst and Diffuse.dds.zst.
+func modelViewerResourceExtension(path string) string {
+	if modelViewerIsZstdPath(path) {
+		path = strings.TrimSuffix(path, filepath.Ext(path))
+	}
+	return strings.ToLower(filepath.Ext(path))
+}
+
+func modelViewerResourceNameWithoutCompressionSuffix(path string) string {
+	if modelViewerIsZstdPath(path) {
+		return strings.TrimSuffix(path, filepath.Ext(path))
+	}
+	return path
+}
+
+func modelViewerResourceStem(filename string) string {
+	name := filepath.Base(modelViewerResourceNameWithoutCompressionSuffix(filename))
+	return strings.TrimSuffix(name, filepath.Ext(name))
+}
+
 type modFiles struct {
 	ctx       context.Context
 	root      string
@@ -72,13 +104,20 @@ func (s *modFiles) logicalEntries(path string, entries []fs.DirEntry) []fs.DirEn
 		names[strings.ToLower(entry.Name())] = true
 	}
 	returnEntries := entries[:0]
+	logicalNames := make(map[string]bool, len(entries))
 	for _, entry := range entries {
 		name, compressed := nzst.OriginalName(entry.Name())
 		if !compressed || entry.IsDir() {
 			returnEntries = append(returnEntries, entry)
-		} else if !names[strings.ToLower(name)] && entry.Type().IsRegular() && platform.NewFS().IsValidWindowsFilename(name) {
-			returnEntries = append(returnEntries, modFileEntry{DirEntry: entry, name: name})
+			continue
 		}
+		key := strings.ToLower(name)
+		if names[key] || logicalNames[key] || !entry.Type().IsRegular() ||
+			!platform.NewFS().IsValidWindowsFilename(name) {
+			continue
+		}
+		logicalNames[key] = true
+		returnEntries = append(returnEntries, modFileEntry{DirEntry: entry, name: name})
 	}
 	return returnEntries
 }
@@ -94,9 +133,8 @@ func (s *modFiles) probe(logical string) (fs.FileInfo, error) {
 }
 
 func (s *modFiles) stat(logical string) (fs.FileInfo, error) {
-	info, err := os.Stat(logical)
-	if s == nil || !errors.Is(err, fs.ErrNotExist) {
-		return info, err
+	if s == nil {
+		return os.Stat(logical)
 	}
 	path, err := s.path(logical)
 	if err != nil {
@@ -135,64 +173,150 @@ func readModFile(ctx context.Context, path string) ([]byte, error) {
 	return os.ReadFile(path)
 }
 
-// path returns a seekable file for a logical path and leaves missing files to the caller's usual handling.
+// path uses the load context for resources restored while loading the mod.
 func (s *modFiles) path(logical string) (string, error) {
 	if s == nil {
 		return logical, nil
 	}
-	if err := s.ctx.Err(); err != nil {
+	return s.pathContext(s.ctx, logical)
+}
+
+// inspectionPath restores a compressed candidate only for a bounded inspection.
+// Unlike pathContext, the temporary output is ephemeral and does not consume the
+// session's retained decoded-byte budget or register a persistent restoration failure.
+func (s *modFiles) inspectionPath(
+	ctx context.Context,
+	logical string,
+	limit int64,
+) (string, func(), error) {
+	cleanup := func() {}
+	if s == nil {
+		return logical, cleanup, nil
+	}
+	if limit <= 0 {
+		return "", cleanup, errors.New("invalid viewer inspection limit")
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		return "", cleanup, err
+	}
+	bound := s.bound(logical)
+	if bound == "" || !platform.NewFS().IsValidWindowsFilename(filepath.Base(logical)) {
+		return logical, cleanup, nil
+	}
+
+	archive, decodedName := "", logical
+	info, statErr := os.Lstat(logical)
+	if !errors.Is(statErr, fs.ErrNotExist) {
+		if statErr != nil {
+			return "", cleanup, statErr
+		}
+		if info.IsDir() || !modelViewerIsZstdPath(logical) {
+			return logical, cleanup, nil
+		}
+		archive = logical
+		decodedName = modelViewerResourceNameWithoutCompressionSuffix(logical)
+	} else {
+		archive = logical + nzst.Extension
+		archiveInfo, archiveErr := os.Lstat(archive)
+		if errors.Is(archiveErr, fs.ErrNotExist) || archiveErr == nil && archiveInfo.IsDir() {
+			return logical, cleanup, nil
+		}
+		if archiveErr != nil {
+			return "", cleanup, archiveErr
+		}
+	}
+	return s.decodeForInspection(ctx, archive, decodedName, bound, limit)
+}
+
+// pathContext resolves a seekable resource using the lifetime of the operation
+// requesting it. Draw sources outlive the load operation, so they must not use
+// the load context retained by modFiles.
+func (s *modFiles) pathContext(ctx context.Context, logical string) (string, error) {
+	if s == nil {
+		return logical, nil
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
 		return "", err
 	}
 	bound := s.bound(logical)
 	if bound == "" || !platform.NewFS().IsValidWindowsFilename(filepath.Base(logical)) {
 		return logical, nil
 	}
-	if _, err := os.Lstat(logical); !errors.Is(err, fs.ErrNotExist) {
-		return logical, err
-	}
-	archive := logical + nzst.Extension
-	if info, err := os.Lstat(archive); errors.Is(err, fs.ErrNotExist) || err == nil && info.IsDir() {
-		return logical, nil
-	} else if err != nil {
-		return "", err
-	}
-	key := platform.PathFoldKey(logical)
-	s.mu.Lock()
-	if decoded := s.pending[key]; decoded != nil {
-		s.mu.Unlock()
-		select {
-		case <-decoded.done:
-			return decoded.path, decoded.err
-		case <-s.ctx.Done():
-			return "", s.ctx.Err()
+	archive, decodedName := "", logical
+	info, statErr := os.Lstat(logical)
+	if !errors.Is(statErr, fs.ErrNotExist) {
+		if statErr != nil {
+			return "", statErr
+		}
+		if info.IsDir() || !modelViewerIsZstdPath(logical) {
+			return logical, nil
+		}
+		archive = logical
+		decodedName = modelViewerResourceNameWithoutCompressionSuffix(logical)
+	} else {
+		archive = logical + nzst.Extension
+		archiveInfo, archiveErr := os.Lstat(archive)
+		if errors.Is(archiveErr, fs.ErrNotExist) || archiveErr == nil && archiveInfo.IsDir() {
+			return logical, nil
+		}
+		if archiveErr != nil {
+			return "", archiveErr
 		}
 	}
-	if s.pending == nil {
-		s.pending = make(map[string]*decodedModFile)
-	}
-	decoded := &decodedModFile{done: make(chan struct{})}
-	s.pending[key] = decoded
-	s.mu.Unlock()
 
-	decoded.path, decoded.err = s.decode(archive, logical, bound)
-	if decoded.err != nil {
-		if errors.Is(decoded.err, fs.ErrNotExist) {
-			if _, err := os.Stat(logical); err == nil {
-				decoded.path, decoded.err = logical, nil
+	key := platform.PathFoldKey(logical)
+	for {
+		s.mu.Lock()
+		if decoded := s.pending[key]; decoded != nil {
+			s.mu.Unlock()
+			select {
+			case <-decoded.done:
+				if errors.Is(decoded.err, context.Canceled) || errors.Is(decoded.err, context.DeadlineExceeded) {
+					continue
+				}
+				return decoded.path, decoded.err
+			case <-ctx.Done():
+				return "", ctx.Err()
 			}
 		}
-		if decoded.err != nil {
-			decoded.err = fmt.Errorf("restore viewer resource %q: %w", archive, decoded.err)
+		if s.pending == nil {
+			s.pending = make(map[string]*decodedModFile)
 		}
+		decoded := &decodedModFile{done: make(chan struct{})}
+		s.pending[key] = decoded
+		s.mu.Unlock()
+
+		decoded.path, decoded.err = s.decode(ctx, archive, decodedName, bound)
+		if decoded.err != nil {
+			if errors.Is(decoded.err, fs.ErrNotExist) {
+				if _, err := os.Stat(logical); err == nil {
+					decoded.path, decoded.err = logical, nil
+				}
+			}
+			if decoded.err != nil {
+				decoded.err = fmt.Errorf("restore viewer resource %q: %w", archive, decoded.err)
+			}
+		}
+
+		s.mu.Lock()
+		if decoded.err != nil && (errors.Is(decoded.err, context.Canceled) || errors.Is(decoded.err, context.DeadlineExceeded)) {
+			if s.pending[key] == decoded {
+				delete(s.pending, key)
+			}
+		} else if decoded.err != nil && s.failure == nil {
+			s.failure = decoded.err
+		}
+		s.used = s.used || decoded.err == nil && !platform.SamePathFold(decoded.path, logical)
+		close(decoded.done)
+		s.mu.Unlock()
+		return decoded.path, decoded.err
 	}
-	s.mu.Lock()
-	if decoded.err != nil && s.failure == nil {
-		s.failure = decoded.err
-	}
-	s.used = s.used || decoded.err == nil && !platform.SamePathFold(decoded.path, logical)
-	close(decoded.done)
-	s.mu.Unlock()
-	return decoded.path, decoded.err
 }
 
 func (s *modFiles) bound(path string) string {
@@ -231,7 +355,89 @@ func (s *modFiles) tempDir() (string, error) {
 	return s.dir, err
 }
 
-func (s *modFiles) decode(archive, logical, bound string) (path string, err error) {
+func (s *modFiles) decodeForInspection(
+	ctx context.Context,
+	archive, logical, bound string,
+	limit int64,
+) (path string, cleanup func(), err error) {
+	cleanup = func() {}
+	finalBound, err := platform.FinalPath(bound)
+	if err != nil {
+		return "", cleanup, err
+	}
+	dir, err := s.tempDir()
+	if err != nil {
+		return "", cleanup, err
+	}
+	destination, err := os.MkdirTemp(dir, "inspect-")
+	if err != nil {
+		return "", cleanup, err
+	}
+	cleanup = func() { _ = os.RemoveAll(destination) }
+	keep := false
+	defer func() {
+		if !keep {
+			cleanup()
+		}
+	}()
+
+	release, err := diskio.Acquire(ctx, archive, filepath.Join(destination, filepath.Base(logical)))
+	if err != nil {
+		return "", cleanup, err
+	}
+	defer release()
+
+	source, err := os.Open(archive)
+	if err != nil {
+		return "", cleanup, err
+	}
+	defer func() { _ = source.Close() }()
+	final, err := platform.FinalPathOfHandle(windows.Handle(source.Fd()))
+	if err != nil {
+		return "", cleanup, err
+	}
+	info, err := source.Stat()
+	if err != nil {
+		return "", cleanup, err
+	}
+	if !platform.SameOrChildPath(finalBound, final) || !info.Mode().IsRegular() {
+		return "", cleanup, errors.New("compressed file is outside the resource folder or is not a regular file")
+	}
+	if info.Size() > maxModelViewerBufferFileBytes {
+		return "", cleanup, errors.New("compressed viewer file exceeds the 512 MiB limit")
+	}
+	if info.Size() == 0 {
+		return "", cleanup, io.ErrUnexpectedEOF
+	}
+
+	path = filepath.Join(destination, filepath.Base(logical))
+	output, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		return "", cleanup, err
+	}
+	count, copyErr := nzst.CopyWithMaxMemory(
+		ctx,
+		output,
+		source,
+		limit,
+		uint64(modelViewerInspectionDecoderMemory),
+	)
+	closeErr := output.Close()
+	decodeErr := errors.Join(copyErr, closeErr)
+	if count > limit {
+		decodeErr = errors.Join(decodeErr, errModelViewerInspectionLimit)
+	}
+	if decodeErr != nil {
+		return "", cleanup, decodeErr
+	}
+	if err := ctx.Err(); err != nil {
+		return "", cleanup, err
+	}
+	keep = true
+	return path, cleanup, nil
+}
+
+func (s *modFiles) decode(ctx context.Context, archive, logical, bound string) (path string, err error) {
 	finalBound, err := platform.FinalPath(bound)
 	if err != nil {
 		return "", err
@@ -240,7 +446,7 @@ func (s *modFiles) decode(archive, logical, bound string) (path string, err erro
 	if err != nil {
 		return "", err
 	}
-	release, err := diskio.Acquire(s.ctx, archive, filepath.Join(dir, filepath.Base(logical)))
+	release, err := diskio.Acquire(ctx, archive, filepath.Join(dir, filepath.Base(logical)))
 	if err != nil {
 		return "", err
 	}
@@ -260,6 +466,9 @@ func (s *modFiles) decode(archive, logical, bound string) (path string, err erro
 	}
 	if !platform.SameOrChildPath(finalBound, final) || !info.Mode().IsRegular() {
 		return "", errors.New("compressed file is outside the resource folder or is not a regular file")
+	}
+	if info.Size() > maxModelViewerBufferFileBytes {
+		return "", errors.New("compressed viewer file exceeds the 512 MiB limit")
 	}
 	if info.Size() == 0 {
 		return "", io.ErrUnexpectedEOF
@@ -282,14 +491,14 @@ func (s *modFiles) decode(archive, logical, bound string) (path string, err erro
 			err = errors.Join(err, os.RemoveAll(destination))
 		}
 	}()
-	count, copyErr := nzst.Copy(s.ctx, writer, source, maxModelViewerBufferFileBytes)
+	count, copyErr := nzst.CopyWithMaxMemory(ctx, writer, source, maxModelViewerBufferFileBytes, uint64(maxModelViewerBufferFileBytes))
 	if count > maxModelViewerBufferFileBytes {
 		copyErr = errors.New("decoded viewer file exceeds the 512 MiB limit")
 	}
 	if err := errors.Join(copyErr, output.Close()); err != nil {
 		return "", err
 	}
-	if err := s.ctx.Err(); err != nil {
+	if err := ctx.Err(); err != nil {
 		return "", err
 	}
 	return path, nil
@@ -336,7 +545,7 @@ func (s *modFiles) restorationStatus() (bool, error) {
 }
 
 func (s *modFiles) guard(load func(context.Context) ([]byte, error)) func(context.Context) ([]byte, error) {
-	if s == nil || s.stagingDir() == "" {
+	if s == nil {
 		return load
 	}
 	return func(ctx context.Context) ([]byte, error) {

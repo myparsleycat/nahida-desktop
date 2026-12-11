@@ -22,7 +22,7 @@ const (
 	maxWwmiRecoveryBytes       = 64 * 1024 * 1024
 )
 
-var wwmiRecoveryFileRE = regexp.MustCompile(`(?i)^Components-(\d+(?:-\d+)*)\s+t=[0-9a-f]{8}\.dds$`)
+var wwmiRecoveryFileRE = regexp.MustCompile(`(?i)^Components-(\d+(?:-\d+)*)\s+t=[0-9a-f]{8}\.dds(?:\.zst)?$`)
 
 func recoverWwmiDumpTextures(inputFiles *modFiles,
 	ctx context.Context,
@@ -195,10 +195,17 @@ func newWwmiRecoveryInspector(inputFiles *modFiles, ctx context.Context, modDir 
 		if err != nil || !platform.SameOrChildPath(modDir, path) {
 			return nil
 		}
-		path, err = inputFiles.path(path)
+		// Recovery already has a 64 MiB aggregate budget; keep its historical per-candidate range.
+		// inspectionPath enforces this limit only for ephemeral compressed restores.
+		inspectionLimit := remainingBytes
+		if inspectionLimit <= 0 {
+			return nil
+		}
+		path, cleanup, err := inputFiles.inspectionPath(ctx, path, inspectionLimit)
 		if err != nil {
 			return nil
 		}
+		defer cleanup()
 		release, err := diskio.Acquire(ctx, path)
 		if err != nil {
 			return nil

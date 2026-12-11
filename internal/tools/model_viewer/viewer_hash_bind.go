@@ -20,7 +20,7 @@ var (
 	ibComponentDumpRefRE = regexp.MustCompile(`(?i)(?:^|_)IB_([0-9a-f]{8})(?:_+[A-Za-z][A-Za-z0-9]*)*_+Component(\d+)$`)
 	hashLightMapRE       = regexp.MustCompile(`(?i)hash_lightmap|_lightmap\.`)
 	hashDiffuseRE        = regexp.MustCompile(`(?i)hash_diffusemap|diffuse`)
-	hashImageExtRE       = regexp.MustCompile(`(?i)\.(dds|png|jpe?g)$`)
+	hashImageExtRE       = regexp.MustCompile(`(?i)\.(dds|png|jpe?g)(?:\.zst)?$`)
 	ddsSRGBDXGI          = map[uint32]bool{29: true, 72: true, 75: true, 78: true, 91: true, 93: true, 99: true}
 )
 
@@ -974,7 +974,7 @@ func hashImageHint(inputFiles *modFiles, relative, modDir string) (hint struct {
 			area int
 		}{role: "light_map", area: peekImageArea(inputFiles, relative, modDir)}
 	}
-	if hashDiffuseRE.MatchString(lower) || !strings.HasSuffix(lower, ".dds") || modDir == "" {
+	if hashDiffuseRE.MatchString(lower) || modelViewerResourceExtension(lower) != ".dds" || modDir == "" {
 		return struct {
 			role string
 			area int
@@ -990,7 +990,7 @@ func hashImageHint(inputFiles *modFiles, relative, modDir string) (hint struct {
 }
 
 func peekImageArea(inputFiles *modFiles, relative, modDir string) int {
-	if modDir == "" || !strings.HasSuffix(strings.ToLower(relative), ".dds") {
+	if modDir == "" || modelViewerResourceExtension(relative) != ".dds" {
 		return 0
 	}
 	if peeked := peekDdsRole(viewerResourcePath(inputFiles, modDir, relative)); peeked != nil {

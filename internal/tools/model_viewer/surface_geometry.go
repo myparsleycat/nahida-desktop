@@ -26,13 +26,26 @@ type SurfaceGeometry struct {
 	Fingerprint string
 }
 
-func readSurfaceFile(ctx context.Context, name string) ([]byte, error) {
-	release, err := diskio.Acquire(ctx, name)
+func readSurfaceFile(ctx context.Context, files *modFiles, name string) ([]byte, error) {
+	path := name
+	var err error
+	if files != nil {
+		files.readers.RLock()
+		defer files.readers.RUnlock()
+		if files.closed {
+			return nil, context.Canceled
+		}
+		path, err = files.pathContext(ctx, path)
+		if err != nil {
+			return nil, err
+		}
+	}
+	release, err := diskio.Acquire(ctx, path)
 	if err != nil {
 		return nil, err
 	}
 	defer release()
-	return os.ReadFile(name)
+	return os.ReadFile(path)
 }
 
 // Capture provenance before scratch buffers are released, using only hashes of
@@ -159,7 +172,7 @@ func (t *Service) SurfaceGeometry(ctx context.Context, sessionID, meshID string)
 	var ib []byte
 	fingerprint := sha256.New()
 	for _, name := range slices.Sorted(maps.Keys(source.surfaceFiles)) {
-		raw, err := readSurfaceFile(ctx, name)
+		raw, err := readSurfaceFile(ctx, source.files, name)
 		if err != nil {
 			return SurfaceGeometry{}, err
 		}

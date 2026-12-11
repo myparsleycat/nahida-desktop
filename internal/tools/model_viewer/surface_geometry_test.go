@@ -1,16 +1,52 @@
 package modelviewer
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/binary"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
 	"testing"
 
+	"github.com/klauspost/compress/zstd"
+
+	"nahida.live/desktop/internal/appdata"
 	"nahida.live/desktop/internal/infra"
 )
+
+func TestReadSurfaceFileUsesRequestContextAfterLoadContextIsCanceled(t *testing.T) {
+	root := t.TempDir()
+	store, err := appdata.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	loadCtx, cancelLoad := context.WithCancel(t.Context())
+	files := &modFiles{ctx: loadCtx, root: root, requested: root, store: store}
+	t.Cleanup(func() { _ = files.close() })
+
+	encoder, err := zstd.NewWriter(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = encoder.Close() }()
+	logical := filepath.Join(root, "surface.buf.zst")
+	payload := []byte("surface geometry bytes")
+	if err := os.WriteFile(logical, encoder.EncodeAll(payload, nil), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	cancelLoad()
+	if _, err := readSurfaceFile(loadCtx, files, logical); !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled request error = %v, want context.Canceled", err)
+	}
+	got, err := readSurfaceFile(t.Context(), files, logical)
+	if err != nil || !bytes.Equal(got, payload) {
+		t.Fatalf("surface contents = %q, err = %v", got, err)
+	}
+}
 
 func TestSurfaceGeometryRejectsChangesAfterDecode(t *testing.T) {
 	for _, name := range []string{"pos.buf", "body.ib", "second.buf"} {
