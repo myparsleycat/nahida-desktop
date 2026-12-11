@@ -252,11 +252,13 @@
           "waiting": "Waiting for server response"
         },
         "planning": {
+          "starting": "Preparing upload on the server",
           "permission_check": "Checking permissions",
           "parent_lookup": "Looking up parent folders",
           "file_validation": "Validating files",
-          "dedup_lookup": "Checking duplicates",
-          "processing": "Processing files"
+          "dedup_lookup": "Checking existing files",
+          "processing": "Processing file entries",
+          "processed": "{{processed}} / {{total}} processed"
         },
         "error": {
           "upload_source_changed": "Source file \"{{name}}\" has changed. Select the files again to start a new upload.",

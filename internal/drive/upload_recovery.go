@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"nahida.live/desktop/internal/transfer"
 )
 
 const storageTemporaryFailure = "storage_temporarily_unavailable"
@@ -25,10 +27,11 @@ func (d *Drive) executeUploadPlanWithRecovery(
 	rules UploadRules,
 	concurrency int,
 	onProgress func(UploadExecutionProgress),
+	onPlanProgress func(*transfer.PlanProgress),
 ) (map[string]string, error) {
 	return d.runUploadPlanWithRecovery(ctx, files, plan, rules, concurrency, onProgress,
 		func(ctx context.Context, files []FinalUploadFile) (UploadPlan, error) {
-			return d.planUploadV2(ctx, destinationID, uuid.NewString(), files, rules, nil)
+			return d.planUploadV2(ctx, destinationID, uuid.NewString(), files, rules, onPlanProgress)
 		})
 }
 

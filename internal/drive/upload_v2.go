@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 
 	"golang.org/x/text/unicode/norm"
@@ -96,12 +97,6 @@ type UploadPlan struct {
 	Bundles map[string]NTEBundle
 }
 
-type UploadPlanProgress struct {
-	Phase     transfer.PlanPhase
-	Processed int
-	Total     int
-}
-
 func paginateUploadFiles(files []FinalUploadFile, pageSize int) ([][]FinalUploadFile, error) {
 	if pageSize <= 0 {
 		pageSize = uploadPlanPageSize
@@ -160,7 +155,7 @@ func (d *Drive) planUploadV2(
 	currentID, requestID string,
 	files []FinalUploadFile,
 	rules UploadRules,
-	onProgress func(UploadPlanProgress),
+	onProgress func(*transfer.PlanProgress),
 ) (UploadPlan, error) {
 	if d.http == nil {
 		return UploadPlan{}, errDriveHTTPUnconfigured
@@ -188,6 +183,9 @@ func (d *Drive) planUploadV2(
 	}
 	planned := 0
 	for _, page := range pages {
+		if onProgress != nil {
+			onProgress(&transfer.PlanProgress{Phase: transfer.PlanStarting})
+		}
 		payloadFiles := make([]map[string]any, len(page))
 		for i, file := range page {
 			payloadFiles[i] = map[string]any{
@@ -230,27 +228,47 @@ func (d *Drive) planUploadV2(
 			)
 		}
 		completed := false
+		phase := transfer.PlanStarting
+		reportPhase := func(next transfer.PlanPhase) {
+			switch next {
+			case transfer.PlanStarting, transfer.PlanPermissionCheck, transfer.PlanParentLookup,
+				transfer.PlanFileValidation, transfer.PlanDedupLookup, transfer.PlanProcessing:
+				if onProgress != nil && phase != next {
+					phase = next
+					onProgress(&transfer.PlanProgress{Phase: phase})
+				}
+			}
+		}
 		parseErr := parseSSE(response.Body, func(event, data string) error {
 			switch event {
 			case "error":
-				return uploadV2APIError(parseRemoteImportData(data), 0)
+				failure := parseRemoteImportData(data)
+				status, _ := remoteImportNumber(failure, "status")
+				return uploadV2APIError(failure, int(status))
+			case "status":
+				reportPhase(transfer.PlanPhase(data))
 			case "progress":
 				var progress struct {
-					Phase     transfer.PlanPhase `json:"phase"`
-					Processed int                `json:"processed"`
-					Total     int                `json:"total"`
+					Phase transfer.PlanPhase `json:"phase"`
+					Files *struct {
+						Processed int `json:"processed"`
+						Total     int `json:"total"`
+					} `json:"files"`
 				}
 				if err := json.Unmarshal([]byte(data), &progress); err != nil {
 					return fmt.Errorf("decode upload plan progress: %w", err)
 				}
-				if onProgress != nil {
-					onProgress(
-						UploadPlanProgress{
-							Phase:     progress.Phase,
-							Processed: planned + progress.Processed,
-							Total:     len(files),
-						},
-					)
+				counts := progress.Files
+				if onProgress != nil && progress.Phase == transfer.PlanProcessing && counts != nil &&
+					counts.Total == len(page) && counts.Processed >= 0 && counts.Processed <= counts.Total {
+					phase = progress.Phase
+					onProgress(&transfer.PlanProgress{
+						Phase:     progress.Phase,
+						Processed: planned + counts.Processed,
+						Total:     len(files),
+					})
+				} else {
+					reportPhase(progress.Phase)
 				}
 			case "complete":
 				var complete struct {
@@ -284,6 +302,11 @@ func (d *Drive) planUploadV2(
 		}
 		planned += len(page)
 	}
+	if onProgress != nil && slices.ContainsFunc(result.Items, func(item UploadPlanItem) bool {
+		return item.Status == "pending" && item.IntentID != ""
+	}) {
+		onProgress(nil)
+	}
 	return result, nil
 }
 
@@ -304,6 +327,8 @@ func uploadV2APIError(value any, status int) error {
 			}
 		}
 		if text, ok := record["message"].(string); ok && text != "" {
+			message = text
+		} else if text, ok := record["error"].(string); ok && text != "" {
 			message = text
 		}
 	}

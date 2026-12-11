@@ -388,32 +388,31 @@ func TestPauseStopsAttachedExternalWork(t *testing.T) {
 	}
 }
 
-func TestCancelAndRunErrorPreserveElectronDisplayMetrics(t *testing.T) {
+func TestLeavingActiveTransferClearsPlanProgress(t *testing.T) {
 	for _, test := range []struct {
 		name string
 		run  func(*Transfer)
 		want Status
 	}{
 		{name: "cancel", run: func(service *Transfer) { _ = service.Cancel("metrics") }, want: StatusCanceled},
+		{name: "pause", run: func(service *Transfer) { _ = service.Pause("metrics") }, want: StatusPaused},
 		{name: "error", run: func(service *Transfer) { service.finishRun("metrics", errors.New("failed")) }, want: StatusError},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			service := New()
 			createTestTransfer(t, service, "metrics", StatusProgress, true)
-			phase := PlanProcessing
-			progress := 25.0
+			progress := PlanProgress{Phase: PlanProcessing, Processed: 1, Total: 4}
 			service.mu.Lock()
 			item := service.entries["metrics"]
 			item.record.Speed = 12
 			item.record.ETA = 8
-			item.record.PlanPhase = &phase
 			item.record.PlanProgress = &progress
 			service.mu.Unlock()
 
 			test.run(service)
 			record, ok := service.Get("metrics")
 			if !ok || record.Status != test.want || record.Speed != 12 || record.ETA != 8 ||
-				record.PlanPhase == nil || record.PlanProgress == nil {
+				record.PlanProgress != nil {
 				t.Fatalf("record = %+v, ok=%v", record, ok)
 			}
 		})
@@ -638,12 +637,10 @@ func TestUpdateCalculatesProgressSpeedAndClearsPlan(t *testing.T) {
 	now := time.Unix(100, 0)
 	service := NewWithOptions(Options{Now: func() time.Time { return now }})
 	createTestTransfer(t, service, "progress", StatusProgress, true)
-	phase := PlanProcessing
-	planProgress := 25.0
+	planProgress := PlanProgress{Phase: PlanProcessing, Processed: 1, Total: 4}
 	transferred := int64(10)
 	if err := service.Update("progress", Updates{
 		TransferredSize: &transferred,
-		PlanPhase:       &phase,
 		PlanProgress:    &planProgress,
 	}); err != nil {
 		t.Fatal(err)
@@ -652,7 +649,6 @@ func TestUpdateCalculatesProgressSpeedAndClearsPlan(t *testing.T) {
 	transferred = 60
 	if err := service.Update("progress", Updates{
 		TransferredSize:   &transferred,
-		ClearPlanPhase:    true,
 		ClearPlanProgress: true,
 	}); err != nil {
 		t.Fatal(err)
@@ -661,7 +657,7 @@ func TestUpdateCalculatesProgressSpeedAndClearsPlan(t *testing.T) {
 	if record.Progress != 60 || record.Speed != 50 || record.ETA != 1 {
 		t.Fatalf("progress metrics = %#v", record.Snapshot)
 	}
-	if record.PlanPhase != nil || record.PlanProgress != nil {
+	if record.PlanProgress != nil {
 		t.Fatalf("plan fields were not cleared: %#v", record.Snapshot)
 	}
 }
@@ -995,6 +991,24 @@ func TestCalculateWindowProgressMatchesElectronModes(t *testing.T) {
 				{Status: StatusPaused, TotalSize: 100, TransferredSize: 25},
 			},
 			wantValue: float64Ptr(50),
+			wantMode:  WindowProgressNormal,
+		},
+		{
+			name: "planning without a byte transfer is indeterminate",
+			transfers: []Snapshot{{
+				Type: "upload", Status: StatusProgress, TotalSize: 100,
+				PlanProgress: &PlanProgress{Phase: PlanProcessing, Processed: 1, Total: 4},
+			}},
+			wantValue: float64Ptr(0),
+			wantMode:  WindowProgressIndeterminate,
+		},
+		{
+			name: "byte transfers take priority over planning",
+			transfers: []Snapshot{
+				{Type: "upload", Status: StatusProgress, TotalSize: 100, PlanProgress: &PlanProgress{Phase: PlanStarting}},
+				{Type: "download", Status: StatusProgress, TotalSize: 100, TransferredSize: 50},
+			},
+			wantValue: float64Ptr(25),
 			wantMode:  WindowProgressNormal,
 		},
 		{

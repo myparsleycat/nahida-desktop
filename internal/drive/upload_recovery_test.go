@@ -124,6 +124,7 @@ func TestUploadRecoveryReplansOnlyTemporaryFailures(t *testing.T) {
 						ready[progress.FileID]++
 					}
 				},
+				nil,
 			)
 			if packs.Load() != 1 || ready["one"] != 1 {
 				t.Fatalf("successful file resent: packs=%d ready=%v", packs.Load(), ready)
@@ -249,6 +250,7 @@ func TestStorageFailureKeepsTransportRetriesWithoutRecoveryOwner(t *testing.T) {
 					testUploadRules(),
 					8,
 					onProgress,
+					nil,
 				)
 			} else {
 				_, err = drive.executeUploadPlanV2(t.Context(), files, plan, testUploadRules(), 8, onProgress)

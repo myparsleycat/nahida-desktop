@@ -386,7 +386,8 @@ func (s *Shell) transferRow(item transfer.Snapshot) *fairy.El {
 	t := kit.T()
 	status := transferStatus(item)
 	active := status == transferUploading || status == transferDownloading
-	planning := status == transferUploading && item.PlanPhase != nil
+	planning := status == transferUploading && item.PlanProgress != nil
+	planCountKnown := planning && item.PlanProgress.Total > 0
 	preparing := status == transferPreparing && item.Type == "upload" && item.PreparationProgress != nil
 	finalizing := active && item.Progress >= 100
 	activity := ""
@@ -398,11 +399,8 @@ func (s *Shell) transferRow(item transfer.Snapshot) *fairy.El {
 	if preparing {
 		progress = item.PreparationProgress.Percent()
 	}
-	if planning {
-		progress = 0
-		if item.PlanProgress != nil {
-			progress = *item.PlanProgress
-		}
+	if planCountKnown {
+		progress = float64(item.PlanProgress.Processed) / float64(item.PlanProgress.Total) * 100
 	}
 
 	statusText := T("page.transfer.item." + status)
@@ -411,7 +409,7 @@ func (s *Shell) transferRow(item transfer.Snapshot) *fairy.El {
 		statusText = T("page.transfer.item.reading_files",
 			"processed", item.PreparationProgress.ProcessedFiles, "total", item.PreparationProgress.TotalFiles)
 	case planning:
-		statusText = T("page.transfer.item.planning." + string(*item.PlanPhase))
+		statusText = T("page.transfer.item.planning." + string(item.PlanProgress.Phase))
 	case finalizing:
 		statusText = T("page.transfer.item.finalizing")
 	case activity != "":
@@ -434,8 +432,8 @@ func (s *Shell) transferRow(item transfer.Snapshot) *fairy.El {
 	}
 
 	meta := fairy.Row().Gap(8).Align(fairy.Center).MinW(0).Clip()
-	if planning {
-		meta.Child(fairy.Text(statusText).FontSize(12).LineHeight(16).Color(transferPlanColor).NoWrap())
+	if planning && !planCountKnown {
+		meta.Child(kit.Spinner(14).Color(transferPlanColor).Shrink(0))
 	}
 	if !planning && !finalizing && activity == "" && (active || status == transferPaused) {
 		meta.Child(fairy.Text(formatSize(int64(item.Speed)) + "/s").FontSize(12).LineHeight(16).NoWrap().Shrink(0))
@@ -460,6 +458,18 @@ func (s *Shell) transferRow(item transfer.Snapshot) *fairy.El {
 	if activity != "" {
 		bar.Pulse(2, 0.5)
 	}
+	var progressLabel *fairy.El
+	if !planning {
+		progressLabel = fairy.Text(strconv.FormatFloat(progress, 'f', 2, 64) + "%")
+	} else if planCountKnown {
+		progressLabel = fairy.Text(T("page.transfer.item.planning.processed",
+			"processed", item.PlanProgress.Processed, "total", item.PlanProgress.Total))
+	} else {
+		bar = fairy.Box().H(8)
+	}
+	if progressLabel != nil {
+		progressLabel.FontSize(12).LineHeight(16).NoWrap().Shrink(0)
+	}
 	icon := lucide.ArrowDownToLine
 	if item.Type == "upload" {
 		icon = lucide.ArrowUpFromLine
@@ -475,11 +485,7 @@ func (s *Shell) transferRow(item transfer.Snapshot) *fairy.El {
 				fairy.Text(formatSize(item.TotalSize)).FontSize(12).LineHeight(16).NoWrap().Shrink(0),
 				fairy.Spacer(),
 				meta,
-				fairy.Text(strconv.FormatFloat(progress, 'f', 2, 64)+"%").
-					FontSize(12).
-					LineHeight(16).
-					NoWrap().
-					Shrink(0),
+				progressLabel,
 			).Gap(12).Align(fairy.Center).FontSize(12).Color(t.MutedForeground),
 		).Grow(1).MinW(0).Gap(8),
 		s.transferActions(item, status),

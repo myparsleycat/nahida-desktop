@@ -42,12 +42,19 @@ type WindowProgress struct {
 type PlanPhase string
 
 const (
+	PlanStarting        PlanPhase = "starting"
 	PlanPermissionCheck PlanPhase = "permission_check"
 	PlanParentLookup    PlanPhase = "parent_lookup"
 	PlanFileValidation  PlanPhase = "file_validation"
 	PlanDedupLookup     PlanPhase = "dedup_lookup"
 	PlanProcessing      PlanPhase = "processing"
 )
+
+type PlanProgress struct {
+	Phase     PlanPhase `json:"phase"`
+	Processed int       `json:"processed"`
+	Total     int       `json:"total"`
+}
 
 type UploadPhase string
 
@@ -146,8 +153,7 @@ type Snapshot struct {
 	DestinationTargets  []DestinationTarget  `json:"destinationTargets,omitempty"`
 	Error               string               `json:"error,omitempty"`
 	ErrorCode           string               `json:"errorCode,omitempty"`
-	PlanPhase           *PlanPhase           `json:"planPhase,omitempty"`
-	PlanProgress        *float64             `json:"planProgress,omitempty"`
+	PlanProgress        *PlanProgress        `json:"uploadPlanProgress,omitempty"`
 	UploadPhase         UploadPhase          `json:"uploadPhase,omitempty"`
 	PreparationProgress *PreparationProgress `json:"preparationProgress,omitempty"`
 }
@@ -214,14 +220,12 @@ type Updates struct {
 	DestinationTargets       []DestinationTarget
 	Error                    *string
 	ErrorCode                *string
-	PlanPhase                *PlanPhase
-	PlanProgress             *float64
+	PlanProgress             *PlanProgress
 	UploadPhase              *UploadPhase
 	PreparationProgress      *PreparationProgress
 	ClearCurrentID           bool
 	ClearError               bool
 	ClearErrorCode           bool
-	ClearPlanPhase           bool
 	ClearPlanProgress        bool
 	ClearPreparationProgress bool
 }

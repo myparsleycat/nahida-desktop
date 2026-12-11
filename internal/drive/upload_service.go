@@ -471,42 +471,39 @@ func (d *Drive) runUpload(
 	}
 
 	progressStatus := transfer.StatusProgress
+	updates := transfer.Updates{Status: &progressStatus, TransferredSize: &uploadedBytes, TransferredFiles: &uploadedFiles}
+	if len(incomplete) > 0 {
+		updates.PlanProgress = &transfer.PlanProgress{Phase: transfer.PlanStarting}
+	}
 	if err := transfers.UpdateRunning(
 		pid,
-		transfer.Updates{Status: &progressStatus, TransferredSize: &uploadedBytes, TransferredFiles: &uploadedFiles},
+		updates,
 	); err != nil {
 		return d.reportUploadFailure(transfers, pid, "prepare", err)
 	}
 	if len(incomplete) > 0 {
 		incomplete = redistributeUploadFiles(incomplete)
 		stage := "plan"
+		onPlanProgress := func(progress *transfer.PlanProgress) {
+			if ctx.Err() != nil {
+				return
+			}
+			if progress != nil {
+				stage = "plan/" + string(progress.Phase)
+			}
+			_ = transfers.UpdateRunning(pid, transfer.Updates{PlanProgress: progress, ClearPlanProgress: progress == nil})
+		}
 		plan, planErr := d.planUploadV2(
 			ctx,
 			restart.Params.DestID,
 			restart.RequestID,
 			incomplete,
 			rules,
-			func(progress UploadPlanProgress) {
-				if ctx.Err() != nil {
-					return
-				}
-				if progress.Phase != "" {
-					stage = "plan/" + string(progress.Phase)
-				}
-				percentage := 0.0
-				if progress.Total > 0 {
-					percentage = float64(progress.Processed) / float64(progress.Total) * 100
-				}
-				_ = transfers.UpdateRunning(
-					pid,
-					transfer.Updates{PlanPhase: &progress.Phase, PlanProgress: &percentage},
-				)
-			},
+			onPlanProgress,
 		)
 		if planErr != nil {
 			return d.failUploadTransfer(transfers, pid, stage, planErr)
 		}
-		_ = transfers.UpdateRunning(pid, transfer.Updates{ClearPlanPhase: true, ClearPlanProgress: true})
 		_, executeErr := d.executeUploadPlanWithRecovery(
 			ctx,
 			restart.Params.DestID,
@@ -541,6 +538,7 @@ func (d *Drive) runUpload(
 					transfer.Updates{TransferredSize: &uploadedBytes, TransferredFiles: &shownFiles},
 				)
 			},
+			onPlanProgress,
 		)
 		if executeErr != nil {
 			return d.failUploadTransfer(transfers, pid, "execute", executeErr)
@@ -553,12 +551,10 @@ func (d *Drive) runUpload(
 	total := preparation.TotalSize
 	hundred := 100.0
 	if err := transfers.UpdateRunning(pid, transfer.Updates{
-		Status:            &completed,
-		TransferredSize:   &total,
-		TransferredFiles:  lo.ToPtr(len(preparation.Files)),
-		Progress:          &hundred,
-		ClearPlanPhase:    true,
-		ClearPlanProgress: true,
+		Status:           &completed,
+		TransferredSize:  &total,
+		TransferredFiles: lo.ToPtr(len(preparation.Files)),
+		Progress:         &hundred,
 	}); err != nil {
 		return d.reportUploadFailure(transfers, pid, "finalize", err)
 	}
@@ -606,11 +602,9 @@ func (d *Drive) failUploadTransfer(transfers *transfer.Transfer, pid, stage stri
 		}
 	}
 	updateErr := transfers.UpdateRunning(pid, transfer.Updates{
-		Status:            &status,
-		Error:             &message,
-		ErrorCode:         &code,
-		ClearPlanPhase:    true,
-		ClearPlanProgress: true,
+		Status:    &status,
+		Error:     &message,
+		ErrorCode: &code,
 	})
 	reported := d.reportUploadFailure(transfers, pid, stage, failure)
 	if updateErr == nil {

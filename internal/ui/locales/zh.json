@@ -252,11 +252,13 @@
           "waiting": "正在等待服务器响应"
         },
         "planning": {
+          "starting": "服务器正在准备上传",
           "permission_check": "正在检查权限",
           "parent_lookup": "正在查找上级文件夹",
           "file_validation": "正在验证文件",
-          "dedup_lookup": "正在检查重复",
-          "processing": "正在处理文件"
+          "dedup_lookup": "正在检查已有文件",
+          "processing": "正在处理文件条目",
+          "processed": "已处理 {{processed}} / {{total}} 项"
         },
         "error": {
           "upload_source_changed": "源文件“{{name}}”已更改。请重新选择文件并开始新的上传。",

@@ -252,11 +252,13 @@
           "waiting": "サーバーの応答を待機中"
         },
         "planning": {
+          "starting": "サーバーでアップロードを準備中",
           "permission_check": "権限を確認中",
           "parent_lookup": "親フォルダーを検索中",
           "file_validation": "ファイルを検証中",
-          "dedup_lookup": "重複を確認中",
-          "processing": "ファイルを処理中"
+          "dedup_lookup": "既存ファイルを確認中",
+          "processing": "ファイル項目を処理中",
+          "processed": "{{processed}} / {{total}} 件を処理済み"
         },
         "error": {
           "upload_source_changed": "元のファイル「{{name}}」が変更されました。ファイルを再選択して、新しいアップロードを開始してください。",

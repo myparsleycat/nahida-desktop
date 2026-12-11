@@ -287,12 +287,13 @@ func (t *Transfer) IsFileCompleted(pid, fileID string) bool {
 	return ok
 }
 
-// setStatus is the only writer of Snapshot.Status, so preparation progress
-// never outlives the preparing state.
 func setStatus(record *Snapshot, status Status) {
 	record.Status = status
 	if status != StatusPreparing {
 		record.PreparationProgress = nil
+	}
+	if status != StatusProgress {
+		record.PlanProgress = nil
 	}
 }
 
@@ -350,12 +351,8 @@ func applyUpdates(record *Snapshot, updates Updates) {
 	if updates.ErrorCode != nil {
 		record.ErrorCode = *updates.ErrorCode
 	}
-	if updates.PlanPhase != nil {
-		phase := *updates.PlanPhase
-		record.PlanPhase = &phase
-	}
-	if updates.PlanProgress != nil {
-		progress := clamp(*updates.PlanProgress, 0, 100)
+	if updates.PlanProgress != nil && record.Status == StatusProgress {
+		progress := *updates.PlanProgress
 		record.PlanProgress = &progress
 	}
 	if updates.UploadPhase != nil && record.Status == StatusProgress {
@@ -380,9 +377,6 @@ func applyUpdates(record *Snapshot, updates Updates) {
 	}
 	if updates.ClearErrorCode {
 		record.ErrorCode = ""
-	}
-	if updates.ClearPlanPhase {
-		record.PlanPhase = nil
 	}
 	if updates.ClearPlanProgress {
 		record.PlanProgress = nil
@@ -457,11 +451,12 @@ func CalculateWindowProgress(transfers []Snapshot) *WindowProgress {
 	mode := WindowProgressNormal
 	switch {
 	case slices.ContainsFunc(remaining, func(item Snapshot) bool {
-		return item.Status == StatusProgress
+		return item.Status == StatusProgress && item.PlanProgress == nil
 	}):
 		mode = WindowProgressNormal
 	case slices.ContainsFunc(remaining, func(item Snapshot) bool {
-		return item.Status == StatusPreparing || item.Status == StatusPending
+		return item.Status == StatusPreparing || item.Status == StatusPending ||
+			(item.Status == StatusProgress && item.PlanProgress != nil)
 	}):
 		mode = WindowProgressIndeterminate
 	case slices.ContainsFunc(remaining, func(item Snapshot) bool {
@@ -544,10 +539,6 @@ func cloneSnapshot(snapshot Snapshot) Snapshot {
 	if snapshot.QueueGroupID != nil {
 		id := *snapshot.QueueGroupID
 		snapshot.QueueGroupID = &id
-	}
-	if snapshot.PlanPhase != nil {
-		phase := *snapshot.PlanPhase
-		snapshot.PlanPhase = &phase
 	}
 	if snapshot.PlanProgress != nil {
 		progress := *snapshot.PlanProgress
