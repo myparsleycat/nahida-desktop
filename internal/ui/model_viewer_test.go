@@ -3,9 +3,14 @@ package ui
 import (
 	"context"
 	"errors"
+	"image"
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/myparsleycat/fairy"
+
+	modelviewer "nahida.live/desktop/internal/tools/model_viewer"
 )
 
 func TestViewerFrameClockSkipsMissedSlots(t *testing.T) {
@@ -64,6 +69,79 @@ func TestViewerViewportsShareFrameSlot(t *testing.T) {
 	second.didDraw(next)
 	if clock.timer != nil {
 		t.Fatal("painting the last pending layer did not stop the timer")
+	}
+}
+
+func TestViewerViewportShadowMapFollowsZoomAndSurfaceSize(t *testing.T) {
+	t.Parallel()
+	viewer := &ModelViewer{scene: &viewerScene{}}
+	viewport := &viewerViewport{
+		frames: &viewerFrameClock{},
+		options: viewerDrawOptions{
+			camera:  orbitCamera{radius: 0.5},
+			toon:    &viewerToonDraw{style: viewerToonStyle{SelfShadow: true}},
+			minimum: vec3{-0.25, -0.5, -0.1},
+			maximum: vec3{0.25, 0.5, 0.1},
+		},
+	}
+	for _, test := range []struct {
+		name     string
+		size     image.Point
+		distance float64
+		yaw      float64
+		want     uint32
+	}{
+		{"small model in a wide viewport", image.Pt(3840, 1080), 4, 0, 1024},
+		{"orbit past the 1024 threshold", image.Pt(3840, 1080), 1.7, 0.08, 2048},
+		{"orbit just below the 1024 threshold", image.Pt(3840, 1080), 1.7, 0, 2048},
+		{"zoom out beyond the 1024 margin", image.Pt(3840, 1080), 2, 0, 1024},
+		{"zoom in", image.Pt(3840, 1080), 1.1, 0, 2048},
+		{"larger surface", image.Pt(3840, 2160), 1.1, 0, 4096},
+		{"zoom out just below the 2048 threshold", image.Pt(3840, 2160), 1.7, 0, 4096},
+		{"orbit back above the 2048 threshold", image.Pt(3840, 2160), 1.7, 0.08, 4096},
+		{"zoom out beyond the 2048 margin", image.Pt(3840, 2160), 2, 0, 2048},
+		{"bounds cross the camera plane", image.Pt(3840, 1080), 0.1, 0, 4096},
+		{"zoom out by two tiers", image.Pt(3840, 1080), 4, 0, 1024},
+	} {
+		viewport.options.camera.distance = test.distance
+		viewport.options.camera.yaw = test.yaw
+		frame := viewer.startViewportDraw(viewport, 1, test.size, time.Unix(0, 0))
+		if got := frame.options.shadowMapSize; got != test.want {
+			t.Errorf("%s: shadow map size = %d, want %d", test.name, got, test.want)
+		}
+	}
+}
+
+func TestViewerPNGCaptureKeepsViewportShadowMap(t *testing.T) {
+	viewer := &ModelViewer{
+		camera: orbitCamera{distance: 3, radius: 1},
+		scene: &viewerScene{
+			transport: modelviewer.ModelViewerTransport{MaterialProfile: gimiProfile},
+			gpu:       &viewerGPUSet{},
+			world:     identity4(),
+		},
+		surfaceSize: [2]int{320, 180},
+	}
+	defer viewer.renderer.release()
+	if err := fairy.UseDevice(func(g fairy.GPU) error {
+		viewer.scene.gpu.generation = g.Generation
+		viewer.renderer.generation = g.Generation
+		return viewer.renderer.shadowTargets(g.Device, 1024)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	shadow := viewer.renderer.shadow
+
+	shot, err := viewer.capture(1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer shot.Release()
+	if _, err := shot.NRGBA(); err != nil {
+		t.Fatal(err)
+	}
+	if viewer.renderer.shadow != shadow {
+		t.Fatalf("PNG capture replaced the viewport's 1024 shadow map with size %d", viewer.renderer.shadowSize)
 	}
 }
 

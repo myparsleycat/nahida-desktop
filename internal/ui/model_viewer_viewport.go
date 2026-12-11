@@ -2,6 +2,7 @@ package ui
 
 import (
 	"image"
+	"math"
 	"time"
 
 	"github.com/myparsleycat/fairy"
@@ -10,17 +11,18 @@ import (
 const viewerFrameInterval = time.Second / 60
 
 type viewerViewport struct {
-	window      *fairy.Window
-	frames      *viewerFrameClock
-	options     viewerDrawOptions
-	shadow      wallpaperShadowFootprint
-	targets     viewerTargetLease
-	version     uint64
-	retain      uint64
-	drawn       bool
-	invalidated bool
-	wallpaper   bool
-	composite   bool
+	window        *fairy.Window
+	frames        *viewerFrameClock
+	options       viewerDrawOptions
+	shadow        wallpaperShadowFootprint
+	shadowMapSize uint32
+	targets       viewerTargetLease
+	version       uint64
+	retain        uint64
+	drawn         bool
+	invalidated   bool
+	wallpaper     bool
+	composite     bool
 }
 
 type viewerFrameClock struct {
@@ -211,7 +213,47 @@ func (v *ModelViewer) startViewportDraw(
 	if viewport.frames.shared {
 		return v.wallpaperDrawFrame(viewport, generation, now)
 	}
-	return v.prepareDrawFrame(viewport.options, now)
+	frame := v.prepareDrawFrame(viewport.options, now)
+	opts := &frame.options
+	if toon := opts.toon; !viewport.wallpaper && toon != nil && toon.style.SelfShadow && toon.profile != efmiProfile {
+		pixels := opts.projectedModelPixels(size)
+		opts.shadowMapSize = shadowMapSizeForPixels(pixels)
+		if opts.shadowMapSize < viewport.shadowMapSize {
+			const shadowDowngradeRatio = 0.9
+			opts.shadowMapSize = shadowMapSizeForPixels(pixels / shadowDowngradeRatio)
+		}
+	}
+	viewport.shadowMapSize = opts.shadowMapSize
+	return frame
+}
+
+func (opts *viewerDrawOptions) projectedModelPixels(size image.Point) float32 {
+	aspect := opts.aspect
+	if aspect <= 0 {
+		aspect = float64(size.X) / float64(max(size.Y, 1))
+	}
+	view, projection := opts.camera.view(), opts.camera.projection(aspect)
+	left, bottom, right, top := math.Inf(1), math.Inf(1), math.Inf(-1), math.Inf(-1)
+	for corner := range 8 {
+		point := opts.minimum
+		for axis := range 3 {
+			if corner&(1<<axis) != 0 {
+				point[axis] = opts.maximum[axis]
+			}
+		}
+		point = view.point(point)
+		clip := projection.point(point)
+		depth := -point[2]
+		// A box crossing the near plane cannot yield a reliable projected size from its corners.
+		if depth <= 0 || clip[2] < 0 {
+			return 0
+		}
+		x, y := clip[0]/depth, clip[1]/depth
+		left, bottom, right, top = min(left, x), min(bottom, y), max(right, x), max(top, y)
+	}
+	width := (right - left) * float64(size.X) / 2
+	height := (top - bottom) * float64(size.Y) / 2
+	return float32(max(width, height) * shadowFootprintPadding)
 }
 
 func (v *ModelViewer) redrawViewports() {

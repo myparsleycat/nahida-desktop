@@ -513,7 +513,7 @@ func (v *ModelViewer) wallpaperDrawFrame(
 			pixels *= float32(scale)
 		}
 	}
-	result.options.shadowMapSize = wallpaperShadowMapSize(pixels)
+	result.options.shadowMapSize = shadowMapSizeForPixels(pixels)
 	return result
 }
 
@@ -525,17 +525,6 @@ func wallpaperShadowScale(reference, camera orbitCamera) float64 {
 		return math.Inf(1)
 	}
 	return (referenceDepth * math.Tan(reference.lens()/2)) / (depth * math.Tan(camera.lens()/2))
-}
-
-func wallpaperShadowMapSize(pixels float32) uint32 {
-	switch {
-	case pixels > 0 && pixels <= 1024:
-		return 1024
-	case pixels > 0 && pixels <= 2048:
-		return 2048
-	default:
-		return viewerShadowMapSize
-	}
 }
 
 func (v *ModelViewer) isWallpaperPlayback() bool {

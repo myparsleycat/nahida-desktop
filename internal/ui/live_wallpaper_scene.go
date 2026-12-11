@@ -78,8 +78,7 @@ func (b wallpaperModelBounds) shadowPixels(width, height float32) float32 {
 		return float32(math.Inf(1))
 	}
 	// The stored silhouette describes one pose. Leave room for motion and for the shadow camera's wider frustum.
-	const padding = 1.25
-	return height * float32(max(b[2]-b[0], b.height())*padding)
+	return height * float32(max(b[2]-b[0], b.height())*shadowFootprintPadding)
 }
 
 func (b wallpaperModelBounds) resize(layer WallpaperLayer, aspect, height float64) WallpaperLayer {

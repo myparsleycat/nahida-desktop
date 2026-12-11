@@ -52,12 +52,12 @@ func TestWallpaperFrameUsesOneCameraForBothCrops(t *testing.T) {
 	}
 }
 
-func TestWallpaperShadowMapSize(t *testing.T) {
+func TestShadowMapSizeForPixels(t *testing.T) {
 	for _, test := range []struct {
 		pixels float32
 		want   uint32
 	}{{0, 4096}, {1024, 1024}, {1024.5, 2048}, {2048, 2048}, {2048.5, 4096}} {
-		if got := wallpaperShadowMapSize(test.pixels); got != test.want {
+		if got := shadowMapSizeForPixels(test.pixels); got != test.want {
 			t.Errorf("shadow size for %g pixels = %d, want %d", test.pixels, got, test.want)
 		}
 	}
@@ -79,7 +79,7 @@ func TestWallpaperShadowMapUsesModelBounds(t *testing.T) {
 		{"clipped horizontally", wallpaperModelBounds{-0.25, -0.2, 0.1, 0.2}, 540, 1080, 4096},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			size := wallpaperShadowMapSize(test.bounds.shadowPixels(test.width, test.height))
+			size := shadowMapSizeForPixels(test.bounds.shadowPixels(test.width, test.height))
 			if size != test.want {
 				t.Errorf("shadow map size = %d, want %d", size, test.want)
 			}

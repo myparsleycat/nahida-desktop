@@ -249,8 +249,21 @@ const (
 	viewerFlagEFMIStockCutout = 1 << 31
 )
 
-// viewerShadowMapSize is the React viewer's key light shadow map size.
-const viewerShadowMapSize = 4096
+const (
+	viewerShadowMapSize    = 4096
+	shadowFootprintPadding = 1.25
+)
+
+func shadowMapSizeForPixels(pixels float32) uint32 {
+	switch {
+	case pixels > 0 && pixels <= 1024:
+		return 1024
+	case pixels > 0 && pixels <= 2048:
+		return 2048
+	default:
+		return viewerShadowMapSize
+	}
+}
 
 // viewerToonDraw is the toon shading a draw applies, or nil without Toon Shadows.
 type viewerToonDraw struct {

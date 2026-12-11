@@ -710,9 +710,13 @@ func (v *ModelViewer) captureImage(width, height int, opts viewerDrawOptions) (*
 		return nil, errViewerCaptureNotReady
 	}
 	opts.morph = float32(v.interpolation(trackMod, time.Now()))
+	var renderer viewerRenderer
+	defer renderer.release()
 	var drawErr error
 	shot, err := fairy.SurfaceImage(width, height, 1, func(f fairy.SurfaceFrame) {
-		drawErr = v.renderer.draw(f, scene, opts, nil)
+		drawErr = renderer.draw(f, scene, opts, nil)
+		// The capture can upload changed geometry into buffers shared with the viewport.
+		v.renderer.shadowDrawn = false
 	})
 	if err != nil {
 		return nil, err
