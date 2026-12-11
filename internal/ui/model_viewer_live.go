@@ -97,8 +97,14 @@ func (v *ModelViewer) loadLiveTexture(scene *viewerScene, key string, entry mode
 	}
 	ctx, read, log, normalXY := v.ctx, v.read, v.log, scene.transport.NormalXYReconstruct
 	entries := map[string]modelviewer.ModelViewerTextureTransport{key: entry}
+	var colorKeys map[string]bool
+	if entry.Encoding == "dds" {
+		colorKeys = scene.colorTextureKeys()
+	}
 	go func() {
-		textures, generations, err := uploadViewerTextures(ctx, read, log, entries, normalXY)
+		textures, generations, err := uploadViewerTextures(
+			ctx, read, v.tools.ViewerTextureDDS, log, entries, colorKeys, normalXY,
+		)
 		fairy.Go(func() {
 			texture, uploaded := textures[key]
 			if v.liveTextureWanted[key] != entry.URL || !v.liveUploadReady(scene, gpu, fairy.DeviceGeneration()) ||
@@ -118,6 +124,7 @@ func (v *ModelViewer) loadLiveTexture(scene *viewerScene, key string, entry mode
 			}
 			old, replaced := gpu.textures[key]
 			gpu.textures[key] = texture
+			v.textureUpgradesPending = v.textureUpgradesPending || texture.upgrade != nil
 			if replaced {
 				old.release()
 			}

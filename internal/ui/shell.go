@@ -142,6 +142,7 @@ type Shell struct {
 	paths []pathPrompt
 	// viewers are the open model viewers, in dialogs, tools and their own windows.
 	viewers                         map[*ModelViewer]struct{}
+	wallpaperBudget                 wallpaperRenderBudget
 	toonStyles, characterToonStyles viewerToonRecords
 	// download is the mod manager download the user is choosing a folder for.
 	download *pathPrompt

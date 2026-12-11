@@ -16,6 +16,7 @@ type viewerDeviceResources struct {
 	closed     bool
 	pipeline   viewerPipeline
 	blit       viewerBlitPipeline
+	composite  wallpaperCompositePipeline
 	samples    [2]uint32
 	targets    map[viewerTargetKey]*viewerTargets
 }
@@ -51,6 +52,7 @@ func (c *viewerDeviceResources) release() {
 	c.targets = nil
 	c.samples = [2]uint32{}
 	c.blit.release()
+	c.composite.release()
 	c.pipeline.release()
 }
 
@@ -58,6 +60,7 @@ type viewerTargetKey struct {
 	width, height uint32
 	samples       uint32
 	depthFormat   uint32
+	offscreen     bool
 }
 
 type viewerTargetLease struct {
@@ -72,12 +75,14 @@ func (l *viewerTargetLease) release() {
 }
 
 type viewerTargets struct {
-	refs      int
-	color     d3d.Texture2D
-	colorRTV  d3d.RenderTargetView
-	depth     d3d.Texture2D
-	dsv       d3d.DepthStencilView
-	efmiDepth viewerDepthTexture
+	refs          int
+	color         d3d.Texture2D
+	colorRTV      d3d.RenderTargetView
+	colorSRV      d3d.ShaderResourceView
+	depth         d3d.Texture2D
+	dsv           d3d.DepthStencilView
+	efmiDepth     viewerDepthTexture
+	width, height uint32
 }
 
 func (t *viewerTargets) release() {
@@ -85,6 +90,7 @@ func (t *viewerTargets) release() {
 	t.dsv.Release()
 	t.depth.Release()
 	t.colorRTV.Release()
+	t.colorSRV.Release()
 	t.color.Release()
 	*t = viewerTargets{}
 }
@@ -103,27 +109,21 @@ func (c *viewerDeviceResources) releaseTarget(l *viewerTargetLease) {
 func (c *viewerDeviceResources) acquireTarget(
 	dev d3d.Device, l *viewerTargetLease, width, height int, singleSample, stencil bool,
 ) error {
-	key := viewerTargetKey{
-		width: uint32(width), height: uint32(height), samples: 1, depthFormat: d3d.FORMAT_D32_FLOAT,
-	}
-	formatIndex := 0
+	return c.acquireRenderTarget(dev, l, width, height, singleSample, stencil, false)
+}
+
+func (c *viewerDeviceResources) acquireRenderTarget(
+	dev d3d.Device, l *viewerTargetLease, width, height int, singleSample, stencil, offscreen bool,
+) error {
+	samples := uint32(1)
+	format := uint32(d3d.FORMAT_D32_FLOAT)
 	if stencil {
-		key.depthFormat = d3d.FORMAT_D24_UNORM_S8_UINT
-		formatIndex = 1
+		format = d3d.FORMAT_D24_UNORM_S8_UINT
 	}
 	if !singleSample {
-		if c.samples[formatIndex] == 0 {
-			c.samples[formatIndex] = 1
-			for _, count := range [...]uint32{4, 2} {
-				if dev.MultisampleQualityLevels(d3d.FORMAT_B8G8R8A8_UNORM, count) > 0 &&
-					dev.MultisampleQualityLevels(key.depthFormat, count) > 0 {
-					c.samples[formatIndex] = count
-					break
-				}
-			}
-		}
-		key.samples = c.samples[formatIndex]
+		samples = c.targetSamples(dev, format)
 	}
+	key := newViewerTargetKey(uint32(width), uint32(height), samples, format, offscreen)
 	targets := c.targets[key]
 	if targets != nil && l.targets == targets {
 		return nil
@@ -145,6 +145,28 @@ func (c *viewerDeviceResources) acquireTarget(
 	return nil
 }
 
+func newViewerTargetKey(width, height, samples, format uint32, offscreen bool) viewerTargetKey {
+	return viewerTargetKey{width, height, samples, format, offscreen && samples == 1}
+}
+
+func (c *viewerDeviceResources) targetSamples(dev d3d.Device, depthFormat uint32) uint32 {
+	index := 0
+	if depthFormat == d3d.FORMAT_D24_UNORM_S8_UINT {
+		index = 1
+	}
+	if c.samples[index] == 0 {
+		c.samples[index] = 1
+		for _, count := range [...]uint32{4, 2} {
+			if dev.MultisampleQualityLevels(d3d.FORMAT_B8G8R8A8_UNORM, count) > 0 &&
+				dev.MultisampleQualityLevels(depthFormat, count) > 0 {
+				c.samples[index] = count
+				break
+			}
+		}
+	}
+	return c.samples[index]
+}
+
 func (t *viewerTargets) create(dev d3d.Device, key viewerTargetKey) error {
 	desc := d3d.Texture2DDesc{
 		Width: key.width, Height: key.height, MipLevels: 1, ArraySize: 1,
@@ -152,15 +174,20 @@ func (t *viewerTargets) create(dev d3d.Device, key viewerTargetKey) error {
 		BindFlags: d3d.BIND_RENDER_TARGET,
 	}
 	var err error
-	if key.samples > 1 {
+	if key.samples > 1 || key.offscreen {
 		// A render-target-only color texture can resolve with stray pixels along triangle edges.
 		desc.BindFlags |= d3d.BIND_SHADER_RESOURCE
 		if t.color, err = dev.CreateTexture2D(&desc, nil); err != nil {
 			return err
 		}
-		if t.colorRTV, err = dev.CreateRenderTargetView(t.color, &d3d.RTVDesc{
-			Format: d3d.FORMAT_B8G8R8A8_UNORM, ViewDimension: d3d.RTV_DIMENSION_TEXTURE2DMS,
-		}); err != nil {
+		rtv := d3d.RTVDesc{Format: desc.Format, ViewDimension: d3d.RTV_DIMENSION_TEXTURE2D}
+		if key.samples > 1 {
+			rtv.ViewDimension = d3d.RTV_DIMENSION_TEXTURE2DMS
+		}
+		if t.colorRTV, err = dev.CreateRenderTargetView(t.color, &rtv); err != nil {
+			return err
+		}
+		if t.colorSRV, err = dev.CreateShaderResourceView(t.color, nil); err != nil {
 			return err
 		}
 	}
@@ -173,5 +200,6 @@ func (t *viewerTargets) create(dev d3d.Device, key viewerTargetKey) error {
 		dsvDesc.ViewDimension = d3d.DSV_DIMENSION_TEXTURE2DMS
 	}
 	t.dsv, err = dev.CreateDepthStencilView(t.depth, &dsvDesc)
+	t.width, t.height = key.width, key.height
 	return err
 }

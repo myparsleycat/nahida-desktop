@@ -14,6 +14,7 @@ import (
 
 	"github.com/myparsleycat/fairy"
 
+	"nahida.live/desktop/internal/infra"
 	"nahida.live/desktop/internal/platform"
 	modelviewer "nahida.live/desktop/internal/tools/model_viewer"
 )
@@ -64,6 +65,21 @@ func (b wallpaperModelBounds) viewportRect(layer WallpaperLayer, w, h float32) (
 	return w*float32(layer.Center[0]) + float32(frameHeight*b[0]),
 		h*float32(layer.Center[1]) + float32(frameHeight*b[1]),
 		float32(frameHeight * (b[2] - b[0])), float32(frameHeight * b.height())
+}
+
+func (b wallpaperModelBounds) shadowPixels(width, height float32) float32 {
+	if !b.valid() {
+		return max(width, height)
+	}
+	reference := wallpaperReferenceSize(float64(width) / float64(height))
+	halfWidth := float64(reference.X) / (2 * float64(reference.Y))
+	// The alpha readback cannot measure how far a silhouette touching the frame extends beyond it.
+	if b[1] <= -0.5 || b[3] >= 0.5 || b[0] <= -halfWidth || b[2] >= halfWidth {
+		return float32(math.Inf(1))
+	}
+	// The stored silhouette describes one pose. Leave room for motion and for the shadow camera's wider frustum.
+	const padding = 1.25
+	return height * float32(max(b[2]-b[0], b.height())*padding)
 }
 
 func (b wallpaperModelBounds) resize(layer WallpaperLayer, aspect, height float64) WallpaperLayer {
@@ -384,6 +400,20 @@ type wallpaperCanvas struct {
 	background    image.Image
 	frames        viewerFrameClock
 	playback      *WallpaperPlayback
+	window        *fairy.Window
+	plan          wallpaperOutputPlan
+	outputSize    image.Point
+	composite     bool
+	hidden        bool
+	layers        []wallpaperLayerDraw
+	prepared      []wallpaperPreparedLayer
+	targets       [2]viewerTargetLease
+	images        map[*viewerViewport]wallpaperLayerImage
+	imageDevice   uint64
+	sampleDevice  uint64
+	samples       [2]uint32
+	version       uint64
+	drawErrors    infra.DiagnosticThrottle
 }
 
 func (c *wallpaperCanvas) view(
@@ -429,10 +459,7 @@ func (c *wallpaperCanvas) view(
 	}
 	aspect := float64(scene.Size.X) / float64(scene.Size.Y)
 	now := time.Now()
-	frames := &c.frames
-	if c.playback != nil {
-		frames = &c.playback.frames
-	}
+	var layers []wallpaperLayerDraw
 	for i, layer := range scene.Layers {
 		if layer.Hidden || i >= len(viewers) || viewers[i] == nil || !viewers[i].wallpaperReady {
 			continue
@@ -451,9 +478,63 @@ func (c *wallpaperCanvas) view(
 			float64(lw), float64(lh), float64(x0-x), float64(y0-y), float64(x1-x0), float64(y1-y0),
 		)
 		viewer := viewers[i]
-		layerPixels := max(lw, lh) * cx.Window().Scale()
-		surface := viewer.wallpaperSurface(cx, frames, aspect, projection, layerPixels, now)
-		canvas.Child(fairy.Box(surface).Key(viewer.wallpaperKey+".layer").Left(x0).Top(y0).Size(x1-x0, y1-y0))
+		if c.playback != nil {
+			window := cx.Window()
+			scale := window.Scale()
+			rect := wallpaperPixelRect(left+x0, top+y0, left+x1, top+y1, scale)
+			if rect.Empty() {
+				viewer.removeViewport(window)
+				continue
+			}
+			shadow := wallpaperShadowFootprint{
+				pixels: layer.ModelBounds.shadowPixels(lw*scale, lh*scale), measured: layer.ModelBounds.valid(),
+			}
+			viewport := viewer.wallpaperViewport(window, &c.playback.frames, aspect, projection, shadow, now)
+			layers = append(layers, wallpaperLayerDraw{
+				viewer, viewport, rect, viewer.toonActive() && viewer.toonProfile() == efmiProfile,
+			})
+		} else {
+			surface := viewer.wallpaperSurface(cx, &c.frames, aspect, projection, now)
+			canvas.Child(fairy.Box(surface).Key(viewer.wallpaperKey+".layer").Left(x0).Top(y0).Size(x1-x0, y1-y0))
+		}
+	}
+	if c.playback != nil {
+		changed := !slices.Equal(layers, c.layers)
+		if changed {
+			c.layers = layers
+			c.version++
+			c.releaseMissingImages()
+		}
+		root.Child(canvas)
+		pixelScale := cx.Window().Scale()
+		output := wallpaperPixelRect(0, 0, c.width, c.height, pixelScale).Size()
+		if changed || c.outputSize != output || c.sampleDevice != fairy.DeviceGeneration() || c.samples[0] == 0 {
+			c.outputSize = output
+			c.plan = c.planOutput(output)
+			c.playback.budget.update(c, !c.hidden)
+		}
+		if c.composite {
+			for _, layer := range c.layers {
+				if !layer.viewport.composite {
+					layer.viewport.targets.release()
+					layer.viewport.composite = true
+				}
+			}
+			root.Child(
+				fairy.Surface(c.render).Key(wallpaperCompositeKey).Retain(c.version).Left(0).Top(0).WFull().HFull(),
+			)
+		} else {
+			c.releaseTargets()
+			for _, layer := range c.layers {
+				layer.viewport.composite = false
+				rect := layer.rect
+				surface := layer.viewer.viewportSurface(cx, viewerDrawOptions{}, &c.playback.frames, now)
+				root.Child(fairy.Box(surface).Key(layer.viewer.wallpaperKey+".layer").
+					Left(float32(rect.Min.X)/pixelScale).Top(float32(rect.Min.Y)/pixelScale).
+					Size(float32(rect.Dx())/pixelScale, float32(rect.Dy())/pixelScale))
+			}
+		}
+		return root
 	}
 	if overlay != nil {
 		canvas.Child(overlay(w, h))
@@ -478,11 +559,14 @@ type WallpaperPlayback struct {
 	viewers []*ModelViewer
 	paused  bool
 	frames  viewerFrameClock
+	outputs map[*fairy.Window]*wallpaperCanvas
+	budget  *wallpaperRenderBudget
 }
 
 func (s *Shell) NewWallpaperPlayback(scene WallpaperScene, done func(error)) *WallpaperPlayback {
 	playback := &WallpaperPlayback{
 		scene: scene, viewers: make([]*ModelViewer, len(scene.Layers)), frames: viewerFrameClock{shared: true},
+		budget: &s.wallpaperBudget,
 	}
 	remaining := 0
 	for _, layer := range scene.Layers {
@@ -514,17 +598,34 @@ func (s *Shell) NewWallpaperPlayback(scene WallpaperScene, done func(error)) *Wa
 }
 
 func (p *WallpaperPlayback) OutputView(size image.Point, crop image.Rectangle) func(*fairy.Cx) *fairy.El {
+	if p.budget == nil {
+		p.budget = &wallpaperRenderBudget{}
+	}
 	canvas := &wallpaperCanvas{playback: p}
 	return func(cx *fairy.Cx) *fairy.El {
 		if !p.scene.layersSettled(p.viewers) {
 			return fairy.Box().WFull().HFull()
 		}
+		if p.outputs == nil {
+			p.outputs = make(map[*fairy.Window]*wallpaperCanvas)
+		}
+		canvas.window = cx.Window()
+		p.outputs[canvas.window] = canvas
 		return canvas.view(cx, p.scene, p.viewers, size, crop, nil)
 	}
 }
 
 func (p *WallpaperPlayback) WindowVisibilityChanged(window *fairy.Window) {
 	visible := window.IsVisible()
+	if canvas := p.outputs[window]; canvas != nil && canvas.hidden == visible {
+		canvas.hidden = !visible
+		p.budget.update(canvas, visible)
+		if visible {
+			window.Update()
+		} else {
+			canvas.releaseTargets()
+		}
+	}
 	for _, viewer := range p.viewers {
 		if viewer == nil {
 			continue
@@ -540,6 +641,11 @@ func (p *WallpaperPlayback) WindowVisibilityChanged(window *fairy.Window) {
 }
 
 func (p *WallpaperPlayback) RemoveWindow(window *fairy.Window) {
+	if canvas := p.outputs[window]; canvas != nil {
+		canvas.releaseTargets()
+		p.budget.update(canvas, false)
+		delete(p.outputs, window)
+	}
 	for _, viewer := range p.viewers {
 		if viewer != nil {
 			viewer.removeViewport(window)
@@ -563,6 +669,11 @@ func (p *WallpaperPlayback) SetPaused(paused bool) {
 }
 
 func (p *WallpaperPlayback) Close() {
+	for _, canvas := range p.outputs {
+		canvas.releaseTargets()
+		p.budget.update(canvas, false)
+	}
+	clear(p.outputs)
 	for _, viewer := range p.viewers {
 		if viewer != nil {
 			viewer.Close()

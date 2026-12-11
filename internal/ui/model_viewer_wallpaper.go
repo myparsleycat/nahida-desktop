@@ -347,15 +347,21 @@ func (s *Shell) NewWallpaperViewer(w ViewerWallpaper, loaded func(error)) *Model
 	return v
 }
 
-func (v *ModelViewer) measureWallpaperModel(aspect float64, camera orbitCamera) (wallpaperModelBounds, bool) {
+func wallpaperReferenceSize(aspect float64) image.Point {
 	const referenceSize = 512
 	aspect = min(max(aspect, 1/maxWallpaperReferenceAspect), maxWallpaperReferenceAspect)
-	width := int(math.Round(referenceSize * min(aspect, 1)))
-	height := int(math.Round(referenceSize / max(aspect, 1)))
+	return image.Pt(
+		int(math.Round(referenceSize*min(aspect, 1))),
+		int(math.Round(referenceSize/max(aspect, 1))),
+	)
+}
+
+func (v *ModelViewer) measureWallpaperModel(aspect float64, camera orbitCamera) (wallpaperModelBounds, bool) {
+	size := wallpaperReferenceSize(aspect)
 	opts := v.drawOptions([4]float32{})
-	opts.aspect, opts.camera = float64(width)/float64(height), camera
+	opts.aspect, opts.camera = float64(size.X)/float64(size.Y), camera
 	opts.singleSample = true
-	shot, err := v.captureImage(width, height, opts)
+	shot, err := v.captureImage(size.X, size.Y, opts)
 	if errors.Is(err, errViewerCaptureNotReady) {
 		return wallpaperModelBounds{}, false
 	}
@@ -398,27 +404,40 @@ func wallpaperAlphaBounds(frame *image.NRGBA) wallpaperModelBounds {
 }
 
 func (v *ModelViewer) wallpaperSurface(
-	cx *fairy.Cx, frames *viewerFrameClock, aspect float64, projection [4]float64, layerPixels float32, now time.Time,
+	cx *fairy.Cx, frames *viewerFrameClock, aspect float64, projection [4]float64, now time.Time,
 ) *fairy.El {
-	if frames.shared {
-		v.syncWallpaperRenderSettings()
-		viewport := v.viewport(cx.Window(), frames)
-		changed := viewport.options.aspect != aspect || viewport.options.crop != projection ||
-			viewport.layerPixels != layerPixels
-		viewport.options.aspect, viewport.options.crop, viewport.layerPixels = aspect, projection, layerPixels
-		generation := fairy.DeviceGeneration()
-		if v.wallpaperFrame.generation == 0 {
-			v.updateWallpaperFrame(viewport, generation, now)
-		}
-		if changed || v.wallpaperFrame.revision != v.revision || v.wallpaperFrame.generation != generation {
-			v.requestViewportFrame(viewport)
-		}
-		return v.viewportSurface(cx, viewerDrawOptions{}, frames, now)
-	}
 	style := v.prepareWallpaperFrame(now)
 	opts := v.drawOptionsWithToon([4]float32{}, style)
 	opts.aspect, opts.crop = aspect, projection
 	return v.viewportSurface(cx, opts, frames, now)
+}
+
+type wallpaperShadowFootprint struct {
+	pixels   float32
+	measured bool
+}
+
+func (v *ModelViewer) wallpaperViewport(
+	window *fairy.Window,
+	frames *viewerFrameClock,
+	aspect float64,
+	projection [4]float64,
+	shadow wallpaperShadowFootprint,
+	now time.Time,
+) *viewerViewport {
+	v.syncWallpaperRenderSettings()
+	viewport := v.viewport(window, frames)
+	changed := viewport.options.aspect != aspect || viewport.options.crop != projection ||
+		viewport.shadow != shadow
+	viewport.options.aspect, viewport.options.crop, viewport.shadow = aspect, projection, shadow
+	generation := fairy.DeviceGeneration()
+	if v.wallpaperFrame.generation == 0 {
+		v.updateWallpaperFrame(viewport, generation, now)
+	}
+	if changed || v.wallpaperFrame.revision != v.revision || v.wallpaperFrame.generation != generation {
+		v.requestViewportFrame(viewport)
+	}
+	return viewport
 }
 
 type wallpaperRenderSettings struct {
@@ -457,7 +476,7 @@ func (v *ModelViewer) updateWallpaperFrame(viewport *viewerViewport, generation 
 	}
 	now = viewport.frames.timeForFrame(now)
 	style := v.prepareWallpaperFrame(now)
-	frame := v.prepareDrawFrame(v.wallpaperDrawOptions(viewport, style), now)
+	frame := v.prepareDrawFrame(v.drawOptionsWithToon([4]float32{}, style), now)
 	v.wallpaperFrame = wallpaperFrame{
 		id: viewport.frames.frame, revision: v.revision, generation: generation, frame: frame,
 	}
@@ -476,22 +495,36 @@ func (v *ModelViewer) wallpaperDrawFrame(
 		if v.toonActive() {
 			style = v.toonStyle()
 		}
-		result = v.prepareDrawFrame(v.wallpaperDrawOptions(viewport, style), viewport.frames.timeForFrame(now))
+		result = v.prepareDrawFrame(v.drawOptionsWithToon([4]float32{}, style), viewport.frames.timeForFrame(now))
 	}
 	result.options.aspect, result.options.crop = viewport.options.aspect, viewport.options.crop
+	pixels := viewport.shadow.pixels
+	for window, output := range v.viewports {
+		if output.frames == viewport.frames && window.HWND() != 0 && window.IsVisible() {
+			pixels = max(pixels, output.shadow.pixels)
+		}
+	}
+	if v.wallpaper != nil {
+		if reference, ok := v.wallpaper.Camera.orbit(); ok {
+			scale := wallpaperShadowScale(reference, result.options.camera)
+			if !viewport.shadow.measured {
+				scale = max(scale, 1)
+			}
+			pixels *= float32(scale)
+		}
+	}
+	result.options.shadowMapSize = wallpaperShadowMapSize(pixels)
 	return result
 }
 
-func (v *ModelViewer) wallpaperDrawOptions(viewport *viewerViewport, style viewerToonStyle) viewerDrawOptions {
-	opts := v.drawOptionsWithToon([4]float32{}, style)
-	pixels := viewport.layerPixels
-	for window, output := range v.viewports {
-		if output.frames == viewport.frames && window.HWND() != 0 && window.IsVisible() {
-			pixels = max(pixels, output.layerPixels)
-		}
+func wallpaperShadowScale(reference, camera orbitCamera) float64 {
+	// Project both cameras at the depth of the character center used to measure the footprint.
+	referenceDepth := reference.center.sub(reference.eye()).dot(reference.forward())
+	depth := reference.center.sub(camera.eye()).dot(camera.forward())
+	if referenceDepth <= 0 || depth <= 0 {
+		return math.Inf(1)
 	}
-	opts.shadowMapSize = wallpaperShadowMapSize(pixels)
-	return opts
+	return (referenceDepth * math.Tan(reference.lens()/2)) / (depth * math.Tan(camera.lens()/2))
 }
 
 func wallpaperShadowMapSize(pixels float32) uint32 {

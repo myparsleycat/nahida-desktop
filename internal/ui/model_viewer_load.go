@@ -220,9 +220,11 @@ func uploadViewerMesh(upload viewerMeshUpload) (viewerMeshGPU, uint64, error) {
 func uploadViewerScene(
 	ctx context.Context,
 	read viewerReader,
+	encode viewerTextureEncoder,
 	log *infra.Log,
 	transport modelviewer.ModelViewerTransport,
 	meshes []viewerMeshUpload,
+	colorKeys map[string]bool,
 ) (*viewerGPUSet, error) {
 	set := &viewerGPUSet{meshes: make([]viewerMeshGPU, len(meshes)), textures: map[string]viewerTextureGPU{}}
 	var mu sync.Mutex
@@ -257,7 +259,15 @@ func uploadViewerScene(
 	entries := maps.Clone(transport.Textures)
 	faceOnly := viewerFaceOnlyTextures(&transport)
 	maps.DeleteFunc(entries, func(key string, _ modelviewer.ModelViewerTextureTransport) bool { return faceOnly[key] })
-	textures, textureGenerations, err := uploadViewerTextures(ctx, read, log, entries, transport.NormalXYReconstruct)
+	textures, textureGenerations, err := uploadViewerTextures(
+		ctx,
+		read,
+		encode,
+		log,
+		entries,
+		colorKeys,
+		transport.NormalXYReconstruct,
+	)
 	if err != nil {
 		return fail(err)
 	}
@@ -288,8 +298,10 @@ func uploadViewerScene(
 func uploadViewerTextures(
 	ctx context.Context,
 	read viewerReader,
+	encode viewerTextureEncoder,
 	log *infra.Log,
 	entries map[string]modelviewer.ModelViewerTextureTransport,
+	colorKeys map[string]bool,
 	normalXYReconstruct bool,
 ) (map[string]viewerTextureGPU, map[uint64]bool, error) {
 	textures, generations := make(map[string]viewerTextureGPU, len(entries)), map[uint64]bool{}
@@ -308,22 +320,21 @@ func uploadViewerTextures(
 					key, entry.Role, entry.Format, err), "ModelViewer.loadTexture")
 				return nil
 			}
-			assetKey := data.assetKey()
-			return fairy.UseDevice(func(g fairy.GPU) error {
-				mu.Lock()
-				generations[g.Generation] = true
-				mu.Unlock()
-				texture, err := data.uploadAsset(g, assetKey)
-				if err != nil {
-					log.Warn(fmt.Sprintf("Model viewer texture %q could not be uploaded: %v", key, err),
-						"ModelViewer.loadTexture")
-					return nil
+			texture, generation, err := data.uploadPrepared(groupCtx, encode, log, data.resample && colorKeys[key])
+			if err != nil {
+				if generation == 0 {
+					return err
 				}
-				mu.Lock()
+				log.Warn(fmt.Sprintf("Model viewer texture %q could not be uploaded: %v", key, err),
+					"ModelViewer.loadTexture")
+			}
+			mu.Lock()
+			generations[generation] = true
+			if err == nil {
 				textures[key] = texture
-				mu.Unlock()
-				return nil
-			})
+			}
+			mu.Unlock()
+			return nil
 		})
 	}
 	if err := group.Wait(); err != nil {

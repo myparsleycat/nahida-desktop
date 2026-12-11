@@ -19,6 +19,7 @@ import (
 	_ "golang.org/x/image/webp" // The bundled character ramps are WebP.
 
 	"github.com/myparsleycat/ddsutil"
+	"github.com/myparsleycat/fairy"
 	"github.com/myparsleycat/fairy/d3d"
 
 	"nahida.live/desktop/internal/infra"
@@ -268,6 +269,95 @@ const (
 	viewerMipmapMaxDimension = 2048
 )
 
+type viewerTextureEncoder func(
+	context.Context, [32]byte, uint32, uint32, func() ([]byte, error),
+) ([]byte, error)
+
+type viewerTextureUpgrade struct {
+	content       [32]byte
+	width, height uint32
+}
+
+func (t *viewerTextureData) uploadPrepared(
+	ctx context.Context, encode viewerTextureEncoder, log *infra.Log, compressColor bool,
+) (viewerTextureGPU, uint64, error) {
+	sourceKey := t.assetKey()
+	var upgrade *viewerTextureUpgrade
+	var compressed *viewerTextureData
+	if encode != nil && compressColor {
+		width, height := t.width, t.height
+		if t.resample {
+			width, height = viewerMipmapSize(width, height)
+		}
+		if width%4 == 0 && height%4 == 0 && max(width, height) <= 4096 {
+			upgrade = &viewerTextureUpgrade{sourceKey.content, width, height}
+			// Cache lookup never runs the encoder. A miss can draw using the same texture as the fallback path.
+			dds, err := encode(ctx, sourceKey.content, width, height, nil)
+			if err == nil && len(dds) != 0 {
+				converted := *t
+				err = converted.setCompressedMips(dds)
+				if err == nil {
+					compressed = &converted
+				}
+			}
+			reportViewerTextureCompression(log, err, *upgrade)
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return viewerTextureGPU{}, 0, err
+	}
+	var compressedKey viewerTextureKey
+	if compressed != nil {
+		compressedKey = compressed.assetKey()
+	}
+	var texture viewerTextureGPU
+	var generation uint64
+	var uploadErr error
+	err := fairy.UseDevice(func(g fairy.GPU) error {
+		generation = g.Generation
+		if compressed != nil {
+			texture, uploadErr = compressed.uploadAsset(g, compressedKey)
+			if uploadErr == nil {
+				return nil
+			}
+		}
+		texture, uploadErr = t.uploadAsset(g, sourceKey)
+		if uploadErr == nil && texture.resource != nil && compressed == nil {
+			texture.upgrade = upgrade
+		}
+		return nil
+	})
+	if err != nil {
+		return viewerTextureGPU{}, 0, err
+	}
+	return texture, generation, uploadErr
+}
+
+func (t *viewerTextureData) setCompressedMips(dds []byte) error {
+	mipped, err := modelviewer.ParseDDS(dds)
+	if err != nil {
+		return err
+	}
+	t.width, t.height = mipped.Width, mipped.Height
+	t.format, t.mips, t.pitches = uint32(mipped.Format), mipped.Mips, mipped.Pitches
+	t.generateMips, t.resample = false, false
+	return nil
+}
+
+func reportViewerTextureCompression(log *infra.Log, err error, upgrade viewerTextureUpgrade) {
+	if err != nil && !infra.IsCancellationError(err) {
+		_ = infra.ReportError(log, err, "ModelViewer.compressTexture", infra.Diagnostic{
+			Operation: "encode-viewer-texture", Severity: infra.DiagnosticWarn,
+			Fields: map[string]any{"width": upgrade.width, "height": upgrade.height},
+		})
+	}
+}
+
+func viewerMipmapSize(width, height uint32) (uint32, uint32) {
+	scale := min(1, viewerMipmapMaxDimension/float64(max(width, height)))
+	return max(uint32(math.Round(float64(width)*scale)), 1), max(uint32(math.Round(float64(height)*scale)), 1)
+}
+
 const viewerBlitHLSL = `
 Texture2D source : register(t0);
 SamplerState linearClamp : register(s0);
@@ -352,6 +442,24 @@ func resampleViewerTexture(
 	source d3d.ShaderResourceView,
 	width, height uint32,
 ) (d3d.ShaderResourceView, error) {
+	width, height = viewerMipmapSize(width, height)
+	target, err := blitViewerTexture(dev, ctx, generation, source, width, height, true)
+	if err != nil {
+		return d3d.ShaderResourceView{}, err
+	}
+	defer target.Release()
+	view, err := dev.CreateShaderResourceView(target, nil)
+	if err != nil {
+		return d3d.ShaderResourceView{}, err
+	}
+	ctx.GenerateMips(view)
+	return view, nil
+}
+
+func blitViewerTexture(
+	dev d3d.Device, ctx d3d.Context, generation uint64, source d3d.ShaderResourceView,
+	width, height uint32, mipChain bool,
+) (d3d.Texture2D, error) {
 	var local viewerBlitPipeline
 	blit := &local
 	if generation == 0 {
@@ -361,35 +469,32 @@ func resampleViewerTexture(
 		resources.mu.Lock()
 		defer resources.mu.Unlock()
 		if err := resources.selectGeneration(generation); err != nil {
-			return d3d.ShaderResourceView{}, err
+			return d3d.Texture2D{}, err
 		}
 		blit = &resources.blit
 	}
 	if err := blit.init(dev); err != nil {
-		return d3d.ShaderResourceView{}, err
+		return d3d.Texture2D{}, err
 	}
-	scale := min(1, viewerMipmapMaxDimension/float64(max(width, height)))
-	width = max(uint32(math.Round(float64(width)*scale)), 1)
-	height = max(uint32(math.Round(float64(height)*scale)), 1)
-
-	target, err := dev.CreateTexture2D(&d3d.Texture2DDesc{
+	desc := d3d.Texture2DDesc{
 		Width: width, Height: height, ArraySize: 1, Format: d3d.FORMAT_R8G8B8A8_UNORM,
-		SampleDesc: d3d.SampleDesc{Count: 1},
-		BindFlags:  d3d.BIND_SHADER_RESOURCE | d3d.BIND_RENDER_TARGET, MiscFlags: d3d.RESOURCE_MISC_GENERATE_MIPS,
-	}, nil)
-	if err != nil {
-		return d3d.ShaderResourceView{}, fmt.Errorf("create %dx%d mipped texture: %w", width, height, err)
+		SampleDesc: d3d.SampleDesc{Count: 1}, MipLevels: 1, BindFlags: d3d.BIND_RENDER_TARGET,
 	}
-	defer target.Release()
+	if mipChain {
+		desc.MipLevels = 0
+		desc.BindFlags |= d3d.BIND_SHADER_RESOURCE
+		desc.MiscFlags = d3d.RESOURCE_MISC_GENERATE_MIPS
+	}
+	target, err := dev.CreateTexture2D(&desc, nil)
+	if err != nil {
+		return d3d.Texture2D{}, fmt.Errorf("create %dx%d texture target: %w", width, height, err)
+	}
 	rtv, err := dev.CreateRenderTargetView(target, nil)
 	if err != nil {
-		return d3d.ShaderResourceView{}, err
+		target.Release()
+		return d3d.Texture2D{}, err
 	}
 	defer rtv.Release()
-	view, err := dev.CreateShaderResourceView(target, nil)
-	if err != nil {
-		return d3d.ShaderResourceView{}, err
-	}
 
 	ctx.OMSetRenderTargets([]d3d.RenderTargetView{rtv}, d3d.DepthStencilView{})
 	ctx.RSSetViewports(d3d.Viewport{Width: float32(width), Height: float32(height), MaxDepth: 1})
@@ -406,8 +511,7 @@ func resampleViewerTexture(
 	// Neither texture may stay bound: the caller releases source, and target is sampled next.
 	ctx.OMSetRenderTargets(nil, d3d.DepthStencilView{})
 	ctx.PSSetShaderResources(0, d3d.ShaderResourceView{})
-	ctx.GenerateMips(view)
-	return view, nil
+	return target, nil
 }
 
 func unsafePointer(data []byte) unsafe.Pointer { return unsafe.Pointer(unsafe.SliceData(data)) }

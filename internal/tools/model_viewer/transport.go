@@ -203,6 +203,54 @@ type ModelViewerTextureTransport struct {
 	OutlineMask    bool   `json:"outlineMask,omitempty"`
 }
 
+// ViewerColorTextureKeys returns diffuse textures that are never bound to a data slot.
+func (t *ModelViewerTransport) ViewerColorTextureKeys() map[string]bool {
+	color := make(map[string]bool)
+	for key, texture := range t.Textures {
+		if texture.Role == "diffuse" && !texture.InvertAlpha && !texture.CoverageMask && !texture.OutlineMask {
+			color[key] = true
+		}
+	}
+	if len(color) == 0 {
+		return color
+	}
+	exclude := func(key *string, variants []ModelViewerTextureVariant) {
+		if key != nil {
+			delete(color, *key)
+		}
+		for _, variant := range variants {
+			delete(color, variant.TexKey)
+		}
+	}
+	for i := range t.Meshes {
+		mesh := &t.Meshes[i]
+		slots := modelViewerMeshTextureSlots(mesh)
+		for _, slot := range slots[1:] {
+			exclude(*slot.key, *slot.variants)
+		}
+		exclude(mesh.FaceSDFMapKey, nil)
+		exclude(mesh.HighlightMapKey, nil)
+		exclude(mesh.RampMapKey, nil)
+		for _, choice := range mesh.TextureChoices {
+			slots := choice.slots()
+			for _, slot := range slots[1:] {
+				exclude(*slot.key, *slot.variants)
+			}
+		}
+		for _, layer := range mesh.MatCaps {
+			exclude(layer.MaskKey, layer.MaskVariants)
+		}
+		if binding := mesh.ZZMISkinTextures; binding != nil {
+			for _, override := range binding.Overrides {
+				if override.Role != OriginalTextureDiffuse {
+					exclude(nil, override.Variants)
+				}
+			}
+		}
+	}
+	return color
+}
+
 type ModelViewerVariableValue struct {
 	Value any    `json:"value"`
 	Label string `json:"label"`

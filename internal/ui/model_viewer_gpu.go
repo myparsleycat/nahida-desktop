@@ -98,6 +98,7 @@ type viewerTextureGPU struct {
 	resourceID uint64
 	flags      uint32
 	normalMode uint32
+	upgrade    *viewerTextureUpgrade
 	// format is the transport's lower-case format name, such as "bc1-unorm".
 	format string
 	// outlineMask marks the flat outline width map EFMI binds in the light map slot.
@@ -616,26 +617,7 @@ func (r *viewerRenderer) draw(
 	if err := resources.selectGeneration(g.Generation); err != nil {
 		return err
 	}
-	if r.generation != g.Generation {
-		r.release()
-		r.generation = g.Generation
-	}
-	r.viewerPipeline = &resources.pipeline
-	if r.vs.P == nil {
-		if r.pipelineErr != nil {
-			return r.pipelineErr
-		}
-		if r.pipelineErr = resources.pipeline.create(g.Device); r.pipelineErr != nil {
-			resources.pipeline.release()
-			return r.pipelineErr
-		}
-	}
 	efmi := opts.toon != nil && opts.toon.profile == efmiProfile
-	if efmi {
-		if err := r.initEFMI(g.Device); err != nil {
-			return err
-		}
-	}
 	if lease == nil {
 		lease = &viewerTargetLease{}
 		defer resources.releaseTarget(lease)
@@ -650,19 +632,46 @@ func (r *viewerRenderer) draw(
 	if targets.colorRTV.P != nil {
 		rtv = targets.colorRTV
 	}
+	if err := r.drawTarget(f, scene, opts, rtv, targets, &resources.pipeline); err != nil {
+		return err
+	}
+	if targets.color.P != nil {
+		ctx.ResolveSubresource(frameTexture, 0, targets.color, 0, d3d.FORMAT_B8G8R8A8_UNORM)
+	}
+	return nil
+}
+
+func (r *viewerRenderer) drawTarget(
+	f fairy.SurfaceFrame, scene *viewerScene, opts viewerDrawOptions, rtv d3d.RenderTargetView,
+	targets *viewerTargets, pipeline *viewerPipeline,
+) error {
+	g := f.GPU()
+	if r.generation != g.Generation {
+		r.release()
+		r.generation = g.Generation
+	}
+	r.viewerPipeline = pipeline
+	if r.vs.P == nil {
+		if r.pipelineErr != nil {
+			return r.pipelineErr
+		}
+		if r.pipelineErr = pipeline.create(g.Device); r.pipelineErr != nil {
+			pipeline.release()
+			return r.pipelineErr
+		}
+	}
+	ctx := g.Context
 	ctx.ClearRenderTargetView(rtv, opts.background)
 	clear := uint32(d3d.CLEAR_DEPTH)
-	if efmi {
+	if opts.toon != nil && opts.toon.profile == efmiProfile {
+		if err := r.initEFMI(g.Device); err != nil {
+			return err
+		}
 		clear |= d3d.CLEAR_STENCIL
 	}
 	ctx.ClearDepthStencilView(targets.dsv, clear, 1, 0)
 	if scene != nil && scene.gpu != nil && scene.gpu.generation == f.Generation {
-		if err := r.drawScene(ctx, rtv, f, scene, opts, targets); err != nil {
-			return err
-		}
-	}
-	if targets.color.P != nil {
-		ctx.ResolveSubresource(frameTexture, 0, targets.color, 0, d3d.FORMAT_B8G8R8A8_UNORM)
+		return r.drawScene(ctx, rtv, f, scene, opts, targets)
 	}
 	return nil
 }
@@ -798,7 +807,12 @@ func (r *viewerRenderer) drawScene(
 		surface:  [4]float32{float32(opts.metalness), float32(opts.roughness)},
 		view:     view.float32s(),
 		proj:     proj.float32s(),
-		viewport: [4]float32{float32(f.Width) / pixelScale, float32(f.Height) / pixelScale},
+		viewport: [4]float32{
+			float32(f.Width) / pixelScale,
+			float32(f.Height) / pixelScale,
+			float32(f.Width),
+			float32(f.Height),
+		},
 	}
 	lights := viewerLighting(opts.environment)
 	direction := func(position vec3, intensity float64) [4]float32 {
@@ -907,7 +921,7 @@ func (r *viewerRenderer) drawScene(
 		return draw.mesh.toonHair
 	})
 	if hasRimDepth {
-		if err := targets.efmiDepth.ensure(f.GPU().Device, uint32(f.Width), uint32(f.Height)); err != nil {
+		if err := targets.efmiDepth.ensure(f.GPU().Device, targets.width, targets.height); err != nil {
 			return err
 		}
 		if err := r.drawEFMIDepth(

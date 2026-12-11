@@ -70,6 +70,12 @@ func releaseViewerGPUResource[T interface{ Release() }](resource *viewerGPUResou
 	}
 }
 
+func (c *viewerGPUCache[K, T]) retain(resource *viewerGPUResource[T]) {
+	c.mu.Lock()
+	resource.refs++
+	c.mu.Unlock()
+}
+
 type viewerBufferKey struct {
 	generation uint64
 	content    [sha256.Size]byte
@@ -118,6 +124,10 @@ func uploadViewerBuffer[T uint32 | float32 | byte](
 func (t *viewerTextureData) assetKey() viewerTextureKey {
 	hash := sha256.New()
 	var level [12]byte
+	binary.LittleEndian.PutUint32(level[:4], t.format)
+	binary.LittleEndian.PutUint32(level[4:8], t.width)
+	binary.LittleEndian.PutUint32(level[8:], t.height)
+	_, _ = hash.Write(level[:])
 	for i, mip := range t.mips {
 		binary.LittleEndian.PutUint64(level[:8], uint64(len(mip)))
 		binary.LittleEndian.PutUint32(level[8:], t.pitches[i])

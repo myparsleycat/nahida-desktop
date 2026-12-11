@@ -377,6 +377,7 @@ func (v *ModelViewer) loadOriginal(key viewerCharacterKey, c *viewerCharacter, p
 				})
 			}
 			scene.original = o
+			v.textureUpgradesPending = true
 			if len(o.sharedOverrides) > 0 || old != nil && len(old.sharedOverrides) > 0 {
 				v.refreshIneffective()
 			}
@@ -417,6 +418,7 @@ type viewerOriginalTools interface {
 	LoadCharacterOriginalTexture(
 		context.Context, modelviewer.CharacterOriginalTexture, modelviewer.CharacterFileProgress,
 	) (*image.NRGBA, error)
+	ViewerTextureDDS(context.Context, [32]byte, uint32, uint32, func() ([]byte, error)) ([]byte, error)
 }
 
 // viewerOriginalInput is what building the original model reads of the scene: its meshes, the face textures only the
@@ -530,12 +532,13 @@ func buildViewerOriginal(
 			srgb:    role == fillDiffuse,
 			normal:  role == fillNormal,
 			lut:     texture.LUT,
+			dataMap: role != fillDiffuse,
 		})
 		return key
 	}
 	requestFace := func(texture modelviewer.CharacterOriginalTexture) string {
 		key := originalTextureKey(texture)
-		addTextureRequest(requests, key, originalTextureRequest{texture: texture})
+		addTextureRequest(requests, key, originalTextureRequest{texture: texture, dataMap: true})
 		return key
 	}
 	for _, part := range data.Parts {
@@ -634,7 +637,7 @@ func buildViewerOriginal(
 		}
 	}
 	// Absent parts load their textures apart, so each pending request carries the flags of every part sharing it.
-	shared := map[string]originalTextureRequest{}
+	shared := maps.Clone(requests)
 	for _, part := range o.parts {
 		for key, req := range part.pending {
 			addTextureRequest(shared, key, req)
@@ -644,6 +647,9 @@ func buildViewerOriginal(
 		for key := range part.pending {
 			part.pending[key] = shared[key]
 		}
+	}
+	for key := range requests {
+		requests[key] = shared[key]
 	}
 	shadeWithFace(o.parts, data)
 	markOriginalMeshes(o.parts, profile)
@@ -681,7 +687,9 @@ func buildViewerOriginal(
 	})
 	group.Go(func() error {
 		var err error
-		faceTextures, faceGenerations, err = uploadViewerTextures(groupCtx, read, log, input.faces, reconstruct)
+		faceTextures, faceGenerations, err = uploadViewerTextures(
+			groupCtx, read, nil, log, input.faces, nil, reconstruct,
+		)
 		return err
 	})
 	if err := group.Wait(); err != nil {
@@ -754,6 +762,7 @@ func viewerFaceOnlyTextures(transport *modelviewer.ModelViewerTransport) map[str
 func addTextureRequest(into map[string]originalTextureRequest, key string, req originalTextureRequest) {
 	if have, ok := into[key]; ok {
 		have.srgb, have.normal = have.srgb || req.srgb, have.normal || req.normal
+		have.dataMap = have.dataMap || req.dataMap
 		into[key] = have
 		return
 	}
@@ -811,19 +820,20 @@ func loadOriginalTextures(
 				}
 			}
 			texture := originalTextureData(image, req, reconstruct)
-			assetKey := texture.assetKey()
-			return fairy.UseDevice(func(g fairy.GPU) error {
-				uploaded, err := texture.uploadAsset(g, assetKey)
-				if err != nil {
-					fail(key, req, fmt.Errorf("upload: %w", err))
-					return nil
+			color := req.srgb && !req.dataMap && !req.lut && min(texture.width, texture.height) >= 512
+			uploaded, generation, err := texture.uploadPrepared(groupCtx, tools.ViewerTextureDDS, log, color)
+			if err != nil {
+				if generation == 0 {
+					return err
 				}
-				mu.Lock()
-				defer mu.Unlock()
-				generations[g.Generation] = true
-				textures[key] = uploaded
+				fail(key, req, fmt.Errorf("upload: %w", err))
 				return nil
-			})
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			generations[generation] = true
+			textures[key] = uploaded
+			return nil
 		})
 	}
 	if err := group.Wait(); err != nil {
@@ -940,6 +950,7 @@ func (v *ModelViewer) loadOriginalPartTextures(o *viewerOriginal, part *viewerOr
 					continue
 				}
 				o.textures[key] = texture
+				v.textureUpgradesPending = v.textureUpgradesPending || texture.upgrade != nil
 			}
 			if !current {
 				return
@@ -966,6 +977,7 @@ func (v *ModelViewer) showOriginalTexturesMissing() {
 type originalTextureRequest struct {
 	texture           modelviewer.CharacterOriginalTexture
 	srgb, normal, lut bool
+	dataMap           bool
 }
 
 func originalTextureKey(texture modelviewer.CharacterOriginalTexture) string {

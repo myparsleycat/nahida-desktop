@@ -63,6 +63,59 @@ func TestWallpaperShadowMapSize(t *testing.T) {
 	}
 }
 
+func TestWallpaperShadowMapUsesModelBounds(t *testing.T) {
+	for _, test := range []struct {
+		name          string
+		bounds        wallpaperModelBounds
+		width, height float32
+		want          uint32
+	}{
+		{"narrow model in a wide layer", wallpaperModelBounds{-0.2, -0.45, 0.2, 0.45}, 2560, 1440, 2048},
+		{"wide model", wallpaperModelBounds{-0.7, -0.2, 0.7, 0.2}, 2560, 1440, 4096},
+		{"small model", wallpaperModelBounds{-0.2, -0.2, 0.2, 0.2}, 2560, 1440, 1024},
+		{"large output", wallpaperModelBounds{-0.2, -0.45, 0.2, 0.45}, 3840, 2160, 4096},
+		{"legacy layer", wallpaperModelBounds{}, 2560, 1440, 4096},
+		{"clipped vertically", wallpaperModelBounds{-0.2, -0.5, 0.2, 0.5}, 1600, 900, 4096},
+		{"clipped horizontally", wallpaperModelBounds{-0.25, -0.2, 0.1, 0.2}, 540, 1080, 4096},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			size := wallpaperShadowMapSize(test.bounds.shadowPixels(test.width, test.height))
+			if size != test.want {
+				t.Errorf("shadow map size = %d, want %d", size, test.want)
+			}
+		})
+	}
+}
+
+func TestWallpaperShadowMapFollowsShotZoom(t *testing.T) {
+	start := time.Unix(100, 0)
+	far := orbitCamera{distance: 4, radius: 0.5}
+	near := orbitCamera{distance: 1.5, radius: 0.5}
+	viewer := ModelViewer{
+		scene:     &viewerScene{},
+		camera:    far,
+		wallpaper: &ViewerWallpaper{Camera: cameraSnapshot(far)},
+		sequence: &sequencer{
+			shots: []WallpaperShot{{}}, start: start, ease: time.Second, from: far, to: near,
+		},
+	}
+	output := viewerViewport{
+		frames: &viewerFrameClock{shared: true},
+		shadow: wallpaperShadowFootprint{pixels: 545, measured: true},
+	}
+	for _, step := range []struct {
+		elapsed time.Duration
+		size    uint32
+	}{{0, 1024}, {time.Second, 2048}} {
+		now := start.Add(step.elapsed)
+		output.frames.beginFrame()
+		viewer.updateWallpaperFrame(&output, 1, now)
+		if size := viewer.wallpaperDrawFrame(&output, 1, now).options.shadowMapSize; size != step.size {
+			t.Errorf("shadow map at %v = %d, want %d", step.elapsed, size, step.size)
+		}
+	}
+}
+
 func TestWallpaperPaintBeforePreparation(t *testing.T) {
 	start := time.Unix(100, 0)
 	clock := &viewerFrameClock{shared: true}

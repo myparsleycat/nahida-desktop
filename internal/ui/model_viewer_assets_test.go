@@ -1,10 +1,15 @@
 package ui
 
 import (
+	"bytes"
+	"context"
+	"errors"
 	"testing"
 
 	"github.com/myparsleycat/fairy"
 	"github.com/myparsleycat/fairy/d3d"
+
+	"nahida.live/desktop/internal/tools/texture"
 )
 
 func TestViewerMeshUploadsShareImmutableBuffers(t *testing.T) {
@@ -77,6 +82,50 @@ func TestViewerTextureAssetsKeepContentAndMetadataSeparate(t *testing.T) {
 	diffuse.release()
 	if replacement := load(43, 0); replacement.resource != linear.resource {
 		t.Fatal("releasing one texture twice evicted a texture still owned by another viewer")
+	}
+}
+
+func TestViewerTextureCacheMissDrawsBeforeCompression(t *testing.T) {
+	pixels := bytes.Repeat([]byte{63, 147, 213, 109}, 16*8)
+	data, err := rawViewerImage(pixels, 16, 8)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data.flags = viewerFlagDiffuseSRGB
+	fallback, generation, err := data.uploadPrepared(
+		t.Context(), func(_ context.Context, _ [32]byte, _, _ uint32, read func() ([]byte, error)) ([]byte, error) {
+			if read != nil {
+				t.Fatal("a cache miss would encode pixels before the texture can draw")
+			}
+			return nil, nil
+		}, nil, true,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer fallback.release()
+	if fallback.view.P == nil || fallback.upgrade == nil {
+		t.Fatal("a cache miss must return a drawable texture with a pending upgrade")
+	}
+	encode := texture.New().ViewerTextureDDS
+	replacement, err := fallback.upgrade.upload(t.Context(), func(
+		ctx context.Context, key [32]byte, width, height uint32, read func() ([]byte, error),
+	) ([]byte, error) {
+		got, err := read()
+		if err != nil {
+			return nil, err
+		}
+		if !bytes.Equal(got, pixels) {
+			return nil, errors.New("the background upload did not read the fallback's base level")
+		}
+		return encode(ctx, key, width, height, func() ([]byte, error) { return got, nil })
+	}, fallback, generation)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer replacement.release()
+	if replacement.view.P == nil || replacement.view == fallback.view || replacement.flags != fallback.flags {
+		t.Fatal("the compressed view must replace the fallback while preserving its shading flags")
 	}
 }
 

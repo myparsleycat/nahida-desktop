@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"image"
 	"time"
 
 	"github.com/myparsleycat/fairy"
@@ -12,13 +13,14 @@ type viewerViewport struct {
 	window      *fairy.Window
 	frames      *viewerFrameClock
 	options     viewerDrawOptions
-	layerPixels float32
+	shadow      wallpaperShadowFootprint
 	targets     viewerTargetLease
 	version     uint64
 	retain      uint64
 	drawn       bool
 	invalidated bool
 	wallpaper   bool
+	composite   bool
 }
 
 type viewerFrameClock struct {
@@ -190,7 +192,26 @@ func (v *ModelViewer) invalidateViewport(viewport *viewerViewport, now time.Time
 		window.Update()
 	}
 	viewport.invalidated = true
-	window.InvalidateSurface(v.surfaceKey())
+	if viewport.composite {
+		window.InvalidateSurface(wallpaperCompositeKey)
+	} else {
+		window.InvalidateSurface(v.surfaceKey())
+	}
+}
+
+func (v *ModelViewer) startViewportDraw(
+	viewport *viewerViewport, generation uint64, size image.Point, now time.Time,
+) viewerPreparedFrame {
+	viewport.didDraw(now)
+	v.surfaceSize = [2]int{size.X, size.Y}
+	if scene := v.scene; scene != nil && scene.gpu != nil && scene.gpu.generation != generation && v.uploadErr == "" {
+		v.reupload()
+	}
+	v.startTextureUpgrade()
+	if viewport.frames.shared {
+		return v.wallpaperDrawFrame(viewport, generation, now)
+	}
+	return v.prepareDrawFrame(viewport.options, now)
 }
 
 func (v *ModelViewer) redrawViewports() {

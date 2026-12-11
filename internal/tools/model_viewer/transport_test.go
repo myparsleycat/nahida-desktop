@@ -1,6 +1,36 @@
 package modelviewer
 
-import "testing"
+import (
+	"maps"
+	"testing"
+)
+
+func TestViewerColorTextureKeysExcludesSharedDataMaps(t *testing.T) {
+	transport := ModelViewerTransport{
+		Textures: map[string]ModelViewerTextureTransport{
+			"color":        {Role: "diffuse"},
+			"coverage":     {Role: "diffuse", CoverageMask: true},
+			"light":        {Role: "light_map"},
+			"shared":       {Role: "diffuse"},
+			"variant":      {Role: "diffuse"},
+			"skinOverride": {Role: "diffuse"},
+		},
+		Meshes: []ModelViewerMeshTransport{
+			{LightMapKey: new("shared")},
+			{
+				TextureChoices: []ModelViewerTextureChoice{
+					{NormalMapVariants: []ModelViewerTextureVariant{{TexKey: "variant"}}},
+				},
+				ZZMISkinTextures: &ModelViewerZZMISkinTextures{Overrides: []ModelViewerZZMITextureOverride{
+					{Role: OriginalTextureMaterial, Variants: []ModelViewerTextureVariant{{TexKey: "skinOverride"}}},
+				}},
+			},
+		},
+	}
+	if got := transport.ViewerColorTextureKeys(); !maps.Equal(got, map[string]bool{"color": true}) {
+		t.Fatalf("eligible textures = %v, want only color", got)
+	}
+}
 
 // A texture choice fills only the slots it has, so a mesh keeps its own normal map under a choice without one, and
 // returns to its own textures without a choice.

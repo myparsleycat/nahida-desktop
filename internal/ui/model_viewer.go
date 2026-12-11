@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"hash/fnv"
+	"image"
 	"maps"
 	"math"
 	"slices"
@@ -108,9 +109,11 @@ type ModelViewer struct {
 	// surfaceSize is the device-pixel size of the last draw, which a preview capture renders at.
 	surfaceSize [2]int
 	// revision counts scene changes the camera does not show, for viewport invalidation.
-	revision  uint64
-	uploading bool
-	drawErr   string
+	revision               uint64
+	uploading              bool
+	textureUpgradesPending bool
+	textureUpgradeCancel   context.CancelFunc
+	drawErr                string
 	// uploadErr is set when the scene could not be uploaded again after the device was lost; it holds further
 	// attempts until Retry.
 	uploadErr string
@@ -335,6 +338,10 @@ func (v *ModelViewer) releaseScene() {
 	v.pendingLive = nil
 	v.liveWanted, v.liveTextureWanted = nil, nil
 	v.uploading = false
+	v.textureUpgradesPending = false
+	if v.textureUpgradeCancel != nil {
+		v.textureUpgradeCancel()
+	}
 	v.cancelSchedule()
 	v.stopCompute(false)
 	v.stopMotion()
@@ -482,7 +489,15 @@ func (v *ModelViewer) loadScene(ctx context.Context) (scene *viewerScene, err er
 	}
 	scene.initialForm = form
 	stage = "upload"
-	scene.gpu, err = uploadViewerScene(ctx, v.read, v.log, transport, viewerMeshUploads(scene))
+	scene.gpu, err = uploadViewerScene(
+		ctx,
+		v.read,
+		v.tools.ViewerTextureDDS,
+		v.log,
+		transport,
+		viewerMeshUploads(scene),
+		scene.colorTextureKeys(),
+	)
 	if err != nil {
 		release()
 		return nil, err
@@ -542,6 +557,7 @@ func shareViewerCacheBudgets(viewers map[*ModelViewer]struct{}) {
 
 func (v *ModelViewer) install(scene *viewerScene) {
 	v.scene = scene
+	v.textureUpgradesPending = true
 	if v.shell != nil {
 		shareViewerCacheBudgets(v.shell.viewers)
 	} else {
@@ -980,6 +996,7 @@ func (v *ModelViewer) reupload() {
 		}
 	}
 	ctx := v.ctx
+	colorKeys := scene.colorTextureKeys()
 	post := v.previewJob(fairy.Go)
 	go func() {
 		for i, mesh := range reread {
@@ -993,7 +1010,7 @@ func (v *ModelViewer) reupload() {
 			}
 			uploads[i] = decoded.upload()
 		}
-		set, err := uploadViewerScene(ctx, v.read, v.log, transport, uploads)
+		set, err := uploadViewerScene(ctx, v.read, v.tools.ViewerTextureDDS, v.log, transport, uploads, colorKeys)
 		post(func() {
 			if v.scene != scene {
 				set.release()
@@ -1036,6 +1053,7 @@ func (v *ModelViewer) installRecoveredGPU(
 	}
 	scene.gpu.release()
 	scene.gpu = set
+	v.textureUpgradesPending = true
 	for i, mesh := range scene.meshes {
 		switch {
 		case !mesh.unloaded && set.meshes[i].indexCount == 0 && mesh.info.IndexCount > 0:
@@ -1304,44 +1322,36 @@ func (v *ModelViewer) viewportSurface(
 	}
 
 	return fairy.Surface(func(f fairy.SurfaceFrame) bool {
-		now := time.Now()
-		viewport.didDraw(now)
-		scene, opts := v.scene, viewport.options
-		v.surfaceSize = [2]int{f.Width, f.Height}
-		if scene != nil && scene.gpu != nil && scene.gpu.generation != f.Generation && v.uploadErr == "" {
-			v.reupload()
-		}
-		var prepared viewerPreparedFrame
-		if viewport.frames.shared {
-			prepared = v.wallpaperDrawFrame(viewport, f.Generation, now)
-		} else {
-			prepared = v.prepareDrawFrame(opts, now)
-		}
-		err := v.renderer.draw(f, scene, prepared.options, &viewport.targets)
-		switch message := fmt.Sprint(err); {
-		case err != nil && message != v.drawErr:
-			v.drawErr = message
-			_ = infra.ReportError(v.log, err, "ModelViewer.draw", infra.Diagnostic{
-				Operation: "draw", Fields: map[string]any{"modPath": v.path},
-			})
-			window.Update()
-		case err == nil && v.drawErr != "":
-			v.drawErr = ""
-			window.Update()
-		}
-		if m := v.activeMotion(); m != nil && m.gpuErr != nil {
-			failed, stage := m.gpuErr, m.gpuStage
-			v.poster()(func() {
-				if v.charMotion == m {
-					v.failMotionPlay(failed, stage)
-				}
-			})
-		}
-		if !v.wallpaperPaused && prepared.animated {
-			v.requestViewportFrame(viewport)
-		}
+		prepared := v.startViewportDraw(viewport, f.Generation, image.Pt(f.Width, f.Height), time.Now())
+		err := v.renderer.draw(f, v.scene, prepared.options, &viewport.targets)
+		v.finishViewportDraw(viewport, prepared.animated, err)
 		return false
 	}).Retain(viewport.retain).Key(v.surfaceKey()).WFull().HFull()
+}
+
+func (v *ModelViewer) finishViewportDraw(viewport *viewerViewport, animated bool, err error) {
+	switch message := fmt.Sprint(err); {
+	case err != nil && message != v.drawErr:
+		v.drawErr = message
+		_ = infra.ReportError(v.log, err, "ModelViewer.draw", infra.Diagnostic{
+			Operation: "draw", Fields: map[string]any{"modPath": v.path},
+		})
+		viewport.window.Update()
+	case err == nil && v.drawErr != "":
+		v.drawErr = ""
+		viewport.window.Update()
+	}
+	if m := v.activeMotion(); m != nil && m.gpuErr != nil {
+		failed, stage := m.gpuErr, m.gpuStage
+		v.poster()(func() {
+			if v.charMotion == m {
+				v.failMotionPlay(failed, stage)
+			}
+		})
+	}
+	if !v.wallpaperPaused && animated {
+		v.requestViewportFrame(viewport)
+	}
 }
 
 func (v *ModelViewer) surfaceKey() string {

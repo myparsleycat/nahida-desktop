@@ -75,6 +75,19 @@ func (s *viewerScene) snapshotMeshTransport() modelviewer.ModelViewerTransport {
 	return transport
 }
 
+func (s *viewerScene) colorTextureKeys() map[string]bool {
+	transport := s.transport
+	if len(s.textureChoices) != 0 {
+		transport = s.snapshotMeshTransport()
+		for _, group := range s.textureChoices {
+			for i, index := range group.meshes {
+				modelviewer.ApplyTextureChoice(&transport.Meshes[index], group.game[i], nil)
+			}
+		}
+	}
+	return transport.ViewerColorTextureKeys()
+}
+
 // viewerMeshCacheBytes bounds the GPU size of the meshes a scene keeps loaded beyond the ones it shows. A mod
 // that animates by switching between many meshes, one per frame, only ever draws a few of them.
 const viewerMeshCacheBytes = 256 << 20

@@ -6,6 +6,12 @@ import (
 	"nahida.live/desktop/internal/tools/texture"
 )
 
+func (t *Tools) ViewerTextureDDS(
+	ctx context.Context, key [32]byte, width, height uint32, pixels func() ([]byte, error),
+) ([]byte, error) {
+	return t.texture.ViewerTextureDDS(ctx, key, width, height, pixels)
+}
+
 type (
 	TextureResizeSettings         = texture.TextureResizeSettings
 	TextureResizeSettingsPatch    = texture.TextureResizeSettingsPatch

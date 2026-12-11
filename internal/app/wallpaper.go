@@ -515,6 +515,7 @@ func (h *wallpaperHost) open(
 	}
 	desktop, err := platform.AttachDesktopWallpaper(window.HWND(), bounds)
 	if err != nil {
+		playback.RemoveWindow(window)
 		window.Close()
 		return nil, fmt.Errorf("attach wallpaper window: %w", err)
 	}

@@ -32,7 +32,7 @@ cbuffer Frame : register(b0) {
     float4 efmiShadowTint;
     float4 efmiSkinShadowTint;
     float4 efmiRimLights[12];
-    float4 viewport;    // xy: size in the viewer's pixels, which an export renders at a multiple of
+    float4 viewport;    // xy: logical viewport size, zw: rasterized size within the depth texture
 };
 
 cbuffer Mesh : register(b1) {
@@ -1078,6 +1078,8 @@ float efmiSceneRim(float3 worldPos, float3 normal, float width) {
     uint w, h;
     efmiSceneDepth.GetDimensions(w, h);
     if (w == 0 || h == 0) return 0;
+    w = min(w, (uint)viewport.z);
+    h = min(h, (uint)viewport.w);
     direction.x *= (float)h / w;
     uv += direction * float2(1, -1) * width * 0.006;
     int2 pixel = clamp(int2(uv * float2(w, h)), int2(0, 0), int2(w - 1, h - 1));

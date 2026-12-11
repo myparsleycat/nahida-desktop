@@ -461,8 +461,15 @@ func (s *Shell) renderModelPreview(
 	built := time.Now()
 
 	stage = "upload"
-	scene.gpu, err = uploadViewerScene(ctx, tools.ReadModelViewerResource, s.deps.Log, transport,
-		viewerMeshUploads(scene))
+	scene.gpu, err = uploadViewerScene(
+		ctx,
+		tools.ReadModelViewerResource,
+		tools.ViewerTextureDDS,
+		s.deps.Log,
+		transport,
+		viewerMeshUploads(scene),
+		transport.ViewerColorTextureKeys(),
+	)
 	if err != nil {
 		return nil, 0, err
 	}

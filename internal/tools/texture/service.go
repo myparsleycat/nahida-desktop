@@ -4,6 +4,9 @@ import (
 	"errors"
 	"os"
 	"sync"
+	"time"
+
+	"golang.org/x/sync/semaphore"
 
 	"nahida.live/desktop/internal/appdata"
 	"nahida.live/desktop/internal/db"
@@ -18,13 +21,15 @@ type Options struct {
 }
 
 type Service struct {
-	log        *infra.Log
-	emit       func(string, ...any)
-	download   *infra.Download
-	archive    *infra.Archive
-	client     *db.Client
-	appData    *appdata.Store
-	loadNative func() *nativeBlocks
+	log              *infra.Log
+	emit             func(string, ...any)
+	download         *infra.Download
+	archive          *infra.Archive
+	client           *db.Client
+	appData          *appdata.Store
+	loadNative       func() *nativeBlocks
+	viewerEncoding   *semaphore.Weighted
+	viewerPruneAfter time.Time
 
 	textureRuntimeMu sync.Mutex
 	textureEventMu   sync.Mutex
@@ -38,12 +43,13 @@ func New() *Service { return NewWithOptions(Options{}) }
 
 func NewWithOptions(opts Options) *Service {
 	return &Service{
-		log:          opts.Log,
-		emit:         opts.EventEmit,
-		download:     opts.Download,
-		archive:      opts.Archive,
-		textureState: TextureResizeProgressEvent{Status: "idle"},
-		textureJobs:  make(map[uint64]TextureResizeProgressEvent),
+		log:            opts.Log,
+		emit:           opts.EventEmit,
+		download:       opts.Download,
+		archive:        opts.Archive,
+		textureState:   TextureResizeProgressEvent{Status: "idle"},
+		textureJobs:    make(map[uint64]TextureResizeProgressEvent),
+		viewerEncoding: semaphore.NewWeighted(1),
 	}
 }
 
