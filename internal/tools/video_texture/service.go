@@ -113,7 +113,10 @@ func (s *Service) Analyze(ctx context.Context, modPath string) (Analysis, error)
 		analysis, p, err := s.analyze(ctx, sc, "")
 		if err == nil && analysis.CanApply {
 			s.cacheMu.Lock()
-			s.cached = &cachedPlan{root: sc.Root, digest: analysis.Digest, plan: p}
+			err = ctx.Err()
+			if err == nil {
+				s.cached = &cachedPlan{root: sc.Root, digest: analysis.Digest, plan: p}
+			}
 			s.cacheMu.Unlock()
 		}
 		return analysis, err

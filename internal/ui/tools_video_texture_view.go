@@ -17,7 +17,7 @@ func (s *Shell) videoTextureDialog(cx *fairy.Cx) {
 	if vt == nil {
 		return
 	}
-	a := vt.analysis
+	a, busy := vt.analysis, vt.busy()
 	loadCode := vt.loadErrorCode()
 	loadNotice := slices.Contains(videoTextureNoticeCodes, loadCode)
 	body := fairy.Col().Gap(16)
@@ -66,40 +66,41 @@ func (s *Shell) videoTextureDialog(cx *fairy.Cx) {
 			body.Child(vt.keptSection(a.Kept))
 		}
 	}
-	if vt.busy == "apply" {
-		body.Child(videoTextureProgressBlock(vt.progress, T(videoTexturePrefix+"stage.start")))
+	if vt.run != nil && vt.run.encoderProgress == nil {
+		body.Child(videoTextureProgressBlock(vt.run.progress, T(videoTexturePrefix+"stage.start")))
 	}
 
 	closeLabel := T("g.close")
 	closeAction := vt.requestClose
-	if vt.busy == "apply" {
-		closeLabel, closeAction = T(videoTexturePrefix+"stop"), vt.stop
+	closeDisabled := busy != ""
+	if vt.run != nil && vt.run.cancel != nil {
+		closeLabel, closeAction = T(videoTexturePrefix+"stop"), vt.run.stop
+		closeDisabled = vt.run.cancelling
 	}
-	closeDisabled := vt.busy != "" && (vt.busy != "apply" || vt.cancel == nil || vt.cancelling)
 	actions := []*fairy.El{kit.Button(closeLabel, closeAction, kit.Ghost, kit.Disabled(closeDisabled))}
 	switch {
 	case vt.loadErr != nil:
 		switch {
 		case vt.canEnableSource(loadCode):
 			actions = append(actions, kit.Button(T(videoTexturePrefix+"enable_and_analyze"), vt.enableSource,
-				kit.Icon(lucide.Play), kit.Loading(vt.busy == "enable"), kit.Disabled(vt.busy != "")))
+				kit.Icon(lucide.Play), kit.Loading(busy == "enable"), kit.Disabled(busy != "")))
 		case !loadNotice || loadCode == videotexture.ErrorUnsupportedINI || loadCode == videotexture.ErrorSourceCompressed:
 			actions = append(actions, kit.Button(T(videoTexturePrefix+"retry"), vt.retry, kit.Ghost,
-				kit.Icon(lucide.RefreshCw), kit.Disabled(vt.busy != "")))
+				kit.Icon(lucide.RefreshCw), kit.Disabled(busy != "")))
 		}
 	case a != nil && a.Generated != nil:
 		outdated := a.Generated.Outdated && a.Generated.Restorable
 		actions = append(actions, kit.Button(T(videoTexturePrefix+"generated.restore"), func() { vt.ask = "restore" },
-			kit.Ghost, kit.Icon(lucide.RotateCcw), kit.Loading(vt.busy == "restore"),
-			kit.Disabled(vt.busy != "" || !a.Generated.Restorable)))
+			kit.Ghost, kit.Icon(lucide.RotateCcw), kit.Loading(busy == "restore"),
+			kit.Disabled(busy != "" || !a.Generated.Restorable)))
 		if outdated {
 			actions = append(actions, kit.Button(T(videoTexturePrefix+"generated.reconvert"),
-				func() { vt.ask = "reconvert" }, kit.Icon(lucide.RefreshCw), kit.Loading(vt.busy == "reconvert"),
-				kit.Disabled(vt.busy != "" || !a.Encoder.Installed || a.DLL == "unsupported")))
+				func() { vt.ask = "reconvert" }, kit.Icon(lucide.RefreshCw), kit.Loading(busy == "reconvert"),
+				kit.Disabled(busy != "" || !a.Encoder.Installed || a.DLL == "unsupported")))
 		}
 	case a != nil:
 		actions = append(actions, kit.Button(T(videoTexturePrefix+"apply"), vt.apply, kit.Icon(lucide.Clapperboard),
-			kit.Loading(vt.busy == "apply"), kit.Disabled(vt.busy != "" || !a.CanApply || !a.Encoder.Installed)))
+			kit.Loading(busy == "apply"), kit.Disabled(busy != "" || !a.CanApply || !a.Encoder.Installed)))
 	}
 	kit.ShowDialog(cx, kit.DialogProps{
 		Title:           toolName(toolInfo{nameKey: videoTexturePrefix + "title", beta: true}),
@@ -109,7 +110,7 @@ func (s *Shell) videoTextureDialog(cx *fairy.Cx) {
 		Width:           640,
 		Actions:         actions,
 		OnClose:         vt.requestClose,
-		HideCloseButton: vt.busy != "",
+		HideCloseButton: busy != "",
 		Key:             "video-texture",
 	})
 
@@ -143,19 +144,8 @@ func videoTexturePlan(a *tools.VideoTextureAnalysis) *fairy.El {
 func (vt *videoTextureTool) encoderBlock(status tools.VideoTextureEncoderStatus) *fairy.El {
 	t := kit.T()
 	block := fairy.Col().Gap(6)
-	if p := vt.encoderProgress; vt.busy == "install" && p != nil {
-		label := videoTextureCode("encoder.stage", p.Stage)
-		if p.Stage == "download" && p.Total > 0 {
-			label += " · " + formatSize(p.Done) + " / " + formatSize(p.Total)
-		}
-		bar := kit.Progress(0).Pulse(2, 0.5)
-		if p.Total > 0 {
-			bar = kit.Progress(min(float64(p.Done)/float64(p.Total), 1))
-		}
-		return block.Child(fairy.Row(
-			fairy.Text(label).FontSize(13).Wrap().Grow(1),
-			kit.Button(T("g.cancel"), vt.stop, kit.Ghost, kit.Disabled(vt.cancelling)),
-		).Gap(8).Align(fairy.Center), bar)
+	if vt.run != nil && vt.run.encoderProgress != nil {
+		return videoEncoderProgress(vt.run)
 	}
 	if status.Installed {
 		return block.Child(fairy.Text("FFmpeg " + status.Version).FontSize(13).Color(t.MutedForeground))
@@ -169,13 +159,26 @@ func (vt *videoTextureTool) encoderBlock(status tools.VideoTextureEncoderStatus)
 			FontSize(13).
 			Wrap().
 			Grow(1),
-		kit.Button(action, vt.installEncoder, kit.Ghost, kit.Icon(lucide.Download), kit.Disabled(vt.busy != "")),
+		kit.Button(action, vt.installEncoder, kit.Ghost, kit.Icon(lucide.Download), kit.Disabled(vt.busy() != "")),
 	).Gap(8).Align(fairy.Center),
 		fairy.Text(T(videoTexturePrefix+"encoder.source")).FontSize(12).Color(t.MutedForeground).Wrap())
 }
 
+func videoEncoderProgress(run *videoTextureRun) *fairy.El {
+	p := run.encoderProgress
+	label := videoTextureCode("encoder.stage", p.Stage)
+	if p.Stage == "download" && p.Total > 0 {
+		label += " ·· " + formatSize(p.Done) + " / " + formatSize(p.Total)
+	}
+	bar := kit.Progress(0).Pulse(2, 0.5)
+	if p.Total > 0 {
+		bar = kit.Progress(min(float64(p.Done)/float64(p.Total), 1))
+	}
+	return fairy.Col(fairy.Text(label).FontSize(13).Wrap(), bar).Gap(6)
+}
+
 func (vt *videoTextureTool) timingBlock() *fairy.El {
-	disabled := kit.Disabled(vt.busy != "")
+	disabled := kit.Disabled(vt.busy() != "")
 	p := videoTexturePrefix + "timing."
 	mode := kit.Select("video-texture.timing", vt.timing, []kit.Item{
 		{Value: "original", Label: T(p + "original")}, {Value: "time", Label: T(p + "time")},

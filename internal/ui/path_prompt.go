@@ -27,7 +27,7 @@ type pathPrompt struct {
 	busy     bool
 }
 
-func (s *Shell) promptPath(payload any) {
+func (s *App) promptPath(payload any) {
 	data, _ := payload.(map[string]any)
 	id, _ := data["selectionId"].(string)
 	if id == "" {
@@ -43,7 +43,7 @@ func (s *Shell) promptPath(payload any) {
 }
 
 // answerPath drops the prompt that is answered. cancel tells the backend that no location was chosen.
-func (s *Shell) answerPath(id string, cancel bool) {
+func (s *App) answerPath(id string, cancel bool) {
 	for i, p := range s.paths {
 		if p.id == id {
 			s.paths = append(s.paths[:i:i], s.paths[i+1:]...)
@@ -55,7 +55,7 @@ func (s *Shell) answerPath(id string, cancel bool) {
 	}
 }
 
-func (s *Shell) cancelPath(id string) {
+func (s *App) cancelPath(id string) {
 	go func() {
 		if err := s.deps.Mod.CancelPathSelection(id); err != nil {
 			_ = infra.ReportError(s.deps.Log, err, "PathSelector", infra.Diagnostic{
@@ -242,11 +242,15 @@ func (s *Shell) confirmDownload() {
 			}
 			if err != nil {
 				s.download.busy = false
-				s.toasts.Show(kit.ToastError, T("components.download-confirmation-overlay.select_path_failed"), "")
+				if s.ctx.Err() != nil {
+					s.paths = append([]pathPrompt{*s.download}, s.paths...)
+					s.download = nil
+				}
+				s.toast(nil, kit.ToastError, T("components.download-confirmation-overlay.select_path_failed"), "")
 				return
 			}
 			s.download = nil
-			if gameBanana && returnToGameBanana {
+			if s.ctx.Err() == nil && gameBanana && returnToGameBanana {
 				s.navigate(RouteGameBanana)
 			}
 		})

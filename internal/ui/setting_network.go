@@ -33,16 +33,18 @@ type networkSection struct {
 	proxyFailed  bool
 	draft        setting.ProxySettingsInput
 	port         string
-	saving       bool
 	proxyError   string
 
 	github        *setting.GitHubTokenStatus
 	githubLoading bool
 	githubFailed  bool
 	token         string
-	tokenSaving   bool
 	tokenError    string
+}
 
+type networkOperations struct {
+	proxySaving        bool
+	tokenSaving        bool
 	imageCacheClearing bool
 }
 
@@ -63,7 +65,7 @@ func networkField(label string, control *fairy.El, description string) *fairy.El
 
 func (s *Shell) loadProxy() {
 	net := &s.settings.network
-	if net.proxyLoading {
+	if net.proxyLoading || s.networkOperations.proxySaving {
 		return
 	}
 	net.proxyLoading, net.proxyFailed = true, false
@@ -128,11 +130,15 @@ func (s *Shell) proxySettings() *fairy.El {
 		form.Child(fairy.Text(T(prefix + "invalid")).FontSize(14).LineHeight(20).Color(t.Destructive))
 	}
 	if saved.RestartRequired {
-		form.Child(fairy.Text(T(prefix + "restart")).FontSize(14).LineHeight(20).Color(t.MutedForeground))
+		form.Child(fairy.Row(
+			fairy.Text(T(prefix+"restart")).FontSize(14).LineHeight(20).Color(t.MutedForeground).Grow(1),
+			kit.Button(T(prefix+"restartDialog.action"), s.confirmRestart, kit.Ghost),
+		).Gap(8).Align(fairy.Center))
 	}
 	form.Child(fairy.Text(T(prefix + "description")).FontSize(12).LineHeight(16).Color(t.MutedForeground))
 
-	disabled := kit.Disabled(net.saving)
+	saving := s.networkOperations.proxySaving
+	disabled := kit.Disabled(saving)
 	types := []kit.Item{
 		{Value: "http", Label: "HTTP"},
 		{Value: "socks5", Label: "SOCKS5"},
@@ -182,10 +188,10 @@ func (s *Shell) proxySettings() *fairy.El {
 		form.Child(fairy.Text(T(prefix + "errors." + net.proxyError)).FontSize(14).LineHeight(20).Color(t.Destructive))
 	}
 	label := T(prefix + "save")
-	if net.saving {
+	if saving {
 		label = T(prefix + "saving")
 	}
-	form.Child(kit.Button(label, s.saveProxy, kit.Disabled(net.saving)).AlignSelf(fairy.Start))
+	form.Child(kit.Button(label, s.saveProxy, disabled).AlignSelf(fairy.Start))
 	return settingsGroup(T(prefix+"title"), form)
 }
 
@@ -213,29 +219,44 @@ func proxyDraftError(draft setting.ProxySettingsInput, saved setting.ProxySettin
 
 func (s *Shell) saveProxy() {
 	net := &s.settings.network
-	if net.saving || net.proxy == nil {
+	app, windowCtx := s.App, s.ctx
+	if app.networkOperations.proxySaving || net.proxy == nil {
 		return
 	}
 	if code := proxyDraftError(net.draft, *net.proxy, net.port); code != "" {
 		net.proxyError = code
 		return
 	}
-	net.saving, net.proxyError = true, ""
+	app.networkOperations.proxySaving, net.proxyError = true, ""
 	input := net.draft
 	go func() {
-		ctx := context.Background()
-		err := s.deps.Settings.SetProxySettings(ctx, input)
+		err := app.deps.Settings.SetProxySettings(app.ctx, input)
 		var proxy setting.ProxySettings
 		if err == nil {
-			proxy, err = s.deps.Settings.GetProxySettings(ctx)
+			proxy, err = app.deps.Settings.GetProxySettings(app.ctx)
 		}
 		if err != nil {
-			err = infra.ReportError(s.deps.Log, err, "Setting.SetProxySettings", infra.Diagnostic{
+			err = infra.ReportError(app.deps.Log, err, "Setting.SetProxySettings", infra.Diagnostic{
 				Operation: "settings.proxy", Stage: "save",
 			})
 		}
 		fairy.Go(func() {
-			net.saving = false
+			app.networkOperations.proxySaving = false
+			current := app.main
+			if current == nil || current.ctx != windowCtx {
+				if err != nil {
+					app.toast(nil, kit.ToastError, T("shell.setting_save_failed"), "")
+				}
+				if current != nil {
+					if err != nil {
+						current.loadProxy()
+					} else {
+						current.settings.network.useProxy(proxy)
+					}
+				}
+				return
+			}
+			net := &current.settings.network
 			if err != nil {
 				net.proxyError = "saveFailed"
 				for _, field := range proxyErrorFields {
@@ -248,7 +269,7 @@ func (s *Shell) saveProxy() {
 			}
 			net.useProxy(proxy)
 			if proxy.RestartRequired {
-				s.confirmRestart()
+				current.confirmRestart()
 			}
 		})
 	}()
@@ -275,7 +296,7 @@ func (s *Shell) confirmRestart() {
 
 func (s *Shell) loadGitHubToken() {
 	net := &s.settings.network
-	if net.githubLoading {
+	if net.githubLoading || s.networkOperations.tokenSaving {
 		return
 	}
 	net.githubLoading, net.githubFailed = true, false
@@ -324,7 +345,8 @@ func (s *Shell) githubTokenSettings() *fairy.El {
 	}
 
 	configured := status != nil && status.Configured
-	disabled := kit.Disabled(net.tokenSaving || status == nil)
+	saving := s.networkOperations.tokenSaving
+	disabled := kit.Disabled(saving || status == nil)
 	placeholder := ""
 	if configured {
 		placeholder = T(prefix + "savedPlaceholder")
@@ -337,7 +359,7 @@ func (s *Shell) githubTokenSettings() *fairy.El {
 		form.Child(fairy.Text(T(prefix + "errors." + net.tokenError)).FontSize(14).LineHeight(20).Color(t.Destructive))
 	}
 	label := T("page.setting.network.save")
-	if net.tokenSaving {
+	if saving {
 		label = T("page.setting.network.saving")
 	}
 	buttons := fairy.Row(kit.Button(label, func() { s.saveGitHubToken("replace") }, disabled)).Gap(8)
@@ -350,27 +372,41 @@ func (s *Shell) githubTokenSettings() *fairy.El {
 
 func (s *Shell) saveGitHubToken(action string) {
 	net := &s.settings.network
-	if net.tokenSaving || net.github == nil {
+	app, windowCtx := s.App, s.ctx
+	if app.networkOperations.tokenSaving || net.github == nil {
 		return
 	}
 	if action == "replace" && strings.TrimSpace(net.token) == "" {
 		net.tokenError = "empty"
 		return
 	}
-	net.tokenSaving, net.tokenError = true, ""
+	app.networkOperations.tokenSaving, net.tokenError = true, ""
 	input := setting.GitHubTokenInput{Action: action}
 	if action == "replace" {
 		input.Token = net.token
 	}
 	go func() {
-		limit, err := s.deps.Settings.SetGitHubToken(context.Background(), input)
+		limit, err := app.deps.Settings.SetGitHubToken(app.ctx, input)
 		if err != nil {
-			err = infra.ReportError(s.deps.Log, err, "Setting.SetGitHubToken", infra.Diagnostic{
+			err = infra.ReportError(app.deps.Log, err, "Setting.SetGitHubToken", infra.Diagnostic{
 				Operation: "settings.github-token", Stage: action,
 			})
 		}
 		fairy.Go(func() {
-			net.tokenSaving = false
+			app.networkOperations.tokenSaving = false
+			current := app.main
+			if current == nil || current.ctx != windowCtx {
+				if err != nil {
+					app.toast(nil, kit.ToastError, T("shell.setting_save_failed"), "")
+				} else if action == "replace" {
+					app.toast(nil, kit.ToastSuccess, T("page.setting.network.githubToken.saved", "limit", limit), "")
+				}
+				if current != nil {
+					current.loadGitHubToken()
+				}
+				return
+			}
+			net := &current.settings.network
 			if err != nil {
 				net.tokenError = "saveFailed"
 				for _, code := range []string{"invalid", "empty"} {
@@ -383,10 +419,10 @@ func (s *Shell) saveGitHubToken(action string) {
 			}
 			net.token = ""
 			if action == "replace" {
-				s.toasts.Show(kit.ToastSuccess, T("page.setting.network.githubToken.saved", "limit", limit), "")
+				app.toast(nil, kit.ToastSuccess, T("page.setting.network.githubToken.saved", "limit", limit), "")
 			}
 			net.github = nil
-			s.loadGitHubToken()
+			current.loadGitHubToken()
 		})
 	}()
 }
@@ -396,7 +432,7 @@ func (s *Shell) imageCacheSettings() *fairy.El {
 	if !s.settingsLoaded(setting.KeyGeneralImageCacheSizeMib) {
 		return settingsGroup(T(prefix+"title"), s.settingsLoading())
 	}
-	clearing := s.settings.network.imageCacheClearing
+	clearing := s.networkOperations.imageCacheClearing
 	return settingsGroup(T(prefix+"title"),
 		settingRow(T(prefix+"size.title"), T(prefix+"size.description"),
 			s.settingNumber(setting.KeyGeneralImageCacheSizeMib, T(prefix+"size.title"), 112)),
@@ -407,25 +443,26 @@ func (s *Shell) imageCacheSettings() *fairy.El {
 
 func (s *Shell) clearImageCache() {
 	const prefix = "page.setting.network.imageCache.clear."
-	net := &s.settings.network
+	app := s.App
+	net := &app.networkOperations
 	if net.imageCacheClearing {
 		return
 	}
 	net.imageCacheClearing = true
 	go func() {
-		err := s.deps.ImageCache.Clear(context.Background())
+		err := app.deps.ImageCache.Clear(app.ctx)
 		if err != nil {
-			_ = infra.ReportError(s.deps.Log, err, "Setting.imageCache", infra.Diagnostic{
+			_ = infra.ReportError(app.deps.Log, err, "Setting.imageCache", infra.Diagnostic{
 				Operation: "image-cache.clear",
 			})
 		}
 		fairy.Go(func() {
 			net.imageCacheClearing = false
 			if err != nil {
-				s.toasts.Show(kit.ToastError, T(prefix+"failed"), "")
+				app.toast(nil, kit.ToastError, T(prefix+"failed"), "")
 				return
 			}
-			s.toasts.Show(kit.ToastSuccess, T(prefix+"done"), "")
+			app.toast(nil, kit.ToastSuccess, T(prefix+"done"), "")
 		})
 	}()
 }

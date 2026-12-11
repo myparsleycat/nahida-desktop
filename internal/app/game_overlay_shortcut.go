@@ -68,7 +68,7 @@ func (o *gameOverlay) registerShortcut() {
 	id, err := shortcut.Register(chord, o.togglePanel)
 	if errors.Is(err, shortcut.ErrTaken) {
 		o.shortcutFailed = chord.String()
-		o.opts.Shell.GameOverlayShortcutTaken(chord.String())
+		o.opts.UI.GameOverlayShortcutTaken(chord.String())
 		return
 	}
 	if err != nil {

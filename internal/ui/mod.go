@@ -49,18 +49,21 @@ type modScreen struct {
 	loadingManual map[string]bool
 	expanded      map[string]bool
 	persistent    map[string]bool
+	expandedSeq   uint64
 	collapsed     map[string]bool
 
 	classifications      []mod.Classification
+	classificationsSeq   uint64
 	classificationEditor *classificationEditor
 	presets              []mod.Preset
+	presetsSeq           uint64
 
 	group       *mod.FolderGroup
 	listing     *mod.FolderGroup
 	listingFull bool
 	listingSeq  int
-	// previewVersion changes when a folder preview is replaced under the same path, so its image is read again.
-	previewVersion int
+	watchGame   context.CancelFunc
+	watchGroup  context.CancelFunc
 
 	sidebarSearch string
 	folderSort    string
@@ -93,12 +96,10 @@ type modScreen struct {
 	downloadPicked   string
 	downloadTarget   *downloadTarget
 
-	toggling            map[string]string
 	toggleLockRoot      string
 	toggleLockSeq       uint64
 	toggleLockSearching bool
 	toggleLockSessions  []*modToggleLockSession
-	exclusive           map[string]bool
 	pendingEnable       map[string]bool
 	stepping            map[string]bool
 	gameBanana          gameBananaSource
@@ -126,7 +127,6 @@ type modScreen struct {
 	savedTogglePresets    map[string]bool
 	savedTogglePresetsGen int
 	extractAsks           []extractAsk
-	downloadAsk           *downloadAsk
 	gameDraft             *gameDraft
 	gameRename            *gameRenameDraft
 	nteLaunch             *nteLaunchDraft
@@ -145,9 +145,7 @@ type modScreen struct {
 	mergeDraft    *mergeDraft
 
 	conflict *conflictDraft
-	bisect   *tools.BisectSnapshot
 	// bisectBusy is set while a bisect action runs, on whichever screen started it.
-	bisectBusy bool
 	// texture is the texture resizer open on one mod.
 	texture *textureWorkspace
 	fix     fixRunner
@@ -171,8 +169,6 @@ func newModScreen() modScreen {
 		iniShut:            map[string]bool{},
 		togglePresetMenus:  map[string]*togglePresetMenu{},
 		savedTogglePresets: map[string]bool{},
-		toggling:           map[string]string{},
-		exclusive:          map[string]bool{},
 		busyPaths:          map[string]bool{},
 		pendingEnable:      map[string]bool{},
 		stepping:           map[string]bool{},
@@ -187,6 +183,23 @@ func (s *Shell) registerModEvents(on func(string, func([]any))) {
 	on(gamelink.EventState, func([]any) { s.refreshModToggleLocks() })
 	on("mod:update-game", func([]any) { s.scheduleModRefresh(true) })
 	on("mod:update-mods", func([]any) { s.scheduleModRefresh(false) })
+	on(mod.EventExpandedGroupsChanged, func([]any) {
+		if s.mods.started {
+			s.loadExpandedGroups()
+		}
+	})
+	on(mod.EventClassificationsChanged, func([]any) {
+		if s.mods.gameID != "" {
+			s.loadClassifications()
+			s.refreshFolders()
+		}
+	})
+	on(mod.EventPresetsChanged, func([]any) {
+		if s.mods.gameID != "" {
+			s.loadPresets()
+		}
+	})
+	on(mod.EventTogglePresetsChanged, func([]any) { s.togglePresetsChanged() })
 	on("download:completed", func(data []any) {
 		info, _ := first(data).(map[string]string)
 		if info == nil {
@@ -199,56 +212,47 @@ func (s *Shell) registerModEvents(on func(string, func([]any))) {
 		}
 		s.modDownloadCompleted(info["path"], info["name"])
 	})
-	on("mod:archiveExtractPrompt", func(data []any) {
-		prompt, _ := first(data).(map[string]string)
-		if prompt["requestId"] != "" {
-			s.mods.downloadAsk = &downloadAsk{requestID: prompt["requestId"], fileName: prompt["fileName"]}
-		}
-	})
 	on("mod:nte-bootstrap-progress", func(data []any) {
 		if progress, ok := first(data).(mod.NteBootstrapProgress); ok {
 			s.mods.nteProgress = &progress
 		}
 	})
 	s.registerFixEvents(on)
-	on("tools:bisectState", func(data []any) {
-		if snapshot, ok := first(data).(tools.BisectSnapshot); ok {
-			s.setBisect(&snapshot)
-		}
-	})
-	on("mod:archiveExtractPromptDismissed", func(data []any) {
-		prompt, _ := first(data).(map[string]string)
-		if ask := s.mods.downloadAsk; ask != nil && ask.requestID == prompt["requestId"] {
-			s.mods.downloadAsk = nil
-		}
-	})
 }
 
 // background runs work once startup maintenance is done, as the Wails service guard made every Mod call
 // wait. Work does not run when the application shuts down first.
-func (s *Shell) background(work func(ctx context.Context)) {
-	s.runAfter(s.deps.Ready, work)
+func (s *App) background(work func(ctx context.Context)) {
+	runAfter(context.Background(), s.deps.Ready, work)
 }
 
-// backgroundRead is background for read-only loads, which may run once importer Mods links are repaired.
-// File and setting writes must stay behind background, which waits for all startup maintenance.
-func (s *Shell) backgroundRead(work func(ctx context.Context)) {
+func (s *App) backgroundQuery(work func(context.Context)) {
+	s.background(work)
+}
+
+func (s *Shell) backgroundQuery(work func(context.Context)) {
+	runAfter(s.ctx, s.deps.Ready, work)
+}
+
+// backgroundRead can read the mod library as soon as importer Mods links are repaired.
+func (s *Shell) backgroundRead(work func(context.Context)) {
 	ready := s.deps.LibraryReady
 	if ready == nil {
 		ready = s.deps.Ready
 	}
-	s.runAfter(ready, work)
+	runAfter(s.ctx, ready, work)
 }
 
-func (s *Shell) runAfter(ready func(context.Context) error, work func(ctx context.Context)) {
+func runAfter(ctx context.Context, ready func(context.Context) error, work func(context.Context)) {
 	go func() {
-		ctx := context.Background()
 		if ready != nil {
 			if err := ready(ctx); err != nil {
 				return
 			}
 		}
-		work(ctx)
+		if ctx.Err() == nil {
+			work(ctx)
+		}
 	}()
 }
 
@@ -266,19 +270,34 @@ func (s *Shell) startMods() {
 	// Starts loading the setting before the folders arrive, so the first search already uses the stored value.
 	s.settingsLoaded(setting.KeyModSidebarSearchParents)
 	s.loadFixLists()
+	s.loadExpandedGroups()
+	s.loadGames(true)
+}
+
+func (s *Shell) loadExpandedGroups() {
+	m := &s.mods
+	m.expandedSeq++
+	seq := m.expandedSeq
 	s.backgroundRead(func(ctx context.Context) {
 		expanded, err := s.deps.Mod.GetExpandedGroups(ctx)
 		if err != nil {
 			s.modError(err, "read-expanded-groups", nil)
+			return
 		}
-		fairy.Go(func() {
-			for _, path := range expanded {
-				m.persistent[path] = true
-				m.expanded[path] = true
+		s.post(func() {
+			if seq != m.expandedSeq {
+				return
 			}
+			persistent := make(map[string]bool, len(expanded))
+			for _, path := range expanded {
+				persistent[path] = true
+				if !m.persistent[path] {
+					m.expanded[path] = true
+				}
+			}
+			m.persistent = persistent
 		})
 	})
-	s.loadGames(true)
 }
 
 // loadGames reads the games. On the first load it restores the game the user had open: the game whose window
@@ -305,7 +324,7 @@ func (s *Shell) loadGames(restore bool) {
 			}
 		}
 		fairy.Go(func() {
-			if err != nil || seq != m.gamesSeq {
+			if ctx.Err() != nil || err != nil || seq != m.gamesSeq {
 				return
 			}
 			before := s.gameConfig()
@@ -347,17 +366,12 @@ func (s *Shell) followModFolder(before *mod.GameConfig) {
 		platform.SamePathFold(before.ModFolderPath, after.ModFolderPath) {
 		return
 	}
-	gameID, name := after.ID, after.Game
 	s.refreshModToggleLocks()
 	clear(m.subGroups)
 	clear(m.manualGroups)
 	s.selectGroup(nil)
 	s.loadCharacters()
-	s.background(func(ctx context.Context) {
-		if err := s.deps.Mod.WatchGame(ctx, gameID); err != nil {
-			s.modError(err, "watch-game", map[string]any{"gameID": gameID, "game": name})
-		}
-	})
+	s.watchModGame(after.ID)
 }
 
 func (s *Shell) gameConfig() *mod.GameConfig {
@@ -399,17 +413,30 @@ func (s *Shell) selectGame(id string, persist bool) {
 	clear(m.manualGroups)
 	m.sidebarSearch = ""
 	s.selectGroup(nil)
+	s.watchModGame(id)
 	if id == "" {
 		return
 	}
-	s.background(func(ctx context.Context) {
-		if err := s.deps.Mod.WatchGame(ctx, id); err != nil {
-			s.modError(err, "watch-game", map[string]any{"gameID": id})
-		}
-	})
 	s.loadCharacters()
 	s.loadPresets()
 	s.loadClassifications()
+}
+
+func (s *Shell) watchModGame(id string) {
+	if cancel := s.mods.watchGame; cancel != nil {
+		cancel()
+		s.mods.watchGame = nil
+	}
+	if id == "" {
+		return
+	}
+	ctx, cancel := context.WithCancel(s.ctx)
+	s.mods.watchGame = cancel
+	runAfter(ctx, s.deps.Ready, func(ctx context.Context) {
+		if err := s.deps.Mod.WatchGame(ctx, id); err != nil && !infra.IsCancellationError(err) {
+			s.modError(err, "watch-game", map[string]any{"gameID": id})
+		}
+	})
 }
 
 func (s *Shell) loadCharacters() {
@@ -452,15 +479,16 @@ func (s *Shell) dropMissingSelection() {
 
 func (s *Shell) loadPresets() {
 	m := &s.mods
-	gameID := m.gameID
+	m.presetsSeq++
+	gameID, seq := m.gameID, m.presetsSeq
 	s.backgroundRead(func(ctx context.Context) {
 		presets, err := s.deps.Mod.GetPresets(ctx, gameID)
 		if err != nil {
 			s.modError(err, "read-presets", map[string]any{"gameID": gameID})
 			return
 		}
-		fairy.Go(func() {
-			if m.gameID == gameID {
+		s.post(func() {
+			if m.gameID == gameID && m.presetsSeq == seq {
 				m.presets = presets
 			}
 		})
@@ -469,15 +497,16 @@ func (s *Shell) loadPresets() {
 
 func (s *Shell) loadClassifications() {
 	m := &s.mods
-	gameID := m.gameID
+	m.classificationsSeq++
+	gameID, seq := m.gameID, m.classificationsSeq
 	s.backgroundRead(func(ctx context.Context) {
 		classifications, err := s.deps.Mod.GetClassifications(ctx, gameID)
 		if err != nil {
 			s.modError(err, "read-classifications", map[string]any{"gameID": gameID})
 			return
 		}
-		fairy.Go(func() {
-			if m.gameID == gameID {
+		s.post(func() {
+			if m.gameID == gameID && m.classificationsSeq == seq {
 				m.classifications = classifications
 			}
 		})
@@ -605,15 +634,28 @@ func (s *Shell) selectGroup(group *mod.FolderGroup) {
 	s.setMergeMode(false)
 	s.closeModelViewer()
 	if group == nil {
+		s.watchModGroup("")
 		return
 	}
-	path := group.Path
-	s.background(func(ctx context.Context) {
-		if err := s.deps.Mod.WatchCharacter(ctx, path); err != nil {
+	s.watchModGroup(group.Path)
+	s.loadListing(true)
+}
+
+func (s *Shell) watchModGroup(path string) {
+	if cancel := s.mods.watchGroup; cancel != nil {
+		cancel()
+		s.mods.watchGroup = nil
+	}
+	if path == "" {
+		return
+	}
+	ctx, cancel := context.WithCancel(s.ctx)
+	s.mods.watchGroup = cancel
+	runAfter(ctx, s.deps.Ready, func(ctx context.Context) {
+		if err := s.deps.Mod.WatchCharacter(ctx, path); err != nil && !infra.IsCancellationError(err) {
 			s.modError(err, "watch-folder", map[string]any{"path": path})
 		}
 	})
-	s.loadListing(true)
 }
 
 // loadListing reads the mods of the selected folder. light shows the quick listing, which reads no INI, while
@@ -625,21 +667,21 @@ func (s *Shell) loadListing(light bool) {
 	}
 	m.listingSeq++
 	seq, path := m.listingSeq, m.group.Path
-	s.background(func(ctx context.Context) {
+	s.backgroundQuery(func(ctx context.Context) {
 		if light {
 			group, err := s.deps.Mod.GetModsLight(ctx, path)
 			fairy.Go(func() {
-				if err == nil && seq == m.listingSeq && !m.listingFull {
+				if ctx.Err() == nil && err == nil && seq == m.listingSeq && !m.listingFull {
 					m.listing = &group
 				}
 			})
 		}
 		group, err := s.deps.Mod.GetMods(ctx, path)
-		if err != nil {
+		if err != nil && !infra.IsCancellationError(err) {
 			s.modError(err, "read-mods", map[string]any{"path": path})
 		}
 		fairy.Go(func() {
-			if err == nil && seq == m.listingSeq {
+			if ctx.Err() == nil && err == nil && seq == m.listingSeq {
 				m.listing, m.listingFull = &group, true
 				s.forgetSavedTogglePresets()
 			}
@@ -670,12 +712,10 @@ func (s *Shell) renameFolderPath(oldPath, newPath string) {
 		clear(set)
 		maps.Copy(set, next)
 	}
-	before := slices.Sorted(maps.Keys(m.persistent))
 	renameSet(m.expanded)
 	renameSet(m.persistent)
-	if after := slices.Sorted(maps.Keys(m.persistent)); !slices.Equal(before, after) {
-		s.savePersistentGroups()
-	}
+	mods := s.deps.Mod
+	s.saveExpandedGroups(func(ctx context.Context) error { return mods.MoveExpandedGroups(ctx, oldPath, newPath) })
 	if m.group != nil && platform.SameOrChildPath(oldPath, m.group.Path) {
 		group := *m.group
 		if platform.SamePathFold(group.Path, oldPath) {
@@ -684,21 +724,25 @@ func (s *Shell) renameFolderPath(oldPath, newPath string) {
 		group.Path = rename(group.Path)
 		m.group = &group
 		m.listingSeq++
-		s.background(func(ctx context.Context) {
-			if err := s.deps.Mod.WatchCharacter(ctx, group.Path); err != nil {
-				s.modError(err, "watch-folder", map[string]any{"path": group.Path})
-			}
-		})
+		s.watchModGroup(group.Path)
 		s.loadListing(true)
 	}
 }
 
-func (s *Shell) savePersistentGroups() {
-	paths := slices.Sorted(maps.Keys(s.mods.persistent))
-	s.background(func(ctx context.Context) {
-		if err := s.deps.Mod.SetExpandedGroups(ctx, paths); err != nil {
-			s.modError(err, "save-expanded-groups", nil)
+func (s *Shell) saveExpandedGroups(write func(context.Context) error) {
+	s.mods.expandedSeq++
+	app := s.App
+	app.preferences.queue.submit(func() {
+		err := write(context.Background())
+		if err == nil {
+			return
 		}
+		_ = infra.ReportError(app.deps.Log, err, "Mod", infra.Diagnostic{Operation: "save-expanded-groups"})
+		fairy.Go(func() {
+			if main := app.main; main != nil && main.mods.started {
+				main.loadExpandedGroups()
+			}
+		})
 	})
 }
 

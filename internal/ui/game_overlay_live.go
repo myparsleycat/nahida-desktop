@@ -149,7 +149,7 @@ func (o *GameOverlay) finishLiveRead(generation uint64, result overlayLiveResult
 	if o.tab == gameOverlayTabKeys {
 		operation = "read-key-bindings"
 	}
-	live.failures.Report(o.shell.deps.Log, err, "GameOverlay", infra.Diagnostic{
+	live.failures.Report(o.app.deps.Log, err, "GameOverlay", infra.Diagnostic{
 		Operation: "game-overlay." + operation,
 		Fields: map[string]any{
 			"pid": o.link.PID, "importer": o.link.Importer, "gameID": o.game.ID, "game": o.game.Game,

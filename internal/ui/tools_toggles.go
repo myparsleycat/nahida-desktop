@@ -10,6 +10,7 @@ import (
 	"nahida.live/desktop/internal/infra"
 	"nahida.live/desktop/internal/setting"
 	"nahida.live/desktop/internal/tools"
+	touchprofile "nahida.live/desktop/internal/tools/touch_profile"
 )
 
 const (
@@ -35,10 +36,8 @@ type toggleViewerTool struct {
 
 func (s *Shell) registerToolEvents(on func(string, func([]any))) {
 	tl := &s.tools
+	on(touchprofile.EventAppliedProfilesChanged, func([]any) { tl.touchApplied.invalidate() })
 	on(gamelink.EventState, func([]any) {
-		for v := range s.viewers {
-			v.refreshGameLinked()
-		}
 		s.refreshTogglePresetsLinked()
 	})
 	on(persistLogsEvent, func(data []any) {
@@ -56,30 +55,9 @@ func (s *Shell) registerToolEvents(on func(string, func([]any))) {
 			tl.toggleViewer.state.set(state)
 		}
 	})
-	on(textureUpscaleProgressEvent, func(data []any) {
-		if event, ok := first(data).(tools.TextureUpscaleProgressEvent); ok && tl.textureRun != nil {
-			tl.textureRun.upscale = &event
-		}
-	})
 	on(textureResizeProgressEvent, func(data []any) {
 		if event, ok := first(data).(tools.TextureResizeProgressEvent); ok {
 			tl.textureProgress = &event
-		}
-	})
-	on(tools.ComputeAnimProgressEvent, func(data []any) {
-		if event, ok := first(data).(tools.ComputeAnimProgress); ok && tl.computeAnimDialog != nil {
-			tl.computeAnimDialog.onProgress(event)
-		}
-	})
-	on(tools.VideoTextureProgressEvent, func(data []any) {
-		if event, ok := first(data).(tools.VideoTextureProgress); ok && tl.videoTextureDialog != nil {
-			tl.videoTextureDialog.onProgress(event)
-		}
-	})
-	on(tools.VideoTextureEncoderProgressEvent, func(data []any) {
-		if event, ok := first(data).(tools.VideoTextureEncoderProgress); ok && tl.videoTextureDialog != nil &&
-			tl.videoTextureDialog.busy == "install" {
-			tl.videoTextureDialog.encoderProgress = &event
 		}
 	})
 	on(fixer4001ProgressEvent, func(data []any) {
@@ -90,7 +68,7 @@ func (s *Shell) registerToolEvents(on func(string, func([]any))) {
 }
 
 // toolError logs a failed tool action the UI reports only through a toast.
-func (s *Shell) toolError(err error, operation string, fields map[string]any) error {
+func (s *App) toolError(err error, operation string, fields map[string]any) error {
 	return infra.ReportError(s.deps.Log, err, "Tools", infra.Diagnostic{Operation: operation, Fields: fields})
 }
 

@@ -488,19 +488,19 @@ func (s *Shell) startDriveImport(im *driveImport) {
 		fairy.Go(func() {
 			if err == nil {
 				s.reloadDrives()
-				s.toasts.Show(kit.ToastSuccess, T("page.drive.import.success", "count", result.Copied), "")
+				s.toast(nil, kit.ToastSuccess, T("page.drive.import.success", "count", result.Copied), "")
 				return
 			}
 			switch code := driveErrorCode(err); {
 			case code == "DRIVE_LINK_PASSWORD_REQUIRED" || code == "DRIVE_MOD_PASSWORD_REQUIRED":
-				s.toasts.Show(kit.ToastWarning, T("page.drive.import.password_required"), "")
+				s.toast(nil, kit.ToastWarning, T("page.drive.import.password_required"), "")
 			case code == "DRIVE_LINK_INVALID_PASSWORD" || code == "DRIVE_MOD_INVALID_PASSWORD":
-				s.toasts.Show(kit.ToastError, T("page.drive.import.invalid_password"), "")
+				s.toast(nil, kit.ToastError, T("page.drive.import.invalid_password"), "")
 			case isDriveNotFound(err):
-				s.toasts.Show(kit.ToastError, T("page.drive.import.expired"), "")
+				s.toast(nil, kit.ToastError, T("page.drive.import.expired"), "")
 			case code == "DRIVE_COPY_CANCELED" || infra.IsCancellationError(err):
 			default:
-				s.toasts.Show(kit.ToastError, T("page.drive.import.failed"), err.Error())
+				s.toast(nil, kit.ToastError, T("page.drive.import.failed"), err.Error())
 			}
 		})
 	}()

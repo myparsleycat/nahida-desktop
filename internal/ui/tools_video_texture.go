@@ -33,23 +33,36 @@ type videoTextureTool struct {
 	loadErr    error
 	cancelLoad context.CancelFunc
 
-	autoApply bool
-
-	busy string
-
-	progress   *tools.VideoTextureProgress
-	cancel     context.CancelFunc
-	cancelling bool
+	progress *tools.VideoTextureProgress
+	run      *videoTextureRun
 
 	ask    string
 	closed bool
 
-	created         bool
-	showVideos      bool
-	showKept        bool
-	timing          string
-	assumedFPS      int
+	created    bool
+	showVideos bool
+	showKept   bool
+	timing     string
+	assumedFPS int
+}
+
+type videoTextureRun struct {
+	toolRun
+	progress        *tools.VideoTextureProgress
 	encoderProgress *tools.VideoTextureEncoderProgress
+}
+
+type videoTextureOutcome struct {
+	tools.VideoTextureResult
+	encoder          *tools.VideoTextureEncoderStatus
+	encoderStatusErr error
+}
+
+func (vt *videoTextureTool) busy() string {
+	if vt.run != nil {
+		return vt.run.action
+	}
+	return ""
 }
 
 var videoTextureNoticeCodes = []string{
@@ -58,18 +71,17 @@ var videoTextureNoticeCodes = []string{
 }
 
 func (s *Shell) openVideoTextureDialog(modPath, modName string) {
-	if s.tools.videoTextureDialog != nil || s.deps.Tools == nil {
+	if s.tools.videoTextureDialog != nil || s.toolOperations.videoTexture != nil || s.deps.Tools == nil {
 		return
 	}
-	s.tools.videoTextureDialog = newVideoTextureTool(s, modPath, modName, false)
+	s.tools.videoTextureDialog = newVideoTextureTool(s, modPath, modName)
 }
 
-func newVideoTextureTool(s *Shell, modPath, modName string, autoApply bool) *videoTextureTool {
+func newVideoTextureTool(s *Shell, modPath, modName string) *videoTextureTool {
 	vt := &videoTextureTool{
 		shell:      s,
 		modPath:    modPath,
 		modName:    modName,
-		autoApply:  autoApply,
 		timing:     "original",
 		assumedFPS: 60,
 	}
@@ -78,7 +90,7 @@ func newVideoTextureTool(s *Shell, modPath, modName string, autoApply bool) *vid
 }
 
 func (vt *videoTextureTool) requestClose() {
-	if vt.busy != "" {
+	if vt.busy() != "" {
 		return
 	}
 	vt.dispose()
@@ -98,9 +110,9 @@ func (vt *videoTextureTool) dispose() {
 func (vt *videoTextureTool) load() {
 	path := vt.modPath
 	s := vt.shell
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(s.ctx)
 	vt.cancelLoad = cancel
-	s.background(func(context.Context) {
+	runAfter(ctx, s.deps.Ready, func(ctx context.Context) {
 		defer cancel()
 		result, err := s.deps.Tools.VideoTextureAnalyze(ctx, path)
 		fairy.Go(func() {
@@ -117,18 +129,12 @@ func (vt *videoTextureTool) load() {
 				return len(track.Warnings) > 0
 			})
 			vt.showKept = !result.CanApply
-			if vt.autoApply {
-				vt.autoApply = false
-				if result.Generated == nil {
-					vt.apply()
-				}
-			}
 		})
 	})
 }
 
 func (vt *videoTextureTool) retry() {
-	if vt.busy != "" {
+	if vt.busy() != "" {
 		return
 	}
 	vt.analysis, vt.loadErr, vt.progress = nil, nil, nil
@@ -136,27 +142,12 @@ func (vt *videoTextureTool) retry() {
 }
 
 func (vt *videoTextureTool) enableSource() {
-	if vt.busy != "" {
-		return
-	}
-	vt.busy = "enable"
-	path := vt.modPath
-	s := vt.shell
-	s.background(func(ctx context.Context) {
-		enabled, err := s.deps.Mod.Toggle(ctx, path)
-		if err != nil {
-			s.modError(err, "enable-video-texture-source", map[string]any{"modPath": path})
-		}
-		fairy.Go(func() {
-			vt.busy = ""
-			if err != nil {
-				s.showModToggleError(err)
-				return
-			}
-			if next := vt.moveTo(enabled, filepath.Base(enabled), vt.autoApply); next != nil {
-				next.useTiming(vt.timing, vt.assumedFPS)
-			}
-		})
+	path, a := vt.modPath, vt.shell.App
+	vt.start("enable", func(ctx context.Context, _ func(string)) (videoTextureOutcome, error) {
+		enabled, err := a.deps.Mod.Toggle(ctx, path)
+		return videoTextureOutcome{VideoTextureResult: tools.VideoTextureResult{
+			ModPath: enabled, ModName: filepath.Base(enabled),
+		}}, err
 	})
 }
 
@@ -176,19 +167,19 @@ func (vt *videoTextureTool) loadErrorCode() string {
 	return "VIDEO_TEXTURE_" + match[1]
 }
 
-func (vt *videoTextureTool) moveTo(modPath, modName string, autoApply bool) *videoTextureTool {
+func (vt *videoTextureTool) moveTo(modPath, modName string) *videoTextureTool {
 	s := vt.shell
-	s.refreshListing()
-	if vt.closed || s.tools.videoTextureDialog != vt {
-		return nil
-	}
 	vt.dispose()
-	next := newVideoTextureTool(s, modPath, modName, autoApply)
+	next := newVideoTextureTool(s, modPath, modName)
 	s.tools.videoTextureDialog = next
 	return next
 }
 
 func (vt *videoTextureTool) report(err error, action string) error {
+	return reportVideoTexture(vt.shell.App, err, action, vt.modPath)
+}
+
+func reportVideoTexture(a *App, err error, action, path string) error {
 	if infra.IsCancellationError(err) {
 		return err
 	}
@@ -196,146 +187,214 @@ func (vt *videoTextureTool) report(err error, action string) error {
 	if _, ok := err.(infra.ContractError); ok { //nolint:errorlint // only an unwrapped contract error goes unlogged
 		return err
 	}
-	return infra.ReportError(vt.shell.deps.Log, err, "VideoTexture."+action, infra.Diagnostic{
-		Operation: "video-texture-" + action, Fields: map[string]any{"modPath": vt.modPath},
+	return infra.ReportError(a.deps.Log, err, "VideoTexture."+action, infra.Diagnostic{
+		Operation: "video-texture-" + action, Fields: map[string]any{"modPath": path},
 	})
 }
 
 func (vt *videoTextureTool) apply() {
 	a := vt.analysis
-	if vt.busy != "" || a == nil || !a.CanApply || !a.Encoder.Installed {
+	if a == nil || !a.CanApply || !a.Encoder.Installed {
 		return
 	}
-	vt.busy, vt.progress, vt.cancel, vt.cancelling = "apply", nil, nil, false
 	input := tools.VideoTextureApplyInput{
 		ModPath: vt.modPath, Digest: a.Digest, Timing: vt.timing, AssumedFPS: float64(vt.assumedFPS),
 	}
-	s := vt.shell
-	ctx, cancel := context.WithCancel(context.Background())
-	vt.cancel = cancel
-	s.background(func(context.Context) {
-		defer cancel()
-		result, err := s.deps.Tools.VideoTextureApply(ctx, input)
-		fairy.Go(func() {
-			vt.busy, vt.cancel, vt.cancelling, vt.progress = "", nil, false, nil
-			switch {
-			case infra.IsCancellationError(err):
-				s.toasts.Show(kit.ToastInfo, T(videoTexturePrefix+"cancelled"), "")
-			case err != nil:
-				s.toasts.Show(kit.ToastError, videoTextureErrorMessage(vt.report(err, "apply")), "")
-				if strings.Contains(err.Error(), videotexture.ErrorSourceChanged) ||
-					strings.Contains(err.Error(), videotexture.ErrorDLLUnsupported) ||
-					strings.Contains(err.Error(), videotexture.ErrorEncoderMissing) {
-					vt.analysis = nil
-					vt.load()
-				}
-			default:
-				if next := vt.moveTo(result.ModPath, result.ModName, false); next != nil {
-					next.created = true
-				} else {
-					s.toasts.Show(kit.ToastSuccess, T(videoTexturePrefix+"created"), result.ModPath)
-				}
-			}
-		})
+	service := vt.shell.deps.Tools
+	vt.start("apply", func(ctx context.Context, _ func(string)) (videoTextureOutcome, error) {
+		result, err := service.VideoTextureApply(ctx, input)
+		return videoTextureOutcome{VideoTextureResult: result}, err
 	})
 }
 
 func (vt *videoTextureTool) installEncoder() {
-	if vt.busy != "" || vt.analysis == nil {
+	if vt.analysis == nil {
 		return
 	}
-	s := vt.shell
-	ctx, cancel := context.WithCancel(context.Background())
-	vt.busy, vt.cancel, vt.cancelling = "install", cancel, false
-	vt.encoderProgress = &tools.VideoTextureEncoderProgress{Stage: "download", Total: vt.analysis.Encoder.DownloadBytes}
-	s.background(func(parent context.Context) {
-		defer cancel()
-		installed, err := s.deps.Tools.VideoTextureInstallEncoder(ctx)
-		status, statusErr := s.deps.Tools.VideoTextureEncoderStatus(parent)
-		fairy.Go(func() {
-			vt.busy, vt.cancel, vt.cancelling, vt.encoderProgress = "", nil, false, nil
-			if vt.closed {
-				return
-			}
-			if statusErr == nil {
-				vt.analysis.Encoder = status
-			} else {
-				if err == nil {
-					vt.analysis.Encoder = installed
-				}
-				s.toasts.Show(kit.ToastError, videoTextureErrorMessage(vt.report(statusErr, "encoder-status")), "")
-			}
-			if err != nil && !infra.IsCancellationError(err) {
-				s.toasts.Show(kit.ToastError, videoTextureErrorMessage(vt.report(err, "install-encoder")), "")
-			}
-		})
+	a, path := vt.shell.App, vt.modPath
+	vt.start("install", func(ctx context.Context, _ func(string)) (videoTextureOutcome, error) {
+		installed, err := a.deps.Tools.VideoTextureInstallEncoder(ctx)
+		status, statusErr := a.deps.Tools.VideoTextureEncoderStatus(a.ctx)
+		if statusErr == nil {
+			return videoTextureOutcome{encoder: &status}, err
+		}
+		result := videoTextureOutcome{encoderStatusErr: reportVideoTexture(a, statusErr, "encoder-status", path)}
+		if err == nil {
+			result.encoder = &installed
+		}
+		return result, err
 	})
-}
-
-func (vt *videoTextureTool) stop() {
-	if vt.cancel != nil && !vt.cancelling {
-		vt.cancelling = true
-		vt.cancel()
-	}
 }
 
 func (vt *videoTextureTool) restore(reconvert bool) {
 	vt.ask = ""
 	a := vt.analysis
-	if vt.busy != "" || a == nil || a.Generated == nil || !a.Generated.Restorable ||
+	if a == nil || a.Generated == nil || !a.Generated.Restorable ||
 		reconvert && (!a.Generated.Outdated || !a.Encoder.Installed || a.DLL == "unsupported") {
 		return
 	}
-	vt.busy = "restore"
+	action := "restore"
 	if reconvert {
-		vt.busy = "reconvert"
+		action = "reconvert"
 	}
-	timing, assumedFPS := a.Generated.Timing, int(math.Round(a.Generated.AssumedFPS))
-	path := vt.modPath
-	s := vt.shell
-	s.background(func(ctx context.Context) {
-		result, err := s.deps.Tools.VideoTextureRestore(ctx, path)
-		fairy.Go(func() {
-			vt.busy = ""
-			if err != nil {
-				reported := vt.report(err, "restore")
-				if result.CleanupPendingPath != "" {
-					s.toasts.Show(kit.ToastWarning, T(videoTexturePrefix+"cleanup_pending"), result.CleanupPendingPath)
-				} else {
-					s.toasts.Show(kit.ToastError, videoTextureErrorMessage(reported), "")
-				}
-				if result.ModPath != "" {
-					vt.moveTo(result.ModPath, result.ModName, false)
-				}
-				return
-			}
-			if !reconvert {
-				message := T(videoTexturePrefix + "restored")
-				if !result.SourceEnabled {
-					message = T(videoTexturePrefix + "restored_disabled")
-				}
-				s.toasts.Show(kit.ToastSuccess, message, result.ModPath)
-			}
-			if next := vt.moveTo(result.ModPath, result.ModName, reconvert); next != nil && reconvert {
-				next.useTiming(timing, assumedFPS)
-			}
+	timing, assumedFPS := a.Generated.Timing, math.Round(a.Generated.AssumedFPS)
+	if timing != "time" {
+		timing = "original"
+	}
+	if !slices.Contains([]float64{60, 120, 144}, assumedFPS) {
+		assumedFPS = 60
+	}
+	service, path := vt.shell.deps.Tools, vt.modPath
+	vt.start(action, func(ctx context.Context, afterRestore func(string)) (videoTextureOutcome, error) {
+		restored, err := service.VideoTextureRestore(ctx, path)
+		if err != nil || !reconvert {
+			return videoTextureOutcome{VideoTextureResult: restored}, err
+		}
+		afterRestore(restored.ModPath)
+		analysis, err := service.VideoTextureAnalyze(ctx, restored.ModPath)
+		if err != nil {
+			return videoTextureOutcome{VideoTextureResult: restored}, err
+		}
+		result, err := service.VideoTextureApply(ctx, tools.VideoTextureApplyInput{
+			ModPath: restored.ModPath, Digest: analysis.Digest, Timing: timing, AssumedFPS: assumedFPS,
 		})
+		if err != nil {
+			return videoTextureOutcome{VideoTextureResult: restored}, err
+		}
+		return videoTextureOutcome{VideoTextureResult: result}, nil
 	})
 }
 
-func (vt *videoTextureTool) useTiming(timing string, assumedFPS int) {
-	if timing == "original" || timing == "time" {
-		vt.timing = timing
+func (vt *videoTextureTool) start(
+	action string, work func(context.Context, func(string)) (videoTextureOutcome, error),
+) {
+	a := vt.shell.App
+	if a.toolOperations.videoTexture != nil {
+		return
 	}
-	if slices.Contains([]int{60, 120, 144}, assumedFPS) {
-		vt.assumedFPS = assumedFPS
+	path := vt.modPath
+	ctx, cancel := context.WithCancel(a.ctx)
+	run := &videoTextureRun{toolRun: toolRun{path: path, name: vt.modName, action: action}}
+	if action == "apply" || action == "install" {
+		run.cancel = cancel
+	}
+	if action == "install" {
+		run.encoderProgress = &tools.VideoTextureEncoderProgress{
+			Stage: "download",
+			Total: vt.analysis.Encoder.DownloadBytes,
+		}
+	}
+	vt.run, a.toolOperations.videoTexture = run, run
+	go func() {
+		defer cancel()
+		var result videoTextureOutcome
+		err := a.waitReady(ctx)
+		if err == nil {
+			result, err = work(ctx, func(path string) {
+				fairy.Go(func() { run.path, run.cancel = path, cancel })
+			})
+		}
+		if err != nil {
+			err = reportVideoTexture(a, err, action, path)
+		}
+		fairy.Go(func() { a.finishVideoTexture(run, result, err) })
+	}()
+}
+
+func (a *App) finishVideoTexture(run *videoTextureRun, result videoTextureOutcome, err error) {
+	a.toolOperations.videoTexture = nil
+	var vt *videoTextureTool
+	if main := a.main; main != nil {
+		main.refreshListing()
+		if dialog := main.tools.videoTextureDialog; dialog != nil && dialog.run == run {
+			vt = dialog
+			vt.run = nil
+		}
+	}
+	converted := (run.action == "apply" || run.action == "reconvert") && err == nil
+	switch {
+	case infra.IsCancellationError(err):
+		a.toast(nil, kit.ToastInfo, T(videoTexturePrefix+"cancelled"), "")
+	case result.CleanupPendingPath != "":
+		a.toast(nil, kit.ToastWarning, T(videoTexturePrefix+"cleanup_pending"), result.CleanupPendingPath)
+	case err != nil:
+		if run.action == "enable" && a.main != nil {
+			a.main.showModToggleError(err)
+		} else {
+			a.toast(nil, kit.ToastError, videoTextureErrorMessage(err), "")
+		}
+	case run.action == "restore":
+		message := T(videoTexturePrefix + "restored")
+		if !result.SourceEnabled {
+			message = T(videoTexturePrefix + "restored_disabled")
+		}
+		a.toast(nil, kit.ToastSuccess, message, result.ModPath)
+	case converted && vt == nil:
+		a.toast(nil, kit.ToastSuccess, T(videoTexturePrefix+"created"), result.ModPath)
+	}
+	if statusErr := result.encoderStatusErr; statusErr != nil && !infra.IsCancellationError(statusErr) {
+		a.toast(nil, kit.ToastError, videoTextureErrorMessage(statusErr), "")
+	}
+	if vt == nil {
+		return
+	}
+	if result.ModPath != "" {
+		next := vt.moveTo(result.ModPath, result.ModName)
+		next.created = converted
+	} else if result.encoder != nil {
+		vt.analysis.Encoder = *result.encoder
+	} else if err != nil && (strings.Contains(err.Error(), videotexture.ErrorSourceChanged) ||
+		strings.Contains(err.Error(), videotexture.ErrorDLLUnsupported) ||
+		strings.Contains(err.Error(), videotexture.ErrorEncoderMissing)) {
+		vt.retry()
 	}
 }
 
-func (vt *videoTextureTool) onProgress(event tools.VideoTextureProgress) {
-	if platform.SamePathFold(event.ModPath, vt.modPath) && (vt.busy == "apply" || vt.analysis == nil) {
-		vt.progress = &event
+func (a *App) onVideoTextureProgress(data []any) {
+	event, ok := first(data).(tools.VideoTextureProgress)
+	if !ok {
+		return
 	}
+	if run := a.toolOperations.videoTexture; run != nil && platform.SamePathFold(event.ModPath, run.path) {
+		run.progress = &event
+		return
+	}
+	if a.main != nil {
+		if dialog := a.main.tools.videoTextureDialog; dialog != nil && dialog.analysis == nil &&
+			platform.SamePathFold(event.ModPath, dialog.modPath) {
+			dialog.progress = &event
+		}
+	}
+}
+
+func (a *App) onVideoTextureEncoderProgress(data []any) {
+	run := a.toolOperations.videoTexture
+	if event, ok := first(data).(tools.VideoTextureEncoderProgress); ok && run != nil && run.action == "install" {
+		run.encoderProgress = &event
+	}
+}
+
+func (s *Shell) videoTextureRunDialog(cx *fairy.Cx) {
+	run := s.toolOperations.videoTexture
+	if run == nil {
+		return
+	}
+	if dialog := s.tools.videoTextureDialog; dialog != nil && dialog.run == run && s.router.Current() == RouteMod {
+		return
+	}
+	body := videoTextureProgressBlock(run.progress, T(videoTexturePrefix+"stage.start"))
+	if run.encoderProgress != nil {
+		body = videoEncoderProgress(run)
+	}
+	kit.ShowDialog(cx, kit.DialogProps{
+		Title:           T(videoTexturePrefix + "title"),
+		Description:     run.name,
+		Body:            body,
+		Actions:         toolRunActions(&run.toolRun),
+		Width:           500,
+		HideCloseButton: true,
+		Key:             "video-texture.active",
+	})
 }
 
 func videoTextureErrorMessage(err error) string {

@@ -562,7 +562,7 @@ type WallpaperPlayback struct {
 	budget  *wallpaperRenderBudget
 }
 
-func (s *Shell) NewWallpaperPlayback(scene WallpaperScene, done func(error)) *WallpaperPlayback {
+func (s *App) NewWallpaperPlayback(scene WallpaperScene, done func(error)) *WallpaperPlayback {
 	playback := &WallpaperPlayback{
 		scene: scene, viewers: make([]*ModelViewer, len(scene.Layers)), frames: viewerFrameClock{shared: true},
 		budget: &s.wallpaperBudget,

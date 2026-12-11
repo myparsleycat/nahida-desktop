@@ -49,6 +49,7 @@ type gbPosts struct {
 type gbQuery[T any] struct {
 	key string
 	gen int
+	seq int
 	// loading is set while a load runs with nothing to show; a refetch of shown data leaves it unset.
 	loading bool
 	data    *T
@@ -56,6 +57,14 @@ type gbQuery[T any] struct {
 	// pages keeps earlier answers by key, shown at once while they load again, as React kept each page in its
 	// query cache.
 	pages map[string]*T
+}
+
+func (q *gbQuery[T]) store(key string, data *T) {
+	q.data, q.err = data, nil
+	if q.pages == nil || len(q.pages) >= gbQueryCacheSize {
+		q.pages = map[string]*T{}
+	}
+	q.pages[key] = data
 }
 
 const (
@@ -76,6 +85,7 @@ type gbSelection struct {
 func (sel gbSelection) key() string { return sel.model + ":" + strconv.Itoa(sel.id) }
 
 type gameBananaScreen struct {
+	*gameBananaOperations
 	// generation changes when the session changes, so every query loads again, as the React route
 	// invalidated its "gamebanana" queries.
 	generation int
@@ -111,21 +121,24 @@ type gameBananaScreen struct {
 	postsLoading bool
 	postsErr     error
 
-	signingIn     bool
-	loggingOut    bool
 	logoutConfirm bool
 	manualOpen    bool
 	manualValue   string
 	manualError   string
-	manualSaving  bool
 
-	likePending  string
 	likeOverride *gbLikeOverride
-	pendingFile  int
 	lightbox     int
 	lightboxKey  string
 	// pageEdits holds the text typed into a pagination field until it is committed.
 	pageEdits map[string]string
+}
+
+type gameBananaOperations struct {
+	signingIn    bool
+	loggingOut   bool
+	manualSaving bool
+	likePending  map[string]bool
+	pendingFile  int
 }
 
 type gbLikeOverride struct {
@@ -133,9 +146,10 @@ type gbLikeOverride struct {
 	liked bool
 }
 
-func newGameBananaScreen() gameBananaScreen {
+func newGameBananaScreen(operations *gameBananaOperations) gameBananaScreen {
 	return gameBananaScreen{
-		subfeedPage: 1, modsPage: 1, modsSort: gbModsSortNewest, commentSort: "popular",
+		gameBananaOperations: operations,
+		subfeedPage:          1, modsPage: 1, modsSort: gbModsSortNewest, commentSort: "popular",
 		lightbox: -1, pageEdits: map[string]string{},
 	}
 }
@@ -150,15 +164,17 @@ func gbLoad[T any](s *Shell, q *gbQuery[T], key string, operation string, fetch 
 		q.data, q.err = q.pages[key], nil
 	}
 	q.key, q.gen, q.loading = key, gen, q.data == nil
+	q.seq++
+	seq := q.seq
 	go func() {
-		data, err := gbFetchRetrying(fetch)
+		data, err := gbFetchRetrying(s.ctx, fetch)
 		if err != nil && !infra.IsCancellationError(err) {
 			err = infra.ReportError(s.deps.Log, err, "GameBanana", infra.Diagnostic{
 				Severity: infra.DiagnosticWarn, Operation: operation, Fields: map[string]any{"key": key},
 			})
 		}
 		fairy.Go(func() {
-			if q.key != key || q.gen != gen {
+			if s.ctx.Err() != nil || q.seq != seq {
 				return
 			}
 			q.loading = false
@@ -169,27 +185,23 @@ func gbLoad[T any](s *Shell, q *gbQuery[T], key string, operation string, fetch 
 				}
 				return
 			}
-			q.data, q.err = data, nil
-			if q.pages == nil || len(q.pages) >= gbQueryCacheSize {
-				q.pages = map[string]*T{}
-			}
-			q.pages[key] = data
+			q.store(key, data)
 		})
 	}()
 }
 
 // gbFetchRetrying tries fetch up to three more times with growing delays, as React Query retried failed
 // queries. An answer the server will repeat, such as a missing sign-in or an unexpected schema, is not retried.
-func gbFetchRetrying[T any](fetch func(context.Context) (T, error)) (T, error) {
+func gbFetchRetrying[T any](ctx context.Context, fetch func(context.Context) (T, error)) (T, error) {
 	var (
 		value T
 		err   error
 	)
 	for attempt := range gbRetries + 1 {
-		if attempt > 0 {
-			time.Sleep(time.Second << (attempt - 1))
+		if attempt > 0 && !waitForRetry(ctx, time.Second<<(attempt-1)) {
+			return value, ctx.Err()
 		}
-		if value, err = fetch(context.Background()); err == nil || !gbRetryable(err) {
+		if value, err = fetch(ctx); err == nil || !gbRetryable(err) {
 			return value, err
 		}
 	}
@@ -302,7 +314,7 @@ func (s *Shell) gbFetchPosts(key string, gen int, sel gbSelection, first, count 
 		)
 		for page := first; page < first+count && err == nil; page++ {
 			var posts *gamebanana.Posts
-			posts, err = gbFetchRetrying(func(ctx context.Context) (*gamebanana.Posts, error) {
+			posts, err = gbFetchRetrying(s.ctx, func(ctx context.Context) (*gamebanana.Posts, error) {
 				return s.deps.GameBanana.GetModPosts(ctx, gamebanana.ModPostsInput{
 					ModID: sel.id, ModelName: sel.model, Page: page, PerPage: gbCommentsPerPage, Sort: sort,
 				})
@@ -326,7 +338,7 @@ func (s *Shell) gbFetchPosts(key string, gen int, sel gbSelection, first, count 
 			})
 		}
 		fairy.Go(func() {
-			if g.postsKey != key || g.postsGen != gen {
+			if s.ctx.Err() != nil || g.postsKey != key || g.postsGen != gen {
 				return
 			}
 			g.postsLoading = false
@@ -352,7 +364,7 @@ func (s *Shell) gbRefresh() {
 	s.gbRetryFailedImages()
 }
 
-func (s *Shell) gbFetchModOverview(ctx context.Context, sel gbSelection) (*gbModOverview, error) {
+func (s *App) gbFetchModOverview(ctx context.Context, sel gbSelection) (*gbModOverview, error) {
 	overview, err := s.deps.GameBanana.GetModOverview(ctx, gamebanana.ModOverviewInput{
 		ItemID: sel.id, ModelName: sel.model,
 	})
@@ -363,14 +375,18 @@ func (s *Shell) gbFetchModOverview(ctx context.Context, sel gbSelection) (*gbMod
 }
 
 // gbRefetchMod loads the open mod again and waits for it. It runs off the UI thread.
-func (s *Shell) gbRefetchMod(ctx context.Context, sel gbSelection) error {
+func (s *App) gbRefetchMod(ctx context.Context, sel gbSelection) error {
 	data, err := s.gbFetchModOverview(ctx, sel)
 	fairy.Go(func() {
-		g := &s.gameBanana
-		if g.mod == nil || *g.mod != sel || err != nil {
-			return
+		if main := s.main; main != nil && err == nil {
+			g := &main.gameBanana
+			if g.mod != nil && *g.mod == sel {
+				q := &g.modView
+				q.key, q.gen, q.loading = sel.key(), g.generation, false
+				q.seq++
+				q.store(q.key, data)
+			}
 		}
-		g.modView.loading, g.modView.data, g.modView.err = false, data, nil
 	})
 	return err
 }
@@ -509,50 +525,59 @@ func gbAuthCopy(code string) (string, string) {
 	return prefix + "required_title", prefix + "required_description"
 }
 
-func (s *Shell) gbAuthFailureToast(err error) {
+func (s *App) gbAuthFailureToast(err error) {
 	code := gbAuthErrorCode(err)
 	// The user closed the login window or a logout won the race; neither is a failure.
 	if code == gamebanana.ErrLoginCancelled.Error() {
 		return
 	}
 	title, description := gbAuthCopy(code)
-	fairy.Go(func() { s.toasts.Show(kit.ToastError, T(title), T(description)) })
+	fairy.Go(func() { s.toast(nil, kit.ToastError, T(title), T(description)) })
+}
+
+func (s *App) refreshGameBanana() {
+	if main := s.main; main != nil {
+		main.gbRefresh()
+	}
 }
 
 // gbSignIn opens the login window and waits for it. Every action that needs an account signs in through
 // it, so the failure toast and the refresh after a new session stay identical. It runs off the UI thread.
-func (s *Shell) gbSignIn(ctx context.Context) bool {
+func (s *App) gbSignIn(ctx context.Context) bool {
 	if err := s.deps.GameBanana.EnsureSession(ctx); err != nil {
 		s.gbAuthFailureToast(err)
 		return false
 	}
-	fairy.Go(s.gbRefresh)
+	fairy.Go(s.refreshGameBanana)
 	return true
 }
 
-func (s *Shell) gbSignInFromToolbar() {
-	g := &s.gameBanana
-	if g.signingIn {
+func (s *App) gbSignInFromToolbar() {
+	g := &s.gameBananaOperations
+	if g.signingIn || g.loggingOut || g.manualSaving {
 		return
 	}
 	g.signingIn = true
 	go func() {
-		s.gbSignIn(context.Background())
+		s.gbSignIn(s.ctx)
 		fairy.Go(func() { g.signingIn = false })
 	}()
 }
 
-func (s *Shell) gbLogout() {
-	g := &s.gameBanana
+func (s *App) gbLogout() {
+	g := &s.gameBananaOperations
+	if g.loggingOut {
+		return
+	}
 	g.loggingOut = true
 	go func() {
-		err := s.deps.GameBanana.Logout(context.Background())
+		err := s.deps.GameBanana.Logout(s.ctx)
 		if err != nil {
 			s.gbAuthFailureToast(err)
 		}
 		fairy.Go(func() {
 			g.loggingOut = false
-			s.gbRefresh()
+			s.refreshGameBanana()
 		})
 	}()
 }
@@ -573,47 +598,56 @@ func gbManualRMCMessage(code string) string {
 
 func (s *Shell) gbSaveManualRMC() {
 	g := &s.gameBanana
+	if g.manualSaving || g.signingIn || g.loggingOut {
+		return
+	}
 	value := strings.TrimSpace(g.manualValue)
 	if value == "" {
 		g.manualError = T("page.gamebanana.auth.manual_rmc.empty")
 		return
 	}
 	g.manualSaving, g.manualError = true, ""
+	a := s.App
 	go func() {
-		result, err := s.deps.GameBanana.SetManualRMCToken(context.Background(), value)
+		result, err := a.deps.GameBanana.SetManualRMCToken(a.ctx, value)
 		if err != nil {
 			err = infra.ReportError(s.deps.Log, err, "GameBanana", infra.Diagnostic{Operation: "manual-rmc"})
 		}
 		fairy.Go(func() {
 			g.manualSaving = false
+			var failure string
 			switch {
 			case err != nil:
-				g.manualError = gbManualRMCMessage(strings.TrimSpace(err.Error()))
+				failure = gbManualRMCMessage(strings.TrimSpace(err.Error()))
 			case !result.OK:
-				g.manualError = gbManualRMCMessage(result.ErrorCode)
+				failure = gbManualRMCMessage(result.ErrorCode)
 			default:
 				g.manualOpen, g.manualValue = false, ""
-				s.gbRefresh()
+				a.refreshGameBanana()
+			}
+			if a.main == s {
+				g.manualError = failure
+			} else if failure != "" {
+				a.toast(nil, kit.ToastError, failure, "")
 			}
 		})
 	}()
 }
 
 // gbToggleLike signs in first when the mod does not offer the like yet, as the React panel did.
-func (s *Shell) gbToggleLike(sel gbSelection, canToggle, signedIn bool) {
-	g := &s.gameBanana
+func (s *App) gbToggleLike(sel gbSelection, canToggle, signedIn bool) {
+	g := &s.gameBananaOperations
 	key := sel.key()
-	if g.likePending == key || (!canToggle && signedIn) {
+	if g.likePending[key] || (!canToggle && signedIn) {
 		return
 	}
-	g.likePending = key
+	if g.likePending == nil {
+		g.likePending = map[string]bool{}
+	}
+	g.likePending[key] = true
 	go func() {
-		ctx := context.Background()
-		defer fairy.Go(func() {
-			if g.likePending == key {
-				g.likePending = ""
-			}
-		})
+		ctx := s.ctx
+		defer fairy.Go(func() { delete(g.likePending, key) })
 		if !canToggle {
 			if !s.gbSignIn(ctx) {
 				return
@@ -627,14 +661,20 @@ func (s *Shell) gbToggleLike(sel gbSelection, canToggle, signedIn bool) {
 			err = infra.ReportError(s.deps.Log, err, "GameBanana", infra.Diagnostic{
 				Operation: "toggle-like", Fields: map[string]any{"itemId": sel.id, "model": sel.model},
 			})
-			fairy.Go(func() { s.toasts.Show(kit.ToastError, T("page.gamebanana.like_failed"), err.Error()) })
+			fairy.Go(func() { s.toast(nil, kit.ToastError, T("page.gamebanana.like_failed"), err.Error()) })
 			return
 		}
-		fairy.Go(func() { g.likeOverride = &gbLikeOverride{key: key, liked: result.Liked} })
+		fairy.Go(func() {
+			if main := s.main; main != nil && main.gameBanana.mod != nil && *main.gameBanana.mod == sel {
+				main.gameBanana.likeOverride = &gbLikeOverride{key: key, liked: result.Liked}
+			}
+		})
 		if s.gbRefetchMod(ctx, sel) == nil {
 			fairy.Go(func() {
-				if g.likeOverride != nil && g.likeOverride.key == key {
-					g.likeOverride = nil
+				if main := s.main; main != nil {
+					if override := main.gameBanana.likeOverride; override != nil && override.key == key {
+						main.gameBanana.likeOverride = nil
+					}
 				}
 			})
 		}
@@ -642,8 +682,8 @@ func (s *Shell) gbToggleLike(sel gbSelection, canToggle, signedIn bool) {
 }
 
 // gbDownload starts a file download, signing in and trying once more when the file needs an account.
-func (s *Shell) gbDownload(itemID, fileID int) {
-	g := &s.gameBanana
+func (s *App) gbDownload(itemID, fileID int) {
+	g := &s.gameBananaOperations
 	if g.pendingFile != 0 {
 		return
 	}
@@ -661,7 +701,7 @@ func (s *Shell) gbDownload(itemID, fileID int) {
 			err = infra.ReportError(s.deps.Log, err, "GameBanana", infra.Diagnostic{
 				Operation: "download", Fields: map[string]any{"itemId": itemID, "fileId": fileID},
 			})
-			fairy.Go(func() { s.toasts.Show(kit.ToastError, T("page.gamebanana.download_failed"), err.Error()) })
+			fairy.Go(func() { s.toast(nil, kit.ToastError, T("page.gamebanana.download_failed"), err.Error()) })
 		}
 		fairy.Go(func() { g.pendingFile = 0 })
 	})

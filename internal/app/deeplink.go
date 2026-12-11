@@ -199,8 +199,7 @@ func (rt *runtime) dispatchDeepLinkRoute(args []string) {
 	if route == "" {
 		return
 	}
-	rt.window.show()
-	rt.emit("fn:navi", route)
+	rt.window.Navigate(route)
 }
 
 func nahidaDeepLinkRoute(args []string) string {

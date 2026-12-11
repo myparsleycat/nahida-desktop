@@ -118,8 +118,9 @@ func (s *Shell) blenderLinkRow(cx *fairy.Cx, link blenderlink.LinkState) *fairy.
 				FontSize(13).LineHeight(18).Color(t.MutedForeground).Wrap().MinW(0),
 		).Gap(6).Align(fairy.Center)
 		if series != "" && s.blenderAddonUpdatable(series) {
+			active := s.toolOperations.blenderAddon
 			warning.Child(kit.Button(T(blenderAddonPrefix+"update"), func() { s.installBlenderAddon(series) },
-				kit.Small, kit.Ghost, kit.Loading(b.addon.busy == series), kit.Disabled(b.addon.busy != "")).
+				kit.Small, kit.Ghost, kit.Loading(active == series), kit.Disabled(active != "")).
 				Shrink(0))
 		}
 		info.Child(warning)

@@ -171,64 +171,70 @@ func (s *Shell) startImporter(key string) {
 	if g.starting[key] {
 		return
 	}
-	g.starting[key] = true
-	s.background(func(ctx context.Context) {
-		updates, err := s.deps.XXMI.LaunchUpdates(ctx, key)
-		fairy.Go(func() {
-			if err == nil && len(updates) > 0 {
-				delete(g.starting, key)
-				g.update = &pendingUpdate{importer: key, updates: updates}
-				return
-			}
-			s.launchWithEffects(key)
-		})
+	checkLaunch(s.App, s.ctx, key, func(ctx context.Context, key string) ([]xxmi.UpdateStatus, error) {
+		return s.deps.XXMI.LaunchUpdates(ctx, key)
+	}, func(updates []xxmi.UpdateStatus, err error) {
+		if err == nil && len(updates) > 0 {
+			g.update = &pendingUpdate{importer: key, updates: updates}
+			return
+		}
+		s.launchWithEffects(s.ctx, key)
 	})
 }
 
-func (s *Shell) launchWithEffects(key string) {
-	g := &s.xxmi.guard
+func checkLaunch[T any](a *App, ctx context.Context, key string, check func(context.Context, string) (T, error),
+	next func(T, error),
+) {
+	g := &a.xxmiOperations.guard
 	g.starting[key] = true
-	s.background(func(ctx context.Context) {
-		effects, err := s.deps.XXMI.LaunchPresetEffects(ctx, key)
+	go func() {
+		readyErr := a.waitReady(ctx)
+		var result T
+		var err error
+		if readyErr == nil && ctx.Err() == nil {
+			result, err = check(ctx, key)
+		}
 		fairy.Go(func() {
-			if err == nil && (slices.ContainsFunc(effects.Packages, func(pkg reshade.EffectPackage) bool {
-				return !g.declined[pkg.ID]
-			}) || slices.ContainsFunc(effects.Unknown, func(file string) bool { return !g.declined[file] })) {
-				delete(g.starting, key)
-				g.effects = &pendingEffects{importer: key, effects: effects}
-				return
+			delete(g.starting, key)
+			if readyErr == nil && ctx.Err() == nil {
+				next(result, err)
 			}
-			s.launchWithTextures(key)
 		})
+	}()
+}
+
+func (s *App) launchWithEffects(ctx context.Context, key string) {
+	g := &s.xxmiOperations.guard
+	checkLaunch(s, ctx, key, s.deps.XXMI.LaunchPresetEffects, func(effects reshade.PresetEffects, err error) {
+		if err == nil && (slices.ContainsFunc(effects.Packages, func(pkg reshade.EffectPackage) bool {
+			return !g.declined[pkg.ID]
+		}) || slices.ContainsFunc(effects.Unknown, func(file string) bool { return !g.declined[file] })) {
+			g.effects = &pendingEffects{importer: key, effects: effects}
+			return
+		}
+		s.launchWithTextures(ctx, key)
 	})
 }
 
-func (s *Shell) launchWithTextures(key string) {
-	g := &s.xxmi.guard
-	g.starting[key] = true
-	s.background(func(ctx context.Context) {
-		found, err := s.deps.XXMI.LaunchUncompressedTextures(ctx, key)
-		fairy.Go(func() {
-			var textures []texture.UncompressedTexture
+func (s *App) launchWithTextures(ctx context.Context, key string) {
+	g := &s.xxmiOperations.guard
+	checkLaunch(s, ctx, key, s.deps.XXMI.LaunchUncompressedTextures,
+		func(found []texture.UncompressedTexture, err error) {
 			if err == nil {
-				for _, item := range found {
-					if !g.ignored[item.Path] {
-						textures = append(textures, item)
-					}
+				textures := slices.DeleteFunc(found, func(item texture.UncompressedTexture) bool {
+					return g.ignored[item.Path]
+				})
+				if len(textures) > 0 {
+					g.textures = &pendingTextures{importer: key, textures: textures}
+					return
 				}
-			}
-			if len(textures) > 0 {
-				delete(g.starting, key)
-				g.textures = &pendingTextures{importer: key, textures: textures}
-				return
 			}
 			s.launch(key, xxmi.LaunchOptions{})
 		})
-	})
 }
 
-func (s *Shell) launch(key string, options xxmi.LaunchOptions) {
-	g := &s.xxmi.guard
+func (s *App) launch(key string, options xxmi.LaunchOptions) {
+	g := &s.xxmiOperations.guard
 	g.options = options
 	g.starting[key] = true
 	s.backgroundXXMI(func(ctx context.Context) {
@@ -242,7 +248,7 @@ func (s *Shell) launch(key string, options xxmi.LaunchOptions) {
 	})
 }
 
-func (s *Shell) launchFailed(key string, err error) {
+func (s *App) launchFailed(key string, err error) {
 	if infra.IsCancellationError(err) {
 		return
 	}
@@ -250,17 +256,17 @@ func (s *Shell) launchFailed(key string, err error) {
 		s.xxmiFail(err, "start-game", map[string]any{"importer": key}, "")
 		return
 	}
-	g := &s.xxmi.guard
 	message := err.Error()
 	if strings.Contains(message, "XXMI_NOT_CONFIGURED") || strings.Contains(message, "XXMI_IMPORTER_NOT_INSTALLED") {
-		s.toasts.Show(kit.ToastInfo, T("page.setting.xxmi.builtin.importerSetupRequired", "importer", key), "")
-		if s.router.Current() != RouteXXMI {
-			s.navigate(RouteXXMI)
+		s.toast(nil, kit.ToastInfo, T("page.setting.xxmi.builtin.importerSetupRequired", "importer", key), "")
+		if main := s.main; main != nil {
+			main.navigate(RouteXXMI)
+			main.openXXMIPage(key)
 		}
-		s.openXXMIPage(key)
 		return
 	}
 	if kind := launchDialog(message); kind != "" {
+		g := &s.xxmiOperations.guard
 		g.dialog, g.importer = kind, key
 		g.runtimeError = ""
 		if kind == dialogRuntimeRepair {
@@ -273,7 +279,7 @@ func (s *Shell) launchFailed(key string, err error) {
 			_ = infra.ReportError(s.deps.Log, err, "XXMI", infra.Diagnostic{
 				Operation: "start-game", Fields: map[string]any{"importer": key, "code": code},
 			})
-			s.toasts.Show(kit.ToastError, T("page.setting.xxmi.builtin.launchErrors."+code), message)
+			s.toast(nil, kit.ToastError, T("page.setting.xxmi.builtin.launchErrors."+code), message)
 		}
 		return
 	}
@@ -292,8 +298,8 @@ func (g *launchGuard) closeDialog() {
 // confirmBlocker applies the dialog's fix and launches again. The resource tier, the DirectX 11 reminder and
 // logging are saved answers, and the launch may still need another question, so those go through the guard again;
 // after the other fixes a rejection means the fix did not take effect, which is shown instead of looping.
-func (s *Shell) confirmBlocker() {
-	g := &s.xxmi.guard
+func (s *App) confirmBlocker() {
+	g := &s.xxmiOperations.guard
 	if g.importer == "" || g.confirming {
 		return
 	}
@@ -311,7 +317,7 @@ func (s *Shell) confirmBlocker() {
 			}
 			g.confirming = false
 			for _, warning := range warnings {
-				s.toasts.Show(kit.ToastWarning, warning, "")
+				s.toast(nil, kit.ToastWarning, warning, "")
 			}
 			if err != nil {
 				if xxmi.IsAntivirusBlockedFile(err) {
@@ -326,6 +332,9 @@ func (s *Shell) confirmBlocker() {
 				}
 				s.xxmiFail(err, "launch-guard."+dialog, map[string]any{"importer": importer}, "")
 				return
+			}
+			if main := s.main; main != nil {
+				main.refreshXXMI()
 			}
 			g.importer, g.gameProcess = "", ""
 			if dialog == dialogResourceTier || dialog == dialogD3D11Mode || dialog == dialogLogging ||
@@ -347,7 +356,7 @@ func (s *Shell) confirmBlocker() {
 	})
 }
 
-func (s *Shell) applyBlockerFix(ctx context.Context, importer, dialog, folder, process, tier string,
+func (s *App) applyBlockerFix(ctx context.Context, importer, dialog, folder, process, tier string,
 	options xxmi.LaunchOptions, warnings *[]string,
 ) error {
 	x := s.deps.XXMI
@@ -412,8 +421,8 @@ func (s *Shell) applyBlockerFix(ctx context.Context, importer, dialog, folder, p
 	return x.ClearLaunchBlockersWithOptions(ctx, importer, options)
 }
 
-func (s *Shell) keepWoundedFX() {
-	g := &s.xxmi.guard
+func (s *App) keepWoundedFX() {
+	g := &s.xxmiOperations.guard
 	if g.importer == "" || g.confirming {
 		return
 	}
@@ -421,7 +430,7 @@ func (s *Shell) keepWoundedFX() {
 	g.generation++
 	generation := g.generation
 	g.confirming, g.keeping = true, true
-	s.background(func(ctx context.Context) {
+	s.backgroundXXMI(func(ctx context.Context) {
 		config, err := s.deps.XXMI.GetImporterConfig(ctx, importer)
 		if err == nil && config.WWMI == nil {
 			err = errors.New("WWMI settings are unavailable")
@@ -439,6 +448,9 @@ func (s *Shell) keepWoundedFX() {
 				s.xxmiFail(err, "launch-guard.keep-wounded", map[string]any{"importer": importer}, "")
 				return
 			}
+			if main := s.main; main != nil {
+				main.refreshXXMI()
+			}
 			g.importer = ""
 			s.launch(importer, options)
 		})
@@ -446,13 +458,14 @@ func (s *Shell) keepWoundedFX() {
 }
 
 func (s *Shell) launchGuardDialogs(cx *fairy.Cx) {
-	g := &s.xxmi.guard
+	a := s.App
+	g := &a.xxmiOperations.guard
 	if g.importer != "" {
 		s.blockerDialog(cx)
 	}
 	if u := g.update; u != nil {
 		s.xxmiUpdateDialog(cx, u.importer, u.updates, T("page.setting.xxmi.builtin.launchUpdateConfirm"), u.busy,
-			s.xxmi.installingUpdates(), func() { s.installLaunchUpdates(u) }, func() {
+			s.installingUpdates(), func() { a.installLaunchUpdates(u) }, func() {
 				if !u.busy {
 					g.update = nil
 				}
@@ -464,53 +477,57 @@ func (s *Shell) launchGuardDialogs(cx *fairy.Cx) {
 			skip = "page.setting.xxmi.builtin.reshade.presetEffectsSkipLaunch"
 		}
 		s.presetEffectsDialog(cx, e.effects, T("page.setting.xxmi.builtin.reshade.presetEffectsInstallAndLaunch"),
-			T(skip), &g.effectsBusy, func() { s.launchPendingEffects(false) }, func() { s.launchPendingEffects(true) },
+			T(skip), &g.effectsBusy, func() { a.launchPendingEffects(false) }, func() { a.launchPendingEffects(true) },
 			func() { g.effects = nil })
 	}
 	if g.textures != nil {
 		s.texturesDialog(cx)
 	}
+	s.dllExclusionDialog(cx)
 }
 
 // installLaunchUpdates installs the offered updates and launches; like the automatic update, a failed install
 // launches with the current files.
-func (s *Shell) installLaunchUpdates(u *pendingUpdate) {
-	x := &s.xxmi
-	if u.busy || x.installingUpdates() {
+func (s *App) installLaunchUpdates(u *pendingUpdate) {
+	g := &s.xxmiOperations.guard
+	if u != g.update || u.busy || s.installingUpdates() {
 		return
 	}
 	u.busy = true
 	s.backgroundXXMI(func(ctx context.Context) {
 		_, err := s.deps.XXMI.InstallUpdates(ctx, u.importer, packagesOf(u.updates))
+		if err != nil && !infra.IsCancellationError(err) {
+			err = infra.ReportError(s.deps.Log, err, "XXMI", infra.Diagnostic{
+				Operation: "launch-updates", Fields: map[string]any{"importer": u.importer},
+			})
+		}
 		fairy.Go(func() {
-			if infra.IsCancellationError(err) {
-				x.guard.update = nil
-				x.refresh()
-				return
-			}
-			if err != nil {
-				err = infra.ReportError(s.deps.Log, err, "XXMI", infra.Diagnostic{
-					Operation: "launch-updates", Fields: map[string]any{"importer": u.importer},
-				})
+			cancelled := infra.IsCancellationError(err)
+			if err != nil && !cancelled {
 				detail := importerFolderMessage(err)
 				if detail == "" {
 					detail = err.Error()
 				}
-				s.toasts.Show(
+				s.toast(
+					nil,
 					kit.ToastWarning,
 					T("page.setting.xxmi.builtin.launchUpdateFailed", "importer", u.importer),
 					detail,
 				)
 			}
-			x.guard.update = nil
-			x.refresh()
-			s.launchWithEffects(u.importer)
+			g.update = nil
+			if main := s.main; main != nil {
+				main.refreshXXMI()
+			}
+			if !cancelled {
+				s.launchWithEffects(s.ctx, u.importer)
+			}
 		})
 	})
 }
 
-func (s *Shell) launchPendingEffects(declined bool) {
-	g := &s.xxmi.guard
+func (s *App) launchPendingEffects(declined bool) {
+	g := &s.xxmiOperations.guard
 	e := g.effects
 	if e == nil {
 		return
@@ -524,11 +541,11 @@ func (s *Shell) launchPendingEffects(declined bool) {
 		}
 	}
 	g.effects = nil
-	s.launchWithTextures(e.importer)
+	s.launchWithTextures(s.ctx, e.importer)
 }
 
-func (s *Shell) launchPendingTextures(ignored []string) {
-	g := &s.xxmi.guard
+func (s *App) launchPendingTextures(ignored []string) {
+	g := &s.xxmiOperations.guard
 	p := g.textures
 	if p == nil {
 		return
@@ -542,8 +559,8 @@ func (s *Shell) launchPendingTextures(ignored []string) {
 
 // compressTextures compresses the offered textures and launches. A texture that could not be compressed launches
 // as it is, and asking about it again would only fail the same way.
-func (s *Shell) compressTextures() {
-	g := &s.xxmi.guard
+func (s *App) compressTextures() {
+	g := &s.xxmiOperations.guard
 	p := g.textures
 	if p == nil || p.progress != nil {
 		return
@@ -552,13 +569,13 @@ func (s *Shell) compressTextures() {
 	for _, item := range p.textures {
 		paths = append(paths, item.Path)
 	}
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(s.ctx)
 	p.cancel = cancel
 	p.progress = &[2]int{0, len(paths)}
-	s.background(func(context.Context) {
+	runAfter(ctx, s.deps.Ready, func(ctx context.Context) {
+		defer cancel()
 		result, err := s.deps.XXMI.CompressLaunchTextures(ctx, p.importer, paths)
 		fairy.Go(func() {
-			cancel()
 			if g.textures != p {
 				return
 			}
@@ -574,7 +591,7 @@ func (s *Shell) compressTextures() {
 				}
 			}
 			if len(failed) > 0 {
-				s.toasts.Show(kit.ToastWarning,
+				s.toast(nil, kit.ToastWarning,
 					T("page.mod.dialog.uncompressed-textures.failed", "count", len(failed)), "")
 			}
 			s.launchPendingTextures(failed)
@@ -584,8 +601,8 @@ func (s *Shell) compressTextures() {
 
 // closeTextures drops the offer. A compression in progress stops starting more files; the ones it is encoding
 // are still written, and the game is not started.
-func (s *Shell) closeTextures() {
-	g := &s.xxmi.guard
+func (s *App) closeTextures() {
+	g := &s.xxmiOperations.guard
 	if p := g.textures; p != nil && p.cancel != nil {
 		p.cancel()
 	}
@@ -698,19 +715,22 @@ func (s *Shell) presetEffectsDialog(cx *fairy.Cx, effects reshade.PresetEffects,
 		for _, pkg := range effects.Packages {
 			ids = append(ids, pkg.ID)
 		}
+		a := s.App
 		install := func() {
 			if *busy {
 				return
 			}
 			*busy = true
-			s.background(func(ctx context.Context) {
-				_, err := s.deps.ReShade.InstallEffectPackages(ctx, ids)
+			runAfter(a.ctx, a.deps.Ready, func(ctx context.Context) {
+				_, err := a.deps.ReShade.InstallEffectPackages(ctx, ids)
 				fairy.Go(func() {
 					*busy = false
 					if err != nil {
-						s.xxmiFail(err, "install-effect-packages", map[string]any{"packages": ids}, "")
+						a.xxmiFail(err, "install-effect-packages", map[string]any{"packages": ids}, "")
 					}
-					s.xxmi.effects.invalidate()
+					if main := a.main; main != nil {
+						main.xxmi.effects.invalidate()
+					}
 					onInstalled()
 				})
 			})

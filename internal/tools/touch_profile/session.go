@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -13,22 +14,32 @@ import (
 	"time"
 
 	"nahida.live/desktop/internal/appdata"
+	"nahida.live/desktop/internal/diskio"
 	"nahida.live/desktop/internal/infra"
 	"nahida.live/desktop/internal/modname"
 	"nahida.live/desktop/internal/platform"
+	"nahida.live/desktop/internal/tools/derivedmod"
 	"nahida.live/desktop/internal/tools/modmesh"
 )
 
 const touchProgressEventName = "tools:touchProfileProgress"
 
+const EventAppliedProfilesChanged = "tools:touch-profile-applied"
+
 type touchAppliedProfile struct {
 	OutputRoot, SourceRoot string
+	OutputID, SourceID     string
 	Reenable               bool
 	OutputRemoved          bool
 }
 
 type touchSession struct {
-	mu              sync.Mutex
+	mu sync.Mutex
+	*touchWorkspace
+	Applied *touchAppliedProfile
+}
+
+type touchWorkspace struct {
 	Analysis        TouchModAnalysis
 	Dir             string
 	Mesh            map[string]touchMeshBuffers
@@ -38,8 +49,6 @@ type touchSession struct {
 	DraftRevision   uint64
 	PreviewRevision uint64
 	Draft           *TouchDraft
-	Applied         *touchAppliedProfile
-	closed          bool
 }
 
 type touchCachedPreview struct {
@@ -100,14 +109,21 @@ func (t *Service) TouchProfilePrepare(
 	}
 	protocolID := t.protocol.CreateMemorySession()
 	session := &touchSession{
-		Analysis:   analysis,
-		Dir:        sessionDir,
-		ProtocolID: protocolID,
-		Mesh:       map[string]touchMeshBuffers{},
-		Topology:   map[string]TouchMeshDescriptor{},
-		Preview:    map[string]touchCachedPreview{},
+		touchWorkspace: &touchWorkspace{
+			Analysis:   analysis,
+			Dir:        sessionDir,
+			ProtocolID: protocolID,
+			Mesh:       map[string]touchMeshBuffers{},
+			Topology:   map[string]TouchMeshDescriptor{},
+			Preview:    map[string]touchCachedPreview{},
+		},
 	}
 	t.touchMu.Lock()
+	if t.touchSessions == nil {
+		t.touchMu.Unlock()
+		t.protocol.CleanupMemorySession(protocolID)
+		return result, context.Canceled
+	}
 	t.touchSessions[id] = session
 	t.touchMu.Unlock()
 	result = TouchModInspection{
@@ -599,24 +615,76 @@ func (t *Service) TouchProfileGetPreviewDescriptor(
 	return descriptor, nil
 }
 
-func (t *Service) TouchProfileDiscardDraft(_ context.Context, sessionID string) (TouchProfileOK, error) {
+func (t *Service) TouchProfileDiscardDraft(ctx context.Context, sessionID string) (TouchProfileOK, error) {
+	return t.TouchProfileCloseSession(ctx, sessionID)
+}
+
+func (t *Service) TouchProfileCloseSession(_ context.Context, sessionID string) (TouchProfileOK, error) {
 	t.touchMu.Lock()
 	session := t.touchSessions[sessionID]
-	delete(t.touchSessions, sessionID)
 	t.touchMu.Unlock()
 	if session != nil {
-		// Wait for a running call so cleanup does not pull the directory or buffers out from under it.
 		session.mu.Lock()
-		defer session.mu.Unlock()
-		session.closed = true
-		t.protocol.CleanupMemorySession(session.ProtocolID)
-		t.reportCleanup(os.RemoveAll(session.Dir), "TouchProfileDiscardDraft")
+		applied := session.Applied != nil
+		wasClosed := session.touchWorkspace == nil
+		if !applied {
+			t.touchMu.Lock()
+			delete(t.touchSessions, sessionID)
+			t.touchMu.Unlock()
+		}
+		t.reportCleanup(t.releaseTouchSession(session), "TouchProfileCloseSession")
+		session.mu.Unlock()
+		if applied && !wasClosed {
+			t.emitEvent(EventAppliedProfilesChanged, nil)
+		}
 	}
 	return TouchProfileOK{OK: true}, nil
 }
 
-func (t *Service) TouchProfileCloseSession(ctx context.Context, sessionID string) (TouchProfileOK, error) {
-	return t.TouchProfileDiscardDraft(ctx, sessionID)
+func (t *Service) TouchProfileApplied(ctx context.Context) ([]TouchProfileRollbackInput, error) {
+	t.touchMu.Lock()
+	sessions := maps.Clone(t.touchSessions)
+	t.touchMu.Unlock()
+	var profiles []TouchProfileRollbackInput
+	for id, session := range sessions {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		session.mu.Lock()
+		if session.touchWorkspace != nil || session.Applied == nil {
+			session.mu.Unlock()
+			continue
+		}
+		applied := *session.Applied
+		session.mu.Unlock()
+		source := locateRenamedTouchFolder(ctx, applied.SourceRoot, applied.SourceID)
+		output := applied.OutputRoot
+		if !applied.OutputRemoved {
+			output = locateRenamedTouchFolder(ctx, output, applied.OutputID)
+		}
+		profiles = append(profiles, TouchProfileRollbackInput{
+			SessionID: id, OutputModRoot: output, SourceModRoot: source, ReenableSourceOnRollback: applied.Reenable,
+		})
+	}
+	slices.SortFunc(profiles, func(a, b TouchProfileRollbackInput) int {
+		return strings.Compare(a.OutputModRoot, b.OutputModRoot)
+	})
+	return profiles, nil
+}
+
+func locateRenamedTouchFolder(ctx context.Context, path, id string) string {
+	if _, _, err := platform.RegularDirectoryIdentity(path); !errors.Is(err, os.ErrNotExist) {
+		return path
+	}
+	parent := filepath.Dir(path)
+	root, err := platform.FinalPath(parent)
+	if err != nil {
+		return path
+	}
+	if current, err := derivedmod.FindSiblingFolder(ctx, root, parent, id); err == nil {
+		return current
+	}
+	return path
 }
 
 // TouchProfileSessionPaths returns the mod folders that applying or regenerating the session changes:
@@ -670,6 +738,10 @@ func (t *Service) TouchProfileApply(ctx context.Context, input TouchProfileApply
 	if t.mod == nil {
 		return TouchApplyResult{}, errors.New("tools service has no mod service")
 	}
+	_, sourceID, err := platform.RegularDirectoryIdentity(sourceRoot)
+	if err != nil {
+		return TouchApplyResult{}, err
+	}
 	parent := filepath.Dir(sourceRoot)
 	entries, err := os.ReadDir(parent)
 	if err != nil {
@@ -691,13 +763,20 @@ func (t *Service) TouchProfileApply(ctx context.Context, input TouchProfileApply
 		t.reportCleanup(os.RemoveAll(targetRoot), "TouchProfileApply")
 		return TouchApplyResult{}, err
 	}
+	_, outputID, err := platform.RegularDirectoryIdentity(targetRoot)
+	if err != nil {
+		t.reportCleanup(os.RemoveAll(targetRoot), "TouchProfileApply")
+		return TouchApplyResult{}, err
+	}
 	reenable := !modname.IsDisabled(filepath.Base(sourceRoot))
 	disabledSource, err := t.mod.Disable(ctx, sourceRoot)
 	if err != nil {
 		t.reportCleanup(os.RemoveAll(targetRoot), "TouchProfileApply")
 		return TouchApplyResult{}, err
 	}
-	session.Applied = &touchAppliedProfile{OutputRoot: targetRoot, SourceRoot: disabledSource, Reenable: reenable}
+	session.Applied = &touchAppliedProfile{
+		OutputRoot: targetRoot, SourceRoot: disabledSource, OutputID: outputID, SourceID: sourceID, Reenable: reenable,
+	}
 	t.relocateTouchSession(session, disabledSource, "touch-profile-apply")
 	nextDraft := *session.Draft
 	nextDraft.SourceModRoot = disabledSource
@@ -743,6 +822,9 @@ func (t *Service) TouchProfileRegenerate(ctx context.Context, input TouchProfile
 	if !pathIsDirectory(outputRoot) {
 		return TouchApplyResult{}, infra.ContractError(fmt.Sprintf("Touch output mod not found: %s", outputRoot))
 	}
+	if _, err = session.Applied.verifyDirectories(); err != nil {
+		return TouchApplyResult{}, err
+	}
 	if err = assertTouchProfileInputAllowed(sourceRoot); err != nil {
 		return TouchApplyResult{}, err
 	}
@@ -756,10 +838,15 @@ func (t *Service) TouchProfileRegenerate(ctx context.Context, input TouchProfile
 	if err = keepTouchOutputMetadata(outputRoot, staging); err != nil {
 		return TouchApplyResult{}, err
 	}
+	_, outputID, err := platform.RegularDirectoryIdentity(staging)
+	if err != nil {
+		return TouchApplyResult{}, err
+	}
 	backup, err := replaceTouchOutput(staging, outputRoot)
 	if err != nil {
 		return TouchApplyResult{}, err
 	}
+	session.Applied.OutputID = outputID
 	t.reportCleanup(os.RemoveAll(backup), "TouchProfileRegenerate")
 	t.emitTouchProgress(input.SessionID, "complete", 1, "Touch mod regenerated", "")
 	return TouchApplyResult{
@@ -776,19 +863,30 @@ func (t *Service) TouchProfileRollback(
 	ctx context.Context,
 	input TouchProfileRollbackInput,
 ) (TouchRollbackResult, error) {
-	session, err := t.lockTouchSession(input.SessionID)
+	session, err := t.lockTouchSessionRecord(input.SessionID)
 	if err != nil {
 		return TouchRollbackResult{}, err
 	}
-	defer session.mu.Unlock()
+	var changed bool
+	defer func() {
+		session.mu.Unlock()
+		if changed {
+			t.emitEvent(EventAppliedProfilesChanged, nil)
+		}
+	}()
 	if session.Applied == nil {
 		return TouchRollbackResult{}, infra.ContractError("Touch profile has already been rolled back")
 	}
 	outputRoot, _ := filepath.Abs(input.OutputModRoot)
 	sourceRoot, _ := filepath.Abs(input.SourceModRoot)
-	if !platform.SamePathFold(session.Applied.OutputRoot, outputRoot) ||
-		!platform.SamePathFold(session.Applied.SourceRoot, sourceRoot) ||
-		session.Applied.Reenable != input.ReenableSourceOnRollback {
+	applied := *session.Applied
+	if applied.Reenable != input.ReenableSourceOnRollback ||
+		!validTouchRollbackPath(
+			applied.OutputRoot,
+			outputRoot,
+			session.touchWorkspace == nil && !applied.OutputRemoved,
+		) ||
+		!validTouchRollbackPath(applied.SourceRoot, sourceRoot, session.touchWorkspace == nil) {
 		return TouchRollbackResult{}, infra.ContractError(
 			"Touch rollback paths do not match the active touch profile session",
 		)
@@ -798,21 +896,30 @@ func (t *Service) TouchProfileRollback(
 			"Touch rollback refused: output and source paths are identical",
 		)
 	}
-	if !pathIsDirectory(sourceRoot) {
-		return TouchRollbackResult{}, infra.ContractError(fmt.Sprintf("Touch source mod not found: %s", sourceRoot))
+	if err = ctx.Err(); err != nil {
+		return TouchRollbackResult{}, err
 	}
 
-	// Only an output this session already removed may be missing; a retry then only re-enables the source.
-	removedOutput := false
-	switch {
-	case pathIsDirectory(outputRoot):
-		if err = os.RemoveAll(outputRoot); err != nil {
+	applied.OutputRoot, applied.SourceRoot = outputRoot, sourceRoot
+	root, err := applied.verifyDirectories()
+	if err != nil {
+		return TouchRollbackResult{}, err
+	}
+	session.Applied = &applied
+	removedOutput := !applied.OutputRemoved
+	if removedOutput {
+		target := platform.DirectoryRef{Path: outputRoot, ID: session.Applied.OutputID}
+		preserve := platform.DirectoryRef{Path: sourceRoot, ID: session.Applied.SourceID}
+		release, err := diskio.AcquireDir(ctx, outputRoot)
+		if err != nil {
+			return TouchRollbackResult{}, err
+		}
+		err = platform.RemoveVerifiedDirectory(root, target, preserve)
+		release()
+		if err != nil {
 			return TouchRollbackResult{}, err
 		}
 		session.Applied.OutputRemoved = true
-		removedOutput = true
-	case !session.Applied.OutputRemoved:
-		return TouchRollbackResult{}, infra.ContractError(fmt.Sprintf("Touch output mod not found: %s", outputRoot))
 	}
 	restored := sourceRoot
 	reenabled := false
@@ -822,11 +929,13 @@ func (t *Service) TouchProfileRollback(
 			return TouchRollbackResult{}, err
 		}
 		reenabled = true
-		t.relocateTouchSession(session, restored, "touch-profile-rollback")
+		if session.touchWorkspace != nil {
+			t.relocateTouchSession(session, restored, "touch-profile-rollback")
+		}
 	}
 
 	// The mod folders already changed, so the session follows them even if the write-only draft record fails.
-	if session.Draft != nil {
+	if session.touchWorkspace != nil && session.Draft != nil {
 		next := *session.Draft
 		next.SourceModRoot = restored
 		if err = writeTouchDraft(session.Dir, next); err != nil {
@@ -838,10 +947,50 @@ func (t *Service) TouchProfileRollback(
 		session.Draft = &next
 	}
 	session.Applied = nil
+	if session.touchWorkspace == nil {
+		t.touchMu.Lock()
+		delete(t.touchSessions, input.SessionID)
+		t.touchMu.Unlock()
+		changed = true
+	}
 	return TouchRollbackResult{
 		OutputModRoot:   outputRoot,
 		SourceModRoot:   restored,
 		RemovedOutput:   removedOutput,
 		ReenabledSource: reenabled,
 	}, nil
+}
+
+func validTouchRollbackPath(known, requested string, allowRename bool) bool {
+	return platform.SamePathFold(known, requested) ||
+		allowRename && platform.SamePathFold(filepath.Dir(known), filepath.Dir(requested))
+}
+
+func (a *touchAppliedProfile) verifyDirectories() (string, error) {
+	source, id, err := platform.RegularDirectoryIdentity(a.SourceRoot)
+	if errors.Is(err, os.ErrNotExist) {
+		return "", infra.ContractError(fmt.Sprintf("Touch source mod not found: %s", a.SourceRoot))
+	}
+	if err != nil {
+		return "", err
+	}
+	if id != a.SourceID {
+		return "", fmt.Errorf("%w: %q", platform.ErrDirectoryIdentity, a.SourceRoot)
+	}
+	root := filepath.Dir(source)
+
+	output, id, err := platform.RegularDirectoryIdentity(a.OutputRoot)
+	if errors.Is(err, os.ErrNotExist) {
+		if a.OutputRemoved {
+			return root, nil
+		}
+		return "", infra.ContractError(fmt.Sprintf("Touch output mod not found: %s", a.OutputRoot))
+	}
+	if err != nil {
+		return "", err
+	}
+	if a.OutputRemoved || id != a.OutputID || !platform.SamePathFold(root, filepath.Dir(output)) {
+		return "", fmt.Errorf("%w: %q", platform.ErrDirectoryIdentity, a.OutputRoot)
+	}
+	return root, nil
 }

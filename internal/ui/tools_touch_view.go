@@ -12,6 +12,8 @@ import (
 	"github.com/myparsleycat/fairy/motion"
 	"github.com/samber/lo"
 
+	"nahida.live/desktop/internal/platform"
+	"nahida.live/desktop/internal/tools"
 	touchprofile "nahida.live/desktop/internal/tools/touch_profile"
 )
 
@@ -95,7 +97,14 @@ func (s *Shell) touchProfileView(cx *fairy.Cx, tp *touchProfile) *fairy.El {
 		content.Child(s.touchReview(tp)...)
 	}
 	if tp.applied != nil {
-		content.Child(s.touchResult(tp))
+		content.Child(s.touchResult(tp, *tp.applied))
+	}
+	applied := fetch(s, &s.tools.touchApplied, s.deps.Tools.TouchProfileApplied)
+	for _, result := range applied.value {
+		if tp.fixedPath == "" || platform.SamePathFold(tp.fixedPath, result.OutputModRoot) ||
+			platform.SamePathFold(tp.fixedPath, result.SourceModRoot) {
+			content.Child(s.touchResult(tp, result))
+		}
 	}
 	panel := fairy.Col(
 		header.Gap(2).PadXY(16, 12).BorderEdges(0, 0, 1, 0, t.Border),
@@ -144,6 +153,7 @@ func (s *Shell) touchSelection(tp *touchProfile) []*fairy.El {
 	inspection := tp.inspection
 	selectWhere := func(keep func(candidate bool) bool) func() {
 		return func() {
+			tp.edited = true
 			tp.selected = map[string]bool{}
 			for _, component := range inspection.Components {
 				if keep(component.InteractiveCandidate) {
@@ -185,6 +195,7 @@ func (s *Shell) touchSelection(tp *touchProfile) []*fairy.El {
 		id := component.ID
 		row := fairy.Row(
 			kit.Checkbox(tp.selected[id], func(on bool) {
+				tp.edited = true
 				if on {
 					tp.selected[id] = true
 				} else {
@@ -229,6 +240,7 @@ func (s *Shell) touchBoneSelection(tp *touchProfile) *fairy.El {
 			fairy.Text(T(touchPrefix+"weight_threshold")).Medium(),
 			fairy.Row(
 				kit.RangeSlider(tp.key+".threshold", threshold, 0, 1, .005, func(value [2]float64) {
+					tp.edited = true
 					tp.threshold = value
 				}, kit.Label(T(touchPrefix+"weight_threshold"))).Grow(1),
 				fairy.Text(fmt.Sprintf("%.3f ~ %.3f", threshold[0], threshold[1])).FontSize(12).W(80).Shrink(0).
@@ -297,6 +309,7 @@ func (s *Shell) touchAssignmentRow(
 	update := func(edit func(*touchprofile.TouchBoneZoneSelection)) {
 		if current := tp.assignments[componentID]; index < len(current) {
 			edit(&current[index])
+			tp.edited = true
 		}
 	}
 	channels := make([]kit.Item, touchChannelCount)
@@ -372,6 +385,7 @@ func (tp *touchProfile) setBoneAssignments(componentID string, values []string) 
 		next = append(next, assignment)
 	}
 	tp.assignments[componentID] = next
+	tp.edited = true
 	hovered := func(a touchprofile.TouchBoneZoneSelection) bool { return int64(a.BoneID) == tp.hoverBone }
 	if !lo.ContainsBy(next, hovered) {
 		tp.hoverBone = -1
@@ -656,7 +670,7 @@ func touchAdvancedCard(
 	return card
 }
 
-func (s *Shell) touchResult(tp *touchProfile) *fairy.El {
+func (s *Shell) touchResult(tp *touchProfile, result tools.TouchProfileRollbackInput) *fairy.El {
 	t := kit.T()
 	rollback := T(touchPrefix + "rollback")
 	if tp.rollingBack {
@@ -664,13 +678,13 @@ func (s *Shell) touchResult(tp *touchProfile) *fairy.El {
 	}
 	return fairy.Col(
 		fairy.Text(T(touchPrefix+"result")).Medium(),
-		fairy.Text(tp.applied.output).Color(t.MutedForeground).Wrap(),
-		fairy.Text(T(touchPrefix+"source")+": "+tp.applied.source).Color(t.MutedForeground).Wrap(),
+		fairy.Text(result.OutputModRoot).Color(t.MutedForeground).Wrap(),
+		fairy.Text(T(touchPrefix+"source")+": "+result.SourceModRoot).Color(t.MutedForeground).Wrap(),
 		fairy.Row(
-			kit.Button(T(touchPrefix+"open_folder"), func() { s.openPath(tp.applied.output) }, kit.Ghost,
+			kit.Button(T(touchPrefix+"open_folder"), func() { s.openPath(result.OutputModRoot) }, kit.Ghost,
 				kit.Disabled(tp.rollingBack)),
-			kit.Button(rollback, func() { s.touchRollback(tp) }, kit.Destructive, kit.Icon(lucide.Undo2),
-				kit.Loading(tp.rollingBack), kit.Disabled(tp.rollingBack)),
+			kit.Button(rollback, func() { s.touchRollback(tp, result) }, kit.Destructive, kit.Icon(lucide.Undo2),
+				kit.Loading(tp.rollingBack), kit.Disabled(tp.applying || tp.rollingBack)),
 		).Gap(8).Wrap().MarginEdges(4, 0, 0, 0),
 	).Gap(4).PadXY(12, 8).Radius(6).FontSize(12).Fill(t.Background.Alpha(0.6))
 }

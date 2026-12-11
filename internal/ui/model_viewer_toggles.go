@@ -169,7 +169,7 @@ func (v *ModelViewer) previewResolution(suggestion modelviewer.ModelViewerResolu
 
 // gamePreviewEnabled reports whether the previewed values also show in the running games.
 func (v *ModelViewer) gamePreviewEnabled() bool {
-	if s := v.shell; s != nil && s.settingsLoaded(setting.KeyModelViewerGamePreview) {
+	if s := v.app; s != nil && s.settingsLoaded(setting.KeyModelViewerGamePreview) {
 		return s.boolSetting(setting.KeyModelViewerGamePreview)
 	}
 	return true

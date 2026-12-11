@@ -11,6 +11,7 @@ import (
 	"github.com/myparsleycat/fairy/kit"
 
 	"nahida.live/desktop/internal/agent"
+	"nahida.live/desktop/internal/infra"
 )
 
 var agentReasoningOrder = []string{"auto", "none", "minimal", "low", "medium", "high", "xhigh", "max"}
@@ -32,7 +33,6 @@ type agentSettingsSection struct {
 	apiKey       string
 	apiKeyAction string
 	authMode     string
-	login        *agent.AgentLoginView
 	test         *agent.AgentProviderTestView
 	headers      []agentHeaderDraft
 	servers      []agent.MCPServerView
@@ -43,8 +43,12 @@ type agentSettingsSection struct {
 	// mcpTesting holds the ids of the MCP servers whose connection test runs.
 	mcpTesting map[string]bool
 	busy       bool
-	// loginCancel marks the pending account login as cancelled by the user.
-	loginCancel context.CancelFunc
+}
+
+type agentLogin struct {
+	provider string
+	url      string
+	cancel   context.CancelFunc
 }
 
 type agentHeaderDraft struct {
@@ -106,7 +110,7 @@ func applyAgentModelDefaults(settings agent.AgentSettingsView, model agent.Catal
 
 func (s *Shell) loadAgentSettings() {
 	sec := &s.settings.agent
-	if sec.loading {
+	if sec.loading || s.agentSettingsSaving {
 		return
 	}
 	sec.loading, sec.loadErr = true, nil
@@ -139,7 +143,8 @@ func (s *Shell) loadAgentSettings() {
 		sec.settings, sec.catalog = &out.settings, &out.catalog
 		sec.headers = agentHeaderDrafts(out.settings.Headers)
 		sec.authMode = "key"
-		if out.settings.Credential.Kind == "oauth" {
+		if out.settings.Credential.Kind == "oauth" ||
+			s.agentLogin != nil && s.agentLogin.provider == out.settings.Provider {
 			sec.authMode = "account"
 		}
 		sec.apiKey, sec.apiKeyAction = "", "keep"
@@ -217,12 +222,12 @@ func (sec *agentSettingsSection) keyAction() (action, key string) {
 
 func (s *Shell) saveAgentSettings() {
 	sec := &s.settings.agent
-	if sec.settings == nil || sec.busy {
+	if sec.settings == nil || sec.busy || s.agentSettingsSaving || s.agentLogin != nil {
 		return
 	}
 	input := sec.input()
 	action, key := sec.keyAction()
-	sec.busy = true
+	s.agentSettingsSaving, sec.busy = true, true
 	type saved struct {
 		provider *agent.AgentProviderView
 		settings agent.AgentSettingsView
@@ -248,8 +253,11 @@ func (s *Shell) saveAgentSettings() {
 			out.settings, err = s.deps.Agent.GetSettings(ctx)
 			return out, err
 		}, func(out saved, err error) {
-			sec.busy = false
+			s.agentSettingsSaving, sec.busy = false, false
 			s.refreshAgent()
+			if current := s.main; current != nil && current != s && current.settings.section == sectionAgent {
+				current.loadAgentSettings()
+			}
 			if err != nil {
 				s.agentFailed(err)
 				return
@@ -259,7 +267,7 @@ func (s *Shell) saveAgentSettings() {
 			}
 			sec.applyStored(out.settings)
 			sec.apiKey, sec.apiKeyAction = "", "keep"
-			s.toasts.Show(kit.ToastSuccess, T("page.agent.settings_saved"), "")
+			s.toast(nil, kit.ToastSuccess, T("page.agent.settings_saved"), "")
 		})
 }
 
@@ -337,63 +345,69 @@ func (s *Shell) selectAgentModel(value string) {
 
 func (s *Shell) connectAgentAccount() {
 	sec := &s.settings.agent
-	if sec.settings == nil || sec.busy {
+	if sec.settings == nil || sec.busy || s.agentSettingsSaving || s.agentLogin != nil {
 		return
 	}
-	providerID := sec.settings.Provider
-	sec.busy = true
-	agentCall(s, "settings.login", map[string]any{"provider": providerID},
-		func(ctx context.Context) (agent.AgentLoginView, error) {
-			return s.deps.Agent.StartProviderLogin(ctx, providerID)
-		}, func(login agent.AgentLoginView, err error) {
-			if err != nil {
-				sec.busy = false
-				s.agentFailed(err)
-				return
-			}
-			sec.login = &login
-			cancelled, cancel := context.WithCancel(context.Background())
-			sec.loginCancel = cancel
-			agentCall(s, "settings.login-complete", map[string]any{"provider": providerID},
-				func(ctx context.Context) (agent.AgentProviderCatalogView, error) {
-					if _, err := s.deps.Agent.CompleteProviderLogin(ctx); err != nil {
-						// The backend reports a cancelled login with a plain error.
-						if cancelled.Err() != nil {
-							return agent.AgentProviderCatalogView{}, cancelled.Err()
-						}
-						return agent.AgentProviderCatalogView{}, err
-					}
-					return s.deps.Agent.ListProviders(ctx)
-				}, func(catalog agent.AgentProviderCatalogView, err error) {
-					cancel()
-					sec.busy, sec.login, sec.loginCancel = false, nil, nil
-					s.refreshAgent()
-					if err != nil {
-						s.agentFailed(err)
-						return
-					}
-					sec.catalog = &catalog
-					sec.followPlanModels()
-					sec.authMode = "account"
-				})
-		})
+	s.startAgentLogin(sec.settings.Provider)
 }
 
-func (s *Shell) cancelAgentLogin() {
-	if cancel := s.settings.agent.loginCancel; cancel != nil {
-		cancel()
-	}
-	agentCall(s, "settings.login-cancel", nil, func(ctx context.Context) (struct{}, error) {
-		return struct{}{}, s.deps.Agent.CancelProviderLogin(ctx)
-	}, func(_ struct{}, err error) { s.agentFailed(err) })
+func (s *App) startAgentLogin(provider string) {
+	ctx, cancel := context.WithCancel(s.ctx)
+	login := &agentLogin{provider: provider, cancel: cancel}
+	s.agentLogin = login
+	go func() {
+		defer cancel()
+		err := s.waitReady(ctx)
+		if err == nil {
+			err = ctx.Err()
+		}
+		if err == nil {
+			var page agent.AgentLoginView
+			page, err = s.deps.Agent.StartProviderLogin(ctx, provider)
+			if err == nil {
+				fairy.Go(func() { login.url = page.URL })
+				_, err = s.deps.Agent.CompleteProviderLogin(ctx)
+			}
+		}
+		var catalog agent.AgentProviderCatalogView
+		if err == nil {
+			catalog, err = s.deps.Agent.ListProviders(ctx)
+		}
+		if ctx.Err() != nil {
+			err = ctx.Err()
+		}
+		if err != nil && !infra.IsCancellationError(err) {
+			err = infra.ReportError(s.deps.Log, err, "Agent", infra.Diagnostic{
+				Operation: "agent.settings.login", Fields: map[string]any{"provider": provider},
+			})
+		}
+		fairy.Go(func() {
+			s.agentLogin = nil
+			if s.ctx.Err() != nil {
+				return
+			}
+			s.refreshAgent()
+			if main := s.main; main != nil {
+				if err != nil {
+					main.agentFailed(err)
+					return
+				}
+				sec := &main.settings.agent
+				sec.catalog = &catalog
+				sec.followPlanModels()
+				if sec.settings != nil && sec.settings.Provider == provider {
+					sec.authMode = "account"
+				}
+			}
+		})
+	}()
 }
 
 func (s *Shell) copyAgentLogin() {
-	sec := &s.settings.agent
-	if sec.login == nil {
+	if s.agentLogin == nil || s.agentLogin.url == "" {
 		return
 	}
-	if !clipboard.SetText(sec.login.URL) {
+	if !clipboard.SetText(s.agentLogin.url) {
 		s.toasts.Show(kit.ToastError, T("page.agent.login_copy_failed"), "")
 		return
 	}
@@ -402,11 +416,11 @@ func (s *Shell) copyAgentLogin() {
 
 func (s *Shell) signOutAgentProvider() {
 	sec := &s.settings.agent
-	if sec.settings == nil || sec.busy {
+	if sec.settings == nil || sec.busy || s.agentSettingsSaving || s.agentLogin != nil {
 		return
 	}
 	providerID := sec.settings.Provider
-	sec.busy = true
+	s.agentSettingsSaving, sec.busy = true, true
 	type signedOut struct {
 		provider agent.AgentProviderView
 		settings agent.AgentSettingsView
@@ -421,8 +435,11 @@ func (s *Shell) signOutAgentProvider() {
 			out.settings, err = s.deps.Agent.GetSettings(ctx)
 			return out, err
 		}, func(out signedOut, err error) {
-			sec.busy = false
+			s.agentSettingsSaving, sec.busy = false, false
 			s.refreshAgent()
+			if current := s.main; current != nil && current != s && current.settings.section == sectionAgent {
+				current.loadAgentSettings()
+			}
 			if err != nil {
 				s.agentFailed(err)
 				return
@@ -611,7 +628,7 @@ func (s *Shell) agentProviderSettings() *fairy.El {
 	st := sec.settings
 	active := agentProviderOf(sec.catalog, st.Provider)
 	builtin := (active == nil || !active.Custom) && st.Provider != "custom"
-	disabled := kit.Disabled(sec.busy)
+	disabled := kit.Disabled(sec.busy || s.agentSettingsSaving || s.agentLogin != nil)
 
 	var providers []kit.Item
 	if sec.catalog != nil {
@@ -628,7 +645,17 @@ func (s *Shell) agentProviderSettings() *fairy.El {
 	}
 	rows := []*fairy.El{
 		agentField(T("page.agent.provider_select"),
-			kit.Select("settings.agent.provider", st.Provider, providers, s.selectAgentProvider).WFull()),
+			kit.Select("settings.agent.provider", st.Provider, providers, s.selectAgentProvider, disabled).WFull()),
+	}
+	if login := s.agentLogin; login != nil {
+		rows = append(rows, fairy.Col(
+			fairy.Text(T("page.agent.login_waiting")),
+			fairy.Row(
+				kit.Button(T("page.agent.login_copy_link"), s.copyAgentLogin, kit.Ghost, kit.Small,
+					kit.Disabled(login.url == "")),
+				kit.Button(T("page.agent.login_cancel"), login.cancel, kit.Ghost, kit.Small),
+			).Gap(4),
+		).Gap(4).FontSize(11).LineHeight(15.71).Color(t.MutedForeground))
 	}
 
 	model := fairy.Box(kit.TextField(st.Model, s.selectAgentModel).WFull()).WFull()
@@ -746,7 +773,7 @@ func (s *Shell) agentCredentialSettings(active *agent.AgentProviderView) *fairy.
 	if active != nil {
 		credential = active.Credential
 	}
-	disabled := kit.Disabled(sec.busy)
+	disabled := kit.Disabled(sec.busy || s.agentSettingsSaving || s.agentLogin != nil)
 	body := fairy.Col().Gap(8)
 	col := fairy.Col(agentFieldLabel(T("page.agent.api_key")), body)
 	oauth := active != nil && active.SupportsOAuth
@@ -784,16 +811,7 @@ func (s *Shell) agentCredentialSettings(active *agent.AgentProviderView) *fairy.
 			return col
 		}
 		body.Child(kit.Button(T("page.agent.connect_chatgpt"), s.connectAgentAccount, kit.Ghost,
-			kit.Disabled(sec.busy || sec.login != nil)).AlignSelf(fairy.Start))
-		if sec.login != nil {
-			body.Child(fairy.Col(
-				fairy.Text(T("page.agent.login_waiting")),
-				fairy.Row(
-					kit.Button(T("page.agent.login_copy_link"), s.copyAgentLogin, kit.Ghost, kit.Small),
-					kit.Button(T("page.agent.login_cancel"), s.cancelAgentLogin, kit.Ghost, kit.Small),
-				).Gap(4),
-			).Gap(4).FontSize(11).LineHeight(15.71).Color(t.MutedForeground))
-		}
+			disabled).AlignSelf(fairy.Start))
 		return col
 	}
 

@@ -89,6 +89,32 @@ func TestWalkModPreviewVersionDistinguishesFilesAcrossRenames(t *testing.T) {
 	}
 }
 
+func TestFolderPreviewVersionChangesWhenReplacedAtSamePath(t *testing.T) {
+	t.Parallel()
+	service, root := newTestMod(t, testSettings{})
+	game := filepath.Join(root, "Mods")
+	folder := filepath.Join(game, "Character")
+	preview := writeModFile(t, folder, "preview.png", "original")
+	source := writeModFile(t, root, "replacement.png", "updated!")
+	if err := service.AddGame(t.Context(), "Fixture", game, nil, nil, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	stamp := time.Unix(1700000000, 0)
+	if err := os.Chtimes(preview, stamp, stamp); err != nil {
+		t.Fatal(err)
+	}
+	before := listGroups(game, false)[0].PreviewVersion
+	if path, err := service.PastePreview(t.Context(), folder, source, "path", &preview); err != nil || path != preview {
+		t.Fatalf("replace preview = %q, %v", path, err)
+	}
+	if err := os.Chtimes(preview, stamp, stamp); err != nil {
+		t.Fatal(err)
+	}
+	if after := listGroups(game, false)[0].PreviewVersion; before == "" || after == "" || after == before {
+		t.Fatalf("preview versions before and after replacing the file = %q, %q", before, after)
+	}
+}
+
 func TestWalkModSignatureTracksFileRenamesWithUnchangedMetadata(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()

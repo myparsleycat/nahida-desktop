@@ -77,9 +77,10 @@ type menuMakerDraftMedia struct {
 }
 
 type menuMakerTool struct {
-	loaded    bool
-	loading   bool
-	afterLoad []func()
+	loaded     bool
+	loading    bool
+	loadFailed bool
+	afterLoad  []func()
 
 	// modPath and modName are the mod the tool was opened for from the mod screen.
 	modPath, modName string
@@ -180,24 +181,22 @@ func (s *Shell) menuMakerReady(then func()) {
 		return
 	}
 	m.loading = true
+	m.loadFailed = false
 	m.settings = defaultMenuMakerSettings()
 	m.mergeMode, m.sidePanel, m.narrowPanel = "guiOnly", "editor", "preview"
 	m.numbers = map[string]string{}
-	s.background(func(ctx context.Context) {
-		settings, err := s.deps.Settings.RendererStateWithPrefix(ctx, menuMakerSettingsKey)
-		var drafts, favorites map[string]string
-		if err == nil {
-			drafts, err = s.deps.Settings.RendererStateWithPrefix(ctx, menuMakerDraftsKey)
-		}
-		if err == nil {
-			favorites, err = s.deps.Settings.RendererStateWithPrefix(ctx, menuMakerFavoritesKey)
-		}
-		if err != nil {
+	go func() {
+		values, err := s.rendererState(s.ctx, menuMakerSettingsKey, menuMakerDraftsKey, menuMakerFavoritesKey)
+		if err != nil && !infra.IsCancellationError(err) {
 			_ = infra.ReportError(s.deps.Log, err, "MenuMaker", infra.Diagnostic{Operation: "menu-maker.load-state"})
 		}
-		fairy.Go(func() {
-			m.loading, m.loaded = false, true
-			if raw, ok := settings[menuMakerSettingsKey]; ok {
+		s.post(func() {
+			m.loading, m.loadFailed = false, err != nil
+			if err != nil {
+				return
+			}
+			m.loaded = true
+			if raw, ok := values[menuMakerSettingsKey]; ok {
 				stored := defaultMenuMakerSettings()
 				if json.Unmarshal([]byte(raw), &stored) == nil {
 					if stored.Columns == 0 {
@@ -207,15 +206,15 @@ func (s *Shell) menuMakerReady(then func()) {
 					m.settings = stored
 				}
 			}
-			m.drafts = parseMenuMakerDrafts(drafts[menuMakerDraftsKey])
-			_ = json.Unmarshal([]byte(favorites[menuMakerFavoritesKey]), &m.favorites)
+			m.drafts = parseMenuMakerDrafts(values[menuMakerDraftsKey])
+			_ = json.Unmarshal([]byte(values[menuMakerFavoritesKey]), &m.favorites)
 			pending := m.afterLoad
 			m.afterLoad = nil
 			for _, then := range pending {
 				then()
 			}
 		})
-	})
+	}()
 }
 
 func parseMenuMakerDrafts(raw string) []menuMakerDraft {
@@ -226,14 +225,6 @@ func parseMenuMakerDrafts(raw string) []menuMakerDraft {
 	return slices.DeleteFunc(drafts, func(d menuMakerDraft) bool {
 		return d.ID == "" || d.SourceSHA256 == "" || d.SlotSignature == "" || d.Slots == nil
 	})
-}
-
-func (s *Shell) setRendererState(key string, value *string) {
-	s.settings.writes <- func() {
-		if err := s.deps.Settings.SetRendererState(context.Background(), key, value); err != nil {
-			s.reportRendererState(err, key)
-		}
-	}
 }
 
 func (s *Shell) menuMakerFailed(err error, operation, message string, fields map[string]any) {
@@ -248,8 +239,8 @@ func (s *Shell) menuMakerScan(root string, includeTXT bool) {
 	m := &s.tools.menuMaker
 	m.busy = true
 	go func() {
-		result, err := s.deps.Tools.MenuMakerScanFolder(context.Background(), root, includeTXT)
-		fairy.Go(func() {
+		result, err := s.deps.Tools.MenuMakerScanFolder(s.ctx, root, includeTXT)
+		s.post(func() {
 			m.busy = false
 			if err != nil {
 				s.menuMakerFailed(err, "menu-maker.scan", T("page.tools.menu_maker.scan_failed"),
@@ -268,13 +259,13 @@ func (s *Shell) menuMakerLoadSource(filePath string) {
 	m := &s.tools.menuMaker
 	m.busy = true
 	go func() {
-		source, err := s.deps.Tools.MenuMakerLoadSource(context.Background(), filePath)
+		source, err := s.deps.Tools.MenuMakerLoadSource(s.ctx, filePath)
 		var draft *menuMakerDraft
 		var media *menuMakerDraftMedia
 		if err == nil {
 			draft, media = s.menuMakerMatchingDraft(source)
 		}
-		fairy.Go(func() {
+		s.post(func() {
 			m.busy = false
 			if err != nil {
 				message := T("page.tools.menu_maker.load_failed")
@@ -308,7 +299,7 @@ func (s *Shell) menuMakerMatchingDraft(source menumaker.MenuMakerSource) (*menuM
 	if i < 0 {
 		return nil, nil
 	}
-	media, err := s.loadMenuMakerDraftMedia(context.Background(), drafts[i].ID)
+	media, err := s.loadMenuMakerDraftMedia(s.ctx, drafts[i].ID)
 	if err != nil {
 		_ = infra.ReportError(s.deps.Log, err, "MenuMaker", infra.Diagnostic{
 			Operation: "menu-maker.load-draft-media", Fields: map[string]any{"draftId": drafts[i].ID},
@@ -340,7 +331,7 @@ func (s *Shell) menuMakerChanged() {
 	if m.persistTimer != nil {
 		m.persistTimer.Stop()
 	}
-	m.persistTimer = time.AfterFunc(500*time.Millisecond, func() { fairy.Go(s.menuMakerPersist) })
+	m.persistTimer = time.AfterFunc(500*time.Millisecond, func() { s.post(s.menuMakerPersist) })
 }
 
 func (s *Shell) menuMakerSetSettings(update func(*menumaker.MenuMakerSettings)) {
@@ -382,8 +373,8 @@ func (s *Shell) menuMakerGenerate() {
 	m.genSeq++
 	seq, req := m.genSeq, m.generateRequest()
 	go func() {
-		result, err := s.deps.Tools.MenuMakerGenerate(context.Background(), req)
-		fairy.Go(func() {
+		result, err := s.deps.Tools.MenuMakerGenerate(s.ctx, req)
+		s.post(func() {
 			if seq != m.genSeq {
 				return
 			}
@@ -483,7 +474,7 @@ func menuMakerDraftKey(id string) string {
 
 func (s *Shell) loadMenuMakerDraftMedia(ctx context.Context, id string) (*menuMakerDraftMedia, error) {
 	key := menuMakerDraftMediaKey + menuMakerDraftKey(id)
-	values, err := s.deps.Settings.RendererStateWithPrefix(ctx, key)
+	values, err := s.rendererState(ctx, key)
 	if err != nil {
 		return nil, err
 	}
@@ -511,7 +502,17 @@ func (s *Shell) legacyMenuMakerDraftMedia(id, key string) (*menuMakerDraftMedia,
 	}
 	if data, err := json.Marshal(media); err == nil {
 		value := string(data)
-		s.setRendererState(key, &value)
+		a := s.App
+		a.preferences.queue.submit(func() {
+			ctx := context.Background()
+			current, err := a.deps.Settings.RendererStateWithPrefix(ctx, key)
+			if _, exists := current[key]; err == nil && !exists {
+				err = a.deps.Settings.SetRendererState(ctx, key, &value)
+			}
+			if err != nil {
+				a.reportRendererState(err, key)
+			}
+		})
 	}
 	return &media, nil
 }
@@ -547,7 +548,7 @@ func (s *Shell) menuMakerRestoreDraft(draft menuMakerDraft) {
 	}
 	available := m.sourceAvailable
 	go func() {
-		ctx := context.Background()
+		ctx := s.ctx
 		media, err := s.loadMenuMakerDraftMedia(ctx, draft.ID)
 		var source menumaker.MenuMakerSource
 		var document menumaker.MenuMakerDocument
@@ -569,7 +570,7 @@ func (s *Shell) menuMakerRestoreDraft(draft menuMakerDraft) {
 		if err == nil && menumaker.SlotSignature(document.Slots) != draft.SlotSignature {
 			err = errors.New("MENU_MAKER_DRAFT_SIGNATURE_CHANGED")
 		}
-		fairy.Go(func() {
+		s.post(func() {
 			if err != nil {
 				s.menuMakerFailed(err, "menu-maker.restore-draft", T("page.tools.menu_maker.draft_restore_failed"),
 					map[string]any{"draftId": draft.ID})
@@ -602,7 +603,7 @@ func (s *Shell) menuMakerChooseFile() {
 			Filters:    []platform.FileFilter{{Name: "3DMigoto INI", Extensions: []string{"ini", "txt"}}},
 			Properties: []string{"openFile"}, Role: "menu-maker-source",
 		})
-		fairy.Go(func() {
+		s.post(func() {
 			if err != nil {
 				s.menuMakerFailed(err, "menu-maker.choose-file", T("page.tools.menu_maker.load_failed"), nil)
 				return
@@ -617,7 +618,7 @@ func (s *Shell) menuMakerChooseFile() {
 func (s *Shell) menuMakerChooseFolder() {
 	go func() {
 		result, err := s.deps.Dialog.SelectDirectory("menu-maker-source")
-		fairy.Go(func() {
+		s.post(func() {
 			if err != nil {
 				s.menuMakerFailed(err, "menu-maker.choose-folder", T("page.tools.menu_maker.scan_failed"), nil)
 				return

@@ -42,17 +42,19 @@ type fixRunner struct {
 	modPath   string
 	preparing bool
 
-	showLog bool
-	logs    []string
-	running bool
-	// kind is "script", "wuwa" or "zzmi"; the ZZMI fixer reads no input.
-	kind  string
 	input string
 
 	wuwa *wuwaFixer
 	zzmi *zzmiFixer
 	// zzmiTab is the tab the next ZZMI fixer opens on, which a fix inspection names; "" opens the hash fix.
 	zzmiTab string
+}
+
+type fixRun struct {
+	kind    string
+	logs    []string
+	running bool
+	cancel  context.CancelFunc
 }
 
 type wuwaFixer struct {
@@ -118,18 +120,19 @@ func (s *Shell) registerFixEvents(on func(string, func([]any))) {
 			s.setFixInspections(snapshot)
 		}
 	})
-	on(fixtool.LogEventName, func(data []any) {
-		r := &s.mods.fix
-		event, ok := first(data).(fixtool.FixToolLogEvent)
-		if !ok || !r.showLog {
-			return
-		}
-		if event.ReplaceLast && len(r.logs) > 0 {
-			r.logs[len(r.logs)-1] = event.Message
-			return
-		}
-		r.logs = append(r.logs, event.Message)
-	})
+}
+
+func (a *App) onFixToolLog(data []any) {
+	run := a.toolOperations.fix
+	event, ok := first(data).(fixtool.FixToolLogEvent)
+	if !ok || run == nil || !run.running {
+		return
+	}
+	if event.ReplaceLast && len(run.logs) > 0 {
+		run.logs[len(run.logs)-1] = event.Message
+		return
+	}
+	run.logs = append(run.logs, event.Message)
 }
 
 // loadFixLists reads the fix tool scripts and presets that the mod context menu offers.
@@ -245,57 +248,65 @@ func (s *Shell) modFixerMenu(path string) *kit.MenuItem {
 	}
 }
 
-func (s *Shell) startFixLog(kind, path string) {
-	r := &s.mods.fix
-	r.modPath, r.kind = path, kind
-	r.showLog, r.logs, r.running, r.input = true, nil, true, ""
+func (a *App) fixRunning() bool {
+	return a.toolOperations.fix != nil && a.toolOperations.fix.running
+}
+
+func (s *Shell) startFixLog(kind string) (*fixRun, context.Context) {
+	ctx, cancel := context.WithCancel(s.App.ctx)
+	run := &fixRun{kind: kind, running: true, cancel: cancel}
+	s.mods.fix.input = ""
+	s.toolOperations.fix = run
+	return run, ctx
 }
 
 func (s *Shell) runFixScript(preset bool, id, path string) {
-	r := &s.mods.fix
-	if r.running {
+	if s.fixRunning() {
 		return
 	}
-	s.startFixLog("script", path)
-	s.background(func(ctx context.Context) {
-		var err error
-		if preset {
-			err = s.deps.Tools.RunPreset(ctx, id, path)
-		} else {
-			err = s.deps.Tools.RunScript(ctx, id, path)
+	run, ctx := s.startFixLog("script")
+	a := s.App
+	go func() {
+		defer run.cancel()
+		err := a.waitReady(ctx)
+		if err == nil && ctx.Err() == nil {
+			if preset {
+				err = a.deps.Tools.RunPreset(ctx, id, path)
+			} else {
+				err = a.deps.Tools.RunScript(ctx, id, path)
+			}
+		}
+		if err != nil && !infra.IsCancellationError(err) {
+			_ = infra.ReportError(a.deps.Log, err, "Mod", infra.Diagnostic{
+				Operation: "run-fix-script", Fields: map[string]any{"id": id, "preset": preset, "path": path},
+			})
 		}
 		fairy.Go(func() {
-			r.running = false
-			if err != nil && !infra.IsCancellationError(err) {
-				s.modError(err, "run-fix-script", map[string]any{"id": id, "preset": preset, "path": path})
+			run.running = false
+			if a.main != nil {
+				a.main.refreshListing()
 			}
-			s.refreshListing()
 		})
-	})
-}
-
-func (s *Shell) cancelFixRun() {
-	go s.deps.Tools.CancelRun()
+	}()
 }
 
 func (s *Shell) sendFixInput() {
-	r := &s.mods.fix
-	if !r.running || r.kind == "zzmi" {
+	if !s.fixRunning() || s.toolOperations.fix.kind == "zzmi" {
 		return
 	}
-	input := r.input
-	r.input = ""
+	input := s.mods.fix.input
+	s.mods.fix.input = ""
 	go s.deps.Tools.SendInput(input + "\r\n")
 }
 
 func (s *Shell) fixLogDialog(cx *fairy.Cx) {
-	r := &s.mods.fix
-	if !r.showLog {
+	run := s.toolOperations.fix
+	if run == nil {
 		return
 	}
 	t := kit.T()
 	lines := fairy.Col().Gap(8).Pad(12)
-	for _, line := range r.logs {
+	for _, line := range run.logs {
 		ink := t.Foreground
 		switch lower := strings.ToLower(line); {
 		case strings.Contains(lower, "warning"):
@@ -310,28 +321,29 @@ func (s *Shell) fixLogDialog(cx *fairy.Cx) {
 			fairy.Text(line).Color(ink).Wrap().Grow(1).MinW(0),
 		).Gap(4))
 	}
-	if r.running {
+	if run.running {
 		lines.Child(fairy.Text(T("page.mod.log-dialog.running")).Color(t.Accent))
 	}
 	body := fairy.Col(
 		fairy.Col(lines).Key("mod.fix-log").H(360).ScrollY().StickToBottom().Radius(6).Border(1, t.Border).
 			Fill(t.Muted).Font(monoFont).FontSize(12),
 	).Gap(12)
-	if r.kind != "zzmi" {
+	if run.kind != "zzmi" {
 		placeholder := T(wuwaPrefix + "log.input_placeholder")
-		field := kit.TextField(r.input, func(v string) { r.input = v }, kit.Placeholder(placeholder),
-			kit.Disabled(!r.running)).Label(placeholder).Grow(1).MinW(0)
+		field := kit.TextField(s.mods.fix.input, func(v string) { s.mods.fix.input = v }, kit.Placeholder(placeholder),
+			kit.Disabled(!run.running)).Label(placeholder).Grow(1).MinW(0)
 		field.OnSubmit(func(string) { s.sendFixInput() })
-		if r.running {
+		if run.running {
 			field.AutoFocus()
 		}
 		send := T(wuwaPrefix + "log.send_input")
 		body.Child(fairy.Row(field, kit.IconButton(lucide.SquareTerminal, s.sendFixInput,
-			kit.Disabled(!r.running), kit.Tooltip(send)).Label(send)).Gap(8))
+			kit.Disabled(!run.running), kit.Tooltip(send)).Label(send)).Gap(8))
 	}
-	action := kit.Button(T("g.close"), func() { r.showLog = false })
-	if r.running {
-		action = kit.Button(T("g.cancel"), s.cancelFixRun, kit.Destructive)
+	dismiss := func() { s.toolOperations.fix = nil }
+	action := kit.Button(T("g.close"), dismiss)
+	if run.running {
+		action = kit.Button(T("g.cancel"), run.cancel, kit.Destructive)
 	}
 	// As React's alert dialog, only the action and Escape close the log: a click beside it does nothing, and
 	// Escape cancels a running tool instead of hiding its log.
@@ -342,11 +354,11 @@ func (s *Shell) fixLogDialog(cx *fairy.Cx) {
 		Actions: []*fairy.El{action},
 		Key:     "mod.fix-log",
 		OnEscape: func() {
-			if r.running {
-				s.cancelFixRun()
+			if run.running {
+				run.cancel()
 				return
 			}
-			r.showLog = false
+			dismiss()
 		},
 	})
 }
@@ -441,22 +453,30 @@ func (s *Shell) installWuwaFixer(w *wuwaFixer) {
 
 func (s *Shell) runWuwaFixer(w *wuwaFixer) {
 	r := &s.mods.fix
-	if r.running || w.busy || r.modPath == "" {
+	if s.fixRunning() || w.busy || r.modPath == "" {
 		return
 	}
 	path, options := r.modPath, w.options
 	r.wuwa = nil
-	s.startFixLog("wuwa", path)
-	s.background(func(ctx context.Context) {
-		err := s.deps.Tools.WuwaFixerRun(ctx, path, options)
+	run, ctx := s.startFixLog("wuwa")
+	a := s.App
+	go func() {
+		defer run.cancel()
+		err := a.waitReady(ctx)
+		if err == nil && ctx.Err() == nil {
+			err = a.deps.Tools.WuwaFixerRun(ctx, path, options)
+		}
+		err = a.reportFixRun(err, "wuwa-fixer-run", path)
 		fairy.Go(func() {
-			r.running = false
+			run.running = false
 			if err != nil {
-				s.fixerFailed(err, "wuwa-fixer-run", path)
+				a.toast(nil, kit.ToastError, err.Error(), "")
 			}
-			s.refreshListing()
+			if a.main != nil {
+				a.main.refreshListing()
+			}
 		})
-	})
+	}()
 }
 
 func (s *Shell) loadWuwaBackups(w *wuwaFixer) {
@@ -593,7 +613,6 @@ func rateResetText(state *tools.GitHubRateState) string {
 }
 
 func (s *Shell) wuwaOptionsDialog(cx *fairy.Cx, w *wuwaFixer, close func()) {
-	r := &s.mods.fix
 	t := kit.T()
 	unknown := T("g.unknown")
 	versions := fairy.Row(
@@ -626,7 +645,7 @@ func (s *Shell) wuwaOptionsDialog(cx *fairy.Cx, w *wuwaFixer, close func()) {
 		Actions: []*fairy.El{
 			kit.Button(T("g.cancel"), close, kit.Ghost),
 			kit.Button(T(wuwaPrefix+"options.run"), func() { s.runWuwaFixer(w) },
-				kit.Disabled(r.running || w.busy)),
+				kit.Disabled(s.fixRunning() || w.busy)),
 		},
 		OnClose: close,
 		Key:     "mod.wuwa-options",
@@ -969,25 +988,46 @@ func (s *Shell) refreshZZMIRules(z *zzmiFixer, activate bool) {
 
 func (s *Shell) runZZMIFixer(z *zzmiFixer, tool string) {
 	r := &s.mods.fix
-	if r.running || z.updateBusy || r.modPath == "" {
+	if s.fixRunning() || z.updateBusy || r.modPath == "" {
 		return
 	}
 	path := r.modPath
 	r.zzmi = nil
-	s.startFixLog("zzmi", path)
-	s.background(func(ctx context.Context) {
-		result, err := s.deps.Tools.ZZMIFixerRun(ctx, tools.ZZMIFixerRunInput{Path: path, Tool: tool})
+	run, ctx := s.startFixLog("zzmi")
+	a := s.App
+	go func() {
+		defer run.cancel()
+		var result tools.ZZMIFixerRunResult
+		err := a.waitReady(ctx)
+		if err == nil && ctx.Err() == nil {
+			result, err = a.deps.Tools.ZZMIFixerRun(ctx, tools.ZZMIFixerRunInput{Path: path, Tool: tool})
+		}
+		failed := err != nil
+		err = a.reportFixRun(err, "zzmi-fixer-run", path)
 		fairy.Go(func() {
-			r.running = false
+			run.running = false
 			if err != nil {
-				s.fixerFailed(err, "zzmi-fixer-run", path)
+				a.toast(nil, kit.ToastError, err.Error(), "")
+			}
+			if failed {
 				return
 			}
 			if n := len(result.Warnings); n > 0 {
-				s.toasts.Show(kit.ToastWarning, T(zzmiPrefix+"run.warning", "count", n), "")
+				a.toast(nil, kit.ToastWarning, T(zzmiPrefix+"run.warning", "count", n), "")
 			}
-			s.refreshListing()
+			if a.main != nil {
+				a.main.refreshListing()
+			}
 		})
+	}()
+}
+
+func (a *App) reportFixRun(err error, operation, path string) error {
+	if err == nil || infra.IsCancellationError(err) {
+		return nil
+	}
+	return infra.ReportError(a.deps.Log, err, "Mod", infra.Diagnostic{
+		Operation: operation, Fields: map[string]any{"path": path},
 	})
 }
 

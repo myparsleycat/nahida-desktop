@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -132,6 +133,7 @@ type Mod struct {
 	classifiedMu         sync.Mutex
 	classifiedFolders    map[string]*classifiedFolderIndex
 	classifiedChanges    uint64
+	expandedGroupsMu     sync.Mutex
 	libraryMu            sync.Mutex
 	libraryIndexes       map[string]libraryIndex
 	libraryChanges       uint64
@@ -319,6 +321,7 @@ type FolderGroup struct {
 	IsEnabled          bool      `json:"isEnabled"`
 	Mods               []ModInfo `json:"mods"`
 	Preview            *string   `json:"preview,omitempty"`
+	PreviewVersion     string    `json:"previewVersion,omitempty"`
 	ModCount           int       `json:"modCount"`
 	EnabledModCount    int       `json:"enabledModCount"`
 	IsManualSubGroup   bool      `json:"isManualSubGroup,omitempty"`
@@ -1123,9 +1126,11 @@ func (m *Mod) GetModsWithPreview(ctx context.Context, groupPath string) (FolderG
 	}
 	release := holdScanDisk(group.Path)
 	defer release()
-	group.Preview = findScannerGroupPreview(group.Path, previewSearchDepth, func(err error) {
+	report := func(err error) {
 		m.logActionError(err, "Mod:GetModsWithPreview:"+group.Path)
-	})
+	}
+	group.Preview = findScannerGroupPreview(group.Path, previewSearchDepth, report)
+	group.PreviewVersion = previewFileVersion(group.Preview, report)
 	return group, nil
 }
 
@@ -1202,17 +1207,60 @@ func managedExpandedGroups(roots []managedRoot, paths []string) []string {
 	return lo.Uniq(result)
 }
 
-func (m *Mod) SetExpandedGroups(ctx context.Context, paths []string) error {
+const EventExpandedGroupsChanged = "mod:expanded-groups-changed"
+
+func (m *Mod) SetGroupExpanded(ctx context.Context, path string, expanded bool) error {
+	return m.updateExpandedGroups(ctx, func(paths []string) []string {
+		paths = slices.DeleteFunc(paths, func(saved string) bool { return platform.SamePathFold(saved, path) })
+		if expanded {
+			paths = append(paths, path)
+		}
+		return paths
+	})
+}
+
+func (m *Mod) MoveExpandedGroups(ctx context.Context, oldPath, newPath string) error {
+	return m.updateExpandedGroups(ctx, func(paths []string) []string {
+		for i, path := range paths {
+			if platform.SameOrChildPath(oldPath, path) {
+				if rel, err := filepath.Rel(oldPath, path); err == nil {
+					paths[i] = filepath.Join(newPath, rel)
+				}
+			}
+		}
+		return paths
+	})
+}
+
+func (m *Mod) updateExpandedGroups(ctx context.Context, change func([]string) []string) error {
 	client, err := m.requireClient()
 	if err != nil {
 		return err
 	}
-	raw, err := json.Marshal(paths)
-	if err != nil {
-		return err
+
+	err = func() error {
+		m.expandedGroupsMu.Lock()
+		defer m.expandedGroupsMu.Unlock()
+
+		current, err := m.GetExpandedGroups(ctx)
+		if err != nil {
+			return err
+		}
+		next := change(slices.Clone(current))
+		if slices.Equal(current, next) {
+			return nil
+		}
+		raw, err := json.Marshal(next)
+		if err != nil {
+			return err
+		}
+		saved := string(raw)
+		return client.Settings.Upsert(ctx, expandedGroupsSettingKey, &saved)
+	}()
+	if err == nil {
+		m.emitEvent(EventExpandedGroupsChanged)
 	}
-	value := string(raw)
-	return client.Settings.Upsert(ctx, expandedGroupsSettingKey, &value)
+	return err
 }
 
 // nameCompare orders names shown to the user under the name sort policy setting, or the default policy when the
@@ -1261,6 +1309,15 @@ func (m *Mod) ownedPath(ctx context.Context, target string) (*GameConfig, error)
 	return game, err
 }
 
+// GameForModPath resolves the registered game that owns path, including linked mod folders.
+func (m *Mod) GameForModPath(ctx context.Context, path string) (*GameConfig, error) {
+	game, err := m.ownedPath(ctx, path)
+	if errors.Is(err, errOutsideManagedRoot) {
+		return nil, nil
+	}
+	return game, err
+}
+
 // ownedTarget is ownedPath that also returns target in the spelling of the root that holds it. A target matched
 // only by physical location is rewritten below the configured root, because download reservations, ShaderFixes
 // ownership and listings all compare paths in that spelling; any other target is returned as given.
@@ -1283,6 +1340,8 @@ type ownedLocation struct {
 	relative string
 }
 
+var errOutsideManagedRoot = errors.New("MOD_PATH_OUTSIDE_MANAGED_ROOT")
+
 // ownedRoot finds the game and mod folder root that hold target.
 func (m *Mod) ownedRoot(ctx context.Context, target string) (ownedLocation, error) {
 	input := strings.TrimSpace(target)
@@ -1304,7 +1363,7 @@ func (m *Mod) ownedRoot(ctx context.Context, target string) (ownedLocation, erro
 		if physical, physicalErr := platform.PhysicalPath(target); physicalErr == nil {
 			fields["physicalPath"] = physical
 		}
-		return ownedLocation{}, infra.AnnotateError(errors.New("MOD_PATH_OUTSIDE_MANAGED_ROOT"), infra.Diagnostic{
+		return ownedLocation{}, infra.AnnotateError(errOutsideManagedRoot, infra.Diagnostic{
 			Operation: "resolve-owned-path", Stage: "match-root", Fields: fields,
 		})
 	}

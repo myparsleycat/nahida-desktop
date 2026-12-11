@@ -110,7 +110,7 @@ func (o *GameOverlay) resolveActiveMods(
 			key := platform.PathFoldKey(parent)
 			mods, cached := groupCache[key]
 			if !cached {
-				group, err := o.shell.deps.Mod.GetMods(ctx, parent)
+				group, err := o.app.deps.Mod.GetMods(ctx, parent)
 				if err == nil {
 					mods = group.Mods
 				} else if lookupErr == nil {
@@ -282,7 +282,7 @@ func (o *GameOverlay) conflictsSection(conflicts []overlayConflict) *fairy.El {
 		if len(c.mods) > 0 {
 			for _, info := range c.mods {
 				modInfo := info
-				busy := o.shell.mods.toggling[modInfo.Path] != ""
+				busy := o.app.modOperations.toggling[modInfo.Path] != ""
 				actionLabel := T("gameOverlay.active.disableMod")
 				actionVariant := kit.Destructive
 				if !modInfo.IsEnabled {

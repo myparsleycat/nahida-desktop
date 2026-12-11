@@ -100,6 +100,7 @@ type driveView struct {
 	search        string
 	searchApplied string
 	searchSeq     int
+	resultsSeq    int
 	results       []driveItem
 	resultsFor    string
 	resultsCursor string
@@ -140,7 +141,6 @@ type driveScreen struct {
 	sortDesc       bool
 	includeSubdirs bool
 	clipboard      driveClipboard
-	pasting        bool
 	// uploads are the last seen statuses of upload transfers, to refresh a folder when one into it completes.
 	uploads map[string]transfer.Status
 
@@ -274,14 +274,16 @@ func (s *Shell) loadDriveFolder(v *driveView) {
 			err error
 		)
 		for attempt := 0; ; attempt++ {
-			raw, err = s.deps.Drive.GetItem(context.Background(), id)
+			raw, err = s.deps.Drive.GetItem(s.ctx, id)
 			if err == nil || down || attempt >= driveLoadRetries {
 				break
 			}
-			time.Sleep(min(time.Second<<attempt, 30*time.Second))
+			if !waitForRetry(s.ctx, min(time.Second<<attempt, 30*time.Second)) {
+				return
+			}
 		}
 		fairy.Go(func() {
-			if v.seq != seq {
+			if s.ctx.Err() != nil || v.seq != seq {
 				return
 			}
 			v.loading = false
@@ -314,7 +316,7 @@ func (s *Shell) scheduleDriveRefresh(v *driveView, seq int) {
 	}
 	time.AfterFunc(interval, func() {
 		fairy.Go(func() {
-			if v.seq == seq && v.active {
+			if s.ctx.Err() == nil && v.seq == seq && v.active {
 				s.loadDriveFolder(v)
 			}
 		})
@@ -352,7 +354,11 @@ func (s *Shell) driveTransfersChanged(snapshots []transfer.Snapshot) {
 }
 
 // reloadDrives lists the open folders again after a change, and drops search results that may be stale.
-func (s *Shell) reloadDrives() {
+func (a *App) reloadDrives() {
+	s := a.main
+	if s == nil {
+		return
+	}
 	for _, v := range []*driveView{&s.drive.drive, &s.drive.share} {
 		v.resultsFor = ""
 		if v.active {
@@ -451,7 +457,7 @@ func (s *Shell) setDriveSearch(v *driveView, text string) {
 	seq := v.searchSeq
 	time.AfterFunc(driveSearchDebounce, func() {
 		fairy.Go(func() {
-			if v.searchSeq == seq {
+			if s.ctx.Err() == nil && v.searchSeq == seq {
 				s.searchDrive(v)
 			}
 		})
@@ -476,13 +482,15 @@ func (s *Shell) searchDrive(v *driveView) {
 
 func (s *Shell) fetchDriveResults(v *driveView, folder, query, cursor string) {
 	key := folder + "\x00" + query
+	v.resultsSeq++
+	seq := v.resultsSeq
 	v.resultsBusy = true
 	go func() {
-		raw, err := s.deps.Drive.Search(context.Background(), folder, drive.SearchParams{
+		raw, err := s.deps.Drive.Search(s.ctx, folder, drive.SearchParams{
 			Q: query, Limit: driveSearchPageSize, Cursor: cursor,
 		})
 		fairy.Go(func() {
-			if v.searchApplied != query || s.driveFolder(v) != folder {
+			if s.ctx.Err() != nil || v.resultsSeq != seq || v.searchApplied != query || s.driveFolder(v) != folder {
 				return
 			}
 			v.resultsBusy = false
@@ -669,13 +677,13 @@ func (s *Shell) openDriveItem(v *driveView, item driveItem) {
 
 // Actions.
 
-func (s *Shell) reportDrive(err error, action string, fields map[string]any) error {
+func (s *App) reportDrive(err error, action string, fields map[string]any) error {
 	return infra.ReportError(s.deps.Log, err, "Drive", infra.Diagnostic{Operation: "drive." + action, Fields: fields})
 }
 
-func (s *Shell) driveFailed(title string, err error, action string, fields map[string]any) {
+func (s *App) driveFailed(title string, err error, action string, fields map[string]any) {
 	err = s.reportDrive(err, action, fields)
-	s.toasts.Show(kit.ToastError, title, err.Error())
+	s.toast(nil, kit.ToastError, title, err.Error())
 }
 
 var driveCodePattern = regexp.MustCompile(`\b(DRIVE_[A-Z0-9_]+)\b`)
@@ -813,9 +821,9 @@ func (s *Shell) uploadDrivePaths(folder string, paths []string) {
 	}()
 }
 
-func (s *Shell) driveUploadFailed(err error, action string, fields map[string]any) {
+func (s *App) driveUploadFailed(err error, action string, fields map[string]any) {
 	if strings.Contains(err.Error(), "NO_UPLOADABLE_FILES") {
-		s.toasts.Show(kit.ToastWarning, T("page.drive.toast.no_uploadable_files"), "")
+		s.toast(nil, kit.ToastWarning, T("page.drive.toast.no_uploadable_files"), "")
 		return
 	}
 	s.driveFailed(T("page.drive.head_buttons.dropdown_menu.make_new.upload_file"), err, action, fields)
@@ -879,13 +887,13 @@ func (s *Shell) submitDriveRename() {
 	}()
 }
 
-func (s *Shell) driveNameFailed(err error, dir bool, title, action string, fields map[string]any) {
+func (s *App) driveNameFailed(err error, dir bool, title, action string, fields map[string]any) {
 	if errors.Is(err, platform.ErrInvalidWindowsFilename) || strings.Contains(err.Error(), "INVALID_WINDOWS_FILENAME") {
 		key := "page.drive.dialog.common.invalid_file_name"
 		if dir {
 			key = "page.drive.dialog.common.invalid_dir_name"
 		}
-		s.toasts.Show(kit.ToastWarning, T(key), "")
+		s.toast(nil, kit.ToastWarning, T(key), "")
 		return
 	}
 	s.driveFailed(title, err, action, fields)
@@ -933,8 +941,12 @@ func (s *Shell) submitDriveMkdir() {
 			if s.drive.mkdir == m {
 				s.drive.mkdir = nil
 			}
-			if s.driveFolder(m.view) == folder {
-				m.view.revealDir = name
+			if current := s.main; current != nil {
+				for _, view := range []*driveView{&current.drive.drive, &current.drive.share} {
+					if view.active && current.driveFolder(view) == folder {
+						view.revealDir = name
+					}
+				}
 			}
 			s.reloadDrives()
 		})
@@ -991,12 +1003,16 @@ func (s *Shell) driveDeleted(v *driveView, ids []string, action string, outcome 
 		s.driveFailed(title, errors.New(message), "delete", fields)
 		return
 	case outcome.ErrorMessage != "":
-		s.toasts.Show(kit.ToastWarning, T("page.drive.dialog.delete_items.#.toast.partial",
+		s.toast(nil, kit.ToastWarning, T("page.drive.dialog.delete_items.#.toast.partial",
 			"accepted", len(outcome.AcceptedIDs), "failed", len(outcome.RequestedIDs)-len(outcome.AcceptedIDs)),
 			outcome.ErrorMessage)
 	}
-	s.dropDriveClipboard(outcome.AcceptedIDs)
-	v.selected, v.anchor = nil, -1
+	if current := s.main; current != nil {
+		current.dropDriveClipboard(outcome.AcceptedIDs)
+	}
+	if s.main == s {
+		v.selected, v.anchor = nil, -1
+	}
 	s.reloadDrives()
 }
 
@@ -1016,10 +1032,10 @@ func (s *Shell) dropDriveClipboard(ids []string) {
 // pasteDrive moves or copies the clipboard into folder, one paste at a time.
 func (s *Shell) pasteDrive(folder string) {
 	d := &s.drive
-	if d.pasting || len(d.clipboard.items) == 0 || folder == "" || folder == shareRootID {
+	if s.drivePasting || len(d.clipboard.items) == 0 || folder == "" || folder == shareRootID {
 		return
 	}
-	d.pasting = true
+	s.drivePasting = true
 	clip := d.clipboard
 	ids := make([]string, len(clip.items))
 	for i, item := range clip.items {
@@ -1038,16 +1054,24 @@ func (s *Shell) pasteDrive(folder string) {
 			_, err = s.deps.Drive.CopyMany(context.Background(), ids, folder)
 		}
 		fairy.Go(func() {
-			d.pasting = false
+			s.drivePasting = false
 			if err != nil {
 				err = s.reportDrive(err, action, map[string]any{"ids": ids, "folderId": folder})
-				s.toasts.Update(toast, kit.ToastError, T(prefix+"error", "message", err.Error()), "")
+				if s.main == s {
+					s.toasts.Update(toast, kit.ToastError, T(prefix+"error", "message", err.Error()), "")
+				} else {
+					s.toast(nil, kit.ToastError, T(prefix+"error", "message", err.Error()), "")
+				}
 				return
 			}
-			if clip.cut {
-				d.clipboard = driveClipboard{}
+			if clip.cut && s.main != nil {
+				s.main.dropDriveClipboard(ids)
 			}
-			s.toasts.Update(toast, kit.ToastSuccess, T(prefix+"success"), "")
+			if s.main == s {
+				s.toasts.Update(toast, kit.ToastSuccess, T(prefix+"success"), "")
+			} else {
+				s.toast(nil, kit.ToastSuccess, T(prefix+"success"), "")
+			}
 			s.reloadDrives()
 		})
 	}()

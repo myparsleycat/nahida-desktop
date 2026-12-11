@@ -183,7 +183,7 @@ func TestGameOverlayNativeReloadWaitsForItsCompletion(t *testing.T) {
 	t.Parallel()
 
 	ctx, cancel := context.WithCancel(t.Context())
-	view := (&ui.Shell{}).NewGameOverlay(ui.GameOverlayOptions{})
+	view := (&ui.App{}).NewGameOverlay(ui.GameOverlayOptions{})
 	t.Cleanup(view.Close)
 	view.SetLink(gamelink.State{
 		Status: gamelink.StatusConnected,
@@ -211,7 +211,7 @@ func TestGameOverlayRejectedNativeReloadStaysPending(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	view := (&ui.Shell{}).NewGameOverlay(ui.GameOverlayOptions{})
+	view := (&ui.App{}).NewGameOverlay(ui.GameOverlayOptions{})
 	t.Cleanup(view.Close)
 	view.BeginNativeReload()
 	reload := &overlayReload{cancel: cancel, native: &nativeOverlayReload{}}
@@ -254,7 +254,7 @@ func TestGameOverlayReconcileKeepsSessionWhenModManagerDisabled(t *testing.T) {
 	s := &overlaySession{
 		id:      id,
 		surface: surface,
-		view:    (&ui.Shell{}).NewGameOverlay(ui.GameOverlayOptions{}),
+		view:    (&ui.App{}).NewGameOverlay(ui.GameOverlayOptions{}),
 	}
 	o.session = s
 

@@ -76,7 +76,7 @@ func TestModCardPreviewHoldsLastImageWhileNextLoads(t *testing.T) {
 		}
 	}
 
-	s := &Shell{}
+	s := &Shell{App: &App{}}
 	wait("first preview", func() bool { return s.modCardPreview(at(first)).ready() })
 
 	started, proceed := make(chan struct{}), make(chan struct{})
@@ -144,7 +144,7 @@ func TestSizedModPreviewRetriesRenamedFileWithThumbnail(t *testing.T) {
 					time.Sleep(time.Millisecond)
 				}
 			}
-			s := &Shell{}
+			s := &Shell{App: &App{}}
 			var thumbnail *fairy.Image
 			wait("thumbnail", func() bool {
 				thumbnail = s.sizedModPreview(key, oldPath, 40, 40, fairy.FitContain)
@@ -203,10 +203,11 @@ func TestWallpaperFileRequestIsDroppedWhenLeavingEditor(t *testing.T) {
 		leave func(*Shell)
 	}{
 		{"other tool", func(s *Shell) { s.openTool("") }},
-		{"window closed", (*Shell).Closed},
+		{"window closed", (*Shell).Close},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			s := &Shell{router: NewRouter(RouteTools)}
+			s := (&App{deps: Deps{Events: NewEvents()}}).NewShell()
+			s.router = NewRouter(RouteTools)
 			s.OpenWallpaperFile(`C:\Scenes\waiting.nhdwp`)
 			test.leave(s)
 			if pending := s.tools.wallpaper.pendingFile; pending != "" {
@@ -217,7 +218,8 @@ func TestWallpaperFileRequestIsDroppedWhenLeavingEditor(t *testing.T) {
 }
 
 func TestWallpaperFileRequestWaitsForLayerBatch(t *testing.T) {
-	s := &Shell{router: NewRouter(RouteTools)}
+	s := (&App{deps: Deps{Events: NewEvents()}}).NewShell()
+	s.router = NewRouter(RouteTools)
 	s.OpenWallpaperFile(`C:\Scenes\waiting.nhdwp`)
 	p := &s.tools.wallpaper
 	p.preset.Name = "Draft"
@@ -233,14 +235,14 @@ func TestWallpaperFileRequestWaitsForLayerBatch(t *testing.T) {
 		t.Fatal("the pending file did not ask to replace the draft after the batch")
 	}
 	other := s.confirms.enqueue(Confirmation{})
-	s.Closed()
+	s.Close()
 	if s.confirms.len() != 1 || s.confirms.items[0].id != other {
 		t.Fatal("closing the editor did not remove just the file-open confirmation")
 	}
 }
 
 func TestWallpaperModPickKeepsSelectionAcrossFolders(t *testing.T) {
-	s := &Shell{router: NewRouter(RouteTools)}
+	s := &Shell{App: &App{}, router: NewRouter(RouteTools)}
 	s.openTool(toolWallpaper)
 	s.router.Record(s.location())
 	p := &s.tools.wallpaper
@@ -283,7 +285,7 @@ func TestWallpaperModPickKeepsSelectionAcrossFolders(t *testing.T) {
 }
 
 func TestWallpaperModReplaceSingleSelection(t *testing.T) {
-	s := &Shell{router: NewRouter(RouteTools)}
+	s := &Shell{App: &App{}, router: NewRouter(RouteTools)}
 	s.openTool(toolWallpaper)
 	s.router.Record(s.location())
 	p := &s.tools.wallpaper

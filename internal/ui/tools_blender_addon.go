@@ -1,7 +1,6 @@
 package ui
 
 import (
-	"context"
 	"errors"
 	"slices"
 	"strings"
@@ -23,18 +22,16 @@ const (
 	blenderAddonPollInterval = 4 * time.Second
 )
 
-// blenderAddonTool holds the Blender releases found on this computer; requested is set once the page asked for
-// them, and busy is the release whose add-on is being installed or removed.
+// blenderAddonTool holds the Blender releases found on this computer; requested is set once the page asked for them.
 type blenderAddonTool struct {
 	targets   []blenderlink.AddonTarget
 	requested bool
 	loading   bool
 	// again asks for another listing once the running one ends, which may predate the change that asked.
-	again   bool
-	polling bool
+	again bool
+	poll  *time.Timer
 	// failed keeps a listing that keeps failing from showing a toast on every poll.
 	failed bool
-	busy   string
 	// links is the set of connected Blender releases the listing last saw, and running the set of running ones.
 	links   string
 	running string
@@ -53,8 +50,8 @@ func (s *Shell) refreshBlenderAddons() {
 	}
 	a.loading, a.again = true, false
 	go func() {
-		targets, err := m.AddonTargets(context.Background())
-		fairy.Go(func() {
+		targets, err := m.AddonTargets(s.ctx)
+		s.post(func() {
 			a.loading = false
 			if err != nil {
 				if !a.failed {
@@ -88,26 +85,25 @@ func (s *Shell) blenderLinkPageOpen() bool {
 func (s *Shell) pollBlenderAddons() {
 	a := &s.tools.blenderLink.addon
 	m := s.blenderLinkManager()
-	if a.polling || m == nil {
+	if a.poll != nil || m == nil {
 		return
 	}
-	a.polling = true
-	time.AfterFunc(blenderAddonPollInterval, func() {
-		fairy.Go(func() {
+	a.poll = time.AfterFunc(blenderAddonPollInterval, func() {
+		s.post(func() {
 			if !s.blenderLinkPageOpen() {
-				a.polling = false
+				a.poll = nil
 				return
 			}
 			hidden := s.win != nil && (s.win.IsMinimized() || !s.win.IsVisible())
-			if hidden || a.busy != "" || a.loading {
-				a.polling = false
+			if hidden || s.toolOperations.blenderAddon != "" || a.loading {
+				a.poll = nil
 				s.pollBlenderAddons()
 				return
 			}
 			go func() {
-				running, err := m.RunningBlenders(context.Background())
-				fairy.Go(func() {
-					a.polling = false
+				running, err := m.RunningBlenders(s.ctx)
+				s.post(func() {
+					a.poll = nil
 					if err == nil && strings.Join(running, ",") != a.running {
 						s.refreshBlenderAddons()
 					}
@@ -174,7 +170,7 @@ func (s *Shell) blenderAddonSection() *fairy.El {
 	}
 	rows = append(rows, fairy.Row(kit.Button(T(blenderAddonPrefix+"refresh"), s.refreshBlenderAddons,
 		kit.Small, kit.Ghost, kit.Icon(lucide.RefreshCw), kit.Loading(a.loading),
-		kit.Disabled(a.loading || a.busy != ""))))
+		kit.Disabled(a.loading || s.toolOperations.blenderAddon != ""))))
 	return toolSection(T(blenderAddonPrefix+"title", "version", blenderlink.AddonVersion()), rows...)
 }
 
@@ -189,7 +185,7 @@ func blenderAddonShown(target blenderlink.AddonTarget) (blenderlink.AddonState, 
 
 func (s *Shell) blenderAddonRow(target blenderlink.AddonTarget) *fairy.El {
 	t := kit.T()
-	a := &s.tools.blenderLink.addon
+	active := s.toolOperations.blenderAddon
 	state, version, legacyOnly := blenderAddonShown(target)
 	var status string
 	switch state {
@@ -235,17 +231,17 @@ func (s *Shell) blenderAddonRow(target blenderlink.AddonTarget) *fairy.El {
 		).Gap(6).Align(fairy.Start))
 	}
 
-	busy := a.busy == target.Version
+	busy := active == target.Version
 	controls := fairy.Row().Gap(8).Align(fairy.Center).Shrink(0)
 	if label := blenderAddonAction(state); label != "" {
 		controls.Child(kit.Button(T(blenderAddonPrefix+label), func() { s.installBlenderAddon(target.Version) },
-			kit.Small, kit.Icon(lucide.Download), kit.Loading(busy), kit.Disabled(a.busy != "" || blocked != "")))
+			kit.Small, kit.Icon(lucide.Download), kit.Loading(busy), kit.Disabled(active != "" || blocked != "")))
 	}
 	owned := target.State != blenderlink.AddonMissing && target.State != blenderlink.AddonForeign &&
 		target.State != blenderlink.AddonLinked
 	if owned || target.LegacyCopy {
 		controls.Child(kit.Button(T(blenderAddonPrefix+"remove"), func() { s.removeBlenderAddon(target.Version) },
-			kit.Small, kit.Ghost, kit.Disabled(a.busy != "" || target.Running)))
+			kit.Small, kit.Ghost, kit.Disabled(active != "" || target.Running)))
 	}
 	return fairy.Row(info, controls).Gap(12).Align(fairy.Center)
 }
@@ -265,19 +261,18 @@ func blenderAddonAction(state blenderlink.AddonState) string {
 }
 
 func (s *Shell) installBlenderAddon(version string) {
-	a := &s.tools.blenderLink.addon
+	a := s.App
 	m := s.blenderLinkManager()
-	if m == nil || a.busy != "" {
+	if m == nil || a.toolOperations.blenderAddon != "" {
 		return
 	}
-	a.busy = version
+	a.toolOperations.blenderAddon = version
 	go func() {
-		result, err := m.InstallAddon(context.Background(), version)
+		result, err := m.InstallAddon(a.ctx, version)
 		fairy.Go(func() {
-			a.busy = ""
-			s.refreshBlenderAddons()
+			a.blenderAddonFinished()
 			if err != nil {
-				s.toasts.Show(kit.ToastError, T(blenderAddonPrefix+"install_failed"), blenderAddonError(err))
+				a.toast(nil, kit.ToastError, T(blenderAddonPrefix+"install_failed"), blenderAddonError(err))
 				return
 			}
 			message := blenderAddonPrefix + "installed"
@@ -289,34 +284,40 @@ func (s *Shell) installBlenderAddon(version string) {
 			case result.Legacy:
 				message = blenderAddonPrefix + "installed_legacy"
 			}
-			s.toasts.Show(kit.ToastSuccess, T(message, "version", version), "")
-			if s.settingsLoaded(setting.KeyModelViewerBlenderLink) &&
-				!s.boolSetting(setting.KeyModelViewerBlenderLink) {
-				s.setSetting(setting.KeyModelViewerBlenderLink, true)
+			a.toast(nil, kit.ToastSuccess, T(message, "version", version), "")
+			if a.settingsLoaded(setting.KeyModelViewerBlenderLink) &&
+				!a.boolSetting(setting.KeyModelViewerBlenderLink) {
+				a.SaveSetting(setting.KeyModelViewerBlenderLink, true)
 			}
 		})
 	}()
 }
 
 func (s *Shell) removeBlenderAddon(version string) {
-	a := &s.tools.blenderLink.addon
+	a := s.App
 	m := s.blenderLinkManager()
-	if m == nil || a.busy != "" {
+	if m == nil || a.toolOperations.blenderAddon != "" {
 		return
 	}
-	a.busy = version
+	a.toolOperations.blenderAddon = version
 	go func() {
-		err := m.RemoveAddon(context.Background(), version)
+		err := m.RemoveAddon(a.ctx, version)
 		fairy.Go(func() {
-			a.busy = ""
-			s.refreshBlenderAddons()
+			a.blenderAddonFinished()
 			if err != nil {
-				s.toasts.Show(kit.ToastError, T(blenderAddonPrefix+"remove_failed"), blenderAddonError(err))
+				a.toast(nil, kit.ToastError, T(blenderAddonPrefix+"remove_failed"), blenderAddonError(err))
 				return
 			}
-			s.toasts.Show(kit.ToastSuccess, T(blenderAddonPrefix+"removed", "version", version), "")
+			a.toast(nil, kit.ToastSuccess, T(blenderAddonPrefix+"removed", "version", version), "")
 		})
 	}()
+}
+
+func (a *App) blenderAddonFinished() {
+	a.toolOperations.blenderAddon = ""
+	if a.main != nil && a.main.tools.blenderLink.addon.requested {
+		a.main.refreshBlenderAddons()
+	}
 }
 
 func blenderAddonError(err error) string {

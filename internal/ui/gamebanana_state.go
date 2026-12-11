@@ -102,7 +102,7 @@ func (s *Shell) saveGameBananaView() {
 	s.setRendererState(gbViewStateKey, lo.ToPtr(g.savedView))
 }
 
-func (s *Shell) reportRendererState(err error, key string) {
+func (s *App) reportRendererState(err error, key string) {
 	_ = infra.ReportError(s.deps.Log, err, "RendererState", infra.Diagnostic{
 		Operation: "renderer-state.save", Fields: map[string]any{"key": key},
 	})

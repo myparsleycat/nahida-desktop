@@ -44,7 +44,7 @@ func (o *GameOverlay) panelRect(w, h float32) overlayRect {
 	if d := o.panelDrag; d != nil {
 		return clampRect(d.now, w, h)
 	}
-	s := o.shell
+	s := o.app
 	loaded := s.settingsLoaded(gameOverlayPanelKeys...)
 	r := overlayRect{
 		w: min(max(w*0.8, gameOverlayPanelMinW), gameOverlayPanelMaxW),
@@ -134,7 +134,7 @@ func (o *GameOverlay) savePanelRect(r overlayRect, w, h float32, sized bool) {
 		}
 		return int(min(max((at-gameOverlayPanelMargin)/free, 0), 1)*setting.GameOverlayPanelPlaceMax + 0.5)
 	}
-	s := o.shell
+	s := o.app
 	set := func(key string, value int) {
 		if !s.settingsLoaded(key) || s.intSetting(key) != value {
 			s.saveSetting(key, value, &o.toasts)

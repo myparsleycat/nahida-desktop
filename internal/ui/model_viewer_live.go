@@ -18,15 +18,6 @@ func (s *Shell) registerBlenderLiveEvents(on func(string, func([]any))) {
 			s.blenderLinksChanged(state)
 		}
 	})
-	on(modelviewer.EventLiveMeshes, func(data []any) {
-		update, ok := first(data).(modelviewer.ModelViewerLiveUpdate)
-		if !ok {
-			return
-		}
-		for v := range s.viewers {
-			v.applyLiveMeshes(update)
-		}
-	})
 }
 
 // viewerBlenderSource is a viewer's Blender live link scene: the connection, the game to export for when the

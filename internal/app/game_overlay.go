@@ -15,8 +15,10 @@ import (
 	"github.com/myparsleycat/fairy/keyboard"
 	"github.com/myparsleycat/fairy/shortcut"
 
+	"nahida.live/desktop/internal/agent"
 	"nahida.live/desktop/internal/gamelink"
 	"nahida.live/desktop/internal/infra"
+	"nahida.live/desktop/internal/mod"
 	"nahida.live/desktop/internal/platform"
 	"nahida.live/desktop/internal/setting"
 	"nahida.live/desktop/internal/tools"
@@ -45,7 +47,7 @@ type gameOverlayInput interface {
 }
 
 type gameOverlayOptions struct {
-	Shell    *ui.Shell
+	UI       *ui.App
 	Settings settingReader
 	Links    gameLinks
 	Input    gameOverlayInput
@@ -54,7 +56,8 @@ type gameOverlayOptions struct {
 	// Ready waits until the registered games can be read.
 	Ready func(context.Context) error
 	// OpenApp shows the main window.
-	OpenApp func()
+	OpenApp   func()
+	OpenAgent func(agent.AgentScope, string)
 }
 
 // gameOverlay draws the overlay inside a running game through the desktop channel of the forked 3DMigoto DLL:
@@ -153,7 +156,7 @@ func newGameOverlay(opts gameOverlayOptions) *gameOverlay {
 func (o *gameOverlay) Start(ctx context.Context, events *ui.Events) {
 	ctx, o.cancel = context.WithCancel(ctx)
 	o.ctx = ctx
-	o.opts.Shell.UseGameOverlayShortcut(o.changeShortcut)
+	o.opts.UI.UseGameOverlayShortcut(o.changeShortcut)
 	events.On("setting:update", func(data []any) {
 		if len(data) == 0 {
 			return
@@ -167,9 +170,12 @@ func (o *gameOverlay) Start(ctx context.Context, events *ui.Events) {
 			o.refresh()
 		}
 	})
-	// ui.Events has no way to remove a handler, so these forward to whichever session runs.
+	// These forward changes to whichever session runs.
 	events.On("mod:update-mods", func([]any) { o.withView((*ui.GameOverlay).ModsChanged) })
 	events.On("mod:update-game", func([]any) { o.withView((*ui.GameOverlay).ModsChanged) })
+	events.On(mod.EventClassificationsChanged, func([]any) { o.withView((*ui.GameOverlay).ClassificationsChanged) })
+	events.On(mod.EventPresetsChanged, func([]any) { o.withView((*ui.GameOverlay).PresetsChanged) })
+	events.On(mod.EventTogglePresetsChanged, func([]any) { o.withView((*ui.GameOverlay).TogglePresetsChanged) })
 	events.On("download:completed", func(data []any) {
 		name := downloadName(data)
 		o.withView(func(view *ui.GameOverlay) { view.Downloaded(name) })
@@ -469,9 +475,10 @@ func (o *gameOverlay) begin(state gamelink.State, surface gamelink.OverlaySurfac
 	s := &overlaySession{
 		id: state.Session, importer: state.Importer, capabilities: state.Info.Capabilities, surface: surface,
 	}
-	s.view = o.opts.Shell.NewGameOverlay(ui.GameOverlayOptions{
+	s.view = o.opts.UI.NewGameOverlay(ui.GameOverlayOptions{
 		ClosePanel:       func() { o.setPanel(false, "panel") },
 		OpenApp:          o.opts.OpenApp,
+		OpenAgent:        o.opts.OpenAgent,
 		RequestFrame:     func() { o.requestFrame(s) },
 		RequestReload:    func() { o.requestReload(s) },
 		RequestReloadNow: func() { o.requestReloadNow(s) },

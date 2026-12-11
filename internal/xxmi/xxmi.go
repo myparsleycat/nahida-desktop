@@ -182,6 +182,7 @@ type XXMI struct {
 	// importedCustomDLLs protects this session's imports, including drafts that have not been saved yet.
 	importedCustomDLLs map[string]bool
 	updateRunSeq       atomic.Int64
+	updateInstall      atomic.Pointer[UpdateInstallState]
 
 	// appData is atomic so cache path lookups never take x.mu.
 	appData     atomic.Pointer[appdata.Store]

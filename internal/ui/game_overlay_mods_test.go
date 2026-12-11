@@ -21,7 +21,7 @@ func TestOverlayDetailRenameResetsToggleState(t *testing.T) {
 			ctx, cancel := context.WithCancel(t.Context())
 			cancel()
 			view := &GameOverlay{
-				shell: &Shell{}, ctx: ctx,
+				app: &App{}, ctx: ctx,
 				mods: overlayMods{
 					group: group, detail: before,
 					listing: &mod.FolderGroup{Mods: []mod.ModInfo{{ID: "foo", Path: before}}},

@@ -65,6 +65,7 @@ type togglePresetsDialog struct {
 	mod    mod.ModInfo
 	list   mod.TogglePresetList
 	loaded bool
+	seq    uint64
 	busy   bool
 	linked bool
 	name   string
@@ -112,15 +113,17 @@ func (s *Shell) loadTogglePresets() {
 		return
 	}
 	path := d.mod.Path
-	s.background(func(ctx context.Context) {
+	d.seq++
+	seq := d.seq
+	s.backgroundQuery(func(ctx context.Context) {
 		list, err := s.deps.Mod.GetTogglePresets(ctx, path)
 		linked := s.deps.Tools != nil && s.deps.Tools.ModelViewerGameLinked(path)
-		fairy.Go(func() {
+		s.post(func() {
+			if s.mods.togglePresets != d || d.seq != seq {
+				return
+			}
 			if err == nil {
 				s.mods.savedTogglePresets[path] = len(list.Presets) > 0
-			}
-			if s.mods.togglePresets != d {
-				return
 			}
 			d.loaded, d.linked = true, linked
 			if err != nil {
@@ -130,6 +133,16 @@ func (s *Shell) loadTogglePresets() {
 			d.list = list
 		})
 	})
+}
+
+func (s *Shell) togglePresetsChanged() {
+	s.forgetSavedTogglePresets()
+	s.loadTogglePresets()
+	for path, menu := range s.mods.togglePresetMenus {
+		if menu.open {
+			s.loadTogglePresetMenu(path, menu)
+		}
+	}
 }
 
 // refreshTogglePresetsLinked rechecks whether the capture reads the running game, after the game link changed.
@@ -310,9 +323,7 @@ func (s *Shell) chooseTogglePresetStore(d *togglePresetsDialog, store string) {
 			d.busy = false
 			if err != nil {
 				showTogglePresetError(&s.toasts, err)
-				return
 			}
-			s.loadTogglePresets()
 		})
 	})
 }
@@ -331,7 +342,6 @@ func (s *Shell) changeTogglePresetStore(from, to string, after func()) {
 					showTogglePresetError(&s.toasts, err)
 					return
 				}
-				s.forgetSavedTogglePresets()
 				if after != nil {
 					after()
 				}
@@ -366,7 +376,6 @@ func (s *Shell) changeTogglePresetStore(from, to string, after func()) {
 				return
 			}
 			showTogglePresetMigration(&s.toasts, migration)
-			s.forgetSavedTogglePresets()
 			if after != nil {
 				after()
 			}
@@ -392,7 +401,6 @@ func (s *Shell) createTogglePreset(d *togglePresetsDialog) {
 			d.name = ""
 			s.toasts.Show(kit.ToastSuccess, T(togglePresetsPrefix+"toast.saved"),
 				T(togglePresetsPrefix+"toast.saved-from", "source", togglePresetSourceLabel(preset.Source)))
-			s.loadTogglePresets()
 		})
 	})
 }
@@ -417,7 +425,6 @@ func (s *Shell) renameTogglePreset(d *togglePresetsDialog, preset mod.TogglePres
 				return
 			}
 			d.renamingID = ""
-			s.loadTogglePresets()
 		})
 	})
 }
@@ -440,9 +447,7 @@ func (s *Shell) deleteTogglePreset(d *togglePresetsDialog, preset mod.TogglePres
 					d.busy = false
 					if err != nil {
 						showTogglePresetError(&s.toasts, err)
-						return
 					}
-					s.loadTogglePresets()
 				})
 			})
 		},
@@ -456,6 +461,7 @@ type togglePresetMenu struct {
 	loaded   bool
 	open     bool
 	applying bool
+	seq      uint64
 }
 
 func (s *Shell) togglePresetCardMenu(info mod.ModInfo) *fairy.El {
@@ -509,11 +515,11 @@ func (s *Shell) togglePresetCardItems(info mod.ModInfo, menu *togglePresetMenu) 
 
 // desktopChannel reports whether the games of importer serve the desktop channel the toggle presets and the game
 // preview use. known is false until that has been read.
-func (s *Shell) desktopChannel(importer string) (supported, known bool) {
+func (s *App) desktopChannel(importer string) (supported, known bool) {
 	if s.deps.XXMI == nil || importer == noImporter || importer == nteImporter {
 		return false, true
 	}
-	q := fetch(s, keyed(s.xxmi.desktopChannel, importer), func(ctx context.Context) (bool, error) {
+	q := fetch(s, keyed(s.desktopChannels, importer), func(ctx context.Context) (bool, error) {
 		return s.deps.XXMI.DesktopChannelSupported(ctx, importer)
 	})
 	return q.loaded && q.value && q.err == nil, q.loaded || q.err != nil
@@ -531,9 +537,14 @@ func desktopChannelNote() kit.MenuItem {
 }
 
 func (s *Shell) loadTogglePresetMenu(path string, menu *togglePresetMenu) {
-	s.background(func(ctx context.Context) {
+	menu.seq++
+	seq := menu.seq
+	s.backgroundQuery(func(ctx context.Context) {
 		list, err := s.deps.Mod.GetTogglePresets(ctx, path)
-		fairy.Go(func() {
+		s.post(func() {
+			if menu.seq != seq {
+				return
+			}
 			menu.loaded = true
 			if err != nil {
 				showTogglePresetError(&s.toasts, err)

@@ -28,11 +28,6 @@ const (
 	touchReview
 )
 
-type touchApplied struct {
-	sessionID, output, source string
-	reenable                  bool
-}
-
 // touchMeshView is a loaded component mesh; its address identifies it to the preview.
 type touchMeshView struct {
 	mesh tools.TouchMesh
@@ -55,22 +50,25 @@ type touchProfile struct {
 
 	modPath                        string
 	loading, applying, rollingBack bool
+	edited                         bool
 	// generation counts mod loads, so a load or apply that finishes after another load leaves the screen alone.
-	generation  int
-	inspection  *tools.TouchModInspection
-	draft       *tools.TouchDraft
-	phase       touchPhase
-	selected    map[string]bool
-	focusMesh   string
-	applied     *touchApplied
-	inputError  string
-	threshold   [2]float64
-	assignments map[string][]touchprofile.TouchBoneZoneSelection
-	componentID string
-	zoneID      string
-	unlinked    map[string]bool
-	batch       *touchprofile.SettingsBatch
-	savePending bool
+	generation   int
+	loadCancel   context.CancelFunc
+	mutationDone <-chan struct{}
+	inspection   *tools.TouchModInspection
+	draft        *tools.TouchDraft
+	phase        touchPhase
+	selected     map[string]bool
+	focusMesh    string
+	applied      *tools.TouchProfileRollbackInput
+	inputError   string
+	threshold    [2]float64
+	assignments  map[string][]touchprofile.TouchBoneZoneSelection
+	componentID  string
+	zoneID       string
+	unlinked     map[string]bool
+	batch        *touchprofile.SettingsBatch
+	savePending  bool
 	// hoverBone, browseBone and channelBone are bones the selection preview may show, or -1: the assignment row
 	// under the pointer, the bone highlighted in a bone picker, and the bone whose channel list is open.
 	hoverBone, browseBone, channelBone int64
@@ -227,11 +225,16 @@ func (tp *touchProfile) resetMeshPreview() {
 
 // dropSession forgets the open session and everything loaded from it, without closing it in the backend.
 func (tp *touchProfile) dropSession() {
+	if tp.loadCancel != nil {
+		tp.loadCancel()
+		tp.loadCancel = nil
+	}
 	if tp.batch != nil {
 		tp.batch.Dispose()
 		tp.batch = nil
 	}
 	tp.savePending = false
+	tp.edited = false
 	tp.topology = nil
 	tp.resetPreview()
 	tp.resetMeshPreview()
@@ -260,19 +263,17 @@ func (s *Shell) touchInputFailed(tp *touchProfile, err error, operation string, 
 	s.toasts.Show(kit.ToastError, T(prefix+".title"), T(prefix+".description"))
 }
 
-func (s *Shell) closeTouchSession(sessionID string) {
+func (s *App) closeTouchSession(sessionID string) {
 	if sessionID == "" {
 		return
 	}
-	go func() {
-		if _, err := s.deps.Tools.TouchProfileCloseSession(context.Background(), sessionID); err != nil {
-			_ = s.toolError(err, "touch-profile.close", map[string]any{"sessionId": sessionID})
-		}
-	}()
+	if _, err := s.deps.Tools.TouchProfileCloseSession(context.Background(), sessionID); err != nil {
+		_ = s.toolError(err, "touch-profile.close", map[string]any{"sessionId": sessionID})
+	}
 }
 
 func (s *Shell) touchLoad(tp *touchProfile, path string) {
-	if path == "" {
+	if path == "" || tp.applying || tp.rollingBack || s.ctx.Err() != nil {
 		return
 	}
 	tp.generation++
@@ -284,20 +285,31 @@ func (s *Shell) touchLoad(tp *touchProfile, path string) {
 	tp.applied, tp.inputError = nil, ""
 	tp.unlinked = map[string]bool{}
 	tp.assignments = map[string][]touchprofile.TouchBoneZoneSelection{}
-	s.closeTouchSession(previous)
+	go s.closeTouchSession(previous)
 
-	s.background(func(ctx context.Context) {
+	ctx, cancel := context.WithCancel(s.ctx)
+	tp.loadCancel = cancel
+	runAfter(ctx, s.deps.Ready, func(ctx context.Context) {
 		next, err := s.deps.Tools.TouchProfilePrepare(ctx, tools.TouchProfileLoadInput{ModPath: path})
+		var claim func() bool
+		if err == nil {
+			app := s.App
+			// Until the UI accepts the session, cancellation must free it even if Fairy drops the queued callback.
+			claim = context.AfterFunc(ctx, func() { app.closeTouchSession(next.SessionID) })
+		}
 		fairy.Go(func() {
-			if generation != tp.generation {
-				if err == nil {
-					s.closeTouchSession(next.SessionID)
-				}
+			if ctx.Err() != nil || generation != tp.generation {
+				cancel()
 				return
 			}
+			defer cancel()
+			tp.loadCancel = nil
 			tp.loading = false
 			if err != nil {
 				s.touchInputFailed(tp, err, "touch-profile.prepare", map[string]any{"modPath": path})
+				return
+			}
+			if !claim() {
 				return
 			}
 			tp.inspection = &next
@@ -337,8 +349,10 @@ func (s *Shell) newTouchSettingsBatch(tp *touchProfile, sessionID string) *touch
 		},
 		OnError: func(err error) {
 			fairy.Go(func() {
-				s.touchFailed(err, "touch-profile.save-settings", "toast.settings_save_failed",
-					map[string]any{"sessionId": sessionID})
+				if tp.batch == batch {
+					s.touchFailed(err, "touch-profile.save-settings", "toast.settings_save_failed",
+						map[string]any{"sessionId": sessionID})
+				}
 			})
 		},
 	})
@@ -346,9 +360,13 @@ func (s *Shell) newTouchSettingsBatch(tp *touchProfile, sessionID string) *touch
 }
 
 func (s *Shell) touchSelectFolder(tp *touchProfile) {
+	generation := tp.generation
 	go func() {
 		result, err := s.deps.Dialog.SelectDirectory("touch-profile-mod")
 		fairy.Go(func() {
+			if s.ctx.Err() != nil || generation != tp.generation {
+				return
+			}
 			switch {
 			case err != nil:
 				err = s.toolError(err, "touch-profile.select-folder", nil)
@@ -404,7 +422,7 @@ func (s *Shell) touchAnalyze(tp *touchProfile) {
 		}
 	}
 	generation := tp.generation
-	s.background(func(ctx context.Context) {
+	s.backgroundQuery(func(ctx context.Context) {
 		next, err := s.deps.Tools.TouchProfileAnalyzeComponents(ctx, input)
 		fairy.Go(func() {
 			if generation != tp.generation {
@@ -432,9 +450,21 @@ func (tp *touchProfile) backToSelect() {
 	tp.hoverBone, tp.browseBone, tp.channelBone = -1, -1, -1
 }
 
+func (s *Shell) runTouchMutation(tp *touchProfile, work func(context.Context)) {
+	done := make(chan struct{})
+	tp.mutationDone = done
+	go func() {
+		defer close(done)
+		ctx := context.Background()
+		if s.waitReady(ctx) == nil {
+			work(ctx)
+		}
+	}()
+}
+
 func (s *Shell) touchApply(tp *touchProfile, force bool) {
 	draft := tp.draft
-	if draft == nil || tp.applying || tp.savePending {
+	if draft == nil || tp.applying || tp.rollingBack || tp.savePending {
 		return
 	}
 	regenerating := tp.applied != nil
@@ -445,26 +475,32 @@ func (s *Shell) touchApply(tp *touchProfile, force bool) {
 		operation, done, failed = "touch-profile.regenerate", "toast.regenerated", "toast.regenerate_failed"
 	}
 	input := tools.TouchProfileApplyInput{SessionID: draft.SessionID, Force: force}
-	s.background(func(ctx context.Context) {
+	s.runTouchMutation(tp, func(ctx context.Context) {
 		run := s.deps.Tools.TouchProfileApply
 		if regenerating {
 			run = s.deps.Tools.TouchProfileRegenerate
 		}
 		next, err := run(ctx, input)
+		if err != nil {
+			err = s.toolError(err, operation, map[string]any{"sessionId": input.SessionID, "force": force})
+		}
 		fairy.Go(func() {
-			if generation == tp.generation {
-				tp.applying = false
-			}
-			if err != nil {
-				s.touchFailed(err, operation, failed, map[string]any{"sessionId": input.SessionID, "force": force})
+			if generation != tp.generation {
+				if err != nil {
+					s.toast(nil, kit.ToastError, T(touchPrefix+failed), err.Error())
+				}
 				return
 			}
-			if generation == tp.generation {
-				tp.applied = &touchApplied{
-					sessionID: next.SessionID, output: next.OutputModRoot, source: next.SourceModRoot,
-					reenable: next.ReenableSourceOnRollback,
-				}
+			tp.applying = false
+			if err != nil {
+				s.toasts.Show(kit.ToastError, T(touchPrefix+failed), err.Error())
+				return
 			}
+			tp.applied = &tools.TouchProfileRollbackInput{
+				SessionID: next.SessionID, OutputModRoot: next.OutputModRoot, SourceModRoot: next.SourceModRoot,
+				ReenableSourceOnRollback: next.ReenableSourceOnRollback,
+			}
+			tp.edited = false
 			s.toasts.Show(kit.ToastSuccess, T(touchPrefix+done), next.OutputModRoot)
 			if !regenerating && tp.changed != nil {
 				tp.changed()
@@ -473,28 +509,32 @@ func (s *Shell) touchApply(tp *touchProfile, force bool) {
 	})
 }
 
-func (s *Shell) touchRollback(tp *touchProfile) {
-	applied := tp.applied
-	if applied == nil || tp.rollingBack {
+func (s *Shell) touchRollback(tp *touchProfile, input tools.TouchProfileRollbackInput) {
+	if tp.applying || tp.rollingBack {
 		return
 	}
 	tp.rollingBack = true
 	generation := tp.generation
-	input := tools.TouchProfileRollbackInput{
-		SessionID: applied.sessionID, OutputModRoot: applied.output, SourceModRoot: applied.source,
-		ReenableSourceOnRollback: applied.reenable,
-	}
-	s.background(func(ctx context.Context) {
+	s.runTouchMutation(tp, func(ctx context.Context) {
 		next, err := s.deps.Tools.TouchProfileRollback(ctx, input)
+		if err != nil {
+			err = s.toolError(err, "touch-profile.rollback", map[string]any{
+				"sessionId": input.SessionID, "output": input.OutputModRoot, "source": input.SourceModRoot,
+			})
+		}
 		fairy.Go(func() {
-			tp.rollingBack = false
-			if err != nil {
-				s.touchFailed(err, "touch-profile.rollback", "toast.rollback_failed", map[string]any{
-					"sessionId": input.SessionID, "output": input.OutputModRoot, "source": input.SourceModRoot,
-				})
+			if generation != tp.generation {
+				if err != nil {
+					s.toast(nil, kit.ToastError, T(touchPrefix+"toast.rollback_failed"), err.Error())
+				}
 				return
 			}
-			if generation == tp.generation {
+			tp.rollingBack = false
+			if err != nil {
+				s.toasts.Show(kit.ToastError, T(touchPrefix+"toast.rollback_failed"), err.Error())
+				return
+			}
+			if tp.applied != nil && tp.applied.SessionID == input.SessionID {
 				tp.applied = nil
 				tp.previewError = ""
 				tp.previewVersion++
@@ -507,6 +547,9 @@ func (s *Shell) touchRollback(tp *touchProfile) {
 			if tp.changed != nil {
 				tp.changed()
 			}
+			if tp.fixedPath != "" && tp.sessionID() != input.SessionID {
+				s.closeTouchProfileDialog()
+			}
 		})
 	})
 }
@@ -516,7 +559,7 @@ func (s *Shell) touchDiscard(tp *touchProfile) {
 	if sessionID == "" {
 		return
 	}
-	s.closeTouchSession(sessionID)
+	go s.closeTouchSession(sessionID)
 	tp.dropSession()
 	tp.inputError = ""
 }
@@ -549,6 +592,7 @@ func (tp *touchProfile) touchUpdateZones(
 		})
 	}
 	tp.cancelPreview()
+	tp.edited = true
 	tp.savePending = true
 	tp.batch.Enqueue(changes, refreshPreview)
 }
@@ -602,7 +646,7 @@ func (s *Shell) touchLoadMesh(tp *touchProfile, sessionID, componentID string) {
 		tp.meshPreview, tp.meshError = cached, ""
 		return
 	}
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(s.ctx)
 	tp.meshCancel, tp.meshLoading, tp.meshError = cancel, true, ""
 	input := tools.TouchProfilePreviewInput{SessionID: sessionID, ComponentID: componentID}
 	go func() {
@@ -633,7 +677,7 @@ func (s *Shell) touchLoadPreview(tp *touchProfile, sessionID, componentID string
 	if tp.previewCancel != nil {
 		tp.previewCancel()
 	}
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(s.ctx)
 	tp.previewCancel, tp.previewLoading, tp.previewError = cancel, true, ""
 	cached := tp.cachedTopology(componentID)
 	input := tools.TouchProfilePreviewInput{SessionID: sessionID, ComponentID: componentID}
@@ -678,6 +722,7 @@ func (s *Shell) openTouchProfileDialog(modPath, modName string) {
 	tp := newTouchProfile("mod.touch")
 	tp.fixedPath, tp.modName = modPath, modName
 	tp.changed = s.refreshListing
+	s.tools.touchApplied.invalidate()
 	s.tools.touchDialog = &tp
 	s.touchLoad(&tp, modPath)
 }
@@ -688,8 +733,21 @@ func (s *Shell) closeTouchProfileDialog() {
 		return
 	}
 	s.tools.touchDialog = nil
+	s.closeTouchProfile(tp)
+}
+
+func (s *Shell) closeTouchProfile(tp *touchProfile) {
 	tp.generation++
-	s.closeTouchSession(tp.sessionID())
+	sessionID, done := tp.sessionID(), tp.mutationDone
 	tp.dropSession()
 	tp.view.close()
+	if sessionID != "" {
+		app := s.App
+		go func() {
+			if done != nil {
+				<-done
+			}
+			app.closeTouchSession(sessionID)
+		}()
+	}
 }

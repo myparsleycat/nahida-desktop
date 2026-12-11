@@ -79,7 +79,7 @@ func hasOwnPreview(folder string, preview *string) bool {
 // previewThumb draws the preview at path with rounded corners, or fallback while it loads or when there is
 // none. version is part of the cache key, so a replaced file is read again. imageKey, when set, names an image
 // preview in the cache instead of its path and version.
-func (s *Shell) previewThumb(
+func (s *App) previewThumb(
 	path *string,
 	version any,
 	imageKey func(file string) string,
@@ -532,7 +532,7 @@ func (s *Shell) modCard(info mod.ModInfo) *fairy.El {
 	}
 
 	card := fairy.Col().
-		Child(s.modCardBackdrop(shown), header, body).
+		Child(modCardBackdrop(shown), header, body).
 		Key("mod.card:" + info.Path).
 		WFull().
 		HFull().
@@ -623,7 +623,7 @@ func (s *Shell) modCardPreview(info mod.ModInfo) cardPreview {
 }
 
 // heldCardPreview is modCardPreview over the previews one screen's cards last drew, by mod path.
-func (s *Shell) heldCardPreview(info mod.ModInfo, last *map[string]shownCardPreview) cardPreview {
+func (s *App) heldCardPreview(info mod.ModInfo, last *map[string]shownCardPreview) cardPreview {
 	var want cardPreview
 	if info.Preview != nil && isPreviewImage(*info.Preview) {
 		file := *info.Preview
@@ -687,12 +687,12 @@ func pruneCardShown(held map[string]shownCardPreview, listing *mod.FolderGroup) 
 }
 
 // modCardBackdrop is the mod's preview image blurred and faded over the whole card, or nil without one.
-func (s *Shell) modCardBackdrop(p cardPreview) *fairy.El {
+func modCardBackdrop(p cardPreview) *fairy.El {
 	if p.backdrop == nil {
 		return nil
 	}
 	opacity := float32(0.1)
-	if s.dark {
+	if kit.T().Dark {
 		opacity = 0.25
 	}
 	return fairy.ImageEl(p.backdrop).Inset(0).Fit(fairy.FitFill).Radius(4).Opacity(opacity).
@@ -820,11 +820,11 @@ func (s *Shell) modPreview(info mod.ModInfo, hovered bool, shown cardPreview) *f
 }
 
 // modVideo plays the preview video at path muted and looping, or returns nil when it cannot play now.
-func (s *Shell) modVideo(path string, version any) *video.Video {
+func (s *App) modVideo(path string, version any) *video.Video {
 	return s.modVideos.play(fmt.Sprint(path, ":", version), path, s.deps.Log, "Mod.preview")
 }
 
-func (s *Shell) previewImage(info mod.ModInfo, shown cardPreview, fallback *fairy.El) *fairy.El {
+func (s *App) previewImage(info mod.ModInfo, shown cardPreview, fallback *fairy.El) *fairy.El {
 	if shown.key == "" {
 		if info.Preview != nil && isPreviewVideo(*info.Preview) {
 			if vid := s.modVideo(*info.Preview, info.Mtime); vid != nil {
@@ -876,7 +876,7 @@ type modPreviewPath struct {
 // sizedModPreview loads the mod preview at file under key. The key outlives a toggle, but a load requested
 // before the rename can fail at the old path. Keep the cached image while that read is pending, and retry
 // failures even when Sized returns a smaller cached image instead of nil.
-func (s *Shell) sizedModPreview(key, file string, w, h float32, fit fairy.Fit) *fairy.Image {
+func (s *App) sizedModPreview(key, file string, w, h float32, fit fairy.Fit) *fairy.Image {
 	read := func() ([]byte, error) { return os.ReadFile(file) }
 	img := fairy.Images.Sized(key, w, h, fit, read)
 	previous, seen := s.modPreviewPaths[key]
@@ -904,7 +904,7 @@ const maxPreviewImageFailures = 1024
 
 // previewImageErr returns the error of the failed fairy.Images.Sized load with these arguments and logs it the
 // first time it is seen. The cards only show a placeholder for it, so the log is the only trace of the cause.
-func (s *Shell) previewImageErr(key, path string, w, h float32, fit fairy.Fit) error {
+func (s *App) previewImageErr(key, path string, w, h float32, fit fairy.Fit) error {
 	err := fairy.Images.SizedErr(key, w, h, fit)
 	if err == nil || s.previewImageFailures[key] {
 		return err

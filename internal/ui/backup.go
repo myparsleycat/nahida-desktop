@@ -42,15 +42,14 @@ type backupScreen struct {
 	loading  bool
 	// reload asks for another read once the one in flight ends, as it may have started before a change.
 	reload bool
-	// writing counts the backupAction changes in flight. excluding holds, by game ID, the included state being
-	// written, until a read that started and ended with no change in flight replaces it.
-	writing   int
+	// excluding holds edits until a read that starts and ends without an in-flight write replaces them.
 	excluding map[string]bool
 
 	snapshots       []backup.Snapshot
 	snapshotsErr    error
 	snapshotsBusy   bool
 	snapshotsLoaded bool
+	snapshotsReload bool
 
 	restore *backupRestore
 	// nameDraft and keepDraft hold the device name and keep count while they are edited.
@@ -101,7 +100,7 @@ func (s *Shell) registerBackupEvents(on func(string, func([]any))) {
 		if b.overview != nil {
 			s.loadBackupOverview()
 		}
-		if b.snapshotsLoaded {
+		if b.snapshotsLoaded || b.snapshotsBusy {
 			s.loadBackupSnapshots()
 		}
 		if result.Outcome == backup.OutcomeFailed {
@@ -122,9 +121,9 @@ func (s *Shell) registerBackupEvents(on func(string, func([]any))) {
 	})
 }
 
-func (s *Shell) backupFailed(err error, action string, fields map[string]any) {
+func (s *App) backupFailed(err error, action string, fields map[string]any) {
 	err = infra.ReportError(s.deps.Log, err, "Backup", infra.Diagnostic{Operation: "backup." + action, Fields: fields})
-	s.toasts.Show(kit.ToastError, T("page.backup.title"), backupErrorMessage(err.Error()))
+	s.toast(nil, kit.ToastError, T("page.backup.title"), backupErrorMessage(err.Error()))
 }
 
 func (s *Shell) loadBackupOverview() {
@@ -137,12 +136,12 @@ func (s *Shell) loadBackupOverview() {
 		return
 	}
 	b.loading = true
-	clean := b.writing == 0
+	clean := s.backupWriting == 0
 	go func() {
-		overview, err := s.deps.Backup.GetOverview(context.Background())
-		fairy.Go(func() {
+		overview, err := s.deps.Backup.GetOverview(s.ctx)
+		s.post(func() {
 			b.loading = false
-			settled := !b.reload && clean && b.writing == 0
+			settled := !b.reload && clean && s.backupWriting == 0
 			if b.reload {
 				b.reload = false
 				defer s.loadBackupOverview()
@@ -166,21 +165,30 @@ func (s *Shell) backupFocused() {
 		return
 	}
 	s.loadBackupOverview()
-	if s.backup.snapshotsLoaded {
+	if s.backup.snapshotsLoaded || s.backup.snapshotsBusy {
 		s.loadBackupSnapshots()
 	}
 }
 
 func (s *Shell) loadBackupSnapshots() {
 	b := &s.backup
-	if b.snapshotsBusy || s.deps.Backup == nil {
+	if s.deps.Backup == nil {
+		return
+	}
+	if b.snapshotsBusy {
+		b.snapshotsReload = true
 		return
 	}
 	b.snapshotsBusy = true
 	go func() {
-		snapshots, err := s.deps.Backup.ListSnapshots(context.Background())
-		fairy.Go(func() {
+		snapshots, err := s.deps.Backup.ListSnapshots(s.ctx)
+		s.post(func() {
 			b.snapshotsBusy, b.snapshotsLoaded = false, true
+			if b.snapshotsReload {
+				b.snapshotsReload = false
+				s.loadBackupSnapshots()
+				return
+			}
 			if err != nil {
 				b.snapshotsErr = infra.ReportError(s.deps.Log, err, "Backup",
 					infra.Diagnostic{Operation: "backup.snapshots"})
@@ -193,16 +201,18 @@ func (s *Shell) loadBackupSnapshots() {
 
 // backupAction runs a service call that changes the overview, then reads the overview again.
 func (s *Shell) backupAction(action string, fields map[string]any, run func(context.Context) error) {
-	b := &s.backup
-	b.writing++
-	s.background(func(ctx context.Context) {
+	a := s.App
+	a.backupWriting++
+	a.background(func(ctx context.Context) {
 		err := run(ctx)
 		fairy.Go(func() {
-			b.writing--
+			a.backupWriting--
 			if err != nil {
-				s.backupFailed(err, action, fields)
+				a.backupFailed(err, action, fields)
 			}
-			s.loadBackupOverview()
+			if main := a.main; main != nil && main.backup.active {
+				main.loadBackupOverview()
+			}
 		})
 	})
 }
@@ -674,7 +684,9 @@ func (s *Shell) confirmDeleteSnapshot(snapshot backup.Snapshot) {
 					if err != nil {
 						s.backupFailed(err, "delete-snapshot", map[string]any{"snapshotId": snapshot.ID})
 					}
-					s.loadBackupSnapshots()
+					if main := s.main; main != nil && (main.backup.snapshotsLoaded || main.backup.snapshotsBusy) {
+						main.loadBackupSnapshots()
+					}
 				})
 			}()
 		},
@@ -780,8 +792,10 @@ func (s *Shell) showBackupRestore(cx *fairy.Cx) {
 					s.backupFailed(err, "restore", map[string]any{"snapshotId": id, "destination": dest})
 					return
 				}
-				s.toasts.Show(kit.ToastInfo, T("page.backup.restore.started"), "")
-				closeDialog()
+				s.toast(nil, kit.ToastInfo, T("page.backup.restore.started"), "")
+				if s.main == s {
+					closeDialog()
+				}
 			})
 		}()
 	}

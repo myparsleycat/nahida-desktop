@@ -26,7 +26,7 @@ type outfitPickerState struct {
 	scroll    bool
 }
 
-func (s *Shell) characterCombobox(
+func (s *App) characterCombobox(
 	cx *fairy.Cx,
 	key, game, selected string,
 	onChange func(string),

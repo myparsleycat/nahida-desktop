@@ -21,7 +21,7 @@ const (
 
 // modGridView reports whether the mods show as preview cards rather than rows.
 func (o *GameOverlay) modGridView() bool {
-	s := o.shell
+	s := o.app
 	return !s.settingsLoaded(setting.KeyGeneralGameOverlayModView) ||
 		s.stringSetting(setting.KeyGeneralGameOverlayModView) != "list"
 }
@@ -44,7 +44,7 @@ func (o *GameOverlay) modViewControls() *fairy.El {
 	return fairy.Row(
 		modSortMenu("game-overlay.sort", &o.prefs.sortType, &o.prefs.sortDesc),
 		kit.IconButton(viewIcon, func() {
-			o.shell.saveSetting(setting.KeyGeneralGameOverlayModView, next, &o.toasts)
+			o.app.saveSetting(setting.KeyGeneralGameOverlayModView, next, &o.toasts)
 		}, kit.Tooltip(viewLabel)).Label(viewLabel),
 	).Gap(4).Align(fairy.Center).Shrink(0)
 }
@@ -62,9 +62,9 @@ func (o *GameOverlay) modGrid(mods []mod.ModInfo) *fairy.El {
 // Video previews show as an icon, since the preview players belong to the main window.
 func (o *GameOverlay) modCard(info mod.ModInfo) *fairy.El {
 	t := kit.T()
-	s := o.shell
+	s := o.app
 	missing := missingDependencies(info)
-	busy := s.mods.toggling[info.Path] != ""
+	busy := s.modOperations.toggling[info.Path] != ""
 	tint := modTint(t.Dark, info.IsEnabled, len(missing) > 0)
 
 	fallback := fairy.Icon(lucide.Image).Size(32, 32).Color(t.MutedForeground.Alpha(0.5))
@@ -98,7 +98,7 @@ func (o *GameOverlay) modCard(info mod.ModInfo) *fairy.El {
 			kit.Tooltip(T("gameOverlay.mods.toggles"))).Label(T("gameOverlay.mods.toggles")))
 	}
 
-	card := fairy.Col().Child(s.modCardBackdrop(shown), preview, title).Key("game-overlay.card:" + info.Path).
+	card := fairy.Col().Child(modCardBackdrop(shown), preview, title).Key("game-overlay.card:" + info.Path).
 		WFull().HFull().Pad(4).Gap(4).Radius(6).Clip().Fill(tint).
 		HoverFill(tint.Mix(pick(t.Dark, fairy.Hex(0xffffff), fairy.Hex(0x000000)), 0.1)).Animate(motion.Fast).
 		Cursor(fairy.CursorPointer).Focusable().Label(info.Name).Checked(info.IsEnabled).

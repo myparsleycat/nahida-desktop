@@ -4,9 +4,12 @@ import (
 	"context"
 	"errors"
 
+	"github.com/myparsleycat/fairy"
+
 	"nahida.live/desktop/internal/drive"
 	"nahida.live/desktop/internal/infra"
 	"nahida.live/desktop/internal/platform"
+	"nahida.live/desktop/internal/ui"
 )
 
 // dispatchDeepLinkDownload starts a nahida://download request found in args.
@@ -42,8 +45,12 @@ func (rt *runtime) runDeepLinkDownload(ctx context.Context, download deepLinkDow
 		}
 		rt.emit("fn:toast", platform.Toast{Title: "다운로드를 시작하지 못했습니다", Body: download.Name})
 	case status == "unauthorized":
-		rt.emit("fn:toast", platform.Toast{Title: "로그인이 필요합니다", Body: download.Name})
-		rt.emit("fn:navi", "/auth")
+		fairy.Go(func() {
+			if shell := rt.window.show(); shell != nil {
+				shell.NavigatePath(string(ui.RouteAuth))
+				rt.emit("fn:toast", platform.Toast{Title: "로그인이 필요합니다", Body: download.Name})
+			}
+		})
 	case status == "canceled":
 		rt.emit("fn:toast", platform.Toast{Title: "다운로드가 취소되었습니다", Body: download.Name})
 	}

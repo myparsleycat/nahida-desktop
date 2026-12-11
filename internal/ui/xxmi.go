@@ -76,15 +76,22 @@ func (q *query[T]) set(value T) {
 
 // fetch starts reading q unless it is current or being read. A failure stays until q is invalidated, as the React
 // screens did not retry these reads on their own.
-func fetch[T any](s *Shell, q *query[T], read func(context.Context) (T, error)) *query[T] {
+func fetch[T any](
+	source interface{ backgroundQuery(func(context.Context)) },
+	q *query[T],
+	read func(context.Context) (T, error),
+) *query[T] {
 	if q.current || q.loading || q.err != nil {
 		return q
 	}
 	q.loading = true
 	seq := q.seq
-	s.background(func(ctx context.Context) {
+	source.backgroundQuery(func(ctx context.Context) {
 		value, err := read(ctx)
 		fairy.Go(func() {
+			if ctx.Err() != nil {
+				return
+			}
 			q.loading = false
 			if seq != q.seq {
 				return
@@ -115,6 +122,7 @@ func fetchFresh[T any](s *Shell, q *query[T], maxAge time.Duration, read func(co
 func (s *Shell) invalidateImporterFiles(key string) {
 	x := &s.xxmi
 	if x.importer.key == key {
+		x.importer.verification.invalidate()
 		x.importer.d3dxOptions.invalidate()
 		x.importer.modFolder.invalidate()
 	}
@@ -139,6 +147,8 @@ func invalidateAll[T any](m map[string]*query[T]) {
 }
 
 type xxmiScreen struct {
+	*xxmiOperations
+
 	// page is "" for the manage page, "reshade", or an importer key.
 	page string
 
@@ -155,55 +165,49 @@ type xxmiScreen struct {
 	diagnostics   map[string]*query[*xxmi.DiagnosticsSession]
 	diagSupport   map[string]*query[xxmi.DiagnosticsSupport]
 	modRuntimes   map[string]*query[modruntime.Listing]
-	// desktopChannel is whether an importer's games serve the desktop channel the toggle tools use, by importer.
-	desktopChannel map[string]*query[bool]
 
 	reshadeStatus   query[reshade.Status]
 	reshadeVersions query[[]string]
 	effects         query[[]reshade.EffectPackage]
 
-	busy            map[string]bool
 	showUninstalled bool
 	updateTarget    string
-	updateRun       *updateRun
-	launchWarned    map[string]bool
-	// launchFailures holds, by importer, the launch stages that failed since its last launch started: "auto-update"
-	// and "mod-runtimes".
-	launchFailures map[string][]string
 	// libsFailures is, by importer or sharedLibsScope, the release the libraries selection deploys whose last
 	// download failed.
-	libsFailures             map[string]*query[*xxmi.LibsDownloadFailure]
-	cancelDLLExclusionPrompt func()
-	// sharedLibsUncached is whether the last change or download of the shared libraries selection left releases it
-	// deploys uncached.
-	sharedLibsUncached bool
-
-	manage   xxmiManage
-	external xxmiExternal
-	importer importerPage
-	reshade  reshadePage
-	guard    launchGuard
+	libsFailures map[string]*query[*xxmi.LibsDownloadFailure]
+	manage       xxmiManage
+	external     xxmiExternal
+	importer     importerPage
+	reshade      reshadePage
 }
 
-// updateRun is an update install in progress, from the xxmi:update-progress events and the xxmi:package-progress
-// events of the same run. Downloads count toward the current package whatever package they name, as a provider
-// update downloads the signed libraries and its overlay.
-type updateRun struct {
-	id               int64
-	importers        []string
-	packages         []string
-	done             []string
-	pkg              string
-	index            int
-	downloaded, size float64
-	downloading      bool
+type xxmiOperations struct {
+	busy           map[string]bool
+	guard          launchGuard
+	dllPrompts     []*dllExclusionPrompt
+	launchWarned   map[string]bool
+	launchFailures map[string][]string
+
+	sharedLibsUncached bool
+	reshade            reshadeOperations
+}
+
+func newXXMIOperations() *xxmiOperations {
+	return &xxmiOperations{
+		busy:           map[string]bool{},
+		guard:          newLaunchGuard(),
+		launchWarned:   map[string]bool{},
+		launchFailures: map[string][]string{},
+		reshade:        reshadeOperations{pending: map[string]bool{}},
+	}
 }
 
 // sharedLibsScope keys the shared libraries selection in xxmiScreen.libsFailures beside the importer keys.
 const sharedLibsScope = "shared"
 
-func newXXMIScreen() xxmiScreen {
+func newXXMIScreen(operations *xxmiOperations) xxmiScreen {
 	return xxmiScreen{
+		xxmiOperations: operations,
 		releases:       map[string]*query[[]xxmi.ReleaseInfo]{},
 		configs:        map[string]*query[xxmi.ImporterConfig]{},
 		verifications:  map[string]*query[*xxmi.PackageVerification]{},
@@ -211,31 +215,36 @@ func newXXMIScreen() xxmiScreen {
 		diagnostics:    map[string]*query[*xxmi.DiagnosticsSession]{},
 		diagSupport:    map[string]*query[xxmi.DiagnosticsSupport]{},
 		modRuntimes:    map[string]*query[modruntime.Listing]{},
-		desktopChannel: map[string]*query[bool]{},
-		busy:           map[string]bool{},
-		launchWarned:   map[string]bool{},
-		launchFailures: map[string][]string{},
 		libsFailures:   map[string]*query[*xxmi.LibsDownloadFailure]{},
 		external:       xxmiExternal{versions: map[string]string{}},
-		reshade:        reshadePage{pending: map[string]bool{}},
-		guard:          newLaunchGuard(),
+		reshade:        reshadePage{reshadeOperations: &operations.reshade},
 	}
 }
 
-// installingUpdates reports an update install in progress, including the one a launch runs on its own. The busy
-// flags cover the update check an install makes before its run starts.
-func (x *xxmiScreen) installingUpdates() bool {
-	return x.busy["install-all-updates"] || x.busy["install-updates"] ||
-		x.guard.update != nil && x.guard.update.busy || x.updateRun != nil
+func (s *App) updateInstall() *xxmi.UpdateInstallState {
+	if s.deps.XXMI == nil {
+		return nil
+	}
+	return s.deps.XXMI.UpdateInstallState()
 }
 
-func (x *xxmiScreen) updatingImporter(key string) bool {
-	return x.updateRun != nil && slices.Contains(x.updateRun.importers, key)
+func (s *App) installingUpdates() bool {
+	x := s.xxmiOperations
+	return x.busy["install-all-updates"] || x.busy["install-updates"] ||
+		x.guard.update != nil && x.guard.update.busy || s.updateInstall() != nil
+}
+
+func (s *Shell) updatingImporter(key string) bool {
+	run := s.updateInstall()
+	return run != nil && slices.Contains(run.Importers, key)
 }
 
 // refresh reads every XXMI value again, as the React screens invalidated every "xxmi:" query after a change.
-func (x *xxmiScreen) refresh() {
+func (s *Shell) refreshXXMI() {
+	x := &s.xxmi
 	x.overview.invalidate()
+	x.reshadeStatus.invalidate()
+	x.effects.invalidate()
 	x.updates.invalidate()
 	x.icons.invalidate()
 	x.launcher.invalidate()
@@ -247,7 +256,7 @@ func (x *xxmiScreen) refresh() {
 	invalidateAll(x.diagnostics)
 	invalidateAll(x.diagSupport)
 	invalidateAll(x.importPreview)
-	invalidateAll(x.desktopChannel)
+	invalidateAll(s.desktopChannels)
 	invalidateAll(x.libsFailures)
 }
 
@@ -257,8 +266,6 @@ func (s *Shell) registerXXMIEvents(on func(string, func([]any))) {
 		if updates, ok := first(data).([]xxmi.UpdateStatus); ok {
 			x.updates.set(updates)
 		}
-		// A new libraries release can change the DLL the next launch deploys.
-		invalidateAll(x.desktopChannel)
 	})
 	on("xxmi:diagnostics-changed", func(data []any) {
 		payload, _ := first(data).(map[string]any)
@@ -273,48 +280,12 @@ func (s *Shell) registerXXMIEvents(on func(string, func([]any))) {
 		running, _ := first(data).(map[string]bool)
 		s.setXXMIRunning(running)
 	})
-	on("xxmi:launch-progress", func(data []any) {
-		if progress, ok := first(data).(xxmi.LaunchProgress); ok {
-			s.xxmiLaunchProgress(progress)
-		}
-	})
-	on("xxmi:update-progress", func(data []any) {
-		progress, ok := first(data).(xxmi.UpdateProgress)
-		if !ok {
-			return
-		}
-		if progress.Stage == "start" {
-			x.updateRun = &updateRun{id: progress.Run, importers: progress.Importers, packages: progress.Packages}
-			return
-		}
-		run := x.updateRun
-		if run == nil || run.id != progress.Run {
-			return
-		}
-		switch progress.Stage {
-		case "package":
-			if run.pkg != "" {
-				run.done = append(run.done, run.pkg)
-			}
-			run.pkg, run.index, run.downloaded, run.size, run.downloading = progress.Package, progress.Index, 0, 0, false
-		case "end":
-			x.updateRun = nil
-		}
-	})
 	on("xxmi:package-progress", func(data []any) {
 		payload, _ := first(data).(map[string]any)
 		pkg, _ := payload["package"].(string)
 		stage, _ := payload["stage"].(string)
 		if pkg == "" || stage == "" {
 			return
-		}
-		if id, ok := number(payload["run"]); ok && x.updateRun != nil && int64(id) == x.updateRun.id {
-			run := x.updateRun
-			run.downloading = stage == "download"
-			if run.downloading {
-				run.downloaded, _ = number(payload["downloaded"])
-				run.size, _ = number(payload["total"])
-			}
 		}
 		key := "xxmi-package:" + pkg
 		// Applying a shared libraries choice downloads "xxmi-libs" and the provider overlay packages, which share
@@ -355,14 +326,6 @@ func (s *Shell) registerXXMIEvents(on func(string, func([]any))) {
 		total, _ := number(payload["total"])
 		s.showProgress("xxmi-import", fmt.Sprint(payload["importer"], " ", payload["name"], " · ",
 			T("page.setting.xxmi.builtin.movingUserData"), " ", downloadProgress(copied, total)))
-	})
-	on("xxmi:texture-compress-progress", func(data []any) {
-		payload, _ := first(data).(map[string]any)
-		done, okDone := number(payload["done"])
-		total, okTotal := number(payload["total"])
-		if okDone && okTotal && x.guard.textures != nil && x.guard.textures.progress != nil {
-			x.guard.textures.progress = &[2]int{int(done), int(total)}
-		}
 	})
 	on("reshade:status", func([]any) {
 		x.reshadeStatus.invalidate()
@@ -434,8 +397,25 @@ func (s *Shell) setXXMIRunning(running map[string]bool) {
 	q.value.Importers = next
 }
 
-func (s *Shell) xxmiLaunchProgress(progress xxmi.LaunchProgress) {
-	x := &s.xxmi
+func (a *App) registerXXMIOperationEvents() {
+	on := a.deps.Events.On
+	on("xxmi:launch-progress", func(data []any) {
+		if progress, ok := first(data).(xxmi.LaunchProgress); ok {
+			a.xxmiLaunchProgress(progress)
+		}
+	})
+	on("xxmi:texture-compress-progress", func(data []any) {
+		payload, _ := first(data).(map[string]any)
+		done, okDone := number(payload["done"])
+		total, okTotal := number(payload["total"])
+		if p := a.xxmiOperations.guard.textures; okDone && okTotal && p != nil && p.progress != nil {
+			p.progress = &[2]int{int(done), int(total)}
+		}
+	})
+}
+
+func (a *App) xxmiLaunchProgress(progress xxmi.LaunchProgress) {
+	x := a.xxmiOperations
 	importer := progress.Importer
 	if importer == "" {
 		return
@@ -444,10 +424,10 @@ func (s *Shell) xxmiLaunchProgress(progress xxmi.LaunchProgress) {
 		// A launch retried after a guard dialog reports the same warning again.
 		if id := importer + ":" + code; !x.launchWarned[id] {
 			x.launchWarned[id] = true
-			s.toasts.Show(kit.ToastWarning, T("page.setting.xxmi.builtin.launchWarnings."+code), "")
+			a.toast(nil, kit.ToastWarning, T("page.setting.xxmi.builtin.launchWarnings."+code), "")
 		}
 	} else if warning := progress.Warning; warning != "" {
-		s.toasts.Show(kit.ToastWarning, warning, "")
+		a.toast(nil, kit.ToastWarning, warning, "")
 	}
 
 	stage := progress.Stage
@@ -463,28 +443,28 @@ func (s *Shell) xxmiLaunchProgress(progress xxmi.LaunchProgress) {
 	}
 	switch {
 	case stage == "auto-update" && progress.StepFailed:
-		s.toasts.Show(kit.ToastWarning, T("page.setting.xxmi.builtin.autoUpdateFailed", "importer", importer), "")
+		a.toast(nil, kit.ToastWarning, T("page.setting.xxmi.builtin.autoUpdateFailed", "importer", importer), "")
 	case stage == "mod-runtimes" && progress.StepFailed:
-		s.toasts.Show(kit.ToastWarning, T("page.setting.xxmi.modRuntimes.autoUpdateFailed", "importer", importer), "")
+		a.toast(nil, kit.ToastWarning, T("page.setting.xxmi.modRuntimes.autoUpdateFailed", "importer", importer), "")
 	case stage == "ini-optimizer":
 		if progress.Optimized > 0 {
-			s.toasts.Show(kit.ToastSuccess, T("page.setting.xxmi.builtin.optimized", "count", progress.Optimized), "")
+			a.toast(nil, kit.ToastSuccess, T("page.setting.xxmi.builtin.optimized", "count", progress.Optimized), "")
 		}
 	}
 	key := "xxmi-launch:" + importer
 	if stage == "finish" || stage == "failed" {
-		s.endProgress(key)
 		for id := range x.launchWarned {
 			if strings.HasPrefix(id, importer+":") {
 				delete(x.launchWarned, id)
 			}
 		}
-		x.overview.invalidate()
-		// A launch checks for updates before installing them, so the last reported status is outdated.
-		x.updates.invalidate()
-		// A launch downloads the libraries it deploys.
-		invalidateAll(x.libsFailures)
-		s.invalidateImporterFiles(importer)
+		if s := a.main; s != nil {
+			s.endProgress(key)
+			s.xxmi.overview.invalidate()
+			s.xxmi.updates.invalidate()
+			invalidateAll(s.xxmi.libsFailures)
+			s.invalidateImporterFiles(importer)
+		}
 		return
 	}
 	status := "launchPreparing"
@@ -496,7 +476,9 @@ func (s *Shell) xxmiLaunchProgress(progress xxmi.LaunchProgress) {
 	case "elevate", "inject-launch", "post-load":
 		status = "launchStarting"
 	}
-	s.showProgress(key, importer+" · "+T("page.setting.xxmi.builtin."+status))
+	if s := a.main; s != nil {
+		s.showProgress(key, importer+" · "+T("page.setting.xxmi.builtin."+status))
+	}
 }
 
 func number(v any) (float64, bool) {
@@ -524,7 +506,7 @@ func downloadProgress(done, total float64) string {
 	return itoa(int(math.Round(done/(1024*1024)))) + " MiB"
 }
 
-func (s *Shell) xxmiFail(err error, operation string, fields map[string]any, message string) {
+func (s *App) xxmiFail(err error, operation string, fields map[string]any, message string) {
 	if infra.IsCancellationError(err) {
 		return
 	}
@@ -543,7 +525,7 @@ func (s *Shell) xxmiFail(err error, operation string, fields map[string]any, mes
 			detail = T("page.setting.xxmi.builtin.runtimeRestoreBackup", "path", rollback.BackupFolder)
 		}
 	}
-	s.toasts.Show(kit.ToastError, message, detail)
+	s.toast(nil, kit.ToastError, message, detail)
 }
 
 // libsDownloadAlert shows the failed download of a release the libraries selection of scope deploys, or a selection
@@ -587,21 +569,18 @@ func (s *Shell) libsDownloadAlert(scope string, disabled bool) *fairy.El {
 // applyLibsSelection runs apply, a change or download of the libraries selection of scope, as the action id. The
 // alert of scope shows releases that apply leaves uncached, so they do not fail the action.
 func (s *Shell) applyLibsSelection(scope, id string, apply func(context.Context) error) {
-	x := &s.xxmi
-	uncached := false
+	x := s.xxmiOperations
 	s.xxmiAction(id, func(ctx context.Context) error {
 		err := apply(ctx)
-		if errors.Is(err, xxmi.ErrLibsNotCached) {
-			uncached = true
+		uncached := errors.Is(err, xxmi.ErrLibsNotCached)
+		if scope == sharedLibsScope && (err == nil || uncached) {
+			fairy.Go(func() { x.sharedLibsUncached = uncached })
+		}
+		if uncached {
 			return nil
 		}
 		return err
-	}, func() {
-		if scope == sharedLibsScope {
-			x.sharedLibsUncached = uncached
-		}
-		x.refresh()
-	}, nil)
+	}, s.refreshXXMI, nil)
 }
 
 // xxmiAction runs work in the background while the control named id shows as busy. A failure is reported as a
@@ -617,6 +596,12 @@ func (s *Shell) xxmiAction(id string, work func(context.Context) error, done fun
 		err := work(ctx)
 		fairy.Go(func() {
 			delete(x.busy, id)
+			if main := s.main; main != nil && main != s {
+				main.refreshXXMI()
+				if main.mods.started {
+					main.loadGames(false)
+				}
+			}
 			if err != nil {
 				text := ""
 				if message != nil {
@@ -625,73 +610,69 @@ func (s *Shell) xxmiAction(id string, work func(context.Context) error, done fun
 				s.xxmiFail(err, id, nil, text)
 				return
 			}
-			if done != nil {
+			if done != nil && s.ctx.Err() == nil {
 				done()
 			}
 		})
 	})
 }
 
-func (s *Shell) backgroundXXMI(work func(context.Context)) {
-	s.background(func(ctx context.Context) {
-		work(xxmi.WithDLLExclusionConfirmation(ctx, s.confirmXXMIDLLExclusion))
+func (a *App) backgroundXXMI(work func(context.Context)) {
+	runAfter(a.ctx, a.deps.Ready, func(ctx context.Context) {
+		work(xxmi.WithDLLExclusionConfirmation(ctx, a.confirmXXMIDLLExclusion))
 	})
 }
 
-func (s *Shell) confirmXXMIDLLExclusion(ctx context.Context, _ xxmi.DLLExclusion) xxmi.DLLExclusionDecision {
-	const prefix = "page.setting.xxmi.builtin.defenderExclusion."
-	result := make(chan xxmi.DLLExclusionDecision, 1)
+type dllExclusionPrompt struct {
+	result chan xxmi.DLLExclusionDecision
+}
+
+func (a *App) confirmXXMIDLLExclusion(ctx context.Context, _ xxmi.DLLExclusion) xxmi.DLLExclusionDecision {
+	prompt := &dllExclusionPrompt{result: make(chan xxmi.DLLExclusionDecision, 1)}
 	fairy.Go(func() {
-		if ctx.Err() != nil || s.win == nil || s.win.HWND() == 0 {
-			result <- xxmi.DLLExclusionCanceled
-			return
+		if ctx.Err() == nil {
+			a.xxmiOperations.dllPrompts = append(a.xxmiOperations.dllPrompts, prompt)
 		}
-		var stop func() bool
-		var id int
-		answer := func(decision xxmi.DLLExclusionDecision) {
-			stop()
-			s.confirms.remove(id)
-			s.xxmi.cancelDLLExclusionPrompt = nil
-			select {
-			case result <- decision:
-			default:
-			}
-		}
-		id = s.confirms.enqueue(Confirmation{
-			Title:        T(prefix + "title"),
-			Description:  T(prefix + "description"),
-			ConfirmLabel: T(prefix + "continue"),
-			Width:        560,
-			Body: func() *fairy.El {
-				return kit.Button(T(prefix+"skip"), func() { answer(xxmi.DLLExclusionSkipped) }, kit.Ghost)
-			},
-			OnResult: func(confirmed bool) {
-				if confirmed {
-					answer(xxmi.DLLExclusionApproved)
-				} else {
-					answer(xxmi.DLLExclusionCanceled)
-				}
-			},
-		})
-		cancel := func() { answer(xxmi.DLLExclusionCanceled) }
-		s.xxmi.cancelDLLExclusionPrompt = cancel
-		stop = context.AfterFunc(ctx, func() {
-			fairy.Go(func() {
-				for _, item := range s.confirms.items {
-					if item.id == id {
-						cancel()
-						break
-					}
-				}
-			})
-		})
 	})
 	select {
-	case decision := <-result:
+	case decision := <-prompt.result:
 		return decision
 	case <-ctx.Done():
+		fairy.Go(func() {
+			x := a.xxmiOperations
+			x.dllPrompts = slices.DeleteFunc(x.dllPrompts, func(p *dllExclusionPrompt) bool { return p == prompt })
+		})
 		return xxmi.DLLExclusionCanceled
 	}
+}
+
+func (s *Shell) dllExclusionDialog(cx *fairy.Cx) {
+	x := &s.xxmi
+	if len(x.dllPrompts) == 0 {
+		return
+	}
+	prompt := x.dllPrompts[0]
+	answer := func(decision xxmi.DLLExclusionDecision) {
+		if len(x.dllPrompts) != 0 && x.dllPrompts[0] == prompt {
+			x.dllPrompts = slices.Delete(x.dllPrompts, 0, 1)
+			prompt.result <- decision
+		}
+	}
+	const prefix = "page.setting.xxmi.builtin.defenderExclusion."
+	cancel := func() { answer(xxmi.DLLExclusionCanceled) }
+	kit.ShowDialog(cx, kit.DialogProps{
+		Title:       T(prefix + "title"),
+		Description: T(prefix + "description"),
+		Body:        kit.Button(T(prefix+"skip"), func() { answer(xxmi.DLLExclusionSkipped) }, kit.Ghost),
+		Width:       560,
+		Actions: []*fairy.El{
+			kit.Button(T("g.cancel"), cancel, kit.Ghost),
+			kit.Button(T(prefix+"continue"), func() { answer(xxmi.DLLExclusionApproved) }),
+		},
+		OnClose: cancel,
+		Alert:   true,
+		Key:     "xxmi.dll-exclusion",
+	})
 }
 
 // pickFile shows the open dialog in the background and runs picked on the UI thread with the chosen paths.
@@ -898,7 +879,7 @@ func (s *Shell) xxmiHeader() *fairy.El {
 		}
 		s.xxmiAction(busyPrefix+value, func(ctx context.Context) error {
 			return s.deps.XXMI.SetLauncherMode(ctx, xxmi.LauncherMode(value))
-		}, x.refresh, nil)
+		}, s.refreshXXMI, nil)
 	}, kit.SizeXS)
 	return header.Child(toggle.Label(T("page.setting.xxmi.launcherMode.title")))
 }
@@ -991,7 +972,7 @@ func (s *Shell) xxmiSidebar() *fairy.El {
 	updates := s.xxmiUpdates()
 
 	var manageIndicator *fairy.El
-	if len(x.busy) > 0 || x.installingUpdates() {
+	if len(x.busy) > 0 || s.installingUpdates() {
 		manageIndicator = fairy.Box(kit.Spinner(14).Color(t.MutedForeground)).Size(24, 20).Shrink(0).Center().
 			Role(fairy.RoleProgressBar).Label(T("page.setting.xxmi.builtin.operationInProgress"))
 	} else if pending := len(installableUpdates(updates)); pending > 0 {
@@ -1095,7 +1076,7 @@ func (s *Shell) checkXXMIUpdates() {
 		result, err = s.deps.XXMI.CheckUpdates(ctx, true)
 		return err
 	}, func() {
-		x.refresh()
+		s.refreshXXMI()
 		x.updates.set(result)
 		if len(installableUpdates(result)) == 0 {
 			s.toasts.Show(kit.ToastSuccess, T("page.setting.xxmi.builtin.noUpdates"), "")
@@ -1154,8 +1135,8 @@ func (s *Shell) xxmiImporterRow(key string) *fairy.El {
 	if len(importerUpdates(x.updates.value, key)) > 0 {
 		label := T("page.setting.xxmi.builtin.updateAvailable")
 		row.Child(kit.IconButton(lucide.CircleArrowUp, func() { x.updateTarget = key }, kit.Small,
-			kit.Disabled(importer.Running || x.installingUpdates() || x.guard.starting[key]),
-			kit.Loading(x.updatingImporter(key)), kit.Tooltip(label)).Label(label).Color(t.Primary).
+			kit.Disabled(importer.Running || s.installingUpdates() || x.guard.starting[key]),
+			kit.Loading(s.updatingImporter(key)), kit.Tooltip(label)).Label(label).Color(t.Primary).
 			HoverColor(t.Primary))
 	}
 	launch := T("page.setting.xxmi.builtin.launch")
@@ -1204,8 +1185,8 @@ func (s *Shell) xxmiDialogs(cx *fairy.Cx) {
 		key := x.updateTarget
 		updates := importerUpdates(x.updates.value, key)
 		s.xxmiUpdateDialog(cx, key, updates, T("page.setting.xxmi.builtin.installUpdates"), x.busy["install-updates"],
-			x.installingUpdates(), func() {
-				if x.installingUpdates() {
+			s.installingUpdates(), func() {
+				if s.installingUpdates() {
 					return
 				}
 				packages := packagesOf(updates)
@@ -1214,11 +1195,10 @@ func (s *Shell) xxmiDialogs(cx *fairy.Cx) {
 					return err
 				}, func() {
 					x.updateTarget = ""
-					x.refresh()
+					s.refreshXXMI()
 				}, importerFolderMessage)
 			}, func() { x.updateTarget = "" })
 	}
-	s.launchGuardDialogs(cx)
 	s.manageDialogs(cx)
 	s.importerDialogs(cx)
 	s.reshadeDialogs(cx)

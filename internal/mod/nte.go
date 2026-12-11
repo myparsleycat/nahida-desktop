@@ -186,9 +186,10 @@ func nteListGroupsWhere(
 				enabled++
 			}
 		}
+		preview := findPreview(path, searchPreview, reports...)
 		result = append(result, FolderGroup{
 			Name: siblings.Display(entry.Name()), Path: path, IsEnabled: !isDisabled(entry.Name()), Mods: []ModInfo{},
-			Preview:  findPreview(path, searchPreview, reports...),
+			Preview: preview, PreviewVersion: previewFileVersion(preview, reports...),
 			ModCount: len(mods), EnabledModCount: enabled, HasSubGroups: hasNteSubGroups(roots, path, reports...),
 		})
 	}
@@ -229,14 +230,14 @@ func nteScanGroupWith(
 		Mods: []ModInfo{},
 	}
 	entries := collectNteModEntries(roots, groupDir, reports...)
-	var preview *string
 	var mods []ModInfo
 	var wg sync.WaitGroup
 	wg.Add(2)
 	go func() {
 		defer wg.Done()
 		defer holdScanDisk(groupDir)()
-		preview = findPreview(groupDir, searchPreview, reports...)
+		result.Preview = findPreview(groupDir, searchPreview, reports...)
+		result.PreviewVersion = previewFileVersion(result.Preview, reports...)
 	}()
 	go func() {
 		defer wg.Done()
@@ -245,7 +246,6 @@ func nteScanGroupWith(
 		sort.SliceStable(mods, func(i, j int) bool { return less(mods[i].Name, mods[j].Name) })
 	}()
 	wg.Wait()
-	result.Preview = preview
 	result.Mods = mods
 	result.ModCount = len(result.Mods)
 	for _, info := range result.Mods {

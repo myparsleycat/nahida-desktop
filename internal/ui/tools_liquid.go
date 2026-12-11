@@ -130,7 +130,7 @@ func newLiquidTool(s *Shell, modPath, modName string, inspection *tools.LiquidEm
 	}
 	lt.viewer = s.newModelViewer(modPath, nil, nil, &viewerTool{
 		overlay: lt.overlay, inspector: lt.inspector, footer: lt.footer,
-	})
+	}, s.currentImporter(), &s.toasts)
 	if inspection == nil {
 		lt.inspect()
 	}

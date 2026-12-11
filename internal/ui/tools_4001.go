@@ -123,6 +123,7 @@ func (s *Shell) on4001Progress(event tools.Fixer4001ProgressEvent) {
 	}
 	if fixer4001.IsTerminalProgressCode(event.Code) {
 		f.task = ""
+		f.checked = ""
 	}
 }
 

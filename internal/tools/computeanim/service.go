@@ -122,7 +122,12 @@ func (s *Service) Analyze(ctx context.Context, modPath string) (Analysis, error)
 	return run(ctx, s, "analyze", modPath, false, func(sc *derivedmod.Scope) (Analysis, error) {
 		analysis, p, err := s.analyze(ctx, sc, "")
 		if err == nil && analysis.CanApply {
-			s.keepPlan(sc.Root, analysis.Digest, p)
+			s.cacheMu.Lock()
+			err = ctx.Err()
+			if err == nil {
+				s.cached = &cachedPlan{root: sc.Root, digest: analysis.Digest, plan: p}
+			}
+			s.cacheMu.Unlock()
 		}
 		return analysis, err
 	})
@@ -225,12 +230,6 @@ func (s *Service) takePlan(root, digest, files string) *plan {
 		return nil
 	}
 	return c.plan
-}
-
-func (s *Service) keepPlan(root, digest string, p *plan) {
-	s.cacheMu.Lock()
-	defer s.cacheMu.Unlock()
-	s.cached = &cachedPlan{root: root, digest: digest, plan: p}
 }
 
 // Forget drops the plan kept from analyzing the mod at modPath.

@@ -27,7 +27,7 @@ func TestOverlayReloadSnapshotWaitsForToggleWrites(t *testing.T) {
 	link := overlaySnapshotLink{t: t, state: state}
 	var snapshot func(context.Context) OverlayToggleSnapshot
 	view := &GameOverlay{
-		shell:         &Shell{deps: Deps{Tools: tools.NewWithOptions(tools.Options{GameLink: link})}},
+		app:           &App{deps: Deps{Tools: tools.NewWithOptions(tools.Options{GameLink: link})}},
 		link:          state,
 		panel:         true,
 		toggleWrites:  2,

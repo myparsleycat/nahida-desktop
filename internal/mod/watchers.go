@@ -75,7 +75,7 @@ func (m *Mod) WatchGame(ctx context.Context, gameID string) error {
 		m.invalidateClassifiedFolders(gameID)
 		m.InvalidateLibraries()
 	})
-	return m.replaceWatcher(true, watcher)
+	return m.replaceWatcher(ctx, true, watcher)
 }
 
 func (m *Mod) WatchCharacter(ctx context.Context, characterPath string) error {
@@ -100,7 +100,7 @@ func (m *Mod) WatchCharacter(ctx context.Context, characterPath string) error {
 		m.invalidateClassifiedFolders(game.ID)
 		m.InvalidateLibraries()
 	})
-	return m.replaceWatcher(false, watcher)
+	return m.replaceWatcher(ctx, false, watcher)
 }
 
 func (m *Mod) ServiceShutdown() error {
@@ -111,7 +111,10 @@ func (m *Mod) ServiceShutdown() error {
 	return errors.Join(closeManagedWatcher(game), closeManagedWatcher(character), m.compression.stop())
 }
 
-func (m *Mod) replaceWatcher(game bool, next *managedWatcher) error {
+func (m *Mod) replaceWatcher(ctx context.Context, game bool, next *managedWatcher) error {
+	if err := ctx.Err(); err != nil {
+		return errors.Join(err, closeManagedWatcher(next))
+	}
 	var previous *managedWatcher
 	if game {
 		previous, m.gameWatcher = m.gameWatcher, next

@@ -223,6 +223,23 @@ func runtimeSettingValues(settings []modruntime.SettingValue, value func(modrunt
 	return values
 }
 
+func (s *Shell) hasUnsavedRuntimeSettings(p *importerPage) bool {
+	listing := s.xxmi.modRuntimes[p.key]
+	for name, draft := range p.runtimes.drafts {
+		if s.xxmi.busy[modRuntimeBusyID(p.key, name, "save")] {
+			continue
+		}
+		if listing != nil && slices.ContainsFunc(listing.value.Runtimes, func(runtime modruntime.Status) bool {
+			return runtime.Name == name && maps.Equal(draft, runtimeSettingValues(runtime.Settings,
+				func(value modruntime.SettingValue) string { return value.Value }))
+		}) {
+			continue
+		}
+		return true
+	}
+	return false
+}
+
 func (s *Shell) modRuntimeSettings(importer string, runtime modruntime.Status, busy, saving bool) *fairy.El {
 	t := kit.T()
 	p := &s.xxmi.importer.runtimes

@@ -139,7 +139,7 @@ func (s *Shell) finishWallpaperModPick(confirm bool) {
 	replacing, index := p.replacingLayer, p.replaceIndex
 	p.clearModPick()
 	if !s.travel(s.router.Back) || s.router.Current() != RouteTools || s.tools.active != toolWallpaper {
-		s.navigatePath(string(RouteTools) + "/" + string(toolWallpaper))
+		s.NavigatePath(string(RouteTools) + "/" + string(toolWallpaper))
 	}
 	if !confirm {
 		return

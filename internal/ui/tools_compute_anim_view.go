@@ -18,15 +18,15 @@ func (s *Shell) computeAnimDialog(cx *fairy.Cx) {
 	if ft == nil {
 		return
 	}
-	a := ft.analysis
+	a, busy := ft.analysis, ft.busy()
 	loadCode := ft.loadErrorCode()
 	loadNotice := slices.Contains(computeAnimNoticeCodes, loadCode)
 	body := fairy.Col().Gap(16)
 	if ft.created {
 		body.Child(xxmiAlert(lucide.CircleCheck, false, "", T(computeAnimPrefix+"created")))
 	}
-	if ft.busy == "apply" {
-		body.Child(computeAnimProgressBlock(ft.progress, T(computeAnimPrefix+"stage.start")))
+	if ft.run != nil {
+		body.Child(computeAnimProgressBlock(ft.run.progress, T(computeAnimPrefix+"stage.start")))
 	}
 	switch {
 	case loadNotice:
@@ -58,34 +58,35 @@ func (s *Shell) computeAnimDialog(cx *fairy.Cx) {
 
 	closeLabel := T("g.close")
 	closeAction := ft.requestClose
-	if ft.busy == "apply" {
-		closeLabel, closeAction = T(computeAnimPrefix+"stop"), ft.stop
+	closeDisabled := busy != ""
+	if ft.run != nil && ft.run.cancel != nil {
+		closeLabel, closeAction = T(computeAnimPrefix+"stop"), ft.run.stop
+		closeDisabled = ft.run.cancelling
 	}
-	closeDisabled := ft.busy != "" && (ft.busy != "apply" || ft.cancel == nil || ft.cancelling)
 	actions := []*fairy.El{kit.Button(closeLabel, closeAction, kit.Ghost, kit.Disabled(closeDisabled))}
 	switch {
 	case ft.loadErr != nil:
 		switch {
 		case ft.canEnableSource(loadCode):
 			actions = append(actions, kit.Button(T(computeAnimPrefix+"enable_and_analyze"), ft.enableSource,
-				kit.Icon(lucide.Play), kit.Loading(ft.busy == "enable"), kit.Disabled(ft.busy != "")))
+				kit.Icon(lucide.Play), kit.Loading(busy == "enable"), kit.Disabled(busy != "")))
 		case !loadNotice || loadCode == computeanim.ErrorUnsupportedINI || loadCode == computeanim.ErrorSourceCompressed:
 			actions = append(actions, kit.Button(T(computeAnimPrefix+"retry"), ft.retry, kit.Ghost,
-				kit.Icon(lucide.RefreshCw), kit.Disabled(ft.busy != "")))
+				kit.Icon(lucide.RefreshCw), kit.Disabled(busy != "")))
 		}
 	case a != nil && a.Generated != nil:
 		outdated := a.Generated.Outdated && a.Generated.Restorable
 		actions = append(actions, kit.Button(T(computeAnimPrefix+"generated.restore"), func() { ft.ask = "restore" },
-			kit.Ghost, kit.Icon(lucide.RotateCcw), kit.Loading(ft.busy == "restore" && !outdated),
-			kit.Disabled(ft.busy != "" || !a.Generated.Restorable)))
+			kit.Ghost, kit.Icon(lucide.RotateCcw), kit.Loading(busy == "restore" && !outdated),
+			kit.Disabled(busy != "" || !a.Generated.Restorable)))
 		if outdated {
 			actions = append(actions, kit.Button(T(computeAnimPrefix+"generated.reconvert"),
-				func() { ft.ask = "reconvert" }, kit.Icon(lucide.RefreshCw), kit.Loading(ft.busy == "restore"),
-				kit.Disabled(ft.busy != "")))
+				func() { ft.ask = "reconvert" }, kit.Icon(lucide.RefreshCw), kit.Loading(busy == "reconvert"),
+				kit.Disabled(busy != "")))
 		}
 	case a != nil && a.CanApply:
 		actions = append(actions, kit.Button(T(computeAnimPrefix+"apply"), ft.apply, kit.Icon(lucide.Film),
-			kit.Loading(ft.busy == "apply"), kit.Disabled(ft.busy != "")))
+			kit.Loading(busy == "apply"), kit.Disabled(busy != "")))
 	}
 	kit.ShowDialog(cx, kit.DialogProps{
 		Title:           toolName(toolInfo{nameKey: computeAnimPrefix + "title", beta: true}),
@@ -95,7 +96,7 @@ func (s *Shell) computeAnimDialog(cx *fairy.Cx) {
 		Width:           640,
 		Actions:         actions,
 		OnClose:         ft.requestClose,
-		HideCloseButton: ft.busy != "",
+		HideCloseButton: busy != "",
 		Key:             "compute-anim",
 	})
 

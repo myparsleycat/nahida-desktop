@@ -140,6 +140,7 @@ type toolsScreen struct {
 	bodyShape       *bodyShapeEditor
 	bodyShapeDialog *bodyShapeEditor
 	touch           touchProfile
+	touchApplied    query[[]tools.TouchProfileRollbackInput]
 	blenderLink     blenderLinkTool
 	// touchDialog is the Touch Profile dialog the mod menu opened for one mod; nil while closed.
 	touchDialog *touchProfile
@@ -148,10 +149,32 @@ type toolsScreen struct {
 	// computeAnimDialog is the animation interpolation dialog the mod menu opened; nil while closed.
 	computeAnimDialog  *computeAnimTool
 	videoTextureDialog *videoTextureTool
-	// textureRun is the texture process dialog running a batch, which receives the upscale progress.
-	textureRun *textureDialog
 	// textureProgress is the backend's texture resize state, including runs started from the mod screen.
 	textureProgress *tools.TextureResizeProgressEvent
+}
+
+func (s *Shell) closeTools() {
+	s.leaveWallpaper()
+	s.closeBodyShapePage()
+	s.closeBodyShapeDialog()
+	s.closeLiquidEmitterDialog()
+	s.closeTouchProfileDialog()
+	if s.tools.touch.key != "" {
+		s.closeTouchProfile(&s.tools.touch)
+	}
+	if tool := s.tools.computeAnimDialog; tool != nil {
+		tool.dispose()
+	}
+	if tool := s.tools.videoTextureDialog; tool != nil {
+		tool.dispose()
+	}
+	if poll := s.tools.blenderLink.addon.poll; poll != nil {
+		poll.Stop()
+	}
+	if timer := s.tools.menuMaker.persistTimer; timer != nil {
+		timer.Stop()
+		s.menuMakerPersist()
+	}
 }
 
 // navigateTools opens the tool a /tools path names, such as /tools/menu-maker.
@@ -164,6 +187,9 @@ func (s *Shell) navigateTools(path string) {
 }
 
 func (s *Shell) openTool(id toolID) {
+	if id == toolTouchProfile {
+		s.tools.touchApplied.invalidate()
+	}
 	if id != toolWallpaper {
 		s.leaveWallpaper()
 	}
@@ -384,7 +410,7 @@ func (s *Shell) toolXXMIMissing(title, message string) *fairy.El {
 			fairy.Text(title).FontSize(14).LineHeight(20).Medium().TextAlign(fairy.TextCenter),
 			fairy.Text(message).FontSize(14).LineHeight(20).Color(t.MutedForeground).TextAlign(fairy.TextCenter).Wrap(),
 		).Gap(4).Align(fairy.Center),
-		kit.Button(T("page.setting.xxmi.xxmiPath"), func() { s.navigatePath(string(RouteXXMI)) }, kit.Ghost,
+		kit.Button(T("page.setting.xxmi.xxmiPath"), func() { s.NavigatePath(string(RouteXXMI)) }, kit.Ghost,
 			kit.Small, kit.IconRight(lucide.ArrowRight)),
 	).WFull().HFull().Center().Gap(12).Pad(16)
 }

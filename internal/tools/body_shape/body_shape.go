@@ -201,12 +201,20 @@ func (t *Service) BodyShapeLoadMod(ctx context.Context, modPath string) (BodySha
 	if err != nil {
 		return BodyShapeSessionDescriptor{}, err
 	}
+	if err := ctx.Err(); err != nil {
+		return BodyShapeSessionDescriptor{}, err
+	}
 	sessionID := t.protocol.CreateMemorySession()
 	session := &bodyShapeSession{
 		loaded:      loaded,
 		descriptors: make(map[string]BodyShapeMeshDescriptor),
 	}
 	t.bodyShapeMu.Lock()
+	if t.bodyShapeSessions == nil {
+		t.bodyShapeMu.Unlock()
+		t.protocol.CleanupMemorySession(sessionID)
+		return BodyShapeSessionDescriptor{}, context.Canceled
+	}
 	t.bodyShapeSessions[sessionID] = session
 	t.bodyShapeMu.Unlock()
 	descriptor := BodyShapeSessionDescriptor{
@@ -552,7 +560,7 @@ func findBodyShapeMesh(meshes []BodyShapeMeshCandidate, id string) *BodyShapeMes
 func (t *Service) Shutdown() error {
 	t.bodyShapeMu.Lock()
 	sessions := t.bodyShapeSessions
-	t.bodyShapeSessions = make(map[string]*bodyShapeSession)
+	t.bodyShapeSessions = nil
 	t.bodyShapeMu.Unlock()
 	for id := range sessions {
 		t.protocol.CleanupMemorySession(id)

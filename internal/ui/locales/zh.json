@@ -4266,6 +4266,9 @@
     }
   },
   "shell": {
+    "unsaved_title": "要放弃未保存的更改吗？",
+    "unsaved_description": "关闭此窗口会丢弃未保存的编辑内容。",
+    "unsaved_discard": "放弃并关闭",
     "not_ported": "此页面暂不可用。",
     "setting_save_failed": "无法保存设置。",
     "setting_load_failed": "无法加载设置。",

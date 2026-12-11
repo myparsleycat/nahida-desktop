@@ -20,6 +20,8 @@ import (
 
 const modPresetVersion int64 = 2
 
+const EventPresetsChanged = "mod:presets-changed"
+
 type Preset struct {
 	ID          string  `json:"id"`
 	GameID      string  `json:"gameId"`
@@ -171,6 +173,7 @@ func (m *Mod) CreatePreset(
 	if err := client.ModPresets.InsertSnapshot(ctx, row, dbItems); err != nil {
 		return Preset{}, err
 	}
+	m.emitEvent(EventPresetsChanged)
 	return presetFromRow(row, game.Game), nil
 }
 
@@ -207,6 +210,11 @@ func (m *Mod) ApplyPreset(ctx context.Context, presetID string) (ApplyPresetResu
 		PresetID: presetID, Applied: []string{}, Skipped: []string{}, Missing: []MissingPresetItem{},
 		Failed: []string{},
 	}
+	defer func() {
+		if len(result.Applied) > 0 {
+			m.emitEvent("mod:update-mods")
+		}
+	}()
 	sort.Slice(stored, func(i, j int) bool { return stored[i].ItemOrder < stored[j].ItemOrder })
 	for _, wanted := range stored {
 		item, ok := byKey[wanted.ModKey]
@@ -265,7 +273,11 @@ func (m *Mod) DeletePreset(ctx context.Context, presetID string) error {
 	if err != nil {
 		return err
 	}
-	return client.ModPresets.Delete(ctx, presetID)
+	if err := client.ModPresets.Delete(ctx, presetID); err != nil {
+		return err
+	}
+	m.emitEvent(EventPresetsChanged)
+	return nil
 }
 
 func (m *Mod) UpdatePresetName(ctx context.Context, presetID, newName string) error {
@@ -291,7 +303,16 @@ func (m *Mod) UpdatePresetName(ctx context.Context, presetID, newName string) er
 	if existing != nil && existing.ID != presetID {
 		return errors.New("PRESET_NAME_EXISTS")
 	}
-	return client.ModPresets.UpdateName(ctx, presetID, newName, time.Now().UTC().Format(time.RFC3339Nano))
+	if err := client.ModPresets.UpdateName(
+		ctx,
+		presetID,
+		newName,
+		time.Now().UTC().Format(time.RFC3339Nano),
+	); err != nil {
+		return err
+	}
+	m.emitEvent(EventPresetsChanged)
+	return nil
 }
 
 // presetSnapshot lists the mods below a game's folder. A strict snapshot fails on a folder it cannot read, so a

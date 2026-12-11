@@ -27,10 +27,10 @@ const wallpaperWatchInterval = 500 * time.Millisecond
 const wallpaperAssignmentsFilename = "assignments.json"
 
 type wallpaperHost struct {
-	shell *ui.Shell
-	font  string
-	log   *infra.Log
-	rt    *runtime
+	ui   *ui.App
+	font string
+	log  *infra.Log
+	rt   *runtime
 
 	openPresetMu sync.Mutex
 
@@ -189,7 +189,7 @@ func (h *wallpaperHost) prepareOutput(
 		}
 		output := &wallpaperOutput{assignment: assignment}
 		change.outputs = append(change.outputs, output)
-		output.playback = h.shell.NewWallpaperPlayback(assignment.Scene, func(err error) {
+		output.playback = h.ui.NewWallpaperPlayback(assignment.Scene, func(err error) {
 			if err != nil || h.pending != change {
 				result <- errors.Join(err, ctx.Err())
 				return
@@ -240,7 +240,7 @@ func (h *wallpaperHost) commitOutputs(
 		first := len(h.active) == 0 && len(next) > 0
 		h.active, change.outputs = next, nil
 		if first {
-			h.shell.SaveSetting(setting.KeyGeneralRunInBackground, true)
+			h.ui.SaveSetting(setting.KeyGeneralRunInBackground, true)
 		}
 		h.refresh()
 	})
@@ -427,7 +427,7 @@ func (h *wallpaperHost) refresh() {
 
 func (h *wallpaperHost) refreshOutput(output *wallpaperOutput, monitors []platform.Monitor) {
 	if output.playback == nil {
-		output.playback = h.shell.NewWallpaperPlayback(output.assignment.Scene, nil)
+		output.playback = h.ui.NewWallpaperPlayback(output.assignment.Scene, nil)
 	}
 	err := h.updateWindows(output, monitors, false)
 	output.failures.Report(h.log, err, "Wallpaper", infra.Diagnostic{Operation: "attach"})
@@ -504,7 +504,7 @@ func (h *wallpaperHost) updateWindows(output *wallpaperOutput, monitors []platfo
 func (h *wallpaperHost) open(
 	playback *ui.WallpaperPlayback, bounds image.Rectangle, size image.Point, crop image.Rectangle,
 ) (*wallpaperWindow, error) {
-	dark, background, text := h.shell.WindowColors()
+	dark, background, text := h.ui.WindowColors()
 	window, err := fairy.NewWindow(fairy.Options{
 		Title: ui.T("page.tools.live_wallpaper.title"), Width: 640, Height: 360,
 		Dark: dark, Background: background, TextColor: text, Font: h.font,

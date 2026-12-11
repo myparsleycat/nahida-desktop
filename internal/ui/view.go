@@ -28,17 +28,80 @@ var (
 	closeHover       = fairy.Hex(0xe81123)
 )
 
-// Closed releases what the main window held when it closes; a later window starts afresh.
-func (s *Shell) Closed() {
-	if cancel := s.xxmi.cancelDLLExclusionPrompt; cancel != nil {
-		cancel()
+func (s *Shell) ConfirmClose(closeWindow func()) bool {
+	if s.discardOnClose {
+		s.discardOnClose = false
+		return true
 	}
-	p := &s.tools.wallpaper
-	p.clearModPick()
-	s.leaveWallpaper()
+	if s.confirmingClose {
+		return false
+	}
+	if !s.hasUnsavedChanges() {
+		return true
+	}
+	s.confirmingClose = true
+	s.confirms.enqueue(Confirmation{
+		Title: T("shell.unsaved_title"), Description: T("shell.unsaved_description"),
+		ConfirmLabel: T("shell.unsaved_discard"), Danger: true,
+		OnResult: func(confirmed bool) {
+			s.confirmingClose = false
+			if confirmed {
+				s.discardOnClose = true
+				closeWindow()
+			}
+		},
+	})
+	return false
+}
+
+func (s *Shell) hasUnsavedChanges() bool {
+	p := &s.xxmi.importer
+	if p.key != "" && (!p.saving && p.dirty(s.xxmi.configs[p.key]) || s.hasUnsavedRuntimeSettings(p)) {
+		return true
+	}
+	if v := s.mods.viewer; v != nil && v.hasUnsavedSequence() {
+		return true
+	}
+	if lt := s.tools.liquidDialog; lt != nil && lt.unsaved() {
+		return true
+	}
+	if p := &s.tools.wallpaper; p.dirty() || p.editor != nil {
+		return true
+	}
+	if d := s.mods.outline; d != nil && d.dirty() {
+		return true
+	}
+	for _, e := range []*bodyShapeEditor{s.tools.bodyShape, s.tools.bodyShapeDialog} {
+		if e != nil && e.mesh != nil && e.metrics.MovedVertices > 0 && !e.exporting {
+			return true
+		}
+	}
+	return s.hasUnsavedToolChanges()
+}
+
+// Close detaches the main window from the application and releases its previews.
+func (s *Shell) Close() {
+	if s.ctx.Err() != nil {
+		return
+	}
+	s.cancel()
+	for _, unsubscribe := range s.unsubscribes {
+		unsubscribe()
+	}
+	if s.main == s {
+		s.main = nil
+	}
+	s.hideDrives("")
+	s.closeTools()
+	s.closeModelViewer()
+	s.mods.modelPreviews.cancelRunning()
 	s.modVideos.closeAll()
 	s.driveVideos.closeAll()
 	s.drive.videos.cancelAll()
+	if s.download != nil && !s.download.busy {
+		s.paths = append([]pathPrompt{*s.download}, s.paths...)
+		s.download = nil
+	}
 }
 
 // noteDeviceGeneration logs when fairy replaced a lost graphics device. Images and textures are uploaded again on
@@ -66,6 +129,10 @@ func (s *Shell) View(cx *fairy.Cx) *fairy.El {
 	}
 	kit.Use(t)
 	s.win = cx.Window()
+	for _, toast := range s.pendingToasts {
+		s.toasts.Show(toast.kind, toast.title, toast.detail)
+	}
+	s.pendingToasts = nil
 	s.router.Record(s.location())
 	wallpaper := &s.tools.wallpaper
 	if s.router.Current() != RouteMod && wallpaper.pickingMod {
@@ -92,7 +159,10 @@ func (s *Shell) View(cx *fairy.Cx) *fairy.El {
 		root.Fill(t.Background)
 	}
 	s.offerUpdateOnRouteChange()
+	s.toolOperationDialogs(cx)
+	s.extractDialog(cx)
 	s.showPathPrompt(cx)
+	s.launchGuardDialogs(cx)
 	s.confirms.show(cx)
 	cx.Overlay(s.toasts.View(), nil)
 	// The window buttons are the last overlay so they stay above dialogs and their backdrops, as the React title

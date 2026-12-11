@@ -18,6 +18,12 @@ type overlayPresets struct {
 	busy string
 }
 
+func (o *GameOverlay) PresetsChanged() {
+	if o.panel && (o.tab == gameOverlayTabPresets || o.presets.loaded) {
+		o.loadPresets()
+	}
+}
+
 func (o *GameOverlay) loadPresets() {
 	if o.game == nil {
 		return
@@ -26,7 +32,7 @@ func (o *GameOverlay) loadPresets() {
 	p.seq++
 	seq, game := p.seq, o.game.ID
 	o.backgroundRead(func(ctx context.Context) {
-		presets, err := o.shell.deps.Mod.GetPresets(ctx, game)
+		presets, err := o.app.deps.Mod.GetPresets(ctx, game)
 		o.post(func() {
 			if seq != p.seq {
 				return
@@ -48,10 +54,12 @@ func (o *GameOverlay) applyPreset(preset mod.Preset) {
 	}
 	p.busy = preset.ID
 	o.background(func(ctx context.Context) {
-		result, err := o.shell.deps.Mod.ApplyPreset(ctx, preset.ID)
+		result, err := o.app.deps.Mod.ApplyPreset(ctx, preset.ID)
 		fairy.Go(func() {
 			p.busy = ""
-			o.shell.scheduleModRefresh(false)
+			if main := o.app.main; main != nil {
+				main.scheduleModRefresh(false)
+			}
 			if o.ctx.Err() != nil {
 				return
 			}

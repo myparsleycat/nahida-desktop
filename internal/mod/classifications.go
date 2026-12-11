@@ -21,6 +21,8 @@ import (
 
 const classificationsMetadataKey = "classifications"
 
+const EventClassificationsChanged = "mod:classifications-changed"
+
 // classifiedSubGroupDepth is how many levels below a top-level folder can carry an assignment.
 // The bound keeps the character listing from walking into mod contents.
 const classifiedSubGroupDepth = 2
@@ -142,6 +144,7 @@ func (m *Mod) SaveClassification(
 	if err := client.ModClassifications.Save(ctx, row, groupRows); err != nil {
 		return Classification{}, err
 	}
+	m.emitEvent(EventClassificationsChanged)
 	saved, err := client.ModClassifications.FindByID(ctx, row.ID)
 	if err != nil {
 		return Classification{}, err
@@ -157,7 +160,11 @@ func (m *Mod) DeleteClassification(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	return client.ModClassifications.Delete(ctx, id)
+	if err := client.ModClassifications.Delete(ctx, id); err != nil {
+		return err
+	}
+	m.emitEvent(EventClassificationsChanged)
+	return nil
 }
 
 // SetActiveClassification selects the classification the sidebar groups by; nil restores the plain folder list.
@@ -175,7 +182,11 @@ func (m *Mod) SetActiveClassification(ctx context.Context, gameID string, id *st
 			return errors.New("CLASSIFICATION_NOT_FOUND")
 		}
 	}
-	return client.ModClassifications.SetActive(ctx, gameID, id)
+	if err := client.ModClassifications.SetActive(ctx, gameID, id); err != nil {
+		return err
+	}
+	m.emitEvent(EventClassificationsChanged)
+	return nil
 }
 
 // SetCharacterClassification assigns a character folder to a group, or clears the assignment
@@ -266,6 +277,7 @@ func (m *Mod) SetCharacterClassification(
 			return err
 		}
 		m.rememberClassifiedFolder(*game, folderPath)
+		m.emitEvent(EventClassificationsChanged)
 		return nil
 	}
 	// Clearing an assignment must not create metadata for a folder that never had any.
@@ -278,6 +290,7 @@ func (m *Mod) SetCharacterClassification(
 		return err
 	}
 	m.forgetClassifiedFolder(*game, folderPath)
+	m.emitEvent(EventClassificationsChanged)
 	return nil
 }
 

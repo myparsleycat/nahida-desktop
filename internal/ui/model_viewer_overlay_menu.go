@@ -75,7 +75,7 @@ func (o *viewerOverlayMenus) view(index int) *viewerOverlayMenuView {
 
 // overlayInViewer reports whether the menus float over the viewer instead of standing above the toggles.
 func (v *ModelViewer) overlayInViewer() bool {
-	if s := v.shell; s != nil && s.settingsLoaded(setting.KeyModelViewerOverlayInViewer) {
+	if s := v.app; s != nil && s.settingsLoaded(setting.KeyModelViewerOverlayInViewer) {
 		return s.boolSetting(setting.KeyModelViewerOverlayInViewer)
 	}
 	return true

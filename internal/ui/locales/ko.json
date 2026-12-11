@@ -4266,6 +4266,9 @@
     }
   },
   "shell": {
+    "unsaved_title": "저장하지 않은 변경 사항을 버리시겠습니까?",
+    "unsaved_description": "창을 닫으면 저장하지 않은 편집 내용이 사라집니다.",
+    "unsaved_discard": "버리고 닫기",
     "not_ported": "이 화면은 아직 사용할 수 없습니다.",
     "setting_save_failed": "설정을 저장하지 못했습니다.",
     "setting_load_failed": "설정을 불러오지 못했습니다.",

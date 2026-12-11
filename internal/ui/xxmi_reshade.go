@@ -23,24 +23,29 @@ const (
 )
 
 type reshadePage struct {
-	// pending holds a game's switch state until its saved config is read back, so the switch does not flip twice.
-	pending map[string]bool
+	*reshadeOperations
+
 	// wantedVersion is the version choice being applied, shown until the status is read back. A version is
 	// downloaded before it is stored, so the select stays disabled while one applies.
-	wantedVersion  *string
+	wantedVersion *string
+
+	selected      []string
+	category      string
+	search        string
+	presetEffects *reshade.PresetEffects
+	presetBusy    bool
+}
+
+type reshadeOperations struct {
+	pending        map[string]bool
 	settingVersion bool
 	// applyingVersion is wantedVersion as the backend names it in its download progress.
 	applyingVersion string
 	versionProgress string
 
-	selected []string
 	// effectsRunning is the effect package change in progress: effectsBatch for the selected packages, or the ID of
 	// the one package removed from its row.
 	effectsRunning string
-	category       string
-	search         string
-	presetEffects  *reshade.PresetEffects
-	presetBusy     bool
 }
 
 func (s *Shell) reshadeSettingsPage() *fairy.El {
@@ -145,14 +150,17 @@ func (s *Shell) applyReShadeVersion() {
 	version := *r.wantedVersion
 	r.settingVersion = true
 	r.applyingVersion, r.versionProgress = strings.TrimPrefix(strings.TrimSpace(version), "v"), ""
-	s.background(func(ctx context.Context) {
-		err := s.deps.ReShade.SetVersion(ctx, version)
+	a := s.App
+	a.backgroundXXMI(func(ctx context.Context) {
+		err := a.deps.ReShade.SetVersion(ctx, version)
 		fairy.Go(func() {
 			r.settingVersion, r.versionProgress = false, ""
 			if err != nil {
-				s.xxmiFail(err, "reshade-set-version", map[string]any{"version": version}, "")
+				a.xxmiFail(err, "reshade-set-version", map[string]any{"version": version}, "")
 			}
-			s.xxmi.reshadeStatus.invalidate()
+			if main := a.main; main != nil {
+				main.xxmi.reshadeStatus.invalidate()
+			}
 		})
 	})
 }
@@ -227,29 +235,42 @@ func (s *Shell) reshadeGameRow(importer string) *fairy.El {
 		text,
 		kit.IconButton(lucide.FolderOpen, func() { s.openReShadeFolder(importer, "game") }, kit.Small,
 			kit.Tooltip(folder)).Label(importer+": "+folder),
-		kit.Switch(enabled, func(next bool) { s.setReShadeEnabled(importer, next) },
-			kit.Disabled(!config.loaded || isPending || unsupported && !enabled)).Label(importer),
+		kit.Switch(
+			enabled,
+			func(next bool) { s.setReShadeEnabled(importer, next) },
+			kit.Disabled(
+				!config.loaded || isPending || s.xxmi.busy["save-importer:"+importer] || unsupported && !enabled,
+			),
+		).
+			Label(importer),
 	).Gap(12).Align(fairy.Center).PadXY(0, 12)
 }
 
 func (s *Shell) setReShadeEnabled(importer string, enabled bool) {
 	x := &s.xxmi
 	r := &x.reshade
+	busyID := "save-importer:" + importer
+	if x.busy[busyID] {
+		return
+	}
+	x.busy[busyID] = true
 	r.pending[importer] = enabled
-	s.background(func(ctx context.Context) {
+	a := s.App
+	a.backgroundXXMI(func(ctx context.Context) {
 		// The config is read again so a change saved on the importer's page is not written back stale.
-		current, err := s.deps.XXMI.GetImporterConfig(ctx, importer)
+		current, err := a.deps.XXMI.GetImporterConfig(ctx, importer)
 		if err == nil {
 			current.ReShade.Enabled = enabled
-			err = s.deps.XXMI.SaveImporterConfig(ctx, importer, current)
+			err = a.deps.XXMI.SaveImporterConfig(ctx, importer, current)
 		}
 		fairy.Go(func() {
 			if err != nil {
-				s.xxmiFail(err, "reshade-toggle", map[string]any{"importer": importer, "enabled": enabled},
+				a.xxmiFail(err, "reshade-toggle", map[string]any{"importer": importer, "enabled": enabled},
 					importer+": "+err.Error())
 			}
 			delete(r.pending, importer)
-			keyed(x.configs, importer).invalidate()
+			delete(x.busy, busyID)
+			a.importerSaveFinished(importer)
 		})
 	})
 }
@@ -324,15 +345,18 @@ func (s *Shell) effectPackagesSection() *fairy.El {
 			return
 		}
 		r.effectsRunning = source
-		s.background(func(ctx context.Context) {
+		a := s.App
+		a.backgroundXXMI(func(ctx context.Context) {
 			err := action(ctx)
 			fairy.Go(func() {
 				r.effectsRunning = ""
 				if err != nil {
-					s.xxmiFail(err, "reshade-effects", map[string]any{"packages": ids}, "")
+					a.xxmiFail(err, "reshade-effects", map[string]any{"packages": ids}, "")
 				}
 				// A failed batch still applies to the packages before the failure.
-				x.effects.invalidate()
+				if main := a.main; main != nil {
+					main.xxmi.effects.invalidate()
+				}
 				r.selected = slices.DeleteFunc(r.selected, func(id string) bool { return slices.Contains(ids, id) })
 			})
 		})

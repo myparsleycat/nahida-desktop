@@ -36,6 +36,12 @@ func menuMakerPreviewScale(settings menumaker.MenuMakerSettings) float32 {
 func (s *Shell) menuMakerToolPage(cx *fairy.Cx) *fairy.El {
 	m := &s.tools.menuMaker
 	if !m.loaded {
+		if m.loadFailed {
+			return fairy.Col(
+				fairy.Text(T("shell.setting_load_failed")),
+				kit.Button(T("page.setting.acc.retry"), func() { s.menuMakerReady(nil) }, kit.Ghost, kit.Small),
+			).Gap(8).Grow(1).Center()
+		}
 		s.menuMakerReady(nil)
 		return fairy.Col(kit.Spinner(20)).Grow(1).Center()
 	}

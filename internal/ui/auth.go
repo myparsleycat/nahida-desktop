@@ -96,10 +96,11 @@ func (s *Shell) loginProgress() *fairy.El {
 
 // startLogin opens the web sign-in and waits for its deep link. A successful sign-in from the auth screen
 // returns to the previous screen.
-func (s *Shell) startLogin() {
-	// Auth.StartLogin registers here on the UI thread, so the latest click owns the login and the one it replaces
-	// ends as replaced.
-	ctx, cancel := context.WithCancel(context.Background())
+func (s *App) startLogin() {
+	if s.login.busy {
+		return
+	}
+	ctx, cancel := context.WithCancel(s.ctx)
 	s.login = loginState{busy: true, cancel: cancel, seq: s.login.seq + 1}
 	seq := s.login.seq
 	run := s.deps.Auth.StartLogin(ctx, func(page string, openErr error) {
@@ -125,20 +126,21 @@ func (s *Shell) startLogin() {
 			s.login = loginState{seq: seq}
 			switch {
 			// Its auth:update handler has already run when it succeeded.
-			case err == nil && s.signedIn():
-				if s.router.Current() == RouteAuth && !s.router.Back() {
-					s.navigate(RouteMod)
+			case err == nil:
+				if main := s.main; main != nil && main.signedIn() &&
+					main.router.Current() == RouteAuth && !main.router.Back() {
+					main.navigate(RouteMod)
 				}
 			case expired:
-				s.toasts.Show(kit.ToastInfo, T("page.auth.expired"), "")
+				s.toast(nil, kit.ToastInfo, T("page.auth.expired"), "")
 			case err != nil && !cancelled:
-				s.toasts.Show(kit.ToastError, T("page.auth.error"), err.Error())
+				s.toast(nil, kit.ToastError, T("page.auth.error"), err.Error())
 			}
 		})
 	}()
 }
 
-func (s *Shell) stopLogin() {
+func (s *App) stopLogin() {
 	if s.login.cancel != nil {
 		s.login.cancel()
 	}
@@ -157,16 +159,17 @@ func (s *Shell) copyLoginLink() {
 	s.login.copied = true
 	s.login.copySeq++
 	seq, copySeq := s.login.seq, s.login.copySeq
+	a := s.App
 	time.AfterFunc(1500*time.Millisecond, func() {
 		fairy.Go(func() {
-			if s.login.seq == seq && s.login.copySeq == copySeq {
-				s.login.copied = false
+			if a.login.seq == seq && a.login.copySeq == copySeq {
+				a.login.copied = false
 			}
 		})
 	})
 }
 
-func (s *Shell) reopenLoginPage() {
+func (s *App) reopenLoginPage() {
 	page, seq := s.login.page, s.login.seq
 	if page == "" {
 		return

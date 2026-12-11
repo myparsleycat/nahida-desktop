@@ -289,7 +289,7 @@ func (s *Lifecycle) rollbackPending(path string, err error) error {
 
 func (s *Lifecycle) retireRollback(ctx context.Context, root, target, id string) (string, func(), error) {
 	if _, err := requireFolder(root, target, id); err != nil {
-		located, findErr := findSiblingFolder(ctx, root, filepath.Dir(target), id)
+		located, findErr := FindSiblingFolder(ctx, root, filepath.Dir(target), id)
 		if findErr != nil {
 			return "", nil, s.rollbackPending(target, errors.Join(err, findErr))
 		}

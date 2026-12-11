@@ -45,7 +45,8 @@ type togglePresetCopy struct {
 // SetTogglePresetStore chooses where toggle presets are stored. Choosing for the first time only records the
 // choice; switching copies every preset to the new store, verifies the copies, records the choice, and then
 // removes the presets from the old store. A copy that fails leaves the choice unchanged.
-func (m *Mod) SetTogglePresetStore(ctx context.Context, store string) (TogglePresetMigration, error) {
+func (m *Mod) SetTogglePresetStore(ctx context.Context, store string) (migration TogglePresetMigration, err error) {
+	defer m.notifyTogglePresetsChanged(&err)
 	m.togglePresetMu.Lock()
 	defer m.togglePresetMu.Unlock()
 
@@ -60,7 +61,7 @@ func (m *Mod) SetTogglePresetStore(ctx context.Context, store string) (TogglePre
 	if err != nil {
 		return TogglePresetMigration{}, err
 	}
-	migration := TogglePresetMigration{
+	migration = TogglePresetMigration{
 		From: current, To: store, Orphaned: []string{}, Ambiguous: []string{}, Failed: []string{},
 	}
 	if current == store {

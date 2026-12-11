@@ -106,7 +106,7 @@ func (p *importerPage) reset(key string) {
 }
 
 func (p *importerPage) dirty(saved *query[xxmi.ImporterConfig]) bool {
-	return p.draft != nil && saved.loaded && !sameConfig(*p.draft, saved.value) || len(p.d3dx) > 0
+	return p.draft != nil && saved != nil && saved.loaded && !sameConfig(*p.draft, saved.value) || len(p.d3dx) > 0
 }
 
 func (p *importerPage) discard() {
@@ -242,8 +242,18 @@ func (s *Shell) importerSettingsPage(key string) *fairy.El {
 	if p.key != key {
 		p.reset(key)
 	}
+	if !p.saving && x.busy["save-importer:"+key] {
+		return fairy.Box(kit.Spinner(20)).Grow(1).Center().
+			Role(fairy.RoleProgressBar).Label(T("page.setting.xxmi.builtin.operationInProgress"))
+	}
 	saved := s.importerConfig(key)
 	if !saved.loaded {
+		if saved.err != nil {
+			return fairy.Col(
+				fairy.Text(saved.err.Error()).Color(t.Destructive),
+				kit.Button(T("page.setting.xxmi.dllVersionRetry"), saved.invalidate, kit.Ghost),
+			).Grow(1).Center().Gap(8)
+		}
 		return fairy.Box().Grow(1)
 	}
 	fetch(s, &p.verification, func(ctx context.Context) (*xxmi.PackageVerification, error) {
@@ -365,9 +375,11 @@ func (s *Shell) importerSettingsPage(key string) *fairy.El {
 // saveImporter saves the draft, or next when installing a package with it. The d3dx.ini values go in first, so
 // the settings the save writes win over one for an option they manage.
 func (s *Shell) saveImporter(ic *importerContext, install *packageInstall) {
-	x := &s.xxmi
 	p := ic.p
-	if p.saving {
+	a, windowCtx := s.App, s.ctx
+	key := ic.key
+	busyID := "save-importer:" + key
+	if a.xxmiOperations.busy[busyID] {
 		return
 	}
 	next := ic.c
@@ -375,55 +387,67 @@ func (s *Shell) saveImporter(ic *importerContext, install *packageInstall) {
 		!ic.isInstalledPackage(next.PackageVersion.Pinned) {
 		return
 	}
-	key := ic.key
 	d3dx := p.d3dx
+	a.xxmiOperations.busy[busyID] = true
 	p.saving = true
-	s.backgroundXXMI(func(ctx context.Context) {
+	a.backgroundXXMI(func(ctx context.Context) {
 		err := func() error {
 			// A disabled importer never launches, so a game folder that no longer holds the game must not keep it
 			// from being turned off.
 			if next.GameFolder != "" && next.Enabled {
-				folder, err := s.deps.XXMI.ValidateGameFolder(ctx, key, next.GameFolder)
+				folder, err := a.deps.XXMI.ValidateGameFolder(ctx, key, next.GameFolder)
 				if err != nil {
 					return err
 				}
 				next.GameFolder = folder.Path
 			}
 			if len(d3dx) > 0 {
-				if err := s.deps.XXMI.SetD3DXOptions(ctx, key, d3dx); err != nil {
+				if err := a.deps.XXMI.SetD3DXOptions(ctx, key, d3dx); err != nil {
 					return err
 				}
 			}
 			if install != nil {
-				return s.deps.XXMI.InstallImporterPackage(ctx, xxmi.InstallImporterPackageInput{
+				return a.deps.XXMI.InstallImporterPackage(ctx, xxmi.InstallImporterPackageInput{
 					Importer: key, Version: install.version, AllowUnsigned: install.allowUnsigned, Config: &next,
 				})
 			}
-			return s.deps.XXMI.SaveImporterConfigWithLibraries(ctx, key, next)
+			return a.deps.XXMI.SaveImporterConfigWithLibraries(ctx, key, next)
 		}()
 		fairy.Go(func() {
-			p.saving = false
+			delete(a.xxmiOperations.busy, busyID)
+			if main := a.main; main != nil && main.ctx == windowCtx {
+				page := &main.xxmi.importer
+				if page.key == key {
+					page.saving = false
+					if err == nil {
+						page.packageDialog, page.draft, page.d3dx, page.pickingDLL = "", nil, nil, false
+					}
+				}
+			}
+			a.importerSaveFinished(key)
 			if err != nil {
 				message := importerFolderMessage(err)
 				if message == "" && strings.Contains(err.Error(), "XXMI_BUSY") {
 					message = T("page.setting.xxmi.builtin.d3dx.busy")
 				}
-				s.xxmiFail(err, "save-importer", map[string]any{"importer": key}, message)
-				return
-			}
-			if p.key == key {
-				p.packageDialog, p.draft, p.d3dx, p.pickingDLL = "", nil, nil, false
-				p.verification.invalidate()
-				p.d3dxOptions.invalidate()
-				p.modFolder.invalidate()
-			}
-			x.refresh()
-			// Listing games makes the backend follow a moved importer folder with the games that use it.
-			if s.mods.started {
-				s.loadGames(false)
+				a.xxmiFail(err, "save-importer", map[string]any{"importer": key}, message)
 			}
 		})
 	})
+}
+
+func (a *App) importerSaveFinished(key string) {
+	if main := a.main; main != nil {
+		if query := main.xxmi.configs[key]; query != nil {
+			query.loaded = false
+		}
+		main.refreshXXMI()
+		main.invalidateImporterFiles(key)
+		// Listing games makes the backend follow a moved importer folder with the games that use it.
+		if main.mods.started {
+			main.loadGames(false)
+		}
+	}
 }
 
 // numberBounds limits a number field as the React input's min and max did; has* leave a side open.
@@ -961,7 +985,7 @@ func (s *Shell) importerPackageTab(ic *importerContext) []*fairy.El {
 						warnings, err = s.deps.XXMI.RestoreOfficialDLL(ctx, key)
 						return err
 					}, func() {
-						s.xxmi.refresh()
+						s.refreshXXMI()
 						p.verification.invalidate()
 						s.invalidateImporterFiles(key)
 						s.toasts.Show(kit.ToastSuccess, T(prefix+"officialDllRestored"), "")
@@ -1583,7 +1607,7 @@ func (s *Shell) importerToolsTab(ic *importerContext) []*fairy.El {
 			s.xxmiAction("repair-package:"+key, func(ctx context.Context) error {
 				return s.deps.XXMI.RepairImporterPackage(ctx, key)
 			}, func() {
-				x.refresh()
+				s.refreshXXMI()
 				p.verification.invalidate()
 				s.invalidateImporterFiles(key)
 				s.toasts.Show(kit.ToastSuccess, T(prefix+"packageRepaired"), "")

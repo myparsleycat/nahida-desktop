@@ -182,7 +182,7 @@ func (v *ModelViewer) openWallpaperMaker() {
 	if v.wallpaper != nil && len(v.wallpaper.Shots) > 0 {
 		m.edit(WallpaperSequence{ID: newSequenceID(), Name: v.wallpaper.Sequence, Shots: cloneShots(v.wallpaper.Shots)})
 	}
-	if v.path != "" && v.shell.deps.Mod != nil {
+	if v.path != "" && v.app.deps.Mod != nil {
 		v.loadWallpaperSequences(m)
 	} else {
 		m.loading = false
@@ -191,8 +191,8 @@ func (v *ModelViewer) openWallpaperMaker() {
 
 func (v *ModelViewer) loadWallpaperSequences(m *wallpaperMaker) {
 	path, toasts := v.path, v.toasts
-	v.shell.background(func(ctx context.Context) {
-		raw, err := v.shell.deps.Mod.GetWallpaperSequences(ctx, path)
+	v.app.background(func(ctx context.Context) {
+		raw, err := v.app.deps.Mod.GetWallpaperSequences(ctx, path)
 		var sequences []WallpaperSequence
 		if err == nil && len(raw) > 0 {
 			if err = json.Unmarshal(raw, &sequences); err != nil {
@@ -230,16 +230,17 @@ func (v *ModelViewer) switchSequence(id string) {
 // ConfirmClose reports whether the viewer can close now. With unsaved Wallpaper Maker changes it asks the user
 // first and runs close once they agree to drop them.
 func (v *ModelViewer) ConfirmClose(close func()) bool {
-	m := v.maker
-	if m == nil || !m.dirty {
+	if !v.hasUnsavedSequence() {
 		return true
 	}
 	v.discardThen(func() {
-		m.dirty = false
+		v.maker.dirty = false
 		close()
 	})
 	return false
 }
+
+func (v *ModelViewer) hasUnsavedSequence() bool { return v.maker != nil && v.maker.dirty }
 
 // discardThen runs next at once, or after the user agrees to drop the draft's unsaved changes.
 func (v *ModelViewer) discardThen(next func()) {
@@ -624,7 +625,7 @@ func (v *ModelViewer) takeThumbnail(m *wallpaperMaker) {
 		return
 	}
 	m.thumbKey, m.thumbBusy = 0, true
-	v.shell.background(func(context.Context) {
+	v.app.background(func(context.Context) {
 		pixels, err := frame.NRGBA()
 		frame.Release()
 		var small *image.NRGBA

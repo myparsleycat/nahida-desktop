@@ -12,6 +12,7 @@ import (
 	"github.com/myparsleycat/fairy/keyboard"
 	"github.com/myparsleycat/fairy/kit"
 
+	"nahida.live/desktop/internal/agent"
 	"nahida.live/desktop/internal/gamelink"
 	"nahida.live/desktop/internal/infra"
 	"nahida.live/desktop/internal/mod"
@@ -49,6 +50,7 @@ type GameOverlayOptions struct {
 	ClosePanel func()
 	// OpenApp shows the main window.
 	OpenApp          func()
+	OpenAgent        func(agent.AgentScope, string)
 	RequestFrame     func()
 	RequestReload    func()
 	RequestReloadNow func()
@@ -58,7 +60,7 @@ type GameOverlayOptions struct {
 // GameOverlay is the view drawn inside a running game. The HUD leaves input to the game; the panel opens with the
 // overlay shortcut and receives the game's input while open. Its state belongs to the UI thread.
 type GameOverlay struct {
-	shell        *Shell
+	app          *App
 	opts         GameOverlayOptions
 	win          *fairy.Window
 	ctx          context.Context
@@ -122,11 +124,11 @@ type GameOverlay struct {
 	panelDrag  *overlayPanelDrag
 }
 
-func (s *Shell) NewGameOverlay(opts GameOverlayOptions) *GameOverlay {
+func (s *App) NewGameOverlay(opts GameOverlayOptions) *GameOverlay {
 	ctx, cancel := context.WithCancel(context.Background())
 	return &GameOverlay{
 		ctx: ctx, cancel: cancel,
-		shell: s, opts: opts, tab: gameOverlayTabMods, prefs: s.newOverlayPrefs(), reloadOnClose: true, notices: true,
+		app: s, opts: opts, tab: gameOverlayTabMods, prefs: s.newOverlayPrefs(), reloadOnClose: true, notices: true,
 		keys: overlayKeys{activeOnly: true}, liveOverrides: map[string]map[string]struct{}{},
 	}
 }
@@ -146,7 +148,7 @@ func (o *GameOverlay) Close() {
 func (o *GameOverlay) Wait() { o.workers.Wait() }
 
 func (o *GameOverlay) background(work func(context.Context)) {
-	o.runAfter(o.shell.deps.Ready, work)
+	o.runAfter(o.app.deps.Ready, work)
 }
 
 func (o *GameOverlay) backgroundRead(work func(context.Context)) {
@@ -154,9 +156,9 @@ func (o *GameOverlay) backgroundRead(work func(context.Context)) {
 }
 
 func (o *GameOverlay) libraryReady(ctx context.Context) error {
-	ready := o.shell.deps.LibraryReady
+	ready := o.app.deps.LibraryReady
 	if ready == nil {
-		ready = o.shell.deps.Ready
+		ready = o.app.deps.Ready
 	}
 	if ready != nil {
 		return ready(ctx)
@@ -188,13 +190,13 @@ func (o *GameOverlay) post(fn func()) {
 
 // UseGameOverlayShortcut sets how a shortcut recorded in the settings is checked: change registers it while a
 // game runs and reports shortcut.ErrTaken when another program holds it.
-func (s *Shell) UseGameOverlayShortcut(change func(keyboard.Chord) error) {
+func (s *App) UseGameOverlayShortcut(change func(keyboard.Chord) error) {
 	s.gameOverlayShortcut = change
 }
 
 // GameOverlayShortcutTaken tells the user that the overlay shortcut could not be registered for a game.
-func (s *Shell) GameOverlayShortcutTaken(chord string) {
-	s.toasts.Show(kit.ToastError, T("gameOverlay.shortcutTaken", "chord", chord), "")
+func (s *App) GameOverlayShortcutTaken(chord string) {
+	s.toast(nil, kit.ToastError, T("gameOverlay.shortcutTaken", "chord", chord), "")
 }
 
 // SetGame sets the game process the overlay covers and reads its registered game.
@@ -224,7 +226,7 @@ func (o *GameOverlay) readGame() {
 		return
 	}
 	o.backgroundRead(func(ctx context.Context) {
-		game, err := o.shell.deps.Mod.GameForImporter(ctx, target.Importer, target.ExePath)
+		game, err := o.app.deps.Mod.GameForImporter(ctx, target.Importer, target.ExePath)
 		o.post(func() {
 			if readSeq == o.gameReadSeq && gameSeq == o.gameSeq && panelSeq == o.panelSeq {
 				o.finishGameRead(game, err)
@@ -361,7 +363,7 @@ func (o *GameOverlay) SetPanel(open bool) {
 	o.panel = open
 	o.panelSeq++
 	if open {
-		o.shell.settingsLoaded(gameOverlayPreloadKeys...)
+		o.app.settingsLoaded(gameOverlayPreloadKeys...)
 		o.hud = hudNotices{}
 		// A game may have been registered in the main window since the session started.
 		o.retryGame()
@@ -616,7 +618,7 @@ func (o *GameOverlay) report(err error, operation string, fields map[string]any)
 	if o.game != nil {
 		fields["gameID"], fields["game"] = o.game.ID, o.game.Game
 	}
-	_ = infra.ReportError(o.shell.deps.Log, err, "GameOverlay", infra.Diagnostic{
+	_ = infra.ReportError(o.app.deps.Log, err, "GameOverlay", infra.Diagnostic{
 		Operation: "game-overlay." + operation, Fields: fields,
 	})
 }
@@ -647,7 +649,7 @@ func (o *GameOverlay) linkStatus() string {
 }
 
 func (o *GameOverlay) View(cx *fairy.Cx) *fairy.El {
-	t := Theme(o.shell.Dark(), false, o.shell.font)
+	t := Theme(o.app.Dark(), false, o.app.font)
 	// The overlay has no title bar, so dialogs centre on the whole game window.
 	t.DialogTopInset = 0
 	kit.Use(t)

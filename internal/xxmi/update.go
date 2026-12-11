@@ -62,6 +62,50 @@ type UpdateProgress struct {
 	Index     int      `json:"index,omitempty"`
 }
 
+const EventUpdateInstall = "xxmi:update-install"
+
+type UpdateInstallState struct {
+	run               int64
+	Importers         []string
+	Packages          []string
+	Package           string
+	Index             int
+	Downloaded, Total int64
+	Downloading       bool
+}
+
+func (x *XXMI) UpdateInstallState() *UpdateInstallState {
+	state := x.updateInstall.Load()
+	if state == nil {
+		return nil
+	}
+	current := *state
+	current.Importers = slices.Clone(state.Importers)
+	current.Packages = slices.Clone(state.Packages)
+	return &current
+}
+
+func (x *XXMI) setUpdateInstall(state *UpdateInstallState) {
+	x.updateInstall.Store(state)
+	if x.eventEmit != nil {
+		x.eventEmit(EventUpdateInstall, state != nil)
+	}
+}
+
+func (x *XXMI) updateInstallDownload(run int64, downloaded, total int64, downloading bool) {
+	for {
+		state := x.updateInstall.Load()
+		if state == nil || state.run != run {
+			return
+		}
+		next := *state
+		next.Downloaded, next.Total, next.Downloading = downloaded, total, downloading
+		if x.updateInstall.CompareAndSwap(state, &next) {
+			return
+		}
+	}
+}
+
 type updateRunKey struct{}
 
 func updateRunOf(ctx context.Context) (int64, bool) {
@@ -491,6 +535,14 @@ func (x *XXMI) installUpdates(
 	ctx context.Context, importer string, targets []string, lease *elevated.FileLease,
 ) ([]string, error) {
 	ctx = withDLLExclusionAttempt(ctx)
+	run := x.updateRunSeq.Add(1)
+	preparing := &UpdateInstallState{run: run}
+	if importer != "" {
+		preparing.Importers = []string{importer}
+	}
+	x.setUpdateInstall(preparing)
+	defer x.setUpdateInstall(nil)
+
 	// Each package install below times its own stages.
 	watch := infra.NewStallWatch(x.log, "XXMI.InstallUpdates", "install-updates", map[string]any{"importer": importer})
 	watch.Stage("check-updates")
@@ -520,12 +572,12 @@ func (x *XXMI) installUpdates(
 		}
 	}
 
-	run, reporting := int64(0), len(order) > 0 && x.eventEmit != nil
+	state := UpdateInstallState{run: run, Importers: importers, Packages: order}
+	reporting := len(order) > 0 && x.eventEmit != nil
+	ctx = context.WithValue(ctx, updateRunKey{}, run)
 	if reporting {
-		run = x.updateRunSeq.Add(1)
-		ctx = context.WithValue(ctx, updateRunKey{}, run)
 		x.eventEmit("xxmi:update-progress", UpdateProgress{
-			Run: run, Stage: "start", Importers: importers, Packages: order,
+			Run: run, Stage: "start", Importers: slices.Clone(importers), Packages: slices.Clone(order),
 		})
 		defer x.eventEmit("xxmi:update-progress", UpdateProgress{Run: run, Stage: "end"})
 	}
@@ -542,6 +594,9 @@ func (x *XXMI) installUpdates(
 		// first one reports the package; the later ones count toward the package reported last.
 		if !slices.Contains(started, status.Package) {
 			started = append(started, status.Package)
+			current := state
+			current.Package, current.Index = status.Package, len(started)
+			x.setUpdateInstall(&current)
 			if reporting {
 				x.eventEmit("xxmi:update-progress", UpdateProgress{
 					Run: run, Stage: "package", Package: status.Package, Index: len(started),

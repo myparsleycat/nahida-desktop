@@ -165,7 +165,7 @@ func missingDependenciesConfirmation(name string, missing []string, enable func(
 // runToggle renames the mod folder. A second request for the same mod would target a path that no longer
 // exists, and an exclusive toggle renames the whole folder, so overlapping requests are refused.
 func (s *Shell) runToggle(info mod.ModInfo, groupPath string, exclusive bool) {
-	m := &s.mods
+	m := &s.modOperations
 	if _, busy := m.toggling[info.Path]; busy {
 		return
 	}
@@ -208,11 +208,19 @@ func (s *Shell) runToggle(info mod.ModInfo, groupPath string, exclusive bool) {
 			if exclusive {
 				delete(m.exclusive, groupPath)
 			}
-			if err != nil {
-				s.showModToggleError(err)
+			main := s.main
+			if main == nil {
 				return
 			}
-			s.applyListing(groupPath, group)
+			if err != nil {
+				main.showModToggleError(err)
+				return
+			}
+			if main == s {
+				main.applyListing(groupPath, group)
+			} else {
+				main.scheduleModRefresh(false)
+			}
 		})
 	})
 }
@@ -366,7 +374,7 @@ func (s *Shell) modMenuItems(info mod.ModInfo) []kit.MenuItem {
 		items = append(items,
 			kit.MenuItem{
 				Label: T("page.mod.context-menu.open-gamebanana"), Icon: lucide.ExternalLink,
-				OnClick: func() { s.navigatePath("/gamebanana?mod=" + strconv.FormatInt(id, 10)) },
+				OnClick: func() { s.NavigatePath("/gamebanana?mod=" + strconv.FormatInt(id, 10)) },
 			},
 			kit.MenuItem{Separator: true},
 		)
@@ -821,9 +829,19 @@ type extractAsk struct {
 	answer   chan string
 }
 
-type downloadAsk struct {
+type downloadExtractPrompt struct {
 	requestID string
 	fileName  string
+}
+
+func (s *App) removeDownloadExtractPrompt(id string) bool {
+	for i, prompt := range s.downloadExtractPrompts {
+		if prompt.requestID == id {
+			s.downloadExtractPrompts = slices.Delete(s.downloadExtractPrompts, i, i+1)
+			return true
+		}
+	}
+	return false
 }
 
 // dropIntoGroup adds dropped folders and archives to the folder at groupPath, one after another, as the
@@ -847,8 +865,10 @@ func (s *Shell) dropIntoGroup(groupPath string, paths []string) {
 			if archive {
 				mode, err := s.archiveExtractMode(ctx, name, path)
 				if err != nil {
-					s.modError(err, "drop-archive", map[string]any{"path": path, "stage": "mode"})
-					s.toasts.Show(kit.ToastError, T("page.mod.drag_drop.processing_error"), "")
+					if !infra.IsCancellationError(err) {
+						s.modError(err, "drop-archive", map[string]any{"path": path, "stage": "mode"})
+						s.toasts.Show(kit.ToastError, T("page.mod.drag_drop.processing_error"), "")
+					}
 					continue
 				}
 				if mode == "" {
@@ -887,12 +907,16 @@ func (s *Shell) archiveExtractMode(ctx context.Context, name, path string) (stri
 		return "flatten_single_root", nil
 	}
 	answer := make(chan string, 1)
-	fairy.Go(func() { s.mods.extractAsks = append(s.mods.extractAsks, extractAsk{fileName: name, answer: answer}) })
+	fairy.Go(func() {
+		if s.ctx.Err() == nil {
+			s.mods.extractAsks = append(s.mods.extractAsks, extractAsk{fileName: name, answer: answer})
+		}
+	})
 	select {
 	case mode := <-answer:
 		return mode, nil
-	case <-ctx.Done():
-		return "", ctx.Err()
+	case <-s.ctx.Done():
+		return "", s.ctx.Err()
 	}
 }
 
@@ -934,11 +958,13 @@ func (s *Shell) extractDialog(cx *fairy.Cx) {
 	var fileName string
 	var answer func(mode string)
 	switch {
-	case m.downloadAsk != nil:
-		ask := m.downloadAsk
+	case len(s.downloadExtractPrompts) > 0:
+		ask := s.downloadExtractPrompts[0]
 		fileName = ask.fileName
 		answer = func(mode string) {
-			m.downloadAsk = nil
+			if !s.removeDownloadExtractPrompt(ask.requestID) {
+				return
+			}
 			var choice *string
 			if mode != "" {
 				choice = &mode
@@ -994,7 +1020,6 @@ func (s *Shell) showModDialogs(cx *fairy.Cx) {
 	s.togglePresetsDialog(cx)
 	s.classificationDialog(cx)
 	s.characterDialog(cx)
-	s.extractDialog(cx)
 	s.gameDialog(cx)
 	s.gameRenameDialog(cx)
 	s.nteLaunchDialog(cx)
@@ -1005,8 +1030,6 @@ func (s *Shell) showModDialogs(cx *fairy.Cx) {
 	s.outlineDialog(cx)
 	s.wuwaDialogs(cx)
 	s.zzmiDialogs(cx)
-	s.fixLogDialog(cx)
-	s.launchGuardDialogs(cx)
 	s.modelViewerDialog(cx)
 	s.bodyShapeDialog(cx)
 	s.touchProfileDialog(cx)

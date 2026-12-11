@@ -139,7 +139,7 @@ func (s *Shell) gbModHeader(data *gbModOverview) *fairy.El {
 	}
 	canToggle := access["Like_Add"] || access["Like_Trash"]
 	signedIn := g.session.data != nil && g.session.data.Authenticated
-	pending := g.likePending == key
+	pending := g.likePending[key]
 
 	tooltip := T("page.gamebanana.like_sign_in_required")
 	switch {

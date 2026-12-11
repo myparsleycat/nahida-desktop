@@ -314,13 +314,19 @@ func TestFourThousandOneFixerBackupStateAndRestore(t *testing.T) {
 
 	var mu sync.Mutex
 	var progress []Fixer4001ProgressEvent
-	service := NewWithOptions(Options{
+	var terminalState *Fixer4001State
+	var service *Service
+	service = NewWithOptions(Options{
 		FS: platform.NewFS(),
 		EventEmit: func(name string, data ...any) {
 			if name == fixer4001Event && len(data) == 1 {
 				if event, ok := data[0].(Fixer4001ProgressEvent); ok {
 					mu.Lock()
 					progress = append(progress, event)
+					if event.Code == "XXMI_RESTORE_SUCCESS" {
+						state := service.FourThousandOneFixerGetState()
+						terminalState = &state
+					}
 					mu.Unlock()
 				}
 			}
@@ -345,6 +351,9 @@ func TestFourThousandOneFixerBackupStateAndRestore(t *testing.T) {
 	stateAfter := service.FourThousandOneFixerGetState()
 	if stateAfter.IsBuilding || stateAfter.ActiveTask != nil || stateAfter.Progress != "XXMI_RESTORE_SUCCESS" {
 		t.Fatalf("state after restore = %#v", stateAfter)
+	}
+	if terminalState == nil || terminalState.IsBuilding || terminalState.ActiveTask != nil {
+		t.Fatalf("state when restore completion was emitted = %#v", terminalState)
 	}
 	if len(progress) < 3 || progress[len(progress)-1].Code != "XXMI_RESTORE_SUCCESS" {
 		t.Fatalf("progress = %#v", progress)

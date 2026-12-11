@@ -33,16 +33,8 @@ type computeAnimTool struct {
 	analysis   *tools.ComputeAnimAnalysis
 	loadErr    error
 	cancelLoad context.CancelFunc
-	// autoApply starts the conversion once the analysis allows it, for a
-	// reconversion.
-	autoApply bool
-	// busy names the request running: "apply", "restore" or "enable".
-	busy string
-	// progress is the last progress event for modPath, while loading or
-	// converting.
 	progress   *tools.ComputeAnimProgress
-	cancel     context.CancelFunc
-	cancelling bool
+	run        *computeAnimRun
 	// ask names the question shown over the dialog: "restore", "reconvert"
 	// or "".
 	ask    string
@@ -51,6 +43,18 @@ type computeAnimTool struct {
 	created    bool
 	showTracks bool
 	showKept   bool
+}
+
+type computeAnimRun struct {
+	toolRun
+	progress *tools.ComputeAnimProgress
+}
+
+func (ft *computeAnimTool) busy() string {
+	if ft.run != nil {
+		return ft.run.action
+	}
+	return ""
 }
 
 var computeAnimNoticeCodes = []string{
@@ -68,20 +72,20 @@ func (s *Shell) supportsComputeAnim() bool {
 
 // openComputeAnimDialog shows the animation interpolation dialog for the mod at modPath.
 func (s *Shell) openComputeAnimDialog(modPath, modName string) {
-	if s.tools.computeAnimDialog != nil || s.deps.Tools == nil {
+	if s.tools.computeAnimDialog != nil || s.toolOperations.computeAnim != nil || s.deps.Tools == nil {
 		return
 	}
-	s.tools.computeAnimDialog = newComputeAnimTool(s, modPath, modName, false)
+	s.tools.computeAnimDialog = newComputeAnimTool(s, modPath, modName)
 }
 
-func newComputeAnimTool(s *Shell, modPath, modName string, autoApply bool) *computeAnimTool {
-	ft := &computeAnimTool{shell: s, modPath: modPath, modName: modName, autoApply: autoApply}
+func newComputeAnimTool(s *Shell, modPath, modName string) *computeAnimTool {
+	ft := &computeAnimTool{shell: s, modPath: modPath, modName: modName}
 	ft.load()
 	return ft
 }
 
 func (ft *computeAnimTool) requestClose() {
-	if ft.busy != "" {
+	if ft.busy() != "" {
 		return
 	}
 	ft.dispose()
@@ -102,9 +106,9 @@ func (ft *computeAnimTool) dispose() {
 func (ft *computeAnimTool) load() {
 	path := ft.modPath
 	s := ft.shell
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(s.ctx)
 	ft.cancelLoad = cancel
-	s.background(func(context.Context) {
+	runAfter(ctx, s.deps.Ready, func(ctx context.Context) {
 		defer cancel()
 		result, err := s.deps.Tools.ComputeAnimAnalyze(ctx, path)
 		fairy.Go(func() {
@@ -121,18 +125,12 @@ func (ft *computeAnimTool) load() {
 				return len(track.Warnings) > 0
 			})
 			ft.showKept = !result.CanApply
-			if ft.autoApply {
-				ft.autoApply = false
-				if result.Generated == nil {
-					ft.apply()
-				}
-			}
 		})
 	})
 }
 
 func (ft *computeAnimTool) retry() {
-	if ft.busy != "" {
+	if ft.busy() != "" {
 		return
 	}
 	ft.analysis, ft.loadErr, ft.progress = nil, nil, nil
@@ -142,25 +140,10 @@ func (ft *computeAnimTool) retry() {
 // enableSource enables the disabled mod whose compressed files the analysis
 // could not read, which restores them, and analyzes it again.
 func (ft *computeAnimTool) enableSource() {
-	if ft.busy != "" {
-		return
-	}
-	ft.busy = "enable"
-	path := ft.modPath
-	s := ft.shell
-	s.background(func(ctx context.Context) {
-		enabled, err := s.deps.Mod.Toggle(ctx, path)
-		if err != nil {
-			s.modError(err, "enable-compute-animation-source", map[string]any{"modPath": path})
-		}
-		fairy.Go(func() {
-			ft.busy = ""
-			if err != nil {
-				s.showModToggleError(err)
-				return
-			}
-			ft.moveTo(enabled, filepath.Base(enabled), false)
-		})
+	path, a := ft.modPath, ft.shell.App
+	ft.start("enable", func(ctx context.Context, _ func(string)) (tools.ComputeAnimResult, error) {
+		enabled, err := a.deps.Mod.Toggle(ctx, path)
+		return tools.ComputeAnimResult{ModPath: enabled, ModName: filepath.Base(enabled)}, err
 	})
 }
 
@@ -179,22 +162,20 @@ func (ft *computeAnimTool) loadErrorCode() string {
 	return "COMPUTE_ANIM_" + match[1]
 }
 
-// moveTo follows the dialog to the mod a conversion created or a restore
-// enabled, and returns the dialog it opened there, or nil when this one was
-// closed.
-func (ft *computeAnimTool) moveTo(modPath, modName string, autoApply bool) *computeAnimTool {
+// moveTo follows the dialog to the mod a conversion created or a restore enabled.
+func (ft *computeAnimTool) moveTo(modPath, modName string) *computeAnimTool {
 	s := ft.shell
-	s.refreshListing()
-	if ft.closed || s.tools.computeAnimDialog != ft {
-		return nil
-	}
 	ft.dispose()
-	next := newComputeAnimTool(s, modPath, modName, autoApply)
+	next := newComputeAnimTool(s, modPath, modName)
 	s.tools.computeAnimDialog = next
 	return next
 }
 
 func (ft *computeAnimTool) report(err error, action string) error {
+	return reportComputeAnim(ft.shell.App, err, action, ft.modPath)
+}
+
+func reportComputeAnim(a *App, err error, action, path string) error {
 	if infra.IsCancellationError(err) {
 		return err
 	}
@@ -202,100 +183,155 @@ func (ft *computeAnimTool) report(err error, action string) error {
 	if _, ok := err.(infra.ContractError); ok { //nolint:errorlint // only an unwrapped contract error goes unlogged
 		return err
 	}
-	return infra.ReportError(ft.shell.deps.Log, err, "ComputeAnim."+action, infra.Diagnostic{
-		Operation: "compute-anim-" + action, Fields: map[string]any{"modPath": ft.modPath},
+	return infra.ReportError(a.deps.Log, err, "ComputeAnim."+action, infra.Diagnostic{
+		Operation: "compute-anim-" + action, Fields: map[string]any{"modPath": path},
 	})
 }
 
 func (ft *computeAnimTool) apply() {
-	a := ft.analysis
-	if ft.busy != "" || a == nil || !a.CanApply {
+	if ft.analysis == nil || !ft.analysis.CanApply {
 		return
 	}
-	ft.busy, ft.progress, ft.cancel, ft.cancelling = "apply", nil, nil, false
-	input := tools.ComputeAnimApplyInput{ModPath: ft.modPath, Digest: a.Digest}
-	s := ft.shell
-	s.background(func(parent context.Context) {
-		ctx, cancel := context.WithCancel(parent)
-		defer cancel()
-		fairy.Go(func() {
-			if ft.busy == "apply" {
-				ft.cancel = cancel
-			}
-		})
-		result, err := s.deps.Tools.ComputeAnimApply(ctx, input)
-		fairy.Go(func() {
-			ft.busy, ft.cancel, ft.cancelling, ft.progress = "", nil, false, nil
-			switch {
-			case infra.IsCancellationError(err):
-				s.toasts.Show(kit.ToastInfo, T(computeAnimPrefix+"cancelled"), "")
-			case err != nil:
-				s.toasts.Show(kit.ToastError, computeAnimErrorMessage(ft.report(err, "apply")), "")
-				if strings.Contains(err.Error(), computeanim.ErrorSourceChanged) {
-					ft.analysis = nil
-					ft.load()
-				}
-			default:
-				if next := ft.moveTo(result.ModPath, result.ModName, false); next != nil {
-					next.created = true
-				} else {
-					s.toasts.Show(kit.ToastSuccess, T(computeAnimPrefix+"created"), result.ModPath)
-				}
-			}
-		})
+	input := tools.ComputeAnimApplyInput{ModPath: ft.modPath, Digest: ft.analysis.Digest}
+	service := ft.shell.deps.Tools
+	ft.start("apply", func(ctx context.Context, _ func(string)) (tools.ComputeAnimResult, error) {
+		return service.ComputeAnimApply(ctx, input)
 	})
 }
 
-func (ft *computeAnimTool) stop() {
-	if ft.cancel != nil && !ft.cancelling {
-		ft.cancelling = true
-		ft.cancel()
-	}
-}
-
-// restore deletes the converted mod and moves the dialog to its original;
-// a reconversion then converts the original again.
 func (ft *computeAnimTool) restore(reconvert bool) {
 	ft.ask = ""
-	if ft.busy != "" {
-		return
+	service, path := ft.shell.deps.Tools, ft.modPath
+	action := "restore"
+	if reconvert {
+		action = "reconvert"
 	}
-	ft.busy = "restore"
-	path := ft.modPath
-	s := ft.shell
-	s.background(func(ctx context.Context) {
-		result, err := s.deps.Tools.ComputeAnimRestore(ctx, path)
-		fairy.Go(func() {
-			ft.busy = ""
-			if err != nil {
-				reported := ft.report(err, "restore")
-				if result.CleanupPendingPath != "" {
-					s.toasts.Show(kit.ToastWarning, T(computeAnimPrefix+"cleanup_pending"), result.CleanupPendingPath)
-				} else {
-					s.toasts.Show(kit.ToastError, computeAnimErrorMessage(reported), "")
-				}
-				if result.ModPath != "" {
-					ft.moveTo(result.ModPath, result.ModName, false)
-				}
-				return
-			}
-			if !reconvert {
-				message := T(computeAnimPrefix + "restored")
-				if !result.SourceEnabled {
-					message = T(computeAnimPrefix + "restored_disabled")
-				}
-				s.toasts.Show(kit.ToastSuccess, message, result.ModPath)
-			}
-			ft.moveTo(result.ModPath, result.ModName, reconvert)
+	ft.start(action, func(ctx context.Context, afterRestore func(string)) (tools.ComputeAnimResult, error) {
+		restored, err := service.ComputeAnimRestore(ctx, path)
+		if err != nil || !reconvert {
+			return restored, err
+		}
+		afterRestore(restored.ModPath)
+		analysis, err := service.ComputeAnimAnalyze(ctx, restored.ModPath)
+		if err != nil {
+			return restored, err
+		}
+		result, err := service.ComputeAnimApply(ctx, tools.ComputeAnimApplyInput{
+			ModPath: restored.ModPath, Digest: analysis.Digest,
 		})
+		if err != nil {
+			return restored, err
+		}
+		return result, nil
 	})
 }
 
-// onProgress takes a progress event of the folder the dialog is working on.
-func (ft *computeAnimTool) onProgress(event tools.ComputeAnimProgress) {
-	if platform.SamePathFold(event.ModPath, ft.modPath) && (ft.busy == "apply" || ft.analysis == nil) {
-		ft.progress = &event
+func (ft *computeAnimTool) start(
+	action string, work func(context.Context, func(string)) (tools.ComputeAnimResult, error),
+) {
+	a := ft.shell.App
+	if a.toolOperations.computeAnim != nil {
+		return
 	}
+	path := ft.modPath
+	ctx, cancel := context.WithCancel(a.ctx)
+	run := &computeAnimRun{toolRun: toolRun{path: path, name: ft.modName, action: action}}
+	if action == "apply" {
+		run.cancel = cancel
+	}
+	ft.run, a.toolOperations.computeAnim = run, run
+	go func() {
+		defer cancel()
+		var result tools.ComputeAnimResult
+		err := a.waitReady(ctx)
+		if err == nil {
+			result, err = work(ctx, func(path string) {
+				fairy.Go(func() { run.path, run.cancel = path, cancel })
+			})
+		}
+		if err != nil {
+			err = reportComputeAnim(a, err, action, path)
+		}
+		fairy.Go(func() { a.finishComputeAnim(run, result, err) })
+	}()
+}
+
+func (a *App) finishComputeAnim(run *computeAnimRun, result tools.ComputeAnimResult, err error) {
+	a.toolOperations.computeAnim = nil
+	var ft *computeAnimTool
+	if main := a.main; main != nil {
+		main.refreshListing()
+		if dialog := main.tools.computeAnimDialog; dialog != nil && dialog.run == run {
+			ft = dialog
+			ft.run = nil
+		}
+	}
+	converted := (run.action == "apply" || run.action == "reconvert") && err == nil
+	switch {
+	case infra.IsCancellationError(err):
+		a.toast(nil, kit.ToastInfo, T(computeAnimPrefix+"cancelled"), "")
+	case result.CleanupPendingPath != "":
+		a.toast(nil, kit.ToastWarning, T(computeAnimPrefix+"cleanup_pending"), result.CleanupPendingPath)
+	case err != nil:
+		if run.action == "enable" && a.main != nil {
+			a.main.showModToggleError(err)
+		} else {
+			a.toast(nil, kit.ToastError, computeAnimErrorMessage(err), "")
+		}
+	case run.action == "restore":
+		message := T(computeAnimPrefix + "restored")
+		if !result.SourceEnabled {
+			message = T(computeAnimPrefix + "restored_disabled")
+		}
+		a.toast(nil, kit.ToastSuccess, message, result.ModPath)
+	case converted && ft == nil:
+		a.toast(nil, kit.ToastSuccess, T(computeAnimPrefix+"created"), result.ModPath)
+	}
+	if ft == nil {
+		return
+	}
+	if result.ModPath != "" {
+		next := ft.moveTo(result.ModPath, result.ModName)
+		next.created = converted
+	} else if err != nil && strings.Contains(err.Error(), computeanim.ErrorSourceChanged) {
+		ft.retry()
+	}
+}
+
+func (a *App) onComputeAnimProgress(data []any) {
+	event, ok := first(data).(tools.ComputeAnimProgress)
+	if !ok {
+		return
+	}
+	if run := a.toolOperations.computeAnim; run != nil && platform.SamePathFold(event.ModPath, run.path) {
+		run.progress = &event
+		return
+	}
+	if a.main != nil {
+		if dialog := a.main.tools.computeAnimDialog; dialog != nil && dialog.analysis == nil &&
+			platform.SamePathFold(event.ModPath, dialog.modPath) {
+			dialog.progress = &event
+		}
+	}
+}
+
+func (s *Shell) computeAnimRunDialog(cx *fairy.Cx) {
+	run := s.toolOperations.computeAnim
+	if run == nil {
+		return
+	}
+	if dialog := s.tools.computeAnimDialog; dialog != nil && dialog.run == run && s.router.Current() == RouteMod {
+		return
+	}
+	kit.ShowDialog(cx, kit.DialogProps{
+		Title:           T(computeAnimPrefix + "title"),
+		Description:     run.name,
+		Body:            computeAnimProgressBlock(run.progress, T(computeAnimPrefix+"stage.start")),
+		Actions:         toolRunActions(&run.toolRun),
+		Width:           500,
+		HideCloseButton: true,
+		Key:             "compute-anim.active",
+	})
 }
 
 func computeAnimErrorMessage(err error) string {

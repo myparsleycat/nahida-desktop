@@ -73,28 +73,28 @@ func (o *GameOverlay) loadDiagnostics() {
 }
 
 func (o *GameOverlay) loadBisectState() {
-	if o.shell.deps.Tools == nil {
+	if o.app.deps.Tools == nil {
 		return
 	}
 	o.background(func(context.Context) {
-		snapshot := o.shell.deps.Tools.BisectGetState()
-		o.post(func() { o.shell.setBisect(snapshot) })
+		snapshot := o.app.deps.Tools.BisectGetState()
+		o.post(func() { o.app.setBisect(snapshot) })
 	})
 }
 
 // BisectChanged updates the shared bisect snapshot and refreshes the overlay HUD banner.
 func (o *GameOverlay) BisectChanged(snapshot tools.BisectSnapshot) {
-	o.shell.setBisect(&snapshot)
+	o.app.setBisect(&snapshot)
 	if o.opts.RequestFrame != nil {
 		o.opts.RequestFrame()
 	}
 }
 
 func (o *GameOverlay) activeBisectBanner() string {
-	if o.shell == nil {
+	if o.app == nil {
 		return ""
 	}
-	snapshot := o.shell.mods.bisect
+	snapshot := o.app.modOperations.bisect
 	if snapshot == nil || !snapshot.Active || snapshot.Status != "round" {
 		return ""
 	}
@@ -108,19 +108,19 @@ func (o *GameOverlay) runOverlayBisect(
 	operation string,
 	action func(context.Context) (tools.BisectSnapshot, error),
 ) {
-	if o.shell.mods.bisectBusy || o.shell.deps.Tools == nil || !o.gameKnown || o.game == nil {
+	if o.app.modOperations.bisectBusy || o.app.deps.Tools == nil || !o.gameKnown || o.game == nil {
 		return
 	}
 	gameID := o.game.ID
-	if snapshot := o.shell.mods.bisect; bisectHasSession(snapshot) && snapshot.GameID != gameID {
+	if snapshot := o.app.modOperations.bisect; bisectHasSession(snapshot) && snapshot.GameID != gameID {
 		return
 	}
-	o.shell.mods.bisectBusy = true
+	o.app.modOperations.bisectBusy = true
 	o.workers.Go(func() {
 		ctx := o.ctx
 		err := ctx.Err()
-		if err == nil && o.shell.deps.Ready != nil {
-			err = o.shell.deps.Ready(ctx)
+		if err == nil && o.app.deps.Ready != nil {
+			err = o.app.deps.Ready(ctx)
 		}
 		var snapshot tools.BisectSnapshot
 		if err == nil {
@@ -128,12 +128,12 @@ func (o *GameOverlay) runOverlayBisect(
 		}
 		var current *tools.BisectSnapshot
 		if err != nil {
-			current = o.shell.deps.Tools.BisectGetState()
+			current = o.app.deps.Tools.BisectGetState()
 		}
 		fairy.Go(func() {
-			o.shell.mods.bisectBusy = false
+			o.app.modOperations.bisectBusy = false
 			if err != nil {
-				o.shell.setBisect(current)
+				o.app.setBisect(current)
 				if ctx.Err() != nil {
 					return
 				}
@@ -149,7 +149,7 @@ func (o *GameOverlay) runOverlayBisect(
 				o.toasts.Show(kit.ToastError, msg, "")
 				return
 			}
-			o.shell.setBisect(&snapshot)
+			o.app.setBisect(&snapshot)
 			if ctx.Err() == nil && o.gameKnown && o.game != nil && o.game.ID == gameID {
 				o.triggerReloadAfterBisect()
 			}
@@ -159,7 +159,7 @@ func (o *GameOverlay) runOverlayBisect(
 
 func (o *GameOverlay) cancelOverlayBisect(version uint64) {
 	o.runOverlayBisect("bisect-cancel", func(ctx context.Context) (tools.BisectSnapshot, error) {
-		return o.shell.deps.Tools.BisectCancelVersion(ctx, version)
+		return o.app.deps.Tools.BisectCancelVersion(ctx, version)
 	})
 }
 
@@ -215,7 +215,9 @@ func (o *GameOverlay) fixDiagnosticWithAgent(single *gamelink.Diagnostic) {
 	if o.opts.ClosePanel != nil {
 		o.opts.ClosePanel()
 	}
-	o.shell.OpenAgentPrompt(scope, prompt.String())
+	if o.opts.OpenAgent != nil {
+		o.opts.OpenAgent(scope, prompt.String())
+	}
 	if o.opts.OpenApp != nil {
 		o.opts.OpenApp()
 	}
@@ -250,9 +252,9 @@ func (o *GameOverlay) toolsView() *fairy.El {
 func (o *GameOverlay) overlayBisectSection() *fairy.El {
 	t := kit.T()
 	const prefix = "page.tools.mod_bisect."
-	snapshot := o.shell.mods.bisect
+	snapshot := o.app.modOperations.bisect
 	hasSession := bisectHasSession(snapshot)
-	busy := o.shell.mods.bisectBusy
+	busy := o.app.modOperations.bisectBusy
 	status := tools.BisectStatus("idle")
 	if snapshot != nil && snapshot.Status != "" {
 		status = snapshot.Status
@@ -287,7 +289,7 @@ func (o *GameOverlay) overlayBisectSection() *fairy.El {
 		section.Child(fairy.Row(
 			kit.Button(T(prefix+"start"), func() {
 				o.runOverlayBisect("bisect-start", func(ctx context.Context) (tools.BisectSnapshot, error) {
-					return o.shell.deps.Tools.BisectStart(ctx, gameID, nil)
+					return o.app.deps.Tools.BisectStart(ctx, gameID, nil)
 				})
 			}, kit.Default, kit.Small, kit.Disabled(busy || status == "reverting")),
 		).Gap(8))
@@ -310,17 +312,17 @@ func (o *GameOverlay) overlayBisectSection() *fairy.El {
 		section.Child(fairy.Row(
 			kit.Button(T(prefix+"problem_fixed"), func() {
 				o.runOverlayBisect("bisect-respond", func(ctx context.Context) (tools.BisectSnapshot, error) {
-					return o.shell.deps.Tools.BisectRespond(ctx, version, true)
+					return o.app.deps.Tools.BisectRespond(ctx, version, true)
 				})
 			}, kit.Default, kit.Small, kit.Disabled(disabled)),
 			kit.Button(T(prefix+"still_broken"), func() {
 				o.runOverlayBisect("bisect-respond", func(ctx context.Context) (tools.BisectSnapshot, error) {
-					return o.shell.deps.Tools.BisectRespond(ctx, version, false)
+					return o.app.deps.Tools.BisectRespond(ctx, version, false)
 				})
 			}, kit.Destructive, kit.Small, kit.Disabled(disabled)),
 			kit.Button(T(prefix+"undo"), func() {
 				o.runOverlayBisect("bisect-undo", func(ctx context.Context) (tools.BisectSnapshot, error) {
-					return o.shell.deps.Tools.BisectUndoLastRound(ctx, version)
+					return o.app.deps.Tools.BisectUndoLastRound(ctx, version)
 				})
 			}, kit.Ghost, kit.Small, kit.Disabled(disabled || snapshot.UndoStackDepth == 0)),
 			kit.Button(T(prefix+"cancel"), func() { o.cancelOverlayBisect(version) },
@@ -331,7 +333,7 @@ func (o *GameOverlay) overlayBisectSection() *fairy.El {
 			bad := *snapshot.FinalBadPath
 			base := filepath.Base(bad)
 			style := "DISABLED "
-			if o.shell.stringSetting(setting.KeyModDisabledPrefixStyle) == "underscore" {
+			if o.app.stringSetting(setting.KeyModDisabledPrefixStyle) == "underscore" {
 				style = "DISABLED_"
 			}
 			section.Child(
@@ -343,12 +345,12 @@ func (o *GameOverlay) overlayBisectSection() *fairy.El {
 				fairy.Row(
 					kit.Button(T(prefix+"keep_disabled"), func() {
 						o.runOverlayBisect("bisect-finalize", func(ctx context.Context) (tools.BisectSnapshot, error) {
-							return o.shell.deps.Tools.BisectFinalize(ctx, version, []string{bad})
+							return o.app.deps.Tools.BisectFinalize(ctx, version, []string{bad})
 						})
 					}, kit.Default, kit.Small, kit.Disabled(busy)),
 					kit.Button(T(prefix+"re_enable_all"), func() {
 						o.runOverlayBisect("bisect-finalize", func(ctx context.Context) (tools.BisectSnapshot, error) {
-							return o.shell.deps.Tools.BisectFinalize(ctx, version, nil)
+							return o.app.deps.Tools.BisectFinalize(ctx, version, nil)
 						})
 					}, kit.Ghost, kit.Small, kit.Disabled(busy)),
 				).Gap(8).Wrap(),
@@ -377,7 +379,7 @@ func (o *GameOverlay) overlayDiagnosticsSection() *fairy.El {
 	).Gap(8).Align(fairy.Center)
 
 	if o.supportsNativeReload() {
-		if o.diagnosticCount() > 0 && o.shell.agentAvailable {
+		if o.diagnosticCount() > 0 && o.app.agentAvailable {
 			header.Child(kit.Button(T("gameOverlay.tools.fixAllWithAgent"), func() {
 				o.fixDiagnosticWithAgent(nil)
 			}, kit.Ghost, kit.Small, kit.Icon(lucide.Sparkles)))
@@ -435,7 +437,7 @@ func (o *GameOverlay) overlayDiagnosticsSection() *fairy.El {
 		} else {
 			top.Child(fairy.Box().Grow(1))
 		}
-		if o.shell.agentAvailable {
+		if o.app.agentAvailable {
 			item := diag
 			top.Child(kit.Button(T("gameOverlay.tools.fixWithAgent"), func() {
 				o.fixDiagnosticWithAgent(&item)

@@ -160,9 +160,9 @@ func (s *Shell) xxmiManagePage() *fairy.El {
 
 // forgetXXMISettings drops the cached XXMI settings that an import or a reset rewrote, so they are read again.
 func (s *Shell) forgetXXMISettings() {
-	for key := range s.settings.values {
+	for key := range s.preferences.values {
 		if strings.HasPrefix(key, "xxmi.") {
-			delete(s.settings.values, key)
+			delete(s.preferences.values, key)
 		}
 	}
 }
@@ -175,8 +175,8 @@ func (s *Shell) builtinDashboard() *fairy.El {
 
 	sections := []*fairy.El{}
 	if pending := installableUpdates(s.xxmiUpdates()); len(pending) > 0 {
-		installing := x.installingUpdates()
-		run := x.updateRun
+		installing := s.installingUpdates()
+		run := s.updateInstall()
 		rows := []*fairy.El{}
 		for _, entry := range pending {
 			pkg, version := entry.Package, entry.LatestVersion
@@ -186,24 +186,33 @@ func (s *Shell) builtinDashboard() *fairy.El {
 				rows = append(rows, line.Child(kit.Button(T(prefix+"skipVersion"), func() {
 					s.xxmiAction("skip:"+pkg, func(ctx context.Context) error {
 						return s.deps.XXMI.SkipVersion(ctx, pkg, version)
-					}, x.refresh, nil)
+					}, s.refreshXXMI, nil)
 				}, kit.Ghost, kit.XS, kit.Loading(x.busy["skip:"+pkg]))).PadXY(0, 8))
 				continue
 			}
 
 			// Until the install reports its run, and for packages another run leaves out, the row shows no status.
-			if run == nil || !slices.Contains(run.packages, pkg) {
+			index := -1
+			if run != nil {
+				index = slices.Index(run.Packages, pkg)
+			}
+			if index < 0 {
 				rows = append(rows, line.PadXY(0, 8))
 				continue
 			}
-			current := run.pkg == pkg
+			current := run.Package == pkg
 			status := T(prefix + "updateQueued")
 			switch {
-			case current && run.downloading:
-				status = T(prefix+"downloadingPackage") + " " + downloadProgress(run.downloaded, run.size)
+			case current && run.Downloading:
+				status = T(
+					prefix+"downloadingPackage",
+				) + " " + downloadProgress(
+					float64(run.Downloaded),
+					float64(run.Total),
+				)
 			case current:
 				status = T(prefix + "updateInstalling")
-			case slices.Contains(run.done, pkg):
+			case index+1 < run.Index:
 				status = T(prefix + "updateDone")
 			}
 			text := fairy.Text(status).FontSize(12).LineHeight(16).Color(t.MutedForeground).NoWrap().Shrink(0)
@@ -211,25 +220,25 @@ func (s *Shell) builtinDashboard() *fairy.El {
 				text.Medium().Color(t.Foreground)
 			}
 			item := fairy.Col(line.Child(text)).Gap(6).PadXY(0, 8)
-			if current && run.downloading && run.size > 0 {
-				item.Child(kit.Progress(min(1, run.downloaded/run.size)))
+			if current && run.Downloading && run.Total > 0 {
+				item.Child(kit.Progress(min(1, float64(run.Downloaded)/float64(run.Total))))
 			}
 			rows = append(rows, item)
 		}
 		install := kit.Button(T(prefix+"installUpdates"), func() {
-			if x.installingUpdates() {
+			if s.installingUpdates() {
 				return
 			}
 			packages := packagesOf(pending)
 			s.xxmiAction("install-all-updates", func(ctx context.Context) error {
 				_, err := s.deps.XXMI.InstallUpdates(ctx, "", packages)
 				return err
-			}, x.refresh, importerFolderMessage)
+			}, s.refreshXXMI, importerFolderMessage)
 		}, kit.Small, kit.Icon(lucide.Download), kit.Disabled(installing && !x.busy["install-all-updates"]),
 			kit.Loading(x.busy["install-all-updates"]))
 		heading := T(prefix+"updatesPending", "count", len(pending))
-		if run != nil && run.index > 0 {
-			heading = T(prefix+"updatesInstalling", "index", run.index, "total", len(run.packages))
+		if run != nil && run.Index > 0 {
+			heading = T(prefix+"updatesInstalling", "index", run.Index, "total", len(run.Packages))
 		}
 		sections = append(sections, fairy.Col(
 			fairy.Row(fairy.Text(heading).FontSize(14).LineHeight(20).
@@ -270,7 +279,7 @@ func (s *Shell) builtinOptions() []*fairy.El {
 				return s.deps.XXMI.SetRoot(ctx, value)
 			}, func() {
 				m.root = nil
-				x.refresh()
+				s.refreshXXMI()
 			}, nil)
 		}, kit.Disabled(root == "" || root == ov.Root), kit.Loading(x.busy["set-root"])))}
 
@@ -319,7 +328,7 @@ func (s *Shell) builtinOptions() []*fairy.El {
 
 	applyingProvider, applyingVersion := x.busy["set-shared-provider"], x.busy["set-shared-version"]
 	applying := applyingProvider || applyingVersion || x.busy["libs-download:"+sharedLibsScope]
-	updating := x.installingUpdates()
+	updating := s.installingUpdates()
 	// A failure leaves the overview as it was, so the stored choices show again; a success reads it anew.
 	if !applying && (x.overview.current || x.overview.err != nil) {
 		m.sharedProvider, m.sharedVersion = "", ""
@@ -459,7 +468,7 @@ func (s *Shell) selectSharedCustomDLL(path string) {
 		}
 		return nil
 	}, func() {
-		x.refresh()
+		s.refreshXXMI()
 		s.toasts.Show(kit.ToastSuccess, T("page.setting.xxmi.builtin.customDllSet"), "")
 		x.manage.unsafePrompt = ignored
 	}, customDLLMessage)
@@ -490,7 +499,7 @@ func (s *Shell) enableSharedUnsafeMode() {
 			s.xxmiFail(err, "enable-unsafe", map[string]any{"importer": failed[i]}, failed[i]+": "+err.Error())
 		}
 		x.manage.unsafePrompt = failed
-		x.refresh()
+		s.refreshXXMI()
 	}, nil)
 }
 
@@ -528,17 +537,17 @@ func (s *Shell) builtinPackages() []*fairy.El {
 			removed, err = s.deps.XXMI.PruneLibsCache(ctx)
 			return err
 		}, func() {
-			x.refresh()
+			s.refreshXXMI()
 			s.toasts.Show(kit.ToastSuccess, T(prefix+"pruned", "count", len(removed)), "")
 		}, func(err error) string {
-			x.refresh()
+			s.refreshXXMI()
 			if err.Error() == "XXMI_BUSY" {
 				return T("page.setting.xxmi.fn.installImporterPackage.errors.XXMI_BUSY")
 			}
 			return ""
 		})
 	}, kit.Ghost, kit.Small, kit.Icon(lucide.Trash),
-		kit.Disabled(!prunable || ov.LibsCacheIncomplete || x.installingUpdates()), kit.Loading(x.busy["prune-libs"]))))
+		kit.Disabled(!prunable || ov.LibsCacheIncomplete || s.installingUpdates()), kit.Loading(x.busy["prune-libs"]))))
 
 	var legacy []packageVersion
 	for _, entry := range ov.LegacyRuntimes {
@@ -558,7 +567,7 @@ func (s *Shell) builtinPackages() []*fairy.El {
 					_, err := s.deps.XXMI.ImportLegacyRuntimeZip(ctx, paths[0])
 					return err
 				}, func() {
-					x.refresh()
+					s.refreshXXMI()
 					s.toasts.Show(kit.ToastSuccess, T(prefix+"importedLegacy"), "")
 				}, nil)
 			})
@@ -567,7 +576,7 @@ func (s *Shell) builtinPackages() []*fairy.El {
 			s.xxmiAction("update-legacy", func(ctx context.Context) error {
 				_, err := s.deps.XXMI.UpdateLegacyRuntime(ctx)
 				return err
-			}, x.refresh, nil)
+			}, s.refreshXXMI, nil)
 		}, kit.Ghost, kit.Small, kit.Icon(lucide.Download), kit.Loading(x.busy["update-legacy"]))))
 
 	var fps []packageVersion
@@ -581,9 +590,9 @@ func (s *Shell) builtinPackages() []*fairy.El {
 	rows = append(rows, packageRow(T(prefix+"fpsUnlocker"), fps, kit.Button(T(prefix+"downloadFPS"), func() {
 		s.xxmiAction("download-fps", func(ctx context.Context) error {
 			return s.deps.XXMI.EnsureFPSUnlockerVersion(ctx, latest)
-		}, x.refresh, nil)
+		}, s.refreshXXMI, nil)
 	}, kit.Ghost, kit.Small, kit.Icon(lucide.Download),
-		kit.Disabled(latest == "" || slices.Contains(ov.FPSVersions, latest) || x.installingUpdates()),
+		kit.Disabled(latest == "" || slices.Contains(ov.FPSVersions, latest) || s.installingUpdates()),
 		kit.Loading(x.busy["download-fps"]))))
 	return rows
 }
@@ -745,7 +754,7 @@ func (s *Shell) resetBuiltin() {
 	x := &s.xxmi
 	s.xxmiAction("reset-builtin", s.deps.XXMI.ResetBuiltinRuntime, func() {
 		x.manage.resetOpen, x.manage.root = false, nil
-		x.refresh()
+		s.refreshXXMI()
 		s.forgetXXMISettings()
 		s.toasts.Show(kit.ToastSuccess, T("page.setting.xxmi.builtin.resetDone"), "")
 	}, func(err error) string {
@@ -986,7 +995,7 @@ func (s *Shell) importExternal(input xxmi.ImportExternalLauncherInput) {
 		return err
 	}, func() {
 		x.manage.importOpen, x.manage.root = false, nil
-		x.refresh()
+		s.refreshXXMI()
 		s.forgetXXMISettings()
 		s.toasts.Show(kit.ToastSuccess, T("page.setting.xxmi.builtin.imported"), "")
 		// Listing games makes the backend follow the imported importer folders with the games that use them.
@@ -1081,7 +1090,7 @@ func (s *Shell) saveXXMIPath(path string) {
 			return
 		}
 		x.external.path, x.external.autoScanned = nil, false
-		x.refresh()
+		s.refreshXXMI()
 	}, nil)
 }
 
@@ -1151,7 +1160,7 @@ func (s *Shell) externalDLLVersion(data *query[xxmi.Data]) *fairy.El {
 			kit.Button(T("g.confirm"), func() {
 				s.xxmiAction("install-dll", func(ctx context.Context) error {
 					return s.deps.XXMI.InstallDLLVersion(ctx, xxmi.InstallDLLVersionInput{Version: version})
-				}, x.refresh, func(err error) string {
+				}, s.refreshXXMI, func(err error) string {
 					if strings.Contains(err.Error(), "XXMI Launcher") {
 						return T(prefix + "fn.installDllVersion.launcherCloseFailed")
 					}
@@ -1227,7 +1236,7 @@ func (s *Shell) externalPackageRow(importer xxmi.EnabledImporter) *fairy.El {
 				s.xxmiAction(id, func(ctx context.Context) error {
 					return s.deps.XXMI.InstallImporterPackage(ctx,
 						xxmi.InstallImporterPackageInput{Importer: key, Version: version})
-				}, x.refresh, func(err error) string {
+				}, s.refreshXXMI, func(err error) string {
 					if message := importerFolderMessage(err); message != "" {
 						return message
 					}
@@ -1310,7 +1319,7 @@ func (s *Shell) externalImporters(data xxmi.Data) *fairy.El {
 				return s.deps.XXMI.SetExternalImporterEnabled(ctx, key, !enabled)
 			}, func() {
 				// The importer list feeds the mod and tool screens as well as this page.
-				x.refresh()
+				s.refreshXXMI()
 				if s.mods.started {
 					s.loadGames(false)
 				}

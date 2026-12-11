@@ -200,7 +200,7 @@ func agentCall[T any](s *Shell, stage string, fields map[string]any, call func(c
 	}()
 }
 
-func (s *Shell) waitReady(ctx context.Context) error {
+func (s *App) waitReady(ctx context.Context) error {
 	if s.deps.Ready == nil {
 		return nil
 	}
@@ -209,7 +209,7 @@ func (s *Shell) waitReady(ctx context.Context) error {
 
 func (s *Shell) agentFailed(err error) {
 	if err != nil && !infra.IsCancellationError(err) {
-		s.toasts.Show(kit.ToastError, err.Error(), "")
+		s.toast(nil, kit.ToastError, err.Error(), "")
 	}
 }
 

@@ -161,7 +161,7 @@ func (v *ModelViewer) showTextureChoice(g int, source string) {
 
 // storesTextureChoices reports whether the viewer shows a mod folder whose nhd.json can hold its choices.
 func (v *ModelViewer) storesTextureChoices() bool {
-	return v.blender == nil && v.shell != nil && v.shell.deps.Mod != nil
+	return v.blender == nil && v.app != nil && v.app.deps.Mod != nil
 }
 
 // loadTextureChoices applies the choices the mod's nhd.json records for the parts of scene.
@@ -173,8 +173,12 @@ func (v *ModelViewer) loadTextureChoices(scene *viewerScene) {
 	if len(scene.textureChoices) == 0 || !v.storesTextureChoices() {
 		return
 	}
-	mods, path := v.shell.deps.Mod, v.path
-	v.shell.backgroundRead(func(ctx context.Context) {
+	mods, path := v.app.deps.Mod, v.path
+	ready := v.app.deps.LibraryReady
+	if ready == nil {
+		ready = v.app.deps.Ready
+	}
+	runAfter(v.ctx, ready, func(ctx context.Context) {
 		saved, err := mods.GetViewerTextureChoices(ctx, path)
 		if err != nil || len(saved) == 0 {
 			return
@@ -215,8 +219,8 @@ func (v *ModelViewer) flushTextureChoices() {
 	for part, source := range v.choicePending {
 		delete(v.choicePending, part)
 		v.choiceSaving = true
-		mods, path, toasts := v.shell.deps.Mod, v.path, v.toasts
-		v.shell.background(func(ctx context.Context) {
+		mods, path, toasts := v.app.deps.Mod, v.path, v.toasts
+		v.app.background(func(ctx context.Context) {
 			err := mods.SetViewerTextureChoice(ctx, path, part, source)
 			fairy.Go(func() {
 				v.choiceSaving = false
@@ -301,7 +305,7 @@ func (v *ModelViewer) textureInfoPopover(t kit.Theme, status viewerStatus) *fair
 			fairy.Text(T("page.tools.model_viewer.texture_choices")).FontSize(13).LineHeight(20).Medium(),
 			muted(T("page.tools.model_viewer.texture_choices_hint")),
 		).Gap(2))
-		compare := v.shell.nameCompare()
+		compare := v.app.nameCompare()
 		for g, group := range groups {
 			items := []kit.Item{
 				{Value: viewerTextureChoiceGame, Label: T("page.tools.model_viewer.texture_choice_game")},

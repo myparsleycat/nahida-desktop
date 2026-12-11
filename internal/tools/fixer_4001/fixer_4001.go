@@ -107,8 +107,12 @@ type ImporterWriteAccess struct {
 func (t *Service) FourThousandOneFixerGetState() Fixer4001State {
 	t.fixerMu.Lock()
 	defer t.fixerMu.Unlock()
+	var active *string
+	if !IsTerminalProgressCode(t.fixerProgress) {
+		active = cloneStringPointer(t.fixerTask)
+	}
 	return Fixer4001State{
-		IsBuilding: t.fixerTask != nil, ActiveTask: cloneStringPointer(t.fixerTask),
+		IsBuilding: active != nil, ActiveTask: active,
 		Progress: t.fixerProgress, ErrorMessage: t.fixerError,
 	}
 }
@@ -529,7 +533,7 @@ func (t *Service) begin4001Task(task string) bool {
 		return false
 	}
 	t.fixerTask = lo.ToPtr(task)
-	t.fixerError = ""
+	t.fixerProgress, t.fixerError = "", ""
 	return true
 }
 

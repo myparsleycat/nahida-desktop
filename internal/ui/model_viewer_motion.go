@@ -266,14 +266,14 @@ func (v *ModelViewer) motionWanted() (wanted, known bool) {
 	if v.motionDismissed {
 		return false, true
 	}
-	s := v.shell
+	s := v.app
 	if s == nil {
 		return true, true
 	}
 	if s.settingsLoaded(setting.KeyModelViewerCharacterMotion) {
 		return s.boolSetting(setting.KeyModelViewerCharacterMotion), true
 	}
-	return s.settings.loadErr != nil, s.settings.loadErr != nil
+	return s.preferences.loadErr != nil, s.preferences.loadErr != nil
 }
 
 // motionKey names the motions of the character shown for the scene shown. Call it while both are set.

@@ -1,12 +1,19 @@
 package ui
 
 import (
+	"context"
 	"fmt"
 	"io/fs"
+	"path/filepath"
+	"sync/atomic"
 	"testing"
+	"time"
 
+	"github.com/myparsleycat/fairy"
 	"golang.org/x/sys/windows"
 
+	"nahida.live/desktop/internal/appdata"
+	"nahida.live/desktop/internal/setting"
 	"nahida.live/desktop/internal/xxmi"
 )
 
@@ -52,12 +59,113 @@ func TestLaunchFailureDoesNotOfferRepairForAntivirusBlock(t *testing.T) {
 		{"removed", windows.ERROR_VIRUS_DELETED},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			var shell Shell
+			app := App{xxmiOperations: newXXMIOperations()}
 			cause := &fs.PathError{Op: "statat", Path: "d3d11.dll", Err: tt.code}
-			shell.launchFailed("ZZMI", fmt.Errorf("%s: %w", xxmi.LaunchBlockerRuntime, cause))
-			if importer := shell.xxmi.guard.importer; importer != "" {
-				t.Fatalf("opened %s dialog for %s after antivirus block", shell.xxmi.guard.dialog, importer)
+			app.launchFailed("ZZMI", fmt.Errorf("%s: %w", xxmi.LaunchBlockerRuntime, cause))
+			if guard := &app.xxmiOperations.guard; guard.importer != "" {
+				t.Fatalf("opened %s dialog for %s after antivirus block", guard.dialog, guard.importer)
 			}
 		})
+	}
+}
+
+func TestReopenedImporterDoesNotOverwritePreviousSave(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	data, err := appdata.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings, err := setting.Open(ctx, filepath.Join(t.TempDir(), "settings.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = settings.Close() })
+	service := xxmi.New()
+	service.UseClient(settings.Client())
+	service.UseAppData(data)
+	const key = "GIMI"
+	base, err := service.GetImporterConfig(ctx, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	base.Enabled = false
+	base.Migoto.EnableHunting, base.Migoto.MuteWarnings = false, false
+	if err := service.SaveImporterConfig(ctx, key, base); err != nil {
+		t.Fatal(err)
+	}
+
+	started, release := make(chan struct{}), make(chan struct{})
+	var calls atomic.Int32
+	a := App{
+		ctx: ctx,
+		deps: Deps{Events: NewEvents(), Settings: settings, XXMI: service, Ready: func(ctx context.Context) error {
+			if calls.Add(1) == 1 {
+				close(started)
+				select {
+				case <-release:
+				case <-ctx.Done():
+				}
+			}
+			return ctx.Err()
+		}},
+	}
+
+	phase := 0
+	stop := context.AfterFunc(ctx, fairy.Quit)
+	defer stop()
+	if err := fairy.Main(func() error {
+		old := a.NewShell()
+		first := base
+		first.Migoto.EnableHunting = true
+		old.saveImporter(&importerContext{key: key, p: &old.xxmi.importer, c: first}, nil)
+		select {
+		case <-started:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+		old.Close()
+		current := a.NewShell()
+		view := func(*fairy.Cx) *fairy.El {
+			switch phase {
+			case 0:
+				if current.importerConfig(key).current {
+					phase++
+					close(release)
+				}
+			case 1:
+				if !a.xxmiOperations.busy["save-importer:"+key] {
+					saved := current.importerConfig(key)
+					if saved.current {
+						second := saved.value
+						second.Migoto.MuteWarnings = true
+						current.saveImporter(&importerContext{key: key, p: &current.xxmi.importer, c: second}, nil)
+						phase++
+					}
+				}
+			case 2:
+				if !a.xxmiOperations.busy["save-importer:"+key] {
+					phase++
+					current.Close()
+					fairy.Quit()
+				}
+			}
+			return fairy.Box()
+		}
+		_, err := fairy.NewWindow(fairy.Options{Headless: true, Width: 24, Height: 24, View: view})
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if phase != 3 {
+		t.Fatalf("save sequence stopped at phase %d", phase)
+	}
+	cfg, err := service.GetImporterConfig(ctx, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.Migoto.EnableHunting || !cfg.Migoto.MuteWarnings {
+		t.Fatalf("saved config lost an edit: EnableHunting=%t, MuteWarnings=%t",
+			cfg.Migoto.EnableHunting, cfg.Migoto.MuteWarnings)
 	}
 }

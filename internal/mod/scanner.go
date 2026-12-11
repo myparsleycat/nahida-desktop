@@ -65,9 +65,16 @@ func listGroupsWhere(root string, fallback bool, keep func(name string) bool, re
 		}
 		path := filepath.Join(root, entry.Name())
 		count, enabled := countChildMods(path, reports...)
+		preview := findPreview(path, fallback, reports...)
 		groups = append(groups, FolderGroup{
-			Name: siblings.Display(entry.Name()), Path: path, IsEnabled: !isDisabled(entry.Name()), Mods: []ModInfo{},
-			Preview: findPreview(path, fallback, reports...), ModCount: count, EnabledModCount: enabled,
+			Name:            siblings.Display(entry.Name()),
+			Path:            path,
+			IsEnabled:       !isDisabled(entry.Name()),
+			Mods:            []ModInfo{},
+			Preview:         preview,
+			PreviewVersion:  previewFileVersion(preview, reports...),
+			ModCount:        count,
+			EnabledModCount: enabled,
 		})
 	}
 	// Names without the DISABLED prefix can tie, so a stable sort keeps the directory order for them.

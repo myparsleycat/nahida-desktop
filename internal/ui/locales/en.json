@@ -4277,6 +4277,9 @@
     }
   },
   "shell": {
+    "unsaved_title": "Discard unsaved changes?",
+    "unsaved_description": "Closing this window will discard unsaved edits.",
+    "unsaved_discard": "Discard and close",
     "not_ported": "This screen is not available yet.",
     "setting_save_failed": "Failed to save the setting.",
     "setting_load_failed": "Failed to load settings.",

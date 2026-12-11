@@ -1,6 +1,6 @@
 module nahida.live/desktop
 
-go 1.27.4
+go 1.27.5
 
 require (
 	github.com/LoperLee/golang-hangul-toolkit v1.1.0
@@ -19,7 +19,7 @@ require (
 	github.com/mholt/archives v0.1.5
 	github.com/modelcontextprotocol/go-sdk v1.9.0
 	github.com/myparsleycat/ddsutil v0.4.0
-	github.com/myparsleycat/fairy v0.1.44
+	github.com/myparsleycat/fairy v0.1.46
 	github.com/openai/openai-go v1.12.0
 	github.com/rodrigocfd/windigo v0.2.7
 	github.com/samber/lo v1.53.0
@@ -32,7 +32,7 @@ require (
 	golang.org/x/arch v0.30.0
 	golang.org/x/image v0.48.0
 	golang.org/x/mod v0.43.0
-	golang.org/x/net v0.62.0
+	golang.org/x/net v0.64.0
 	golang.org/x/sync v0.25.0
 	golang.org/x/sys v0.50.0
 	golang.org/x/text v0.44.0
@@ -136,7 +136,7 @@ require (
 	go.yaml.in/yaml/v3 v3.0.5 // indirect
 	go.yaml.in/yaml/v4 v4.0.0-rc.2 // indirect
 	go4.org v0.0.0-20230225012048-214862532bf5 // indirect
-	golang.org/x/crypto v0.59.0 // indirect
+	golang.org/x/crypto v0.60.0 // indirect
 	golang.org/x/oauth2 v0.37.0 // indirect
 	golang.org/x/term v0.48.0 // indirect
 	golang.org/x/time v0.16.0 // indirect

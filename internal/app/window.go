@@ -28,6 +28,7 @@ type Window struct {
 	settings *setting.Setting
 	log      *infra.Log
 	icon     []byte
+	ui       *ui.App
 	shell    *ui.Shell
 	font     string
 	opened   func()
@@ -47,13 +48,13 @@ func (w *Window) Configure(
 	settings *setting.Setting,
 	log *infra.Log,
 	icon []byte,
-	shell *ui.Shell,
+	uiApp *ui.App,
 	font string,
 	opened func(),
 	closed func(),
 ) {
 	w.mu.Lock()
-	w.settings, w.log, w.icon, w.shell, w.font = settings, log, icon, shell, font
+	w.settings, w.log, w.icon, w.ui, w.font = settings, log, icon, uiApp, font
 	w.opened, w.closed = opened, closed
 	w.mu.Unlock()
 }
@@ -66,7 +67,15 @@ func (w *Window) SetStartHidden(hidden bool) {
 
 // Focus shows the main window, creating it when it is closed, and brings it to the foreground. It may be
 // called from any goroutine.
-func (w *Window) Focus() { fairy.Go(w.show) }
+func (w *Window) Focus() { fairy.Go(func() { w.show() }) }
+
+func (w *Window) Navigate(path string) {
+	fairy.Go(func() {
+		if shell := w.show(); shell != nil {
+			shell.NavigatePath(path)
+		}
+	})
+}
 
 // open shows the main window at startup unless the launch asked to start hidden. It runs on the UI thread
 // and creates the window before returning, so fairy.Main sees it.
@@ -80,30 +89,39 @@ func (w *Window) open() {
 }
 
 // show runs on the UI thread.
-func (w *Window) show() {
+func (w *Window) show() *ui.Shell {
 	w.mu.Lock()
 	w.startHidden = false
 	window := w.window
 	w.mu.Unlock()
+	if window != nil && window.HWND() == 0 {
+		w.closeShell()
+		window = nil
+	}
 	if window == nil {
 		window = w.create()
 	}
 	if window == nil {
-		return
+		return nil
 	}
 	w.mu.Lock()
 	w.everShown = true
+	shell := w.shell
 	w.mu.Unlock()
 	window.Show()
 	platform.ForceForegroundWindow(window.HWND())
+	return shell
 }
 
 // create runs on the UI thread.
 func (w *Window) create() *fairy.Window {
 	w.mu.Lock()
-	settings, log, icon, shell, font := w.settings, w.log, w.icon, w.shell, w.font
+	settings, log, icon, uiApp, font, closed := w.settings, w.log, w.icon, w.ui, w.font, w.closed
+	first := !w.everShown
 	w.mu.Unlock()
 
+	shell := uiApp.NewShell()
+	shell.Load(context.Background(), first)
 	dark, background, text := shell.WindowColors()
 	backdrop := fairy.BackdropNone
 	zoom := float32(1)
@@ -115,6 +133,7 @@ func (w *Window) create() *fairy.Window {
 			zoom = scale
 		}
 	}
+	var closeRequested bool
 	window, err := fairy.NewWindow(fairy.Options{
 		Title:           "Nahida Desktop",
 		Width:           mainWindowWidth,
@@ -134,13 +153,22 @@ func (w *Window) create() *fairy.Window {
 		View:            shell.View,
 		OnKey:           shell.OnKey,
 		OnFocus:         shell.OnFocus,
-		OnClose:         w.onClose,
-		OnReady:         w.onReady,
+		OnClose: func() bool {
+			closeRequested = w.onClose()
+			return closeRequested
+		},
+		OnReady: w.onReady,
 	})
 	if err != nil {
+		shell.Close()
 		_ = infra.ReportError(log, err, "MainWindow", infra.Diagnostic{Operation: "create"})
 		return nil
 	}
+	window.SetOnDestroy(func() {
+		if w.releaseShell(shell) && closeRequested && closed != nil {
+			closed()
+		}
+	})
 	if settings != nil {
 		if bounds, err := settings.GetBounds(context.Background()); err == nil && bounds != nil &&
 			bounds.Width >= mainWindowMinWidth && bounds.Height >= mainWindowMinHeight {
@@ -149,7 +177,7 @@ func (w *Window) create() *fairy.Window {
 	}
 
 	w.mu.Lock()
-	w.window, w.ready = window, false
+	w.window, w.shell, w.ready = window, shell, false
 	opened := w.opened
 	w.mu.Unlock()
 	if opened != nil {
@@ -186,6 +214,10 @@ func (w *Window) SetBackdropEnabled(enabled bool) {
 
 func (w *Window) onReady(window *fairy.Window) {
 	w.mu.Lock()
+	if window != w.window {
+		w.mu.Unlock()
+		return
+	}
 	w.ready = true
 	progress, value := w.progress, w.value
 	w.mu.Unlock()
@@ -194,16 +226,48 @@ func (w *Window) onReady(window *fairy.Window) {
 
 func (w *Window) onClose() bool {
 	w.mu.Lock()
-	window, settings, log, shell, closed := w.window, w.settings, w.log, w.shell, w.closed
-	w.window, w.ready = nil, false
+	window, settings, log := w.window, w.settings, w.log
 	w.mu.Unlock()
-	if shell != nil {
-		shell.Closed()
+	if window == nil {
+		return true
+	}
+	if !w.confirmClose(window.Close) {
+		return false
 	}
 	saveBounds(window, settings, log)
-	if closed != nil {
-		closed()
+	return true
+}
+
+func (w *Window) confirmClose(proceed func()) bool {
+	w.mu.Lock()
+	shell, window := w.shell, w.window
+	w.mu.Unlock()
+	if shell == nil || window.HWND() == 0 || shell.ConfirmClose(proceed) {
+		return true
 	}
+	w.show()
+	window.Update()
+	return false
+}
+
+func (w *Window) closeShell() {
+	w.mu.Lock()
+	shell := w.shell
+	w.mu.Unlock()
+	if shell != nil {
+		w.releaseShell(shell)
+	}
+}
+
+func (w *Window) releaseShell(shell *ui.Shell) bool {
+	w.mu.Lock()
+	if w.shell != shell {
+		w.mu.Unlock()
+		return false
+	}
+	w.window, w.shell, w.ready = nil, nil, false
+	w.mu.Unlock()
+	shell.Close()
 	return true
 }
 
@@ -267,7 +331,7 @@ func (w *Window) WaitReady(ctx context.Context) (bool, error) {
 	defer ticker.Stop()
 	for first := true; ; first = false {
 		w.mu.Lock()
-		ready := w.ready
+		ready := w.ready && w.window != nil && w.window.HWND() != 0
 		w.mu.Unlock()
 		if ready {
 			return first, nil
@@ -289,5 +353,8 @@ func (w *Window) hasShown() bool {
 func (w *Window) native() *fairy.Window {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	if w.window != nil && w.window.HWND() == 0 {
+		return nil
+	}
 	return w.window
 }

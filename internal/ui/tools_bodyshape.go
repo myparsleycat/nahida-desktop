@@ -36,13 +36,13 @@ type bodyShapeEditor struct {
 	fixedPath, modName string
 	onExported         func()
 
-	pathDraft string
-	loading   bool
-	loadSeq   int
-	meshSeq   int
-	cancel    context.CancelFunc
-	session   *tools.BodyShapeSessionDescriptor
-	cache     map[string]*sculpt.LoadedMesh
+	pathDraft  string
+	loading    bool
+	loadCancel context.CancelFunc
+	meshSeq    int
+	cancel     context.CancelFunc
+	session    *tools.BodyShapeSessionDescriptor
+	cache      map[string]*sculpt.LoadedMesh
 	// cacheOrder lists the cached selection keys, oldest first.
 	cacheOrder []string
 	mesh       *sculpt.LoadedMesh
@@ -74,8 +74,9 @@ type bodyShapeEditor struct {
 	colors       []float32
 	display      []float32
 
-	exporting bool
-	view      sculptViewport
+	exporting  bool
+	exportDone <-chan struct{}
+	view       sculptViewport
 }
 
 func newBodyShapeEditor(s *Shell, id string) *bodyShapeEditor {
@@ -125,20 +126,29 @@ func (s *Shell) closeBodyShapeDialog() {
 
 // close cancels loading, closes the backend session and frees the meshes.
 func (e *bodyShapeEditor) close() {
-	e.loadSeq++
 	e.cancelMeshLoad()
 	e.closeSession()
 	e.view.close()
 }
 
 func (e *bodyShapeEditor) closeSession() {
+	if e.loadCancel != nil {
+		e.loadCancel()
+		e.loadCancel = nil
+	}
 	session := e.session
 	e.session, e.mesh, e.cache, e.cacheOrder = nil, nil, nil, nil
 	if session == nil {
 		return
 	}
 	service := e.shell.deps.Tools
-	go func() { _, _ = service.BodyShapeCloseSession(context.Background(), session.SessionID) }()
+	done := e.exportDone
+	go func() {
+		if done != nil {
+			<-done
+		}
+		_, _ = service.BodyShapeCloseSession(context.Background(), session.SessionID)
+	}()
 }
 
 func (e *bodyShapeEditor) cancelMeshLoad() {
@@ -171,28 +181,36 @@ func (e *bodyShapeEditor) modPath() string {
 func (e *bodyShapeEditor) loadMod(path string) {
 	path = strings.TrimSpace(path)
 	service := e.shell.deps.Tools
-	if path == "" || service == nil {
+	if path == "" || service == nil || e.exporting || e.shell.ctx.Err() != nil {
 		return
 	}
-	e.loadSeq++
-	seq := e.loadSeq
 	e.cancelMeshLoad()
 	e.closeSession()
 	e.view.clear()
 	e.loading = true
+	ctx, cancel := context.WithCancel(e.shell.ctx)
+	e.loadCancel = cancel
 	go func() {
-		descriptor, err := service.BodyShapeLoadMod(context.Background(), path)
+		descriptor, err := service.BodyShapeLoadMod(ctx, path)
+		var claim func() bool
+		if err == nil {
+			claim = context.AfterFunc(ctx, func() {
+				_, _ = service.BodyShapeCloseSession(context.Background(), descriptor.SessionID)
+			})
+		}
 		fairy.Go(func() {
-			if seq != e.loadSeq {
-				if err == nil {
-					go func() { _, _ = service.BodyShapeCloseSession(context.Background(), descriptor.SessionID) }()
-				}
+			if ctx.Err() != nil {
 				return
 			}
+			defer cancel()
+			e.loadCancel = nil
 			if err != nil {
 				e.loading = false
 				e.report(err, "load-mod", map[string]any{"path": path})
 				e.shell.toasts.Show(kit.ToastError, T("page.tools.body_shape.toast.load_failed"), err.Error())
+				return
+			}
+			if !claim() {
 				return
 			}
 			e.session = &descriptor
@@ -249,7 +267,7 @@ func (e *bodyShapeEditor) loadMeshes(ids []string) {
 		return
 	}
 
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(e.shell.ctx)
 	e.cancel = cancel
 	e.loading = true
 	seq, sessionID, service := e.meshSeq, e.session.SessionID, e.shell.deps.Tools
@@ -562,10 +580,24 @@ func (e *bodyShapeEditor) export() {
 
 	e.exporting = true
 	s := e.shell
-	s.background(func(ctx context.Context) {
-		result, err := s.deps.Tools.BodyShapeCommitPositions(ctx, input)
+	done := make(chan struct{})
+	e.exportDone = done
+	go func() {
+		defer close(done)
+		ctx := context.Background()
+		err := s.waitReady(ctx)
+		var result tools.BodyShapeExportResult
+		if err == nil {
+			result, err = s.deps.Tools.BodyShapeCommitPositions(ctx, input)
+		}
 		fairy.Go(func() {
-			e.exporting = false
+			if e.session != session {
+				if err != nil && !infra.IsCancellationError(err) {
+					_ = s.toolError(err, "body-shape.export", map[string]any{"modPath": session.ModRoot})
+				}
+				return
+			}
+			e.exporting, e.exportDone = false, nil
 			if err != nil {
 				e.report(err, "export", map[string]any{"meshIds": m.MeshIDs, "movedVertices": metrics.MovedVertices})
 				s.toasts.Show(kit.ToastError, T("page.tools.body_shape.toast.export_failed"), err.Error())
@@ -593,5 +625,5 @@ func (e *bodyShapeEditor) export() {
 				e.loadMod(modRoot)
 			}
 		})
-	})
+	}()
 }

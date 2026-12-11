@@ -272,11 +272,14 @@ func newTray(rt *runtime, icon []byte) (*tray.Tray, error) {
 			}
 			return append(items,
 				fairy.MenuItem{Label: "Setting", OnClick: func() {
-					rt.window.Focus()
-					rt.emit("fn:navi", "/setting/gen")
+					rt.window.Navigate("/setting/gen")
 				}},
 				fairy.MenuItem{Separator: true},
-				fairy.MenuItem{Label: "Quit", OnClick: rt.quit},
+				fairy.MenuItem{Label: "Quit", OnClick: func() {
+					if rt.window.confirmClose(rt.quit) {
+						rt.quit()
+					}
+				}},
 			)
 		},
 	})

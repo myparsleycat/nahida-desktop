@@ -15,6 +15,18 @@ import (
 // lockTouchSession returns the session with its mutex held. A call that was waiting while the session was
 // discarded sees it closed instead of working on a torn-down session.
 func (t *Service) lockTouchSession(id string) (*touchSession, error) {
+	session, err := t.lockTouchSessionRecord(id)
+	if err != nil {
+		return nil, err
+	}
+	if session.touchWorkspace == nil {
+		session.mu.Unlock()
+		return nil, infra.ContractError(fmt.Sprintf("Touch profile session not found: %s", id))
+	}
+	return session, nil
+}
+
+func (t *Service) lockTouchSessionRecord(id string) (*touchSession, error) {
 	t.touchMu.Lock()
 	session := t.touchSessions[id]
 	t.touchMu.Unlock()
@@ -22,11 +34,17 @@ func (t *Service) lockTouchSession(id string) (*touchSession, error) {
 		return nil, infra.ContractError(fmt.Sprintf("Touch profile session not found: %s", id))
 	}
 	session.mu.Lock()
-	if session.closed {
-		session.mu.Unlock()
-		return nil, infra.ContractError(fmt.Sprintf("Touch profile session not found: %s", id))
-	}
 	return session, nil
+}
+
+func (t *Service) releaseTouchSession(session *touchSession) error {
+	workspace := session.touchWorkspace
+	if workspace == nil {
+		return nil
+	}
+	session.touchWorkspace = nil
+	t.protocol.CleanupMemorySession(workspace.ProtocolID)
+	return os.RemoveAll(workspace.Dir)
 }
 
 // relocateTouchSession keeps the session's mesh paths valid after apply or rollback renamed the source folder.
@@ -57,16 +75,13 @@ func (t *Service) emitTouchProgress(sessionID, stage string, progress float64, m
 func (t *Service) shutdownTouchProfiles() error {
 	t.touchMu.Lock()
 	sessions := t.touchSessions
-	t.touchSessions = map[string]*touchSession{}
+	t.touchSessions = nil
 	t.touchMu.Unlock()
 	var err error
 	for _, session := range sessions {
 		session.mu.Lock()
-		session.closed = true
-		if t.protocol != nil {
-			t.protocol.CleanupMemorySession(session.ProtocolID)
-		}
-		err = errors.Join(err, os.RemoveAll(session.Dir))
+		err = errors.Join(err, t.releaseTouchSession(session))
+		session.Applied = nil
 		session.mu.Unlock()
 	}
 	return err

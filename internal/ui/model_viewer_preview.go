@@ -204,7 +204,7 @@ func (s *Shell) modelPreviewMenuItems(info mod.ModInfo) []kit.MenuItem {
 }
 
 func (s *Shell) modelPreviewSettings() modelPreviewSettings {
-	v := &ModelViewer{shell: s}
+	v := &ModelViewer{app: s.App}
 	var settings modelPreviewSettings
 	settings.ToneMapping, settings.Environment, settings.Exposure = v.renderSettings()
 	settings.ToonShadows = v.toonShadows()

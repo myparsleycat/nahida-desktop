@@ -91,11 +91,11 @@ func LocateSource(ctx context.Context, modsRoot string, m Header) (string, bool)
 	if MatchesFolder(modsRoot, m.Source, m.SourceID) {
 		return m.Source, true
 	}
-	path, err := findSiblingFolder(ctx, modsRoot, filepath.Dir(m.Source), m.SourceID)
+	path, err := FindSiblingFolder(ctx, modsRoot, filepath.Dir(m.Source), m.SourceID)
 	return path, err == nil
 }
 
-func findSiblingFolder(ctx context.Context, modsRoot, parent, id string) (string, error) {
+func FindSiblingFolder(ctx context.Context, modsRoot, parent, id string) (string, error) {
 	physical, err := platform.FinalPath(parent)
 	if err != nil {
 		return "", err

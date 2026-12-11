@@ -41,8 +41,8 @@ func (s *Shell) openConflictFinder(info mod.ModInfo) {
 
 // setBisect shows snapshot unless the shown state is newer. Events, action results and state reads can arrive out
 // of order.
-func (s *Shell) setBisect(snapshot *tools.BisectSnapshot) {
-	m := &s.mods
+func (s *App) setBisect(snapshot *tools.BisectSnapshot) {
+	m := &s.modOperations
 	if snapshot == nil || m.bisect != nil && snapshot.Version < m.bisect.Version {
 		return
 	}
@@ -62,7 +62,7 @@ func (s *Shell) runBisect(
 	action func(context.Context) (tools.BisectSnapshot, error),
 	failed func(error),
 ) {
-	m := &s.mods
+	m := &s.modOperations
 	if m.bisectBusy || s.deps.Tools == nil {
 		return
 	}
@@ -118,13 +118,13 @@ func (s *Shell) conflictDialog(cx *fairy.Cx) {
 		return
 	}
 	t := kit.T()
-	snapshot := m.bisect
+	snapshot := s.modOperations.bisect
 	status := tools.BisectStatus("idle")
 	if snapshot != nil {
 		status = snapshot.Status
 	}
 	hasSession := bisectHasSession(snapshot)
-	busy := m.bisectBusy
+	busy := s.modOperations.bisectBusy
 	canStart := d.gameID != "" && d.mod.IsEnabled && !hasSession && status != "reverting"
 	const prefix = "page.mod.dialog.find-conflict."
 
@@ -200,7 +200,7 @@ func (s *Shell) bisectStatusCard(fields map[string]any, snapshot *tools.BisectSn
 	}
 	t := kit.T()
 	const prefix = "page.tools.mod_bisect."
-	busy := s.mods.bisectBusy
+	busy := s.modOperations.bisectBusy
 	version := snapshot.Version
 	outOfSync := snapshot.OutOfSync
 	outOfSyncNote := func() *fairy.El {

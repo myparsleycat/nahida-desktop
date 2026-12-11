@@ -87,7 +87,6 @@ func (s *Shell) saveClassification(e *classificationEditor) {
 				return
 			}
 			e.load(&saved)
-			s.loadClassifications()
 		})
 	})
 }
@@ -120,7 +119,6 @@ func (s *Shell) deleteClassification(e *classificationEditor) {
 					} else {
 						e.load(&next)
 					}
-					s.loadClassifications()
 				})
 			})
 		},

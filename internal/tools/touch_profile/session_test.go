@@ -18,6 +18,7 @@ import (
 	"nahida.live/desktop/internal/mod/appliedtool"
 	"nahida.live/desktop/internal/mod/metadata"
 	"nahida.live/desktop/internal/modname"
+	"nahida.live/desktop/internal/platform"
 	"nahida.live/desktop/internal/tools/modmesh"
 )
 
@@ -31,6 +32,21 @@ func useTouchTestAppData(t *testing.T, service *Service, home string) {
 }
 
 type touchTestMod struct{}
+
+func testAppliedProfile(t *testing.T, output, source string) *touchAppliedProfile {
+	t.Helper()
+	_, sourceID, err := platform.RegularDirectoryIdentity(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, outputID, err := platform.RegularDirectoryIdentity(output)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		t.Fatal(err)
+	}
+	return &touchAppliedProfile{
+		OutputRoot: output, SourceRoot: source, OutputID: outputID, SourceID: sourceID, Reenable: true,
+	}
+}
 
 func (touchTestMod) Disable(_ context.Context, path string) (string, error) {
 	target := filepath.Join(filepath.Dir(path), "DISABLED "+filepath.Base(path))
@@ -169,21 +185,53 @@ func TestTouchProfileBoneApplyRegenerateRollback(t *testing.T) {
 	if _, err = service.TouchProfileAnalyzeComponents(ctx, analyzeInput); err != nil {
 		t.Fatalf("analyze after regenerate: %v", err)
 	}
-	rolled, err := service.TouchProfileRollback(
-		ctx,
-		TouchProfileRollbackInput{
-			SessionID:                inspection.SessionID,
-			OutputModRoot:            applied.OutputModRoot,
-			SourceModRoot:            applied.SourceModRoot,
-			ReenableSourceOnRollback: true,
-		},
-	)
+	if _, err := service.TouchProfileCloseSession(ctx, inspection.SessionID); err != nil {
+		t.Fatal(err)
+	}
+	profiles, err := service.TouchProfileApplied(ctx)
+	if err != nil || len(profiles) != 1 || profiles[0].SessionID != inspection.SessionID {
+		t.Fatalf("applied profiles after editor closed = %+v, %v", profiles, err)
+	}
+	if _, err := service.TouchProfileSessionPaths(inspection.SessionID); err == nil {
+		t.Fatal("closed editor can still access the mesh session")
+	}
+	output := applied.OutputModRoot
+	moved := filepath.Join(parent, "saved-touch-output")
+	if err := os.Rename(output, moved); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(output, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.TouchProfileRollback(ctx, profiles[0]); !errors.Is(err, platform.ErrDirectoryIdentity) {
+		t.Fatalf("rollback of a replacement output = %v", err)
+	}
+	if err := os.Remove(output); err != nil {
+		t.Fatalf("replacement folder was not preserved: %v", err)
+	}
+	movedOutput := filepath.Join(parent, "DISABLED Renamed Touch Output")
+	if err := os.Rename(moved, movedOutput); err != nil {
+		t.Fatal(err)
+	}
+	movedSource := filepath.Join(parent, "DISABLED Renamed Touch Source")
+	if err := os.Rename(applied.SourceModRoot, movedSource); err != nil {
+		t.Fatal(err)
+	}
+	profiles, err = service.TouchProfileApplied(ctx)
+	if err != nil || len(profiles) != 1 || !platform.SamePathFold(profiles[0].OutputModRoot, movedOutput) ||
+		!platform.SamePathFold(profiles[0].SourceModRoot, movedSource) {
+		t.Fatalf("applied profiles after mods were renamed = %+v, %v", profiles, err)
+	}
+	rolled, err := service.TouchProfileRollback(ctx, profiles[0])
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !rolled.RemovedOutput || !rolled.ReenabledSource || pathIsDirectory(applied.OutputModRoot) ||
-		!pathIsDirectory(source) {
+	if !rolled.RemovedOutput || !rolled.ReenabledSource || pathIsDirectory(movedOutput) ||
+		!pathIsDirectory(filepath.Join(parent, "Renamed Touch Source")) {
 		t.Fatalf("unexpected rollback: %#v", rolled)
+	}
+	if profiles, err := service.TouchProfileApplied(ctx); err != nil || len(profiles) != 0 {
+		t.Fatalf("applied profiles after rollback = %+v, %v", profiles, err)
 	}
 }
 
@@ -303,13 +351,13 @@ func TestTouchProfileSaveDraftPreservesClientDraft(t *testing.T) {
 	dir := t.TempDir()
 	service := New()
 	previous := TouchDraft{SessionID: "session", Components: []TouchComponentDraft{{ComponentID: "old"}}}
-	service.touchSessions["session"] = &touchSession{
+	service.touchSessions["session"] = &touchSession{touchWorkspace: &touchWorkspace{
 		Dir:   dir,
 		Draft: &previous,
 		Preview: map[string]touchCachedPreview{
 			"old": {descriptor: TouchProfilePreviewDescriptor{ComponentID: "old"}},
 		},
-	}
+	}}
 	draft := TouchDraft{
 		SessionID:     "session",
 		CreatedAt:     "client-created-at",
@@ -402,7 +450,7 @@ func TestTouchProfileDiscardDraftRemovesSessionDirectory(t *testing.T) {
 		t.Fatal(err)
 	}
 	service := New()
-	service.touchSessions["session"] = &touchSession{Dir: dir}
+	service.touchSessions["session"] = &touchSession{touchWorkspace: &touchWorkspace{Dir: dir}}
 	result, err := service.TouchProfileDiscardDraft(context.Background(), "session")
 	if err != nil || !result.OK {
 		t.Fatalf("discard = %#v, %v", result, err)
@@ -424,10 +472,12 @@ func TestTouchProfileRollbackCompletesWhenDraftWriteFails(t *testing.T) {
 	}
 	draft := TouchDraft{SessionID: "session", SourceModRoot: source}
 	session := &touchSession{
-		Analysis: TouchModAnalysis{SourceRoot: source, ModRootRelativeToSource: ".", INIRelativePath: "mod.ini"},
-		Dir:      sessionDir,
-		Draft:    &draft,
-		Applied:  &touchAppliedProfile{OutputRoot: output, SourceRoot: source, Reenable: true},
+		touchWorkspace: &touchWorkspace{
+			Analysis: TouchModAnalysis{SourceRoot: source, ModRootRelativeToSource: ".", INIRelativePath: "mod.ini"},
+			Dir:      sessionDir,
+			Draft:    &draft,
+		},
+		Applied: testAppliedProfile(t, output, source),
 	}
 	service := NewWithOptions(Options{Mod: touchTestMod{}})
 	service.touchSessions["session"] = session
@@ -453,7 +503,7 @@ func TestTouchProfileRollbackRefusesOutputMissingBeforeRemoval(t *testing.T) {
 	}
 	service := NewWithOptions(Options{Mod: touchTestMod{}})
 	service.touchSessions["session"] = &touchSession{
-		Applied: &touchAppliedProfile{OutputRoot: output, SourceRoot: source, Reenable: true},
+		Applied: testAppliedProfile(t, output, source),
 	}
 	_, err := service.TouchProfileRollback(context.Background(), TouchProfileRollbackInput{
 		SessionID: "session", OutputModRoot: output, SourceModRoot: source, ReenableSourceOnRollback: true,
@@ -494,10 +544,12 @@ func TestTouchProfileRollbackRetriesAfterEnableFailure(t *testing.T) {
 	service := NewWithOptions(Options{Mod: touchFailingEnableMod{failures: &failures}})
 	draft := TouchDraft{SessionID: "session", SourceModRoot: source}
 	service.touchSessions["session"] = &touchSession{
-		Analysis: TouchModAnalysis{SourceRoot: source, ModRootRelativeToSource: ".", INIRelativePath: "mod.ini"},
-		Dir:      sessionDir,
-		Draft:    &draft,
-		Applied:  &touchAppliedProfile{OutputRoot: output, SourceRoot: source, Reenable: true},
+		touchWorkspace: &touchWorkspace{
+			Analysis: TouchModAnalysis{SourceRoot: source, ModRootRelativeToSource: ".", INIRelativePath: "mod.ini"},
+			Dir:      sessionDir,
+			Draft:    &draft,
+		},
+		Applied: testAppliedProfile(t, output, source),
 	}
 	input := TouchProfileRollbackInput{
 		SessionID: "session", OutputModRoot: output, SourceModRoot: source, ReenableSourceOnRollback: true,

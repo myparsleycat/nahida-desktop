@@ -16,10 +16,10 @@ func TestFetchFreshKeepsValueSetByEvent(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	shell := &Shell{deps: Deps{Ready: func(context.Context) error {
+	shell := &Shell{App: &App{deps: Deps{Ready: func(context.Context) error {
 		<-ctx.Done()
 		return ctx.Err()
-	}}}
+	}}}}
 	var q query[int]
 	q.set(1)
 	fetchFresh(shell, &q, time.Hour, func(context.Context) (int, error) { return 2, nil })

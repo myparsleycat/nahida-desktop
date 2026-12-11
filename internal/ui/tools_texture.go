@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -14,6 +15,7 @@ import (
 
 	"nahida.live/desktop/internal/infra"
 	"nahida.live/desktop/internal/mod"
+	"nahida.live/desktop/internal/platform"
 	"nahida.live/desktop/internal/tools"
 	"nahida.live/desktop/internal/tools/texture"
 )
@@ -61,13 +63,14 @@ type textureDialog struct {
 	// width and height hold the custom size fields while they are edited.
 	width, height *string
 
-	running        bool
-	runningFile    string
+	run *textureRun
+}
+
+type textureRun struct {
+	toolRun
+	file           string
 	current, total int
 	upscale        *tools.TextureUpscaleProgressEvent
-	// cancel stops the running batch; it is nil until the batch has started.
-	cancel     context.CancelFunc
-	cancelling bool
 }
 
 func (d *textureDialog) activeItem() *tools.TextureResizeListItem {
@@ -164,7 +167,7 @@ func (s *Shell) textureWorkspaceView(cx *fairy.Cx, w *textureWorkspace, key stri
 	t := kit.T()
 	const prefix = "page.tools.texture_resizer."
 	s.startTextureWorkspace(w)
-	busy := w.listing || (w.dialog != nil && w.dialog.running)
+	busy := w.listing || (w.dialog != nil && w.dialog.run != nil)
 
 	view := fairy.Col().Gap(16).Grow(1).MinH(0).WFull()
 	toolbar := fairy.Row().Gap(8).Wrap().RowGap(8).Align(fairy.Center)
@@ -234,8 +237,8 @@ func (s *Shell) textureList(w *textureWorkspace, key string, busy bool) *fairy.E
 	}, kit.Disabled(busy || processable == 0), kit.Indeterminate(selected > 0 && !all)).Label(T(prefix + "select_all"))
 
 	running := ""
-	if w.dialog != nil {
-		running = w.dialog.runningFile
+	if w.dialog != nil && w.dialog.run != nil {
+		running = w.dialog.run.file
 	}
 	rows := fairy.VirtualList(len(w.textures), textureRowHeight, func(i int) *fairy.El {
 		return s.textureRow(w, w.textures[i], running == w.textures[i].FilePath, busy)
@@ -330,7 +333,7 @@ func (s *Shell) textureProcessDialog(cx *fairy.Cx, w *textureWorkspace, key stri
 	body := fairy.Col().Gap(12)
 	if len(d.items) > 1 {
 		body.Child(settingRow(T(prefix+"bulk_apply"), T(prefix+"bulk_apply_description"),
-			kit.Switch(d.bulk, func(on bool) { s.setTextureBulk(d, on) }, kit.Disabled(d.running)).
+			kit.Switch(d.bulk, func(on bool) { s.setTextureBulk(d, on) }, kit.Disabled(d.run != nil)).
 				Label(T(prefix+"bulk_apply"))).Pad(12).Radius(6).Fill(t.Muted.Alpha(0.5)))
 	}
 	if !d.bulk && len(d.items) > 1 {
@@ -341,7 +344,7 @@ func (s *Shell) textureProcessDialog(cx *fairy.Cx, w *textureWorkspace, key stri
 				variant = kit.Default
 			}
 			chips.Child(kit.Button(item.FileName, func() { s.selectTextureDialogItem(d, item.FilePath) }, variant,
-				kit.Small, kit.Disabled(d.running)))
+				kit.Small, kit.Disabled(d.run != nil)))
 		}
 		body.Child(chips)
 	}
@@ -372,32 +375,11 @@ func (s *Shell) textureProcessDialog(cx *fairy.Cx, w *textureWorkspace, key stri
 		}
 		body.Child(info)
 	}
-	if d.running {
-		name := ""
-		for _, item := range d.items {
-			if item.FilePath == d.runningFile {
-				name = item.FileName + " "
-			}
-		}
-		progress := fairy.Col(fairy.Text(name + T(prefix+"batch_progress", "current", d.current, "total", d.total)).
-			FontSize(12).Color(t.MutedForeground)).Gap(8).Pad(12).Radius(6).Fill(t.Muted.Alpha(0.5))
-		if u := d.upscale; u != nil {
-			message := T(prefix + "upscale_progress.working")
-			if u.Message != nil {
-				message = *u.Message
-			}
-			var bar *fairy.El
-			if u.Percent != nil {
-				bar = kit.Progress(*u.Percent / 100)
-			} else {
-				bar = kit.Progress(0).Pulse(2, 0.5)
-			}
-			progress.Child(fairy.Text(message).FontSize(12).Color(t.MutedForeground), bar)
-		}
-		body.Child(progress)
+	if d.run != nil {
+		body.Child(textureRunProgress(d.run))
 	}
 
-	form := textureFormProps{disabled: d.running, shared: d.shared()}
+	form := textureFormProps{disabled: d.run != nil, shared: d.shared()}
 	if d.shared() {
 		form.formats = texture.SharedOutputFormats(d.items)
 		if len(form.formats) > 0 {
@@ -422,24 +404,19 @@ func (s *Shell) textureProcessDialog(cx *fairy.Cx, w *textureWorkspace, key stri
 	}
 	label := T(prefix + "process_single")
 	switch {
-	case d.running:
+	case d.run != nil:
 		label = T(prefix + "running")
 	case len(d.items) > 1:
 		label = T(prefix + "process_selected")
 	}
 	closeDialog := func() {
-		if !d.running {
+		if d.run == nil {
 			w.dialog = nil
 		}
 	}
 	cancelAction := closeDialog
-	if d.running {
-		cancelAction = func() {
-			if d.cancel != nil && !d.cancelling {
-				d.cancelling = true
-				d.cancel()
-			}
-		}
+	if d.run != nil {
+		cancelAction = d.run.stop
 	}
 	kit.ShowDialog(cx, kit.DialogProps{
 		Title:       T(prefix + "dialog.title"),
@@ -448,9 +425,9 @@ func (s *Shell) textureProcessDialog(cx *fairy.Cx, w *textureWorkspace, key stri
 		Width:       600,
 		Actions: []*fairy.El{
 			kit.Button(T("g.cancel"), cancelAction, kit.Ghost,
-				kit.Disabled(d.running && (d.cancel == nil || d.cancelling))),
-			kit.Button(label, func() { s.processTextures(w, d) }, kit.Icon(lucide.Image), kit.Loading(d.running),
-				kit.Disabled(len(d.items) == 0 || d.running || !canProcess)),
+				kit.Disabled(d.run != nil && d.run.cancelling)),
+			kit.Button(label, func() { s.processTextures(w, d) }, kit.Icon(lucide.Image), kit.Loading(d.run != nil),
+				kit.Disabled(len(d.items) == 0 || d.run != nil || !canProcess)),
 		},
 		OnClose: closeDialog,
 		Key:     key + ".dialog",
@@ -483,7 +460,8 @@ func (s *Shell) selectTextureDialogItem(d *textureDialog, path string) {
 }
 
 func (s *Shell) processTextures(w *textureWorkspace, d *textureDialog) {
-	if d.running {
+	a := s.App
+	if a.toolOperations.texture != nil {
 		return
 	}
 	d.per[d.active] = d.settings
@@ -495,29 +473,32 @@ func (s *Shell) processTextures(w *textureWorkspace, d *textureDialog) {
 	for _, item := range d.items {
 		jobs = append(jobs, job{item, d.settingsFor(item)})
 	}
-	d.running, d.total, d.current, d.upscale = true, len(jobs), 0, nil
-	d.cancel, d.cancelling = nil, false
-	s.tools.textureRun = d
-
-	s.background(func(parent context.Context) {
-		ctx, cancel := context.WithCancel(parent)
+	ctx, cancel := context.WithCancel(a.ctx)
+	run := &textureRun{toolRun: toolRun{name: w.modName, cancel: cancel}, total: len(jobs)}
+	d.run, a.toolOperations.texture = run, run
+	go func() {
 		defer cancel()
-		fairy.Go(func() { d.cancel = cancel })
-		var result textureBatchResult
-		result.selected = len(jobs)
+		result := textureBatchResult{selected: len(jobs)}
+		if err := a.waitReady(ctx); err != nil {
+			result.cancelled = infra.IsCancellationError(err)
+			if !result.cancelled {
+				result.failed, result.err = len(jobs), err.Error()
+			}
+			fairy.Go(func() { a.finishTextureRun(run, result) })
+			return
+		}
 		for i, j := range jobs {
 			if ctx.Err() != nil {
 				result.cancelled = true
 				break
 			}
-			fairy.Go(func() { d.current, d.runningFile, d.upscale = i+1, "", nil })
+			fairy.Go(func() { run.current, run.file, run.upscale = i+1, j.item.FilePath, nil })
 			if !texture.CanRun(j.item, j.settings) {
 				result.skipped++
 				continue
 			}
-			fairy.Go(func() { d.runningFile = j.item.FilePath })
 			result.saved = &j.settings
-			out, err := s.deps.Tools.ResizeTextureFile(ctx, tools.TextureResizeFileRunInput{
+			out, err := a.deps.Tools.ResizeTextureFile(ctx, tools.TextureResizeFileRunInput{
 				FilePath: j.item.FilePath, Settings: j.settings,
 			})
 			if infra.IsCancellationError(err) {
@@ -525,7 +506,7 @@ func (s *Shell) processTextures(w *textureWorkspace, d *textureDialog) {
 				break
 			}
 			if err != nil {
-				err = s.toolError(err, "texture.process", map[string]any{
+				err = a.toolError(err, "texture.process", map[string]any{
 					"path": j.item.FilePath, "operation": j.settings.Operation,
 				})
 				result.failed++
@@ -551,21 +532,74 @@ func (s *Shell) processTextures(w *textureWorkspace, d *textureDialog) {
 				result.skipped++
 			}
 		}
-		fairy.Go(func() {
-			if s.tools.textureRun == d {
-				s.tools.textureRun = nil
-			}
-			d.running, d.cancel = false, nil
-			w.dialog = nil
-			clear(w.selected)
-			s.showTextureResult(result)
-			if result.saved != nil {
-				w.base = *result.saved
-			}
-			if w.loaded != "" {
-				s.loadTextures(w, w.base)
-			}
-		})
+		fairy.Go(func() { a.finishTextureRun(run, result) })
+	}()
+}
+
+func (a *App) finishTextureRun(run *textureRun, result textureBatchResult) {
+	a.toolOperations.texture = nil
+	a.showTextureResult(result)
+	if a.main == nil {
+		return
+	}
+	w := a.main.mods.texture
+	if w == nil || w.dialog == nil || w.dialog.run != run {
+		return
+	}
+	w.dialog = nil
+	clear(w.selected)
+	if result.saved != nil {
+		w.base = *result.saved
+	}
+	if w.loaded != "" {
+		a.main.loadTextures(w, w.base)
+	}
+}
+
+func (a *App) onTextureUpscaleProgress(data []any) {
+	run := a.toolOperations.texture
+	if event, ok := first(data).(tools.TextureUpscaleProgressEvent); ok && run != nil &&
+		(event.FilePath == nil || platform.SamePathFold(*event.FilePath, run.file)) {
+		run.upscale = &event
+	}
+}
+
+func textureRunProgress(run *textureRun) *fairy.El {
+	t := kit.T()
+	const prefix = "page.tools.texture_resizer."
+	name := ""
+	if run.file != "" {
+		name = filepath.Base(run.file) + " "
+	}
+	progress := fairy.Col(fairy.Text(name + T(prefix+"batch_progress", "current", run.current, "total", run.total)).
+		FontSize(12).Color(t.MutedForeground)).Gap(8).Pad(12).Radius(6).Fill(t.Muted.Alpha(0.5))
+	if u := run.upscale; u != nil {
+		message := derefOr(u.Message, T(prefix+"upscale_progress.working"))
+		bar := kit.Progress(0).Pulse(2, 0.5)
+		if u.Percent != nil {
+			bar = kit.Progress(*u.Percent / 100)
+		}
+		progress.Child(fairy.Text(message).FontSize(12).Color(t.MutedForeground), bar)
+	}
+	return progress
+}
+
+func (s *Shell) textureRunDialog(cx *fairy.Cx) {
+	run := s.toolOperations.texture
+	if run == nil {
+		return
+	}
+	if w := s.mods.texture; w != nil && w.dialog != nil && w.dialog.run == run && s.router.Current() == RouteMod {
+		return
+	}
+	kit.ShowDialog(cx, kit.DialogProps{
+		Title:           T("page.tools.texture_resizer.title"),
+		Description:     run.name,
+		Body:            textureRunProgress(run),
+		Actions:         toolRunActions(&run.toolRun),
+		Width:           500,
+		HideCloseButton: true,
+		Key:             "mod.texture.active",
 	})
 }
 
@@ -578,7 +612,7 @@ type textureBatchResult struct {
 	saved *tools.TextureResizeSettings
 }
 
-func (s *Shell) showTextureResult(r textureBatchResult) {
+func (a *App) showTextureResult(r textureBatchResult) {
 	const prefix = "page.tools.texture_resizer.toast."
 	description := T(prefix+"completed_description", "updated", r.updated, "failed", r.failed, "skipped", r.skipped)
 	withError := description
@@ -587,14 +621,14 @@ func (s *Shell) showTextureResult(r textureBatchResult) {
 	}
 	switch {
 	case r.cancelled:
-		s.toasts.Show(kit.ToastWarning, T(prefix+"cancelled"), withError)
+		a.toast(nil, kit.ToastWarning, T(prefix+"cancelled"), withError)
 	case r.selected == 1 && r.updated == 1:
 		detail := T(prefix + "single_completed_fallback")
 		if f := r.last; f != nil {
 			detail = fmt.Sprintf("%dx%d -> %dx%d, %s -> %s", f.OriginalWidth, f.OriginalHeight, f.OutputWidth,
 				f.OutputHeight, texture.FormatLabel(f.OriginalFormat), texture.FormatLabel(f.OutputFormat))
 		}
-		s.toasts.Show(kit.ToastSuccess, T(prefix+"single_completed"), detail)
+		a.toast(nil, kit.ToastSuccess, T(prefix+"single_completed"), detail)
 	case r.selected == 1 && r.failed > 0:
 		detail := description
 		if r.err != "" {
@@ -602,15 +636,15 @@ func (s *Shell) showTextureResult(r textureBatchResult) {
 		} else if r.last != nil && r.last.Message != nil {
 			detail = *r.last.Message
 		}
-		s.toasts.Show(kit.ToastError, T(prefix+"failed"), detail)
+		a.toast(nil, kit.ToastError, T(prefix+"failed"), detail)
 	case r.updated == 0 && r.failed > 0:
-		s.toasts.Show(kit.ToastError, T(prefix+"failed"), withError)
+		a.toast(nil, kit.ToastError, T(prefix+"failed"), withError)
 	case r.updated == 0:
-		s.toasts.Show(kit.ToastWarning, T(prefix+"none_processed"), description)
+		a.toast(nil, kit.ToastWarning, T(prefix+"none_processed"), description)
 	case r.failed > 0:
-		s.toasts.Show(kit.ToastWarning, T(prefix+"completed"), withError)
+		a.toast(nil, kit.ToastWarning, T(prefix+"completed"), withError)
 	default:
-		s.toasts.Show(kit.ToastSuccess, T(prefix+"completed"), description)
+		a.toast(nil, kit.ToastSuccess, T(prefix+"completed"), description)
 	}
 }
 
@@ -877,7 +911,7 @@ func (s *Shell) textureCustomSize(
 			update(func(s *tools.TextureResizeSettings) { set(s, snapTextureDimension(n)); s.Mode = "custom" })
 		}
 		return textureField(label, kit.TextField(text, func(value string) { *draft = &value },
-			kit.Label(label), kit.Disabled(d.running)).Key(key+"."+label).OnBlur(commit).
+			kit.Label(label), kit.Disabled(d.run != nil)).Key(key+"."+label).OnBlur(commit).
 			OnSubmit(func(string) { commit() }), "")
 	}
 	return fairy.Col(
@@ -990,7 +1024,7 @@ func (s *Shell) textureResizeDialog(cx *fairy.Cx) {
 		return
 	}
 	closeDialog := func() {
-		if w.dialog == nil || !w.dialog.running {
+		if w.dialog == nil || w.dialog.run == nil {
 			s.mods.texture = nil
 		}
 	}

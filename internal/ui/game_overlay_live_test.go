@@ -57,7 +57,7 @@ func TestOverlayLiveActiveModsFollowRenderedCharacters(t *testing.T) {
 		view, link := newOverlayLiveTest(t, gameOverlayTabMods, gamelink.CapabilityActiveMods)
 		view.link.Info.ImporterFolder = importerFolder
 		view.game.ModFolderPath = modRoot
-		view.shell.deps.Mod = library
+		view.app.deps.Mod = library
 		view.refreshLive()
 
 		read := link.next(t)
@@ -209,7 +209,7 @@ func newOverlayLiveTest(
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	view := &GameOverlay{
-		ctx: ctx, cancel: cancel, shell: &Shell{},
+		ctx: ctx, cancel: cancel, app: &App{},
 		panel: true, tab: tab, gameKnown: true, game: &mod.GameConfig{ID: "test"},
 		linkFound: true, link: gamelink.State{
 			Session: gamelink.SessionID{PID: 1, Generation: 1}, Status: gamelink.StatusConnected,

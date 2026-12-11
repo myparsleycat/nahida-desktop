@@ -34,7 +34,7 @@ var errViewerToolReadOnly = errors.New("the mod is read-only")
 // ModelViewer is the screen of one model viewer window: a mod rendered with an orbit camera beside the
 // toggles its INI declares. Its state belongs to the UI thread.
 type ModelViewer struct {
-	shell    *Shell
+	app      *App
 	tools    *tools.Tools
 	platform *platform.Shell
 	log      *infra.Log
@@ -197,6 +197,7 @@ type ModelViewer struct {
 	// togglePresets are the mod's toggle presets for the Toggle menu, presetDraft the open save dialog, and
 	// applyingPreset set while a preset is being applied.
 	togglePresets      []mod.TogglePreset
+	togglePresetsSeq   uint64
 	presetDraft        *viewerPresetDraft
 	applyingPreset     bool
 	character          *viewerCharacter
@@ -225,14 +226,40 @@ type ModelViewer struct {
 }
 
 // NewModelViewer makes the viewer of the mod at path and starts loading it. Call it on the UI thread.
-func (s *Shell) NewModelViewer(path string) *ModelViewer {
-	return s.newModelViewer(path, nil, nil, nil)
+func (s *App) NewModelViewer(path string) *ModelViewer {
+	if s.deps.Mod == nil {
+		return s.newModelViewer(path, nil, nil, nil, noImporter, nil)
+	}
+	v := s.newModelViewer(path, nil, nil, nil, "", nil)
+	ready := s.deps.LibraryReady
+	if ready == nil {
+		ready = s.deps.Ready
+	}
+	runAfter(v.ctx, ready, func(ctx context.Context) {
+		game, err := s.deps.Mod.GameForModPath(ctx, path)
+		if err != nil {
+			_ = infra.ReportError(s.deps.Log, err, "ModelViewer", infra.Diagnostic{
+				Operation: "read-importer", Fields: map[string]any{"modPath": path},
+			})
+		}
+		importer := noImporter
+		if game != nil {
+			importer = importerOf(*game)
+		}
+		fairy.Go(func() {
+			if ctx.Err() == nil {
+				v.importer = importer
+			}
+		})
+	})
+	return v
 }
 
 // newModelViewer opens a viewer of the mod at path, or of a Blender live link scene when blender is set; path is
 // then only the viewer's name.
-func (s *Shell) newModelViewer(
+func (s *App) newModelViewer(
 	path string, blender *viewerBlenderSource, wallpaper *ViewerWallpaper, tool *viewerTool,
+	importer string, toasts *kit.Toaster,
 ) *ModelViewer {
 	parent := context.Background()
 	if wallpaper != nil && wallpaper.AssetDir != "" && len(wallpaper.CharacterAssets) > 0 {
@@ -247,7 +274,7 @@ func (s *Shell) newModelViewer(
 		blender:     blender,
 		wallpaper:   wallpaper,
 		tool:        tool,
-		shell:       s,
+		app:         s,
 		tools:       s.deps.Tools,
 		platform:    s.deps.Platform,
 		log:         s.deps.Log,
@@ -259,8 +286,11 @@ func (s *Shell) newModelViewer(
 		normalMaps:  true,
 		doubleSided: true,
 		sideWidth:   viewerSideWidth,
-		toasts:      &s.toasts,
-		importer:    s.currentImporter(),
+		toasts:      toasts,
+		importer:    importer,
+	}
+	if v.toasts == nil {
+		v.toasts = &v.windowToasts
 	}
 	if s.viewers == nil {
 		s.viewers = map[*ModelViewer]struct{}{}
@@ -293,7 +323,7 @@ func (v *ModelViewer) Title() string {
 // Colors returns the window colours of the current theme.
 func (v *ModelViewer) Colors() (dark bool, background, text fairy.Color) {
 	dark = v.dark()
-	t := Theme(dark, v.shell.blur, v.font)
+	t := Theme(dark, v.app.blur, v.font)
 	return dark, t.Background, t.Foreground
 }
 
@@ -308,8 +338,8 @@ func (v *ModelViewer) Close() {
 		viewport.targets.release()
 	}
 	clear(v.viewports)
-	if v.shell != nil {
-		delete(v.shell.viewers, v)
+	if v.app != nil {
+		delete(v.app.viewers, v)
 	}
 	v.motion.stop()
 	v.cancel()
@@ -329,8 +359,8 @@ func (v *ModelViewer) Close() {
 	if err := fairy.TrimDevice(); err != nil {
 		v.log.Warn(fmt.Sprintf("Model viewer could not trim the graphics device: %v", err), "ModelViewer.Close")
 	}
-	if v.shell != nil && len(v.shell.viewers) > 0 {
-		shareViewerCacheBudgets(v.shell.viewers)
+	if v.app != nil && len(v.app.viewers) > 0 {
+		shareViewerCacheBudgets(v.app.viewers)
 	}
 }
 
@@ -437,7 +467,7 @@ func (v *ModelViewer) loadScene(ctx context.Context) (scene *viewerScene, err er
 		return nil, fmt.Errorf("%s", T("page.tools.model_viewer.model_data_unavailable"))
 	}
 	// A --model-viewer launch opens the viewer while startup maintenance still runs.
-	if s := v.shell; s != nil && s.deps.Ready != nil {
+	if s := v.app; s != nil && s.deps.Ready != nil {
 		if err := s.deps.Ready(ctx); err != nil {
 			return nil, err
 		}
@@ -558,8 +588,8 @@ func shareViewerCacheBudgets(viewers map[*ModelViewer]struct{}) {
 func (v *ModelViewer) install(scene *viewerScene) {
 	v.scene = scene
 	v.textureUpgradesPending = true
-	if v.shell != nil {
-		shareViewerCacheBudgets(v.shell.viewers)
+	if v.app != nil {
+		shareViewerCacheBudgets(v.app.viewers)
 	} else {
 		shareViewerCacheBudgets(map[*ModelViewer]struct{}{v: {}})
 	}
@@ -1364,7 +1394,7 @@ func (v *ModelViewer) surfaceKey() string {
 // View builds the content of a viewer window of its own.
 func (v *ModelViewer) View(cx *fairy.Cx) *fairy.El {
 	dark := v.dark()
-	t := Theme(dark, v.shell.blur, v.font)
+	t := Theme(dark, v.app.blur, v.font)
 	// The viewer window keeps the system title bar, so dialogs centre on the whole window.
 	t.DialogTopInset = 0
 	if v.shownDark == nil || *v.shownDark != dark {
@@ -1587,7 +1617,7 @@ func (s *Shell) openViewer(path string, blender *viewerBlenderSource) {
 		}
 		s.closeModelViewer()
 	}
-	v := s.newModelViewer(path, blender, nil, nil)
+	v := s.newModelViewer(path, blender, nil, nil, s.currentImporter(), &s.toasts)
 	v.openFailed = func(err error) {
 		if s.mods.viewer != v {
 			return

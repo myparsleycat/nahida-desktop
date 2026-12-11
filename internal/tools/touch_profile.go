@@ -80,6 +80,10 @@ func (t *Tools) TouchProfileCloseSession(ctx context.Context, sessionID string) 
 	return t.touchProfile.TouchProfileCloseSession(ctx, sessionID)
 }
 
+func (t *Tools) TouchProfileApplied(ctx context.Context) ([]TouchProfileRollbackInput, error) {
+	return t.touchProfile.TouchProfileApplied(ctx)
+}
+
 func (t *Tools) TouchProfileSessionPaths(sessionID string) ([]string, error) {
 	return t.touchProfile.TouchProfileSessionPaths(sessionID)
 }

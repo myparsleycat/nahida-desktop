@@ -2,9 +2,11 @@ package ui
 
 import (
 	"context"
+	"maps"
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/myparsleycat/fairy"
 	"github.com/myparsleycat/fairy/icons/lucide"
@@ -71,12 +73,6 @@ func settingsSectionOf(path string) settingsSection {
 // missing is loaded the next time a section shows it.
 type settingsScreen struct {
 	section settingsSection
-	values  map[string]any
-	loading map[string]bool
-	loadErr error
-	writes  chan func()
-	// saving counts the writes of each key that have not finished.
-	saving map[string]int
 	// drafts holds the text of number fields while they are edited, by setting key.
 	drafts map[string]string
 
@@ -91,15 +87,61 @@ type settingsScreen struct {
 	agent       agentSettingsSection
 }
 
-func newSettingsScreen() settingsScreen {
-	return settingsScreen{
-		section: sectionGeneral,
+type settingValues struct {
+	values  map[string]any
+	loading map[string]bool
+	loadErr error
+	queue   settingQueue
+	saving  map[string]*settingWrite
+	done    chan struct{}
+}
+
+type settingQueue struct {
+	mu     sync.Mutex
+	wake   chan struct{}
+	jobs   []func()
+	closed bool
+}
+
+func (q *settingQueue) submit(job func()) bool {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if q.closed {
+		return false
+	}
+	q.jobs = append(q.jobs, job)
+	select {
+	case q.wake <- struct{}{}:
+	default:
+	}
+	return true
+}
+
+func (q *settingQueue) close() {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if !q.closed {
+		q.closed = true
+		close(q.wake)
+	}
+}
+
+type settingWrite struct {
+	value any
+}
+
+func newSettingValues() settingValues {
+	return settingValues{
 		values:  map[string]any{},
 		loading: map[string]bool{},
-		writes:  make(chan func(), 256),
-		saving:  map[string]int{},
-		drafts:  map[string]string{},
+		queue:   settingQueue{wake: make(chan struct{}, 1)},
+		saving:  map[string]*settingWrite{},
+		done:    make(chan struct{}),
 	}
+}
+
+func newSettingsScreen() settingsScreen {
+	return settingsScreen{section: sectionGeneral, drafts: map[string]string{}}
 }
 
 // openSettings shows section with fresh values: React mounted each section anew, which read its data again and
@@ -115,27 +157,82 @@ func (s *Shell) openSettings(section settingsSection) {
 			s.loadAdvanced()
 		}
 	case sectionAgent:
-		if a := st.agent; !a.loading && !a.busy && !a.mcpSaving && a.login == nil {
+		if a := st.agent; !a.loading && !a.busy && !a.mcpSaving && s.agentLogin == nil {
 			st.agent = agentSettingsSection{}
 		}
 	default:
 	}
 }
 
-// runSettingWrites saves settings one at a time in the order they were changed, once startup maintenance is
-// done, as the Wails service guard made setting writes wait.
-func (s *Shell) runSettingWrites() {
+// Renderer state reads join the queue so that a replacement window sees the writes accepted before it opened.
+func (s *App) runSettings(ctx context.Context) {
+	queue := &s.preferences.queue
+	defer func() {
+		queue.close()
+		queue.mu.Lock()
+		queue.jobs = nil
+		queue.mu.Unlock()
+		close(s.preferences.done)
+	}()
 	if s.deps.Ready != nil {
-		_ = s.deps.Ready(context.Background())
+		if err := s.deps.Ready(ctx); err != nil {
+			// Runtime shutdown stops startup before closing the UI and draining accepted writes.
+			<-ctx.Done()
+		}
 	}
-	for write := range s.settings.writes {
-		write()
+	for {
+		queue.mu.Lock()
+		jobs, closed := queue.jobs, queue.closed
+		queue.jobs = nil
+		queue.mu.Unlock()
+		for _, job := range jobs {
+			job()
+		}
+		if closed {
+			return
+		}
+		<-queue.wake
 	}
 }
 
+func (s *App) rendererState(ctx context.Context, prefixes ...string) (map[string]string, error) {
+	values := make(map[string]string)
+	var err error
+	done := make(chan struct{})
+	if !s.preferences.queue.submit(func() {
+		defer close(done)
+		for _, prefix := range prefixes {
+			var rows map[string]string
+			rows, err = s.deps.Settings.RendererStateWithPrefix(ctx, prefix)
+			if err != nil {
+				return
+			}
+			maps.Copy(values, rows)
+		}
+	}) {
+		return nil, context.Canceled
+	}
+	select {
+	case <-done:
+		return values, err
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case <-s.preferences.done:
+		return nil, context.Canceled
+	}
+}
+
+func (s *App) setRendererState(key string, value *string) {
+	s.preferences.queue.submit(func() {
+		if err := s.deps.Settings.SetRendererState(context.Background(), key, value); err != nil {
+			s.reportRendererState(err, key)
+		}
+	})
+}
+
 // settingsLoaded reports whether keys are all loaded, starting a load for the ones that are not.
-func (s *Shell) settingsLoaded(keys ...string) bool {
-	st := &s.settings
+func (s *App) settingsLoaded(keys ...string) bool {
+	st := &s.preferences
 	var missing []string
 	for _, key := range keys {
 		if _, ok := st.values[key]; !ok && !st.loading[key] {
@@ -179,35 +276,32 @@ func (s *Shell) settingsLoaded(keys ...string) bool {
 // its own message.
 var revertOnSaveFailure = []string{setting.KeyModAutoInspectFix, setting.KeyToolsWuwaFixerUpdateNotification}
 
-// SaveSetting is setSetting for the windows the app owns. Call it on the UI thread.
-func (s *Shell) SaveSetting(key string, value any) { s.setSetting(key, value) }
-
 // setSetting shows value at once and saves it in the background. A failed save drops the cached value, so the
 // stored one is loaded again, or for revertOnSaveFailure shows the value from before the change.
-func (s *Shell) setSetting(key string, value any) { s.saveSetting(key, value, &s.toasts) }
+func (s *Shell) setSetting(key string, value any) { s.saveSetting(key, value, nil) }
 
 // saveSetting is setSetting for a window with its own toaster, which shows a failed save.
-func (s *Shell) saveSetting(key string, value any, toasts *kit.Toaster) {
-	st := &s.settings
+func (s *App) saveSetting(key string, value any, toasts *kit.Toaster) {
+	st := &s.preferences
 	previous, hadPrevious := st.values[key]
-	st.values[key] = value
-	if key == setting.KeyGeneralTheme {
-		s.themeChoice, _ = value.(string)
-	}
-	st.saving[key]++
-	st.writes <- func() {
+	write := &settingWrite{value: value}
+	if !st.queue.submit(func() {
 		err := s.deps.Settings.Set(context.Background(), key, value)
-		if err == nil {
-			fairy.Go(func() { s.settingSaved(key) })
-			return
+		if err != nil {
+			err = infra.ReportError(s.deps.Log, err, "Settings.Set", infra.Diagnostic{
+				Operation: "settings.save", Fields: map[string]any{"key": key},
+			})
 		}
-		err = infra.ReportError(s.deps.Log, err, "Settings.Set", infra.Diagnostic{
-			Operation: "settings.save", Fields: map[string]any{"key": key},
-		})
 		fairy.Go(func() {
-			s.settingSaved(key)
+			latest := st.saving[key] == write
+			if latest {
+				delete(st.saving, key)
+			}
+			if err == nil {
+				return
+			}
 			revert := slices.Contains(revertOnSaveFailure, key)
-			if reflect.DeepEqual(st.values[key], value) {
+			if latest && reflect.DeepEqual(st.values[key], value) {
 				if revert && hadPrevious {
 					st.values[key] = previous
 				} else {
@@ -215,24 +309,30 @@ func (s *Shell) saveSetting(key string, value any, toasts *kit.Toaster) {
 				}
 			}
 			if revert {
-				toasts.Show(kit.ToastError, T("page.setting.tools.wuwaFixer.autoUpdateNotification.save_failed"), "")
+				s.toast(
+					toasts,
+					kit.ToastError,
+					T("page.setting.tools.wuwaFixer.autoUpdateNotification.save_failed"),
+					"",
+				)
 				return
 			}
-			toasts.Show(kit.ToastError, T("shell.setting_save_failed"), err.Error())
+			s.toast(toasts, kit.ToastError, T("shell.setting_save_failed"), err.Error())
 		})
+	}) {
+		return
 	}
+	st.values[key] = value
+	if key == setting.KeyGeneralTheme {
+		s.themeChoice, _ = value.(string)
+	}
+	st.saving[key] = write
 }
 
-func (s *Shell) settingSaved(key string) {
-	if s.settings.saving[key]--; s.settings.saving[key] <= 0 {
-		delete(s.settings.saving, key)
-	}
-}
-
-func (s *Shell) settingSaving(key string) bool { return s.settings.saving[key] > 0 }
+func (s *App) settingSaving(key string) bool { return s.preferences.saving[key] != nil }
 
 // settingChanged applies a saved value, which the setting package may have normalized.
-func (s *Shell) settingChanged(key string, value any) {
+func (s *App) settingChanged(key string, value any) {
 	if key == setting.KeyGeneralTheme {
 		if theme, ok := value.(string); ok {
 			s.themeChoice = theme
@@ -241,9 +341,17 @@ func (s *Shell) settingChanged(key string, value any) {
 	if key == setting.KeyGeneralBackdropBlur {
 		s.setBlur(value)
 	}
-	if _, ok := s.settings.values[key]; ok {
-		s.settings.values[key] = value
+	if _, ok := s.preferences.values[key]; ok {
+		s.preferences.values[key] = value
 	}
+	if key == setting.KeyGeneralNameSortPolicy {
+		for v := range s.viewers {
+			v.loadTogglePresets()
+		}
+	}
+}
+
+func (s *Shell) settingChanged(key string) {
 	if strings.HasPrefix(key, "backup.") && s.backup.overview != nil {
 		s.loadBackupOverview()
 	}
@@ -253,9 +361,6 @@ func (s *Shell) settingChanged(key string, value any) {
 			s.loadPresets()
 		}
 		s.loadTogglePresets()
-		for v := range s.viewers {
-			v.loadTogglePresets()
-		}
 	}
 }
 
@@ -263,11 +368,14 @@ func (s *Shell) settingChanged(key string, value any) {
 // normalized values and their events.
 func (s *Shell) reloadSettings() {
 	st := &s.settings
-	clear(st.values)
-	st.loadErr = nil
 	st.compression = nil
 	st.network = networkSection{}
 	st.advanced.rows = nil
+}
+
+func (s *App) reloadPreferences() {
+	clear(s.preferences.values)
+	s.preferences.loadErr = nil
 	go func() {
 		ctx := context.Background()
 		theme, themeErr := s.deps.Settings.GetTheme(ctx)
@@ -281,29 +389,29 @@ func (s *Shell) reloadSettings() {
 				s.setBlur(blur)
 			}
 			if langErr == nil {
-				s.setLanguage(lang)
+				SetLanguage(lang)
 			}
 		})
 	}()
 }
 
-func (s *Shell) setBlur(value any) {
+func (s *App) setBlur(value any) {
 	if on, ok := value.(bool); ok {
 		s.blur = on
 	}
 }
 
-func (s *Shell) boolSetting(key string) bool {
-	value, _ := s.settings.values[key].(bool)
+func (s *App) boolSetting(key string) bool {
+	value, _ := s.preferences.values[key].(bool)
 	return value
 }
 
-func (s *Shell) stringSetting(key string) string {
-	return asString(s.settings.values[key])
+func (s *App) stringSetting(key string) string {
+	return asString(s.preferences.values[key])
 }
 
-func (s *Shell) intSetting(key string) int {
-	switch value := s.settings.values[key].(type) {
+func (s *App) intSetting(key string) int {
+	switch value := s.preferences.values[key].(type) {
 	case int:
 		return value
 	case int64:
@@ -315,7 +423,7 @@ func (s *Shell) intSetting(key string) int {
 }
 
 func (s *Shell) stringsSetting(key string) []string {
-	switch value := s.settings.values[key].(type) {
+	switch value := s.preferences.values[key].(type) {
 	case []string:
 		return value
 	case []any:
@@ -331,7 +439,7 @@ func (s *Shell) stringsSetting(key string) []string {
 }
 
 // nameSortPolicy is the app-wide name sort policy, or the default until the setting is loaded.
-func (s *Shell) nameSortPolicy() string {
+func (s *App) nameSortPolicy() string {
 	if s.settingsLoaded(setting.KeyGeneralNameSortPolicy) &&
 		s.stringSetting(setting.KeyGeneralNameSortPolicy) == setting.NameSortNatural {
 		return setting.NameSortNatural
@@ -340,7 +448,7 @@ func (s *Shell) nameSortPolicy() string {
 }
 
 // nameCompare orders names shown to the user under the name sort policy.
-func (s *Shell) nameCompare() func(a, b string) int {
+func (s *App) nameCompare() func(a, b string) int {
 	return platform.NewNameCompare(s.nameSortPolicy() == setting.NameSortNaturalIgnoreSpacing)
 }
 
@@ -441,13 +549,13 @@ func (s *Shell) settingsSection(section settingsSection, width, height float32) 
 
 // settingsLoading shows nothing until the section's values arrive, or the load error with a retry.
 func (s *Shell) settingsLoading() *fairy.El {
-	if s.settings.loadErr == nil {
+	if s.preferences.loadErr == nil {
 		return fairy.Box()
 	}
 	t := kit.T()
 	return fairy.Col(
 		fairy.Text(T("shell.setting_load_failed")).Color(t.Destructive),
-		kit.Button(T("page.setting.acc.retry"), func() { s.settings.loadErr = nil }, kit.Ghost, kit.Small),
+		kit.Button(T("page.setting.acc.retry"), func() { s.preferences.loadErr = nil }, kit.Ghost, kit.Small),
 	).Gap(10).Pad(16).Align(fairy.Start)
 }
 

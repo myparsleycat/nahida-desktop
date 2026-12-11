@@ -51,7 +51,7 @@ type viewerCharacterDraft struct {
 
 func (v *ModelViewer) canLoadFolderCharacter() bool {
 	return !v.closed && v.scene != nil &&
-		v.wallpaper == nil && v.blender == nil && v.shell != nil && v.shell.deps.Mod != nil
+		v.wallpaper == nil && v.blender == nil && v.app != nil && v.app.deps.Mod != nil
 }
 
 func (v *ModelViewer) characterSelectionAvailable() bool {
@@ -120,10 +120,10 @@ func (v *ModelViewer) resolveCharacter(ctx context.Context, openedPath string) *
 		}
 		return load
 	}
-	if v.shell == nil || v.shell.deps.Mod == nil {
+	if v.app == nil || v.app.deps.Mod == nil {
 		return nil
 	}
-	saved, err := v.shell.deps.Mod.GetViewerCharacter(ctx, v.path, openedPath)
+	saved, err := v.app.deps.Mod.GetViewerCharacter(ctx, v.path, openedPath)
 	load := &viewerCharacterLoad{saved: saved, err: err}
 	assignment := saved.Override
 	if assignment == nil && saved.Inherited != nil {
@@ -250,7 +250,7 @@ func (v *ModelViewer) characterSelectionDialog(cx *fairy.Cx) {
 		}
 	}
 	disabled := d.busy || selection.loading || !selection.saved.DirectoryMatched
-	body := fairy.Col(v.shell.characterFields(cx, key, &d.game, &d.id, disabled)...).Gap(16)
+	body := fairy.Col(v.app.characterFields(cx, key, &d.game, &d.id, disabled)...).Gap(16)
 	if d.failed {
 		body.Child(fairy.Text(T(viewerCharacterPrefix + "save_failed")).Color(kit.T().Destructive).Wrap())
 	} else if selection.failed {
@@ -286,7 +286,7 @@ func (v *ModelViewer) saveCharacterSelection(assignment *mod.CharacterAssignment
 		return
 	}
 	d.busy, d.failed = true, false
-	s, ctx, path, openedPath := v.shell, v.ctx, v.path, v.scene.transport.OpenedModPath
+	s, ctx, path, openedPath := v.app, v.ctx, v.path, v.scene.transport.OpenedModPath
 	s.background(func(context.Context) {
 		err := s.deps.Mod.SetViewerCharacter(ctx, path, openedPath, assignment)
 		fairy.Go(func() {

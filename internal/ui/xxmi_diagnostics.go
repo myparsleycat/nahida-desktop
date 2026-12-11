@@ -15,6 +15,7 @@ import (
 	"github.com/myparsleycat/fairy/motion"
 
 	"nahida.live/desktop/internal/feedback"
+	"nahida.live/desktop/internal/infra"
 	"nahida.live/desktop/internal/xxmi"
 )
 
@@ -47,8 +48,6 @@ type diagnosticsReport struct {
 	// bundle belongs to one session and one size bound, so it is read again when either changes.
 	bundle    query[xxmi.DiagnosticsBundle]
 	bundleFor string
-	progress  *float64
-	cancelled bool
 }
 
 // diagnosticsMessage explains an XXMI_ error code, or returns "" to show the error text.
@@ -313,7 +312,8 @@ func (s *Shell) diagnosticsReportDialog(cx *fairy.Cx, key string, r *diagnostics
 		s.loadFeedbackRules()
 	}
 	rules := f.rules
-	sending := r.progress != nil
+	upload := s.feedbackUpload
+	sending := upload != nil
 
 	// The bundle is sized to the rules, so without them it is never collected.
 	var bundle *xxmi.DiagnosticsBundle
@@ -401,8 +401,8 @@ func (s *Shell) diagnosticsReportDialog(cx *fairy.Cx, key string, r *diagnostics
 		kit.Checkbox(r.includeLog, func(on bool) { r.includeLog = on }, kit.Label(T(feedbackPrefix+"log.label")),
 			kit.Description(T(feedbackPrefix+"log.description")), kit.Disabled(sending)),
 	)
-	if r.progress != nil {
-		body.Child(kit.Progress(*r.progress / 100))
+	if sending {
+		body.Child(kit.Progress(upload.progress))
 	}
 	problem := ""
 	if bundle != nil {
@@ -413,7 +413,7 @@ func (s *Shell) diagnosticsReportDialog(cx *fairy.Cx, key string, r *diagnostics
 	}
 
 	dismiss := func() {
-		if r.progress == nil && p.diag.report == r {
+		if s.feedbackUpload == nil && p.diag.report == r {
 			p.diag.report = nil
 			keyed(s.xxmi.diagnostics, key).invalidate()
 		}
@@ -421,10 +421,7 @@ func (s *Shell) diagnosticsReportDialog(cx *fairy.Cx, key string, r *diagnostics
 	cancel := kit.Button(T("g.close"), dismiss, kit.Ghost)
 	submitLabel := T(feedbackPrefix + "submit")
 	if sending {
-		cancel = kit.Button(T(feedbackPrefix+"cancel"), func() {
-			r.cancelled = true
-			go s.deps.Feedback.Cancel()
-		}, kit.Ghost)
+		cancel = kit.Button(T(feedbackPrefix+"cancel"), upload.stop, kit.Ghost, kit.Disabled(upload.cancelled))
 		submitLabel = T(feedbackPrefix + "sending")
 	}
 	send := func() {
@@ -448,7 +445,7 @@ func (s *Shell) diagnosticsReportDialog(cx *fairy.Cx, key string, r *diagnostics
 func (s *Shell) sendDiagnosticsReport(key string, r *diagnosticsReport, bundle xxmi.DiagnosticsBundle,
 	rules feedback.Rules,
 ) {
-	if r.progress != nil {
+	if s.feedbackUpload != nil {
 		return
 	}
 	request := feedback.Request{
@@ -460,33 +457,24 @@ func (s *Shell) sendDiagnosticsReport(key string, r *diagnosticsReport, bundle x
 			request.ModDirs = append(request.ModDirs, feedback.ModDir{Path: mod.Path, Name: mod.Relative})
 		}
 	}
-	zero := 0.0
-	r.progress, r.cancelled = &zero, false
-	go func() {
-		result, err := s.deps.Feedback.Submit(context.Background(), request)
-		var endErr error
-		if err == nil {
-			endErr = s.deps.XXMI.EndDiagnostics(context.Background(), key)
-		}
-		fairy.Go(func() {
-			r.progress = nil
-			if err != nil {
-				if !r.cancelled {
-					s.toasts.Show(kit.ToastError, T("page.setting.feedback.failed"), feedbackFailure(err, rules))
-				}
-				return
+	app, windowCtx := s.App, s.ctx
+	app.submitReport(request, rules, func() error {
+		return app.deps.XXMI.EndDiagnostics(app.ctx, key)
+	}, func(endErr error) {
+		if main := app.main; main != nil {
+			if main.ctx == windowCtx && main.xxmi.importer.diag.report == r {
+				main.xxmi.importer.diag.report = nil
 			}
-			s.feedbackSent(result)
+			keyed(main.xxmi.diagnostics, key).invalidate()
 			if endErr != nil {
-				s.xxmiFail(endErr, "diagnostics-end", map[string]any{"importer": key}, diagnosticsMessage(endErr))
+				main.xxmiFail(endErr, "diagnostics-end", map[string]any{"importer": key}, diagnosticsMessage(endErr))
 			}
-			p := &s.xxmi.importer
-			if p.diag.report == r {
-				p.diag.report = nil
-			}
-			keyed(s.xxmi.diagnostics, key).invalidate()
-		})
-	}()
+		} else if endErr != nil {
+			_ = infra.ReportError(app.deps.Log, endErr, "XXMI", infra.Diagnostic{
+				Operation: "diagnostics-end", Fields: map[string]any{"importer": key},
+			})
+		}
+	})
 }
 
 // diagnosticsCarries reports whether a picked ancestor folder carries mod. A report walks past a link inside the

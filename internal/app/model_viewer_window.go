@@ -14,7 +14,7 @@ import (
 // modelViewerWindows keeps one model viewer window per mod folder for --model-viewer launches; the mod list shows
 // the viewer in a dialog instead. Its methods run on the UI thread.
 type modelViewerWindows struct {
-	shell    *ui.Shell
+	ui       *ui.App
 	icon     []byte
 	font     string
 	settings *setting.Setting
@@ -27,10 +27,11 @@ type modelViewerWindows struct {
 type modelViewerFolder struct {
 	requested  string
 	comparison string
+	viewer     *ui.ModelViewer
 }
 
 func newModelViewerWindows(
-	shell *ui.Shell,
+	uiApp *ui.App,
 	icon []byte,
 	font string,
 	settings *setting.Setting,
@@ -38,7 +39,7 @@ func newModelViewerWindows(
 	lastClosed func(),
 ) *modelViewerWindows {
 	return &modelViewerWindows{
-		shell:      shell,
+		ui:         uiApp,
 		icon:       icon,
 		font:       font,
 		settings:   settings,
@@ -51,6 +52,10 @@ func newModelViewerWindows(
 // Open shows the viewer of the mod folder at path, focusing the window that already shows it.
 func (m *modelViewerWindows) Open(path string) {
 	for window, folder := range m.windows {
+		if window.HWND() == 0 {
+			m.release(window)
+			continue
+		}
 		if platform.SamePathFold(folder.requested, path) {
 			showModelViewerWindow(window)
 			return
@@ -70,7 +75,7 @@ func (m *modelViewerWindows) Open(path string) {
 			Operation: "create", Stage: "read-ui-scale",
 		})
 	}
-	viewer := m.shell.NewModelViewer(path)
+	viewer := m.ui.NewModelViewer(path)
 	dark, background, text := viewer.Colors()
 	var window *fairy.Window
 	window, err = fairy.NewWindow(fairy.Options{
@@ -87,15 +92,7 @@ func (m *modelViewerWindows) Open(path string) {
 		Icon:       m.icon,
 		View:       viewer.View,
 		OnClose: func() bool {
-			if !viewer.ConfirmClose(window.Close) {
-				return false
-			}
-			viewer.Close()
-			delete(m.windows, window)
-			if len(m.windows) == 0 && m.lastClosed != nil {
-				m.lastClosed()
-			}
-			return true
+			return viewer.ConfirmClose(window.Close)
 		},
 	})
 	if err != nil {
@@ -105,8 +102,30 @@ func (m *modelViewerWindows) Open(path string) {
 		})
 		return
 	}
-	m.windows[window] = modelViewerFolder{requested: path, comparison: comparison}
+	window.SetOnDestroy(func() { m.windowClosed(window) })
+	m.windows[window] = modelViewerFolder{requested: path, comparison: comparison, viewer: viewer}
 	showModelViewerWindow(window)
+}
+
+func (m *modelViewerWindows) windowClosed(window *fairy.Window) {
+	if m.release(window) && len(m.windows) == 0 && m.lastClosed != nil {
+		m.lastClosed()
+	}
+}
+
+func (m *modelViewerWindows) release(window *fairy.Window) bool {
+	folder, ok := m.windows[window]
+	if ok {
+		delete(m.windows, window)
+		folder.viewer.Close()
+	}
+	return ok
+}
+
+func (m *modelViewerWindows) releaseAll() {
+	for window := range m.windows {
+		m.release(window)
+	}
 }
 
 // SetZoom applies the UI scale setting to the open viewer windows.
@@ -131,17 +150,7 @@ func modelViewerFolderPath(path string) string {
 // modelViewerClosed ends a launch that only opened model viewers, unless the app keeps running in the
 // background.
 func (rt *runtime) modelViewerClosed() {
-	if rt.window.native() != nil {
-		return
-	}
-	background, err := rt.setting.GetRunInBackground(context.Background())
-	if err != nil {
-		_ = infra.ReportError(rt.log, err, "ModelViewerWindow", infra.Diagnostic{
-			Operation: "close", Stage: "run-in-background",
-		})
-		return
-	}
-	if !background {
-		rt.quit()
+	if rt.window.native() == nil {
+		rt.quitIfBackgroundDisabled("ModelViewerWindow")
 	}
 }

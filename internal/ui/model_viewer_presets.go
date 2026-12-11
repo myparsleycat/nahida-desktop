@@ -25,22 +25,29 @@ type viewerPresetDraft struct {
 }
 
 func (v *ModelViewer) loadTogglePresets() {
-	if v.wallpaper != nil || v.shell == nil || v.shell.deps.Mod == nil {
+	if v.wallpaper != nil || v.app == nil || v.app.deps.Mod == nil {
 		return
 	}
-	v.shell.background(func(ctx context.Context) {
-		list, err := v.shell.deps.Mod.GetTogglePresets(ctx, v.path)
+	v.togglePresetsSeq++
+	seq := v.togglePresetsSeq
+	runAfter(v.ctx, v.app.deps.Ready, func(ctx context.Context) {
+		list, err := v.app.deps.Mod.GetTogglePresets(ctx, v.path)
 		fairy.Go(func() {
-			if err == nil {
+			if ctx.Err() == nil && err == nil && seq == v.togglePresetsSeq {
 				v.togglePresets = list.Presets
-				v.shell.mods.savedTogglePresets[v.path] = len(list.Presets) > 0
 			}
 		})
 	})
 }
 
+func (s *App) togglePresetViewsChanged([]any) {
+	for viewer := range s.viewers {
+		viewer.loadTogglePresets()
+	}
+}
+
 func (v *ModelViewer) togglePresetMenuItems() []kit.MenuItem {
-	if v.shell == nil || v.shell.deps.Mod == nil || v.modReadOnly() {
+	if v.app == nil || v.app.deps.Mod == nil || v.modReadOnly() {
 		return nil
 	}
 	presets := []kit.MenuItem{{Label: T("page.tools.model_viewer.menu.no_presets"), Disabled: true}}
@@ -76,10 +83,10 @@ func (v *ModelViewer) desktopChannel() (supported, known bool) {
 	switch {
 	case v.gameLinked:
 		return true, true
-	case v.shell == nil:
+	case v.app == nil || v.importer == "":
 		return false, false
 	}
-	return v.shell.desktopChannel(v.importer)
+	return v.app.desktopChannel(v.importer)
 }
 
 func (v *ModelViewer) togglePresetDialogs(cx *fairy.Cx) {
@@ -130,8 +137,8 @@ func (v *ModelViewer) saveTogglePreset() {
 	}
 	d.busy = true
 	toasts := v.toasts
-	v.shell.background(func(ctx context.Context) {
-		preset, err := v.shell.deps.Mod.CreateTogglePresetFromState(ctx, v.path, name, inis)
+	v.app.background(func(ctx context.Context) {
+		preset, err := v.app.deps.Mod.CreateTogglePresetFromState(ctx, v.path, name, inis)
 		fairy.Go(func() {
 			d.busy = false
 			if errors.Is(err, mod.ErrTogglePresetStoreUnset) {
@@ -147,7 +154,6 @@ func (v *ModelViewer) saveTogglePreset() {
 			}
 			toasts.Show(kit.ToastSuccess, T(togglePresetsPrefix+"toast.saved"),
 				T(togglePresetsPrefix+"toast.saved-from", "source", togglePresetSourceLabel(preset.Source)))
-			v.loadTogglePresets()
 		})
 	})
 }
@@ -159,8 +165,8 @@ func (v *ModelViewer) chooseStoreAndSave(store string) {
 	}
 	d.busy = true
 	toasts := v.toasts
-	v.shell.background(func(ctx context.Context) {
-		_, err := v.shell.deps.Mod.SetTogglePresetStore(ctx, store)
+	v.app.background(func(ctx context.Context) {
+		_, err := v.app.deps.Mod.SetTogglePresetStore(ctx, store)
 		fairy.Go(func() {
 			d.busy = false
 			if err != nil {
@@ -175,13 +181,13 @@ func (v *ModelViewer) chooseStoreAndSave(store string) {
 
 // applyTogglePreset writes the preset to the INIs and the running games, then shows its values in the viewer.
 func (v *ModelViewer) applyTogglePreset(preset mod.TogglePreset) {
-	if v.applyingPreset || v.shell == nil || v.modReadOnly() {
+	if v.applyingPreset || v.app == nil || v.modReadOnly() {
 		return
 	}
 	v.applyingPreset = true
 	toasts := v.toasts
-	v.shell.background(func(ctx context.Context) {
-		result, err := v.shell.deps.Mod.ApplyTogglePreset(ctx, v.path, preset.ID)
+	v.app.background(func(ctx context.Context) {
+		result, err := v.app.deps.Mod.ApplyTogglePreset(ctx, v.path, preset.ID)
 		fairy.Go(func() {
 			v.applyingPreset = false
 			if err != nil {

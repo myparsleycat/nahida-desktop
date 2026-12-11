@@ -72,7 +72,7 @@ func TestTogglePresetValuesPoseTheirINI(t *testing.T) {
 // A failure keeps the card from asking again for a minute and, after the retry, for good, so a render that
 // was stopped because its folder was left must not count as one.
 func TestModelPreviewCancelIsNotAFailure(t *testing.T) {
-	s := &Shell{}
+	s := &Shell{App: &App{}}
 	p := &s.mods.modelPreviews
 	job := &modelPreviewJob{key: "key", info: previewMod("a")}
 	p.current, p.cancel = job, func() {}
@@ -90,8 +90,8 @@ func TestModelPreviewCancelIsNotAFailure(t *testing.T) {
 
 // A card built while its own preview renders must not queue it again, or the mod is rendered twice in a row.
 func TestModelPreviewDoesNotQueueTheRunningKey(t *testing.T) {
-	s := &Shell{}
-	s.settings.values = map[string]any{
+	s := &Shell{App: &App{}}
+	s.preferences.values = map[string]any{
 		setting.KeyModelViewerToneMapping: "",
 		setting.KeyModelViewerEnvironment: "",
 		setting.KeyModelViewerExposure:    1.0,
@@ -113,8 +113,8 @@ func TestModelPreviewDoesNotQueueTheRunningKey(t *testing.T) {
 // Previews share one render slot, so moving the pointer to another preset must drop the presets it left, running or
 // queued, without counting the stopped render as a failure.
 func TestTogglePresetPreviewDropsTheLeftPresets(t *testing.T) {
-	s := &Shell{}
-	s.settings.values = map[string]any{
+	s := &Shell{App: &App{}}
+	s.preferences.values = map[string]any{
 		setting.KeyModelViewerToneMapping: "",
 		setting.KeyModelViewerEnvironment: "",
 		setting.KeyModelViewerExposure:    1.0,
@@ -153,8 +153,8 @@ func TestTogglePresetPreviewDropsTheLeftPresets(t *testing.T) {
 // The view builds the cards before the preset under the pointer, so a free render slot must go to the preset only
 // after the whole build has asked, not to the first card that asked.
 func TestModelPreviewStartsThePresetBeforeCardsOfTheSameBuild(t *testing.T) {
-	s := &Shell{}
-	s.settings.values = map[string]any{
+	s := &Shell{App: &App{}}
+	s.preferences.values = map[string]any{
 		setting.KeyModelViewerToneMapping: "",
 		setting.KeyModelViewerEnvironment: "",
 		setting.KeyModelViewerExposure:    1.0,

@@ -88,7 +88,7 @@ func newActivityState() activityState {
 func (s *Shell) loadActivities() {
 	s.startTransfers()
 	s.refreshFixInspections()
-	s.background(func(ctx context.Context) {
+	s.backgroundQuery(func(ctx context.Context) {
 		var elevated platform.ElevatedHelperStatus
 		var elevatedErr error
 		if s.deps.Input != nil {
@@ -110,6 +110,9 @@ func (s *Shell) loadActivities() {
 			texture = s.deps.Tools.GetTextureResizeState()
 		}
 		fairy.Go(func() {
+			if ctx.Err() != nil {
+				return
+			}
 			if s.deps.Input != nil && elevatedErr == nil && !s.activity.elevatedKnown {
 				s.setElevatedHelper(elevated)
 			}
@@ -202,12 +205,25 @@ func (s *Shell) titlebarActivities() []titlebarActivity {
 			out = append(out, *a)
 		}
 	}
+	if upload := s.feedbackUpload; upload != nil {
+		label := T("page.setting.feedback.sending")
+		add(&titlebarActivity{
+			id: "feedback:upload", label: label, icon: lucide.Upload, status: activityRunning,
+			detail: catalog.Integer(int64(math.Round(upload.progress*100))) + "%",
+			popover: &activityPopover{
+				title: label,
+				action: &activityButton{
+					label: T("page.setting.feedback.cancel"), run: upload.stop, disabled: upload.cancelled,
+				},
+			},
+		})
+	}
 	add(transferActivity(s.transfers.items))
 	add(s.elevatedActivity())
 	add(s.xxmiFailureActivity())
 	out = append(out, s.modFixActivities()...)
 	add(fixer4001Activity(s.tools.fixer4001.task, s.tools.fixer4001.progress))
-	add(bisectActivity(s.mods.bisect))
+	add(bisectActivity(s.modOperations.bisect))
 	add(compressionActivity(s.settings.compression))
 	add(textureActivity(s.tools.textureProgress))
 	add(s.xxmiUpdatesActivity())
@@ -567,7 +583,7 @@ func textureActivity(event *tools.TextureResizeProgressEvent) *titlebarActivity 
 func (s *Shell) activityClickNavigates() bool {
 	key := setting.KeyGeneralTitlebarActivityBadgeClickNavigate
 	s.settingsLoaded(key)
-	on, ok := s.settings.values[key].(bool)
+	on, ok := s.preferences.values[key].(bool)
 	return !ok || on
 }
 
@@ -635,7 +651,7 @@ func (s *Shell) activityBadge(activity titlebarActivity, navigates bool) *fairy.
 		onClick = func() { s.activity.open[id] = !s.activity.open[id] }
 	case navigates && activity.path != "":
 		path := activity.path
-		onClick = func() { s.navigatePath(path) }
+		onClick = func() { s.NavigatePath(path) }
 	default:
 		return badge
 	}

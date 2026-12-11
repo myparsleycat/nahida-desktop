@@ -88,13 +88,13 @@ func (o *GameOverlay) loadCharacters(listing bool) {
 		var persistent []string
 		var expansionErr error
 		if first {
-			persistent, expansionErr = o.shell.deps.Mod.GetExpandedGroups(ctx)
+			persistent, expansionErr = o.app.deps.Mod.GetExpandedGroups(ctx)
 		}
-		groups, err := o.shell.deps.Mod.GetCharacters(ctx, game, nil)
+		groups, err := o.app.deps.Mod.GetCharacters(ctx, game, nil)
 		var classifications []mod.Classification
 		var classErr error
 		if classify {
-			classifications, classErr = o.shell.deps.Mod.GetClassifications(ctx, game)
+			classifications, classErr = o.app.deps.Mod.GetClassifications(ctx, game)
 		}
 		o.post(func() {
 			if seq != m.seq {
@@ -143,8 +143,8 @@ func (o *GameOverlay) useExpansion(persistent []string) {
 	for _, path := range persistent {
 		m.expanded[path], m.persistent[path] = true, true
 	}
-	if main := &o.shell.mods; o.game != nil && main.gameID == o.game.ID && main.started {
-		m.expanded = maps.Clone(main.expanded)
+	if main := o.app.main; main != nil && o.game != nil && main.mods.gameID == o.game.ID && main.mods.started {
+		m.expanded = maps.Clone(main.mods.expanded)
 	}
 }
 
@@ -174,10 +174,10 @@ func (o *GameOverlay) pickCharacter() string {
 	if _, ok := o.topFolder(m.group); ok && !m.persistent[m.group] {
 		return m.group
 	}
-	if main := &o.shell.mods; main.group != nil && o.game != nil && main.gameID == o.game.ID {
-		if top, ok := o.topFolder(main.group.Path); ok {
-			o.expandTo(top.Path, main.group.Path)
-			return main.group.Path
+	if main := o.app.main; main != nil && main.mods.group != nil && o.game != nil && main.mods.gameID == o.game.ID {
+		if top, ok := o.topFolder(main.mods.group.Path); ok {
+			o.expandTo(top.Path, main.mods.group.Path)
+			return main.mods.group.Path
 		}
 	}
 	i := slices.IndexFunc(m.characters, func(g mod.FolderGroup) bool { return g.EnabledModCount > 0 })
@@ -206,7 +206,7 @@ func (o *GameOverlay) folderTree() folderTree {
 		characters: m.characters, classification: activeClassification(m.classifications),
 		expanded: m.expanded, persistent: m.persistent, collapsed: m.collapsed,
 		search: m.sidebarSearch, sort: o.prefs.folderSort, desc: o.prefs.folderDesc, hideEmpty: o.prefs.hideEmpty,
-		searchParents: o.shell.folderSearchParents(), compare: o.shell.nameCompare(), subGroups: o.subGroupsOf,
+		searchParents: o.app.folderSearchParents(), compare: o.app.nameCompare(), subGroups: o.subGroupsOf,
 	}
 }
 
@@ -244,9 +244,9 @@ func (o *GameOverlay) readSubGroups(path string, manual bool) {
 		var groups []mod.FolderGroup
 		var err error
 		if manual {
-			groups, err = o.shell.deps.Mod.GetManualSubGroups(ctx, path, nil)
+			groups, err = o.app.deps.Mod.GetManualSubGroups(ctx, path, nil)
 		} else {
-			groups, err = o.shell.deps.Mod.GetSubGroups(ctx, path, nil)
+			groups, err = o.app.deps.Mod.GetSubGroups(ctx, path, nil)
 		}
 		o.post(func() {
 			if gen != o.gameSeq {
@@ -328,7 +328,7 @@ func (o *GameOverlay) loadListing() {
 	quick := m.listing == nil
 	o.background(func(ctx context.Context) {
 		if quick {
-			group, err := o.shell.deps.Mod.GetModsLight(ctx, path)
+			group, err := o.app.deps.Mod.GetModsLight(ctx, path)
 			if err == nil {
 				o.post(func() {
 					if seq == m.listingSeq && m.listing == nil {
@@ -337,7 +337,7 @@ func (o *GameOverlay) loadListing() {
 				})
 			}
 		}
-		group, err := o.shell.deps.Mod.GetMods(ctx, path)
+		group, err := o.app.deps.Mod.GetMods(ctx, path)
 		o.post(func() {
 			if seq != m.listingSeq {
 				return
@@ -374,7 +374,7 @@ func (o *GameOverlay) filteredMods() []mod.ModInfo {
 	if m.listing == nil {
 		return nil
 	}
-	key := overlayFilterKey{m.listing, m.search, o.prefs.sortType, o.prefs.sortDesc, o.shell.nameSortPolicy()}
+	key := overlayFilterKey{m.listing, m.search, o.prefs.sortType, o.prefs.sortDesc, o.app.nameSortPolicy()}
 	if key == m.filterKey {
 		return m.filtered
 	}
@@ -385,7 +385,7 @@ func (o *GameOverlay) filteredMods() []mod.ModInfo {
 		o.prefs.sortType,
 		o.prefs.sortDesc,
 		nil,
-		o.shell.nameCompare(),
+		o.app.nameCompare(),
 	)
 	return m.filtered
 }
@@ -519,11 +519,11 @@ func (o *GameOverlay) setModSearch(value string) {
 func (o *GameOverlay) modRow(info mod.ModInfo) *fairy.El {
 	t := kit.T()
 	missing := len(missingDependencies(info)) > 0
-	busy := o.shell.mods.toggling[info.Path] != ""
+	busy := o.app.modOperations.toggling[info.Path] != ""
 	tint := modTint(t.Dark, info.IsEnabled, missing)
 
 	fallback := fairy.Icon(lucide.Package).Size(18, 18).Color(t.MutedForeground)
-	thumb := fairy.Box(o.shell.previewThumb(imagePreview(info.Preview), nil,
+	thumb := fairy.Box(o.app.previewThumb(imagePreview(info.Preview), nil,
 		func(file string) string { return modPreviewKey(info, file) }, gameOverlayThumbSize, 6, fallback)).
 		Size(gameOverlayThumbSize, gameOverlayThumbSize).Radius(6).Fill(t.Muted).Clip().Shrink(0).Center()
 	nameRow := fairy.Row().Gap(6).Align(fairy.Center)
@@ -620,7 +620,7 @@ func (o *GameOverlay) toggleMod(info mod.ModInfo, exclusive bool) {
 	}
 
 	o.background(func(ctx context.Context) {
-		group, err := o.shell.deps.Mod.GetMods(ctx, groupPath)
+		group, err := o.app.deps.Mod.GetMods(ctx, groupPath)
 		o.post(func() {
 			if !current() {
 				return
@@ -643,7 +643,7 @@ func (o *GameOverlay) toggleMod(info mod.ModInfo, exclusive bool) {
 // runToggle renames the mod folder. It shares the main window's record of running toggles, so the two windows
 // do not rename the same folder at once.
 func (o *GameOverlay) runToggle(info mod.ModInfo, groupPath string, exclusive bool) {
-	m := &o.shell.mods
+	m := &o.app.modOperations
 	if _, busy := m.toggling[info.Path]; busy {
 		return
 	}
@@ -658,28 +658,30 @@ func (o *GameOverlay) runToggle(info mod.ModInfo, groupPath string, exclusive bo
 	o.workers.Go(func() {
 		ctx := o.ctx
 		err := ctx.Err()
-		if err == nil && o.shell.deps.Ready != nil {
-			err = o.shell.deps.Ready(ctx)
+		if err == nil && o.app.deps.Ready != nil {
+			err = o.app.deps.Ready(ctx)
 		}
 		var toggled string
 		if err == nil {
 			if exclusive {
-				toggled, err = o.shell.deps.Mod.ExclusiveToggle(ctx, info.Path)
+				toggled, err = o.app.deps.Mod.ExclusiveToggle(ctx, info.Path)
 			} else {
-				toggled, err = o.shell.deps.Mod.Toggle(ctx, info.Path)
+				toggled, err = o.app.deps.Mod.Toggle(ctx, info.Path)
 			}
 		}
 		var group mod.FolderGroup
 		var readErr error
 		if err == nil {
-			group, readErr = o.shell.deps.Mod.GetMods(ctx, groupPath)
+			group, readErr = o.app.deps.Mod.GetMods(ctx, groupPath)
 		}
 		fairy.Go(func() {
 			delete(m.toggling, info.Path)
 			if exclusive {
 				delete(m.exclusive, groupPath)
 			}
-			o.shell.scheduleModRefresh(false)
+			if main := o.app.main; main != nil {
+				main.scheduleModRefresh(false)
+			}
 			if o.ctx.Err() != nil {
 				return
 			}

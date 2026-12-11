@@ -8,7 +8,7 @@ import (
 
 func TestOverlayGameReadReportsFailureAfterFinalRetry(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		view := &GameOverlay{shell: &Shell{}, panel: true, gameRetries: gameOverlayGameRetries - 1}
+		view := &GameOverlay{app: &App{}, panel: true, gameRetries: gameOverlayGameRetries - 1}
 		defer view.stopGameRetry()
 		readErr := errors.New("game lookup failed")
 
@@ -70,7 +70,7 @@ func TestOverlayToggleLockBlocked(t *testing.T) {
 
 			frames := 0
 			view := &GameOverlay{
-				shell:   &Shell{},
+				app:     &App{},
 				panel:   tt.panel,
 				notices: tt.notices,
 				opts:    GameOverlayOptions{RequestFrame: func() { frames++ }},

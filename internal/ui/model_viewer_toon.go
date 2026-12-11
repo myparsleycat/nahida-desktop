@@ -923,7 +923,7 @@ func (v *ModelViewer) toonStyle() viewerToonStyle {
 	style := defaultToonStyle
 	profile := v.toonProfile()
 	key := toonStyleKey(profile)
-	s := v.shell
+	s := v.app
 	if s != nil && s.settingsLoaded(setting.KeyModelViewerToonStyles) {
 		record := s.toonStyles.record(s.stringSetting(setting.KeyModelViewerToonStyles), key)
 		style = applyToonRecord(style, key, record, false)
@@ -1014,7 +1014,7 @@ func (v *ModelViewer) resetToonShading() {
 // Shading rather than modify it.
 func (v *ModelViewer) updateToonStyle(change func(*viewerToonStyle)) {
 	profile := v.toonProfile()
-	s := v.shell
+	s := v.app
 	if s == nil || profile == "" {
 		return
 	}
@@ -1037,18 +1037,18 @@ func (v *ModelViewer) updateToonStyle(change func(*viewerToonStyle)) {
 	stored := s.stringSetting(setting.KeyModelViewerToonStyles)
 	c := v.toonCharacter()
 	if c == nil {
-		s.setSetting(setting.KeyModelViewerToonStyles, storeToonStyle(stored, profile, after))
+		s.SaveSetting(setting.KeyModelViewerToonStyles, storeToonStyle(stored, profile, after))
 		return
 	}
 	if after.LightFollowsCamera != before.LightFollowsCamera || after.AssetDir != before.AssetDir {
 		global := parseToonStyle(stored, profile)
 		global.LightFollowsCamera, global.AssetDir = after.LightFollowsCamera, after.AssetDir
-		s.setSetting(setting.KeyModelViewerToonStyles, storeToonStyle(stored, profile, global))
+		s.SaveSetting(setting.KeyModelViewerToonStyles, storeToonStyle(stored, profile, global))
 	}
 	characterStyles := s.stringSetting(setting.KeyModelViewerCharacterToonStyles)
 	if updated := storeCharacterToonStyle(characterStyles, c.styleKey(), profile, before, after); updated !=
 		characterStyles {
-		s.setSetting(setting.KeyModelViewerCharacterToonStyles, updated)
+		s.SaveSetting(setting.KeyModelViewerCharacterToonStyles, updated)
 	}
 }
 
@@ -1058,11 +1058,11 @@ func (v *ModelViewer) hasCharacterToonStyle() bool {
 		return len(a.CharacterShading) > 0
 	}
 	c := v.toonCharacter()
-	if c == nil || v.shell == nil || !v.shell.settingsLoaded(setting.KeyModelViewerCharacterToonStyles) {
+	if c == nil || v.app == nil || !v.app.settingsLoaded(setting.KeyModelViewerCharacterToonStyles) {
 		return false
 	}
 	var styles map[string]json.RawMessage
-	if json.Unmarshal([]byte(v.shell.stringSetting(setting.KeyModelViewerCharacterToonStyles)), &styles) != nil {
+	if json.Unmarshal([]byte(v.app.stringSetting(setting.KeyModelViewerCharacterToonStyles)), &styles) != nil {
 		return false
 	}
 	_, ok := styles[c.styleKey()]
@@ -1076,7 +1076,7 @@ func (v *ModelViewer) clearCharacterToonStyle() {
 		return
 	}
 	c := v.toonCharacter()
-	if c == nil || v.shell == nil {
+	if c == nil || v.app == nil {
 		return
 	}
 	if v.toonDraftTimer != nil {
@@ -1084,8 +1084,8 @@ func (v *ModelViewer) clearCharacterToonStyle() {
 		v.toonDraftTimer = nil
 	}
 	v.toonDraft = nil
-	s := v.shell
-	s.setSetting(setting.KeyModelViewerCharacterToonStyles,
+	s := v.app
+	s.SaveSetting(setting.KeyModelViewerCharacterToonStyles,
 		removeCharacterToonStyle(s.stringSetting(setting.KeyModelViewerCharacterToonStyles), c.styleKey()))
 }
 
@@ -1095,7 +1095,7 @@ func (v *ModelViewer) toonShadows() bool {
 		return a.Toon
 	}
 
-	if s := v.shell; s != nil && s.settingsLoaded(setting.KeyModelViewerToonShadows) {
+	if s := v.app; s != nil && s.settingsLoaded(setting.KeyModelViewerToonShadows) {
 		return s.boolSetting(setting.KeyModelViewerToonShadows)
 	}
 	return true
@@ -1378,7 +1378,7 @@ func (v *ModelViewer) loadToonTexture(request toonTextureRequest, generation uin
 
 // pickToonAssetDir asks for the folder of extracted Genshin textures.
 func (v *ModelViewer) pickToonAssetDir(style viewerToonStyle) {
-	s := v.shell
+	s := v.app
 	if s == nil || s.deps.Dialog == nil {
 		return
 	}

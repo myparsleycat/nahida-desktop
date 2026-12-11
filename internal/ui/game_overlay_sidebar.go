@@ -27,8 +27,11 @@ type overlayPrefs struct {
 }
 
 // newOverlayPrefs starts from the main window's mod screen choices.
-func (s *Shell) newOverlayPrefs() overlayPrefs {
-	m := &s.mods
+func (s *App) newOverlayPrefs() overlayPrefs {
+	if s.main == nil {
+		return overlayPrefs{folderSort: "name", sortType: "name"}
+	}
+	m := &s.main.mods
 	return overlayPrefs{
 		folderSort: m.folderSort, folderDesc: m.folderDesc, hideEmpty: m.hideEmpty,
 		sortType: m.sortType, sortDesc: m.sortDesc,
@@ -39,7 +42,7 @@ func (o *GameOverlay) sidebarView() *fairy.El {
 	t := kit.T()
 	m := &o.mods
 	rows := o.folderTree().rows()
-	grid := o.shell.folderGridLayout()
+	grid := o.app.folderGridLayout()
 
 	// A folder selected other than by a click on it, such as on opening or by the search, is scrolled into view.
 	if m.group != "" && !platform.SamePathFold(m.scrolledFolder, m.group) {
@@ -62,7 +65,7 @@ func (o *GameOverlay) sidebarView() *fairy.El {
 				if rows[i].section {
 					return o.folderSection(rows[i])
 				}
-				return o.shell.folderRowEl(rows[i], o.folderItem(rows[i]))
+				return o.app.folderRowEl(rows[i], o.folderItem(rows[i]))
 			},
 		).Key(gameOverlayFoldersKey).Grow(1).MinH(0)
 	}
@@ -86,7 +89,7 @@ func (o *GameOverlay) folderSection(row folderRow) *fairy.El {
 }
 
 func (o *GameOverlay) folderCell(row folderRow, size float32) *fairy.El {
-	return o.shell.folderCellEl(row, size, o.folderItem(row))
+	return o.app.folderCellEl(row, size, o.folderItem(row))
 }
 
 // folderItem leaves out video previews, whose players belong to the main window. Rows take focus and show an
@@ -95,7 +98,7 @@ func (o *GameOverlay) folderItem(row folderRow) folderItem {
 	g := row.group
 	it := folderItem{
 		selected: platform.SamePathFold(g.Path, o.mods.group), expanded: o.mods.expanded[g.Path],
-		preview: imagePreview(g.Preview), previewVersion: o.shell.mods.previewVersion,
+		preview:  imagePreview(g.Preview),
 		onClick:  func() { o.clickFolder(row) },
 		decorate: func(item *fairy.El) { item.Focusable() },
 	}
@@ -119,7 +122,7 @@ func (o *GameOverlay) folderMenu() *fairy.El {
 		})
 	}
 	items = append(items, kit.MenuItem{Separator: true}, folderHideEmptyItem(&o.prefs.hideEmpty),
-		o.shell.folderLayoutItem(&o.toasts))
+		o.app.folderLayoutItem(&o.toasts))
 	label := T("page.mod.character-sidebar.more-options")
 	return kit.DropdownMenu("game-overlay.folder-menu", kit.IconButton(lucide.Ellipsis, nil, kit.Ghost,
 		kit.Tooltip(label)).Label(label), items, kit.Width(224), kit.AlignEnd)
@@ -145,10 +148,15 @@ func (o *GameOverlay) setFolderSearch(value string) {
 func (o *GameOverlay) scrollToFolder(path string) {
 	o.post(func() {
 		rows := o.folderTree().rows()
-		if i := folderLineIndex(rows, path, o.shell.folderGridLayout(), gameOverlaySidebarW); i >= 0 {
+		if i := folderLineIndex(rows, path, o.app.folderGridLayout(), gameOverlaySidebarW); i >= 0 {
 			o.win.ScrollToRow(gameOverlayFoldersKey, i)
 		}
 	})
+}
+
+func (o *GameOverlay) ClassificationsChanged() {
+	o.mods.classificationsRead = false
+	o.loadCharacters(false)
 }
 
 // setClassification groups the sidebar by a classification of the game, which the main window shares.
@@ -158,18 +166,12 @@ func (o *GameOverlay) setClassification(id *string) {
 	}
 	game := o.game.ID
 	o.background(func(ctx context.Context) {
-		err := o.shell.deps.Mod.SetActiveClassification(ctx, game, id)
+		err := o.app.deps.Mod.SetActiveClassification(ctx, game, id)
 		o.post(func() {
 			if err != nil {
 				o.report(err, "set-active-classification", nil)
 				o.toasts.Show(kit.ToastError, classificationErrorText(err), "")
-			}
-			if o.game != nil && o.game.ID == game {
-				o.mods.classificationsRead = false
-				o.loadCharacters(false)
-			}
-			if main := &o.shell.mods; main.started && main.gameID == game {
-				o.shell.loadClassifications()
+				o.ClassificationsChanged()
 			}
 		})
 	})

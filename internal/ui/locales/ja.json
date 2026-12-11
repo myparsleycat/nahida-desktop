@@ -4266,6 +4266,9 @@
     }
   },
   "shell": {
+    "unsaved_title": "未保存の変更を破棄しますか？",
+    "unsaved_description": "ウィンドウを閉じると、保存していない変更は失われます。",
+    "unsaved_discard": "破棄して閉じる",
     "not_ported": "この画面はまだ使用できません。",
     "setting_save_failed": "設定を保存できませんでした。",
     "setting_load_failed": "設定を読み込めませんでした。",

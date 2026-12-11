@@ -95,12 +95,12 @@ func gbImageTestShell(t *testing.T, picture []byte, available *atomic.Bool) (*Sh
 	}))
 	t.Cleanup(server.Close)
 	var output bytes.Buffer
-	s := &Shell{deps: Deps{
+	s := &Shell{App: &App{deps: Deps{
 		ImageCache: httpcache.New(httpcache.Options{
 			Client: infra.NewClientWithOptions(infra.ClientOptions{HTTPClient: server.Client()}),
 		}),
 		Log: infra.NewLogWithOptions(infra.LogOptions{Writer: &output, DisableFile: true}),
-	}}
+	}}}
 	return s, &output, server.URL
 }
 

@@ -13,7 +13,6 @@ import (
 	"nahida.live/desktop/internal/auth"
 	"nahida.live/desktop/internal/backup"
 	"nahida.live/desktop/internal/blenderlink"
-	"nahida.live/desktop/internal/diskio"
 	"nahida.live/desktop/internal/drive"
 	"nahida.live/desktop/internal/feedback"
 	"nahida.live/desktop/internal/gamebanana"
@@ -77,9 +76,11 @@ type Deps struct {
 // Shell is the main window's frame: title bar, navigation, the current screen, toasts and dialogs. Its
 // state belongs to the UI thread; background work hands results back with fairy.Go.
 type Shell struct {
-	deps   Deps
-	font   string
-	router Router
+	*App
+	router       Router
+	ctx          context.Context
+	cancel       context.CancelFunc
+	unsubscribes []func()
 	// pendingStart is a start page that needs the session, kept until the session is known. Any navigation
 	// drops it.
 	pendingStart Route
@@ -88,14 +89,11 @@ type Shell struct {
 	pageErrorDetails bool
 
 	toasts kit.Toaster
-	// gameOverlayShortcut checks a recorded overlay shortcut before it is saved; nil saves it unchecked.
-	gameOverlayShortcut func(keyboard.Chord) error
 	// progress holds the loading toasts that progress events update in place, by the event's subject.
-	progress    map[string]kit.ToastID
-	confirms    confirmQueue
-	themeChoice string
-	dark        bool
-	blur        bool // the backdrop blur setting
+	progress                        map[string]kit.ToastID
+	confirms                        confirmQueue
+	dark                            bool
+	confirmingClose, discardOnClose bool
 
 	updater       infra.UpdaterStatus
 	updateOffered bool
@@ -104,78 +102,61 @@ type Shell struct {
 	updateDismissing bool
 	updateBusy       bool
 	// offeredRoute is the route the update offer last saw, so leaving the sign-in screen offers a held update.
-	offeredRoute   Route
-	transfer       *transfer.WindowProgress
-	backend        infra.BackendStatus
-	session        *auth.Session
-	sessionKnown   bool
-	hasToken       bool
-	agentAvailable bool
-	activity       activityState
+	offeredRoute Route
+	transfer     *transfer.WindowProgress
+	activity     activityState
 
-	settings    settingsScreen
-	mods        modScreen
-	transfers   transferScreen
-	xxmi        xxmiScreen
-	gameBanana  gameBananaScreen
-	drive       driveScreen
-	backup      backupScreen
-	development developmentScreen
-	tools       toolsScreen
-	agent       agentScreen
-	login       loginState
-	// modVideos and driveVideos play the preview videos of the mod and drive screens.
-	modVideos   previewVideos
-	driveVideos previewVideos
-	// previewImageFailures keeps the cache keys of mod preview images that failed to load, so each is logged once.
-	previewImageFailures map[string]bool
-	gbImageFailures      gbImageFailures
-	// modPreviewPaths keeps the file each mod preview cache key was last loaded from; see sizedModPreview.
-	modPreviewPaths map[string]modPreviewPath
+	settings        settingsScreen
+	mods            modScreen
+	transfers       transferScreen
+	xxmi            xxmiScreen
+	gameBanana      gameBananaScreen
+	drive           driveScreen
+	backup          backupScreen
+	development     developmentScreen
+	tools           toolsScreen
+	agent           agentScreen
+	driveVideos     previewVideos
+	gbImageFailures gbImageFailures
 	// modCardShown keeps, by mod path, the preview each grid card last drew; see modCardPreview.
 	modCardShown map[string]shownCardPreview
 	// modCardShownListing is the listing modCardShown was last pruned against.
 	modCardShownListing *mod.FolderGroup
 	// deviceGen is the graphics device generation the last build saw, for logging a recreated device.
 	deviceGen uint64
-	// paths are the download location prompts waiting for an answer, oldest first.
-	paths []pathPrompt
-	// viewers are the open model viewers, in dialogs, tools and their own windows.
-	viewers                         map[*ModelViewer]struct{}
-	wallpaperBudget                 wallpaperRenderBudget
-	toonStyles, characterToonStyles viewerToonRecords
-	// download is the mod manager download the user is choosing a folder for.
-	download *pathPrompt
 	// win is the main window, for handlers that read the clipboard, the modifier keys or move focus.
 	win *fairy.Window
 }
 
-// NewShell subscribes to the backend events the shell shows. font is the family from RegisterFonts.
-func NewShell(deps Deps, font string) *Shell {
+// NewShell creates the pages and event subscriptions for one main window.
+func (a *App) NewShell() *Shell {
+	ctx, cancel := context.WithCancel(context.Background())
 	s := &Shell{
-		deps: deps, font: font, router: NewRouter(RouteMod), themeChoice: setting.ThemeSystem, blur: true,
+		App: a, ctx: ctx, cancel: cancel, router: NewRouter(RouteMod),
 		progress: map[string]kit.ToastID{}, activity: newActivityState(),
 	}
 	s.settings = newSettingsScreen()
 	s.mods = newModScreen()
 	s.transfers = newTransferScreen()
-	s.xxmi = newXXMIScreen()
-	s.gameBanana = newGameBananaScreen()
+	if a.xxmiOperations == nil {
+		a.xxmiOperations = newXXMIOperations()
+	}
+	s.xxmi = newXXMIScreen(a.xxmiOperations)
+	s.gameBanana = newGameBananaScreen(&a.gameBananaOperations)
 	s.drive = newDriveScreen()
-	s.modVideos.acquireCopyIO = diskio.Acquire
-	go s.runSettingWrites()
-	on := deps.Events.On
+	on := func(name string, handler func([]any)) {
+		s.unsubscribes = append(s.unsubscribes, a.deps.Events.On(name, handler))
+	}
 	s.registerModEvents(on)
 	s.registerXXMIEvents(on)
 	s.registerBackupEvents(on)
 	s.registerToolEvents(on)
 	s.registerBlenderLiveEvents(on)
 	s.registerAgentEvents(on)
-	on("pathSelector:modeSelect", func(data []any) { s.promptPath(first(data)) })
 	on("setting:update", func(data []any) {
 		update, _ := first(data).(map[string]any)
 		key, _ := update["key"].(string)
-		s.settingChanged(key, update["value"])
+		s.settingChanged(key)
 	})
 	on("renderer:reload", func([]any) { s.reloadSettings() })
 	on("mod:compressionProgress", func(data []any) {
@@ -183,20 +164,7 @@ func NewShell(deps Deps, font string) *Shell {
 			s.settings.compression = &state
 		}
 	})
-	on(feedback.EventProgress, func(data []any) {
-		if progress, ok := first(data).(feedback.Progress); ok {
-			setUploadProgress(&s.settings.feedback.progress, progress)
-			if report := s.xxmi.importer.diag.report; report != nil {
-				setUploadProgress(&report.progress, progress)
-			}
-		}
-	})
 	on("github:token-rejected", func([]any) { s.settings.network.github = nil })
-	on("language:update", func(data []any) {
-		if lang, ok := first(data).(string); ok {
-			s.setLanguage(lang)
-		}
-	})
 	on("updater:status-changed", func(data []any) {
 		if status, ok := first(data).(infra.UpdaterStatus); ok {
 			s.setUpdater(status)
@@ -212,36 +180,20 @@ func NewShell(deps Deps, font string) *Shell {
 			s.setElevatedHelper(status)
 		}
 	})
-	on("backend:status", func(data []any) {
-		status, ok := first(data).(string)
-		if !ok {
-			return
-		}
-		previous := s.backend
-		s.backend = infra.BackendStatus(status)
-		// A token stored while the server was unreachable gives a session once it answers again, as React
-		// fetched the session again when the status turned online.
-		if s.backend == infra.BackendOnline && previous != infra.BackendOnline && s.session == nil && s.hasToken {
-			go s.loadSession()
-		}
-		if !s.backendDown() {
-			s.refreshDrives(true)
-		}
-	})
-	on("auth:update", func(data []any) {
-		session, _ := first(data).(*auth.Session)
-		s.setSession(session, session != nil)
-	})
-	on("fn:toast", func(data []any) {
-		if toast, ok := first(data).(platform.Toast); ok {
-			s.toasts.Show(kit.ToastInfo, toast.Title, toast.Body)
-		}
-	})
 	on("fn:navi", func(data []any) {
 		path, _ := first(data).(string)
-		s.navigatePath(path)
+		s.NavigatePath(path)
 	})
+	a.main = s
 	return s
+}
+
+func (s *Shell) post(update func()) {
+	fairy.Go(func() {
+		if s.ctx.Err() == nil {
+			update()
+		}
+	})
 }
 
 func first(data []any) any {
@@ -252,66 +204,43 @@ func first(data []any) any {
 }
 
 // Load reads the state the first frame needs and starts loading the rest. Call it before the window opens.
-func (s *Shell) Load(ctx context.Context) {
-	if lang, err := s.deps.Settings.GetLanguage(ctx); err == nil {
-		s.setLanguage(lang)
-	} else {
-		s.report(err, "read-language")
+func (s *Shell) Load(ctx context.Context, restoreGameBanana bool) {
+	s.LoadStartPage(ctx)
+	if restoreGameBanana {
+		s.restoreGameBananaView(ctx)
 	}
-	if theme, err := s.deps.Settings.GetTheme(ctx); err == nil {
-		s.themeChoice = theme
-	} else {
-		s.report(err, "read-theme")
-	}
-	if value, err := s.deps.Settings.Get(ctx, setting.KeyGeneralBackdropBlur); err == nil {
-		s.setBlur(value)
-	} else {
-		s.report(err, "read-backdrop-blur")
-	}
-	if value, err := s.deps.Settings.Get(ctx, setting.KeyGeneralDefaultStartPage); err == nil {
-		if route, ok := RouteOf(asString(value)); ok {
-			s.router = NewRouter(route)
-			if route.requiresSession() {
-				s.router, s.pendingStart = NewRouter(RouteMod), route
-			}
-		}
-	} else {
-		s.report(err, "read-start-page")
-	}
-	s.restoreGameBananaView(ctx)
 	if status, err := s.deps.Updater.GetStatus(ctx); err == nil {
 		s.setUpdater(status)
 	}
-	s.backend = infra.BackendStatus(s.deps.Auth.GetBackendStatus())
-
-	go s.loadSession()
-	s.refreshAgent()
 	s.loadActivities()
 }
 
-// loadSession reads the session, retrying once when a token is stored and the server came online meanwhile.
-func (s *Shell) loadSession() {
-	ctx := context.Background()
-	session, err := s.deps.Auth.GetSession(ctx)
-	if err != nil {
-		s.report(err, "read-session")
-	}
-	hasToken, err := s.deps.Auth.HasToken(ctx)
-	if err != nil {
-		s.report(err, "read-token")
-	}
-	backend := infra.BackendStatus(s.deps.Auth.GetBackendStatus())
-	if session == nil && hasToken && backend == infra.BackendOnline {
-		if session, err = s.deps.Auth.GetSession(ctx); err != nil {
-			s.report(err, "restore-session")
+// LoadStartPage starts a new navigation history when the main window is created.
+func (s *Shell) LoadStartPage(ctx context.Context) {
+	key := setting.KeyGeneralDefaultStartPage
+	path := s.stringSetting(key)
+	if write := s.preferences.saving[key]; write != nil {
+		path = asString(write.value)
+	} else {
+		value, err := s.deps.Settings.Get(ctx, key)
+		if err != nil {
+			s.report(err, "read-start-page")
+		} else {
+			path = asString(value)
 		}
 	}
-	fairy.Go(func() {
-		if s.backend == infra.BackendUnknown {
-			s.backend = backend
+
+	route, ok := RouteOf(path)
+	s.pendingStart = ""
+	if !ok {
+		route = RouteMod
+	} else if route.requiresSession() && !s.signedIn() {
+		if !s.sessionKnown || (s.hasToken && s.backend != infra.BackendOnline) {
+			s.pendingStart = route
 		}
-		s.setSession(session, session != nil || hasToken)
-	})
+		route = RouteMod
+	}
+	s.router = NewRouter(route)
 }
 
 func asString(value any) string {
@@ -350,7 +279,7 @@ func (s *Shell) OnFocus(focused bool) {
 }
 
 // refreshAgent shows the agent screen once a provider with a usable credential is configured.
-func (s *Shell) refreshAgent() {
+func (s *App) refreshAgent() {
 	go func() {
 		settings, err := s.deps.Agent.GetSettings(context.Background())
 		available := err == nil && settings.Provider != "" && strings.TrimSpace(settings.Endpoint) != "" &&
@@ -443,8 +372,8 @@ func (s *Shell) navigate(route Route) {
 	s.router.Navigate(route)
 }
 
-// navigatePath opens a frontend path, including a settings section such as /setting/network.
-func (s *Shell) navigatePath(path string) {
+// NavigatePath opens a frontend path, including a settings section such as /setting/network.
+func (s *Shell) NavigatePath(path string) {
 	path, query, _ := strings.Cut(path, "?")
 	route, ok := RouteOf(path)
 	if !ok {
@@ -466,14 +395,10 @@ func (s *Shell) navigatePath(path string) {
 	s.navigate(route)
 }
 
-func (s *Shell) setLanguage(lang string) {
-	SetLanguage(lang)
-}
-
 func (s *Shell) signedIn() bool { return s.session != nil }
 
-func (s *Shell) setSession(session *auth.Session, hasToken bool) {
-	s.session, s.sessionKnown, s.hasToken = session, true, hasToken
+func (s *Shell) sessionChanged() {
+	session, hasToken := s.session, s.hasToken
 	// A stored token while the server is unreachable keeps the start page waiting for the session, which the
 	// backend:status handler loads once the server answers.
 	if s.pendingStart != "" && (session != nil || !hasToken || s.backend == infra.BackendOnline) {
@@ -525,7 +450,7 @@ func (s *Shell) offerUpdate() {
 
 // Dark reports whether the shell shows the dark theme: the theme setting, or the Windows app mode when it
 // follows the system.
-func (s *Shell) Dark() bool {
+func (s *App) Dark() bool {
 	switch s.themeChoice {
 	case setting.ThemeDark:
 		return true
@@ -537,12 +462,12 @@ func (s *Shell) Dark() bool {
 
 // WindowColors returns the colours the main window opens with.
 func (s *Shell) WindowColors() (dark bool, background, text fairy.Color) {
-	s.dark = s.Dark()
-	t := Theme(s.dark, s.blur, s.font)
-	return s.dark, t.Background, t.Foreground
+	dark, background, text = s.App.WindowColors()
+	s.dark = dark
+	return
 }
 
-func (s *Shell) report(err error, stage string) {
+func (s *App) report(err error, stage string) {
 	_ = infra.ReportError(s.deps.Log, err, "Shell", infra.Diagnostic{Operation: "shell", Stage: stage})
 }
 

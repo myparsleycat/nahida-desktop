@@ -82,7 +82,7 @@ func (s *Shell) OpenWallpaperFile(filename string) {
 	if s.router.Current() == RouteXXMI && s.leaveImporterPage(func() { s.OpenWallpaperFile(filename) }) {
 		return
 	}
-	s.navigatePath(string(RouteTools) + "/" + string(toolWallpaper))
+	s.NavigatePath(string(RouteTools) + "/" + string(toolWallpaper))
 	s.tools.wallpaper.pendingFile = filename
 }
 

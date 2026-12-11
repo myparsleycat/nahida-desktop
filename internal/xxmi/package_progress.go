@@ -25,22 +25,34 @@ func (x *XXMI) downloadPackageBytes(
 func (x *XXMI) packageDownloadProgress(
 	ctx context.Context, pkg, version string, request github.FileRequest,
 ) (github.FileRequest, func(error)) {
-	if x.eventEmit == nil {
+	run, hasRun := updateRunOf(ctx)
+	if x.eventEmit == nil && !hasRun {
 		return request, func(error) {}
 	}
 	payload := func(stage string) map[string]any {
 		data := map[string]any{"package": pkg, "version": version, "stage": stage}
-		if run, ok := updateRunOf(ctx); ok {
+		if hasRun {
 			data["run"] = run
 		}
 		return data
 	}
 	request.Progress = func(downloaded, total int64) {
-		data := payload("download")
-		data["downloaded"], data["total"] = downloaded, total
-		x.eventEmit("xxmi:package-progress", data)
+		if hasRun {
+			x.updateInstallDownload(run, downloaded, total, true)
+		}
+		if x.eventEmit != nil {
+			data := payload("download")
+			data["downloaded"], data["total"] = downloaded, total
+			x.eventEmit("xxmi:package-progress", data)
+		}
 	}
 	return request, func(err error) {
+		if hasRun {
+			x.updateInstallDownload(run, 0, 0, false)
+		}
+		if x.eventEmit == nil {
+			return
+		}
 		stage := "downloaded"
 		if err != nil {
 			stage = "failed"

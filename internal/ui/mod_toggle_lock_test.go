@@ -11,7 +11,10 @@ import (
 func TestModToggleLockMenuOffersRetryAfterLoadFailure(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
-	shell := Shell{deps: Deps{LibraryReady: func(context.Context) error { return context.Canceled }}}
+	shell := Shell{
+		ctx: t.Context(),
+		App: &App{deps: Deps{LibraryReady: func(context.Context) error { return context.Canceled }}},
+	}
 	shell.mods.toggleLockRoot = root
 	shell.mods.toggleLockSessions = []*modToggleLockSession{{target: mod.ToggleLockTarget{Directory: "Mods"}}}
 	info := mod.ModInfo{Path: filepath.Join(root, "Costume"), IsEnabled: true}
@@ -29,7 +32,7 @@ func TestModToggleLockMenuShowsInheritedLock(t *testing.T) {
 	root := t.TempDir()
 	parent := filepath.Join("Mods", "Character", "PACK")
 	exact := filepath.Join("Mods", "Character", "Pack", "Costume")
-	shell := Shell{}
+	shell := Shell{ctx: t.Context(), App: &App{}}
 	shell.mods.toggleLockRoot = root
 	shell.mods.toggleLockSessions = []*modToggleLockSession{{
 		target: mod.ToggleLockTarget{Directory: "Mods"}, ready: true, locked: []string{parent},

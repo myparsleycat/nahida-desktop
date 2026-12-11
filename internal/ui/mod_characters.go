@@ -142,7 +142,7 @@ func (s *Shell) characterDialog(cx *fairy.Cx) {
 	})
 }
 
-func (s *Shell) characterFields(cx *fairy.Cx, key string, game, id *string, disabled bool) []*fairy.El {
+func (s *App) characterFields(cx *fairy.Cx, key string, game, id *string, disabled bool) []*fairy.El {
 	const prefix = characterDialogPrefix
 	games := character.Games()
 	gameItems := make([]kit.Item, len(games))

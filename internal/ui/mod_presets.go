@@ -205,7 +205,6 @@ func (s *Shell) deletePreset(preset mod.Preset) {
 						return
 					}
 					m.openPreset = nil
-					s.loadPresets()
 				})
 			})
 		},
@@ -362,9 +361,6 @@ func (s *Shell) createPreset(d *presetDraft, resolve bool) {
 			default:
 				if m.presetDraft == d {
 					m.presetDraft = nil
-				}
-				if m.gameID == gameID {
-					s.loadPresets()
 				}
 			}
 		})

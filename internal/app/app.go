@@ -15,6 +15,7 @@ import (
 	"github.com/myparsleycat/fairy"
 	"github.com/myparsleycat/fairy/dialog"
 
+	"nahida.live/desktop/internal/agent"
 	"nahida.live/desktop/internal/appdata"
 	"nahida.live/desktop/internal/blenderlink"
 	"nahida.live/desktop/internal/infra"
@@ -45,6 +46,7 @@ func Run(icon []byte) (runErr error) {
 	host.emit = events.Emit
 	rt := newRuntime(host)
 	window = rt.window
+	var uiApp *ui.App
 	// Runs once, when Run returns or when the Windows session ends, whichever comes first.
 	shutdown := sync.OnceValue(func() error {
 		watch := infra.NewStallWatch(rt.log, "Runtime", "shutdown", nil)
@@ -79,7 +81,7 @@ func Run(icon []byte) (runErr error) {
 		_ = infra.ReportError(rt.log, err, "App", infra.Diagnostic{Operation: "register-fonts"})
 	}
 	rt.wallpaper = newWallpaperHost(font, rt)
-	shell := ui.NewShell(ui.Deps{
+	uiApp = ui.NewApp(ui.Deps{
 		Events:       events,
 		Settings:     rt.setting,
 		Updater:      rt.updater,
@@ -110,17 +112,25 @@ func Run(icon []byte) (runErr error) {
 		CDNTrace:     rt.cdnTrace,
 		Wallpaper:    rt.wallpaper,
 	}, font)
-	rt.wallpaper.shell = shell
-	rt.modelViewers = newModelViewerWindows(shell, icon, font, rt.setting, rt.log, rt.modelViewerClosed)
+	rt.ui = uiApp
+	rt.wallpaper.ui = uiApp
+	rt.modelViewers = newModelViewerWindows(uiApp, icon, font, rt.setting, rt.log, rt.modelViewerClosed)
 	rt.gameOverlay = newGameOverlay(gameOverlayOptions{
-		Shell: shell, Settings: rt.setting, Links: rt.gameLink, Input: rt.input, Log: rt.log,
-		Font: font, Ready: rt.startup.waitLibrary, OpenApp: func() { rt.window.Focus() },
+		UI: uiApp, Settings: rt.setting, Links: rt.gameLink, Input: rt.input, Log: rt.log,
+		Font: font, Ready: rt.startup.waitLibrary, OpenApp: rt.window.Focus,
+		OpenAgent: func(scope agent.AgentScope, prompt string) {
+			if shell := rt.window.show(); shell != nil {
+				shell.OpenAgentPrompt(scope, prompt)
+			}
+		},
 	})
 	rt.gameOverlay.Start(context.Background(), events)
 	defer rt.gameOverlay.Stop()
 	startElevatedHelper := sync.OnceFunc(rt.startElevatedHelperIfEnabled)
-	rt.window.Configure(rt.setting, rt.log, icon, shell, font, startElevatedHelper, rt.mainWindowClosed)
-	rt.configureGameBananaLogin(icon, font, shell.Dark)
+	rt.window.Configure(rt.setting, rt.log, icon, uiApp, font, startElevatedHelper, func() {
+		rt.quitIfBackgroundDisabled("MainWindow")
+	})
+	rt.configureGameBananaLogin(icon, font, uiApp.Dark)
 	engine, err := selfupdate.New(selfupdate.Options{
 		GitHub:     rt.github,
 		Provenance: rt.provenance,
@@ -148,15 +158,19 @@ func Run(icon []byte) (runErr error) {
 	}); err != nil {
 		return err
 	}
-	shell.Load(context.Background())
+	uiApp.Load(context.Background())
 
 	// Windows may end the process as soon as the session-end hook returns, before Main returns.
 	fairy.OnSessionEnd(func() {
 		rt.gameOverlay.Stop()
 		rt.window.SaveBounds()
+		rt.window.closeShell()
+		rt.modelViewers.releaseAll()
 		rt.wallpaper.Close()
 		_ = shutdown()
 	})
+	defer rt.window.closeShell()
+	defer rt.modelViewers.releaseAll()
 	return fairy.Main(func() error {
 		if tray, err := newTray(rt, icon); err != nil {
 			_ = infra.ReportError(rt.log, err, "App", infra.Diagnostic{Operation: "tray"})
@@ -175,8 +189,9 @@ func Run(icon []byte) (runErr error) {
 		launches.Start(fairy.Launch{Args: os.Args, Dir: in.Cwd}, newLaunchHandler(
 			rt.modelViewers.Open,
 			func(path string) {
-				shell.OpenWallpaperFile(path)
-				rt.window.show()
+				if shell := rt.window.show(); shell != nil {
+					shell.OpenWallpaperFile(path)
+				}
 			},
 			rt.window.open,
 			func([]string) { rt.window.show() },
@@ -313,12 +328,11 @@ func (rt *runtime) setUIScale(scale float32) {
 	})
 }
 
-// mainWindowClosed quits unless the user keeps the app running in the background.
-func (rt *runtime) mainWindowClosed() {
-	background, err := rt.setting.GetRunInBackground(context.Background())
+func (rt *runtime) quitIfBackgroundDisabled(source string) {
+	background, err := rt.ui.RunInBackground(context.Background())
 	if err != nil {
-		_ = infra.ReportError(rt.log, err, "MainWindow.runInBackground", infra.Diagnostic{
-			Severity: infra.DiagnosticError, Operation: "MainWindow.runInBackground", Stage: "background",
+		_ = infra.ReportError(rt.log, err, source, infra.Diagnostic{
+			Operation: "close", Stage: "run-in-background",
 		})
 		return
 	}
@@ -334,6 +348,10 @@ func (rt *runtime) mainWindowClosed() {
 func (rt *runtime) quit() {
 	fairy.GoQuiet(func() {
 		rt.window.SaveBounds()
+		rt.window.closeShell()
+		if rt.modelViewers != nil {
+			rt.modelViewers.releaseAll()
+		}
 		if rt.wallpaper != nil {
 			rt.wallpaper.Close()
 		}
@@ -360,9 +378,8 @@ func (rt *runtime) quickStart(key string, first bool) {
 		err = rt.xxmi.StartGameUnattended(context.Background(), key)
 	}
 	if err != nil {
-		rt.window.Focus()
 		// The importer settings that a failed launch usually needs live on the XXMI screen.
-		rt.emit("fn:navi", string(ui.RouteXXMI))
+		rt.window.Navigate(string(ui.RouteXXMI))
 		message := err.Error()
 		if errors.Is(err, xxmi.ErrAPMIGameProcessSelectionRequired) {
 			message = ui.T("page.mod.dialog.apmi-game-process.quickStart",

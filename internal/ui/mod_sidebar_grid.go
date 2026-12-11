@@ -31,7 +31,7 @@ func (l folderLine) key() string {
 	return "grid:" + l.cells[0].rowKey()
 }
 
-func (s *Shell) folderGridLayout() bool {
+func (s *App) folderGridLayout() bool {
 	return s.settingsLoaded(setting.KeyModSidebarLayout) && s.stringSetting(setting.KeyModSidebarLayout) == "grid"
 }
 
@@ -149,10 +149,10 @@ func (s *Shell) folderCellView(row folderRow, size float32) *fairy.El {
 }
 
 // folderCellEl is a folder of the sidebar grid: its preview as a square with the mod count, and its name.
-func (s *Shell) folderCellEl(row folderRow, size float32, it folderItem) *fairy.El {
+func (s *App) folderCellEl(row folderRow, size float32, it folderItem) *fairy.El {
 	t := kit.T()
 	g := row.group
-	preview := fairy.Box(s.previewThumb(it.preview, it.previewVersion, nil, size-8, 8,
+	preview := fairy.Box(s.previewThumb(it.preview, g.PreviewVersion, nil, size-8, 8,
 		fairy.Text("?").Bold())).WFull().HFull().Center()
 	if !g.IsEnabled {
 		preview.Opacity(0.5)
@@ -203,7 +203,7 @@ func (s *Shell) folderCellEl(row folderRow, size float32, it folderItem) *fairy.
 }
 
 // folderLayoutItem switches the sidebar between the row list and the preview grid; toasts shows a failed save.
-func (s *Shell) folderLayoutItem(toasts *kit.Toaster) kit.MenuItem {
+func (s *App) folderLayoutItem(toasts *kit.Toaster) kit.MenuItem {
 	next, icon := "grid", lucide.LayoutGrid
 	if s.folderGridLayout() {
 		next, icon = "row", lucide.List

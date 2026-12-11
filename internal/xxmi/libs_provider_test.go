@@ -1202,12 +1202,16 @@ func TestCheckUpdatesTracksProviderDLL(t *testing.T) {
 
 	// The signed libraries the release deploys over cannot be downloaded here, so nothing is installed.
 	var progress []UpdateProgress
+	var installing *UpdateInstallState
 	service.eventEmit = func(name string, data ...any) {
 		if name != "xxmi:update-progress" || len(data) == 0 {
 			return
 		}
 		if event, ok := data[0].(UpdateProgress); ok {
 			progress = append(progress, event)
+			if event.Stage == "package" {
+				installing = service.UpdateInstallState()
+			}
 		}
 	}
 	if installed, err := service.InstallUpdates(
@@ -1226,6 +1230,13 @@ func TestCheckUpdatesTracksProviderDLL(t *testing.T) {
 		!slices.Equal(progress[0].Packages, []string{providerTestPackage}) ||
 		progress[1].Run != progress[0].Run || progress[2].Run != progress[0].Run {
 		t.Fatalf("update progress = %+v", progress)
+	}
+	if installing == nil || installing.Package != providerTestPackage || installing.Index != 1 ||
+		!slices.Equal(installing.Packages, []string{providerTestPackage}) {
+		t.Fatalf("active installation = %+v", installing)
+	}
+	if state := service.UpdateInstallState(); state != nil {
+		t.Fatalf("failed installation remains active: %+v", state)
 	}
 	spec, _ := lookupOverlayPackage(providerTestPackage)
 	if _, err := service.ensureProviderDLL(ctx, spec, "0.2.0"); err != nil {

@@ -150,19 +150,19 @@ func TestWallpaperPaintBeforePreparation(t *testing.T) {
 }
 
 func TestWallpaperLegacyOriginalDataChangeInvalidatesFrame(t *testing.T) {
-	shell := &Shell{}
-	shell.settings.values = map[string]any{
+	shell := &Shell{App: &App{}}
+	shell.preferences.values = map[string]any{
 		setting.KeyModelViewerToneMapping:  viewerToneNeutral,
 		setting.KeyModelViewerEnvironment:  viewerEnvironmentStudio,
 		setting.KeyModelViewerExposure:     viewerDefaultExposure,
 		setting.KeyModelViewerToonShadows:  true,
 		setting.KeyModelViewerOriginalData: true,
 	}
-	viewer := &ModelViewer{shell: shell, wallpaper: &ViewerWallpaper{}}
+	viewer := &ModelViewer{app: shell.App, wallpaper: &ViewerWallpaper{}}
 	viewer.syncWallpaperRenderSettings()
 	revision := viewer.revision
 
-	shell.settings.values[setting.KeyModelViewerOriginalData] = false
+	shell.preferences.values[setting.KeyModelViewerOriginalData] = false
 	viewer.syncWallpaperRenderSettings()
 	if viewer.revision == revision {
 		t.Fatal("changing Original Data did not invalidate the legacy wallpaper frame")

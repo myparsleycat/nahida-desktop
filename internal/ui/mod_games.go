@@ -263,11 +263,7 @@ func (s *Shell) submitGame(d *gameDraft) {
 			if gameID != "" && gameID == s.mods.gameID {
 				s.selectGroup(nil)
 				s.refreshFolders()
-				s.background(func(ctx context.Context) {
-					if err := s.deps.Mod.WatchGame(ctx, gameID); err != nil {
-						s.modError(err, "watch-game", map[string]any{"gameID": gameID, "game": name})
-					}
-				})
+				s.watchModGame(gameID)
 			}
 		})
 	})

@@ -26,10 +26,12 @@ import (
 	"nahida.live/desktop/internal/setting"
 	"nahida.live/desktop/internal/tools"
 	"nahida.live/desktop/internal/transfer"
+	"nahida.live/desktop/internal/ui"
 	"nahida.live/desktop/internal/xxmi"
 )
 
 type runtime struct {
+	ui              *ui.App
 	startup         *startupWork
 	proxyRelay      *infra.ProxyRelay
 	appData         *appdata.Store

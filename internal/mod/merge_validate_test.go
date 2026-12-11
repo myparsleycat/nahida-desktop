@@ -3,6 +3,7 @@ package mod
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"os"
 	"os/exec"
 	"os/user"
@@ -369,12 +370,29 @@ func TestOwnedPathAcceptsPhysicalSpellingOfJunctionedRoot(t *testing.T) {
 		}
 	}
 
-	if err := service.SetExpandedGroups(ctx, []string{characters, filepath.Join(root, "gone")}); err != nil {
+	raw, err := json.Marshal([]string{characters, filepath.Join(root, "gone")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	value := string(raw)
+	if err := service.client.Settings.Upsert(ctx, expandedGroupsSettingKey, &value); err != nil {
 		t.Fatal(err)
 	}
 	expanded, err := service.GetExpandedGroups(ctx)
 	if err != nil || len(expanded) != 1 || !samePath(expanded[0], filepath.Join(linkedRoot, "Characters")) {
 		t.Fatalf("GetExpandedGroups = %v, %v; want the folder in the root's spelling", expanded, err)
+	}
+	if err := service.SetGroupExpanded(ctx, filepath.Join(linkedRoot, "Characters"), false); err != nil {
+		t.Fatal(err)
+	}
+	if expanded, err := service.GetExpandedGroups(ctx); err != nil || len(expanded) != 0 {
+		t.Fatalf("GetExpandedGroups after unpinning through alias = %v, %v", expanded, err)
+	}
+	if game, err := service.GameForModPath(ctx, modPath); err != nil || game == nil || game.Game != "Game" {
+		t.Fatalf("GameForModPath = %+v, %v; want owning Game", game, err)
+	}
+	if game, err := service.GameForModPath(ctx, external); err != nil || game != nil {
+		t.Fatalf("GameForModPath outside root = %+v, %v; want no registered owner", game, err)
 	}
 }
 

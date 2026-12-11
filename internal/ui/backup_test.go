@@ -10,10 +10,10 @@ func TestBackupActionWaitsForStartup(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		startup, cancel := context.WithCancel(t.Context())
 		defer cancel()
-		shell := &Shell{deps: Deps{Ready: func(context.Context) error {
+		shell := &Shell{App: &App{deps: Deps{Ready: func(context.Context) error {
 			<-startup.Done()
 			return startup.Err()
-		}}}
+		}}}}
 		called := false
 		shell.backupAction("run", nil, func(context.Context) error {
 			called = true

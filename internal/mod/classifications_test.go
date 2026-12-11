@@ -582,7 +582,7 @@ func TestClassifiedSubGroupsFollowWatchedFolderChanges(t *testing.T) {
 	t.Cleanup(func() {
 		service.watchMu.Lock()
 		defer service.watchMu.Unlock()
-		if err := service.replaceWatcher(true, nil); err != nil {
+		if err := service.replaceWatcher(ctx, true, nil); err != nil {
 			t.Error(err)
 		}
 	})

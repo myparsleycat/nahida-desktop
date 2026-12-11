@@ -38,21 +38,24 @@ type feedbackSection struct {
 	body         string
 	includeLog   bool
 	attachments  []feedback.Attachment
-	// progress is the upload percentage while a report is sent, nil otherwise.
-	progress  *float64
+}
+
+type feedbackUpload struct {
+	cancel    context.CancelFunc
+	progress  float64
 	cancelled bool
 }
 
-// setUploadProgress updates the upload percentage of a report being sent; progress is nil while none is.
-func setUploadProgress(progress **float64, p feedback.Progress) {
-	if *progress == nil {
-		return
-	}
-	value := 100.0
+func (u *feedbackUpload) update(p feedback.Progress) {
+	u.progress = 1
 	if p.TotalBytes > 0 {
-		value = float64(p.UploadedBytes) / float64(p.TotalBytes) * 100
+		u.progress = float64(p.UploadedBytes) / float64(p.TotalBytes)
 	}
-	*progress = &value
+}
+
+func (u *feedbackUpload) stop() {
+	u.cancelled = true
+	u.cancel()
 }
 
 func (f *feedbackSection) media() (files []feedback.Attachment, bytes int64) {
@@ -125,7 +128,8 @@ func (s *Shell) feedbackSettings() *fairy.El {
 	if f.rules == nil && !f.rulesFailed {
 		s.loadFeedbackRules()
 	}
-	sending := f.progress != nil
+	upload := s.feedbackUpload
+	sending := upload != nil
 	rules := f.rules
 	problem := f.problem()
 
@@ -205,8 +209,8 @@ func (s *Shell) feedbackSettings() *fairy.El {
 				OnClick(func() { f.includeLog = !f.includeLog }),
 		).Gap(10).Align(fairy.Start),
 	).Gap(20).PadXY(0, 4)
-	if f.progress != nil {
-		form.Child(kit.Progress(*f.progress / 100))
+	if sending {
+		form.Child(kit.Progress(upload.progress))
 	}
 	if problem != "" {
 		form.Child(fairy.Text(problem).FontSize(12).LineHeight(16).Color(t.Destructive))
@@ -222,7 +226,7 @@ func (s *Shell) feedbackSettings() *fairy.El {
 	}
 	actions := fairy.Row().Gap(8).Justify(fairy.JustifyEnd)
 	if sending {
-		actions.Child(kit.Button(T(prefix+"cancel"), s.cancelFeedback, kit.Ghost))
+		actions.Child(kit.Button(T(prefix+"cancel"), upload.stop, kit.Ghost, kit.Disabled(upload.cancelled)))
 	}
 	actions.Child(kit.Button(submitLabel, s.submitFeedback, kit.Loading(sending),
 		kit.Disabled(sending || rules == nil || strings.TrimSpace(f.body) == "" || problem != "")))
@@ -364,9 +368,8 @@ func (s *Shell) addFeedbackPaths(pick func() ([]string, error)) {
 }
 
 func (s *Shell) submitFeedback() {
-	const prefix = "page.setting.feedback."
 	f := &s.settings.feedback
-	if f.progress != nil || f.rules == nil {
+	if s.feedbackUpload != nil || f.rules == nil {
 		return
 	}
 	rules := *f.rules
@@ -385,31 +388,51 @@ func (s *Shell) submitFeedback() {
 			request.Files = append(request.Files, item.Path)
 		}
 	}
-	zero := 0.0
-	f.progress, f.cancelled = &zero, false
+	app, windowCtx := s.App, s.ctx
+	app.submitReport(request, rules, nil, func(error) {
+		if main := app.main; main != nil && main.ctx == windowCtx {
+			main.settings.feedback.body, main.settings.feedback.attachments = "", nil
+		}
+	})
+}
+
+func (s *App) submitReport(
+	request feedback.Request, rules feedback.Rules, afterSend func() error, done func(error),
+) {
+	if s.feedbackUpload != nil {
+		return
+	}
+	ctx, cancel := context.WithCancel(s.ctx)
+	upload := &feedbackUpload{cancel: cancel}
+	s.feedbackUpload = upload
 	go func() {
-		result, err := s.deps.Feedback.Submit(context.Background(), request)
+		defer cancel()
+		result, err := s.deps.Feedback.Submit(ctx, request)
+		var afterErr error
+		if err == nil && afterSend != nil {
+			afterErr = afterSend()
+		}
 		fairy.Go(func() {
-			f.progress = nil
+			s.feedbackUpload = nil
 			if err == nil {
 				s.feedbackSent(result)
-				f.body, f.attachments = "", nil
+				done(afterErr)
 				return
 			}
-			if !f.cancelled {
-				s.toasts.Show(kit.ToastError, T(prefix+"failed"), feedbackFailure(err, rules))
+			if !upload.cancelled && !infra.IsCancellationError(err) {
+				s.toast(nil, kit.ToastError, T("page.setting.feedback.failed"), feedbackFailure(err, rules))
 			}
 		})
 	}()
 }
 
-func (s *Shell) feedbackSent(result feedback.Result) {
+func (s *App) feedbackSent(result feedback.Result) {
 	const prefix = "page.setting.feedback."
 	body := ""
 	if result.SkippedModFiles > 0 {
 		body = T(prefix+"skipped_mod_files", "count", result.SkippedModFiles)
 	}
-	s.toasts.Show(kit.ToastSuccess, T(prefix+"sent"), body)
+	s.toast(nil, kit.ToastSuccess, T(prefix+"sent"), body)
 }
 
 // feedbackFailure explains a submit error the screen knows, or returns its text.
@@ -426,9 +449,4 @@ func feedbackFailure(err error, rules feedback.Rules) string {
 		}
 	}
 	return message
-}
-
-func (s *Shell) cancelFeedback() {
-	s.settings.feedback.cancelled = true
-	go s.deps.Feedback.Cancel()
 }

@@ -137,7 +137,7 @@ func (v *ModelViewer) originalDataEnabled() bool {
 		return a.Original
 	}
 
-	if s := v.shell; s != nil && s.settingsLoaded(setting.KeyModelViewerOriginalData) {
+	if s := v.app; s != nil && s.settingsLoaded(setting.KeyModelViewerOriginalData) {
 		return s.boolSetting(setting.KeyModelViewerOriginalData)
 	}
 	return true

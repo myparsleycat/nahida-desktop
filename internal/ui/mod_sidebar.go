@@ -64,7 +64,7 @@ func activeClassification(classifications []mod.Classification) *mod.Classificat
 }
 
 // folderSearchParents reads KeyModSidebarSearchParents, taking its default of on until the setting is loaded.
-func (s *Shell) folderSearchParents() bool {
+func (s *App) folderSearchParents() bool {
 	return !s.settingsLoaded(setting.KeyModSidebarSearchParents) || s.boolSetting(setting.KeyModSidebarSearchParents)
 }
 
@@ -549,13 +549,11 @@ func (s *Shell) setActiveClassification(id *string) {
 		err := s.deps.Mod.SetActiveClassification(ctx, gameID, id)
 		if err != nil {
 			s.modError(err, "set-active-classification", map[string]any{"gameID": gameID})
-		}
-		fairy.Go(func() {
-			if err != nil {
+			s.post(func() {
 				s.showClassificationError(err)
-			}
-			s.loadClassifications()
-		})
+				s.loadClassifications()
+			})
+		}
 	})
 }
 
@@ -593,7 +591,6 @@ func (s *Shell) folderRowView(row folderRow) *fairy.El {
 type folderItem struct {
 	selected, expanded bool
 	preview            *string
-	previewVersion     any
 	onClick            func()
 	// expand, when set, adds a button that opens or closes the folder to the row.
 	expand func()
@@ -608,7 +605,7 @@ func (s *Shell) folderItem(row folderRow) folderItem {
 	g := row.group
 	return folderItem{
 		selected: m.group != nil && m.group.Path == g.Path, expanded: m.expanded[g.Path],
-		preview: g.Preview, previewVersion: m.previewVersion,
+		preview: g.Preview,
 		onClick: func() { s.clickFolder(row) },
 		decorate: func(item *fairy.El) {
 			item.OnFileDrop(func(drop fairy.FileDrop) { s.dropFolderPreview(g, drop.Paths) }).
@@ -640,7 +637,7 @@ func folderSectionEl(row folderRow, toggle func()) *fairy.El {
 		OnClick(toggle)
 }
 
-func (s *Shell) folderRowEl(row folderRow, it folderItem) *fairy.El {
+func (s *App) folderRowEl(row folderRow, it folderItem) *fairy.El {
 	t := kit.T()
 	g := row.group
 	disabled := !g.IsEnabled
@@ -648,7 +645,7 @@ func (s *Shell) folderRowEl(row folderRow, it folderItem) *fairy.El {
 	if disabled {
 		ink = t.MutedForeground
 	}
-	avatar := fairy.Box(s.previewThumb(it.preview, it.previewVersion, nil, 40, 20, fairy.Text("?").Bold())).
+	avatar := fairy.Box(s.previewThumb(it.preview, g.PreviewVersion, nil, 40, 20, fairy.Text("?").Bold())).
 		Size(40, 40).Shrink(0).Radius(20).Fill(t.Muted).Center().Clip()
 	if disabled {
 		avatar.Opacity(0.5)
@@ -875,28 +872,28 @@ func (s *Shell) classificationMenu(g mod.FolderGroup) *kit.MenuItem {
 func (s *Shell) assignClassification(path, classificationID string, groupID *string) {
 	s.background(func(ctx context.Context) {
 		err := s.deps.Mod.SetCharacterClassification(ctx, path, classificationID, groupID)
-		fairy.Go(func() {
-			if err != nil {
+		if err != nil {
+			s.post(func() {
 				s.showClassificationError(err)
 				if strings.Contains(err.Error(), "CLASSIFICATION_NOT_FOUND") {
 					s.loadClassifications()
 				}
-				return
-			}
-			s.refreshFolders()
-		})
+			})
+		}
 	})
 }
 
 func (s *Shell) togglePersistent(path string) {
 	m := &s.mods
-	if m.persistent[path] {
-		delete(m.persistent, path)
-	} else {
+	expanded := !m.persistent[path]
+	if expanded {
 		m.persistent[path] = true
 		m.expanded[path] = true
+	} else {
+		delete(m.persistent, path)
 	}
-	s.savePersistentGroups()
+	mods := s.deps.Mod
+	s.saveExpandedGroups(func(ctx context.Context) error { return mods.SetGroupExpanded(ctx, path, expanded) })
 }
 
 func (s *Shell) setAllMods(path string, enabled bool) {
@@ -1028,7 +1025,6 @@ func (s *Shell) saveFolderPreview(g mod.FolderGroup, file string) {
 				s.toasts.Show(kit.ToastError, T("page.mod.toast.preview-drop.error"), "")
 				return
 			}
-			m.previewVersion++
 			if parent := parentPath(g.Path); parent != "" {
 				if _, ok := m.subGroups[parent]; ok {
 					s.loadSubGroups(parent, false)

@@ -19,6 +19,8 @@ import (
 )
 
 const (
+	EventTogglePresetsChanged = "mod:toggle-presets-changed"
+
 	TogglePresetStoreMetadata = "metadata"
 	TogglePresetStoreDatabase = "database"
 
@@ -133,7 +135,8 @@ func (m *Mod) createTogglePreset(
 	ctx context.Context,
 	modPath, name string,
 	capture func(path string) (string, togglepersist.INIValues, error),
-) (TogglePreset, error) {
+) (preset TogglePreset, err error) {
+	defer m.notifyTogglePresetsChanged(&err)
 	m.togglePresetMu.Lock()
 	defer m.togglePresetMu.Unlock()
 
@@ -152,7 +155,7 @@ func (m *Mod) createTogglePreset(
 	}
 
 	now := time.Now().UTC().Format(time.RFC3339Nano)
-	preset := TogglePreset{ID: newPresetID(), Name: name, Source: source, INIs: values, CreatedAt: now, UpdatedAt: now}
+	preset = TogglePreset{ID: newPresetID(), Name: name, Source: source, INIs: values, CreatedAt: now, UpdatedAt: now}
 	err = m.updateTogglePresets(ctx, store, ref, func(presets []TogglePreset) ([]TogglePreset, error) {
 		if togglePresetNameTaken(presets, name, "") {
 			return nil, errPresetNameExists
@@ -165,7 +168,8 @@ func (m *Mod) createTogglePreset(
 	return preset, nil
 }
 
-func (m *Mod) RenameTogglePreset(ctx context.Context, modPath, id, name string) error {
+func (m *Mod) RenameTogglePreset(ctx context.Context, modPath, id, name string) (err error) {
+	defer m.notifyTogglePresetsChanged(&err)
 	m.togglePresetMu.Lock()
 	defer m.togglePresetMu.Unlock()
 
@@ -192,7 +196,8 @@ func (m *Mod) RenameTogglePreset(ctx context.Context, modPath, id, name string) 
 	return m.reportTogglePresetError(err, "toggle-preset.rename", ref, map[string]any{"presetId": id, "name": name})
 }
 
-func (m *Mod) DeleteTogglePreset(ctx context.Context, modPath, id string) error {
+func (m *Mod) DeleteTogglePreset(ctx context.Context, modPath, id string) (err error) {
+	defer m.notifyTogglePresetsChanged(&err)
 	m.togglePresetMu.Lock()
 	defer m.togglePresetMu.Unlock()
 
@@ -208,6 +213,12 @@ func (m *Mod) DeleteTogglePreset(ctx context.Context, modPath, id string) error 
 		return next, nil
 	})
 	return m.reportTogglePresetError(err, "toggle-preset.delete", ref, map[string]any{"presetId": id})
+}
+
+func (m *Mod) notifyTogglePresetsChanged(err *error) {
+	if *err == nil {
+		m.emitEvent(EventTogglePresetsChanged)
+	}
 }
 
 // ApplyTogglePreset writes the preset to the mod's INIs and d3dx_user.ini and sets it in the running games.

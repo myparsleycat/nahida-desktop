@@ -1,7 +1,6 @@
 package ui
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -180,8 +179,8 @@ func (s *Shell) openMenuMakerIconPicker(slotID string) {
 	}
 	m.iconify = map[string]map[string]string{}
 	m.refreshIconResults()
-	s.background(func(ctx context.Context) {
-		rows, err := s.deps.Settings.RendererStateWithPrefix(ctx, menuMakerIconifyKey)
+	go func() {
+		rows, err := s.rendererState(s.ctx, menuMakerIconifyKey)
 		cache := map[string]map[string]string{}
 		for key, raw := range rows {
 			var icons map[string]string
@@ -189,20 +188,17 @@ func (s *Shell) openMenuMakerIconPicker(slotID string) {
 				cache[strings.TrimPrefix(key, menuMakerIconifyKey)] = icons
 			}
 		}
-		fairy.Go(func() {
+		s.post(func() {
 			if err != nil {
 				s.menuMakerFailed(err, "menu-maker.load-iconify-cache", T("page.tools.menu_maker.icon_offline"), nil)
 			}
 			for prefix, icons := range cache {
-				if m.iconify[prefix] == nil {
-					m.iconify[prefix] = icons
-				} else {
-					maps.Copy(m.iconify[prefix], icons)
-				}
+				maps.Copy(icons, m.iconify[prefix])
+				m.iconify[prefix] = icons
 			}
 			m.refreshIconResults()
 		})
-	})
+	}()
 }
 
 // cacheIconify adds icons to the cache and stores the collections they belong to.
@@ -248,8 +244,8 @@ func (s *Shell) searchIconifyOnline() {
 	p.online = true
 	query := p.query
 	go func() {
-		icons, err := s.deps.Tools.MenuMakerSearchIconify(context.Background(), query)
-		fairy.Go(func() {
+		icons, err := s.deps.Tools.MenuMakerSearchIconify(s.ctx, query)
+		s.post(func() {
 			p.online = false
 			if err != nil {
 				s.menuMakerFailed(err, "menu-maker.iconify-search", T("page.tools.menu_maker.icon_offline"),
@@ -281,8 +277,8 @@ func (s *Shell) downloadIconifyCollection() {
 	p.online = true
 	prefix := p.prefix
 	go func() {
-		icons, err := s.deps.Tools.MenuMakerIconifyCollection(context.Background(), prefix)
-		fairy.Go(func() {
+		icons, err := s.deps.Tools.MenuMakerIconifyCollection(s.ctx, prefix)
+		s.post(func() {
 			p.online = false
 			if err != nil {
 				s.menuMakerFailed(err, "menu-maker.iconify-collection", T("page.tools.menu_maker.icon_offline"),

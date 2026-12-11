@@ -63,7 +63,7 @@ func (b *bisectTool) removeExclude(row *bisectExclude) {
 // bisectGameID is the ID of the running session's game, else the ID the user picked.
 func (s *Shell) bisectGameID() string {
 	b := &s.tools.bisect
-	if snapshot := s.mods.bisect; bisectHasSession(snapshot) && snapshot.GameID != "" {
+	if snapshot := s.modOperations.bisect; bisectHasSession(snapshot) && snapshot.GameID != "" {
 		return snapshot.GameID
 	}
 	if b.gameID != "" {
@@ -90,14 +90,14 @@ func (s *Shell) bisectToolPage() *fairy.El {
 		})
 	}
 
-	snapshot := s.mods.bisect
+	snapshot := s.modOperations.bisect
 	status := tools.BisectStatus("idle")
 	if snapshot != nil && snapshot.Status != "" {
 		status = snapshot.Status
 	}
 	gameID := s.bisectGameID()
 	hasSession := bisectHasSession(snapshot)
-	busy := s.mods.bisectBusy || b.recovering
+	busy := s.modOperations.bisectBusy || b.recovering
 	canStart := gameID != "" && !hasSession && status != "reverting"
 	canRecover := gameID != "" && !hasSession && status != "reverting"
 	locked := hasSession || busy

@@ -81,7 +81,7 @@ func (v *ModelViewer) resetView() {
 // An exposure being typed shows at once.
 func (v *ModelViewer) renderSettings() (tone, environment string, exposure float64) {
 	tone, environment, exposure = viewerToneNeutral, viewerEnvironmentStudio, viewerDefaultExposure
-	s := v.shell
+	s := v.app
 	if s != nil && s.settingsLoaded(
 		setting.KeyModelViewerToneMapping, setting.KeyModelViewerEnvironment, setting.KeyModelViewerExposure,
 	) {
@@ -91,7 +91,7 @@ func (v *ModelViewer) renderSettings() (tone, environment string, exposure float
 		if value := s.stringSetting(setting.KeyModelViewerEnvironment); value != "" {
 			environment = value
 		}
-		if value, ok := s.settings.values[setting.KeyModelViewerExposure].(float64); ok {
+		if value, ok := s.preferences.values[setting.KeyModelViewerExposure].(float64); ok {
 			exposure = clampViewerExposure(value)
 		}
 	}
@@ -123,16 +123,16 @@ func (v *ModelViewer) setRenderSetting(key string, value any) {
 			enabled, _ := value.(bool)
 			v.motionDismissed = !enabled
 		default:
-			if v.shell != nil {
-				v.shell.setSetting(key, value)
+			if v.app != nil {
+				v.app.saveSetting(key, value, v.toasts)
 			}
 		}
 		v.revision++
 		return
 	}
 
-	if v.shell != nil {
-		v.shell.setSetting(key, value)
+	if v.app != nil {
+		v.app.saveSetting(key, value, v.toasts)
 	}
 }
 
@@ -392,13 +392,13 @@ func (v *ModelViewer) resetToggles() {
 // running games that load the mod, so the game shows the values the INI now starts with.
 func (v *ModelViewer) saveTogglesToINI() {
 	scene := v.scene
-	if scene == nil || scene.transport.ReadOnly || v.tools == nil || v.shell == nil {
+	if scene == nil || scene.transport.ReadOnly || v.tools == nil || v.app == nil {
 		return
 	}
 	state := maps.Clone(v.state)
 	inis := scene.transport.INIs
 	toasts := v.toasts
-	v.shell.background(func(ctx context.Context) {
+	v.app.background(func(ctx context.Context) {
 		var updated, repaired bool
 		var applied, missing int
 		var gameErr error
@@ -461,14 +461,14 @@ func (v *ModelViewer) saveTogglesToINI() {
 // without changing the INI files.
 func (v *ModelViewer) applyTogglesToGame() {
 	scene := v.scene
-	if scene == nil || scene.transport.ReadOnly || v.tools == nil || v.shell == nil || v.applyingToGame {
+	if scene == nil || scene.transport.ReadOnly || v.tools == nil || v.app == nil || v.applyingToGame {
 		return
 	}
 	state := toggleState(v.state, &scene.transport)
 	inis := scene.transport.INIs
 	toasts := v.toasts
 	v.applyingToGame = true
-	v.shell.background(func(ctx context.Context) {
+	v.app.background(func(ctx context.Context) {
 		defer fairy.Go(func() { v.applyingToGame = false })
 		var games, applied, missing int
 		for _, ini := range inis {
@@ -503,12 +503,12 @@ func (v *ModelViewer) applyTogglesToGame() {
 // refreshGameLinked rechecks whether a running game takes the mod's toggle changes. Call it on the UI thread; the
 // check resolves paths on disk, so it runs in the background and only the latest one sets gameLinked.
 func (v *ModelViewer) refreshGameLinked() {
-	if v.wallpaper != nil || v.tools == nil || v.shell == nil || v.modReadOnly() {
+	if v.wallpaper != nil || v.tools == nil || v.app == nil || v.modReadOnly() {
 		return
 	}
 	v.gameLinkCheck++
 	check := v.gameLinkCheck
-	v.shell.background(func(context.Context) {
+	v.app.background(func(context.Context) {
 		linked := v.tools.ModelViewerGameLinked(v.path)
 		fairy.Go(func() {
 			if v.gameLinkCheck != check || v.closed || v.gameLinked == linked {
@@ -606,7 +606,7 @@ func (v *ModelViewer) dialogs(cx *fairy.Cx) {
 // savePreview renders the view again with a transparent background and saves its centre square as the mod's
 // preview, as the React viewer's capture did.
 func (v *ModelViewer) savePreview() {
-	if v.shell == nil || v.shell.deps.Mod == nil {
+	if v.app == nil || v.app.deps.Mod == nil {
 		return
 	}
 	shot, err := v.capture(1)
@@ -622,7 +622,7 @@ func (v *ModelViewer) savePreview() {
 		return
 	}
 	v.savingPreview = true
-	s, path, existing, toasts, log := v.shell, v.path, v.previewPath, v.toasts, v.log
+	s, path, existing, toasts, log := v.app, v.path, v.previewPath, v.toasts, v.log
 	s.background(func(ctx context.Context) {
 		frame, err := shot.NRGBA()
 		shot.Release()
@@ -657,8 +657,9 @@ func (v *ModelViewer) savePreview() {
 			}
 			v.previewPath = saved
 			toasts.Show(kit.ToastSuccess, T("page.tools.model_viewer.toast.capture_preview_success"), "")
-			if group := s.mods.group; group != nil && platform.SameOrChildPath(group.Path, path) {
-				s.refreshListing()
+			if main := s.main; main != nil && main.mods.group != nil &&
+				platform.SameOrChildPath(main.mods.group.Path, path) {
+				main.refreshListing()
 			}
 		})
 	})
@@ -730,18 +731,18 @@ func (v *ModelViewer) captureImage(width, height int, opts viewerDrawOptions) (*
 
 // savePNG asks for a destination and then saves the view rendered at the scale there as a PNG file.
 func (v *ModelViewer) savePNG(scale int) {
-	if v.shell == nil || v.shell.deps.Dialog == nil || v.savingPNG {
+	if v.app == nil || v.app.deps.Dialog == nil || v.savingPNG {
 		return
 	}
 	name := filepath.Base(v.path)
 	if v.scene != nil && v.scene.transport.Name != "" {
 		name = v.scene.transport.Name
 	}
-	if v.shell.deps.FS != nil {
-		name = v.shell.deps.FS.SanitizeWindowsFilename(name, "_")
+	if v.app.deps.FS != nil {
+		name = v.app.deps.FS.SanitizeWindowsFilename(name, "_")
 	}
 	v.savingPNG = true
-	s, path, toasts, log := v.shell, v.path, v.toasts, v.log
+	s, path, toasts, log := v.app, v.path, v.toasts, v.log
 	go func() {
 		selection, err := s.deps.Dialog.SaveFile(platform.SaveFileOptions{
 			SuggestedName: name + ".png",
@@ -920,7 +921,7 @@ func (v *ModelViewer) toonMenu() []kit.MenuItem {
 			}
 			return ramp.Name
 		}
-		for _, ramp := range sortedByName(ramps, rampLabel, v.shell.nameCompare()) {
+		for _, ramp := range sortedByName(ramps, rampLabel, v.app.nameCompare()) {
 			items = append(items, kit.MenuItem{
 				Label: rampLabel(ramp), Radio: true, Checked: style.Ramp == ramp.Name && !style.rampAuto,
 				OnClick: update(func(s *viewerToonStyle) { s.Ramp, s.rampAuto = ramp.Name, false }),

@@ -187,12 +187,15 @@ func (rt *runtime) Close(watch *infra.StallWatch) error {
 	if rt.gameOverlay != nil {
 		step("game-overlay", rt.gameOverlay.wait)
 	}
-	step("github-rate", rt.githubRate.Close)
-	// Stopping startup also cancels the GameLink manager.
 	previewCtx, cancelPreviews := context.WithTimeout(context.Background(), gamePreviewShutdownTimeout)
 	shutdown("game-previews", func() error { return rt.tools.CloseGamePreviews(previewCtx) })
 	cancelPreviews()
+	// Stopping startup also cancels the GameLink manager.
 	step("startup", rt.startup.stop)
+	if rt.ui != nil {
+		step("ui-settings", rt.ui.Close)
+	}
+	step("github-rate", rt.githubRate.Close)
 	if rt.imageCache != nil {
 		step("image-cache", rt.imageCache.Close)
 	}
