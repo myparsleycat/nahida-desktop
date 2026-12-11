@@ -8,14 +8,17 @@ The `4001 Fixer` builds a replacement `d3d11.dll` or applies PE padding diversif
 
 The build tools must be installed manually. Git is not required: on the first build, Nahida Desktop downloads a portable Git (MinGit, about 40 MB) and uses it from its app data folder.
 
-1. Download and run [Visual Studio Build Tools 2022](https://aka.ms/vs/17/release/vs_BuildTools.exe).
-2. Under Individual components, select the following items and install them:
-   - **MSVC v143 - VS 2022 C++ x64/x86 build tools (Latest)**
-   - **Windows 11 SDK (10.0.22621.0)**
+1. Download and run [Visual Studio 2026 Build Tools](https://aka.ms/vs/stable/vs_buildtools.exe).
+2. Select **Desktop development with C++**. Under **Individual components**, include the latest **MSVC x64/x86 build tools** and **Windows 11 SDK (10.0.26100)**.
 
-::: warning
-The build tools require about 4.4 GB of disk space.
-:::
+The verified `myparsleycat` releases from `v1.3.4-nhd.34` through `v3.0.1` require Visual Studio 2026 18.12 or later, MSVC 14.52 or later, and Windows SDK `10.0.26100.0`. [Build requirements](https://github.com/myparsleycat/XXMI-Libs-Package-Forked/blob/v3.0.1/README.md)
+
+- Releases from `v1.3.4-nhd.41` through `v3.0.1` require Python 3 (`python`) on `PATH` to generate shader headers. [Shader build configuration](https://github.com/myparsleycat/XXMI-Libs-Package-Forked/blob/v1.3.4-nhd.41/DirectX11/DirectX11.vcxproj)
+- Releases from `v2.0.1` through `v3.0.1` also require CMake 3.28 or later (`cmake`) on `PATH` to build SafetyHook. [SafetyHook build configuration](https://github.com/myparsleycat/XXMI-Libs-Package-Forked/blob/v2.0.1/ThirdPartyLibs/SafetyHook/CMakeLists.txt)
+
+### Versions that use MSVC v143
+
+SpectrumQT releases through `v1.4.6` and the verified `myparsleycat` releases from `v1.2.2-nhd.10` through `v1.3.3-nhd.33` use `v143`. Add **MSVC v143 - VS 2022 C++ x64/x86 build tools** under **Individual components** in Visual Studio 2026 Build Tools. You can also use [Visual Studio 2022 Build Tools](https://aka.ms/vs/17/release/vs_BuildTools.exe) with `v143` and a Windows 10 or 11 SDK.
 
 ## Set Up XXMI
 
@@ -29,7 +32,9 @@ The build screen has the following options:
 - **Version**: The XXMI library version to build.
 - **Target GIMI Importer**: The GIMI importer that receives the built DLL. Only GIMI importers are listed because the `4001` error occurs only in Genshin Impact.
 
-Click **Start Build** to start the build. If it fails because Windows SDK headers (such as `crtdbg.h`) or the required SDK version cannot be found, installation or repair guidance is shown. If the SDK is already installed, repair the installation in Visual Studio Installer, or set **Visual Studio path** to a Visual Studio or Build Tools 2022 install folder or its `vcvars64.bat`.
+Click **Start Build** to start the build. If it fails because Windows SDK headers (such as `crtdbg.h`) or the required SDK version cannot be found, installation or repair guidance is shown. If the SDK is already installed, repair the installation in Visual Studio Installer, or set **Visual Studio path** to the install folder or `vcvars64.bat` of a Visual Studio or Build Tools installation that has the required toolset and SDK.
+
+For versions with known requirements, the Fixer checks Visual Studio before downloading the source. If a saved path points to an incompatible installation, click **Clear saved path** to search automatically or save the path to a compatible installation.
 
 ## Diversify DLL Padding
 

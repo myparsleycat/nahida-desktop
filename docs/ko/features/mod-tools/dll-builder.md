@@ -8,14 +8,17 @@
 
 빌드 도구는 직접 설치해야 합니다. Git은 별도로 설치할 필요가 없습니다. 나히다 데스크탑이 첫 빌드 때 포터블 Git(MinGit, 약 40MB)을 다운로드하여 앱 데이터 폴더에서 사용합니다.
 
-1. [Visual Studio Build Tools 2022](https://aka.ms/vs/17/release/vs_BuildTools.exe)를 다운로드한 뒤 실행합니다.
-2. 개별 구성 요소에서 다음 항목을 선택한 후 설치합니다.
-   - **MSVC v143 - VS 2022 C++ x64/x86 빌드 도구(최신)**
-   - **Windows 11 SDK(10.0.22621.0)**
+1. [Visual Studio 2026 Build Tools](https://aka.ms/vs/stable/vs_buildtools.exe)를 다운로드한 뒤 실행합니다.
+2. **C++를 사용한 데스크톱 개발**을 선택합니다. **개별 구성 요소**에서 최신 **MSVC x64/x86 빌드 도구**와 **Windows 11 SDK(10.0.26100)**를 포함해 설치합니다.
 
-::: warning
-빌드 도구 설치에는 약 4.4GB의 디스크 공간이 필요합니다.
-:::
+확인된 `myparsleycat` 릴리스 중 `v1.3.4-nhd.34`부터 `v3.0.1`까지는 Visual Studio 2026 18.12 이상, MSVC 14.52 이상, Windows SDK `10.0.26100.0`이 필요합니다. [빌드 요구사항](https://github.com/myparsleycat/XXMI-Libs-Package-Forked/blob/v3.0.1/README.md)
+
+- `v1.3.4-nhd.41`부터 `v3.0.1`까지는 셰이더 헤더를 생성하기 위해 `PATH`에서 Python 3(`python`)을 실행할 수 있어야 합니다. [셰이더 빌드 설정](https://github.com/myparsleycat/XXMI-Libs-Package-Forked/blob/v1.3.4-nhd.41/DirectX11/DirectX11.vcxproj)
+- `v2.0.1`부터 `v3.0.1`까지는 SafetyHook을 빌드하기 위해 `PATH`에서 CMake 3.28 이상(`cmake`)도 실행할 수 있어야 합니다. [SafetyHook 빌드 설정](https://github.com/myparsleycat/XXMI-Libs-Package-Forked/blob/v2.0.1/ThirdPartyLibs/SafetyHook/CMakeLists.txt)
+
+### MSVC v143을 사용하는 버전
+
+SpectrumQT `v0.1.0`~`v1.4.6` 및 `myparsleycat` `v1.2.2-nhd.10`~`v1.3.3-nhd.33`은 `v143`을 사용합니다. Visual Studio 2026 Build Tools의 **개별 구성 요소**에서 **MSVC v143 - VS 2022 C++ x64/x86 빌드 도구**를 추가합니다. [Visual Studio 2022 Build Tools](https://aka.ms/vs/17/release/vs_BuildTools.exe)에 `v143`과 Windows 10 또는 11 SDK를 설치해 사용할 수도 있습니다.
 
 ## XXMI 연결하기
 
@@ -29,7 +32,9 @@
 - **버전**: 빌드할 XXMI 라이브러리 버전을 선택합니다.
 - **대상 GIMI 임포터**: 빌드한 DLL을 적용할 GIMI Importer를 선택합니다. `4001` 오류는 원신에서만 발생하므로 GIMI Importer만 표시됩니다.
 
-**빌드 시작** 버튼을 클릭하면 빌드가 시작됩니다. Windows SDK 헤더(`crtdbg.h` 등)나 필요한 SDK 버전을 찾지 못해 빌드가 실패하면 설치 또는 복구 안내가 표시됩니다. SDK가 이미 설치되어 있다면 Visual Studio Installer에서 해당 설치를 복구하거나, **Visual Studio 경로**에 Visual Studio 또는 Build Tools 2022의 설치 폴더나 `vcvars64.bat`를 지정합니다.
+**빌드 시작** 버튼을 클릭하면 빌드가 시작됩니다. Windows SDK 헤더(`crtdbg.h` 등)나 필요한 SDK 버전을 찾지 못해 빌드가 실패하면 설치 또는 복구 안내가 표시됩니다. SDK가 이미 설치되어 있다면 Visual Studio Installer에서 해당 설치를 복구하거나, **Visual Studio 경로**에 필요한 도구 집합과 SDK가 설치된 Visual Studio 또는 Build Tools의 설치 폴더나 `vcvars64.bat`를 지정합니다.
+
+요구사항이 확인된 버전은 소스를 다운로드하기 전에 Visual Studio 호환성을 확인합니다. 저장된 경로가 호환되지 않으면 **저장 경로 지우기**로 자동 탐색을 사용하거나 호환되는 설치 경로를 저장합니다.
 
 ## DLL 패딩 다양화
 

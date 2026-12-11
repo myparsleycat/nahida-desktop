@@ -178,20 +178,6 @@ func (t *Service) FourThousandOneFixerClearBuildToolsPath(ctx context.Context) e
 	return t.deleteAppState(ctx, fixer4001VSDevCmdPathKey)
 }
 
-func (t *Service) locate4001VSDevCmd(ctx context.Context) (string, error) {
-	stored, err := t.FourThousandOneFixerGetBuildToolsPath(ctx)
-	if err != nil {
-		return "", err
-	}
-	if stored != "" {
-		if isLocalFilesystemPath(stored) && regularFile(stored) {
-			return stored, nil
-		}
-		return "", nil
-	}
-	return findVSDevCmd(), nil
-}
-
 func (t *Service) FourThousandOneFixerGetDiversificationState(input Fixer4001PathInput) (DiversificationState, error) {
 	path, ok := existingImporterPath(input.ImporterPath)
 	if !ok {
@@ -243,17 +229,24 @@ func (t *Service) FourThousandOneFixerBuildDll(
 	lease := elevated.NewFileLease(t.elevated)
 	defer lease.Release()
 
-	t.update4001Progress("XXMI_FIND_VS", "")
-	vcvarsPath, err := t.locate4001VSDevCmd(ctx)
-	if err != nil {
-		return t.failed4001("XXMI_ERR_BUILD_FAILED", err)
-	}
-	if vcvarsPath == "" {
-		t.update4001Progress("XXMI_ERR_VS_NOT_FOUND", "")
-		return result
-	}
 	if libsRepo(input.Provider).Validate() != nil || strings.TrimSpace(input.Version) == "" {
 		return t.failed4001("XXMI_ERR_BUILD_FAILED", errors.New("invalid provider or version"))
+	}
+	t.update4001Progress("XXMI_FIND_VS", "")
+	environment, err := t.locateD3DBuildEnvironment(ctx, RequirementsForRelease(input.Provider, input.Version))
+	if err != nil {
+		code := "XXMI_ERR_BUILD_FAILED"
+		if errors.Is(err, errIncompatibleBuildTools) {
+			code = "XXMI_ERR_BUILD_TOOLS_INCOMPATIBLE"
+		}
+		return t.failed4001(code, infra.AnnotateError(err, infra.Diagnostic{
+			Operation: "4001Fixer", Stage: "select-build-tools",
+			Fields: map[string]any{"provider": input.Provider, "version": input.Version},
+		}))
+	}
+	if environment.vcvarsPath == "" {
+		t.update4001Progress("XXMI_ERR_VS_NOT_FOUND", "")
+		return result
 	}
 	gitPath, bundledGit, err := t.resolveBuildGit(ctx, pinnedMinGit)
 	if err != nil {
@@ -282,7 +275,7 @@ func (t *Service) FourThousandOneFixerBuildDll(
 	if bundledGit {
 		pathGit = gitPath
 	}
-	if err := executeD3DBuild(ctx, vcvarsPath, projectPath, pathGit); err != nil {
+	if err := executeD3DBuild(ctx, environment, projectPath, pathGit); err != nil {
 		return t.failed4001Build(err)
 	}
 	builtDLL := filepath.Join(projectPath, "x64", "Release", targetD3D11DLL)
@@ -795,17 +788,26 @@ func findStereovisionProject(root string) (string, error) {
 var errProjectFound = errors.New("project found")
 
 func findVSDevCmd() string {
+	paths := defaultVSDevCmds()
+	if len(paths) > 0 {
+		return paths[0]
+	}
+	return ""
+}
+
+func defaultVSDevCmds() []string {
+	var paths []string
 	for _, root := range defaultVSInstallRoots() {
 		for _, version := range vsDevCmdVersions {
 			for _, edition := range vsDevCmdEditions {
 				candidate := filepath.Join(root, version, edition, "VC", "Auxiliary", "Build", vsDevCmdFileName)
 				if regularFile(candidate) {
-					return candidate
+					paths = append(paths, candidate)
 				}
 			}
 		}
 	}
-	return ""
+	return paths
 }
 
 func defaultVSInstallRoots() []string {

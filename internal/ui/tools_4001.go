@@ -264,14 +264,24 @@ func (s *Shell) fixer4001Build(running, twoColumns bool) *fairy.El {
 			items = append(items, kit.Item{Value: version, Label: version})
 		}
 		versions = kit.Select("tools.4001.version", f.version, items, func(version string) { f.version = version },
-			kit.Label(T(prefix+"version")), kit.Placeholder(T(prefix+"version")), kit.MaxHeight(256)).WFull().MaxW(144)
+			kit.Label(T(prefix+"version")), kit.Placeholder(T(prefix+"version")), kit.MaxHeight(256),
+			kit.Disabled(running)).WFull().MaxW(144)
 	}
 
+	versionHint := T(prefix + "version_hint")
+	requirements := fixer4001.RequirementsForRelease(f.provider, f.version)
+	switch requirements.Toolset {
+	case "v143":
+		versionHint = T(prefix + "requires_v143")
+	case "v145":
+		versionHint = T(prefix+"requires_vs2026", "vs", requirements.MinimumMSBuild,
+			"msvc", requirements.MinimumMSVC, "sdk", requirements.WindowsSDKVersion)
+	}
 	providerField := fairy.Col(fixerLabel(T(prefix+"provider")), providers).Gap(8).MinW(0)
 	versionField := fairy.Col(
 		fixerLabel(T(prefix+"version")),
 		versions,
-		fairy.Text(T(prefix+"version_hint")).FontSize(12).LineHeight(16).Color(t.MutedForeground).Wrap(),
+		fairy.Text(versionHint).FontSize(12).LineHeight(16).Color(t.MutedForeground).Wrap(),
 	).Gap(8).MinW(0)
 	fields := fairy.Col(providerField, versionField)
 	if twoColumns {

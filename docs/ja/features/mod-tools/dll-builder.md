@@ -8,14 +8,17 @@
 
 ビルドツールは手動でインストールする必要があります。Git を別途インストールする必要はありません。Nahida Desktop が初回ビルド時にポータブル版 Git（MinGit、約 40MB）をダウンロードし、アプリデータフォルダー内で使用します。
 
-1. [Visual Studio Build Tools 2022](https://aka.ms/vs/17/release/vs_BuildTools.exe) をダウンロードして実行します。
-2. 個別コンポーネントで次の項目を選択してインストールします。
-   - **MSVC v143 - VS 2022 C++ x64/x86 ビルドツール (最新)**
-   - **Windows 11 SDK (10.0.22621.0)**
+1. [Visual Studio 2026 Build Tools](https://aka.ms/vs/stable/vs_buildtools.exe) をダウンロードして実行します。
+2. **C++ によるデスクトップ開発**を選択します。**個別のコンポーネント**で最新の **MSVC x64/x86 ビルドツール**と **Windows 11 SDK (10.0.26100)** を含めてインストールします。
 
-::: warning
-ビルドツールのインストールには約 4.4GB のディスク容量が必要です。
-:::
+動作要件を確認した `myparsleycat` の `v1.3.4-nhd.34` から `v3.0.1` までは、Visual Studio 2026 18.12 以降、MSVC 14.52 以降、Windows SDK `10.0.26100.0` が必要です。[ビルド要件](https://github.com/myparsleycat/XXMI-Libs-Package-Forked/blob/v3.0.1/README.md)
+
+- `v1.3.4-nhd.41` から `v3.0.1` までは、シェーダーのヘッダーを生成するために、Python 3 (`python`) を `PATH` から実行できるようにします。[シェーダーのビルド設定](https://github.com/myparsleycat/XXMI-Libs-Package-Forked/blob/v1.3.4-nhd.41/DirectX11/DirectX11.vcxproj)
+- `v2.0.1` から `v3.0.1` までは、SafetyHook をビルドするために、CMake 3.28 以降 (`cmake`) も `PATH` から実行できるようにします。[SafetyHook のビルド設定](https://github.com/myparsleycat/XXMI-Libs-Package-Forked/blob/v2.0.1/ThirdPartyLibs/SafetyHook/CMakeLists.txt)
+
+### MSVC v143 を使用するバージョン
+
+SpectrumQT の `v1.4.6` までと、確認済みの `myparsleycat` の `v1.2.2-nhd.10` から `v1.3.3-nhd.33` までは `v143` を使用します。Visual Studio 2026 Build Tools の**個別のコンポーネント**で **MSVC v143 - VS 2022 C++ x64/x86 ビルドツール**を追加します。[Visual Studio 2022 Build Tools](https://aka.ms/vs/17/release/vs_BuildTools.exe) に `v143` と Windows 10 または 11 の SDK をインストールして使用することもできます。
 
 ## XXMI を設定
 
@@ -29,7 +32,9 @@
 - **バージョン**: ビルドする XXMI ライブラリのバージョンを選択します。
 - **対象 GIMI Importer**: ビルドした DLL を適用する GIMI Importer を選択します。`4001` エラーは原神でのみ発生するため、GIMI Importer のみが表示されます。
 
-**ビルド開始** ボタンをクリックするとビルドが始まります。Windows SDK のヘッダー（`crtdbg.h` など）や必要な SDK バージョンが見つからずにビルドが失敗した場合は、インストールまたは修復の案内が表示されます。SDK がインストール済みの場合は、Visual Studio Installer で該当するインストールを修復するか、**Visual Studio のパス** に Visual Studio または Build Tools 2022 のインストールフォルダー、またはその `vcvars64.bat` を指定してください。
+**ビルド開始** ボタンをクリックするとビルドが始まります。Windows SDK のヘッダー（`crtdbg.h` など）や必要な SDK バージョンが見つからずにビルドが失敗した場合は、インストールまたは修復の案内が表示されます。SDK がインストール済みの場合は、Visual Studio Installer で該当するインストールを修復するか、**Visual Studio のパス** に、必要なツールセットと SDK を含む Visual Studio または Build Tools のインストールフォルダーか `vcvars64.bat` を指定してください。
+
+要件が確認されているバージョンでは、ソースをダウンロードする前に Visual Studio の互換性を確認します。保存したパスに互換性がない場合は、保存したパスを消去して自動検索を使うか、互換性のあるインストール先を保存してください。
 
 ## DLL パディング多様化
 

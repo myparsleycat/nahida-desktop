@@ -18,14 +18,15 @@ import (
 
 // executeD3DBuild runs the build. The solution's version generator calls git from PATH, so a gitPath outside
 // PATH (the bundled Git) has its directory put first; "" leaves PATH as it is.
-func executeD3DBuild(ctx context.Context, vcvarsPath, projectPath, gitPath string) error {
-	script, err := d3dBuildCommand(vcvarsPath, projectPath)
+func executeD3DBuild(ctx context.Context, environment d3dBuildEnvironment, projectPath, gitPath string) error {
+	script, err := d3dBuildCommand(environment, projectPath)
 	if err != nil {
 		return err
 	}
 	cmd := cmdScript(ctx, script)
+	cmd.Env = environment.variables
 	if gitPath != "" {
-		cmd.Env = append(os.Environ(), "PATH="+filepath.Dir(gitPath)+string(os.PathListSeparator)+os.Getenv("PATH"))
+		cmd.Env = append(cmd.Environ(), "PATH="+filepath.Dir(gitPath)+string(os.PathListSeparator)+os.Getenv("PATH"))
 	}
 	var output bytes.Buffer
 	cmd.Stdout = &output
@@ -36,10 +37,10 @@ func executeD3DBuild(ctx context.Context, vcvarsPath, projectPath, gitPath strin
 	return nil
 }
 
-func d3dBuildCommand(vcvarsPath, projectPath string) (string, error) {
-	vcvars, err := cmdQuotedLocalPath(vcvarsPath)
+func d3dBuildCommand(environment d3dBuildEnvironment, projectPath string) (string, error) {
+	vcvars, err := environment.vcvarsCommand()
 	if err != nil {
-		return "", fmt.Errorf("quote vcvars path %q: %w", vcvarsPath, err)
+		return "", err
 	}
 	project, err := cmdQuotedLocalPath(projectPath)
 	if err != nil {
@@ -65,7 +66,7 @@ func cmdScript(ctx context.Context, script string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, "cmd.exe")
 	cmd.SysProcAttr = &syscall.SysProcAttr{
 		HideWindow: true,
-		CmdLine:    `cmd.exe /d /s /c "` + script + `"`,
+		CmdLine:    `cmd.exe /d /v:off /s /c "` + script + `"`,
 	}
 	return cmd
 }

@@ -8,14 +8,17 @@
 
 构建工具需要手动安装。无需另行安装 Git：Nahida Desktop 会在首次构建时下载便携版 Git（MinGit，约 40MB），并在应用数据文件夹中使用。
 
-1. 下载并运行 [Visual Studio Build Tools 2022](https://aka.ms/vs/17/release/vs_BuildTools.exe)。
-2. 在单独组件中选择以下项目后进行安装：
-   - **MSVC v143 - VS 2022 C++ x64/x86 生成工具（最新）**
-   - **Windows 11 SDK (10.0.22621.0)**
+1. 下载并运行 [Visual Studio 2026 Build Tools](https://aka.ms/vs/stable/vs_buildtools.exe)。
+2. 选择**使用 C++ 的桌面开发**。在**单个组件**中选中最新版 **MSVC x64/x86 生成工具**和 **Windows 11 SDK (10.0.26100)**，然后安装。
 
-::: warning
-构建工具大约需要 4.4 GB 的磁盘空间。
-:::
+已确认的 `myparsleycat` 版本 `v1.3.4-nhd.34` 至 `v3.0.1` 需要 Visual Studio 2026 18.12 或更高版本、MSVC 14.52 或更高版本，以及 Windows SDK `10.0.26100.0`。[构建要求](https://github.com/myparsleycat/XXMI-Libs-Package-Forked/blob/v3.0.1/README.md)
+
+- `v1.3.4-nhd.41` 至 `v3.0.1` 需要通过 `PATH` 运行 Python 3（`python`）来生成着色器头文件。[着色器构建配置](https://github.com/myparsleycat/XXMI-Libs-Package-Forked/blob/v1.3.4-nhd.41/DirectX11/DirectX11.vcxproj)
+- `v2.0.1` 至 `v3.0.1` 还需要通过 `PATH` 运行 CMake 3.28 或更高版本（`cmake`）来构建 SafetyHook。[SafetyHook 构建配置](https://github.com/myparsleycat/XXMI-Libs-Package-Forked/blob/v2.0.1/ThirdPartyLibs/SafetyHook/CMakeLists.txt)
+
+### 使用 MSVC v143 的版本
+
+SpectrumQT 截至 `v1.4.6` 的版本，以及已确认的 `myparsleycat` 版本 `v1.2.2-nhd.10` 至 `v1.3.3-nhd.33` 使用 `v143`。在 Visual Studio 2026 Build Tools 的**单个组件**中添加 **MSVC v143 - VS 2022 C++ x64/x86 生成工具**。也可以在 [Visual Studio 2022 Build Tools](https://aka.ms/vs/17/release/vs_BuildTools.exe) 中安装 `v143` 和 Windows 10 或 11 SDK。
 
 ## 连接 XXMI
 
@@ -29,7 +32,9 @@
 - **版本**：选择要构建的 XXMI 库版本。
 - **目标 GIMI Importer**：选择应用该 DLL 的 GIMI Importer。`4001` 错误只出现在《原神》中，因此只列出 GIMI Importer。
 
-点击 **开始构建** 按钮开始构建。如果因找不到 Windows SDK 头文件（如 `crtdbg.h`）或所需的 SDK 版本而构建失败，会显示安装或修复指引。如果已安装 SDK，请在 Visual Studio Installer 中修复对应的安装，或在 **Visual Studio 路径** 中指定 Visual Studio 或 Build Tools 2022 的安装文件夹或其 `vcvars64.bat`。
+点击 **开始构建** 按钮开始构建。如果因找不到 Windows SDK 头文件（如 `crtdbg.h`）或所需的 SDK 版本而构建失败，会显示安装或修复指引。如果已安装 SDK，请在 Visual Studio Installer 中修复对应的安装，或在 **Visual Studio 路径** 中指定包含所需工具集和 SDK 的 Visual Studio 或 Build Tools 安装目录或其 `vcvars64.bat`。
+
+对于构建要求已确认的版本，4001 Fixer 会在下载源码前检查 Visual Studio 的兼容性。若已保存的路径不兼容，请清除该路径以自动查找，或保存兼容的安装路径。
 
 ## 多样化 DLL 填充
 

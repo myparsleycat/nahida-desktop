@@ -45,11 +45,13 @@ func TestCmdScriptRunsQuotedBatchWithSpaces(t *testing.T) {
 }
 
 func TestD3DBuildCommandQuotesVSAndProjectPaths(t *testing.T) {
-	got, err := d3dBuildCommand(`C:\Program Files (x86)\vcvars64.bat`, `C:\Temp\XXMI Libs`)
+	got, err := d3dBuildCommand(d3dBuildEnvironment{
+		vcvarsPath: `C:\Program Files (x86)\vcvars64.bat`, sdkVersion: "10.0.26100.0",
+	}, `C:\Temp\XXMI Libs`)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := `"C:\Program Files (x86)\vcvars64.bat" & cd /d "C:\Temp\XXMI Libs" && msbuild StereovisionHacks.sln /nologo /verbosity:minimal /p:Configuration=Release /p:Platform=x64`
+	want := `"C:\Program Files (x86)\vcvars64.bat" 10.0.26100.0 & cd /d "C:\Temp\XXMI Libs" && msbuild StereovisionHacks.sln /nologo /verbosity:minimal /p:Configuration=Release /p:Platform=x64`
 	if got != want {
 		t.Fatalf("d3dBuildCommand() = %q, want %q", got, want)
 	}
@@ -88,7 +90,7 @@ func TestExecuteD3DBuildIgnoresVCVarsExitCode(t *testing.T) {
 
 	if err := executeD3DBuild(
 		context.Background(),
-		vcvarsPath,
+		d3dBuildEnvironment{vcvarsPath: vcvarsPath},
 		projectDir,
 		filepath.Join(gitDir, "git.exe"),
 	); err != nil {
@@ -109,7 +111,7 @@ func TestD3DBuildCommandRejectsUnsafePaths(t *testing.T) {
 		`C:\Tools\%PATH%\vcvars64.bat`,
 		`\\attacker\share\vcvars64.bat`,
 	} {
-		if _, err := d3dBuildCommand(vcvars, project); err == nil {
+		if _, err := d3dBuildCommand(d3dBuildEnvironment{vcvarsPath: vcvars}, project); err == nil {
 			t.Fatalf("d3dBuildCommand(%q) succeeded", vcvars)
 		}
 	}

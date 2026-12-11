@@ -679,6 +679,11 @@ func TestFindVSDevCmdIgnoresVersionlessEditionRoots(t *testing.T) {
 
 func TestLocate4001VSDevCmdUsesSavedPathWithoutDefaultFallback(t *testing.T) {
 	ctx := context.Background()
+	programFiles := t.TempDir()
+	t.Setenv("ProgramFiles", programFiles)
+	t.Setenv("ProgramFiles(x86)", t.TempDir())
+	defaultPath := writeVSDevCmd(t, filepath.Join(programFiles, "Microsoft Visual Studio", "18", "BuildTools",
+		"VC", "Auxiliary", "Build", vsDevCmdFileName))
 	client := openToolsTestDB(t)
 	service := New()
 	service.UseClient(client)
@@ -687,28 +692,25 @@ func TestLocate4001VSDevCmdUsesSavedPathWithoutDefaultFallback(t *testing.T) {
 	if _, err := service.FourThousandOneFixerSetBuildToolsPath(ctx, saved); err != nil {
 		t.Fatal(err)
 	}
-	got, err := service.locate4001VSDevCmd(ctx)
-	if err != nil || got != saved {
+	environment, err := service.locateD3DBuildEnvironment(ctx, BuildRequirements{})
+	if got := environment.vcvarsPath; err != nil || got != saved {
 		t.Fatalf("saved locate = %q, %v", got, err)
 	}
 
 	if err := os.Remove(saved); err != nil {
 		t.Fatal(err)
 	}
-	got, err = service.locate4001VSDevCmd(ctx)
-	if err != nil || got != "" {
+	environment, err = service.locateD3DBuildEnvironment(ctx, BuildRequirements{})
+	if got := environment.vcvarsPath; err != nil || got != "" {
 		t.Fatalf("missing saved locate = %q, %v, want empty without default fallback", got, err)
 	}
 
 	if err := service.FourThousandOneFixerClearBuildToolsPath(ctx); err != nil {
 		t.Fatal(err)
 	}
-	got, err = service.locate4001VSDevCmd(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got != findVSDevCmd() {
-		t.Fatalf("cleared locate = %q, want default %q", got, findVSDevCmd())
+	environment, err = service.locateD3DBuildEnvironment(ctx, BuildRequirements{})
+	if got := environment.vcvarsPath; err != nil || got != defaultPath {
+		t.Fatalf("cleared locate = %q, %v, want default %q", got, err, defaultPath)
 	}
 }
 
