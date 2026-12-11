@@ -471,6 +471,47 @@ func TestWallpaperPresetBundleIsPortable(t *testing.T) {
 	if err := receiver.ExportPreset(ctx, imported, legacy); !errors.Is(err, ui.ErrWallpaperPresetExtension) {
 		t.Fatalf("export with legacy extension: got %v, want an extension error", err)
 	}
+	t.Run("converted scene", func(t *testing.T) {
+		var layout ui.WallpaperScene
+		err := json.Unmarshal([]byte(`{
+			"sceneCamera":{"target":[0,1,0],"distance":4,"radius":1},
+			"sceneCameraShots":[{"camera":{"target":[0,1,-1],"distance":5,"radius":1},"seconds":2}]
+		}`), &layout)
+		if err != nil {
+			t.Fatal(err)
+		}
+		converted := imported
+		converted.Scene.Camera, converted.Scene.CameraShots = layout.Camera, layout.CameraShots
+		converted.Scene.Layers = slices.Clone(imported.Scene.Layers)
+		converted.Scene.Layers[0].Position = [3]float64{1, 2, -3}
+		converted.Scene.Layers[0].Rotation = [3]float64{0, 90, 0}
+		saved, err := receiver.SavePreset(ctx, converted)
+		if err != nil {
+			t.Fatal(err)
+		}
+		opened, err := receiver.OpenPreset(ctx, saved.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if opened.Scene.NeedsConversion() || opened.Scene.Version != wallpaper3DSceneVersion ||
+			*opened.Scene.Camera != *layout.Camera || !slices.Equal(opened.Scene.CameraShots, layout.CameraShots) ||
+			opened.Scene.Layers[0].Position != converted.Scene.Layers[0].Position ||
+			opened.Scene.Layers[0].Rotation != converted.Scene.Layers[0].Rotation {
+			t.Fatalf("saved 3D layout did not round trip: %+v", opened.Scene)
+		}
+		exported := filepath.Join(t.TempDir(), "converted.nhdwp")
+		if err := receiver.ExportPreset(ctx, opened, exported); err != nil {
+			t.Fatal(err)
+		}
+		reimported, err := host.ImportPreset(ctx, exported)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if reimported.Scene.Version != wallpaper3DSceneVersion || reimported.Scene.NeedsConversion() ||
+			reimported.Scene.Layers[0].Position != converted.Scene.Layers[0].Position {
+			t.Fatalf("3D layout was lost during bundle transfer: %+v", reimported.Scene)
+		}
+	})
 
 	corrupt := filepath.Join(t.TempDir(), "traversal.nhdwp")
 	if err := wallpaperAtomicFile(corrupt, func(out *os.File) error {
@@ -493,6 +534,42 @@ func TestWallpaperPresetBundleIsPortable(t *testing.T) {
 		!slices.ContainsFunc(presets, func(p ui.WallpaperPreset) bool { return p.ID == imported.ID }) {
 		t.Fatalf("failed import altered the library: %+v", presets)
 	}
+}
+
+func TestWallpaperRestoreKeepsLegacyAssignmentsAvailableForConversion(t *testing.T) {
+	data, err := appdata.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	host := newWallpaperHost("", &runtime{appData: data})
+	filename, err := host.assignmentsPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	scene := ui.WallpaperScene{Size: image.Pt(1280, 720), Background: "color", Color: 0x223344}
+	assignments := []wallpaperAssignment{{Scene: scene}}
+	if err := host.recoverLegacyWallpaperPresets(t.Context(), filename, assignments); err != nil {
+		t.Fatal(err)
+	}
+	presets, err := host.Presets(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(presets) != 1 || !presets[0].Scene.NeedsConversion() || presets[0].ID != assignments[0].Preset {
+		t.Fatalf("legacy assignment was not made available in the preset list: %+v", presets)
+	}
+	var restored []wallpaperAssignment
+	if err := readWallpaperJSON(filename, &restored); err != nil {
+		t.Fatal(err)
+	}
+	if len(restored) != 1 || restored[0].Preset != presets[0].ID || restored[0].Scene.Color != scene.Color {
+		t.Fatalf("legacy assignment changed when recorded for conversion: %+v", restored)
+	}
+	host.Apply(scene, ui.WallpaperTarget{}, func(err error) {
+		if !errors.Is(err, ui.ErrWallpaperConversionRequired) {
+			t.Errorf("applying legacy scene returned %v, want conversion required", err)
+		}
+	})
 }
 
 func TestDeleteWallpaperPresetKeepsSharedAssets(t *testing.T) {

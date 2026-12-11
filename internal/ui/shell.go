@@ -289,7 +289,7 @@ func (s *App) refreshAgent() {
 	}()
 }
 
-// OnKey goes back and forward with the mouse side buttons and Alt+Left and Alt+Right.
+// OnKey handles navigation and page shortcuts that the focused control did not use.
 func (s *Shell) OnKey(k keyboard.KeyEvent) bool {
 	switch {
 	case k.Is(keyboard.KeyBrowserBack, 0), k.Is(keyboard.KeyLeft, keyboard.ModAlt):
@@ -303,6 +303,9 @@ func (s *Shell) OnKey(k keyboard.KeyEvent) bool {
 		return true
 	case (s.router.Current() == RouteDrive || s.router.Current() == RouteShare) && s.signedIn():
 		return s.driveKey(s.driveView(s.router.Current()), k)
+	case s.router.Current() == RouteTools && s.tools.active == toolWallpaper &&
+		s.deps.Wallpaper != nil && s.confirms.len() == 0:
+		return s.tools.wallpaper.sceneKey(k)
 	}
 	return false
 }

@@ -28,12 +28,13 @@ import (
 )
 
 const (
-	wallpaperLibraryDir    = "library"
-	wallpaperAssetsDir     = "assets"
-	wallpaperDocumentLimit = 8 << 20
-	wallpaperImageLimit    = 128 << 20
-	wallpaperBundleLimit   = int64(64 << 30)
-	wallpaperSceneVersion  = 2
+	wallpaperLibraryDir     = "library"
+	wallpaperAssetsDir      = "assets"
+	wallpaperDocumentLimit  = 8 << 20
+	wallpaperImageLimit     = 128 << 20
+	wallpaperBundleLimit    = int64(64 << 30)
+	wallpaperSceneVersion   = 2
+	wallpaper3DSceneVersion = 3
 )
 
 func (h *wallpaperHost) libraryDir() (string, error) {
@@ -124,7 +125,8 @@ func (h *wallpaperHost) Presets(ctx context.Context) ([]ui.WallpaperPreset, erro
 		if preset.ID+".json" != entry.Name() {
 			return nil, errors.New("invalid wallpaper scene identifier")
 		}
-		presets = append(presets, ui.WallpaperPreset{ID: preset.ID, Name: preset.Name})
+		preset.Scene = ui.WallpaperScene{Camera: preset.Scene.Camera}
+		presets = append(presets, preset)
 	}
 	return presets, nil
 }
@@ -136,6 +138,61 @@ func (h *wallpaperHost) OpenPreset(ctx context.Context, id string) (ui.Wallpaper
 	}
 	err = h.resolveScene(ctx, &preset.Scene)
 	return preset, err
+}
+
+func (h *wallpaperHost) recoverLegacyWallpaperPresets(
+	ctx context.Context, filename string, assignments []wallpaperAssignment,
+) error {
+	needsPreset := func(a wallpaperAssignment) bool { return a.Preset == "" && a.Scene.NeedsConversion() }
+	if !slices.ContainsFunc(assignments, needsPreset) {
+		return nil
+	}
+	presets, err := h.Presets(ctx)
+	if err != nil {
+		return err
+	}
+	byScene := make(map[[sha256.Size]byte]string)
+	for _, info := range presets {
+		if !info.Scene.NeedsConversion() {
+			continue
+		}
+		preset, err := h.readPreset(info.ID)
+		if err != nil {
+			return err
+		}
+		document, err := json.Marshal(preset.Scene)
+		if err != nil {
+			return err
+		}
+		byScene[sha256.Sum256(document)] = preset.ID
+	}
+	for i, assignment := range assignments {
+		if !needsPreset(assignment) {
+			continue
+		}
+		document, err := json.Marshal(assignment.Scene)
+		if err != nil {
+			return err
+		}
+		hash := sha256.Sum256(document)
+		id := byScene[hash]
+		if id == "" {
+			id = hex.EncodeToString(hash[:16])
+			if _, err := h.readPreset(id); errors.Is(err, fs.ErrNotExist) {
+				preset := ui.WallpaperPreset{
+					ID: id, Name: ui.T("page.tools.live_wallpaper.legacy"), Scene: assignment.Scene,
+				}
+				if _, err := h.savePreset(ctx, preset); err != nil {
+					return err
+				}
+			} else if err != nil {
+				return err
+			}
+			byScene[hash] = id
+		}
+		assignments[i].Preset = id
+	}
+	return wallpaperJSON(filename, assignments)
 }
 
 func (h *wallpaperHost) readPreset(id string) (ui.WallpaperPreset, error) {
@@ -264,7 +321,11 @@ func (h *wallpaperHost) freezeScene(ctx context.Context, scene ui.WallpaperScene
 			return scene, err
 		}
 	}
-	scene.Version = wallpaperSceneVersion
+	if scene.NeedsConversion() {
+		scene.Version = wallpaperSceneVersion
+	} else {
+		scene.Version = wallpaper3DSceneVersion
+	}
 	err = h.resolveScene(ctx, &scene)
 	return scene, err
 }
@@ -498,7 +559,16 @@ func (h *wallpaperHost) resolveScene(ctx context.Context, scene *ui.WallpaperSce
 	if err := scene.Validate(); err != nil {
 		return err
 	}
-	if scene.Version != 0 && scene.Version != wallpaperSceneVersion {
+	switch scene.Version {
+	case 0, wallpaperSceneVersion:
+		if !scene.NeedsConversion() {
+			return errors.New("wallpaper scene camera requires 3D format")
+		}
+	case wallpaper3DSceneVersion:
+		if scene.NeedsConversion() {
+			return errors.New("missing 3D wallpaper scene camera")
+		}
+	default:
 		return errors.New("unsupported wallpaper scene version")
 	}
 	if err := validateWallpaperAssetVersion(*scene); err != nil {
@@ -588,7 +658,9 @@ func (h *wallpaperHost) resolveScene(ctx context.Context, scene *ui.WallpaperSce
 		layer.View.AssetDir = dir
 		layer.View.Scene = source
 	}
-	scene.Version = wallpaperSceneVersion
+	if scene.Version == 0 {
+		scene.Version = wallpaperSceneVersion
+	}
 	if scene.ImageAsset != "" && scene.Image == nil {
 		if !validWallpaperAsset(scene.ImageAsset) || !strings.HasSuffix(scene.ImageAsset, ".png") {
 			return errors.New("invalid wallpaper image asset")
@@ -686,7 +758,7 @@ func (h *wallpaperHost) ExportPreset(ctx context.Context, preset ui.WallpaperPre
 	}
 	return wallpaperAtomicFile(filename, func(out *os.File) error {
 		archive := zip.NewWriter(out)
-		data, err := json.Marshal(wallpaperBundle{Version: wallpaperSceneVersion, Name: preset.Name, Scene: scene})
+		data, err := json.Marshal(wallpaperBundle{Version: scene.Version, Name: preset.Name, Scene: scene})
 		if err != nil || len(data) > wallpaperDocumentLimit {
 			return errors.Join(err, errors.New("cannot encode wallpaper scene manifest"))
 		}
@@ -797,8 +869,11 @@ func (h *wallpaperHost) importPreset(ctx context.Context, filename string, reuse
 	if err != nil {
 		return preset, err
 	}
-	if (bundle.Version != 1 || bundle.Scene.Version != 0) &&
-		(bundle.Version != wallpaperSceneVersion || bundle.Scene.Version != wallpaperSceneVersion) {
+	switch {
+	case bundle.Version == 1 && bundle.Scene.Version == 0:
+	case bundle.Version == wallpaperSceneVersion && bundle.Scene.Version == wallpaperSceneVersion:
+	case bundle.Version == wallpaper3DSceneVersion && bundle.Scene.Version == wallpaper3DSceneVersion:
+	default:
 		return preset, errors.New("unsupported wallpaper scene file version")
 	}
 	if err := bundle.Scene.Validate(); err != nil {

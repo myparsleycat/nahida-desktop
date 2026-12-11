@@ -94,6 +94,9 @@ func (c *wallpaperCanvas) releaseTargets() {
 			c.targets[i].release()
 		}
 	}
+	if c.sceneTarget.targets != nil {
+		c.sceneTarget.release()
+	}
 	c.releaseImages()
 }
 

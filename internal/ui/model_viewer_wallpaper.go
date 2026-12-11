@@ -1,7 +1,6 @@
 package ui
 
 import (
-	"errors"
 	"fmt"
 	"image"
 	"maps"
@@ -14,7 +13,6 @@ import (
 
 	"github.com/myparsleycat/fairy"
 
-	"nahida.live/desktop/internal/infra"
 	"nahida.live/desktop/internal/mod"
 	"nahida.live/desktop/internal/mod/character"
 	"nahida.live/desktop/internal/setting"
@@ -354,62 +352,6 @@ func wallpaperReferenceSize(aspect float64) image.Point {
 		int(math.Round(referenceSize*min(aspect, 1))),
 		int(math.Round(referenceSize/max(aspect, 1))),
 	)
-}
-
-func (v *ModelViewer) measureWallpaperModel(aspect float64, camera orbitCamera) (wallpaperModelBounds, bool) {
-	size := wallpaperReferenceSize(aspect)
-	opts := v.drawOptions([4]float32{})
-	opts.aspect, opts.camera = float64(size.X)/float64(size.Y), camera
-	opts.singleSample = true
-	shot, err := v.captureImage(size.X, size.Y, opts)
-	if errors.Is(err, errViewerCaptureNotReady) {
-		return wallpaperModelBounds{}, false
-	}
-	if err == nil {
-		defer shot.Release()
-		var frame *image.NRGBA
-		frame, err = shot.NRGBA()
-		if err == nil {
-			return wallpaperAlphaBounds(frame), true
-		}
-	}
-	_ = infra.ReportError(v.log, err, "Wallpaper", infra.Diagnostic{
-		Operation: "measure-model", Fields: map[string]any{"modPath": v.path},
-	})
-	return wallpaperModelBounds{}, true
-}
-
-func wallpaperAlphaBounds(frame *image.NRGBA) wallpaperModelBounds {
-	rect := frame.Bounds()
-	left, top, right, bottom := rect.Max.X, rect.Max.Y, rect.Min.X, rect.Min.Y
-	for y := rect.Min.Y; y < rect.Max.Y; y++ {
-		alpha := frame.PixOffset(rect.Min.X, y) + 3
-		for x := rect.Min.X; x < rect.Max.X; x++ {
-			if frame.Pix[alpha] > 0 {
-				left, top, right, bottom = min(left, x), min(top, y), max(right, x+1), y+1
-			}
-			alpha += 4
-		}
-	}
-	if right <= left || bottom <= top {
-		return wallpaperModelBounds{}
-	}
-	halfWidth, halfHeight := float64(rect.Dx())/2, float64(rect.Dy())/2
-	return wallpaperModelBounds{
-		(float64(left-rect.Min.X) - halfWidth) / float64(rect.Dy()),
-		(float64(top-rect.Min.Y) - halfHeight) / float64(rect.Dy()),
-		(float64(right-rect.Min.X) - halfWidth) / float64(rect.Dy()),
-		(float64(bottom-rect.Min.Y) - halfHeight) / float64(rect.Dy()),
-	}
-}
-
-func (v *ModelViewer) wallpaperSurface(
-	cx *fairy.Cx, frames *viewerFrameClock, aspect float64, projection [4]float64, now time.Time,
-) *fairy.El {
-	style := v.prepareWallpaperFrame(now)
-	opts := v.drawOptionsWithToon([4]float32{}, style)
-	opts.aspect, opts.crop = aspect, projection
-	return v.viewportSurface(cx, opts, frames, now)
 }
 
 type wallpaperShadowFootprint struct {

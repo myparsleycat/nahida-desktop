@@ -16,7 +16,6 @@ import (
 
 	"github.com/myparsleycat/fairy"
 	"github.com/myparsleycat/fairy/icons/lucide"
-	"github.com/myparsleycat/fairy/keyboard"
 	"github.com/myparsleycat/fairy/kit"
 
 	"nahida.live/desktop/internal/infra"
@@ -214,7 +213,6 @@ type ModelViewer struct {
 	previewJobs         int
 	previewClosed       func()
 	wallpaperKey        string
-	wallpaperBounds     *wallpaperModelBounds
 	wallpaperAspect     float64
 	editingWallpaper    bool
 	editAppearance      *WallpaperAppearance
@@ -1270,7 +1268,7 @@ func (v *ModelViewer) dragAt(d fairy.DragEvent, now time.Time) {
 	if d.Phase == fairy.DragStart {
 		v.stopPreview()
 		v.dragStart = v.camera
-		v.dragPanning = d.Button != 0 || d.Mods&keyboard.ModShift != 0
+		v.dragPanning = cameraDragPans(d)
 		v.dragLast = [2]float32{}
 		v.motion.turn = nil
 	}
@@ -1435,17 +1433,13 @@ func (v *ModelViewer) content(cx *fairy.Cx, t kit.Theme, header *fairy.El) *fair
 		opts.overlay = v.tool.overlay()
 	}
 	surface := v.viewportSurface(cx, opts, nil, time.Now()).
-		Cursor(fairy.CursorMove).DragButtons(fairy.MouseLeft | fairy.MouseRight | fairy.MouseMiddle).
+		Cursor(fairy.CursorMove).DragButtons(cameraDragButtons).
 		OnDrag(v.drag).
 		OnWheel(func(e fairy.WheelEvent) bool {
 			now := time.Now()
 			v.stopPreview()
 			v.advanceCamera(now)
-			notches := float64(e.DY)
-			if e.Mods&keyboard.ModShift != 0 {
-				notches *= fineZoomScale
-			}
-			v.motion.zoom(v.camera, notches)
+			v.motion.zoom(v.camera, cameraWheelNotches(e))
 			v.runCamera(now)
 			return true
 		}).
@@ -1467,7 +1461,7 @@ func (v *ModelViewer) content(cx *fairy.Cx, t kit.Theme, header *fairy.El) *fair
 	viewport := fairy.Box(surface).Grow(1).MinH(320).MinW(0).Radius(6).Clip()
 	var bar *fairy.El
 	if scene != nil && !v.loading {
-		viewport.Child(v.axisGizmo(t))
+		viewport.Child(viewerAxisGizmo("model-viewer.axis", v.camera, t.Foreground, &v.axisHover, v.viewAlong))
 		if v.overlayInViewer() {
 			for _, index := range v.shownOverlayMenus() {
 				if menu := v.floatingOverlayMenu(t, index, float64(v.width), float64(v.height)); menu != nil {

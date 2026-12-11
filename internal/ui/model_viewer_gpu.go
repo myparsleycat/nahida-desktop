@@ -279,9 +279,11 @@ type viewerToonDraw struct {
 
 // viewerDrawOptions are the view settings a draw takes from the screen.
 type viewerDrawOptions struct {
-	aspect float64
-	crop   [4]float64
-	camera orbitCamera
+	aspect       float64
+	crop         [4]float64
+	camera       orbitCamera
+	clipPlanes   [2]float64
+	materialPass viewerMaterialPass
 	// world places the model: the scene's upright correction under the user's rotation.
 	world       mat4
 	background  [4]float32
@@ -658,6 +660,20 @@ func (r *viewerRenderer) drawTarget(
 	f fairy.SurfaceFrame, scene *viewerScene, opts viewerDrawOptions, rtv d3d.RenderTargetView,
 	targets *viewerTargets, pipeline *viewerPipeline,
 ) error {
+	ctx := f.GPU().Context
+	ctx.ClearRenderTargetView(rtv, opts.background)
+	clear := uint32(d3d.CLEAR_DEPTH)
+	if opts.toon != nil && opts.toon.profile == efmiProfile {
+		clear |= d3d.CLEAR_STENCIL
+	}
+	ctx.ClearDepthStencilView(targets.dsv, clear, 1, 0)
+	return r.drawModel(f, scene, opts, rtv, targets, pipeline)
+}
+
+func (r *viewerRenderer) drawModel(
+	f fairy.SurfaceFrame, scene *viewerScene, opts viewerDrawOptions, rtv d3d.RenderTargetView,
+	targets *viewerTargets, pipeline *viewerPipeline,
+) error {
 	g := f.GPU()
 	if r.generation != g.Generation {
 		r.release()
@@ -673,18 +689,13 @@ func (r *viewerRenderer) drawTarget(
 			return r.pipelineErr
 		}
 	}
-	ctx := g.Context
-	ctx.ClearRenderTargetView(rtv, opts.background)
-	clear := uint32(d3d.CLEAR_DEPTH)
 	if opts.toon != nil && opts.toon.profile == efmiProfile {
 		if err := r.initEFMI(g.Device); err != nil {
 			return err
 		}
-		clear |= d3d.CLEAR_STENCIL
 	}
-	ctx.ClearDepthStencilView(targets.dsv, clear, 1, 0)
 	if scene != nil && scene.gpu != nil && scene.gpu.generation == f.Generation {
-		return r.drawScene(ctx, rtv, f, scene, opts, targets)
+		return r.drawScene(g.Context, rtv, f, scene, opts, targets)
 	}
 	return nil
 }
@@ -808,10 +819,7 @@ func (r *viewerRenderer) drawScene(
 		aspect = float64(f.Width) / float64(max(f.Height, 1))
 	}
 	eye := cam.eye()
-	view, proj := cam.view(), cam.projection(aspect)
-	if opts.crop[0] != 0 {
-		proj = applyWallpaperCrop(proj, opts.crop)
-	}
+	view, proj := cam.view(), opts.projection(aspect)
 
 	frame := viewerFrameConstants{
 		viewProj: proj.mul(view).float32s(),
@@ -979,7 +987,7 @@ func (r *viewerRenderer) drawScene(
 	if err := r.drawMaterials(ctx, scene, opts, skin, originals, selection); err != nil {
 		return err
 	}
-	if efmi {
+	if efmi && opts.materialPass != viewerBlended {
 		if err := r.drawEFMIOverlays(ctx, scene, opts, skin, originals); err != nil {
 			return err
 		}
@@ -1001,6 +1009,14 @@ type viewerMeshDraw struct {
 	material viewerMeshMaterial
 	blend    d3d.ShaderResourceView
 }
+
+type viewerMaterialPass uint8
+
+const (
+	viewerAllMaterials viewerMaterialPass = iota
+	viewerSolid
+	viewerBlended
+)
 
 func (r *viewerRenderer) drawMaterials(
 	ctx d3d.Context,
@@ -1093,7 +1109,16 @@ func (r *viewerRenderer) drawMaterials(
 	}
 	// Coverage cards overlap in no fixed order and blend over the opaque meshes and their outlines.
 	var written *characterMaterial
-	for _, pass := range [...]string{"opaque", "outline", "blended"} {
+	passes := [...]string{"opaque", "outline", "blended"}
+	active := passes[:]
+	switch opts.materialPass {
+	case viewerAllMaterials:
+	case viewerSolid:
+		active = active[:2]
+	case viewerBlended:
+		active = active[2:]
+	}
+	for _, pass := range active {
 		draws := r.opaqueDraws
 		switch pass {
 		case "opaque":

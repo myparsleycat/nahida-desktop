@@ -44,6 +44,7 @@ type wallpaperHost struct {
 type wallpaperAssignment struct {
 	Scene  ui.WallpaperScene  `json:"scene"`
 	Target ui.WallpaperTarget `json:"target"`
+	Preset string             `json:"preset,omitempty"`
 }
 
 type wallpaperOutput struct {
@@ -137,6 +138,10 @@ func (h *wallpaperHost) assignmentsPath() (string, error) {
 }
 
 func (h *wallpaperHost) Apply(scene ui.WallpaperScene, target ui.WallpaperTarget, done func(error)) {
+	if scene.NeedsConversion() {
+		done(ui.ErrWallpaperConversionRequired)
+		return
+	}
 	if h.Busy() || h.closed {
 		done(errors.New("wallpaper change already in progress"))
 		return
@@ -298,8 +303,17 @@ func (h *wallpaperHost) Restore() {
 			}
 		}
 		if err == nil {
+			if recoverErr := h.recoverLegacyWallpaperPresets(ctx, filename, assignments); recoverErr != nil {
+				_ = infra.ReportError(h.log, recoverErr, "Wallpaper", infra.Diagnostic{
+					Operation: "restore", Stage: "recover-legacy-presets",
+				})
+			}
 			restored := assignments[:0]
 			for _, assignment := range assignments {
+				if assignment.Scene.NeedsConversion() {
+					restored = append(restored, assignment)
+					continue
+				}
 				if err := h.resolveScene(ctx, &assignment.Scene); err != nil {
 					_ = infra.ReportError(h.log, err, "Wallpaper", infra.Diagnostic{
 						Operation: "restore", Stage: "load-assignment",
@@ -389,7 +403,7 @@ func (h *wallpaperHost) migrateWallpaper(ctx context.Context, filename string) (
 		return nil, err
 	}
 	assignments := []wallpaperAssignment{{
-		Scene: scene, Target: ui.NewWallpaperTarget([]platform.Monitor{selected}, false),
+		Scene: scene, Target: ui.NewWallpaperTarget([]platform.Monitor{selected}, false), Preset: preset.ID,
 	}}
 	return assignments, wallpaperJSON(filename, assignments)
 }
@@ -421,7 +435,9 @@ func (h *wallpaperHost) refresh() {
 		return
 	}
 	for _, output := range h.active {
-		h.refreshOutput(output, monitors)
+		if !output.assignment.Scene.NeedsConversion() {
+			h.refreshOutput(output, monitors)
+		}
 	}
 }
 

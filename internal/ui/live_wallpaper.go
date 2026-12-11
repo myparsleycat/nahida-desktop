@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/myparsleycat/fairy"
 	"github.com/myparsleycat/fairy/icons/lucide"
@@ -39,9 +40,17 @@ type liveWallpaperTool struct {
 	presets          []WallpaperPreset
 	previous         []WallpaperScene
 	next             []WallpaperScene
-	selected         int
+	selection        []int
 	drag             *WallpaperScene
-	heightDraft      *string
+	dragPanning      bool
+	scenePress       fairy.PointerEvent
+	transformMode    wallpaperTransformMode
+	axisDrag         wallpaperAxisDrag
+	axisHover        string
+	cameraShot       int
+	cameraMenuOpen   bool
+	cameraTimeDraft  *string
+	lastCameraZoom   time.Time
 	pendingFile      string
 	fileConfirmation int
 
@@ -76,6 +85,8 @@ type wallpaperLayerBatch struct {
 	layers       []WallpaperLayer
 	replace      bool
 	replaceIndex int
+	minimum      vec3
+	maximum      vec3
 }
 
 func (s *Shell) OpenWallpaperFile(filename string) {
@@ -108,9 +119,13 @@ func (s *Shell) liveWallpaperPage(cx *fairy.Cx) *fairy.El {
 		return viewer
 	})
 	t := kit.T()
+	scene := p.preset.Scene
+	if p.canvas.cameraPreviewStarted.IsZero() {
+		scene.Camera = p.selectedSceneCamera()
+	}
 	view := p.canvas.view(
 		cx,
-		p.preset.Scene,
+		scene,
 		p.viewers,
 		p.previewSize(),
 		image.Rectangle{},
@@ -120,6 +135,28 @@ func (s *Shell) liveWallpaperPage(cx *fairy.Cx) *fairy.El {
 	)
 	if !settled {
 		view.Child(fairy.Box(kit.Spinner(24).PassThrough()).Absolute().Inset(0).Center().PassThrough())
+	} else if scene.NeedsConversion() {
+		view.Child(fairy.Box(kit.Button(T(wallpaperText+"convert_scene"), p.convertScene,
+			kit.Default, kit.Disabled(p.busy))).Absolute().Inset(0).Center())
+	}
+	if !scene.NeedsConversion() && !p.canApply() {
+		view.Child(fairy.Box(fairy.Row(
+			fairy.Text(T(wallpaperText+"save_conversion")),
+			kit.Button(T(wallpaperText+"cancel_conversion"), func() { p.cancelConversion(s) },
+				kit.Ghost, kit.Small, kit.Disabled(p.busy)),
+		).Gap(8).Align(fairy.Center)).Left(8).Bottom(8).Pad(8).Radius(t.Radius).Fill(t.Popover).
+			Color(t.PopoverForeground).Ring(1, t.Foreground.Alpha(0.1)))
+	}
+	if !p.canvas.cameraPreviewStarted.IsZero() {
+		label := T(wallpaperText + "stop_camera_preview")
+		view.Child(t.Surface(fairy.Row(
+			fairy.Text(T(wallpaperText+"camera_preview_playing")).FontSize(12),
+			kit.IconButton(lucide.Square, p.stopCameraPreview, kit.Small, kit.Tooltip(label+" (Esc)")).Label(label),
+		).Gap(8).Align(fairy.Center).Pad(6), t.Popover).Absolute().Top(8).Left(8).Radius(t.Radius).
+			Color(t.PopoverForeground).Ring(1, t.Foreground.Alpha(0.1)))
+	} else if scene.Camera != nil {
+		camera, _ := scene.Camera.orbit()
+		view.Child(viewerAxisGizmo("wallpaper.orientation", camera, t.Foreground, &p.axisHover, p.viewAlongAxis))
 	}
 	layout := fairy.Col(
 		p.toolbar(s),
@@ -182,7 +219,9 @@ func (p *liveWallpaperTool) newScene() {
 	if size.X < 1 || size.Y < 1 {
 		size = image.Pt(1920, 1080)
 	}
-	p.open(WallpaperPreset{Name: T(wallpaperText + "untitled"), Scene: WallpaperScene{Size: size}})
+	p.open(WallpaperPreset{
+		Name: T(wallpaperText + "untitled"), Scene: WallpaperScene{Size: size, Camera: newWallpaperSceneCamera()},
+	})
 }
 
 func (p *liveWallpaperTool) open(preset WallpaperPreset) {
@@ -190,12 +229,21 @@ func (p *liveWallpaperTool) open(preset WallpaperPreset) {
 	preset.Scene.Layers = slices.Clone(preset.Scene.Layers)
 	p.preset = preset
 	p.previous, p.next, p.drag = nil, nil, nil
-	p.heightDraft = nil
-	p.selected = len(preset.Scene.Layers) - 1
+	p.axisDrag = wallpaperAxisDrag{}
+	p.axisHover = ""
+	p.cameraShot = -1
+	p.cameraMenuOpen, p.cameraTimeDraft = false, nil
+	p.lastCameraZoom = time.Time{}
+	p.stopCameraPreview()
+	p.selectModel(len(preset.Scene.Layers)-1, false)
 }
 
 func (p *liveWallpaperTool) remember() {
-	scene := p.preset.Scene
+	p.rememberScene(p.preset.Scene)
+}
+
+func (p *liveWallpaperTool) rememberScene(scene WallpaperScene) {
+	p.lastCameraZoom = time.Time{}
 	scene.Layers = slices.Clone(scene.Layers)
 	p.previous = append(p.previous, scene)
 	if len(p.previous) > 64 {
@@ -205,6 +253,9 @@ func (p *liveWallpaperTool) remember() {
 }
 
 func (p *liveWallpaperTool) step(undo bool) {
+	if p.busy || p.drag != nil {
+		return
+	}
 	from, to := &p.next, &p.previous
 	if undo {
 		from, to = &p.previous, &p.next
@@ -213,10 +264,16 @@ func (p *liveWallpaperTool) step(undo bool) {
 	if i < 0 {
 		return
 	}
+	p.lastCameraZoom = time.Time{}
+	p.stopCameraPreview()
+	count := len(p.preset.Scene.Layers)
 	*to = append(*to, p.preset.Scene)
 	p.preset.Scene = (*from)[i]
 	*from = slices.Delete(*from, i, i+1)
-	p.selected = min(p.selected, len(p.preset.Scene.Layers)-1)
+	if count != len(p.preset.Scene.Layers) {
+		p.selectModel(min(p.activeModel(), len(p.preset.Scene.Layers)-1), false)
+	}
+	p.cameraShot = min(p.cameraShot, len(p.preset.Scene.CameraShots)-1)
 }
 
 func (p *liveWallpaperTool) syncPreview(start func(ViewerWallpaper) *ModelViewer) bool {
@@ -266,12 +323,16 @@ func (p *liveWallpaperTool) syncPreview(start func(ViewerWallpaper) *ModelViewer
 }
 
 func (p *liveWallpaperTool) closePreview() {
+	p.cameraMenuOpen, p.cameraTimeDraft = false, nil
 	for _, viewer := range p.viewers {
 		if viewer != nil {
 			p.closePreviewViewer(viewer)
 		}
 	}
 	p.viewers = nil
+	p.canvas.releaseTargets()
+	p.canvas.sceneDraw = wallpaperSceneDraw{}
+	p.stopCameraPreview()
 }
 
 func (p *liveWallpaperTool) closePreviewViewer(viewer *ModelViewer) {
@@ -289,6 +350,8 @@ func (p *liveWallpaperTool) report(s *Shell, err error) {
 		detail := err.Error()
 		if errors.Is(err, ErrWallpaperPresetExtension) {
 			detail = T(wallpaperText+"invalid_preset_extension", "extension", platform.WallpaperPresetExtension)
+		} else if errors.Is(err, ErrWallpaperConversionRequired) {
+			detail = T(wallpaperText + "conversion_required")
 		}
 		s.toasts.Show(kit.ToastError, T(wallpaperText+"error"), detail)
 	}
@@ -300,6 +363,7 @@ func (p *liveWallpaperTool) run(s *Shell, work func(context.Context) (func(), er
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	p.busy, p.cancel = true, cancel
+	p.lastCameraZoom = time.Time{}
 	go func() {
 		defer cancel()
 		var complete func()
@@ -386,9 +450,18 @@ func wallpaperDiscardConfirmation(onResult func(bool)) Confirmation {
 
 func (p *liveWallpaperTool) toolbar(s *Shell) *fairy.El {
 	host := s.deps.Wallpaper
+	legacy := p.preset.Scene.NeedsConversion()
+	saveVariant, applyVariant := kit.Ghost, kit.Default
+	if !legacy && !p.canApply() {
+		saveVariant, applyVariant = kit.Default, kit.Ghost
+	}
 	button := func(key string, icon *svg.Vector, onClick func(), disabled bool) *fairy.El {
 		label := T(wallpaperText + key)
 		return kit.IconButton(icon, onClick, kit.Small, kit.Tooltip(label), kit.Disabled(disabled)).Label(label)
+	}
+	var cancel *fairy.El
+	if stop := p.cancel; stop != nil {
+		cancel = kit.Button(T(wallpaperText+"cancel"), stop, kit.Ghost, kit.Small)
 	}
 	return fairy.Row(
 		fairy.Row(
@@ -403,12 +476,14 @@ func (p *liveWallpaperTool) toolbar(s *Shell) *fairy.El {
 			),
 		).Align(fairy.Center).Gap(4),
 		kit.TextField(p.preset.Name, func(name string) { p.preset.Name = name }, kit.Small,
-			kit.InputKey("wallpaper.name"), kit.Label(T(wallpaperText+"name")), kit.Disabled(p.busy)).W(160),
+			kit.InputKey("wallpaper.name"), kit.Label(T(wallpaperText+"name")), kit.Disabled(legacy || p.busy)).W(160),
 		fairy.Row(
-			button("undo", lucide.Undo2, func() { p.step(true) }, p.busy || len(p.previous) == 0),
-			button("redo", lucide.Redo2, func() { p.step(false) }, p.busy || len(p.next) == 0),
+			button("undo", lucide.Undo2, func() { p.step(true) }, p.busy || p.drag != nil || len(p.previous) == 0),
+			button("redo", lucide.Redo2, func() { p.step(false) }, p.busy || p.drag != nil || len(p.next) == 0),
 		).Gap(4),
 		p.characterUpdateButton(s),
+		p.sceneTools(),
+		p.sceneCameraTools(s),
 		fairy.Box().Grow(1),
 		kit.Button(T("g.save"), func() {
 			preset := p.preset
@@ -421,18 +496,17 @@ func (p *liveWallpaperTool) toolbar(s *Shell) *fairy.El {
 					s.toasts.Show(kit.ToastSuccess, T(wallpaperText+"saved"), "")
 				}, err
 			})
-		}, kit.Ghost, kit.Small, kit.Disabled(p.busy || strings.TrimSpace(p.preset.Name) == "" || !p.dirty())),
-		kit.Button(T(wallpaperText+"cancel"), func() {
-			if p.cancel != nil {
-				p.cancel()
-			}
-		}, kit.Ghost, kit.Small, kit.Disabled(p.cancel == nil)),
-		kit.Button(T(wallpaperText+"apply"), func() { p.apply(s) }, kit.Default, kit.Small,
-			kit.Disabled(p.busy || host.Busy() || !p.validTarget())),
+		}, saveVariant, kit.Small, kit.Disabled(legacy || p.busy || strings.TrimSpace(p.preset.Name) == "" || !p.dirty())),
+		cancel,
+		kit.Button(T(wallpaperText+"apply"), func() { p.apply(s) }, applyVariant, kit.Small,
+			kit.Disabled(!p.canApply() || p.busy || host.Busy() || !p.validTarget())),
 	).Align(fairy.Center).Gap(12).Wrap()
 }
 
 func (p *liveWallpaperTool) characterUpdateButton(s *Shell) *fairy.El {
+	if p.preset.Scene.NeedsConversion() {
+		return nil
+	}
 	if progress := p.characterUpdate; progress != nil {
 		label := T(wallpaperText+"character_updating", "current", progress.completed, "total", progress.total)
 		return kit.LatticeLoader(kit.LatticeLoaderProps{
@@ -523,6 +597,10 @@ func (p *liveWallpaperTool) presetMenu(s *Shell) *fairy.El {
 	deleteLabel := T(wallpaperText + "delete_preset")
 	for i, preset := range presets {
 		selected := preset.ID == p.preset.ID
+		label := preset.Name
+		if preset.Scene.NeedsConversion() {
+			label += " · " + T(wallpaperText+"conversion_required")
+		}
 		choose := kit.Button("", func() {
 			*open = false
 			if preset.ID != p.preset.ID {
@@ -533,9 +611,9 @@ func (p *liveWallpaperTool) presetMenu(s *Shell) *fairy.El {
 					})
 				})
 			}
-		}, kit.Ghost, kit.Small).Grow(1).MinW(0).Role(fairy.RoleMenuItem).Label(preset.Name).
+		}, kit.Ghost, kit.Small).Grow(1).MinW(0).Role(fairy.RoleMenuItem).Label(label).
 			Selected(selected).FocusReturn(key).
-			Child(fairy.Text(preset.Name).Grow(1).MinW(0).Ellipsis().TooltipWhenTruncated())
+			Child(fairy.Text(label).Grow(1).MinW(0).Ellipsis().TooltipWhenTruncated())
 		if selected {
 			choose.Child(fairy.Icon(lucide.Check).Size(14, 14).Shrink(0))
 		}
@@ -591,7 +669,7 @@ func (p *liveWallpaperTool) confirmDeletePreset(s *Shell, preset WallpaperPreset
 }
 
 func (p *liveWallpaperTool) upsert(preset WallpaperPreset) {
-	preset.Scene = WallpaperScene{}
+	preset.Scene = WallpaperScene{Camera: preset.Scene.Camera}
 	for i := range p.presets {
 		if p.presets[i].ID == preset.ID {
 			p.presets[i] = preset
@@ -652,7 +730,7 @@ func (p *liveWallpaperTool) monitorBar(s *Shell) *fairy.El {
 				p.remember()
 				p.preset.Scene.Size = size
 			}
-		}, kit.Ghost, kit.Small, kit.Disabled(!p.validTarget() || p.busy)),
+		}, kit.Ghost, kit.Small, kit.Disabled(p.preset.Scene.NeedsConversion() || !p.validTarget() || p.busy)),
 		fairy.Box().Grow(1),
 		kit.Button(T(wallpaperText+"clear_selected"), func() {
 			p.confirmTargetChange(s, target, true, func() {
@@ -664,6 +742,9 @@ func (p *liveWallpaperTool) monitorBar(s *Shell) *fairy.El {
 }
 
 func (p *liveWallpaperTool) apply(s *Shell) {
+	if !p.canApply() {
+		return
+	}
 	p.refreshMonitors(s)
 	target := p.target()
 	if !p.validTarget() {
@@ -707,86 +788,88 @@ func (p *liveWallpaperTool) confirmTargetChange(s *Shell, target WallpaperTarget
 func (p *liveWallpaperTool) layers(s *Shell) *fairy.El {
 	t := kit.T()
 	scene := &p.preset.Scene
+	legacy := scene.NeedsConversion()
 	list := fairy.Col().Gap(4).Grow(1).MinH(0).ScrollY()
 	for i := len(scene.Layers) - 1; i >= 0; i-- {
 		layer := scene.Layers[i]
+		selected := slices.Contains(p.selection, i)
 		icon := lucide.Eye
 		if layer.Hidden {
 			icon = lucide.EyeOff
 		}
 		label := T(wallpaperText + "visibility")
+		name := layer.Name
+		reference := len(p.selection) > 1 && p.activeModel() == i
+		content := fairy.Row(
+			fairy.Text(name).Grow(1).MinW(0).Ellipsis().TooltipWhenTruncated(),
+		).Grow(1).MinW(0).Gap(4).Align(fairy.Center)
+		if reference {
+			badge := T(wallpaperText + "reference_marker")
+			content.Child(fairy.Text(badge).FontSize(11).SemiBold().NoWrap())
+			name = T(wallpaperText+"reference_model_label", "name", name)
+		}
 		row := fairy.Row(
-			kit.Button(layer.Name, func() { p.selected = i }, kit.Ghost, kit.Small).
-				Grow(1).MinW(0),
+			kit.Button("", func() {
+				p.selectModel(i, !legacy && s.win.Mods()&keyboard.ModCtrl != 0)
+			}, kit.Ghost, kit.Small).Grow(1).Shrink(1).MinW(0).
+				Label(name).Selected(selected).Child(content),
 			kit.IconButton(icon, func() {
 				p.remember()
 				scene.Layers[i].Hidden = !layer.Hidden
-			}, kit.Small, kit.Tooltip(label), kit.Disabled(p.busy)).Label(label),
+			}, kit.Small, kit.Tooltip(label), kit.Disabled(legacy || p.busy)).Label(label),
 		).Gap(4).Align(fairy.Center).Radius(t.Radius)
-		if p.selected == i {
+		if selected {
 			row.Fill(t.Muted)
+		}
+		if reference {
+			row.Ring(1, t.Accent)
 		}
 		list.Child(row)
 	}
 	menu := fairy.Row().Gap(4)
 	var placement *fairy.El
-	i := p.selected
-	if i >= 0 && i < len(scene.Layers) {
+	i := p.activeModel()
+	if !legacy && i >= 0 && i < len(scene.Layers) {
 		button := func(icon *svg.Vector, label string, action func(), disabled bool) *fairy.El {
 			return kit.IconButton(icon, action, kit.Small, kit.Tooltip(label), kit.Disabled(disabled || p.busy)).
 				Label(label)
 		}
-		move := func(to int) {
-			p.remember()
-			scene.Layers[i], scene.Layers[to] = scene.Layers[to], scene.Layers[i]
-			p.selected = to
-		}
-		menu.Child(
-			button(lucide.Settings2, T(wallpaperText+"edit"), func() { p.editLayer(s, i, "") }, false),
-			button(lucide.ArrowLeftRight, T(wallpaperText+"replace_mod"), func() { p.openModSource(true, i) }, false),
-			button(lucide.ChevronUp, T(wallpaperText+"up"), func() { move(i + 1) }, i == len(scene.Layers)-1),
-			button(lucide.ChevronDown, T(wallpaperText+"down"), func() { move(i - 1) }, i == 0),
-			button(lucide.Copy, T(wallpaperText+"duplicate"), func() {
-				p.remember()
-				scene.Layers = slices.Insert(scene.Layers, i+1, scene.Layers[i])
-				p.selected = i + 1
-			}, len(scene.Layers) >= maxWallpaperLayers),
-			button(lucide.Trash2, T("g.delete"), func() {
-				p.remember()
-				scene.Layers = slices.Delete(scene.Layers, i, i+1)
-				p.selected = min(i, len(scene.Layers)-1)
-			}, false),
-		)
-		if bounds := p.layerModelBounds(i); bounds.valid() {
-			layer := scene.Layers[i]
-			value := strconv.FormatFloat(100*layer.Scale*bounds.height(), 'f', 1, 64)
-			if p.heightDraft != nil {
-				value = *p.heightDraft
-			}
-			label := T(wallpaperText + "model_height")
-			commit := func() {
-				if p.heightDraft == nil {
-					return
-				}
-				next, err := strconv.ParseFloat(strings.TrimSpace(*p.heightDraft), 64)
-				p.heightDraft = nil
-				if err != nil || !(next > 0 && next < math.Inf(1)) || i >= len(scene.Layers) {
-					return
-				}
-				current := scene.Layers[i]
-				aspect := float64(scene.Size.X) / float64(scene.Size.Y)
-				updated := bounds.resize(current, aspect, next/100)
-				if updated.Scale != current.Scale {
+		menu.Child(p.alignmentMenu(s, i))
+		if len(p.selection) == 1 {
+			menu.Child(
+				button(lucide.Settings2, T(wallpaperText+"edit"), func() { p.editLayer(s, i, "") }, false),
+				button(
+					lucide.ArrowLeftRight,
+					T(wallpaperText+"replace_mod"),
+					func() { p.openModSource(true, i) },
+					false,
+				),
+				button(lucide.Copy, T(wallpaperText+"duplicate"), func() {
 					p.remember()
-					updated.ModelBounds = bounds
-					scene.Layers[i] = updated
-				}
+					scene.Layers = slices.Insert(scene.Layers, i+1, scene.Layers[i])
+					p.selectModel(i+1, false)
+				}, len(scene.Layers) >= maxWallpaperLayers),
+				button(lucide.Trash2, T("g.delete"), func() {
+					p.deleteSelectedModels()
+				}, false),
+			)
+			placement = p.transformFields(s, i)
+		} else {
+			hide := slices.ContainsFunc(p.selection, func(index int) bool { return !scene.Layers[index].Hidden })
+			icon, visibility := lucide.Eye, T(wallpaperText+"show_selected_models")
+			if hide {
+				icon, visibility = lucide.EyeOff, T(wallpaperText+"hide_selected_models")
 			}
-			placement = fairy.Col(fairy.Text(label).FontSize(12).Color(t.MutedForeground),
-				kit.TextField(value, func(text string) { p.heightDraft = &text }, kit.Small,
-					kit.Label(label), kit.Disabled(p.busy), kit.InputKey("wallpaper.model.height."+strconv.Itoa(i))).
-					OnBlur(commit).OnSubmit(func(string) { commit() }),
-			).Gap(4)
+			menu.Child(
+				button(icon, visibility, func() {
+					p.remember()
+					for _, index := range p.selection {
+						scene.Layers[index].Hidden = hide
+					}
+				}, false),
+				button(lucide.Trash2, T(wallpaperText+"delete_selected_models"), p.deleteSelectedModels, false),
+				button(lucide.X, T(wallpaperText+"clear_model_selection"), func() { p.selectModel(-1, false) }, false),
+			)
 		}
 	}
 	background := scene.Background
@@ -804,7 +887,7 @@ func (p *liveWallpaperTool) layers(s *Shell) *fairy.El {
 		}
 		p.remember()
 		scene.Background = mode
-	}, kit.Small, kit.Label(T(wallpaperText+"background")), kit.Disabled(p.busy))).Gap(4)
+	}, kit.Small, kit.Label(T(wallpaperText+"background")), kit.Disabled(legacy || p.busy))).Gap(4)
 	switch background {
 	case "color":
 		control.Child(kit.ColorPicker("wallpaper.color", fairy.Hex(scene.Color), func(color fairy.Color, final bool) {
@@ -815,88 +898,49 @@ func (p *liveWallpaperTool) layers(s *Shell) *fairy.El {
 			scene.Color = uint32(math.Round(float64(color.R)*255))<<16 |
 				uint32(math.Round(float64(color.G)*255))<<8 | uint32(math.Round(float64(color.B)*255))
 			if final {
-				p.previous = append(p.previous, *p.drag)
-				p.next, p.drag = nil, nil
+				p.rememberScene(*p.drag)
+				p.drag = nil
 			}
-		}, kit.Small, kit.Label(T(wallpaperText+"color")), kit.Disabled(p.busy)))
+		}, kit.Small, kit.Label(T(wallpaperText+"color")), kit.Disabled(legacy || p.busy)))
 	case "image":
 		control.Child(kit.Button(T(wallpaperText+"image"), func() { p.pickBackground(s) },
-			kit.Ghost, kit.Small, kit.Disabled(p.busy)))
+			kit.Ghost, kit.Small, kit.Disabled(legacy || p.busy)))
+	}
+	title := T(wallpaperText + "layers")
+	if len(p.selection) > 1 {
+		title = T(wallpaperText+"selected_models", "count", len(p.selection))
 	}
 	return fairy.Col(
-		fairy.Row(fairy.Text(T(wallpaperText+"layers")).SemiBold().Grow(1),
+		fairy.Row(fairy.Text(title).SemiBold().Grow(1),
 			kit.IconButton(lucide.Plus, func() { p.openModSource(false, 0) }, kit.Small,
-				kit.Tooltip(T(wallpaperText+"add")), kit.Disabled(p.busy || len(scene.Layers) >= maxWallpaperLayers)).
+				kit.Tooltip(T(wallpaperText+"add")),
+				kit.Disabled(legacy || p.busy || len(scene.Layers) >= maxWallpaperLayers)).
 				Label(T(wallpaperText+"add")),
 		).Align(fairy.Center),
 		list, menu, placement, control,
 	).W(246).MinW(180).HFull().Gap(8)
 }
 
-func (p *liveWallpaperTool) layerModelBounds(i int) wallpaperModelBounds {
-	if i < 0 || i >= len(p.viewers) {
-		return wallpaperModelBounds{}
-	}
-	viewer := p.viewers[i]
-	if viewer == nil || !viewer.wallpaperReady {
-		return wallpaperModelBounds{}
-	}
-	if bounds := p.preset.Scene.Layers[i].ModelBounds; bounds.valid() {
-		return bounds
-	}
-	if viewer.wallpaperBounds == nil {
-		camera, ok := viewer.wallpaper.Camera.orbit()
-		if !ok {
-			camera = viewer.camera
-		}
-		size := p.preset.Scene.Size
-		if bounds, ready := viewer.measureWallpaperModel(float64(size.X)/float64(size.Y), camera); ready {
-			viewer.wallpaperBounds = &bounds
-		}
-	}
-	if viewer.wallpaperBounds != nil {
-		return *viewer.wallpaperBounds
-	}
-	return wallpaperModelBounds{}
-}
-
-func (p *liveWallpaperTool) resizeHoveredLayer(e fairy.WheelEvent) bool {
-	if p.busy || p.drag != nil || e.DY == 0 {
-		return false
-	}
+func (p *liveWallpaperTool) deleteSelectedModels() {
+	p.remember()
 	scene := &p.preset.Scene
-	notches := float64(e.DY)
-	if e.Mods&keyboard.ModShift != 0 {
-		notches *= fineZoomScale
+	layers := make([]WallpaperLayer, 0, len(scene.Layers)-len(p.selection))
+	active := p.activeModel()
+	next := 0
+	for i, layer := range scene.Layers {
+		if !slices.Contains(p.selection, i) {
+			layers = append(layers, layer)
+			if i < active {
+				next++
+			}
+		}
 	}
-	for i := len(scene.Layers) - 1; i >= 0; i-- {
-		layer := scene.Layers[i]
-		if layer.Hidden {
-			continue
-		}
-		bounds := p.layerModelBounds(i)
-		if !bounds.valid() {
-			continue
-		}
-		x, y, w, h := bounds.viewportRect(layer, e.W, e.H)
-		if e.LocalX < x || e.LocalY < y || e.LocalX >= x+w || e.LocalY >= y+h {
-			continue
-		}
-		height := layer.Scale * bounds.height() * math.Pow(1.1, -notches)
-		updated := bounds.resize(layer, float64(e.W)/float64(e.H), height)
-		if updated.Scale == layer.Scale {
-			return false
-		}
-		p.remember()
-		updated.ModelBounds = bounds
-		scene.Layers[i] = updated
-		return true
-	}
-	return false
+	scene.Layers = layers
+	p.selectModel(min(next, len(layers)-1), false)
 }
 
 func (p *liveWallpaperTool) canvasControls(t *kit.Theme, w, h float32) *fairy.El {
-	el := fairy.Box().Left(0).Top(0).WFull().HFull().OnWheel(p.resizeHoveredLayer)
+	el := fairy.Box().Left(0).Top(0).WFull().HFull()
 	target := p.target()
 	if target.Panorama && len(target.Screens) > 1 {
 		bounds := target.Bounds()
@@ -911,58 +955,7 @@ func (p *liveWallpaperTool) canvasControls(t *kit.Theme, w, h float32) *fairy.El
 		}
 	}
 
-	i := p.selected
-	if p.busy {
-		return el
-	}
-	bounds := p.layerModelBounds(i)
-	if !bounds.valid() {
-		return el
-	}
-	layer := &p.preset.Scene.Layers[i]
-	x, y, lw, lh := bounds.viewportRect(*layer, w, h)
-	drag := func(resize bool) func(fairy.DragEvent) bool {
-		return func(e fairy.DragEvent) bool {
-			if e.Phase == fairy.DragStart {
-				before := p.preset.Scene
-				before.Layers = slices.Clone(before.Layers)
-				p.drag = &before
-			}
-			if p.drag == nil {
-				return false
-			}
-			original := p.drag.Layers[i]
-			if resize {
-				originalHeight := float64(h) * original.Scale * bounds.height()
-				originalWidth := float64(h) * original.Scale * (bounds[2] - bounds[0])
-				delta := (float64(e.DX)*originalWidth + float64(e.DY)*originalHeight) /
-					(originalWidth*originalWidth + originalHeight*originalHeight)
-				*layer = bounds.resize(original, float64(w)/float64(h), (1+2*delta)*originalHeight/float64(h))
-			} else {
-				layer.Center = [2]float64{
-					max(-4, min(4, original.Center[0]+float64(e.DX/w))),
-					max(-4, min(4, original.Center[1]+float64(e.DY/h))),
-				}
-			}
-			if e.Phase == fairy.DragEnd {
-				if e.Canceled {
-					*layer = original
-				} else if original.Scale != layer.Scale || original.Center != layer.Center {
-					layer.ModelBounds = bounds
-					p.previous = append(p.previous, *p.drag)
-					p.next = nil
-				}
-				p.drag = nil
-			}
-			return true
-		}
-	}
-	el.Child(
-		fairy.Box().Key("wallpaper.move").Left(x).Top(y).Size(lw, lh).Border(1, t.Ring).
-			Cursor(fairy.CursorMove).OnDrag(drag(false)),
-		fairy.Box().Key("wallpaper.resize").Left(x+lw-6).Top(y+lh-6).Size(12, 12).Radius(2).
-			Fill(t.Ring).OnDrag(drag(true)),
-	)
+	p.sceneInput(el, w, h)
 	return el
 }
 
@@ -985,7 +978,7 @@ func (p *liveWallpaperTool) pickModFolder(s *Shell, replace bool, index int) {
 }
 
 func (p *liveWallpaperTool) addLayers(s *Shell, paths []string) {
-	if p.editor != nil || p.busy || len(paths) == 0 {
+	if p.editor != nil || p.busy || p.preset.Scene.NeedsConversion() || len(paths) == 0 {
 		return
 	}
 	if len(paths) > maxWallpaperLayers-len(p.preset.Scene.Layers) {
@@ -993,6 +986,7 @@ func (p *liveWallpaperTool) addLayers(s *Shell, paths []string) {
 		return
 	}
 	p.layerBatch = &wallpaperLayerBatch{paths: paths, layers: make([]WallpaperLayer, 0, len(paths))}
+	p.layerBatch.minimum, p.layerBatch.maximum = p.sceneBounds()
 	p.editLayer(s, -1, paths[0])
 }
 
@@ -1048,11 +1042,8 @@ func (p *liveWallpaperTool) editLayer(s *Shell, index int, path string) {
 		v.syncSelectedShot()
 		name := v.scene.transport.Name
 		view := v.wallpaperSnapshot("")
-		var bounds wallpaperModelBounds
 		if v.maker != nil && len(v.maker.draft.Shots) > 0 {
 			view = v.sequenceWallpaper(v.maker.draft, "")
-		} else if (p.layerBatch == nil || !p.layerBatch.replace) && v.originalCancel == nil && !v.scene.waiting {
-			bounds, _ = v.measureWallpaperModel(v.wallpaperAspect, v.camera)
 		}
 
 		if batch := p.layerBatch; batch != nil {
@@ -1067,8 +1058,7 @@ func (p *liveWallpaperTool) editLayer(s *Shell, index int, path string) {
 					)
 					p.remember()
 					p.preset.Scene.Layers[batch.replaceIndex] = replaced
-					p.selected = batch.replaceIndex
-					p.heightDraft = nil
+					p.selectModel(batch.replaceIndex, false)
 					if resetTracks > 0 {
 						s.toasts.Show(
 							kit.ToastWarning,
@@ -1078,7 +1068,14 @@ func (p *liveWallpaperTool) editLayer(s *Shell, index int, path string) {
 					}
 				}
 			} else {
-				layer := newWallpaperLayer(name, view, bounds, v.wallpaperAspect)
+				minimum, maximum := v.modelBounds(nil, v.world())
+				positionX := -(minimum[0] + maximum[0]) * 0.5
+				if !math.IsInf(batch.maximum[0], -1) {
+					positionX = batch.maximum[0] - minimum[0] + max((maximum[0]-minimum[0])*0.2, 0.01)
+				}
+				position := vec3{positionX, 0, 0}
+				extendBounds(&batch.minimum, &batch.maximum, minimum.add(position), maximum.add(position), identity4())
+				layer := WallpaperLayer{Name: name, View: view, Scale: 1, Position: position}
 				batch.layers = append(batch.layers, layer)
 				if next := len(batch.layers); next < len(batch.paths) {
 					v.Close()
@@ -1087,21 +1084,24 @@ func (p *liveWallpaperTool) editLayer(s *Shell, index int, path string) {
 					return
 				}
 				p.remember()
+				p.stopCameraPreview()
+				camera, _ := p.selectedSceneCamera().orbit()
+				if len(p.preset.Scene.Layers) == 0 ||
+					camera.distance < p.frameDistance(camera, batch.minimum, batch.maximum) {
+					p.setSceneCamera(p.frameScene(batch.minimum, batch.maximum))
+				}
 				p.preset.Scene.Layers = append(p.preset.Scene.Layers, batch.layers...)
-				p.selected = len(p.preset.Scene.Layers) - 1
+				p.selectModel(len(p.preset.Scene.Layers)-1, false)
 			}
 		} else {
 			layer := p.preset.Scene.Layers[index]
-			if !reflect.DeepEqual(layer.View, view) {
-				layer.ModelBounds = bounds
-			}
 			if name != "" {
 				layer.Name = name
 			}
 			layer.View = view
 			p.remember()
 			p.preset.Scene.Layers[index] = layer
-			p.selected = index
+			p.selectModel(index, false)
 		}
 		p.closeEditor()
 	}

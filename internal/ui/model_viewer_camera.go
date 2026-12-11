@@ -3,6 +3,9 @@ package ui
 import (
 	"math"
 	"time"
+
+	"github.com/myparsleycat/fairy"
+	"github.com/myparsleycat/fairy/keyboard"
 )
 
 type vec3 [3]float64
@@ -109,6 +112,20 @@ func perspective(fovY, aspect, near, far float64) mat4 {
 }
 
 const modelViewerFieldOfView = 45 * math.Pi / 180
+
+const cameraDragButtons = fairy.MouseLeft | fairy.MouseRight | fairy.MouseMiddle
+
+func cameraDragPans(e fairy.DragEvent) bool {
+	return e.Button != 0 || e.Mods&keyboard.ModShift != 0
+}
+
+func cameraWheelNotches(e fairy.WheelEvent) float64 {
+	notches := float64(e.DY)
+	if e.Mods&keyboard.ModShift != 0 {
+		notches *= fineZoomScale
+	}
+	return notches
+}
 
 // orbitCamera circles a target point. Yaw turns about world Y and pitch tilts toward the poles; both are
 // radians.

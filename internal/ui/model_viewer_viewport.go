@@ -36,7 +36,11 @@ type viewerFrameClock struct {
 
 func (v *ModelViewer) viewport(window *fairy.Window, frames *viewerFrameClock) *viewerViewport {
 	if viewport := v.viewports[window]; viewport != nil {
-		return viewport
+		if frames == nil || viewport.frames == frames {
+			return viewport
+		}
+		v.removeViewport(window)
+		v.wallpaperFrame = wallpaperFrame{}
 	}
 	if v.viewports == nil {
 		v.viewports = make(map[*fairy.Window]*viewerViewport)
@@ -232,7 +236,7 @@ func (opts *viewerDrawOptions) projectedModelPixels(size image.Point) float32 {
 	if aspect <= 0 {
 		aspect = float64(size.X) / float64(max(size.Y, 1))
 	}
-	view, projection := opts.camera.view(), opts.camera.projection(aspect)
+	view, projection := opts.camera.view(), opts.projection(aspect)
 	left, bottom, right, top := math.Inf(1), math.Inf(1), math.Inf(-1), math.Inf(-1)
 	for corner := range 8 {
 		point := opts.minimum
@@ -254,6 +258,17 @@ func (opts *viewerDrawOptions) projectedModelPixels(size image.Point) float32 {
 	width := (right - left) * float64(size.X) / 2
 	height := (top - bottom) * float64(size.Y) / 2
 	return float32(max(width, height) * shadowFootprintPadding)
+}
+
+func (opts *viewerDrawOptions) projection(aspect float64) mat4 {
+	projection := opts.camera.projection(aspect)
+	if opts.clipPlanes[0] > 0 {
+		projection = perspective(opts.camera.lens(), aspect, opts.clipPlanes[0], opts.clipPlanes[1])
+	}
+	if opts.crop[0] != 0 {
+		projection = applyWallpaperCrop(projection, opts.crop)
+	}
+	return projection
 }
 
 func (v *ModelViewer) redrawViewports() {

@@ -20,13 +20,15 @@ import (
 )
 
 type WallpaperScene struct {
-	Version    int              `json:"version,omitempty"`
-	Size       image.Point      `json:"size"`
-	Background string           `json:"background,omitempty"`
-	Color      uint32           `json:"color,omitempty"`
-	ImageAsset string           `json:"image,omitempty"`
-	Layers     []WallpaperLayer `json:"layers"`
-	Image      image.Image      `json:"-"`
+	Version     int                   `json:"version,omitempty"`
+	Size        image.Point           `json:"size"`
+	Background  string                `json:"background,omitempty"`
+	Color       uint32                `json:"color,omitempty"`
+	ImageAsset  string                `json:"image,omitempty"`
+	Layers      []WallpaperLayer      `json:"layers"`
+	Image       image.Image           `json:"-"`
+	Camera      *wallpaperCamera      `json:"sceneCamera,omitempty"`
+	CameraShots []wallpaperCameraShot `json:"sceneCameraShots,omitempty"`
 }
 
 type WallpaperLayer struct {
@@ -37,7 +39,11 @@ type WallpaperLayer struct {
 	Hidden      bool                 `json:"hidden,omitempty"`
 	View        ViewerWallpaper      `json:"view"`
 	ModelBounds wallpaperModelBounds `json:"modelBounds,omitzero"`
+	Position    vec3                 `json:"position,omitzero"`
+	Rotation    vec3                 `json:"rotation,omitzero"`
 }
+
+func (s WallpaperScene) NeedsConversion() bool { return s.Camera == nil }
 
 // wallpaperModelBounds stores left, top, right and bottom relative to the camera frame's center, in units of its height.
 type wallpaperModelBounds [4]float64
@@ -46,7 +52,6 @@ const (
 	maxWallpaperReferenceAspect = 8.0
 	minWallpaperLayerScale      = 0.05
 	maxWallpaperLayerScale      = 4.0
-	defaultWallpaperModelHeight = 0.6
 )
 
 func (b wallpaperModelBounds) valid() bool {
@@ -58,13 +63,6 @@ func (b wallpaperModelBounds) height() float64 { return b[3] - b[1] }
 
 func (b wallpaperModelBounds) center(aspect float64) [2]float64 {
 	return [2]float64{(b[0] + b[2]) / (2 * aspect), (b[1] + b[3]) / 2}
-}
-
-func (b wallpaperModelBounds) viewportRect(layer WallpaperLayer, w, h float32) (x, y, width, height float32) {
-	frameHeight := float64(h) * layer.Scale
-	return w*float32(layer.Center[0]) + float32(frameHeight*b[0]),
-		h*float32(layer.Center[1]) + float32(frameHeight*b[1]),
-		float32(frameHeight * (b[2] - b[0])), float32(frameHeight * b.height())
 }
 
 func (b wallpaperModelBounds) shadowPixels(width, height float32) float32 {
@@ -79,28 +77,6 @@ func (b wallpaperModelBounds) shadowPixels(width, height float32) float32 {
 	}
 	// The stored silhouette describes one pose. Leave room for motion and for the shadow camera's wider frustum.
 	return height * float32(max(b[2]-b[0], b.height())*shadowFootprintPadding)
-}
-
-func (b wallpaperModelBounds) resize(layer WallpaperLayer, aspect, height float64) WallpaperLayer {
-	scale := min(max(height/b.height(), minWallpaperLayerScale), maxWallpaperLayerScale)
-	center := b.center(aspect)
-	for axis := range center {
-		layer.Center[axis] = max(-4, min(4, layer.Center[axis]+center[axis]*(layer.Scale-scale)))
-	}
-	layer.Scale = scale
-	return layer
-}
-
-func newWallpaperLayer(name string, view ViewerWallpaper, bounds wallpaperModelBounds, aspect float64) WallpaperLayer {
-	layer := WallpaperLayer{Name: name, View: view, Center: [2]float64{0.5, 0.5}}
-	if !bounds.valid() {
-		layer.Scale = 0.75
-		return layer
-	}
-	// Keep wider models within the canvas while giving other models the same starting height.
-	height := min(defaultWallpaperModelHeight, 0.9*aspect*bounds.height()/(bounds[2]-bounds[0]))
-	layer.ModelBounds = bounds
-	return bounds.resize(layer, aspect, height)
 }
 
 func replaceWallpaperLayer(
@@ -208,11 +184,13 @@ func replaceWallpaperLayer(
 	}
 
 	replaced := WallpaperLayer{
-		Name:   old.Name,
-		Center: old.Center,
-		Scale:  old.Scale,
-		Hidden: old.Hidden,
-		View:   view,
+		Name:     old.Name,
+		Center:   old.Center,
+		Scale:    old.Scale,
+		Position: old.Position,
+		Rotation: old.Rotation,
+		Hidden:   old.Hidden,
+		View:     view,
 	}
 	if name != "" {
 		replaced.Name = name
@@ -296,6 +274,8 @@ type WallpaperCharacterUpdate struct {
 
 var ErrWallpaperPresetExtension = errors.New("unsupported wallpaper scene file extension")
 
+var ErrWallpaperConversionRequired = errors.New("wallpaper scene requires 3D conversion")
+
 type WallpaperTarget struct {
 	Panorama bool              `json:"panorama,omitempty"`
 	Screens  []WallpaperScreen `json:"screens"`
@@ -324,6 +304,7 @@ type WallpaperLibrary interface {
 
 const maxWallpaperDimension = 16384
 const maxWallpaperLayers = 64
+const maxWallpaperPosition = 1e7
 
 func (s WallpaperScene) Validate() error {
 	if s.Size.X < 1 || s.Size.Y < 1 || s.Size.X > maxWallpaperDimension || s.Size.Y > maxWallpaperDimension {
@@ -341,9 +322,22 @@ func (s WallpaperScene) Validate() error {
 	if len(s.Layers) > maxWallpaperLayers {
 		return errors.New("too many wallpaper layers")
 	}
+	if s.Camera != nil && !validWallpaperSceneCamera(*s.Camera) {
+		return errors.New("invalid wallpaper scene camera")
+	}
+	if len(s.CameraShots) > maxWallpaperCameraShots || len(s.CameraShots) > 0 && s.Camera == nil {
+		return errors.New("invalid wallpaper scene camera sequence")
+	}
+	for i, shot := range s.CameraShots {
+		if !validWallpaperSceneCamera(shot.Camera) || !(shot.Seconds >= minWallpaperCameraShotSeconds &&
+			shot.Seconds <= maxWallpaperCameraShotSeconds) {
+			return fmt.Errorf("invalid wallpaper scene camera shot %d", i+1)
+		}
+	}
 	for i, layer := range s.Layers {
 		if !(layer.Scale >= minWallpaperLayerScale && layer.Scale <= maxWallpaperLayerScale) ||
-			!(math.Abs(layer.Center[0]) <= 4 && math.Abs(layer.Center[1]) <= 4) {
+			!(math.Abs(layer.Center[0]) <= 4 && math.Abs(layer.Center[1]) <= 4) ||
+			!validWallpaperPosition(layer.Position) || !validWallpaperPosition(layer.Rotation) {
 			return fmt.Errorf("invalid placement for wallpaper layer %d", i+1)
 		}
 		if layer.ModelBounds != (wallpaperModelBounds{}) && !layer.ModelBounds.valid() {
@@ -351,6 +345,11 @@ func (s WallpaperScene) Validate() error {
 		}
 	}
 	return nil
+}
+
+func validWallpaperPosition(position vec3) bool {
+	return math.Abs(position[0]) <= maxWallpaperPosition &&
+		math.Abs(position[1]) <= maxWallpaperPosition && math.Abs(position[2]) <= maxWallpaperPosition
 }
 
 func (s WallpaperScene) layersSettled(viewers []*ModelViewer) bool {
@@ -394,25 +393,30 @@ func NewWallpaperTarget(monitors []platform.Monitor, panorama bool) WallpaperTar
 }
 
 type wallpaperCanvas struct {
-	width, height float32
-	image         *fairy.Image
-	background    image.Image
-	frames        viewerFrameClock
-	playback      *WallpaperPlayback
-	window        *fairy.Window
-	plan          wallpaperOutputPlan
-	outputSize    image.Point
-	composite     bool
-	hidden        bool
-	layers        []wallpaperLayerDraw
-	prepared      []wallpaperPreparedLayer
-	targets       [2]viewerTargetLease
-	images        map[*viewerViewport]wallpaperLayerImage
-	imageDevice   uint64
-	sampleDevice  uint64
-	samples       [2]uint32
-	version       uint64
-	drawErrors    infra.DiagnosticThrottle
+	width, height        float32
+	image                *fairy.Image
+	background           image.Image
+	frames               viewerFrameClock
+	legacyBudget         wallpaperRenderBudget
+	playback             *WallpaperPlayback
+	window               *fairy.Window
+	plan                 wallpaperOutputPlan
+	outputSize           image.Point
+	composite            bool
+	hidden               bool
+	layers               []wallpaperLayerDraw
+	prepared             []wallpaperPreparedLayer
+	targets              [2]viewerTargetLease
+	images               map[*viewerViewport]wallpaperLayerImage
+	imageDevice          uint64
+	sampleDevice         uint64
+	samples              [2]uint32
+	version              uint64
+	drawErrors           infra.DiagnosticThrottle
+	sceneFrames          viewerFrameClock
+	sceneDraw            wallpaperSceneDraw
+	sceneTarget          viewerTargetLease
+	cameraPreviewStarted time.Time
 }
 
 func (c *wallpaperCanvas) view(
@@ -458,6 +462,47 @@ func (c *wallpaperCanvas) view(
 	}
 	aspect := float64(scene.Size.X) / float64(scene.Size.Y)
 	now := time.Now()
+	if !slices.ContainsFunc(viewers, func(viewer *ModelViewer) bool {
+		return viewer != nil && viewer.wallpaperReady && viewer.scene != nil
+	}) {
+		c.releaseTargets()
+		c.layers, c.sceneDraw = nil, wallpaperSceneDraw{}
+		c.legacyBudget.update(c, false)
+		if overlay != nil {
+			canvas.Child(overlay(w, h))
+		}
+		return root.Child(canvas)
+	}
+	if scene.Camera != nil {
+		if len(c.layers) != 0 {
+			c.releaseTargets()
+			c.layers = nil
+			c.legacyBudget.update(c, false)
+		}
+		x, y := max(0, -left), max(0, -top)
+		right, bottom := min(w, c.width-left), min(h, c.height-top)
+		if right > x && bottom > y {
+			rect := [4]float32{x, y, right - x, bottom - y}
+			canvas.Child(c.sceneSurface(cx.Window(), scene, viewers, rect, w, h, now))
+		} else if c.sceneTarget.targets != nil {
+			c.sceneTarget.release()
+		}
+		if overlay != nil {
+			canvas.Child(overlay(w, h))
+		}
+		return root.Child(canvas)
+	}
+	if c.sceneTarget.targets != nil {
+		c.sceneTarget.release()
+		c.sceneDraw = wallpaperSceneDraw{}
+	}
+	window := cx.Window()
+	frames, budget := &c.frames, &c.legacyBudget
+	frames.shared = true
+	if c.playback != nil {
+		frames, budget = &c.playback.frames, c.playback.budget
+	}
+	pixelScale := window.Scale()
 	var layers []wallpaperLayerDraw
 	for i, layer := range scene.Layers {
 		if layer.Hidden || i >= len(viewers) || viewers[i] == nil || !viewers[i].wallpaperReady {
@@ -467,78 +512,61 @@ func (c *wallpaperCanvas) view(
 		x, y := w*float32(layer.Center[0])-lw/2, h*float32(layer.Center[1])-lh/2
 		x0, y0 := max(x, 0, -left), max(y, 0, -top)
 		x1, y1 := min(x+lw, w, c.width-left), min(y+lh, h, c.height-top)
-		if x1 <= x0 || y1 <= y0 {
-			if c.playback != nil {
-				viewers[i].removeViewport(cx.Window())
-			}
+		viewer := viewers[i]
+		rect := wallpaperPixelRect(left+x0, top+y0, left+x1, top+y1, pixelScale)
+		if x1 <= x0 || y1 <= y0 || rect.Empty() {
+			viewer.removeViewport(window)
 			continue
 		}
 		projection := cropWallpaperProjection(
 			float64(lw), float64(lh), float64(x0-x), float64(y0-y), float64(x1-x0), float64(y1-y0),
 		)
-		viewer := viewers[i]
-		if c.playback != nil {
-			window := cx.Window()
-			scale := window.Scale()
-			rect := wallpaperPixelRect(left+x0, top+y0, left+x1, top+y1, scale)
-			if rect.Empty() {
-				viewer.removeViewport(window)
-				continue
-			}
-			shadow := wallpaperShadowFootprint{
-				pixels: layer.ModelBounds.shadowPixels(lw*scale, lh*scale), measured: layer.ModelBounds.valid(),
-			}
-			viewport := viewer.wallpaperViewport(window, &c.playback.frames, aspect, projection, shadow, now)
-			layers = append(layers, wallpaperLayerDraw{
-				viewer, viewport, rect, viewer.toonActive() && viewer.toonProfile() == efmiProfile,
-			})
-		} else {
-			surface := viewer.wallpaperSurface(cx, &c.frames, aspect, projection, now)
-			canvas.Child(fairy.Box(surface).Key(viewer.wallpaperKey+".layer").Left(x0).Top(y0).Size(x1-x0, y1-y0))
+		shadow := wallpaperShadowFootprint{
+			pixels: layer.ModelBounds.shadowPixels(lw*pixelScale, lh*pixelScale), measured: layer.ModelBounds.valid(),
 		}
+		viewport := viewer.wallpaperViewport(window, frames, aspect, projection, shadow, now)
+		layers = append(layers, wallpaperLayerDraw{
+			viewer, viewport, rect, viewer.toonActive() && viewer.toonProfile() == efmiProfile,
+		})
 	}
-	if c.playback != nil {
-		changed := !slices.Equal(layers, c.layers)
-		if changed {
-			c.layers = layers
-			c.version++
-			c.releaseMissingImages()
-		}
-		root.Child(canvas)
-		pixelScale := cx.Window().Scale()
-		output := wallpaperPixelRect(0, 0, c.width, c.height, pixelScale).Size()
-		if changed || c.outputSize != output || c.sampleDevice != fairy.DeviceGeneration() || c.samples[0] == 0 {
-			c.outputSize = output
-			c.plan = c.planOutput(output)
-			c.playback.budget.update(c, !c.hidden)
-		}
-		if c.composite {
-			for _, layer := range c.layers {
-				if !layer.viewport.composite {
-					layer.viewport.targets.release()
-					layer.viewport.composite = true
-				}
-			}
-			root.Child(
-				fairy.Surface(c.render).Key(wallpaperCompositeKey).Retain(c.version).Left(0).Top(0).WFull().HFull(),
-			)
-		} else {
-			c.releaseTargets()
-			for _, layer := range c.layers {
-				layer.viewport.composite = false
-				rect := layer.rect
-				surface := layer.viewer.viewportSurface(cx, viewerDrawOptions{}, &c.playback.frames, now)
-				root.Child(fairy.Box(surface).Key(layer.viewer.wallpaperKey+".layer").
-					Left(float32(rect.Min.X)/pixelScale).Top(float32(rect.Min.Y)/pixelScale).
-					Size(float32(rect.Dx())/pixelScale, float32(rect.Dy())/pixelScale))
+	changed := !slices.Equal(layers, c.layers)
+	if changed {
+		c.layers = layers
+		c.version++
+		c.releaseMissingImages()
+	}
+	root.Child(canvas)
+	output := wallpaperPixelRect(0, 0, c.width, c.height, pixelScale).Size()
+	if changed || c.outputSize != output || c.sampleDevice != fairy.DeviceGeneration() || c.samples[0] == 0 {
+		c.outputSize = output
+		c.plan = c.planOutput(output)
+		budget.update(c, !c.hidden)
+	}
+	if c.composite {
+		for _, layer := range c.layers {
+			if !layer.viewport.composite {
+				layer.viewport.targets.release()
+				layer.viewport.composite = true
 			}
 		}
-		return root
+		root.Child(
+			fairy.Surface(c.render).Key(wallpaperCompositeKey).Retain(c.version).Left(0).Top(0).WFull().HFull(),
+		)
+	} else {
+		c.releaseTargets()
+		for _, layer := range c.layers {
+			layer.viewport.composite = false
+			rect := layer.rect
+			surface := layer.viewer.viewportSurface(cx, viewerDrawOptions{}, frames, now)
+			root.Child(fairy.Box(surface).Key(layer.viewer.wallpaperKey+".layer").
+				Left(float32(rect.Min.X)/pixelScale).Top(float32(rect.Min.Y)/pixelScale).
+				Size(float32(rect.Dx())/pixelScale, float32(rect.Dy())/pixelScale))
+		}
 	}
 	if overlay != nil {
-		canvas.Child(overlay(w, h))
+		root.Child(fairy.Box(overlay(w, h)).Left(left).Top(top).Size(w, h).PassThrough())
 	}
-	return root.Child(canvas)
+	return root
 }
 
 func cropWallpaperProjection(fullWidth, fullHeight, x, y, width, height float64) [4]float64 {
@@ -554,18 +582,21 @@ func applyWallpaperCrop(projection mat4, crop [4]float64) mat4 {
 }
 
 type WallpaperPlayback struct {
-	scene   WallpaperScene
-	viewers []*ModelViewer
-	paused  bool
-	frames  viewerFrameClock
-	outputs map[*fairy.Window]*wallpaperCanvas
-	budget  *wallpaperRenderBudget
+	scene          WallpaperScene
+	viewers        []*ModelViewer
+	paused         bool
+	frames         viewerFrameClock
+	outputs        map[*fairy.Window]*wallpaperCanvas
+	budget         *wallpaperRenderBudget
+	cameraStarted  time.Time
+	cameraPausedAt time.Time
 }
 
 func (s *App) NewWallpaperPlayback(scene WallpaperScene, done func(error)) *WallpaperPlayback {
 	playback := &WallpaperPlayback{
 		scene: scene, viewers: make([]*ModelViewer, len(scene.Layers)), frames: viewerFrameClock{shared: true},
-		budget: &s.wallpaperBudget,
+		budget:        &s.wallpaperBudget,
+		cameraStarted: time.Now(),
 	}
 	remaining := 0
 	for _, layer := range scene.Layers {
@@ -618,7 +649,9 @@ func (p *WallpaperPlayback) WindowVisibilityChanged(window *fairy.Window) {
 	visible := window.IsVisible()
 	if canvas := p.outputs[window]; canvas != nil && canvas.hidden == visible {
 		canvas.hidden = !visible
-		p.budget.update(canvas, visible)
+		if p.scene.NeedsConversion() {
+			p.budget.update(canvas, visible)
+		}
 		if visible {
 			window.Update()
 		} else {
@@ -656,6 +689,15 @@ func (p *WallpaperPlayback) RemoveWindow(window *fairy.Window) {
 }
 
 func (p *WallpaperPlayback) SetPaused(paused bool) {
+	if paused != p.paused {
+		now := time.Now()
+		if paused {
+			p.cameraPausedAt = now
+		} else {
+			p.cameraStarted = p.cameraStarted.Add(now.Sub(p.cameraPausedAt))
+			p.cameraPausedAt = time.Time{}
+		}
+	}
 	p.paused = paused
 	if !p.scene.layersSettled(p.viewers) {
 		return
