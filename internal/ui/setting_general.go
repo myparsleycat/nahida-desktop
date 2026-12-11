@@ -182,8 +182,15 @@ func (s *Shell) generalSelects() *fairy.El {
 		{Value: string(RouteTransfer), Label: T("page.transfer.title")},
 		{Value: string(RouteGameBanana), Label: T("page.gamebanana.title")},
 		{Value: string(RouteMod), Label: T("page.mod.title")},
+		{Value: string(RouteTools), Label: routeTitle(RouteTools)},
+		{Value: string(RouteAgent), Label: routeTitle(RouteAgent), Disabled: !s.agentAvailable},
+		{Value: string(RouteXXMI), Label: routeTitle(RouteXXMI)},
 		{Value: "/drive/drive/root", Label: T("page.drive.title"), Disabled: locked},
 		{Value: "/drive/share/root", Label: T("page.share_drive.title"), Disabled: locked},
+		{Value: string(RouteBackup), Label: routeTitle(RouteBackup), Disabled: locked},
+	}
+	if s.deps.Dev {
+		startPages = append(startPages, kit.Item{Value: string(RouteDevelopment), Label: routeTitle(RouteDevelopment)})
 	}
 	startPage := s.stringSetting(setting.KeyGeneralDefaultStartPage)
 	if route, ok := RouteOf(startPage); locked && ok && route.requiresSession() {
