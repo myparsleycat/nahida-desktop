@@ -180,7 +180,7 @@ func (x *XXMI) reconcileDefenderImporterExclusion(
 ) error {
 	key := defenderImporterPrefix + importer
 	if !keep {
-		if err := x.retryPendingDefenderExclusion(ctx, client, key); err != nil {
+		if _, err := x.retryPendingDefenderExclusion(ctx, client, key, ""); err != nil {
 			return err
 		}
 	}
@@ -223,7 +223,7 @@ func (x *XXMI) revokeImporterDLLExclusion(ctx context.Context, importer string) 
 
 func (x *XXMI) removeOwnedImporterDLLExclusion(ctx context.Context, client *db.Client, importer string) error {
 	key := defenderImporterPrefix + importer
-	if err := x.retryPendingDefenderExclusion(ctx, client, key); err != nil {
+	if _, err := x.retryPendingDefenderExclusion(ctx, client, key, ""); err != nil {
 		return err
 	}
 	row, err := client.AppState.Get(ctx, key)
@@ -280,52 +280,81 @@ func (x *XXMI) beginDLLWriteExclusion(
 	return finish, nil
 }
 
+// An importer still settles its existing ownership record when Defender is unavailable.
 func (x *XXMI) beginTrackedDLLExclusion(
 	ctx context.Context, client *db.Client, request elevated.XXMIDLLExclusion, final db.AppStateRow,
 ) (func(bool) error, error) {
+	var skipExclusion bool
 	if request.Staging != "" || request.ImporterFolder != "" {
-		if err := x.retryPendingDefenderExclusion(ctx, client, final.Key); err != nil {
+		var verifiedImporterFolder string
+		// An importer with no staging path already holds its verified DLL open.
+		if request.Staging == "" {
+			verifiedImporterFolder = request.ImporterFolder
+		}
+		var err error
+		skipExclusion, err = x.retryPendingDefenderExclusion(ctx, client, final.Key, verifiedImporterFolder)
+		if err != nil {
 			return nil, err
 		}
 	}
 	key := defenderPendingPrefix + final.Key + ":" + uuid.NewString()
 	pending := pendingDLLExclusion{Target: request}
 	pendingSaved := false
-	finish, err := x.defender.exclude(
-		ctx,
-		request,
-		func(ownership elevated.XXMIDLLExclusionOwnership, confirmed bool) error {
-			pending.Ownership = ownership
-			pending.Confirmed = confirmed
-			if ownership == (elevated.XXMIDLLExclusionOwnership{}) {
-				if !pendingSaved {
-					return nil
+	var finish elevated.FinishXXMIDLLExclusion
+	if !skipExclusion {
+		var err error
+		finish, err = x.defender.exclude(
+			ctx,
+			request,
+			func(ownership elevated.XXMIDLLExclusionOwnership, confirmed bool) error {
+				pending.Ownership = ownership
+				pending.Confirmed = confirmed
+				if ownership == (elevated.XXMIDLLExclusionOwnership{}) {
+					if !pendingSaved {
+						return nil
+					}
+					err := client.AppState.Delete(context.WithoutCancel(ctx), key)
+					pendingSaved = err != nil
+					return err
 				}
-				err := client.AppState.Delete(context.WithoutCancel(ctx), key)
-				pendingSaved = err != nil
+				row, err := pending.row(key)
+				if err != nil {
+					return err
+				}
+				err = client.AppState.Upsert(context.WithoutCancel(ctx), row.Key, row.Value, row.UpdatedAt)
+				pendingSaved = pendingSaved || err == nil
 				return err
+			},
+		)
+		if errors.Is(err, elevated.ErrDefenderUnavailable) {
+			_ = infra.ReportError(x.log, err, "XXMI", infra.Diagnostic{
+				Operation: "apply-defender-exclusion", Stage: "plan", Severity: infra.DiagnosticWarn,
+				Fields: map[string]any{
+					"package": request.Package, "version": request.Version, "file": request.File,
+					"importerFolder": request.ImporterFolder,
+				},
+			})
+			if request.ImporterFolder == "" || ctx.Err() != nil {
+				return nil, ctx.Err()
 			}
-			row, err := pending.row(key)
-			if err != nil {
-				return err
-			}
-			err = client.AppState.Upsert(context.WithoutCancel(ctx), row.Key, row.Value, row.UpdatedAt)
-			pendingSaved = pendingSaved || err == nil
-			return err
-		},
-	)
-	if err != nil {
-		return nil, err
+		} else if err != nil {
+			return nil, err
+		}
 	}
 	return func(keep bool) error {
 		cleanupCtx := context.WithoutCancel(ctx)
-		settled, finishErr := finish(keep)
-		if settled == nil {
-			return finishErr
+		var finishErr error
+		var retained bool
+		if finish != nil {
+			settled, err := finish(keep)
+			if settled == nil {
+				return err
+			}
+			finishErr = err
+			pending.Confirmed = true
+			pending.Ownership = settled.Remaining
+			retained = settled.Retained
 		}
-		pending.Confirmed = true
-		pending.Ownership = settled.Remaining
-		retained := settled.Retained
 		if keep && request.ImporterFolder != "" {
 			defer x.wakeDefenderWatch()
 			if !retained {
@@ -345,7 +374,11 @@ func (x *XXMI) beginTrackedDLLExclusion(
 		if retained {
 			final.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
 			if pending.Ownership == (elevated.XXMIDLLExclusionOwnership{}) {
-				err := client.AppState.ApplyBatch(cleanupCtx, []db.AppStateRow{final}, []string{key})
+				var deleteKeys []string
+				if pendingSaved {
+					deleteKeys = []string{key}
+				}
+				err := client.AppState.ApplyBatch(cleanupCtx, []db.AppStateRow{final}, deleteKeys)
 				return errors.Join(finishErr, err)
 			}
 			row, err := pending.row(key)
@@ -409,22 +442,37 @@ func pendingDefenderExclusions(
 	return pending, nil
 }
 
-func (x *XXMI) retryPendingDefenderExclusion(ctx context.Context, client *db.Client, key string) error {
+func (x *XXMI) retryPendingDefenderExclusion(
+	ctx context.Context, client *db.Client, key, verifiedImporterFolder string,
+) (deferred bool, err error) {
 	rows, err := pendingDefenderExclusions(ctx, client, key, true)
 	if err != nil {
-		return err
+		return false, err
 	}
+	var unavailable error
 	for _, row := range rows {
 		if !row.Ownership.Final {
 			continue
 		}
 		removeErr := x.removePendingDefenderExclusion(ctx, client, row, elevated.XXMIDLLExclusionOwnership{Final: true})
 		if errors.Is(removeErr, windows.ERROR_CANCELLED) || infra.IsCancellationError(removeErr) {
-			return errors.Join(err, removeErr)
+			return false, errors.Join(err, unavailable, removeErr)
+		}
+		if errors.Is(removeErr, elevated.ErrDefenderUnavailable) && verifiedImporterFolder != "" &&
+			row.Target.File == customDLLName && platform.SamePathFold(row.Target.ImporterFolder, verifiedImporterFolder) {
+			unavailable = removeErr
+			continue
 		}
 		err = errors.Join(err, removeErr)
 	}
-	return err
+	if err != nil || unavailable == nil {
+		return false, errors.Join(err, unavailable)
+	}
+	_ = infra.ReportError(x.log, unavailable, "XXMI", infra.Diagnostic{
+		Operation: "remove-pending-defender-exclusion", Stage: "retry", Severity: infra.DiagnosticWarn,
+		Fields: map[string]any{"key": key, "importerFolder": verifiedImporterFolder},
+	})
+	return true, ctx.Err()
 }
 
 func (x *XXMI) removePendingDefenderExclusions(ctx context.Context, client *db.Client, prefix string) error {

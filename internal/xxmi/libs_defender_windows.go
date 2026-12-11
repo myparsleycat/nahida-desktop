@@ -113,7 +113,9 @@ func (r *libsInstall) writeVerifiedDLL(ctx context.Context, name string, data []
 		if err != nil {
 			return err
 		}
-		r.finish = append(r.finish, finish)
+		if finish != nil {
+			r.finish = append(r.finish, finish)
+		}
 		if err := temporary.verify(stage.root); err != nil {
 			return err
 		}
@@ -292,7 +294,7 @@ func (x *XXMI) reconcileCachedDLLExclusion(
 		return err
 	}
 	finish, err := x.beginTrackedDLLExclusion(ctx, client, request, final)
-	if err != nil {
+	if err != nil || finish == nil {
 		return err
 	}
 	if err := finish(true); err != nil {

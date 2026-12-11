@@ -57,17 +57,12 @@ func (h *recordingLaunchHelper) ApplyFiles(ctx context.Context, ops []elevated.F
 
 func (*recordingLaunchHelper) HelperImageName() string { return "nahida-elevated-helper-test.exe" }
 
-func TestUnsafeLaunchKeepsVerifiedDLLExclusionAfterLoad(t *testing.T) {
+func newProviderLaunchTest(t *testing.T, releases []providerTestRelease) (
+	*XXMI, *db.Client, *recordingLaunchHelper, ImporterConfig,
+) {
+	t.Helper()
 	ctx := t.Context()
-	official := testCustomDLLImage("official")
-	next := testCustomDLLImage("next release")
-	companions := map[string][]byte{
-		providerLoaderName: testCustomDLLImage("loader"), providerCompilerName: testCustomDLLImage("compiler"),
-	}
-	service, client, _ := newProviderTestService(t, []providerTestRelease{
-		{tag: "v2.0.0", data: official, digest: providerTestDigest(official), companions: companions},
-		{tag: "v2.0.1", data: next, digest: providerTestDigest(next), companions: companions},
-	})
+	service, client, _ := newProviderTestService(t, releases)
 	helper := &recordingLaunchHelper{}
 	service.elevated = helper
 	service.findProcess = noGameProcess
@@ -96,11 +91,103 @@ func TestUnsafeLaunchKeepsVerifiedDLLExclusionAfterLoad(t *testing.T) {
 	if err := service.SaveImporterConfig(ctx, "APMI", cfg); err != nil {
 		t.Fatal(err)
 	}
+	return service, client, helper, cfg
+}
+
+func TestLaunchWithUnavailableDefender(t *testing.T) {
+	official := testCustomDLLImage("official")
+	service, client, helper, cfg := newProviderLaunchTest(t, []providerTestRelease{{
+		tag: "v2.0.0", data: official, digest: providerTestDigest(official),
+		companions: map[string][]byte{
+			providerLoaderName: testCustomDLLImage("loader"), providerCompilerName: testCustomDLLImage("compiler"),
+		},
+	}})
+	ctx := t.Context()
+	if err := service.SetDefenderAutoExclusions(ctx, true); err != nil {
+		t.Fatal(err)
+	}
+	var cacheDLLChecked bool
+	var importerStaging []bool
+	service.defender.exclude = func(_ context.Context, request elevated.XXMIDLLExclusion,
+		_ elevated.RecordXXMIDLLExclusion,
+	) (elevated.FinishXXMIDLLExclusion, error) {
+		if request.ImporterFolder == "" {
+			cacheDLLChecked = cacheDLLChecked || request.File == customDLLName
+		} else {
+			importerStaging = append(importerStaging, request.Staging != "")
+		}
+		return nil, elevated.ErrDefenderUnavailable
+	}
+	helper.launch = func(inject.LaunchSpec) error {
+		assertFileContent(t, filepath.Join(cfg.ImporterFolder, customDLLName), string(official))
+		return nil
+	}
+	for _, launch := range []string{"first launch", "relaunch with deployed DLL"} {
+		if err := service.StartGame(ctx, "APMI"); err != nil {
+			t.Fatalf("%s: %v", launch, err)
+		}
+	}
+	if !cacheDLLChecked || !slices.Equal(importerStaging, []bool{true, false}) || helper.calls != 2 {
+		t.Fatalf("cache DLL checked = %v, importer staging checks = %v, launches = %d",
+			cacheDLLChecked, importerStaging, helper.calls)
+	}
+	rows, err := client.AppState.ListByPrefix(ctx, "xxmi:defender-")
+	if err != nil || len(rows) != 0 {
+		t.Fatalf("Defender ownership after launches = %v, error = %v", rows, err)
+	}
+	folder, err := platform.FinalPath(cfg.ImporterFolder)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pending := pendingDLLExclusion{
+		Target:    elevated.XXMIDLLExclusion{ImporterFolder: folder, File: customDLLName},
+		Ownership: elevated.XXMIDLLExclusionOwnership{Final: true}, Confirmed: true,
+	}
+	pendingKey := defenderPendingPrefix + defenderImporterPrefix + "APMI:previous-launch"
+	if err := pending.persist(ctx, client, pendingKey); err != nil {
+		t.Fatal(err)
+	}
+	service.defender.removePending = func(context.Context, elevated.XXMIDLLExclusion, elevated.XXMIDLLExclusionOwnership) (
+		*elevated.XXMIDLLExclusionOwnership, error,
+	) {
+		return nil, elevated.ErrDefenderUnavailable
+	}
+	if err := service.StartGame(ctx, "APMI"); err != nil || helper.calls != 3 || len(importerStaging) != 2 {
+		t.Fatalf("launch with pending removal = %v, launches = %d, importer checks = %v",
+			err, helper.calls, importerStaging)
+	}
+	remaining, err := pendingDefenderExclusions(ctx, client, defenderImporterPrefix+"APMI", true)
+	if err != nil || !slices.Equal(remaining, []pendingDefenderRow{{key: pendingKey, pendingDLLExclusion: pending}}) {
+		t.Fatalf("pending ownership after launch = %v, error = %v", remaining, err)
+	}
+	pending.Target.ImporterFolder = t.TempDir()
+	if err := pending.persist(ctx, client, pendingKey); err != nil {
+		t.Fatal(err)
+	}
+	if err := service.StartGame(ctx, "APMI"); !errors.Is(err, elevated.ErrDefenderUnavailable) || helper.calls != 3 {
+		t.Fatalf("launch with a pending rule for another folder = %v, launches = %d", err, helper.calls)
+	}
+}
+
+func TestUnsafeLaunchKeepsVerifiedDLLExclusionAfterLoad(t *testing.T) {
+	ctx := t.Context()
+	official := testCustomDLLImage("official")
+	next := testCustomDLLImage("next release")
+	companions := map[string][]byte{
+		providerLoaderName: testCustomDLLImage("loader"), providerCompilerName: testCustomDLLImage("compiler"),
+	}
+	service, _, helper, cfg := newProviderLaunchTest(t, []providerTestRelease{
+		{tag: "v2.0.0", data: official, digest: providerTestDigest(official), companions: companions},
+		{tag: "v2.0.1", data: next, digest: providerTestDigest(next), companions: companions},
+	})
 	dll := filepath.Join(cfg.ImporterFolder, customDLLName)
-	active := false
+	active, unavailable := false, false
 	service.defender.exclude = func(_ context.Context, target elevated.XXMIDLLExclusion,
 		record elevated.RecordXXMIDLLExclusion,
 	) (elevated.FinishXXMIDLLExclusion, error) {
+		if unavailable {
+			return nil, elevated.ErrDefenderUnavailable
+		}
 		if target.ImporterFolder == "" {
 			return func(bool) (*elevated.XXMIDLLExclusionSettlement, error) {
 				return &elevated.XXMIDLLExclusionSettlement{}, nil
@@ -158,6 +245,19 @@ func TestUnsafeLaunchKeepsVerifiedDLLExclusionAfterLoad(t *testing.T) {
 	if _, err := service.checkDefenderImporterExclusions(ctx); err != nil || !active {
 		t.Fatalf("new verified DLL lost its exception during reconciliation: %v, active = %v", err, active)
 	}
+	unavailable = true
+	cfg.XXMIVersion.Pinned = "2.0.0"
+	if err := service.SaveImporterConfig(ctx, "APMI", cfg); err != nil {
+		t.Fatal(err)
+	}
+	want = official
+	if err := service.StartGame(ctx, "APMI"); err != nil {
+		t.Fatalf("launch with new official DLL while Defender is unavailable: %v", err)
+	}
+	unavailable = false
+	if _, err := service.checkDefenderImporterExclusions(ctx); err != nil || !active {
+		t.Fatalf("updated official DLL lost its exception after Defender recovered: %v, active = %v", err, active)
+	}
 	if err := service.SetDefenderAutoExclusions(ctx, false); err != nil || active {
 		t.Fatalf("turn off auto-exclusions = %v, exception active = %v", err, active)
 	}
@@ -176,7 +276,7 @@ func TestUnsafeLaunchKeepsVerifiedDLLExclusionAfterLoad(t *testing.T) {
 		assertFileContent(t, dll, string(userDLL))
 		return nil
 	}
-	if err := service.StartGame(ctx, "APMI"); err != nil || helper.calls != 6 || active {
+	if err := service.StartGame(ctx, "APMI"); err != nil || helper.calls != 7 || active {
 		t.Fatalf("user DLL launch = %v, calls = %d, exception left active = %v", err, helper.calls, active)
 	}
 }

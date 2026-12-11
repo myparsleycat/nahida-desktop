@@ -422,10 +422,11 @@ func (x *XXMI) ImportExternalLauncher(
 					}
 				}
 				x.defenderMu.Lock()
-				err := x.retryPendingDefenderExclusion(
+				_, err := x.retryPendingDefenderExclusion(
 					context.WithoutCancel(ctx),
 					client,
 					defenderImporterPrefix+plan.spec.key,
+					"",
 				)
 				x.defenderMu.Unlock()
 				if err != nil {

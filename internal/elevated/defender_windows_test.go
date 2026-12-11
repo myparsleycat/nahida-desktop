@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 	"os"
 	"os/exec"
@@ -232,6 +233,59 @@ func TestDefenderPreferencePowerShellLoadsModuleAndPreservesErrorText(t *testing
 	output, err := cmd.CombinedOutput()
 	if _, exited := errors.AsType[*exec.ExitError](err); !exited || !strings.Contains(string(output), fileName) {
 		t.Fatalf("PowerShell error = %v, output = %s, want the loaded module to return %q", err, output, fileName)
+	}
+}
+
+func TestDefenderPreferenceReportsUnavailableBeforeChanges(t *testing.T) {
+	t.Parallel()
+	for _, test := range []struct {
+		name        string
+		script      string
+		phase       string
+		errorID     string
+		unavailable bool
+	}{
+		{"plan with disabled service", planDefenderExclusionsScript, "", "HRESULT 0x800106ba", true},
+		{"access denied", planDefenderExclusionsScript, "", "HRESULT 0x80070005", false},
+		{"remove with disabled service", removeDefenderFileExclusionScript, "", "HRESULT 0x800106ba", true},
+		{"service disabled after removal", removeDefenderFileExclusionScript, "after-write", "HRESULT 0x800106ba", false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			const detail = "Defender preference fixture mentioning 0x800106ba"
+			cmd, err := defenderPreferenceCommand(t.Context(), test.phase, test.errorID, `
+function Get-MpPreference {
+    [CmdletBinding()] param()
+    if ($env:NAHIDA_DEFENDER_PATH -eq 'after-write' -and -not $script:removed) {
+        return [pscustomobject]@{ExclusionPath=@($env:NAHIDA_DEFENDER_ENTRY)}
+    }
+    Write-Error -Message '`+detail+`' -ErrorId $env:NAHIDA_DEFENDER_ENTRY
+}
+function Remove-MpPreference {
+    param([string]$ExclusionPath)
+    $script:removed = $true
+}
+`+test.script)
+			if err != nil {
+				t.Fatal(err)
+			}
+			const utility = "Microsoft.PowerShell.Utility"
+			module := filepath.Join(filepath.Dir(cmd.Path), "Modules", utility, utility+".psd1")
+			cmd.Env = append(cmd.Env, "NAHIDA_DEFENDER_MODULE="+module)
+			output, err := cmd.CombinedOutput()
+			if err == nil || !strings.Contains(string(output), detail) {
+				t.Fatalf("PowerShell error = %v, output = %s", err, output)
+			}
+			handler, _ := NewXXMIDLLExclusionHandler()
+			code, messageText := handler.classify(fmt.Errorf("%w: %s", err, output))
+			_, err = callDefender(t.Context(), func(context.Context, string, json.RawMessage) (json.RawMessage, error) {
+				return nil, elevatedHelperError(message{ErrorCode: code, Error: messageText})
+			}, xxmiExclusionRequest{}, time.Second)
+			if err == nil || !strings.Contains(err.Error(), detail) ||
+				errors.Is(err, ErrDefenderUnavailable) != test.unavailable {
+				t.Fatalf("elevated helper error = %v, want unavailable = %v", err, test.unavailable)
+			}
+		})
 	}
 }
 

@@ -22,10 +22,14 @@ import (
 
 const OperationXXMIDLLExclusion = "xxmi.dll-exclusion"
 
+// ErrDefenderUnavailable marks a preference lookup rejected before any exclusion changes.
+var ErrDefenderUnavailable = errors.New("DEFENDER_UNAVAILABLE")
+
 const (
-	defenderOperationTimeout = 32 * time.Second
-	defenderCleanupTimeout   = 20 * time.Second
-	defenderResponseTimeout  = defenderOperationTimeout + defenderCleanupTimeout + helperShutdownGrace
+	defenderUnavailableExitCode = 0x800106ba
+	defenderOperationTimeout    = 32 * time.Second
+	defenderCleanupTimeout      = 20 * time.Second
+	defenderResponseTimeout     = defenderOperationTimeout + defenderCleanupTimeout + helperShutdownGrace
 	// An interrupted begin can roll back before the server retries pending removals on exit.
 	defenderShutdownGrace = 2*defenderCleanupTimeout + helperShutdownGrace
 )
@@ -189,7 +193,11 @@ func callDefender(ctx context.Context, call func(context.Context, string, json.R
 	if err != nil {
 		return nil, err
 	}
-	return call(ctx, OperationXXMIDLLExclusion, payload)
+	result, err := call(ctx, OperationXXMIDLLExclusion, payload)
+	if remote, ok := errors.AsType[*remoteError](err); ok && remote.code == ErrDefenderUnavailable.Error() {
+		return nil, fmt.Errorf("%w: elevated helper: %s", ErrDefenderUnavailable, remote.message)
+	}
+	return result, err
 }
 
 type xxmiExclusions struct {
@@ -206,7 +214,16 @@ type xxmiExclusionTransaction struct {
 func NewXXMIDLLExclusionHandler() (Handler, func() error) {
 	pending := make(map[int]*xxmiExclusionTransaction)
 	var nextID int
-	handler := Handler{Timeout: defenderOperationTimeout}
+	handler := Handler{
+		Timeout: defenderOperationTimeout,
+		Classify: func(err error) (string, string) {
+			if exited, ok := errors.AsType[*exec.ExitError](err); ok &&
+				uint32(exited.ExitCode()) == defenderUnavailableExitCode {
+				return ErrDefenderUnavailable.Error(), err.Error()
+			}
+			return "", err.Error()
+		},
+	}
 	handler.Run = func(ctx context.Context, peer Peer, raw json.RawMessage) (json.RawMessage, error) {
 		var request xxmiExclusionRequest
 		if err := json.Unmarshal(raw, &request); err != nil {
@@ -234,6 +251,13 @@ func NewXXMIDLLExclusionHandler() (Handler, func() error) {
 			paths, err := defenderPendingRemovalPaths(peer, *request.RemovePending, request.Ownership)
 			if err != nil {
 				return nil, err
+			}
+			if paths.staging == "" {
+				// A final-only retry has no partial ownership result on failure.
+				if err := paths.remove(ctx); err != nil {
+					return nil, err
+				}
+				return json.Marshal(xxmiExclusionResult{})
 			}
 			return json.Marshal(paths.settle(ctx, false))
 		}
@@ -322,13 +346,26 @@ func (t *xxmiExclusionTransaction) apply(ctx context.Context) (json.RawMessage, 
 	return json.Marshal(xxmiExclusionResult{Ownership: t.added.ownership()})
 }
 
-func planDefenderExclusions(ctx context.Context, final, staging string) (xxmiExclusions, error) {
-	result, err := runDefenderPreference(ctx, final, staging, `
-$paths = (Get-MpPreference).ExclusionPath
+const getDefenderExclusionPathsScript = `
+try {
+    $paths = (Get-MpPreference).ExclusionPath
+} catch {
+    if ($_.FullyQualifiedErrorId -like 'HRESULT 0x800106ba,*') {
+        [Console]::Error.WriteLine($_.FullyQualifiedErrorId + ': ' + $_.ToString())
+        exit 0x800106ba
+    }
+    throw
+}
+`
+
+const planDefenderExclusionsScript = getDefenderExclusionPathsScript + `
 if ($paths -notcontains $env:NAHIDA_DEFENDER_PATH -and
     $paths -notcontains ($env:NAHIDA_DEFENDER_PATH + '\:{PathType:file}')) { 'final' }
 if ($env:NAHIDA_DEFENDER_ENTRY -and $paths -notcontains $env:NAHIDA_DEFENDER_ENTRY -and
-    $paths -notcontains ($env:NAHIDA_DEFENDER_ENTRY + '\:{PathType:file}')) { 'staging' }`)
+    $paths -notcontains ($env:NAHIDA_DEFENDER_ENTRY + '\:{PathType:file}')) { 'staging' }`
+
+func planDefenderExclusions(ctx context.Context, final, staging string) (xxmiExclusions, error) {
+	result, err := runDefenderPreference(ctx, final, staging, planDefenderExclusionsScript)
 	if err != nil {
 		return xxmiExclusions{}, err
 	}
@@ -681,15 +718,17 @@ func (p xxmiExclusions) remove(ctx context.Context) error {
 	return p.removeOwned(ctx)
 }
 
+const removeDefenderFileExclusionScript = getDefenderExclusionPathsScript + `
+if ($paths -contains $env:NAHIDA_DEFENDER_ENTRY) {
+    Remove-MpPreference -ExclusionPath $env:NAHIDA_DEFENDER_ENTRY
+    if ((Get-MpPreference).ExclusionPath -contains $env:NAHIDA_DEFENDER_ENTRY) { throw 'Microsoft Defender did not remove the file exclusion.' }
+}`
+
 func (p *xxmiExclusions) removeOwned(ctx context.Context) error {
 	var err error
 	for _, entry := range []*string{&p.staging, &p.final} {
 		if *entry != "" {
-			_, removeErr := runDefenderPreference(ctx, "", *entry, `
-if ((Get-MpPreference).ExclusionPath -contains $env:NAHIDA_DEFENDER_ENTRY) {
-    Remove-MpPreference -ExclusionPath $env:NAHIDA_DEFENDER_ENTRY
-    if ((Get-MpPreference).ExclusionPath -contains $env:NAHIDA_DEFENDER_ENTRY) { throw 'Microsoft Defender did not remove the file exclusion.' }
-}`)
+			_, removeErr := runDefenderPreference(ctx, "", *entry, removeDefenderFileExclusionScript)
 			if removeErr == nil {
 				*entry = ""
 			}
