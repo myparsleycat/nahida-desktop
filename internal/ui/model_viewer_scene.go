@@ -918,21 +918,24 @@ func (t viewerShapeTarget) endpoint(weight float64, length int) []float32 {
 	return t.positions
 }
 
-// viewerWorld is the React viewer's initial rotation: models authored Z-up are stood up, then the whole
-// model turns by the transport's default yaw.
 func viewerWorld(transport modelviewer.ModelViewerTransport) (mat4, vec3, vec3) {
-	minimum, maximum, ok := viewerBounds(transport.Meshes, identity4())
-	world := identity4()
-	if ok {
+	up := transport.UpAxis
+	if up != modelviewer.YUp && up != modelviewer.ZUp {
+		minimum, maximum, ok := viewerBounds(transport.Meshes, identity4())
 		size := maximum.sub(minimum)
-		if size[2] > size[1]*1.5 && size[2] > size[0]*1.15 {
-			world = rotationX(-math.Pi / 2)
+		if ok && size[2] > size[1]*1.5 && size[2] > size[0]*1.15 {
+			up = modelviewer.ZUp
 		}
+	}
+
+	world := identity4()
+	if up == modelviewer.ZUp {
+		world = rotationX(-math.Pi / 2)
 	}
 	if transport.DefaultYaw != 0 {
 		world = rotationY(transport.DefaultYaw * math.Pi / 180).mul(world)
 	}
-	minimum, maximum, ok = viewerBounds(transport.Meshes, world)
+	minimum, maximum, ok := viewerBounds(transport.Meshes, world)
 	if !ok {
 		return world, vec3{-1, -1, -1}, vec3{1, 1, 1}
 	}

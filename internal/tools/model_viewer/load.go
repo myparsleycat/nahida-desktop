@@ -182,7 +182,6 @@ func (t *Service) loadModViewer(
 		return ModelViewerTransport{}, prepareErr
 	}
 	defer prepared.cache.releaseAll()
-	transport.DefaultYaw = prepared.defaultYaw
 	var meshPayloadMs, postProcessMs, payloadWriteMs int64
 	var stageStartedAt time.Time
 	// Mesh payloads own the extracted attributes from this point onward. Drop
@@ -264,6 +263,19 @@ func (t *Service) loadModViewer(
 			err = fmt.Errorf("%w: %w", err, restoreErr)
 		}
 		return ModelViewerTransport{}, err
+	}
+
+	// Position and blend override names are shared by games with different up axes.
+	if transport.UpAxis == "" && t.importerForModPath != nil {
+		importer, lookupErr := t.importerForModPath(ctx, requestedRoot)
+		if lookupErr == nil {
+			transport.UpAxis = ModelViewerMaterialProfile(strings.ToLower(strings.TrimSpace(importer))).traits().upAxis
+		} else if !infra.IsCancellationError(lookupErr) {
+			_ = infra.ReportError(t.log, lookupErr, "StaticGlb.loadForViewer", infra.Diagnostic{
+				Severity: infra.DiagnosticWarn, Operation: "load-model-viewer", Stage: "read-importer",
+				Fields: map[string]any{"modPath": requestedRoot, "resolvedPath": folder},
+			})
+		}
 	}
 	if err := ctx.Err(); err != nil {
 		return ModelViewerTransport{}, err
@@ -492,7 +504,7 @@ type modelViewerGeometryScan struct {
 }
 
 type modelViewerPreparedGeometry struct {
-	defaultYaw                                 float64
+	wwmiLayout                                 bool
 	sections                                   []modINISection
 	shapeKeys                                  []modelViewerShapeKey
 	cache                                      *modelViewerBufferCache
@@ -724,7 +736,7 @@ func (t *Service) prepareModelViewerGeometry(
 		if slices.ContainsFunc(unit.members, func(member int) bool {
 			return detectModelViewerLayout(parsedINIs[member].Sections, resources) == "wwmi"
 		}) {
-			prepared.defaultYaw = 180
+			prepared.wwmiLayout = true
 			if err := attachSiblingWwmiDumpDiffuse(budget.files, ctx, folder, meshes, siblingTextures); err != nil {
 				return nil, err
 			}

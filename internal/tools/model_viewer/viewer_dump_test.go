@@ -527,6 +527,9 @@ format = DXGI_FORMAT_R32_UINT
 filename = body.ib
 format = DXGI_FORMAT_R32_UINT
 `)
+	if result.UpAxis != ZUp {
+		t.Errorf("ZZMI head with a HeadBlend override has up axis %q, want Z", result.UpAxis)
+	}
 	_, states := EvaluateViewerState(result, nil, "")
 	if len(states) != 2 || !states[1].Visible || result.Meshes[1].Component != "HeadA" {
 		t.Fatalf("expected visible HeadA, got meshes %+v states %+v", result.Meshes, states)

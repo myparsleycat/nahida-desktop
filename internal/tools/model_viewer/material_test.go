@@ -274,6 +274,10 @@ hash = 1a2b3c4d
 vb0 = ResourceCharAPosition`, want: "gimi"},
 		{name: "namespaced GIMI", ini: `[CommandListCharABody]
 Resource\GIMI\Diffuse = ref ResourceCharABodyDiffuse`, want: "gimi"},
+		{name: "GIMI bindings with a secondary ZZMI command", ini: `[TextureOverrideBody]
+Resource\GIMI\Diffuse = ref ResourceBodyDiffuse
+run = CommandList\GIMI\SetTextures
+run = CommandList\ZZMI\SetTextures`, want: "gimi"},
 		{name: "SRMI position override", ini: `[TextureOverrideCharAPosition]
 hash = 1a2b3c4d
 [TextureOverrideCharAHeadBlend]

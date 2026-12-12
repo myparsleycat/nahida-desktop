@@ -110,11 +110,13 @@ func (t *Service) openBlenderScene(
 		}
 	}
 
+	traits := profile.traits()
 	transport = ModelViewerTransport{
 		MemorySessionID:     sessionID,
 		Name:                name,
 		MaterialProfile:     profile,
-		NormalXYReconstruct: profile.traits().normalXYReconstruct,
+		UpAxis:              traits.upAxis,
+		NormalXYReconstruct: traits.normalXYReconstruct,
 		Meshes:              []ModelViewerMeshTransport{},
 		Textures:            make(map[string]ModelViewerTextureTransport),
 		Variables:           []ModelViewerVariable{},

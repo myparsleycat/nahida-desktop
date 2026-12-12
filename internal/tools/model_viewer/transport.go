@@ -422,8 +422,8 @@ const (
 	modelViewerSRMIProfile     ModelViewerMaterialProfile = "srmi"
 )
 
-// modelViewerProfileTraits lists how a profile's textures and buffers are prepared.
 type modelViewerProfileTraits struct {
+	upAxis UpAxis
 	// Normal maps store X and Y only; the shader reconstructs Z.
 	normalXYReconstruct bool
 	// Normal, light, material, and cutout maps are encoded losslessly as PNG.
@@ -438,22 +438,33 @@ type modelViewerProfileTraits struct {
 
 func (p ModelViewerMaterialProfile) traits() modelViewerProfileTraits {
 	switch p {
-	case modelViewerZZMIProfile:
+	case modelViewerZZMIProfile, modelViewerRabbitFXProfile, modelViewerWWMIProfile:
 		return modelViewerProfileTraits{
+			upAxis:               ZUp,
 			normalXYReconstruct:  true,
 			losslessMaterialMaps: true,
 			vertexColors:         true,
 		}
-	case modelViewerRabbitFXProfile, modelViewerWWMIProfile:
-		return modelViewerProfileTraits{normalXYReconstruct: true, losslessMaterialMaps: true, vertexColors: true}
 	case modelViewerEFMIProfile:
-		return modelViewerProfileTraits{normalXYReconstruct: true, resampleMiplessDDS: true, outlineMasks: true}
+		return modelViewerProfileTraits{
+			upAxis:              ZUp,
+			normalXYReconstruct: true,
+			resampleMiplessDDS:  true,
+			outlineMasks:        true,
+		}
 	case modelViewerGIMIProfile, modelViewerSRMIProfile:
-		return modelViewerProfileTraits{vertexColors: true}
+		return modelViewerProfileTraits{upAxis: YUp, vertexColors: true}
 	default:
 		return modelViewerProfileTraits{}
 	}
 }
+
+type UpAxis string
+
+const (
+	YUp UpAxis = "Y"
+	ZUp UpAxis = "Z"
+)
 
 type ModelViewerTransport struct {
 	MemorySessionID string `json:"memorySessionId"`
@@ -464,6 +475,8 @@ type ModelViewerTransport struct {
 	OpenedModPath string  `json:"-"`
 	Name          string  `json:"name"`
 	PreviewPath   *string `json:"previewPath,omitempty"`
+	// An absent axis preserves bounds-based orientation for older wallpaper scenes.
+	UpAxis UpAxis `json:"upAxis,omitempty"`
 	// DefaultYaw is the rotation in degrees about viewer Y after upright correction.
 	DefaultYaw      float64                    `json:"defaultYaw,omitempty"`
 	MaterialProfile ModelViewerMaterialProfile `json:"materialProfile,omitempty"`

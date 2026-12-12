@@ -60,6 +60,7 @@ type Options struct {
 	GitHubRate             *infra.GitHubRateCoordinator
 	Mod                    ModDisabler
 	FindModelViewerPreview func(string) *string
+	ImporterForModPath     func(context.Context, string) (string, error)
 	// PEDiversifier diversifies packed executable content.
 	PEDiversifier PEDiversifier
 	// GitHub serves GitHub releases; nil builds one from HTTP, Download and GitHubRate.
@@ -140,6 +141,7 @@ func NewWithOptions(opts Options) *Tools {
 		Log:                    opts.Log,
 		Protocol:               opts.Protocol,
 		FindModelViewerPreview: opts.FindModelViewerPreview,
+		ImporterForModPath:     opts.ImporterForModPath,
 		Download:               opts.Download,
 		EventEmit:              opts.EventEmit,
 	})

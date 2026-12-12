@@ -76,17 +76,24 @@ func collectModelViewerResources(sections []modINISection) []modelViewerResource
 	return resources
 }
 
-func detectModelViewerLayout(sections []modINISection, resources []modelViewerResource) string {
+func declaresModelViewerConstant(sections []modINISection, name string) bool {
 	for _, section := range sections {
-		if strings.EqualFold(section.Header, "Constants") {
-			for _, line := range section.Lines {
-				match := modelViewerVariableDeclRE.FindStringSubmatch(strings.TrimSpace(line))
-				if len(match) == 2 &&
-					unscopedModelViewerVariable(modelViewerNormalizeKey(match[1])) == "requiredwwmiversion" {
-					return "wwmi"
-				}
+		if !strings.EqualFold(section.Header, "Constants") {
+			continue
+		}
+		for _, line := range section.Lines {
+			match := modelViewerVariableDeclRE.FindStringSubmatch(strings.TrimSpace(line))
+			if len(match) == 2 && unscopedModelViewerVariable(modelViewerNormalizeKey(match[1])) == name {
+				return true
 			}
 		}
+	}
+	return false
+}
+
+func detectModelViewerLayout(sections []modINISection, resources []modelViewerResource) string {
+	if declaresModelViewerConstant(sections, "requiredwwmiversion") {
+		return "wwmi"
 	}
 	names := make(map[string]bool)
 	for _, resource := range resources {

@@ -41,10 +41,9 @@ type modelViewerVariableName struct {
 var (
 	modelViewerVariableUseRE  = regexp.MustCompile(`\$(\w+)`)
 	modelViewerVariableDeclRE = regexp.MustCompile(`(?i)^(?:global\s+(?:persist?\s+)?|persist\s+global\s+)\$(\w+)\b`)
-	// Hash-override ZZMI exports bind no Resource\ZZMI slots; the ZZMI-only skin
-	// command list is then the evidence that the maps use ZZZ channel packing.
-	modelViewerZZMIMarkerRE = regexp.MustCompile(
-		`(?i)(?:Resource\\ZZMI\\(?:Diffuse|NormalMap|LightMap|MaterialMap)|^run\s*=\s*CommandList(?:\\ZZMIv1\\)?SkinTexture$)`,
+	modelViewerZZMIResourceRE = regexp.MustCompile(`(?i)Resource\\ZZMI\\(?:Diffuse|NormalMap|LightMap|MaterialMap)`)
+	modelViewerZZMICommandRE  = regexp.MustCompile(
+		`(?i)^(?:(?:pre|post)\s+)?run\s*=\s*CommandList(?:\\ZZMI(?:v1)?\\|SkinTexture$)`,
 	)
 	modelViewerWWMIMarkerRE = regexp.MustCompile(
 		`(?i)(?:global\s+\$required_wwmi_version\b|(?:Resource|CommandList|\$)\\WWMIv1\\)`,
@@ -52,13 +51,9 @@ var (
 	modelViewerRabbitFXRE = regexp.MustCompile(
 		`(?i)(?:Resource\\RabbitFX\\(?:Diffuse|NormalMap|LightMap|MaterialMap)|run\s*=\s*CommandList\\RabbitFX\\SetTextures\b)`,
 	)
-	modelViewerGIMIMarkerRE = regexp.MustCompile(`(?i)(?:Resource|CommandList|\$)\\GIMI\\`)
-	// Classic GIMI exports carry no namespace marker; their per-part position
-	// override and vertex limit sections are the evidence, as in mod merging.
-	modelViewerGIMISectionRE = regexp.MustCompile(`(?i)(?:Position|VertexLimitRaise)$`)
-	modelViewerSRMIMarkerRE  = regexp.MustCompile(`(?i)(?:Resource|CommandList|\$)\\SRMI\\`)
-	// Classic SRMI exports override blend buffers per part. ZZMI mods also name
-	// blend resources after parts, so only the override section counts.
+	modelViewerGIMIMarkerRE       = regexp.MustCompile(`(?i)(?:Resource|CommandList|\$)\\GIMI\\`)
+	modelViewerGIMISectionRE      = regexp.MustCompile(`(?i)(?:Position|VertexLimitRaise)$`)
+	modelViewerSRMIMarkerRE       = regexp.MustCompile(`(?i)(?:Resource|CommandList|\$)\\SRMI\\`)
 	modelViewerSRMIBlendSectionRE = regexp.MustCompile(`(?i)(?:Head|Hair)Blend$`)
 	modelViewerScopeTokenRE       = regexp.MustCompile(`^` + modelViewerScopeTokenPrefix + `\d+`)
 )
@@ -73,40 +68,79 @@ func unscopedModelViewerVariable(name string) string {
 }
 
 func detectModelViewerMaterialProfile(sections []modINISection) ModelViewerMaterialProfile {
-	wwmi, rabbitFX, zzmi, gimi, srmi := false, false, false, false, false
+	profile, _ := matchModelViewerProfile(sections)
+	return profile
+}
+
+func matchModelViewerProfile(sections []modINISection) (profile ModelViewerMaterialProfile, explicit bool) {
+	var wwmi, rabbitFX, zzmiResource, zzmiCommand, gimi, srmi bool
 	for _, section := range sections {
-		gimi = gimi || strings.EqualFold(section.Header, "TextureOverride") &&
-			modelViewerGIMISectionRE.MatchString(section.Name)
-		srmi = srmi || strings.EqualFold(section.Header, "TextureOverride") &&
-			modelViewerSRMIBlendSectionRE.MatchString(section.Name)
 		for _, line := range section.Lines {
 			wwmi = wwmi || modelViewerLineMayMatch(line, "wwmi") && modelViewerWWMIMarkerRE.MatchString(line)
 			rabbitFX = rabbitFX || modelViewerLineMayMatch(line, "rabbitfx") && modelViewerRabbitFXRE.MatchString(line)
-			zzmi = zzmi || (modelViewerLineMayMatch(line, "zzmi") || modelViewerLineMayMatch(line, "skintexture")) &&
-				modelViewerZZMIMarkerRE.MatchString(line)
+			if !zzmiResource {
+				zzmi := modelViewerLineMayMatch(line, "zzmi")
+				zzmiResource = zzmi && modelViewerZZMIResourceRE.MatchString(line)
+				zzmiCommand = zzmiCommand || (zzmi || modelViewerLineMayMatch(line, "skintexture")) &&
+					modelViewerZZMICommandRE.MatchString(line)
+			}
 			gimi = gimi || modelViewerLineMayMatch(line, "gimi") && modelViewerGIMIMarkerRE.MatchString(line)
 			srmi = srmi || modelViewerLineMayMatch(line, "srmi") && modelViewerSRMIMarkerRE.MatchString(line)
 		}
 	}
 	if wwmi && rabbitFX {
-		return modelViewerRabbitFXProfile
+		return modelViewerRabbitFXProfile, true
 	}
-	if zzmi {
-		return modelViewerZZMIProfile
+	if zzmiResource {
+		return modelViewerZZMIProfile, true
 	}
 	if isModelViewerEFMI(sections) {
-		return modelViewerEFMIProfile
+		return modelViewerEFMIProfile, true
 	}
 	if wwmi {
-		return modelViewerWWMIProfile
-	}
-	if gimi && !srmi {
-		return modelViewerGIMIProfile
+		return modelViewerWWMIProfile, true
 	}
 	if srmi {
-		return modelViewerSRMIProfile
+		return modelViewerSRMIProfile, true
 	}
-	return ""
+	if gimi {
+		return modelViewerGIMIProfile, true
+	}
+
+	// Other games' texture bindings sometimes also call ZZMI's SetTextures.
+	if zzmiCommand {
+		return modelViewerZZMIProfile, true
+	}
+
+	// Section names overlap across games. Classic Y-up exports bind the blend buffer to vb1
+	// separately, while ZZMI exports bind all three component buffers in the blend override.
+	var classic ModelViewerMaterialProfile
+	var separateBlend bool
+	for _, section := range sections {
+		if !strings.EqualFold(section.Header, "TextureOverride") {
+			continue
+		}
+		if component, ok := trimModelViewerOverrideSuffix(section.Name, "Blend"); ok {
+			vb1 := modelViewerSectionValue(section, "vb1")
+			if strings.EqualFold(modelViewerSectionValue(section, "checktextureoverride"), "ib") &&
+				strings.EqualFold(modelViewerSectionValue(section, "vb0"), "Resource"+component+"Position") &&
+				strings.EqualFold(vb1, "Resource"+component+"Texcoord") &&
+				strings.EqualFold(modelViewerSectionValue(section, "vb2"), "Resource"+component+"Blend") {
+				return modelViewerZZMIProfile, true
+			}
+			if strings.EqualFold(vb1, "Resource"+component+"Blend") &&
+				strings.EqualFold(modelViewerSectionValue(section, "handling"), "skip") &&
+				modelViewerSectionValue(section, "vb2") == "" {
+				separateBlend = true
+			}
+		}
+		if modelViewerSRMIBlendSectionRE.MatchString(section.Name) {
+			classic = modelViewerSRMIProfile
+		} else if classic == "" && modelViewerGIMISectionRE.MatchString(section.Name) {
+			classic = modelViewerGIMIProfile
+		}
+	}
+	return classic, classic != "" && separateBlend
 }
 
 // modelViewerLineMayMatch reports whether a case-insensitive expression that needs literal, which is lower-case ASCII

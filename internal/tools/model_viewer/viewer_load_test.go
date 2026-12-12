@@ -117,16 +117,55 @@ stride = 32
 	}
 }
 
-func TestLoadModViewerInitialYaw(t *testing.T) {
+func TestLoadModViewerInitialOrientation(t *testing.T) {
+	const sharedOverrides = `[TextureOverrideBodyPosition]
+hash = 12345678
+vb0 = ResourceBodyPosition
+vb2 = ResourceBodyBlend
+[TextureOverrideBodyVertexLimitRaise]
+hash = 87654321
+`
 	for _, test := range []struct {
-		name   string
-		marker string
-		wwmi   bool
-		want   float64
+		name      string
+		marker    string
+		importer  string
+		lookupErr error
+		wwmi      bool
+		up        UpAxis
+		yaw       float64
 	}{
-		{name: "mihoyo"},
-		{name: "wwmi marker", marker: "[Constants]\nglobal $required_wwmi_version = 0.77\n", wwmi: true, want: 180},
-		{name: "wwmi resource layout", wwmi: true, want: 180},
+		{name: "unknown"},
+		{name: "registered ZZMI", importer: "ZZMI", up: ZUp},
+		{name: "registered SRMI", importer: "SRMI", up: YUp},
+		{name: "unregistered position overrides", marker: sharedOverrides},
+		{name: "importer lookup failed", marker: sharedOverrides, lookupErr: os.ErrPermission},
+		{name: "unsupported importer", marker: sharedOverrides, importer: "NTE"},
+		{name: "registered ZZMI with position overrides", marker: sharedOverrides, importer: "ZZMI", up: ZUp},
+		{
+			name:     "explicit GIMI binding overrides importer",
+			marker:   "[CommandListBody]\nResource\\GIMI\\Diffuse = ref ResourceBodyDiffuse\n",
+			importer: "ZZMI",
+			up:       YUp,
+		},
+		{name: "unregistered head blend", marker: "[TextureOverrideHeadBlend]\nhash = 12345678\n"},
+		{name: "zzmi", marker: "[CommandListBody]\nrun = CommandListSkinTexture\n", up: ZUp},
+		{
+			name: "ZZMI pre run",
+			marker: `[TextureOverrideHeadBlend]
+pre run = CommandList\ZZMI\ApplyShapeKeys
+`,
+			up: ZUp,
+		},
+		{
+			name: "ZZMI post run",
+			marker: `[TextureOverrideHairBlend]
+post run = CommandList\ZZMIv1\SetTextures
+`,
+			up: ZUp,
+		},
+		{name: "efmi", marker: "[Constants]\nglobal $required_efmi_version = 1\n", up: ZUp},
+		{name: "wwmi marker", marker: "[Constants]\nglobal $required_wwmi_version = 0.77\n", wwmi: true, up: ZUp, yaw: 180},
+		{name: "wwmi resource layout", wwmi: true, up: ZUp, yaw: 180},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -152,9 +191,18 @@ stride = 8
 					).Replace(ini)
 				}
 			}
-			fixture := loadViewerFixture(t, dir, ini)
-			if fixture.result.DefaultYaw != test.want {
-				t.Fatalf("default yaw = %v, want %v", fixture.result.DefaultYaw, test.want)
+			writeViewerGeometry(t, dir)
+			writeTextureFile(t, dir, "mod.ini", []byte(ini))
+			service := NewWithOptions(Options{
+				ImporterForModPath: func(context.Context, string) (string, error) { return test.importer, test.lookupErr },
+			})
+			defer func() { _ = service.Shutdown() }()
+			got, err := service.LoadModViewer(t.Context(), dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.UpAxis != test.up || got.DefaultYaw != test.yaw {
+				t.Fatalf("up axis %q, yaw %v, want %q, %v", got.UpAxis, got.DefaultYaw, test.up, test.yaw)
 			}
 		})
 	}

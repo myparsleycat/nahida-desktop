@@ -14,6 +14,31 @@ import (
 
 const cameraTestStep = 1.0 / 60
 
+func TestViewerWorldUpAxis(t *testing.T) {
+	for _, test := range []struct {
+		name string
+		axis modelviewer.UpAxis
+		size vec3
+		up   vec3
+	}{
+		{"long tail", modelviewer.ZUp, vec3{1, 1.6, 1.9}, vec3{0, 0, 1}},
+		{"deep Y-up model", modelviewer.YUp, vec3{1, 1, 2}, vec3{0, 1, 0}},
+		{"unknown tall model", "", vec3{1, 1, 2}, vec3{0, 0, 1}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			world, _, _ := viewerWorld(modelviewer.ModelViewerTransport{
+				UpAxis: test.axis,
+				Meshes: []modelviewer.ModelViewerMeshTransport{
+					{Bounds: &modelviewer.ModelViewerBounds{Max: test.size}},
+				},
+			})
+			if up := world.point(test.up); up.sub(vec3{0, 1, 0}).length() > 1e-9 {
+				t.Fatalf("model up maps to %v, want viewer +Y", up)
+			}
+		})
+	}
+}
+
 func TestViewerOpeningCameraFramesInitialMeshes(t *testing.T) {
 	transport := modelviewer.ModelViewerTransport{
 		MaterialProfile: "zzmi",

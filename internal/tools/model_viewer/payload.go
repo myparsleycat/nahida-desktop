@@ -29,8 +29,19 @@ func prepareModelViewerPayload(
 	for _, work := range prepared.textures {
 		textureJobs = append(textureJobs, work.jobs...)
 	}
-	transport.MaterialProfile = detectModelViewerMaterialProfile(prepared.sections)
-	transport.NormalXYReconstruct = transport.MaterialProfile.traits().normalXYReconstruct
+	profile, explicit := matchModelViewerProfile(prepared.sections)
+	transport.MaterialProfile = profile
+	traits := profile.traits()
+	transport.NormalXYReconstruct = traits.normalXYReconstruct
+	if prepared.wwmiLayout {
+		transport.UpAxis = ZUp
+		transport.DefaultYaw = 180
+	} else if explicit {
+		transport.UpAxis = traits.upAxis
+	} else if declaresModelViewerConstant(prepared.sections, "requiredefmiversion") {
+		transport.UpAxis = ZUp
+	}
+
 	settings.MaterialProfile = transport.MaterialProfile
 	texturesByBatch, textureStats, err := runModelViewerTextureJobs(ctx, settings, len(prepared.textures), textureJobs)
 

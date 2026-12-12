@@ -15,6 +15,7 @@ type Options struct {
 	Log                    *infra.Log
 	Protocol               *infra.Protocol
 	FindModelViewerPreview func(string) *string
+	ImporterForModPath     func(context.Context, string) (string, error)
 	// Download fetches character motion files.
 	Download *infra.Download
 	// EventEmit reports meshes a Blender live link replaced (EventLiveMeshes).
@@ -25,6 +26,7 @@ type Service struct {
 	log                    *infra.Log
 	protocol               *infra.Protocol
 	findModelViewerPreview func(string) *string
+	importerForModPath     func(context.Context, string) (string, error)
 	download               *infra.Download
 	packedSkinning         func() packedSkinningProcs
 	// motionFiles admits one character motion download or cache prune at a time, so two viewers never write the
@@ -66,6 +68,7 @@ func NewWithOptions(opts Options) *Service {
 		log:                    opts.Log,
 		protocol:               opts.Protocol,
 		findModelViewerPreview: opts.FindModelViewerPreview,
+		importerForModPath:     opts.ImporterForModPath,
 		download:               opts.Download,
 		motionFiles:            make(chan struct{}, 1),
 		originalFiles:          make(chan struct{}, 1),

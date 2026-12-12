@@ -317,6 +317,33 @@ func copyXXMIFixture(t *testing.T, from string) string {
 	return to
 }
 
+func TestBlenderSceneUpAxis(t *testing.T) {
+	for game, want := range map[string]UpAxis{"gimi": YUp, "srmi": YUp, "zzmi": ZUp} {
+		t.Run(game, func(t *testing.T) {
+			root := filepath.Join("testdata", "blender_live", "xxmi", game)
+			mod := loadViewerDir(t, copyXXMIFixture(t, filepath.Join(root, "export")))
+			link, client := mod.service.BlenderLink(), blenderlink.Link{Session: 1}
+			scene, objects := blenderLinkCapture(t, filepath.Join(root, "capture.json"), 1)
+			if _, err := link.Scene(t.Context(), client, scene); err != nil {
+				t.Fatal(err)
+			}
+			for _, object := range objects {
+				if _, err := link.Object(t.Context(), client, object); err != nil {
+					t.Fatal(err)
+				}
+			}
+			opened, err := link.OpenScene(t.Context(), client.Session, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _, _ = mod.service.CleanupModelViewer(t.Context(), opened.MemorySessionID) })
+			if opened.UpAxis != want || mod.result.UpAxis != want {
+				t.Errorf("Blender up axis %q, exported mod %q, want %q", opened.UpAxis, mod.result.UpAxis, want)
+			}
+		})
+	}
+}
+
 // The live rebuild of an exported mod, given the buffers of a later export with other vertex counts, must
 // produce the meshes a fresh load of that later export produces.
 func TestBlenderSceneShowsWhatALoadOfTheExportShows(t *testing.T) {

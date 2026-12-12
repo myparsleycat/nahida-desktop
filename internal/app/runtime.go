@@ -272,6 +272,13 @@ func newRuntime(host uiHost) *runtime {
 		xxmi:            xxmiService,
 		reshade:         reshadeService,
 		tools: tools.NewWithOptions(tools.Options{
+			ImporterForModPath: func(ctx context.Context, path string) (string, error) {
+				game, err := modService.GameForModPath(ctx, path)
+				if err != nil || game == nil || game.Importer == nil {
+					return "", err
+				}
+				return *game.Importer, nil
+			},
 			FindModelViewerPreview: modService.FindModelViewerPreview,
 			Log:                    log,
 			EventEmit:              eventEmit,
