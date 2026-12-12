@@ -2,7 +2,7 @@
 
 ## I can't select an importer
 
-Open [XXMI](../others/set-up-xxmi) and check which launcher is selected. With the built-in launcher, select the game folder and install the importer package. Return to [game settings](../features/mod-manager/#games) and select the installed importer.
+Open [XXMI](../others/set-up-xxmi) and check which launcher is selected. With the built-in launcher, select the game folder and install the importer package. Return to [game settings](../features/mod-manager/games) and select the installed importer.
 
 ## Two mods conflict
 
@@ -18,7 +18,7 @@ Enable the mod manager under [In-game overlay](../features/game-overlay). Focus 
 
 ## An upload shows no byte progress
 
-Check the [transfer status](../features/#transfers). While the server checks existing files, progress is measured in items. A spinner appears until the total is known.
+Check the [transfer status](../features/transfers). While the server checks existing files, progress is measured in items. A spinner appears until the total is known.
 
 ## Report a problem
 

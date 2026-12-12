@@ -22,7 +22,7 @@ SpectrumQT `v0.1.0`~`v1.4.6` 및 `myparsleycat` `v1.2.2-nhd.10`~`v1.3.3-nhd.33`�
 
 ## XXMI 연결하기
 
-이 기능을 사용하려면 먼저 XXMI를 설정해야 합니다. 자세한 내용은 [XXMI 연결하기](/ko/others/set-up-xxmi)를 참고합니다.
+4001 Fixer를 사용하려면 [XXMI 설정](/ko/others/set-up-xxmi)이 필요합니다.
 
 ## DLL 빌드
 

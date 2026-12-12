@@ -2,11 +2,9 @@
 
 This section describes the screens in the navigation rail on the left.
 
-## Transfers {#transfers}
+## [Transfers](./transfers) {#transfers}
 
 Shows the status of downloads and uploads. You can pause, resume, and retry transfers. Concurrency and the download bandwidth limit are set in [Settings → Transfer](/features/settings#transfer).
-
-During upload, `Checking existing files` identifies files already on the server. The spinner changes to a processed item count once the total is known.
 
 ## [GameBanana](/features/gamebanana)
 
@@ -35,7 +33,7 @@ The Tools screen includes the following features.
 
 [Mod tools](/features/mod-manager/mod-tools) that work on a single mod, such as the Model Viewer, Texture Resizer, Vulkan Outline Fix, Liquid Emitter, and Find Conflict Mods, are opened from the mod's context menu in the Mod Manager.
 
-## Nahida Agent
+## [Nahida Agent](./agent)
 
 An in-app assistant that works with your mods. It appears in the navigation rail after a provider and model are configured in [Settings → Nahida Agent](/features/settings#nahida-agent).
 
@@ -45,11 +43,11 @@ Chooses whether games start through the built-in launcher or an installed XXMI L
 
 ## Drive, Shared Drive, and Backup {#drive}
 
-Uploads files to and downloads files from Nahida Drive, imports Shared Drive links into your drive, and backs up mod folders on a schedule. These screens appear after you sign in with a nahida.live account.
+[Sign in to nahida.live](./settings#account) to open these screens.
 
-In Shared Drive, enter the share link and its password if required, then select the folder to import.
-
-In Backup, select game mod folders or additional folders and schedule backups or enable change detection. To restore, choose a backup, select the folders to recover, and specify an empty destination folder.
+- [Drive](./drive) — Upload, organize and download files.
+- [Shared Drive](./shared-drive) — Browse shared drives or import a link into your drive.
+- [Backup and restore](./backup) — Schedule backups and recover selected folders.
 
 ## [Settings](/features/settings)
 

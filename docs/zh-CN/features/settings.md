@@ -60,7 +60,7 @@
 
 ## 网盘 {#drive}
 
-[网盘和共享网盘](/zh-CN/features/#drive) 的设置。
+设置[导入共享链接](./shared-drive)时使用的密码。
 
 | 设置 | 默认值 | 说明 |
 |---|---|---|
@@ -79,7 +79,7 @@
 
 ## 传输 {#transfer}
 
-[传输](/zh-CN/features/#transfers) 页面的设置。
+[传输](/zh-CN/features/transfers) 页面的设置。
 
 | 设置 | 默认值 | 说明 |
 |---|---|---|
@@ -125,7 +125,7 @@
 
 ## Nahida Agent {#nahida-agent}
 
-设置 Nahida Agent 使用的模型。设置提供商和模型后，导航栏中会显示 Nahida Agent。
+设置 [Nahida Agent](./agent) 使用的模型。设置提供商和模型后，导航栏中会显示 Nahida Agent。
 
 ### LLM 提供商
 

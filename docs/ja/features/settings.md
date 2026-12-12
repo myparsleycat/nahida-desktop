@@ -60,7 +60,7 @@
 
 ## ドライブ {#drive}
 
-[ドライブと共有ドライブ](/ja/features/#drive) の設定です。
+[共有リンクのインポート](./shared-drive)に使うパスワードを設定します。
 
 | 設定 | 既定値 | 説明 |
 |---|---|---|
@@ -79,7 +79,7 @@
 
 ## 転送 {#transfer}
 
-[転送](/ja/features/#transfers) ページの設定です。
+[転送](/ja/features/transfers) ページの設定です。
 
 | 設定 | 既定値 | 説明 |
 |---|---|---|
@@ -125,7 +125,7 @@
 
 ## Nahida Agent {#nahida-agent}
 
-Nahida Agent が使用するモデルを設定します。プロバイダーとモデルを設定すると、ナビゲーションレールに Nahida Agent が表示されます。
+[Nahida Agent](./agent) が使用するモデルを設定します。プロバイダーとモデルを設定すると、ナビゲーションレールに Nahida Agent が表示されます。
 
 ### LLM プロバイダー
 

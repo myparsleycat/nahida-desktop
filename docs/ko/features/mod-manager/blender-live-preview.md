@@ -2,7 +2,7 @@
 
 Blender 실시간 미리보기는 Blender에서 편집 중인 XXMI 모드를 내보내지 않고 [모델 뷰어](/ko/features/mod-manager/model-viewer)에 실시간으로 표시합니다. 원신(GIMI), 붕괴: 스타레일(SRMI), 젠레스 존 제로(ZZMI) 모드를 지원합니다.
 
-도구 화면에서 `Blender 실시간 미리보기 (베타)`를 선택하여 엽니다.
+실행 경로는 `도구 → Blender 실시간 미리보기 (베타)`입니다.
 
 ::: info
 Blender 3.6 이상과 Nahida Live Link 애드온이 필요합니다.

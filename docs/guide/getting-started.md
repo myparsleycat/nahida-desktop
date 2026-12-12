@@ -14,7 +14,7 @@ See the [GitHub Releases](https://github.com/myparsleycat/nahida-desktop/release
 ## Install your first mod
 
 1. For XXMI games, [set up XXMI](../others/set-up-xxmi), select the game folder, and install the importer package. For NTE or folder management, start at step 2.
-2. In [Mod Manager](../features/mod-manager/#games), click `+` beside the game selector. Choose the installed importer. For NTE, select `NTE` and its installation folder. To manage files only, choose `None` and a mod folder.
+2. In [Mod Manager](../features/mod-manager/games), click `+` beside the game selector. Choose the installed importer. For NTE, select `NTE` and its installation folder. To manage files only, choose `None` and a mod folder.
 3. Select a destination folder in the sidebar and drop a mod folder or archive onto the list. For [GameBanana](../features/gamebanana) downloads, choose Mod Manager as the destination.
 4. Click the mod if it is disabled. Launch the game and check the result. If you chose `None`, launch the game separately.
 

@@ -40,7 +40,7 @@ function navigation(lang: "en" | "ko" | "ja" | "zh-CN"): DefaultTheme.Config {
                 ...page(label("Mod Manager", "모드 매니저", "MOD マネージャー", "模组管理器"), mods + "index"),
                 collapsed: true,
                 items: [
-                    section(mods + "index", label("Manage games", "게임 관리", "ゲーム管理", "游戏管理"), "games"),
+                    page(label("Manage games", "게임 관리", "ゲーム管理", "游戏管理"), mods + "games"),
                     section(mods + "index", label("Add mods", "모드 추가", "MOD を追加", "添加模组"),
                         label("add-mods", "모드-추가", "mod-を追加", "添加模组")),
                     section(mods + "index", label("Group by", "폴더 분류", "フォルダーの分類", "文件夹分组"), "group-by"),
@@ -61,6 +61,7 @@ function navigation(lang: "en" | "ko" | "ja" | "zh-CN"): DefaultTheme.Config {
                 items: [
                     section(xxmi, label("Built-in launcher", "내장 런처", "内蔵ランチャー", "内置启动器"),
                         label("built-in-launcher", "내장-런처", "内蔵ランチャー", "内置启动器")),
+                    page(label("Importer settings", "임포터 설정", "インポーター設定", "导入器设置"), "/others/xxmi-importers"),
                     section(xxmi, label("XXMI Launcher", "XXMI 런처", "XXMI Launcher", "XXMI Launcher"),
                         label("xxmi-launcher", "xxmi-런처", "xxmi-launcher", "xxmi-launcher")),
                     section(xxmi, label("Pre-launch checks", "실행 전 검사", "起動前の確認", "启动前检查"),
@@ -109,15 +110,17 @@ function navigation(lang: "en" | "ko" | "ja" | "zh-CN"): DefaultTheme.Config {
                 text: label("Downloads and storage", "다운로드와 저장 공간", "ダウンロードとストレージ", "下载与存储"),
                 items: [
                     page(label("GameBanana", "게임바나나", "GameBanana", "GameBanana"), "/features/gamebanana"),
-                    section("/features/index", label("Drive and backup", "드라이브 및 백업", "ドライブとバックアップ", "网盘和备份"), "drive"),
-                    section("/features/index", label("Transfers", "전송", "転送", "传输"), "transfers"),
+                    page(label("Drive", "드라이브", "ドライブ", "网盘"), "/features/drive"),
+                    page(label("Shared Drive", "공유 드라이브", "共有ドライブ", "共享网盘"), "/features/shared-drive"),
+                    page(label("Backup and restore", "백업 및 복원", "バックアップと復元", "备份与恢复"), "/features/backup"),
+                    page(label("Transfers", "전송", "転送", "传输"), "/features/transfers"),
                 ],
             },
             {
                 text: label("Settings and support", "설정 및 도움말", "設定とサポート", "设置与帮助"),
                 items: [
                     page(label("Settings", "설정", "設定", "设置"), settings),
-                    section(settings, label("Nahida Agent", "나히다 에이전트", "Nahida Agent", "Nahida Agent"), "nahida-agent"),
+                    page(label("Nahida Agent", "나히다 에이전트", "Nahida Agent", "Nahida Agent"), "/features/agent"),
                     help,
                     section(settings, label("Report a problem", "문제 신고", "問題を報告", "反馈问题"), "report-a-problem"),
                 ],

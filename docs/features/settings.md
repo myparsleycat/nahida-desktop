@@ -60,7 +60,7 @@ See [Mod Settings](/features/mod-manager/settings).
 
 ## Drive {#drive}
 
-Settings for [Drive and Shared Drive](/features/#drive).
+Settings for [shared link imports](./shared-drive).
 
 | Setting | Default | Description |
 |---|---|---|
@@ -79,7 +79,7 @@ If the server cannot be reached, `Retry` checks the connection again.
 
 ## Transfer {#transfer}
 
-Settings for the [Transfers](/features/#transfers) page.
+Settings for the [Transfers](/features/transfers) page.
 
 | Setting | Default | Description |
 |---|---|---|
@@ -125,7 +125,7 @@ The token is encrypted for the current Windows user. `Remove token` deletes it. 
 
 ## Nahida Agent {#nahida-agent}
 
-Sets up the model that Nahida Agent uses. Nahida Agent appears in the navigation rail after a provider and model are configured.
+Sets up the model that [Nahida Agent](./agent) uses. Nahida Agent appears in the navigation rail after a provider and model are configured.
 
 ### LLM Provider
 
