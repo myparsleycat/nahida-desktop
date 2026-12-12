@@ -6,6 +6,8 @@ This section describes the screens in the navigation rail on the left.
 
 Shows the status of downloads and uploads. You can pause, resume, and retry transfers. Concurrency and the download bandwidth limit are set in [Settings → Transfer](/features/settings#transfer).
 
+During upload, `Checking existing files` identifies files already on the server. The spinner changes to a processed item count once the total is known.
+
 ## [GameBanana](/features/gamebanana)
 
 Browses and downloads GameBanana mods without opening a web browser. Signing in is optional and only needed for account actions such as liking a mod.
@@ -14,10 +16,13 @@ Browses and downloads GameBanana mods without opening a web browser. Signing in 
 
 Enables, disables, organizes, and [previews](/features/mod-manager/previews) mods for each registered game. It also manages [presets and toggle presets](/features/mod-manager/presets), and opens the [mod tools](/features/mod-manager/mod-tools) for a selected mod, including the [Model Viewer](/features/mod-manager/model-viewer).
 
+Manage mods while playing with [In-game overlay](./game-overlay).
+
 ## Tools
 
-Lists the tools that work across mods:
+The Tools screen includes the following features.
 
+- [Live wallpaper](./live-wallpaper)
 - [4001 Fixer](/features/mod-tools/dll-builder)
 - [Persist Toggles](/features/mod-tools/persist-toggles)
 - XXMI Menu Maker
@@ -41,6 +46,10 @@ Chooses whether games start through the built-in launcher or an installed XXMI L
 ## Drive, Shared Drive, and Backup {#drive}
 
 Uploads files to and downloads files from Nahida Drive, imports Shared Drive links into your drive, and backs up mod folders on a schedule. These screens appear after you sign in with a nahida.live account.
+
+In Shared Drive, enter the share link and its password if required, then select the folder to import.
+
+In Backup, select game mod folders or additional folders and schedule backups or enable change detection. To restore, choose a backup, select the folders to recover, and specify an empty destination folder.
 
 ## [Settings](/features/settings)
 

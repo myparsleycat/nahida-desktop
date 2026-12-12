@@ -24,6 +24,8 @@ NTE mods are not supported.
 - In Windows File Explorer, right-click a mod folder and select `Open in Model Viewer`. This item appears only in the installed version, and opens the Model Viewer in its own window.
 - Select `Open in model viewer` in [Blender Live Preview](/features/mod-manager/blender-live-preview).
 
+Mods compressed with Zstd open in read-only mode. To save changes, enable the mod in Mod Manager to restore its files, then reopen it.
+
 ## Controls
 
 - **Rotate**: Drag with the left mouse button.
@@ -101,6 +103,7 @@ When a mod has animations or [character motion](/features/mod-manager/character-
 - Mod animations and character motion each have their own lane. Each lane has `Play`/`Pause`, a clip menu, `Go to start`, `Go to end`, and the playback speed (0.25×–2×).
 - Drag the frame slider to move to a frame. While the slider has focus, `←`/`→` step one frame, and `Home`/`End` jump to the start and end.
 - Turn on `Interpolate frames` in the speed menu to interpolate between frames for smoother playback.
+- In the character motion picker, set `Loop` for each clip.
 - Drag the grip on the left of the controller (`Move controller`) to move it. Double-click the grip, or press `Home` while it has focus, to return it to its default position.
 
 ## Texture Source {#texture-choice}
@@ -115,3 +118,5 @@ Click it to show these items.
 ## Game Link
 
 When the mod's importer uses the built-in launcher and the myparsleycat XXMI libraries, `Save as preset`, `Apply preset`, and `Preview hovered values in game` are available. While a game that loaded the mod is running, `Apply to game` at the top of the Toggle Viewer applies the current values to the game.
+
+To display models on the desktop, see [Live wallpaper](../live-wallpaper).

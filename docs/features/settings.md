@@ -20,10 +20,14 @@ The `Mod` section is described in [Mod Settings](/features/mod-manager/settings)
 | `Blur effect` | On | Blurs the content behind menus, dialogs, toasts, and overlays. Turn it off if the interface is slow. |
 | `Language` | Windows language | `한국어`, `English`, `日本語`, or `中文`. The default is the Windows display language if it is one of these, and English otherwise. |
 | `Theme` | `System default` | `System default`, `Light`, or `Dark`. |
-| `Start page` | `Mod Manager` | The page shown when the app starts: `Transfer`, `GameBanana`, `Mod Manager`, `Drive`, or `Shared Drive`. `Drive` and `Shared Drive` require a nahida.live sign-in. |
+| `Start page` | `Mod Manager` | Opens when you start the app or reopen the main window. Choose Transfer, GameBanana, Mod Manager, Tools, Nahida Agent, XXMI, Drive, Shared Drive, or Backup. Configure a provider and model for Agent. Both drives and Backup require sign-in. |
 | `Log level` | `Warn` | The lowest level written to the log: `Trace`, `Debug`, `Info`, `Warn`, `Error`, or `Fatal`. |
 
 [Persist Toggles](/features/mod-tools/persist-toggles) and `Toggle Viewer Auto Generate` in Toggle Viewer Generator need the app to keep running. Turning either on also turns on `Run in background`, and turning `Run in background` off while either is on asks for confirmation.
+
+`UI scale` — Adjust the size of text and controls in the app windows.
+
+[In-game overlay](./game-overlay) — Works only in Direct3D 11 games started from the built-in launcher with the Nahida 3DMigoto build.
 
 ### Sorting
 

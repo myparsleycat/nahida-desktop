@@ -11,12 +11,22 @@ See the [GitHub Releases](https://github.com/myparsleycat/nahida-desktop/release
 
 `SHA256SUMS` on the release page lists the checksums of both files. Nahida Desktop runs on 64-bit Windows only. GameBanana sign-in uses the Microsoft Edge WebView2 Runtime; the installer installs it, and the portable version requires it to be installed already.
 
+## Install your first mod
+
+1. For XXMI games, [set up XXMI](../others/set-up-xxmi), select the game folder, and install the importer package. For NTE or folder management, start at step 2.
+2. In [Mod Manager](../features/mod-manager/#games), click `+` beside the game selector. Choose the installed importer. For NTE, select `NTE` and its installation folder. To manage files only, choose `None` and a mod folder.
+3. Select a destination folder in the sidebar and drop a mod folder or archive onto the list. For [GameBanana](../features/gamebanana) downloads, choose Mod Manager as the destination.
+4. Click the mod if it is disabled. Launch the game and check the result. If you chose `None`, launch the game separately.
+
+To inspect a model without launching the game, right-click the mod and choose [Tools → Model Viewer](../features/mod-manager/model-viewer).
+
 ## Build From Source
 
 Building requires the following tools:
 
 - Go (the version specified in `go.mod`)
 - Task v3
+- Rustup, Visual Studio C++ Build Tools, Windows SDK (amd64)
 
 ```sh
 git clone https://github.com/myparsleycat/nahida-desktop.git

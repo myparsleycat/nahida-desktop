@@ -41,12 +41,12 @@ Click the `+` button next to the game selector (`Add Game`) to open the Add Game
 - **Game Name**: The name shown in the game selector.
 - **Importer**: Selects how the game loads mods. The default is `None`.
   - `None`: Select any folder as the `Mod folder path`. The game cannot be launched from Nahida Desktop.
-  - An XXMI importer (`GIMI`, `SRMI`, `WWMI`, `ZZMI`, `HIMI`, `EFMI`): The importer's Mods folder is used as the mod folder. Importers that are not installed are marked `Not installed` and cannot be selected. Before [XXMI is set up](/others/set-up-xxmi), an `Open Importer settings` button is shown.
-  - `NTE`: Select the `NTE install folder`. The game name is fixed to `NTE`. If you select a `Custom mod folder`, the game's Mods folder is linked to it. Nahida Desktop installs the files the game needs to load mods.
+  - An XXMI importer (`GIMI`, `SRMI`, `WWMI`, `ZZMI`, `HIMI`, `EFMI`, `APMI`): The importer's Mods folder is used as the mod folder. Importers that are not installed are marked `Not installed` and cannot be selected. Before [XXMI is set up](/others/set-up-xxmi), an `Open Importer settings` button is shown.
+  - `NTE`: Select the `NTE install folder`. The initial game name is `NTE`. If you select a `Custom mod folder`, the game's Mods folder is linked to it. Nahida Desktop installs the files the game needs to load mods.
 
 ### Edit a Game
 
-Open the game selector and click the pencil button next to the game (`Edit Game`). The dialog changes the importer and mod folder path, and `Display order` changes the game's position in the game selector. The game name cannot be changed.
+Open the game selector and click the pencil button next to the game (`Edit Game`). The dialog changes the importer and mod folder path, and `Display order` changes the game's position in the game selector. Choose `Rename Game` to change the name.
 
 `Delete Game` removes the game from the list. The game's presets are deleted too, and this cannot be undone.
 
@@ -149,6 +149,8 @@ How an archive with a single top-level folder is extracted is set with `Archive 
 - When the mod search returns exactly one mod, `Enter` applies the same action to it and clears the search.
 
 Enabling a mod whose required dependencies are missing from the importer shows the `Required Dependencies Are Missing` dialog. `Enable Anyway` enables it as is.
+
+Right-click an enabled mod and choose `Toggle lock` to block its toggle inputs for the current game session. You can also change the lock in the [in-game overlay](../game-overlay).
 
 ## Search {#search}
 

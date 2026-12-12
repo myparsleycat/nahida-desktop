@@ -23,9 +23,11 @@ export default defineConfig({
             },
             {
                 text: "Features",
-                link: "/features/index",
+                link: "/index",
                 base: "/features",
                 items: [
+                    { text: "Live wallpaper", link: "/live-wallpaper" },
+                    { text: "In-game overlay", link: "/game-overlay" },
                     { text: "GameBanana", link: "/gamebanana" },
                     {
                         text: "Mod Manager",
@@ -109,9 +111,11 @@ export default defineConfig({
                     },
                     {
                         text: "상세 기능",
-                        link: "/ko/features/index",
+                        link: "/index",
                         base: "/ko/features",
                         items: [
+                            { text: "라이브 배경화면", link: "/live-wallpaper" },
+                            { text: "게임 내 오버레이", link: "/game-overlay" },
                             {
                                 text: "게임바나나",
                                 link: "/gamebanana",
@@ -187,9 +191,11 @@ export default defineConfig({
                     },
                     {
                         text: "機能",
-                        link: "/ja/features/index",
+                        link: "/index",
                         base: "/ja/features",
                         items: [
+                            { text: "ライブ壁紙", link: "/live-wallpaper" },
+                            { text: "ゲーム内オーバーレイ", link: "/game-overlay" },
                             { text: "GameBanana", link: "/gamebanana" },
                             {
                                 text: "MODマネージャー",
@@ -262,9 +268,11 @@ export default defineConfig({
                     },
                     {
                         text: "功能",
-                        link: "/zh-CN/features/index",
+                        link: "/index",
                         base: "/zh-CN/features",
                         items: [
+                            { text: "动态壁纸", link: "/live-wallpaper" },
+                            { text: "游戏内覆盖层", link: "/game-overlay" },
                             { text: "GameBanana", link: "/gamebanana" },
                             {
                                 text: "模组管理器",

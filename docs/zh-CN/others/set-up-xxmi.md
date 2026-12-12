@@ -17,6 +17,8 @@
 2. 如果在尚未配置任何 Importer 时找到已安装的 XXMI Launcher，可以导入其设置。软件包和 XXMI 库会重新安装，你可以选择让 `Mods` 和 `d3dx_user.ini` 保留在 XXMI Launcher 文件夹中，还是移动到新的 Importer 文件夹。
 3. 在侧边栏中选择 Importer，在 `常规` 选项卡中设置其游戏文件夹，然后在 `软件包` 选项卡中安装其软件包。
 
+使用 APMI 时，根据客户端选择 Nexon 或直接启动（Yostar）。若无法自动识别，请指定游戏进程名称。
+
 每个 Importer 页面包含以下选项卡：
 
 - **常规**：游戏文件夹、模组文件夹、Importer 图标、游戏启动方式（直接启动、Steam、Epic Games 或自定义命令）以及 DLL 注入选项。

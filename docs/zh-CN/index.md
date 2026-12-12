@@ -13,8 +13,8 @@ hero:
       text: 下载
       link: https://github.com/myparsleycat/nahida-desktop/releases/latest
     - theme: brand
-      text: 指南
-      link: /zh-CN/guide/what-is-nahida-desktop
+      text: 快速开始
+      link: /zh-CN/guide/getting-started
 
 features:
   - title: 模组管理

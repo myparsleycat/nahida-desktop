@@ -17,6 +17,13 @@ Mod tools work on one mod or on the selected mods. To open them, right-click a m
 | `Find Conflict Mods` | All | See [Find Conflict Mods](#find-conflict). |
 | [`Toggle presets`](/features/mod-manager/presets#toggle-presets) | All except NTE | Shown in the mod menu only. |
 
+## Animation conversion {#animation}
+
+Choose a conversion from the mod's Tools menu. Both tools create a new mod folder and disable the original. Keep the original folder for restoration.
+
+- `Animation interpolation` (GIMI, SRMI, ZZMI, EFMI) — Review the meshes to interpolate and the extra disk space before applying.
+- `Video texture conversion` — Converts texture sequences to H.264 video. Check the result for compression artifacts.
+
 ## Merge Mods (Beta) {#merge}
 
 Combines several mods into one mod whose variants are switched with keys in game. Available for GIMI, SRMI, ZZMI, HIMI, WWMI, and EFMI games.

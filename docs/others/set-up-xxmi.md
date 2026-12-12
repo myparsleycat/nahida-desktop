@@ -17,6 +17,8 @@ Select `Game launcher` at the top of the XXMI page:
 2. If an XXMI Launcher installation is found while no importer is configured yet, you can import its settings. Packages and XXMI libraries are installed fresh, and you choose whether `Mods` and `d3dx_user.ini` stay in the XXMI Launcher folder or move to the new importer folders.
 3. Select an importer in the sidebar, set its game folder on the `General` tab, and install its package on the `Packages` tab.
 
+For Azur Promilia (APMI), choose Nexon or direct launch (Yostar) to match your client. Set the game process name if automatic detection is ambiguous.
+
 Each importer page has these tabs:
 
 - **General**: Game folder, mod folder, importer icon, how the game starts (directly, Steam, Epic Games, or a custom command), and DLL injection options.

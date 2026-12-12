@@ -1,6 +1,6 @@
 # What Is Nahida Desktop?
 
-Nahida Desktop is a Windows mod manager for games that use the XXMI importers (GIMI, SRMI, WWMI, ZZMI, HIMI, and EFMI) and for Neverness to Everness.
+Nahida Desktop is a Windows mod manager for games that use the XXMI importers (GIMI, SRMI, WWMI, ZZMI, HIMI, EFMI, and APMI) and for Neverness to Everness.
 
 It manages mods, launches games through XXMI, browses and downloads GameBanana mods, and includes tools for viewing, editing, and fixing mods. With a nahida.live account, Nahida Drive and Backup are also available.
 

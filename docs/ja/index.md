@@ -13,8 +13,8 @@ hero:
       text: ダウンロード
       link: https://github.com/myparsleycat/nahida-desktop/releases/latest
     - theme: alt
-      text: ガイド
-      link: /ja/guide/what-is-nahida-desktop
+      text: はじめに
+      link: /ja/guide/getting-started
 
 features:
   - title: MOD 管理

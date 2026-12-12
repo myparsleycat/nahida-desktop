@@ -6,6 +6,8 @@
 
 ダウンロードとアップロードの状態を表示します。転送の一時停止、再開、再試行ができます。同時実行数とダウンロード帯域幅の制限は、[設定 → 転送](/ja/features/settings#transfer) で設定します。
 
+アップロード時の `既存ファイルを確認中` はサーバー上のファイルを照合する段階です。総数が確定すると、スピナーから処理済み件数の表示に切り替わります。
+
 ## [GameBanana](/ja/features/gamebanana)
 
 Web ブラウザを開かずに GameBanana の MOD を閲覧してダウンロードできます。ログインは任意で、いいねなどアカウントが必要な操作でのみ必要です。
@@ -14,10 +16,13 @@ Web ブラウザを開かずに GameBanana の MOD を閲覧してダウンロ�
 
 登録したゲームごとに、MOD の有効化、無効化、整理、[プレビュー](/ja/features/mod-manager/previews) を行います。[プリセットとトグルプリセット](/ja/features/mod-manager/presets) の管理や、選択した MOD に対する [MOD ツール](/ja/features/mod-manager/mod-tools) の起動もここから行えます。MOD ツールには [モデルビューアー](/ja/features/mod-manager/model-viewer) などがあります。
 
+ゲーム中に MOD を切り替えるには [ゲーム内オーバーレイ](./game-overlay) を使います。
+
 ## Tools
 
-複数の MOD を対象とするツールを一覧表示します。
+ツール画面から次の機能を開けます。
 
+- [ライブ壁紙](./live-wallpaper)
 - [4001 Fixer](/ja/features/mod-tools/dll-builder)
 - [トグルの永続保存](/ja/features/mod-tools/persist-toggles)
 - XXMI メニューメーカー
@@ -41,6 +46,10 @@ MOD を扱うアプリ内アシスタントです。[設定 → Nahida Agent](/j
 ## ドライブ、共有ドライブ、バックアップ {#drive}
 
 Nahida Drive へのファイルのアップロードと Nahida Drive からのダウンロード、共有ドライブのリンクを自分のドライブへ取り込む操作、MOD フォルダーの定期バックアップを行います。これらの画面は nahida.live アカウントでログインすると表示されます。
+
+共有ドライブで共有リンクを入力し、必要に応じてパスワードを入力して取り込むフォルダーを選びます。
+
+バックアップではゲームの MOD フォルダーや追加のフォルダーを選び、スケジュールか変更検知を設定します。復元時は履歴から対象のフォルダーを選び、空のフォルダーを復元先に指定します。
 
 ## [設定](/ja/features/settings)
 
