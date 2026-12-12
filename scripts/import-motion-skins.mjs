@@ -1,5 +1,6 @@
-// node scripts/import-zzmi-motion-skins.mjs <PlayerCharacterData> <motion-dir> [--allow-removals]
-// Source: https://github.com/Satan1c/ZZ-Model-Importer-Assets/tree/52ed5f319b35cc5ffc67b3d102ac9e5b064947cd/PlayerCharacterData
+// node scripts/import-motion-skins.mjs <zzmi|srmi> <PlayerCharacterData> <motion-dir> [--allow-removals]
+// https://github.com/Satan1c/ZZ-Model-Importer-Assets/tree/52ed5f319b35cc5ffc67b3d102ac9e5b064947cd/PlayerCharacterData
+// https://github.com/Astute4533/SR-Model-Importer-Assets/tree/1398b85fa72204410fdec5c35fc89b5b898143f1/PlayerCharacterData
 import { createHash } from 'node:crypto';
 import { readFile, readdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -36,6 +37,7 @@ function readVertices(text) {
       if (values.length === 1 && !sizes.BLENDWEIGHTS) weights[vertex * 4] = 1;
     }
   }
+  if (count && sizes.POSITION === count && !sizes.BLENDINDICES && !sizes.BLENDWEIGHTS) return null;
   if (!count || sizes.POSITION !== count || sizes.BLENDINDICES !== count ||
       (sizes.BLENDWEIGHTS && sizes.BLENDWEIGHTS !== count)) throw new Error('Incomplete vertex dump');
   return { count, positions, weights, groups };
@@ -43,7 +45,7 @@ function readVertices(text) {
 
 // The dump and GLB share vertex order, but the GLB mirrors X and quantizes normalized weights to bytes.
 // Compare by joint rather than slot because the motion exporter sorts influences by weight.
-function matchSkin(dump, positions, joints, weights, jointCount) {
+function matchZZMI(dump, positions, joints, weights, jointCount) {
   const used = new Set();
   const remaining = new Map();
   for (let vertex = 0; vertex < dump.count; vertex++) {
@@ -77,11 +79,74 @@ function matchSkin(dump, positions, joints, weights, jointCount) {
   return Array.from({ length: jointCount }, (_, i) => i).filter(i => !used.has(i));
 }
 
+// SRMI numbers groups per draw. Its GLBs can merge meshes, split vertices and reorder the joints.
+const srmiFolders = {
+  'dan-heng-imbibitor-lunae': 'DanHengIL',
+  'dan-heng-permansor-terrae': 'DanHengPT',
+  'march-7th': 'March7thPreservation',
+  'march-7th-the-hunt': 'March7thHunt',
+  'silver-wolf-lv-999': 'SilverWolf999',
+  'topaz-numby': 'Topaz',
+};
+
+function positionKey(positions, vertex, sign) {
+  const i = vertex * 3;
+  return [sign * positions[i], positions[i + 1], positions[i + 2]].map(x => Math.round(x * 1e4)).join(',');
+}
+
+function influences(groups, weights, vertex) {
+  const result = [];
+  for (let i = vertex * 4; i < vertex * 4 + 4; i++) {
+    if (weights[i] > 0) result.push({ group: groups[i], weight: weights[i] });
+  }
+  return result.sort((a, b) => b.weight - a.weight);
+}
+
+function matchSRMI(dump, points) {
+  const tolerance = 2 / 255;
+  const evidence = new Map();
+  let matches = 0;
+  for (let vertex = 0; vertex < dump.count; vertex++) {
+    const key = positionKey(dump.positions, vertex, -1);
+    const candidates = points.get(key);
+    if (!candidates) continue;
+    const source = influences(dump.groups, dump.weights, vertex);
+    const compatible = candidates.filter(target =>
+      source.every(({ weight }, i) => Math.abs(weight - (target[i]?.weight ?? 0)) <= tolerance) &&
+      (target[source.length]?.weight ?? 0) <= tolerance);
+    if (!compatible.length) continue;
+    matches++;
+    for (const { group, weight } of source) {
+      if (weight <= tolerance) continue;
+      const joints = new Set();
+      for (const target of compatible) {
+        for (const joint of target) {
+          if (Math.abs(joint.weight - weight) <= tolerance) joints.add(joint.group);
+        }
+      }
+      if (joints.size !== 1) continue;
+      const [joint] = joints;
+      const previous = evidence.get(group);
+      if (!previous) evidence.set(group, { key, joint, confirmed: false });
+      else if (previous.joint !== joint) previous.joint = -1;
+      else if (previous.key !== key) previous.confirmed = true;
+    }
+  }
+
+  // Duplicate seam vertices count once. Leave ties, contradictions and isolated samples for runtime inference.
+  if (matches * 2 < dump.count) return null;
+  const joints = Array(Math.max(-1, ...evidence.keys()) + 1).fill(-1);
+  for (const [group, row] of evidence) {
+    if (row.confirmed) joints[group] = row.joint;
+  }
+  return joints.some(joint => joint >= 0) ? joints : null;
+}
+
 function draws(entries) {
   const result = new Map();
   for (const [id, { sha256, palettes }] of Object.entries(entries)) {
-    for (const { hash, first, skin, missing = [] } of palettes) {
-      for (const index of first) result.set(`${id}/${hash}/${index}`, { sha256, skin, missing });
+    for (const { hash, first, skin, missing = [], joints } of palettes) {
+      for (const index of first) result.set(`${id}/${hash}/${index}`, { sha256, skin, missing, joints });
     }
   }
   return result;
@@ -91,9 +156,11 @@ const { positionals, values } = parseArgs({
   allowPositionals: true,
   options: { 'allow-removals': { type: 'boolean' } },
 });
-if (positionals.length !== 2) throw new Error('Expected PlayerCharacterData and motion directory paths');
-const [root, directory] = positionals;
-const byCount = new Map();
+const [game, root, directory] = positionals;
+if (positionals.length !== 3 || !['zzmi', 'srmi'].includes(game)) {
+  throw new Error('Expected game (zzmi or srmi), PlayerCharacterData and motion directory paths');
+}
+const dumps = new Map();
 for (const name of (await readdir(root)).sort()) {
   const folder = path.join(root, name);
   const files = await readdir(folder);
@@ -103,30 +170,42 @@ for (const name of (await readdir(root)).sort()) {
     const file = files.find(f => f.endsWith('-vb0=' + entry.position_vb + '.txt'));
     if (!file) continue;
     const dump = readVertices(await readFile(path.join(folder, file), 'utf8'));
-    if (!byCount.has(dump.count)) byCount.set(dump.count, []);
-    byCount.get(dump.count).push({ ...dump, hash: entry.ib, first: entry.object_indexes });
+    if (!dump) continue;
+    const key = game === 'zzmi' ? dump.count : name.toLowerCase();
+    if (!dumps.has(key)) dumps.set(key, []);
+    dumps.get(key).push({ ...dump, hash: entry.ib, first: entry.object_indexes });
   }
 }
 
 const viewer = new URL('../internal/tools/model_viewer/', import.meta.url);
 const index = JSON.parse(await readFile(new URL('character_motion_index.json', viewer), 'utf8'));
 const output = {};
-for (const [id, entry] of Object.entries(index.characters.zzmi)) {
+for (const [id, entry] of Object.entries(index.characters[game])) {
   const packed = await readFile(path.join(directory, entry.file));
   if (createHash('sha256').update(packed).digest('hex') !== entry.sha256) throw new Error('Wrong motion: ' + id);
   const model = parseGLB(gunzipSync(packed));
   const { nodes, skins, meshes, accessors } = model.json;
   const palettes = new Map();
+  const points = new Map();
   for (const { skin, mesh } of nodes) {
     if (skin == null || mesh == null) continue;
     const { POSITION, JOINTS_0, WEIGHTS_0 } = meshes[mesh].primitives[0].attributes;
-    const candidates = byCount.get(accessors[POSITION].count);
-    if (!candidates) continue;
+    const count = accessors[POSITION].count;
     const positions = readAccessor(model, POSITION);
     const joints = readAccessor(model, JOINTS_0);
     const weights = readAccessor(model, WEIGHTS_0);
-    for (const dump of candidates) {
-      const missing = matchSkin(dump, positions, joints, weights, skins[skin].joints.length);
+    if (game === 'srmi') {
+      if (!points.has(skin)) points.set(skin, new Map());
+      const vertices = points.get(skin);
+      for (let v = 0; v < count; v++) {
+        const key = positionKey(positions, v, 1);
+        if (!vertices.has(key)) vertices.set(key, []);
+        vertices.get(key).push(influences(joints, weights, v));
+      }
+      continue;
+    }
+    for (const dump of dumps.get(count) ?? []) {
+      const missing = matchZZMI(dump, positions, joints, weights, skins[skin].joints.length);
       if (!missing) continue;
       const { hash, first } = dump;
       const palette = { hash, first, skin };
@@ -139,10 +218,22 @@ for (const [id, entry] of Object.entries(index.characters.zzmi)) {
       palettes.set(hash, palette);
     }
   }
+  if (game === 'srmi') {
+    const folder = (srmiFolders[id] ?? id.replaceAll('-', '')).toLowerCase();
+    for (const dump of dumps.get(folder) ?? []) {
+      for (const [skin, vertices] of points) {
+        const joints = matchSRMI(dump, vertices);
+        if (!joints) continue;
+        const { hash, first } = dump;
+        if (palettes.has(hash)) throw new Error('Conflicting skin: ' + id + '/' + hash);
+        palettes.set(hash, { hash, first, skin, joints });
+      }
+    }
+  }
   if (palettes.size) output[id] = { sha256: entry.sha256, palettes: [...palettes.values()] };
 }
 
-const file = new URL('zzmi_motion_skins.json', viewer);
+const file = new URL(`${game}_motion_skins.json`, viewer);
 let existing;
 try {
   existing = JSON.parse(await readFile(file, 'utf8'));
@@ -160,15 +251,16 @@ for (const [key, old] of before) {
     removed = true;
   } else if (!isDeepStrictEqual(old, next)) {
     console.log('Changed', key, old, '->', next);
-    if (next.missing.some(group => !old.missing.includes(group))) removed = true;
+    if (next.missing.some(group => !old.missing.includes(group)) ||
+        old.joints?.some((joint, group) => joint >= 0 && !(next.joints?.[group] >= 0))) removed = true;
   }
 }
 for (const [key, next] of after) {
   if (!before.has(key)) console.log('Added', key, 'skin', next.skin);
 }
-if (!after.size) throw new Error('No ZZMI draws matched. Check the vertex dumps and motion files.');
+if (!after.size) throw new Error('No draws matched. Check the vertex dumps and motion files.');
 if (removed && !values['allow-removals']) {
-  throw new Error('Existing ZZMI draws or groups would be lost. Review the changes and rerun with --allow-removals.');
+  throw new Error('Existing draws or groups would be lost. Review the changes and rerun with --allow-removals.');
 }
 if (!isDeepStrictEqual(existing, output)) await writeFile(file, JSON.stringify(output, null, 2) + '\n');
-console.log('Matched', Object.keys(output).length, 'ZZMI motions');
+console.log('Matched', Object.keys(output).length, game.toUpperCase(), 'motions');

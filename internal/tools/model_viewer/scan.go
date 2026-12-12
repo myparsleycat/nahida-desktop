@@ -650,10 +650,8 @@ func buildModelViewerDirectScannedMeshesPrepared(
 	globalBuffers := collectModelViewerGlobalBuffers(sections, variables, resources, resourceMap)
 	conditionVariables := buildModelViewerConditionVariables(sections, variables)
 	overrideHashes := collectModelViewerOverrideHashes(sections)
-	var motionDraws map[string]MotionDraw
-	if zzmi {
-		motionDraws = collectMotionDraws(sections, overrideHashes)
-	}
+	// Classic SRMI exports can lack material markers. The selected motion scopes the draw hashes to a game.
+	motionDraws := collectMotionDraws(sections, overrideHashes)
 	hairOverrides, err := collectModelViewerOriginalHairOverrides(sections, conditionVariables)
 	if err != nil {
 		return nil, nil, err
@@ -990,7 +988,7 @@ func buildModelViewerDirectScannedMeshesPrepared(
 				carrierRows: record.draw.BaseVertex - vertexBase,
 			},
 		}
-		if !record.foreignIB {
+		if !record.foreignIB && (zzmi || source.kind == modelViewerDrawVertexMihoyo) {
 			mesh.motionDraw = motionDraws[modelViewerNormalizeKey(record.sectionName)]
 		}
 		mesh.originalHairOverride = cloneModelViewerDNF(

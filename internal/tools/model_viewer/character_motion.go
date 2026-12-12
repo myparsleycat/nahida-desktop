@@ -793,8 +793,8 @@ func parseCharacterMotion(compressed []byte, game string) (*CharacterMotion, err
 	if err := motion.readSkins(doc, accessor); err != nil {
 		return nil, err
 	}
-	if motion.Game == "ZZMI" {
-		skins, err := zzmiMotionSkins()
+	if index := motionSkinIndexes[motion.Game]; index != nil {
+		skins, err := index()
 		if err != nil {
 			return nil, err
 		}

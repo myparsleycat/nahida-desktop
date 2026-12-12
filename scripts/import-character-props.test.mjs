@@ -75,8 +75,8 @@ function modelGLB() {
   );
 }
 
-test('incomplete ZZMI dumps cannot silently remove existing draws', async (t) => {
-  const dir = await mkdtemp(path.join(tmpdir(), 'nahida-zzmi-'));
+test('motion skin imports preserve verified draws and remap SRMI groups by position', async (t) => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'nahida-motion-skins-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const scripts = path.join(dir, 'scripts');
   const viewer = path.join(dir, 'internal', 'tools', 'model_viewer');
@@ -85,14 +85,14 @@ test('incomplete ZZMI dumps cannot silently remove existing draws', async (t) =>
   await mkdir(scripts);
   await mkdir(viewer, { recursive: true });
   await mkdir(sample, { recursive: true });
-  for (const file of ['import-zzmi-motion-skins.mjs', 'character-gltf.mjs']) {
+  for (const file of ['import-motion-skins.mjs', 'character-gltf.mjs']) {
     await copyFile(new URL(file, import.meta.url), path.join(scripts, file));
   }
 
   const packed = gzipSync(modelGLB());
   const row = { file: 'sample.glb.gz', sha256: createHash('sha256').update(packed).digest('hex') };
   await writeFile(path.join(dir, row.file), packed);
-  const index = { characters: { zzmi: { sample: row } } };
+  const index = { characters: { zzmi: { sample: row }, srmi: { sample: row } } };
   await writeFile(path.join(viewer, 'character_motion_index.json'), JSON.stringify(index));
   const vertices = ['0, 0, 0', '-1, 0, 0', '0, 1, 0'].map(
     (p, i) => `vb0[${i}]+000 POSITION: ${p}\nvb0[${i}]+012 BLENDINDICES: 0`,
@@ -101,7 +101,8 @@ test('incomplete ZZMI dumps cannot silently remove existing draws', async (t) =>
   const hash = path.join(sample, 'hash.json');
   const entry = { position_vb: '12345678', ib: 'abcdef12', object_indexes: [0, 3] };
   await writeFile(hash, JSON.stringify([entry]));
-  const args = [path.join(scripts, 'import-zzmi-motion-skins.mjs'), dumps, dir];
+  const importer = path.join(scripts, 'import-motion-skins.mjs');
+  const args = [importer, 'zzmi', dumps, dir];
   execFileSync(process.execPath, args);
   const output = path.join(viewer, 'zzmi_motion_skins.json');
   const original = await readFile(output, 'utf8');
@@ -116,6 +117,21 @@ test('incomplete ZZMI dumps cannot silently remove existing draws', async (t) =>
   await writeFile(hash, '[]');
   assert.equal(spawnSync(process.execPath, [...args, '--allow-removals']).status, 1);
   assert.equal(await readFile(output, 'utf8'), reduced);
+
+  const srmi = [importer, 'srmi', dumps, dir];
+  const srmiOutput = path.join(viewer, 'srmi_motion_skins.json');
+  await writeFile(hash, JSON.stringify([entry]));
+  const reordered = ['0, 1, 0', '-1, 0, 0', '0, 0, 0', '0, 1, 0'].map(
+    (p, i) => `vb0[${i}]+000 POSITION: ${p}\nvb0[${i}]+012 BLENDINDICES: ${i === 0 || i === 3 ? 0 : 2}`,
+  );
+  const dump = path.join(sample, 'body-vb0=12345678.txt');
+  await writeFile(dump, ['vertex count: 4', ...reordered].join('\n'));
+  execFileSync(process.execPath, srmi);
+  const mapped = await readFile(srmiOutput, 'utf8');
+  assert.deepEqual(JSON.parse(mapped).sample.palettes[0].joints, [-1, -1, 0]);
+  await writeFile(dump, ['vertex count: 3', ...vertices].join('\n'));
+  assert.equal(spawnSync(process.execPath, srmi).status, 1);
+  assert.equal(await readFile(srmiOutput, 'utf8'), mapped);
 });
 
 // skowt's anim.glb repeats the model's nodes; the importer maps channels by node name.

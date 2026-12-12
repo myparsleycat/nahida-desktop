@@ -1189,7 +1189,7 @@ func TestCharacterMotion_MapPalettesSwappedJointOrder(t *testing.T) {
 		reference MotionReference
 	}{
 		{name: "inferred"},
-		{name: "known draw", reference: MotionReference{palette: &zzmiMotionSkin{Skin: 0}}},
+		{name: "known draw", reference: MotionReference{palette: &motionDrawSkin{Skin: 0}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			palette.Reference = tc.reference
@@ -1265,7 +1265,7 @@ stride = 32
 	m := mirroredTestMotion(t)
 	m.skins = [][]int{{0, 1}, {2}}
 	m.drawReferences = map[MotionDraw]MotionReference{
-		{Hash: "625c2692", FirstIndex: 0}: {palette: &zzmiMotionSkin{Skin: 0}},
+		{Hash: "625c2692", FirstIndex: 0}: {palette: &motionDrawSkin{Skin: 0}},
 	}
 	m.refs = nil
 	var hinted, clothing MotionPalette
@@ -1318,7 +1318,7 @@ func TestCharacterMotion_ZZMIDrawJointOrder(t *testing.T) {
 		m.refs[i].nodes[0] = 0
 	}
 	var lower MotionPalette
-	lower.Reference = MotionReference{palette: &zzmiMotionSkin{Skin: 0}}
+	lower.Reference = MotionReference{palette: &motionDrawSkin{Skin: 0}}
 	addTestVertices(&lower, fullTestWeight(0), [3]float32{-0.3, 0, 0})
 	addTestVertices(&lower, fullTestWeight(1), [3]float32{0.3, 0, 0})
 	mapped, err := m.MapPalettes(t.Context(), []MotionPalette{lower})
@@ -1339,6 +1339,74 @@ func TestCharacterMotion_ZZMIDrawJointOrder(t *testing.T) {
 	}
 }
 
+func TestCharacterMotion_SRMIDrawJointOrder(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	writeTextureFile(t, dir, "blend.buf", viewerTestBlendWeights(4))
+	fixture := loadViewerFixture(t, dir, `[TextureOverrideBodyVertexLimitRaise]
+hash = 62d6efc5
+[TextureOverrideBodyB]
+hash = 6f8c993d
+match_first_index = 62376
+ib = ResourceBodyIB
+vb0 = ResourcePos
+vb1 = ResourceTc
+vb2 = ResourceBlend
+drawindexed = 3, 0, 0
+[ResourceBlend]
+filename = blend.buf
+stride = 32
+`+viewerBodyResources)
+	if len(fixture.result.Meshes) != 1 {
+		t.Fatalf("loaded %d meshes, want 1", len(fixture.result.Meshes))
+	}
+
+	m := mirroredTestMotion(t)
+	m.Game = "SRMI"
+	m.skins = [][]int{{0, 2, 1}}
+	for i := range m.refs {
+		m.refs[i].nodes[0] = 0
+	}
+	skin := motionDrawSkin{Skin: 0, Joints: []int{2, -1, 1}}
+	m.drawReferences = map[MotionDraw]MotionReference{
+		{Hash: "6f8c993d", FirstIndex: 62376}: {palette: &skin},
+	}
+	palette := MotionPalette{Reference: m.ReferenceForDraws(fixture.result.Meshes[0].MotionDraws)}
+	addTestVertices(&palette, fullTestWeight(0), [3]float32{-0.3, 0, 0})
+	addTestVertices(&palette, fullTestWeight(1), [3]float32{0.3, 0, 0})
+	addTestVertices(&palette, fullTestWeight(2), [3]float32{0.3, 0, 0})
+	mapped, err := m.MapPalettes(t.Context(), []MotionPalette{palette})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(mapped[0], []int32{1, 0, 2}) {
+		t.Errorf("SRMI draw mapped to %v, want remapped joints 1 and 2 with inferred node 0 between them", mapped[0])
+	}
+}
+
+func TestCharacterMotion_ReassignedDrawGroup(t *testing.T) {
+	t.Parallel()
+
+	m := mirroredTestMotion(t)
+	// One vertex is just within 25 cm of joint 1, but the group has moved to a different part of the mesh.
+	m.skins = [][]int{{0, 1, 2}}
+	var palette MotionPalette
+	palette.Reference = MotionReference{palette: &motionDrawSkin{Joints: []int{1}}}
+	for _, y := range []float32{0.249, 0.27, 0.29} {
+		p := [3]float32{-0.3, y, 0}
+		addTestVertices(&palette, fullTestWeight(0), p)
+		m.refs = append(m.refs, motionReference{position: p, nodes: [4]int32{0, -1, -1, -1}, weights: [4]float32{1}})
+	}
+	mapped, err := m.MapPalettes(t.Context(), []MotionPalette{palette})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := mapped[0][0]; got != 0 {
+		t.Errorf("reassigned group mapped to node %d, want node 0", got)
+	}
+}
+
 func TestCharacterMotion_DistantDrawJointMatchesOriginal(t *testing.T) {
 	t.Parallel()
 
@@ -1353,7 +1421,7 @@ func TestCharacterMotion_DistantDrawJointMatchesOriginal(t *testing.T) {
 		}
 	}
 	var palette MotionPalette
-	palette.Reference = MotionReference{palette: &zzmiMotionSkin{Skin: 0}}
+	palette.Reference = MotionReference{palette: &motionDrawSkin{Skin: 0}}
 	addTestVertices(&palette, fullTestWeight(0), [3]float32{})
 	addTestVertices(&palette, fullTestWeight(2), [3]float32{0.3, 0, 0})
 	addTestVertices(&palette, [8]uint16{1, 3, 0, 0, 58981, 6554}, [3]float32{-0.3, 0, 0})
