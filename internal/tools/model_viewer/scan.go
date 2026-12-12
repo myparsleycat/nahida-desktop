@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io/fs"
 	"maps"
+	"math"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -46,6 +47,8 @@ type modelViewerDirectDrawRecord struct {
 	otherState       []string
 	thisFiles        []string
 	conditions       ModelViewerDNF
+	offsetY          float32
+	offsetVariants   modelViewerOffsets
 	draw             modelViewerDrawInstruction
 	auto             bool
 	implicit         bool
@@ -117,6 +120,8 @@ func modelViewerDirectDrawRecordIdentity(record modelViewerDirectDrawRecord) str
 		key.flag(condition.Expected)
 	}
 	key.dnf(record.conditions)
+	key.num(int(math.Float32bits(record.offsetY)))
+	key.str(record.offsetVariants.identity())
 	for _, textures := range [][]modelViewerDirectTextureAssignment{record.textureHistory, record.slotTextures} {
 		key.length(textures == nil, len(textures))
 		for _, texture := range textures {
@@ -137,6 +142,15 @@ func modelViewerDirectDrawRecordIdentity(record modelViewerDirectDrawRecord) str
 	}
 	key.flag(record.auto)
 	key.flag(record.zzmiSkinTexture)
+	return string(key)
+}
+
+func (offsets modelViewerOffsets) identity() string {
+	var key modelViewerIdentityKey
+	for _, offset := range offsets {
+		key.num(int(math.Float32bits(offset.OffsetY)))
+		key.dnf(offset.Conditions)
+	}
 	return string(key)
 }
 
@@ -722,10 +736,12 @@ func buildModelViewerDirectScannedMeshesPrepared(
 	}
 	var output []modelViewerDirectMesh
 	type geometryIndexKey struct {
-		sectionName string
-		commandForm string
-		blend       string
-		source      modelViewerDrawGeometryKey
+		sectionName    string
+		commandForm    string
+		offsetY        float32
+		offsetVariants string
+		blend          string
+		source         modelViewerDrawGeometryKey
 	}
 	geometryIndexes := make(map[geometryIndexKey]int)
 	geometries := make(map[modelViewerDrawGeometryKey]*modelViewerGeometry)
@@ -802,9 +818,11 @@ func buildModelViewerDirectScannedMeshesPrepared(
 			baseVertex: record.draw.BaseVertex, auto: record.auto,
 		}
 		geometryKey := geometryIndexKey{
-			sectionName: record.sectionName,
-			commandForm: record.commandForm,
-			source:      sourceKey,
+			sectionName:    record.sectionName,
+			commandForm:    record.commandForm,
+			offsetY:        record.offsetY,
+			offsetVariants: record.offsetVariants.identity(),
+			source:         sourceKey,
 		}
 		if source.kind == modelViewerDrawVertexMihoyo {
 			geometryKey.blend = draw.state.vb2
@@ -967,6 +985,8 @@ func buildModelViewerDirectScannedMeshesPrepared(
 			positionResource:       modelViewerNormalizeKey(position.Name),
 			geometry:               geometry,
 			conditions:             draw.conditions,
+			offsetY:                record.offsetY,
+			offsetVariants:         record.offsetVariants,
 			matCapParameters:       slices.Clone(record.matCapParameters),
 			zzmiSkinTexture:        record.zzmiSkinTexture,
 			nonDiffuseTextureFiles: resourceFilenames(resourceMap, record.nonDiffuse),

@@ -10,6 +10,7 @@ import (
 
 type viewerEvalMesh struct {
 	ID                   string
+	OffsetY              float32
 	Visible              bool
 	TexKey               string
 	NormalMapKey         string
@@ -51,6 +52,7 @@ type viewerEvalState struct {
 	State       map[string]any
 	Meshes      []viewerEvalMesh
 	FaceTexKey  string
+	faceMorphs  []ViewerFaceMorph
 	HiddenBangs map[string]bool
 	clipClocks  []viewerEvalClipClock
 }
@@ -192,12 +194,18 @@ func evaluateViewerTransportInForm(payload ModelViewerTransport, state map[strin
 		State:      resolved,
 		Meshes:     make([]viewerEvalMesh, len(payload.Meshes)),
 		FaceTexKey: ViewerFaceTexture(payload, resolved, form),
+		faceMorphs: payload.ResolveFaceMorphs(resolved, form),
 	}
 	for index, mesh := range payload.Meshes {
 		positionIndex := viewerEvalResolvePositionIndex(mesh.PositionVariants, resolved)
 		inForm := viewerFormVisible(mesh.Form, form)
+		offset, ok := mesh.OffsetVariants.resolve(resolved)
+		if !ok {
+			offset = mesh.OffsetY
+		}
 		evaluated.Meshes[index] = viewerEvalMesh{
 			ID:                   mesh.ID,
+			OffsetY:              offset,
 			Visible:              inForm && viewerEvalMeshVisible(mesh, resolved, positionIndex),
 			OriginalHairHidden:   inForm && viewerEvalDNFSatisfied(mesh.OriginalHairOverride, resolved),
 			TexKey:               viewerEvalResolveTexture(mesh.TextureVariants, mesh.TexKey, resolved),
@@ -221,6 +229,15 @@ func evaluateViewerTransportInForm(payload ModelViewerTransport, state map[strin
 	return evaluated
 }
 
+func (offsets modelViewerOffsets) resolve(state map[string]any) (float32, bool) {
+	for _, offset := range slices.Backward(offsets) {
+		if viewerEvalDNFSatisfied(offset.Conditions, state) {
+			return offset.OffsetY, true
+		}
+	}
+	return 0, false
+}
+
 func viewerEvalMeshVisible(mesh ModelViewerMeshTransport, resolved map[string]any, positionIndex *int) bool {
 	return viewerEvalDNFSatisfied(mesh.Conditions, resolved) &&
 		(len(mesh.PositionVariants) == 0 || positionIndex != nil)
@@ -239,6 +256,7 @@ func viewerEvalChoiceKeys(choices []ModelViewerTextureChoice, resolved map[strin
 // ViewerMeshState is how one mesh of a transport draws in a viewer state.
 type ViewerMeshState struct {
 	Visible         bool
+	OffsetY         float32
 	TexKey          string
 	NormalMapKey    string
 	LightMapKey     string
@@ -272,6 +290,7 @@ func EvaluateViewerState(
 		}
 		meshes[index] = ViewerMeshState{
 			Visible:         mesh.Visible,
+			OffsetY:         mesh.OffsetY,
 			TexKey:          mesh.TexKey,
 			NormalMapKey:    mesh.NormalMapKey,
 			LightMapKey:     mesh.LightMapKey,
@@ -346,11 +365,13 @@ type viewerBlockingVar struct {
 
 func viewerEvalStatesDiffer(left, right viewerEvalState) bool {
 	if len(left.Meshes) != len(right.Meshes) || left.FaceTexKey != right.FaceTexKey ||
+		!slices.Equal(left.faceMorphs, right.faceMorphs) ||
 		!maps.Equal(left.HiddenBangs, right.HiddenBangs) || !slices.Equal(left.clipClocks, right.clipClocks) {
 		return true
 	}
 	for index := range left.Meshes {
 		if left.Meshes[index].Visible != right.Meshes[index].Visible ||
+			left.Meshes[index].Visible && left.Meshes[index].OffsetY != right.Meshes[index].OffsetY ||
 			left.Meshes[index].OriginalHairHidden != right.Meshes[index].OriginalHairHidden ||
 			left.Meshes[index].TexKey != right.Meshes[index].TexKey ||
 			left.Meshes[index].NormalMapKey != right.Meshes[index].NormalMapKey ||
@@ -402,6 +423,9 @@ func buildViewerBlockingVars(payload ModelViewerTransport, testedVar string, sta
 	for _, mesh := range payload.Meshes {
 		addDNF(mesh.Conditions)
 		addDNF(mesh.OriginalHairOverride)
+		for _, offset := range mesh.OffsetVariants {
+			addDNF(offset.Conditions)
+		}
 		for _, variant := range mesh.PositionVariants {
 			addDNF(variant.Conditions)
 		}
@@ -413,6 +437,11 @@ func buildViewerBlockingVars(payload ModelViewerTransport, testedVar string, sta
 	}
 	for _, face := range payload.FaceTextures {
 		for _, variant := range face.Variants {
+			addDNF(variant.Conditions)
+		}
+	}
+	for _, morph := range payload.FaceMorphs {
+		for _, variant := range morph.Variants {
 			addDNF(variant.Conditions)
 		}
 	}

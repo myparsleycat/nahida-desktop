@@ -48,7 +48,7 @@ func (m *viewerMesh) vertexPosition(vertex uint32) vec3 {
 	if at+2 >= len(m.current) {
 		return vec3{}
 	}
-	return vec3{float64(m.current[at]), float64(m.current[at+1]), float64(m.current[at+2])}
+	return vec3{float64(m.current[at]), float64(m.current[at+1] + m.state.OffsetY), float64(m.current[at+2])}
 }
 
 // corners returns a face's index buffer entries and their current positions.

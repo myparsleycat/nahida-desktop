@@ -1227,16 +1227,21 @@ func (v *ModelViewer) modelBounds(skin *viewerMotion, world mat4) (vec3, vec3) {
 	if skin != nil {
 		minimum = vec3{math.Inf(1), math.Inf(1), math.Inf(1)}
 		maximum = vec3{math.Inf(-1), math.Inf(-1), math.Inf(-1)}
-		for _, box := range []viewerMotionBox{skin.restBox, skin.clipBox} {
-			if box.ok {
-				extendBounds(&minimum, &maximum, box.minimum, box.maximum, world)
+		clip := skin.clipBox
+		var low, high float32
+		for _, mesh := range skin.meshes {
+			draw := v.scene.meshes[mesh.index]
+			low, high = min(low, draw.state.OffsetY), max(high, draw.state.OffsetY)
+			if bounds := meshes[mesh.index].Bounds; bounds != nil && draw.vertexCount != mesh.vertices {
+				extendBounds(&minimum, &maximum, bounds.Min, bounds.Max, world)
 				found = true
 			}
 		}
-		for _, mesh := range skin.meshes {
-			bounds := meshes[mesh.index].Bounds
-			if bounds != nil && v.scene.meshes[mesh.index].vertexCount != mesh.vertices {
-				extendBounds(&minimum, &maximum, bounds.Min, bounds.Max, world)
+		clip.minimum[1] += float64(low)
+		clip.maximum[1] += float64(high)
+		for _, box := range []viewerMotionBox{skin.restBox, clip} {
+			if box.ok {
+				extendBounds(&minimum, &maximum, box.minimum, box.maximum, world)
 				found = true
 			}
 		}

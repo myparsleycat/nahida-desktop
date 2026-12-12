@@ -48,6 +48,7 @@ type viewerOriginal struct {
 	character       string
 	data            *modelviewer.CharacterOriginal
 	parts           []*viewerOriginalPart
+	faceMorphs      []modelviewer.ViewerFaceMorph
 	effects         []int
 	fills           map[int]viewerTextureFill
 	sharedOverrides map[int][]modelviewer.ModelViewerZZMITextureOverride
@@ -329,6 +330,7 @@ func (v *ModelViewer) loadOriginal(key viewerCharacterKey, c *viewerCharacter, p
 	}
 	input := viewerOriginalInput{
 		sources:       sources,
+		faceMorphs:    len(scene.transport.FaceMorphs) != 0,
 		faces:         map[string]modelviewer.ModelViewerTextureTransport{},
 		profile:       string(scene.transport.MaterialProfile),
 		reconstruct:   scene.transport.NormalXYReconstruct,
@@ -429,6 +431,7 @@ type viewerOriginalTools interface {
 type viewerOriginalInput struct {
 	props         bool
 	sources       []viewerOriginalSource
+	faceMorphs    bool
 	faces         map[string]modelviewer.ModelViewerTextureTransport
 	profile       string
 	reconstruct   bool
@@ -682,7 +685,7 @@ func buildViewerOriginal(
 			return fail(err)
 		}
 		upload := part.mesh.upload()
-		upload.static = len(part.weights) == 0
+		upload.static = len(part.weights) == 0 && (!part.head || !input.faceMorphs)
 		buffers, generation, err := uploadViewerMesh(upload)
 		if err != nil {
 			return fail(fmt.Errorf("upload original part %s: %w", part.label, err))
@@ -878,6 +881,19 @@ func (v *ModelViewer) updateOriginalVisibility(
 ) {
 	if o == nil {
 		return
+	}
+	if o.scene != nil && len(o.scene.transport.FaceMorphs) != 0 {
+		active := o.scene.transport.ResolveFaceMorphs(state, form)
+		if !slices.Equal(o.faceMorphs, active) {
+			o.faceMorphs = active
+			for _, part := range o.parts {
+				if part.head {
+					source := o.data.Parts[part.index]
+					part.mesh.positions, part.mesh.state.OffsetY = o.data.FacePositions(source, active)
+					part.morphGeometry(source.Targets)
+				}
+			}
+		}
 	}
 	if len(o.sharedOverrides) > 0 && o.sharedFills == nil {
 		o.sharedFills = make(map[int]viewerTextureFill, len(o.sharedOverrides))

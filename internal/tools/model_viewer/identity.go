@@ -23,6 +23,9 @@ func remapModelViewerTransportVariables(transport *ModelViewerTransport, names m
 		mesh := &transport.Meshes[meshIndex]
 		remapDNF(mesh.Conditions)
 		remapDNF(mesh.OriginalHairOverride)
+		for _, offset := range mesh.OffsetVariants {
+			remapDNF(offset.Conditions)
+		}
 		for _, variants := range mesh.textureVariantLists() {
 			for variantIndex := range variants {
 				remapDNF(variants[variantIndex].Conditions)
@@ -48,6 +51,11 @@ func remapModelViewerTransportVariables(transport *ModelViewerTransport, names m
 	for _, face := range transport.FaceTextures {
 		for variantIndex := range face.Variants {
 			remapDNF(face.Variants[variantIndex].Conditions)
+		}
+	}
+	for _, morph := range transport.FaceMorphs {
+		for _, variant := range morph.Variants {
+			remapDNF(variant.Conditions)
 		}
 	}
 	for _, override := range transport.bangOverrides {

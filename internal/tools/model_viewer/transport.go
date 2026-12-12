@@ -143,12 +143,14 @@ type ModelViewerBounds struct {
 }
 
 type ModelViewerMeshTransport struct {
-	AhaHead          AhaHeadPart `json:"ahaHead,omitempty"`
-	ID               string      `json:"id"`
-	Component        string      `json:"component"`
-	Form             string      `json:"form,omitempty"`
-	GeometryURL      string      `json:"geometryUrl"`
-	SourceIndicesURL string      `json:"sourceIndicesUrl,omitempty"`
+	AhaHead          AhaHeadPart        `json:"ahaHead,omitempty"`
+	ID               string             `json:"id"`
+	Component        string             `json:"component"`
+	Form             string             `json:"form,omitempty"`
+	OffsetY          float32            `json:"offsetY,omitempty"`
+	OffsetVariants   modelViewerOffsets `json:"offsetVariants,omitempty"`
+	GeometryURL      string             `json:"geometryUrl"`
+	SourceIndicesURL string             `json:"sourceIndicesUrl,omitempty"`
 	// BlendURL holds four bone groups then four UNORM16 weights per vertex, as uint16; BlendPalette names the
 	// bone palette the groups index, shared by meshes reading the same blend buffer.
 	BlendURL     string       `json:"blendUrl,omitempty"`
@@ -501,6 +503,7 @@ type ModelViewerTransport struct {
 	// FaceTextures are the diffuse textures mods put by hash on the face the game draws, which no mesh of the mod
 	// draws with.
 	FaceTextures   []ModelViewerFaceTexture `json:"faceTextures,omitempty"`
+	FaceMorphs     []GenshinFaceMorph       `json:"faceMorphs,omitempty"`
 	bangOverrides  []modelViewerBangOverride
 	preferRootForm bool
 }
@@ -539,6 +542,10 @@ func normalizeModelViewerTransportConditions(transport *ModelViewerTransport, tr
 		mesh := &transport.Meshes[meshIndex]
 		mesh.Conditions = normalizeModelViewerDNFWithTracked(mesh.Conditions, tracked)
 		mesh.OriginalHairOverride = normalizeModelViewerDNFWithTracked(mesh.OriginalHairOverride, tracked)
+		for i := range mesh.OffsetVariants {
+			offset := &mesh.OffsetVariants[i]
+			offset.Conditions = normalizeModelViewerDNFWithTracked(offset.Conditions, tracked)
+		}
 		for _, variants := range mesh.textureVariantLists() {
 			for variantIndex := range variants {
 				variants[variantIndex].Conditions = normalizeModelViewerDNFWithTracked(
@@ -569,6 +576,12 @@ func normalizeModelViewerTransportConditions(transport *ModelViewerTransport, tr
 				face.Variants[variantIndex].Conditions,
 				tracked,
 			)
+		}
+	}
+	for _, morph := range transport.FaceMorphs {
+		for i := range morph.Variants {
+			variant := &morph.Variants[i]
+			variant.Conditions = normalizeModelViewerDNFWithTracked(variant.Conditions, tracked)
 		}
 	}
 	for i := range transport.bangOverrides {

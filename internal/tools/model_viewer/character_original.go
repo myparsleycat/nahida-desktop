@@ -104,6 +104,7 @@ type CharacterOriginal struct {
 	Parts     []CharacterOriginalPart
 	// NodeNames names the skeleton nodes that the parts' Nodes index.
 	NodeNames []string
+	faceToMod motionAffine
 }
 
 // CharacterOriginalPart is one material of a mesh of the original model. Its vertices are in mod space, its UVs
@@ -421,6 +422,12 @@ func parseCharacterOriginal(compressed []byte, game string) (*CharacterOriginal,
 	}
 
 	original := &CharacterOriginal{Game: skeleton.Game, Character: doc.Extras.Character, NodeNames: skeleton.names}
+	if head := slices.Index(skeleton.names, "Bip001 Head"); skeleton.Game == "GIMI" && head >= 0 {
+		// GIMI face buffers use head-local coordinates. The hosted skeleton mirrors Unity's local X.
+		mirror := motionIdentity()
+		mirror[0] = -1
+		original.faceToMod = skeleton.toMod.mul(skeleton.nodes[head].world).mul(mirror)
+	}
 	for _, node := range doc.Nodes {
 		if node.Mesh == nil || node.Skin == nil || *node.Mesh < 0 || *node.Mesh >= len(doc.Meshes) ||
 			*node.Skin < 0 || *node.Skin >= len(doc.Skins) {

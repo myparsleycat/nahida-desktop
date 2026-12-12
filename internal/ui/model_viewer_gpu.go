@@ -221,7 +221,8 @@ type viewerMeshConstants struct {
 	matCaps        [modelviewer.MatCapLayers][4]float32
 	matCapMasks    uint32
 	matCapSRGB     uint32
-	_              [2]float32
+	offsetY        float32
+	_              float32
 }
 
 // Shader flags the renderer adds per mesh, matching FLAG_* in model_viewer.hlsl.
@@ -351,9 +352,9 @@ type viewerRenderer struct {
 	shadowDSV     d3d.DepthStencilView
 	shadowSRV     d3d.ShaderResourceView
 	shadowKey     viewerShadowKey
-	shadowCasters []int
+	shadowCasters []viewerShadowCaster
 	shadowBuffers []d3d.Buffer
-	casterScratch []int
+	casterScratch []viewerShadowCaster
 	bufferScratch []d3d.Buffer
 	shadowDrawn   bool
 	shadowSize    uint32
@@ -718,6 +719,11 @@ func (r *viewerRenderer) drawModel(
 		return r.drawScene(g.Context, rtv, f, scene, opts, targets)
 	}
 	return nil
+}
+
+type viewerShadowCaster struct {
+	index   int
+	offsetY float32
 }
 
 type viewerShadowKey struct {
@@ -1389,7 +1395,7 @@ func (r *viewerRenderer) drawShadowMap(
 			mesh.eyeShadow || mesh.info.AhaHead == modelviewer.AhaEyeSpecular {
 			continue
 		}
-		casters = append(casters, i)
+		casters = append(casters, viewerShadowCaster{i, mesh.state.OffsetY})
 		buffers = append(buffers, gpu.meshes[i].vertices)
 	}
 	for _, part := range originals {
@@ -1428,23 +1434,26 @@ func (r *viewerRenderer) drawShadowMap(
 	}
 	ctx.VSSetShader(r.shadowVS)
 	ctx.PSSetShader(d3d.PixelShader{})
-	// The shadow's vertex shader reads only whether the mesh is skinned and how far it morphs, so the constants
-	// change only with those.
 	written := false
 	var constants viewerMeshConstants
-	for _, i := range casters {
+	bind := func(flags uint32, morph, offsetY float32) error {
+		if written && flags == constants.flags && morph == constants.morphWeight && offsetY == constants.offsetY {
+			return nil
+		}
+		constants.flags, constants.morphWeight, constants.offsetY = flags, morph, offsetY
+		written = true
+		return d3d.WriteData(ctx, r.meshCB, []viewerMeshConstants{constants})
+	}
+	for _, caster := range casters {
+		i := caster.index
 		var flags uint32
 		if blend, ok := skin.blend(i, scene.meshes[i].vertexCount); ok {
 			flags = viewerFlagSkinned
 			ctx.VSSetShaderResources(14, blend)
 		}
 		morph := morphWeight(scene.meshes[i], gpu.meshes[i], opts.morph)
-		if !written || flags != constants.flags || morph != constants.morphWeight {
-			constants.flags, constants.morphWeight = flags, morph
-			if err := d3d.WriteData(ctx, r.meshCB, []viewerMeshConstants{constants}); err != nil {
-				return err
-			}
-			written = true
+		if err := bind(flags, morph, caster.offsetY); err != nil {
+			return err
 		}
 		if err := r.drawMeshWithExpression(ctx, gpu.meshes[i], nil, selection, true); err != nil {
 			return err
@@ -1459,12 +1468,8 @@ func (r *viewerRenderer) drawShadowMap(
 			flags = viewerFlagSkinned
 			ctx.VSSetShaderResources(14, part.blend)
 		}
-		if !written || flags != constants.flags || constants.morphWeight != 0 {
-			constants.flags, constants.morphWeight = flags, 0
-			if err := d3d.WriteData(ctx, r.meshCB, []viewerMeshConstants{constants}); err != nil {
-				return err
-			}
-			written = true
+		if err := bind(flags, 0, part.state.OffsetY); err != nil {
+			return err
 		}
 		if err := r.drawMeshWithExpression(ctx, part.gpu, nil, selection, true); err != nil {
 			return err
@@ -1529,6 +1534,7 @@ func meshMaterial(
 ) viewerMeshMaterial {
 	m := viewerMeshMaterial{constants: viewerMeshConstants{tint: [4]float32{1, 1, 1, 1}}}
 	c := &m.constants
+	c.offsetY = state.OffsetY
 	diffuse, hasDiffuse := textures(state.TexKey)
 	if hasDiffuse && state.TexKey != "" {
 		m.views[0] = diffuse.view

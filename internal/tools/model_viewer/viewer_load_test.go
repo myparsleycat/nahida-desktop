@@ -2457,6 +2457,92 @@ endif
 	}
 }
 
+func TestLoadModViewerDrawsReboundIBWithItsOwnOffset(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	writeTextureFile(t, dir, "split.ib", modelViewerUint32Bytes([]uint32{3, 4, 5}))
+	result := loadViewerFixture(t, dir, `[Constants]
+global $head = -0.25
+global $body = -0.125
+global persist $split = 1
+[KeySplit]
+type = cycle
+$split = 0,1
+[TextureOverrideCharIB]
+hash = 33333333
+handling = skip
+drawindexed = auto
+[TextureOverrideCharBody]
+hash = 33333333
+match_first_index = 10
+vb0 = ResourcePos
+vb1 = ResourceTc
+if $split == 1
+ib = ResourceSplitIB
+$\global\offset\offset = $head
+run = CommandList\global\offset\Offset
+drawindexed = 3, 0, 0
+ib = ResourceBodyIB
+$\global\offset\offset = $body
+run = CommandList\global\offset\Offset
+else
+ib = ResourceBodyIB
+drawindexed = 3, 0, 0
+ib = null
+endif
+[ResourceSplitIB]
+filename = split.ib
+format = DXGI_FORMAT_R32_UINT
+`+viewerBodyResources).result
+	for split, want := range [][]float64{{0}, {2.75, -0.125}} {
+		_, states := EvaluateViewerState(result, map[string]any{"split": split}, "")
+		var heights []float64
+		for i, state := range states {
+			if state.Visible {
+				heights = append(heights, result.Meshes[i].Bounds.Min[1])
+			}
+		}
+		if !slices.Equal(heights, want) {
+			t.Errorf("split=%d: visible draw heights = %v, want %v", split, heights, want)
+		}
+	}
+}
+
+func TestLoadModViewerConditionalOffset(t *testing.T) {
+	t.Parallel()
+	result := loadViewerMod(t, t.TempDir(), `[Constants]
+global persist $height = 0
+[KeyHeight]
+type = cycle
+$height = 0,1,2
+[TextureOverrideBody]
+ib = ResourceBodyIB
+vb0 = ResourcePos
+vb1 = ResourceTc
+if $height == 1
+    $\global\offset\offset = -0.25
+else
+    $\global\offset\offset = -0.125
+endif
+if $height != 0
+    run = CommandList\global\offset\Offset
+endif
+drawindexed = auto
+`+viewerBodyResources)
+	for height, want := range []float32{0, -0.25, -0.125} {
+		_, states := EvaluateViewerState(result, map[string]any{"height": height}, "")
+		if got := states[0].OffsetY; got != want {
+			t.Errorf("height=%d: offset = %v, want %v", height, got, want)
+		}
+	}
+	if !viewerEvalStatesDiffer(
+		evaluateViewerTransport(result, nil),
+		evaluateViewerTransport(result, map[string]any{"height": 1}),
+	) {
+		t.Fatal("enabling the offset did not change the preview")
+	}
+}
+
 func TestLoadModViewerResolvesVarDrawindexedAndHidesUnusedAutoDraws(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "mod.ini"), []byte(`[Constants]

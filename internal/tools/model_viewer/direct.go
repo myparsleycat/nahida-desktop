@@ -40,6 +40,8 @@ type modelViewerDirectMesh struct {
 	zzmiHashTextures       []familyRoleSection
 	textureAssignments     []modelViewerDirectTextureAssignment
 	matCapParameters       []modelViewerMatCapParameter
+	offsetY                float32
+	offsetVariants         modelViewerOffsets
 	positionAssignments    []modelViewerDirectPositionAssignment
 	textureAuthored        bool
 	textureDumpInferred    bool
@@ -99,6 +101,9 @@ func modelViewerDirectGatingVariables(transport *ModelViewerTransport) map[strin
 	for _, mesh := range transport.Meshes {
 		addDNF(mesh.Conditions)
 		addDNF(mesh.OriginalHairOverride)
+		for _, offset := range mesh.OffsetVariants {
+			addDNF(offset.Conditions)
+		}
 		for _, variants := range mesh.textureVariantLists() {
 			for _, variant := range variants {
 				addDNF(variant.Conditions)
@@ -113,6 +118,11 @@ func modelViewerDirectGatingVariables(transport *ModelViewerTransport) map[strin
 	}
 	for _, face := range transport.FaceTextures {
 		for _, variant := range face.Variants {
+			addDNF(variant.Conditions)
+		}
+	}
+	for _, morph := range transport.FaceMorphs {
+		for _, variant := range morph.Variants {
 			addDNF(variant.Conditions)
 		}
 	}
@@ -832,6 +842,8 @@ func buildModelViewerDirectMeshPayload(
 		AhaHead:             mesh.ahaHead,
 		Component:           mesh.component,
 		Form:                mesh.form,
+		OffsetY:             mesh.offsetY,
+		OffsetVariants:      mesh.offsetVariants,
 		Conditions:          mesh.conditions,
 		TextureVariants:     []ModelViewerTextureVariant{},
 		NormalMapVariants:   []ModelViewerTextureVariant{},

@@ -51,7 +51,8 @@ cbuffer Mesh : register(b1) {
     float4 matCaps[3];  // blend mode, opacity, strength, mask opacity
     uint matCapMasks;
     uint matCapSRGB;
-    float2 matCapPadding;
+    float offsetY;
+    float matCapPadding;
 };
 
 // The character's stock material values, laid out as characterMaterial in model_viewer_character_material.go, which
@@ -306,8 +307,14 @@ VSIn skin(VSIn i, uint id, uint meshFlags) {
     return i;
 }
 
-VSOut vs_main(VSIn i, uint id : SV_VertexID) {
+VSIn posedVertex(VSIn i, uint id) {
     i = skin(morph(i, morphWeight, recordMorph), id, flags);
+    i.pos.y += offsetY;
+    return i;
+}
+
+VSOut vs_main(VSIn i, uint id : SV_VertexID) {
+    i = posedVertex(i, id);
     VSOut o;
     float4 worldPos = mul(world, float4(i.pos, 1));
     o.pos = mul(viewProj, worldPos);
@@ -334,7 +341,7 @@ struct DepthOut {
 };
 
 DepthOut depthVertex(VSIn i, uint id, float4x4 projection) {
-    i = skin(morph(i, morphWeight, recordMorph), id, flags);
+    i = posedVertex(i, id);
     DepthOut o;
     o.pos = mul(projection, mul(world, float4(i.pos, 1)));
     o.uv = textureUV(i.uv);
@@ -1567,7 +1574,7 @@ OutlineOut srmiOutline(VSIn i) {
 // width that grows with distance in two linear pieces and scales with the vertex colour's alpha, and it is
 // pushed slightly away from the camera.
 OutlineOut vs_outline(VSIn i, uint id : SV_VertexID) {
-    i = skin(morph(i, morphWeight, recordMorph), id, flags);
+    i = posedVertex(i, id);
     uint mode = toonMode();
     if (mode == TOON_SRMI) return srmiOutline(i);
     if (mode == TOON_ZZMI) return zzmiOutline(i);

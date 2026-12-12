@@ -565,7 +565,18 @@ func writeModelViewerPayload(
 	meshErrors := make([]error, len(transport.Meshes))
 	for meshIndex := range transport.Meshes {
 		group.Go(func() error {
-			meshErrors[meshIndex] = writeMesh(&transport.Meshes[meshIndex], meshes[meshIndex])
+			mesh := &transport.Meshes[meshIndex]
+			meshErrors[meshIndex] = writeMesh(mesh, meshes[meshIndex])
+			if b := mesh.Bounds; b != nil && (mesh.OffsetY != 0 || len(mesh.OffsetVariants) > 0) {
+				low, high := float64(mesh.OffsetY), float64(mesh.OffsetY)
+				for _, variant := range mesh.OffsetVariants {
+					low, high = min(low, float64(variant.OffsetY)), max(high, float64(variant.OffsetY))
+				}
+				b.Min[1] += low
+				b.Max[1] += high
+				b.Center[1] += (low + high) / 2
+				b.Radius += (high - low) / 2
+			}
 			// The session now owns the mesh, so the attributes need not outlive the remaining writes.
 			meshes[meshIndex] = modelViewerMeshPayload{}
 			return meshErrors[meshIndex]

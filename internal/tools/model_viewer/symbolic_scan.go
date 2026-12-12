@@ -3,6 +3,7 @@ package modelviewer
 import (
 	"fmt"
 	"maps"
+	"math"
 	"regexp"
 	"slices"
 	"sort"
@@ -62,10 +63,15 @@ type modelViewerSymbolicSectionState struct {
 	// only grows, so their later histories are resolved per draw without trying that again.
 	unsureTextures        map[string]bool
 	thisHistory           []modelViewerSymbolicAssignment
+	face                  *genshinFaceBindings
 	resolvedThis          []modelViewerSymbolicAssignment
 	nonDiffuse            []string
 	draws                 []modelViewerDirectDrawRecord
 	explicitDraw          bool
+	sharedAuto            bool
+	pendingIB             ModelViewerDNF
+	pendingOffsets        modelViewerOffsets
+	offsets               modelViewerOffsets
 	nestedSkip            ModelViewerDNF
 	streamOutputChanged   ModelViewerDNF
 	originalOverride      *ModelViewerDNF
@@ -108,6 +114,7 @@ type modelViewerSymbolicPostRun struct {
 // later ones, which only read them; defaults must not change between scans.
 type modelViewerSymbolicRootScanner struct {
 	sections       []modINISection
+	faceShaders    map[string]genshinFaceShader
 	lookup         map[string]modINISection
 	variables      modelViewerConditionVariables
 	streamCaptures *modelViewerGameStreamCaptures
@@ -141,6 +148,9 @@ func (s *modelViewerSymbolicRootScanner) scan(
 		textures:         make(map[string][]modelViewerSymbolicAssignment),
 		originalOverride: originalOverride,
 	}
+	if len(s.faceShaders) > 0 {
+		state.face = &genshinFaceBindings{shaders: s.faceShaders}
+	}
 	visiting := map[string]bool{modelViewerNormalizeKey(section.Header + section.Name): true}
 	if err := ctx.scan(section.Lines, state, nil, visiting); err != nil {
 		return nil, modelViewerConditionVariables{}, err
@@ -164,6 +174,22 @@ func collectModelViewerSymbolicDrawRecords(
 	var fallback []modelViewerSymbolicAssignment
 	seenFallback := map[string]bool{}
 	walks := &modelViewerAssignmentWalks{}
+	sharedAuto := make(map[string]bool)
+	for _, section := range sections {
+		if !strings.EqualFold(section.Header, "TextureOverride") || !sectionHandlingSkip(section) ||
+			!strings.EqualFold(modelViewerSectionValue(section, "drawindexed"), "auto") ||
+			modelViewerSectionValue(section, "ib") != "" || isModelViewerPreviewSkippedOverride(section.Name) {
+			continue
+		}
+		filtered := slices.ContainsFunc(section.Lines, func(line string) bool {
+			line = strings.ToLower(strings.TrimSpace(line))
+			return strings.HasPrefix(line, "if ") ||
+				strings.HasPrefix(line, "match_") && !strings.HasPrefix(line, "match_priority")
+		})
+		if hash := sectionMatchMeta(section).hash; !filtered && hash != "" {
+			sharedAuto[hash] = true
+		}
+	}
 	for _, section := range sections {
 		if !strings.EqualFold(section.Header, "TextureOverride") {
 			continue
@@ -175,6 +201,8 @@ func collectModelViewerSymbolicDrawRecords(
 		ctx.assigned = nil
 		ctx.derived = nil
 		state := &modelViewerSymbolicSectionState{
+			sharedAuto: modelViewerSectionValue(section, "match_first_index") != "" &&
+				sharedAuto[sectionMatchMeta(section).hash],
 			buffers:  make(map[string][]modelViewerSymbolicAssignment),
 			textures: make(map[string][]modelViewerSymbolicAssignment),
 			walks:    walks,
@@ -187,12 +215,13 @@ func collectModelViewerSymbolicDrawRecords(
 		); err != nil {
 			return nil, nil, err
 		}
-		// EFMI overrides skip through their shared dispatcher, so a draw callback
-		// with its drawindexed removed hides the component instead of drawing it.
-		// The implicit draw survives only in states where that skip is not reached.
-		if !state.explicitDraw && !sectionHandlingSkip(section) {
+		// A shared drawindexed=auto uses the IB left by the component after it draws its split parts.
+		if !sectionHandlingSkip(section) && (!state.explicitDraw || len(state.pendingIB) > 0) {
 			conditions := modelViewerDNFTrue()
-			if efmi {
+			if state.explicitDraw {
+				conditions = state.pendingIB
+			} else if efmi {
+				// The shared EFMI dispatcher can skip the original draw even without a draw in the callback.
 				conditions = modelViewerDNFNot(state.nestedSkip)
 			}
 			records := ctx.implicitRecords(state, conditions)
@@ -350,10 +379,38 @@ func (c *modelViewerSymbolicScanContext) scan(
 			c.assignMatCapParameter(state, assignmentKey, value, conditions)
 		}
 		c.recordAssignment(assignmentKey, value, len(stack), conditions)
+		if state.face != nil && strings.EqualFold(value, "copy this") {
+			state.face.copyThis(modelViewerResourceToken(key), conditions)
+		}
+		if strings.EqualFold(key, `$\global\offset\offset`) {
+			if modelViewerDNFIsTrue(conditions) {
+				state.pendingOffsets = nil
+			}
+			resolved, ok := c.numericExpressionValues(value, c.variables.defaults)
+			if !ok {
+				continue
+			}
+			for _, item := range resolved.values {
+				when := modelViewerDNFAnd(item.conditions, conditions)
+				if len(when) != 0 && math.Abs(item.value) <= math.MaxFloat32 {
+					state.pendingOffsets = append(state.pendingOffsets, modelViewerOffset{when, float32(item.value)})
+				}
+			}
+			continue
+		}
 		if capture := c.vertexCapture; capture != nil && capture.target != "" && strings.EqualFold(key, "vb0") {
 			capture.changedVB0 = modelViewerDNFMergeExact(capture.changedVB0, conditions)
 		}
 		if nested := modelViewerNestedSectionName(key, value); nested != "" {
+			if strings.EqualFold(nested, `CommandList\global\offset\Offset`) ||
+				strings.EqualFold(nested, `CommandList\global\offset\OffsetFace`) {
+				if modelViewerDNFIsTrue(conditions) {
+					state.offsets = slices.Clone(state.pendingOffsets)
+				} else {
+					state.offsets = state.pendingOffsets.appendWithin(state.offsets, conditions)
+				}
+				continue
+			}
 			if c.matCap && strings.EqualFold(key, "run") {
 				if command := matCapCommand.FindStringSubmatch(nested); command != nil {
 					state.applyMatCapCommand(command[1], conditions)
@@ -376,6 +433,9 @@ func (c *modelViewerSymbolicScanContext) scan(
 			}
 			if !bounded {
 				continue
+			}
+			if state.face != nil && strings.EqualFold(key, "run") {
+				state.face.dispatch(name, conditions)
 			}
 			c.expansions++
 			next := cloneModelViewerVisited(visiting)
@@ -421,6 +481,9 @@ func (c *modelViewerSymbolicScanContext) scan(
 			}
 			if resource != "" && (!cleared ||
 				(c.vertexCapture != nil || !c.resourcesOnly) && strings.EqualFold(key, "ib")) {
+				if state.sharedAuto && strings.EqualFold(key, "ib") && !cleared {
+					state.pendingIB = modelViewerDNFMergeExact(state.pendingIB, conditions)
+				}
 				state.buffers[strings.ToLower(key)] = append(
 					state.buffers[strings.ToLower(key)],
 					modelViewerSymbolicAssignment{
@@ -436,6 +499,13 @@ func (c *modelViewerSymbolicScanContext) scan(
 				continue
 			}
 			state.explicitDraw = true
+			if len(state.pendingIB) > 0 {
+				if remaining, exact := excludeModelViewerConditions(state.pendingIB, conditions); exact {
+					state.pendingIB = remaining
+				} else {
+					state.pendingIB = nil
+				}
+			}
 			state.rabbitFXCutoutPending = false
 			c.draws++
 			if c.draws > maxModelViewerDraws {
@@ -467,6 +537,9 @@ func (c *modelViewerSymbolicScanContext) scan(
 				continue
 			}
 			if modelViewerNormalizeKey(key) == "this" {
+				if state.face != nil {
+					state.face.bind(resource, conditions)
+				}
 				state.resolvedThis = nil
 				state.thisHistory = append(
 					state.thisHistory,
@@ -719,6 +792,32 @@ func (c *modelViewerSymbolicScanContext) copyBuffer(
 	delete(s.resolvedBuffers, key)
 }
 
+type modelViewerOffset struct {
+	Conditions ModelViewerDNF `json:"conditions"`
+	OffsetY    float32        `json:"offsetY,omitempty"`
+}
+
+type modelViewerOffsets []modelViewerOffset
+
+func (offsets modelViewerOffsets) appendWithin(out modelViewerOffsets, scope ModelViewerDNF) modelViewerOffsets {
+	for _, item := range offsets {
+		item.Conditions = modelViewerDNFAnd(item.Conditions, scope)
+		if len(item.Conditions) != 0 {
+			out = append(out, item)
+		}
+	}
+	return out
+}
+
+func (offsets modelViewerOffsets) forDraw(scope ModelViewerDNF) (float32, modelViewerOffsets) {
+	for i, item := range slices.Backward(offsets) {
+		if modelViewerDNFGroupsCover(item.Conditions, scope) {
+			return item.OffsetY, offsets[i+1:].appendWithin(nil, scope)
+		}
+	}
+	return 0, offsets.appendWithin(nil, scope)
+}
+
 func (c *modelViewerSymbolicScanContext) snapshotRecords(
 	state *modelViewerSymbolicSectionState,
 	draw modelViewerDrawInstruction,
@@ -767,6 +866,7 @@ func (c *modelViewerSymbolicScanContext) snapshotRecords(
 	for _, variant := range states {
 		recordDraw := draw
 		recordDraw.IBResourceName = variant.state.ib
+		offsetY, offsetVariants := state.offsets.forDraw(variant.conditions)
 		records = append(records, modelViewerDirectDrawRecord{
 			sectionName:      c.sectionName,
 			commandForm:      c.commandForm,
@@ -779,12 +879,15 @@ func (c *modelViewerSymbolicScanContext) snapshotRecords(
 			otherState:       modelViewerSymbolicOtherStateTextures(state, drawConditions),
 			thisFiles:        thisFiles,
 			conditions:       cloneModelViewerDNF(variant.conditions),
+			offsetY:          offsetY,
+			offsetVariants:   offsetVariants,
 			draw:             recordDraw,
 			auto:             auto,
 			shaderFiltered:   shaderFiltered,
 			zzmiSkinTexture:  modelViewerDNFGroupsCover(state.zzmiSkinTexture, variant.conditions),
-			foreignIB: len(state.buffers["ib"]) > 0 && modelViewerNormalizeKey(variant.state.ib) !=
-				modelViewerNormalizeKey(state.buffers["ib"][0].resource),
+			foreignIB: len(state.buffers["ib"]) > 0 &&
+				modelViewerNormalizeKey(variant.state.ib) !=
+					modelViewerNormalizeKey(state.buffers["ib"][0].resource),
 		})
 	}
 	return records
@@ -888,6 +991,9 @@ func (c *modelViewerSymbolicScanContext) implicitRecords(
 	records := c.snapshotRecords(state, modelViewerDrawInstruction{}, true, conditions, nil)
 	for index := range records {
 		records[index].implicit = true
+		if state.explicitDraw {
+			records[index].foreignIB = false
+		}
 	}
 	return records
 }

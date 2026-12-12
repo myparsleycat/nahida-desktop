@@ -202,6 +202,9 @@ func (t *Service) loadModViewer(
 	if payloadErr != nil {
 		return ModelViewerTransport{}, payloadErr
 	}
+	if transport.MaterialProfile == modelViewerGIMIProfile {
+		transport.FaceMorphs = prepared.genshinFaceMorphs(folder)
+	}
 	prepared.cache.releaseAll()
 	prepared.textures = nil // Extracted payloads now own the mesh attributes.
 	runtime.GC()
