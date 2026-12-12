@@ -262,8 +262,9 @@ func (v *ModelViewer) applyMotionBlend(
 
 	m.replaceBlend(i, "", nil, nil)
 	ctx, post, motion := m.beginBlendLoad(v.ctx, i), v.poster(), m.motion
+	source := modelviewer.MotionPalette{Positions: positions, Blend: blend, Reference: m.paletteReferences[palette]}
 	go func() {
-		palettes, err := motion.MapPalettes(ctx, []modelviewer.MotionPalette{{Positions: positions, Blend: blend}})
+		palettes, err := motion.MapPalettes(ctx, []modelviewer.MotionPalette{source})
 		post(func() {
 			// A cancelled mapping records nothing, so the next update maps again.
 			if ctx.Err() != nil {

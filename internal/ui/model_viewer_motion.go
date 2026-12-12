@@ -66,8 +66,9 @@ type viewerMotion struct {
 	// palettes maps each blend palette's groups to skeleton nodes, as packMotionBlend takes them; a negative entry
 	// maps a group to no node. paletteEvidence counts, by palette and group, the most weighted vertices MapPalettes has
 	// seen for the group.
-	palettes        map[string][]int32
-	paletteEvidence map[string][]int32
+	palettes          map[string][]int32
+	paletteEvidence   map[string][]int32
+	paletteReferences map[string]modelviewer.MotionReference
 	// blendLoads cancels, by scene mesh, the bone weight read or palette mapping still running for it.
 	blendLoads map[int]context.CancelFunc
 	// anchorNodes holds, by scene mesh, the node that turns the mesh's face direction, or -1.
@@ -551,11 +552,21 @@ func loadViewerMotion(
 		m.anchorNodes[i] = -1
 	}
 	paletteSources := make([]modelviewer.MotionPalette, len(order))
+	m.paletteReferences = make(map[string]modelviewer.MotionReference, len(order))
 	for i, name := range order {
-		for _, mesh := range palettes[name] {
+		var reference modelviewer.MotionReference
+		for j, mesh := range palettes[name] {
 			paletteSources[i].Positions = append(paletteSources[i].Positions, mesh.positions...)
 			paletteSources[i].Blend = append(paletteSources[i].Blend, mesh.blend...)
+			drawReference := motion.ReferenceForDraws(sources[mesh.index].info.MotionDraws)
+			if j == 0 {
+				reference = drawReference
+			} else if reference != drawReference {
+				reference = modelviewer.MotionReference{}
+			}
 		}
+		paletteSources[i].Reference = reference
+		m.paletteReferences[name] = reference
 	}
 	mapped, err := motion.MapPalettes(ctx, paletteSources)
 	if err != nil {

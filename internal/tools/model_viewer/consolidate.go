@@ -133,6 +133,11 @@ func dedupeModelViewerMeshes(
 				if !reflect.DeepEqual(target.ZZMISkinTextures, mesh.ZZMISkinTextures) {
 					target.ZZMISkinTextures = nil
 				}
+				for _, draw := range mesh.MotionDraws {
+					if !slices.Contains(target.MotionDraws, draw) {
+						target.MotionDraws = append(target.MotionDraws, draw)
+					}
+				}
 				removed[index] = true
 				aliases[mesh.ID] = transport.Meshes[earlier].ID
 				duplicate = true

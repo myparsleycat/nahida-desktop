@@ -32,6 +32,7 @@ type modelViewerDirectMesh struct {
 	geometry         *modelViewerGeometry
 	// blend is the buffer holding the bone weights of the position rows, or nil.
 	blend                  *modelViewerBlendSource
+	motionDraw             MotionDraw
 	conditions             ModelViewerDNF
 	originalHairOverride   ModelViewerDNF
 	zzmiSkinTexture        bool
@@ -855,6 +856,9 @@ func buildModelViewerDirectMeshPayload(
 	if blend := readModelViewerMeshBlend(cache, mesh.blend, mesh.geometry.SourceIndices,
 		len(mesh.geometry.Position)/3); blend != nil {
 		payload.Blend, item.BlendPalette = blend, mesh.blend.palette
+		if mesh.motionDraw.Hash != "" {
+			item.MotionDraws = []MotionDraw{mesh.motionDraw}
+		}
 	}
 	if len(mesh.positionAssignments) > 0 {
 		for _, assignment := range mesh.positionAssignments {

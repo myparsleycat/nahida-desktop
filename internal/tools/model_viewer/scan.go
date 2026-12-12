@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -649,6 +650,10 @@ func buildModelViewerDirectScannedMeshesPrepared(
 	globalBuffers := collectModelViewerGlobalBuffers(sections, variables, resources, resourceMap)
 	conditionVariables := buildModelViewerConditionVariables(sections, variables)
 	overrideHashes := collectModelViewerOverrideHashes(sections)
+	var motionDraws map[string]MotionDraw
+	if zzmi {
+		motionDraws = collectMotionDraws(sections, overrideHashes)
+	}
 	hairOverrides, err := collectModelViewerOriginalHairOverrides(sections, conditionVariables)
 	if err != nil {
 		return nil, nil, err
@@ -984,6 +989,9 @@ func buildModelViewerDirectScannedMeshesPrepared(
 
 				carrierRows: record.draw.BaseVertex - vertexBase,
 			},
+		}
+		if !record.foreignIB {
+			mesh.motionDraw = motionDraws[modelViewerNormalizeKey(record.sectionName)]
 		}
 		mesh.originalHairOverride = cloneModelViewerDNF(
 			hairOverrides[overrideHashes[modelViewerNormalizeKey(record.sectionName)]],
@@ -1468,6 +1476,22 @@ func collectModelViewerOverrideHashes(sections []modINISection) map[string]strin
 		}
 	}
 	return hashes
+}
+
+func collectMotionDraws(sections []modINISection, hashes map[string]string) map[string]MotionDraw {
+	draws := make(map[string]MotionDraw)
+	for _, section := range sections {
+		name := modelViewerNormalizeKey(section.Name)
+		hash := hashes[name]
+		if hash == "" || !strings.EqualFold(section.Header, "TextureOverride") {
+			continue
+		}
+		first, err := strconv.Atoi(modelViewerSectionValue(section, "match_first_index"))
+		if err == nil && first >= 0 {
+			draws[name] = MotionDraw{Hash: hash, FirstIndex: first}
+		}
+	}
+	return draws
 }
 
 func extractSectionHash(name string) string {

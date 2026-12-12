@@ -6,6 +6,7 @@ import (
 	"math"
 	"runtime"
 	"slices"
+	"strings"
 
 	"golang.org/x/sync/errgroup"
 )
@@ -37,6 +38,9 @@ const (
 	// motionSkinShare is the share of a palette's nearest reference vertices that one skin must hold for the palette
 	// to be matched to it.
 	motionSkinShare = 0.75
+	// motionPelvisHintCoverage is the fraction of a group's weighted reference coverage a draw must retain to
+	// map the group to a pelvis joint. Torso and hanging accessories can be batched into the same draw.
+	motionPelvisHintCoverage = 0.25
 	// motionMapGroups bounds the vertex groups a palette is mapped for.
 	motionMapGroups = 4096
 	// motionIdentityShare is the share of the votes that keeps a palette in a skin's joint order.
@@ -70,6 +74,40 @@ const (
 type MotionPalette struct {
 	Positions []float32
 	Blend     []uint16
+	Reference MotionReference
+}
+
+type MotionDraw struct {
+	Hash       string `json:"hash"`
+	FirstIndex int    `json:"firstIndex"`
+}
+
+// MotionReference identifies the skin and leg branches for a known lower-body draw. Its zero value has no hint.
+type MotionReference struct {
+	skin     int
+	legRoots [2]int
+	known    bool
+}
+
+var zzmiMotionDrawMeshes = map[string]map[MotionDraw]string{
+	"alice":  {{Hash: "625c2692", FirstIndex: 0}: "Alice_Body_3"},
+	"yuzuha": {{Hash: "73757570", FirstIndex: 0}: "Yuzuha_Body_2"},
+}
+
+// ReferenceForDraws resolves aliases of the same draw, including older game hashes retained by the mod.
+func (m *CharacterMotion) ReferenceForDraws(draws []MotionDraw) MotionReference {
+	var reference MotionReference
+	for _, draw := range draws {
+		hint := m.drawReferences[draw]
+		if !hint.known {
+			continue
+		}
+		if reference.known && reference != hint {
+			return MotionReference{}
+		}
+		reference = hint
+	}
+	return reference
 }
 
 // motionVotes is what the vertices of one palette tell about its groups, each vertex counting by how close it lies
@@ -119,7 +157,7 @@ type motionReferenceWeight struct {
 //
 // Groups of different palettes linked by seam vertices (see motionSeamLinks), as the upper and lower body of a ZZMI
 // mod are at the waist, pool their votes and take one node, preferring the nodes that the skins of all of them hold.
-// A pool holds at most one group of each palette.
+// A pool holds at most one group of each palette. A known lower-body draw can then refine its own groups.
 func (m *CharacterMotion) MapPalettes(ctx context.Context, palettes []MotionPalette) ([][]int32, error) {
 	out := make([][]int32, len(palettes))
 	nodes := len(m.nodes)
@@ -330,8 +368,49 @@ func (m *CharacterMotion) MapPalettes(ctx context.Context, palettes []MotionPale
 				out[i][group] = chosen[classOf[offsets[i]+group]]
 			}
 		}
+		palette := palettes[i]
+		if palette.Reference.known && palette.Reference.skin != v.skin {
+			m.refineLowerBodyMapping(grid, palette, v, out[i])
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+		}
 	}
 	return out, nil
+}
+
+// A lower-body draw can include accessories. Its nearest reference vertices can disambiguate a leg or pelvis joint.
+// Apply this after seam mapping so an overlapping garment cannot inherit a hint from another palette.
+func (m *CharacterMotion) refineLowerBodyMapping(
+	grid map[[3]int32][]int32,
+	palette MotionPalette,
+	baseline motionVotes,
+	mapping []int32,
+) {
+	reference := palette.Reference
+	vertices := min(len(palette.Positions)/3, len(palette.Blend)/8)
+	local := m.gatherVotes(grid, palette, vertices, len(mapping), reference.skin)
+	for group := range mapping {
+		best := local.bestGroupNode(group)
+		if best < 0 || int32(best) == mapping[group] || baseline.kept[group] >= 0 ||
+			best == baseline.bestGroupNode(group) {
+			continue
+		}
+		if local.norms[group] >= motionPelvisHintCoverage*baseline.norms[group] {
+			name := m.NodeName(best)
+			if name == "Bip001 Pelvis" || strings.HasPrefix(name, "Skn_L_Pelvis_") ||
+				strings.HasPrefix(name, "Skn_R_Pelvis_") {
+				mapping[group] = int32(best)
+				continue
+			}
+		}
+		for node := best; node >= 0; node = m.nodes[node].parent {
+			if node == reference.legRoots[0] || node == reference.legRoots[1] {
+				mapping[group] = int32(best)
+				break
+			}
+		}
+	}
 }
 
 // votePalette gathers the votes of one palette's vertices through the reference vertices bucketed in grid. Votes

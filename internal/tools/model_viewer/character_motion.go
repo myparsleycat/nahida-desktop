@@ -428,7 +428,8 @@ type CharacterMotion struct {
 	unit float64
 	refs []motionReference
 	// skins lists the joint nodes of each skin in palette order.
-	skins [][]int
+	skins          [][]int
+	drawReferences map[MotionDraw]MotionReference
 	// stowKept marks the joints most clips put away, which no clip or part of one puts away.
 	stowKept []bool
 }
@@ -965,10 +966,33 @@ func (m *CharacterMotion) readSkins(doc *characterGLTF, accessor func(int, int) 
 	if err != nil {
 		return err
 	}
+	var drawMeshes map[MotionDraw]string
+	var legRoots [2]int
+	if m.Game == "ZZMI" {
+		drawMeshes = zzmiMotionDrawMeshes[m.Character]
+	}
+	if len(drawMeshes) > 0 {
+		legRoots = [2]int{slices.Index(m.names, "Bip001 L Thigh"), slices.Index(m.names, "Bip001 R Thigh")}
+		if legRoots[0] < 0 || legRoots[1] < 0 {
+			drawMeshes = nil
+		} else {
+			m.drawReferences = make(map[MotionDraw]MotionReference, len(drawMeshes))
+		}
+	}
 	for _, node := range doc.Nodes {
 		if node.Mesh == nil || node.Skin == nil || *node.Mesh < 0 || *node.Mesh >= len(doc.Meshes) ||
 			*node.Skin < 0 || *node.Skin >= len(doc.Skins) {
 			continue
+		}
+		for draw, name := range drawMeshes {
+			if node.Name != name {
+				continue
+			}
+			if reference, exists := m.drawReferences[draw]; !exists {
+				m.drawReferences[draw] = MotionReference{skin: *node.Skin, legRoots: legRoots, known: true}
+			} else if reference.skin != *node.Skin {
+				m.drawReferences[draw] = MotionReference{}
+			}
 		}
 		skin := doc.Skins[*node.Skin]
 		toMod := m.toMod.mul(binds[*node.Skin])

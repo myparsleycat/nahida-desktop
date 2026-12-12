@@ -1227,6 +1227,74 @@ func TestCharacterMotion_MapPalettesOwnSkin(t *testing.T) {
 	}
 }
 
+func TestCharacterMotion_MapPalettesUsesOriginalDraw(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	writeTextureFile(t, dir, "blend.buf", viewerTestBlendWeights(4))
+	fixture := loadViewerFixture(t, dir, `[TextureOverrideReplacement]
+hash = 625c2692
+match_first_index = 0
+ib = ResourceBodyIB
+vb0 = ResourcePos
+vb1 = ResourceTc
+vb2 = ResourceReplacementBlend
+Resource\ZZMI\Diffuse = null
+run = CommandList\ZZMI\SetTextures
+drawindexed = 3, 0, 0
+
+[ResourceReplacementBlend]
+filename = blend.buf
+stride = 32
+`+viewerBodyResources)
+	if len(fixture.result.Meshes) != 1 {
+		t.Fatalf("loaded %d meshes, want 1", len(fixture.result.Meshes))
+	}
+
+	m := mirroredTestMotion(t)
+	m.names = []string{"Bip001 Pelvis", "Bip001 L Thigh", "clothing"}
+	m.skins = [][]int{{0, 1}, {2}}
+	m.drawReferences = map[MotionDraw]MotionReference{
+		{Hash: "625c2692", FirstIndex: 0}: {skin: 0, legRoots: [2]int{1, -1}, known: true},
+	}
+	m.refs = nil
+	var hinted, clothing MotionPalette
+	for _, y := range []float32{-0.005, 0, 0.005} {
+		leg, accessory := [3]float32{-0.3, y, 0}, [3]float32{0.3, y, 0}
+		addTestVertices(&hinted, fullTestWeight(4), leg, [3]float32{leg[0], y + 0.001, 0})
+		addTestVertices(&hinted, fullTestWeight(5), accessory)
+		addTestVertices(&clothing, fullTestWeight(7), leg)
+		m.refs = append(m.refs,
+			motionReference{position: leg, skin: 1, nodes: [4]int32{2, -1, -1, -1}, weights: [4]float32{1}},
+			motionReference{position: accessory, skin: 1, nodes: [4]int32{2, -1, -1, -1}, weights: [4]float32{1}},
+			motionReference{
+				position: [3]float32{leg[0], y, 0.009},
+				nodes:    [4]int32{1, -1, -1, -1},
+				weights:  [4]float32{1},
+			},
+			motionReference{
+				position: [3]float32{accessory[0], y, 0.02},
+				nodes:    [4]int32{0, -1, -1, -1},
+				weights:  [4]float32{1},
+			},
+		)
+	}
+	hinted.Reference = m.ReferenceForDraws(fixture.result.Meshes[0].MotionDraws)
+	mapped, err := m.MapPalettes(t.Context(), []MotionPalette{hinted, clothing})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := mapped[0][4]; got != 1 {
+		t.Errorf("leg mapped to node %d, want node 1 of the original draw", got)
+	}
+	if got := mapped[0][5]; got != 2 {
+		t.Errorf("accessory sharing the leg palette mapped to node %d, want its own node 2", got)
+	}
+	if got := mapped[1][7]; got != 2 {
+		t.Errorf("overlapping garment mapped to node %d, want its own node 2", got)
+	}
+}
+
 func TestCharacterMotion_MapPalettesRecoversDistantGroupOutsideDominantSkin(t *testing.T) {
 	m := mirroredTestMotion(t)
 	m.skins = [][]int{{1}, {2}}

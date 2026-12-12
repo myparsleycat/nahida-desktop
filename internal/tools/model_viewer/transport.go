@@ -151,8 +151,9 @@ type ModelViewerMeshTransport struct {
 	SourceIndicesURL string      `json:"sourceIndicesUrl,omitempty"`
 	// BlendURL holds four bone groups then four UNORM16 weights per vertex, as uint16; BlendPalette names the
 	// bone palette the groups index, shared by meshes reading the same blend buffer.
-	BlendURL     string `json:"blendUrl,omitempty"`
-	BlendPalette string `json:"blendPalette,omitempty"`
+	BlendURL     string       `json:"blendUrl,omitempty"`
+	BlendPalette string       `json:"blendPalette,omitempty"`
+	MotionDraws  []MotionDraw `json:"motionDraws,omitempty"`
 	// VertexCount and IndexCount size the geometry, so a viewer can plan a mesh before it reads it.
 	VertexCount         int                             `json:"vertexCount"`
 	IndexCount          int                             `json:"indexCount"`
