@@ -2,6 +2,8 @@ package ui
 
 import (
 	"context"
+	"errors"
+	"net/http"
 	"net/url"
 	"regexp"
 	"slices"
@@ -37,6 +39,9 @@ type driveImport struct {
 	needPassword  bool
 	badPassword   bool
 	resolving     bool
+	cancel        context.CancelFunc
+	notice        string
+	pointLocked   bool
 	// seq invalidates resolves and child loads of an earlier URL.
 	seq         int
 	resolvedURL string
@@ -51,11 +56,9 @@ type driveImport struct {
 }
 
 type driveImportSource struct {
-	link   bool
-	linkID string
-	modID  string
-	token  string
-	sig    string
+	link  *drive.ResolveLinkResult
+	token string
+	sig   string
 }
 
 type driveImportNode struct {
@@ -92,6 +95,7 @@ func (s *Shell) openDriveImport(v *driveView, initial string) {
 	if v.listing != nil && v.listed == dest {
 		name = v.listing.content.Name
 	}
+	s.closeDriveImport()
 	s.drive.importer = &driveImport{view: v, destID: dest, destName: name, createFolders: true}
 	if name == "" {
 		s.loadImportDestination(s.drive.importer)
@@ -111,8 +115,20 @@ func (s *Shell) loadImportDestination(im *driveImport) {
 	}()
 }
 
+func (s *Shell) closeDriveImport() {
+	if im := s.drive.importer; im != nil {
+		im.reset()
+		s.drive.importer = nil
+	}
+}
+
 func (im *driveImport) reset() {
+	if im.cancel != nil {
+		im.cancel()
+		im.cancel = nil
+	}
 	im.seq++
+	im.notice, im.pointLocked = "", false
 	im.resolvedURL, im.source, im.root = "", nil, ""
 	im.nodes, im.expanded, im.selected, im.loadingIDs = nil, nil, nil, nil
 	im.needPassword, im.badPassword, im.resolving = false, false, false
@@ -123,10 +139,11 @@ func (s *Shell) setImportURL(text string) {
 	im := s.drive.importer
 	im.url = text
 	trimmed := strings.TrimSpace(text)
-	if trimmed == im.resolvedURL && s.signedIn() {
+	if trimmed != "" && trimmed == im.resolvedURL && s.signedIn() {
 		return
 	}
 	im.reset()
+	im.password = ""
 	seq := im.seq
 	if !isDriveImportURL(trimmed) || !s.signedIn() {
 		return
@@ -143,6 +160,9 @@ func (s *Shell) setImportURL(text string) {
 // resolveImport reads the link or collection behind the URL. seq is 0 when the user asked for it, which starts
 // over; the password prompt stays when it was showing.
 func (s *Shell) resolveImport(im *driveImport, seq int) {
+	if im.pointLocked || im.resolving || seq != 0 && seq != im.seq {
+		return
+	}
 	trimmed := strings.TrimSpace(im.url)
 	if trimmed == "" {
 		s.toasts.Show(kit.ToastWarning, T("page.drive.import.url_required"), "")
@@ -158,35 +178,49 @@ func (s *Shell) resolveImport(im *driveImport, seq int) {
 		im.reset()
 		seq = im.seq
 	}
-	if seq != im.seq {
-		return
-	}
+	im.notice = ""
 	im.resolving, im.needPassword = true, keepPassword
 	if !keepPassword {
 		im.badPassword = false
 	}
 	password := im.password
+	language := catalog.Language()
+	ctx, cancel := context.WithCancel(s.ctx)
+	im.cancel = cancel
 	go func() {
-		raw, err := s.deps.Drive.ResolveImportSource(context.Background(), drive.ResolveImportSourceParams{
+		defer cancel()
+		raw, err := s.deps.Drive.ResolveImportSource(ctx, drive.ResolveImportSourceParams{
 			URL: trimmed, Password: password,
+			VerifyTurnstile: func(ctx context.Context) (string, error) {
+				return s.deps.Turnstile(ctx, language)
+			},
 		})
-		code := ""
-		if err != nil {
-			code = driveErrorCode(err)
-		}
+		code := driveErrorCode(err)
 		needsPassword := code == "DRIVE_LINK_PASSWORD_REQUIRED" || code == "DRIVE_MOD_PASSWORD_REQUIRED"
 		var tried driveImportAttempt
-		if needsPassword {
-			tried = s.tryImportPasswords(trimmed)
+		if code == "DRIVE_MOD_PASSWORD_REQUIRED" {
+			tried = s.tryImportPasswords(ctx, trimmed)
 		}
 		fairy.Go(func() {
 			if s.drive.importer != im || im.seq != seq {
 				return
 			}
-			im.resolving = false
+			im.resolving, im.cancel = false, nil
+			var api *drive.DriveAPIError
 			switch {
 			case err == nil:
 				s.applyImportSource(im, raw, trimmed)
+			case code == "DRIVE_LINK_VERIFICATION_FAILED":
+				if errors.Is(err, context.Canceled) {
+					im.notice = T("page.drive.import.verification_cancelled")
+					return
+				}
+				_ = s.reportDrive(err, "import-verification", nil)
+				im.notice = T("page.drive.import.verification_failed")
+			case im.handleLinkError(code):
+				return
+			case errors.As(err, &api) && api.Status == http.StatusTooManyRequests && api.RetryAfter > 0:
+				im.notice = T("page.drive.import.rate_limit", "seconds", api.RetryAfter)
 			case needsPassword && tried.ok:
 				im.password = tried.password
 				s.applyImportSource(im, tried.result, trimmed)
@@ -219,10 +253,8 @@ type driveImportAttempt struct {
 	result   any
 }
 
-// tryImportPasswords tries the saved passwords at once when the setting allows it; the first that opens the link
-// wins. It runs off the UI thread.
-func (s *Shell) tryImportPasswords(rawURL string) driveImportAttempt {
-	ctx := context.Background()
+// Only mod URLs support parallel attempts. A shared link consumes a Turnstile token per password.
+func (s *Shell) tryImportPasswords(ctx context.Context, rawURL string) driveImportAttempt {
 	values, err := s.deps.Settings.GetMany(
 		ctx,
 		[]string{setting.KeyDriveAutoTryPasswords, setting.KeyDrivePasswordList},
@@ -274,13 +306,13 @@ func (s *Shell) applyImportSource(im *driveImport, raw any, resolvedURL string) 
 	im.selected, im.loadingIDs = map[string]bool{}, map[string]bool{}
 	switch result := raw.(type) {
 	case drive.ResolveLinkResult:
-		im.source = &driveImportSource{link: true, linkID: result.LinkID, token: result.Token}
+		im.source = &driveImportSource{link: &result}
 		root := result.Parent.ID
 		im.nodes[root] = &driveImportNode{id: root, name: result.Parent.Name, isDir: true}
 		im.root, im.expanded[root] = root, true
 		s.loadImportChildren(im, root)
 	case drive.ResolveModResult:
-		im.source = &driveImportSource{modID: result.ModID, token: result.Token, sig: result.Sig}
+		im.source = &driveImportSource{token: result.Token, sig: result.Sig}
 		root := driveModRootPrefix + result.ModID
 		rootNode := &driveImportNode{id: root, name: result.ModID, isDir: true, loaded: true}
 		im.nodes[root] = rootNode
@@ -306,6 +338,22 @@ func (s *Shell) applyImportSource(im *driveImport, raw any, resolvedURL string) 
 	}
 }
 
+func (im *driveImport) handleLinkError(code string) bool {
+	switch code {
+	case "DRIVE_LINK_INVALID_TOKEN":
+		im.reset()
+		im.notice = T("page.drive.import.verify_again")
+	case "DRIVE_LINK_POINT_LOCKED":
+		im.reset()
+		im.password = ""
+		im.pointLocked = true
+		im.notice = T("page.drive.import.point_locked")
+	default:
+		return false
+	}
+	return true
+}
+
 func (s *Shell) loadImportChildren(im *driveImport, id string) {
 	source, seq := im.source, im.seq
 	if source == nil || im.loadingIDs[id] {
@@ -317,9 +365,9 @@ func (s *Shell) loadImportChildren(im *driveImport, id string) {
 			result drive.ListChildrenResult
 			err    error
 		)
-		if source.link {
+		if source.link != nil {
 			result, err = s.deps.Drive.ListLinkChildren(context.Background(), drive.ListLinkChildrenParams{
-				LinkID: source.linkID, LinkToken: source.token, ItemID: id,
+				LinkID: source.link.LinkID, LinkToken: source.link.Token, ItemID: id,
 			})
 		} else {
 			result, err = s.deps.Drive.ListModChildren(context.Background(), drive.ListModChildrenParams{
@@ -333,9 +381,11 @@ func (s *Shell) loadImportChildren(im *driveImport, id string) {
 			delete(im.loadingIDs, id)
 			parent := im.nodes[id]
 			switch {
+			case im.handleLinkError(driveErrorCode(err)):
+				return
 			case err != nil && isDriveNotFound(err):
 				key := "page.drive.import.collection_failed"
-				if source.link {
+				if source.link != nil {
 					key = "page.drive.import.link_expired"
 				}
 				_ = s.reportDrive(err, "import-children", map[string]any{"itemId": id})
@@ -343,6 +393,10 @@ func (s *Shell) loadImportChildren(im *driveImport, id string) {
 				im.reset()
 			case err != nil:
 				s.driveFailed(T("page.drive.import.list_failed"), err, "import-children", map[string]any{"itemId": id})
+				if source.link != nil && id == im.root {
+					im.reset()
+					im.notice = T("page.drive.import.list_failed")
+				}
 			case parent != nil:
 				parent.children = parent.children[:0]
 				for _, child := range result.Children {
@@ -460,11 +514,15 @@ func (im *driveImport) partlySelected() map[string]bool {
 	return out
 }
 
+func (im *driveImport) canImport() bool {
+	return im.source != nil && len(im.selected) > 0 && !im.resolving && im.nodes[im.root].loaded
+}
+
 // startDriveImport closes the overlay and copies the selected folders; the copy continues as a transfer, which the
 // transfer screen shows and cancels. React closed its overlay here too, so its in-dialog progress and cancel never
 // showed.
 func (s *Shell) startDriveImport(im *driveImport) {
-	if im.source == nil || len(im.selected) == 0 || im.resolving {
+	if !im.canImport() {
 		return
 	}
 	var ids []string
@@ -476,6 +534,7 @@ func (s *Shell) startDriveImport(im *driveImport) {
 	slices.Sort(ids)
 	createFolders := im.createFolders
 	params := drive.CopyFromURLParams{
+		Link:                    im.source.link,
 		URL:                     strings.TrimSpace(im.url),
 		Password:                im.password,
 		DestinationID:           im.destID,
@@ -492,6 +551,24 @@ func (s *Shell) startDriveImport(im *driveImport) {
 				return
 			}
 			switch code := driveErrorCode(err); {
+			case code == "DRIVE_IMPORT_SOURCES_FAILED":
+				if result.Copied == 0 {
+					s.toast(nil, kit.ToastError, T("page.drive.import.failed"), "")
+					return
+				}
+				s.reloadDrives()
+				s.toast(
+					nil,
+					kit.ToastWarning,
+					T("page.drive.import.partial", "copied", result.Copied, "failed", len(ids)-result.Copied),
+					"",
+				)
+			case im.handleLinkError(code):
+				if s.drive.importer == nil && im.view.active && s.signedIn() {
+					s.drive.importer = im
+				} else {
+					s.toast(nil, kit.ToastWarning, im.notice, "")
+				}
 			case code == "DRIVE_LINK_PASSWORD_REQUIRED" || code == "DRIVE_MOD_PASSWORD_REQUIRED":
 				s.toast(nil, kit.ToastWarning, T("page.drive.import.password_required"), "")
 			case code == "DRIVE_LINK_INVALID_PASSWORD" || code == "DRIVE_MOD_INVALID_PASSWORD":
@@ -514,7 +591,7 @@ func (s *Shell) showDriveImport(cx *fairy.Cx, v *driveView) {
 	}
 	closeOverlay := func() {
 		if s.drive.importer == im {
-			s.drive.importer = nil
+			s.closeDriveImport()
 		}
 	}
 	tree := im.source != nil
@@ -570,7 +647,7 @@ func (s *Shell) driveImportURL(im *driveImport, destName string) *fairy.El {
 		driveField(urlInput, false).H(36),
 		hint(T("page.drive.import.url_hint"), t.MutedForeground),
 	).Gap(6)).Pad(16).Gap(16)
-	if im.needPassword {
+	if im.needPassword && !im.resolving {
 		password := fairy.Input(im.password, func(text string) { im.password, im.badPassword = text, false }).
 			Key("drive.import.password").Password().Placeholder(T("page.drive.import.password_placeholder")).
 			PlaceholderColor(t.MutedForeground).Label(T("page.drive.import.password_label")).AutoFocus().
@@ -580,15 +657,30 @@ func (s *Shell) driveImportURL(im *driveImport, destName string) *fairy.El {
 				}
 			})
 		authenticate := T("page.drive.import.authenticate")
-		section := fairy.Col(
-			label(nil, T("page.drive.import.password_label")),
-			fairy.Row(
-				driveField(password, im.badPassword).H(36).Grow(1).MinW(0),
-				kit.IconButton(lucide.Check, func() { s.resolveImport(im, 0) },
-					kit.Disabled(strings.TrimSpace(im.password) == "" || im.resolving), kit.Loading(im.resolving),
-					kit.Tooltip(authenticate)).Label(authenticate),
-			).Gap(6).Align(fairy.Center),
-		).Gap(6)
+		row := fairy.Row(driveField(password, im.badPassword).H(36).Grow(1).MinW(0)).Gap(6).Align(fairy.Center)
+		source, err := drive.ParseDriveSourceUrl(im.url)
+		if err == nil && source.Type == "link" && s.settingsLoaded(setting.KeyDrivePasswordList) {
+			var menu []kit.MenuItem
+			for _, value := range normalizePasswords(s.stringsSetting(setting.KeyDrivePasswordList)) {
+				menu = append(menu, kit.MenuItem{Label: value, OnClick: func() {
+					im.password, im.badPassword = value, false
+				}})
+			}
+			if len(menu) > 0 {
+				title := T("page.setting.drive.passwordList.title")
+				row.Child(
+					kit.DropdownMenu(
+						"drive.import.passwords",
+						kit.IconButton(lucide.KeyRound, nil, kit.Tooltip(title)).Label(title),
+						menu,
+						kit.MaxWidth(320),
+					),
+				)
+			}
+		}
+		row.Child(kit.IconButton(lucide.Check, func() { s.resolveImport(im, 0) },
+			kit.Disabled(strings.TrimSpace(im.password) == ""), kit.Tooltip(authenticate)).Label(authenticate))
+		section := fairy.Col(label(nil, T("page.drive.import.password_label")), row).Gap(6)
 		if im.badPassword {
 			section.Child(hint(T("page.drive.import.invalid_password"), t.Destructive))
 		}
@@ -601,6 +693,24 @@ func (s *Shell) driveImportURL(im *driveImport, destName string) *fairy.El {
 			fairy.Text(destName).Ellipsis().MinW(0).Grow(1),
 		).H(36).PadXY(10, 0).Gap(8).Align(fairy.Center).Radius(t.RadiusMd()).Border(1, t.Border).Fill(t.Muted),
 	).Gap(6))
+	if im.notice != "" {
+		actions := fairy.Row().Gap(8)
+		if !im.needPassword && !im.pointLocked {
+			actions.Child(kit.Button(T("page.drive.import.retry"), func() { s.resolveImport(im, 0) }, kit.Default))
+		}
+		if link := strings.TrimSpace(im.url); isDriveImportURL(link) {
+			actions.Child(kit.Button(T("page.drive.import.open_browser"), func() {
+				go func() {
+					if err := s.deps.Platform.OpenExternal(link); err != nil {
+						fairy.Go(
+							func() { s.driveFailed(T("page.drive.import.failed"), err, "import-open-browser", nil) },
+						)
+					}
+				}()
+			}, kit.Ghost, kit.Icon(lucide.ExternalLink)))
+		}
+		col.Child(fairy.Col(fairy.Text(im.notice).FontSize(13).Wrap(), actions).Gap(8))
+	}
 	if im.resolving {
 		col.Child(kit.LatticeLoader(kit.LatticeLoaderProps{
 			ID:       "drive.import.resolving",
@@ -628,7 +738,7 @@ func (s *Shell) driveImportTree(im *driveImport, destName string) *fairy.El {
 			fairy.Text(destName).FontSize(13).Ellipsis().MinW(0),
 		).Gap(8).Align(fairy.Center)).Gap(4),
 	).Grow(1).Pad(16).Gap(16)
-	if !im.source.link {
+	if im.source.link == nil {
 		body.Child(kit.Checkbox(im.createFolders, func(on bool) { im.createFolders = on },
 			kit.Label(T("page.drive.import.create_collection_folder"))))
 	}
@@ -642,14 +752,14 @@ func (s *Shell) driveImportTree(im *driveImport, destName string) *fairy.El {
 		fairy.Row(
 			kit.Button(T("g.previous"), im.reset, kit.Ghost, kit.Icon(lucide.ArrowLeft)).Grow(1),
 			kit.Button(T("page.drive.import.action"), func() { s.startDriveImport(im) }, kit.Icon(lucide.Download),
-				kit.Disabled(len(im.selected) == 0 || im.resolving)).Grow(1),
+				kit.Disabled(!im.canImport())).Grow(1),
 		).Gap(8).Pad(12).BorderEdges(1, 0, 0, 0, t.Border),
 	).W(320).Shrink(0).BorderEdges(0, 1, 0, 0, t.Border)
 
 	var list *fairy.El
 	nodes := im.importVisible()
 	switch {
-	case im.resolving:
+	case im.resolving || !im.nodes[im.root].loaded:
 		list = fairy.Box(kit.LatticeLoader(kit.LatticeLoaderProps{
 			ID:       "drive.import.tree",
 			Status:   kit.LoaderWorking,

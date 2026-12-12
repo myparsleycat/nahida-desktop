@@ -327,6 +327,14 @@
         "password_placeholder": "共有リンクのパスワードを入力",
         "create_collection_folder": "コレクション名でフォルダーを作成",
         "authenticate": "パスワード確認",
+        "verify": "共有リンクの認証",
+        "verification_cancelled": "認証をキャンセルしました。",
+        "verification_failed": "認証に失敗しました。再試行するか、ブラウザーでリンクを開いてください。",
+        "verify_again": "リンクを再認証してから、インポートするフォルダーをもう一度選択してください。",
+        "point_locked": "ポイントが設定された共有リンクは、支払い後もマイドライブにインポートできません。ファイルをダウンロードするには、ブラウザーでリンクを開いてください。",
+        "partial": "{{copied}} 件をインポート、{{failed}} 件失敗",
+        "rate_limit": "リクエストが多すぎます。{{seconds}}秒後に再試行してください。",
+        "open_browser": "ブラウザーで開く",
         "retry": "再試行",
         "action": "ドライブにインポート",
         "url_required": "Nahida URL を入力してください。",
@@ -4060,11 +4068,11 @@
         },
         "autoTryPasswords": {
           "title": "パスワード自動試行",
-          "description": "パスワードが必要なリンクの解決時に、保存済みのパスワードを自動的に試します。"
+          "description": "MOD コレクションを開くときに保存済みのパスワードを自動で試します。"
         },
         "passwordList": {
           "title": "パスワード一覧",
-          "description": "自動試行するパスワードの一覧です。最大 {{max}}件まで保存できます。",
+          "description": "共有リンクで選択するパスワードや MOD コレクションで自動的に試すパスワードを最大{{max}}件まで保存できます。",
           "placeholder": "パスワードを入力",
           "add": "追加"
         }

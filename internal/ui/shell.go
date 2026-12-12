@@ -49,8 +49,9 @@ type Deps struct {
 	XXMI       *xxmi.XXMI
 	ReShade    *reshade.ReShade
 	// Drive lists, uploads to and downloads from the nahida.live drive.
-	Drive  *drive.Drive
-	Backup *backup.Backup
+	Drive     *drive.Drive
+	Turnstile func(context.Context, string) (string, error)
+	Backup    *backup.Backup
 	// ModRuntime manages the mod runtimes the importer pages install.
 	ModRuntime *modruntime.Manager
 	// BlenderLink returns the Blender live link server, or nil before the app data folder is known.
@@ -414,6 +415,7 @@ func (s *Shell) sessionChanged() {
 		s.navigate(RouteMod)
 	}
 	if session == nil {
+		s.closeDriveImport()
 		s.drive, s.backup = newDriveScreen(), backupScreen{}
 	}
 }

@@ -43,8 +43,9 @@ func (d *Drive) postMany(ctx context.Context, path string, ids []string, destID,
 
 // ResolveImportSourceParams is Electron DriveResolveImportSourceParams.
 type ResolveImportSourceParams struct {
-	URL      string `json:"url"`
-	Password string `json:"password,omitempty"`
+	VerifyTurnstile func(context.Context) (string, error) `json:"-"`
+	URL             string                                `json:"url"`
+	Password        string                                `json:"password,omitempty"`
 }
 
 // ResolveLinkResult is Electron DriveResolveLinkResult.
@@ -145,7 +146,7 @@ func (d *Drive) ResolveImportSource(ctx context.Context, params ResolveImportSou
 		return nil, err
 	}
 	if source.Type == "link" {
-		access, err := d.requestSharedLinkAccess(ctx, source.ID, params.Password)
+		access, err := d.requestSharedLinkAccess(ctx, source.ID, params)
 		if err != nil {
 			return nil, err
 		}
@@ -187,18 +188,45 @@ func (d *Drive) ListModChildren(
 	return d.requestModContent(ctx, params.ItemID, params.ModToken, params.ModSig)
 }
 
-func (d *Drive) requestSharedLinkAccess(ctx context.Context, linkID, password string) (SharedLinkAccess, error) {
-	data, edenErr, err := d.doJSON(ctx, http.MethodPost, "/akasha/link/"+url.PathEscape(linkID), nil, map[string]any{
-		"password": password,
-		"cftoken":  "",
-	})
+func (d *Drive) requestSharedLinkAccess(
+	ctx context.Context,
+	linkID string,
+	params ResolveImportSourceParams,
+) (SharedLinkAccess, error) {
+	path := "/akasha/link/" + url.PathEscape(linkID)
+	body := map[string]string{"password": params.Password, "cftoken": ""}
+	data, edenErr, err := d.doJSON(ctx, http.MethodPost, path, nil, body)
+	if edenErr != nil && edenErr.Status == http.StatusBadRequest && edenErr.Value == "cftoken_required" &&
+		params.VerifyTurnstile != nil {
+		token, verifyErr := params.VerifyTurnstile(ctx)
+		if verifyErr != nil {
+			return SharedLinkAccess{}, newDriveAPIError(
+				codeLinkVerificationFailed,
+				"Link verification failed.",
+				0,
+				verifyErr,
+			)
+		}
+
+		// Turnstile tokens are single-use. Request JSON directly to avoid a CBOR decode retry.
+		body["cftoken"] = token
+		data, edenErr, err = d.doJSON(ctx, http.MethodPost, path, url.Values{"res": {"json"}}, body)
+	}
 	if err != nil {
 		return SharedLinkAccess{}, remapLinkAccessError(CreateDriveAPIError(err, "shared link access", 0))
 	}
 	if edenErr != nil {
-		return SharedLinkAccess{}, remapLinkAccessError(
-			CreateDriveAPIError(edenErr.asAny(), "shared link access", edenErr.Status),
-		)
+		api := CreateDriveAPIError(edenErr.asAny(), "shared link access", edenErr.Status)
+		switch {
+		case api.Message == "invalid_cftoken" || api.Message == "cftoken_required":
+			api.Code = codeLinkVerificationFailed
+		case api.Status == http.StatusPaymentRequired:
+			api.Code = codeLinkPointLocked
+		case api.Status == http.StatusTooManyRequests:
+			record, _ := asRecord(edenErr.Value)
+			api.RetryAfter, _ = asInt(record["retryAfter"])
+		}
+		return SharedLinkAccess{}, remapLinkAccessError(api)
 	}
 	access, ok := asSharedLinkAccess(data)
 	if !ok {
@@ -250,7 +278,16 @@ func (d *Drive) requestLinkContent(ctx context.Context, linkID, linkToken, itemI
 		return ListChildrenResult{}, CreateDriveAPIError(err, "link content", 0)
 	}
 	if edenErr != nil {
-		return ListChildrenResult{}, CreateDriveAPIError(edenErr.asAny(), "link content", edenErr.Status)
+		api := CreateDriveAPIError(edenErr.asAny(), "link content", edenErr.Status)
+		if api.Status == http.StatusUnauthorized {
+			api.Code = codeLinkInvalidToken
+		}
+		return ListChildrenResult{}, api
+	}
+	// Paid access allows browsing and downloading, but the server always refuses drive imports.
+	record, _ := asRecord(data)
+	if locked, _ := record["pointRequired"].(bool); locked {
+		return ListChildrenResult{}, newDriveAPIError(codeLinkPointLocked, "point_locked_link", 0, nil)
 	}
 	result, ok := asLinkContent(data)
 	if !ok {

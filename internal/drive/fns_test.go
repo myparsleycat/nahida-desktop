@@ -136,14 +136,19 @@ func TestResolveImportSourceLinkIssuesPostAndPassword(t *testing.T) {
 	var got *http.Request
 	var body []byte
 	d := testDrive(t, roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		if got == nil {
+			got = r.Clone(r.Context())
+			return jsonResp(r, 400, "cftoken_required"), nil
+		}
 		got = r.Clone(r.Context())
 		body = readBody(t, r)
 		return jsonResp(r, 200, `{"token":"link-tok","parent":{"id":"parent-1","name":"Shared"}}`), nil
 	}))
 
 	data, err := d.ResolveImportSource(context.Background(), ResolveImportSourceParams{
-		URL:      "https://nahida.live/akasha/link/qjsEdvLpcAxr",
-		Password: "secret",
+		VerifyTurnstile: func(context.Context) (string, error) { return "challenge-result", nil },
+		URL:             "https://nahida.live/akasha/link/qjsEdvLpcAxr",
+		Password:        "secret",
 	})
 	if err != nil {
 		t.Fatalf("ResolveImportSource: %v", err)
@@ -164,7 +169,7 @@ func TestResolveImportSourceLinkIssuesPostAndPassword(t *testing.T) {
 	if err := json.Unmarshal(body, &payload); err != nil {
 		t.Fatalf("body: %v", err)
 	}
-	if payload["password"] != "secret" || payload["cftoken"] != "" {
+	if payload["password"] != "secret" || payload["cftoken"] != "challenge-result" {
 		t.Fatalf("payload = %#v", payload)
 	}
 	out, ok := data.(ResolveLinkResult)
@@ -173,6 +178,73 @@ func TestResolveImportSourceLinkIssuesPostAndPassword(t *testing.T) {
 	}
 	if out.Parent.ID != "parent-1" || out.Parent.Name != "Shared" {
 		t.Fatalf("parent = %+v", out.Parent)
+	}
+}
+
+func TestResolveLinkVerificationStopsAfterCancellationOrRejection(t *testing.T) {
+	t.Parallel()
+
+	for _, cancel := range []bool{true, false} {
+		requests := 0
+		d := testDrive(t, roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			requests++
+			if requests == 1 {
+				return jsonResp(r, 400, "cftoken_required"), nil
+			}
+			return jsonResp(r, 401, "invalid_cftoken"), nil
+		}))
+		_, err := d.ResolveImportSource(t.Context(), ResolveImportSourceParams{
+			URL: "https://nahida.live/akasha/link/shared",
+			VerifyTurnstile: func(context.Context) (string, error) {
+				if cancel {
+					return "", context.Canceled
+				}
+				return "rejected", nil
+			},
+		})
+		var api *DriveAPIError
+		if !errors.As(err, &api) || api.Code != codeLinkVerificationFailed ||
+			errors.Is(err, context.Canceled) != cancel {
+			t.Fatalf("cancel=%t: %v", cancel, err)
+		}
+		if cancel && requests != 1 || !cancel && requests != 2 {
+			t.Fatalf("cancel=%t: sent %d requests", cancel, requests)
+		}
+	}
+}
+
+func TestPointLockedLinkImport(t *testing.T) {
+	t.Parallel()
+
+	d := testDrive(t, roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		switch r.URL.Path {
+		case "/akasha/link/shared":
+			return jsonResp(r, 402, `{"error":"payment_required"}`), nil
+		case "/akasha/link/shared/content/root":
+			return jsonResp(
+				r,
+				200,
+				`{"pointRequired":true,"content":{"id":"root","name":"Shared","isDir":true},"children":[],"ancestors":[]}`,
+			), nil
+		case "/akasha/common/sse/import-many":
+			return jsonResp(r, 403, "point_locked_link"), nil
+		}
+		return nil, errors.New("unexpected request")
+	}))
+	const link = "https://nahida.live/akasha/link/shared"
+	_, accessErr := d.ResolveImportSource(t.Context(), ResolveImportSourceParams{URL: link})
+	_, listErr := d.ListLinkChildren(
+		t.Context(),
+		ListLinkChildrenParams{LinkID: "shared", ItemID: "root", LinkToken: "token"},
+	)
+	_, copyErr := d.CopyFromURL(t.Context(), CopyFromURLParams{
+		URL: link, Link: &ResolveLinkResult{LinkID: "shared", Token: "token"}, SelectedIDs: []string{"root"},
+	})
+	for stage, err := range map[string]error{"access": accessErr, "list": listErr, "copy": copyErr} {
+		var api *DriveAPIError
+		if !errors.As(err, &api) || api.Code != "DRIVE_LINK_POINT_LOCKED" {
+			t.Errorf("%s: %v", stage, err)
+		}
 	}
 }
 
@@ -545,9 +617,6 @@ func TestCopyFromURLManyLinkIssuesImportManyBody(t *testing.T) {
 	var importBody []byte
 	d := testDrive(t, roundTripFunc(func(r *http.Request) (*http.Response, error) {
 		switch {
-		case r.Method == http.MethodPost && r.URL.Path == "/akasha/link/qjsEdvLpcAxr":
-			_, _ = io.Copy(io.Discard, r.Body)
-			return jsonResp(r, 200, `{"token":"link-tok","parent":{"id":"parent-1","name":"Shared"}}`), nil
 		case r.Method == http.MethodGet && r.URL.Path == "/akasha/content/dest-1":
 			return jsonResp(r, 200, `{"id":"dest-1","children":[]}`), nil
 		case r.Method == http.MethodPost && r.URL.Path == "/akasha/common/sse/import-many":
@@ -561,6 +630,7 @@ func TestCopyFromURLManyLinkIssuesImportManyBody(t *testing.T) {
 	}))
 
 	out, err := d.CopyFromURLMany(context.Background(), CopyFromURLParams{
+		Link:          &ResolveLinkResult{LinkID: "qjsEdvLpcAxr", Token: "link-tok"},
 		URL:           "https://nahida.live/akasha/link/qjsEdvLpcAxr",
 		DestinationID: "dest-9",
 		SelectedIDs:   []string{"s1", "s2"},
@@ -883,6 +953,59 @@ func TestCopyFromURLManyCreatesAndUpdatesTransfer(t *testing.T) {
 	}
 	if len(progress) < 4 || progress[0].Phase != "preparing" || progress[len(progress)-1].Phase != "completed" {
 		t.Fatalf("progress = %+v", progress)
+	}
+}
+
+func TestCopyFromURLFailedSources(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		failed string
+		copied int
+	}{
+		{`["s2"]`, 1},
+		{`["s1","s2"]`, 0},
+	} {
+		t.Run(tc.failed, func(t *testing.T) {
+			t.Parallel()
+
+			transfers := transfer.New()
+			var last DriveCopyProgress
+			requests := 0
+			d := NewWithOptions(Options{
+				HTTP: testClient(t, roundTripFunc(func(r *http.Request) (*http.Response, error) {
+					requests++
+					return sseResp(
+						r,
+						"event: complete\ndata: {\"status\":\"success\",\"failedSources\":"+tc.failed+"}\n\n",
+					), nil
+				})),
+				Transfer: transfers,
+				EventEmit: func(name string, data ...any) {
+					if name == "drive:copy-progress" {
+						last = data[0].(DriveCopyProgress)
+					}
+				},
+			})
+			out, err := d.CopyFromURL(t.Context(), CopyFromURLParams{
+				URL:         "https://nahida.live/akasha/link/shared",
+				Link:        &ResolveLinkResult{LinkID: "shared", Token: "token"},
+				SelectedIDs: []string{"s1", "s2"},
+				OperationID: "copy",
+			})
+			var api *DriveAPIError
+			if !errors.As(err, &api) || api.Code != "DRIVE_IMPORT_SOURCES_FAILED" || out.Copied != tc.copied {
+				t.Errorf("result=%+v err=%v", out, err)
+			}
+			if requests != 1 || last.Phase != "error" || last.CopiedFiles != tc.copied {
+				t.Errorf("requests=%d progress=%+v", requests, last)
+			}
+			record, ok := transfers.Get("copy")
+			if !ok || record.Status != transfer.StatusError || record.ErrorCode != codeImportSourcesFailed ||
+				record.TransferredFiles != tc.copied || record.FailedFiles != 2-tc.copied {
+				t.Errorf("transfer=%+v", record)
+			}
+		})
 	}
 }
 

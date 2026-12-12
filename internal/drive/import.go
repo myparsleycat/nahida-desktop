@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"strings"
 
 	"nahida.live/desktop/internal/infra"
@@ -13,14 +14,15 @@ import (
 
 // CopyFromURLParams is Electron DriveCopyFromUrlParams.
 type CopyFromURLParams struct {
-	URL                     string   `json:"url"`
-	DestinationID           string   `json:"destinationId"`
-	Password                string   `json:"password,omitempty"`
-	CollectionID            string   `json:"collectionId,omitempty"`
-	ItemID                  string   `json:"itemId,omitempty"`
-	CreateCollectionFolders *bool    `json:"createCollectionFolders,omitempty"`
-	OperationID             string   `json:"operationId,omitempty"`
-	SelectedIDs             []string `json:"selectedIds,omitempty"`
+	Link                    *ResolveLinkResult `json:"-"`
+	URL                     string             `json:"url"`
+	DestinationID           string             `json:"destinationId"`
+	Password                string             `json:"password,omitempty"`
+	CollectionID            string             `json:"collectionId,omitempty"`
+	ItemID                  string             `json:"itemId,omitempty"`
+	CreateCollectionFolders *bool              `json:"createCollectionFolders,omitempty"`
+	OperationID             string             `json:"operationId,omitempty"`
+	SelectedIDs             []string           `json:"selectedIds,omitempty"`
 }
 
 func (p CopyFromURLParams) createFolders() bool {
@@ -164,12 +166,10 @@ func (d *Drive) CopyFromURL(ctx context.Context, params CopyFromURLParams) (resu
 	if err != nil {
 		if opCtx.Err() != nil || isCanceled(err) {
 			d.emitCopyCanceledProgress(operationID)
-			d.setImportTransferFailure(operationID, transfer.StatusCanceled, "")
+			d.setImportTransferFailure(operationID, transfer.StatusCanceled, transfer.Updates{})
 			return CopyFromURLResult{}, copyCanceledError()
 		}
-		d.emitCopyFailure(operationID, err)
-		d.setImportTransferFailure(operationID, transfer.StatusError, err.Error())
-		return CopyFromURLResult{}, err
+		return d.copyFailure(params, err)
 	}
 	d.emitCopyProgress(
 		operationID,
@@ -213,12 +213,10 @@ func (d *Drive) CopyFromURLMany(ctx context.Context, params CopyFromURLParams) (
 	if err != nil {
 		if opCtx.Err() != nil || isCanceled(err) {
 			d.emitCopyCanceledProgress(operationID)
-			d.setImportTransferFailure(operationID, transfer.StatusCanceled, "")
+			d.setImportTransferFailure(operationID, transfer.StatusCanceled, transfer.Updates{})
 			return CopyFromURLResult{}, copyCanceledError()
 		}
-		d.emitCopyFailure(operationID, err)
-		d.setImportTransferFailure(operationID, transfer.StatusError, err.Error())
-		return CopyFromURLResult{}, err
+		return d.copyFailure(params, err)
 	}
 	d.emitCopyProgress(
 		operationID,
@@ -233,7 +231,18 @@ func (d *Drive) CopyFromURLMany(ctx context.Context, params CopyFromURLParams) (
 	return result, nil
 }
 
-func (d *Drive) emitCopyFailure(operationID string, err error) {
+type importSourcesError struct {
+	failed int
+	total  int
+	size   int64
+}
+
+func (e *importSourcesError) Error() string {
+	return fmt.Sprintf("Failed to import %d of %d items.", e.failed, e.total)
+}
+
+func (d *Drive) copyFailure(params CopyFromURLParams, err error) (CopyFromURLResult, error) {
+	operationID := params.OperationID
 	d.mu.Lock()
 	op := d.ops[operationID]
 	progress := DriveCopyProgress{Phase: "error", Total: 1, Message: err.Error()}
@@ -247,22 +256,39 @@ func (d *Drive) emitCopyFailure(operationID string, err error) {
 		}
 	}
 	d.mu.Unlock()
+
+	var result CopyFromURLResult
+	var failed *importSourcesError
+	updates := transfer.Updates{}
+	if errors.As(err, &failed) {
+		copied := failed.total - failed.failed
+		result = CopyFromURLResult{Source: progress.Source, DestinationID: params.DestinationID, Copied: copied}
+		progress.Current, progress.CopiedFiles = copied, copied
+		updates.TotalFiles, updates.TransferredFiles, updates.FailedFiles = &failed.total, &copied, &failed.failed
+		updates.TransferredSize = &failed.size
+		percent := float64(copied) * 100 / float64(failed.total)
+		updates.Progress = &percent
+		err = newDriveAPIError(codeImportSourcesFailed, failed.Error(), 0, err)
+	}
+	var api *DriveAPIError
+	if errors.As(err, &api) {
+		updates.ErrorCode = &api.Code
+	}
+	updates.Error = &progress.Message
 	d.emitCopyProgress(operationID, progress)
+	d.setImportTransferFailure(operationID, transfer.StatusError, updates)
+	return result, err
 }
 
-func (d *Drive) setImportTransferFailure(operationID string, status transfer.Status, message string) {
+func (d *Drive) setImportTransferFailure(operationID string, status transfer.Status, updates transfer.Updates) {
 	if d.transfer == nil {
 		return
 	}
-	record, ok := d.transfer.Get(operationID)
-	if !ok || record.Status == transfer.StatusCanceled || record.Status == transfer.StatusPaused {
+	if _, ok := d.transfer.Get(operationID); !ok {
 		return
 	}
-	updates := transfer.Updates{Status: &status}
-	if message != "" {
-		updates.Error = &message
-	}
-	if err := d.transfer.Update(operationID, updates); err != nil {
+	updates.Status = &status
+	if err := d.transfer.UpdateRunning(operationID, updates); err != nil && !errors.Is(err, context.Canceled) {
 		_ = infra.ReportError(d.log, err, "Drive", infra.Diagnostic{
 			Severity: infra.DiagnosticError, Operation: "copy-from-url", Stage: "record-failure",
 			Fields: map[string]any{"operationId": operationID, "status": status},
@@ -303,6 +329,13 @@ func copyFailureCause(err error) string {
 	return err.Error()
 }
 
+func (d *Drive) copyLinkAccess(ctx context.Context, id string, params CopyFromURLParams) (SharedLinkAccess, error) {
+	if link := params.Link; link != nil && link.LinkID == id && link.Token != "" {
+		return SharedLinkAccess{Token: link.Token, Parent: link.Parent}, nil
+	}
+	return d.requestSharedLinkAccess(ctx, id, ResolveImportSourceParams{Password: params.Password})
+}
+
 func (d *Drive) runCopyFromURL(
 	ctx context.Context,
 	params CopyFromURLParams,
@@ -311,28 +344,11 @@ func (d *Drive) runCopyFromURL(
 	if ctx.Err() != nil {
 		return CopyFromURLResult{}, copyCanceledError()
 	}
-	password := params.Password
+	if len(params.SelectedIDs) > 0 {
+		return d.runCopyFromURLMany(ctx, params, source)
+	}
 	if source.Type == "link" {
-		if len(params.SelectedIDs) > 0 {
-			access, err := d.requestSharedLinkAccess(ctx, source.ID, password)
-			if err != nil {
-				return CopyFromURLResult{}, err
-			}
-			copied, err := d.copyRemoteImportMany(ctx, remoteImportMany{
-				Mode:          "link",
-				SrcIDs:        params.SelectedIDs,
-				DestinationID: params.DestinationID,
-				LinkID:        source.ID,
-				LinkToken:     access.Token,
-				OperationID:   params.OperationID,
-				SourceNames:   params.SelectedIDs,
-			})
-			if err != nil {
-				return CopyFromURLResult{}, err
-			}
-			return CopyFromURLResult{Source: "link", Copied: copied, DestinationID: params.DestinationID}, nil
-		}
-		access, err := d.requestSharedLinkAccess(ctx, source.ID, password)
+		access, err := d.copyLinkAccess(ctx, source.ID, params)
 		if err != nil {
 			return CopyFromURLResult{}, err
 		}
@@ -356,27 +372,7 @@ func (d *Drive) runCopyFromURL(
 		return CopyFromURLResult{Source: "link", Copied: copied, DestinationID: params.DestinationID}, nil
 	}
 
-	if len(params.SelectedIDs) > 0 {
-		modAccess, err := d.requestModOverview(ctx, source.ID, password)
-		if err != nil {
-			return CopyFromURLResult{}, err
-		}
-		copied, err := d.copyRemoteImportMany(ctx, remoteImportMany{
-			Mode:          "mod",
-			SrcIDs:        params.SelectedIDs,
-			DestinationID: params.DestinationID,
-			ModToken:      modAccess.Token,
-			ModSig:        modAccess.Sig,
-			OperationID:   params.OperationID,
-			SourceNames:   params.SelectedIDs,
-		})
-		if err != nil {
-			return CopyFromURLResult{}, err
-		}
-		return CopyFromURLResult{Source: "mod", Copied: copied, DestinationID: params.DestinationID}, nil
-	}
-
-	modAccess, err := d.requestModOverview(ctx, source.ID, password)
+	modAccess, err := d.requestModOverview(ctx, source.ID, params.Password)
 	if err != nil {
 		return CopyFromURLResult{}, err
 	}
@@ -476,9 +472,8 @@ func (d *Drive) runCopyFromURLMany(
 	params CopyFromURLParams,
 	source DriveSource,
 ) (CopyFromURLResult, error) {
-	password := params.Password
 	if source.Type == "link" {
-		access, err := d.requestSharedLinkAccess(ctx, source.ID, password)
+		access, err := d.copyLinkAccess(ctx, source.ID, params)
 		if err != nil {
 			return CopyFromURLResult{}, err
 		}
@@ -496,7 +491,7 @@ func (d *Drive) runCopyFromURLMany(
 		}
 		return CopyFromURLResult{Source: "link", Copied: copied, DestinationID: params.DestinationID}, nil
 	}
-	modAccess, err := d.requestModOverview(ctx, source.ID, password)
+	modAccess, err := d.requestModOverview(ctx, source.ID, params.Password)
 	if err != nil {
 		return CopyFromURLResult{}, err
 	}

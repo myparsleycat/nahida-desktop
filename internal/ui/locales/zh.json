@@ -327,6 +327,14 @@
         "password_placeholder": "输入共享链接密码",
         "create_collection_folder": "按合集名称创建文件夹",
         "authenticate": "验证密码",
+        "verify": "验证分享链接",
+        "verification_cancelled": "已取消验证。",
+        "verification_failed": "验证失败。请重试或在浏览器中打开链接。",
+        "verify_again": "请重新验证链接，然后重新选择要导入的文件夹。",
+        "point_locked": "需要积分的分享链接即使在支付后也无法导入到网盘。请在浏览器中打开链接下载文件。",
+        "partial": "已导入 {{copied}} 项，{{failed}} 项失败",
+        "rate_limit": "请求过多，请在 {{seconds}} 秒后重试。",
+        "open_browser": "在浏览器中打开",
         "retry": "重试",
         "action": "导入到网盘",
         "url_required": "请输入 Nahida URL。",
@@ -4060,11 +4068,11 @@
         },
         "autoTryPasswords": {
           "title": "自动尝试密码",
-          "description": "解析需要密码的链接时，自动尝试已保存的密码列表。"
+          "description": "打开模组合集时自动尝试已保存的密码。"
         },
         "passwordList": {
           "title": "密码列表",
-          "description": "自动尝试的密码列表。最多可保存 {{max}} 个。",
+          "description": "最多可保存 {{max}} 个密码，供打开分享链接时选择或打开模组合集时自动尝试。",
           "placeholder": "输入密码",
           "add": "添加"
         }

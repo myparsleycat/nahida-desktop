@@ -1,10 +1,44 @@
 package ui
 
 import (
+	"context"
 	"slices"
 	"testing"
 	"time"
+
+	"nahida.live/desktop/internal/auth"
+	"nahida.live/desktop/internal/drive"
 )
+
+func TestRenewLinkDiscardsStaleSelection(t *testing.T) {
+	im := &driveImport{
+		url:    "https://nahida.live/akasha/link/shared",
+		source: &driveImportSource{link: &drive.ResolveLinkResult{LinkID: "shared", Token: "expired"}},
+		root:   "root", selected: map[string]bool{"removed": true},
+	}
+	im.handleLinkError("DRIVE_LINK_INVALID_TOKEN")
+	if len(im.selected) != 0 || im.source != nil || im.url == "" {
+		t.Fatalf(
+			"renewal retained %d selections, has source=%t, has URL=%t",
+			len(im.selected),
+			im.source != nil,
+			im.url != "",
+		)
+	}
+}
+
+func TestClearingImportURLCancelsVerification(t *testing.T) {
+	t.Parallel()
+
+	s := &Shell{App: &App{session: &auth.Session{}}}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	s.drive.importer = &driveImport{url: "https://nahida.live/akasha/link/test", resolving: true, cancel: cancel}
+	s.setImportURL("")
+	if ctx.Err() == nil {
+		t.Fatal("verification still running after clearing the URL")
+	}
+}
 
 // Copying a folder and a folder inside it would import the inner one twice, so a selection never holds both.
 func TestToggleImportKeepsOneFolderPerSubtree(t *testing.T) {

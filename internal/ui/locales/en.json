@@ -330,6 +330,14 @@
         "password_placeholder": "Enter the shared link password",
         "create_collection_folder": "Create a folder for each collection",
         "authenticate": "Verify password",
+        "verify": "Verify shared link",
+        "verification_cancelled": "Verification canceled.",
+        "verification_failed": "Verification failed. Try again or open the link in your browser.",
+        "verify_again": "Verify the link again, then reselect the folders to import.",
+        "point_locked": "Links that require points cannot be imported to your drive, even after payment. Open the link in a browser to download the files.",
+        "partial": "{{copied}} imported, {{failed}} failed",
+        "rate_limit": "Too many requests. Try again in {{seconds}} seconds.",
+        "open_browser": "Open in browser",
         "retry": "Retry",
         "action": "Import to drive",
         "url_required": "Enter a Nahida URL.",
@@ -3310,11 +3318,11 @@
         },
         "autoTryPasswords": {
           "title": "Auto-try passwords",
-          "description": "Automatically try the saved password list when resolving a link that requires a password."
+          "description": "Automatically try saved passwords when opening mod collections."
         },
         "passwordList": {
           "title": "Password list",
-          "description": "Passwords to try automatically. Up to {{max}} can be stored.",
+          "description": "Save up to {{max}} passwords to select for shared links or try automatically for mod collections.",
           "placeholder": "Enter password",
           "add": "Add"
         }

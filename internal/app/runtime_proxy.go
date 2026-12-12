@@ -31,9 +31,7 @@ func (rt *runtime) initProxy(ctx context.Context) error {
 	return nil
 }
 
-// configureGameBananaLogin gives the login windows the WebView2 profile folder and the proxy relay. A
-// profile folder that cannot be created leaves fairy's default folder in use.
-func (rt *runtime) configureGameBananaLogin(icon []byte, font string, dark func() bool) {
+func (rt *runtime) browserWindowOptions(icon []byte, font string, dark func() bool) loginWindowOptions {
 	opts := loginWindowOptions{Icon: icon, Font: font, Dark: dark}
 	if rt.proxyRelay != nil {
 		opts.BrowserArgs = strings.Join(rt.proxyRelay.BrowserArguments(), " ")
@@ -41,11 +39,11 @@ func (rt *runtime) configureGameBananaLogin(icon []byte, font string, dark func(
 	if rt.appData != nil {
 		folder, err := rt.appData.EnsureDir(appdata.WebViewDir)
 		if err != nil {
-			_ = infra.ReportError(rt.log, err, "GameBananaLogin", infra.Diagnostic{
+			_ = infra.ReportError(rt.log, err, "WebView", infra.Diagnostic{
 				Operation: "startup", Stage: "webview-profile",
 			})
 		}
 		opts.UserDataFolder = folder
 	}
-	rt.gameBananaLogin.Configure(opts, rt.log)
+	return opts
 }

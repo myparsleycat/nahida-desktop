@@ -17,6 +17,10 @@ const (
 	msgBackendUnavailable       = "The Nahida server is temporarily unavailable. Please try again shortly."
 	codeLinkPasswordRequired    = "DRIVE_LINK_PASSWORD_REQUIRED"
 	codeLinkInvalidPassword     = "DRIVE_LINK_INVALID_PASSWORD"
+	codeLinkVerificationFailed  = "DRIVE_LINK_VERIFICATION_FAILED"
+	codeLinkPointLocked         = "DRIVE_LINK_POINT_LOCKED"
+	codeLinkInvalidToken        = "DRIVE_LINK_INVALID_TOKEN"
+	codeImportSourcesFailed     = "DRIVE_IMPORT_SOURCES_FAILED"
 	codeModPasswordRequired     = "DRIVE_MOD_PASSWORD_REQUIRED"
 	codeModInvalidPassword      = "DRIVE_MOD_INVALID_PASSWORD"
 	codeLinkInvalidResponse     = "DRIVE_LINK_INVALID_RESPONSE"
@@ -55,6 +59,7 @@ type DriveAPIError struct {
 	Code               string
 	Message            string
 	Status             int
+	RetryAfter         int `json:"-"`
 	Cause              error
 	diagnosticSource   error
 	diagnosticIdentity *DriveAPIError
@@ -68,7 +73,7 @@ func (e *DriveAPIError) DiagnosticSeverity() infra.DiagnosticSeverity {
 		return infra.DiagnosticWarn
 	}
 	switch e.Code {
-	case codeLinkPasswordRequired, codeLinkInvalidPassword,
+	case codeLinkPasswordRequired, codeLinkInvalidPassword, codeLinkPointLocked,
 		codeModPasswordRequired, codeModInvalidPassword,
 		codeLinkInvalidResponse, codeModInvalidResponse,
 		codeLinkContentInvalid, codeModContentInvalid,

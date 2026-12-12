@@ -249,13 +249,22 @@ func (d *Drive) consumeImportSSE(
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode >= 400 {
 		raw, readErr := io.ReadAll(resp.Body)
+		api := CreateDriveAPIError(
+			decodeAPIValue(resp.Header.Get("Content-Type"), raw),
+			stream.Operation,
+			resp.StatusCode,
+		)
+		if stream.Source == "link" {
+			switch {
+			case api.Status == http.StatusForbidden && api.Message == "point_locked_link":
+				api.Code = codeLinkPointLocked
+			case api.Status == http.StatusUnauthorized && api.Message == "invalid_link_token":
+				api.Code = codeLinkInvalidToken
+			}
+		}
 		return infra.WithCause(
-			CreateDriveAPIError(
-				decodeAPIValue(resp.Header.Get("Content-Type"), raw),
-				stream.Operation,
-				resp.StatusCode,
-			),
-			infra.AnnotateError(readErr, infra.HTTPDiagnostic(http.MethodGet, "", "read-error-response", resp)),
+			api,
+			infra.AnnotateError(readErr, infra.HTTPDiagnostic(method, "", "read-error-response", resp)),
 		)
 	}
 	stopWatch := watchCancel(ctx, resp.Body)
@@ -304,6 +313,17 @@ func (d *Drive) consumeImportSSE(
 			}
 			return CreateDriveAPIError(serverMessage, stream.Operation, 0)
 		case "complete":
+			if !stream.VerifyResult {
+				record, _ := asRecord(parsed)
+				failed, ok := record["failedSources"].([]any)
+				if !ok && record["failedSources"] != nil || len(failed) > stream.TotalItems {
+					return newDriveAPIError(codeImportInvalidResponse, "Invalid import failure count.", 0, nil)
+				}
+				if len(failed) > 0 {
+					size, _ := remoteImportNumber(parsed, "totalSize")
+					return &importSourcesError{failed: len(failed), total: stream.TotalItems, size: size}
+				}
+			}
 			completed = true
 			current := stream.TotalItems
 			if stream.VerifyResult {

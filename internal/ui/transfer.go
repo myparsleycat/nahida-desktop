@@ -42,7 +42,7 @@ var transferFilterStatuses = []string{
 // errorCodes whose transfer cannot succeed by retrying it.
 var transferFinalErrors = []string{
 	"invalid_nte_mod_file", "nte_client_upgrade_required", "upload_file_too_large", "nte_bundle_too_large",
-	"upload_source_changed",
+	"upload_source_changed", "DRIVE_IMPORT_SOURCES_FAILED", "DRIVE_LINK_POINT_LOCKED", "DRIVE_LINK_INVALID_TOKEN",
 }
 
 type transferScreen struct {
@@ -445,7 +445,11 @@ func (s *Shell) transferRow(item transfer.Snapshot) *fairy.El {
 			fairy.Text(T("page.transfer.item.completed")).FontSize(12).LineHeight(16).Color(t.MutedForeground).NoWrap(),
 		)
 	}
-	if item.FailedFiles > 0 {
+	if item.ErrorCode == "DRIVE_IMPORT_SOURCES_FAILED" {
+		meta.Child(
+			fairy.Text(s.transferError(item)).FontSize(12).LineHeight(16).Color(t.Destructive).Ellipsis().MinW(0),
+		)
+	} else if item.FailedFiles > 0 {
 		meta.Child(
 			fairy.Text(T("page.transfer.item.failed_files", "count", item.FailedFiles)).FontSize(12).LineHeight(16).
 				Color(t.Destructive).NoWrap(),
@@ -495,6 +499,14 @@ func (s *Shell) transferRow(item transfer.Snapshot) *fairy.El {
 
 // transferError is the failure text, translated by its error code when the locale knows the code.
 func (s *Shell) transferError(item transfer.Snapshot) string {
+	switch item.ErrorCode {
+	case "DRIVE_IMPORT_SOURCES_FAILED":
+		return T("page.drive.import.partial", "copied", item.TransferredFiles, "failed", item.FailedFiles)
+	case "DRIVE_LINK_POINT_LOCKED":
+		return T("page.drive.import.point_locked")
+	case "DRIVE_LINK_INVALID_TOKEN":
+		return T("page.drive.import.verify_again")
+	}
 	if item.ErrorCode != "" {
 		if key := "page.transfer.item.error." + item.ErrorCode; catalog.Has(key) {
 			if item.ErrorCode == "upload_source_changed" {

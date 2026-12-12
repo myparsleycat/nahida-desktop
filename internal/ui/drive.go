@@ -250,6 +250,7 @@ func (s *Shell) showDrive(v *driveView) {
 // hideDrives stops the refresh of the drive screens the window no longer shows.
 func (s *Shell) hideDrives(route Route) {
 	if route != RouteDrive {
+		s.closeDriveImport()
 		s.drive.drive.active = false
 	}
 	if route != RouteShare {
@@ -690,6 +691,9 @@ var driveCodePattern = regexp.MustCompile(`\b(DRIVE_[A-Z0-9_]+)\b`)
 
 // driveErrorCode is the domain code of a drive failure, from the error or its message.
 func driveErrorCode(err error) string {
+	if err == nil {
+		return ""
+	}
 	var apiErr *drive.DriveAPIError
 	if errors.As(err, &apiErr) && apiErr.Code != "" {
 		return apiErr.Code

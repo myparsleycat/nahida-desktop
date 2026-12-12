@@ -327,6 +327,14 @@
         "password_placeholder": "공유 링크 비밀번호를 입력하세요",
         "create_collection_folder": "컬렉션 이름으로 폴더 만들기",
         "authenticate": "비밀번호 확인",
+        "verify": "공유 링크 인증",
+        "verification_cancelled": "인증을 취소했습니다.",
+        "verification_failed": "인증에 실패했습니다. 다시 시도하거나 브라우저에서 링크를 여세요.",
+        "verify_again": "링크를 다시 인증한 후 가져올 폴더를 다시 선택하세요.",
+        "point_locked": "포인트가 설정된 공유 링크는 결제 후에도 내 드라이브로 가져올 수 없습니다. 파일을 다운로드하려면 브라우저에서 링크를 여세요.",
+        "partial": "{{copied}}개 가져오기 완료, {{failed}}개 실패",
+        "rate_limit": "요청이 너무 많습니다. {{seconds}}초 후에 다시 시도하세요.",
+        "open_browser": "브라우저에서 열기",
         "retry": "다시 시도",
         "action": "드라이브로 가져오기",
         "url_required": "나히다 URL을 입력하세요.",
@@ -4060,11 +4068,11 @@
         },
         "autoTryPasswords": {
           "title": "비밀번호 자동 시도",
-          "description": "비밀번호가 필요한 링크 조회 시 저장된 비밀번호 목록을 자동으로 시도합니다."
+          "description": "모드 컬렉션을 열 때 저장된 비밀번호를 자동으로 시도합니다."
         },
         "passwordList": {
           "title": "비밀번호 목록",
-          "description": "자동 시도할 비밀번호 목록입니다. 최대 {{max}}개까지 저장할 수 있습니다.",
+          "description": "공유 링크에서 선택하거나 모드 컬렉션에서 자동으로 시도할 비밀번호를 최대 {{max}}개까지 저장할 수 있습니다.",
           "placeholder": "비밀번호 입력",
           "add": "추가"
         }
