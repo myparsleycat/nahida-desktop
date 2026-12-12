@@ -148,10 +148,7 @@ func configureModelViewerState(
 		profile == modelViewerWWMIProfile || profile == modelViewerRabbitFXProfile {
 		trackModelViewerPersistedSelectors(allSections, tracked)
 	}
-	if profile == modelViewerZZMIProfile {
-		initial := viewerEvalApplyStateRules(transport.DefaultState, stateRules)
-		trackZZMIFrameFlags(allSections, transport.Meshes, initial, tracked)
-	}
+	trackModelViewerFrameFlags(allSections, transport, stateRules, tracked)
 	for _, rule := range prepared.bufferRules {
 		rule.Conditions = normalizeModelViewerDNFWithTracked(rule.Conditions, tracked)
 		stateRules = append(stateRules, rule)

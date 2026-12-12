@@ -163,8 +163,9 @@ func buildModelViewerDirectMeshesAt(
 		collectModelViewerResources(sections),
 		cache,
 	)
+	profile, _ := matchModelViewerProfile(sections, "", hasModelViewerWWMIBuffers(resources))
 	meshes, bindings, resources, shapes, _, err := buildModelViewerDirectMeshesPrepared(
-		iniPath, modDir, assetPath, sections, resources, nil, nil, cache, timing,
+		iniPath, modDir, assetPath, sections, profile, resources, nil, nil, cache, timing,
 	)
 	return meshes, bindings, resources, shapes, err
 }
@@ -175,6 +176,7 @@ func buildModelViewerDirectMeshesAt(
 func buildModelViewerDirectMeshesPrepared(
 	iniPath, modDir, assetPath string,
 	sections []modINISection,
+	profile ModelViewerMaterialProfile,
 	resources, siblingTextures []modelViewerResource,
 	domains map[string][]any,
 	cache *modelViewerBufferCache,
@@ -184,15 +186,12 @@ func buildModelViewerDirectMeshesPrepared(
 		defaults: collectModelViewerDefaultVariables(sections),
 		domains:  domains,
 	}
-	// Few overrides reach the slot fallback, so the INI scans run only for them.
-	wwmiSlots := sync.OnceValue(func() bool {
-		return detectModelViewerLayout(sections, resources) == "wwmi" && !isModelViewerEFMI(sections)
-	})
-	textures := collectModelViewerTextureBindings(sections, variables.defaults, wwmiSlots)
+	textures := collectModelViewerTextureBindings(sections, variables.defaults, profile)
 	scanned, bufferRules, scanErr := buildModelViewerDirectScannedMeshesPrepared(
 		iniPath,
 		modDir,
 		sections,
+		profile,
 		variables,
 		resources,
 		siblingTextures,
@@ -214,6 +213,7 @@ func buildModelViewerDirectMeshesPrepared(
 		iniPath:   iniPath,
 		modDir:    modDir,
 		assetPath: assetPath,
+		profile:   profile,
 		sections:  sections,
 		resources: resources,
 		siblings:  siblingTextures,
@@ -233,6 +233,7 @@ type modelViewerLegacyBuild struct {
 	iniPath   string
 	modDir    string
 	assetPath string
+	profile   ModelViewerMaterialProfile
 	sections  []modINISection
 	resources []modelViewerResource
 	siblings  []modelViewerResource
@@ -251,8 +252,14 @@ func buildModelViewerLegacyMeshes(build modelViewerLegacyBuild) ([]modelViewerDi
 	sections, resources, variables := build.sections, build.resources, build.variables
 	textures, cache, timing := build.textures, build.cache, build.timing
 	legacyStartedAt := time.Now()
-	layoutName := detectModelViewerLayout(sections, resources)
-	colors := detectModelViewerMaterialProfile(sections).traits().vertexColors
+	layoutName := modelViewerDrawVertexMihoyo
+	for _, resource := range resources {
+		if typed := parseModelViewerWwmiResourceName(resource.Name); typed != nil && typed.Kind == "vector" {
+			layoutName = modelViewerDrawVertexWWMI
+			break
+		}
+	}
+	colors := build.profile.traits().vertexColors
 	groupsStartedAt := time.Now()
 	groups, err := collectModelViewerBufferGroups(modDir, layoutName, resources, cache, nil)
 	if timing != nil {

@@ -73,10 +73,10 @@ type modelViewerDecodedTexture struct {
 func collectModelViewerTextureBindings(
 	sections []modINISection,
 	variables map[string]any,
-	wwmiSlots func() bool,
+	profile ModelViewerMaterialProfile,
 ) []modelViewerTextureBinding {
 	lookup := modelViewerAssignmentSectionLookup(sections)
-	zzmi := detectModelViewerMaterialProfile(sections) == modelViewerZZMIProfile
+	zzmi := profile == modelViewerZZMIProfile
 	var bindings []modelViewerTextureBinding
 	for _, section := range sections {
 		if !strings.EqualFold(section.Header, "TextureOverride") {
@@ -168,7 +168,7 @@ func collectModelViewerTextureBindings(
 			// diffuse from ps-t3 of a full ps-t0 to ps-t3 set, and attachWwmiSlotMaps,
 			// which checks the files, gives it the other maps. Other WWMI shaders
 			// bind fewer slots in no known order and keep the lowest as their diffuse.
-			if wwmiSlots() {
+			if profile.isWWMI() {
 				diffuse := slotTextures[0]
 				if modelViewerBindsWwmiSlotMaps(slotTextures) {
 					diffuse = slotTextures[slices.IndexFunc(

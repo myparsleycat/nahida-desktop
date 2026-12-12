@@ -3,6 +3,7 @@ package modelviewer
 import (
 	"maps"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -32,20 +33,22 @@ func extractModelViewerDirectStateRules(sections []modINISection, defaults map[s
 	return rules
 }
 
-// ZZMI mods copy per-frame detections before clearing them in Present. Keep flags that select between
-// draws at the opening toggle values, leaving game activation guards to the normal condition filtering.
-func trackZZMIFrameFlags(
+// Present copies per-frame detections before clearing them. Keep selectors between
+// alternate draws, leaving activation guards to the normal condition filtering.
+func trackModelViewerFrameFlags(
 	sections []modINISection,
-	meshes []ModelViewerMeshTransport,
-	initialState map[string]any,
+	transport *ModelViewerTransport,
+	rules []ModelViewerStateRule,
 	tracked map[string]bool,
 ) {
-	flags := make(map[string]uint8)
+	// Only explicit pre/post pairs can identify selectors used exclusively after a toggle.
+	phased := make(map[string]bool)
 	for _, section := range sections {
 		if !strings.EqualFold(section.Header, "Present") {
 			continue
 		}
 		copies := make(map[string][]string)
+		postResets := make(map[string]bool)
 		walkModelViewerBranchLines(section.Lines, func(line string, clauses []modelViewerConditionClause) {
 			if len(clauses) != 0 {
 				return
@@ -54,97 +57,114 @@ func trackZZMIFrameFlags(
 			if !ok {
 				return
 			}
-			target := modelViewerDNFBareRE.FindStringSubmatch(strings.TrimSpace(key))
+			phase, key := splitModelViewerAssignmentTarget(key)
+			target := modelViewerDNFBareRE.FindStringSubmatch(key)
 			if target == nil {
 				return
 			}
 			name := modelViewerNormalizeKey(target[1])
 			value, _, _ = strings.Cut(value, ";")
-			switch value = strings.TrimSpace(value); value {
-			case "0":
-				for _, flag := range copies[name] {
-					flags[flag] = 0
+			value = strings.TrimSpace(value)
+			if value == "0" {
+				if phase == "post" {
+					postResets[name] = true
+					return
 				}
-			default:
-				source := modelViewerDNFBareRE.FindStringSubmatch(value)
-				if initial, ok := initialState[name].(float64); source != nil && ok && (initial == 0 || initial == 1) {
-					sourceName := modelViewerNormalizeKey(source[1])
-					copies[sourceName] = append(copies[sourceName], name)
+				if transport.MaterialProfile == modelViewerZZMIProfile {
+					for _, flag := range copies[name] {
+						phased[flag] = false
+					}
 				}
+				delete(copies, name)
+				return
+			}
+			if source := modelViewerDNFBareRE.FindStringSubmatch(value); source != nil && phase != "post" {
+				sourceName := modelViewerNormalizeKey(source[1])
+				copies[sourceName] = append(copies[sourceName], name)
 			}
 		})
+
+		// A post reset runs after every pre copy even when it is written first.
+		for source := range postResets {
+			for _, flag := range copies[source] {
+				phased[flag] = true
+			}
+		}
 	}
-	if len(flags) == 0 {
+	if len(phased) == 0 {
 		return
 	}
 
+	meshes := transport.Meshes
+	initialState := viewerEvalApplyStateRules(transport.DefaultState, rules)
 	state := make(map[string]any)
 	for name, value := range initialState {
 		if tracked[name] {
 			state[name] = value
 		}
 	}
-	const (
-		whenZero uint8 = 1 << iota
-		whenOne
-	)
-	observe := func(conditions ModelViewerDNF) {
+
+	type alternatives struct {
+		whenZero, whenOne ModelViewerDNF
+	}
+	byFlag := make(map[string]map[string]*alternatives)
+	observe := func(form string, conditions ModelViewerDNF) {
 		for _, group := range conditions {
-			if !viewerEvalDNFSatisfied(ModelViewerDNF{group}, state) {
-				continue
-			}
-			for _, clause := range group {
+			for i, clause := range group {
 				name := modelViewerNormalizeKey(clause.Var)
-				seen, candidate := flags[name]
-				if !candidate || clause.Value != "0" && clause.Value != "1" {
+				if _, ok := phased[name]; !ok || tracked[name] || (clause.Value != "0" && clause.Value != "1") {
 					continue
 				}
-				if (clause.Value == "0") != clause.Negate {
-					seen |= whenZero
-				} else {
-					seen |= whenOne
+				if byFlag[name] == nil {
+					byFlag[name] = make(map[string]*alternatives)
 				}
-				flags[name] = seen
+				pair := byFlag[name][form]
+				if pair == nil {
+					pair = &alternatives{}
+					byFlag[name][form] = pair
+				}
+				scope := slices.Concat(group[:i], group[i+1:])
+				if (clause.Value == "0") != clause.Negate {
+					pair.whenZero = append(pair.whenZero, scope)
+				} else {
+					pair.whenOne = append(pair.whenOne, scope)
+				}
 			}
 		}
 	}
 	for _, mesh := range meshes {
-		observe(mesh.Conditions)
+		if len(mesh.PositionVariants) == 0 {
+			observe(mesh.Form, mesh.Conditions)
+		}
 		for _, variant := range mesh.PositionVariants {
-			observe(modelViewerDNFAnd(mesh.Conditions, variant.Conditions))
+			observe(mesh.Form, modelViewerDNFAnd(mesh.Conditions, variant.Conditions))
 		}
 	}
 
-	var candidates []string
-	initialWithFlags := maps.Clone(state)
-	for name, seen := range flags {
-		if seen == whenZero|whenOne && !tracked[name] {
-			initialWithFlags[name] = initialState[name]
-			candidates = append(candidates, name)
+	for _, name := range slices.Sorted(maps.Keys(byFlag)) {
+		initial, ok := initialState[name].(float64)
+		if !ok || initial != 0 && initial != 1 {
+			continue
 		}
-	}
-	if len(candidates) == 0 {
-		return
-	}
+		selector := false
+		for _, pair := range byFlag[name] {
+			zero := viewerEvalDNFSatisfied(pair.whenZero, state)
+			one := viewerEvalDNFSatisfied(pair.whenOne, state)
 
-	visibleForms := func(values map[string]any) map[string]bool {
-		visible := make(map[string]bool)
-		for _, mesh := range meshes {
-			if !visible[mesh.Form] &&
-				viewerEvalMeshVisible(mesh, values, viewerEvalResolvePositionIndex(mesh.PositionVariants, values)) {
-				visible[mesh.Form] = true
+			// A one-sided opening draw is an activation guard. An unrelated
+			// visible mesh must not stand in for its missing alternative.
+			if zero != one {
+				selector = false
+				break
+			}
+			if (zero || phased[name]) && modelViewerDNFIntersects(pair.whenZero, pair.whenOne) {
+				selector = true
 			}
 		}
-		return visible
-	}
-	withFlags := visibleForms(initialWithFlags)
-	for form := range visibleForms(state) {
-		if !withFlags[form] {
-			return
+		if selector {
+			tracked[name] = true
+			state[name] = initial
 		}
-	}
-	for _, name := range candidates {
-		tracked[name] = true
 	}
 }
 

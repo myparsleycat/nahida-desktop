@@ -31,7 +31,7 @@ ps-t0 = ref ResourceUndefinedDiffuse
 filename = body.png
 [ResourceUndefined.Diffuse]
 filename = decoy.png`)
-	bindings := collectModelViewerTextureBindings(sections, nil, noWwmiSlots)
+	bindings := collectModelViewerTextureBindings(sections, nil, "")
 	if len(bindings) != 1 || bindings[0].IBResourceName != "BodyIB" ||
 		bindings[0].DiffuseResourceName != "BodyDiffuse" {
 		t.Fatalf("bindings = %#v", bindings)
@@ -79,7 +79,7 @@ filename = normal.dds
 
 [ResourceTexture18]
 filename = material.dds`)
-	bindings := collectModelViewerTextureBindings(sections, nil, noWwmiSlots)
+	bindings := collectModelViewerTextureBindings(sections, nil, modelViewerRabbitFXProfile)
 	if len(bindings) != 1 {
 		t.Fatalf("bindings = %#v", bindings)
 	}
@@ -130,7 +130,7 @@ filename = objectAPst14.dds`)
 		"objectapst14": "material_map",
 	}
 	for run := range 32 {
-		bindings := collectModelViewerTextureBindings(sections, nil, noWwmiSlots)
+		bindings := collectModelViewerTextureBindings(sections, nil, "")
 		if len(bindings) != 1 {
 			t.Fatalf("run %d bindings = %#v", run, bindings)
 		}
@@ -153,8 +153,6 @@ filename = objectAPst14.dds`)
 	}
 }
 
-func noWwmiSlots() bool { return false }
-
 // Only the diffuse comes from slot order here: attachWwmiSlotMaps assigns WuWa maps
 // after checking the files, and a fallback role would fill any map it declines.
 func TestModelViewerWWMIUnlabeledPsSlotsInferOnlyDiffuse(t *testing.T) {
@@ -176,7 +174,7 @@ func TestModelViewerWWMIUnlabeledPsSlotsInferOnlyDiffuse(t *testing.T) {
 				ini += fmt.Sprintf("[ResourceT%d]\nfilename = t%d.dds\n", slot, slot)
 			}
 
-			bindings := collectModelViewerTextureBindings(parseModINI(ini), nil, func() bool { return true })
+			bindings := collectModelViewerTextureBindings(parseModINI(ini), nil, modelViewerWWMIProfile)
 			if len(bindings) != 1 {
 				t.Fatalf("bindings = %#v", bindings)
 			}
@@ -217,7 +215,7 @@ filename = objectGlow.dds
 
 [ResourceObjectAPst8]
 filename = objectAPst8.dds`)
-	bindings := collectModelViewerTextureBindings(sections, nil, noWwmiSlots)
+	bindings := collectModelViewerTextureBindings(sections, nil, ModelViewerMaterialProfile(strings.ToLower(namespace)))
 	if len(bindings) != 1 {
 		t.Fatalf("bindings = %#v", bindings)
 	}
@@ -303,7 +301,7 @@ Resource\ZZMI\NormalMap = ref ResourceUnused`,
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			if got := detectModelViewerMaterialProfile(parseModINI(test.ini)); got != test.want {
+			if got, _ := matchModelViewerProfile(parseModINI(test.ini), "", false); got != test.want {
 				t.Fatalf("profile = %q, want %q", got, test.want)
 			}
 		})

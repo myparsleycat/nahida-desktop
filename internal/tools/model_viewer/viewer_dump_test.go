@@ -555,9 +555,7 @@ drawindexed = 3, 0, 0
 [ResourceFirst]
 [ResourceSecond]
 `)
-	records, _, err := collectModelViewerSymbolicDrawRecords(sections, modelViewerConditionVariables{
-		defaults: collectModelViewerDefaultVariables(sections),
-	})
+	records, err := collectModelViewerDirectDrawRecords(sections, collectModelViewerDefaultVariables(sections))
 	if err != nil {
 		t.Fatal(err)
 	}

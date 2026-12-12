@@ -594,16 +594,24 @@ filename = Texture/809f7872-114840-0-DiffuseMap.png
 }
 
 func TestLoadModViewerBindsEFMIMatCapThirdLayer(t *testing.T) {
-	dir := t.TempDir()
-	writeEFMIDumpBuffers(t, dir)
-	writeTextureFile(t, dir, "reflection.png", encodeTinyPNG())
-	writeTextureFile(t, dir, "mask.png", encodeTinyPNG())
-	writeTextureFile(t, dir, "mod.ini", []byte(`[Constants]
+	for _, importer := range []string{"", "EFMI"} {
+		t.Run("importer="+importer, func(t *testing.T) {
+			dir := t.TempDir()
+			writeEFMIDumpBuffers(t, dir)
+			writeTextureFile(t, dir, "reflection.png", encodeTinyPNG())
+			writeTextureFile(t, dir, "mask.png", encodeTinyPNG())
+			effect := "effect"
+			if importer == "" {
+				effect = "mod::effect"
+				writeTextureFile(t, dir, "register.ini", []byte(`[Constants]
 global $required_efmi_version = 1.46
-global persist $effect = 0
-global persist $opacity = 0.25
 [CommandListRegister]
 run = CommandList\EFMIv1\RegisterMod
+`))
+			}
+			writeTextureFile(t, dir, "mod.ini", []byte(`[Constants]
+global persist $effect = 0
+global persist $opacity = 0.25
 [TextureOverride_EntryPoint_Component0]
 hash = 809f7872
 handling = skip
@@ -635,22 +643,31 @@ filename = reflection.png
 [ResourceMask]
 filename = mask.png
 `))
-	result := loadViewerDir(t, dir).result
-	if result.MaterialProfile != modelViewerEFMIProfile {
-		t.Fatalf("material profile = %s, want EFMI", result.MaterialProfile)
-	}
-	_, states := EvaluateViewerState(result, nil, "")
-	if len(states) != 1 || !states[0].Visible {
-		t.Fatalf("expected one visible draw at the default, got %+v", states)
-	}
-	layer := states[0].MatCaps[2]
-	if layer.Opacity != 0.25 || !strings.HasSuffix(layer.TextureKey, "reflection.png") ||
-		!strings.HasSuffix(layer.MaskKey, "mask.png") {
-		t.Errorf("third MatCap layer = %+v", layer)
-	}
-	_, states = EvaluateViewerState(result, map[string]any{"effect": 1}, "")
-	if states[0].Visible {
-		t.Errorf("draw is visible with effect=1: %+v", states[0])
+			service := NewWithOptions(Options{ImporterForModPath: func(context.Context, string) (string, error) {
+				return importer, nil
+			}})
+			defer func() { _ = service.Shutdown() }()
+			result, err := service.LoadModViewer(t.Context(), dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if result.MaterialProfile != modelViewerEFMIProfile {
+				t.Fatalf("material profile = %s, want EFMI", result.MaterialProfile)
+			}
+			_, states := EvaluateViewerState(result, nil, "")
+			if len(states) != 1 || !states[0].Visible {
+				t.Fatalf("expected one visible draw at the default, got %+v", states)
+			}
+			layer := states[0].MatCaps[2]
+			if layer.Opacity != 0.25 || !strings.HasSuffix(layer.TextureKey, "reflection.png") ||
+				!strings.HasSuffix(layer.MaskKey, "mask.png") {
+				t.Errorf("third MatCap layer = %+v", layer)
+			}
+			_, states = EvaluateViewerState(result, map[string]any{effect: 1}, "")
+			if states[0].Visible {
+				t.Errorf("draw is visible with effect=1: %+v", states[0])
+			}
+		})
 	}
 }
 

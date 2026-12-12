@@ -19,6 +19,17 @@ import (
 	"nahida.live/desktop/internal/infra"
 )
 
+func collectModelViewerDirectDrawRecords(
+	sections []modINISection,
+	variables map[string]any,
+) ([]modelViewerDirectDrawRecord, error) {
+	profile, _ := matchModelViewerProfile(sections, "", false)
+	records, _, err := collectModelViewerSymbolicDrawRecords(
+		sections, modelViewerConditionVariables{defaults: variables}, profile,
+	)
+	return records, err
+}
+
 func TestLoadModViewerBindsComponentCommandBuffersByFrame(t *testing.T) {
 	t.Parallel()
 
@@ -906,7 +917,7 @@ drawindexed = 3, 9, 0
 Resource\RabbitFX\FXMap = ref ResourceSparkle
 run = CommandList\RabbitFX\Run
 drawindexed = 3, 12, 0`)
-	records, _, err := collectModelViewerSymbolicDrawRecords(sections, modelViewerConditionVariables{})
+	records, err := collectModelViewerDirectDrawRecords(sections, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1171,6 +1182,7 @@ filename = BodyA.ib
 		iniPath,
 		dir,
 		sections,
+		"",
 		modelViewerConditionVariables{defaults: collectModelViewerDefaultVariables(sections)},
 		resources,
 		nil,
@@ -1185,6 +1197,7 @@ filename = BodyA.ib
 		dir,
 		"",
 		sections,
+		"",
 		resources,
 		nil,
 		nil,
@@ -1326,6 +1339,36 @@ format = DXGI_FORMAT_R16_UINT
 				}
 			}
 		})
+	}
+}
+
+func TestModelViewerMergedDrawKeepsAllAlternatives(t *testing.T) {
+	t.Parallel()
+
+	var ini strings.Builder
+	ini.WriteString(`[Constants]
+global persist $style = 0
+[KeyStyle]
+type = cycle
+$style = 0`)
+	for style := 1; style <= 129; style++ {
+		fmt.Fprintf(&ini, ", %d", style)
+	}
+	ini.WriteString(`
+[TextureOverrideBody]
+ib = ResourceBodyIB
+vb0 = ResourcePos
+vb1 = ResourceTc
+`)
+	for style := 1; style <= 129; style++ {
+		fmt.Fprintf(&ini, "if $style == %d\ndrawindexed = auto\nendif\n", style)
+	}
+	result := loadViewerMod(t, t.TempDir(), ini.String()+viewerBodyResources)
+	for _, style := range []int{0, 1, 129} {
+		_, states := EvaluateViewerState(result, map[string]any{"style": style}, "")
+		if len(states) != 1 || states[0].Visible != (style != 0) {
+			t.Fatalf("style %d: want one draw with visible=%t, got %+v", style, style != 0, states)
+		}
 	}
 }
 
@@ -2060,6 +2103,7 @@ format = DXGI_FORMAT_R32_UINT`
 		iniPath,
 		dir,
 		sections,
+		"",
 		modelViewerConditionVariables{defaults: collectModelViewerDefaultVariables(sections)},
 		resources,
 		nil,

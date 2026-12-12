@@ -161,14 +161,14 @@ func (s *modelViewerSymbolicRootScanner) scan(
 func collectModelViewerSymbolicDrawRecords(
 	sections []modINISection,
 	variables modelViewerConditionVariables,
+	profile ModelViewerMaterialProfile,
 ) ([]modelViewerDirectDrawRecord, []modelViewerSymbolicAssignment, error) {
 	lookup := modelViewerAssignmentSectionLookup(sections)
-	efmi := isModelViewerEFMI(sections)
 	ctx := &modelViewerSymbolicScanContext{
 		lookup:    lookup,
 		variables: buildModelViewerConditionVariables(sections, variables),
 		matCap:    hasMatCapCommands(sections),
-		efmi:      efmi,
+		efmi:      profile == modelViewerEFMIProfile,
 	}
 	var output []modelViewerDirectDrawRecord
 	var fallback []modelViewerSymbolicAssignment
@@ -220,7 +220,7 @@ func collectModelViewerSymbolicDrawRecords(
 			conditions := modelViewerDNFTrue()
 			if state.explicitDraw {
 				conditions = state.pendingIB
-			} else if efmi {
+			} else if ctx.efmi {
 				// The shared EFMI dispatcher can skip the original draw even without a draw in the callback.
 				conditions = modelViewerDNFNot(state.nestedSkip)
 			}

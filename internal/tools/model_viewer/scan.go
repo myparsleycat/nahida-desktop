@@ -63,17 +63,6 @@ type modelViewerDirectConditionalBranch struct {
 	lines      []string
 }
 
-func collectModelViewerDirectDrawRecords(
-	sections []modINISection,
-	variables map[string]any,
-) ([]modelViewerDirectDrawRecord, error) {
-	records, _, err := collectModelViewerSymbolicDrawRecords(
-		sections,
-		modelViewerConditionVariables{defaults: variables},
-	)
-	return records, err
-}
-
 // The conversions below stop compiling when a field is added to a type modelViewerDirectDrawRecordIdentity keys,
 // which would otherwise merge draws that differ only in that field.
 var (
@@ -414,11 +403,17 @@ func completeModelViewerDrawBufferState(
 func applyModelViewerGlobalVertexBuffers(
 	state, global modelViewerDirectBufferState,
 	layoutName string,
+	resources map[string]modelViewerResource,
 ) modelViewerDirectBufferState {
 	if global.vb0 == "" || global.vb1 == "" {
 		return state
 	}
 	if layoutName == "wwmi" {
+		// A custom object can supply its own vertex file alongside the shared WWMI streams.
+		position := modelViewerNormalizeKey(state.vb0)
+		if state.vb2 == "" && position != modelViewerNormalizeKey(global.vb0) && resources[position].Filename != "" {
+			return state
+		}
 		if state.vb0 == "" || state.vb1 == "" || state.vb2 == "" {
 			state.vb0, state.vb1, state.vb2 = global.vb0, global.vb1, global.vb2
 		}
@@ -545,7 +540,7 @@ func completeModelViewerResolvedDraws(
 			if dotLOD && len(positions) > 0 && variant.state.vb0 == "" {
 				continue
 			}
-			variant.state = applyModelViewerGlobalVertexBuffers(variant.state, global, layoutName)
+			variant.state = applyModelViewerGlobalVertexBuffers(variant.state, global, layoutName, resources)
 			resolved := []modelViewerSymbolicBufferVariant{variant}
 			positionKey := modelViewerNormalizeKey(variant.state.vb0)
 			if positions := streamPositions[positionKey]; len(positions) != 0 {
@@ -572,8 +567,12 @@ func completeModelViewerResolvedDraws(
 	return output
 }
 
-func modelViewerHasGeometryGroup(sections []modINISection, resources []modelViewerResource) bool {
-	records, err := collectModelViewerDirectDrawRecords(sections, collectModelViewerDefaultVariables(sections))
+func modelViewerHasGeometryGroup(
+	sections []modINISection, resources []modelViewerResource, profile ModelViewerMaterialProfile,
+) bool {
+	records, _, err := collectModelViewerSymbolicDrawRecords(
+		sections, modelViewerConditionVariables{defaults: collectModelViewerDefaultVariables(sections)}, profile,
+	)
 	if err != nil || len(records) == 0 {
 		return false
 	}
@@ -612,10 +611,12 @@ func buildModelViewerDirectScannedMeshesAt(
 		collectModelViewerResources(sections),
 		cache,
 	)
+	profile, _ := matchModelViewerProfile(sections, "", hasModelViewerWWMIBuffers(resources))
 	meshes, _, err := buildModelViewerDirectScannedMeshesPrepared(
 		iniPath,
 		modDir,
 		sections,
+		profile,
 		modelViewerConditionVariables{defaults: variables},
 		resources,
 		nil,
@@ -628,13 +629,14 @@ func buildModelViewerDirectScannedMeshesAt(
 func buildModelViewerDirectScannedMeshesPrepared(
 	iniPath, modDir string,
 	sections []modINISection,
+	profile ModelViewerMaterialProfile,
 	variables modelViewerConditionVariables,
 	resources, siblingTextures []modelViewerResource,
 	cache *modelViewerBufferCache,
 	timing *modelViewerMeshBuildTiming,
 ) ([]modelViewerDirectMesh, []ModelViewerStateRule, error) {
 	stageStartedAt := time.Now()
-	records, fallbackVB0, err := collectModelViewerSymbolicDrawRecords(sections, variables)
+	records, fallbackVB0, err := collectModelViewerSymbolicDrawRecords(sections, variables, profile)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -652,16 +654,22 @@ func buildModelViewerDirectScannedMeshesPrepared(
 	}
 	stageStartedAt = time.Now()
 	ahaSections := ahaHeadSections(sections)
-	efmi := isModelViewerEFMI(sections)
-	profile := detectModelViewerMaterialProfile(sections)
+	efmi := profile == modelViewerEFMIProfile
 	zzmi := profile == modelViewerZZMIProfile
 	colors := profile.traits().vertexColors
-	layoutName := detectModelViewerLayout(sections, resources)
+
 	resourceMap := make(map[string]modelViewerResource)
 	for _, resource := range resources {
 		resourceMap[modelViewerNormalizeKey(resource.Name)] = resource
 	}
 	globalBuffers := collectModelViewerGlobalBuffers(sections, variables, resources, resourceMap)
+
+	// A WWMI mod can include separate objects with packed vertices or just position and UV streams.
+	layoutName := modelViewerDrawVertexMihoyo
+	if hasModelViewerWWMIBuffers(resources) || profile.isWWMI() && (globalBuffers.vb2 != "" ||
+		slices.ContainsFunc(records, func(record modelViewerDirectDrawRecord) bool { return record.state.vb2 != "" })) {
+		layoutName = modelViewerDrawVertexWWMI
+	}
 	conditionVariables := buildModelViewerConditionVariables(sections, variables)
 	overrideHashes := collectModelViewerOverrideHashes(sections)
 	// Classic SRMI exports can lack material markers. The selected motion scopes the draw hashes to a game.
@@ -676,15 +684,13 @@ func buildModelViewerDirectScannedMeshesPrepared(
 	var positionBlends map[string]string
 	var bufferConditions modelViewerBufferConditions
 	var zzmiTexcoords map[string]zzmiTexcoordMaterial
-	if profile == modelViewerZZMIProfile {
+	if zzmi {
 		zzmiTexcoords = make(map[string]zzmiTexcoordMaterial)
 	}
 	streamReplays := collectModelViewerStreamOutputs(modDir, sections, resourceMap, cache)
 	var streamPositions map[string][]modelViewerSymbolicAssignment
 	var vertexCaptures map[string]modelViewerVertexCapture
 	mergedSkinStarts := collectModelViewerMergedSkinStarts(cache.source, modDir, filepath.Dir(iniPath), sections)
-	var packedResources map[string]int
-	var inlineResources map[string]modelViewerInlineObjectLayout
 	if layoutName != "wwmi" {
 		streamPositions, err = collectModelViewerGameStreamPositions(modDir, sections, variables, resourceMap, cache)
 		if err != nil {
@@ -710,8 +716,6 @@ func buildModelViewerDirectScannedMeshesPrepared(
 		if err != nil {
 			return nil, nil, err
 		}
-		packedResources = collectModelViewerPackedObjectResources(cache.source, modDir, filepath.Dir(iniPath), sections)
-		inlineResources = collectModelViewerInlineObjectResources(cache.source, modDir, filepath.Dir(iniPath), sections)
 	}
 	draws := completeModelViewerResolvedDraws(
 		records,
@@ -731,9 +735,18 @@ func buildModelViewerDirectScannedMeshesPrepared(
 		vertexCaptures,
 		&bufferConditions,
 	)
+	var packedResources map[string]int
+	var inlineResources map[string]modelViewerInlineObjectLayout
+	if layoutName != "wwmi" || slices.ContainsFunc(draws, func(draw modelViewerResolvedDraw) bool {
+		return draw.state.vb2 == ""
+	}) {
+		packedResources = collectModelViewerPackedObjectResources(cache.source, modDir, filepath.Dir(iniPath), sections)
+		inlineResources = collectModelViewerInlineObjectResources(cache.source, modDir, filepath.Dir(iniPath), sections)
+	}
 	if timing != nil {
 		timing.SetupMs += time.Since(stageStartedAt).Milliseconds()
 	}
+
 	var output []modelViewerDirectMesh
 	type geometryIndexKey struct {
 		sectionName    string
@@ -743,7 +756,11 @@ func buildModelViewerDirectScannedMeshesPrepared(
 		blend          string
 		source         modelViewerDrawGeometryKey
 	}
-	geometryIndexes := make(map[geometryIndexKey]int)
+	type geometryIndex struct {
+		mesh   int
+		groups map[uint64]int
+	}
+	geometryIndexes := make(map[geometryIndexKey]geometryIndex)
 	geometries := make(map[modelViewerDrawGeometryKey]*modelViewerGeometry)
 	releaseAfter := modelViewerDrawBufferLastUses(modDir, draws, resourceMap, cache)
 	namedBlends := newModelViewerNamedBlends(resources)
@@ -827,9 +844,16 @@ func buildModelViewerDirectScannedMeshesPrepared(
 		if source.kind == modelViewerDrawVertexMihoyo {
 			geometryKey.blend = draw.state.vb2
 		}
-		if existingIndex, exists := geometryIndexes[geometryKey]; exists {
-			mesh := &output[existingIndex]
-			mesh.conditions = modelViewerDNFOr(mesh.conditions, draw.conditions)
+		if index, exists := geometryIndexes[geometryKey]; exists {
+			mesh := &output[index.mesh]
+			if index.groups == nil {
+				index.groups = make(map[uint64]int, len(mesh.conditions))
+				for i, group := range mesh.conditions {
+					index.groups[hashModelViewerDNFGroup(group)] = i
+				}
+				geometryIndexes[geometryKey] = index
+			}
+			mesh.conditions = appendModelViewerDrawConditions(mesh.conditions, draw.conditions, index.groups)
 			mesh.zzmiSkinTexture = mesh.zzmiSkinTexture && record.zzmiSkinTexture
 			mesh.nonDiffuseTextureFiles = unionSlashPaths(
 				mesh.nonDiffuseTextureFiles,
@@ -984,7 +1008,7 @@ func buildModelViewerDirectScannedMeshesPrepared(
 			positionFile:           position.Filename,
 			positionResource:       modelViewerNormalizeKey(position.Name),
 			geometry:               geometry,
-			conditions:             draw.conditions,
+			conditions:             slices.Clip(draw.conditions),
 			offsetY:                record.offsetY,
 			offsetVariants:         record.offsetVariants,
 			matCapParameters:       slices.Clone(record.matCapParameters),
@@ -1029,7 +1053,7 @@ func buildModelViewerDirectScannedMeshesPrepared(
 		}
 		appendModelViewerDirectTextureHistory(&mesh, record.textureHistory, resourceMap, zzmi)
 		appendModelViewerSlotTextureCandidates(&mesh, record.slotTextures, resourceMap)
-		geometryIndexes[geometryKey] = len(output)
+		geometryIndexes[geometryKey] = geometryIndex{mesh: len(output)}
 		output = append(output, mesh)
 	}
 	stageStartedAt = time.Now()
@@ -1056,7 +1080,7 @@ func buildModelViewerDirectScannedMeshesPrepared(
 	bindHashImageTextures(cache.source, output, sections, resources, modDir, conditionVariables)
 	attachRenamedDumpDiffuse(cache.source, output, sections, resources, modDir, conditionVariables)
 	attachWwmiDumpTextures(cache.source, output, resources, modDir)
-	attachSlotBoundDiffuse(cache.source, output, modDir, layoutName == "wwmi", efmi)
+	attachSlotBoundDiffuse(cache.source, output, modDir, profile.isWWMI(), efmi)
 	if efmi {
 		attachEFMIMaterialMaps(cache.source, output, resources, modDir)
 	}
@@ -1364,6 +1388,26 @@ func attachModelViewerDirectPositionOverrides(
 		mesh.positionAssignments = variants
 	}
 	return nil
+}
+
+// Merged draws must keep every alternative: an unconditional fallback can bind
+// a different draw's position buffer. Only the outer slice belongs to the mesh.
+func appendModelViewerDrawConditions(dst, src ModelViewerDNF, groups map[uint64]int) ModelViewerDNF {
+	if modelViewerDNFIsTrue(dst) {
+		return dst
+	}
+	if modelViewerDNFIsTrue(src) {
+		return src
+	}
+	for _, group := range src {
+		hash := hashModelViewerDNFGroup(group)
+		if i, found := groups[hash]; found && (slices.Equal(dst[i], group) || containsModelViewerDNFGroup(dst, group)) {
+			continue
+		}
+		groups[hash] = len(dst)
+		dst = append(dst, group)
+	}
+	return dst
 }
 
 func modelViewerDNFMergeExact(left, right ModelViewerDNF) ModelViewerDNF {

@@ -1,6 +1,7 @@
 package modelviewer
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"os"
@@ -191,6 +192,12 @@ func (t *Service) loadModViewer(
 	runtime.GC()
 	stage = "prepare-payload"
 	stageStartedAt = time.Now()
+	transport.MaterialProfile = prepared.profile
+	transport.NormalXYReconstruct = prepared.profile.traits().normalXYReconstruct
+	transport.UpAxis = prepared.upAxis
+	if prepared.profile.isWWMI() {
+		transport.DefaultYaw = 180
+	}
 	textureDiagnostics := &infra.DiagnosticBatch{}
 	defer textureDiagnostics.Report(t.log, "StaticGlb.loadForViewer", "model-viewer-textures")
 	meshPayloads, texturePayloads, textureStats, payloadErr := prepareModelViewerPayload(
@@ -268,18 +275,6 @@ func (t *Service) loadModViewer(
 		return ModelViewerTransport{}, err
 	}
 
-	// Position and blend override names are shared by games with different up axes.
-	if transport.UpAxis == "" && t.importerForModPath != nil {
-		importer, lookupErr := t.importerForModPath(ctx, requestedRoot)
-		if lookupErr == nil {
-			transport.UpAxis = ModelViewerMaterialProfile(strings.ToLower(strings.TrimSpace(importer))).traits().upAxis
-		} else if !infra.IsCancellationError(lookupErr) {
-			_ = infra.ReportError(t.log, lookupErr, "StaticGlb.loadForViewer", infra.Diagnostic{
-				Severity: infra.DiagnosticWarn, Operation: "load-model-viewer", Stage: "read-importer",
-				Fields: map[string]any{"modPath": requestedRoot, "resolvedPath": folder},
-			})
-		}
-	}
 	if err := ctx.Err(); err != nil {
 		return ModelViewerTransport{}, err
 	}
@@ -374,7 +369,7 @@ func validateModelViewerMeshes(meshCount, iniCount int, prepared *modelViewerPre
 		)
 	}
 	hasGeometryGroups := slices.ContainsFunc(prepared.scans, func(scan modelViewerGeometryScan) bool {
-		return modelViewerHasGeometryGroup(scan.sections, scan.resources)
+		return modelViewerHasGeometryGroup(scan.sections, scan.resources, prepared.profile)
 	})
 	if !hasGeometryGroups {
 		return infra.ContractError(fmt.Sprintf("No mesh geometry found across %d ini file(s).", iniCount))
@@ -383,6 +378,31 @@ func validateModelViewerMeshes(meshCount, iniCount int, prepared *modelViewerPre
 		return infra.ContractError("Draw sections are missing a texcoord buffer (vb1).")
 	}
 	return infra.ContractError("No mesh data could be extracted (buffer files missing?).")
+}
+
+func (t *Service) registeredModelViewerProfile(
+	ctx context.Context,
+	requestedRoot, folder string,
+) ModelViewerMaterialProfile {
+	if t.importerForModPath == nil {
+		return ""
+	}
+	importer, err := t.importerForModPath(ctx, requestedRoot)
+	if err != nil {
+		if !infra.IsCancellationError(err) {
+			_ = infra.ReportError(t.log, err, "StaticGlb.loadForViewer", infra.Diagnostic{
+				Severity: infra.DiagnosticWarn, Operation: "load-model-viewer", Stage: "read-importer",
+				Fields: map[string]any{"modPath": requestedRoot, "resolvedPath": folder},
+			})
+		}
+		return ""
+	}
+
+	registered := ModelViewerMaterialProfile(strings.ToLower(strings.TrimSpace(importer)))
+	if registered.traits().upAxis == "" {
+		return ""
+	}
+	return registered
 }
 
 func (t *Service) configureLoadedModelViewerState(
@@ -507,7 +527,8 @@ type modelViewerGeometryScan struct {
 }
 
 type modelViewerPreparedGeometry struct {
-	wwmiLayout                                 bool
+	profile                                    ModelViewerMaterialProfile
+	upAxis                                     UpAxis
 	sections                                   []modINISection
 	shapeKeys                                  []modelViewerShapeKey
 	cache                                      *modelViewerBufferCache
@@ -551,10 +572,9 @@ func (t *Service) prepareModelViewerGeometry(
 		}
 	}()
 	var stageStartedAt time.Time
-	rootLabel := modname.DisplayName(folder)
-	if budget.logicalRoot != "" {
-		rootLabel = modname.DisplayName(budget.logicalRoot)
-	}
+	requestedRoot := cmp.Or(budget.logicalRoot, folder)
+	registered := t.registeredModelViewerProfile(ctx, requestedRoot, folder)
+	rootLabel := modname.DisplayName(requestedRoot)
 	scopes := modelViewerINIScopes(iniPaths, folder)
 	parsedINIs := make([]modelViewerParsedINI, len(iniPaths))
 	for iniIndex, iniPath := range iniPaths {
@@ -612,19 +632,18 @@ func (t *Service) prepareModelViewerGeometry(
 	}
 
 	var declaredResourcePaths []string
+	var wwmiBuffers bool
 	for unitIndex, unit := range units {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
 		parseStartedAt := time.Now()
 		scoped := built[unitIndex].scoped
-		sections, splitFace := applySplitZZMITextures(
-			scoped.sections,
-			parsedINIs,
-			unnamespacedINIs,
-			iniPaths,
-			unit.primary,
-		)
+		sections := scoped.sections
+		var splitFace []zzmiTextureBinding
+		if registered == "" || registered == modelViewerZZMIProfile {
+			sections, splitFace = applySplitZZMITextures(sections, parsedINIs, unnamespacedINIs, iniPaths, unit.primary)
+		}
 		resources := resolveModelViewerEffectiveResourcesAt(
 			folder,
 			folder,
@@ -639,6 +658,9 @@ func (t *Service) prepareModelViewerGeometry(
 					filepath.Join(folder, filepath.FromSlash(slashPath(resource.Filename))),
 				)
 			}
+		}
+		if registered == "" && !wwmiBuffers {
+			wwmiBuffers = hasModelViewerWWMIBuffers(resources)
 		}
 		prepared.scans = append(prepared.scans, modelViewerGeometryScan{
 			sections:  sections,
@@ -664,6 +686,12 @@ func (t *Service) prepareModelViewerGeometry(
 				return resource.Filename != "" && referenced[modelViewerNormalizeKey(resource.Name)]
 			})
 		}
+	}
+
+	profile, explicit := matchModelViewerProfile(prepared.sections, registered, wwmiBuffers)
+	prepared.profile = profile
+	if explicit {
+		prepared.upAxis = profile.traits().upAxis
 	}
 
 	domains := collectModelViewerBindingDomains(prepared.sections)
@@ -692,6 +720,7 @@ func (t *Service) prepareModelViewerGeometry(
 			folder,
 			"",
 			sections,
+			profile,
 			built[unitIndex].resources,
 			siblingTextures,
 			domains,
@@ -736,10 +765,7 @@ func (t *Service) prepareModelViewerGeometry(
 			}
 		}
 		meshes = validMeshes
-		if slices.ContainsFunc(unit.members, func(member int) bool {
-			return detectModelViewerLayout(parsedINIs[member].Sections, resources) == "wwmi"
-		}) {
-			prepared.wwmiLayout = true
+		if profile.isWWMI() {
 			if err := attachSiblingWwmiDumpDiffuse(budget.files, ctx, folder, meshes, siblingTextures); err != nil {
 				return nil, err
 			}

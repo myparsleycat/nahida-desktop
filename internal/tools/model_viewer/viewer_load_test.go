@@ -101,6 +101,7 @@ stride = 32
 					"mod.ini",
 				),
 				modDir:    dir,
+				profile:   fixture.result.MaterialProfile,
 				sections:  sections,
 				resources: collectModelViewerResources(sections),
 				cache:     cache,
@@ -117,7 +118,7 @@ stride = 32
 	}
 }
 
-func TestLoadModViewerInitialOrientation(t *testing.T) {
+func TestLoadModViewerProfileAndOrientation(t *testing.T) {
 	const sharedOverrides = `[TextureOverrideBodyPosition]
 hash = 12345678
 vb0 = ResourceBodyPosition
@@ -131,41 +132,81 @@ hash = 87654321
 		importer  string
 		lookupErr error
 		wwmi      bool
+		profile   ModelViewerMaterialProfile
 		up        UpAxis
 		yaw       float64
 	}{
 		{name: "unknown"},
-		{name: "registered ZZMI", importer: "ZZMI", up: ZUp},
-		{name: "registered SRMI", importer: "SRMI", up: YUp},
-		{name: "unregistered position overrides", marker: sharedOverrides},
-		{name: "importer lookup failed", marker: sharedOverrides, lookupErr: os.ErrPermission},
-		{name: "unsupported importer", marker: sharedOverrides, importer: "NTE"},
-		{name: "registered ZZMI with position overrides", marker: sharedOverrides, importer: "ZZMI", up: ZUp},
+		{name: "registered ZZMI", importer: "ZZMI", profile: modelViewerZZMIProfile, up: ZUp},
+		{name: "registered SRMI", importer: "SRMI", profile: modelViewerSRMIProfile, up: YUp},
+		{name: "registered WWMI with two streams", importer: "WWMI", profile: modelViewerWWMIProfile, up: ZUp, yaw: 180},
+		{name: "unregistered position overrides", marker: sharedOverrides, profile: modelViewerGIMIProfile},
+		{name: "importer lookup failed", marker: sharedOverrides, lookupErr: os.ErrPermission, profile: modelViewerGIMIProfile},
+		{name: "unsupported importer", marker: sharedOverrides, importer: "NTE", profile: modelViewerGIMIProfile},
+		{name: "registered ZZMI with position overrides", marker: sharedOverrides, importer: "ZZMI", profile: modelViewerZZMIProfile, up: ZUp},
 		{
-			name:     "explicit GIMI binding overrides importer",
-			marker:   "[CommandListBody]\nResource\\GIMI\\Diffuse = ref ResourceBodyDiffuse\n",
-			importer: "ZZMI",
+			name:     "GIMI hair blend through a command list",
+			marker:   "[TextureOverrideCharHairBlend]\nrun = CommandListCharHairBlend\n",
+			importer: "GIMI",
+			profile:  modelViewerGIMIProfile,
 			up:       YUp,
 		},
-		{name: "unregistered head blend", marker: "[TextureOverrideHeadBlend]\nhash = 12345678\n"},
-		{name: "zzmi", marker: "[CommandListBody]\nrun = CommandListSkinTexture\n", up: ZUp},
+		{
+			name:     "GIMI with separate hair blend",
+			marker:   "[TextureOverrideCharHairBlend]\nvb1 = ResourceCharHairBlend\nhandling = skip\n",
+			importer: "GIMI",
+			profile:  modelViewerGIMIProfile,
+			up:       YUp,
+		},
+		{
+			name:     "SRMI with position overrides",
+			marker:   sharedOverrides,
+			importer: "SRMI",
+			profile:  modelViewerSRMIProfile,
+			up:       YUp,
+		},
+		{
+			name:     "registered GIMI with SRMI binding",
+			marker:   "[CommandListBody]\nResource\\SRMI\\Diffuse = ref ResourceBodyDiffuse\n",
+			importer: "GIMI",
+			profile:  modelViewerGIMIProfile,
+			up:       YUp,
+		},
+		{
+			name:     "registered ZZMI with GIMI binding",
+			marker:   "[CommandListBody]\nResource\\GIMI\\Diffuse = ref ResourceBodyDiffuse\n",
+			importer: "ZZMI",
+			profile:  modelViewerZZMIProfile,
+			up:       ZUp,
+		},
+		{
+			name:     "registered WWMI with RabbitFX only",
+			marker:   "[CommandListBody]\nrun = CommandList\\RabbitFX\\SetTextures\n",
+			importer: "WWMI",
+			profile:  modelViewerRabbitFXProfile,
+			wwmi:     true,
+			up:       ZUp,
+			yaw:      180,
+		},
+		{name: "unregistered head blend", marker: "[TextureOverrideHeadBlend]\nhash = 12345678\n", profile: modelViewerSRMIProfile},
+		{name: "zzmi", marker: "[CommandListBody]\nrun = CommandListSkinTexture\n", profile: modelViewerZZMIProfile, up: ZUp},
 		{
 			name: "ZZMI pre run",
 			marker: `[TextureOverrideHeadBlend]
 pre run = CommandList\ZZMI\ApplyShapeKeys
 `,
-			up: ZUp,
+			profile: modelViewerZZMIProfile, up: ZUp,
 		},
 		{
 			name: "ZZMI post run",
 			marker: `[TextureOverrideHairBlend]
 post run = CommandList\ZZMIv1\SetTextures
 `,
-			up: ZUp,
+			profile: modelViewerZZMIProfile, up: ZUp,
 		},
-		{name: "efmi", marker: "[Constants]\nglobal $required_efmi_version = 1\n", up: ZUp},
-		{name: "wwmi marker", marker: "[Constants]\nglobal $required_wwmi_version = 0.77\n", wwmi: true, up: ZUp, yaw: 180},
-		{name: "wwmi resource layout", wwmi: true, up: ZUp, yaw: 180},
+		{name: "efmi", marker: "[Constants]\nglobal $required_efmi_version = 1\n", profile: modelViewerEFMIProfile, up: ZUp},
+		{name: "wwmi marker", marker: "[Constants]\nglobal $required_wwmi_version = 0.77\n", wwmi: true, profile: modelViewerWWMIProfile, up: ZUp, yaw: 180},
+		{name: "wwmi resource layout", wwmi: true, profile: modelViewerWWMIProfile, up: ZUp, yaw: 180},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -203,6 +244,9 @@ stride = 8
 			}
 			if got.UpAxis != test.up || got.DefaultYaw != test.yaw {
 				t.Fatalf("up axis %q, yaw %v, want %q, %v", got.UpAxis, got.DefaultYaw, test.up, test.yaw)
+			}
+			if got.MaterialProfile != test.profile {
+				t.Fatalf("material profile = %q, want %q", got.MaterialProfile, test.profile)
 			}
 		})
 	}
@@ -1405,6 +1449,110 @@ endif
 	}
 	if evaluated := evaluateViewerTransport(result, map[string]any{"outfit": "1"}); evaluated.Meshes[0].Visible {
 		t.Fatalf("toggle condition was discarded: %#v", evaluated)
+	}
+}
+
+func TestLoadModViewerKeepsPhasedFormSelectorAfterToggle(t *testing.T) {
+	t.Parallel()
+
+	result := loadViewerMod(t, t.TempDir(), `[Constants]
+global persist $auto = 0
+global $detected = 0
+global $form = 0
+global $seen = 0
+global $active = 0
+[KeyAuto]
+type = cycle
+$auto = 0, 1
+[Present]
+post $detected = 0
+pre $form = $detected
+pre $active = $seen
+post $seen = 0
+[TextureOverrideBodyPosition]
+$detected = 1
+$seen = 1
+vb0 = ResourcePos
+[TextureOverrideBody]
+ib = ResourceBodyIB
+vb0 = ResourcePos
+vb1 = ResourceTc
+if $auto == 0 && $active == 0 || ($auto == 1 && $active == 1 && $form == 0)
+drawindexed = 3, 0, 0
+endif
+if $auto == 1 && $active == 1 && $form == 1
+drawindexed = 3, 0, 3
+endif
+`+viewerBodyResources)
+	for _, form := range []int{0, 1} {
+		_, states := EvaluateViewerState(result, map[string]any{"auto": 1, "form": form}, "")
+		if len(states) != 2 || states[0].Visible != (form == 0) || states[1].Visible != (form == 1) {
+			t.Fatalf("form %d: want only the matching draw, got %+v", form, states)
+		}
+	}
+}
+
+func TestLoadModViewerSeparatesFrameSelectorFromActivation(t *testing.T) {
+	for _, accessory := range []bool{false, true} {
+		t.Run(fmt.Sprintf("accessory=%t", accessory), func(t *testing.T) {
+			dir := t.TempDir()
+			writeViewerGeometry(t, dir)
+			writeTextureFile(t, dir, "body.ib", modelViewerUint32Bytes([]uint32{0, 1, 2, 3, 4, 5, 1, 2, 3, 2, 3, 4}))
+			ini := `[Constants]
+global $active = 0
+global $seen = 0
+global $form = 0
+global $detected = 0
+global persist $debug = 0
+[KeyDebug]
+type = cycle
+$debug = 0,1
+[Present]
+pre $active = $seen
+post $seen = 0
+pre $form = $detected
+post $detected = 0
+[TextureOverrideDetector]
+$seen = 1
+[TextureOverrideForm]
+$detected = 1
+[TextureOverrideBody]
+ib = ResourceBodyIB
+vb0 = ResourcePos
+vb1 = ResourceTc
+if $active == 1
+    if $form == 0
+        drawindexed = 3, 0, 0
+    else
+        drawindexed = 3, 3, 0
+    endif
+endif
+if $active == 0 && $debug == 1
+    drawindexed = 3, 6, 0
+endif
+`
+			if accessory {
+				ini += "drawindexed = 3, 9, 0\n"
+			}
+			writeTextureFile(t, dir, "mod.ini", []byte(ini+viewerBodyResources))
+			result := loadViewerDir(t, dir).result
+			for _, form := range []int{0, 1} {
+				_, states := EvaluateViewerState(result, map[string]any{"form": form}, "")
+				var visible []int
+				for index, state := range states {
+					if state.Visible {
+						visible = append(visible, index)
+					}
+				}
+				want := []int{form}
+				if accessory {
+					want = append(want, 3)
+				}
+				if !slices.Equal(visible, want) {
+					t.Errorf("form %d: visible draws %v, want %v", form, visible, want)
+				}
+			}
+		})
 	}
 }
 

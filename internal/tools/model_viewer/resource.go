@@ -91,20 +91,21 @@ func declaresModelViewerConstant(sections []modINISection, name string) bool {
 	return false
 }
 
-func detectModelViewerLayout(sections []modINISection, resources []modelViewerResource) string {
-	if declaresModelViewerConstant(sections, "requiredwwmiversion") {
-		return "wwmi"
-	}
-	names := make(map[string]bool)
+func hasModelViewerWWMIBuffers(resources []modelViewerResource) bool {
+	var index, position, vector, texcoord bool
 	for _, resource := range resources {
-		names[modelViewerNormalizeKey(resource.Name)] = true
+		switch modelViewerNormalizeKey(resource.Name) {
+		case "indexbuffer":
+			index = true
+		case "positionbuffer":
+			position = true
+		case "vectorbuffer":
+			vector = true
+		case "texcoordbuffer":
+			texcoord = true
+		}
 	}
-	if names[modelViewerNormalizeKey("IndexBuffer")] && names[modelViewerNormalizeKey("PositionBuffer")] &&
-		names[modelViewerNormalizeKey("VectorBuffer")] &&
-		names[modelViewerNormalizeKey("TexCoordBuffer")] {
-		return "wwmi"
-	}
-	return "mihoyo"
+	return index && position && vector && texcoord
 }
 
 func parseModelViewerMihoyoResourceName(name string) *modelViewerTypedResource {

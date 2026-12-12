@@ -22,27 +22,18 @@ func prepareModelViewerPayload(
 	transport *ModelViewerTransport,
 	diagnostics *infra.DiagnosticBatch,
 ) ([]modelViewerMeshPayload, map[string]modelViewerTexturePayload, modelViewerTextureRunStats, error) {
-	settings := modelViewerTextureSettings{TextureFormat: "jpeg-safe", JPEGQuality: 85, diagnostics: diagnostics}
+	settings := modelViewerTextureSettings{
+		TextureFormat:   "jpeg-safe",
+		JPEGQuality:     85,
+		MaterialProfile: transport.MaterialProfile,
+		diagnostics:     diagnostics,
+	}
 	meshPayloads := make([]modelViewerMeshPayload, 0)
 	texturePayloads := make(map[string]modelViewerTexturePayload)
 	textureJobs := make([]modelViewerTextureJob, 0)
 	for _, work := range prepared.textures {
 		textureJobs = append(textureJobs, work.jobs...)
 	}
-	profile, explicit := matchModelViewerProfile(prepared.sections)
-	transport.MaterialProfile = profile
-	traits := profile.traits()
-	transport.NormalXYReconstruct = traits.normalXYReconstruct
-	if prepared.wwmiLayout {
-		transport.UpAxis = ZUp
-		transport.DefaultYaw = 180
-	} else if explicit {
-		transport.UpAxis = traits.upAxis
-	} else if declaresModelViewerConstant(prepared.sections, "requiredefmiversion") {
-		transport.UpAxis = ZUp
-	}
-
-	settings.MaterialProfile = transport.MaterialProfile
 	texturesByBatch, textureStats, err := runModelViewerTextureJobs(ctx, settings, len(prepared.textures), textureJobs)
 
 	if err != nil {

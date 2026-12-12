@@ -3,7 +3,6 @@ package modelviewer
 import (
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"sort"
 	"strconv"
@@ -11,21 +10,6 @@ import (
 
 	"github.com/samber/lo"
 )
-
-var modelViewerEFMIMarkerRE = regexp.MustCompile(
-	`(?i)(?:global\s+\$required_efmi_version\b|(?:Resource|CommandList|\$)\\EFMIv1\\)`,
-)
-
-func isModelViewerEFMI(sections []modINISection) bool {
-	for _, section := range sections {
-		for _, line := range section.Lines {
-			if modelViewerLineMayMatch(line, "efmi") && modelViewerEFMIMarkerRE.MatchString(line) {
-				return true
-			}
-		}
-	}
-	return false
-}
 
 // wwmiSlotMapRoles is the order WuWa character shaders read their maps from
 // ps-t0 to ps-t3.

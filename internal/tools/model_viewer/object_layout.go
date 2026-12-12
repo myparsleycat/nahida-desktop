@@ -415,7 +415,7 @@ func resolveModelViewerDrawVertexSource(
 		source.inlineTexcoordOffset = offset.texcoordOffset
 		return source
 	}
-	if layoutName == "wwmi" {
+	if layoutName == "wwmi" && state.vb2 != "" {
 		vector, vectorOK := resourceMap[modelViewerNormalizeKey(state.vb1)]
 		texcoord, tcOK := resourceMap[modelViewerNormalizeKey(state.vb2)]
 		if !vectorOK || vector.Filename == "" || !tcOK || texcoord.Filename == "" {

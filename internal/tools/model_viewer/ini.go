@@ -48,6 +48,9 @@ var (
 	modelViewerWWMIMarkerRE = regexp.MustCompile(
 		`(?i)(?:global\s+\$required_wwmi_version\b|(?:Resource|CommandList|\$)\\WWMIv1\\)`,
 	)
+	modelViewerEFMIMarkerRE = regexp.MustCompile(
+		`(?i)(?:global\s+\$required_efmi_version\b|(?:Resource|CommandList|\$)\\EFMIv1\\)`,
+	)
 	modelViewerRabbitFXRE = regexp.MustCompile(
 		`(?i)(?:Resource\\RabbitFX\\(?:Diffuse|NormalMap|LightMap|MaterialMap)|run\s*=\s*CommandList\\RabbitFX\\SetTextures\b)`,
 	)
@@ -67,17 +70,36 @@ func unscopedModelViewerVariable(name string) string {
 	return modelViewerScopeTokenRE.ReplaceAllString(name, "")
 }
 
-func detectModelViewerMaterialProfile(sections []modINISection) ModelViewerMaterialProfile {
-	profile, _ := matchModelViewerProfile(sections)
-	return profile
+func hasModelViewerRabbitFX(sections []modINISection) bool {
+	for _, section := range sections {
+		for _, line := range section.Lines {
+			if modelViewerLineMayMatch(line, "rabbitfx") && modelViewerRabbitFXRE.MatchString(line) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
-func matchModelViewerProfile(sections []modINISection) (profile ModelViewerMaterialProfile, explicit bool) {
-	var wwmi, rabbitFX, zzmiResource, zzmiCommand, gimi, srmi bool
+// The second result tells whether the profile also establishes the up axis.
+// Position and blend section names alone occur in both Y-up and Z-up mods.
+func matchModelViewerProfile(
+	sections []modINISection, registered ModelViewerMaterialProfile, wwmiBuffers bool,
+) (ModelViewerMaterialProfile, bool) {
+	if registered != "" {
+		if registered == modelViewerWWMIProfile && hasModelViewerRabbitFX(sections) {
+			return modelViewerRabbitFXProfile, true
+		}
+		return registered, true
+	}
+
+	wwmi := declaresModelViewerConstant(sections, "requiredwwmiversion")
+	efmi := declaresModelViewerConstant(sections, "requiredefmiversion")
+	var zzmiResource, zzmiCommand, gimi, srmi bool
 	for _, section := range sections {
 		for _, line := range section.Lines {
 			wwmi = wwmi || modelViewerLineMayMatch(line, "wwmi") && modelViewerWWMIMarkerRE.MatchString(line)
-			rabbitFX = rabbitFX || modelViewerLineMayMatch(line, "rabbitfx") && modelViewerRabbitFXRE.MatchString(line)
+			efmi = efmi || modelViewerLineMayMatch(line, "efmi") && modelViewerEFMIMarkerRE.MatchString(line)
 			if !zzmiResource {
 				zzmi := modelViewerLineMayMatch(line, "zzmi")
 				zzmiResource = zzmi && modelViewerZZMIResourceRE.MatchString(line)
@@ -88,13 +110,13 @@ func matchModelViewerProfile(sections []modINISection) (profile ModelViewerMater
 			srmi = srmi || modelViewerLineMayMatch(line, "srmi") && modelViewerSRMIMarkerRE.MatchString(line)
 		}
 	}
-	if wwmi && rabbitFX {
+	if wwmi && hasModelViewerRabbitFX(sections) {
 		return modelViewerRabbitFXProfile, true
 	}
 	if zzmiResource {
 		return modelViewerZZMIProfile, true
 	}
-	if isModelViewerEFMI(sections) {
+	if efmi {
 		return modelViewerEFMIProfile, true
 	}
 	if wwmi {
@@ -110,6 +132,12 @@ func matchModelViewerProfile(sections []modINISection) (profile ModelViewerMater
 	// Other games' texture bindings sometimes also call ZZMI's SetTextures.
 	if zzmiCommand {
 		return modelViewerZZMIProfile, true
+	}
+	if wwmiBuffers {
+		if hasModelViewerRabbitFX(sections) {
+			return modelViewerRabbitFXProfile, true
+		}
+		return modelViewerWWMIProfile, true
 	}
 
 	// Section names overlap across games. Classic Y-up exports bind the blend buffer to vb1

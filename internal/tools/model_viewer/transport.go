@@ -424,6 +424,10 @@ const (
 	modelViewerSRMIProfile     ModelViewerMaterialProfile = "srmi"
 )
 
+func (p ModelViewerMaterialProfile) isWWMI() bool {
+	return p == modelViewerWWMIProfile || p == modelViewerRabbitFXProfile
+}
+
 type modelViewerProfileTraits struct {
 	upAxis UpAxis
 	// Normal maps store X and Y only; the shader reconstructs Z.
