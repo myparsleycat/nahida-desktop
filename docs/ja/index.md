@@ -19,10 +19,20 @@ hero:
 features:
   - title: MOD 管理
     details: MOD の有効化、無効化、整理、検索、プレビューに加えて、MOD プリセットとトグルプリセットを保存できます。
+    link: /ja/features/mod-manager/
   - title: XXMI ランチャー
     details: 内蔵ランチャー、またはインストール済みの XXMI Launcher からゲームを起動できます。
+    link: /ja/others/set-up-xxmi
+  - title: モデルビューアー
+    details: テクスチャを確認し、キャラクターのモーションやトグルの変更をプレビューします。
+    link: /ja/features/mod-manager/model-viewer
+  - title: ライブ壁紙
+    details: 3D シーンにモデルを配置し、カメラの動きを設定してモニターごとに適用します。
+    link: /ja/features/live-wallpaper
   - title: MOD ツール
-    details: モデルの表示、4001 エラーの修正、トグルの永続保存、テクスチャのリサイズ、ゲームアップデート後の MOD 修正を行えます。
+    details: MOD の結合、アニメーションの変換、競合の検出や修正を行います。
+    link: /ja/features/mod-manager/mod-tools
   - title: GameBanana
     details: ブラウザを開かずに、アプリ内から GameBanana の MOD を閲覧してダウンロードできます。
+    link: /ja/features/gamebanana
 ---
