@@ -8,6 +8,8 @@ The `Mod` section is described in [Mod Settings](/features/mod-manager/settings)
 
 ## General {#general}
 
+<Screenshot name="settings" alt="General settings for startup, background operation and display" />
+
 ### Application
 
 | Setting | Default | Description |

@@ -17,6 +17,11 @@ includes:
   windows: ./build/windows/Taskfile.yml
 
 tasks:
+  docs:screenshots:
+    desc: Render localized Desktop screenshots for the documentation
+    cmds:
+      - go run -tags nodynamic,docs_screenshots ./cmd/docs-screenshots
+
   build:
     summary: Builds the application
     preconditions:

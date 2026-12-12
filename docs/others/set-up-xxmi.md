@@ -4,7 +4,7 @@ The XXMI page in the navigation rail chooses how games start and manages the XXM
 
 ## Choose a Game Launcher
 
-Select `Game launcher` at the top of the XXMI page:
+Select a launcher in the upper right of XXMI.
 
 - **Built-in**: Nahida Desktop installs and updates the importer packages and XXMI libraries itself and starts the games.
 - **XXMI Launcher**: Nahida Desktop uses an installed XXMI Launcher.
@@ -13,9 +13,11 @@ Select `Game launcher` at the top of the XXMI page:
 
 ## Built-in Launcher
 
+<Screenshot name="xxmi" alt="Built-in launcher with the importer list expanded and the root folder set" />
+
 1. Set the `Importer root folder`. Each importer is installed in its own subfolder here.
 2. If an XXMI Launcher installation is found while no importer is configured yet, you can import its settings. Packages and XXMI libraries are installed fresh, and you choose whether `Mods` and `d3dx_user.ini` stay in the XXMI Launcher folder or move to the new importer folders.
-3. Select an importer in the sidebar, set its game folder on the `General` tab, and install its package on the `Packages` tab.
+3. Expand `Not installed` in the sidebar and select an importer. Set the game folder on the `General` tab and install the package on the `Packages` tab.
 
 For Azur Promilia (APMI), choose Nexon or direct launch (Yostar) to match your client. Set the game process name if automatic detection is ambiguous.
 

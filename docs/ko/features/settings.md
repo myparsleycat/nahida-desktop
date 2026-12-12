@@ -8,6 +8,8 @@
 
 ## 일반 {#general}
 
+<Screenshot name="settings" alt="시작 옵션, 백그라운드 실행 및 화면 표시 관련 일반 설정" />
+
 ### 애플리케이션
 
 | 설정 | 기본값 | 설명 |

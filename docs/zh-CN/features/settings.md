@@ -8,6 +8,8 @@
 
 ## 常规 {#general}
 
+<Screenshot name="settings" alt="启动、后台运行和显示相关的常规设置" />
+
 ### 应用程序
 
 | 设置 | 默认值 | 说明 |

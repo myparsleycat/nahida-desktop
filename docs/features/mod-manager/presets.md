@@ -7,10 +7,12 @@ The Mod Manager has two kinds of presets.
 
 ## Presets
 
-The preset selector is next to the game selector at the bottom of the sidebar.
+The preset selector is below the game selector in the sidebar.
 
-- **Save**: Click the `+` button next to the preset selector (`Create New Preset`) and enter a name and an optional `Description (optional)`. The mods that are currently enabled are saved.
+- **Save**: Choose `Create New Preset` from the preset selector and enter a name and an optional description. The preset stores the current set of enabled mods.
 - **Apply or delete**: Select a preset in the preset selector to show its name and description in a dialog, then select `Apply` or `Delete`.
+
+<Screenshot name="preset" alt="Winter preset with its description and the Delete, Cancel, and Apply buttons" />
 
 If some mods cannot be found or changed while a preset is applied, the count is shown in a notification.
 

@@ -4,7 +4,9 @@ Check which importer your game uses before adding it to [Mod Manager](./).
 
 ## Add a Game
 
-Click the `+` button next to the game selector (`Add Game`) to open the Add Game dialog.
+Choose `Add Game` from the game selector at the bottom of the sidebar.
+
+<Screenshot name="add-game" alt="Add Game dialog with GIMI selected" />
 
 - **Game Name**: The name shown in the game selector.
 - **Importer**: Selects how the game loads mods. The default is `None`.
@@ -14,7 +16,7 @@ Click the `+` button next to the game selector (`Add Game`) to open the Add Game
 
 ## Edit a Game
 
-Open the game selector and click the pencil button next to the game (`Edit Game`). The dialog changes the importer and mod folder path, and `Display order` changes the game's position in the game selector. Choose `Rename Game` to change the name.
+Select a game, then choose `Edit Game` from the same menu. The dialog changes the importer and mod folder path, and `Display order` changes the game's position in the game selector. Choose `Rename Game` to change the name.
 
 `Delete Game` removes the game from the list. The game's presets are deleted too, and this cannot be undone.
 

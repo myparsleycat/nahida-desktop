@@ -4,6 +4,8 @@ Settings → Mod sets how the Mod Manager behaves.
 
 ## Mod Management
 
+<Screenshot name="mod-settings" alt="Mod management settings for archive extraction, folder moves, and disabled mod prefixes" />
+
 | Setting | Default | Description |
 |---|---|---|
 | `Archive extraction path` | `Remove top-level folder` | How archives with a single top-level folder are extracted. |

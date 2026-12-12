@@ -4,6 +4,8 @@ The Mod Manager enables and disables mods for each registered game and organizes
 
 ## Layout
 
+<Screenshot name="mod-manager" alt="Mod Manager sidebar and list with three of six mods enabled" />
+
 The screen is divided into the sidebar on the left and the mod list on the right.
 
 - **Sidebar**: Shows the folders directly under the mod folder, each with its enabled and total mod counts. The folder search box and the `More options` menu are at the top; the game and preset selectors are at the bottom.
@@ -27,6 +29,8 @@ Drag the border between the sidebar and the mod list to resize the sidebar. Whil
 - **Grid view**: Shows mods as cards. Card width and column count are set with `Mod grid layout` in [Mod Settings](/features/mod-manager/settings#layout).
 
 The card color shows the mod's state: green is enabled, red is disabled, and yellow is enabled with a required dependency missing from the importer.
+
+<Screenshot name="mod-grid" alt="Enabled and disabled mod cards with previews and INI key bindings" />
 
 The card header has the `Nahida Agent`, `Mod Tools`, `Open in model viewer`, `Delete`, and `Open folder` buttons. Mods with Body Shape, Touch Profile, or Liquid emitter applied show the matching icon.
 
@@ -147,13 +151,15 @@ NTE mods show a list of input keys instead of the INI list. Only one key without
 
 ## Mod Menu
 
-Right-click a mod to show these items. Some items are hidden depending on the game or the mod.
+Right-click a mod to open its menu. The available actions depend on the game and the mod. `Toggle lock` requires an enabled mod and a connection to a game that supports it.
+
+<Screenshot name="mod-menu" alt="Context menu for Amber - Winter with preview, fix, mod, and tool actions" />
 
 | Section | Items |
 |---|---|
 | (top) | `View on GameBanana` |
 | `Preview` | `Open in viewer`, `Paste`, `Delete preview` ([Previews](/features/mod-manager/previews)) |
 | `Fix` | `Preset`, `Fix Tool`, Wuwa Mod Fixer, ZZMI Mod Fixer ([Mod Tools](/features/mod-manager/mod-tools#fix)) |
-| `Mod` | `Open CMD`, `Open folder`, `Mark as subgroup`, `Rename` |
+| `Mod` | `Toggle lock`, `Open CMD`, `Open folder`, `Mark as subgroup`, `Rename` |
 | `Tools` | [Nahida Agent](../agent), `Model Viewer`, `Toggle presets`, and the other [mod tools](/features/mod-manager/mod-tools) |
 | (bottom) | `Delete`: Moves the mod to the recycle bin. |

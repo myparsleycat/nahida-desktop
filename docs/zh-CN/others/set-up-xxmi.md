@@ -4,7 +4,7 @@
 
 ## 选择游戏启动器
 
-在 XXMI 页面顶部选择 `游戏启动器`：
+在 XXMI 右上角选择游戏启动器。
 
 - **内置**：由 Nahida Desktop 自行安装和更新 Importer 包与 XXMI 库，并启动游戏。
 - **XXMI Launcher**：Nahida Desktop 使用已安装的 XXMI Launcher。
@@ -13,9 +13,11 @@
 
 ## 内置启动器
 
+<Screenshot name="xxmi" alt="内置启动器的未安装导入器列表和根目录设置" />
+
 1. 设置 `导入器根目录`。每个 Importer 都会安装在此目录下各自的子文件夹中。
 2. 如果在尚未配置任何 Importer 时找到已安装的 XXMI Launcher，可以导入其设置。软件包和 XXMI 库会重新安装，你可以选择让 `Mods` 和 `d3dx_user.ini` 保留在 XXMI Launcher 文件夹中，还是移动到新的 Importer 文件夹。
-3. 在侧边栏中选择 Importer，在 `常规` 选项卡中设置其游戏文件夹，然后在 `软件包` 选项卡中安装其软件包。
+3. 展开侧边栏的 `未安装`，选择导入器。在 `常规` 选项卡设置游戏文件夹，然后在 `软件包` 选项卡安装导入器包。
 
 使用 APMI 时，根据客户端选择 Nexon 或直接启动（Yostar）。若无法自动识别，请指定游戏进程名称。
 

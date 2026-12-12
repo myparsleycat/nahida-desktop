@@ -207,6 +207,7 @@ task build
 | `task vuln`                          | Scan for known vulnerabilities                             |
 | `task package APP_VERSION=<version>` | Build the installer (requires Node.js 22 and NSIS 3.11)    |
 | `pnpm test`                          | Run release-script tests (requires Node.js 22 and pnpm 11) |
+| `task docs:screenshots`              | Render the documentation screenshots in all four languages on Windows |
 
 Go commands run outside `task` need `-tags nodynamic`. See [AGENTS.md](AGENTS.md) for project conventions.
 
