@@ -196,7 +196,8 @@ func pruneViewerDDS(ctx context.Context, dir string) error {
 	var files []os.FileInfo
 	var total int64
 	for _, entry := range entries {
-		if !entry.Type().IsRegular() || filepath.Ext(entry.Name()) != ".dds" {
+		ext := filepath.Ext(entry.Name())
+		if !entry.Type().IsRegular() || ext != ".dds" && ext != ".key" {
 			continue
 		}
 		info, err := entry.Info()

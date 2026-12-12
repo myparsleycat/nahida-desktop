@@ -506,6 +506,13 @@ func (v *ModelViewer) loadScene(ctx context.Context) (scene *viewerScene, err er
 	var form string
 	if v.wallpaper != nil {
 		state, form = v.wallpaper.State, v.wallpaper.Form
+		if v.wallpaper.playbackOnly {
+			transport.Textures, err = v.wallpaper.playbackTextures(ctx, transport)
+			if err != nil {
+				release()
+				return nil, err
+			}
+		}
 	} else {
 		form = transport.InitialForm(state)
 	}

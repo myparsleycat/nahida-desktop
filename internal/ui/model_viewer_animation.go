@@ -87,7 +87,7 @@ func (p *viewerPlayback) sourceFPS(clip *modelviewer.ModelViewerAnimationClip) f
 // phase is the share of the frame shown that has played at now, from 0 to 1.
 func (p *viewerPlayback) phase(clip *modelviewer.ModelViewerAnimationClip, now time.Time) float64 {
 	fps := p.fps(clip)
-	if fps == 0 {
+	if fps == 0 || p.applied.IsZero() {
 		return p.heldPhase
 	}
 	return min(max(now.Sub(p.applied).Seconds()*fps, 0), 1)
@@ -345,7 +345,7 @@ func (v *ModelViewer) seekTrackFrame(track viewerTrack, index int) {
 	}
 	if track == trackMotion {
 		if m := v.activeMotion(); m != nil {
-			m.fadeStart, m.fadeStowed = time.Time{}, nil
+			m.fadeStart, m.fadePausedAt, m.fadeStowed = time.Time{}, time.Time{}, nil
 			m.seams = [2]viewerMotionSeamMark{}
 		}
 	}
@@ -558,14 +558,11 @@ func (v *ModelViewer) setTrackSpeed(track viewerTrack, speed float64) {
 	if clip != nil {
 		phase = p.phase(clip, now)
 	}
-	var fading *viewerMotion
-	var faded float64
-	if m := v.activeMotion(); track == trackMotion && m.fading() {
-		fading, faded = m, m.fadeProgress(now)
-	}
+	oldRate := p.rate()
 	p.speed = speed
-	if fading != nil {
-		fading.fadeStart = now.Add(-time.Duration(faded * float64(fading.fade()) / p.rate()))
+	if m := v.activeMotion(); track == trackMotion && m.fading() {
+		at := cmp.Or(m.fadePausedAt, now)
+		m.fadeStart = at.Add(-time.Duration(float64(at.Sub(m.fadeStart)) * oldRate / p.rate()))
 	}
 	v.retimeTrack(track, p, clip, now, phase)
 }
@@ -582,6 +579,11 @@ func (v *ModelViewer) retimeTrack(
 		return
 	}
 	fps := p.fps(clip)
+	if v.wallpaperPaused {
+		p.heldPhase = phase
+		p.applied = time.Time{}
+		return
+	}
 	if fps == 0 {
 		p.heldPhase = phase
 		if track == trackMod {
@@ -603,6 +605,7 @@ func (v *ModelViewer) runTrackClock(track viewerTrack) {
 	}
 	p.clock++
 	p.heldPhase = 0
+	p.applied = time.Time{}
 	if track == trackMod {
 		v.anim.heldWavePhases = nil
 		v.anim.warmSince = nil
@@ -612,10 +615,13 @@ func (v *ModelViewer) runTrackClock(track viewerTrack) {
 		return
 	}
 	now := time.Now()
-	p.applied = now
 	if track == trackMod {
 		v.anim.warmSince = &now
 	}
+	if v.wallpaperPaused {
+		return
+	}
+	p.applied = now
 	v.scheduleTrackTick(track, p, p.clock, time.Duration(float64(time.Second)/p.fps(clip)))
 }
 
@@ -678,12 +684,6 @@ func (v *ModelViewer) trackTick(track viewerTrack, p *viewerPlayback, clock uint
 		return
 	}
 	fps := p.fps(clip)
-	// A covered wallpaper holds its frame instead of drawing frames nobody sees.
-	if v.wallpaperPaused {
-		p.applied = time.Now()
-		v.scheduleTrackTick(track, p, clock, wallpaperPausedTick)
-		return
-	}
 	// The mod's playback starts once the frames ahead are loaded, then keeps real time: a frame whose meshes or
 	// position variants are not loaded when its time comes is skipped, and the frame before stays on screen.
 	if since := v.anim.warmSince; track == trackMod && since != nil {

@@ -419,6 +419,11 @@ func buildSpecs() map[string]spec {
 				return defaultTouchProfileLlmReasoning
 			},
 		},
+		KeyToolsWallpaperQuality: enumSpec(
+			definitionsByKey[KeyToolsWallpaperQuality],
+			"high",
+			[]string{"high", "balanced", "powerSaver"},
+		),
 		KeyToolsWuwaFixerUpdateNotification: boolSpec(definitionsByKey[KeyToolsWuwaFixerUpdateNotification], true),
 
 		KeyTransferDownloadConcurrency: clampedIntSpec(

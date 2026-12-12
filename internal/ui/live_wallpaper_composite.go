@@ -161,8 +161,8 @@ func (c *wallpaperCanvas) planOutput(output image.Point) wallpaperOutputPlan {
 			}
 			c.sampleDevice = g.Generation
 			c.samples = [2]uint32{
-				resources.targetSamples(g.Device, d3d.FORMAT_D32_FLOAT),
-				resources.targetSamples(g.Device, d3d.FORMAT_D24_UNORM_S8_UINT),
+				resources.targetSamples(g.Device, d3d.FORMAT_D32_FLOAT, 4),
+				resources.targetSamples(g.Device, d3d.FORMAT_D24_UNORM_S8_UINT, 4),
 			}
 			return nil
 		}); err != nil {
@@ -324,7 +324,7 @@ func (c *wallpaperCanvas) draw(f fairy.SurfaceFrame) error {
 			resources.releaseTarget(lease)
 			continue
 		}
-		if err := resources.acquireRenderTarget(g.Device, lease, size.X, size.Y, false, index == 1, true); err != nil {
+		if err := resources.acquireRenderTarget(g.Device, lease, size.X, size.Y, 4, index == 1, true); err != nil {
 			return err
 		}
 	}

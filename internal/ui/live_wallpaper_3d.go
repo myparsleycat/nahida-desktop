@@ -11,6 +11,7 @@ import (
 	"github.com/myparsleycat/fairy/d3d"
 
 	"nahida.live/desktop/internal/infra"
+	"nahida.live/desktop/internal/setting"
 )
 
 func (l WallpaperLayer) placement() mat4 {
@@ -41,11 +42,12 @@ type wallpaperSceneModel struct {
 }
 
 type wallpaperSceneDraw struct {
-	models []wallpaperSceneModel
-	camera orbitCamera
-	shots  []wallpaperCameraShot
-	aspect float64
-	crop   [4]float64
+	quality string
+	models  []wallpaperSceneModel
+	camera  orbitCamera
+	shots   []wallpaperCameraShot
+	aspect  float64
+	crop    [4]float64
 }
 
 func (c *wallpaperCanvas) sceneSurface(
@@ -55,6 +57,7 @@ func (c *wallpaperCanvas) sceneSurface(
 	crop := cropWallpaperProjection(
 		float64(w), float64(h), float64(rect[0]), float64(rect[1]), float64(rect[2]), float64(rect[3]),
 	)
+	c.outputSize = wallpaperPixelRect(0, 0, rect[2], rect[3], window.Scale()).Size()
 	frames := &c.sceneFrames
 	frames.shared = true
 	if c.playback != nil {
@@ -69,18 +72,34 @@ func (c *wallpaperCanvas) sceneSurface(
 		viewport.composite = true
 		models = append(models, wallpaperSceneModel{viewer, viewport, scene.Layers[i].placement()})
 	}
-	camera, _ := scene.Camera.orbit()
-	prev := c.sceneDraw
-	if prev.camera != camera || prev.aspect != aspect || prev.crop != crop ||
-		!slices.Equal(prev.models, models) || !slices.Equal(prev.shots, scene.CameraShots) {
-		c.sceneDraw = wallpaperSceneDraw{
-			models: models, camera: camera, shots: scene.CameraShots, aspect: aspect, crop: crop,
-		}
-		c.version++
-	}
 	if len(models) == 0 {
+		c.sceneDraw = wallpaperSceneDraw{}
 		c.sceneTarget.release()
 		return nil
+	}
+	quality := "high"
+	if app := models[0].viewer.app; app != nil {
+		if app.settingsLoaded(setting.KeyToolsWallpaperQuality) {
+			quality = app.stringSetting(setting.KeyToolsWallpaperQuality)
+		} else if app.preferences.loading[setting.KeyToolsWallpaperQuality] {
+			quality = c.sceneDraw.quality
+			if quality == "" {
+				return nil
+			}
+		}
+	}
+	frames.interval = viewerFrameInterval
+	if quality == "powerSaver" {
+		frames.interval = time.Second / 30
+	}
+	camera, _ := scene.Camera.orbit()
+	prev := c.sceneDraw
+	if prev.quality != quality || prev.camera != camera || prev.aspect != aspect || prev.crop != crop ||
+		!slices.Equal(prev.models, models) || !slices.Equal(prev.shots, scene.CameraShots) {
+		c.sceneDraw = wallpaperSceneDraw{
+			quality: quality, models: models, camera: camera, shots: scene.CameraShots, aspect: aspect, crop: crop,
+		}
+		c.version++
 	}
 	return fairy.Surface(c.renderScene).Key(wallpaperCompositeKey).Retain(c.version).
 		Left(rect[0]).Top(rect[1]).Size(rect[2], rect[3]).PassThrough()
@@ -107,6 +126,14 @@ type wallpaperSceneFrame struct {
 func (c *wallpaperCanvas) drawScene(f fairy.SurfaceFrame, resources *viewerDeviceResources) error {
 	now, size := time.Now(), image.Pt(f.Width, f.Height)
 	g, scene := f.GPU(), c.sceneDraw
+	c.outputSize = size
+	shadowLimit, samples := uint32(4096), uint32(4)
+	switch scene.quality {
+	case "balanced":
+		shadowLimit = 2048
+	case "powerSaver":
+		shadowLimit, samples = 1024, 2
+	}
 	camera := scene.camera
 	start, pausedAt := c.cameraPreviewStarted, time.Time{}
 	if c.playback != nil {
@@ -123,7 +150,7 @@ func (c *wallpaperCanvas) drawScene(f fairy.SurfaceFrame, resources *viewerDevic
 	eye, forward := camera.eye(), camera.forward()
 	nearest, farthest := math.Inf(1), camera.distance
 	stencil := false
-	prepared := make([]wallpaperSceneFrame, 0, len(scene.models))
+	prepared := c.scenePrepared[:0]
 	for _, model := range scene.models {
 		frame := model.viewer.startViewportDraw(model.viewport, g.Generation, size, now)
 		opts := &frame.options
@@ -137,6 +164,8 @@ func (c *wallpaperCanvas) drawScene(f fairy.SurfaceFrame, resources *viewerDevic
 		stencil = stencil || opts.toon != nil && opts.toon.profile == efmiProfile
 		prepared = append(prepared, wallpaperSceneFrame{wallpaperSceneModel: model, frame: frame, depth: depth})
 	}
+	c.scenePrepared = prepared
+	defer clear(prepared)
 	slices.SortStableFunc(prepared, func(a, b wallpaperSceneFrame) int { return cmp.Compare(b.depth, a.depth) })
 	near := max(nearest*0.5, wallpaperNearClipFloor(camera.distance))
 	clip := [2]float64{near, max(farthest*1.1, near*2)}
@@ -144,7 +173,19 @@ func (c *wallpaperCanvas) drawScene(f fairy.SurfaceFrame, resources *viewerDevic
 		opts := &prepared[i].frame.options
 		opts.clipPlanes = clip
 		if opts.toon != nil && opts.toon.profile != efmiProfile && opts.toon.style.SelfShadow {
-			opts.shadowMapSize = shadowMapSizeForPixels(opts.projectedModelPixels(size))
+			// Each model has one shadow map shared by all crops of this pose.
+			pixels := opts.projectedModelPixels(size)
+			if c.playback != nil {
+				for _, output := range c.playback.outputs {
+					if output == c || output.hidden || output.outputSize == (image.Point{}) {
+						continue
+					}
+					opts.crop = output.sceneDraw.crop
+					pixels = max(pixels, opts.projectedModelPixels(output.outputSize))
+				}
+				opts.crop = scene.crop
+			}
+			opts.shadowMapSize = min(shadowLimit, adaptiveShadowMapSize(pixels, prepared[i].viewer.renderer.shadowSize))
 		}
 	}
 
@@ -153,7 +194,15 @@ func (c *wallpaperCanvas) drawScene(f fairy.SurfaceFrame, resources *viewerDevic
 	if err := resources.selectGeneration(g.Generation); err != nil {
 		return err
 	}
-	if err := resources.acquireTarget(g.Device, &c.sceneTarget, f.Width, f.Height, false, stencil); err != nil {
+	if err := resources.acquireRenderTarget(
+		g.Device,
+		&c.sceneTarget,
+		f.Width,
+		f.Height,
+		samples,
+		stencil,
+		false,
+	); err != nil {
 		return err
 	}
 	targets := c.sceneTarget.targets

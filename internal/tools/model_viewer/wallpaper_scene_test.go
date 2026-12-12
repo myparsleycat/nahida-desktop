@@ -2,13 +2,18 @@ package modelviewer
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path"
 	"path/filepath"
 	"strconv"
 	"testing"
+
+	"nahida.live/desktop/internal/appdata"
+	"nahida.live/desktop/internal/platform"
 )
 
 func TestWallpaperSceneLoadsWithoutOriginalMod(t *testing.T) {
@@ -49,7 +54,7 @@ drawindexed = 3, 0, 0
 [ResourceDiffuse]
 filename = ..\..\Shared textures\`+textureName+"\n"+viewerBodyResources))
 	view := json.RawMessage(`{"monitor":"display","sequence":"Test","shots":[{"seconds":3}]}`)
-	archive, err := os.Create(filepath.Join(root, "wallpaper.scene"))
+	archive, err := os.Create(filepath.Join(root, fmt.Sprintf("%x.scene", sha256.Sum256(view))))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,6 +74,11 @@ filename = ..\..\Shared textures\`+textureName+"\n"+viewerBodyResources))
 		t.Fatalf("restored wallpaper view = %s", restoredView)
 	}
 	restarted := New()
+	data, err := appdata.Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	restarted.UseAppData(data)
 	transport, err := restarted.LoadWallpaperScene(t.Context(), scene)
 	if err != nil {
 		t.Fatal(err)
@@ -93,6 +103,26 @@ filename = ..\..\Shared textures\`+textureName+"\n"+viewerBodyResources))
 		}
 		if texture.FallbackURL != "" {
 			t.Fatal("stored a fallback for a DDS the viewer can upload directly")
+		}
+		source := texture.WallpaperSource
+		if source == nil {
+			t.Fatal("missing wallpaper texture source")
+		}
+		key := sha256.Sum256(textureBytes)
+		source.RememberKey(t.Context(), key)
+		if got, ok := source.CachedKey(t.Context()); !ok || got != key {
+			t.Fatal("could not reuse the cached texture key")
+		}
+		record, err := os.ReadFile(source.filename)
+		if err != nil {
+			t.Fatal(err)
+		}
+		record[0] ^= 1
+		if err := platform.WriteFileAtomic(source.filename, record, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := source.CachedKey(t.Context()); ok {
+			t.Fatal("accepted a corrupted texture key")
 		}
 		return
 	case 18:

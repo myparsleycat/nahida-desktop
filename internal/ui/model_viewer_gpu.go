@@ -336,9 +336,12 @@ const viewerRingSegments = 64
 
 type viewerRenderer struct {
 	*viewerPipeline
-	generation  uint64
-	pipelineErr error
-	overlayVB   d3d.Buffer
+	generation    uint64
+	pipelineErr   error
+	overlayVB     d3d.Buffer
+	vertexBuffers [5]d3d.Buffer
+	vertexStrides [5]uint32
+	vertexOffsets [5]uint32
 
 	// The shadow map keeps the contents of the last successful shadow pass for this viewer.
 	shadow        d3d.Texture2D
@@ -715,6 +718,7 @@ func (r *viewerRenderer) releaseShadow() {
 	r.shadowDSV.Release()
 	r.shadow.Release()
 	r.shadow, r.shadowDSV, r.shadowSRV = d3d.Texture2D{}, d3d.DepthStencilView{}, d3d.ShaderResourceView{}
+	r.shadowSize = 0
 	r.shadowCasters, r.shadowBuffers, r.shadowDrawn = nil, nil, false
 	r.efmiShadow = viewerEFMIShadowCache{}
 }
@@ -1444,8 +1448,9 @@ func (r *viewerRenderer) bindMesh(ctx d3d.Context, buffers viewerMeshGPU) {
 	if buffers.useNextExtra {
 		nextExtra = buffers.nextExtra
 	}
-	ctx.IASetVertexBuffers(0, []d3d.Buffer{buffers.vertices, buffers.uvs, buffers.extra, next, nextExtra},
-		[]uint32{24, 16, viewerVertexExtraStride, 24, viewerVertexExtraStride}, []uint32{0, 0, 0, 0, 0})
+	r.vertexBuffers = [5]d3d.Buffer{buffers.vertices, buffers.uvs, buffers.extra, next, nextExtra}
+	r.vertexStrides = [5]uint32{24, 16, viewerVertexExtraStride, 24, viewerVertexExtraStride}
+	ctx.IASetVertexBuffers(0, r.vertexBuffers[:], r.vertexStrides[:], r.vertexOffsets[:])
 	ctx.IASetIndexBuffer(buffers.indices, d3d.FORMAT_R32_UINT, 0)
 }
 

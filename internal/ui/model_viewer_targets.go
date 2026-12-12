@@ -17,7 +17,7 @@ type viewerDeviceResources struct {
 	pipeline   viewerPipeline
 	blit       viewerBlitPipeline
 	composite  wallpaperCompositePipeline
-	samples    [2]uint32
+	samples    [2][2]uint32
 	targets    map[viewerTargetKey]*viewerTargets
 }
 
@@ -50,7 +50,7 @@ func (c *viewerDeviceResources) release() {
 		targets.release()
 	}
 	c.targets = nil
-	c.samples = [2]uint32{}
+	c.samples = [2][2]uint32{}
 	c.blit.release()
 	c.composite.release()
 	c.pipeline.release()
@@ -109,20 +109,21 @@ func (c *viewerDeviceResources) releaseTarget(l *viewerTargetLease) {
 func (c *viewerDeviceResources) acquireTarget(
 	dev d3d.Device, l *viewerTargetLease, width, height int, singleSample, stencil bool,
 ) error {
-	return c.acquireRenderTarget(dev, l, width, height, singleSample, stencil, false)
+	limit := uint32(4)
+	if singleSample {
+		limit = 1
+	}
+	return c.acquireRenderTarget(dev, l, width, height, limit, stencil, false)
 }
 
 func (c *viewerDeviceResources) acquireRenderTarget(
-	dev d3d.Device, l *viewerTargetLease, width, height int, singleSample, stencil, offscreen bool,
+	dev d3d.Device, l *viewerTargetLease, width, height int, maxSamples uint32, stencil, offscreen bool,
 ) error {
-	samples := uint32(1)
 	format := uint32(d3d.FORMAT_D32_FLOAT)
 	if stencil {
 		format = d3d.FORMAT_D24_UNORM_S8_UINT
 	}
-	if !singleSample {
-		samples = c.targetSamples(dev, format)
-	}
+	samples := c.targetSamples(dev, format, maxSamples)
 	key := newViewerTargetKey(uint32(width), uint32(height), samples, format, offscreen)
 	targets := c.targets[key]
 	if targets != nil && l.targets == targets {
@@ -149,22 +150,27 @@ func newViewerTargetKey(width, height, samples, format uint32, offscreen bool) v
 	return viewerTargetKey{width, height, samples, format, offscreen && samples == 1}
 }
 
-func (c *viewerDeviceResources) targetSamples(dev d3d.Device, depthFormat uint32) uint32 {
+func (c *viewerDeviceResources) targetSamples(dev d3d.Device, depthFormat, limit uint32) uint32 {
 	index := 0
 	if depthFormat == d3d.FORMAT_D24_UNORM_S8_UINT {
 		index = 1
 	}
-	if c.samples[index] == 0 {
-		c.samples[index] = 1
-		for _, count := range [...]uint32{4, 2} {
+	for i, count := range [...]uint32{4, 2} {
+		if count > limit {
+			continue
+		}
+		if c.samples[index][i] == 0 {
+			c.samples[index][i] = 1
 			if dev.MultisampleQualityLevels(d3d.FORMAT_B8G8R8A8_UNORM, count) > 0 &&
 				dev.MultisampleQualityLevels(depthFormat, count) > 0 {
-				c.samples[index] = count
-				break
+				c.samples[index][i] = count
 			}
 		}
+		if c.samples[index][i] == count {
+			return count
+		}
 	}
-	return c.samples[index]
+	return 1
 }
 
 func (t *viewerTargets) create(dev d3d.Device, key viewerTargetKey) error {

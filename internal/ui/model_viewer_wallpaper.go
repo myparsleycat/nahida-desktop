@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"context"
 	"fmt"
 	"image"
 	"maps"
@@ -21,13 +22,11 @@ import (
 
 const wallpaperToonScheme = "wallpaper:"
 
-// wallpaperPausedTick is how often a paused wallpaper's mod animation checks whether it may play again.
-const wallpaperPausedTick = 250 * time.Millisecond
-
 // ViewerWallpaper describes the view to replay. Path identifies the source mod during save.
 type ViewerWallpaper struct {
-	Path  string                      `json:"path,omitempty"`
-	Scene *modelviewer.WallpaperScene `json:"-"`
+	playbackOnly bool
+	Path         string                      `json:"path,omitempty"`
+	Scene        *modelviewer.WallpaperScene `json:"-"`
 	// Monitor is the device name of the display, such as \\.\DISPLAY1; empty is the primary display.
 	Monitor     string                   `json:"monitor,omitempty"`
 	Camera      wallpaperCamera          `json:"camera"`
@@ -336,6 +335,57 @@ func (v *ModelViewer) restoreWallpaperTrack(track viewerTrack, t *wallpaperTrack
 	}
 }
 
+func (w *ViewerWallpaper) playbackTextures(
+	ctx context.Context, transport modelviewer.ModelViewerTransport,
+) (map[string]modelviewer.ModelViewerTextureTransport, error) {
+	// Mod clips and form selectors can change variables outside the saved shot states.
+	if len(transport.Animations) != 0 || transport.FormVariable != "" {
+		return transport.Textures, nil
+	}
+	applySavedTextureChoices(&transport, w.Textures)
+	state := make(map[string]any, len(w.State))
+	maps.Copy(state, w.State)
+	used := map[string]bool{}
+	form := w.Form
+	collect := func() {
+		resolved, meshes := modelviewer.EvaluateViewerState(transport, state, form)
+		used[modelviewer.ViewerFaceTexture(transport, resolved, form)] = true
+		for i, mesh := range meshes {
+			if mesh.Visible {
+				collectViewerTextures(used, mesh)
+			}
+			// A hidden ZZMI draw can supply another mesh on the same stock atlas.
+			if binding := transport.Meshes[i].ZZMISkinTextures; binding != nil {
+				for _, override := range binding.Overrides {
+					used[override.Resolve(resolved)] = true
+				}
+			}
+		}
+	}
+	collect()
+
+	// Shots overlay the previous state. The second lap includes values inherited across the wrap.
+	for range 2 {
+		for _, shot := range w.Shots {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+			if form != shot.Form {
+				// applyShot presents the new form with the previous toggles until the next meshes are ready.
+				form = shot.Form
+				collect()
+			}
+			if len(shot.State) != 0 {
+				maps.Copy(state, shot.State)
+				collect()
+			}
+		}
+	}
+	textures := maps.Clone(transport.Textures)
+	maps.DeleteFunc(textures, func(key string, _ modelviewer.ModelViewerTextureTransport) bool { return !used[key] })
+	return textures, nil
+}
+
 // NewWallpaperViewer makes a viewer that draws the mod of w with its view, for a window behind the desktop icons.
 // Call it on the UI thread.
 func (s *App) NewWallpaperViewer(w ViewerWallpaper, loaded func(error)) *ModelViewer {
@@ -572,6 +622,25 @@ func (v *ModelViewer) SetPaused(paused bool) {
 	v.revision++
 	v.pauseSequence(paused)
 	now := time.Now()
+	if m := v.activeMotion(); m.fading() {
+		if paused {
+			m.fadePausedAt = now
+		} else {
+			m.fadeStart = m.fadeStart.Add(now.Sub(m.fadePausedAt))
+			m.fadePausedAt = time.Time{}
+		}
+	}
+	for _, track := range [...]viewerTrack{trackMod, trackMotion} {
+		p, clip := v.playback(track), v.trackClip(track)
+		if p == nil || !p.playing || clip == nil {
+			continue
+		}
+		phase := p.heldPhase
+		if paused {
+			phase = p.phase(clip, now)
+		}
+		v.retimeTrack(track, p, clip, now, phase)
+	}
 	for window, viewport := range v.viewports {
 		viewport.cancelFrame()
 		if window.HWND() == 0 {

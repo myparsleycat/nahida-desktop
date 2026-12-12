@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"cmp"
 	"context"
 	"encoding/binary"
 	"errors"
@@ -55,9 +56,10 @@ type viewerMotion struct {
 	// fadeStart is when the pose shown at the last change of clip began fading into the new clip, or zero once the
 	// fade is over. fadeLength is how long the fade takes at the clip's own rate. fadeStowed marks the nodes the
 	// clips faded from put out of sight, hidden until the fade ends.
-	fadeStart  time.Time
-	fadeLength time.Duration
-	fadeStowed []bool
+	fadeStart    time.Time
+	fadePausedAt time.Time
+	fadeLength   time.Duration
+	fadeStowed   []bool
 	// seams are the last two jumps playback made into the clip's loop section since the last seek, newest first,
 	// and seamClock counts the clip's frames played. Clips join their parts and loops without blending, so the pose
 	// carries what the keys jump there and eases it out over viewerMotionFade of the clip's frames.
@@ -832,10 +834,13 @@ func (v *ModelViewer) startMotionFade(clipID string, fade time.Duration) {
 	if !m.fading() {
 		held = nil
 	}
-	m.fadeStart, m.fadeStowed = time.Time{}, nil
+	m.fadeStart, m.fadePausedAt, m.fadeStowed = time.Time{}, time.Time{}, nil
 	m.seams = [2]viewerMotionSeamMark{}
 	if fade > 0 && m.posed != 0 && m.pose.Hold() {
 		m.fadeStart, m.fadeLength = time.Now(), fade
+		if v.wallpaperPaused {
+			m.fadePausedAt = m.fadeStart
+		}
 		m.fadeStowed = modelviewer.UnionStowed(
 			held,
 			m.motion.StowedNodesBetween(m.posedAt.clip, m.posedAt.frame, m.posedAt.next),
@@ -845,26 +850,14 @@ func (v *ModelViewer) startMotionFade(clipID string, fade time.Duration) {
 	v.setMotionFrame(0)
 }
 
-// fadeProgress is the share of the fade played at now, at the motion's playback speed.
-func (m *viewerMotion) fadeProgress(now time.Time) float64 {
-	return now.Sub(m.fadeStart).Seconds() * m.play.rate() / m.fade().Seconds()
-}
-
-// fade is how long the fade into the clip takes at the clip's own rate.
-func (m *viewerMotion) fade() time.Duration {
-	if m.fadeLength <= 0 {
-		return viewerMotionFade
-	}
-	return m.fadeLength
-}
-
 // motionHold is the share of the pose held at the last change of clip that the pose at now keeps, easing from 1 to
 // 0 over the fade, and ends the fade once it reaches 0.
 func (m *viewerMotion) motionHold(now time.Time) float64 {
 	if m.fadeStart.IsZero() {
 		return 0
 	}
-	elapsed := m.fadeProgress(now)
+	length := cmp.Or(m.fadeLength, viewerMotionFade)
+	elapsed := cmp.Or(m.fadePausedAt, now).Sub(m.fadeStart).Seconds() * m.play.rate() / length.Seconds()
 	if elapsed >= 1 {
 		m.fadeStart = time.Time{}
 		return 0

@@ -65,7 +65,7 @@ func TestWallpaperCompositeReusesScratchWithLayerOffsets(t *testing.T) {
 	resources := viewerDeviceResources{}
 	defer resources.release()
 	var lease viewerTargetLease
-	if err := resources.acquireRenderTarget(dev, &lease, 3, 3, false, false, true); err != nil {
+	if err := resources.acquireRenderTarget(dev, &lease, 3, 3, 4, false, true); err != nil {
 		t.Fatal(err)
 	}
 	if err := resources.blit.init(dev); err != nil {

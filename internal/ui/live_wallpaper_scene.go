@@ -16,6 +16,7 @@ import (
 
 	"nahida.live/desktop/internal/infra"
 	"nahida.live/desktop/internal/platform"
+	"nahida.live/desktop/internal/setting"
 	modelviewer "nahida.live/desktop/internal/tools/model_viewer"
 )
 
@@ -415,6 +416,7 @@ type wallpaperCanvas struct {
 	drawErrors           infra.DiagnosticThrottle
 	sceneFrames          viewerFrameClock
 	sceneDraw            wallpaperSceneDraw
+	scenePrepared        []wallpaperSceneFrame
 	sceneTarget          viewerTargetLease
 	cameraPreviewStarted time.Time
 }
@@ -484,8 +486,11 @@ func (c *wallpaperCanvas) view(
 		if right > x && bottom > y {
 			rect := [4]float32{x, y, right - x, bottom - y}
 			canvas.Child(c.sceneSurface(cx.Window(), scene, viewers, rect, w, h, now))
-		} else if c.sceneTarget.targets != nil {
-			c.sceneTarget.release()
+		} else {
+			c.outputSize = image.Point{}
+			if c.sceneTarget.targets != nil {
+				c.sceneTarget.release()
+			}
 		}
 		if overlay != nil {
 			canvas.Child(overlay(w, h))
@@ -590,6 +595,7 @@ type WallpaperPlayback struct {
 	budget         *wallpaperRenderBudget
 	cameraStarted  time.Time
 	cameraPausedAt time.Time
+	shadowTimer    *time.Timer
 }
 
 func (s *App) NewWallpaperPlayback(scene WallpaperScene, done func(error)) *WallpaperPlayback {
@@ -607,10 +613,14 @@ func (s *App) NewWallpaperPlayback(scene WallpaperScene, done func(error)) *Wall
 	if remaining == 0 && done != nil {
 		fairy.GoQuiet(func() { done(nil) })
 	}
+	if remaining > 0 && scene.Camera != nil {
+		s.settingsLoaded(setting.KeyToolsWallpaperQuality)
+	}
 	for i, layer := range scene.Layers {
 		if layer.Hidden {
 			continue
 		}
+		layer.View.playbackOnly = true
 		playback.viewers[i] = s.NewWallpaperViewer(layer.View, func(err error) {
 			remaining--
 			if remaining == 0 {
@@ -639,8 +649,12 @@ func (p *WallpaperPlayback) OutputView(size image.Point, crop image.Rectangle) f
 		if p.outputs == nil {
 			p.outputs = make(map[*fairy.Window]*wallpaperCanvas)
 		}
-		canvas.window = cx.Window()
-		p.outputs[canvas.window] = canvas
+		if canvas.window != cx.Window() {
+			canvas.window = cx.Window()
+			canvas.hidden = !canvas.window.IsVisible()
+			p.outputs[canvas.window] = canvas
+			p.updateShadowTimer()
+		}
 		return canvas.view(cx, p.scene, p.viewers, size, crop, nil)
 	}
 }
@@ -658,6 +672,7 @@ func (p *WallpaperPlayback) WindowVisibilityChanged(window *fairy.Window) {
 			canvas.releaseTargets()
 		}
 	}
+	p.updateShadowTimer()
 	for _, viewer := range p.viewers {
 		if viewer == nil {
 			continue
@@ -677,6 +692,7 @@ func (p *WallpaperPlayback) RemoveWindow(window *fairy.Window) {
 		canvas.releaseTargets()
 		p.budget.update(canvas, false)
 		delete(p.outputs, window)
+		p.updateShadowTimer()
 	}
 	for _, viewer := range p.viewers {
 		if viewer != nil {
@@ -686,6 +702,36 @@ func (p *WallpaperPlayback) RemoveWindow(window *fairy.Window) {
 			}
 		}
 	}
+}
+
+func (p *WallpaperPlayback) updateShadowTimer() {
+	for _, canvas := range p.outputs {
+		if !canvas.hidden {
+			if p.shadowTimer != nil {
+				p.shadowTimer.Stop()
+				p.shadowTimer = nil
+			}
+			return
+		}
+	}
+	if p.shadowTimer != nil {
+		return
+	}
+	var timer *time.Timer
+	timer = time.AfterFunc(3*time.Second, func() {
+		fairy.GoQuiet(func() {
+			if p.shadowTimer != timer {
+				return
+			}
+			p.shadowTimer = nil
+			for _, viewer := range p.viewers {
+				if viewer != nil {
+					viewer.renderer.releaseShadow()
+				}
+			}
+		})
+	})
+	p.shadowTimer = timer
 }
 
 func (p *WallpaperPlayback) SetPaused(paused bool) {
@@ -710,6 +756,10 @@ func (p *WallpaperPlayback) SetPaused(paused bool) {
 }
 
 func (p *WallpaperPlayback) Close() {
+	if p.shadowTimer != nil {
+		p.shadowTimer.Stop()
+		p.shadowTimer = nil
+	}
 	for _, canvas := range p.outputs {
 		canvas.releaseTargets()
 		p.budget.update(canvas, false)

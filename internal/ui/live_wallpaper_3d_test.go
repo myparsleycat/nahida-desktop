@@ -108,6 +108,34 @@ func TestWallpaperSceneSharesDepthAcrossModels(t *testing.T) {
 			t.Errorf("pixel %v = %v, expected the nearer model's color", check.pixel, pixel)
 		}
 	}
+
+	model := canvas.sceneDraw.models[0]
+	model.viewport.options.toon = &viewerToonDraw{profile: zzmiProfile, style: viewerToonStyle{SelfShadow: true}}
+	other := &wallpaperCanvas{outputSize: image.Pt(2048, 2048)}
+	canvas.playback = &WallpaperPlayback{outputs: map[*fairy.Window]*wallpaperCanvas{nil: other}}
+	for _, test := range []struct {
+		quality string
+		hidden  bool
+		want    uint32
+	}{{"high", false, 2048}, {"powerSaver", false, 1024}, {"balanced", false, 2048}, {"high", true, 1024}} {
+		canvas.sceneDraw.quality = test.quality
+		other.hidden = test.hidden
+		if err := canvas.drawScene(frame, &resources); err != nil {
+			t.Fatal(err)
+		}
+		if got := model.viewer.renderer.shadowSize; got != test.want {
+			t.Fatalf(
+				"quality=%s, larger output hidden=%v, shadow size = %d, want %d",
+				test.quality,
+				test.hidden,
+				got,
+				test.want,
+			)
+		}
+		if test.quality == "powerSaver" && canvas.sceneTarget.key.samples > 2 {
+			t.Fatalf("power saver uses %d samples", canvas.sceneTarget.key.samples)
+		}
+	}
 }
 
 func TestWallpaperConversionRequiresSavingBeforeApply(t *testing.T) {

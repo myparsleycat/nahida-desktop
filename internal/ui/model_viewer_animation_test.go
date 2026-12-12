@@ -280,6 +280,41 @@ func TestSetTrackPlayingUpdatesPoseAndRevision(t *testing.T) {
 	}
 }
 
+func TestWallpaperPauseKeepsTrackPhase(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		clip := modelviewer.ModelViewerAnimationClip{
+			ID: "clip", FPS: 10, Loop: true, Frames: make([]modelviewer.ModelViewerAnimationFrame, 10),
+		}
+		v := ModelViewer{scene: &viewerScene{
+			transport: modelviewer.ModelViewerTransport{Animations: []modelviewer.ModelViewerAnimationClip{clip}},
+		}}
+		v.anim.clipID, v.anim.playing, v.anim.applied = clip.ID, true, time.Now()
+		m := &viewerMotion{
+			scene: v.scene, clips: []modelviewer.ModelViewerAnimationClip{clip},
+			play: v.anim.viewerPlayback, fadeStart: time.Now(), fadeLength: 100 * time.Millisecond,
+		}
+		v.charMotion = m
+		time.Sleep(25 * time.Millisecond)
+		hold := m.motionHold(time.Now())
+		v.SetPaused(true)
+		time.Sleep(10 * time.Second)
+		if got := m.motionHold(time.Now()); got != hold {
+			t.Errorf("motion blend changed while paused from %g to %g", hold, got)
+		}
+		v.setTrackSpeed(trackMotion, 0.5)
+		v.SetPaused(false)
+		for _, track := range [...]viewerTrack{trackMod, trackMotion} {
+			if got := v.interpolation(track, time.Now()); got != 0.25 {
+				t.Fatalf("%s resumed at phase %g, want 0.25", track.key(), got)
+			}
+		}
+		time.Sleep(50 * time.Millisecond)
+		if got := m.motionHold(time.Now()); got != 0.5 {
+			t.Fatalf("motion blend after resuming = %g, want 0.5", got)
+		}
+	})
+}
+
 func TestWallpaperCropsReuseMotionPoseWithinFrame(t *testing.T) {
 	motion := &modelviewer.CharacterMotion{
 		FPS:   1,

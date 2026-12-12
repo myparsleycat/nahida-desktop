@@ -2,13 +2,95 @@ package modelviewer
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"maps"
+	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
+
+	"nahida.live/desktop/internal/appdata"
+	"nahida.live/desktop/internal/diskio"
+	"nahida.live/desktop/internal/infra"
+	"nahida.live/desktop/internal/platform"
 )
+
+// WallpaperTextureSource links an immutable archive block to the DDS content key computed on its first upload.
+type WallpaperTextureSource struct {
+	filename string
+	log      *infra.Log
+}
+
+func (s *WallpaperTextureSource) checksum(key [32]byte) [32]byte {
+	return sha256.Sum256(append(key[:], filepath.Base(s.filename)...))
+}
+
+func (s *WallpaperTextureSource) CachedKey(ctx context.Context) ([32]byte, bool) {
+	release, err := diskio.Acquire(ctx, s.filename)
+	if err != nil {
+		return [32]byte{}, false
+	}
+	defer release()
+	file, err := os.Open(s.filename)
+	if err != nil {
+		return [32]byte{}, false
+	}
+	defer func() { _ = file.Close() }()
+	data, err := io.ReadAll(io.LimitReader(file, 2*sha256.Size+1))
+	if err != nil || len(data) != 2*sha256.Size {
+		return [32]byte{}, false
+	}
+	key := [32]byte(data[:sha256.Size])
+	if s.checksum(key) != [32]byte(data[sha256.Size:]) {
+		return [32]byte{}, false
+	}
+	return key, true
+}
+
+func (s *WallpaperTextureSource) RememberKey(ctx context.Context, key [32]byte) {
+	release, err := diskio.Acquire(ctx, s.filename)
+	if err != nil {
+		return
+	}
+	defer release()
+	checksum := s.checksum(key)
+	if err := platform.WriteFileAtomic(s.filename, append(key[:], checksum[:]...), 0o600); err != nil {
+		_ = infra.ReportError(s.log, err, "ModelViewer.wallpaper", infra.Diagnostic{Operation: "cache-texture-key"})
+	}
+}
+
+func (t *Service) wallpaperTexturePrefix(scene *WallpaperScene) string {
+	if t.appData == nil {
+		return ""
+	}
+	scene.mu.RLock()
+	defer scene.mu.RUnlock()
+	name, ok := strings.CutSuffix(filepath.Base(scene.filename), ".scene")
+	if !ok || len(name) != 2*sha256.Size {
+		return ""
+	}
+	if _, err := hex.DecodeString(name); err != nil {
+		return ""
+	}
+	info, err := os.Stat(scene.filename)
+	if err != nil || !os.SameFile(info, scene.fileInfo) || info.Size() != scene.fileInfo.Size() ||
+		!info.ModTime().Equal(scene.fileInfo.ModTime()) {
+		return ""
+	}
+	dir, err := t.appData.EnsureDir(appdata.ViewerTextureCacheDir)
+	if err != nil {
+		_ = infra.ReportError(t.log, err, "ModelViewer.wallpaper", infra.Diagnostic{Operation: "open-texture-cache"})
+		return ""
+	}
+	id := sha256.Sum256([]byte(fmt.Sprintf("%s-%x-%x", name, info.Size(), info.ModTime().UnixNano())))
+	return filepath.Join(dir, fmt.Sprintf("%x-", id))
+}
 
 func (t *Service) LoadWallpaperScene(ctx context.Context, scene *WallpaperScene) (ModelViewerTransport, error) {
 	if scene == nil {
@@ -70,9 +152,15 @@ func (t *Service) LoadWallpaperScene(ctx context.Context, scene *WallpaperScene)
 		*ref = resources[index]
 		return nil
 	}
+	prefix := t.wallpaperTexturePrefix(scene)
 	for key, texture := range transport.Textures {
+		resource := texture.URL
 		if err := bind(&texture.URL); err != nil {
 			return ModelViewerTransport{}, err
+		}
+		if prefix != "" && resource != "" && texture.Encoding == "dds" && texture.MipCount == 1 &&
+			texture.FallbackURL == "" {
+			texture.WallpaperSource = &WallpaperTextureSource{filename: prefix + resource + ".key", log: t.log}
 		}
 		if err := bind(&texture.FallbackURL); err != nil {
 			return ModelViewerTransport{}, err

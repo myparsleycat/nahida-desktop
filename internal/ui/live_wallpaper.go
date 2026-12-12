@@ -25,6 +25,7 @@ import (
 	"nahida.live/desktop/internal/infra"
 	"nahida.live/desktop/internal/modname"
 	"nahida.live/desktop/internal/platform"
+	"nahida.live/desktop/internal/setting"
 )
 
 const wallpaperText = "page.tools.live_wallpaper."
@@ -685,6 +686,7 @@ func (p *liveWallpaperTool) validTarget() bool {
 }
 
 func (p *liveWallpaperTool) monitorBar(s *Shell) *fairy.El {
+	loaded := s.settingsLoaded(setting.KeyToolsWallpaperQuality)
 	target := p.target()
 	targets := fairy.Row().Gap(4).Wrap().Align(fairy.Center)
 	monitors := p.monitors
@@ -731,6 +733,11 @@ func (p *liveWallpaperTool) monitorBar(s *Shell) *fairy.El {
 				p.preset.Scene.Size = size
 			}
 		}, kit.Ghost, kit.Small, kit.Disabled(p.preset.Scene.NeedsConversion() || !p.validTarget() || p.busy)),
+		s.settingSelect(setting.KeyToolsWallpaperQuality, []kit.Item{
+			{Value: "high", Label: T(wallpaperText + "quality_high")},
+			{Value: "balanced", Label: T(wallpaperText + "quality_balanced")},
+			{Value: "powerSaver", Label: T(wallpaperText + "quality_power_saver")},
+		}, 180, kit.Small, kit.Label(T(wallpaperText+"quality")), kit.Tooltip(T(wallpaperText+"quality_hint")), kit.Disabled(!loaded)),
 		fairy.Box().Grow(1),
 		kit.Button(T(wallpaperText+"clear_selected"), func() {
 			p.confirmTargetChange(s, target, true, func() {

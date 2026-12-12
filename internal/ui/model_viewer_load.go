@@ -21,6 +21,19 @@ const viewerLoadConcurrency = 8
 
 type viewerReader func(context.Context, string) ([]byte, error)
 
+func collectViewerTextures(used map[string]bool, state modelviewer.ViewerMeshState) {
+	for _, layer := range state.MatCaps {
+		used[layer.TextureKey] = true
+		used[layer.MaskKey] = true
+	}
+	for _, key := range [...]string{
+		state.TexKey, state.NormalMapKey, state.LightMapKey, state.MaterialMapKey, state.CutoutMapKey,
+		state.HighlightMapKey, state.RampMapKey, state.FaceSDFMapKey,
+	} {
+		used[key] = true
+	}
+}
+
 // buildViewerScene reads the meshes the initial state shows and those a compute deformer reads, and evaluates
 // that state, including the position variants it selects. The other meshes stay unloaded until a state shows
 // them. It does not touch the GPU.
@@ -293,6 +306,33 @@ func uploadViewerScene(
 	return set, nil
 }
 
+func uploadCachedWallpaperTexture(
+	ctx context.Context,
+	encode viewerTextureEncoder,
+	entry modelviewer.ModelViewerTextureTransport,
+	normalXY bool,
+) (viewerTextureGPU, uint64) {
+	if entry.WallpaperSource == nil || encode == nil || max(entry.Width, entry.Height) <= viewerMipmapMinDimension {
+		return viewerTextureGPU{}, 0
+	}
+	key, ok := entry.WallpaperSource.CachedKey(ctx)
+	if !ok {
+		return viewerTextureGPU{}, 0
+	}
+	width, height := viewerMipmapSize(entry.Width, entry.Height)
+	dds, err := encode(ctx, key, width, height, nil)
+	var data viewerTextureData
+	if err != nil || len(dds) == 0 || data.setCompressedMips(dds) != nil {
+		return viewerTextureGPU{}, 0
+	}
+	data.applyMetadata(entry, normalXY)
+	texture, generation, err := data.uploadPrepared(ctx, nil, nil, false)
+	if err != nil {
+		return viewerTextureGPU{}, 0
+	}
+	return texture, generation
+}
+
 // uploadViewerTextures loads entries through read and uploads them. One that fails is logged and left out; the upload
 // fails only when cancelled or the device cannot be used, and then releases what it uploaded.
 func uploadViewerTextures(
@@ -311,26 +351,36 @@ func uploadViewerTextures(
 	for _, key := range slices.Sorted(maps.Keys(entries)) {
 		entry := entries[key]
 		group.Go(func() error {
-			data, err := loadViewerTexture(groupCtx, read, entry, normalXYReconstruct)
-			if err != nil {
+			var texture viewerTextureGPU
+			var generation uint64
+			if colorKeys[key] {
+				texture, generation = uploadCachedWallpaperTexture(groupCtx, encode, entry, normalXYReconstruct)
+			}
+			if texture.view.P == nil {
 				if groupCtx.Err() != nil {
 					return groupCtx.Err()
 				}
-				log.Warn(fmt.Sprintf("Model viewer texture %q (%s, %s) could not be loaded: %v",
-					key, entry.Role, entry.Format, err), "ModelViewer.loadTexture")
-				return nil
-			}
-			texture, generation, err := data.uploadPrepared(groupCtx, encode, log, data.resample && colorKeys[key])
-			if err != nil {
-				if generation == 0 {
-					return err
+				data, err := loadViewerTexture(groupCtx, read, entry, normalXYReconstruct)
+				if err != nil {
+					if groupCtx.Err() != nil {
+						return groupCtx.Err()
+					}
+					log.Warn(fmt.Sprintf("Model viewer texture %q (%s, %s) could not be loaded: %v",
+						key, entry.Role, entry.Format, err), "ModelViewer.loadTexture")
+					return nil
 				}
-				log.Warn(fmt.Sprintf("Model viewer texture %q could not be uploaded: %v", key, err),
-					"ModelViewer.loadTexture")
+				texture, generation, err = data.uploadPrepared(groupCtx, encode, log, data.resample && colorKeys[key])
+				if err != nil {
+					if generation == 0 {
+						return err
+					}
+					log.Warn(fmt.Sprintf("Model viewer texture %q could not be uploaded: %v", key, err),
+						"ModelViewer.loadTexture")
+				}
 			}
 			mu.Lock()
 			generations[generation] = true
-			if err == nil {
+			if texture.view.P != nil {
 				textures[key] = texture
 			}
 			mu.Unlock()

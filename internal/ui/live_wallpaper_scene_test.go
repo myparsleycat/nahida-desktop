@@ -16,6 +16,117 @@ import (
 	modelviewer "nahida.live/desktop/internal/tools/model_viewer"
 )
 
+func TestWallpaperTexturesCoverLoopAndSharedBindings(t *testing.T) {
+	always := modelviewer.ModelViewerDNF{{}}
+	transport := modelviewer.ModelViewerTransport{
+		DefaultState: map[string]any{"coat": 0, "color": 0},
+		Textures:     map[string]modelviewer.ModelViewerTextureTransport{},
+		FaceTextures: []modelviewer.ModelViewerFaceTexture{{TexKey: new("face")}},
+		Meshes: []modelviewer.ModelViewerMeshTransport{
+			{
+				Component:  "coat",
+				Conditions: modelviewer.ModelViewerDNF{{{Var: "coat", Value: "1"}}},
+				TextureChoices: []modelviewer.ModelViewerTextureChoice{{
+					Source: "saved", TexKey: new("red"), TextureVariants: []modelviewer.ModelViewerTextureVariant{{
+						Conditions: modelviewer.ModelViewerDNF{{{Var: "color", Value: "1"}}}, TexKey: "blue",
+					}},
+				}},
+				MatCaps: [modelviewer.MatCapLayers]modelviewer.ModelViewerMatCap{
+					{TextureKey: new("metal"), MaskKey: new("mask")},
+				},
+			},
+			{
+				Form: "indoor", Conditions: modelviewer.ModelViewerDNF{{{Var: "coat", Value: "1"}}},
+				TexKey: new("indoor-coat"),
+			},
+			{
+				TexKey: new("hidden"),
+				ZZMISkinTextures: &modelviewer.ModelViewerZZMISkinTextures{
+					Overrides: []modelviewer.ModelViewerZZMITextureOverride{{
+						Variants: []modelviewer.ModelViewerTextureVariant{{Conditions: always, TexKey: "shared"}},
+					}},
+				},
+			},
+		},
+	}
+	want := []string{"red", "blue", "metal", "mask", "face", "shared", "indoor-coat"}
+	for _, key := range append(want, "hidden") {
+		transport.Textures[key] = modelviewer.ModelViewerTextureTransport{}
+	}
+	view := ViewerWallpaper{
+		Form:     "outdoor",
+		Textures: map[string]string{"coat": "saved"},
+		Shots: []WallpaperShot{
+			{Form: "outdoor", State: map[string]any{"coat": 1}},
+			{Form: "indoor", State: map[string]any{"coat": 0, "color": 1}},
+		},
+	}
+	got, err := view.playbackTextures(t.Context(), transport)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range want {
+		if _, ok := got[key]; !ok {
+			t.Errorf("missing playback texture %q", key)
+		}
+	}
+	if _, ok := got["hidden"]; ok {
+		t.Error("loaded the hidden alternative")
+	}
+	transport.Animations = []modelviewer.ModelViewerAnimationClip{{ID: "toggle"}}
+	got, err = view.playbackTextures(t.Context(), transport)
+	if _, ok := got["hidden"]; err != nil || !ok {
+		t.Fatalf("animation could not select the hidden alternative: %v", err)
+	}
+}
+
+func TestWallpaperWaitsForQualityBeforeFirstSurface(t *testing.T) {
+	app := &App{preferences: newSettingValues()}
+	key := setting.KeyToolsWallpaperQuality
+	app.preferences.loading[key] = true
+	viewer := &ModelViewer{
+		app: app, wallpaper: &ViewerWallpaper{Appearance: &WallpaperAppearance{}},
+		wallpaperReady: true, wallpaperFrame: wallpaperFrame{generation: 1},
+	}
+	scene := WallpaperScene{
+		Size:   image.Pt(2560, 1440),
+		Camera: newWallpaperSceneCamera(),
+		Layers: []WallpaperLayer{{Scale: 1}},
+	}
+	canvas := wallpaperCanvas{playback: &WallpaperPlayback{frames: viewerFrameClock{shared: true}}}
+	window := new(fairy.Window)
+	surface := func() *fairy.El {
+		return canvas.sceneSurface(
+			window,
+			scene,
+			[]*ModelViewer{viewer},
+			[4]float32{0, 0, 2560, 1440},
+			2560,
+			1440,
+			time.Now(),
+		)
+	}
+	if surface() != nil {
+		t.Fatal("created a surface before loading the saved quality")
+	}
+	delete(app.preferences.loading, key)
+	app.preferences.values[key] = "powerSaver"
+	if surface() == nil || canvas.playback.frames.interval != time.Second/30 {
+		t.Fatal("first surface did not use the saved power saver setting")
+	}
+
+	delete(app.preferences.values, key)
+	app.preferences.loading[key] = true
+	if surface() == nil || canvas.playback.frames.interval != time.Second/30 {
+		t.Fatal("lost the current quality while reloading settings")
+	}
+	delete(app.preferences.loading, key)
+	app.preferences.loadErr = errors.New("unavailable")
+	if surface() == nil || canvas.playback.frames.interval != viewerFrameInterval {
+		t.Fatal("failed to render at default quality after a settings error")
+	}
+}
+
 func TestWallpaperFrameUsesOneCameraForBothCrops(t *testing.T) {
 	start := time.Unix(100, 0)
 	clock := &viewerFrameClock{shared: true}

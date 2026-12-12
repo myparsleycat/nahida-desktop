@@ -26,6 +26,7 @@ type viewerViewport struct {
 }
 
 type viewerFrameClock struct {
+	interval  time.Duration
 	next      time.Time
 	timer     *time.Timer
 	pending   map[*viewerViewport]*ModelViewer
@@ -99,8 +100,9 @@ func (c *viewerFrameClock) advance(now time.Time) {
 		c.next = now
 	}
 	// Drop missed slots without shifting the cadence or replaying them.
-	missed := now.Sub(c.next) / viewerFrameInterval
-	c.next = c.next.Add((missed + 1) * viewerFrameInterval)
+	interval := max(c.interval, viewerFrameInterval)
+	missed := now.Sub(c.next) / interval
+	c.next = c.next.Add((missed + 1) * interval)
 }
 
 func (c *viewerFrameClock) beginFrame(now time.Time) {
@@ -224,15 +226,19 @@ func (v *ModelViewer) startViewportDraw(
 	frame := v.prepareDrawFrame(viewport.options, now)
 	opts := &frame.options
 	if toon := opts.toon; !viewport.wallpaper && toon != nil && toon.style.SelfShadow && toon.profile != efmiProfile {
-		pixels := opts.projectedModelPixels(size)
-		opts.shadowMapSize = shadowMapSizeForPixels(pixels)
-		if opts.shadowMapSize < viewport.shadowMapSize {
-			const shadowDowngradeRatio = 0.9
-			opts.shadowMapSize = shadowMapSizeForPixels(pixels / shadowDowngradeRatio)
-		}
+		opts.shadowMapSize = adaptiveShadowMapSize(opts.projectedModelPixels(size), viewport.shadowMapSize)
 	}
 	viewport.shadowMapSize = opts.shadowMapSize
 	return frame
+}
+
+func adaptiveShadowMapSize(pixels float32, previous uint32) uint32 {
+	size := shadowMapSizeForPixels(pixels)
+	if size < previous {
+		const shadowDowngradeRatio = 0.9
+		return shadowMapSizeForPixels(pixels / shadowDowngradeRatio)
+	}
+	return size
 }
 
 func (opts *viewerDrawOptions) projectedModelPixels(size image.Point) float32 {

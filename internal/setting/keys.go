@@ -62,6 +62,7 @@ const (
 	KeyToolsTouchProfileLlmEndpoint     = "tools.touchProfileLlmEndpoint"
 	KeyToolsTouchProfileLlmModel        = "tools.touchProfileLlmModel"
 	KeyToolsTouchProfileLlmReasoning    = "tools.touchProfileLlmReasoning"
+	KeyToolsWallpaperQuality            = "tools.wallpaperQuality"
 	KeyToolsWuwaFixerUpdateNotification = "tools.wuwaFixerUpdateNotification"
 
 	KeyTransferDownloadConcurrency         = "transfer.downloadConcurrency"
@@ -190,6 +191,7 @@ var allDefinitions = []Definition{
 	{KeyToolsTouchProfileLlmEndpoint, ScopeTools, "tools_touch_profile_llm_endpoint"},
 	{KeyToolsTouchProfileLlmModel, ScopeTools, "tools_touch_profile_llm_model"},
 	{KeyToolsTouchProfileLlmReasoning, ScopeTools, "tools_touch_profile_llm_reasoning"},
+	{KeyToolsWallpaperQuality, ScopeTools, "tools_wallpaper_quality"},
 	{KeyToolsWuwaFixerUpdateNotification, ScopeTools, "tools_wuwa_fixer_update_notification"},
 
 	{KeyTransferDownloadConcurrency, ScopeTransfer, "transfer_download_concurrency"},

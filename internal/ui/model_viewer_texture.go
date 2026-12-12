@@ -43,8 +43,9 @@ type viewerTextureData struct {
 	flags      uint32
 	normalMode uint32
 	// sourceFormat is the transport's lower-case format name.
-	sourceFormat string
-	outlineMask  bool
+	sourceFormat    string
+	outlineMask     bool
+	wallpaperSource *modelviewer.WallpaperTextureSource
 }
 
 // Shader flags of a mesh, matching FLAG_* in model_viewer.hlsl.
@@ -122,16 +123,27 @@ func loadViewerTexture(
 		}
 	}
 
-	format := strings.ToLower(entry.Format)
-	texture.sourceFormat = format
-	texture.outlineMask = entry.OutlineMask
-	direct := texture.format != d3d.FORMAT_R8G8B8A8_UNORM
 	switch ddsutil.DxgiFormat(texture.format) {
 	case ddsutil.DxgiFormatBC1_UNorm, ddsutil.DxgiFormatBC2_UNorm,
 		ddsutil.DxgiFormatBC3_UNorm, ddsutil.DxgiFormatBC7_UNorm:
 		texture.resample = len(texture.mips) == 1 && max(texture.width, texture.height) > viewerMipmapMinDimension
 	default:
 	}
+	if texture.resample && texture.width == entry.Width && texture.height == entry.Height {
+		texture.wallpaperSource = entry.WallpaperSource
+	}
+	texture.applyMetadata(entry, normalXYReconstruct)
+	return texture, nil
+}
+
+func (texture *viewerTextureData) applyMetadata(
+	entry modelviewer.ModelViewerTextureTransport,
+	normalXYReconstruct bool,
+) {
+	format := strings.ToLower(entry.Format)
+	texture.sourceFormat = format
+	texture.outlineMask = entry.OutlineMask
+	direct := texture.format != d3d.FORMAT_R8G8B8A8_UNORM
 	bc4 := direct && strings.HasPrefix(format, "bc4-")
 	signed := direct && strings.HasSuffix(format, "snorm")
 	if entry.Role == "diffuse" {
@@ -163,7 +175,6 @@ func loadViewerTexture(
 			texture.normalMode = 1
 		}
 	}
-	return texture, nil
 }
 
 func decodeViewerImage(data []byte) (*viewerTextureData, error) {
@@ -290,6 +301,9 @@ func (t *viewerTextureData) uploadPrepared(
 			width, height = viewerMipmapSize(width, height)
 		}
 		if width%4 == 0 && height%4 == 0 && max(width, height) <= 4096 {
+			if t.wallpaperSource != nil {
+				t.wallpaperSource.RememberKey(ctx, sourceKey.content)
+			}
 			upgrade = &viewerTextureUpgrade{sourceKey.content, width, height}
 			// Cache lookup never runs the encoder. A miss can draw using the same texture as the fallback path.
 			dds, err := encode(ctx, sourceKey.content, width, height, nil)
