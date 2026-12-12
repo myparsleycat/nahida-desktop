@@ -34,7 +34,7 @@ import { gzipSync } from 'node:zlib';
 
 import { parseGLB, readAccessor, readBatch, writeIndex, Writer } from './character-gltf.mjs';
 
-const FPS = 60;
+export const FPS = 60;
 const ROTATION_EPSILON = 2 / 32767;
 const VECTOR_EPSILON = 1e-5;
 
@@ -72,6 +72,12 @@ function sampleChannel(times, values, components, interpolation, path, t, cursor
   const stride = interpolation === 'CUBICSPLINE' ? components * 3 : components;
   const base = interpolation === 'CUBICSPLINE' ? components : 0;
   const at = (k) => values.subarray(k * stride + base, k * stride + base + components);
+  if (interpolation === 'STEP') {
+    // A rounded key such as 0.416667 must switch on frame 25, even if that is the final sample.
+    const frame = Math.round(t * FPS);
+    while (cursor.hi < count && Math.round(times[cursor.hi] * FPS) <= frame) cursor.hi++;
+    return Array.from(at(cursor.hi - 1));
+  }
   if (t <= times[0] || count === 1) {
     return Array.from(at(0));
   }
@@ -84,9 +90,6 @@ function sampleChannel(times, values, components, interpolation, path, t, cursor
   }
   cursor.hi = hi;
   const lo = hi - 1;
-  if (interpolation === 'STEP') {
-    return Array.from(at(lo));
-  }
   const f = (t - times[lo]) / (times[hi] - times[lo]);
   const a = at(lo);
   const b = at(hi);
@@ -131,7 +134,7 @@ function restValue(node, path) {
 /** @typedef {{droppedChannels: number, restChannels: number, weightChannels: number}} MotionStats */
 
 /** @param {MotionStats} stats */
-function convertAnimation(source, animation, nodeIndex, nodes, writer, stats, hidden) {
+export function convertAnimation(source, animation, nodeIndex, nodes, writer, stats, hidden) {
   const channels = [];
   let duration = 0;
   for (const channel of animation.channels) {
@@ -146,7 +149,7 @@ function convertAnimation(source, animation, nodeIndex, nodes, writer, stats, hi
   const out = { name: animation.name, channels: [], samplers: [] };
   for (const channel of animation.channels) {
     const name = source.json.nodes[channel.target.node]?.name;
-    const target = nodeIndex.get(name);
+    const target = nodeIndex ? nodeIndex.get(name) : channel.target.node;
     if (target == null) {
       stats.droppedChannels++;
       continue;
@@ -397,6 +400,9 @@ function convertCharacter(game, id, files) {
         if (entry.loopFrom != null) {
           clip.loopFrom = entry.loopFrom;
         }
+        if (Object.hasOwn(entry, 'hold')) {
+          clip.hold = entry.hold;
+        }
         // Zenless clips split into start, loop and end parts, in seconds.
         if (Array.isArray(entry.segments) && entry.segments.length) {
           clip.segments = entry.segments.map(({ part, from, to }) => ({ part, from, to }));
@@ -488,4 +494,4 @@ async function main() {
   console.log(`${Object.values(index).reduce((n, rows) => n + Object.keys(rows).length, 0)} characters, ${(total / 1e6).toFixed(1)} MB`);
 }
 
-await main();
+if (process.argv[1] === import.meta.filename) await main();

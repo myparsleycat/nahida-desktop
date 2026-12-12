@@ -19,7 +19,7 @@
 // the eyes. Textures are written once as textures/<sha12>.webp,
 // shared between characters, and referenced by file, size and SHA-256. skowt splits some images into a colour image
 // (<name> or <name>.rgb) and a lossless alpha image (<name>.alpha) whose red channel is the alpha; the reference keeps
-// both and says which channel holds the alpha. Props are kept as the source's own glTF at
+// both and says which channel holds the alpha. Animated props with embedded textures are stored at
 // <game>/<id>.props.<sha12>.glb.gz, and the index row names it as `props`.
 //
 // Usage: node scripts/import-character-original.mjs <raw-dir> <out-dir> [index.json]
@@ -34,6 +34,8 @@ import process from 'node:process';
 import { gzipSync } from 'node:zlib';
 
 import { parseGLB, readAccessor, readBatch, writeIndex, Writer } from './character-gltf.mjs';
+import { convertAnimation, FPS } from './import-character-motion.mjs';
+import { bakeEmitter } from './skowt/effects.mjs';
 
 // skowt names both Trailblazers and both March 7th forms alike; their material names tell them apart.
 const ALIASES = [
@@ -174,6 +176,7 @@ async function convertMaterials(game, model, indices, images, store) {
       }
     }
     const extras = { textures };
+    if (material.extras?.effect) extras.effect = material.extras.effect;
     if ((game === 'efmi' || game === 'wwmi') && material.extras?.shader) {
       extras.shader = material.extras.shader;
     }
@@ -243,7 +246,7 @@ function writeSkinning(model, writer, attributes, count) {
 /** @typedef {{vertices: number, triangles: number, targets: number, textures: number, textureBytes: number}} ModelStats */
 
 /** @param {ModelStats} stats */
-function convertMeshes(game, model, writer, stats, hidden) {
+function convertMeshes(game, model, writer, stats, hidden, props = false) {
   const json = model.json;
   const meshes = [];
   const map = new Map();
@@ -263,7 +266,8 @@ function convertMeshes(game, model, writer, stats, hidden) {
     const primitives = [];
     for (const primitive of mesh.primitives) {
       const { attributes } = primitive;
-      if (attributes.POSITION == null || attributes.JOINTS_0 == null || attributes.WEIGHTS_0 == null) {
+      const rigid = attributes.JOINTS_0 == null || attributes.WEIGHTS_0 == null;
+      if (attributes.POSITION == null || (rigid && !props)) {
         continue;
       }
       if (primitive.indices == null) {
@@ -280,7 +284,14 @@ function convertMeshes(game, model, writer, stats, hidden) {
         }
       }
       const skinKey = ['JOINTS_0', 'WEIGHTS_0', 'JOINTS_1', 'WEIGHTS_1'].map((name) => attributes[name]).join(',');
-      Object.assign(out, once(`skin:${skinKey}`, () => writeSkinning(model, writer, attributes, count)));
+      if (rigid) {
+        const weights = new Uint8Array(count * 4);
+        for (let i = 0; i < count; i++) weights[i * 4] = 255;
+        out.JOINTS_0 = writer.add(new Uint8Array(count * 4), { componentType: 5121, count, type: 'VEC4' });
+        out.WEIGHTS_0 = writer.add(weights, { componentType: 5121, normalized: true, count, type: 'VEC4' });
+      } else {
+        Object.assign(out, once(`skin:${skinKey}`, () => writeSkinning(model, writer, attributes, count)));
+      }
 
       const indices = readAccessor(model, primitive.indices);
       const maxIndex = indices.reduce((m, v) => Math.max(m, v), 0);
@@ -296,7 +307,7 @@ function convertMeshes(game, model, writer, stats, hidden) {
         attributes: out,
         indices: indexAccessor,
         material: primitive.material,
-        extras: { role: partRole(game, mesh.name, material) },
+        extras: { role: props ? 'body' : partRole(game, mesh.name, material) },
       };
       if (primitive.targets?.length) {
         converted.targets = primitive.targets.map((target, k) => {
@@ -366,6 +377,11 @@ async function convertCharacter(game, id, files, store) {
       }
     }
   }
+  return convertModel(game, id, model, meta, images, store);
+}
+
+async function convertModel(game, id, model, meta, images, store, emitters = []) {
+  const props = !store;
   for (const accessor of model.json.accessors) {
     if (accessor.bufferView != null && (model.json.bufferViews[accessor.bufferView].buffer ?? 0) !== 0) {
       throw new Error('accessor outside the GLB buffer');
@@ -373,8 +389,28 @@ async function convertCharacter(game, id, files, store) {
   }
 
   const writer = new Writer();
+  const embedded = {};
+  if (props) {
+    store = {
+      add(bytes) {
+        const digest = sha256(bytes);
+        const file = `textures/${digest.slice(0, 12)}.webp`;
+        embedded[file] ??= writer.view(bytes);
+        return { file, size: bytes.length, sha256: digest };
+      },
+    };
+  }
   /** @type {ModelStats} */
   const stats = { vertices: 0, triangles: 0, targets: 0, textures: 0, textureBytes: 0 };
+  for (const [particles, { windows, targets }] of emitters) {
+    const variants = particles.renderer?.mode === 4 ? targets.length : 1;
+    const clips = bakeEmitter(particles, windows, writer, variants);
+    for (const [i, node] of targets.entries()) {
+      const tracks = clips[variants === 1 ? 0 : i];
+      if (Object.keys(tracks).length) node.extras.effect.clips = tracks;
+      else delete node.mesh;
+    }
+  }
   const nodes = model.json.nodes.map((node) => {
     const out = {};
     for (const key of ['name', 'translation', 'rotation', 'scale', 'matrix', 'children']) {
@@ -382,9 +418,10 @@ async function convertCharacter(game, id, files, store) {
         out[key] = node[key];
       }
     }
+    if (props && node.extras) out.extras = node.extras;
     return out;
   });
-  const { meshes, map } = convertMeshes(game, model, writer, stats, new Set(meta.hidden ?? []));
+  const { meshes, map } = convertMeshes(game, model, writer, stats, new Set(meta.hidden ?? []), props);
   model.json.nodes.forEach((node, index) => {
     if (node.mesh != null && map.has(node.mesh)) {
       nodes[index].mesh = map.get(node.mesh);
@@ -422,6 +459,15 @@ async function convertCharacter(game, id, files, store) {
     materials,
     skins,
   };
+  if (props) {
+    json.extras = { format: 3, game, character: id, fps: FPS, embedded };
+    json.animations = [];
+    const counts = { droppedChannels: 0, restChannels: 0, weightChannels: 0 };
+    for (const clip of model.json.animations ?? []) {
+      const { animation } = convertAnimation(model, clip, null, nodes, writer, counts, new Set());
+      if (animation.channels.length) json.animations.push(animation);
+    }
+  }
   const textureBytes = new Map();
   for (const material of materials) {
     for (const ref of Object.values(material.extras.textures)) {
@@ -435,6 +481,160 @@ async function convertCharacter(game, id, files, store) {
   stats.textures = textureBytes.size;
   stats.textureBytes = [...textureBytes.values()].reduce((s, n) => s + n, 0);
   return { glb: writer.glb(json), stats };
+}
+
+function convertPropMesh(json, mesh, isEffect) {
+  const primitives = [];
+  for (const primitive of mesh.primitives) {
+    const material = json.materials?.[primitive.material];
+    const game = material?.extras?.game;
+    const slots = game?.textures;
+    const shader = game?.shaderName;
+    const blended = game?.blend?.zwrite === 0 && [1, 10].includes(game.blend.dst);
+    const propEffect = blended && (slots?._BaseTex || shader?.includes('/Particles/') || shader?.includes('/Effects/'));
+    if (!isEffect && !propEffect) {
+      primitives.push(primitive);
+      continue;
+    }
+
+    const fallback = !isEffect ? slots?._PatternTex ?? slots?._Matcap : undefined;
+    const base = slots?._BaseTex ?? slots?._MainTex ?? slots?._SmokeShapeTex ?? fallback;
+    if (!base || shader?.includes('Distortion') || shader?.includes('/Decal')) continue;
+    const f = game.floats ?? {};
+    const tint = game.colors?._MainColor ?? [1, 1, 1, 1];
+    const brightness = f._ColorBrightness ?? f._EmissionIntensity ?? 1;
+    const smoke = base === slots._SmokeShapeTex;
+    const opacity = (smoke ? 1 : f._AlphaBrightness ?? 1) * (f._Alpha ?? 1);
+    const effect = {
+      additive: game.blend?.dst === 1,
+      tint: tint.map((v, k) => v * (k < 3 ? brightness : opacity)),
+      alpha: f._BaseTexAlphaChannelSwitch ?? (smoke || (!isEffect && !slots._BaseTex) ? 3 : 0),
+      scroll: [f._BaseTex_Uspeed ?? 0, f._BaseTex_Vspeed ?? 0],
+      order: game.renderQueue ?? 3000,
+    };
+    if (smoke) effect.smoke = true;
+    const textures = { _MainTex: base };
+    const mask = slots._MaskTex ?? (!isEffect && slots._MaskTexture);
+    if (mask && f._MaskTexToggle !== 0) {
+      textures._MaskTex = mask;
+      effect.mask = f._MaskTexChannelSwitch ?? 0;
+    }
+    const extras = { effect, game: { shaderName: game.shaderName, textures } };
+    const index = json.materials.push({ name: material.name, extras }) - 1;
+    primitives.push({ ...primitive, material: index });
+  }
+  if (primitives.length) return json.meshes.push({ ...mesh, primitives }) - 1;
+}
+
+export async function convertProps(game, id, bytes, meta) {
+  const model = parseGLB(bytes);
+  const { json, bin } = model;
+  const roots = json.scenes[json.scene ?? 0].nodes.filter((i) =>
+    json.nodes[i].name?.startsWith('prop_') || json.nodes[i].extras?.skowt?.fx?.moves);
+  if (!roots.length) return;
+
+  const { MeshoptDecoder } = await import('meshoptimizer');
+  await MeshoptDecoder.ready;
+  const buffers = new Writer();
+  for (const view of json.bufferViews) {
+    const packed = view.extensions?.EXT_meshopt_compression;
+    const source = packed ?? view;
+    if (source.buffer) throw new Error('external prop buffer');
+    const offset = source.byteOffset ?? 0;
+    const data = bin.subarray(offset, offset + source.byteLength);
+    let decoded = data;
+    if (packed) {
+      decoded = new Uint8Array(view.byteLength);
+      MeshoptDecoder.decodeGltfBuffer(decoded, packed.count, packed.byteStride, data, packed.mode, packed.filter);
+    }
+    const index = buffers.view(decoded);
+    Object.assign(view, buffers.bufferViews[index]);
+  }
+  model.bin = Buffer.concat(buffers.chunks);
+
+  // An attachment can occur more than once with the same name, each with its own visibility track.
+  const indices = new Map();
+  const nodes = [];
+  const skins = [];
+  const effects = new Map();
+  const props = new Map();
+  const emitters = new Map();
+  const groups = new Map();
+  const visit = (i, windows, emitter) => {
+    if (indices.has(i)) throw new Error('shared prop node');
+    const node = json.nodes[i];
+    const { fx, particles } = node.extras?.skowt ?? {};
+    node.extras = node.extras?.attach ? { attach: node.extras.attach } : undefined;
+    if (fx?.moves) {
+      windows = {};
+      groups.set(fx, [nodes.length]);
+      node.extras = { ...node.extras, moves: windows };
+    }
+    emitter = particles ?? emitter;
+    if (node.mesh != null) {
+      const mesh = json.meshes[node.mesh];
+      const variants = windows ? effects : props;
+      if (!variants.has(mesh)) variants.set(mesh, convertPropMesh(json, mesh, Boolean(windows)));
+      node.mesh = variants.get(mesh);
+      if (windows && node.mesh != null) {
+        node.extras = { ...node.extras, effect: {} };
+        if (emitter) {
+          if (!emitters.has(emitter)) emitters.set(emitter, { windows, targets: [] });
+          emitters.get(emitter).targets.push(node);
+        }
+      }
+    }
+    const index = nodes.push(node) - 1;
+    indices.set(i, index);
+    if (node.children) node.children = node.children.map((j) => visit(j, windows, emitter));
+    if (node.mesh != null) {
+      const skin = node.skin == null ? { joints: [i] } : json.skins[node.skin];
+      node.skin = skins.push({ ...skin }) - 1;
+    }
+    return index;
+  };
+  json.scenes = [{ nodes: roots.map((i) => visit(i)) }];
+  json.nodes = nodes;
+  json.skins = skins;
+  for (const skin of skins) {
+    skin.joints = skin.joints.map((i) => indices.get(i));
+    if (skin.joints.includes(undefined)) throw new Error('prop joint outside hierarchy');
+    delete skin.skeleton;
+  }
+  for (const clip of json.animations ?? []) {
+    clip.channels = clip.channels.filter((c) => indices.has(c.target.node));
+    for (const channel of clip.channels) channel.target.node = indices.get(channel.target.node);
+  }
+  // Some clips animate only children, leaving the zero-scale root to the metadata's visibility window.
+  for (const root of json.scenes[0].nodes) {
+    if (nodes[root].extras?.moves) continue;
+    const name = nodes[root].name.slice('prop_'.length);
+    const prop = meta.props?.find((p) => p.slug === name) ??
+      meta.props?.find((p) => p.slug === name.replace(/_\d+$/, ''));
+    if (!prop) continue;
+    if (!groups.has(prop)) groups.set(prop, []);
+    groups.get(prop).push(root);
+  }
+  for (const [prop, group] of groups) {
+    for (const root of group) {
+      const node = nodes[root];
+      node.extras ??= {};
+      node.extras.moves ??= {};
+      const next = json.scenes[0].nodes.find((index) => index > root) ?? nodes.length;
+      for (const [name, window] of Object.entries(prop.moves)) {
+        const clip = json.animations?.find((a) => a.name === name);
+        const tracks = clip?.channels.filter((c) => c.target.node >= root && c.target.node < next) ?? [];
+        if (group.length > 1 && !tracks.length) continue;
+        const animatedScale = tracks.some((c) => c.target.node === root && c.target.path === 'scale');
+        node.extras.moves[name] = { from: window[0], to: window[1], animatedScale };
+      }
+    }
+  }
+  const { glb } = await convertModel(game, id, model, meta, glbImages(model), null, emitters);
+  const packed = gzipSync(glb, { level: 9 });
+  const digest = sha256(packed);
+  const entry = { file: `${game}/${id}.props.${digest.slice(0, 12)}.glb.gz`, size: packed.length, sha256: digest };
+  return { entry, packed };
 }
 
 function resolveId(game, key, files) {
@@ -473,21 +673,17 @@ async function main() {
       await writeFile(path.join(outDir, file), packed);
       let props;
       if (files.has('props.glb')) {
-        const propsGLB = files.get('props.glb');
         try {
-          parseGLB(propsGLB);
+          const meta = JSON.parse(new TextDecoder().decode(files.get('meta.json')));
+          const converted = await convertProps(game, id, files.get('props.glb'), meta);
+          if (converted) {
+            props = converted.entry;
+            await writeFile(path.join(outDir, props.file), converted.packed);
+            propsTotal += props.size;
+          }
         } catch (error) {
           throw new Error(`${game}/${key}: invalid props.glb: ${error.message}`);
         }
-        const propsPacked = gzipSync(propsGLB, { level: 9 });
-        const propsDigest = sha256(propsPacked);
-        props = {
-          file: `${game}/${id}.props.${propsDigest.slice(0, 12)}.glb.gz`,
-          size: propsPacked.length,
-          sha256: propsDigest,
-        };
-        await writeFile(path.join(outDir, props.file), propsPacked);
-        propsTotal += propsPacked.length;
       }
       index[game] ??= {};
       if (index[game][id]) {
@@ -510,4 +706,4 @@ async function main() {
   );
 }
 
-await main();
+if (process.argv[1] === import.meta.filename) await main();

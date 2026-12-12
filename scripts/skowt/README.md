@@ -56,11 +56,22 @@ checked in the app.
 the source mesh and attach `{targetNames, mesh}`. Node and mesh names differ for
 many characters. Matching by name drops all shape key channels.
 
-Props capture (2026-12-08): `capture-page.js` decodes the `props` role when the
-asset lists it, `prep.mjs` and the helper copy `props` and `hold` into the motion
-metadata, and `import-character-original.mjs` stores the props glTF unchanged and
-links it from the original index row as `props`. No capture run has used this yet;
-characters captured earlier gain props only with `diff.mjs --recapture <game>`.
+`capture-page.js` captures the `props` role and copies the visibility windows
+to the original metadata. `import-character-original.mjs` decodes meshopt
+buffers, keeps the `prop_` hierarchies and effects with `extras.skowt.fx.moves`, and writes a format 3 GLB with embedded
+textures, bone attachments and 60 fps clips. The original index row links it
+as `props`, including captures containing only effects.
+
+`effects.mjs` samples particle bursts and continuous emission in clip time. A mesh
+node's `extras.effect.clips` maps each clip name to a VEC4 accessor. Each particle
+starts with a header (birth and death in seconds, key count, reserved), followed
+by evenly spaced keys of four VEC4s each (position/angle, size/billboard, RGBA,
+UV scale/offset). Empty play lists emit nothing. Mesh variants inherit the nearest
+emitter through intermediate groups and share one particle budget. Blended effect
+materials on ordinary props are classified per primitive so a mesh can contain
+both solid and translucent parts. The viewer draws textured meshes
+and sprites without shadow or depth writes. It approximates particle motion in
+emitter space and omits distortion, projected decals and trail simulation.
 
 ---
 
@@ -577,6 +588,10 @@ as `hidden` in both `meta.json` files.
 Clip metadata comes from `asset.getById` (`metadata.model.animations`). Zenless
 locomotion and story clips carry `segments` (`start`, `loop`, `end`, in seconds);
 the importer keeps them and the viewer repeats the `loop` part.
+An animation's `hold` can name a bone and include keys for translation and
+rotation over time. The importer preserves it in the corresponding
+`extras.clips` entry. The model-wide `hold` stays in the motion file's root
+extras.
 
 ### 18.4 Upload payload
 

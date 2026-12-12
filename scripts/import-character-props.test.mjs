@@ -7,6 +7,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { gunzipSync, gzipSync } from 'node:zlib';
+import { bakeEmitter } from './skowt/effects.mjs';
 
 const IMPORTER = fileURLToPath(new URL('./import-character-original.mjs', import.meta.url));
 const MOTION_IMPORTER = fileURLToPath(new URL('./import-character-motion.mjs', import.meta.url));
@@ -178,7 +179,7 @@ test('motion skin imports preserve verified draws and remap reordered groups by 
 });
 
 // skowt's anim.glb repeats the model's nodes; the importer maps channels by node name.
-function animGLB() {
+function animGLB(name = 'Idle') {
   const times = Buffer.alloc(8);
   times.writeFloatLE(0, 0);
   times.writeFloatLE(1, 4);
@@ -191,7 +192,7 @@ function animGLB() {
       nodes: [{ name: 'Armature', children: [1, 2] }, { name: 'Bone' }, { name: 'Body' }],
       animations: [
         {
-          name: 'Idle',
+          name,
           channels: [{ sampler: 0, target: { node: 1, path: 'translation' } }],
           samplers: [{ input: 0, output: 1, interpolation: 'LINEAR' }],
         },
@@ -222,6 +223,24 @@ function capture(records) {
   );
 }
 
+test('continuous emission carries fractional particles across loops within each play', () => {
+  for (const [duration, rate] of [[0.5, 1], [1, 2]]) {
+    const emitter = {
+      loop: true, duration, renderer: { mode: 0 }, plays: { Idle: [[0, 4]] },
+      emission: { rate: { m: 0, s: rate } },
+      start: { startLifetime: { m: 0, s: 0.25 } },
+    };
+    let count = 0;
+    bakeEmitter(emitter, { Idle: { to: 4 } }, {
+      floats(samples) {
+        for (let i = 0; i < samples.length; i += 4 + 16 * samples[i + 2]) count++;
+        return 0;
+      },
+    });
+    assert.equal(count, 4 * rate, `rate ${rate} with loop duration ${duration}`);
+  }
+});
+
 test('stores captured props next to the original model and names them in the index', async (t) => {
   const dir = await mkdtemp(path.join(tmpdir(), 'nahida-character-props-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
@@ -231,7 +250,43 @@ test('stores captured props next to the original model and names them in the ind
 
   const model = modelGLB();
   const meta = Buffer.from(JSON.stringify({ source: 'skowt.cc', name: 'Sample', hidden: [] }));
-  const props = animGLB();
+  const source = JSON.parse(model.subarray(20, 20 + model.readUInt32LE(12)));
+  source.nodes[0] = { name: 'prop_cup', extras: { attach: 'Hand' }, children: [2], scale: [0, 0, 0] };
+  source.scenes[0].nodes.push(3);
+  source.nodes.push(
+    { name: 'fx_spark', extras: { skowt: { fx: { moves: { Photo: [0.2, 1] } } } }, children: [4] },
+    { children: [5, 6, 8], extras: { skowt: { particles: {
+      renderer: { enabled: true, mode: 4, meshes: ['a', 'b'] }, duration: 1, plays: { Photo: [[0.2, null]] },
+      delay: { m: 0, s: 0.1 }, emission: { bursts: [[0, { m: 0, s: 1 }, 1, 0]] },
+      start: { startLifetime: { m: 0, s: 0.5 }, startSize: { m: 0, s: 1 } },
+    } } } },
+    { mesh: 1 },
+    { children: [7] },
+    { mesh: 1 },
+    { children: [9], extras: { skowt: { particles: { plays: { Photo: [] } } } } },
+    { children: [10] },
+    { mesh: 1 },
+  );
+  source.meshes.push({ primitives: [{ attributes: { POSITION: 0 }, indices: 3, material: 0 }] });
+  source.meshes[0].primitives.push(source.meshes[1].primitives[0]);
+  source.materials = [{ name: 'Spark', extras: { game: { blend: { dst: 1, zwrite: 0 }, textures: { _BaseTex: 'spark' } } } }];
+  source.images = [{ name: 'spark', bufferView: 0 }];
+  delete source.nodes[2].skin;
+  source.meshes[0].primitives[0].attributes = { POSITION: 0 };
+  const geometry = model.subarray(28 + model.readUInt32LE(12));
+  const keys = new Float32Array([0, 0.416667, 0, 0, 0, 1, 1, 1]);
+  source.bufferViews.push({ buffer: 0, byteOffset: geometry.length, byteLength: keys.byteLength });
+  source.accessors.push(
+    { bufferView: 4, componentType: 5126, count: 2, type: 'SCALAR' },
+    { bufferView: 4, byteOffset: 8, componentType: 5126, count: 2, type: 'VEC3' },
+  );
+  source.animations = [{
+    name: 'Photo',
+    channels: [{ sampler: 0, target: { node: 0, path: 'scale' } }],
+    samplers: [{ input: 4, output: 5, interpolation: 'STEP' }],
+  }];
+  source.buffers[0].byteLength += keys.byteLength;
+  const props = glb(source, Buffer.concat([geometry, Buffer.from(keys.buffer)]));
   await writeFile(
     path.join(raw, 'gimi-sample.bin.gz'),
     gzipSync(
@@ -249,7 +304,28 @@ test('stores captured props next to the original model and names them in the ind
   const index = JSON.parse(await readFile(path.join(out, 'index.json'), 'utf8'));
   const row = index.characters.gimi.sample;
   const packed = await readFile(path.join(out, row.props.file));
-  assert.deepEqual(gunzipSync(packed), props);
+  const bytes = gunzipSync(packed);
+  const converted = JSON.parse(bytes.subarray(20, 20 + bytes.readUInt32LE(12)));
+  assert.equal(converted.extras.format, 3);
+  assert.equal(converted.nodes[0].extras.attach, 'Hand');
+  const effect = converted.nodes.find((node) => node.name === 'fx_spark');
+  assert.equal(effect?.extras.moves.Photo.from, 0.2);
+  const emitted = converted.nodes.filter((node) => node.mesh != null && node.extras?.effect);
+  assert.equal(emitted.length, 1);
+  const emitter = emitted[0].extras.effect;
+  const samples = converted.accessors[emitter.clips.Photo];
+  const offset = 28 + bytes.readUInt32LE(12) + converted.bufferViews[samples.bufferView].byteOffset;
+  assert.equal(Math.round(bytes.readFloatLE(offset) * 100), 30);
+  assert.equal(Math.round(bytes.readFloatLE(offset + 4) * 100), 80);
+  const [solid, glow] = converted.meshes[converted.nodes[1].mesh].primitives;
+  assert.equal(solid.material, undefined);
+  const material = converted.materials[glow.material].extras;
+  assert.equal(material.effect.additive, true);
+  assert.equal(material.textures._MainTex.name, 'spark');
+  const scale = converted.animations[0]?.samplers[0]?.output;
+  assert.equal(converted.accessors[scale]?.count, 26);
+  const mesh = converted.nodes.findIndex((node) => node.mesh != null);
+  assert.deepEqual(converted.skins[converted.nodes[mesh].skin].joints, [mesh]);
   assert.equal(row.props.size, packed.length);
   assert.equal(row.props.sha256, createHash('sha256').update(packed).digest('hex'));
   assert.equal(row.props.file, `gimi/sample.props.${row.props.sha256.slice(0, 12)}.glb.gz`);
@@ -266,7 +342,7 @@ const HOLD = {
   sheath: { r: [0.13051, -0.694958, 0.016832, 0.706906], t: [0.4, -0.334, -0.194], bone: 'Bip001 Spine2' },
 };
 
-test('carries captured props and hold into the motion extras', async (t) => {
+test('carries captured props and both levels of hold into the motion extras', async (t) => {
   const dir = await mkdtemp(path.join(tmpdir(), 'nahida-character-props-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const raw = path.join(dir, 'raw');
@@ -275,6 +351,13 @@ test('carries captured props and hold into the motion extras', async (t) => {
 
   const model = modelGLB();
   const anim = animGLB();
+  const clipHold = {
+    bone: 'Bip001 L Hand',
+    keys: [
+      [0, [0, 0, 0], [0, 0, 0, 1]],
+      [1, [0.1, 0, 0], [0.5, 0.5, 0.5, 0.5]],
+    ],
+  };
   const meta = (extra) =>
     Buffer.from(
       JSON.stringify({ source: 'skowt.cc', name: 'Sample', animations: [{ name: 'Idle' }], hidden: [], ...extra }),
@@ -285,7 +368,11 @@ test('carries captured props and hold into the motion extras', async (t) => {
       capture([
         ['gimi/sample/model.glb', model],
         ['gimi/sample/anim.glb', anim],
-        ['gimi/sample/meta.json', meta({ props: PROPS, hold: HOLD })],
+        ['gimi/sample/animMore.glb', animGLB('Attack')],
+        [
+          'gimi/sample/meta.json',
+          meta({ props: PROPS, hold: HOLD, animations: [{ name: 'Idle' }, { name: 'Attack', file: 2, hold: clipHold }] }),
+        ],
         ['gimi/plain/model.glb', model],
         ['gimi/plain/anim.glb', anim],
         ['gimi/plain/meta.json', meta({})],
@@ -302,7 +389,10 @@ test('carries captured props and hold into the motion extras', async (t) => {
   const sample = await extras(index.characters.gimi.sample);
   assert.deepEqual(sample.props, PROPS);
   assert.deepEqual(sample.hold, HOLD);
-  assert.deepEqual(sample.clips.map((clip) => clip.name), ['Idle']);
+  assert.deepEqual(sample.clips.map(({ name, hold }) => [name, hold]), [
+    ['Idle', undefined],
+    ['Attack', clipHold],
+  ]);
   const plain = await extras(index.characters.gimi.plain);
   assert.equal(plain.props, undefined);
   assert.equal(plain.hold, undefined);

@@ -65,11 +65,7 @@ for (const target of targets) {
     rev: model.rev ?? target.newRev,
     heightM: model.heightM ?? null,
     bones: model.bones ?? null,
-    animations: (model.animations ?? []).map((animation) => {
-      const copy = { ...animation };
-      delete copy.hold;
-      return copy;
-    }),
+    animations: model.animations ?? [],
     materials: (model.materials ?? []).map((m) => (typeof m === 'string' ? m : m.name)),
     roles: model.viewer?.roles ?? null,
     hidden: model.visibility?.hidden ?? [],
