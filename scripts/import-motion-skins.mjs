@@ -1,4 +1,4 @@
-// node scripts/import-motion-skins.mjs <zzmi|srmi> <PlayerCharacterData> <motion-dir> [--allow-removals]
+// node scripts/import-motion-skins.mjs <zzmi|srmi|gimi> <PlayerCharacterData> <motion-dir> [--allow-removals]
 // https://github.com/Satan1c/ZZ-Model-Importer-Assets/tree/52ed5f319b35cc5ffc67b3d102ac9e5b064947cd/PlayerCharacterData
 // https://github.com/Astute4533/SR-Model-Importer-Assets/tree/1398b85fa72204410fdec5c35fc89b5b898143f1/PlayerCharacterData
 import { createHash } from 'node:crypto';
@@ -20,7 +20,8 @@ function readVertices(text) {
   for (const line of lines) {
     if (!line.startsWith('vb0[')) continue;
     const colon = line.indexOf(':');
-    const semantic = line.slice(line.indexOf(' ') + 1, colon);
+    const attribute = line.slice(line.indexOf(' ') + 1, colon);
+    const semantic = attribute === 'BLENDWEIGHT' ? 'BLENDWEIGHTS' : attribute;
     if (!Object.hasOwn(sizes, semantic)) continue;
     const vertex = Number(line.slice(4, line.indexOf(']')));
     const values = line.slice(colon + 1).split(',').map(Number);
@@ -45,7 +46,7 @@ function readVertices(text) {
 
 // The dump and GLB share vertex order, but the GLB mirrors X and quantizes normalized weights to bytes.
 // Compare by joint rather than slot because the motion exporter sorts influences by weight.
-function matchZZMI(dump, positions, joints, weights, jointCount) {
+function matchOrderedSkin(dump, positions, joints, weights, jointCount) {
   const used = new Set();
   const remaining = new Map();
   for (let vertex = 0; vertex < dump.count; vertex++) {
@@ -79,14 +80,22 @@ function matchZZMI(dump, positions, joints, weights, jointCount) {
   return Array.from({ length: jointCount }, (_, i) => i).filter(i => !used.has(i));
 }
 
-// SRMI numbers groups per draw. Its GLBs can merge meshes, split vertices and reorder the joints.
-const srmiFolders = {
-  'dan-heng-imbibitor-lunae': 'DanHengIL',
-  'dan-heng-permansor-terrae': 'DanHengPT',
-  'march-7th': 'March7thPreservation',
-  'march-7th-the-hunt': 'March7thHunt',
-  'silver-wolf-lv-999': 'SilverWolf999',
-  'topaz-numby': 'Topaz',
+const folderIds = {
+  gimi: {
+    TravelerBoy: 'aether',
+    TravelerGirl: 'lumine',
+    Mizuki: 'yumemizuki-mizuki',
+    Heizou: 'shikanoin-heizou',
+    XingqiuDefault: 'xingqiu',
+  },
+  srmi: {
+    DanHengIL: 'dan-heng-imbibitor-lunae',
+    DanHengPT: 'dan-heng-permansor-terrae',
+    March7thPreservation: 'march-7th',
+    March7thHunt: 'march-7th-the-hunt',
+    SilverWolf999: 'silver-wolf-lv-999',
+    Topaz: 'topaz-numby',
+  },
 };
 
 function positionKey(positions, vertex, sign) {
@@ -102,7 +111,8 @@ function influences(groups, weights, vertex) {
   return result.sort((a, b) => b.weight - a.weight);
 }
 
-function matchSRMI(dump, points) {
+// SRMI and some GIMI exports merge meshes, split vertices and reorder the joints.
+function matchByPosition(dump, points) {
   const tolerance = 2 / 255;
   const evidence = new Map();
   let matches = 0;
@@ -157,21 +167,24 @@ const { positionals, values } = parseArgs({
   options: { 'allow-removals': { type: 'boolean' } },
 });
 const [game, root, directory] = positionals;
-if (positionals.length !== 3 || !['zzmi', 'srmi'].includes(game)) {
-  throw new Error('Expected game (zzmi or srmi), PlayerCharacterData and motion directory paths');
+if (positionals.length !== 3 || !['zzmi', 'srmi', 'gimi'].includes(game)) {
+  throw new Error('Expected game (zzmi, srmi or gimi), PlayerCharacterData and motion directory paths');
 }
 const dumps = new Map();
 for (const name of (await readdir(root)).sort()) {
+  const base = game === 'gimi' ? name.replace(/CN$/, '') : name;
+  const id = (folderIds[game]?.[base] ?? base).replaceAll('-', '').toLowerCase();
   const folder = path.join(root, name);
   const files = await readdir(folder);
   if (!files.includes('hash.json')) continue;
   for (const entry of JSON.parse(await readFile(path.join(folder, 'hash.json'), 'utf8'))) {
     if (!entry.position_vb || !entry.ib || !entry.object_indexes?.length) continue;
+    if (game === 'gimi' && entry.blend_vb === '') continue;
     const file = files.find(f => f.endsWith('-vb0=' + entry.position_vb + '.txt'));
     if (!file) continue;
     const dump = readVertices(await readFile(path.join(folder, file), 'utf8'));
     if (!dump) continue;
-    const key = game === 'zzmi' ? dump.count : name.toLowerCase();
+    const key = game === 'zzmi' ? dump.count : id;
     if (!dumps.has(key)) dumps.set(key, []);
     dumps.get(key).push({ ...dump, hash: entry.ib, first: entry.object_indexes });
   }
@@ -181,6 +194,8 @@ const viewer = new URL('../internal/tools/model_viewer/', import.meta.url);
 const index = JSON.parse(await readFile(new URL('character_motion_index.json', viewer), 'utf8'));
 const output = {};
 for (const [id, entry] of Object.entries(index.characters[game])) {
+  const candidates = dumps.get(id.replaceAll('-', '')) ?? [];
+  if (game !== 'zzmi' && !candidates.length) continue;
   const packed = await readFile(path.join(directory, entry.file));
   if (createHash('sha256').update(packed).digest('hex') !== entry.sha256) throw new Error('Wrong motion: ' + id);
   const model = parseGLB(gunzipSync(packed));
@@ -194,7 +209,7 @@ for (const [id, entry] of Object.entries(index.characters[game])) {
     const positions = readAccessor(model, POSITION);
     const joints = readAccessor(model, JOINTS_0);
     const weights = readAccessor(model, WEIGHTS_0);
-    if (game === 'srmi') {
+    if (game !== 'zzmi') {
       if (!points.has(skin)) points.set(skin, new Map());
       const vertices = points.get(skin);
       for (let v = 0; v < count; v++) {
@@ -202,10 +217,11 @@ for (const [id, entry] of Object.entries(index.characters[game])) {
         if (!vertices.has(key)) vertices.set(key, []);
         vertices.get(key).push(influences(joints, weights, v));
       }
-      continue;
     }
-    for (const dump of dumps.get(count) ?? []) {
-      const missing = matchZZMI(dump, positions, joints, weights, skins[skin].joints.length);
+    if (game === 'srmi') continue;
+    for (const dump of game === 'zzmi' ? dumps.get(count) ?? [] : candidates) {
+      if (dump.count !== count) continue;
+      const missing = matchOrderedSkin(dump, positions, joints, weights, skins[skin].joints.length);
       if (!missing) continue;
       const { hash, first } = dump;
       const palette = { hash, first, skin };
@@ -218,16 +234,14 @@ for (const [id, entry] of Object.entries(index.characters[game])) {
       palettes.set(hash, palette);
     }
   }
-  if (game === 'srmi') {
-    const folder = (srmiFolders[id] ?? id.replaceAll('-', '')).toLowerCase();
-    for (const dump of dumps.get(folder) ?? []) {
-      for (const [skin, vertices] of points) {
-        const joints = matchSRMI(dump, vertices);
-        if (!joints) continue;
-        const { hash, first } = dump;
-        if (palettes.has(hash)) throw new Error('Conflicting skin: ' + id + '/' + hash);
-        palettes.set(hash, { hash, first, skin, joints });
-      }
+  for (const dump of candidates) {
+    const { hash, first } = dump;
+    if (game === 'gimi' && palettes.has(hash)) continue;
+    for (const [skin, vertices] of points) {
+      const joints = matchByPosition(dump, vertices);
+      if (!joints) continue;
+      if (palettes.has(hash)) throw new Error('Conflicting skin: ' + id + '/' + hash);
+      palettes.set(hash, { hash, first, skin, joints });
     }
   }
   if (palettes.size) output[id] = { sha256: entry.sha256, palettes: [...palettes.values()] };

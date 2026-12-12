@@ -75,7 +75,7 @@ function modelGLB() {
   );
 }
 
-test('motion skin imports preserve verified draws and remap SRMI groups by position', async (t) => {
+test('motion skin imports preserve verified draws and remap reordered groups by position', async (t) => {
   const dir = await mkdtemp(path.join(tmpdir(), 'nahida-motion-skins-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const scripts = path.join(dir, 'scripts');
@@ -92,9 +92,10 @@ test('motion skin imports preserve verified draws and remap SRMI groups by posit
   const packed = gzipSync(modelGLB());
   const row = { file: 'sample.glb.gz', sha256: createHash('sha256').update(packed).digest('hex') };
   await writeFile(path.join(dir, row.file), packed);
-  const index = { characters: { zzmi: { sample: row }, srmi: { sample: row } } };
+  const index = { characters: { zzmi: { sample: row }, srmi: { sample: row }, gimi: { sample: row } } };
   await writeFile(path.join(viewer, 'character_motion_index.json'), JSON.stringify(index));
-  const vertices = ['0, 0, 0', '-1, 0, 0', '0, 1, 0'].map(
+  const positions = ['0, 0, 0', '-1, 0, 0', '0, 1, 0'];
+  const vertices = positions.map(
     (p, i) => `vb0[${i}]+000 POSITION: ${p}\nvb0[${i}]+012 BLENDINDICES: 0`,
   );
   await writeFile(path.join(sample, 'body-vb0=12345678.txt'), ['vertex count: 3', ...vertices].join('\n'));
@@ -132,6 +133,21 @@ test('motion skin imports preserve verified draws and remap SRMI groups by posit
   await writeFile(dump, ['vertex count: 3', ...vertices].join('\n'));
   assert.equal(spawnSync(process.execPath, srmi).status, 1);
   assert.equal(await readFile(srmiOutput, 'utf8'), mapped);
+
+  const legacy = positions.map(
+    (p, i) => `vb0[${i}]+000 POSITION: ${p}\nvb0[${i}]+012 BLENDWEIGHT: 1, 0, 0, 0\nvb0[${i}]+028 BLENDINDICES: 0, 0, 0, 0`,
+  );
+  await writeFile(dump, ['vertex count: 3', ...legacy].join('\n'));
+  const hair = { position_vb: '11223344', ib: '33445566', object_indexes: [0] };
+  await writeFile(hash, JSON.stringify([entry, hair]));
+  await writeFile(path.join(sample, 'hair-vb0=11223344.txt'), ['vertex count: 4', ...reordered].join('\n'));
+  execFileSync(process.execPath, [importer, 'gimi', dumps, dir]);
+  const gimiFile = path.join(viewer, 'gimi_motion_skins.json');
+  const gimi = JSON.parse(await readFile(gimiFile, 'utf8'));
+  assert.deepEqual(gimi.sample.palettes, [
+    { hash: entry.ib, first: entry.object_indexes, skin: 0 },
+    { hash: hair.ib, first: hair.object_indexes, skin: 0, joints: [-1, -1, 0] },
+  ]);
 });
 
 // skowt's anim.glb repeats the model's nodes; the importer maps channels by node name.

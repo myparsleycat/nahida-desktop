@@ -101,7 +101,7 @@ type motionSkinEntry struct {
 	Palettes []motionDrawSkin `json:"palettes"`
 }
 
-// ZZMI groups use the GLB joint order except for unverified slots. SRMI groups are local to each draw.
+// Draws that share the GLB joint order store only unverified slots. Other draws map each group explicitly.
 func (s *motionDrawSkin) node(group int, joints []int) int {
 	if s.Joints != nil {
 		if group >= len(s.Joints) {
@@ -125,9 +125,13 @@ var zzmiMotionSkinsJSON []byte
 //go:embed srmi_motion_skins.json
 var srmiMotionSkinsJSON []byte
 
+//go:embed gimi_motion_skins.json
+var gimiMotionSkinsJSON []byte
+
 var motionSkinIndexes = map[string]func() (map[string]motionSkinEntry, error){
 	"ZZMI": motionSkinIndex(zzmiMotionSkinsJSON),
 	"SRMI": motionSkinIndex(srmiMotionSkinsJSON),
+	"GIMI": motionSkinIndex(gimiMotionSkinsJSON),
 }
 
 func motionSkinIndex(data []byte) func() (map[string]motionSkinEntry, error) {
@@ -187,8 +191,8 @@ type motionReferenceWeight struct {
 // Verified game draws resolve groups through the corresponding GLB skin. Only uncovered palettes and groups need inference.
 // Each mod vertex takes the bone weights of the reference vertices at its position, blended from the nearest of
 // them, and counts less the farther it lies from them. A palette whose votes mostly agree with a skin's own joint
-// order, and whose groups lie on that skin's bones (see identitySkin), keeps that order, as GIMI mods share the game's
-// palette. A mod palette indexes the bones of one game draw, so any other palette is matched to one skin of the
+// order, and whose groups lie on that skin's bones (see identitySkin), keeps that order. A mod palette indexes
+// the bones of one game draw, so any other palette is matched to one skin of the
 // source model (see paletteSkin) and votes again through only that skin's reference vertices, however close another
 // skin's mesh lies, as long hair rests over a dress's back bow. A group far from its chosen skin's best bone can
 // keep its votes from another skin when strongly weighted vertices reach that bone.
