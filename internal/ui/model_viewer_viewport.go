@@ -103,7 +103,11 @@ func (c *viewerFrameClock) advance(now time.Time) {
 	c.next = c.next.Add((missed + 1) * viewerFrameInterval)
 }
 
-func (c *viewerFrameClock) beginFrame() {
+func (c *viewerFrameClock) beginFrame(now time.Time) {
+	if c.shared {
+		// A shared request reserves its slot before any output can paint.
+		c.advance(now)
+	}
 	c.frame++
 	c.frameTime = time.Time{}
 }
@@ -169,8 +173,8 @@ func (v *ModelViewer) requestViewportFrame(viewport *viewerViewport) {
 				return
 			}
 			frames.timer = nil
-			frames.beginFrame()
 			now := time.Now()
+			frames.beginFrame(now)
 			for viewport, viewer := range frames.pending {
 				if !frames.shared || viewport.window.HWND() != 0 && viewport.window.IsVisible() {
 					viewer.invalidateViewport(viewport, now)

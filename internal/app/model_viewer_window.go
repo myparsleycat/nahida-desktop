@@ -94,6 +94,8 @@ func (m *modelViewerWindows) Open(path string) {
 		OnClose: func() bool {
 			return viewer.ConfirmClose(window.Close)
 		},
+		// Keep the viewer on a composition swap chain. The view fills the client area with an opaque background.
+		Transparent: true,
 	})
 	if err != nil {
 		viewer.Close()

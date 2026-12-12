@@ -29,9 +29,10 @@ func TestWallpaperFrameUsesOneCameraForBothCrops(t *testing.T) {
 	first := viewerViewport{frames: clock, options: viewerDrawOptions{crop: [4]float64{2, 1, 1}}}
 	second := viewerViewport{frames: clock, options: viewerDrawOptions{crop: [4]float64{2, 1, -1}}}
 
-	clock.beginFrame()
-	viewer.updateWallpaperFrame(&first, 1, start.Add(time.Second/2))
-	a := viewer.wallpaperDrawFrame(&first, 1, start.Add(time.Second/2))
+	now := start.Add(time.Second / 2)
+	clock.beginFrame(now)
+	viewer.updateWallpaperFrame(&first, 1, now)
+	a := viewer.wallpaperDrawFrame(&first, 1, now)
 	viewer.updateWallpaperFrame(&second, 1, start.Add(time.Second))
 	b := viewer.wallpaperDrawFrame(&second, 1, start.Add(time.Second))
 	if a.options.camera.distance != 3 || b.options.camera != a.options.camera {
@@ -42,7 +43,7 @@ func TestWallpaperFrameUsesOneCameraForBothCrops(t *testing.T) {
 		t.Fatal("a shared frame lost a window's crop")
 	}
 
-	clock.beginFrame()
+	clock.beginFrame(start.Add(time.Second))
 	viewer.updateWallpaperFrame(&second, 1, start.Add(time.Second))
 	next := viewer.wallpaperDrawFrame(&second, 1, start.Add(time.Second))
 	if next.options.camera.distance != 4 {
@@ -106,7 +107,7 @@ func TestWallpaperShadowMapFollowsShotZoom(t *testing.T) {
 		size    uint32
 	}{{0, 1024}, {time.Second, 2048}} {
 		now := start.Add(step.elapsed)
-		output.frames.beginFrame()
+		output.frames.beginFrame(now)
 		viewer.updateWallpaperFrame(&output, 1, now)
 		if size := viewer.wallpaperDrawFrame(&output, 1, now).options.shadowMapSize; size != step.size {
 			t.Errorf("shadow map at %v = %d, want %d", step.elapsed, size, step.size)
@@ -125,10 +126,10 @@ func TestWallpaperPaintBeforePreparation(t *testing.T) {
 		},
 	}
 	viewport := &viewerViewport{frames: clock}
-	clock.beginFrame()
+	clock.beginFrame(start)
 	viewer.updateWallpaperFrame(viewport, 1, start)
-	clock.beginFrame()
 	now := start.Add(time.Second / 2)
+	clock.beginFrame(now)
 	if frame := viewer.wallpaperDrawFrame(viewport, 1, now); frame.options.camera.distance != 2 {
 		t.Fatal("another layer advancing the clock discarded this layer's prepared frame")
 	}

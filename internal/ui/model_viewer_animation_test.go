@@ -305,7 +305,7 @@ func TestWallpaperCropsReuseMotionPoseWithinFrame(t *testing.T) {
 	clock := &viewerFrameClock{shared: true}
 	left, right := &viewerViewport{frames: clock}, &viewerViewport{frames: clock}
 
-	clock.beginFrame()
+	clock.beginFrame(start.Add(250 * time.Millisecond))
 	viewer.updateWallpaperFrame(left, 1, start.Add(250*time.Millisecond))
 	first := m.posed
 	viewer.updateWallpaperFrame(right, 1, start.Add(500*time.Millisecond))
@@ -313,7 +313,7 @@ func TestWallpaperCropsReuseMotionPoseWithinFrame(t *testing.T) {
 		t.Fatalf("pose versions = (%d, %d), interpolation = %g; want one pose at 0.25", first, m.posed, m.posedAt.t)
 	}
 
-	clock.beginFrame()
+	clock.beginFrame(start.Add(750 * time.Millisecond))
 	viewer.updateWallpaperFrame(right, 1, start.Add(750*time.Millisecond))
 	if m.posed == first || m.posedAt.t != 0.75 {
 		t.Errorf("next frame pose = %d, interpolation = %g; want a new pose at 0.75", m.posed, m.posedAt.t)

@@ -33,6 +33,18 @@ func TestViewerFrameClockSkipsMissedSlots(t *testing.T) {
 	}
 }
 
+func TestWallpaperFrameClockAdvancesBeforeOutputsPaint(t *testing.T) {
+	t.Parallel()
+	start := time.Unix(0, 0)
+	clock := viewerFrameClock{shared: true, next: start}
+	now := start.Add(3*viewerFrameInterval + time.Millisecond)
+
+	clock.beginFrame(now)
+	if want := start.Add(4 * viewerFrameInterval); !clock.next.Equal(want) {
+		t.Fatalf("next request before any output paints = %v, want %v", clock.next, want)
+	}
+}
+
 func TestViewerViewportsShareFrameSlot(t *testing.T) {
 	t.Parallel()
 	next := time.Now().Add(time.Hour)
