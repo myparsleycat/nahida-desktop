@@ -5,12 +5,52 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"testing/synctest"
 
 	"github.com/myparsleycat/fairy"
 	"github.com/myparsleycat/fairy/d3d"
 
+	modelviewer "nahida.live/desktop/internal/tools/model_viewer"
 	"nahida.live/desktop/internal/tools/texture"
 )
+
+func TestViewerSceneWaitsForRenderer(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ready := make(chan struct{})
+		upload := func(ctx context.Context) <-chan error {
+			done := make(chan error, 1)
+			go func() {
+				set, err := uploadViewerScene(ctx, ready, nil, nil, nil, modelviewer.ModelViewerTransport{}, nil, nil)
+				set.release()
+				done <- err
+			}()
+			return done
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		viewer, preview := upload(t.Context()), upload(ctx)
+		synctest.Wait()
+		cancel()
+		synctest.Wait()
+		select {
+		case err := <-preview:
+			if !errors.Is(err, context.Canceled) {
+				t.Errorf("canceled preview returned %v, want context.Canceled", err)
+			}
+		default:
+			t.Error("canceled preview still waiting for renderer")
+		}
+		select {
+		case err := <-viewer:
+			t.Fatalf("viewer finished before renderer was ready: %v", err)
+		default:
+		}
+		close(ready)
+		if err := <-viewer; err != nil {
+			t.Fatal(err)
+		}
+	})
+}
 
 func TestViewerMeshUploadsShareImmutableBuffers(t *testing.T) {
 	upload := viewerMeshUpload{

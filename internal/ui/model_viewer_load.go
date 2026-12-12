@@ -232,6 +232,7 @@ func uploadViewerMesh(upload viewerMeshUpload) (viewerMeshGPU, uint64, error) {
 // holds the device lock only for itself, so other windows keep painting.
 func uploadViewerScene(
 	ctx context.Context,
+	rendererReady <-chan struct{},
 	read viewerReader,
 	encode viewerTextureEncoder,
 	log *infra.Log,
@@ -302,6 +303,15 @@ func uploadViewerScene(
 		for generation := range generations {
 			set.generation = generation
 		}
+	}
+
+	// The first draw holds Fairy's device lock for all windows. Finish CPU preparation before handing it the scene.
+	select {
+	case <-rendererReady:
+	case <-ctx.Done():
+	}
+	if err := ctx.Err(); err != nil {
+		return fail(err)
 	}
 	return set, nil
 }

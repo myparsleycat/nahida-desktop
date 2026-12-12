@@ -1,16 +1,51 @@
 package ui
 
 import (
+	_ "embed"
 	"math"
+	"reflect"
 	"testing"
+
+	"github.com/fxamacker/cbor/v2"
+
+	"nahida.live/desktop/internal/ui/shaders"
 )
 
+//go:embed shaders/model_viewer.hlsl
+var modelViewerHLSL []byte
+
 func TestViewerShadersCompile(t *testing.T) {
-	if _, err := viewerShaderCode(); err != nil {
+	code, err := viewerShaderCode()
+	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := viewerBlitCode(); err != nil {
 		t.Fatal(err)
+	}
+
+	encode := func(bundle shaders.Viewer) []byte {
+		t.Helper()
+		data, err := cbor.Marshal(bundle)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return data
+	}
+	data := encode(code)
+	if decoded, ok := shaders.DecodeViewer(modelViewerHLSL, data); !ok || !reflect.DeepEqual(decoded, code) {
+		t.Fatal("viewer shader bundle did not round-trip")
+	}
+	if _, ok := shaders.DecodeViewer(append(modelViewerHLSL, '\n'), data); ok {
+		t.Error("accepted shaders compiled from a different source")
+	}
+	old := code
+	old.Version--
+	if _, ok := shaders.DecodeViewer(modelViewerHLSL, encode(old)); ok {
+		t.Error("accepted an incompatible bundle version")
+	}
+	code.VS, code.PS = code.PS, code.VS
+	if _, ok := shaders.DecodeViewer(modelViewerHLSL, encode(code)); ok {
+		t.Error("accepted swapped vertex and pixel shaders")
 	}
 }
 

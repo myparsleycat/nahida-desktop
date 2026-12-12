@@ -222,10 +222,10 @@ func (r *viewerEFMIPipeline) initEFMI(dev d3d.Device) (err error) {
 	if err != nil {
 		return err
 	}
-	if r.rimVS, err = dev.CreateVertexShader(code.rimVS); err != nil {
+	if r.rimVS, err = dev.CreateVertexShader(code.EFMIDepthVS); err != nil {
 		return err
 	}
-	if r.efmiDepthPS, err = dev.CreatePixelShader(code.efmiDepthPS); err != nil {
+	if r.efmiDepthPS, err = dev.CreatePixelShader(code.EFMIDepthPS); err != nil {
 		return err
 	}
 	if err := r.initEFMIDepthStates(dev); err != nil {

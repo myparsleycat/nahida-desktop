@@ -29,6 +29,7 @@ tasks:
       - sh: '{{if eq .OBFUSCATED "true"}}command -v garble >/dev/null 2>&1{{else}}true{{end}}'
         msg: "garble is required for obfuscated builds"
     cmds:
+      - task: build:viewer-shaders
       - task: build:desktop-kernels
         vars:
           ARCH: '{{.ARCH | default "amd64"}}'
@@ -55,6 +56,18 @@ tasks:
       GOOS: windows
       CGO_ENABLED: '{{.CGO_ENABLED | default "0"}}'
       GOARCH: '{{.ARCH | default "amd64"}}'
+
+  build:viewer-shaders:
+    internal: true
+    sources:
+      - internal/ui/shaders/model_viewer.hlsl
+      - internal/ui/shaders/viewer.go
+      - internal/ui/shaders/gen/main.go
+      - go.mod
+    generates:
+      - internal/ui/shaders/model_viewer.cbor
+    cmds:
+      - go run ./internal/ui/shaders/gen
 
   build:desktop-kernels:
     summary: Builds the Rust compute DLL embedded in the Windows amd64 executable
@@ -179,6 +192,7 @@ tasks:
   dev:build:
     summary: Builds the bundled native code and the development application that task dev runs
     cmds:
+      - task: build:viewer-shaders
       - task: build:desktop-kernels
         vars:
           ARCH: '{{.ARCH | default "amd64"}}'

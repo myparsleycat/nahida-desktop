@@ -452,7 +452,7 @@ func (v *ModelViewer) finishLoad(ctx context.Context, scene *viewerScene, err er
 }
 
 func (v *ModelViewer) loadScene(ctx context.Context) (scene *viewerScene, err error) {
-	go warmViewerRenderer()
+	rendererReady := prepareViewerRenderer()
 	stage := "wait-startup"
 	defer func() {
 		if err != nil && !errors.Is(err, errViewerToolReadOnly) && !infra.IsCancellationError(err) && ctx.Err() == nil {
@@ -526,6 +526,7 @@ func (v *ModelViewer) loadScene(ctx context.Context) (scene *viewerScene, err er
 	stage = "upload"
 	scene.gpu, err = uploadViewerScene(
 		ctx,
+		rendererReady,
 		v.read,
 		v.tools.ViewerTextureDDS,
 		v.log,
@@ -1045,7 +1046,9 @@ func (v *ModelViewer) reupload() {
 			}
 			uploads[i] = decoded.upload()
 		}
-		set, err := uploadViewerScene(ctx, v.read, v.tools.ViewerTextureDDS, v.log, transport, uploads, colorKeys)
+		set, err := uploadViewerScene(
+			ctx, prepareViewerRenderer(), v.read, v.tools.ViewerTextureDDS, v.log, transport, uploads, colorKeys,
+		)
 		post(func() {
 			if v.scene != scene {
 				set.release()

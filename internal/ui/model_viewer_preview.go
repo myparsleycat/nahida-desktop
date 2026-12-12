@@ -419,7 +419,7 @@ func (s *Shell) renderModelPreview(
 	p *modelPreviews,
 	job *modelPreviewJob,
 ) (img *fairy.Image, generation uint64, err error) {
-	go warmViewerRenderer()
+	rendererReady := prepareViewerRenderer()
 	tools := s.deps.Tools
 	started := time.Now()
 	stage := "load"
@@ -463,6 +463,7 @@ func (s *Shell) renderModelPreview(
 	stage = "upload"
 	scene.gpu, err = uploadViewerScene(
 		ctx,
+		rendererReady,
 		tools.ReadModelViewerResource,
 		tools.ViewerTextureDDS,
 		s.deps.Log,
@@ -474,10 +475,6 @@ func (s *Shell) renderModelPreview(
 		return nil, 0, err
 	}
 	defer scene.gpu.release()
-	// The upload can finish without an error after a cancellation, since only some texture reads check ctx.
-	if ctx.Err() != nil {
-		return nil, 0, ctx.Err()
-	}
 	uploaded := time.Now()
 
 	stage = "render"

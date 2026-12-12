@@ -1,7 +1,7 @@
 package ui
 
 import (
-	_ "embed"
+	"embed"
 	"fmt"
 	"math"
 	"slices"
@@ -13,54 +13,38 @@ import (
 	"github.com/myparsleycat/fairy/d3d"
 
 	modelviewer "nahida.live/desktop/internal/tools/model_viewer"
+	"nahida.live/desktop/internal/ui/shaders"
 )
 
-//go:embed shaders/model_viewer.hlsl
-var modelViewerHLSL []byte
+//go:embed shaders/model_viewer.*
+var viewerShaderFiles embed.FS
 
-type viewerShaders struct {
-	effectVS, effectPS                                                                                         []byte
-	vs, ps, psOpaque, outlineVS, outlinePS, shadowVS, rimVS, efmiDepthPS, ringVS, ringPS, overlayVS, overlayPS []byte
-}
+var prepareViewerRenderer = sync.OnceValue(func() <-chan struct{} {
+	ready := make(chan struct{})
+	go func() {
+		_, _ = viewerShaderCode()
+		_, _ = viewerBlitCode()
+		viewerEnvironmentSH()
+		viewerPMREMBands()
+		_, _ = bundledToonMaps()
+		close(ready)
+	}()
+	return ready
+})
 
-// warmViewerRenderer compiles the viewer's shaders and computes its environment lighting while a model loads. The
-// first draw otherwise does both on the UI thread, holding the device lock that every window draws under.
-func warmViewerRenderer() {
-	_, _ = viewerShaderCode()
-	_, _ = viewerBlitCode()
-	viewerEnvironmentSH()
-	viewerPMREMBands()
-	_, _ = bundledToonMaps()
-}
-
-var viewerShaderCode = sync.OnceValues(func() (viewerShaders, error) {
-	var code viewerShaders
-	for _, entry := range []struct {
-		code          *[]byte
-		name, profile string
-	}{
-		{&code.vs, "vs_main", "vs_5_0"},
-		{&code.ps, "ps_main", "ps_5_0"},
-		{&code.effectVS, "vs_effect", "vs_5_0"},
-		{&code.effectPS, "ps_effect", "ps_5_0"},
-		{&code.psOpaque, "ps_main_opaque", "ps_5_0"},
-		{&code.outlineVS, "vs_outline", "vs_5_0"},
-		{&code.outlinePS, "ps_outline", "ps_5_0"},
-		{&code.shadowVS, "vs_shadow", "vs_5_0"},
-		{&code.rimVS, "vs_efmi_depth", "vs_5_0"},
-		{&code.efmiDepthPS, "ps_efmi_depth", "ps_5_0"},
-		{&code.ringVS, "vs_ring", "vs_5_0"},
-		{&code.ringPS, "ps_ring", "ps_5_0"},
-		{&code.overlayVS, "vs_overlay", "vs_5_0"},
-		{&code.overlayPS, "ps_overlay", "ps_5_0"},
-	} {
-		compiled, err := d3d.Compile(modelViewerHLSL, "model_viewer.hlsl", entry.name, entry.profile)
-		if err != nil {
-			return viewerShaders{}, fmt.Errorf("compile model viewer shader %s: %w", entry.name, err)
-		}
-		*entry.code = compiled
+var viewerShaderCode = sync.OnceValues(func() (shaders.Viewer, error) {
+	source, err := viewerShaderFiles.ReadFile("shaders/model_viewer.hlsl")
+	if err != nil {
+		return shaders.Viewer{}, err
 	}
-	return code, nil
+
+	// A direct Go build can have no bundle or one from before a shader edit.
+	if data, err := viewerShaderFiles.ReadFile("shaders/model_viewer.cbor"); err == nil {
+		if code, ok := shaders.DecodeViewer(source, data); ok {
+			return code, nil
+		}
+	}
+	return shaders.CompileViewer(source)
 })
 
 // viewerGPUSet is a scene's buffers and textures on one device generation.
@@ -435,46 +419,46 @@ func (r *viewerPipeline) create(dev d3d.Device) error {
 	if err != nil {
 		return err
 	}
-	if r.vs, err = dev.CreateVertexShader(code.vs); err != nil {
+	if r.vs, err = dev.CreateVertexShader(code.VS); err != nil {
 		return err
 	}
-	if r.ps, err = dev.CreatePixelShader(code.ps); err != nil {
+	if r.ps, err = dev.CreatePixelShader(code.PS); err != nil {
 		return err
 	}
-	if r.effectVS, err = dev.CreateVertexShader(code.effectVS); err != nil {
+	if r.effectVS, err = dev.CreateVertexShader(code.EffectVS); err != nil {
 		return err
 	}
-	if r.effectPS, err = dev.CreatePixelShader(code.effectPS); err != nil {
+	if r.effectPS, err = dev.CreatePixelShader(code.EffectPS); err != nil {
 		return err
 	}
-	if r.psOpaque, err = dev.CreatePixelShader(code.psOpaque); err != nil {
+	if r.psOpaque, err = dev.CreatePixelShader(code.OpaquePS); err != nil {
 		return err
 	}
-	if r.outlineVS, err = dev.CreateVertexShader(code.outlineVS); err != nil {
+	if r.outlineVS, err = dev.CreateVertexShader(code.OutlineVS); err != nil {
 		return err
 	}
-	if r.outlinePS, err = dev.CreatePixelShader(code.outlinePS); err != nil {
+	if r.outlinePS, err = dev.CreatePixelShader(code.OutlinePS); err != nil {
 		return err
 	}
-	if r.shadowVS, err = dev.CreateVertexShader(code.shadowVS); err != nil {
+	if r.shadowVS, err = dev.CreateVertexShader(code.ShadowVS); err != nil {
 		return err
 	}
-	if r.ringVS, err = dev.CreateVertexShader(code.ringVS); err != nil {
+	if r.ringVS, err = dev.CreateVertexShader(code.RingVS); err != nil {
 		return err
 	}
-	if r.ringPS, err = dev.CreatePixelShader(code.ringPS); err != nil {
+	if r.ringPS, err = dev.CreatePixelShader(code.RingPS); err != nil {
 		return err
 	}
-	if r.overlayVS, err = dev.CreateVertexShader(code.overlayVS); err != nil {
+	if r.overlayVS, err = dev.CreateVertexShader(code.OverlayVS); err != nil {
 		return err
 	}
-	if r.overlayPS, err = dev.CreatePixelShader(code.overlayPS); err != nil {
+	if r.overlayPS, err = dev.CreatePixelShader(code.OverlayPS); err != nil {
 		return err
 	}
 	if r.overlayLayout, err = dev.CreateInputLayout([]d3d.InputElement{
 		{SemanticName: "POSITION", Format: d3d.FORMAT_R32G32B32_FLOAT},
 		{SemanticName: "COLOR", Format: d3d.FORMAT_R32G32B32A32_FLOAT, AlignedByteOffset: 12},
-	}, code.overlayVS); err != nil {
+	}, code.OverlayVS); err != nil {
 		return err
 	}
 	if r.layout, err = dev.CreateInputLayout([]d3d.InputElement{
@@ -513,7 +497,7 @@ func (r *viewerPipeline) create(dev d3d.Device) error {
 			InputSlot:         3,
 			AlignedByteOffset: 12,
 		},
-	}, code.vs); err != nil {
+	}, code.VS); err != nil {
 		return err
 	}
 	constants := func(size uintptr) (d3d.Buffer, error) {
@@ -700,6 +684,9 @@ func (r *viewerRenderer) drawModel(
 		r.release()
 		r.generation = g.Generation
 	}
+	if scene == nil || !scene.gpu.matchesGeneration(g.Generation) {
+		return nil
+	}
 	r.viewerPipeline = pipeline
 	if r.vs.P == nil {
 		if r.pipelineErr != nil {
@@ -715,10 +702,7 @@ func (r *viewerRenderer) drawModel(
 			return err
 		}
 	}
-	if scene != nil && scene.gpu != nil && scene.gpu.generation == f.Generation {
-		return r.drawScene(g.Context, rtv, f, scene, opts, targets)
-	}
-	return nil
+	return r.drawScene(g.Context, rtv, f, scene, opts, targets)
 }
 
 type viewerShadowCaster struct {

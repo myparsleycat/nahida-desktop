@@ -3,8 +3,30 @@ package ui
 import (
 	"testing"
 
+	"github.com/myparsleycat/fairy"
 	"github.com/myparsleycat/fairy/d3d"
 )
+
+func TestViewerLoadingFrameSkipsModelPipeline(t *testing.T) {
+	dev, ctx, _, err := d3d.CreateDeviceWithOptions(d3d.DeviceOptions{MinFeatureLevel: d3d.FEATURE_LEVEL_11_0})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dev.Release()
+	defer ctx.Release()
+
+	frame := fairy.SurfaceFrame{Device: dev.P, Context: ctx.P, Generation: 1}
+	var pipeline viewerPipeline
+	defer pipeline.release()
+	var renderer viewerRenderer
+	defer renderer.release()
+	if err := renderer.drawModel(frame, nil, viewerDrawOptions{}, d3d.RenderTargetView{}, nil, &pipeline); err != nil {
+		t.Fatal(err)
+	}
+	if pipeline.vs.P != nil {
+		t.Fatal("the loading frame created model shaders before a scene was ready")
+	}
+}
 
 func TestViewerTargetsKeepActiveSizesAcrossDraws(t *testing.T) {
 	dev, ctx, _, err := d3d.CreateDeviceWithOptions(d3d.DeviceOptions{MinFeatureLevel: d3d.FEATURE_LEVEL_11_0})

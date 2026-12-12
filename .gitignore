@@ -7,6 +7,7 @@ node_modules
 .gomodcache
 internal/elevated/bundle/*.exe
 internal/nativecompute/desktop_kernels.dll
+internal/ui/shaders/model_viewer.cbor
 # Windows resources go-winres generates for each build
 *.syso
 # Cargo build artifacts (per-machine)
