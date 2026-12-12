@@ -1,8 +1,6 @@
-// node scripts/import-motion-skins.mjs <zzmi|srmi|gimi> <PlayerCharacterData> <motion-dir> [--allow-removals]
-// https://github.com/Satan1c/ZZ-Model-Importer-Assets/tree/52ed5f319b35cc5ffc67b3d102ac9e5b064947cd/PlayerCharacterData
-// https://github.com/Astute4533/SR-Model-Importer-Assets/tree/1398b85fa72204410fdec5c35fc89b5b898143f1/PlayerCharacterData
-import { createHash } from 'node:crypto';
-import { readFile, readdir, writeFile } from 'node:fs/promises';
+// See motion-skins.md for pinned dumps, folder aliases and incremental updates.
+import { createHash, randomUUID } from 'node:crypto';
+import { readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import process from 'node:process';
 import { isDeepStrictEqual, parseArgs } from 'node:util';
@@ -162,18 +160,62 @@ function draws(entries) {
   return result;
 }
 
+const viewer = new URL('../internal/tools/model_viewer/', import.meta.url);
+const { characters } = JSON.parse(await readFile(new URL('character_motion_index.json', viewer), 'utf8'));
+const games = ['zzmi', 'srmi', 'gimi'];
+
+async function readSkins(game) {
+  try {
+    return JSON.parse(await readFile(new URL(`${game}_motion_skins.json`, viewer), 'utf8'));
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+    return {};
+  }
+}
+
 const { positionals, values } = parseArgs({
   allowPositionals: true,
-  options: { 'allow-removals': { type: 'boolean' } },
+  options: {
+    status: { type: 'boolean' },
+    character: { type: 'string', multiple: true },
+    'allow-removals': { type: 'boolean' },
+  },
 });
 const [game, root, directory] = positionals;
-if (positionals.length !== 3 || !['zzmi', 'srmi', 'gimi'].includes(game)) {
+if (values.status) {
+  if (positionals.length > 1 || (game !== undefined && !games.includes(game)) || values.character || values['allow-removals']) {
+    throw new Error('Usage: node scripts/import-motion-skins.mjs --status [zzmi|srmi|gimi]');
+  }
+  for (const key of game ? [game] : games) {
+    const skins = await readSkins(key);
+    const motions = characters[key];
+    const ids = Object.keys(motions);
+    const missing = ids.filter(id => !skins[id]?.palettes.length);
+    const stale = ids.filter(id => skins[id]?.palettes.length && skins[id].sha256 !== motions[id].sha256);
+    const orphaned = Object.keys(skins).filter(id => !Object.hasOwn(motions, id));
+    const mapped = ids.length - missing.length - stale.length;
+    const coverage = ids.length ? (100 * mapped / ids.length).toFixed(1) : '0.0';
+    console.log(`${key.toUpperCase()}  ${mapped}/${ids.length} mapped (${coverage}%)`);
+    for (const [label, list] of Object.entries({ missing, stale, orphaned })) {
+      if (list.length) console.log(`  ${label} (${list.length})  ${list.join(', ')}`);
+    }
+  }
+  process.exit(0);
+}
+if (positionals.length !== 3 || !games.includes(game)) {
   throw new Error('Expected game (zzmi, srmi or gimi), PlayerCharacterData and motion directory paths');
 }
+const selected = new Set(values.character);
+for (const id of selected) {
+  if (!Object.hasOwn(characters[game], id)) throw new Error('Unknown motion: ' + id);
+}
+const existing = await readSkins(game);
+const selectedFolders = new Set([...selected].map(id => id.replaceAll('-', '')));
 const dumps = new Map();
 for (const name of (await readdir(root)).sort()) {
   const base = game === 'gimi' ? name.replace(/CN$/, '') : name;
   const id = (folderIds[game]?.[base] ?? base).replaceAll('-', '').toLowerCase();
+  if (game !== 'zzmi' && selected.size && !selectedFolders.has(id)) continue;
   const folder = path.join(root, name);
   const files = await readdir(folder);
   if (!files.includes('hash.json')) continue;
@@ -190,12 +232,14 @@ for (const name of (await readdir(root)).sort()) {
   }
 }
 
-const viewer = new URL('../internal/tools/model_viewer/', import.meta.url);
-const index = JSON.parse(await readFile(new URL('character_motion_index.json', viewer), 'utf8'));
-const output = {};
-for (const [id, entry] of Object.entries(index.characters[game])) {
+const updates = {};
+for (const [id, entry] of Object.entries(characters[game])) {
+  if (selected.size && !selected.has(id)) continue;
   const candidates = dumps.get(id.replaceAll('-', '')) ?? [];
-  if (game !== 'zzmi' && !candidates.length) continue;
+  if (game !== 'zzmi' && !candidates.length) {
+    if (selected.size) throw new Error('No vertex dumps for ' + id);
+    continue;
+  }
   const packed = await readFile(path.join(directory, entry.file));
   if (createHash('sha256').update(packed).digest('hex') !== entry.sha256) throw new Error('Wrong motion: ' + id);
   const model = parseGLB(gunzipSync(packed));
@@ -244,17 +288,28 @@ for (const [id, entry] of Object.entries(index.characters[game])) {
       palettes.set(hash, { hash, first, skin, joints });
     }
   }
-  if (palettes.size) output[id] = { sha256: entry.sha256, palettes: [...palettes.values()] };
+  if (!palettes.size) {
+    if (selected.size) throw new Error('No matching draws for ' + id);
+    continue;
+  }
+  const previous = existing[id];
+  const retained = [];
+  if (selected.size && !values['allow-removals'] && previous?.sha256 === entry.sha256) {
+    // The viewer treats first indices of one palette as aliases of the same draw.
+    for (const old of previous.palettes) {
+      const next = palettes.get(old.hash);
+      retained.push(next ?? old);
+      if (!next) continue;
+      palettes.delete(old.hash);
+      const { first, ...mapping } = old;
+      const { first: added, ...updated } = next;
+      if (isDeepStrictEqual(mapping, updated)) next.first = [...new Set([...first, ...added])].sort((a, b) => a - b);
+    }
+  }
+  updates[id] = { sha256: entry.sha256, palettes: [...retained, ...palettes.values()] };
 }
 
-const file = new URL(`${game}_motion_skins.json`, viewer);
-let existing;
-try {
-  existing = JSON.parse(await readFile(file, 'utf8'));
-} catch (error) {
-  if (error.code !== 'ENOENT') throw error;
-  existing = {};
-}
+const output = selected.size ? { ...existing, ...updates } : updates;
 const before = draws(existing);
 const after = draws(output);
 let removed = false;
@@ -265,7 +320,7 @@ for (const [key, old] of before) {
     removed = true;
   } else if (!isDeepStrictEqual(old, next)) {
     console.log('Changed', key, old, '->', next);
-    if (next.missing.some(group => !old.missing.includes(group)) ||
+    if ((!old.joints && next.joints) || next.missing.some(group => !old.missing.includes(group)) ||
         old.joints?.some((joint, group) => joint >= 0 && !(next.joints?.[group] >= 0))) removed = true;
   }
 }
@@ -276,5 +331,15 @@ if (!after.size) throw new Error('No draws matched. Check the vertex dumps and m
 if (removed && !values['allow-removals']) {
   throw new Error('Existing draws or groups would be lost. Review the changes and rerun with --allow-removals.');
 }
-if (!isDeepStrictEqual(existing, output)) await writeFile(file, JSON.stringify(output, null, 2) + '\n');
-console.log('Matched', Object.keys(output).length, game.toUpperCase(), 'motions');
+if (!isDeepStrictEqual(existing, output)) {
+  const file = new URL(`${game}_motion_skins.json`, viewer);
+  const temporary = new URL(`${game}_motion_skins.${randomUUID()}.tmp`, viewer);
+  const sorted = Object.fromEntries(Object.keys(output).sort().map(id => [id, output[id]]));
+  try {
+    await writeFile(temporary, JSON.stringify(sorted, null, 2) + '\n');
+    await rename(temporary, file);
+  } finally {
+    await rm(temporary, { force: true });
+  }
+}
+console.log('Matched', Object.keys(updates).length, game.toUpperCase(), 'motions');

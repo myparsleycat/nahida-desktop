@@ -148,6 +148,33 @@ test('motion skin imports preserve verified draws and remap reordered groups by 
     { hash: entry.ib, first: entry.object_indexes, skin: 0 },
     { hash: hair.ib, first: hair.object_indexes, skin: 0, joints: [-1, -1, 0] },
   ]);
+
+  const incremental = [importer, 'gimi', dumps, dir, '--character', 'sample'];
+  index.characters.gimi.other = { ...row, file: 'unavailable.glb.gz' };
+  await writeFile(path.join(viewer, 'character_motion_index.json'), JSON.stringify(index));
+  await writeFile(gimiFile, JSON.stringify({ ...gimi, other: gimi.sample }));
+  await writeFile(hash, JSON.stringify([{ ...entry, object_indexes: [6] }]));
+  execFileSync(process.execPath, incremental);
+  const merged = JSON.parse(await readFile(gimiFile, 'utf8'));
+  assert.deepEqual(merged.sample.palettes, [
+    { hash: entry.ib, first: [0, 3, 6], skin: 0 },
+    gimi.sample.palettes[1],
+  ]);
+  assert.deepEqual(merged.other, gimi.sample);
+
+  merged.sample.sha256 = '0'.repeat(64);
+  const stale = JSON.stringify(merged);
+  await writeFile(gimiFile, stale);
+  const status = execFileSync(process.execPath, [importer, '--status', 'gimi'], { encoding: 'utf8' });
+  assert.match(status, /1\/2 mapped/);
+  assert.match(status, /stale \(1\)  sample/);
+  assert.equal(spawnSync(process.execPath, incremental).status, 1);
+  assert.equal(await readFile(gimiFile, 'utf8'), stale);
+  execFileSync(process.execPath, [...incremental, '--allow-removals']);
+  assert.deepEqual(JSON.parse(await readFile(gimiFile, 'utf8')), {
+    sample: { sha256: row.sha256, palettes: [{ hash: entry.ib, first: [6], skin: 0 }] },
+    other: gimi.sample,
+  });
 });
 
 // skowt's anim.glb repeats the model's nodes; the importer maps channels by node name.
