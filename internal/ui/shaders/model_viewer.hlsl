@@ -265,8 +265,8 @@ VSIn morph(VSIn i, float weight, uint directionMode) {
 
 // skin poses vertex id of a skinned mesh with linear blend skinning, its weights normalized to their sum, as the
 // game skins the mod's buffers; the tangent and outline direction turn with it.
-VSIn skin(VSIn i, uint id) {
-    if ((flags & FLAG_SKINNED) == 0) return i;
+VSIn skin(VSIn i, uint id, uint meshFlags) {
+    if ((meshFlags & FLAG_SKINNED) == 0) return i;
     uint4 blend = skinBlend[id];
     uint nodes[4] = { blend.x & 0xffff, blend.x >> 16, blend.y & 0xffff, blend.y >> 16 };
     float weights[4] = {
@@ -307,7 +307,7 @@ VSIn skin(VSIn i, uint id) {
 }
 
 VSOut vs_main(VSIn i, uint id : SV_VertexID) {
-    i = skin(morph(i, morphWeight, recordMorph), id);
+    i = skin(morph(i, morphWeight, recordMorph), id, flags);
     VSOut o;
     float4 worldPos = mul(world, float4(i.pos, 1));
     o.pos = mul(viewProj, worldPos);
@@ -334,7 +334,7 @@ struct DepthOut {
 };
 
 DepthOut depthVertex(VSIn i, uint id, float4x4 projection) {
-    i = skin(morph(i, morphWeight, recordMorph), id);
+    i = skin(morph(i, morphWeight, recordMorph), id, flags);
     DepthOut o;
     o.pos = mul(projection, mul(world, float4(i.pos, 1)));
     o.uv = textureUV(i.uv);
@@ -369,6 +369,77 @@ float3 srgbToLinear(float3 c) {
 float3 linearToSrgb(float3 c) {
     c = saturate(c);
     return c <= 0.0031308 ? c * 12.92 : 1.055 * pow(c, 1 / 2.4) - 0.055;
+}
+
+struct Particle {
+    float4 offsetAngle;
+    float4 sizeBillboard;
+    float4 color;
+    float4 uv;
+};
+
+cbuffer Effects : register(b4) {
+    float4 effectTint;
+    float2 effectScroll;
+    uint effectAlpha;
+    float additive;
+    uint maskChannel;
+    float smoke;
+    float2 effectPadding;
+    Particle particles[128];
+};
+
+struct EffectOut {
+    float4 pos : SV_Position;
+    float2 uv : TEXCOORD0;
+    float3 sprite : TEXCOORD1;
+    float4 color : COLOR;
+};
+
+EffectOut vs_effect(VSIn i, uint id : SV_VertexID, uint instance : SV_InstanceID) {
+    Particle p = particles[instance];
+    float3 local = i.pos * p.sizeBillboard.xyz;
+    float s, c;
+    sincos(p.offsetAngle.w, s, c);
+    local.xy = mul(float2x2(c, -s, s, c), local.xy);
+    EffectOut o;
+    if (p.sizeBillboard.w > 0) {
+        // The sprite faces the camera but its centre and scale follow the emitter's animated bone.
+        SkinBone b = skinBones[skinBlend[id].x & 0xffff];
+        float3x4 emitter = float3x4(b.r0, b.r1, b.r2);
+        float3 centre = mul(emitter, float4(p.offsetAngle.xyz, 1));
+        float4 eyePos = mul(view, mul(world, float4(centre, 1)));
+        float3x3 axes = transpose(mul((float3x3)world, (float3x3)emitter));
+        eyePos.xy += local.xy * float2(length(axes[0]), length(axes[1]));
+        o.pos = mul(proj, eyePos);
+    } else {
+        i.pos = local + p.offsetAngle.xyz;
+        i = skin(i, id, FLAG_SKINNED);
+        o.pos = mul(viewProj, mul(world, float4(i.pos, 1)));
+    }
+    o.sprite = float3(textureUV(i.uv), p.sizeBillboard.w);
+    o.uv = o.sprite.xy * p.uv.xy + p.uv.zw + effectScroll;
+    o.color = p.color * effectTint;
+    return o;
+}
+
+float4 ps_effect(EffectOut i) : SV_Target {
+    float4 texel = diffuseMap.Sample(linearWrap, i.uv);
+    float mask = effectAlpha == 0 ? texel.r : effectAlpha == 1 ? texel.g : effectAlpha == 2 ? texel.b : 1;
+    if (maskChannel != 0) {
+        float4 shape = cutoutMap.Sample(linearClamp, i.sprite.xy);
+        mask *= shape[min(maskChannel - 1, 3)];
+    }
+    if (i.sprite.z > 0) {
+        float2 edge = min(i.sprite.xy, 1 - i.sprite.xy);
+        mask *= smoothstep(0, 0.1, min(edge.x, edge.y));
+    }
+    float alpha = saturate(mask * texel.a * i.color.a);
+    float3 tint = max(0, i.color.rgb);
+    if (smoke != 0) tint *= lerp(0.25, 1, texel.r);
+    float3 color = linearToSrgb(tint / max(1, max(tint.r, max(tint.g, tint.b))));
+    // The shared blend state uses premultiplied source colour and (1 - alpha) destination weight.
+    return float4(color * alpha, additive != 0 ? 0 : alpha);
 }
 
 // Perturbs n by a tangent-space normal using a frame derived from screen-space derivatives, as three.js
@@ -1496,7 +1567,7 @@ OutlineOut srmiOutline(VSIn i) {
 // width that grows with distance in two linear pieces and scales with the vertex colour's alpha, and it is
 // pushed slightly away from the camera.
 OutlineOut vs_outline(VSIn i, uint id : SV_VertexID) {
-    i = skin(morph(i, morphWeight, recordMorph), id);
+    i = skin(morph(i, morphWeight, recordMorph), id, flags);
     uint mode = toonMode();
     if (mode == TOON_SRMI) return srmiOutline(i);
     if (mode == TOON_ZZMI) return zzmiOutline(i);

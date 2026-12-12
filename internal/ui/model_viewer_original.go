@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"image"
@@ -47,6 +48,7 @@ type viewerOriginal struct {
 	character       string
 	data            *modelviewer.CharacterOriginal
 	parts           []*viewerOriginalPart
+	effects         []int
 	fills           map[int]viewerTextureFill
 	sharedOverrides map[int][]modelviewer.ModelViewerZZMITextureOverride
 	sharedFills     map[int]viewerTextureFill
@@ -80,13 +82,14 @@ type viewerOriginalPart struct {
 	index int
 	// head marks a face part the mod does not replace, always shown. kept marks a hair part the game keeps drawing,
 	// shown until the user hides it. The others are parts the mod lacks, hidden until the user shows them.
-	head  bool
-	kept  bool
-	shown bool
-	bang  bool
-	label string
-	mesh  *viewerMesh
-	gpu   viewerMeshGPU
+	head       bool
+	kept       bool
+	shown      bool
+	bang       bool
+	label      string
+	mesh       *viewerMesh
+	effectMask string
+	gpu        viewerMeshGPU
 
 	hairReplacements []int
 	headReplacements []int
@@ -424,6 +427,7 @@ type viewerOriginalTools interface {
 // viewerOriginalInput is what building the original model reads of the scene: its meshes, the face textures only the
 // original model's face shows, the material profile, and whether normal maps keep only X and Y.
 type viewerOriginalInput struct {
+	props         bool
 	sources       []viewerOriginalSource
 	faces         map[string]modelviewer.ModelViewerTextureTransport
 	profile       string
@@ -459,9 +463,17 @@ func buildViewerOriginal(
 			return nil, 0, err
 		}
 	}
-	match, err := modelviewer.MatchCharacterOriginal(ctx, data, meshes)
-	if err != nil {
-		return nil, 0, err
+	var match modelviewer.OriginalMatch
+	if input.props {
+		for index := range data.Parts {
+			match.KeptParts = append(match.KeptParts, index)
+		}
+	} else {
+		var err error
+		match, err = modelviewer.MatchCharacterOriginal(ctx, data, meshes)
+		if err != nil {
+			return nil, 0, err
+		}
 	}
 
 	o := &viewerOriginal{
@@ -536,18 +548,18 @@ func buildViewerOriginal(
 		})
 		return key
 	}
-	requestFace := func(texture modelviewer.CharacterOriginalTexture) string {
+	requestDataMap := func(texture modelviewer.CharacterOriginalTexture) string {
 		key := originalTextureKey(texture)
 		addTextureRequest(requests, key, originalTextureRequest{texture: texture, dataMap: true})
 		return key
 	}
 	for _, part := range data.Parts {
 		if atlas, ok := part.AhaExpressionAtlas(); ok {
-			o.expressionAtlas = requestFace(atlas)
+			o.expressionAtlas = requestDataMap(atlas)
 		}
 		if part.Material == "Nihilux_10_Mat_EyeSpecular" {
 			if t, ok := part.Textures["_MainTex"]; ok {
-				o.eyeSpecular = requestFace(t)
+				o.eyeSpecular = requestDataMap(t)
 			}
 		}
 	}
@@ -587,10 +599,10 @@ func buildViewerOriginal(
 		}
 		if part.Role == modelviewer.OriginalRoleFace && head {
 			if texture, ok := data.Texture(index, modelviewer.OriginalTextureFaceLight); ok {
-				o.faceLight = requestFace(texture)
+				o.faceLight = requestDataMap(texture)
 			}
 			if texture, ok := data.Texture(index, modelviewer.OriginalTextureFaceShadow); ok {
-				o.faceShadow = requestFace(texture)
+				o.faceShadow = requestDataMap(texture)
 			}
 		}
 		if len(pending) == 0 {
@@ -602,6 +614,12 @@ func buildViewerOriginal(
 			headReplacements: match.HeadReplacements[index],
 		}
 		o.parts = append(o.parts, originalPart)
+		if part.Effect != nil {
+			if mask, ok := part.Textures["_MaskTex"]; ok {
+				originalPart.effectMask = requestDataMap(mask)
+			}
+			o.effects = append(o.effects, len(o.parts)-1)
+		}
 		if bang {
 			o.bangs = append(o.bangs, originalPart)
 			o.bangBlocked = true
@@ -651,6 +669,9 @@ func buildViewerOriginal(
 	for key := range requests {
 		requests[key] = shared[key]
 	}
+	slices.SortStableFunc(o.effects, func(a, b int) int {
+		return cmp.Compare(data.Parts[o.parts[a].index].Effect.Order, data.Parts[o.parts[b].index].Effect.Order)
+	})
 	shadeWithFace(o.parts, data)
 	markOriginalMeshes(o.parts, profile)
 	o.prepareMorphs()
@@ -1184,6 +1205,12 @@ func (o *viewerOriginal) draws(dev d3d.Device, skin *viewerMotion, generation ui
 		if !o.shows(part) || part.gpu.indexCount == 0 {
 			continue
 		}
+		if skin != nil && skin.props == o {
+			source := &o.data.Parts[part.index]
+			if source.Effect != nil || o.skin[i].view.P == nil || skin.bones[source.PropRoot] == viewerMotionHidden {
+				continue
+			}
+		}
 		draw := originalDraw{mesh: part.mesh, state: part.mesh.state, gpu: part.gpu, anchor: -1}
 		if face != "" && part.head && part.mesh.toonFace {
 			draw.state.TexKey = face
@@ -1264,13 +1291,17 @@ func (o *viewerOriginal) makeSkin(dev d3d.Device, m *viewerMotion) {
 			for k := range 4 {
 				ids[k] = viewerMotionNoNode
 				node := source.Nodes[v*4+k]
-				if target, ok := resolveOriginalMotionNode(
-					node, o.data.NodeNames, byName, sameLayout,
-				); ok && target < viewerMotionNoNode {
+				target, ok := int(node), node >= 0
+				if m.props != o {
+					target, ok = resolveOriginalMotionNode(node, o.data.NodeNames, byName, sameLayout)
+				}
+				if ok && target < viewerMotionNoNode {
 					ids[k] = uint32(target)
 					weight := source.Weights[v*4+k]
 					weights[k] = uint32(min(max(weight, 0), 1)*65535 + 0.5)
-					totals[target] += float64(weight)
+					if target < nodes {
+						totals[target] += float64(weight)
+					}
 				}
 			}
 			packed[v*4] = ids[0] | ids[1]<<16
@@ -1283,7 +1314,9 @@ func (o *viewerOriginal) makeSkin(dev d3d.Device, m *viewerMotion) {
 			continue
 		}
 		o.skin[i] = blend
-		o.anchors[i] = anchorNode(totals, parents)
+		if m.props != o {
+			o.anchors[i] = anchorNode(totals, parents)
+		}
 	}
 }
 

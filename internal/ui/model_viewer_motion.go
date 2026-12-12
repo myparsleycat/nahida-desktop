@@ -32,6 +32,7 @@ const viewerMotionNoNode = 0xffff
 // own animation shows with the meshes' bone weights and the pose of the motion's frame, as the game skins the mod's
 // buffers. Everything belongs to the UI thread.
 type viewerMotion struct {
+	props  *viewerOriginal
 	scene  *viewerScene
 	motion *modelviewer.CharacterMotion
 	clips  []modelviewer.ModelViewerAnimationClip
@@ -323,6 +324,9 @@ func (v *ModelViewer) syncMotion() {
 		v.stopMotion()
 		return
 	}
+	if m := v.charMotion; m != nil && m.props != nil && m.props.generation != fairy.DeviceGeneration() {
+		v.stopMotion()
+	}
 	if v.charMotion != nil || v.motionCancel != nil || v.motionFailed == v.motionKey() || v.characterFormPending() {
 		return
 	}
@@ -365,15 +369,31 @@ func (v *ModelViewer) startCharacterMotion(key viewerCharacterKey) {
 	ctx, cancel := context.WithCancel(v.ctx)
 	v.motionCancel = cancel
 	v.revision++
-	post := v.poster()
-	run := v.downloads.begin(downloadMotion, post)
-	post = v.previewJob(post)
+	run := v.downloads.begin(downloadMotion, v.poster())
+	post := v.previewJob(fairy.Go)
+	input := viewerOriginalInput{
+		profile:     string(scene.transport.MaterialProfile),
+		reconstruct: scene.transport.NormalXYReconstruct,
+	}
+	log := v.log
 	tools, read := v.tools, v.read
 	go func() {
 		m, err := loadViewerMotion(ctx, tools, read, sources, c.game, c.ID, run.report)
+		if err == nil && m.motion.Props != nil {
+			input.data = m.motion.Props
+			input.props = true
+			var propErr error
+			m.props, _, propErr = buildViewerOriginal(ctx, tools, read, log, input, c, viewerDownloadRun{})
+			if propErr != nil && ctx.Err() == nil {
+				log.Warn(fmt.Errorf("upload props for %s: %w", c.styleKey(), propErr), "ModelViewer.characterMotion")
+			}
+		}
 		post(func() {
 			run.end()
 			if v.motionCancel == nil || ctx.Err() != nil || v.scene != scene {
+				if m != nil {
+					m.props.release()
+				}
 				cancel()
 				return
 			}
@@ -382,6 +402,9 @@ func (v *ModelViewer) startCharacterMotion(key viewerCharacterKey) {
 			v.revision++
 			changed, sameMeshes := changedMotionSources(scene.meshes, sources)
 			if err != nil || !sameMeshes {
+				if m != nil {
+					m.props.release()
+				}
 				cancel()
 				if (len(changed) > 0 || !sameMeshes) && v.characterMotionAvailable() {
 					v.startCharacterMotion(key)
@@ -543,7 +566,7 @@ func loadViewerMotion(
 		parents[i] = int32(motion.NodeParent(i))
 	}
 	m := &viewerMotion{
-		motion: motion, pose: motion.NewPose(), bones: make([][12]float32, nodes), parents: parents,
+		motion: motion, pose: motion.NewPose(), bones: make([][12]float32, motion.BoneCount()), parents: parents,
 		boxes: make([]viewerMotionBox, nodes+1), clipBoxes: make([]viewerMotionBox, len(motion.Clips)),
 		clipBoxesValid: make([]bool, len(motion.Clips)), anchorNodes: make([]int32, len(sources)),
 	}
@@ -751,7 +774,7 @@ func motionBounds(boxes []viewerMotionBox, bones [][12]float32) (minimum, maximu
 			continue
 		}
 		bone := &viewerMotionIdentity
-		if i < len(bones) {
+		if i < len(boxes)-1 && i < len(bones) {
 			bone = &bones[i]
 		}
 		if *bone == viewerMotionHidden {
@@ -1101,6 +1124,7 @@ func (v *ModelViewer) stopMotion() {
 		return
 	}
 	v.charMotion = nil
+	m.props.release()
 	m.cancel()
 	for i := range m.blendLoads {
 		m.cancelBlendLoad(i)

@@ -86,8 +86,8 @@ func (w ViewerWallpaper) CharacterAssetUpdates() modelviewer.WallpaperCharacterA
 	for i, id := range ids {
 		saved := w.CharacterAssets.For(id)
 		current := modelviewer.CurrentWallpaperCharacterAsset(w.Character.Game, id)
-		if w.MotionOff || current.Motion == saved.Motion {
-			current.Motion = ""
+		if w.MotionOff || current.Motion == saved.Motion && current.Props == saved.Props {
+			current.Motion, current.Props = "", ""
 		}
 		if (len(entry.Forms) == 0 && w.Appearance != nil && !w.Appearance.Original) ||
 			current.Original == saved.Original {

@@ -39,10 +39,15 @@ const (
 	characterOriginalMaxTargets = 256
 )
 
-var characterOriginalIndex = sync.OnceValues(func() (map[string]map[string]characterFileEntry, error) {
+type characterOriginalEntry struct {
+	characterFileEntry
+	Props *characterFileEntry `json:"props"`
+}
+
+var characterOriginalIndex = sync.OnceValues(func() (map[string]map[string]characterOriginalEntry, error) {
 	var index struct {
-		Format     int                                      `json:"format"`
-		Characters map[string]map[string]characterFileEntry `json:"characters"`
+		Format     int                                          `json:"format"`
+		Characters map[string]map[string]characterOriginalEntry `json:"characters"`
 	}
 	if err := json.Unmarshal(characterOriginalIndexJSON, &index); err != nil {
 		return nil, fmt.Errorf("parse character original index: %w", err)
@@ -53,10 +58,10 @@ var characterOriginalIndex = sync.OnceValues(func() (map[string]map[string]chara
 	return index.Characters, nil
 })
 
-func characterOriginalLookup(game, id string) (characterFileEntry, bool) {
+func characterOriginalLookup(game, id string) (characterOriginalEntry, bool) {
 	index, err := characterOriginalIndex()
 	if err != nil {
-		return characterFileEntry{}, false
+		return characterOriginalEntry{}, false
 	}
 	entry, ok := index[strings.ToLower(game)][id]
 	return entry, ok
@@ -104,6 +109,9 @@ type CharacterOriginal struct {
 // CharacterOriginalPart is one material of a mesh of the original model. Its vertices are in mod space, its UVs
 // match the viewer's mod UVs, and its triangles wind counter-clockwise around their normals.
 type CharacterOriginalPart struct {
+	// PropRoot indexes the visibility transform in the combined motion palette for a prop part.
+	PropRoot int
+	Effect   *CharacterEffect
 	Mesh     string
 	Material string
 	Role     string
@@ -149,6 +157,7 @@ type CharacterOriginalTarget struct {
 // CharacterOriginalTexture is a hosted texture: a colour image and, when the alpha is kept apart, the image whose
 // AlphaChannel ("r" or "a") holds it.
 type CharacterOriginalTexture struct {
+	embedded     *embeddedTexture
 	Name         string
 	Color        characterFileEntry
 	Alpha        *characterFileEntry
@@ -201,7 +210,14 @@ func (t *Service) LoadCharacterOriginal(
 	if err != nil {
 		return nil, err
 	}
-	data, err := t.cachedCharacterFile(ctx, t.originalFiles, characterOriginalBaseURL, entry, destination, progress)
+	data, err := t.cachedCharacterFile(
+		ctx,
+		t.originalFiles,
+		characterOriginalBaseURL,
+		entry.characterFileEntry,
+		destination,
+		progress,
+	)
 	if err != nil {
 		return nil, infra.AnnotateError(err, infra.Diagnostic{
 			Operation: "load-character-original",
@@ -235,14 +251,18 @@ func (t *Service) LoadCharacterOriginalTexture(
 	texture CharacterOriginalTexture,
 	progress CharacterFileProgress,
 ) (*image.NRGBA, error) {
-	colorData, err := t.characterOriginalTextureFile(ctx, texture.Color, progress)
-	if err != nil {
-		return nil, err
-	}
-	var alphaData []byte
-	if texture.Alpha != nil {
-		if alphaData, err = t.characterOriginalTextureFile(ctx, *texture.Alpha, progress); err != nil {
+	var colorData, alphaData []byte
+	if texture.embedded != nil {
+		colorData, alphaData = texture.embedded.color, texture.embedded.alpha
+	} else {
+		var err error
+		if colorData, err = t.characterOriginalTextureFile(ctx, texture.Color, progress); err != nil {
 			return nil, err
+		}
+		if texture.Alpha != nil {
+			if alphaData, err = t.characterOriginalTextureFile(ctx, *texture.Alpha, progress); err != nil {
+				return nil, err
+			}
 		}
 	}
 	out, err := mergeOriginalTexture(colorData, alphaData, texture.AlphaChannel)
@@ -316,7 +336,10 @@ func (t *Service) pruneCharacterOriginalCache(ctx context.Context) {
 			}
 			file := filepath.Join(dir, filepath.FromSlash(entry.File))
 			keep = append(keep, file)
-			data, err := readCachedCharacterFile(ctx, file, entry)
+			if entry.Props != nil && entry.Props.valid() {
+				keep = append(keep, filepath.Join(dir, filepath.FromSlash(entry.Props.File)))
+			}
+			data, err := readCachedCharacterFile(ctx, file, entry.characterFileEntry)
 			if ctx.Err() != nil {
 				return
 			}

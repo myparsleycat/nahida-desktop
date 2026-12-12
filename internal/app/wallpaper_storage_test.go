@@ -124,34 +124,56 @@ func TestWallpaperBundlePreservesArchivedMotion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	document := []byte(`{
+	pack := func(document []byte) []byte {
+		for len(document)%4 != 0 {
+			document = append(document, ' ')
+		}
+		var compressed bytes.Buffer
+		gzipWriter := gzip.NewWriter(&compressed)
+		header := [5]uint32{0x46546c67, 2, uint32(20 + len(document) + 8 + 64), uint32(len(document)), 0x4e4f534a}
+		bin := [16]float32{0: 1, 5: 1, 10: 1, 15: 1}
+		if err := binary.Write(gzipWriter, binary.LittleEndian, header); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := gzipWriter.Write(document); err != nil {
+			t.Fatal(err)
+		}
+		if err := binary.Write(gzipWriter, binary.LittleEndian, [2]uint32{64, 0x004e4942}); err != nil {
+			t.Fatal(err)
+		}
+		if err := errors.Join(binary.Write(gzipWriter, binary.LittleEndian, bin), gzipWriter.Close()); err != nil {
+			t.Fatal(err)
+		}
+		return compressed.Bytes()
+	}
+	motionData := pack([]byte(`{
 		"extras":{"format":2,"game":"zzmi","character":"alice","fps":30},
-		"nodes":[{"name":"root"}],
+		"nodes":[{"name":"root","children":[1]},{"name":"hand","translation":[1,0,0]}],
 		"skins":[{"joints":[0],"inverseBindMatrices":0}],
-		"animations":[{"name":"Archived clip"}],
-		"accessors":[{"bufferView":0,"componentType":5126,"count":1,"type":"MAT4"}],
+		"animations":[{"name":"Archived clip","samplers":[{"output":1}],
+			"channels":[{"sampler":0,"target":{"node":1,"path":"translation"}}]}],
+		"accessors":[{"bufferView":0,"componentType":5126,"count":1,"type":"MAT4"},
+			{"bufferView":0,"componentType":5126,"count":5,"type":"VEC3"}],
 		"bufferViews":[{"byteLength":64}]
-	}`)
-	for len(document)%4 != 0 {
-		document = append(document, ' ')
-	}
-	var compressed bytes.Buffer
-	gzipWriter := gzip.NewWriter(&compressed)
-	header := [5]uint32{0x46546c67, 2, uint32(20 + len(document) + 8 + 64), uint32(len(document)), 0x4e4f534a}
-	bin := [16]float32{0: 1, 5: 1, 10: 1, 15: 1}
-	if err := binary.Write(gzipWriter, binary.LittleEndian, header); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := gzipWriter.Write(document); err != nil {
-		t.Fatal(err)
-	}
-	if err := binary.Write(gzipWriter, binary.LittleEndian, [2]uint32{64, 0x004e4942}); err != nil {
-		t.Fatal(err)
-	}
-	if err := errors.Join(binary.Write(gzipWriter, binary.LittleEndian, bin), gzipWriter.Close()); err != nil {
-		t.Fatal(err)
-	}
-	motionName := fmt.Sprintf("%x.asset", sha256.Sum256(compressed.Bytes()))
+	}`))
+	props := pack([]byte(`{
+		"extras":{"format":3,"game":"zzmi","character":"alice","fps":30},
+		"nodes":[{"name":"prop_cup","mesh":0,"skin":0,"scale":[0,0,0],"translation":[0,2,0],
+			"children":[1],"extras":{"attach":"hand","moves":{"Archived clip":{"from":0,"to":0.05}}}},
+			{"mesh":0,"skin":0,"translation":[0,3,0]}],
+		"skins":[{"joints":[0]}],
+		"materials":[{"extras":{"effect":{"additive":true}}}],
+		"meshes":[{"primitives":[
+			{"attributes":{"POSITION":0,"JOINTS_0":1,"WEIGHTS_0":2},"indices":3},
+			{"attributes":{"POSITION":0,"JOINTS_0":1,"WEIGHTS_0":2},"indices":3,"material":0}]}],
+		"accessors":[{"bufferView":0,"componentType":5126,"count":1,"type":"VEC3"},
+			{"bufferView":0,"byteOffset":4,"componentType":5126,"count":1,"type":"VEC4"},
+			{"bufferView":0,"componentType":5126,"count":1,"type":"VEC4"},
+			{"bufferView":0,"byteOffset":4,"componentType":5126,"count":3,"type":"SCALAR"}],
+		"bufferViews":[{"byteLength":64}]
+	}`))
+	motionName := fmt.Sprintf("%x.asset", sha256.Sum256(motionData))
+	propName := fmt.Sprintf("%x.asset", sha256.Sum256(props))
 	t.Run("empty legacy assets can be frozen", func(t *testing.T) {
 		scene := preset.Scene
 		scene.Version = 0
@@ -167,7 +189,7 @@ func TestWallpaperBundlePreservesArchivedMotion(t *testing.T) {
 	legacy.Layers = slices.Clone(legacy.Layers)
 	legacy.Version = 0
 	legacy.Layers[0].View = ui.ViewerWallpaper{
-		Character: &mod.CharacterAssignment{Game: "ZZMI", ID: "alice"}, LegacyAssets: []string{motionName},
+		Character: &mod.CharacterAssignment{Game: "ZZMI", ID: "alice"}, LegacyAssets: []string{motionName, propName},
 		Appearance: &ui.WallpaperAppearance{},
 	}
 	writeLegacyBundle := func(t *testing.T, scene ui.WallpaperScene) string {
@@ -180,7 +202,7 @@ func TestWallpaperBundlePreservesArchivedMotion(t *testing.T) {
 		if err := wallpaperAtomicFile(filename, func(out *os.File) error {
 			archive := zip.NewWriter(out)
 			for name, contents := range map[string][]byte{
-				"preset.json": manifest, modelName: model, motionName: compressed.Bytes(),
+				"preset.json": manifest, modelName: model, motionName: motionData, propName: props,
 			} {
 				entry, err := archive.CreateHeader(&zip.FileHeader{Name: name, Method: zip.Store})
 				if err != nil {
@@ -251,6 +273,31 @@ func TestWallpaperBundlePreservesArchivedMotion(t *testing.T) {
 	}
 	if len(motion.Clips) != 1 || motion.Clips[0].Name != "Archived clip" {
 		t.Fatalf("expected the archived motion on the receiving host, got %+v", motion.Clips)
+	}
+	pose := motion.NewPose()
+	bones := make([][12]float32, motion.BoneCount())
+	if err := pose.Evaluate(0, 0, bones); err != nil {
+		t.Fatal(err)
+	}
+	parts := motion.Props.Parts
+	for i, part := range parts {
+		bone := bones[part.Nodes[0]]
+		x := bone[0]*part.Positions[0] + bone[3]
+		y := bone[5]*part.Positions[1] + bone[7]
+		if x != -2 || y != 2 {
+			t.Errorf("archived prop part %d at (%v, %v), want (-2, 2) on the mirrored hand", i, x, y)
+		}
+	}
+	if len(parts) != 4 || parts[0].Effect != nil || parts[1].Effect == nil || !parts[1].Effect.Additive {
+		t.Fatal("expected separate solid and additive parts on both meshes")
+	}
+	if err := pose.Evaluate(0, 4, bones); err != nil {
+		t.Fatal(err)
+	}
+	for _, part := range parts {
+		if bones[part.PropRoot] != [12]float32{} || bones[part.Nodes[0]] != [12]float32{} {
+			t.Fatal("archived prop remained visible past its window")
+		}
 	}
 }
 

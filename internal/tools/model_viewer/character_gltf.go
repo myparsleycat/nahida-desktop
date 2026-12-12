@@ -12,10 +12,11 @@ import (
 // scripts/import-character-original.mjs that the viewer reads.
 type characterGLTF struct {
 	Extras struct {
-		Format    int     `json:"format"`
-		FPS       float64 `json:"fps"`
-		Game      string  `json:"game"`
-		Character string  `json:"character"`
+		Format    int            `json:"format"`
+		FPS       float64        `json:"fps"`
+		Game      string         `json:"game"`
+		Character string         `json:"character"`
+		Embedded  map[string]int `json:"embedded"`
 		Clips     []struct {
 			Name  string `json:"name"`
 			Group string `json:"group"`
@@ -40,6 +41,11 @@ type characterGLTF struct {
 		Mesh        *int         `json:"mesh"`
 		Skin        *int         `json:"skin"`
 		Extras      struct {
+			Attach string                `json:"attach"`
+			Moves  map[string]propWindow `json:"moves"`
+			Effect *struct {
+				Clips map[string]int `json:"clips"`
+			} `json:"effect"`
 			// Morph names the mesh whose shape keys the node's weight channels drive, and those keys in order.
 			Morph *struct {
 				Mesh    string   `json:"mesh"`
@@ -70,6 +76,7 @@ type characterGLTF struct {
 		Name   string `json:"name"`
 		Extras struct {
 			Shader   string                              `json:"shader"`
+			Effect   *CharacterEffectMaterial            `json:"effect"`
 			Textures map[string]originalTextureReference `json:"textures"`
 		} `json:"extras"`
 	} `json:"materials"`

@@ -30,6 +30,7 @@ type WallpaperCharacterAsset struct {
 	ID       string   `json:"id"`
 	Original string   `json:"original,omitempty"`
 	Motion   string   `json:"motion,omitempty"`
+	Props    string   `json:"props,omitempty"`
 	Textures []string `json:"textures,omitempty"`
 }
 
@@ -47,7 +48,10 @@ func (assets WallpaperCharacterAssets) For(id string) WallpaperCharacterAsset {
 func CurrentWallpaperCharacterAsset(game, id string) WallpaperCharacterAsset {
 	asset := WallpaperCharacterAsset{ID: id}
 	if entry, ok := characterOriginalLookup(game, id); ok {
-		asset.Original = characterAssetName(entry)
+		asset.Original = characterAssetName(entry.characterFileEntry)
+		if entry.Props != nil {
+			asset.Props = characterAssetName(*entry.Props)
+		}
 	}
 	if entry, ok := characterMotionLookup(game, id); ok {
 		asset.Motion = characterAssetName(entry)
@@ -81,7 +85,7 @@ func (t *Service) CollectWallpaperCharacterFiles(
 		var textures []string
 		capture := context.WithValue(ctx, wallpaperCharacterKey{}, wallpaperCharacterFiles{
 			record: func(ctx context.Context, name string, data []byte) error {
-				if name != current.Original && name != current.Motion {
+				if name != current.Original && name != current.Motion && name != current.Props {
 					textures = append(textures, name)
 				}
 				return record(ctx, name, data)
@@ -92,6 +96,7 @@ func (t *Service) CollectWallpaperCharacterFiles(
 				return nil, err
 			}
 			asset.Motion = current.Motion
+			asset.Props = current.Props
 		}
 		if original && current.Original != "" {
 			model, err := t.LoadCharacterOriginal(capture, game, id, nil)
@@ -197,7 +202,7 @@ func RecoverWallpaperCharacterAssets(
 			return nil, fmt.Errorf("read wallpaper character metadata %s: %w", name, err)
 		}
 		if doc == nil || !strings.EqualFold(doc.Extras.Game, game) || doc.Extras.Character == "" ||
-			(doc.Extras.Format != 1 && doc.Extras.Format != 2) {
+			(doc.Extras.Format < 1 || doc.Extras.Format > 3) {
 			continue
 		}
 		id := doc.Extras.Character
@@ -224,6 +229,11 @@ func RecoverWallpaperCharacterAssets(
 				return nil, fmt.Errorf("multiple motion files in wallpaper for %s/%s", game, id)
 			}
 			asset.Motion = name
+		case 3:
+			if asset.Props != "" {
+				return nil, fmt.Errorf("multiple prop files in wallpaper for %s/%s", game, id)
+			}
+			asset.Props = name
 		}
 	}
 	slices.SortFunc(assets, func(a, b WallpaperCharacterAsset) int { return strings.Compare(a.ID, b.ID) })
@@ -237,7 +247,7 @@ func ValidateWallpaperCharacterAssets(
 		for _, root := range []struct {
 			name   string
 			format int
-		}{{asset.Original, 1}, {asset.Motion, 2}} {
+		}{{asset.Original, 1}, {asset.Motion, 2}, {asset.Props, 3}} {
 			if root.name == "" {
 				continue
 			}

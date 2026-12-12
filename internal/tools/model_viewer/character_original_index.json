@@ -187,321 +187,531 @@
       "aether": {
         "file": "gimi/aether.330b02161a59.glb.gz",
         "size": 508081,
-        "sha256": "330b02161a596bcd78635076088000b2eb90db690b9c768000b6ef24662ac982"
+        "sha256": "330b02161a596bcd78635076088000b2eb90db690b9c768000b6ef24662ac982",
+        "props": {
+          "file": "gimi/aether.props.aaefb494a1ba.glb.gz",
+          "size": 319861,
+          "sha256": "aaefb494a1ba3c74ede98afe363b9414d654ab0796741345113d65c270378c25"
+        }
       },
       "aether-outfit-1": {
         "file": "gimi/aether-outfit-1.8f8667ea73b7.glb.gz",
         "size": 1073713,
         "sha256": "8f8667ea73b7dada66271e7180fbd8aa91469d246468d85372c6778a72f416ae",
         "props": {
-          "file": "gimi/aether-outfit-1.props.c986b95e99fe.glb.gz",
-          "size": 991614,
-          "sha256": "c986b95e99fea5401b117e8e3fe0140739cc2f15827bcb150783a254b3e1d2e2"
+          "file": "gimi/aether-outfit-1.props.36dc8f1f16a8.glb.gz",
+          "size": 319869,
+          "sha256": "36dc8f1f16a8996490b47d46b3b58c74b4aea7a41dcf7dad0cf831dfb2352436"
         }
       },
       "aino": {
         "file": "gimi/aino.010c225ac721.glb.gz",
         "size": 936575,
-        "sha256": "010c225ac7215794ca7a8ff32c4542f9358acee0c96fce0245d27dabb8cd07a6"
+        "sha256": "010c225ac7215794ca7a8ff32c4542f9358acee0c96fce0245d27dabb8cd07a6",
+        "props": {
+          "file": "gimi/aino.props.f064a1d44fe6.glb.gz",
+          "size": 2446362,
+          "sha256": "f064a1d44fe6a9600bd1f0a46456ce55350a68c85a4ea054ad1631c440903f43"
+        }
       },
       "albedo": {
         "file": "gimi/albedo.cf5b72fbaf30.glb.gz",
         "size": 546864,
-        "sha256": "cf5b72fbaf3067d45fb7798e352352df9adf36b1776ade0f1dbd313e21301785"
+        "sha256": "cf5b72fbaf3067d45fb7798e352352df9adf36b1776ade0f1dbd313e21301785",
+        "props": {
+          "file": "gimi/albedo.props.985f30e93d8e.glb.gz",
+          "size": 1106601,
+          "sha256": "985f30e93d8e7c169ca02a22ed38e77360e172a22b91a78e3343cc08eb79debd"
+        }
       },
       "alhaitham": {
         "file": "gimi/alhaitham.ea899767fbe2.glb.gz",
         "size": 805175,
-        "sha256": "ea899767fbe2681fa82dd6e3daf136d2cc82b20f04c38f580cfce1ebd0b2e5f4"
+        "sha256": "ea899767fbe2681fa82dd6e3daf136d2cc82b20f04c38f580cfce1ebd0b2e5f4",
+        "props": {
+          "file": "gimi/alhaitham.props.9ee458bcc791.glb.gz",
+          "size": 3145953,
+          "sha256": "9ee458bcc79198150ca295df9351e3a7424b62ee20f671c883e752fd6080f954"
+        }
       },
       "aloy": {
         "file": "gimi/aloy.089a5af0bf0c.glb.gz",
         "size": 580214,
-        "sha256": "089a5af0bf0c0e459e6d725348e49988adef235e783f2d7da480eea85b284edd"
+        "sha256": "089a5af0bf0c0e459e6d725348e49988adef235e783f2d7da480eea85b284edd",
+        "props": {
+          "file": "gimi/aloy.props.8545a3911ee3.glb.gz",
+          "size": 444646,
+          "sha256": "8545a3911ee37fda07d7af64ba538250613bdb05fd73ee21d87b6493c2e1947c"
+        }
       },
       "alyosha": {
         "file": "gimi/alyosha.c5d96d74b489.glb.gz",
         "size": 1487355,
-        "sha256": "c5d96d74b489d3d91decf4108724ccbd7b4f1c501996aad052567d069a3f95cd"
+        "sha256": "c5d96d74b489d3d91decf4108724ccbd7b4f1c501996aad052567d069a3f95cd",
+        "props": {
+          "file": "gimi/alyosha.props.c023ddefd39b.glb.gz",
+          "size": 2746905,
+          "sha256": "c023ddefd39bea55fdeb757327955e334a01a7f8943db6d2f8a22e5d8e9085b6"
+        }
       },
       "amber": {
         "file": "gimi/amber.92bc340c947f.glb.gz",
         "size": 446309,
-        "sha256": "92bc340c947f8b5eb009b73be1fa8621b63db83aa1303b777df38240bc84cc63"
+        "sha256": "92bc340c947f8b5eb009b73be1fa8621b63db83aa1303b777df38240bc84cc63",
+        "props": {
+          "file": "gimi/amber.props.8b1ec42cd6ba.glb.gz",
+          "size": 1161763,
+          "sha256": "8b1ec42cd6ba1454364855fcf3907de04ce44820cf17f33c1cd700309f3cb4f2"
+        }
       },
       "amber-outfit-1": {
         "file": "gimi/amber-outfit-1.17d20f2a9c15.glb.gz",
         "size": 475094,
         "sha256": "17d20f2a9c15c2825de51cf6f93f959d73a6bb6a9a930670b1d8e50921ca5871",
         "props": {
-          "file": "gimi/amber-outfit-1.props.627c93d0faf1.glb.gz",
-          "size": 1825817,
-          "sha256": "627c93d0faf1ad4e2a63816676b4fa0ce2004e9f53fdb88af8319a2a8b0b7cef"
+          "file": "gimi/amber-outfit-1.props.541ccface9d5.glb.gz",
+          "size": 1161764,
+          "sha256": "541ccface9d556e448ba110031fa82ef806a128d17d76d67d2e0642308cb881f"
         }
       },
       "arataki-itto": {
         "file": "gimi/arataki-itto.56bd4c9ecbec.glb.gz",
         "size": 641960,
-        "sha256": "56bd4c9ecbecd7584205b6a67c04b873395e25a8bd2a62053f1ec1e77c04aef1"
+        "sha256": "56bd4c9ecbecd7584205b6a67c04b873395e25a8bd2a62053f1ec1e77c04aef1",
+        "props": {
+          "file": "gimi/arataki-itto.props.bbc8d13e889b.glb.gz",
+          "size": 1500898,
+          "sha256": "bbc8d13e889bce0b7c4df74204e7fa75fed476a84ba7a04609e6e1245439359f"
+        }
       },
       "arlecchino": {
         "file": "gimi/arlecchino.720b81742fd4.glb.gz",
         "size": 838514,
-        "sha256": "720b81742fd4e98226456a8617e66a2ea4a1c347677007b08780f3c7f043ef94"
+        "sha256": "720b81742fd4e98226456a8617e66a2ea4a1c347677007b08780f3c7f043ef94",
+        "props": {
+          "file": "gimi/arlecchino.props.bd69285006df.glb.gz",
+          "size": 3214008,
+          "sha256": "bd69285006df0cb0603b8488117d301c0284747499f35024508d431963e24f6f"
+        }
       },
       "baizhu": {
         "file": "gimi/baizhu.f7fa1344d966.glb.gz",
         "size": 697053,
-        "sha256": "f7fa1344d966e4f3bf41eb2464df08a6ac6feebb1f42f71b588190e75e14e33d"
+        "sha256": "f7fa1344d966e4f3bf41eb2464df08a6ac6feebb1f42f71b588190e75e14e33d",
+        "props": {
+          "file": "gimi/baizhu.props.edd6967ce91b.glb.gz",
+          "size": 4467037,
+          "sha256": "edd6967ce91b834a3ecd6c0d2c699c16b55a2876a2b3ec0ef8e7be410cf2bb3c"
+        }
       },
       "barbara": {
         "file": "gimi/barbara.1cc7243e8f93.glb.gz",
         "size": 490375,
-        "sha256": "1cc7243e8f93df6e651a8f6ead92d6652bf3cd10d294cbae8c20e0f648caf821"
+        "sha256": "1cc7243e8f93df6e651a8f6ead92d6652bf3cd10d294cbae8c20e0f648caf821",
+        "props": {
+          "file": "gimi/barbara.props.2709f241d2c0.glb.gz",
+          "size": 316511,
+          "sha256": "2709f241d2c05d7d61ef7f6c33a115497f30ed51c5c949276f974090fd345e2a"
+        }
       },
       "barbara-outfit-1": {
         "file": "gimi/barbara-outfit-1.61ae691f23ea.glb.gz",
         "size": 551027,
         "sha256": "61ae691f23ea01c3927706582f688a01df3e3b8d264abaee0af289c66ea4e11a",
         "props": {
-          "file": "gimi/barbara-outfit-1.props.bfbb835cb18c.glb.gz",
-          "size": 553693,
-          "sha256": "bfbb835cb18c75e8564baa3e5a8a39623e0099992b837bf902a08476175a4984"
+          "file": "gimi/barbara-outfit-1.props.c5e75889e3a2.glb.gz",
+          "size": 316515,
+          "sha256": "c5e75889e3a25b56fb3a3babc1071a19f78cf302526ac670b70e840e08de82b0"
         }
       },
       "beidou": {
         "file": "gimi/beidou.2673671883f0.glb.gz",
         "size": 550771,
-        "sha256": "2673671883f07c573e5a00cd2ca120bbdb691502e74f4f6a2cdc36c9220121fc"
+        "sha256": "2673671883f07c573e5a00cd2ca120bbdb691502e74f4f6a2cdc36c9220121fc",
+        "props": {
+          "file": "gimi/beidou.props.e801137e8f18.glb.gz",
+          "size": 1570886,
+          "sha256": "e801137e8f188fc18330c8e188f7ed4f65cc8b3ba4ed69516559dc1b53f74239"
+        }
       },
       "bennett": {
         "file": "gimi/bennett.1e4931973d47.glb.gz",
         "size": 547839,
-        "sha256": "1e4931973d47b0a19b1b50ca5806211d54ff14b7b31b54378fe05e5a53dc3107"
+        "sha256": "1e4931973d47b0a19b1b50ca5806211d54ff14b7b31b54378fe05e5a53dc3107",
+        "props": {
+          "file": "gimi/bennett.props.7f332b6a258b.glb.gz",
+          "size": 352947,
+          "sha256": "7f332b6a258b5afc35feb389a11ab47943654b6c510b3a23840dcff91487e2a5"
+        }
       },
       "bennett-outfit-1": {
         "file": "gimi/bennett-outfit-1.376fd3965960.glb.gz",
         "size": 965136,
         "sha256": "376fd39659606c6a5c62476af112bd2e4929f8aa8d91908ed540a56977bca178",
         "props": {
-          "file": "gimi/bennett-outfit-1.props.a70e96557801.glb.gz",
-          "size": 1375778,
-          "sha256": "a70e9655780119522ce521fadde3c24be45b4c3686e6211cb7b8fa083348a3c8"
+          "file": "gimi/bennett-outfit-1.props.5687dec81bc7.glb.gz",
+          "size": 352953,
+          "sha256": "5687dec81bc730f76a26289b747128b8f64c0895926d2d448598c27359052dbc"
         }
       },
       "candace": {
         "file": "gimi/candace.29c6308b6749.glb.gz",
         "size": 635407,
-        "sha256": "29c6308b67498080b86483a293e9e0810f27e835aa330feedeb8628e52d6832a"
+        "sha256": "29c6308b67498080b86483a293e9e0810f27e835aa330feedeb8628e52d6832a",
+        "props": {
+          "file": "gimi/candace.props.920fde6ae855.glb.gz",
+          "size": 2970443,
+          "sha256": "920fde6ae8556937e033a9d3ff1ca4812af748e5b5612bbe95492e0ffa179267"
+        }
       },
       "charlotte": {
         "file": "gimi/charlotte.6126a47e05d0.glb.gz",
         "size": 733644,
-        "sha256": "6126a47e05d040327170aece94970d17a6a7bbefc21541fba1c96a8c23ba6f56"
+        "sha256": "6126a47e05d040327170aece94970d17a6a7bbefc21541fba1c96a8c23ba6f56",
+        "props": {
+          "file": "gimi/charlotte.props.036ed1be8e26.glb.gz",
+          "size": 1342895,
+          "sha256": "036ed1be8e26478356d218dddc350b84409d4016203a639a18e44e03139bd69f"
+        }
       },
       "charlotte-outfit-1": {
         "file": "gimi/charlotte-outfit-1.9b442d735077.glb.gz",
         "size": 1270848,
         "sha256": "9b442d7350772908d116a7cc3ac1ea8ca0e57e5847317b71c26589f10290fb5a",
         "props": {
-          "file": "gimi/charlotte-outfit-1.props.66359a301897.glb.gz",
-          "size": 1229417,
-          "sha256": "66359a3018976c8005ae29392686bbc55dfbeda601c081242435c8464fb62091"
+          "file": "gimi/charlotte-outfit-1.props.1b0fd2d197e8.glb.gz",
+          "size": 1330027,
+          "sha256": "1b0fd2d197e80a0152994ca6371e9c216f09f2f76e99cf96c5eb0017381098a0"
         }
       },
       "chasca": {
         "file": "gimi/chasca.5eff1e508ca9.glb.gz",
         "size": 958933,
-        "sha256": "5eff1e508ca995e105bc6626bc6ba3de05dd7d1b97042a786e08972a6b3d5eb9"
+        "sha256": "5eff1e508ca995e105bc6626bc6ba3de05dd7d1b97042a786e08972a6b3d5eb9",
+        "props": {
+          "file": "gimi/chasca.props.5079b4507f13.glb.gz",
+          "size": 1971598,
+          "sha256": "5079b4507f13a1bfab3facd76b771875173bbc3b5c2cb8672d592d3d74398a67"
+        }
       },
       "chevreuse": {
         "file": "gimi/chevreuse.704edd890aca.glb.gz",
         "size": 815918,
-        "sha256": "704edd890aca88ef3954cee4edebcf5323604ba93ed120107f57ce61e76a0e8b"
+        "sha256": "704edd890aca88ef3954cee4edebcf5323604ba93ed120107f57ce61e76a0e8b",
+        "props": {
+          "file": "gimi/chevreuse.props.fb9f7cebf153.glb.gz",
+          "size": 1776407,
+          "sha256": "fb9f7cebf153ff49bea9ec6ac81134cd46cde832627d9ec10019919d84639214"
+        }
       },
       "chiori": {
         "file": "gimi/chiori.d7b3fc1f93d6.glb.gz",
         "size": 816274,
-        "sha256": "d7b3fc1f93d6e397adef16eb499d7cc3f66854b275bd0b92c7d9553251d37224"
+        "sha256": "d7b3fc1f93d6e397adef16eb499d7cc3f66854b275bd0b92c7d9553251d37224",
+        "props": {
+          "file": "gimi/chiori.props.9569b7066a98.glb.gz",
+          "size": 1212186,
+          "sha256": "9569b7066a98a2bd64167c159e08afb443fdded0c76a9194386b0b17ee2e5974"
+        }
       },
       "chongyun": {
         "file": "gimi/chongyun.d5b438947bce.glb.gz",
         "size": 460421,
-        "sha256": "d5b438947bcea3c4102e09d223f73f8da8729b846ea0eef1a70628c696e6c5c3"
+        "sha256": "d5b438947bcea3c4102e09d223f73f8da8729b846ea0eef1a70628c696e6c5c3",
+        "props": {
+          "file": "gimi/chongyun.props.3a1a07be3367.glb.gz",
+          "size": 1478427,
+          "sha256": "3a1a07be33673cec366431c1be617fa9ec824a8d02237e201c284f9e753f6aba"
+        }
       },
       "citlali": {
         "file": "gimi/citlali.8eef089238e4.glb.gz",
         "size": 964124,
-        "sha256": "8eef089238e462aafa379bfd20012e2c753323548cdd80583f87b23b0a1b006a"
+        "sha256": "8eef089238e462aafa379bfd20012e2c753323548cdd80583f87b23b0a1b006a",
+        "props": {
+          "file": "gimi/citlali.props.543f1c530f4d.glb.gz",
+          "size": 1714663,
+          "sha256": "543f1c530f4d1bdc43c5e49a30b4b7222f99bd55085e476bd1eeab35cbce337a"
+        }
       },
       "citlali-outfit-1": {
         "file": "gimi/citlali-outfit-1.4c8430d2c274.glb.gz",
         "size": 1469639,
         "sha256": "4c8430d2c274f73b94526211f96702e384ee930cadefaef9cba91bcea7b0f940",
         "props": {
-          "file": "gimi/citlali-outfit-1.props.585acf9344b2.glb.gz",
-          "size": 2564981,
-          "sha256": "585acf9344b23757f09f53b3fb7e9541045d6c3f6747f9643863204363dfd068"
+          "file": "gimi/citlali-outfit-1.props.b61084ecbd90.glb.gz",
+          "size": 1714677,
+          "sha256": "b61084ecbd904d61b491d15cb1823e062d16d708a364e689a059fbc2a1f88679"
         }
       },
       "clorinde": {
         "file": "gimi/clorinde.5f106f0ee06e.glb.gz",
         "size": 871029,
-        "sha256": "5f106f0ee06ece41708a2b51d445f287894e4d95d9945a3a829b532b61b6d4b9"
+        "sha256": "5f106f0ee06ece41708a2b51d445f287894e4d95d9945a3a829b532b61b6d4b9",
+        "props": {
+          "file": "gimi/clorinde.props.caf791711e3e.glb.gz",
+          "size": 4045809,
+          "sha256": "caf791711e3ec2a28478a3f89ad84b831a95b912b21728886e0d9474a0935277"
+        }
       },
       "collei": {
         "file": "gimi/collei.84770506c517.glb.gz",
         "size": 636023,
-        "sha256": "84770506c517e0a4a9567e75e0084b4e6c9d28e85c1ba10820552491cf1b0fa1"
+        "sha256": "84770506c517e0a4a9567e75e0084b4e6c9d28e85c1ba10820552491cf1b0fa1",
+        "props": {
+          "file": "gimi/collei.props.c8c30d8a7857.glb.gz",
+          "size": 539522,
+          "sha256": "c8c30d8a7857e3dbe239b17190df77b97dfde31379cc17def01f4dd38dc77fd7"
+        }
       },
       "columbina": {
         "file": "gimi/columbina.cecd5fd252da.glb.gz",
         "size": 1127787,
-        "sha256": "cecd5fd252da61c2cdc33f8c13881aae8ed446ee573aa403b295095eca175bf2"
+        "sha256": "cecd5fd252da61c2cdc33f8c13881aae8ed446ee573aa403b295095eca175bf2",
+        "props": {
+          "file": "gimi/columbina.props.44c346d777f2.glb.gz",
+          "size": 9213732,
+          "sha256": "44c346d777f267f56b0b97da6d1448b53f40590eba115a0f821d72b2bc921f9c"
+        }
       },
       "cyno": {
         "file": "gimi/cyno.d4fa37ca1d06.glb.gz",
         "size": 828679,
-        "sha256": "d4fa37ca1d06270da33e0def7c46bf523ff5ec260cb871d8b355105be8c0edf7"
+        "sha256": "d4fa37ca1d06270da33e0def7c46bf523ff5ec260cb871d8b355105be8c0edf7",
+        "props": {
+          "file": "gimi/cyno.props.a9db075265b9.glb.gz",
+          "size": 6789907,
+          "sha256": "a9db075265b9548fffedd5cf28e5423bd92614690b1512d57d68658fb5f401e8"
+        }
       },
       "dahlia": {
         "file": "gimi/dahlia.a05e75b9151b.glb.gz",
         "size": 782514,
-        "sha256": "a05e75b9151b38cf7c12fd0394265782ecccffd1b33ca1ebccd2764a34499e5d"
+        "sha256": "a05e75b9151b38cf7c12fd0394265782ecccffd1b33ca1ebccd2764a34499e5d",
+        "props": {
+          "file": "gimi/dahlia.props.889ac5db21c7.glb.gz",
+          "size": 558257,
+          "sha256": "889ac5db21c71a72cc2388c7f35012b1a601e7facd351ee045fa31e55e9b9f28"
+        }
       },
       "dehya": {
         "file": "gimi/dehya.398a474055b9.glb.gz",
         "size": 792871,
-        "sha256": "398a474055b98ea2ee9fac96b85eb80fb6ecf0c52efdc933effcf474c9b3ea57"
+        "sha256": "398a474055b98ea2ee9fac96b85eb80fb6ecf0c52efdc933effcf474c9b3ea57",
+        "props": {
+          "file": "gimi/dehya.props.766184387bc6.glb.gz",
+          "size": 3393926,
+          "sha256": "766184387bc6fdb62727545aedc4af13b01e0b89b1e6266ec4b31f1edd541e73"
+        }
       },
       "diluc": {
         "file": "gimi/diluc.9d0f1d8a40e5.glb.gz",
         "size": 536836,
-        "sha256": "9d0f1d8a40e5cae885b02a89a060d0d489701a82641e6a4ea7a03c4f75b91c8a"
+        "sha256": "9d0f1d8a40e5cae885b02a89a060d0d489701a82641e6a4ea7a03c4f75b91c8a",
+        "props": {
+          "file": "gimi/diluc.props.0736038c2b48.glb.gz",
+          "size": 2464425,
+          "sha256": "0736038c2b48f962afb37074491aca53ad795ae25a307e462b6bd2241ae2c104"
+        }
       },
       "diluc-outfit-1": {
         "file": "gimi/diluc-outfit-1.8ca34b748c02.glb.gz",
         "size": 605368,
         "sha256": "8ca34b748c02e8d5533d2aa8ed6f8f3696af2fd72a4082887d7802ed63e9b820",
         "props": {
-          "file": "gimi/diluc-outfit-1.props.8be64b22d0bb.glb.gz",
-          "size": 3016516,
-          "sha256": "8be64b22d0bba1c884d18b3a96e98a57f2cc93dac1a531eaf9dd7678c63ddef5"
+          "file": "gimi/diluc-outfit-1.props.536f55fed0f8.glb.gz",
+          "size": 1737846,
+          "sha256": "536f55fed0f8596e5c1977d62939054ce0b42eedc3e5211673f3b67687606eb4"
         }
       },
       "diona": {
         "file": "gimi/diona.0258bb0b0486.glb.gz",
         "size": 499154,
-        "sha256": "0258bb0b0486e4de52f4bdb240952e3e48591c40647165017f8a6d34a7b351d5"
+        "sha256": "0258bb0b0486e4de52f4bdb240952e3e48591c40647165017f8a6d34a7b351d5",
+        "props": {
+          "file": "gimi/diona.props.fe2baafbf305.glb.gz",
+          "size": 548531,
+          "sha256": "fe2baafbf30583a2381880e43e5933719f1cb28b988989eeae0e58c3477d129b"
+        }
       },
       "dori": {
         "file": "gimi/dori.12505ee34885.glb.gz",
         "size": 672855,
-        "sha256": "12505ee348854c78bfa2412eb6acd2206be044b7219b7430c8e4bbdb0d94041a"
+        "sha256": "12505ee348854c78bfa2412eb6acd2206be044b7219b7430c8e4bbdb0d94041a",
+        "props": {
+          "file": "gimi/dori.props.9eb853747582.glb.gz",
+          "size": 2901657,
+          "sha256": "9eb853747582f4d1e0e385b1dc336c07982862d173c5a6feb82b3b6b221f0e2e"
+        }
       },
       "durin": {
         "file": "gimi/durin.5a116b7d7aab.glb.gz",
         "size": 1042033,
-        "sha256": "5a116b7d7aabe73c18646a54075d3eaaf6c85e3b25e07541f67477d4c2e0d512"
+        "sha256": "5a116b7d7aabe73c18646a54075d3eaaf6c85e3b25e07541f67477d4c2e0d512",
+        "props": {
+          "file": "gimi/durin.props.f9381ed31332.glb.gz",
+          "size": 2299452,
+          "sha256": "f9381ed3133231b793f84ed1297e5c324d3e660e8eca89c3cdee2bfc8e79f69b"
+        }
       },
       "durin-outfit-1": {
         "file": "gimi/durin-outfit-1.35cbc399ddf1.glb.gz",
         "size": 1057363,
         "sha256": "35cbc399ddf1473df69351c14f1a61f305ad55b0854edc61e5354955823c53a9",
         "props": {
-          "file": "gimi/durin-outfit-1.props.638e5d4e416d.glb.gz",
-          "size": 4224713,
-          "sha256": "638e5d4e416dfe417c0aa4d25d56a14606e38fc57999dea82586ab690c2aa4a8"
+          "file": "gimi/durin-outfit-1.props.b6cfa5e2f16a.glb.gz",
+          "size": 2299451,
+          "sha256": "b6cfa5e2f16a247585ce0eec2e4f4ac6c53038ae14357b199bfd219323d24224"
         }
       },
       "emilie": {
         "file": "gimi/emilie.4b12d40c8f0f.glb.gz",
         "size": 885084,
-        "sha256": "4b12d40c8f0f2fb279f01da5a782adf9b212237c02170a85f60f20df1f04548c"
+        "sha256": "4b12d40c8f0f2fb279f01da5a782adf9b212237c02170a85f60f20df1f04548c",
+        "props": {
+          "file": "gimi/emilie.props.3c363d820ab7.glb.gz",
+          "size": 3095966,
+          "sha256": "3c363d820ab730c1c42debcf81b8da20e6be92d464f6808c14bdf6586497ed6f"
+        }
       },
       "escoffier": {
         "file": "gimi/escoffier.9b001a56030a.glb.gz",
         "size": 1004766,
-        "sha256": "9b001a56030ac2a8c61696629a2f248aa9cddf609e4fb4e90404a9ac55a3b28e"
+        "sha256": "9b001a56030ac2a8c61696629a2f248aa9cddf609e4fb4e90404a9ac55a3b28e",
+        "props": {
+          "file": "gimi/escoffier.props.7c418576375d.glb.gz",
+          "size": 3979696,
+          "sha256": "7c418576375d5f7e27a6b017deb093ec211a6acc83fa9cd06cacffab63cc56a1"
+        }
       },
       "eula": {
         "file": "gimi/eula.22afe236088e.glb.gz",
         "size": 584424,
-        "sha256": "22afe236088ead3ce5defe7edb3477f9c37a5d6903ab6182a83318407065fb80"
+        "sha256": "22afe236088ead3ce5defe7edb3477f9c37a5d6903ab6182a83318407065fb80",
+        "props": {
+          "file": "gimi/eula.props.95ec6b7c3ad2.glb.gz",
+          "size": 1967410,
+          "sha256": "95ec6b7c3ad2a2650fad3a5a3ef2cc26fb76bc45fcbd9628f25d67a5ebad2995"
+        }
       },
       "faruzan": {
         "file": "gimi/faruzan.f45a6a237d3a.glb.gz",
         "size": 752982,
-        "sha256": "f45a6a237d3a6ff95791a3e55d3711efe87e87573fa52255dccae39ffdc2ac94"
+        "sha256": "f45a6a237d3a6ff95791a3e55d3711efe87e87573fa52255dccae39ffdc2ac94",
+        "props": {
+          "file": "gimi/faruzan.props.2b0a9c6ca6d9.glb.gz",
+          "size": 1458593,
+          "sha256": "2b0a9c6ca6d9cbb0958abd4ace0bc61cab255b7a9b31d6b65c2abd9038f2af48"
+        }
       },
       "fischl": {
         "file": "gimi/fischl.32a3bc56d80f.glb.gz",
         "size": 463302,
-        "sha256": "32a3bc56d80feab154a89fed5d799206d388749e4470e246db77e9f3a9906eb8"
+        "sha256": "32a3bc56d80feab154a89fed5d799206d388749e4470e246db77e9f3a9906eb8",
+        "props": {
+          "file": "gimi/fischl.props.e5d5bae1d14b.glb.gz",
+          "size": 256945,
+          "sha256": "e5d5bae1d14b9baa989764a631851fc731daef68ca1557b59f1547796b03d4bc"
+        }
       },
       "fischl-outfit-1": {
         "file": "gimi/fischl-outfit-1.9d832a645a38.glb.gz",
         "size": 873751,
         "sha256": "9d832a645a381804c109084db720cf56ca6fe5039c3df406134ec0d3fb3bbe4c",
         "props": {
-          "file": "gimi/fischl-outfit-1.props.46ec67a931ec.glb.gz",
-          "size": 471919,
-          "sha256": "46ec67a931ec96cf3d3c6f77cd10d0e40404c383246df6f3742854040306cdfd"
+          "file": "gimi/fischl-outfit-1.props.3d067d0642a8.glb.gz",
+          "size": 256951,
+          "sha256": "3d067d0642a8adb7a17817c952eb490ced2fcb1d3181ae52f6f8c3d0f9d51eb1"
         }
       },
       "flins": {
         "file": "gimi/flins.d57ecdbbac59.glb.gz",
         "size": 1066614,
-        "sha256": "d57ecdbbac592be373d68519949982acccb4fa9d56cca3c722ff176e6f0f8d5d"
+        "sha256": "d57ecdbbac592be373d68519949982acccb4fa9d56cca3c722ff176e6f0f8d5d",
+        "props": {
+          "file": "gimi/flins.props.1985c0f6675f.glb.gz",
+          "size": 2816252,
+          "sha256": "1985c0f6675f1409638bc11b24dd689382ed65718d3610298e8bac361d56e235"
+        }
       },
       "freminet": {
         "file": "gimi/freminet.04f6770c0a1e.glb.gz",
         "size": 853765,
-        "sha256": "04f6770c0a1ec16362384b3b8901a643c2321f1257f31337a015bcef925c4861"
+        "sha256": "04f6770c0a1ec16362384b3b8901a643c2321f1257f31337a015bcef925c4861",
+        "props": {
+          "file": "gimi/freminet.props.6862395e1b8a.glb.gz",
+          "size": 1447461,
+          "sha256": "6862395e1b8a2ab1f3b69bb9355f00c88d40efd3dd62dae141ae8ee32546a0dd"
+        }
       },
       "furina": {
         "file": "gimi/furina.758163db8344.glb.gz",
         "size": 848707,
-        "sha256": "758163db834476161a4d5b6cb809b6a009af1ecbef3082984258451c77982bd4"
+        "sha256": "758163db834476161a4d5b6cb809b6a009af1ecbef3082984258451c77982bd4",
+        "props": {
+          "file": "gimi/furina.props.5c8d8786c2d8.glb.gz",
+          "size": 4186657,
+          "sha256": "5c8d8786c2d8d93c2071cd0c5cf7c8def563c486136ad730b06d4b93e878b141"
+        }
       },
       "gaming": {
         "file": "gimi/gaming.5c5443dfe766.glb.gz",
         "size": 844565,
-        "sha256": "5c5443dfe7664a25c1d80b89fdd99537fa136a4a78ed6ffc2f58ab4f89442e4b"
+        "sha256": "5c5443dfe7664a25c1d80b89fdd99537fa136a4a78ed6ffc2f58ab4f89442e4b",
+        "props": {
+          "file": "gimi/gaming.props.3d0c33c769dc.glb.gz",
+          "size": 3940219,
+          "sha256": "3d0c33c769dc289c5cb3c90e6e51855ad29c0ebd2e7130629822cc05b97f1c23"
+        }
       },
       "ganyu": {
         "file": "gimi/ganyu.ce7f7aa36be0.glb.gz",
         "size": 566011,
-        "sha256": "ce7f7aa36be040977268329acdbc69d35ecdba9eaa08d324258b491841dd8b7c"
+        "sha256": "ce7f7aa36be040977268329acdbc69d35ecdba9eaa08d324258b491841dd8b7c",
+        "props": {
+          "file": "gimi/ganyu.props.e2dbd078cb6b.glb.gz",
+          "size": 864245,
+          "sha256": "e2dbd078cb6b4df894b4b24756fc3a0932b8f3f64a2dae912daa420ee80677da"
+        }
       },
       "ganyu-outfit-1": {
         "file": "gimi/ganyu-outfit-1.f6ee441fcae7.glb.gz",
         "size": 845951,
         "sha256": "f6ee441fcae71deeaa17d4131ae04af8abefee2b1a0f7b33c56810243fe85821",
         "props": {
-          "file": "gimi/ganyu-outfit-1.props.56574d92cbc9.glb.gz",
-          "size": 1642442,
-          "sha256": "56574d92cbc953dc4a0b791be1b3f29e5d4e96cc69919a0f41ad9abc2984a3f7"
+          "file": "gimi/ganyu-outfit-1.props.499158dbe555.glb.gz",
+          "size": 864862,
+          "sha256": "499158dbe555f03fb08b872097fb3154c4fc549110f5439951ada51442f3e240"
         }
       },
       "gorou": {
         "file": "gimi/gorou.e16994a3d4e5.glb.gz",
         "size": 616328,
-        "sha256": "e16994a3d4e55aca9cf309d31c6c973cb8a39b8b9b449ec372019f08901e6c05"
+        "sha256": "e16994a3d4e55aca9cf309d31c6c973cb8a39b8b9b449ec372019f08901e6c05",
+        "props": {
+          "file": "gimi/gorou.props.71542e3bb8b0.glb.gz",
+          "size": 2635297,
+          "sha256": "71542e3bb8b017133fd57445a25d6c3bc2c49cc771609dc392d33b708af85e7b"
+        }
       },
       "hu-tao": {
         "file": "gimi/hu-tao.ac712bdc4785.glb.gz",
         "size": 567394,
-        "sha256": "ac712bdc4785f5fd1a2e3ccc5beeea04bab3ee16eb9aa298427cbb1527246427"
+        "sha256": "ac712bdc4785f5fd1a2e3ccc5beeea04bab3ee16eb9aa298427cbb1527246427",
+        "props": {
+          "file": "gimi/hu-tao.props.ca68b26e0263.glb.gz",
+          "size": 2213652,
+          "sha256": "ca68b26e026336a2d655fb15a83be1bcb22467c76a5faa4ff13b7560e1783428"
+        }
       },
       "hu-tao-outfit-1": {
         "file": "gimi/hu-tao-outfit-1.f231de3ded42.glb.gz",
         "size": 893892,
         "sha256": "f231de3ded42c8d95683100f063a559acbad5698e46aa58d55ab1fd0a3430cb8",
         "props": {
-          "file": "gimi/hu-tao-outfit-1.props.fe4bfc226c7a.glb.gz",
-          "size": 3750985,
-          "sha256": "fe4bfc226c7a4e1cb1b8e84429bb151567625bc588a37761f1071845546c5498"
+          "file": "gimi/hu-tao-outfit-1.props.9beb2792a616.glb.gz",
+          "size": 2213649,
+          "sha256": "9beb2792a616e34006fcd246ae4ccef68a109290a4a58001fd5279e73b7c8bcb"
         }
       },
       "iansan": {
@@ -512,36 +722,61 @@
       "ifa": {
         "file": "gimi/ifa.9eaa6748af62.glb.gz",
         "size": 875060,
-        "sha256": "9eaa6748af6271930ed6836d821fe083a7f013b4568b73077d54bb46b4de1442"
+        "sha256": "9eaa6748af6271930ed6836d821fe083a7f013b4568b73077d54bb46b4de1442",
+        "props": {
+          "file": "gimi/ifa.props.d4b07a5a99f4.glb.gz",
+          "size": 2095222,
+          "sha256": "d4b07a5a99f47a75e442fd993c799c9bc77a1d525c5cb037367961f720a1ebdb"
+        }
       },
       "illuga": {
         "file": "gimi/illuga.e284b90f6a41.glb.gz",
         "size": 990393,
-        "sha256": "e284b90f6a4183b99211e01963e3f60ab44372735a019bd84b58ece941fda0bd"
+        "sha256": "e284b90f6a4183b99211e01963e3f60ab44372735a019bd84b58ece941fda0bd",
+        "props": {
+          "file": "gimi/illuga.props.dd74ff897c99.glb.gz",
+          "size": 1730337,
+          "sha256": "dd74ff897c99b75b247aaf22185aaefc77b2505609f6bd0c9e2d240acbc8b061"
+        }
       },
       "ineffa": {
         "file": "gimi/ineffa.6db03f6b03d8.glb.gz",
         "size": 851896,
-        "sha256": "6db03f6b03d8b2ce1c146f27614025abee664ac83e8680a707089512b72761fd"
+        "sha256": "6db03f6b03d8b2ce1c146f27614025abee664ac83e8680a707089512b72761fd",
+        "props": {
+          "file": "gimi/ineffa.props.1c93d7eeefa3.glb.gz",
+          "size": 5616528,
+          "sha256": "1c93d7eeefa34bf66ff44715c7a2f7d041c71bacb9ae068a2067d7da5068b4b6"
+        }
       },
       "jahoda": {
         "file": "gimi/jahoda.cf328755c073.glb.gz",
         "size": 1012796,
-        "sha256": "cf328755c07309200585666116f6c188bb5471f99a0e72eaa3e2a9c3cd9beac0"
+        "sha256": "cf328755c07309200585666116f6c188bb5471f99a0e72eaa3e2a9c3cd9beac0",
+        "props": {
+          "file": "gimi/jahoda.props.9babb16b2821.glb.gz",
+          "size": 2483996,
+          "sha256": "9babb16b28214d429a4415f58b45a30613616f390fbb2c9b17d0e1dbb502bd9c"
+        }
       },
       "jean": {
         "file": "gimi/jean.73c5d8839fc6.glb.gz",
         "size": 494868,
-        "sha256": "73c5d8839fc6ff9d725ef836e98e69b04802bd11ceaa4f63efdf0de0f85c990e"
+        "sha256": "73c5d8839fc6ff9d725ef836e98e69b04802bd11ceaa4f63efdf0de0f85c990e",
+        "props": {
+          "file": "gimi/jean.props.5771dd37c381.glb.gz",
+          "size": 632935,
+          "sha256": "5771dd37c381c47709f9318c304e226a5565881ea9a6fd3080b29e4dcd3bcc55"
+        }
       },
       "jean-outfit-1": {
         "file": "gimi/jean-outfit-1.8c33582f59ab.glb.gz",
         "size": 567901,
         "sha256": "8c33582f59ab92771069865e4b43ed2906bbb73798f832444f7bfbd4d9fc67f8",
         "props": {
-          "file": "gimi/jean-outfit-1.props.fb741225f22e.glb.gz",
-          "size": 1699272,
-          "sha256": "fb741225f22e3fd8044e1f90ec53c97351469d9dc6da8f3d573f1141fbc85b87"
+          "file": "gimi/jean-outfit-1.props.0b8ecf080400.glb.gz",
+          "size": 632939,
+          "sha256": "0b8ecf080400b2676eadf0d35de747a64fc91231d2a19d882633dbc0cf2cda3f"
         }
       },
       "jean-outfit-2": {
@@ -549,80 +784,120 @@
         "size": 494706,
         "sha256": "fa5428db9ebc9b85d28d70513e4c98bad3fcbb66de2ef09df9a0cf5ad2fb58b0",
         "props": {
-          "file": "gimi/jean-outfit-2.props.fb741225f22e.glb.gz",
-          "size": 1699272,
-          "sha256": "fb741225f22e3fd8044e1f90ec53c97351469d9dc6da8f3d573f1141fbc85b87"
+          "file": "gimi/jean-outfit-2.props.9ab32f332345.glb.gz",
+          "size": 632939,
+          "sha256": "9ab32f3323452fc7189490fc3256abf744bdf3449ea79ff1b04e9f3d7d35c260"
         }
       },
       "kachina": {
         "file": "gimi/kachina.13016e3a229c.glb.gz",
         "size": 835766,
-        "sha256": "13016e3a229cd7dc1663b2d2d3120fd29863d6137b4cc7e52266e788956406a7"
+        "sha256": "13016e3a229cd7dc1663b2d2d3120fd29863d6137b4cc7e52266e788956406a7",
+        "props": {
+          "file": "gimi/kachina.props.0eac73a56ce8.glb.gz",
+          "size": 1530384,
+          "sha256": "0eac73a56ce8451595ed8c204ae85f1e26b70c39fc530c67266aa781b7c7c157"
+        }
       },
       "kaedehara-kazuha": {
         "file": "gimi/kaedehara-kazuha.1045c8564039.glb.gz",
         "size": 515831,
-        "sha256": "1045c856403903c2d67e3fa70f8b29086c7dd8668eb4c9f6d097c63f9f07186b"
+        "sha256": "1045c856403903c2d67e3fa70f8b29086c7dd8668eb4c9f6d097c63f9f07186b",
+        "props": {
+          "file": "gimi/kaedehara-kazuha.props.ded76ebff1cc.glb.gz",
+          "size": 684484,
+          "sha256": "ded76ebff1cc793310afa221236ec6c6da9b08e0d65a0cffb65ce1906e6983de"
+        }
       },
       "kaeya": {
         "file": "gimi/kaeya.964107c16c75.glb.gz",
         "size": 538760,
-        "sha256": "964107c16c753b56d72ec16ef6611ba5d2af0e6989aa1003a8bcc3c3710be844"
+        "sha256": "964107c16c753b56d72ec16ef6611ba5d2af0e6989aa1003a8bcc3c3710be844",
+        "props": {
+          "file": "gimi/kaeya.props.ea4fceeed25a.glb.gz",
+          "size": 137023,
+          "sha256": "ea4fceeed25a4e2712c96d2385a8de54c563e55d79ea691b81bab9e03311f52c"
+        }
       },
       "kaeya-outfit-1": {
         "file": "gimi/kaeya-outfit-1.7dcea632d906.glb.gz",
         "size": 788216,
         "sha256": "7dcea632d906c3352f3885f4039c231c5a66d0822b74cee11b1d65543991bf75",
         "props": {
-          "file": "gimi/kaeya-outfit-1.props.32d05e88e075.glb.gz",
-          "size": 138543,
-          "sha256": "32d05e88e0758435cbdf176824fbdaf019f4595c580f78fe7f6ab4024eeb4e00"
+          "file": "gimi/kaeya-outfit-1.props.72e16427ae29.glb.gz",
+          "size": 137031,
+          "sha256": "72e16427ae292428e46b8e463cf672a0110e5550a383a399c1d48b5fd723b043"
         }
       },
       "kamisato-ayaka": {
         "file": "gimi/kamisato-ayaka.f288b23f4d12.glb.gz",
         "size": 616377,
-        "sha256": "f288b23f4d129e0bcd9de34fae07688ff44deb433bffbd9f9df27fb9cf719cb5"
+        "sha256": "f288b23f4d129e0bcd9de34fae07688ff44deb433bffbd9f9df27fb9cf719cb5",
+        "props": {
+          "file": "gimi/kamisato-ayaka.props.6ca307c760d6.glb.gz",
+          "size": 1634164,
+          "sha256": "6ca307c760d6ff46f48ca3ddb6a954154b16e49687b7bf5cce93628c11eeeeaa"
+        }
       },
       "kamisato-ayaka-outfit-1": {
         "file": "gimi/kamisato-ayaka-outfit-1.af9f044d57a1.glb.gz",
         "size": 716171,
         "sha256": "af9f044d57a175b205b33a5794b217821c0c4f4ab9a0ab44ee02a0b3b9b1df09",
         "props": {
-          "file": "gimi/kamisato-ayaka-outfit-1.props.3741a75f49fa.glb.gz",
-          "size": 1871581,
-          "sha256": "3741a75f49fa069349e0705aa87f5c7e1049293032db7373103fed6cc1dcfe47"
+          "file": "gimi/kamisato-ayaka-outfit-1.props.8bb23c0c53ce.glb.gz",
+          "size": 1634926,
+          "sha256": "8bb23c0c53ce6aa23dc3d451118abd826a18fed88d6090b29c025899e62200c5"
         }
       },
       "kamisato-ayato": {
         "file": "gimi/kamisato-ayato.cd96b99f98f4.glb.gz",
         "size": 658402,
-        "sha256": "cd96b99f98f447cd463e00894637376a5875bf397238f27b67c7e1094be5d48f"
+        "sha256": "cd96b99f98f447cd463e00894637376a5875bf397238f27b67c7e1094be5d48f",
+        "props": {
+          "file": "gimi/kamisato-ayato.props.7b18ef28b1e3.glb.gz",
+          "size": 1033941,
+          "sha256": "7b18ef28b1e38f83b8baa5f1ac2746b7fa08db7c5b6f70c70ad389082aa05c10"
+        }
       },
       "kaveh": {
         "file": "gimi/kaveh.7e3942b87799.glb.gz",
         "size": 772877,
-        "sha256": "7e3942b87799d38b8fcd28a6d99f18abee840ac04ee10f47814b8cb886d0df9d"
+        "sha256": "7e3942b87799d38b8fcd28a6d99f18abee840ac04ee10f47814b8cb886d0df9d",
+        "props": {
+          "file": "gimi/kaveh.props.2cb6158c7321.glb.gz",
+          "size": 2042045,
+          "sha256": "2cb6158c732134f77f5d291d091d2b7c92d1720db7af628359ccf9ca45ae5c94"
+        }
       },
       "keqing": {
         "file": "gimi/keqing.ebc4f7bc6991.glb.gz",
         "size": 563628,
-        "sha256": "ebc4f7bc6991427508aefc8d99e494921bc14c1e10766ef993f9132b9f0992b8"
+        "sha256": "ebc4f7bc6991427508aefc8d99e494921bc14c1e10766ef993f9132b9f0992b8",
+        "props": {
+          "file": "gimi/keqing.props.e502e0526ed0.glb.gz",
+          "size": 842164,
+          "sha256": "e502e0526ed04f1c508e516a490554a5d7d82bdc3cd49bd331de4d0794019a91"
+        }
       },
       "keqing-outfit-1": {
         "file": "gimi/keqing-outfit-1.363adafca1e2.glb.gz",
         "size": 659030,
         "sha256": "363adafca1e2e28a88fb691f34a015e4fbaf297f552353d67804c85fb6a34b16",
         "props": {
-          "file": "gimi/keqing-outfit-1.props.98692a01a3af.glb.gz",
-          "size": 2670037,
-          "sha256": "98692a01a3afc040c5628a39070b9f63da65d752a0dc7ca15a6e85de3b6bfbb6"
+          "file": "gimi/keqing-outfit-1.props.f8110505760c.glb.gz",
+          "size": 842178,
+          "sha256": "f8110505760c39dfc8e48105d8df226eac96a0e9531347afebebc4762c64b17a"
         }
       },
       "kinich": {
         "file": "gimi/kinich.5e336b21de2b.glb.gz",
         "size": 925004,
-        "sha256": "5e336b21de2bd919ee4d4987091cbd95f9abe24012e6a0ef63b9eeb2602d9cb2"
+        "sha256": "5e336b21de2bd919ee4d4987091cbd95f9abe24012e6a0ef63b9eeb2602d9cb2",
+        "props": {
+          "file": "gimi/kinich.props.7a5ee74a5992.glb.gz",
+          "size": 1466888,
+          "sha256": "7a5ee74a599258cf3c3deee18fd5d39432b6d460ba570114f6a8e81ea3bcdd29"
+        }
       },
       "kirara": {
         "file": "gimi/kirara.5cac711bc3a0.glb.gz",
@@ -634,9 +909,9 @@
         "size": 757929,
         "sha256": "e57b0e2cae09ed84caa31ad137a82d4241f50b0f63b908407511f2cff30e09bd",
         "props": {
-          "file": "gimi/kirara-outfit-1.props.00b847c9e249.glb.gz",
-          "size": 3477052,
-          "sha256": "00b847c9e249b083f5705944f03196310cd41b5f1070156af88a4c58fdc3effa"
+          "file": "gimi/kirara-outfit-1.props.aeb37c166050.glb.gz",
+          "size": 2293263,
+          "sha256": "aeb37c16605038d8bcdaa870f2ad62ee901c8a14e19a38f1950a08cbf749e5c9"
         }
       },
       "klee": {
@@ -649,9 +924,9 @@
         "size": 797351,
         "sha256": "c8ab329785e13b35987800887e732ead15360a92b78a7c26fe956383dff13102",
         "props": {
-          "file": "gimi/klee-outfit-1.props.d61e65f6b34a.glb.gz",
-          "size": 3297784,
-          "sha256": "d61e65f6b34acf7c4673e8654462572fd930000d9e2fe520ed834c63a122926c"
+          "file": "gimi/klee-outfit-1.props.99300b164934.glb.gz",
+          "size": 1574551,
+          "sha256": "99300b164934cf5dcb0e594e4ca41c27102ba2d96703282f0bb01b19e6b22d6d"
         }
       },
       "kujou-sara": {
@@ -662,27 +937,52 @@
       "kuki-shinobu": {
         "file": "gimi/kuki-shinobu.6a93e462e460.glb.gz",
         "size": 680953,
-        "sha256": "6a93e462e460146dcc637370e48eda7f20465c8f38a4fe2901075045e8e26b44"
+        "sha256": "6a93e462e460146dcc637370e48eda7f20465c8f38a4fe2901075045e8e26b44",
+        "props": {
+          "file": "gimi/kuki-shinobu.props.7911dca0d3d9.glb.gz",
+          "size": 2006025,
+          "sha256": "7911dca0d3d9344a0f0b758e34137c3f93f02d4d0259d42897664f679c891935"
+        }
       },
       "lan-yan": {
         "file": "gimi/lan-yan.0236359aaf07.glb.gz",
         "size": 1058815,
-        "sha256": "0236359aaf07f2001c418f2e697900e4b82e014c80a3411eb701258045990089"
+        "sha256": "0236359aaf07f2001c418f2e697900e4b82e014c80a3411eb701258045990089",
+        "props": {
+          "file": "gimi/lan-yan.props.519deaa81cf5.glb.gz",
+          "size": 82315,
+          "sha256": "519deaa81cf51b3bfc51b48925f45671f390aae6a138b0214ae47ccb6e39b78f"
+        }
       },
       "lauma": {
         "file": "gimi/lauma.6b8b1a76b8c1.glb.gz",
         "size": 958242,
-        "sha256": "6b8b1a76b8c10e1831480e7015fd29119afc7ffaaa1518e8f0b1d0185b8c2677"
+        "sha256": "6b8b1a76b8c10e1831480e7015fd29119afc7ffaaa1518e8f0b1d0185b8c2677",
+        "props": {
+          "file": "gimi/lauma.props.09e5b6e38eb2.glb.gz",
+          "size": 4424686,
+          "sha256": "09e5b6e38eb21e750a8a150a4972c2953ee28431b864423f7ac4597686f75e5e"
+        }
       },
       "layla": {
         "file": "gimi/layla.8314ebc23740.glb.gz",
         "size": 722607,
-        "sha256": "8314ebc237402de7073edcbded678e12f0be6a3ff4f974bb98be678c45fd8191"
+        "sha256": "8314ebc237402de7073edcbded678e12f0be6a3ff4f974bb98be678c45fd8191",
+        "props": {
+          "file": "gimi/layla.props.6d44d3fed7dd.glb.gz",
+          "size": 2207061,
+          "sha256": "6d44d3fed7dde4d8f64ba84ece6977820b4521b90fad20282394f4cfa056b353"
+        }
       },
       "linnea": {
         "file": "gimi/linnea.d5aa66f007dd.glb.gz",
         "size": 1201248,
-        "sha256": "d5aa66f007dd88132937299388c763966f48287e2b022856767b39126eee5177"
+        "sha256": "d5aa66f007dd88132937299388c763966f48287e2b022856767b39126eee5177",
+        "props": {
+          "file": "gimi/linnea.props.e88c4cd0f450.glb.gz",
+          "size": 3333179,
+          "sha256": "e88c4cd0f450ec0fc070e486ecb418901c8cb6e72c22fd2f2390d7477c8cab2c"
+        }
       },
       "lisa": {
         "file": "gimi/lisa.0243de41a69c.glb.gz",
@@ -694,40 +994,60 @@
         "size": 861195,
         "sha256": "1fbdfa56831ff0f6d4c54a138740e8a2c5c2b0f1e143a441c90498eacbda105b",
         "props": {
-          "file": "gimi/lisa-outfit-1.props.b1fc794e58c8.glb.gz",
-          "size": 1727813,
-          "sha256": "b1fc794e58c86f0c47ed4c5a86960aca7435cf366f9a6b1d2e949adf5e398dfb"
+          "file": "gimi/lisa-outfit-1.props.471144e8410a.glb.gz",
+          "size": 849996,
+          "sha256": "471144e8410a3baf689668357b05e1c92404a148d7ba738c8142c9d82fe61a84"
         }
       },
       "lohen": {
         "file": "gimi/lohen.e3a180293ada.glb.gz",
         "size": 1273149,
-        "sha256": "e3a180293ada74240040b9038cd0367644ae7b32304c3954192cac9f47e39bbd"
+        "sha256": "e3a180293ada74240040b9038cd0367644ae7b32304c3954192cac9f47e39bbd",
+        "props": {
+          "file": "gimi/lohen.props.ece32e5cf9c1.glb.gz",
+          "size": 4081328,
+          "sha256": "ece32e5cf9c1f35340fe5f8d5603ebd27cbcf97981b6239e77e194b62802ea52"
+        }
       },
       "lumine": {
         "file": "gimi/lumine.ec188b57e890.glb.gz",
         "size": 519864,
-        "sha256": "ec188b57e890b05e4ca9d557fa7831f693ff9beb9948200b6943b01774dbb0aa"
+        "sha256": "ec188b57e890b05e4ca9d557fa7831f693ff9beb9948200b6943b01774dbb0aa",
+        "props": {
+          "file": "gimi/lumine.props.5ad691a47401.glb.gz",
+          "size": 301129,
+          "sha256": "5ad691a47401a77efc8da4ce04424c422d7ab902be5ed052bf809e2226e27891"
+        }
       },
       "lumine-outfit-1": {
         "file": "gimi/lumine-outfit-1.5cdd432a3208.glb.gz",
         "size": 1294452,
         "sha256": "5cdd432a32089cc791f5c5fdd3e7b861b962857242d66d5dee9f2ba1985ccef4",
         "props": {
-          "file": "gimi/lumine-outfit-1.props.090e063b8475.glb.gz",
-          "size": 967736,
-          "sha256": "090e063b84753081bf53006c2bb86b1c66d0361fd779a062f4bb270750fe70c1"
+          "file": "gimi/lumine-outfit-1.props.ef033ed0d1c3.glb.gz",
+          "size": 301130,
+          "sha256": "ef033ed0d1c34e0aea48268d5ca9c480ca78b4855262b2b1565d3a80c6b01537"
         }
       },
       "lynette": {
         "file": "gimi/lynette.bf78ff4278cc.glb.gz",
         "size": 808250,
-        "sha256": "bf78ff4278cc2b4b651d325b63f52da785b5e41fadf09c7f1a635ddeb2e12563"
+        "sha256": "bf78ff4278cc2b4b651d325b63f52da785b5e41fadf09c7f1a635ddeb2e12563",
+        "props": {
+          "file": "gimi/lynette.props.f177e1fc7b7f.glb.gz",
+          "size": 1104375,
+          "sha256": "f177e1fc7b7fbbebacc66d709a88d5c14fc804c4da10750f4b61e699be2d1b80"
+        }
       },
       "lyney": {
         "file": "gimi/lyney.73c44c46e4cc.glb.gz",
         "size": 749714,
-        "sha256": "73c44c46e4cc95f16a4dbf52e3286fd8a6964c7cf69208eb01b7c5a42a85547e"
+        "sha256": "73c44c46e4cc95f16a4dbf52e3286fd8a6964c7cf69208eb01b7c5a42a85547e",
+        "props": {
+          "file": "gimi/lyney.props.6e42eabf1cd9.glb.gz",
+          "size": 2210180,
+          "sha256": "6e42eabf1cd918119138a109658a229f3023d5c280c5c9ff3bdad8eaf8458eb9"
+        }
       },
       "mavuika": {
         "file": "gimi/mavuika.87f7cc396e65.glb.gz",
@@ -737,81 +1057,131 @@
       "mika": {
         "file": "gimi/mika.94ebda6ed9b7.glb.gz",
         "size": 626501,
-        "sha256": "94ebda6ed9b74a902540e46420dc06753006b3abcd564c086d927848af768918"
+        "sha256": "94ebda6ed9b74a902540e46420dc06753006b3abcd564c086d927848af768918",
+        "props": {
+          "file": "gimi/mika.props.003b3bbb506c.glb.gz",
+          "size": 1598234,
+          "sha256": "003b3bbb506c2f5ca141f41b15c1cb105ed90a271ccaa96e9c032efea020ac9a"
+        }
       },
       "mitya": {
         "file": "gimi/mitya.246a4ff9fab1.glb.gz",
         "size": 1695513,
-        "sha256": "246a4ff9fab15f98f053c82ed8731fa9dc5f488aae2e5b853d833e8cbf42deb4"
+        "sha256": "246a4ff9fab15f98f053c82ed8731fa9dc5f488aae2e5b853d833e8cbf42deb4",
+        "props": {
+          "file": "gimi/mitya.props.48d1e5163701.glb.gz",
+          "size": 1418544,
+          "sha256": "48d1e5163701885590de152aaeb4881a06c8fce3ec913363ce37b686552f16b3"
+        }
       },
       "mona": {
         "file": "gimi/mona.0d6a80fd2407.glb.gz",
         "size": 558772,
-        "sha256": "0d6a80fd2407d5ab7f93e6a233fb2973d688d6980b11af67d955aa79e293f01a"
+        "sha256": "0d6a80fd2407d5ab7f93e6a233fb2973d688d6980b11af67d955aa79e293f01a",
+        "props": {
+          "file": "gimi/mona.props.b4974f9f39ce.glb.gz",
+          "size": 1604882,
+          "sha256": "b4974f9f39ce16edd7f0e7eddd6f8e99247a2b6acc39b7e5c67154db2ad8771d"
+        }
       },
       "mona-outfit-1": {
         "file": "gimi/mona-outfit-1.89c4be8c0278.glb.gz",
         "size": 559237,
         "sha256": "89c4be8c02783dbc2d03ca4bf8fa543e1862977ad0c0d9f1145a0ede736440e6",
         "props": {
-          "file": "gimi/mona-outfit-1.props.1140f0b1e066.glb.gz",
-          "size": 2731616,
-          "sha256": "1140f0b1e0669fe180b3115f68a672fbe6ce3532db3bb7f994bf4bd1efc40ab0"
+          "file": "gimi/mona-outfit-1.props.503400d54f59.glb.gz",
+          "size": 1604895,
+          "sha256": "503400d54f59ca646f3862cf0a4dac13f61ff7e86da89f218eb9dfab61306e50"
         }
       },
       "mualani": {
         "file": "gimi/mualani.eda49a3750e8.glb.gz",
         "size": 849468,
-        "sha256": "eda49a3750e85dfb7a6d197f5e0f294c31e2d60c13dfcfd82ecf72150e066d03"
+        "sha256": "eda49a3750e85dfb7a6d197f5e0f294c31e2d60c13dfcfd82ecf72150e066d03",
+        "props": {
+          "file": "gimi/mualani.props.e4455f464186.glb.gz",
+          "size": 1445767,
+          "sha256": "e4455f4641869cccd759eba1d4e822f8c1a92ef9096ee8b05c83b084aeb6ab38"
+        }
       },
       "nahida": {
         "file": "gimi/nahida.9bec5de08838.glb.gz",
         "size": 755366,
-        "sha256": "9bec5de08838d4614cb61ca37c9b523294ce792e0a255b067c39cc28b60653cb"
+        "sha256": "9bec5de08838d4614cb61ca37c9b523294ce792e0a255b067c39cc28b60653cb",
+        "props": {
+          "file": "gimi/nahida.props.66f859bc637a.glb.gz",
+          "size": 3079348,
+          "sha256": "66f859bc637aca5dfedfddbbe008f287cfdd5f66932128251b910afe22c28b31"
+        }
       },
       "navia": {
         "file": "gimi/navia.b2dbe1045e48.glb.gz",
         "size": 862841,
-        "sha256": "b2dbe1045e48c1307c144874025ccffc749b3f4893b576a5c5a54c72311e3e04"
+        "sha256": "b2dbe1045e48c1307c144874025ccffc749b3f4893b576a5c5a54c72311e3e04",
+        "props": {
+          "file": "gimi/navia.props.c89c0b7622e4.glb.gz",
+          "size": 1987158,
+          "sha256": "c89c0b7622e450e38740450570e55f21b73cd4d95a1d0e0c35a729590a7227a4"
+        }
       },
       "nefer": {
         "file": "gimi/nefer.dff43c622467.glb.gz",
         "size": 1044304,
-        "sha256": "dff43c6224675a0ccf6e740d4e8cdf8fce5fadb6be138a46f83a27c19c928019"
+        "sha256": "dff43c6224675a0ccf6e740d4e8cdf8fce5fadb6be138a46f83a27c19c928019",
+        "props": {
+          "file": "gimi/nefer.props.366a1df39cb7.glb.gz",
+          "size": 4305361,
+          "sha256": "366a1df39cb7db76955fdef2102eddad211daeead9831376705823ec02c6e6a0"
+        }
       },
       "neuvillette": {
         "file": "gimi/neuvillette.d58268fda3df.glb.gz",
         "size": 837960,
-        "sha256": "d58268fda3dfd341fa032acf7eae68fa2e5cfe46568e4ca17c4794aa1c9fe63e"
+        "sha256": "d58268fda3dfd341fa032acf7eae68fa2e5cfe46568e4ca17c4794aa1c9fe63e",
+        "props": {
+          "file": "gimi/neuvillette.props.ec14aba4e19b.glb.gz",
+          "size": 1694653,
+          "sha256": "ec14aba4e19bba5d2fe461f2d7af737d28c5b62f25dfe9194746d9c541afafc4"
+        }
       },
       "neuvillette-outfit-1": {
         "file": "gimi/neuvillette-outfit-1.4cb085752f97.glb.gz",
         "size": 1174202,
         "sha256": "4cb085752f97751b9c9f0b83dfb945b7ab301ae23d1e5c84cfdd5c42451d98a4",
         "props": {
-          "file": "gimi/neuvillette-outfit-1.props.3da3e34f78f1.glb.gz",
-          "size": 4141025,
-          "sha256": "3da3e34f78f10aa831364b74f9c827fb8808bac560afe3ed33969481d30e4830"
+          "file": "gimi/neuvillette-outfit-1.props.1d26b6413063.glb.gz",
+          "size": 1694668,
+          "sha256": "1d26b6413063d4a4720308d7d7e7dbba2d56dd72fa1c96ba75a545f426a0315a"
         }
       },
       "nicole": {
         "file": "gimi/nicole.3811c8cbfdd5.glb.gz",
         "size": 1261094,
-        "sha256": "3811c8cbfdd5f5c845a5508ff5a25410e8d1730bd52e33e0708f3a7fee1846d2"
+        "sha256": "3811c8cbfdd5f5c845a5508ff5a25410e8d1730bd52e33e0708f3a7fee1846d2",
+        "props": {
+          "file": "gimi/nicole.props.c673bca097f2.glb.gz",
+          "size": 2795269,
+          "sha256": "c673bca097f2520baf3fb8957bffff21f7150693f299b630be98589815a118c3"
+        }
       },
       "nilou": {
         "file": "gimi/nilou.7e382eefcdc5.glb.gz",
         "size": 677448,
-        "sha256": "7e382eefcdc5f7619fa6e4f4262537f749cf92e18f42bfe03305e60332703d54"
+        "sha256": "7e382eefcdc5f7619fa6e4f4262537f749cf92e18f42bfe03305e60332703d54",
+        "props": {
+          "file": "gimi/nilou.props.68e828fb5c4e.glb.gz",
+          "size": 1718739,
+          "sha256": "68e828fb5c4e5628b1e971e827ce3bdc729e0cd74e95a5a65446035d3e511083"
+        }
       },
       "nilou-outfit-1": {
         "file": "gimi/nilou-outfit-1.21e6e9674bf9.glb.gz",
         "size": 852826,
         "sha256": "21e6e9674bf94eb29115ae091708c6f9c6b8ec9bdc4a6b54f85bcc0c9648278f",
         "props": {
-          "file": "gimi/nilou-outfit-1.props.099baa73853d.glb.gz",
-          "size": 3289024,
-          "sha256": "099baa73853d85aca057989b00aac149ef106543ac841b9b1d4398b9edc68ccf"
+          "file": "gimi/nilou-outfit-1.props.42d69a943581.glb.gz",
+          "size": 1718756,
+          "sha256": "42d69a9435813913e994ebe0565420153bf582b0ec7e93fe74a42f7baa656c58"
         }
       },
       "ningguang": {
@@ -824,40 +1194,70 @@
         "size": 643207,
         "sha256": "752b88f9c76e4e58892580e9b6eb738e51f6a7e3a88a10afc93f11bf26aea266",
         "props": {
-          "file": "gimi/ningguang-outfit-1.props.88a3b9efe7b0.glb.gz",
-          "size": 2611798,
-          "sha256": "88a3b9efe7b079f85d28a893ce7582e03829a14143acb6d7d84b9ed773bcfca5"
+          "file": "gimi/ningguang-outfit-1.props.cd79d0d9de46.glb.gz",
+          "size": 838180,
+          "sha256": "cd79d0d9de465d5984ff55c212384499c6d20163d56dc5d492e1183417192df7"
         }
       },
       "noelle": {
         "file": "gimi/noelle.a1e0288ed6df.glb.gz",
         "size": 568362,
-        "sha256": "a1e0288ed6dfe6e9494d9035f90624588823d42986a718f3a211590f488fca69"
+        "sha256": "a1e0288ed6dfe6e9494d9035f90624588823d42986a718f3a211590f488fca69",
+        "props": {
+          "file": "gimi/noelle.props.2d4d194d424a.glb.gz",
+          "size": 1043368,
+          "sha256": "2d4d194d424a20e331a9f6187ddfe11d045d3189df470a1d84b040c56fb7eea3"
+        }
       },
       "odette": {
         "file": "gimi/odette.54e88996b26e.glb.gz",
         "size": 1566548,
-        "sha256": "54e88996b26ebe454dabee526d3450602f357708d7ae52390c24c4c39265278c"
+        "sha256": "54e88996b26ebe454dabee526d3450602f357708d7ae52390c24c4c39265278c",
+        "props": {
+          "file": "gimi/odette.props.02244baa9c6b.glb.gz",
+          "size": 1235319,
+          "sha256": "02244baa9c6bb0a7b0f4af5fc8efe1e8771d2676c4f5dc38c26070b0c6958bae"
+        }
       },
       "ororon": {
         "file": "gimi/ororon.122b18a480c8.glb.gz",
         "size": 878504,
-        "sha256": "122b18a480c8a345931f9f39f64ae4bedb31fa16e54205860ec1a0373eed7f99"
+        "sha256": "122b18a480c8a345931f9f39f64ae4bedb31fa16e54205860ec1a0373eed7f99",
+        "props": {
+          "file": "gimi/ororon.props.da2d6b2b3a37.glb.gz",
+          "size": 3100938,
+          "sha256": "da2d6b2b3a3750830bf517de36ecc17baa3f2afdc0ff573f91c1132cb54927b2"
+        }
       },
       "prune": {
         "file": "gimi/prune.930432fdda99.glb.gz",
         "size": 1064342,
-        "sha256": "930432fdda996e6aa30a41fbc18622033473ec01744b603ab57d74f0e7a06839"
+        "sha256": "930432fdda996e6aa30a41fbc18622033473ec01744b603ab57d74f0e7a06839",
+        "props": {
+          "file": "gimi/prune.props.3326b03da8c3.glb.gz",
+          "size": 2504990,
+          "sha256": "3326b03da8c3616903e3424a92778ce9c72ba1d08e86e5c083f6fb55966ad051"
+        }
       },
       "qiqi": {
         "file": "gimi/qiqi.95ebd5095be7.glb.gz",
         "size": 526795,
-        "sha256": "95ebd5095be7c1d583c42498fa93f53956e366c65700b171762a0c0b6f9488d0"
+        "sha256": "95ebd5095be7c1d583c42498fa93f53956e366c65700b171762a0c0b6f9488d0",
+        "props": {
+          "file": "gimi/qiqi.props.068f65d6f214.glb.gz",
+          "size": 3440199,
+          "sha256": "068f65d6f21478752ab047fd55f3fa61b22db7156b39c5f1e5f693a7667de155"
+        }
       },
       "raiden-shogun": {
         "file": "gimi/raiden-shogun.b6c03b630dd6.glb.gz",
         "size": 572570,
-        "sha256": "b6c03b630dd64606ad71baa89ede70a4dac926e1d8a80ca605c8ee6365e5d176"
+        "sha256": "b6c03b630dd64606ad71baa89ede70a4dac926e1d8a80ca605c8ee6365e5d176",
+        "props": {
+          "file": "gimi/raiden-shogun.props.674d5ecb6db3.glb.gz",
+          "size": 4683570,
+          "sha256": "674d5ecb6db368e3e86102190f6257e4750efd4e305468a3e8bb6f47ec3edc70"
+        }
       },
       "razor": {
         "file": "gimi/razor.04439af15af0.glb.gz",
@@ -874,20 +1274,30 @@
         "size": 635205,
         "sha256": "b4f82eb7c94332b011eb635780dff189e46f2f15e94cb6d78827c44f53161b09",
         "props": {
-          "file": "gimi/rosaria-outfit-1.props.13b93d652bbc.glb.gz",
-          "size": 5944486,
-          "sha256": "13b93d652bbc8aee12327f81d0096abfab77e10fbbfca793400831b5319cdcd0"
+          "file": "gimi/rosaria-outfit-1.props.3cd6cb36fcc1.glb.gz",
+          "size": 1802561,
+          "sha256": "3cd6cb36fcc1d8f1523a291d68f5ed20cb60fd706c726cee2b4dc7f344321cb4"
         }
       },
       "sandrone": {
         "file": "gimi/sandrone.fe8e54a0f943.glb.gz",
         "size": 1680945,
-        "sha256": "fe8e54a0f94331650a919ab4754c0870acbf4d0130d400250dec9efc73fd9853"
+        "sha256": "fe8e54a0f94331650a919ab4754c0870acbf4d0130d400250dec9efc73fd9853",
+        "props": {
+          "file": "gimi/sandrone.props.cc24a291c65d.glb.gz",
+          "size": 6080743,
+          "sha256": "cc24a291c65d89523e6467fa5cfb43e0e5ef12374a4640dd6704dd2695cd39bd"
+        }
       },
       "sangonomiya-kokomi": {
         "file": "gimi/sangonomiya-kokomi.0beab9eadcb1.glb.gz",
         "size": 566053,
-        "sha256": "0beab9eadcb1e1d41a9bd9c305c6d04ae0c6121ea82e75b88570f38898830511"
+        "sha256": "0beab9eadcb1e1d41a9bd9c305c6d04ae0c6121ea82e75b88570f38898830511",
+        "props": {
+          "file": "gimi/sangonomiya-kokomi.props.bccce3382195.glb.gz",
+          "size": 589387,
+          "sha256": "bccce3382195ad172f0efcbf93114d81e6a3d54486e0e02a474e73050c94e6bf"
+        }
       },
       "sayu": {
         "file": "gimi/sayu.b817646d9418.glb.gz",
@@ -897,7 +1307,12 @@
       "sethos": {
         "file": "gimi/sethos.dbcaa686920c.glb.gz",
         "size": 867568,
-        "sha256": "dbcaa686920c003485e7018f6a167dee86335ebe76447d4269cc00f30a6c9bf1"
+        "sha256": "dbcaa686920c003485e7018f6a167dee86335ebe76447d4269cc00f30a6c9bf1",
+        "props": {
+          "file": "gimi/sethos.props.5e2ebb222777.glb.gz",
+          "size": 95503,
+          "sha256": "5e2ebb2227774594b90d963a0072275f834217f06cb0ae146bef3581020576f7"
+        }
       },
       "shenhe": {
         "file": "gimi/shenhe.e377c7808a04.glb.gz",
@@ -909,25 +1324,40 @@
         "size": 720511,
         "sha256": "357684ae099c9c0358e467b46c293a454ba3a3a6fbba5b7a291bc88dff7b9ffa",
         "props": {
-          "file": "gimi/shenhe-outfit-1.props.c37b2978f075.glb.gz",
-          "size": 4075492,
-          "sha256": "c37b2978f0753a6506e53548ee0b9ef5669e232040d5541f05ca9b01f01c2eb4"
+          "file": "gimi/shenhe-outfit-1.props.f1a28dfc584d.glb.gz",
+          "size": 2046282,
+          "sha256": "f1a28dfc584d6d02fbe09ab5e49368a829e37e81e7ab0b6876dd416f67470528"
         }
       },
       "shikanoin-heizou": {
         "file": "gimi/shikanoin-heizou.d13741a57381.glb.gz",
         "size": 632890,
-        "sha256": "d13741a573813f00b5dc5540f536a0a494d6be07f3745c076dbca19419a81ba8"
+        "sha256": "d13741a573813f00b5dc5540f536a0a494d6be07f3745c076dbca19419a81ba8",
+        "props": {
+          "file": "gimi/shikanoin-heizou.props.abeb594e4dc5.glb.gz",
+          "size": 2277911,
+          "sha256": "abeb594e4dc5230cc5a6cb60797de00d9bed6681f3306bc33066e938f1b252b4"
+        }
       },
       "sigewinne": {
         "file": "gimi/sigewinne.c14f081ff338.glb.gz",
         "size": 681844,
-        "sha256": "c14f081ff338a639394f6c47e787b86bb6a9ebc676661b2cd9e729cd0cda584d"
+        "sha256": "c14f081ff338a639394f6c47e787b86bb6a9ebc676661b2cd9e729cd0cda584d",
+        "props": {
+          "file": "gimi/sigewinne.props.f2fdc790ce29.glb.gz",
+          "size": 1201775,
+          "sha256": "f2fdc790ce29fc55385188962bb9d1af817654b684922f08a827efd8654bcc40"
+        }
       },
       "skirk": {
         "file": "gimi/skirk.30032616bc0f.glb.gz",
         "size": 1390543,
-        "sha256": "30032616bc0ffc3cb99e24560bfab084ab305780ce73f160bbc60e22ccffd40c"
+        "sha256": "30032616bc0ffc3cb99e24560bfab084ab305780ce73f160bbc60e22ccffd40c",
+        "props": {
+          "file": "gimi/skirk.props.da4fe40fd4a6.glb.gz",
+          "size": 5311565,
+          "sha256": "da4fe40fd4a633dacb610647043fc1ec466883d0fd062f7112e35bc029ad25f8"
+        }
       },
       "sucrose": {
         "file": "gimi/sucrose.19fc59b6a2c4.glb.gz",
@@ -937,7 +1367,12 @@
       "tartaglia": {
         "file": "gimi/tartaglia.345e9571d884.glb.gz",
         "size": 567793,
-        "sha256": "345e9571d884bfaf93ccf5688313a110e0903c0744bbd65f3412e030cfda95f9"
+        "sha256": "345e9571d884bfaf93ccf5688313a110e0903c0744bbd65f3412e030cfda95f9",
+        "props": {
+          "file": "gimi/tartaglia.props.9d15cb39354d.glb.gz",
+          "size": 1582287,
+          "sha256": "9d15cb39354d366b58964be6f57cc242db3588b2ab33b24192bf00804c01ce93"
+        }
       },
       "thoma": {
         "file": "gimi/thoma.c99c07480664.glb.gz",
@@ -947,42 +1382,82 @@
       "tighnari": {
         "file": "gimi/tighnari.f3e3b3aef6f8.glb.gz",
         "size": 680641,
-        "sha256": "f3e3b3aef6f8a3326d22df2229ec6d77a38438c41419b118fc5821a809de167a"
+        "sha256": "f3e3b3aef6f8a3326d22df2229ec6d77a38438c41419b118fc5821a809de167a",
+        "props": {
+          "file": "gimi/tighnari.props.1be34577c208.glb.gz",
+          "size": 975923,
+          "sha256": "1be34577c20837af73b1d7c04528cf8712a9b1bae7319f6ed35886e77058d7a1"
+        }
       },
       "valeriy": {
         "file": "gimi/valeriy.68847f72a641.glb.gz",
         "size": 1593397,
-        "sha256": "68847f72a64147d9181e4e2d548187f9c6c12c9fb9aab2b8b249d2ef85a71f7f"
+        "sha256": "68847f72a64147d9181e4e2d548187f9c6c12c9fb9aab2b8b249d2ef85a71f7f",
+        "props": {
+          "file": "gimi/valeriy.props.9fa76f58ca68.glb.gz",
+          "size": 2404288,
+          "sha256": "9fa76f58ca68358c0f3f246b6ebce13aab15e229be7c2860e5224e745d963fe0"
+        }
       },
       "varesa": {
         "file": "gimi/varesa.bde94d95be0f.glb.gz",
         "size": 892072,
-        "sha256": "bde94d95be0f3b026cb931dfff15809e5cbf9688bdbc8e687b80e8aaf64e2922"
+        "sha256": "bde94d95be0f3b026cb931dfff15809e5cbf9688bdbc8e687b80e8aaf64e2922",
+        "props": {
+          "file": "gimi/varesa.props.f25c648f7545.glb.gz",
+          "size": 1045983,
+          "sha256": "f25c648f75454a20612170f8242c3949bde44a09b8d5bd619f9846b485879ce1"
+        }
       },
       "varka": {
         "file": "gimi/varka.5f3781ccf342.glb.gz",
         "size": 1409312,
-        "sha256": "5f3781ccf3421c96af3588d97b850d73626f203cf59049ee55cb4accd4f00f4a"
+        "sha256": "5f3781ccf3421c96af3588d97b850d73626f203cf59049ee55cb4accd4f00f4a",
+        "props": {
+          "file": "gimi/varka.props.161cdb7aad21.glb.gz",
+          "size": 4131736,
+          "sha256": "161cdb7aad2152c97728b3cada73945f7b266cdc48bb1a69d3afa08c1b349c7a"
+        }
       },
       "venti": {
         "file": "gimi/venti.57555e65027f.glb.gz",
         "size": 539838,
-        "sha256": "57555e65027f69c0e55af0d955cfdd2db4b69520ca8cca778a6af884547ae774"
+        "sha256": "57555e65027f69c0e55af0d955cfdd2db4b69520ca8cca778a6af884547ae774",
+        "props": {
+          "file": "gimi/venti.props.e9eeeb1d3602.glb.gz",
+          "size": 795259,
+          "sha256": "e9eeeb1d3602afbd67b10a4084230fb62ed674c49ff900ff8fdf9c24573e864d"
+        }
       },
       "vesna": {
         "file": "gimi/vesna.07ee5a1f849f.glb.gz",
         "size": 1665416,
-        "sha256": "07ee5a1f849f7bdda4c6492f9276b0bcfca7157c34a1d6c433a525cb90a7633c"
+        "sha256": "07ee5a1f849f7bdda4c6492f9276b0bcfca7157c34a1d6c433a525cb90a7633c",
+        "props": {
+          "file": "gimi/vesna.props.1ae54167d758.glb.gz",
+          "size": 3228984,
+          "sha256": "1ae54167d75823733e7966834eb241d6e8baff4392dca019114e21745873d1bd"
+        }
       },
       "vodyanitsa": {
         "file": "gimi/vodyanitsa.ea3260d41700.glb.gz",
         "size": 1662587,
-        "sha256": "ea3260d417004fddcb61ec89bc85643a73b711d4bc7e0e64f4b4c225e08980e1"
+        "sha256": "ea3260d417004fddcb61ec89bc85643a73b711d4bc7e0e64f4b4c225e08980e1",
+        "props": {
+          "file": "gimi/vodyanitsa.props.449e5fb2bec1.glb.gz",
+          "size": 4109195,
+          "sha256": "449e5fb2bec143bbfba2de4517cd0d3b831bc5fc08e0147fdf3a7eb2c4972ffe"
+        }
       },
       "wanderer": {
         "file": "gimi/wanderer.3dd1826d8afe.glb.gz",
         "size": 810517,
-        "sha256": "3dd1826d8afe9b0c9cb891e2c0c20c51649a6067c77f27db25b925bc9a0e3347"
+        "sha256": "3dd1826d8afe9b0c9cb891e2c0c20c51649a6067c77f27db25b925bc9a0e3347",
+        "props": {
+          "file": "gimi/wanderer.props.4c898b446f87.glb.gz",
+          "size": 2216741,
+          "sha256": "4c898b446f87760b546ce9c634f58783ec942e971933c52272e188dabd3757e0"
+        }
       },
       "wriothesley": {
         "file": "gimi/wriothesley.e02a3a0aae77.glb.gz",
@@ -992,16 +1467,21 @@
       "xiangling": {
         "file": "gimi/xiangling.61a1c946f163.glb.gz",
         "size": 497324,
-        "sha256": "61a1c946f1632415307b6b62c5d358bdc027b5b76080c4a9cf80516c0aab0f3b"
+        "sha256": "61a1c946f1632415307b6b62c5d358bdc027b5b76080c4a9cf80516c0aab0f3b",
+        "props": {
+          "file": "gimi/xiangling.props.000563a80112.glb.gz",
+          "size": 1646698,
+          "sha256": "000563a8011287f9e0236ab1e6b7f8231f4a02ef2bdbe1e341df94bcf52296bc"
+        }
       },
       "xiangling-outfit-1": {
         "file": "gimi/xiangling-outfit-1.756cb14d1c03.glb.gz",
         "size": 860340,
         "sha256": "756cb14d1c03623d8b318f73816beb9b4386ebb7a02a58f78a008e0e30954645",
         "props": {
-          "file": "gimi/xiangling-outfit-1.props.58ccf0ddeb8b.glb.gz",
-          "size": 2897258,
-          "sha256": "58ccf0ddeb8b72693cb036e67c7fcdd7a363946d0cf309aa242f4ee6e7cb25fe"
+          "file": "gimi/xiangling-outfit-1.props.3f1917ab2948.glb.gz",
+          "size": 1646695,
+          "sha256": "3f1917ab2948f8da05aee8977d7a39d51ebde3cebd8c476ad230d8c320ac14aa"
         }
       },
       "xianyun": {
@@ -1012,12 +1492,22 @@
       "xiao": {
         "file": "gimi/xiao.7f95fb1f2781.glb.gz",
         "size": 560162,
-        "sha256": "7f95fb1f2781a0d12300de9c527819482546dd127330c880db8e8897f7669e2c"
+        "sha256": "7f95fb1f2781a0d12300de9c527819482546dd127330c880db8e8897f7669e2c",
+        "props": {
+          "file": "gimi/xiao.props.b761cdf0c252.glb.gz",
+          "size": 2804074,
+          "sha256": "b761cdf0c2528e02cb408679923dfcd3816e378a15aa4f362440bc967260879b"
+        }
       },
       "xilonen": {
         "file": "gimi/xilonen.49bb0e89589b.glb.gz",
         "size": 937610,
-        "sha256": "49bb0e89589b19d19328682e7f536039ab7718a4c4cf1954743ec85943e7a16a"
+        "sha256": "49bb0e89589b19d19328682e7f536039ab7718a4c4cf1954743ec85943e7a16a",
+        "props": {
+          "file": "gimi/xilonen.props.fec551447c0b.glb.gz",
+          "size": 2778068,
+          "sha256": "fec551447c0b69c21f05eec43f463e44b167212f5acacfe022736e11a9c6c4db"
+        }
       },
       "xingqiu": {
         "file": "gimi/xingqiu.52429deef267.glb.gz",
@@ -1029,107 +1519,172 @@
         "size": 752038,
         "sha256": "1f85e1ee0ba1fea2239f8c37556f46b11a8d082e066a8db0ece0c0809b3b7c7f",
         "props": {
-          "file": "gimi/xingqiu-outfit-1.props.8a34256635a3.glb.gz",
-          "size": 1190963,
-          "sha256": "8a34256635a31de03da540133902a0ba03d2341946a788e77d66136e93b269c4"
+          "file": "gimi/xingqiu-outfit-1.props.d238c2384751.glb.gz",
+          "size": 402606,
+          "sha256": "d238c2384751e937ed97e5c01672c7c6835d9c88fdbeebc15c8e4654333132d1"
         }
       },
       "xinyan": {
         "file": "gimi/xinyan.92c1503635d4.glb.gz",
         "size": 521703,
-        "sha256": "92c1503635d4db6d8934b4fb8004daf098f77b2c0becc80b115acaa9a70a57e2"
+        "sha256": "92c1503635d4db6d8934b4fb8004daf098f77b2c0becc80b115acaa9a70a57e2",
+        "props": {
+          "file": "gimi/xinyan.props.557e861c3a94.glb.gz",
+          "size": 1456451,
+          "sha256": "557e861c3a942c7e098bae824bf88d3b957a80ece0fc738c5220aa8280c95ffc"
+        }
       },
       "yae-miko": {
         "file": "gimi/yae-miko.3858b2aca581.glb.gz",
         "size": 632334,
-        "sha256": "3858b2aca581d848f7ffd7d788b758b4a482be93f56d7f7823a14b106a78b593"
+        "sha256": "3858b2aca581d848f7ffd7d788b758b4a482be93f56d7f7823a14b106a78b593",
+        "props": {
+          "file": "gimi/yae-miko.props.db9a214ecddc.glb.gz",
+          "size": 1226481,
+          "sha256": "db9a214ecddc40c6efe0c87641e04984856c2105102bfa76e56cac2dc6f47c7f"
+        }
       },
       "yanfei": {
         "file": "gimi/yanfei.b4a4f428e97f.glb.gz",
         "size": 550866,
-        "sha256": "b4a4f428e97f57ed693db9c80c8c620ebd68e9a2f042f5848bae421087348725"
+        "sha256": "b4a4f428e97f57ed693db9c80c8c620ebd68e9a2f042f5848bae421087348725",
+        "props": {
+          "file": "gimi/yanfei.props.98de9ca2ec24.glb.gz",
+          "size": 2658033,
+          "sha256": "98de9ca2ec248cd344023192743421529f849a1fb7d7654de313d95c2458242b"
+        }
       },
       "yaoyao": {
         "file": "gimi/yaoyao.d58c39a999bf.glb.gz",
         "size": 696152,
-        "sha256": "d58c39a999bfde4887cf69f16ca878c74ad7ac9d49b0a3be1d9fd1e3f9ead9da"
+        "sha256": "d58c39a999bfde4887cf69f16ca878c74ad7ac9d49b0a3be1d9fd1e3f9ead9da",
+        "props": {
+          "file": "gimi/yaoyao.props.e36f12217802.glb.gz",
+          "size": 1350682,
+          "sha256": "e36f122178021ad4db8532af2c82059397da754523d7e34da34d774a9caacf98"
+        }
       },
       "yaoyao-outfit-1": {
         "file": "gimi/yaoyao-outfit-1.7130ed0a694f.glb.gz",
         "size": 1059480,
         "sha256": "7130ed0a694ffb9b2c4367cb17aa9ddfd2d8a469a7dcc5febde2c0c543593da7",
         "props": {
-          "file": "gimi/yaoyao-outfit-1.props.d6a7151ac760.glb.gz",
-          "size": 1892545,
-          "sha256": "d6a7151ac760eb10cfd1e6f6058691cf2aedb32e43679b5a618a0a133c8e4605"
+          "file": "gimi/yaoyao-outfit-1.props.4c84f4c49438.glb.gz",
+          "size": 1350679,
+          "sha256": "4c84f4c494387481f67d12fd449a514a5157cffc7b51795a04798a35625071d7"
         }
       },
       "yelan": {
         "file": "gimi/yelan.d9bb1ce50aaa.glb.gz",
         "size": 643900,
-        "sha256": "d9bb1ce50aaa56a868c0ef4567a3913dc397c635989dbcb0ea53416fd2e6c8ec"
+        "sha256": "d9bb1ce50aaa56a868c0ef4567a3913dc397c635989dbcb0ea53416fd2e6c8ec",
+        "props": {
+          "file": "gimi/yelan.props.2093bc8da512.glb.gz",
+          "size": 1696405,
+          "sha256": "2093bc8da51298cd46f202e023ec6fe17ad30ce94066d57242240fc1e0f324f4"
+        }
       },
       "yelan-outfit-1": {
         "file": "gimi/yelan-outfit-1.39a9da6d8c4d.glb.gz",
         "size": 1067553,
         "sha256": "39a9da6d8c4d57d67a254054219e1edb40fe426ed95597650591a74d44f4c926",
         "props": {
-          "file": "gimi/yelan-outfit-1.props.9f49c73598a0.glb.gz",
-          "size": 4345133,
-          "sha256": "9f49c73598a0e4222c4565c8807a3e5c483ee2d3e3f4fc82dd78a04714c46e66"
+          "file": "gimi/yelan-outfit-1.props.b52e7b2f543b.glb.gz",
+          "size": 1696416,
+          "sha256": "b52e7b2f543ba7d8739d7fe54257d446b421a4d43aae52ee6252fa2501aaddf1"
         }
       },
       "yoimiya": {
         "file": "gimi/yoimiya.4e9c9c4c9ae9.glb.gz",
         "size": 570859,
-        "sha256": "4e9c9c4c9ae9d5c839d0cfc65123d12d7235c0407f34e2b753101b969e0e4939"
+        "sha256": "4e9c9c4c9ae9d5c839d0cfc65123d12d7235c0407f34e2b753101b969e0e4939",
+        "props": {
+          "file": "gimi/yoimiya.props.40e8dc252131.glb.gz",
+          "size": 2171324,
+          "sha256": "40e8dc25213133a1dc72691ced3b6603dc46337fac2090c4ebdbcccd0473ea1a"
+        }
       },
       "yumemizuki-mizuki": {
         "file": "gimi/yumemizuki-mizuki.9a84ddbf5683.glb.gz",
         "size": 831244,
-        "sha256": "9a84ddbf5683d5eb6e8e26e91d07d58521b6d957b607cb8caf6646a42d8c5432"
+        "sha256": "9a84ddbf5683d5eb6e8e26e91d07d58521b6d957b607cb8caf6646a42d8c5432",
+        "props": {
+          "file": "gimi/yumemizuki-mizuki.props.55a1f8cf6aa5.glb.gz",
+          "size": 2954950,
+          "sha256": "55a1f8cf6aa534616671bc9930df85497d4f9921287d7e94ce395d0d833328b7"
+        }
       },
       "yun-jin": {
         "file": "gimi/yun-jin.bbfe6a891217.glb.gz",
         "size": 586764,
-        "sha256": "bbfe6a891217a24c6d02afa31ed2980b10ec5235d655584833d920cadc3b3dc8"
+        "sha256": "bbfe6a891217a24c6d02afa31ed2980b10ec5235d655584833d920cadc3b3dc8",
+        "props": {
+          "file": "gimi/yun-jin.props.073df7343e75.glb.gz",
+          "size": 417925,
+          "sha256": "073df7343e755463f20a89651add2cc446cf093a63d4147960a9ad02e38e2777"
+        }
       },
       "zhongli": {
         "file": "gimi/zhongli.def9f598ea98.glb.gz",
         "size": 441811,
-        "sha256": "def9f598ea98d6265a3e6da81136a80e6d866f119d89b5a2db072343d7d7d540"
+        "sha256": "def9f598ea98d6265a3e6da81136a80e6d866f119d89b5a2db072343d7d7d540",
+        "props": {
+          "file": "gimi/zhongli.props.cb407e5c21c3.glb.gz",
+          "size": 801534,
+          "sha256": "cb407e5c21c336902ae128e7cdff615b9a05f0d5d6c05b8da4a8ecafcf1cd635"
+        }
       },
       "zibai": {
         "file": "gimi/zibai.fba1d7dd068f.glb.gz",
         "size": 1088450,
-        "sha256": "fba1d7dd068f6de364a13e378f5ff2378e4443a032c130990437ebd3c2fe197c"
+        "sha256": "fba1d7dd068f6de364a13e378f5ff2378e4443a032c130990437ebd3c2fe197c",
+        "props": {
+          "file": "gimi/zibai.props.92e75862351b.glb.gz",
+          "size": 2723323,
+          "sha256": "92e75862351be43b56d7d80a47fc3c87c6d8e508dc3a58a81fe4e55ad5f6867f"
+        }
       }
     },
     "srmi": {
       "acheron": {
         "file": "srmi/acheron.ab6915ee9fb0.glb.gz",
         "size": 930251,
-        "sha256": "ab6915ee9fb0d90f8b4454cea165063c0666836e8e4e3fc8960b5f2f65003efc"
+        "sha256": "ab6915ee9fb0d90f8b4454cea165063c0666836e8e4e3fc8960b5f2f65003efc",
+        "props": {
+          "file": "srmi/acheron.props.df54c48229d5.glb.gz",
+          "size": 2181242,
+          "sha256": "df54c48229d53129f3807b923b5119d2dc58524277b47c1cdc8e8ea4b0c724ca"
+        }
       },
       "aeon-aha": {
         "file": "srmi/aeon-aha.40615f429cf8.glb.gz",
         "size": 1169133,
-        "sha256": "40615f429cf8a15af58e69e013b4649423e25ee04ae6b8c81c417c450d3b21a6"
+        "sha256": "40615f429cf8a15af58e69e013b4649423e25ee04ae6b8c81c417c450d3b21a6",
+        "props": {
+          "file": "srmi/aeon-aha.props.5c23ab3fa14c.glb.gz",
+          "size": 4290807,
+          "sha256": "5c23ab3fa14c44057b115ec9df0b7515935ac2ec05dda6d92ec434532eb83d88"
+        }
       },
       "aeon-aha-outfit-1": {
         "file": "srmi/aeon-aha-outfit-1.805edfa90789.glb.gz",
         "size": 1049930,
         "sha256": "805edfa907895c56c044559f78c30680ad92dcdf451b1abcb0015553898f143c",
         "props": {
-          "file": "srmi/aeon-aha-outfit-1.props.aa22885e90cf.glb.gz",
-          "size": 4158459,
-          "sha256": "aa22885e90cf2b2054c6362c9c4ccd9b6f3c46f0d7b53c7a5c6b1af6632e8978"
+          "file": "srmi/aeon-aha-outfit-1.props.48eeb364cc33.glb.gz",
+          "size": 5838385,
+          "sha256": "48eeb364cc33a8e48d6026962992ff59780d0ac00397475f487f641d1d2afa40"
         }
       },
       "aglaea": {
         "file": "srmi/aglaea.7c2293a80212.glb.gz",
         "size": 865346,
-        "sha256": "7c2293a80212d7f4bf5de763215c093723ec42c0c0ac8860f8e23f282f91fb4c"
+        "sha256": "7c2293a80212d7f4bf5de763215c093723ec42c0c0ac8860f8e23f282f91fb4c",
+        "props": {
+          "file": "srmi/aglaea.props.0aea944ca1b6.glb.gz",
+          "size": 4527015,
+          "sha256": "0aea944ca1b686c0c78764306c518a2bd1e6f5c44bf86f87a33f7d9b09960861"
+        }
       },
       "anaxa": {
         "file": "srmi/anaxa.6bd610974ddc.glb.gz",
@@ -1139,12 +1694,22 @@
       "archer": {
         "file": "srmi/archer.1c9b755617dd.glb.gz",
         "size": 677288,
-        "sha256": "1c9b755617dd20617d6e16ff15c023ad19e83755dc60a058aeec20053eaf3f70"
+        "sha256": "1c9b755617dd20617d6e16ff15c023ad19e83755dc60a058aeec20053eaf3f70",
+        "props": {
+          "file": "srmi/archer.props.9f51f2b4190f.glb.gz",
+          "size": 352710,
+          "sha256": "9f51f2b4190fb782b8ee7e2076f94b06c86cb09cb35ccda744dabf9019c84950"
+        }
       },
       "argenti": {
         "file": "srmi/argenti.7b9e8bf2bb69.glb.gz",
         "size": 885899,
-        "sha256": "7b9e8bf2bb69cdba3b2f0de72b595815b349f4bcd83af40f5c255fe2047de4c2"
+        "sha256": "7b9e8bf2bb69cdba3b2f0de72b595815b349f4bcd83af40f5c255fe2047de4c2",
+        "props": {
+          "file": "srmi/argenti.props.4a0c3ec2a21c.glb.gz",
+          "size": 1537683,
+          "sha256": "4a0c3ec2a21ce1a51ddd509f16fd781762e379dfaf44efeec80309b30bd589fb"
+        }
       },
       "arlan": {
         "file": "srmi/arlan.ff5cb584d2c6.glb.gz",
@@ -1164,12 +1729,22 @@
       "aventurine": {
         "file": "srmi/aventurine.de1873e7dfe9.glb.gz",
         "size": 751141,
-        "sha256": "de1873e7dfe95f197ecbd4666ddb7c2028cfdaf214d749e666acc99ef8655169"
+        "sha256": "de1873e7dfe95f197ecbd4666ddb7c2028cfdaf214d749e666acc99ef8655169",
+        "props": {
+          "file": "srmi/aventurine.props.e6fe039e6cc7.glb.gz",
+          "size": 90990,
+          "sha256": "e6fe039e6cc781ec80f362b352e8b3cfa2d9be2af0f83fbbdd5ffa85886991b1"
+        }
       },
       "aventurine-waveflair": {
         "file": "srmi/aventurine-waveflair.69c4901dbf10.glb.gz",
         "size": 949277,
-        "sha256": "69c4901dbf10b4057cc3052b9c264d3a5b1697e66904a27f91f6ebff8cad716f"
+        "sha256": "69c4901dbf10b4057cc3052b9c264d3a5b1697e66904a27f91f6ebff8cad716f",
+        "props": {
+          "file": "srmi/aventurine-waveflair.props.a1d58676ca02.glb.gz",
+          "size": 1562577,
+          "sha256": "a1d58676ca02f495196f7781ed6f265f7f77ac50cd5e8297756c64b5f6ddf039"
+        }
       },
       "bailu": {
         "file": "srmi/bailu.8b2d767e53ba.glb.gz",
@@ -1204,7 +1779,12 @@
       "castorice": {
         "file": "srmi/castorice.b2e73faf12e7.glb.gz",
         "size": 909597,
-        "sha256": "b2e73faf12e7df9107eea62057d653e92a28e22f7bd121a72e3d4e3f5bf2e01c"
+        "sha256": "b2e73faf12e7df9107eea62057d653e92a28e22f7bd121a72e3d4e3f5bf2e01c",
+        "props": {
+          "file": "srmi/castorice.props.0a766a6c9797.glb.gz",
+          "size": 2585258,
+          "sha256": "0a766a6c9797ec4fcfc35ef34307e371abdfd914838533e4755510024e844b8f"
+        }
       },
       "castorice-outfit-1": {
         "file": "srmi/castorice-outfit-1.e3c3e139c8f7.glb.gz",
@@ -1214,7 +1794,12 @@
       "cerydra": {
         "file": "srmi/cerydra.019fca65fd9e.glb.gz",
         "size": 1042246,
-        "sha256": "019fca65fd9e7057cb9d3c6a585dc4f7c1b3cc6ee9708a69309d2fa900456904"
+        "sha256": "019fca65fd9e7057cb9d3c6a585dc4f7c1b3cc6ee9708a69309d2fa900456904",
+        "props": {
+          "file": "srmi/cerydra.props.2dc505d4a279.glb.gz",
+          "size": 989058,
+          "sha256": "2dc505d4a279b6f832190b7468cfb0fcef18c5714f521108a68e99e5fb51b03e"
+        }
       },
       "cipher": {
         "file": "srmi/cipher.8d15885bf6b3.glb.gz",
@@ -1229,16 +1814,21 @@
       "cyrene": {
         "file": "srmi/cyrene.2f1b1ca4418e.glb.gz",
         "size": 1292883,
-        "sha256": "2f1b1ca4418ed0ccbbb568d217eccc39417dfa809799e9c7ba3f792625a45f46"
+        "sha256": "2f1b1ca4418ed0ccbbb568d217eccc39417dfa809799e9c7ba3f792625a45f46",
+        "props": {
+          "file": "srmi/cyrene.props.fd263333be7e.glb.gz",
+          "size": 1763035,
+          "sha256": "fd263333be7ea8fc1b8cd34f6f43013ce7d358cf6fa996324e65fe695506f987"
+        }
       },
       "cyrene-outfit-1": {
         "file": "srmi/cyrene-outfit-1.2651273d9cf0.glb.gz",
         "size": 1295203,
         "sha256": "2651273d9cf009e301cedb6a11a00b9f38bde57654649b9ebec95645329cd553",
         "props": {
-          "file": "srmi/cyrene-outfit-1.props.2bf597b4994d.glb.gz",
-          "size": 584760,
-          "sha256": "2bf597b4994d67c6b8c096873568525d33ceb8f54ae7215603dfcfbcc1078663"
+          "file": "srmi/cyrene-outfit-1.props.192a5990817b.glb.gz",
+          "size": 641580,
+          "sha256": "192a5990817b10a1efe14bce8e5cb38993e1d37be3833e1c431a92040183503c"
         }
       },
       "dan-heng": {
@@ -1264,7 +1854,12 @@
       "evanescia": {
         "file": "srmi/evanescia.75ec8f5ecd3b.glb.gz",
         "size": 1110646,
-        "sha256": "75ec8f5ecd3b05fb6b21513791892aef6bddd5a4e240639c70e3029447d1bf7d"
+        "sha256": "75ec8f5ecd3b05fb6b21513791892aef6bddd5a4e240639c70e3029447d1bf7d",
+        "props": {
+          "file": "srmi/evanescia.props.d90a5114444f.glb.gz",
+          "size": 2826623,
+          "sha256": "d90a5114444fa9bf2ce0e8a64af080b1000f9f1d139f05d066c74249bfc9e6ca"
+        }
       },
       "evanescia-outfit-1": {
         "file": "srmi/evanescia-outfit-1.68af5e4ebaa2.glb.gz",
@@ -1274,7 +1869,12 @@
       "evernight": {
         "file": "srmi/evernight.d4b26f8a44bb.glb.gz",
         "size": 852324,
-        "sha256": "d4b26f8a44bbb950cf8c2da07f01bbe06ae4027efb826dbf3cc469c4dff16c5a"
+        "sha256": "d4b26f8a44bbb950cf8c2da07f01bbe06ae4027efb826dbf3cc469c4dff16c5a",
+        "props": {
+          "file": "srmi/evernight.props.530fbe0631bb.glb.gz",
+          "size": 47149,
+          "sha256": "530fbe0631bbf96d9b757747accf41e07e62a2bb35ba2a15da125147fef1c635"
+        }
       },
       "feixiao": {
         "file": "srmi/feixiao.ea16a311a11c.glb.gz",
@@ -1361,9 +1961,9 @@
         "size": 953483,
         "sha256": "a5ab10e3a8d578f3b7344403baf35a8fce0dc20d94a82b9ce6227f0328017642",
         "props": {
-          "file": "srmi/hyacine-outfit-1.props.a2681c808d5d.glb.gz",
-          "size": 1769879,
-          "sha256": "a2681c808d5de379b41726c08ba512961eb24986c8a54974e2e0274fb7561656"
+          "file": "srmi/hyacine-outfit-1.props.a3c0d70b3271.glb.gz",
+          "size": 1772317,
+          "sha256": "a3c0d70b3271f67978319ea3f8962d741df82904c7ebcbe28ba08dbb809e24b0"
         }
       },
       "hysilens": {
@@ -1923,12 +2523,22 @@
       "alice": {
         "file": "zzmi/alice.b872d01741fd.glb.gz",
         "size": 1035105,
-        "sha256": "b872d01741fd1b72db1a685f83a149318e703427765504067352580747b4c87a"
+        "sha256": "b872d01741fd1b72db1a685f83a149318e703427765504067352580747b4c87a",
+        "props": {
+          "file": "zzmi/alice.props.65673426c58d.glb.gz",
+          "size": 2848297,
+          "sha256": "65673426c58db74b1a7c102ee50e74d7e6afce8c7463362116dd2a1faed1536b"
+        }
       },
       "alice-outfit-1": {
         "file": "zzmi/alice-outfit-1.43c4ad7aaf56.glb.gz",
         "size": 1102964,
-        "sha256": "43c4ad7aaf56e5386ac6f91ebebe4365e838f493401f01fe55a4a5fc0817cdd6"
+        "sha256": "43c4ad7aaf56e5386ac6f91ebebe4365e838f493401f01fe55a4a5fc0817cdd6",
+        "props": {
+          "file": "zzmi/alice-outfit-1.props.e0737bfa2da2.glb.gz",
+          "size": 2498477,
+          "sha256": "e0737bfa2da22d202af94e30a5033d8b197cf896c0faa9ac17caf798dcba90cd"
+        }
       },
       "anby": {
         "file": "zzmi/anby.c53d942ba4df.glb.gz",
@@ -1938,37 +2548,72 @@
       "anton": {
         "file": "zzmi/anton.5c7c0f53a93f.glb.gz",
         "size": 930863,
-        "sha256": "5c7c0f53a93f640469d9f7c65a2e191da95ab570eaa77a275d45a99a54642b4c"
+        "sha256": "5c7c0f53a93f640469d9f7c65a2e191da95ab570eaa77a275d45a99a54642b4c",
+        "props": {
+          "file": "zzmi/anton.props.82903e0d7d39.glb.gz",
+          "size": 995924,
+          "sha256": "82903e0d7d39ca1f0244c7c0ac676c3dbbb9370e458bec098ac51a98b96b58cd"
+        }
       },
       "aria": {
         "file": "zzmi/aria.aca31211af97.glb.gz",
         "size": 1220358,
-        "sha256": "aca31211af97ce9e70a507dff37fb7b312227e0fae4024580fcad8f53d34c4fa"
+        "sha256": "aca31211af97ce9e70a507dff37fb7b312227e0fae4024580fcad8f53d34c4fa",
+        "props": {
+          "file": "zzmi/aria.props.11ba3a1fd54e.glb.gz",
+          "size": 1218600,
+          "sha256": "11ba3a1fd54e1514440884f7abaebadaaf779e0c1040bcab38290abe7bb80bce"
+        }
       },
       "aria-outfit-1": {
         "file": "zzmi/aria-outfit-1.1107b266734e.glb.gz",
         "size": 1314595,
-        "sha256": "1107b266734e575852032abe1a2fa50e199e21461ffc3c41df6867e7a9e23278"
+        "sha256": "1107b266734e575852032abe1a2fa50e199e21461ffc3c41df6867e7a9e23278",
+        "props": {
+          "file": "zzmi/aria-outfit-1.props.01b9a18e3902.glb.gz",
+          "size": 2556142,
+          "sha256": "01b9a18e3902e585214685860af0a23e8226838846189e25b94a342d2b063154"
+        }
       },
       "aria-outfit-2": {
         "file": "zzmi/aria-outfit-2.c3f29ae3e044.glb.gz",
         "size": 1020117,
-        "sha256": "c3f29ae3e044ef3e5cabf58f0c985173b71e2b55a07cbe52881da51c18ca2e40"
+        "sha256": "c3f29ae3e044ef3e5cabf58f0c985173b71e2b55a07cbe52881da51c18ca2e40",
+        "props": {
+          "file": "zzmi/aria-outfit-2.props.b50cf85e3b55.glb.gz",
+          "size": 1218605,
+          "sha256": "b50cf85e3b55454d943b9934c85bbe9811c637b656ac5a6515a4d51da22e58a0"
+        }
       },
       "astra-yao": {
         "file": "zzmi/astra-yao.4cc2195f71dc.glb.gz",
         "size": 1147471,
-        "sha256": "4cc2195f71dce8f9e944139b2fadd94152720ba8f2e87d7f5ebea299388c9d1d"
+        "sha256": "4cc2195f71dce8f9e944139b2fadd94152720ba8f2e87d7f5ebea299388c9d1d",
+        "props": {
+          "file": "zzmi/astra-yao.props.f54207c2e64f.glb.gz",
+          "size": 3608781,
+          "sha256": "f54207c2e64f575c4891ee5771c40c4dee8d8715136440bbf536ac32de9b8e08"
+        }
       },
       "astra-yao-outfit-1": {
         "file": "zzmi/astra-yao-outfit-1.8f066e30ba04.glb.gz",
         "size": 1177133,
-        "sha256": "8f066e30ba046b0165637f0cf6d8a3d76dd670971edae126cd05be027a7e44fa"
+        "sha256": "8f066e30ba046b0165637f0cf6d8a3d76dd670971edae126cd05be027a7e44fa",
+        "props": {
+          "file": "zzmi/astra-yao-outfit-1.props.e9c6a082acdf.glb.gz",
+          "size": 3608794,
+          "sha256": "e9c6a082acdfc665e36f04ae77bf2992fcc46d652efb255789205d6e322470e1"
+        }
       },
       "banyue": {
         "file": "zzmi/banyue.ca2566ff962e.glb.gz",
         "size": 1033968,
-        "sha256": "ca2566ff962e3c26c73bc042f37501413bd319b9b33270b76fa33962e08062a5"
+        "sha256": "ca2566ff962e3c26c73bc042f37501413bd319b9b33270b76fa33962e08062a5",
+        "props": {
+          "file": "zzmi/banyue.props.9e41de2e9d94.glb.gz",
+          "size": 4576080,
+          "sha256": "9e41de2e9d941a351b0c262491ce6933eabcd88a5ae6ca5402b96ab71c599c42"
+        }
       },
       "belle": {
         "file": "zzmi/belle.413fe7689493.glb.gz",
@@ -1978,12 +2623,22 @@
       "ben": {
         "file": "zzmi/ben.e5fcb6e3685c.glb.gz",
         "size": 1022886,
-        "sha256": "e5fcb6e3685c9baa15bd3aa0c5fb79b96fe88240d7101c698c57e53abb970daa"
+        "sha256": "e5fcb6e3685c9baa15bd3aa0c5fb79b96fe88240d7101c698c57e53abb970daa",
+        "props": {
+          "file": "zzmi/ben.props.16b4e985fe0d.glb.gz",
+          "size": 1672219,
+          "sha256": "16b4e985fe0de8095ec47d7c7281c81f75ff331fd4883d5f43f391321a214862"
+        }
       },
       "billy": {
         "file": "zzmi/billy.d74b1a1e4b98.glb.gz",
         "size": 670740,
-        "sha256": "d74b1a1e4b98e443e335cdd8bc7a0cb60f9df918caa658e3993bc9928d0fb466"
+        "sha256": "d74b1a1e4b98e443e335cdd8bc7a0cb60f9df918caa658e3993bc9928d0fb466",
+        "props": {
+          "file": "zzmi/billy.props.53e2079fb24e.glb.gz",
+          "size": 827415,
+          "sha256": "53e2079fb24e0aff2d4ca20d0c6379a03fc951a3176a6e5e333c92e40b48477d"
+        }
       },
       "burnice": {
         "file": "zzmi/burnice.4cbd6a453a0d.glb.gz",
@@ -1993,157 +2648,312 @@
       "caesar": {
         "file": "zzmi/caesar.c973af88082c.glb.gz",
         "size": 1110544,
-        "sha256": "c973af88082c1027dfed87927997613cf9871b06a71313389edec600b19923b7"
+        "sha256": "c973af88082c1027dfed87927997613cf9871b06a71313389edec600b19923b7",
+        "props": {
+          "file": "zzmi/caesar.props.3611d9a74478.glb.gz",
+          "size": 2213260,
+          "sha256": "3611d9a74478621190b699d723dbcae816dcfdaf56137f832e628351e586b4c3"
+        }
       },
       "cissia": {
         "file": "zzmi/cissia.44f086bf5cee.glb.gz",
         "size": 1382228,
-        "sha256": "44f086bf5cee3adab44bfceebbf10384b9a649ed4b77fd7de5abadd41d7cc3db"
+        "sha256": "44f086bf5cee3adab44bfceebbf10384b9a649ed4b77fd7de5abadd41d7cc3db",
+        "props": {
+          "file": "zzmi/cissia.props.0ac2b0fb926b.glb.gz",
+          "size": 5117763,
+          "sha256": "0ac2b0fb926bfe3b0c1c7084d0c78227d4f456a3b1eb4aae4ce798feef998071"
+        }
       },
       "claret": {
         "file": "zzmi/claret.368864ece35c.glb.gz",
         "size": 1569299,
-        "sha256": "368864ece35c00f87c96851a5fba239620b4237407bf1ad5b28383a442e0dc8d"
+        "sha256": "368864ece35c00f87c96851a5fba239620b4237407bf1ad5b28383a442e0dc8d",
+        "props": {
+          "file": "zzmi/claret.props.31dbafd3a486.glb.gz",
+          "size": 3266270,
+          "sha256": "31dbafd3a486bf057f78739100e79669595d09f4fc58a6c84ca16bbc1a22c4b1"
+        }
       },
       "corin": {
         "file": "zzmi/corin.2b0750f987d6.glb.gz",
         "size": 936501,
-        "sha256": "2b0750f987d660f92120587936516e176e9c733fd43a453b50c5c0aab13d4500"
+        "sha256": "2b0750f987d660f92120587936516e176e9c733fd43a453b50c5c0aab13d4500",
+        "props": {
+          "file": "zzmi/corin.props.83b7b158a006.glb.gz",
+          "size": 1357682,
+          "sha256": "83b7b158a00667c1698fa72d02f98879f5fbbe4a9e483e54e2ea180eabda20a3"
+        }
       },
       "dialyn": {
         "file": "zzmi/dialyn.41c49cc5c258.glb.gz",
         "size": 1269432,
-        "sha256": "41c49cc5c25824ee4c9d8afad6b57cfcd2e29117f7b1809872f6d0dfef4c2285"
+        "sha256": "41c49cc5c25824ee4c9d8afad6b57cfcd2e29117f7b1809872f6d0dfef4c2285",
+        "props": {
+          "file": "zzmi/dialyn.props.aa42133b42f4.glb.gz",
+          "size": 1411108,
+          "sha256": "aa42133b42f4a79e8d0003a292072cb33cfb4b6b0b019f64267cf8dd81238943"
+        }
       },
       "dracaene-sunbringer": {
         "file": "zzmi/dracaene-sunbringer.43451e543f77.glb.gz",
         "size": 1200523,
-        "sha256": "43451e543f7708addedb037fa2a3d706929cfdf05577e0fe87143ed2fb7bc3eb"
+        "sha256": "43451e543f7708addedb037fa2a3d706929cfdf05577e0fe87143ed2fb7bc3eb",
+        "props": {
+          "file": "zzmi/dracaene-sunbringer.props.dd6b824c4f6f.glb.gz",
+          "size": 1533993,
+          "sha256": "dd6b824c4f6fccf7d508e982a463bb2d46d3ee84740b14913599ef93b631b820"
+        }
       },
       "dracaene-sunbringer-outfit-1": {
         "file": "zzmi/dracaene-sunbringer-outfit-1.4163edfb7165.glb.gz",
         "size": 1400419,
-        "sha256": "4163edfb7165f4af87104412a65cbc18f30bd4e941977320b0de8472c5a21e18"
+        "sha256": "4163edfb7165f4af87104412a65cbc18f30bd4e941977320b0de8472c5a21e18",
+        "props": {
+          "file": "zzmi/dracaene-sunbringer-outfit-1.props.b6e35f5c4d1c.glb.gz",
+          "size": 1533817,
+          "sha256": "b6e35f5c4d1ce289f91fa5c7ea5401b2eab08cc82712bc552d2411646adf119e"
+        }
       },
       "ellen": {
         "file": "zzmi/ellen.3ab7f54ae280.glb.gz",
         "size": 1055074,
-        "sha256": "3ab7f54ae280097110c58396ebd043adbe3e396815ea8249c7d52c2a18cdf90a"
+        "sha256": "3ab7f54ae280097110c58396ebd043adbe3e396815ea8249c7d52c2a18cdf90a",
+        "props": {
+          "file": "zzmi/ellen.props.d064f2bf6696.glb.gz",
+          "size": 2304610,
+          "sha256": "d064f2bf66968fed612b9b7b0436c5f1c648810cbb68552465d27999098ac711"
+        }
       },
       "ellen-outfit-1": {
         "file": "zzmi/ellen-outfit-1.dd14f536ee1f.glb.gz",
         "size": 674277,
-        "sha256": "dd14f536ee1fe9e32ca87db35d82b2b616f74f28255041ed10b79264e9feb76c"
+        "sha256": "dd14f536ee1fe9e32ca87db35d82b2b616f74f28255041ed10b79264e9feb76c",
+        "props": {
+          "file": "zzmi/ellen-outfit-1.props.e21b1574f3c7.glb.gz",
+          "size": 2284368,
+          "sha256": "e21b1574f3c73de6547fc3cf1564ac5cd73f8b8f21f53685a73bee3a1b057b79"
+        }
       },
       "evelyn": {
         "file": "zzmi/evelyn.d44ed6e984d0.glb.gz",
         "size": 963548,
-        "sha256": "d44ed6e984d00077edfc6b50b77668f6165ec84c80482fd2d22ee38cf016b98c"
+        "sha256": "d44ed6e984d00077edfc6b50b77668f6165ec84c80482fd2d22ee38cf016b98c",
+        "props": {
+          "file": "zzmi/evelyn.props.c868c5596774.glb.gz",
+          "size": 11937089,
+          "sha256": "c868c55967748bbfa3693fe89ab7c82ef663a739e88531b27cb840757f4b0c58"
+        }
       },
       "grace": {
         "file": "zzmi/grace.9fbd1680f933.glb.gz",
         "size": 978329,
-        "sha256": "9fbd1680f933a408cdc56b0bb5796f7951c77b6533c838fa3fa0ebea5f38384e"
+        "sha256": "9fbd1680f933a408cdc56b0bb5796f7951c77b6533c838fa3fa0ebea5f38384e",
+        "props": {
+          "file": "zzmi/grace.props.3153e612fa59.glb.gz",
+          "size": 7737262,
+          "sha256": "3153e612fa5958f2e2a4b775334a2aa6a234472096bc1c794df1323fbb36fb14"
+        }
       },
       "harumasa": {
         "file": "zzmi/harumasa.e1acea74b964.glb.gz",
         "size": 1007173,
-        "sha256": "e1acea74b964a186b83c776a822ed0bb322b274384e217c8109fae92256d3089"
+        "sha256": "e1acea74b964a186b83c776a822ed0bb322b274384e217c8109fae92256d3089",
+        "props": {
+          "file": "zzmi/harumasa.props.2ce42b002764.glb.gz",
+          "size": 3926324,
+          "sha256": "2ce42b0027649e9bef8fd5e6e8dcf35b204c89569671b877673c163c47dd9572"
+        }
       },
       "hugo": {
         "file": "zzmi/hugo.1ba74f2a9cb2.glb.gz",
         "size": 1148125,
-        "sha256": "1ba74f2a9cb292b9d5a5980367b3a3454525346f208b8ad0289135b0cff0c0b8"
+        "sha256": "1ba74f2a9cb292b9d5a5980367b3a3454525346f208b8ad0289135b0cff0c0b8",
+        "props": {
+          "file": "zzmi/hugo.props.4b7fd45f2835.glb.gz",
+          "size": 5377388,
+          "sha256": "4b7fd45f283500e0bc222e7788145ef6ba5d5799cd7bc9cf4ce0468c0a5e1cc8"
+        }
       },
       "jane": {
         "file": "zzmi/jane.22f7b5b66dff.glb.gz",
         "size": 1134582,
-        "sha256": "22f7b5b66dffa3bc4778a6a68928659cc65be7f116172a7ab8f1dbba471e129e"
+        "sha256": "22f7b5b66dffa3bc4778a6a68928659cc65be7f116172a7ab8f1dbba471e129e",
+        "props": {
+          "file": "zzmi/jane.props.28ca53dfd7a0.glb.gz",
+          "size": 3566383,
+          "sha256": "28ca53dfd7a0742d163ead694cb3609cff2d850fb7e3258ff57f8adae9f9e94a"
+        }
       },
       "jane-outfit-1": {
         "file": "zzmi/jane-outfit-1.a96d36c42005.glb.gz",
         "size": 1161330,
-        "sha256": "a96d36c420056ed31e747e69f8fe3d7c2a6b641349ac11daba3e89801d1bb5ea"
+        "sha256": "a96d36c420056ed31e747e69f8fe3d7c2a6b641349ac11daba3e89801d1bb5ea",
+        "props": {
+          "file": "zzmi/jane-outfit-1.props.95e3d9db026e.glb.gz",
+          "size": 3594277,
+          "sha256": "95e3d9db026e6f0c85af8f6391c11774823faf63518fe285ce39873f1c38b8c5"
+        }
       },
       "ju-fufu": {
         "file": "zzmi/ju-fufu.6186a347fc92.glb.gz",
         "size": 901207,
-        "sha256": "6186a347fc92f76f8c03adcbd0d8098d3a142d0d7c9c2869d5bf11eacdbe3143"
+        "sha256": "6186a347fc92f76f8c03adcbd0d8098d3a142d0d7c9c2869d5bf11eacdbe3143",
+        "props": {
+          "file": "zzmi/ju-fufu.props.a9711d977b3a.glb.gz",
+          "size": 10687454,
+          "sha256": "a9711d977b3af6093cfe2c11d71ea387f0ea188cccd76598a06d58b18915ad2c"
+        }
       },
       "koleda": {
         "file": "zzmi/koleda.7228a114638e.glb.gz",
         "size": 904973,
-        "sha256": "7228a114638e395e244ca0159e0fa9cd07cacad348611b15eca848583e782286"
+        "sha256": "7228a114638e395e244ca0159e0fa9cd07cacad348611b15eca848583e782286",
+        "props": {
+          "file": "zzmi/koleda.props.80f365cfa365.glb.gz",
+          "size": 1823962,
+          "sha256": "80f365cfa3652a5509c81102179770d63d6b6753415096c572af90736a3b2c1d"
+        }
       },
       "lighter": {
         "file": "zzmi/lighter.fdc4d89fc6f9.glb.gz",
         "size": 926352,
-        "sha256": "fdc4d89fc6f9fed52f6d9bbf285ebf12c58d45f803beccd5cb1efe9b2473f1a9"
+        "sha256": "fdc4d89fc6f9fed52f6d9bbf285ebf12c58d45f803beccd5cb1efe9b2473f1a9",
+        "props": {
+          "file": "zzmi/lighter.props.8e5a230df0ea.glb.gz",
+          "size": 2427521,
+          "sha256": "8e5a230df0eaeaf794cc7ffb46c5c38871d651cb4544f1706826e84f519deced"
+        }
       },
       "lindverne-sunbringer": {
         "file": "zzmi/lindverne-sunbringer.ff1c228a0eb3.glb.gz",
         "size": 1457142,
-        "sha256": "ff1c228a0eb3d7a45499dd5eee6cfac74c5deb33a3b870b9f741c6cf3c961c81"
+        "sha256": "ff1c228a0eb3d7a45499dd5eee6cfac74c5deb33a3b870b9f741c6cf3c961c81",
+        "props": {
+          "file": "zzmi/lindverne-sunbringer.props.3e2660169f19.glb.gz",
+          "size": 3417912,
+          "sha256": "3e2660169f19d2a3125afa33d63a6e586082bfdc73045cabb78c64a89ec00c09"
+        }
       },
       "lindverne-sunbringer-outfit-1": {
         "file": "zzmi/lindverne-sunbringer-outfit-1.e11747408bf1.glb.gz",
         "size": 1650230,
-        "sha256": "e11747408bf109d23173185591b89d04acae947fc333f364e5076e8d24c008cc"
+        "sha256": "e11747408bf109d23173185591b89d04acae947fc333f364e5076e8d24c008cc",
+        "props": {
+          "file": "zzmi/lindverne-sunbringer-outfit-1.props.0a838618ad05.glb.gz",
+          "size": 3418376,
+          "sha256": "0a838618ad05431f77209730b1d49797fcfe2070822dda61210d21362305b6a4"
+        }
       },
       "lucia": {
         "file": "zzmi/lucia.322ae96ba479.glb.gz",
         "size": 1322911,
-        "sha256": "322ae96ba479b3b7d5efed8cef622f51f6b346ea01b62e07008ff9f4b284d6ac"
+        "sha256": "322ae96ba479b3b7d5efed8cef622f51f6b346ea01b62e07008ff9f4b284d6ac",
+        "props": {
+          "file": "zzmi/lucia.props.69b07327717e.glb.gz",
+          "size": 2540487,
+          "sha256": "69b07327717e151f4e1a39c66fdda60257b2b7fd7284328921c804f2716d20d3"
+        }
       },
       "lucy": {
         "file": "zzmi/lucy.de6a2d1912ae.glb.gz",
         "size": 955863,
-        "sha256": "de6a2d1912ae6ae78c2712c0e5cf877e27edc7e949480d0ceb390e869816dbd3"
+        "sha256": "de6a2d1912ae6ae78c2712c0e5cf877e27edc7e949480d0ceb390e869816dbd3",
+        "props": {
+          "file": "zzmi/lucy.props.35a0599c071a.glb.gz",
+          "size": 1231924,
+          "sha256": "35a0599c071a763d8c2c151984980585884bea9179673a0962953c57175ca056"
+        }
       },
       "lucy-outfit-1": {
         "file": "zzmi/lucy-outfit-1.c2249a04d24b.glb.gz",
         "size": 981240,
-        "sha256": "c2249a04d24b449134885b71b8a6e10090f4afbd8791b99a385750e1ddf23dd0"
+        "sha256": "c2249a04d24b449134885b71b8a6e10090f4afbd8791b99a385750e1ddf23dd0",
+        "props": {
+          "file": "zzmi/lucy-outfit-1.props.233e670ee4c6.glb.gz",
+          "size": 3702056,
+          "sha256": "233e670ee4c6ea5b83f4cc6be5029f66a6da966a9425c2efd41113d805c71e3e"
+        }
       },
       "lycaon": {
         "file": "zzmi/lycaon.49d03715d0e2.glb.gz",
         "size": 1153441,
-        "sha256": "49d03715d0e2901d2a82743dbda3a881a32ac385c303ddd4448bedad6c6636fc"
+        "sha256": "49d03715d0e2901d2a82743dbda3a881a32ac385c303ddd4448bedad6c6636fc",
+        "props": {
+          "file": "zzmi/lycaon.props.74460a621181.glb.gz",
+          "size": 2099557,
+          "sha256": "74460a621181f78be1166efeeaa8a178ef459453e26cc6f3197f3d0baf7742f1"
+        }
       },
       "manato": {
         "file": "zzmi/manato.1a5759f11f3a.glb.gz",
         "size": 1275898,
-        "sha256": "1a5759f11f3aed7d7b7a7768c15ad2ea22aae80f1add3682041021fbd2a53ae8"
+        "sha256": "1a5759f11f3aed7d7b7a7768c15ad2ea22aae80f1add3682041021fbd2a53ae8",
+        "props": {
+          "file": "zzmi/manato.props.82488c670e51.glb.gz",
+          "size": 2529483,
+          "sha256": "82488c670e5136db11ca156dea97bf743951c0b18afb5ebcca50b9d0095aef6f"
+        }
       },
       "manato-outfit-1": {
         "file": "zzmi/manato-outfit-1.52308ad11bcb.glb.gz",
         "size": 1276106,
-        "sha256": "52308ad11bcb70da5aa782777fbb8a320d69f1de7a1f7af2ece9b3164be0dadd"
+        "sha256": "52308ad11bcb70da5aa782777fbb8a320d69f1de7a1f7af2ece9b3164be0dadd",
+        "props": {
+          "file": "zzmi/manato-outfit-1.props.e1f5c7fceaa1.glb.gz",
+          "size": 2869583,
+          "sha256": "e1f5c7fceaa1d4bff6c56b9976340c2f623b5e33180b50e90cbabfce89251c74"
+        }
       },
       "miyabi": {
         "file": "zzmi/miyabi.77babb8857c6.glb.gz",
         "size": 1208502,
-        "sha256": "77babb8857c6dceff9e57da858b9e3bfb5ec914cd445394ba0d8b156ac9a4cc0"
+        "sha256": "77babb8857c6dceff9e57da858b9e3bfb5ec914cd445394ba0d8b156ac9a4cc0",
+        "props": {
+          "file": "zzmi/miyabi.props.1546ffaf5062.glb.gz",
+          "size": 1861656,
+          "sha256": "1546ffaf50621e6a80a966497a4d5005e9e9ebe91bc05ad71f20a8956b9e38d2"
+        }
       },
       "miyabi-outfit-1": {
         "file": "zzmi/miyabi-outfit-1.e3376d3950c4.glb.gz",
         "size": 1279524,
-        "sha256": "e3376d3950c4479ba53bd63c693afde22b50301faeaeaf5cbce2180ed2c2797a"
+        "sha256": "e3376d3950c4479ba53bd63c693afde22b50301faeaeaf5cbce2180ed2c2797a",
+        "props": {
+          "file": "zzmi/miyabi-outfit-1.props.8308773c3a02.glb.gz",
+          "size": 4184015,
+          "sha256": "8308773c3a0225d0e3bcfce7820769324e4fb15acd3568493ee7f2e09ea28e58"
+        }
       },
       "nangong-yu": {
         "file": "zzmi/nangong-yu.dad3bb3f8972.glb.gz",
         "size": 1066230,
-        "sha256": "dad3bb3f8972c9b526a4561eed7910fac13a8c67f224e65d81b8ac1d9e6864d0"
+        "sha256": "dad3bb3f8972c9b526a4561eed7910fac13a8c67f224e65d81b8ac1d9e6864d0",
+        "props": {
+          "file": "zzmi/nangong-yu.props.ee5b5b7decd0.glb.gz",
+          "size": 2532833,
+          "sha256": "ee5b5b7decd0c732f1027eb759ad9fff743becec78bbf612e020f7b35423f763"
+        }
       },
       "nangong-yu-outfit-1": {
         "file": "zzmi/nangong-yu-outfit-1.5d01921a406f.glb.gz",
         "size": 1172381,
-        "sha256": "5d01921a406f0e5059f48456d238b36d5c8a66335e73547a0e8511107bc04589"
+        "sha256": "5d01921a406f0e5059f48456d238b36d5c8a66335e73547a0e8511107bc04589",
+        "props": {
+          "file": "zzmi/nangong-yu-outfit-1.props.6d97c226e116.glb.gz",
+          "size": 2536826,
+          "sha256": "6d97c226e1164388e48ee405ef0d667cc645ddb364f686c2325a13965940b1c8"
+        }
       },
       "nangong-yu-outfit-2": {
         "file": "zzmi/nangong-yu-outfit-2.069c44dce6b7.glb.gz",
         "size": 899086,
-        "sha256": "069c44dce6b7abf8e5ead93b3552004641b815b53d3387859d9ada1f1f398092"
+        "sha256": "069c44dce6b7abf8e5ead93b3552004641b815b53d3387859d9ada1f1f398092",
+        "props": {
+          "file": "zzmi/nangong-yu-outfit-2.props.d571d70dc6f0.glb.gz",
+          "size": 2532871,
+          "sha256": "d571d70dc6f0c69aee8325f98ae6a3bfe8bcf2cc030cb02451dcb3abb57ce9a0"
+        }
       },
       "nekomata": {
         "file": "zzmi/nekomata.45438bd966ef.glb.gz",
@@ -2153,87 +2963,172 @@
       "nicole": {
         "file": "zzmi/nicole.c8d07858ac68.glb.gz",
         "size": 988578,
-        "sha256": "c8d07858ac6807341fb743b152d204ce13d84985b7144a8913b2e49409a16a0d"
+        "sha256": "c8d07858ac6807341fb743b152d204ce13d84985b7144a8913b2e49409a16a0d",
+        "props": {
+          "file": "zzmi/nicole.props.c16d7fe98a14.glb.gz",
+          "size": 2974222,
+          "sha256": "c16d7fe98a14e83caadae421a55cf0198daeb0630629d2dcedc94bc688976a9c"
+        }
       },
       "nicole-outfit-1": {
         "file": "zzmi/nicole-outfit-1.e99ca514d0a8.glb.gz",
         "size": 991470,
-        "sha256": "e99ca514d0a8dc81d75285b12ee73febe428789fb0844804f14146e334a681d5"
+        "sha256": "e99ca514d0a8dc81d75285b12ee73febe428789fb0844804f14146e334a681d5",
+        "props": {
+          "file": "zzmi/nicole-outfit-1.props.c30c6eb11ef5.glb.gz",
+          "size": 7283498,
+          "sha256": "c30c6eb11ef59bd692b042622fffa4ae8a5bc412cb8d94bdaf8eab57ecfee9c7"
+        }
       },
       "norma": {
         "file": "zzmi/norma.4cac2aa448e0.glb.gz",
         "size": 1220890,
-        "sha256": "4cac2aa448e008e5f08514d39735b7dd49ae0c9d77eae7f7639f5398ccfb5712"
+        "sha256": "4cac2aa448e008e5f08514d39735b7dd49ae0c9d77eae7f7639f5398ccfb5712",
+        "props": {
+          "file": "zzmi/norma.props.bbb2628ddaf9.glb.gz",
+          "size": 5079113,
+          "sha256": "bbb2628ddaf974edfb585bf641be42c82b7d9b4018d61e72cbf41a80f1b11739"
+        }
       },
       "orphie-magus": {
         "file": "zzmi/orphie-magus.d23c0a517a05.glb.gz",
         "size": 1152019,
-        "sha256": "d23c0a517a05467b44192df1af17f1e43698f78dc15ae7eb24c2d8f659677795"
+        "sha256": "d23c0a517a05467b44192df1af17f1e43698f78dc15ae7eb24c2d8f659677795",
+        "props": {
+          "file": "zzmi/orphie-magus.props.1e2722894905.glb.gz",
+          "size": 3044319,
+          "sha256": "1e2722894905bfced4b3f361dd323fc06ab9eced3bde49a8c4607099b624a0eb"
+        }
       },
       "pan-yinhu": {
         "file": "zzmi/pan-yinhu.1463e74b9dfc.glb.gz",
         "size": 1040988,
-        "sha256": "1463e74b9dfcedcd3b91c07198c5615f45bf6d4f3b1ecd86c099355e174804c4"
+        "sha256": "1463e74b9dfcedcd3b91c07198c5615f45bf6d4f3b1ecd86c099355e174804c4",
+        "props": {
+          "file": "zzmi/pan-yinhu.props.7983f946f670.glb.gz",
+          "size": 1881104,
+          "sha256": "7983f946f670ce71574e271fadd456045018f202690e5dd696fe6242081d5002"
+        }
       },
       "pan-yinhu-outfit-1": {
         "file": "zzmi/pan-yinhu-outfit-1.855ab93a7cec.glb.gz",
         "size": 975664,
-        "sha256": "855ab93a7cec911723bc9314158fe12623be479b091c02d626d9492a73eed3e3"
+        "sha256": "855ab93a7cec911723bc9314158fe12623be479b091c02d626d9492a73eed3e3",
+        "props": {
+          "file": "zzmi/pan-yinhu-outfit-1.props.239d58c9236f.glb.gz",
+          "size": 1645276,
+          "sha256": "239d58c9236fdc5d6bc8b6941b186bda2a9410231eee380bcf72965ced5d731d"
+        }
       },
       "phoenix": {
         "file": "zzmi/phoenix.c9211bf4a5ec.glb.gz",
         "size": 1422155,
-        "sha256": "c9211bf4a5ec8669b952d0c88fd4b7a31ac84b017867183cb4329e887b68f34c"
+        "sha256": "c9211bf4a5ec8669b952d0c88fd4b7a31ac84b017867183cb4329e887b68f34c",
+        "props": {
+          "file": "zzmi/phoenix.props.482e4f82f43f.glb.gz",
+          "size": 4186434,
+          "sha256": "482e4f82f43fef9fe1e149e115b8b6c8c014070e4432a3ffab4f8eda661edd06"
+        }
       },
       "phoenix-outfit-1": {
         "file": "zzmi/phoenix-outfit-1.d86a60592f57.glb.gz",
         "size": 1382606,
-        "sha256": "d86a60592f5758f7e73aa0feae9a7e5ea7bafd63deba8b3e62ef2353ed390ec6"
+        "sha256": "d86a60592f5758f7e73aa0feae9a7e5ea7bafd63deba8b3e62ef2353ed390ec6",
+        "props": {
+          "file": "zzmi/phoenix-outfit-1.props.9523c01cf66b.glb.gz",
+          "size": 4198868,
+          "sha256": "9523c01cf66bf9860eb7245659d70840fe5ba7576c1333572d15ac8634006d3c"
+        }
       },
       "phoenix-outfit-2": {
         "file": "zzmi/phoenix-outfit-2.461a882daeca.glb.gz",
         "size": 1382861,
-        "sha256": "461a882daeca78657746622285646b9147999ad1d7934a81c03f7aa8d424cf10"
+        "sha256": "461a882daeca78657746622285646b9147999ad1d7934a81c03f7aa8d424cf10",
+        "props": {
+          "file": "zzmi/phoenix-outfit-2.props.4ed3894d1bb4.glb.gz",
+          "size": 4198746,
+          "sha256": "4ed3894d1bb405ede76df137771178c72381442bc32b768e6f24304fc640b463"
+        }
       },
       "piper": {
         "file": "zzmi/piper.738dbc2c0b9c.glb.gz",
         "size": 831802,
-        "sha256": "738dbc2c0b9cc29cda54284fb9161238bea2329485a1a05a1416b3bef865cd8f"
+        "sha256": "738dbc2c0b9cc29cda54284fb9161238bea2329485a1a05a1416b3bef865cd8f",
+        "props": {
+          "file": "zzmi/piper.props.7d06b8440339.glb.gz",
+          "size": 2173619,
+          "sha256": "7d06b8440339bbae6a27e65b2362d99c0d5a2700940168c5768499ea8a35eeec"
+        }
       },
       "promeia": {
         "file": "zzmi/promeia.842971d22020.glb.gz",
         "size": 1743495,
-        "sha256": "842971d220209ca69d90b4e529fec9221f9d3e7c8efbbf768a3293a70a562b2b"
+        "sha256": "842971d220209ca69d90b4e529fec9221f9d3e7c8efbbf768a3293a70a562b2b",
+        "props": {
+          "file": "zzmi/promeia.props.4e0430340abe.glb.gz",
+          "size": 3799523,
+          "sha256": "4e0430340abe84166c55a13a94ce15eb1d128357b4436ad32c2942d87082e45c"
+        }
       },
       "pulchra": {
         "file": "zzmi/pulchra.a3d444151846.glb.gz",
         "size": 1033066,
-        "sha256": "a3d444151846ff7dafdbc5544a2ae445d6d856e05ccb3db54e5f3bd64292bd52"
+        "sha256": "a3d444151846ff7dafdbc5544a2ae445d6d856e05ccb3db54e5f3bd64292bd52",
+        "props": {
+          "file": "zzmi/pulchra.props.77101892068a.glb.gz",
+          "size": 2587884,
+          "sha256": "77101892068a7c67b8962a25270167928783db5f0b416600739e3e6a475b7994"
+        }
       },
       "pyrois": {
         "file": "zzmi/pyrois.980d76f0d416.glb.gz",
         "size": 598415,
-        "sha256": "980d76f0d4166e0b8450c7ca66065d8cd4cdd34ec7033774fbb9e9a44857c744"
+        "sha256": "980d76f0d4166e0b8450c7ca66065d8cd4cdd34ec7033774fbb9e9a44857c744",
+        "props": {
+          "file": "zzmi/pyrois.props.8671b412de71.glb.gz",
+          "size": 3159384,
+          "sha256": "8671b412de71895b70c47a9f94d37ddd7c34b5823d0b4fa4ac444b54d8fc25d0"
+        }
       },
       "qingyi": {
         "file": "zzmi/qingyi.e3f02d2d176b.glb.gz",
         "size": 1006124,
-        "sha256": "e3f02d2d176b6b2bef88017df4f2171b79b5a1d1212857c289dfcad8119c2d1b"
+        "sha256": "e3f02d2d176b6b2bef88017df4f2171b79b5a1d1212857c289dfcad8119c2d1b",
+        "props": {
+          "file": "zzmi/qingyi.props.959cb5e11730.glb.gz",
+          "size": 3601918,
+          "sha256": "959cb5e11730f6754aa46ca6dba81c44a88e4a62f95cbe05df70d10576ebaec2"
+        }
       },
       "remielle": {
         "file": "zzmi/remielle.59c579e07c3c.glb.gz",
         "size": 1801921,
-        "sha256": "59c579e07c3c4f0a4c153c93a0701cd14b79bf781a53bdb66af92d7181a7fc8a"
+        "sha256": "59c579e07c3c4f0a4c153c93a0701cd14b79bf781a53bdb66af92d7181a7fc8a",
+        "props": {
+          "file": "zzmi/remielle.props.9cac921ed141.glb.gz",
+          "size": 8379318,
+          "sha256": "9cac921ed1419ad2b8f66028bc03e31f5983db17d3889c229a29ebc209386d57"
+        }
       },
       "remielle-outfit-1": {
         "file": "zzmi/remielle-outfit-1.c4ddc755be00.glb.gz",
         "size": 1861936,
-        "sha256": "c4ddc755be00062bac2be3884e6c22165ed39a7486838b06fe42146afc8e2120"
+        "sha256": "c4ddc755be00062bac2be3884e6c22165ed39a7486838b06fe42146afc8e2120",
+        "props": {
+          "file": "zzmi/remielle-outfit-1.props.8ddf838552f5.glb.gz",
+          "size": 8395990,
+          "sha256": "8ddf838552f5db0e85e85584fa2808561a04dae342713f8ba2cf45e75762900e"
+        }
       },
       "remielle-outfit-2": {
         "file": "zzmi/remielle-outfit-2.a02cce634396.glb.gz",
         "size": 1756368,
-        "sha256": "a02cce634396aa820aca151c858ef74f033bf7337b792ec9dd20845bda2213b5"
+        "sha256": "a02cce634396aa820aca151c858ef74f033bf7337b792ec9dd20845bda2213b5",
+        "props": {
+          "file": "zzmi/remielle-outfit-2.props.e775f2b30dd3.glb.gz",
+          "size": 9211187,
+          "sha256": "e775f2b30dd33297fc232b6f175b83c451d13e22524c22e2a95e5abb1ae6349e"
+        }
       },
       "rina": {
         "file": "zzmi/rina.a8dd6abd28bf.glb.gz",
@@ -2243,117 +3138,232 @@
       "robin": {
         "file": "zzmi/robin.07bd2d9dd2ec.glb.gz",
         "size": 1342097,
-        "sha256": "07bd2d9dd2ec40471106657a4ad865862210b2573ac885896767637923f9042f"
+        "sha256": "07bd2d9dd2ec40471106657a4ad865862210b2573ac885896767637923f9042f",
+        "props": {
+          "file": "zzmi/robin.props.67fb74f5de71.glb.gz",
+          "size": 4950402,
+          "sha256": "67fb74f5de71629f76d8403c30fdb19b651743cda32521fc545886cc97bfb0d6"
+        }
       },
       "robin-outfit-1": {
         "file": "zzmi/robin-outfit-1.a6c2b9e04501.glb.gz",
         "size": 1592777,
-        "sha256": "a6c2b9e045017cad0968c06eead53862bd39d3f68fe94db03470dce04f99b764"
+        "sha256": "a6c2b9e045017cad0968c06eead53862bd39d3f68fe94db03470dce04f99b764",
+        "props": {
+          "file": "zzmi/robin-outfit-1.props.1c4f81b4965f.glb.gz",
+          "size": 5494118,
+          "sha256": "1c4f81b4965fa64848c86329ec515d4b2acc0c36a496bbc250192d49b4cd7a7f"
+        }
       },
       "roxy": {
         "file": "zzmi/roxy.3189bf3848fe.glb.gz",
         "size": 1113492,
-        "sha256": "3189bf3848fee00c26b1cf8901307a66ffe54e1b6366d38a31b531927d500127"
+        "sha256": "3189bf3848fee00c26b1cf8901307a66ffe54e1b6366d38a31b531927d500127",
+        "props": {
+          "file": "zzmi/roxy.props.3db09ffc78f8.glb.gz",
+          "size": 6333550,
+          "sha256": "3db09ffc78f874b1f6294f575835e2c907c8935daff96631bde4e0b39c703310"
+        }
       },
       "seed": {
         "file": "zzmi/seed.ad2f4a82f0cd.glb.gz",
         "size": 1082054,
-        "sha256": "ad2f4a82f0cdf4205302f1cf18d11b7d94e85c8a82c0df6a22fb792f40c01dab"
+        "sha256": "ad2f4a82f0cdf4205302f1cf18d11b7d94e85c8a82c0df6a22fb792f40c01dab",
+        "props": {
+          "file": "zzmi/seed.props.206f662baea6.glb.gz",
+          "size": 4407396,
+          "sha256": "206f662baea643a7ab956dd1ca3f4cd722cd8b52f1d2dfe4833605aa75f2d226"
+        }
       },
       "seth": {
         "file": "zzmi/seth.a8e83c93b11b.glb.gz",
         "size": 995022,
-        "sha256": "a8e83c93b11b42f37d67ca9d323f29f93c9468f452138a5d39058675cc8f87d7"
+        "sha256": "a8e83c93b11b42f37d67ca9d323f29f93c9468f452138a5d39058675cc8f87d7",
+        "props": {
+          "file": "zzmi/seth.props.00591e95a4ff.glb.gz",
+          "size": 3513841,
+          "sha256": "00591e95a4fffd81e5882b90f9aebc9024e77c528e72ec062a802b60fd6cc13e"
+        }
       },
       "severian": {
         "file": "zzmi/severian.9beb6ac0f22d.glb.gz",
         "size": 1356915,
-        "sha256": "9beb6ac0f22ddfb9829db466346410e48ffe32585c71cfbe6f1da4541dd3e156"
+        "sha256": "9beb6ac0f22ddfb9829db466346410e48ffe32585c71cfbe6f1da4541dd3e156",
+        "props": {
+          "file": "zzmi/severian.props.f151deab58f1.glb.gz",
+          "size": 5811952,
+          "sha256": "f151deab58f13821b8cac678e8c138f55bab25dca489bc678fffa8b187d38af7"
+        }
       },
       "severian-outfit-1": {
         "file": "zzmi/severian-outfit-1.00deb7b4ff0d.glb.gz",
         "size": 966719,
-        "sha256": "00deb7b4ff0d7a194211723b68c8cce58e60eac2113db5b696690b681cdcc9d4"
+        "sha256": "00deb7b4ff0d7a194211723b68c8cce58e60eac2113db5b696690b681cdcc9d4",
+        "props": {
+          "file": "zzmi/severian-outfit-1.props.daab82b3c99c.glb.gz",
+          "size": 5813255,
+          "sha256": "daab82b3c99c18ddf5a4957795e52d7d7f4dac14cfcbe3972c755a393a881c97"
+        }
       },
       "sigrid": {
         "file": "zzmi/sigrid.d75848d34c31.glb.gz",
         "size": 1255461,
-        "sha256": "d75848d34c31db2a389ef4ccc4843e42012847140d0c5d245307997192b19635"
+        "sha256": "d75848d34c31db2a389ef4ccc4843e42012847140d0c5d245307997192b19635",
+        "props": {
+          "file": "zzmi/sigrid.props.2c578e3c5e86.glb.gz",
+          "size": 6373146,
+          "sha256": "2c578e3c5e86e42158bbf7804bc494e3eb5b4628f6d38d67a6bf5f211808159e"
+        }
       },
       "sigrid-outfit-1": {
         "file": "zzmi/sigrid-outfit-1.7119acb0fc74.glb.gz",
         "size": 1270549,
-        "sha256": "7119acb0fc743e7addb6238407f113be76f3748badb0ba8178598ed3b25fdbbe"
+        "sha256": "7119acb0fc743e7addb6238407f113be76f3748badb0ba8178598ed3b25fdbbe",
+        "props": {
+          "file": "zzmi/sigrid-outfit-1.props.ccd35d830165.glb.gz",
+          "size": 6685563,
+          "sha256": "ccd35d830165828653ebeb3d82aaf3bb4346eb18df25095757db5f4f45af0eb4"
+        }
       },
       "soldier-0-anby": {
         "file": "zzmi/soldier-0-anby.5849eb9bcd0e.glb.gz",
         "size": 1077713,
-        "sha256": "5849eb9bcd0ea2db1c4e1f84e01fbf8e77758501cd7451563d1e420e80373db3"
+        "sha256": "5849eb9bcd0ea2db1c4e1f84e01fbf8e77758501cd7451563d1e420e80373db3",
+        "props": {
+          "file": "zzmi/soldier-0-anby.props.6c374ecc70e5.glb.gz",
+          "size": 3839406,
+          "sha256": "6c374ecc70e5171e3bf22bb86ee8b023db90fadb15e18c86a6c894b5d75460b0"
+        }
       },
       "soldier-11": {
         "file": "zzmi/soldier-11.5a0d54674f33.glb.gz",
         "size": 951839,
-        "sha256": "5a0d54674f33b78e76d19600362cd6bd08c13cd9698b2da6f27b336631257121"
+        "sha256": "5a0d54674f33b78e76d19600362cd6bd08c13cd9698b2da6f27b336631257121",
+        "props": {
+          "file": "zzmi/soldier-11.props.a657176a0acb.glb.gz",
+          "size": 294254,
+          "sha256": "a657176a0acbae522c2983aa5083db225dad4776dee68c5722a07f746ad17123"
+        }
       },
       "soukaku": {
         "file": "zzmi/soukaku.6408918f8ab1.glb.gz",
         "size": 814589,
-        "sha256": "6408918f8ab1b3ec635700ed1de2ef820f6a2597b6fd86728bb396adc35a4d13"
+        "sha256": "6408918f8ab1b3ec635700ed1de2ef820f6a2597b6fd86728bb396adc35a4d13",
+        "props": {
+          "file": "zzmi/soukaku.props.9679c59060bc.glb.gz",
+          "size": 1892777,
+          "sha256": "9679c59060bc7e0b7008f63eae2c706cf8e1cc877a42d36834f3d83903c25c3d"
+        }
       },
       "starlight-billy": {
         "file": "zzmi/starlight-billy.323e6cd7f229.glb.gz",
         "size": 1853424,
-        "sha256": "323e6cd7f2292f690254a647d428f6b130c721b362ec21f4821af443f1210e63"
+        "sha256": "323e6cd7f2292f690254a647d428f6b130c721b362ec21f4821af443f1210e63",
+        "props": {
+          "file": "zzmi/starlight-billy.props.61bea9e086a9.glb.gz",
+          "size": 4943164,
+          "sha256": "61bea9e086a9eb831478ade74d5575a81d7a65139a2105c2d9bd597dc1f7bda4"
+        }
       },
       "sunbringer-adult": {
         "file": "zzmi/sunbringer-adult.cd96a5075b79.glb.gz",
         "size": 1460531,
-        "sha256": "cd96a5075b794c9fc5cc8e7e01cac595f32bf374e34814eace76de1994a3f6ea"
+        "sha256": "cd96a5075b794c9fc5cc8e7e01cac595f32bf374e34814eace76de1994a3f6ea",
+        "props": {
+          "file": "zzmi/sunbringer-adult.props.04adc273b00d.glb.gz",
+          "size": 1777239,
+          "sha256": "04adc273b00d84df39c3ba593421bcce936dbe14f2165632c9d546389a61a849"
+        }
       },
       "sunbringer-adult-outfit-1": {
         "file": "zzmi/sunbringer-adult-outfit-1.7e9841ec2f0a.glb.gz",
         "size": 1388348,
-        "sha256": "7e9841ec2f0ab64f8633ca4fc31a3c6bfe38b121f93ec06908a0253c6b9809eb"
+        "sha256": "7e9841ec2f0ab64f8633ca4fc31a3c6bfe38b121f93ec06908a0253c6b9809eb",
+        "props": {
+          "file": "zzmi/sunbringer-adult-outfit-1.props.60f7c40e088c.glb.gz",
+          "size": 1776524,
+          "sha256": "60f7c40e088c53cb443e57c563e012eb97ccdbffad73d0fa03be4c5ca759d78b"
+        }
       },
       "sunna": {
         "file": "zzmi/sunna.274284bdd6ef.glb.gz",
         "size": 1150167,
-        "sha256": "274284bdd6efafc73fe2ddef88ae00e6d5c6d04fced7089f0e93bf8d7e5e7236"
+        "sha256": "274284bdd6efafc73fe2ddef88ae00e6d5c6d04fced7089f0e93bf8d7e5e7236",
+        "props": {
+          "file": "zzmi/sunna.props.9f12eaac8b5b.glb.gz",
+          "size": 4830317,
+          "sha256": "9f12eaac8b5b3a2f9a4c464a18b1f48743241a25681f5174ea7fc3765af97752"
+        }
       },
       "sunna-outfit-1": {
         "file": "zzmi/sunna-outfit-1.4978ef474927.glb.gz",
         "size": 1475538,
-        "sha256": "4978ef474927e81e13a1868ae472219561139f4d08e050d8e4bde53e70cec57a"
+        "sha256": "4978ef474927e81e13a1868ae472219561139f4d08e050d8e4bde53e70cec57a",
+        "props": {
+          "file": "zzmi/sunna-outfit-1.props.bb35eceda7b9.glb.gz",
+          "size": 4782330,
+          "sha256": "bb35eceda7b92e5f73af812e36ad22182847db95dbfbf2dee4c15ab71e5526bd"
+        }
       },
       "sunna-outfit-2": {
         "file": "zzmi/sunna-outfit-2.7bd84a0afca4.glb.gz",
         "size": 1028202,
-        "sha256": "7bd84a0afca43b00374db37aefa2b5fc2c53a7600cf9b4f629cee72eec148193"
+        "sha256": "7bd84a0afca43b00374db37aefa2b5fc2c53a7600cf9b4f629cee72eec148193",
+        "props": {
+          "file": "zzmi/sunna-outfit-2.props.e22d2c54cc01.glb.gz",
+          "size": 4830305,
+          "sha256": "e22d2c54cc017babd89c13ec1f0ac6201986f5e66765e695b2f624d13ff17122"
+        }
       },
       "trigger": {
         "file": "zzmi/trigger.31fb403bfa06.glb.gz",
         "size": 919120,
-        "sha256": "31fb403bfa067efe51ae7ef7b9ae73f3cc2be177ead6c363bc7242b1cec015ad"
+        "sha256": "31fb403bfa067efe51ae7ef7b9ae73f3cc2be177ead6c363bc7242b1cec015ad",
+        "props": {
+          "file": "zzmi/trigger.props.73e9eb06fd8f.glb.gz",
+          "size": 1141096,
+          "sha256": "73e9eb06fd8f4836939b22dd0b1fe6dbb0c631fee4b093dead9f0f7364f09430"
+        }
       },
       "velina": {
         "file": "zzmi/velina.3fd1ec36a87a.glb.gz",
         "size": 1508472,
-        "sha256": "3fd1ec36a87aff66edc28af8465f6303b4cf75484199077b473e326ee9bb34b3"
+        "sha256": "3fd1ec36a87aff66edc28af8465f6303b4cf75484199077b473e326ee9bb34b3",
+        "props": {
+          "file": "zzmi/velina.props.c88d45e3d3b3.glb.gz",
+          "size": 3138637,
+          "sha256": "c88d45e3d3b33e32728cd0eb3a323515204a165f99d8c5c1912c06995178431c"
+        }
       },
       "velina-outfit-1": {
         "file": "zzmi/velina-outfit-1.4135868b0e30.glb.gz",
         "size": 2014283,
-        "sha256": "4135868b0e3020f64bcf6fd60c47d53d65a513914d7ff2312e909638bcf2767f"
+        "sha256": "4135868b0e3020f64bcf6fd60c47d53d65a513914d7ff2312e909638bcf2767f",
+        "props": {
+          "file": "zzmi/velina-outfit-1.props.5fa4246eac8d.glb.gz",
+          "size": 3138800,
+          "sha256": "5fa4246eac8dd408a91fea90633faabac6f28253d42ff7ef4c88d60c7f0dd4e1"
+        }
       },
       "vivian": {
         "file": "zzmi/vivian.b1f00e6183df.glb.gz",
         "size": 1103145,
-        "sha256": "b1f00e6183dff55ca8c6014d010295d865902590bd6f7adb963b03fd7c1ce283"
+        "sha256": "b1f00e6183dff55ca8c6014d010295d865902590bd6f7adb963b03fd7c1ce283",
+        "props": {
+          "file": "zzmi/vivian.props.d84086a579b2.glb.gz",
+          "size": 5966695,
+          "sha256": "d84086a579b2599f8e72040b5174ee3f83ebaf3e60ae1f876567951dedf89f70"
+        }
       },
       "vivian-outfit-1": {
         "file": "zzmi/vivian-outfit-1.010b204ae345.glb.gz",
         "size": 1126669,
-        "sha256": "010b204ae345050c875dfd6a40196d55cc920209279e264d03c82cbfacd0e94d"
+        "sha256": "010b204ae345050c875dfd6a40196d55cc920209279e264d03c82cbfacd0e94d",
+        "props": {
+          "file": "zzmi/vivian-outfit-1.props.5f7f1d0a7330.glb.gz",
+          "size": 2771020,
+          "sha256": "5f7f1d0a7330b1de38681be048cdddf3651d6857eb076376520c02536eb67b93"
+        }
       },
       "wise": {
         "file": "zzmi/wise.ec1903b96356.glb.gz",
@@ -2363,22 +3373,42 @@
       "yanagi": {
         "file": "zzmi/yanagi.ca317f796aa3.glb.gz",
         "size": 960547,
-        "sha256": "ca317f796aa33b51e423efdeb45aa1068f89e9b6bd07ad2d81214097930df5b7"
+        "sha256": "ca317f796aa33b51e423efdeb45aa1068f89e9b6bd07ad2d81214097930df5b7",
+        "props": {
+          "file": "zzmi/yanagi.props.a6ddc0998fc3.glb.gz",
+          "size": 1221632,
+          "sha256": "a6ddc0998fc329f9f04773b1117fe47e67b21688952e36885be60ab51b426a17"
+        }
       },
       "ye-shunguang": {
         "file": "zzmi/ye-shunguang.c451f8db394e.glb.gz",
         "size": 1452088,
-        "sha256": "c451f8db394e633f21445f2ebc360051e28a2e3abcefff92ab8de11a37a5fd34"
+        "sha256": "c451f8db394e633f21445f2ebc360051e28a2e3abcefff92ab8de11a37a5fd34",
+        "props": {
+          "file": "zzmi/ye-shunguang.props.b7f7bba848cb.glb.gz",
+          "size": 1485344,
+          "sha256": "b7f7bba848cb9c1d26be5ef933ecd60611a14de8454b0b0bc71a81bc8e3b50cf"
+        }
       },
       "ye-shunguang-outfit-1": {
         "file": "zzmi/ye-shunguang-outfit-1.0409780aa912.glb.gz",
         "size": 1927058,
-        "sha256": "0409780aa91267b92c9ad0d97703c1c61c8d808e84e45c11ad4cb86bc5f6b0ed"
+        "sha256": "0409780aa91267b92c9ad0d97703c1c61c8d808e84e45c11ad4cb86bc5f6b0ed",
+        "props": {
+          "file": "zzmi/ye-shunguang-outfit-1.props.5a21a14e0a8b.glb.gz",
+          "size": 1485367,
+          "sha256": "5a21a14e0a8b4844de8f4e2a3daf166d34268eb751dad3ae4c417aeb04667723"
+        }
       },
       "yidhari": {
         "file": "zzmi/yidhari.18f1b97c8351.glb.gz",
         "size": 1153292,
-        "sha256": "18f1b97c8351c90153062928cd0c8471b586663edbf0c9e5da810714a23e1c8b"
+        "sha256": "18f1b97c8351c90153062928cd0c8471b586663edbf0c9e5da810714a23e1c8b",
+        "props": {
+          "file": "zzmi/yidhari.props.035aedd29fe3.glb.gz",
+          "size": 2940914,
+          "sha256": "035aedd29fe3fa8ae8eeac9e61d01091d0f290da40a2f2d5fbc706df7983922d"
+        }
       },
       "yixuan": {
         "file": "zzmi/yixuan.cd43b9434508.glb.gz",
@@ -2393,22 +3423,42 @@
       "yuzuha": {
         "file": "zzmi/yuzuha.cad0eb170493.glb.gz",
         "size": 1072640,
-        "sha256": "cad0eb17049311a95650f4d7cedf6368023cfcaf394604777b41a52489be8543"
+        "sha256": "cad0eb17049311a95650f4d7cedf6368023cfcaf394604777b41a52489be8543",
+        "props": {
+          "file": "zzmi/yuzuha.props.13690a65046f.glb.gz",
+          "size": 3052555,
+          "sha256": "13690a65046f9b5b6dca20b482768f06a7e42444025f8221113e2e473fd78e46"
+        }
       },
       "yuzuha-outfit-1": {
         "file": "zzmi/yuzuha-outfit-1.09fdf8967068.glb.gz",
         "size": 1091826,
-        "sha256": "09fdf89670687337518ff985ddfea03e7550b6661c26175845d811d04256ed72"
+        "sha256": "09fdf89670687337518ff985ddfea03e7550b6661c26175845d811d04256ed72",
+        "props": {
+          "file": "zzmi/yuzuha-outfit-1.props.21a5a3809fa8.glb.gz",
+          "size": 3955585,
+          "sha256": "21a5a3809fa8f02c117a78ce742605d8063f8779548626d140a2aa174044f735"
+        }
       },
       "zhao": {
         "file": "zzmi/zhao.46287bd31d07.glb.gz",
         "size": 1116664,
-        "sha256": "46287bd31d0731583cee74b5b884ccceb1d6885a6d6959ff852d31c5ac84bc9a"
+        "sha256": "46287bd31d0731583cee74b5b884ccceb1d6885a6d6959ff852d31c5ac84bc9a",
+        "props": {
+          "file": "zzmi/zhao.props.e3d86e9c8cd9.glb.gz",
+          "size": 3137024,
+          "sha256": "e3d86e9c8cd9d7dd51b9ddf2a7ee70abaaad3a72c1036a26ffecc68715e1972f"
+        }
       },
       "zhu-yuan": {
         "file": "zzmi/zhu-yuan.144374de7500.glb.gz",
         "size": 948881,
-        "sha256": "144374de75006122ab525ce9d241dff17885594ccd75e0cfb357150ba921bc06"
+        "sha256": "144374de75006122ab525ce9d241dff17885594ccd75e0cfb357150ba921bc06",
+        "props": {
+          "file": "zzmi/zhu-yuan.props.09612483c662.glb.gz",
+          "size": 11430793,
+          "sha256": "09612483c66228321d28fe8aea9f62c06fc2c6b22a4914f21c80046793bf2090"
+        }
       }
     }
   }

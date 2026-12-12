@@ -21,9 +21,11 @@ func TestMotionBounds(t *testing.T) {
 	}
 	bones := [][12]float32{{1, 0, 0, 10, 0, 1, 0, 0, 0, 0, 1, 0}, viewerMotionIdentity}
 
-	minimum, maximum, ok := motionBounds(boxes, bones)
-	if !ok || minimum != (vec3{-1, -1, -1}) || maximum != (vec3{12, 1, 1}) {
-		t.Fatalf("bounds %v..%v (ok %v), want [-1 -1 -1]..[12 1 1]", minimum, maximum, ok)
+	for _, palette := range [][][12]float32{bones, append(bones, viewerMotionHidden)} {
+		minimum, maximum, ok := motionBounds(boxes, palette)
+		if !ok || minimum != (vec3{-1, -1, -1}) || maximum != (vec3{12, 1, 1}) {
+			t.Fatalf("bounds %v..%v (ok %v), want [-1 -1 -1]..[12 1 1]", minimum, maximum, ok)
+		}
 	}
 }
 

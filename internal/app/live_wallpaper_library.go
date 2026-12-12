@@ -450,8 +450,8 @@ func (h *wallpaperHost) updateWallpaperLayerAssets(
 			replacement.Original, replacement.Textures = old.Original, old.Textures
 		}
 		if replacement.Motion == "" {
-			replacement.Motion = old.Motion
-		} else {
+			replacement.Motion, replacement.Props = old.Motion, old.Props
+		} else if replacement.Motion != old.Motion {
 			motionChanged = true
 		}
 		assets[i] = replacement
@@ -623,7 +623,7 @@ func (h *wallpaperHost) resolveScene(ctx context.Context, scene *ui.WallpaperSce
 		ids := make(map[string]bool, len(layer.View.CharacterAssets))
 		for _, asset := range layer.View.CharacterAssets {
 			if layer.View.Character == nil || asset.ID == "" || ids[asset.ID] ||
-				(asset.Original == "" && len(asset.Textures) != 0) {
+				(asset.Original == "" && len(asset.Textures) != 0) || (asset.Props != "" && asset.Motion == "") {
 				return fmt.Errorf("invalid character assets for wallpaper layer %s", layer.Name)
 			}
 			ids[asset.ID] = true
@@ -730,6 +730,9 @@ func wallpaperViewAssets(view ui.ViewerWallpaper) []string {
 		}
 		if asset.Motion != "" {
 			names = append(names, asset.Motion)
+		}
+		if asset.Props != "" {
+			names = append(names, asset.Props)
 		}
 		names = append(names, asset.Textures...)
 	}

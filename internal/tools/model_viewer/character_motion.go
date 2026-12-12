@@ -207,7 +207,20 @@ func (t *Service) LoadCharacterMotion(
 		if err != nil {
 			return nil, fmt.Errorf("load wallpaper motion for %s/%s: %w", game, id, err)
 		}
-		return parseCharacterMotion(data, game)
+		motion, err := parseCharacterMotion(data, game)
+		if err != nil {
+			return nil, err
+		}
+		if name := files.character(game, id).Props; name != "" {
+			data, err := readWallpaperCharacterFile(ctx, files.directory, name, 128<<20)
+			if err != nil {
+				return nil, fmt.Errorf("load wallpaper props for %s/%s: %w", game, id, err)
+			}
+			if err := motion.readProps(data); err != nil {
+				return nil, fmt.Errorf("parse wallpaper props for %s/%s: %w", game, id, err)
+			}
+		}
+		return motion, nil
 	}
 	entry, ok := characterMotionLookup(game, id)
 	if !ok {
@@ -253,6 +266,18 @@ func (t *Service) LoadCharacterMotion(
 	motion, err := parseCharacterMotion(data, game)
 	if err != nil {
 		return nil, fmt.Errorf("parse character motion %s: %w", destination, err)
+	}
+	if original, ok := characterOriginalLookup(game, id); ok && original.Props != nil {
+		if err := t.loadCharacterProps(ctx, motion, *original.Props, progress); err != nil {
+			err = fmt.Errorf("load character props %s/%s (%s): %w", game, id, original.Props.File, err)
+			if files.record != nil || ctx.Err() != nil {
+				return nil, err
+			}
+			if t.log != nil {
+				t.log.Warn(err, "ModelViewer.characterMotion")
+			}
+			return motion, nil
+		}
 	}
 	t.storeCachedMotion(cacheKey, motion)
 	return motion, nil
@@ -411,7 +436,9 @@ type CharacterMotion struct {
 	FPS   float64
 	Clips []CharacterMotionClip
 	// Morphs lists the meshes whose shape keys some clip drives, with their keys in order.
-	Morphs []CharacterMotionMorph
+	Morphs  []CharacterMotionMorph
+	Props   *CharacterOriginal
+	propRig *propRig
 
 	nodes []motionNode
 	// nodeOrder lists node indices with every parent before its children, built by readNodes.
@@ -1001,7 +1028,6 @@ func (m *CharacterMotion) readSkinBinds(
 	accessor func(int, int) ([]float32, error),
 ) ([]motionAffine, error) {
 	binds := make([]motionAffine, len(doc.Skins))
-	jointIBMs := make([][]motionAffine, len(doc.Skins))
 	for s, skin := range doc.Skins {
 		if len(skin.Joints) == 0 || skin.InverseBindMatrices == nil {
 			return nil, fmt.Errorf("skin %d has no joints", s)
@@ -1013,21 +1039,13 @@ func (m *CharacterMotion) readSkinBinds(
 		if len(values) != len(skin.Joints)*16 {
 			return nil, fmt.Errorf("skin %d has %d bind matrices for %d joints", s, len(values)/16, len(skin.Joints))
 		}
-		jointIBMs[s] = make([]motionAffine, len(skin.Joints))
-		for j, node := range skin.Joints {
+		for _, node := range skin.Joints {
 			if node < 0 || node >= len(m.nodes) {
 				return nil, fmt.Errorf("skin %d joint %d does not exist", s, node)
 			}
-			var ibm motionAffine
-			for row := range 3 {
-				for col := range 4 {
-					ibm[row*4+col] = float64(values[j*16+col*4+row])
-				}
-			}
-			jointIBMs[s][j] = ibm
 		}
 		// Every joint of a skin shares one mesh-to-world bind, its rest world times its inverse bind.
-		binds[s] = m.nodes[skin.Joints[0]].world.mul(jointIBMs[s][0])
+		binds[s] = m.nodes[skin.Joints[0]].world.mul(motionInverseBind(values))
 		m.skins = append(m.skins, skin.Joints)
 	}
 	if len(binds) == 0 {
@@ -1037,6 +1055,16 @@ func (m *CharacterMotion) readSkinBinds(
 		return nil, err
 	}
 	return binds, nil
+}
+
+func motionInverseBind(values []float32) motionAffine {
+	var bind motionAffine
+	for row := range 3 {
+		for col := range 4 {
+			bind[row*4+col] = float64(values[col*4+row])
+		}
+	}
+	return bind
 }
 
 // bindSkeleton sets the transforms between the skeleton's mesh space, where bind takes it to world space, and
@@ -1368,6 +1396,7 @@ func (m *CharacterMotion) MorphWeights(
 
 // CharacterMotionPose evaluates frames of a motion. It reuses its buffers, so each goroutine needs its own.
 type CharacterMotionPose struct {
+	props  *CharacterMotionPose
 	motion *CharacterMotion
 	local  []motionTRS
 	world  []motionAffine
@@ -1395,6 +1424,9 @@ func (p *CharacterMotionPose) Hold() bool {
 		return false
 	}
 	copy(p.held, p.local)
+	if p.props != nil {
+		p.props.Hold()
+	}
 	return true
 }
 
@@ -1434,9 +1466,31 @@ func (p *CharacterMotionPose) EvaluateFrom(
 	if clip < 0 || clip >= len(m.Clips) {
 		return fmt.Errorf("clip %d does not exist", clip)
 	}
-	if len(out) != len(m.nodes) {
+	if len(out) != len(m.nodes) && len(out) != m.BoneCount() {
 		return errors.New("pose output does not match the skeleton")
 	}
+	if err := p.sample(hold, seams, clip, frame, next, t); err != nil {
+		return err
+	}
+	for i := range m.nodes {
+		matrix := m.toMod.mul(p.world[i]).mul(m.restInv[i])
+		for k, value := range matrix {
+			out[i][k] = float32(value)
+		}
+	}
+	if len(out) > len(m.nodes) {
+		return p.evaluateProps(hold, seams, clip, frame, next, t, out[len(m.nodes):])
+	}
+	return nil
+}
+
+func (p *CharacterMotionPose) sample(
+	hold float64,
+	seams []CharacterMotionSeam,
+	clip, frame, next int,
+	t float64,
+) error {
+	m := p.motion
 	t = min(max(t, 0), 1)
 	if math.IsNaN(t) {
 		t = 0
@@ -1516,12 +1570,6 @@ func (p *CharacterMotionPose) EvaluateFrom(
 		return err
 	}
 	p.world = worlds
-	for i := range m.nodes {
-		matrix := m.toMod.mul(worlds[i]).mul(m.restInv[i])
-		for k, value := range matrix {
-			out[i][k] = float32(value)
-		}
-	}
 	return nil
 }
 

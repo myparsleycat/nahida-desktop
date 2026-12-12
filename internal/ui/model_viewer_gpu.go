@@ -19,6 +19,7 @@ import (
 var modelViewerHLSL []byte
 
 type viewerShaders struct {
+	effectVS, effectPS                                                                                         []byte
 	vs, ps, psOpaque, outlineVS, outlinePS, shadowVS, rimVS, efmiDepthPS, ringVS, ringPS, overlayVS, overlayPS []byte
 }
 
@@ -40,6 +41,8 @@ var viewerShaderCode = sync.OnceValues(func() (viewerShaders, error) {
 	}{
 		{&code.vs, "vs_main", "vs_5_0"},
 		{&code.ps, "ps_main", "ps_5_0"},
+		{&code.effectVS, "vs_effect", "vs_5_0"},
+		{&code.effectPS, "ps_effect", "ps_5_0"},
 		{&code.psOpaque, "ps_main_opaque", "ps_5_0"},
 		{&code.outlineVS, "vs_outline", "vs_5_0"},
 		{&code.outlinePS, "ps_outline", "ps_5_0"},
@@ -357,12 +360,16 @@ type viewerRenderer struct {
 	efmiShadow    viewerEFMIShadowCache
 	opaqueDraws   []viewerMeshDraw
 	blendedDraws  []viewerMeshDraw
+	particles     []modelviewer.CharacterParticle
 }
 
 type viewerPipeline struct {
 	vs            d3d.VertexShader
 	ps            d3d.PixelShader
 	psOpaque      d3d.PixelShader
+	effectVS      d3d.VertexShader
+	effectPS      d3d.PixelShader
+	effectCB      d3d.Buffer
 	outlineVS     d3d.VertexShader
 	outlinePS     d3d.PixelShader
 	shadowVS      d3d.VertexShader
@@ -406,6 +413,7 @@ func (r *viewerPipeline) release() {
 	r.viewerEFMIPipeline.release()
 	for _, release := range []func(){
 		r.vs.Release, r.ps.Release, r.psOpaque.Release, r.outlineVS.Release, r.outlinePS.Release,
+		r.effectVS.Release, r.effectPS.Release, r.effectCB.Release,
 		r.shadowVS.Release, r.ringVS.Release,
 		r.ringPS.Release, r.ringCB.Release, r.overlayVS.Release, r.overlayPS.Release, r.overlayLayout.Release,
 		r.layout.Release,
@@ -430,6 +438,12 @@ func (r *viewerPipeline) create(dev d3d.Device) error {
 		return err
 	}
 	if r.ps, err = dev.CreatePixelShader(code.ps); err != nil {
+		return err
+	}
+	if r.effectVS, err = dev.CreateVertexShader(code.effectVS); err != nil {
+		return err
+	}
+	if r.effectPS, err = dev.CreatePixelShader(code.effectPS); err != nil {
 		return err
 	}
 	if r.psOpaque, err = dev.CreatePixelShader(code.psOpaque); err != nil {
@@ -511,6 +525,9 @@ func (r *viewerPipeline) create(dev d3d.Device) error {
 		return err
 	}
 	if r.meshCB, err = constants(unsafe.Sizeof(viewerMeshConstants{})); err != nil {
+		return err
+	}
+	if r.effectCB, err = constants(unsafe.Sizeof(viewerEffectConstants{})); err != nil {
 		return err
 	}
 	if r.characterCB, err = constants(unsafe.Sizeof(characterMaterial{})); err != nil {
@@ -911,6 +928,9 @@ func (r *viewerRenderer) drawScene(
 		skinMotion = opts.skin
 	}
 	originals := scene.original.draws(f.GPU().Device, skinMotion, f.Generation)
+	if skinMotion != nil && skinMotion.props != nil {
+		originals = append(originals, skinMotion.props.draws(f.GPU().Device, skinMotion, f.Generation)...)
+	}
 	for i := range originals {
 		if err := r.uploadGeometry(ctx, f.GPU().Device, originals[i].mesh, &originals[i].gpu); err != nil {
 			return err
@@ -991,6 +1011,12 @@ func (r *viewerRenderer) drawScene(
 	if err := r.drawMaterials(ctx, scene, opts, skin, originals, selection); err != nil {
 		return err
 	}
+	if opts.materialPass != viewerSolid && skinMotion != nil && skinMotion.props != nil &&
+		len(skinMotion.props.effects) > 0 {
+		if err := r.drawEffects(ctx, skinMotion); err != nil {
+			return err
+		}
+	}
 	if efmi && opts.materialPass != viewerBlended {
 		if err := r.drawEFMIOverlays(ctx, scene, opts, skin, originals); err != nil {
 			return err
@@ -1032,6 +1058,15 @@ func (r *viewerRenderer) drawMaterials(
 ) error {
 	efmi := opts.toon != nil && opts.toon.profile == efmiProfile
 	gpu := scene.gpu
+	texture := scene.texture
+	if opts.skin != nil && opts.skin.props != nil {
+		texture = func(key string) (viewerTextureGPU, bool) {
+			if tex, ok := opts.skin.props.textures[key]; ok {
+				return tex, true
+			}
+			return scene.texture(key)
+		}
+	}
 	prepare := func(
 		mesh *viewerMesh,
 		state modelviewer.ViewerMeshState,
@@ -1049,7 +1084,7 @@ func (r *viewerRenderer) drawMaterials(
 				return
 			}
 		}
-		material := meshMaterial(mesh, state, scene.texture, opts)
+		material := meshMaterial(mesh, state, texture, opts)
 		constants := &material.constants
 		if specular {
 			constants.eyeSpecular = 1
