@@ -8,10 +8,12 @@
 // because folders and settings store ids.
 //
 // Usage: node scripts/update-character-catalog.mjs [game ...]   (gimi, srmi, zzmi, wwmi, efmi)
+//        node scripts/update-character-catalog.mjs --outfits-only [game ...]   (gimi, srmi, zzmi)
 
 import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import process from 'node:process';
+import { parseArgs } from 'node:util';
 
 const OUTPUT = path.join(process.cwd(), 'internal/mod/character/data');
 const ENKA = 'https://raw.githubusercontent.com/EnkaNetwork/API-docs/master/store';
@@ -257,40 +259,47 @@ function format(catalog) {
   return `{\n  "game": ${JSON.stringify(catalog.game)},\n  "characters": [\n${lines.join(',\n')}\n  ]\n}\n`;
 }
 
-async function addZenlessOutfits(entries, used) {
-  const captured = JSON.parse(await readFile(new URL('./skowt/state/captured.json', import.meta.url), 'utf8'));
+function addOutfits(game, entries, used, captured) {
   const characters = new Map(entries.map((entry) => [entry.id, entry]));
   const suffixes = { en: 'Outfit', ko: '의상', ja: '衣装', zh: '时装' };
   for (const row of captured) {
-    const match = /^zzmi\/((.+)-outfit-([1-9]\d*))$/.exec(row.key);
-    if (!match) continue;
-    const [, id, baseID, number] = match;
+    const match = /^([^/]+)\/(([^/]+)-outfit-([1-9]\d*))$/.exec(row.key);
+    if (!match || match[1] !== game) continue;
+    const [, , id, baseID, number] = match;
     const base = characters.get(baseID);
     if (!base || base.forms?.length || base.outfit || used.has(id)) {
-      throw new Error(`Invalid Zenless outfit: ${id}`);
+      throw new Error(`Invalid outfit: ${row.key}`);
     }
     const names = Object.fromEntries(
       Object.entries(base.names).map(([language, name]) => {
         if (!Object.hasOwn(suffixes, language)) {
-          throw new Error(`Unsupported Zenless outfit language ${language}: ${id}`);
+          throw new Error(`Unsupported outfit language ${language}: ${row.key}`);
         }
         return [language, `${name} · ${suffixes[language]} ${number}`];
       }),
     );
     used.add(id);
-    entries.push({ key: id, id, names, outfit: true });
+    entries.push({ key: id, id, names, genshin: base.genshin, outfit: true });
   }
 }
 
-const selected = process.argv.slice(2);
+const { positionals: selected, values } = parseArgs({
+  options: { 'outfits-only': { type: 'boolean' } },
+  allowPositionals: true,
+});
+const outfitsOnly = values['outfits-only'];
+let captured;
 for (const [file, { game, build }] of Object.entries(GAMES)) {
+  const supportsOutfits = ['gimi', 'srmi', 'zzmi'].includes(file);
+  if (outfitsOnly && !supportsOutfits) continue;
   if (selected.length > 0 && !selected.includes(file)) {
     continue;
   }
   const target = path.join(OUTPUT, `${file}.json`);
   const existing = await readCatalog(target);
+  if (outfitsOnly && !existing.characters.length) throw new Error(`Missing character catalog: ${target}`);
   const kept = new Map(existing.characters.map((entry) => [entry.key, entry.id]));
-  const entries = await build();
+  const entries = outfitsOnly ? existing.characters.filter((entry) => !entry.outfit) : await build();
   const used = new Set();
   for (const entry of entries) {
     entry.id = kept.get(entry.key) ?? entry.id;
@@ -307,7 +316,10 @@ for (const [file, { game, build }] of Object.entries(GAMES)) {
       delete entry.formKeys;
     }
   }
-  if (file === 'zzmi') await addZenlessOutfits(entries, used);
+  if (supportsOutfits) {
+    captured ??= JSON.parse(await readFile(new URL('./skowt/state/captured.json', import.meta.url), 'utf8'));
+    addOutfits(file, entries, used, captured);
+  }
   entries.sort((a, b) => a.id.localeCompare(b.id));
   await writeFile(target, format({ game, characters: entries }));
   console.log(`${file}: ${entries.length} characters`);

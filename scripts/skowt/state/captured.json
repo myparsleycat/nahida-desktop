@@ -146,6 +146,12 @@
   "name": "Traveler (Aether) · 3D model"
  },
  {
+  "key": "gimi/aether-outfit-1",
+  "publicId": "46AsztqlG",
+  "rev": "e43ef156b7",
+  "name": "Traveler (Aether) · Outfit 3D model"
+ },
+ {
   "key": "gimi/aino",
   "publicId": "0141S8lJV",
   "rev": "f73ccf67cc",
@@ -182,6 +188,12 @@
   "name": "Amber · 3D model"
  },
  {
+  "key": "gimi/amber-outfit-1",
+  "publicId": "KxC2ptVI6",
+  "rev": "a6d69660e9",
+  "name": "Amber · Outfit 3D model"
+ },
+ {
   "key": "gimi/arataki-itto",
   "publicId": "xSxdLj7O5",
   "rev": "33ad5c26e8",
@@ -206,6 +218,12 @@
   "name": "Barbara · 3D model"
  },
  {
+  "key": "gimi/barbara-outfit-1",
+  "publicId": "atg9IeDOb",
+  "rev": "2617df8581",
+  "name": "Barbara · Outfit 3D model"
+ },
+ {
   "key": "gimi/beidou",
   "publicId": "3exFm02gy",
   "rev": "470ead9add",
@@ -218,6 +236,12 @@
   "name": "Bennett · 3D model"
  },
  {
+  "key": "gimi/bennett-outfit-1",
+  "publicId": "LHytp5I9l",
+  "rev": "235b439e30",
+  "name": "Bennett · Outfit 3D model"
+ },
+ {
   "key": "gimi/candace",
   "publicId": "UsyEJWuc3",
   "rev": "da90f53574",
@@ -228,6 +252,12 @@
   "publicId": "AOjg8DnLy",
   "rev": "5cae22f74c",
   "name": "Charlotte · 3D model"
+ },
+ {
+  "key": "gimi/charlotte-outfit-1",
+  "publicId": "aBvsYOKwZ",
+  "rev": "4cb84f8964",
+  "name": "Charlotte · Outfit 3D model"
  },
  {
   "key": "gimi/chasca",
@@ -258,6 +288,12 @@
   "publicId": "6k7m76Gso",
   "rev": "69adb398de",
   "name": "Citlali · 3D model"
+ },
+ {
+  "key": "gimi/citlali-outfit-1",
+  "publicId": "FPyipwuVE",
+  "rev": "1e3c679035",
+  "name": "Citlali · Outfit 3D model"
  },
  {
   "key": "gimi/clorinde",
@@ -302,6 +338,12 @@
   "name": "Diluc · 3D model"
  },
  {
+  "key": "gimi/diluc-outfit-1",
+  "publicId": "xLiMtf82H",
+  "rev": "5a720454cc",
+  "name": "Diluc · Outfit 3D model"
+ },
+ {
   "key": "gimi/diona",
   "publicId": "KloP7UyTS",
   "rev": "4235809e24",
@@ -318,6 +360,12 @@
   "publicId": "rsPDfdxc0",
   "rev": "d851edb13a",
   "name": "Durin · 3D model"
+ },
+ {
+  "key": "gimi/durin-outfit-1",
+  "publicId": "mkUQyphyZ",
+  "rev": "0127ba1416",
+  "name": "Durin · Outfit 3D model"
  },
  {
   "key": "gimi/emilie",
@@ -350,6 +398,12 @@
   "name": "Fischl · 3D model"
  },
  {
+  "key": "gimi/fischl-outfit-1",
+  "publicId": "BzLqqllhR",
+  "rev": "9b6e011a4f",
+  "name": "Fischl · Outfit 3D model"
+ },
+ {
   "key": "gimi/flins",
   "publicId": "3kIcEtWJR",
   "rev": "621aa4a4d3",
@@ -380,6 +434,12 @@
   "name": "Ganyu · 3D model"
  },
  {
+  "key": "gimi/ganyu-outfit-1",
+  "publicId": "0DbLsToqA",
+  "rev": "f976fa1393",
+  "name": "Ganyu · Outfit 3D model"
+ },
+ {
   "key": "gimi/gorou",
   "publicId": "kLNkR9lo6",
   "rev": "b23650b33f",
@@ -390,6 +450,12 @@
   "publicId": "WeJhhgHob",
   "rev": "47a3ddbeac",
   "name": "Hu Tao · 3D model"
+ },
+ {
+  "key": "gimi/hu-tao-outfit-1",
+  "publicId": "iJyukyI7G",
+  "rev": "afc54d90e5",
+  "name": "Hu Tao · Outfit 3D model"
  },
  {
   "key": "gimi/iansan",
@@ -428,6 +494,18 @@
   "name": "Jean · 3D model"
  },
  {
+  "key": "gimi/jean-outfit-1",
+  "publicId": "RshBj3EZJ",
+  "rev": "a4aa393ade",
+  "name": "Jean · Outfit 1 3D model"
+ },
+ {
+  "key": "gimi/jean-outfit-2",
+  "publicId": "w2R3Qiles",
+  "rev": "54f6026d62",
+  "name": "Jean · Outfit 2 3D model"
+ },
+ {
   "key": "gimi/kachina",
   "publicId": "624uypZnd",
   "rev": "72bb4516b0",
@@ -446,10 +524,22 @@
   "name": "Kaeya · 3D model"
  },
  {
+  "key": "gimi/kaeya-outfit-1",
+  "publicId": "WN8QvaT1a",
+  "rev": "0bf45bfde1",
+  "name": "Kaeya · Outfit 3D model"
+ },
+ {
   "key": "gimi/kamisato-ayaka",
   "publicId": "SY1oeiGXi",
   "rev": "89963e1c03",
   "name": "Kamisato Ayaka · 3D model"
+ },
+ {
+  "key": "gimi/kamisato-ayaka-outfit-1",
+  "publicId": "YBmcLN6l6",
+  "rev": "962e46200c",
+  "name": "Kamisato Ayaka · Outfit 3D model"
  },
  {
   "key": "gimi/kamisato-ayato",
@@ -470,6 +560,12 @@
   "name": "Keqing · 3D model"
  },
  {
+  "key": "gimi/keqing-outfit-1",
+  "publicId": "9WbqZZoOB",
+  "rev": "469b9ad07a",
+  "name": "Keqing · Outfit 3D model"
+ },
+ {
   "key": "gimi/kinich",
   "publicId": "c53LNEzT4",
   "rev": "2c87b8e61f",
@@ -482,10 +578,22 @@
   "name": "Kirara · 3D model"
  },
  {
+  "key": "gimi/kirara-outfit-1",
+  "publicId": "YfhgDOsY9",
+  "rev": "c8d85a227a",
+  "name": "Kirara · Outfit 3D model"
+ },
+ {
   "key": "gimi/klee",
   "publicId": "LUN46oyvB",
   "rev": "3b3531b4e9",
   "name": "Klee · 3D model"
+ },
+ {
+  "key": "gimi/klee-outfit-1",
+  "publicId": "ZsbCHqk0q",
+  "rev": "fdac770dda",
+  "name": "Klee · Outfit 3D model"
  },
  {
   "key": "gimi/kujou-sara",
@@ -530,6 +638,12 @@
   "name": "Lisa · 3D model"
  },
  {
+  "key": "gimi/lisa-outfit-1",
+  "publicId": "qp8YwtP9k",
+  "rev": "2e23cdf73b",
+  "name": "Lisa · Outfit 3D model"
+ },
+ {
   "key": "gimi/lohen",
   "publicId": "ayhpqXJKL",
   "rev": "68292c778d",
@@ -540,6 +654,12 @@
   "publicId": "kJ60clc8T",
   "rev": "bb1298213f",
   "name": "Traveler (Lumine) · 3D model"
+ },
+ {
+  "key": "gimi/lumine-outfit-1",
+  "publicId": "4q06SuRqi",
+  "rev": "e43966aa52",
+  "name": "Traveler (Lumine) · Outfit 3D model"
  },
  {
   "key": "gimi/lynette",
@@ -578,6 +698,12 @@
   "name": "Mona · 3D model"
  },
  {
+  "key": "gimi/mona-outfit-1",
+  "publicId": "ifsoGevaA",
+  "rev": "d2f2d9753f",
+  "name": "Mona · Outfit 3D model"
+ },
+ {
   "key": "gimi/mualani",
   "publicId": "b3pzFleVK",
   "rev": "348a495a68",
@@ -608,6 +734,12 @@
   "name": "Neuvillette · 3D model"
  },
  {
+  "key": "gimi/neuvillette-outfit-1",
+  "publicId": "M6CfhFlEh",
+  "rev": "007f89cd79",
+  "name": "Neuvillette · Outfit 3D model"
+ },
+ {
   "key": "gimi/nicole",
   "publicId": "1f0Hi0mUG",
   "rev": "1a067612ba",
@@ -620,10 +752,22 @@
   "name": "Nilou · 3D model"
  },
  {
+  "key": "gimi/nilou-outfit-1",
+  "publicId": "HXa6IcDQf",
+  "rev": "97f0fbfdf4",
+  "name": "Nilou · Outfit 3D model"
+ },
+ {
   "key": "gimi/ningguang",
   "publicId": "IF13jscQy",
   "rev": "1e3d031662",
   "name": "Ningguang · 3D model"
+ },
+ {
+  "key": "gimi/ningguang-outfit-1",
+  "publicId": "Vrj6Oc5Xv",
+  "rev": "83763f0beb",
+  "name": "Ningguang · Outfit 3D model"
  },
  {
   "key": "gimi/noelle",
@@ -674,6 +818,12 @@
   "name": "Rosaria · 3D model"
  },
  {
+  "key": "gimi/rosaria-outfit-1",
+  "publicId": "dmM8Ty9yx",
+  "rev": "cc87dd9cf8",
+  "name": "Rosaria · Outfit 3D model"
+ },
+ {
   "key": "gimi/sandrone",
   "publicId": "QoJKRVcha",
   "rev": "3f968c8429",
@@ -702,6 +852,12 @@
   "publicId": "tutY4L3aO",
   "rev": "13c7a5fa52",
   "name": "Shenhe · 3D model"
+ },
+ {
+  "key": "gimi/shenhe-outfit-1",
+  "publicId": "Sg6GEbHfO",
+  "rev": "0b305964c1",
+  "name": "Shenhe · Outfit 3D model"
  },
  {
   "key": "gimi/shikanoin-heizou",
@@ -800,6 +956,12 @@
   "name": "Xiangling · 3D model"
  },
  {
+  "key": "gimi/xiangling-outfit-1",
+  "publicId": "fjas51aaH",
+  "rev": "1243544327",
+  "name": "Xiangling · Outfit 3D model"
+ },
+ {
   "key": "gimi/xianyun",
   "publicId": "EJmVao3NV",
   "rev": "492da8e4e9",
@@ -822,6 +984,12 @@
   "publicId": "XNrfKROet",
   "rev": "54461d9314",
   "name": "Xingqiu · 3D model"
+ },
+ {
+  "key": "gimi/xingqiu-outfit-1",
+  "publicId": "zvo3WdN5H",
+  "rev": "9d2486f61b",
+  "name": "Xingqiu · Outfit 3D model"
  },
  {
   "key": "gimi/xinyan",
@@ -848,10 +1016,22 @@
   "name": "Yaoyao · 3D model"
  },
  {
+  "key": "gimi/yaoyao-outfit-1",
+  "publicId": "EwWWwMfRK",
+  "rev": "3adb22288d",
+  "name": "Yaoyao · Outfit 3D model"
+ },
+ {
   "key": "gimi/yelan",
   "publicId": "ShiayfLru",
   "rev": "20ffd62824",
   "name": "Yelan · 3D model"
+ },
+ {
+  "key": "gimi/yelan-outfit-1",
+  "publicId": "w5ySZfn1a",
+  "rev": "34e1eb938b",
+  "name": "Yelan · Outfit 3D model"
  },
  {
   "key": "gimi/yoimiya",
@@ -894,6 +1074,12 @@
   "publicId": "MaXT5e1IS",
   "rev": "915cb6905e",
   "name": "Aeon Aha · 3D model"
+ },
+ {
+  "key": "srmi/aeon-aha-outfit-1",
+  "publicId": "q3KP1zPoZ",
+  "rev": "c01bf21c5e",
+  "name": "Aeon Aha · Outfit 3D model"
  },
  {
   "key": "srmi/aglaea",
@@ -986,6 +1172,12 @@
   "name": "Castorice · 3D model"
  },
  {
+  "key": "srmi/castorice-outfit-1",
+  "publicId": "9HSIujeHt",
+  "rev": "025a70eea0",
+  "name": "Castorice · Outfit 3D model"
+ },
+ {
   "key": "srmi/cerydra",
   "publicId": "nja44fS8z",
   "rev": "a812eded4d",
@@ -1008,6 +1200,12 @@
   "publicId": "wMhaP7f3P",
   "rev": "53fbf46ed6",
   "name": "Cyrene · 3D model"
+ },
+ {
+  "key": "srmi/cyrene-outfit-1",
+  "publicId": "R4g5hz5YL",
+  "rev": "c021548af0",
+  "name": "Cyrene · Outfit 3D model"
  },
  {
   "key": "srmi/dan-heng",
@@ -1040,6 +1238,12 @@
   "name": "Evanescia · 3D model"
  },
  {
+  "key": "srmi/evanescia-outfit-1",
+  "publicId": "NNBIeU2Rf",
+  "rev": "54f8f9bd3d",
+  "name": "Evanescia · Outfit 3D model"
+ },
+ {
   "key": "srmi/evernight",
   "publicId": "AzM3ng2Ww",
   "rev": "bbf6235b0e",
@@ -1056,6 +1260,12 @@
   "publicId": "GnBUgAUsW",
   "rev": "4104ca1b38",
   "name": "Firefly · 3D model"
+ },
+ {
+  "key": "srmi/firefly-outfit-1",
+  "publicId": "TIqfO7q72",
+  "rev": "f029b191fb",
+  "name": "Firefly · Outfit 3D model"
  },
  {
   "key": "srmi/fu-xuan",
@@ -1136,6 +1346,12 @@
   "name": "Hyacine · 3D model"
  },
  {
+  "key": "srmi/hyacine-outfit-1",
+  "publicId": "8y8jpa4D5",
+  "rev": "87ff1db44b",
+  "name": "Hyacine · Outfit 3D model"
+ },
+ {
   "key": "srmi/hysilens",
   "publicId": "DkVgwanvY",
   "rev": "ef2bec3362",
@@ -1194,6 +1410,12 @@
   "publicId": "NSxdW0abe",
   "rev": "e99a0e82d5",
   "name": "Lynx · 3D model"
+ },
+ {
+  "key": "srmi/march-7th-outfit-1",
+  "publicId": "zaiPx6PaB",
+  "rev": "9750bfe96f",
+  "name": "March 7th · Outfit 3D model"
  },
  {
   "key": "srmi/march-7th#0",
@@ -1292,6 +1514,12 @@
   "name": "Ruan Mei · 3D model"
  },
  {
+  "key": "srmi/ruan-mei-outfit-1",
+  "publicId": "vjyCbMYf0",
+  "rev": "177c54d15e",
+  "name": "Ruan Mei · Outfit 3D model"
+ },
+ {
   "key": "srmi/saber",
   "publicId": "XjNBG1Xgp",
   "rev": "995ec192a2",
@@ -1338,6 +1566,12 @@
   "publicId": "XDMTEux9X",
   "rev": "6bc83171a8",
   "name": "Sparxie · 3D model"
+ },
+ {
+  "key": "srmi/sparxie-outfit-1",
+  "publicId": "jPJD4AWcR",
+  "rev": "171fd195e3",
+  "name": "Sparxie · Outfit 3D model"
  },
  {
   "key": "srmi/sunday",

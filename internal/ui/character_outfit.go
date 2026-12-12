@@ -34,9 +34,9 @@ func (s *App) characterCombobox(
 	label, placeholder string,
 ) *fairy.El {
 	key += "." + game
-	items := characterItems(game, s.nameCompare())
+	items, hasOutfits := characterItems(game, s.nameCompare())
 	options := []kit.Option{kit.Disabled(disabled), kit.Label(label), kit.Placeholder(placeholder)}
-	if game != "ZZMI" {
+	if !hasOutfits {
 		return kit.Combobox(key, selected, items, onChange, options...).MinW(0)
 	}
 

@@ -50,7 +50,7 @@ func (s *Shell) openCharacterDraft(folder mod.FolderGroup) {
 	})
 }
 
-func characterItems(game string, compare func(a, b string) int) []kit.Item {
+func characterItems(game string, compare func(a, b string) int) (items []kit.Item, hasOutfits bool) {
 	lang := catalog.Language()
 	characters := character.List(game)
 	slices.SortFunc(characters, func(a, b character.Character) int {
@@ -59,8 +59,9 @@ func characterItems(game string, compare func(a, b string) int) []kit.Item {
 		}
 		return strings.Compare(a.ID, b.ID)
 	})
-	items := make([]kit.Item, len(characters))
+	items = make([]kit.Item, len(characters))
 	for i, c := range characters {
+		hasOutfits = hasOutfits || c.Outfit
 		name := c.Name(lang)
 		item := kit.Item{Value: c.ID, Label: name}
 		if len(c.Forms) > 0 {
@@ -76,7 +77,7 @@ func characterItems(game string, compare func(a, b string) int) []kit.Item {
 		}
 		items[i] = item
 	}
-	return items
+	return items, hasOutfits
 }
 
 func (s *Shell) saveFolderCharacter(d *characterDraft, assignment *mod.CharacterAssignment) {

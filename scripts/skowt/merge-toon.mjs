@@ -5,6 +5,7 @@
 //
 //   bun scripts/skowt/merge-toon.mjs
 
+import { createHash } from 'node:crypto';
 import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import process from 'node:process';
@@ -86,6 +87,7 @@ for (const game of Object.keys(GAMES)) {
     continue;
   }
   const { file, document, images } = await existing(game);
+  const imageDir = path.join(OUTPUT, game);
   for (const id of ids.sort()) {
     const model = parseGLB(await readFile(path.join(dir, id, 'model.glb')));
     const toonPath = path.join(dir, id, 'toon.glb');
@@ -113,13 +115,20 @@ for (const game of Object.keys(GAMES)) {
       const role = (match?.[1] ?? match?.[2])?.toLowerCase();
       if (!values || !role) continue;
       const textures = pick(values.textures, spec.textures);
-      for (const name of Object.values(textures)) {
+      for (const [property, name] of Object.entries(textures)) {
         const image = (toon && asWebp(toon, name)) || asWebp(model, name);
         if (!image) throw new Error(`${game}/${id}: texture ${name} has no image`);
-        const target = path.join(OUTPUT, game, `${name}.webp`);
-        await mkdir(path.dirname(target), { recursive: true });
-        await writeFile(target, image.data);
-        images.add(name);
+        const existingImage = await readFile(path.join(imageDir, `${name}.webp`)).catch((error) => {
+          if (error.code !== 'ENOENT') throw error;
+          return null;
+        });
+        if (!existingImage?.equals(image.data)) {
+          const hash = createHash('sha256').update(image.data).digest('hex').slice(0, 12);
+          textures[property] = `${name}.${hash}`;
+          await mkdir(imageDir, { recursive: true });
+          await writeFile(path.join(imageDir, `${textures[property]}.webp`), image.data);
+        }
+        images.add(textures[property]);
       }
       materials.push({ role, floats: pick(values.floats, spec.floats), colors: pick(values.colors, spec.colors), textures });
     }
@@ -142,14 +151,14 @@ for (const game of Object.keys(GAMES)) {
   let removed = 0;
   let files = [];
   try {
-    files = await readdir(path.join(OUTPUT, game));
+    files = await readdir(imageDir);
   } catch (error) {
     if (error.code !== 'ENOENT') throw error;
   }
   for (const name of files) {
     if (!name.endsWith('.webp')) continue;
     if (!referenced.has(name.slice(0, -'.webp'.length))) {
-      await rm(path.join(OUTPUT, game, name));
+      await rm(path.join(imageDir, name));
       removed++;
     }
   }
