@@ -1,0 +1,2553 @@
+{
+  "alice": {
+    "sha256": "a09c1ac0c2bc819da701d685e05c59f4e18c514d3b3948e91dc2fed10b8ebc52",
+    "palettes": [
+      {
+        "hash": "8a512b21",
+        "first": [
+          0
+        ],
+        "skin": 0
+      },
+      {
+        "hash": "d131acb1",
+        "first": [
+          0,
+          22074
+        ],
+        "skin": 1
+      },
+      {
+        "hash": "625c2692",
+        "first": [
+          0
+        ],
+        "skin": 2
+      },
+      {
+        "hash": "993d2ddd",
+        "first": [
+          0
+        ],
+        "skin": 4
+      }
+    ]
+  },
+  "alice-outfit-1": {
+    "sha256": "618ce606b6b95b9e4a4ff35106f2037cfb609e034901cabdd55176db4394421d",
+    "palettes": [
+      {
+        "hash": "d131acb1",
+        "first": [
+          0,
+          22074
+        ],
+        "skin": 0
+      },
+      {
+        "hash": "cf8612e6",
+        "first": [
+          0
+        ],
+        "skin": 2
+      },
+      {
+        "hash": "24d07797",
+        "first": [
+          0
+        ],
+        "skin": 3
+      }
+    ]
+  },
+  "anby": {
+    "sha256": "2d1be54d186ea3cf542cbce1623820c84908d8967d4a98354479968a03c902a4",
+    "palettes": [
+      {
+        "hash": "4816de84",
+        "first": [
+          0,
+          56634
+        ],
+        "skin": 0
+      },
+      {
+        "hash": "5c0240db",
+        "first": [
+          0
+        ],
+        "skin": 2
+      }
+    ]
+  },
+  "anton": {
+    "sha256": "193d191e1b4c894a243e4977ad00066e697700523c7ec22cdb92e477b52d9add",
+    "palettes": [
+      {
+        "hash": "653fb27c",
+        "first": [
+          0
+        ],
+        "skin": 0
+      },
+      {
+        "hash": "a21fcee4",
+        "first": [
+          0
+        ],
+        "skin": 1
+      },
+      {
+        "hash": "6b95c80d",
+        "first": [
+          0
+        ],
+        "skin": 3
+      }
+    ]
+  },
+  "aria": {
+    "sha256": "08e7314ee3b80323c43c3200a432b523d85494317587d5aa754ee110988a2cc4",
+    "palettes": [
+      {
+        "hash": "8c5b553a",
+        "first": [
+          0,
+          44208
+        ],
+        "skin": 0
+      },
+      {
+        "hash": "e6ff7471",
+        "first": [
+          0
+        ],
+        "skin": 1
+      },
+      {
+        "hash": "8a7ae9c2",
+        "first": [
+          0,
+          8292
+        ],
+        "skin": 4
+      }
+    ]
+  },
+  "aria-outfit-1": {
+    "sha256": "23a9e67dc2cabb1998c44e11d0d9dc63882e3f00d192959b0e895671636f393f",
+    "palettes": [
+      {
+        "hash": "8a7ae9c2",
+        "first": [
+          0,
+          8292
+        ],
+        "skin": 2
+      },
+      {
+        "hash": "c6bb960b",
+        "first": [
+          0,
+          59211
+        ],
+        "skin": 3
+      },
+      {
+        "hash": "923c64c0",
+        "first": [
+          0
+        ],
+        "skin": 4
+      }
+    ]
+  },
+  "aria-outfit-2": {
+    "sha256": "71721c97488d63d4c8bc890d3c015f8250434309fe471a2d229a9dec3e5f71ef",
+    "palettes": [
+      {
+        "hash": "175a0c0a",
+        "first": [
+          0
+        ],
+        "skin": 0
+      },
+      {
+        "hash": "73976aee",
+        "first": [
+          0
+        ],
+        "skin": 1
+      },
+      {
+        "hash": "8a7ae9c2",
+        "first": [
+          0,
+          8292
+        ],
+        "skin": 4
+      }
+    ]
+  },
+  "astra-yao": {
+    "sha256": "249ba8292d4c5c914f317194cc12337e46aadf6d083aefe1823d3af7a562207d",
+    "palettes": [
+      {
+        "hash": "7a110804",
+        "first": [
+          0
+        ],
+        "skin": 0
+      },
+      {
+        "hash": "92f33156",
+        "first": [
+          0
+        ],
+        "skin": 1
+      }
+    ]
+  },
+  "astra-yao-outfit-1": {
+    "sha256": "972469b4ca614e8c87ffc08a4f24fc2e4b4592276f9ed9815b0f81e013cc0fa8",
+    "palettes": [
+      {
+        "hash": "02d8a2cb",
+        "first": [
+          0,
+          66327
+        ],
+        "skin": 0
+      }
+    ]
+  },
+  "banyue": {
+    "sha256": "db462941c4d6499d50ea02749e8691df90df350a4b2258e553613990c0df9525",
+    "palettes": [
+      {
+        "hash": "5f855404",
+        "first": [
+          0,
+          10950
+        ],
+        "skin": 1
+      },
+      {
+        "hash": "f3b6e869",
+        "first": [
+          0,
+          3915
+        ],
+        "skin": 2,
+        "missing": [
+          55
+        ]
+      }
+    ]
+  },
+  "belle": {
+    "sha256": "64dd4fa006c68c4d25e2cd6bf9d47f1af9d2f8833b5d1069320a36114c54b255",
+    "palettes": [
+      {
+        "hash": "c2b4ce3a",
+        "first": [
+          0,
+          31275
+        ],
+        "skin": 0
+      },
+      {
+        "hash": "e6afd8d1",
+        "first": [
+          0
+        ],
+        "skin": 1
+      },
+      {
+        "hash": "aa9ffb85",
+        "first": [
+          0
+        ],
+        "skin": 3
+      },
+      {
+        "hash": "3acf9aea",
+        "first": [
+          0
+        ],
+        "skin": 4
+      }
+    ]
+  },
+  "ben": {
+    "sha256": "201e8f71a6e8357934d58c3f97f59311ac0f21a0aa93a209ac4d246ca80207ed",
+    "palettes": [
+      {
+        "hash": "94288cca",
+        "first": [
+          0
+        ],
+        "skin": 0
+      }
+    ]
+  },
+  "billy": {
+    "sha256": "aa1d3ddf9f0b18cbed038470169fbc5797a6b94c5db914fe02c5a403fefcdfc6",
+    "palettes": [
+      {
+        "hash": "3371580a",
+        "first": [
+          0,
+          55206
+        ],
+        "skin": 0
+      },
+      {
+        "hash": "21e98aeb",
+        "first": [
+          0
+        ],
+        "skin": 2
+      }
+    ]
+  },
+  "burnice": {
+    "sha256": "511194a4f5d0586b8a452b8b59ce02b8f198db562cdb5cf3bf4402d07f3fc3cd",
+    "palettes": [
+      {
+        "hash": "af63e974",
+        "first": [
+          0
+        ],
+        "skin": 0
+      },
+      {
+        "hash": "f779fb81",
+        "first": [
+          0,
+          60,
+          5127
+        ],
+        "skin": 1
+      }
+    ]
+  },
+  "caesar": {
+    "sha256": "a2fd9b777be56d5ab1f24c7b544fd8118c673e7ad7353f7134ac52fe4ad5f63a",
+    "palettes": [
+      {
+        "hash": "7a8fa826",
+        "first": [
+          0
+        ],
+        "skin": 0
+      },
+      {
+        "hash": "92061e5e",
+        "first": [
+          0
+        ],
+        "skin": 1
+      }
+    ]
+  },
+  "cissia": {
+    "sha256": "a1f741c45064a791a5bf3886b4562fc25ce88753a08e871415001bc42324dbf1",
+    "palettes": [
+      {
+        "hash": "ff2ec4d6",
+        "first": [
+          0,
+          43281,
+          52734
+        ],
+        "skin": 0
+      },
+      {
+        "hash": "4c11c155",
+        "first": [
+          0,
+          7068
+        ],
+        "skin": 9
+      }
+    ]
+  },
+  "claret": {
+    "sha256": "72905792674947cd9f407a84ae5a3f3186b3467e2ab5604f316782592ce68fd7",
+    "palettes": [
+      {
+        "hash": "480eeade",
+        "first": [
+          0
+        ],
+        "skin": 0
+      },
+      {
+        "hash": "d942b3a7",
+        "first": [
+          0,
+          39828
+        ],
+        "skin": 1
+      },
+      {
+        "hash": "98ece166",
+        "first": [
+          0,
+          26946
+        ],
+        "skin": 2
+      },
+      {
+        "hash": "13596d7b",
+        "first": [
+          0,
+          15999
+        ],
+        "skin": 5,
+        "missing": [
+          63
+        ]
+      }
+    ]
+  },
+  "corin": {
+    "sha256": "7e2f08b6f80e2ff245ca4dc6341305094a3d67f47996d6e17126c8d8176bc298",
+    "palettes": [
+      {
+        "hash": "e74620b5",
+        "first": [
+          0
+        ],
+        "skin": 0
+      },
+      {
+        "hash": "5f803336",
+        "first": [
+          0
+        ],
+        "skin": 1
+      },
+      {
+        "hash": "5a839fb2",
+        "first": [
+          0
+        ],
+        "skin": 3
+      }
+    ]
+  },
+  "dialyn": {
+    "sha256": "615eb6ae389a233a29aedd2913f264231e80be8d806516ccc8cfcba6e9f36a3d",
+    "palettes": [
+      {
+        "hash": "af39a873",
+        "first": [
+          0
+        ],
+        "skin": 0
+      },
+      {
+        "hash": "68f00074",
+        "first": [
+          0,
+          6630
+        ],
+        "skin": 1
+      },
+      {
+        "hash": "cd519abe",
+        "first": [
+          0
+        ],
+        "skin": 2
+      }
+    ]
+  },
+  "ellen": {
+    "sha256": "5f273a3948169f1515afc7f8633cf61c603c4a04cd99d397dd673fb4af63a44f",
+    "palettes": [
+      {
+        "hash": "e30fae03",
+        "first": [
+          0
+        ],
+        "skin": 0
+      },
+      {
+        "hash": "d44a8015",
+        "first": [
+          0
+        ],
+        "skin": 1
+      }
+    ]
+  },
+  "ellen-outfit-1": {
+    "sha256": "96120eb83ea2f2a7dfbcb5f1b2aad212031d5a155108ee36dfffc1bee2541be5",
+    "palettes": [
+      {
+        "hash": "fafcfe36",
+        "first": [
+          0
+        ],
+        "skin": 1
+      },
+      {
+        "hash": "f601f643",
+        "first": [
+          0
+        ],
+        "skin": 2
+      },
+      {
+        "hash": "4a938c0a",
+        "first": [
+          0
+        ],
+        "skin": 3
+      }
+    ]
+  },
+  "evelyn": {
+    "sha256": "a891fde8886d23ccfc243fb6a2e273b201d0ecf95c63d3fb5aba7f3d141412c1",
+    "palettes": [
+      {
+        "hash": "04b53ecd",
+        "first": [
+          0,
+          50418
+        ],
+        "skin": 0
+      },
+      {
+        "hash": "10a5bde2",
+        "first": [
+          0,
+          10446
+        ],
+        "skin": 3
+      },
+      {
+        "hash": "b3eaedb0",
+        "first": [
+          0
+        ],
+        "skin": 4
+      }
+    ]
+  },
+  "grace": {
+    "sha256": "87641fb8ecf437fa34f9b0575ba7c0bc7722e259f51315ccb9614004b312fe28",
+    "palettes": [
+      {
+        "hash": "8b240678",
+        "first": [
+          0,
+          42927
+        ],
+        "skin": 0
+      },
+      {
+        "hash": "89299f56",
+        "first": [
+          0,
+          23127
+        ],
+        "skin": 1
+      }
+    ]
+  },
+  "harumasa": {
+    "sha256": "0fcfc022186859b49c81d3b5b0d020578f0220ad17bec3f33336fefc04a9f4c6",
+    "palettes": [
+      {
+        "hash": "79679a10",
+        "first": [
+          0
+        ],
+        "skin": 0
+      },
+      {
+        "hash": "aa7ba2dc",
+        "first": [
+          0
+        ],
+        "skin": 1
+      },
+      {
+        "hash": "6324de38",
+        "first": [
+          0
+        ],
+        "skin": 3
+      },
+      {
+        "hash": "28ddcf0f",
+        "first": [
+          0
+        ],
+        "skin": 4
+      }
+    ]
+  },
+  "hugo": {
+    "sha256": "852a8e9b83e7db5bd60a455ebc52cfc8da499d56f5809da0c0beae9d482ef7c1",
+    "palettes": [
+      {
+        "hash": "b4765894",
+        "first": [
+          0
+        ],
+        "skin": 0,
+        "missing": [
+          115
+        ]
+      },
+      {
+        "hash": "5db95af3",
+        "first": [
+          0
+        ],
+        "skin": 1
+      },
+      {
+        "hash": "ed26c53d",
+        "first": [
+          0,
+          8289
+        ],
+        "skin": 2
+      },
+      {
+        "hash": "45ae7079",
+        "first": [
+          0,
+          13065
+        ],
+        "skin": 4
+      }
+    ]
+  },
+  "jane": {
+    "sha256": "b26aedb249623be3192b7d79e448146df4bacc22374a159aeb15f62a1c5f5789",
+    "palettes": [
+      {
+        "hash": "ba4255a5",
+        "first": [
+          0
+        ],
+        "skin": 0
+      },
+      {
+        "hash": "294a319a",
+        "first": [
+          0
+        ],
+        "skin": 1
+      },
+      {
+        "hash": "3275b812",
+        "first": [
+          0,
+          16986
+        ],
+        "skin": 3
+      }
+    ]
+  },
+  "jane-outfit-1": {
+    "sha256": "6c02a6ba6a78adfcb2191241a4b1606ed4709bb69e7a014bbcb97a49b6902511",
+    "palettes": [
+      {
+        "hash": "3275b812",
+        "first": [
+          0,
+          16986
+        ],
+        "skin": 1
+      },
+      {
+        "hash": "ac900322",
+        "first": [
+          0
+        ],
+        "skin": 2
+      },
+      {
+        "hash": "ca887a07",
+        "first": [
+          0
+        ],
+        "skin": 3
+      }
+    ]
+  },
+  "ju-fufu": {
+    "sha256": "3bdf10ffd52a41b63fdbdf99c3366f6fdceb7a089d2df87f62d20a5ed3955415",
+    "palettes": [
+      {
+        "hash": "de303163",
+        "first": [
+          0
+        ],
+        "skin": 0
+      },
+      {
+        "hash": "a4fd9113",
+        "first": [
+          0
+        ],
+        "skin": 2
+      }
+    ]
+  },
+  "koleda": {
+    "sha256": "c071b8cb008467201062106aa11783800c4eca5fbf0fa4afa2c233638afe0bdd",
+    "palettes": [
+      {
+        "hash": "3afb3865",
+        "first": [
+          0
+        ],
+        "skin": 0
+      },
+      {
+        "hash": "242a8d48",
+        "first": [
+          0
+        ],
+        "skin": 2
+      }
+    ]
+  },
+  "lighter": {
+    "sha256": "e934dafc0842417a673974f7759bd73d8084ad667ef1a62aaa3297e3118a2be2",
+    "palettes": [
+      {
+        "hash": "8899e0fd",
+        "first": [
+          0
+        ],
+        "skin": 0
+      },
+      {
+        "hash": "542b8aa9",
+        "first": [
+          0
+        ],
+        "skin": 1
+      },
+      {
+        "hash": "b20b7cd5",
+        "first": [
+          0,
+          1875
+        ],
+        "skin": 3
+      }
+    ]
+  },
+  "lucia": {
+    "sha256": "8354a399fb316a268dcb9c82e405a363a44826acec90296ea38cc85cf61c0e99",
+    "palettes": [
+      {
+        "hash": "d39c304d",
+        "first": [
+          0,
+          61632
+        ],
+        "skin": 0
+      },
+      {
+        "hash": "340fc999",
+        "first": [
+          0,
+          18351
+        ],
+        "skin": 3
+      },
+      {
+        "hash": "cd80d116",
+        "first": [
+          0
+        ],
+        "skin": 4
+      },
+      {
+        "hash": "692a4e10",
+        "first": [
+          0
+        ],
+        "skin": 5
+      }
+    ]
+  },
+  "lucy": {
+    "sha256": "736c41e6c635312a8a00736c0e53e3882313e02e74d1ac18b9b1c96c726d31a6",
+    "palettes": [
+      {
+        "hash": "be5f4c7d",
+        "first": [
+          0
+        ],
+        "skin": 0
+      },
+      {
+        "hash": "9b6370f6",
+        "first": [
+          0
+        ],
+        "skin": 1
+      },
+      {
+        "hash": "1fe6e084",
+        "first": [
+          0
+        ],
+        "skin": 2
+      },
+      {
+        "hash": "a0ed04de",
+        "first": [
+          0
+        ],
+        "skin": 5
+      },
+      {
+        "hash": "272dd7f6",
+        "first": [
+          0
+        ],
+        "skin": 6
+      }
+    ]
+  },
+  "lucy-outfit-1": {
+    "sha256": "0a44374a17bdbaa918faa6262eab3f29bbc544dd9d9aa354bda9a9d988f96d31",
+    "palettes": [
+      {
+        "hash": "30abbad1",
+        "first": [
+          0,
+          64878
+        ],
+        "skin": 1
+      },
+      {
+        "hash": "7cec7c94",
+        "first": [
+          0,
+          2148
+        ],
+        "skin": 2
+      },
+      {
+        "hash": "ba402095",
+        "first": [
+          0
+        ],
+        "skin": 3
+      }
+    ]
+  },
+  "lycaon": {
+    "sha256": "b77ce4d4f6b4e6f00f2c7358c2f27c46b9529111ca510c4ba706497653ad3d87",
+    "palettes": [
+      {
+        "hash": "6749b6e7",
+        "first": [
+          0
+        ],
+        "skin": 0
+      },
+      {
+        "hash": "060bc1ad",
+        "first": [
+          0
+        ],
+        "skin": 1
+      },
+      {
+        "hash": "5e710f36",
+        "first": [
+          0
+        ],
+        "skin": 2
+      },
+      {
+        "hash": "22a1347b",
+        "first": [
+          0
+        ],
+        "skin": 4
+      }
+    ]
+  },
+  "manato": {
+    "sha256": "a68d1c4c5824c3080db26bf463c0c46afb38c9714e6d9b38b5f5d4959b0a3378",
+    "palettes": [
+      {
+        "hash": "f4c1c6d9",
+        "first": [
+          0
+        ],
+        "skin": 0
+      },
+      {
+        "hash": "c0425328",
+        "first": [
+          0
+        ],
+        "skin": 1
+      },
+      {
+        "hash": "fe66c6d2",
+        "first": [
+          0
+        ],
+        "skin": 2,
+        "missing": [
+          4
+        ]
+      },
+      {
+        "hash": "de57398c",
+        "first": [
+          0,
+          6363
+        ],
+        "skin": 4
+      }
+    ]
+  },
+  "manato-outfit-1": {
+    "sha256": "50a59ba360f890262e5982e2cc26d0c402c435687f15b7617cd211def85429e7",
+    "palettes": [
+      {
+        "hash": "f4c1c6d9",
+        "first": [
+          0
+        ],
+        "skin": 0
+      },
+      {
+        "hash": "c0425328",
+        "first": [
+          0
+        ],
+        "skin": 1
+      },
+      {
+        "hash": "fe66c6d2",
+        "first": [
+          0
+        ],
+        "skin": 2,
+        "missing": [
+          4
+        ]
+      },
+      {
+        "hash": "de57398c",
+        "first": [
+          0,
+          6363
+        ],
+        "skin": 4
+      }
+    ]
+  },
+  "miyabi": {
+    "sha256": "39a122a34568737cb71cb5b0c39a6ac15247244240205dfadeaf2a3b725e3b36",
+    "palettes": [
+      {
+        "hash": "d8003df3",
+        "first": [
+          0
+        ],
+        "skin": 0
+      },
+      {
+        "hash": "981c1a1e",
+        "first": [
+          0
+        ],
+        "skin": 1
+      },
+      {
+        "hash": "4faabaac",
+        "first": [
+          0,
+          15132
+        ],
+        "skin": 3
+      }
+    ]
+  },
+  "miyabi-outfit-1": {
+    "sha256": "11b3d625832920e3f20cb65770d5348273a73f721fcd3c009a5b237a9a2a130f",
+    "palettes": [
+      {
+        "hash": "fbb18630",
+        "first": [
+          0
+        ],
+        "skin": 0
+      },
+      {
+        "hash": "a913e9a9",
+        "first": [
+          0
+        ],
+        "skin": 1
+      },
+      {
+        "hash": "ecaf558f",
+        "first": [
+          0,
+          14916
+        ],
+        "skin": 2
+      }
+    ]
+  },
+  "nangong-yu": {
+    "sha256": "fe89a4de5e1e6f115af1ca68cf5eedc14275da04e2c5d57c9b30b3295f50cdf6",
+    "palettes": [
+      {
+        "hash": "4586e530",
+        "first": [
+          0,
+          55836
+        ],
+        "skin": 0
+      },
+      {
+        "hash": "969152d4",
+        "first": [
+          0,
+          15066
+        ],
+        "skin": 3
+      },
+      {
+        "hash": "cd884c0a",
+        "first": [
+          0
+        ],
+        "skin": 4
+      },
+      {
+        "hash": "3b4190ce",
+        "first": [
+          0
+        ],
+        "skin": 5
+      }
+    ]
+  },
+  "nangong-yu-outfit-1": {
+    "sha256": "4785caa79fcd13915a00259289b8d342b03e2a116ac97b18b73e6d81fff8c205",
+    "palettes": [
+      {
+        "hash": "969152d4",
+        "first": [
+          0,
+          15066
+        ],
+        "skin": 2
+      },
+      {
+        "hash": "cd884c0a",
+        "first": [
+          0
+        ],
+        "skin": 3
+      },
+      {
+        "hash": "5f2741ff",
+        "first": [
+          0,
+          77310
+        ],
+        "skin": 4
+      },
+      {
+        "hash": "5b186a44",
+        "first": [
+          0
+        ],
+        "skin": 5
+      }
+    ]
+  },
+  "nangong-yu-outfit-2": {
+    "sha256": "769e850728d59ae19335304c9d74002662c4df57695e11dcebd8b8fd2996da00",
+    "palettes": [
+      {
+        "hash": "fb76d934",
+        "first": [
+          0,
+          22524
+        ],
+        "skin": 0
+      },
+      {
+        "hash": "969152d4",
+        "first": [
+          0,
+          15066
+        ],
+        "skin": 3
+      },
+      {
+        "hash": "cd884c0a",
+        "first": [
+          0
+        ],
+        "skin": 4
+      },
+      {
+        "hash": "3b4190ce",
+        "first": [
+          0
+        ],
+        "skin": 5
+      }
+    ]
+  },
+  "nekomata": {
+    "sha256": "632697e69008500cf47ae3c153be7ea9e34a3fe25fdd1647676ea88d31cc85e0",
+    "palettes": [
+      {
+        "hash": "26a487ff",
+        "first": [
+          0
+        ],
+        "skin": 0
+      },
+      {
+        "hash": "da11fd85",
+        "first": [
+          0,
+          9156
+        ],
+        "skin": 2
+      },
+      {
+        "hash": "74688145",
+        "first": [
+          0
+        ],
+        "skin": 3
+      }
+    ]
+  },
+  "nicole": {
+    "sha256": "4e11842f30b77c0805f62639920351facecbe4c1b20fcaa9df3c48330a5fbb40",
+    "palettes": [
+      {
+        "hash": "e53364dd",
+        "first": [
+          0,
+          46683
+        ],
+        "skin": 0
+      },
+      {
+        "hash": "7dcfe907",
+        "first": [
+          0
+        ],
+        "skin": 1
+      }
+    ]
+  },
+  "nicole-outfit-1": {
+    "sha256": "59d9261d3ce9bef65295d66f23d67792b5c00d3d8d3f3ef7e6b2d82ed64aa740",
+    "palettes": [
+      {
+        "hash": "52842f31",
+        "first": [
+          0
+        ],
+        "skin": 0
+      },
+      {
+        "hash": "776f5703",
+        "first": [
+          0
+        ],
+        "skin": 1
+      },
+      {
+        "hash": "262c96ff",
+        "first": [
+          0
+        ],
+        "skin": 2
+      }
+    ]
+  },
+  "norma": {
+    "sha256": "518981633fbb103d46011b79f94f1286b46a6818f0cbab852e3906f4844b6265",
+    "palettes": [
+      {
+        "hash": "773f390c",
+        "first": [
+          0,
+          55002,
+          57966
+        ],
+        "skin": 0
+      },
+      {
+        "hash": "bcc7e369",
+        "first": [
+          0
+        ],
+        "skin": 1
+      },
+      {
+        "hash": "a2150d3b",
+        "first": [
+          0,
+          21237
+        ],
+        "skin": 2
+      }
+    ]
+  },
+  "orphie-magus": {
+    "sha256": "eef9952dc648b8283f977ff6a70a394209b72b51c5b3fd94b4095fd1216bea51",
+    "palettes": [
+      {
+        "hash": "a5eac582",
+        "first": [
+          0
+        ],
+        "skin": 0
+      },
+      {
+        "hash": "6988bfcd",
+        "first": [
+          0,
+          34074
+        ],
+        "skin": 1
+      },
+      {
+        "hash": "80017921",
+        "first": [
+          0
+        ],
+        "skin": 2
+      },
+      {
+        "hash": "3766fa59",
+        "first": [
+          0
+        ],
+        "skin": 4
+      }
+    ]
+  },
+  "pan-yinhu": {
+    "sha256": "384ed23624a2f9351ef296b449036e25a2961bc988b73e9a928087f05f6f4347",
+    "palettes": [
+      {
+        "hash": "cb1a6db9",
+        "first": [
+          0,
+          21066,
+          21354,
+          61644
+        ],
+        "skin": 0
+      },
+      {
+        "hash": "ff7e9b40",
+        "first": [
+          0,
+          5166
+        ],
+        "skin": 2
+      }
+    ]
+  },
+  "pan-yinhu-outfit-1": {
+    "sha256": "6f2163c8af2ebf8a90e05abe69320ba5fb8396b662ae5a3a6be0f62c1ababef4",
+    "palettes": [
+      {
+        "hash": "b518e540",
+        "first": [
+          0,
+          28002,
+          34542,
+          63093
+        ],
+        "skin": 0
+      },
+      {
+        "hash": "12d52f05",
+        "first": [
+          0
+        ],
+        "skin": 1
+      }
+    ]
+  },
+  "phoenix": {
+    "sha256": "40b4c2b81f1ef7ec8a5f1e9f3fa9826d178938eb16778c5298956fcf21b52a69",
+    "palettes": [
+      {
+        "hash": "9040e2c4",
+        "first": [
+          0,
+          41253,
+          41955,
+          56844
+        ],
+        "skin": 0
+      },
+      {
+        "hash": "b11ff137",
+        "first": [
+          0
+        ],
+        "skin": 4
+      }
+    ]
+  },
+  "phoenix-outfit-1": {
+    "sha256": "5c25524118fa69049cdf55b87c731248580904d1273d0111fc1ff62f5614b202",
+    "palettes": [
+      {
+        "hash": "ad90e710",
+        "first": [
+          0,
+          10425
+        ],
+        "skin": 2
+      },
+      {
+        "hash": "a78033b2",
+        "first": [
+          0,
+          14934,
+          40209
+        ],
+        "skin": 3
+      },
+      {
+        "hash": "0e8484c2",
+        "first": [
+          0
+        ],
+        "skin": 4
+      },
+      {
+        "hash": "f16189da",
+        "first": [
+          0
+        ],
+        "skin": 5
+      }
+    ]
+  },
+  "phoenix-outfit-2": {
+    "sha256": "e7d494d0ae18123b0d1c9b070839b8a3c375a132ebaca5f4a2dce8d7ee2df86f",
+    "palettes": [
+      {
+        "hash": "ad90e710",
+        "first": [
+          0,
+          10425
+        ],
+        "skin": 2
+      },
+      {
+        "hash": "a78033b2",
+        "first": [
+          0,
+          14934,
+          40209
+        ],
+        "skin": 3
+      },
+      {
+        "hash": "0e8484c2",
+        "first": [
+          0
+        ],
+        "skin": 4
+      },
+      {
+        "hash": "f16189da",
+        "first": [
+          0
+        ],
+        "skin": 5
+      }
+    ]
+  },
+  "piper": {
+    "sha256": "c8ba5368d9c12ff4b605132a66f0d4f036904c5b791590e7a787e84b802ae2a7",
+    "palettes": [
+      {
+        "hash": "585da98b",
+        "first": [
+          0
+        ],
+        "skin": 0
+      },
+      {
+        "hash": "90bc5b0f",
+        "first": [
+          0
+        ],
+        "skin": 2
+      },
+      {
+        "hash": "940454ef",
+        "first": [
+          0
+        ],
+        "skin": 3
+      }
+    ]
+  },
+  "promeia": {
+    "sha256": "0a3c0429ebeb50e6d67e124952a2be17654e618d053432a9da75c0b3e12f3b90",
+    "palettes": [
+      {
+        "hash": "0ae14c24",
+        "first": [
+          0
+        ],
+        "skin": 0
+      },
+      {
+        "hash": "10c77d62",
+        "first": [
+          0
+        ],
+        "skin": 1
+      },
+      {
+        "hash": "b386901d",
+        "first": [
+          0
+        ],
+        "skin": 2
+      },
+      {
+        "hash": "ec003379",
+        "first": [
+          0
+        ],
+        "skin": 3
+      },
+      {
+        "hash": "31178971",
+        "first": [
+          0,
+          23427
+        ],
+        "skin": 6
+      }
+    ]
+  },
+  "pulchra": {
+    "sha256": "ac5e482b4f03aad341fb5d35d1d148b2be9a3547639c6d0f1b6e138dadd8b62e",
+    "palettes": [
+      {
+        "hash": "bd385763",
+        "first": [
+          0,
+          39972
+        ],
+        "skin": 0
+      },
+      {
+        "hash": "5b30f4da",
+        "first": [
+          0
+        ],
+        "skin": 2
+      }
+    ]
+  },
+  "pyrois": {
+    "sha256": "3f3f56fdbab551ab82a3812a8496f91ca49915555a737286f6d996119cca9ba6",
+    "palettes": [
+      {
+        "hash": "d347d859",
+        "first": [
+          0
+        ],
+        "skin": 0
+      },
+      {
+        "hash": "d98c8923",
+        "first": [
+          0
+        ],
+        "skin": 1
+      },
+      {
+        "hash": "0a7c1023",
+        "first": [
+          0
+        ],
+        "skin": 2
+      }
+    ]
+  },
+  "qingyi": {
+    "sha256": "eedf0df2e40c6d19858ec21306728bdf6dc430b1329968dcca00bb6796bc7afc",
+    "palettes": [
+      {
+        "hash": "195857d8",
+        "first": [
+          0
+        ],
+        "skin": 0
+      },
+      {
+        "hash": "3cacba0a",
+        "first": [
+          0,
+          24648
+        ],
+        "skin": 1
+      },
+      {
+        "hash": "8e8426df",
+        "first": [
+          0
+        ],
+        "skin": 2
+      }
+    ]
+  },
+  "remielle": {
+    "sha256": "c0be4d3d6d86eb6e7957fb8240de689a4d58ab9924845d33552266fc79428ce4",
+    "palettes": [
+      {
+        "hash": "9004a39a",
+        "first": [
+          0
+        ],
+        "skin": 16
+      }
+    ]
+  },
+  "remielle-outfit-1": {
+    "sha256": "c4dc59797284f6a210de601c76fd0882e547fe3b9eef8002d2828be88df64dee",
+    "palettes": [
+      {
+        "hash": "b1870eee",
+        "first": [
+          0,
+          42927
+        ],
+        "skin": 12
+      },
+      {
+        "hash": "9004a39a",
+        "first": [
+          0
+        ],
+        "skin": 16
+      }
+    ]
+  },
+  "remielle-outfit-2": {
+    "sha256": "377d8576763fa98d9bcf3eb1894caa71a493fdae1b03cd21787b4f937e8d9afd",
+    "palettes": [
+      {
+        "hash": "92cb56c9",
+        "first": [
+          0,
+          64626
+        ],
+        "skin": 11
+      },
+      {
+        "hash": "24a512cb",
+        "first": [
+          0,
+          15546
+        ],
+        "skin": 12
+      },
+      {
+        "hash": "9004a39a",
+        "first": [
+          0
+        ],
+        "skin": 17
+      }
+    ]
+  },
+  "rina": {
+    "sha256": "737216ebda5ac19608f029feaf62846724ef8a96988941de3498dbf01b10b803",
+    "palettes": [
+      {
+        "hash": "2825da1e",
+        "first": [
+          0
+        ],
+        "skin": 2
+      },
+      {
+        "hash": "cdb2cc7d",
+        "first": [
+          0
+        ],
+        "skin": 3
+      }
+    ]
+  },
+  "roxy": {
+    "sha256": "49ea100a1e13454e364969603e6bf756fbc124ad9c0312d9989ec89b03a51fcf",
+    "palettes": [
+      {
+        "hash": "d5e1e7ff",
+        "first": [
+          0
+        ],
+        "skin": 0
+      },
+      {
+        "hash": "3f797188",
+        "first": [
+          0,
+          1236
+        ],
+        "skin": 1
+      },
+      {
+        "hash": "4e6d8882",
+        "first": [
+          0
+        ],
+        "skin": 2
+      },
+      {
+        "hash": "4e6e989e",
+        "first": [
+          0,
+          11700
+        ],
+        "skin": 5
+      },
+      {
+        "hash": "09c39441",
+        "first": [
+          0,
+          7824
+        ],
+        "skin": 6
+      }
+    ]
+  },
+  "seed": {
+    "sha256": "17ed7e6dee5e4a50660f943b5ce2b85f59395a898c02946d9b7005560b0be4ae",
+    "palettes": [
+      {
+        "hash": "634ac589",
+        "first": [
+          0
+        ],
+        "skin": 0
+      },
+      {
+        "hash": "914e39c6",
+        "first": [
+          0
+        ],
+        "skin": 1
+      },
+      {
+        "hash": "1d81bcc7",
+        "first": [
+          0
+        ],
+        "skin": 2
+      },
+      {
+        "hash": "6cb35165",
+        "first": [
+          0,
+          10632
+        ],
+        "skin": 4
+      }
+    ]
+  },
+  "seth": {
+    "sha256": "2e7dad113afa2b9de38e5ff42941b93e09de4014b8e8a7bf05f123718a03c9e6",
+    "palettes": [
+      {
+        "hash": "00172ec3",
+        "first": [
+          0
+        ],
+        "skin": 0
+      },
+      {
+        "hash": "35cf83ad",
+        "first": [
+          0
+        ],
+        "skin": 1
+      }
+    ]
+  },
+  "sigrid": {
+    "sha256": "9786da6e1d21f44c5b3315eb4149a430b83a8c322ff07ba99be3d5c486c9ac24",
+    "palettes": [
+      {
+        "hash": "38daef11",
+        "first": [
+          0,
+          42963
+        ],
+        "skin": 0
+      },
+      {
+        "hash": "b20f90ea",
+        "first": [
+          0
+        ],
+        "skin": 1
+      },
+      {
+        "hash": "84618ee0",
+        "first": [
+          0,
+          22296
+        ],
+        "skin": 4
+      },
+      {
+        "hash": "b30db54e",
+        "first": [
+          0
+        ],
+        "skin": 5
+      },
+      {
+        "hash": "64d7d56f",
+        "first": [
+          0
+        ],
+        "skin": 6
+      },
+      {
+        "hash": "b51bdd59",
+        "first": [
+          0
+        ],
+        "skin": 7
+      }
+    ]
+  },
+  "sigrid-outfit-1": {
+    "sha256": "798ba696e9ada70fb1672006db9452deed4d3e78362c61d1d1bf597ae2484e3b",
+    "palettes": [
+      {
+        "hash": "84618ee0",
+        "first": [
+          0,
+          22296
+        ],
+        "skin": 2
+      },
+      {
+        "hash": "b30db54e",
+        "first": [
+          0
+        ],
+        "skin": 3
+      },
+      {
+        "hash": "b51bdd59",
+        "first": [
+          0
+        ],
+        "skin": 4
+      },
+      {
+        "hash": "d9e49957",
+        "first": [
+          0,
+          67443
+        ],
+        "skin": 5
+      }
+    ]
+  },
+  "soldier-0-anby": {
+    "sha256": "03034c0fd36736d03fa10651cd5fb119f62b4b5feecf2301a7b4ad44a351c4ff",
+    "palettes": [
+      {
+        "hash": "217ec790",
+        "first": [
+          0,
+          33762
+        ],
+        "skin": 0
+      },
+      {
+        "hash": "53d3f4e5",
+        "first": [
+          0
+        ],
+        "skin": 1
+      }
+    ]
+  },
+  "soldier-11": {
+    "sha256": "bc6c96ef23c6be15d7cfba81713a8b2ffe04e40d5effac196012be69c0e26c03",
+    "palettes": [
+      {
+        "hash": "2fa74e2f",
+        "first": [
+          0
+        ],
+        "skin": 2
+      }
+    ]
+  },
+  "soukaku": {
+    "sha256": "344f609a01a798c0cf453de320e3ebcd22bc8c88a2319b4e87af196c7be0aafa",
+    "palettes": [
+      {
+        "hash": "ced49ff8",
+        "first": [
+          0
+        ],
+        "skin": 0
+      },
+      {
+        "hash": "fe70c7a3",
+        "first": [
+          0
+        ],
+        "skin": 1
+      },
+      {
+        "hash": "1315178e",
+        "first": [
+          0
+        ],
+        "skin": 3
+      }
+    ]
+  },
+  "starlight-billy": {
+    "sha256": "ce606643d2f9d038afc74b25e98b4d45a835e6355587494d3067799297fa2ad7",
+    "palettes": [
+      {
+        "hash": "b126d40d",
+        "first": [
+          0
+        ],
+        "skin": 0
+      },
+      {
+        "hash": "b602e4de",
+        "first": [
+          0
+        ],
+        "skin": 1
+      },
+      {
+        "hash": "099cc55b",
+        "first": [
+          0
+        ],
+        "skin": 2
+      },
+      {
+        "hash": "fed4432c",
+        "first": [
+          0
+        ],
+        "skin": 3
+      },
+      {
+        "hash": "85ec4f39",
+        "first": [
+          0
+        ],
+        "skin": 4
+      },
+      {
+        "hash": "169e16c1",
+        "first": [
+          0
+        ],
+        "skin": 5
+      }
+    ]
+  },
+  "sunna": {
+    "sha256": "db57a7422c7b9e179e7df67456275a7acd86715171657e5654ed0ea57edf500e",
+    "palettes": [
+      {
+        "hash": "b3c6ea5a",
+        "first": [
+          0
+        ],
+        "skin": 0
+      },
+      {
+        "hash": "904ecd0f",
+        "first": [
+          0,
+          26520
+        ],
+        "skin": 1
+      },
+      {
+        "hash": "337a62c1",
+        "first": [
+          0
+        ],
+        "skin": 6
+      }
+    ]
+  },
+  "sunna-outfit-1": {
+    "sha256": "dbbae3058ae9f5d7076c1fdedd008c71988200e7be81e5b16c7a6a377cbade9c",
+    "palettes": [
+      {
+        "hash": "ee17c9a2",
+        "first": [
+          0
+        ],
+        "skin": 3
+      },
+      {
+        "hash": "a6d82ba5",
+        "first": [
+          0,
+          45987
+        ],
+        "skin": 4
+      },
+      {
+        "hash": "337a62c1",
+        "first": [
+          0
+        ],
+        "skin": 5
+      }
+    ]
+  },
+  "sunna-outfit-2": {
+    "sha256": "5a475253ee4cd7f725855b4b73cd2de256afe85d37a8b38c014b94471a5f0b74",
+    "palettes": [
+      {
+        "hash": "7efbdabd",
+        "first": [
+          0,
+          22902
+        ],
+        "skin": 0
+      },
+      {
+        "hash": "d1e30827",
+        "first": [
+          0,
+          20544
+        ],
+        "skin": 1
+      },
+      {
+        "hash": "337a62c1",
+        "first": [
+          0
+        ],
+        "skin": 5
+      }
+    ]
+  },
+  "trigger": {
+    "sha256": "d43bf4b17a12a08f3252427628f0385fd152a64d736dbef964ab9ff4552962cd",
+    "palettes": [
+      {
+        "hash": "7f32eeae",
+        "first": [
+          0
+        ],
+        "skin": 0
+      },
+      {
+        "hash": "8e98ef9a",
+        "first": [
+          0
+        ],
+        "skin": 1
+      }
+    ]
+  },
+  "velina": {
+    "sha256": "0ee7808b3cfce658d4bf02389edf030d14d0659930055eaf245eb9efc8198da5",
+    "palettes": [
+      {
+        "hash": "1300e048",
+        "first": [
+          0,
+          55575
+        ],
+        "skin": 0
+      },
+      {
+        "hash": "6b25e6d8",
+        "first": [
+          0
+        ],
+        "skin": 1
+      },
+      {
+        "hash": "5eb66b57",
+        "first": [
+          0,
+          26148
+        ],
+        "skin": 4
+      },
+      {
+        "hash": "6c0b932e",
+        "first": [
+          0
+        ],
+        "skin": 5
+      }
+    ]
+  },
+  "velina-outfit-1": {
+    "sha256": "2e574356623e48d19eb1eb4ceb0d6703e59991c98db9236301aff4f1a112480e",
+    "palettes": [
+      {
+        "hash": "5eb66b57",
+        "first": [
+          0,
+          26148
+        ],
+        "skin": 2
+      },
+      {
+        "hash": "0479bb8f",
+        "first": [
+          0,
+          76431,
+          86547
+        ],
+        "skin": 3
+      },
+      {
+        "hash": "2f94c7e8",
+        "first": [
+          0
+        ],
+        "skin": 4
+      },
+      {
+        "hash": "73685503",
+        "first": [
+          0,
+          19794
+        ],
+        "skin": 5
+      }
+    ]
+  },
+  "vivian": {
+    "sha256": "bf203c574df03e3c04919569e52b9b0b08e0bff3bb554cae8e2d236c30133900",
+    "palettes": [
+      {
+        "hash": "cd609d98",
+        "first": [
+          0
+        ],
+        "skin": 0
+      },
+      {
+        "hash": "c4eb6168",
+        "first": [
+          0,
+          36537
+        ],
+        "skin": 1
+      },
+      {
+        "hash": "14602a61",
+        "first": [
+          0
+        ],
+        "skin": 3
+      }
+    ]
+  },
+  "vivian-outfit-1": {
+    "sha256": "350fbc6dd6e40716a99ed090bdc957599958bb4ff13501faee2f06f51c233fa6",
+    "palettes": [
+      {
+        "hash": "3060793b",
+        "first": [
+          0,
+          45882,
+          46122,
+          46752
+        ],
+        "skin": 1
+      },
+      {
+        "hash": "ec7b047c",
+        "first": [
+          0
+        ],
+        "skin": 3
+      }
+    ]
+  },
+  "wise": {
+    "sha256": "cf626b7c000871c29a2fb9966c27b39a5d0d3e736cfa5bfe6bf74c7a9c1531d1",
+    "palettes": [
+      {
+        "hash": "b1df5d22",
+        "first": [
+          0
+        ],
+        "skin": 0
+      },
+      {
+        "hash": "8d6acf4e",
+        "first": [
+          0
+        ],
+        "skin": 1
+      },
+      {
+        "hash": "d5ca0411",
+        "first": [
+          0
+        ],
+        "skin": 3
+      }
+    ]
+  },
+  "yanagi": {
+    "sha256": "25f2e2403fc8590e7eb176f7744b54c09414c38a4f13f4f5ed17135c39e6a92c",
+    "palettes": [
+      {
+        "hash": "f478ee4c",
+        "first": [
+          0
+        ],
+        "skin": 0,
+        "missing": [
+          101
+        ]
+      },
+      {
+        "hash": "9e12899f",
+        "first": [
+          0
+        ],
+        "skin": 1
+      },
+      {
+        "hash": "13c75775",
+        "first": [
+          0
+        ],
+        "skin": 2
+      },
+      {
+        "hash": "44d9123b",
+        "first": [
+          0
+        ],
+        "skin": 3
+      }
+    ]
+  },
+  "ye-shunguang": {
+    "sha256": "52cfda0ea3b2dcf0953678912d8dc27c59d75648b788dba50ce5691501589e8d",
+    "palettes": [
+      {
+        "hash": "999bff94",
+        "first": [
+          0,
+          17946
+        ],
+        "skin": 0
+      },
+      {
+        "hash": "c209c22b",
+        "first": [
+          0
+        ],
+        "skin": 1
+      },
+      {
+        "hash": "3b1b73fe",
+        "first": [
+          0
+        ],
+        "skin": 2
+      },
+      {
+        "hash": "ae840e72",
+        "first": [
+          0
+        ],
+        "skin": 5
+      },
+      {
+        "hash": "8c8de427",
+        "first": [
+          0
+        ],
+        "skin": 6
+      },
+      {
+        "hash": "9258d5f8",
+        "first": [
+          0
+        ],
+        "skin": 7
+      },
+      {
+        "hash": "38b3bd13",
+        "first": [
+          0
+        ],
+        "skin": 8
+      },
+      {
+        "hash": "01ef4403",
+        "first": [
+          0,
+          9846
+        ],
+        "skin": 10
+      },
+      {
+        "hash": "4a178546",
+        "first": [
+          0
+        ],
+        "skin": 12
+      },
+      {
+        "hash": "f9ce7b07",
+        "first": [
+          0
+        ],
+        "skin": 13
+      },
+      {
+        "hash": "869976a3",
+        "first": [
+          0
+        ],
+        "skin": 16
+      }
+    ]
+  },
+  "ye-shunguang-outfit-1": {
+    "sha256": "2aa59c93b8cd0ed44e4aabb9b87ab8e9522ee5ca1280120bb377ed2463a5b6f2",
+    "palettes": [
+      {
+        "hash": "999bff94",
+        "first": [
+          0,
+          17946
+        ],
+        "skin": 0
+      },
+      {
+        "hash": "8e7f72d5",
+        "first": [
+          0
+        ],
+        "skin": 1
+      },
+      {
+        "hash": "bafd232d",
+        "first": [
+          0
+        ],
+        "skin": 2
+      },
+      {
+        "hash": "f383537b",
+        "first": [
+          0
+        ],
+        "skin": 4
+      },
+      {
+        "hash": "6dc6c880",
+        "first": [
+          0
+        ],
+        "skin": 5
+      },
+      {
+        "hash": "4df52aae",
+        "first": [
+          0
+        ],
+        "skin": 7
+      },
+      {
+        "hash": "9258d5f8",
+        "first": [
+          0
+        ],
+        "skin": 10
+      },
+      {
+        "hash": "38b3bd13",
+        "first": [
+          0
+        ],
+        "skin": 11
+      },
+      {
+        "hash": "01ef4403",
+        "first": [
+          0,
+          9846
+        ],
+        "skin": 12
+      },
+      {
+        "hash": "869976a3",
+        "first": [
+          0
+        ],
+        "skin": 15
+      }
+    ]
+  },
+  "yidhari": {
+    "sha256": "ddbc89e1b906ff448adc5bce5048aac12208a35b36a9b584bc7f0e13263dbffb",
+    "palettes": [
+      {
+        "hash": "12251f42",
+        "first": [
+          0
+        ],
+        "skin": 0
+      },
+      {
+        "hash": "4cb99618",
+        "first": [
+          0
+        ],
+        "skin": 1
+      },
+      {
+        "hash": "2022936e",
+        "first": [
+          0,
+          12972
+        ],
+        "skin": 4
+      }
+    ]
+  },
+  "yixuan": {
+    "sha256": "7da871d053ad7f554352b4ad3cfa65ded683acb389ebb24ad2be358c93b902bd",
+    "palettes": [
+      {
+        "hash": "029c1f5a",
+        "first": [
+          0
+        ],
+        "skin": 0
+      },
+      {
+        "hash": "67c61080",
+        "first": [
+          0
+        ],
+        "skin": 1
+      },
+      {
+        "hash": "8c2fc05e",
+        "first": [
+          0
+        ],
+        "skin": 2
+      },
+      {
+        "hash": "1630f2d0",
+        "first": [
+          0,
+          66
+        ],
+        "skin": 3
+      },
+      {
+        "hash": "ac8e9ee3",
+        "first": [
+          0,
+          21816
+        ],
+        "skin": 5
+      },
+      {
+        "hash": "892858fd",
+        "first": [
+          0
+        ],
+        "skin": 6
+      }
+    ]
+  },
+  "yixuan-outfit-1": {
+    "sha256": "9f93e0525cd90a4e25e6ae4fef3f6a2f5641dc9b70b2af802be33dff2316bd04",
+    "palettes": [
+      {
+        "hash": "ac8e9ee3",
+        "first": [
+          0,
+          21816
+        ],
+        "skin": 1
+      },
+      {
+        "hash": "892858fd",
+        "first": [
+          0
+        ],
+        "skin": 2
+      },
+      {
+        "hash": "95de0d39",
+        "first": [
+          0,
+          48399,
+          63420
+        ],
+        "skin": 3
+      },
+      {
+        "hash": "064cd7d3",
+        "first": [
+          0,
+          2820
+        ],
+        "skin": 4
+      }
+    ]
+  },
+  "yuzuha": {
+    "sha256": "51a85c3ee1522bb7716a7623747b56fc39def56fe342f39a2767c80fa4c113d9",
+    "palettes": [
+      {
+        "hash": "5144c409",
+        "first": [
+          0,
+          17364
+        ],
+        "skin": 0
+      },
+      {
+        "hash": "73757570",
+        "first": [
+          0
+        ],
+        "skin": 1
+      }
+    ]
+  },
+  "yuzuha-outfit-1": {
+    "sha256": "dba3968989e3721fb8c883b9b103b3658e88b9de35f587ff20535154075a7e53",
+    "palettes": [
+      {
+        "hash": "b298482d",
+        "first": [
+          0,
+          43176
+        ],
+        "skin": 2
+      },
+      {
+        "hash": "a8de520e",
+        "first": [
+          0,
+          8493
+        ],
+        "skin": 3
+      }
+    ]
+  },
+  "zhao": {
+    "sha256": "767f9f1cc59f4adae8b7cfd232bb27fa7ea602aea391ae40a3a167378a15f45e",
+    "palettes": [
+      {
+        "hash": "6a57d06b",
+        "first": [
+          0
+        ],
+        "skin": 0
+      },
+      {
+        "hash": "2d519056",
+        "first": [
+          0,
+          28677
+        ],
+        "skin": 1
+      }
+    ]
+  },
+  "zhu-yuan": {
+    "sha256": "7c2ad94578684361474b70277699894d64d8568220626f84e202a49943b0247b",
+    "palettes": [
+      {
+        "hash": "6619364f",
+        "first": [
+          0
+        ],
+        "skin": 0
+      },
+      {
+        "hash": "9821017e",
+        "first": [
+          0
+        ],
+        "skin": 1
+      },
+      {
+        "hash": "5e717358",
+        "first": [
+          0
+        ],
+        "skin": 2
+      },
+      {
+        "hash": "fcac8411",
+        "first": [
+          0,
+          204
+        ],
+        "skin": 3
+      }
+    ]
+  }
+}

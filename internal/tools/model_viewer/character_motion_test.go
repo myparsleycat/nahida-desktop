@@ -21,7 +21,7 @@ func mirroredTestMotion(t *testing.T) *CharacterMotion {
 		return motionTRS{t: [3]float64{x, 0, 0}, r: [4]float64{0, 0, 0, 1}, s: [3]float64{1, 1, 1}}
 	}
 	m := &CharacterMotion{
-		flipX: true,
+		Game:  "GIMI",
 		nodes: []motionNode{{parent: -1, rest: rest(0)}, {parent: 0, rest: rest(0.3)}, {parent: 0, rest: rest(-0.3)}},
 		skins: [][]int{{1, 2}},
 		Clips: []CharacterMotionClip{{
@@ -1149,7 +1149,7 @@ func TestCharacterMotion_MapPalettesSwappedJointOrder(t *testing.T) {
 		return motionTRS{t: [3]float64{x, y, 0}, r: [4]float64{0, 0, 0, 1}, s: [3]float64{1, 1, 1}}
 	}
 	m := &CharacterMotion{
-		flipX: true,
+		Game: "ZZMI",
 		nodes: []motionNode{
 			{parent: -1, rest: rest(0, 0)},
 			{parent: 0, rest: rest(0.08, 0)},
@@ -1184,12 +1184,23 @@ func TestCharacterMotion_MapPalettesSwappedJointOrder(t *testing.T) {
 	}
 	addTestVertices(&palette, fullTestWeight(1), [3]float32{-0.08, 0, -0.005}, [3]float32{-0.08, 0, 0.005})
 	addTestVertices(&palette, fullTestWeight(2), [3]float32{0.08, 0, -0.005}, [3]float32{0.08, 0, 0.005})
-	got, err := m.MapPalettes(t.Context(), []MotionPalette{palette})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if want := []int32{0, 1, 2}; !slices.Equal(got[0], want) {
-		t.Errorf("MapPalettes() = %v, want %v", got[0], want)
+	for _, tc := range []struct {
+		name      string
+		reference MotionReference
+	}{
+		{name: "inferred"},
+		{name: "known draw", reference: MotionReference{palette: &zzmiMotionSkin{Skin: 0}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			palette.Reference = tc.reference
+			got, err := m.MapPalettes(t.Context(), []MotionPalette{palette})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if want := []int32{0, 1, 2}; !slices.Equal(got[0], want) {
+				t.Errorf("MapPalettes() = %v, want %v", got[0], want)
+			}
+		})
 	}
 }
 
@@ -1252,10 +1263,9 @@ stride = 32
 	}
 
 	m := mirroredTestMotion(t)
-	m.names = []string{"Bip001 Pelvis", "Bip001 L Thigh", "clothing"}
 	m.skins = [][]int{{0, 1}, {2}}
 	m.drawReferences = map[MotionDraw]MotionReference{
-		{Hash: "625c2692", FirstIndex: 0}: {skin: 0, legRoots: [2]int{1, -1}, known: true},
+		{Hash: "625c2692", FirstIndex: 0}: {palette: &zzmiMotionSkin{Skin: 0}},
 	}
 	m.refs = nil
 	var hinted, clothing MotionPalette
@@ -1292,6 +1302,67 @@ stride = 32
 	}
 	if got := mapped[1][7]; got != 2 {
 		t.Errorf("overlapping garment mapped to node %d, want its own node 2", got)
+	}
+}
+
+func TestCharacterMotion_ZZMIDrawJointOrder(t *testing.T) {
+	t.Parallel()
+
+	m := mirroredTestMotion(t)
+	m.Game = "ZZMI"
+	if err := m.bindSkeleton(motionIdentity()); err != nil {
+		t.Fatal(err)
+	}
+	m.skins = [][]int{{1, 2, 0}}
+	for i := range m.refs {
+		m.refs[i].nodes[0] = 0
+	}
+	var lower MotionPalette
+	lower.Reference = MotionReference{palette: &zzmiMotionSkin{Skin: 0}}
+	addTestVertices(&lower, fullTestWeight(0), [3]float32{-0.3, 0, 0})
+	addTestVertices(&lower, fullTestWeight(1), [3]float32{0.3, 0, 0})
+	mapped, err := m.MapPalettes(t.Context(), []MotionPalette{lower})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(mapped[0], []int32{1, 2}) {
+		t.Errorf("overlapping skirt and legs mapped to %v, want thigh nodes [1 2]", mapped[0])
+	}
+
+	lower.Reference.palette.Missing = []int{1}
+	mapped, err = m.MapPalettes(t.Context(), []MotionPalette{lower})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(mapped[0], []int32{1, 0}) {
+		t.Errorf("partial draw mapped to %v, want verified joint 1 and inferred joint 0", mapped[0])
+	}
+}
+
+func TestCharacterMotion_DistantDrawJointMatchesOriginal(t *testing.T) {
+	t.Parallel()
+
+	m := mirroredTestMotion(t)
+	m.nodes = append(m.nodes, motionNode{parent: 0, world: motionIdentity()})
+	m.skins = [][]int{{0, 1, 2, 3}}
+	// The auxiliary joint is 30 cm from its vertices and shares them with a much stronger joint.
+	for i := range m.refs {
+		if m.refs[i].nodes[0] == 1 {
+			m.refs[i].nodes[1] = 3
+			m.refs[i].weights = [4]float32{0.9, 0.1}
+		}
+	}
+	var palette MotionPalette
+	palette.Reference = MotionReference{palette: &zzmiMotionSkin{Skin: 0}}
+	addTestVertices(&palette, fullTestWeight(0), [3]float32{})
+	addTestVertices(&palette, fullTestWeight(2), [3]float32{0.3, 0, 0})
+	addTestVertices(&palette, [8]uint16{1, 3, 0, 0, 58981, 6554}, [3]float32{-0.3, 0, 0})
+	mapped, err := m.MapPalettes(t.Context(), []MotionPalette{palette})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := mapped[0][3]; got != 3 {
+		t.Errorf("auxiliary group mapped to node %d, want 3", got)
 	}
 }
 

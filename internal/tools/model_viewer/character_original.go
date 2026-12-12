@@ -385,10 +385,7 @@ func parseCharacterOriginal(compressed []byte, game string) (*CharacterOriginal,
 	if err != nil {
 		return nil, err
 	}
-	skeleton := &CharacterMotion{
-		Game:  strings.ToUpper(game),
-		flipX: strings.EqualFold(game, "GIMI") || strings.EqualFold(game, "SRMI"),
-	}
+	skeleton := &CharacterMotion{Game: strings.ToUpper(game)}
 	if err := skeleton.readNodes(doc); err != nil {
 		return nil, err
 	}

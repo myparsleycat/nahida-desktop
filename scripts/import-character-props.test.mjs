@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -74,6 +74,49 @@ function modelGLB() {
     bin,
   );
 }
+
+test('incomplete ZZMI dumps cannot silently remove existing draws', async (t) => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'nahida-zzmi-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const scripts = path.join(dir, 'scripts');
+  const viewer = path.join(dir, 'internal', 'tools', 'model_viewer');
+  const dumps = path.join(dir, 'dumps');
+  const sample = path.join(dumps, 'sample');
+  await mkdir(scripts);
+  await mkdir(viewer, { recursive: true });
+  await mkdir(sample, { recursive: true });
+  for (const file of ['import-zzmi-motion-skins.mjs', 'character-gltf.mjs']) {
+    await copyFile(new URL(file, import.meta.url), path.join(scripts, file));
+  }
+
+  const packed = gzipSync(modelGLB());
+  const row = { file: 'sample.glb.gz', sha256: createHash('sha256').update(packed).digest('hex') };
+  await writeFile(path.join(dir, row.file), packed);
+  const index = { characters: { zzmi: { sample: row } } };
+  await writeFile(path.join(viewer, 'character_motion_index.json'), JSON.stringify(index));
+  const vertices = ['0, 0, 0', '-1, 0, 0', '0, 1, 0'].map(
+    (p, i) => `vb0[${i}]+000 POSITION: ${p}\nvb0[${i}]+012 BLENDINDICES: 0`,
+  );
+  await writeFile(path.join(sample, 'body-vb0=12345678.txt'), ['vertex count: 3', ...vertices].join('\n'));
+  const hash = path.join(sample, 'hash.json');
+  const entry = { position_vb: '12345678', ib: 'abcdef12', object_indexes: [0, 3] };
+  await writeFile(hash, JSON.stringify([entry]));
+  const args = [path.join(scripts, 'import-zzmi-motion-skins.mjs'), dumps, dir];
+  execFileSync(process.execPath, args);
+  const output = path.join(viewer, 'zzmi_motion_skins.json');
+  const original = await readFile(output, 'utf8');
+  assert.deepEqual(JSON.parse(original).sample.palettes[0].first, [0, 3]);
+
+  await writeFile(hash, JSON.stringify([{ ...entry, object_indexes: [0] }]));
+  assert.equal(spawnSync(process.execPath, args).status, 1);
+  assert.equal(await readFile(output, 'utf8'), original);
+  execFileSync(process.execPath, [...args, '--allow-removals']);
+  const reduced = await readFile(output, 'utf8');
+  assert.deepEqual(JSON.parse(reduced).sample.palettes[0].first, [0]);
+  await writeFile(hash, '[]');
+  assert.equal(spawnSync(process.execPath, [...args, '--allow-removals']).status, 1);
+  assert.equal(await readFile(output, 'utf8'), reduced);
+});
 
 // skowt's anim.glb repeats the model's nodes; the importer maps channels by node name.
 function animGLB() {

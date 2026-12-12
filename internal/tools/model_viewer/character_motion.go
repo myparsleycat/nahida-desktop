@@ -422,8 +422,6 @@ type CharacterMotion struct {
 	toMod, fromMod motionAffine
 	// restInv is each node's rest world matrix inverted and followed by the mesh-to-world bind.
 	restInv []motionAffine
-	// flipX mirrors mod space on X against the mesh space.
-	flipX bool
 	// unit is how many mod-space units make a metre; zero counts as one.
 	unit float64
 	refs []motionReference
@@ -784,8 +782,7 @@ func parseCharacterMotion(compressed []byte, game string) (*CharacterMotion, err
 
 	motion := &CharacterMotion{
 		Game: strings.ToUpper(game), Character: doc.Extras.Character, FPS: doc.Extras.FPS,
-		flipX: strings.EqualFold(game, "GIMI") || strings.EqualFold(game, "SRMI"),
-		unit:  modUnitsPerMetre(game),
+		unit: modUnitsPerMetre(game),
 	}
 	if err := motion.readNodes(doc); err != nil {
 		return nil, err
@@ -795,6 +792,21 @@ func parseCharacterMotion(compressed []byte, game string) (*CharacterMotion, err
 	}
 	if err := motion.readSkins(doc, accessor); err != nil {
 		return nil, err
+	}
+	if motion.Game == "ZZMI" {
+		skins, err := zzmiMotionSkins()
+		if err != nil {
+			return nil, err
+		}
+		if entry, ok := skins[motion.Character]; ok && fmt.Sprintf("%x", sha256.Sum256(compressed)) == entry.SHA256 {
+			motion.drawReferences = make(map[MotionDraw]MotionReference)
+			for i, palette := range entry.Palettes {
+				for _, first := range palette.First {
+					draw := MotionDraw{Hash: palette.Hash, FirstIndex: first}
+					motion.drawReferences[draw] = MotionReference{palette: &entry.Palettes[i]}
+				}
+			}
+		}
 	}
 	if err := motion.readClips(doc, accessor); err != nil {
 		return nil, err
@@ -966,33 +978,10 @@ func (m *CharacterMotion) readSkins(doc *characterGLTF, accessor func(int, int) 
 	if err != nil {
 		return err
 	}
-	var drawMeshes map[MotionDraw]string
-	var legRoots [2]int
-	if m.Game == "ZZMI" {
-		drawMeshes = zzmiMotionDrawMeshes[m.Character]
-	}
-	if len(drawMeshes) > 0 {
-		legRoots = [2]int{slices.Index(m.names, "Bip001 L Thigh"), slices.Index(m.names, "Bip001 R Thigh")}
-		if legRoots[0] < 0 || legRoots[1] < 0 {
-			drawMeshes = nil
-		} else {
-			m.drawReferences = make(map[MotionDraw]MotionReference, len(drawMeshes))
-		}
-	}
 	for _, node := range doc.Nodes {
 		if node.Mesh == nil || node.Skin == nil || *node.Mesh < 0 || *node.Mesh >= len(doc.Meshes) ||
 			*node.Skin < 0 || *node.Skin >= len(doc.Skins) {
 			continue
-		}
-		for draw, name := range drawMeshes {
-			if node.Name != name {
-				continue
-			}
-			if reference, exists := m.drawReferences[draw]; !exists {
-				m.drawReferences[draw] = MotionReference{skin: *node.Skin, legRoots: legRoots, known: true}
-			} else if reference.skin != *node.Skin {
-				m.drawReferences[draw] = MotionReference{}
-			}
 		}
 		skin := doc.Skins[*node.Skin]
 		toMod := m.toMod.mul(binds[*node.Skin])
@@ -1058,7 +1047,7 @@ func (m *CharacterMotion) bindSkeleton(bind motionAffine) error {
 		return errors.New("character motion bind is singular")
 	}
 	flip := motionIdentity()
-	if m.flipX {
+	if m.Game == "GIMI" || m.Game == "SRMI" || m.Game == "ZZMI" {
 		flip[0] = -1
 	}
 	m.toMod = flip.mul(bindInverse)

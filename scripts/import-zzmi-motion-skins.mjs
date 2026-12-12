@@ -1,0 +1,174 @@
+// node scripts/import-zzmi-motion-skins.mjs <PlayerCharacterData> <motion-dir> [--allow-removals]
+// Source: https://github.com/Satan1c/ZZ-Model-Importer-Assets/tree/52ed5f319b35cc5ffc67b3d102ac9e5b064947cd/PlayerCharacterData
+import { createHash } from 'node:crypto';
+import { readFile, readdir, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import process from 'node:process';
+import { isDeepStrictEqual, parseArgs } from 'node:util';
+import { gunzipSync } from 'node:zlib';
+
+import { parseGLB, readAccessor } from './character-gltf.mjs';
+
+function readVertices(text) {
+  const lines = text.split('\n');
+  const count = Number(lines.find(line => line.startsWith('vertex count: '))?.split(':')[1]);
+  const positions = new Float32Array(count * 3);
+  const weights = new Float32Array(count * 4);
+  const groups = new Uint16Array(count * 4);
+  const sizes = { POSITION: 0, BLENDWEIGHTS: 0, BLENDINDICES: 0 };
+  for (const line of lines) {
+    if (!line.startsWith('vb0[')) continue;
+    const colon = line.indexOf(':');
+    const semantic = line.slice(line.indexOf(' ') + 1, colon);
+    if (!Object.hasOwn(sizes, semantic)) continue;
+    const vertex = Number(line.slice(4, line.indexOf(']')));
+    const values = line.slice(colon + 1).split(',').map(Number);
+    const position = semantic === 'POSITION';
+    if (vertex !== sizes[semantic]++ || values.some(v => !Number.isFinite(v)) ||
+        (position ? values.length !== 3 : values.length > 4)) {
+      throw new Error('Invalid vertex attribute: ' + line);
+    }
+    if (position) positions.set(values, vertex * 3);
+    if (semantic === 'BLENDWEIGHTS') weights.set(values, vertex * 4);
+    if (semantic === 'BLENDINDICES') {
+      if (values.some(v => !Number.isInteger(v) || v < 0 || v > 65535)) throw new Error('Invalid group: ' + line);
+      groups.set(values, vertex * 4);
+      if (values.length === 1 && !sizes.BLENDWEIGHTS) weights[vertex * 4] = 1;
+    }
+  }
+  if (!count || sizes.POSITION !== count || sizes.BLENDINDICES !== count ||
+      (sizes.BLENDWEIGHTS && sizes.BLENDWEIGHTS !== count)) throw new Error('Incomplete vertex dump');
+  return { count, positions, weights, groups };
+}
+
+// The dump and GLB share vertex order, but the GLB mirrors X and quantizes normalized weights to bytes.
+// Compare by joint rather than slot because the motion exporter sorts influences by weight.
+function matchSkin(dump, positions, joints, weights, jointCount) {
+  const used = new Set();
+  const remaining = new Map();
+  for (let vertex = 0; vertex < dump.count; vertex++) {
+    const p = vertex * 3;
+    const distance = Math.hypot(
+      dump.positions[p] + positions[p],
+      dump.positions[p + 1] - positions[p + 1],
+      dump.positions[p + 2] - positions[p + 2],
+    );
+    if (!Number.isFinite(distance) || distance > 0.001) return null;
+
+    remaining.clear();
+    const start = vertex * 4;
+    for (let i = start; i < start + 4; i++) {
+      if (!dump.weights[i]) continue;
+      const group = dump.groups[i];
+      remaining.set(group, (remaining.get(group) ?? 0) + dump.weights[i]);
+    }
+    for (let i = start; i < start + 4; i++) {
+      if (!weights[i]) continue;
+      const group = joints[i];
+      if (group >= jointCount || !remaining.has(group)) return null;
+      remaining.set(group, remaining.get(group) - weights[i]);
+      used.add(group);
+    }
+    for (const difference of remaining.values()) {
+      if (Math.abs(difference) > 2 / 255) return null;
+    }
+  }
+  if (!used.size) return null;
+  return Array.from({ length: jointCount }, (_, i) => i).filter(i => !used.has(i));
+}
+
+function draws(entries) {
+  const result = new Map();
+  for (const [id, { sha256, palettes }] of Object.entries(entries)) {
+    for (const { hash, first, skin, missing = [] } of palettes) {
+      for (const index of first) result.set(`${id}/${hash}/${index}`, { sha256, skin, missing });
+    }
+  }
+  return result;
+}
+
+const { positionals, values } = parseArgs({
+  allowPositionals: true,
+  options: { 'allow-removals': { type: 'boolean' } },
+});
+if (positionals.length !== 2) throw new Error('Expected PlayerCharacterData and motion directory paths');
+const [root, directory] = positionals;
+const byCount = new Map();
+for (const name of (await readdir(root)).sort()) {
+  const folder = path.join(root, name);
+  const files = await readdir(folder);
+  if (!files.includes('hash.json')) continue;
+  for (const entry of JSON.parse(await readFile(path.join(folder, 'hash.json'), 'utf8'))) {
+    if (!entry.position_vb || !entry.ib || !entry.object_indexes?.length) continue;
+    const file = files.find(f => f.endsWith('-vb0=' + entry.position_vb + '.txt'));
+    if (!file) continue;
+    const dump = readVertices(await readFile(path.join(folder, file), 'utf8'));
+    if (!byCount.has(dump.count)) byCount.set(dump.count, []);
+    byCount.get(dump.count).push({ ...dump, hash: entry.ib, first: entry.object_indexes });
+  }
+}
+
+const viewer = new URL('../internal/tools/model_viewer/', import.meta.url);
+const index = JSON.parse(await readFile(new URL('character_motion_index.json', viewer), 'utf8'));
+const output = {};
+for (const [id, entry] of Object.entries(index.characters.zzmi)) {
+  const packed = await readFile(path.join(directory, entry.file));
+  if (createHash('sha256').update(packed).digest('hex') !== entry.sha256) throw new Error('Wrong motion: ' + id);
+  const model = parseGLB(gunzipSync(packed));
+  const { nodes, skins, meshes, accessors } = model.json;
+  const palettes = new Map();
+  for (const { skin, mesh } of nodes) {
+    if (skin == null || mesh == null) continue;
+    const { POSITION, JOINTS_0, WEIGHTS_0 } = meshes[mesh].primitives[0].attributes;
+    const candidates = byCount.get(accessors[POSITION].count);
+    if (!candidates) continue;
+    const positions = readAccessor(model, POSITION);
+    const joints = readAccessor(model, JOINTS_0);
+    const weights = readAccessor(model, WEIGHTS_0);
+    for (const dump of candidates) {
+      const missing = matchSkin(dump, positions, joints, weights, skins[skin].joints.length);
+      if (!missing) continue;
+      const { hash, first } = dump;
+      const palette = { hash, first, skin };
+      if (missing.length) palette.missing = missing;
+      const previous = palettes.get(hash);
+      if (previous) {
+        if (previous.skin !== skin) throw new Error('Conflicting skin: ' + id + '/' + hash);
+        palette.first = [...new Set([...previous.first, ...first])];
+      }
+      palettes.set(hash, palette);
+    }
+  }
+  if (palettes.size) output[id] = { sha256: entry.sha256, palettes: [...palettes.values()] };
+}
+
+const file = new URL('zzmi_motion_skins.json', viewer);
+let existing;
+try {
+  existing = JSON.parse(await readFile(file, 'utf8'));
+} catch (error) {
+  if (error.code !== 'ENOENT') throw error;
+  existing = {};
+}
+const before = draws(existing);
+const after = draws(output);
+let removed = false;
+for (const [key, old] of before) {
+  const next = after.get(key);
+  if (!next) {
+    console.log('Removed', key, 'skin', old.skin);
+    removed = true;
+  } else if (!isDeepStrictEqual(old, next)) {
+    console.log('Changed', key, old, '->', next);
+    if (next.missing.some(group => !old.missing.includes(group))) removed = true;
+  }
+}
+for (const [key, next] of after) {
+  if (!before.has(key)) console.log('Added', key, 'skin', next.skin);
+}
+if (!after.size) throw new Error('No ZZMI draws matched. Check the vertex dumps and motion files.');
+if (removed && !values['allow-removals']) {
+  throw new Error('Existing ZZMI draws or groups would be lost. Review the changes and rerun with --allow-removals.');
+}
+if (!isDeepStrictEqual(existing, output)) await writeFile(file, JSON.stringify(output, null, 2) + '\n');
+console.log('Matched', Object.keys(output).length, 'ZZMI motions');
