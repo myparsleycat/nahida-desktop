@@ -273,11 +273,8 @@ func modelViewerDNFNotExact(input ModelViewerDNF) (ModelViewerDNF, bool) {
 	return negation.result, negation.exact
 }
 
-// modelViewerDNFNegation is modelViewerDNFNotExact part way through an expression. It negates group after group,
-// so the negation of an expression that grows by more groups, as the branches an else-if chain has seen do,
-// continues from the state it reached instead of starting again.
+// modelViewerDNFNegation accumulates the complement of a union of groups.
 type modelViewerDNFNegation struct {
-	read   ModelViewerDNF
 	result ModelViewerDNF
 	exact  bool
 	// canonical reports whether every group of result is canonical as mergeCanonicalModelViewerDNFClause needs.
@@ -289,17 +286,6 @@ type modelViewerDNFNegation struct {
 
 func newModelViewerDNFNegation() modelViewerDNFNegation {
 	return modelViewerDNFNegation{result: modelViewerDNFTrue(), exact: true, canonical: true}
-}
-
-// extend returns the negation of input, continuing from n when input starts with the groups n has read. The zero
-// value has no result and starts again, as does a negation whose result went empty, which only costs time.
-func (n modelViewerDNFNegation) extend(input ModelViewerDNF) modelViewerDNFNegation {
-	if n.result == nil || len(n.read) > len(input) || !equalModelViewerDNF(n.read, input[:len(n.read)]) {
-		n = newModelViewerDNFNegation()
-	}
-	n.negate(input[len(n.read):])
-	n.read = cloneModelViewerDNF(input)
-	return n
 }
 
 func (n *modelViewerDNFNegation) negate(groups ModelViewerDNF) {

@@ -130,6 +130,21 @@ func TestDecodeViewerPositionTakesFrameTangents(t *testing.T) {
 	}
 }
 
+func TestViewerScheduleWrapsPastIntro(t *testing.T) {
+	t.Parallel()
+	intro, repeat := viewerScheduleItem{0, -1}, viewerScheduleItem{1, -1}
+	schedule := viewerSchedule{
+		frames: make([][]viewerScheduleItem, 5), loop: true, loopStart: 2,
+		uses: map[viewerScheduleItem][]int{intro: {1}, repeat: {0, 2}},
+	}
+	if got := schedule.distance(intro, 4); got != viewerUnused {
+		t.Errorf("intro distance = %d, want unused", got)
+	}
+	if got := schedule.distance(repeat, 4); got != 1 {
+		t.Errorf("loop start distance = %d, want 1", got)
+	}
+}
+
 func TestViewerScheduleSharesFrameIndependentGeometry(t *testing.T) {
 	frames := make([]modelviewer.ModelViewerAnimationFrame, 4097)
 	for i := range frames {

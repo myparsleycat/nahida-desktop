@@ -394,6 +394,44 @@ func TestSeekTrackFrameClearsMotionFade(t *testing.T) {
 	}
 }
 
+func TestViewerAnimationSelectsAccumulatorLoop(t *testing.T) {
+	t.Parallel()
+	clip := modelviewer.ModelViewerAnimationClip{
+		ID: "frame", Selector: "mode", Loop: true,
+		Frames: make([]modelviewer.ModelViewerAnimationFrame, 8),
+		Segments: map[string]modelviewer.ModelViewerAnimationSegment{
+			"1": {Start: 0, End: 5, Loop: true, LoopStart: 3},
+			"2": {Start: 3, End: 5, Loop: true, LoopStart: 3},
+			"0": {Start: 7, End: 7},
+		},
+	}
+	for i := range clip.Frames {
+		clip.Frames[i].Index = i
+	}
+	v := &ModelViewer{scene: &viewerScene{transport: modelviewer.ModelViewerTransport{
+		Animations: []modelviewer.ModelViewerAnimationClip{clip},
+	}}}
+	v.resolved = map[string]any{"mode": 1}
+	active := v.animationClip()
+	if frame, wraps := loopAnimationFrame(active, 0, 6); frame != 3 || wraps != 1 {
+		t.Fatalf("after intro and first loop: frame = %d, wraps = %d", frame, wraps)
+	}
+	v.resolved["mode"] = 2
+	if active := v.animationClip(); len(active.Frames) != 3 || active.Frames[0].Index != 3 || active.LoopStart != 0 {
+		t.Fatalf("repeat = %+v", active)
+	}
+	v.resolved["mode"] = 0
+	if active := v.animationClip(); len(active.Frames) != 1 || active.Frames[0].Index != 7 || active.Loop {
+		t.Fatalf("hold = %+v", active)
+	}
+	v.anim.rateState = map[string]any{"mode": 2}
+	v.scene.schedule = &viewerSchedule{frames: make([][]viewerScheduleItem, 3), loop: true}
+	v.syncAnimationRate(time.Now())
+	if v.scene.schedule != nil {
+		t.Fatal("previous segment still schedules frames after switching to hold")
+	}
+}
+
 func TestRecordClockHoldsAndResumesInterpolatedPose(t *testing.T) {
 	gate := modelviewer.ModelViewerDNF{{{Var: "enabled", Value: "1"}}}
 	clip := modelviewer.ModelViewerAnimationClip{

@@ -160,7 +160,7 @@ func collectModelViewerResourceAliases(
 					variables.aliases,
 					variables.domains,
 				)
-				stack = append(stack, modelViewerSymbolicBranchFrame{current: branch, seen: branch})
+				stack = append(stack, newModelViewerSymbolicBranch(branch))
 				continue
 			case strings.HasPrefix(lower, "elif ") || strings.HasPrefix(lower, "else if "):
 				if len(stack) == 0 {
@@ -171,16 +171,11 @@ func collectModelViewerResourceAliases(
 					expression = strings.TrimSpace(line[8:])
 				}
 				branch := parseModelViewerConditionDNF(expression, variables.aliases, variables.domains)
-				frame := &stack[len(stack)-1]
-				frame.notSeen = frame.notSeen.extend(frame.seen)
-				frame.current = modelViewerDNFAnd(frame.notSeen.result, branch)
-				frame.seen = modelViewerDNFOr(frame.seen, branch)
+				stack[len(stack)-1].next(branch)
 				continue
 			case lower == "else":
 				if len(stack) > 0 {
-					frame := &stack[len(stack)-1]
-					frame.notSeen = frame.notSeen.extend(frame.seen)
-					frame.current = copyModelViewerDNFExact(frame.notSeen.result)
+					stack[len(stack)-1].next(modelViewerDNFTrue())
 				}
 				continue
 			case lower == "endif":

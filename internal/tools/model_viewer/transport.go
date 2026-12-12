@@ -315,16 +315,25 @@ type ModelViewerAnimationRate struct {
 	Divisors    []string        `json:"divisors,omitempty"`
 }
 
+type ModelViewerAnimationSegment struct {
+	Start     int  `json:"start"`
+	End       int  `json:"end"`
+	Loop      bool `json:"loop"`
+	LoopStart int  `json:"loopStart"`
+}
+
 type ModelViewerAnimationClip struct {
-	Rate        *ModelViewerAnimationRate `json:"rate,omitempty"`
-	ID          string                    `json:"id"`
-	Label       string                    `json:"label"`
-	DeformerID  string                    `json:"deformerId,omitempty"`
-	VariableIDs []string                  `json:"variableIds"`
-	FPS         float64                   `json:"fps"`
-	FrameStart  int                       `json:"frameStart"`
-	FrameEnd    int                       `json:"frameEnd"`
-	Loop        bool                      `json:"loop"`
+	Selector    string                                 `json:"selector,omitempty"`
+	Segments    map[string]ModelViewerAnimationSegment `json:"segments,omitempty"`
+	Rate        *ModelViewerAnimationRate              `json:"rate,omitempty"`
+	ID          string                                 `json:"id"`
+	Label       string                                 `json:"label"`
+	DeformerID  string                                 `json:"deformerId,omitempty"`
+	VariableIDs []string                               `json:"variableIds"`
+	FPS         float64                                `json:"fps"`
+	FrameStart  int                                    `json:"frameStart"`
+	FrameEnd    int                                    `json:"frameEnd"`
+	Loop        bool                                   `json:"loop"`
 	// LoopStart is the frame a looping clip continues from at the end of its loop section: its last frame, or LoopEnd.
 	LoopStart int `json:"loopStart,omitempty"`
 	// LoopEnd, when above LoopStart, ends the loop section: playback that reaches it returns to LoopStart.

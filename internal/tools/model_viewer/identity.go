@@ -103,6 +103,9 @@ func remapModelViewerTransportVariables(transport *ModelViewerTransport, names m
 		} else {
 			clip.ID = publicName(clip.ID)
 		}
+		if clip.Selector != "" {
+			clip.Selector = publicName(clip.Selector)
+		}
 		if clip.Rate != nil {
 			if clip.Rate.When != nil {
 				remapDNF(*clip.Rate.When)

@@ -159,6 +159,9 @@ func configureModelViewerState(
 	var clockVariables modelViewerConditionVariables
 	var drawLiterals map[string]float64
 	for _, clip := range animations {
+		if clip.Selector != "" {
+			gating[clip.Selector] = true
+		}
 		if clip.Rate != nil {
 			if len(clip.recordGuard) > 0 {
 				if clockVariables.domains == nil {
@@ -210,6 +213,9 @@ func configureModelViewerState(
 	}
 	for _, prepared := range animations {
 		clip := ModelViewerAnimationClip{
+			Selector:    prepared.Selector,
+			Segments:    prepared.Segments,
+			LoopStart:   prepared.LoopStart,
 			Rate:        prepared.Rate,
 			ID:          prepared.ID,
 			Label:       prepared.Label,

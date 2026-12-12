@@ -747,7 +747,6 @@ func buildModelViewerDirectScannedMeshesPrepared(
 		timing.SetupMs += time.Since(stageStartedAt).Milliseconds()
 	}
 
-	var output []modelViewerDirectMesh
 	type geometryIndexKey struct {
 		sectionName    string
 		commandForm    string
@@ -757,25 +756,37 @@ func buildModelViewerDirectScannedMeshesPrepared(
 		source         modelViewerDrawGeometryKey
 	}
 	type geometryIndex struct {
-		mesh   int
+		mesh   *modelViewerDirectMesh
 		groups map[uint64]int
 	}
 	geometryIndexes := make(map[geometryIndexKey]geometryIndex)
 	geometries := make(map[modelViewerDrawGeometryKey]*modelViewerGeometry)
-	releaseAfter := modelViewerDrawBufferLastUses(modDir, draws, resourceMap, cache)
+	// A section can draw every frame before the next section reuses those same buffers.
+	// Extract each position buffer together, retaining draw order within it for texture history.
+	groups := modelViewerBufferGroups(len(draws), func(i int) string {
+		key := modelViewerNormalizeKey(draws[i].state.vb0)
+		if resource, ok := resourceMap[key]; ok {
+			return resource.Name
+		}
+		return key
+	})
+	order := slices.Concat(groups...)
+	meshes := make([]*modelViewerDirectMesh, len(draws))
+	releaseAfter := modelViewerDrawBufferLastUses(modDir, draws, order, resourceMap, cache)
 	namedBlends := newModelViewerNamedBlends(resources)
 	// The draws release the buffers they were the last to read at the start of the next one, which also covers
 	// the draws the loop skips.
 	if len(releaseAfter) > 0 {
 		defer func() { cache.release(releaseAfter[len(releaseAfter)-1]...) }()
 	}
-	for drawIndex, draw := range draws {
+	for step, drawIndex := range order {
 		if err := cache.ctx.Err(); err != nil {
 			return nil, nil, err
 		}
-		if drawIndex > 0 {
-			cache.release(releaseAfter[drawIndex-1]...)
+		if step > 0 {
+			cache.release(releaseAfter[step-1]...)
 		}
+		draw := draws[drawIndex]
 		record := draw.record
 		source := resolveModelViewerDrawVertexSource(
 			modDir,
@@ -845,7 +856,7 @@ func buildModelViewerDirectScannedMeshesPrepared(
 			geometryKey.blend = draw.state.vb2
 		}
 		if index, exists := geometryIndexes[geometryKey]; exists {
-			mesh := &output[index.mesh]
+			mesh := index.mesh
 			if index.groups == nil {
 				index.groups = make(map[uint64]int, len(mesh.conditions))
 				for i, group := range mesh.conditions {
@@ -987,19 +998,11 @@ func buildModelViewerDirectScannedMeshesPrepared(
 		if component == "" {
 			component = record.state.ib
 		}
-		id := modelViewerNormalizeKey(
-			filepath.Base(iniPath),
-		) + ":" + modelViewerNormalizeKey(
-			component,
-		) + ":" + fmt.Sprint(
-			len(output),
-		)
 		indexCount := record.draw.IndexCount * recordDrawCopies(record)
 		if record.auto {
 			indexCount = len(active) * recordDrawCopies(record)
 		}
 		mesh := modelViewerDirectMesh{
-			id:                     id,
 			ahaHead:                sourceKey.ahaHead,
 			component:              component,
 			sectionName:            record.sectionName,
@@ -1053,8 +1056,16 @@ func buildModelViewerDirectScannedMeshesPrepared(
 		}
 		appendModelViewerDirectTextureHistory(&mesh, record.textureHistory, resourceMap, zzmi)
 		appendModelViewerSlotTextureCandidates(&mesh, record.slotTextures, resourceMap)
-		geometryIndexes[geometryKey] = geometryIndex{mesh: len(output)}
-		output = append(output, mesh)
+		geometryIndexes[geometryKey] = geometryIndex{mesh: &mesh}
+		meshes[drawIndex] = &mesh
+	}
+	output := make([]modelViewerDirectMesh, 0, len(geometryIndexes))
+	prefix := modelViewerNormalizeKey(filepath.Base(iniPath)) + ":"
+	for _, mesh := range meshes {
+		if mesh != nil {
+			mesh.id = prefix + modelViewerNormalizeKey(mesh.component) + ":" + strconv.Itoa(len(output))
+			output = append(output, *mesh)
+		}
 	}
 	stageStartedAt = time.Now()
 	if err := attachModelViewerDirectPositionOverrides(
@@ -1154,12 +1165,14 @@ func (mesh *modelViewerDirectMesh) textureBoundOnAnotherDraw(resource string) bo
 func modelViewerDrawBufferLastUses(
 	modDir string,
 	draws []modelViewerResolvedDraw,
+	order []int,
 	resourceMap map[string]modelViewerResource,
 	cache *modelViewerBufferCache,
 ) [][]string {
 	lastUse := make(map[string]int)
 	paths := make(map[string]string)
-	for drawIndex, draw := range draws {
+	for step, drawIndex := range order {
+		draw := draws[drawIndex]
 		for _, name := range []string{draw.state.ib, draw.state.vb0, draw.state.vb1, draw.state.vb2} {
 			resource, ok := resourceMap[modelViewerNormalizeKey(name)]
 			if !ok || resource.Filename == "" {
@@ -1170,7 +1183,7 @@ func modelViewerDrawBufferLastUses(
 				continue
 			}
 			key := strings.ToLower(path)
-			lastUse[key], paths[key] = drawIndex, path
+			lastUse[key], paths[key] = step, path
 		}
 	}
 	releaseAfter := make([][]string, len(draws))

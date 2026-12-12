@@ -7,6 +7,34 @@ import (
 	"testing"
 )
 
+func TestModelViewerSymbolicLongFrameChain(t *testing.T) {
+	t.Parallel()
+
+	var ini strings.Builder
+	ini.WriteString("[TextureOverrideBody]\nib = ResourceIB\nif $frame == 0\nvb0 = ResourcePos0\n")
+	const last = maxModelViewerDNFGroups + 2
+	for frame := 1; frame <= last; frame++ {
+		fmt.Fprintf(&ini, "else if $frame == %d\nvb0 = ResourcePos%d\n", frame, frame)
+	}
+	fmt.Fprintf(&ini, "else\nvb0 = ResourcePos%d\nendif\ndrawindexed = 3, 0, 0\n", last+1)
+	records, err := collectModelViewerDirectDrawRecords(parseModINI(ini.String()), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for frame := range last + 2 {
+		state := map[string]string{"frame": fmt.Sprint(frame)}
+		var draws []string
+		for _, record := range records {
+			if modelViewerDNFSatisfied(record.conditions, state) {
+				draws = append(draws, record.state.vb0)
+			}
+		}
+		if want := fmt.Sprintf("Pos%d", frame); !reflect.DeepEqual(draws, []string{want}) {
+			t.Fatalf("frame %d: draws = %v, want [%s]", frame, draws, want)
+		}
+	}
+}
+
 func TestModelViewerSymbolicDerivedBodySelector(t *testing.T) {
 	t.Parallel()
 

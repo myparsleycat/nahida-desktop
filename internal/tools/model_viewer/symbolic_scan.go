@@ -46,12 +46,23 @@ type modelViewerTextureResolution struct {
 }
 
 type modelViewerSymbolicBranchFrame struct {
-	current ModelViewerDNF
-	seen    ModelViewerDNF
-	// notSeen negates seen, which each else-if branch only extends.
+	current      ModelViewerDNF
+	previous     ModelViewerDNF
 	notSeen      modelViewerDNFNegation
 	seq          int
 	shaderFilter bool
+}
+
+func newModelViewerSymbolicBranch(branch ModelViewerDNF) modelViewerSymbolicBranchFrame {
+	return modelViewerSymbolicBranchFrame{current: branch, previous: branch, notSeen: newModelViewerDNFNegation()}
+}
+
+func (f *modelViewerSymbolicBranchFrame) next(branch ModelViewerDNF) {
+	// Negating one branch at a time keeps a long chain of frame exclusions in one group.
+	// Materializing their union first would hit the alternative limit and discard later frames.
+	f.notSeen.negate(f.previous)
+	f.current = modelViewerDNFAnd(f.notSeen.result, branch)
+	f.previous = branch
 }
 
 type modelViewerSymbolicSectionState struct {
@@ -293,10 +304,10 @@ func (c *modelViewerSymbolicScanContext) scan(
 		case strings.HasPrefix(lower, "if "):
 			branch := c.parseCondition(strings.TrimSpace(line[3:]))
 			c.seq++
-			stack = append(stack, modelViewerSymbolicBranchFrame{
-				current: branch, seen: branch, seq: c.seq,
-				shaderFilter: modelViewerShaderFilterGuardRE.MatchString(line[3:]),
-			})
+			frame := newModelViewerSymbolicBranch(branch)
+			frame.seq = c.seq
+			frame.shaderFilter = modelViewerShaderFilterGuardRE.MatchString(line[3:])
+			stack = append(stack, frame)
 			continue
 		case strings.HasPrefix(lower, "elif ") || strings.HasPrefix(lower, "else if "):
 			if len(stack) == 0 {
@@ -312,17 +323,12 @@ func (c *modelViewerSymbolicScanContext) scan(
 			// Prune unreachable selector values before branch exclusion can exceed
 			// the DNF expansion limit and widen the surviving draw conditions.
 			branch = modelViewerDNFAnd(modelViewerSymbolicStackConditions(stack[:len(stack)-1]), branch)
-			frame := &stack[len(stack)-1]
-			frame.notSeen = frame.notSeen.extend(frame.seen)
-			frame.current = modelViewerDNFAnd(frame.notSeen.result, branch)
-			frame.seen = modelViewerDNFOr(frame.seen, branch)
+			stack[len(stack)-1].next(branch)
 			continue
 		case lower == "else":
 			if len(stack) > 0 {
 				c.forgetAssignments(len(stack))
-				frame := &stack[len(stack)-1]
-				frame.notSeen = frame.notSeen.extend(frame.seen)
-				frame.current = copyModelViewerDNFExact(frame.notSeen.result)
+				stack[len(stack)-1].next(modelViewerDNFTrue())
 			}
 			continue
 		case lower == "endif":
@@ -1278,6 +1284,13 @@ func (w *modelViewerAssignmentWalks) walk(
 		hiding := slices.DeleteFunc(slices.Clone(covered), func(group []ModelViewerDNFClause) bool {
 			return !modelViewerDNFIntersects(ModelViewerDNF{group}, inScope)
 		})
+		// A disjoint assignment adds one existing group without expanding an expression.
+		// Widening a list of frame bindings to True here would hide all earlier frames.
+		if len(inScope) == 1 && len(hiding) == 0 {
+			covered = append(covered, inScope[0])
+			walk.resolved = append(walk.resolved, inScope)
+			continue
+		}
 		visible, negationExact := w.negate(hiding)
 		conditions := modelViewerDNFAnd(inScope, visible)
 		merged := modelViewerDNFOr(covered, inScope)

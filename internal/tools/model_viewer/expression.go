@@ -18,6 +18,13 @@ type modelViewerExpressionToken struct {
 	value any
 }
 
+func (t modelViewerExpressionToken) literal() string {
+	if t.kind == "number" {
+		return modelViewerString(t.value)
+	}
+	return t.text
+}
+
 type modelViewerExpressionParser struct {
 	tokens    []modelViewerExpressionToken
 	index     int

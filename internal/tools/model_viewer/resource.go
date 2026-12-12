@@ -541,6 +541,22 @@ func newModelViewerBufferCache(ctx context.Context) *modelViewerBufferCache {
 	}
 }
 
+func modelViewerBufferGroups(count int, buffer func(int) string) [][]int {
+	index := make(map[string]int)
+	var groups [][]int
+	for i := range count {
+		key := buffer(i)
+		group, ok := index[key]
+		if !ok {
+			group = len(groups)
+			index[key] = group
+			groups = append(groups, nil)
+		}
+		groups[group] = append(groups[group], i)
+	}
+	return groups
+}
+
 func (c *modelViewerBufferCache) releaseGeometryScratch() {
 	c.mu.Lock()
 	clear(c.indices)

@@ -580,17 +580,34 @@ func loadViewerMotion(
 	m.paletteReferences = make(map[string]modelviewer.MotionReference, len(order))
 	for i, name := range order {
 		var reference modelviewer.MotionReference
-		for j, mesh := range palettes[name] {
-			paletteSources[i].Positions = append(paletteSources[i].Positions, mesh.positions...)
-			paletteSources[i].Blend = append(paletteSources[i].Blend, mesh.blend...)
-			drawReference := motion.ReferenceForDraws(sources[mesh.index].info.MotionDraws)
+		palette := &paletteSources[i]
+		var vertices int
+		for _, mesh := range palettes[name] {
+			vertices += len(mesh.positions) / 3
+		}
+		palette.Positions = make([]float32, 0, vertices*3)
+		palette.Blend = make([]uint16, 0, vertices*8)
+		for j := range palettes[name] {
+			mesh := &palettes[name][j]
+			info := sources[mesh.index].info
+			positionStart, blendStart := len(palette.Positions), len(palette.Blend)
+			palette.Positions = append(palette.Positions, mesh.positions...)
+			palette.Blend = append(palette.Blend, mesh.blend...)
+			mesh.positions = palette.Positions[positionStart:]
+			mesh.blend = palette.Blend[blendStart:]
+			if len(info.Conditions) == 0 {
+				palette.Conditions = append(palette.Conditions, nil)
+			} else {
+				palette.Conditions = append(palette.Conditions, info.Conditions...)
+			}
+			drawReference := motion.ReferenceForDraws(info.MotionDraws)
 			if j == 0 {
 				reference = drawReference
 			} else if reference != drawReference {
 				reference = modelviewer.MotionReference{}
 			}
 		}
-		paletteSources[i].Reference = reference
+		palette.Reference = reference
 		m.paletteReferences[name] = reference
 	}
 	mapped, err := motion.MapPalettes(ctx, paletteSources)

@@ -1518,6 +1518,18 @@ func TestCharacterMotion_MapPalettesSeam(t *testing.T) {
 			want: [][]int32{{1}, {-1, -1, -1, 1}},
 		},
 		{
+			name: "seams in mutually exclusive frames do not link",
+			palettes: func() []MotionPalette {
+				a := MotionPalette{Conditions: ModelViewerDNF{{{Var: "frame", Value: "1"}}}}
+				b := MotionPalette{Conditions: ModelViewerDNF{{{Var: "frame", Value: "2"}}}}
+				addTestVertices(&a, fullTestWeight(0), left...)
+				addTestVertices(&a, fullTestWeight(0), seamTestPoints(0, 3)...)
+				addTestVertices(&b, fullTestWeight(3), seamTestPoints(0, 3)...)
+				return []MotionPalette{a, b}
+			},
+			want: [][]int32{{1}, {-1, -1, -1, 2}},
+		},
+		{
 			name: "one touching vertex does not link",
 			palettes: func() []MotionPalette {
 				var a, b MotionPalette

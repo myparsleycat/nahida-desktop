@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"math"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -26,6 +27,9 @@ type modelViewerPreparedAnimationClip struct {
 	FrameStart  int
 	FrameEnd    int
 	Loop        bool
+	LoopStart   int
+	Selector    string
+	Segments    map[string]ModelViewerAnimationSegment
 	Frames      []modelViewerPreparedAnimationFrame
 }
 
@@ -111,67 +115,186 @@ func detectModelViewerPresentAnimations(
 	return output
 }
 
+type modelViewerAccumulatorAssignment struct {
+	target     string
+	expression string
+	guards     []modelViewerConditionClause
+}
+
 func detectModelViewerAccumulatorAnimations(
 	sections []modINISection,
 	defaults map[string]any,
 	manual map[string]bool,
 ) []modelViewerPreparedAnimationClip {
-	accumulatorRE := regexp.MustCompile(
-		`(?i)^if\s+\(\s*\$([\w.]+)\s*\+\s*\(?\s*1\s*/\s*(\$?[\w.-]+)\s*\)?\s*\)\s*<\s*(\$?[\w.-]+)\s*$`,
-	)
 	var clips []modelViewerPreparedAnimationClip
 	for _, section := range sections {
 		if !strings.EqualFold(section.Header, "Present") {
 			continue
 		}
-		for index, raw := range section.Lines {
-			match := accumulatorRE.FindStringSubmatch(strings.TrimSpace(raw))
+		var assignments []modelViewerAccumulatorAssignment
+		walkModelViewerBranchLines(section.Lines, func(line string, guards []modelViewerConditionClause) {
+			match := modelViewerPresentAssignmentRE.FindStringSubmatch(line)
 			if match == nil {
-				continue
+				return
 			}
-			aux, speedToken, endToken := match[1], match[2], match[3]
-			incrementRE := regexp.MustCompile(
-				`(?i)^\$` + regexp.QuoteMeta(
-					aux,
-				) + `\s*=\s*\$` + regexp.QuoteMeta(
-					aux,
-				) + `\s*\+\s*\(?\s*1\s*/\s*` + regexp.QuoteMeta(
-					speedToken,
-				) + `\s*\)?$`,
-			)
-			assignmentRE := regexp.MustCompile(`(?i)^\$([\w.]+)\s*=\s*\$` + regexp.QuoteMeta(aux) + `\s*//\s*1$`)
-			resetRE := regexp.MustCompile(`(?i)^\$` + regexp.QuoteMeta(aux) + `\s*=\s*(\$?[\w.-]+)$`)
-			incremented, variable, startToken := false, "", ""
-			for _, candidate := range section.Lines[index+1:] {
-				line := strings.TrimSpace(candidate)
-				if incrementRE.MatchString(line) {
-					incremented = true
-					continue
-				}
-				if assignment := assignmentRE.FindStringSubmatch(line); assignment != nil && variable == "" {
-					variable = modelViewerNormalizeKey(assignment[1])
-				}
-				if reset := resetRE.FindStringSubmatch(line); reset != nil && startToken == "" {
-					startToken = reset[1]
+			target := modelViewerNormalizeKey(match[1])
+			if strings.Contains(match[2], "//") && !manual[target] {
+				tokens, err := tokenizeModelViewerExpression(match[2])
+				if err == nil && len(tokens) == 3 && tokens[0].kind == "identifier" &&
+					tokens[1].text == "//" && tokens[2].value == 1.0 {
+					aux := modelViewerNormalizeKey(tokens[0].text)
+					if clip := modelViewerAccumulatorClip(assignments, target, aux, defaults); clip != nil &&
+						len(collectModelViewerDiscreteBranchValues(sections, target)) >= 2 {
+						clips = append(clips, *clip)
+					}
 				}
 			}
-			if !incremented || variable == "" || startToken == "" || manual[variable] ||
-				len(collectModelViewerDiscreteBranchValues(sections, variable)) < 2 {
-				continue
-			}
-			start, startOK := resolveModelViewerNumericToken(startToken, defaults)
-			end, endOK := resolveModelViewerNumericToken(endToken, defaults)
-			speed, speedOK := resolveModelViewerNumericToken(speedToken, defaults)
-			if !startOK || !endOK || !speedOK || start != math.Trunc(start) || end != math.Trunc(end) || speed <= 0 {
-				continue
-			}
-			clip := buildModelViewerPreparedAnimationClip(variable, 60/speed, int(start), int(end))
-			if clip != nil {
-				clips = append(clips, *clip)
+			assignments = append(assignments, modelViewerAccumulatorAssignment{target, match[2], guards})
+		})
+	}
+	return clips
+}
+
+func modelViewerAccumulatorSelector(guards []modelViewerConditionClause) (string, string) {
+	for i := len(guards) - 1; i >= 0; i-- {
+		if guards[i].Expected {
+			match := modelViewerDNFClauseRE.FindStringSubmatch(guards[i].Expression)
+			if match != nil && match[2] == "==" {
+				return modelViewerNormalizeKey(match[1]), canonicalModelViewerDNFValue(match[3])
 			}
 		}
 	}
-	return clips
+	return "", ""
+}
+
+// A reset or transition belongs to the opposite arm of the step's comparison.
+// An unrelated assignment later in Present must not supply the loop start.
+func modelViewerAccumulatorStep(
+	step, next modelViewerAccumulatorAssignment, defaults map[string]any,
+) (speed string, end int, ok bool) {
+	n := len(step.guards)
+	if n == 0 || !step.guards[n-1].Expected || len(next.guards) < n || len(next.guards) > n+1 ||
+		!slices.Equal(step.guards[:n-1], next.guards[:n-1]) || next.guards[n-1].Expected ||
+		step.guards[n-1].Expression != next.guards[n-1].Expression {
+		return "", 0, false
+	}
+	guard, err := tokenizeModelViewerExpression(strings.ToLower(step.guards[n-1].Expression))
+	if err != nil || len(guard) < 7 || guard[len(guard)-2].text != "<" {
+		return "", 0, false
+	}
+	if len(next.guards) > n {
+		other, err := tokenizeModelViewerExpression(strings.ToLower(next.guards[n].Expression))
+		guard[len(guard)-2].text = ">="
+		if err != nil || !next.guards[n].Expected || !slices.Equal(guard, other) {
+			return "", 0, false
+		}
+	}
+	increment, err := tokenizeModelViewerExpression(strings.ToLower(step.expression))
+	sum := guard[:len(guard)-2]
+	if sum[0].text == "(" && sum[len(sum)-1].text == ")" {
+		sum = sum[1 : len(sum)-1]
+	}
+	if err != nil || !slices.Equal(sum, increment) || len(sum) < 5 ||
+		modelViewerNormalizeKey(sum[0].text) != step.target || sum[1].text != "+" {
+		return "", 0, false
+	}
+	fraction := sum[2:]
+	if len(fraction) == 5 && fraction[0].text == "(" && fraction[4].text == ")" {
+		fraction = fraction[1:4]
+	}
+	if len(fraction) != 3 || fraction[0].value != 1.0 || fraction[1].text != "/" {
+		return "", 0, false
+	}
+	limit, valid := resolveModelViewerNumericToken(guard[len(guard)-1].literal(), defaults)
+	if !valid || limit != math.Trunc(limit) {
+		return "", 0, false
+	}
+	return fraction[2].literal(), int(limit), true
+}
+
+func modelViewerAccumulatorClip(
+	assignments []modelViewerAccumulatorAssignment, variable, aux string, defaults map[string]any,
+) *modelViewerPreparedAnimationClip {
+	type transition struct {
+		selector, from, to, speed string
+		end                       int
+	}
+	var transitions []transition
+	var selector, mode, divisor string
+	var start, end int
+	for i, step := range assignments {
+		if step.target != aux || i+1 == len(assignments) {
+			continue
+		}
+		next := assignments[i+1]
+		speed, limit, ok := modelViewerAccumulatorStep(step, next, defaults)
+		if !ok {
+			continue
+		}
+		key, value := modelViewerAccumulatorSelector(step.guards[:len(step.guards)-1])
+		reset, valid := resolveModelViewerNumericToken(next.expression, defaults)
+		if !valid || reset != math.Trunc(reset) {
+			continue
+		}
+		switch next.target {
+		case aux:
+			if divisor == "" && validModelViewerAnimationRange(int(reset), limit-1) {
+				selector, mode, divisor = key, value, speed
+				start, end = int(reset), limit-1
+			}
+		case key:
+			transitions = append(transitions, transition{key, value, modelViewerString(reset), speed, limit})
+		}
+	}
+	speed, ok := resolveModelViewerNumericToken(divisor, defaults)
+	if divisor == "" || !ok || speed <= 0 {
+		return nil
+	}
+
+	segments := map[string]ModelViewerAnimationSegment{mode: {Start: start, End: end, Loop: true, LoopStart: start}}
+	first, last := start, end
+	initial, ok := resolveModelViewerNumericToken(aux, defaults)
+	if selector != "" && ok && initial == math.Trunc(initial) && int(initial) <= start {
+		for _, change := range transitions {
+			if change.selector != selector || change.speed != divisor {
+				continue
+			}
+			if change.to == mode && change.end > int(initial) && change.end <= end+1 {
+				segments[change.from] = ModelViewerAnimationSegment{
+					Start:     int(initial),
+					End:       end,
+					Loop:      true,
+					LoopStart: start,
+				}
+				first = int(initial)
+				continue
+			}
+			for _, hold := range assignments {
+				if hold.target != aux || len(hold.guards) == 0 {
+					continue
+				}
+				key, value := modelViewerAccumulatorSelector(hold.guards[len(hold.guards)-1:])
+				frame, valid := resolveModelViewerNumericToken(hold.expression, defaults)
+				if key == selector && value == change.to && valid && frame == float64(change.end) && change.end > end {
+					segments[value] = ModelViewerAnimationSegment{Start: change.end, End: change.end}
+					segments[change.from] = ModelViewerAnimationSegment{Start: int(initial), End: change.end}
+					first, last = int(initial), max(last, change.end)
+				}
+			}
+		}
+	}
+	clip := buildModelViewerPreparedAnimationClip(variable, 60/speed, first, last)
+	if clip == nil {
+		return nil
+	}
+	if len(segments) > 1 {
+		clip.Selector, clip.Segments = selector, segments
+		clip.LoopStart = start - first
+	}
+	if strings.HasPrefix(divisor, "$") {
+		clip.Rate = &ModelViewerAnimationRate{Scale: 60, Divisors: []string{modelViewerNormalizeKey(divisor)}}
+	}
+	return clip
 }
 
 func buildModelViewerPreparedAnimationClip(
@@ -307,6 +430,30 @@ func detectModelViewerIncrementalAnimations(
 
 func validModelViewerAnimationRange(start, end int) bool {
 	return end > start && end-start+1 <= maxModelViewerAnimationFrames
+}
+
+func (clip *ModelViewerAnimationClip) segment(state map[string]any) (ModelViewerAnimationSegment, bool) {
+	if clip.Selector == "" {
+		return ModelViewerAnimationSegment{}, false
+	}
+	segment, ok := clip.Segments[canonicalModelViewerDNFValue(modelViewerString(state[clip.Selector]))]
+	return segment, ok
+}
+
+func (clip *ModelViewerAnimationClip) ForState(state map[string]any) *ModelViewerAnimationClip {
+	segment, ok := clip.segment(state)
+	if !ok {
+		return clip
+	}
+	start, end := segment.Start-clip.FrameStart, segment.End-clip.FrameStart
+	if start < 0 || end < start || end >= len(clip.Frames) {
+		return clip
+	}
+	selected := *clip
+	selected.FrameStart, selected.FrameEnd = segment.Start, segment.End
+	selected.Frames = clip.Frames[start : end+1]
+	selected.Loop, selected.LoopStart = segment.Loop, max(0, segment.LoopStart-segment.Start)
+	return &selected
 }
 
 func (clip *ModelViewerAnimationClip) ClockEnabled(state map[string]any) bool {

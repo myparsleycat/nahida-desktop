@@ -73,9 +73,10 @@ const (
 // MotionPalette is the bone weights of the meshes that share one mod palette: three floats per vertex in mod
 // space, and per vertex four groups, then their four weights as UNORM16.
 type MotionPalette struct {
-	Positions []float32
-	Blend     []uint16
-	Reference MotionReference
+	Positions  []float32
+	Blend      []uint16
+	Reference  MotionReference
+	Conditions ModelViewerDNF
 }
 
 type MotionDraw struct {
@@ -967,13 +968,23 @@ func motionSeamLinks(
 	}
 	cells := map[[3]int32][]seamVertex{}
 	shared := map[seamPair]seamSupport{}
+	compatible := make([]bool, len(palettes))
 	for p, palette := range palettes {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
+		for i, other := range palettes {
+			compatible[i] = len(palette.Conditions) == 0 || len(other.Conditions) == 0 ||
+				modelViewerDNFIntersects(palette.Conditions, other.Conditions)
+		}
+		query := slices.Contains(compatible[:p], true)
+		store := slices.Contains(compatible[p+1:], true)
+		if !query && !store {
+			continue
+		}
 		unique := uniqueSeamVertices(palette)
 		queries := unique
-		if p == 0 {
+		if !query {
 			queries = nil
 		}
 		for _, v := range queries {
@@ -983,6 +994,9 @@ func motionSeamLinks(
 				for dy := int32(-1); dy <= 1; dy++ {
 					for dz := int32(-1); dz <= 1; dz++ {
 						for _, other := range cells[[3]int32{cell[0] + dx, cell[1] + dy, cell[2] + dz}] {
+							if !compatible[other.palette] {
+								continue
+							}
 							o := palettes[other.palette]
 							ex := o.Positions[other.vertex*3] - x
 							ey := o.Positions[other.vertex*3+1] - y
@@ -1018,8 +1032,8 @@ func motionSeamLinks(
 				}
 			}
 		}
-		if p == len(palettes)-1 {
-			break
+		if !store {
+			continue
 		}
 		for _, v := range unique {
 			cell := motionCell(palette.Positions[v*3], palette.Positions[v*3+1], palette.Positions[v*3+2],

@@ -762,6 +762,9 @@ func (v *ModelViewer) present() {
 	scene.apply(states)
 	if !scene.waiting {
 		v.updateOriginalVisibility(scene.original, resolved, states, form)
+		if scene.gpu != nil && !v.uploading && v.anim.playing && scene.schedule != nil && scene.schedule.loopStart > 0 {
+			v.releaseUnloadedMeshes(scene.dropPlayedIntro())
+		}
 	}
 	v.syncNextFrame()
 	v.refreshLoads()
@@ -859,21 +862,7 @@ func (v *ModelViewer) loadMesh(i int) {
 			scene.gpu.meshes[i] = buffers
 			mesh.fill(decoded)
 			v.dropCPU(mesh)
-			unloaded := scene.storeMesh(i)
-			if len(unloaded) > 0 {
-				_ = fairy.UseDevice(func(fairy.GPU) error {
-					for _, j := range unloaded {
-						scene.gpu.meshes[j].release()
-					}
-					return nil
-				})
-				for _, j := range unloaded {
-					v.untrimmed += scene.meshes[j].gpuBytes()
-				}
-				if v.untrimmed >= viewerTrimBytes {
-					v.trimDevice()
-				}
-			}
+			v.releaseUnloadedMeshes(scene.storeMesh(i))
 			if waited {
 				v.present()
 			} else {
@@ -881,6 +870,22 @@ func (v *ModelViewer) loadMesh(i int) {
 			}
 		})
 	}()
+}
+
+func (v *ModelViewer) releaseUnloadedMeshes(unloaded []int) {
+	if len(unloaded) == 0 {
+		return
+	}
+	_ = fairy.UseDevice(func(fairy.GPU) error {
+		for _, i := range unloaded {
+			v.scene.gpu.meshes[i].release()
+			v.untrimmed += v.scene.meshes[i].gpuBytes()
+		}
+		return nil
+	})
+	if v.untrimmed >= viewerTrimBytes {
+		v.trimDevice()
+	}
 }
 
 // viewerTrimBytes is how much released mesh memory waits for a trim. A trim flushes the device, so trimming after

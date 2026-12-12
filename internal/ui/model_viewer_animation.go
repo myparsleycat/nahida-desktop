@@ -166,11 +166,11 @@ func (v *ModelViewer) trackClip(track viewerTrack) *modelviewer.ModelViewerAnima
 	clips := v.trackClips(track)
 	for i := range clips {
 		if clips[i].ID == p.clipID {
-			return &clips[i]
+			return clips[i].ForState(v.resolved)
 		}
 	}
 	if len(clips) > 0 {
-		return &clips[0]
+		return clips[0].ForState(v.resolved)
 	}
 	return nil
 }
@@ -507,6 +507,21 @@ func (v *ModelViewer) setAnimationPlaying(playing bool) {
 
 func (v *ModelViewer) syncAnimationRate(now time.Time) {
 	p, clip := &v.anim.viewerPlayback, v.animationClip()
+	if clip != nil && clip.Selector != "" && p.rateState != nil &&
+		!reflect.DeepEqual(p.rateState[clip.Selector], v.resolved[clip.Selector]) {
+		frame := 0
+		if !clip.Loop && len(clip.Frames) > 1 {
+			if current, ok := v.anim.values[clip.ID].(float64); ok {
+				frame = int(current) - clip.FrameStart
+			}
+		}
+		p.rateState = v.resolved
+		p.playing, p.ended, p.resume = len(clip.Frames) > 1, false, nil
+		v.syncSchedule()
+		v.setAnimationFrame(frame)
+		v.runTrackClock(trackMod)
+		return
+	}
 	if clip == nil || clip.Rate == nil {
 		p.rateState = v.resolved
 		return
@@ -642,12 +657,9 @@ func (v *ModelViewer) animationWarm(clip *modelviewer.ModelViewerAnimationClip) 
 	}
 	lead := min(len(schedule.frames)-1, int(math.Ceil(viewerWarmLead.Seconds()*v.animationFPS(clip))))
 	for step := 1; step <= lead; step++ {
-		frame := scene.frame + step
-		if frame >= len(schedule.frames) {
-			if !schedule.loop {
-				break
-			}
-			frame -= len(schedule.frames)
+		frame, ok := schedule.ahead(scene.frame, step)
+		if !ok {
+			break
 		}
 		for _, item := range schedule.frames[frame] {
 			mesh := scene.meshes[item.mesh]

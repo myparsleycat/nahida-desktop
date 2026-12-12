@@ -138,9 +138,10 @@ func (e *modelViewerEvaluator) evaluate(
 			result.Meshes[index].fillZZMITextures(overrides, result.State)
 		}
 		for _, clip := range e.payload.Animations {
-			if clip.Rate != nil {
+			if clip.Rate != nil || clip.Selector != "" {
+				segment, _ := clip.segment(result.State)
 				result.clipClocks = append(result.clipClocks, viewerEvalClipClock{
-					enabled: clip.ClockEnabled(result.State), fps: clip.PlaybackFPS(result.State),
+					enabled: clip.ClockEnabled(result.State), fps: clip.PlaybackFPS(result.State), segment: segment,
 				})
 			}
 		}

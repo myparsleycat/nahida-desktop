@@ -50,33 +50,48 @@ func prepareModelViewerPayload(
 				texturePayloads[value.Key] = value
 			}
 		}
-		for _, mesh := range work.meshes {
-			if err := ctx.Err(); err != nil {
-				return nil, nil, textureStats, err
+		groups := modelViewerBufferGroups(len(work.meshes), func(i int) string {
+			if source := work.meshes[i].blend; source != nil {
+				return source.path
 			}
-			item, payload := buildModelViewerDirectMeshPayload(
-				mesh,
-				work.bindings,
-				textures,
-				work.shapes,
-				prepared.cache,
-			)
-			if transport.MaterialProfile == modelViewerZZMIProfile && mesh.zzmiSkinTexture {
-				item.ZZMISkinTextures = buildZZMISkinTextures(&mesh, &item, batchIndex+1, textures)
-			}
-			transport.Meshes = append(transport.Meshes, item)
-			meshPayloads = append(meshPayloads, payload)
-			if mesh.drawSource != nil {
-				if prepared.drawSources == nil {
-					prepared.drawSources = make(map[string]DrawSource)
+			return ""
+		})
+		items := make([]ModelViewerMeshTransport, len(work.meshes))
+		payloads := make([]modelViewerMeshPayload, len(work.meshes))
+		for _, group := range groups {
+			for _, i := range group {
+				if err := ctx.Err(); err != nil {
+					return nil, nil, textureStats, err
 				}
-				source := *mesh.drawSource
-				source.vertexBuffer = mesh.positionFile
-				source.sourceFaces = mesh.geometry.sourceFaces
-				source.surfaceFiles = mesh.geometry.surfaceFiles
-				prepared.drawSources[item.ID] = source
+				mesh := work.meshes[i]
+				item, payload := buildModelViewerDirectMeshPayload(
+					mesh,
+					work.bindings,
+					textures,
+					work.shapes,
+					prepared.cache,
+				)
+				if transport.MaterialProfile == modelViewerZZMIProfile && mesh.zzmiSkinTexture {
+					item.ZZMISkinTextures = buildZZMISkinTextures(&mesh, &item, batchIndex+1, textures)
+				}
+				items[i], payloads[i] = item, payload
+				if mesh.drawSource != nil {
+					if prepared.drawSources == nil {
+						prepared.drawSources = make(map[string]DrawSource)
+					}
+					source := *mesh.drawSource
+					source.vertexBuffer = mesh.positionFile
+					source.sourceFaces = mesh.geometry.sourceFaces
+					source.surfaceFiles = mesh.geometry.surfaceFiles
+					prepared.drawSources[item.ID] = source
+				}
+			}
+			if source := work.meshes[group[0]].blend; source != nil {
+				prepared.cache.release(source.path)
 			}
 		}
+		transport.Meshes = append(transport.Meshes, items...)
+		meshPayloads = append(meshPayloads, payloads...)
 		if face, ok := buildModelViewerFaceTexture(work.form, work.face, textures); ok {
 			transport.FaceTextures = append(transport.FaceTextures, face)
 		}

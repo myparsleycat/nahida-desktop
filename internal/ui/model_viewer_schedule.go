@@ -26,8 +26,9 @@ const viewerUnused = math.MaxInt
 type viewerSchedule struct {
 	frames [][]viewerScheduleItem
 	// uses lists the frames that draw each item, ascending.
-	uses map[viewerScheduleItem][]int
-	loop bool
+	uses      map[viewerScheduleItem][]int
+	loop      bool
+	loopStart int
 }
 
 // buildViewerSchedule evaluates every frame of the clip over state, or returns nil once ctx is cancelled. It only
@@ -95,9 +96,34 @@ func (s *viewerSchedule) distance(item viewerScheduleItem, current int) int {
 		return uses[at] - current
 	}
 	if s.loop {
-		return uses[0] + len(s.frames) - current
+		at, _ := slices.BinarySearch(uses, s.loopStart)
+		if at < len(uses) {
+			return uses[at] - s.loopStart + len(s.frames) - current
+		}
 	}
 	return viewerUnused
+}
+
+func (s *viewerSchedule) ahead(current, step int) (int, bool) {
+	frame := current + step
+	if frame < len(s.frames) {
+		return frame, true
+	}
+	frame = s.loopStart + frame - len(s.frames)
+	return frame, s.loop && frame < current
+}
+
+func (s *viewerScene) dropPlayedIntro() []int {
+	var unloaded []int
+	for i := len(s.meshUse) - 1; i >= 0; i-- {
+		ref := s.meshUse[i]
+		uses := s.schedule.uses[viewerScheduleItem{mesh: ref, variant: -1}]
+		if len(uses) != 0 && uses[len(uses)-1] < min(s.frame, s.schedule.loopStart) && !s.keepsMesh(ref) {
+			s.forgetMesh(ref)
+			unloaded = append(unloaded, ref)
+		}
+	}
+	return unloaded
 }
 
 // viewerScheduleKey is what a schedule was built for.
@@ -121,7 +147,7 @@ func (v *ModelViewer) syncSchedule() {
 	clip := v.animationClip()
 	if clip == nil || len(clip.Frames) < 2 || v.anim.waves != nil || v.anim.awaitingClock {
 		v.cancelSchedule()
-		v.anim.scheduleKey, scene.schedule = viewerScheduleKey{}, nil
+		v.anim.scheduleKey, scene.schedule, scene.resident = viewerScheduleKey{}, nil, nil
 		v.anim.scheduleRevision++
 		return
 	}
@@ -130,12 +156,15 @@ func (v *ModelViewer) syncSchedule() {
 		return
 	}
 	v.cancelSchedule()
+	// Another segment of the same clip can index a different range of frames.
+	scene.schedule, scene.resident = nil, nil
 	v.anim.scheduleKey = key
 	v.anim.scheduleRevision++
 	revision := v.anim.scheduleRevision
 	ctx, cancel := context.WithCancel(v.ctx)
 	v.anim.scheduleCancel = cancel
 	transport, frames, loop := scene.snapshotMeshTransport(), clip.Frames, clip.Loop
+	loopStart := clip.LoopStart
 	post, preview := v.previewJob(v.poster()), v.wallpaperPreview
 	go func() {
 		defer cancel()
@@ -148,6 +177,7 @@ func (v *ModelViewer) syncSchedule() {
 				return
 			}
 			v.anim.scheduleCancel = nil
+			schedule.loopStart = min(max(0, loopStart), len(schedule.frames)-1)
 			scene.schedule = schedule
 			v.refreshLoads()
 		})
@@ -254,25 +284,27 @@ func (v *ModelViewer) aheadItems() []viewerScheduleItem {
 	if schedule == nil {
 		return v.upcomingItems()
 	}
-	if scene.resident == schedule && scene.residentAt == scene.evictions {
+	if scene.frame >= schedule.loopStart && scene.resident == schedule && scene.residentAt == scene.evictions {
 		return nil
 	}
 	inFlight := len(v.pendingMeshes) + len(v.pendingVariants)
 	// A looping clip whose every frame is loaded, with nothing loading or waiting, needs no walk until something
 	// is evicted.
-	complete := schedule.loop && inFlight == 0 && !scene.waiting
+	complete := schedule.loop && scene.frame >= schedule.loopStart && inFlight == 0 && !scene.waiting
 	meshRoom := newViewerCacheRoom(scene, schedule, false, v)
 	variantRoom := newViewerCacheRoom(scene, schedule, true, v)
 	seen := map[viewerScheduleItem]bool{}
 	var ahead []viewerScheduleItem
 	count := len(schedule.frames)
+	if scene.frame < schedule.loopStart {
+		// Intro frames are read once. Keep only the lead that playback waits for.
+		lead := int(math.Ceil(viewerWarmLead.Seconds() * v.animationFPS(v.animationClip())))
+		count = min(count, max(2, lead)+1)
+	}
 	for step := 1; step < count && inFlight < viewerPrefetchInFlight; step++ {
-		frame := scene.frame + step
-		if frame >= count {
-			if !schedule.loop {
-				break
-			}
-			frame -= count
+		frame, ok := schedule.ahead(scene.frame, step)
+		if !ok {
+			break
 		}
 		for _, item := range schedule.frames[frame] {
 			if seen[item] {
