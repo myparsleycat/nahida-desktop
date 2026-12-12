@@ -2,6 +2,7 @@ package computeanim
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -273,15 +274,20 @@ func (p *part) path(frame int) string {
 	return p.static.Path
 }
 
-// resources returns the part's resource sections; the first is the one a
-// rewritten part keeps.
+// Unified tracks rewrite the first resource of each variant. Accumulator
+// tracks use every frame's original binding.
 func (p *part) resources() []*frameswap.Resource {
 	if p.static != nil {
 		return []*frameswap.Resource{p.static}
 	}
 	var out []*frameswap.Resource
 	for _, v := range p.family.variants {
-		out = append(out, p.family.file.Resources[frameswap.ResourceKey(v[0])])
+		if p.family.clock.Accumulator == nil {
+			v = v[:1]
+		}
+		for _, name := range v {
+			out = append(out, p.family.file.Resources[frameswap.ResourceKey(name)])
+		}
 	}
 	return out
 }
@@ -305,9 +311,11 @@ type track struct {
 	counts []int
 	// identity is set when every frame indexes the same vertices, so the mesh
 	// keeps its vertex order.
-	identity bool
-	unify    *unified
-	warnings []string
+	identity      bool
+	unify         *unified
+	motion        []motionStep
+	motionSources map[string][sha256.Size]byte
+	warnings      []string
 	// overrides are the lines of override_vertex_count for the mesh, and
 	// countLines the vertex count lines the converter raises. countAlts
 	// holds, for each count line that holds the count its frames share, the
@@ -367,7 +375,11 @@ func discover(mod *modINIs, importer string) ([]*track, []Kept) {
 	var tracks []*track
 	var kept []Kept
 	for _, file := range mod.files {
-		clocks, rejected := frameswap.FindClocks(file.File, mod.Files).Resolve(counterPhaseRejection)
+		matches := frameswap.FindClocks(file.File, mod.Files)
+		if strings.EqualFold(importer, "GIMI") {
+			matches.AddAccumulators(file.File, mod.Files)
+		}
+		clocks, rejected := matches.Resolve(counterPhaseRejection)
 		kept = appendKept(kept, rejected)
 		file.Clocks = make(map[string]*frameswap.Clock, len(clocks))
 		for _, c := range clocks {
@@ -419,9 +431,8 @@ func meshLiteral(key string, token int) bool {
 	return literalKeys[key] && token == operand
 }
 
-// settleFamilies builds the file's families, then invalidates each group
-// whose differing vertex counts match no position family in it, until no
-// group changes.
+// Discard selections with unexplained vertex counts until the remaining
+// groups agree on which position families they select.
 func settleFamilies(file *iniFile) []*family {
 	for {
 		families := buildFamilies(file)
@@ -444,11 +455,13 @@ func settleFamilies(file *iniFile) []*family {
 	}
 }
 
-// literalTrack returns the position family of g whose per-frame vertex
-// counts the literal slot holds.
+// Accumulator tracks keep the original draw counts. A separate blend
+// command can supply them if exactly one mesh matches every frame.
 func literalTrack(g *frameswap.Group, s *frameswap.Slot, families []*family) *family {
+	var owner *family
 	for _, f := range families {
-		if f.role != rolePosition || !slices.Contains(f.groups, g) {
+		if f.role != rolePosition || f.clock != g.Clock ||
+			(g.Clock.Accumulator == nil && !slices.Contains(f.groups, g)) {
 			continue
 		}
 		stride := familyStride(f)
@@ -465,10 +478,16 @@ func literalTrack(g *frameswap.Group, s *frameswap.Slot, families []*family) *fa
 			}
 		}
 		if matches {
-			return f
+			if g.Clock.Accumulator == nil {
+				return f
+			}
+			if owner != nil {
+				return nil
+			}
+			owner = f
 		}
 	}
-	return nil
+	return owner
 }
 
 func familyStride(f *family) int {
@@ -824,6 +843,9 @@ func (t *track) checkPart(p *part, role familyRole) (string, string) {
 		if role == roleIndex && !strings.EqualFold(r.Format, p.format) {
 			return ReasonIndexFormatUnsupported, r.Name
 		}
+		if role == roleAttribute && t.clock.Accumulator != nil && r.Stride != p.stride {
+			return ReasonLayoutUnknown, r.Name
+		}
 	}
 	if role == roleIndex {
 		size := indexSize(p.format)
@@ -845,7 +867,7 @@ func (t *track) checkPart(p *part, role familyRole) (string, string) {
 		switch {
 		case role == roleAttribute && elements != int64(t.counts[frame]):
 			return ReasonAttributeCountMismatch, fmt.Sprintf("%s frame %d", p.name, t.clock.Start+frame)
-		case role == roleIndex && first >= 0 && elements != first:
+		case role == roleIndex && first >= 0 && elements != first && t.clock.Accumulator == nil:
 			return ReasonTopologyVaries, fmt.Sprintf("%s frame %d", p.name, t.clock.Start+frame)
 		}
 		first = elements
@@ -867,6 +889,9 @@ func indexSize(format string) int {
 // deletedNames lists the resources the converter removes for the track:
 // all positions and the redundant resources of parts collapsed to one buffer.
 func (t *track) deletedNames() []string {
+	if t.clock.Accumulator != nil {
+		return nil
+	}
 	out := t.position.names()
 	for _, p := range append(slices.Clone(t.indices), t.attrs...) {
 		if p.family == nil || p.attributeFrames != nil {
@@ -892,13 +917,12 @@ func (t *track) checkReferences(mod *modINIs) (string, string) {
 		names[frameswap.ResourceKey(n)] = true
 	}
 	for _, p := range append(slices.Clone(t.indices), t.attrs...) {
-		for _, r := range p.resources() {
-			names[r.Key] = true
+		if p.static != nil {
+			names[p.static.Key] = true
+			continue
 		}
-		if p.family != nil {
-			for _, n := range p.family.names() {
-				names[frameswap.ResourceKey(n)] = true
-			}
+		for _, n := range p.family.names() {
+			names[frameswap.ResourceKey(n)] = true
 		}
 	}
 	for _, r := range t.file.Refs {

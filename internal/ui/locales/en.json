@@ -2541,6 +2541,9 @@
           "effect": "Creates the converted mod in a new folder and disables the original. Additional size: {{size}}"
         },
         "tracks": {
+          "intervals": "{{intervals}} interpolated transitions · Up to {{moving}} moving vertices",
+          "individual": "{{start}} → {{end}} · Transitions {{intervals}} · Moving vertices {{moving}} · Individual motion",
+          "shared": "{{start}} → {{end}} · Transitions {{intervals}} · Moving vertices {{moving}} · Includes shared translation",
           "title": "Converted meshes",
           "frames": "Frames: {{frames}}",
           "vertices": "Vertices: {{moving}} moving of {{total}}"
@@ -2596,12 +2599,15 @@
           "unbound": "The mod is not in a game's Mods folder."
         },
         "warning": {
+          "shared_motion": "Shared translation",
           "unified_growth": "More vertices than any frame"
         },
         "warning_detail": {
+          "shared_motion": "Where vertices cannot be matched individually, only their shared translation is interpolated. Other deformations follow the original frames.",
           "unified_growth": "The converted mesh has more than 1.5 times the vertices of the largest frame."
         },
         "reason": {
+          "no_motion": "No vertex motion could be interpolated.",
           "clock_unsupported": "This frame playback pattern is unsupported.",
           "clock_range_mutable": "A fixed frame range or playback interval could not be determined.",
           "clock_written_elsewhere": "A playback variable is also set elsewhere.",

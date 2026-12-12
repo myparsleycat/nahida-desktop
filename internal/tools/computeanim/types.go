@@ -1,7 +1,5 @@
-// Package computeanim converts frame-swap animation mods, which keep a copy
-// of a mesh for every frame and pick one by time, into mods that keep one
-// copy and move its vertices between two frames every frame with a compute
-// shader, so the animation follows the game's frame rate.
+// Package computeanim converts frame-swap animation mods to interpolate
+// vertex positions between frames with a compute shader.
 package computeanim
 
 import (
@@ -13,7 +11,7 @@ const (
 	ProgressEvent   = "tools:compute-anim-progress"
 	generatedSuffix = " (Interpolated)"
 	// ConverterVersion is recorded in the manifest of every converted mod.
-	ConverterVersion = "1.5.2"
+	ConverterVersion = "1.6.1"
 	// outputDir holds the converter's files inside the converted mod, next to
 	// the INI that uses them.
 	outputDir = "ComputeAnim"
@@ -60,6 +58,7 @@ const (
 	ReasonBufferSizeMismatch       = "BUFFER_SIZE_MISMATCH"
 	ReasonNoIndexBuffer            = "NO_INDEX_BUFFER"
 	ReasonTopologyVaries           = "TOPOLOGY_VARIES"
+	ReasonNoMotion                 = "NO_MOTION"
 	ReasonIndexOutOfRange          = "INDEX_OUT_OF_RANGE"
 	ReasonUnreferencedVertices     = "UNREFERENCED_VERTICES"
 	ReasonAttributeVaries          = "ATTRIBUTE_VARIES"
@@ -79,13 +78,25 @@ const (
 	ReasonDuplicateTrackComponents = "DUPLICATE_COMPONENT"
 )
 
-const WarningUnifiedGrowth = "UNIFIED_GROWTH"
+const (
+	WarningUnifiedGrowth = "UNIFIED_GROWTH"
+	WarningSharedMotion  = "SHARED_MOTION"
+)
 
 // Kept is a part of the mod that keeps swapping frames, and why.
 type Kept struct {
 	Part   string `json:"part"`
 	Reason string `json:"reason"`
 	Detail string `json:"detail,omitempty"`
+}
+
+// MotionRange includes the first and last source poses of consecutive transitions.
+type MotionRange struct {
+	Start     int  `json:"start"`
+	End       int  `json:"end"`
+	MinMoving int  `json:"minMoving"`
+	MaxMoving int  `json:"maxMoving"`
+	Shared    bool `json:"shared,omitempty"`
 }
 
 // TrackSummary describes one converted mesh.
@@ -95,11 +106,12 @@ type TrackSummary struct {
 	Component string `json:"component"`
 	Clock     string `json:"clock"`
 	Frames    int    `json:"frames"`
-	// Vertices is the vertex count of the converted mesh and Moving how many
-	// of them move.
-	Vertices int      `json:"vertices"`
-	Moving   int      `json:"moving"`
-	Warnings []string `json:"warnings,omitempty"`
+	// For interval interpolation, the vertex counts are per-frame maxima.
+	Intervals int           `json:"intervals,omitempty"`
+	Ranges    []MotionRange `json:"ranges,omitempty"`
+	Vertices  int           `json:"vertices"`
+	Moving    int           `json:"moving"`
+	Warnings  []string      `json:"warnings,omitempty"`
 }
 
 // Generated describes a mod this tool made.

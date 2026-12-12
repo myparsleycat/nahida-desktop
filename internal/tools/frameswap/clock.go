@@ -15,9 +15,10 @@ type Clock struct {
 	// Line is the clock update, or the endif of the counter gate.
 	Line int
 	Post bool
-	// Rate is the time expression for a clock without a counter.
+	// Rate is the time expression of a time-based clock.
 	Rate                 string
 	Counter              *Counter
+	Accumulator          *Accumulator
 	Frames               int
 	Start                int
 	InitialFrame         int

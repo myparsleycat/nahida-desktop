@@ -532,6 +532,43 @@ func TestServiceRefusesCompressedSource(t *testing.T) {
 	}
 }
 
+func TestAccumulatorRejectsReplacedBuffer(t *testing.T) {
+	f := newServiceFixture(t)
+	importer := "GIMI"
+	f.service = NewWithOptions(Options{
+		GamePaths: fakeGamePaths{{Game: "gimi", ModFolderPath: f.modsRoot, Importer: &importer}},
+		Mod:       f.mods,
+	})
+	f.ini = []byte(
+		accumulatorINI + "$swapvar = $cursor//1\n" + meshINI("Body", "ResourceBodyPosition", "drawindexed = auto"),
+	)
+	if err := os.WriteFile(filepath.Join(f.source, "mod.ini"), f.ini, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(f.source, "Body1.ib"), indices16(0, 1, 2, 0, 2, 3), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	a := f.analyze(t)
+	path := filepath.Join(f.source, "Body1.buf")
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, positionRecords(4), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(path, info.ModTime(), info.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+	for _, phase := range []string{"cached", "reanalyzed"} {
+		_, err = f.service.Apply(t.Context(), ApplyInput{ModPath: f.source, Digest: a.Digest})
+		if !hasCode(err, ErrorSourceChanged) {
+			t.Fatalf("%s apply: %v", phase, err)
+		}
+		f.assertUntouched(t)
+	}
+}
+
 func TestServiceApplyRejectsChangedBuffers(t *testing.T) {
 	for _, tc := range []struct {
 		stage  string

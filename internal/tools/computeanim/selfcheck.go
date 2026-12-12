@@ -3,6 +3,7 @@ package computeanim
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/binary"
 	"fmt"
 	"path/filepath"
@@ -103,6 +104,34 @@ func (t *track) check(ctx context.Context, target string, file *iniFile) error {
 	read := func(name string) ([]byte, error) {
 		_, rel := t.outputPath(name)
 		return readFile(ctx, filepath.Join(target, filepath.FromSlash(rel)))
+	}
+	if len(t.motion) > 0 {
+		for rel, expected := range t.motionSources {
+			data, err := readFile(ctx, filepath.Join(target, rel))
+			if err != nil {
+				return err
+			}
+			if sha256.Sum256(data) != expected {
+				return infra.ContractError(ErrorSourceChanged + ":" + filepath.Join(t.mod.Root, rel))
+			}
+		}
+		for _, step := range t.motion {
+			name := t.motionName(step.frame)
+			r := file.Resources[frameswap.ResourceKey(t.motionResource(step.frame))]
+			_, rel := t.outputPath(name)
+			if r == nil || !r.Structured() || r.Stride != motionStride ||
+				!platform.SamePathFold(r.Path, filepath.Join(target, filepath.FromSlash(rel))) {
+				return fmt.Errorf("invalid motion binding for frame %d", step.frame)
+			}
+			data, err := read(name)
+			if err != nil {
+				return err
+			}
+			if !bytes.Equal(data, step.data) {
+				return fmt.Errorf("motion differs for frame %d", step.frame)
+			}
+		}
+		return nil
 	}
 	base, err := read(t.id + "_base.buf")
 	if err != nil {

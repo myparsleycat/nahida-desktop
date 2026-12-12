@@ -2532,6 +2532,9 @@
           "effect": "在新文件夹中创建转换后的模组，并禁用原模组。额外占用：{{size}}"
         },
         "tracks": {
+          "intervals": "补间过渡 {{intervals}} 处 · 最多移动 {{moving}} 个顶点",
+          "individual": "{{start}} → {{end}} · {{intervals}} 个过渡 · {{moving}} 个移动顶点 · 单独移动",
+          "shared": "{{start}} → {{end}} · {{intervals}} 个过渡 · {{moving}} 个移动顶点 · 包含共同位移",
           "title": "转换的网格",
           "frames": "帧数：{{frames}}",
           "vertices": "顶点：{{total}} 个中 {{moving}} 个移动"
@@ -2587,12 +2590,15 @@
           "unbound": "模组不在游戏的 Mods 文件夹中。"
         },
         "warning": {
+          "shared_motion": "共同位移插值",
           "unified_growth": "顶点多于任一帧"
         },
         "warning_detail": {
+          "shared_motion": "对于顶点无法一一对应的部分，仅对共同位移进行插值。其他形变沿用原始帧。",
           "unified_growth": "转换后网格的顶点数超过顶点最多的帧的 1.5 倍。"
         },
         "reason": {
+          "no_motion": "没有可进行插值的顶点位移。",
           "clock_unsupported": "不支持这种帧播放方式。",
           "clock_range_mutable": "无法确定固定的帧范围或播放间隔。",
           "clock_written_elsewhere": "播放变量也在其他位置被设置。",

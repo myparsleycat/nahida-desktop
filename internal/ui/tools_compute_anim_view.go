@@ -165,9 +165,14 @@ func (ft *computeAnimTool) tracksSection(tracks []tools.ComputeAnimTrack) *fairy
 	for _, track := range tracks {
 		info := fairy.Row(
 			fairy.Text(T(computeAnimPrefix+"tracks.frames", "frames", track.Frames)).FontSize(12),
-			fairy.Text(T(computeAnimPrefix+"tracks.vertices", "moving", track.Moving, "total", track.Vertices)).
-				FontSize(12),
 		).Gap(12).Color(t.MutedForeground)
+		if track.Intervals > 0 {
+			info.Child(fairy.Text(T(computeAnimPrefix+"tracks.intervals", "intervals", track.Intervals,
+				"moving", track.Moving)).FontSize(12))
+		} else {
+			info.Child(fairy.Text(T(computeAnimPrefix+"tracks.vertices", "moving", track.Moving,
+				"total", track.Vertices)).FontSize(12))
+		}
 		for _, warning := range track.Warnings {
 			badge := kit.Badge(computeAnimCode("warning", warning), kit.Outline, kit.WithTone(kit.ToneWarning))
 			if detail := computeAnimCode("warning_detail", warning); detail != warning {
@@ -175,13 +180,26 @@ func (ft *computeAnimTool) tracksSection(tracks []tools.ComputeAnimTrack) *fairy
 			}
 			info.Child(badge)
 		}
-		rows = append(rows, fairy.Col(
+		row := fairy.Col(
 			fairy.Row(
 				fairy.Text(track.Component).FontSize(13).Medium().Ellipsis().MinW(0),
 				fairy.Text(track.INI).FontSize(12).Color(t.MutedForeground).Ellipsis().MinW(0),
 			).Gap(8).Align(fairy.Center),
 			info.Wrap().RowGap(4),
-		).Gap(4).PadXY(12, 8))
+		).Gap(4).PadXY(12, 8)
+		for _, r := range track.Ranges {
+			moving := strconv.Itoa(r.MinMoving)
+			if r.MaxMoving != r.MinMoving {
+				moving += "–" + strconv.Itoa(r.MaxMoving)
+			}
+			label := "tracks.individual"
+			if r.Shared {
+				label = "tracks.shared"
+			}
+			row.Child(fairy.Text(T(computeAnimPrefix+label, "start", r.Start, "end", r.End,
+				"intervals", r.End-r.Start, "moving", moving)).FontSize(12).Color(t.MutedForeground).Wrap())
+		}
+		rows = append(rows, row)
 	}
 	title := T(computeAnimPrefix+"tracks.title") + " (" + strconv.Itoa(len(tracks)) + ")"
 	return kit.Collapsible("compute-anim.tracks", title, ft.showTracks, func(open bool) { ft.showTracks = open },

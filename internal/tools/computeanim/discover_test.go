@@ -1404,6 +1404,185 @@ func TestConditionalTimeClockInitialPose(t *testing.T) {
 	}
 }
 
+const accumulatorINI = `[Constants]
+global $cursor = 0
+global $swapvar = 0
+global $mode = 0
+[Present]
+$cursor = $cursor + 0.5
+`
+
+func TestAccumulatorUnsafeTransitions(t *testing.T) {
+	for _, tc := range []struct{ name, reset, draw string }{
+		{"indexed offset", "", "drawindexed = 3,0,1"},
+		{"instanced offset", "", "drawindexedinstanced = 3,1,0,1,0"},
+		{"reset after increment", "if $cursor >= 1\n$cursor = 0\nendif", "drawindexed = auto"},
+		{"mode boundary", "if $mode == 0 && $cursor >= 1\n$cursor = 0\nendif", "drawindexed = auto"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			files := meshFiles("Body")
+			files["Body0.ib"], files["Body1.ib"] = indices16(0, 1, 2), indices16(0, 1, 2)
+			files["mod.ini"] = []byte(accumulatorINI + tc.reset + "\n$swapvar = $cursor//1\n" +
+				meshINI("Body", "ResourceBodyPosition", tc.draw))
+			p, err := analyzeMod(t.Context(), writeTestMod(t, files), "GIMI", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(p.tracks) != 0 || len(p.kept) == 0 {
+				t.Fatalf("unsafe transition: tracks %+v, kept %+v", p.summaries(), p.kept)
+			}
+		})
+	}
+}
+
+func TestMotionReorderedTriangles(t *testing.T) {
+	a := motionFrame{
+		points:  [][3]float32{{0, 0, 0}, {1, 0, 0}, {0, 1, 0}, {10, 0, 0}, {11, 0, 0}, {10, 1, 0}},
+		indices: [][]uint32{{0, 1, 2, 3, 4, 5}},
+	}
+	b := a
+	b.indices = [][]uint32{{3, 4, 5, 0, 1, 2}}
+	if step := motionBetween(a, b); len(step.data) != 0 {
+		t.Fatal("stationary triangles moved when their draw order changed")
+	}
+	b.points = append([][3]float32(nil), a.points...)
+	for i := range b.points {
+		b.points[i][2] = 0.1
+	}
+	a.texcoord = []byte{1, 2, 3, 4, 5, 6}
+	b.texcoord = a.texcoord
+	if step := motionBetween(a, b); len(step.data) != 0 {
+		t.Fatal("translated triangles with reordered indices lost their UV correspondence")
+	}
+}
+
+func TestMotionLocalCorrespondence(t *testing.T) {
+	a := motionFrame{
+		points:  [][3]float32{{0, 0, 0}, {1, 0, 0}, {0, 1, 0}, {1, 1, 0}, {1, 0, 0}},
+		indices: [][]uint32{{0, 1, 2, 2, 4, 3}},
+	}
+	b := motionFrame{
+		points:  [][3]float32{{0, 0, 0.1}, {1, 0, 0.05}, {0, 1, 0}, {1, 1, 2}, {1, 0, -0.05}},
+		indices: a.indices,
+	}
+	step := motionBetween(a, b)
+	if len(step.data) != motionStride || binary.LittleEndian.Uint32(step.data) != 0 ||
+		binary.LittleEndian.Uint32(step.data[12:]) != math.Float32bits(0.1) {
+		t.Fatalf("want only the small, unambiguous motion at vertex 0, got %x", step.data)
+	}
+}
+
+func TestMotionThinTriangle(t *testing.T) {
+	a := motionFrame{points: [][3]float32{{0, 0, 0}, {2, 0, 0}, {1, 0.01, 0}}, indices: [][]uint32{{0, 1, 2}}}
+	b := motionFrame{points: [][3]float32{{0, 0, 0}, {2, 0, 0}, {1, -0.01, 0}}, indices: a.indices}
+	if step := motionBetween(a, b); len(step.data) != 0 {
+		t.Fatal("interpolation folded a thin triangle across its base")
+	}
+}
+
+func TestAccumulatorKeepsFrameBindings(t *testing.T) {
+	ini := `[Constants]
+global $cursor = 0
+global $pose = 0
+global $speed = 2
+global $limit = 4
+global $enabled = 1
+[Present]
+if $enabled
+    if ($cursor + (1/$speed)) < $limit
+        $cursor = $cursor + (1/$speed)
+    else
+        $cursor = 0
+    endif
+endif
+$pose = $cursor//1
+
+[CommandListMesh]
+`
+	files := map[string][]byte{}
+	var skin, resources string
+	for i, count := range []int{4, 5, 4, 4, 4} {
+		if i != 0 {
+			ini += "else "
+			skin += "else "
+		}
+		ini += fmt.Sprintf(
+			"if $pose == %[1]d\n    vb0 = ResourceMeshPosition.%[1]d\n    ib = ResourceMeshIB.%[1]d\n",
+			i,
+		)
+		skin += fmt.Sprintf("if $pose == %d\n    vb1 = ResourceMeshBlend.%d\n    draw = %d, 0\n", i, i, count)
+		resources += fmt.Sprintf(`
+[ResourceMeshPosition.%[1]d]
+type = Buffer
+stride = 40
+filename = p%[1]d.buf
+[ResourceMeshIB.%[1]d]
+type = Buffer
+format = DXGI_FORMAT_R16_UINT
+filename = i%[1]d.ib
+[ResourceMeshBlend.%[1]d]
+type = Buffer
+stride = 32
+filename = b%[1]d.buf
+`, i)
+		pos := positionRecords(i)
+		ib := indices16(0, 1, 2)
+		switch i {
+		case 0, 2:
+			ib = indices16(0, 1, 2, 0, 2, 3)
+		case 1:
+			pos = append(pos, pos[:40]...)
+			ib = indices16(0, 1, 2, 4, 2, 3)
+		}
+		files[fmt.Sprintf("p%d.buf", i)] = pos
+		files[fmt.Sprintf("i%d.ib", i)] = ib
+		files[fmt.Sprintf("b%d.buf", i)] = make([]byte, count*32)
+	}
+	files["mod.ini"] = []byte(ini + "endif\n[CommandListSkin]\n" + skin + "endif\n" + resources)
+	root := writeTestMod(t, files)
+	p, err := analyzeMod(t.Context(), root, "GIMI", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(p.tracks) != 1 || len(p.kept) != 0 {
+		t.Fatalf("tracks %+v, kept %+v", p.summaries(), p.kept)
+	}
+	if steps := p.tracks[0].motion; len(steps) != 2 || steps[0].frame != 0 || steps[1].frame != 1 {
+		t.Fatal("only 0 through 2 is continuous: the next frame changes topology and the last step resets the cursor")
+	}
+	target := generateTestMod(t, p)
+	converted, err := loadMod(t.Context(), target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if size := converted.Files[0].Resources["resourcemeshposition.0"].Array; size != "5" {
+		t.Fatalf("working buffer capacity %q, want 5", size)
+	}
+	for name, want := range files {
+		if name == "mod.ini" {
+			continue
+		}
+		got, err := os.ReadFile(filepath.Join(target, name))
+		if err != nil || !bytes.Equal(got, want) {
+			t.Fatalf("source buffer %s changed: %v", name, err)
+		}
+	}
+
+	files["mod.ini"] = bytes.Replace(
+		files["mod.ini"],
+		[]byte("stride = 40\nfilename = p1.buf"),
+		[]byte("stride = 20\nfilename = p1.buf"),
+		1,
+	)
+	p, err = analyzeMod(t.Context(), writeTestMod(t, files), "GIMI", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(p.tracks) != 0 || keptReason(p, "ResourceMeshPosition.0") != ReasonLayoutUnknown {
+		t.Fatalf("mixed strides: tracks %+v, kept %+v", p.summaries(), p.kept)
+	}
+}
+
 func TestConvertCounterAnimation(t *testing.T) {
 	init := positionRecords(1)
 	root := writeTestMod(t, map[string][]byte{

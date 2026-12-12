@@ -2532,6 +2532,9 @@
           "effect": "변환한 모드를 새 폴더에 만들고 원본 모드를 비활성화합니다. 추가 용량: {{size}}"
         },
         "tracks": {
+          "intervals": "{{intervals}}개 프레임 구간 보간 · 최대 {{moving}}개 정점 이동",
+          "individual": "{{start}} → {{end}} · {{intervals}}개 구간 · 정점 {{moving}}개 · 개별 이동",
+          "shared": "{{start}} → {{end}} · {{intervals}}개 구간 · 정점 {{moving}}개 · 공통 이동 포함",
           "title": "변환되는 메시",
           "frames": "프레임: {{frames}}",
           "vertices": "정점: {{total}}개 중 {{moving}}개 이동"
@@ -2587,12 +2590,15 @@
           "unbound": "모드가 게임의 Mods 폴더에 있지 않습니다."
         },
         "warning": {
+          "shared_motion": "공통 이동 보간",
           "unified_growth": "어느 프레임보다 정점이 많음"
         },
         "warning_detail": {
+          "shared_motion": "정점이 일대일로 대응되지 않는 부분은 공통 이동량만 보간합니다. 나머지 변형은 원본 프레임을 따릅니다.",
           "unified_growth": "변환한 메시의 정점 수가 정점이 가장 많은 프레임의 1.5배를 넘습니다."
         },
         "reason": {
+          "no_motion": "보간할 수 있는 정점 이동이 없습니다.",
           "clock_unsupported": "지원하는 프레임 재생 방식이 아닙니다.",
           "clock_range_mutable": "고정된 프레임 범위 또는 재생 간격을 확인할 수 없습니다.",
           "clock_written_elsewhere": "재생에 사용하는 변수를 다른 곳에서도 설정합니다.",

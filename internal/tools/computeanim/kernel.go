@@ -15,6 +15,7 @@ type kernelParams struct {
 	Count           int
 	Frames          int
 	Animated        int
+	Motion          bool
 	Packed          bool
 	Normalize       bool
 	Normal          int
@@ -222,7 +223,34 @@ void main(uint3 id : SV_DispatchThreadID)
 }
 `))
 
+var motionKernel = template.Must(template.New("motion").Parse(`struct Motion {
+	uint vertex;
+	float3 delta;
+};
+Texture1D<float4> IniParams : register(t120);
+StructuredBuffer<Motion> motion : register(t50);
+RWBuffer<uint> output : register(u5);
+
+[numthreads({{.ThreadsPerGroup}}, 1, 1)]
+void main(uint3 id : SV_DispatchThreadID)
+{
+	uint count, stride;
+	motion.GetDimensions(count, stride);
+	float t = IniParams.Load(int2({{.Param}}, 0)).x;
+	if (id.x >= count || !(t > 0 && t < 1))
+		return;
+	Motion m = motion[id.x];
+	uint start = m.vertex * {{.Words}};
+	[unroll]
+	for (uint i = 0; i < 3; ++i)
+		output[start+i] = asuint(asfloat(output[start+i]) + m.delta[i] * t);
+}
+`))
+
 func (t *track) kernelParams() kernelParams {
+	if len(t.motion) > 0 {
+		return kernelParams{Param: iniParam, Words: t.layout.stride / 4, Motion: true}
+	}
 	return kernelParams{
 		Param:     iniParam,
 		Words:     t.layout.stride / 4,
@@ -241,6 +269,8 @@ func renderKernel(layout string, params kernelParams) ([]byte, error) {
 	kernel := recordsKernel
 	if layout == layoutEFMI {
 		kernel = efmiKernel
+	} else if params.Motion {
+		kernel = motionKernel
 	}
 	var out bytes.Buffer
 	if err := kernel.Execute(&out, params); err != nil {
@@ -251,6 +281,13 @@ func renderKernel(layout string, params kernelParams) ([]byte, error) {
 
 // threads is the dispatch size of a track's shader.
 func (t *track) threads() int {
+	if len(t.motion) > 0 {
+		maximum := 0
+		for _, step := range t.motion {
+			maximum = max(maximum, len(step.data)/motionStride)
+		}
+		return maximum
+	}
 	if t.layout.kind == layoutEFMI {
 		return t.unify.count
 	}

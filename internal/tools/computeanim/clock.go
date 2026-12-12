@@ -6,9 +6,12 @@ import (
 	"nahida.live/desktop/internal/tools/frameswap"
 )
 
-// phaseExpr is the expression of the clock's phase inside its frame range,
-// whose integer part is the frame shown minus the start.
+// Accumulators already select the source buffer in the INI, so the shader
+// needs just the fraction. Other kernels also select the frame by phase.
 func phaseExpr(c *frameswap.Clock) string {
+	if c.Accumulator != nil {
+		return "$" + c.Accumulator.Variable + " - $" + c.Variable
+	}
 	if c.Counter != nil {
 		return fmt.Sprintf("($%s - (%d)) + (($%s %% %d) / %d)",
 			c.Variable, c.Start, c.Counter.Variable, c.Counter.Period, c.Counter.Period)

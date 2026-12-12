@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"maps"
 	"os"
 	"slices"
 )
@@ -64,16 +65,36 @@ func analyzeMod(ctx context.Context, root, importer string, report reportFunc) (
 func (p *plan) summaries() []TrackSummary {
 	out := make([]TrackSummary, 0, len(p.tracks))
 	for _, t := range p.tracks {
-		out = append(out, TrackSummary{
+		summary := TrackSummary{
 			ID:        t.id,
 			INI:       t.file.Rel,
 			Component: t.comp,
 			Clock:     "$" + t.clock.Variable,
 			Frames:    len(t.counts),
-			Vertices:  t.unify.count,
-			Moving:    len(t.unify.animated),
+			Intervals: len(t.motion),
 			Warnings:  slices.Clone(t.warnings),
-		})
+		}
+		if t.unify != nil {
+			summary.Vertices, summary.Moving = t.unify.count, len(t.unify.animated)
+		} else {
+			summary.Vertices, summary.Moving = maxInt(t.counts), t.threads()
+			for _, step := range t.motion {
+				start := t.clock.Start + step.frame
+				moving := len(step.data) / motionStride
+				n := len(summary.Ranges)
+				if n == 0 || summary.Ranges[n-1].End != start || summary.Ranges[n-1].Shared != step.shared {
+					summary.Ranges = append(summary.Ranges, MotionRange{
+						Start: start, End: start + 1, MinMoving: moving, MaxMoving: moving, Shared: step.shared,
+					})
+					continue
+				}
+				r := &summary.Ranges[n-1]
+				r.End++
+				r.MinMoving = min(r.MinMoving, moving)
+				r.MaxMoving = max(r.MaxMoving, moving)
+			}
+		}
+		out = append(out, summary)
 	}
 	return out
 }
@@ -82,8 +103,23 @@ func (p *plan) summaries() []TrackSummary {
 // mod is noticed between analysis and conversion.
 func (p *plan) digest(files string) string {
 	h := sha256.New()
-	for _, s := range p.summaries() {
-		_, _ = fmt.Fprintf(h, "track %s %s %s %d %d %d\n", s.ID, s.INI, s.Clock, s.Frames, s.Vertices, s.Moving)
+	for i, s := range p.summaries() {
+		_, _ = fmt.Fprintf(
+			h,
+			"track %s %s %s %d %d %d %d\n",
+			s.ID,
+			s.INI,
+			s.Clock,
+			s.Frames,
+			s.Vertices,
+			s.Moving,
+			s.Intervals,
+		)
+		sources := p.tracks[i].motionSources
+		for _, path := range slices.Sorted(maps.Keys(sources)) {
+			sum := sources[path]
+			_, _ = h.Write(sum[:])
+		}
 	}
 	for _, k := range p.kept {
 		_, _ = fmt.Fprintf(h, "kept %s %s %s\n", k.Part, k.Reason, k.Detail)

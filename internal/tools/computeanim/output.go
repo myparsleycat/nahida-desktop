@@ -133,6 +133,29 @@ func (t *track) write(ctx context.Context, target string) error {
 	}
 	defer release()
 
+	if len(t.shader) > 0 {
+		if err := derivedmod.WriteNew(kind, out(t.id+".hlsl"), func(w io.Writer) error {
+			_, err := w.Write(t.shader)
+			return err
+		}); err != nil {
+			return err
+		}
+	}
+	if len(t.motion) > 0 {
+		for _, step := range t.motion {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			if err := derivedmod.WriteNew(kind, out(t.motionName(step.frame)), func(w io.Writer) error {
+				_, err := w.Write(step.data)
+				return err
+			}); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+
 	initialFrame := t.clock.InitialFrame
 	initial, err := readSourceRecords(os.ReadFile, t.position.paths[initialFrame], t.counts[initialFrame], stride)
 	if err != nil {
@@ -241,10 +264,7 @@ func (t *track) write(ctx context.Context, target string) error {
 	}); err != nil {
 		return err
 	}
-	return derivedmod.WriteNew(kind, out(t.id+".hlsl"), func(w io.Writer) error {
-		_, err := w.Write(t.shader)
-		return err
-	})
+	return nil
 }
 
 func writeIndices(w io.Writer, values []uint32, size int) error {
@@ -275,9 +295,16 @@ func (p *plan) outputBytes(sourceBytes int64) int64 {
 		total += int64(len(data)) - fileSize(file.Path)
 	}
 	for _, t := range p.tracks {
+		total += int64(len(t.shader))
+		if len(t.motion) > 0 {
+			for _, step := range t.motion {
+				total += int64(len(step.data))
+			}
+			continue
+		}
 		stride := int64(t.layout.stride)
 		total += int64(t.unify.count)*stride + int64(len(t.unify.animated))*stride*int64(len(t.counts))
-		total += int64(t.threads())*4 + int64(len(t.shader))
+		total += int64(t.threads()) * 4
 		if !t.identity {
 			for _, part := range t.indices {
 				total += int64(part.elements) * int64(part.stride)

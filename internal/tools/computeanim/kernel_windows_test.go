@@ -206,6 +206,57 @@ func TestRecordsKernel(t *testing.T) {
 	}
 }
 
+func TestMotionKernelKeepsUnrelatedComponents(t *testing.T) {
+	var a, b motionFrame
+	var before, after []uint32
+	var source []uint32
+	for i := range 3 {
+		for j := range 4 {
+			p := [3]float32{float32(i*4 + j%2), float32(j / 2), 0}
+			a.points = append(a.points, p)
+			before = append(before, d3dtest.FloatBits(p[0], p[1], p[2], 0, 0, 1, 1, 0, 0, -1)...)
+			if i < 2 {
+				p[2] = 1
+			}
+			b.points = append(b.points, p)
+			after = append(after, d3dtest.FloatBits(p[0], p[1], p[2]/2, 0, 0, 1, 1, 0, 0, -1)...)
+		}
+		for _, v := range []uint32{0, 1, 2, 2, 1, 3} {
+			source = append(source, uint32(i)*4+v)
+		}
+	}
+
+	// The last two components split a shared vertex. Only the middle
+	// component follows the first component's translation.
+	target := slices.Clone(source)
+	b.points = append(b.points, [3]float32{4, 1, 1.125}, [3]float32{8, 1, -0.125})
+	target[9], target[15] = 12, 13
+	a.indices, b.indices = [][]uint32{source}, [][]uint32{target}
+	step := motionBetween(a, b)
+
+	code := compileKernel(t, layoutRecords, kernelParams{Param: iniParam, Words: 10, Motion: true})
+	device := d3dtest.NewDevice(t)
+	delta := device.Structured(step.data, motionStride)
+	for _, phase := range []float32{0, 0.5} {
+		out := device.Typed(d3dtest.Bytes(before), d3dtest.FormatR32Uint)
+		params := device.IniParams(map[int][4]float32{iniParam: {phase}})
+		device.Dispatch(device.Shader(code), d3dtest.Bindings{
+			SRV: map[int]unsafe.Pointer{50: delta.SRV(), 120: params},
+			UAV: map[int]unsafe.Pointer{5: out.UAV()},
+		}, [3]int{1, 1, 1})
+		want := before
+		if phase > 0 {
+			want = after
+		}
+		got := d3dtest.Words(device.Read(device.CopyToVertexBuffer(out, 40)))
+		for i, word := range want {
+			if got[i] != word {
+				t.Fatalf("phase %v vertex %d word %d: got %x want %x", phase, i/10, i%10, got[i], word)
+			}
+		}
+	}
+}
+
 func encodeHalf(v float32) uint16 {
 	sign := uint16(math.Float32bits(v)>>16) & 0x8000
 	magnitude := math.Abs(float64(v))

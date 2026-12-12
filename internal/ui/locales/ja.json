@@ -2532,6 +2532,9 @@
           "effect": "変換後のMODを新しいフォルダーに作成し、元のMODを無効にします。追加サイズ: {{size}}"
         },
         "tracks": {
+          "intervals": "フレーム間の補間 {{intervals}}か所 · 最大{{moving}}個の頂点が移動",
+          "individual": "{{start}} → {{end}} · {{intervals}}区間 · 移動頂点数 {{moving}} · 個別移動",
+          "shared": "{{start}} → {{end}} · {{intervals}}区間 · 移動頂点数 {{moving}} · 共通移動を含む",
           "title": "変換されるメッシュ",
           "frames": "フレーム: {{frames}}",
           "vertices": "頂点: {{total}}個中{{moving}}個が移動"
@@ -2587,12 +2590,15 @@
           "unbound": "MODがゲームのMODs フォルダーにありません。"
         },
         "warning": {
+          "shared_motion": "共通の移動量を補間",
           "unified_growth": "どのフレームよりも頂点が多い"
         },
         "warning_detail": {
+          "shared_motion": "頂点を一対一で対応付けられない部分は、共通の移動量だけを補間します。その他の変形は元のフレームに従います。",
           "unified_growth": "変換後のメッシュの頂点数が、頂点数が最も多いフレームの1.5倍を超えています。"
         },
         "reason": {
+          "no_motion": "補間できる頂点の移動がありません。",
           "clock_unsupported": "このフレーム再生方式には対応していません。",
           "clock_range_mutable": "フレーム範囲または再生間隔が固定されていることを確認できません。",
           "clock_written_elsewhere": "再生に使う変数が別の場所でも設定されています。",

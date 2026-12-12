@@ -103,6 +103,9 @@ func (t *track) frameIndices(ctx context.Context, frame int) ([]uint32, error) {
 
 // A reason leaves the track on its original frame selection.
 func (t *track) analyze(ctx context.Context, progress progressFunc) (string, string, error) {
+	if t.clock.Accumulator != nil {
+		return t.analyzeMotion(ctx, progress)
+	}
 	u := &unified{}
 	t.unify = u
 	frames := len(t.counts)
