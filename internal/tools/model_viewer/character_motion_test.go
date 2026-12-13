@@ -94,16 +94,22 @@ func TestPruneCharacterMotionCache(t *testing.T) {
 func TestCharacterMotionPose_Evaluate(t *testing.T) {
 	m := mirroredTestMotion(t)
 	out := make([][12]float32, m.NodeCount())
-	if err := m.NewPose().Evaluate(0, 0, out); err != nil {
-		t.Fatal(err)
-	}
+	for _, game := range []string{"GIMI", "EFMI"} {
+		m.Game = game
+		if err := m.bindSkeleton(motionIdentity()); err != nil {
+			t.Fatal(err)
+		}
+		if err := m.NewPose().Evaluate(0, 0, out); err != nil {
+			t.Fatal(err)
+		}
 
-	// Moving along mesh +X moves a mirrored mod vertex along mod -X.
-	if got := out[1][3]; math.Abs(float64(got)+0.1) > 1e-6 {
-		t.Errorf("left joint moves mod X by %v, want -0.1", got)
-	}
-	if got := out[2]; got != viewerMotionTestIdentity {
-		t.Errorf("right joint matrix = %v, want identity", got)
+		// Moving along mesh +X moves a mirrored mod vertex along mod -X.
+		if got := out[1][3]; math.Abs(float64(got)+0.1) > 1e-6 {
+			t.Errorf("%s left joint moves mod X by %v, want -0.1", game, got)
+		}
+		if got := out[2]; got != viewerMotionTestIdentity {
+			t.Errorf("%s right joint matrix = %v, want identity", game, got)
+		}
 	}
 }
 
@@ -1645,12 +1651,33 @@ func seamTestPoints(y float32, n int) [][3]float32 {
 
 var viewerMotionTestIdentity = [12]float32{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0}
 
-// EFMI binds rigid parts such as the eyes with a stride 4 blend buffer: one group per vertex and no weights.
 func TestDecodeModelViewerMeshBlendSingleGroup(t *testing.T) {
 	blend := decodeModelViewerMeshBlend([]byte{3, 0, 0, 0, 0, 0, 0, 0}, 4, 0, nil, 2)
 	want := []uint16{3, 0, 0, 0, 65535, 0, 0, 0, 0, 0, 0, 0, 65535, 0, 0, 0}
 	if !slices.Equal(blend, want) {
 		t.Fatalf("blend = %v, want %v", blend, want)
+	}
+
+	dir := t.TempDir()
+	position := modelViewerResource{Filename: "position.buf", Stride: 16}
+	iris := modelViewerResource{Filename: "iris.buf", Stride: 8, Format: "DXGI_FORMAT_R16G16B16A16_UINT"}
+	if err := os.WriteFile(filepath.Join(dir, position.Filename), make([]byte, 32), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(
+		filepath.Join(dir, iris.Filename),
+		[]byte{0, 0, 0, 0, 0, 0, 0, 0, 40, 1, 0, 0, 0, 0, 0, 0},
+		0o600,
+	); err != nil {
+		t.Fatal(err)
+	}
+	cache := newModelViewerBufferCache(t.Context())
+	source := resolveModelViewerBlendSource(dir, []string{"iris"}, position, 0, false,
+		map[string]modelViewerResource{"iris": iris}, nil, cache)
+	blend = readModelViewerMeshBlend(cache, source, []uint32{1, 0}, 2)
+	want[0] = 296
+	if !slices.Equal(blend, want) {
+		t.Fatalf("rigid iris blend = %v, want %v", blend, want)
 	}
 }
 

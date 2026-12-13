@@ -708,6 +708,48 @@ endif`)
 	}
 }
 
+func TestEFMIPostDrawUsesSkippedComponent(t *testing.T) {
+	sections := parseModINI(`[Constants]
+global $required_efmi_version = 1.46
+global $component = 0
+global $enabled = 0
+global $brows = 1
+global persist $head = 1
+[TextureOverrideHead]
+hash = deffba8c
+if $head == 1
+    if $enabled && DRAW_TYPE == 4
+        $component = 7
+        handling = skip
+    endif
+endif
+post run = CommandListHead
+[CommandListHead]
+if $component == 7
+    $component = 0
+    ib = ResourceHeadIB
+    vb0 = ResourceHeadVB0
+    if $brows
+        drawindexed = 3, 0, 0
+    endif
+endif`)
+	records, err := collectModelViewerDirectDrawRecords(sections, collectModelViewerDefaultVariables(sections))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(records) != 1 {
+		t.Fatalf("records = %#v", records)
+	}
+	for _, head := range []string{"0", "1"} {
+		for _, brows := range []string{"0", "1"} {
+			state := map[string]string{"enabled": "1", "component": "0", "head": head, "brows": brows}
+			if modelViewerDNFSatisfied(records[0].conditions, state) != (head == "1" && brows == "1") {
+				t.Errorf("state %v: conditions = %#v", state, records[0].conditions)
+			}
+		}
+	}
+}
+
 func TestModelViewerScannerScopesEFMINestedSkipToItsBranch(t *testing.T) {
 	ini := func(body string) []modINISection {
 		return parseModINI(`[Constants]

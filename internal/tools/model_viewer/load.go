@@ -414,8 +414,11 @@ func (t *Service) configureLoadedModelViewerState(
 ) {
 	transport.ComputeDeformers = prepared.computeDeformers
 	transport.Forms = prepared.forms
-	transport.preferRootForm = transport.MaterialProfile == modelViewerZZMIProfile &&
-		prepared.hasZZMIAlternateForms(folder)
+	if transport.MaterialProfile == modelViewerZZMIProfile && prepared.hasZZMIAlternateForms(folder) {
+		transport.preferredForm = "."
+	} else if transport.MaterialProfile == modelViewerEFMIProfile {
+		transport.preferredForm = prepared.efmiPreferredForm(folder)
+	}
 	transport.INIs = prepared.inis
 	transport.bangOverrides = prepared.bangOverrides
 	configureModelViewerState(transport, prepared, includeAllStateVariables)

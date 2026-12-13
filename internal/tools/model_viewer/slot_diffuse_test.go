@@ -310,6 +310,30 @@ func encodeDX10HeaderDDS(width, height, dxgi uint32) []byte {
 	return header
 }
 
+func TestEFMIBoundFaceReplacesInferredPalette(t *testing.T) {
+	dir := t.TempDir()
+	pixels := slices.Repeat([]color.NRGBA{{R: 180, G: 90, B: 70, A: 255}, {R: 40, G: 35, B: 30, A: 255}}, 128)
+	writeTextureFile(t, dir, "Palette.dds", efmiDX10DDS(16, efmiDXGIBGRA8SRGB, pixels))
+	writeTextureFile(t, dir, "Face.dds", encodeWwmiColorDDS(16))
+	meshes := []modelViewerDirectMesh{
+		{
+			component:           "_Component6",
+			textureDefaultFile:  "Palette.dds",
+			textureDumpInferred: true,
+			textureAssignments: []modelViewerDirectTextureAssignment{
+				{role: "diffuse", file: "Palette.dds", conditions: modelViewerDNFTrue()},
+			},
+			slotTextureCandidates: []modelViewerDirectTextureAssignment{
+				{role: "pst17", file: "Face.dds", conditions: modelViewerDNFTrue()},
+			},
+		},
+	}
+	attachSlotBoundDiffuse(nil, meshes, dir, false, true)
+	if got := meshes[0].textureDefaultFile; got != "Face.dds" {
+		t.Errorf("diffuse = %q, want Face.dds", got)
+	}
+}
+
 func TestAttachSlotBoundDiffuseReplacesGIMINormalMapNamedDiffuse(t *testing.T) {
 	const side = 16
 	dir := t.TempDir()

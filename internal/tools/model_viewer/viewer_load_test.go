@@ -1660,6 +1660,31 @@ filename = body.png
 	}
 }
 
+func TestEFMIOverlappingFormDraws(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range []string{"First", "Second"} {
+		writeTextureFile(t, dir, name+"/mod.ini", []byte(`[Constants]
+global $required_efmi_version = 1.46
+[TextureOverrideFace]
+hash = 23456789
+match_index_count = 3
+handling = skip
+run = CommandListFace
+[CommandListFace]
+ib = ResourceBodyIB
+vb0 = ResourcePos
+vb1 = ResourceTc
+drawindexed = 3, 0, 0
+`+viewerBodyResources))
+		writeViewerGeometry(t, filepath.Join(dir, name))
+	}
+	result := loadViewerDir(t, dir).result
+	_, states := EvaluateViewerState(result, nil, result.InitialForm(nil))
+	if len(states) != 2 || !states[0].Visible || states[1].Visible {
+		t.Fatalf("face visibility = %+v, want only first form", states)
+	}
+}
+
 func TestLoadModViewerOpensZZMIRootOnlyForAlternateDraws(t *testing.T) {
 	for _, test := range []struct {
 		name, hash, firstIndex, wantForm, extraRoot string

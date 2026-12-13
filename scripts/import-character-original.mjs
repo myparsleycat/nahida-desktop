@@ -56,7 +56,7 @@ function sha256(bytes) {
   return createHash('sha256').update(bytes).digest('hex');
 }
 
-function partRole(game, meshName, material) {
+export function partRole(game, meshName, material) {
   if (game === 'efmi' && material?.extras?.shader === EFMI_OVERLAY_SHADER) {
     return 'overlay';
   }
@@ -121,7 +121,7 @@ class TextureStore {
   }
 }
 
-function glbImages(glb, external) {
+export function glbImages(glb, external) {
   const images = new Map();
   for (const image of glb.json.images ?? []) {
     if (image.bufferView == null || image.name == null) {
@@ -158,7 +158,11 @@ async function convertMaterials(game, model, indices, images, store) {
   for (const material of indices.map((index) => json.materials[index])) {
     const textures = {};
     if (game === 'efmi' || game === 'wwmi') {
-      for (const [slot, index] of Object.entries(material.extras?.textures ?? {})) {
+      const slots = { ...material.extras?.textures };
+      if (game === 'efmi' && material.pbrMetallicRoughness?.baseColorTexture) {
+        slots.baseColorTexture = material.pbrMetallicRoughness.baseColorTexture.index;
+      }
+      for (const [slot, index] of Object.entries(slots)) {
         const texture = json.textures?.[index];
         const source = texture?.source ?? texture?.extensions?.EXT_texture_webp?.source;
         const name = json.images?.[source]?.name;

@@ -51,6 +51,7 @@ type modelViewerSymbolicBranchFrame struct {
 	notSeen      modelViewerDNFNegation
 	seq          int
 	shaderFilter bool
+	drawType     bool
 }
 
 func newModelViewerSymbolicBranch(branch ModelViewerDNF) modelViewerSymbolicBranchFrame {
@@ -58,6 +59,7 @@ func newModelViewerSymbolicBranch(branch ModelViewerDNF) modelViewerSymbolicBran
 }
 
 func (f *modelViewerSymbolicBranchFrame) next(branch ModelViewerDNF) {
+	f.drawType = false
 	// Negating one branch at a time keeps a long chain of frame exclusions in one group.
 	// Materializing their union first would hit the alternative limit and discard later frames.
 	f.notSeen.negate(f.previous)
@@ -66,6 +68,8 @@ func (f *modelViewerSymbolicBranchFrame) next(branch ModelViewerDNF) {
 }
 
 type modelViewerSymbolicSectionState struct {
+	skipAssignments  map[string]float64
+	skipConditions   ModelViewerDNF
 	buffers          map[string][]modelViewerSymbolicAssignment
 	resolvedBuffers  map[string][]modelViewerSymbolicAssignment
 	textures         map[string][]modelViewerSymbolicAssignment
@@ -254,6 +258,16 @@ func collectModelViewerSymbolicDrawRecords(
 			)
 		}
 		ctx.postPhase = true
+		if len(ctx.postRuns) > 0 {
+			for name, value := range state.skipAssignments {
+				if _, overwritten := ctx.assigned[name]; overwritten {
+					continue
+				}
+				ctx.assignSymbolicNumber(name, modelViewerSymbolicNumber{
+					values: []modelViewerSymbolicNumericValue{{value: value, conditions: modelViewerDNFTrue()}},
+				}, state.skipConditions, ctx.variables.defaults)
+			}
+		}
 		for _, run := range ctx.postRuns {
 			ctx.commandForm = run.commandForm
 			if err := ctx.scan([]string{run.line}, state, run.stack, run.visiting); err != nil {
@@ -307,6 +321,7 @@ func (c *modelViewerSymbolicScanContext) scan(
 			frame := newModelViewerSymbolicBranch(branch)
 			frame.seq = c.seq
 			frame.shaderFilter = modelViewerShaderFilterGuardRE.MatchString(line[3:])
+			frame.drawType = c.efmi && strings.Contains(lower, "draw_type")
 			stack = append(stack, frame)
 			continue
 		case strings.HasPrefix(lower, "elif ") || strings.HasPrefix(lower, "else if "):
@@ -464,6 +479,26 @@ func (c *modelViewerSymbolicScanContext) scan(
 			if strings.EqualFold(value, "skip") {
 				if len(visiting) > 1 {
 					state.nestedSkip = modelViewerDNFOr(state.nestedSkip, conditions)
+				} else if !c.postPhase && len(stack) > 0 && stack[len(stack)-1].drawType {
+					// EFMI can defer the replacement draw to a post callback gated by the
+					// component selected in the skip branch. Only carry unambiguous values.
+					state.skipConditions = modelViewerDNFOr(state.skipConditions, conditions)
+					if state.skipAssignments == nil {
+						state.skipAssignments = make(map[string]float64)
+						for name, assignment := range c.assigned {
+							if assignment.depth == len(stack) {
+								state.skipAssignments[name] = assignment.value
+							}
+						}
+					} else {
+						maps.DeleteFunc(
+							state.skipAssignments,
+							func(name string, value float64) bool {
+								current, ok := c.assigned[name]
+								return !ok || current.depth != len(stack) || current.value != value
+							},
+						)
+					}
 				}
 				if state.originalOverride != nil {
 					*state.originalOverride = modelViewerDNFOr(*state.originalOverride, conditions)

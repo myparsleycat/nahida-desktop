@@ -515,10 +515,10 @@ type ModelViewerTransport struct {
 	INIs         []ModelViewerINI `json:"inis"`
 	// FaceTextures are the diffuse textures mods put by hash on the face the game draws, which no mesh of the mod
 	// draws with.
-	FaceTextures   []ModelViewerFaceTexture `json:"faceTextures,omitempty"`
-	FaceMorphs     []GenshinFaceMorph       `json:"faceMorphs,omitempty"`
-	bangOverrides  []modelViewerBangOverride
-	preferRootForm bool
+	FaceTextures  []ModelViewerFaceTexture `json:"faceTextures,omitempty"`
+	FaceMorphs    []GenshinFaceMorph       `json:"faceMorphs,omitempty"`
+	bangOverrides []modelViewerBangOverride
+	preferredForm string
 }
 
 // ModelViewerFaceTexture is the face diffuse one INI replaces: TexKey by default, and Variants under their

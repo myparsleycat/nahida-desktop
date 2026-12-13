@@ -1075,7 +1075,7 @@ func (m *CharacterMotion) bindSkeleton(bind motionAffine) error {
 		return errors.New("character motion bind is singular")
 	}
 	flip := motionIdentity()
-	if m.Game == "GIMI" || m.Game == "SRMI" || m.Game == "ZZMI" {
+	if m.Game == "GIMI" || m.Game == "SRMI" || m.Game == "ZZMI" || m.Game == "EFMI" {
 		flip[0] = -1
 	}
 	m.toMod = flip.mul(bindInverse)

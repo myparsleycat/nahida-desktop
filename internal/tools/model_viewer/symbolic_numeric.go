@@ -25,10 +25,16 @@ func (c *modelViewerSymbolicScanContext) recordDerivedAssignment(
 		}
 		resolved = modelViewerSymbolicNumber{unknown: modelViewerDNFTrue()}
 	}
+	c.assignSymbolicNumber(variable, resolved, conditions, nil)
+}
 
+func (c *modelViewerSymbolicScanContext) assignSymbolicNumber(
+	variable string, resolved modelViewerSymbolicNumber, conditions ModelViewerDNF, fallback map[string]any,
+) {
 	previous, exists := c.derived[variable]
 	if !exists {
-		previous, ok = c.numericExpressionValues("$"+variable, nil)
+		var ok bool
+		previous, ok = c.numericExpressionValues("$"+variable, fallback)
 		if !ok {
 			previous = modelViewerSymbolicNumber{unknown: modelViewerDNFTrue()}
 		}

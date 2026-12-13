@@ -103,6 +103,46 @@ func TestMatchCharacterOriginalSplitEyeCoveredTogether(t *testing.T) {
 	}
 }
 
+func TestEFMIFaceBrowCoverage(t *testing.T) {
+	face := originalTestPart(OriginalRoleFace, 0, 0.3)
+	brow := originalTestPart(OriginalRoleBrow, 0.003, 0.6)
+	brow.Positions = brow.Positions[:15]
+	brow.UVs = brow.UVs[:10]
+	face.Mesh, brow.Mesh = "head", "head"
+	original := &CharacterOriginal{Game: "EFMI", Parts: []CharacterOriginalPart{face, brow}}
+	meshes := []OriginalMatchMesh{{Positions: face.Positions, UVs: face.UVs}}
+	match, err := MatchCharacterOriginal(t.Context(), original, meshes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(match.HeadParts, []int{1}) {
+		t.Fatalf("head parts = %v, want the brows", match.HeadParts)
+	}
+
+	original.Parts[1].Mesh = "brow"
+	meshes[0].Positions = slices.Concat(face.Positions, brow.Positions)
+	meshes[0].UVs = slices.Concat(face.UVs, brow.UVs)
+	match, err = MatchCharacterOriginal(t.Context(), original, meshes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(match.HeadParts) != 0 {
+		t.Fatalf("original parts %v duplicate the merged face and brows", match.HeadParts)
+	}
+
+	meshes = []OriginalMatchMesh{
+		{Positions: face.Positions, UVs: face.UVs},
+		{Positions: brow.Positions[:6], UVs: brow.UVs[:4]},
+	}
+	match, err = MatchCharacterOriginal(t.Context(), original, meshes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(match.HeadParts) != 0 {
+		t.Fatalf("original parts %v duplicate a separate, simplified brow draw", match.HeadParts)
+	}
+}
+
 func TestCharacterOriginalEFMISkinLUT(t *testing.T) {
 	skin := CharacterOriginalTexture{Name: "T_actor_common_femaleskincolor01_lut_D"}
 	clothLUT := CharacterOriginalTexture{Name: "T_actor_common_cloth_lut_01_D"}
@@ -129,6 +169,28 @@ func TestCharacterOriginalEFMISkinLUT(t *testing.T) {
 	original.Game = "SRMI"
 	if got, ok := original.Texture(0, OriginalTextureDiffuse); ok {
 		t.Errorf("SRMI diffuse = %+v, want none", got)
+	}
+}
+
+func TestCharacterOriginalEFMIFaceColors(t *testing.T) {
+	original := &CharacterOriginal{Game: "EFMI", Parts: []CharacterOriginalPart{
+		{
+			Role:     OriginalRoleFace,
+			Material: "M_actor_pelica_face_01",
+			Shader:   "Qebg",
+			Textures: map[string]CharacterOriginalTexture{"Qtvf": {Name: "skin"}},
+		},
+		{Role: OriginalRoleBrow, Material: "M_actor_pelica_brow_01"},
+		{Role: OriginalRoleEye, Material: "M_actor_pelica_iris_01"},
+	}}
+	for i, want := range []string{"T_actor_pelica_face_01_D", "T_actor_pelica_face_01_D", "T_actor_pelica_iris_01_D"} {
+		texture, ok := original.Texture(i, OriginalTextureDiffuse)
+		if !ok || texture.Name != want || texture.LUT {
+			t.Fatalf("part %d diffuse = %q, want %q", i, texture.Name, want)
+		}
+		if _, err := (&Service{}).LoadCharacterOriginalTexture(t.Context(), texture, nil); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 

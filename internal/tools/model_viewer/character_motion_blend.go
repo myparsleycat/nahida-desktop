@@ -67,7 +67,9 @@ func resolveModelViewerBlendSource(
 	}
 	rows := int(positionSize / int64(position.Stride))
 	for _, candidate := range candidates {
-		if !modelViewerBlendStride(candidate.Stride, wwmi) || candidate.Filename == "" {
+		rigid := !wwmi && candidate.Stride == 8 &&
+			strings.TrimPrefix(strings.ToUpper(candidate.Format), "DXGI_FORMAT_") == "R16G16B16A16_UINT"
+		if candidate.Filename == "" || !rigid && !modelViewerBlendStride(candidate.Stride, wwmi) {
 			continue
 		}
 		blendPath, ok := cache.modBufferPath(modDir, candidate.Filename)
@@ -178,15 +180,14 @@ func readModelViewerMeshBlend(
 	return decodeModelViewerMeshBlend(data, source.stride, source.rowOffset, sourceIndices, vertexCount)
 }
 
-// decodeModelViewerMeshBlend reads the blend rows of data, in one of the layouts modelViewerBlendStride accepts,
-// into four groups and four UNORM16 weights per mesh vertex; nil when the rows do not cover the mesh.
+// EFMI also binds rigid vertices as R16G16B16A16_UINT with one group and three unused indices.
 func decodeModelViewerMeshBlend(
 	data []byte,
 	stride, rowOffset int,
 	sourceIndices []uint32,
 	vertexCount int,
 ) []uint16 {
-	if !modelViewerBlendStride(stride, false) || vertexCount <= 0 {
+	if stride != 8 && !modelViewerBlendStride(stride, false) || vertexCount <= 0 {
 		return nil
 	}
 	rows := len(data) / stride
@@ -204,6 +205,13 @@ func decodeModelViewerMeshBlend(
 			return nil
 		}
 		record := data[row*stride:]
+		if stride == 4 || stride == 8 {
+			if stride == 8 || binary.LittleEndian.Uint32(record) <= math.MaxUint16 {
+				out[vertex*8] = binary.LittleEndian.Uint16(record)
+				out[vertex*8+4] = math.MaxUint16
+			}
+			continue
+		}
 		var groups [4]int64
 		var weights [4]float64
 		for k := range 4 {
@@ -217,11 +225,6 @@ func decodeModelViewerMeshBlend(
 			case 12:
 				weights[k] = float64(binary.LittleEndian.Uint16(record[k*2:])) / 65535
 				groups[k] = int64(record[8+k])
-			case 4:
-				if k == 0 {
-					weights[k] = 1
-					groups[k] = int64(binary.LittleEndian.Uint32(record))
-				}
 			}
 			if math.IsNaN(weights[k]) || weights[k] < 0 || groups[k] < 0 || groups[k] > math.MaxUint16 {
 				weights[k] = 0

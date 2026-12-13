@@ -15,16 +15,49 @@ import (
 // evidence of multiple forms, and ordinary ...BaseSub lists remain shared.
 var modelViewerCommandFormRE = regexp.MustCompile(`(?i)_([a-z][a-z0-9]*)Sub$`)
 
-// InitialForm prefers the root form of a ZZMI mod when it draws in the opening state.
+// InitialForm selects an alternate only when it draws in the opening state.
 func (t *ModelViewerTransport) InitialForm(state map[string]any) string {
-	if !t.preferRootForm || t.FormVariable != "" {
+	if t.preferredForm == "" || t.FormVariable != "" {
 		return ""
 	}
 	resolved := t.ResolveState(state)
 	for _, mesh := range t.Meshes {
-		if mesh.Form == "." && viewerEvalMeshVisible(mesh, resolved,
+		if mesh.Form == t.preferredForm && viewerEvalMeshVisible(mesh, resolved,
 			viewerEvalResolvePositionIndex(mesh.PositionVariants, resolved)) {
-			return "."
+			return t.preferredForm
+		}
+	}
+	return ""
+}
+
+// Only treat EFMI folders as alternatives if all replace the same indexed draw.
+// A separate folder may otherwise supply just an accessory.
+func (p *modelViewerPreparedGeometry) efmiPreferredForm(folder string) string {
+	if len(p.forms) < 2 {
+		return ""
+	}
+	draws := make(map[zzmiDrawMatch]int)
+	for i, form := range p.forms {
+		if strings.Contains(form.ID, "::") {
+			return ""
+		}
+		dir := filepath.Join(folder, form.ID)
+		for _, scan := range p.scans {
+			if !platform.SamePathFold(scan.iniDir, dir) {
+				continue
+			}
+			for _, section := range scan.sections {
+				if !strings.EqualFold(section.Header, "TextureOverride") || !sectionHandlingSkip(section) {
+					continue
+				}
+				match := zzmiTextureMatchOf(section).zzmiDrawMatch
+				if match.hash != "" && match.indexCount != "" && draws[match] == i {
+					draws[match]++
+					if draws[match] == len(p.forms) {
+						return p.forms[0].ID
+					}
+				}
+			}
 		}
 	}
 	return ""

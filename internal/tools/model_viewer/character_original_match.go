@@ -2,8 +2,11 @@ package modelviewer
 
 import (
 	"context"
+	"embed"
+	"encoding/json"
 	"math"
 	"slices"
+	"sync"
 )
 
 // Texture roles an original part can supply, matching the viewer's mesh texture keys and toon face maps.
@@ -20,7 +23,7 @@ const (
 )
 
 // originalTextureSlots names, per game and role, the source shader slots that hold the texture mods bind for that
-// role. Warfarin obfuscates its slot names; Qy3l holds the _P colour map and Qzd7 the _N normal map.
+// role. Warfarin obfuscates its slot names; Qy3l holds the _P map and Qzd7 the _N normal map.
 var originalTextureSlots = map[string]map[string]string{
 	"GIMI": {OriginalTextureDiffuse: "_MainTex", OriginalTextureLight: "_LightMapTex"},
 	"SRMI": {OriginalTextureDiffuse: "_MainTex", OriginalTextureLight: "_LightMap"},
@@ -39,9 +42,23 @@ var originalTextureSlots = map[string]map[string]string{
 	"WWMI": {OriginalTextureDiffuse: "MainTex", OriginalTextureNormal: "Normal_Roughness_Metallic"},
 }
 
-// Endfield's skin shader (Qebg, the body and face) has no colour map. Its colour comes from a 32³ skin colour LUT
-// (T_actor_common_femaleskincolor*_lut_D) in Qtvf, whose output for white is the lit skin tone. Brows and cloth also
-// carry LUTs in Qtvf, but those do not give their colour.
+// Hosted Endfield models keep the shader slots but omit glTF baseColorTexture. Brows share the face map.
+//
+//go:embed efmi_faces/*.webp
+var efmiFaces embed.FS
+
+//go:embed efmi_faces/materials.json
+var efmiFaceMaterials []byte
+
+var efmiFaceColors = sync.OnceValue(func() map[string]string {
+	var names map[string]string
+	if err := json.Unmarshal(efmiFaceMaterials, &names); err != nil {
+		return nil
+	}
+	return names
+})
+
+// Only the skin shader can use the LUT's output for white as a fallback colour.
 const (
 	efmiSkinShader = "Qebg"
 	efmiLUTSlot    = "Qtvf"
@@ -59,6 +76,19 @@ func (o *CharacterOriginal) Texture(part int, role string) (CharacterOriginalTex
 		return CharacterOriginalTexture{}, false
 	}
 	p := o.Parts[part]
+	if o.Game == "EFMI" && role == OriginalTextureDiffuse {
+		if texture, ok := p.Textures["baseColorTexture"]; ok {
+			return texture, true
+		}
+		if name := efmiFaceColors()[p.Material]; name != "" && (IsHeadRole(p.Role) || p.Role == OriginalRoleHair) {
+			file := "efmi_faces/" + name + ".webp"
+			if data, err := efmiFaces.ReadFile(file); err == nil {
+				return CharacterOriginalTexture{
+					Name: name, Color: characterFileEntry{File: file}, embedded: &embeddedTexture{color: data},
+				}, true
+			}
+		}
+	}
 	slots := originalTextureSlots[o.Game]
 	if o.FaceShaded(part) {
 		if slot, ok := originalFaceSlots[o.Game][role]; ok {
@@ -189,9 +219,13 @@ func MatchCharacterOriginal(
 	grid := map[[3]int32][]int32{}
 	separateDraws := originalSeparateDraws[original.Game]
 	hairParts := map[string][]int{}
+	browVertices := make([]map[int32]bool, len(original.Parts))
 	for p, part := range original.Parts {
 		if part.Role == OriginalRoleOverlay {
 			continue
+		}
+		if original.Game == "EFMI" && part.Role == OriginalRoleBrow {
+			browVertices[p] = make(map[int32]bool)
 		}
 		// Genshin's Bang mesh has its own draw, while hair materials within Body share the body's buffers.
 		if part.Role == OriginalRoleHair && (separateDraws || original.Game == "GIMI" && part.Mesh == "Bang") {
@@ -238,20 +272,31 @@ func MatchCharacterOriginal(
 				dx, dy, dz := o[0]-at[0], o[1]-at[1], o[2]-at[2]
 				distance := dx*dx + dy*dy + dz*dz
 				if distance < nearestDistance {
-					nearest, nearestDistance = vertices[index].part, distance
+					nearest, nearestDistance = index, distance
 				}
 				if hasUV && matched < 0 && distance <= sameVertex*sameVertex &&
 					abs32(vertices[index].uv[0]-uv[0]) <= originalSameUV &&
 					abs32(vertices[index].uv[1]-uv[1]) <= originalSameUV {
-					matched = vertices[index].part
+					matched = index
 				}
 			})
 			if matched >= 0 {
-				same[matched]++
+				same[vertices[matched].part]++
 			}
 			if nearest >= 0 && float64(nearestDistance) <= coverCell*coverCell {
-				near[nearest]++
+				near[vertices[nearest].part]++
 				voted++
+			}
+
+			// The face can share a draw with the brows and sits within their cover radius.
+			// Count distinct brow vertices selected by UV or nearest position.
+			if original.Game == "EFMI" && nearest >= 0 && float64(nearestDistance) <= headCell*headCell {
+				if matched < 0 {
+					matched = nearest
+				}
+				if hits := browVertices[vertices[matched].part]; hits != nil {
+					hits[matched] = true
+				}
 			}
 		}
 		if best := argmax(same); same[best] > 0 && float64(same[best]) >= originalUVShare*float64(count) {
@@ -373,7 +418,10 @@ func MatchCharacterOriginal(
 		}
 		if IsHeadRole(part.Role) {
 			covered := splitCovered[part.splitFrom]
-			if part.splitFrom == 0 {
+			if hits := browVertices[p]; hits != nil {
+				covered = slices.Contains(match.Sources, p) ||
+					float64(len(hits)) >= originalHeadCovered*float64(len(part.Positions)/3)
+			} else if part.splitFrom == 0 {
 				covered = headCovered(part.Positions)
 			}
 			if !covered {
