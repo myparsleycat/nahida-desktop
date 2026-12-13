@@ -108,7 +108,7 @@ func TestRecoverWwmiDumpTexturesAllowsCompressedDDSBetween32And64MiB(t *testing.
 	}
 
 	meshes := []modelViewerDirectMesh{{
-		component:          "Component0",
+		component: "Component0",
 		textureDefaultFile: maskFile,
 		textureDumpInferred: true,
 	}}
