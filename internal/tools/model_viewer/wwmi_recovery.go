@@ -201,7 +201,10 @@ func newWwmiRecoveryInspector(inputFiles *modFiles, ctx context.Context, modDir 
 		if inspectionLimit <= 0 {
 			return nil
 		}
-		path, cleanup, err := inputFiles.inspectionPath(ctx, path, inspectionLimit)
+		path, cleanup, decodedBytes, err := inputFiles.inspectionPath(ctx, path, inspectionLimit)
+		// Charge every byte emitted by a compressed restore, including partial output
+		// from a rejected candidate. Otherwise each failure can spend the full budget.
+		remainingBytes -= min(decodedBytes, remainingBytes)
 		if err != nil {
 			return nil
 		}
@@ -212,10 +215,18 @@ func newWwmiRecoveryInspector(inputFiles *modFiles, ctx context.Context, modDir 
 		}
 		defer release()
 		info, err := os.Stat(path)
-		if err != nil || !info.Mode().IsRegular() || info.Size() > remainingBytes {
+		if err != nil || !info.Mode().IsRegular() {
 			return nil
 		}
-		remainingBytes -= info.Size()
+		if decodedBytes == 0 {
+			// Plain resources retain their existing range and accounting behavior.
+			if info.Size() > remainingBytes {
+				return nil
+			}
+			remainingBytes -= info.Size()
+		} else if info.Size() != decodedBytes {
+			return nil
+		}
 		hint := inspectWwmiTextureHint(path)
 		hints[key] = hint
 		return hint
