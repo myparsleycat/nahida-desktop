@@ -180,8 +180,17 @@ func setInferredWwmiDiffuse(mesh *modelViewerDirectMesh, file string) {
 }
 
 func newWwmiRecoveryInspector(inputFiles *modFiles, ctx context.Context, modDir string) func(string) *wwmiTextureHint {
+	return newWwmiRecoveryInspectorWithBudget(inputFiles, ctx, modDir, int64(maxWwmiRecoveryBytes))
+}
+
+func newWwmiRecoveryInspectorWithBudget(
+	inputFiles *modFiles,
+	ctx context.Context,
+	modDir string,
+	budget int64,
+) func(string) *wwmiTextureHint {
 	hints := make(map[string]*wwmiTextureHint)
-	remainingBytes := int64(maxWwmiRecoveryBytes)
+	remainingBytes := budget
 	return func(relative string) *wwmiTextureHint {
 		key := strings.ToLower(slashPath(relative))
 		if hint, ok := hints[key]; ok {
