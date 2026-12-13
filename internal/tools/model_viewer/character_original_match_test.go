@@ -194,6 +194,44 @@ func TestCharacterOriginalEFMIFaceColors(t *testing.T) {
 	}
 }
 
+func TestCharacterOriginalEFMISharedMaterialName(t *testing.T) {
+	original := &CharacterOriginal{Game: "EFMI", Parts: []CharacterOriginalPart{{
+		Material: "M_actor_chen_body_01", Role: OriginalRoleBody, Shader: efmiSkinShader,
+	}}}
+	for character, want := range map[string]string{
+		"chen-qianyu": "T_actor_chen_body_01_D",
+		"fluorite":    "T_actor_bounda_body_01_D",
+	} {
+		original.Character = character
+		texture, ok := original.Texture(0, OriginalTextureDiffuse)
+		if !ok || texture.Name != want {
+			t.Errorf("%s diffuse = %q, want %q", character, texture.Name, want)
+		}
+	}
+}
+
+func TestCharacterOriginalEFMIPackedMaps(t *testing.T) {
+	original := &CharacterOriginal{Game: "EFMI", Parts: []CharacterOriginalPart{
+		{Role: OriginalRoleBody, Shader: "Qpgh", Textures: map[string]CharacterOriginalTexture{
+			"Qy3l": {Name: "T_actor_x_cloth_01_P"},
+		}},
+		{Role: OriginalRoleHair, Shader: "Qktu", Textures: map[string]CharacterOriginalTexture{
+			"baseColorTexture": {Name: "T_actor_x_hair_01_D"},
+			"Qy3l":             {Name: "T_actor_x_hair_01_M"},
+		}},
+	}}
+	for i, part := range original.Parts {
+		color, ok := original.Texture(i, OriginalTextureDiffuse)
+		wantColor, hasColor := part.Textures["baseColorTexture"]
+		if ok != hasColor || color.Name != wantColor.Name {
+			t.Errorf("part %d diffuse = %q, want %q", i, color.Name, wantColor.Name)
+		}
+		if light, ok := original.Texture(i, OriginalTextureLight); !ok || light.Name != part.Textures["Qy3l"].Name {
+			t.Errorf("part %d light map = %q, want %q", i, light.Name, part.Textures["Qy3l"].Name)
+		}
+	}
+}
+
 func TestCharacterOriginalFaceShaded(t *testing.T) {
 	faceMap := CharacterOriginalTexture{Name: "FaceLightmap", Color: characterFileEntry{SHA256: "a"}}
 	shadow := CharacterOriginalTexture{Name: "Face01_Shadow", Color: characterFileEntry{SHA256: "b"}}

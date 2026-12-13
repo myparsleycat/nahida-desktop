@@ -299,6 +299,7 @@ type viewerMesh struct {
 	efmiRight                    vec3
 	efmiOverlay                  *efmiOverlay
 	efmiMaterial                 efmiStockMaterial
+	efmiSurface                  *efmiSurface
 	// normalMapUnused marks a normal map slot that holds other shading data, such as a ZZMI face's SDF.
 	normalMapUnused bool
 	// overlayShadow selects EFMI's separate stencil-masked multiply pass.

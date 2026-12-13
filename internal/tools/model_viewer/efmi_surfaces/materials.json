@@ -1,0 +1,4026 @@
+{
+  "akekuri": {
+    "M_actor_karin_fur_02": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1.100000023841858,
+      "specular": 0,
+      "smoothness": 0.10000000149011612,
+      "metallic": 0,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_karin_hair_01_D"
+    },
+    "M_actor_karin_fur_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1.100000023841858,
+      "specular": 0,
+      "smoothness": 0.10000000149011612,
+      "metallic": 0,
+      "baseColor": "T_actor_karin_hair_01_D"
+    },
+    "M_actor_karin_cloth_01": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.2639999985694885,
+      "metallic": 1,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_karin_cloth_01_D"
+    },
+    "M_actor_karin_face_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1.399999976158142,
+      "specular": 0,
+      "smoothness": 0,
+      "metallic": 0,
+      "shadowLUT": true,
+      "baseColor": "T_actor_karin_face_01_D"
+    },
+    "M_actor_karin_hair_01": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 0.7609999775886536,
+      "smoothness": 1,
+      "metallic": 0,
+      "shadowLUT": true,
+      "baseColor": "T_actor_karin_hair_01_D"
+    },
+    "M_actor_karin_hairt_01": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 0.7609999775886536,
+      "smoothness": 1,
+      "metallic": 0,
+      "shadowLUT": true,
+      "baseColor": "T_actor_karin_hair_01_D"
+    },
+    "M_actor_karin_body_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1.399999976158142,
+      "specular": 0.45399999618530273,
+      "smoothness": 0.257999986410141,
+      "metallic": 0,
+      "shadowLUT": true,
+      "baseColor": "T_actor_karin_body_01_D"
+    },
+    "M_actor_karin_iris_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1.399999976158142,
+      "specular": 0,
+      "smoothness": 0,
+      "metallic": 0,
+      "iris": {
+        "outer": [
+          1.498,
+          1.498,
+          1.498
+        ],
+        "highlight": [
+          2,
+          2,
+          2
+        ],
+        "normalScale": 1.5,
+        "matcap": [
+          0.0083,
+          0.0132,
+          0.0236,
+          1
+        ]
+      },
+      "baseColor": "T_actor_karin_iris_01_D"
+    },
+    "M_actor_karin_cloth_02": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.2639999985694885,
+      "metallic": 1,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_karin_cloth_01_D"
+    },
+    "M_actor_karin_brow_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1.399999976158142,
+      "specular": 0,
+      "smoothness": 0,
+      "metallic": 0,
+      "shadowLUT": true,
+      "baseColor": "T_actor_karin_face_01_D"
+    }
+  },
+  "alesh": {
+    "M_actor_deepfin_fur_01": {
+      "shadowBrightness": 0.6660000085830688,
+      "shadowSaturation": 2,
+      "specular": 0,
+      "smoothness": 0,
+      "metallic": 0,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_deepfin_tail_01_D"
+    },
+    "M_actor_deepfin_fur_02": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 2,
+      "specular": 0,
+      "smoothness": 0,
+      "metallic": 0,
+      "baseColor": "T_actor_deepfin_tail_01_D"
+    },
+    "M_actor_deepfin_face_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1.399999976158142,
+      "specular": 1,
+      "smoothness": 0.25,
+      "metallic": 0,
+      "baseColor": "T_actor_deepfin_face_01_D"
+    },
+    "M_actor_deepfin_hair_01": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 0,
+      "smoothness": 0.5,
+      "metallic": 0,
+      "baseColor": "T_actor_deepfin_hair_01_D"
+    },
+    "M_actor_deepfin_body_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1.399999976158142,
+      "specular": 0.45399999618530273,
+      "smoothness": 0.25,
+      "metallic": 0,
+      "baseColor": "T_actor_deepfin_body_01_D"
+    },
+    "M_actor_deepfin_brow_01": {
+      "shadowBrightness": 0.800000011920929,
+      "shadowSaturation": 1,
+      "specular": 0,
+      "smoothness": 0,
+      "metallic": 0,
+      "baseColor": "T_actor_deepfin_face_01_D"
+    },
+    "M_actor_deepfin_cloth_01": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 0.5,
+      "smoothness": 0.7509999871253967,
+      "metallic": 0,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_deepfin_cloth_01_D"
+    },
+    "M_actor_deepfin_iris_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1.399999976158142,
+      "specular": 0,
+      "smoothness": 0,
+      "metallic": 0,
+      "iris": {
+        "outer": [
+          2.1185,
+          2.1185,
+          2.1185
+        ],
+        "highlight": [
+          2.8078,
+          2.949,
+          2.9961
+        ],
+        "normalScale": 1,
+        "matcap": [
+          0.0701,
+          0.1445,
+          0.363,
+          0.149
+        ]
+      },
+      "baseColor": "T_actor_deepfin_iris_01_D"
+    },
+    "M_actor_deepfin_gouweicao_01": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.5,
+      "metallic": 0,
+      "metallicWorkflow": true,
+      "noRamp": true,
+      "baseColor": "T_actor_deepfin_gouweicao_01_D"
+    }
+  },
+  "antal": {
+    "M_actor_antal_face_01": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 0.5,
+      "smoothness": 0.5,
+      "metallic": 0.4399999976158142,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_antal_cloth_03_D"
+    },
+    "M_actor_antal_face_02": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 0.5,
+      "smoothness": 0.5,
+      "metallic": 0.4399999976158142,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_antal_cloth_03_D"
+    },
+    "M_actor_antal_cloth_01": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.5,
+      "metallic": 0,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_antal_cloth_01_D"
+    },
+    "M_actor_antal_cloth_02": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 0.5,
+      "smoothness": 0.5,
+      "metallic": 0.4399999976158142,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_antal_cloth_02_D"
+    }
+  },
+  "arcane": {
+    "M_actor_lizhiyan_iris_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1.399999976158142,
+      "specular": 0,
+      "smoothness": 0,
+      "metallic": 0,
+      "iris": {
+        "outer": [
+          2.2401,
+          1.5345,
+          1.7383
+        ],
+        "highlight": [
+          1.6415,
+          1.7671,
+          1.8443
+        ],
+        "normalScale": 0.8999999761581421,
+        "matcap": [
+          0.1093,
+          0.622,
+          1.6056,
+          0.8235
+        ]
+      },
+      "baseColor": "T_actor_lizhiyan_iris_01_D"
+    },
+    "M_actor_lizhiyan_body_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1.399999976158142,
+      "specular": 0.45399999618530273,
+      "smoothness": 0.257999986410141,
+      "metallic": 0,
+      "shadowLUT": true,
+      "baseColor": "T_actor_lizhiyan_body_01_D"
+    },
+    "M_actor_lizhiyan_cloth_03": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.5,
+      "metallic": 0,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_lizhiyan_cloth_02_D"
+    },
+    "M_actor_lizhiyan_cloth_01": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 0.5,
+      "smoothness": 0.34299999475479126,
+      "metallic": 0.8090000152587891,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_lizhiyan_cloth_01_D"
+    },
+    "M_actor_lizhiyan_cloth_04": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.5,
+      "metallic": 0,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_lizhiyan_cloth_01_D"
+    },
+    "M_actor_lizhiyan_hair_01": {
+      "shadowBrightness": 0.6000000238418579,
+      "shadowSaturation": 1.093000054359436,
+      "specular": 0.6579999923706055,
+      "smoothness": 0,
+      "metallic": 0,
+      "baseColor": "T_actor_lizhiyan_hair_01_D"
+    },
+    "M_actor_lizhiyan_hairt_01": {
+      "shadowBrightness": 0.6000000238418579,
+      "shadowSaturation": 1.093000054359436,
+      "specular": 0.6579999923706055,
+      "smoothness": 0,
+      "metallic": 0,
+      "baseColor": "T_actor_lizhiyan_hair_01_D"
+    },
+    "M_actor_lizhiyan_cloth_02": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 0.5,
+      "smoothness": 0.21899999678134918,
+      "metallic": 0.7630000114440918,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_lizhiyan_cloth_02_D"
+    },
+    "M_actor_lizhiyan_face_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1.399999976158142,
+      "specular": 0.45399999618530273,
+      "smoothness": 0.257999986410141,
+      "metallic": 0,
+      "shadowLUT": true,
+      "baseColor": "T_actor_lizhiyan_face_01_D"
+    },
+    "M_actor_lizhiyan_brow_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1.399999976158142,
+      "specular": 0,
+      "smoothness": 0.5,
+      "metallic": 0,
+      "shadowLUT": true,
+      "baseColor": "T_actor_lizhiyan_face_01_D"
+    }
+  },
+  "arclight": {
+    "M_actor_ikut_cloth_01": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.5,
+      "metallic": 0,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_ikut_cloth_01_D"
+    },
+    "M_actor_ikut_face_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1.399999976158142,
+      "specular": 1,
+      "smoothness": 0.5,
+      "metallic": 0,
+      "baseColor": "T_actor_ikut_face_01_D"
+    },
+    "M_actor_ikut_body_01": {
+      "shadowBrightness": 0.5299999713897705,
+      "shadowSaturation": 2,
+      "specular": 0.45399999618530273,
+      "smoothness": 0.34599998593330383,
+      "metallic": 0,
+      "baseColor": "T_actor_ikut_body_01_D"
+    },
+    "M_actor_ikut_hair_01": {
+      "shadowBrightness": 0.6600000262260437,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.5,
+      "metallic": 0,
+      "baseColor": "T_actor_ikut_hair_01_D"
+    },
+    "M_actor_ikut_eye_01": {
+      "shadowBrightness": 1,
+      "shadowSaturation": 1,
+      "specular": 0,
+      "smoothness": 0,
+      "metallic": 0,
+      "iris": {
+        "outer": [
+          1.0593,
+          0.9539,
+          1.0537
+        ],
+        "highlight": [
+          0,
+          1.8039,
+          2.9961
+        ],
+        "normalScale": 1.100000023841858,
+        "matcap": [
+          0.1936,
+          0.3968,
+          0.6,
+          0.8627
+        ]
+      },
+      "baseColor": "T_actor_ikut_eye_01_D"
+    },
+    "M_actor_ikut_brow_01": {
+      "shadowBrightness": 0.6000000238418579,
+      "shadowSaturation": 1.2000000476837158,
+      "specular": 0,
+      "smoothness": 0.5,
+      "metallic": 0,
+      "baseColor": "T_actor_ikut_face_01_D"
+    }
+  },
+  "ardelia": {
+    "M_actor_ardelia_face_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1.399999976158142,
+      "specular": 0.45399999618530273,
+      "smoothness": 0.257999986410141,
+      "metallic": 0,
+      "shadowLUT": true,
+      "baseColor": "T_actor_ardelia_face_01_D"
+    },
+    "M_actor_ardelia_fur_01": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 0.3720000088214874,
+      "smoothness": 0,
+      "metallic": 0,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_ardelia_fur_01_D"
+    },
+    "M_actor_ardelia_fur_02": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 0,
+      "smoothness": 0,
+      "metallic": 0,
+      "baseColor": "T_actor_ardelia_fur_02_D"
+    },
+    "M_actor_ardelia_brow_01": {
+      "shadowBrightness": 0.800000011920929,
+      "shadowSaturation": 1,
+      "specular": 0,
+      "smoothness": 0,
+      "metallic": 0,
+      "shadowLUT": true,
+      "baseColor": "T_actor_ardelia_face_01_D"
+    },
+    "M_actor_ardelia_cloth_02": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.4399999976158142,
+      "metallic": 0.8389999866485596,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_ardelia_cloth_02_D"
+    },
+    "M_actor_ardelia_cloth_04": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.3269999921321869,
+      "metallic": 0,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_ardelia_cloth_03_D"
+    },
+    "M_actor_ardelia_hair_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1.100000023841858,
+      "specular": 1,
+      "smoothness": 1,
+      "metallic": 1,
+      "baseColor": "T_actor_ardelia_hair_01_D"
+    },
+    "M_actor_ardelia_hairt_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1.100000023841858,
+      "specular": 1,
+      "smoothness": 1,
+      "metallic": 1,
+      "baseColor": "T_actor_ardelia_hair_01_D"
+    },
+    "M_actor_ardelia_cloth_01": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.27000001072883606,
+      "metallic": 0,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_ardelia_cloth_01_D"
+    },
+    "M_actor_ardelia_cloth_03": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.5289999842643738,
+      "metallic": 0.5809999704360962,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_ardelia_cloth_03_D"
+    },
+    "M_actor_ardelia_iris_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1.399999976158142,
+      "specular": 0,
+      "smoothness": 0,
+      "metallic": 0,
+      "iris": {
+        "outer": [
+          4.2371,
+          2.9061,
+          3.3497
+        ],
+        "highlight": [
+          5.9922,
+          1.9451,
+          1.8196
+        ],
+        "normalScale": 0.8999999761581421,
+        "matcap": [
+          0,
+          0.5629,
+          0.926,
+          0.6431
+        ]
+      },
+      "baseColor": "T_actor_ardelia_iris_01_D"
+    },
+    "M_actor_ardelia_hair_02": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1.100000023841858,
+      "specular": 1,
+      "smoothness": 1,
+      "metallic": 1,
+      "baseColor": "T_actor_ardelia_hair_01_D"
+    },
+    "M_actor_ardelia_cloth_05": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.4050000011920929,
+      "metallic": 0.7680000066757202,
+      "shadowLUT": true,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_ardelia_cloth_01_D"
+    },
+    "M_actor_ardelia_body_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1,
+      "specular": 0.45399999618530273,
+      "smoothness": 0.257999986410141,
+      "metallic": 0,
+      "shadowLUT": true,
+      "baseColor": "T_actor_ardelia_body_01_D"
+    }
+  },
+  "argent-flow": {
+    "M_actor_minghe_fur_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1.100000023841858,
+      "specular": 0,
+      "smoothness": 0,
+      "metallic": 0,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_minghe_fur_01_D"
+    },
+    "M_actor_minghe_fur_02": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1.100000023841858,
+      "specular": 0,
+      "smoothness": 0.10000000149011612,
+      "metallic": 0,
+      "baseColor": "T_actor_minghe_fur_01_D"
+    },
+    "M_actor_minghe_cloth_02": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 0.5,
+      "smoothness": 0.4000000059604645,
+      "metallic": 0.75,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_minghe_cloth_02_D"
+    },
+    "M_actor_minghe_iris_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1.399999976158142,
+      "specular": 0,
+      "smoothness": 0,
+      "metallic": 0,
+      "iris": {
+        "outer": [
+          2.1185,
+          2.1185,
+          2.1185
+        ],
+        "highlight": [
+          0.749,
+          0,
+          0.0471
+        ],
+        "normalScale": 0.8999999761581421,
+        "matcap": [
+          0,
+          0.4757,
+          1.3977,
+          0.3961
+        ]
+      },
+      "baseColor": "T_actor_minghe_iris_01_D"
+    },
+    "M_actor_minghe_body_04": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.550000011920929,
+      "metallic": 0.75,
+      "baseColor": "T_actor_minghe_body_04_D"
+    },
+    "M_actor_minghe_hair_01": {
+      "shadowBrightness": 0.699999988079071,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.5,
+      "metallic": 0,
+      "baseColor": "T_actor_minghe_hair_01_D"
+    },
+    "M_actor_minghe_hairt_01": {
+      "shadowBrightness": 0.699999988079071,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.5,
+      "metallic": 0,
+      "baseColor": "T_actor_minghe_hair_01_D"
+    },
+    "M_actor_minghe_body_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1.399999976158142,
+      "specular": 0.45399999618530273,
+      "smoothness": 0.257999986410141,
+      "metallic": 0,
+      "baseColor": "T_actor_minghe_body_01_D"
+    },
+    "M_actor_minghe_face_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1.399999976158142,
+      "specular": 1,
+      "smoothness": 0.25,
+      "metallic": 0,
+      "baseColor": "T_actor_minghe_face_01_D"
+    },
+    "M_actor_minghe_cloth_03": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.550000011920929,
+      "metallic": 0.75,
+      "baseColor": "T_actor_minghe_cloth_02_D"
+    },
+    "M_actor_minghe_cloth_09": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 0.5,
+      "smoothness": 0.4000000059604645,
+      "metallic": 0.75,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_minghe_cloth_02_D"
+    },
+    "M_actor_minghe_cloth_06": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0,
+      "metallic": 0.8109999895095825,
+      "shadowLUT": true,
+      "baseColor": "T_actor_minghe_fur_01_D"
+    },
+    "M_actor_minghe_cloth_01": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 0.5,
+      "smoothness": 0.4000000059604645,
+      "metallic": 0.75,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_minghe_cloth_01_D"
+    },
+    "M_actor_minghe_eyebrow_01": {
+      "shadowBrightness": 0.7799999713897705,
+      "shadowSaturation": 1,
+      "specular": 0,
+      "smoothness": 0,
+      "metallic": 0,
+      "baseColor": "T_actor_minghe_face_01_D"
+    },
+    "M_actor_minghe_cloth_07": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 0,
+      "smoothness": 0,
+      "metallic": 0,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_minghe_fur_01_D"
+    },
+    "M_actor_minghe_cloth_28": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 0.5,
+      "smoothness": 0.4000000059604645,
+      "metallic": 0.75,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_minghe_cloth_02_D"
+    },
+    "M_actor_minghe_cloth_04": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.550000011920929,
+      "metallic": 0.75,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_minghe_cloth_02_D"
+    },
+    "M_actor_minghe_cloth_05": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 0.5,
+      "smoothness": 0.4000000059604645,
+      "metallic": 0.75,
+      "baseColor": "T_actor_minghe_cloth_01_D"
+    }
+  },
+  "avywenna": {
+    "M_actor_avywen_iris_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1.399999976158142,
+      "specular": 0,
+      "smoothness": 0,
+      "metallic": 0,
+      "iris": {
+        "outer": [
+          2.1185,
+          2.1185,
+          2.1185
+        ],
+        "highlight": [
+          1,
+          1,
+          1
+        ],
+        "normalScale": 0.8999999761581421,
+        "matcap": [
+          0.1008,
+          0.3338,
+          0.422,
+          0.6549
+        ]
+      },
+      "baseColor": "T_actor_avywen_iris_01_D"
+    },
+    "M_actor_avywen_eyebrow_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1.399999976158142,
+      "specular": 0,
+      "smoothness": 0,
+      "metallic": 0,
+      "shadowLUT": true,
+      "baseColor": "T_actor_avywen_face_01_D"
+    },
+    "M_actor_avywen_face_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1.399999976158142,
+      "specular": 1,
+      "smoothness": 0.5,
+      "metallic": 0,
+      "shadowLUT": true,
+      "baseColor": "T_actor_avywen_face_01_D"
+    },
+    "M_actor_avywen_hair_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 1,
+      "metallic": 0,
+      "baseColor": "T_actor_avywen_hair_01_D"
+    },
+    "M_actor_avywen_hairt_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 1,
+      "metallic": 0,
+      "baseColor": "T_actor_avywen_hair_01_D"
+    },
+    "M_actor_avywen_cloth_01": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 1,
+      "metallic": 0,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_avywen_cloth_01_D"
+    },
+    "M_actor_avywen_body_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1.399999976158142,
+      "specular": 0.45399999618530273,
+      "smoothness": 0.257999986410141,
+      "metallic": 0,
+      "shadowLUT": true,
+      "baseColor": "T_actor_avywen_body_01_D"
+    }
+  },
+  "camille": {
+    "M_actor_camille_cloth_04": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 0.6019999980926514,
+      "smoothness": 0.5,
+      "metallic": 0,
+      "baseColor": "T_actor_camille_cloth_01_D"
+    },
+    "M_actor_camille_face_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1.399999976158142,
+      "specular": 0.45399999618530273,
+      "smoothness": 0.257999986410141,
+      "metallic": 0,
+      "shadowLUT": true,
+      "baseColor": "T_actor_camille_face_01_D"
+    },
+    "M_actor_camille_cloth_01": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 0.6019999980926514,
+      "smoothness": 0.5,
+      "metallic": 0,
+      "baseColor": "T_actor_camille_cloth_01_D"
+    },
+    "M_actor_camille_hair_01": {
+      "shadowBrightness": 0.6600000262260437,
+      "shadowSaturation": 0.6600000262260437,
+      "specular": 1,
+      "smoothness": 0.5,
+      "metallic": 0,
+      "baseColor": "T_actor_camille_hair_01_D"
+    },
+    "M_actor_camille_hairt_01": {
+      "shadowBrightness": 0.6600000262260437,
+      "shadowSaturation": 0.6600000262260437,
+      "specular": 1,
+      "smoothness": 0.5,
+      "metallic": 0,
+      "baseColor": "T_actor_camille_hair_01_D"
+    },
+    "M_item_widget_camille_01": {
+      "shadowBrightness": 0.6499999761581421,
+      "shadowSaturation": 1,
+      "specular": 0.5,
+      "smoothness": 0.6729999780654907,
+      "metallic": 0,
+      "metallicWorkflow": true,
+      "noRamp": true,
+      "baseColor": "T_item_widget_camille_01_D"
+    },
+    "M_actor_camille_iris_01": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 0,
+      "smoothness": 0,
+      "metallic": 0,
+      "iris": {
+        "outer": [
+          1,
+          1,
+          1
+        ],
+        "highlight": [
+          1.8077,
+          1.5616,
+          1.59
+        ],
+        "normalScale": 0.8999999761581421,
+        "matcap": [
+          0.0009,
+          0.3278,
+          0.4969,
+          0.549
+        ]
+      },
+      "baseColor": "T_actor_camille_iris_01_D"
+    },
+    "M_actor_camille_cloth_02": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 0.6019999980926514,
+      "smoothness": 0.5,
+      "metallic": 0,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_camille_cloth_01_D"
+    },
+    "M_actor_camille_body_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1.399999976158142,
+      "specular": 0.45399999618530273,
+      "smoothness": 0.257999986410141,
+      "metallic": 0,
+      "shadowLUT": true,
+      "baseColor": "T_actor_camille_body_01_D"
+    },
+    "M_actor_camille_brow_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1.399999976158142,
+      "specular": 0.45399999618530273,
+      "smoothness": 0.257999986410141,
+      "metallic": 0,
+      "baseColor": "T_actor_camille_face_01_D"
+    },
+    "M_actor_camille_cloth_03": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 0.5130000114440918,
+      "smoothness": 0.5,
+      "metallic": 0,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_camille_cloth_02_D"
+    },
+    "M_wpn_misc_0057_02": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 0.5649999976158142,
+      "smoothness": 0.5,
+      "metallic": 0,
+      "metallicWorkflow": true,
+      "baseColor": "T_wpn_misc_0057_01_D"
+    }
+  },
+  "catcher": {
+    "M_actor_meurs_eyebrow_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1.399999976158142,
+      "specular": 0,
+      "smoothness": 0,
+      "metallic": 0,
+      "baseColor": "T_actor_meurs_face_01_D"
+    },
+    "M_actor_meurs_cloth_02": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 0.35600000619888306,
+      "smoothness": 0.5,
+      "metallic": 0,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_meurs_cloth_02_D"
+    },
+    "M_actor_meurs_iris_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1.399999976158142,
+      "specular": 0,
+      "smoothness": 0,
+      "metallic": 0,
+      "iris": {
+        "outer": [
+          2.1185,
+          2.1185,
+          2.1185
+        ],
+        "highlight": [
+          1,
+          1,
+          1
+        ],
+        "normalScale": 0.8999999761581421,
+        "matcap": [
+          0.0732,
+          0.0952,
+          0.238,
+          0.3961
+        ]
+      },
+      "baseColor": "T_actor_meurs_iris_01_D"
+    },
+    "M_actor_meurs_cloth_03": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.5,
+      "metallic": 0,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_meurs_cloth_02_D"
+    },
+    "M_actor_lod_meurs_cloth_04": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.5,
+      "metallic": 0,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_meurs_cloth_01_D"
+    },
+    "M_actor_meurs_face_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1.399999976158142,
+      "specular": 1,
+      "smoothness": 0.5,
+      "metallic": 0,
+      "baseColor": "T_actor_meurs_face_01_D"
+    },
+    "M_actor_meurs_cloth_01": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 0.5,
+      "smoothness": 0.21899999678134918,
+      "metallic": 0.7630000114440918,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_meurs_cloth_01_D"
+    },
+    "M_actor_meurs_hair_02": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.5,
+      "metallic": 0,
+      "baseColor": "T_actor_meurs_hair_01_D"
+    },
+    "M_actor_meurs_hair_01": {
+      "shadowBrightness": 0.4000000059604645,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.5,
+      "metallic": 0,
+      "baseColor": "T_actor_meurs_hair_01_D"
+    },
+    "M_actor_meurs_hairt_01": {
+      "shadowBrightness": 0.4000000059604645,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.5,
+      "metallic": 0,
+      "baseColor": "T_actor_meurs_hair_01_D"
+    },
+    "M_actor_meurs_body_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1.399999976158142,
+      "specular": 0.45399999618530273,
+      "smoothness": 0.257999986410141,
+      "metallic": 0,
+      "baseColor": "T_actor_meurs_body_01_D"
+    }
+  },
+  "chen-qianyu": {
+    "M_actor_chen_cloth_01": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.5,
+      "metallic": 0,
+      "shadowLUT": true,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_chen_cloth_01_D"
+    },
+    "M_actor_chen_face_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.5,
+      "metallic": 0,
+      "shadowLUT": true,
+      "baseColor": "T_actor_chen_face_01_D"
+    },
+    "M_actor_chen_iris_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1.399999976158142,
+      "specular": 0,
+      "smoothness": 0,
+      "metallic": 0,
+      "iris": {
+        "outer": [
+          2.3985,
+          1.8852,
+          2.0379
+        ],
+        "highlight": [
+          2.4336,
+          2.0513,
+          1.8602
+        ],
+        "normalScale": 0.8999999761581421,
+        "matcap": [
+          0.1451,
+          0.1608,
+          0.3137,
+          0.9333
+        ]
+      },
+      "baseColor": "T_actor_chen_iris_01_D"
+    },
+    "M_actor_chen_brow_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1.399999976158142,
+      "specular": 0,
+      "smoothness": 0,
+      "metallic": 0,
+      "shadowLUT": true,
+      "baseColor": "T_actor_chen_face_01_D"
+    },
+    "M_actor_chen_cloth_02": {
+      "shadowBrightness": 0.6000000238418579,
+      "shadowSaturation": 1.2000000476837158,
+      "specular": 1,
+      "smoothness": 1,
+      "metallic": 0,
+      "baseColor": "T_actor_chen_cloth_01_D"
+    },
+    "M_actor_chen_hair_01": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.5,
+      "metallic": 0,
+      "baseColor": "T_actor_chen_hair_01_D"
+    },
+    "M_actor_chen_hairt_01": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.5,
+      "metallic": 0,
+      "baseColor": "T_actor_chen_hair_01_D"
+    },
+    "M_actor_chen_body_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1,
+      "specular": 0.45399999618530273,
+      "smoothness": 0.257999986410141,
+      "metallic": 0,
+      "shadowLUT": true,
+      "baseColor": "T_actor_chen_body_01_D"
+    }
+  },
+  "da-pan": {
+    "M_actor_dapan_body_04": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 0,
+      "smoothness": 0,
+      "metallic": 0,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_dapan_body_01_D"
+    },
+    "M_actor_dapan_body_03": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.5,
+      "metallic": 0,
+      "baseColor": "T_actor_dapan_body_01_D"
+    },
+    "M_actor_lod_dapan_cloth_01": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.5590000152587891,
+      "metallic": 0,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_dapan_cloth_01_D"
+    },
+    "M_wpn_misc_0020_01": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.5,
+      "metallic": 0,
+      "metallicWorkflow": true,
+      "noRamp": true,
+      "baseColor": "T_wpn_misc_0020_D"
+    },
+    "M_actor_lod_dapan_body_04": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 0,
+      "smoothness": 0,
+      "metallic": 0,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_dapan_body_01_D"
+    },
+    "M_actor_lod_dapan_cloth_02": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 1,
+      "metallic": 0.9900000095367432,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_dapan_cloth_01_D"
+    },
+    "M_actor_dapan_body_05": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 0,
+      "smoothness": 0,
+      "metallic": 0,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_dapan_body_01_D"
+    },
+    "M_actor_dapan_cloth_01": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.5590000152587891,
+      "metallic": 0,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_dapan_cloth_01_D"
+    },
+    "M_actor_lod_dapan_body_01": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.5,
+      "metallic": 0,
+      "baseColor": "T_actor_dapan_body_01_D"
+    },
+    "M_actor_dapan_cloth_02": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 1,
+      "metallic": 0.9900000095367432,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_dapan_cloth_01_D"
+    },
+    "M_actor_dapan_body_01": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.5,
+      "metallic": 0,
+      "baseColor": "T_actor_dapan_body_01_D"
+    },
+    "M_actor_dapan_body_02": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.5,
+      "metallic": 0,
+      "baseColor": "T_actor_dapan_body_01_D"
+    }
+  },
+  "ember": {
+    "M_actor_azrila_face_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1.399999976158142,
+      "specular": 1,
+      "smoothness": 0.5,
+      "metallic": 0,
+      "shadowLUT": true,
+      "baseColor": "T_actor_azrila_face_01_D"
+    },
+    "M_actor_azrila_cloth_04": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.5,
+      "metallic": 0,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_azrila_cloth_03_D"
+    },
+    "M_actor_azrila_hair_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 1,
+      "metallic": 0,
+      "baseColor": "T_actor_azrila_hair_01_D"
+    },
+    "M_actor_azrila_hairt_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 1,
+      "metallic": 0,
+      "baseColor": "T_actor_azrila_hair_01_D"
+    },
+    "M_actor_azrila_iris_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1.399999976158142,
+      "specular": 0,
+      "smoothness": 0,
+      "metallic": 0,
+      "iris": {
+        "outer": [
+          2.1185,
+          2.1185,
+          2.1185
+        ],
+        "highlight": [
+          3.6886,
+          2.8389,
+          2.0278
+        ],
+        "normalScale": 1,
+        "matcap": [
+          0.8803,
+          0,
+          3.4648,
+          0.7608
+        ]
+      },
+      "baseColor": "T_actor_azrila_iris_01_D"
+    },
+    "M_actor_azrila_body_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1.399999976158142,
+      "specular": 0.45399999618530273,
+      "smoothness": 0.257999986410141,
+      "metallic": 0,
+      "shadowLUT": true,
+      "baseColor": "T_actor_azrila_body_01_D"
+    },
+    "M_actor_azrila_cloth_03": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.5,
+      "metallic": 0,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_azrila_cloth_03_D"
+    },
+    "M_actor_azrila_cloth_02": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.5,
+      "metallic": 0,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_azrila_cloth_01_D"
+    },
+    "M_actor_azrila_cloth_01": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.5,
+      "metallic": 0,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_azrila_cloth_01_D"
+    },
+    "M_actor_azrila_brow_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1.399999976158142,
+      "specular": 0,
+      "smoothness": 0.5,
+      "metallic": 0,
+      "shadowLUT": true,
+      "baseColor": "T_actor_azrila_face_01_D"
+    }
+  },
+  "endministrator-female": {
+    "M_actor_endminf_cloth_01": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.5,
+      "metallic": 0,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_endminf_cloth_01_D"
+    },
+    "M_actor_endminf_body_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1.399999976158142,
+      "specular": 0.45399999618530273,
+      "smoothness": 0.257999986410141,
+      "metallic": 0,
+      "shadowLUT": true,
+      "baseColor": "T_actor_endminf_body_01_D"
+    },
+    "M_actor_endminf_cloth_04": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.5,
+      "metallic": 0,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_endminf_cloth_04_D"
+    },
+    "M_actor_endminf_brow_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1.399999976158142,
+      "specular": 0,
+      "smoothness": 0,
+      "metallic": 0,
+      "shadowLUT": true,
+      "baseColor": "T_actor_endminf_face_01_D"
+    },
+    "M_actor_endminf_cloth_02": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.5,
+      "metallic": 0,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_endminf_cloth_01_D"
+    },
+    "M_actor_endminf_hair_01": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.5,
+      "metallic": 0,
+      "baseColor": "T_actor_endminf_hair_01_D"
+    },
+    "M_actor_endminf_hairt_01": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.5,
+      "metallic": 0,
+      "baseColor": "T_actor_endminf_hair_01_D"
+    },
+    "M_actor_endminf_face_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.5,
+      "metallic": 0,
+      "shadowLUT": true,
+      "baseColor": "T_actor_endminf_face_01_D"
+    },
+    "M_actor_endminf_cloth_03": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 1,
+      "metallic": 0,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_endminf_cloth_03_D"
+    },
+    "M_actor_endminf_iris_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1.399999976158142,
+      "specular": 0,
+      "smoothness": 0,
+      "metallic": 0,
+      "iris": {
+        "outer": [
+          2.2486,
+          1.8229,
+          1.592
+        ],
+        "highlight": [
+          0.8275,
+          0.9098,
+          0.6588
+        ],
+        "normalScale": 0.8999999761581421,
+        "matcap": [
+          0.2337,
+          0.3923,
+          0.7418,
+          0.549
+        ]
+      },
+      "baseColor": "T_actor_endminf_iris_01_D"
+    }
+  },
+  "endministrator-male": {
+    "M_actor_endminm_cloth_04": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.5,
+      "metallic": 0,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_endminm_cloth_04_D"
+    },
+    "M_actor_endminm_hair_01": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.5,
+      "metallic": 0,
+      "baseColor": "T_actor_endminm_hair_01_D"
+    },
+    "M_actor_endminm_hairt_01": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.5,
+      "metallic": 0,
+      "baseColor": "T_actor_endminm_hair_01_D"
+    },
+    "M_actor_endminm_cloth_01": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 1,
+      "metallic": 0,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_endminm_cloth_01_D"
+    },
+    "M_actor_endminm_body_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1.399999976158142,
+      "specular": 0.45399999618530273,
+      "smoothness": 0.257999986410141,
+      "metallic": 0,
+      "shadowLUT": true,
+      "baseColor": "T_actor_endminm_body_01_D"
+    },
+    "M_actor_endminm_iris_01": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 0,
+      "smoothness": 0,
+      "metallic": 0,
+      "iris": {
+        "outer": [
+          2,
+          2,
+          2
+        ],
+        "highlight": [
+          0.8275,
+          0.9098,
+          0.6588
+        ],
+        "normalScale": 1,
+        "matcap": [
+          0.366,
+          0.5823,
+          1.0593,
+          0.549
+        ]
+      },
+      "baseColor": "T_actor_endminm_iris_01_D"
+    },
+    "M_actor_endminf_cloth_03": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 1,
+      "metallic": 0,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_endminf_cloth_03_D"
+    },
+    "M_actor_endminm_cloth_02": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 1,
+      "metallic": 0,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_endminm_cloth_02_D"
+    },
+    "M_actor_endminm_face_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1.399999976158142,
+      "specular": 1,
+      "smoothness": 0.30000001192092896,
+      "metallic": 0,
+      "shadowLUT": true,
+      "baseColor": "T_actor_endminm_face_01_D"
+    },
+    "M_actor_endminm_brow_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1.399999976158142,
+      "specular": 0,
+      "smoothness": 0,
+      "metallic": 0,
+      "baseColor": "T_actor_endminm_face_01_D"
+    }
+  },
+  "estella": {
+    "M_actor_whiten_body_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1.399999976158142,
+      "specular": 0.45399999618530273,
+      "smoothness": 0.257999986410141,
+      "metallic": 0,
+      "shadowLUT": true,
+      "baseColor": "T_actor_whiten_body_01_D"
+    },
+    "M_actor_whiten_face_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1.399999976158142,
+      "specular": 0,
+      "smoothness": 1,
+      "metallic": 0,
+      "shadowLUT": true,
+      "baseColor": "T_actor_whiten_face_01_D"
+    },
+    "M_actor_whiten_cloth_01": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0,
+      "metallic": 0,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_whiten_cloth_01_D"
+    },
+    "M_actor_whiten_fur_01": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0,
+      "metallic": 0,
+      "baseColor": "T_actor_whiten_cloth_01_D"
+    },
+    "M_actor_whiten_hair_01": {
+      "shadowBrightness": 0.6000000238418579,
+      "shadowSaturation": 1,
+      "specular": 0.7839999794960022,
+      "smoothness": 0.699999988079071,
+      "metallic": 0,
+      "baseColor": "T_actor_whiten_hair_01_D"
+    },
+    "M_actor_whiten_hairt_01": {
+      "shadowBrightness": 0.6000000238418579,
+      "shadowSaturation": 1,
+      "specular": 0.7839999794960022,
+      "smoothness": 0.699999988079071,
+      "metallic": 0,
+      "baseColor": "T_actor_whiten_hair_01_D"
+    },
+    "M_actor_whiten_iris_01": {
+      "shadowBrightness": 0.8199999928474426,
+      "shadowSaturation": 0.8100000023841858,
+      "specular": 0,
+      "smoothness": 0,
+      "metallic": 0,
+      "iris": {
+        "outer": [
+          2.3136,
+          1.5322,
+          1.7666
+        ],
+        "highlight": [
+          1,
+          1,
+          1
+        ],
+        "normalScale": 0.8970000147819519,
+        "matcap": [
+          0,
+          0.7843,
+          1.6078,
+          1
+        ]
+      },
+      "baseColor": "T_actor_whiten_iris_01_D"
+    },
+    "M_actor_whiten_brow_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1.399999976158142,
+      "specular": 0,
+      "smoothness": 0,
+      "metallic": 0,
+      "shadowLUT": true,
+      "baseColor": "T_actor_whiten_face_01_D"
+    },
+    "M_actor_whiten_cloth_02": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0,
+      "metallic": 0,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_whiten_cloth_01_D"
+    }
+  },
+  "fluorite": {
+    "M_actor_bounda_cloth_01": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.5,
+      "metallic": 0,
+      "shadowLUT": true,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_bounda_cloth_01_D"
+    },
+    "M_actor_bounda_iris_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1.399999976158142,
+      "specular": 0,
+      "smoothness": 0,
+      "metallic": 0,
+      "iris": {
+        "outer": [
+          2.3985,
+          1.8852,
+          2.0379
+        ],
+        "highlight": [
+          1,
+          1,
+          1
+        ],
+        "normalScale": 0.8999999761581421,
+        "matcap": [
+          0.0331,
+          0.0365,
+          0.051,
+          1
+        ]
+      },
+      "baseColor": "T_actor_bounda_iris_01_D"
+    },
+    "M_actor_bounda_face_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.5,
+      "metallic": 0,
+      "shadowLUT": true,
+      "baseColor": "T_actor_bounda_face_01_D"
+    },
+    "M_actor_chen_body_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1,
+      "specular": 0.45399999618530273,
+      "smoothness": 0.257999986410141,
+      "metallic": 0,
+      "shadowLUT": true,
+      "baseColor": "T_actor_bounda_body_01_D"
+    },
+    "M_actor_bounda_cloth_02": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 0.3140000104904175,
+      "smoothness": 0.3240000009536743,
+      "metallic": 0,
+      "shadowLUT": true,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_bounda_cloth_02_D"
+    },
+    "M_actor_bounda_hair_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1.100000023841858,
+      "specular": 0.5410000085830688,
+      "smoothness": 1,
+      "metallic": 0,
+      "baseColor": "T_actor_bounda_hair_01_D"
+    },
+    "M_actor_bounda_hairt_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1.100000023841858,
+      "specular": 0.5410000085830688,
+      "smoothness": 1,
+      "metallic": 0,
+      "baseColor": "T_actor_bounda_hair_01_D"
+    },
+    "M_actor_bounda_cloth_05": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.5,
+      "metallic": 0,
+      "shadowLUT": true,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_bounda_cloth_02_D"
+    },
+    "M_actor_bounda_cloth_04": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.5,
+      "metallic": 0,
+      "shadowLUT": true,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_bounda_cloth_01_D"
+    },
+    "M_actor_bounda_brow_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1.399999976158142,
+      "specular": 0,
+      "smoothness": 0,
+      "metallic": 0,
+      "shadowLUT": true,
+      "baseColor": "T_actor_bounda_face_01_D"
+    }
+  },
+  "gilberta": {
+    "M_actor_aglina_iris_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1.399999976158142,
+      "specular": 0,
+      "smoothness": 0,
+      "metallic": 0,
+      "iris": {
+        "outer": [
+          2.1185,
+          2.1185,
+          2.1185
+        ],
+        "highlight": [
+          4.2371,
+          2.1075,
+          2.2184
+        ],
+        "normalScale": 0.8999999761581421,
+        "matcap": [
+          0.1546,
+          0.4216,
+          1.4896,
+          0.902
+        ]
+      },
+      "baseColor": "T_actor_aglina_iris_01_D"
+    },
+    "M_actor_aglina_eyebrow_01": {
+      "shadowBrightness": 0.800000011920929,
+      "shadowSaturation": 1,
+      "specular": 0,
+      "smoothness": 0,
+      "metallic": 0,
+      "shadowLUT": true,
+      "baseColor": "T_actor_aglina_face_01_D"
+    },
+    "M_actor_aglina_face_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1,
+      "specular": 0,
+      "smoothness": 0,
+      "metallic": 0,
+      "shadowLUT": true,
+      "baseColor": "T_actor_aglina_face_01_D"
+    },
+    "M_actor_aglina_body_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1,
+      "specular": 0.45399999618530273,
+      "smoothness": 0.257999986410141,
+      "metallic": 0,
+      "shadowLUT": true,
+      "baseColor": "T_actor_aglina_body_01_D"
+    },
+    "M_actor_aglina_hair_02": {
+      "shadowBrightness": 0.6000000238418579,
+      "shadowSaturation": 1.2000000476837158,
+      "specular": 1,
+      "smoothness": 1,
+      "metallic": 0,
+      "baseColor": "T_actor_aglina_hair_01_D"
+    },
+    "M_actor_aglina_cloth_01": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.0430000014603138,
+      "metallic": 0,
+      "shadowLUT": true,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_aglina_cloth_01_D"
+    },
+    "M_actor_aglina_hair_01": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.12300000339746475,
+      "metallic": 0,
+      "baseColor": "T_actor_aglina_hair_01_D"
+    },
+    "M_actor_aglina_hairt_01": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.12300000339746475,
+      "metallic": 0,
+      "baseColor": "T_actor_aglina_hair_01_D"
+    }
+  },
+  "kay": {
+    "M_actor_sweetpie_cloth_02": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.4399999976158142,
+      "metallic": 0.8389999866485596,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_sweetpie_cloth_01_D"
+    },
+    "M_actor_sweetpie_hair_01": {
+      "shadowBrightness": 0.699999988079071,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.5,
+      "metallic": 0,
+      "baseColor": "T_actor_sweetpie_hair_01_D"
+    },
+    "M_actor_sweetpie_hairt_01": {
+      "shadowBrightness": 0.699999988079071,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.5,
+      "metallic": 0,
+      "baseColor": "T_actor_sweetpie_hair_01_D"
+    },
+    "M_actor_sweetpie_body_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1,
+      "specular": 0.45399999618530273,
+      "smoothness": 0.4819999933242798,
+      "metallic": 0,
+      "shadowLUT": true,
+      "baseColor": "T_actor_sweetpie_body_01_D"
+    },
+    "M_actor_sweetpie_iris_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1.399999976158142,
+      "specular": 0,
+      "smoothness": 0,
+      "metallic": 0,
+      "iris": {
+        "outer": [
+          2.1185,
+          2.1185,
+          2.1185
+        ],
+        "highlight": [
+          4.2371,
+          2.1075,
+          2.2184
+        ],
+        "normalScale": 0.8999999761581421,
+        "matcap": [
+          0.1546,
+          0.4216,
+          1.4896,
+          0.902
+        ]
+      },
+      "baseColor": "T_actor_sweetpie_iris_01_D"
+    },
+    "M_actor_sweetpie_cloth_01": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.4399999976158142,
+      "metallic": 0.8389999866485596,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_sweetpie_cloth_01_D"
+    },
+    "M_actor_sweetpie_eyebrow_01": {
+      "shadowBrightness": 0.800000011920929,
+      "shadowSaturation": 1,
+      "specular": 0,
+      "smoothness": 0,
+      "metallic": 0,
+      "shadowLUT": true,
+      "baseColor": "T_actor_sweetpie_face_01_D"
+    },
+    "M_actor_sweetpie_cloth_04": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.32600000500679016,
+      "metallic": 0.14000000059604645,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_sweetpie_cloth_02_D"
+    },
+    "M_actor_sweetpie_face_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1,
+      "specular": 0.45399999618530273,
+      "smoothness": 0.4819999933242798,
+      "metallic": 0,
+      "shadowLUT": true,
+      "baseColor": "T_actor_sweetpie_face_01_D"
+    },
+    "M_actor_sweetpie_cloth_03": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.32600000500679016,
+      "metallic": 0.14000000059604645,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_sweetpie_cloth_02_D"
+    },
+    "M_actor_sweetpie_hair_02": {
+      "shadowBrightness": 0.6000000238418579,
+      "shadowSaturation": 1.2000000476837158,
+      "specular": 1,
+      "smoothness": 1,
+      "metallic": 0,
+      "baseColor": "T_actor_sweetpie_hair_02_D"
+    }
+  },
+  "laevatain": {
+    "M_actor_laevat_cloth_01": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.30399999022483826,
+      "metallic": 0,
+      "shadowLUT": true,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_laevat_cloth_01_D"
+    },
+    "M_actor_laevat_body_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1.399999976158142,
+      "specular": 0.45399999618530273,
+      "smoothness": 0.257999986410141,
+      "metallic": 0,
+      "shadowLUT": true,
+      "baseColor": "T_actor_laevat_body_01_D"
+    },
+    "M_actor_laevat_face_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1.2000000476837158,
+      "specular": 0.45399999618530273,
+      "smoothness": 0,
+      "metallic": 0,
+      "shadowLUT": true,
+      "baseColor": "T_actor_laevat_face_01_D"
+    },
+    "M_actor_laevat_cloth_05": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.2150000035762787,
+      "metallic": 0,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_laevat_cloth_02_D"
+    },
+    "M_actor_laevat_brow_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1,
+      "specular": 0,
+      "smoothness": 0,
+      "metallic": 0,
+      "shadowLUT": true,
+      "baseColor": "T_actor_laevat_face_01_D"
+    },
+    "M_actor_laevat_cloth_02": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.2150000035762787,
+      "metallic": 0,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_laevat_cloth_02_D"
+    },
+    "M_actor_laevat_iris_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1,
+      "specular": 0,
+      "smoothness": 0,
+      "metallic": 0,
+      "iris": {
+        "outer": [
+          3.4416,
+          3.0091,
+          2.8109
+        ],
+        "highlight": [
+          0,
+          3.2832,
+          16.9484
+        ],
+        "normalScale": 1,
+        "matcap": [
+          1.2755,
+          0.2382,
+          0.733,
+          1
+        ]
+      },
+      "baseColor": "T_actor_laevat_iris_01_D"
+    },
+    "M_actor_laevat_cloth_03": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.23800000548362732,
+      "metallic": 0,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_laevat_cloth_02_D"
+    },
+    "M_actor_laevat_hair_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1.100000023841858,
+      "specular": 1,
+      "smoothness": 1,
+      "metallic": 0,
+      "baseColor": "T_actor_laevat_hair_01_D"
+    },
+    "M_actor_laevat_hairt_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1.100000023841858,
+      "specular": 1,
+      "smoothness": 1,
+      "metallic": 0,
+      "baseColor": "T_actor_laevat_hair_01_D"
+    },
+    "M_actor_laevat_cloth_04": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.44200000166893005,
+      "metallic": 1,
+      "metallicWorkflow": true,
+      "baseColor": "T_wpn_misc_0016_01_D"
+    }
+  },
+  "last-rite": {
+    "M_actor_lastrite_body_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1.399999976158142,
+      "specular": 0.45399999618530273,
+      "smoothness": 0.257999986410141,
+      "metallic": 0,
+      "shadowLUT": true,
+      "baseColor": "T_actor_lastrite_body_01_D"
+    },
+    "M_actor_lastrite_cloth_05": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.5,
+      "metallic": 0,
+      "metallicWorkflow": true,
+      "noRamp": true,
+      "baseColor": "T_actor_lastrite_cloth_01_D"
+    },
+    "M_actor_lastrite_face_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1.399999976158142,
+      "specular": 0,
+      "smoothness": 1,
+      "metallic": 0,
+      "shadowLUT": true,
+      "baseColor": "T_actor_lastrite_face_01_D"
+    },
+    "M_actor_lastrite_hair_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1.100000023841858,
+      "specular": 1,
+      "smoothness": 1,
+      "metallic": 0,
+      "baseColor": "T_actor_lastrite_hair_01_D"
+    },
+    "M_actor_lastrite_hairt_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1.100000023841858,
+      "specular": 1,
+      "smoothness": 1,
+      "metallic": 0,
+      "baseColor": "T_actor_lastrite_hair_01_D"
+    },
+    "M_actor_lastrite_iris_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1,
+      "specular": 0,
+      "smoothness": 0,
+      "metallic": 0,
+      "iris": {
+        "outer": [
+          1.7208,
+          1.7208,
+          1.7208
+        ],
+        "highlight": [
+          2.9961,
+          2.2222,
+          0.9098
+        ],
+        "normalScale": 1,
+        "matcap": [
+          0,
+          0.8941,
+          2.9961,
+          0.949
+        ]
+      },
+      "baseColor": "T_actor_lastrite_iris_01_D"
+    },
+    "M_actor_lastrite_cloth_03": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.4000000059604645,
+      "metallic": 0,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_lastrite_body_01_D"
+    },
+    "M_actor_lastrite_cloth_01": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.5,
+      "metallic": 0,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_lastrite_cloth_01_D"
+    },
+    "M_actor_lastrite_cloth_02": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.5,
+      "metallic": 0.5360000133514404,
+      "shadowLUT": true,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_lastrite_cloth_01_D"
+    },
+    "M_actor_lastrite_brow_01": {
+      "shadowBrightness": 0.800000011920929,
+      "shadowSaturation": 1,
+      "specular": 0,
+      "smoothness": 0,
+      "metallic": 0,
+      "shadowLUT": true,
+      "baseColor": "T_actor_lastrite_face_01_D"
+    },
+    "M_actor_lastrite_cloth_04": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.5,
+      "metallic": 0,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_lastrite_cloth_01_D"
+    }
+  },
+  "lifeng": {
+    "M_actor_lifeng_cloth_01": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.5479999780654907,
+      "metallic": 0.335999995470047,
+      "shadowLUT": true,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_lifeng_cloth_01_D"
+    },
+    "M_actor_lifeng_cloth_02": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.5,
+      "metallic": 0,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_lifeng_cloth_02_D"
+    },
+    "M_actor_lifeng_body_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1.399999976158142,
+      "specular": 0.45399999618530273,
+      "smoothness": 0.257999986410141,
+      "metallic": 0,
+      "baseColor": "T_actor_lifeng_body_01_D"
+    },
+    "M_actor_lifeng_brow_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1.399999976158142,
+      "specular": 0,
+      "smoothness": 0,
+      "metallic": 0,
+      "baseColor": "T_actor_lifeng_face_01_D"
+    },
+    "M_actor_lifeng_iris_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1.399999976158142,
+      "specular": 0,
+      "smoothness": 0,
+      "metallic": 0,
+      "iris": {
+        "outer": [
+          1.002,
+          1.002,
+          1.002
+        ],
+        "highlight": [
+          1,
+          1,
+          1
+        ],
+        "normalScale": 1,
+        "matcap": [
+          0.2453,
+          0.2453,
+          0.2453,
+          1
+        ]
+      },
+      "baseColor": "T_actor_lifeng_iris_01_D"
+    },
+    "M_actor_lifeng_face_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1.399999976158142,
+      "specular": 1,
+      "smoothness": 0.5,
+      "metallic": 0,
+      "baseColor": "T_actor_lifeng_face_01_D"
+    },
+    "M_actor_lifeng_hair_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 0.5,
+      "specular": 1,
+      "smoothness": 0.5,
+      "metallic": 0,
+      "baseColor": "T_actor_lifeng_hair_01_D"
+    },
+    "M_actor_lifeng_hairt_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 0.5,
+      "specular": 1,
+      "smoothness": 0.5,
+      "metallic": 0,
+      "baseColor": "T_actor_lifeng_hair_01_D"
+    }
+  },
+  "liino": {
+    "M_actor_liino_cloth_03": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.2939999997615814,
+      "metallic": 0,
+      "shadowLUT": true,
+      "baseColor": "T_actor_liino_cloth_01_D"
+    },
+    "M_actor_liino_cloth_04": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.5,
+      "metallic": 0.5360000133514404,
+      "shadowLUT": true,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_liino_cloth_01_D"
+    },
+    "M_actor_liino_body_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1.5,
+      "specular": 0.45399999618530273,
+      "smoothness": 0.257999986410141,
+      "metallic": 0,
+      "baseColor": "T_actor_liino_body_01_D"
+    },
+    "M_actor_liino_cloth_08": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.2939999997615814,
+      "metallic": 0,
+      "shadowLUT": true,
+      "baseColor": "T_actor_liino_cloth_01_D"
+    },
+    "M_actor_liino_cloth_09": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.8830000162124634,
+      "metallic": 0.21299999952316284,
+      "shadowLUT": true,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_liino_cloth_01_D"
+    },
+    "M_actor_liino_cloth_02": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 0.3100000023841858,
+      "smoothness": 0.3409999907016754,
+      "metallic": 0,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_liino_cloth_01_D"
+    },
+    "M_actor_liino_cloth_06": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.04100000113248825,
+      "metallic": 0,
+      "baseColor": "T_actor_liino_cloth_01_D"
+    },
+    "M_actor_liino_face_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1.5,
+      "specular": 0.45399999618530273,
+      "smoothness": 0.257999986410141,
+      "metallic": 0,
+      "baseColor": "T_actor_liino_face_01_D"
+    },
+    "M_actor_liino_iris_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1.399999976158142,
+      "specular": 0,
+      "smoothness": 0,
+      "metallic": 0,
+      "iris": {
+        "outer": [
+          4.2371,
+          2.9061,
+          3.3497
+        ],
+        "highlight": [
+          1.6989,
+          0.6433,
+          2.1185
+        ],
+        "normalScale": 1,
+        "matcap": [
+          0.2706,
+          0.1647,
+          0.749,
+          0.6824
+        ]
+      },
+      "baseColor": "T_actor_liino_iris_01_D"
+    },
+    "M_actor_liino_hair_01": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 1,
+      "metallic": 1,
+      "baseColor": "T_actor_liino_hair_01_D"
+    },
+    "M_actor_liino_hairt_01": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 1,
+      "metallic": 1,
+      "baseColor": "T_actor_liino_hair_01_D"
+    },
+    "M_actor_liino_brow_01": {
+      "shadowBrightness": 0.800000011920929,
+      "shadowSaturation": 1,
+      "specular": 0.45399999618530273,
+      "smoothness": 0.257999986410141,
+      "metallic": 0,
+      "shadowLUT": true,
+      "baseColor": "T_actor_liino_face_01_D"
+    },
+    "M_actor_liino_cloth_07": {
+      "shadowBrightness": 0.5699999928474426,
+      "shadowSaturation": 1,
+      "specular": 0.7990000247955322,
+      "smoothness": 0.16099999845027924,
+      "metallic": 0.33799999952316284,
+      "baseColor": "T_actor_liino_cloth_01_D"
+    },
+    "M_actor_liino_cloth_05": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.7490000128746033,
+      "metallic": 0.7480000257492065,
+      "metallicWorkflow": true,
+      "noRamp": true,
+      "baseColor": "T_actor_liino_cloth_01_D"
+    },
+    "M_actor_liino_cloth_01": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 0,
+      "smoothness": 0.2939999997615814,
+      "metallic": 0,
+      "shadowLUT": true,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_liino_cloth_01_D"
+    }
+  },
+  "mi-fu": {
+    "M_actor_mifu_iris_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1.399999976158142,
+      "specular": 0,
+      "smoothness": 0,
+      "metallic": 0,
+      "iris": {
+        "outer": [
+          2.2401,
+          1.5345,
+          1.7383
+        ],
+        "highlight": [
+          1.8443,
+          1.6905,
+          1.6512
+        ],
+        "normalScale": 1.5,
+        "matcap": [
+          0.8415,
+          0.1889,
+          0.6421,
+          0.698
+        ]
+      },
+      "baseColor": "T_actor_mifu_iris_01_D"
+    },
+    "M_actor_mifu_cloth_02": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 0.3140000104904175,
+      "smoothness": 0.3240000009536743,
+      "metallic": 0,
+      "shadowLUT": true,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_mifu_cloth_02_D"
+    },
+    "M_actor_mifu_cloth_03": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 0.800000011920929,
+      "smoothness": 0.5,
+      "metallic": 0.5,
+      "shadowLUT": true,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_mifu_cloth_01_D"
+    },
+    "M_actor_mifu_brow_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1.399999976158142,
+      "specular": 0,
+      "smoothness": 0.257999986410141,
+      "metallic": 0,
+      "shadowLUT": true,
+      "baseColor": "T_actor_mifu_face_01_D"
+    },
+    "M_actor_mifu_body_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1.399999976158142,
+      "specular": 0.45399999618530273,
+      "smoothness": 0.257999986410141,
+      "metallic": 0,
+      "shadowLUT": true,
+      "baseColor": "T_actor_mifu_body_01_D"
+    },
+    "M_actor_mifu_hair_02": {
+      "shadowBrightness": 0.699999988079071,
+      "shadowSaturation": 1,
+      "specular": 0,
+      "smoothness": 0,
+      "metallic": 0,
+      "baseColor": "T_actor_mifu_hair_01_D"
+    },
+    "M_actor_mifu_hair_01": {
+      "shadowBrightness": 0.6499999761581421,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 1,
+      "metallic": 0,
+      "baseColor": "T_actor_mifu_hair_01_D"
+    },
+    "M_actor_mifu_hairt_01": {
+      "shadowBrightness": 0.6499999761581421,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 1,
+      "metallic": 0,
+      "baseColor": "T_actor_mifu_hair_01_D"
+    },
+    "M_actor_mifu_cloth_01": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.5,
+      "metallic": 0,
+      "shadowLUT": true,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_mifu_cloth_01_D"
+    },
+    "M_actor_mifu_face_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1.2000000476837158,
+      "specular": 0.45399999618530273,
+      "smoothness": 0.257999986410141,
+      "metallic": 0,
+      "shadowLUT": true,
+      "baseColor": "T_actor_mifu_face_01_D"
+    }
+  },
+  "perlica": {
+    "M_actor_pelica_cloth_02": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.5,
+      "metallic": 0,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_pelica_cloth_02_D"
+    },
+    "M_actor_pelica_cloth_01": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.3269999921321869,
+      "metallic": 0,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_pelica_cloth_01_D"
+    },
+    "M_actor_pelica_face_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1.399999976158142,
+      "specular": 0,
+      "smoothness": 1,
+      "metallic": 0,
+      "shadowLUT": true,
+      "baseColor": "T_actor_pelica_face_01_D"
+    },
+    "M_actor_pelica_cloth_04": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.3269999921321869,
+      "metallic": 0,
+      "metallicWorkflow": true,
+      "noRamp": true,
+      "baseColor": "T_actor_pelica_cloth_01_D"
+    },
+    "M_actor_pelica_brow_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1.399999976158142,
+      "specular": 0,
+      "smoothness": 0.5,
+      "metallic": 0,
+      "shadowLUT": true,
+      "baseColor": "T_actor_pelica_face_01_D"
+    },
+    "M_actor_pelica_hair_01": {
+      "shadowBrightness": 0.6000000238418579,
+      "shadowSaturation": 1,
+      "specular": 0,
+      "smoothness": 0.699999988079071,
+      "metallic": 0,
+      "baseColor": "T_actor_pelica_hair_01_D"
+    },
+    "M_actor_pelica_hairt_01": {
+      "shadowBrightness": 0.6000000238418579,
+      "shadowSaturation": 1,
+      "specular": 0,
+      "smoothness": 0.699999988079071,
+      "metallic": 0,
+      "baseColor": "T_actor_pelica_hair_01_D"
+    },
+    "M_actor_pelica_body_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1.399999976158142,
+      "specular": 0.45399999618530273,
+      "smoothness": 0.257999986410141,
+      "metallic": 0,
+      "shadowLUT": true,
+      "baseColor": "T_actor_pelica_body_01_D"
+    },
+    "M_actor_pelica_iris_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1.399999976158142,
+      "specular": 0,
+      "smoothness": 0,
+      "metallic": 0,
+      "iris": {
+        "outer": [
+          2.2401,
+          1.5345,
+          1.7383
+        ],
+        "highlight": [
+          1.6415,
+          1.7671,
+          1.8443
+        ],
+        "normalScale": 0.8999999761581421,
+        "matcap": [
+          0.2395,
+          0.3598,
+          0.8189,
+          0.698
+        ]
+      },
+      "baseColor": "T_actor_pelica_iris_01_D"
+    },
+    "M_actor_pelica_cloth_03": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.5,
+      "metallic": 0,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_pelica_cloth_02_D"
+    }
+  },
+  "pogranichnik": {
+    "M_actor_pograni_hair_01": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.5,
+      "metallic": 0,
+      "baseColor": "T_actor_pograni_hair_01_D"
+    },
+    "M_actor_pograni_hairt_01": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.5,
+      "metallic": 0,
+      "baseColor": "T_actor_pograni_hair_01_D"
+    },
+    "M_actor_pograni_body_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1.399999976158142,
+      "specular": 0.45399999618530273,
+      "smoothness": 0.25,
+      "metallic": 0,
+      "baseColor": "T_actor_pograni_body_01_D"
+    },
+    "M_actor_pograni_cloth_04": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.5,
+      "metallic": 0.5360000133514404,
+      "shadowLUT": true,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_pograni_cloth_02_D"
+    },
+    "M_wpn_misc_0035_02": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.609000027179718,
+      "metallic": 0.625,
+      "metallicWorkflow": true,
+      "noRamp": true,
+      "baseColor": "T_wpn_misc_0035_02_D"
+    },
+    "M_actor_pograni_cloth_02": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 0.5,
+      "smoothness": 0.5,
+      "metallic": 0.44999998807907104,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_pograni_cloth_01_D"
+    },
+    "M_actor_pograni_cloth_03": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.5,
+      "metallic": 0.5360000133514404,
+      "shadowLUT": true,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_pograni_cloth_02_D"
+    },
+    "M_actor_pograni_iris_01": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 0,
+      "smoothness": 0,
+      "metallic": 0,
+      "iris": {
+        "outer": [
+          3.4729,
+          2.197,
+          1.9592
+        ],
+        "highlight": [
+          0.5019,
+          0.1089,
+          0.1089
+        ],
+        "normalScale": 0.800000011920929,
+        "matcap": [
+          0.4868,
+          0.0799,
+          0.0925,
+          0.3961
+        ]
+      },
+      "baseColor": "T_actor_pograni_iris_01_D"
+    },
+    "M_actor_pograni_brow_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1,
+      "specular": 0,
+      "smoothness": 0,
+      "metallic": 0,
+      "shadowLUT": true,
+      "baseColor": "T_actor_pograni_face_01_D"
+    },
+    "M_actor_pograni_hair_02": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.5,
+      "metallic": 0,
+      "baseColor": "T_actor_pograni_hair_01_D"
+    },
+    "M_actor_pograni_cloth_01": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 0.5,
+      "smoothness": 0.5,
+      "metallic": 0.44999998807907104,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_pograni_cloth_01_D"
+    },
+    "M_actor_pograni_face_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1.399999976158142,
+      "specular": 1,
+      "smoothness": 0.25,
+      "metallic": 0,
+      "baseColor": "T_actor_pograni_face_01_D"
+    }
+  },
+  "purrchena": {
+    "M_actor_purrchena_cloth_05": {
+      "shadowBrightness": 0.6000000238418579,
+      "shadowSaturation": 1,
+      "specular": 0,
+      "smoothness": 0,
+      "metallic": 0,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_purrchena_cloth_01_D"
+    },
+    "M_actor_purrchena_fur_02": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 0,
+      "smoothness": 0,
+      "metallic": 0,
+      "baseColor": "T_actor_ardelia_fur_02_D"
+    },
+    "M_actor_purrchena_eye_01": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0,
+      "metallic": 0,
+      "metallicWorkflow": true,
+      "noRamp": true,
+      "baseColor": "T_actor_purrchena_eye_01_D"
+    },
+    "M_actor_purrchena_cloth_01": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.5590000152587891,
+      "metallic": 0,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_purrchena_cloth_01_D"
+    },
+    "M_actor_purrchena_cloth_04": {
+      "shadowBrightness": 0.75,
+      "shadowSaturation": 1,
+      "specular": 0,
+      "smoothness": 0,
+      "metallic": 0,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_purrchena_cloth_01_D"
+    },
+    "M_actor_purrchena_fur_01": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 0,
+      "smoothness": 0,
+      "metallic": 0,
+      "baseColor": "T_actor_ardelia_fur_02_D"
+    },
+    "M_actor_purrchena_body_01": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0,
+      "metallic": 0,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_purrchena_body_01_D"
+    },
+    "M_actor_purrchena_body_02": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 0,
+      "smoothness": 0,
+      "metallic": 0,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_purrchena_body_02_D"
+    },
+    "M_actor_purrchena_cloth_03": {
+      "shadowBrightness": 0.8500000238418579,
+      "shadowSaturation": 1,
+      "specular": 0,
+      "smoothness": 0,
+      "metallic": 0,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_purrchena_cloth_01_D"
+    },
+    "M_actor_purrchena_fur_03": {
+      "shadowBrightness": 0.699999988079071,
+      "shadowSaturation": 1,
+      "specular": 0,
+      "smoothness": 0,
+      "metallic": 0,
+      "baseColor": "T_actor_ardelia_fur_02_D"
+    },
+    "M_actor_purrchena_cloth_02": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0,
+      "metallic": 0,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_purrchena_cloth_01_D"
+    },
+    "M_actor_purrchena_furcard_01": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 0.8460000157356262,
+      "smoothness": 0,
+      "metallic": 0,
+      "baseColor": "T_actor_purrchena_body_01_D"
+    },
+    "M_actor_purrchena_eye_02": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 1,
+      "metallic": 0,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_purrchena_cloth_01_D"
+    }
+  },
+  "rossi": {
+    "M_actor_wulfa_cloth_01": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.31700000166893005,
+      "metallic": 0,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_wulfa_cloth_01_D"
+    },
+    "M_actor_wulfa_cloth_03": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.31700000166893005,
+      "metallic": 1,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_wulfa_cloth_01_D"
+    },
+    "M_actor_wulfa_iris_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1.399999976158142,
+      "specular": 0,
+      "smoothness": 0,
+      "metallic": 0,
+      "iris": {
+        "outer": [
+          1,
+          1,
+          1
+        ],
+        "highlight": [
+          2.4336,
+          1.8347,
+          0.5351
+        ],
+        "normalScale": 1.2999999523162842,
+        "matcap": [
+          0,
+          0.3641,
+          1.1785,
+          0.549
+        ]
+      },
+      "baseColor": "T_actor_wulfa_iris_01_D"
+    },
+    "M_actor_wulfa_cloth_02": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.45100000500679016,
+      "metallic": 1,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_wulfa_cloth_02_D"
+    },
+    "M_actor_wulfa_face_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1.399999976158142,
+      "specular": 0.45399999618530273,
+      "smoothness": 0.257999986410141,
+      "metallic": 0,
+      "shadowLUT": true,
+      "baseColor": "T_actor_wulfa_face_01_D"
+    },
+    "M_actor_wulfa_hair_01": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 1,
+      "metallic": 0.6309999823570251,
+      "shadowLUT": true,
+      "baseColor": "T_actor_wulfa_hair_01_D"
+    },
+    "M_actor_wulfa_hairt_01": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 1,
+      "metallic": 0.6309999823570251,
+      "shadowLUT": true,
+      "baseColor": "T_actor_wulfa_hair_01_D"
+    },
+    "M_actor_wulfa_hair_02": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.503000020980835,
+      "metallic": 0,
+      "shadowLUT": true,
+      "baseColor": "T_actor_wulfa_hair_02_D"
+    },
+    "M_actor_wulfa_hairt_02": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.503000020980835,
+      "metallic": 0,
+      "shadowLUT": true,
+      "baseColor": "T_actor_wulfa_hair_02_D"
+    },
+    "M_actor_wulfa_eyebrow_01": {
+      "shadowBrightness": 0.800000011920929,
+      "shadowSaturation": 1,
+      "specular": 0,
+      "smoothness": 0,
+      "metallic": 0,
+      "shadowLUT": true,
+      "baseColor": "T_actor_wulfa_face_01_D"
+    },
+    "M_actor_wulfa_cloth_04": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.31700000166893005,
+      "metallic": 1,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_wulfa_hair_02_D"
+    },
+    "M_actor_wulfa_body_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1.399999976158142,
+      "specular": 0.45399999618530273,
+      "smoothness": 0.257999986410141,
+      "metallic": 0,
+      "shadowLUT": true,
+      "baseColor": "T_actor_wulfa_body_01_D"
+    }
+  },
+  "si": {
+    "M_actor_jsspsi_iris_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1.399999976158142,
+      "specular": 0,
+      "smoothness": 0,
+      "metallic": 0,
+      "iris": {
+        "outer": [
+          2,
+          2,
+          2
+        ],
+        "highlight": [
+          0.8811,
+          0.9992,
+          1
+        ],
+        "normalScale": 1.472000002861023,
+        "matcap": [
+          0.3817,
+          1.0337,
+          2.3253,
+          0.498
+        ]
+      },
+      "baseColor": "T_actor_jsspsi_iris_01_D"
+    },
+    "M_actor_jsspsi_body_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1,
+      "specular": 0.45399999618530273,
+      "smoothness": 0.257999986410141,
+      "metallic": 0,
+      "shadowLUT": true,
+      "baseColor": "T_actor_jsspsi_body_01_D"
+    },
+    "M_actor_jsspsi_cloth_02": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 0.5,
+      "smoothness": 0.34299999475479126,
+      "metallic": 0.8090000152587891,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_jsspsi_cloth_02_D"
+    },
+    "M_actor_jsspsi_cloth_04": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.5,
+      "metallic": 0,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_jsspsi_cloth_04_D"
+    },
+    "M_actor_jsspsi_cloth_01": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 0.5,
+      "smoothness": 0.34299999475479126,
+      "metallic": 0.8090000152587891,
+      "baseColor": "T_actor_jsspsi_cloth_01_D"
+    },
+    "M_actor_jsspsi_hair_01": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1.1200000047683716,
+      "specular": 1,
+      "smoothness": 1,
+      "metallic": 0,
+      "baseColor": "T_actor_jsspsi_hair_01_D"
+    },
+    "M_actor_jsspsi_hairt_01": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1.1200000047683716,
+      "specular": 1,
+      "smoothness": 1,
+      "metallic": 0,
+      "baseColor": "T_actor_jsspsi_hair_01_D"
+    },
+    "M_actor_jsspsi_face_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1.399999976158142,
+      "specular": 0.45399999618530273,
+      "smoothness": 0.257999986410141,
+      "metallic": 0,
+      "shadowLUT": true,
+      "baseColor": "T_actor_jsspsi_face_01_D"
+    },
+    "M_actor_jsspsi_brow_01": {
+      "shadowBrightness": 0.800000011920929,
+      "shadowSaturation": 1,
+      "specular": 0,
+      "smoothness": 0.257999986410141,
+      "metallic": 0,
+      "shadowLUT": true,
+      "baseColor": "T_actor_jsspsi_face_01_D"
+    },
+    "M_actor_jsspsi_cloth_03": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.5,
+      "metallic": 0,
+      "baseColor": "T_actor_jsspsi_cloth_01_D"
+    }
+  },
+  "snowshine": {
+    "M_actor_aurora_cloth_04": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.4059999883174896,
+      "metallic": 0.8389999866485596,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_aurora_cloth_04_D"
+    },
+    "M_actor_aurora_iris_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1,
+      "specular": 0,
+      "smoothness": 0,
+      "metallic": 0,
+      "iris": {
+        "outer": [
+          2.1874,
+          2.5512,
+          2.5936
+        ],
+        "highlight": [
+          0,
+          5.1023,
+          8.4742
+        ],
+        "normalScale": 0.8999999761581421,
+        "matcap": [
+          0.2009,
+          0.3272,
+          0.766,
+          1
+        ]
+      },
+      "baseColor": "T_actor_aurora_iris_01_D"
+    },
+    "M_actor_aurora_eyebrow_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1,
+      "specular": 0,
+      "smoothness": 0,
+      "metallic": 0,
+      "baseColor": "T_actor_aurora_face_01_D"
+    },
+    "M_actor_aurora_hair_01": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1.100000023841858,
+      "specular": 1,
+      "smoothness": 1,
+      "metallic": 0,
+      "baseColor": "T_actor_aurora_hair_01_D"
+    },
+    "M_actor_aurora_hair_02": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1.100000023841858,
+      "specular": 0,
+      "smoothness": 0.10000000149011612,
+      "metallic": 0,
+      "baseColor": "T_actor_aurora_hair_01_D"
+    },
+    "M_actor_aurora_face_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1.399999976158142,
+      "specular": 0,
+      "smoothness": 1,
+      "metallic": 0,
+      "shadowLUT": true,
+      "baseColor": "T_actor_aurora_face_01_D"
+    },
+    "M_actor_aurora_cloth_01": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.4059999883174896,
+      "metallic": 0.8389999866485596,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_aurora_cloth_01_D"
+    },
+    "M_actor_aurora_hairt_01": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1.100000023841858,
+      "specular": 1,
+      "smoothness": 1,
+      "metallic": 0,
+      "baseColor": "T_actor_aurora_hair_01_D"
+    },
+    "M_actor_aurora_cloth_03": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.4059999883174896,
+      "metallic": 0.8389999866485596,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_aurora_cloth_01_D"
+    },
+    "M_actor_aurora_body_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1.399999976158142,
+      "specular": 0.45399999618530273,
+      "smoothness": 0.257999986410141,
+      "metallic": 0,
+      "shadowLUT": true,
+      "baseColor": "T_actor_aurora_body_01_D"
+    },
+    "M_actor_aurora_cloth_02": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.4059999883174896,
+      "metallic": 0.8389999866485596,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_aurora_cloth_02_D"
+    }
+  },
+  "tangtang": {
+    "M_actor_tangtang_body_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1,
+      "specular": 0,
+      "smoothness": 1,
+      "metallic": 0,
+      "shadowLUT": true,
+      "baseColor": "T_actor_tangtang_body_01_D"
+    },
+    "M_actor_tangtang_cloth_03": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.5,
+      "metallic": 0.5360000133514404,
+      "shadowLUT": true,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_tangtang_cloth_02_D"
+    },
+    "M_actor_tangtang_face_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1.399999976158142,
+      "specular": 0,
+      "smoothness": 1,
+      "metallic": 0,
+      "shadowLUT": true,
+      "baseColor": "T_actor_tangtang_face_01_D"
+    },
+    "M_actor_tangtang_iris_02": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1.399999976158142,
+      "specular": 0,
+      "smoothness": 0,
+      "metallic": 0,
+      "iris": {
+        "outer": [
+          2.9961,
+          2.9961,
+          2.9961
+        ],
+        "highlight": [
+          0.6706,
+          0.7216,
+          0.749
+        ],
+        "normalScale": 1,
+        "matcap": [
+          0.5225,
+          2.4946,
+          2.345,
+          0.502
+        ]
+      },
+      "baseColor": "T_actor_tangtang_iris_02_D"
+    },
+    "M_actor_tangtang_cloth_04": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.2939999997615814,
+      "metallic": 0,
+      "shadowLUT": true,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_tangtang_cloth_01_D"
+    },
+    "M_actor_tangtang_hair_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1.100000023841858,
+      "specular": 1,
+      "smoothness": 1,
+      "metallic": 0,
+      "baseColor": "T_actor_tangtang_hair_01_D"
+    },
+    "M_actor_tangtang_hairt_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1.100000023841858,
+      "specular": 1,
+      "smoothness": 1,
+      "metallic": 0,
+      "baseColor": "T_actor_tangtang_hair_01_D"
+    },
+    "M_actor_tangtang_iris_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1.399999976158142,
+      "specular": 0,
+      "smoothness": 0,
+      "metallic": 0,
+      "iris": {
+        "outer": [
+          2.9961,
+          2.9961,
+          2.9961
+        ],
+        "highlight": [
+          0.8848,
+          0.9521,
+          0.9883
+        ],
+        "normalScale": 1,
+        "matcap": [
+          0.3817,
+          1.0337,
+          2.3253,
+          0.498
+        ]
+      },
+      "baseColor": "T_actor_tangtang_iris_01_D"
+    },
+    "M_actor_tangtang_furhair_01": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.2939999997615814,
+      "metallic": 0,
+      "shadowLUT": true,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_tangtang_hair_01_D"
+    },
+    "M_actor_tangtang_fur_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1.100000023841858,
+      "specular": 0,
+      "smoothness": 0.10000000149011612,
+      "metallic": 0,
+      "baseColor": "T_actor_tangtang_hair_01_D"
+    },
+    "M_actor_tangtang_brow_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1.399999976158142,
+      "specular": 0,
+      "smoothness": 0.5,
+      "metallic": 0,
+      "shadowLUT": true,
+      "baseColor": "T_actor_tangtang_face_01_D"
+    },
+    "M_actor_tangtang_cloth_01": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.2939999997615814,
+      "metallic": 0,
+      "shadowLUT": true,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_tangtang_cloth_01_D"
+    },
+    "M_actor_tangtang_cloth_02": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.5,
+      "metallic": 1,
+      "shadowLUT": true,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_tangtang_cloth_02_D"
+    }
+  },
+  "typhoeus": {
+    "M_actor_typhoea_face_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1.399999976158142,
+      "specular": 0.45399999618530273,
+      "smoothness": 0.257999986410141,
+      "metallic": 0,
+      "shadowLUT": true,
+      "baseColor": "T_actor_typhoea_face_01_D"
+    },
+    "M_actor_typhoea_brow_01": {
+      "shadowBrightness": 0.800000011920929,
+      "shadowSaturation": 1,
+      "specular": 0,
+      "smoothness": 0,
+      "metallic": 0,
+      "shadowLUT": true,
+      "baseColor": "T_actor_typhoea_face_01_D"
+    },
+    "M_actor_typhoea_cloth_02": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.7329999804496765,
+      "metallic": 0.5249999761581421,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_typhoea_cloth_02_D"
+    },
+    "M_actor_typhoea_iris_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1.399999976158142,
+      "specular": 0,
+      "smoothness": 0,
+      "metallic": 0,
+      "iris": {
+        "outer": [
+          4.2371,
+          2.9061,
+          3.3497
+        ],
+        "highlight": [
+          1.5131,
+          2.7236,
+          4.2871
+        ],
+        "normalScale": 1,
+        "matcap": [
+          0,
+          0.2164,
+          0.601,
+          0.549
+        ]
+      },
+      "baseColor": "T_actor_typhoea_iris_01_D"
+    },
+    "M_actor_typhoea_hair_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1.100000023841858,
+      "specular": 1,
+      "smoothness": 1,
+      "metallic": 0,
+      "baseColor": "T_actor_typhoea_hair_01_D"
+    },
+    "M_actor_typhoea_hairt_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1.100000023841858,
+      "specular": 1,
+      "smoothness": 1,
+      "metallic": 0,
+      "baseColor": "T_actor_typhoea_hair_01_D"
+    },
+    "M_actor_typhoea_body_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1,
+      "specular": 0.45399999618530273,
+      "smoothness": 0.257999986410141,
+      "metallic": 0,
+      "shadowLUT": true,
+      "baseColor": "T_actor_typhoea_body_01_D"
+    },
+    "M_actor_typhoea_cloth_01": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0,
+      "metallic": 0,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_typhoea_cloth_01_D"
+    },
+    "M_actor_typhoea_cloth_07": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.5,
+      "metallic": 0.5360000133514404,
+      "shadowLUT": true,
+      "baseColor": "T_actor_typhoea_cloth_06_D"
+    },
+    "M_actor_typhoea_cloth_03": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0,
+      "metallic": 0,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_typhoea_cloth_01_D"
+    },
+    "M_actor_typhoea_cloth_06": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.28600001335144043,
+      "metallic": 0,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_typhoea_cloth_06_D"
+    },
+    "M_actor_typhoea_cloth_05": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.28600001335144043,
+      "metallic": 0,
+      "baseColor": "T_actor_typhoea_cloth_02_D"
+    },
+    "M_actor_typhoea_cloth_04": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.8270000219345093,
+      "metallic": 0.3330000042915344,
+      "metallicWorkflow": true,
+      "noRamp": true,
+      "baseColor": "T_actor_typhoea_cloth_02_D"
+    }
+  },
+  "wulfgard": {
+    "M_actor_wolfgd_cloth_04": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.7429999709129333,
+      "metallic": 1,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_wolfgd_cloth_04_D"
+    },
+    "M_actor_wolfgd_iris_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1.399999976158142,
+      "specular": 0,
+      "smoothness": 0,
+      "metallic": 0,
+      "iris": {
+        "outer": [
+          2.1185,
+          2.1185,
+          2.1185
+        ],
+        "highlight": [
+          1,
+          1,
+          1
+        ],
+        "normalScale": 0.8999999761581421,
+        "matcap": [
+          0.2275,
+          0.3059,
+          0.851,
+          0.3961
+        ]
+      },
+      "baseColor": "T_actor_wolfgd_iris_01_D"
+    },
+    "M_actor_wolfgd_cloth_03": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.4269999861717224,
+      "metallic": 1,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_wolfgd_cloth_03_D"
+    },
+    "M_actor_wolfgd_hair_02": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.5,
+      "metallic": 0,
+      "baseColor": "T_actor_wolfgd_hair_02_D"
+    },
+    "M_actor_wolfgd_hair_01": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.5,
+      "metallic": 0,
+      "baseColor": "T_actor_wolfgd_hair_01_D"
+    },
+    "M_actor_wolfgd_hairt_01": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.5,
+      "metallic": 0,
+      "baseColor": "T_actor_wolfgd_hair_01_D"
+    },
+    "M_actor_wolfgd_tail_01": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.05700000002980232,
+      "metallic": 0,
+      "baseColor": "T_actor_wolfgd_tail_01_D"
+    },
+    "M_actor_wolfgd_tail_02": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.05700000002980232,
+      "metallic": 0,
+      "baseColor": "T_actor_wolfgd_tail_01_D"
+    },
+    "M_actor_wolfgd_cloth_02": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 0.5,
+      "smoothness": 0.5,
+      "metallic": 0.44999998807907104,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_wolfgd_cloth_02_D"
+    },
+    "M_actor_wolfgd_body_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1.399999976158142,
+      "specular": 0.45399999618530273,
+      "smoothness": 0.25,
+      "metallic": 0,
+      "baseColor": "T_actor_wolfgd_body_01_D"
+    },
+    "M_actor_wolfgd_eyebrow_01": {
+      "shadowBrightness": 0.800000011920929,
+      "shadowSaturation": 1,
+      "specular": 0,
+      "smoothness": 0,
+      "metallic": 0,
+      "baseColor": "T_actor_wolfgd_face_01_D"
+    },
+    "M_actor_wolfgd_cloth_01": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 0.5,
+      "smoothness": 0.5,
+      "metallic": 0.5,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_wolfgd_cloth_01_D"
+    },
+    "M_actor_wolfgd_face_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1.399999976158142,
+      "specular": 1,
+      "smoothness": 0.25,
+      "metallic": 0,
+      "baseColor": "T_actor_wolfgd_face_01_D"
+    },
+    "M_actor_wolfgd_tail_03": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.11500000208616257,
+      "metallic": 0,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_wolfgd_tail_01_D"
+    }
+  },
+  "xaihi": {
+    "M_actor_seraph_cloth_03": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.7549999952316284,
+      "metallic": 0,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_seraph_cloth_01_D"
+    },
+    "M_actor_seraph_eye_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1.399999976158142,
+      "specular": 0,
+      "smoothness": 0,
+      "metallic": 0,
+      "iris": {
+        "outer": [
+          2.2486,
+          1.8229,
+          1.592
+        ],
+        "highlight": [
+          2.8706,
+          2.9961,
+          2.6667
+        ],
+        "normalScale": 1,
+        "matcap": [
+          0.2256,
+          0.6679,
+          0.3053,
+          1
+        ]
+      },
+      "baseColor": "T_actor_seraph_eye_01_D"
+    },
+    "M_actor_seraph_body_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1.399999976158142,
+      "specular": 0.45399999618530273,
+      "smoothness": 0.257999986410141,
+      "metallic": 0,
+      "shadowLUT": true,
+      "baseColor": "T_actor_seraph_body_01_D"
+    },
+    "M_actor_seraph_hair_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1.399999976158142,
+      "specular": 1,
+      "smoothness": 1,
+      "metallic": 0,
+      "baseColor": "T_actor_seraph_hair_01_D"
+    },
+    "M_actor_seraph_hairt_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1.399999976158142,
+      "specular": 1,
+      "smoothness": 1,
+      "metallic": 0,
+      "baseColor": "T_actor_seraph_hair_01_D"
+    },
+    "M_actor_seraph_cloth_01": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.5,
+      "metallic": 0,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_seraph_cloth_01_D"
+    },
+    "M_actor_seraph_face_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1.399999976158142,
+      "specular": 1,
+      "smoothness": 0.5,
+      "metallic": 0,
+      "shadowLUT": true,
+      "baseColor": "T_actor_seraph_face_01_D"
+    },
+    "M_actor_seraph_cloth_02": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.8759999871253967,
+      "metallic": 0,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_seraph_cloth_01_D"
+    },
+    "M_actor_seraph_brow_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1.399999976158142,
+      "specular": 0,
+      "smoothness": 0,
+      "metallic": 0,
+      "shadowLUT": true,
+      "baseColor": "T_actor_seraph_face_01_D"
+    },
+    "M_actor_endminf_cloth_04": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.5,
+      "metallic": 0,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_endminf_cloth_04_D"
+    }
+  },
+  "yvonne": {
+    "M_actor_yvonne_face_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1.399999976158142,
+      "specular": 0,
+      "smoothness": 0,
+      "metallic": 0,
+      "shadowLUT": true,
+      "baseColor": "T_actor_yvonne_face_01_D"
+    },
+    "M_actor_yvonne_iris_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1.399999976158142,
+      "specular": 0,
+      "smoothness": 0,
+      "metallic": 0,
+      "iris": {
+        "outer": [
+          2.1185,
+          2.1185,
+          2.1185
+        ],
+        "highlight": [
+          2.9961,
+          2.7922,
+          1.898
+        ],
+        "normalScale": 1.2000000476837158,
+        "matcap": [
+          0.1548,
+          0.3962,
+          0.2621,
+          0.698
+        ]
+      },
+      "baseColor": "T_actor_yvonne_iris_01_D"
+    },
+    "M_actor_yvonne_brow_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1.399999976158142,
+      "specular": 0,
+      "smoothness": 0,
+      "metallic": 0,
+      "shadowLUT": true,
+      "baseColor": "T_actor_yvonne_face_01_D"
+    },
+    "M_actor_yvonne_cloth_02": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.5,
+      "metallic": 0,
+      "shadowLUT": true,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_yvonne_cloth_02_D"
+    },
+    "M_actor_yvonne_cloth_01": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.5,
+      "metallic": 0,
+      "shadowLUT": true,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_yvonne_cloth_01_D"
+    },
+    "M_actor_yvonne_hair_01": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.5,
+      "metallic": 0,
+      "shadowLUT": true,
+      "baseColor": "T_actor_yvonne_hair_01_D"
+    },
+    "M_actor_yvonne_hairt_01": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.5,
+      "metallic": 0,
+      "shadowLUT": true,
+      "baseColor": "T_actor_yvonne_hair_01_D"
+    },
+    "M_actor_yvonne_cloth_04": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.5,
+      "metallic": 0,
+      "metallicWorkflow": true,
+      "noRamp": true,
+      "baseColor": "T_actor_yvonne_cloth_01_D"
+    },
+    "M_actor_yvonne_body_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1.399999976158142,
+      "specular": 0.45399999618530273,
+      "smoothness": 0.257999986410141,
+      "metallic": 0,
+      "shadowLUT": true,
+      "baseColor": "T_actor_yvonne_body_01_D"
+    },
+    "M_actor_yvonne_cloth_03": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.5,
+      "metallic": 0.5360000133514404,
+      "shadowLUT": true,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_yvonne_cloth_01_D"
+    }
+  },
+  "zhuang-fangyi": {
+    "M_actor_zhuangfy_hair_01": {
+      "shadowBrightness": 0.6000000238418579,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 1,
+      "metallic": 0,
+      "baseColor": "T_actor_zhuangfy_hair_01_D"
+    },
+    "M_actor_zhuangfy_hairt_01": {
+      "shadowBrightness": 0.6000000238418579,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 1,
+      "metallic": 0,
+      "baseColor": "T_actor_zhuangfy_hair_01_D"
+    },
+    "M_actor_zhuangfy_face_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1.2000000476837158,
+      "specular": 0.45399999618530273,
+      "smoothness": 0.2630000114440918,
+      "metallic": 0,
+      "shadowLUT": true,
+      "baseColor": "T_actor_zhuangfy_face_01_D"
+    },
+    "M_actor_zhuangfy_body_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1.399999976158142,
+      "specular": 0.45399999618530273,
+      "smoothness": 0.257999986410141,
+      "metallic": 0,
+      "shadowLUT": true,
+      "baseColor": "T_actor_zhuangfy_body_01_D"
+    },
+    "M_actor_zhuangfy_iris_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1,
+      "specular": 0,
+      "smoothness": 0,
+      "metallic": 0,
+      "iris": {
+        "outer": [
+          1.6756,
+          3.0943,
+          2.3444
+        ],
+        "highlight": [
+          0.5076,
+          0.7235,
+          0.6061
+        ],
+        "normalScale": 0.9300000071525574,
+        "matcap": [
+          0.0485,
+          0.1849,
+          0.1122,
+          1
+        ]
+      },
+      "baseColor": "T_actor_zhuangfy_iris_01_D"
+    },
+    "M_actor_zhuangfy_cloth_01": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 1,
+      "smoothness": 0.30399999022483826,
+      "metallic": 0,
+      "shadowLUT": true,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_zhuangfy_cloth_01_D"
+    },
+    "M_actor_zhuangfy_cloth_02": {
+      "shadowBrightness": 0.5,
+      "shadowSaturation": 1,
+      "specular": 0,
+      "smoothness": 0.5,
+      "metallic": 0,
+      "shadowLUT": true,
+      "metallicWorkflow": true,
+      "baseColor": "T_actor_zhuangfy_cloth_01_D"
+    },
+    "M_actor_zhuangfy_brow_01": {
+      "shadowBrightness": 0.550000011920929,
+      "shadowSaturation": 1,
+      "specular": 0,
+      "smoothness": 0,
+      "metallic": 0,
+      "shadowLUT": true,
+      "baseColor": "T_actor_zhuangfy_face_01_D"
+    }
+  }
+}

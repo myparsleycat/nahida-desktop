@@ -1190,8 +1190,36 @@ float3 wwmiToon(VSOut i, float3 n, float3 v, float3 albedo) {
 }
 
 static const float EFMI_FACE_OUTLINE_DEPTH_OFFSET = 0.0236;
+static const uint EFMI_IRIS = 2;
+static const uint EFMI_SHADOW_LUT = 4;
+static const uint EFMI_EYE_MATCAP = 8;
+static const uint EFMI_METALLIC = 16;
+Texture2D efmiShadowLUT : register(t26);
+Texture2D efmiEyeMatCap : register(t27);
 
 float efmiLuma(float3 color) { return dot(color, float3(0.212673, 0.715152, 0.072175)); }
+
+float3 efmiToneMap(float3 color) {
+    // Warfarin Studio's character look operates in ACEScg before the display transfer.
+    const float3x3 toAP1 = float3x3(
+        0.613192, 0.339512, 0.047366,
+        0.070206, 0.916336, 0.013450,
+        0.020619, 0.109568, 0.869606);
+    const float3x3 fromAP1 = float3x3(
+        1.705052, -0.621791, -0.083259,
+        -0.130257, 1.140803, -0.010548,
+        -0.024003, -0.128969, 1.152972);
+    const float3 luminance = float3(0.272229, 0.674082, 0.053689);
+    float3 scene = max(mul(toAP1, color), 0);
+    scene *= lerp(0.895, 1, smoothstep(0, 0.3, dot(scene, luminance)));
+    scene = max(0, lerp(dot(scene, luminance), scene, 1.08));
+
+    float3 mapped = scene * (2.785085 * scene + 0.107772) / (scene * (2.936045 * scene + 0.887122) + 0.806889);
+    float3 rgb = mul(fromAP1, lerp(dot(mapped, luminance), mapped, 0.93));
+    float peak = max(rgb.r, max(rgb.g, rgb.b));
+    float highlight = saturate((dot(scene, luminance) - 0.5) / 1.5);
+    return saturate(lerp(rgb, saturate(rgb / max(peak, 1e-5)), highlight));
+}
 
 float4 efmiRamp(float cosine, bool hair) {
     float x = clamp(cosine, -1, 1);
@@ -1212,8 +1240,28 @@ float3 efmiRampTint(float3 color, float3 ramp) {
     return tinted * clamp(efmiLuma(color) / max(efmiLuma(tinted), 0.001), 0, 1.5);
 }
 
+float3 efmiShadowColor(float3 albedo) {
+    if ((characterUse & EFMI_SHADOW_LUT) != 0) {
+        uint width, height;
+        efmiShadowLUT.GetDimensions(width, height);
+        if (height > 1 && width == height * height) {
+            // Original textures are flipped on load. Blue slices run left to right and green rises downwards.
+            float3 coord = linearToSrgb(albedo) * (height - 1);
+            float2 slices = min(floor(coord.b) + float2(0, 1), height - 1);
+            float2 u = (slices * height + coord.r + 0.5) / width;
+            float v = (coord.g + 0.5) / height;
+            float3 lo = efmiShadowLUT.SampleLevel(linearClamp, float2(u.x, v), 0).rgb;
+            float3 hi = efmiShadowLUT.SampleLevel(linearClamp, float2(u.y, v), 0).rgb;
+            return srgbToLinear(lerp(lo, hi, frac(coord.b)));
+        }
+    }
+    float2 shadow = (characterUse & CHARACTER_VALUES) != 0 ? character[0].xy : float2(0.5, 1);
+    return max(0, lerp(efmiLuma(albedo), albedo, shadow.y)) * shadow.x;
+}
+
 void efmiTones(float3 albedo, out float3 shadowTone, out float3 deepTone) {
-    shadowTone = albedo * EFMI_SHADOW_BRIGHTNESS * 0.96 * efmiSkinLight.w;
+    // The viewer's neutral shadow brightness is 0.5.
+    shadowTone = efmiShadowColor(albedo) * (2 * EFMI_SHADOW_BRIGHTNESS) * 0.96 * efmiSkinLight.w;
     deepTone = 0.65 * shadowTone;
     float deepLuma = efmiLuma(deepTone);
     deepTone = deepLuma + 1.2 * (deepTone - deepLuma);
@@ -1307,7 +1355,29 @@ float3 efmiToon(VSOut i, float3 n, float3 geometryNormal, float3 v, float3 albed
     bool skin = (flags & FLAG_EFMI_SKIN) != 0;
     bool hair = (flags & FLAG_HAIR) != 0;
     bool eye = (flags & FLAG_EYE) != 0;
-    float4 packedMap = (flags & FLAG_LIGHT_MAP) != 0 ? lightMap.Sample(linearWrap, i.uv) : float4(0, 1, 1, 0.5);
+    float4 packedMap = float4(0, 1, 1, 0.5);
+    if (!skin && !eye && (flags & FLAG_LIGHT_MAP) != 0) {
+        packedMap = lightMap.Sample(linearWrap, i.uv);
+    } else if ((characterUse & CHARACTER_VALUES) != 0) {
+        packedMap = float4(character[1].x, character[0].z, 1, character[0].w);
+    }
+    float3 eyeTint = 1;
+    float3 eyeReflection = 0;
+    if ((characterUse & EFMI_IRIS) != 0) {
+        float2 xy = frac(i.uv) * 2 - 1;
+        float radiusSquared = dot(xy, xy);
+        bool iris = radiusSquared < 1;
+        eyeTint = (iris ? 1 : character[2].rgb) * lerp(1, character[3].rgb, diffuseAlpha);
+        if ((characterUse & EFMI_EYE_MATCAP) != 0) {
+            float3 dome = float3(-xy * character[1].y, sqrt(saturate(1 - radiusSquared)));
+            float3 reflection = perturbNormal(n, 1, i.worldPos, i.uv, iris ? dome : float3(0, 0, 1));
+            float2 uv = mul((float3x3)view, reflection).xy * 0.5 + 0.5;
+            float4 cap = efmiEyeMatCap.SampleLevel(linearClamp, uv, 0);
+            eyeReflection = iris ? srgbToLinear(cap.rgb) * character[4].a + cap.a * character[4].rgb : 0;
+            float3 irisNormal = float3(-0.125 * dome.xy, dome.z);
+            n = perturbNormal(n, 1, i.worldPos, i.uv, iris ? irisNormal : float3(0, 0, 1));
+        }
+    }
     float occlusion = eye ? 1 : efmiShadow(i.worldPos, geometryNormal);
     float surfaceCosine = dot(n, l) + EFMI_RANGE_BIAS;
     float cameraFacing = efmiRamp(dot(n, cameraBack), hair).a * packedMap.b * occlusion;
@@ -1315,7 +1385,7 @@ float3 efmiToon(VSOut i, float3 n, float3 geometryNormal, float3 v, float3 albed
     float faceRim = 0;
     float faceRimMask = 0;
     float maskCoverage = skin ? diffuseAlpha : packedMap.b;
-    float3 litTone = albedo;
+    float3 litTone = albedo * eyeTint;
     float3 right = 0;
     float edge = 1;
     if (face) {
@@ -1343,8 +1413,11 @@ float3 efmiToon(VSOut i, float3 n, float3 geometryNormal, float3 v, float3 albed
     float3 surface = lerp(deepTone, shadowTone, saturate(ramp.a + cameraFacing));
     surface = efmiRampTint(lerp(surface, litTone * 0.96, lit), ramp.rgb);
     float3 irradiance = efmiIrradiance(n, lit, skin);
+    bool metal = (characterUse & EFMI_METALLIC) != 0;
+    if (metal && (flags & FLAG_RAMP_MAP) == 0) surface *= 1 - packedMap.r;
     float3 toon = surface * irradiance;
     float3 highlightLight = irradiance * lerp(efmiSkinLight.w, 1, lit) * (0.5 + 0.5 * lit);
+    toon += eyeReflection * highlightLight;
     if (face && (flags & FLAG_HIGHLIGHT_MAP) != 0) {
         float2 highlightUV = i.uv + float2(-dot(v, right) * 0.03, 0);
         toon += highlightMap.Sample(linearWrap, highlightUV).rgb * highlightLight;
@@ -1353,7 +1426,11 @@ float3 efmiToon(VSOut i, float3 n, float3 geometryNormal, float3 v, float3 albed
     if (!eye) {
         float roughness = 1 - packedMap.a;
         float alpha = max(roughness * roughness, 0.007812);
-        float alphaSquared = alpha * alpha;
+        // Filter the specular lobe over the pixel's normal variation.
+        float3 dx = ddx(n), dy = ddy(n);
+        float variance = 0.3 * (dot(dx, dx) + dot(dy, dy));
+        float alphaSquared = saturate(alpha * alpha + min(variance, 0.2));
+        alpha = sqrt(alphaSquared);
         float3 specularHalf = normalize(l + 2 * normalize(float3(cameraBack.x, l.y, cameraBack.z)) + 3 * v);
         float halfCosine = dot(n, specularHalf);
         float distribution = halfCosine * halfCosine * (alphaSquared - 1) + 1;
@@ -1362,6 +1439,12 @@ float3 efmiToon(VSOut i, float3 n, float3 geometryNormal, float3 v, float3 albed
         float3 reflectance = lerp(0.04 * packedMap.g * edge, albedo, packedMap.r);
         float specular = clamp(distribution * 0.5 / (2 * viewCosine + alpha + 0.0001) - 0.000061, 0, 20);
         toon += highlightLight * specular * reflectance * EFMI_SPECULAR;
+        if (metal) {
+            float2 dfg = dfgLUT.SampleLevel(linearClamp, float2(roughness, viewCosine), 0);
+            float radiance = environmentRadiance(reflect(-v, n), roughness);
+            float3 indirect = radiance * (reflectance * dfg.x + dfg.y);
+            toon += indirect * efmiShadowTint.rgb * lerp(efmiSkinLight.w, 1, lit) * EFMI_SPECULAR;
+        }
     }
     float3 radial = i.worldPos - mul(world, float4(0, 0, 0, 1)).xyz;
     radial.y = 0.000061;
@@ -1457,7 +1540,6 @@ float4 shadeSurface(VSOut i, bool front) {
                                                 : perturbNormal(n, face, i.worldPos, i.uv, mapN);
     }
 
-    // The toon result is display-referred, so exposure and tone mapping would only shift it.
     uint mode = toonMode();
     if (mode != 0) {
         float3 toon;
@@ -1466,7 +1548,9 @@ float4 shadeSurface(VSOut i, bool front) {
         else if (mode == TOON_WWMI) toon = wwmiToon(i, geometryNormal, v, albedo.rgb);
         else if (mode == TOON_EFMI) toon = efmiToon(i, n, geometryNormal, v, albedo.rgb, emissionMask);
         else toon = gimiToon(i, n, v, albedo.rgb, (flags & FLAG_COVERAGE) != 0 ? albedo.a : emissionMask);
-        return float4(linearToSrgb(applyMatCaps(toon, n, i.uv)) * albedo.a, albedo.a);
+        toon = applyMatCaps(toon, n, i.uv);
+        if (mode == TOON_EFMI) toon = efmiToneMap(toon);
+        return float4(linearToSrgb(toon) * albedo.a, albedo.a);
     }
 
     // Only ZZMI sets these flags without toon shading: green of its light map is metalness and green of its
@@ -1693,7 +1777,8 @@ float4 ps_outline(OutlineOut i) : SV_Target {
     uint mode = toonMode();
     if (mode == TOON_EFMI) {
         if (cutout(i.uv, i.uv1)) discard;
-        return float4(linearToSrgb(efmiOutlineColor(i, albedo)), 1);
+        float3 outline = efmiOutlineColor(i, albedo * tint.rgb);
+        return float4(linearToSrgb(efmiToneMap(outline)), 1);
     }
     // The character's outline colours follow the material ID the surface reads: the light map's, its neutral value
     // when the mesh has no light map, or a ZZMI face's vertex colour.

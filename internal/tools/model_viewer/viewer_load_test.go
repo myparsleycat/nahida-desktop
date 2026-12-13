@@ -1661,27 +1661,45 @@ filename = body.png
 }
 
 func TestEFMIOverlappingFormDraws(t *testing.T) {
-	dir := t.TempDir()
-	for _, name := range []string{"First", "Second"} {
-		writeTextureFile(t, dir, name+"/mod.ini", []byte(`[Constants]
+	const ini = `[Constants]
 global $required_efmi_version = 1.46
-[TextureOverrideFace]
+[TextureOverrideHide]
 hash = 23456789
 match_index_count = 3
 handling = skip
-run = CommandListFace
-[CommandListFace]
+run = CommandListHide
+[CommandListHide]
+ib = null
+[TextureOverridePart]
+hash = %s
+match_index_count = 3
+handling = skip
+run = CommandListPart
+[CommandListPart]
 ib = ResourceBodyIB
 vb0 = ResourcePos
 vb1 = ResourceTc
 drawindexed = 3, 0, 0
-`+viewerBodyResources))
-		writeViewerGeometry(t, filepath.Join(dir, name))
-	}
-	result := loadViewerDir(t, dir).result
-	_, states := EvaluateViewerState(result, nil, result.InitialForm(nil))
-	if len(states) != 2 || !states[0].Visible || states[1].Visible {
-		t.Fatalf("face visibility = %+v, want only first form", states)
+`
+	for _, test := range []struct {
+		name, secondHash string
+		showBoth         bool
+	}{
+		{name: "shared replacement", secondHash: "12345678"},
+		{name: "only shared skip", secondHash: "34567890", showBoth: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			dir := t.TempDir()
+			for name, hash := range map[string]string{"First": "12345678", "Second": test.secondHash} {
+				writeTextureFile(t, dir, name+"/mod.ini", []byte(fmt.Sprintf(ini, hash)+viewerBodyResources))
+				writeViewerGeometry(t, filepath.Join(dir, name))
+			}
+			result := loadViewerDir(t, dir).result
+			_, states := EvaluateViewerState(result, nil, result.InitialForm(nil))
+			if len(states) != 2 || !states[0].Visible || states[1].Visible != test.showBoth {
+				t.Fatalf("mesh visibility = %+v, want first visible and second visible=%t", states, test.showBoth)
+			}
+		})
 	}
 }
 

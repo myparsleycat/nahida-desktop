@@ -22,6 +22,8 @@ const characterMaterialSlots = 24
 //	[16+i] rim colour and specular intensity.
 //	ZZMI, by material ID 1 to 5 as i: [i] shadow colour and toon specular, [5+i] shallow colour, [10+i] specular
 //	colour, [15+i] outline colour, [20] specular intensity, glossiness and metallic.
+//	EFMI: [0] shadow brightness and saturation, specular and smoothness, [1] metallic and iris normal scale,
+//	[2] to [4] outer eye, highlight and matcap colours.
 type characterMaterial [characterMaterialSlots][4]float32
 
 // characterToonMaterials are the packed stock materials a mod's meshes take by part.

@@ -1107,6 +1107,7 @@ func (r *viewerRenderer) drawMaterials(
 		buffers viewerMeshGPU,
 		blend d3d.ShaderResourceView,
 		anchor int32,
+		surface *efmiSurface,
 	) {
 		if mesh.overlayShadow || selection.hidesEyeLayer(mesh.info.AhaHead) {
 			return
@@ -1126,6 +1127,23 @@ func (r *viewerRenderer) drawMaterials(
 			constants.flags |= viewerFlagTranslucent
 		}
 		if efmi {
+			if surface != nil {
+				material.character = &surface.values
+				constants.characterUse = surface.use
+				constants.flags &^= viewerFlagHair | viewerFlagEye
+				constants.flags |= surface.flags
+				if surface.noRamp && state.RampMapKey == "" {
+					constants.flags &^= viewerFlagRampMap
+				}
+				if lut, ok := texture(surface.shadowLUT); ok {
+					material.efmiShadowLUT = lut.view
+					constants.characterUse |= efmiShadowLUT
+				}
+				if matcap, ok := texture(surface.eyeMatCap); ok {
+					material.efmiEyeMatCap = matcap.view
+					constants.characterUse |= efmiEyeMatCap
+				}
+			}
 			if mask := r.efmiCutout(mesh, constants); mask.P != nil {
 				material.views[2] = mask
 			}
@@ -1165,10 +1183,14 @@ func (r *viewerRenderer) drawMaterials(
 		}
 		blend, _ := skin.blend(i, mesh.vertexCount)
 		state := scene.original.fillState(i, mesh.state, gpu.textures)
-		prepare(mesh, state, gpu.meshes[i], blend, opts.skin.anchor(i))
+		var surface *efmiSurface
+		if scene.original != nil {
+			surface = scene.original.efmiSurfaces[i]
+		}
+		prepare(mesh, state, gpu.meshes[i], blend, opts.skin.anchor(i), surface)
 	}
 	for _, part := range originals {
-		prepare(part.mesh, part.state, part.gpu, part.blend, part.anchor)
+		prepare(part.mesh, part.state, part.gpu, part.blend, part.anchor, part.mesh.efmiSurface)
 	}
 	defer func() {
 		clear(r.opaqueDraws)
@@ -1260,6 +1282,7 @@ func (r *viewerRenderer) drawMaterials(
 			case pass == "outline":
 				ctx.PSSetShaderResources(0, material.views[0])
 				if efmi {
+					ctx.PSSetShaderResources(26, material.efmiShadowLUT)
 					ctx.PSSetShaderResources(2, material.views[2])
 					ctx.PSSetShaderResources(5, cmpView(material.views[4], r.toonMaps[1]))
 					ctx.VSSetShaderResources(13, cmpView(material.outlineMask, r.toonMaps[3]))
@@ -1274,6 +1297,7 @@ func (r *viewerRenderer) drawMaterials(
 				ctx.PSSetShaderResources(10, cmpView(material.views[5], white), cmpView(material.views[6], white),
 					cmpView(material.views[7], white))
 				if efmi {
+					ctx.PSSetShaderResources(26, material.efmiShadowLUT, material.efmiEyeMatCap)
 					ctx.PSSetShaderResources(16, material.efmiSDF)
 				}
 			default:
@@ -1548,9 +1572,10 @@ type viewerMeshMaterial struct {
 	character *characterMaterial
 	views     [8]d3d.ShaderResourceView
 	// outlineMask is EFMI's outline width mask, read by the hull's vertex shader.
-	outlineMask d3d.ShaderResourceView
-	efmiSDF     d3d.ShaderResourceView
-	matCapViews [modelviewer.MatCapLayers * 2]d3d.ShaderResourceView
+	outlineMask                  d3d.ShaderResourceView
+	efmiSDF                      d3d.ShaderResourceView
+	efmiShadowLUT, efmiEyeMatCap d3d.ShaderResourceView
+	matCapViews                  [modelviewer.MatCapLayers * 2]d3d.ShaderResourceView
 }
 
 // meshMaterial picks the textures and shader flags state selects for mesh, looking them up with textures.
@@ -1569,6 +1594,11 @@ func meshMaterial(
 		c.flags |= viewerFlagDiffuse | diffuse.flags
 	} else {
 		hasDiffuse = false
+		if opts.untextured != nil {
+			c.tint = [4]float32{opts.untextured[0], opts.untextured[1], opts.untextured[2], 1}
+		} else if opts.toon != nil && opts.toon.profile == efmiProfile {
+			c.tint = [4]float32{0.18, 0.18, 0.18, 1}
+		}
 	}
 	// A normal map needs a frame: the mesh's tangents, or one derived in the shader for profiles that allow it.
 	usable := mesh.tangentUsable || slices.Contains(derivativeTangentProfiles, opts.profile)
@@ -1584,9 +1614,6 @@ func meshMaterial(
 	if texture, ok := textures(state.CutoutMapKey); ok && state.CutoutMapKey != "" {
 		m.views[2] = texture.view
 		c.flags |= viewerFlagCutout
-	}
-	if !hasDiffuse && opts.untextured != nil {
-		c.tint = [4]float32{opts.untextured[0], opts.untextured[1], opts.untextured[2], 1}
 	}
 	if mesh.eyeShadow {
 		c.flags |= viewerFlagMultiply

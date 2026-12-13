@@ -198,6 +198,9 @@ func (t *Service) loadModViewer(
 	if prepared.profile.isWWMI() {
 		transport.DefaultYaw = 180
 	}
+	if prepared.profile == modelViewerEFMIProfile {
+		transport.preferredForm = prepared.efmiPreferredForm()
+	}
 	textureDiagnostics := &infra.DiagnosticBatch{}
 	defer textureDiagnostics.Report(t.log, "StaticGlb.loadForViewer", "model-viewer-textures")
 	meshPayloads, texturePayloads, textureStats, payloadErr := prepareModelViewerPayload(
@@ -416,8 +419,6 @@ func (t *Service) configureLoadedModelViewerState(
 	transport.Forms = prepared.forms
 	if transport.MaterialProfile == modelViewerZZMIProfile && prepared.hasZZMIAlternateForms(folder) {
 		transport.preferredForm = "."
-	} else if transport.MaterialProfile == modelViewerEFMIProfile {
-		transport.preferredForm = prepared.efmiPreferredForm(folder)
 	}
 	transport.INIs = prepared.inis
 	transport.bangOverrides = prepared.bangOverrides

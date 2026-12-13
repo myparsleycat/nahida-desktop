@@ -188,7 +188,7 @@ var viewerToonParams = map[string][]toonParam{
 		scalarToonParam("shadowSoftness", 2, 0.02, 0, 0.3, 0.005),
 		scalarToonParam("lightArea", 3, 0.4, -0.5, 1, 0.01),
 		scalarToonParam("specular", 4, 1, 0, 3, 0.05),
-		scalarToonParam("rimStrength", 5, 1, 0, 2, 0.05),
+		scalarToonParam("rimStrength", 5, 0, 0, 2, 0.05),
 		scalarToonParam("outlineWidth", 6, 0.25, 0, 1, 0.01),
 		scalarToonParam("outlineBrightness", 7, 0.5, 0, 1, 0.01),
 	},

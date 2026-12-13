@@ -338,7 +338,9 @@ func (c *modelViewerSymbolicScanContext) scan(
 			// Prune unreachable selector values before branch exclusion can exceed
 			// the DNF expansion limit and widen the surviving draw conditions.
 			branch = modelViewerDNFAnd(modelViewerSymbolicStackConditions(stack[:len(stack)-1]), branch)
-			stack[len(stack)-1].next(branch)
+			frame := &stack[len(stack)-1]
+			frame.next(branch)
+			frame.drawType = c.efmi && strings.Contains(lower, "draw_type")
 			continue
 		case lower == "else":
 			if len(stack) > 0 {
@@ -535,7 +537,7 @@ func (c *modelViewerSymbolicScanContext) scan(
 				delete(state.resolvedBuffers, strings.ToLower(key))
 			}
 		case "drawindexed", "drawindexedinstanced":
-			draw, ok := parseModelViewerDrawIndexed(key, value, c.variables.defaults)
+			draw, ok := parseModelViewerDrawIndexed(key, value, c.variables.defaults, c.assigned)
 			if !ok {
 				continue
 			}

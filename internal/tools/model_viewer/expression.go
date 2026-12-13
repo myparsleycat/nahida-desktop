@@ -37,7 +37,11 @@ var modelViewerDrawVariableRE = regexp.MustCompile(`^\$(\w+)$`)
 // IndexCount/StartIndex/BaseVertex triple. drawindexedinstanced keeps the D3D
 // argument order (IndexCount, InstanceCount, StartIndex, BaseVertex, StartInstance)
 // and drops the instance arguments, which are not used for static preview.
-func parseModelViewerDrawIndexed(key, value string, variables map[string]any) (modelViewerDrawInstruction, bool) {
+func parseModelViewerDrawIndexed(
+	key, value string,
+	defaults map[string]any,
+	assigned map[string]modelViewerAssignedValue,
+) (modelViewerDrawInstruction, bool) {
 	if strings.EqualFold(strings.TrimSpace(value), "auto") {
 		return modelViewerDrawInstruction{Auto: true}, true
 	}
@@ -60,20 +64,20 @@ func parseModelViewerDrawIndexed(key, value string, variables map[string]any) (m
 	default:
 		return modelViewerDrawInstruction{}, false
 	}
-	count, countOK := resolveModelViewerDrawNumber(countToken, variables)
-	start, startOK := resolveModelViewerDrawNumber(startToken, variables)
-	base, baseOK := resolveModelViewerDrawNumber(baseToken, variables)
+	count, countOK := resolveModelViewerDrawNumber(countToken, defaults, assigned)
+	start, startOK := resolveModelViewerDrawNumber(startToken, defaults, assigned)
+	base, baseOK := resolveModelViewerDrawNumber(baseToken, defaults, assigned)
 	if !countOK || !startOK || !baseOK {
 		return modelViewerDrawInstruction{}, false
 	}
 	return modelViewerDrawInstruction{IndexCount: count, StartIndex: start, BaseVertex: base}, true
 }
 
-// resolveModelViewerDrawNumber intentionally accepts only the forms supported
-// by Electron's resolveDrawNumber: an integer literal or one bare variable
-// whose default is numeric. General expression evaluation is not used here.
-func resolveModelViewerDrawNumber(token string, variables map[string]any) (int, bool) {
-	token = strings.TrimSpace(token)
+func resolveModelViewerDrawNumber(
+	token string,
+	defaults map[string]any,
+	assigned map[string]modelViewerAssignedValue,
+) (int, bool) {
 	if value, err := strconv.Atoi(token); err == nil {
 		return value, value >= 0
 	}
@@ -81,9 +85,10 @@ func resolveModelViewerDrawNumber(token string, variables map[string]any) (int, 
 	if match == nil {
 		return 0, false
 	}
-	value, exists := variables[modelViewerNormalizeKey(match[1])]
-	if !exists {
-		return 0, false
+	name := modelViewerNormalizeKey(match[1])
+	value := defaults[name]
+	if current, ok := assigned[name]; ok {
+		value = current.value
 	}
 	number, err := modelViewerNumber(value)
 	if err != nil || math.IsNaN(number) || math.IsInf(number, 0) || number < 0 || number != math.Trunc(number) {

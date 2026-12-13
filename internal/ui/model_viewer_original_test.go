@@ -38,6 +38,60 @@ func TestOriginalBangsFollowPresentedReplacement(t *testing.T) {
 	}
 }
 
+func TestOriginalEFMIHeadFollowsSelectedForm(t *testing.T) {
+	original := &modelviewer.CharacterOriginal{Game: "EFMI", Parts: []modelviewer.CharacterOriginalPart{
+		{Role: modelviewer.OriginalRoleFace, Positions: []float32{0, 0, 0, 0.03, 0, 0, 0, 0.03, 0}},
+		{Role: modelviewer.OriginalRoleBrow, Positions: []float32{0, 0.003, 0}},
+		{Role: modelviewer.OriginalRoleEye, Positions: []float32{0, 0.02, 0}},
+		{Role: modelviewer.OriginalRoleOverlay},
+	}}
+	var meshes []modelviewer.OriginalMatchMesh
+	var transport modelviewer.ModelViewerTransport
+	for i, form := range []string{"First", "Second", "Second"} {
+		source := viewerOriginalSource{
+			info:      modelviewer.ModelViewerMeshTransport{Form: form, Conditions: modelviewer.ModelViewerDNF{{}}},
+			positions: original.Parts[i].Positions,
+		}
+		mesh, err := source.matchMesh(t.Context(), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		meshes = append(meshes, mesh)
+		transport.Meshes = append(transport.Meshes, source.info)
+	}
+	match, err := modelviewer.MatchCharacterOriginal(t.Context(), original, meshes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	scene := &viewerScene{meshes: []*viewerMesh{{}, {}, {}}}
+	o := &viewerOriginal{scene: scene}
+	for _, index := range slices.Concat(match.HeadParts, match.OverlayParts) {
+		o.parts = append(o.parts, &viewerOriginalPart{
+			index: index, head: true, shown: true, headReplacements: match.HeadReplacements[index],
+			mesh: originalViewerMesh(original.Parts[index], original.Game),
+		})
+	}
+	for _, form := range []string{"First", "Second"} {
+		_, states := modelviewer.EvaluateViewerState(transport, nil, form)
+		for i, state := range states {
+			scene.meshes[i].state = state
+		}
+		var shown []int
+		for _, part := range o.parts {
+			if o.shows(part) {
+				shown = append(shown, part.index)
+			}
+		}
+		want := []int{1, 2}
+		if form == "Second" {
+			want = []int{0, 3}
+		}
+		if !slices.Equal(shown, want) {
+			t.Errorf("form %s shows original parts %v, want %v", form, shown, want)
+		}
+	}
+}
+
 func TestOriginalHairFollowsIndexBufferOverride(t *testing.T) {
 	t.Parallel()
 

@@ -315,6 +315,7 @@ state/
 scripts/
   server.mjs          Receiver at 127.0.0.1:8789
   capture-page.js     Page capture helper that also sends the catalog
+  surfaces.mjs        Extracts bundled base colours and surface parameters
   split.mjs           Splits the record stream
   diff.mjs            Compares the live catalog with the baseline to identify targets
   mark-captured.mjs   Updates the baseline
@@ -325,3 +326,20 @@ Conversion, index merging, and uploads use the shared scripts
 `scripts/import-character-{motion,original}.mjs`,
 `scripts/skowt/merge-index.mjs`, `scripts/skowt/upload.ps1`, and
 `scripts/skowt/orphans.mjs`.
+
+## Bundled character materials
+
+The desktop viewer uses local base colours for hosted originals that omit
+`baseColorTexture`. The same character and material names identify the values
+for shadows, surface reflections and eyes. Keep the character ID in the lookup
+because different characters can share a material name.
+
+Save each character GLB's JSON chunk as `<source>/<key>.json`, using the keys
+in `internal/mod/character/data/efmi.json`. Store external base colour buffers
+in `<source>/textures/<hash>` without the CDN's `.bin` extension. The extractor
+reuses the textures listed in `efmi_faces/materials.json` and checks the SHA-256
+prefix of each additional buffer against its name.
+
+```powershell
+node scripts/warfarin/surfaces.mjs <source> internal/tools/model_viewer/efmi_surfaces
+```

@@ -53,6 +53,7 @@ type viewerOriginal struct {
 	faceMorphs      []modelviewer.ViewerFaceMorph
 	effects         []int
 	fills           map[int]viewerTextureFill
+	efmiSurfaces    map[int]*efmiSurface
 	sharedOverrides map[int][]modelviewer.ModelViewerZZMITextureOverride
 	sharedFills     map[int]viewerTextureFill
 	textures        map[string]viewerTextureGPU
@@ -82,7 +83,7 @@ type viewerOriginal struct {
 // viewerOriginalPart is a part of the original model that the viewer may draw.
 type viewerOriginalPart struct {
 	index int
-	// head marks a face part the mod does not replace, always shown. kept marks a hair part the game keeps drawing,
+	// head marks a face part shown unless a visible mesh replaces it. kept marks a hair part the game keeps drawing,
 	// shown until the user hides it. The others are parts the mod lacks, hidden until the user shows them.
 	head       bool
 	kept       bool
@@ -282,7 +283,7 @@ func (s viewerOriginalSource) matchMesh(ctx context.Context, read viewerReader) 
 		positions, uvs = decoded.positions, decoded.uvs
 	}
 	mesh := modelviewer.OriginalMatchMesh{
-		Positions: positions, UVs: make([]float32, len(uvs)/2), Conditions: s.info.Conditions,
+		Positions: positions, UVs: make([]float32, len(uvs)/2), Form: s.info.Form, Conditions: s.info.Conditions,
 	}
 	for v := range len(uvs) / 4 {
 		mesh.UVs[v*2], mesh.UVs[v*2+1] = uvs[v*4], uvs[v*4+1]
@@ -572,6 +573,12 @@ func buildViewerOriginal(
 		if part < 0 {
 			continue
 		}
+		if surface := originalEFMISurface(data, part, requests); surface != nil {
+			if o.efmiSurfaces == nil {
+				o.efmiSurfaces = make(map[int]*efmiSurface)
+			}
+			o.efmiSurfaces[i] = surface
+		}
 		var fill viewerTextureFill
 		for slot := range fillSlots {
 			if sources[i].empty[slot] {
@@ -597,6 +604,7 @@ func buildViewerOriginal(
 			pending = map[string]originalTextureRequest{}
 			into = pending
 		}
+		mesh.efmiSurface = originalEFMISurface(data, index, into)
 		for slot := range fillSlots {
 			if key := request(into, index, slot); key != "" {
 				*stateKey(&mesh.state, slot) = key
@@ -937,10 +945,17 @@ func (v *ModelViewer) updateOriginalVisibility(
 }
 
 func (o *viewerOriginal) shows(part *viewerOriginalPart) bool {
-	return part.shown && !part.hairBlocked && (!part.bang || !o.bangBlocked) &&
-		(o.scene == nil || !slices.ContainsFunc(part.headReplacements, func(index int) bool {
-			return index < len(o.scene.meshes) && o.scene.meshes[index].state.Visible
-		}))
+	if !part.shown || part.hairBlocked || part.bang && o.bangBlocked {
+		return false
+	}
+	if part.head && part.mesh.overlayShadow {
+		return slices.ContainsFunc(o.parts, func(face *viewerOriginalPart) bool {
+			return face.mesh.efmiFace && o.shows(face)
+		})
+	}
+	return o.scene == nil || !slices.ContainsFunc(part.headReplacements, func(index int) bool {
+		return index < len(o.scene.meshes) && o.scene.meshes[index].state.Visible
+	})
 }
 
 func (v *ModelViewer) toggleOriginalPart(o *viewerOriginal, part *viewerOriginalPart) {

@@ -11,6 +11,37 @@ import (
 	modelviewer "nahida.live/desktop/internal/tools/model_viewer"
 )
 
+func TestEFMIHighlightColor(t *testing.T) {
+	mesh, generation, err := uploadViewerMesh(viewerMeshUpload{
+		current: []float32{-1, -1, 0, 0, 0, 1, -1, 1, 0, 0, 0, 1, 1, -1, 0, 0, 0, 1},
+		uvs:     make([]float32, 12), extra: make([]byte, 3*viewerVertexExtraStride), indices: []uint32{0, 2, 1},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer mesh.release()
+	viewer := ModelViewer{scene: &viewerScene{
+		meshes: []*viewerMesh{{state: modelviewer.ViewerMeshState{Visible: true}}},
+		gpu:    &viewerGPUSet{generation: generation, meshes: []viewerMeshGPU{mesh}},
+	}}
+	shot, err := viewer.captureImage(32, 32, viewerDrawOptions{
+		camera: orbitCamera{distance: 3, radius: 1}, world: identity4(),
+		untextured: &[3]float32{0.95, 0.8, 0.65},
+		toon:       &viewerToonDraw{profile: efmiProfile, efmi: efmiPreset("")},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer shot.Release()
+	pixels, err := shot.NRGBA()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := pixels.NRGBAAt(10, 22); c.A != 255 || c.R <= c.G || c.G <= c.B {
+		t.Errorf("lit EFMI surface = %v, want a warm highlight with distinct channels", c)
+	}
+}
+
 func TestEFMIDepthPassCutout(t *testing.T) {
 	dev, ctx, _, err := d3d.CreateDeviceWithOptions(d3d.DeviceOptions{MinFeatureLevel: d3d.FEATURE_LEVEL_11_0})
 	if err != nil {

@@ -42,6 +42,67 @@ type efmiStockMaterial struct {
 	Cutoff              float32
 }
 
+const (
+	efmiIris = 1 << (iota + 1)
+	efmiShadowLUT
+	efmiEyeMatCap
+	efmiMetallic
+)
+
+type efmiSurface struct {
+	values               characterMaterial
+	shadowLUT, eyeMatCap string
+	flags, use           uint32
+	noRamp               bool
+}
+
+func originalEFMISurface(
+	data *modelviewer.CharacterOriginal, index int, requests map[string]originalTextureRequest,
+) *efmiSurface {
+	m, ok := data.EFMISurface(index)
+	if !ok {
+		return nil
+	}
+	part := &data.Parts[index]
+	s := &efmiSurface{use: characterUseValues, noRamp: m.NoRamp}
+	switch part.Shader {
+	case "Qebg":
+		s.flags = viewerFlagEFMISkin
+	case "Qktu":
+		s.flags = viewerFlagHair
+	}
+	if m.MetallicWorkflow {
+		s.use |= efmiMetallic
+	}
+	s.values[0] = [4]float32{m.ShadowBrightness, m.ShadowSaturation, m.Specular, m.Smoothness}
+	s.values[1][0] = float32(srgbToLinear(float64(m.Metallic)))
+
+	request := func(slot string) string {
+		texture, ok := part.Textures[slot]
+		if !ok {
+			return ""
+		}
+		key := originalTextureKey(texture)
+		addTextureRequest(requests, key, originalTextureRequest{texture: texture, dataMap: true})
+		return key
+	}
+	if m.ShadowLUT {
+		s.shadowLUT = request("Qtvf")
+	}
+	if eye := m.Iris; eye != nil {
+		s.flags = viewerFlagEye
+		s.use |= efmiIris
+		s.values[1][1] = eye.NormalScale
+		copy(s.values[2][:], eye.Outer[:])
+		copy(s.values[3][:], eye.Highlight[:])
+		if eye.MatCap != nil {
+			s.values[4] = *eye.MatCap
+			s.eyeMatCap = request("Qaai")
+		}
+	}
+	return s
+}
+
 var efmiStockMaterials = sync.OnceValue(func() map[string]efmiStockMaterial {
 	var materials map[string]efmiStockMaterial
 	_ = readEFMIData("efmi_materials.json", &materials)

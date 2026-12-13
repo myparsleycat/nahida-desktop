@@ -1977,6 +1977,36 @@ drawindexed = auto`)
 	}
 }
 
+func TestModelViewerScannerResolvesDrawArgumentsAtEachCall(t *testing.T) {
+	sections := parseModINI(`[Constants]
+global $count = 0
+global $start = 0
+[TextureOverrideBody]
+ib = ResourceBodyIB
+vb0 = ResourcePos
+vb1 = ResourceTc
+$count = 6
+run = CommandListDraw
+$count = 3
+$start = 6
+run = CommandListDraw
+[CommandListDraw]
+drawindexed = $count, $start, 0`)
+	records, err := collectModelViewerDirectDrawRecords(sections, collectModelViewerDefaultVariables(sections))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(records) != 2 {
+		t.Fatalf("got %d draws, want 2", len(records))
+	}
+	for i, want := range [][2]int{{6, 0}, {3, 6}} {
+		draw := records[i].draw
+		if got := [2]int{draw.IndexCount, draw.StartIndex}; got != want {
+			t.Errorf("draw %d count and start = %v, want %v", i, got, want)
+		}
+	}
+}
+
 func TestModelViewerScannerRejectsArithmeticDrawArguments(t *testing.T) {
 	sections := parseModINI(`[Constants]
 global $n = 3

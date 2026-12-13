@@ -32,7 +32,7 @@ func (t *ModelViewerTransport) InitialForm(state map[string]any) string {
 
 // Only treat EFMI folders as alternatives if all replace the same indexed draw.
 // A separate folder may otherwise supply just an accessory.
-func (p *modelViewerPreparedGeometry) efmiPreferredForm(folder string) string {
+func (p *modelViewerPreparedGeometry) efmiPreferredForm() string {
 	if len(p.forms) < 2 {
 		return ""
 	}
@@ -41,13 +41,18 @@ func (p *modelViewerPreparedGeometry) efmiPreferredForm(folder string) string {
 		if strings.Contains(form.ID, "::") {
 			return ""
 		}
-		dir := filepath.Join(folder, form.ID)
-		for _, scan := range p.scans {
-			if !platform.SamePathFold(scan.iniDir, dir) {
+		for unit, work := range p.textures {
+			if work.form != form.ID {
 				continue
 			}
-			for _, section := range scan.sections {
-				if !strings.EqualFold(section.Header, "TextureOverride") || !sectionHandlingSkip(section) {
+			// Nested and post draws retain the name of the override that dispatched them.
+			rendered := make(map[string]bool)
+			for _, mesh := range work.meshes {
+				rendered[mesh.sectionName] = true
+			}
+			for _, section := range p.scans[unit].sections {
+				if !rendered[section.Name] || !strings.EqualFold(section.Header, "TextureOverride") ||
+					!sectionHandlingSkip(section) {
 					continue
 				}
 				match := zzmiTextureMatchOf(section).zzmiDrawMatch

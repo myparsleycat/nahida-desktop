@@ -204,7 +204,7 @@ func collectModelViewerDrawContext(
 				continue
 			}
 			if strings.EqualFold(key, "drawindexed") || strings.EqualFold(key, "drawindexedinstanced") {
-				draw, ok := parseModelViewerDrawIndexed(key, value, variables)
+				draw, ok := parseModelViewerDrawIndexed(key, value, variables, nil)
 				if !ok || draw.Auto {
 					continue
 				}

@@ -722,6 +722,12 @@ if $head == 1
         $component = 7
         handling = skip
     endif
+elif $head == 2 && DRAW_TYPE == 4
+    $component = 7
+    handling = skip
+else if $head == 3 && DRAW_TYPE == 4
+    $component = 7
+    handling = skip
 endif
 post run = CommandListHead
 [CommandListHead]
@@ -740,10 +746,10 @@ endif`)
 	if len(records) != 1 {
 		t.Fatalf("records = %#v", records)
 	}
-	for _, head := range []string{"0", "1"} {
+	for _, head := range []string{"0", "1", "2", "3"} {
 		for _, brows := range []string{"0", "1"} {
 			state := map[string]string{"enabled": "1", "component": "0", "head": head, "brows": brows}
-			if modelViewerDNFSatisfied(records[0].conditions, state) != (head == "1" && brows == "1") {
+			if modelViewerDNFSatisfied(records[0].conditions, state) != (head != "0" && brows == "1") {
 				t.Errorf("state %v: conditions = %#v", state, records[0].conditions)
 			}
 		}
