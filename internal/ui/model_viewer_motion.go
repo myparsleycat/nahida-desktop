@@ -280,6 +280,31 @@ func (v *ModelViewer) motionWanted() (wanted, known bool) {
 	return s.preferences.loadErr != nil, s.preferences.loadErr != nil
 }
 
+func (s *App) defaultMotionVisibility() (props, effects, ready bool) {
+	if s == nil {
+		return true, true, true
+	}
+	s.settingsLoaded(setting.KeyModelViewerShowProps, setting.KeyModelViewerShowEffects)
+	st := &s.preferences
+	props, propsKnown := st.values[setting.KeyModelViewerShowProps].(bool)
+	effects, effectsKnown := st.values[setting.KeyModelViewerShowEffects].(bool)
+	if st.loading[setting.KeyModelViewerShowProps] || st.loading[setting.KeyModelViewerShowEffects] {
+		return props, effects, false
+	}
+	return !propsKnown || props, !effectsKnown || effects, true
+}
+
+func (v *ModelViewer) motionVisibility() (props, effects, ready bool) {
+	if w := v.wallpaper; w != nil {
+		return !w.PropsOff, !w.EffectsOff, true
+	}
+	return v.app.defaultMotionVisibility()
+}
+
+func (m *viewerMotion) hasProps() bool {
+	return m != nil && m.props != nil && len(m.props.parts) > len(m.props.effects)
+}
+
 // motionKey names the motions of the character shown for the scene shown. Call it while both are set.
 func (v *ModelViewer) motionKey() viewerCharacterKey {
 	return viewerCharacterKey{scene: v.scene, character: v.character.styleKey()}
@@ -328,6 +353,9 @@ func (v *ModelViewer) syncMotion() {
 		v.stopMotion()
 	}
 	if v.charMotion != nil || v.motionCancel != nil || v.motionFailed == v.motionKey() || v.characterFormPending() {
+		return
+	}
+	if _, _, ready := v.motionVisibility(); !ready {
 		return
 	}
 	v.startCharacterMotion(v.motionKey())

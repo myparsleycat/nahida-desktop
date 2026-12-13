@@ -1942,6 +1942,8 @@
           "exposure": "曝光",
           "toon_shadows": "卡通阴影",
           "character_motion": "角色动作",
+          "show_props": "显示道具",
+          "show_effects": "显示特效",
           "original_data": "游戏原始数据",
           "original_parts": "缺失部位",
           "expression": "表情",

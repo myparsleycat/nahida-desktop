@@ -340,6 +340,46 @@ func TestWallpaperMotionUpdateClampsFramesBeforeComparingForms(t *testing.T) {
 	}
 }
 
+func TestWallpaperMotionVisibilityIsLocalToLayer(t *testing.T) {
+	app := &App{preferences: newSettingValues()}
+	viewer := &ModelViewer{app: app}
+	app.preferences.loading[setting.KeyModelViewerShowProps] = true
+	app.preferences.loading[setting.KeyModelViewerShowEffects] = true
+	if props, effects, _ := viewer.motionVisibility(); props || effects {
+		t.Errorf("visible before preferences loaded: props=%t effects=%t", props, effects)
+	}
+	app.preferences.loadErr = errors.New("other settings unavailable")
+	var batch wallpaperLayerBatch
+	if batch.loadVisibility(app) {
+		t.Error("an unrelated settings failure allowed adding a layer before visibility loaded")
+	}
+
+	clear(app.preferences.loading)
+	app.preferences.values[setting.KeyModelViewerShowProps] = false
+	app.preferences.values[setting.KeyModelViewerShowEffects] = true
+	if !batch.loadVisibility(app) {
+		t.Fatal("layer batch still waiting after preferences loaded")
+	}
+	layer := viewer.wallpaperSnapshot("")
+	if !layer.PropsOff || layer.EffectsOff {
+		t.Fatalf("new layer did not inherit viewer settings: %+v", layer)
+	}
+
+	app.preferences.values[setting.KeyModelViewerShowProps] = true
+	if !batch.loadVisibility(app) || batch.showProps || !batch.showEffects {
+		t.Fatal("later layers did not keep the visibility from the start of the batch")
+	}
+	editor := &ModelViewer{app: app, wallpaper: &layer, editAppearance: layer.Appearance}
+	editor.setRenderSetting(setting.KeyModelViewerShowEffects, false)
+	saved := editor.sequenceWallpaper(WallpaperSequence{Shots: []WallpaperShot{{}}}, "")
+	if !saved.PropsOff || !saved.EffectsOff {
+		t.Fatalf("sequence lost layer visibility: %+v", saved)
+	}
+	if props, effects, _ := viewer.motionVisibility(); !props || !effects {
+		t.Fatal("editing the layer changed the viewer settings")
+	}
+}
+
 func TestWallpaperSnapshotKeepsArchivedTexturesForMissingCharacter(t *testing.T) {
 	view := ViewerWallpaper{
 		AssetDir:   t.TempDir(),
@@ -667,6 +707,8 @@ func TestReplaceWallpaperLayer(t *testing.T) {
 			State:       map[string]any{"dress": 2},
 			NormalMaps:  true,
 			DoubleSided: false,
+			PropsOff:    true,
+			EffectsOff:  true,
 			Character:   &mod.CharacterAssignment{Game: "GIMI", ID: "raiden"},
 			Textures:    map[string]string{"body": "alt"},
 			Animation:   &wallpaperTrack{Clip: "mod-clip", Frame: 4},
@@ -730,6 +772,9 @@ func TestReplaceWallpaperLayer(t *testing.T) {
 		}
 		if got.View.Camera != baseCamera || got.View.Orientation != baseLayer.View.Orientation {
 			t.Fatalf("camera or orientation changed: %+v", got.View)
+		}
+		if !got.View.PropsOff || !got.View.EffectsOff {
+			t.Fatal("replacing the mod reset prop or effect visibility")
 		}
 		if got.View.Motion == nil || got.View.Motion.Clip != "3" || got.View.Motion.Frame != 18 ||
 			!got.View.Motion.Paused || got.View.Motion.Loop == nil || *got.View.Motion.Loop {

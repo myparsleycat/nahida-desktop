@@ -244,6 +244,7 @@ func TestWallpaperBundlePreservesArchivedMotion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	imported.Scene.Layers[0].View.PropsOff = true
 	v2 := filepath.Join(t.TempDir(), "portable.nhdwp")
 	if err := host.ExportPreset(ctx, imported, v2); err != nil {
 		t.Fatal(err)
@@ -262,6 +263,9 @@ func TestWallpaperBundlePreservesArchivedMotion(t *testing.T) {
 		t.Fatal(err)
 	}
 	view := portable.Scene.Layers[0].View
+	if !view.PropsOff || view.EffectsOff {
+		t.Fatal("the imported preset did not keep effects visible and props hidden")
+	}
 	changes := view.CharacterAssetUpdates()
 	if len(changes) != 1 || changes[0].Motion == "" || changes[0].Motion == motionName {
 		t.Fatalf("expected an update for the archived motion, got %+v", changes)

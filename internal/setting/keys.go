@@ -91,6 +91,8 @@ const (
 	KeyModelViewerGamePreview         = "modelViewer.gamePreview"
 	KeyModelViewerOriginalData        = "modelViewer.originalData"
 	KeyModelViewerCharacterMotion     = "modelViewer.characterMotion"
+	KeyModelViewerShowProps           = "modelViewer.showProps"
+	KeyModelViewerShowEffects         = "modelViewer.showEffects"
 	KeyModelViewerBlenderLink         = "modelViewer.blenderLink"
 
 	KeyXXMIRoot                   = "xxmi.root"
@@ -220,6 +222,8 @@ var allDefinitions = []Definition{
 	{KeyModelViewerGamePreview, ScopeModelViewer, "model_viewer_game_preview"},
 	{KeyModelViewerOriginalData, ScopeModelViewer, "model_viewer_original_data"},
 	{KeyModelViewerCharacterMotion, ScopeModelViewer, "model_viewer_character_motion"},
+	{KeyModelViewerShowProps, ScopeModelViewer, "model_viewer_show_props"},
+	{KeyModelViewerShowEffects, ScopeModelViewer, "model_viewer_show_effects"},
 	{KeyModelViewerBlenderLink, ScopeModelViewer, "model_viewer_blender_link"},
 
 	{KeyXXMIPersistToggles, ScopeXXMI, "xxmi_persist_toggles"},

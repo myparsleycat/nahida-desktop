@@ -1949,6 +1949,8 @@
           "exposure": "Exposure",
           "toon_shadows": "Toon Shadows",
           "character_motion": "Character Motion",
+          "show_props": "Show Props",
+          "show_effects": "Show Effects",
           "original_data": "Original Game Data",
           "original_parts": "Missing Parts",
           "expression": "Expression",

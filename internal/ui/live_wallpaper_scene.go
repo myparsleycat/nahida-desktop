@@ -109,6 +109,8 @@ func replaceWallpaperLayer(
 		NormalMaps:  old.View.NormalMaps,
 		DoubleSided: old.View.DoubleSided,
 		MotionOff:   old.View.MotionOff,
+		PropsOff:    old.View.PropsOff,
+		EffectsOff:  old.View.EffectsOff,
 		Sequence:    old.View.Sequence,
 	}
 	if !keepCharacter {
@@ -533,7 +535,7 @@ func (c *wallpaperCanvas) view(
 		layers = append(layers, wallpaperLayerDraw{
 			viewer: viewer, viewport: viewport, rect: rect,
 			stencil: viewer.toonActive() && viewer.toonProfile() == efmiProfile,
-			bloom:   viewer.activeMotion().hasEffects(),
+			bloom:   !layer.View.EffectsOff && viewer.activeMotion().hasEffects(),
 		})
 	}
 	changed := !slices.Equal(layers, c.layers)

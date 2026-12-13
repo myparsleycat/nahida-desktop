@@ -278,6 +278,8 @@ type viewerDrawOptions struct {
 	background  [4]float32
 	normalMaps  bool
 	doubleSided bool
+	showProps   bool
+	showEffects bool
 	toneMapping string
 	environment string
 	exposure    float64
@@ -660,7 +662,7 @@ func (r *viewerRenderer) draw(
 		return err
 	}
 	efmi := opts.toon != nil && opts.toon.profile == efmiProfile
-	captureEffects := lease == nil && opts.background[3] == 0 && opts.skin.hasEffects()
+	captureEffects := lease == nil && opts.background[3] == 0 && opts.showEffects
 	if lease == nil {
 		lease = &viewerTargetLease{}
 		defer resources.releaseTarget(lease)
@@ -960,7 +962,7 @@ func (r *viewerRenderer) drawScene(
 		skinMotion = opts.skin
 	}
 	originals := scene.original.draws(f.GPU().Device, skinMotion, f.Generation)
-	if skinMotion != nil && skinMotion.props != nil {
+	if skinMotion != nil && opts.showProps {
 		originals = append(originals, skinMotion.props.draws(f.GPU().Device, skinMotion, f.Generation)...)
 	}
 	for i := range originals {
@@ -1044,7 +1046,7 @@ func (r *viewerRenderer) drawScene(
 	if err := r.drawMaterials(ctx, scene, opts, skin, originals, selection); err != nil {
 		return err
 	}
-	if opts.materialPass != viewerSolid && skinMotion.hasEffects() {
+	if opts.materialPass != viewerSolid && skinMotion != nil && opts.showEffects {
 		if err := r.drawEffects(f.GPU().Device, ctx, opts, rtv, targets, viewport); err != nil {
 			return err
 		}
@@ -1091,7 +1093,7 @@ func (r *viewerRenderer) drawMaterials(
 	efmi := opts.toon != nil && opts.toon.profile == efmiProfile
 	gpu := scene.gpu
 	texture := scene.texture
-	if opts.skin != nil && opts.skin.props != nil {
+	if opts.showProps {
 		texture = func(key string) (viewerTextureGPU, bool) {
 			if tex, ok := opts.skin.props.textures[key]; ok {
 				return tex, true

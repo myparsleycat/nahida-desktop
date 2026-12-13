@@ -2,8 +2,10 @@ package ui
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"image"
+	"math"
 	"path/filepath"
 	"testing"
 	"time"
@@ -154,6 +156,82 @@ func TestViewerPNGCaptureKeepsViewportShadowMap(t *testing.T) {
 	}
 	if viewer.renderer.shadow != shadow {
 		t.Fatalf("PNG capture replaced the viewport's 1024 shadow map with size %d", viewer.renderer.shadowSize)
+	}
+}
+
+func TestViewerMotionVisibility(t *testing.T) {
+	props := &viewerOriginal{data: &modelviewer.CharacterOriginal{}, effects: []int{1}}
+	defer props.release()
+	for i, x := range []float32{-0.5, 0.5} {
+		part := modelviewer.CharacterOriginalPart{
+			Positions: []float32{x - 0.4, -0.5, 0, x + 0.4, -0.5, 0, x, 0.5, 0},
+			Indices:   []uint32{0, 1, 2}, Nodes: make([]int32, 12), Weights: []float32{0: 1, 4: 1, 8: 1, 11: 0},
+		}
+		if i == 1 {
+			part.Effect = &modelviewer.CharacterEffect{}
+			part.Effect.Tint = [4]float32{1, 1, 1, 1}
+		}
+		mesh := originalViewerMesh(part, "")
+		mesh.state.TexKey = "white"
+		gpu, generation, err := uploadViewerMesh(mesh.upload())
+		if err != nil {
+			t.Fatal(err)
+		}
+		props.generation = generation
+		props.data.Parts = append(props.data.Parts, part)
+		props.parts = append(props.parts, &viewerOriginalPart{index: i, shown: true, mesh: mesh, gpu: gpu})
+	}
+	white, err := rawViewerImage([]byte{255, 255, 255, 255}, 1, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := fairy.UseDevice(func(g fairy.GPU) error {
+		texture, err := white.uploadAsset(g, white.assetKey())
+		props.textures = map[string]viewerTextureGPU{"white": texture}
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	scene := &viewerScene{world: identity4(), gpu: &viewerGPUSet{generation: props.generation}}
+	motion := &viewerMotion{
+		scene: scene, props: props, bones: [][12]float32{viewerMotionIdentity}, posed: 1,
+		motion: &modelviewer.CharacterMotion{FPS: 30, Clips: []modelviewer.CharacterMotionClip{{Name: "Idle"}}},
+	}
+	defer func() {
+		if motion.gpu != nil {
+			motion.gpu.release()
+		}
+	}()
+	viewer := ModelViewer{scene: scene, charMotion: motion, doubleSided: true,
+		camera: orbitCamera{distance: 3, radius: 1, fov: 2 * math.Atan(1.0/3)}}
+	for _, test := range []struct {
+		view         string
+		prop, effect bool
+	}{
+		{`{"propsOff":true}`, false, true},
+		{`{"effectsOff":true}`, true, false},
+		{`{"propsOff":true,"effectsOff":true}`, false, false},
+		{`{}`, true, true},
+	} {
+		var layer ViewerWallpaper
+		if err := json.Unmarshal([]byte(test.view), &layer); err != nil {
+			t.Fatal(err)
+		}
+		viewer.wallpaper = &layer
+		shot, err := viewer.captureImage(64, 64, viewer.drawOptions([4]float32{}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		pixels, err := shot.NRGBA()
+		shot.Release()
+		if err != nil {
+			t.Fatal(err)
+		}
+		left, right := pixels.NRGBAAt(16, 32), pixels.NRGBAAt(48, 32)
+		if (left.A > 127) != test.prop || (right.A > 127) != test.effect {
+			t.Errorf("%s: prop pixel %v, effect pixel %v", test.view, left, right)
+		}
 	}
 }
 

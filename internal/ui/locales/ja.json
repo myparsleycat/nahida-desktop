@@ -1942,6 +1942,8 @@
           "exposure": "露出",
           "toon_shadows": "トゥーンシャドウ",
           "character_motion": "キャラクターモーション",
+          "show_props": "小物を表示",
+          "show_effects": "エフェクトを表示",
           "original_data": "ゲームの元データ",
           "original_parts": "不足しているパーツ",
           "expression": "表情",

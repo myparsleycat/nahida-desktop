@@ -82,12 +82,23 @@ type wallpaperCharacterProgress struct {
 }
 
 type wallpaperLayerBatch struct {
-	paths        []string
-	layers       []WallpaperLayer
-	replace      bool
-	replaceIndex int
-	minimum      vec3
-	maximum      vec3
+	paths           []string
+	layers          []WallpaperLayer
+	showProps       bool
+	showEffects     bool
+	visibilityReady bool
+	replace         bool
+	replaceIndex    int
+	minimum         vec3
+	maximum         vec3
+}
+
+func (b *wallpaperLayerBatch) loadVisibility(app *App) bool {
+	if b.replace || b.visibilityReady {
+		return true
+	}
+	b.showProps, b.showEffects, b.visibilityReady = app.defaultMotionVisibility()
+	return b.visibilityReady
 }
 
 func (s *Shell) OpenWallpaperFile(filename string) {
@@ -993,6 +1004,7 @@ func (p *liveWallpaperTool) addLayers(s *Shell, paths []string) {
 		return
 	}
 	p.layerBatch = &wallpaperLayerBatch{paths: paths, layers: make([]WallpaperLayer, 0, len(paths))}
+	p.layerBatch.loadVisibility(s.App)
 	p.layerBatch.minimum, p.layerBatch.maximum = p.sceneBounds()
 	p.editLayer(s, -1, paths[0])
 }
@@ -1075,6 +1087,7 @@ func (p *liveWallpaperTool) editLayer(s *Shell, index int, path string) {
 					}
 				}
 			} else {
+				view.PropsOff, view.EffectsOff = !batch.showProps, !batch.showEffects
 				minimum, maximum := v.modelBounds(nil, v.world())
 				positionX := -(minimum[0] + maximum[0]) * 0.5
 				if !math.IsInf(batch.maximum[0], -1) {
@@ -1128,7 +1141,7 @@ func (p *liveWallpaperTool) layerDialog(cx *fairy.Cx) {
 		return
 	}
 	if batch := p.layerBatch; batch != nil {
-		if v.scene != nil {
+		if batch.loadVisibility(v.app) && v.scene != nil {
 			v.syncToonAssets(v.toonStyle(), fairy.DeviceGeneration())
 			v.syncCharacterForm()
 			v.syncOriginal()

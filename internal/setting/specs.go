@@ -596,6 +596,8 @@ func buildSpecs() map[string]spec {
 		KeyModelViewerGamePreview:     boolSpec(definitionsByKey[KeyModelViewerGamePreview], true),
 		KeyModelViewerOriginalData:    boolSpec(definitionsByKey[KeyModelViewerOriginalData], true),
 		KeyModelViewerCharacterMotion: boolSpec(definitionsByKey[KeyModelViewerCharacterMotion], true),
+		KeyModelViewerShowProps:       boolSpec(definitionsByKey[KeyModelViewerShowProps], true),
+		KeyModelViewerShowEffects:     boolSpec(definitionsByKey[KeyModelViewerShowEffects], true),
 		KeyModelViewerBlenderLink:     boolSpec(definitionsByKey[KeyModelViewerBlenderLink], false),
 		// JSON object keyed by material profile; the renderer owns each style's fields.
 		KeyModelViewerToonStyles: {

@@ -122,6 +122,12 @@ func (v *ModelViewer) setRenderSetting(key string, value any) {
 		case setting.KeyModelViewerCharacterMotion:
 			enabled, _ := value.(bool)
 			v.motionDismissed = !enabled
+		case setting.KeyModelViewerShowProps:
+			enabled, _ := value.(bool)
+			v.wallpaper.PropsOff = !enabled
+		case setting.KeyModelViewerShowEffects:
+			enabled, _ := value.(bool)
+			v.wallpaper.EffectsOff = !enabled
 		default:
 			if v.app != nil {
 				v.app.saveSetting(key, value, v.toasts)
@@ -182,6 +188,26 @@ func (v *ModelViewer) menuBar() *fairy.El {
 					Checked: checked, Loading: v.motionCancel != nil,
 					OnClick: func() { v.setCharacterMotion(!checked) },
 				})
+				m := v.activeMotion()
+				props, effects, ready := v.motionVisibility()
+				if m.hasProps() {
+					items = append(items, kit.MenuItem{
+						Label:    T("page.tools.model_viewer.menu.show_props"),
+						Checkbox: true,
+						Checked:  props,
+						Disabled: !ready,
+						OnClick:  func() { v.setRenderSetting(setting.KeyModelViewerShowProps, !props) },
+					})
+				}
+				if m.hasEffects() {
+					items = append(items, kit.MenuItem{
+						Label:    T("page.tools.model_viewer.menu.show_effects"),
+						Checkbox: true,
+						Checked:  effects,
+						Disabled: !ready,
+						OnClick:  func() { v.setRenderSetting(setting.KeyModelViewerShowEffects, !effects) },
+					})
+				}
 			}
 			items = append(items, v.originalMenuItems()...)
 			return items

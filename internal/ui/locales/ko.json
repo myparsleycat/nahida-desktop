@@ -1942,6 +1942,8 @@
           "exposure": "노출",
           "toon_shadows": "툰 그림자",
           "character_motion": "캐릭터 모션",
+          "show_props": "소품 표시",
+          "show_effects": "이펙트 표시",
           "original_data": "원본 게임 데이터",
           "original_parts": "누락된 부위",
           "expression": "표정",

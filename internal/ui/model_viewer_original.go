@@ -1205,12 +1205,7 @@ func (o *viewerOriginal) draws(dev d3d.Device, skin *viewerMotion, generation ui
 	if o == nil || o.generation != generation {
 		return nil
 	}
-	if skin != o.skinFor {
-		o.releaseSkin()
-		if skin != nil {
-			o.makeSkin(dev, skin)
-		}
-	}
+	o.ensureSkin(dev, skin)
 	// A face texture that did not load leaves the face with the original one.
 	face := ""
 	if s := o.scene; s != nil {
@@ -1281,9 +1276,15 @@ func resolveOriginalMotionNode(
 	return target, ok
 }
 
-// makeSkin makes the parts' bone weights for the motion's skeleton, matching nodes by name. Parts whose buffers
-// cannot be made draw unposed.
-func (o *viewerOriginal) makeSkin(dev d3d.Device, m *viewerMotion) {
+func (o *viewerOriginal) ensureSkin(dev d3d.Device, m *viewerMotion) {
+	if o.skinFor == m {
+		return
+	}
+	o.releaseSkin()
+	if m == nil {
+		return
+	}
+
 	o.skinFor = m
 	nodes := m.motion.NodeCount()
 	byName, sameLayout := originalMotionNodeMap(o.data.NodeNames, nodes, m.motion.NodeName)

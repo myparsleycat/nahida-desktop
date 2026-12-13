@@ -144,9 +144,10 @@ func (r *viewerRenderer) drawEffects(
 ) error {
 	m := opts.skin
 	o, at := m.props, m.posedAt
-	if o.skinFor != m || m.posed == 0 {
+	if o.generation != m.gpu.generation || m.posed == 0 {
 		return nil
 	}
+	o.ensureSkin(dev, m)
 	clip := m.motion.Clips[at.clip].Name
 	frame := float64(at.frame)
 	if at.next == at.frame+1 {

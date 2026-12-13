@@ -1147,7 +1147,7 @@ func (v *ModelViewer) version(opts viewerDrawOptions) uint64 {
 	}
 	values = append(values, opts.world[:]...)
 	values = append(values, opts.crop[:]...)
-	for _, on := range []bool{opts.normalMaps, opts.doubleSided, opts.untextured != nil} {
+	for _, on := range []bool{opts.normalMaps, opts.doubleSided, opts.showProps, opts.showEffects, opts.untextured != nil} {
 		if on {
 			values = append(values, 1)
 		} else {
@@ -1204,6 +1204,11 @@ func (v *ModelViewer) drawOptionsWithToon(background [4]float32, style viewerToo
 	}
 	if m := v.activeMotion(); m != nil && m.gpuErr == nil {
 		opts.skin = m
+		if m.props != nil {
+			props, effects, _ := v.motionVisibility()
+			opts.showProps = props && m.hasProps()
+			opts.showEffects = effects && m.hasEffects()
+		}
 	}
 	opts.profile = string(v.scene.transport.MaterialProfile)
 	opts.metalness, opts.roughness = viewerBaseMaterial(v.scene.transport.MaterialProfile)

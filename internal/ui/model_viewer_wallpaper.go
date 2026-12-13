@@ -36,6 +36,8 @@ type ViewerWallpaper struct {
 	NormalMaps  bool                     `json:"normalMaps"`
 	DoubleSided bool                     `json:"doubleSided"`
 	MotionOff   bool                     `json:"motionOff,omitempty"`
+	PropsOff    bool                     `json:"propsOff,omitempty"`
+	EffectsOff  bool                     `json:"effectsOff,omitempty"`
 	Character   *mod.CharacterAssignment `json:"character,omitempty"`
 	Textures    map[string]string        `json:"textures,omitempty"`
 	// Animation is the playback of the mod's clips, and Motion that of the character's game motions.
@@ -216,6 +218,7 @@ func (v *ModelViewer) wallpaperAppearance() *WallpaperAppearance {
 }
 
 func (v *ModelViewer) wallpaperSnapshot(monitor string) ViewerWallpaper {
+	props, effects, _ := v.motionVisibility()
 	w := ViewerWallpaper{
 		Path:        v.path,
 		Monitor:     monitor,
@@ -225,6 +228,8 @@ func (v *ModelViewer) wallpaperSnapshot(monitor string) ViewerWallpaper {
 		NormalMaps:  v.normalMaps,
 		DoubleSided: v.doubleSided,
 		MotionOff:   v.motionDismissed,
+		PropsOff:    !props,
+		EffectsOff:  !effects,
 		Animation:   v.wallpaperTrack(trackMod),
 		Motion:      v.wallpaperTrack(trackMotion),
 	}
