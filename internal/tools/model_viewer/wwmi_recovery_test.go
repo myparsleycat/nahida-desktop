@@ -3,6 +3,7 @@ package modelviewer
 import (
 	"bytes"
 	"encoding/binary"
+	"image/color"
 	"os"
 	"path/filepath"
 	"testing"
