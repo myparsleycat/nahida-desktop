@@ -44,6 +44,8 @@ type viewerTextureFill [fillSlots]string
 // game, the parts the mod lacks that the user turns on, and the original textures behind the slots the mod leaves
 // empty. It belongs to the UI thread; its GPU resources belong to the device generation it was made on.
 type viewerOriginal struct {
+	log             *infra.Log
+	bloomErrors     infra.DiagnosticThrottle
 	scene           *viewerScene
 	character       string
 	data            *modelviewer.CharacterOriginal
@@ -480,7 +482,7 @@ func buildViewerOriginal(
 	}
 
 	o := &viewerOriginal{
-		character: c.styleKey(), data: data, fills: map[int]viewerTextureFill{},
+		log: log, character: c.styleKey(), data: data, fills: map[int]viewerTextureFill{},
 		textures: map[string]viewerTextureGPU{},
 	}
 	if slices.ContainsFunc(

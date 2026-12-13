@@ -39,24 +39,24 @@ func TestViewerTargetsKeepActiveSizesAcrossDraws(t *testing.T) {
 	resources := viewerDeviceResources{generation: 1}
 	defer resources.release()
 	var left, right, sameSize viewerTargetLease
-	if err := resources.acquireTarget(dev, &left, 16, 12, false, true); err != nil {
+	if err := resources.acquireRenderTarget(dev, &left, 16, 12, 4, true, false); err != nil {
 		t.Fatal(err)
 	}
-	if err := resources.acquireTarget(dev, &right, 24, 12, false, true); err != nil {
+	if err := resources.acquireRenderTarget(dev, &right, 24, 12, 4, true, false); err != nil {
 		t.Fatal(err)
 	}
 	leftTargets, rightTargets := left.targets, right.targets
-	if err := resources.acquireTarget(dev, &left, 16, 12, false, true); err != nil {
+	if err := resources.acquireRenderTarget(dev, &left, 16, 12, 4, true, false); err != nil {
 		t.Fatal(err)
 	}
-	if err := resources.acquireTarget(dev, &right, 24, 12, false, true); err != nil {
+	if err := resources.acquireRenderTarget(dev, &right, 24, 12, 4, true, false); err != nil {
 		t.Fatal(err)
 	}
 	if left.targets != leftTargets || right.targets != rightTargets || left.targets == right.targets {
 		t.Fatal("alternating viewport sizes replaced a target or shared different sizes")
 	}
 
-	if err := resources.acquireTarget(dev, &sameSize, 16, 12, false, true); err != nil {
+	if err := resources.acquireRenderTarget(dev, &sameSize, 16, 12, 4, true, false); err != nil {
 		t.Fatal(err)
 	}
 	if sameSize.targets != leftTargets {
@@ -73,7 +73,7 @@ func TestViewerTargetsKeepActiveSizesAcrossDraws(t *testing.T) {
 	if leftTargets.dsv.P != nil || rightTargets.dsv.P != nil {
 		t.Fatal("recreating the device kept the retired targets")
 	}
-	if err := resources.acquireTarget(dev, &sameSize, 16, 12, false, true); err != nil {
+	if err := resources.acquireRenderTarget(dev, &sameSize, 16, 12, 4, true, false); err != nil {
 		t.Fatal(err)
 	}
 	resources.releaseTarget(&left)

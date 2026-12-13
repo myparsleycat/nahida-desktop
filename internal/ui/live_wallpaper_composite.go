@@ -33,12 +33,12 @@ var wallpaperCompositeCode = sync.OnceValues(func() ([2][]byte, error) {
 	return code, nil
 })
 
-type wallpaperCompositePipeline struct {
+type viewerCompositePipeline struct {
 	ps        [2]d3d.PixelShader
 	placement d3d.Buffer
 }
 
-func (p *wallpaperCompositePipeline) init(dev d3d.Device) (err error) {
+func (p *viewerCompositePipeline) init(dev d3d.Device) (err error) {
 	if p.placement.P != nil {
 		return nil
 	}
@@ -65,12 +65,12 @@ func (p *wallpaperCompositePipeline) init(dev d3d.Device) (err error) {
 	return err
 }
 
-func (p *wallpaperCompositePipeline) release() {
+func (p *viewerCompositePipeline) release() {
 	for _, ps := range p.ps {
 		ps.Release()
 	}
 	p.placement.Release()
-	*p = wallpaperCompositePipeline{}
+	*p = viewerCompositePipeline{}
 }
 
 type wallpaperLayerDraw struct {
@@ -78,6 +78,7 @@ type wallpaperLayerDraw struct {
 	viewport *viewerViewport
 	rect     image.Rectangle
 	stencil  bool
+	bloom    bool
 }
 
 func wallpaperPixelRect(left, top, right, bottom, scale float32) image.Rectangle {
@@ -145,7 +146,8 @@ func (b *wallpaperRenderBudget) update(current *wallpaperCanvas, active bool) {
 }
 
 type wallpaperOutputPlan struct {
-	layers, scratch []viewerTargetKey
+	// Each entry records whether any user of this target can allocate bloom.
+	layers, scratch map[viewerTargetKey]bool
 	layerColors     int64
 	compositeColor  int64
 }
@@ -173,10 +175,14 @@ func (c *wallpaperCanvas) planOutput(output image.Point) wallpaperOutputPlan {
 }
 
 func planWallpaperOutput(layers []wallpaperLayerDraw, output image.Point, samples [2]uint32) wallpaperOutputPlan {
-	plan := wallpaperOutputPlan{compositeColor: 4 * int64(output.X) * int64(output.Y)}
+	plan := wallpaperOutputPlan{
+		layers:         make(map[viewerTargetKey]bool),
+		compositeColor: 4 * int64(output.X) * int64(output.Y),
+	}
 	formats := [...]uint32{d3d.FORMAT_D32_FLOAT, d3d.FORMAT_D24_UNORM_S8_UINT}
 	var largest [2]image.Point
 	var separate [2]int64
+	var bloom [2]bool
 	for _, layer := range layers {
 		size := layer.rect.Size()
 		i := 0
@@ -184,10 +190,11 @@ func planWallpaperOutput(layers []wallpaperLayerDraw, output image.Point, sample
 			i = 1
 		}
 		key := newViewerTargetKey(uint32(size.X), uint32(size.Y), samples[i], formats[i], false)
-		if !slices.Contains(plan.layers, key) {
-			plan.layers = append(plan.layers, key)
+		if _, ok := plan.layers[key]; !ok {
 			separate[i] += int64(size.X) * int64(size.Y)
 		}
+		plan.layers[key] = plan.layers[key] || layer.bloom
+		bloom[i] = bloom[i] || layer.bloom
 		plan.layerColors += 4 * int64(size.X) * int64(size.Y)
 		largest[i].X = max(largest[i].X, size.X)
 		largest[i].Y = max(largest[i].Y, size.Y)
@@ -195,6 +202,7 @@ func planWallpaperOutput(layers []wallpaperLayerDraw, output image.Point, sample
 	if len(layers) < 2 {
 		return plan
 	}
+	plan.scratch = make(map[viewerTargetKey]bool)
 	for i, size := range largest {
 		if size == (image.Point{}) {
 			continue
@@ -203,9 +211,8 @@ func planWallpaperOutput(layers []wallpaperLayerDraw, output image.Point, sample
 			plan.scratch = nil
 			break
 		}
-		plan.scratch = append(plan.scratch, newViewerTargetKey(
-			uint32(size.X), uint32(size.Y), samples[i], formats[i], true,
-		))
+		key := newViewerTargetKey(uint32(size.X), uint32(size.Y), samples[i], formats[i], true)
+		plan.scratch[key] = bloom[i]
 	}
 	return plan
 }
@@ -247,16 +254,22 @@ func wallpaperTargetBytes(plans []wallpaperOutputPlan, selected []bool) int64 {
 			targets = plan.scratch
 			bytes += plan.compositeColor
 		}
-		for _, key := range targets {
-			if shared[key] {
-				continue
+		for key, bloom := range targets {
+			shared[key] = shared[key] || bloom
+		}
+	}
+	for key, bloom := range shared {
+		pixelBytes := int64(4 * key.samples)
+		if key.samples > 1 || key.offscreen {
+			pixelBytes *= 2
+		}
+		bytes += int64(key.width) * int64(key.height) * pixelBytes
+		if bloom {
+			samples := int64(key.samples)
+			for _, size := range bloomSizes(key.width, key.height) {
+				bytes += 4 * int64(size.X) * int64(size.Y) * samples
+				samples = 1
 			}
-			shared[key] = true
-			pixelBytes := int64(4 * key.samples)
-			if key.samples > 1 || key.offscreen {
-				pixelBytes *= 2
-			}
-			bytes += int64(key.width) * int64(key.height) * pixelBytes
 		}
 	}
 	return bytes
@@ -376,7 +389,7 @@ func (c *wallpaperCanvas) drawLayer(
 	compose := func(target d3d.RenderTargetView, blend d3d.BlendState, source d3d.ShaderResourceView,
 		rect image.Rectangle, samples uint32,
 	) error {
-		return resources.composite.draw(g.Context, resources.blit.vs, blend, target, source, rect, samples)
+		return resources.composite.draw(g.Context, resources.blit.vs, blend, target, source, rect, samples, false)
 	}
 	size, opts := layer.rect.Size(), layer.frame.options
 	key := wallpaperLayerImageKey{layer.viewer.revision, size, opts.aspect, opts.crop, opts.camera, opts.shadowMapSize}
@@ -447,11 +460,14 @@ func newWallpaperLayerImage(dev d3d.Device, size image.Point) wallpaperLayerImag
 	return wallpaperLayerImage{rtv: rtv, srv: srv}
 }
 
-func (p *wallpaperCompositePipeline) draw(
+func (p *viewerCompositePipeline) draw(
 	ctx d3d.Context, vs d3d.VertexShader, blend d3d.BlendState, destination d3d.RenderTargetView,
-	source d3d.ShaderResourceView, rect image.Rectangle, samples uint32,
+	source d3d.ShaderResourceView, rect image.Rectangle, samples uint32, preserveEmission bool,
 ) error {
 	placement := [4]uint32{uint32(rect.Min.X), uint32(rect.Min.Y), samples}
+	if preserveEmission {
+		placement[3] = 1
+	}
 	if err := d3d.WriteData(ctx, p.placement, placement[:]); err != nil {
 		return err
 	}

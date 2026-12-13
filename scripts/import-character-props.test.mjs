@@ -241,6 +241,22 @@ test('continuous emission carries fractional particles across loops within each 
   }
 });
 
+test('continuous emission replaces a particle at its expiry without skipping a tick', () => {
+  const emitter = {
+    duration: 1, renderer: { mode: 0 }, plays: { Idle: [[0, 1]] },
+    emission: { rate: { m: 0, s: 120 } },
+    start: { maxNumParticles: 1, startLifetime: { m: 0, s: 0.05 } },
+  };
+  const births = [];
+  bakeEmitter(emitter, { Idle: { to: 1 } }, {
+    floats(samples) {
+      for (let i = 0; i < samples.length; i += 4 + 16 * samples[i + 2]) births.push(Math.round(samples[i] * 60));
+      return 0;
+    },
+  });
+  assert.deepEqual(births, Array.from({ length: 20 }, (_, i) => i * 3));
+});
+
 test('stores captured props next to the original model and names them in the index', async (t) => {
   const dir = await mkdtemp(path.join(tmpdir(), 'nahida-character-props-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
@@ -317,6 +333,7 @@ test('stores captured props next to the original model and names them in the ind
   const offset = 28 + bytes.readUInt32LE(12) + converted.bufferViews[samples.bufferView].byteOffset;
   assert.equal(Math.round(bytes.readFloatLE(offset) * 100), 30);
   assert.equal(Math.round(bytes.readFloatLE(offset + 4) * 100), 80);
+  assert.equal(bytes.readFloatLE(offset + 12), 1, 'particle intervals use the exact timing format');
   const [solid, glow] = converted.meshes[converted.nodes[1].mesh].primitives;
   assert.equal(solid.material, undefined);
   const material = converted.materials[glow.material].extras;

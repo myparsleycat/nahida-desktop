@@ -16,7 +16,7 @@ type viewerDeviceResources struct {
 	closed     bool
 	pipeline   viewerPipeline
 	blit       viewerBlitPipeline
-	composite  wallpaperCompositePipeline
+	composite  viewerCompositePipeline
 	samples    [2][2]uint32
 	targets    map[viewerTargetKey]*viewerTargets
 }
@@ -82,10 +82,13 @@ type viewerTargets struct {
 	depth         d3d.Texture2D
 	dsv           d3d.DepthStencilView
 	efmiDepth     viewerDepthTexture
+	bloom         viewerBloom
+	samples       uint32
 	width, height uint32
 }
 
 func (t *viewerTargets) release() {
+	t.bloom.release()
 	t.efmiDepth.release()
 	t.dsv.Release()
 	t.depth.Release()
@@ -104,16 +107,6 @@ func (c *viewerDeviceResources) releaseTarget(l *viewerTargetLease) {
 		}
 	}
 	*l = viewerTargetLease{}
-}
-
-func (c *viewerDeviceResources) acquireTarget(
-	dev d3d.Device, l *viewerTargetLease, width, height int, singleSample, stencil bool,
-) error {
-	limit := uint32(4)
-	if singleSample {
-		limit = 1
-	}
-	return c.acquireRenderTarget(dev, l, width, height, limit, stencil, false)
 }
 
 func (c *viewerDeviceResources) acquireRenderTarget(
@@ -206,6 +199,6 @@ func (t *viewerTargets) create(dev d3d.Device, key viewerTargetKey) error {
 		dsvDesc.ViewDimension = d3d.DSV_DIMENSION_TEXTURE2DMS
 	}
 	t.dsv, err = dev.CreateDepthStencilView(t.depth, &dsvDesc)
-	t.width, t.height = key.width, key.height
+	t.width, t.height, t.samples = key.width, key.height, key.samples
 	return err
 }

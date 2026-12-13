@@ -16,6 +16,7 @@ type Viewer struct {
 
 	VS, PS, OpaquePS                     []byte
 	EffectVS, EffectPS                   []byte
+	BloomMSPS, BloomFilterPS, BloomPS    []byte
 	OutlineVS, OutlinePS, ShadowVS       []byte
 	EFMIDepthVS, EFMIDepthPS             []byte
 	RingVS, RingPS, OverlayVS, OverlayPS []byte
@@ -33,6 +34,9 @@ func (code *Viewer) entries() []viewerEntry {
 		{&code.OpaquePS, "ps_main_opaque", "ps_5_0"},
 		{&code.EffectVS, "vs_effect", "vs_5_0"},
 		{&code.EffectPS, "ps_effect", "ps_5_0"},
+		{&code.BloomMSPS, "ps_bloom_msaa", "ps_5_0"},
+		{&code.BloomFilterPS, "ps_bloom_filter", "ps_5_0"},
+		{&code.BloomPS, "ps_bloom", "ps_5_0"},
 		{&code.OutlineVS, "vs_outline", "vs_5_0"},
 		{&code.OutlinePS, "ps_outline", "ps_5_0"},
 		{&code.ShadowVS, "vs_shadow", "vs_5_0"},

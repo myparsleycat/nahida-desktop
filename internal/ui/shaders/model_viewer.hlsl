@@ -392,14 +392,15 @@ cbuffer Effects : register(b4) {
     float additive;
     uint maskChannel;
     float smoke;
-    float2 effectPadding;
+    float effectBaseColor;
+    float fullHeight;
     Particle particles[128];
 };
 
 struct EffectOut {
     float4 pos : SV_Position;
     float2 uv : TEXCOORD0;
-    float3 sprite : TEXCOORD1;
+    float4 sprite : TEXCOORD1;
     float4 color : COLOR;
 };
 
@@ -410,6 +411,7 @@ EffectOut vs_effect(VSIn i, uint id : SV_VertexID, uint instance : SV_InstanceID
     sincos(p.offsetAngle.w, s, c);
     local.xy = mul(float2x2(c, -s, s, c), local.xy);
     EffectOut o;
+    float coverage = 1;
     if (p.sizeBillboard.w > 0) {
         // The sprite faces the camera but its centre and scale follow the emitter's animated bone.
         SkinBone b = skinBones[skinBlend[id].x & 0xffff];
@@ -417,20 +419,30 @@ EffectOut vs_effect(VSIn i, uint id : SV_VertexID, uint instance : SV_InstanceID
         float3 centre = mul(emitter, float4(p.offsetAngle.xyz, 1));
         float4 eyePos = mul(view, mul(world, float4(centre, 1)));
         float3x3 axes = transpose(mul((float3x3)world, (float3x3)emitter));
-        eyePos.xy += local.xy * float2(length(axes[0]), length(axes[1]));
+        float2 scale = float2(length(axes[0]), length(axes[1]));
+        // Keep a subpixel sprite sampleable while it fades out at the ends of its size curve.
+        float diameter = max(abs(p.sizeBillboard.x * scale.x), abs(p.sizeBillboard.y * scale.y));
+        float pixels = diameter * abs(proj._22) * viewport.w / max(0.0001, -2 * eyePos.z);
+        coverage = saturate(pixels / 2);
+        eyePos.xy += local.xy * scale / max(coverage, 0.001);
         o.pos = mul(proj, eyePos);
     } else {
         i.pos = local + p.offsetAngle.xyz;
         i = skin(i, id, FLAG_SKINNED);
         o.pos = mul(viewProj, mul(world, float4(i.pos, 1)));
     }
-    o.sprite = float3(textureUV(i.uv), p.sizeBillboard.w);
+    o.sprite = float4(textureUV(i.uv), p.sizeBillboard.w, coverage);
     o.uv = o.sprite.xy * p.uv.xy + p.uv.zw + effectScroll;
     o.color = p.color * effectTint;
     return o;
 }
 
-float4 ps_effect(EffectOut i) : SV_Target {
+struct EffectTargets {
+    float4 color : SV_Target0;
+    float4 emission : SV_Target1;
+};
+
+EffectTargets ps_effect(EffectOut i) {
     float4 texel = diffuseMap.Sample(linearWrap, i.uv);
     float mask = effectAlpha == 0 ? texel.r : effectAlpha == 1 ? texel.g : effectAlpha == 2 ? texel.b : 1;
     if (maskChannel != 0) {
@@ -444,9 +456,77 @@ float4 ps_effect(EffectOut i) : SV_Target {
     float alpha = saturate(mask * texel.a * i.color.a);
     float3 tint = max(0, i.color.rgb);
     if (smoke != 0) tint *= lerp(0.25, 1, texel.r);
-    float3 color = linearToSrgb(tint / max(1, max(tint.r, max(tint.g, tint.b))));
-    // The shared blend state uses premultiplied source colour and (1 - alpha) destination weight.
-    return float4(color * alpha, additive != 0 ? 0 : alpha);
+
+    float3 light = tint * mask;
+    if (effectBaseColor != 0 && i.sprite.z == 0 && smoke == 0) {
+        float3 base = srgbToLinear(texel.rgb);
+        if (maskChannel != 0) {
+            light *= base.r;
+            alpha *= base.r * base.r;
+        } else {
+            // Reserve the emissive response for highlights so the diffuse pattern stays visible.
+            light = tint * (base * 0.21 + pow(base, 25) * 4);
+        }
+    } else if (i.sprite.z > 0) {
+        // Crops of one wallpaper must classify the same sprite identically.
+        float2 size = 1 / max(fullHeight * fwidth(i.sprite.xy), 0.00001);
+        float spark = 1 - smoothstep(0.008, 0.045, max(size.x, size.y));
+        float2 radial = 2 * i.sprite.xy - 1;
+        light *= lerp(0.045, 12, spark);
+        alpha *= lerp(mask * mask, saturate(1.2 - dot(radial, radial)), spark) * i.sprite.w;
+    } else {
+        light *= 2 / (1 + 6 * max(0, i.color.a));
+        alpha *= sqrt(mask);
+        if (maskChannel != 0) {
+            float edge = min(i.sprite.y, 1 - i.sprite.y);
+            alpha *= smoothstep(0, 0.18, edge);
+        }
+    }
+
+    // Blend in display space, but keep the unclipped hue and intensity for the bloom pass.
+    light *= alpha;
+    float peak = max(light.r, max(light.g, light.b));
+    float opacity = additive != 0 ? 0 : alpha;
+    EffectTargets o;
+    o.color = float4(linearToSrgb(light) * pow(alpha, 0.42), opacity);
+    float3 emission = light * smoothstep(0.65, 1.6, peak) / max(1, peak / 16);
+    o.emission = float4(emission * light / max(0.001, peak), opacity);
+    return o;
+}
+
+Texture2DMS<float4> bloomSamples : register(t25);
+
+float4 ps_bloom_msaa(float4 pos : SV_Position) : SV_Target {
+    uint width, height, samples;
+    bloomSamples.GetDimensions(width, height, samples);
+    float3 sum = 0;
+    [unroll] for (uint k = 0; k < 4; k++) {
+        uint2 pixel = min(2 * uint2(pos.xy) + uint2(k & 1, k >> 1), uint2(width, height) - 1);
+        for (uint s = 0; s < samples; s++) sum += bloomSamples.Load(pixel, s).rgb;
+    }
+    return float4(sum / (4 * samples), 0);
+}
+
+float3 bloomFilter(float2 uv, float2 pixel) {
+    float2 d = pixel * 0.75;
+    return 0.25 * (diffuseMap.SampleLevel(linearClamp, uv + d, 0).rgb +
+                   diffuseMap.SampleLevel(linearClamp, uv - d, 0).rgb +
+                   diffuseMap.SampleLevel(linearClamp, uv + float2(d.x, -d.y), 0).rgb +
+                   diffuseMap.SampleLevel(linearClamp, uv + float2(-d.x, d.y), 0).rgb);
+}
+
+float4 ps_bloom_filter(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target {
+    uint width, height;
+    diffuseMap.GetDimensions(width, height);
+    return float4(bloomFilter(uv, 1.0 / float2(width, height)), 0);
+}
+
+float4 ps_bloom(float4 pos : SV_Position) : SV_Target {
+    uint width, height;
+    diffuseMap.GetDimensions(width, height);
+    float2 pixel = 1.0 / float2(width, height);
+    float3 glow = bloomFilter(pos.xy * 0.5 * pixel, pixel * 0.6);
+    return float4(linearToSrgb(glow * 0.06), 0);
 }
 
 // Perturbs n by a tangent-space normal using a frame derived from screen-space derivatives, as three.js

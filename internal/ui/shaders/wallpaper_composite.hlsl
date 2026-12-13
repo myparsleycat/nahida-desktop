@@ -4,10 +4,17 @@ Texture2DMS<float4> multisampled : register(t1);
 cbuffer Placement : register(b0) {
     uint2 origin;
     uint samples;
+    uint preserveEmission;
 };
 
+float4 compositeColor(float4 color) {
+    // Straight-alpha exports need enough coverage to retain additive light after unpremultiplication.
+    if (preserveEmission != 0) color.a = max(color.a, max(color.r, max(color.g, color.b)));
+    return color;
+}
+
 float4 ps_single(float4 pos : SV_Position) : SV_Target {
-    return source.Load(int3(uint2(pos.xy) - origin, 0));
+    return compositeColor(source.Load(int3(uint2(pos.xy) - origin, 0)));
 }
 
 float4 ps_msaa(float4 pos : SV_Position) : SV_Target {
@@ -16,5 +23,5 @@ float4 ps_msaa(float4 pos : SV_Position) : SV_Target {
     if (samples == 4) {
         color += multisampled.Load(pixel, 2) + multisampled.Load(pixel, 3);
     }
-    return round(color * (255.0 / samples)) / 255.0;
+    return compositeColor(round(color * (255.0 / samples)) / 255.0);
 }

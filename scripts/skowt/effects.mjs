@@ -91,8 +91,8 @@ function particleSamples(out, p, birth, phase, random) {
   const first = initial(uv?.startFrame), row = uv?.randomRow ? Math.floor(random() * rows) : uv?.rowIndex;
   const steps = Math.min(48, Math.max(4, Math.ceil(life * 20)));
   const dt = life / steps;
-  // One VEC4 header, then four VEC4s per key, matching CharacterParticle.
-  out.push(birth, birth + life / speed, steps + 1, 0);
+  // Header version 1 preserves intentional gaps. Legacy bakes used 0 and need expiry correction.
+  out.push(birth, birth + life / speed, steps + 1, 1);
   for (let n = 0; n <= steps; n++) {
     const t = n / steps;
     const scale = value(modules.size?.curve, t, sr, 1);
@@ -169,7 +169,8 @@ export function bakeEmitter(p, moves, writer, meshCount = 1) {
       }
       let alive = [];
       for (const [birth, phase, count] of events.sort((a, b) => a[0] - b[0])) {
-        alive = alive.filter((death) => death > birth);
+        // Compare at the precision of the GLB accessor so an expiring particle frees its slot on this tick.
+        alive = alive.filter((death) => Math.fround(death) > Math.fround(birth));
         for (let i = 0; i < count && alive.length < (p.start.maxNumParticles ?? 1); i++) {
           const mesh = meshCount === 1 ? 0 : Math.floor(random() * meshCount);
           alive.push(particleSamples(samples[mesh], p, birth, phase, random));

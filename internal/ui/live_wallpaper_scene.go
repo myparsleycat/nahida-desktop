@@ -531,7 +531,9 @@ func (c *wallpaperCanvas) view(
 		}
 		viewport := viewer.wallpaperViewport(window, frames, aspect, projection, shadow, now)
 		layers = append(layers, wallpaperLayerDraw{
-			viewer, viewport, rect, viewer.toonActive() && viewer.toonProfile() == efmiProfile,
+			viewer: viewer, viewport: viewport, rect: rect,
+			stencil: viewer.toonActive() && viewer.toonProfile() == efmiProfile,
+			bloom:   viewer.activeMotion().hasEffects(),
 		})
 	}
 	changed := !slices.Equal(layers, c.layers)

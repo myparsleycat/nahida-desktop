@@ -51,6 +51,13 @@ func TestWallpaperCompositeFitsRenderTargetBudget(t *testing.T) {
 	if got := wallpaperCompositeOutputs([]wallpaperOutputPlan{big, big}); !got[0] || !got[1] {
 		t.Errorf("missed savings from converting both outputs together: %v", got)
 	}
+
+	small.bloom = true
+	large.rect = image.Rect(0, 0, 1920, 1080)
+	mixedEffects := planWallpaperOutput([]wallpaperLayerDraw{small, large}, output, samples)
+	if wallpaperCompositeOutputs([]wallpaperOutputPlan{mixedEffects})[0] {
+		t.Error("expanding the small layer's bloom to the full scratch size exceeds the savings")
+	}
 }
 
 func TestWallpaperCompositeReusesScratchWithLayerOffsets(t *testing.T) {
@@ -110,6 +117,7 @@ func TestWallpaperCompositeReusesScratchWithLayerOffsets(t *testing.T) {
 			lease.targets.colorSRV,
 			layer.rect,
 			lease.key.samples,
+			false,
 		); err != nil {
 			t.Fatal(err)
 		}
@@ -133,6 +141,29 @@ func TestWallpaperCompositeReusesScratchWithLayerOffsets(t *testing.T) {
 			t.Errorf("pixel %v = %v, want %v", check.point, got, check.want)
 		}
 	}
+
+	t.Run("transparent capture", func(t *testing.T) {
+		var capture viewerTargetLease
+		defer resources.releaseTarget(&capture)
+		for _, samples := range []uint32{1, 4} {
+			if err := resources.acquireRenderTarget(dev, &capture, 3, 3, samples, false, true); err != nil {
+				t.Fatal(err)
+			}
+			ctx.ClearState()
+			ctx.ClearRenderTargetView(capture.targets.colorRTV, [4]float32{0.2, 0.4, 0.6, 0})
+			if err := resources.composite.draw(ctx, resources.pipeline.fullscreenVS, d3d.BlendState{}, view,
+				capture.targets.colorSRV, image.Rect(0, 0, 3, 3), capture.key.samples, true); err != nil {
+				t.Fatal(err)
+			}
+			got, _, err := ctx.ReadPixels(output)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if [4]byte(got[:4]) != [4]byte{51, 102, 153, 153} {
+				t.Errorf("%dx capture lost additive color: %v", capture.key.samples, got[:4])
+			}
+		}
+	})
 
 	t.Run("retained layer", func(t *testing.T) {
 		viewer, viewport := &ModelViewer{}, &viewerViewport{}

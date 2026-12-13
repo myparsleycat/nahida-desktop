@@ -3,6 +3,7 @@ package ui
 import (
 	"embed"
 	"fmt"
+	"image"
 	"math"
 	"slices"
 	"strings"
@@ -354,6 +355,10 @@ type viewerPipeline struct {
 	psOpaque      d3d.PixelShader
 	effectVS      d3d.VertexShader
 	effectPS      d3d.PixelShader
+	fullscreenVS  d3d.VertexShader
+	bloomMSPS     d3d.PixelShader
+	bloomFilterPS d3d.PixelShader
+	bloomPS       d3d.PixelShader
 	effectCB      d3d.Buffer
 	outlineVS     d3d.VertexShader
 	outlinePS     d3d.PixelShader
@@ -399,6 +404,7 @@ func (r *viewerPipeline) release() {
 	for _, release := range []func(){
 		r.vs.Release, r.ps.Release, r.psOpaque.Release, r.outlineVS.Release, r.outlinePS.Release,
 		r.effectVS.Release, r.effectPS.Release, r.effectCB.Release,
+		r.fullscreenVS.Release, r.bloomMSPS.Release, r.bloomFilterPS.Release, r.bloomPS.Release,
 		r.shadowVS.Release, r.ringVS.Release,
 		r.ringPS.Release, r.ringCB.Release, r.overlayVS.Release, r.overlayPS.Release, r.overlayLayout.Release,
 		r.layout.Release,
@@ -429,6 +435,22 @@ func (r *viewerPipeline) create(dev d3d.Device) error {
 		return err
 	}
 	if r.effectPS, err = dev.CreatePixelShader(code.EffectPS); err != nil {
+		return err
+	}
+	blit, err := viewerBlitCode()
+	if err != nil {
+		return err
+	}
+	if r.fullscreenVS, err = dev.CreateVertexShader(blit.vs); err != nil {
+		return err
+	}
+	if r.bloomMSPS, err = dev.CreatePixelShader(code.BloomMSPS); err != nil {
+		return err
+	}
+	if r.bloomFilterPS, err = dev.CreatePixelShader(code.BloomFilterPS); err != nil {
+		return err
+	}
+	if r.bloomPS, err = dev.CreatePixelShader(code.BloomPS); err != nil {
 		return err
 	}
 	if r.psOpaque, err = dev.CreatePixelShader(code.OpaquePS); err != nil {
@@ -638,11 +660,24 @@ func (r *viewerRenderer) draw(
 		return err
 	}
 	efmi := opts.toon != nil && opts.toon.profile == efmiProfile
+	captureEffects := lease == nil && opts.background[3] == 0 && opts.skin.hasEffects()
 	if lease == nil {
 		lease = &viewerTargetLease{}
 		defer resources.releaseTarget(lease)
 	}
-	if err := resources.acquireTarget(g.Device, lease, f.Width, f.Height, opts.singleSample, efmi); err != nil {
+	samples := uint32(4)
+	if opts.singleSample {
+		samples = 1
+	}
+	if err := resources.acquireRenderTarget(
+		g.Device,
+		lease,
+		f.Width,
+		f.Height,
+		samples,
+		efmi,
+		captureEffects,
+	); err != nil {
 		return err
 	}
 	targets := lease.targets
@@ -654,6 +689,13 @@ func (r *viewerRenderer) draw(
 	}
 	if err := r.drawTarget(f, scene, opts, rtv, targets, &resources.pipeline); err != nil {
 		return err
+	}
+	if captureEffects {
+		if err := resources.composite.init(g.Device); err != nil {
+			return err
+		}
+		return resources.composite.draw(ctx, resources.pipeline.fullscreenVS, d3d.BlendState{}, frameRTV,
+			targets.colorSRV, image.Rect(0, 0, f.Width, f.Height), targets.samples, true)
 	}
 	if targets.color.P != nil {
 		ctx.ResolveSubresource(frameTexture, 0, targets.color, 0, d3d.FORMAT_B8G8R8A8_UNORM)
@@ -976,7 +1018,8 @@ func (r *viewerRenderer) drawScene(
 	if hasRimDepth {
 		ctx.PSSetShaderResources(17, targets.efmiDepth.srv)
 	}
-	ctx.RSSetViewports(d3d.Viewport{Width: float32(f.Width), Height: float32(f.Height), MaxDepth: 1})
+	viewport := d3d.Viewport{Width: float32(f.Width), Height: float32(f.Height), MaxDepth: 1}
+	ctx.RSSetViewports(viewport)
 	ctx.VSSetSamplers(0, r.sampler)
 	ctx.PSSetShaderResources(3, r.dfg)
 	if opts.toon != nil {
@@ -1001,9 +1044,8 @@ func (r *viewerRenderer) drawScene(
 	if err := r.drawMaterials(ctx, scene, opts, skin, originals, selection); err != nil {
 		return err
 	}
-	if opts.materialPass != viewerSolid && skinMotion != nil && skinMotion.props != nil &&
-		len(skinMotion.props.effects) > 0 {
-		if err := r.drawEffects(ctx, skinMotion); err != nil {
+	if opts.materialPass != viewerSolid && skinMotion.hasEffects() {
+		if err := r.drawEffects(f.GPU().Device, ctx, opts, rtv, targets, viewport); err != nil {
 			return err
 		}
 	}

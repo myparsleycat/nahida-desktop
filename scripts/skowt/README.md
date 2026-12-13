@@ -64,9 +64,11 @@ as `props`, including captures containing only effects.
 
 `effects.mjs` samples particle bursts and continuous emission in clip time. A mesh
 node's `extras.effect.clips` maps each clip name to a VEC4 accessor. Each particle
-starts with a header (birth and death in seconds, key count, reserved), followed
+starts with a header (birth and death in seconds, key count, timing version), followed
 by evenly spaced keys of four VEC4s each (position/angle, size/billboard, RGBA,
-UV scale/offset). Empty play lists emit nothing. Mesh variants inherit the nearest
+UV scale/offset). Version 1 compares expiry and birth at float32 precision and
+keeps all baked gaps. Version 0 permits the viewer to bridge missed replacement
+ticks in continuous static effects. Empty play lists emit nothing. Mesh variants inherit the nearest
 emitter through intermediate groups and share one particle budget. Blended effect
 materials on ordinary props are classified per primitive so a mesh can contain
 both solid and translucent parts. The viewer draws textured meshes
