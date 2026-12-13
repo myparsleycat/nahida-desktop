@@ -56,19 +56,19 @@ func (t *Service) NewComputeDeformer(
 	ctx context.Context,
 	deformer ModelViewerComputeDeformerTransport,
 ) (*ComputeDeformer, error) {
-	return newComputeDeformer(ctx, deformer, t.ReadResource, t.packedSkinning)
+	return newComputeDeformer(ctx, deformer, t.ReadResource, t.skinning)
 }
 
 func newComputeDeformer(
 	ctx context.Context,
 	deformer ModelViewerComputeDeformerTransport,
 	read func(context.Context, string) ([]byte, error),
-	packedSkinning func() packedSkinningProcs,
+	skinning func() skinningProcs,
 ) (*ComputeDeformer, error) {
 	if deformer.VertexCount <= 0 {
 		return nil, fmt.Errorf("compute deformer %s has no vertices", deformer.ID)
 	}
-	sources := &computeSources{ctx: ctx, read: read, cache: map[string][]byte{}, packedSkinning: packedSkinning}
+	sources := &computeSources{ctx: ctx, read: read, cache: map[string][]byte{}, skinning: skinning}
 	var (
 		compute computeKernel
 		err     error
@@ -119,10 +119,10 @@ func (d *ComputeDeformer) Frame(poseFrame int, phaseSeconds float64, groupWeight
 
 // computeSources reads each source of a deformer once.
 type computeSources struct {
-	packedSkinning func() packedSkinningProcs
-	ctx            context.Context
-	read           func(context.Context, string) ([]byte, error)
-	cache          map[string][]byte
+	skinning func() skinningProcs
+	ctx      context.Context
+	read     func(context.Context, string) ([]byte, error)
+	cache    map[string][]byte
 }
 
 func (s *computeSources) bytes(url string) ([]byte, error) {
@@ -168,7 +168,7 @@ func (s *computeSources) packedVertices(
 	if decoded {
 		stride = computePackedFloatStride
 	}
-	if source.Stride != stride || len(data) != vertexCount*stride {
+	if source.Stride != stride || len(data)/stride != vertexCount {
 		return nil, fmt.Errorf("%s must use a %d-byte vertex stride with the declared vertex count", label, stride)
 	}
 	if decoded {
@@ -228,15 +228,15 @@ func (s *computeSources) loadPose(
 	if err != nil {
 		return computeBlend{}, nil, err
 	}
-	if pose.Blend.Stride != computeBlendStride || len(blend) != vertexCount*computeBlendStride {
+	if pose.Blend.Stride != computeBlendStride || len(blend)/computeBlendStride != vertexCount {
 		return computeBlend{}, nil, fmt.Errorf("%s blend buffer must use a 32-byte vertex stride", label)
 	}
 	frames, err := s.load(label+" pose frames", pose.Frames)
 	if err != nil {
 		return computeBlend{}, nil, err
 	}
-	if pose.Frames.Stride != frameStride ||
-		int64(len(frames)) != int64(pose.FrameCount)*int64(pose.BoneCount)*int64(frameStride) {
+	records := len(frames) / frameStride
+	if pose.Frames.Stride != frameStride || records/pose.BoneCount != pose.FrameCount || records%pose.BoneCount != 0 {
 		return computeBlend{}, nil, fmt.Errorf("%s frame buffer dimensions are invalid", label)
 	}
 	return decodeComputeBlend(blend), computeFloats(frames), nil
@@ -310,6 +310,7 @@ type shapePoseKernel struct {
 	targets      [][]float32
 	// pose is nil for a deformer that only blends shapes.
 	pose       []float32
+	native     uintptr
 	blend      computeBlend
 	boneCount  int
 	frameCount int
@@ -326,7 +327,7 @@ func bindShapePoseKernel(
 	}
 	stride := deformer.Base.Stride
 	if (stride != computeShapePoseStride && stride != computeInlineObjectStride) ||
-		len(base) != deformer.VertexCount*stride {
+		len(base)/stride != deformer.VertexCount {
 		return nil, errors.New("shape/pose base buffer must use a 40-byte or 44-byte vertex stride")
 	}
 	if deformer.Pose != nil && stride != computeShapePoseStride {
@@ -365,6 +366,9 @@ func bindShapePoseKernel(
 		if bone < 0 || int(bone) >= kernel.boneCount {
 			return nil, fmt.Errorf("shape/pose bone index %d is outside the pose buffer", bone)
 		}
+	}
+	if sources.skinning != nil {
+		kernel.native = sources.skinning().shapePose
 	}
 	return kernel, nil
 }
@@ -416,6 +420,11 @@ func (k *shapePoseKernel) compute(poseFrame, phaseSeconds float64) (ComputeFrame
 func (k *shapePoseKernel) applyPose(frame int) {
 	positions, normals, tangents := k.frame.Positions, k.frame.Normals, k.frame.Tangents
 	frameOffset := frame * k.boneCount
+	if k.native != 0 {
+		k.applyNativePose(k.pose[frameOffset*14:])
+		return
+	}
+
 	for vertex := range k.vertexCount {
 		weights, bones := k.blend.weights[vertex*4:vertex*4+4], k.blend.bones[vertex*4:vertex*4+4]
 		reference := k.pose[(frameOffset+int(bones[0]))*14+6:]

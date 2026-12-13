@@ -25,7 +25,7 @@ const (
 
 // viewerCompute plays the compute deformer of the clip being shown. Its kernel runs on a goroutine of its
 // own, one frame at a time, and the newest frame asked for while it runs is the next one, as with the React
-// viewer's compute worker. Everything but the kernel belongs to the UI thread.
+// viewer's compute worker. The worker owns the kernel and pending frame while busy.
 type viewerCompute struct {
 	scene    *viewerScene
 	deformer modelviewer.ModelViewerComputeDeformerTransport
@@ -36,8 +36,9 @@ type viewerCompute struct {
 	kernel *modelviewer.ComputeDeformer
 	busy   bool
 	failed bool
-	// wroteExtra marks tangents written over those the meshes had.
-	wroteExtra bool
+	// The renderer reads displayed and, only while interpolating, pending. Detach
+	// pending from the meshes before the worker can overwrite it.
+	displayed, pending []viewerComputeResult
 	// latest is the frame to compute next, and last the one asked for most recently.
 	latest, last *viewerComputeRequest
 	// ahead is the frame after last, computed while the clip plays so its meshes can move towards it and show it
@@ -46,18 +47,17 @@ type viewerCompute struct {
 }
 
 // viewerComputeAhead is a frame computed before it is shown, with the times and weights a peek at the playback
-// gave for it. results is nil while the kernel runs.
+// gave for it.
 type viewerComputeAhead struct {
 	clip    *modelviewer.ModelViewerAnimationClip
 	frame   int
 	phase   float64
 	weights []float64
-	results []viewerComputeResult
 }
 
 // matches reports whether the frame computed ahead is request's at phase and weights.
 func (a *viewerComputeAhead) matches(request *viewerComputeRequest, phase float64, weights []float64) bool {
-	return a != nil && a.results != nil && a.clip == request.clip && a.frame == request.frame && a.phase == phase &&
+	return a != nil && a.clip == request.clip && a.frame == request.frame && a.phase == phase &&
 		slices.Equal(a.weights, weights)
 }
 
@@ -260,17 +260,13 @@ func (v *ModelViewer) dispatchCompute() {
 	}
 	frame := request.clip.Frames[request.frame]
 	phase, weights := c.playback.Advance(request.clip.ID, frame.Time, request.duration, v.resolved)
-	ahead := c.ahead
-	c.ahead = nil
-	if ahead.matches(request, phase, weights) {
-		v.showComputeFrame(c, ahead.results, true)
+	if c.ahead.matches(request, phase, weights) {
+		v.showComputeFrame(c)
 		v.dispatchCompute()
 		return
 	}
 	c.clearAhead()
-	v.runCompute(c, frame.Index, phase, weights, func(results []viewerComputeResult) {
-		v.showComputeFrame(c, results, false)
-	}, request)
+	v.runCompute(c, frame.Index, phase, weights, request)
 }
 
 // computeAhead computes the frame after the one last asked for, as the playback's next advance will see it.
@@ -286,41 +282,22 @@ func (v *ModelViewer) computeAhead() {
 	}
 	frame := request.clip.Frames[next]
 	phase, weights := c.playback.Peek(request.clip.ID, frame.Time, request.duration, v.resolved)
-	ahead := &viewerComputeAhead{clip: request.clip, frame: next, phase: phase, weights: weights}
-	c.ahead = ahead
-	v.runCompute(c, frame.Index, phase, weights, func(results []viewerComputeResult) {
-		if c.ahead != ahead {
-			return
-		}
-		ahead.results = results
-		for i, result := range results {
-			mesh := c.scene.meshes[c.meshes[i].index]
-			if mesh.computed && len(result.current) == len(mesh.current) {
-				mesh.next, mesh.nextKey, mesh.nextDirty = result.current, computeGeometryKey, true
-				if c.meshes[i].recordMorph != 0 {
-					mesh.nextExtra = result.extra
-				}
-			}
-		}
-		v.revision++
-	}, nil)
+	c.ahead = &viewerComputeAhead{clip: request.clip, frame: next, phase: phase, weights: weights}
+	v.runCompute(c, frame.Index, phase, weights, nil)
 }
 
-// runCompute runs the kernel for one frame on its own goroutine and hands the results to show on the UI thread.
 // request is the frame asked for, which a failure reports, or nil for a frame computed ahead.
 func (v *ModelViewer) runCompute(
 	c *viewerCompute,
 	poseFrame int,
 	phase float64,
 	weights []float64,
-	show func([]viewerComputeResult),
 	request *viewerComputeRequest,
 ) {
 	c.busy = true
-	kernel, meshes := c.kernel, c.meshes
 	post := v.previewJob(v.poster())
 	go func() {
-		results, err := computeViewerFrame(kernel, meshes, poseFrame, phase, weights)
+		err := c.computeFrame(poseFrame, phase, weights)
 		post(func() {
 			if v.compute != c {
 				return
@@ -330,18 +307,34 @@ func (v *ModelViewer) runCompute(
 				v.failCompute(c, err, request)
 				return
 			}
-			show(results)
+			if request == nil {
+				v.stageComputeFrame(c)
+			} else {
+				v.showComputeFrame(c)
+			}
 			v.dispatchCompute()
 		})
 	}()
 }
 
-// showComputeFrame makes results the geometry of the deformer's meshes. A frame computed ahead is already the
-// meshes' next geometry, which takes the place of current without being uploaded again.
-func (v *ModelViewer) showComputeFrame(c *viewerCompute, results []viewerComputeResult, ahead bool) {
-	for i, result := range results {
+func (v *ModelViewer) stageComputeFrame(c *viewerCompute) {
+	for i, result := range c.pending {
 		mesh := c.scene.meshes[c.meshes[i].index]
-		if ahead && mesh.computed && mesh.next != nil &&
+		if !mesh.computed || len(result.current) != len(mesh.current) {
+			continue
+		}
+		mesh.next, mesh.nextKey, mesh.nextDirty = result.current, computeGeometryKey, true
+		if c.meshes[i].recordMorph != 0 {
+			mesh.nextExtra = result.extra
+		}
+	}
+	v.revision++
+}
+
+func (v *ModelViewer) showComputeFrame(c *viewerCompute) {
+	for i, result := range c.pending {
+		mesh := c.scene.meshes[c.meshes[i].index]
+		if c.ahead != nil && mesh.computed && mesh.next != nil &&
 			unsafe.SliceData(mesh.next) == unsafe.SliceData(result.current) {
 			mesh.promoteNext()
 		} else {
@@ -352,9 +345,11 @@ func (v *ModelViewer) showComputeFrame(c *viewerCompute, results []viewerCompute
 		mesh.recordMorph = c.meshes[i].recordMorph
 		mesh.tangentUsable = result.tangentUsable
 		if result.extra != nil {
-			mesh.extra, mesh.extraDirty, c.wroteExtra = result.extra, true, true
+			mesh.extra, mesh.extraDirty = result.extra, true
 		}
 	}
+	c.displayed, c.pending = c.pending, c.displayed
+	c.ahead = nil
 	v.revision++
 }
 
@@ -368,37 +363,39 @@ func (c *viewerCompute) clearAhead() {
 	}
 }
 
-// computeViewerFrame runs the kernel and lays its frame out for each mesh. The slices it returns are new, as
-// the draw and a GPU upload may still read the ones before them.
-func computeViewerFrame(
-	kernel *modelviewer.ComputeDeformer,
-	meshes []viewerComputeMesh,
-	poseFrame int,
-	phase float64,
-	weights []float64,
-) ([]viewerComputeResult, error) {
-	frame, err := kernel.Frame(poseFrame, phase, weights)
+func (c *viewerCompute) computeFrame(poseFrame int, phase float64, weights []float64) error {
+	frame, err := c.kernel.Frame(poseFrame, phase, weights)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	results := make([]viewerComputeResult, len(meshes))
-	for i, mesh := range meshes {
+	if c.pending == nil {
+		c.pending = make([]viewerComputeResult, len(c.meshes))
+		for i, mesh := range c.meshes {
+			result := &c.pending[i]
+			result.current = make([]float32, mesh.vertexCount*6)
+			result.tangentUsable = mesh.tangentUsable && c.kernel.KeepsTangents()
+			if frame.Tangents != nil || mesh.recordStride != 0 {
+				result.extra = slices.Clone(mesh.extra)
+			}
+		}
+	}
+
+	for i, mesh := range c.meshes {
 		source := func(vertex int) int {
 			if mesh.sources != nil {
 				return int(mesh.sources[vertex])
 			}
 			return vertex
 		}
-		current := make([]float32, mesh.vertexCount*6)
+		result := &c.pending[i]
+		current := result.current
 		for vertex := range mesh.vertexCount {
 			from := source(vertex) * 3
 			copy(current[vertex*6:vertex*6+3], frame.Positions[from:from+3])
 			copy(current[vertex*6+3:vertex*6+6], frame.Normals[from:from+3])
 		}
-		result := viewerComputeResult{current: current, tangentUsable: mesh.tangentUsable}
 		authoredOutline := false
-		switch {
-		case frame.Tangents != nil && (mesh.recordStride == 0 || mesh.recordStride >= 40):
+		if frame.Tangents != nil && (mesh.recordStride == 0 || mesh.recordStride >= 40) {
 			// GIMI-style buffers keep the outline's direction in TANGENT, which then moves with the frame.
 			authoredOutline = mesh.hasTangents && !mesh.tangentUsable && !mesh.averagedOutline
 			tangents := frame.Tangents
@@ -408,9 +405,8 @@ func computeViewerFrame(
 				tangents, usable = frame.SecondTangents, true
 				authoredOutline = !mesh.averagedOutline
 			}
-			extra := slices.Clone(mesh.extra)
 			for vertex := range mesh.vertexCount {
-				at := extra[vertex*viewerVertexExtraStride:]
+				at := result.extra[vertex*viewerVertexExtraStride:]
 				from := source(vertex) * 4
 				for axis, value := range tangents[from : from+4] {
 					binary.LittleEndian.PutUint32(at[axis*4:], math.Float32bits(value))
@@ -421,16 +417,9 @@ func computeViewerFrame(
 					}
 				}
 			}
-			result.extra = extra
 			result.tangentUsable = usable
-		case !kernel.KeepsTangents():
-			// The mesh's tangents no longer fit the frame, so the shader derives a frame where it may.
-			result.tangentUsable = false
 		}
 		if mesh.recordStride != 0 && !authoredOutline && mesh.vertexCount > 0 {
-			if result.extra == nil {
-				result.extra = slices.Clone(mesh.extra)
-			}
 			normals := averagedNormalsStrided(current, current[3:], 6)
 			for vertex := range mesh.vertexCount {
 				at := result.extra[vertex*viewerVertexExtraStride+16:]
@@ -439,9 +428,8 @@ func computeViewerFrame(
 				}
 			}
 		}
-		results[i] = result
 	}
-	return results, nil
+	return nil
 }
 
 // stopCompute ends the running deformer. restore gives its meshes back the geometry their toggle state
@@ -461,7 +449,8 @@ func (v *ModelViewer) stopCompute(restore bool) {
 
 func (c *viewerCompute) restore() {
 	c.clearAhead()
-	for _, baseline := range c.meshes {
+	for i, result := range c.displayed {
+		baseline := c.meshes[i]
 		mesh := c.scene.meshes[baseline.index]
 		if !mesh.computed {
 			continue
@@ -469,7 +458,7 @@ func (c *viewerCompute) restore() {
 		mesh.computed, mesh.geometryKey = false, ""
 		mesh.recordMorph = 0
 		mesh.tangentUsable = baseline.tangentUsable
-		if c.wroteExtra {
+		if result.extra != nil {
 			mesh.extra, mesh.extraDirty = baseline.extra, true
 		}
 	}
@@ -481,9 +470,10 @@ func (v *ModelViewer) failCompute(c *viewerCompute, err error, request *viewerCo
 	if c.failed {
 		return
 	}
-	c.failed, c.latest, c.ahead = true, nil, nil
+	c.failed, c.latest = true, nil
 	c.cancel()
 	c.restore()
+	c.pending, c.displayed = nil, nil
 	v.revision++
 	v.present()
 	v.setAnimationPlaying(false)

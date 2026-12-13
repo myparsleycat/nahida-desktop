@@ -318,8 +318,8 @@ type viewerMesh struct {
 	state modelviewer.ViewerMeshState
 	// geometryKey names the geometry current holds: a position variant or a set of shape weights.
 	geometryKey string
-	// current interleaves the position and normal of each vertex as drawn. It is replaced, never changed in
-	// place, so a GPU upload running on another goroutine can keep reading an earlier slice.
+	// current interleaves each vertex's position and normal. Compute frames recycle the
+	// backing arrays after the mesh switches to the next frame.
 	current []float32
 	// computed marks current as a frame of a compute deformer, which the toggle state leaves as it is.
 	computed bool
@@ -329,7 +329,7 @@ type viewerMesh struct {
 	geometryVersion uint64
 	// next is the geometry of the animation's next frame, laid out as current, which the draw moves towards by
 	// the share of the frame played; nil without one. nextKey names it as geometryKey names current, and nextDirty
-	// marks it as newer than the GPU's copy. Like current, it is replaced, never changed in place.
+	// marks it as newer than the GPU's copy.
 	next        []float32
 	nextKey     string
 	nextDirty   bool

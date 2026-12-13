@@ -61,6 +61,7 @@ func TestRecordMeshUsesBothTangentStreams(t *testing.T) {
 	frames := make([]byte, 2*stride)
 	for frame := range 2 {
 		data := frames[frame*stride:]
+		binary.LittleEndian.PutUint32(data, math.Float32bits(float32(frame)))
 		binary.LittleEndian.PutUint32(data[12:], math.Float32bits(1))
 		binary.LittleEndian.PutUint32(data[24:], math.Float32bits(1))
 		binary.LittleEndian.PutUint32(data[40+4*(frame+1):], math.Float32bits(1))
@@ -79,18 +80,59 @@ func TestRecordMeshUsesBothTangentStreams(t *testing.T) {
 		t.Fatal(err)
 	}
 	meshes := []viewerComputeMesh{
-		{recordStride: stride, hasTangents: true, vertexCount: 1, extra: make([]byte, viewerVertexExtraStride)},
+		{
+			recordStride: stride,
+			recordMorph:  viewerRecordMorphLinear,
+			hasTangents:  true,
+			vertexCount:  1,
+			extra:        make([]byte, viewerVertexExtraStride),
+		},
 	}
+	mesh := &viewerMesh{pinned: true}
+	c := &viewerCompute{kernel: kernel, meshes: meshes, scene: &viewerScene{meshes: []*viewerMesh{mesh}}}
+	var v ModelViewer
+	var upload viewerMeshUpload
 	for i := range 2 {
-		results, err := computeViewerFrame(kernel, meshes, i, 0, nil)
-		if err != nil {
+		if err := c.computeFrame(i, 0, nil); err != nil {
 			t.Fatal(err)
 		}
-		r := results[0]
+		r := c.pending[0]
 		if !r.tangentUsable || !slices.Equal(r.extra[:16], frames[i*stride+40:(i+1)*stride]) ||
 			!slices.Equal(r.extra[16:28], frames[i*stride+24:i*stride+36]) {
 			t.Fatalf("frame %d: usable=%t vertex extras=%x", i, r.tangentUsable, r.extra)
 		}
+		if i == 1 {
+			c.ahead = &viewerComputeAhead{frame: i}
+			v.stageComputeFrame(c)
+		}
+		v.showComputeFrame(c)
+		if i == 0 {
+			upload = mesh.upload()
+		}
+	}
+
+	// Device recovery can still be uploading the first frame when its buffers are recycled.
+	if err := c.computeFrame(1, 0, nil); err != nil {
+		t.Fatal(err)
+	}
+	if upload.current[0] != 0 || !slices.Equal(upload.extra[:16], frames[40:stride]) {
+		t.Fatalf("reused frame changed the upload: position=%g tangent=%x", upload.current[0], upload.extra[:16])
+	}
+	c.ahead = &viewerComputeAhead{frame: 1}
+	v.stageComputeFrame(c)
+	c.clearAhead()
+	if err := c.computeFrame(0, 0, nil); err != nil {
+		t.Fatal(err)
+	}
+	if mesh.next != nil || mesh.nextExtra != nil {
+		t.Fatal("discarded frame is still used for interpolation")
+	}
+	if mesh.current[0] != 1 || !slices.Equal(mesh.extra[:16], frames[stride+40:]) {
+		t.Fatalf("pending frame changed the displayed mesh: position=%g tangent=%x", mesh.current[0], mesh.extra[:16])
+	}
+	c.restore()
+	if !slices.Equal(mesh.extra, meshes[0].extra) || mesh.computed {
+		t.Fatal("stopping playback did not restore the mesh")
 	}
 }
 
@@ -122,15 +164,11 @@ func TestRecordNormalsMoveOutline(t *testing.T) {
 		vertexCount:  1,
 		extra:        viewerVertexExtras(nil, []float32{1, 0, 0}, nil, 1),
 	}
-	results, err := computeViewerFrame(kernel, []viewerComputeMesh{mesh}, 1, 0, nil)
-	if err != nil {
+	c := &viewerCompute{kernel: kernel, meshes: []viewerComputeMesh{mesh}}
+	if err := c.computeFrame(1, 0, nil); err != nil {
 		t.Fatal(err)
 	}
-	extra := results[0].extra
-	if extra == nil {
-		extra = mesh.extra
-	}
-	if got := float32s(extra[16:28]); !slices.Equal(got, []float32{0, 1, 0}) {
+	if got := float32s(c.pending[0].extra[16:28]); !slices.Equal(got, []float32{0, 1, 0}) {
 		t.Fatalf("outline %v", got)
 	}
 }

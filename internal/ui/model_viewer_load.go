@@ -189,6 +189,11 @@ type viewerMeshUpload struct {
 
 func (m *viewerMesh) upload() viewerMeshUpload {
 	upload := viewerMeshUpload{current: m.current, uvs: m.uvs, extra: m.extra, indices: m.indices, static: m.static()}
+	// A device recovery upload can outlive both compute frame buffers.
+	if m.computed {
+		upload.current = slices.Clone(m.current)
+		upload.extra = slices.Clone(m.extra)
+	}
 	if m.hasAhaFaceGroups() {
 		upload.indices, upload.expressionCounts = ahaFaceIndices(m)
 	}

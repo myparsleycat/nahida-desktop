@@ -45,7 +45,7 @@ func TestPackedSkinningBundledKernelMatchesGo(t *testing.T) {
 	service.UseAppData(store)
 	service.UseNativeCompute(nativecompute.New(store, nil))
 	available := cpu.X86.HasAVX && cpu.X86.HasF16C
-	procs := service.packedSkinning()
+	procs := service.skinning()
 	if (procs.legacy != 0) != available || (procs.variants != 0) != available || (procs.efmi != 0) != available {
 		t.Fatalf(
 			"loaded legacy = %t, loaded variants = %t, loaded EFMI = %t, want all %t",
@@ -85,6 +85,131 @@ func TestPackedSkinningBundledKernelMatchesGo(t *testing.T) {
 	turned := []float32{2, 1, 1, 1, -1, 0, 0, -half, 0, -half, 0, 0, 0, 0}
 	orthogonal := []float32{1, 2, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0}
 	single := blend([4]float32{1}, [4]uint32{})
+	checkFrame := func(t *testing.T, frame float64, gotFrame, wantFrame ComputeFrame) {
+		t.Helper()
+		for _, stream := range []struct {
+			name      string
+			got, want []float32
+		}{
+			{"positions", gotFrame.Positions, wantFrame.Positions},
+			{"normals", gotFrame.Normals, wantFrame.Normals},
+			{"tangents", gotFrame.Tangents, wantFrame.Tangents},
+		} {
+			if len(stream.got) != len(stream.want) {
+				t.Fatalf("frame %g %s length = %d, want %d",
+					frame, stream.name, len(stream.got), len(stream.want))
+			}
+			for i, value := range stream.want {
+				if math.Float32bits(stream.got[i]) != math.Float32bits(value) {
+					t.Fatalf("frame %g %s[%d] = %08x, want %08x",
+						frame, stream.name, i, math.Float32bits(stream.got[i]), math.Float32bits(value))
+				}
+			}
+		}
+	}
+	compare := func(t *testing.T, d ModelViewerComputeDeformerTransport, observed skinningProcs, calls *int) {
+		t.Helper()
+		modelService := NewWithOptions(Options{Protocol: service.protocol})
+		modelService.skinning = func() skinningProcs { return observed }
+		got, err := modelService.NewComputeDeformer(t.Context(), d)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want, err := NewComputeDeformer(t.Context(), d, service.ReadResource)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, frame := range []int{0, 1, 2, 0} {
+			*calls = 0
+			actual, err := got.Frame(frame, 0, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if cpu.X86.HasAVX && *calls != 1 {
+				t.Fatalf("frame %d: native calls = %d, want 1", frame, *calls)
+			}
+			expected, err := want.Frame(frame, 0, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			checkFrame(t, float64(frame), actual, expected)
+		}
+	}
+	t.Run("shape pose", func(t *testing.T) {
+		if (procs.shapePose != 0) != cpu.X86.HasAVX {
+			t.Fatalf("shape pose available = %t, want %t", procs.shapePose != 0, cpu.X86.HasAVX)
+		}
+		base := []float32{1.0003, 2, -3, 0, 1, 0, 1, 0, 0, -1}
+		target := []float32{2, 3, 1, 0.5, 0.5, 0, 1, 0.5, 0, -1}
+		d := ModelViewerComputeDeformerTransport{
+			Kind: modelViewerGIMIShapePoseKind, VertexCount: 2,
+			Base: source(t, "shape-base", 40, modelViewerFloat32Bytes(slices.Repeat(base, 2))),
+			ShapePasses: []ModelViewerComputeShapePass{{
+				Target: source(t, "shape-target", 40, modelViewerFloat32Bytes(slices.Repeat(target, 2))), Bias: 0.25,
+			}},
+			Pose: &ModelViewerComputePoseSource{
+				Blend: source(t, "shape-blend", 32, slices.Concat(
+					blend([4]float32{0.25, 0.75}, [4]uint32{0, 1}), make([]byte, 32))),
+				Frames: source(
+					t,
+					"shape-pose",
+					56,
+					modelViewerFloat32Bytes(slices.Concat(identity, turned, orthogonal, identity)),
+				),
+				BoneCount:  2,
+				FrameCount: 2,
+			},
+		}
+		var calls int
+		var observed skinningProcs
+		if procs.shapePose != 0 {
+			observed.shapePose = syscall.NewCallback(
+				func(n, count, weights, bones, palette, p, normals, tangents uintptr) uintptr {
+					calls++
+					_, _, _ = syscall.SyscallN(procs.shapePose, n, count, weights, bones, palette, p, normals, tangents)
+					return 0
+				},
+			)
+		}
+		compare(t, d, observed, &calls)
+	})
+	t.Run("cyclic", func(t *testing.T) {
+		if (procs.cyclic != 0) != cpu.X86.HasAVX {
+			t.Fatalf("cyclic available = %t, want %t", procs.cyclic != 0, cpu.X86.HasAVX)
+		}
+		matrix := []float32{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0}
+		moved := []float32{0, 0.5, 0, -1, 0.25, 0, 1, 0, 0, 1, -0.5, 2}
+		d := ModelViewerComputeDeformerTransport{
+			Kind: modelViewerPackedObjectKind, VertexCount: 2,
+			Base: source(t, "cyclic-base", 20, bytes.Repeat(packedHalfVertex(), 2)),
+			Pose: &ModelViewerComputePoseSource{
+				Blend: source(
+					t,
+					"cyclic-blend",
+					32,
+					slices.Concat(single, blend([4]float32{0.125, 0.875}, [4]uint32{1, 0, math.MaxUint32, 0})),
+				),
+				Frames: source(
+					t,
+					"cyclic-pose",
+					48,
+					modelViewerFloat32Bytes(slices.Concat(matrix, moved, moved, matrix)),
+				),
+				BoneCount:  2,
+				FrameCount: 2,
+			},
+		}
+		var calls int
+		var observed skinningProcs
+		if procs.cyclic != 0 {
+			observed.cyclic = syscall.NewCallback(func(n, weights, bones, palette, base, p, normals uintptr) uintptr {
+				calls++
+				_, _, _ = syscall.SyscallN(procs.cyclic, n, weights, bones, palette, base, p, normals)
+				return 0
+			})
+		}
+		compare(t, d, observed, &calls)
+	})
 	tests := []struct {
 		name      string
 		vertices  int
@@ -221,7 +346,7 @@ func TestPackedSkinningBundledKernelMatchesGo(t *testing.T) {
 						}
 					}
 					var calls []packedSkinningVariant
-					observed := packedSkinningProcs{}
+					observed := skinningProcs{}
 					if available {
 						observed.legacy = syscall.NewCallback(func(args uintptr) uintptr {
 							calls = append(calls, packedSkinningLegacy)
@@ -240,7 +365,7 @@ func TestPackedSkinningBundledKernelMatchesGo(t *testing.T) {
 						})
 					}
 					modelService := NewWithOptions(Options{Protocol: service.protocol})
-					modelService.packedSkinning = func() packedSkinningProcs { return observed }
+					modelService.skinning = func() skinningProcs { return observed }
 					got, err := modelService.NewComputeDeformer(t.Context(), descriptor)
 					if err != nil {
 						t.Fatal(err)
@@ -272,25 +397,7 @@ func TestPackedSkinningBundledKernelMatchesGo(t *testing.T) {
 						if wantErr != nil {
 							continue
 						}
-						for _, stream := range []struct {
-							name      string
-							got, want []float32
-						}{
-							{"positions", gotFrame.Positions, wantFrame.Positions},
-							{"normals", gotFrame.Normals, wantFrame.Normals},
-							{"tangents", gotFrame.Tangents, wantFrame.Tangents},
-						} {
-							if len(stream.got) != len(stream.want) {
-								t.Fatalf("frame %g %s length = %d, want %d",
-									frame, stream.name, len(stream.got), len(stream.want))
-							}
-							for i, value := range stream.want {
-								if math.Float32bits(stream.got[i]) != math.Float32bits(value) {
-									t.Fatalf("frame %g %s[%d] = %08x, want %08x",
-										frame, stream.name, i, math.Float32bits(stream.got[i]), math.Float32bits(value))
-								}
-							}
-						}
+						checkFrame(t, frame, gotFrame, wantFrame)
 					}
 				})
 			}

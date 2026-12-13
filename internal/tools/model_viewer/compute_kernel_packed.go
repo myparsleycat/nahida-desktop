@@ -33,6 +33,10 @@ func bindCyclicPackedKernel(
 		}
 	}
 
+	var native uintptr
+	if sources.skinning != nil {
+		native = sources.skinning().cyclic
+	}
 	frame := newComputeFrame(deformer.VertexCount, false)
 	return func(poseFrame, _ float64, _ []float64) (ComputeFrame, error) {
 		if math.IsNaN(poseFrame) {
@@ -44,6 +48,11 @@ func bindCyclicPackedKernel(
 		if frame0 != frame1 {
 			inter = poseFrame - float64(frame0)
 		}
+		if native != 0 && inter == 0 {
+			blend.applyCyclicPose(native, frames[frame0*boneCount*12:], base, frame)
+			return frame, nil
+		}
+
 		for vertex := range deformer.VertexCount {
 			source := base[vertex*computePackedVertexFloats:]
 			x, y, z, w := float64(source[0]), -float64(source[2]), float64(source[1]), float64(source[3])
@@ -137,9 +146,8 @@ func bindPackedDualQuaternionKernel(
 
 	var native uintptr
 	nativeVariant := packedSkinningLegacy
-	if sources.packedSkinning != nil && boneCount <= len(palette)/14 &&
-		len(palette)/(boneCount*14) == frameCount {
-		procs := sources.packedSkinning()
+	if sources.skinning != nil {
+		procs := sources.skinning()
 		switch {
 		case efmiCompact:
 			native, nativeVariant = procs.efmi, packedSkinningEFMICompact

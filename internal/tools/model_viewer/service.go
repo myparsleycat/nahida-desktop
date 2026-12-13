@@ -28,7 +28,7 @@ type Service struct {
 	findModelViewerPreview func(string) *string
 	importerForModPath     func(context.Context, string) (string, error)
 	download               *infra.Download
-	packedSkinning         func() packedSkinningProcs
+	skinning               func() skinningProcs
 	// motionFiles admits one character motion download or cache prune at a time, so two viewers never write the
 	// same file and a prune never removes a download in progress.
 	motionFiles chan struct{}
@@ -89,11 +89,11 @@ func (t *Service) BlenderLink() *BlenderLink { return t.blenderLink }
 func (t *Service) UseAppData(data *appdata.Store) { t.appData = data }
 
 func (t *Service) UseNativeCompute(library *nativecompute.Library) {
-	t.packedSkinning = sync.OnceValue(func() packedSkinningProcs {
-		frames, err := lookupPackedSkinningFrames(library)
+	t.skinning = sync.OnceValue(func() skinningProcs {
+		frames, err := lookupSkinningFrames(library)
 		if err != nil && t.log != nil {
-			_ = infra.ReportError(t.log, err, "ModelViewer.packedSkinning", infra.Diagnostic{
-				Operation: "bind-packed-skinning", Severity: infra.DiagnosticWarn,
+			_ = infra.ReportError(t.log, err, "ModelViewer.skinning", infra.Diagnostic{
+				Operation: "bind-skinning", Severity: infra.DiagnosticWarn,
 			})
 		}
 		return frames

@@ -26,6 +26,12 @@ const OBJECT: u32 = 1;
 const OBJECT_DIRECT: u32 = 2;
 const EFMI_TYPED: u32 = 3;
 const EFMI_COMPACT: u32 = 4;
+const SHAPE_POSE: u32 = 5;
+
+#[unsafe(no_mangle)]
+pub extern "C" fn skinning_avx_supported() -> u32 {
+    u32::from(is_x86_feature_detected!("avx"))
+}
 
 #[unsafe(no_mangle)]
 pub extern "C" fn packed_skinning_supported() -> u32 {
@@ -96,11 +102,250 @@ pub unsafe extern "C" fn packed_skinning_efmi_frame(
     }
 }
 
+struct Pose {
+    scale: [f64; 3],
+    bias: [f64; 3],
+    matrix: [f64; 9],
+    translation: [f64; 3],
+}
+
+#[inline]
+#[target_feature(enable = "avx")]
+unsafe fn blend_pose<const VARIANT: u32, const SAMPLES: usize>(
+    weights: &[f32],
+    bones: &[i32],
+    palettes: [*const f32; SAMPLES],
+    bone_count: usize,
+    fraction: f64,
+) -> Option<Pose> {
+    let unsigned_seed = matches!(
+        VARIANT,
+        OBJECT_DIRECT | EFMI_TYPED | EFMI_COMPACT | SHAPE_POSE
+    );
+    let zero = _mm256_setzero_pd();
+    let mut scale_bias0 = zero;
+    let mut scale_bias1 = zero;
+    let mut real = zero;
+    let mut dual = zero;
+    // SAFETY: The selected records exist and all four vector loads fit in a 14-float record.
+    unsafe {
+        let reference = _mm256_cvtps_pd(_mm_loadu_ps(palettes[0].add(bones[0] as usize * 14 + 6)));
+        for influence in 0..4 {
+            let offset = bones[influence] as usize * 14;
+            debug_assert!(offset < bone_count * 14);
+            let weight = f64::from(weights[influence]);
+            let factors = [weight * (1.0 - fraction), weight * fraction];
+            for sample in 0..SAMPLES {
+                let record = palettes[sample].add(offset);
+                let rotation = _mm256_cvtps_pd(_mm_loadu_ps(record.add(6)));
+                let products = lanes(_mm256_mul_pd(reference, rotation));
+                let dot = products[0] + products[1] + products[2] + products[3];
+                let weight = _mm256_set1_pd(factors[sample]);
+                let signed = _mm256_set1_pd(
+                    if VARIANT != LEGACY && (!unsigned_seed || influence != 0 || sample != 0) {
+                        let sign = if dot > 0.0 {
+                            1.0
+                        } else if dot < 0.0 {
+                            -1.0
+                        } else {
+                            dot
+                        };
+                        factors[sample] * sign
+                    } else if dot < 0.0 {
+                        -factors[sample]
+                    } else {
+                        factors[sample]
+                    },
+                );
+                scale_bias0 = _mm256_add_pd(
+                    scale_bias0,
+                    _mm256_mul_pd(_mm256_cvtps_pd(_mm_loadu_ps(record)), weight),
+                );
+                scale_bias1 = _mm256_add_pd(
+                    scale_bias1,
+                    _mm256_mul_pd(_mm256_cvtps_pd(_mm_loadu_ps(record.add(4))), weight),
+                );
+                real = _mm256_add_pd(real, _mm256_mul_pd(rotation, signed));
+                dual = _mm256_add_pd(
+                    dual,
+                    _mm256_mul_pd(_mm256_cvtps_pd(_mm_loadu_ps(record.add(10))), signed),
+                );
+            }
+        }
+    }
+
+    let scale_bias0 = lanes(scale_bias0);
+    let scale_bias1 = lanes(scale_bias1);
+    let real_parts = lanes(real);
+    let dual_parts = lanes(dual);
+    let [qx, qy, qz, qw] = real_parts;
+    let length = (qx * qx + qy * qy + qz * qz + qw * qw).sqrt();
+    if VARIANT != SHAPE_POSE
+        && ((!unsigned_seed && length < 1e-8)
+            || scale_bias0
+                .iter()
+                .chain(&scale_bias1[..2])
+                .chain(&real_parts)
+                .chain(&dual_parts)
+                .any(|v| !v.is_finite()))
+    {
+        return None;
+    }
+    let divisor = _mm256_set1_pd(if unsigned_seed && length < 1e-6 {
+        1e-6
+    } else {
+        length
+    });
+    let (matrix, translation) = transform(
+        lanes(_mm256_div_pd(real, divisor)),
+        lanes(_mm256_div_pd(dual, divisor)),
+    );
+
+    Some(Pose {
+        scale: [scale_bias0[0], scale_bias0[1], scale_bias0[2]],
+        bias: [scale_bias0[3], scale_bias1[0], scale_bias1[1]],
+        matrix,
+        translation,
+    })
+}
+
+/// # Safety
+/// Requires AVX. The caller pins four weights and four valid bone indices per vertex and a palette
+/// of 14 floats per bone. The in-place position, normal and tangent streams are disjoint
+/// and contain 3, 3 and 4 floats per vertex, respectively.
+#[unsafe(no_mangle)]
+#[target_feature(enable = "avx")]
+pub unsafe extern "C" fn shape_pose_frame(
+    count: usize,
+    bone_count: usize,
+    weights: *const f32,
+    bones: *const i32,
+    palette: *const f32,
+    positions: *mut f32,
+    normals: *mut f32,
+    tangents: *mut f32,
+) {
+    // SAFETY: The caller validates the streams and bone indices before binding this kernel.
+    unsafe {
+        let weights = slice::from_raw_parts(weights, count * 4);
+        let bones = slice::from_raw_parts(bones, count * 4);
+        let positions = slice::from_raw_parts_mut(positions, count * 3);
+        let normals = slice::from_raw_parts_mut(normals, count * 3);
+        let tangents = slice::from_raw_parts_mut(tangents, count * 4);
+        for i in 0..count {
+            let Some(Pose {
+                scale,
+                bias,
+                matrix,
+                translation,
+            }) = blend_pose::<SHAPE_POSE, 1>(
+                &weights[i * 4..][..4],
+                &bones[i * 4..][..4],
+                [palette],
+                bone_count,
+                0.0,
+            )
+            else {
+                unreachable!()
+            };
+            let p = &mut positions[i * 3..][..3];
+            let n = &mut normals[i * 3..][..3];
+            let t = &mut tangents[i * 4..][..4];
+            let moved = rotate(
+                matrix,
+                f64::from(p[0]) * scale[0] + bias[0],
+                f64::from(p[1]) * scale[1] + bias[1],
+                f64::from(p[2]) * scale[2] + bias[2],
+            );
+            let normal = rotate(matrix, n[0].into(), n[1].into(), n[2].into());
+            let tangent = rotate(matrix, t[0].into(), t[1].into(), t[2].into());
+            let [x, y, z] = normal;
+            let length = (x * x + y * y + z * z).sqrt();
+            let divisor = if length > 1e-8 { length } else { 1.0 };
+            for axis in 0..3 {
+                p[axis] = (moved[axis] + translation[axis]) as f32;
+                n[axis] = (normal[axis] / divisor) as f32;
+                t[axis] = tangent[axis] as f32;
+            }
+        }
+    }
+}
+
+/// # Safety
+/// Requires AVX. Each vertex has seven base floats, four weights and four indices.
+/// Nonzero weights reference valid 12-float matrices. The caller pins all buffers
+/// and supplies disjoint three-float outputs per vertex.
+#[unsafe(no_mangle)]
+#[target_feature(enable = "avx")]
+pub unsafe extern "C" fn cyclic_skinning_frame(
+    count: usize,
+    weights: *const f32,
+    bones: *const i32,
+    palette: *const f32,
+    base: *const f32,
+    positions: *mut f32,
+    normals: *mut f32,
+) {
+    // SAFETY: The Go binding validates the stream lengths before dispatch.
+    let (weights, bones, base, positions, normals) = unsafe {
+        (
+            slice::from_raw_parts(weights, count * 4),
+            slice::from_raw_parts(bones, count * 4),
+            slice::from_raw_parts(base, count * 7),
+            slice::from_raw_parts_mut(positions, count * 3),
+            slice::from_raw_parts_mut(normals, count * 3),
+        )
+    };
+    for i in 0..count {
+        let mut rows = [_mm256_setzero_pd(); 3];
+        for j in i * 4..i * 4 + 4 {
+            if weights[j] == 0.0 {
+                continue;
+            }
+            let weight = _mm256_set1_pd(f64::from(weights[j]));
+            // SAFETY: Only nonzero weights have a validated matrix index.
+            unsafe {
+                let matrix = palette.add(bones[j] as usize * 12);
+                for (r, row) in rows.iter_mut().enumerate() {
+                    let values = _mm256_cvtps_pd(_mm_loadu_ps(matrix.add(r * 4)));
+                    *row = _mm256_add_pd(*row, _mm256_mul_pd(values, weight));
+                }
+            }
+        }
+        let s = &base[i * 7..][..7];
+        let [x, y, z, w, nx, ny, nz] = [s[0], -s[2], s[1], s[3], s[4], -s[6], s[5]].map(f64::from);
+        let mut normal = [0.0; 3];
+        for (row, axis) in rows.into_iter().zip([0, 2, 1]) {
+            let [a, b, c, d] = lanes(row);
+            let position = a * x + b * y + c * z + d * w;
+            let direction = a * nx + b * ny + c * nz;
+            positions[i * 3 + axis] = if axis == 2 { -position } else { position } as f32;
+            normal[axis] = if axis == 2 { -direction } else { direction } as f32;
+        }
+        normals[i * 3..][..3].copy_from_slice(&normalize(normal));
+    }
+}
+
+// Packed formats round the rotated normal to float32 before measuring its length.
+#[inline]
+fn normalize(normal: [f32; 3]) -> [f32; 3] {
+    let [x, y, z] = normal.map(f64::from);
+    let length = (x * x + y * y + z * z).sqrt();
+    if length > 1e-8 {
+        [
+            (x / length) as f32,
+            (y / length) as f32,
+            (z / length) as f32,
+        ]
+    } else {
+        normal
+    }
+}
+
 #[target_feature(enable = "avx,f16c")]
 fn skin_frame<const VARIANT: u32>(args: &FrameArgs, shapes: &[ShapePass]) -> isize {
     let efmi = VARIANT == EFMI_TYPED || VARIANT == EFMI_COMPACT;
     let direct = VARIANT == OBJECT_DIRECT;
-    let unsigned_seed = direct || efmi;
     // SAFETY: Input lengths, bone indices and buffer lifetimes are part of FrameArgs' contract.
     let (base, weights, bones, palettes, positions, normals) = unsafe {
         (
@@ -112,7 +357,6 @@ fn skin_frame<const VARIANT: u32>(args: &FrameArgs, shapes: &[ShapePass]) -> isi
             slice::from_raw_parts_mut(args.normals, args.vertex_count * 3),
         )
     };
-    let zero = _mm256_setzero_pd();
     let position_limit = _mm_set1_ps(65_520.0);
     let position_abs_mask = _mm_castsi128_ps(_mm_set1_epi32(0x7fff_ffff));
 
@@ -122,83 +366,18 @@ fn skin_frame<const VARIANT: u32>(args: &FrameArgs, shapes: &[ShapePass]) -> isi
         .zip(bones.chunks_exact(4))
         .enumerate()
     {
-        let mut scale_bias0 = zero;
-        let mut scale_bias1 = zero;
-        let mut real = zero;
-        let mut dual = zero;
-        // SAFETY: The selected records exist and all four vector loads fit in a 14-float record.
-        unsafe {
-            let reference =
-                _mm256_cvtps_pd(_mm_loadu_ps(palettes[0].add(bones[0] as usize * 14 + 6)));
-            for influence in 0..4 {
-                let offset = bones[influence] as usize * 14;
-                debug_assert!(offset < args.bone_count * 14);
-                let weight = f64::from(weights[influence]);
-                let factors = [weight * (1.0 - args.fraction), weight * args.fraction];
-                for sample in 0..2 {
-                    let record = palettes[sample].add(offset);
-                    let rotation = _mm256_cvtps_pd(_mm_loadu_ps(record.add(6)));
-                    let products = lanes(_mm256_mul_pd(reference, rotation));
-                    let dot = products[0] + products[1] + products[2] + products[3];
-                    let weight = _mm256_set1_pd(factors[sample]);
-                    let signed = _mm256_set1_pd(
-                        if VARIANT != LEGACY && (!unsigned_seed || influence != 0 || sample != 0) {
-                            let sign = if dot > 0.0 {
-                                1.0
-                            } else if dot < 0.0 {
-                                -1.0
-                            } else {
-                                dot
-                            };
-                            factors[sample] * sign
-                        } else if dot < 0.0 {
-                            -factors[sample]
-                        } else {
-                            factors[sample]
-                        },
-                    );
-                    scale_bias0 = _mm256_add_pd(
-                        scale_bias0,
-                        _mm256_mul_pd(_mm256_cvtps_pd(_mm_loadu_ps(record)), weight),
-                    );
-                    scale_bias1 = _mm256_add_pd(
-                        scale_bias1,
-                        _mm256_mul_pd(_mm256_cvtps_pd(_mm_loadu_ps(record.add(4))), weight),
-                    );
-                    real = _mm256_add_pd(real, _mm256_mul_pd(rotation, signed));
-                    dual = _mm256_add_pd(
-                        dual,
-                        _mm256_mul_pd(_mm256_cvtps_pd(_mm_loadu_ps(record.add(10))), signed),
-                    );
-                }
-            }
-        }
-
-        let scale_bias0 = lanes(scale_bias0);
-        let scale_bias1 = lanes(scale_bias1);
-        let real_parts = lanes(real);
-        let dual_parts = lanes(dual);
-        let [qx, qy, qz, qw] = real_parts;
-        let length = (qx * qx + qy * qy + qz * qz + qw * qw).sqrt();
-        if (!unsigned_seed && length < 1e-8)
-            || scale_bias0
-                .iter()
-                .chain(&scale_bias1[..2])
-                .chain(&real_parts)
-                .chain(&dual_parts)
-                .any(|v| !v.is_finite())
-        {
+        // SAFETY: Both palettes contain bone_count records and all indices were validated.
+        let Some(Pose {
+            scale,
+            bias,
+            matrix,
+            translation,
+        }) = (unsafe {
+            blend_pose::<VARIANT, 2>(weights, bones, palettes, args.bone_count, args.fraction)
+        })
+        else {
             return (vertex + 1) as isize;
-        }
-        let divisor = _mm256_set1_pd(if unsigned_seed {
-            length.max(1e-6)
-        } else {
-            length
-        });
-        let (matrix, translation) = transform(
-            lanes(_mm256_div_pd(real, divisor)),
-            lanes(_mm256_div_pd(dual, divisor)),
-        );
+        };
 
         let (base_x, base_y, base_z) = (
             f64::from(source[0]),
@@ -224,9 +403,9 @@ fn skin_frame<const VARIANT: u32>(args: &FrameArgs, shapes: &[ShapePass]) -> isi
         };
         let [x, y, z] = rotate(
             matrix,
-            x * scale_bias0[0] + scale_bias0[3],
-            y * scale_bias0[1] + scale_bias1[0],
-            z * scale_bias0[2] + scale_bias1[1],
+            x * scale[0] + bias[0],
+            y * scale[1] + bias[1],
+            z * scale[2] + bias[2],
         );
         let (y, z) = (y + translation[1], z + translation[2]);
         let (y, z) = if direct {
@@ -281,19 +460,9 @@ fn skin_frame<const VARIANT: u32>(args: &FrameArgs, shapes: &[ShapePass]) -> isi
             _mm_storeu_ps(p.as_mut_ptr(), position);
             _mm_storeu_ps(n.as_mut_ptr(), normal);
         }
-        let (nx, ny, nz) = (f64::from(n[0]), f64::from(n[1]), f64::from(n[2]));
-        let length = (nx * nx + ny * ny + nz * nz).sqrt();
-        if length > 1e-8 {
-            n = [
-                (nx / length) as f32,
-                (ny / length) as f32,
-                (nz / length) as f32,
-                0.0,
-            ];
-        }
         let start = vertex * 3;
         positions[start..start + 3].copy_from_slice(&p[..3]);
-        normals[start..start + 3].copy_from_slice(&n[..3]);
+        normals[start..start + 3].copy_from_slice(&normalize([n[0], n[1], n[2]]));
     }
 
     0
