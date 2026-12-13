@@ -311,12 +311,16 @@ func newWwmiAtlasInspector(
 		cache[file] = wwmiAtlas{}
 		path, err := paths.resourcePath(modDir, modDir, file)
 		cleanup := func() {}
+		var restoredBytes int64
 		if err == nil {
 			inspectionLimit := min(int64(maxHintDecodeBytes), remaining/2)
 			if inspectionLimit <= 0 {
 				return wwmiAtlas{}
 			}
-			path, cleanup, err = paths.modFiles().inspectionPath(ctx, path, inspectionLimit)
+			path, cleanup, restoredBytes, err = paths.modFiles().inspectionPath(ctx, path, inspectionLimit)
+			// Ephemeral decompression is decode work too. Charge partial output from
+			// rejected archives so repeated oversized candidates cannot evade the budget.
+			remaining -= min(restoredBytes, remaining)
 		}
 		if err != nil {
 			return wwmiAtlas{}
@@ -328,7 +332,10 @@ func newWwmiAtlasInspector(
 		}
 		defer release()
 		info, err := os.Stat(path)
-		if err != nil || !info.Mode().IsRegular() || info.Size() > remaining/2 || info.Size() > maxHintDecodeBytes {
+		if err != nil || !info.Mode().IsRegular() ||
+			(restoredBytes == 0 && info.Size() > remaining/2) ||
+			(restoredBytes > 0 && info.Size() != restoredBytes) || info.Size() > maxHintDecodeBytes ||
+			info.Size() > remaining/2 {
 			return wwmiAtlas{}
 		}
 
