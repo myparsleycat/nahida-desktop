@@ -77,25 +77,43 @@ func expressionPreset(id string) *viewerExpressionPreset {
 	return nil
 }
 
-// set writes the preset's weights over a part's defaults in weights and reports whether it set any key that moves
-// the part.
+// With nil weights, set only checks whether the part supports the preset.
 func (p *viewerExpressionPreset) set(part *viewerOriginalPart, weights []float32) bool {
-	moved := false
+	supported := false
+	set := func(index int, weight float32) {
+		supported = supported || weight != 0
+		if weights == nil {
+			return
+		}
+		if p.eyes && len(part.restEyelids) > 0 {
+			for _, key := range part.eyelids {
+				if key.index != index {
+					continue
+				}
+				// Keep the resting lid shape, but compensate even small opening weights.
+				if gap := key.remainingClosure(part.restClosure(weights)); gap <= defaultBlinkTolerance {
+					remaining := key.remainingClosure(part.eyeClosure(weights))
+					weight = min(weight, weights[index]+max(0, remaining-gap))
+				}
+				break
+			}
+		}
+		weights[index] = weight
+	}
 	if p.closeEyes {
 		for _, k := range part.blinkKeys {
-			weights[k], moved = 1, true
+			set(k, 1)
 		}
 	}
 	for _, key := range p.keys {
 		for _, name := range key.names {
 			if k, ok := part.targetIndex[name]; ok {
-				weights[k] = key.weight
-				moved = moved || key.weight != 0
+				set(k, key.weight)
 				break
 			}
 		}
 	}
-	return moved
+	return supported
 }
 
 const (
@@ -116,6 +134,8 @@ const (
 	clipEyeCloseWeight = 0.2
 	// Signed ZZMI eyelid pairs can differ slightly after quantization or seam interpolation.
 	eyelidPairTolerance = 0.005
+	// A resting eyelid can differ slightly from the blink in both shape and travel.
+	defaultBlinkTolerance = 0.15
 )
 
 // viewerBlink times the blinks: start is when the next or current one begins, and armed marks a timer that will
@@ -193,12 +213,12 @@ func (v *ModelViewer) expressOriginal(now time.Time) bool {
 		return false
 	}
 
+	preset := v.shownPreset(o)
 	m := v.activeMotion()
-	if m != nil && v.trackClip(trackMotion) == nil {
+	if preset != nil || (m != nil && v.trackClip(trackMotion) == nil) {
 		m = nil
 	}
 	o.readMotionMorphs(m)
-	preset := v.shownPreset(o)
 
 	for _, part := range o.parts {
 		if !part.shown || len(part.weights) == 0 {
@@ -220,10 +240,7 @@ func (v *ModelViewer) expressOriginal(now time.Time) bool {
 		}
 	}
 
-	blinking := !v.expression.noBlink && (preset == nil || !preset.eyes)
-	if blinking && m != nil && preset == nil {
-		blinking = !o.motionSuppressesBlink(m)
-	}
+	blinking := !v.expression.noBlink && (preset == nil || !preset.eyes) && !o.suppressesBlink(m)
 	if !blinking {
 		v.expression.blink.suppressed = true
 	}
@@ -240,9 +257,12 @@ func (v *ModelViewer) expressOriginal(now time.Time) bool {
 				blinkable = true
 			}
 			if closed > 0 {
+				// A default key can also shape the rest of the face. Only supply
+				// the remaining lid travel through the dedicated blink keys.
+				rest := part.restClosure(want)
 				for _, key := range part.eyelids {
 					if key.blink {
-						want[key.index] += (1 - want[key.index]) * closed
+						want[key.index] += (key.remainingClosure(rest) - want[key.index]) * closed
 					} else {
 						want[key.index] *= 1 - closed
 					}
@@ -341,22 +361,45 @@ type viewerEyelidChannel struct {
 	eyes  [2]float32
 }
 
-func (o *viewerOriginal) motionSuppressesBlink(m *viewerMotion) bool {
-	o.measureEyelidMotion(m.motion, m.posedAt)
+func (key viewerEyelidKey) remainingClosure(eyes [2]float32) float32 {
+	closed := max(key.eyes[0]*eyes[0], key.eyes[1]*eyes[1])
+	return 1 - min(1, max(0, closed))
+}
+
+func (part *viewerOriginalPart) restClosure(weights []float32) [2]float32 {
+	var eyes [2]float32
+	for _, key := range part.restEyelids {
+		for side, influence := range key.eyes {
+			eyes[side] += weights[key.index] * influence
+		}
+	}
+	return eyes
+}
+
+func (part *viewerOriginalPart) eyeClosure(weights []float32) [2]float32 {
+	eyes := part.restClosure(weights)
+	for _, key := range part.eyelids {
+		for side, influence := range key.eyes {
+			eyes[side] += weights[key.index] * influence
+		}
+	}
+	return eyes
+}
+
+func (o *viewerOriginal) suppressesBlink(m *viewerMotion) bool {
+	if m != nil {
+		o.measureEyelidMotion(m.motion, m.posedAt)
+	}
 	for _, part := range o.parts {
-		if !part.shown || part.morph < 0 || !o.morph.driven[part.morph] {
+		if !part.shown || len(part.eyelids) == 0 {
 			continue
 		}
-		if part.authoredBlink {
+		driven := part.morph >= 0 && o.morph.driven[part.morph]
+		if driven && part.authoredBlink {
 			return true
 		}
-		var eyes [2]float32
-		for _, key := range part.eyelids {
-			for side, influence := range key.eyes {
-				eyes[side] += part.want[key.index] * influence
-			}
-		}
-		if part.steadyEyelids {
+		eyes := part.eyeClosure(part.want)
+		if driven && part.steadyEyelids {
 			squint := part.heldSquint()
 			eyes[0] -= squint[0]
 			eyes[1] -= squint[1]
@@ -511,6 +554,8 @@ func (o *viewerOriginal) prepareMorphs() {
 				part.blinkKeys = append(part.blinkKeys, k)
 			}
 		}
+
+		var defaults []viewerEyelidChannel
 		for k, target := range source.Targets {
 			blink := slices.Contains(part.blinkKeys, k)
 			eyes := modelviewer.DirectionalEyelidInfluence(target.Name)
@@ -519,9 +564,74 @@ func (o *viewerOriginal) prepareMorphs() {
 			}
 			if eyes != [2]float32{} {
 				part.eyelids = append(part.eyelids, viewerEyelidKey{index: k, blink: blink, eyes: eyes})
+			} else if target.Default != 0 && len(part.blinkKeys) > 0 {
+				defaults = append(defaults, viewerEyelidChannel{index: k})
 			}
 		}
+		if len(defaults) > 0 {
+			part.detectDefaultBlink(source.Targets, defaults)
+		}
 		part.morph = -1
+	}
+}
+
+// A neutral expression can already close the eyes. Compare it on the vertices
+// moved by each blink so that a bilateral default can match two separate winks.
+func (part *viewerOriginalPart) detectDefaultBlink(
+	targets []modelviewer.CharacterOriginalTarget,
+	defaults []viewerEyelidChannel,
+) {
+	offset := func(p []float32) vec3 { return vec3{float64(p[0]), float64(p[1]), float64(p[2])} }
+	projections := make([]float64, len(defaults))
+	for _, blink := range part.eyelids {
+		if !blink.blink {
+			continue
+		}
+		offsets := targets[blink.index].Positions
+		var peakSquared float64
+		for i := 0; i < len(offsets); i += 3 {
+			d := offset(offsets[i:])
+			peakSquared = max(peakSquared, d.dot(d))
+		}
+		if peakSquared < 1e-12 {
+			continue
+		}
+
+		const minTravel = 0.01
+		clear(projections)
+		var energy, residual float64
+		for i := 0; i < len(offsets); i += 3 {
+			d := offset(offsets[i:])
+			if d.dot(d) <= peakSquared*minTravel*minTravel {
+				continue
+			}
+			energy += d.dot(d)
+			var rest vec3
+			for j, key := range defaults {
+				target := targets[key.index]
+				delta := offset(target.Positions[i:])
+				rest = rest.add(delta.scale(float64(target.Default)))
+				projections[j] += delta.dot(d)
+			}
+			diff := rest.sub(d)
+			residual += diff.dot(diff)
+		}
+		if !(residual <= energy*defaultBlinkTolerance*defaultBlinkTolerance) {
+			continue
+		}
+		for j, projection := range projections {
+			influence := float32(projection / energy)
+			for side, direction := range blink.eyes {
+				if direction > 0 {
+					defaults[j].eyes[side] = influence
+				}
+			}
+		}
+	}
+	for _, key := range defaults {
+		if key.eyes != [2]float32{} {
+			part.restEyelids = append(part.restEyelids, key)
+		}
 	}
 }
 
@@ -561,7 +671,7 @@ func (v *ModelViewer) expressionMenuItems(o *viewerOriginal) []kit.MenuItem {
 	}
 	var presets []kit.MenuItem
 	for i := range viewerExpressionPresets {
-		if preset := &viewerExpressionPresets[i]; o.presetMoves(preset) {
+		if preset := &viewerExpressionPresets[i]; o.supportsPreset(preset) {
 			presets = append(presets, v.expressionItem(preset.id, active))
 		}
 	}
@@ -587,27 +697,21 @@ func (v *ModelViewer) expressionMenuItems(o *viewerOriginal) []kit.MenuItem {
 	return []kit.MenuItem{{Label: T("page.tools.model_viewer.menu.expression"), Submenu: submenu}}
 }
 
-// shownPreset is the preset the user picked, or nil when it moves no shown part of o; the choice stays for faces
-// that can show it.
+// The choice stays selected when the current face lacks the preset's keys.
 func (v *ModelViewer) shownPreset(o *viewerOriginal) *viewerExpressionPreset {
 	preset := expressionPreset(v.expression.preset)
-	if preset == nil || !o.presetMoves(preset) {
+	if preset == nil || !o.supportsPreset(preset) {
 		return nil
 	}
 	return preset
 }
 
-// presetMoves reports whether the preset moves a shown part of o.
-func (o *viewerOriginal) presetMoves(preset *viewerExpressionPreset) bool {
+func (o *viewerOriginal) supportsPreset(preset *viewerExpressionPreset) bool {
 	for _, part := range o.parts {
 		if !part.shown || len(part.weights) == 0 {
 			continue
 		}
-		if cap(o.presetScratch) < len(part.weights) {
-			o.presetScratch = make([]float32, len(part.weights))
-		}
-		scratch := o.presetScratch[:len(part.weights)]
-		if preset.set(part, scratch) {
+		if preset.set(part, nil) {
 			return true
 		}
 	}

@@ -17,6 +17,94 @@ import (
 	modelviewer "nahida.live/desktop/internal/tools/model_viewer"
 )
 
+func TestBlinkOverDefaultExpression(t *testing.T) {
+	now := time.Unix(100, 0)
+	for _, test := range []struct {
+		name        string
+		left, right float32
+		openLeft    float32
+		preset      string
+		want        [3]float32
+	}{
+		{"closed at rest", 0.96, 1.04, 0, "", [3]float32{0.96, 1.04, 0}},
+		{"smile keeps closed eyes", 1, 1, 0, "smile", [3]float32{1, 1, 1}},
+		{"close only the open eye", 1, 0, 0, "closed", [3]float32{1, 1, 0}},
+		{"wink keeps the smile", 1, 1, 0, "wink", [3]float32{1, 1, 1}},
+		{"close after open offsets default", 1, 1, 1, "closed", [3]float32{1, 1, 0}},
+		{"wink after partial opening", 1, 0, 0.5, "wink", [3]float32{1, 0, 1}},
+		{"close after slight opening", 1, 1, 0.125, "closed", [3]float32{1, 1, 0}},
+		{"preserve preset on a squint without resting closure", 0, 0, -0.05, "closed", [3]float32{1.05, 1, 0}},
+		{"small unrelated rest offsets", 0.03, -0.02, 0, "", [3]float32{1.03, 0.98, 0}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			part := &viewerOriginalPart{
+				shown: true,
+				mesh:  &viewerMesh{positions: make([]float32, 6), current: make([]float32, 12)},
+			}
+			o := &viewerOriginal{
+				parts: []*viewerOriginalPart{part},
+				data: &modelviewer.CharacterOriginal{Parts: []modelviewer.CharacterOriginalPart{{
+					Positions: part.mesh.positions, Blink: []string{"Eye_WinkB_L", "Eye_WinkB_R"},
+					Targets: []modelviewer.CharacterOriginalTarget{
+						{Name: "Eye_Default", Default: 1, Positions: []float32{test.left, 0, 0, test.right, 0, 0}},
+						{Name: "Eye_Open_L", Default: test.openLeft, Positions: []float32{-1, 0, 0, 0, 0, 0}},
+						{Name: "Eye_WinkB_L", Positions: []float32{1, 0, 0, 0, 0, 0}},
+						{Name: "Eye_WinkB_R", Positions: []float32{0, 0, 0, 1, 0, 0}},
+						{Name: "Mouth_Smile01", Positions: []float32{0, 1, 0, 0, 0, 0}},
+					},
+				}}},
+			}
+			o.prepareMorphs()
+			v := &ModelViewer{scene: &viewerScene{original: o}}
+			v.expression = viewerExpression{preset: test.preset, blink: viewerBlink{start: now, armed: true}}
+			v.expressOriginal(now.Add(blinkClose))
+			vertices := part.mesh.current
+			if got := [3]float32{vertices[0], vertices[6], vertices[1]}; got != test.want {
+				t.Errorf("left eye, right eye, smile = %v, want %v", got, test.want)
+			}
+		})
+	}
+}
+
+func TestBlinkAfterMotionOpensRestingEyes(t *testing.T) {
+	part := &viewerOriginalPart{shown: true, mesh: &viewerMesh{
+		positions: make([]float32, 6), current: make([]float32, 12),
+	}}
+	original := &viewerOriginal{
+		parts: []*viewerOriginalPart{part},
+		data: &modelviewer.CharacterOriginal{Parts: []modelviewer.CharacterOriginalPart{{
+			Mesh: "face", Positions: part.mesh.positions, Blink: []string{"Fac_Eye_Close"},
+			Targets: []modelviewer.CharacterOriginalTarget{
+				{Name: "Neutral", Default: 1, Positions: []float32{1, 0, 0, 0, 1, 0}},
+				{Name: "Fac_Eye_Close", Positions: []float32{1, 0, 0, 0, 0, 0}},
+			},
+		}}},
+	}
+	original.prepareMorphs()
+	scene := &viewerScene{original: original}
+	motion := &viewerMotion{
+		scene: scene, motion: loadEyelidAtPartBoundary(t, "Neutral", [3]float32{1, 0.125, 0}),
+		clips:   []modelviewer.ModelViewerAnimationClip{{ID: "fixture"}},
+		posedAt: viewerMotionPoseAt{frame: 4, next: 4},
+	}
+	now := time.Unix(100, 0)
+	v := &ModelViewer{scene: scene, charMotion: motion}
+	v.expression.blink = viewerBlink{start: now, armed: true}
+	if v.expressOriginal(now.Add(blinkClose)) || part.mesh.current[0] != 1 {
+		t.Fatal("blink over the closed pose")
+	}
+
+	motion.posedAt.frame, motion.posedAt.next = 5, 5
+	v.expressOriginal(now.Add(blinkClose + time.Millisecond))
+	if got := part.mesh.current[0]; got != 0.125 {
+		t.Fatalf("eye reopened into a pending blink at %g", got)
+	}
+	v.expressOriginal(v.expression.blink.start.Add(blinkClose))
+	if eye, mouth := part.mesh.current[0], part.mesh.current[7]; eye != 1 || mouth != 0.125 {
+		t.Errorf("next blink: eye = %g, mouth = %g, want 1 and 0.125", eye, mouth)
+	}
+}
+
 func TestMotionEyeClosureSuppressesAutoBlink(t *testing.T) {
 	part := &viewerOriginalPart{
 		shown: true,

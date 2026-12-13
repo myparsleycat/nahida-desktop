@@ -69,9 +69,8 @@ type viewerOriginal struct {
 	skin    []viewerSkinBlend
 	anchors []int32
 	// morphs marks a part with shape keys, and morph holds the weights a motion gives them.
-	morphs        bool
-	morph         viewerOriginalMorph
-	presetScratch []float32
+	morphs bool
+	morph  viewerOriginalMorph
 	// ctx bounds the texture loads of parts shown later; release cancels it. inflight holds the keys those loads
 	// are fetching.
 	ctx         context.Context
@@ -105,6 +104,7 @@ type viewerOriginalPart struct {
 	targetIndex   map[string]int
 	blinkKeys     []int
 	eyelids       []viewerEyelidKey
+	restEyelids   []viewerEyelidChannel
 	authoredBlink bool
 	steadyEyelids bool
 	morph         int
