@@ -131,8 +131,10 @@ func TestModFilesInspectionRestoreIsBoundedAndEphemeral(t *testing.T) {
 	if err := os.WriteFile(oversized, oversizedBytes, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := files.inspectionPath(t.Context(), oversized, limit); !errors.Is(err, errModelViewerInspectionLimit) {
+	if _, _, decodedBytes, err := files.inspectionPath(t.Context(), oversized, limit); !errors.Is(err, errModelViewerInspectionLimit) {
 		t.Fatalf("oversized inspection error = %v, want inspection limit", err)
+	} else if decodedBytes != limit+1 {
+		t.Fatalf("oversized inspection decoded %d bytes, want %d to account for rejected output", decodedBytes, limit+1)
 	}
 	if files.bytes != 0 {
 		t.Fatalf("inspection charged %d retained bytes, want 0", files.bytes)
@@ -150,9 +152,12 @@ func TestModFilesInspectionRestoreIsBoundedAndEphemeral(t *testing.T) {
 	if err := os.WriteFile(logical, encoder.EncodeAll(payload, nil), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	path, cleanup, err := files.inspectionPath(t.Context(), logical, int64(len(payload)))
+	path, cleanup, decodedBytes, err := files.inspectionPath(t.Context(), logical, int64(len(payload)))
 	if err != nil {
 		t.Fatal(err)
+	}
+	if decodedBytes != int64(len(payload)) {
+		t.Fatalf("inspection decoded %d bytes, want %d", decodedBytes, len(payload))
 	}
 	decoded, err := os.ReadFile(path)
 	if err != nil || !bytes.Equal(decoded, payload) {
