@@ -234,13 +234,13 @@ func newTray(rt *runtime, icon []byte) (*tray.Tray, error) {
 		OnNotificationClick: rt.window.Focus,
 		Menu: func() []fairy.MenuItem {
 			items := []fairy.MenuItem{
-				{Label: "Open Nahida Desktop", OnClick: rt.window.Focus},
-				{Label: "Check for Updates...", OnClick: func() { go rt.checkForUpdatesFromTray() }},
+				{Label: ui.T("gameOverlay.game.openApp"), OnClick: rt.window.Focus},
+				{Label: ui.T("updater.actions.check"), OnClick: func() { go rt.checkForUpdatesFromTray() }},
 			}
 			if status, err := rt.updater.GetStatus(context.Background()); err == nil && status.UpdateDownloaded {
 				items = append(
 					items,
-					fairy.MenuItem{Label: "Restart to Update", OnClick: func() { go rt.installUpdate() }},
+					fairy.MenuItem{Label: ui.T("tray.restartToUpdate"), OnClick: func() { go rt.installUpdate() }},
 				)
 			}
 			if w := rt.wallpaper; w != nil && w.Active() {
@@ -271,11 +271,11 @@ func newTray(rt *runtime, icon []byte) (*tray.Tray, error) {
 				items = append(items, fairy.MenuItem{Separator: true})
 			}
 			return append(items,
-				fairy.MenuItem{Label: "Setting", OnClick: func() {
+				fairy.MenuItem{Label: ui.T("page.setting.title"), OnClick: func() {
 					rt.window.Navigate("/setting/gen")
 				}},
 				fairy.MenuItem{Separator: true},
-				fairy.MenuItem{Label: "Quit", OnClick: func() {
+				fairy.MenuItem{Label: ui.T("tray.quit"), OnClick: func() {
 					if rt.window.confirmClose(rt.quit) {
 						rt.quit()
 					}

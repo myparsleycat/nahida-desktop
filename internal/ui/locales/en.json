@@ -4349,6 +4349,10 @@
       }
     }
   },
+  "tray": {
+    "restartToUpdate": "Restart to update",
+    "quit": "Quit"
+  },
   "shell": {
     "unsaved_title": "Discard unsaved changes?",
     "unsaved_description": "Closing this window will discard unsaved edits.",

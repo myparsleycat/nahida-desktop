@@ -4338,6 +4338,10 @@
       }
     }
   },
+  "tray": {
+    "restartToUpdate": "再起動して更新",
+    "quit": "終了"
+  },
   "shell": {
     "unsaved_title": "未保存の変更を破棄しますか？",
     "unsaved_description": "ウィンドウを閉じると、保存していない変更は失われます。",

@@ -4338,6 +4338,10 @@
       }
     }
   },
+  "tray": {
+    "restartToUpdate": "다시 시작하여 업데이트",
+    "quit": "종료"
+  },
   "shell": {
     "unsaved_title": "저장하지 않은 변경 사항을 버리시겠습니까?",
     "unsaved_description": "창을 닫으면 저장하지 않은 편집 내용이 사라집니다.",

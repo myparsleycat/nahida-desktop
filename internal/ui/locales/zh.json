@@ -4338,6 +4338,10 @@
       }
     }
   },
+  "tray": {
+    "restartToUpdate": "重启以更新",
+    "quit": "退出"
+  },
   "shell": {
     "unsaved_title": "要放弃未保存的更改吗？",
     "unsaved_description": "关闭此窗口会丢弃未保存的编辑内容。",
