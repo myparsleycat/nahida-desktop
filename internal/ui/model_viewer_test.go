@@ -7,11 +7,13 @@ import (
 	"image"
 	"math"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/myparsleycat/fairy"
 
+	"nahida.live/desktop/internal/infra"
 	modelviewer "nahida.live/desktop/internal/tools/model_viewer"
 )
 
@@ -235,33 +237,228 @@ func TestViewerMotionVisibility(t *testing.T) {
 	}
 }
 
-func TestModelViewerOpeningKeepsTheLastSelection(t *testing.T) {
+func TestModelViewerCanceledLoadIgnoresLateResults(t *testing.T) {
 	t.Parallel()
-	root := t.TempDir()
-	a, b := filepath.Join(root, "A"), filepath.Join(root, "B")
-	first := &ModelViewer{path: a, loading: true}
-	if !first.blocksOpen(a, nil) || first.blocksOpen(b, nil) {
-		t.Fatal("a second click on A should reuse its load, while B should replace it")
-	}
+	dir := filepath.Join(t.TempDir(), "ModA")
+	viewer := &ModelViewer{path: dir, loading: true}
 
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	first.openFailed = func(err error) { t.Errorf("the old viewer reported a late error: %v", err) }
-	first.finishLoad(ctx, nil, errors.New("late failure"))
-	first.finishLoad(ctx, &viewerScene{}, nil)
-	if first.opened || first.scene != nil {
+	viewer.openFailed = func(err error) { t.Errorf("the cancelled viewer reported a late error: %v", err) }
+	viewer.finishLoad(ctx, nil, errors.New("late failure"))
+	viewer.finishLoad(ctx, &viewerScene{}, nil)
+	if viewer.opened || viewer.scene != nil || viewer.loadErr != "" {
 		t.Fatal("the cancelled viewer installed its late result")
 	}
 
-	second := &ModelViewer{path: b, opened: true}
-	if !second.blocksOpen(a, nil) {
-		t.Fatal("an open dialog allowed a background request to replace it")
+	failed := &ModelViewer{path: dir, loading: true}
+	failed.finishLoad(t.Context(), nil, errors.New("broken ini"))
+	if failed.loading || failed.loadErr != "broken ini" {
+		t.Fatalf("failed viewer state = (loading=%v, err=%q), want (false, %q)",
+			failed.loading, failed.loadErr, "broken ini")
 	}
-	first.blender = &viewerBlenderSource{link: 1}
-	if !first.blocksOpen(b, &viewerBlenderSource{link: 1}) || first.blocksOpen(a, &viewerBlenderSource{link: 2}) ||
-		first.blocksOpen(a, nil) {
-		t.Fatal("Blender load identity should depend on the connection, independently of mod paths")
+}
+
+func TestViewerLoadTrackerIsMonotonicAndCoalesces(t *testing.T) {
+	t.Parallel()
+	now := time.Unix(0, 0)
+	var queue []func()
+	var applied []viewerLoadProgress
+	var scheduled []func()
+	tracker := newViewerLoadTracker(
+		func(fn func()) { queue = append(queue, fn) },
+		func(p viewerLoadProgress) { applied = append(applied, p) },
+	)
+	tracker.now = func() time.Time { return now }
+	tracker.afterFunc = func(_ time.Duration, fn func()) *time.Timer {
+		scheduled = append(scheduled, fn)
+		return time.NewTimer(time.Hour)
 	}
+	t.Cleanup(tracker.stop)
+
+	drain := func() {
+		for len(queue) > 0 {
+			fn := queue[0]
+			queue = queue[1:]
+			fn()
+		}
+	}
+	fireTimers := func() {
+		for len(scheduled) > 0 {
+			fn := scheduled[0]
+			scheduled = scheduled[1:]
+			fn()
+		}
+	}
+
+	tracker.report(viewerLoadStageDiscover, 0, 0)
+	tracker.report(viewerLoadStageParseINI, 0, 4)
+	if len(queue) != 1 {
+		t.Fatalf("queued posts while pending = %d, want 1", len(queue))
+	}
+	drain()
+	if len(applied) != 1 || applied[0].stage != viewerLoadStageParseINI || applied[0].total != 4 {
+		t.Fatalf("coalesced update = %+v", applied)
+	}
+
+	// Out-of-order worker completion and earlier stage regressions must not move backwards.
+	now = now.Add(viewerLoadProgressInterval)
+	tracker.report(viewerLoadStageParseINI, 3, 4)
+	drain()
+	prev := applied[len(applied)-1]
+
+	now = now.Add(viewerLoadProgressInterval)
+	tracker.report(viewerLoadStageParseINI, 1, 4)
+	tracker.report(viewerLoadStageDiscover, 0, 0)
+	drain()
+	if len(applied) != 2 {
+		t.Fatalf("regressive updates should be ignored, got %+v", applied)
+	}
+
+	// Burst updates inside the throttle window must flush via the trailing timer even if the last item stalls.
+	tracker.report(viewerLoadStagePrepareTextures, 0, 100)
+	drain()
+	for i := 1; i <= 99; i++ {
+		now = now.Add(100 * time.Microsecond)
+		tracker.report(viewerLoadStagePrepareTextures, i, 100)
+	}
+	if len(queue) != 0 {
+		t.Fatalf("updates inside throttle window posted early: %d", len(queue))
+	}
+	if len(scheduled) != 1 {
+		t.Fatalf("trailing timers armed = %d, want 1", len(scheduled))
+	}
+	now = now.Add(viewerLoadProgressInterval)
+	fireTimers()
+	drain()
+	if got := applied[len(applied)-1]; got.stage != viewerLoadStagePrepareTextures || got.done != 99 ||
+		got.total != 100 {
+		t.Fatalf("trailing timer update = %+v, want prepare-textures 99/100", got)
+	}
+
+	// Stage completion flushes immediately even inside the throttle interval.
+	now = now.Add(time.Millisecond)
+	tracker.report(viewerLoadStagePrepareTextures, 100, 100)
+	drain()
+	if got := applied[len(applied)-1]; got.done != 100 || got.fraction <= prev.fraction {
+		t.Fatalf("completion update = %+v, prev = %+v", got, prev)
+	}
+
+	// Upload stays below 100% while loading so renderer and character wait do not stall at 100%.
+	tracker.report(viewerLoadStageUpload, 29, 30)
+	drain()
+	if got := applied[len(applied)-1]; got.fraction >= 0.99 || int(math.Round(got.fraction*100)) >= 100 {
+		t.Fatalf("upload 29/30 reached %+v, want < 100%%", got)
+	}
+	now = now.Add(time.Millisecond)
+	tracker.report(viewerLoadStageUpload, 30, 30)
+	drain()
+	if got := applied[len(applied)-1]; got.stage != viewerLoadStageUpload || got.fraction >= 1 {
+		t.Fatalf("final upload update = %+v, want fraction < 1.0", got)
+	}
+
+	// stop prevents any armed trailing timer from posting after load completion or close.
+	tracker.stop()
+	beforeStop := len(applied)
+	tracker.report(viewerLoadStageUpload, 30, 30)
+	fireTimers()
+	drain()
+	if len(applied) != beforeStop {
+		t.Fatalf("stopped tracker still applied updates: %+v", applied[beforeStop:])
+	}
+}
+
+func TestBuildViewerSceneCountsPositionVariantsUpfront(t *testing.T) {
+	t.Parallel()
+	transport := modelviewer.ModelViewerTransport{
+		Meshes: []modelviewer.ModelViewerMeshTransport{
+			{
+				ID:          "body",
+				GeometryURL: "mesh:body",
+				Conditions:  modelviewer.ModelViewerDNF{{}},
+				PositionVariants: []modelviewer.ModelViewerPositionVariant{
+					{GeometryURL: "var:body", Conditions: modelviewer.ModelViewerDNF{{}}},
+				},
+			},
+			{
+				ID:          "hair",
+				GeometryURL: "mesh:hair",
+				Conditions:  modelviewer.ModelViewerDNF{{}},
+				PositionVariants: []modelviewer.ModelViewerPositionVariant{
+					{GeometryURL: "var:hair", Conditions: modelviewer.ModelViewerDNF{{}}},
+				},
+			},
+		},
+	}
+	_, states := modelviewer.EvaluateViewerState(transport, nil, "")
+	meshBytes := testMVG3SingleVertex([3]float32{0, 0, 0})
+	variantBytes := make([]byte, 80+24)
+	read := func(_ context.Context, url string) ([]byte, error) {
+		switch url {
+		case "mesh:body", "mesh:hair":
+			return meshBytes, nil
+		case "var:body", "var:hair":
+			return variantBytes, nil
+		default:
+			return nil, errors.New("unexpected url: " + url)
+		}
+	}
+
+	var mu sync.Mutex
+	var reports [][2]int
+	if _, err := buildViewerScene(t.Context(), read, transport, states, func(done, total int) {
+		mu.Lock()
+		reports = append(reports, [2]int{done, total})
+		mu.Unlock()
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if len(reports) != 5 {
+		t.Fatalf("report count = %d (%v), want 5 (0/4..4/4)", len(reports), reports)
+	}
+	for _, r := range reports {
+		if r[1] != 4 {
+			t.Fatalf("total changed mid-load: %v, want constant total 4", reports)
+		}
+	}
+	if reports[len(reports)-1] != [2]int{4, 4} {
+		t.Fatalf("final report = %v, want [4 4]", reports[len(reports)-1])
+	}
+}
+
+func TestWallpaperEditorProgressTracking(t *testing.T) {
+	t.Parallel()
+	app := &App{deps: Deps{Log: infra.NewLogWithOptions(infra.LogOptions{DisableFile: true})}}
+	shell := &Shell{App: app}
+
+	playback := app.NewWallpaperViewer(ViewerWallpaper{Path: "mod"}, nil)
+	t.Cleanup(playback.Close)
+	if playback.tracksLoadProgress() || playback.loadTracker != nil {
+		t.Fatal("desktop wallpaper playback should not track UI load progress")
+	}
+
+	tool := &liveWallpaperTool{
+		preset: WallpaperPreset{
+			Scene: WallpaperScene{
+				Size:   image.Pt(1920, 1080),
+				Layers: []WallpaperLayer{{Name: "Layer", View: ViewerWallpaper{Path: "mod"}}},
+			},
+		},
+	}
+	tool.editLayer(shell, 0, "")
+	if tool.editor == nil || !tool.editor.tracksLoadProgress() || tool.editor.loadTracker == nil {
+		tool.closeEditor()
+		t.Fatal("editing an existing wallpaper layer should track load progress on its initial load")
+	}
+	tool.closeEditor()
+
+	tool.layerBatch = &wallpaperLayerBatch{paths: []string{"mod"}}
+	tool.editLayer(shell, -1, "mod")
+	if tool.editor == nil || tool.editor.tracksLoadProgress() || tool.editor.loadTracker != nil {
+		tool.closeEditor()
+		t.Fatal("batch-adding wallpaper layers should not create a viewer load progress tracker")
+	}
+	tool.closeEditor()
 }
 
 func TestCaptureMenuOnlyOffersModPreviewForModFolders(t *testing.T) {

@@ -11,7 +11,8 @@ import (
 	"maps"
 	"math"
 	"slices"
-	"strings"
+	"strconv"
+	"sync/atomic"
 	"time"
 
 	"github.com/myparsleycat/fairy"
@@ -45,12 +46,16 @@ type ModelViewer struct {
 	cancel context.CancelFunc
 	closed bool
 
-	loading      bool
-	loadErr      string
-	toolReadOnly bool
-	scene        *viewerScene
+	loading              bool
+	loadSeq              uint64
+	loadProgress         viewerLoadProgress
+	loadTracker          *viewerLoadTracker
+	suppressLoadProgress bool
+	loadErr              string
+	toolReadOnly         bool
+	scene                *viewerScene
 	// opened is set once a scene installs. Until then openFailed, when set, takes a load failure instead of the
-	// viewer showing it, as the mod screen keeps its dialog closed until the model loads.
+	// viewer showing it, as headless flows like wallpaper layer batching do.
 	opened          bool
 	openFailed      func(error)
 	wallpaperLoaded func(error)
@@ -116,8 +121,9 @@ type ModelViewer struct {
 	// uploadErr is set when the scene could not be uploaded again after the device was lost; it holds further
 	// attempts until Retry.
 	uploadErr string
-	// window is the window that hosts the interactive viewer.
-	window *fairy.Window
+	// window is the window that hosts the interactive viewer. postWindow mirrors it for background progress updates.
+	window     *fairy.Window
+	postWindow atomic.Pointer[fairy.Window]
 	// imageFailures logs each menu or toggle picture that cannot be read once, not on every request for it.
 	imageFailures infra.DiagnosticThrottle
 	// liveBlendFailures logs, by mesh ID, a Blender live mesh's bone weights that cannot be read or mapped once per
@@ -225,10 +231,16 @@ type ModelViewer struct {
 
 // NewModelViewer makes the viewer of the mod at path and starts loading it. Call it on the UI thread.
 func (s *App) NewModelViewer(path string) *ModelViewer {
+	v := s.createModViewer(path)
+	v.load()
+	return v
+}
+
+func (s *App) createModViewer(path string) *ModelViewer {
 	if s.deps.Mod == nil {
-		return s.newModelViewer(path, nil, nil, nil, noImporter, nil)
+		return s.createModelViewer(path, nil, nil, nil, noImporter, nil)
 	}
-	v := s.newModelViewer(path, nil, nil, nil, "", nil)
+	v := s.createModelViewer(path, nil, nil, nil, "", nil)
 	ready := s.deps.LibraryReady
 	if ready == nil {
 		ready = s.deps.Ready
@@ -256,6 +268,15 @@ func (s *App) NewModelViewer(path string) *ModelViewer {
 // newModelViewer opens a viewer of the mod at path, or of a Blender live link scene when blender is set; path is
 // then only the viewer's name.
 func (s *App) newModelViewer(
+	path string, blender *viewerBlenderSource, wallpaper *ViewerWallpaper, tool *viewerTool,
+	importer string, toasts *kit.Toaster,
+) *ModelViewer {
+	v := s.createModelViewer(path, blender, wallpaper, tool, importer, toasts)
+	v.load()
+	return v
+}
+
+func (s *App) createModelViewer(
 	path string, blender *viewerBlenderSource, wallpaper *ViewerWallpaper, tool *viewerTool,
 	importer string, toasts *kit.Toaster,
 ) *ModelViewer {
@@ -302,7 +323,6 @@ func (s *App) newModelViewer(
 		v.normalMaps, v.doubleSided = wallpaper.NormalMaps, wallpaper.DoubleSided
 		v.motionDismissed = wallpaper.MotionOff
 	}
-	v.load()
 	return v
 }
 
@@ -331,6 +351,9 @@ func (v *ModelViewer) Close() {
 		return
 	}
 	v.closed = true
+	v.postWindow.Store(nil)
+	v.loadTracker.stop()
+	v.loadTracker = nil
 	for _, viewport := range v.viewports {
 		viewport.cancelFrame()
 		viewport.targets.release()
@@ -407,16 +430,47 @@ func (v *ModelViewer) read(ctx context.Context, url string) ([]byte, error) {
 	return v.tools.ReadModelViewerResource(ctx, url)
 }
 
+func (v *ModelViewer) tracksLoadProgress() bool {
+	return !v.isWallpaperPlayback() && !v.suppressLoadProgress
+}
+
 // load reads the mod on a background goroutine and installs it on the UI thread.
 func (v *ModelViewer) load() {
 	v.loading, v.loadErr, v.uploadErr = true, "", ""
+	v.loadSeq++
+	v.loadProgress = viewerLoadProgress{}
+	v.loadTracker.stop()
+	v.loadTracker = nil
 	v.toolReadOnly = false
 	v.wallpaperReady = false
 	v.releaseScene()
-	ctx := v.ctx
+	ctx, seq := v.ctx, v.loadSeq
+	var tracker *viewerLoadTracker
+	if v.tracksLoadProgress() {
+		tracker = newViewerLoadTracker(func(fn func()) {
+			if w := v.postWindow.Load(); w != nil {
+				w.Post(fn)
+				return
+			}
+			fairy.Go(fn)
+		}, func(progress viewerLoadProgress) {
+			if v.closed || !v.loading || v.loadSeq != seq || ctx.Err() != nil {
+				return
+			}
+			v.loadProgress = progress
+		})
+		v.loadTracker = tracker
+	}
 	go func() {
-		scene, err := v.loadScene(ctx)
-		fairy.Go(func() { v.finishLoad(ctx, scene, err) })
+		defer tracker.stop()
+		scene, err := v.loadScene(ctx, tracker)
+		fairy.Go(func() {
+			if v.loadSeq != seq {
+				v.disposeScene(scene)
+				return
+			}
+			v.finishLoad(ctx, scene, err)
+		})
 	}()
 }
 
@@ -451,7 +505,7 @@ func (v *ModelViewer) finishLoad(ctx context.Context, scene *viewerScene, err er
 	v.prepareWallpaper()
 }
 
-func (v *ModelViewer) loadScene(ctx context.Context) (scene *viewerScene, err error) {
+func (v *ModelViewer) loadScene(ctx context.Context, progress *viewerLoadTracker) (scene *viewerScene, err error) {
 	rendererReady := prepareViewerRenderer()
 	stage := "wait-startup"
 	defer func() {
@@ -473,11 +527,19 @@ func (v *ModelViewer) loadScene(ctx context.Context) (scene *viewerScene, err er
 	stage = "load-transport"
 	var transport modelviewer.ModelViewerTransport
 	if b := v.blender; b != nil {
+		progress.report(viewerLoadStageLoadScene, 0, 0)
 		transport, err = v.tools.BlenderLink().OpenScene(ctx, b.link, b.importer)
 	} else if v.wallpaper != nil && v.wallpaper.Scene != nil {
+		progress.report(viewerLoadStageLoadScene, 0, 0)
 		transport, err = v.tools.LoadWallpaperScene(ctx, v.wallpaper.Scene)
 	} else {
-		transport, err = v.tools.LoadModViewer(ctx, v.path)
+		var onProgress modelviewer.LoadProgressFunc
+		if progress != nil {
+			onProgress = func(p modelviewer.LoadProgress) {
+				progress.report(viewerLoadStage(p.Stage), p.Done, p.Total)
+			}
+		}
+		transport, err = v.tools.LoadModViewerWithProgress(ctx, v.path, onProgress)
 	}
 	if err != nil {
 		return nil, err
@@ -517,13 +579,21 @@ func (v *ModelViewer) loadScene(ctx context.Context) (scene *viewerScene, err er
 		form = transport.InitialForm(state)
 	}
 	_, states := modelviewer.EvaluateViewerState(transport, state, form)
-	scene, err = buildViewerScene(ctx, v.read, transport, states)
+	var onRead func(done, total int)
+	if progress != nil {
+		onRead = func(done, total int) { progress.report(viewerLoadStageReadMeshes, done, total) }
+	}
+	scene, err = buildViewerScene(ctx, v.read, transport, states, onRead)
 	if err != nil {
 		release()
 		return nil, err
 	}
 	scene.initialForm = form
 	stage = "upload"
+	var onUpload func(done, total int)
+	if progress != nil {
+		onUpload = func(done, total int) { progress.report(viewerLoadStageUpload, done, total) }
+	}
 	scene.gpu, err = uploadViewerScene(
 		ctx,
 		rendererReady,
@@ -533,6 +603,7 @@ func (v *ModelViewer) loadScene(ctx context.Context) (scene *viewerScene, err er
 		transport,
 		viewerMeshUploads(scene),
 		scene.colorTextureKeys(),
+		onUpload,
 	)
 	if err != nil {
 		release()
@@ -1052,7 +1123,7 @@ func (v *ModelViewer) reupload() {
 			uploads[i] = decoded.upload()
 		}
 		set, err := uploadViewerScene(
-			ctx, prepareViewerRenderer(), v.read, v.tools.ViewerTextureDDS, v.log, transport, uploads, colorKeys,
+			ctx, prepareViewerRenderer(), v.read, v.tools.ViewerTextureDDS, v.log, transport, uploads, colorKeys, nil,
 		)
 		post(func() {
 			if v.scene != scene {
@@ -1435,7 +1506,9 @@ func (v *ModelViewer) View(cx *fairy.Cx) *fairy.El {
 // content builds the viewer with header above its menu bar and viewport; a tool's dialog passes nil and titles
 // the dialog itself, as React's ModelViewerWorkspace has no header of its own.
 func (v *ModelViewer) content(cx *fairy.Cx, t kit.Theme, header *fairy.El) *fairy.El {
-	v.window = cx.Window()
+	w := cx.Window()
+	v.window = w
+	v.postWindow.Store(w)
 	background := t.Background.Mix(t.Muted, 0.5)
 
 	scene := v.scene
@@ -1508,16 +1581,7 @@ func (v *ModelViewer) content(cx *fairy.Cx, t kit.Theme, header *fairy.El) *fair
 	switch {
 	case v.loading:
 		viewport.Child(
-			frosted(fairy.Box(kit.LatticeLoader(kit.LatticeLoaderProps{
-				ID:       "model-viewer.loading",
-				Status:   kit.LoaderWorking,
-				Label:    T("page.tools.model_viewer.loading"),
-				Pattern:  kit.LatticePulse(),
-				Color:    t.MutedForeground,
-				CellSize: 5,
-				Gap:      2,
-				FontSize: 14,
-			}).Color(t.MutedForeground)).Absolute().Inset(0).Center().Radius(6).Fill(t.Muted.Alpha(0.7)).PassThrough(), 4),
+			frosted(fairy.Box(v.loadingOverlay(t)).Absolute().Inset(0).Center().Radius(6).Fill(t.Muted.Alpha(0.7)), 4),
 		)
 	case v.loadErr != "":
 		viewport.Child(fairy.Col(
@@ -1583,11 +1647,12 @@ func (v *ModelViewer) content(cx *fairy.Cx, t kit.Theme, header *fairy.El) *fair
 
 // header names the mod and its folder. With onClose set it shows a close button, as in the main window's dialog.
 func (v *ModelViewer) header(t kit.Theme, onClose func()) *fairy.El {
-	name := modname.DisplayName(v.path)
-	if v.scene != nil && v.scene.transport.Name != "" {
+	name := T("page.tools.model_viewer.title")
+	switch {
+	case v.scene != nil && v.scene.transport.Name != "":
 		name = v.scene.transport.Name
-	} else if v.scene == nil {
-		name = T("page.tools.model_viewer.title")
+	case v.path != "":
+		name = modname.DisplayName(v.path)
 	}
 	if onClose != nil {
 		return fairy.Row(
@@ -1629,49 +1694,63 @@ func (s *Shell) openBlenderViewer(name string, blender viewerBlenderSource) {
 	s.openViewer(name, &blender)
 }
 
+func (v *ModelViewer) loadingOverlay(t kit.Theme) *fairy.El {
+	p := v.loadProgress
+	label := viewerLoadStageLabel(p.stage)
+	if p.total > 1 {
+		label += " " + strconv.Itoa(min(p.done, p.total)) + "/" + strconv.Itoa(p.total)
+	}
+	bar := kit.Progress(p.fraction).WFull()
+	if p.stage == "" {
+		bar = kit.Progress(0).Pulse(2, 0.5).WFull()
+	}
+	header := fairy.Row(
+		kit.LatticeLoader(kit.LatticeLoaderProps{
+			ID:       "model-viewer.loading",
+			Status:   kit.LoaderWorking,
+			Label:    label,
+			Pattern:  kit.LatticePulse(),
+			Color:    t.MutedForeground,
+			CellSize: 4,
+			Gap:      2,
+			FontSize: 13,
+		}).Color(t.MutedForeground).MinW(0).Grow(1),
+	).Gap(12).Align(fairy.Center)
+	if p.stage != "" {
+		percent := strconv.Itoa(min(int(math.Round(p.fraction*100)), 99)) + "%"
+		header.Child(fairy.Text(percent).FontSize(12).LineHeight(16).Color(t.MutedForeground).NoWrap())
+	}
+	return fairy.Col(header, bar).W(320).Gap(10)
+}
+
+func viewerLoadStageLabel(stage viewerLoadStage) string {
+	switch stage {
+	case viewerLoadStageDiscover:
+		return T("page.tools.model_viewer.loading_stage.discover")
+	case viewerLoadStageParseINI:
+		return T("page.tools.model_viewer.loading_stage.parse_ini")
+	case viewerLoadStageBuildGeometry:
+		return T("page.tools.model_viewer.loading_stage.build_geometry")
+	case viewerLoadStagePrepareTextures:
+		return T("page.tools.model_viewer.loading_stage.prepare_textures")
+	case viewerLoadStageWritePayload:
+		return T("page.tools.model_viewer.loading_stage.write_payload")
+	case viewerLoadStageLoadScene:
+		return T("page.tools.model_viewer.loading_stage.load_scene")
+	case viewerLoadStageReadMeshes:
+		return T("page.tools.model_viewer.loading_stage.read_meshes")
+	case viewerLoadStageUpload:
+		return T("page.tools.model_viewer.loading_stage.upload")
+	default:
+		return T("page.tools.model_viewer.loading")
+	}
+}
+
 func (s *Shell) openViewer(path string, blender *viewerBlenderSource) {
-	if current := s.mods.viewer; current != nil {
-		if current.blocksOpen(path, blender) {
-			return
-		}
-		s.closeModelViewer()
+	if s.mods.viewer != nil {
+		return
 	}
-	v := s.newModelViewer(path, blender, nil, nil, s.currentImporter(), &s.toasts)
-	v.openFailed = func(err error) {
-		if s.mods.viewer != v {
-			return
-		}
-		s.closeModelViewer()
-		s.toasts.Show(kit.ToastError, T("page.mod.toast.model-viewer-open-failed"), modelViewerFailure(err))
-	}
-	s.mods.viewer = v
-}
-
-func (v *ModelViewer) blocksOpen(path string, blender *viewerBlenderSource) bool {
-	return v.opened || v.matchesSource(path, blender)
-}
-
-// modelViewerOpening reports whether the viewer of the mod at path is still loading its first scene, while the
-// mod screen shows the button that opened it as busy.
-func (s *Shell) modelViewerOpening(path string) bool {
-	v := s.mods.viewer
-	return v != nil && !v.opened && v.matchesSource(path, nil)
-}
-
-func (v *ModelViewer) matchesSource(path string, blender *viewerBlenderSource) bool {
-	if v.blender != nil && blender != nil {
-		return v.blender.link == blender.link
-	}
-	return v.blender == nil && blender == nil && platform.SamePathFold(v.path, path)
-}
-
-// modelViewerFailure is the part of a load error after its last "Error", as the React mod screen showed it.
-func modelViewerFailure(err error) string {
-	message := err.Error()
-	if index := strings.LastIndex(message, "Error"); index >= 0 {
-		message = strings.TrimSpace(strings.TrimPrefix(strings.TrimLeft(message[index+len("Error"):], " "), ":"))
-	}
-	return message
+	s.mods.viewer = s.newModelViewer(path, blender, nil, nil, s.currentImporter(), &s.toasts)
 }
 
 func (s *Shell) closeModelViewer() {
@@ -1690,7 +1769,7 @@ func (s *Shell) requestCloseModelViewer() {
 
 func (s *Shell) modelViewerDialog(cx *fairy.Cx) {
 	v := s.mods.viewer
-	if v == nil || !v.opened {
+	if v == nil {
 		return
 	}
 	t := kit.T()

@@ -39,12 +39,23 @@ type (
 	ModelViewerIneffectiveValue         = modelviewer.ModelViewerIneffectiveValue
 	ModelViewerLiveMesh                 = modelviewer.ModelViewerLiveMesh
 	ModelViewerLiveUpdate               = modelviewer.ModelViewerLiveUpdate
+	ModelViewerLoadStage                = modelviewer.LoadStage
+	ModelViewerLoadProgress             = modelviewer.LoadProgress
+	ModelViewerLoadProgressFunc         = modelviewer.LoadProgressFunc
 	GenshinToonAssetsTransport          = modelviewer.GenshinToonAssetsTransport
 	GenshinToonRampTransport            = modelviewer.GenshinToonRampTransport
 )
 
 func (t *Tools) LoadModViewer(ctx context.Context, modPath string) (ModelViewerTransport, error) {
 	return t.modelViewer.LoadModViewer(ctx, modPath)
+}
+
+func (t *Tools) LoadModViewerWithProgress(
+	ctx context.Context,
+	modPath string,
+	progress ModelViewerLoadProgressFunc,
+) (ModelViewerTransport, error) {
+	return t.modelViewer.LoadModViewerWithProgress(ctx, modPath, progress)
 }
 
 func (t *Tools) WriteWallpaperScene(ctx context.Context, file *os.File, source string, view json.RawMessage) error {

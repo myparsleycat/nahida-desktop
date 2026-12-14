@@ -488,8 +488,7 @@ func (s *Shell) modCard(info mod.ModInfo) *fairy.El {
 				kit.DropdownMenuFunc("mod.tools:"+info.Path,
 					kit.IconButton(lucide.Wrench, nil, kit.Small).Label(T("page.mod.card.mod_tools")),
 					func() []kit.MenuItem { return s.modCardToolItems(info) }, kit.MaxWidth(208)),
-				kit.IconButton(lucide.Box, func() { s.openModelViewer(info.Path) }, kit.Small,
-					kit.Loading(s.modelViewerOpening(info.Path))).
+				kit.IconButton(lucide.Box, func() { s.openModelViewer(info.Path) }, kit.Small).
 					Label(T("page.mod.context-menu.open-model-viewer")).
 					Tooltip(T("page.mod.context-menu.open-model-viewer")),
 			)

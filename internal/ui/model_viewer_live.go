@@ -94,7 +94,7 @@ func (v *ModelViewer) loadLiveTexture(scene *viewerScene, key string, entry mode
 	}
 	go func() {
 		textures, generations, err := uploadViewerTextures(
-			ctx, read, v.tools.ViewerTextureDDS, log, entries, colorKeys, normalXY,
+			ctx, read, v.tools.ViewerTextureDDS, log, entries, colorKeys, normalXY, nil,
 		)
 		fairy.Go(func() {
 			texture, uploaded := textures[key]

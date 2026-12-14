@@ -316,3 +316,52 @@ func TestBlenderSceneCannotOpenAfterShutdown(t *testing.T) {
 		t.Fatalf("open after shutdown returned session %q, error %v; want cancellation", scene.MemorySessionID, err)
 	}
 }
+
+func TestLoadModViewerWithProgressReportsStagesAndCounts(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	writeViewerGeometry(t, dir)
+	writeTextureFile(t, dir, "body.png", encodeTinyPNG())
+	ini := "[TextureOverrideBody]\nib = ResourceBodyIB\nvb0 = ResourcePos\nvb1 = ResourceTc\n" +
+		"ps-t0 = ResourceBodyDiffuse\ndrawindexed = 3, 0, 0\n" + viewerBodyResources +
+		"\n[ResourceBodyDiffuse]\nfilename = body.png\n"
+	writeTextureFile(t, dir, "mod.ini", []byte(ini))
+
+	service := New()
+	var mu sync.Mutex
+	var events []LoadProgress
+	transport, err := service.LoadModViewerWithProgress(t.Context(), dir, func(p LoadProgress) {
+		mu.Lock()
+		events = append(events, p)
+		mu.Unlock()
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = service.CleanupModelViewer(context.Background(), transport.MemorySessionID) })
+
+	wantOrder := []LoadStage{
+		LoadStageDiscover,
+		LoadStageParseINI,
+		LoadStageBuildGeometry,
+		LoadStagePrepareTextures,
+		LoadStageWritePayload,
+	}
+	seenOrder := make([]LoadStage, 0, len(wantOrder))
+	lastByStage := make(map[LoadStage]LoadProgress, len(wantOrder))
+	for _, ev := range events {
+		if len(seenOrder) == 0 || seenOrder[len(seenOrder)-1] != ev.Stage {
+			seenOrder = append(seenOrder, ev.Stage)
+		}
+		lastByStage[ev.Stage] = ev
+	}
+	if !reflect.DeepEqual(seenOrder, wantOrder) {
+		t.Fatalf("stage order = %v, want %v (events=%+v)", seenOrder, wantOrder, events)
+	}
+	for _, stage := range wantOrder[1:] {
+		last := lastByStage[stage]
+		if last.Total <= 0 || last.Done != last.Total {
+			t.Errorf("stage %s final progress = %d/%d, want completed total > 0", stage, last.Done, last.Total)
+		}
+	}
+}

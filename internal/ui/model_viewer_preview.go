@@ -453,7 +453,7 @@ func (s *Shell) renderModelPreview(
 	if len(transport.Meshes) == 0 {
 		return nil, 0, errors.New("the mod draws no mesh in this toggle state")
 	}
-	scene, err := buildViewerScene(ctx, tools.ReadModelViewerResource, transport, states)
+	scene, err := buildViewerScene(ctx, tools.ReadModelViewerResource, transport, states, nil)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -470,6 +470,7 @@ func (s *Shell) renderModelPreview(
 		transport,
 		viewerMeshUploads(scene),
 		transport.ViewerColorTextureKeys(),
+		nil,
 	)
 	if err != nil {
 		return nil, 0, err

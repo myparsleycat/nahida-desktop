@@ -19,11 +19,47 @@ import (
 	"nahida.live/desktop/internal/platform"
 )
 
+// LoadStage identifies a phase of loading a mod into the model viewer.
+type LoadStage string
+
+const (
+	LoadStageDiscover        LoadStage = "discover"
+	LoadStageParseINI        LoadStage = "parse-ini"
+	LoadStageBuildGeometry   LoadStage = "build-geometry"
+	LoadStagePrepareTextures LoadStage = "prepare-textures"
+	LoadStageWritePayload    LoadStage = "write-payload"
+)
+
+// LoadProgress reports the current stage and item counts while loading a mod.
+type LoadProgress struct {
+	Stage LoadStage
+	Done  int
+	Total int
+}
+
+// LoadProgressFunc receives progress updates during a model viewer load.
+// It may be called concurrently from worker goroutines.
+type LoadProgressFunc func(LoadProgress)
+
+func reportLoadProgress(fn LoadProgressFunc, stage LoadStage, done, total int) {
+	if fn != nil {
+		fn(LoadProgress{Stage: stage, Done: done, Total: total})
+	}
+}
+
 func (t *Service) LoadModViewer(ctx context.Context, modPath string) (ModelViewerTransport, error) {
+	return t.LoadModViewerWithProgress(ctx, modPath, nil)
+}
+
+func (t *Service) LoadModViewerWithProgress(
+	ctx context.Context,
+	modPath string,
+	progress LoadProgressFunc,
+) (ModelViewerTransport, error) {
 	// The load leaves a heap sized for its peak and the spool now holds the meshes; return the pages now
 	// instead of waiting for the background scavenger. Grid previews skip this because they load in batches.
 	defer debug.FreeOSMemory()
-	return t.loadModViewer(ctx, modPath, true, modelViewerPayloadOptions{})
+	return t.loadModViewer(ctx, modPath, true, modelViewerPayloadOptions{progress: progress})
 }
 
 func (t *Service) LoadModGridPreview(ctx context.Context, modPath string) (ModelViewerTransport, error) {
@@ -118,6 +154,7 @@ func (t *Service) loadModViewer(
 		}
 	}()
 	discoveryStartedAt := time.Now()
+	reportLoadProgress(options.progress, LoadStageDiscover, 0, 0)
 	diagnostics := &infra.DiagnosticBatch{}
 	defer diagnostics.Report(t.log, "Tools", "model-viewer-discovery")
 	iniPaths, discoverErr := discoverModelViewerActiveINIs(folder, files, diagnostics.Add)
@@ -178,7 +215,14 @@ func (t *Service) loadModViewer(
 		transport.PreviewPath = t.findModelViewerPreview(folder)
 	}
 	stage = "prepare-geometry"
-	prepared, prepareErr := t.prepareModelViewerGeometry(ctx, folder, iniPaths, budget, options.spoolGeometry)
+	prepared, prepareErr := t.prepareModelViewerGeometry(
+		ctx,
+		folder,
+		iniPaths,
+		budget,
+		options.spoolGeometry,
+		options.progress,
+	)
 	if prepareErr != nil {
 		return ModelViewerTransport{}, prepareErr
 	}
@@ -208,6 +252,7 @@ func (t *Service) loadModViewer(
 		prepared,
 		&transport,
 		textureDiagnostics,
+		options.progress,
 	)
 	if payloadErr != nil {
 		return ModelViewerTransport{}, payloadErr
@@ -282,6 +327,7 @@ func (t *Service) loadModViewer(
 		return ModelViewerTransport{}, err
 	}
 	stage = "configure-state"
+	reportLoadProgress(options.progress, LoadStageWritePayload, 0, len(transport.Meshes))
 	stageStartedAt = time.Now()
 	t.configureLoadedModelViewerState(ctx, &transport, prepared, folder, options.includeAllStateVariables)
 	meshCount := len(transport.Meshes)
@@ -556,6 +602,7 @@ func (t *Service) prepareModelViewerGeometry(
 	iniPaths []string,
 	budget *modelViewerLoadBudget,
 	hashSources bool,
+	progress LoadProgressFunc,
 ) (*modelViewerPreparedGeometry, error) {
 	prepared := &modelViewerPreparedGeometry{
 		cache:             newModelViewerBufferCache(ctx),
@@ -581,6 +628,7 @@ func (t *Service) prepareModelViewerGeometry(
 	rootLabel := modname.DisplayName(requestedRoot)
 	scopes := modelViewerINIScopes(iniPaths, folder)
 	parsedINIs := make([]modelViewerParsedINI, len(iniPaths))
+	reportLoadProgress(progress, LoadStageParseINI, 0, len(iniPaths))
 	for iniIndex, iniPath := range iniPaths {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -593,10 +641,12 @@ func (t *Service) prepareModelViewerGeometry(
 		parsedINIs[iniIndex] = parsed
 		prepared.inis = append(prepared.inis, ModelViewerINI{Path: iniPath, Prefix: scopes[iniIndex].prefix})
 		prepared.parseMs += time.Since(parseStartedAt).Milliseconds()
+		reportLoadProgress(progress, LoadStageParseINI, iniIndex+1, len(iniPaths))
 	}
 
 	units := groupModelViewerINIUnits(parsedINIs)
 	unitByNamespace := make(map[string]int, len(units))
+	reportLoadProgress(progress, LoadStageBuildGeometry, 0, len(units))
 	for unitIndex, unit := range units {
 		if unit.namespace != "" {
 			unitByNamespace[strings.ToLower(unit.namespace)] = unitIndex
@@ -613,6 +663,7 @@ func (t *Service) prepareModelViewerGeometry(
 	}
 	built := make([]builtUnit, len(units))
 	unnamespacedINIs := make([][]modINISection, len(iniPaths))
+	reportLoadProgress(progress, LoadStageBuildGeometry, 0, len(units))
 	for unitIndex, unit := range units {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -637,6 +688,7 @@ func (t *Service) prepareModelViewerGeometry(
 
 	var declaredResourcePaths []string
 	var wwmiBuffers bool
+	reportLoadProgress(progress, LoadStageBuildGeometry, 0, len(units))
 	for unitIndex, unit := range units {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -705,6 +757,7 @@ func (t *Service) prepareModelViewerGeometry(
 			reportModelViewerGeometryRecoveries(t.log, recoveries)
 		}
 	}()
+	reportLoadProgress(progress, LoadStageBuildGeometry, 0, len(units))
 	for unitIndex, unit := range units {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -862,6 +915,7 @@ func (t *Service) prepareModelViewerGeometry(
 			fallbackFace: fallbackFace,
 			form:         scopes[unit.primary].form,
 		})
+		reportLoadProgress(progress, LoadStageBuildGeometry, unitIndex+1, len(units))
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err

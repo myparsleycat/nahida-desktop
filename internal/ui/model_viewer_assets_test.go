@@ -20,7 +20,17 @@ func TestViewerSceneWaitsForRenderer(t *testing.T) {
 		upload := func(ctx context.Context) <-chan error {
 			done := make(chan error, 1)
 			go func() {
-				set, err := uploadViewerScene(ctx, ready, nil, nil, nil, modelviewer.ModelViewerTransport{}, nil, nil)
+				set, err := uploadViewerScene(
+					ctx,
+					ready,
+					nil,
+					nil,
+					nil,
+					modelviewer.ModelViewerTransport{},
+					nil,
+					nil,
+					nil,
+				)
 				set.release()
 				done <- err
 			}()

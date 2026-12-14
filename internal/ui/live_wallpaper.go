@@ -1025,16 +1025,17 @@ func (p *liveWallpaperTool) editLayer(s *Shell, index int, path string) {
 	if p.editor != nil {
 		return
 	}
+	var v *ModelViewer
 	if index >= 0 {
 		layer := p.preset.Scene.Layers[index]
-		p.editor = s.NewWallpaperViewer(layer.View, nil)
-		p.editor.toasts = &s.toasts
+		v = s.createWallpaperViewer(layer.View, nil)
+		v.toasts = &s.toasts
 	} else {
-		p.editor = s.NewModelViewer(path)
+		v = s.createModViewer(path)
 	}
-	v := p.editor
 	v.editingWallpaper = true
 	v.motionSuppressed = p.layerBatch != nil
+	v.suppressLoadProgress = p.layerBatch != nil
 	v.wallpaperAspect = float64(p.preset.Scene.Size.X) / float64(p.preset.Scene.Size.Y)
 	v.openFailed = func(err error) {
 		if p.layerBatch != nil {
@@ -1125,6 +1126,8 @@ func (p *liveWallpaperTool) editLayer(s *Shell, index int, path string) {
 		}
 		p.closeEditor()
 	}
+	p.editor = v
+	v.load()
 }
 
 func (p *liveWallpaperTool) closeEditor() {

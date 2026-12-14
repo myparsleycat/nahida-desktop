@@ -33,14 +33,14 @@ func TestSurfaceGeometryRejectsChangesAfterDecode(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			prepared, err := service.prepareModelViewerGeometry(ctx, root, []string{iniPath}, budget, true)
+			prepared, err := service.prepareModelViewerGeometry(ctx, root, []string{iniPath}, budget, true, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
 			t.Cleanup(prepared.cache.releaseAll)
 			prepared.cache.releaseGeometryScratch()
 			transport := ModelViewerTransport{Textures: make(map[string]ModelViewerTextureTransport)}
-			payloads, _, _, err := prepareModelViewerPayload(ctx, prepared, &transport, &infra.DiagnosticBatch{})
+			payloads, _, _, err := prepareModelViewerPayload(ctx, prepared, &transport, &infra.DiagnosticBatch{}, nil)
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -7,6 +7,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"nahida.live/desktop/internal/infra"
@@ -18,6 +19,7 @@ type modelViewerTextureSettings struct {
 	MaterialProfile ModelViewerMaterialProfile
 	// diagnostics collects textures dropped from the payload; nil drops them silently.
 	diagnostics *infra.DiagnosticBatch
+	progress    LoadProgressFunc
 }
 
 const modelViewerTextureConcurrency = 8
@@ -195,6 +197,16 @@ func runModelViewerTextureJobs(
 		return outputs, stats, ctx.Err()
 	}
 	startedAt := time.Now()
+	totalTextures := 0
+	if settings.progress != nil {
+		uniquePaths := make(map[string]struct{}, len(jobs))
+		for _, job := range jobs {
+			uniquePaths[strings.ToLower(filepath.Clean(job.path))] = struct{}{}
+		}
+		totalTextures = len(uniquePaths)
+		reportLoadProgress(settings.progress, LoadStagePrepareTextures, 0, totalTextures)
+	}
+	var doneTextures atomic.Int64
 	imageJobs := make([]modelViewerTextureJob, 0, len(jobs))
 	directPaths := make(map[string]modelViewerDDSMetadata)
 	failedDirectPaths := make(map[string]bool)
@@ -217,9 +229,18 @@ func runModelViewerTextureJobs(
 					err,
 				))
 				failedDirectPaths[pathKey] = true
+				if ctx.Err() == nil {
+					reportLoadProgress(
+						settings.progress,
+						LoadStagePrepareTextures,
+						int(doneTextures.Add(1)),
+						totalTextures,
+					)
+				}
 				continue
 			}
 			directPaths[pathKey] = metadata
+			reportLoadProgress(settings.progress, LoadStagePrepareTextures, int(doneTextures.Add(1)), totalTextures)
 		}
 		if failedDirectPaths[pathKey] {
 			continue
@@ -324,6 +345,7 @@ hashDispatch:
 		path     string
 		jobs     []modelViewerTextureJob
 		prepared []preparedJob
+		paths    int
 		decodes  int
 		encodes  int
 	}
@@ -336,6 +358,7 @@ hashDispatch:
 			contentIndexes[path.contentKey] = index
 			contentGroups = append(contentGroups, contentGroup{path: path.path})
 		}
+		contentGroups[index].paths++
 		contentGroups[index].jobs = append(contentGroups[index].jobs, path.jobs...)
 	}
 	stats.UniqueContents = len(directPaths) + len(contentGroups)
@@ -371,6 +394,14 @@ hashDispatch:
 						group.jobs[0].role,
 						err,
 					))
+					if ctx.Err() == nil {
+						reportLoadProgress(
+							settings.progress,
+							LoadStagePrepareTextures,
+							int(doneTextures.Add(int64(group.paths))),
+							totalTextures,
+						)
+					}
 					continue
 				}
 				variants := make(map[encodeVariant]*modelViewerPreparedTexture, 2)
@@ -415,6 +446,14 @@ hashDispatch:
 					if texture != nil {
 						group.prepared = append(group.prepared, preparedJob{job: job, texture: texture})
 					}
+				}
+				if ctx.Err() == nil {
+					reportLoadProgress(
+						settings.progress,
+						LoadStagePrepareTextures,
+						int(doneTextures.Add(int64(group.paths))),
+						totalTextures,
+					)
 				}
 			}
 		}()

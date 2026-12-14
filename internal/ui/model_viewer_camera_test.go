@@ -65,7 +65,7 @@ func TestViewerOpeningCameraFramesInitialMeshes(t *testing.T) {
 		}
 		return testMVG3SingleVertex([3]float32{0, 0, 0}), nil
 	}
-	scene, err := buildViewerScene(t.Context(), read, transport, states)
+	scene, err := buildViewerScene(t.Context(), read, transport, states, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

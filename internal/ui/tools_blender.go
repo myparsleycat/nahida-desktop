@@ -154,7 +154,6 @@ func (s *Shell) blenderLinkRow(cx *fairy.Cx, link blenderlink.LinkState) *fairy.
 	).W(224)
 
 	session, label := link.Session, scenes.SceneName(link.Session)
-	opening := s.blenderViewerOpening(session)
 	open := kit.Button(T(prefix+"open_viewer"), func() {
 		s.openBlenderViewer(label, viewerBlenderSource{
 			link: session, importer: choice.importer, character: choice.character,
@@ -162,8 +161,8 @@ func (s *Shell) blenderLinkRow(cx *fairy.Cx, link blenderlink.LinkState) *fairy.
 		if m := s.blenderLinkManager(); m != nil {
 			m.RequestResync(session)
 		}
-	}, kit.Small, kit.Icon(lucide.Box), kit.Loading(opening),
-		kit.Disabled(opening || link.Objects == 0 || choice.importer == ""))
+	}, kit.Small, kit.Icon(lucide.Box),
+		kit.Disabled(link.Objects == 0 || choice.importer == ""))
 	controls := fairy.Row(gameSelect, characterSelect, open.Shrink(0)).Gap(8).Align(fairy.Center).Wrap()
 	return fairy.Col(info, controls).Gap(8)
 }
@@ -196,10 +195,4 @@ func guessBlenderCharacter(game string, names []string) string {
 		}
 	}
 	return best
-}
-
-// blenderViewerOpening reports whether the viewer of a connection's scene is still loading its first scene.
-func (s *Shell) blenderViewerOpening(link uint64) bool {
-	v := s.mods.viewer
-	return v != nil && !v.opened && v.matchesSource("", &viewerBlenderSource{link: link})
 }

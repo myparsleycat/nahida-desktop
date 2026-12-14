@@ -722,7 +722,7 @@ func buildViewerOriginal(
 	group.Go(func() error {
 		var err error
 		faceTextures, faceGenerations, err = uploadViewerTextures(
-			groupCtx, read, nil, log, input.faces, nil, reconstruct,
+			groupCtx, read, nil, log, input.faces, nil, reconstruct, nil,
 		)
 		return err
 	})

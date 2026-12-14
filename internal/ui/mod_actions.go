@@ -458,9 +458,8 @@ func (s *Shell) modToolItems(info mod.ModInfo, nte bool) []kit.MenuItem {
 	if nte || s.deps.Tools == nil {
 		return nil
 	}
-	opening := s.modelViewerOpening(info.Path)
 	items := append([]kit.MenuItem{{
-		Label: T("page.tools.model_viewer.title"), Icon: lucide.Box, Loading: opening, Disabled: opening,
+		Label: T("page.tools.model_viewer.title"), Icon: lucide.Box,
 		OnClick: func() { s.openModelViewer(info.Path) },
 	}}, s.modFileToolItems(info)...)
 	if s.showsTogglePresets(info) {

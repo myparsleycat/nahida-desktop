@@ -7,6 +7,8 @@ import (
 	"maps"
 	"slices"
 	"sync"
+	"sync/atomic"
+	"time"
 
 	"github.com/myparsleycat/fairy"
 	"golang.org/x/sync/errgroup"
@@ -20,6 +22,193 @@ import (
 const viewerLoadConcurrency = 8
 
 type viewerReader func(context.Context, string) ([]byte, error)
+
+type viewerLoadStage string
+
+const (
+	viewerLoadStageDiscover        viewerLoadStage = viewerLoadStage(modelviewer.LoadStageDiscover)
+	viewerLoadStageParseINI        viewerLoadStage = viewerLoadStage(modelviewer.LoadStageParseINI)
+	viewerLoadStageBuildGeometry   viewerLoadStage = viewerLoadStage(modelviewer.LoadStageBuildGeometry)
+	viewerLoadStagePrepareTextures viewerLoadStage = viewerLoadStage(modelviewer.LoadStagePrepareTextures)
+	viewerLoadStageWritePayload    viewerLoadStage = viewerLoadStage(modelviewer.LoadStageWritePayload)
+	viewerLoadStageLoadScene       viewerLoadStage = "load-scene"
+	viewerLoadStageReadMeshes      viewerLoadStage = "read-meshes"
+	viewerLoadStageUpload          viewerLoadStage = "upload"
+)
+
+type viewerLoadProgress struct {
+	stage    viewerLoadStage
+	done     int
+	total    int
+	fraction float64
+}
+
+type viewerLoadStageRange struct {
+	order int
+	start float64
+	end   float64
+}
+
+var viewerLoadStageRanges = map[viewerLoadStage]viewerLoadStageRange{
+	viewerLoadStageDiscover:        {order: 1, start: 0.02, end: 0.06},
+	viewerLoadStageParseINI:        {order: 2, start: 0.06, end: 0.16},
+	viewerLoadStageBuildGeometry:   {order: 3, start: 0.16, end: 0.42},
+	viewerLoadStagePrepareTextures: {order: 4, start: 0.42, end: 0.62},
+	viewerLoadStageWritePayload:    {order: 5, start: 0.62, end: 0.74},
+	viewerLoadStageLoadScene:       {order: 5, start: 0.06, end: 0.50},
+	viewerLoadStageReadMeshes:      {order: 6, start: 0.74, end: 0.86},
+	viewerLoadStageUpload:          {order: 7, start: 0.86, end: 0.98},
+}
+
+const viewerLoadProgressInterval = 40 * time.Millisecond
+
+// viewerLoadTracker maps stage progress from background workers onto a monotonic overall fraction
+// and coalesces UI thread updates so rapid worker completions do not flood window rebuilds.
+type viewerLoadTracker struct {
+	mu        sync.Mutex
+	latest    viewerLoadProgress
+	dirty     bool
+	pending   bool
+	lastPost  time.Time
+	timer     *time.Timer
+	timerGen  uint64
+	stopped   bool
+	now       func() time.Time
+	afterFunc func(time.Duration, func()) *time.Timer
+	post      func(func())
+	apply     func(viewerLoadProgress)
+}
+
+func newViewerLoadTracker(post func(func()), apply func(viewerLoadProgress)) *viewerLoadTracker {
+	return &viewerLoadTracker{
+		now:       time.Now,
+		afterFunc: time.AfterFunc,
+		post:      post,
+		apply:     apply,
+	}
+}
+
+func (t *viewerLoadTracker) stopTimerLocked() {
+	if t.timer != nil {
+		t.timer.Stop()
+		t.timer = nil
+	}
+	t.timerGen++
+}
+
+func (t *viewerLoadTracker) stop() {
+	if t == nil {
+		return
+	}
+	t.mu.Lock()
+	t.stopped = true
+	t.stopTimerLocked()
+	t.mu.Unlock()
+}
+
+func (t *viewerLoadTracker) report(stage viewerLoadStage, done, total int) {
+	if t == nil {
+		return
+	}
+	spec, ok := viewerLoadStageRanges[stage]
+	if !ok {
+		return
+	}
+
+	t.mu.Lock()
+	if t.stopped {
+		t.mu.Unlock()
+		return
+	}
+	prev := t.latest
+	prevSpec := viewerLoadStageRanges[prev.stage]
+	if spec.order < prevSpec.order {
+		t.mu.Unlock()
+		return
+	}
+
+	total = max(total, 0)
+	if total == 0 {
+		done = 0
+	} else {
+		done = min(max(done, 0), total)
+	}
+
+	stageChanged := stage != prev.stage
+	if !stageChanged && total == prev.total && done < prev.done {
+		done = prev.done
+	}
+
+	stageFraction := 0.0
+	if total > 0 {
+		stageFraction = float64(done) / float64(total)
+	}
+	fraction := min(max(prev.fraction, spec.start+(spec.end-spec.start)*stageFraction), 1)
+	next := viewerLoadProgress{
+		stage:    stage,
+		done:     done,
+		total:    total,
+		fraction: fraction,
+	}
+	if next == prev {
+		t.mu.Unlock()
+		return
+	}
+	t.latest = next
+	t.dirty = true
+
+	if t.pending || t.post == nil {
+		t.mu.Unlock()
+		return
+	}
+	now := t.now()
+	elapsed := now.Sub(t.lastPost)
+	urgent := stageChanged || (total > 0 && done >= total) || t.lastPost.IsZero() ||
+		elapsed >= viewerLoadProgressInterval
+	if !urgent {
+		if t.timer == nil {
+			t.timerGen++
+			gen := t.timerGen
+			t.timer = t.afterFunc(viewerLoadProgressInterval-elapsed, func() { t.onTimer(gen) })
+		}
+		t.mu.Unlock()
+		return
+	}
+	t.stopTimerLocked()
+	t.pending = true
+	t.lastPost = now
+	post := t.post
+	t.mu.Unlock()
+
+	post(t.flush)
+}
+
+func (t *viewerLoadTracker) onTimer(gen uint64) {
+	t.mu.Lock()
+	if t.stopped || t.timerGen != gen || t.pending || !t.dirty || t.post == nil {
+		t.mu.Unlock()
+		return
+	}
+	t.timer = nil
+	t.pending = true
+	t.lastPost = t.now()
+	post := t.post
+	t.mu.Unlock()
+
+	post(t.flush)
+}
+
+func (t *viewerLoadTracker) flush() {
+	t.mu.Lock()
+	snapshot := t.latest
+	t.dirty = false
+	t.pending = false
+	stopped := t.stopped
+	t.mu.Unlock()
+	if !stopped && t.apply != nil {
+		t.apply(snapshot)
+	}
+}
 
 func collectViewerTextures(used map[string]bool, state modelviewer.ViewerMeshState) {
 	for _, layer := range state.MatCaps {
@@ -42,6 +231,7 @@ func buildViewerScene(
 	read viewerReader,
 	transport modelviewer.ModelViewerTransport,
 	states []modelviewer.ViewerMeshState,
+	report func(done, total int),
 ) (*viewerScene, error) {
 	scene := &viewerScene{transport: transport, meshes: make([]*viewerMesh, len(transport.Meshes))}
 	// The backend session evaluates toggles on its own goroutines over the meshes it returned; the scene changes
@@ -62,6 +252,20 @@ func buildViewerScene(
 	}
 
 	var visible []modelviewer.ModelViewerMeshTransport
+	total := 0
+	for i, mesh := range scene.meshes {
+		shown := i < len(states) && states[i].Visible
+		if mesh.pinned || shown {
+			total++
+		}
+		if shown && states[i].PositionVariant >= 0 {
+			total++
+		}
+	}
+	if report != nil {
+		report(0, total)
+	}
+	var done atomic.Int64
 	decoded := make([]*viewerMesh, len(scene.meshes))
 	group, groupCtx := errgroup.WithContext(ctx)
 	group.SetLimit(viewerLoadConcurrency)
@@ -77,6 +281,9 @@ func buildViewerScene(
 			var err error
 			if decoded[i], err = readViewerMesh(groupCtx, read, mesh.info, averagedOutline); err != nil {
 				return fmt.Errorf("mesh %s: %w", mesh.info.ID, err)
+			}
+			if report != nil {
+				report(int(done.Add(1)), total)
 			}
 			return nil
 		})
@@ -113,6 +320,9 @@ func buildViewerScene(
 				return fmt.Errorf("mesh %s position variant %d: %w", scene.meshes[i].info.ID, index, err)
 			}
 			variants[i] = variant
+			if report != nil {
+				report(int(done.Add(1)), total)
+			}
 			return nil
 		})
 	}
@@ -244,6 +454,7 @@ func uploadViewerScene(
 	transport modelviewer.ModelViewerTransport,
 	meshes []viewerMeshUpload,
 	colorKeys map[string]bool,
+	report func(done, total int),
 ) (*viewerGPUSet, error) {
 	set := &viewerGPUSet{meshes: make([]viewerMeshGPU, len(meshes)), textures: map[string]viewerTextureGPU{}}
 	var mu sync.Mutex
@@ -256,6 +467,22 @@ func uploadViewerScene(
 	fail := func(err error) (*viewerGPUSet, error) {
 		set.release()
 		return nil, err
+	}
+
+	// The original model loads the face textures with itself, since only its face shows them.
+	entries := maps.Clone(transport.Textures)
+	faceOnly := viewerFaceOnlyTextures(&transport)
+	maps.DeleteFunc(entries, func(key string, _ modelviewer.ModelViewerTextureTransport) bool { return faceOnly[key] })
+
+	uploadTotal := len(entries)
+	for _, mesh := range meshes {
+		if len(mesh.indices) > 0 {
+			uploadTotal++
+		}
+	}
+	var uploadDone atomic.Int64
+	if report != nil {
+		report(0, uploadTotal)
 	}
 
 	for i, mesh := range meshes {
@@ -272,12 +499,15 @@ func uploadViewerScene(
 		if err != nil {
 			return fail(fmt.Errorf("upload mesh %s: %w", transport.Meshes[i].ID, err))
 		}
+		if report != nil && len(mesh.indices) > 0 {
+			report(int(uploadDone.Add(1)), uploadTotal)
+		}
 	}
 
-	// The original model loads the face textures with itself, since only its face shows them.
-	entries := maps.Clone(transport.Textures)
-	faceOnly := viewerFaceOnlyTextures(&transport)
-	maps.DeleteFunc(entries, func(key string, _ modelviewer.ModelViewerTextureTransport) bool { return faceOnly[key] })
+	var onTextureDone func()
+	if report != nil {
+		onTextureDone = func() { report(int(uploadDone.Add(1)), uploadTotal) }
+	}
 	textures, textureGenerations, err := uploadViewerTextures(
 		ctx,
 		read,
@@ -286,6 +516,7 @@ func uploadViewerScene(
 		entries,
 		colorKeys,
 		transport.NormalXYReconstruct,
+		onTextureDone,
 	)
 	if err != nil {
 		return fail(err)
@@ -358,6 +589,7 @@ func uploadViewerTextures(
 	entries map[string]modelviewer.ModelViewerTextureTransport,
 	colorKeys map[string]bool,
 	normalXYReconstruct bool,
+	onDone func(),
 ) (map[string]viewerTextureGPU, map[uint64]bool, error) {
 	textures, generations := make(map[string]viewerTextureGPU, len(entries)), map[uint64]bool{}
 	var mu sync.Mutex
@@ -382,6 +614,9 @@ func uploadViewerTextures(
 					}
 					log.Warn(fmt.Sprintf("Model viewer texture %q (%s, %s) could not be loaded: %v",
 						key, entry.Role, entry.Format, err), "ModelViewer.loadTexture")
+					if onDone != nil {
+						onDone()
+					}
 					return nil
 				}
 				texture, generation, err = data.uploadPrepared(groupCtx, encode, log, data.resample && colorKeys[key])
@@ -399,6 +634,9 @@ func uploadViewerTextures(
 				textures[key] = texture
 			}
 			mu.Unlock()
+			if onDone != nil && groupCtx.Err() == nil {
+				onDone()
+			}
 			return nil
 		})
 	}

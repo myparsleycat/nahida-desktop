@@ -1838,6 +1838,16 @@
         "retry": "Try Again",
         "draw_error": "Failed to draw the model",
         "loading": "Loading model…",
+        "loading_stage": {
+          "discover": "Scanning mod files…",
+          "parse_ini": "Parsing INI files…",
+          "build_geometry": "Building meshes…",
+          "prepare_textures": "Preparing textures…",
+          "write_payload": "Converting model data…",
+          "load_scene": "Loading scene…",
+          "read_meshes": "Reading meshes…",
+          "upload": "Uploading to GPU…"
+        },
         "blender_no_meshes": "The Blender scene has no triangles to show.",
         "convert_first": "Convert a mod to GLB first, then open it here.",
         "generating_selected_state": "Generating selected state",

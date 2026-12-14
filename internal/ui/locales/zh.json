@@ -1832,6 +1832,16 @@
         "retry": "重试",
         "draw_error": "无法绘制模型",
         "loading": "正在加载模型…",
+        "loading_stage": {
+          "discover": "正在扫描模组文件…",
+          "parse_ini": "正在解析 INI 文件…",
+          "build_geometry": "正在构建网格…",
+          "prepare_textures": "正在准备贴图…",
+          "write_payload": "正在转换模型数据…",
+          "load_scene": "正在加载场景…",
+          "read_meshes": "正在读取网格…",
+          "upload": "正在上传至 GPU…"
+        },
         "blender_no_meshes": "Blender 场景中没有可显示的三角形。",
         "convert_first": "请先将模组转换为 GLB，然后再在这里打开。",
         "generating_selected_state": "正在生成所选状态",

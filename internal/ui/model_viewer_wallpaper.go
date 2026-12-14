@@ -394,7 +394,13 @@ func (w *ViewerWallpaper) playbackTextures(
 // NewWallpaperViewer makes a viewer that draws the mod of w with its view, for a window behind the desktop icons.
 // Call it on the UI thread.
 func (s *App) NewWallpaperViewer(w ViewerWallpaper, loaded func(error)) *ModelViewer {
-	v := s.newModelViewer(w.Path, nil, &w, nil, noImporter, nil)
+	v := s.createWallpaperViewer(w, loaded)
+	v.load()
+	return v
+}
+
+func (s *App) createWallpaperViewer(w ViewerWallpaper, loaded func(error)) *ModelViewer {
+	v := s.createModelViewer(w.Path, nil, &w, nil, noImporter, nil)
 	v.wallpaperLoaded = loaded
 	v.wallpaperKey = fmt.Sprintf("wallpaper.%p", v)
 	return v

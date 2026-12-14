@@ -1832,6 +1832,16 @@
         "retry": "再試行",
         "draw_error": "モデルを描画できませんでした",
         "loading": "モデルを読み込み中…",
+        "loading_stage": {
+          "discover": "MOD ファイルを探索中…",
+          "parse_ini": "INI ファイルを解析中…",
+          "build_geometry": "メッシュを構築中…",
+          "prepare_textures": "テクスチャを準備中…",
+          "write_payload": "モデルデータを変換中…",
+          "load_scene": "シーンを読み込み中…",
+          "read_meshes": "メッシュを読み込み中…",
+          "upload": "GPU へアップロード中…"
+        },
         "blender_no_meshes": "Blender シーンに表示できる三角形がありません。",
         "convert_first": "先に MOD を GLB に変換してから、ここで開いてください。",
         "generating_selected_state": "選択した状態を生成中",

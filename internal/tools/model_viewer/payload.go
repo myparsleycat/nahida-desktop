@@ -9,6 +9,7 @@ import (
 	"math"
 	"runtime"
 	"sort"
+	"sync/atomic"
 	"time"
 
 	"golang.org/x/sync/errgroup"
@@ -21,12 +22,14 @@ func prepareModelViewerPayload(
 	prepared *modelViewerPreparedGeometry,
 	transport *ModelViewerTransport,
 	diagnostics *infra.DiagnosticBatch,
+	progress LoadProgressFunc,
 ) ([]modelViewerMeshPayload, map[string]modelViewerTexturePayload, modelViewerTextureRunStats, error) {
 	settings := modelViewerTextureSettings{
 		TextureFormat:   "jpeg-safe",
 		JPEGQuality:     85,
 		MaterialProfile: transport.MaterialProfile,
 		diagnostics:     diagnostics,
+		progress:        progress,
 	}
 	meshPayloads := make([]modelViewerMeshPayload, 0)
 	texturePayloads := make(map[string]modelViewerTexturePayload)
@@ -150,6 +153,7 @@ type modelViewerPayloadOptions struct {
 	// spoolGeometry asks for mesh buffers in a spool file, for a viewer that stays open; spool is that file.
 	spoolGeometry bool
 	spool         *modelViewerSpool
+	progress      LoadProgressFunc
 }
 
 // modelViewerEffectCardTextures returns the textures of meshes whose triangles
@@ -569,6 +573,9 @@ func writeModelViewerPayload(
 		return nil
 	}
 	meshErrors := make([]error, len(transport.Meshes))
+	totalMeshes := len(transport.Meshes)
+	var completed atomic.Int64
+	reportLoadProgress(options.progress, LoadStageWritePayload, 0, totalMeshes)
 	for meshIndex := range transport.Meshes {
 		group.Go(func() error {
 			mesh := &transport.Meshes[meshIndex]
@@ -585,6 +592,9 @@ func writeModelViewerPayload(
 			}
 			// The session now owns the mesh, so the attributes need not outlive the remaining writes.
 			meshes[meshIndex] = modelViewerMeshPayload{}
+			if meshErrors[meshIndex] == nil {
+				reportLoadProgress(options.progress, LoadStageWritePayload, int(completed.Add(1)), totalMeshes)
+			}
 			return meshErrors[meshIndex]
 		})
 	}
