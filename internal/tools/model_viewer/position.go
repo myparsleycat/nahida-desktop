@@ -128,7 +128,7 @@ func (t *Service) registerModelViewerPosition(
 				}
 			}()
 			return cache.load(ctx, key, func(ctx context.Context) ([]byte, error) {
-				positions, err := readModelViewerVariantPositions(ctx, source, sources, vertexCount)
+				positions, err := readModelViewerVariantPositions(ctx, cache.files, source, sources, vertexCount)
 				if err != nil {
 					return nil, err
 				}
@@ -148,6 +148,7 @@ func (t *Service) registerModelViewerPosition(
 
 func readModelViewerVariantPositions(
 	ctx context.Context,
+	files *modFiles,
 	source modelViewerDirectPositionAssignment,
 	sources []uint32,
 	vertexCount int,
@@ -159,13 +160,21 @@ func readModelViewerVariantPositions(
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	release, err := diskio.Acquire(ctx, source.sourcePath)
+	path := source.sourcePath
+	var err error
+	if files != nil {
+		path, err = files.pathContext(ctx, path)
+		if err != nil {
+			return nil, err
+		}
+	}
+	release, err := diskio.Acquire(ctx, path)
 	if err != nil {
 		return nil, err
 	}
 	defer release()
 
-	file, err := os.Open(source.sourcePath)
+	file, err := os.Open(path)
 	if err != nil {
 		return nil, err
 	}

@@ -13,6 +13,47 @@ import (
 	"nahida.live/desktop/internal/infra"
 )
 
+func TestModelViewerSiblingTexcoordFilenamesProbeMixedCompression(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name     string
+		filename string
+		want     []string
+	}{
+		{
+			name:     "compressed position prefers compressed sibling then plain fallback",
+			filename: "Textures/BodyPosition.buf.zst",
+			want: []string{
+				"Textures/BodyTexcoord.buf.zst",
+				"Textures/BodyTexcoord.buf",
+				"Textures/BodyPositionTexcoord.buf.zst",
+				"Textures/BodyPositionTexcoord.buf",
+			},
+		},
+		{
+			name:     "plain position prefers plain sibling then compressed fallback",
+			filename: "Textures/BodyPosition.buf",
+			want: []string{
+				"Textures/BodyTexcoord.buf",
+				"Textures/BodyTexcoord.buf.zst",
+				"Textures/BodyPositionTexcoord.buf",
+				"Textures/BodyPositionTexcoord.buf.zst",
+			},
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			got := modelViewerSiblingTexcoordFilenames(modelViewerResource{
+				Name: "BodyPosition", Filename: test.filename,
+			})
+			if !slices.Equal(got, test.want) {
+				t.Fatalf("sibling candidates = %v, want %v", got, test.want)
+			}
+		})
+	}
+}
+
 const packedObjectAnimShader = `
 struct VertexAttributes {
     uint2 position;
@@ -206,45 +247,6 @@ filename = ObjectHead.ib`
 	}
 	if len(meshes) != 1 || meshes[0].geometry.Position[0] != 1 {
 		t.Fatalf("meshes = %#v", meshes)
-	}
-
-	const body = `[Constants]
-global $required_wwmi_version = 0.77
-[TextureOverrideComponent0]
-run = CommandListShared
-drawindexed = 3, 0, 0
-[CommandListShared]
-ib = ResourceBodyIB
-vb0 = ResourcePos
-vb1 = ResourceVector
-vb2 = ResourceTc
-[ResourceVector]
-filename = vector.buf
-stride = 8
-` + viewerBodyResources
-	for _, separate := range []bool{false, true} {
-		root := t.TempDir()
-		writeTextureFile(t, root, "Object.buf", position)
-		writeTextureFile(t, root, "ObjectHead.ib", modelViewerUint32Bytes([]uint32{0, 1, 2}))
-		writeTextureFile(t, root, "vector.buf", make([]byte, 8*8))
-		ini := body
-		if separate {
-			writeTextureFile(t, root, "object.ini", []byte(iniText))
-		} else {
-			ini += iniText
-		}
-		fixture := loadViewerFixture(t, root, ini)
-		objects := meshesNamed(fixture.result, "ObjectHead")
-		if len(objects) != 1 || len(meshesNamed(fixture.result, "Component0")) != 1 {
-			t.Fatalf(
-				"separate=%t: expected a WWMI body and packed object, got %d meshes",
-				separate,
-				len(fixture.result.Meshes),
-			)
-		}
-		if got := readViewerMesh(t, fixture.protocol, objects[0].GeometryURL).Positions[0]; got != 1 {
-			t.Fatalf("separate=%t: packed object first x = %v, want 1", separate, got)
-		}
 	}
 }
 

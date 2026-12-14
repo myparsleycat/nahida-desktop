@@ -76,36 +76,28 @@ func collectModelViewerResources(sections []modINISection) []modelViewerResource
 	return resources
 }
 
-func declaresModelViewerConstant(sections []modINISection, name string) bool {
+func detectModelViewerLayout(sections []modINISection, resources []modelViewerResource) string {
 	for _, section := range sections {
-		if !strings.EqualFold(section.Header, "Constants") {
-			continue
-		}
-		for _, line := range section.Lines {
-			match := modelViewerVariableDeclRE.FindStringSubmatch(strings.TrimSpace(line))
-			if len(match) == 2 && unscopedModelViewerVariable(modelViewerNormalizeKey(match[1])) == name {
-				return true
+		if strings.EqualFold(section.Header, "Constants") {
+			for _, line := range section.Lines {
+				match := modelViewerVariableDeclRE.FindStringSubmatch(strings.TrimSpace(line))
+				if len(match) == 2 &&
+					unscopedModelViewerVariable(modelViewerNormalizeKey(match[1])) == "requiredwwmiversion" {
+					return "wwmi"
+				}
 			}
 		}
 	}
-	return false
-}
-
-func hasModelViewerWWMIBuffers(resources []modelViewerResource) bool {
-	var index, position, vector, texcoord bool
+	names := make(map[string]bool)
 	for _, resource := range resources {
-		switch modelViewerNormalizeKey(resource.Name) {
-		case "indexbuffer":
-			index = true
-		case "positionbuffer":
-			position = true
-		case "vectorbuffer":
-			vector = true
-		case "texcoordbuffer":
-			texcoord = true
-		}
+		names[modelViewerNormalizeKey(resource.Name)] = true
 	}
-	return index && position && vector && texcoord
+	if names[modelViewerNormalizeKey("IndexBuffer")] && names[modelViewerNormalizeKey("PositionBuffer")] &&
+		names[modelViewerNormalizeKey("VectorBuffer")] &&
+		names[modelViewerNormalizeKey("TexCoordBuffer")] {
+		return "wwmi"
+	}
+	return "mihoyo"
 }
 
 func parseModelViewerMihoyoResourceName(name string) *modelViewerTypedResource {
@@ -250,8 +242,8 @@ func collectModelViewerMihoyoGroups(
 // isModelViewerBufferFile reports whether a resource filename is a raw vertex
 // buffer dump, which is what the legacy single-resource grouping picks up.
 func isModelViewerBufferFile(filename string) bool {
-	extension := filepath.Ext(filename)
-	return strings.EqualFold(extension, ".buf") || strings.EqualFold(extension, ".vb")
+	extension := modelViewerResourceExtension(filename)
+	return extension == ".buf" || extension == ".vb"
 }
 
 func isModelViewerShapePositionVariant(name string) bool {
@@ -539,22 +531,6 @@ func newModelViewerBufferCache(ctx context.Context) *modelViewerBufferCache {
 		fmts:          make(map[string]modelViewerFmtCacheEntry),
 		interleaved:   make(map[string]modelViewerInterleavedBuffers),
 	}
-}
-
-func modelViewerBufferGroups(count int, buffer func(int) string) [][]int {
-	index := make(map[string]int)
-	var groups [][]int
-	for i := range count {
-		key := buffer(i)
-		group, ok := index[key]
-		if !ok {
-			group = len(groups)
-			index[key] = group
-			groups = append(groups, nil)
-		}
-		groups[group] = append(groups[group], i)
-	}
-	return groups
 }
 
 func (c *modelViewerBufferCache) releaseGeometryScratch() {

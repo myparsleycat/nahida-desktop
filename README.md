@@ -29,7 +29,7 @@
 
 - Download mods from GameBanana or drop folders and archives into Mod Manager.
 - Save sets of enabled mods as presets and choose one before launching a game.
-- Preview models and animations in 3D or use them in live wallpapers.
+- Preview models and animations in 3D, including XXMI Mods Optimizer Zstandard-compressed assets, or use them in live wallpapers.
 - Edit key bindings, resize textures, and find conflicting mods.
 - Schedule mod backups and restore selected folders with a nahida.live account.
 

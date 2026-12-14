@@ -2,14 +2,28 @@ package modelviewer
 
 import (
 	"os"
-	"path/filepath"
+	"regexp"
 	"slices"
 	"sort"
 	"strconv"
-	"strings"
 
 	"github.com/samber/lo"
 )
+
+var modelViewerEFMIMarkerRE = regexp.MustCompile(
+	`(?i)(?:global\s+\$required_efmi_version\b|(?:Resource|CommandList|\$)\\EFMIv1\\)`,
+)
+
+func isModelViewerEFMI(sections []modINISection) bool {
+	for _, section := range sections {
+		for _, line := range section.Lines {
+			if modelViewerLineMayMatch(line, "efmi") && modelViewerEFMIMarkerRE.MatchString(line) {
+				return true
+			}
+		}
+	}
+	return false
+}
 
 // wwmiSlotMapRoles is the order WuWa character shaders read their maps from
 // ps-t0 to ps-t3.
@@ -61,7 +75,7 @@ func attachSlotBoundDiffuse(inputFiles *modFiles, meshes []modelViewerDirectMesh
 		return hint != nil && isLikelyWwmiDiffuse(*hint)
 	}
 	declaredColorSpace := func(file string) string {
-		if !strings.EqualFold(filepath.Ext(file), ".dds") {
+		if modelViewerResourceExtension(file) != ".dds" {
 			return ""
 		}
 		if hint := hintOf(file); hint != nil {
@@ -76,7 +90,7 @@ func attachSlotBoundDiffuse(inputFiles *modFiles, meshes []modelViewerDirectMesh
 	normalMaps := make(map[string]bool)
 	isNormalMap := func(file string) bool {
 		resolved := viewerResourcePath(inputFiles, modDir, file)
-		if resolved == "" || !strings.EqualFold(filepath.Ext(file), ".dds") || declaredColorSpace(file) == "srgb" {
+		if resolved == "" || modelViewerResourceExtension(file) != ".dds" || declaredColorSpace(file) == "srgb" {
 			return false
 		}
 		normal, cached := normalMaps[resolved]
@@ -117,17 +131,6 @@ func attachSlotBoundDiffuse(inputFiles *modFiles, meshes []modelViewerDirectMesh
 					return !isLikelyWwmiDiffuse(*hint)
 				})):
 			fits, replace = srgbDiffuse, true
-		case efmi && mesh.textureDumpInferred && !mesh.textureAuthored:
-			palette := hintOf(mesh.textureDefaultFile)
-			if palette == nil || !palette.Analyzed || palette.ColorBlockFraction < wwmiPaletteColorBlocks {
-				continue
-			}
-			fits = func(file string) bool {
-				hint := hintOf(file)
-				return srgbDiffuse(file) && hint.Analyzed && hint.Area >= palette.Area &&
-					hint.ColorBlockFraction < wwmiPaintedColorBlocks
-			}
-			replace = true
 		default:
 			continue
 		}
@@ -334,7 +337,7 @@ func meshDiffuseMatches(
 	match func(*wwmiTextureHint) bool,
 ) bool {
 	matches := func(file string) bool {
-		if !strings.EqualFold(filepath.Ext(file), ".dds") {
+		if modelViewerResourceExtension(file) != ".dds" {
 			return false
 		}
 		hint := hintOf(file)

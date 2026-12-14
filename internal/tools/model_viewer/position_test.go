@@ -11,6 +11,10 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+
+	"github.com/klauspost/compress/zstd"
+
+	"nahida.live/desktop/internal/appdata"
 )
 
 func TestModelViewerVariantPositionsCompactAndValidate(t *testing.T) {
@@ -25,23 +29,91 @@ func TestModelViewerVariantPositionsCompactAndValidate(t *testing.T) {
 		t.Fatal(err)
 	}
 	source := modelViewerDirectPositionAssignment{sourcePath: path, stride: 40, sourceBytes: int64(len(raw))}
-	positions, err := readModelViewerVariantPositions(context.Background(), source, []uint32{2, 0}, 2)
+	positions, err := readModelViewerVariantPositions(context.Background(), nil, source, []uint32{2, 0}, 2)
 	if err != nil || !slices.Equal(positions, []float32{7, 8, 9, 1, 2, 3}) {
 		t.Fatalf("positions=%v err=%v", positions, err)
 	}
-	if _, err := readModelViewerVariantPositions(context.Background(), source, []uint32{3}, 1); err == nil {
+	if _, err := readModelViewerVariantPositions(context.Background(), nil, source, []uint32{3}, 1); err == nil {
 		t.Fatal("out-of-range source accepted")
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err := readModelViewerVariantPositions(ctx, source, nil, 3); !errors.Is(err, context.Canceled) {
+	if _, err := readModelViewerVariantPositions(ctx, nil, source, nil, 3); !errors.Is(err, context.Canceled) {
 		t.Fatalf("cancelled read: %v", err)
 	}
 	if err := os.Truncate(path, 40); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := readModelViewerVariantPositions(context.Background(), source, nil, 1); err == nil {
+	if _, err := readModelViewerVariantPositions(context.Background(), nil, source, nil, 1); err == nil {
 		t.Fatal("changed source size accepted")
+	}
+}
+
+func TestModelViewerVariantPositionsUsesRequestContextAfterLoadCancellation(t *testing.T) {
+	root := t.TempDir()
+	store, err := appdata.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	loadCtx, cancelLoad := context.WithCancel(t.Context())
+	files := &modFiles{ctx: loadCtx, root: root, requested: root, store: store}
+	t.Cleanup(func() { _ = files.close() })
+
+	encoder, err := zstd.NewWriter(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = encoder.Close() }()
+	path := filepath.Join(root, "positions.buf.zst")
+	raw := make([]byte, 3*40)
+	for vertex := range 3 {
+		for axis := range 3 {
+			binary.LittleEndian.PutUint32(raw[vertex*40+axis*4:], math.Float32bits(float32(vertex*3+axis+1)))
+		}
+	}
+	if err := os.WriteFile(path, encoder.EncodeAll(raw, nil), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	source := modelViewerDirectPositionAssignment{sourcePath: path, stride: 40, sourceBytes: int64(len(raw))}
+	cancelLoad()
+
+	if _, err := readModelViewerVariantPositions(loadCtx, files, source, nil, 3); !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled request error = %v, want context.Canceled", err)
+	}
+	positions, err := readModelViewerVariantPositions(t.Context(), files, source, []uint32{2, 0}, 2)
+	if err != nil || !slices.Equal(positions, []float32{7, 8, 9, 1, 2, 3}) {
+		t.Fatalf("positions after load cancellation = %v, err = %v", positions, err)
+	}
+}
+
+func TestModelViewerVariantPositionsReadsZstandardResource(t *testing.T) {
+	root := t.TempDir()
+	store, err := appdata.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := &modFiles{ctx: t.Context(), root: root, requested: root, store: store}
+	t.Cleanup(func() { _ = files.close() })
+
+	encoder, err := zstd.NewWriter(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = encoder.Close() }()
+	path := filepath.Join(root, "positions.buf.zst")
+	raw := make([]byte, 3*40)
+	for vertex := range 3 {
+		for axis := range 3 {
+			binary.LittleEndian.PutUint32(raw[vertex*40+axis*4:], math.Float32bits(float32(vertex*3+axis+1)))
+		}
+	}
+	if err := os.WriteFile(path, encoder.EncodeAll(raw, nil), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	source := modelViewerDirectPositionAssignment{sourcePath: path, stride: 40, sourceBytes: int64(len(raw))}
+	positions, err := readModelViewerVariantPositions(context.Background(), files, source, []uint32{2, 0}, 2)
+	if err != nil || !slices.Equal(positions, []float32{7, 8, 9, 1, 2, 3}) {
+		t.Fatalf("compressed positions=%v err=%v", positions, err)
 	}
 }
 
