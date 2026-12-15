@@ -762,7 +762,7 @@ func (s *Shell) confirmDeleteGame(game mod.GameConfig) {
 						if len(m.games) > 0 {
 							next = m.games[0].ID
 						}
-						s.selectGame(next, true)
+						s.selectGame(next)
 					}
 					s.loadGames(false)
 				})

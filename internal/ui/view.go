@@ -134,6 +134,7 @@ func (s *Shell) View(cx *fairy.Cx) *fairy.El {
 	}
 	s.pendingToasts = nil
 	s.router.Record(s.location())
+	s.syncModRoute()
 	wallpaper := &s.tools.wallpaper
 	if s.router.Current() != RouteMod && wallpaper.pickingMod {
 		wallpaper.clearModPick()

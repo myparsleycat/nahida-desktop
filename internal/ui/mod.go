@@ -32,11 +32,13 @@ const (
 // modScreen is the state of the mod screen. It lives on the UI thread; loads run in the background and hand
 // their results back with fairy.Go, dropping a result that a newer load or another selection made stale.
 type modScreen struct {
-	started     bool
-	games       []mod.GameConfig
-	gamesLoaded bool
-	gamesSeq    int
-	gameID      string
+	started        bool
+	games          []mod.GameConfig
+	gamesLoaded    bool
+	gamesSeq       int
+	gameID         string
+	onPage         bool
+	runningGameSeq int
 
 	characters     []mod.FolderGroup
 	charactersSeq  int
@@ -300,6 +302,68 @@ func (s *Shell) loadExpandedGroups() {
 	})
 }
 
+// syncModRoute records entering or leaving the mod screen. Entering it again checks the running game, so a game
+// launched since the last visit becomes the selection.
+func (s *Shell) syncModRoute() {
+	m := &s.mods
+	active := s.router.Current() == RouteMod
+	if active == m.onPage {
+		return
+	}
+	m.onPage = active
+	if active && m.started {
+		s.selectRunningGame(s.modOperations.selection)
+	}
+}
+
+func (s *Shell) canSelectRunningGame(selection uint64) bool {
+	m, tools := &s.mods, &s.tools
+	return selection == s.modOperations.selection && s.router.Current() == RouteMod &&
+		s.download == nil && !tools.wallpaper.pickingMod &&
+		s.confirms.len() == 0 && m.pendingFix == nil && !m.fix.preparing && m.fix.wuwa == nil &&
+		m.fix.zzmi == nil && !s.fixRunning() && !m.mergeMode && m.mergeDraft == nil &&
+		m.folderDraft == nil && m.characterDraft == nil && m.renameDraft == nil && m.keyEdit == nil &&
+		m.pasteDraft == nil && m.openPreset == nil && m.presetDraft == nil && m.togglePresets == nil &&
+		m.classificationEditor == nil && m.gameDraft == nil && m.gameRename == nil && m.nteLaunch == nil &&
+		m.urlDownload == nil && m.lightbox == nil && m.conflict == nil && m.texture == nil &&
+		m.outline == nil && m.viewer == nil && !m.bulkBusy && len(m.busyPaths) == 0 &&
+		tools.bodyShapeDialog == nil && tools.touchDialog == nil && tools.liquidDialog == nil &&
+		tools.computeAnimDialog == nil && tools.videoTextureDialog == nil
+}
+
+func (s *Shell) selectRunningGame(selection uint64) {
+	m := &s.mods
+	if !s.canSelectRunningGame(selection) {
+		return
+	}
+	if !m.gamesLoaded {
+		// A launch may finish after the first load took its process snapshot.
+		if m.started {
+			s.loadGames(true)
+		}
+		return
+	}
+	m.runningGameSeq++
+	seq := m.runningGameSeq
+	s.backgroundRead(func(ctx context.Context) {
+		running, err := s.deps.Mod.GetPreviousFocusedGame(ctx)
+		if err != nil || running == nil {
+			return
+		}
+		s.post(func() {
+			if seq == m.runningGameSeq {
+				s.applyRunningGame(*running, selection)
+			}
+		})
+	})
+}
+
+func (s *Shell) applyRunningGame(id string, selection uint64) {
+	if id != s.mods.gameID && s.canSelectRunningGame(selection) && s.gameConfigByID(id) != nil {
+		s.setGame(id, false)
+	}
+}
+
 // loadGames reads the games. On the first load it restores the game the user had open: the game whose window
 // was focused last, then the last selected one, then the first.
 func (s *Shell) loadGames(restore bool) {
@@ -333,11 +397,11 @@ func (s *Shell) loadGames(restore bool) {
 			switch {
 			// A download handed to the screen chooses its own game.
 			case choice != "" && s.download == nil:
-				s.selectGame(choice, false)
+				s.setGame(choice, false)
 			case len(games) > 0 && s.gameConfig() == nil:
-				s.selectGame(games[0].ID, true)
+				s.setGame(games[0].ID, true)
 			case len(games) == 0 && m.gameID != "":
-				s.selectGame("", true)
+				s.setGame("", true)
 			}
 		})
 	})
@@ -393,8 +457,12 @@ func (s *Shell) isNteGame() bool {
 	return game != nil && importerOf(*game) == nteImporter
 }
 
-// selectGame opens the game with id. persist stores it as the last game, for a user choice or a fallback.
-func (s *Shell) selectGame(id string, persist bool) {
+func (s *Shell) selectGame(id string) {
+	s.modOperations.selection++
+	s.setGame(id, true)
+}
+
+func (s *Shell) setGame(id string, persist bool) {
 	m := &s.mods
 	if persist {
 		s.background(func(ctx context.Context) {
@@ -624,6 +692,9 @@ func (s *Shell) modFocused() {
 // selectGroup shows the mods of group, or none.
 func (s *Shell) selectGroup(group *mod.FolderGroup) {
 	m := &s.mods
+	if group != nil {
+		s.modOperations.selection++
+	}
 	if group != nil && m.group != nil && m.group.Path == group.Path {
 		m.group = group
 		return

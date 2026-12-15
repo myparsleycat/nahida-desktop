@@ -62,6 +62,8 @@ type App struct {
 }
 
 type modOperations struct {
+	// selection changes when the user picks a game or folder while an importer launch is pending.
+	selection  uint64
 	toggling   map[string]string
 	exclusive  map[string]bool
 	bisect     *tools.BisectSnapshot

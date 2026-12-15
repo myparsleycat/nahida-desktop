@@ -86,11 +86,11 @@ func (s *Shell) resolveDownloadTarget() {
 			}
 			switch {
 			case result != nil:
-				s.selectGame(result.GameID, true)
+				s.selectGame(result.GameID)
 				m.downloadTarget = &downloadTarget{id: id, gameID: result.GameID, group: result.Group}
 				s.applyDownloadTarget()
 			case gameFilter != nil:
-				s.selectGame(*gameFilter, true)
+				s.selectGame(*gameFilter)
 			}
 		})
 	})

@@ -485,7 +485,7 @@ func (s *Shell) applyPendingFix() {
 	if i < 0 {
 		return
 	}
-	s.selectGame(m.games[i].ID, true)
+	s.selectGame(m.games[i].ID)
 	if id, _ := s.modFixer(); id == "zzmi" {
 		switch tool := record.Result.ActionTool; tool {
 		case "hash", "jane", "dialyn":

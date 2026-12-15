@@ -31,7 +31,7 @@ func (s *Shell) gameSelector() *fairy.El {
 			Label: game.Game, Radio: true, Checked: id == m.gameID,
 			OnClick: func() {
 				if id != m.gameID {
-					s.selectGame(id, true)
+					s.selectGame(id)
 				}
 			},
 		})
@@ -71,7 +71,7 @@ func (s *Shell) gameSelector() *fairy.El {
 	}
 	presets = append(presets, kit.MenuItem{
 		Label: T("page.mod.dialog.add-preset.title"), Icon: lucide.Plus, Disabled: m.gameID == "",
-		OnClick: func() { m.presetDraft = &presetDraft{} },
+		OnClick: func() { m.presetDraft = &presetDraft{gameID: m.gameID} },
 	})
 
 	gameRow := fairy.Row().Gap(4).Align(fairy.Center)
@@ -214,6 +214,7 @@ func (s *Shell) deletePreset(preset mod.Preset) {
 // presetDraft is the form that saves the enabled state of the game's mods as a new preset. Folders that count as
 // the same mod once the DISABLED prefix is ignored are listed before the preset is created.
 type presetDraft struct {
+	gameID      string
 	name        string
 	description string
 	touched     bool
@@ -323,7 +324,7 @@ func (s *Shell) createPreset(d *presetDraft, resolve bool) {
 		return
 	}
 	d.busy = true
-	gameID, description := m.gameID, d.description
+	gameID, description := d.gameID, d.description
 	s.background(func(ctx context.Context) {
 		var conflicts []mod.PresetConflict
 		var err error
