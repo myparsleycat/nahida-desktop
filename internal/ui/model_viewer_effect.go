@@ -148,7 +148,14 @@ func (r *viewerRenderer) drawEffects(
 		return nil
 	}
 	o.ensureSkin(dev, m)
-	clip := m.motion.Clips[at.clip].Name
+	motionClip := m.motion.Clips[at.clip]
+	clip := motionClip.Name
+	fps := float32(m.motion.FPS)
+	effectLoop := modelviewer.CharacterEffectLoop{
+		Start:   float32(motionClip.LoopStart) / fps,
+		FPS:     fps,
+		Wrapped: at.wrapped,
+	}
 	frame := float64(at.frame)
 	if at.next == at.frame+1 {
 		frame += at.t
@@ -170,7 +177,7 @@ func (r *viewerRenderer) drawEffects(
 			continue
 		}
 		effect := source.Effect
-		r.particles = effect.Particles(r.particles[:0], clip, seconds)
+		r.particles = effect.Particles(r.particles[:0], clip, seconds, effectLoop)
 		if len(r.particles) == 0 {
 			continue
 		}

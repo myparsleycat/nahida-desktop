@@ -184,6 +184,8 @@ type wallpaperTrack struct {
 	Paused  bool    `json:"paused,omitempty"`
 	Speed   float64 `json:"speed,omitempty"`
 	Stepped bool    `json:"stepped,omitempty"`
+	// Wrapped is whether paused motion playback had returned to its loop section.
+	Wrapped bool `json:"wrapped,omitempty"`
 	// Loop is whether a motion clip repeats, set only where the user changed it from the clip's own.
 	Loop *bool `json:"loop,omitempty"`
 }
@@ -307,6 +309,9 @@ func (v *ModelViewer) wallpaperTrack(track viewerTrack) *wallpaperTrack {
 		if n := m.clipNumber(p.clipID); m.clips[n].Loop != m.motion.Clips[n].Repeats() {
 			t.Loop = new(m.clips[n].Loop)
 		}
+		if !p.playing {
+			t.Wrapped = m.loopWrapped
+		}
 	}
 	return t
 }
@@ -336,7 +341,7 @@ func (v *ModelViewer) restoreWallpaperTrack(track viewerTrack, t *wallpaperTrack
 	if t.Paused {
 		v.setTrackPlaying(track, false)
 		frames := len(v.trackClips(track)[index].Frames)
-		v.seekTrackFrame(track, min(max(t.Frame, 0), max(frames-1, 0)))
+		v.seekTrackFrameWrapped(track, min(max(t.Frame, 0), max(frames-1, 0)), t.Wrapped)
 	}
 }
 

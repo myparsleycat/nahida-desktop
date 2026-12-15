@@ -66,6 +66,8 @@ type viewerMotion struct {
 	// carries what the keys jump there and eases it out over viewerMotionFade of the clip's frames.
 	seams     [2]viewerMotionSeamMark
 	seamClock int
+	// loopWrapped marks playback returned to the clip's loop section since the last seek.
+	loopWrapped bool
 	// palettes maps each blend palette's groups to skeleton nodes, as packMotionBlend takes them; a negative entry
 	// maps a group to no node. paletteEvidence counts, by palette and group, the most weighted vertices MapPalettes has
 	// seen for the group.
@@ -904,6 +906,7 @@ func (v *ModelViewer) startMotionFade(clipID string, fade time.Duration) {
 	}
 	m.fadeStart, m.fadePausedAt, m.fadeStowed = time.Time{}, time.Time{}, nil
 	m.seams = [2]viewerMotionSeamMark{}
+	m.loopWrapped = false
 	if fade > 0 && m.posed != 0 && m.pose.Hold() {
 		m.fadeStart, m.fadeLength = time.Now(), fade
 		if v.wallpaperPaused {
@@ -1039,6 +1042,7 @@ func (m *viewerMotion) clipNumber(id string) int {
 type viewerMotionPoseAt struct {
 	clip, frame, next int
 	t, hold           float64
+	wrapped           bool
 	seams             [2]modelviewer.CharacterMotionSeam
 }
 
@@ -1052,6 +1056,9 @@ type viewerMotionSeamMark struct {
 // records the last jump it made into its loop section on the way.
 func (m *viewerMotion) advanceSeams(clip *modelviewer.ModelViewerAnimationClip, current, frame, wraps, steps int) {
 	m.seamClock += steps
+	if wraps > 0 {
+		m.loopWrapped = true
+	}
 	from, entry, ok := loopEntrySource(clip, current, frame, wraps)
 	if !ok {
 		return
@@ -1134,6 +1141,7 @@ func (v *ModelViewer) poseMotion(now time.Time) error {
 	}
 	at := viewerMotionPoseAt{
 		clip: m.clipNumber(clip.ID), frame: m.play.frame, next: m.play.frame, hold: m.motionHold(now),
+		wrapped: m.loopWrapped,
 	}
 	if next, ok := v.nextFrame(trackMotion); ok {
 		if t := v.interpolation(trackMotion, now); t > 0 {

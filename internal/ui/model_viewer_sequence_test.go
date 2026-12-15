@@ -4,6 +4,8 @@ import (
 	"math"
 	"testing"
 	"time"
+
+	modelviewer "nahida.live/desktop/internal/tools/model_viewer"
 )
 
 func TestSequencerSecondsHoldWhilePaused(t *testing.T) {
@@ -105,6 +107,37 @@ func TestShotViewEqualSurvivesStorage(t *testing.T) {
 				t.Fatalf("a %s change was not seen", name)
 			}
 		})
+	}
+
+	paused := WallpaperShot{Motion: &wallpaperTrack{Clip: "4", Paused: true, Frame: 2}}
+	wrapped := paused
+	wrapped.Motion = &wallpaperTrack{Clip: "4", Paused: true, Frame: 2, Wrapped: true}
+	if shotViewEqual(paused, wrapped) {
+		t.Fatal("a loop wrap change was not seen")
+	}
+}
+
+func TestPlayShotTrackRestoresLoopWrapped(t *testing.T) {
+	motion := &modelviewer.CharacterMotion{
+		FPS:   60,
+		Clips: []modelviewer.CharacterMotionClip{{Name: "Photo 1", Frames: 4, Loop: true, LoopStart: 2}},
+	}
+	clip := modelviewer.ModelViewerAnimationClip{
+		ID: "0", Label: "Photo 1", FPS: 60, Loop: true, LoopStart: 2, LoopEntry: 2,
+		Frames: make([]modelviewer.ModelViewerAnimationFrame, 4),
+	}
+	scene := &viewerScene{}
+	m := &viewerMotion{
+		scene: scene, motion: motion, pose: motion.NewPose(),
+		clips: []modelviewer.ModelViewerAnimationClip{clip},
+	}
+	m.play.clipID = "0"
+	v := &ModelViewer{scene: scene, charMotion: m, wallpaperPaused: true}
+
+	v.playShotTrack(trackMotion, &wallpaperTrack{Clip: "0", Paused: true, Frame: 2, Wrapped: true}, 0)
+	if m.play.frame != 2 || !m.loopWrapped || !m.posedAt.wrapped {
+		t.Errorf("shot did not keep wrapped: frame=%d motion=%v pose=%v",
+			m.play.frame, m.loopWrapped, m.posedAt.wrapped)
 	}
 }
 

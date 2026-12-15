@@ -177,6 +177,96 @@ func TestViewerMotionSeams(t *testing.T) {
 	}
 }
 
+func TestViewerMotionLoopWrapped(t *testing.T) {
+	motion := &modelviewer.CharacterMotion{
+		FPS:   60,
+		Clips: []modelviewer.CharacterMotionClip{{Name: "Photo 1", Frames: 4, Loop: true, LoopStart: 2}},
+	}
+	clip := modelviewer.ModelViewerAnimationClip{
+		ID: "0", Label: "Photo 1", FPS: 60, Loop: true, LoopStart: 2, LoopEntry: 2,
+		Frames: make([]modelviewer.ModelViewerAnimationFrame, 4),
+	}
+	scene := &viewerScene{}
+	m := &viewerMotion{
+		scene: scene, motion: motion, pose: motion.NewPose(),
+		clips: []modelviewer.ModelViewerAnimationClip{clip},
+	}
+	m.play.clipID = "0"
+	v := &ModelViewer{scene: scene, charMotion: m}
+
+	m.advanceSeams(&m.clips[0], 1, 2, 0, 1)
+	if m.loopWrapped {
+		t.Fatal("entering the loop section from the start part marked playback wrapped")
+	}
+
+	m.advanceSeams(&m.clips[0], 3, 2, 1, 1)
+	if !m.loopWrapped {
+		t.Fatal("wrapping into the loop section did not mark playback wrapped")
+	}
+	m.play.frame = 2
+	if err := v.poseMotion(time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if !m.posedAt.wrapped {
+		t.Fatal("pose did not carry the wrapped state")
+	}
+
+	v.seekTrackFrame(trackMotion, 2)
+	if m.loopWrapped || m.posedAt.wrapped {
+		t.Errorf("seek did not reset wrapped: motion=%v pose=%v", m.loopWrapped, m.posedAt.wrapped)
+	}
+
+	m.loopWrapped = true
+	m.play.playing = false
+	saved := v.wallpaperTrack(trackMotion)
+	if saved == nil || !saved.Wrapped {
+		t.Fatalf("paused track did not record wrapped: %+v", saved)
+	}
+	m.play.frame, m.loopWrapped = 0, false
+	if err := v.poseMotion(time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	v.restoreWallpaperTrack(trackMotion, saved)
+	if m.play.frame != 2 || !m.loopWrapped || !m.posedAt.wrapped {
+		t.Errorf("restore did not keep wrapped: frame=%d motion=%v pose=%v",
+			m.play.frame, m.loopWrapped, m.posedAt.wrapped)
+	}
+}
+
+func TestViewerMotionTrackTickUpdatesWrappedWhenFrameIsSame(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		motion := &modelviewer.CharacterMotion{
+			FPS:   1,
+			Clips: []modelviewer.CharacterMotionClip{{Name: "Photo 1", Frames: 2, Loop: true}},
+		}
+		clip := modelviewer.ModelViewerAnimationClip{
+			ID: "0", Label: "Photo 1", FPS: 1, Loop: true,
+			Frames: make([]modelviewer.ModelViewerAnimationFrame, 2),
+		}
+		scene := &viewerScene{}
+		m := &viewerMotion{
+			scene: scene, motion: motion, pose: motion.NewPose(),
+			clips: []modelviewer.ModelViewerAnimationClip{clip},
+		}
+		m.play.clipID, m.play.frame, m.play.playing, m.play.stepped = "0", 0, true, true
+		m.play.applied = time.Now().Add(-2500 * time.Millisecond)
+		v := &ModelViewer{scene: scene, charMotion: m}
+		if err := v.poseMotion(time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		revision := v.revision
+
+		v.trackTick(trackMotion, &m.play, m.play.clock)
+		if m.play.frame != 0 {
+			t.Fatalf("frame = %d, want 0", m.play.frame)
+		}
+		if !m.loopWrapped || !m.posedAt.wrapped || v.revision == revision {
+			t.Errorf("same-frame wrap did not update pose: motion=%v pose=%v revision=%d (was %d)",
+				m.loopWrapped, m.posedAt.wrapped, v.revision, revision)
+		}
+	})
+}
+
 // A speed change keeps the share of the frame already played, so a clip drawn between frames goes on from where it
 // is, and a mod clip waiting for frames to load keeps waiting rather than starting over.
 func TestSetTrackSpeedKeepsFramePhase(t *testing.T) {

@@ -98,6 +98,13 @@ func (m *CharacterMotion) readProps(data []byte) error {
 	if err := rig.attach(m, doc); err != nil {
 		return err
 	}
+	fps := float32(m.FPS)
+	loops := make(map[string]CharacterEffectLoop, len(m.Clips))
+	for _, clip := range m.Clips {
+		if clip.Loop && clip.LoopStart > 0 {
+			loops[clip.Name] = CharacterEffectLoop{Start: float32(clip.LoopStart) / fps, FPS: fps}
+		}
+	}
 
 	images := make(map[string][]byte, len(doc.Extras.Embedded))
 	imageViews := make(map[int][]byte)
@@ -179,7 +186,7 @@ func (m *CharacterMotion) readProps(data []byte) error {
 				if err != nil {
 					return err
 				}
-				tracks, err := readParticleTracks(values)
+				tracks, err := readParticleTracks(values, loops[clip])
 				if err != nil {
 					return fmt.Errorf("effect node %d in %s: %w", i, clip, err)
 				}

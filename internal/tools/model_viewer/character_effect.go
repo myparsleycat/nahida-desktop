@@ -21,6 +21,13 @@ type CharacterEffect struct {
 	particles map[string][]characterParticleTrack
 }
 
+// CharacterEffectLoop describes the loop section of the clip sampling an effect and whether playback has returned to it.
+type CharacterEffectLoop struct {
+	Start   float32
+	FPS     float32
+	Wrapped bool
+}
+
 type characterParticleTrack struct {
 	from, to float32
 	keys     []float32
@@ -30,7 +37,15 @@ type characterParticleTrack struct {
 // linear colour, then the UV scale and offset of one texture sheet cell.
 type CharacterParticle [16]float32
 
-func readParticleTracks(values []float32) ([]characterParticleTrack, error) {
+func particleLoopCutoff(loop CharacterEffectLoop) float32 {
+	if loop.FPS > 0 {
+		// Exported track times can be rounded by up to half a frame.
+		return loop.Start - 0.5/loop.FPS
+	}
+	return loop.Start
+}
+
+func readParticleTracks(values []float32, loop CharacterEffectLoop) ([]characterParticleTrack, error) {
 	var tracks []characterParticleTrack
 	legacy := true
 	for len(values) > 0 {
@@ -47,8 +62,23 @@ func readParticleTracks(values []float32) ([]characterParticleTrack, error) {
 		values = values[end:]
 	}
 	if legacy && continuousStaticParticle(tracks) {
-		tracks[0].to = tracks[len(tracks)-1].to
-		tracks = tracks[:1]
+		last := tracks[len(tracks)-1].to
+		split := 0
+		if loop.Start > 0 {
+			cutoff := particleLoopCutoff(loop)
+			for split < len(tracks) && tracks[split].from < cutoff {
+				split++
+			}
+		}
+		if split > 0 && split < len(tracks) {
+			from, keys := tracks[split].from, tracks[0].keys
+			tracks[0].to = from
+			tracks[1] = characterParticleTrack{from: from, to: last, keys: keys}
+			tracks = tracks[:2]
+		} else {
+			tracks[0].to = last
+			tracks = tracks[:1]
+		}
 	}
 	return tracks, nil
 }
@@ -82,11 +112,24 @@ func continuousStaticParticle(tracks []characterParticleTrack) bool {
 	return seamless
 }
 
-func (e *CharacterEffect) Particles(dst []CharacterParticle, clip string, seconds float32) []CharacterParticle {
+func (e *CharacterEffect) Particles(
+	dst []CharacterParticle,
+	clip string,
+	seconds float32,
+	loop CharacterEffectLoop,
+) []CharacterParticle {
 	if e.particles == nil {
 		return append(dst, CharacterParticle{0, 0, 0, 0, 1, 1, 1, 0, 1, 1, 1, 1, 1, 1, 0, 0})
 	}
+	// Tracks that began in the start part do not repeat with the loop section after playback wraps.
+	skipBefore := float32(math.Inf(-1))
+	if loop.Wrapped {
+		skipBefore = particleLoopCutoff(loop)
+	}
 	for _, track := range e.particles[clip] {
+		if track.from < skipBefore {
+			continue
+		}
 		if !(seconds >= track.from && seconds < track.to) {
 			continue
 		}
