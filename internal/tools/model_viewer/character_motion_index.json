@@ -330,9 +330,9 @@
         "sha256": "2cd3f735aa1d757db49a9423b33a1352379b95e476c0f8dfa89869b19a625eeb"
       },
       "cyno": {
-        "file": "gimi/cyno.4a81cf5450c0.glb.gz",
-        "size": 5032737,
-        "sha256": "4a81cf5450c0f33e94cdd1f702010b697537e8a34a7de775cd0f9caf8a022a6b"
+        "file": "gimi/cyno.56be390a2d42.glb.gz",
+        "size": 6188510,
+        "sha256": "56be390a2d42d7e290da7adc71e761c37bd10a0f73bcdd5111e2f1d27a62b215"
       },
       "dahlia": {
         "file": "gimi/dahlia.364cce395d4a.glb.gz",
@@ -405,9 +405,9 @@
         "sha256": "b952a9c5f402a88abd5d629c57ad67bf285c7c273993378ff0f81c33ab11ae78"
       },
       "flins": {
-        "file": "gimi/flins.0c26b698e4f1.glb.gz",
-        "size": 5724614,
-        "sha256": "0c26b698e4f154cf42eaf0d457f9e2ad63de698f400c61904b6c8e6f0633bb1c"
+        "file": "gimi/flins.dc63e15db710.glb.gz",
+        "size": 5724176,
+        "sha256": "dc63e15db71082839ff318f4d00309f48aee17384f74eb80c887575007d609c6"
       },
       "freminet": {
         "file": "gimi/freminet.6a8f1f221b59.glb.gz",
@@ -450,14 +450,14 @@
         "sha256": "e302f068bb87386edc962f2dc6b168af0559c2bce542bcbc81de6bf6e5cf1443"
       },
       "iansan": {
-        "file": "gimi/iansan.28c16a341f8f.glb.gz",
-        "size": 5673642,
-        "sha256": "28c16a341f8fb65a0e8993947e31be12f7fd5464e9d6d67594860a0d87d0bd58"
+        "file": "gimi/iansan.4bf26f0b2a2c.glb.gz",
+        "size": 5673923,
+        "sha256": "4bf26f0b2a2cbff15af7a90cdfdd0a53c76c1d9abfe035f948146bb1cac3a155"
       },
       "ifa": {
-        "file": "gimi/ifa.7c66e2368ed5.glb.gz",
-        "size": 4180396,
-        "sha256": "7c66e2368ed573e2c351bc392b0f9ca6d26205687cee2de06eae2a9e81a05f47"
+        "file": "gimi/ifa.8a730a67fedd.glb.gz",
+        "size": 4911267,
+        "sha256": "8a730a67fedd0b879ec8c35cecc3cc09480596981330c106c531d04c09db55eb"
       },
       "illuga": {
         "file": "gimi/illuga.b846fd4939e1.glb.gz",
@@ -490,14 +490,14 @@
         "sha256": "2157732d7641b311b6fc933bd3ded0f457c9248ca6c1945c0aa26907de875e47"
       },
       "kachina": {
-        "file": "gimi/kachina.8867d9b3fe99.glb.gz",
-        "size": 4184998,
-        "sha256": "8867d9b3fe993fa8ffb10daa13ad014088e61d307f10d8fe54f730608236c61d"
+        "file": "gimi/kachina.b7befb519ca8.glb.gz",
+        "size": 4212393,
+        "sha256": "b7befb519ca8923c9015acc52bd8d0acadf9d8d70dc837c155720c3535b260ee"
       },
       "kaedehara-kazuha": {
-        "file": "gimi/kaedehara-kazuha.1cd66d34c984.glb.gz",
-        "size": 3692268,
-        "sha256": "1cd66d34c984d75c72e205772d3f07dd3dfc83adadd7c24ead6fb4cd498da90f"
+        "file": "gimi/kaedehara-kazuha.df53616beb7c.glb.gz",
+        "size": 3713034,
+        "sha256": "df53616beb7c3651fa48d2add196aa19797a8526cb7fe3126fbfb4f24bf52502"
       },
       "kaeya": {
         "file": "gimi/kaeya.ae7ab96b53ca.glb.gz",
@@ -655,9 +655,9 @@
         "sha256": "e700d5f6441575a6dba5f74074d00ea05ee0cafd4eef0f1c4407765ef9f8ee9b"
       },
       "mualani": {
-        "file": "gimi/mualani.53276deab52f.glb.gz",
-        "size": 4670868,
-        "sha256": "53276deab52f857c86dce63124a747eebda1fbc30770cee50b49e13615afe227"
+        "file": "gimi/mualani.decb90a4a5d1.glb.gz",
+        "size": 5075620,
+        "sha256": "decb90a4a5d1a33ba8c81ba1b4b2e32edceb48ce9b8879ba93018298d1a12230"
       },
       "nahida": {
         "file": "gimi/nahida.e8466e26d9fc.glb.gz",
@@ -710,9 +710,9 @@
         "sha256": "b3688426e91c9b9f34a910057c032626969d88b3e9fe46754190a03417936e68"
       },
       "noelle": {
-        "file": "gimi/noelle.3c3ba7962f55.glb.gz",
-        "size": 3353176,
-        "sha256": "3c3ba7962f553b20f50a35f1bcce179fa9a1cc85a0a4c02f2617b071aed477ca"
+        "file": "gimi/noelle.1d7920df8c30.glb.gz",
+        "size": 3370954,
+        "sha256": "1d7920df8c30fc21d8ec65e33d5de63b50bc971e8ab8b7e01dd986af061daf98"
       },
       "odette": {
         "file": "gimi/odette.2c726e5033a3.glb.gz",
@@ -720,9 +720,9 @@
         "sha256": "2c726e5033a3e3d34e0122b139d8c62dd8daf3ddf159e5050e8b873e691e294f"
       },
       "ororon": {
-        "file": "gimi/ororon.646b7f45aea9.glb.gz",
-        "size": 5264249,
-        "sha256": "646b7f45aea9cf68ebe0ef5f81f28dc53403498aed29a94c4de02741be76743d"
+        "file": "gimi/ororon.83cf69c069ef.glb.gz",
+        "size": 5291094,
+        "sha256": "83cf69c069ef1e8106fe56b63b2c8e28a1b9bc802f41a5422fe1f284c0675feb"
       },
       "prune": {
         "file": "gimi/prune.f875bca51b04.glb.gz",
@@ -805,9 +805,9 @@
         "sha256": "018df03cee70aea2a4809fe6d4c69e3a1481a2b2168c89d5b61eda282f34efc9"
       },
       "tartaglia": {
-        "file": "gimi/tartaglia.d8c3b6e05927.glb.gz",
-        "size": 3085401,
-        "sha256": "d8c3b6e05927aba8cfac74add615fa0cb8f703838999a8b4bb3dc378fb18537f"
+        "file": "gimi/tartaglia.4457bb7fc788.glb.gz",
+        "size": 3096835,
+        "sha256": "4457bb7fc788ba86a0faff622c7d4edeed090fdd2892eaa5cc3e9346d4904d87"
       },
       "thoma": {
         "file": "gimi/thoma.741b298bc343.glb.gz",
@@ -830,9 +830,9 @@
         "sha256": "294224249a24ae7f15353ccad8ee5f9fd429a2285b2d8b4a0313903fee740dc5"
       },
       "varka": {
-        "file": "gimi/varka.f91a97904784.glb.gz",
-        "size": 8374444,
-        "sha256": "f91a9790478442f778340a7c336479cf51fef73024f2af0c956c25a0897822cb"
+        "file": "gimi/varka.ec672ddea8d6.glb.gz",
+        "size": 8390802,
+        "sha256": "ec672ddea8d637615a6f9463820dea3e5568ad65ca35048abca18fa6502a295a"
       },
       "venti": {
         "file": "gimi/venti.2f3e10232b93.glb.gz",
@@ -875,9 +875,9 @@
         "sha256": "bc6261c479268440598504d5c32a52a7a3d682e3e45ed47198fb1ee2e4a4eb78"
       },
       "xiao": {
-        "file": "gimi/xiao.173407923453.glb.gz",
-        "size": 3298648,
-        "sha256": "173407923453bf7140224f88589ff134caebd67a5b310bf6f393e9e09470f8a8"
+        "file": "gimi/xiao.31937812e32e.glb.gz",
+        "size": 3718844,
+        "sha256": "31937812e32e80fb4ce0924b5de47039802cb466980f877f3d54535b0ad4039e"
       },
       "xilonen": {
         "file": "gimi/xilonen.8e0cd984be39.glb.gz",
@@ -895,9 +895,9 @@
         "sha256": "a1233db776f365da1c0d8b9fbabe911bbd36231414e2048b55a8eda77739909c"
       },
       "xinyan": {
-        "file": "gimi/xinyan.77dd2f60a46d.glb.gz",
-        "size": 2825780,
-        "sha256": "77dd2f60a46dff3ef93eb6b8471a53db50fbafa81580999a6c7f4757ad23fe4b"
+        "file": "gimi/xinyan.069212872f38.glb.gz",
+        "size": 2825551,
+        "sha256": "069212872f38db4eb80f5a88384b51caf7b3a5ed349ac087aabc57810ca3ac6b"
       },
       "yae-miko": {
         "file": "gimi/yae-miko.4c06e2f2ba24.glb.gz",
@@ -910,14 +910,14 @@
         "sha256": "460a5f23f6c369282fe788693effb8f26a65832ca649691ab0c987143f3d438e"
       },
       "yaoyao": {
-        "file": "gimi/yaoyao.4a2cceff2aa7.glb.gz",
-        "size": 3463193,
-        "sha256": "4a2cceff2aa7e076996a18360b12b00280c3e699710e1c54916f3bb9dcc351be"
+        "file": "gimi/yaoyao.792789f1683d.glb.gz",
+        "size": 3488943,
+        "sha256": "792789f1683d8d8a59a798bc0e88e2d5038d0ff82eaa1907cc47a745a14852a5"
       },
       "yaoyao-outfit-1": {
-        "file": "gimi/yaoyao-outfit-1.afd7eb28be2a.glb.gz",
-        "size": 4317182,
-        "sha256": "afd7eb28be2a7ff51d3c465510d719311918223371fe2a67900b13198c87cf82"
+        "file": "gimi/yaoyao-outfit-1.815f5a8706a4.glb.gz",
+        "size": 4317163,
+        "sha256": "815f5a8706a4bd0f3e6cb6cd79a12a99773bbdab80ff5eff1515ea6bd003a7cb"
       },
       "yelan": {
         "file": "gimi/yelan.61d5041a03f8.glb.gz",
