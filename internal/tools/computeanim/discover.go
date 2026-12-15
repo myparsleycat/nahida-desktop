@@ -428,7 +428,7 @@ func discover(mod *modINIs, importer string) ([]*track, []Kept) {
 			}
 		}
 		comps := components(file)
-		parts := meshParts(mod, file, comps, importer == "SRMI" || importer == "ZZMI")
+		parts := meshParts(mod, file, comps, supportsFrameTexcoords(importer))
 		for _, f := range families {
 			if f.role != rolePosition {
 				continue
@@ -601,6 +601,10 @@ func assignTrackIDs(tracks []*track) {
 }
 
 var nonAlphaNumRE = regexp.MustCompile(`[^A-Za-z0-9]`)
+
+func supportsFrameTexcoords(importer string) bool {
+	return importer == "GIMI" || importer == "SRMI" || importer == "ZZMI"
+}
 
 // An INI resource has one filename, including when a mesh that keeps swapping
 // frames also binds it. Collect its owners before rejecting any tracks.

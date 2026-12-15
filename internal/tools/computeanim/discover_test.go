@@ -850,9 +850,19 @@ func TestSRMIFrameTexcoords(t *testing.T) {
 	}
 }
 
-func TestZZMIFrameTexcoords(t *testing.T) {
-	files := meshFiles("Body")
-	files["mod.ini"] = []byte(clockINI + meshINI("Body", "ResourceBodyPosition", "") + `
+func TestFrameTexcoordRecords(t *testing.T) {
+	for _, tc := range []struct {
+		importer string
+		stride   int
+	}{
+		{"ZZMI", 36},
+		{"GIMI", 12},
+		{"GIMI", 20},
+		{"SRMI", 20},
+	} {
+		t.Run(fmt.Sprintf("%s/%d", tc.importer, tc.stride), func(t *testing.T) {
+			files := meshFiles("Body")
+			files["mod.ini"] = []byte(clockINI + meshINI("Body", "ResourceBodyPosition", "") + fmt.Sprintf(`
 [TextureOverrideBodyBlend]
 hash = 11111111
 handling = skip
@@ -869,39 +879,41 @@ endif
 
 [ResourceBodyTexcoord.0]
 type = Buffer
-stride = 36
+stride = %[1]d
 filename = uv0.buf
 
 [ResourceBodyTexcoord.1]
 type = Buffer
-stride = 36
+stride = %[1]d
 filename = uv1.buf
-`)
-	files["uv0.buf"] = make([]byte, 4*36)
-	files["uv1.buf"] = make([]byte, 4*36)
-	files["uv1.buf"][36+12] = 1
-	p, err := analyzeMod(t.Context(), writeTestMod(t, files), "ZZMI", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(p.tracks) != 1 {
-		t.Fatalf("expected an animated body, kept %+v", p.kept)
-	}
-	out, err := loadMod(t.Context(), generateTestMod(t, p))
-	if err != nil {
-		t.Fatal(err)
-	}
-	second := out.files[0].Resources["resourcebodytexcoord.1"]
-	if second == nil {
-		t.Fatal("missing second frame's texture coordinates")
-	}
-	records, err := os.ReadFile(second.Path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := slices.Concat(files["uv1.buf"], files["uv1.buf"][36:72])
-	if !bytes.Equal(records, want) {
-		t.Fatal("second frame lost the split vertex's texture coordinates")
+`, tc.stride))
+			files["uv0.buf"] = make([]byte, 4*tc.stride)
+			files["uv1.buf"] = make([]byte, 4*tc.stride)
+			files["uv1.buf"][2*tc.stride-1] = 1
+			p, err := analyzeMod(t.Context(), writeTestMod(t, files), tc.importer, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(p.tracks) != 1 {
+				t.Fatalf("expected an animated body, kept %+v", p.kept)
+			}
+			out, err := loadMod(t.Context(), generateTestMod(t, p))
+			if err != nil {
+				t.Fatal(err)
+			}
+			second := out.files[0].Resources["resourcebodytexcoord.1"]
+			if second == nil {
+				t.Fatal("missing second frame's texture coordinates")
+			}
+			records, err := os.ReadFile(second.Path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := slices.Concat(files["uv1.buf"], files["uv1.buf"][tc.stride:2*tc.stride])
+			if !bytes.Equal(records, want) {
+				t.Fatal("second frame lost the split vertex's texture coordinates")
+			}
+		})
 	}
 }
 
