@@ -30,6 +30,40 @@ func (t *ModelViewerTransport) InitialForm(state map[string]any) string {
 	return ""
 }
 
+// Nested and post draws retain the name of the override that dispatched them.
+func (work modelViewerINITextureWork) renderedSections() map[string]bool {
+	rendered := make(map[string]bool)
+	for i := range work.meshes {
+		rendered[work.meshes[i].sectionName] = true
+	}
+	return rendered
+}
+
+func (p *modelViewerPreparedGeometry) renderedFormDraws() map[string][]zzmiDrawMatch {
+	draws := make(map[string][]zzmiDrawMatch, len(p.forms))
+	for unit, work := range p.textures {
+		if len(work.meshes) == 0 {
+			continue
+		}
+		rendered := work.renderedSections()
+		for _, section := range p.scans[unit].sections {
+			if !rendered[section.Name] || !strings.EqualFold(section.Header, "TextureOverride") {
+				continue
+			}
+			match := zzmiTextureMatchOf(section).zzmiDrawMatch
+			if match.hash == "" {
+				return nil
+			}
+			draws[work.form] = append(draws[work.form], match)
+			delete(rendered, section.Name)
+		}
+		if len(rendered) != 0 {
+			return nil
+		}
+	}
+	return draws
+}
+
 // Only treat EFMI folders as alternatives if all replace the same indexed draw.
 // A separate folder may otherwise supply just an accessory.
 func (p *modelViewerPreparedGeometry) efmiPreferredForm() string {
@@ -45,11 +79,7 @@ func (p *modelViewerPreparedGeometry) efmiPreferredForm() string {
 			if work.form != form.ID {
 				continue
 			}
-			// Nested and post draws retain the name of the override that dispatched them.
-			rendered := make(map[string]bool)
-			for _, mesh := range work.meshes {
-				rendered[mesh.sectionName] = true
-			}
+			rendered := work.renderedSections()
 			for _, section := range p.scans[unit].sections {
 				if !rendered[section.Name] || !strings.EqualFold(section.Header, "TextureOverride") ||
 					!sectionHandlingSkip(section) {

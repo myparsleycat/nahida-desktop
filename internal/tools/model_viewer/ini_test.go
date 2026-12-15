@@ -456,12 +456,15 @@ drawindexed = 3, 0, 0
 		return ini + viewerBodyResources
 	}
 	for _, test := range []struct {
-		name    string
-		initial string
-		ungated bool
-		labels  []string
+		name      string
+		initial   string
+		ungated   bool
+		addonHash string
+		labels    []string
 	}{
 		{name: "every draw gated", initial: "0", labels: []string{"B", "A"}},
+		{name: "shared addon", initial: "0", addonHash: "87654321", labels: []string{"B", "A"}},
+		{name: "overlapping replacement", initial: "0", addonHash: "12345678"},
 		{name: "one draw ungated", initial: "0", ungated: true},
 		{name: "default draws no form", initial: "2"},
 	} {
@@ -479,21 +482,47 @@ $swapvar = 0, 1
 				"Pre_A/A.ini": sub("1", test.ungated),
 				"Pre_B/B.ini": sub("0", false),
 			}
+			if test.addonHash != "" {
+				files["Extra/Face.ini"] = `[Constants]
+global persist $face = 1
+[KeyFace]
+key = f
+type = cycle
+$face = 0, 1
+[TextureOverrideFace]
+hash = ` + test.addonHash + `
+ib = ResourceBodyIB
+vb0 = ResourcePos
+vb1 = ResourceTc
+if $face == 1
+drawindexed = 3, 0, 0
+endif
+` + viewerBodyResources
+			}
 			for name, content := range files {
 				path := filepath.Join(root, filepath.FromSlash(name))
 				if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 					t.Fatal(err)
 				}
+				if name != "Master.ini" {
+					writeViewerGeometry(t, filepath.Dir(path))
+				}
 				if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
 					t.Fatal(err)
 				}
 			}
-			writeViewerGeometry(t, filepath.Join(root, "Pre_A"))
-			writeViewerGeometry(t, filepath.Join(root, "Pre_B"))
 
 			result := loadViewerDir(t, root).result
 			if test.labels == nil {
-				if result.FormVariable != "" || len(result.Forms) != 2 || result.Forms[0].ID != "Pre_A" {
+				var ids []string
+				for _, form := range result.Forms {
+					ids = append(ids, form.ID)
+				}
+				want := []string{"Pre_A", "Pre_B"}
+				if test.addonHash != "" {
+					want = []string{"Extra", "Pre_A", "Pre_B"}
+				}
+				if result.FormVariable != "" || !slices.Equal(ids, want) {
 					t.Fatalf("form variable = %q, forms = %#v", result.FormVariable, result.Forms)
 				}
 				return
@@ -502,11 +531,31 @@ $swapvar = 0, 1
 			if variable == nil || len(result.Forms) != 2 {
 				t.Fatalf("form variable = %q, forms = %#v", result.FormVariable, result.Forms)
 			}
+			if test.addonHash != "" {
+				face := findViewerVariable(result, "Face::face")
+				if face == nil || face.Form != "" {
+					t.Fatalf("shared face control = %#v", face)
+				}
+			}
 			for at, want := range []struct{ id, value string }{{"Pre_B", "0"}, {"Pre_A", "1"}} {
 				form := result.Forms[at]
 				if form.ID != want.id || fmt.Sprint(form.Value) != want.value || form.Label != test.labels[at] ||
 					variable.Values[at].Label != test.labels[at] {
 					t.Fatalf("forms = %#v, values = %#v", result.Forms, variable.Values)
+				}
+				if test.addonHash != "" {
+					state := ApplyViewerVariableSelection(result.DefaultState, *variable, form.Value)
+					_, meshes := EvaluateViewerState(result, state, form.ID)
+					var visible []string
+					for i, mesh := range meshes {
+						if mesh.Visible {
+							visible = append(visible, result.Meshes[i].Component)
+						}
+					}
+					slices.Sort(visible)
+					if !slices.Equal(visible, []string{"Body", "Face"}) {
+						t.Fatalf("form %s shows %v", form.ID, visible)
+					}
 				}
 			}
 		})

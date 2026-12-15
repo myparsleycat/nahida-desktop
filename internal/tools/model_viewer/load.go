@@ -260,6 +260,9 @@ func (t *Service) loadModViewer(
 	if transport.MaterialProfile == modelViewerGIMIProfile {
 		transport.FaceMorphs = prepared.genshinFaceMorphs(folder)
 	}
+	if len(prepared.forms) > 2 {
+		prepared.formDraws = prepared.renderedFormDraws()
+	}
 	prepared.cache.releaseAll()
 	prepared.textures = nil // Extracted payloads now own the mesh attributes.
 	runtime.GC()
@@ -488,8 +491,6 @@ func (t *Service) configureLoadedModelViewerState(
 		),
 	)
 	transport.Variables = withoutModelViewerOverlayStateVariables(transport.Variables, transport.OverlayMenus)
-	// An overlay menu that keeps the variable picking the forms as its own state leaves the forms to the menu.
-	detectModelViewerFormSelector(transport)
 	transport.OverlayMenus = append(
 		transport.OverlayMenus,
 		t.serveModelViewerOverlayTextures(
@@ -506,6 +507,8 @@ func (t *Service) configureLoadedModelViewerState(
 			),
 		)...,
 	)
+	// An overlay menu that keeps the variable picking the forms as its own state leaves the forms to the menu.
+	detectModelViewerFormSelector(transport, prepared.formDraws)
 }
 
 func restoreModelViewerINIPaths(
@@ -591,6 +594,7 @@ type modelViewerPreparedGeometry struct {
 	drawSources                                map[string]DrawSource
 	bangOverrides                              []modelViewerBangOverride
 	forms                                      []ModelViewerForm
+	formDraws                                  map[string][]zzmiDrawMatch
 	inis                                       []ModelViewerINI
 	parseMs, validateMs, referencedMs, buildMs int64
 	timing                                     *modelViewerMeshBuildTiming

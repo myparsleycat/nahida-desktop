@@ -7,32 +7,39 @@ import (
 )
 
 // detectModelViewerFormSelector finds the variable that picks one form, as the master INI of a namespace merge
-// declares: every mesh of a form draws only at one value of it, each of its values draws a different form, and
-// its default is one of them. The forms then follow its values in order. A value the INI names keeps its label
+// declares. Independent folders with disjoint draws supply shared parts. Each other folder draws at exactly one
+// value, and the forms follow those values in order. A value the INI names keeps its label
 // and lends it to its form; the others take their form's label.
-func detectModelViewerFormSelector(transport *ModelViewerTransport) {
+func detectModelViewerFormSelector(transport *ModelViewerTransport, draws map[string][]zzmiDrawMatch) {
 	forms := transport.Forms
 	if len(forms) < 2 || slices.ContainsFunc(forms, func(form ModelViewerForm) bool { return form.Group != "" }) {
 		return
 	}
+	byID := make(map[string]ModelViewerForm, len(forms))
+	for _, form := range forms {
+		byID[form.ID] = form
+	}
 	for index := range transport.Variables {
 		variable := &transport.Variables[index]
-		formOfValue := modelViewerFormsByValue(transport, *variable)
+		formOfValue := modelViewerFormsByValue(transport, *variable, byID)
 		if formOfValue == nil {
 			continue
 		}
 
-		byID := make(map[string]ModelViewerForm, len(forms))
-		for _, form := range forms {
-			byID[form.ID] = form
-		}
-		ordered := make([]ModelViewerForm, 0, len(forms))
-		labels := make([]string, 0, len(forms))
+		ordered := make([]ModelViewerForm, 0, len(variable.Values))
+		labels := make([]string, 0, len(variable.Values))
 		for _, value := range variable.Values {
 			form := byID[formOfValue[fmt.Sprint(value.Value)]]
+			delete(byID, form.ID)
 			form.Value = value.Value
 			ordered = append(ordered, form)
 			labels = append(labels, form.Label)
+		}
+		if len(byID) != 0 {
+			if transport.preferredForm != "" || !modelViewerDrawsDisjoint(draws, ordered, byID) {
+				return
+			}
+			transport.shareModelViewerFolders(byID)
 		}
 		labels = trimModelViewerCommonLabelPrefix(labels)
 		for at, value := range variable.Values {
@@ -49,23 +56,83 @@ func detectModelViewerFormSelector(transport *ModelViewerTransport) {
 	}
 }
 
+func modelViewerDrawsDisjoint(
+	draws map[string][]zzmiDrawMatch,
+	selected []ModelViewerForm,
+	shared map[string]ModelViewerForm,
+) bool {
+	byHash := make(map[string][]zzmiDrawMatch)
+	for _, form := range selected {
+		if len(draws[form.ID]) == 0 {
+			return false
+		}
+		for _, match := range draws[form.ID] {
+			byHash[match.hash] = append(byHash[match.hash], match)
+		}
+	}
+	for id := range shared {
+		if len(draws[id]) == 0 {
+			return false
+		}
+		for _, match := range draws[id] {
+			if slices.ContainsFunc(byHash[match.hash], match.mayMatchSameDraw) {
+				return false
+			}
+		}
+		for _, match := range draws[id] {
+			byHash[match.hash] = append(byHash[match.hash], match)
+		}
+	}
+	return true
+}
+
+func (t *ModelViewerTransport) shareModelViewerFolders(folders map[string]ModelViewerForm) {
+	share := func(form *string) {
+		if _, ok := folders[*form]; ok {
+			*form = ""
+		}
+	}
+	for i := range t.Meshes {
+		share(&t.Meshes[i].Form)
+	}
+	for i := range t.Variables {
+		share(&t.Variables[i].Form)
+	}
+	for i := range t.FaceTextures {
+		share(&t.FaceTextures[i].Form)
+	}
+	for i := range t.FaceMorphs {
+		share(&t.FaceMorphs[i].Form)
+	}
+	for i := range t.bangOverrides {
+		share(&t.bangOverrides[i].form)
+	}
+	for i := range t.OverlayMenus {
+		share(&t.OverlayMenus[i].Form)
+	}
+}
+
 // modelViewerFormsByValue maps each value of variable to the form it alone draws, or returns nil when variable
 // does not pick between the forms that way or its default draws none of them.
-func modelViewerFormsByValue(transport *ModelViewerTransport, variable ModelViewerVariable) map[string]string {
-	forms := transport.Forms
-	if variable.ControlType == "slider" || len(variable.Values) != len(forms) ||
-		slices.ContainsFunc(forms, func(form ModelViewerForm) bool {
+func modelViewerFormsByValue(
+	transport *ModelViewerTransport,
+	variable ModelViewerVariable,
+	forms map[string]ModelViewerForm,
+) map[string]string {
+	if variable.ControlType == "slider" || len(variable.Values) < 2 || len(variable.Values) > len(forms) ||
+		slices.ContainsFunc(transport.Forms, func(form ModelViewerForm) bool {
 			return form.ID == variable.Form || strings.HasPrefix(form.ID, variable.Form+"::")
 		}) {
 		return nil
 	}
 
 	valueOfForm := make(map[string]string, len(forms))
-	for _, mesh := range transport.Meshes {
-		if !slices.ContainsFunc(forms, func(form ModelViewerForm) bool { return form.ID == mesh.Form }) {
+	for i := range transport.Meshes {
+		mesh := &transport.Meshes[i]
+		if _, ok := forms[mesh.Form]; !ok {
 			continue
 		}
-		value, ok := modelViewerDNFRequiredValue(mesh.Conditions, variable.ID)
+		value, ok := modelViewerFormGate(mesh.Conditions, variable.ID)
 		if !ok {
 			return nil
 		}
@@ -78,15 +145,21 @@ func modelViewerFormsByValue(transport *ModelViewerTransport, variable ModelView
 		return nil
 	}
 
-	formOfValue := make(map[string]string, len(forms))
+	formOfValue := make(map[string]string, len(variable.Values))
 	for form, value := range valueOfForm {
+		if value == "" {
+			continue
+		}
+		if _, duplicate := formOfValue[value]; duplicate {
+			return nil
+		}
 		formOfValue[value] = form
 	}
-	if len(formOfValue) != len(forms) {
+	if len(formOfValue) != len(variable.Values) {
 		return nil
 	}
 	// A key may cycle through a value twice, which would leave a form out of the variable's values.
-	distinct := make(map[string]bool, len(forms))
+	distinct := make(map[string]bool, len(variable.Values))
 	for _, value := range variable.Values {
 		key := fmt.Sprint(value.Value)
 		if _, ok := formOfValue[key]; !ok || distinct[key] {
@@ -104,14 +177,18 @@ func modelViewerFormsByValue(transport *ModelViewerTransport, variable ModelView
 	return formOfValue
 }
 
-// modelViewerDNFRequiredValue returns the value variable must equal for dnf to hold, when every clause list
-// requires the same one.
-func modelViewerDNFRequiredValue(dnf ModelViewerDNF, variable string) (string, bool) {
+// An empty gate means no branch references the selector. A partial gate cannot identify a form.
+func modelViewerFormGate(dnf ModelViewerDNF, variable string) (string, bool) {
 	required := ""
-	for _, clauses := range dnf {
+	for i, clauses := range dnf {
 		value := ""
+		referenced := false
 		for _, clause := range clauses {
-			if clause.Var != variable || clause.Negate {
+			if clause.Var != variable {
+				continue
+			}
+			referenced = true
+			if clause.Negate {
 				continue
 			}
 			if value != "" && value != clause.Value {
@@ -119,12 +196,12 @@ func modelViewerDNFRequiredValue(dnf ModelViewerDNF, variable string) (string, b
 			}
 			value = clause.Value
 		}
-		if value == "" || (required != "" && required != value) {
+		if (referenced && value == "") || (i > 0 && required != value) {
 			return "", false
 		}
 		required = value
 	}
-	return required, required != ""
+	return required, true
 }
 
 // trimModelViewerCommonLabelPrefix drops the leading words all labels share, such as the character name the
