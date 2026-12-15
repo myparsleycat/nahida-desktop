@@ -333,34 +333,101 @@ func SelectsFrames(file *File, name string) bool {
 	})
 }
 
+type variableWrite struct {
+	line        int
+	namespace   string
+	initializer bool
+	local       bool
+}
+
+func (f *File) indexVariables() {
+	if len(f.Sections) == 0 {
+		return
+	}
+	for _, line := range f.Text.Lines[:f.Sections[0].Header] {
+		stmt := Statement{Kind: StatementPlain, Text: StatementText(line)}
+		if stmt.Key() == "namespace" {
+			f.Namespace = strings.ToLower(stmt.Value())
+		}
+	}
+
+	f.writes = make(map[string][]variableWrite)
+	for _, section := range f.Sections {
+		constants := strings.EqualFold(section.Name, "Constants")
+		if section.Body == nil {
+			// Unbalanced blocks cannot establish where a local stops masking a global.
+			for line := section.Header + 1; line < section.End; line++ {
+				f.indexWrite(StatementText(f.Text.Lines[line]), line, constants, nil)
+			}
+			continue
+		}
+		f.indexBlock(section.Body, constants, nil)
+	}
+}
+
+func (f *File) indexBlock(body []*Statement, constants bool, locals []string) {
+	for _, stmt := range body {
+		if stmt.Kind == StatementIf {
+			for _, branch := range stmt.Branches {
+				f.indexBlock(branch.Body, constants, locals)
+			}
+			continue
+		}
+		locals = f.indexWrite(stmt.Text, stmt.Line, constants, locals)
+	}
+}
+
+func (f *File) indexWrite(text string, line int, constants bool, locals []string) []string {
+	key, value, assigned := strings.Cut(text, "=")
+	prefix, target, ok := strings.Cut(key, "$")
+	if !ok || strings.HasPrefix(value, "=") {
+		return locals
+	}
+	modifiers := strings.Fields(strings.ToLower(prefix))
+	for _, word := range modifiers {
+		switch word {
+		case "pre", "post", "global", "persist", "local":
+		default:
+			return locals
+		}
+	}
+
+	write := variableWrite{line: line, initializer: constants && slices.Contains(modifiers, "global")}
+	name := strings.ToLower(strings.TrimSpace(target))
+	if path, qualified := strings.CutPrefix(name, "\\"); qualified {
+		if last := strings.LastIndexByte(path, '\\'); last >= 0 {
+			write.namespace, name = path[:last], path[last+1:]
+		}
+	} else if slices.Contains(modifiers, "local") {
+		locals = append(locals, name)
+		write.local = true
+	} else {
+		write.local = slices.Contains(locals, name)
+	}
+	if assigned || write.initializer {
+		f.writes[name] = append(f.writes[name], write)
+	}
+	return locals
+}
+
 func AssignedElsewhere(loaded []*File, file *File, name string, allowInitializer bool, lines ...int) bool {
-	variable := regexp.QuoteMeta(name)
-	pattern := regexp.MustCompile(`(?i)^(?:post\s+|pre\s+|global\s+|persist\s+|local\s+)*\$` + variable + `\s*=`)
-	declaration := regexp.MustCompile(`(?i)^global\s+(?:persist\s+)?\$` + variable + `(?:\s*=|$)`)
-	namespaced := regexp.MustCompile(`(?i)\$\\[^=\s]*\\` + regexp.QuoteMeta(name) + `\s*=`)
 	for _, other := range loaded {
-		for _, section := range other.Sections {
-			constants := strings.EqualFold(section.Name, "Constants")
-			for index := section.Header + 1; index < section.End; index++ {
-				if other == file && slices.Contains(lines, index) {
-					continue
-				}
-				text := StatementText(other.Text.Lines[index])
-				if namespaced.MatchString(text) {
+		for _, write := range other.writes[name] {
+			// Frame selectors in this INI are matched by name and may refer to a shadowing local.
+			// A local in another INI cannot shadow them, even in a shared namespace.
+			if write.local && other != file {
+				continue
+			}
+			if other == file && (slices.Contains(lines, write.line) || allowInitializer && write.initializer) {
+				continue
+			}
+			if write.namespace != "" {
+				// The importer's implicit namespace is unknown when loading a mod in isolation.
+				if file.Namespace == "" || file.Namespace == write.namespace {
 					return true
 				}
-				if other != file {
-					continue
-				}
-				if constants && declaration.MatchString(text) {
-					if !allowInitializer {
-						return true
-					}
-					continue
-				}
-				if pattern.MatchString(text) {
-					return true
-				}
+			} else if other == file || file.Namespace != "" && other.Namespace == file.Namespace {
+				return true
 			}
 		}
 	}

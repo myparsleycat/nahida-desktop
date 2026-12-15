@@ -294,10 +294,10 @@ func (p *part) resources() []*frameswap.Resource {
 
 // track is one mesh whose frames convert.
 type track struct {
-	srmi   bool
-	shader []byte
-	id     string
-	comp   string
+	importer string
+	shader   []byte
+	id       string
+	comp     string
 	// label is comp as the mod spells it, for generated names.
 	label    string
 	mod      *modINIs
@@ -372,11 +372,12 @@ func packedPositionRecords(data []byte) bool {
 // discover finds the tracks of the mod and the parts that keep swapping
 // frames.
 func discover(mod *modINIs, importer string) ([]*track, []Kept) {
+	importer = strings.ToUpper(importer)
 	var tracks []*track
 	var kept []Kept
 	for _, file := range mod.files {
 		matches := frameswap.FindClocks(file.File, mod.Files)
-		if strings.EqualFold(importer, "GIMI") {
+		if importer == "GIMI" {
 			matches.AddAccumulators(file.File, mod.Files)
 		}
 		clocks, rejected := matches.Resolve(counterPhaseRejection)
@@ -402,7 +403,7 @@ func discover(mod *modINIs, importer string) ([]*track, []Kept) {
 			}
 		}
 		comps := components(file)
-		parts := meshParts(mod, file, comps, strings.EqualFold(importer, "SRMI"))
+		parts := meshParts(mod, file, comps, importer == "SRMI" || importer == "ZZMI")
 		for _, f := range families {
 			if f.role != rolePosition {
 				continue
@@ -536,7 +537,7 @@ var nonAlphaNumRE = regexp.MustCompile(`[^A-Za-z0-9]`)
 
 // An INI resource has one filename, including when a mesh that keeps swapping
 // frames also binds it. Collect its owners before rejecting any tracks.
-func meshParts(mod *modINIs, file *iniFile, comps []string, srmi bool) map[*family][]*family {
+func meshParts(mod *modINIs, file *iniFile, comps []string, frameTexcoords bool) map[*family][]*family {
 	scopes := make(map[*family]map[*frameswap.Section]bool)
 	for _, f := range file.families {
 		if f.role == roleIndex || f.role == roleAttribute {
@@ -603,7 +604,7 @@ func meshParts(mod *modINIs, file *iniFile, comps []string, srmi bool) map[*fami
 			}
 		}
 	}
-	if !srmi {
+	if !frameTexcoords {
 		return parts
 	}
 	texcoords := make(map[string]*family)
@@ -642,7 +643,7 @@ func markSharedTexcoordBindings(mod *modINIs, file *iniFile, texcoords map[strin
 			continue
 		}
 		prefix := strings.ToLower("TextureOverride" + label)
-		// SRMI can use paired Position or Blend and Texcoord overrides for several hashes of one mesh.
+		// Paired Position or Blend and Texcoord overrides can cover several hashes of one mesh.
 		for name, section := range file.callGraph().byName {
 			suffix, ok := strings.CutPrefix(name, prefix+"texcoord")
 			if !ok || strings.Trim(suffix, "0123456789") != "" {
@@ -724,7 +725,7 @@ func newTrack(
 		return nil, ReasonLayoutUnknown, fmt.Sprintf("stride %d", stride)
 	}
 	t := &track{
-		srmi:     strings.EqualFold(importer, "SRMI"),
+		importer: importer,
 		comp:     comp,
 		label:    label,
 		file:     file,
@@ -817,7 +818,7 @@ func newTrack(
 	if !t.identity && len(t.indices) == 0 {
 		return nil, ReasonNoIndexBuffer, ""
 	}
-	t.overrides = vertexCountOverrides(file, comp, t.srmi)
+	t.overrides = vertexCountOverrides(file, comp, importer == "SRMI")
 	return t, "", ""
 }
 

@@ -17,6 +17,8 @@ import (
 // File is an INI 3DMigoto loads from the mod.
 type File struct {
 	Path, Rel, Dir string
+	Namespace      string
+	writes         map[string][]variableWrite
 	Text           *Text
 	Sections       []*Section
 	Resources      map[string]*Resource
@@ -76,6 +78,9 @@ func Load(ctx context.Context, root string) (*Mod, error) {
 		}
 		file := &File{Path: path, Rel: filepath.ToSlash(rel), Dir: filepath.Dir(path), Text: text}
 		file.Sections = ParseSections(text)
+		if !disabled {
+			file.indexVariables()
+		}
 		file.Resources = CollectResources(text, file.Sections)
 		for _, r := range file.Resources {
 			r.Path = resolveResourceFile(root, file.Dir, r.Filename)

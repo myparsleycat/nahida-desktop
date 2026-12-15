@@ -95,17 +95,7 @@ type commandTarget struct {
 }
 
 func (m *modINIs) indexCommands(file *iniFile) {
-	if len(file.Sections) == 0 {
-		return
-	}
-	var namespace string
-	for _, line := range file.Text.Lines[:file.Sections[0].Header] {
-		statement := frameswap.Statement{Kind: frameswap.StatementPlain, Text: frameswap.StatementText(line)}
-		if statement.Key() == "namespace" {
-			namespace = strings.ToLower(statement.Value())
-		}
-	}
-	if namespace == "" {
+	if file.Namespace == "" {
 		return
 	}
 
@@ -113,7 +103,7 @@ func (m *modINIs) indexCommands(file *iniFile) {
 		name := strings.ToLower(section.Name)
 		for _, prefix := range []string{"commandlist", "customshader"} {
 			if suffix, ok := strings.CutPrefix(name, prefix); ok {
-				qualified := prefix + "\\" + namespace + "\\" + suffix
+				qualified := prefix + "\\" + file.Namespace + "\\" + suffix
 				if _, exists := m.commands[qualified]; exists {
 					m.commands[qualified] = commandTarget{}
 				} else {
@@ -386,7 +376,7 @@ func (t *track) countCandidates() (inScope, untied, short []int) {
 // Some SRMI exports use the first frame's full vertex count in both skinning
 // paths for every frame, even when later frames split additional vertices.
 func (t *track) fixedSkinningCounts(short []int) bool {
-	if !t.srmi || len(t.overrides) == 0 || slices.Min(t.counts) != t.counts[0] {
+	if t.importer != "SRMI" || len(t.overrides) == 0 || slices.Min(t.counts) != t.counts[0] {
 		return false
 	}
 	n := strconv.Itoa(t.counts[0])
@@ -612,7 +602,7 @@ func (t *track) overridePeers(home map[*frameswap.Section]bool) map[*frameswap.S
 			end := flow.gameDrawBindings(section)
 			pos := source == t.file && slices.ContainsFunc(end.names(posSlot), t.position.member)
 			ib := source == t.file && slices.ContainsFunc(end.names(ibSlot), t.ownsIndex)
-			skinned := source == t.file && t.srmi && skinning && t.componentHook(section, "ib")
+			skinned := source == t.file && t.importer == "SRMI" && skinning && t.componentHook(section, "ib")
 			if skinned {
 				peer := peers[section]
 				peer.skinned = true
@@ -683,7 +673,8 @@ func (t *track) componentHook(section *frameswap.Section, kind string) bool {
 }
 
 func (t *track) skinningDraw(state bindingState) bool {
-	if !t.srmi || t.file.callGraph().hashed[state.root] == "" || !t.position.member(state.buffers[posSlot]) {
+	if t.importer != "SRMI" || t.file.callGraph().hashed[state.root] == "" ||
+		!t.position.member(state.buffers[posSlot]) {
 		return false
 	}
 	if !t.componentHook(state.root, "blend") && !t.componentHook(state.root, "position") {

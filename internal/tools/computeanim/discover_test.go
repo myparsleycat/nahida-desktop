@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -845,6 +846,61 @@ func TestSRMIFrameTexcoords(t *testing.T) {
 	}
 }
 
+func TestZZMIFrameTexcoords(t *testing.T) {
+	files := meshFiles("Body")
+	files["mod.ini"] = []byte(clockINI + meshINI("Body", "ResourceBodyPosition", "") + `
+[TextureOverrideBodyBlend]
+hash = 11111111
+handling = skip
+run = CommandListBody
+drawindexed = auto
+
+[TextureOverrideBodyTexcoord]
+hash = 33333333
+if $swapvar == 0
+    vb1 = ResourceBodyTexcoord.0
+else if $swapvar == 1
+    vb1 = ResourceBodyTexcoord.1
+endif
+
+[ResourceBodyTexcoord.0]
+type = Buffer
+stride = 36
+filename = uv0.buf
+
+[ResourceBodyTexcoord.1]
+type = Buffer
+stride = 36
+filename = uv1.buf
+`)
+	files["uv0.buf"] = make([]byte, 4*36)
+	files["uv1.buf"] = make([]byte, 4*36)
+	files["uv1.buf"][36+12] = 1
+	p, err := analyzeMod(t.Context(), writeTestMod(t, files), "ZZMI", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(p.tracks) != 1 {
+		t.Fatalf("expected an animated body, kept %+v", p.kept)
+	}
+	out, err := loadMod(t.Context(), generateTestMod(t, p))
+	if err != nil {
+		t.Fatal(err)
+	}
+	second := out.files[0].Resources["resourcebodytexcoord.1"]
+	if second == nil {
+		t.Fatal("missing second frame's texture coordinates")
+	}
+	records, err := os.ReadFile(second.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := slices.Concat(files["uv1.buf"], files["uv1.buf"][36:72])
+	if !bytes.Equal(records, want) {
+		t.Fatal("second frame lost the split vertex's texture coordinates")
+	}
+}
+
 func TestSRMISharedFrameTexcoords(t *testing.T) {
 	for _, tc := range []struct {
 		name                                             string
@@ -1650,6 +1706,62 @@ func TestCounterAnimationKeptReason(t *testing.T) {
 			}
 			if len(p.tracks) != 0 || len(p.kept) != 1 || p.kept[0].Reason != tt.reason {
 				t.Fatalf("tracks %+v, kept %+v, want %s", p.summaries(), p.kept, tt.reason)
+			}
+		})
+	}
+}
+
+func TestDiscoverClockNamespace(t *testing.T) {
+	for _, tc := range []struct {
+		name, namespace, other string
+		reject                 bool
+	}{
+		{"master comparison", "", `[Present]
+if $\Mod\Master\swapvar==1
+    $active = 1
+endif`, false},
+		{"unrelated write", `namespace = Mod\Body`, `[Present]
+$\Mod\Master\swapvar = 1`, false},
+		{"qualified write", `namespace = Mod\Body`, `[Present]
+post $\mod\body\SwapVar = 1`, true},
+		{"shared namespace", `namespace = Mod\Body`, `namespace = Mod\Body
+[Present]
+$swapvar = 1`, true},
+		{"local initializer", `namespace = Mod\Body`, `namespace = Mod\Body
+[CommandListHelper]
+local $swapvar = 0`, false},
+		{"nested local write", `namespace = Mod\Body`, `namespace = Mod\Body
+[CommandListHelper]
+local $SwapVar
+if $active
+    post $swapvar = 1
+endif`, false},
+		{"global in sibling branch", `namespace = Mod\Body`, `namespace = Mod\Body
+[CommandListHelper]
+if $active
+    local $swapvar
+else
+    $swapvar = 1
+endif`, true},
+		{"explicit global masked by local", `namespace = Mod\Body`, `namespace = Mod\Body
+[CommandListHelper]
+local $swapvar
+$\Mod\Body\swapvar = 1`, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			files := meshFiles("Body")
+			files["mod.ini"] = []byte(tc.namespace + "\n" + serviceModINI)
+			files["other.ini"] = []byte(tc.other)
+			p, err := analyzeMod(t.Context(), writeTestMod(t, files), "ZZMI", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.reject {
+				if keptReason(p, "$swapvar") != ReasonClockWrittenElsewhere {
+					t.Fatalf("expected a conflicting clock write, kept %+v", p.kept)
+				}
+			} else if len(p.tracks) != 1 {
+				t.Fatalf("expected an animated body, kept %+v", p.kept)
 			}
 		})
 	}

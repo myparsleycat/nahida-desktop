@@ -369,7 +369,9 @@ func checkBounds(indices []uint32, count, frame int) (string, string) {
 }
 
 func (t *track) frameTexcoords(p *part) bool {
-	if !t.srmi || p.family == nil || (p.stride != 4 && p.stride != 8) {
+	// ZZMI keeps the entire vb1 record, including packed attributes, with its selected frame.
+	srmi := t.importer == "SRMI" && (p.stride == 4 || p.stride == 8)
+	if p.family == nil || (!srmi && t.importer != "ZZMI") {
 		return false
 	}
 	for _, variant := range p.family.variants {
