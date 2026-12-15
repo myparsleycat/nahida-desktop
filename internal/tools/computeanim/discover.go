@@ -257,6 +257,7 @@ func componentOf(name string, comps []string, role familyRole) string {
 type part struct {
 	outputStem         string
 	changesStaticOrder bool
+	texcoordBinding    *frameswap.Reference
 	attributeFrames    []int // First frame with the same remapped records, when the attribute varies.
 	elements           int
 	family             *family
@@ -272,6 +273,13 @@ func (p *part) path(frame int) string {
 		return p.family.paths[frame]
 	}
 	return p.static.Path
+}
+
+func (p *part) sourceCount(vertices int) int {
+	if p.static != nil {
+		return p.elements
+	}
+	return vertices
 }
 
 // Unified tracks rewrite the first resource of each variant. Accumulator
@@ -373,6 +381,11 @@ func packedPositionRecords(data []byte) bool {
 // frames.
 func discover(mod *modINIs, importer string) ([]*track, []Kept) {
 	importer = strings.ToUpper(importer)
+	const setTextures = `commandlist\zzmi\settextures`
+	if _, defined := mod.commands[setTextures]; importer == "ZZMI" && !defined {
+		// ZZMI's built-in SlotFix command only updates texture bindings.
+		mod.effects[setTextures] = commandEffects{}
+	}
 	var tracks []*track
 	var kept []Kept
 	for _, file := range mod.files {
@@ -835,8 +848,33 @@ func allEqual(values []int) bool {
 	return true
 }
 
-// checkPart checks a part's buffers hold one element per vertex of each
-// frame, for an attribute, or a whole number of indices in one format.
+// A shared ZZMI vb1 can cover the largest frame even when another frame
+// merges vertices. Only a dedicated binding can follow the remapped order.
+func (t *track) sharedTexcoord(p *part) *frameswap.Reference {
+	if t.importer != "ZZMI" || p.static == nil || !texcoordNameRE.MatchString(p.name) ||
+		!strings.EqualFold(p.static.Typ, "Buffer") || p.static.Format != "" || p.static.Array != "" {
+		return nil
+	}
+	var binding *frameswap.Reference
+	for _, r := range t.file.Refs {
+		if r.Name() != p.static.Key {
+			continue
+		}
+		calls := t.file.callGraph()
+		if binding != nil || r.Key != "vb1" || r.Group != nil || !t.componentHook(r.Section, "texcoord") ||
+			calls.hashed[r.Section] == "" || len(calls.callers[r.Section]) != 0 {
+			return nil
+		}
+		for _, s := range r.Section.Body {
+			if s.Key() != "hash" && (s.Line != r.Line || !strings.EqualFold(s.Value(), p.name)) {
+				return nil
+			}
+		}
+		binding = r
+	}
+	return binding
+}
+
 func (t *track) checkPart(p *part, role familyRole) (string, string) {
 	rs := p.resources()
 	p.stride, p.format = rs[0].Stride, rs[0].Format
@@ -858,22 +896,26 @@ func (t *track) checkPart(p *part, role familyRole) (string, string) {
 	if p.stride <= 0 {
 		return ReasonLayoutUnknown, p.name
 	}
-	var first int64 = -1
-	for frame := range t.counts {
-		info, err := os.Stat(p.path(frame))
-		if err != nil || info.Size()%int64(p.stride) != 0 {
-			return ReasonBufferSizeMismatch, p.path(frame)
+	for frame, count := range t.counts {
+		if frame == 0 || p.family != nil {
+			info, err := os.Stat(p.path(frame))
+			if err != nil || info.Size()%int64(p.stride) != 0 {
+				return ReasonBufferSizeMismatch, p.path(frame)
+			}
+			elements := int(info.Size() / int64(p.stride))
+			if role == roleIndex && frame > 0 && elements != p.elements && t.clock.Accumulator == nil {
+				return ReasonTopologyVaries, fmt.Sprintf("%s frame %d", p.name, t.clock.Start+frame)
+			}
+			p.elements = elements
 		}
-		elements := info.Size() / int64(p.stride)
-		switch {
-		case role == roleAttribute && elements != int64(t.counts[frame]):
-			return ReasonAttributeCountMismatch, fmt.Sprintf("%s frame %d", p.name, t.clock.Start+frame)
-		case role == roleIndex && first >= 0 && elements != first && t.clock.Accumulator == nil:
-			return ReasonTopologyVaries, fmt.Sprintf("%s frame %d", p.name, t.clock.Start+frame)
+		if role == roleAttribute && p.elements != count {
+			p.texcoordBinding = t.sharedTexcoord(p)
+			if p.texcoordBinding == nil || p.elements != maxInt(t.counts) {
+				return ReasonAttributeCountMismatch, fmt.Sprintf("%s frame %d", p.name, t.clock.Start+frame)
+			}
+			break
 		}
-		first = elements
 	}
-	p.elements = int(first)
 	return "", ""
 }
 

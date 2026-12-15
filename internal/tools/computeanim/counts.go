@@ -124,7 +124,7 @@ func (file *iniFile) externalEffects(name string) commandEffects {
 	unknown := commandEffects{writes: 1<<slotCount - 1, draws: true, aborts: true}
 	name = strings.ToLower(name)
 	m := file.mod
-	if m == nil || m.commands[name].section == nil {
+	if m == nil {
 		return unknown
 	}
 	if effects, ok := m.effects[name]; ok {
@@ -572,15 +572,8 @@ func (t *track) attributeSlots(file *iniFile, state bindingState, inherited attr
 	return slots
 }
 
-func (t *track) overridePeers(home map[*frameswap.Section]bool) map[*frameswap.Section]overrideBindings {
-	calls := t.file.callGraph()
+func (t *track) overridePeers(skinning bool) map[*frameswap.Section]overrideBindings {
 	peers := make(map[*frameswap.Section]overrideBindings)
-	skinning := false
-	for section := range home {
-		if calls.hashed[section] != "" && (t.componentHook(section, "blend") || t.componentHook(section, "position")) {
-			skinning = true
-		}
-	}
 
 	indexSide := make(map[*frameswap.Section][]*frameswap.Section)
 	vertexSide := make(map[*frameswap.Section][]*frameswap.Section)
@@ -602,7 +595,7 @@ func (t *track) overridePeers(home map[*frameswap.Section]bool) map[*frameswap.S
 			end := flow.gameDrawBindings(section)
 			pos := source == t.file && slices.ContainsFunc(end.names(posSlot), t.position.member)
 			ib := source == t.file && slices.ContainsFunc(end.names(ibSlot), t.ownsIndex)
-			skinned := source == t.file && t.importer == "SRMI" && skinning && t.componentHook(section, "ib")
+			skinned := source == t.file && skinning && t.componentHook(section, "ib")
 			if skinned {
 				peer := peers[section]
 				peer.skinned = true
@@ -673,7 +666,7 @@ func (t *track) componentHook(section *frameswap.Section, kind string) bool {
 }
 
 func (t *track) skinningDraw(state bindingState) bool {
-	if t.importer != "SRMI" || t.file.callGraph().hashed[state.root] == "" ||
+	if t.importer == "ZZMI" && !state.skip || t.file.callGraph().hashed[state.root] == "" ||
 		!t.position.member(state.buffers[posSlot]) {
 		return false
 	}
@@ -685,6 +678,42 @@ func (t *track) skinningDraw(state bindingState) bool {
 		return false
 	}
 	return slices.ContainsFunc(t.attrs, func(p *part) bool { return p.member(blend) })
+}
+
+func (t *track) hasSkinningPass(home map[*frameswap.Section]bool, whole map[int]bool) bool {
+	switch t.importer {
+	case "SRMI":
+		for section := range home {
+			if t.file.callGraph().hashed[section] != "" &&
+				(t.componentHook(section, "blend") || t.componentHook(section, "position")) {
+				return true
+			}
+		}
+	case "ZZMI":
+		// ZZMI draws the skinned result through a separate IB override.
+		// Require a full position and blend draw for every frame.
+		flow := t.file.bindingFlow()
+		frames := make(map[int]bool)
+		for section := range home {
+			flow.visitSection(section, func(s *frameswap.Statement, bound bindings) {
+				if !whole[s.Line] || unstagedKey(s.Key()) != "draw" {
+					return
+				}
+				start, count, ok := vertexRange("draw", s.Value(), t.unify.count)
+				if !ok || start != 0 {
+					return
+				}
+				for state := range bound {
+					frame := state.frame(t.clock)
+					if frame >= 0 && frame < len(t.counts) && count == t.counts[frame] && t.skinningDraw(state) {
+						frames[frame] = true
+					}
+				}
+			})
+		}
+		return len(frames) == len(t.counts)
+	}
+	return false
 }
 
 func (t *track) partialDraw(countLines []int) (file *iniFile, line int, countSensitive bool) {
@@ -706,7 +735,8 @@ func (t *track) partialDraw(countLines []int) (file *iniFile, line int, countSen
 	home := callerScope(t.file, t.position.groups)
 	sizes := t.frameSizes()
 	scope := withCallees(t.file, home)
-	peers := t.overridePeers(home)
+	skinning := t.hasSkinningPass(home, whole)
+	peers := t.overridePeers(skinning)
 	shaders := make(map[*frameswap.Section]bool)
 	for _, section := range t.file.Sections {
 		if strings.HasPrefix(strings.ToLower(section.Name), "customshader") {
@@ -828,7 +858,7 @@ func (t *track) partialDraw(countLines []int) (file *iniFile, line int, countSen
 							continue
 						}
 						if local && whole[s.Line] && ok && start == 0 && key == "draw" && !shaders[section] &&
-							t.skinningDraw(state) {
+							skinning && t.skinningDraw(state) {
 							continue
 						}
 						partial = s.Line

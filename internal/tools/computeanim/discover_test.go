@@ -52,7 +52,11 @@ else if $swapvar == 1
 	vb0 = ` + position + `.1
 	ib = Resource` + mesh + `IB.1
 endif
-` + after + `
+` + after + meshResources(mesh, position)
+}
+
+func meshResources(mesh, position string) string {
+	return `
 
 [` + position + `.0]
 type = Buffer
@@ -898,6 +902,86 @@ filename = uv1.buf
 	want := slices.Concat(files["uv1.buf"], files["uv1.buf"][36:72])
 	if !bytes.Equal(records, want) {
 		t.Fatal("second frame lost the split vertex's texture coordinates")
+	}
+}
+
+func TestZZMISharedTexcoordsWithMergedVertex(t *testing.T) {
+	files := meshFiles("Body")
+	files["Body1.buf"] = files["Body1.buf"][:3*40]
+	files["Body1.ib"] = indices16(0, 1, 2, 0, 2, 1)
+	files["blend0.buf"] = make([]byte, 4*32)
+	files["blend1.buf"] = make([]byte, 3*32)
+	files["uv.buf"] = indices16(1, 2, 3, 4, 5, 6, 7, 8)
+	ini := clockINI + `
+[TextureOverrideBodyTexcoord]
+hash = 11111111
+vb1 = ResourceBodyTexcoord.0
+
+[ResourceBodyTexcoord.0]
+type = Buffer
+stride = 4
+filename = uv.buf
+
+[TextureOverrideBodyIB]
+hash = 22222222
+handling = skip
+
+[TextureOverrideBodyA]
+hash = 22222222
+match_first_index = 0
+if $swapvar == 0
+    ib = ResourceBodyIB.0
+else if $swapvar == 1
+    ib = ResourceBodyIB.1
+endif
+run = CommandList\ZZMI\SetTextures
+drawindexed = 6, 0, 0
+
+[TextureOverrideBodyBlend]
+hash = 33333333
+run = CommandListBody
+
+[CommandListBody]
+`
+	resources := meshResources("Body", "ResourceBodyPosition")
+	for frame, count := range []int{4, 3} {
+		if frame > 0 {
+			ini += "else "
+		}
+		ini += fmt.Sprintf(`if $swapvar == %[1]d
+    handling = skip
+    vb2 = ResourceBodyBlend.%[1]d
+    if DRAW_TYPE == 1
+        vb0 = ResourceBodyPosition.%[1]d
+        draw = %[2]d, 0
+    endif
+`, frame, count)
+		resources += fmt.Sprintf(`
+[ResourceBodyBlend.%[1]d]
+type = Buffer
+stride = 32
+filename = blend%[1]d.buf
+`, frame)
+	}
+	files["mod.ini"] = []byte(ini + "endif\n" + resources)
+	p, err := analyzeMod(t.Context(), writeTestMod(t, files), "ZZMI", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(p.tracks) != 1 {
+		t.Fatalf("expected an animated body, kept %+v", p.kept)
+	}
+	generateTestMod(t, p)
+
+	files["mod.ini"] = append(
+		files["mod.ini"],
+		[]byte("\n[TextureOverrideOther]\nhash = 44444444\nvb1 = ResourceBodyTexcoord.0\n")...)
+	p, err = analyzeMod(t.Context(), writeTestMod(t, files), "ZZMI", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(p.tracks) != 0 {
+		t.Fatal("remapped a texture coordinate buffer also used by another mesh")
 	}
 }
 

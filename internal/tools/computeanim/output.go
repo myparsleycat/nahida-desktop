@@ -201,7 +201,7 @@ func (t *track) write(ctx context.Context, target string) error {
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			data, err := readSourceRecords(os.ReadFile, p.path(frame), count, p.stride)
+			data, err := readSourceRecords(os.ReadFile, p.path(frame), p.sourceCount(count), p.stride)
 			if err != nil {
 				return err
 			}

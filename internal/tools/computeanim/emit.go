@@ -278,7 +278,9 @@ func (e *emission) resources() {
 			e.deleted[frameswap.ResourceKey(name)] = true
 		}
 		for _, p := range append(slices.Clone(t.indices), t.attrs...) {
-			if p.attributeFrames != nil {
+			if p.attributeFrames != nil && p.static != nil {
+				e.bindSharedTexcoords(t, p)
+			} else if p.attributeFrames != nil {
 				for _, variant := range p.family.variants {
 					for frame, name := range variant {
 						inINI, _ := t.outputPath(p.attributeName(t, frame))
@@ -325,6 +327,38 @@ func (e *emission) resources() {
 		raw := e.file.Text.Lines[r.FilenameLine]
 		e.ed.SetLine(r.FilenameLine, e.ed.Line(frameswap.LineIndent(raw)+"filename = "+filename))
 	}
+}
+
+func (e *emission) bindSharedTexcoords(t *track, p *part) {
+	line := p.texcoordBinding.Line
+	raw := e.file.Text.Lines[line]
+	indent := frameswap.LineIndent(raw)
+	l := e.ed.Line
+	var lines []string
+	for frame, rep := range p.attributeFrames {
+		if rep == 0 {
+			continue
+		}
+		name := t.resourceName(p.outputStem + "_frame" + strconv.Itoa(rep))
+		if rep == frame {
+			path, _ := t.outputPath(p.attributeName(t, frame))
+			e.ed.Append(
+				l(""),
+				l("["+name+"]"),
+				l("type = Buffer"),
+				l("stride = "+strconv.Itoa(p.stride)),
+				l("filename = "+path),
+			)
+		}
+		keyword := "if"
+		if len(lines) > 0 {
+			keyword = "else if"
+		}
+		lines = append(lines, l(fmt.Sprintf("%s%s $%s == %d", indent, keyword, t.clock.Variable, t.clock.Start+frame)),
+			l(indent+"\tvb1 = "+name))
+	}
+	lines = append(lines, l(indent+"else"), "\t"+raw, l(indent+"endif"))
+	e.ed.SetLine(line, lines...)
 }
 
 func (e *emission) clocks() []*frameswap.Clock {

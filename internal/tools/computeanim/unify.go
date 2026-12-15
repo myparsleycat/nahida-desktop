@@ -409,10 +409,14 @@ func (t *track) analyzeTexcoords(ctx context.Context, p *part) (string, string, 
 	representatives := make([]int, len(t.counts))
 	seen := make(map[[sha256.Size]byte]int)
 	bindings := make(map[string]int)
+	var data []byte
 	for frame, count := range t.counts {
-		data, err := readSourceRecords(read, p.path(frame), count, p.stride)
-		if err != nil {
-			return "", "", err
+		if frame == 0 || p.family != nil {
+			var err error
+			data, err = readSourceRecords(read, p.path(frame), p.sourceCount(count), p.stride)
+			if err != nil {
+				return "", "", err
+			}
 		}
 		digest := sha256.Sum256(t.unify.remapRecords(data, p.stride, frame))
 		first, ok := seen[digest]
@@ -421,6 +425,9 @@ func (t *track) analyzeTexcoords(ctx context.Context, p *part) (string, string, 
 			seen[digest] = frame
 		}
 		representatives[frame] = first
+		if p.static != nil {
+			continue
+		}
 		for _, variant := range p.family.variants {
 			key := frameswap.ResourceKey(variant[frame])
 			if previous, ok := bindings[key]; ok && previous != first {
@@ -440,7 +447,7 @@ func (t *track) analyzeTexcoords(ctx context.Context, p *part) (string, string, 
 }
 
 func (t *track) verifyAttribute(ctx context.Context, p *part) (string, string, error) {
-	if t.frameTexcoords(p) {
+	if p.texcoordBinding != nil || t.frameTexcoords(p) {
 		return t.analyzeTexcoords(ctx, p)
 	}
 	u := t.unify

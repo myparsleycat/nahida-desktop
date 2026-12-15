@@ -198,6 +198,35 @@ func (t *track) check(ctx context.Context, target string, file *iniFile) error {
 
 	var ids []uint32
 	attrs := make([][]byte, len(t.attrs))
+	bindings := make(map[*part][][]string)
+	for _, p := range t.attrs {
+		if p.attributeFrames == nil {
+			continue
+		}
+		if p.family != nil {
+			bindings[p] = p.family.variants
+			continue
+		}
+		file.Clocks = t.file.Clocks
+		flow := newFlow(file)
+		flow.tracked[t.clock] = true
+		section := file.callGraph().byName[strings.ToLower(p.texcoordBinding.Section.Name)]
+		if section == nil {
+			return fmt.Errorf("missing texcoord override for %s", p.name)
+		}
+		names := make([]string, len(t.counts))
+		for state := range flow.gameDrawBindings(section) {
+			frame := state.frame(t.clock)
+			if frame < 0 || frame == t.clock.Frames {
+				continue
+			}
+			if names[frame] != "" {
+				return fmt.Errorf("ambiguous texcoord binding for %s frame %d", p.name, frame)
+			}
+			names[frame] = state.buffers[uvSlot]
+		}
+		bindings[p] = [][]string{names}
+	}
 	if !t.identity {
 		for _, p := range t.indices {
 			name := p.outputName(t)
@@ -246,7 +275,7 @@ func (t *track) check(ctx context.Context, target string, file *iniFile) error {
 				if p.attributeFrames != nil {
 					_, rel := t.outputPath(name)
 					want := filepath.Join(target, filepath.FromSlash(rel))
-					for _, variant := range p.family.variants {
+					for _, variant := range bindings[p] {
 						r := file.Resources[frameswap.ResourceKey(variant[frame])]
 						if r == nil || !platform.SamePathFold(r.Path, want) {
 							return fmt.Errorf("%s: %s must bind %s", file.Rel, variant[frame], rel)
@@ -294,7 +323,7 @@ func (t *track) check(ctx context.Context, target string, file *iniFile) error {
 			}
 		}
 		for a, p := range t.attrs {
-			data, err := readSourceRecords(readSource, p.path(frame), t.counts[frame], p.stride)
+			data, err := readSourceRecords(readSource, p.path(frame), p.sourceCount(t.counts[frame]), p.stride)
 			if err != nil {
 				return err
 			}

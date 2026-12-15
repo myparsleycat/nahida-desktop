@@ -199,7 +199,7 @@ func (t *track) offsetDraw() string {
 					return
 				}
 				if peers == nil {
-					peers = t.overridePeers(callerScope(t.file, t.position.groups))
+					peers = t.overridePeers(false)
 				}
 				flow := file.bindingFlow()
 				flow.evaluate()
