@@ -545,9 +545,9 @@
         "sha256": "c738aa3964a5678f5e07c898a8cbc952323de2d64237803b66cfdd71594927fc"
       },
       "kirara": {
-        "file": "gimi/kirara.1a6597dc2e01.glb.gz",
-        "size": 3983774,
-        "sha256": "1a6597dc2e014861c109e0dcde137c5f91c01f83097ae19f37c746a77ab7755f"
+        "file": "gimi/kirara.023927b62782.glb.gz",
+        "size": 4012043,
+        "sha256": "023927b62782a2ff3d9a6b9ba3eff18f1b2211fd41f1522a762c71c448b36177"
       },
       "kirara-outfit-1": {
         "file": "gimi/kirara-outfit-1.f67e5d1c57cd.glb.gz",
@@ -555,9 +555,9 @@
         "sha256": "f67e5d1c57cd7773ad3cf2e3623f8a6dc60081e5dbfe84408f499ffe1b5887e0"
       },
       "klee": {
-        "file": "gimi/klee.b61813275fa2.glb.gz",
-        "size": 3189226,
-        "sha256": "b61813275fa22bf2e739af26fb4214a1235a95498b28e3777633d344ecc20d85"
+        "file": "gimi/klee.1d5015658a95.glb.gz",
+        "size": 3209912,
+        "sha256": "1d5015658a95863f2c4b9ae0569b43b5bb05186d62f1c21f46fec3c7edf7dc65"
       },
       "klee-outfit-1": {
         "file": "gimi/klee-outfit-1.fb6a3af599a5.glb.gz",
@@ -565,9 +565,9 @@
         "sha256": "fb6a3af599a54b50cb1c563dd84b8b2e9a1a449ea8d04ae2c4a74c61a9bb9054"
       },
       "kujou-sara": {
-        "file": "gimi/kujou-sara.1aaee721be1d.glb.gz",
-        "size": 3548171,
-        "sha256": "1aaee721be1d37ba614b15398de97725200f52748c56bcf03e4829ca3e1618c0"
+        "file": "gimi/kujou-sara.6793bf36ea4f.glb.gz",
+        "size": 4171803,
+        "sha256": "6793bf36ea4faa89646ece961c83dd586cf69e72ab873e5ea0eb2becb59c6f7f"
       },
       "kuki-shinobu": {
         "file": "gimi/kuki-shinobu.69ab3feafe05.glb.gz",
@@ -595,9 +595,9 @@
         "sha256": "9eea3428c67a714095f263ff4ab81309b491853e18ac0c631514446da4d3d683"
       },
       "lisa": {
-        "file": "gimi/lisa.7b826e213fb7.glb.gz",
-        "size": 3416857,
-        "sha256": "7b826e213fb7dd135645044e352032e45b1e62d4cbc7167225550fc5bc8a0f13"
+        "file": "gimi/lisa.31a1b59b94ef.glb.gz",
+        "size": 3429440,
+        "sha256": "31a1b59b94ef3b99ea6245b7968324f83017394ccf00bb75ef5b431d0de37f5b"
       },
       "lisa-outfit-1": {
         "file": "gimi/lisa-outfit-1.093248d00c08.glb.gz",
@@ -630,9 +630,9 @@
         "sha256": "8b201d87df1c8ab35b437dae39a0e38df60a2fed1b1ec9689788a47de2f5ef57"
       },
       "mavuika": {
-        "file": "gimi/mavuika.1fc40b10a7de.glb.gz",
-        "size": 5091293,
-        "sha256": "1fc40b10a7defc03d0442daec6e365294151cc47ed84756f5fc9df7de040782e"
+        "file": "gimi/mavuika.e30d44ad3e5b.glb.gz",
+        "size": 5109934,
+        "sha256": "e30d44ad3e5bfc4745c6b1c03e400b1204a608952e7e952102f95b4b879cb1e8"
       },
       "mika": {
         "file": "gimi/mika.31b7ae31106e.glb.gz",
@@ -700,9 +700,9 @@
         "sha256": "1e3443f112adf1728e8388bf074a5261d6864c9266faf1c7144a820eca8c5c02"
       },
       "ningguang": {
-        "file": "gimi/ningguang.2ea00df871f3.glb.gz",
-        "size": 3779655,
-        "sha256": "2ea00df871f34223c680533a99be0eeb00d802b985fc1d99b4c5ef1057d163c3"
+        "file": "gimi/ningguang.9d4057a2c808.glb.gz",
+        "size": 3779483,
+        "sha256": "9d4057a2c808f69ae04c4414ce32f57809b768f7e30497e7b6438c4afe3cd40d"
       },
       "ningguang-outfit-1": {
         "file": "gimi/ningguang-outfit-1.b3688426e91c.glb.gz",
@@ -740,14 +740,14 @@
         "sha256": "991f891bd499b7ccbe9e81550726570a3f64ff6e259e2aa8ea8f93720bbb424e"
       },
       "razor": {
-        "file": "gimi/razor.cddf232514cf.glb.gz",
-        "size": 3390882,
-        "sha256": "cddf232514cf4760d4a5a7b00d5aaeb97022d018a0428936f66d768ec254360b"
+        "file": "gimi/razor.0904cd964a40.glb.gz",
+        "size": 3405970,
+        "sha256": "0904cd964a40cc76cf125694251a70797e756e8bdbdb5bfb3d60ac7e60baf785"
       },
       "rosaria": {
-        "file": "gimi/rosaria.adabcdad68ea.glb.gz",
-        "size": 3069736,
-        "sha256": "adabcdad68ea350c3ba695a4b6ef9b8e778b87730431b10b325300f5070665c5"
+        "file": "gimi/rosaria.484c0df46828.glb.gz",
+        "size": 3085701,
+        "sha256": "484c0df46828c2796e78c1e5957ddee2cb61cab0f353a2877d009176d896bd0d"
       },
       "rosaria-outfit-1": {
         "file": "gimi/rosaria-outfit-1.022c2e7deded.glb.gz",
@@ -765,9 +765,9 @@
         "sha256": "14887eb8830a71fd06ccd71b4d70856a0f95fb272f639adf4d4af0de5edee085"
       },
       "sayu": {
-        "file": "gimi/sayu.d93624651a2f.glb.gz",
-        "size": 3360689,
-        "sha256": "d93624651a2fca8668eba89dfb6905c6071504019065f9e7d788ad0c045336bf"
+        "file": "gimi/sayu.b8c8fa782914.glb.gz",
+        "size": 3360936,
+        "sha256": "b8c8fa782914c4c801890dcc2daeb6c87be81cf60dff04250d3a2a59bdba803f"
       },
       "sethos": {
         "file": "gimi/sethos.779b0e68dfb2.glb.gz",
@@ -775,9 +775,9 @@
         "sha256": "779b0e68dfb21999b14f770c22fa4a91e7a640697f72b14cb3c2d9d84214c1e1"
       },
       "shenhe": {
-        "file": "gimi/shenhe.bc9cc9d64c17.glb.gz",
-        "size": 3983780,
-        "sha256": "bc9cc9d64c172b1be3a1085b7da08054fe0a23ba3d178199f5327111248c502f"
+        "file": "gimi/shenhe.2ee7104398ab.glb.gz",
+        "size": 4393088,
+        "sha256": "2ee7104398abe1860d4273510863fa96ae8d2373348a784423d56948c391158d"
       },
       "shenhe-outfit-1": {
         "file": "gimi/shenhe-outfit-1.9dcb6f6868c8.glb.gz",
@@ -800,9 +800,9 @@
         "sha256": "2c1f38bfc5fbb4fe90ecde42f8ae6116c25d84d0dbe6b06e752d6ec88e9b19e4"
       },
       "sucrose": {
-        "file": "gimi/sucrose.018df03cee70.glb.gz",
-        "size": 3760083,
-        "sha256": "018df03cee70aea2a4809fe6d4c69e3a1481a2b2168c89d5b61eda282f34efc9"
+        "file": "gimi/sucrose.9489e82c6372.glb.gz",
+        "size": 3774847,
+        "sha256": "9489e82c637258e803bd0e261686a81eecb3dc8005ff91f2a3e2f0bf80f728e6"
       },
       "tartaglia": {
         "file": "gimi/tartaglia.4457bb7fc788.glb.gz",
@@ -810,9 +810,9 @@
         "sha256": "4457bb7fc788ba86a0faff622c7d4edeed090fdd2892eaa5cc3e9346d4904d87"
       },
       "thoma": {
-        "file": "gimi/thoma.741b298bc343.glb.gz",
-        "size": 2981139,
-        "sha256": "741b298bc343fae2f4865d67f1e6bfebe3619a20d5b046d54ad3c79e12db2e47"
+        "file": "gimi/thoma.3155938bebe4.glb.gz",
+        "size": 2995320,
+        "sha256": "3155938bebe4916adb32b90f49a161e6bd556520159442f50756bdc4c1e34953"
       },
       "tighnari": {
         "file": "gimi/tighnari.af410279a7ad.glb.gz",
@@ -855,9 +855,9 @@
         "sha256": "9448a8dd4794017ccdb510babc87b1d57d125e8b99cf0309266a4f377c938c49"
       },
       "wriothesley": {
-        "file": "gimi/wriothesley.0a58488588fd.glb.gz",
-        "size": 3744186,
-        "sha256": "0a58488588fda545b8c5dde625aa5b039af06a90ca87f4eb3be7a868958b6d17"
+        "file": "gimi/wriothesley.7065ec572849.glb.gz",
+        "size": 4268356,
+        "sha256": "7065ec572849d013b1af7b52ce5ef94889ec9cf1ccda2485defb65fa8d041b42"
       },
       "xiangling": {
         "file": "gimi/xiangling.3f98589ab26d.glb.gz",
@@ -870,9 +870,9 @@
         "sha256": "4bc5458d7d64ee78031a4c72240a8a07f1d057daea5b2bf6f0fda8ef607465eb"
       },
       "xianyun": {
-        "file": "gimi/xianyun.bc6261c47926.glb.gz",
-        "size": 4376586,
-        "sha256": "bc6261c479268440598504d5c32a52a7a3d682e3e45ed47198fb1ee2e4a4eb78"
+        "file": "gimi/xianyun.b595d6476d85.glb.gz",
+        "size": 4882048,
+        "sha256": "b595d6476d851bb1c40dece1f2368b1200bd031d74aea459204e7a263a0c486b"
       },
       "xiao": {
         "file": "gimi/xiao.31937812e32e.glb.gz",
@@ -885,9 +885,9 @@
         "sha256": "8e0cd984be39848fc1d29c71ac25aac50acb38bee9b0e6adf7301dfd3bb97a52"
       },
       "xingqiu": {
-        "file": "gimi/xingqiu.dbc8899bf468.glb.gz",
-        "size": 2559708,
-        "sha256": "dbc8899bf468ad7784c5243f191e960a167110684ef1e72d574691eda0a82926"
+        "file": "gimi/xingqiu.43a971102cab.glb.gz",
+        "size": 2560372,
+        "sha256": "43a971102caba87c79b221a4fcaf850f84b33188eb46441cd2cfb510ff701e89"
       },
       "xingqiu-outfit-1": {
         "file": "gimi/xingqiu-outfit-1.a1233db776f3.glb.gz",
