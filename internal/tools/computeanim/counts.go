@@ -493,6 +493,15 @@ func (file *iniFile) drawLink(v *frameswap.Section) *frameswap.Section {
 	}
 
 	i := calls.byName[name+"ib"]
+	base := strings.TrimRight(name, "0123456789")
+	if base != name {
+		if numbered := calls.byName[base+"ib"+name[len(base):]]; numbered != nil {
+			if i != nil {
+				return nil
+			}
+			i = numbered
+		}
+	}
 	if i == nil {
 		return nil
 	}
@@ -572,6 +581,55 @@ func (t *track) attributeSlots(file *iniFile, state bindingState, inherited attr
 	return slots
 }
 
+// A merged mod can wrap all overrides of one hash in a read-only selector.
+// Outside that branch none of them installs a remapped buffer.
+func (file *iniFile) overrideGuard(section *frameswap.Section) *frameswap.Branch {
+	var guard *frameswap.Branch
+	for _, stmt := range section.Body {
+		switch stmt.Key() {
+		case "hash", "match_priority", "match_first_index":
+			continue
+		}
+		if guard != nil || len(stmt.Branches) != 1 {
+			return nil
+		}
+		guard = stmt.Branches[0]
+	}
+	if guard == nil {
+		return nil
+	}
+
+	name, value, _ := strings.Cut(guard.Cond, "==")
+	name, qualified := strings.CutPrefix(strings.ToLower(strings.TrimSpace(name)), `$\`)
+	last := strings.LastIndexByte(name, '\\')
+	if !qualified || last <= 0 || len(frameswap.Tokenize(name)) != 1 {
+		return nil
+	}
+	if _, err := strconv.Atoi(strings.TrimSpace(value)); err != nil {
+		return nil
+	}
+	for _, source := range file.mod.files {
+		if source.WritesQualified(name[:last], name[last+1:]) {
+			return nil
+		}
+	}
+	return guard
+}
+
+func (file *iniFile) guardedSkip(section *frameswap.Section) bool {
+	guard := file.overrideGuard(section)
+	if guard == nil || !file.bindingFlow().activeDraws[section].alwaysSkips() {
+		return false
+	}
+	for source, other := range file.mod.matchingOverrides(file, section) {
+		branch := source.overrideGuard(other)
+		if branch == nil || !strings.EqualFold(guard.Cond, branch.Cond) {
+			return false
+		}
+	}
+	return true
+}
+
 func (t *track) overridePeers(skinning bool) map[*frameswap.Section]overrideBindings {
 	peers := make(map[*frameswap.Section]overrideBindings)
 
@@ -596,13 +654,17 @@ func (t *track) overridePeers(skinning bool) map[*frameswap.Section]overrideBind
 			pos := source == t.file && slices.ContainsFunc(end.names(posSlot), t.position.member)
 			ib := source == t.file && slices.ContainsFunc(end.names(ibSlot), t.ownsIndex)
 			skinned := source == t.file && skinning && t.componentHook(section, "ib")
-			if skinned {
+			_, limited := calls.firstIndex[section]
+			complete := strings.HasPrefix(strings.ToLower(section.Name), "textureoverride") &&
+				matchesWholeHash(source, section)
+			skip := complete && end.alwaysSkips()
+			guarded := complete && !limited && (skinned || pos) && !skip && source.guardedSkip(section)
+			if skinned || guarded {
 				peer := peers[section]
-				peer.skinned = true
+				peer.skinned = peer.skinned || skinned
+				peer.skipped = peer.skipped || guarded
 				peers[section] = peer
 			}
-			skip := end.alwaysSkips() && strings.HasPrefix(strings.ToLower(section.Name), "textureoverride") &&
-				matchesWholeHash(source, section)
 			var preAttrs, postAttrs attributeSlots
 			for state := range end {
 				preAttrs.merge(t.attributeSlots(source, state, attributeSlots{}))
@@ -613,7 +675,6 @@ func (t *track) overridePeers(skinning bool) map[*frameswap.Section]overrideBind
 			if !pos && !ib && !skinned && !skip && preAttrs == (attributeSlots{}) && postAttrs == (attributeSlots{}) {
 				continue
 			}
-			_, limited := calls.firstIndex[section]
 			for file, other := range t.mod.matchingOverrides(source, section) {
 				peer := peers[other]
 				peer.game.merge(preAttrs)
@@ -626,7 +687,7 @@ func (t *track) overridePeers(skinning bool) map[*frameswap.Section]overrideBind
 				peer.index = peer.index || ib
 				peer.skinned = peer.skinned || skinned
 				_, otherLimited := file.callGraph().firstIndex[other]
-				if skip && (!limited || otherLimited) &&
+				if (skip || guarded) && (!limited || otherLimited) &&
 					strings.HasPrefix(strings.ToLower(other.Name), "textureoverride") {
 					peer.skipped = true
 				}
@@ -666,14 +727,20 @@ func (t *track) componentHook(section *frameswap.Section, kind string) bool {
 }
 
 func (t *track) skinningDraw(state bindingState) bool {
-	if t.importer == "ZZMI" && !state.skip || t.file.callGraph().hashed[state.root] == "" ||
-		!t.position.member(state.buffers[posSlot]) {
+	if t.file.callGraph().hashed[state.root] == "" {
 		return false
 	}
-	if !t.componentHook(state.root, "blend") && !t.componentHook(state.root, "position") {
+	slot := blendSlot
+	if t.importer == "GIMI" {
+		if !state.skip || !t.componentHook(state.root, "blend") || state.buffers[posSlot] != unbound(state.root) {
+			return false
+		}
+		slot = uvSlot
+	} else if t.importer == "ZZMI" && !state.skip || !t.position.member(state.buffers[posSlot]) ||
+		!t.componentHook(state.root, "blend") && !t.componentHook(state.root, "position") {
 		return false
 	}
-	blend := strings.ToLower(state.buffers[blendSlot])
+	blend := strings.ToLower(state.buffers[slot])
 	if !strings.HasPrefix(blend, "resource"+t.comp+"blend") {
 		return false
 	}
@@ -689,10 +756,23 @@ func (t *track) hasSkinningPass(home map[*frameswap.Section]bool, whole map[int]
 				return true
 			}
 		}
-	case "ZZMI":
-		// ZZMI draws the skinned result through a separate IB override.
+	case "ZZMI", "GIMI":
+		// Both importers draw the skinned result through a separate IB override.
 		// Require a full position and blend draw for every frame.
 		flow := t.file.bindingFlow()
+		if t.importer == "GIMI" {
+			prefix := "textureoverride" + t.comp
+			position := flow.calls.byName[prefix+"position"]
+			blend := flow.calls.byName[prefix+"blend"]
+			if !home[position] || !home[blend] || !flow.activeDraws[blend].alwaysSkips() {
+				return false
+			}
+			for state := range flow.activeDraws[position] {
+				if !t.position.member(state.buffers[posSlot]) || state.buffers[ibSlot] != unbound(position) {
+					return false
+				}
+			}
+		}
 		frames := make(map[int]bool)
 		for section := range home {
 			flow.visitSection(section, func(s *frameswap.Statement, bound bindings) {
@@ -779,6 +859,10 @@ func (t *track) partialDraw(countLines []int) (file *iniFile, line int, countSen
 				gameIB := strings.HasPrefix(state.buffers[ibSlot], unboundPrefix)
 				peer := peers[state.root]
 				attrs := attributes(state, game)
+				if game && skinning && t.importer == "GIMI" && ownPos && gameIB && !usesIB &&
+					t.componentHook(state.root, "position") && attrs == (attributeSlots{}) {
+					return false
+				}
 				if (usesPos || usesIB) && attrs.unmapped>>uvSlot != 0 ||
 					!usesPos && (!gamePos || !peer.skinned) && attrs.remapped>>uvSlot != 0 {
 					return true
@@ -1068,16 +1152,17 @@ type callInput struct {
 // sections run = statements run, and from the statements that run a section
 // into it.
 type flow struct {
-	file      *iniFile
-	calls     *callGraph
-	observed  map[int]bindings
-	gameDraws map[*frameswap.Section]bindings
-	postDraws map[*frameswap.Section]bindings
-	outputs   map[callInput]bindings
-	active    map[*frameswap.Section]bool
-	groups    map[int]*frameswap.Group
-	choices   map[frameChoice]*frameChoice
-	tracked   map[*frameswap.Clock]bool
+	file        *iniFile
+	calls       *callGraph
+	observed    map[int]bindings
+	gameDraws   map[*frameswap.Section]bindings
+	activeDraws map[*frameswap.Section]bindings
+	postDraws   map[*frameswap.Section]bindings
+	outputs     map[callInput]bindings
+	active      map[*frameswap.Section]bool
+	groups      map[int]*frameswap.Group
+	choices     map[frameChoice]*frameChoice
+	tracked     map[*frameswap.Clock]bool
 }
 
 func newFlow(file *iniFile) *flow {
@@ -1110,6 +1195,7 @@ func (f *flow) evaluate() {
 	}
 	f.observed = make(map[int]bindings)
 	f.gameDraws = make(map[*frameswap.Section]bindings)
+	f.activeDraws = make(map[*frameswap.Section]bindings)
 	f.postDraws = make(map[*frameswap.Section]bindings)
 	for _, section := range f.file.Sections {
 		if len(f.calls.callers[section]) > 0 && f.calls.hashed[section] == "" {
@@ -1117,7 +1203,20 @@ func (f *flow) evaluate() {
 		}
 		state := uniformState(unbound(section))
 		state.root = section
-		pre := f.phase(section, bindings{state: {}}, false)
+		active := *section
+		var guard *frameswap.Branch
+		if f.calls.hashed[section] != "" {
+			guard = f.file.overrideGuard(section)
+			if guard != nil {
+				active.Body = guard.Body
+			}
+		}
+		pre := f.phase(&active, bindings{state: {}}, false)
+		f.activeDraws[section] = pre
+		if guard != nil {
+			pre = maps.Clone(pre)
+			pre[state] = struct{}{}
+		}
 		f.gameDraws[section] = pre
 
 		// The game's post notification starts a new command-list invocation.

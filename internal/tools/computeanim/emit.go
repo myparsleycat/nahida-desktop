@@ -86,10 +86,9 @@ func emitFile(file *iniFile, tracks []*track) (*emission, error) {
 		file: file, tracks: tracks, ed: frameswap.NewEditor(file.Text),
 		deleted: map[string]bool{}, rewritten: map[string]string{}, counted: map[int]bool{},
 	}
-	families := buildFamilies(file)
 	for _, g := range file.Groups {
 		if g.Reason == "" && g.Clock.Accumulator == nil {
-			e.rewriteGroup(g, families)
+			e.rewriteGroup(g)
 		}
 	}
 	for _, t := range tracks {
@@ -125,7 +124,7 @@ func (e *emission) trackOf(g *frameswap.Group, s *frameswap.Slot) (*track, *part
 // rewriteGroup points the group's slots of converted tracks at what the
 // converter adds, and collapses the group to one branch when nothing else
 // differs between frames.
-func (e *emission) rewriteGroup(g *frameswap.Group, families []*family) {
+func (e *emission) rewriteGroup(g *frameswap.Group) {
 	targets := make(map[*frameswap.Slot][]string)
 	touched := false
 	for _, s := range g.Slots {
@@ -147,9 +146,9 @@ func (e *emission) rewriteGroup(g *frameswap.Group, families []*family) {
 				}
 			}
 		case frameswap.SlotLiteral:
-			f := literalTrack(g, s, families)
+			f := literalTrack(g, s, e.file.families)
 			for _, t := range e.tracks {
-				if f != nil && t.position.member(f.variants[0][0]) {
+				if f == t.position {
 					touched = true
 					for b := range values {
 						values[b] = strconv.Itoa(t.unify.count)

@@ -1440,6 +1440,102 @@ drawindexed = 6,0,0
 	}
 }
 
+func TestSplitSkinningOverrides(t *testing.T) {
+	for _, tc := range []struct {
+		name, change, replacement string
+	}{
+		{name: "full draws"},
+		{name: "offset", change: "draw = 5,0", replacement: "draw = 5,1"},
+		{name: "selector write", change: "handling = skip\n    drawindexed", replacement: "$\\Example\\Master\\active = 0\n    handling = skip\n    drawindexed"},
+		{name: "different guard", change: "== 1\n    handling", replacement: "== 2\n    handling"},
+		{name: "conditional skip", change: "handling = skip\n    drawindexed", replacement: "if $other\nhandling = skip\nendif\n    drawindexed"},
+		{name: "local texture command", change: "[CommandListPosition]", replacement: "[CommandList\\global\\ORFix\\ORFix]\ndrawindexed = 6,0,2\n[CommandListPosition]"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			files := meshFiles("Body")
+			maps.Copy(files, fiveVertexFrame())
+			files["blend0.buf"] = make([]byte, 4*4)
+			files["blend1.buf"] = make([]byte, 5*4)
+			ini := clockINI + meshResources("Body", "ResourceBodyPosition") + `
+[TextureOverrideBodyPosition]
+hash = 11111111
+run = CommandListPosition
+
+[CommandListPosition]
+if $swapvar == 0
+    vb0 = ResourceBodyPosition.0
+else if $swapvar == 1
+    vb0 = ResourceBodyPosition.1
+endif
+
+[TextureOverrideBodyBlend]
+hash = 22222222
+run = CommandListBlend
+
+[CommandListBlend]
+if $swapvar == 0
+    vb1 = ResourceBodyBlend.0
+    handling = skip
+    draw = 4,0
+else if $swapvar == 1
+    vb1 = ResourceBodyBlend.1
+    handling = skip
+    draw = 5,0
+endif
+
+[ResourceBodyBlend.0]
+type = Buffer
+stride = 4
+filename = blend0.buf
+
+[ResourceBodyBlend.1]
+type = Buffer
+stride = 4
+filename = blend1.buf
+
+[TextureOverrideBodyIB]
+hash = 33333333
+if $\Example\Master\active == 1
+    handling = skip
+    drawindexed = auto
+endif
+
+[TextureOverrideBodyA]
+hash = 33333333
+match_first_index = 0
+if $\Example\Master\active == 1
+    if $swapvar == 0
+        ib = ResourceBodyIB.0
+    else if $swapvar == 1
+        ib = ResourceBodyIB.1
+    endif
+    run = CommandList\global\ORFix\ORFix
+endif
+`
+			if tc.change != "" {
+				ini = strings.Replace(ini, tc.change, tc.replacement, 1)
+			}
+			files["mod.ini"] = []byte(ini)
+			p, err := analyzeMod(t.Context(), writeTestMod(t, files), "GIMI", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.change != "" {
+				if len(p.tracks) != 0 {
+					t.Fatal("accepted an unverified draw")
+				}
+				return
+			}
+			if len(p.tracks) != 1 {
+				t.Fatalf("expected one animated mesh, kept %+v", p.kept)
+			}
+			if got := readTestINI(t, generateTestMod(t, p)); !strings.Contains(got, "draw = 6,0") {
+				t.Fatalf("missing unified draw count in %s", got)
+			}
+		})
+	}
+}
+
 func TestSRMIFixedSkinningCounts(t *testing.T) {
 	for _, tc := range []struct {
 		name, draw, after, stage string
@@ -1998,6 +2094,11 @@ func TestGIMIObjectDrawLink(t *testing.T) {
 		ini    string
 		reason string
 	}{
+		{
+			name: "numbered vertex and index overrides",
+			ini: strings.NewReplacer("[TextureOverrideBody]", "[TextureOverrideBody12]",
+				"[TextureOverrideBodyIB]", "[TextureOverrideBodyIB12]").Replace(gimiObjectINI("", skip, true)),
+		},
 		{name: "indices under the index buffer hash", ini: gimiObjectINI("", skip, true)},
 		{name: "indices with positions", ini: gimiObjectINI("\tib = ResourceBodyHeadIB.0\n", skip, false)},
 		{name: "game draw not skipped", ini: gimiObjectINI("", "", true), reason: ReasonNoIndexBuffer},

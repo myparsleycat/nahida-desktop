@@ -381,10 +381,22 @@ func packedPositionRecords(data []byte) bool {
 // frames.
 func discover(mod *modINIs, importer string) ([]*track, []Kept) {
 	importer = strings.ToUpper(importer)
-	const setTextures = `commandlist\zzmi\settextures`
-	if _, defined := mod.commands[setTextures]; importer == "ZZMI" && !defined {
-		// ZZMI's built-in SlotFix command only updates texture bindings.
-		mod.effects[setTextures] = commandEffects{}
+	// Importer texture helpers preserve the mesh bindings. Mod definitions take precedence.
+	var textureCommands []string
+	switch importer {
+	case "ZZMI":
+		textureCommands = []string{
+			`commandlist\zzmi\settextures`,
+			"commandlistskintexture",
+			`commandlist\zzmiv1\skintexture`,
+		}
+	case "GIMI":
+		textureCommands = []string{`commandlist\global\orfix\orfix`, `commandlist\global\orfix\nnfix`}
+	}
+	for _, command := range textureCommands {
+		if _, defined := mod.commands[command]; !defined {
+			mod.effects[command] = commandEffects{}
+		}
 	}
 	var tracks []*track
 	var kept []Kept
@@ -407,7 +419,7 @@ func discover(mod *modINIs, importer string) ([]*track, []Kept) {
 			file.Groups = append(file.Groups, groups...)
 			kept = appendKept(kept, rejected)
 		}
-		families := settleFamilies(file)
+		families := settleFamilies(file, importer)
 		file.families = families
 		file.Refs = frameswap.CollectReferences(file.File)
 		for _, g := range file.Groups {
@@ -445,11 +457,53 @@ func meshLiteral(key string, token int) bool {
 	return literalKeys[key] && token == operand
 }
 
+// GIMI selects vb0 and draws the same mesh with vb1 in separate overrides.
+// Tie the draw count to the position family before checking literal slots.
+func linkBlendGroups(file *iniFile, families []*family) {
+	calls := file.callGraph()
+	for _, pos := range families {
+		if pos.role != rolePosition || pos.clock.Accumulator != nil {
+			continue
+		}
+		label, fallback, invalid := pos.positionLabel()
+		if fallback || invalid != "" {
+			continue
+		}
+		label = strings.ToLower(label)
+		prefix := "textureoverride" + label
+		position, blend := calls.byName[prefix+"position"], calls.byName[prefix+"blend"]
+		if calls.hashed[position] == "" || calls.hashed[blend] == "" || calls.hashed[position] == calls.hashed[blend] ||
+			!callerScope(file, pos.groups)[position] {
+			continue
+		}
+		left, right := file.overrideGuard(position), file.overrideGuard(blend)
+		if (left == nil) != (right == nil) || left != nil && !strings.EqualFold(left.Cond, right.Cond) {
+			continue
+		}
+		for _, g := range file.Groups {
+			if g.Reason != "" || g.Clock != pos.clock || slices.Contains(pos.groups, g) {
+				continue
+			}
+			for _, slot := range g.Slots {
+				if slot.Key == "vb1" && slot.Kind == frameswap.SlotResource &&
+					strings.HasPrefix(strings.ToLower(slot.Values[0]), "resource"+label+"blend") &&
+					callerScope(file, []*frameswap.Group{g})[blend] {
+					pos.groups = append(pos.groups, g)
+					break
+				}
+			}
+		}
+	}
+}
+
 // Discard selections with unexplained vertex counts until the remaining
 // groups agree on which position families they select.
-func settleFamilies(file *iniFile) []*family {
+func settleFamilies(file *iniFile, importer string) []*family {
 	for {
 		families := buildFamilies(file)
+		if importer == "GIMI" {
+			linkBlendGroups(file, families)
+		}
 		changed := false
 		for _, g := range file.Groups {
 			if g.Reason != "" {

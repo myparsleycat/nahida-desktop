@@ -410,6 +410,15 @@ func (f *File) indexWrite(text string, line int, constants bool, locals []string
 	return locals
 }
 
+func (f *File) WritesQualified(namespace, variable string) bool {
+	for _, write := range f.writes[variable] {
+		if write.namespace == namespace || write.namespace == "" && !write.local && f.Namespace == namespace {
+			return true
+		}
+	}
+	return false
+}
+
 func AssignedElsewhere(loaded []*File, file *File, name string, allowInitializer bool, lines ...int) bool {
 	for _, other := range loaded {
 		for _, write := range other.writes[name] {
