@@ -36,7 +36,7 @@ func verifiedRuntimeDLL(folder, source string, provider *providerRelease) ([]byt
 		return nil, err
 	}
 	if err := verifyPackageSignature(spectrumPublicKey, manifest.Signatures[customDLLName], data); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%w: %w", ErrLibsVerification, err)
 	}
 	return data, nil
 }
@@ -141,6 +141,23 @@ func (x *XXMI) deployOfficialImporterDLL(
 		return nil, fmt.Errorf(LaunchBlockerRuntime+": %w", readErr)
 	}
 
+	x.defenderMu.Lock()
+	defer x.defenderMu.Unlock()
+	client, err := x.settingsClient()
+	if err != nil {
+		return nil, err
+	}
+	enabled, err := defenderExclusionsEnabled(ctx, client)
+	if err != nil {
+		return nil, err
+	}
+	if !enabled {
+		return writeOfficial(nil)
+	}
+	if attempt := exclusionAttempt(ctx); attempt != nil && attempt.elevationDeclined.Load() {
+		return nil, defenderCancellation{windows.ERROR_CANCELLED}
+	}
+
 	folder, err := platform.FinalPath(cfg.ImporterFolder)
 	if err != nil {
 		return nil, err
@@ -151,27 +168,6 @@ func (x *XXMI) deployOfficialImporterDLL(
 		File: customDLLName,
 	}
 	final := filepath.Join(folder, customDLLName)
-	enabled, err := x.approveDLLExclusion(ctx, request, final)
-	if err != nil {
-		return nil, err
-	}
-	if !enabled {
-		return writeOfficial(nil)
-	}
-
-	x.defenderMu.Lock()
-	defer x.defenderMu.Unlock()
-	client, err := x.settingsClient()
-	if err != nil {
-		return nil, err
-	}
-	enabled, err = defenderExclusionsEnabled(ctx, client)
-	if err != nil {
-		return nil, err
-	}
-	if !enabled {
-		return writeOfficial(nil)
-	}
 	current := cfg
 	if action != runtimeImport {
 		current, err = x.GetImporterConfig(ctx, importer)

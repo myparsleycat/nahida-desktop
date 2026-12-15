@@ -763,12 +763,12 @@ func (x *XXMI) sharedSelectionFollowers(ctx context.Context) ([]string, error) {
 
 // downloadSelectedLibs caches the releases selectedLibsReleases returns for the importer.
 func (x *XXMI) downloadSelectedLibs(ctx context.Context, importer string) error {
-	ctx = withDLLExclusionAttempt(ctx)
 	releases, err := x.selectedLibsReleases(ctx, importer)
 	return errors.Join(err, x.downloadLibsReleases(ctx, releases))
 }
 
 func (x *XXMI) downloadLibsReleases(ctx context.Context, releases []libsRelease) error {
+	ctx = withDLLExclusionAttempt(ctx)
 	errs := make([]error, 0, len(releases))
 	for _, release := range releases {
 		var err error
@@ -779,6 +779,9 @@ func (x *XXMI) downloadLibsReleases(ctx context.Context, releases []libsRelease)
 		}
 		if err != nil {
 			errs = append(errs, fmt.Errorf("download %s: %w", release.id(), err))
+			if infra.IsCancellationError(err) {
+				break
+			}
 		}
 	}
 	return errors.Join(errs...)
@@ -1763,7 +1766,13 @@ func (x *XXMI) downloadProviderTextFile(
 		return "", nil, fmt.Errorf("%s %s %s exceeds size limit", spec.overlayPackage, version, name)
 	}
 	if asset.Digest == "" {
-		return "", nil, fmt.Errorf("%s release %s has no asset digest for %s", spec.overlayPackage, version, name)
+		return "", nil, fmt.Errorf(
+			"%w: %s release %s has no asset digest for %s",
+			ErrLibsVerification,
+			spec.overlayPackage,
+			version,
+			name,
+		)
 	}
 
 	path := filepath.Join(staging, name)
@@ -1781,7 +1790,7 @@ func (x *XXMI) downloadProviderTextFile(
 		err = errors.New("no asset digest")
 	}
 	if err != nil {
-		return "", nil, fmt.Errorf("%s %s %s: %w", spec.overlayPackage, version, name, err)
+		return "", nil, fmt.Errorf("%w: %s %s %s: %w", ErrLibsVerification, spec.overlayPackage, version, name, err)
 	}
 	return hashBytes(data), data, nil
 }
@@ -1842,7 +1851,7 @@ func (x *XXMI) downloadProviderDLL(
 		return nil, fmt.Errorf("%s exceeds size limit", asset.Name)
 	}
 	if asset.Digest == "" {
-		return nil, fmt.Errorf("release has no asset digest for %s", asset.Name)
+		return nil, fmt.Errorf("%w: release has no asset digest for %s", ErrLibsVerification, asset.Name)
 	}
 	data, err := x.downloadPackageBytes(ctx, spec.overlayPackage, version, github.FileRequest{
 		Repo: spec.repo, URL: asset.BrowserDownloadURL, MaxSize: maxSize,
@@ -1851,9 +1860,12 @@ func (x *XXMI) downloadProviderDLL(
 		return nil, err
 	}
 	if err := verifyAssetDigest(asset.Digest, data); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%w: %w", ErrLibsVerification, err)
 	}
-	return data, validateCustomDLLImage(data)
+	if err := validateCustomDLLImage(data); err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrLibsVerification, err)
+	}
+	return data, nil
 }
 
 // refreshProviderFiles brings the stale files of a cache entry in line with its release and leaves the DLL and the
@@ -2060,7 +2072,17 @@ func (x *XXMI) fetchProviderProvenance(
 	if err != nil {
 		return nil, fmt.Errorf("read attestations: %w", err)
 	}
-	return x.verifyProvenance(ctx, claim, bundles, trustRefreshed)
+	return x.verifyProviderProvenance(ctx, claim, bundles, trustRefreshed)
+}
+
+func (x *XXMI) verifyProviderProvenance(
+	ctx context.Context, claim provenanceClaim, bundles []json.RawMessage, source trustSource,
+) (json.RawMessage, error) {
+	bundle, err := x.verifyProvenance(ctx, claim, bundles, source)
+	if errors.Is(err, provenance.ErrUnverified) {
+		return nil, fmt.Errorf("%w: %w", ErrLibsVerification, err)
+	}
+	return bundle, err
 }
 
 // providerFileNames returns the sorted names of the files that have a hash.
@@ -2102,7 +2124,7 @@ func (x *XXMI) verifiedProviderRelease(
 	if err != nil {
 		return nil, err
 	}
-	if _, err := x.verifyProvenance(ctx, claim, []json.RawMessage{bundle}, source); err != nil {
+	if _, err := x.verifyProviderProvenance(ctx, claim, []json.RawMessage{bundle}, source); err != nil {
 		return nil, fmt.Errorf("%s: %w", release.id(), err)
 	}
 	return release, nil

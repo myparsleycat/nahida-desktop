@@ -16,45 +16,23 @@ import (
 	"nahida.live/desktop/internal/elevated"
 )
 
-type DLLExclusion struct {
-	Provider, Version, Path string
-}
-
-type DLLExclusionDecision uint8
-
-const (
-	DLLExclusionCanceled DLLExclusionDecision = iota
-	DLLExclusionApproved
-	DLLExclusionSkipped
-)
-
-type dllExclusionConfirmation struct {
-	confirm           func(context.Context, DLLExclusion) DLLExclusionDecision
-	skipped           bool
+type dllExclusionAttempt struct {
 	elevationDeclined atomic.Bool
+	unavailable       atomic.Bool
 }
 
 type dllExclusionKey struct{}
 
-func WithDLLExclusionConfirmation(
-	ctx context.Context, confirm func(context.Context, DLLExclusion) DLLExclusionDecision,
-) context.Context {
-	return context.WithValue(ctx, dllExclusionKey{}, &dllExclusionConfirmation{confirm: confirm})
-}
-
 func withDLLExclusionAttempt(ctx context.Context) context.Context {
-	if _, ok := ctx.Value(dllExclusionKey{}).(*dllExclusionConfirmation); ok {
+	if exclusionAttempt(ctx) != nil {
 		return ctx
 	}
-	return WithDLLExclusionConfirmation(ctx, nil)
+	return context.WithValue(ctx, dllExclusionKey{}, new(dllExclusionAttempt))
 }
 
-func noteDefenderElevationDeclined(ctx context.Context, err error) {
-	if errors.Is(err, windows.ERROR_CANCELLED) {
-		if attempt, ok := ctx.Value(dllExclusionKey{}).(*dllExclusionConfirmation); ok {
-			attempt.elevationDeclined.Store(true)
-		}
-	}
+func exclusionAttempt(ctx context.Context) *dllExclusionAttempt {
+	attempt, _ := ctx.Value(dllExclusionKey{}).(*dllExclusionAttempt)
+	return attempt
 }
 
 type libsDefender struct {
@@ -90,14 +68,6 @@ func (r *libsInstall) writeVerifiedDLL(ctx context.Context, name string, data []
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	request := elevated.XXMIDLLExclusion{
-		Package: r.pkg, Version: r.version, Staging: filepath.Base(r.staging), File: name,
-	}
-	destination := filepath.Join(filepath.Dir(r.staging), r.version, name)
-	enabled, err := r.x.approveDLLExclusion(ctx, request, destination)
-	if err != nil {
-		return err
-	}
 	stage, err := openInstallRoot(r.staging)
 	if err != nil {
 		return err
@@ -108,7 +78,11 @@ func (r *libsInstall) writeVerifiedDLL(ctx context.Context, name string, data []
 		return err
 	}
 	defer func() { returnErr = errors.Join(returnErr, temporary.close()) }()
-	if enabled {
+	if r.x.defender.exclude != nil {
+		request := elevated.XXMIDLLExclusion{
+			Package: r.pkg, Version: r.version, Staging: filepath.Base(r.staging), File: name,
+		}
+		destination := filepath.Join(filepath.Dir(r.staging), r.version, name)
 		finish, err := r.x.beginCacheDLLExclusion(ctx, request, destination)
 		if err != nil {
 			return err
@@ -127,51 +101,6 @@ func (r *libsInstall) writeVerifiedDLL(ctx context.Context, name string, data []
 	return err
 }
 
-func (x *XXMI) approveDLLExclusion(ctx context.Context, request elevated.XXMIDLLExclusion, path string) (bool, error) {
-	if x.defender.exclude == nil {
-		return false, nil
-	}
-	x.defenderConsentMu.Lock()
-	defer x.defenderConsentMu.Unlock()
-	if err := ctx.Err(); err != nil {
-		return false, err
-	}
-	confirmation, _ := ctx.Value(dllExclusionKey{}).(*dllExclusionConfirmation)
-	client, err := x.settingsClient()
-	if err != nil {
-		return false, err
-	}
-	enabled, err := defenderExclusionsEnabled(ctx, client)
-	if err != nil {
-		return false, err
-	}
-	if enabled {
-		if confirmation != nil && confirmation.elevationDeclined.Load() {
-			return false, windows.ERROR_CANCELLED
-		}
-		return true, nil
-	}
-	if confirmation == nil || confirmation.confirm == nil || confirmation.skipped {
-		return false, nil
-	}
-	provider := "SpectrumQT"
-	if spec, ok := lookupOverlayPackage(request.Package); ok {
-		provider = spec.id
-	}
-	switch confirmation.confirm(ctx, DLLExclusion{Provider: provider, Version: request.Version, Path: path}) {
-	case DLLExclusionApproved:
-		if err := ctx.Err(); err != nil {
-			return false, err
-		}
-		return true, x.SetDefenderAutoExclusions(ctx, true)
-	case DLLExclusionSkipped:
-		confirmation.skipped = true
-		return false, ctx.Err()
-	default:
-		return false, context.Canceled
-	}
-}
-
 func (x *XXMI) beginCacheDLLExclusion(
 	ctx context.Context, request elevated.XXMIDLLExclusion, destination string,
 ) (finish func(bool) error, returnErr error) {
@@ -186,10 +115,18 @@ func (x *XXMI) beginCacheDLLExclusion(
 		return nil, err
 	}
 	if !enabled {
-		return nil, context.Canceled
+		return nil, nil
+	}
+	attempt := exclusionAttempt(ctx)
+	if attempt != nil && attempt.elevationDeclined.Load() {
+		return nil, defenderCancellation{windows.ERROR_CANCELLED}
 	}
 	row, err := defenderCacheExclusion(request)
 	if err != nil {
+		return nil, err
+	}
+	if attempt != nil && attempt.unavailable.Load() {
+		_, err = x.retryPendingDefenderExclusion(ctx, client, row.Key, "")
 		return nil, err
 	}
 	parent, err := openInstallRoot(filepath.Dir(filepath.Dir(destination)))
@@ -274,13 +211,15 @@ func (x *XXMI) reconcileVerifiedCacheDLLs(ctx context.Context, pkg, version stri
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		attempt, _ := ctx.Value(dllExclusionKey{}).(*dllExclusionConfirmation)
-		if attempt != nil && attempt.elevationDeclined.Load() {
+		attempt := exclusionAttempt(ctx)
+		if attempt != nil && (attempt.elevationDeclined.Load() || attempt.unavailable.Load()) {
 			break
 		}
 		request := elevated.XXMIDLLExclusion{Package: pkg, Version: version, File: name}
 		err := x.reconcileCachedDLLExclusion(ctx, client, request, pending)
-		noteDefenderElevationDeclined(ctx, err)
+		if errors.Is(err, windows.ERROR_CANCELLED) || errors.Is(err, context.Canceled) {
+			return err
+		}
 		x.reportCleanup(err, "reconcile-xxmi-cache-defender-exclusion")
 	}
 	return ctx.Err()

@@ -252,7 +252,7 @@ func (s *App) launchFailed(key string, err error) {
 	if infra.IsCancellationError(err) {
 		return
 	}
-	if xxmi.IsAntivirusBlockedFile(err) {
+	if xxmiSecurityMessageKey(err) != "" {
 		s.xxmiFail(err, "start-game", map[string]any{"importer": key}, "")
 		return
 	}
@@ -320,7 +320,7 @@ func (s *App) confirmBlocker() {
 				s.toast(nil, kit.ToastWarning, warning, "")
 			}
 			if err != nil {
-				if xxmi.IsAntivirusBlockedFile(err) {
+				if xxmiSecurityMessageKey(err) != "" {
 					g.closeDialog()
 				} else if kind := launchDialog(err.Error()); kind != "" {
 					g.dialog = kind
@@ -483,7 +483,6 @@ func (s *Shell) launchGuardDialogs(cx *fairy.Cx) {
 	if g.textures != nil {
 		s.texturesDialog(cx)
 	}
-	s.dllExclusionDialog(cx)
 }
 
 // installLaunchUpdates installs the offered updates and launches; like the automatic update, a failed install

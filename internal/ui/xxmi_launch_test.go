@@ -50,20 +50,21 @@ func TestLaunchDialog(t *testing.T) {
 	}
 }
 
-func TestLaunchFailureDoesNotOfferRepairForAntivirusBlock(t *testing.T) {
+func TestLaunchFailureDoesNotOfferRepairForSecurityErrors(t *testing.T) {
 	for _, tt := range []struct {
 		name string
-		code windows.Errno
+		err  error
 	}{
-		{"blocked", windows.ERROR_VIRUS_INFECTED},
-		{"removed", windows.ERROR_VIRUS_DELETED},
+		{"blocked", &fs.PathError{Op: "statat", Path: "d3d11.dll", Err: windows.ERROR_VIRUS_INFECTED}},
+		{"removed", &fs.PathError{Op: "statat", Path: "d3d11.dll", Err: windows.ERROR_VIRUS_DELETED}},
+		{"Defender state unknown", xxmi.ErrDefenderOperation},
+		{"verification failed", xxmi.ErrLibsVerification},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			app := App{xxmiOperations: newXXMIOperations()}
-			cause := &fs.PathError{Op: "statat", Path: "d3d11.dll", Err: tt.code}
-			app.launchFailed("ZZMI", fmt.Errorf("%s: %w", xxmi.LaunchBlockerRuntime, cause))
+			app.launchFailed("ZZMI", fmt.Errorf("%s: %w", xxmi.LaunchBlockerRuntime, tt.err))
 			if guard := &app.xxmiOperations.guard; guard.importer != "" {
-				t.Fatalf("opened %s dialog for %s after antivirus block", guard.dialog, guard.importer)
+				t.Fatalf("opened %s dialog for %s after %v", guard.dialog, guard.importer, tt.err)
 			}
 		})
 	}

@@ -117,6 +117,7 @@ func (x *XXMI) deployRuntime(
 	action runtimeDeploymentAction,
 	lease *elevated.FileLease,
 ) (runtimeDeployment, error) {
+	ctx = withDLLExclusionAttempt(ctx)
 	cacheRoot, err := x.cacheRoot()
 	if err != nil {
 		return runtimeDeployment{}, err

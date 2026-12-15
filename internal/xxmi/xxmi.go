@@ -138,7 +138,6 @@ type externalImporter struct {
 type XXMI struct {
 	defender                     libsDefender
 	defenderMu                   sync.Mutex
-	defenderConsentMu            sync.Mutex
 	defenderWake                 chan struct{}
 	compressUncompressedTextures launchTextureCompressor
 	findImporterLockingProcesses func(context.Context, string) []platform.ProcessInfo

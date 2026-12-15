@@ -84,6 +84,7 @@ type Overview struct {
 	Configured             bool         `json:"configured"`
 	Root                   string       `json:"root"`
 	DefenderAutoExclusions bool         `json:"defenderAutoExclusions"`
+	DefenderCleanupPending bool         `json:"defenderCleanupPending"`
 	// SharedLibsVersion is empty while importers following the shared version use the latest release.
 	SharedLibsVersion string `json:"sharedLibsVersion"`
 	// SharedCustomDLL is the custom d3d11.dll for importers that follow the shared provider, or empty.
@@ -180,6 +181,15 @@ func (x *XXMI) GetOverview(ctx context.Context) (Overview, error) {
 	if overview.DefenderAutoExclusions, err = defenderExclusionsEnabled(ctx, client); err != nil {
 		return Overview{}, err
 	}
+	prefix := defenderPendingPrefix
+	if !overview.DefenderAutoExclusions {
+		prefix = defenderPrefix
+	}
+	records, err := client.AppState.ListByPrefix(ctx, prefix)
+	if err != nil {
+		return Overview{}, err
+	}
+	overview.DefenderCleanupPending = len(records) != 0
 	if sharedLibs != nil {
 		overview.SharedLibsVersion = normalizeVersion(*sharedLibs)
 	}

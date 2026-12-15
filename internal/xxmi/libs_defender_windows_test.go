@@ -14,22 +14,230 @@ import (
 
 	"nahida.live/desktop/internal/db"
 	"nahida.live/desktop/internal/elevated"
+	"nahida.live/desktop/internal/infra"
 	"nahida.live/desktop/internal/platform"
 )
 
+func TestDefenderInstallationPolicy(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		set, enabled bool
+		wantAttempts int
+	}{
+		{name: "default"},
+		{name: "explicitly disabled", set: true},
+		{name: "unavailable", set: true, enabled: true, wantAttempts: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := t.Context()
+			dll := testCustomDLLImage("official")
+			service, client, _ := newProviderTestService(t, []providerTestRelease{
+				{
+					tag:    "v2.0.0",
+					data:   dll,
+					digest: providerTestDigest(dll),
+					companions: map[string][]byte{
+						providerLoaderName:   testCustomDLLImage("loader"),
+						providerCompilerName: testCustomDLLImage("compiler"),
+					},
+				},
+			})
+			if tc.set {
+				if err := service.SetDefenderAutoExclusions(ctx, tc.enabled); err != nil {
+					t.Fatal(err)
+				}
+			}
+			attempts := 0
+			service.defender.exclude = func(context.Context, elevated.XXMIDLLExclusion, elevated.RecordXXMIDLLExclusion) (
+				elevated.FinishXXMIDLLExclusion, error,
+			) {
+				attempts++
+				return nil, elevated.ErrDefenderUnavailable
+			}
+			if err := service.SetSharedLibsProvider(ctx, "myparsleycat"); err != nil {
+				t.Fatal(err)
+			}
+			assertFileContent(t, filepath.Join(providerTestCache(t, service, "2.0.0"), customDLLName), string(dll))
+			if attempts != tc.wantAttempts {
+				t.Fatalf("helper calls = %d, want %d", attempts, tc.wantAttempts)
+			}
+			rows, err := client.AppState.ListByPrefix(ctx, "xxmi:defender-")
+			if err != nil || len(rows) != 0 {
+				t.Fatalf("unexpected ownership: %v, %v", rows, err)
+			}
+		})
+	}
+}
+
+func TestDefenderDisableRetriesCleanup(t *testing.T) {
+	ctx := t.Context()
+	service, client, _ := newProviderTestService(t, nil)
+	enableDefenderForTest(t, service)
+	key := defenderImporterPrefix + "SRMI"
+	if err := client.AppState.Upsert(ctx, key, t.TempDir(), ""); err != nil {
+		t.Fatal(err)
+	}
+	service.defender.removeImporter = func(context.Context, string) error { return elevated.ErrDefenderUnavailable }
+	if err := service.SetDefenderAutoExclusions(ctx, false); !errors.Is(err, elevated.ErrDefenderUnavailable) {
+		t.Fatalf("disable: %v", err)
+	}
+	overview, err := service.GetOverview(ctx)
+	if err != nil || overview.DefenderAutoExclusions {
+		t.Fatalf("automatic exclusions after failed cleanup = %v, %v", overview.DefenderAutoExclusions, err)
+	}
+	if !overview.DefenderCleanupPending {
+		t.Fatal("unremoved exclusion is not visible")
+	}
+	service.defender.removeImporter = func(context.Context, string) error { return nil }
+	if err := service.SetDefenderAutoExclusions(ctx, false); err != nil {
+		t.Fatal(err)
+	}
+	overview, err = service.GetOverview(ctx)
+	if err != nil || overview.DefenderCleanupPending || overview.DefenderAutoExclusions {
+		t.Fatalf(
+			"retry: pending %v, enabled %v, %v",
+			overview.DefenderCleanupPending,
+			overview.DefenderAutoExclusions,
+			err,
+		)
+	}
+}
+
+func TestDefenderDeclineStopsSharedDownload(t *testing.T) {
+	ctx := t.Context()
+	var releases []providerTestRelease
+	for _, version := range []string{"2.0.1", "2.0.0"} {
+		dll := testCustomDLLImage(version)
+		releases = append(releases, providerTestRelease{
+			tag: "v" + version, data: dll, digest: providerTestDigest(dll),
+			companions: map[string][]byte{
+				providerLoaderName:   testCustomDLLImage("loader"),
+				providerCompilerName: testCustomDLLImage("compiler"),
+			},
+		})
+	}
+	service, _, _ := newProviderTestService(t, releases)
+	enableDefenderForTest(t, service)
+	cfg, err := DefaultImporterConfig("ZZMI", t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Enabled, cfg.Mode, cfg.XXMIVersion = true, RuntimeXXMI, VersionPin{Pinned: "2.0.0"}
+	if err := service.SaveImporterConfig(ctx, "ZZMI", cfg); err != nil {
+		t.Fatal(err)
+	}
+
+	var calls []string
+	service.defender.exclude = func(_ context.Context, request elevated.XXMIDLLExclusion,
+		_ elevated.RecordXXMIDLLExclusion,
+	) (elevated.FinishXXMIDLLExclusion, error) {
+		calls = append(calls, request.Version)
+		return nil, windows.ERROR_CANCELLED
+	}
+	err = service.SetSharedLibsProvider(ctx, "myparsleycat")
+	if !errors.Is(err, windows.ERROR_CANCELLED) || !infra.IsCancellationError(err) || len(calls) != 1 {
+		t.Fatalf("requested versions %v, err=%v", calls, err)
+	}
+}
+
+func TestDefenderDisableStopsAfterCancellation(t *testing.T) {
+	ctx := t.Context()
+	service, client, _ := newProviderTestService(t, nil)
+	enableDefenderForTest(t, service)
+	key := defenderImporterPrefix + "SRMI"
+	folder := t.TempDir()
+	if err := client.AppState.Upsert(ctx, key, folder, ""); err != nil {
+		t.Fatal(err)
+	}
+	prior := pendingDLLExclusion{
+		Target: elevated.XXMIDLLExclusion{
+			ImporterFolder: folder, File: customDLLName, Staging: installTemporaryName(installWriteTempPrefix),
+		},
+		Ownership: elevated.XXMIDLLExclusionOwnership{Staging: true},
+		Confirmed: true,
+	}
+	if err := prior.persist(ctx, client, defenderPendingPrefix+key+":test"); err != nil {
+		t.Fatal(err)
+	}
+
+	service.defender.removePending = func(context.Context, elevated.XXMIDLLExclusion, elevated.XXMIDLLExclusionOwnership) (
+		*elevated.XXMIDLLExclusionOwnership, error,
+	) {
+		return nil, windows.ERROR_CANCELLED
+	}
+	calls := 0
+	service.defender.removeImporter = func(context.Context, string) error {
+		calls++
+		return windows.ERROR_CANCELLED
+	}
+	err := service.SetDefenderAutoExclusions(ctx, false)
+	if !errors.Is(err, windows.ERROR_CANCELLED) || calls != 0 || !infra.IsCancellationError(err) {
+		t.Fatalf("additional calls after cancel=%d err=%v", calls, err)
+	}
+	overview, err := service.GetOverview(ctx)
+	if err != nil || !overview.DefenderCleanupPending || overview.DefenderAutoExclusions {
+		t.Fatalf("pending=%t enabled=%t err=%v", overview.DefenderCleanupPending, overview.DefenderAutoExclusions, err)
+	}
+}
+
+func TestDefenderUnavailableKeepsPriorCleanupRequired(t *testing.T) {
+	ctx := t.Context()
+	dll := testCustomDLLImage("official")
+	service, client, _ := newProviderTestService(t, []providerTestRelease{{
+		tag: "v2.0.0", data: dll, digest: providerTestDigest(dll),
+		companions: map[string][]byte{
+			providerLoaderName: testCustomDLLImage("loader"), providerCompilerName: testCustomDLLImage("compiler"),
+		},
+	}})
+	enableDefenderForTest(t, service)
+	prior := pendingDLLExclusion{
+		Target:    elevated.XXMIDLLExclusion{Package: providerTestPackage, Version: "2.0.0", File: providerLoaderName},
+		Ownership: elevated.XXMIDLLExclusionOwnership{Final: true},
+		Confirmed: true,
+	}
+	row, err := defenderCacheExclusion(prior.Target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := prior.persist(ctx, client, defenderPendingPrefix+row.Key+":test"); err != nil {
+		t.Fatal(err)
+	}
+	service.defender.exclude = func(context.Context, elevated.XXMIDLLExclusion, elevated.RecordXXMIDLLExclusion) (
+		elevated.FinishXXMIDLLExclusion, error,
+	) {
+		return nil, elevated.ErrDefenderUnavailable
+	}
+	removals := 0
+	service.defender.removePending = func(context.Context, elevated.XXMIDLLExclusion, elevated.XXMIDLLExclusionOwnership) (
+		*elevated.XXMIDLLExclusionOwnership, error,
+	) {
+		removals++
+		return nil, errors.New("prior cleanup failed")
+	}
+
+	err = service.SetSharedLibsProvider(ctx, "myparsleycat")
+	if !errors.Is(err, ErrDefenderOperation) || removals != 1 {
+		t.Errorf("install=%v, cleanup calls=%d", err, removals)
+	}
+	overview, err := service.GetOverview(ctx)
+	if err != nil || !overview.DefenderCleanupPending || !overview.DefenderAutoExclusions {
+		t.Fatalf("pending=%t enabled=%t err=%v", overview.DefenderCleanupPending, overview.DefenderAutoExclusions, err)
+	}
+}
+
+func enableDefenderForTest(t *testing.T, service *XXMI) {
+	t.Helper()
+	if err := service.SetDefenderAutoExclusions(t.Context(), true); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestProviderVerifiesAndProtectsDLLBeforeFirstWrite(t *testing.T) {
 	for _, tc := range []struct {
-		name        string
-		unattested  string
-		disabled    bool
-		canceled    bool
-		skipped     bool
-		wantPrompts int
+		name       string
+		unattested string
 	}{
-		{name: "enabled by default"},
-		{name: "enable after turning off", disabled: true, wantPrompts: 1},
-		{name: "declined", disabled: true, canceled: true, wantPrompts: 1},
-		{name: "without exclusion", disabled: true, skipped: true, wantPrompts: 1},
+		{name: "enabled"},
 		{name: "unverified DLL", unattested: customDLLName},
 		{name: "unverified companion", unattested: "dxil.dll"},
 	} {
@@ -42,16 +250,12 @@ func TestProviderVerifiesAndProtectsDLLBeforeFirstWrite(t *testing.T) {
 					unattested: tc.unattested == customDLLName, unattestedFile: tc.unattested},
 				{tag: "v0.2.1", data: next, digest: providerTestDigest(next)},
 			})
-			if tc.disabled {
-				if err := service.SetDefenderAutoExclusions(t.Context(), false); err != nil {
-					t.Fatal(err)
-				}
-			}
+			ctx := t.Context()
 			cache := providerTestCache(t, service, "0.2.0")
 			assertNoDLL := func() {
 				matches, err := filepath.Glob(filepath.Join(filepath.Dir(cache), "*.tmp-*", "*.dll*"))
 				if err != nil || len(matches) != 0 {
-					t.Fatalf("DLL reached the disk before verification and consent: %v, error = %v", matches, err)
+					t.Fatalf("DLL reached the disk before verification: %v, error = %v", matches, err)
 				}
 			}
 			service.eventEmit = func(name string, values ...any) {
@@ -59,25 +263,8 @@ func TestProviderVerifiesAndProtectsDLLBeforeFirstWrite(t *testing.T) {
 					assertNoDLL()
 				}
 			}
-			prompts := 0
-			ctx := WithDLLExclusionConfirmation(
-				t.Context(),
-				func(_ context.Context, item DLLExclusion) DLLExclusionDecision {
-					prompts++
-					assertNoDLL()
-					if item.Path != filepath.Join(cache, customDLLName) {
-						t.Fatalf("unexpected target %+v", item)
-					}
-					if tc.canceled {
-						return DLLExclusionCanceled
-					}
-					if tc.skipped {
-						return DLLExclusionSkipped
-					}
-					return DLLExclusionApproved
-				},
-			)
 			var applied, removed []string
+			enableDefenderForTest(t, service)
 			service.defender.exclude = func(_ context.Context, request elevated.XXMIDLLExclusion,
 				reserve elevated.RecordXXMIDLLExclusion,
 			) (elevated.FinishXXMIDLLExclusion, error) {
@@ -105,10 +292,7 @@ func TestProviderVerifiesAndProtectsDLLBeforeFirstWrite(t *testing.T) {
 			}
 
 			err := service.EnsureLibsProvider(ctx, "myparsleycat", "0.2.0")
-			if prompts != tc.wantPrompts {
-				t.Fatalf("prompts = %d, error = %v", prompts, err)
-			}
-			if tc.canceled || tc.unattested != "" {
+			if tc.unattested != "" {
 				if err == nil || len(applied) != 0 {
 					t.Fatalf("install error = %v, exclusions = %v", err, applied)
 				}
@@ -126,11 +310,8 @@ func TestProviderVerifiesAndProtectsDLLBeforeFirstWrite(t *testing.T) {
 			}
 			assertFileContent(t, filepath.Join(providerTestCache(t, service, "0.2.1"), customDLLName), string(next))
 			want := []string{"0.2.0:d3d11.dll", "0.2.0:dxil.dll", "0.2.1:d3d11.dll"}
-			if tc.skipped {
-				want = nil
-			}
-			if prompts != tc.wantPrompts || !slices.Equal(applied, want) {
-				t.Fatalf("prompts = %d, exclusions = %v", prompts, applied)
+			if !slices.Equal(applied, want) {
+				t.Fatalf("exclusions = %v", applied)
 			}
 			if err := service.SetDefenderAutoExclusions(ctx, false); err != nil || !slices.Equal(removed, want) {
 				t.Fatalf("remove automatic exclusions: %v, removed = %v", err, removed)
@@ -207,6 +388,7 @@ func TestProviderUpdateReplacesBlockedCacheWithoutDefenderEvents(t *testing.T) {
 		return nil, &os.PathError{Op: "open", Path: dllPath, Err: windows.ERROR_VIRUS_INFECTED}
 	}
 	kept := 0
+	enableDefenderForTest(t, service)
 	service.defender.exclude = func(_ context.Context, files elevated.XXMIDLLExclusion,
 		reserve elevated.RecordXXMIDLLExclusion,
 	) (elevated.FinishXXMIDLLExclusion, error) {
@@ -253,6 +435,7 @@ func TestUnsafeModeRetainsOnlyOfficialImporterExclusion(t *testing.T) {
 	}
 	var kept []bool
 	removed := 0
+	enableDefenderForTest(t, service)
 	service.defender.exclude = func(_ context.Context, target elevated.XXMIDLLExclusion,
 		reserve elevated.RecordXXMIDLLExclusion,
 	) (elevated.FinishXXMIDLLExclusion, error) {
@@ -558,6 +741,7 @@ func testFailedDefenderApply(t *testing.T, confirmed bool) {
 	ownership := elevated.XXMIDLLExclusionOwnership{Final: true, Staging: true}
 	var reserved elevated.XXMIDLLExclusion
 	applyErr := errors.New("Defender apply and immediate cleanup failed")
+	enableDefenderForTest(t, service)
 	service.defender.exclude = func(ctx context.Context, target elevated.XXMIDLLExclusion,
 		reserve elevated.RecordXXMIDLLExclusion,
 	) (elevated.FinishXXMIDLLExclusion, error) {
@@ -624,6 +808,7 @@ func TestVerifiedProviderCacheReconcilesLostDefenderFinish(t *testing.T) {
 				tag: "v" + version, data: dll, digest: providerTestDigest(dll),
 			}})
 			attempts := 0
+			enableDefenderForTest(t, service)
 			service.defender.exclude = func(_ context.Context, target elevated.XXMIDLLExclusion,
 				record elevated.RecordXXMIDLLExclusion,
 			) (elevated.FinishXXMIDLLExclusion, error) {
@@ -743,6 +928,7 @@ func TestStagingOnlyCacheStateDoesNotPromptBeforeImporterDeployment(t *testing.T
 		cleanup++
 		return nil, windows.ERROR_CANCELLED
 	}
+	enableDefenderForTest(t, service)
 	service.defender.exclude = func(_ context.Context, target elevated.XXMIDLLExclusion,
 		record elevated.RecordXXMIDLLExclusion,
 	) (elevated.FinishXXMIDLLExclusion, error) {
@@ -874,6 +1060,7 @@ func TestRuntimeRepairProceedsWhenPriorDefenderStagingCleanupFails(t *testing.T)
 		return nil, windows.ERROR_CANCELLED
 	}
 	var fresh elevated.XXMIDLLExclusion
+	enableDefenderForTest(t, service)
 	service.defender.exclude = func(_ context.Context, target elevated.XXMIDLLExclusion,
 		record elevated.RecordXXMIDLLExclusion,
 	) (elevated.FinishXXMIDLLExclusion, error) {
@@ -957,6 +1144,7 @@ func testRestoreOfficialDLLExclusion(t *testing.T, dropReply bool) {
 	var attempts, recovered int
 	var stageInfo os.FileInfo
 	active := false
+	enableDefenderForTest(t, service)
 	service.defender.exclude = func(_ context.Context, target elevated.XXMIDLLExclusion,
 		reserve elevated.RecordXXMIDLLExclusion,
 	) (elevated.FinishXXMIDLLExclusion, error) {
@@ -1071,6 +1259,7 @@ func TestRestoreOfficialDLLPreservesRuntimeOnFailure(t *testing.T) {
 			inactive := errors.New("staging exclusion is inactive")
 			service.findProcess = noGameProcess
 			var staged string
+			enableDefenderForTest(t, service)
 			service.defender.exclude = func(_ context.Context, target elevated.XXMIDLLExclusion,
 				_ elevated.RecordXXMIDLLExclusion,
 			) (elevated.FinishXXMIDLLExclusion, error) {
@@ -1153,6 +1342,7 @@ func TestProviderUpdateHandlesDeclinedElevationAndPendingStagingCleanup(t *testi
 				t.Fatal(err)
 			}
 			attempts := 0
+			enableDefenderForTest(t, service)
 			service.defender.exclude = func(_ context.Context, target elevated.XXMIDLLExclusion,
 				record elevated.RecordXXMIDLLExclusion,
 			) (elevated.FinishXXMIDLLExclusion, error) {

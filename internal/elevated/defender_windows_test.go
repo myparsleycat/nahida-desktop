@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net"
 	"os"
 	"os/exec"
@@ -133,6 +132,52 @@ func TestDefenderRequestAllowsSlowHelperResponse(t *testing.T) {
 	})
 }
 
+func TestDefenderUnknownApplyPreservesPlan(t *testing.T) {
+	t.Parallel()
+	clientPipe, serverPipe := net.Pipe()
+	defer func() { _ = clientPipe.Close() }()
+	client := &Client{conn: clientPipe, secret: "test"}
+	done := make(chan error, 1)
+	go func() {
+		defer func() { _ = serverPipe.Close() }()
+		for _, payload := range []json.RawMessage{
+			json.RawMessage(`{"ID":1,"Ownership":{"Final":true}}`),
+			json.RawMessage(`{"Ownership":{},"Failure":"process terminated before acknowledgement"}`),
+		} {
+			request, err := readMessage(serverPipe)
+			if err != nil {
+				done <- err
+				return
+			}
+			if err = writeMessage(
+				serverPipe,
+				message{Version: protocolVersion, ID: request.ID, OK: true, Payload: payload},
+			); err != nil {
+				done <- err
+				return
+			}
+		}
+		done <- nil
+	}()
+
+	var last XXMIDLLExclusionOwnership
+	var confirmed bool
+	_, err := client.BeginXXMIDLLExclusion(
+		t.Context(),
+		XXMIDLLExclusion{File: "d3d11.dll"},
+		func(ownership XXMIDLLExclusionOwnership, applied bool) error {
+			last, confirmed = ownership, applied
+			return nil
+		},
+	)
+	if serverErr := <-done; serverErr != nil {
+		t.Fatal(serverErr)
+	}
+	if err == nil || errors.Is(err, ErrDefenderUnavailable) || !last.Final || confirmed {
+		t.Fatalf("uncertain result: ownership=%+v confirmed=%v err=%v", last, confirmed, err)
+	}
+}
+
 func TestDefenderFinishCannotUseReplacementHelperSession(t *testing.T) {
 	t.Parallel()
 	startPipe := func() (net.Conn, <-chan bool) {
@@ -236,6 +281,23 @@ func TestDefenderPreferencePowerShellLoadsModuleAndPreservesErrorText(t *testing
 	}
 }
 
+func TestDefenderPlanWithoutManagementModule(t *testing.T) {
+	cmd, err := defenderPreferenceCommand(t.Context(), "", "", planDefenderExclusionsScript)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd.Env = append(cmd.Env, "NAHIDA_DEFENDER_MODULE="+filepath.Join(t.TempDir(), "Defender.psd1"))
+	_, err = planDefenderExclusions(t.Context(), cmd, "", "")
+	if err == nil || !strings.Contains(err.Error(), "Modules_ModuleNotFound") {
+		t.Fatalf("module fixture: %v", err)
+	}
+	handler, _ := NewXXMIDLLExclusionHandler()
+	code, _ := handler.classify(err)
+	if code != ErrDefenderUnavailable.Error() {
+		t.Fatalf("missing Defender module classified as %q", code)
+	}
+}
+
 func TestDefenderPreferenceReportsUnavailableBeforeChanges(t *testing.T) {
 	t.Parallel()
 	for _, test := range []struct {
@@ -246,7 +308,8 @@ func TestDefenderPreferenceReportsUnavailableBeforeChanges(t *testing.T) {
 		unavailable bool
 	}{
 		{"plan with disabled service", planDefenderExclusionsScript, "", "HRESULT 0x800106ba", true},
-		{"access denied", planDefenderExclusionsScript, "", "HRESULT 0x80070005", false},
+		{"access denied during lookup", planDefenderExclusionsScript, "", "HRESULT 0x80070005", true},
+		{"access denied during removal", removeDefenderFileExclusionScript, "", "HRESULT 0x80070005", false},
 		{"remove with disabled service", removeDefenderFileExclusionScript, "", "HRESULT 0x800106ba", true},
 		{"service disabled after removal", removeDefenderFileExclusionScript, "after-write", "HRESULT 0x800106ba", false},
 	} {
@@ -272,12 +335,16 @@ function Remove-MpPreference {
 			const utility = "Microsoft.PowerShell.Utility"
 			module := filepath.Join(filepath.Dir(cmd.Path), "Modules", utility, utility+".psd1")
 			cmd.Env = append(cmd.Env, "NAHIDA_DEFENDER_MODULE="+module)
-			output, err := cmd.CombinedOutput()
-			if err == nil || !strings.Contains(string(output), detail) {
-				t.Fatalf("PowerShell error = %v, output = %s", err, output)
+			if test.script == planDefenderExclusionsScript {
+				_, err = planDefenderExclusions(t.Context(), cmd, test.phase, test.errorID)
+			} else {
+				_, err = defenderPreferenceOutput(cmd)
+			}
+			if err == nil || !strings.Contains(err.Error(), detail) {
+				t.Fatalf("PowerShell error = %v", err)
 			}
 			handler, _ := NewXXMIDLLExclusionHandler()
-			code, messageText := handler.classify(fmt.Errorf("%w: %s", err, output))
+			code, messageText := handler.classify(err)
 			_, err = callDefender(t.Context(), func(context.Context, string, json.RawMessage) (json.RawMessage, error) {
 				return nil, elevatedHelperError(message{ErrorCode: code, Error: messageText})
 			}, xxmiExclusionRequest{}, time.Second)

@@ -2638,6 +2638,23 @@ func TestSelfContainedProviderReleaseNeedsNoSignedLibraries(t *testing.T) {
 		}
 	})
 
+	t.Run("stored provenance rejected after publication", func(t *testing.T) {
+		service, _, _ := newProviderTestService(t, []providerTestRelease{release})
+		verify := service.verifyProvenance
+		service.verifyProvenance = func(
+			ctx context.Context, claim provenanceClaim, bundles []json.RawMessage, source trustSource,
+		) (json.RawMessage, error) {
+			if source == trustStored {
+				return nil, provenance.ErrUnverified
+			}
+			return verify(ctx, claim, bundles, source)
+		}
+		err := service.EnsureLibsProvider(ctx, "myparsleycat", "2.0.0")
+		if !errors.Is(err, ErrLibsVerification) || !errors.Is(err, provenance.ErrUnverified) {
+			t.Fatalf("provider verification error = %v", err)
+		}
+	})
+
 	t.Run("unattested loader", func(t *testing.T) {
 		unattested := release
 		unattested.unattestedFile = providerLoaderName

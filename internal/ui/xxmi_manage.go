@@ -331,17 +331,35 @@ func (s *Shell) builtinOptions() []*fairy.El {
 				func(on bool) { s.setSetting(setting.KeyXXMIIncludePrereleases, on) }, false))
 	}
 	const defenderAction = "set-defender-auto-exclusions"
+	defenderBusy := x.busy[defenderAction] || !x.overview.current
+	setDefender := func(enabled bool) {
+		s.xxmiAction(defenderAction, func(ctx context.Context) error {
+			return s.deps.XXMI.SetDefenderAutoExclusions(ctx, enabled)
+		}, nil, nil)
+	}
 	rows = append(rows, toggleRow(
 		T(prefix+"defenderAutoExclusions"),
 		T(prefix+"defenderAutoExclusionsDescription"),
-		ov.DefenderAutoExclusions,
-		func(enabled bool) {
-			s.xxmiAction(defenderAction, func(ctx context.Context) error {
-				return s.deps.XXMI.SetDefenderAutoExclusions(ctx, enabled)
-			}, nil, nil)
-		},
-		x.busy[defenderAction] || !x.overview.current,
+		ov.DefenderAutoExclusions, setDefender, defenderBusy,
 	))
+	if ov.DefenderCleanupPending && ov.DefenderAutoExclusions {
+		rows = append(rows, xxmiAlert(lucide.TriangleAlert, false, "", T(prefix+"defenderCleanupIncomplete")))
+	} else if ov.DefenderCleanupPending {
+		rows = append(rows, xxmiAlert(
+			lucide.TriangleAlert,
+			false,
+			"",
+			T(prefix+"defenderCleanupPending"),
+			kit.Button(
+				T(prefix+"defenderRetryCleanup"),
+				func() { setDefender(false) },
+				kit.Ghost,
+				kit.Small,
+				kit.Disabled(defenderBusy),
+				kit.Loading(x.busy[defenderAction]),
+			),
+		))
+	}
 
 	applyingProvider, applyingVersion := x.busy["set-shared-provider"], x.busy["set-shared-version"]
 	applying := applyingProvider || applyingVersion || x.busy["libs-download:"+sharedLibsScope]

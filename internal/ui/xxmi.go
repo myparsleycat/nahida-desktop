@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"net/url"
 	"os"
 	"slices"
 	"strings"
@@ -16,7 +17,9 @@ import (
 	"github.com/myparsleycat/fairy/kit"
 	"github.com/myparsleycat/fairy/motion"
 	"github.com/myparsleycat/fairy/svg"
+	"golang.org/x/sys/windows"
 
+	"nahida.live/desktop/internal/github"
 	"nahida.live/desktop/internal/infra"
 	"nahida.live/desktop/internal/modruntime"
 	"nahida.live/desktop/internal/platform"
@@ -184,7 +187,6 @@ type xxmiScreen struct {
 type xxmiOperations struct {
 	busy           map[string]bool
 	guard          launchGuard
-	dllPrompts     []*dllExclusionPrompt
 	launchWarned   map[string]bool
 	launchFailures map[string][]string
 
@@ -399,6 +401,9 @@ func (s *Shell) setXXMIRunning(running map[string]bool) {
 
 func (a *App) registerXXMIOperationEvents() {
 	on := a.deps.Events.On
+	on("xxmi:defender-unavailable", func([]any) {
+		a.toast(nil, kit.ToastWarning, T("page.setting.xxmi.builtin.defenderUnavailable"), "")
+	})
 	on("xxmi:launch-progress", func(data []any) {
 		if progress, ok := first(data).(xxmi.LaunchProgress); ok {
 			a.xxmiLaunchProgress(progress)
@@ -511,11 +516,8 @@ func (s *App) xxmiFail(err error, operation string, fields map[string]any, messa
 		return
 	}
 	err = infra.ReportError(s.deps.Log, err, "XXMI", infra.Diagnostic{Operation: operation, Fields: fields})
-	switch {
-	case xxmi.IsAntivirusBlockedFile(err):
-		message = T("page.setting.xxmi.builtin.antivirusFileBlocked")
-	case message == "":
-		message = err.Error()
+	if message == "" || xxmiSecurityMessageKey(err) != "" || errors.Is(err, xxmi.ErrLibsNotCached) {
+		message = xxmiFailureMessage(err)
 	}
 	detail := ""
 	var rollback *xxmi.RuntimeRestoreRollbackError
@@ -526,6 +528,41 @@ func (s *App) xxmiFail(err error, operation string, fields map[string]any, messa
 		}
 	}
 	s.toast(nil, kit.ToastError, message, detail)
+}
+
+func xxmiSecurityMessageKey(err error) string {
+	switch {
+	case errors.Is(err, xxmi.ErrDefenderCleanupPending):
+		return "defenderCleanupPending"
+	case xxmi.IsAntivirusBlockedFile(err):
+		return "antivirusFileBlocked"
+	case errors.Is(err, xxmi.ErrDefenderOperation):
+		return "defenderFailed"
+	case errors.Is(err, xxmi.ErrLibsVerification):
+		return "libsVerificationFailed"
+	}
+	return ""
+}
+
+func xxmiFailureMessage(err error) string {
+	const prefix = "page.setting.xxmi.builtin."
+	switch key := xxmiSecurityMessageKey(err); {
+	case key != "":
+		return T(prefix + key)
+	case errors.Is(err, windows.ERROR_DISK_FULL), errors.Is(err, windows.ERROR_HANDLE_DISK_FULL):
+		return T(prefix + "diskFull")
+	}
+	var request *url.Error
+	var status *github.StatusError
+	var download *infra.DownloadHTTPError
+	var httpErr *infra.HTTPError
+	if errors.As(err, &request) || errors.As(err, &status) || errors.As(err, &download) || errors.As(err, &httpErr) {
+		return T(prefix + "networkFailed")
+	}
+	if path, ok := errors.AsType[*os.PathError](err); ok && errors.Is(path, os.ErrPermission) {
+		return T(prefix+"fileDenied", "path", path.Path)
+	}
+	return err.Error()
 }
 
 // libsDownloadAlert shows the failed download of a release the libraries selection of scope deploys, or a selection
@@ -550,9 +587,9 @@ func (s *Shell) libsDownloadAlert(scope string, disabled bool) *fairy.El {
 		if scope == sharedLibsScope && !s.xxmi.sharedLibsUncached {
 			return nil
 		}
-		detail = failure.err.Error()
+		detail = xxmiFailureMessage(failure.err)
 	case failure.value != nil:
-		detail = failure.value.Release + ": " + failure.value.Err.Error()
+		detail = failure.value.Release + ": " + xxmiFailureMessage(failure.value.Err)
 	default:
 		return nil
 	}
@@ -618,61 +655,7 @@ func (s *Shell) xxmiAction(id string, work func(context.Context) error, done fun
 }
 
 func (a *App) backgroundXXMI(work func(context.Context)) {
-	runAfter(a.ctx, a.deps.Ready, func(ctx context.Context) {
-		work(xxmi.WithDLLExclusionConfirmation(ctx, a.confirmXXMIDLLExclusion))
-	})
-}
-
-type dllExclusionPrompt struct {
-	result chan xxmi.DLLExclusionDecision
-}
-
-func (a *App) confirmXXMIDLLExclusion(ctx context.Context, _ xxmi.DLLExclusion) xxmi.DLLExclusionDecision {
-	prompt := &dllExclusionPrompt{result: make(chan xxmi.DLLExclusionDecision, 1)}
-	fairy.Go(func() {
-		if ctx.Err() == nil {
-			a.xxmiOperations.dllPrompts = append(a.xxmiOperations.dllPrompts, prompt)
-		}
-	})
-	select {
-	case decision := <-prompt.result:
-		return decision
-	case <-ctx.Done():
-		fairy.Go(func() {
-			x := a.xxmiOperations
-			x.dllPrompts = slices.DeleteFunc(x.dllPrompts, func(p *dllExclusionPrompt) bool { return p == prompt })
-		})
-		return xxmi.DLLExclusionCanceled
-	}
-}
-
-func (s *Shell) dllExclusionDialog(cx *fairy.Cx) {
-	x := &s.xxmi
-	if len(x.dllPrompts) == 0 {
-		return
-	}
-	prompt := x.dllPrompts[0]
-	answer := func(decision xxmi.DLLExclusionDecision) {
-		if len(x.dllPrompts) != 0 && x.dllPrompts[0] == prompt {
-			x.dllPrompts = slices.Delete(x.dllPrompts, 0, 1)
-			prompt.result <- decision
-		}
-	}
-	const prefix = "page.setting.xxmi.builtin.defenderExclusion."
-	cancel := func() { answer(xxmi.DLLExclusionCanceled) }
-	kit.ShowDialog(cx, kit.DialogProps{
-		Title:       T(prefix + "title"),
-		Description: T(prefix + "description"),
-		Body:        kit.Button(T(prefix+"skip"), func() { answer(xxmi.DLLExclusionSkipped) }, kit.Ghost),
-		Width:       560,
-		Actions: []*fairy.El{
-			kit.Button(T("g.cancel"), cancel, kit.Ghost),
-			kit.Button(T(prefix+"continue"), func() { answer(xxmi.DLLExclusionApproved) }),
-		},
-		OnClose: cancel,
-		Alert:   true,
-		Key:     "xxmi.dll-exclusion",
-	})
+	runAfter(a.ctx, a.deps.Ready, work)
 }
 
 // pickFile shows the open dialog in the background and runs picked on the UI thread with the chosen paths.

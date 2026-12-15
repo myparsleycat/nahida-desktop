@@ -22,7 +22,7 @@ import (
 
 const OperationXXMIDLLExclusion = "xxmi.dll-exclusion"
 
-// ErrDefenderUnavailable marks a preference lookup rejected before any exclusion changes.
+// ErrDefenderUnavailable means no new exclusion remains from this attempt.
 var ErrDefenderUnavailable = errors.New("DEFENDER_UNAVAILABLE")
 
 const (
@@ -70,9 +70,10 @@ type xxmiExclusionReply struct {
 }
 
 type xxmiExclusionResult struct {
-	Ownership XXMIDLLExclusionOwnership
-	Retained  bool
-	Failure   string
+	Ownership  XXMIDLLExclusionOwnership
+	Retained   bool
+	RolledBack bool
+	Failure    string
 }
 
 func (client *Client) BeginXXMIDLLExclusion(
@@ -125,11 +126,19 @@ func (client *Client) BeginXXMIDLLExclusion(
 		_, cleanupErr := finish(false)
 		return nil, errors.Join(err, cleanupErr)
 	}
+
+	// An interrupted write can leave no acknowledgement. Keep the unconfirmed plan in that case.
+	if applied.Failure != "" && !applied.RolledBack && applied.Ownership == (XXMIDLLExclusionOwnership{}) {
+		return nil, errors.New(applied.Failure)
+	}
 	if err := record(applied.Ownership, true); err != nil {
 		_, cleanupErr := finish(false)
 		return nil, errors.Join(err, cleanupErr)
 	}
 	if applied.Failure != "" {
+		if applied.RolledBack && applied.Ownership == (XXMIDLLExclusionOwnership{}) {
+			return nil, fmt.Errorf("%w: %s", ErrDefenderUnavailable, applied.Failure)
+		}
 		return nil, errors.New(applied.Failure)
 	}
 	return finish, nil
@@ -217,8 +226,9 @@ func NewXXMIDLLExclusionHandler() (Handler, func() error) {
 	handler := Handler{
 		Timeout: defenderOperationTimeout,
 		Classify: func(err error) (string, string) {
-			if exited, ok := errors.AsType[*exec.ExitError](err); ok &&
-				uint32(exited.ExitCode()) == defenderUnavailableExitCode {
+			exited, ok := errors.AsType[*exec.ExitError](err)
+			if errors.Is(err, ErrDefenderUnavailable) ||
+				ok && uint32(exited.ExitCode()) == defenderUnavailableExitCode {
 				return ErrDefenderUnavailable.Error(), err.Error()
 			}
 			return "", err.Error()
@@ -280,7 +290,11 @@ func NewXXMIDLLExclusionHandler() (Handler, func() error) {
 		if err != nil {
 			return nil, err
 		}
-		planned, err := planDefenderExclusions(ctx, final, staging)
+		cmd, err := defenderPreferenceCommand(ctx, final, staging, planDefenderExclusionsScript)
+		if err != nil {
+			return nil, err
+		}
+		planned, err := planDefenderExclusions(ctx, cmd, final, staging)
 		if err != nil {
 			return nil, err
 		}
@@ -332,7 +346,8 @@ func (t *xxmiExclusionTransaction) apply(ctx context.Context) (json.RawMessage, 
 	if err == nil && t.planned.staging != "" {
 		t.added.staging, err = addDefenderFileExclusion(ctx, t.planned.staging)
 	}
-	if err == nil {
+	writesCompleted := err == nil
+	if writesCompleted {
 		err = verifyDefenderExclusions(ctx, t.verify)
 	}
 	if err != nil {
@@ -340,7 +355,9 @@ func (t *xxmiExclusionTransaction) apply(ctx context.Context) (json.RawMessage, 
 		defer cancel()
 		cleanupErr := t.added.removeOwned(cleanupCtx)
 		return json.Marshal(xxmiExclusionResult{
-			Ownership: t.added.ownership(), Failure: errors.Join(err, cleanupErr).Error(),
+			Ownership:  t.added.ownership(),
+			RolledBack: writesCompleted && cleanupErr == nil,
+			Failure:    errors.Join(err, cleanupErr).Error(),
 		})
 	}
 	return json.Marshal(xxmiExclusionResult{Ownership: t.added.ownership()})
@@ -364,10 +381,13 @@ if ($paths -notcontains $env:NAHIDA_DEFENDER_PATH -and
 if ($env:NAHIDA_DEFENDER_ENTRY -and $paths -notcontains $env:NAHIDA_DEFENDER_ENTRY -and
     $paths -notcontains ($env:NAHIDA_DEFENDER_ENTRY + '\:{PathType:file}')) { 'staging' }`
 
-func planDefenderExclusions(ctx context.Context, final, staging string) (xxmiExclusions, error) {
-	result, err := runDefenderPreference(ctx, final, staging, planDefenderExclusionsScript)
+func planDefenderExclusions(ctx context.Context, cmd *exec.Cmd, final, staging string) (xxmiExclusions, error) {
+	result, err := defenderPreferenceOutput(cmd)
 	if err != nil {
-		return xxmiExclusions{}, err
+		if ctx.Err() != nil {
+			return xxmiExclusions{}, ctx.Err()
+		}
+		return xxmiExclusions{}, fmt.Errorf("%w: %w", ErrDefenderUnavailable, err)
 	}
 	var planned xxmiExclusions
 	for line := range strings.Lines(result) {
@@ -743,6 +763,10 @@ func runDefenderPreference(ctx context.Context, path, entry, script string) (str
 	if err != nil {
 		return "", err
 	}
+	return defenderPreferenceOutput(cmd)
+}
+
+func defenderPreferenceOutput(cmd *exec.Cmd) (string, error) {
 	output, err := cmd.CombinedOutput()
 	result := string(output)
 	if err != nil {

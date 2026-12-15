@@ -387,6 +387,7 @@ func (x *XXMI) SaveImporterConfig(ctx context.Context, key string, cfg ImporterC
 
 // SaveImporterConfigWithLibraries keeps the downloaded releases protected until the selection is saved.
 func (x *XXMI) SaveImporterConfigWithLibraries(ctx context.Context, key string, cfg ImporterConfig) error {
+	ctx = withDLLExclusionAttempt(ctx)
 	x.updateMu.Lock()
 	defer x.updateMu.Unlock()
 

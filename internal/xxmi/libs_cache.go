@@ -19,6 +19,8 @@ import (
 
 const signedLibrarySizeLimit = 64 << 20
 
+var ErrLibsVerification = errors.New("XXMI_LIBS_VERIFICATION_FAILED")
+
 var xxmiLibraryFiles = []string{"3dmloader.dll", "d3d11.dll", "d3dcompiler_47.dll"}
 
 type xxmiLibraryManifest struct {
@@ -75,7 +77,7 @@ func (x *XXMI) ensureLibsVersionLocked(ctx context.Context, version string) (ret
 	}
 	signature := releaseSignature(release.Body)
 	if signature == "" {
-		return fmt.Errorf("XXMI libraries release %s is unsigned", version)
+		return fmt.Errorf("%w: XXMI libraries release %s is unsigned", ErrLibsVerification, version)
 	}
 	assetName := "XXMI-PACKAGE-v" + version + ".zip"
 	zipURL := releaseAssetURL(*release, assetName)
@@ -89,7 +91,7 @@ func (x *XXMI) ensureLibsVersionLocked(ctx context.Context, version string) (ret
 		return fmt.Errorf("download XXMI libraries %s: %w", version, err)
 	}
 	if err := verifyPackageSignature(spectrumPublicKey, signature, zipBytes); err != nil {
-		return fmt.Errorf("XXMI libraries %s: %w", version, err)
+		return fmt.Errorf("%w: XXMI libraries %s: %w", ErrLibsVerification, version, err)
 	}
 	manifestURL := releaseAssetURL(*release, "Manifest.json")
 	var manifestBytes []byte
@@ -138,7 +140,7 @@ func (x *XXMI) ensureLibsVersionLocked(ctx context.Context, version string) (ret
 			return err
 		}
 		if err := verifyPackageSignature(spectrumPublicKey, manifest.Signatures[name], data); err != nil {
-			return fmt.Errorf("verify XXMI library %s: %w", name, err)
+			return fmt.Errorf("%w: verify XXMI library %s: %w", ErrLibsVerification, name, err)
 		}
 		entries[name] = data
 	}
@@ -225,7 +227,7 @@ func verifyXXMILibsCache(folder, version string) error {
 			return err
 		}
 		if err := verifyPackageSignature(spectrumPublicKey, manifest.Signatures[name], data); err != nil {
-			return fmt.Errorf("XXMI library %s: %w", name, err)
+			return fmt.Errorf("%w: XXMI library %s: %w", ErrLibsVerification, name, err)
 		}
 	}
 	return nil
@@ -234,10 +236,14 @@ func verifyXXMILibsCache(folder, version string) error {
 func decodeXXMILibraryManifest(data []byte, version string) (xxmiLibraryManifest, error) {
 	var manifest xxmiLibraryManifest
 	if err := json.Unmarshal(data, &manifest); err != nil {
-		return manifest, fmt.Errorf("decode XXMI library manifest: %w", err)
+		return manifest, fmt.Errorf("%w: decode XXMI library manifest: %w", ErrLibsVerification, err)
 	}
 	if normalizeVersion(manifest.Version) != version {
-		return manifest, fmt.Errorf("XXMI library manifest version mismatch: %q", manifest.Version)
+		return manifest, fmt.Errorf(
+			"%w: XXMI library manifest version mismatch: %q",
+			ErrLibsVerification,
+			manifest.Version,
+		)
 	}
 	return manifest, nil
 }

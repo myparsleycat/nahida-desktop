@@ -21,9 +21,10 @@ import (
 
 const (
 	defenderAutoExclusionsKey = "xxmi_defender_auto_recovery"
-	defenderImporterPrefix    = "xxmi:defender-importer:"
-	defenderCachePrefix       = "xxmi:defender-cache:"
-	defenderPendingPrefix     = "xxmi:defender-pending:"
+	defenderPrefix            = "xxmi:defender-"
+	defenderImporterPrefix    = defenderPrefix + "importer:"
+	defenderCachePrefix       = defenderPrefix + "cache:"
+	defenderPendingPrefix     = defenderPrefix + "pending:"
 )
 
 func defenderExclusionsEnabled(ctx context.Context, client *db.Client) (bool, error) {
@@ -31,20 +32,43 @@ func defenderExclusionsEnabled(ctx context.Context, client *db.Client) (bool, er
 	if err != nil {
 		return false, err
 	}
-	return value == nil || *value == "true", nil
+	return value != nil && *value == "true", nil
+}
+
+var (
+	ErrDefenderCleanupPending = errors.New("XXMI_DEFENDER_CLEANUP_PENDING")
+	ErrDefenderOperation      = errors.New("XXMI_DEFENDER_OPERATION_FAILED")
+)
+
+type defenderCancellation struct{ error }
+
+func (e defenderCancellation) Unwrap() error { return e.error }
+
+func (defenderCancellation) DiagnosticSource() error { return context.Canceled }
+
+func defenderOperationError(ctx context.Context, err error) error {
+	if err == nil || infra.IsCancellationError(err) {
+		return err
+	}
+	if errors.Is(err, windows.ERROR_CANCELLED) {
+		if attempt := exclusionAttempt(ctx); attempt != nil {
+			attempt.elevationDeclined.Store(true)
+		}
+		var joined interface{ Unwrap() []error }
+		if !errors.As(err, &joined) {
+			return defenderCancellation{err}
+		}
+	}
+	return fmt.Errorf("%w: %w", ErrDefenderOperation, err)
 }
 
 func (x *XXMI) SetDefenderAutoExclusions(ctx context.Context, enabled bool) error {
-	if err := x.setDefenderAutoExclusions(ctx, enabled); err != nil {
-		return err
-	}
-	if x.eventEmit != nil {
-		x.eventEmit("xxmi:defender-auto-exclusions-changed")
-	}
-	return nil
-}
-
-func (x *XXMI) setDefenderAutoExclusions(ctx context.Context, enabled bool) error {
+	var saved bool
+	defer func() {
+		if saved && x.eventEmit != nil {
+			x.eventEmit("xxmi:defender-auto-exclusions-changed")
+		}
+	}()
 	if !enabled {
 		x.packageMu.Lock()
 		defer x.packageMu.Unlock()
@@ -55,14 +79,23 @@ func (x *XXMI) setDefenderAutoExclusions(ctx context.Context, enabled bool) erro
 	if err != nil {
 		return err
 	}
-	if !enabled {
-		if err := errors.Join(x.removeDefenderImporterExclusions(ctx, client),
-			x.removeDefenderCacheExclusions(ctx, client, defenderCachePrefix)); err != nil {
-			return err
-		}
-	}
 	value := strconv.FormatBool(enabled)
-	return client.Settings.Upsert(ctx, defenderAutoExclusionsKey, &value)
+	if err := client.Settings.Upsert(ctx, defenderAutoExclusionsKey, &value); err != nil {
+		return err
+	}
+
+	saved = true
+	if enabled {
+		return nil
+	}
+	err = x.removeDefenderImporterExclusions(ctx, client)
+	if !errors.Is(err, windows.ERROR_CANCELLED) && !errors.Is(err, context.Canceled) {
+		err = errors.Join(err, x.removeDefenderCacheExclusions(ctx, client, defenderCachePrefix))
+	}
+	if err == nil || infra.IsCancellationError(err) {
+		return err
+	}
+	return fmt.Errorf("%w: %w", ErrDefenderCleanupPending, err)
 }
 
 func (x *XXMI) removeDefenderCacheExclusions(ctx context.Context, client *db.Client, prefix string) error {
@@ -85,7 +118,7 @@ func (x *XXMI) removeDefenderCacheExclusions(ctx context.Context, client *db.Cli
 			return err
 		}
 		if err := x.defender.removeCache(ctx, request); err != nil {
-			return err
+			return defenderOperationError(ctx, err)
 		}
 		if err := client.AppState.Delete(ctx, row.Key); err != nil {
 			return err
@@ -145,6 +178,9 @@ func readDefenderImporterExclusion(row db.AppStateRow) (defenderImporterExclusio
 
 func (x *XXMI) removeDefenderImporterExclusions(ctx context.Context, client *db.Client) error {
 	pendingErr := x.removePendingDefenderExclusions(ctx, client, defenderImporterPrefix)
+	if errors.Is(pendingErr, windows.ERROR_CANCELLED) || errors.Is(pendingErr, context.Canceled) {
+		return pendingErr
+	}
 	rows, err := client.AppState.ListByPrefix(ctx, defenderImporterPrefix)
 	if err != nil {
 		return errors.Join(pendingErr, err)
@@ -166,7 +202,10 @@ func (x *XXMI) removeDefenderImporterExclusion(ctx context.Context, client *db.C
 		return err
 	}
 	if err := x.defender.removeImporter(ctx, exclusion.Folder); err != nil {
-		return fmt.Errorf("remove Microsoft Defender DLL exclusion from %s: %w", exclusion.Folder, err)
+		return defenderOperationError(
+			ctx,
+			fmt.Errorf("remove Microsoft Defender DLL exclusion from %s: %w", exclusion.Folder, err),
+		)
 	}
 	if err := client.AppState.Delete(ctx, row.Key); err != nil {
 		return err
@@ -301,7 +340,8 @@ func (x *XXMI) beginTrackedDLLExclusion(
 	pending := pendingDLLExclusion{Target: request}
 	pendingSaved := false
 	var finish elevated.FinishXXMIDLLExclusion
-	if !skipExclusion {
+	attempt := exclusionAttempt(ctx)
+	if !skipExclusion && (attempt == nil || !attempt.unavailable.Load()) {
 		var err error
 		finish, err = x.defender.exclude(
 			ctx,
@@ -326,22 +366,37 @@ func (x *XXMI) beginTrackedDLLExclusion(
 				return err
 			},
 		)
-		if errors.Is(err, elevated.ErrDefenderUnavailable) {
+		if errors.Is(err, elevated.ErrDefenderUnavailable) && !pendingSaved {
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+			if attempt != nil {
+				attempt.unavailable.Store(true)
+			}
+			if x.eventEmit != nil {
+				x.eventEmit("xxmi:defender-unavailable")
+			}
 			_ = infra.ReportError(x.log, err, "XXMI", infra.Diagnostic{
-				Operation: "apply-defender-exclusion", Stage: "plan", Severity: infra.DiagnosticWarn,
+				Operation: "apply-defender-exclusion", Stage: "prepare", Severity: infra.DiagnosticWarn,
 				Fields: map[string]any{
 					"package": request.Package, "version": request.Version, "file": request.File,
 					"importerFolder": request.ImporterFolder,
 				},
 			})
-			if request.ImporterFolder == "" || ctx.Err() != nil {
-				return nil, ctx.Err()
+			if request.ImporterFolder == "" {
+				return nil, nil
 			}
 		} else if err != nil {
-			return nil, err
+			if pendingSaved && x.eventEmit != nil {
+				x.eventEmit("xxmi:defender-auto-exclusions-changed")
+			}
+			return nil, defenderOperationError(ctx, err)
 		}
 	}
 	return func(keep bool) error {
+		if pendingSaved && x.eventEmit != nil {
+			defer x.eventEmit("xxmi:defender-auto-exclusions-changed")
+		}
 		cleanupCtx := context.WithoutCancel(ctx)
 		var finishErr error
 		var retained bool
@@ -501,6 +556,7 @@ func (x *XXMI) removePendingDefenderExclusion(
 		return errors.New("cannot recover pending Microsoft Defender exclusion without the elevated helper")
 	}
 	remaining, err := x.defender.removePending(ctx, row.Target, remove)
+	err = defenderOperationError(ctx, err)
 	if remaining == nil {
 		return err
 	}

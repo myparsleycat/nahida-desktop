@@ -103,9 +103,7 @@ func TestLaunchWithUnavailableDefender(t *testing.T) {
 		},
 	}})
 	ctx := t.Context()
-	if err := service.SetDefenderAutoExclusions(ctx, true); err != nil {
-		t.Fatal(err)
-	}
+	enableDefenderForTest(t, service)
 	var cacheDLLChecked bool
 	var importerStaging []bool
 	service.defender.exclude = func(_ context.Context, request elevated.XXMIDLLExclusion,
@@ -127,7 +125,7 @@ func TestLaunchWithUnavailableDefender(t *testing.T) {
 			t.Fatalf("%s: %v", launch, err)
 		}
 	}
-	if !cacheDLLChecked || !slices.Equal(importerStaging, []bool{true, false}) || helper.calls != 2 {
+	if !cacheDLLChecked || !slices.Equal(importerStaging, []bool{false}) || helper.calls != 2 {
 		t.Fatalf("cache DLL checked = %v, importer staging checks = %v, launches = %d",
 			cacheDLLChecked, importerStaging, helper.calls)
 	}
@@ -152,7 +150,7 @@ func TestLaunchWithUnavailableDefender(t *testing.T) {
 	) {
 		return nil, elevated.ErrDefenderUnavailable
 	}
-	if err := service.StartGame(ctx, "APMI"); err != nil || helper.calls != 3 || len(importerStaging) != 2 {
+	if err := service.StartGame(ctx, "APMI"); err != nil || helper.calls != 3 || len(importerStaging) != 1 {
 		t.Fatalf("launch with pending removal = %v, launches = %d, importer checks = %v",
 			err, helper.calls, importerStaging)
 	}
@@ -181,6 +179,7 @@ func TestUnsafeLaunchKeepsVerifiedDLLExclusionAfterLoad(t *testing.T) {
 		{tag: "v2.0.1", data: next, digest: providerTestDigest(next), companions: companions},
 	})
 	dll := filepath.Join(cfg.ImporterFolder, customDLLName)
+	enableDefenderForTest(t, service)
 	active, unavailable := false, false
 	service.defender.exclude = func(_ context.Context, target elevated.XXMIDLLExclusion,
 		record elevated.RecordXXMIDLLExclusion,
