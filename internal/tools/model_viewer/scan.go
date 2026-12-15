@@ -201,6 +201,10 @@ func isNonDiffusePsSlot(key, resource string) bool {
 }
 
 func modelViewerTextureAssignment(key, value, sectionName string) (string, string, bool, bool) {
+	// `reference ps-tN` aliases the resource bound to that slot rather than naming a mod texture.
+	if fields := strings.Fields(value); len(fields) > 0 && strings.EqualFold(fields[0], "reference") {
+		return "", "", false, false
+	}
 	normalizedKey := modelViewerNormalizeKey(key)
 	isTextureTarget := normalizedKey == "this" || strings.HasPrefix(normalizedKey, "pst") ||
 		strings.Contains(normalizedKey, "diffuse") ||

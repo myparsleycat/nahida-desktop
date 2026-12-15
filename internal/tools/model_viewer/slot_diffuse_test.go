@@ -334,6 +334,43 @@ func TestEFMIBoundFaceReplacesInferredPalette(t *testing.T) {
 	}
 }
 
+func TestLoadModViewerSkipsReferenceBindingsWhenResolvingGIMITextures(t *testing.T) {
+	const side = 16
+	dir := t.TempDir()
+	writeTextureFile(t, dir, "BodyDiffuse.dds", efmiDX10DDS(side, efmiDXGIBGRA8,
+		slices.Repeat([]color.NRGBA{{R: 127, G: 127, B: 2, A: 255}}, side*side)))
+	writeTextureFile(t, dir, "BodyLightMap.dds", encodeWwmiColorDDS(side))
+	writeTextureFile(t, dir, "BodyShadow.dds", efmiDX10DDS(side, efmiDXGIBGRA8SRGB,
+		slices.Repeat([]color.NRGBA{{R: 0, G: 128, B: 10, A: 128}}, side*side)))
+	result := loadViewerFixture(t, dir, `[TextureOverrideBody]
+ib = ResourceBodyIB
+vb0 = ResourcePos
+vb1 = ResourceTc
+ps-t0 = ResourceBodyDiffuse
+ps-t1 = ResourceBodyLightMap
+ps-t2 = ResourceBodyShadow
+ResourceRefBodyDiffuse = reference ps-t1
+ResourceRefBodyLightMap = reference ps-t2
+drawindexed = 3, 0, 0
+[ResourceBodyDiffuse]
+filename = BodyDiffuse.dds
+[ResourceBodyLightMap]
+filename = BodyLightMap.dds
+[ResourceBodyShadow]
+filename = BodyShadow.dds
+`+viewerBodyResources).result
+	if len(result.Meshes) != 1 {
+		t.Fatalf("meshes = %#v", result.Meshes)
+	}
+	mesh := result.Meshes[0]
+	if got := texKey(mesh); got != "diffuse::BodyLightMap.dds" {
+		t.Errorf("diffuse = %q, want diffuse::BodyLightMap.dds", got)
+	}
+	if got := lightMapKey(mesh); got != "light_map::BodyShadow.dds" {
+		t.Errorf("light map = %q, want light_map::BodyShadow.dds", got)
+	}
+}
+
 func TestAttachSlotBoundDiffuseReplacesGIMINormalMapNamedDiffuse(t *testing.T) {
 	const side = 16
 	dir := t.TempDir()
