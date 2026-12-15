@@ -1704,15 +1704,24 @@ func (v *ModelViewer) loadingOverlay(t kit.Theme) *fairy.El {
 	if p.stage == "" {
 		bar = kit.Progress(0).Pulse(2, 0.5).WFull()
 	}
+	status := kit.LatticeWorking
+	if p.stage == viewerLoadStageDiscover {
+		status = kit.LatticeScanning
+	}
+	var frac float64
+	if p.stage != "" {
+		frac = min(max(p.fraction, 0), 1)
+	}
 	header := fairy.Row(
-		kit.LatticeLoader(kit.LatticeLoaderProps{
+		kit.LatticeStatus(kit.LatticeStatusProps{
 			ID:       "model-viewer.loading",
-			Status:   kit.LoaderWorking,
+			Status:   status,
 			Label:    label,
-			Pattern:  kit.LatticePulse(),
+			Grid:     6,
+			Progress: frac,
 			Color:    t.MutedForeground,
-			CellSize: 4,
-			Gap:      2,
+			Size:     20,
+			Glow:     true,
 			FontSize: 13,
 		}).Color(t.MutedForeground).MinW(0).Grow(1),
 	).Gap(12).Align(fairy.Center)

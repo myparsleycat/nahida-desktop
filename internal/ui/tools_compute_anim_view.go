@@ -226,30 +226,44 @@ func (ft *computeAnimTool) keptSection(kept []tools.ComputeAnimKept) *fairy.El {
 func computeAnimProgressBlock(p *tools.ComputeAnimProgress, idle string) *fairy.El {
 	t := kit.T()
 	label := idle
+	status := kit.LatticeScanning
+	color := t.MutedForeground
+	var frac float64
 	bar := kit.Progress(0).Pulse(2, 0.5)
 	if p != nil {
 		label = computeAnimCode("stage", p.Stage)
+		switch p.Stage {
+		case "analyze", "read", "verify_attributes", "self_check":
+			status = kit.LatticeScanning
+		case "complete":
+			status = kit.LatticeDone
+			color = fairy.Color{}
+		default:
+			status = kit.LatticeWorking
+		}
 		fraction := 0.0
 		if p.Total > 0 {
 			label += " " + strconv.Itoa(min(p.Done, p.Total)) + "/" + strconv.Itoa(p.Total)
 			fraction = min(float64(p.Done)/float64(p.Total), 1)
+			frac = fraction
 			bar = kit.Progress(fraction)
 		}
 		// An analysis stage covers one candidate mesh; the bar spans them all.
 		if p.Tracks > 0 {
 			label += " · " + T(computeAnimPrefix+"stage.track", "track", p.Track, "tracks", p.Tracks)
-			bar = kit.Progress((float64(p.Track-1) + fraction) / float64(p.Tracks))
+			frac = min(max((float64(p.Track-1)+fraction)/float64(p.Tracks), 0), 1)
+			bar = kit.Progress(frac)
 		}
 	}
 	return fairy.Col(
-		kit.LatticeLoader(kit.LatticeLoaderProps{
+		kit.LatticeStatus(kit.LatticeStatusProps{
 			ID:       "tools.compute-anim.progress",
-			Status:   kit.LoaderWorking,
+			Status:   status,
 			Label:    strings.TrimSpace(label),
-			Pattern:  kit.LatticeSweep(),
-			Color:    t.MutedForeground,
-			CellSize: 3.5,
-			Gap:      1.5,
+			Grid:     5,
+			Progress: frac,
+			Color:    color,
+			Size:     16,
 			FontSize: 12,
 		}).Color(t.MutedForeground),
 		bar,

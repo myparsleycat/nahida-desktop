@@ -712,14 +712,13 @@ func (s *Shell) driveImportURL(im *driveImport, destName string) *fairy.El {
 		col.Child(fairy.Col(fairy.Text(im.notice).FontSize(13).Wrap(), actions).Gap(8))
 	}
 	if im.resolving {
-		col.Child(kit.LatticeLoader(kit.LatticeLoaderProps{
+		col.Child(kit.LatticeStatus(kit.LatticeStatusProps{
 			ID:       "drive.import.resolving",
-			Status:   kit.LoaderWorking,
+			Status:   kit.LatticeConnecting,
 			Label:    T("page.drive.import.resolving"),
-			Pattern:  kit.LatticeOrbit(),
+			Grid:     3,
 			Color:    t.MutedForeground,
-			CellSize: 3.5,
-			Gap:      1.5,
+			Size:     14,
 			FontSize: 13,
 		}).Color(t.MutedForeground))
 	}
@@ -760,14 +759,13 @@ func (s *Shell) driveImportTree(im *driveImport, destName string) *fairy.El {
 	nodes := im.importVisible()
 	switch {
 	case im.resolving || !im.nodes[im.root].loaded:
-		list = fairy.Box(kit.LatticeLoader(kit.LatticeLoaderProps{
+		list = fairy.Box(kit.LatticeStatus(kit.LatticeStatusProps{
 			ID:       "drive.import.tree",
-			Status:   kit.LoaderWorking,
+			Status:   kit.LatticeScanning,
 			Label:    T("page.drive.import.tree_loading"),
-			Pattern:  kit.LatticeOrbit(),
+			Grid:     4,
 			Color:    t.MutedForeground,
-			CellSize: 3.5,
-			Gap:      1.5,
+			Size:     14,
 			FontSize: 12,
 		}).Color(t.MutedForeground)).Grow(1).WFull().Center()
 	case len(nodes) == 0:

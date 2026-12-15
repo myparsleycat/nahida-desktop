@@ -564,15 +564,37 @@ func (a *App) onTextureUpscaleProgress(data []any) {
 	}
 }
 
+func (run *textureRun) batchProgress() float64 {
+	if run.current == 0 {
+		return 0
+	}
+	completed := run.current - 1
+	if run.upscale != nil && run.upscale.Phase == "done" {
+		completed++
+	}
+	return float64(completed) / float64(run.total)
+}
+
 func textureRunProgress(run *textureRun) *fairy.El {
 	t := kit.T()
 	const prefix = "page.tools.texture_resizer."
-	name := ""
+	header := fairy.Row(
+		kit.LatticeStatus(kit.LatticeStatusProps{
+			ID:       "tools.texture.progress",
+			Status:   kit.LatticeWorking,
+			Label:    T(prefix+"batch_progress", "current", run.current, "total", run.total),
+			Grid:     5,
+			Progress: run.batchProgress(),
+			Color:    t.MutedForeground,
+			Size:     16,
+			FontSize: 12,
+		}).Color(t.MutedForeground).Shrink(0),
+	).Gap(8).Align(fairy.Center)
 	if run.file != "" {
-		name = filepath.Base(run.file) + " "
+		header.Child(fairy.Text(filepath.Base(run.file)).FontSize(12).Color(t.MutedForeground).Ellipsis().MinW(0).
+			Grow(1))
 	}
-	progress := fairy.Col(fairy.Text(name + T(prefix+"batch_progress", "current", run.current, "total", run.total)).
-		FontSize(12).Color(t.MutedForeground)).Gap(8).Pad(12).Radius(6).Fill(t.Muted.Alpha(0.5))
+	progress := fairy.Col(header).Gap(8).Pad(12).Radius(6).Fill(t.Muted.Alpha(0.5))
 	if u := run.upscale; u != nil {
 		message := derefOr(u.Message, T(prefix+"upscale_progress.working"))
 		bar := kit.Progress(0).Pulse(2, 0.5)

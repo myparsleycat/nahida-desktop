@@ -198,14 +198,13 @@ func (e *bodyShapeEditor) viewport(t *kit.Theme) *fairy.El {
 	box.Child(surface)
 	if e.loading {
 		box.Child(
-			fairy.Box(kit.LatticeLoader(kit.LatticeLoaderProps{
+			fairy.Box(kit.LatticeStatus(kit.LatticeStatusProps{
 				ID:       "tools.bodyshape.loading",
-				Status:   kit.LoaderWorking,
+				Status:   kit.LatticeWorking,
 				Label:    T(bodyShapePrefix + "loading"),
-				Pattern:  kit.LatticePulse(),
-				Color:    t.Foreground,
-				CellSize: 4,
-				Gap:      2,
+				Grid:     6,
+				Size:     20,
+				Glow:     true,
 				FontSize: 14,
 			}).PadXY(12, 8).Radius(6).Border(1, t.Border).Fill(t.Background.Alpha(0.9))).
 				Absolute().Inset(0).Center().PassThrough(),

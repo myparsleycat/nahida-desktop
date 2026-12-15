@@ -37,14 +37,13 @@ func (s *Shell) developmentPage() *fairy.El {
 	case d.traceErr != nil:
 		trace = fairy.Text(d.traceErr.Error()).FontSize(12).LineHeight(16).Color(t.Destructive).Wrap()
 	case !d.traceLoaded:
-		trace = kit.LatticeLoader(kit.LatticeLoaderProps{
+		trace = kit.LatticeStatus(kit.LatticeStatusProps{
 			ID:       "dev.cdn-trace",
-			Status:   kit.LoaderWorking,
+			Status:   kit.LatticeConnecting,
 			Label:    "Fetching trace",
-			Pattern:  kit.LatticeOrbit(),
+			Grid:     3,
 			Color:    t.MutedForeground,
-			CellSize: 3.5,
-			Gap:      1.5,
+			Size:     14,
 			FontSize: 12,
 		}).Color(t.MutedForeground)
 	default:

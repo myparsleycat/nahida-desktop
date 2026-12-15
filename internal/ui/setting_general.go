@@ -300,14 +300,51 @@ func (s *Shell) updateSettings() []*fairy.El {
 			kit.Icon(lucide.Download), kit.Loading(busy))
 	}
 
+	statusControl := s.updateStatusIndicator(mode)
+	if action != nil {
+		statusControl = fairy.Row(statusControl, action).Gap(8).Align(fairy.Center)
+	}
+
 	return []*fairy.El{
 		settingRow(T("page.setting.gen.application.autoUpdate"), description,
 			s.settingSelect(setting.KeyGeneralAutoUpdateMode, modes, 168,
 				kit.Label(T("page.setting.gen.application.autoUpdate")))),
 		s.settingSwitch(setting.KeyGeneralIncludePrerelease, T("page.setting.gen.application.includePrerelease"),
 			T("page.setting.gen.application.includePrereleaseDescription")),
-		settingRow(T("page.setting.gen.application.updateStatus"), s.updateStatusText(mode), action),
+		settingRow(T("page.setting.gen.application.updateStatus"), s.updateStatusText(mode), statusControl),
 	}
+}
+
+func (s *Shell) updateStatusIndicator(mode string) *fairy.El {
+	status := s.updater
+	state := kit.LatticeIdle
+	var frac float64
+	switch {
+	case status.IsChecking:
+		state = kit.LatticeScanning
+	case status.IsDownloading:
+		state = kit.LatticeDownloading
+		if status.DownloadTotal > 0 {
+			frac = min(max(float64(status.DownloadWritten)/float64(status.DownloadTotal), 0), 1)
+		}
+	case status.LastError != nil:
+		state = kit.LatticeFailed
+	case status.UpdateDownloaded:
+		state = kit.LatticeDone
+	case status.UpdateAvailable:
+		state = kit.LatticeAttention
+	case mode == "off":
+		state = kit.LatticeOffline
+	}
+	return kit.LatticeStatus(kit.LatticeStatusProps{
+		ID:        "settings.updater",
+		Status:    state,
+		HideLabel: true,
+		Grid:      4,
+		Progress:  frac,
+		Size:      16,
+		HideTimer: true,
+	})
 }
 
 func (s *Shell) updateStatusText(mode string) string {

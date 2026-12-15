@@ -10,7 +10,6 @@ import (
 	"github.com/samber/lo"
 
 	"github.com/myparsleycat/fairy"
-	"github.com/myparsleycat/fairy/icons/lucide"
 	"github.com/myparsleycat/fairy/kit"
 
 	"nahida.live/desktop/internal/mod"
@@ -286,9 +285,21 @@ func modDownloadOverlay(snapshot *transfer.Snapshot, row bool) *fairy.El {
 		status, pulse, speed = "finalizing", false, 0
 	}
 
-	icon := fairy.Spinner().Size(16, 16).Shrink(0)
-	if status == "paused" {
-		icon = fairy.Icon(lucide.Pause).Size(16, 16).Shrink(0)
+	state := kit.LatticeDownloading
+	var frac float64
+	switch status {
+	case "queued":
+		state = kit.LatticeQueued
+	case "preparing":
+		state = kit.LatticeScanning
+	case "paused":
+		state = kit.LatticePaused
+	case "finalizing":
+		state = kit.LatticeWorking
+	default:
+		if progress != nil {
+			frac = min(max(*progress/100, 0), 1)
+		}
 	}
 	numbers := fairy.Row().Gap(12).Shrink(0).FontSize(12).Color(t.MutedForeground)
 	if speed > 0 {
@@ -309,8 +320,16 @@ func modDownloadOverlay(snapshot *transfer.Snapshot, row bool) *fairy.El {
 	}
 	body := fairy.Col(
 		fairy.Row(
-			fairy.Row(icon, fairy.Text(T("page.mod.download_overlay."+status)).Ellipsis().MinW(0)).Gap(8).
-				Align(fairy.Center).MinW(0),
+			kit.LatticeStatus(kit.LatticeStatusProps{
+				ID:        "mod.download:" + snapshot.PID,
+				Status:    state,
+				Label:     T("page.mod.download_overlay." + status),
+				Grid:      6,
+				Progress:  frac,
+				Size:      20,
+				FontSize:  14,
+				HideTimer: true,
+			}).MinW(0),
 			numbers,
 		).Gap(12).Align(fairy.Center).Justify(fairy.JustifyBetween).FontSize(14).Medium(),
 		bar,

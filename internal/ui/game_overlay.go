@@ -804,16 +804,30 @@ func (o *GameOverlay) header() *fairy.El {
 }
 
 func (o *GameOverlay) linkBadge() *fairy.El {
+	t := kit.T()
 	status := o.linkStatus()
-	icon := lucide.Unlink
-	opts := []kit.Option{kit.Outline}
+	state := kit.LatticeOffline
 	switch status {
 	case overlayLinked:
-		icon, opts = lucide.Link2, []kit.Option{kit.Secondary}
+		state = kit.LatticeOnline
 	case overlayConnecting:
-		icon = lucide.RefreshCw
+		state = kit.LatticeConnecting
+	case overlayUnsupported:
+		state = kit.LatticeWarning
 	}
-	return kit.Badge(T("gameOverlay.link."+status), append(opts, kit.Icon(icon))...)
+	badge := kit.LatticeStatus(kit.LatticeStatusProps{
+		ID:        "game-overlay.link",
+		Status:    state,
+		Label:     T("gameOverlay.link." + status),
+		Grid:      3,
+		Size:      11,
+		FontSize:  12,
+		HideTimer: true,
+	}).PadXY(8, 3).Radius(999).Shrink(0)
+	if status == overlayLinked {
+		return badge.Fill(t.Secondary).Color(t.SecondaryForeground)
+	}
+	return badge.Border(1, t.Border).Color(t.MutedForeground)
 }
 
 // gameErrorView shows a failed game read with a manual retry, after the automatic retries ran out.

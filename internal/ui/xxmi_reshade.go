@@ -297,14 +297,13 @@ func (s *Shell) effectPackagesSection() *fairy.El {
 			kit.Button(T("page.setting.xxmi.dllVersionRetry"), x.effects.invalidate, kit.Ghost, kit.Small),
 		).Gap(16).Align(fairy.Center))
 	case !query.loaded:
-		return section(kit.LatticeLoader(kit.LatticeLoaderProps{
+		return section(kit.LatticeStatus(kit.LatticeStatusProps{
 			ID:       "xxmi.reshade.effects",
-			Status:   kit.LoaderWorking,
+			Status:   kit.LatticeWorking,
 			Label:    T(prefix + "effectsLoading"),
-			Pattern:  kit.LatticeOrbit(),
+			Grid:     3,
 			Color:    t.MutedForeground,
-			CellSize: 3.5,
-			Gap:      1.5,
+			Size:     14,
 			FontSize: 14,
 		}).Color(t.MutedForeground))
 	}

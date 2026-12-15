@@ -624,9 +624,13 @@ func (s *Shell) texturesDialog(cx *fairy.Cx) {
 	}
 	body := fairy.Col(list).Gap(16)
 	if p.progress != nil {
-		body.Child(kit.LatticeLoader(kit.LatticeLoaderProps{
+		var frac float64
+		if p.progress[1] > 0 {
+			frac = min(float64(p.progress[0])/float64(p.progress[1]), 1)
+		}
+		body.Child(kit.LatticeStatus(kit.LatticeStatusProps{
 			ID:     "xxmi.textures.compress:" + p.importer,
-			Status: kit.LoaderWorking,
+			Status: kit.LatticeWorking,
 			Label: T(
 				"page.mod.dialog.uncompressed-textures.progress",
 				"done",
@@ -634,10 +638,10 @@ func (s *Shell) texturesDialog(cx *fairy.Cx) {
 				"total",
 				p.progress[1],
 			),
-			Pattern:  kit.LatticeSweep(),
+			Grid:     5,
+			Progress: frac,
 			Color:    t.MutedForeground,
-			CellSize: 4,
-			Gap:      2,
+			Size:     18,
 			FontSize: 14,
 		}).Color(t.MutedForeground))
 	}

@@ -368,9 +368,25 @@ func (s *Shell) backupStatusCard() *fairy.El {
 		if progress < 0 && status.Total > 0 {
 			progress = min(1, float64(status.Processed)/float64(status.Total))
 		}
+		state := kit.LatticeWorking
+		switch status.State {
+		case backup.StateScanning:
+			state = kit.LatticeScanning
+		case backup.StateUploading:
+			state = kit.LatticeUploading
+		case backup.StateRestoring:
+			state = kit.LatticeDownloading
+		}
 		block := fairy.Col(fairy.Row(
-			fairy.Spinner().Size(16, 16).Color(t.MutedForeground),
-			fairy.Text(T("page.backup.state."+status.State)).FontSize(14).LineHeight(20),
+			kit.LatticeStatus(kit.LatticeStatusProps{
+				ID:       "backup.status",
+				Status:   state,
+				Label:    T("page.backup.state." + status.State),
+				Grid:     5,
+				Progress: max(progress, 0),
+				Size:     18,
+				FontSize: 14,
+			}),
 			fairy.Spacer(),
 			fairy.Text(amount).FontSize(12).LineHeight(16).Color(t.MutedForeground),
 		).Gap(8).Align(fairy.Center)).Gap(8).PadXY(0, 12)

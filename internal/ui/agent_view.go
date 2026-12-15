@@ -325,14 +325,13 @@ func (s *Shell) agentChat(windowWidth, windowHeight float32) *fairy.El {
 	}
 	if a.runID != "" && len(a.live) == 0 {
 		rows = append(rows, chatRow{key: "thinking", build: func() *fairy.El {
-			return kit.LatticeLoader(kit.LatticeLoaderProps{
+			return kit.LatticeStatus(kit.LatticeStatusProps{
 				ID:       "agent.thinking:" + a.runID,
-				Status:   kit.LoaderWorking,
+				Status:   kit.LatticeWorking,
 				Label:    T("page.agent.thinking"),
-				Pattern:  kit.LatticeOrbit(),
+				Grid:     3,
 				Color:    t.Accent,
-				CellSize: 4,
-				Gap:      2,
+				Size:     16,
 				FontSize: 14,
 			}).H(26).Color(t.Accent)
 		}})
@@ -421,14 +420,13 @@ func (s *Shell) agentEntryView(entry agentEntry, key string) *fairy.El {
 			title := T("page.agent.reasoning")
 			header := fairy.Row(fairy.Icon(lucide.Brain).Size(14, 14), fairy.Text(title)).Gap(7).Align(fairy.Center)
 			if entry.reasoningStreaming {
-				header = kit.LatticeLoader(kit.LatticeLoaderProps{
+				header = kit.LatticeStatus(kit.LatticeStatusProps{
 					ID:       key + ":reasoning",
-					Status:   kit.LoaderWorking,
+					Status:   kit.LatticeStreaming,
 					Label:    title,
-					Pattern:  kit.LatticePulse(),
+					Grid:     4,
 					Color:    t.MutedForeground,
-					CellSize: 3.5,
-					Gap:      1.5,
+					Size:     15,
 					FontSize: 13,
 				})
 			}
@@ -562,26 +560,25 @@ func (s *Shell) agentToolEntry(entry agentEntry, key string) *fairy.El {
 	if len(entry.Result) > 0 {
 		body.Child(agentCodeBlock(agentPrettyJSON(entry.Result), 256, true))
 	}
-	status := kit.LoaderDone
+	status := kit.LatticeDone
+	var color fairy.Color
 	switch {
 	case running:
-		status = kit.LoaderWorking
+		status = kit.LatticeWorking
+		color = t.MutedForeground
 	case entry.Error != "":
-		status = kit.LoaderFailed
+		status = kit.LatticeFailed
 	}
-	header := kit.LatticeLoader(kit.LatticeLoaderProps{
-		ID:          key,
-		Status:      status,
-		Label:       entry.ToolName,
-		DoneLabel:   entry.ToolName,
-		FailedLabel: entry.ToolName,
-		Pattern:     kit.LatticeOrbit(),
-		Color:       t.MutedForeground,
-		CellSize:    3.5,
-		Gap:         1.5,
-		FontSize:    13,
-		HideTimer:   !running && entry.elapsed == 0,
-		Elapsed:     entry.elapsed,
+	header := kit.LatticeStatus(kit.LatticeStatusProps{
+		ID:        key,
+		Status:    status,
+		Label:     entry.ToolName,
+		Grid:      3,
+		Color:     color,
+		Size:      14,
+		FontSize:  13,
+		HideTimer: !running && entry.elapsed == 0,
+		Elapsed:   entry.elapsed,
 	})
 	return s.agentDisclosure(key, running, header, entry.ToolName, body)
 }
@@ -677,13 +674,31 @@ func (s *Shell) agentApprovalCard(approval agent.AgentApproval) *fairy.El {
 		}
 		impact = T("page.agent.approval_script_impact")
 	}
+	approvalState := kit.LatticeAttention
+	switch approval.Status {
+	case "executing":
+		approvalState = kit.LatticeWorking
+	case "completed":
+		approvalState = kit.LatticeDone
+	case "failed":
+		approvalState = kit.LatticeFailed
+	case "rejected":
+		approvalState = kit.LatticeCanceled
+	}
 	card := fairy.Col(
 		fairy.Row(
 			fairy.Icon(lucide.ShieldAlert).Size(16, 16).Color(agentAmberStrong),
 			fairy.Text(T("page.agent.approval_title")).SemiBold(),
 			fairy.Spacer(),
-			fairy.Text(strings.ToUpper(T("page.agent.approval_status_"+approval.Status))).FontSize(10).Medium().
-				Color(t.MutedForeground).PadXY(7, 2).Radius(10).Fill(t.Muted),
+			kit.LatticeStatus(kit.LatticeStatusProps{
+				ID:        "agent.approval:" + approval.ID,
+				Status:    approvalState,
+				Label:     T("page.agent.approval_status_" + approval.Status),
+				Grid:      3,
+				Size:      11,
+				FontSize:  11,
+				HideTimer: true,
+			}).Color(t.MutedForeground).PadXY(8, 3).Radius(999).Fill(t.Muted).Shrink(0),
 		).Gap(8).Align(fairy.Center),
 		fairy.Text(summary).MarginEdges(4, 0, 0, 0),
 	).Gap(7).WFull().Pad(16).Radius(14).Fill(agentAmber.Alpha(0.06)).Border(1, agentAmber.Alpha(0.42)).

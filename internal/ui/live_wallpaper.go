@@ -521,14 +521,17 @@ func (p *liveWallpaperTool) characterUpdateButton(s *Shell) *fairy.El {
 	}
 	if progress := p.characterUpdate; progress != nil {
 		label := T(wallpaperText+"character_updating", "current", progress.completed, "total", progress.total)
-		return kit.LatticeLoader(kit.LatticeLoaderProps{
+		var frac float64
+		if progress.total > 0 {
+			frac = min(float64(progress.completed)/float64(progress.total), 1)
+		}
+		return kit.LatticeStatus(kit.LatticeStatusProps{
 			ID:       "wallpaper.character-update",
-			Status:   kit.LoaderWorking,
+			Status:   kit.LatticeDownloading,
 			Label:    label,
-			Pattern:  kit.LatticeOrbit(),
-			Color:    kit.T().Foreground,
-			CellSize: 3.5,
-			Gap:      1.5,
+			Grid:     5,
+			Progress: frac,
+			Size:     16,
 			FontSize: 13,
 		})
 	}
@@ -1162,16 +1165,19 @@ func (p *liveWallpaperTool) layerDialog(cx *fairy.Cx) {
 			title = T(wallpaperText + "replace_mod")
 			progress = T(wallpaperText + "replace_loading")
 		}
+		var frac float64
+		if !batch.replace && len(batch.paths) > 1 {
+			frac = min(float64(len(batch.layers))/float64(len(batch.paths)), 1)
+		}
 		kit.ShowDialog(cx, kit.DialogProps{
 			Title: title,
-			Body: kit.LatticeLoader(kit.LatticeLoaderProps{
+			Body: kit.LatticeStatus(kit.LatticeStatusProps{
 				ID:       "wallpaper.layer.loading",
-				Status:   kit.LoaderWorking,
+				Status:   kit.LatticeWorking,
 				Label:    progress,
-				Pattern:  kit.LatticeOrbit(),
-				Color:    kit.T().Foreground,
-				CellSize: 4,
-				Gap:      2,
+				Grid:     5,
+				Progress: frac,
+				Size:     18,
 				FontSize: 14,
 			}),
 			Actions: []*fairy.El{kit.Button(T("g.cancel"), p.closeEditor, kit.Ghost)},

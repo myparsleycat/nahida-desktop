@@ -178,14 +178,13 @@ func (s *Shell) outlineDialog(cx *fairy.Cx) {
 	).Gap(16)
 	switch {
 	case d.loading && d.inspection == nil:
-		body.Child(fairy.Box(kit.LatticeLoader(kit.LatticeLoaderProps{
+		body.Child(fairy.Box(kit.LatticeStatus(kit.LatticeStatusProps{
 			ID:       "mod.outline.loading",
-			Status:   kit.LoaderWorking,
+			Status:   kit.LatticeScanning,
 			Label:    T("g.loading"),
-			Pattern:  kit.LatticeSweep(),
+			Grid:     4,
 			Color:    t.MutedForeground,
-			CellSize: 4,
-			Gap:      2,
+			Size:     16,
 			FontSize: 14,
 		}).Color(t.MutedForeground)).PadXY(0, 24).Center())
 	case d.err != nil:

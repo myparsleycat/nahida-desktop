@@ -202,6 +202,8 @@ func (s *Shell) builtinDashboard() *fairy.El {
 			}
 			current := run.Package == pkg
 			status := T(prefix + "updateQueued")
+			state := kit.LatticeQueued
+			var frac float64
 			switch {
 			case current && run.Downloading:
 				status = T(
@@ -210,18 +212,33 @@ func (s *Shell) builtinDashboard() *fairy.El {
 					float64(run.Downloaded),
 					float64(run.Total),
 				)
+				state = kit.LatticeDownloading
+				if run.Total > 0 {
+					frac = min(1, float64(run.Downloaded)/float64(run.Total))
+				}
 			case current:
 				status = T(prefix + "updateInstalling")
+				state = kit.LatticeWorking
 			case index+1 < run.Index:
 				status = T(prefix + "updateDone")
+				state = kit.LatticeDone
 			}
-			text := fairy.Text(status).FontSize(12).LineHeight(16).Color(t.MutedForeground).NoWrap().Shrink(0)
-			if current {
-				text.Medium().Color(t.Foreground)
+			indicator := kit.LatticeStatus(kit.LatticeStatusProps{
+				ID:        "xxmi.update:" + pkg,
+				Status:    state,
+				Label:     status,
+				Grid:      4,
+				Progress:  frac,
+				Size:      14,
+				FontSize:  12,
+				HideTimer: true,
+			}).Shrink(0)
+			if !current && state != kit.LatticeDone {
+				indicator.Color(t.MutedForeground)
 			}
-			item := fairy.Col(line.Child(text)).Gap(6).PadXY(0, 8)
+			item := fairy.Col(line.Child(indicator)).Gap(6).PadXY(0, 8)
 			if current && run.Downloading && run.Total > 0 {
-				item.Child(kit.Progress(min(1, float64(run.Downloaded)/float64(run.Total))))
+				item.Child(kit.Progress(frac))
 			}
 			rows = append(rows, item)
 		}
@@ -805,14 +822,13 @@ func (s *Shell) importDialog(cx *fairy.Cx, path string) {
 	switch {
 	case preview.loading:
 		body.Child(
-			kit.LatticeLoader(kit.LatticeLoaderProps{
+			kit.LatticeStatus(kit.LatticeStatusProps{
 				ID:       "xxmi.import.checking-versions",
-				Status:   kit.LoaderWorking,
+				Status:   kit.LatticeSyncing,
 				Label:    T(prefix + "importCheckingVersions"),
-				Pattern:  kit.LatticeOrbit(),
+				Grid:     4,
 				Color:    t.MutedForeground,
-				CellSize: 4,
-				Gap:      2,
+				Size:     16,
 				FontSize: 14,
 			}).Color(t.MutedForeground),
 		)
@@ -1137,14 +1153,13 @@ func (s *Shell) externalDLLVersion(data *query[xxmi.Data]) *fairy.El {
 			kit.Button(T(prefix+"dllVersionRetry"), keyed(x.releases, "external-libs").invalidate, kit.Ghost,
 				kit.Small)).Gap(8).Align(fairy.Center)
 	case !releases.loaded:
-		control = kit.LatticeLoader(kit.LatticeLoaderProps{
+		control = kit.LatticeStatus(kit.LatticeStatusProps{
 			ID:       "xxmi.external-dll.loading",
-			Status:   kit.LoaderWorking,
+			Status:   kit.LatticeConnecting,
 			Label:    T(prefix + "dllVersionLoading"),
-			Pattern:  kit.LatticeOrbit(),
+			Grid:     3,
 			Color:    t.MutedForeground,
-			CellSize: 3.5,
-			Gap:      1.5,
+			Size:     14,
 			FontSize: 14,
 		}).Color(t.MutedForeground)
 	case len(tags) == 0:
@@ -1211,14 +1226,13 @@ func (s *Shell) externalPackageRow(importer xxmi.EnabledImporter) *fairy.El {
 			kit.Button(T(prefix+"packageVersionRetry"), keyed(x.releases, "external-importer:"+key).invalidate,
 				kit.Ghost, kit.Small)).Gap(8).Align(fairy.Center)
 	case !releases.loaded:
-		control = kit.LatticeLoader(kit.LatticeLoaderProps{
+		control = kit.LatticeStatus(kit.LatticeStatusProps{
 			ID:       "xxmi.external-package.loading:" + key,
-			Status:   kit.LoaderWorking,
+			Status:   kit.LatticeConnecting,
 			Label:    T(prefix + "packageVersionLoading"),
-			Pattern:  kit.LatticeOrbit(),
+			Grid:     3,
 			Color:    t.MutedForeground,
-			CellSize: 3.5,
-			Gap:      1.5,
+			Size:     14,
 			FontSize: 14,
 		}).Color(t.MutedForeground)
 	case len(tags) == 0:

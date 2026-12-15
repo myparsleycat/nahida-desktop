@@ -619,18 +619,29 @@ func (s *Shell) nteProgressView(active bool) *fairy.El {
 	}
 	t := kit.T()
 	const prefix = "page.mod.dialog.add-game.nte_bootstrap_progress."
-	status := kit.LoaderWorking
+	status := kit.LatticeWorking
+	var color fairy.Color
 	switch progress.Phase {
+	case "checking", "fetching-release":
+		status = kit.LatticeConnecting
+		color = t.MutedForeground
+	case "downloading":
+		status = kit.LatticeDownloading
+		color = t.MutedForeground
 	case "failed":
-		status = kit.LoaderFailed
+		status = kit.LatticeFailed
 	case "completed":
-		status = kit.LoaderDone
+		status = kit.LatticeDone
+	default:
+		color = t.MutedForeground
 	}
 	label := T(prefix+progress.Phase, "archiveName", progress.ArchiveName)
 	value := 0.15
+	var frac float64
 	amount := ""
 	if progress.Progress != nil {
 		value = *progress.Progress / 100
+		frac = min(max(value, 0), 1)
 		amount = T(prefix+"percent", "value", int(math.Round(*progress.Progress)))
 	}
 	bar := kit.Progress(value)
@@ -638,18 +649,15 @@ func (s *Shell) nteProgressView(active bool) *fairy.El {
 		bar.Pulse(2, 0.5)
 	}
 	header := fairy.Row(
-		kit.LatticeLoader(kit.LatticeLoaderProps{
-			ID:          "mod.nte-bootstrap",
-			Status:      status,
-			Label:       label,
-			DoneLabel:   label,
-			FailedLabel: label,
-			Pattern:     kit.LatticeOrbit(),
-			Color:       t.MutedForeground,
-			DoneColor:   t.Primary,
-			CellSize:    3.5,
-			Gap:         1.5,
-			FontSize:    12,
+		kit.LatticeStatus(kit.LatticeStatusProps{
+			ID:       "mod.nte-bootstrap",
+			Status:   status,
+			Label:    label,
+			Grid:     5,
+			Progress: frac,
+			Color:    color,
+			Size:     16,
+			FontSize: 12,
 		}).MinW(0).Grow(1),
 	).Gap(8).Align(fairy.Center).FontSize(12).Color(t.MutedForeground)
 	if amount != "" {

@@ -165,16 +165,35 @@ func (vt *videoTextureTool) encoderBlock(status tools.VideoTextureEncoderStatus)
 }
 
 func videoEncoderProgress(run *videoTextureRun) *fairy.El {
+	t := kit.T()
 	p := run.encoderProgress
 	label := videoTextureCode("encoder.stage", p.Stage)
-	if p.Stage == "download" && p.Total > 0 {
-		label += " ·· " + formatSize(p.Done) + " / " + formatSize(p.Total)
+	status := kit.LatticeWorking
+	if p.Stage == "download" {
+		status = kit.LatticeDownloading
+		if p.Total > 0 {
+			label += " ·· " + formatSize(p.Done) + " / " + formatSize(p.Total)
+		}
 	}
+	var frac float64
 	bar := kit.Progress(0).Pulse(2, 0.5)
 	if p.Total > 0 {
-		bar = kit.Progress(min(float64(p.Done)/float64(p.Total), 1))
+		frac = min(float64(p.Done)/float64(p.Total), 1)
+		bar = kit.Progress(frac)
 	}
-	return fairy.Col(fairy.Text(label).FontSize(13).Wrap(), bar).Gap(6)
+	return fairy.Col(
+		kit.LatticeStatus(kit.LatticeStatusProps{
+			ID:       "tools.video-texture.encoder",
+			Status:   status,
+			Label:    label,
+			Grid:     5,
+			Progress: frac,
+			Color:    t.MutedForeground,
+			Size:     16,
+			FontSize: 13,
+		}).Color(t.MutedForeground),
+		bar,
+	).Gap(8)
 }
 
 func (vt *videoTextureTool) timingBlock() *fairy.El {
@@ -267,9 +286,21 @@ func (vt *videoTextureTool) keptSection(kept []tools.VideoTextureKept) *fairy.El
 func videoTextureProgressBlock(p *tools.VideoTextureProgress, idle string) *fairy.El {
 	t := kit.T()
 	label := idle
+	status := kit.LatticeScanning
+	color := t.MutedForeground
+	var frac float64
 	bar := kit.Progress(0).Pulse(2, 0.5)
 	if p != nil {
 		label = videoTextureCode("stage", p.Stage)
+		switch p.Stage {
+		case "analyze", "decode", "self_check":
+			status = kit.LatticeScanning
+		case "complete":
+			status = kit.LatticeDone
+			color = fairy.Color{}
+		default:
+			status = kit.LatticeWorking
+		}
 		if p.Video > 0 && p.Videos > 0 {
 			label += " · " + T(videoTexturePrefix+"stage.video", "video", p.Video, "videos", p.Videos)
 		}
@@ -280,18 +311,19 @@ func videoTextureProgressBlock(p *tools.VideoTextureProgress, idle string) *fair
 			} else if p.Video == 0 {
 				label += " · " + strconv.Itoa(done) + "/" + strconv.Itoa(p.Total)
 			}
-			bar = kit.Progress(float64(done) / float64(p.Total))
+			frac = min(float64(done)/float64(p.Total), 1)
+			bar = kit.Progress(frac)
 		}
 	}
 	return fairy.Col(
-		kit.LatticeLoader(kit.LatticeLoaderProps{
+		kit.LatticeStatus(kit.LatticeStatusProps{
 			ID:       "tools.video-texture.progress",
-			Status:   kit.LoaderWorking,
+			Status:   status,
 			Label:    label,
-			Pattern:  kit.LatticeSweep(),
-			Color:    t.MutedForeground,
-			CellSize: 3.5,
-			Gap:      1.5,
+			Grid:     5,
+			Progress: frac,
+			Color:    color,
+			Size:     16,
 			FontSize: 12,
 		}).Color(t.MutedForeground),
 		bar,

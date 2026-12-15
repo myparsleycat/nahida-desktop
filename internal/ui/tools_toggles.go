@@ -159,14 +159,17 @@ func (s *Shell) toggleViewerToolPage(cx *fairy.Cx) *fairy.El {
 
 	statusEl := fairy.Text(status).FontSize(12).LineHeight(16).Color(kit.T().MutedForeground)
 	if mode == "generate" || mode == "delete" || mode == "scan" {
-		statusEl = kit.LatticeLoader(kit.LatticeLoaderProps{
+		state := kit.LatticeWorking
+		if mode == "scan" {
+			state = kit.LatticeScanning
+		}
+		statusEl = kit.LatticeStatus(kit.LatticeStatusProps{
 			ID:       "tools.toggle-viewer:" + mode,
-			Status:   kit.LoaderWorking,
+			Status:   state,
 			Label:    status,
-			Pattern:  kit.LatticeSweep(),
+			Grid:     4,
 			Color:    kit.T().MutedForeground,
-			CellSize: 3.5,
-			Gap:      1.5,
+			Size:     14,
 			FontSize: 12,
 		}).Color(kit.T().MutedForeground)
 	}

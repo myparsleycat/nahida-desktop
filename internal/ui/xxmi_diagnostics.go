@@ -343,14 +343,13 @@ func (s *Shell) diagnosticsReportDialog(cx *fairy.Cx, key string, r *diagnostics
 		}
 		body.Child(xxmiAlert(lucide.TriangleAlert, true, "", message))
 	case bundle == nil:
-		body.Child(kit.LatticeLoader(kit.LatticeLoaderProps{
+		body.Child(kit.LatticeStatus(kit.LatticeStatusProps{
 			ID:       "xxmi.diagnostics.collecting:" + r.startedAt,
-			Status:   kit.LoaderWorking,
+			Status:   kit.LatticeScanning,
 			Label:    T(prefix + "collecting"),
-			Pattern:  kit.LatticeSweep(),
+			Grid:     5,
 			Color:    t.MutedForeground,
-			CellSize: 4,
-			Gap:      2,
+			Size:     18,
 			FontSize: 14,
 		}).Color(t.MutedForeground))
 	default:
@@ -402,7 +401,19 @@ func (s *Shell) diagnosticsReportDialog(cx *fairy.Cx, key string, r *diagnostics
 			kit.Description(T(feedbackPrefix+"log.description")), kit.Disabled(sending)),
 	)
 	if sending {
-		body.Child(kit.Progress(upload.progress))
+		body.Child(fairy.Col(
+			kit.LatticeStatus(kit.LatticeStatusProps{
+				ID:       "xxmi.diagnostics.upload",
+				Status:   kit.LatticeUploading,
+				Label:    T(feedbackPrefix + "sending"),
+				Grid:     5,
+				Progress: min(max(upload.progress, 0), 1),
+				Color:    t.MutedForeground,
+				Size:     16,
+				FontSize: 12,
+			}).Color(t.MutedForeground),
+			kit.Progress(upload.progress),
+		).Gap(8))
 	}
 	problem := ""
 	if bundle != nil {

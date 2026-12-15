@@ -246,14 +246,13 @@ func (s *Shell) fixer4001Build(running, twoColumns bool) *fairy.El {
 		versions = fairy.Row(fairy.Icon(lucide.CircleX).Size(12, 12), fairy.Text(T(prefix+"load_failed"))).Gap(8).
 			Align(fairy.Center).FontSize(12).Color(t.Destructive).PadXY(12, 6)
 	case f.versions == nil:
-		versions = kit.LatticeLoader(kit.LatticeLoaderProps{
+		versions = kit.LatticeStatus(kit.LatticeStatusProps{
 			ID:       "tools.4001.versions:" + f.provider,
-			Status:   kit.LoaderWorking,
+			Status:   kit.LatticeConnecting,
 			Label:    T(prefix + "loading"),
-			Pattern:  kit.LatticeOrbit(),
+			Grid:     3,
 			Color:    t.MutedForeground,
-			CellSize: 3.5,
-			Gap:      1.5,
+			Size:     14,
 			FontSize: 12,
 		}).Color(t.MutedForeground).PadXY(12, 6)
 	case len(f.versions) == 0:
@@ -359,21 +358,27 @@ func (s *Shell) fixer4001Status(running bool) *fairy.El {
 
 	card := fairy.Col().Gap(6).FontSize(14).Color(ink)
 	if running || failed || succeeded {
-		status := kit.LoaderDone
+		status := kit.LatticeDone
+		label := ""
+		var color fairy.Color
 		switch {
 		case running:
-			status = kit.LoaderWorking
+			status = kit.LatticeWorking
+			if strings.Contains(f.progress, "DOWNLOAD") {
+				status = kit.LatticeDownloading
+			}
+			label = text
+			color = t.MutedForeground
 		case failed:
-			status = kit.LoaderFailed
+			status = kit.LatticeFailed
 		}
-		card.Child(kit.LatticeLoader(kit.LatticeLoaderProps{
+		card.Child(kit.LatticeStatus(kit.LatticeStatusProps{
 			ID:       "tools.4001.status",
 			Status:   status,
-			Label:    text,
-			Pattern:  kit.LatticeOrbit(),
-			Color:    t.MutedForeground,
-			CellSize: 4,
-			Gap:      2,
+			Label:    label,
+			Grid:     4,
+			Color:    color,
+			Size:     16,
 			FontSize: 14,
 		}))
 		if !running {

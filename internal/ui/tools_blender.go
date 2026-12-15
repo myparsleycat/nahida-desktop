@@ -60,11 +60,33 @@ func (s *Shell) blenderLinkToolPage(cx *fairy.Cx) *fairy.El {
 	var rows []*fairy.El
 	switch {
 	case !b.state.Listening:
-		rows = append(rows, fairy.Text(T(prefix+"not_running")).FontSize(14).LineHeight(20).
-			Color(t.MutedForeground).Wrap())
+		text := T(prefix + "not_running")
+		rows = append(rows, fairy.Row(
+			kit.LatticeStatus(kit.LatticeStatusProps{
+				ID:        "tools.blender_link.server",
+				Status:    kit.LatticeOffline,
+				Label:     text,
+				HideLabel: true,
+				Grid:      3,
+				Size:      14,
+				HideTimer: true,
+			}),
+			fairy.Text(text).FontSize(14).LineHeight(20).Color(t.MutedForeground).Wrap().MinW(0).Grow(1),
+		).Gap(10).Align(fairy.Center))
 	case len(b.state.Links) == 0:
-		rows = append(rows, fairy.Text(T(prefix+"empty")).FontSize(14).LineHeight(20).
-			Color(t.MutedForeground).Wrap())
+		text := T(prefix + "empty")
+		rows = append(rows, fairy.Row(
+			kit.LatticeStatus(kit.LatticeStatusProps{
+				ID:        "tools.blender_link.server",
+				Status:    kit.LatticeIdle,
+				Label:     text,
+				HideLabel: true,
+				Grid:      3,
+				Size:      14,
+				HideTimer: true,
+			}),
+			fairy.Text(text).FontSize(14).LineHeight(20).Color(t.MutedForeground).Wrap().MinW(0).Grow(1),
+		).Gap(10).Align(fairy.Center))
 	}
 	if b.state.Listening {
 		for _, link := range b.state.Links {
@@ -100,12 +122,31 @@ func (s *Shell) blenderLinkRow(cx *fairy.Cx, link blenderlink.LinkState) *fairy.
 		}
 	}
 
+	id := strconv.FormatUint(link.Session, 10)
 	name := "Blender " + link.BlenderVersion
 	if choice.importer != "" {
 		name += " · " + choice.importer
 	}
+	linkState := kit.LatticeOnline
+	switch {
+	case len(link.Errors) > 0:
+		linkState = kit.LatticeFailed
+	case blenderAddonOlder(link.AddonVersion):
+		linkState = kit.LatticeWarning
+	}
 	info := fairy.Col(
-		fairy.Text(name).FontSize(14).LineHeight(20).Medium(),
+		fairy.Row(
+			kit.LatticeStatus(kit.LatticeStatusProps{
+				ID:        "tools.blender_link.conn." + id,
+				Status:    linkState,
+				Label:     name,
+				HideLabel: true,
+				Grid:      3,
+				Size:      12,
+				HideTimer: true,
+			}),
+			fairy.Text(name).FontSize(14).LineHeight(20).Medium(),
+		).Gap(8).Align(fairy.Center),
 		fairy.Text(T(prefix+"objects", "count", strconv.Itoa(link.Objects))).FontSize(13).LineHeight(18).
 			Color(t.MutedForeground),
 	).Gap(2).Grow(1).MinW(0)
@@ -132,7 +173,6 @@ func (s *Shell) blenderLinkRow(cx *fairy.Cx, link blenderlink.LinkState) *fairy.
 		).Gap(6).Align(fairy.Start))
 	}
 
-	id := strconv.FormatUint(link.Session, 10)
 	games := make([]kit.Item, len(blenderGames))
 	for i, game := range blenderGames {
 		games[i] = kit.Item{Value: game, Label: game}

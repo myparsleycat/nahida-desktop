@@ -210,7 +210,19 @@ func (s *Shell) feedbackSettings() *fairy.El {
 		).Gap(10).Align(fairy.Start),
 	).Gap(20).PadXY(0, 4)
 	if sending {
-		form.Child(kit.Progress(upload.progress))
+		form.Child(fairy.Col(
+			kit.LatticeStatus(kit.LatticeStatusProps{
+				ID:       "settings.feedback.upload",
+				Status:   kit.LatticeUploading,
+				Label:    T(prefix + "sending"),
+				Grid:     5,
+				Progress: min(max(upload.progress, 0), 1),
+				Color:    t.MutedForeground,
+				Size:     16,
+				FontSize: 12,
+			}).Color(t.MutedForeground),
+			kit.Progress(upload.progress),
+		).Gap(8))
 	}
 	if problem != "" {
 		form.Child(fairy.Text(problem).FontSize(12).LineHeight(16).Color(t.Destructive))

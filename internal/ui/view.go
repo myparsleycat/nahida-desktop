@@ -246,12 +246,23 @@ func (s *Shell) updateAction() *fairy.El {
 	switch {
 	case status.IsDownloading:
 		label := T("updater.titlebar.downloading")
+		var frac float64
 		if status.DownloadTotal > 0 {
+			frac = min(max(float64(status.DownloadWritten)/float64(status.DownloadTotal), 0), 1)
 			label = T("updater.titlebar.downloadingProgress",
-				"percent", int(math.Round(float64(status.DownloadWritten)/float64(status.DownloadTotal)*100)))
+				"percent", int(math.Round(frac*100)))
 		}
-		return fairy.Row(fairy.Spinner().Size(12, 12), fairy.Text(label).NoWrap()).
-			H(24).PadXY(8, 0).Gap(6).Align(fairy.Center).FontSize(11.5).Medium().Color(t.MutedForeground)
+		return kit.LatticeStatus(kit.LatticeStatusProps{
+			ID:        "titlebar.updater",
+			Status:    kit.LatticeDownloading,
+			Label:     label,
+			Grid:      4,
+			Progress:  frac,
+			Color:     t.MutedForeground,
+			Size:      13,
+			FontSize:  11.5,
+			HideTimer: true,
+		}).H(24).PadXY(8, 0).Color(t.MutedForeground)
 	case status.UpdateDownloaded:
 		return kit.Button(T("updater.titlebar.action"), s.promptUpdate, kit.Ghost, kit.XS,
 			kit.Icon(lucide.Download)).FontSize(11.5)

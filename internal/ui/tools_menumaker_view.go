@@ -500,14 +500,13 @@ func (s *Shell) menuMakerEmptyState() *fairy.El {
 		card.Child(kit.Button(T(prefix+"include_txt"), func() { s.menuMakerScan(root, true) }, kit.Ghost,
 			kit.Disabled(m.busy)).AlignSelf(fairy.Start).MarginEdges(12, 0, 0, 0))
 	case m.busy:
-		card.Child(kit.LatticeLoader(kit.LatticeLoaderProps{
+		card.Child(kit.LatticeStatus(kit.LatticeStatusProps{
 			ID:       "tools.menu-maker.scan",
-			Status:   kit.LoaderWorking,
+			Status:   kit.LatticeScanning,
 			Label:    T("g.loading"),
-			Pattern:  kit.LatticeSweep(),
+			Grid:     4,
 			Color:    t.MutedForeground,
-			CellSize: 4,
-			Gap:      2,
+			Size:     16,
 			FontSize: 14,
 		}).Color(t.MutedForeground))
 	}

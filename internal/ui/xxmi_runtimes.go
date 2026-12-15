@@ -119,14 +119,13 @@ func (s *Shell) modRuntimesTab(ic *importerContext) []*fairy.El {
 			kit.Button(T("page.setting.xxmi.dllVersionRetry"), listing.invalidate, kit.Ghost, kit.Small),
 		).Gap(16).Align(fairy.Center).PadXY(0, 12))
 	case !listing.loaded:
-		return section(kit.LatticeLoader(kit.LatticeLoaderProps{
+		return section(kit.LatticeStatus(kit.LatticeStatusProps{
 			ID:       "xxmi.runtimes:" + key,
-			Status:   kit.LoaderWorking,
+			Status:   kit.LatticeWorking,
 			Label:    T(prefix + "loading"),
-			Pattern:  kit.LatticeOrbit(),
+			Grid:     3,
 			Color:    t.MutedForeground,
-			CellSize: 3.5,
-			Gap:      1.5,
+			Size:     14,
 			FontSize: 14,
 		}).Color(t.MutedForeground).PadXY(0, 12))
 	}

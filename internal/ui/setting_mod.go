@@ -211,8 +211,30 @@ func (s *Shell) compressionSettings() *fairy.El {
 	if running && state.TargetEnabled != nil {
 		checked = *state.TargetEnabled
 	}
-	head := fairy.Col(fairy.Text(T(prefix + "status." + state.Status)).FontSize(14).LineHeight(20).Medium()).
-		Gap(4).Grow(1).MinW(0)
+	progress := compressionProgress(state)
+	latticeState := kit.LatticeIdle
+	var frac float64
+	switch state.Status {
+	case "checking":
+		latticeState = kit.LatticeScanning
+	case "compressing", "decompressing":
+		latticeState = kit.LatticeWorking
+		frac = min(max(progress/100, 0), 1)
+	case "error":
+		latticeState = kit.LatticeFailed
+	}
+	head := fairy.Col(
+		kit.LatticeStatus(kit.LatticeStatusProps{
+			ID:        "settings.mod.compression",
+			Status:    latticeState,
+			Label:     T(prefix + "status." + state.Status),
+			Grid:      5,
+			Progress:  frac,
+			Size:      18,
+			FontSize:  14,
+			HideTimer: !running,
+		}),
+	).Gap(4).Grow(1).MinW(0)
 	if state.CurrentFileName != "" {
 		head.Child(
 			fairy.Text(state.CurrentFileName).FontSize(12).LineHeight(16).Color(t.MutedForeground).MaxW(384).Ellipsis(),
@@ -223,7 +245,6 @@ func (s *Shell) compressionSettings() *fairy.El {
 			Label(T(prefix+"toggle")),
 	).Gap(16).Align(fairy.Center)).Gap(12).Pad(12).Radius(6).Fill(t.Muted.Alpha(0.5))
 	if running {
-		progress := compressionProgress(state)
 		status.Child(fairy.Col(
 			kit.Progress(progress/100),
 			fairy.Row(

@@ -432,9 +432,6 @@ func (s *Shell) transferRow(item transfer.Snapshot) *fairy.El {
 	}
 
 	meta := fairy.Row().Gap(8).Align(fairy.Center).MinW(0).Clip()
-	if planning && !planCountKnown {
-		meta.Child(kit.Spinner(14).Color(transferPlanColor).Shrink(0))
-	}
 	if !planning && !finalizing && activity == "" && (active || status == transferPaused) {
 		meta.Child(fairy.Text(formatSize(int64(item.Speed)) + "/s").FontSize(12).LineHeight(16).NoWrap().Shrink(0))
 		meta.Child(fairy.Text(T("page.transfer.item.time_remaining", "time", formatETA(item.ETA))).
@@ -474,16 +471,62 @@ func (s *Shell) transferRow(item transfer.Snapshot) *fairy.El {
 	if progressLabel != nil {
 		progressLabel.FontSize(12).LineHeight(16).NoWrap().Shrink(0)
 	}
-	icon := lucide.ArrowDownToLine
+	latticeState := kit.LatticeWorking
+	var latticeProgress float64
+	switch {
+	case item.Status == transfer.StatusCanceled:
+		latticeState = kit.LatticeCanceled
+	case status == transferFailed:
+		latticeState = kit.LatticeFailed
+	case status == transferCompleted && item.FailedFiles > 0:
+		latticeState = kit.LatticeWarning
+	case status == transferCompleted:
+		latticeState = kit.LatticeDone
+	case status == transferPaused:
+		latticeState = kit.LatticePaused
+	case status == transferQueued:
+		latticeState = kit.LatticeQueued
+	case planning || preparing || status == transferPreparing:
+		latticeState = kit.LatticeScanning
+		if preparing || planCountKnown {
+			latticeProgress = min(max(progress/100, 0), 1)
+		}
+	case finalizing:
+		latticeState = kit.LatticeWorking
+	case activity == string(transfer.UploadWaiting):
+		latticeState = kit.LatticeQueued
+	case activity != "":
+		latticeState = kit.LatticeWorking
+	case status == transferUploading:
+		latticeState = kit.LatticeUploading
+		latticeProgress = min(max(progress/100, 0), 1)
+	case status == transferDownloading:
+		latticeState = kit.LatticeDownloading
+		latticeProgress = min(max(progress/100, 0), 1)
+	}
+	indicator := kit.LatticeStatus(kit.LatticeStatusProps{
+		ID:        "transfer:" + item.PID,
+		Status:    latticeState,
+		Label:     statusText,
+		HideLabel: true,
+		Grid:      10,
+		Progress:  latticeProgress,
+		Size:      56,
+		Glow:      true,
+		HideTimer: true,
+	}).Shrink(0)
+	icon, direction := lucide.ArrowDownToLine, "page.transfer.toolbar.download"
 	if item.Type == "upload" {
-		icon = lucide.ArrowUpFromLine
+		icon, direction = lucide.ArrowUpFromLine, "page.transfer.toolbar.upload"
 	}
 	return fairy.Row(
-		fairy.Box(fairy.Icon(icon).Size(20, 20)).Size(40, 40).Shrink(0).Center().Radius(t.RadiusLg()).Fill(t.Secondary),
+		indicator,
 		fairy.Col(
-			fairy.Row(fairy.Text(item.Name).FontSize(14).LineHeight(20).Medium().Ellipsis().Grow(1).MinW(0), statusLabel).
-				Gap(8).
-				Align(fairy.Center),
+			fairy.Row(
+				fairy.Icon(icon).Size(16, 16).Shrink(0).Role(fairy.RoleImage).Label(T(direction)),
+				fairy.Text(item.Name).FontSize(14).LineHeight(20).Medium().Ellipsis().Grow(1).MinW(0),
+				statusLabel,
+			).Gap(8).Align(fairy.Center),
 			bar.WFull(),
 			fairy.Row(
 				fairy.Text(formatSize(item.TotalSize)).FontSize(12).LineHeight(16).NoWrap().Shrink(0),
