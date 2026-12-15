@@ -95,6 +95,9 @@ endif
 			binary.LittleEndian.PutUint32(data[vertex*40:], math.Float32bits(x+float32(vertex)))
 			binary.LittleEndian.PutUint32(data[vertex*40+4:], math.Float32bits(float32(vertex/2)))
 		}
+		if name == "LimbPartPosition.8" {
+			data = append(data, make([]byte, 40)...)
+		}
 		writeTextureFile(t, dir, name+".buf", data)
 		ini += fmt.Sprintf("\n[Resource%s]\nfilename = %s.buf\nstride = 40\n", name, name)
 	}
@@ -107,6 +110,9 @@ endif
 			uv := u + float32(vertex)/16
 			binary.LittleEndian.PutUint32(data[vertex*20+4:], math.Float32bits(uv))
 			binary.LittleEndian.PutUint32(data[vertex*20+8:], math.Float32bits(uv))
+		}
+		if name == "LimbPartTexcoord" {
+			data = append(data, make([]byte, 20)...)
 		}
 		writeTextureFile(t, dir, name+".buf", data)
 		ini += fmt.Sprintf("\n[Resource%s]\nfilename = %s.buf\nstride = 20\n", name, name)
@@ -122,6 +128,9 @@ endif
 		for vertex := range 3 {
 			binary.LittleEndian.PutUint32(data[vertex*32:], math.Float32bits(1))
 			binary.LittleEndian.PutUint32(data[vertex*32+16:], group)
+		}
+		if name == "WeightsA" {
+			data = append(data, make([]byte, 32)...)
 		}
 		writeTextureFile(t, dir, name+".buf", data)
 		ini += fmt.Sprintf("\n[Resource%s]\nfilename = %s.buf\nstride = 32\n", name, name)

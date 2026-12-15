@@ -898,16 +898,18 @@ func (c *modelViewerBufferCache) paired(
 	if err != nil {
 		return modelViewerPairedBuffers{}, err
 	}
-	if positionData != nil && posStride > 0 && tcStride > 0 && len(tcRaw)%tcStride == 0 &&
-		len(tcRaw)/tcStride <= len(posRaw)/posStride {
-		// A draw may bind a UV buffer covering only the first stream-output segment.
-		posRaw = posRaw[:len(tcRaw)/tcStride*posStride]
-	}
-	if carrierStart > 0 && posStride > 0 && tcStride > 0 {
-		// Texcoords redirected to a merged buffer cover every carrier in it.
-		rows := len(posRaw) / posStride
-		if tcRows := len(tcRaw) / tcStride; tcRows != rows && tcRows >= carrierStart+rows {
+	if posStride > 0 && tcStride > 0 {
+		rows, tcRows := len(posRaw)/posStride, len(tcRaw)/tcStride
+		switch {
+		case carrierStart > 0 && carrierStart <= tcRows-rows:
+			// Only the carrier's UV range needs to be complete in a padded merged buffer.
 			tcRaw = tcRaw[carrierStart*tcStride : (carrierStart+rows)*tcStride]
+		case positionData != nil && tcRows <= rows && len(tcRaw)%tcStride == 0:
+			// A draw may bind a UV buffer covering only the first stream-output segment.
+			posRaw = posRaw[:tcRows*posStride]
+		case carrierStart == 0 && tcRows > rows && len(tcRaw)%tcStride == 0:
+			// Animation frames with different vertex counts can share one UV buffer.
+			tcRaw = tcRaw[:rows*tcStride]
 		}
 	}
 	combined, stride, _, err := interleaveModelViewerBuffers([][]byte{posRaw, tcRaw}, []int{posStride, tcStride})

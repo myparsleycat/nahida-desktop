@@ -73,8 +73,8 @@ func TestBuildModelViewerDirectMeshesPlacesMergedSkinDrawOnCarrierRows(t *testin
 	for vertex := range 3 {
 		positions = append(positions, floats(float32(vertex+1), 0, 0, 0, 1, 0, 1, 0, 0, 1)...)
 	}
-	// Two rows lead the texcoords, for the merged rows before this carrier.
-	texcoords := floats(0.9, 0.9, 0.9, 0.9, 0.1, 0, 0.2, 0, 0.3, 0)
+	// Two rows precede this carrier's UVs and four bytes of padding follow them.
+	texcoords := floats(0.9, 0.9, 0.9, 0.9, 0.1, 0, 0.2, 0, 0.3, 0, 0)
 	ini := filepath.Join(dir, "mod.ini")
 	for path, content := range map[string][]byte{
 		ini:                             []byte(mergedSkinTestINI),
