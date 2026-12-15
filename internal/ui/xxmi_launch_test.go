@@ -62,7 +62,7 @@ func TestLaunchFailureDoesNotOfferRepairForSecurityErrors(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			app := App{xxmiOperations: newXXMIOperations()}
-			app.launchFailed("ZZMI", fmt.Errorf("%s: %w", xxmi.LaunchBlockerRuntime, tt.err))
+			app.launchFailed(launchRequest{importer: "ZZMI"}, fmt.Errorf("%s: %w", xxmi.LaunchBlockerRuntime, tt.err))
 			if guard := &app.xxmiOperations.guard; guard.importer != "" {
 				t.Fatalf("opened %s dialog for %s after %v", guard.dialog, guard.importer, tt.err)
 			}
