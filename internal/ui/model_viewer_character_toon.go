@@ -154,7 +154,7 @@ func characterRampsOf(game string, materials []characterToonMaterial) *character
 	if ramps.body == "" && ramps.hair == "" && ramps.face == "" {
 		return nil
 	}
-	ramps.listNames()
+	ramps.listNames(materials)
 	return ramps
 }
 
@@ -166,21 +166,26 @@ func (r *characterToonRamps) url(name string) string {
 	return bundledToonScheme + characterToonDir + r.game + "/" + name + ".webp"
 }
 
-// listNames fills names, requests, keys and index. Star Rail's colour ramps are read as sRGB; EFMI's _RD holds
+// listNames fills names, requests, keys and index. Colour ramps are read as sRGB; EFMI's _RD holds
 // coverage in alpha and tints only by its chroma.
-func (r *characterToonRamps) listNames() {
+func (r *characterToonRamps) listNames(materials []characterToonMaterial) {
 	r.index = map[string]int{}
 	add := func(name string) {
 		if _, seen := r.index[name]; seen || name == "" {
 			return
 		}
 		r.index[name] = len(r.names)
-		request := toonTextureRequest{url: r.url(name), srgb: r.game == "srmi"}
+		request := toonTextureRequest{url: r.url(name), srgb: r.game != efmiProfile}
 		r.names, r.requests, r.keys = append(r.names, name), append(r.requests, request), append(r.keys, request.key())
 	}
 	add(r.body)
 	add(r.hair)
 	add(r.face)
+	if r.game == gimiProfile {
+		for _, material := range materials {
+			add(material.Textures[characterRampTextures[r.game]])
+		}
+	}
 	for _, name := range slices.Sorted(maps.Values(r.byIndexCount)) {
 		add(name)
 	}

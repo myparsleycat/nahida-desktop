@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"nahida.live/desktop/internal/setting"
 	modelviewer "nahida.live/desktop/internal/tools/model_viewer"
 )
 
@@ -213,6 +214,62 @@ func TestGenshinCharacterRamp(t *testing.T) {
 	}
 	if got := genshinCharacterRamp(ramps, "loli", "Ayaka"); got != "" {
 		t.Errorf("ramp = %q, want none for another body", got)
+	}
+}
+
+func TestWallpaperGenshinRampSelection(t *testing.T) {
+	t.Parallel()
+	app := &App{preferences: newSettingValues()}
+	app.preferences.values = map[string]any{
+		setting.KeyModelViewerToneMapping: viewerToneNeutral,
+		setting.KeyModelViewerEnvironment: viewerEnvironmentStudio,
+		setting.KeyModelViewerExposure:    viewerDefaultExposure,
+	}
+	ramps := characterRampsOf(gimiProfile, []characterToonMaterial{
+		{Role: "body", Textures: map[string]string{"_PackedShadowRampTex": "body"}},
+	})
+	appearance := WallpaperAppearance{Toon: true, Style: viewerToonStyle{Ramp: ramps.body}}
+	v := &ModelViewer{
+		app:            app,
+		scene:          &viewerScene{transport: modelviewer.ModelViewerTransport{MaterialProfile: gimiProfile}},
+		character:      &viewerCharacter{game: "GIMI", characterToon: characterToon{ramps: ramps}},
+		wallpaper:      &ViewerWallpaper{Appearance: &appearance},
+		editAppearance: &appearance,
+	}
+	if _, auto := v.toonTextureRequests(v.toonStyle()); auto != ramps {
+		t.Fatal("legacy wallpaper lost its character ramp")
+	}
+
+	appearance.Style.Ramp = "custom"
+	appearance.Textures = [5]string{"body.asset", "", "metal.asset"}
+	v.wallpaper.ToonSources[1] = "hair.png"
+	fixed, auto := v.toonTextureRequests(v.toonStyle())
+	if auto != nil || fixed[0].url != wallpaperToonScheme+"body.asset" || fixed[1].url != "hair.png" {
+		t.Fatal("custom ramp pair was not restored")
+	}
+
+	v.updateToonStyle(func(s *viewerToonStyle) { s.Ramp = "" })
+	fixed, auto = v.toonTextureRequests(v.toonStyle())
+	if auto != nil || fixed[0].url != "" || fixed[1].url != "" {
+		t.Error("built-in selection kept a custom ramp")
+	}
+	v.updateToonStyle(func(s *viewerToonStyle) { s.Ramp = toonRampAuto })
+	if _, auto := v.toonTextureRequests(v.toonStyle()); auto != ramps {
+		t.Error("automatic selection did not restore character ramps")
+	}
+
+	raw, err := json.Marshal(v.wallpaperSnapshot(""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var saved ViewerWallpaper
+	if err := json.Unmarshal(raw, &saved); err != nil {
+		t.Fatal(err)
+	}
+	v.wallpaper, v.editAppearance = &saved, nil
+	fixed, auto = v.toonTextureRequests(v.toonStyle())
+	if auto != ramps || fixed[0].url != ramps.url(ramps.body) || fixed[2].url != wallpaperToonScheme+"metal.asset" {
+		t.Errorf("reopened automatic selection = %t, body = %q, metal = %q", auto != nil, fixed[0].url, fixed[2].url)
 	}
 }
 

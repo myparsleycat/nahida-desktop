@@ -53,6 +53,7 @@ type viewerOriginal struct {
 	faceMorphs      []modelviewer.ViewerFaceMorph
 	effects         []int
 	fills           map[int]viewerTextureFill
+	genshinMatches  []modelviewer.GenshinMaterialMatch
 	efmiSurfaces    map[int]*efmiSurface
 	sharedOverrides map[int][]modelviewer.ModelViewerZZMITextureOverride
 	sharedFills     map[int]viewerTextureFill
@@ -211,13 +212,20 @@ func (v *ModelViewer) cancelOriginal() {
 	}
 }
 
+func (scene *viewerScene) setOriginal(o *viewerOriginal) {
+	scene.original = o
+	if string(scene.transport.MaterialProfile) == gimiProfile {
+		markGenshinMeshes(scene)
+	}
+}
+
 // dropOriginal frees the scene's original model.
 func (v *ModelViewer) dropOriginal(scene *viewerScene) {
 	o := scene.original
 	if o == nil {
 		return
 	}
-	scene.original = nil
+	scene.setOriginal(nil)
 	if len(o.sharedOverrides) > 0 {
 		v.refreshIneffective()
 	}
@@ -384,7 +392,7 @@ func (v *ModelViewer) loadOriginal(key viewerCharacterKey, c *viewerCharacter, p
 					return nil
 				})
 			}
-			scene.original = o
+			scene.setOriginal(o)
 			v.textureUpgradesPending = true
 			if len(o.sharedOverrides) > 0 || old != nil && len(old.sharedOverrides) > 0 {
 				v.refreshIneffective()
@@ -484,7 +492,8 @@ func buildViewerOriginal(
 
 	o := &viewerOriginal{
 		log: log, character: c.styleKey(), data: data, fills: map[int]viewerTextureFill{},
-		textures: map[string]viewerTextureGPU{},
+		textures:       map[string]viewerTextureGPU{},
+		genshinMatches: match.GenshinMaterials,
 	}
 	if slices.ContainsFunc(
 		sources,
@@ -1161,6 +1170,10 @@ func originalViewerMesh(part modelviewer.CharacterOriginalPart, game string) *vi
 		mesh.toonHair = true
 	case modelviewer.OriginalRoleEye:
 		mesh.toonEye = true
+	case modelviewer.OriginalRoleBody:
+		if game == "GIMI" {
+			mesh.genshinMaterial = genshinMaterialRole(part.Material)
+		}
 	}
 	mesh.layer = part.Layer
 	if game == "EFMI" {

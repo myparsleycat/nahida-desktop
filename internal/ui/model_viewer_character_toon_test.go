@@ -98,3 +98,119 @@ func TestCharacterRampForMesh(t *testing.T) {
 		}
 	}
 }
+
+func TestGenshinOriginalDressMaterial(t *testing.T) {
+	t.Parallel()
+	materials := []characterToonMaterial{
+		{Role: "body", Textures: map[string]string{"_PackedShadowRampTex": "body"}},
+		{
+			Role:     "body01",
+			Floats:   map[string]float64{"_Shininess": 30},
+			Textures: map[string]string{"_PackedShadowRampTex": "second"},
+		},
+		{
+			Role:     "dress1",
+			Floats:   map[string]float64{"_Shininess": 15},
+			Textures: map[string]string{"_PackedShadowRampTex": "cloth"},
+		},
+		{
+			Role: "dress2", Floats: map[string]float64{"_Shininess": 20},
+			Textures: map[string]string{"_PackedShadowRampTex": "hair"},
+		},
+	}
+	parts, err := characterMaterialsOf(gimiProfile, materials)
+	if err != nil {
+		t.Fatal(err)
+	}
+	part := modelviewer.CharacterOriginalPart{
+		Mesh: "Body", Role: modelviewer.OriginalRoleBody, Material: "Avatar_Test_Mat_Dress2",
+	}
+	mesh := originalViewerMesh(part, "GIMI")
+	if got := parts.forMesh(mesh); got.values[0][3] != 20 || got.ramp != "hair" {
+		t.Errorf("Dress2 shininess/ramp = %v/%s, want 20/hair", got.values[0][3], got.ramp)
+	}
+	for _, tt := range []struct {
+		component string
+		shininess float32
+		ramp      string
+	}{
+		{"TestDress02", 20, "hair"},
+		{"TestBody1", 30, "second"},
+		{"TestDress9", 15, "cloth"},
+	} {
+		t.Run(tt.component, func(t *testing.T) {
+			t.Parallel()
+			mod := &viewerMesh{info: modelviewer.ModelViewerMeshTransport{Component: tt.component}}
+			markGenshinMeshes(&viewerScene{meshes: []*viewerMesh{mod}})
+			if got := parts.forMesh(mod); got.values[0][3] != tt.shininess || got.ramp != tt.ramp {
+				t.Errorf("shininess/ramp = %v/%s, want %v/%s", got.values[0][3], got.ramp, tt.shininess, tt.ramp)
+			}
+		})
+	}
+
+	mod := &viewerMesh{info: modelviewer.ModelViewerMeshTransport{Component: "TestE"}}
+	scene := &viewerScene{
+		transport: modelviewer.ModelViewerTransport{MaterialProfile: gimiProfile},
+		meshes:    []*viewerMesh{mod},
+	}
+	scene.setOriginal(&viewerOriginal{
+		genshinMatches: []modelviewer.GenshinMaterialMatch{{Part: &part, ByUV: true}},
+	})
+	if parts.forMesh(mod) != parts.forMesh(mesh) {
+		t.Error("matched mod mesh did not inherit the original dress material")
+	}
+	scene.setOriginal(nil)
+	if parts.forMesh(mod).values != parts.body {
+		t.Error("mod kept the dress material after dropping the original")
+	}
+}
+
+func TestGenshinMaterialMatchConfidence(t *testing.T) {
+	t.Parallel()
+	part := modelviewer.CharacterOriginalPart{
+		Mesh: "Body", Role: modelviewer.OriginalRoleBody, Material: "Test_Mat_Body01",
+		Positions: []float32{0, 0, 0, .01, 0, 0, 0, .01, 0}, UVs: []float32{0, 0, .1, 0, 0, .1},
+	}
+	sparse := modelviewer.OriginalMatchMesh{
+		Positions: []float32{0, 0, 0, 1, 0, 0, 0, 1, 0},
+		UVs:       []float32{1, 1, 1, 1, 1, 1},
+	}
+	near := modelviewer.OriginalMatchMesh{Positions: part.Positions, UVs: sparse.UVs}
+	exact := modelviewer.OriginalMatchMesh{Positions: part.Positions, UVs: part.UVs}
+	zeroUV := modelviewer.OriginalMatchMesh{Positions: part.Positions, UVs: make([]float32, len(part.UVs))}
+	for _, tt := range []struct {
+		name, component string
+		mesh            modelviewer.OriginalMatchMesh
+		stockUVs        []float32
+		want            string
+	}{
+		{"sparse proximity", "TestA", sparse, part.UVs, ""},
+		{"named before proximity", "TestDress2", near, part.UVs, "dress2"},
+		{"unnamed with proximity", "TestB", near, part.UVs, "body01"},
+		{"UV before name", "TestDress2", exact, part.UVs, "body01"},
+		{"missing stock UV", "TestDress2", zeroUV, nil, "dress2"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			data := &modelviewer.CharacterOriginal{Game: "GIMI", Parts: []modelviewer.CharacterOriginalPart{part}}
+			data.Parts[0].UVs = tt.stockUVs
+			match, err := modelviewer.MatchCharacterOriginal(
+				t.Context(),
+				data,
+				[]modelviewer.OriginalMatchMesh{tt.mesh},
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			mod := &viewerMesh{info: modelviewer.ModelViewerMeshTransport{Component: tt.component}}
+			scene := &viewerScene{
+				transport: modelviewer.ModelViewerTransport{MaterialProfile: gimiProfile},
+				meshes:    []*viewerMesh{mod},
+			}
+			scene.setOriginal(&viewerOriginal{genshinMatches: match.GenshinMaterials})
+			if got := mod.genshinMaterial; got != tt.want {
+				t.Errorf("material = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}

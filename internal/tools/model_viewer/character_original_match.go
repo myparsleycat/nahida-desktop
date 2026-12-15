@@ -226,6 +226,12 @@ type OriginalMatchMesh struct {
 	Conditions ModelViewerDNF
 }
 
+// GenshinMaterialMatch identifies a stock material for shading. Only a UV match can override a named mod part.
+type GenshinMaterialMatch struct {
+	Part *CharacterOriginalPart
+	ByUV bool
+}
+
 // OriginalMatch tells how a mod relates to its character's original model.
 type OriginalMatch struct {
 	// OverlayParts are the EFMI shadow cards, only reused with the stock face.
@@ -239,7 +245,8 @@ type OriginalMatch struct {
 	// AbsentParts are the other parts with almost no mod geometry, which the mod may have removed on purpose.
 	AbsentParts []int
 	// Sources gives, for each mod mesh, the part whose material the game binds to it, or -1.
-	Sources []int
+	Sources          []int
+	GenshinMaterials []GenshinMaterialMatch
 }
 
 // MatchCharacterOriginal finds the original parts a mod does not cover and the original material behind each mod
@@ -252,6 +259,9 @@ func MatchCharacterOriginal(
 	meshes []OriginalMatchMesh,
 ) (OriginalMatch, error) {
 	match := OriginalMatch{Sources: make([]int, len(meshes))}
+	if original.Game == "GIMI" {
+		match.GenshinMaterials = make([]GenshinMaterialMatch, len(meshes))
+	}
 	unit := modUnitsPerMetre(original.Game)
 	coverCell, headCell, sameVertex := originalCoverCell*unit, originalHeadCell*unit, float32(originalSameVertex*unit)
 	coverRadius := float32(coverCell)
@@ -352,8 +362,10 @@ func MatchCharacterOriginal(
 				}
 			}
 		}
+		var matchedUV bool
 		if best := argmax(same); same[best] > 0 && float64(same[best]) >= originalUVShare*float64(count) {
 			match.Sources[m] = best
+			matchedUV = len(original.Parts[best].UVs) != 0
 			drawn[original.Parts[best].Mesh] = true
 		} else if best := argmax(near); placeVotes && voted > 0 &&
 			float64(near[best]) >= originalPlaceShare*float64(voted) {
@@ -365,6 +377,12 @@ func MatchCharacterOriginal(
 			} else {
 				drawn[part.Mesh] = true
 			}
+		}
+
+		// Texture recovery accepts a majority of nearby vertices. Without UVs, shading needs a majority of the mesh.
+		if source := match.Sources[m]; match.GenshinMaterials != nil && source >= 0 &&
+			(matchedUV || float64(near[source]) >= originalPlaceShare*float64(count)) {
+			match.GenshinMaterials[m] = GenshinMaterialMatch{Part: &original.Parts[source], ByUV: matchedUV}
 		}
 	}
 

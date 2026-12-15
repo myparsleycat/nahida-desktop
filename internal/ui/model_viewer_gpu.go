@@ -808,15 +808,19 @@ func (r *viewerRenderer) shadowTargets(dev d3d.Device, size uint32) (err error) 
 func toonFrame(frame *viewerFrameConstants, toon *viewerToonDraw, opts viewerDrawOptions) bool {
 	style := toon.style
 	light := vec3{6, 8, 10}.normalize()
-	if style.LightFollowsCamera {
-		light = toonLightDirection(opts.camera.forward())
-	}
-	if toon.profile == efmiProfile {
+	if style.LightFollowsCamera || toon.profile == efmiProfile {
 		forward := vec3{0, 0, -1}
 		if style.LightFollowsCamera {
 			forward = opts.camera.forward()
 		}
-		light = toonLightAngles(forward, toon.efmi.Yaw, toon.efmi.Pitch)
+		switch toon.profile {
+		case gimiProfile:
+			light = toonLightAngles(forward, 0, 25)
+		case efmiProfile:
+			light = toonLightAngles(forward, toon.efmi.Yaw, toon.efmi.Pitch)
+		default:
+			light = toonLightAngles(forward, 10, 32)
+		}
 	}
 	frame.toonLight = [4]float32{
 		float32(light[0]), float32(light[1]), float32(light[2]), viewerToonProfiles[toon.profile].mode,
@@ -1715,8 +1719,9 @@ func meshMaterial(
 		}
 	}
 
-	if values := opts.toon.materials.forMesh(mesh); values != nil && opts.toon.characterUse != 0 {
-		m.character = values
+	surface := opts.toon.materials.forMesh(mesh)
+	if surface.values != nil && opts.toon.characterUse != 0 {
+		m.character = surface.values
 		c.characterUse = opts.toon.characterUse
 		c.characterScale = opts.toon.characterScale
 	}
@@ -1755,6 +1760,8 @@ func meshMaterial(
 		m.views[4] = opts.toon.textures.bodyRamp
 		if mesh.toonHair {
 			m.views[4] = cmpView(opts.toon.textures.hairRamp, opts.toon.textures.bodyRamp)
+		} else if surface.ramp != "" && opts.toon.textures.character != nil {
+			m.views[4] = cmpView(opts.toon.textures.rampByName(surface.ramp), m.views[4])
 		}
 	case toonModeSRMI:
 		if ramp := opts.toon.textures.characterRamp(mesh); ramp.P != nil {

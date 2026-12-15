@@ -928,14 +928,14 @@ func (v *ModelViewer) toonMenu() []kit.MenuItem {
 		if bundled || (listed != nil && c != nil && c.Genshin != nil && c.Genshin.Avatar != "") {
 			items = append(items, kit.MenuItem{
 				Label: T("page.tools.model_viewer.menu.gimi_toon_ramp_auto", "name", c.Name(catalog.Language())),
-				Radio: true, Checked: style.rampAuto,
+				Radio: true, Checked: style.Ramp == toonRampAuto,
 				OnClick: update(func(s *viewerToonStyle) { s.Ramp = toonRampAuto }),
 			})
 		}
 		items = append(items, kit.MenuItem{
 			Label: T("page.tools.model_viewer.menu.gimi_toon_ramp_builtin"), Radio: true,
-			Checked: style.Ramp == "" && !style.rampAuto,
-			OnClick: update(func(s *viewerToonStyle) { s.Ramp, s.rampAuto = "", false }),
+			Checked: style.Ramp == "",
+			OnClick: update(func(s *viewerToonStyle) { s.Ramp = "" }),
 		})
 		var ramps []modelviewer.GenshinToonRampTransport
 		if listed != nil {
@@ -949,8 +949,8 @@ func (v *ModelViewer) toonMenu() []kit.MenuItem {
 		}
 		for _, ramp := range sortedByName(ramps, rampLabel, v.app.nameCompare()) {
 			items = append(items, kit.MenuItem{
-				Label: rampLabel(ramp), Radio: true, Checked: style.Ramp == ramp.Name && !style.rampAuto,
-				OnClick: update(func(s *viewerToonStyle) { s.Ramp, s.rampAuto = ramp.Name, false }),
+				Label: rampLabel(ramp), Radio: true, Checked: style.Ramp == ramp.Name,
+				OnClick: update(func(s *viewerToonStyle) { s.Ramp = ramp.Name }),
 			})
 		}
 	}
@@ -983,9 +983,6 @@ func (v *ModelViewer) toonShadingMenu(style viewerToonStyle) []kit.MenuItem {
 	}
 	var rows []*fairy.El
 	for _, param := range viewerToonParams[toonStyleKey(profile)] {
-		if param.hidden {
-			continue
-		}
 		value, changed := style.Shading[param.key]
 		if !changed {
 			value = param.def

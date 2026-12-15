@@ -93,8 +93,6 @@ type viewerToonStyle struct {
 	FaceType string `json:"faceType"`
 	AssetDir string `json:"assetDir"`
 	Shading  toonShading
-	// rampAuto is set when Ramp is the character's ramp found in the texture folder rather than a choice.
-	rampAuto bool
 	// characterBody is the character's body type, which the automatic face type prefers to the ramp's.
 	characterBody string
 	// characterShading holds the shading values the character's own entry and the menu set, which take over from
@@ -102,7 +100,7 @@ type viewerToonStyle struct {
 	characterShading toonShading
 }
 
-// toonRampAuto is the stored ramp of a character style that takes the character's ramp from the texture folder.
+// Resolve the character ramp only when selecting textures, so wallpaper snapshots preserve the choice.
 const toonRampAuto = "auto"
 
 var defaultToonStyle = viewerToonStyle{
@@ -125,8 +123,6 @@ type toonParam struct {
 	color          bool
 	def            [3]float64
 	min, max, step float64
-	// hidden values are packed but not offered in the menu.
-	hidden bool
 }
 
 func scalarToonParam(key string, slot int, def, low, high, step float64) toonParam {
@@ -140,20 +136,19 @@ func colorToonParam(key string, slot int, def [3]float64) toonParam {
 // viewerToonParams are the shading values of each toon style, by style key, at the slots the #defines at the top
 // of model_viewer.hlsl read.
 //
-// GIMI: HoyoToon's defaults, except the light area, with which frontal light would shade limbs the game keeps lit;
-// shadow brightness and specular strength come from kaze-mio's Nahida material, and the outline colour was measured
-// against lit skin in game. SRMI: StarRailNPRShader's black outline reads too harsh, and neither its tint nor the
+// GIMI's fallback light area keeps limbs lit under frontal light. Its outline colour was measured against lit
+// skin in game. SRMI: StarRailNPRShader's black outline reads too harsh, and neither its tint nor the
 // shadow tint is measured.
 var viewerToonParams = map[string][]toonParam{
 	gimiProfile: {
 		scalarToonParam("lightArea", 0, 0.5, 0.2, 0.8, 0.01),
-		scalarToonParam("shadowBrightness", 1, 1.1, 0.5, 1.5, 0.01),
+		scalarToonParam("shadowBrightness", 1, 1.04, 0.5, 1.5, 0.01),
 		scalarToonParam("brightness", 2, 1, 0.5, 1.5, 0.01),
 		scalarToonParam("specular", 3, 0.3, 0, 2, 0.01),
-		scalarToonParam("rimStrength", 4, 1, 0, 3, 0.05),
-		scalarToonParam("emission", 5, 0.2, 0, 2, 0.01),
+		scalarToonParam("rimStrength", 4, 0.28, 0, 3, 0.01),
+		scalarToonParam("emission", 5, 0.07, 0, 2, 0.01),
 		scalarToonParam("outlineWidth", 6, 0.015, 0, 0.05, 0.001),
-		{key: "toneCurve", slot: 7, max: 1, hidden: true},
+		scalarToonParam("colorCorrection", 7, 1, 0, 1, 0.01),
 		colorToonParam("outlineColor", 8, [3]float64{0.26, 0.16, 0.24}),
 	},
 	srmiProfile: {
@@ -194,14 +189,14 @@ var viewerToonParams = map[string][]toonParam{
 	},
 }
 
-// parseToonShading reads a stored shading object: a number for a scalar, "#rrggbb" sRGB for a colour. Unknown and
-// hidden keys and values of the wrong type are dropped, and scalars are clamped to their range.
+// parseToonShading reads a stored shading object: a number for a scalar, "#rrggbb" sRGB for a colour. Unknown
+// keys and values of the wrong type are dropped, and scalars are clamped to their range.
 func parseToonShading(profile string, raw any) toonShading {
 	record, _ := raw.(map[string]any)
 	var shading toonShading
 	for _, param := range viewerToonParams[toonStyleKey(profile)] {
 		value, ok := record[param.key]
-		if !ok || param.hidden {
+		if !ok {
 			continue
 		}
 		var parsed [3]float64
@@ -232,7 +227,7 @@ func encodeToonShading(profile string, shading toonShading) map[string]any {
 	var encoded map[string]any
 	for _, param := range viewerToonParams[toonStyleKey(profile)] {
 		value, ok := shading[param.key]
-		if !ok || param.hidden {
+		if !ok {
 			continue
 		}
 		if encoded == nil {
@@ -436,7 +431,7 @@ func storeCharacterToonStyle(stored, characterKey, profile string, before, after
 	if profile == efmiProfile && after.FlatFace != before.FlatFace {
 		record["flatFace"] = after.FlatFace
 	}
-	if profile == gimiProfile && (after.Ramp != before.Ramp || after.rampAuto != before.rampAuto) {
+	if profile == gimiProfile && after.Ramp != before.Ramp {
 		if after.Ramp == toonRampAuto {
 			delete(record, "ramp")
 		} else {
@@ -525,14 +520,19 @@ func genshinFaceType(style viewerToonStyle) string {
 }
 
 var (
-	genshinFaceRE = regexp.MustCompile(`(?i)face`)
-	genshinHairRE = regexp.MustCompile(`(?i)hair|head`)
+	genshinFaceRE     = regexp.MustCompile(`(?i)face`)
+	genshinHairRE     = regexp.MustCompile(`(?i)hair|head`)
+	genshinMaterialRE = regexp.MustCompile(`(?i)(?:body|dress)[0-9]*`)
 )
 
-// markGenshinMeshes tells faces and hair apart by their names, which GIMI mods take from the game's own parts
-// (Head, Body, Dress and a separately drawn Face).
+func genshinMaterialRole(material string) string {
+	_, role, _ := strings.Cut(strings.ToLower(material), "_mat_")
+	return role
+}
+
+// A single mod component can draw several stock materials. Position alone only identifies unnamed parts.
 func markGenshinMeshes(scene *viewerScene) {
-	for _, mesh := range scene.meshes {
+	for i, mesh := range scene.meshes {
 		texKey := ""
 		if mesh.info.TexKey != nil {
 			texKey = *mesh.info.TexKey
@@ -540,8 +540,24 @@ func markGenshinMeshes(scene *viewerScene) {
 		names := mesh.info.Component + " " + mesh.info.ID + " " + texKey
 		mesh.toonFace = genshinFaceRE.MatchString(names)
 		mesh.toonHair = !mesh.toonFace && genshinHairRE.MatchString(names)
-		mesh.toonDress = strings.Contains(strings.ToLower(mesh.info.Component), "dress")
+		mesh.genshinMaterial = strings.ToLower(genshinMaterialRE.FindString(mesh.info.Component))
 		scene.genshinFace = scene.genshinFace || mesh.toonFace
+		o := scene.original
+		if mesh.toonFace || o == nil || i >= len(o.genshinMatches) {
+			continue
+		}
+		match := o.genshinMatches[i]
+		if match.Part == nil || !match.ByUV && (mesh.toonHair || mesh.genshinMaterial != "") {
+			continue
+		}
+		switch match.Part.Role {
+		case modelviewer.OriginalRoleHair:
+			mesh.toonHair, mesh.genshinMaterial = true, ""
+		case modelviewer.OriginalRoleBody:
+			if role := genshinMaterialRole(match.Part.Material); role != "" {
+				mesh.toonHair, mesh.genshinMaterial = false, role
+			}
+		}
 	}
 }
 
@@ -738,12 +754,6 @@ func markViewerMeshes(scene *viewerScene) {
 	}
 }
 
-// toonLightDirection aims the key light as the game aims its menu light: from the camera, turned 10 degrees
-// and kept at least 32 degrees above the horizon.
-func toonLightDirection(forward vec3) vec3 {
-	return toonLightAngles(forward, 10, 32)
-}
-
 func toonLightAngles(forward vec3, turn, elevation float64) vec3 {
 	const degree = math.Pi / 180
 	yaw := math.Atan2(-forward[0], forward[2]) + turn*degree
@@ -851,7 +861,11 @@ func (t viewerToonTextures) characterRamp(mesh *viewerMesh) d3d.ShaderResourceVi
 	if t.character == nil {
 		return d3d.ShaderResourceView{}
 	}
-	if i, ok := t.character.index[t.character.rampFor(mesh)]; ok {
+	return t.rampByName(t.character.rampFor(mesh))
+}
+
+func (t viewerToonTextures) rampByName(name string) d3d.ShaderResourceView {
+	if i, ok := t.character.index[name]; ok {
 		return t.ramps[i]
 	}
 	return d3d.ShaderResourceView{}
@@ -910,7 +924,12 @@ func (v *ModelViewer) toonStyle() viewerToonStyle {
 			if c.Genshin != nil {
 				style.characterBody = c.Genshin.Body
 			}
-			style.rampAuto = style.rampAuto || (c.ramps != nil && style.Ramp == c.ramps.body)
+
+			// Older wallpapers stored the resolved bundled texture name.
+			if c.game == "GIMI" && c.ramps != nil && style.Ramp == c.ramps.body && a.Textures[0] == "" &&
+				a.Textures[1] == "" {
+				style.Ramp = toonRampAuto
+			}
 		}
 		if len(v.toonDraft) > 0 {
 			style.Shading = withToonShading(style.Shading, v.toonDraft)
@@ -941,14 +960,6 @@ func (v *ModelViewer) toonStyle() viewerToonStyle {
 		record := s.characterToonStyles.record(s.stringSetting(setting.KeyModelViewerCharacterToonStyles), c.styleKey())
 		style = applyToonRecord(style, key, record, true)
 		style.characterShading = parseToonShading(key, record["shading"])
-		if style.Ramp == toonRampAuto {
-			style.Ramp, style.rampAuto = "", true
-			if c.ramps != nil {
-				style.Ramp = c.ramps.body
-			} else if listed := v.toonAssets.listed; listed != nil && genshin != nil {
-				style.Ramp = genshinCharacterRamp(listed.Ramps, genshin.Body, genshin.Avatar)
-			}
-		}
 	}
 	if len(v.toonDraft) > 0 {
 		style.Shading = withToonShading(style.Shading, v.toonDraft)
@@ -1025,6 +1036,14 @@ func (v *ModelViewer) updateToonStyle(change func(*viewerToonStyle)) {
 	if a := v.editAppearance; a != nil {
 		if after.AssetDir != before.AssetDir {
 			a.Textures = [5]string{}
+			if v.wallpaper != nil {
+				v.wallpaper.ToonSources = [5]string{}
+			}
+		} else if after.Ramp != before.Ramp {
+			clear(a.Textures[:2])
+			if v.wallpaper != nil {
+				clear(v.wallpaper.ToonSources[:2])
+			}
 		}
 		a.Style = after
 		if v.toonCharacter() != nil {
@@ -1149,17 +1168,17 @@ func (v *ModelViewer) syncToonAssets(style viewerToonStyle, generation uint64) {
 	if generation == 0 {
 		return
 	}
-	requests := v.characterRampRequests()
-	if gimi {
-		fixed := v.toonTextureRequests(style)
-		if dir != "" && assets.listed == nil && assets.listing != nil {
-			// Until the folder is listed only the character's bundled ramps are certain; its face maps replace the
-			// bundled ones.
-			fixed = [5]toonTextureRequest{fixed[0], fixed[1]}
-		}
-		requests = append(requests, fixed[:]...)
+	fixed, ramps := v.toonTextureRequests(style)
+	var rampRequests, mapRequests []toonTextureRequest
+	if ramps != nil {
+		rampRequests = ramps.requests
+	} else if gimi {
+		rampRequests = fixed[:2]
 	}
-	if len(requests) == 0 {
+	if gimi && assets.listing == nil {
+		mapRequests = fixed[2:]
+	}
+	if len(rampRequests) == 0 && len(mapRequests) == 0 {
 		return
 	}
 	if assets.generation != generation {
@@ -1169,16 +1188,18 @@ func (v *ModelViewer) syncToonAssets(style viewerToonStyle, generation uint64) {
 		assets.generation, assets.textures, assets.loading = generation, map[string]d3d.ShaderResourceView{}, nil
 		assets.faceRows = map[string]int{}
 	}
-	for _, request := range requests {
-		key := request.key()
-		if _, loaded := assets.textures[key]; request.url == "" || assets.loading[key] || loaded {
-			continue
+	for _, requests := range [][]toonTextureRequest{rampRequests, mapRequests} {
+		for _, request := range requests {
+			key := request.key()
+			if _, loaded := assets.textures[key]; request.url == "" || assets.loading[key] || loaded {
+				continue
+			}
+			if assets.loading == nil {
+				assets.loading = map[string]bool{}
+			}
+			assets.loading[key] = true
+			v.loadToonTexture(request, generation)
 		}
-		if assets.loading == nil {
-			assets.loading = map[string]bool{}
-		}
-		assets.loading[key] = true
-		v.loadToonTexture(request, generation)
 	}
 }
 
@@ -1218,21 +1239,34 @@ func (r toonTextureRequest) key() string {
 	return "linear:" + r.url
 }
 
-// toonTextureRequests lists the body ramp, hair ramp, metal map, face light map and face shadow the style
-// selects from the character's bundled ramps and the listing, in viewerToonTextures order. The face maps are requested only for a mod with a face,
-// and the face light map falls back to the bundled one; the other empty requests fall back to the renderer's maps.
-func (v *ModelViewer) toonTextureRequests(style viewerToonStyle) [5]toonTextureRequest {
+// The five GIMI slots are the body ramp, hair ramp, metal map, face light map and face shadow.
+// Explicit ramps, including archived wallpaper textures, override per-material selection.
+func (v *ModelViewer) toonTextureRequests(style viewerToonStyle) ([5]toonTextureRequest, *characterToonRamps) {
 	var requests [5]toonTextureRequest
+	var ramps *characterToonRamps
+	c := v.toonCharacter()
+	if c != nil {
+		ramps = c.ramps
+	}
+	if v.toonProfile() != gimiProfile {
+		return requests, ramps
+	}
+	listed := v.toonAssets.listed
+	if style.Ramp != toonRampAuto {
+		ramps = nil
+	} else if ramps != nil {
+		style.Ramp = ramps.body
+	} else if listed != nil && c != nil && c.Genshin != nil {
+		style.Ramp = genshinCharacterRamp(listed.Ramps, c.Genshin.Body, c.Genshin.Avatar)
+	}
 	face := v.scene != nil && v.scene.genshinFace
 	faceType := genshinFaceType(style)
 	if face {
 		requests[3] = toonTextureRequest{url: bundledFaceLightmapURL(faceType)}
 	}
-	c := v.toonCharacter()
-	bundled := style.rampAuto && c != nil && c.ramps != nil && c.ramps.body != ""
-	if bundled {
-		requests[0] = toonTextureRequest{url: c.ramps.url(c.ramps.body), srgb: true}
-		requests[1] = toonTextureRequest{url: c.ramps.url(cmp.Or(c.ramps.hair, c.ramps.body)), srgb: true}
+	if ramps != nil {
+		requests[0] = toonTextureRequest{url: ramps.url(ramps.body), srgb: true}
+		requests[1] = toonTextureRequest{url: ramps.url(cmp.Or(ramps.hair, ramps.body)), srgb: true}
 	}
 	if a := v.wallpaperAppearance(); a != nil && style.AssetDir == "" {
 		for i, name := range a.Textures {
@@ -1240,17 +1274,21 @@ func (v *ModelViewer) toonTextureRequests(style viewerToonStyle) [5]toonTextureR
 				requests[i] = toonTextureRequest{url: wallpaperToonScheme + name, srgb: i < 3}
 			} else if v.wallpaper != nil && v.wallpaper.ToonSources[i] != "" {
 				requests[i] = toonTextureRequest{url: v.wallpaper.ToonSources[i], srgb: i < 3}
+			} else {
+				continue
+			}
+			if i < 2 {
+				ramps = nil
 			}
 		}
-		return requests
+		return requests, ramps
 	}
 
-	listed := v.toonAssets.listed
 	if listed == nil {
-		return requests
+		return requests, ramps
 	}
 	for _, ramp := range listed.Ramps {
-		if !bundled && ramp.Name == style.Ramp {
+		if ramps == nil && ramp.Name == style.Ramp {
 			requests[0] = toonTextureRequest{url: ramp.BodyURL, srgb: true}
 			requests[1] = toonTextureRequest{url: ramp.HairURL, srgb: true}
 			break
@@ -1258,23 +1296,13 @@ func (v *ModelViewer) toonTextureRequests(style viewerToonStyle) [5]toonTextureR
 	}
 	requests[2] = toonTextureRequest{url: listed.MetalMapURL, srgb: true}
 	if !face {
-		return requests
+		return requests, ramps
 	}
 	if url := listed.FaceLightmaps[faceType]; url != "" {
 		requests[3] = toonTextureRequest{url: url}
 	}
 	requests[4] = toonTextureRequest{url: listed.FaceShadowURL}
-	return requests
-}
-
-// characterRampRequests lists the character's bundled ramps for the profiles that bind them per mesh; GIMI takes
-// its two through toonTextureRequests.
-func (v *ModelViewer) characterRampRequests() []toonTextureRequest {
-	c := v.toonCharacter()
-	if c == nil || c.ramps == nil || v.toonProfile() == gimiProfile {
-		return nil
-	}
-	return c.ramps.requests
+	return requests, ramps
 }
 
 func (v *ModelViewer) toonTextures(style viewerToonStyle) viewerToonTextures {
@@ -1283,9 +1311,10 @@ func (v *ModelViewer) toonTextures(style viewerToonStyle) viewerToonTextures {
 		return viewerToonTextures{}
 	}
 	var textures viewerToonTextures
+	requests, ramps := v.toonTextureRequests(style)
 	if v.toonProfile() == gimiProfile {
 		var views [5]d3d.ShaderResourceView
-		for i, request := range v.toonTextureRequests(style) {
+		for i, request := range requests {
 			if request.url != "" {
 				views[i] = assets.textures[request.key()]
 			}
@@ -1294,7 +1323,7 @@ func (v *ModelViewer) toonTextures(style viewerToonStyle) viewerToonTextures {
 			bodyRamp: views[0], hairRamp: views[1], metalMap: views[2], faceLightMap: views[3], faceShadow: views[4],
 		}
 		if views[0].P != nil {
-			textures.faceRow, textures.faceRowSet = assets.faceRows[v.toonTextureRequests(style)[0].key()]
+			textures.faceRow, textures.faceRowSet = assets.faceRows[requests[0].key()]
 		}
 		// The face maps of an original face belong to that face.
 		if o := v.scene.original; o != nil && o.generation == assets.generation {
@@ -1306,9 +1335,9 @@ func (v *ModelViewer) toonTextures(style viewerToonStyle) viewerToonTextures {
 			}
 		}
 	}
-	if c := v.toonCharacter(); c != nil && c.ramps != nil && v.toonProfile() != gimiProfile {
-		textures.character, textures.ramps = c.ramps, make([]d3d.ShaderResourceView, len(c.ramps.keys))
-		for i, key := range c.ramps.keys {
+	if ramps != nil {
+		textures.character, textures.ramps = ramps, make([]d3d.ShaderResourceView, len(ramps.keys))
+		for i, key := range ramps.keys {
 			textures.ramps[i] = assets.textures[key]
 		}
 	}

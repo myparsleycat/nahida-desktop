@@ -134,7 +134,7 @@ uint toonMode() { return (uint)(toonLight.w + 0.5); }
 #define GIMI_RIM_STRENGTH toonParams[1].x
 #define GIMI_EMISSION toonParams[1].y
 #define GIMI_OUTLINE_WIDTH toonParams[1].z
-#define GIMI_TONE_CURVE toonParams[1].w
+#define GIMI_COLOR_CORRECTION toonParams[1].w
 #define GIMI_OUTLINE_COLOR toonParams[2].xyz
 #define SRMI_LIGHT_AREA toonParams[0].x
 #define SRMI_SPECULAR toonParams[0].y
@@ -746,12 +746,16 @@ uint gimiMaterialIndex(float alpha) {
     return id;
 }
 
-// HoyoToon's Genshin post curve: a bloom-like lift above 0.6, a rational filmic curve, then the game's white
-// balance.
-float3 genshinToneMap(float3 x) {
-    x += max(x - 0.6, 0) * 0.7;
-    x = saturate(((1.36 * x + 0.047) * x) / ((0.93 * x + 0.56) * x + 0.14));
-    return float3(dot(float3(1.0, 0.021, -0.019), x), dot(float3(0.001, 1.04, 0.01), x), 0.951 * x.b);
+float3 genshinToneMap(float3 color) {
+    float3 balanced = color * float3(1.025, 1, 0.91);
+    float luminance = dot(balanced, float3(0.2126, 0.7152, 0.0722));
+    float saturation = 0.95 - 0.14 * smoothstep(0.09, 0.45, luminance);
+    balanced = lerp(luminance, balanced, saturation);
+
+    // Roll off only the brightest highlights so the ramp's midtones keep their contrast.
+    float3 excess = max(balanced - 0.85, 0);
+    balanced -= excess * excess / (0.15 + excess);
+    return lerp(color, balanced, saturate(GIMI_COLOR_CORRECTION));
 }
 
 // gimiToon is HoyoToon's ramp shading: the light map's AO and the half-Lambert give a shadow area, whose
@@ -776,7 +780,9 @@ float3 gimiToon(VSOut i, float3 n, float3 v, float3 albedo, float emissionMask) 
 
     if (face > 0.5) {
         row = faceForward.w;
-        float2 faceLight = toonFaceLight(mul((float3x3)world, faceForward.xyz), l);
+        // The face map encodes azimuth. Elevation must not move its shadow across the eyes.
+        float3 forward = mul((float3x3)world, faceForward.xyz);
+        float2 faceLight = toonFaceLight(float3(forward.x, 0, forward.z), float3(l.x, 0, l.z));
         if (toonState.z > 0.5) {
             float2 faceUV = i.uv;
             if (faceLight.y > 0.5) faceUV.x = 1 - faceUV.x;
@@ -812,7 +818,8 @@ float3 gimiToon(VSOut i, float3 n, float3 v, float3 albedo, float emissionMask) 
         metalSpecularColor = character[16];
         metalEnabled = character[11].z;
     }
-    float3 halfDirection = normalize(l + v);
+    float3 halfDirection = l + v;
+    halfDirection *= rsqrt(max(dot(halfDirection, halfDirection), 1e-6));
     float NoH = max(dot(n, halfDirection), 0.001);
     float metal = step(0.89, lightTexel.r) * step(0.5, metalEnabled);
     float2 matcap = normalize(mul((float3x3)view, n)).xy * 0.5 + 0.5;
@@ -820,11 +827,9 @@ float3 gimiToon(VSOut i, float3 n, float3 v, float3 albedo, float emissionMask) 
     metalTexel = saturate(metalTexel * metalDark.w);
     float3 metalSpecular = saturate(pow(NoH, metalLight.w) * metalShadow.w) * lightTexel.r *
                            lerp(metalSpecularColor.w, 1, lit) * metalSpecularColor.rgb;
-    float3 metalColor = albedo * lerp(metalDark.rgb, metalLight.rgb, metalTexel) + 0.5 * metalSpecular;
-    metalColor *= lerp(metalShadow.rgb, 1, lit);
+    float3 metalColor = albedo * lerp(metalDark.rgb, metalLight.rgb, metalTexel) * lerp(metalShadow.rgb, 1, lit);
 
-    // Other materials get a hard Blinn-Phong highlight past the light map's blue, tinted 10% toward the surface
-    // colour; the character's material ID sets its colour, shininess and multiplier.
+    // Hair keeps more of its base colour in the highlight than cloth.
     float3 specularColor = GIMI_SPECULAR;
     float shininess = 10;
     if (values) {
@@ -834,23 +839,23 @@ float3 gimiToon(VSOut i, float3 n, float3 v, float3 albedo, float emissionMask) 
     }
     float term = pow(NoH, shininess);
     float3 specular = toonStep(1.015 - lightTexel.b, term) * term * lightTexel.r * specularColor * 0.5;
-    specular *= (1 - metal) * (1 - face);
+    float tintWeight = (flags & FLAG_HAIR) != 0 ? 0.35 : 0.1;
+    specular *= lerp(1, albedo, tintWeight) * lerp(0.35, 1, lit);
+    // The metal material has its own shadow tint and specular attenuation.
+    float3 surface = albedo * shade + specular * (1 - face);
+    float3 toon = lerp(surface, metalColor + 0.5 * metalSpecular, metal * (1 - face)) * GIMI_BRIGHTNESS;
 
-    float3 surface = lerp(albedo, metalColor, metal * (1 - face));
-    float3 toon = (surface * shade + (0.9 + 0.1 * surface) * specular) * GIMI_BRIGHTNESS;
-
-    // The 4.0+ rim: a thin band inside the silhouette, brightest where the normal turns away from the
-    // camera-to-light direction, fading with distance.
-    float3 rimDirection = v - l;
-    rimDirection = dot(rimDirection, rimDirection) > 1e-6 ? normalize(rimDirection) : v;
-    float rimFacing = dot(n, rimDirection);
-    float rimLight = saturate(pow(max(1 - rimFacing, 0), 7.5)) + saturate(pow(max(rimFacing, 0), 7.5));
+    // Soften the directional bias when the light aligns with the view.
+    float3 rimDirection = l - v;
+    float rimFacing = dot(n, rimDirection) * rsqrt(max(dot(rimDirection, rimDirection), 0.01));
+    float rimLight = smoothstep(-0.2, 0.6, rimFacing);
     float viewDepth = abs(mul(view, float4(i.worldPos, 1)).z) * toonState.x;
-    float rimBand = toonSilhouetteBand(i, v, 2.5) * saturate(1 - viewDepth / 5);
-    toon += saturate(albedo * 5 * rimLight * rimBand) * GIMI_RIM_STRENGTH * (1 - face);
+    float rimWidth = clamp(viewport.w / 540, 1.25, 3);
+    float rimBand = toonSilhouetteBand(i, v, rimWidth) * saturate(1 - viewDepth / 5);
+    toon += saturate(albedo * 5) * rimLight * rimBand * GIMI_RIM_STRENGTH * (1 - face);
 
     if ((flags & FLAG_EMISSION) != 0) toon += albedo * emissionMask * GIMI_EMISSION;
-    return GIMI_TONE_CURVE > 0.5 ? genshinToneMap(toon) : toon;
+    return toon;
 }
 
 // srmiMaterialIndex is the character's slot for a Star Rail material ID; HoyoToon reads hair's values from
@@ -1549,6 +1554,7 @@ float4 shadeSurface(VSOut i, bool front) {
         else if (mode == TOON_EFMI) toon = efmiToon(i, n, geometryNormal, v, albedo.rgb, emissionMask);
         else toon = gimiToon(i, n, v, albedo.rgb, (flags & FLAG_COVERAGE) != 0 ? albedo.a : emissionMask);
         toon = applyMatCaps(toon, n, i.uv);
+        if (mode == TOON_GIMI) toon = genshinToneMap(toon);
         if (mode == TOON_EFMI) toon = efmiToneMap(toon);
         return float4(linearToSrgb(toon) * albedo.a, albedo.a);
     }

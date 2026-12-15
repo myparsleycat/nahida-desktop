@@ -28,7 +28,13 @@ type characterMaterial [characterMaterialSlots][4]float32
 
 // characterToonMaterials are the packed stock materials a mod's meshes take by part.
 type characterToonMaterials struct {
-	body, hair, face, dress *characterMaterial
+	body, hair, face *characterMaterial
+	byRole           map[string]characterSurface
+}
+
+type characterSurface struct {
+	values *characterMaterial
+	ramp   string
 }
 
 // Bits of characterUse in the Mesh constants, as CHARACTER_* in model_viewer.hlsl: which of the character's values
@@ -103,32 +109,54 @@ func characterShadingValue(profile, key string, body *characterMaterial) ([3]flo
 	return [3]float64{}, false
 }
 
-// forMesh is the material a mesh draws with, or nil.
-func (m *characterToonMaterials) forMesh(mesh *viewerMesh) *characterMaterial {
-	switch {
-	case m == nil:
-		return nil
-	case mesh.toonFace:
-		return m.face
-	case mesh.toonHair:
-		return cmp.Or(m.hair, m.body)
-	case mesh.toonDress && m.dress != nil:
-		return m.dress
+func genshinRoleNames(role string) (base, unpadded string) {
+	base = strings.TrimRight(role, "0123456789")
+	number := role[len(base):]
+	if len(number) < 2 || number[0] != '0' {
+		return base, role
 	}
-	return m.body
+	return base, base + cmp.Or(strings.TrimLeft(number, "0"), "0")
 }
 
-// characterMaterialsOf packs the first face, hair, dress and body materials, and takes the first other material
-// for the body when there is none.
+func (m *characterToonMaterials) forMesh(mesh *viewerMesh) characterSurface {
+	switch {
+	case m == nil:
+		return characterSurface{}
+	case mesh.toonFace:
+		return characterSurface{values: m.face}
+	case mesh.toonHair:
+		return characterSurface{values: cmp.Or(m.hair, m.body)}
+	case mesh.genshinMaterial != "":
+		role := mesh.genshinMaterial
+		if surface, ok := m.byRole[role]; ok {
+			return surface
+		}
+		base, unpadded := genshinRoleNames(role)
+		if unpadded != role {
+			if surface, ok := m.byRole[unpadded]; ok {
+				return surface
+			}
+		}
+		if surface, ok := m.byRole[base]; ok {
+			return surface
+		}
+	}
+	return characterSurface{values: m.body}
+}
+
+// GIMI can draw several numbered materials in one body mesh. Mods without the number use the first of each kind.
 func characterMaterialsOf(game string, materials []characterToonMaterial) (*characterToonMaterials, error) {
 	pack := map[string]func(characterToonMaterial) (*characterMaterial, error){
 		"gimi": packGenshinMaterial, "srmi": packStarRailMaterial, "zzmi": packZenlessMaterial,
 	}[game]
-	if pack == nil {
+	if pack == nil || len(materials) == 0 {
 		return nil, nil
 	}
 	parts := &characterToonMaterials{}
-	var other *characterMaterial
+	if game == gimiProfile {
+		parts.byRole = make(map[string]characterSurface, len(materials))
+	}
+	var dress, other *characterMaterial
 	for _, material := range materials {
 		var part **characterMaterial
 		switch role := material.Role; {
@@ -137,24 +165,39 @@ func characterMaterialsOf(game string, materials []characterToonMaterial) (*char
 		case strings.HasPrefix(role, "hair"):
 			part = &parts.hair
 		case strings.HasPrefix(role, "dress"):
-			part = &parts.dress
+			part = &dress
 		case strings.HasPrefix(role, "body"):
 			part = &parts.body
 		default:
 			part = &other
 		}
-		if *part != nil {
+		if *part != nil && (parts.byRole == nil || parts.byRole[material.Role].values != nil) {
 			continue
 		}
 		packed, err := pack(material)
 		if err != nil {
 			return nil, err
 		}
-		*part = packed
+		if parts.byRole != nil {
+			parts.byRole[material.Role] = characterSurface{
+				values: packed,
+				ramp:   material.Textures[characterRampTextures[game]],
+			}
+		}
+		*part = cmp.Or(*part, packed)
 	}
 	parts.body = cmp.Or(parts.body, other)
-	if *parts == (characterToonMaterials{}) {
-		return nil, nil
+
+	// Register aliases after exact names so Dress1 and Dress01 can still be distinct materials.
+	if parts.byRole != nil {
+		for _, material := range materials {
+			base, unpadded := genshinRoleNames(material.Role)
+			for _, name := range []string{base, unpadded} {
+				if _, ok := parts.byRole[name]; !ok {
+					parts.byRole[name] = parts.byRole[material.Role]
+				}
+			}
+		}
 	}
 	return parts, nil
 }

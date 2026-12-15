@@ -1899,6 +1899,7 @@
           "toon_param_specular": "スペキュラー",
           "toon_param_rim_strength": "リムライト",
           "toon_param_emission": "発光",
+          "toon_param_color_correction": "色補正の強さ",
           "toon_param_outline_width": "アウトラインの太さ",
           "toon_param_outline_color": "アウトラインの色",
           "toon_param_outline_brightness": "アウトラインの明るさ",

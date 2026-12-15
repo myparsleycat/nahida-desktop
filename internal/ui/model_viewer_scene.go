@@ -291,8 +291,8 @@ type viewerMesh struct {
 	faceForward vec3
 	// toonFace, toonHair and toonEye mark the parts the toon shades as a face, hair or eyes.
 	toonFace, toonHair, toonEye bool
-	// toonDress marks a Genshin Dress part, which takes the character's dress material.
-	toonDress bool
+	// genshinMaterial is the catalog role (e.g. dress2) within a GIMI body mesh.
+	genshinMaterial string
 	// efmiHead marks an EFMI mesh in the head zone, which a flat face style lights as a face, and efmiFace the
 	// head meshes taken for the face.
 	efmiHead, efmiFace, efmiSkin bool

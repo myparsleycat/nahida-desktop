@@ -278,7 +278,8 @@ func (v *ModelViewer) wallpaperSnapshot(monitor string) ViewerWallpaper {
 	}
 
 	if v.toonProfile() == gimiProfile && v.toonShadows() {
-		for i, request := range v.toonTextureRequests(style) {
+		requests, _ := v.toonTextureRequests(style)
+		for i, request := range requests {
 			if request.url != "" && !strings.HasPrefix(request.url, bundledToonScheme) &&
 				!strings.HasPrefix(request.url, wallpaperToonScheme) {
 				w.ToonSources[i] = request.url

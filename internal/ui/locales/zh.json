@@ -1899,6 +1899,7 @@
           "toon_param_specular": "高光",
           "toon_param_rim_strength": "边缘光",
           "toon_param_emission": "自发光",
+          "toon_param_color_correction": "色彩校正强度",
           "toon_param_outline_width": "描边宽度",
           "toon_param_outline_color": "描边颜色",
           "toon_param_outline_brightness": "描边亮度",

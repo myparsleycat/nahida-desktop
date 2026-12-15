@@ -1906,6 +1906,7 @@
           "toon_param_specular": "Specular",
           "toon_param_rim_strength": "Rim Light",
           "toon_param_emission": "Emission",
+          "toon_param_color_correction": "Color Correction Strength",
           "toon_param_outline_width": "Outline Width",
           "toon_param_outline_color": "Outline Color",
           "toon_param_outline_brightness": "Outline Brightness",

@@ -1899,6 +1899,7 @@
           "toon_param_specular": "스페큘러",
           "toon_param_rim_strength": "림 라이트",
           "toon_param_emission": "발광",
+          "toon_param_color_correction": "색상 보정 강도",
           "toon_param_outline_width": "외곽선 두께",
           "toon_param_outline_color": "외곽선 색상",
           "toon_param_outline_brightness": "외곽선 밝기",
