@@ -3,6 +3,8 @@ package togglepersist
 import (
 	"sync"
 
+	"golang.org/x/sync/semaphore"
+
 	"nahida.live/desktop/internal/infra"
 	"nahida.live/desktop/internal/xxmi"
 )
@@ -22,8 +24,8 @@ type Service struct {
 	settings  any
 	xxmi      *xxmi.XXMI
 	link      Link
-	persistMu sync.Mutex
-	watchMu   sync.Mutex
+	persistMu *semaphore.Weighted
+	watchMu   *semaphore.Weighted
 	persist   *persistEngine
 
 	previewMu        sync.Mutex
@@ -36,13 +38,15 @@ func New() *Service { return NewWithOptions(Options{}) }
 
 func NewWithOptions(opts Options) *Service {
 	t := &Service{
-		log:      opts.Log,
-		emit:     opts.EventEmit,
-		settings: opts.Settings,
-		xxmi:     opts.XXMI,
-		link:     opts.Link,
-		persist:  newPersistEngine(),
-		previews: make(map[*GamePreview]struct{}),
+		log:       opts.Log,
+		emit:      opts.EventEmit,
+		settings:  opts.Settings,
+		xxmi:      opts.XXMI,
+		link:      opts.Link,
+		persist:   newPersistEngine(),
+		persistMu: semaphore.NewWeighted(1),
+		watchMu:   semaphore.NewWeighted(1),
+		previews:  make(map[*GamePreview]struct{}),
 	}
 	t.persist.emit = func(logs []string) { t.emitEvent("setting:xxmi:persistLogs", logs) }
 	t.persist.infoFn = func(message string) {

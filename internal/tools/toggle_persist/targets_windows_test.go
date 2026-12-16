@@ -6,7 +6,48 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"golang.org/x/sys/windows"
 )
+
+func TestSyncReadFailuresRespectBackupScope(t *testing.T) {
+	t.Parallel()
+	h := createPersistHarness(t, [][2]string{{"Toggle", "0"}})
+	importer := persistImporter{Key: "test", Folder: filepath.Dir(h.d3dxPath)}
+	writePersistFixture(t, h, "other.ini", "[Constants]\n")
+	writePersistFixture(t, h, "d3dx_user.ini", renderPersistD3dxUserINI([][2]string{{"Toggle", "1"}}))
+	path, err := windows.UTF16PtrFromString(filepath.Join(importer.Folder, "other.ini"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	handle, err := windows.CreateFile(path, windows.GENERIC_READ, 0, nil, windows.OPEN_EXISTING, 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = windows.CloseHandle(handle) }()
+	if err := h.engine.syncImporter(t.Context(), importer, []string{filepath.Dir(h.targetINIPath)}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(h.targetINIPath); err != nil || !strings.Contains(string(got), "$Toggle = 1") {
+		t.Fatalf("selected target = %q, %v", got, err)
+	}
+	if err := h.engine.syncImporter(t.Context(), importer, []string{importer.Folder}); err == nil {
+		t.Fatal("unreadable selected INI did not stop synchronization")
+	}
+}
+
+func TestSyncUnresolvedModsScope(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	mods := filepath.Join(root, "Mods")
+	createPersistJunction(t, mods, filepath.Join(root, "missing"))
+	if _, err := syncModFolders(mods, []string{root}); err == nil {
+		t.Fatal("unresolved Mods link under the selected root was ignored")
+	}
+	if paths, err := syncModFolders(mods, []string{t.TempDir()}); err != nil || len(paths) != 0 {
+		t.Fatalf("unrelated broken link = %v, %v", paths, err)
+	}
+}
 
 func TestPersistWatcherSupportsJunctionModsRoot(t *testing.T) {
 	t.Parallel()
@@ -27,6 +68,16 @@ func TestPersistWatcherSupportsJunctionModsRoot(t *testing.T) {
 	raw, err := os.ReadFile(filepath.Join(external, "Example", "mod.ini"))
 	if err != nil || !strings.Contains(string(raw), "$Toggle = 2") {
 		t.Fatalf("junction target content = %q, %v; diagnostics = %v", raw, err, harness.errors)
+	}
+
+	harness.trigger([][2]string{{"Toggle", "3"}})
+	importer := persistImporter{Key: "test", Folder: filepath.Dir(harness.d3dxPath)}
+	if err := harness.engine.syncImporter(t.Context(), importer, []string{external}); err != nil {
+		t.Fatal(err)
+	}
+	raw, err = os.ReadFile(filepath.Join(external, "Example", "mod.ini"))
+	if err != nil || !strings.Contains(string(raw), "$Toggle = 3") {
+		t.Fatalf("backup of linked Mods = %q, %v", raw, err)
 	}
 }
 

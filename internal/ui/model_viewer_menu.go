@@ -425,7 +425,7 @@ func (v *ModelViewer) saveTogglesToINI() {
 	inis := scene.transport.INIs
 	toasts := v.toasts
 	v.app.background(func(ctx context.Context) {
-		var updated, repaired bool
+		var updated, repaired, syncFailed bool
 		var applied, missing int
 		var gameErr error
 		for _, ini := range inis {
@@ -435,8 +435,11 @@ func (v *ModelViewer) saveTogglesToINI() {
 				err = infra.ReportError(v.log, err, "ModelViewer.saveTogglesToINI", infra.Diagnostic{
 					Operation: "save-to-ini", Fields: map[string]any{"modPath": v.path, "iniPath": ini.Path},
 				})
-				toasts.Show(kit.ToastError, T("page.tools.model_viewer.toast.save_to_ini_error"), err.Error())
-				return
+				if !result.UserINISyncFailed {
+					toasts.Show(kit.ToastError, T("page.tools.model_viewer.toast.save_to_ini_error"), err.Error())
+					return
+				}
+				syncFailed = true
 			}
 			updated = updated || len(result.UpdatedVariables) > 0
 			repaired = repaired || len(result.RepairedVariables) > 0
@@ -463,6 +466,8 @@ func (v *ModelViewer) saveTogglesToINI() {
 			body = T("page.tools.model_viewer.toast.save_to_ini_game_applied")
 		}
 		switch {
+		case syncFailed:
+			toasts.Show(kit.ToastWarning, T("page.tools.model_viewer.toast.save_to_ini_sync_failed"), body)
 		case updated && repaired:
 			toasts.Show(kit.ToastSuccess, T("page.tools.model_viewer.toast.save_to_ini_success_repaired"), body)
 		case updated:

@@ -1,16 +1,24 @@
 package togglepersist
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"golang.org/x/sync/semaphore"
+
+	"nahida.live/desktop/internal/appdata"
+	"nahida.live/desktop/internal/infra"
+	"nahida.live/desktop/internal/platform"
 	"nahida.live/desktop/internal/watcher"
 )
 
@@ -28,16 +36,23 @@ type persistTimer struct {
 
 type parsedD3dx struct {
 	order  []string
-	values map[string]string
+	values map[string]savedAssignment
+}
+
+type savedAssignment struct {
+	Value     string
+	Position  int
+	ChangedAt time.Time
 }
 
 type persistEngine struct {
+	appData    *appdata.Store
 	mu         sync.Mutex
-	workMu     sync.Mutex
+	workMu     *semaphore.Weighted
 	learner    *TogglePersistLearner
 	logs       []string
 	generation int
-	cached     map[string]parsedD3dx
+	cached     map[persistImporter]map[string]savedAssignment
 	revisions  map[string]int
 	now        int64
 	useFake    bool
@@ -54,8 +69,9 @@ type persistEngine struct {
 
 func newPersistEngine() *persistEngine {
 	return &persistEngine{
+		workMu:         semaphore.NewWeighted(1),
 		learner:        newTogglePersistLearner(),
-		cached:         map[string]parsedD3dx{},
+		cached:         map[persistImporter]map[string]savedAssignment{},
 		revisions:      map[string]int{},
 		flushDue:       map[string]*persistTimer{},
 		pendingTargets: map[string]map[string]persistTarget{},
@@ -72,22 +88,44 @@ func (e *persistEngine) PersistStateToINI(
 	targetINIPath string,
 	state map[string]any,
 ) (PersistModelViewerResult, error) {
-	e.workMu.Lock()
-	defer e.workMu.Unlock()
-	updated, repaired, err := applyPersistUpdates(targetINIPath, persistUpdatesFromState(state))
+	_ = e.workMu.Acquire(context.Background(), 1)
+	defer e.workMu.Release(1)
+	updates := persistUpdatesFromState(state)
+	written, err := applyPersistUpdates(targetINIPath, updates, nil, true)
 	if err != nil {
 		return PersistModelViewerResult{}, err
 	}
-	return PersistModelViewerResult{UpdatedVariables: updated, RepairedVariables: repaired}, nil
+	if len(updates) > 0 {
+		for importer := range e.cached {
+			if !loadedBy(filepath.Join(importer.Folder, "Mods"), targetINIPath) {
+				continue
+			}
+			if err := e.saveViewerValues(importer, targetINIPath, written, updates); err != nil {
+				written.UserINISyncFailed = true
+				return written.PersistModelViewerResult, infra.AnnotateError(err, infra.Diagnostic{
+					Stage: "sync-user-ini",
+					Fields: map[string]any{
+						"iniPath":      targetINIPath,
+						"importer":     importer.Key,
+						"importerPath": importer.Folder,
+					},
+				})
+			}
+		}
+	}
+	return written.PersistModelViewerResult, nil
 }
 
 func (e *persistEngine) Stop() {
-	e.workMu.Lock()
+	_ = e.workMu.Acquire(context.Background(), 1)
+	for importer, values := range e.cached {
+		e.saveHistory(importer, values)
+	}
 	e.mu.Lock()
 	e.generation++
 	unwatch := e.unwatch
 	e.unwatch = nil
-	e.cached = map[string]parsedD3dx{}
+	clear(e.cached)
 	e.learner.Clear()
 	e.pendingTargets = map[string]map[string]persistTarget{}
 	for _, timer := range e.timers {
@@ -106,7 +144,7 @@ func (e *persistEngine) Stop() {
 	e.flushDue = map[string]*persistTimer{}
 	count := len(unwatch)
 	e.mu.Unlock()
-	e.workMu.Unlock()
+	e.workMu.Release(1)
 	for _, stop := range unwatch {
 		stop()
 	}
@@ -126,17 +164,21 @@ func (e *persistEngine) Start(
 	e.mu.Unlock()
 	for _, importer := range importers {
 		d3dxPath := filepath.Join(importer.Folder, "d3dx_user.ini")
-		raw, err := os.ReadFile(d3dxPath)
-		if err != nil {
+		raw, info, err := readPersistINI(d3dxPath)
+		missing := errors.Is(err, os.ErrNotExist)
+		if err != nil && !missing {
+			e.logError("Error reading "+d3dxPath+": "+err.Error(), err)
 			continue
 		}
-		parsed := parseD3dxUserINI(string(raw))
-		e.mu.Lock()
-		e.cached[importer.Key] = parsed
-		e.mu.Unlock()
-		onModify := func(importer persistImporter, path string, generation int) func() {
-			return func() { e.handleD3dxUserINIChange(importer, path, generation) }
-		}(importer, d3dxPath, generation)
+		values := map[string]savedAssignment{}
+		if !missing {
+			values = parseD3dxUserINI(string(raw), info).values
+			e.restoreHistory(importer, values)
+		}
+		_ = e.workMu.Acquire(context.Background(), 1)
+		e.cached[importer] = values
+		e.workMu.Release(1)
+		onModify := func() { e.handleD3dxUserINIChange(importer, d3dxPath, generation) }
 		stop, err := watch(d3dxPath, onModify)
 		if err != nil {
 			e.logError("Error watching "+d3dxPath+": "+err.Error(), err)
@@ -145,157 +187,133 @@ func (e *persistEngine) Start(
 		e.mu.Lock()
 		e.unwatch = append(e.unwatch, stop)
 		e.mu.Unlock()
+		// The first save may have landed between the initial read and registration.
+		if missing {
+			onModify()
+		}
 		e.logInfo("Started watching " + d3dxPath + " for persist updates")
 	}
 	return nil
 }
 
 func (e *persistEngine) handleD3dxUserINIChange(importer persistImporter, iniPath string, generation int) {
-	e.workMu.Lock()
-	defer e.workMu.Unlock()
+	_ = e.workMu.Acquire(context.Background(), 1)
+	defer e.workMu.Release(1)
 	if !e.active(generation) {
 		return
 	}
 
-	// Electron retries isPathReadable + read 10 times with 200ms delay.
-	// Go reads once; mid-write races are not covered by Electron tests.
-	raw, err := os.ReadFile(iniPath)
+	raw, info, err := readPersistINI(iniPath)
+	if errors.Is(err, os.ErrNotExist) {
+		return
+	}
 	if err != nil {
 		e.logError("Error handling d3dx_user.ini change: "+err.Error(), err)
 		return
 	}
-	if !e.active(generation) {
+	newParsed := parseD3dxUserINI(string(raw), info)
+	previous := e.cached[importer]
+	if maps.EqualFunc(previous, newParsed.values, func(a, b savedAssignment) bool {
+		return a.Value == b.Value && a.Position == b.Position
+	}) {
 		return
 	}
-	newParsed := parseD3dxUserINI(string(raw))
-	e.mu.Lock()
-	oldParsed := e.cached[importer.Key]
-	if oldParsed.values == nil {
-		oldParsed.values = map[string]string{}
-	}
-	e.mu.Unlock()
-	changed := false
-	for _, key := range newParsed.order {
-		if oldParsed.values[key] != newParsed.values[key] {
-			changed = true
-			break
-		}
-	}
-	if !changed {
-		e.mu.Lock()
-		e.cached[importer.Key] = newParsed
-		e.mu.Unlock()
-		return
-	}
-	index, err := indexPersistTargets(importer.Folder)
+	index, err := indexPersistTargets(context.Background(), importer.Folder)
 	if err != nil {
 		e.logError("Error resolving persist targets for "+iniPath+": "+err.Error(), err)
 		return
 	}
-	e.mu.Lock()
-	e.revisions[importer.Key]++
-	revision := e.revisions[importer.Key]
-	at := e.nowMsLocked()
-	e.mu.Unlock()
-	suppressedByFile := map[string]map[string]struct{}{}
-	learnedByFile := map[string]map[string]TogglePersistLearnedVariable{}
-	// Electron Object.entries preserves INI insertion order. Go map ranging
-	// would shuffle Observe() and can change quiet-window batching.
-	for _, key := range newParsed.order {
-		newValue := newParsed.values[key]
-		if !e.active(generation) {
-			return
-		}
-		if oldParsed.values[key] == newValue {
+	revision, at := e.nextRevision(importer)
+	for path, targets := range e.assignments(index, newParsed, previous) {
+		if !slices.ContainsFunc(targets, func(entry persistAssignment) bool { return entry.changed }) {
 			continue
 		}
-		target, err := index.resolve(key)
-		if err != nil {
-			e.logError("Skipped persist update: "+err.Error(), err)
-			continue
-		}
-		if target == nil {
-			continue
-		}
-		fileKey := fileKey(target.iniPath)
+
+		fileKey := fileKey(path)
 		pending := e.pendingTargets[fileKey]
 		if pending == nil {
 			pending = map[string]persistTarget{}
 			e.pendingTargets[fileKey] = pending
 		}
-		varKey := strings.ToLower(target.varName)
-		if previous, ok := pending[varKey]; ok &&
-			(!os.SameFile(previous.info, target.info) || previous.fingerprint != target.fingerprint) {
-			e.mu.Lock()
-			delete(e.learner.files, fileKey)
-			e.mu.Unlock()
-			clear(pending)
-		}
-		pending[varKey] = *target
-		e.loadPersistProfile(target.iniPath, generation)
-		if !e.active(generation) {
-			return
-		}
-		e.mu.Lock()
-		e.learner.setTimeDriven(target.iniPath, target.varName, target.timeDriven)
-		result := e.learner.Observe(target.iniPath, target.varName, newValue, revision, at)
-		e.mu.Unlock()
-		e.scheduleFlush(target.iniPath, result.NextDueAt, generation)
-		if len(result.NewlySuppressed) > 0 {
-			pending := suppressedByFile[target.iniPath]
-			if pending == nil {
-				pending = map[string]struct{}{}
-				suppressedByFile[target.iniPath] = pending
+		for _, old := range pending {
+			if !old.sameRevision(targets[0].target) {
+				clear(pending)
+				break
 			}
+		}
+		e.loadPersistProfile(path, targets[0].target.fingerprint)
+
+		var suppressed []string
+		var learned []TogglePersistLearnedVariable
+		var due *int64
+		for _, entry := range targets {
+			target := entry.target
+			varKey := strings.ToLower(target.varName)
+
+			// A partial write advances the whole INI's timestamp. Include eligible
+			// older declarations before that can hide their saved values from backup.
+			_, queued := pending[varKey]
+			if !entry.changed && (queued || !entry.needsSync(pending) || e.runtimeVariable(fileKey, varKey)) {
+				continue
+			}
+			pending[varKey] = *target
+			result := e.observe(entry, revision, at, false)
+			due = result.NextDueAt
 			for _, name := range result.NewlySuppressed {
-				pending[name] = struct{}{}
+				suppressed = append(suppressed, "$"+name)
 			}
+			learned = append(learned, result.NewlyLearned...)
 		}
-		if len(result.NewlyLearned) > 0 {
-			pending := learnedByFile[target.iniPath]
-			if pending == nil {
-				pending = map[string]TogglePersistLearnedVariable{}
-				learnedByFile[target.iniPath] = pending
-			}
-			for _, variable := range result.NewlyLearned {
-				pending[strings.ToLower(variable.Name)] = variable
-			}
+		e.scheduleFlush(path, due, generation)
+		if len(suppressed) > 0 {
+			e.logInfo(
+				"Suppressed continuously changing persist variables " + strings.Join(suppressed, ", ") + " in " + path,
+			)
 		}
+		e.savePersistProfile(path, targets[0].target.fingerprint, learned, generation)
 	}
-	if !e.active(generation) {
-		return
-	}
-	e.mu.Lock()
-	e.cached[importer.Key] = newParsed
-	e.mu.Unlock()
-	for pathKey, variables := range suppressedByFile {
-		names := make([]string, 0, len(variables))
-		for name := range variables {
-			names = append(names, "$"+name)
-		}
-		e.logInfo("Suppressed continuously changing persist variables " + strings.Join(names, ", ") + " in " + pathKey)
-	}
-	for pathKey, variables := range learnedByFile {
-		list := make([]TogglePersistLearnedVariable, 0, len(variables))
-		for _, variable := range variables {
-			list = append(list, variable)
-		}
-		e.savePersistProfile(pathKey, list, generation)
-	}
+	e.cached[importer] = newParsed.values
 }
 
-func (e *persistEngine) loadPersistProfile(targetINIPath string, generation int) {
+func (e *persistEngine) observe(
+	entry persistAssignment,
+	revision int,
+	at int64,
+	applied bool,
+) TogglePersistObservationResult {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	target := entry.target
+	e.learner.setTimeDriven(target.iniPath, target.varName, target.timeDriven)
+	result := e.learner.Observe(target.iniPath, target.varName, entry.saved.Value, revision, at)
+	if applied {
+		state := e.learner.files[fileKey(target.iniPath)].variables[strings.ToLower(target.varName)]
+		state.pendingValue, state.pendingDueAt = nil, nil
+	}
+	return result
+}
+
+func (e *persistEngine) nextRevision(importer persistImporter) (int, int64) {
+	e.mu.Lock()
+	e.revisions[importer.Key]++
+	revision := e.revisions[importer.Key]
+	at := e.nowMsLocked()
+	e.mu.Unlock()
+	return revision, at
+}
+
+func (e *persistEngine) loadPersistProfile(targetINIPath, fingerprint string) {
+	e.mu.Lock()
+	key := fileKey(targetINIPath)
+	if file := e.learner.files[key]; file != nil && file.fingerprint != fingerprint {
+		delete(e.learner.files, key)
+	}
+	e.learner.requireFile(targetINIPath).fingerprint = fingerprint
+	e.mu.Unlock()
+
 	profilePath := togglePersistProfilePath(targetINIPath)
-	raw, err := os.ReadFile(profilePath)
+	raw, _, err := readPersistINI(profilePath)
 	if err != nil {
-		return
-	}
-	targetContent, err := os.ReadFile(targetINIPath)
-	if err != nil {
-		e.logPersistProfileError("load", targetINIPath, profilePath, err)
-		return
-	}
-	if !e.active(generation) {
 		return
 	}
 	var parsed any
@@ -317,7 +335,7 @@ func (e *persistEngine) loadPersistProfile(targetINIPath string, generation int)
 			break
 		}
 	}
-	if file == nil || file.Fingerprint != fingerprintTogglePersistINI(string(targetContent)) {
+	if file == nil || file.Fingerprint != fingerprint {
 		return
 	}
 	e.mu.Lock()
@@ -326,7 +344,7 @@ func (e *persistEngine) loadPersistProfile(targetINIPath string, generation int)
 }
 
 func (e *persistEngine) savePersistProfile(
-	targetINIPath string,
+	targetINIPath, fingerprint string,
 	variables []TogglePersistLearnedVariable,
 	generation int,
 ) {
@@ -334,11 +352,6 @@ func (e *persistEngine) savePersistProfile(
 		return
 	}
 	profilePath := togglePersistProfilePath(targetINIPath)
-	targetContent, err := os.ReadFile(targetINIPath)
-	if err != nil {
-		e.logPersistProfileError("save", targetINIPath, profilePath, err)
-		return
-	}
 	profile := createEmptyTogglePersistProfile()
 	if raw, err := os.ReadFile(profilePath); err == nil {
 		var parsed any
@@ -353,7 +366,6 @@ func (e *persistEngine) savePersistProfile(
 		}
 	}
 	actualFileName := filepath.Base(targetINIPath)
-	fingerprint := fingerprintTogglePersistINI(string(targetContent))
 	var existingName string
 	for name := range profile.Files {
 		if strings.EqualFold(name, actualFileName) {
@@ -383,17 +395,9 @@ func (e *persistEngine) savePersistProfile(
 	if !e.active(generation) {
 		return
 	}
-	if _, err := applyPersistFileWrite(profilePath, append(raw, '\n')); err != nil {
+	if err := platform.WriteFileAtomic(profilePath, append(raw, '\n'), 0o600); err != nil {
 		e.logPersistProfileError("save", targetINIPath, profilePath, err)
 	}
-}
-
-func applyPersistFileWrite(path string, content []byte) (bool, error) {
-	mode := os.FileMode(0o666)
-	if info, err := os.Stat(path); err == nil {
-		mode = info.Mode().Perm()
-	}
-	return true, os.WriteFile(path, content, mode)
 }
 
 func (e *persistEngine) scheduleFlush(targetINIPath string, dueAt *int64, generation int) {
@@ -423,8 +427,8 @@ func (e *persistEngine) scheduleFlush(targetINIPath string, dueAt *int64, genera
 }
 
 func (e *persistEngine) flushReady(targetINIPath string, generation int) {
-	e.workMu.Lock()
-	defer e.workMu.Unlock()
+	_ = e.workMu.Acquire(context.Background(), 1)
+	defer e.workMu.Release(1)
 
 	if !e.active(generation) {
 		return
@@ -478,7 +482,7 @@ func (e *persistEngine) flushReadyFile(
 		index, exists := indexes[target.importer]
 		if !exists {
 			var err error
-			index, err = indexPersistTargets(target.importer)
+			index, err = indexPersistTargets(context.Background(), target.importer)
 			if err != nil {
 				e.logError("Error revalidating persist targets for "+targetINIPath+": "+err.Error(), err)
 				return
@@ -490,8 +494,7 @@ func (e *persistEngine) flushReadyFile(
 			e.logError("Skipped queued persist update: "+err.Error(), err)
 			continue
 		}
-		if current == nil || !strings.EqualFold(current.iniPath, target.iniPath) ||
-			!os.SameFile(current.info, target.info) || current.fingerprint != target.fingerprint {
+		if current == nil || !platform.SamePathFold(current.iniPath, target.iniPath) || !target.sameRevision(current) {
 			continue
 		}
 		updates[pair[0]] = pair[1]
@@ -501,8 +504,7 @@ func (e *persistEngine) flushReadyFile(
 	if len(updates) == 0 {
 		return
 	}
-	updated, _, err := applyPersistUpdatesChecked(targetINIPath, updates, expected, false)
-	if err != nil {
+	if err := e.writeUpdates(targetINIPath, updates, expected); err != nil {
 		// A mod can be renamed or removed during the learner's quiet window.
 		// The queued update belongs to the old path and must not interfere with
 		// the mod-manager operation or be reported as an actionable failure.
@@ -510,19 +512,26 @@ func (e *persistEngine) flushReadyFile(
 			return
 		}
 		e.logError("Error updating mod ini "+targetINIPath+": "+err.Error(), err)
-		return
 	}
+}
+
+func (e *persistEngine) writeUpdates(targetINIPath string, updates map[string]string, expected *persistTarget) error {
+	written, err := applyPersistUpdates(targetINIPath, updates, expected, false)
+	if err != nil {
+		return err
+	}
+	pending := e.pendingTargets[fileKey(targetINIPath)]
+	for name := range updates {
+		delete(pending, name)
+	}
+	updated := written.UpdatedVariables
 	if len(updated) > 0 && len(pending) > 0 {
-		content, info, err := readPersistINI(targetINIPath)
-		if err != nil {
-			e.logError("Error refreshing persist target identity for "+targetINIPath+": "+err.Error(), err)
-			clear(pending)
-			return
-		}
-		fingerprint := fingerprintTogglePersistINI(string(content))
 		for name, target := range pending {
-			target.info = info
-			target.fingerprint = fingerprint
+			if !target.sameRevision(expected) {
+				delete(pending, name)
+				continue
+			}
+			target.info = written.info
 			pending[name] = target
 		}
 	}
@@ -535,6 +544,7 @@ func (e *persistEngine) flushReadyFile(
 		}
 		e.logInfo("Updated persist variables " + strings.Join(names, ", ") + " in " + targetINIPath)
 	}
+	return nil
 }
 
 func (e *persistEngine) active(generation int) bool {
@@ -589,9 +599,14 @@ func (e *persistEngine) useFakeClock() {
 }
 
 func (e *persistEngine) cachedValue(importer, key string) string {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	return e.cached[importer].values[strings.ToLower(key)]
+	_ = e.workMu.Acquire(context.Background(), 1)
+	defer e.workMu.Release(1)
+	for source, values := range e.cached {
+		if source.Key == importer {
+			return values[strings.ToLower(key)].Value
+		}
+	}
+	return ""
 }
 
 func (e *persistEngine) nextDueAt(targetINIPath string) *int64 {
@@ -663,8 +678,8 @@ func (e *persistEngine) addLog(level, message string) {
 	}
 }
 
-func parseD3dxUserINI(content string) parsedD3dx {
-	result := parsedD3dx{values: map[string]string{}}
+func parseD3dxUserINI(content string, info os.FileInfo) parsedD3dx {
+	result := parsedD3dx{values: map[string]savedAssignment{}}
 	inConstants := false
 	for _, line := range strings.Split(strings.ReplaceAll(content, "\r\n", "\n"), "\n") {
 		trimmed := strings.TrimSpace(strings.TrimPrefix(line, "\uFEFF"))
@@ -683,19 +698,23 @@ func parseD3dxUserINI(content string) parsedD3dx {
 			continue
 		}
 		key := strings.ToLower(strings.TrimSpace(parts[0]))
-		if _, exists := result.values[key]; !exists {
-			result.order = append(result.order, key)
+		result.order = append(result.order, key)
+		result.values[key] = savedAssignment{
+			Value:     strings.TrimSpace(parts[1]),
+			Position:  len(result.order),
+			ChangedAt: info.ModTime(),
 		}
-		result.values[key] = strings.TrimSpace(parts[1])
 	}
 	return result
 }
 
 func watchPersistFile(path string, onModify func()) (func(), error) {
+	// A backup can consume a save before the debounced event. Only the engine's
+	// cache sees that intermediate value if the next save reverts it.
 	service, err := watcher.WatchFile(path, watcher.FileConfig{
-		Ops:             watcher.Create | watcher.Write | watcher.Rename,
-		SettleDelay:     200 * time.Millisecond,
-		DistinctContent: true,
+		Ops:          watcher.Create | watcher.Write | watcher.Rename,
+		SettleDelay:  200 * time.Millisecond,
+		AllowMissing: true,
 	}, func(watcher.Event) {
 		onModify()
 	})

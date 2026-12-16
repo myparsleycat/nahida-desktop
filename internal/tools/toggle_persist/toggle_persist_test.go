@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"nahida.live/desktop/internal/platform"
 )
 
 func TestPersistModelViewerToggleStateOnlyUpdatesConstantsPersistVariables(t *testing.T) {
@@ -195,35 +197,43 @@ func TestTogglePersistIgnoresDuplicateWatcherContent(t *testing.T) {
 	}
 }
 
-// 3DMigoto saves d3dx_user.ini to a temporary file and renames it over the original.
-func TestWatchPersistFileObservesAtomicReplacement(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "d3dx_user.ini")
-	if err := os.WriteFile(path, []byte("[Constants]\n$toggle = 0\n"), 0o600); err != nil {
+func TestPersistWatcherWritesFirstSaveAndAtomicReplacementToMod(t *testing.T) {
+	h := createPersistHarness(t, [][2]string{{"Toggle", "0"}})
+	if err := os.Remove(h.d3dxPath); err != nil {
 		t.Fatal(err)
 	}
-	modified := make(chan struct{}, 1)
-	stop, err := watchPersistFile(path, func() {
-		select {
-		case modified <- struct{}{}:
-		default:
-		}
-	})
+	observed := make(chan struct{}, 1)
+	err := h.engine.Start(
+		[]persistImporter{{Key: "test", Folder: filepath.Dir(h.d3dxPath)}},
+		func(path string, onModify func()) (func(), error) {
+			return watchPersistFile(path, func() {
+				onModify()
+				select {
+				case observed <- struct{}{}:
+				default:
+				}
+			})
+		},
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer stop()
+	defer h.engine.Stop()
 
-	temp := path + ".tmp"
-	if err := os.WriteFile(temp, []byte("[Constants]\n$toggle = 1\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Rename(temp, path); err != nil {
-		t.Fatal(err)
-	}
-	select {
-	case <-modified:
-	case <-time.After(3 * time.Second):
-		t.Fatal("atomic replacement of d3dx_user.ini was not observed")
+	for _, value := range []string{"1", "2"} {
+		state := [][2]string{{"Toggle", value}}
+		if err := platform.WriteFileAtomic(h.d3dxPath, []byte(renderPersistD3dxUserINI(state)), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case <-observed:
+			h.engine.Advance(maximumQuietMs)
+		case <-time.After(5 * time.Second):
+			t.Fatalf("d3dx_user.ini save with Toggle = %s was not observed", value)
+		}
+		if raw, err := os.ReadFile(h.targetINIPath); err != nil || string(raw) != renderPersistTargetINI(state) {
+			t.Fatalf("mod INI after saving Toggle = %s was %q, %v", value, raw, err)
+		}
 	}
 }
 
@@ -375,6 +385,45 @@ func TestTogglePersistLearnsAcrossPeriodicFlushesAndSavesAReusableModProfile(t *
 	raw, _ := os.ReadFile(harness.targetINIPath)
 	if !strings.Contains(string(raw), "$Phase = 0.5833333333333334") {
 		t.Fatalf("INI = %s", raw)
+	}
+	if err := harness.start(); err != nil {
+		t.Fatal(err)
+	}
+	importer := persistImporter{Key: "test", Folder: filepath.Dir(harness.d3dxPath)}
+	if err := harness.engine.syncImporter(t.Context(), importer, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(harness.targetINIPath); err != nil || string(got) != string(raw) {
+		t.Fatalf("sync restored a learned runtime value: %q, %v", got, err)
+	}
+	writePersistFixture(t, harness, "Mods/Example/mod.ini", "; replacement\n"+string(raw))
+	writePersistFixture(t, harness, "d3dx_user.ini", renderPersistD3dxUserINI([][2]string{{"Phase", "2"}}))
+	if err := harness.engine.syncImporter(t.Context(), importer, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(harness.targetINIPath); err != nil || !strings.Contains(string(got), "$Phase = 2") {
+		t.Fatalf("old runtime classification affected a different mod: %q, %v", got, err)
+	}
+}
+
+func TestSyncBeforeWatcherStillLearnsRuntimeVariable(t *testing.T) {
+	t.Parallel()
+	h := createPersistHarness(t, [][2]string{{"Phase", "0"}})
+	if err := h.start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(h.engine.Stop)
+	importer := persistImporter{Key: "test", Folder: filepath.Dir(h.d3dxPath)}
+	for i := 1; i <= 12; i++ {
+		writePersistFixture(t, h, "d3dx_user.ini", renderPersistD3dxUserINI([][2]string{{"Phase", strconv.Itoa(i)}}))
+		if err := h.engine.syncImporter(t.Context(), importer, nil); err != nil {
+			t.Fatal(err)
+		}
+		h.onModify()
+		h.engine.Advance(3000)
+	}
+	if _, err := os.Stat(togglePersistProfilePath(h.targetINIPath)); err != nil {
+		t.Fatalf("runtime profile after interleaved sync and watcher events: %v", err)
 	}
 }
 

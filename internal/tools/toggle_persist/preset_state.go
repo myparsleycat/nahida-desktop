@@ -226,12 +226,18 @@ func (t *Service) ApplyModState(
 
 	importer := t.importerFor(ctx, modPath, session)
 	if err := func() error {
-		t.persistMu.Lock()
-		defer t.persistMu.Unlock()
+		if err := t.persistMu.Acquire(ctx, 1); err != nil {
+			return err
+		}
+		defer t.persistMu.Release(1)
+		if err := t.persist.workMu.Acquire(ctx, 1); err != nil {
+			return err
+		}
+		defer t.persist.workMu.Release(1)
 
 		userValues := map[string]string{}
 		for _, u := range updates {
-			written, err := t.persist.PersistStateToINI(u.ini.path, u.state)
+			written, err := applyPersistUpdates(u.ini.path, persistUpdatesFromState(u.state), nil, true)
 			if err != nil {
 				return infra.AnnotateError(err, infra.Diagnostic{
 					Operation: "toggle-preset.apply", Stage: "write-ini",

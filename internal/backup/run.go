@@ -240,6 +240,12 @@ func (b *Backup) run(ctx context.Context, client *db.Client, trigger string) Run
 		return fail(err, "rules")
 	}
 	rulesVersion := rules.Version
+	if b.opts.SyncPersistToggles != nil {
+		roots := lo.Map(targets, func(target Target, _ int) string { return target.Path })
+		if err := b.opts.SyncPersistToggles(ctx, roots); err != nil {
+			return fail(err, "sync-persist-toggles")
+		}
+	}
 	scan, err := scanTargets(ctx, targets, rules.Filter)
 	if err != nil {
 		return fail(err, "scan")
