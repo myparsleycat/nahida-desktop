@@ -35,7 +35,7 @@ import { gzipSync } from 'node:zlib';
 
 import { parseGLB, readAccessor, readBatch, writeIndex, Writer } from './character-gltf.mjs';
 import { convertAnimation, FPS } from './import-character-motion.mjs';
-import { bakeEmitter } from './skowt/effects.mjs';
+import { bakeEmitter, emitterSettings } from './skowt/effects.mjs';
 
 // skowt names both Trailblazers and both March 7th forms alike; their material names tell them apart.
 const ALIASES = [
@@ -406,9 +406,18 @@ async function convertModel(game, id, model, meta, images, store, emitters = [])
   }
   /** @type {ModelStats} */
   const stats = { vertices: 0, triangles: 0, targets: 0, textures: 0, textureBytes: 0 };
+  const settings = {};
   for (const [particles, { windows, targets }] of emitters) {
     const variants = particles.renderer?.mode === 4 ? targets.length : 1;
     const clips = bakeEmitter(particles, windows, writer, variants);
+    for (const name of Object.keys(windows)) {
+      const accessors = clips.map((tracks) => tracks[name]).filter((index) => index != null);
+      if (!accessors.length) continue;
+      const emitter = emitterSettings(particles, name, variants);
+      if (!Object.keys(emitter).length) continue;
+      if (emitter.maxParticles && accessors.length > 1) emitter.group = accessors[0] + 1;
+      for (const accessor of accessors) settings[accessor] = emitter;
+    }
     for (const [i, node] of targets.entries()) {
       const tracks = clips[variants === 1 ? 0 : i];
       if (Object.keys(tracks).length) node.extras.effect.clips = tracks;
@@ -465,6 +474,7 @@ async function convertModel(game, id, model, meta, images, store, emitters = [])
   };
   if (props) {
     json.extras = { format: 3, game, character: id, fps: FPS, embedded };
+    if (Object.keys(settings).length) json.extras.emitters = settings;
     json.animations = [];
     const counts = { droppedChannels: 0, restChannels: 0, weightChannels: 0 };
     for (const clip of model.json.animations ?? []) {
@@ -508,10 +518,12 @@ function convertPropMesh(json, mesh, isEffect) {
     const tint = game.colors?._MainColor ?? [1, 1, 1, 1];
     const brightness = f._ColorBrightness ?? f._EmissionIntensity ?? 1;
     const smoke = base === slots._SmokeShapeTex;
-    const opacity = (smoke ? 1 : f._AlphaBrightness ?? 1) * (f._Alpha ?? 1);
+    // SpiritWolf stores opacity separately and can leave the colour's alpha at zero.
+    const alpha = shader === 'miHoYo/Effects/SpiritWolf' ? f._Opacity ?? 1 : tint[3];
+    const opacity = alpha * (smoke ? 1 : f._AlphaBrightness ?? 1) * (f._Alpha ?? 1);
     const effect = {
       additive: game.blend?.dst === 1,
-      tint: tint.map((v, k) => v * (k < 3 ? brightness : opacity)),
+      tint: tint.map((v, k) => k < 3 ? v * brightness : opacity),
       alpha: f._BaseTexAlphaChannelSwitch ?? (smoke || (!isEffect && !slots._BaseTex) ? 3 : 0),
       scroll: [f._BaseTex_Uspeed ?? 0, f._BaseTex_Vspeed ?? 0],
       order: game.renderQueue ?? 3000,

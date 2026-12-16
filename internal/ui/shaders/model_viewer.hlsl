@@ -409,7 +409,7 @@ EffectOut vs_effect(VSIn i, uint id : SV_VertexID, uint instance : SV_InstanceID
     float3 local = i.pos * p.sizeBillboard.xyz;
     float s, c;
     sincos(p.offsetAngle.w, s, c);
-    local.xy = mul(float2x2(c, -s, s, c), local.xy);
+    float2x2 rotation = float2x2(c, -s, s, c);
     EffectOut o;
     float coverage = 1;
     if (p.sizeBillboard.w > 0) {
@@ -420,13 +420,14 @@ EffectOut vs_effect(VSIn i, uint id : SV_VertexID, uint instance : SV_InstanceID
         float4 eyePos = mul(view, mul(world, float4(centre, 1)));
         float3x3 axes = transpose(mul((float3x3)world, (float3x3)emitter));
         float2 scale = float2(length(axes[0]), length(axes[1]));
-        // Keep a subpixel sprite sampleable while it fades out at the ends of its size curve.
-        float diameter = max(abs(p.sizeBillboard.x * scale.x), abs(p.sizeBillboard.y * scale.y));
-        float pixels = diameter * abs(proj._22) * viewport.w / max(0.0001, -2 * eyePos.z);
-        coverage = saturate(pixels / 2);
-        eyePos.xy += local.xy * scale / max(coverage, 0.001);
+        // A stretched sprite can be several pixels long but too narrow to sample between pixel centres.
+        float2 pixels = abs(p.sizeBillboard.xy * scale * proj._22) * viewport.w / max(0.0001, -2 * eyePos.z);
+        float2 extent = saturate(pixels / 2);
+        coverage = sqrt(extent.x * extent.y);
+        eyePos.xy += mul(rotation, local.xy / max(extent, 0.001)) * scale;
         o.pos = mul(proj, eyePos);
     } else {
+        local.xy = mul(rotation, local.xy);
         i.pos = local + p.offsetAngle.xyz;
         i = skin(i, id, FLAG_SKINNED);
         o.pos = mul(viewProj, mul(world, float4(i.pos, 1)));

@@ -66,9 +66,28 @@ as `props`, including captures containing only effects.
 node's `extras.effect.clips` maps each clip name to a VEC4 accessor. Each particle
 starts with a header (birth and death in seconds, key count, timing version), followed
 by evenly spaced keys of four VEC4s each (position/angle, size/billboard, RGBA,
-UV scale/offset). Version 1 compares expiry and birth at float32 precision and
-keeps all baked gaps. Version 0 permits the viewer to bridge missed replacement
-ticks in continuous static effects. Empty play lists emit nothing. Mesh variants inherit the nearest
+UV scale/offset). Version 1 compares expiry and birth at float32 precision.
+For tracks without emitter metadata, only version 0 permits the viewer to bridge
+missed replacement ticks in continuous static effects.
+
+`extras.emitters` maps particle accessor indices to local sprite alignment,
+mesh X and Y half-turns and continuous emission settings. For an open-ended play,
+`start` records the trigger time before the first emission delay. The viewer
+carries live particles across the loop boundary when the emitter was active at
+loop entry. Carried particles occupy slots in `maxParticles` before new births.
+Mesh variants sharing a particle budget use the same positive `group` identifier
+within a clip. Only a saturated single slot with a constant rate and lifetime
+uses `replacement` to bridge gaps up to one emission interval, including
+the last frame before the loop repeats.
+
+`character_effect_legacy.json` supplies the missing emitter settings and material
+opacity values for older props files, keyed by the SHA-256 of the compressed
+file. This also covers copies in archived wallpapers. Derive entries from the
+same capture with `convertProps`. Verify the published file's digest, node
+hierarchy, clip accessor assignments and material ordering before copying
+the settings. Newly converted files carry their own settings.
+
+Empty play lists emit nothing. Mesh variants inherit the nearest
 emitter through intermediate groups and share one particle budget. Blended effect
 materials on ordinary props are classified per primitive so a mesh can contain
 both solid and translucent parts. The viewer draws textured meshes

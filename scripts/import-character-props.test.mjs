@@ -7,7 +7,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { gunzipSync, gzipSync } from 'node:zlib';
-import { bakeEmitter } from './skowt/effects.mjs';
+import { bakeEmitter, emitterSettings } from './skowt/effects.mjs';
 
 const IMPORTER = fileURLToPath(new URL('./import-character-original.mjs', import.meta.url));
 const MOTION_IMPORTER = fileURLToPath(new URL('./import-character-motion.mjs', import.meta.url));
@@ -257,6 +257,27 @@ test('continuous emission replaces a particle at its expiry without skipping a t
   assert.deepEqual(births, Array.from({ length: 20 }, (_, i) => i * 3));
 });
 
+test('only sustained emission can bridge a single occupied particle slot', () => {
+  const emitter = {
+    loop: true, renderer: { mode: 0, align: 2 }, plays: { Idle: [[0, null]], Intro: [[0, 0.5]] },
+    emission: { rate: { m: 0, s: 100 }, bursts: [[0, { m: 0, s: 1 }, 1, 0]] },
+    start: { maxNumParticles: 1, startLifetime: { m: 0, s: 1 } },
+  };
+  assert.deepEqual(emitterSettings(emitter, 'Intro', 1), { local: true });
+  assert.deepEqual(emitterSettings(emitter, 'Idle', 1), { local: true, continuous: true, replacement: 1 / 60 });
+  emitter.start.startLifetime.s = 0.005;
+  assert.deepEqual(emitterSettings(emitter, 'Idle', 1), { local: true });
+
+  emitter.start.maxNumParticles = 4;
+  emitter.plays.Idle = [[0.45, null]];
+  for (const rate of [{ m: 0, s: 4 }, { m: 1, s: 4, c: [[0, 1, 0, 0], [1, 0, 0, 0]] }]) {
+    emitter.emission.rate = rate;
+    assert.deepEqual(emitterSettings(emitter, 'Idle', 1), { local: true, continuous: true, maxParticles: 4, start: 0.45 });
+  }
+  emitter.emission.rate = { m: 0, s: 0 };
+  assert.deepEqual(emitterSettings(emitter, 'Idle', 1), { local: true });
+});
+
 test('stores captured props next to the original model and names them in the index', async (t) => {
   const dir = await mkdtemp(path.join(tmpdir(), 'nahida-character-props-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
@@ -274,7 +295,8 @@ test('stores captured props next to the original model and names them in the ind
     { children: [5, 6, 8], extras: { skowt: { particles: {
       renderer: { enabled: true, mode: 4, meshes: ['a', 'b'] }, duration: 1, plays: { Photo: [[0.2, null]] },
       delay: { m: 0, s: 0.1 }, emission: { bursts: [[0, { m: 0, s: 1 }, 1, 0]] },
-      start: { startLifetime: { m: 0, s: 0.5 }, startSize: { m: 0, s: 1 } },
+      start: { startLifetime: { m: 0, s: 0.5 }, startSize: { m: 0, s: 1 },
+        rotation3D: true, startRotationX: { m: 0, s: -3.14159 }, startRotationY: { m: 0, s: 3.14159 } },
     } } } },
     { mesh: 1 },
     { children: [7] },
@@ -285,7 +307,10 @@ test('stores captured props next to the original model and names them in the ind
   );
   source.meshes.push({ primitives: [{ attributes: { POSITION: 0 }, indices: 3, material: 0 }] });
   source.meshes[0].primitives.push(source.meshes[1].primitives[0]);
-  source.materials = [{ name: 'Spark', extras: { game: { blend: { dst: 1, zwrite: 0 }, textures: { _BaseTex: 'spark' } } } }];
+  source.materials = [{ name: 'Spark', extras: { game: {
+    shaderName: 'miHoYo/Effects/SpiritWolf', blend: { dst: 1, zwrite: 0 }, textures: { _BaseTex: 'spark' },
+    colors: { _MainColor: [1, 1, 1, 0] }, floats: { _Opacity: 0.75, _Alpha: 0.5 },
+  } } }];
   source.images = [{ name: 'spark', bufferView: 0 }];
   delete source.nodes[2].skin;
   source.meshes[0].primitives[0].attributes = { POSITION: 0 };
@@ -329,6 +354,7 @@ test('stores captured props next to the original model and names them in the ind
   const emitted = converted.nodes.filter((node) => node.mesh != null && node.extras?.effect);
   assert.equal(emitted.length, 1);
   const emitter = emitted[0].extras.effect;
+  assert.deepEqual(converted.extras.emitters?.[emitter.clips.Photo], { halfTurnX: true, halfTurnY: true });
   const samples = converted.accessors[emitter.clips.Photo];
   const offset = 28 + bytes.readUInt32LE(12) + converted.bufferViews[samples.bufferView].byteOffset;
   assert.equal(Math.round(bytes.readFloatLE(offset) * 100), 30);
@@ -338,6 +364,7 @@ test('stores captured props next to the original model and names them in the ind
   assert.equal(solid.material, undefined);
   const material = converted.materials[glow.material].extras;
   assert.equal(material.effect.additive, true);
+  assert.equal(material.effect.tint[3], 0.375);
   assert.equal(material.textures._MainTex.name, 'spark');
   const scale = converted.animations[0]?.samplers[0]?.output;
   assert.equal(converted.accessors[scale]?.count, 26);

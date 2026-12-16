@@ -340,12 +340,10 @@ func (v *ModelViewer) startAnimation(clipID string) {
 }
 
 func (v *ModelViewer) seekTrackFrame(track viewerTrack, index int) {
-	v.seekTrackFrameWrapped(track, index, false)
+	v.seekTrackFrameWrapped(track, index, 0)
 }
 
-// seekTrackFrameWrapped seeks track to index with whether motion playback had returned to its loop section, as
-// restoring a paused wallpaper or shot does.
-func (v *ModelViewer) seekTrackFrameWrapped(track viewerTrack, index int, wrapped bool) {
+func (v *ModelViewer) seekTrackFrameWrapped(track viewerTrack, index, wrappedFrames int) {
 	if p := v.playback(track); p != nil {
 		p.ended = false
 	}
@@ -353,7 +351,7 @@ func (v *ModelViewer) seekTrackFrameWrapped(track viewerTrack, index int, wrappe
 		if m := v.activeMotion(); m != nil {
 			m.fadeStart, m.fadePausedAt, m.fadeStowed = time.Time{}, time.Time{}, nil
 			m.seams = [2]viewerMotionSeamMark{}
-			m.loopWrapped = wrapped
+			m.wrappedFrames = wrappedFrames
 		}
 	}
 	v.setTrackFrame(track, index)
@@ -717,15 +715,12 @@ func (v *ModelViewer) trackTick(track viewerTrack, p *viewerPlayback, clock uint
 	frame, steps, consumed, ended, complete := advanceAnimationFrame(p.frame, time.Since(p.applied), fps, clip)
 	p.applied = p.applied.Add(consumed)
 	p.cycles += ended
-	wrappedChanged := false
 	if m := v.activeMotion(); track == trackMotion && m != nil && clip.Loop {
-		wasWrapped := m.loopWrapped
 		m.advanceSeams(clip, p.frame, frame, ended, steps)
-		wrappedChanged = m.loopWrapped != wasWrapped
 	}
 	if track == trackMod && clip.Loop && ended > 0 && v.anim.waves != nil {
 		v.applyAnimationFrame(frame, loopWrappedFrames(clip, p.frame, ended))
-	} else if frame != p.frame || wrappedChanged {
+	} else if frame != p.frame || track == trackMotion && clip.Loop && ended > 0 {
 		v.setTrackFrame(track, frame)
 	}
 	if complete {

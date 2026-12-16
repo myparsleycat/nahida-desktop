@@ -12,11 +12,12 @@ import (
 // scripts/import-character-original.mjs that the viewer reads.
 type characterGLTF struct {
 	Extras struct {
-		Format    int            `json:"format"`
-		FPS       float64        `json:"fps"`
-		Game      string         `json:"game"`
-		Character string         `json:"character"`
-		Embedded  map[string]int `json:"embedded"`
+		Format    int                     `json:"format"`
+		FPS       float64                 `json:"fps"`
+		Game      string                  `json:"game"`
+		Character string                  `json:"character"`
+		Embedded  map[string]int          `json:"embedded"`
+		Emitters  map[int]particleEmitter `json:"emitters"`
 		Clips     []struct {
 			Name  string `json:"name"`
 			Group string `json:"group"`

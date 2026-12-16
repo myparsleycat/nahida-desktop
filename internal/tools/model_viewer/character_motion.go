@@ -216,7 +216,7 @@ func (t *Service) LoadCharacterMotion(
 			if err != nil {
 				return nil, fmt.Errorf("load wallpaper props for %s/%s: %w", game, id, err)
 			}
-			if err := motion.readProps(data); err != nil {
+			if err := motion.readProps(data, strings.TrimSuffix(name, ".asset")); err != nil {
 				return nil, fmt.Errorf("parse wallpaper props for %s/%s: %w", game, id, err)
 			}
 		}

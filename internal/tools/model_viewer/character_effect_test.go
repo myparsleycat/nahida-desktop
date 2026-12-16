@@ -1,6 +1,9 @@
 package modelviewer
 
-import "testing"
+import (
+	"encoding/json"
+	"testing"
+)
 
 func TestStaticParticleReplacement(t *testing.T) {
 	t.Parallel()
@@ -17,7 +20,7 @@ func TestStaticParticleReplacement(t *testing.T) {
 		if loopFrame >= 0 {
 			loop = CharacterEffectLoop{Start: loopFrame / 60, FPS: 60}
 		}
-		tracks, err := readParticleTracks(values, loop)
+		tracks, err := (particleEmitter{}).readParticleTracks(values, loop)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -108,7 +111,7 @@ func TestStaticParticleReplacement(t *testing.T) {
 		values = append(values, key[:]...)
 		values = append(values, key[:]...)
 	}
-	tracks, err := readParticleTracks(values, CharacterEffectLoop{Start: 41.0 / 60, FPS: 60})
+	tracks, err := (particleEmitter{}).readParticleTracks(values, CharacterEffectLoop{Start: 41.0 / 60, FPS: 60})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -139,7 +142,7 @@ func TestParticlesLoopedClipDropsStartPartTracks(t *testing.T) {
 	values = append(values, 0.68, 1.0, 2, 1)
 	values = append(values, loopPart[:]...)
 	values = append(values, loopPart[:]...)
-	tracks, err := readParticleTracks(values, CharacterEffectLoop{})
+	tracks, err := (particleEmitter{}).readParticleTracks(values, CharacterEffectLoop{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -154,5 +157,151 @@ func TestParticlesLoopedClipDropsStartPartTracks(t *testing.T) {
 	got := effect.Particles(nil, "Photo 1", 0.9, loop)
 	if len(got) != 1 || got[0] != loopPart {
 		t.Fatalf("looped particles = %v, want only the track starting at the loop", got)
+	}
+}
+
+func TestContinuousParticleLoop(t *testing.T) {
+	t.Parallel()
+	loop := CharacterEffectLoop{Start: 41.0 / 60, FPS: 60, Wrapped: true}
+	for _, tc := range []struct {
+		name    string
+		emitter particleEmitter
+		birth   float32
+		version float32
+		want    [4]float32
+	}{
+		{"mesh", particleEmitter{Continuous: true, HalfTurnY: true, Replacement: 0.1}, 65, 1, [4]float32{-1, 1, -1, 0}},
+		{"local sprite", particleEmitter{Continuous: true, Local: true, Replacement: 0.1}, 66, 0, [4]float32{1, 1, 1, 0}},
+		{"billboard", particleEmitter{Continuous: true, Replacement: 1.0 / 60}, 61, 0, [4]float32{1, 1, 1, 1}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var values []float32
+			for _, frame := range []float32{0, tc.birth} {
+				key := CharacterParticle{4: 1, 5: 1, 6: 1, 7: 1, 11: 1}
+				if tc.emitter.HalfTurnY {
+					key[7] = 0
+				}
+				values = append(values, frame/60, (frame+60)/60, 2, tc.version)
+				values = append(values, key[:]...)
+				key[4] = 1.5
+				values = append(values, key[:]...)
+			}
+			tracks, err := tc.emitter.readParticleTracks(values, loop)
+			if err != nil {
+				t.Fatal(err)
+			}
+			effect := CharacterEffect{particles: map[string][]characterParticleTrack{"Idle": tracks}}
+			for frame := 41; frame < 120; frame++ {
+				got := effect.Particles(nil, "Idle", float32(frame)/60, loop)
+				if len(got) != 1 {
+					t.Fatalf("frame %d: got %d particles, want one", frame, len(got))
+				}
+				if frame == int(tc.birth) && [4]float32(got[0][4:8]) != tc.want {
+					t.Fatalf("size and alignment = %v, want %v", got[0][4:8], tc.want)
+				}
+			}
+		})
+	}
+}
+
+func TestLoopCarriesMovingParticles(t *testing.T) {
+	t.Parallel()
+	loop := CharacterEffectLoop{Start: 1, End: 3, FPS: 60, Wrapped: true}
+	var values []float32
+	for _, birth := range []float32{0.75, 2.75} {
+		values = append(values, birth, birth+0.5, 2, 1)
+		for _, x := range []float32{birth, birth + 1} {
+			key := CharacterParticle{0: x}
+			values = append(values, key[:]...)
+		}
+	}
+	tracks, err := (particleEmitter{Continuous: true}).readParticleTracks(values, loop)
+	if err != nil {
+		t.Fatal(err)
+	}
+	effect := CharacterEffect{particles: map[string][]characterParticleTrack{"Idle": tracks}}
+	if got := effect.Particles(nil, "Idle", 1, loop); len(got) != 1 || got[0][0] != 3.25 {
+		t.Fatalf("expected the particle from the previous cycle at half life, got %v", got)
+	}
+
+	// An emitter can be playing at loop entry before it produces its first particle.
+	delayed := values[len(values)/2:]
+	tracks, err = (particleEmitter{Continuous: true}).readParticleTracks(delayed, loop)
+	if err != nil {
+		t.Fatal(err)
+	}
+	effect.particles["Idle"] = tracks
+	if got := effect.Particles(nil, "Idle", 1, loop); len(got) != 1 || got[0][0] != 3.25 {
+		t.Fatalf("delayed emission lost the previous cycle's particle: %v", got)
+	}
+	loop.Wrapped = false
+	if got := effect.Particles(nil, "Idle", 1, loop); len(got) != 0 {
+		t.Fatalf("delayed emission appeared before its first birth: %v", got)
+	}
+
+	loop.Wrapped = true
+	tracks, err = (particleEmitter{Continuous: true, Start: 2}).readParticleTracks(delayed, loop)
+	if err != nil {
+		t.Fatal(err)
+	}
+	effect.particles["Idle"] = tracks
+	if got := effect.Particles(nil, "Idle", 1, loop); len(got) != 0 {
+		t.Fatalf("emitter triggered inside the loop appeared before its play window: %v", got)
+	}
+}
+
+func TestParticleLoopBoundary(t *testing.T) {
+	t.Parallel()
+	loop := CharacterEffectLoop{End: 151.0 / 60, FPS: 60, Wrapped: true}
+	var emitter particleEmitter
+	settings := []byte(`{"continuous":true,"replacement":0.016666667,"halfTurnX":true,"halfTurnY":true}`)
+	if err := json.Unmarshal(settings, &emitter); err != nil {
+		t.Fatal(err)
+	}
+	key := CharacterParticle{3: 0.5, 4: 1, 5: 2, 6: 3}
+	values := append([]float32{0, 2.5, 2, 1}, key[:]...)
+	tracks, err := emitter.readParticleTracks(append(values, key[:]...), loop)
+	if err != nil {
+		t.Fatal(err)
+	}
+	effect := CharacterEffect{particles: map[string][]characterParticleTrack{"Idle": tracks}}
+	got := effect.Particles(nil, "Idle", 0, loop)
+	if len(got) != 1 || [4]float32(got[0][3:7]) != [4]float32{0.5, -1, -2, 3} {
+		t.Errorf("combined X and Y half-turns = %v", got)
+	}
+	if got := effect.Particles(nil, "Idle", 2.5, loop); len(got) != 1 {
+		t.Errorf("last frame before wrap lost the continuous particle: %v", got)
+	}
+}
+
+func TestParticleLoopCapacity(t *testing.T) {
+	t.Parallel()
+	loop := CharacterEffectLoop{Start: 1, End: 3, FPS: 60}
+	emitter := particleEmitter{Continuous: true, MaxParticles: 1}
+	var values []float32
+	for _, birth := range []float32{1, 1.5, 2.75} {
+		values = append(values, birth, birth+0.5, 2, 1)
+		key := CharacterParticle{0: birth}
+		values = append(values, key[:]...)
+		values = append(values, key[:]...)
+	}
+	tracks, err := emitter.readParticleTracks(values, loop)
+	if err != nil {
+		t.Fatal(err)
+	}
+	effect := CharacterEffect{particles: map[string][]characterParticleTrack{"Idle": tracks}}
+	if got := effect.Particles(nil, "Idle", 1, loop); len(got) != 1 || got[0][0] != 1 {
+		t.Errorf("first pass lost its initial particle: %v", got)
+	}
+	loop.Wrapped = true
+	if got := effect.Particles(nil, "Idle", 1, loop); len(got) != 1 || got[0][0] != 2.75 {
+		t.Errorf("occupied slot should keep only the previous cycle's particle: %v", got)
+	}
+	if got := effect.Particles(nil, "Idle", 1.25, loop); len(got) != 0 {
+		t.Errorf("rejected birth appeared after the slot was freed: %v", got)
+	}
+	if got := effect.Particles(nil, "Idle", 1.5, loop); len(got) != 1 || got[0][0] != 1.5 {
+		t.Errorf("next emission did not reuse the slot: %v", got)
 	}
 }

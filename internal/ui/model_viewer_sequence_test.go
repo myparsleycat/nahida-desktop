@@ -135,9 +135,9 @@ func TestPlayShotTrackRestoresLoopWrapped(t *testing.T) {
 	v := &ModelViewer{scene: scene, charMotion: m, wallpaperPaused: true}
 
 	v.playShotTrack(trackMotion, &wallpaperTrack{Clip: "0", Paused: true, Frame: 2, Wrapped: true}, 0)
-	if m.play.frame != 2 || !m.loopWrapped || !m.posedAt.wrapped {
+	if m.play.frame != 2 || m.wrappedFrames != 2 || m.posedAt.wrappedFrames != 2 {
 		t.Errorf("shot did not keep wrapped: frame=%d motion=%v pose=%v",
-			m.play.frame, m.loopWrapped, m.posedAt.wrapped)
+			m.play.frame, m.wrappedFrames, m.posedAt.wrappedFrames)
 	}
 }
 

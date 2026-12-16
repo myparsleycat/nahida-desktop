@@ -297,7 +297,7 @@ func (v *ModelViewer) playShotTrack(track viewerTrack, t *wallpaperTrack, fade t
 	if t.Paused {
 		v.setTrackPlaying(track, false)
 		if m := v.activeMotion(); track == trackMotion && m != nil {
-			m.loopWrapped = t.Wrapped
+			m.wrappedFrames = t.loopOffset(&clips[index])
 		}
 		v.setTrackFrame(track, min(max(t.Frame, 0), max(len(clips[index].Frames)-1, 0)))
 	}

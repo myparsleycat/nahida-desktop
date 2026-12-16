@@ -195,41 +195,41 @@ func TestViewerMotionLoopWrapped(t *testing.T) {
 	v := &ModelViewer{scene: scene, charMotion: m}
 
 	m.advanceSeams(&m.clips[0], 1, 2, 0, 1)
-	if m.loopWrapped {
+	if m.wrappedFrames != 0 {
 		t.Fatal("entering the loop section from the start part marked playback wrapped")
 	}
 
 	m.advanceSeams(&m.clips[0], 3, 2, 1, 1)
-	if !m.loopWrapped {
+	if m.wrappedFrames != 2 {
 		t.Fatal("wrapping into the loop section did not mark playback wrapped")
 	}
 	m.play.frame = 2
 	if err := v.poseMotion(time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	if !m.posedAt.wrapped {
+	if m.posedAt.wrappedFrames != 2 {
 		t.Fatal("pose did not carry the wrapped state")
 	}
 
 	v.seekTrackFrame(trackMotion, 2)
-	if m.loopWrapped || m.posedAt.wrapped {
-		t.Errorf("seek did not reset wrapped: motion=%v pose=%v", m.loopWrapped, m.posedAt.wrapped)
+	if m.wrappedFrames != 0 || m.posedAt.wrappedFrames != 0 {
+		t.Errorf("seek did not reset wrapped frames: motion=%v pose=%v", m.wrappedFrames, m.posedAt.wrappedFrames)
 	}
 
-	m.loopWrapped = true
+	m.advanceSeams(&m.clips[0], 2, 2, 3, 6)
 	m.play.playing = false
 	saved := v.wallpaperTrack(trackMotion)
-	if saved == nil || !saved.Wrapped {
+	if saved == nil || !saved.Wrapped || saved.WrappedFrames != 6 {
 		t.Fatalf("paused track did not record wrapped: %+v", saved)
 	}
-	m.play.frame, m.loopWrapped = 0, false
+	m.play.frame, m.wrappedFrames = 0, 0
 	if err := v.poseMotion(time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	v.restoreWallpaperTrack(trackMotion, saved)
-	if m.play.frame != 2 || !m.loopWrapped || !m.posedAt.wrapped {
+	if m.play.frame != 2 || m.wrappedFrames != 6 || m.posedAt.wrappedFrames != 6 {
 		t.Errorf("restore did not keep wrapped: frame=%d motion=%v pose=%v",
-			m.play.frame, m.loopWrapped, m.posedAt.wrapped)
+			m.play.frame, m.wrappedFrames, m.posedAt.wrappedFrames)
 	}
 }
 
@@ -260,9 +260,15 @@ func TestViewerMotionTrackTickUpdatesWrappedWhenFrameIsSame(t *testing.T) {
 		if m.play.frame != 0 {
 			t.Fatalf("frame = %d, want 0", m.play.frame)
 		}
-		if !m.loopWrapped || !m.posedAt.wrapped || v.revision == revision {
+		if m.wrappedFrames != 2 || m.posedAt.wrappedFrames != 2 || v.revision == revision {
 			t.Errorf("same-frame wrap did not update pose: motion=%v pose=%v revision=%d (was %d)",
-				m.loopWrapped, m.posedAt.wrapped, v.revision, revision)
+				m.wrappedFrames, m.posedAt.wrappedFrames, v.revision, revision)
+		}
+		revision = v.revision
+		m.play.applied = time.Now().Add(-2500 * time.Millisecond)
+		v.trackTick(trackMotion, &m.play, m.play.clock)
+		if m.posedAt.wrappedFrames != 4 || v.revision == revision {
+			t.Fatal("second full cycle did not update the scrolling effect")
 		}
 	})
 }

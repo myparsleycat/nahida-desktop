@@ -64,10 +64,10 @@ func (t *Service) loadCharacterProps(
 	if err != nil {
 		return err
 	}
-	return m.readProps(data)
+	return m.readProps(data, entry.SHA256)
 }
 
-func (m *CharacterMotion) readProps(data []byte) error {
+func (m *CharacterMotion) readProps(data []byte, digest string) error {
 	glb, err := gunzipCharacterMotion(data, characterOriginalMaxGLB)
 	if err != nil {
 		return err
@@ -82,6 +82,23 @@ func (m *CharacterMotion) readProps(data []byte) error {
 	}
 	if len(doc.Nodes)+len(m.nodes) > 65535 {
 		return errors.New("too many character and prop nodes")
+	}
+
+	// Accessor and material indices are specific to the exact published GLB, including archived wallpapers.
+	emitters := doc.Extras.Emitters
+	if emitters == nil {
+		legacy, err := legacyEffects()
+		if err != nil {
+			return fmt.Errorf("parse legacy character effects: %w", err)
+		}
+		settings := legacy[strings.ToLower(digest)]
+		emitters = settings.Emitters
+		for i, opacity := range settings.Opacity {
+			if i < 0 || i >= len(doc.Materials) || doc.Materials[i].Extras.Effect == nil {
+				return fmt.Errorf("invalid legacy effect material %d", i)
+			}
+			doc.Materials[i].Extras.Effect.Tint[3] = opacity
+		}
 	}
 
 	accessor := func(index, components int) ([]float32, error) {
@@ -101,9 +118,8 @@ func (m *CharacterMotion) readProps(data []byte) error {
 	fps := float32(m.FPS)
 	loops := make(map[string]CharacterEffectLoop, len(m.Clips))
 	for _, clip := range m.Clips {
-		if clip.Loop && clip.LoopStart > 0 {
-			loops[clip.Name] = CharacterEffectLoop{Start: float32(clip.LoopStart) / fps, FPS: fps}
-		}
+		start, end := clip.LoopStart, clip.PartFrames(clip.LoopStart)[1]
+		loops[clip.Name] = CharacterEffectLoop{Start: float32(start) / fps, End: float32(end) / fps, FPS: fps}
 	}
 
 	images := make(map[string][]byte, len(doc.Extras.Embedded))
@@ -122,6 +138,12 @@ func (m *CharacterMotion) readProps(data []byte) error {
 		images[name] = imageViews[index]
 	}
 
+	type particleGroup struct {
+		clip      string
+		id, limit int
+	}
+	groups := make(map[particleGroup][][]characterParticleTrack)
+	particleTracks := make(map[int][]characterParticleTrack)
 	model := &CharacterOriginal{Game: m.Game, Character: m.Character}
 	slots := make(map[propBinding]int)
 	for i, node := range doc.Nodes {
@@ -182,15 +204,25 @@ func (m *CharacterMotion) readProps(data []byte) error {
 		if effect := node.Extras.Effect; effect != nil && effect.Clips != nil {
 			particles = make(map[string][]characterParticleTrack, len(effect.Clips))
 			for clip, index := range effect.Clips {
+				if tracks, ok := particleTracks[index]; ok {
+					particles[clip] = tracks
+					continue
+				}
 				values, err := accessor(index, 4)
 				if err != nil {
 					return err
 				}
-				tracks, err := readParticleTracks(values, loops[clip])
+				emitter := emitters[index]
+				tracks, err := emitter.readParticleTracks(values, loops[clip])
 				if err != nil {
 					return fmt.Errorf("effect node %d in %s: %w", i, clip, err)
 				}
 				particles[clip] = tracks
+				particleTracks[index] = tracks
+				if emitter.Group > 0 {
+					group := particleGroup{clip, emitter.Group, emitter.MaxParticles}
+					groups[group] = append(groups[group], tracks)
+				}
 			}
 		}
 		root := rig.roots[i]
@@ -223,6 +255,9 @@ func (m *CharacterMotion) readProps(data []byte) error {
 			}
 			model.Parts = append(model.Parts, part)
 		}
+	}
+	for group, variants := range groups {
+		limitLoopParticles(group.limit, loops[group.clip], variants...)
 	}
 	m.Props, m.propRig = model, rig
 	return nil

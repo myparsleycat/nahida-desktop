@@ -2,6 +2,7 @@ package ui
 
 import (
 	"image"
+	"math"
 
 	"github.com/myparsleycat/fairy/d3d"
 
@@ -154,13 +155,14 @@ func (r *viewerRenderer) drawEffects(
 	effectLoop := modelviewer.CharacterEffectLoop{
 		Start:   float32(motionClip.LoopStart) / fps,
 		FPS:     fps,
-		Wrapped: at.wrapped,
+		Wrapped: at.wrappedFrames > 0,
 	}
 	frame := float64(at.frame)
-	if at.next == at.frame+1 {
+	if at.next == at.frame+1 || at.next < at.frame {
 		frame += at.t
 	}
 	seconds := float32(frame / m.motion.FPS)
+	elapsed := (frame + float64(at.wrappedFrames)) / m.motion.FPS
 	ctx.OMSetDepthStencilState(r.depthRead, 0)
 	ctx.OMSetBlendState(r.blend, [4]float32{}, 0xffffffff)
 	ctx.RSSetState(r.raster)
@@ -202,7 +204,9 @@ func (r *viewerRenderer) drawEffects(
 			}
 		}
 		constants.tint = effect.Tint
-		constants.scroll = [2]float32{effect.Scroll[0] * seconds, effect.Scroll[1] * seconds}
+		for axis, speed := range effect.Scroll {
+			constants.scroll[axis] = float32(math.Mod(float64(speed)*elapsed, 1))
+		}
 		constants.alpha = effect.Alpha
 		constants.additive = viewerFlag(effect.Additive)
 		constants.smoke = viewerFlag(effect.Smoke)

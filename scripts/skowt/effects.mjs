@@ -91,7 +91,7 @@ function particleSamples(out, p, birth, phase, random) {
   const first = initial(uv?.startFrame), row = uv?.randomRow ? Math.floor(random() * rows) : uv?.rowIndex;
   const steps = Math.min(48, Math.max(4, Math.ceil(life * 20)));
   const dt = life / steps;
-  // Header version 1 preserves intentional gaps. Legacy bakes used 0 and need expiry correction.
+  // Version 1 compares expiry times at the precision of the stored keys.
   out.push(birth, birth + life / speed, steps + 1, 1);
   for (let n = 0; n <= steps; n++) {
     const t = n / steps;
@@ -129,6 +129,35 @@ function particleSamples(out, p, birth, phase, random) {
       ...tint.map((c, i) => c * rgba[i]), 1 / cols, 1 / rows, (frame % cols) / cols, y / rows);
   }
   return birth + life / speed;
+}
+
+function halfTurn(angle) {
+  return angle?.m === 0 && Math.abs(Math.abs(angle.s) - Math.PI) < 1e-5;
+}
+
+export function emitterSettings(p, name, meshCount) {
+  const { renderer, start, emission } = p;
+  const settings = {};
+  if (renderer.mode === 0 && renderer.align === 2) settings.local = true;
+  if (renderer.mode === 4 && start.rotation3D) {
+    if (halfTurn(start.startRotationX)) settings.halfTurnX = true;
+    if (halfTurn(start.startRotationY)) settings.halfTurnY = true;
+  }
+  const plays = p.plays[name];
+  const rate = emission?.rate;
+  if (p.loop && plays.length === 1 && plays[0][1] == null && rate?.s > 0) {
+    const life = start.startLifetime;
+    if (meshCount === 1 && start.maxNumParticles === 1 && rate.m === 0 && life?.m === 0 && rate.s * life.s >= 1) {
+      // Emission is sampled at 60 Hz, even when the requested rate is higher.
+      settings.replacement = Math.ceil(60 / rate.s) / (60 * (p.speed ?? 1));
+    }
+    if (settings.replacement || start.maxNumParticles > 1 || !emission.bursts?.length) {
+      settings.continuous = true;
+      if (!settings.replacement) settings.maxParticles = start.maxNumParticles ?? 1;
+      if (plays[0][0] > 0) settings.start = plays[0][0];
+    }
+  }
+  return settings;
 }
 
 export function bakeEmitter(p, moves, writer, meshCount = 1) {

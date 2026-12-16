@@ -277,7 +277,7 @@ func (v *ModelViewer) captureView() WallpaperShot {
 	// A playing clip's frame moves on; only a paused one's belongs to the shot.
 	for _, t := range []*wallpaperTrack{shot.Animation, shot.Motion} {
 		if t != nil && !t.Paused {
-			t.Frame, t.Wrapped = 0, false
+			t.Frame, t.Wrapped, t.WrappedFrames = 0, false, 0
 		}
 	}
 	return shot
@@ -426,7 +426,7 @@ func trackEqual(a, b *wallpaperTrack) bool {
 		return a == b
 	}
 	return a.Clip == b.Clip && a.Paused == b.Paused && a.Speed == b.Speed && a.Stepped == b.Stepped &&
-		(!a.Paused || a.Frame == b.Frame && a.Wrapped == b.Wrapped) &&
+		(!a.Paused || a.Frame == b.Frame && a.Wrapped == b.Wrapped && a.WrappedFrames == b.WrappedFrames) &&
 		(a.Loop == nil) == (b.Loop == nil) && (a.Loop == nil || *a.Loop == *b.Loop)
 }
 

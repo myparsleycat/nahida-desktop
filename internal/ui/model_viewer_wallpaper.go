@@ -184,8 +184,9 @@ type wallpaperTrack struct {
 	Paused  bool    `json:"paused,omitempty"`
 	Speed   float64 `json:"speed,omitempty"`
 	Stepped bool    `json:"stepped,omitempty"`
-	// Wrapped is whether paused motion playback had returned to its loop section.
-	Wrapped bool `json:"wrapped,omitempty"`
+	// Older snapshots only recorded whether the loop had wrapped.
+	Wrapped       bool `json:"wrapped,omitempty"`
+	WrappedFrames int  `json:"wrappedFrames,omitempty"`
 	// Loop is whether a motion clip repeats, set only where the user changed it from the clip's own.
 	Loop *bool `json:"loop,omitempty"`
 }
@@ -311,10 +312,21 @@ func (v *ModelViewer) wallpaperTrack(track viewerTrack) *wallpaperTrack {
 			t.Loop = new(m.clips[n].Loop)
 		}
 		if !p.playing {
-			t.Wrapped = m.loopWrapped
+			t.WrappedFrames = m.wrappedFrames
+			t.Wrapped = m.wrappedFrames > 0
 		}
 	}
 	return t
+}
+
+func (t *wallpaperTrack) loopOffset(clip *modelviewer.ModelViewerAnimationClip) int {
+	if t.WrappedFrames > 0 {
+		return t.WrappedFrames
+	}
+	if t.Wrapped && len(clip.Frames) > 0 {
+		return loopWrappedFrames(clip, clip.LoopStart, 1)
+	}
+	return 0
 }
 
 // restoreWallpaperTrack plays the clip of t on track, once the track's clips are loaded. A clip the mod or the
@@ -341,8 +353,8 @@ func (v *ModelViewer) restoreWallpaperTrack(track viewerTrack, t *wallpaperTrack
 	}
 	if t.Paused {
 		v.setTrackPlaying(track, false)
-		frames := len(v.trackClips(track)[index].Frames)
-		v.seekTrackFrameWrapped(track, min(max(t.Frame, 0), max(frames-1, 0)), t.Wrapped)
+		clip := &v.trackClips(track)[index]
+		v.seekTrackFrameWrapped(track, min(max(t.Frame, 0), max(len(clip.Frames)-1, 0)), t.loopOffset(clip))
 	}
 }
 

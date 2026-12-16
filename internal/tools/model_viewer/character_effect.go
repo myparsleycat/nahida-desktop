@@ -1,9 +1,13 @@
 package modelviewer
 
 import (
+	"cmp"
+	_ "embed"
+	"encoding/json"
 	"errors"
 	"math"
 	"slices"
+	"sync"
 )
 
 type CharacterEffectMaterial struct {
@@ -24,14 +28,43 @@ type CharacterEffect struct {
 // CharacterEffectLoop describes the loop section of the clip sampling an effect and whether playback has returned to it.
 type CharacterEffectLoop struct {
 	Start   float32
+	End     float32
 	FPS     float32
 	Wrapped bool
 }
 
 type characterParticleTrack struct {
-	from, to float32
-	keys     []float32
+	from, to   float32
+	keys       []float32
+	keepOnWrap bool
+	skipOnWrap bool
+	wrapOffset float32
 }
+
+type particleEmitter struct {
+	Local        bool    `json:"local"`
+	HalfTurnX    bool    `json:"halfTurnX"`
+	HalfTurnY    bool    `json:"halfTurnY"`
+	Continuous   bool    `json:"continuous"`
+	Start        float32 `json:"start"`
+	Replacement  float32 `json:"replacement"`
+	MaxParticles int     `json:"maxParticles"`
+	Group        int     `json:"group"`
+}
+
+type legacyEffectSettings struct {
+	Emitters map[int]particleEmitter `json:"emitters"`
+	Opacity  map[int]float32         `json:"opacity"`
+}
+
+//go:embed character_effect_legacy.json
+var legacyEffectJSON []byte
+
+var legacyEffects = sync.OnceValues(func() (map[string]legacyEffectSettings, error) {
+	var settings map[string]legacyEffectSettings
+	err := json.Unmarshal(legacyEffectJSON, &settings)
+	return settings, err
+})
 
 // CharacterParticle matches Particle in model_viewer.hlsl: position and rotation, size and billboard flag,
 // linear colour, then the UV scale and offset of one texture sheet cell.
@@ -45,8 +78,12 @@ func particleLoopCutoff(loop CharacterEffectLoop) float32 {
 	return loop.Start
 }
 
-func readParticleTracks(values []float32, loop CharacterEffectLoop) ([]characterParticleTrack, error) {
+func (emitter particleEmitter) readParticleTracks(
+	values []float32,
+	loop CharacterEffectLoop,
+) ([]characterParticleTrack, error) {
 	var tracks []characterParticleTrack
+	var longest float32
 	legacy := true
 	for len(values) > 0 {
 		if len(values) < 4 || !(values[0] < values[1]) || math.IsInf(float64(values[1]-values[0]), 0) {
@@ -58,10 +95,62 @@ func readParticleTracks(values []float32, loop CharacterEffectLoop) ([]character
 		}
 		legacy = legacy && values[3] == 0
 		end := 4 + count*16
-		tracks = append(tracks, characterParticleTrack{from: values[0], to: values[1], keys: values[4:end]})
+		keys := values[4:end]
+		if emitter.Local || emitter.HalfTurnX || emitter.HalfTurnY {
+			for i := 0; i < len(keys); i += 16 {
+				if emitter.Local {
+					keys[i+7] = 0
+				}
+				if emitter.HalfTurnX {
+					keys[i+5] = -keys[i+5]
+				}
+				if emitter.HalfTurnY {
+					keys[i+4] = -keys[i+4]
+				}
+
+				// A single half-turn reverses the shader's Z rotation. Two preserve it.
+				if emitter.HalfTurnX != emitter.HalfTurnY {
+					keys[i+3] = -keys[i+3]
+					keys[i+6] = -keys[i+6]
+				}
+			}
+		}
+		longest = max(longest, values[1]-values[0])
+		tracks = append(tracks, characterParticleTrack{from: values[0], to: values[1], keys: keys})
 		values = values[end:]
 	}
-	if legacy && continuousStaticParticle(tracks) {
+
+	if emitter.Continuous && len(tracks) > 0 {
+		// A short-lived stream can finish the previous cycle's particles at loop entry.
+		// Single-slot and long-lived emitters already have the active particle baked at that time.
+		period := loop.End - loop.Start
+		carry := emitter.Replacement == 0 && longest <= period && emitter.Start <= loop.Start
+		for i := range tracks {
+			t := &tracks[i]
+			t.keepOnWrap = !carry
+			if carry && t.from < loop.End && t.to > loop.End {
+				t.wrapOffset = period
+			}
+
+			if emitter.Replacement <= 0 {
+				continue
+			}
+
+			// The last sampled frame can be one tick before the exclusive loop end.
+			next := loop.End
+			if i+1 < len(tracks) {
+				next = tracks[i+1].from
+			} else if tracks[0].from > loop.Start {
+				continue
+			}
+			if gap := next - t.to; gap > 0 && gap <= emitter.Replacement+1e-5 {
+				t.to = next
+			}
+		}
+		if carry && emitter.Group == 0 {
+			limitLoopParticles(emitter.MaxParticles, loop, tracks)
+		}
+	} else if legacy && continuousStaticParticle(tracks) {
 		last := tracks[len(tracks)-1].to
 		split := 0
 		if loop.Start > 0 {
@@ -81,6 +170,62 @@ func readParticleTracks(values []float32, loop CharacterEffectLoop) ([]character
 		}
 	}
 	return tracks, nil
+}
+
+// Carried particles occupy slots before the baked births of the next cycle.
+// Reject a birth once, so it cannot appear later when another particle expires.
+func limitLoopParticles(limit int, loop CharacterEffectLoop, variants ...[]characterParticleTrack) {
+	if limit <= 0 {
+		return
+	}
+
+	type event struct {
+		at    float32
+		delta int
+		track *characterParticleTrack
+	}
+	var events []event
+	var until float32
+	for _, tracks := range variants {
+		for i := range tracks {
+			t := &tracks[i]
+			if t.wrapOffset > 0 {
+				expiry := t.to - t.wrapOffset
+				until = max(until, expiry)
+				events = append(events, event{at: expiry, delta: -1})
+			}
+		}
+	}
+	active := len(events)
+	if active == 0 {
+		return
+	}
+
+	cutoff := particleLoopCutoff(loop)
+	for _, tracks := range variants {
+		for i := range tracks {
+			t := &tracks[i]
+			if t.from < cutoff || t.from >= until || t.to <= loop.Start {
+				continue
+			}
+			events = append(events, event{at: max(loop.Start, t.from), delta: 1, track: t})
+			if t.to < until {
+				events = append(events, event{at: t.to, delta: -1, track: t})
+			}
+		}
+	}
+
+	// Expiry frees a slot for births at the same time.
+	slices.SortStableFunc(events, func(a, b event) int {
+		return cmp.Or(cmp.Compare(a.at, b.at), cmp.Compare(a.delta, b.delta))
+	})
+	for _, e := range events {
+		if e.delta > 0 && active >= limit {
+			e.track.skipOnWrap = true
+		} else if e.track == nil || !e.track.skipOnWrap {
+			active += e.delta
+		}
+	}
 }
 
 // Older 60 Hz bakes sometimes kept an expired particle in its slot for one tick.
@@ -121,20 +266,23 @@ func (e *CharacterEffect) Particles(
 	if e.particles == nil {
 		return append(dst, CharacterParticle{0, 0, 0, 0, 1, 1, 1, 0, 1, 1, 1, 1, 1, 1, 0, 0})
 	}
-	// Tracks that began in the start part do not repeat with the loop section after playback wraps.
-	skipBefore := float32(math.Inf(-1))
-	if loop.Wrapped {
-		skipBefore = particleLoopCutoff(loop)
-	}
+
+	skipBefore := particleLoopCutoff(loop)
 	for _, track := range e.particles[clip] {
-		if track.from < skipBefore {
-			continue
+		at := seconds
+		if loop.Wrapped {
+			if track.skipOnWrap || track.from < skipBefore && !track.keepOnWrap {
+				continue
+			}
+			if at < track.from {
+				at += track.wrapOffset
+			}
 		}
-		if !(seconds >= track.from && seconds < track.to) {
+		if !(at >= track.from && at < track.to) {
 			continue
 		}
 		last := len(track.keys)/16 - 1
-		u := (seconds - track.from) / (track.to - track.from) * float32(last)
+		u := (at - track.from) / (track.to - track.from) * float32(last)
 		i := min(int(u), last-1)
 		frac := u - float32(i)
 		a, b := track.keys[i*16:], track.keys[(i+1)*16:]
