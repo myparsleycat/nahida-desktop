@@ -173,7 +173,7 @@ func Run(icon []byte) (runErr error) {
 	})
 	defer rt.window.closeShell()
 	defer rt.modelViewers.releaseAll()
-	return fairy.Main(func() error {
+	return runUI(rt.log, func() error {
 		if tray, err := newTray(rt, icon); err != nil {
 			_ = infra.ReportError(rt.log, err, "App", infra.Diagnostic{Operation: "tray"})
 		} else {
