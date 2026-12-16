@@ -2,6 +2,7 @@
 // from public game data:
 //   Genshin Impact: theBowja/genshin-db (MIT) for English names and body types, joined by avatar ID with
 //                   EnkaNetwork/API-docs for localized names and the internal avatar name of the ramp files.
+//                   yatta.moe supplies the body type of avatars genshin-db does not list yet.
 //   Honkai: Star Rail, Zenless Zone Zero, Arknights: Endfield: EnkaNetwork/API-docs.
 //   Wuthering Waves: Arikatsu/WutheringWaves_Data (role info and the multi-text maps, about 230 MB).
 // Only names, body types and internal names are taken. An entry keeps the id it already has in the catalog,
@@ -19,6 +20,7 @@ const OUTPUT = path.join(process.cwd(), 'internal/mod/character/data');
 const ENKA = 'https://raw.githubusercontent.com/EnkaNetwork/API-docs/master/store';
 const GENSHIN_DB = 'https://raw.githubusercontent.com/theBowja/genshin-db/main/src/data/English/characters';
 const GENSHIN_DB_TREE = 'https://api.github.com/repos/theBowja/genshin-db/git/trees/main?recursive=1';
+const YATTA_AVATAR = 'https://gi.yatta.moe/api/v2/en/avatar';
 const WUWA = 'https://raw.githubusercontent.com/Arikatsu/WutheringWaves_Data/HEAD';
 const LOCALES = { en: 'en', ko: 'ko', ja: 'ja', zh: 'zh-cn' };
 const GENDER = {
@@ -91,6 +93,27 @@ async function genshin() {
       entry.genshin = { body, ...(internal ? { avatar: internal } : {}) };
     }
     entries.push(entry);
+  }
+  const listed = new Set(characters.map((character) => String(character.id)));
+  for (const [key, avatar] of Object.entries(avatars)) {
+    if (!/^\d+$/.test(key) || listed.has(key)) {
+      continue;
+    }
+    const names = localized((locale) => locs[locale]?.[avatar.NameTextMapHash]);
+    if (!names.en) {
+      continue;
+    }
+    const body = (await fetchJSON(`${YATTA_AVATAR}/${key}`)).data?.bodyType?.toLowerCase();
+    if (!body) {
+      throw new Error(`Genshin avatar ${key} (${names.en}): no body type`);
+    }
+    const internal = /UI_AvatarIcon_Side_(\w+)\.png$/.exec(avatar.SideIconName ?? '')?.[1];
+    entries.push({
+      key,
+      id: slug(names.en),
+      names,
+      genshin: { body, ...(internal ? { avatar: internal } : {}) },
+    });
   }
   return entries;
 }

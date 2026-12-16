@@ -229,6 +229,11 @@
         "size": 1907086,
         "sha256": "d48051570bd4837fcd01179f5038995203ae2d576125afdc7b73b13f20a68834"
       },
+      "anastasya": {
+        "file": "gimi/anastasya.a0703e5f842e.glb.gz",
+        "size": 11750147,
+        "sha256": "a0703e5f842eba344d819f9b83073b29a0e1b4e1efe39bd6cbb5703ce9f37ef2"
+      },
       "arataki-itto": {
         "file": "gimi/arataki-itto.539a9f0a314a.glb.gz",
         "size": 4291480,
@@ -338,6 +343,11 @@
         "file": "gimi/dahlia.364cce395d4a.glb.gz",
         "size": 4770948,
         "sha256": "364cce395d4a29a5bec0ff6331a63defeb57757d2f951f37aa5dbd99cfb95bb6"
+      },
+      "danica": {
+        "file": "gimi/danica.d534a8d967b8.glb.gz",
+        "size": 8886695,
+        "sha256": "d534a8d967b8e244897e36711be85f843e29f9c1a445ff0715479aa27525fd4d"
       },
       "dehya": {
         "file": "gimi/dehya.82360aa413a2.glb.gz",
