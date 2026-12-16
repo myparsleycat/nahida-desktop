@@ -608,14 +608,19 @@ func TestModelViewerDirectConditionDomainExpansion(t *testing.T) {
 
 func TestDetectModelViewerUVBestChoosesFloat32AndOffsetFour(t *testing.T) {
 	const stride = 20
-	data := make([]byte, 3*stride)
-	for index, uv := range [][2]float32{{0, .25}, {1, .75}, {.5, .5}} {
-		binary.LittleEndian.PutUint32(data[index*stride+4:], math.Float32bits(uv[0]))
-		binary.LittleEndian.PutUint32(data[index*stride+8:], math.Float32bits(uv[1]))
-	}
-	offset, format := detectModelViewerUVBest(data, stride, 0, stride)
-	if offset != 4 || format != "DXGI_FORMAT_R32G32_FLOAT" {
-		t.Fatalf("offset=%d format=%s", offset, format)
+	for _, uvs := range [][3][2]float32{
+		{{0, .25}, {1, .75}, {.5, .5}},
+		{{.00003, .25}, {.001, .75}, {.0016, .25}},
+	} {
+		data := make([]byte, len(uvs)*stride)
+		for index, uv := range uvs {
+			binary.LittleEndian.PutUint32(data[index*stride+4:], math.Float32bits(uv[0]))
+			binary.LittleEndian.PutUint32(data[index*stride+8:], math.Float32bits(uv[1]))
+		}
+		offset, format := detectModelViewerUVBest(data, stride, 0, stride)
+		if offset != 4 || format != "DXGI_FORMAT_R32G32_FLOAT" {
+			t.Errorf("UV=%v: offset=%d format=%s", uvs, offset, format)
+		}
 	}
 }
 

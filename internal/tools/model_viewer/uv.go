@@ -100,6 +100,7 @@ func (s modelViewerUVScore) collapsesAxis(data []byte, stride, baseOffset, step 
 		mean  float64
 	}
 	groups := make(map[float32]group)
+	nearZeroGroups := 0
 	var lost float64
 	for vertex := 0; vertex < len(data)/stride; vertex += step {
 		at := vertex*stride + s.offset
@@ -112,11 +113,27 @@ func (s modelViewerUVScore) collapsesAxis(data []byte, stride, baseOffset, step 
 			u, v = v, u
 		}
 		bucket := groups[u]
+		if bucket.count == 0 && math.Abs(float64(u)) < modelViewerUVMinSpan {
+			nearZeroGroups++
+		}
 		bucket.count++
 		delta := float64(v) - bucket.mean
 		bucket.mean += delta / float64(bucket.count)
 		lost += delta * (float64(v) - bucket.mean)
 		groups[u] = bucket
+	}
+
+	// A singleton has no within-group variance. Count its V residual unless
+	// distinct packed half pairs are indistinguishable from zero as float U.
+	if keepU && residual > modelViewerUVMinSpan*modelViewerUVMinSpan*float64(s.stats.count) {
+		slope := s.stats.sumUV / retained
+		for u, bucket := range groups {
+			if bucket.count != 1 || nearZeroGroups > 1 && math.Abs(float64(u)) < modelViewerUVMinSpan {
+				continue
+			}
+			delta := bucket.mean - s.stats.meanV - slope*(float64(u)-s.stats.meanU)
+			lost += delta * delta
+		}
 	}
 	return lost >= modelViewerUVMinCoverage*residual
 }
