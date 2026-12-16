@@ -64,8 +64,9 @@ type persistVariableState struct {
 }
 
 type persistFileState struct {
-	order     []string
-	variables map[string]*persistVariableState
+	fingerprint string
+	order       []string
+	variables   map[string]*persistVariableState
 }
 
 type TogglePersistObservationResult struct {

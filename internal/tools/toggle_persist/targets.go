@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"nahida.live/desktop/internal/diskio"
+	"nahida.live/desktop/internal/platform"
 )
 
 var globalDeclarationRE = regexp.MustCompile(
@@ -33,7 +34,7 @@ type persistTarget struct {
 }
 
 func (target persistTarget) sameRevision(other *persistTarget) bool {
-	return os.SameFile(target.info, other.info) && target.info.ModTime().Equal(other.info.ModTime()) &&
+	return sameFileRevision(target.info, other.info) &&
 		target.fingerprint == other.fingerprint
 }
 
@@ -78,7 +79,7 @@ type persistTargetIndex map[string][]persistTarget
 // Index declarations rather than interpreting namespaces as filesystem paths.
 // 3DMigoto loads nothing below a DISABLED name, so a disabled copy neither owns
 // a persisted value nor makes the enabled copy of its namespace ambiguous.
-func indexPersistTargets(ctx context.Context, importerFolder string) (persistTargetIndex, error) {
+func indexPersistTargets(ctx context.Context, importerFolder string, selected ...string) (persistTargetIndex, error) {
 	root, err := filepath.Abs(importerFolder)
 	if err != nil {
 		return nil, fmt.Errorf("resolve persist importer %q: %w", importerFolder, err)
@@ -86,9 +87,19 @@ func indexPersistTargets(ctx context.Context, importerFolder string) (persistTar
 	index := persistTargetIndex{}
 	pathAliases := persistTargetIndex{}
 	graph := commandGraph{}
+	incomplete := false
+	readError := func(path string, err error) error {
+		if ctx.Err() != nil || len(selected) == 0 || slices.ContainsFunc(selected, func(root string) bool {
+			return platform.SameOrChildPath(root, path) || platform.SameOrChildPath(path, root)
+		}) {
+			return err
+		}
+		incomplete = true
+		return nil
+	}
 	visit := func(path string, entry fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
-			return walkErr
+			return readError(path, walkErr)
 		}
 		if err := ctx.Err(); err != nil {
 			return err
@@ -110,7 +121,7 @@ func indexPersistTargets(ctx context.Context, importerFolder string) (persistTar
 			return nil
 		}
 		if err != nil {
-			return err
+			return readError(path, err)
 		}
 		relative, err := filepath.Rel(root, path)
 		if err != nil {
@@ -180,7 +191,14 @@ func indexPersistTargets(ctx context.Context, importerFolder string) (persistTar
 			index[target.key] = append(index[target.key], target)
 		}
 	}
-	return index, nil
+	// An unreadable INI can share a namespace. Keep only direct path keys
+	// without any known collision, including collisions with explicit names.
+	if incomplete {
+		for key := range pathAliases {
+			delete(index, key)
+		}
+	}
+	return index, ctx.Err()
 }
 
 func parsePersistTargets(content, namespace string) ([]persistTarget, string) {
@@ -399,7 +417,7 @@ func (index persistTargetIndex) resolve(key string) (*persistTarget, error) {
 // still identify a single mod when several copies share its namespace.
 func (index persistTargetIndex) lastKey(target *persistTarget, saved map[string]savedAssignment) string {
 	if target.alias != "" && len(index[target.alias]) == 1 &&
-		saved[target.alias].position > saved[target.key].position {
+		saved[target.alias].Position > saved[target.key].Position {
 		return target.alias
 	}
 	return target.key
@@ -419,7 +437,7 @@ func (e *persistEngine) assignments(
 	files := make(map[string][]persistAssignment)
 	for i, key := range saved.order {
 		current := saved.values[key]
-		if current.position != i+1 {
+		if current.Position != i+1 {
 			continue
 		}
 		target, err := index.resolve(key)
@@ -433,9 +451,9 @@ func (e *persistEngine) assignments(
 
 		// A save of a different variable must not make this one newer than a manual edit.
 		old, ok := previous[index.lastKey(target, previous)]
-		changed := !ok || old.value != current.value
+		changed := !ok || old.Value != current.Value
 		if !changed {
-			current.changedAt = old.changedAt
+			current.ChangedAt = old.ChangedAt
 			saved.values[key] = current
 		}
 		files[target.iniPath] = append(files[target.iniPath], persistAssignment{target, current, changed})

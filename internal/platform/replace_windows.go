@@ -69,9 +69,11 @@ func WriteFileAtomicFunc(path string, mode os.FileMode, write func(io.Writer) er
 	})
 }
 
-// AtomicWriteOptions controls how WriteFileAtomicWithOptions handles secondary errors.
-// A nil callback joins that error with the write failure.
+// AtomicWriteOptions controls staging and secondary errors. A nil error reporter
+// joins that error with the write failure.
 type AtomicWriteOptions struct {
+	// BeforeReplace runs after closing the staged file. An error aborts replacement.
+	BeforeReplace      func(staged string) error
 	ReportCloseError   func(error)
 	ReportRemoveError  func(error)
 	IncludeReplacePath bool
@@ -119,6 +121,11 @@ func writeFileAtomic(path string, mode os.FileMode, write func(io.Writer) error,
 	}
 	if closeErr != nil {
 		return closeErr
+	}
+	if opts.BeforeReplace != nil {
+		if err := opts.BeforeReplace(temporaryPath); err != nil {
+			return err
+		}
 	}
 	if err = ReplaceAtomic(temporaryPath, path); err != nil && opts.IncludeReplacePath {
 		return fmt.Errorf("replace %q: %w", path, err)

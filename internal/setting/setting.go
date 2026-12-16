@@ -174,6 +174,8 @@ func (s *Setting) GetMany(ctx context.Context, keys []string) (map[string]any, e
 	return out, nil
 }
 
+var ErrPersistActivation = errors.New("persist toggles enabled but initial synchronization did not complete")
+
 func (s *Setting) Set(ctx context.Context, key string, value any) error {
 	sp, err := s.spec(key)
 	if err != nil {
@@ -186,6 +188,16 @@ func (s *Setting) Set(ctx context.Context, key string, value any) error {
 	}
 	if sp.afterSet != nil {
 		if err := sp.afterSet(s, ctx, normalized); err != nil {
+			if key == KeyXXMIPersistToggles && asBool(normalized) {
+				s.opts.Hooks.set(key, normalized)
+				return settingError(
+					fmt.Errorf("%w: %w", ErrPersistActivation, err),
+					"set",
+					"activate-persist",
+					key,
+					infra.DiagnosticError,
+				)
+			}
 			return settingError(err, "set", "after-set", key, infra.DiagnosticError)
 		}
 	}

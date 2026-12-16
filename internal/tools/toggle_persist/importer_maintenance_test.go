@@ -2,9 +2,11 @@ package togglepersist
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"nahida.live/desktop/internal/appdata"
 	"nahida.live/desktop/internal/db"
@@ -73,13 +75,25 @@ func TestSuspendImporterWatcherCancelsOldWritesAndRestartsOnFinalConfig(t *testi
 			_ = resume()
 		}
 	}()
-	if service.persistMu.TryLock() {
-		service.persistMu.Unlock()
+	if service.persistMu.TryAcquire(1) {
+		service.persistMu.Release(1)
 		t.Fatal("persist writes were allowed during maintenance")
 	}
-	if service.watchMu.TryLock() {
-		service.watchMu.Unlock()
+	if service.watchMu.TryAcquire(1) {
+		service.watchMu.Release(1)
 		t.Fatal("persist watcher could restart during maintenance")
+	}
+	backup, cancel := context.WithCancel(ctx)
+	done := make(chan error, 1)
+	go func() { done <- service.SyncPersistToggles(backup, nil) }()
+	cancel()
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("cancel backup during maintenance: %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("canceled backup waited for maintenance")
 	}
 	service.persist.Advance(1000)
 	if oldWrite || service.persist.active(oldGeneration) {

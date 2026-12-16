@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"nahida.live/desktop/internal/appdata"
 )
 
 func TestPersistWatcherResolvesNamespaceDeclarations(t *testing.T) {
@@ -392,6 +394,11 @@ func TestSyncAndWatcherUseLastAlias(t *testing.T) {
 func TestSyncKeepsNewerModINI(t *testing.T) {
 	t.Parallel()
 	h := createPersistHarness(t, [][2]string{{"Toggle", "0"}})
+	data, err := appdata.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.engine.appData = data
 	writePersistFixture(t, h, "d3dx_user.ini", renderPersistD3dxUserINI([][2]string{{"Toggle", "1"}}))
 	earlier := time.Now().Add(-time.Hour)
 	if err := os.Chtimes(h.d3dxPath, earlier, earlier); err != nil {
@@ -406,8 +413,83 @@ func TestSyncKeepsNewerModINI(t *testing.T) {
 	if err := h.engine.syncImporter(t.Context(), importer, nil); err != nil {
 		t.Fatal(err)
 	}
+	h.engine.Stop()
+	h.engine = newPersistEngine()
+	h.engine.appData = data
+	t.Cleanup(h.engine.Stop)
+	if err := h.start(); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.engine.syncImporter(t.Context(), importer, nil); err != nil {
+		t.Fatal(err)
+	}
 	if raw, err := os.ReadFile(h.targetINIPath); err != nil || !strings.Contains(string(raw), "$Toggle = 0") {
 		t.Fatalf("newer mod INI = %q, %v", raw, err)
+	}
+}
+
+func TestSyncReconsidersSaveAfterQueuedRevisionChanges(t *testing.T) {
+	t.Parallel()
+	h := createPersistHarness(t, [][2]string{{"Toggle", "0"}})
+	if err := h.start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(h.engine.Stop)
+	h.trigger([][2]string{{"Toggle", "1"}})
+	writePersistFixture(t, h, "Mods/Example/mod.ini", "; edited\n"+renderPersistTargetINI([][2]string{{"Toggle", "3"}}))
+	writePersistFixture(t, h, "d3dx_user.ini", renderPersistD3dxUserINI([][2]string{{"Toggle", "4"}}))
+	importer := persistImporter{Key: "test", Folder: filepath.Dir(h.d3dxPath)}
+	if err := h.engine.syncImporter(t.Context(), importer, nil); err != nil {
+		t.Fatal(err)
+	}
+	h.engine.Advance(maximumQuietMs)
+	if raw, err := os.ReadFile(h.targetINIPath); err != nil || !strings.Contains(string(raw), "$Toggle = 4") {
+		t.Fatalf("new save after edit = %q, %v", raw, err)
+	}
+}
+
+func TestViewerReturnsCommittedChangesOnUserINIError(t *testing.T) {
+	t.Parallel()
+	h := createPersistHarness(t, [][2]string{{"Toggle", "0"}})
+	if err := h.start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(h.engine.Stop)
+	if err := os.Remove(h.d3dxPath); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(h.d3dxPath, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	result, err := h.engine.PersistStateToINI(h.targetINIPath, map[string]any{"Toggle": 2})
+	if err == nil || !result.UserINISyncFailed || len(result.UpdatedVariables) != 1 ||
+		result.UpdatedVariables[0] != "Toggle" {
+		t.Fatalf("partial save = %+v, %v", result, err)
+	}
+}
+
+func TestViewerRejectsReplacedModBeforeUserINISync(t *testing.T) {
+	t.Parallel()
+	h := createPersistHarness(t, [][2]string{{"Toggle", "0"}})
+	if err := h.start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(h.engine.Stop)
+	updates := map[string]string{"toggle": "3"}
+	written, err := applyPersistUpdates(h.targetINIPath, updates, nil, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(h.targetINIPath, h.targetINIPath+".old"); err != nil {
+		t.Fatal(err)
+	}
+	writePersistFixture(t, h, "Mods/Example/mod.ini", written.content)
+	importer := persistImporter{Key: "test", Folder: filepath.Dir(h.d3dxPath)}
+	if err := h.engine.saveViewerValues(importer, h.targetINIPath, written, updates); err == nil {
+		t.Fatal("viewer accepted a replacement mod")
+	}
+	if raw, err := os.ReadFile(h.d3dxPath); err != nil || !strings.Contains(string(raw), "Toggle = 0") {
+		t.Fatalf("replacement's saved value = %q, %v", raw, err)
 	}
 }
 
@@ -573,7 +655,7 @@ func TestPersistWatcherSupportsLinkedModsRoot(t *testing.T) {
 	if err != nil || target == nil {
 		t.Fatalf("linked target = %#v, %v", target, err)
 	}
-	if _, _, err := applyPersistUpdatesChecked(
+	if _, err := applyPersistUpdates(
 		target.iniPath,
 		map[string]string{"toggle": "2"},
 		target,

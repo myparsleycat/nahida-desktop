@@ -8,15 +8,15 @@ import (
 	"strings"
 
 	"nahida.live/desktop/internal/infra"
-	"nahida.live/desktop/internal/platform"
 )
 
-func (e *persistEngine) saveViewerValues(importer persistImporter, path string, updates map[string]string) error {
-	raw, info, err := readPersistINI(path)
-	if err != nil {
-		return err
-	}
-	keys := userKeys(importer.Folder, path, string(raw))
+func (e *persistEngine) saveViewerValues(
+	importer persistImporter,
+	path string,
+	written persistWrite,
+	updates map[string]string,
+) error {
+	keys := userKeys(importer.Folder, path, written.content)
 	userPath := filepath.Join(importer.Folder, "d3dx_user.ini")
 	user, userInfo, err := readPersistINI(userPath)
 	if errors.Is(err, os.ErrNotExist) {
@@ -48,10 +48,15 @@ func (e *persistEngine) saveViewerValues(importer persistImporter, path string, 
 	}
 	for key := range values {
 		target, err := index.resolve(key)
-		if err != nil || target == nil || !os.SameFile(info, target.info) {
+		if err != nil || target == nil || !sameFileRevision(written.info, target.info) {
 			delete(values, key)
 		}
 	}
+	guard, err := openPersistRevision(path, written.info)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = guard.Close() }()
 	if _, err := writeUserINI(userPath, user, userInfo, values); err != nil {
 		return err
 	}
@@ -60,7 +65,7 @@ func (e *persistEngine) saveViewerValues(importer persistImporter, path string, 
 		target := index[key][0]
 		delete(e.pendingTargets[fileKey(target.iniPath)], strings.ToLower(target.varName))
 		entry := saved.values[key]
-		entry.value = value
+		entry.Value = value
 		cached[key] = entry
 	}
 	return nil
@@ -116,14 +121,7 @@ func writeUserINI(path string, raw []byte, info os.FileInfo, values map[string]s
 		return 0, nil
 	}
 
-	current, err := os.Stat(path)
-	if err != nil {
-		return 0, err
-	}
-	if !os.SameFile(current, info) || !current.ModTime().Equal(info.ModTime()) {
-		return 0, errPersistTargetChanged
-	}
-	if err := platform.WriteFileAtomic(path, []byte(strings.Join(lines, lineEnding)), info.Mode().Perm()); err != nil {
+	if _, err := replacePersistINI(path, strings.Join(lines, lineEnding), info); err != nil {
 		return 0, infra.AnnotateError(err, infra.Diagnostic{
 			Stage:  "user-ini",
 			Fields: map[string]any{"userIniPath": path, "entries": changed},

@@ -2,6 +2,7 @@ package ui
 
 import (
 	"context"
+	"errors"
 	"maps"
 	"reflect"
 	"slices"
@@ -298,6 +299,10 @@ func (s *App) saveSetting(key string, value any, toasts *kit.Toaster) {
 				delete(st.saving, key)
 			}
 			if err == nil {
+				return
+			}
+			if errors.Is(err, setting.ErrPersistActivation) {
+				s.toast(toasts, kit.ToastWarning, T("page.setting.xxmi.persistSyncIncomplete"), "")
 				return
 			}
 			revert := slices.Contains(revertOnSaveFailure, key)

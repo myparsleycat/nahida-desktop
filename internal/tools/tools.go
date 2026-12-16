@@ -269,6 +269,7 @@ func (t *Tools) UseAppData(data *appdata.Store) {
 	t.bisect.UseAppData(data)
 	t.fixer4001.UseAppData(data)
 	t.modelViewer.UseAppData(data)
+	t.persist.UseAppData(data)
 	t.texture.UseAppData(data)
 	t.touchProfile.UseAppData(data)
 	t.videoTexture.UseAppData(data)

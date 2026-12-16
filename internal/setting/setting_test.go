@@ -2,6 +2,7 @@ package setting
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"slices"
@@ -723,6 +724,27 @@ func TestPersistTogglesEnablesRunInBackground(t *testing.T) {
 	}
 }
 
+func TestPersistTogglesReportsIncompleteActivationAfterSaving(t *testing.T) {
+	t.Parallel()
+	failure := errors.New("mod INI unavailable")
+	var enabled bool
+	s, _ := openTemp(t, Options{Hooks: Hooks{
+		AfterPersistTogglesChanged: func(bool) error { return failure },
+		AfterSet: func(key string, value any) {
+			if key == KeyXXMIPersistToggles {
+				enabled = value == true
+			}
+		},
+	}})
+	err := s.SetPersistToggles(t.Context(), true)
+	if !errors.Is(err, ErrPersistActivation) || !errors.Is(err, failure) {
+		t.Fatalf("activation error = %v", err)
+	}
+	if stored, err := s.GetPersistToggles(t.Context()); err != nil || !stored || !enabled {
+		t.Fatalf("stored = %v, notified = %v, error = %v", stored, enabled, err)
+	}
+}
+
 func TestToggleViewerSettingsInvokeHooksAndEnableBackground(t *testing.T) {
 	t.Parallel()
 	var autoValues []bool
@@ -764,7 +786,10 @@ func TestUIScaleHookReceivesFactor(t *testing.T) {
 	t.Parallel()
 
 	var scales []float32
-	s, _ := openTemp(t, Options{Hooks: Hooks{AfterUIScaleChanged: func(scale float32) { scales = append(scales, scale) }}})
+	s, _ := openTemp(
+		t,
+		Options{Hooks: Hooks{AfterUIScaleChanged: func(scale float32) { scales = append(scales, scale) }}},
+	)
 	ctx := context.Background()
 
 	if err := s.Set(ctx, KeyGeneralUIScale, "125"); err != nil {

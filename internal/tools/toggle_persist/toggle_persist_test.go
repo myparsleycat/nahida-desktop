@@ -396,6 +396,35 @@ func TestTogglePersistLearnsAcrossPeriodicFlushesAndSavesAReusableModProfile(t *
 	if got, err := os.ReadFile(harness.targetINIPath); err != nil || string(got) != string(raw) {
 		t.Fatalf("sync restored a learned runtime value: %q, %v", got, err)
 	}
+	writePersistFixture(t, harness, "Mods/Example/mod.ini", "; replacement\n"+string(raw))
+	writePersistFixture(t, harness, "d3dx_user.ini", renderPersistD3dxUserINI([][2]string{{"Phase", "2"}}))
+	if err := harness.engine.syncImporter(t.Context(), importer, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(harness.targetINIPath); err != nil || !strings.Contains(string(got), "$Phase = 2") {
+		t.Fatalf("old runtime classification affected a different mod: %q, %v", got, err)
+	}
+}
+
+func TestSyncBeforeWatcherStillLearnsRuntimeVariable(t *testing.T) {
+	t.Parallel()
+	h := createPersistHarness(t, [][2]string{{"Phase", "0"}})
+	if err := h.start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(h.engine.Stop)
+	importer := persistImporter{Key: "test", Folder: filepath.Dir(h.d3dxPath)}
+	for i := 1; i <= 12; i++ {
+		writePersistFixture(t, h, "d3dx_user.ini", renderPersistD3dxUserINI([][2]string{{"Phase", strconv.Itoa(i)}}))
+		if err := h.engine.syncImporter(t.Context(), importer, nil); err != nil {
+			t.Fatal(err)
+		}
+		h.onModify()
+		h.engine.Advance(3000)
+	}
+	if _, err := os.Stat(togglePersistProfilePath(h.targetINIPath)); err != nil {
+		t.Fatalf("runtime profile after interleaved sync and watcher events: %v", err)
+	}
 }
 
 type persistHarness struct {

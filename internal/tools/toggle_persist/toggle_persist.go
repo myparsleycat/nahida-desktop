@@ -5,12 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"regexp"
 	"strings"
-	"time"
 
-	"nahida.live/desktop/internal/infra"
+	"golang.org/x/sys/windows"
+
+	"nahida.live/desktop/internal/diskio"
 	"nahida.live/desktop/internal/platform"
 )
 
@@ -21,6 +21,7 @@ var persistDeclarationRE = regexp.MustCompile(
 var errPersistTargetChanged = errors.New("persist target changed before write")
 
 type PersistModelViewerResult struct {
+	UserINISyncFailed bool     `json:"userIniSyncFailed,omitempty"`
 	UpdatedVariables  []string `json:"updatedVariables"`
 	RepairedVariables []string `json:"repairedVariables"`
 }
@@ -29,8 +30,8 @@ func (t *Service) PersistModelViewerToggleState(
 	iniPath string,
 	state map[string]any,
 ) (PersistModelViewerResult, error) {
-	t.persistMu.Lock()
-	defer t.persistMu.Unlock()
+	_ = t.persistMu.Acquire(context.Background(), 1)
+	defer t.persistMu.Release(1)
 	return t.persist.PersistStateToINI(iniPath, state)
 }
 
@@ -39,8 +40,10 @@ func (t *Service) GetPersistLogs() []string {
 }
 
 func (t *Service) StartPersistWatcher(ctx context.Context) error {
-	t.watchMu.Lock()
-	defer t.watchMu.Unlock()
+	if err := t.watchMu.Acquire(ctx, 1); err != nil {
+		return err
+	}
+	defer t.watchMu.Release(1)
 	return t.startPersistWatcher(ctx)
 }
 
@@ -76,24 +79,24 @@ func (t *Service) persistImporters(ctx context.Context) ([]persistImporter, erro
 }
 
 func (t *Service) StopPersistWatcher() bool {
-	t.watchMu.Lock()
-	defer t.watchMu.Unlock()
+	_ = t.watchMu.Acquire(context.Background(), 1)
+	defer t.watchMu.Release(1)
 	t.persist.Stop()
 	return true
 }
 
 // SuspendImporterWatcher drains persist writes and prevents watcher restarts during importer maintenance.
 func (t *Service) SuspendImporterWatcher(ctx context.Context) (func() error, error) {
-	t.watchMu.Lock()
+	_ = t.watchMu.Acquire(context.Background(), 1)
 	if err := ctx.Err(); err != nil {
-		t.watchMu.Unlock()
+		t.watchMu.Release(1)
 		return nil, err
 	}
 	t.persist.Stop()
-	t.persistMu.Lock()
+	_ = t.persistMu.Acquire(context.Background(), 1)
 	return func() error {
-		defer t.watchMu.Unlock()
-		defer t.persistMu.Unlock()
+		defer t.watchMu.Release(1)
+		defer t.persistMu.Release(1)
 		return t.startPersistWatcher(context.WithoutCancel(ctx))
 	}, nil
 }
@@ -120,30 +123,32 @@ func persistUpdatesFromState(state map[string]any) map[string]string {
 	return updates
 }
 
-func applyPersistUpdates(iniPath string, updates map[string]string) ([]string, []string, error) {
-	return applyPersistUpdatesChecked(iniPath, updates, nil, true)
+type persistWrite struct {
+	PersistModelViewerResult
+	content string
+	info    os.FileInfo
 }
 
 // With repairSpelling, "global persis $x" becomes "global persist $x". 3DMigoto rejects the misspelling, leaving $x
 // undeclared and the mod's toggles dead in game. Only an explicit save may repair it, because declaring those
 // variables changes how the mod behaves in game. The background watcher must not.
-func applyPersistUpdatesChecked(
+func applyPersistUpdates(
 	iniPath string,
 	updates map[string]string,
 	expected *persistTarget,
 	repairSpelling bool,
-) (changed, repaired []string, returnErr error) {
+) (persistWrite, error) {
 	raw, info, err := readPersistINI(iniPath)
 	if err != nil {
-		return nil, nil, err
+		return persistWrite{}, err
 	}
 	if !info.Mode().IsRegular() {
-		return nil, nil, errors.New("target INI path is not a regular file")
+		return persistWrite{}, errors.New("target INI path is not a regular file")
 	}
 	content := string(raw)
-	if expected != nil && (!os.SameFile(info, expected.info) || !info.ModTime().Equal(expected.info.ModTime()) ||
+	if expected != nil && (!sameFileRevision(info, expected.info) ||
 		fingerprintTogglePersistINI(content) != expected.fingerprint) {
-		return nil, nil, errPersistTargetChanged
+		return persistWrite{}, errPersistTargetChanged
 	}
 	declared := map[string]bool{}
 	targets, _ := parsePersistTargets(content, "")
@@ -156,7 +161,7 @@ func applyPersistUpdatesChecked(
 	}
 	lines := strings.Split(strings.ReplaceAll(content, "\r\n", "\n"), "\n")
 	inConstants := false
-	changed, repaired = []string{}, []string{}
+	changed, repaired := []string{}, []string{}
 	for index, line := range lines {
 		trimmed := strings.TrimSpace(strings.TrimPrefix(line, "\uFEFF"))
 		if strings.HasPrefix(trimmed, "[") {
@@ -197,33 +202,71 @@ func applyPersistUpdatesChecked(
 			lines[index] += " = " + value
 		}
 	}
-	if len(changed) == 0 && len(repaired) == 0 {
-		return changed, repaired, nil
+	result := persistWrite{
+		PersistModelViewerResult: PersistModelViewerResult{UpdatedVariables: changed, RepairedVariables: repaired},
+		content:                  content, info: info,
 	}
-	tempPath := filepath.Join(
-		filepath.Dir(iniPath),
-		fmt.Sprintf(".%s.%d.%d.tmp", filepath.Base(iniPath), os.Getpid(), time.Now().UnixNano()),
-	)
-	if err := os.WriteFile(tempPath, []byte(strings.Join(lines, lineEnding)), info.Mode().Perm()); err != nil {
-		return nil, nil, err
-	}
-	defer func() {
-		cleanupErr := os.Remove(tempPath)
-		if !errors.Is(cleanupErr, os.ErrNotExist) {
-			returnErr = infra.WithCause(returnErr, infra.AnnotateError(cleanupErr, infra.Diagnostic{Stage: "cleanup"}))
-		}
-	}()
-	if expected != nil {
-		current, err := os.Stat(iniPath)
+	if len(changed) > 0 || len(repaired) > 0 {
+		result.content = strings.Join(lines, lineEnding)
+		result.info, err = replacePersistINI(iniPath, result.content, info)
 		if err != nil {
-			return nil, nil, err
-		}
-		if !os.SameFile(current, info) || !current.ModTime().Equal(info.ModTime()) {
-			return nil, nil, errPersistTargetChanged
+			return persistWrite{}, err
 		}
 	}
-	if err := platform.ReplaceAtomic(tempPath, iniPath); err != nil {
-		return nil, nil, err
+	return result, nil
+}
+
+func sameFileRevision(a, b os.FileInfo) bool {
+	return os.SameFile(a, b) && a.ModTime().Equal(b.ModTime()) && a.Size() == b.Size()
+}
+
+func replacePersistINI(path, content string, source os.FileInfo) (os.FileInfo, error) {
+	release, err := diskio.Acquire(context.Background(), path)
+	if err != nil {
+		return nil, err
 	}
-	return changed, repaired, nil
+	defer release()
+
+	var staged os.FileInfo
+	err = platform.WriteFileAtomicWithOptions(path, []byte(content), source.Mode().Perm(), platform.AtomicWriteOptions{
+		BeforeReplace: func(temp string) error {
+			file, err := os.Open(temp)
+			if err != nil {
+				return err
+			}
+			staged, err = file.Stat()
+			if err := errors.Join(err, file.Close()); err != nil {
+				return err
+			}
+
+			// MoveFileEx requires closing the destination before the rename.
+			guard, err := openPersistRevision(path, source)
+			if err != nil {
+				return err
+			}
+			return guard.Close()
+		},
+	})
+	return staged, err
+}
+
+func openPersistRevision(path string, expected os.FileInfo) (*os.File, error) {
+	name, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		return nil, err
+	}
+	handle, err := windows.CreateFile(name, windows.GENERIC_READ, windows.FILE_SHARE_READ,
+		nil, windows.OPEN_EXISTING, 0, 0)
+	if err != nil {
+		return nil, &os.PathError{Op: "open", Path: path, Err: err}
+	}
+	file := os.NewFile(uintptr(handle), path)
+	current, err := file.Stat()
+	if err == nil && !sameFileRevision(current, expected) {
+		err = errPersistTargetChanged
+	}
+	if err != nil {
+		return nil, errors.Join(err, file.Close())
+	}
+	return file, nil
 }

@@ -629,8 +629,7 @@ func buildSpecs() map[string]spec {
 						return err
 					}
 				}
-				s.opts.Hooks.persistTogglesChanged(enabled)
-				return nil
+				return s.opts.Hooks.persistTogglesChanged(enabled)
 			},
 		},
 		KeyXXMIToggleViewerAutoGenerate: {

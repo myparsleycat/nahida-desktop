@@ -16,7 +16,7 @@ type Hooks struct {
 	AfterOpenConsoleChanged              func(enabled bool)
 	AfterWindowBackdropChanged           func(enabled bool)
 	AfterUIScaleChanged                  func(scale float32)
-	AfterPersistTogglesChanged           func(enabled bool)
+	AfterPersistTogglesChanged           func(enabled bool) error
 	AfterToggleViewerAutoGenerateChanged func(enabled bool)
 	AfterToggleViewerHotkeyChanged       func(hotkey string)
 	AfterElevatedHelperChanged           func(enabled bool)
@@ -117,10 +117,11 @@ func (h Hooks) uiScaleChanged(scale float32) {
 	}
 }
 
-func (h Hooks) persistTogglesChanged(enabled bool) {
+func (h Hooks) persistTogglesChanged(enabled bool) error {
 	if h.AfterPersistTogglesChanged != nil {
-		h.AfterPersistTogglesChanged(enabled)
+		return h.AfterPersistTogglesChanged(enabled)
 	}
+	return nil
 }
 
 func (h Hooks) toggleViewerAutoGenerateChanged(enabled bool) {
