@@ -12,7 +12,7 @@ import (
 
 const loginSessionTimeout = 5 * time.Minute
 
-// CookieValidator checks a candidate rmc cookie without persisting it.
+// CookieValidator checks a candidate without persisting it.
 type CookieValidator func(context.Context, string) (bool, error)
 
 // OpenLoginFunc opens the GameBanana login UI and returns a validated cookie.
@@ -76,7 +76,7 @@ func (g *GameBanana) runLogin(ctx context.Context, call *loginCall, openLogin Op
 		if stored == "" {
 			break
 		}
-		valid, merged, err := g.validateRMCCookie(ctx, stored)
+		valid, merged, err := g.validateCookie(ctx, stored)
 		_, latest, snapshotErr := g.cookieSnapshot(ctx)
 		if snapshotErr != nil {
 			call.err = snapshotErr
@@ -120,16 +120,14 @@ func (g *GameBanana) runLogin(ctx context.Context, call *loginCall, openLogin Op
 	var validatedMu sync.Mutex
 	validatedCookies := make(map[string]string)
 	cookie, err := openLogin(ctx, func(vctx context.Context, candidate string) (bool, error) {
-		valid, merged, verr := g.validateRMCCookie(vctx, candidate)
+		if parseAuthCookies(candidate).persistent() == "" {
+			return false, nil
+		}
+		valid, merged, verr := g.validateCookie(vctx, candidate)
 		if valid && verr == nil {
-			if merged == "" {
-				merged = candidate
-			}
-			if rmc := cookieValue(candidate, "rmc"); rmc != "" {
-				validatedMu.Lock()
-				validatedCookies[rmc] = merged
-				validatedMu.Unlock()
-			}
+			validatedMu.Lock()
+			validatedCookies[candidate] = merged
+			validatedMu.Unlock()
 		}
 		return valid, verr
 	})
@@ -142,12 +140,11 @@ func (g *GameBanana) runLogin(ctx context.Context, call *loginCall, openLogin Op
 		)
 		return
 	}
-	rmc := cookieValue(cookie, "rmc")
 	validatedMu.Lock()
-	merged, valid := validatedCookies[rmc]
+	merged, valid := validatedCookies[cookie]
 	validatedMu.Unlock()
-	if rmc == "" || !valid || cookieValue(merged, "rmc") == "" {
-		g.warnLoginFailure("match-validated-cookie", nil)
+	if !valid {
+		g.log.Warn(map[string]any{"operation": "login", "stage": "match-validated-cookie"}, "GameBananaService.login")
 		call.err = ErrAuthFailed
 		return
 	}
@@ -172,17 +169,6 @@ func (g *GameBanana) runLogin(ctx context.Context, call *loginCall, openLogin Op
 		return
 	}
 	call.cookie = merged
-}
-
-func (g *GameBanana) warnLoginFailure(stage string, err error) {
-	if infra.IsCancellationError(err) {
-		return
-	}
-	detail := map[string]any{"operation": "login", "stage": stage}
-	if err != nil {
-		detail["error"] = sanitizeLogMessage(err.Error())
-	}
-	g.log.Warn(detail, "GameBananaService.login")
 }
 
 func waitLoginCall(ctx context.Context, call *loginCall) (string, error) {

@@ -1246,7 +1246,7 @@
         "signed_in_as": "已登录：{{name}}",
         "guest_notice": "不登录也可以浏览和下载不需要登录的模组。点赞需要先登录。",
         "unsupported_title": "无法使用 GameBanana 自动登录",
-        "unsupported_description": "当前环境无法打开 GameBanana 登录窗口。请手动输入 rmc Cookie 后继续。",
+        "unsupported_description": "当前环境无法打开 GameBanana 登录窗口。请手动输入登录 Cookie。",
         "init_failed_title": "无法准备 GameBanana 登录",
         "init_failed_description": "无法准备登录窗口。请稍后重试。",
         "check_failed_title": "无法确认 GameBanana 登录状态",
@@ -1255,15 +1255,15 @@
         "unreachable_description": "无法访问 GameBanana。请检查网络后重试。",
         "retry": "重新登录",
         "manual_rmc": {
-          "button": "输入 rmc",
-          "title": "手动设置 rmc Cookie",
-          "description": "直接输入从浏览器获取的 GameBanana rmc Cookie 值。",
-          "empty": "请输入 rmc 值。",
-          "GAMEBANANA_INVALID_RMC": "rmc Cookie 无效。",
+          "button": "输入 Cookie",
+          "title": "GameBanana 登录 Cookie",
+          "description": "请输入 rmc 的值，或按 did=值; sess=值 的格式同时输入 did 和 sess。",
+          "empty": "请输入登录 Cookie。",
+          "GAMEBANANA_INVALID_RMC": "登录 Cookie 无效。",
           "GAMEBANANA_SERVER_UNREACHABLE": "服务器没有响应。",
           "GAMEBANANA_AUTH_CHECK_FAILED": "无法根据服务器响应确认登录状态。请稍后重试。",
           "GAMEBANANA_LOGIN_INIT_FAILED": "无法准备登录窗口。请稍后重试。",
-          "GAMEBANANA_MANUAL_RMC_SAVE_FAILED": "保存 rmc Cookie 失败。"
+          "GAMEBANANA_MANUAL_RMC_SAVE_FAILED": "无法保存登录 Cookie。"
         }
       },
       "supported_games": "支持的游戏",

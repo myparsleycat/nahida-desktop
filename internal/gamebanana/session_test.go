@@ -226,7 +226,7 @@ func TestStoredValidationDiscardsStaleResult(t *testing.T) {
 			started := make(chan struct{})
 			release := make(chan struct{})
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if cookieValue(r.Header.Get("Cookie"), "rmc") == "old" {
+				if cookie, err := r.Cookie("rmc"); err == nil && cookie.Value == "old" {
 					close(started)
 					<-release
 					if !valid {
@@ -352,11 +352,7 @@ func TestRequestCannotMutateReplacedSession(t *testing.T) {
 					http.MethodGet,
 					server.URL+"/apiv13/test",
 					nil,
-					requestPolicy{
-						PersistResponseCookies:  true,
-						ClearStoredCookieOnAuth: true,
-						AuthFallback:            authFallbackNone,
-					},
+					authFallbackNone,
 				)
 				done <- err
 			}()

@@ -328,10 +328,11 @@ func TestEncodeLogLineRedactsSecretsAndFlattensMultiline(t *testing.T) {
 	line := strings.TrimSpace(string(encodeLogLine(time.Unix(0, 0), "warn", map[string]any{
 		"authorization": "Bearer top.secret",
 		"cookie":        "rmc=session-value",
-		"detail":        "first\nsecond password=hunter2 access_token=abc signature=signed",
+		"detail":        "first\nsecond password=hunter2 access_token=abc signature=signed did=device-id; sess=member-id",
+		"sess":          "session-id",
 		"url":           "https://user:pass@example.com/path?api_key=key&safe=1#fragment",
 	}, "Secrets")))
-	for _, secret := range []string{"top.secret", "session-value", "hunter2", "abc", "signed", "user:pass"} {
+	for _, secret := range []string{"top.secret", "session-value", "hunter2", "abc", "signed", "user:pass", "device-id", "member-id", "session-id"} {
 		if strings.Contains(line, secret) {
 			t.Fatalf("line contains %q: %q", secret, line)
 		}

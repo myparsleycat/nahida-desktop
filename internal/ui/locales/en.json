@@ -1249,7 +1249,7 @@
         "signed_in_as": "Signed in as {{name}}",
         "guest_notice": "Mods that do not require sign-in can be browsed and downloaded without signing in. Sign in to like mods.",
         "unsupported_title": "Automatic GameBanana sign-in is unavailable",
-        "unsupported_description": "This platform cannot open the GameBanana sign-in window. Enter an rmc cookie to continue.",
+        "unsupported_description": "This platform cannot open the GameBanana sign-in window. Enter your sign-in cookies manually.",
         "init_failed_title": "Could not prepare GameBanana sign-in",
         "init_failed_description": "The sign-in window could not be prepared. Try again later.",
         "check_failed_title": "Could not verify GameBanana authentication",
@@ -1258,15 +1258,15 @@
         "unreachable_description": "Could not reach GameBanana. Check your connection and try again.",
         "retry": "Sign In Again",
         "manual_rmc": {
-          "button": "Enter rmc",
-          "title": "Set rmc Cookie",
-          "description": "Enter the GameBanana rmc cookie value from your browser.",
-          "empty": "Enter an rmc value.",
-          "GAMEBANANA_INVALID_RMC": "The rmc cookie is invalid.",
+          "button": "Enter cookies",
+          "title": "GameBanana sign-in cookies",
+          "description": "Enter the rmc value or enter both did and sess in the format did=value; sess=value.",
+          "empty": "Enter your sign-in cookies.",
+          "GAMEBANANA_INVALID_RMC": "The sign-in cookies are invalid.",
           "GAMEBANANA_SERVER_UNREACHABLE": "The server is not responding.",
           "GAMEBANANA_AUTH_CHECK_FAILED": "The server response could not confirm your sign-in status. Try again later.",
           "GAMEBANANA_LOGIN_INIT_FAILED": "The sign-in window could not be prepared. Try again later.",
-          "GAMEBANANA_MANUAL_RMC_SAVE_FAILED": "Failed to save the rmc cookie."
+          "GAMEBANANA_MANUAL_RMC_SAVE_FAILED": "Failed to save the sign-in cookies."
         }
       },
       "supported_games": "Supported Games",

@@ -24,7 +24,7 @@ const (
 	gameBananaCleanupWait    = 5 * time.Second
 )
 
-var gameBananaAuthCookieNames = []string{"rmc", "sess"}
+var gameBananaAuthCookieNames = []string{"rmc", "sess", "did"}
 
 // errLoginWebViewUnavailable marks a WebView2 browser that could not be created, such as a missing runtime.
 var errLoginWebViewUnavailable = errors.New("WebView2 is unavailable")
@@ -68,19 +68,19 @@ type gameBananaLogin struct {
 	window         loginWindow
 	cancel         context.CancelFunc
 
-	pollInFlight   bool
-	opening        bool
-	lastCandidates map[string]struct{}
-	settled        bool
-	programmatic   bool
-	closed         bool
-	ready          bool
-	result         string
-	err            error
-	done           chan struct{}
-	call           *loginWindowResult
-	unsubs         []func()
-	readyUnsub     func()
+	pollInFlight bool
+	opening      bool
+	lastRMC      map[string]struct{}
+	lastSessions []string
+	settled      bool
+	programmatic bool
+	closed       bool
+	ready        bool
+	result       string
+	err          error
+	done         chan struct{}
+	call         *loginWindowResult
+	unsubs       []func()
 }
 
 func newGameBananaLogin() *gameBananaLogin {
@@ -207,12 +207,14 @@ func (l *gameBananaLogin) Open(ctx context.Context, validate gamebanana.CookieVa
 		l.closed = false
 		l.ready = false
 		l.pollInFlight = false
-		l.lastCandidates = nil
+		l.lastRMC = nil
+		l.lastSessions = nil
 		l.pollDiagnostic.Report(l.log, nil, "GameBananaLogin", infra.Diagnostic{})
 		l.result = ""
 		l.err = nil
 		l.opening = false
 		l.unsubs = []func(){
+			window.OnNavigated(func() { l.handleNavigationCompleted(sessionCtx, window, validate) }),
 			window.OnClosing(func() { l.handleWindowClosing(window) }),
 			window.OnFailed(func(err error) {
 				l.settle(window, "", infra.AnnotateError(classifyLoginWindowError(err), infra.Diagnostic{
@@ -220,7 +222,6 @@ func (l *gameBananaLogin) Open(ctx context.Context, validate gamebanana.CookieVa
 				}))
 			}),
 		}
-		l.readyUnsub = window.OnNavigated(func() { l.handleNavigationCompleted(sessionCtx, window, validate) })
 		l.mu.Unlock()
 		window.Run()
 
@@ -247,15 +248,17 @@ func (l *gameBananaLogin) handleNavigationCompleted(
 	case <-timer.C:
 	}
 	l.mu.Lock()
-	if l.settled || l.closed || l.ready || l.window != window || ctx.Err() != nil {
+	if l.settled || l.closed || l.window != window || ctx.Err() != nil {
+		l.mu.Unlock()
+		return
+	}
+	if l.ready {
+		// Recheck after navigation even if the guest session ID stayed the same.
+		l.lastSessions = nil
 		l.mu.Unlock()
 		return
 	}
 	l.ready = true
-	if l.readyUnsub != nil {
-		l.readyUnsub()
-		l.readyUnsub = nil
-	}
 	l.mu.Unlock()
 	go l.poll(ctx, validate)
 }
@@ -424,10 +427,6 @@ func (l *gameBananaLogin) unsubscribeLocked() {
 		unsub()
 	}
 	l.unsubs = nil
-	if l.readyUnsub != nil {
-		l.readyUnsub()
-		l.readyUnsub = nil
-	}
 }
 
 func (l *gameBananaLogin) handleWindowClosing(window loginWindow) {
@@ -564,38 +563,57 @@ func (l *gameBananaLogin) pollOnce(ctx context.Context, validate gamebanana.Cook
 	}
 	l.pollDiagnostic.Report(l.log, nil, "GameBananaLogin", infra.Diagnostic{})
 
-	candidates := make([]string, 0, len(cookies))
-	unique := make(map[string]struct{}, len(cookies))
-	for _, cookie := range cookies {
-		if cookie.Name == "rmc" && cookie.Value != "" {
-			candidate := "rmc=" + cookie.Value
-			if _, ok := unique[candidate]; ok {
-				continue
-			}
-			unique[candidate] = struct{}{}
-			candidates = append(candidates, candidate)
-		}
-	}
-	if len(candidates) == 0 {
-		return true
-	}
-
 	l.mu.Lock()
 	if ctx.Err() != nil || l.window != window {
 		l.mu.Unlock()
 		return false
 	}
-	if l.lastCandidates == nil {
-		l.lastCandidates = make(map[string]struct{})
-	}
-	untried := make([]string, 0, len(candidates))
-	for _, candidate := range candidates {
-		if _, seen := l.lastCandidates[candidate]; seen {
+	var devices, sessions []webview.Cookie
+	var untried []string
+	for _, cookie := range cookies {
+		if cookie.Value == "" {
 			continue
 		}
-		l.lastCandidates[candidate] = struct{}{}
-		untried = append(untried, candidate)
+		switch cookie.Name {
+		case "rmc":
+			if l.lastRMC == nil {
+				l.lastRMC = make(map[string]struct{})
+			}
+			if _, seen := l.lastRMC[cookie.Value]; !seen {
+				l.lastRMC[cookie.Value] = struct{}{}
+				untried = append(untried, "rmc="+cookie.Value)
+			}
+		case "did", "sess":
+			// Only root cookies from the /members login page also apply to /apiv13.
+			if cookie.Path != "" && cookie.Path != "/" {
+				continue
+			}
+			if cookie.Name == "did" {
+				devices = append(devices, cookie)
+			} else {
+				sessions = append(sessions, cookie)
+			}
+		}
 	}
+
+	rmcCount := len(untried)
+	var pairs []string
+	for _, session := range sessions {
+		for _, device := range devices {
+			if len(devices) > 1 && len(sessions) > 1 && device.Domain != session.Domain {
+				continue
+			}
+			pair := "did=" + device.Value + "; sess=" + session.Value
+			if slices.Contains(pairs, pair) {
+				continue
+			}
+			pairs = append(pairs, pair)
+			if !slices.Contains(l.lastSessions, pair) {
+				untried = append(untried, pair)
+			}
+		}
+	}
+	l.lastSessions = pairs
 	l.mu.Unlock()
 	if len(untried) == 0 {
 		return true
@@ -628,16 +646,20 @@ func (l *gameBananaLogin) pollOnce(ctx context.Context, validate gamebanana.Cook
 			return false
 		}
 	}
+	if rmcCount == 0 {
+		return true
+	}
 	if err := window.DeleteCookies(ctx, gameBananaCookieURI, "rmc"); err == nil {
 		l.mu.Lock()
 		if ctx.Err() == nil && l.window == window {
-			l.lastCandidates = nil
+			l.lastRMC = nil
 		}
 		l.mu.Unlock()
 	} else if !errors.Is(err, context.Canceled) {
 		diagnostic := l.cookieDiagnostic(ctx, "delete-invalid-cookie")
+		diagnostic.Fields["cookieName"] = "rmc"
 		diagnostic.Fields["cleanupFailed"] = true
-		diagnostic.Fields["candidateCount"] = len(untried)
+		diagnostic.Fields["candidateCount"] = rmcCount
 		_ = infra.ReportError(l.log, err, "GameBananaLogin", diagnostic)
 	}
 	return true
@@ -646,7 +668,7 @@ func (l *gameBananaLogin) pollOnce(ctx context.Context, validate gamebanana.Cook
 func (l *gameBananaLogin) cookieDiagnostic(ctx context.Context, stage string) infra.Diagnostic {
 	l.mu.Lock()
 	fields := map[string]any{
-		"uri": gameBananaCookieURI, "cookieName": "rmc",
+		"uri":          gameBananaCookieURI,
 		"windowClosed": l.closed, "settled": l.settled,
 	}
 	l.mu.Unlock()

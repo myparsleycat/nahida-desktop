@@ -9,10 +9,10 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"nahida.live/desktop/internal/db"
 	"nahida.live/desktop/internal/infra"
@@ -177,8 +177,9 @@ func (g *GameBanana) EnsureSession(ctx context.Context) error {
 }
 
 func (g *GameBanana) SetManualRMCToken(ctx context.Context, input string) (ManualRMCSaveResult, error) {
-	cookie, normalized := normalizedRMCCookie(input)
-	if !normalized {
+	cookies := manualAuthCookies(input)
+	pair := cookies.pair()
+	if cookies.rmc == "" && pair == "" {
 		return ManualRMCSaveResult{ErrorCode: "GAMEBANANA_INVALID_RMC"}, nil
 	}
 	g.loginMu.Lock()
@@ -192,7 +193,14 @@ func (g *GameBanana) SetManualRMCToken(ctx context.Context, input string) (Manua
 		g.reportRecovery(err, "load-manual-cookie")
 		return ManualRMCSaveResult{ErrorCode: "GAMEBANANA_MANUAL_RMC_SAVE_FAILED"}, nil
 	}
-	valid, merged, err := g.validateRMCCookie(ctx, cookie)
+	var valid bool
+	var merged string
+	if cookies.rmc != "" {
+		valid, merged, err = g.validateCookie(ctx, cookies.rmc)
+	}
+	if !valid && err == nil && pair != "" {
+		valid, merged, err = g.validateCookie(ctx, pair)
+	}
 	if err != nil {
 		g.reportRecovery(err, "validate-manual-cookie")
 		code := "GAMEBANANA_MANUAL_RMC_SAVE_FAILED"
@@ -261,12 +269,7 @@ func (g *GameBanana) Logout(ctx context.Context) error {
 }
 
 func (g *GameBanana) logoutWebSession(ctx context.Context, cookie string) error {
-	_, err := g.request(ctx, http.MethodGet, g.siteURL+"/members/account/logout", nil, requestPolicy{
-		Cookie:                  cookie,
-		PersistResponseCookies:  false,
-		ClearStoredCookieOnAuth: false,
-		AuthFallback:            authFallbackNone,
-	})
+	_, err := g.fetch(ctx, http.MethodGet, g.siteURL+"/members/account/logout", nil, cookie)
 	return err
 }
 
@@ -529,11 +532,7 @@ func (g *GameBanana) ToggleModLike(ctx context.Context, input ModOverviewInput) 
 		method,
 		g.baseURL+fmt.Sprintf("/%s/%d/Like", model, input.ItemID),
 		http.Header{"Referer": []string{submissionReferer(model, input.ItemID)}},
-		requestPolicy{
-			PersistResponseCookies:  true,
-			ClearStoredCookieOnAuth: true,
-			AuthFallback:            authFallbackNone,
-		},
+		authFallbackNone,
 	)
 	if err != nil {
 		return ToggleLikeResult{}, err
@@ -592,11 +591,7 @@ func getJSON[T any](
 	if referer != "" {
 		header.Set("Referer", referer)
 	}
-	response, err := g.request(ctx, method, rawURL, header, requestPolicy{
-		PersistResponseCookies:  true,
-		ClearStoredCookieOnAuth: true,
-		AuthFallback:            authFallbackAnonymous,
-	})
+	response, err := g.request(ctx, method, rawURL, header, authFallbackAnonymous)
 	if err != nil {
 		return nil, err
 	}
@@ -649,13 +644,6 @@ const (
 	authFallbackAnonymous
 )
 
-type requestPolicy struct {
-	Cookie                  string
-	PersistResponseCookies  bool
-	ClearStoredCookieOnAuth bool
-	AuthFallback            authFallback
-}
-
 type bufferedResponse struct {
 	metadata *http.Response
 	body     []byte
@@ -672,7 +660,42 @@ func (g *GameBanana) request(
 	ctx context.Context,
 	method, rawURL string,
 	header http.Header,
-	policy requestPolicy,
+	fallback authFallback,
+) (*bufferedResponse, error) {
+	cookie, revision, err := g.cookieSnapshot(ctx)
+	if err != nil {
+		return nil, infra.AnnotateError(err, infra.HTTPDiagnostic(method, rawURL, "load-cookie", nil))
+	}
+	response, err := g.fetch(ctx, method, rawURL, header, cookie)
+	if cookie == "" {
+		return response, err
+	}
+	if errors.Is(err, ErrAuthRequired) {
+		_, clearErr := g.updateCookie(ctx, revision, "")
+		if fallback == authFallbackAnonymous {
+			if clearErr != nil {
+				return nil, infra.AnnotateError(clearErr, infra.HTTPDiagnostic(method, rawURL, "remove-cookie", nil))
+			}
+			return g.fetch(ctx, method, rawURL, header, "")
+		}
+		g.reportRecovery(clearErr, "remove-cookie")
+	}
+	if err != nil {
+		return nil, err
+	}
+	if merged := mergeSetCookies(cookie, response.metadata.Cookies()); merged != cookie {
+		if _, err := g.updateCookie(ctx, revision, merged); err != nil {
+			return nil, infra.AnnotateError(err, infra.HTTPDiagnostic(method, rawURL, "save-cookie", response.metadata))
+		}
+	}
+	return response, nil
+}
+
+func (g *GameBanana) fetch(
+	ctx context.Context,
+	method, rawURL string,
+	header http.Header,
+	cookie string,
 ) (_ *bufferedResponse, err error) {
 	diagnostic := infra.HTTPDiagnostic(method, rawURL, "request", nil)
 	defer func() { err = infra.AnnotateError(err, diagnostic) }()
@@ -681,16 +704,10 @@ func (g *GameBanana) request(
 	} else {
 		header = header.Clone()
 	}
-	stored, revision, err := g.cookieSnapshot(ctx)
-	if err != nil {
-		return nil, err
-	}
-	cookie := policy.Cookie
-	if cookie == "" {
-		cookie = stored
-	}
 	if cookie != "" {
 		header.Set("Cookie", cookie)
+	} else {
+		header.Del("Cookie")
 	}
 	header.Set("User-Agent", gameBananaUserAgent)
 	response, err := g.http.Fetch(
@@ -717,15 +734,6 @@ func (g *GameBanana) request(
 	}
 	if response.StatusCode == http.StatusUnauthorized || isLoginRequiredBody(body) {
 		diagnostic.Fields["reason"] = "authentication-required"
-		if policy.AuthFallback == authFallbackAnonymous && cookie != "" {
-			return g.retryAnonymousRequest(ctx, method, rawURL, header, policy, revision)
-		}
-		// Only the session attached to this request may be dropped; an anonymous
-		// caller has none, and clearing would discard a concurrent login.
-		if policy.ClearStoredCookieOnAuth && cookie != "" {
-			_, clearErr := g.updateCookie(ctx, revision, "")
-			g.reportRecovery(clearErr, "remove-cookie")
-		}
 		return nil, ErrAuthRequired
 	}
 	if response.StatusCode == http.StatusForbidden {
@@ -740,55 +748,11 @@ func (g *GameBanana) request(
 		diagnostic.Fields["reason"] = "invalid-json-response"
 		return nil, ErrAuthCheckFailed
 	}
-	if policy.PersistResponseCookies {
-		if merged := mergeSetCookies(cookie, response.Header.Values("Set-Cookie")); merged != "" && merged != cookie {
-			if _, saveErr := g.updateCookie(ctx, revision, merged); saveErr != nil {
-				return nil, saveErr
-			}
-		}
-	}
 	return &bufferedResponse{metadata: response, body: body}, nil
 }
 
-// retryAnonymousRequest drops the rejected session and retries once without
-// credentials. Authentication failures never open the login window implicitly;
-// only an explicit renderer-driven login does that.
-func (g *GameBanana) retryAnonymousRequest(
-	ctx context.Context,
-	method, rawURL string,
-	header http.Header,
-	policy requestPolicy,
-	revision uint64,
-) (*bufferedResponse, error) {
-	policy.AuthFallback = authFallbackNone
-	policy.Cookie = ""
-	// There is no session left to update, and an anonymous response must not
-	// overwrite the stored cookie.
-	policy.PersistResponseCookies = false
-	header = header.Clone()
-	header.Del("Cookie")
-	_, latest, err := g.cookieSnapshot(ctx)
-	if err != nil {
-		return nil, err
-	}
-	// Another request, a status check, or a logout may have dropped the rejected
-	// session first. The retry carries no credentials, so it can neither reopen
-	// nor replace a session and stays valid for every caller.
-	if latest == revision {
-		if _, err := g.updateCookie(ctx, revision, ""); err != nil {
-			return nil, err
-		}
-	}
-	return g.request(ctx, method, rawURL, header, policy)
-}
-
-func (g *GameBanana) validateRMCCookie(ctx context.Context, cookie string) (bool, string, error) {
-	valid, session, err := g.resolveMemberSession(ctx, cookie, requestPolicy{
-		Cookie:                  cookie,
-		PersistResponseCookies:  false,
-		ClearStoredCookieOnAuth: false,
-		AuthFallback:            authFallbackNone,
-	})
+func (g *GameBanana) validateCookie(ctx context.Context, cookie string) (bool, string, error) {
+	valid, session, err := g.resolveMemberSession(ctx, cookie)
 	return valid, session.cookie, err
 }
 
@@ -800,21 +764,8 @@ type memberSession struct {
 
 // resolveMemberSession checks a cookie against the member profile endpoint and
 // reports the member identity plus any rotated cookie to persist.
-func (g *GameBanana) resolveMemberSession(
-	ctx context.Context,
-	cookie string,
-	policy requestPolicy,
-) (bool, memberSession, error) {
-	if policy.Cookie == "" {
-		policy.Cookie = cookie
-	}
-	response, err := g.request(
-		ctx,
-		http.MethodGet,
-		g.baseURL+"/Member/Navigator/Personal",
-		http.Header{"Cookie": []string{cookie}},
-		policy,
-	)
+func (g *GameBanana) resolveMemberSession(ctx context.Context, cookie string) (bool, memberSession, error) {
+	response, err := g.fetch(ctx, http.MethodGet, g.baseURL+"/Member/Navigator/Personal", nil, cookie)
 	if err != nil {
 		if errors.Is(err, ErrAuthFailed) || errors.Is(err, ErrAuthRequired) {
 			return false, memberSession{}, nil
@@ -833,17 +784,18 @@ func (g *GameBanana) resolveMemberSession(
 		diagnostic.Fields["reason"] = "invalid-profile-json"
 		return false, memberSession{}, infra.AnnotateError(infra.WithCause(ErrAuthCheckFailed, err), diagnostic)
 	}
-	username, usernameOK := value["_sUsername"].(string)
-	_, profileOK := value["_sProfileUrl"].(string)
-	if !usernameOK || !profileOK {
+	username, _ := value["_sUsername"].(string)
+	profile, _ := value["_sProfileUrl"].(string)
+	if strings.TrimSpace(username) == "" || strings.TrimSpace(profile) == "" {
 		diagnostic.Stage = "validate-cookie-schema"
 		diagnostic.Fields["reason"] = "missing-profile-fields"
 		return false, memberSession{}, infra.AnnotateError(ErrAuthCheckFailed, diagnostic)
 	}
-	return true, memberSession{
-		username: username,
-		cookie:   mergeSetCookies(cookie, response.metadata.Header.Values("Set-Cookie")),
-	}, nil
+	merged := mergeSetCookies(cookie, response.metadata.Cookies())
+	if merged == "" {
+		return false, memberSession{}, nil
+	}
+	return true, memberSession{username: username, cookie: merged}, nil
 }
 
 // SessionStatus reports the GameBanana member session stored on this device.
@@ -864,10 +816,7 @@ func (g *GameBanana) GetSessionStatus(ctx context.Context) (SessionStatus, error
 	if cookie == "" {
 		return SessionStatus{}, nil
 	}
-	valid, session, err := g.resolveMemberSession(ctx, cookie, requestPolicy{
-		Cookie:       cookie,
-		AuthFallback: authFallbackNone,
-	})
+	valid, session, err := g.resolveMemberSession(ctx, cookie)
 	if err != nil {
 		return SessionStatus{}, err
 	}
@@ -920,11 +869,6 @@ func (g *GameBanana) loadCookieLocked(ctx context.Context) (string, error) {
 	return decrypted, nil
 }
 
-func normalizedRMCCookie(input string) (string, bool) {
-	cookie, err := normalizeRMCCookie(input)
-	return cookie, err == nil
-}
-
 func (g *GameBanana) reportRecovery(err error, stage string) {
 	_ = infra.ReportError(
 		g.log,
@@ -941,8 +885,8 @@ func (g *GameBanana) saveCookie(ctx context.Context, cookie string) error {
 }
 
 func (g *GameBanana) saveCookieLocked(ctx context.Context, cookie string) error {
-	rmc := cookieValue(cookie, "rmc")
-	if rmc == "" {
+	stored := parseAuthCookies(cookie).persistent()
+	if stored == "" {
 		return ErrInvalidRMC
 	}
 	g.mu.Lock()
@@ -952,7 +896,6 @@ func (g *GameBanana) saveCookieLocked(ctx context.Context, cookie string) error 
 	if client == nil {
 		return errors.New("GameBanana cookie store is not configured")
 	}
-	stored := "rmc=" + rmc
 	encrypted, err := crypto.EncryptString(stored)
 	if err != nil {
 		return err
@@ -981,65 +924,104 @@ func (g *GameBanana) removeCookieLocked(ctx context.Context) error {
 	return client.Settings.Upsert(ctx, cookieSettingKey, nil)
 }
 
-func normalizeRMCCookie(input string) (string, error) {
-	trimmed := strings.TrimSpace(input)
-	if trimmed == "" {
-		return "", ErrInvalidRMC
+func manualAuthCookies(input string) authCookies {
+	input = strings.TrimSpace(input)
+	if input == "" || strings.ContainsAny(input, "\r\n") {
+		return authCookies{}
 	}
-	var token string
-	found := false
-	for _, segment := range strings.Split(trimmed, ";") {
-		segment = strings.TrimSpace(segment)
-		if strings.HasPrefix(segment, "rmc=") {
-			token = strings.TrimSpace(strings.TrimPrefix(segment, "rmc="))
-			found = true
-			break
+	if key, value, ok := strings.Cut(input, ":"); ok {
+		switch strings.ToLower(key) {
+		case "cookie", "set-cookie":
+			input = strings.TrimSpace(value)
 		}
 	}
-	if !found {
-		token = strings.TrimSpace(strings.TrimPrefix(trimmed, "rmc="))
+	input = strings.TrimSpace(strings.TrimSuffix(input, ";"))
+	if cookies := parseAuthCookies(input); cookies != (authCookies{}) {
+		return cookies
 	}
-	if token == "" || strings.ContainsAny(token, "\r\n") {
-		return "", ErrInvalidRMC
+	if cookie, err := http.ParseSetCookie(input); err == nil && cookie.Name == "rmc" {
+		var cookies authCookies
+		cookies.apply(cookie)
+		return cookies
 	}
-	return "rmc=" + token, nil
+
+	// Older clients also accepted a bare rmc value followed by cookie fields.
+	first, _, _ := strings.Cut(input, ";")
+	name, value, named := strings.Cut(first, "=")
+	if name == "" || named && (name == "rmc" || name == "did" || name == "sess" || strings.Trim(value, "=") != "") {
+		return authCookies{}
+	}
+	if _, err := http.ParseCookie("rmc=" + input); err != nil {
+		return authCookies{}
+	}
+	return authCookies{rmc: "rmc=" + input}
 }
 
-func cookieValue(cookie, name string) string {
-	for _, segment := range strings.Split(cookie, ";") {
-		key, value, ok := strings.Cut(strings.TrimSpace(segment), "=")
-		if ok && key == name {
-			return strings.TrimSpace(value)
-		}
+type authCookies struct {
+	rmc, device, session string
+}
+
+func parseAuthCookies(header string, updates ...*http.Cookie) authCookies {
+	cookies, err := http.ParseCookie(header)
+	if err != nil {
+		return authCookies{}
+	}
+	var result authCookies
+	for _, cookie := range cookies {
+		result.apply(cookie)
+	}
+	for _, cookie := range updates {
+		result.apply(cookie)
+	}
+	return result
+}
+
+func (c *authCookies) apply(cookie *http.Cookie) {
+	var field string
+	if cookie.Value != "" && cookie.MaxAge >= 0 &&
+		(cookie.MaxAge > 0 || cookie.Expires.IsZero() || cookie.Expires.After(time.Now())) {
+		field = (&http.Cookie{Name: cookie.Name, Value: cookie.Value, Quoted: cookie.Quoted}).String()
+	}
+	switch cookie.Name {
+	case "rmc":
+		c.rmc = field
+	case "did":
+		c.device = field
+	case "sess":
+		c.session = field
+	}
+}
+
+func (c authCookies) persistent() string {
+	if c.rmc != "" {
+		return c.rmc
+	}
+	return c.pair()
+}
+
+func (c authCookies) pair() string {
+	if c.device != "" && c.session != "" {
+		return c.device + "; " + c.session
 	}
 	return ""
 }
 
-func mergeSetCookies(current string, headers []string) string {
-	values := make(map[string]string)
-	for _, segment := range strings.Split(current, ";") {
-		key, value, ok := strings.Cut(strings.TrimSpace(segment), "=")
-		if ok && key != "" {
-			values[key] = strings.TrimSpace(value)
-		}
+func mergeSetCookies(current string, updates []*http.Cookie) string {
+	if len(updates) == 0 {
+		return current
 	}
-	for _, header := range headers {
-		cookie := strings.SplitN(header, ";", 2)[0]
-		key, value, ok := strings.Cut(strings.TrimSpace(cookie), "=")
-		if ok && key != "" {
-			values[key] = strings.TrimSpace(value)
-		}
+	cookies := parseAuthCookies(current, updates...)
+	if cookies.rmc == "" {
+		return cookies.persistent()
 	}
-	keys := make([]string, 0, len(values))
-	for key := range values {
-		keys = append(keys, key)
+	merged := cookies.rmc
+	if cookies.device != "" {
+		merged += "; " + cookies.device
 	}
-	slices.Sort(keys)
-	parts := make([]string, 0, len(keys))
-	for _, key := range keys {
-		parts = append(parts, key+"="+values[key])
+	if cookies.session != "" {
+		merged += "; " + cookies.session
 	}
-	return strings.Join(parts, "; ")
+	return merged
 }
 
 func normalizeModelName(value string) (string, error) {
@@ -1072,16 +1054,4 @@ func categoryReferer(categoryID int) string {
 
 func submissionReferer(model string, itemID int) string {
 	return fmt.Sprintf("https://gamebanana.com/%ss/%d", strings.ToLower(model), itemID)
-}
-
-func sanitizeLogMessage(msg string) string {
-	if msg == "" {
-		return msg
-	}
-	// Never log cookie values or raw Cookie / Set-Cookie headers.
-	lower := strings.ToLower(msg)
-	if strings.Contains(lower, "rmc=") || strings.Contains(lower, "cookie:") || strings.Contains(lower, "set-cookie") {
-		return "gamebanana request failed"
-	}
-	return msg
 }
