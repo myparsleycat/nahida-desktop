@@ -152,13 +152,40 @@ func TestEnsureSessionPersistsRotatedRMCWithoutRevalidatingOldCookie(t *testing.
 	}
 }
 
+func TestEnsureSessionAcceptsValidatedDeviceAndSession(t *testing.T) {
+	const candidate = "did=device; sess=initial"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Cookie") != candidate {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		w.Header().Add("Set-Cookie", "sess=rotated; Path=/; HttpOnly")
+		_, _ = io.WriteString(w, validMemberJSON)
+	}))
+	defer server.Close()
+	service, _ := gameBananaTestService(t, server)
+	service.openLogin = func(ctx context.Context, validate CookieValidator) (string, error) {
+		ok, err := validate(ctx, candidate)
+		if err != nil || !ok {
+			return "", ErrAuthFailed
+		}
+		return candidate, nil
+	}
+	if err := service.EnsureSession(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if cookie, err := service.getCookie(t.Context()); err != nil || cookie != "did=device; sess=rotated" {
+		t.Fatalf("validated session did not rotate: %v", err)
+	}
+}
+
 func TestEnsureSessionPersistsRotatedStoredCookie(t *testing.T) {
 	var requests atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
 		if requests.Add(1) == 1 {
 			w.Header().Add("Set-Cookie", "rmc=rotated; Path=/; HttpOnly")
 			w.Header().Add("Set-Cookie", "sess=live; Path=/; HttpOnly")
-		} else if cookieValue(request.Header.Get("Cookie"), "rmc") != "rotated" {
+		} else if cookie, err := request.Cookie("rmc"); err != nil || cookie.Value != "rotated" {
 			_, _ = io.WriteString(w, `{"_sErrorCode":"LOGIN_REQUIRED"}`)
 			return
 		}
@@ -179,7 +206,7 @@ func TestEnsureSessionPersistsRotatedStoredCookie(t *testing.T) {
 		t.Fatalf("stored cookie was not rotated: %v", err)
 	}
 	cookie, err := service.getCookie(context.Background())
-	if err != nil || cookieValue(cookie, "sess") != "live" {
+	if err != nil || cookie != "rmc=rotated; sess=live" {
 		t.Fatal("session cookie missing from memory")
 	}
 	restored := NewWithOptions(Options{HTTP: service.http, Crypto: service.crypto, BaseURL: service.baseURL})
@@ -516,7 +543,7 @@ func TestValidateCandidateDoesNotPersistOrClearStoredCookie(t *testing.T) {
 	if err := service.saveCookie(context.Background(), "rmc=saved"); err != nil {
 		t.Fatal(err)
 	}
-	valid, merged, err := service.validateRMCCookie(context.Background(), "rmc=candidate")
+	valid, merged, err := service.validateCookie(context.Background(), "rmc=candidate")
 	if valid || merged != "" || err != nil {
 		t.Fatalf("valid=%v merged=%q err=%v", valid, merged, err)
 	}
@@ -536,7 +563,7 @@ func TestManualAndAutoValidationShareRules(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 	service, client := gameBananaTestService(t, server)
-	valid, merged, err := service.validateRMCCookie(context.Background(), "rmc=secret")
+	valid, merged, err := service.validateCookie(context.Background(), "rmc=secret")
 	if err != nil || !valid || !strings.Contains(merged, "rmc=secret") {
 		t.Fatalf("auto valid=%v merged=%q err=%v", valid, merged, err)
 	}

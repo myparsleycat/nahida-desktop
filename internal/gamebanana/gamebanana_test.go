@@ -47,6 +47,77 @@ func TestSetManualRMCTokenValidatesAndPersistsOnlyRMC(t *testing.T) {
 	}
 }
 
+func TestManualSessionRestoresRotatedCookies(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Header.Get("Cookie") {
+		case "did=device; sess=initial":
+			w.Header().Add("Set-Cookie", "sess=rotated; Path=/; HttpOnly")
+			w.Header().Add("Set-Cookie", "other=temporary; Path=/")
+		case "did=device; sess=rotated":
+			w.Header().Add("Set-Cookie", "sess=renewed; Path=/; HttpOnly")
+		default:
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		_, _ = io.WriteString(w, validMemberJSON)
+	}))
+	defer server.Close()
+	service, client := gameBananaTestService(t, server)
+	service.crypto = prefixCrypto{}
+	ctx := t.Context()
+	result, err := service.SetManualRMCToken(ctx, "sess=initial; other=ignored; did=device")
+	if err != nil || !result.OK {
+		t.Fatalf("manual login = %+v, %v", result, err)
+	}
+
+	restored := NewWithOptions(Options{HTTP: service.http, Crypto: service.crypto, BaseURL: service.baseURL})
+	restored.UseClient(client)
+	status, err := restored.GetSessionStatus(ctx)
+	if err != nil || !status.Authenticated || status.Username != "member" {
+		t.Fatalf("restored status = %+v, %v", status, err)
+	}
+	saved, err := client.Settings.GetValue(ctx, cookieSettingKey)
+	if err != nil || saved == nil || *saved != "enc:did=device; sess=renewed" {
+		t.Fatalf("renewed session was not persisted with encryption: %v", err)
+	}
+}
+
+func TestManualLoginCandidates(t *testing.T) {
+	for _, tc := range []struct {
+		name, input string
+		status      int
+		want        string
+	}{
+		{"cookie header", "Cookie: other=ignored; rmc=first", http.StatusOK, "rmc=first"},
+		{"cookie attributes", "rmc=first; Path=/; HttpOnly; Secure", http.StatusOK, "rmc=first"},
+		{"preferred rmc", "did=device; rmc=first; sess=second", http.StatusOK, "rmc=first"},
+		{"rejected rmc", "did=device; rmc=first; sess=second", http.StatusUnauthorized, "did=device; sess=second"},
+		{"temporary failure", "did=device; rmc=first; sess=second", http.StatusServiceUnavailable, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				cookie := r.Header.Get("Cookie")
+				if cookie == "rmc=first" {
+					w.WriteHeader(tc.status)
+				} else if tc.status != http.StatusUnauthorized || cookie != tc.want {
+					t.Error("unexpected fallback")
+				}
+				_, _ = io.WriteString(w, validMemberJSON)
+			}))
+			defer server.Close()
+			service, _ := gameBananaTestService(t, server)
+			result, err := service.SetManualRMCToken(t.Context(), tc.input)
+			if err != nil || result.OK != (tc.want != "") ||
+				(!result.OK && result.ErrorCode != errCodeServerUnreachable) {
+				t.Fatalf("manual login = %+v, %v", result, err)
+			}
+			if got, err := service.getCookie(t.Context()); err != nil || got != tc.want {
+				t.Fatalf("wrong stored session, err = %v", err)
+			}
+		})
+	}
+}
+
 func TestSetManualRMCTokenMapsContextDeadlineToServerUnreachable(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, request *http.Request) {
 		<-request.Context().Done()
@@ -156,7 +227,7 @@ func TestGameBananaRequestsUseBrowserUserAgent(t *testing.T) {
 	defer server.Close()
 	service, _ := gameBananaTestService(t, server)
 
-	valid, _, err := service.validateRMCCookie(context.Background(), "rmc=secret")
+	valid, _, err := service.validateCookie(context.Background(), "rmc=secret")
 	if err != nil || !valid {
 		t.Fatalf("valid=%v err=%v", valid, err)
 	}
@@ -484,6 +555,57 @@ func TestRequestReportsAuthRequiredWhenAnonymousRetryFails(t *testing.T) {
 	}
 }
 
+func TestAnonymousRetryPreservesRotatedSession(t *testing.T) {
+	started, release := make(chan struct{}), make(chan struct{})
+	var reads atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/apiv13/Member/Navigator/Personal" {
+			w.Header().Set("Set-Cookie", "sess=renewed; Path=/; HttpOnly")
+			_, _ = io.WriteString(w, validMemberJSON)
+			return
+		}
+		if reads.Add(1) == 1 {
+			close(started)
+			select {
+			case <-release:
+			case <-r.Context().Done():
+				return
+			}
+		} else if r.Header.Get("Cookie") != "" {
+			t.Error("anonymous retry sent the renewed session")
+		}
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	defer server.Close()
+	service, _ := gameBananaTestService(t, server)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	if err := service.saveCookie(ctx, "did=device; sess=initial"); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := service.GetGameSubfeed(ctx, GameSubfeedInput{GameID: 1})
+		done <- err
+	}()
+	select {
+	case <-started:
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	status, err := service.GetSessionStatus(ctx)
+	close(release)
+	if err != nil || !status.Authenticated {
+		t.Fatalf("session status = %+v, %v", status, err)
+	}
+	if err := <-done; !errors.Is(err, ErrAuthRequired) || reads.Load() != 2 {
+		t.Fatalf("reads = %d, error = %v", reads.Load(), err)
+	}
+	if cookie, err := service.getCookie(ctx); err != nil || cookie != "did=device; sess=renewed" {
+		t.Fatalf("anonymous retry lost the renewed session: %v", err)
+	}
+}
+
 func TestConcurrentRequestRetriesAnonymousAfterSiblingDropsSession(t *testing.T) {
 	var siblingCalls atomic.Int32
 	siblingStarted := make(chan struct{})
@@ -515,20 +637,15 @@ func TestConcurrentRequestRetriesAnonymousAfterSiblingDropsSession(t *testing.T)
 	if err := service.saveCookie(ctx, "rmc=expired"); err != nil {
 		t.Fatal(err)
 	}
-	policy := requestPolicy{
-		PersistResponseCookies:  true,
-		ClearStoredCookieOnAuth: true,
-		AuthFallback:            authFallbackAnonymous,
-	}
 
 	sibling := make(chan error, 1)
 	go func() {
-		_, err := service.request(ctx, http.MethodGet, server.URL+"/apiv13/sibling", nil, policy)
+		_, err := service.request(ctx, http.MethodGet, server.URL+"/apiv13/sibling", nil, authFallbackAnonymous)
 		sibling <- err
 	}()
 	<-siblingStarted
 
-	_, err := service.request(ctx, http.MethodGet, server.URL+"/apiv13/owner", nil, policy)
+	_, err := service.request(ctx, http.MethodGet, server.URL+"/apiv13/owner", nil, authFallbackAnonymous)
 	if err != nil {
 		t.Fatalf("session-dropping request = %v", err)
 	}
@@ -541,6 +658,22 @@ func TestConcurrentRequestRetriesAnonymousAfterSiblingDropsSession(t *testing.T)
 	cookie, err := service.getCookie(ctx)
 	if err != nil || cookie != "" {
 		t.Fatalf("stored session = %q, error = %v", cookie, err)
+	}
+}
+
+func TestAnonymousReadIgnoresGuestCookies(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Add("Set-Cookie", "did=device; Path=/")
+		w.Header().Add("Set-Cookie", "sess=guest; Path=/")
+		_, _ = io.WriteString(w, `{"_aMetadata":{"_nRecordCount":0,"_bIsComplete":true,"_nPerpage":15},"_aRecords":[]}`)
+	}))
+	defer server.Close()
+	service, _ := gameBananaTestService(t, server)
+	if _, err := service.GetGameSubfeed(t.Context(), GameSubfeedInput{GameID: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if cookie, err := service.getCookie(t.Context()); err != nil || cookie != "" {
+		t.Fatalf("anonymous read created a session: %v", err)
 	}
 }
 
@@ -557,11 +690,7 @@ func TestAnonymousAuthRequiredResponseKeepsStoredSessionWritable(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, err = service.request(ctx, http.MethodGet, server.URL+"/apiv13/anonymous", nil, requestPolicy{
-		PersistResponseCookies:  true,
-		ClearStoredCookieOnAuth: true,
-		AuthFallback:            authFallbackAnonymous,
-	})
+	_, err = service.request(ctx, http.MethodGet, server.URL+"/apiv13/anonymous", nil, authFallbackAnonymous)
 	if !errors.Is(err, ErrAuthRequired) {
 		t.Fatalf("error = %v, want %s", err, ErrAuthRequired)
 	}
@@ -572,9 +701,9 @@ func TestAnonymousAuthRequiredResponseKeepsStoredSessionWritable(t *testing.T) {
 	}
 }
 
-func TestNormalizeRMCCookieKeepsElectronFallbackWithoutRMCSegment(t *testing.T) {
-	if cookie, err := normalizeRMCCookie("secret; other=value"); err != nil || cookie != "rmc=secret; other=value" {
-		t.Fatalf("cookie = %q, err = %v", cookie, err)
+func TestNormalizeManualCookieKeepsElectronFallbackWithoutRMCSegment(t *testing.T) {
+	if cookie := manualAuthCookies("secret; other=value").rmc; cookie != "rmc=secret; other=value" {
+		t.Fatalf("cookie = %q", cookie)
 	}
 }
 

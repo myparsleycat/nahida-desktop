@@ -4,7 +4,6 @@ import (
 	"context"
 	"strings"
 
-	"nahida.live/desktop/internal/appdata"
 	"nahida.live/desktop/internal/infra"
 )
 
@@ -31,13 +30,13 @@ func (rt *runtime) initProxy(ctx context.Context) error {
 	return nil
 }
 
-func (rt *runtime) browserWindowOptions(icon []byte, font string, dark func() bool) loginWindowOptions {
+func (rt *runtime) browserWindowOptions(profile string, icon []byte, font string, dark func() bool) loginWindowOptions {
 	opts := loginWindowOptions{Icon: icon, Font: font, Dark: dark}
 	if rt.proxyRelay != nil {
 		opts.BrowserArgs = strings.Join(rt.proxyRelay.BrowserArguments(), " ")
 	}
 	if rt.appData != nil {
-		folder, err := rt.appData.EnsureDir(appdata.WebViewDir)
+		folder, err := rt.appData.EnsureDir(profile)
 		if err != nil {
 			_ = infra.ReportError(rt.log, err, "WebView", infra.Diagnostic{
 				Operation: "startup", Stage: "webview-profile",

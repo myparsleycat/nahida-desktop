@@ -35,6 +35,7 @@ const (
 	AgentSkillsDir       = AgentDir + string(filepath.Separator) + "skills"
 	ElevatedDir          = "elevated"
 	WebViewDir           = "webview"
+	GameBananaWebViewDir = "gamebanana-webview"
 	// SigstoreDir caches the Sigstore TUF metadata that self-update and importer package installs verify release
 	// provenance against.
 	SigstoreDir = "sigstore"

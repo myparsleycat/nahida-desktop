@@ -338,6 +338,52 @@ func TestGameBananaLoginTriesAllRMCCandidatesBeforeDeleting(t *testing.T) {
 	}
 }
 
+func TestGameBananaLoginKeepsGuestCookiesUntilSessionChanges(t *testing.T) {
+	device := webview.Cookie{Name: "did", Value: "device"}
+	win := newFakeLoginWindow(device, webview.Cookie{Name: "sess", Value: "guest"})
+	login := newGameBananaLogin()
+	login.window = win
+	var candidates []string
+	validate := func(_ context.Context, candidate string) (bool, error) {
+		candidates = append(candidates, candidate)
+		return candidate == "did=device; sess=member", nil
+	}
+	for range 2 {
+		if !login.pollOnce(t.Context(), validate) || len(win.deletedNames()) != 0 {
+			t.Fatal("guest cookies must remain available during sign-in")
+		}
+	}
+	win.setCookies(webview.Cookie{Name: "sess", Value: "member"}, device)
+	if login.pollOnce(t.Context(), validate) || !win.closed.Load() {
+		t.Fatal("signed-in session did not close the window")
+	}
+	if !slices.Equal(candidates, []string{"did=device; sess=guest", "did=device; sess=member"}) {
+		t.Fatalf("candidates = %v", candidates)
+	}
+}
+
+func TestGameBananaLoginFindsMemberAmongScopedCookies(t *testing.T) {
+	win := newFakeLoginWindow(
+		webview.Cookie{Name: "did", Value: "device", Domain: ".gamebanana.com", Path: "/"},
+		webview.Cookie{Name: "sess", Value: "page", Domain: ".gamebanana.com", Path: "/members"},
+		webview.Cookie{Name: "sess", Value: "guest", Domain: "gamebanana.com", Path: "/"},
+		webview.Cookie{Name: "sess", Value: "member", Domain: ".gamebanana.com", Path: "/"},
+	)
+	login := newGameBananaLogin()
+	login.window = win
+	seen := make(map[string]bool)
+	login.pollOnce(t.Context(), func(_ context.Context, candidate string) (bool, error) {
+		if seen[candidate] || strings.Contains(candidate, "sess=page") {
+			t.Error("repeated candidate or cookie outside the API path")
+		}
+		seen[candidate] = true
+		return candidate == "did=device; sess=member", nil
+	})
+	if !win.closed.Load() {
+		t.Fatal("member session was not checked")
+	}
+}
+
 func TestGameBananaLoginUserCloseIsCancelledAndLateCookieIgnored(t *testing.T) {
 	win := newFakeLoginWindow()
 	login := newGameBananaLogin()
@@ -473,7 +519,7 @@ func TestGameBananaLoginPreparesSharedProfileBeforeCreatingWindow(t *testing.T) 
 	if !errors.Is(err, context.DeadlineExceeded) || validates.Load() != 0 {
 		t.Fatalf("err=%v validates=%d", err, validates.Load())
 	}
-	if deleted := logout.deletedNames(); !slices.Equal(deleted, []string{"rmc", "sess", "PHPSESSID"}) {
+	if deleted := logout.deletedNames(); !slices.Equal(deleted, []string{"rmc", "sess", "did", "PHPSESSID"}) {
 		t.Fatalf("deleted = %v", deleted)
 	}
 	if !logout.closed.Load() || !slices.Equal(stages, []string{"logout", "create"}) {
@@ -496,7 +542,7 @@ func TestGameBananaLoginClearCookiesWaitsForLogoutNavigation(t *testing.T) {
 	if err := <-done; err != nil {
 		t.Fatal(err)
 	}
-	if deleted := win.deletedNames(); !slices.Equal(deleted, []string{"rmc", "sess"}) {
+	if deleted := win.deletedNames(); !slices.Equal(deleted, []string{"rmc", "sess", "did"}) {
 		t.Fatalf("deleted = %v", deleted)
 	}
 }
