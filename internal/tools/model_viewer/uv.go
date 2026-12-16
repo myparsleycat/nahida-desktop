@@ -3,112 +3,231 @@ package modelviewer
 import (
 	"encoding/binary"
 	"math"
-	"sort"
 )
 
-// A real UV stream can tile well outside the strict range, while a float32 read
-// as two halves scatters across the whole half-float range and stays below the
-// required share at any plausible limit.
-const modelViewerTiledUVLimit = 32
+const (
+	modelViewerTiledUVLimit  = 32
+	modelViewerUVMinCoverage = .95
+	modelViewerUVTolerance   = .01
+	modelViewerUVMinSpan     = 1e-4
+	modelViewerHalfUVFormat  = "DXGI_FORMAT_R16G16_FLOAT"
+	modelViewerFloatUVFormat = "DXGI_FORMAT_R32G32_FLOAT"
+)
+
+type modelViewerUVStats struct {
+	count                  int
+	minU, maxU, minV, maxV float64
+	meanU, meanV           float64
+	sumUU, sumUV, sumVV    float64
+}
+
+func (r *modelViewerUVStats) add(u, v float64) {
+	if r.count == 0 {
+		r.minU, r.maxU, r.minV, r.maxV = u, u, v, v
+	} else {
+		r.minU, r.maxU = min(r.minU, u), max(r.maxU, u)
+		r.minV, r.maxV = min(r.minV, v), max(r.maxV, v)
+	}
+
+	r.count++
+	du, dv := u-r.meanU, v-r.meanV
+	r.meanU += du / float64(r.count)
+	r.meanV += dv / float64(r.count)
+	r.sumUU += du * (u - r.meanU)
+	r.sumUV += du * (v - r.meanV)
+	r.sumVV += dv * (v - r.meanV)
+}
+
+// The covariance determinant measures two-dimensional spread without assuming
+// vertex order. Splitting one float into two halves can vary both axes while
+// mapping an entire triangle onto a line.
+func (r modelViewerUVStats) areaSquared() float64 {
+	n := float64(r.count)
+	det := r.sumUU*r.sumVV - r.sumUV*r.sumUV
+
+	// Dividing det by the larger variance sum gives the smaller regression residual sum of squares.
+	if r.count < 3 || det <= modelViewerUVMinSpan*modelViewerUVMinSpan*n*max(r.sumUU, r.sumVV) {
+		return 0
+	}
+	return det / (n * n)
+}
+
+type modelViewerUVScore struct {
+	offset          int
+	format          string
+	live            bool
+	inRange, spread float64
+	stats           modelViewerUVStats
+}
+
+func (best *modelViewerUVScore) consider(offset int, format string, stats modelViewerUVStats, inRange float64) {
+	if inRange < modelViewerUVMinCoverage {
+		return
+	}
+	du, dv := stats.maxU-stats.minU, stats.maxV-stats.minV
+	live := du >= modelViewerUVMinSpan && dv >= modelViewerUVMinSpan
+	if best.live && !live {
+		return
+	}
+	if live == best.live && (inRange < best.inRange || inRange == best.inRange && du+dv <= best.spread) {
+		return
+	}
+	*best = modelViewerUVScore{
+		offset: offset, format: format, live: live,
+		inRange: inRange, spread: du + dv, stats: stats,
+	}
+}
+
+// Splitting one float into two halves discards the other float. Grouping by
+// the retained coordinate measures how much of the float2's independent
+// variation would disappear, even on a skewed grid shared by several draws.
+func (s modelViewerUVScore) collapsesAxis(data []byte, stride, baseOffset, step int) bool {
+	if !s.live || s.format != modelViewerFloatUVFormat {
+		return false
+	}
+	keepU := s.offset == baseOffset+4
+	retained, discarded := s.stats.sumUU, s.stats.sumVV
+	if !keepU {
+		retained, discarded = discarded, retained
+	}
+	residual := discarded - s.stats.sumUV*s.stats.sumUV/retained
+	if residual <= 0 {
+		return false
+	}
+
+	type group struct {
+		count int
+		mean  float64
+	}
+	groups := make(map[float32]group)
+	var lost float64
+	for vertex := 0; vertex < len(data)/stride; vertex += step {
+		at := vertex*stride + s.offset
+		u := math.Float32frombits(binary.LittleEndian.Uint32(data[at:]))
+		v := math.Float32frombits(binary.LittleEndian.Uint32(data[at+4:]))
+		if !modelViewerUVInRange(float64(u), float64(v), -modelViewerUVTolerance) {
+			continue
+		}
+		if !keepU {
+			u, v = v, u
+		}
+		bucket := groups[u]
+		bucket.count++
+		delta := float64(v) - bucket.mean
+		bucket.mean += delta / float64(bucket.count)
+		lost += delta * (float64(v) - bucket.mean)
+		groups[u] = bucket
+	}
+	return lost >= modelViewerUVMinCoverage*residual
+}
+
+func modelViewerUVInRange(u, v, low float64) bool {
+	return u >= low && u <= 2 && v >= low && v <= 2
+}
+
+// A narrow or one-dimensional UV0 still takes precedence over UV1.
+// Packed colors can look like a constant half2 with a few outliers.
+func modelViewerHasLeadingUV(data []byte, stride, offset, step int) bool {
+	counts := make(map[uint32]int)
+	sampled, valid, dominant := 0, 0, 0
+	for vertex := 0; vertex < len(data)/stride; vertex += step {
+		at := vertex*stride + offset
+		word := binary.LittleEndian.Uint32(data[at:])
+		u := math.Abs(float64(modelViewerHalfToFloat(uint16(word))))
+		v := math.Abs(float64(modelViewerHalfToFloat(uint16(word >> 16))))
+		sampled++
+		if !(u <= modelViewerTiledUVLimit && v <= modelViewerTiledUVLimit) {
+			continue
+		}
+		valid++
+		if u < modelViewerUVMinSpan && v < modelViewerUVMinSpan {
+			word = 0
+		}
+		counts[word]++
+		dominant = max(dominant, counts[word])
+	}
+	return float64(valid) >= modelViewerUVMinCoverage*float64(sampled) &&
+		float64(dominant) < modelViewerUVMinCoverage*float64(valid)
+}
 
 func detectModelViewerUVBest(data []byte, vertexStride, baseOffset, texcoordStride int) (int, string) {
 	total := 0
-	if vertexStride > 0 {
+	if vertexStride > 0 && baseOffset >= 0 && baseOffset < vertexStride {
 		total = len(data) / vertexStride
+		texcoordStride = min(texcoordStride, vertexStride-baseOffset)
 	}
 	if total == 0 {
-		return baseOffset + 4, "DXGI_FORMAT_R16G16_FLOAT"
+		return baseOffset + 4, modelViewerHalfUVFormat
 	}
 	if texcoordStride == 48 && modelViewerFloatColorTexcoords(data, vertexStride, baseOffset, total) {
-		return baseOffset + 16, "DXGI_FORMAT_R32G32_FLOAT"
+		return baseOffset + 16, modelViewerFloatUVFormat
 	}
-	type score struct {
-		live            bool
-		inRange, spread float64
-		offset          int
-		format          string
-	}
+
+	var strict, tiled modelViewerUVScore
+	var wrappedAreaSquared float64
 	step := max(1, total/4096)
-	collect := func(low, high float64) []score {
-		var scores []score
-		for _, relative := range []int{0, 4} {
-			for _, format := range []string{"DXGI_FORMAT_R16G16_FLOAT", "DXGI_FORMAT_R32G32_FLOAT"} {
-				decoder, decoderErr := resolveModelViewerFormatDecoder(format)
-				if decoderErr != nil || decoder.byteSize <= 0 {
-					continue
+	for _, relative := range []int{0, 4} {
+		for _, format := range []string{modelViewerHalfUVFormat, modelViewerFloatUVFormat} {
+			decoder, err := resolveModelViewerFormatDecoder(format)
+			if err != nil || relative+decoder.byteSize > texcoordStride {
+				continue
+			}
+			offset := baseOffset + relative
+			var normal, wide, wrapped modelViewerUVStats
+			negative := 0
+			afterColor := format == modelViewerHalfUVFormat && relative == 4
+			var values [2]float32
+			sampled := 0
+			for vertex := 0; vertex < total; vertex += step {
+				at := vertex*vertexStride + offset
+				if err := readModelViewerDecoded(data, at, decoder, values[:]); err != nil {
+					break
 				}
-				size := decoder.byteSize
-				if relative+size > texcoordStride {
-					continue
+				sampled++
+				u, v := float64(values[0]), float64(values[1])
+				if modelViewerUVInRange(u, v, -modelViewerUVTolerance) {
+					normal.add(u, v)
 				}
-				var us, vs []float64
-				values := make([]float32, max(decoder.components, 2))
-				sampled := 0
-				for vertex := 0; vertex < total; vertex += step {
-					if err := readModelViewerDecoded(
-						data,
-						vertex*vertexStride+baseOffset+relative,
-						decoder,
-						values,
-					); err != nil {
-						break
+				if math.Abs(u) <= modelViewerTiledUVLimit && math.Abs(v) <= modelViewerTiledUVLimit {
+					wide.add(u, v)
+				}
+				if afterColor && modelViewerUVInRange(u, v, -1-modelViewerUVTolerance) {
+					wrapped.add(u, v)
+					if min(u, v) < -modelViewerUVTolerance {
+						negative++
 					}
-					sampled++
-					u, v := float64(values[0]), float64(values[1])
-					if u >= low && u <= high && v >= low && v <= high {
-						us = append(us, u)
-						vs = append(vs, v)
-					}
 				}
-				if sampled == 0 || len(us) == 0 {
-					continue
-				}
-				inRange := float64(len(us)) / float64(sampled)
-				if inRange < .95 {
-					continue
-				}
-				minU, maxU, minV, maxV := us[0], us[0], vs[0], vs[0]
-				for i := range us {
-					minU = min(minU, us[i])
-					maxU = max(maxU, us[i])
-					minV = min(minV, vs[i])
-					maxV = max(maxV, vs[i])
-				}
-				du, dv := maxU-minU, maxV-minV
-				scores = append(
-					scores,
-					score{
-						live:    du >= 1e-4 && dv >= 1e-4,
-						inRange: inRange,
-						spread:  du + dv,
-						offset:  baseOffset + relative,
-						format:  format,
-					},
-				)
+			}
+			if sampled == 0 {
+				continue
+			}
+
+			normalCoverage := float64(normal.count) / float64(sampled)
+			wideCoverage := float64(wide.count) / float64(sampled)
+			strict.consider(offset, format, normal, normalCoverage)
+			tiled.consider(offset, format, wide, wideCoverage)
+			if afterColor && float64(wrapped.count)/float64(sampled) >= modelViewerUVMinCoverage &&
+				float64(negative)/float64(sampled) > 1-modelViewerUVMinCoverage {
+				wrappedAreaSquared = wrapped.areaSquared()
 			}
 		}
-		return scores
 	}
-	scores := collect(-.01, 2)
-	if len(scores) == 0 {
-		scores = collect(-modelViewerTiledUVLimit, modelViewerTiledUVLimit)
+
+	if strict.format != "" {
+		if wrappedAreaSquared > strict.stats.areaSquared() &&
+			!modelViewerHasLeadingUV(data, vertexStride, baseOffset, step) &&
+			!strict.collapsesAxis(data, vertexStride, baseOffset, step) {
+			return baseOffset + 4, modelViewerHalfUVFormat
+		}
+		return strict.offset, strict.format
 	}
-	sort.SliceStable(scores, func(i, j int) bool {
-		if scores[i].live != scores[j].live {
-			return scores[i].live
-		}
-		if scores[i].inRange != scores[j].inRange {
-			return scores[i].inRange > scores[j].inRange
-		}
-		return scores[i].spread > scores[j].spread
-	})
-	if len(scores) > 0 {
-		return scores[0].offset, scores[0].format
+	if tiled.format != "" {
+		return tiled.offset, tiled.format
 	}
 	if texcoordStride >= 8 {
-		return baseOffset + 4, "DXGI_FORMAT_R16G16_FLOAT"
+		return baseOffset + 4, modelViewerHalfUVFormat
 	}
-	return baseOffset, "DXGI_FORMAT_R16G16_FLOAT"
+	return baseOffset, modelViewerHalfUVFormat
 }
 
 // Some ZZMI exports expand the four UNORM8 color channels to floats before UV0.

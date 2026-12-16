@@ -619,6 +619,200 @@ func TestDetectModelViewerUVBestChoosesFloat32AndOffsetFour(t *testing.T) {
 	}
 }
 
+func TestDetectModelViewerUVBestWrappedHalfAfterColor(t *testing.T) {
+	const stride = 20
+	wrapped := [3][2]float32{{-.25, .5}, {.5, -.5}, {.25, 1}}
+	for _, test := range []struct {
+		name  string
+		color uint32
+		next  [3]float32
+		uv    [3][2]float32
+	}{
+		{"color and UV read as float2", 0x000c8080, [3]float32{-.5, .25, .5}, wrapped},
+		{"UV and next field read as float2", 0xffffffff, [3]float32{.25, .5, .75}, wrapped},
+		{"negative U only", 0xffffffff, [3]float32{.25, .5, .75}, [3][2]float32{{-.25, .5}, {.5, .25}, {.25, 1}}},
+		{"negative U island", 0xffffffff, [3]float32{.25, .5, .75}, [3][2]float32{{-.25, .5}, {-.1, .5}, {-.25, .875}}},
+		{"negative V island", 0xffffffff, [3]float32{.25, .5, .75}, [3][2]float32{{.25, -.5}, {.75, -.5}, {.25, -.875}}},
+		{"both sides of atlas", 0xffffffff, [3]float32{.25, .5, .75}, [3][2]float32{{-.125, .5}, {.625, .5}, {.625, 1.123}}},
+		{
+			"one FP16 step below one", 0xffffffff, [3]float32{.25, .5, .75},
+			[3][2]float32{{-.25, .5}, {.5, -.5}, {.25, 1 - 1.0/2048}},
+		},
+		{
+			"one FP16 step above one", 0xffffffff, [3]float32{.25, .5, .75},
+			[3][2]float32{{-.25, .5}, {.5, -.5}, {.25, 1 + 1.0/1024}},
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			data := make([]byte, 3*stride)
+			for i, uv := range test.uv {
+				row := data[i*stride:]
+				binary.LittleEndian.PutUint32(row, test.color)
+				binary.LittleEndian.PutUint16(row[4:], modelViewerFloatToHalfBits(uv[0]))
+				binary.LittleEndian.PutUint16(row[6:], modelViewerFloatToHalfBits(uv[1]))
+				binary.LittleEndian.PutUint32(row[8:], math.Float32bits(test.next[i]))
+			}
+			offset, format := detectModelViewerUVBest(data, stride, 0, stride)
+			if offset != 4 || format != "DXGI_FORMAT_R16G16_FLOAT" {
+				t.Fatalf("offset=%d format=%s", offset, format)
+			}
+		})
+	}
+}
+
+func TestDetectModelViewerUVBestIgnoresOutliers(t *testing.T) {
+	const stride, vertices = 20, 48
+	for _, test := range []struct {
+		color, first, second uint32
+		firstU               float32
+	}{
+		{0x000c8080, 0x000c8080, 0x000c8080, 1.25},
+		{0x000c8080, 0x40404040, 0x000c8080, -.5},
+		{0x000c8080, 0x38383838, 0x000c8080, -.5},
+		{0x000c8080, 0x40404040, 0x40408080, -.5},
+		{0x38383838, 0x40404040, 0x40408080, -.5},
+	} {
+		data := make([]byte, vertices*stride)
+		for i := range vertices {
+			row := data[i*stride:]
+			binary.LittleEndian.PutUint32(row, test.color)
+			binary.LittleEndian.PutUint16(row[4:], modelViewerFloatToHalfBits(float32(i)/32-0.5))
+			binary.LittleEndian.PutUint16(row[6:], modelViewerFloatToHalfBits(float32(i%4+1)/4))
+			binary.LittleEndian.PutUint32(row[8:], math.Float32bits(float32(i)/vertices))
+		}
+		binary.LittleEndian.PutUint32(data, test.first)
+		binary.LittleEndian.PutUint32(data[stride:], test.second)
+		binary.LittleEndian.PutUint16(data[4:], modelViewerFloatToHalfBits(test.firstU))
+
+		offset, format := detectModelViewerUVBest(data, stride, 0, stride)
+		if offset != 4 || format != "DXGI_FORMAT_R16G16_FLOAT" {
+			t.Errorf("%+v: offset=%d format=%s", test, offset, format)
+		}
+	}
+}
+
+func TestModelViewerGeometryKeepsPrimaryUVGrid(t *testing.T) {
+	const positionStride = 40
+	for _, test := range []struct {
+		name   string
+		stride int
+		half   bool
+		rows   [3]float32
+	}{
+		{"float", 8, false, [3]float32{0, .0008, .0016}},
+		{"skewed float grid after color", 20, false, [3]float32{.00003, .001, .0016}},
+		{"two half channels", 16, true, [3]float32{0, 1.0 / 16384, 1.0 / 8192}},
+		{"one dimensional lookup", 8, true, [3]float32{}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			stride := positionStride + test.stride
+			data := make([]byte, 6*stride)
+			var want []float32
+			for i := range 6 {
+				row := data[i*stride:]
+				x, y := float32(i%2), float32(i/2)/2
+				binary.LittleEndian.PutUint32(row, math.Float32bits(x))
+				binary.LittleEndian.PutUint32(row[4:], math.Float32bits(y))
+				row = row[positionStride:]
+				u, v := x, test.rows[i/2]
+				if test.half {
+					u = .125 + .75*x
+					binary.LittleEndian.PutUint16(row, modelViewerFloatToHalfBits(u))
+					binary.LittleEndian.PutUint16(row[2:], modelViewerFloatToHalfBits(v))
+					binary.LittleEndian.PutUint16(row[4:], modelViewerFloatToHalfBits(x-.25))
+					binary.LittleEndian.PutUint16(row[6:], modelViewerFloatToHalfBits(y-.5))
+				} else {
+					if test.stride == 20 {
+						binary.LittleEndian.PutUint32(row, 0xffffffff)
+						row = row[4:]
+						u, v = v, .75*x+.125*y
+					}
+					binary.LittleEndian.PutUint32(row, math.Float32bits(u))
+					binary.LittleEndian.PutUint32(row[4:], math.Float32bits(v))
+				}
+				want = append(want, u, v)
+			}
+			indices := []uint32{0, 1, 2, 1, 3, 2, 2, 3, 4, 3, 5, 4}
+			mesh := extractTestUVGeometry(t, data, test.stride, indices)
+			if !slices.Equal(mesh.Texcoord0, want) || (len(mesh.Color0) > 0) != (test.stride == 20) {
+				t.Fatalf("UV=%v COLOR=%v, want UV=%v", mesh.Texcoord0, mesh.Color0, want)
+			}
+		})
+	}
+}
+
+func TestModelViewerGeometryKeepsNarrowFloatAtlas(t *testing.T) {
+	const positionStride = 40
+	for _, test := range []struct {
+		stride, start            int
+		left, right, top, bottom float32
+	}{
+		{8, 0, .31, .7, .5, .515625},
+		{20, 4, .31, .7, .5, .515625},
+		{8, 0, -.001, .7, .001, .0016},
+		{20, 4, .001, .0016, .25, .75},
+		{20, 4, .00003, .001, .25, .75},
+		{20, 4, .001, .0016, .5, .5},
+		{20, 4, .001, .0016, .25, 1.125},
+		{20, 4, -.001, .0016, .25, .75},
+		{8, 0, 0, 1, -.001, .0016},
+		{8, 0, 0, 1.25, .001, .0016},
+		{20, 4, .00003, .0078125, .25, .75},
+		{8, 0, 0, 1, .00003, .0078125},
+		{8, 0, 0, 1, .000001, .0016},
+	} {
+		stride := positionStride + test.stride
+		data := make([]byte, 3*stride)
+		want := []float32{test.left, test.top, test.right, test.top, test.left, test.bottom}
+		for i := range 3 {
+			row := data[i*stride:]
+			if i > 0 {
+				binary.LittleEndian.PutUint32(row[(i-1)*4:], math.Float32bits(1))
+			}
+			row = row[positionStride:]
+			if test.start == 4 {
+				binary.LittleEndian.PutUint32(row, 0xffffffff)
+			}
+			binary.LittleEndian.PutUint32(row[test.start:], math.Float32bits(want[2*i]))
+			binary.LittleEndian.PutUint32(row[test.start+4:], math.Float32bits(want[2*i+1]))
+		}
+		mesh := extractTestUVGeometry(t, data, test.stride, []uint32{0, 1, 2})
+		if !slices.Equal(mesh.Texcoord0, want) || (len(mesh.Color0) > 0) != (test.start == 4) {
+			t.Errorf("%+v: UV=%v COLOR=%v", test, mesh.Texcoord0, mesh.Color0)
+		}
+	}
+}
+
+func extractTestUVGeometry(t *testing.T, data []byte, texcoordStride int, indices []uint32) *modelViewerGeometry {
+	t.Helper()
+	const positionStride = 40
+	stride := positionStride + texcoordStride
+	group := modelViewerBufferGroup{Key: "Body", Stride: stride, VB: data}
+	resources := []modelViewerResource{
+		{Name: "BodyPosition", Stride: positionStride},
+		{Name: "BodyTexcoord", Stride: texcoordStride},
+	}
+	layout, err := inferModelViewerFmtLayout(group, resources, "mihoyo", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mesh, err := extractModelViewerGeometry(
+		data,
+		stride,
+		layout,
+		indices,
+		modelViewerGeometryOptions{includeColors: true},
+		nil,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mesh == nil {
+		t.Fatal("missing geometry")
+	}
+	return mesh
+}
+
 func TestDetectModelViewerUVBestSkipsFloatColorBeforeFaceUV(t *testing.T) {
 	const stride = 48
 	for _, test := range []struct {
