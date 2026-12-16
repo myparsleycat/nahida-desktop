@@ -3772,7 +3772,7 @@
         "disableImporter": "비활성화",
         "enableImporter": "활성화",
         "persistToggles": "토글 영구 저장",
-        "persistTogglesDescription": "리로드할 때 모드 ini를 수정해 토글 상태를 영구 저장합니다",
+        "persistTogglesDescription": "게임에 저장된 토글 값을 리로드할 때 모드 INI에 반영합니다. 이 옵션을 켤 때와 백업 직전에도 동기화합니다.",
         "persistNotFoundXXMI": "XXMI Launcher 경로를 먼저 설정해 주세요.",
         "persistLogs": "로그",
         "persistLogsEmpty": "아직 로그가 없습니다.",

@@ -89,6 +89,10 @@ func (t *Tools) StartPersistWatcher(ctx context.Context) error {
 	return t.persist.StartPersistWatcher(ctx)
 }
 
+func (t *Tools) SyncPersistToggles(ctx context.Context, roots []string) error {
+	return t.persist.SyncPersistToggles(ctx, roots)
+}
+
 func (t *Tools) StopPersistWatcher() bool {
 	return t.persist.StopPersistWatcher()
 }

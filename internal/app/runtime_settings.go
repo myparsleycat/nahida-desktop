@@ -77,7 +77,7 @@ func runtimeSettingHooks(
 			}
 		},
 		AfterBandwidthLimitChanged: transfers.SetDownloadBandwidthLimitMibps,
-		AfterPersistTogglesChanged: func(bool) {
+		AfterPersistTogglesChanged: func(enabled bool) {
 			if toolsService == nil {
 				return
 			}
@@ -86,8 +86,12 @@ func runtimeSettingHooks(
 
 			// StartPersistWatcher reads the current stored setting. A delayed callback
 			// must not override a newer transition using its stale boolean argument.
-			toolsService.StopPersistWatcher()
-			if err := toolsService.StartPersistWatcher(context.Background()); err != nil {
+			ctx := context.Background()
+			err := toolsService.StartPersistWatcher(ctx)
+			if err == nil && enabled {
+				err = toolsService.SyncPersistToggles(ctx, nil)
+			}
+			if err != nil {
 				_ = infra.ReportError(
 					log,
 					err,

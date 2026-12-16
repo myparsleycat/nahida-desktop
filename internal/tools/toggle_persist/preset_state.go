@@ -228,17 +228,19 @@ func (t *Service) ApplyModState(
 	if err := func() error {
 		t.persistMu.Lock()
 		defer t.persistMu.Unlock()
+		t.persist.workMu.Lock()
+		defer t.persist.workMu.Unlock()
 
 		userValues := map[string]string{}
 		for _, u := range updates {
-			written, err := t.persist.PersistStateToINI(u.ini.path, u.state)
+			written, _, err := applyPersistUpdates(u.ini.path, persistUpdatesFromState(u.state))
 			if err != nil {
 				return infra.AnnotateError(err, infra.Diagnostic{
 					Operation: "toggle-preset.apply", Stage: "write-ini",
 					Fields: map[string]any{"modPath": modPath, "iniPath": u.ini.path, "variables": len(u.state)},
 				})
 			}
-			for _, name := range written.UpdatedVariables {
+			for _, name := range written {
 				result.Written = append(result.Written, u.ini.key+": "+name)
 			}
 			keys := userKeys(importer.folder, u.ini.path, u.content)

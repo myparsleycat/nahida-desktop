@@ -3821,7 +3821,7 @@
         "disableImporter": "Disable",
         "enableImporter": "Enable",
         "persistToggles": "Persist Toggles",
-        "persistTogglesDescription": "Permanently saves toggle states by modifying the mod INI during reload",
+        "persistTogglesDescription": "Writes saved game toggles to mod INI files on reload, when this option is enabled, and before backup.",
         "persistNotFoundXXMI": "Set the XXMI Launcher path first.",
         "persistLogs": "Logs",
         "persistLogsEmpty": "No logs yet.",

@@ -358,11 +358,12 @@ func newRuntime(host uiHost) *runtime {
 		Mods: rt.drive,
 	})
 	rt.backup = backup.New(backup.Options{
-		Remote:    rt.drive,
-		Settings:  rt.setting,
-		Session:   rt.auth,
-		Log:       log,
-		EventEmit: eventEmit,
+		SyncPersistToggles: rt.tools.SyncPersistToggles,
+		Remote:             rt.drive,
+		Settings:           rt.setting,
+		Session:            rt.auth,
+		Log:                log,
+		EventEmit:          eventEmit,
 	})
 	rt.mod.UseFocus(rt.window.Focus)
 	rt.mod.UseWindowReady(rt.window.WaitReady)

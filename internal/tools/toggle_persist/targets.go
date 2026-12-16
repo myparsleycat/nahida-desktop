@@ -16,18 +16,25 @@ import (
 )
 
 var globalDeclarationRE = regexp.MustCompile(
-	`(?i)^(?:(persist)\s+global|global(?:\s+(persist))?)\s+\$([^\s=\\]+)(?:\s*=\s*.*)?$`,
+	`(?i)^(?:(persist)\s+global|global(?:\s+(persist))?)\s+\$([^\s=\\]+)(?:\s*=\s*(.*))?$`,
 )
 
 type persistTarget struct {
 	iniPath     string
 	varName     string
+	value       string
 	key         string
+	alias       string
 	importer    string
 	info        os.FileInfo
 	fingerprint string
 	persistent  bool
 	timeDriven  bool
+}
+
+func (target persistTarget) sameRevision(other *persistTarget) bool {
+	return os.SameFile(target.info, other.info) && target.info.ModTime().Equal(other.info.ModTime()) &&
+		target.fingerprint == other.fingerprint
 }
 
 // Sections 3DMigoto runs on its own every frame or draw call, as opposed to
@@ -71,7 +78,7 @@ type persistTargetIndex map[string][]persistTarget
 // Index declarations rather than interpreting namespaces as filesystem paths.
 // 3DMigoto loads nothing below a DISABLED name, so a disabled copy neither owns
 // a persisted value nor makes the enabled copy of its namespace ambiguous.
-func indexPersistTargets(importerFolder string) (persistTargetIndex, error) {
+func indexPersistTargets(ctx context.Context, importerFolder string) (persistTargetIndex, error) {
 	root, err := filepath.Abs(importerFolder)
 	if err != nil {
 		return nil, fmt.Errorf("resolve persist importer %q: %w", importerFolder, err)
@@ -82,6 +89,9 @@ func indexPersistTargets(importerFolder string) (persistTargetIndex, error) {
 	visit := func(path string, entry fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
+		}
+		if err := ctx.Err(); err != nil {
+			return err
 		}
 		if entry.IsDir() {
 			if path != root && (strings.HasPrefix(entry.Name(), ".") ||
@@ -95,7 +105,7 @@ func indexPersistTargets(importerFolder string) (persistTargetIndex, error) {
 			strings.HasPrefix(lowerName, "disabled") || lowerName == "d3dx_user.ini" {
 			return nil
 		}
-		content, info, err := readPersistINI(path)
+		content, info, err := readPersistINIContext(ctx, path)
 		if errors.Is(err, os.ErrNotExist) {
 			return nil
 		}
@@ -122,16 +132,17 @@ func indexPersistTargets(importerFolder string) (persistTargetIndex, error) {
 			target.importer = root
 			target.info = info
 			target.fingerprint = fingerprint
-			index[target.key] = append(index[target.key], target)
 			pathKey := strings.ToLower("$" + target.varName)
 			if pathNamespace != "" {
 				pathKey = strings.ToLower(`$\` + pathNamespace + `\` + target.varName)
 			}
 			if pathKey != target.key {
-				key := target.key
-				target.key = pathKey
-				pathAliases[key] = append(pathAliases[key], target)
+				target.alias = pathKey
+				alias := target
+				alias.key, alias.alias = target.alias, target.key
+				pathAliases[target.key] = append(pathAliases[target.key], alias)
 			}
+			index[target.key] = append(index[target.key], target)
 		}
 		return nil
 	}
@@ -208,7 +219,7 @@ func parsePersistTargets(content, namespace string) ([]persistTarget, string) {
 			key = `$\` + namespace + `\` + match[3]
 		}
 		targets = append(targets, persistTarget{
-			key: strings.ToLower(key), varName: match[3], persistent: match[1] != "" || match[2] != "",
+			key: strings.ToLower(key), varName: match[3], value: match[4], persistent: match[1] != "" || match[2] != "",
 		})
 	}
 	return targets, namespace
@@ -381,14 +392,66 @@ func (index persistTargetIndex) resolve(key string) (*persistTarget, error) {
 	if len(targets) == 0 || !targets[0].persistent {
 		return nil, nil
 	}
-	target := targets[0]
-	return &target, nil
+	return &targets[0], nil
+}
+
+// Only an unambiguous alias can override the declaration. A path key can
+// still identify a single mod when several copies share its namespace.
+func (index persistTargetIndex) lastKey(target *persistTarget, saved map[string]savedAssignment) string {
+	if target.alias != "" && len(index[target.alias]) == 1 &&
+		saved[target.alias].position > saved[target.key].position {
+		return target.alias
+	}
+	return target.key
+}
+
+type persistAssignment struct {
+	target  *persistTarget
+	saved   savedAssignment
+	changed bool
+}
+
+func (e *persistEngine) assignments(
+	index persistTargetIndex,
+	saved parsedD3dx,
+	previous map[string]savedAssignment,
+) map[string][]persistAssignment {
+	files := make(map[string][]persistAssignment)
+	for i, key := range saved.order {
+		current := saved.values[key]
+		if current.position != i+1 {
+			continue
+		}
+		target, err := index.resolve(key)
+		if err != nil {
+			e.logError("Skipped persist update: "+err.Error(), err)
+			continue
+		}
+		if target == nil || index.lastKey(target, saved.values) != key {
+			continue
+		}
+
+		// A save of a different variable must not make this one newer than a manual edit.
+		old, ok := previous[index.lastKey(target, previous)]
+		changed := !ok || old.value != current.value
+		if !changed {
+			current.changedAt = old.changedAt
+			saved.values[key] = current
+		}
+		files[target.iniPath] = append(files[target.iniPath], persistAssignment{target, current, changed})
+	}
+	return files
 }
 
 func readPersistINI(path string) ([]byte, os.FileInfo, error) {
-	// The walk that indexes declarations is sequential, but it overlaps scans and
-	// uploads on the same disk. A background context never fails the wait.
-	release, _ := diskio.Acquire(context.Background(), path)
+	return readPersistINIContext(context.Background(), path)
+}
+
+func readPersistINIContext(ctx context.Context, path string) ([]byte, os.FileInfo, error) {
+	release, err := diskio.Acquire(ctx, path)
+	if err != nil {
+		return nil, nil, err
+	}
 	defer release()
 
 	file, err := os.Open(path)

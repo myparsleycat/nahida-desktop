@@ -3772,7 +3772,7 @@
         "disableImporter": "停用",
         "enableImporter": "启用",
         "persistToggles": "持久保存切换状态",
-        "persistTogglesDescription": "在重新加载时修改模组 INI，以持久保存切换状态",
+        "persistTogglesDescription": "重新加载时，将游戏保存的切换状态写入模组 INI 文件。开启此选项时和备份前也会同步。",
         "persistNotFoundXXMI": "请先设置 XXMI Launcher 路径。",
         "persistLogs": "日志",
         "persistLogsEmpty": "暂无日志。",

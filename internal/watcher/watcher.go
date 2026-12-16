@@ -60,6 +60,7 @@ type TreeConfig struct {
 type FileConfig struct {
 	Ops             Op
 	SettleDelay     time.Duration
+	AllowMissing    bool
 	DistinctContent bool
 	OnError         ErrorHandler
 }
@@ -104,7 +105,8 @@ func WatchTree(roots []string, conf TreeConfig, handler func(Event)) (*Watcher, 
 	return start(roots, conf.Depth, defaultOps(conf.Ops), conf.Debounce, conf.Filter, conf.OnError, "", handler)
 }
 
-// WatchFile watches one exact file by watching its parent directory. When
+// WatchFile watches one exact file by watching its parent directory. AllowMissing
+// permits a file that has not been created yet, but its parent must exist. When
 // DistinctContent is enabled, the initial SHA-256 is seeded and callbacks are
 // only delivered after the settled content actually changes.
 func WatchFile(path string, conf FileConfig, handler func(Event)) (*Watcher, error) {
@@ -115,16 +117,20 @@ func WatchFile(path string, conf FileConfig, handler func(Event)) (*Watcher, err
 	target = filepath.Clean(target)
 
 	info, err := os.Stat(target)
-	if err != nil {
+	if err != nil && (!conf.AllowMissing || !errors.Is(err, os.ErrNotExist)) {
 		return nil, fmt.Errorf("stat watched file %q: %w", target, err)
 	}
-	if !info.Mode().IsRegular() {
+	if info != nil && !info.Mode().IsRegular() {
 		return nil, fmt.Errorf("watched path is not a regular file: %q", target)
 	}
 
 	var gate *contentGate
 	if conf.DistinctContent {
-		gate = newContentGate(target, conf.OnError)
+		if info == nil {
+			gate = &contentGate{path: target, onError: conf.OnError}
+		} else {
+			gate = newContentGate(target, conf.OnError)
+		}
 	}
 
 	filter := func(ev Event) bool { return SamePath(ev.Path, target) }

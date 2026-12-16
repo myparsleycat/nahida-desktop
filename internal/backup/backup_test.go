@@ -23,6 +23,7 @@ import (
 
 	"nahida.live/desktop/internal/db"
 	"nahida.live/desktop/internal/drive"
+	"nahida.live/desktop/internal/platform"
 	"nahida.live/desktop/internal/setting"
 )
 
@@ -504,6 +505,37 @@ func TestRunStopsWhenTheManifestIsUnchanged(t *testing.T) {
 	result := testBackup(t, client, remote).run(t.Context(), client, "watch")
 	if result.Outcome != OutcomeUnchanged || len(remote.uploaded) != 0 || len(remote.commits) != 0 {
 		t.Fatalf("result = %+v, remote = %+v", result, remote)
+	}
+}
+
+func TestRunSyncsTogglesBeforeScanning(t *testing.T) {
+	t.Parallel()
+	client := testClient(t)
+	root := t.TempDir()
+	path := filepath.Join(root, "mod.ini")
+	writeFile(t, path, "global persist $Toggle = 0")
+	if err := client.GamePaths.Insert(t.Context(), db.GamePathRow{Game: "GI", ModFolderPath: root}); err != nil {
+		t.Fatal(err)
+	}
+	remote := &fakeRemote{}
+	backup := testBackup(t, client, remote)
+	const updated = "global persist $Toggle = 12"
+	backup.opts.SyncPersistToggles = func(_ context.Context, folders []string) error {
+		if len(folders) != 1 || !platform.SamePathFold(folders[0], root) {
+			t.Fatalf("backup folders = %v", folders)
+		}
+		return platform.WriteFileAtomic(path, []byte(updated), 0o600)
+	}
+	result := backup.run(t.Context(), client, "manual")
+	want := fmt.Sprintf("%x", sha256.Sum256([]byte(updated)))
+	if result.Outcome != OutcomeCompleted || len(remote.uploaded) != 1 ||
+		remote.uploaded[0].SHA256 != want || remote.uploaded[0].Size != int64(len(updated)) {
+		t.Fatalf("backup did not capture the synchronized INI: %+v, %+v", result, remote.uploaded)
+	}
+
+	backup.opts.SyncPersistToggles = func(context.Context, []string) error { return os.ErrPermission }
+	if result := backup.run(t.Context(), client, "schedule"); result.Outcome != OutcomeFailed || remote.snapshots != 1 {
+		t.Fatalf("sync failure allowed another snapshot: %+v, snapshots=%d", result, remote.snapshots)
 	}
 }
 

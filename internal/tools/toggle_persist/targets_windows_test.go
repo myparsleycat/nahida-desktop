@@ -28,6 +28,16 @@ func TestPersistWatcherSupportsJunctionModsRoot(t *testing.T) {
 	if err != nil || !strings.Contains(string(raw), "$Toggle = 2") {
 		t.Fatalf("junction target content = %q, %v; diagnostics = %v", raw, err, harness.errors)
 	}
+
+	harness.trigger([][2]string{{"Toggle", "3"}})
+	importer := persistImporter{Key: "test", Folder: filepath.Dir(harness.d3dxPath)}
+	if err := harness.engine.syncImporter(t.Context(), importer, []string{external}); err != nil {
+		t.Fatal(err)
+	}
+	raw, err = os.ReadFile(filepath.Join(external, "Example", "mod.ini"))
+	if err != nil || !strings.Contains(string(raw), "$Toggle = 3") {
+		t.Fatalf("backup of linked Mods = %q, %v", raw, err)
+	}
 }
 
 func TestPersistWatcherIgnoresNestedJunctions(t *testing.T) {

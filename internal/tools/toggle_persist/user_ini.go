@@ -1,13 +1,70 @@
 package togglepersist
 
 import (
+	"context"
 	"errors"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"nahida.live/desktop/internal/infra"
 	"nahida.live/desktop/internal/platform"
 )
+
+func (e *persistEngine) saveViewerValues(importer persistImporter, path string, updates map[string]string) error {
+	raw, info, err := readPersistINI(path)
+	if err != nil {
+		return err
+	}
+	keys := userKeys(importer.Folder, path, string(raw))
+	userPath := filepath.Join(importer.Folder, "d3dx_user.ini")
+	user, userInfo, err := readPersistINI(userPath)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	saved := parseD3dxUserINI(string(user), userInfo)
+	values := make(map[string]string)
+	for name, value := range updates {
+		if parseFiniteNumber(value) == nil {
+			continue
+		}
+		for _, key := range keys[name] {
+			if _, ok := saved.values[key]; ok {
+				values[key] = strings.TrimSpace(value)
+			}
+		}
+	}
+	if len(values) == 0 {
+		return nil
+	}
+
+	// A namespace or a path alias may belong to several installed copies.
+	index, err := indexPersistTargets(context.Background(), importer.Folder)
+	if err != nil {
+		return err
+	}
+	for key := range values {
+		target, err := index.resolve(key)
+		if err != nil || target == nil || !os.SameFile(info, target.info) {
+			delete(values, key)
+		}
+	}
+	if _, err := writeUserINI(userPath, user, userInfo, values); err != nil {
+		return err
+	}
+	cached := e.cached[importer]
+	for key, value := range values {
+		target := index[key][0]
+		delete(e.pendingTargets[fileKey(target.iniPath)], strings.ToLower(target.varName))
+		entry := saved.values[key]
+		entry.value = value
+		cached[key] = entry
+	}
+	return nil
+}
 
 // updateUserINI sets the [Constants] entries d3dx_user.ini already has for the lowercase keys in values and
 // reports how many lines changed. It never adds an entry: without one, 3DMigoto keeps the value the mod INI
@@ -23,7 +80,10 @@ func updateUserINI(path string, values map[string]string) (int, error) {
 	if err != nil {
 		return 0, err
 	}
+	return writeUserINI(path, raw, info, values)
+}
 
+func writeUserINI(path string, raw []byte, info os.FileInfo, values map[string]string) (int, error) {
 	content := string(raw)
 	lineEnding := "\n"
 	if strings.Contains(content, "\r\n") {
@@ -56,11 +116,17 @@ func updateUserINI(path string, values map[string]string) (int, error) {
 		return 0, nil
 	}
 
+	current, err := os.Stat(path)
+	if err != nil {
+		return 0, err
+	}
+	if !os.SameFile(current, info) || !current.ModTime().Equal(info.ModTime()) {
+		return 0, errPersistTargetChanged
+	}
 	if err := platform.WriteFileAtomic(path, []byte(strings.Join(lines, lineEnding)), info.Mode().Perm()); err != nil {
 		return 0, infra.AnnotateError(err, infra.Diagnostic{
-			Operation: "toggle-preset.apply",
-			Stage:     "user-ini",
-			Fields:    map[string]any{"userIniPath": path, "entries": changed},
+			Stage:  "user-ini",
+			Fields: map[string]any{"userIniPath": path, "entries": changed},
 		})
 	}
 	return changed, nil

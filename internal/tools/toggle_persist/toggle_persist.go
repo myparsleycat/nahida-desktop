@@ -45,36 +45,34 @@ func (t *Service) StartPersistWatcher(ctx context.Context) error {
 }
 
 func (t *Service) startPersistWatcher(ctx context.Context) error {
-	enabled := false
-	if getter, ok := t.settings.(interface {
-		GetPersistToggles(context.Context) (bool, error)
-	}); ok {
-		value, err := getter.GetPersistToggles(ctx)
-		if err != nil {
-			t.persist.Stop()
-			return err
-		}
-		enabled = value
-	}
-	if !enabled || t.xxmi == nil {
-		t.persist.Stop()
-		return nil
-	}
-	data, err := t.xxmi.GetXXMIData(ctx)
-	if err != nil || data.XXMIPath == nil {
+	importers, err := t.persistImporters(ctx)
+	if err != nil || len(importers) == 0 {
 		t.persist.Stop()
 		return err
+	}
+	return t.persist.Start(importers, watchPersistFile)
+}
+
+func (t *Service) persistImporters(ctx context.Context) ([]persistImporter, error) {
+	getter, ok := t.settings.(interface {
+		GetPersistToggles(context.Context) (bool, error)
+	})
+	if !ok || t.xxmi == nil {
+		return nil, nil
+	}
+	enabled, err := getter.GetPersistToggles(ctx)
+	if err != nil || !enabled {
+		return nil, err
 	}
 	importers, err := t.xxmi.GetEnabledImporters(ctx)
 	if err != nil {
-		t.persist.Stop()
-		return err
+		return nil, err
 	}
 	converted := make([]persistImporter, len(importers))
 	for i, importer := range importers {
 		converted[i] = persistImporter{Key: importer.Key, Folder: importer.ImporterFolder}
 	}
-	return t.persist.Start(converted, watchPersistFile)
+	return converted, nil
 }
 
 func (t *Service) StopPersistWatcher() bool {
@@ -143,7 +141,7 @@ func applyPersistUpdatesChecked(
 		return nil, nil, errors.New("target INI path is not a regular file")
 	}
 	content := string(raw)
-	if expected != nil && (!os.SameFile(info, expected.info) ||
+	if expected != nil && (!os.SameFile(info, expected.info) || !info.ModTime().Equal(expected.info.ModTime()) ||
 		fingerprintTogglePersistINI(content) != expected.fingerprint) {
 		return nil, nil, errPersistTargetChanged
 	}
@@ -220,7 +218,7 @@ func applyPersistUpdatesChecked(
 		if err != nil {
 			return nil, nil, err
 		}
-		if !os.SameFile(current, info) {
+		if !os.SameFile(current, info) || !current.ModTime().Equal(info.ModTime()) {
 			return nil, nil, errPersistTargetChanged
 		}
 	}

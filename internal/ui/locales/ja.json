@@ -3772,7 +3772,7 @@
         "disableImporter": "無効にする",
         "enableImporter": "有効にする",
         "persistToggles": "トグルの永続保存",
-        "persistTogglesDescription": "再読み込み時にMODのINIを変更して、トグル状態を永続的に保存します",
+        "persistTogglesDescription": "再読み込み時に、ゲームに保存されたトグルの値をMODのINIファイルに反映します。この設定をオンにしたときとバックアップ直前にも同期します。",
         "persistNotFoundXXMI": "先にXXMI Launcherのパスを設定してください。",
         "persistLogs": "ログ",
         "persistLogsEmpty": "まだログはありません。",

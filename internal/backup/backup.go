@@ -95,11 +95,12 @@ type Session interface {
 
 // Options wire the service.
 type Options struct {
-	Remote    Remote
-	Settings  Settings
-	Session   Session
-	Log       *infra.Log
-	EventEmit func(name string, data ...any)
+	SyncPersistToggles func(context.Context, []string) error
+	Remote             Remote
+	Settings           Settings
+	Session            Session
+	Log                *infra.Log
+	EventEmit          func(name string, data ...any)
 }
 
 // Status is what the service is doing right now.

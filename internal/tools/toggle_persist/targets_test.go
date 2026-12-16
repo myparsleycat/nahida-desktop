@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestPersistWatcherResolvesNamespaceDeclarations(t *testing.T) {
@@ -236,6 +237,201 @@ func TestPersistWatcherResolvesNamespaceDeclarations(t *testing.T) {
 	}
 }
 
+func TestSyncPersistedToggles(t *testing.T) {
+	t.Parallel()
+	h := createPersistHarness(t, nil)
+	ini := "namespace = Outfit\n[Constants]\nglobal persist $Toggle = 0\nglobal persist $Phase = 0\n" +
+		"global persist $Amount = 0\n[Present]\n$Phase = time\n"
+	writePersistFixture(t, h, "Mods/Example/mod.ini", ini)
+	other := "[Constants]\nglobal persist $Other = 0\n"
+	writePersistFixture(t, h, "Mods/Other/mod.ini", other)
+	writePersistFixture(t, h, "d3dx_user.ini", "[Constants]\n"+
+		"$\\Mods\\Example\\mod.ini\\Toggle = 0\n$\\Outfit\\Toggle = 1\n"+
+		"$\\Mods\\Example\\mod.ini\\Toggle = 2\n$\\Outfit\\Phase = 9\n"+
+		"$\\Outfit\\Amount = 0.25\n$\\Mods\\Other\\mod.ini\\Other = 4\n")
+	if err := h.start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(h.engine.Stop)
+	importer := persistImporter{Key: "test", Folder: filepath.Dir(h.d3dxPath)}
+	if err := h.engine.syncImporter(t.Context(), importer, []string{filepath.Dir(h.targetINIPath)}); err != nil {
+		t.Fatal(err)
+	}
+	want := "namespace = Outfit\n[Constants]\nglobal persist $Toggle = 2\nglobal persist $Phase = 0\n" +
+		"global persist $Amount = 0.25\n[Present]\n$Phase = time\n"
+	if raw, err := os.ReadFile(h.targetINIPath); err != nil || string(raw) != want {
+		t.Fatalf("initial sync = %q, %v", raw, err)
+	}
+	otherPath := filepath.Join(importer.Folder, "Mods", "Other", "mod.ini")
+	if raw, err := os.ReadFile(otherPath); err != nil || string(raw) != other {
+		t.Fatalf("unselected INI = %q, %v", raw, err)
+	}
+
+	triggerPersistContent(t, h, "$\\Outfit\\Toggle = 3\n$\\Outfit\\Phase = 8")
+	writePersistFixture(t, h, "d3dx_user.ini", "[Constants]\n$\\Outfit\\Toggle = 4\n$\\Outfit\\Phase = 8\n")
+	if err := h.engine.syncImporter(t.Context(), importer, nil); err != nil {
+		t.Fatal(err)
+	}
+	want = strings.Replace(want, "$Toggle = 2", "$Toggle = 4", 1)
+	if raw, err := os.ReadFile(h.targetINIPath); err != nil || string(raw) != want {
+		t.Fatalf("sync before watcher callback = %q, %v", raw, err)
+	}
+	h.engine.Advance(maximumQuietMs)
+	if raw, err := os.ReadFile(h.targetINIPath); err != nil || string(raw) != want {
+		t.Fatalf("stale pending update = %q, %v", raw, err)
+	}
+	h.engine.Advance(timeDrivenSettleMs)
+	if raw, err := os.ReadFile(h.targetINIPath); err != nil || !strings.Contains(string(raw), "$Phase = 8") {
+		t.Fatalf("settled time-driven value = %q, %v", raw, err)
+	}
+
+	triggerPersistContent(t, h, "$\\Outfit\\Toggle = 3")
+	h.engine.Advance(maximumQuietMs)
+	if raw, err := os.ReadFile(h.targetINIPath); err != nil || !strings.Contains(string(raw), "$Toggle = 3") {
+		t.Fatalf("toggle reverted after sync = %q, %v", raw, err)
+	}
+}
+
+func TestSyncAfterPartialWatcherSave(t *testing.T) {
+	t.Parallel()
+	h := createPersistHarness(t, [][2]string{{"A", "0"}, {"B", "0"}})
+	writePersistFixture(t, h, "d3dx_user.ini", renderPersistD3dxUserINI([][2]string{{"A", "1"}, {"B", "0"}}))
+	if err := h.start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(h.engine.Stop)
+	latest := [][2]string{{"A", "1"}, {"B", "2"}}
+	h.trigger(latest)
+	h.engine.Advance(maximumQuietMs)
+
+	importer := persistImporter{Key: "test", Folder: filepath.Dir(h.d3dxPath)}
+	if err := h.engine.syncImporter(t.Context(), importer, nil); err != nil {
+		t.Fatal(err)
+	}
+	if raw, err := os.ReadFile(h.targetINIPath); err != nil || string(raw) != renderPersistTargetINI(latest) {
+		t.Fatalf("sync after saving only B = %q, %v", raw, err)
+	}
+}
+
+func TestSyncPreservesViewerSaveWhenAnotherModChanges(t *testing.T) {
+	t.Parallel()
+	h := createPersistHarness(t, [][2]string{{"A", "0"}})
+	writePersistFixture(t, h, "Mods/Second/mod.ini", "[Constants]\nglobal persist $B = 0\n")
+	writePersistFixture(
+		t,
+		h,
+		"d3dx_user.ini",
+		"[Constants]\n$\\Mods\\Example\\mod.ini\\A = 0\n$\\Mods\\Second\\mod.ini\\B = 0\n",
+	)
+	if err := h.start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(h.engine.Stop)
+	if _, err := h.engine.PersistStateToINI(h.targetINIPath, map[string]any{"A": 3}); err != nil {
+		t.Fatal(err)
+	}
+	count, err := updateUserINI(h.d3dxPath, map[string]string{`$\mods\second\mod.ini\b`: "1"})
+	if err != nil || count != 1 {
+		t.Fatalf("other mod update = %d, %v", count, err)
+	}
+	h.onModify()
+	importer := persistImporter{Key: "test", Folder: filepath.Dir(h.d3dxPath)}
+	if err := h.engine.syncImporter(t.Context(), importer, nil); err != nil {
+		t.Fatal(err)
+	}
+	h.engine.Advance(maximumQuietMs)
+	if raw, err := os.ReadFile(h.targetINIPath); err != nil || !strings.Contains(string(raw), "$A = 3") {
+		t.Fatalf("viewer save after syncing another mod = %q, %v", raw, err)
+	}
+	if err := h.start(); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.engine.syncImporter(t.Context(), importer, nil); err != nil {
+		t.Fatal(err)
+	}
+	if raw, err := os.ReadFile(h.targetINIPath); err != nil || !strings.Contains(string(raw), "$A = 3") {
+		t.Fatalf("viewer save after watcher restart = %q, %v", raw, err)
+	}
+
+	h.trigger([][2]string{{"A", "0"}})
+	h.engine.Advance(maximumQuietMs)
+	if raw, err := os.ReadFile(h.targetINIPath); err != nil || !strings.Contains(string(raw), "$A = 0") {
+		t.Fatalf("new game selection after viewer save = %q, %v", raw, err)
+	}
+}
+
+func TestSyncAndWatcherUseLastAlias(t *testing.T) {
+	t.Parallel()
+	h := createPersistHarness(t, nil)
+	const ini = "namespace = Outfit\n[Constants]\nglobal persist $A = "
+	writePersistFixture(t, h, "Mods/Example/mod.ini", ini+"0\n")
+	if err := h.start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(h.engine.Stop)
+	const namespace = "$\\Outfit\\A = 1"
+	const path = "$\\Mods\\Example\\mod.ini\\A = 2"
+	writePersistFixture(t, h, "d3dx_user.ini", "[Constants]\n"+namespace+"\n"+path+"\n")
+	importer := persistImporter{Key: "test", Folder: filepath.Dir(h.d3dxPath)}
+	if err := h.engine.syncImporter(t.Context(), importer, nil); err != nil {
+		t.Fatal(err)
+	}
+	h.onModify()
+	h.engine.Advance(maximumQuietMs)
+	if raw, err := os.ReadFile(h.targetINIPath); err != nil || string(raw) != ini+"2\n" {
+		t.Fatalf("delayed watcher event after sync = %q, %v", raw, err)
+	}
+
+	triggerPersistContent(t, h, path+"\n"+namespace)
+	h.engine.Advance(maximumQuietMs)
+	if raw, err := os.ReadFile(h.targetINIPath); err != nil || string(raw) != ini+"1\n" {
+		t.Fatalf("reordered aliases = %q, %v", raw, err)
+	}
+}
+
+func TestSyncKeepsNewerModINI(t *testing.T) {
+	t.Parallel()
+	h := createPersistHarness(t, [][2]string{{"Toggle", "0"}})
+	writePersistFixture(t, h, "d3dx_user.ini", renderPersistD3dxUserINI([][2]string{{"Toggle", "1"}}))
+	earlier := time.Now().Add(-time.Hour)
+	if err := os.Chtimes(h.d3dxPath, earlier, earlier); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(h.engine.Stop)
+	h.trigger([][2]string{{"Toggle", "1"}, {"Other", "2"}})
+	importer := persistImporter{Key: "test", Folder: filepath.Dir(h.d3dxPath)}
+	if err := h.engine.syncImporter(t.Context(), importer, nil); err != nil {
+		t.Fatal(err)
+	}
+	if raw, err := os.ReadFile(h.targetINIPath); err != nil || !strings.Contains(string(raw), "$Toggle = 0") {
+		t.Fatalf("newer mod INI = %q, %v", raw, err)
+	}
+}
+
+func TestViewerSaveOnlyChangesOwnedAliases(t *testing.T) {
+	t.Parallel()
+	h := createPersistHarness(t, nil)
+	const ini = "namespace = Shared\n[Constants]\nglobal persist $A = 0\n"
+	writePersistFixture(t, h, "Mods/Example/mod.ini", ini+"global persist $B = 0\n")
+	writePersistFixture(t, h, "Mods/Copy/mod.ini", ini)
+	const other = "[Constants]\n$\\Shared\\A = 1\n$\\Mods\\Copy\\mod.ini\\A = 2\n"
+	writePersistFixture(t, h, "d3dx_user.ini", other+"$\\Mods\\Example\\mod.ini\\A = 3\n$\\Shared\\B = 4\n")
+	if err := h.start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(h.engine.Stop)
+	if _, err := h.engine.PersistStateToINI(h.targetINIPath, map[string]any{"A": 5, "B": 6}); err != nil {
+		t.Fatal(err)
+	}
+	want := other + "$\\Mods\\Example\\mod.ini\\A = 5\n$\\Shared\\B = 6\n"
+	if raw, err := os.ReadFile(h.d3dxPath); err != nil || string(raw) != want {
+		t.Fatalf("game settings after viewer save = %q, %v", raw, err)
+	}
+}
+
 func TestPersistWatcherRevalidatesQueuedOwnership(t *testing.T) {
 	t.Parallel()
 
@@ -369,7 +565,7 @@ func TestPersistWatcherSupportsLinkedModsRoot(t *testing.T) {
 	if err := os.WriteFile(path, []byte("[Constants]\nglobal persist $Toggle = 0\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	index, err := indexPersistTargets(root)
+	index, err := indexPersistTargets(t.Context(), root)
 	if err != nil {
 		t.Fatal(err)
 	}
