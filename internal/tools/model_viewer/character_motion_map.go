@@ -617,7 +617,9 @@ func (m *CharacterMotion) inferDrawJoints(
 			local = m.gatherVotes(grid, palette, vertices, len(votes.fixed), ref.Skin)
 			m.keepDistantGroupVotes(palette, bones, *votes, &local)
 		}
-		if local.norms[group] >= motionDrawCoverage*votes.norms[group] {
+		if local.kept[group] >= 0 {
+			votes.fixed[group] = local.kept[group]
+		} else if local.norms[group] >= motionDrawCoverage*votes.norms[group] {
 			votes.fixed[group] = int32(local.bestGroupNode(group))
 		}
 	}
@@ -658,6 +660,9 @@ func (m *CharacterMotion) keepDistantGroupVotes(
 	limit, margin := m.fromMetres(motionReachLimit), m.fromMetres(motionDisplacedMargin)
 	var strong [][]int32
 	for group, centre := range all.centres {
+		if node := filtered.kept[group]; node >= 0 && bones[node].distance(motionCentre(centre)) <= limit {
+			filtered.kept[group] = -1
+		}
 		best := all.bestGroupNode(group)
 		if best < 0 || slices.Contains(joints, best) {
 			continue
@@ -680,6 +685,7 @@ func (m *CharacterMotion) keepDistantGroupVotes(
 			filtered.outsideCoverage = all.coverage
 		}
 		filtered.outsideSkin[group] = true
+		filtered.kept[group] = -1
 		filtered.norms[group] = all.norms[group]
 		start, end := group*nodes, (group+1)*nodes
 		copy(filtered.scores[start:end], all.scores[start:end])
@@ -859,6 +865,19 @@ func (m *CharacterMotion) gatherVotes(
 		votes.kept[group] = -1
 	}
 
+	var matches []motionJointMatch
+	if skin >= 0 {
+		var order motionDrawSkin
+		if ref := palette.Reference.palette; ref != nil && ref.Skin == skin {
+			order = *ref
+		}
+		matches = make([]motionJointMatch, groups)
+		for group := range matches {
+			matches[group].node = int32(order.node(group, m.skins[skin]))
+		}
+	}
+	seamDistance := m.fromMetres(motionSeamDistance)
+	var blendWeights [4]motionReferenceWeight
 	references := make([]motionReferenceWeight, 0, motionMapNeighbours*4)
 	for v := range vertices {
 		px, py, pz := positions[v*3], positions[v*3+1], positions[v*3+2]
@@ -881,17 +900,39 @@ func (m *CharacterMotion) gatherVotes(
 			vertexGroups[count], vertexWeights[count] = group, weight
 			count++
 		}
+		primary := -1
 		for i, group := range vertexGroups[:count] {
 			weight := vertexWeights[i]
+			if weight > 0.5 {
+				primary = group
+			}
 			votes.centres[group][0] += weight * float64(px)
 			votes.centres[group][1] += weight * float64(py)
 			votes.centres[group][2] += weight * float64(pz)
 			votes.centres[group][3] += weight
 		}
 
+		// Interpolating nearby rigid parts can produce a blend that no original vertex has.
+		var expected []motionReferenceWeight
+		if skin >= 0 && count >= 2 && primary >= 0 && votes.kept[primary] < 0 {
+			expected = blendWeights[:0]
+			for i, group := range vertexGroups[:count] {
+				if vertexWeights[i] <= motionSeamWeight {
+					continue
+				}
+				node := matches[group].node
+				if node < 0 {
+					expected = nil
+					break
+				}
+				expected = append(expected, motionReferenceWeight{node: node, weight: vertexWeights[i]})
+			}
+		}
+
 		var nearest float64
 		var nearestSkin int
-		references, nearest, nearestSkin = m.referenceWeights(grid, px, py, pz, votes.skin, references)
+		var matched *motionReference
+		references, nearest, nearestSkin, matched = m.referenceWeights(grid, px, py, pz, skin, references, expected)
 		if votes.skinMass != nil && nearestSkin >= 0 {
 			votes.near++
 			if nearestSkin < len(votes.skinMass) {
@@ -901,6 +942,12 @@ func (m *CharacterMotion) gatherVotes(
 		if len(references) == 0 || count == 0 {
 			continue
 		}
+
+		// A baked animation can extend one joint over most of the body.
+		if matched != nil && matches[primary].record(matched.position, seamDistance) {
+			votes.kept[primary] = matches[primary].node
+		}
+
 		confidence := m.closeness(nearest)
 		for _, ref := range references {
 			votes.coverage[ref.node] += confidence * ref.weight * ref.weight
@@ -915,6 +962,39 @@ func (m *CharacterMotion) gatherVotes(
 	}
 
 	return votes
+}
+
+type motionJointMatch struct {
+	node      int32
+	positions [motionSeamMinPositions][3]float64
+	count     int
+}
+
+func (match *motionJointMatch) record(p [3]float32, distance float64) bool {
+	position := [3]float64{float64(p[0]), float64(p[1]), float64(p[2])}
+	for _, other := range match.positions[:match.count] {
+		if squaredDistance(position, other) <= distance*distance {
+			return false
+		}
+	}
+	match.positions[match.count] = position
+	match.count++
+	return match.count == motionSeamMinPositions
+}
+
+func (ref *motionReference) matchesBlend(expected []motionReferenceWeight) bool {
+	for _, entry := range expected {
+		var original float64
+		for k, n := range ref.nodes {
+			if n == entry.node {
+				original += float64(ref.weights[k])
+			}
+		}
+		if math.Abs(original-entry.weight) > motionSeamWeight {
+			return false
+		}
+	}
+	return true
 }
 
 // closeness is how much a mod vertex counts at a distance, in mod units, from its nearest reference vertex.
@@ -1189,17 +1269,22 @@ func motionCell(x, y, z float32, size float64) [3]int32 {
 // any skin when it is negative, nearest a point in its grid neighbourhood, by inverse squared distance. It returns
 // the blended node weights, which sum to one, or none when no weighted one lies in the neighbourhood, and the
 // distance to the nearest of those vertices and its skin, or -1 for the skin when none lies there.
+// The closest matching vertex within motionSeamDistance is independent of the interpolation limit.
 func (m *CharacterMotion) referenceWeights(
 	grid map[[3]int32][]int32,
 	x, y, z float32,
 	skin int,
 	out []motionReferenceWeight,
-) ([]motionReferenceWeight, float64, int) {
+	expected []motionReferenceWeight,
+) ([]motionReferenceWeight, float64, int, *motionReference) {
 	type near struct {
 		index    int32
 		distance float32
 	}
 	var nearest [motionMapNeighbours]near
+	var matched *motionReference
+	seamDistance := m.fromMetres(motionSeamDistance)
+	matchLimit := seamDistance * seamDistance
 	count := 0
 	cell := motionCell(x, y, z, m.fromMetres(motionMapCell))
 	for dx := int32(-1); dx <= 1; dx++ {
@@ -1212,6 +1297,10 @@ func (m *CharacterMotion) referenceWeights(
 					}
 					ex, ey, ez := ref.position[0]-x, ref.position[1]-y, ref.position[2]-z
 					distance := ex*ex + ey*ey + ez*ez
+					if len(expected) >= 2 && float64(distance) <= matchLimit && ref.matchesBlend(expected) {
+						matched = ref
+						matchLimit = float64(distance)
+					}
 					if count == len(nearest) && distance >= nearest[count-1].distance {
 						continue
 					}
@@ -1228,7 +1317,7 @@ func (m *CharacterMotion) referenceWeights(
 
 	out = out[:0]
 	if count == 0 {
-		return out, 0, -1
+		return out, 0, -1, nil
 	}
 	total := 0.0
 	softening := m.fromMetres(motionMapSoftening)
@@ -1251,7 +1340,7 @@ func (m *CharacterMotion) referenceWeights(
 	for i := range out {
 		out[i].weight /= total
 	}
-	return out, math.Sqrt(float64(nearest[0].distance)), int(m.refs[nearest[0].index].skin)
+	return out, math.Sqrt(float64(nearest[0].distance)), int(m.refs[nearest[0].index].skin), matched
 }
 
 // fallbackJoints returns the skin joints and the nodes no skin holds below a skin joint. The latter are the bones of

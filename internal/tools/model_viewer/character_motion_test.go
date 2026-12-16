@@ -1391,6 +1391,72 @@ stride = 32
 	}
 }
 
+func TestCharacterMotion_ExtendedJointGroup(t *testing.T) {
+	t.Parallel()
+
+	m := mirroredTestMotion(t)
+	m.skins = [][]int{{1, 0, 2}}
+	var original, repeated, interpolated MotionPalette
+	rigid := mirroredTestMotion(t)
+	rigid.skins = m.skins
+	for i := range m.refs {
+		r := &m.refs[i]
+		if r.nodes[0] != 1 {
+			continue
+		}
+
+		// Three rigid vertices on one joint and one on another interpolate to 75/25.
+		other := *r
+		other.nodes[0] = 0
+		rigid.refs = append(rigid.refs, *r, *r, other)
+		addTestVertices(&interpolated, [8]uint16{0, 1, 0, 0, 49151, 16384}, r.position)
+
+		weight := 0.75 + 15*r.position[1]
+		r.nodes[1] = 0
+		r.weights = [4]float32{weight, 1 - weight}
+		w := uint16(math.Round(float64(weight) * 65535))
+		addTestVertices(&original, [8]uint16{0, 1, 0, 0, w, 65535 - w}, r.position)
+	}
+	addTestVertices(&repeated, [8]uint16{0, 1, 0, 0, 49151, 16384},
+		[3]float32{-0.3, -1e-6, -1e-6}, [3]float32{-0.3, 1e-6, -1e-6}, [3]float32{-0.3, -1e-6, 1e-6})
+	for _, palette := range []*MotionPalette{&original, &repeated, &interpolated} {
+		for i := range 16 {
+			addTestVertices(palette, fullTestWeight(0), [3]float32{0.3, float32(i) * 0.001, 0})
+		}
+	}
+	for _, tc := range []struct {
+		name      string
+		reference MotionReference
+	}{
+		{name: "known draw", reference: MotionReference{palette: &motionDrawSkin{Skin: 0}}},
+		{name: "inferred skin"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			for _, test := range []struct {
+				name    string
+				motion  *CharacterMotion
+				palette MotionPalette
+				want    int32
+			}{
+				{"original weights", m, original, 1},
+				{"one original position across cell boundaries", m, repeated, 2},
+				{"interpolated weights only", rigid, interpolated, 2},
+			} {
+				test.palette.Reference = tc.reference
+				got, err := test.motion.MapPalettes(t.Context(), []MotionPalette{test.palette})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if got[0][0] != test.want {
+					t.Errorf("%s: group follows node %d, want %d", test.name, got[0][0], test.want)
+				}
+			}
+		})
+	}
+}
+
 func TestCharacterMotion_ReassignedDrawGroup(t *testing.T) {
 	t.Parallel()
 
