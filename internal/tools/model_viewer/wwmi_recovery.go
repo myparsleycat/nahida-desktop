@@ -22,7 +22,7 @@ const (
 	maxWwmiRecoveryBytes       = 64 * 1024 * 1024
 )
 
-var wwmiRecoveryFileRE = regexp.MustCompile(`(?i)^Components-(\d+(?:-\d+)*)\s+t=[0-9a-f]{8}\.dds$`)
+var wwmiRecoveryFileRE = regexp.MustCompile(`(?i)^Components-(\d+(?:-\d+)*)\s+t=[0-9a-f]{8}\.dds(?:\.zst)?$`)
 
 func recoverWwmiDumpTextures(inputFiles *modFiles,
 	ctx context.Context,
@@ -180,8 +180,17 @@ func setInferredWwmiDiffuse(mesh *modelViewerDirectMesh, file string) {
 }
 
 func newWwmiRecoveryInspector(inputFiles *modFiles, ctx context.Context, modDir string) func(string) *wwmiTextureHint {
+	return newWwmiRecoveryInspectorWithBudget(inputFiles, ctx, modDir, int64(maxWwmiRecoveryBytes))
+}
+
+func newWwmiRecoveryInspectorWithBudget(
+	inputFiles *modFiles,
+	ctx context.Context,
+	modDir string,
+	budget int64,
+) func(string) *wwmiTextureHint {
 	hints := make(map[string]*wwmiTextureHint)
-	remainingBytes := int64(maxWwmiRecoveryBytes)
+	remainingBytes := budget
 	return func(relative string) *wwmiTextureHint {
 		key := strings.ToLower(slashPath(relative))
 		if hint, ok := hints[key]; ok {
@@ -195,20 +204,38 @@ func newWwmiRecoveryInspector(inputFiles *modFiles, ctx context.Context, modDir 
 		if err != nil || !platform.SameOrChildPath(modDir, path) {
 			return nil
 		}
-		path, err = inputFiles.path(path)
+		// Recovery already has a 64 MiB aggregate budget; keep its historical per-candidate range.
+		// inspectionPath enforces this limit only for ephemeral compressed restores.
+		inspectionLimit := remainingBytes
+		if inspectionLimit <= 0 {
+			return nil
+		}
+		path, cleanup, decodedBytes, err := inputFiles.inspectionPath(ctx, path, inspectionLimit)
+		// Charge every byte emitted by a compressed restore, including partial output
+		// from a rejected candidate. Otherwise each failure can spend the full budget.
+		remainingBytes -= min(decodedBytes, remainingBytes)
 		if err != nil {
 			return nil
 		}
+		defer cleanup()
 		release, err := diskio.Acquire(ctx, path)
 		if err != nil {
 			return nil
 		}
 		defer release()
 		info, err := os.Stat(path)
-		if err != nil || !info.Mode().IsRegular() || info.Size() > remainingBytes {
+		if err != nil || !info.Mode().IsRegular() {
 			return nil
 		}
-		remainingBytes -= info.Size()
+		if decodedBytes == 0 {
+			// Plain resources retain their existing range and accounting behavior.
+			if info.Size() > remainingBytes {
+				return nil
+			}
+			remainingBytes -= info.Size()
+		} else if info.Size() != decodedBytes {
+			return nil
+		}
 		hint := inspectWwmiTextureHint(path)
 		hints[key] = hint
 		return hint

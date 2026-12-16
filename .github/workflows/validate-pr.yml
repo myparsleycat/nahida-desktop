@@ -1,0 +1,59 @@
+name: Validate desktop
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: ["feature/**"]
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Build, test, and lint
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - name: Keep temporary files and Go caches on the workspace drive
+        shell: pwsh
+        run: |
+          $goCache = Join-Path (Split-Path -Qualifier $env:GITHUB_WORKSPACE) 'go-cache'
+          @(
+            "TEMP=$env:RUNNER_TEMP"
+            "TMP=$env:RUNNER_TEMP"
+            "GOCACHE=$(Join-Path $goCache 'build')"
+            "GOMODCACHE=$(Join-Path $goCache 'mod')"
+          ) | Add-Content -LiteralPath $env:GITHUB_ENV -Encoding utf8
+
+      - name: Check out complete history
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v6
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+
+      - name: Install pinned Task
+        shell: pwsh
+        run: go install github.com/go-task/task/v3/cmd/task@v3.53.1
+
+      - name: Install JavaScript dependencies
+        shell: pwsh
+        run: pnpm install --frozen-lockfile
+
+      - name: Validate desktop
+        uses: ./.github/actions/validate-desktop

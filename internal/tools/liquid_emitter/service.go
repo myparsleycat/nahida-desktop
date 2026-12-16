@@ -138,7 +138,7 @@ func (s *Service) Apply(ctx context.Context, input ApplyInput) (Inspection, erro
 		if input.PID != nil {
 			sc.fields["targetPid"] = *input.PID
 		}
-		source, triangle, anchor, err := s.resolveAnchor(sc, input)
+		source, triangle, anchor, err := s.resolveAnchor(ctx, sc, input)
 		if err != nil {
 			return Inspection{}, err
 		}
@@ -252,6 +252,7 @@ func (s *Service) run(
 }
 
 func (s *Service) resolveAnchor(
+	ctx context.Context,
 	sc *scope,
 	input ApplyInput,
 ) (modelviewer.DrawSource, anchorTriangle, EmitterAnchor, error) {
@@ -260,7 +261,7 @@ func (s *Service) resolveAnchor(
 	if !ok || !platform.SameOrChildPath(sc.root, source.INIPath) {
 		return none, anchorTriangle{}, EmitterAnchor{}, infra.ContractError(ErrorViewerSession + ":" + input.MeshID)
 	}
-	indexOrder, err := source.TriangleVertices(input.FaceIndex)
+	indexOrder, err := source.TriangleVerticesContext(ctx, input.FaceIndex)
 	if err != nil {
 		return none, anchorTriangle{}, EmitterAnchor{}, err
 	}
