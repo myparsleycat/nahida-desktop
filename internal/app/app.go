@@ -81,7 +81,8 @@ func Run(icon []byte) (runErr error) {
 		_ = infra.ReportError(rt.log, err, "App", infra.Diagnostic{Operation: "register-fonts"})
 	}
 	rt.wallpaper = newWallpaperHost(font, rt)
-	browser := rt.browserWindowOptions(icon, font, func() bool { return uiApp.Dark() })
+	dark := func() bool { return uiApp.Dark() }
+	turnstile := rt.browserWindowOptions(appdata.WebViewDir, icon, font, dark)
 	uiApp = ui.NewApp(ui.Deps{
 		Events:       events,
 		Settings:     rt.setting,
@@ -101,7 +102,7 @@ func Run(icon []byte) (runErr error) {
 		XXMI:         rt.xxmi,
 		ReShade:      rt.reshade,
 		Drive:        rt.drive,
-		Turnstile:    browser.verifyTurnstile,
+		Turnstile:    turnstile.verifyTurnstile,
 		Backup:       rt.backup,
 		ModRuntime:   rt.modRuntime,
 		Input:        rt.input,
@@ -132,7 +133,7 @@ func Run(icon []byte) (runErr error) {
 	rt.window.Configure(rt.setting, rt.log, icon, uiApp, font, startElevatedHelper, func() {
 		rt.quitIfBackgroundDisabled("MainWindow")
 	})
-	rt.gameBananaLogin.Configure(browser, rt.log)
+	rt.gameBananaLogin.Configure(rt.browserWindowOptions(appdata.GameBananaWebViewDir, icon, font, dark), rt.log)
 	engine, err := selfupdate.New(selfupdate.Options{
 		GitHub:     rt.github,
 		Provenance: rt.provenance,
