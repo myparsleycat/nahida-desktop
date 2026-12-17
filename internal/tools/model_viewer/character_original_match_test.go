@@ -131,6 +131,24 @@ func TestMatchCharacterOriginalSplitEyeCoveredTogether(t *testing.T) {
 		!slices.Equal(match.HeadReplacements[1], []int{0, 1}) {
 		t.Errorf("conditional eye coverage: heads %v, replacements %v", match.HeadParts, match.HeadReplacements)
 	}
+
+	original.Parts = append(original.Parts, originalTestPart(OriginalRoleBrow, 1, 0.3))
+	match, err = MatchCharacterOriginal(t.Context(), original, []OriginalMatchMesh{{
+		Positions:  slices.Concat(iris.Positions[:30], shadow.Positions, original.Parts[2].Positions[:24]),
+		Conditions: conditions,
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(match.HeadParts, []int{0, 1, 2}) ||
+		!slices.Equal(match.HeadReplacements[0], []int{0}) ||
+		!slices.Equal(match.HeadReplacements[1], []int{0}) {
+		t.Errorf(
+			"conditional draw spanning eye layers: heads %v, replacements %v",
+			match.HeadParts,
+			match.HeadReplacements,
+		)
+	}
 }
 
 func TestEFMIFaceBrowCoverage(t *testing.T) {

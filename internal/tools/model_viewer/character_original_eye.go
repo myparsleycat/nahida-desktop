@@ -48,7 +48,7 @@ func (t *Service) layerOriginalEyes(
 ) error {
 	maps := map[string]*image.NRGBA{}
 	parts := make([]CharacterOriginalPart, 0, len(original.Parts))
-	for index, part := range original.Parts {
+	for _, part := range original.Parts {
 		texture, ok := part.Textures[zenlessEyeColorSlot]
 		if !ok || part.eyeColumns == nil {
 			parts = append(parts, part)
@@ -80,7 +80,7 @@ func (t *Service) layerOriginalEyes(
 		split := splitEyeLayers(part, lut)
 		if len(split) > 1 {
 			for i := range split {
-				split[i].splitFrom = index + 1
+				split[i].splitFrom = len(parts) + 1
 			}
 		}
 		parts = append(parts, split...)

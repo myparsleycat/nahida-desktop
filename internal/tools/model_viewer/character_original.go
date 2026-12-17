@@ -141,7 +141,7 @@ type CharacterOriginalPart struct {
 
 	// eyeColumns holds, per vertex, the column of the eye colour map's top row that tints it, or noEyeColumn.
 	eyeColumns []uint8
-	// splitFrom is one more than the index, before splitting, of the part this one was split from, or 0.
+	// splitFrom is the first layer's one-based index in Parts, or zero for an unsplit part.
 	splitFrom int
 }
 

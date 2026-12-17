@@ -3,6 +3,8 @@ package modelviewer
 import (
 	"encoding/binary"
 	"math"
+
+	"github.com/x448/float16"
 )
 
 const (
@@ -181,6 +183,7 @@ func detectModelViewerUVBest(data []byte, vertexStride, baseOffset, texcoordStri
 	}
 
 	var strict, tiled modelViewerUVScore
+	var halfCoverage float64
 	var wrappedAreaSquared float64
 	step := max(1, total/4096)
 	for _, relative := range []int{0, 4} {
@@ -223,13 +226,22 @@ func detectModelViewerUVBest(data []byte, vertexStride, baseOffset, texcoordStri
 			wideCoverage := float64(wide.count) / float64(sampled)
 			strict.consider(offset, format, normal, normalCoverage)
 			tiled.consider(offset, format, wide, wideCoverage)
-			if afterColor && float64(wrapped.count)/float64(sampled) >= modelViewerUVMinCoverage &&
-				float64(negative)/float64(sampled) > 1-modelViewerUVMinCoverage {
-				wrappedAreaSquared = wrapped.areaSquared()
+			if afterColor {
+				halfCoverage = wideCoverage
+				if float64(wrapped.count)/float64(sampled) >= modelViewerUVMinCoverage &&
+					float64(negative)/float64(sampled) > 1-modelViewerUVMinCoverage {
+					wrappedAreaSquared = wrapped.areaSquared()
+				}
 			}
 		}
 	}
 
+	if texcoordStride >= 16 && halfCoverage >= modelViewerUVMinCoverage &&
+		(!strict.live || strict.format == modelViewerFloatUVFormat) &&
+		repeatsHalfUV(data, vertexStride, baseOffset+4, step) &&
+		(strict.offset == baseOffset+4 || !modelViewerHasLeadingUV(data, vertexStride, baseOffset, step)) {
+		return baseOffset + 4, modelViewerHalfUVFormat
+	}
 	if strict.format != "" {
 		if wrappedAreaSquared > strict.stats.areaSquared() &&
 			!modelViewerHasLeadingUV(data, vertexStride, baseOffset, step) &&
@@ -245,6 +257,27 @@ func detectModelViewerUVBest(data []byte, vertexStride, baseOffset, texcoordStri
 		return baseOffset + 4, modelViewerHalfUVFormat
 	}
 	return baseOffset, modelViewerHalfUVFormat
+}
+
+// Some draws copy half2 UV0 into float2 UV1. Reading across both as float2 can score
+// higher on range alone when other draws tile UV0. Constant padding is not a UV copy.
+func repeatsHalfUV(data []byte, stride, offset, step int) bool {
+	var repeated modelViewerUVStats
+	sampled := 0
+	for vertex := 0; vertex < len(data)/stride; vertex += step {
+		sampled++
+		row := data[vertex*stride+offset:]
+		u := float16.Fromfloat32(math.Float32frombits(binary.LittleEndian.Uint32(row[4:])))
+		v := float16.Fromfloat32(math.Float32frombits(binary.LittleEndian.Uint32(row[8:])))
+		if u.Bits() != binary.LittleEndian.Uint16(row) || v.Bits() != binary.LittleEndian.Uint16(row[2:]) {
+			continue
+		}
+		x, y := float64(u.Float32()), float64(v.Float32())
+		if math.Abs(x) <= modelViewerTiledUVLimit && math.Abs(y) <= modelViewerTiledUVLimit {
+			repeated.add(x, y)
+		}
+	}
+	return repeated.count*4 >= sampled && repeated.areaSquared() > 0
 }
 
 // Some ZZMI exports expand the four UNORM8 color channels to floats before UV0.

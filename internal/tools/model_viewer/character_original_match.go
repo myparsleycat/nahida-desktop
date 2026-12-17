@@ -281,6 +281,11 @@ func indexOriginalVertices(parts []CharacterOriginalPart, radius float64) origin
 		if part.Role == OriginalRoleOverlay {
 			continue
 		}
+
+		// Layers split for blending still share one material and vote for the same source draw.
+		if part.splitFrom != 0 {
+			p = part.splitFrom - 1
+		}
 		for v := range len(part.Positions) / 3 {
 			at := [3]float32(part.Positions[v*3:])
 			cell := motionCell(at[0], at[1], at[2], radius)

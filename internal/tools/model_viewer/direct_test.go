@@ -665,6 +665,44 @@ func TestDetectModelViewerUVBestWrappedHalfAfterColor(t *testing.T) {
 	}
 }
 
+func TestModelViewerGeometryKeepsHalfUVBeforeFloatCopy(t *testing.T) {
+	const stride = 40 + 24
+	data := make([]byte, 24*stride)
+	var want []float32
+	for i := range 24 {
+		row := data[i*stride:]
+		u, v := float32(i%4+1)/4, float32(i/4+1)/8
+		if i == 23 {
+			v = -0.125
+		}
+		want = append(want, u, v)
+		binary.LittleEndian.PutUint32(row, math.Float32bits(u))
+		binary.LittleEndian.PutUint32(row[4:], math.Float32bits(v))
+		binary.LittleEndian.PutUint32(row[40:], 0x00008080)
+		binary.LittleEndian.PutUint16(row[44:], modelViewerFloatToHalfBits(u))
+		binary.LittleEndian.PutUint16(row[46:], modelViewerFloatToHalfBits(v))
+		if i < 12 {
+			u, v = 0, 1
+		}
+		binary.LittleEndian.PutUint32(row[48:], math.Float32bits(u))
+		binary.LittleEndian.PutUint32(row[52:], math.Float32bits(v))
+	}
+	mesh := extractTestUVGeometry(t, data, 24, []uint32{0, 1, 23})
+	if !slices.Equal(mesh.Texcoord0, want) {
+		t.Fatalf("UV = %v, want %v", mesh.Texcoord0, want)
+	}
+
+	// With more than 5% of UV0 far outside the atlas, only the packed color passes the strict range check.
+	for i := range 2 {
+		want[2*i+1] = -14.25
+		binary.LittleEndian.PutUint16(data[i*stride+46:], modelViewerFloatToHalfBits(want[2*i+1]))
+	}
+	mesh = extractTestUVGeometry(t, data, 24, []uint32{0, 1, 23})
+	if !slices.Equal(mesh.Texcoord0, want) || len(mesh.Color0) == 0 {
+		t.Fatalf("tiled UV = %v, want %v after vertex colors", mesh.Texcoord0, want)
+	}
+}
+
 func TestDetectModelViewerUVBestIgnoresOutliers(t *testing.T) {
 	const stride, vertices = 20, 48
 	for _, test := range []struct {
