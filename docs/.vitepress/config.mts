@@ -10,7 +10,7 @@ function navigation(lang: "en" | "ko" | "ja" | "zh-CN"): DefaultTheme.Config {
         page(text, path + "#" + encodeURIComponent(anchor.normalize("NFD")));
 
     const start = page(label("Getting started", "시작하기", "はじめに", "快速开始"), "/guide/getting-started");
-    const features = page(label("Features", "상세 기능", "機能一覧", "功能一览"), "/features/index");
+    const features = page(label("Features", "상세 기능", "機能一覧", "功能一览"), "/features/");
     const help = page(label("Troubleshooting", "문제 해결", "トラブルシューティング", "故障排查"), "/guide/troubleshooting");
     const mods = "/features/mod-manager/";
     const xxmi = "/others/set-up-xxmi";
@@ -37,15 +37,15 @@ function navigation(lang: "en" | "ko" | "ja" | "zh-CN"): DefaultTheme.Config {
                 ],
             },
             {
-                ...page(label("Mod Manager", "모드 매니저", "MOD マネージャー", "模组管理器"), mods + "index"),
+                ...page(label("Mod Manager", "모드 매니저", "MOD マネージャー", "模组管理器"), mods),
                 collapsed: true,
                 items: [
                     page(label("Manage games", "게임 관리", "ゲーム管理", "游戏管理"), mods + "games"),
-                    section(mods + "index", label("Add mods", "모드 추가", "MOD を追加", "添加模组"),
+                    section(mods, label("Add mods", "모드 추가", "MOD を追加", "添加模组"),
                         label("add-mods", "모드-추가", "mod-を追加", "添加模组")),
-                    section(mods + "index", label("Group by", "폴더 분류", "フォルダーの分類", "文件夹分组"), "group-by"),
-                    section(mods + "index", label("Search", "검색", "検索", "搜索"), "search"),
-                    section(mods + "index", label("Key bindings", "단축키 변경", "キー設定", "快捷键"), "keys"),
+                    section(mods, label("Group by", "폴더 분류", "フォルダーの分類", "文件夹分组"), "group-by"),
+                    section(mods, label("Search", "검색", "検索", "搜索"), "search"),
+                    section(mods, label("Key bindings", "단축키 변경", "キー設定", "快捷键"), "keys"),
                     page(label("Previews", "미리보기", "プレビュー", "预览"), mods + "previews"),
                     page(label("Presets", "프리셋", "プリセット", "预设"), mods + "presets"),
                     section(mods + "presets", label("Toggle presets", "토글 프리셋", "トグルプリセット", "切换状态预设"), "toggle-presets"),
