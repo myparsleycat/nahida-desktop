@@ -329,14 +329,19 @@ func (x *XXMI) latestSignedLibsVersion(
 	if client == nil {
 		return "", errors.New("XXMI settings store is not configured")
 	}
-	pkg, err := client.XXMIPackages.Get(ctx, "xxmi-libs")
+	include, err := includePrereleases(ctx, client)
 	if err != nil {
 		return "", err
 	}
-	if pkg == nil || pkg.LatestVersion == nil || strings.TrimSpace(*pkg.LatestVersion) == "" {
+	pkg, err := packageUpdateState(ctx, client, "xxmi-libs", include)
+	if err != nil {
+		return "", err
+	}
+	latest, skipped, downgrade := packageVersions(pkg)
+	if latest == "" {
 		releases, err := x.ListReleases(ctx, "xxmi-libs")
 		if err == nil && len(releases) > 0 {
-			return selectLibsVersion(releases[0].Version, "", "", deployed, cacheVerified), nil
+			return selectLibsVersion(releases[0].Version, skipped, downgrade, deployed, cacheVerified), nil
 		}
 		if deployed != "" {
 			return deployed, nil
@@ -349,7 +354,6 @@ func (x *XXMI) latestSignedLibsVersion(
 		}
 		return "", errors.New("XXMI libraries latest version is unknown")
 	}
-	latest, skipped, downgrade := packageVersions(pkg)
 	return selectLibsVersion(latest, skipped, downgrade, deployed, cacheVerified), nil
 }
 

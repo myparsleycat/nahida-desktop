@@ -113,18 +113,53 @@ func updateRunOf(ctx context.Context) (int64, bool) {
 	return run, ok
 }
 
+func packageUpdateState(ctx context.Context, client *db.Client, pkg string, include bool) (*db.XXMIPackageRow, error) {
+	state, err := client.XXMIPackages.Get(ctx, pkg)
+	if state != nil && state.IncludePrereleases != include {
+		state.LatestVersion, state.LatestReleaseNotes = nil, nil
+		state.UpdateCheckTime = 0
+	}
+	return state, err
+}
+
+var errPrereleaseSettingChanged = errors.New("XXMI prerelease setting changed during update check")
+
 func (x *XXMI) CheckUpdates(ctx context.Context, force bool) ([]UpdateStatus, error) {
 	ctx = infra.WithGitHubOperation(ctx, "xxmi-check-updates")
-	x.mu.RLock()
-	client := x.client
-	x.mu.RUnlock()
-	if client == nil {
-		return nil, errors.New("XXMI settings store is not configured")
+	client, err := x.settingsClient()
+	if err != nil {
+		return nil, err
 	}
+
 	// The external launcher tracks and installs its own package updates.
 	if mode, err := launcherMode(ctx, client); err != nil || mode == LauncherExternal {
 		return []UpdateStatus{}, err
 	}
+
+	for {
+		include, err := includePrereleases(ctx, client)
+		if err != nil {
+			return nil, err
+		}
+		statuses, err := x.checkUpdates(ctx, client, force, include)
+		if !errors.Is(err, errPrereleaseSettingChanged) {
+			return statuses, err
+		}
+	}
+}
+
+func (x *XXMI) checkUpdates(ctx context.Context, client *db.Client, force, include bool) ([]UpdateStatus, error) {
+	checkSetting := func() error {
+		current, err := includePrereleases(ctx, client)
+		if err != nil {
+			return err
+		}
+		if current != include {
+			return errPrereleaseSettingChanged
+		}
+		return nil
+	}
+
 	rows, err := client.XXMIImporters.List(ctx)
 	if err != nil {
 		return nil, err
@@ -162,7 +197,7 @@ func (x *XXMI) CheckUpdates(ctx context.Context, force bool) ([]UpdateStatus, er
 		}
 	}
 	for pkg := range packages {
-		state, err := client.XXMIPackages.Get(ctx, pkg)
+		state, err := packageUpdateState(ctx, client, pkg, include)
 		if err != nil {
 			return nil, err
 		}
@@ -171,7 +206,7 @@ func (x *XXMI) CheckUpdates(ctx context.Context, force bool) ([]UpdateStatus, er
 		}
 		var responseInfo infra.GitHubResponseInfo
 		checkCtx := infra.WithGitHubResponseInfo(ctx, &responseInfo)
-		releases, err := x.listReleases(checkCtx, pkg, force)
+		releases, err := x.listReleases(checkCtx, pkg, force, &include)
 		if err != nil {
 			err = infra.ReportError(x.log, err, "XXMI.CheckUpdates", infra.Diagnostic{
 				Operation: "check-updates", Stage: "release-metadata",
@@ -185,12 +220,18 @@ func (x *XXMI) CheckUpdates(ctx context.Context, force bool) ([]UpdateStatus, er
 			}
 			return nil, fmt.Errorf("check %s updates: %w", pkg, err)
 		}
+		if err := checkSetting(); err != nil {
+			return nil, err
+		}
 		if state == nil {
 			state = &db.XXMIPackageRow{Package: pkg}
 		}
+		state.IncludePrereleases = include
 		if len(releases) > 0 {
 			state.LatestVersion = &releases[0].Version
 			state.LatestReleaseNotes = &releases[0].Notes
+		} else {
+			state.LatestVersion, state.LatestReleaseNotes = nil, nil
 		}
 		if !responseInfo.FetchedAt.IsZero() {
 			state.UpdateCheckTime = responseInfo.FetchedAt.Unix()
@@ -201,7 +242,7 @@ func (x *XXMI) CheckUpdates(ctx context.Context, force bool) ([]UpdateStatus, er
 	}
 	states := make(map[string]*db.XXMIPackageRow, len(packages))
 	for pkg := range packages {
-		state, err := client.XXMIPackages.Get(ctx, pkg)
+		state, err := packageUpdateState(ctx, client, pkg, include)
 		if err != nil {
 			return nil, err
 		}
@@ -347,6 +388,9 @@ func (x *XXMI) CheckUpdates(ctx context.Context, force bool) ([]UpdateStatus, er
 		}
 		return cmp.Compare(a.Package, b.Package)
 	})
+	if err := checkSetting(); err != nil {
+		return nil, err
+	}
 	if x.eventEmit != nil {
 		x.eventEmit("xxmi:updates", statuses)
 	}
@@ -408,7 +452,7 @@ func (x *XXMI) newestCachedPackageVersion(pkg string) string {
 	latest := ""
 	for _, entry := range entries {
 		version := entry.Name()
-		if !entry.IsDir() || !semver.IsValid("v"+version) {
+		if !entry.IsDir() || strings.Contains(version, ".tmp-") || !semver.IsValid("v"+version) {
 			continue
 		}
 		if latest == "" || semver.Compare("v"+version, "v"+latest) > 0 {
@@ -511,7 +555,11 @@ func (x *XXMI) SkipVersion(ctx context.Context, pkg, version string) error {
 	if client == nil {
 		return errors.New("XXMI settings store is not configured")
 	}
-	state, err := client.XXMIPackages.Get(ctx, pkg)
+	include, err := includePrereleases(ctx, client)
+	if err != nil {
+		return err
+	}
+	state, err := packageUpdateState(ctx, client, pkg, include)
 	if err != nil {
 		return err
 	}

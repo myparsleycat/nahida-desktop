@@ -89,6 +89,7 @@ var TableSpecs = []TableSpec{
 			{Name: "package", Type: TypeText, PrimaryKey: true, NotNull: true},
 			{Name: "latest_version", Type: TypeText},
 			{Name: "latest_release_notes", Type: TypeText},
+			{Name: "include_prereleases", Type: TypeInteger, Boolean: true},
 			{Name: "update_check_time", Type: TypeInteger, NotNull: true, DefaultSQL: sqlDefault("0")},
 			{Name: "skipped_version", Type: TypeText},
 			{Name: "downgrade_version", Type: TypeText},

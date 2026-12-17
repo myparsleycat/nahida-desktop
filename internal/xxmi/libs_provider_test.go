@@ -101,10 +101,10 @@ func newProviderTestService(
 	assets := map[string]providerTestRelease{}
 	attestations := map[string][]byte{}
 	for _, release := range releases {
+		entry := map[string]any{
+			"tag_name": release.tag, "prerelease": release.prerelease, "assets": []map[string]any{},
+		}
 		if release.signed {
-			entry := map[string]any{
-				"tag_name": release.tag, "prerelease": release.prerelease, "assets": []map[string]any{},
-			}
 			if release.data != nil {
 				name := "XXMI-PACKAGE-" + release.tag + ".zip"
 				url := github.ReleaseFileURL(libsRepo, release.tag, name)
@@ -127,7 +127,6 @@ func newProviderTestService(
 			attestations["sha256:"+hashBytes(release.data)] = []byte(fmt.Sprintf(`{"attestations":[{"bundle":%s}]}`,
 				providerTestAttestation(release.data, cmp.Or(release.attestedTag, release.tag), files)))
 		}
-		entry := map[string]any{"tag_name": release.tag, "assets": []map[string]any{}}
 		if !release.noAsset {
 			listedAssets := []map[string]any{{
 				"name": "d3d11.dll", "browser_download_url": providerTestAssetURL(release.tag),
@@ -921,6 +920,9 @@ func TestFirstProviderDeploymentKeepsCachedRelease(t *testing.T) {
 	if _, err := service.ensureProviderDLL(ctx, spec, "0.2.0"); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.Mkdir(providerTestCache(t, service, "2.0.0-rc.1.tmp-1234"), 0o700); err != nil {
+		t.Fatal(err)
+	}
 	resolveIn := func(importer string, skipped *string) string {
 		t.Helper()
 		latest := "0.3.0"
@@ -984,6 +986,14 @@ func TestFirstProviderDeploymentKeepsCachedRelease(t *testing.T) {
 	))
 	if got := resolveIn(deployed, nil); got != "0.3.0" {
 		t.Fatalf("release with the update cached without provenance = %q", got)
+	}
+
+	include := "true"
+	if err := client.Settings.Upsert(ctx, "xxmi_include_prereleases", &include); err != nil {
+		t.Fatal(err)
+	}
+	if got := resolveIn(deployed, &skipped); got != "0.2.0" {
+		t.Fatalf("skipped cached update after changing prerelease setting = %q", got)
 	}
 }
 
@@ -1130,13 +1140,13 @@ func TestMigrateCustomDLLSignedPinsKeepsSignedLibraries(t *testing.T) {
 	ctx := context.Background()
 	service, _, _ := newProviderTestService(t, nil)
 	shared := useTestSharedCustomDLL(t, service)
-	save := func(key, provider string) {
+	save := func(key, provider, pin string) {
 		t.Helper()
 		cfg, err := DefaultImporterConfig(key, t.TempDir())
 		if err != nil {
 			t.Fatal(err)
 		}
-		cfg.Enabled, cfg.LibsProvider, cfg.XXMIVersion = true, provider, VersionPin{Pinned: "1.3.5"}
+		cfg.Enabled, cfg.LibsProvider, cfg.XXMIVersion = true, provider, VersionPin{Pinned: pin}
 		cfg.Migoto.UnsafeMode = true
 		if err := service.SaveImporterConfig(ctx, key, cfg); err != nil {
 			t.Fatal(err)
@@ -1144,8 +1154,9 @@ func TestMigrateCustomDLLSignedPinsKeepsSignedLibraries(t *testing.T) {
 	}
 	// GIMI launches the shared custom DLL over the signed release its pin names. SRMI is in unsafe mode with no
 	// DLL of its own, so the fork's DLL is what it launches.
-	save("GIMI", "")
-	save("SRMI", defaultLibsProvider)
+	save("GIMI", "", "1.3.5")
+	save("SRMI", defaultLibsProvider, "1.3.5")
+	save("ZZMI", "", "2.0.0-rc.1")
 
 	if err := service.MigrateCustomDLLSignedPins(ctx); err != nil {
 		t.Fatal(err)
@@ -1161,6 +1172,10 @@ func TestMigrateCustomDLLSignedPinsKeepsSignedLibraries(t *testing.T) {
 	srmi, err := service.GetImporterConfig(ctx, "SRMI")
 	if err != nil || srmi.LibsProvider != defaultLibsProvider {
 		t.Fatalf("SRMI provider = %q, err = %v", srmi.LibsProvider, err)
+	}
+	zzmi, err := service.GetImporterConfig(ctx, "ZZMI")
+	if err != nil || zzmi.LibsProvider != "" || zzmi.XXMIVersion.Pinned != "2.0.0-rc.1" {
+		t.Fatalf("ZZMI provider = %q, version = %+v, err = %v", zzmi.LibsProvider, zzmi.XXMIVersion, err)
 	}
 }
 
@@ -1269,6 +1284,45 @@ func TestCheckUpdatesTracksProviderDLL(t *testing.T) {
 	}
 	if err := service.SkipVersion(ctx, providerTestPackage, "0.2.0"); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestCheckUpdatesAppliesPrereleaseSetting(t *testing.T) {
+	ctx := t.Context()
+	service, client, _ := newProviderTestService(t, []providerTestRelease{
+		{tag: "v2.1.0-rc.2", prerelease: true},
+		{tag: "v2.1.0-rc.10", prerelease: true},
+		{tag: "v2.0.0"},
+	})
+	cfg, err := DefaultImporterConfig("GIMI", t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Enabled = true
+	if err := service.SaveImporterConfig(ctx, "GIMI", cfg); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, include := range []bool{false, true, false} {
+		value := strconv.FormatBool(include)
+		if err := client.Settings.Upsert(ctx, "xxmi_include_prereleases", &value); err != nil {
+			t.Fatal(err)
+		}
+		statuses, err := service.CheckUpdates(ctx, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := "2.0.0"
+		if include {
+			want = "2.1.0-rc.10"
+		}
+		index := slices.IndexFunc(
+			statuses,
+			func(status UpdateStatus) bool { return status.Package == providerTestPackage },
+		)
+		if index < 0 || statuses[index].LatestVersion != want {
+			t.Fatalf("include prereleases = %t, want %s, statuses = %+v", include, want, statuses)
+		}
 	}
 }
 
@@ -2595,8 +2649,22 @@ func TestSelfContainedProviderReleaseNeedsNoSignedLibraries(t *testing.T) {
 		companions: map[string][]byte{providerLoaderName: loader, providerCompilerName: compiler},
 	}
 
-	t.Run("deploys", func(t *testing.T) {
-		service, _, _ := newProviderTestService(t, []providerTestRelease{release})
+	deploy := func(t *testing.T, candidate providerTestRelease) {
+		t.Helper()
+		service, client, _ := newProviderTestService(t, []providerTestRelease{candidate})
+		if candidate.prerelease {
+			on := "true"
+			if err := client.Settings.Upsert(ctx, "xxmi_include_prereleases", &on); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		version := normalizeVersion(candidate.tag)
+		spec, _ := lookupLibsProvider(defaultLibsProvider)
+		if signed, err := service.signedPin(ctx, spec, version); err != nil || signed != "" {
+			t.Errorf("signed pin = %q, err = %v", signed, err)
+		}
+
 		service.findProcess = noGameProcess
 		folder := filepath.Join(t.TempDir(), "GIMI")
 		writeTestFile(t, filepath.Join(folder, "d3dx.ini"), []byte("[Loader]"))
@@ -2613,7 +2681,7 @@ func TestSelfContainedProviderReleaseNeedsNoSignedLibraries(t *testing.T) {
 		}
 
 		manifest, ok := readXXMIRuntimeManifest(folder)
-		if want := providerTestPackage + "@2.0.0"; !ok || manifest.Source != want || manifest.Provider != want {
+		if want := providerTestPackage + "@" + version; !ok || manifest.Source != want || manifest.Provider != want {
 			t.Fatalf("runtime manifest = %+v", manifest)
 		}
 		assertFileContent(t, filepath.Join(folder, customDLLName), string(image))
@@ -2624,7 +2692,7 @@ func TestSelfContainedProviderReleaseNeedsNoSignedLibraries(t *testing.T) {
 
 		// The launch takes the loader from the release and checks the compiler against it.
 		launched := deployment.provider.launchFile(providerLoaderName)
-		if launched.Path != filepath.Join(providerTestCache(t, service, "2.0.0"), providerLoaderName) ||
+		if launched.Path != filepath.Join(providerTestCache(t, service, version), providerLoaderName) ||
 			launched.SHA256 != hashBytes(loader) {
 			t.Fatalf("loader = %+v", launched)
 		}
@@ -2634,6 +2702,26 @@ func TestSelfContainedProviderReleaseNeedsNoSignedLibraries(t *testing.T) {
 			providerCompilerName: deployment.provider.files[providerCompilerName],
 		}
 		if err := validateXXMIRuntimeFiles(folder, "", verified); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	rc := release
+	rc.tag, rc.prerelease = "v2.0.0-rc.1", true
+	t.Run("deploys", func(t *testing.T) { deploy(t, release) })
+	t.Run("deploys prerelease", func(t *testing.T) { deploy(t, rc) })
+
+	t.Run("pinned prerelease with prerelease updates disabled", func(t *testing.T) {
+		service, _, _ := newProviderTestService(t, []providerTestRelease{rc})
+		cfg, err := DefaultImporterConfig("GIMI", t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		cfg.XXMIVersion = VersionPin{Pinned: "2.0.0-rc.1"}
+		if err := service.EnsurePinnedLibs(ctx, cfg); err != nil {
+			t.Errorf("unexpected signed dependency: %v", err)
+		}
+		if err := service.EnsureLibsProvider(ctx, defaultLibsProvider, cfg.XXMIVersion.Pinned); err != nil {
 			t.Fatal(err)
 		}
 	})
@@ -2730,6 +2818,8 @@ func TestProviderVersionAtLeast(t *testing.T) {
 		{"1.2.2-nhd.x", false},
 		// Releases without the mark replaced the marked ones from 2.0.0 on.
 		{"2.0.0", true},
+		{"v2.1.0-rc.1", true},
+		{"2.0.0-rc.01", false},
 		{"1.2.2", false},
 		{"2.0", false},
 	}
@@ -2743,6 +2833,9 @@ func TestProviderVersionAtLeast(t *testing.T) {
 		want             bool
 	}{
 		{"2.0.1", "2.0.0", true},
+		{"2.0.0-alpha.1", "2.0.0", true},
+		{"2.1.0-beta.2+build.3", "2.1.0", true},
+		{"2.0.0-rc.1", "2.0.1", false},
 		{"2.0.0", "2.0.1", false},
 		{"1.2.2-nhd.31", "2.0.0", false},
 	}

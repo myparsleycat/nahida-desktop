@@ -71,7 +71,7 @@ type libsProviderSpec struct {
 	// versionMark separates the signed libraries version a provider release is built on from the provider's
 	// own revision, as in "1.2.2-nhd.1".
 	versionMark string
-	// unmarkedSince is the first provider release tagged without the version mark. Those releases are versioned
+	// unmarkedSince is the first base version without the version mark, including its prereleases. These are versioned
 	// apart from the signed releases and ship providerRuntimeFiles, so they deploy without a signed release. A
 	// signed runtime or injector that the shared version holds to one of them deploys the latest signed release.
 	// A pin below it names a signed release, as pins of the provider may.
@@ -344,8 +344,7 @@ func signedLibsVersion(version string) string {
 // unmarkedSince on counts. A release list that cannot be read is an error, since either answer may be wrong.
 func (x *XXMI) unmarkedProviderRelease(ctx context.Context, spec libsProviderSpec, version string) (bool, error) {
 	version = normalizeVersion(version)
-	if spec.unmarkedSince == "" || signedLibsVersion(version) != version || !semver.IsValid("v"+version) ||
-		semver.Compare("v"+version, "v"+spec.unmarkedSince) < 0 {
+	if !spec.selfContained(version) {
 		return false, nil
 	}
 	if root, err := x.cacheRoot(); err == nil {
@@ -356,12 +355,15 @@ func (x *XXMI) unmarkedProviderRelease(ctx context.Context, spec libsProviderSpe
 			return true, nil
 		}
 	}
-	releases, err := x.ListReleases(ctx, spec.overlayPackage)
+
+	// A pin still names the same release after prerelease updates are disabled.
+	ctx = infra.WithGitHubOperation(ctx, "xxmi-list-releases")
+	releases, err := x.github.CachedReleases(infra.WithGitHubStaleFallback(ctx), spec.repo, false)
 	if err != nil {
 		return false, fmt.Errorf("resolve %s %s: %w", spec.overlayPackage, version, err)
 	}
-	return slices.ContainsFunc(releases, func(release ReleaseInfo) bool {
-		return release.Version == version
+	return slices.ContainsFunc(releases, func(release github.Release) bool {
+		return normalizeVersion(release.TagName) == version
 	}), nil
 }
 
@@ -1030,8 +1032,7 @@ func (x *XXMI) MigrateCustomDLLSignedPins(ctx context.Context) error {
 			if err != nil {
 				return err
 			}
-			if spec.overlayPackage == "" || strings.Contains(pin, spec.versionMark) ||
-				spec.unmarkedSince != "" && semver.Compare("v"+pin, "v"+spec.unmarkedSince) >= 0 {
+			if spec.overlayPackage == "" || strings.Contains(pin, spec.versionMark) || spec.selfContained(pin) {
 				return nil
 			}
 			if custom, err := x.launchesCustomDLL(ctx, cfg); err != nil || !custom {
@@ -1266,7 +1267,7 @@ func customDLLFeatures(declared string) DLLFeatures {
 // providerVersionAtLeast reports whether a provider release is minimum or newer: the signed libraries version
 // it is built on compared first, then the provider's own revision. Releases without the version mark replaced
 // the marked ones from unmarkedSince on, so each comes after every marked release and they compare by their own
-// version. An unparseable version is older than any.
+// base version. Prereleases share runtime and feature requirements with the corresponding stable release.
 func providerVersionAtLeast(spec libsProviderSpec, version, minimum string) bool {
 	type release struct {
 		unmarked bool
@@ -1277,12 +1278,20 @@ func providerVersionAtLeast(spec libsProviderSpec, version, minimum string) bool
 		if spec.versionMark == "" {
 			return release{}, false
 		}
-		signed, revision, marked := strings.Cut(normalizeVersion(value), spec.versionMark)
-		base, baseOK := dottedVersion(signed)
+		version, revision, marked := strings.Cut(normalizeVersion(value), spec.versionMark)
 		if !marked {
-			return release{unmarked: true, base: base}, baseOK && len(base) == 3 && spec.unmarkedSince != "" &&
-				semver.Compare("v"+signed, "v"+spec.unmarkedSince) >= 0
+			if spec.unmarkedSince == "" || !semver.IsValid("v"+version) {
+				return release{}, false
+			}
+			if i := strings.IndexAny(version, "-+"); i >= 0 {
+				version = version[:i]
+			}
+			base, ok := dottedVersion(version)
+			return release{unmarked: true, base: base}, ok && len(base) == 3 &&
+				semver.Compare("v"+version, "v"+spec.unmarkedSince) >= 0
 		}
+
+		base, baseOK := dottedVersion(version)
 		number, err := strconv.Atoi(revision)
 		if !baseOK || err != nil || number < 0 {
 			return release{}, false
@@ -1326,14 +1335,15 @@ func (x *XXMI) sharedDLLFollowers(ctx context.Context, client *db.Client) ([]str
 // providerPin moves a pinned libraries version of provider from to provider to: to the release built on the
 // same signed libraries, or to "" when to has none and the pin goes back to following the latest release.
 func (x *XXMI) providerPin(ctx context.Context, from, to libsProviderSpec, pinned string) (string, error) {
+	if from.id == to.id && to.overlayPackage != "" {
+		return x.providerRelease(ctx, to, pinned)
+	}
 	signed, err := x.signedPin(ctx, from, pinned)
 	switch {
 	case err != nil:
 		return "", err
 	case to.overlayPackage == "":
 		return signed, nil
-	case from.id == to.id:
-		return x.providerRelease(ctx, to, pinned)
 	case signed == "":
 		return "", nil
 	}
@@ -1344,6 +1354,13 @@ func (x *XXMI) providerPin(ctx context.Context, from, to libsProviderSpec, pinne
 // newest one built on the signed libraries the pin names. It is "" when the provider has neither.
 func (x *XXMI) providerRelease(ctx context.Context, spec libsProviderSpec, pin string) (string, error) {
 	if spec.versionMark != "" && strings.Contains(pin, spec.versionMark) {
+		return pin, nil
+	}
+	unmarked, err := x.unmarkedProviderRelease(ctx, spec, pin)
+	if err != nil {
+		return "", err
+	}
+	if unmarked {
 		return pin, nil
 	}
 	return x.providerReleaseOn(ctx, spec, pin, true)
@@ -1399,14 +1416,19 @@ func (x *XXMI) resolveProviderDLLVersion(
 	}
 	deployed := x.providerDLLBaseVersion(deployedProviderVersion(importerFolder, spec), spec)
 	cacheVerified := func(version string) bool { return x.verifiedProviderDLL(ctx, spec, version) }
-	pkg, err := client.XXMIPackages.Get(ctx, spec.overlayPackage)
+	include, err := includePrereleases(ctx, client)
 	if err != nil {
 		return "", err
 	}
-	if pkg == nil || pkg.LatestVersion == nil || strings.TrimSpace(*pkg.LatestVersion) == "" {
+	pkg, err := packageUpdateState(ctx, client, spec.overlayPackage, include)
+	if err != nil {
+		return "", err
+	}
+	latest, skipped, downgrade := packageVersions(pkg)
+	if latest == "" {
 		releases, err := x.ListReleases(ctx, spec.overlayPackage)
 		if err == nil && len(releases) > 0 {
-			return selectLibsVersion(releases[0].Version, "", "", deployed, cacheVerified), nil
+			return selectLibsVersion(releases[0].Version, skipped, downgrade, deployed, cacheVerified), nil
 		}
 		if deployed != "" {
 			return deployed, nil
@@ -1416,7 +1438,6 @@ func (x *XXMI) resolveProviderDLLVersion(
 		}
 		return "", fmt.Errorf("%s has no releases", spec.overlayPackage)
 	}
-	latest, skipped, downgrade := packageVersions(pkg)
 	return selectLibsVersion(latest, skipped, downgrade, deployed, cacheVerified), nil
 }
 

@@ -24,6 +24,10 @@ func (x *XXMI) builtinEnabledImporters(ctx context.Context) ([]EnabledImporter, 
 	if err != nil {
 		return nil, err
 	}
+	include, err := includePrereleases(ctx, client)
+	if err != nil {
+		return nil, err
+	}
 	out := make([]EnabledImporter, 0, len(rows))
 	for _, row := range rows {
 		var cfg ImporterConfig
@@ -39,7 +43,7 @@ func (x *XXMI) builtinEnabledImporters(ctx context.Context) ([]EnabledImporter, 
 			installed, installedSource = installedImporterPackage(cfg.ImporterFolder, spec)
 		}
 		selected, _ := PackageSource(row.Key, cfg)
-		pkg, err := client.XXMIPackages.Get(ctx, ImporterPackageID(row.Key, selected))
+		pkg, err := packageUpdateState(ctx, client, ImporterPackageID(row.Key, selected), include)
 		if err != nil {
 			return nil, err
 		}

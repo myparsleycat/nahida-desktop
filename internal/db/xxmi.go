@@ -68,20 +68,7 @@ ON CONFLICT("key") DO UPDATE SET "config" = excluded."config", "updated_at" = ex
 			}
 		}
 		for _, row := range packages {
-			if _, err := q.ExecContext(
-				ctx,
-				`INSERT INTO "xxmi_packages" ("package", "latest_version", "latest_release_notes", "update_check_time", "skipped_version", "updated_at")
-VALUES (?, ?, ?, ?, ?, ?)
-ON CONFLICT("package") DO UPDATE SET "latest_version" = excluded."latest_version", "latest_release_notes" = excluded."latest_release_notes",
-"update_check_time" = excluded."update_check_time", "skipped_version" = excluded."skipped_version",
-"downgrade_version" = CASE WHEN "latest_version" IS excluded."latest_version" THEN "downgrade_version" END, "updated_at" = excluded."updated_at"`,
-				row.Package,
-				argString(row.LatestVersion),
-				argString(row.LatestReleaseNotes),
-				row.UpdateCheckTime,
-				argString(row.SkippedVersion),
-				updatedAt,
-			); err != nil {
+			if err := upsertXXMIPackage(ctx, q, row, updatedAt); err != nil {
 				return err
 			}
 		}
@@ -150,6 +137,7 @@ type XXMIPackageRow struct {
 	Package            string
 	LatestVersion      *string
 	LatestReleaseNotes *string
+	IncludePrereleases bool
 	UpdateCheckTime    int64
 	SkippedVersion     *string
 	// DowngradeVersion is the latest release, older than the installed one, that the user installed as a
@@ -167,37 +155,51 @@ type XXMIPackagesStore struct{ c *Client }
 func (s XXMIPackagesStore) Get(ctx context.Context, pkg string) (*XXMIPackageRow, error) {
 	var row XXMIPackageRow
 	var latest, notes, skipped, downgrade, selected sql.NullString
-	err := s.c.db.QueryRowContext(ctx, `SELECT "package", "latest_version", "latest_release_notes", "update_check_time", "skipped_version", "downgrade_version", "selected_version", "updated_at" FROM "xxmi_packages" WHERE "package" = ?`, pkg).
-		Scan(&row.Package, &latest, &notes, &row.UpdateCheckTime, &skipped, &downgrade, &selected, &row.UpdatedAt)
+	var included sql.NullBool
+	err := s.c.db.QueryRowContext(ctx, `SELECT "package", "latest_version", "latest_release_notes", "include_prereleases",
+"update_check_time", "skipped_version", "downgrade_version", "selected_version", "updated_at"
+FROM "xxmi_packages" WHERE "package" = ?`, pkg).
+		Scan(&row.Package, &latest, &notes, &included, &row.UpdateCheckTime, &skipped, &downgrade, &selected, &row.UpdatedAt)
 	if isNoRows(err) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	row.LatestVersion = ptrString(latest)
-	row.LatestReleaseNotes = ptrString(notes)
-	row.SkippedVersion = ptrString(skipped)
+	if included.Valid {
+		row.IncludePrereleases = included.Bool
+		row.LatestVersion = ptrString(latest)
+		row.LatestReleaseNotes = ptrString(notes)
+	} else {
+		row.UpdateCheckTime = 0
+	}
 	row.DowngradeVersion = ptrString(downgrade)
+	row.SkippedVersion = ptrString(skipped)
 	row.SelectedVersion = ptrString(selected)
 	return &row, nil
 }
 
 func (s XXMIPackagesStore) Upsert(ctx context.Context, row XXMIPackageRow) error {
-	return s.c.exec(
+	return upsertXXMIPackage(ctx, s.c.db, row, time.Now().UTC().Format(time.RFC3339Nano))
+}
+
+func upsertXXMIPackage(ctx context.Context, q queryExec, row XXMIPackageRow, updatedAt string) error {
+	_, err := q.ExecContext(
 		ctx,
-		`INSERT INTO "xxmi_packages" ("package", "latest_version", "latest_release_notes", "update_check_time", "skipped_version", "updated_at")
-VALUES (?, ?, ?, ?, ?, ?)
+		`INSERT INTO "xxmi_packages" ("package", "latest_version", "latest_release_notes", "include_prereleases", "update_check_time", "skipped_version", "updated_at")
+VALUES (?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT("package") DO UPDATE SET "latest_version" = excluded."latest_version", "latest_release_notes" = excluded."latest_release_notes",
-"update_check_time" = excluded."update_check_time", "skipped_version" = excluded."skipped_version",
+"include_prereleases" = excluded."include_prereleases", "update_check_time" = excluded."update_check_time", "skipped_version" = excluded."skipped_version",
 "downgrade_version" = CASE WHEN "latest_version" IS excluded."latest_version" THEN "downgrade_version" END, "updated_at" = excluded."updated_at"`,
 		row.Package,
 		argString(row.LatestVersion),
 		argString(row.LatestReleaseNotes),
+		row.IncludePrereleases,
 		row.UpdateCheckTime,
 		argString(row.SkippedVersion),
-		time.Now().UTC().Format(time.RFC3339Nano),
+		updatedAt,
 	)
+	return err
 }
 
 // SetDowngradeVersion records version as the package's installed downgrade while it is still the latest release.

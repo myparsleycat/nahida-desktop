@@ -11,6 +11,7 @@ import (
 
 	"golang.org/x/mod/semver"
 
+	"nahida.live/desktop/internal/db"
 	"nahida.live/desktop/internal/github"
 	"nahida.live/desktop/internal/infra"
 )
@@ -77,9 +78,17 @@ func releaseInfo(release github.Release) ReleaseInfo {
 	}
 }
 
+func includePrereleases(ctx context.Context, client *db.Client) (bool, error) {
+	if client == nil {
+		return false, nil
+	}
+	value, err := client.Settings.GetValue(ctx, "xxmi_include_prereleases")
+	return value != nil && *value == "true", err
+}
+
 func (x *XXMI) ListReleases(ctx context.Context, pkg string) ([]ReleaseInfo, error) {
 	ctx = infra.WithGitHubOperation(ctx, "xxmi-list-releases")
-	releases, err := x.listReleases(infra.WithGitHubStaleFallback(ctx), pkg, false)
+	releases, err := x.listReleases(infra.WithGitHubStaleFallback(ctx), pkg, false, nil)
 	if err != nil {
 		return nil, infra.ReportError(x.log, err, "XXMI.ListReleases", infra.Diagnostic{
 			Operation: "list-releases", Stage: "release-metadata", Fields: map[string]any{"package": pkg},
@@ -125,7 +134,13 @@ func (x *XXMI) publishedPrerelease(ctx context.Context, pkg, version string) (bo
 	}), nil
 }
 
-func (x *XXMI) listReleases(ctx context.Context, pkg string, refresh bool) ([]ReleaseInfo, error) {
+// Update checks use one setting across packages. Other callers read it after the request completes.
+func (x *XXMI) listReleases(
+	ctx context.Context,
+	pkg string,
+	refresh bool,
+	includeOverride *bool,
+) ([]ReleaseInfo, error) {
 	repo, importer, err := packageRepo(pkg)
 	if err != nil {
 		return nil, err
@@ -134,22 +149,25 @@ func (x *XXMI) listReleases(ctx context.Context, pkg string, refresh bool) ([]Re
 	if err != nil {
 		return nil, err
 	}
-	x.mu.RLock()
-	client := x.client
-	x.mu.RUnlock()
-	includePrereleases := false
-	if client != nil {
-		value, err := client.Settings.GetValue(ctx, "xxmi_include_prereleases")
+
+	var include bool
+	if includeOverride != nil {
+		include = *includeOverride
+	} else {
+		x.mu.RLock()
+		client := x.client
+		x.mu.RUnlock()
+		include, err = includePrereleases(ctx, client)
 		if err != nil {
 			return nil, err
 		}
-		includePrereleases = value != nil && *value == "true"
 	}
+
 	provider, overlay := lookupOverlayPackage(pkg)
 	out := make([]ReleaseInfo, 0, len(releases))
 	for _, release := range releases {
 		if strings.EqualFold(release.TagName, "main") ||
-			strings.EqualFold(release.TagName, "master") || (release.Prerelease && !includePrereleases) {
+			strings.EqualFold(release.TagName, "master") || (release.Prerelease && !include) {
 			continue
 		}
 		info := releaseInfo(release)

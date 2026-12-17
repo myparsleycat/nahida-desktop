@@ -209,7 +209,7 @@ func (x *XXMI) ImportExternalLauncher(
 		}
 		row := db.XXMIPackageRow{
 			Package: id, LatestReleaseNotes: &pkg.LatestReleaseNotes,
-			UpdateCheckTime: int64(pkg.UpdateCheckTime),
+			UpdateCheckTime: int64(pkg.UpdateCheckTime), IncludePrereleases: includePrereleases,
 		}
 		if pkg.LatestVersion != "" {
 			latest := normalizeVersion(pkg.LatestVersion)

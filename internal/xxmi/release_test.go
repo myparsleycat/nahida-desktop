@@ -51,7 +51,7 @@ func TestListReleasesAllowsStaleUIReadWithoutWeakeningStrictReads(t *testing.T) 
 		!info.Cached || !info.Stale || !info.FetchedAt.Equal(fetchedAt) {
 		t.Fatalf("stale UI releases = %+v, info = %+v, error = %v", releases, info, err)
 	}
-	if _, err := x.listReleases(ctx, "importer:GIMI", false); err == nil {
+	if _, err := x.listReleases(ctx, "importer:GIMI", false, nil); err == nil {
 		t.Fatal("strict release read accepted stale metadata after failed refresh")
 	}
 	if requests != 2 {

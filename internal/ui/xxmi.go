@@ -370,6 +370,8 @@ func (s *Shell) registerXXMIEvents(on func(string, func([]any))) {
 		if key, _ := update["key"].(string); key == setting.KeyXXMIIncludePrereleases {
 			// The backend filters the cached release lists with the stored setting.
 			invalidateAll(x.releases)
+			x.updates.invalidate()
+			x.overview.invalidate()
 		}
 	})
 }

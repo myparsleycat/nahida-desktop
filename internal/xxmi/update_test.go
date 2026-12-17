@@ -93,6 +93,95 @@ func TestSkipVersionPreservesPinnedImporter(t *testing.T) {
 	}
 }
 
+func TestSignedLibsKeepInstalledDowngradeAfterPrereleaseSettingChange(t *testing.T) {
+	ctx := t.Context()
+	x, client, _ := newProviderTestService(t, []providerTestRelease{{tag: "v1.3.0", signed: true}})
+	latest := "1.3.0"
+	if err := client.XXMIPackages.Upsert(ctx, db.XXMIPackageRow{
+		Package: "xxmi-libs", LatestVersion: &latest,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := x.recordDowngrade(ctx, "xxmi-libs", latest); err != nil {
+		t.Fatal(err)
+	}
+	include := "true"
+	if err := client.Settings.Upsert(ctx, "xxmi_include_prereleases", &include); err != nil {
+		t.Fatal(err)
+	}
+	folder := t.TempDir()
+	manifest, err := json.Marshal(runtimeManifest{Mode: RuntimeXXMI, Source: "xxmi-libs@1.4.0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeTestFile(t, filepath.Join(folder, runtimeManifestName), manifest)
+	got, err := x.latestSignedLibsVersion(ctx, folder, func(version string) bool { return version == latest })
+	if err != nil || got != latest {
+		t.Fatalf("installed downgrade = %q, err = %v, want %q", got, err, latest)
+	}
+}
+
+func TestPrereleaseSettingChangedDuringRequest(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	client := newXXMITestClient(t)
+	include := "true"
+	if err := client.Settings.Upsert(ctx, "xxmi_include_prereleases", &include); err != nil {
+		t.Fatal(err)
+	}
+	httpClient := &http.Client{Transport: roundTripFunc(func(request *http.Request) (*http.Response, error) {
+		off := "false"
+		if err := client.Settings.Upsert(ctx, "xxmi_include_prereleases", &off); err != nil {
+			return nil, err
+		}
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Header:     make(http.Header),
+			Request:    request,
+			Body: io.NopCloser(
+				strings.NewReader(`[{"tag_name":"v2.1.0-rc.1","prerelease":true},{"tag_name":"v2.0.0"}]`),
+			),
+		}, nil
+	})}
+	var events [][]UpdateStatus
+	x := NewWithOptions(Options{
+		HTTP: infra.NewClientWithOptions(infra.ClientOptions{HTTPClient: httpClient, Status: infra.BackendOnline}),
+		EventEmit: func(name string, args ...any) {
+			if name == "xxmi:updates" {
+				events = append(events, args[0].([]UpdateStatus))
+			}
+		},
+	})
+	useTestAppData(t, x)
+	x.UseClient(client)
+	useBuiltinLauncher(t, x)
+	cfg, err := DefaultImporterConfig("GIMI", t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Enabled, cfg.Mode = true, RuntimeLegacy
+	if err := x.SaveImporterConfig(ctx, "GIMI", cfg); err != nil {
+		t.Fatal(err)
+	}
+
+	statuses, err := x.CheckUpdates(ctx, false)
+	if err != nil || len(statuses) != 1 || statuses[0].LatestVersion != "2.0.0" {
+		t.Errorf("updates = %+v, err = %v", statuses, err)
+	}
+	if len(events) != 1 || len(events[0]) != 1 || events[0][0].LatestVersion != "2.0.0" {
+		t.Errorf("update events = %+v", events)
+	}
+
+	if err := client.Settings.Upsert(ctx, "xxmi_include_prereleases", &include); err != nil {
+		t.Fatal(err)
+	}
+	spec, _ := lookupLibsProvider(defaultLibsProvider)
+	version, err := x.resolveProviderDLLVersion(ctx, spec, "", t.TempDir())
+	if err != nil || version != "2.0.0" {
+		t.Errorf("first provider deployment = %q, err = %v, want 2.0.0", version, err)
+	}
+}
+
 func TestCheckUpdatesHonorsHourlyThrottleAndForce(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
