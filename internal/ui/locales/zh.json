@@ -55,7 +55,7 @@
       "rename_confirm": "重命名",
       "delete_session": "删除对话",
       "delete_title": "要删除这个对话吗？",
-      "delete_description": "\"{{title}}\"及其所有消息将被永久删除，且无法恢复。",
+      "delete_description": "“{{title}}”及其所有消息将被永久删除，且无法恢复。",
       "share": "作为训练数据提供",
       "share_title": "将此对话作为训练数据提供？",
       "share_description": "对话内容有助于改进 Nahida Agent。",
@@ -79,7 +79,7 @@
       "attach_image": "附加图片",
       "attach_hint": "最多 {{count}} 张，每张 {{limit}} MB",
       "remove_image": "移除图片",
-      "image_unsupported_type": "{{name}} 不是支持的图片类型。",
+      "image_unsupported_type": "不支持 {{name}} 的图片格式。",
       "image_too_large": "{{name}} 超过 {{limit}} MB 限制。",
       "image_limit_reached": "一条消息最多可附加 {{count}} 张图片。",
       "reasoning": "推理",
@@ -462,7 +462,7 @@
         },
         "unsupported_extensions": {
           "title": "有无法上传的文件。",
-          "description": "以下扩展名当前无法上传。你可以排除这些文件后继续，或取消上传。",
+          "description": "暂不支持上传以下扩展名的文件。你可以排除这些文件后继续，或取消上传。",
           "none": "无扩展名",
           "action_proceed": "排除后继续"
         },
@@ -490,7 +490,7 @@
         "title": "添加到 {{name}}",
         "description": "压缩文件将自动解压"
       },
-      "download_completed": "已下载 \"{{name}}\"。",
+      "download_completed": "已下载“{{name}}”。",
       "fix_needed_toast": {
         "title": "模组“{{name}}”存在需要修复的项目。",
         "action": "打开修复工具"
@@ -776,7 +776,7 @@
         },
         "find-conflict": {
           "title": "查找冲突模组",
-          "description": "运行二分查找，将 \"{{name}}\" 的文件夹排除在禁用之外，以找出与它冲突的其他模组。",
+          "description": "运行二分查找，将“{{name}}”的文件夹排除在禁用之外，以找出与它冲突的其他模组。",
           "mod-disabled-warning": "该模组当前已禁用。请先启用它再重现冲突。",
           "session-active": "二分查找已在运行中。请先取消或完成当前会话，然后再试。"
         },
@@ -1289,7 +1289,7 @@
       "error_description_unknown": "请求失败。请检查 GameBanana 登录状态，或稍后重试。",
       "error_description_auth": "加载此内容需要登录 GameBanana。",
       "error_description_http": "GameBanana 返回了 HTTP {{status}}{{statusText}}。",
-      "error_description_schema": "GameBanana 针对 {{context}} 返回了非预期的数据。",
+      "error_description_schema": "GameBanana 返回了非预期的 {{context}} 数据。",
       "game_overview_description": "查看所选游戏的概览和热门投稿。",
       "open_profile": "在网页中打开",
       "open_mod_url": {
@@ -1401,7 +1401,7 @@
         "building": "构建中",
         "start_build": "开始构建",
         "obfuscate_description": "先备份所选导入器的 d3d11.dll，然后多样化安全的 PE 填充字节。",
-        "restore_description": "检测到 pe-padding-diversifier 备份，因此此导入器会被视为已完成填充多样化。再次应用前请先恢复备份。",
+        "restore_description": "检测到 pe-padding-diversifier 备份，因此视为已应用过填充多样化。再次应用前请先恢复备份。",
         "obfuscating": "填充多样化中",
         "restoring": "恢复中",
         "start_obfuscate": "开始填充多样化",
@@ -1472,7 +1472,7 @@
         "ini": "INI",
         "empty_title": "选择 INI 开始",
         "include_txt": "包含 .txt 文件",
-        "slots": "个按钮",
+        "slots": "{{count}} 个按钮",
         "merge": "合并",
         "merge_gui_only": "仅 GUI",
         "merge_all_keys": "全部按键",
@@ -1987,7 +1987,7 @@
           },
           "overwrite_preview": {
             "title": "替换预览",
-            "description": "\"{{name}}\" 已有预览。要用当前查看器截图替换它吗？",
+            "description": "“{{name}}”已有预览。要用当前查看器截图替换它吗？",
             "confirm": "替换预览"
           }
         },
@@ -2172,7 +2172,7 @@
         "start": "开始",
         "cancel": "取消",
         "scanning": "正在扫描模组文件夹...",
-        "bisect_inconclusive": "无法确定原因，请检查你的回答。",
+        "bisect_inconclusive": "无法确定原因，请核对各步的选择结果。",
         "no_inis_found": "未找到已启用的 ini 文件。",
         "all_excluded": "所有已启用的 ini 文件均被排除，无法继续二分查找。",
         "cancelled": "二分查找已取消。",
@@ -2190,7 +2190,7 @@
         "done_title": "二分查找完成",
         "done_description": "怀疑 {{path}} 是问题来源。",
         "keep_disabled": "保持此模组禁用",
-        "keep_disabled_hint": "将把 \"{{from}}\" 重命名为 \"{{to}}\" 以保持禁用。",
+        "keep_disabled_hint": "将把“{{from}}”重命名为“{{to}}”以保持禁用。",
         "re_enable_all": "重新启用所有模组",
         "new_bisect_hint": "开始新的二分查找会恢复所有临时禁用的模组。",
         "preserve_d3dx": "保护 d3dx_user.ini",
@@ -2200,7 +2200,7 @@
         "recover_disabled_success": "已恢复 {{count}} 个已禁用模组文件。",
         "recover_disabled_none": "未发现残留的已禁用文件。",
         "recover_disabled_conflict": "已恢复 {{count}} 个已禁用模组文件。{{conflicts}} 个文件因已存在同名文件而未恢复。",
-        "state_changed": "二分查找已进入下一状态。请确认当前轮次后重新回答。",
+        "state_changed": "二分查找已进入下一状态。请确认当前轮次后重新选择。",
         "out_of_sync": "部分模组文件无法恢复原名。请取消二分查找，将所有模组恢复为原始状态。",
         "exclude_paths": "指定不禁用的路径",
         "exclude_paths_description": "指定的路径及其子文件在二分查找期间保持启用。",
@@ -2824,7 +2824,7 @@
             "ratio": "喷雾比例",
             "random_speed": "随机粒子速度"
           },
-          "surface_required": "请重新应用附着点以准备网格表面跟踪。"
+          "surface_required": "请重新应用喷射点以准备网格表面跟踪。"
         },
         "error": {
           "unsupported_game": "此工具尚不支持该游戏的模组。",
@@ -2848,12 +2848,12 @@
           "no_emitters": "请先应用喷射点，再设置它的液体。",
           "emitter_limit": "每个模组最多可设置 {{detail}} 个喷射点。请先移除一个。",
           "emitter_not_found": "该喷射点已不存在。请关闭并重新打开工具。",
-          "surface_unavailable": "无法准备网格表面跟踪数据。请重新加载模型并重新应用附着点。{{detail}}"
+          "surface_unavailable": "无法准备网格表面跟踪数据。请重新加载模型并重新应用喷射点。{{detail}}"
         },
         "apply_new": "添加喷射点",
         "slots": {
           "title": "要增加可同时喷射的数量吗？",
-          "description": "添加此喷射点后，该角色将有 {{count}} 个喷射点。当前画面内所有角色合计最多可同时使用 {{current}} 个喷射点。可将适用于所有模组的上限提高至 {{next}} 个。超过上限时，部分喷射点不会喷射。不会同时绘制的形态不合并计数。提高上限会增加 GPU 负载。",
+          "description": "添加此喷射点后，该角色将有 {{count}} 个喷射点。目前画面内所有角色合计最多可同时使用 {{current}} 个喷射点，也可将适用于所有模组的上限提高至 {{next}} 个；超出上限时部分喷射点不会喷射（不会同时绘制的形态不合并计数）。提高上限会增加 GPU 负载。",
           "keep": "不提高上限并添加",
           "confirm": "提高到 {{next}} 并添加",
           "raised": "现在最多可同时喷射 {{count}} 个喷射点。"
@@ -2983,7 +2983,7 @@
     "setting": {
       "network": {
         "title": "代理",
-        "description": "应用内的所有外部请求均使用此代理。禁用后，应用将遵循 Windows 系统代理设置和网络路由。此应用设置的更改将在重启后生效。不包括外部浏览器、游戏和脚本。",
+        "description": "应用内的所有外部请求均使用此代理（外部浏览器、游戏和脚本除外）；禁用后将遵循 Windows 系统代理设置和网络路由。更改此设置后需重启应用才能生效。",
         "enabled": "启用代理",
         "type": "类型",
         "host": "主机（不含协议）",
@@ -3539,7 +3539,7 @@
             "WWMI_GAME_CONFIG_FAILED": "无法更改鸣潮的设置。请检查游戏文件夹，或关闭自动配置游戏设置。",
             "RESHADE_NOT_INSTALLED": "无法准备 ReShade。请检查网络连接，或在 XXMI 的 ReShade 页面中下载。",
             "OPTISCALER_NOT_INSTALLED": "无法准备 OptiScaler。请在 OptiScaler 管理页面检查安装包。",
-            "OPTISCALER_CONFLICT": "请检查游戏目录中是否已安装 OptiScaler、XXMI 数据路径是否冲突，以及 OptiScaler.ini 是否重复加载 ReShade。"
+            "OPTISCALER_CONFLICT": "请检查游戏目录中是否已安装 OptiScaler、游戏目录是否与 XXMI 数据路径冲突，以及 OptiScaler.ini 是否重复加载 ReShade。"
           },
           "launchWarnings": {
             "GIMI_DCR_UNREADABLE": "无法读取动态角色分辨率设置。若该选项已开启，模组可能无法正常生效，请检查游戏画面设置。",
@@ -3652,7 +3652,7 @@
           "preLaunchDescription": "在游戏启动前运行的 Windows 控制台命令。",
           "postLoadDescription": "在游戏启动并完成 DLL 注入后运行的 Windows 控制台命令。",
           "customLaunchDescription": "运行此命令以代替游戏可执行文件，启动参数会被忽略。",
-          "injectModeDescription": "Hook 通过窗口钩子加载 DLL。Inject 将 DLL 直接加载到游戏中。Bypass 跳过导入器 DLL，只注入附加 DLL。",
+          "injectModeDescription": "Hook 通过窗口钩子加载 DLL，Inject 将 DLL 直接注入游戏，Bypass 则跳过导入器 DLL，只注入额外 DLL。",
           "extraLibrariesDescription": "一并注入游戏的附加 DLL，例如 ReShade。",
           "reshade": {
             "title": "ReShade",
@@ -3713,7 +3713,7 @@
           "repairPackageDescription": "重新下载已安装版本的导入器包并覆盖已安装的文件。不会改动模组。",
           "createShortcutDescription": "创建桌面快捷方式，可直接以加载模组的方式启动此游戏。",
           "gameLaunch": "启动途径",
-          "gameLaunchDescription": "直接启动会启动游戏可执行文件。Steam、Epic Games 和 Nexon 使用对应客户端。自定义会运行指定命令。手动会等待用户启动游戏。",
+          "gameLaunchDescription": "直接启动会直接运行游戏可执行文件，Steam、Epic Games 和 Nexon 通过各自客户端启动；自定义会运行指定命令，手动则会等待你自行启动游戏。",
           "gameLaunchDirect": "直接启动",
           "gameLaunchSteam": "Steam",
           "gameLaunchEpic": "Epic Games",
@@ -3770,7 +3770,7 @@
           "optiscaler": {
             "toggle": "启动游戏时加载 OptiScaler。默认按 Insert 打开叠加层。",
             "legacy": "使用 3DMigoto 运行时时，需将注入方式设为 Native。",
-            "warning": "OptiScaler 不建议在联网游戏中使用。反作弊软件检测到后可能导致账号被封禁。支持的功能因游戏、图形 API 和 GPU 而异。",
+            "warning": "不建议在联网游戏中使用 OptiScaler，若被反作弊检测到可能会导致账号被封禁。支持的功能因游戏、图形 API 和 GPU 而异。",
             "enable": "启用 OptiScaler",
             "manage": "管理 OptiScaler",
             "manageDescription": "管理共用版本和此游戏的图形设置。",
@@ -3789,7 +3789,7 @@
             "reload": "重新加载",
             "installFirst": "下载 OptiScaler 后即可编辑设置。",
             "changed": "同一设置已被外部程序修改。请重新加载文件后再保存。",
-            "conflict": "请检查游戏目录中是否已安装 OptiScaler、XXMI 数据路径是否冲突，以及 OptiScaler.ini 是否重复加载 ReShade。",
+            "conflict": "请检查游戏目录中是否已安装 OptiScaler、游戏目录是否与 XXMI 数据路径冲突，以及 OptiScaler.ini 是否重复加载 ReShade。",
             "reset": "恢复默认值",
             "folder": "打开设置文件夹",
             "file": "打开配置文件",
@@ -4027,7 +4027,7 @@
           "hashDumpsDescription": "在 DirectX 12 或 Vulkan 游戏中记录着色器、纹理和缓冲区的哈希及绘制列表，并报告其中与已安装模组匹配的哈希数量。用于模组未生效时。会降低游戏速度，需要支持此功能的运行时。",
           "alwaysOn": "日志模式下始终开启无缓冲日志和崩溃转储。",
           "reportTitle": "反馈库问题",
-          "reportDescription": "收集的日志会随 XXMI 库分类的反馈一起发送。日志中的电脑用户名会被匿名化。",
+          "reportDescription": "收集的日志会随“XXMI 库问题”分类的反馈一起发送。日志中的电脑用户名会被匿名化。",
           "collecting": "正在收集日志…",
           "openFolder": "打开文件夹",
           "bundleSummary": "日志 {{log}} · 崩溃转储 {{dumps}} 个 · Windows 崩溃记录 {{events}} 条",

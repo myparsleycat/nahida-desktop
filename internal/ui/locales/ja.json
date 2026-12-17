@@ -568,7 +568,7 @@
       },
       "character-sidebar": {
         "add-to-character": "{{name}}に追加",
-        "open-in-explorer": "ファイルエクスプローラーで開く",
+        "open-in-explorer": "エクスプローラーで開く",
         "create-folder": "新しいフォルダーを作成",
         "delete-folder": "削除",
         "enable-folder": "フォルダーを有効化",
@@ -720,7 +720,7 @@
         },
         "wwmi-resource-tier": {
           "title": "リソース品質を選択",
-          "description": "鳴潮は、ダウンロード済みのリソースとこの値が異なると読み込み中にクラッシュします。Steam と Epic Games 版は HD を使用します。公式ランチャーでは実際にダウンロードした品質（通常は HD）を選んでください。後からインポーター設定で変更できます。",
+          "description": "鳴潮は、ダウンロード済みのリソースとこの値が異なると読み込み中にクラッシュします。Steam・Epic Games 版は HD を使用するため、公式ランチャーでは実際にダウンロードした品質（通常は HD）を選んでください。後からインポーター設定で変更できます。",
           "confirm": "保存して起動"
         },
         "d3d11-mode": {
@@ -756,7 +756,7 @@
         },
         "delete-game": {
           "title": "ゲーム削除",
-          "description": "「{{name}}」を削除しますか？このゲームのプリセットも削除されます。この操作は元に戻せません。"
+          "description": "「{{name}}」を削除しますか？このゲームのプリセットも削除され、元に戻すことはできません。"
         },
         "delete-mod": {
           "title": "このMODを削除しますか？",
@@ -879,7 +879,7 @@
             },
             "aemeath_mech": {
               "label": "エイメスのメカ形態を修正",
-              "description": "すでに正常なエイメスのメカ MOD では、このオプションを有効にしないでください。同じ修正を二重に適用しないでください。"
+              "description": "すでに正常なエイメスのメカ MOD ではこのオプションを有効にせず、同じ修正を二重に適用しないでください。"
             },
             "rendering_33": {
               "label": "MODのメッシュ穴/部位欠損修正",
@@ -1401,7 +1401,7 @@
         "building": "ビルド中",
         "start_build": "ビルド開始",
         "obfuscate_description": "選択したインポーターの d3d11.dll をバックアップしてから、安全な PE パディングバイトを多様化します。",
-        "restore_description": "pe-padding-diversifier のバックアップがあるため、このインポーターはすでにパディング多様化済みとして扱われます。再度適用する前にバックアップを復元してください。",
+        "restore_description": "pe-padding-diversifier のバックアップがあるため、すでにパディング多様化が適用されています。再度適用する前にバックアップを復元してください。",
         "obfuscating": "パディング多様化中",
         "restoring": "復元中",
         "start_obfuscate": "パディング多様化開始",
@@ -1472,7 +1472,7 @@
         "ini": "INI",
         "empty_title": "INI を選択して開始",
         "include_txt": ".txt ファイルを含める",
-        "slots": "スロット",
+        "slots": "{{count}} スロット",
         "merge": "結合",
         "merge_gui_only": "GUI のみ",
         "merge_all_keys": "すべてのキー",
@@ -1574,10 +1574,10 @@
           "upscale_and_convert": "アップスケール + 形式変換"
         },
         "operation_descriptions": {
-          "resize": "テクスチャサイズのみ変更します。DDS 形式は維持されます。",
+          "resize": "DDS 形式を維持したままテクスチャサイズのみ変更します。",
           "resize_and_convert": "色空間を維持したまま、リサイズして別の DDS 形式へ再エンコードします。",
           "convert": "元のサイズを維持し、DDS 出力形式のみ変更します。",
-          "upscale": "AI アップスケーラーでテクスチャを拡大します。DDS 形式は維持されます。",
+          "upscale": "DDS 形式を維持したまま AI アップスケーラーでテクスチャを拡大します。",
           "upscale_and_convert": "AI アップスケーラーで拡大したあと、別の DDS 形式へ再エンコードします。"
         },
         "upscale_model": "アップスケールモデル",
@@ -1594,12 +1594,12 @@
           "realcugan-nose": "Nose"
         },
         "upscale_model_descriptions": {
-          "realesr-animevideov3": "ゲーム・アニメのテクスチャ向けの標準モデルです。2倍、3倍、4倍に対応します。",
-          "realesrgan-x4plus-anime": "アニメのテクスチャ向けモデルです。倍率は4倍固定です。",
-          "realesrgan-x4plus": "写真・実写のテクスチャ向けモデルです。倍率は4倍固定です。",
-          "realcugan-pro": "アニメのテクスチャ向けモデルです。2倍、3倍に対応します。",
-          "realcugan-se": "アニメのテクスチャ向けモデルです。2倍、3倍、4倍に対応します。",
-          "realcugan-nose": "アニメのテクスチャ向けモデルです。倍率は2倍固定です。"
+          "realesr-animevideov3": "ゲーム・アニメのテクスチャ向けの標準モデルで、2倍・3倍・4倍に対応します。",
+          "realesrgan-x4plus-anime": "倍率が4倍に固定されたアニメのテクスチャ向けモデルです。",
+          "realesrgan-x4plus": "倍率が4倍に固定された写真・実写のテクスチャ向けモデルです。",
+          "realcugan-pro": "アニメのテクスチャ向けモデルで、2倍・3倍に対応します。",
+          "realcugan-se": "アニメのテクスチャ向けモデルで、2倍・3倍・4倍に対応します。",
+          "realcugan-nose": "倍率が2倍に固定されたアニメのテクスチャ向けモデルです。"
         },
         "upscale_scale": "倍率",
         "upscale_scale_option": "{{scale}}倍",
@@ -1739,15 +1739,15 @@
         "position": "位置",
         "rotation": "回転 (°)",
         "frame_scene": "シーン全体を表示",
-        "pick_library": "インストール済みの Mod を選択します。",
-        "pick_folder": "Mod のフォルダーを選択します。",
-        "pick_hint": "シーンに追加する Mod を選択してください。",
-        "pick_replace_hint": "レイヤーに適用する Mod を選択してください。",
+        "pick_library": "インストール済みの MOD を選択します。",
+        "pick_folder": "MOD のフォルダーを選択します。",
+        "pick_hint": "シーンに追加する MOD を選択してください。",
+        "pick_replace_hint": "レイヤーに適用する MOD を選択してください。",
         "pick_count": "{{count}} 件を選択中",
-        "pick_downloading": "選択した Mod の一部をダウンロード中です。",
+        "pick_downloading": "選択した MOD の一部をダウンロード中です。",
         "pick_limit": "シーンには最大 {{limit}} 個のモデルを追加できます。",
-        "pick_loading": "Mod を読み込み中（{{current}}/{{total}}）",
-        "replace_loading": "置き換える Mod を読み込み中",
+        "pick_loading": "MOD を読み込み中（{{current}}/{{total}}）",
+        "replace_loading": "置き換える MOD を読み込み中",
         "pick_unsupported": "このゲームはモデルのプレビューに対応していません。",
         "clear_selected": "選択したモニターから解除",
         "remove_panorama": "パノラマを解除",
@@ -1794,9 +1794,9 @@
         "replace_detail": "{{count}} 台のモニターに適用されているパノラマを置き換えます。",
         "layers": "モデル",
         "model_height": "モデルの高さ（キャンバス比 %）",
-        "add": "Mod を追加",
-        "replace_mod": "Mod を置き換え",
-        "replace_mod_done": "モデルの Mod を置き換えました",
+        "add": "MOD を追加",
+        "replace_mod": "MOD を置き換え",
+        "replace_mod_done": "モデルの MOD を置き換えました",
         "visibility": "モデルの表示を切り替える",
         "edit": "モデルを編集",
         "up": "レイヤーを上へ移動",
@@ -2401,7 +2401,7 @@
         "cancelled": "変換をキャンセルしました。",
         "created": "変換後のMODを作成し、元のMODを無効にしました。ゲーム内で F10 を押してMODを再読み込みしてください。",
         "restored": "変換後のMODを削除し、元のMODを再び有効にしました。",
-        "cleanup_pending": "元のModは復元されましたが、変換後のフォルダーを完全に削除できませんでした。",
+        "cleanup_pending": "元のMODは復元されましたが、変換後のフォルダーを完全に削除できませんでした。",
         "restored_disabled": "変換後のMODを削除しました。元のMODは無効のままです。",
         "nothing_to_convert": "このMODには変換できるアニメーションがありません。",
         "retry": "再試行",
@@ -2467,11 +2467,11 @@
           "unsupported_ini": "対応していないINIエンコーディングです: {{detail}}",
           "restore_overlap": "元のフォルダーと変換後のフォルダーが入れ子になっています: {{detail}}",
           "rollback_pending": "変換に失敗し、ロールバックが完了しませんでした。最後に確認されたフォルダーのパスは {{detail}} です。",
-          "restore_identity": "復元に必要なModフォルダーを確認できませんでした: {{detail}}",
+          "restore_identity": "復元に必要なMODフォルダーを確認できませんでした: {{detail}}",
           "output_conflict": "生成ファイルのパスが既存のパスと競合しています: {{detail}}",
-          "invalid_metadata": "Modのnhd.jsonが有効なJSONオブジェクトではありません: {{detail}}",
+          "invalid_metadata": "MODのnhd.jsonが有効なJSONオブジェクトではありません: {{detail}}",
           "verify_failed": "変換後のMODが検証に失敗しました: {{detail}}",
-          "unbound": "MODがゲームのMODs フォルダーにありません。",
+          "unbound": "MODがゲームの Mods フォルダーにありません。",
           "generic": "動画テクスチャの処理に失敗しました。",
           "encoder_missing": "このMODを変換するには、指定されたバージョンのFFmpegをダウンロードしてください。",
           "encoder_failed": "FFmpegで動画をエンコードできませんでした。",
@@ -2534,7 +2534,7 @@
         "cancelled": "変換をキャンセルしました。",
         "created": "変換後のMODを作成し、元のMODを無効にしました。ゲーム内で F10 を押してMODを再読み込みしてください。",
         "restored": "変換後のMODを削除し、元のMODを再び有効にしました。",
-        "cleanup_pending": "元のModは復元されましたが、変換後のフォルダーを完全に削除できませんでした。",
+        "cleanup_pending": "元のMODは復元されましたが、変換後のフォルダーを完全に削除できませんでした。",
         "restored_disabled": "変換後のMODを削除しました。元のMODは無効のままです。",
         "nothing_to_convert": "このMODには変換できるアニメーションがありません。",
         "retry": "再試行",
@@ -2824,7 +2824,7 @@
             "ratio": "噴霧比率",
             "random_speed": "粒子速度をランダム化"
           },
-          "surface_required": "メッシュ表面追跡を準備するには、付着点を再適用してください。"
+          "surface_required": "メッシュ表面追跡を準備するには、噴射ポイントを再適用してください。"
         },
         "error": {
           "unsupported_game": "このツールはまだこのゲームのMODに対応していません。",
@@ -2848,12 +2848,12 @@
           "no_emitters": "液体を設定する前に噴射ポイントを適用してください。",
           "emitter_limit": "1つのMODに置ける噴射ポイントは{{detail}}個までです。先に1つ削除してください。",
           "emitter_not_found": "この噴射ポイントはもうありません。ツールを閉じて開き直してください。",
-          "surface_unavailable": "メッシュ表面追跡データを準備できません。モデルを再読み込みし、付着点を再適用してください。{{detail}}"
+          "surface_unavailable": "メッシュ表面追跡データを準備できません。モデルを再読み込みし、噴射ポイントを再適用してください。{{detail}}"
         },
         "apply_new": "ポイントを追加",
         "slots": {
           "title": "同時に放出できる数を増やしますか？",
-          "description": "この噴射ポイントを追加すると、キャラクターの噴射ポイントは{{count}}個になります。現在の同時噴射上限は、画面内の全キャラクターを合わせて{{current}}個です。すべてのMODに適用される上限を{{next}}個に増やせます。上限を超えると一部のポイントは噴射しません。同時に描画されないフォームのポイントは合算しません。上限を増やすとGPU負荷が増加します。",
+          "description": "この噴射ポイントを追加すると、キャラクターの噴射ポイントは{{count}}個になります。現在、画面内の全キャラクター合計で{{current}}個まで同時に噴射でき、全MOD共通の上限を{{next}}個に増やすこともできます。上限を超えると一部のポイントは噴射されません（同時に描画されないフォームのポイントは合算しません）。上限を増やすほどGPU負荷が高まります。",
           "keep": "上限を変更せずに追加",
           "confirm": "上限を{{next}}個に増やして追加",
           "raised": "噴射ポイント{{count}}個まで同時に放出できるようになりました。"
@@ -2983,7 +2983,7 @@
     "setting": {
       "network": {
         "title": "プロキシ",
-        "description": "アプリ内のすべての外部リクエストに適用します。無効の場合は、Windows のシステムプロキシ設定とネットワーク経路に従います。このアプリ設定の変更は再起動後に適用されます。外部ブラウザー・ゲーム・スクリプトは対象外です。",
+        "description": "アプリ内のすべての外部リクエストに適用され（外部ブラウザー・ゲーム・スクリプトは対象外）、無効時は Windows のシステムプロキシ設定とネットワーク経路に従います。設定の変更はアプリの再起動後に適用されます。",
         "enabled": "プロキシを使用",
         "type": "種類",
         "host": "ホスト（スキームなし）",
@@ -3194,11 +3194,11 @@
         "gameOverlay": {
           "title": "ゲーム内オーバーレイ",
           "description": "内蔵ランチャーからNahida 3DMigotoビルドで起動したDirect3D 11のゲームでのみ動作します。",
-          "modManager": "Modマネージャー",
-          "modManagerDescription": "ショートカットでゲーム画面にMod管理パネルを表示します。",
-          "hotkey": "Modマネージャーのショートカット",
-          "reloadOnClose": "パネルを閉じるときにModを再読み込み",
-          "reloadOnCloseDescription": "Modを変更した場合、パネルを閉じるときにゲームにF10を送信します。",
+          "modManager": "MODマネージャー",
+          "modManagerDescription": "ショートカットでゲーム画面にMOD管理パネルを表示します。",
+          "hotkey": "MODマネージャーのショートカット",
+          "reloadOnClose": "パネルを閉じるときにMODを再読み込み",
+          "reloadOnCloseDescription": "MODを変更した場合、パネルを閉じるときにゲームにF10を送信します。",
           "notices": "ゲーム内通知",
           "noticesDescription": "再読み込み、ダウンロード、トグルロックの通知をゲーム画面に表示します。",
           "toggleChangeNotices": "トグル変更通知",
@@ -3539,7 +3539,7 @@
             "WWMI_GAME_CONFIG_FAILED": "鳴潮の設定を変更できませんでした。ゲームフォルダーを確認するか、ゲーム設定の自動調整を無効にしてください。",
             "RESHADE_NOT_INSTALLED": "ReShade を準備できませんでした。ネットワーク接続を確認するか、XXMI の ReShade ページでダウンロードしてください。",
             "OPTISCALER_NOT_INSTALLED": "OptiScaler を準備できませんでした。OptiScaler の管理ページでパッケージを確認してください。",
-            "OPTISCALER_CONFLICT": "ゲームフォルダー内の既存の OptiScaler、XXMI データの保存先、OptiScaler.ini の ReShade 二重読み込み設定を確認してください。"
+            "OPTISCALER_CONFLICT": "ゲームフォルダー内に既にインストールされている OptiScaler、ゲームフォルダーと XXMI データの保存先の重複、または OptiScaler.ini の ReShade 二重読み込み設定を確認してください。"
           },
           "launchWarnings": {
             "GIMI_DCR_UNREADABLE": "キャラクター動的解像度の設定を確認できませんでした。有効になっていると MOD が正しく適用されない可能性があるため、ゲームのグラフィック設定を確認してください。",
@@ -3558,7 +3558,7 @@
           "overwriteINI": "パッケージのインストール時に d3dx.ini を上書きする",
           "currentPin": "選択中のパッケージ",
           "packageSource": "パッケージ提供元",
-          "packageSourceForced": "DirectX 12 または Vulkan で描画する可能性があるゲームでは、myparsleycat のパッケージのみが Mod を適用します。",
+          "packageSourceForced": "DirectX 12 または Vulkan で描画する可能性があるゲームでは、myparsleycat のパッケージのみが MOD を適用します。",
           "packageSourceMismatch": "インストール済みのパッケージは別の提供元のものです。下の一覧からインストールするバージョンを選択してください。",
           "packageSources": {
             "spectrumqt": "SpectrumQT",
@@ -3652,7 +3652,7 @@
           "preLaunchDescription": "ゲームの起動前に実行する Windows コンソールコマンドです。",
           "postLoadDescription": "ゲームが起動し、DLL の注入が終わった後に実行する Windows コンソールコマンドです。",
           "customLaunchDescription": "ゲームの実行ファイルの代わりにこのコマンドを実行します。起動引数は無視されます。",
-          "injectModeDescription": "Hook はウィンドウフック経由で DLL を読み込みます。Inject は DLL をゲームに直接読み込みます。Bypass はインポーター DLL を読み込まず、追加 DLL のみを注入します。",
+          "injectModeDescription": "Hook はウィンドウフックで DLL を読み込み、Inject はゲームに直接注入します。Bypass はインポーター DLL をスキップし、追加 DLL のみを注入します。",
           "extraLibrariesDescription": "ReShade など、ゲームに一緒に注入する追加 DLL です。",
           "reshade": {
             "title": "ReShade",
@@ -3713,7 +3713,7 @@
           "repairPackageDescription": "インストール済みバージョンのインポーターパッケージを再ダウンロードし、インストール済みファイルに上書きします。MOD は変更しません。",
           "createShortcutDescription": "MOD を適用した状態でこのゲームを直接起動するデスクトップショートカットを作成します。",
           "gameLaunch": "起動経路",
-          "gameLaunchDescription": "直接起動はゲームの実行ファイルを起動します。Steam、Epic Games、Nexon は各クライアントを使用します。カスタムは指定したコマンドを実行します。手動はユーザーがゲームを起動するまで待機します。",
+          "gameLaunchDescription": "直接起動はゲームの実行ファイルを起動し、Steam・Epic Games・Nexon は各クライアントを使用します。カスタムは指定したコマンドを実行し、手動はゲームが起動されるまで待機します。",
           "gameLaunchDirect": "直接起動",
           "gameLaunchSteam": "Steam",
           "gameLaunchEpic": "Epic Games",
@@ -3770,7 +3770,7 @@
           "optiscaler": {
             "toggle": "ゲーム起動時に OptiScaler を読み込みます。オーバーレイの既定のキーは Insert です。",
             "legacy": "3DMigoto ランタイムでは DLL の注入方式を Native に設定する必要があります。",
-            "warning": "OptiScaler はオンラインゲームでの使用を推奨していません。アンチチートに検出されるとアカウントが停止される可能性があります。対応機能はゲーム、グラフィックス API、GPU によって異なります。",
+            "warning": "アンチチートに検出されるとアカウントが停止されるおそれがあるため、オンラインゲームでの OptiScaler の使用は推奨されません。対応機能はゲーム、グラフィックス API、GPU によって異なります。",
             "enable": "OptiScaler を有効にする",
             "manage": "OptiScaler の管理",
             "manageDescription": "共通のバージョンとこのゲームのグラフィックス設定を管理します。",
@@ -3789,7 +3789,7 @@
             "reload": "再読み込み",
             "installFirst": "OptiScaler のダウンロード後に設定を編集できます。",
             "changed": "同じ項目が外部で変更されました。ファイルを再読み込みしてから保存してください。",
-            "conflict": "ゲームフォルダー内の既存の OptiScaler、XXMI データの保存先、OptiScaler.ini の ReShade 二重読み込み設定を確認してください。",
+            "conflict": "ゲームフォルダー内に既にインストールされている OptiScaler、ゲームフォルダーと XXMI データの保存先の重複、または OptiScaler.ini の ReShade 二重読み込み設定を確認してください。",
             "reset": "既定値に戻す",
             "folder": "フォルダーを開く",
             "file": "設定ファイルを開く",
@@ -4027,7 +4027,7 @@
           "hashDumpsDescription": "DirectX 12 または Vulkan のゲームで、シェーダー・テクスチャ・バッファのハッシュと描画リストを記録し、インストール済みの MOD と一致するハッシュの数を報告します。MOD が適用されないときに使用します。ゲームが遅くなり、対応するランタイムが必要です。",
           "alwaysOn": "ログモードでは、バッファなしのログ出力とクラッシュダンプが常にオンになります。",
           "reportTitle": "ライブラリの問題を報告",
-          "reportDescription": "収集したログを XXMI ライブラリ分類の報告と一緒に送信します。ログ内の PC ユーザー名は匿名化されます。",
+          "reportDescription": "収集したログを「XXMI ライブラリの問題」カテゴリの報告として送信します。ログ内の PC ユーザー名は匿名化されます。",
           "collecting": "ログを収集しています…",
           "openFolder": "フォルダーを開く",
           "bundleSummary": "ログ {{log}} · クラッシュダンプ {{dumps}} 件 · Windows のクラッシュ記録 {{events}} 件",
@@ -4428,13 +4428,13 @@
   },
   "gameOverlay": {
     "title": "ゲーム内オーバーレイ",
-    "shortcutTaken": "Modマネージャーのショートカット ({{chord}}) は既に使用されています。",
+    "shortcutTaken": "MODマネージャーのショートカット ({{chord}}) は既に使用されています。",
     "panel": {
       "move": "パネルを移動",
       "resize": "パネルのサイズを変更"
     },
     "tabs": {
-      "mods": "Mod",
+      "mods": "MOD",
       "presets": "プリセット",
       "keys": "キー",
       "tools": "ツール"
@@ -4458,24 +4458,24 @@
       "pendingManual": "F10で適用"
     },
     "characters": {
-      "empty": "Modフォルダーがありません"
+      "empty": "MODフォルダーがありません"
     },
     "mods": {
-      "readFailed": "Modを読み込めませんでした",
-      "search": "Modを検索",
-      "empty": "このフォルダーにModはありません",
-      "noMatch": "一致するModはありません",
+      "readFailed": "MODを読み込めませんでした",
+      "search": "MODを検索",
+      "empty": "このフォルダーにMODはありません",
+      "noMatch": "一致するMODはありません",
       "selectFolder": "フォルダーを選択してください",
       "toggles": "トグル"
     },
     "toggles": {
       "back": "戻る",
-      "none": "このModにはトグルがありません。",
+      "none": "このMODにはトグルがありません。",
       "notLinked": "Nahida 3DMigotoビルドが必要です。",
       "connecting": "ゲームに接続しています。",
       "unsupported": "この3DMigotoビルドはトグルの変更に対応していません。",
-      "disabled": "Modを有効にして再読み込みしてください。",
-      "notLoaded": "ゲームに読み込まれていません。Modを再読み込みしてください。",
+      "disabled": "MODを有効にして再読み込みしてください。",
+      "notLoaded": "ゲームに読み込まれていません。MODを再読み込みしてください。",
       "presets": "トグルプリセット",
       "applyFailed": "トグルの変更に失敗しました",
       "readFailed": "トグル値の読み込みに失敗しました"
@@ -4486,7 +4486,7 @@
       "legacy": "旧形式"
     },
     "notice": {
-      "reloaded": "Modを再読み込みしました",
+      "reloaded": "MODを再読み込みしました",
       "reloadSent": "F10を送信しました",
       "reloadUnconfirmed": "再読み込みを確認できませんでした。ゲームでF10を押してください。",
       "reloadWaiting": "ゲームからの再読み込み完了通知を待っています。",
@@ -4498,9 +4498,9 @@
     },
     "active": {
       "title": "画面に表示中",
-      "description": "直近のフレームで一致したModと実行時のハッシュ競合です。",
+      "description": "直近のフレームで一致したMODと実行時のハッシュ競合です。",
       "refresh": "更新",
-      "empty": "直近のフレームで有効なModは検出されませんでした。",
+      "empty": "直近のフレームで有効なMODは検出されませんでした。",
       "badge": "画面に表示中",
       "conflictsTitle": "ハッシュ競合 {{count}}件",
       "disableMod": "無効化",
@@ -4515,12 +4515,12 @@
       "readFailed": "キーバインドを読み込めませんでした",
       "lockFailed": "トグルロックの更新に失敗しました",
       "locked": "ロック中",
-      "lockAction": "このModのトグルをロック",
-      "unlockAction": "このModのトグルロックを解除"
+      "lockAction": "このMODのトグルをロック",
+      "unlockAction": "このMODのトグルロックを解除"
     },
     "tools": {
-      "bisectOtherGame": "{{game}}でModの二分探索を実行中です。",
-      "bisectDescription": "自動再読み込み付きでゲーム内から競合Modを二分探索します。",
+      "bisectOtherGame": "{{game}}でMODの二分探索を実行中です。",
+      "bisectDescription": "自動再読み込み付きでゲーム内から競合MODを二分探索します。",
       "bisectHudBanner": "二分探索 ラウンド {{round}}（残り {{remaining}}件）— オーバーレイを開いて回答",
       "diagnosticsTitle": "INI読み込み診断",
       "diagnosticsDescription": "前回の設定読み込み時に記録された警告とエラーです。",

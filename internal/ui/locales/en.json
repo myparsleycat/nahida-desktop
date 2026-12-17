@@ -985,7 +985,7 @@
             "delete_description": "The selected backup data will be permanently removed.",
             "delete_all": "Delete all",
             "delete_all_title": "Delete all ZZMI backups?",
-            "delete_all_description": "Every ZZMI fixer backup for this selected mod will be permanently removed.",
+            "delete_all_description": "Every ZZMI fixer backup for the selected mod will be permanently removed.",
             "status": {
               "completed": "Completed",
               "partial": "Incomplete",
@@ -1475,7 +1475,7 @@
         "ini": "INI",
         "empty_title": "Select an INI file",
         "include_txt": "Include .txt files",
-        "slots": "slots",
+        "slots": "{{count}} slots",
         "merge": "Merge",
         "merge_gui_only": "GUI only",
         "merge_all_keys": "All keys",
@@ -2111,7 +2111,7 @@
             "enterPresetName": "Enter a preset name",
             "noScripts": {
               "title": "No scripts added",
-              "description": "Click the + button from the left list to add scripts"
+              "description": "Click the + button in the left list to add scripts"
             },
             "#": {
               "handleSavePreset": {
@@ -3588,7 +3588,7 @@
             "WWMI_GAME_CONFIG_FAILED": "Could not configure Wuthering Waves settings. Check the game folder or turn off Configure game settings.",
             "RESHADE_NOT_INSTALLED": "Could not prepare ReShade. Check your network connection or download it on the XXMI ReShade page.",
             "OPTISCALER_NOT_INSTALLED": "Could not prepare OptiScaler. Check the package on the OptiScaler page.",
-            "OPTISCALER_CONFLICT": "Check for an existing OptiScaler installation, a game folder used for XXMI data, or duplicate ReShade loading in OptiScaler.ini."
+            "OPTISCALER_CONFLICT": "Check for an existing OptiScaler installation, an XXMI data folder overlapping the game folder, or duplicate ReShade loading in OptiScaler.ini."
           },
           "launchWarnings": {
             "GIMI_DCR_UNREADABLE": "Could not read the Dynamic Character Resolution setting. If it is on, mods may not apply correctly; check the game's graphics settings.",
@@ -3838,7 +3838,7 @@
             "reload": "Reload",
             "installFirst": "Download OptiScaler to edit settings.",
             "changed": "Another app changed the same setting. Reload the file before saving.",
-            "conflict": "Check for an existing OptiScaler installation, a game folder used for XXMI data, or duplicate ReShade loading in OptiScaler.ini.",
+            "conflict": "Check for an existing OptiScaler installation, an XXMI data folder overlapping the game folder, or duplicate ReShade loading in OptiScaler.ini.",
             "reset": "Restore defaults",
             "folder": "Open folder",
             "file": "Open INI file",

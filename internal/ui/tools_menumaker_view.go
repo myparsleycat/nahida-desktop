@@ -564,7 +564,7 @@ func (s *Shell) menuMakerSlotEditor(twoColumns bool) *fairy.El {
 	empty := m.document == nil
 	none := len(m.selected) == 0
 	toolbar := fairy.Row(
-		fairy.Text(fmt.Sprintf("%d %s", len(m.slots), T(prefix+"slots"))).FontSize(12).Color(t.MutedForeground),
+		fairy.Text(T(prefix+"slots", "count", len(m.slots))).FontSize(12).Color(t.MutedForeground),
 		kit.Select("menu-maker.merge-mode", m.mergeMode, []kit.Item{
 			{Value: "guiOnly", Label: T(prefix + "merge_gui_only")},
 			{Value: "allKeys", Label: T(prefix + "merge_all_keys")},
