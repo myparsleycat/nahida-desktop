@@ -178,7 +178,7 @@
       "enabled": "有効",
       "disabled": "無効",
       "mcp_connected": "接続しました · ツール {{count}} 個",
-      "transport_blender": "Blender (内蔵)",
+      "transport_blender": "Blender（内蔵）",
       "blender_hint": "内蔵方式: Nahida が Blender MCP アドオンのローカルソケットに直接接続します。先に Blender の MCP アドオン設定でブリッジサーバーを開始してください。",
       "add_server": "サーバーを追加",
       "skills": "スキル",
@@ -191,7 +191,7 @@
       "mcp_transport": "トランスポート",
       "mcp_executable": "実行ファイル",
       "mcp_arguments": "引数（1 行に 1 つ）",
-      "mcp_working_directory": "作業ディレクトリ",
+      "mcp_working_directory": "作業フォルダー",
       "mcp_secret_value": "シークレット値",
       "add_entry": "項目を追加"
     },
@@ -293,7 +293,7 @@
     },
     "drive": {
       "title": "ドライブ",
-      "title_server_error": "ドライブ (サーバーエラー)",
+      "title_server_error": "ドライブ（サーバーエラー）",
       "share_drive": "共有ドライブ",
       "storing_tooltip": "ファイルサーバーにアップロード中",
       "storing_download_excluded": "ファイルサーバーにアップロード中のファイルはダウンロードから除外されました",
@@ -317,7 +317,7 @@
         "destination_label": "保存先フォルダー",
         "choose_destination": "フォルダーを選択",
         "destination_description": "インポート先にするドライブのルートまたはフォルダーを選択してください。",
-        "loading_folder": "フォルダーを読み込み中...",
+        "loading_folder": "フォルダーを読み込み中…",
         "no_subfolders": "サブフォルダーなし",
         "destination_load_failed": "保存先フォルダーを読み込めませんでした。",
         "parent_folder": "上位フォルダー",
@@ -355,13 +355,13 @@
         },
         "url_hint": "https://nahida.live/akasha/link/... または /akasha/mod/... の形式",
         "password_hint": "このリンクにはパスワードが必要です。",
-        "resolving": "リンク情報を読み込み中...",
+        "resolving": "リンク情報を読み込み中…",
         "settings_title": "インポート設定",
         "settings_description": "選択できるのはフォルダーのみです。ファイルは選択できません。",
         "selected_label": "選択したフォルダー",
         "selected_count": "{{count}}件選択済み",
         "tree_title": "フォルダーを選択",
-        "tree_loading": "フォルダー一覧を読み込み中...",
+        "tree_loading": "フォルダー一覧を読み込み中…",
         "tree_empty": "表示するフォルダーがありません",
         "invalid_url": "無効なリンクです。",
         "invalid_url_description": "Nahida の共有リンクまたはコレクション URL を入力してください。",
@@ -372,8 +372,8 @@
         "no_collections": "インポートできるコレクションがありません。"
       },
       "head_buttons": {
-        "search_in_dir_placeholder": "このフォルダー内を検索...",
-        "search_in_subdirs_placeholder": "サブフォルダー内を検索...",
+        "search_in_dir_placeholder": "このフォルダー内を検索…",
+        "search_in_subdirs_placeholder": "サブフォルダー内を検索…",
         "search_include_subdirs": "サブフォルダーを含める",
         "search_no_results": "検索結果がありません",
         "search_load_more": "さらに表示",
@@ -410,10 +410,10 @@
         "cut_multiple": "貼り付け時に「{{name}}」とほか{{count}}件を移動します",
         "copy_single": "「{{name}}」をコピー対象に選択しました",
         "copy_multiple": "「{{name}}」とほか{{count}}件をコピー対象に選択しました",
-        "move_loading": "ファイルを移動しています...",
+        "move_loading": "ファイルを移動しています…",
         "move_success": "ファイルを移動しました",
         "move_error": "ファイルの移動に失敗しました: {{message}}",
-        "copy_loading": "ファイルをコピーしています...",
+        "copy_loading": "ファイルをコピーしています…",
         "copy_success": "ファイルをコピーしました",
         "copy_error": "ファイルのコピーに失敗しました: {{message}}"
       },
@@ -433,7 +433,7 @@
             "1": "フォルダーを作成する場所のパスを取得できませんでした",
             "2": "同じ名前のフォルダーが既に存在します。",
             "toast-promise": {
-              "loading": "フォルダーを作成しています..."
+              "loading": "フォルダーを作成しています…"
             }
           }
         },
@@ -445,7 +445,7 @@
             "0": "名前は空にできません",
             "1": "フォルダー名の形式が無効です",
             "toast-promise": {
-              "loading": "名前を変更しています...",
+              "loading": "名前を変更しています…",
               "success": "名前が変更されました。"
             }
           }
@@ -481,7 +481,7 @@
     },
     "share_drive": {
       "title": "共有ドライブ",
-      "title_server_error": "共有ドライブ (サーバーエラー)",
+      "title_server_error": "共有ドライブ（サーバーエラー）",
       "no_accessible_drives": "アクセス可能な共有ドライブがありません。"
     },
     "mod": {
@@ -610,18 +610,18 @@
         "target_path_not_set": "対象パスが設定されていません。",
         "group_path_not_set": "グループパスが設定されていません。",
         "file_path_unavailable": "ファイルパスを確認できません。",
-        "unsupported_file_with_images": "{{fileName}} は対応していないファイル形式です。 (圧縮ファイル、フォルダー、画像ファイルのみ対応)",
-        "unsupported_file_archive_only": "{{fileName}} は対応していないファイル形式です。 (圧縮ファイルまたはフォルダーのみ対応)",
+        "unsupported_file_with_images": "{{fileName}} は対応していないファイル形式です（圧縮ファイル、フォルダー、画像ファイルのみ対応）。",
+        "unsupported_file_archive_only": "{{fileName}} は対応していないファイル形式です（圧縮ファイルまたはフォルダーのみ対応）。",
         "already_exists_folder": "既に存在するフォルダーです: {{folderName}}",
         "already_exists_item": "既に存在する項目です: {{folderName}}",
         "processing_error": "ファイル処理中にエラーが発生しました。",
         "extract": {
-          "loading": "{{fileName}} を解凍中...",
+          "loading": "{{fileName}} を解凍中…",
           "success": "{{fileName}} の解凍が完了しました",
           "error": "{{fileName}} の解凍に失敗しました"
         },
         "copy": {
-          "loading": "{{fileName}} を処理中...",
+          "loading": "{{fileName}} を処理中…",
           "success": "{{fileName}} を追加しました",
           "error": "{{fileName}} の追加に失敗しました"
         }
@@ -641,7 +641,7 @@
         },
         "add-game": {
           "title": "ゲーム追加",
-          "name_input_placeholder": "ゲーム名 (例: 原神)",
+          "name_input_placeholder": "ゲーム名（例: 原神）",
           "path_input_placeholder": "MODフォルダーのパス",
           "nte_game_name": "異環",
           "nte_install_path": "NTE インストールフォルダー",
@@ -653,14 +653,14 @@
           "xxmi_path_required": "インポーターを読み込むには、先に XXMI パスを設定してください。",
           "open_xxmi_settings": "インポーター設定を開く",
           "nte_bootstrap_progress": {
-            "checking": "NTE ブートストラップファイルを準備中...",
-            "fetching-release": "{{archiveName}} のリリースを確認中...",
-            "downloading": "{{archiveName}} をダウンロード中...",
-            "extracting": "{{archiveName}} を解凍中...",
-            "installing": "ブートストラップファイルをインストール中...",
+            "checking": "NTE ブートストラップファイルを準備中…",
+            "fetching-release": "{{archiveName}} のリリースを確認中…",
+            "downloading": "{{archiveName}} をダウンロード中…",
+            "extracting": "{{archiveName}} を解凍中…",
+            "installing": "ブートストラップファイルをインストール中…",
             "completed": "NTE ブートストラップファイルの準備が完了しました。",
             "failed": "NTE ブートストラップファイルの準備に失敗しました。",
-            "working": "処理中...",
+            "working": "処理中…",
             "percent": "{{value}}%"
           },
           "#": {
@@ -901,7 +901,7 @@
           },
           "rollback": {
             "refresh": "更新",
-            "scanning": "バックアップ履歴をスキャン中...",
+            "scanning": "バックアップ履歴をスキャン中…",
             "no_backups": "バックアップ（.BAK）が見つかりません",
             "no_backups_short": "バックアップなし",
             "file_count": "バックアップファイル {{n}} 件",
@@ -916,15 +916,15 @@
             "advanced_hint": "バックアップの復元と削除",
             "restore_all": "最古のバックアップへ復元",
             "restore_all_desc": "すべてのファイルを最古の記録状態へ戻し、途中のバックアップをすべて削除します。",
-            "restore_all_action": "復元...",
+            "restore_all_action": "復元…",
             "warn_delete_all": "バックアップ {{n}} 件がすべて削除されます",
             "clean_backups": "すべてのバックアップを削除",
             "clean_backups_desc": "対象フォルダー内のすべての .BAK ファイルを完全に削除します。この操作は元に戻せません。",
-            "clean_action": "削除...",
+            "clean_action": "削除…",
             "warn_clean": "確認のため WIPE と入力:"
           },
           "log": {
-            "input_placeholder": "入力...",
+            "input_placeholder": "入力…",
             "send_input": "入力を送信"
           },
           "only_wwmi": "Wuwa Mod Fixer は WWMI ゲームまたはインポーター未設定のゲームでのみ使用できます。",
@@ -1175,7 +1175,7 @@
         "value-required": "値を入力してください。",
         "paste-preview": {
           "copy-error": "プレビューのコピーに失敗しました",
-          "downloading": "プレビューをダウンロード中...",
+          "downloading": "プレビューをダウンロード中…",
           "download-error": "プレビューのダウンロードに失敗しました",
           "save-error": "プレビューの保存に失敗しました",
           "no-image": "クリップボードに画像、画像URL、または画像ファイルがありません。",
@@ -1191,7 +1191,7 @@
       },
       "log-dialog": {
         "title": "ログ",
-        "running": "実行中...",
+        "running": "実行中…",
         "python-required": "Python 修正ツールの実行には Python が必要です。Python をインストールし、python コマンドを使用できるように設定してください。"
       },
       "card": {
@@ -1214,7 +1214,7 @@
         "launch_game": "ゲームを起動"
       },
       "key-recorder": {
-        "prompt": "キーの組み合わせを押してください...",
+        "prompt": "キーの組み合わせを押してください…",
         "manual_edit": "手動で編集",
         "placeholder": "例: ctrl alt no_shift vk_up"
       },
@@ -1271,14 +1271,14 @@
       "selected": "選択中",
       "root_categories": "ルートカテゴリ",
       "game_menu": "ゲーム",
-      "loading": "読み込み中...",
+      "loading": "読み込み中…",
       "back_to_category": "カテゴリに戻る",
       "category_panel_title": "カテゴリ",
       "category_panel_description_root": "ゲームのルートカテゴリを閲覧します。",
       "category_panel_description_nested": "現在のカテゴリのサブカテゴリを閲覧します。",
       "category_panel_description_selected": "「{{name}}」のサブカテゴリを閲覧します。",
       "no_categories": "表示できるカテゴリがありません。",
-      "search_categories": "カテゴリを検索...",
+      "search_categories": "カテゴリを検索…",
       "no_category_results": "一致するカテゴリはありません。",
       "stage": {
         "game": "ゲーム",
@@ -1323,13 +1323,13 @@
       "top_submissions": "注目投稿",
       "latest_feed": "最新フィード",
       "latest_feed_description": "選択したゲームの最近の投稿です。",
-      "category_loading": "カテゴリを読み込み中...",
+      "category_loading": "カテゴリを読み込み中…",
       "category_description": "サブカテゴリと MOD を閲覧します。",
       "game_page": "ゲームページ",
       "subcategories": "サブカテゴリ",
       "mods": "MOD",
       "mods_description": "選択したカテゴリの MOD 一覧をページ単位で表示します。",
-      "search_mods": "MOD を検索...",
+      "search_mods": "MOD を検索…",
       "mod_sort": {
         "label": "MOD の並べ替え",
         "Generic_Newest": "新着順",
@@ -1393,7 +1393,7 @@
         "git_source_system": "環境変数 (PATH) の Git",
         "git_source_bundled": "内蔵 Git",
         "git_source_system_missing": "PATH に git.exe が見つかりません。",
-        "loading": "読み込み中...",
+        "loading": "読み込み中…",
         "load_failed": "バージョンの読み込みに失敗しました。",
         "no_versions": "利用可能なバージョンがありません。",
         "no_importer": "利用可能な GIMI Importer がありません",
@@ -1410,17 +1410,17 @@
         "system_folder_warning_title": "システムフォルダーが選択されています",
         "system_folder_warning_description": "DLL の適用または復元時に、Windows の管理者権限確認が表示される場合があります。",
         "progress": {
-          "XXMI_INIT": "初期化中...",
-          "XXMI_OBFUSCATE_INIT": "DLL パディング多様化を準備中...",
-          "XXMI_RESTORE_INIT": "DLL 復元を準備中...",
+          "XXMI_INIT": "初期化中…",
+          "XXMI_OBFUSCATE_INIT": "DLL パディング多様化を準備中…",
+          "XXMI_RESTORE_INIT": "DLL 復元を準備中…",
           "XXMI_ERR_GIMI_NOT_FOUND": "インポーターが見つかりません。",
-          "XXMI_FIND_VS": "Visual Studio ビルドツールを検索中...",
+          "XXMI_FIND_VS": "Visual Studio ビルドツールを検索中…",
           "XXMI_ERR_VS_NOT_FOUND": "Visual Studio 環境 (vcvars64.bat) が見つかりません。C++ ビルドツールがインストールされていることを確認してください。",
           "XXMI_ERR_BUILD_TOOLS_INCOMPATIBLE": "互換性のある Visual Studio 環境が見つかりません。必要なビルドツールをインストールするか、保存したパスを消去して対応するインストール先を指定してください。",
           "XXMI_ERR_SDK_NOT_FOUND": "選択した Visual Studio 環境で Windows SDK/UCRT のヘッダーを使用できません。Visual Studio Installer で C++ によるデスクトップ開発と Windows 10/11 SDK をインストールまたは修復するか、上の欄で別のビルドツールを指定してください。",
-          "XXMI_BUILDING": "D3D11 DLL をビルド中...",
-          "XXMI_OBFUSCATING": "D3D11 DLL のパディングを多様化中...",
-          "XXMI_RESTORING": "バックアップから D3D11 DLL を復元中...",
+          "XXMI_BUILDING": "D3D11 DLL をビルド中…",
+          "XXMI_OBFUSCATING": "D3D11 DLL のパディングを多様化中…",
+          "XXMI_RESTORING": "バックアップから D3D11 DLL を復元中…",
           "XXMI_ERR_DLL_NOT_FOUND": "ビルドされた d3d11.dll ファイルが見つかりません。",
           "XXMI_ERR_DLL_NOT_WRITABLE": "対象インポーターに d3d11.dll を書き込めません。フォルダーの権限を確認するか、管理者権限の要求を許可してください。",
           "XXMI_ERR_DLL_IN_USE": "d3d11.dll を置き換えられません。先にゲームを終了してからもう一度お試しください。",
@@ -1439,10 +1439,10 @@
           "XXMI_ERR_OBFUSCATE_NO_CANDIDATES": "d3d11.dll 内に安全に多様化できるパディング候補が見つかりませんでした。",
           "XXMI_ERR_RESTORE_BACKUP_NOT_FOUND": "復元する pe-padding-diversifier バックアップが見つかりません。",
           "XXMI_ERR_RESTORE_FAILED": "バックアップ復元中に予期しないエラーが発生しました。",
-          "XXMI_DOWNLOAD_GIT": "ポータブル版 Git をダウンロード中...",
-          "XXMI_DOWNLOAD_REPO": "XXMI ソースコードをダウンロード中...",
-          "XXMI_EXTRACT_REPO": "ソースコードのアーカイブを解凍中...",
-          "XXMI_ENABLE_UNSAFE_MODE": "Unsafe Mode を有効化中..."
+          "XXMI_DOWNLOAD_GIT": "ポータブル版 Git をダウンロード中…",
+          "XXMI_DOWNLOAD_REPO": "XXMI ソースコードをダウンロード中…",
+          "XXMI_EXTRACT_REPO": "ソースコードのアーカイブを解凍中…",
+          "XXMI_ENABLE_UNSAFE_MODE": "Unsafe Mode を有効化中…"
         }
       },
       "menu_maker": {
@@ -1917,7 +1917,7 @@
           "gimi_toon_face_lady": "成女",
           "gimi_toon_face_loli": "ロリ",
           "gimi_toon_face_male": "成男",
-          "gimi_toon_assets_folder": "原神テクスチャフォルダー...",
+          "gimi_toon_assets_folder": "原神テクスチャフォルダー…",
           "gimi_toon_assets_clear": "テクスチャフォルダーを解除",
           "gimi_toon_assets_failed": "原神テクスチャフォルダーを読み込めませんでした。",
           "renderer": "レンダラー",
@@ -2094,7 +2094,7 @@
               "description": "Pythonファイル(.py)または実行ファイル(.exe)をここにドラッグ&ドロップして追加できます"
             },
             "dropToAdd": "ドロップして追加",
-            "search": "スクリプトを検索...",
+            "search": "スクリプトを検索…",
             "add": "プリセットに追加"
           },
           "right": {
@@ -2132,7 +2132,7 @@
         "game": "ゲーム",
         "character": "ゲームモーションに使うキャラクター",
         "addon": {
-          "title": "アドオン(同梱バージョン {{version}})",
+          "title": "アドオン（同梱バージョン {{version}}）",
           "none": "Blender 3.6 以降が見つかりません。",
           "refresh": "再読み込み",
           "load_failed": "Blender のインストール一覧を取得できませんでした",
@@ -2171,12 +2171,12 @@
         "description": "MODを半分ずつ無効化しながら、問題の原因となっているMODを素早く特定します。",
         "start": "開始",
         "cancel": "キャンセル",
-        "scanning": "MODフォルダーをスキャンしています...",
+        "scanning": "MODフォルダーをスキャンしています…",
         "bisect_inconclusive": "原因を特定できませんでした。回答を確認してください。",
         "no_inis_found": "有効なiniファイルが見つかりません。",
         "all_excluded": "除外パスにより、探索対象の有効なiniファイルが残っていません。",
         "cancelled": "二分探索がキャンセルされました。",
-        "reverting": "変更を元に戻しています...",
+        "reverting": "変更を元に戻しています…",
         "no_games": "選択可能なゲームがありません",
         "select_game": "ゲームを選択",
         "nte_unsupported": "NTE未対応",
@@ -2344,7 +2344,7 @@
         "bone_select_title": "ボーンゾーン選択",
         "bone_select_hint": "各メッシュのタッチゾーンとして使用するボーンとチャンネルを指定してください。",
         "bone_label": "ボーン {{id}} ({{count}})",
-        "bones_count": "ボーン",
+        "bones_count_other": "{{count}} ボーン",
         "add_bone_zone": "ボーンゾーン追加",
         "remove_bone_zone": "ボーンゾーン削除",
         "weight_threshold": "ウェイトのしきい値",
@@ -2352,8 +2352,8 @@
         "zone_label_placeholder": "ラベル（任意）",
         "no_blend": "Blendなし",
         "no_blend_hint": "このメッシュにはBlendバッファがないため、ボーン/ウェイト方式を使用できません。",
-        "bone_select_placeholder": "ボーンを選択してください...",
-        "channel_select_placeholder": "チャンネルを選択してください...",
+        "bone_select_placeholder": "ボーンを選択してください…",
+        "channel_select_placeholder": "チャンネルを選択してください…",
         "no_bones": "一致するボーンがありません",
         "bone_label_short": "ボーン {{id}}"
       },
@@ -2597,9 +2597,9 @@
           "unsupported_ini": "対応していないINIエンコーディングです: {{detail}}",
           "restore_overlap": "元のフォルダーと変換後のフォルダーが入れ子になっています: {{detail}}",
           "rollback_pending": "変換に失敗し、ロールバックが完了しませんでした。最後に確認されたフォルダーのパスは {{detail}} です。",
-          "restore_identity": "復元に必要なModフォルダーを確認できませんでした: {{detail}}",
+          "restore_identity": "復元に必要なMODフォルダーを確認できませんでした: {{detail}}",
           "output_conflict": "生成ファイルのパスが既存のパスと競合しています: {{detail}}",
-          "invalid_metadata": "Modのnhd.jsonが有効なJSONオブジェクトではありません: {{detail}}",
+          "invalid_metadata": "MODのnhd.jsonが有効なJSONオブジェクトではありません: {{detail}}",
           "verify_failed": "変換後のMODが検証に失敗しました: {{detail}}",
           "unbound": "MODがゲームのMODs フォルダーにありません。"
         },
@@ -3033,7 +3033,7 @@
         },
         "githubToken": {
           "title": "GitHub トークン",
-          "description": "トークンを使用しない場合、GitHub API へのリクエストは IP アドレスごとに 1 時間あたり 60 回に制限されます。個人用アクセストークンを使用すると、アカウントごとに 1 時間あたり 5,000 回までリクエストできます。アプリは公開リポジトリのみを参照するため、fine-grained トークンに追加のアクセス許可を設定する必要はありません。トークンは現在の Windows ユーザーのみが復号できるように暗号化して保存されます。",
+          "description": "トークンを使用しない場合、GitHub API へのリクエストは IP アドレスごとに 1 時間あたり 60 回に制限されますが、個人用アクセストークンを使用するとアカウントごとに 1 時間あたり 5,000 回まで増えます。アプリは公開リポジトリのみを参照するため、fine-grained トークンに追加のアクセス許可を設定する必要はありません。トークンは現在の Windows ユーザーのみが復号できるように暗号化して保存されます。",
           "create": "GitHub でトークンを作成",
           "label": "個人用アクセストークン",
           "savedPlaceholder": "保存済みのトークンを変更するには、新しいトークンを入力してください。",
@@ -3245,14 +3245,14 @@
           "deleteArchiveAfterExtract": "解凍後に削除",
           "deleteArchiveAfterExtractDescription": "圧縮ファイルをMODフォルダーに解凍した後、元の圧縮ファイルを削除します",
           "moveFolderInsteadOfCopy": "コピーの代わりに移動",
-          "moveFolderInsteadOfCopyDescription": "フォルダーをMODフォルダーにドロップする際、コピーせずに移動します (元ファイル削除)",
+          "moveFolderInsteadOfCopyDescription": "フォルダーをMODフォルダーにドロップする際、コピーせずに移動します（元ファイル削除）",
           "copyShaderFixesOnEnable": "有効化時にShaderFixesをコピー",
           "copyShaderFixesOnEnableDescription": "MODを有効化するとき、MOD内のShaderFixesファイルを有効なインポーターのShaderFixesフォルダーへコピーします。",
           "disabledPrefixStyle": "無効化MOD接頭辞の形式",
           "disabledPrefixStyleDescription": "MOD無効化時に使用する接頭辞を選択します。有効化時は両方の形式が常に認識されます。",
           "disabledPrefixStyles": {
-            "space": "DISABLED (スペース)",
-            "underscore": "DISABLED_ (アンダースコア)"
+            "space": "DISABLED（スペース）",
+            "underscore": "DISABLED_（アンダースコア）"
           },
           "searchModPreview": "サブフォルダーからMODプレビューを検索",
           "searchModPreviewDescription": "キャラクターフォルダーにプレビュー画像がない場合、MOD フォルダー内からプレビュー画像を検索します。",
@@ -3310,7 +3310,7 @@
           "enabled": "起動前の確認を有効にする",
           "enabledDescription": "ゲームを起動する前に、MODの適用を妨げたりパフォーマンスを低下させたりする設定を確認します。オフにすると、以下の項目を確認せずにそのまま起動します。",
           "dcr": "キャラクター動的解像度",
-          "dcrDescription": "原神のキャラクター動的解像度がオンの場合、起動前にオフにします。XXMI Launcher で起動する場合は、オフにする前に確認します。オンのままではMODが正常に適用されません。",
+          "dcrDescription": "原神のキャラクター動的解像度がオンのままでは MOD が正常に適用されないため、起動前にオフにします（XXMI Launcher で起動する場合は事前に確認します）。",
           "smoothMotion": "NVIDIA スムーズモーション",
           "smoothMotionDescription": "ゲームでスムーズモーションがオンで、DLLの対応を確認できない場合に起動前に確認します。キャンセル、今回だけ無視、オフにして起動から選べます。",
           "logging": "3DMigoto のログ",
@@ -3439,7 +3439,7 @@
           "importVersionChoice": "インポートするバージョン",
           "importUpdateLatest": "最新バージョンに更新し、今後のリリースに追従する",
           "importPinInstalled": "外部ランチャーのインストール済みバージョンを維持して固定する",
-          "importVersionHint": "インポートするすべてのインポーターと共有XXMIライブラリに適用されます。更新はインポート中にインストールされます。今後の更新はゲーム起動時の更新設定に従い、固定したバージョンは手動で変更するまで維持されます。",
+          "importVersionHint": "インポートするすべてのインポーターと共有 XXMI ライブラリに適用され、更新はインポート中にインストールされます。今後の更新はゲーム起動時の更新設定に従い、固定したバージョンは手動で変更するまで維持されます。",
           "importVersionCheckFailed": "一部の最新バージョンを確認できませんでした。再確認するか、現在のインストール済みバージョンに固定してインポートできます。",
           "importRetryVersions": "バージョンを再確認",
           "importErrors": {
@@ -3753,7 +3753,7 @@
           "resourceTier": "リソース品質",
           "resourceTierDescription": "ゲームがダウンロードしたリソースと一致している必要があり、異なると読み込み中にクラッシュします。Steam と Epic Games 版は HD を使用します。",
           "d3dx": {
-            "applyNotice": "このインポーターの d3dx.ini にあるオプションのみ表示されます。変更は保存したときにファイルへ書き込まれます。「パッケージのインストール時に d3dx.ini を上書きする」がオンの場合、パッケージをインストールするとパッケージの値に戻ります。",
+            "applyNotice": "このインポーターの d3dx.ini にあるオプションのみ表示され、変更は保存時にファイルへ書き込まれます。「パッケージのインストール時に d3dx.ini を上書きする」がオンの場合は、パッケージをインストールするとパッケージの値に戻ります。",
             "busy": "インポーターが別の処理中のため、d3dx.ini に書き込めませんでした。完了してから再度保存してください。",
             "empty": "d3dx.ini がまだありません。先にインポーターパッケージをインストールしてください。",
             "loadFailed": "d3dx.ini を読み込めませんでした。",
@@ -3836,7 +3836,7 @@
         "persistLogsEmpty": "まだログはありません。",
         "dllVersion": "XXMI DLLバージョン",
         "dllVersionDescription": "バージョンを変更すると、XXMI Launcherの自動更新が無効になります。",
-        "dllVersionLoading": "バージョンを読み込み中...",
+        "dllVersionLoading": "バージョンを読み込み中…",
         "dllVersionLoadFailed": "バージョンの読み込みに失敗しました。",
         "dllVersionRetry": "再試行",
         "dllVersionEmpty": "利用可能なバージョンがありません。",
@@ -3844,7 +3844,7 @@
         "dllVersionUnknown": "不明",
         "packageVersion": "インポーターパッケージのバージョン",
         "packageVersionDescription": "バージョンを変更すると、XXMI Launcherの自動更新が無効になります。",
-        "packageVersionLoading": "バージョンを読み込み中...",
+        "packageVersionLoading": "バージョンを読み込み中…",
         "packageVersionLoadFailed": "バージョンの読み込みに失敗しました。",
         "packageVersionRetry": "再試行",
         "packageVersionEmpty": "利用可能なバージョンがありません。",
@@ -4092,7 +4092,7 @@
           "description": "問題の解決に役立つログを添付します。PC のユーザー名などの機密情報は匿名化されます。"
         },
         "submit": "送信",
-        "sending": "送信中...",
+        "sending": "送信中…",
         "cancel": "キャンセル",
         "sent": "報告を受け付けました。ありがとうございます。",
         "failed": "報告を送信できませんでした。",
@@ -4114,7 +4114,7 @@
         "title": "詳細設定",
         "warning_title": "注意",
         "warning_description": "ここでの設定を変更すると、アプリの動作に影響を与える可能性があります。",
-        "search_placeholder": "設定キーを検索...",
+        "search_placeholder": "設定キーを検索…",
         "no_results": "一致する設定キーはありません。"
       },
       "transfer": {
@@ -4390,9 +4390,9 @@
     },
     "status": {
       "idle": "最新バージョンを使用しています。",
-      "checking": "更新を確認しています...",
-      "downloading": "更新をダウンロードしています...",
-      "downloadingProgress": "更新をダウンロードしています... ({{percent}}%)",
+      "checking": "更新を確認しています…",
+      "downloading": "更新をダウンロードしています…",
+      "downloadingProgress": "更新をダウンロードしています… ({{percent}}%)",
       "failed": "更新に失敗しました: {{message}}",
       "available": "新しい更新を利用できます。{{versionRangeText}}",
       "downloaded": "更新をインストールする準備ができました。"

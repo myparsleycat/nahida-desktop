@@ -62,7 +62,7 @@
       "share_details": "동의하시면 이 대화가 Nahida 서버로 전송되어 나히다 에이전트 개발용 학습 데이터로 저장됩니다.",
       "share_point_messages": "이 대화의 모든 메시지와 모델의 추론, 도구 호출의 인자와 결과가 포함됩니다.",
       "share_point_images": "대화에 첨부한 이미지와 도구가 반환한 스크린샷이 파일로 업로드됩니다.",
-      "share_point_metadata": "대화 제목, 범위, 모델, 앱 버전, 플랫폼, 로케일 같은 기본 정보가 포함됩니다.",
+      "share_point_metadata": "대화 제목, 범위, 모델, 앱 버전, 플랫폼, 언어 설정 같은 기본 정보가 포함됩니다.",
       "share_withdraw": "제공 내역은 계정과 함께 기록되며, 이후 문의를 통해 삭제할 수 있습니다.",
       "share_login_required": "제공하려면 Nahida에 로그인해야 합니다.",
       "share_login": "로그인",
@@ -317,7 +317,7 @@
         "destination_label": "대상 폴더",
         "choose_destination": "폴더 선택",
         "destination_description": "가져온 항목을 저장할 드라이브 루트 또는 하위 폴더를 선택하세요.",
-        "loading_folder": "폴더를 불러오는 중...",
+        "loading_folder": "폴더를 불러오는 중…",
         "no_subfolders": "하위 폴더가 없습니다",
         "destination_load_failed": "대상 폴더를 불러오지 못했습니다.",
         "parent_folder": "상위 폴더",
@@ -344,10 +344,10 @@
         "success": "{{count}}개 항목을 내 드라이브로 가져왔습니다.",
         "failed": "가져오기에 실패했습니다",
         "progress": {
-          "preparing": "가져오기를 준비하는 중...",
-          "copying": "서버에서 드라이브로 가져오는 중...",
-          "downloading": "항목을 다운로드하는 중...",
-          "uploading": "드라이브에 업로드하는 중...",
+          "preparing": "가져오기를 준비하는 중…",
+          "copying": "서버에서 드라이브로 가져오는 중…",
+          "downloading": "항목을 다운로드하는 중…",
+          "uploading": "드라이브에 업로드하는 중…",
           "completed": "가져오기가 완료되었습니다.",
           "canceled": "가져오기가 중지되었습니다.",
           "cancel": "가져오기 중지",
@@ -355,13 +355,13 @@
         },
         "url_hint": "https://nahida.live/akasha/link/... 또는 /akasha/mod/... 형식",
         "password_hint": "비밀번호가 필요한 링크입니다.",
-        "resolving": "링크 정보를 불러오는 중...",
+        "resolving": "링크 정보를 불러오는 중…",
         "settings_title": "가져오기 설정",
         "settings_description": "폴더만 선택할 수 있습니다. 파일은 선택할 수 없습니다.",
         "selected_label": "선택된 폴더",
         "selected_count": "{{count}}개 선택됨",
         "tree_title": "폴더 선택",
-        "tree_loading": "폴더 목록을 불러오는 중...",
+        "tree_loading": "폴더 목록을 불러오는 중…",
         "tree_empty": "표시할 폴더가 없습니다",
         "invalid_url": "유효하지 않은 링크입니다.",
         "invalid_url_description": "나히다 공유 링크 또는 컬렉션 URL을 입력하세요.",
@@ -372,8 +372,8 @@
         "no_collections": "가져올 수 있는 컬렉션이 없습니다."
       },
       "head_buttons": {
-        "search_in_dir_placeholder": "이 폴더에서 검색...",
-        "search_in_subdirs_placeholder": "하위 폴더에서 검색...",
+        "search_in_dir_placeholder": "이 폴더에서 검색…",
+        "search_in_subdirs_placeholder": "하위 폴더에서 검색…",
         "search_include_subdirs": "하위 폴더 포함",
         "search_no_results": "검색 결과가 없습니다",
         "search_load_more": "더 보기",
@@ -410,10 +410,10 @@
         "cut_multiple": "\"{{name}}\" 외 {{count}}개 항목을 잘라냈습니다 (붙여넣을 때 이동)",
         "copy_single": "{{name, josa(pair: 을/를)}} 복사 대상으로 선택했습니다",
         "copy_multiple": "\"{{name}}\" 외 {{count}}개 항목을 복사 대상으로 선택했습니다",
-        "move_loading": "파일 이동 중...",
+        "move_loading": "파일 이동 중…",
         "move_success": "파일을 이동했습니다",
         "move_error": "파일 이동 실패: {{message}}",
-        "copy_loading": "파일 복사 중...",
+        "copy_loading": "파일 복사 중…",
         "copy_success": "파일을 복사했습니다",
         "copy_error": "파일 복사 실패: {{message}}"
       },
@@ -433,7 +433,7 @@
             "1": "대상 폴더 정보를 불러오지 못했습니다",
             "2": "동일한 이름의 폴더가 이미 존재합니다.",
             "toast-promise": {
-              "loading": "폴더를 생성하고 있습니다..."
+              "loading": "폴더를 생성하고 있습니다…"
             }
           }
         },
@@ -445,7 +445,7 @@
             "0": "이름은 비워 둘 수 없습니다",
             "1": "폴더 이름 형식이 유효하지 않습니다",
             "toast-promise": {
-              "loading": "이름을 변경하고 있습니다...",
+              "loading": "이름을 변경하고 있습니다…",
               "success": "이름이 변경되었습니다."
             }
           }
@@ -616,12 +616,12 @@
         "already_exists_item": "이미 존재하는 항목입니다: {{folderName}}",
         "processing_error": "파일 처리 중 오류가 발생했습니다.",
         "extract": {
-          "loading": "{{fileName}} 압축 해제 중...",
+          "loading": "{{fileName}} 압축 해제 중…",
           "success": "{{fileName}} 압축 해제 완료",
           "error": "{{fileName}} 압축 해제 실패"
         },
         "copy": {
-          "loading": "{{fileName}} 처리 중...",
+          "loading": "{{fileName}} 처리 중…",
           "success": "{{fileName}} 추가 완료",
           "error": "{{fileName}} 추가 실패"
         }
@@ -653,14 +653,14 @@
           "xxmi_path_required": "임포터를 가져오려면 먼저 XXMI 경로를 설정해야 합니다.",
           "open_xxmi_settings": "임포터 설정 열기",
           "nte_bootstrap_progress": {
-            "checking": "NTE 부트스트랩 파일 준비 중...",
-            "fetching-release": "{{archiveName}} 릴리스 확인 중...",
-            "downloading": "{{archiveName}} 다운로드 중...",
-            "extracting": "{{archiveName}} 압축 해제 중...",
-            "installing": "부트스트랩 파일 설치 중...",
+            "checking": "NTE 부트스트랩 파일 준비 중…",
+            "fetching-release": "{{archiveName}} 릴리스 확인 중…",
+            "downloading": "{{archiveName}} 다운로드 중…",
+            "extracting": "{{archiveName}} 압축 해제 중…",
+            "installing": "부트스트랩 파일 설치 중…",
             "completed": "NTE 부트스트랩 파일 준비 완료",
             "failed": "NTE 부트스트랩 파일 준비 실패",
-            "working": "진행 중...",
+            "working": "진행 중…",
             "percent": "{{value}}%"
           },
           "#": {
@@ -901,7 +901,7 @@
           },
           "rollback": {
             "refresh": "새로 고침",
-            "scanning": "백업 기록을 스캔하는 중...",
+            "scanning": "백업 기록을 스캔하는 중…",
             "no_backups": "백업 파일(.BAK)을 찾을 수 없습니다",
             "no_backups_short": "백업 없음",
             "file_count": "백업 파일 {{n}}개",
@@ -916,15 +916,15 @@
             "advanced_hint": "백업 복원 및 삭제",
             "restore_all": "가장 오래된 백업으로 복원",
             "restore_all_desc": "모든 파일을 가장 오래된 기록 상태로 되돌리고 중간 백업을 모두 제거합니다.",
-            "restore_all_action": "복원...",
+            "restore_all_action": "복원…",
             "warn_delete_all": "백업 {{n}}개가 모두 제거됩니다",
             "clean_backups": "모든 백업 파일 삭제",
             "clean_backups_desc": "대상 폴더의 모든 .BAK 파일을 영구 삭제합니다. 이 작업은 되돌릴 수 없습니다.",
-            "clean_action": "삭제...",
+            "clean_action": "삭제…",
             "warn_clean": "확인하려면 WIPE를 입력하세요:"
           },
           "log": {
-            "input_placeholder": "입력...",
+            "input_placeholder": "입력…",
             "send_input": "입력 보내기"
           },
           "only_wwmi": "Wuwa Mod Fixer는 WWMI 게임 또는 임포터가 없는 게임에서만 사용할 수 있습니다.",
@@ -1106,7 +1106,7 @@
           "database": "앱 데이터베이스",
           "unset": "선택 안 함",
           "metadata-description": "모드 폴더의 nhd.json에 저장합니다. 폴더 이름을 바꾸거나 폴더를 이동해도 프리셋이 유지되며, 폴더를 공유할 때 프리셋도 함께 전달됩니다.",
-          "database-description": "앱 데이터베이스에 저장합니다. 모드 폴더는 변경하지 않습니다. 모드 폴더 이름을 바꾸거나 폴더를 이동하면 프리셋을 찾을 수 없습니다."
+          "database-description": "앱 데이터베이스에 저장하므로 모드 폴더는 건드리지 않지만, 모드 폴더 이름을 바꾸거나 이동하면 프리셋을 찾을 수 없습니다."
         },
         "store-chooser": {
           "title": "토글 프리셋 저장 위치",
@@ -1175,7 +1175,7 @@
         "value-required": "값을 입력해 주세요.",
         "paste-preview": {
           "copy-error": "미리보기 복사에 실패했습니다",
-          "downloading": "미리보기 다운로드 중...",
+          "downloading": "미리보기 다운로드 중…",
           "download-error": "미리보기 다운로드에 실패했습니다",
           "save-error": "미리보기 저장에 실패했습니다",
           "no-image": "클립보드에 이미지, 이미지 URL 또는 이미지 파일이 없습니다.",
@@ -1191,7 +1191,7 @@
       },
       "log-dialog": {
         "title": "로그",
-        "running": "실행 중...",
+        "running": "실행 중…",
         "python-required": "Python 수정 도구를 실행하려면 Python이 필요합니다. Python을 설치하고 python 명령을 사용할 수 있도록 설정하세요."
       },
       "card": {
@@ -1214,7 +1214,7 @@
         "launch_game": "게임 실행"
       },
       "key-recorder": {
-        "prompt": "단축키 조합을 누르세요...",
+        "prompt": "단축키 조합을 누르세요…",
         "manual_edit": "직접 편집",
         "placeholder": "예: ctrl alt no_shift vk_up"
       },
@@ -1271,14 +1271,14 @@
       "selected": "선택됨",
       "root_categories": "루트 카테고리",
       "game_menu": "게임",
-      "loading": "불러오는 중...",
+      "loading": "불러오는 중…",
       "back_to_category": "카테고리로 돌아가기",
       "category_panel_title": "카테고리",
       "category_panel_description_root": "게임의 루트 카테고리를 탐색합니다.",
       "category_panel_description_nested": "현재 카테고리의 하위 카테고리를 탐색합니다.",
       "category_panel_description_selected": "\"{{name}}\"의 하위 카테고리를 탐색합니다.",
       "no_categories": "표시할 카테고리가 없습니다.",
-      "search_categories": "카테고리 검색...",
+      "search_categories": "카테고리 검색…",
       "no_category_results": "일치하는 카테고리가 없습니다.",
       "stage": {
         "game": "게임",
@@ -1323,13 +1323,13 @@
       "top_submissions": "주요 게시물",
       "latest_feed": "최신 피드",
       "latest_feed_description": "선택한 게임의 최근 게시물입니다.",
-      "category_loading": "카테고리 불러오는 중...",
+      "category_loading": "카테고리 불러오는 중…",
       "category_description": "하위 카테고리와 모드를 탐색합니다.",
       "game_page": "게임 페이지",
       "subcategories": "하위 카테고리",
       "mods": "모드",
       "mods_description": "선택한 카테고리의 모드 목록을 페이지별로 탐색합니다.",
-      "search_mods": "모드 검색...",
+      "search_mods": "모드 검색…",
       "mod_sort": {
         "label": "모드 정렬",
         "Generic_Newest": "최신순",
@@ -1393,7 +1393,7 @@
         "git_source_system": "환경 변수(PATH)의 Git",
         "git_source_bundled": "내장 Git",
         "git_source_system_missing": "PATH에서 git.exe를 찾을 수 없습니다.",
-        "loading": "불러오는 중...",
+        "loading": "불러오는 중…",
         "load_failed": "버전을 불러오지 못했습니다.",
         "no_versions": "사용 가능한 버전이 없습니다.",
         "no_importer": "사용 가능한 GIMI 임포터가 없습니다",
@@ -1410,17 +1410,17 @@
         "system_folder_warning_title": "시스템 폴더가 선택되었습니다",
         "system_folder_warning_description": "DLL 적용 또는 복원 시 Windows 관리자 권한 확인이 표시될 수 있습니다.",
         "progress": {
-          "XXMI_INIT": "초기화 중...",
-          "XXMI_OBFUSCATE_INIT": "DLL 패딩 다양화 준비 중...",
-          "XXMI_RESTORE_INIT": "DLL 복원 준비 중...",
+          "XXMI_INIT": "초기화 중…",
+          "XXMI_OBFUSCATE_INIT": "DLL 패딩 다양화 준비 중…",
+          "XXMI_RESTORE_INIT": "DLL 복원 준비 중…",
           "XXMI_ERR_GIMI_NOT_FOUND": "임포터를 찾을 수 없습니다.",
-          "XXMI_FIND_VS": "Visual Studio 빌드 도구 찾는 중...",
+          "XXMI_FIND_VS": "Visual Studio 빌드 도구 찾는 중…",
           "XXMI_ERR_VS_NOT_FOUND": "Visual Studio 환경(vcvars64.bat)을 찾을 수 없습니다. C++ 빌드 도구가 설치되어 있는지 확인하세요.",
           "XXMI_ERR_BUILD_TOOLS_INCOMPATIBLE": "호환되는 Visual Studio 환경을 찾을 수 없습니다. 필요한 빌드 도구를 설치하거나 저장 경로를 지운 뒤 호환되는 설치를 지정하세요.",
           "XXMI_ERR_SDK_NOT_FOUND": "선택된 Visual Studio 환경에서 Windows SDK/UCRT 헤더를 찾을 수 없습니다. Visual Studio Installer에서 C++ 데스크톱 개발 도구와 Windows 10/11 SDK를 설치하거나 복구하세요. 다른 빌드 도구를 사용하려면 위의 경로를 직접 지정하세요.",
-          "XXMI_BUILDING": "D3D11 DLL 빌드 중...",
-          "XXMI_OBFUSCATING": "D3D11 DLL 패딩 다양화 중...",
-          "XXMI_RESTORING": "백업에서 D3D11 DLL 복원 중...",
+          "XXMI_BUILDING": "D3D11 DLL 빌드 중…",
+          "XXMI_OBFUSCATING": "D3D11 DLL 패딩 다양화 중…",
+          "XXMI_RESTORING": "백업에서 D3D11 DLL 복원 중…",
           "XXMI_ERR_DLL_NOT_FOUND": "빌드된 d3d11.dll 파일을 찾을 수 없습니다.",
           "XXMI_ERR_DLL_NOT_WRITABLE": "대상 임포터에 d3d11.dll을 기록할 수 없습니다. 폴더 권한을 확인하거나 관리자 권한 요청을 허용하세요.",
           "XXMI_ERR_DLL_IN_USE": "d3d11.dll을 교체할 수 없습니다. 게임을 먼저 종료한 뒤 다시 시도하세요.",
@@ -1439,10 +1439,10 @@
           "XXMI_ERR_OBFUSCATE_NO_CANDIDATES": "d3d11.dll에서 안전하게 다양화할 패딩 후보를 찾지 못했습니다.",
           "XXMI_ERR_RESTORE_BACKUP_NOT_FOUND": "복원할 pe-padding-diversifier 백업 파일을 찾지 못했습니다.",
           "XXMI_ERR_RESTORE_FAILED": "백업 복원 중 예기치 않은 오류가 발생했습니다.",
-          "XXMI_DOWNLOAD_GIT": "포터블 Git 다운로드 중...",
-          "XXMI_DOWNLOAD_REPO": "XXMI 소스 코드 다운로드 중...",
-          "XXMI_EXTRACT_REPO": "소스 코드 압축 해제 중...",
-          "XXMI_ENABLE_UNSAFE_MODE": "Unsafe Mode 활성화 중..."
+          "XXMI_DOWNLOAD_GIT": "포터블 Git 다운로드 중…",
+          "XXMI_DOWNLOAD_REPO": "XXMI 소스 코드 다운로드 중…",
+          "XXMI_EXTRACT_REPO": "소스 코드 압축 해제 중…",
+          "XXMI_ENABLE_UNSAFE_MODE": "Unsafe Mode 활성화 중…"
         }
       },
       "menu_maker": {
@@ -1611,7 +1611,7 @@
         "mode": "리사이즈 방식",
         "mode_options": {
           "percent": "비율",
-          "custom": "커스텀 범위"
+          "custom": "사용자 지정 범위"
         },
         "mode_descriptions": {
           "percent": "비율로 줄인 뒤 각 텍스처를 가장 가까운 유효 DDS 크기로 맞춥니다.",
@@ -1620,7 +1620,7 @@
         "percent": "비율",
         "custom_width": "최대 가로",
         "custom_height": "최대 세로",
-        "custom_hint": "커스텀 범위는 1024px 단위로 보정됩니다. 실제 출력 크기는 각 텍스처 원본 비율을 유지하면서 개별적으로 결정됩니다.",
+        "custom_hint": "사용자 지정 범위는 1024px 단위로 보정됩니다. 실제 출력 크기는 각 텍스처 원본 비율을 유지하면서 개별적으로 결정됩니다.",
         "resize_step": "리사이즈 단계",
         "resize_step_description": "슬라이더에서는 1024의 배수인 유효한 크기만 선택할 수 있습니다.",
         "resize_step_unavailable": "이 텍스처는 1024 단위로 줄일 수 있는 유효한 단계가 없습니다.",
@@ -1776,7 +1776,7 @@
         "exported": "씬을 내보냈습니다.",
         "invalid_preset_extension": "확장자가 .{{extension}}인 씬 파일만 사용할 수 있습니다.",
         "character_update_available": "캐릭터 데이터 업데이트 가능",
-        "character_update_detail": "아래 레이어의 캐릭터 모델과 모션을 업데이트합니다. 대응하는 클립을 찾을 수 없는 모션 트랙은 초기화됩니다. 변경 사항을 유지하려면 씬을 저장하세요.",
+        "character_update_detail": "아래 레이어의 캐릭터 모델과 모션을 업데이트하며, 대응하는 클립이 없는 모션 트랙은 초기화됩니다. 변경 사항을 유지하려면 씬을 저장하세요.",
         "character_update_confirm": "업데이트",
         "character_updating": "캐릭터 데이터 업데이트 중 (레이어 {{current}}/{{total}}개 완료)",
         "character_update_ready": "캐릭터 데이터를 업데이트했습니다.",
@@ -1917,7 +1917,7 @@
           "gimi_toon_face_lady": "성인 여성",
           "gimi_toon_face_loli": "로리",
           "gimi_toon_face_male": "성인 남성",
-          "gimi_toon_assets_folder": "원신 텍스처 폴더...",
+          "gimi_toon_assets_folder": "원신 텍스처 폴더…",
           "gimi_toon_assets_clear": "텍스처 폴더 해제",
           "gimi_toon_assets_failed": "원신 텍스처 폴더를 읽을 수 없습니다.",
           "renderer": "렌더러",
@@ -2094,7 +2094,7 @@
               "description": "Python 파일(.py) 또는 실행 파일(.exe)을 여기로 끌어다 놓으세요"
             },
             "dropToAdd": "드롭하여 추가",
-            "search": "스크립트 검색...",
+            "search": "스크립트 검색…",
             "add": "프리셋에 추가"
           },
           "right": {
@@ -2171,12 +2171,12 @@
         "description": "모드를 절반씩 비활성화하며 문제의 원인이 되는 모드를 빠르게 찾습니다.",
         "start": "시작",
         "cancel": "취소",
-        "scanning": "모드 폴더를 스캔하는 중입니다...",
+        "scanning": "모드 폴더를 스캔하는 중입니다…",
         "bisect_inconclusive": "원인을 특정하지 못했습니다. 각 단계에서 선택한 결과를 확인하세요.",
         "no_inis_found": "활성화된 ini 파일이 없습니다.",
         "all_excluded": "경로를 제외한 결과 탐색할 활성화된 ini 파일이 없습니다.",
         "cancelled": "이진 탐색이 취소되었습니다.",
-        "reverting": "변경 사항을 되돌리는 중입니다...",
+        "reverting": "변경 사항을 되돌리는 중입니다…",
         "no_games": "선택 가능한 게임이 없습니다",
         "select_game": "게임을 선택하세요",
         "nte_unsupported": "NTE 미지원",
@@ -2344,7 +2344,7 @@
         "bone_select_title": "본 영역 선택",
         "bone_select_hint": "각 메시에서 터치 영역으로 사용할 본과 채널을 지정하세요.",
         "bone_label": "본 {{id}} ({{count}})",
-        "bones_count": "본",
+        "bones_count_other": "본 {{count}}개",
         "add_bone_zone": "본 영역 추가",
         "remove_bone_zone": "본 영역 삭제",
         "weight_threshold": "가중치 임계값",
@@ -2352,8 +2352,8 @@
         "zone_label_placeholder": "라벨 (선택)",
         "no_blend": "Blend 없음",
         "no_blend_hint": "이 메시에는 Blend 버퍼가 없어 본/가중치 방식을 사용할 수 없습니다.",
-        "bone_select_placeholder": "본을 선택하세요...",
-        "channel_select_placeholder": "채널을 선택하세요...",
+        "bone_select_placeholder": "본을 선택하세요…",
+        "channel_select_placeholder": "채널을 선택하세요…",
         "no_bones": "일치하는 본이 없습니다",
         "bone_label_short": "본 {{id}}"
       },
@@ -3427,7 +3427,7 @@
           "import": "설정 가져오기",
           "imported": "런처 설정을 가져왔습니다",
           "importUserDataTitle": "사용자 데이터 가져오기",
-          "importUserDataDescription": "패키지와 XXMI 라이브러리는 {{root}} 아래에 새로 설치합니다. Mods와 d3dx_user.ini를 어떻게 처리할지 선택하세요. ShaderFixes는 가져오지 않습니다.",
+          "importUserDataDescription": "패키지와 XXMI 라이브러리는 {{root}} 아래에 새로 설치하며, ShaderFixes는 가져오지 않습니다. Mods와 d3dx_user.ini를 어떻게 처리할지 선택하세요.",
           "importUserDataKeepHint": "유지: Mods는 외부 런처 폴더에 유지하고 새 임포터 폴더에 연결합니다. d3dx_user.ini는 복사하므로 이후 두 런처 사이에 변경 사항이 동기화되지 않습니다.",
           "importUserDataMoveHint": "이동: 새 임포터 폴더로 이동하고, 기존 Mods 폴더를 사용하던 게임의 경로도 갱신합니다. 다른 드라이브로 이동할 때는 복사하므로 시간이 걸릴 수 있습니다. 원본은 자동으로 삭제되지 않으며, 복사본과 이후 변경 사항이 동기화되지 않습니다. 가져온 데이터를 확인한 뒤 필요하면 원본을 직접 삭제하세요.",
           "importUserDataKeep": "기존 경로 유지",
@@ -3648,7 +3648,7 @@
           "enableHDRDescription": "HDR 지원 모니터가 필요하며, Windows 디스플레이 설정에서 HDR을 켜야 합니다.",
           "forceMaxLODBiasDescription": "게임 내 LOD Bias를 Ultra High로 설정해 모드 텍스처가 원본 해상도로 표시되게 합니다.",
           "disableWoundedFXDescription": "대부분의 모드는 부상 효과를 지원하지 않아 여러 번 피격되면 모드 텍스처가 정상적으로 표시되지 않습니다. 효과 자체를 제거하는 모드를 사용하는 경우가 아니면 켜 두세요.",
-          "meshLODDistanceBaseFOVDescription": "조작 캐릭터가 단순화된 모델로 바뀌기 시작하는 카메라 시야각입니다. 카메라가 멀어질수록 시야각이 커집니다. 기본값: 165",
+          "meshLODDistanceBaseFOVDescription": "조작 캐릭터가 단순화된 모델로 바뀌기 시작하는 카메라 시야각으로, 카메라가 멀어질수록 시야각이 커집니다. 기본값: 165",
           "preLaunchDescription": "게임을 시작하기 전에 실행할 Windows 콘솔 명령입니다.",
           "postLoadDescription": "게임이 시작되고 DLL 주입이 끝난 뒤에 실행할 Windows 콘솔 명령입니다.",
           "customLaunchDescription": "게임 실행 파일 대신 이 명령을 실행하며, 실행 인자는 무시됩니다.",
@@ -3836,7 +3836,7 @@
         "persistLogsEmpty": "아직 로그가 없습니다.",
         "dllVersion": "XXMI DLL 버전",
         "dllVersionDescription": "버전 변경 시 XXMI Launcher 자동 업데이트가 비활성화됩니다.",
-        "dllVersionLoading": "버전을 불러오는 중...",
+        "dllVersionLoading": "버전을 불러오는 중…",
         "dllVersionLoadFailed": "버전을 불러오지 못했습니다.",
         "dllVersionRetry": "다시 시도",
         "dllVersionEmpty": "사용 가능한 버전이 없습니다.",
@@ -3844,7 +3844,7 @@
         "dllVersionUnknown": "알 수 없음",
         "packageVersion": "임포터 패키지 버전",
         "packageVersionDescription": "버전 변경 시 XXMI Launcher 자동 업데이트가 비활성화됩니다.",
-        "packageVersionLoading": "버전을 불러오는 중...",
+        "packageVersionLoading": "버전을 불러오는 중…",
         "packageVersionLoadFailed": "버전을 불러오지 못했습니다.",
         "packageVersionRetry": "다시 시도",
         "packageVersionEmpty": "사용 가능한 버전이 없습니다.",
@@ -4022,7 +4022,7 @@
           "debugLocks": "멈춤 진단",
           "debugLocksDescription": "게임이 크래시 없이 멈출 때 교착 상태를 감지합니다. 게임이 약간 느려질 수 있습니다.",
           "frameTimes": "프레임 시간 기록",
-          "frameTimesDescription": "느린 프레임의 소요 시간 내역과 5초 단위 프레임 시간 통계를 기록합니다. 끊김이나 입력 지연을 진단할 때 사용합니다. 지원하는 런타임이 필요합니다.",
+          "frameTimesDescription": "끊김이나 입력 지연을 진단할 때 사용하며, 느린 프레임의 소요 시간 내역과 5초 단위 프레임 시간 통계를 기록합니다(지원하는 런타임 필요).",
           "hashDumps": "DirectX 12·Vulkan 해시 덤프",
           "hashDumpsDescription": "모드가 적용되지 않을 때 사용하는 옵션으로, DirectX 12나 Vulkan 게임의 셰이더·텍스처·버퍼 해시와 드로우 목록을 기록하고 설치된 모드와 일치하는 해시 수를 보고합니다. 게임이 느려지며 지원하는 런타임이 필요합니다.",
           "alwaysOn": "로깅 모드에서는 버퍼 없는 로깅과 크래시 덤프가 항상 켜집니다.",
@@ -4092,7 +4092,7 @@
           "description": "문제 해결에 도움이 되는 로그를 첨부합니다. PC 사용자 이름 같은 민감한 정보는 익명 처리됩니다."
         },
         "submit": "보내기",
-        "sending": "보내는 중...",
+        "sending": "보내는 중…",
         "cancel": "취소",
         "sent": "신고가 접수되었습니다. 감사합니다.",
         "failed": "신고를 보내지 못했습니다.",
@@ -4114,7 +4114,7 @@
         "title": "고급",
         "warning_title": "주의",
         "warning_description": "고급 설정을 변경하면 앱 동작에 영향을 줄 수 있습니다.",
-        "search_placeholder": "설정 키 검색...",
+        "search_placeholder": "설정 키 검색…",
         "no_results": "일치하는 설정 키가 없습니다."
       },
       "transfer": {
@@ -4390,9 +4390,9 @@
     },
     "status": {
       "idle": "최신 버전을 사용 중입니다.",
-      "checking": "업데이트를 확인하는 중입니다...",
-      "downloading": "업데이트를 다운로드하는 중입니다...",
-      "downloadingProgress": "업데이트를 다운로드하는 중입니다... ({{percent}}%)",
+      "checking": "업데이트를 확인하는 중입니다…",
+      "downloading": "업데이트를 다운로드하는 중입니다…",
+      "downloadingProgress": "업데이트를 다운로드하는 중입니다… ({{percent}}%)",
       "failed": "업데이트에 실패했습니다: {{message}}",
       "available": "새 업데이트를 다운로드할 수 있습니다.{{versionRangeText}}",
       "downloaded": "업데이트를 설치할 준비가 되었습니다."
@@ -4520,7 +4520,7 @@
     },
     "tools": {
       "bisectOtherGame": "{{game}}에서 모드 이진 탐색이 진행 중입니다.",
-      "bisectDescription": "자동 리로드와 함께 게임 안에서 충돌 모드를 이진 탐색합니다.",
+      "bisectDescription": "모드를 자동으로 다시 불러오며 게임 안에서 충돌 모드를 이진 탐색합니다.",
       "bisectHudBanner": "이진 탐색 라운드 {{round}} (후보 {{remaining}}개) — 오버레이를 열어 결과 선택",
       "diagnosticsTitle": "INI 로드 진단",
       "diagnosticsDescription": "마지막 설정 로드 중 기록된 경고 및 오류 목록입니다.",

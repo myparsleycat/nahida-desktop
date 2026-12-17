@@ -178,7 +178,7 @@
       "enabled": "已启用",
       "disabled": "已禁用",
       "mcp_connected": "已连接 · {{count}} 个工具",
-      "transport_blender": "Blender (内置)",
+      "transport_blender": "Blender（内置）",
       "blender_hint": "内置方式：Nahida 直接连接 Blender MCP 插件的本地套接字。请先在 Blender 的 MCP 插件设置中启动桥接服务器。",
       "add_server": "添加服务器",
       "skills": "技能",
@@ -317,7 +317,7 @@
         "destination_label": "目标文件夹",
         "choose_destination": "选择文件夹",
         "destination_description": "请选择网盘根目录或用于保存导入项目的文件夹。",
-        "loading_folder": "正在加载文件夹...",
+        "loading_folder": "正在加载文件夹…",
         "no_subfolders": "没有子文件夹",
         "destination_load_failed": "无法加载目标文件夹。",
         "parent_folder": "上级文件夹",
@@ -347,7 +347,7 @@
           "preparing": "正在准备导入…",
           "copying": "正在由服务器导入到网盘…",
           "downloading": "正在下载项目…",
-          "uploading": "正在上传到网盘...",
+          "uploading": "正在上传到网盘…",
           "completed": "导入完成。",
           "canceled": "导入已停止。",
           "cancel": "停止导入",
@@ -355,13 +355,13 @@
         },
         "url_hint": "https://nahida.live/akasha/link/... 或 /akasha/mod/... 格式",
         "password_hint": "此链接需要密码。",
-        "resolving": "正在加载链接信息...",
+        "resolving": "正在加载链接信息…",
         "settings_title": "导入设置",
         "settings_description": "只能选择文件夹，文件不可选。",
         "selected_label": "已选文件夹",
         "selected_count": "已选择 {{count}} 个",
         "tree_title": "选择文件夹",
-        "tree_loading": "正在加载文件夹列表...",
+        "tree_loading": "正在加载文件夹列表…",
         "tree_empty": "没有可显示的文件夹",
         "invalid_url": "链接无效。",
         "invalid_url_description": "请输入 Nahida 共享链接或合集 URL。",
@@ -372,8 +372,8 @@
         "no_collections": "没有可导入的合集。"
       },
       "head_buttons": {
-        "search_in_dir_placeholder": "在此文件夹中搜索...",
-        "search_in_subdirs_placeholder": "在子文件夹中搜索...",
+        "search_in_dir_placeholder": "在此文件夹中搜索…",
+        "search_in_subdirs_placeholder": "在子文件夹中搜索…",
         "search_include_subdirs": "包含子文件夹",
         "search_no_results": "没有搜索结果",
         "search_load_more": "加载更多",
@@ -410,10 +410,10 @@
         "cut_multiple": "“{{name}}”及其他 {{count}} 项将在粘贴时移动",
         "copy_single": "已将“{{name}}”选为复制对象",
         "copy_multiple": "已将“{{name}}”及其他 {{count}} 项选为复制对象",
-        "move_loading": "正在移动文件...",
+        "move_loading": "正在移动文件…",
         "move_success": "文件移动成功",
         "move_error": "文件移动失败：{{message}}",
-        "copy_loading": "正在复制文件...",
+        "copy_loading": "正在复制文件…",
         "copy_success": "文件复制成功",
         "copy_error": "文件复制失败：{{message}}"
       },
@@ -433,7 +433,7 @@
             "1": "无法获取新文件夹的路径信息",
             "2": "已存在同名文件夹。",
             "toast-promise": {
-              "loading": "正在创建文件夹..."
+              "loading": "正在创建文件夹…"
             }
           }
         },
@@ -445,7 +445,7 @@
             "0": "名称不能为空",
             "1": "名称格式无效",
             "toast-promise": {
-              "loading": "正在重命名...",
+              "loading": "正在重命名…",
               "success": "重命名成功。"
             }
           }
@@ -616,12 +616,12 @@
         "already_exists_item": "项目已存在：{{folderName}}",
         "processing_error": "处理文件时发生错误。",
         "extract": {
-          "loading": "正在解压 {{fileName}}...",
+          "loading": "正在解压 {{fileName}}…",
           "success": "{{fileName}} 解压完成",
           "error": "{{fileName}} 解压失败"
         },
         "copy": {
-          "loading": "正在处理 {{fileName}}...",
+          "loading": "正在处理 {{fileName}}…",
           "success": "{{fileName}} 添加完成",
           "error": "{{fileName}} 添加失败"
         }
@@ -641,7 +641,7 @@
         },
         "add-game": {
           "title": "添加游戏",
-          "name_input_placeholder": "游戏名称 (例如：原神)",
+          "name_input_placeholder": "游戏名称（例如：原神）",
           "path_input_placeholder": "模组文件夹路径",
           "nte_game_name": "异环",
           "nte_install_path": "NTE 安装文件夹",
@@ -653,14 +653,14 @@
           "xxmi_path_required": "要加载导入器，请先设置 XXMI 路径。",
           "open_xxmi_settings": "打开导入器设置",
           "nte_bootstrap_progress": {
-            "checking": "正在准备 NTE 引导文件...",
-            "fetching-release": "正在检查 {{archiveName}} 版本...",
-            "downloading": "正在下载 {{archiveName}}...",
-            "extracting": "正在解压 {{archiveName}}...",
-            "installing": "正在安装引导文件...",
+            "checking": "正在准备 NTE 引导文件…",
+            "fetching-release": "正在检查 {{archiveName}} 版本…",
+            "downloading": "正在下载 {{archiveName}}…",
+            "extracting": "正在解压 {{archiveName}}…",
+            "installing": "正在安装引导文件…",
             "completed": "NTE 引导文件已准备就绪。",
             "failed": "NTE 引导文件准备失败。",
-            "working": "正在处理...",
+            "working": "正在处理…",
             "percent": "{{value}}%"
           },
           "#": {
@@ -901,7 +901,7 @@
           },
           "rollback": {
             "refresh": "刷新",
-            "scanning": "正在扫描备份记录...",
+            "scanning": "正在扫描备份记录…",
             "no_backups": "未找到备份文件（.BAK）",
             "no_backups_short": "无备份",
             "file_count": "已备份 {{n}} 个文件",
@@ -916,15 +916,15 @@
             "advanced_hint": "备份还原与删除",
             "restore_all": "还原到最早备份",
             "restore_all_desc": "将所有文件还原到最早记录状态，并移除所有中间备份。",
-            "restore_all_action": "还原...",
+            "restore_all_action": "还原…",
             "warn_delete_all": "全部 {{n}} 个备份将被移除",
             "clean_backups": "删除所有备份文件",
             "clean_backups_desc": "永久删除目标文件夹中的所有 .BAK 文件。此操作无法撤销。",
-            "clean_action": "删除...",
+            "clean_action": "删除…",
             "warn_clean": "输入 WIPE 以确认："
           },
           "log": {
-            "input_placeholder": "输入...",
+            "input_placeholder": "输入…",
             "send_input": "发送输入"
           },
           "only_wwmi": "Wuwa Mod Fixer 仅可用于 WWMI 游戏或未设置导入器的游戏。",
@@ -1106,7 +1106,7 @@
           "database": "应用数据库",
           "unset": "未选择",
           "metadata-description": "保存在模组文件夹的 nhd.json 中。重命名或移动文件夹后预设仍会保留，共享文件夹时也会一并共享预设。",
-          "database-description": "保存在应用数据库中。不会更改模组文件夹。重命名或移动模组文件夹后将找不到预设。"
+          "database-description": "保存在应用数据库中，不会更改模组文件夹；但重命名或移动模组文件夹后将找不到预设。"
         },
         "store-chooser": {
           "title": "切换状态预设的存储位置",
@@ -1175,7 +1175,7 @@
         "value-required": "请输入数值。",
         "paste-preview": {
           "copy-error": "复制预览失败",
-          "downloading": "正在下载预览...",
+          "downloading": "正在下载预览…",
           "download-error": "下载预览失败",
           "save-error": "保存预览失败",
           "no-image": "剪贴板中没有图片、图片 URL 或图片文件。",
@@ -1191,7 +1191,7 @@
       },
       "log-dialog": {
         "title": "日志",
-        "running": "运行中...",
+        "running": "运行中…",
         "python-required": "运行 Python 修复工具需要 Python。请安装 Python，并确保 python 命令可用。"
       },
       "card": {
@@ -1214,7 +1214,7 @@
         "launch_game": "启动游戏"
       },
       "key-recorder": {
-        "prompt": "请按下按键组合...",
+        "prompt": "请按下按键组合…",
         "manual_edit": "手动编辑",
         "placeholder": "例如：ctrl alt no_shift vk_up"
       },
@@ -1271,14 +1271,14 @@
       "selected": "已选择",
       "root_categories": "根分类",
       "game_menu": "游戏",
-      "loading": "加载中...",
+      "loading": "加载中…",
       "back_to_category": "返回分类",
       "category_panel_title": "分类",
       "category_panel_description_root": "浏览该游戏的根分类。",
       "category_panel_description_nested": "浏览当前分类下的子分类。",
       "category_panel_description_selected": "浏览“{{name}}”下的子分类。",
       "no_categories": "没有可显示的分类。",
-      "search_categories": "搜索分类...",
+      "search_categories": "搜索分类…",
       "no_category_results": "没有匹配的分类。",
       "stage": {
         "game": "游戏",
@@ -1323,13 +1323,13 @@
       "top_submissions": "热门投稿",
       "latest_feed": "最新动态",
       "latest_feed_description": "所选游戏的最新投稿。",
-      "category_loading": "正在加载分类...",
+      "category_loading": "正在加载分类…",
       "category_description": "浏览该分类下的子分类和模组。",
       "game_page": "游戏页面",
       "subcategories": "子分类",
       "mods": "模组",
       "mods_description": "分页浏览所选分类下的模组列表。",
-      "search_mods": "搜索模组...",
+      "search_mods": "搜索模组…",
       "mod_sort": {
         "label": "模组排序",
         "Generic_Newest": "最新",
@@ -1393,7 +1393,7 @@
         "git_source_system": "环境变量 (PATH) 中的 Git",
         "git_source_bundled": "内置 Git",
         "git_source_system_missing": "在 PATH 中找不到 git.exe。",
-        "loading": "加载中...",
+        "loading": "加载中…",
         "load_failed": "版本加载失败。",
         "no_versions": "没有可用版本。",
         "no_importer": "没有可用的 GIMI Importer",
@@ -1410,17 +1410,17 @@
         "system_folder_warning_title": "已选择系统文件夹",
         "system_folder_warning_description": "应用或恢复 DLL 时，Windows 可能会请求管理员权限。",
         "progress": {
-          "XXMI_INIT": "正在初始化...",
-          "XXMI_OBFUSCATE_INIT": "正在准备 DLL 填充多样化...",
-          "XXMI_RESTORE_INIT": "正在准备 DLL 恢复...",
+          "XXMI_INIT": "正在初始化…",
+          "XXMI_OBFUSCATE_INIT": "正在准备 DLL 填充多样化…",
+          "XXMI_RESTORE_INIT": "正在准备 DLL 恢复…",
           "XXMI_ERR_GIMI_NOT_FOUND": "未找到导入器。",
-          "XXMI_FIND_VS": "正在查找 Visual Studio 构建工具...",
+          "XXMI_FIND_VS": "正在查找 Visual Studio 构建工具…",
           "XXMI_ERR_VS_NOT_FOUND": "未找到 Visual Studio 环境 (vcvars64.bat)。请确认已安装 C++ 构建工具。",
           "XXMI_ERR_BUILD_TOOLS_INCOMPATIBLE": "找不到兼容的 Visual Studio 环境。请安装所需的生成工具，或清除已保存的路径后指定兼容的安装。",
           "XXMI_ERR_SDK_NOT_FOUND": "所选 Visual Studio 环境无法使用 Windows SDK/UCRT 头文件。请在 Visual Studio Installer 中安装或修复“使用 C++ 的桌面开发”和 Windows 10/11 SDK，或在上方指定其他构建工具路径。",
-          "XXMI_BUILDING": "正在构建 D3D11 DLL...",
-          "XXMI_OBFUSCATING": "正在多样化 D3D11 DLL 填充...",
-          "XXMI_RESTORING": "正在从备份恢复 D3D11 DLL...",
+          "XXMI_BUILDING": "正在构建 D3D11 DLL…",
+          "XXMI_OBFUSCATING": "正在多样化 D3D11 DLL 填充…",
+          "XXMI_RESTORING": "正在从备份恢复 D3D11 DLL…",
           "XXMI_ERR_DLL_NOT_FOUND": "未找到已构建的 d3d11.dll 文件。",
           "XXMI_ERR_DLL_NOT_WRITABLE": "无法将 d3d11.dll 写入目标导入器。请检查文件夹权限，或允许管理员权限请求。",
           "XXMI_ERR_DLL_IN_USE": "无法替换 d3d11.dll。请先关闭游戏，然后重试。",
@@ -1439,10 +1439,10 @@
           "XXMI_ERR_OBFUSCATE_NO_CANDIDATES": "在 d3d11.dll 中没有找到可安全多样化的填充候选项。",
           "XXMI_ERR_RESTORE_BACKUP_NOT_FOUND": "未找到可恢复的 pe-padding-diversifier 备份。",
           "XXMI_ERR_RESTORE_FAILED": "恢复备份时发生意外错误。",
-          "XXMI_DOWNLOAD_GIT": "正在下载便携版 Git...",
-          "XXMI_DOWNLOAD_REPO": "正在下载 XXMI 源代码...",
-          "XXMI_EXTRACT_REPO": "正在解压源代码压缩包...",
-          "XXMI_ENABLE_UNSAFE_MODE": "正在启用不安全模式..."
+          "XXMI_DOWNLOAD_GIT": "正在下载便携版 Git…",
+          "XXMI_DOWNLOAD_REPO": "正在下载 XXMI 源代码…",
+          "XXMI_EXTRACT_REPO": "正在解压源代码压缩包…",
+          "XXMI_ENABLE_UNSAFE_MODE": "正在启用不安全模式…"
         }
       },
       "menu_maker": {
@@ -1917,7 +1917,7 @@
           "gimi_toon_face_lady": "成女",
           "gimi_toon_face_loli": "萝莉",
           "gimi_toon_face_male": "成男",
-          "gimi_toon_assets_folder": "原神纹理文件夹...",
+          "gimi_toon_assets_folder": "原神纹理文件夹…",
           "gimi_toon_assets_clear": "清除纹理文件夹",
           "gimi_toon_assets_failed": "无法读取原神纹理文件夹。",
           "renderer": "渲染器",
@@ -2094,7 +2094,7 @@
               "description": "可以将 Python 文件（.py）或可执行文件（.exe）拖放到此处添加"
             },
             "dropToAdd": "拖放以添加",
-            "search": "搜索脚本...",
+            "search": "搜索脚本…",
             "add": "添加到预设"
           },
           "right": {
@@ -2171,12 +2171,12 @@
         "description": "通过逐批禁用模组来快速定位引发问题的模组。",
         "start": "开始",
         "cancel": "取消",
-        "scanning": "正在扫描模组文件夹...",
+        "scanning": "正在扫描模组文件夹…",
         "bisect_inconclusive": "无法确定原因，请核对各步的选择结果。",
         "no_inis_found": "未找到已启用的 ini 文件。",
         "all_excluded": "所有已启用的 ini 文件均被排除，无法继续二分查找。",
         "cancelled": "二分查找已取消。",
-        "reverting": "正在恢复更改...",
+        "reverting": "正在恢复更改…",
         "no_games": "没有可选的游戏",
         "select_game": "选择游戏",
         "nte_unsupported": "不支持 NTE",
@@ -2344,7 +2344,7 @@
         "bone_select_title": "骨骼区域选择",
         "bone_select_hint": "为每个网格指定用作触摸区域的骨骼和通道。",
         "bone_label": "骨骼 {{id}} ({{count}})",
-        "bones_count": "骨骼",
+        "bones_count_other": "{{count}} 个骨骼",
         "add_bone_zone": "添加骨骼区域",
         "remove_bone_zone": "删除骨骼区域",
         "weight_threshold": "权重阈值",
@@ -2352,8 +2352,8 @@
         "zone_label_placeholder": "标签（可选）",
         "no_blend": "无 Blend",
         "no_blend_hint": "此网格没有 Blend 缓冲区，无法使用骨骼/权重方式。",
-        "bone_select_placeholder": "选择骨骼...",
-        "channel_select_placeholder": "选择通道...",
+        "bone_select_placeholder": "选择骨骼…",
+        "channel_select_placeholder": "选择通道…",
         "no_bones": "没有匹配的骨骼",
         "bone_label_short": "骨骼 {{id}}"
       },
@@ -3251,8 +3251,8 @@
           "disabledPrefixStyle": "禁用模组前缀格式",
           "disabledPrefixStyleDescription": "选择禁用模组时使用的前缀。启用时始终识别两种格式。",
           "disabledPrefixStyles": {
-            "space": "DISABLED (空格)",
-            "underscore": "DISABLED_ (下划线)"
+            "space": "DISABLED（空格）",
+            "underscore": "DISABLED_（下划线）"
           },
           "searchModPreview": "在子文件夹中搜索模组预览",
           "searchModPreviewDescription": "如果角色文件夹中没有预览图像，则在模组文件夹内部搜索预览图像。",
@@ -3310,7 +3310,7 @@
           "enabled": "启用启动前检查",
           "enabledDescription": "启动游戏前检查会妨碍模组生效或降低性能的设置。关闭后将不检查以下项目，直接启动游戏。",
           "dcr": "动态角色分辨率",
-          "dcrDescription": "原神的动态角色分辨率开启时，在启动前将其关闭。通过 XXMI Launcher 启动时会先询问。开启时模组无法正常应用。",
+          "dcrDescription": "开启原神的动态角色分辨率会导致模组无法正常生效，因此会在启动前将其关闭（通过 XXMI Launcher 启动时会先询问）。",
           "smoothMotion": "NVIDIA 平滑运动",
           "smoothMotionDescription": "游戏开启了平滑运动且无法确认 DLL 支持时，在启动前询问。可选择取消、仅本次忽略或关闭并启动。",
           "logging": "3DMigoto 日志",
@@ -3836,7 +3836,7 @@
         "persistLogsEmpty": "暂无日志。",
         "dllVersion": "XXMI DLL 版本",
         "dllVersionDescription": "更改版本时将禁用 XXMI Launcher 自动更新。",
-        "dllVersionLoading": "正在加载版本...",
+        "dllVersionLoading": "正在加载版本…",
         "dllVersionLoadFailed": "无法加载版本。",
         "dllVersionRetry": "重试",
         "dllVersionEmpty": "没有可用版本。",
@@ -3844,7 +3844,7 @@
         "dllVersionUnknown": "未知",
         "packageVersion": "导入器包版本",
         "packageVersionDescription": "更改版本时将禁用 XXMI Launcher 自动更新。",
-        "packageVersionLoading": "正在加载版本...",
+        "packageVersionLoading": "正在加载版本…",
         "packageVersionLoadFailed": "无法加载版本。",
         "packageVersionRetry": "重试",
         "packageVersionEmpty": "没有可用版本。",
@@ -4022,9 +4022,9 @@
           "debugLocks": "卡死诊断",
           "debugLocksDescription": "在游戏未崩溃但卡住时检测死锁。游戏可能稍微变慢。",
           "frameTimes": "记录帧时间",
-          "frameTimesDescription": "记录慢帧的耗时明细以及每 5 秒的帧时间统计。用于诊断卡顿或输入延迟。需要支持此功能的运行时。",
+          "frameTimesDescription": "用于诊断卡顿或输入延迟，记录慢帧的耗时明细以及每 5 秒的帧时间统计（需要支持此功能的运行时）。",
           "hashDumps": "DirectX 12 和 Vulkan 哈希转储",
-          "hashDumpsDescription": "在 DirectX 12 或 Vulkan 游戏中记录着色器、纹理和缓冲区的哈希及绘制列表，并报告其中与已安装模组匹配的哈希数量。用于模组未生效时。会降低游戏速度，需要支持此功能的运行时。",
+          "hashDumpsDescription": "用于模组未生效时，在 DirectX 12 或 Vulkan 游戏中记录着色器、纹理和缓冲区的哈希及绘制列表，并报告与已安装模组匹配的哈希数量（会降低游戏速度，需要支持此功能的运行时）。",
           "alwaysOn": "日志模式下始终开启无缓冲日志和崩溃转储。",
           "reportTitle": "反馈库问题",
           "reportDescription": "收集的日志会随“XXMI 库问题”分类的反馈一起发送。日志中的电脑用户名会被匿名化。",
@@ -4034,7 +4034,7 @@
           "logTruncated": "日志过大，只包含了开头和结尾部分。",
           "bodyPlaceholder": "请描述问题：看到了什么，画面中有哪个角色或模组，以及如何再次触发。",
           "mods": "要附加的模组",
-          "modsDescription": "请选择与问题相关的模组。也可以展开文件夹，只选择其中的子文件夹。它们会随反馈一起发送。",
+          "modsDescription": "请选择与问题相关的模组（可展开文件夹只选择其中的子文件夹），它们会随反馈一起发送。",
           "modsSelected": "已选择 {{count}} 个",
           "expandMod": "展开 {{name}}",
           "collapseMod": "折叠 {{name}}",
@@ -4089,10 +4089,10 @@
         },
         "log": {
           "label": "附加日志",
-          "description": "附加有助于解决问题的日志。PC 用户名等敏感信息会被匿名处理。"
+          "description": "附加有助于解决问题的日志，电脑用户名等敏感信息会被匿名处理。"
         },
         "submit": "发送",
-        "sending": "发送中...",
+        "sending": "发送中…",
         "cancel": "取消",
         "sent": "已收到你的反馈，谢谢。",
         "failed": "反馈发送失败。",
@@ -4114,7 +4114,7 @@
         "title": "高级设置",
         "warning_title": "注意",
         "warning_description": "更改此处的设置可能会影响应用行为。",
-        "search_placeholder": "搜索设置键...",
+        "search_placeholder": "搜索设置键…",
         "no_results": "没有匹配的设置键。"
       },
       "transfer": {
@@ -4390,9 +4390,9 @@
     },
     "status": {
       "idle": "你当前使用的是最新版本。",
-      "checking": "正在检查更新...",
-      "downloading": "正在下载更新...",
-      "downloadingProgress": "正在下载更新... ({{percent}}%)",
+      "checking": "正在检查更新…",
+      "downloading": "正在下载更新…",
+      "downloadingProgress": "正在下载更新… ({{percent}}%)",
       "failed": "更新失败：{{message}}",
       "available": "有可用更新。{{versionRangeText}}",
       "downloaded": "更新已准备好安装。"

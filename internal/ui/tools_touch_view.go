@@ -260,7 +260,7 @@ func (s *Shell) touchBoneSelection(tp *touchProfile) *fairy.El {
 				Color(t.MutedForeground).Wrap()).Gap(8))
 			continue
 		}
-		head.Child(kit.Badge(fmt.Sprintf("%d %s", len(component.Bones), T(touchPrefix+"bones_count")), kit.Outline))
+		head.Child(kit.Badge(T(touchPrefix+"bones_count", "count", len(component.Bones)), kit.Outline))
 
 		id := component.ID
 		assignments := tp.assignments[id]

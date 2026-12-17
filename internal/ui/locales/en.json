@@ -320,7 +320,7 @@
         "destination_label": "Destination folder",
         "choose_destination": "Choose folder",
         "destination_description": "Choose the drive root or a folder where imported items should be placed.",
-        "loading_folder": "Loading folder...",
+        "loading_folder": "Loading folder…",
         "no_subfolders": "No subfolders",
         "destination_load_failed": "Failed to load the destination folder.",
         "parent_folder": "Parent",
@@ -347,10 +347,10 @@
         "success": "Imported {{count}} item(s) to your drive.",
         "failed": "Import failed",
         "progress": {
-          "preparing": "Preparing the import...",
-          "copying": "Importing to your drive on the server...",
-          "downloading": "Downloading item...",
-          "uploading": "Uploading to your drive...",
+          "preparing": "Preparing the import…",
+          "copying": "Importing to your drive on the server…",
+          "downloading": "Downloading item…",
+          "uploading": "Uploading to your drive…",
           "completed": "Import completed.",
           "canceled": "Import stopped.",
           "cancel": "Stop import",
@@ -358,13 +358,13 @@
         },
         "url_hint": "https://nahida.live/akasha/link/... or /akasha/mod/...",
         "password_hint": "This link requires a password.",
-        "resolving": "Loading link information...",
+        "resolving": "Loading link information…",
         "settings_title": "Import settings",
         "settings_description": "Only folders can be selected. Files are disabled.",
         "selected_label": "Selected folders",
         "selected_count": "{{count}} selected",
         "tree_title": "Select folders",
-        "tree_loading": "Loading folders...",
+        "tree_loading": "Loading folders…",
         "tree_empty": "No folders to show",
         "invalid_url": "Invalid link.",
         "invalid_url_description": "Enter a Nahida shared link or collection URL.",
@@ -375,8 +375,8 @@
         "no_collections": "There are no collections to import."
       },
       "head_buttons": {
-        "search_in_dir_placeholder": "Search in this folder...",
-        "search_in_subdirs_placeholder": "Search in subfolders...",
+        "search_in_dir_placeholder": "Search in this folder…",
+        "search_in_subdirs_placeholder": "Search in subfolders…",
         "search_include_subdirs": "Include subfolders",
         "search_no_results": "No search results",
         "search_load_more": "Load more",
@@ -413,10 +413,10 @@
         "cut_multiple": "\"{{name}}\" and {{count}} more items will be moved when pasted",
         "copy_single": "\"{{name}}\" is selected for copying",
         "copy_multiple": "\"{{name}}\" and {{count}} more items are selected for copying",
-        "move_loading": "Moving files...",
+        "move_loading": "Moving files…",
         "move_success": "Files moved",
         "move_error": "Failed to move files: {{message}}",
-        "copy_loading": "Copying files...",
+        "copy_loading": "Copying files…",
         "copy_success": "Files copied",
         "copy_error": "Failed to copy files: {{message}}"
       },
@@ -436,7 +436,7 @@
             "1": "Could not resolve the path for the new folder",
             "2": "A folder with the same name already exists.",
             "toast-promise": {
-              "loading": "Creating folder..."
+              "loading": "Creating folder…"
             }
           }
         },
@@ -448,7 +448,7 @@
             "0": "Name cannot be empty",
             "1": "Invalid name",
             "toast-promise": {
-              "loading": "Renaming...",
+              "loading": "Renaming…",
               "success": "Renamed."
             }
           }
@@ -619,12 +619,12 @@
         "already_exists_item": "Item already exists: {{folderName}}",
         "processing_error": "An error occurred while processing the file.",
         "extract": {
-          "loading": "Extracting {{fileName}}...",
+          "loading": "Extracting {{fileName}}…",
           "success": "Extracted {{fileName}}.",
           "error": "Failed to extract {{fileName}}."
         },
         "copy": {
-          "loading": "Processing {{fileName}}...",
+          "loading": "Processing {{fileName}}…",
           "success": "Added {{fileName}}.",
           "error": "Failed to add {{fileName}}."
         }
@@ -656,14 +656,14 @@
           "xxmi_path_required": "Set the XXMI path first to load importers.",
           "open_xxmi_settings": "Open Importer settings",
           "nte_bootstrap_progress": {
-            "checking": "Preparing NTE bootstrap files...",
-            "fetching-release": "Checking {{archiveName}} release...",
-            "downloading": "Downloading {{archiveName}}...",
-            "extracting": "Extracting {{archiveName}}...",
-            "installing": "Installing bootstrap files...",
+            "checking": "Preparing NTE bootstrap files…",
+            "fetching-release": "Checking {{archiveName}} release…",
+            "downloading": "Downloading {{archiveName}}…",
+            "extracting": "Extracting {{archiveName}}…",
+            "installing": "Installing bootstrap files…",
             "completed": "NTE bootstrap files are ready.",
             "failed": "Failed to prepare NTE bootstrap files.",
-            "working": "Working...",
+            "working": "Working…",
             "percent": "{{value}}%"
           },
           "#": {
@@ -878,7 +878,7 @@
             },
             "stable_texture": {
               "label": "Apply Stable Texture",
-              "description": "Use RabbitFX to set stable textures for characters (currently Cantarella, Chisa, Cartethyia, Ciaccona...). Requires the latest RabbitFX."
+              "description": "Use RabbitFX to set stable textures for characters (currently Cantarella, Chisa, Cartethyia, Ciaccona…). Requires the latest RabbitFX."
             },
             "aemeath_mech": {
               "label": "Fix Aemeath Mech Form",
@@ -904,7 +904,7 @@
           },
           "rollback": {
             "refresh": "Refresh",
-            "scanning": "Scanning backups...",
+            "scanning": "Scanning backups…",
             "no_backups": "No backups found (.BAK)",
             "no_backups_short": "No backups",
             "file_count": "{{n}} files backed up",
@@ -919,15 +919,15 @@
             "advanced_hint": "Roll back to the oldest backup or delete backups",
             "restore_all": "Roll Back to Oldest Backup",
             "restore_all_desc": "Reverts all files to the oldest recorded state and removes all intermediate backups.",
-            "restore_all_action": "Roll back...",
+            "restore_all_action": "Roll back…",
             "warn_delete_all": "All {{n}} backups will be removed",
             "clean_backups": "Delete All Backup Files",
             "clean_backups_desc": "Permanently removes all .BAK files from the target folder. This cannot be undone.",
-            "clean_action": "Delete...",
+            "clean_action": "Delete…",
             "warn_clean": "Type WIPE to confirm:"
           },
           "log": {
-            "input_placeholder": "Input...",
+            "input_placeholder": "Input…",
             "send_input": "Send input"
           },
           "only_wwmi": "Wuwa Mod Fixer is only available for WWMI games or games without an importer.",
@@ -1178,7 +1178,7 @@
         "value-required": "Enter a value.",
         "paste-preview": {
           "copy-error": "Failed to copy preview",
-          "downloading": "Downloading preview...",
+          "downloading": "Downloading preview…",
           "download-error": "Failed to download preview",
           "save-error": "Failed to save preview",
           "no-image": "No image, image URL, or image file found in the clipboard.",
@@ -1194,7 +1194,7 @@
       },
       "log-dialog": {
         "title": "Log",
-        "running": "Running...",
+        "running": "Running…",
         "python-required": "Python is required to run Python fix tools. Install Python and add the python command to PATH."
       },
       "card": {
@@ -1217,7 +1217,7 @@
         "launch_game": "Launch game"
       },
       "key-recorder": {
-        "prompt": "Press any key combination...",
+        "prompt": "Press any key combination…",
         "manual_edit": "Manual edit",
         "placeholder": "e.g. ctrl alt no_shift vk_up"
       },
@@ -1274,14 +1274,14 @@
       "selected": "Selected",
       "root_categories": "Root Categories",
       "game_menu": "Game",
-      "loading": "Loading...",
+      "loading": "Loading…",
       "back_to_category": "Back to category",
       "category_panel_title": "Categories",
       "category_panel_description_root": "Browse the game's root categories.",
       "category_panel_description_nested": "Browse subcategories in the current category.",
       "category_panel_description_selected": "Browse subcategories in \"{{name}}\".",
       "no_categories": "There are no categories to display.",
-      "search_categories": "Search categories...",
+      "search_categories": "Search categories…",
       "no_category_results": "No matching categories found.",
       "stage": {
         "game": "Game",
@@ -1326,13 +1326,13 @@
       "top_submissions": "Top Submissions",
       "latest_feed": "Latest Feed",
       "latest_feed_description": "Recent submissions for the selected game.",
-      "category_loading": "Loading category...",
+      "category_loading": "Loading category…",
       "category_description": "Browse subcategories and mods in this category.",
       "game_page": "Game Page",
       "subcategories": "Subcategories",
       "mods": "Mods",
       "mods_description": "Browse mods in the selected category.",
-      "search_mods": "Search mods...",
+      "search_mods": "Search mods…",
       "mod_sort": {
         "label": "Sort mods",
         "Generic_Newest": "Newest",
@@ -1396,7 +1396,7 @@
         "git_source_system": "Git on PATH",
         "git_source_bundled": "Bundled Git",
         "git_source_system_missing": "git.exe was not found on PATH.",
-        "loading": "Loading...",
+        "loading": "Loading…",
         "load_failed": "Failed to load versions.",
         "no_versions": "No versions available.",
         "no_importer": "No available GIMI Importer",
@@ -1413,17 +1413,17 @@
         "system_folder_warning_title": "System folder selected",
         "system_folder_warning_description": "Windows may ask for administrator permission when applying or restoring the DLL.",
         "progress": {
-          "XXMI_INIT": "Initializing...",
-          "XXMI_OBFUSCATE_INIT": "Preparing DLL padding diversification...",
-          "XXMI_RESTORE_INIT": "Preparing DLL restore...",
+          "XXMI_INIT": "Initializing…",
+          "XXMI_OBFUSCATE_INIT": "Preparing DLL padding diversification…",
+          "XXMI_RESTORE_INIT": "Preparing DLL restore…",
           "XXMI_ERR_GIMI_NOT_FOUND": "Could not find the importer.",
-          "XXMI_FIND_VS": "Locating Visual Studio build tools...",
+          "XXMI_FIND_VS": "Locating Visual Studio build tools…",
           "XXMI_ERR_VS_NOT_FOUND": "Could not find the Visual Studio environment (vcvars64.bat). Check that the C++ build tools are installed.",
           "XXMI_ERR_BUILD_TOOLS_INCOMPATIBLE": "No compatible Visual Studio environment was found. Install the required build tools or clear the saved path and select a compatible installation.",
           "XXMI_ERR_SDK_NOT_FOUND": "Windows SDK/UCRT headers are unavailable in the selected Visual Studio environment. Install or repair Desktop development with C++ and a Windows 10/11 SDK in Visual Studio Installer, or select another build tools path above.",
-          "XXMI_BUILDING": "Building D3D11 DLL...",
-          "XXMI_OBFUSCATING": "Diversifying D3D11 DLL padding...",
-          "XXMI_RESTORING": "Restoring D3D11 DLL from backup...",
+          "XXMI_BUILDING": "Building D3D11 DLL…",
+          "XXMI_OBFUSCATING": "Diversifying D3D11 DLL padding…",
+          "XXMI_RESTORING": "Restoring D3D11 DLL from backup…",
           "XXMI_ERR_DLL_NOT_FOUND": "Could not find the built d3d11.dll file.",
           "XXMI_ERR_DLL_NOT_WRITABLE": "Cannot write d3d11.dll to the target Importer. Check the folder permissions or approve the administrator prompt.",
           "XXMI_ERR_DLL_IN_USE": "Cannot replace d3d11.dll. Close the game first, then try again.",
@@ -1442,10 +1442,10 @@
           "XXMI_ERR_OBFUSCATE_NO_CANDIDATES": "No safe padding diversification candidates were found in d3d11.dll.",
           "XXMI_ERR_RESTORE_BACKUP_NOT_FOUND": "Could not find a pe-padding-diversifier backup to restore.",
           "XXMI_ERR_RESTORE_FAILED": "An unexpected error occurred while restoring the backup.",
-          "XXMI_DOWNLOAD_GIT": "Downloading portable Git...",
-          "XXMI_DOWNLOAD_REPO": "Downloading XXMI source code...",
-          "XXMI_EXTRACT_REPO": "Extracting source code archive...",
-          "XXMI_ENABLE_UNSAFE_MODE": "Enabling Unsafe Mode..."
+          "XXMI_DOWNLOAD_GIT": "Downloading portable Git…",
+          "XXMI_DOWNLOAD_REPO": "Downloading XXMI source code…",
+          "XXMI_EXTRACT_REPO": "Extracting source code archive…",
+          "XXMI_ENABLE_UNSAFE_MODE": "Enabling Unsafe Mode…"
         }
       },
       "menu_maker": {
@@ -1924,7 +1924,7 @@
           "gimi_toon_face_lady": "Lady",
           "gimi_toon_face_loli": "Loli",
           "gimi_toon_face_male": "Male",
-          "gimi_toon_assets_folder": "Genshin Texture Folder...",
+          "gimi_toon_assets_folder": "Genshin Texture Folder…",
           "gimi_toon_assets_clear": "Clear Texture Folder",
           "gimi_toon_assets_failed": "Could not read the Genshin texture folder.",
           "renderer": "Renderer",
@@ -2101,7 +2101,7 @@
               "description": "Drag and drop Python files (.py) or executable files (.exe) here to add"
             },
             "dropToAdd": "Drop to add",
-            "search": "Search scripts...",
+            "search": "Search scripts…",
             "add": "Add to preset"
           },
           "right": {
@@ -2178,12 +2178,12 @@
         "description": "Finds the mod that causes a problem by disabling mods in batches.",
         "start": "Start",
         "cancel": "Cancel",
-        "scanning": "Scanning the mod folder...",
+        "scanning": "Scanning the mod folder…",
         "bisect_inconclusive": "Could not determine the cause. Check your responses and try again.",
         "no_inis_found": "No enabled ini files were found.",
         "all_excluded": "All enabled ini files were excluded from bisect.",
         "cancelled": "Bisect has been cancelled.",
-        "reverting": "Reverting changes...",
+        "reverting": "Reverting changes…",
         "no_games": "No games available",
         "select_game": "Select a game",
         "nte_unsupported": "NTE unsupported",
@@ -2351,7 +2351,8 @@
         "bone_select_title": "Bone zone selection",
         "bone_select_hint": "Specify which bones and channels to use as touch zones for each mesh.",
         "bone_label": "Bone {{id}} ({{count}})",
-        "bones_count": "bones",
+        "bones_count_one": "{{count}} bone",
+        "bones_count_other": "{{count}} bones",
         "add_bone_zone": "Add bone zone",
         "remove_bone_zone": "Remove bone zone",
         "weight_threshold": "Weight threshold",
@@ -2359,8 +2360,8 @@
         "zone_label_placeholder": "Label (optional)",
         "no_blend": "No Blend",
         "no_blend_hint": "This mesh has no Blend buffer; bone/weight mode is unavailable.",
-        "bone_select_placeholder": "Select bones...",
-        "channel_select_placeholder": "Select channel...",
+        "bone_select_placeholder": "Select bones…",
+        "channel_select_placeholder": "Select channel…",
         "no_bones": "No matching bones",
         "bone_label_short": "Bone {{id}}"
       },
@@ -3885,7 +3886,7 @@
         "persistLogsEmpty": "No logs yet.",
         "dllVersion": "XXMI DLL Version",
         "dllVersionDescription": "Changing the version disables XXMI Launcher auto-update.",
-        "dllVersionLoading": "Loading versions...",
+        "dllVersionLoading": "Loading versions…",
         "dllVersionLoadFailed": "Failed to load versions.",
         "dllVersionRetry": "Retry",
         "dllVersionEmpty": "No versions available.",
@@ -3893,7 +3894,7 @@
         "dllVersionUnknown": "Unknown",
         "packageVersion": "Importer Package Version",
         "packageVersionDescription": "Changing the version disables XXMI Launcher auto-update.",
-        "packageVersionLoading": "Loading versions...",
+        "packageVersionLoading": "Loading versions…",
         "packageVersionLoadFailed": "Failed to load versions.",
         "packageVersionRetry": "Retry",
         "packageVersionEmpty": "No versions available.",
@@ -4141,7 +4142,7 @@
           "description": "Attaches logs for troubleshooting. Sensitive information such as your PC user name is anonymized."
         },
         "submit": "Send",
-        "sending": "Sending...",
+        "sending": "Sending…",
         "cancel": "Cancel",
         "sent": "The report was sent.",
         "failed": "The report could not be sent.",
@@ -4163,7 +4164,7 @@
         "title": "Advanced",
         "warning_title": "Caution",
         "warning_description": "Changing settings here may affect app behavior.",
-        "search_placeholder": "Search setting keys...",
+        "search_placeholder": "Search setting keys…",
         "no_results": "No matching setting keys found."
       }
     },
@@ -4401,9 +4402,9 @@
     },
     "status": {
       "idle": "You are using the latest version.",
-      "checking": "Checking for updates...",
-      "downloading": "Downloading the update...",
-      "downloadingProgress": "Downloading the update... ({{percent}}%)",
+      "checking": "Checking for updates…",
+      "downloading": "Downloading the update…",
+      "downloadingProgress": "Downloading the update… ({{percent}}%)",
       "failed": "Update failed: {{message}}",
       "available": "An update is available.{{versionRangeText}}",
       "downloaded": "The update is ready to install."
