@@ -9,7 +9,7 @@
 
 发行说明和其他文件位于 [GitHub Releases](https://github.com/myparsleycat/nahida-desktop/releases/latest) 页面。
 
-发布页面中的 `SHA256SUMS` 列出了这两个文件的校验和。Nahida Desktop 仅支持 64 位 Windows。GameBanana 登录使用 Microsoft Edge WebView2 Runtime；安装程序版本会自动安装它，便携版本则需要事先安装。
+发布页面中的 `SHA256SUMS` 列出了这两个文件的校验和。Nahida Desktop 仅支持 64 位 Windows。GameBanana 登录使用 Microsoft Edge WebView2 Runtime；安装程序版本会自动附带安装，使用便携版本则需提前自行安装。
 
 ## 应用第一个模组
 

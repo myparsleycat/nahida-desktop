@@ -9,7 +9,7 @@
 只有在需要登录时才会显示登录窗口，例如在 GameBanana 页面中点击登录按钮或给模组点赞时。
 
 ::: info
-登录窗口使用 Microsoft Edge WebView2 Runtime。安装程序会一并安装它；使用便携版可执行文件时，需要事先安装该运行时。
+登录窗口使用 Microsoft Edge WebView2 Runtime。安装程序会一并安装该运行时；若使用便携版可执行文件，则需提前自行安装。
 :::
 
 ## 浏览

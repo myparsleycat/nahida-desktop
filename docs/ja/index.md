@@ -33,6 +33,6 @@ features:
     details: MOD の結合、アニメーションの変換、競合の検出や修正を行います。
     link: /ja/features/mod-manager/mod-tools
   - title: GameBanana
-    details: ブラウザを開かずに、アプリ内から GameBanana の MOD を閲覧してダウンロードできます。
+    details: ブラウザーを開かずに、アプリ内から GameBanana の MOD を閲覧してダウンロードできます。
     link: /ja/features/gamebanana
 ---

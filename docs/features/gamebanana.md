@@ -9,7 +9,7 @@ Signing in is optional. Without a GameBanana account, you can browse mods and do
 The sign-in window appears only when needed, such as when you press the sign-in button on the GameBanana page or like a mod.
 
 ::: info
-The sign-in window uses the Microsoft Edge WebView2 Runtime. The installer installs it; the portable executable requires it to be installed already.
+The sign-in window uses the Microsoft Edge WebView2 Runtime. The installer includes it, while the portable executable requires it to be installed beforehand.
 :::
 
 ## Browse

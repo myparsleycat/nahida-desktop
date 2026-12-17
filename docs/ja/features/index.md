@@ -8,7 +8,7 @@
 
 ## [GameBanana](/ja/features/gamebanana)
 
-Web ブラウザを開かずに GameBanana の MOD を閲覧してダウンロードできます。ログインは任意で、いいねなどアカウントが必要な操作でのみ必要です。
+Web ブラウザーを開かずに GameBanana の MOD を閲覧してダウンロードできます。ログインは任意で、いいねなどアカウントが必要な操作でのみ必要です。
 
 ## [MODマネージャー](/ja/features/mod-manager/)
 
@@ -16,7 +16,7 @@ Web ブラウザを開かずに GameBanana の MOD を閲覧してダウンロ�
 
 ゲーム中に MOD を切り替えるには [ゲーム内オーバーレイ](./game-overlay) を使います。
 
-## Tools
+## ツール
 
 ツール画面から次の機能を開けます。
 

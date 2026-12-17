@@ -42,7 +42,7 @@ SpectrumQT 截至 `v1.4.6` 的版本，以及已确认的 `myparsleycat` 版本 
 
 ## 系统文件夹与管理员权限
 
-如果 GIMI Importer 位于 `C:\Program Files\` 等受保护的位置，安装 DLL 时 Windows 会显示 UAC 提示。拒绝提示会导致操作失败。如果游戏正在使用 `d3d11.dll`，则无法替换该文件，请先关闭游戏。
+如果 GIMI Importer 位于 `C:\Program Files\` 等受保护的位置，安装 DLL 时 Windows 会显示 UAC 提示；若拒绝授权，操作将会失败。如果游戏正在使用 `d3d11.dll`，则无法替换该文件，请先关闭游戏。
 
 ## 不安全模式
 

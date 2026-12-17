@@ -20,7 +20,7 @@
 
 ### OptiScaler
 
-在内置启动器中，分别为每个导入器启用 **常规 → OptiScaler**。此功能默认关闭。使用 3DMigoto 运行时时，需将注入方式设为 `Native`。
+在内置启动器中，分别为每个导入器启用 **常规 → OptiScaler**。此功能默认关闭。使用 3DMigoto 运行时时，需将 **DLL 注入器**设为 `Native`。
 
 [OptiScaler 安装指南](https://github.com/optiscaler/OptiScaler/wiki/Installation) 不建议在联网游戏中使用。反作弊软件检测到后可能导致账号被封禁。
 

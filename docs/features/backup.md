@@ -17,7 +17,7 @@ Enable **Automatic backup** while the app is running. Choose every 6 or 12 hours
 **Back up on changes** waits 10 minutes after the last change and runs at most once an hour.
 
 ::: warning
-**Backups to keep** applies to this PC (1–30). Older backups beyond the limit are deleted from the server. Manually deleting a backup is permanent.
+**Backups to keep** applies to this PC (1–30). Older backups beyond the limit are deleted from the server. Manually deleting a backup cannot be undone.
 :::
 
 ## Recover selected folders

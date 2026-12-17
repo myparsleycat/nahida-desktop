@@ -20,7 +20,7 @@ The `ReShade` page installs ReShade and its official effect packages and sets a 
 
 ### OptiScaler
 
-Turn on **General → OptiScaler** for each importer in the built-in launcher. It is off by default. The 3DMigoto runtime requires Native injection.
+Turn on **General → OptiScaler** for each importer in the built-in launcher. It is off by default. The 3DMigoto runtime requires **DLL injector** set to `Native`.
 
 The [OptiScaler installation guide](https://github.com/optiscaler/OptiScaler/wiki/Installation) advises against use in online games. Anti-cheat detection may result in an account ban.
 

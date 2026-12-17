@@ -12,7 +12,7 @@ hero:
     - theme: brand
       text: 下载
       link: https://github.com/myparsleycat/nahida-desktop/releases/latest
-    - theme: brand
+    - theme: alt
       text: 快速开始
       link: /zh-CN/guide/getting-started
 

@@ -79,7 +79,7 @@ Drag the overlay in the viewer to move it, and resize it with `Ctrl` + mouse whe
 The toon style submenu in the `Rendering` menu changes these items.
 
 - `Outlines`, `Self Shadow`, `Light Follows Camera`
-- `Flat Face Shading`: Shown for Endfield only.
+- `Face SDF Shading`: Shown for Endfield only.
 - `Shading`: Adjusts per-game shading values such as `Shadow Threshold`, `Shadow Brightness`, and `Outline Color`. `Reset Shading` restores the defaults.
 - Genshin Impact also shows:
   - `Genshin Texture Folder...`: Selects a folder that contains Genshin toon textures. `Clear Texture Folder` removes it.

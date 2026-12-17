@@ -2,17 +2,15 @@
 
 ## [전송](./transfers) {#transfers}
 
-다운로드와 업로드의 전송 현황을 표시합니다. 전송을 일시정지, 재개, 재시도할 수 있습니다. 동시 전송 수와 다운로드 대역폭 제한은 [설정 → 전송](/ko/features/settings#transfer)에서 지정합니다.
+다운로드와 업로드 현황을 확인하고 전송을 일시 정지, 재개, 재시도할 수 있습니다. 동시 전송 수와 다운로드 대역폭 제한은 [설정 → 전송](/ko/features/settings#transfer)에서 지정합니다.
 
 ## [게임바나나](/ko/features/gamebanana)
 
-게임바나나 모드를 검색하고 다운로드합니다. 좋아요 등 계정이 필요한 작업에만 로그인이 필요합니다.
+웹 브라우저를 열지 않고도 게임바나나 모드를 검색하고 다운로드하며, 좋아요처럼 계정이 필요한 작업을 할 때만 로그인하면 됩니다.
 
 ## [모드 매니저](/ko/features/mod-manager/)
 
-게임별로 모드를 분류하고 활성화 상태를 [프리셋](./mod-manager/presets)으로 저장합니다. [미리보기](./mod-manager/previews)는 이미지와 동영상을, [모델 뷰어](./mod-manager/model-viewer)는 3D 모델을 표시합니다.
-
-[게임 내 오버레이](./game-overlay)는 게임 실행 중 모드 전환과 프리셋 적용을 지원합니다.
+게임별로 모드를 분류하고 활성화 상태를 [프리셋](./mod-manager/presets)으로 저장합니다. [미리보기](./mod-manager/previews)에서는 이미지와 동영상을, [모델 뷰어](./mod-manager/model-viewer)에서는 3D 모델을 확인할 수 있으며, 게임 실행 중에는 [게임 내 오버레이](./game-overlay)로 모드를 전환하고 프리셋을 적용합니다.
 
 ## 도구
 

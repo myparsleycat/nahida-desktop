@@ -9,7 +9,7 @@ The latest version is distributed as the following two Windows amd64 executables
 
 See the [GitHub Releases](https://github.com/myparsleycat/nahida-desktop/releases/latest) page for release notes and other assets.
 
-`SHA256SUMS` on the release page lists the checksums of both files. Nahida Desktop runs on 64-bit Windows only. GameBanana sign-in uses the Microsoft Edge WebView2 Runtime; the installer installs it, and the portable version requires it to be installed already.
+`SHA256SUMS` on the release page lists the checksums of both files. Nahida Desktop runs on 64-bit Windows only. GameBanana sign-in uses the Microsoft Edge WebView2 Runtime; the installer includes it, while the portable version requires it to be installed beforehand.
 
 ## Install your first mod
 
