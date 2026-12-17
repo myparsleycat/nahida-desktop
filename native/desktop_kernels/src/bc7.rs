@@ -32,11 +32,35 @@ pub unsafe extern "C" fn bc7_fast_encode_rows(
         )
     };
     // SAFETY: AVX2 was checked before constructing the borrowed slices.
-    unsafe { encode(src, dst, width, rows) };
+    unsafe { encode(src, dst, width, rows, None) };
     0
 }
+
+/// # Safety
+///
+/// The caller pins disjoint input, encoded, and next-mip bands of width * rows
+/// times 16, 4, and 4 bytes respectively. Width must be a multiple of four.
+#[unsafe(no_mangle)]
 #[target_feature(enable = "avx2")]
-fn encode(src: &[u8], dst: &mut [u8], width: usize, rows: usize) {
+pub unsafe extern "C" fn bc7_encode_mip_rows(
+    src: *const u8,
+    dst: *mut u8,
+    next: *mut u8,
+    width: usize,
+    rows: usize,
+) {
+    let (input, output, mip) = unsafe {
+        (
+            slice::from_raw_parts(src, width * rows * 16),
+            slice::from_raw_parts_mut(dst, width * rows * 4),
+            slice::from_raw_parts_mut(next, width * rows * 4),
+        )
+    };
+    encode(input, output, width, rows, Some(mip));
+}
+
+#[target_feature(enable = "avx2")]
+fn encode(src: &[u8], dst: &mut [u8], width: usize, rows: usize, mut next: Option<&mut [u8]>) {
     let stride = width * 4;
     for row in 0..rows {
         for x in 0..width / 4 {
@@ -46,6 +70,22 @@ fn encode(src: &[u8], dst: &mut [u8], width: usize, rows: usize) {
                 for i in 0..4 {
                     let at = start + y * stride + i * 4;
                     block[y * 4 + i].copy_from_slice(&src[at..at + 4]);
+                }
+            }
+            if let Some(mip) = next.as_deref_mut() {
+                for y in 0..2 {
+                    for col in 0..2 {
+                        let i = y * 8 + col * 2;
+                        let offset = (row * 2 + y) * width * 2 + x * 8 + col * 4;
+                        for c in 0..4 {
+                            let sum = block[i][c] as u32
+                                + block[i + 1][c] as u32
+                                + block[i + 4][c] as u32
+                                + block[i + 5][c] as u32;
+                            // ApproxBiLinear expands each channel to 16 bits before averaging.
+                            mip[offset + c] = ((sum * 257) >> 10) as u8;
+                        }
+                    }
                 }
             }
             let at = (row * (width / 4) + x) * 16;

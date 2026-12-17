@@ -330,7 +330,7 @@ func (e *bodyShapeEditor) setMesh(mesh *sculpt.LoadedMesh) {
 	e.display = make([]float32, mesh.VertexCount)
 	e.metrics = sculpt.DeformMetrics{}
 	// A cached selection may still hold the deformation it was left with.
-	copy(mesh.PreviewPositions, mesh.OriginalPositions)
+	mesh.UpdatePreview(nil, true)
 	e.view.show(mesh.ID, mesh.PreviewPositions, mesh.Indices)
 	e.update(bodyShapeMask | bodyShapeShape)
 }
@@ -491,7 +491,7 @@ func (e *bodyShapeEditor) hit(x, y float32) (sculpt.RayHit, bool) {
 		return sculpt.RayHit{}, false
 	}
 	origin, direction := e.view.modelRay(x, y)
-	return sculpt.Raycast(e.mesh.PreviewPositions, e.mesh.Indices, sculpt.Vec3(origin), sculpt.Vec3(direction))
+	return e.mesh.Raycast(sculpt.Vec3(origin), sculpt.Vec3(direction))
 }
 
 // showRing puts the brush cursor on the surface under the pointer, or hides it off the mesh.

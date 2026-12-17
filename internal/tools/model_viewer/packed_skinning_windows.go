@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"runtime"
+	"sync"
 	"syscall"
 	"unsafe"
 
@@ -23,8 +24,8 @@ const (
 )
 
 type skinningProcs struct {
-	shapePose, cyclic      uintptr
-	legacy, variants, efmi uintptr
+	shapePose, shapeBlend, cyclic uintptr
+	legacy, variants, efmi        uintptr
 }
 
 func lookupSkinningFrames(library *nativecompute.Library) (skinningProcs, error) {
@@ -43,10 +44,11 @@ func lookupSkinningFrames(library *nativecompute.Library) (skinningProcs, error)
 	}
 	avx, avxErr := supported("skinning_avx_supported")
 	if avx {
-		var shapeErr, cyclicErr error
+		var shapeErr, blendErr, cyclicErr error
+		procs.shapeBlend, blendErr = library.Lookup("blend_shape_rows")
 		procs.shapePose, shapeErr = library.Lookup("shape_pose_frame")
 		procs.cyclic, cyclicErr = library.Lookup("cyclic_skinning_frame")
-		avxErr = errors.Join(shapeErr, cyclicErr)
+		avxErr = errors.Join(shapeErr, blendErr, cyclicErr)
 	}
 	if !cpu.X86.HasF16C {
 		return procs, avxErr
@@ -61,6 +63,46 @@ func lookupSkinningFrames(library *nativecompute.Library) (skinningProcs, error)
 		packedErr = errors.Join(legacyErr, variantsErr, efmiErr)
 	}
 	return procs, errors.Join(avxErr, packedErr)
+}
+
+func (k *shapePoseKernel) blendNativeShapes(phase float64) {
+	var pins runtime.Pinner
+	defer pins.Unpin()
+	pins.Pin(&k.base[0])
+	pins.Pin(&k.nativeShapes[0])
+	pins.Pin(&k.frame.Positions[0])
+	pins.Pin(&k.frame.Normals[0])
+	if k.frame.Tangents != nil {
+		pins.Pin(&k.frame.Tangents[0])
+	}
+	for i, pass := range k.passes {
+		pins.Pin(k.nativeShapes[i].target)
+		k.nativeShapes[i].weight = computeShapePassWeight(pass, phase)
+	}
+
+	workers := min(runtime.GOMAXPROCS(0), max(1, k.vertexCount/16384))
+	if workers == 1 {
+		k.blendShapeRange(0, k.vertexCount)
+		return
+	}
+	var group sync.WaitGroup
+	for i := 1; i < workers; i++ {
+		group.Go(func() { k.blendShapeRange(k.vertexCount*i/workers, k.vertexCount*(i+1)/workers) })
+	}
+	k.blendShapeRange(0, k.vertexCount/workers)
+	group.Wait()
+}
+
+func (k *shapePoseKernel) blendShapeRange(first, end int) {
+	var tangent *float32
+	if k.frame.Tangents != nil {
+		tangent = &k.frame.Tangents[first*4]
+	}
+	_, _, _ = syscall.SyscallN(k.nativeBlend,
+		uintptr(unsafe.Pointer(&k.base[0])), uintptr(first), uintptr(end-first),
+		uintptr(unsafe.Pointer(&k.nativeShapes[0])), uintptr(len(k.nativeShapes)),
+		uintptr(unsafe.Pointer(&k.frame.Positions[first*3])), uintptr(unsafe.Pointer(&k.frame.Normals[first*3])),
+		uintptr(unsafe.Pointer(tangent)))
 }
 
 func (k *shapePoseKernel) applyNativePose(palette []float32) {

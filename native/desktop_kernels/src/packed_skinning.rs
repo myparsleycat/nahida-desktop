@@ -507,3 +507,60 @@ fn rotate(m: [f64; 9], x: f64, y: f64, z: f64) -> [f64; 3] {
         m[6] * x + m[7] * y + m[8] * z,
     ]
 }
+
+/// # Safety
+///
+/// The caller pins the base and every target for at least first + count vertices.
+/// Records have 10 floats with tangents, 11 without. Outputs cover this band only
+/// and do not overlap each other, the inputs, or other workers' output bands.
+#[unsafe(no_mangle)]
+#[target_feature(enable = "avx")]
+pub unsafe extern "C" fn blend_shape_rows(
+    base: *const f32,
+    first: usize,
+    count: usize,
+    passes: *const ShapePass,
+    pass_count: usize,
+    positions: *mut f32,
+    normals: *mut f32,
+    tangents: *mut f32,
+) {
+    let passes = unsafe { slice::from_raw_parts(passes, pass_count) };
+    let positions = unsafe { slice::from_raw_parts_mut(positions, 3 * count) };
+    let normals = unsafe { slice::from_raw_parts_mut(normals, 3 * count) };
+    if tangents.is_null() {
+        for i in 0..count {
+            let v = unsafe { blend_vertex::<6>(base, (first + i) * 11, passes) };
+            positions[3 * i..][..3].copy_from_slice(&v[..3]);
+            normals[3 * i..][..3].copy_from_slice(&v[3..6]);
+        }
+    } else {
+        let tangents = unsafe { slice::from_raw_parts_mut(tangents, 4 * count) };
+        for i in 0..count {
+            let v = unsafe { blend_vertex::<10>(base, (first + i) * 10, passes) };
+            positions[3 * i..][..3].copy_from_slice(&v[..3]);
+            normals[3 * i..][..3].copy_from_slice(&v[3..6]);
+            tangents[4 * i..][..4].copy_from_slice(&v[6..]);
+        }
+    }
+}
+
+#[inline(always)]
+unsafe fn blend_vertex<const N: usize>(
+    base: *const f32,
+    offset: usize,
+    passes: &[ShapePass],
+) -> [f32; N] {
+    let original = unsafe { slice::from_raw_parts(base.add(offset), N) };
+    let mut result = [0f32; N];
+    result.copy_from_slice(original);
+    for pass in passes {
+        let target = unsafe { slice::from_raw_parts(pass.target.add(offset), N) };
+        // Each pass reads the rounded output of the previous pass.
+        for i in 0..N {
+            let delta = (target[i] as f64 - original[i] as f64) * pass.weight;
+            result[i] = (result[i] as f64 + delta) as f32;
+        }
+    }
+    result
+}

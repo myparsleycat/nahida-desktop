@@ -29,8 +29,41 @@ func (a *VertexAdjacency) NeighborsOf(vertex int) []uint32 {
 	return a.Neighbors[a.Offsets[vertex]:a.Offsets[vertex+1]]
 }
 
-type cellKey struct {
-	x, y, z float64
+// Fixed-tolerance searches can exceed the signed 21-bit range on large meshes.
+type vertexGrid struct {
+	cells    map[uint64][]uint32
+	overflow map[Vec3][]uint32
+}
+
+func newVertexGrid(vertices int) vertexGrid {
+	return vertexGrid{cells: make(map[uint64][]uint32, vertices)}
+}
+
+func packCell(x, y, z float64) (uint64, bool) {
+	const bias = 1 << 20
+	if x < -bias || x >= bias || y < -bias || y >= bias || z < -bias || z >= bias {
+		return 0, false
+	}
+	return uint64(x+bias)<<42 | uint64(y+bias)<<21 | uint64(z+bias), true
+}
+
+func (g *vertexGrid) add(x, y, z float64, vertex uint32) {
+	if key, ok := packCell(x, y, z); ok {
+		g.cells[key] = append(g.cells[key], vertex)
+		return
+	}
+	if g.overflow == nil {
+		g.overflow = make(map[Vec3][]uint32)
+	}
+	key := Vec3{x, y, z}
+	g.overflow[key] = append(g.overflow[key], vertex)
+}
+
+func (g *vertexGrid) at(x, y, z float64) []uint32 {
+	if key, ok := packCell(x, y, z); ok {
+		return g.cells[key]
+	}
+	return g.overflow[Vec3{x, y, z}]
 }
 
 // BuildPositionWeldMap maps each vertex to the first vertex at the same
@@ -59,7 +92,7 @@ func BuildPositionWeldMap(positions []float32) []uint32 {
 
 	extent := max(high[0]-low[0], high[1]-low[1], high[2]-low[2])
 	cell := max(extent*weldCellRatio, math.SmallestNonzeroFloat64)
-	firstsByCell := make(map[cellKey][]uint32)
+	firstsByCell := newVertexGrid(vertexCount)
 	for vertex := range vertexCount {
 		weldMap[vertex] = uint32(vertex)
 		if !finiteAt(vertex) {
@@ -76,7 +109,7 @@ func BuildPositionWeldMap(positions []float32) []uint32 {
 		for cx := max(x-1, 0); cx <= x+1; cx++ {
 			for cy := max(y-1, 0); cy <= y+1; cy++ {
 				for cz := max(z-1, 0); cz <= z+1; cz++ {
-					for _, first := range firstsByCell[cellKey{cx, cy, cz}] {
+					for _, first := range firstsByCell.at(cx, cy, cz) {
 						offset := vertexOffset(positions, int(first), position)
 						if distance := offset.dot(offset); distance <= nearestDistance {
 							nearest = int(first)
@@ -91,8 +124,7 @@ func BuildPositionWeldMap(positions []float32) []uint32 {
 			continue
 		}
 
-		key := cellKey{x, y, z}
-		firstsByCell[key] = append(firstsByCell[key], uint32(vertex))
+		firstsByCell.add(x, y, z, uint32(vertex))
 	}
 	return weldMap
 }
@@ -363,16 +395,16 @@ func BuildSymmetryMap(positions []float32, axis int, tolerance float64) []int32 
 	// Non-finite positions can never be within tolerance of anything, so they
 	// stay out of the grid.
 	cellSize := max(tolerance*2, 1e-4)
-	cellOf := func(p Vec3) (cellKey, bool) {
+	cellOf := func(p Vec3) (Vec3, bool) {
 		if !isFinite(p[0]) || !isFinite(p[1]) || !isFinite(p[2]) {
-			return cellKey{}, false
+			return Vec3{}, false
 		}
-		return cellKey{math.Floor(p[0] / cellSize), math.Floor(p[1] / cellSize), math.Floor(p[2] / cellSize)}, true
+		return Vec3{math.Floor(p[0] / cellSize), math.Floor(p[1] / cellSize), math.Floor(p[2] / cellSize)}, true
 	}
-	grid := make(map[cellKey][]uint32)
+	grid := newVertexGrid(vertexCount)
 	for i := range vertexCount {
 		if key, ok := cellOf(vertexOffset(positions, i, Vec3{})); ok {
-			grid[key] = append(grid[key], uint32(i))
+			grid.add(key[0], key[1], key[2], uint32(i))
 		}
 	}
 
@@ -389,7 +421,7 @@ func BuildSymmetryMap(positions []float32, axis int, tolerance float64) []int32 
 		for dx := -1.0; dx <= 1; dx++ {
 			for dy := -1.0; dy <= 1; dy++ {
 				for dz := -1.0; dz <= 1; dz++ {
-					for _, candidate := range grid[cellKey{center.x + dx, center.y + dy, center.z + dz}] {
+					for _, candidate := range grid.at(center[0]+dx, center[1]+dy, center[2]+dz) {
 						offset := vertexOffset(positions, int(candidate), target)
 						if dist2 := offset.dot(offset); dist2 < bestDist2 {
 							bestDist2 = dist2

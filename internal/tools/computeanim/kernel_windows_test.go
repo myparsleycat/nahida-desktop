@@ -232,7 +232,7 @@ func TestMotionKernelKeepsUnrelatedComponents(t *testing.T) {
 	b.points = append(b.points, [3]float32{4, 1, 1.125}, [3]float32{8, 1, -0.125})
 	target[9], target[15] = 12, 13
 	a.indices, b.indices = [][]uint32{source}, [][]uint32{target}
-	step := motionBetween(a, b)
+	step := new(motionWorkspace).between(a, b)
 
 	code := compileKernel(t, layoutRecords, kernelParams{Param: iniParam, Words: 10, Motion: true})
 	device := d3dtest.NewDevice(t)

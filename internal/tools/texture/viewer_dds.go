@@ -56,18 +56,7 @@ func (t *Service) ViewerTextureDDS(
 	if err != nil {
 		return nil, err
 	}
-	source, err := viewerMipChain(ctx, width, height, rgba)
-	if err != nil {
-		return nil, err
-	}
-	native := t.nativeEncoder(ctx)
-	encoded, err := encodeTexture(ctx, source, ddsutil.BC7RgbaUnorm, ddsutil.MipmapsFromSurface,
-		func(format ddsutil.ImageFormat, quality ddsutil.Quality, w, h uint32, rgba, dst []byte) (bool, error) {
-			if native != nil {
-				return native(format, quality, w, h, rgba, dst)
-			}
-			return false, ctx.Err()
-		})
+	encoded, err := t.encodeViewerTexture(ctx, width, height, rgba)
 	if err != nil {
 		return nil, err
 	}
@@ -104,10 +93,65 @@ func (t *Service) cachedViewerDDS(ctx context.Context, filename string, width, h
 	return cached
 }
 
-func viewerMipChain(ctx context.Context, width, height uint32, rgba []byte) (*ddsutil.SurfaceRgba8, error) {
+func (t *Service) encodeViewerTexture(
+	ctx context.Context,
+	width, height uint32,
+	rgba []byte,
+) (*ddsutil.Surface, error) {
 	if len(rgba) != int(width*height*4) {
 		return nil, errors.New("invalid viewer texture pixel count")
 	}
+
+	var kernel *nativeBlocks
+	if t.loadNative != nil && width*height >= nativeBlockMinPixels {
+		kernel = t.loadNative()
+	}
+	var encoded *ddsutil.Surface
+	for kernel != nil && kernel.mip != 0 && width*height >= nativeBlockMinPixels && width%4 == 0 && height%4 == 0 {
+		if encoded == nil {
+			encoded = &ddsutil.Surface{Width: width, Height: height, Layers: 1, Depth: 1,
+				Mipmaps: uint32(bits.Len32(max(width, height))), ImageFormat: ddsutil.BC7RgbaUnorm,
+				Data: make([]byte, 0, viewerBC7Size(width, height))}
+		}
+		size := int(width * height)
+		offset := len(encoded.Data)
+		encoded.Data = encoded.Data[:offset+size]
+		next := make([]byte, size)
+		if err := kernel.encodeViewerMip(ctx, width, height, rgba, encoded.Data[offset:], next); err != nil {
+			return nil, err
+		}
+		rgba, width, height = next, width/2, height/2
+	}
+
+	source, err := viewerMipChain(ctx, width, height, rgba)
+	if err != nil {
+		return nil, err
+	}
+	native := t.nativeEncoder(ctx)
+	tail, err := encodeTexture(ctx, source, ddsutil.BC7RgbaUnorm, ddsutil.MipmapsFromSurface,
+		func(format ddsutil.ImageFormat, quality ddsutil.Quality, w, h uint32, rgba, dst []byte) (bool, error) {
+			if native != nil {
+				return native(format, quality, w, h, rgba, dst)
+			}
+			return false, ctx.Err()
+		})
+	if err != nil || encoded == nil {
+		return tail, err
+	}
+	encoded.Data = append(encoded.Data, tail.Data...)
+	return encoded, nil
+}
+
+func viewerBC7Size(width, height uint32) int {
+	total := 0
+	for level := range bits.Len32(max(width, height)) {
+		w, h := max(1, width>>level), max(1, height>>level)
+		total += int((w+3)/4) * int((h+3)/4) * ddsutil.BC7RgbaUnorm.BlockSizeInBytes()
+	}
+	return total
+}
+
+func viewerMipChain(ctx context.Context, width, height uint32, rgba []byte) (*ddsutil.SurfaceRgba8, error) {
 	levels := bits.Len32(max(width, height))
 	total := 0
 	for level := range levels {
@@ -150,11 +194,7 @@ func readViewerDDS(ctx context.Context, filename string, width, height uint32) (
 	}
 	defer func() { _ = file.Close() }()
 	count := bits.Len32(max(width, height))
-	limit := int64(148)
-	for level := range count {
-		w, h := max(1, width>>level), max(1, height>>level)
-		limit += int64((w+3)/4) * int64((h+3)/4) * int64(ddsutil.BC7RgbaUnorm.BlockSizeInBytes())
-	}
+	limit := int64(148 + viewerBC7Size(width, height))
 	data, err := io.ReadAll(io.LimitReader(file, limit+1))
 	if err != nil {
 		return nil, err

@@ -59,6 +59,7 @@ type textureResizeRequest struct {
 	OutputFormat string
 	Backup       bool
 	encodeBlocks blockEncoder
+	loadNative   func() *nativeBlocks
 }
 
 type textureResizeMode struct {
@@ -76,6 +77,7 @@ type normalizedTextureResizeRequest struct {
 	hasFormat    bool
 	backup       bool
 	encodeBlocks blockEncoder
+	loadNative   func() *nativeBlocks
 }
 
 // executeTextureResize mirrors the sidecar's `resize` subcommand.
@@ -180,6 +182,7 @@ func normalizeTextureResizeRequest(request textureResizeRequest) (normalizedText
 		operation:    operation,
 		backup:       request.Backup,
 		encodeBlocks: request.encodeBlocks,
+		loadNative:   request.loadNative,
 	}
 	// A plain resize keeps the source format even when settings still hold one from an earlier conversion.
 	if operation != textureOperationResize && strings.TrimSpace(request.OutputFormat) != "" {
@@ -309,20 +312,24 @@ func processResizeDDSFile(
 	mipmaps := ddsutil.MipmapsDisabled
 	var output textureEncoder
 	var base *ddsutil.SurfaceRgba32Float
+	var native *nativeBlocks
+	if !sameSize && request.loadNative != nil && surface.Depth == 1 && surface.Width%4 == 0 && surface.Height%4 == 0 &&
+		max(surface.Width, surface.Height) <= 16384 &&
+		(surface.ImageFormat == ddsutil.BC7RgbaUnorm || surface.ImageFormat == ddsutil.BC7RgbaUnormSrgb) {
+		if kernels := request.loadNative(); kernels != nil && kernels.resize != 0 {
+			native = kernels
+		}
+	}
+
 	switch {
+	case native != nil:
+		err = surface.Validate()
 	case !sameSize:
 		base, err = surface.DecodeLayersMipmapsRgbaf32(0, surface.Layers, 0, 1)
-		if surface.Mipmaps > 1 {
-			largest := max(uint32(targetWidth), uint32(targetHeight), surface.Depth)
-			mipmaps = ddsutil.MipmapsGeneratedExact(min(surface.Mipmaps, uint32(bits.Len32(largest))))
-		}
 	case eightBitTextureFormats[surface.ImageFormat] && eightBitTextureFormats[outputFormat]:
 		output, err = surface.DecodeRgba8()
 	default:
 		output, err = surface.DecodeRgbaf32()
-	}
-	if sameSize && surface.Mipmaps > 1 {
-		mipmaps = ddsutil.MipmapsFromSurface
 	}
 	if err != nil {
 		return TextureResizeFileResult{}, "decode", textureError("Failed to decode DDS pixels '%s': %s", path, err)
@@ -330,18 +337,25 @@ func processResizeDDSFile(
 	if err := ctx.Err(); err != nil {
 		return TextureResizeFileResult{}, "decode", err
 	}
+
+	if sameSize && surface.Mipmaps > 1 {
+		mipmaps = ddsutil.MipmapsFromSurface
+	}
 	if !sameSize {
-		if output, err = resizeTextureSurfaceRgba32F(
-			base,
-			surface.Layers,
-			surface.Depth,
-			uint32(targetWidth),
-			uint32(targetHeight),
-		); err != nil {
-			return TextureResizeFileResult{}, "resize", textureError("Failed to resize DDS '%s': %s", path, err)
+		if surface.Mipmaps > 1 {
+			largest := max(uint32(targetWidth), uint32(targetHeight), surface.Depth)
+			mipmaps = ddsutil.MipmapsGeneratedExact(min(surface.Mipmaps, uint32(bits.Len32(largest))))
 		}
-		if err := ctx.Err(); err != nil {
-			return TextureResizeFileResult{}, "resize", err
+		if native != nil {
+			output, err = native.resizeBC7(ctx, surface, uint32(targetWidth), uint32(targetHeight))
+		} else {
+			output, err = resizeTextureSurfaceRgba32F(base, uint32(targetWidth), uint32(targetHeight))
+		}
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return TextureResizeFileResult{}, "resize", ctxErr
+		}
+		if err != nil {
+			return TextureResizeFileResult{}, "resize", textureError("Failed to resize DDS '%s': %s", path, err)
 		}
 	}
 
@@ -524,18 +538,14 @@ func calculateTextureResizeTarget(width, height uint32, mode *textureResizeMode)
 // level with a triangle filter, mirroring the sidecar's resize_surface_rgba32f.
 func resizeTextureSurfaceRgba32F(
 	surface *ddsutil.SurfaceRgba32Float,
-	layers, depth, targetWidth, targetHeight uint32,
+	targetWidth, targetHeight uint32,
 ) (*ddsutil.SurfaceRgba32Float, error) {
+	layers, depth := surface.Layers, surface.Depth
 	size := uint64(targetWidth) * uint64(targetHeight) * 4
 	data := make([]float32, uint64(layers)*uint64(depth)*size)
-	resize := surface.Width != targetWidth || surface.Height != targetHeight
-	var vertical []float32
-	var rows, columns []textureResizeWeights
-	if resize {
-		vertical = make([]float32, uint64(surface.Width)*uint64(targetHeight)*4)
-		rows = textureResizeWeightSets(surface.Height, targetHeight)
-		columns = textureResizeWeightSets(surface.Width, targetWidth)
-	}
+	vertical := make([]float32, uint64(surface.Width)*4)
+	rows := textureResizeWeightSets(surface.Height, targetHeight)
+	columns := textureResizeWeightSets(surface.Width, targetWidth)
 
 	out := data
 	for layer := range layers {
@@ -544,12 +554,7 @@ func resizeTextureSurfaceRgba32F(
 			if base == nil {
 				return nil, infra.ContractError(missingBaseMipTextureError)
 			}
-			if resize {
-				resizeTextureRgba32FVertical(vertical, base, surface.Width, rows)
-				resizeTextureRgba32FHorizontal(out[:size], vertical, surface.Width, targetHeight, columns)
-			} else {
-				copy(out[:size], base)
-			}
+			resizeTextureRgba32F(out[:size], base, vertical, rows, columns)
 			out = out[size:]
 		}
 	}
@@ -733,16 +738,24 @@ func quantizeTextureChannel(value float32) uint8 {
 	return uint8(math.Round(float64(value * 255.0)))
 }
 
-type textureResizeWeights struct {
-	start   uint32
+// Matches Span in resize.rs. Each span covers consecutive samples on one axis.
+type textureResizeSpan struct {
+	start, offset, count int
+}
+
+type textureResizeAxis struct {
+	spans   []textureResizeSpan
 	weights []float32
 }
 
-func textureResizeWeightSets(sourceLength, targetLength uint32) []textureResizeWeights {
+func textureResizeWeightSets(sourceLength, targetLength uint32) textureResizeAxis {
 	ratio := float32(sourceLength) / float32(targetLength)
 	sratio := max(ratio, 1.0)
 	support := sratio
-	sets := make([]textureResizeWeights, targetLength)
+	sets := textureResizeAxis{
+		spans:   make([]textureResizeSpan, targetLength),
+		weights: make([]float32, 0, 2*(int(sourceLength)+int(targetLength))),
+	}
 	for out := range targetLength {
 		center := (float32(out) + 0.5) * ratio
 		left := int(math.Floor(float64(center - support)))
@@ -750,17 +763,17 @@ func textureResizeWeightSets(sourceLength, targetLength uint32) []textureResizeW
 		right := int(math.Ceil(float64(center + support)))
 		right = min(max(right, left+1), int(sourceLength))
 		center -= 0.5
-		weights := make([]float32, 0, right-left)
+		offset := len(sets.weights)
 		sum := float32(0)
 		for i := left; i < right; i++ {
 			weight := textureTriangleKernel((float32(i) - center) / sratio)
-			weights = append(weights, weight)
+			sets.weights = append(sets.weights, weight)
 			sum += weight
 		}
-		for index := range weights {
-			weights[index] /= sum
+		for index := offset; index < len(sets.weights); index++ {
+			sets.weights[index] /= sum
 		}
-		sets[out] = textureResizeWeights{start: uint32(left), weights: weights}
+		sets.spans[out] = textureResizeSpan{start: left, offset: offset, count: right - left}
 	}
 	return sets
 }
@@ -775,48 +788,25 @@ func textureTriangleKernel(x float32) float32 {
 	return 0
 }
 
-// resizeTextureRgba32FVertical writes a width×len(rows) image into out. With
-// the horizontal pass it forms a separable triangle filter, mirroring
-// image::imageops::resize(FilterType::Triangle).
-func resizeTextureRgba32FVertical(out, source []float32, width uint32, rows []textureResizeWeights) {
-	for outY, set := range rows {
-		for x := range width {
-			var accumulated [4]float32
-			for offset, weight := range set.weights {
-				sourceIndex := (uint64(set.start+uint32(offset))*uint64(width) + uint64(x)) * 4
-				accumulated[0] += source[sourceIndex] * weight
-				accumulated[1] += source[sourceIndex+1] * weight
-				accumulated[2] += source[sourceIndex+2] * weight
-				accumulated[3] += source[sourceIndex+3] * weight
+func resizeTextureRgba32F(out, source, row []float32, rows, columns textureResizeAxis) {
+	for _, span := range rows.spans {
+		clear(row)
+		for i, weight := range rows.weights[span.offset : span.offset+span.count] {
+			line := source[(span.start+i)*len(row):][:len(row)]
+			for j, value := range line {
+				row[j] += value * weight
 			}
-			outIndex := (uint64(outY)*uint64(width) + uint64(x)) * 4
-			out[outIndex] = accumulated[0]
-			out[outIndex+1] = accumulated[1]
-			out[outIndex+2] = accumulated[2]
-			out[outIndex+3] = accumulated[3]
 		}
-	}
-}
-
-// resizeTextureRgba32FHorizontal writes a width×height image into out as
-// len(columns)×height.
-func resizeTextureRgba32FHorizontal(out, source []float32, width, height uint32, columns []textureResizeWeights) {
-	targetWidth := uint64(len(columns))
-	for outX, set := range columns {
-		for y := range height {
-			var accumulated [4]float32
-			for offset, weight := range set.weights {
-				sourceIndex := (uint64(y)*uint64(width) + uint64(set.start+uint32(offset))) * 4
-				accumulated[0] += source[sourceIndex] * weight
-				accumulated[1] += source[sourceIndex+1] * weight
-				accumulated[2] += source[sourceIndex+2] * weight
-				accumulated[3] += source[sourceIndex+3] * weight
+		for _, column := range columns.spans {
+			var pixel [4]float32
+			for i, weight := range columns.weights[column.offset : column.offset+column.count] {
+				samples := row[(column.start+i)*4:][:4]
+				for c := range pixel {
+					pixel[c] += samples[c] * weight
+				}
 			}
-			outIndex := (uint64(y)*targetWidth + uint64(outX)) * 4
-			out[outIndex] = accumulated[0]
-			out[outIndex+1] = accumulated[1]
-			out[outIndex+2] = accumulated[2]
-			out[outIndex+3] = accumulated[3]
+			copy(out, pixel[:])
+			out = out[4:]
 		}
 	}
 }

@@ -20,12 +20,15 @@ import (
 
 type blockEncoder = ddsutil.BlockEncoder
 
-// nativeBlocks holds the native block encoders that are available. A zero proc is unavailable.
+const nativeBlockMinPixels = 512 * 512
+
+// nativeBlocks holds the native block kernels that are available. A zero proc is unavailable.
 type nativeBlocks struct {
-	bc7     uintptr
-	bcn     uintptr
-	workers int
-	slots   *semaphore.Weighted
+	bc7         uintptr
+	resize, mip uintptr
+	bcn         uintptr
+	workers     int
+	slots       *semaphore.Weighted
 }
 
 type bcnFormat struct {
@@ -46,7 +49,13 @@ func (t *Service) UseNativeCompute(library *nativecompute.Library) {
 	t.loadNative = sync.OnceValue(func() *nativeBlocks {
 		bc7, bc7Err := lookupBlockEncoder(library, "bc7_fast_supported", "bc7_fast_encode_rows")
 		bcn, bcnErr := lookupBlockEncoder(library, "bcn_supported", "bcn_encode_rows")
-		if err := errors.Join(bc7Err, bcnErr); err != nil {
+		var resize, mip uintptr
+		var resizeErr, mipErr error
+		if bc7 != 0 {
+			resize, resizeErr = library.Lookup("resize_bc7_rows")
+			mip, mipErr = library.Lookup("bc7_encode_mip_rows")
+		}
+		if err := errors.Join(bc7Err, bcnErr, resizeErr, mipErr); err != nil {
 			_ = infra.ReportError(t.log, err, "Texture.encodeBlocks", infra.Diagnostic{
 				Operation: "bind-block-encoders", Severity: infra.DiagnosticWarn,
 			})
@@ -55,7 +64,14 @@ func (t *Service) UseNativeCompute(library *nativecompute.Library) {
 			return nil
 		}
 		workers := runtime.GOMAXPROCS(0)
-		return &nativeBlocks{bc7: bc7, bcn: bcn, workers: workers, slots: semaphore.NewWeighted(int64(workers))}
+		return &nativeBlocks{
+			bc7:     bc7,
+			bcn:     bcn,
+			resize:  resize,
+			mip:     mip,
+			workers: workers,
+			slots:   semaphore.NewWeighted(int64(workers)),
+		}
 	})
 }
 
@@ -96,7 +112,7 @@ func (t *Service) newNativeEncoder(ctx context.Context, finishFile bool) blockEn
 			return false, err
 		}
 		var kernel *nativeBlocks
-		if uint64(width)*uint64(height) >= 512*512 {
+		if uint64(width)*uint64(height) >= nativeBlockMinPixels {
 			kernel = t.loadNative()
 		}
 		if kernel != nil {
@@ -150,6 +166,32 @@ func (k *nativeBlocks) encode(
 		pixels/16*uint64(blockBytes) != uint64(len(dst)) || pixels != uint64(len(rgba))/4 || len(rgba)%4 != 0 {
 		return errors.New("invalid block buffer dimensions")
 	}
+	// The DLL borrows disjoint rows of these buffers until the workers have returned.
+	var pins runtime.Pinner
+	pins.Pin(&rgba[0])
+	pins.Pin(&dst[0])
+	defer pins.Unpin()
+
+	inputStride, outputStride := int(width)*16, int(width/4)*blockBytes
+	return k.processRows(ctx, int(height/4), 8, start, func(row, count int) error {
+		if encodeRows(
+			unsafe.Pointer(&rgba[row*inputStride]),
+			unsafe.Pointer(&dst[row*outputStride]),
+			width,
+			count,
+		) != 0 {
+			return errors.New("native block encoding is unavailable")
+		}
+		return nil
+	})
+}
+
+func (k *nativeBlocks) processRows(
+	ctx context.Context,
+	rows, batch int,
+	start func() context.Context,
+	process func(row, count int) error,
+) error {
 	if err := k.slots.Acquire(ctx, 1); err != nil {
 		return err
 	}
@@ -161,16 +203,7 @@ func (k *nativeBlocks) encode(
 		ctx = start()
 	}
 
-	// The DLL borrows disjoint rows of these buffers until the workers have returned.
-	var pins runtime.Pinner
-	pins.Pin(&rgba[0])
-	pins.Pin(&dst[0])
-	defer pins.Unpin()
-
 	// Rows are handed out as workers finish, because flat and detailed regions cost very different times.
-	const batch = 8
-	rows := int(height / 4)
-	inputStride, outputStride := int(width)*16, int(width/4)*blockBytes
 	workers := min(k.workers, (rows+batch-1)/batch)
 	var next atomic.Int64
 	group, groupCtx := errgroup.WithContext(ctx)
@@ -183,16 +216,15 @@ func (k *nativeBlocks) encode(
 			}
 			defer k.slots.Release(1)
 			for {
-				row := int(next.Add(batch) - batch)
+				row := int(next.Add(int64(batch))) - batch
 				if row >= rows {
 					return nil
 				}
 				if err := groupCtx.Err(); err != nil {
 					return err
 				}
-				if encodeRows(unsafe.Pointer(&rgba[row*inputStride]), unsafe.Pointer(&dst[row*outputStride]), width,
-					min(batch, rows-row)) != 0 {
-					return errors.New("native block encoding is unavailable")
+				if err := process(row, min(batch, rows-row)); err != nil {
+					return err
 				}
 			}
 		})
@@ -201,4 +233,70 @@ func (k *nativeBlocks) encode(
 		return err
 	}
 	return ctx.Err()
+}
+
+func (k *nativeBlocks) resizeBC7(
+	ctx context.Context,
+	src *ddsutil.Surface,
+	width, height uint32,
+) (*ddsutil.SurfaceRgba32Float, error) {
+	// A BC7 block occupies 16 bytes for 4x4 pixels. Validate the complete array before allocating its output.
+	pixels := uint64(src.Width) * uint64(src.Height)
+	if src.Layers == 0 || uint64(src.Layers) > uint64(len(src.Data))/pixels {
+		return nil, errors.New("invalid BC7 surface dimensions")
+	}
+	rows, columns := textureResizeWeightSets(src.Height, height), textureResizeWeightSets(src.Width, width)
+	size := int(width) * int(height) * 4
+	dst := &ddsutil.SurfaceRgba32Float{
+		Width:   width,
+		Height:  height,
+		Layers:  src.Layers,
+		Depth:   1,
+		Mipmaps: 1,
+		Data:    make([]float32, int(src.Layers)*size),
+	}
+
+	var pins runtime.Pinner
+	defer pins.Unpin()
+	pins.Pin(&src.Data[0])
+	pins.Pin(&dst.Data[0])
+	pins.Pin(&rows.spans[0])
+	pins.Pin(&rows.weights[0])
+	pins.Pin(&columns.spans[0])
+	pins.Pin(&columns.weights[0])
+
+	for layer := range src.Layers {
+		base := src.Get(layer, 0, 0)
+		if uint64(len(base)) != pixels {
+			return nil, errors.New("missing BC7 base mip")
+		}
+		out := dst.Data[int(layer)*size:][:size]
+		err := k.processRows(ctx, int(height), 64, nil, func(row, count int) error {
+			_, _, _ = syscall.SyscallN(k.resize,
+				uintptr(unsafe.Pointer(&base[0])), uintptr(src.Width), uintptr(src.Height),
+				uintptr(unsafe.Pointer(&out[row*int(width)*4])), uintptr(width), uintptr(count),
+				uintptr(unsafe.Pointer(&rows.spans[row])), uintptr(unsafe.Pointer(&rows.weights[0])),
+				uintptr(unsafe.Pointer(&columns.spans[0])), uintptr(unsafe.Pointer(&columns.weights[0])))
+			return nil
+		})
+		if err != nil {
+			return nil, err
+		}
+	}
+	return dst, nil
+}
+
+func (k *nativeBlocks) encodeViewerMip(ctx context.Context, width, height uint32, rgba, encoded, next []byte) error {
+	var pins runtime.Pinner
+	defer pins.Unpin()
+	pins.Pin(&rgba[0])
+	pins.Pin(&encoded[0])
+	pins.Pin(&next[0])
+	return k.processRows(ctx, int(height/4), 8, nil, func(row, count int) error {
+		offset := row * int(width) * 4
+		_, _, _ = syscall.SyscallN(k.mip, uintptr(unsafe.Pointer(&rgba[4*offset])),
+			uintptr(unsafe.Pointer(&encoded[offset])), uintptr(unsafe.Pointer(&next[offset])),
+			uintptr(width), uintptr(count))
+		return nil
+	})
 }

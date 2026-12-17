@@ -1684,13 +1684,14 @@ func TestAccumulatorUnsafeTransitions(t *testing.T) {
 }
 
 func TestMotionReorderedTriangles(t *testing.T) {
+	var workspace motionWorkspace
 	a := motionFrame{
 		points:  [][3]float32{{0, 0, 0}, {1, 0, 0}, {0, 1, 0}, {10, 0, 0}, {11, 0, 0}, {10, 1, 0}},
 		indices: [][]uint32{{0, 1, 2, 3, 4, 5}},
 	}
 	b := a
 	b.indices = [][]uint32{{3, 4, 5, 0, 1, 2}}
-	if step := motionBetween(a, b); len(step.data) != 0 {
+	if step := workspace.between(a, b); len(step.data) != 0 {
 		t.Fatal("stationary triangles moved when their draw order changed")
 	}
 	b.points = append([][3]float32(nil), a.points...)
@@ -1699,7 +1700,7 @@ func TestMotionReorderedTriangles(t *testing.T) {
 	}
 	a.texcoord = []byte{1, 2, 3, 4, 5, 6}
 	b.texcoord = a.texcoord
-	if step := motionBetween(a, b); len(step.data) != 0 {
+	if step := workspace.between(a, b); len(step.data) != 0 {
 		t.Fatal("translated triangles with reordered indices lost their UV correspondence")
 	}
 }
@@ -1713,7 +1714,16 @@ func TestMotionLocalCorrespondence(t *testing.T) {
 		points:  [][3]float32{{0, 0, 0.1}, {1, 0, 0.05}, {0, 1, 0}, {1, 1, 2}, {1, 0, -0.05}},
 		indices: a.indices,
 	}
-	step := motionBetween(a, b)
+	var workspace motionWorkspace
+	step := workspace.between(a, b)
+
+	// Reuse the first three vertices after the split seam has disappeared.
+	a.points = a.points[:3]
+	a.indices = [][]uint32{{0, 1, 2}}
+	b = motionFrame{points: [][3]float32{{0, 0, 1}, {1, 0, 1}, {0, 1, 1}}, indices: a.indices}
+	if next := workspace.between(a, b); len(next.data) != 3*motionStride {
+		t.Fatalf("want all three vertices to translate after the split, got %x", next.data)
+	}
 	if len(step.data) != motionStride || binary.LittleEndian.Uint32(step.data) != 0 ||
 		binary.LittleEndian.Uint32(step.data[12:]) != math.Float32bits(0.1) {
 		t.Fatalf("want only the small, unambiguous motion at vertex 0, got %x", step.data)
@@ -1723,7 +1733,7 @@ func TestMotionLocalCorrespondence(t *testing.T) {
 func TestMotionThinTriangle(t *testing.T) {
 	a := motionFrame{points: [][3]float32{{0, 0, 0}, {2, 0, 0}, {1, 0.01, 0}}, indices: [][]uint32{{0, 1, 2}}}
 	b := motionFrame{points: [][3]float32{{0, 0, 0}, {2, 0, 0}, {1, -0.01, 0}}, indices: a.indices}
-	if step := motionBetween(a, b); len(step.data) != 0 {
+	if step := new(motionWorkspace).between(a, b); len(step.data) != 0 {
 		t.Fatal("interpolation folded a thin triangle across its base")
 	}
 }

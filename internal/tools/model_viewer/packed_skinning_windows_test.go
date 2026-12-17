@@ -144,6 +144,47 @@ func TestPackedSkinningBundledKernelMatchesGo(t *testing.T) {
 			checkFrame(t, float64(frame), actual, expected)
 		}
 	}
+	t.Run("shape passes without pose", func(t *testing.T) {
+		if (procs.shapeBlend != 0) != cpu.X86.HasAVX {
+			t.Fatalf("shape blend available = %t, want %t", procs.shapeBlend != 0, cpu.X86.HasAVX)
+		}
+		const vertices = 32769
+		for _, stride := range []int{40, 44} {
+			buffer := func(name string, seed int) ModelViewerComputeBinarySource {
+				values := make([]float32, vertices*(stride/4))
+				for i := range values {
+					values[i] = float32((i*seed)%103-51) / 17
+				}
+				return source(t, name+strconv.Itoa(stride), stride, modelViewerFloat32Bytes(values))
+			}
+			d := ModelViewerComputeDeformerTransport{
+				Kind: modelViewerGIMIShapePoseKind, VertexCount: vertices, Base: buffer("base", 7),
+				ShapePasses: []ModelViewerComputeShapePass{
+					{Target: buffer("first", 5), Bias: 0.17, Amplitude: 0.8, PhaseRate: 1, AngularScale: 1},
+					{Target: buffer("second", 11), Bias: -0.32},
+				},
+			}
+			got, err := service.NewComputeDeformer(t.Context(), d)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want, err := NewComputeDeformer(t.Context(), d, service.ReadResource)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, phase := range []float64{0.2, 1.7} {
+				actual, err := got.Frame(0, phase, nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				expected, err := want.Frame(0, phase, nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				checkFrame(t, phase, actual, expected)
+			}
+		}
+	})
 	t.Run("shape pose", func(t *testing.T) {
 		if (procs.shapePose != 0) != cpu.X86.HasAVX {
 			t.Fatalf("shape pose available = %t, want %t", procs.shapePose != 0, cpu.X86.HasAVX)
@@ -171,6 +212,7 @@ func TestPackedSkinningBundledKernelMatchesGo(t *testing.T) {
 		}
 		var calls int
 		var observed skinningProcs
+		observed.shapeBlend = procs.shapeBlend
 		if procs.shapePose != 0 {
 			observed.shapePose = syscall.NewCallback(
 				func(n, count, weights, bones, palette, p, normals, tangents uintptr) uintptr {

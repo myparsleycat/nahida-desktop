@@ -71,7 +71,9 @@ type LoadedMesh struct {
 	BoundsCenter      Vec3
 	GeodesicWorkspace *GeodesicBrushWorkspace
 
-	boneWeights map[BoneSource][]float32
+	boneWeights     map[BoneSource][]float32
+	rayBounds       []triangleBounds
+	previewDeformed bool
 }
 
 // MeshSelectionKey identifies a set of selected meshes.

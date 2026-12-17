@@ -31,7 +31,8 @@ func TestRaycastPicksNearestFaceFromEitherSide(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			hit, ok := Raycast(positions, test.indices, test.origin, test.direction)
+			mesh := LoadedMesh{PreviewPositions: positions, Indices: test.indices}
+			hit, ok := mesh.Raycast(test.origin, test.direction)
 			if ok != test.ok {
 				t.Fatalf("hit = %v, want %v", ok, test.ok)
 			}
@@ -46,6 +47,29 @@ func TestRaycastPicksNearestFaceFromEitherSide(t *testing.T) {
 				t.Fatalf("point = %v", hit.Point)
 			}
 		})
+	}
+}
+
+func TestRaycastFollowsPreviewAcrossBlocks(t *testing.T) {
+	pos := []float32{0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 1, 0, 1, 1}
+	var indices []uint32
+	for range 64 {
+		indices = append(indices, 0, 1, 2)
+	}
+	indices = append(indices, 3, 4, 5)
+	mesh, err := LoadMesh(t.Context(), []MeshInput{{ID: "preview", VertexCount: 6, Positions: pos, Indices: indices}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	moved := []ActiveRegionDeform{
+		{Weights: []float32{0, 0, 0, 1, 1, 1}, Amount: 1, Operation: OpTranslate, Translation: Vec3{3, 0, 0}},
+	}
+	for _, x := range []float64{0, 3, 0} {
+		mesh.UpdatePreview(moved, x == 0)
+		hit, ok := mesh.Raycast(Vec3{x + 0.25, 0.25, 5}, Vec3{0, 0, -1})
+		if !ok || hit.FaceIndex != 64 || hit.Distance != 4 {
+			t.Fatalf("x=%v hit=%+v, ok=%t", x, hit, ok)
+		}
 	}
 }
 

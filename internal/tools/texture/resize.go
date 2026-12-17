@@ -276,6 +276,7 @@ func (t *Service) runTextureResize(
 		Percent: settings.Percent, CustomWidth: settings.CustomWidth, CustomHeight: settings.CustomHeight,
 		OutputFormat: settings.OutputFormat, Backup: settings.Backup,
 		encodeBlocks: t.nativeEncoder(ctx),
+		loadNative:   t.loadNative,
 	})
 }
 

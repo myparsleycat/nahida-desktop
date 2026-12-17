@@ -210,6 +210,11 @@ func TestSelectConnectedComponent(t *testing.T) {
 	assertEqual(t, "subtract", weights, []float32{0, 0, 0, 0, 0, 0})
 }
 
+func TestSymmetryMapLargeCoordinates(t *testing.T) {
+	positions := []float32{-4096, 0, 0, 4096, 0, 0, 4096, 0, 0}
+	assertEqual(t, "first mirror", BuildSymmetryMap(positions, 0, 1e-3), []int32{1, 0, 0})
+}
+
 func TestSymmetryMapMirrorsWeights(t *testing.T) {
 	positions := []float32{-1, 2, 3, 1, 2, 3, 0, 5, 0}
 	symmetryMap := BuildSymmetryMap(positions, 0, 1e-3)

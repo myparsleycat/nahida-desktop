@@ -314,12 +314,14 @@ type shapePoseKernel struct {
 	passes       []ModelViewerComputeShapePass
 	targets      [][]float32
 	// pose is nil for a deformer that only blends shapes.
-	pose       []float32
-	native     uintptr
-	blend      computeBlend
-	boneCount  int
-	frameCount int
-	frame      ComputeFrame
+	pose         []float32
+	native       uintptr
+	nativeBlend  uintptr
+	nativeShapes []packedSkinningShape
+	blend        computeBlend
+	boneCount    int
+	frameCount   int
+	frame        ComputeFrame
 }
 
 func bindShapePoseKernel(
@@ -356,6 +358,17 @@ func bindShapePoseKernel(
 		}
 		kernel.targets = append(kernel.targets, computeFloats(target))
 	}
+	if sources.skinning != nil && (deformer.Pose != nil || len(kernel.passes) > 0) {
+		procs := sources.skinning()
+		kernel.native = procs.shapePose
+		if procs.shapeBlend != 0 && len(kernel.passes) > 0 {
+			kernel.nativeBlend = procs.shapeBlend
+			kernel.nativeShapes = make([]packedSkinningShape, len(kernel.passes))
+			for i, target := range kernel.targets {
+				kernel.nativeShapes[i].target = &target[0]
+			}
+		}
+	}
 	if deformer.Pose == nil {
 		return kernel, nil
 	}
@@ -372,9 +385,6 @@ func bindShapePoseKernel(
 			return nil, fmt.Errorf("shape/pose bone index %d is outside the pose buffer", bone)
 		}
 	}
-	if sources.skinning != nil {
-		kernel.native = sources.skinning().shapePose
-	}
 	return kernel, nil
 }
 
@@ -382,6 +392,20 @@ func (k *shapePoseKernel) compute(poseFrame, phaseSeconds float64) (ComputeFrame
 	if poseFrame < 0 || poseFrame != math.Trunc(poseFrame) || math.IsInf(poseFrame, 0) {
 		return ComputeFrame{}, fmt.Errorf("invalid shape/pose frame: %v", poseFrame)
 	}
+	if k.nativeBlend != 0 {
+		k.blendNativeShapes(phaseSeconds)
+	} else {
+		k.blendShapes(phaseSeconds)
+	}
+	if k.pose == nil {
+		normalizeComputeVectors(k.frame.Normals)
+	} else {
+		k.applyPose(min(int(poseFrame), k.frameCount-1))
+	}
+	return k.frame, nil
+}
+
+func (k *shapePoseKernel) blendShapes(phaseSeconds float64) {
 	positions, normals, tangents := k.frame.Positions, k.frame.Normals, k.frame.Tangents
 	for vertex := range k.vertexCount {
 		source := k.base[vertex*k.strideFloats:]
@@ -411,13 +435,6 @@ func (k *shapePoseKernel) compute(poseFrame, phaseSeconds float64) (ComputeFrame
 			}
 		}
 	}
-
-	if k.pose == nil || tangents == nil {
-		normalizeComputeVectors(normals)
-		return k.frame, nil
-	}
-	k.applyPose(min(int(poseFrame), k.frameCount-1))
-	return k.frame, nil
 }
 
 // applyPose skins every vertex with the blend of its four bones at frame. A pose record is a scale, a bias

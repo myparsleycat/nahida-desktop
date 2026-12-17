@@ -405,7 +405,12 @@ func (m *LoadedMesh) ActiveRegions(
 // UpdatePreview writes the deformed positions into PreviewPositions, or the
 // originals when showOriginal is set or nothing deforms.
 func (m *LoadedMesh) UpdatePreview(regions []ActiveRegionDeform, showOriginal bool) DeformMetrics {
-	if showOriginal || len(regions) == 0 {
+	deform := !showOriginal && len(regions) > 0
+	if deform || m.previewDeformed {
+		m.rayBounds = m.rayBounds[:0]
+	}
+	m.previewDeformed = deform
+	if !deform {
 		copy(m.PreviewPositions, m.OriginalPositions)
 		return DeformMetrics{VertexCount: m.VertexCount}
 	}

@@ -20,18 +20,72 @@ func (h RayHit) Vertices() []uint32 {
 	return []uint32{h.A, h.B, h.C}
 }
 
+const cornersPerBlock = 64 * 3
+
+type triangleBounds struct {
+	low, high Vec3
+}
+
+func (b triangleBounds) intersects(origin, direction Vec3) bool {
+	near, far := 0.0, math.Inf(1)
+	for axis, d := range direction {
+		if d == 0 {
+			if origin[axis] < b.low[axis] || origin[axis] > b.high[axis] {
+				return false
+			}
+			continue
+		}
+		a, c := (b.low[axis]-origin[axis])/d, (b.high[axis]-origin[axis])/d
+		near = max(near, min(a, c))
+		far = min(far, max(a, c))
+		// Keep grazing hits when slab intersections round in opposite directions.
+		if near > far*(1+1e-14) {
+			return false
+		}
+	}
+	return true
+}
+
+func (m *LoadedMesh) indexTriangles(corners int) {
+	for first := 0; first < corners; first += cornersPerBlock {
+		var bounds triangleBounds
+		for i := first; i < min(first+cornersPerBlock, corners); i++ {
+			vertex := i
+			if m.Indices != nil {
+				vertex = int(m.Indices[i])
+			}
+			xyz := m.PreviewPositions[vertex*3:][:3]
+			for axis, coordinate := range xyz {
+				v := float64(coordinate)
+				if i == first || bounds.low[axis] > v {
+					bounds.low[axis] = v
+				}
+				if i == first || bounds.high[axis] < v {
+					bounds.high[axis] = v
+				}
+			}
+		}
+		m.rayBounds = append(m.rayBounds, bounds)
+	}
+}
+
 // Raycast returns the nearest triangle hit in front of the ray origin, testing
 // both faces as a double-sided material does. Without indices, consecutive
 // vertex triples are triangles. The direction need not be normalized; Distance
 // is measured in mesh units.
-func Raycast(positions []float32, indices []uint32, origin, direction Vec3) (RayHit, bool) {
-	vertexCount := len(positions) / 3
+func (m *LoadedMesh) Raycast(origin, direction Vec3) (RayHit, bool) {
+	positions, indices := m.PreviewPositions, m.Indices
+	corners := len(positions) / 3
+	if indices != nil {
+		corners = len(indices)
+	}
+	if len(m.rayBounds) == 0 {
+		m.indexTriangles(corners)
+	}
+
 	var best RayHit
 	found := false
 	test := func(face int, a, b, c uint32) {
-		if int(a) >= vertexCount || int(b) >= vertexCount || int(c) >= vertexCount {
-			return
-		}
 		pa := vertexOffset(positions, int(a), Vec3{})
 		pb := vertexOffset(positions, int(b), Vec3{})
 		pc := vertexOffset(positions, int(c), Vec3{})
@@ -56,13 +110,19 @@ func Raycast(positions []float32, indices []uint32, origin, direction Vec3) (Ray
 		}
 	}
 
-	if indices != nil {
-		for i := 0; i+2 < len(indices); i += 3 {
-			test(i/3, indices[i], indices[i+1], indices[i+2])
+	// Preserve face order so hits on shared edges keep the original tie break.
+	for block, bounds := range m.rayBounds {
+		if !bounds.intersects(origin, direction) {
+			continue
 		}
-	} else {
-		for i := 0; i+2 < vertexCount; i += 3 {
-			test(i/3, uint32(i), uint32(i+1), uint32(i+2))
+		first := block * cornersPerBlock
+		end := min(first+cornersPerBlock, corners)
+		for i := first; i+2 < end; i += 3 {
+			if indices == nil {
+				test(i/3, uint32(i), uint32(i+1), uint32(i+2))
+			} else {
+				test(i/3, indices[i], indices[i+1], indices[i+2])
+			}
 		}
 	}
 	return best, found

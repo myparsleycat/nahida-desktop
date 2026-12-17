@@ -148,6 +148,7 @@ func (t *track) analyzeMotion(ctx context.Context, progress progressFunc) (strin
 	}
 	t.motionSources = make(map[string][sha256.Size]byte)
 	var previous motionFrame
+	var workspace motionWorkspace
 	total := 0
 	for i := range t.counts {
 		if err := ctx.Err(); err != nil {
@@ -162,7 +163,7 @@ func (t *track) analyzeMotion(ctx context.Context, progress progressFunc) (strin
 		}
 		frame := i - 1
 		if previous.points != nil && current.points != nil && !t.clock.Accumulator.Stops[t.clock.Start+frame] {
-			step := motionBetween(previous, current)
+			step := workspace.between(previous, current)
 			if len(step.data) > 0 {
 				total += len(step.data)
 				if total > maxFramesBytes {
@@ -249,22 +250,79 @@ func (f motionFit) shared() bool {
 	return f.ambiguous && f.matches >= 3 && f.reduction > 0
 }
 
-func motionBetween(a, b motionFrame) motionStep {
+type motionPoint struct {
+	// Both indices refer to the source frame, one for each end of the correspondence.
+	from, to int32
+	fixed    bool
+}
+
+type motionWorkspace struct {
+	owner    []int
+	vertices motionComponents
+	targets  []int
+	fits     []motionFit
+	from, to []uint32
+	points   []motionPoint
+	ids      map[[3]float32]uint32
+}
+
+func resetMotionSlice[T any](s []T, n int) []T {
+	if cap(s) < n {
+		return make([]T, n)
+	}
+	s = s[:n]
+	clear(s)
+	return s
+}
+
+func (w *motionWorkspace) reset(n, m, corners int) {
+	w.vertices = slices.Grow(w.vertices[:0], n)[:n]
+	w.targets = slices.Grow(w.targets[:0], n)[:n]
+	w.fits = resetMotionSlice(w.fits, n)
+	w.from = resetMotionSlice(w.from, n)
+	w.to = resetMotionSlice(w.to, m)
+
+	if w.ids == nil {
+		w.ids = make(map[[3]float32]uint32, min(n, corners))
+	} else {
+		clear(w.ids)
+	}
+	w.points = slices.Grow(w.points[:0], min(n, corners)+min(m, corners)+1)[:1]
+}
+
+// Cache the coordinate ID per vertex. Split vertices at a seam share an ID
+// even when their vertex indices differ between frames.
+func (w *motionWorkspace) point(cache []uint32, index int, position [3]float32) *motionPoint {
+	id := cache[index]
+	if id == 0 {
+		id = w.ids[position]
+		if id == 0 {
+			id = uint32(len(w.points))
+			w.ids[position] = id
+			w.points = append(w.points, motionPoint{from: -1, to: -1})
+		}
+		cache[index] = id
+	}
+	return &w.points[id]
+}
+
+func (w *motionWorkspace) between(a, b motionFrame) motionStep {
 	for i, indices := range a.indices {
 		if len(indices) != len(b.indices[i]) {
 			return motionStep{}
 		}
 	}
 	var step motionStep
-	owner := make([]int, len(a.points))
+	n := len(a.points)
+	w.owner = resetMotionSlice(w.owner, n)
 	for part, indices := range a.indices {
 		next := b.indices[part]
 		static := true
 		for k, v := range indices {
-			if owner[v] != 0 && owner[v] != part+1 {
+			if w.owner[v] != 0 && w.owner[v] != part+1 {
 				return motionStep{}
 			}
-			owner[v] = part + 1
+			w.owner[v] = part + 1
 			if a.points[v] != b.points[next[k]] {
 				static = false
 			}
@@ -273,15 +331,13 @@ func motionBetween(a, b motionFrame) motionStep {
 			continue
 		}
 
-		vertices := make(motionComponents, len(a.points))
-		from := make(map[[3]float32]int)
-		to := make(map[[3]float32]int)
-		fixed := make([]bool, len(a.points))
-		targets := make([]int, len(a.points))
+		w.reset(n, len(b.points), len(indices))
+		vertices, targets := w.vertices, w.targets
 		for i := range targets {
 			targets[i] = -1
 			vertices[i] = i
 		}
+
 		for k, v := range indices {
 			i, j := int(v), int(next[k])
 			if len(a.blend) != 0 && !bytes.Equal(a.blend[i*32:i*32+32], b.blend[j*32:j*32+32]) {
@@ -291,25 +347,29 @@ func motionBetween(a, b motionFrame) motionStep {
 			vertices.join(i, int(indices[other]))
 			edge := displacement(a.points[i], a.points[indices[other]])
 			end := displacement(b.points[j], b.points[next[other]])
-			if prev, ok := from[a.points[i]]; ok {
+
+			source := w.point(w.from, i, a.points[i])
+			if prev := int(source.from); prev >= 0 {
 				vertices.join(i, prev)
 				if b.points[targets[prev]] != b.points[j] {
-					fixed[prev] = true
+					source.fixed = true
 				}
 			} else {
-				from[a.points[i]] = i
+				source.from = int32(i)
 			}
-			if prev, ok := to[b.points[j]]; ok {
+
+			target := w.point(w.to, j, b.points[j])
+			if prev := int(target.to); prev >= 0 {
 				vertices.join(i, prev)
 				if a.points[prev] != a.points[i] {
-					fixed[from[a.points[prev]]] = true
-					fixed[from[a.points[i]]] = true
+					w.points[w.from[prev]].fixed = true
+					source.fixed = true
 				}
 			} else {
-				to[b.points[j]] = i
+				target.to = int32(i)
 			}
 			if edge[0]*end[0]+edge[1]*end[1]+edge[2]*end[2] < 0 {
-				fixed[from[a.points[i]]] = true
+				source.fixed = true
 			}
 			targets[i] = j
 		}
@@ -319,13 +379,13 @@ func motionBetween(a, b motionFrame) motionStep {
 		// A majority elsewhere in this index buffer cannot justify moving
 		// a disconnected surface. It must support the shift locally and
 		// the shift must reduce its squared position error.
-		fits := make([]motionFit, len(a.points))
+		fits := w.fits
 		changed := !slices.Equal(indices, next)
 		uvStride := len(a.texcoord) / len(a.points)
 		for k, v := range indices {
 			i, j := int(v), int(next[k])
 			f := &fits[vertices.root(i)]
-			f.ambiguous = f.ambiguous || fixed[from[a.points[i]]] ||
+			f.ambiguous = f.ambiguous || w.points[w.from[i]].fixed ||
 				k%3 == 0 && mayFold(a.points, b.points, indices[k:k+3], next[k:k+3])
 
 			// A triangle permutation can preserve every edge and blend weight.
@@ -340,9 +400,7 @@ func motionBetween(a, b motionFrame) motionStep {
 				f.confidence--
 			}
 			if a.points[i] != b.points[j] {
-				_, retained := to[a.points[i]]
-				_, occupied := from[b.points[j]]
-				f.reordered = f.reordered || retained && occupied
+				f.reordered = f.reordered || w.points[w.from[i]].to >= 0 && w.points[w.to[j]].from >= 0
 			}
 			if shift != [3]float32{} {
 				delta := displacement(a.points[v], b.points[next[k]])
@@ -364,15 +422,15 @@ func motionBetween(a, b motionFrame) motionStep {
 				continue
 			}
 			point := a.points[v]
-			rep := from[point]
-			if fixed[rep] {
+			source := &w.points[w.from[v]]
+			if source.fixed {
 				continue
 			}
 			first := k - k%3
 			left := a.points[indices[first+(k+1)%3]]
 			right := a.points[indices[first+(k+2)%3]]
 			if !smallMotion(point, b.points[next[k]], left, right) {
-				fixed[rep] = true
+				source.fixed = true
 			}
 		}
 		for i, j := range targets {
@@ -387,7 +445,7 @@ func motionBetween(a, b motionFrame) motionStep {
 			if f.shared() {
 				delta = shift
 				step.shared = true
-			} else if f.ambiguous && fixed[from[a.points[i]]] {
+			} else if f.ambiguous && w.points[w.from[i]].fixed {
 				continue
 			}
 			if delta == [3]float32{} {

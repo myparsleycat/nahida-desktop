@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sync/atomic"
 	"syscall"
 	"testing"
@@ -195,6 +196,91 @@ func TestBC7BundledKernelMatchesGo(t *testing.T) {
 			t.Fatalf("expected both authored mip levels to be saved, read error = %v", err)
 		}
 	})
+}
+
+func TestBC7BundledViewerMips(t *testing.T) {
+	t.Parallel()
+	service := bundledKernelService(t, t.Name(), "NAHIDA_TEST_BC7_MIPS")
+	if service == nil {
+		return
+	}
+	kernel := service.loadNative()
+	if (kernel != nil && kernel.mip != 0) != (cpu.X86.HasAVX && cpu.X86.HasAVX2) {
+		t.Fatal("unexpected BC7 mip availability")
+	}
+	const width, height = 1040, 1028
+	rgba := make([]byte, width*height*4)
+	rng := rand.New(rand.NewPCG(13, 42))
+	for i := range rgba {
+		rgba[i] = byte(rng.Uint32())
+	}
+	pixels := func() ([]byte, error) { return rgba, nil }
+	want, err := New().ViewerTextureDDS(t.Context(), [32]byte{}, width, height, pixels)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := service.ViewerTextureDDS(t.Context(), [32]byte{}, width, height, pixels)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got, want) {
+		t.Fatal("fused BC7 mip chain differs from the Go DDS")
+	}
+}
+
+func TestBC7BundledResize(t *testing.T) {
+	t.Parallel()
+	service := bundledKernelService(t, t.Name(), "NAHIDA_TEST_BC7_RESIZE")
+	if service == nil {
+		return
+	}
+	kernel := service.loadNative()
+	if !cpu.X86.HasAVX || !cpu.X86.HasAVX2 {
+		if kernel != nil && kernel.resize != 0 {
+			t.Fatal("BC7 resize requires AVX2")
+		}
+		return
+	}
+	if kernel == nil || kernel.resize == 0 {
+		t.Fatal("missing BC7 resize kernel")
+	}
+
+	const width, height = 516, 324
+	data := make([]byte, width*height*2)
+	rng := rand.New(rand.NewPCG(71, 42))
+	for i := range data {
+		data[i] = byte(rng.Uint32())
+	}
+	for i := 0; i < len(data); i += 16 {
+		mode := (i / 16) % 8
+		data[i] = data[i]&(byte(0xff)<<mode) | (1 << mode)
+	}
+	src := &ddsutil.Surface{
+		Width:       width,
+		Height:      height,
+		Depth:       1,
+		Layers:      2,
+		Mipmaps:     1,
+		ImageFormat: ddsutil.BC7RgbaUnormSrgb,
+		Data:        data,
+	}
+	base, err := src.DecodeRgbaf32()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, size := range [][2]uint32{{258, 162}, {344, 216}, {43, 27}} {
+		want, err := resizeTextureSurfaceRgba32F(base, size[0], size[1])
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := kernel.resizeBC7(t.Context(), src, size[0], size[1])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(got.Data, want.Data) {
+			t.Fatalf("BC7 resize to %dx%d differs from Go", size[0], size[1])
+		}
+	}
 }
 
 // bundledKernelService returns a service bound to the bundled kernels when it runs in the subprocess that
