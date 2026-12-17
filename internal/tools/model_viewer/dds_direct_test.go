@@ -656,14 +656,29 @@ func TestWriteModelViewerPayloadKeepsCoverageMaskOnlyOnEffectCards(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
+	direct := modelViewerTexturePayload{Key: "wing", Role: "diffuse", Path: path, DDS: &metadata, CoverageMask: true}
+	mask := encodeModelViewerBC1DDS(t, 8, 6, 1, 1)
+	binary.LittleEndian.PutUint16(mask[len(mask)-8:], 0xffff)
+	fallbackPath := filepath.Join(t.TempDir(), "Components-9 t=b9b6476d.dds")
+	if err := os.WriteFile(fallbackPath, mask, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	fallback, err := goDDS.cardTexture(t.Context(), fallbackPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fallback.Key, fallback.Role = "wing", "diffuse"
 	quad := []float32{0, 0, 1, 0, 1, 1, 0, 1}
 	tests := []struct {
-		name  string
-		quads int
-		want  bool
+		name    string
+		texture modelViewerTexturePayload
+		quads   int
+		want    bool
 	}{
-		{"mirrored surface", 1, false},
-		{"repeated cards", 2, true},
+		{"mirrored surface", direct, 1, false},
+		{"repeated cards", direct, 2, true},
+		{"decoded surface", fallback, 1, false},
+		{"decoded repeated cards", fallback, 2, true},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -675,9 +690,10 @@ func TestWriteModelViewerPayloadKeepsCoverageMaskOnlyOnEffectCards(t *testing.T)
 				mesh.Positions = append(mesh.Positions, make([]float32, 12)...)
 			}
 			mesh.SourceIndices = make([]uint32, len(mesh.Indices)/3)
-			key := "wing"
+			key := test.texture.Key
 			protocol := infra.NewProtocol()
 			sessionID := protocol.CreateMemorySession()
+			defer protocol.CleanupMemorySession(sessionID)
 			transport := ModelViewerTransport{
 				Textures: make(map[string]ModelViewerTextureTransport),
 				Meshes:   []ModelViewerMeshTransport{{ID: "mesh", TexKey: &key}},
@@ -688,9 +704,7 @@ func TestWriteModelViewerPayloadKeepsCoverageMaskOnlyOnEffectCards(t *testing.T)
 				sessionID,
 				&transport,
 				[]modelViewerMeshPayload{mesh},
-				map[string]modelViewerTexturePayload{
-					key: {Key: key, Role: "diffuse", Path: path, DDS: &metadata, CoverageMask: true},
-				},
+				map[string]modelViewerTexturePayload{key: test.texture},
 				modelViewerPayloadOptions{},
 			)
 			if err != nil {

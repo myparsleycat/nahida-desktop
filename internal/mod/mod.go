@@ -308,7 +308,8 @@ type ModInfo struct {
 	AppliedTools []string `json:"appliedTools,omitempty"`
 	// Signature changes when any file in the mod is added, removed, renamed, resized, or touched. The full scan
 	// fills it so the renderer can cache derived images across listings.
-	Signature string `json:"signature,omitempty"`
+	Signature            string            `json:"signature,omitempty"`
+	ViewerTextureChoices map[string]string `json:"-"`
 	// PreviewVersion includes the Preview file's identity, size and mtime from either scan. It survives folder
 	// renames and changes to other files without conflating separate previews with matching size and mtime.
 	PreviewVersion string `json:"previewVersion,omitempty"`

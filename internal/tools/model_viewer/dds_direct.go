@@ -18,8 +18,6 @@ import (
 
 const modelViewerDDSPreviewMaxDimension uint32 = 2048
 
-// A grid preview is rendered at 512 pixels, and every texture byte crosses the
-// window's UI thread on its way to WebView2, so larger mips only add stalls.
 const modelViewerGridPreviewDDSDimension uint32 = 512
 const modelViewerDDSPreviewReadBufferBytes = 64 * 1024
 

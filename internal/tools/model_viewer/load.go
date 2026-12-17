@@ -217,7 +217,7 @@ func (t *Service) loadModViewer(
 	if requestedPath == "" {
 		transport.Name = ""
 	}
-	if t.findModelViewerPreview != nil {
+	if options.card == nil && t.findModelViewerPreview != nil {
 		transport.PreviewPath = t.findModelViewerPreview(folder)
 	}
 	stage = "prepare-geometry"
@@ -239,7 +239,9 @@ func (t *Service) loadModViewer(
 	// interleaved vertex buffers and geometry caches before texture preparation so
 	// the two peak-memory phases do not overlap.
 	prepared.cache.releaseGeometryScratch()
-	runtime.GC()
+	if options.card == nil {
+		runtime.GC()
+	}
 	stage = "prepare-payload"
 	stageStartedAt = time.Now()
 	transport.MaterialProfile = prepared.profile
@@ -258,7 +260,7 @@ func (t *Service) loadModViewer(
 		prepared,
 		&transport,
 		textureDiagnostics,
-		options.progress,
+		options,
 	)
 	if payloadErr != nil {
 		return ModelViewerTransport{}, payloadErr
@@ -271,32 +273,10 @@ func (t *Service) loadModViewer(
 	}
 	prepared.cache.releaseAll()
 	prepared.textures = nil // Extracted payloads now own the mesh attributes.
-	runtime.GC()
+	if options.card == nil {
+		runtime.GC()
+	}
 	meshPayloadMs = time.Since(stageStartedAt).Milliseconds()
-	t.log.Info(
-		fmt.Sprintf(
-			"Texture preparation completed in %dms (textures=%d directDDS=%d preparedImages=%d)",
-			textureStats.TotalWallMs,
-			textureStats.LogicalTextures,
-			textureStats.DirectDDS,
-			textureStats.PreparedImages,
-		),
-		"StaticGlb.loadForViewer",
-	)
-	t.log.Info(
-		fmt.Sprintf(
-			"Texture preparation detail: jobs=%d paths=%d contents=%d decodes=%d encodes=%d hashBytes=%d hash=%dms prepare=%dms",
-			textureStats.Jobs,
-			textureStats.UniquePaths,
-			textureStats.UniqueContents,
-			textureStats.Decodes,
-			textureStats.Encodes,
-			textureStats.HashBytes,
-			textureStats.HashWallMs,
-			textureStats.PrepareWallMs,
-		),
-		"StaticGlb.loadForViewer",
-	)
 	t.log.Info(
 		fmt.Sprintf(
 			"INI parse detail: referenced=%dms validate=%dms (total %dms)",
@@ -377,6 +357,56 @@ func (t *Service) loadModViewer(
 	}
 	if logicalRoot != "" {
 		restoreModelViewerINIPaths(&transport, prepared.drawSources, folder, logicalRoot)
+	}
+	if options.card != nil {
+		stage = "prepare-card"
+		for _, resolved := range prepared.cache.resourcePaths {
+			if resolved.err == nil && !platform.SameOrChildPath(folder, resolved.path) {
+				options.card.transient = true
+				break
+			}
+		}
+		meshPayloads, err = options.card.selectMeshes(&transport, meshPayloads)
+		if err != nil {
+			return ModelViewerTransport{}, err
+		}
+		prepared.drawSources = nil
+		texturePayloads, textureStats, err = options.card.prepareTextures(
+			ctx,
+			files,
+			texturePayloads,
+			textureDiagnostics,
+		)
+		if err != nil {
+			return ModelViewerTransport{}, err
+		}
+		transport.ReadOnly, _ = files.restorationStatus()
+	}
+	t.log.Info(
+		fmt.Sprintf(
+			"Texture preparation completed in %dms (textures=%d directDDS=%d preparedImages=%d)",
+			textureStats.TotalWallMs,
+			textureStats.LogicalTextures,
+			textureStats.DirectDDS,
+			textureStats.PreparedImages,
+		),
+		"StaticGlb.loadForViewer",
+	)
+	if options.card == nil {
+		t.log.Info(
+			fmt.Sprintf(
+				"Texture preparation detail: jobs=%d paths=%d contents=%d decodes=%d encodes=%d hashBytes=%d hash=%dms prepare=%dms",
+				textureStats.Jobs,
+				textureStats.UniquePaths,
+				textureStats.UniqueContents,
+				textureStats.Decodes,
+				textureStats.Encodes,
+				textureStats.HashBytes,
+				textureStats.HashWallMs,
+				textureStats.PrepareWallMs,
+			),
+			"StaticGlb.loadForViewer",
+		)
 	}
 	stage = "write-payload"
 	if writeErr := writeModelViewerPayload(

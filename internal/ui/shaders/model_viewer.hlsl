@@ -17,7 +17,7 @@ cbuffer Frame : register(b0) {
     float4 skyLight;    // rgb: hemisphere sky colour times intensity
     float4 groundLight;
     float4 shading;     // x: ambient intensity, y: environment intensity, z: exposure, w: tone mapping
-    float4 surface;     // x: metalness, y: roughness
+    float4 surface;     // x: metalness, y: roughness, z: grid preview
     float4 envSH[9];    // x: radiance SH coefficient
     float4 envLevels[11]; // xyz: share of SH bands 0-2 kept at each PMREM roughness level
     float4x4 view;
@@ -1538,6 +1538,11 @@ float4 shadeSurface(VSOut i, bool front) {
     float face = front ? 1 : -1;
     float3 v = normalize(eye.xyz - i.worldPos);
     float3 geometryNormal = normalize(i.normal) * face;
+    if (surface.z != 0) {
+        float diffuse = saturate(dot(geometryNormal, keyLight.xyz));
+        float3 color = albedo.rgb * (0.66 + 0.42 * diffuse);
+        return float4(linearToSrgb(color) * albedo.a, albedo.a);
+    }
     float3 dxy = max(abs(ddx(geometryNormal)), abs(ddy(geometryNormal)));
     float3 n = geometryNormal;
     if ((flags & FLAG_NORMAL_MAP) != 0) {

@@ -8,6 +8,7 @@ import (
 	"image"
 	"image/color"
 	"image/jpeg"
+	"image/png"
 	"math"
 	"net/http"
 	"net/http/httptest"
@@ -244,6 +245,105 @@ filename = alt.jpg
 	}
 	if got := viewerProtocolContentType(t, fixture.protocol, jpegURL); got != "image/jpeg" {
 		t.Fatalf("jpeg mime = %q", got)
+	}
+}
+
+func TestCardPreviewUsesOnlyTheSelectedTexture(t *testing.T) {
+	dir := t.TempDir()
+	var body bytes.Buffer
+	pixel := color.NRGBA{R: 200, G: 100, B: 20}
+	if err := png.Encode(&body, solidImage{w: 1024, h: 128, c: pixel}); err != nil {
+		t.Fatal(err)
+	}
+	writeTextureFile(t, dir, "body.png", body.Bytes())
+	writeTextureFile(t, dir, "alt.dds", encodeModelViewerBC1DDS(t, 1024, 1024, 1, 1))
+	fixture := loadViewerFixture(t, dir, `[Constants]
+global persist $color = 0
+[KeyColor]
+type = cycle
+$color = 0,1
+[TextureOverrideBody]
+ib = ResourceBodyIB
+vb0 = ResourcePos
+vb1 = ResourceTc
+Resource\GIMI\Diffuse = ref ResourceDiffuse
+if $color == 1
+Resource\GIMI\Diffuse = ref ResourceAlt
+endif
+drawindexed = 3, 0, 0
+`+viewerBodyResources+`
+[ResourceDiffuse]
+filename = body.png
+[ResourceAlt]
+filename = alt.dds
+`)
+	for color, key := range []string{"diffuse::body.png", "diffuse::alt.dds"} {
+		t.Run(key, func(t *testing.T) {
+			preview, err := fixture.service.LoadCardPreview(
+				t.Context(),
+				dir,
+				func(*ModelViewerTransport) map[string]any { return map[string]any{"color": color} },
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(
+				func() { _, _ = fixture.service.CleanupModelViewer(context.Background(), preview.MemorySessionID) },
+			)
+			if !preview.Cacheable {
+				t.Fatal("local textures should allow reuse across listings")
+			}
+			states := preview.States
+			if len(preview.Textures) != 1 || len(states) != 1 || states[0].TexKey != key {
+				t.Fatalf("got %d textures, states=%v, want only %s", len(preview.Textures), states, key)
+			}
+			tex := preview.Textures[key]
+			raw := readModelViewerProtocolBytes(t, fixture.protocol, tex.URL)
+			if color == 0 {
+				if tex.Encoding != "rgba8" || tex.Width != 512 || tex.Height != 64 || len(raw) != 512*64*4 {
+					t.Fatalf("invalid scaled texture: %+v, %d bytes", tex, len(raw))
+				}
+				if !tex.InvertAlpha || !bytes.Equal(raw[:4], []byte{pixel.R, pixel.G, pixel.B, pixel.A}) {
+					t.Fatalf("scaled pixel = %v, invert alpha = %v", raw[:4], tex.InvertAlpha)
+				}
+			} else if dds, err := ParseDDS(raw); err != nil || dds.Width != 512 || dds.Height != 512 {
+				t.Fatalf("invalid thumbnail DDS: %+v, %v", tex, err)
+			}
+		})
+	}
+}
+
+func TestCardPreviewSharedTexture(t *testing.T) {
+	root := t.TempDir()
+	dir, err := os.MkdirTemp(root, "Mod")
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeTextureFile(t, root, "Shared/coat.dds", encodeModelViewerBC1DDS(t, 1024, 516, 1, 1))
+	fixture := loadViewerFixture(t, dir, `[TextureOverrideBody]
+ib = ResourceBodyIB
+vb0 = ResourcePos
+vb1 = ResourceTc
+ps-t0 = ResourceBodyDiffuse
+drawindexed = 3, 0, 0
+`+viewerBodyResources+`
+[ResourceBodyDiffuse]
+filename = ../Shared/coat.dds
+`)
+	preview, err := fixture.service.LoadCardPreview(t.Context(), dir, func(v *ModelViewerTransport) map[string]any {
+		return v.DefaultState
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _, _ = fixture.service.CleanupModelViewer(context.Background(), preview.MemorySessionID) }()
+	if preview.Cacheable {
+		t.Error("the mod signature cannot track changes to Shared/coat.dds")
+	}
+	tex := preview.Textures[preview.States[0].TexKey]
+	raw := readModelViewerProtocolBytes(t, fixture.protocol, tex.URL)
+	if tex.Encoding != "rgba8" || tex.Width != 512 || tex.Height != 258 || len(raw) != 512*258*4 {
+		t.Errorf("expected a decoded texture for a non-block-aligned thumbnail, got %+v", tex)
 	}
 }
 

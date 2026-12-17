@@ -23,10 +23,18 @@ type memoryStatusEx struct {
 
 // PhysicalMemory returns the size of the installed physical memory in bytes, or 0 when it cannot be read.
 func PhysicalMemory() uint64 {
+	return physicalMemoryStatus().totalPhys
+}
+
+func AvailableMemory() uint64 {
+	return physicalMemoryStatus().availPhys
+}
+
+func physicalMemoryStatus() memoryStatusEx {
 	status := memoryStatusEx{}
 	status.length = uint32(unsafe.Sizeof(status))
 	if ok, _, _ := procGlobalMemoryStatusEx.Call(uintptr(unsafe.Pointer(&status))); ok == 0 {
-		return 0
+		return memoryStatusEx{}
 	}
-	return status.totalPhys
+	return status
 }

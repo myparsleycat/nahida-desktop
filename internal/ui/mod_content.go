@@ -35,6 +35,7 @@ const (
 	// modPreviewMaxWidth bounds the decoded width of a card's preview, which is only as wide as one column.
 	modPreviewMaxWidth float32 = 1024
 	modCardGap         float32 = 12
+	modGridPadding     float32 = 12
 	modRowHeight       float32 = 56
 	modIniWidth        float32 = 170
 	// modBackdropBlur is the blur of the 64-pixel card backdrop, about the 16-pixel CSS blur on a 400-pixel card.
@@ -397,28 +398,51 @@ func (s *Shell) modBody(cx *fairy.Cx) *fairy.El {
 		}
 		return float32(min(max(value, 240), 640))
 	}
-	grid := fairy.VirtualGrid(
-		len(mods),
-		0,
-		modCardHeight,
-		modCardGap,
-		func(i int) *fairy.El { return s.modCard(mods[i]) },
-	)
-	switch s.stringSetting(setting.KeyModGridLayoutMode) {
+	p := &m.modelPreviews
+	mode := s.stringSetting(setting.KeyModGridLayoutMode)
+	var cellWidth float32
+	var fixed int
+	switch mode {
 	case "fixed_card_width":
-		grid = fairy.VirtualGrid(len(mods), clampWidth(setting.KeyModGridFixedCardWidth, 360), modCardHeight,
-			modCardGap, func(i int) *fairy.El { return s.modCard(mods[i]) }).GridCenter()
+		cellWidth = clampWidth(setting.KeyModGridFixedCardWidth, 360)
 	case "fixed_column_count":
-		columns := s.intSetting(setting.KeyModGridFixedColumnCount)
-		if columns <= 0 {
-			columns = 4
+		fixed = s.intSetting(setting.KeyModGridFixedColumnCount)
+		if fixed <= 0 {
+			fixed = 4
 		}
-		grid.GridColumns(min(max(columns, 1), 8))
+		fixed = min(fixed, 8)
 	default:
-		grid = fairy.VirtualGrid(len(mods), clampWidth(setting.KeyModGridResponsiveBaseWidth, 400), modCardHeight,
-			modCardGap, func(i int) *fairy.El { return s.modCard(mods[i]) }).GridFill()
+		cellWidth = clampWidth(setting.KeyModGridResponsiveBaseWidth, 400)
 	}
-	return grid.Key(s.modViewKey()).Grow(1).MinH(0).WFull().Pad(12)
+	grid := fairy.VirtualGrid(len(mods), cellWidth, modCardHeight, modCardGap, func(i int) *fairy.El {
+		return s.modCard(mods[i], i)
+	})
+	switch mode {
+	case "fixed_card_width":
+		grid.GridCenter()
+	case "fixed_column_count":
+		grid.GridColumns(fixed)
+	default:
+		grid.GridFill()
+	}
+	key := s.modViewKey()
+	if s.win != nil {
+		_, p.scroll, _ = s.win.ScrollOffset(key)
+	}
+	p.columns, p.cellWidth = fixed, cellWidth
+	grid.Key(key).Grow(1).MinH(0).WFull().Pad(modGridPadding).Overscan(modCardHeight)
+	grid.OnLayout(func(w, h float32) bool {
+		p.width, p.height = w, h
+		return false
+	})
+	return grid.OnScroll(func(_, y float32) bool {
+		p.up = y < p.scroll
+		p.scroll = y
+		if len(p.queue) > 0 || len(p.running) > 0 {
+			s.postModelPreviewPump()
+		}
+		return false
+	})
 }
 
 func (s *Shell) modSkeleton() *fairy.El {
@@ -458,7 +482,7 @@ func missingDependencies(info mod.ModInfo) []string {
 	return names
 }
 
-func (s *Shell) modCard(info mod.ModInfo) *fairy.El {
+func (s *Shell) modCard(info mod.ModInfo, index int) *fairy.El {
 	t := kit.T()
 	m := &s.mods
 	missing := missingDependencies(info)
@@ -502,7 +526,7 @@ func (s *Shell) modCard(info mod.ModInfo) *fairy.El {
 	}
 
 	shown := s.modCardPreview(info)
-	preview := s.modPreview(info, hovered, shown)
+	preview := s.modPreview(info, hovered, shown, index)
 	body := fairy.Row(preview).Grow(1).MinH(0).Gap(8)
 	if !picking && ((!nte && len(info.Inis) > 0) || (nte && len(info.NteKeys) > 0)) {
 		key := modListingKey(m.group.Path, info.Path)
@@ -724,7 +748,7 @@ func (s *Shell) clickMod(info mod.ModInfo) {
 
 // modPreview shows the mod's preview image with its details over the bottom edge, and buttons that step
 // through the other images of the mod while the pointer is over the card.
-func (s *Shell) modPreview(info mod.ModInfo, hovered bool, shown cardPreview) *fairy.El {
+func (s *Shell) modPreview(info mod.ModInfo, hovered bool, shown cardPreview, index int) *fairy.El {
 	t := kit.T()
 	fallback := fairy.Col(
 		fairy.Icon(lucide.Image).Size(48, 48).Color(t.MutedForeground.Alpha(0.5)),
@@ -737,7 +761,7 @@ func (s *Shell) modPreview(info mod.ModInfo, hovered bool, shown cardPreview) *f
 		kit.Button(T("page.mod.context-menu.paste-preview"), func() { s.pastePreview(info) }, kit.Ghost, kit.Small,
 			kit.Icon(lucide.Clipboard)),
 	)
-	content, modelPreview := s.cardModelPreview(info, fallback)
+	content, modelPreview := s.cardModelPreview(info, fallback, index)
 	if !modelPreview {
 		content = s.previewImage(info, shown, fallback)
 	}

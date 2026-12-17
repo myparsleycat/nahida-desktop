@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"errors"
+	"fmt"
 	"hash"
 	"hash/fnv"
 	"io/fs"
@@ -330,6 +331,14 @@ func walkMod(groupPath, modPath, displayName string, reports ...func(error)) *wa
 	info.PreviewImages = sortedPreviewImages(images)
 	raw := readScanMetadata(modPath, reports...)
 	applyDefaultPreview(info, modPath, raw, reports...)
+	if raw != nil {
+		_, choices, err := decodeMetadataTextureChoices(raw)
+		if err != nil {
+			reportScanFailure(fmt.Errorf("decode texture choices for %s: %w", modPath, err), reports)
+		} else if len(choices) > 0 {
+			info.ViewerTextureChoices = choices
+		}
+	}
 	info.PreviewVersion = previewFileVersion(info.Preview, reports...)
 	applyAppliedTools(info, modPath, raw, reports...)
 	return &walkedMod{info: info, iniPaths: iniPaths}

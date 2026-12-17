@@ -22,7 +22,7 @@ func prepareModelViewerPayload(
 	prepared *modelViewerPreparedGeometry,
 	transport *ModelViewerTransport,
 	diagnostics *infra.DiagnosticBatch,
-	progress LoadProgressFunc,
+	options modelViewerPayloadOptions,
 ) ([]modelViewerMeshPayload, map[string]modelViewerTexturePayload, modelViewerTextureRunStats, error) {
 	settings := modelViewerTextureSettings{
 		decoder:         prepared.cache.modFiles().dds(),
@@ -30,18 +30,64 @@ func prepareModelViewerPayload(
 		JPEGQuality:     85,
 		MaterialProfile: transport.MaterialProfile,
 		diagnostics:     diagnostics,
-		progress:        progress,
+		progress:        options.progress,
 	}
 	meshPayloads := make([]modelViewerMeshPayload, 0)
 	texturePayloads := make(map[string]modelViewerTexturePayload)
-	textureJobs := make([]modelViewerTextureJob, 0)
-	for _, work := range prepared.textures {
-		textureJobs = append(textureJobs, work.jobs...)
-	}
-	texturesByBatch, textureStats, err := runModelViewerTextureJobs(ctx, settings, len(prepared.textures), textureJobs)
-
-	if err != nil {
-		return nil, nil, textureStats, err
+	var texturesByBatch []map[string]modelViewerTexturePayload
+	var textureStats modelViewerTextureRunStats
+	if options.card != nil {
+		for _, work := range prepared.textures {
+			// A part automatically uses its only readable sibling diffuse. Resolve that ambiguity before posing.
+			candidates := make(map[string]bool)
+			for _, mesh := range work.meshes {
+				for _, choice := range mesh.textureChoices {
+					for _, assignment := range choice.assignments {
+						if assignment.role == "diffuse" {
+							candidates[modelViewerAssignmentTextureKey(assignment)] = true
+						}
+					}
+				}
+			}
+			refs := make(map[string]modelViewerTexturePayload)
+			for _, job := range work.jobs {
+				if candidates[job.canonicalKey] {
+					data := options.card.loadTexture(ctx, options.files, job.path, diagnostics)
+					if ctx.Err() != nil {
+						return nil, nil, textureStats, ctx.Err()
+					}
+					if len(data.Bytes) == 0 {
+						continue
+					}
+				}
+				for _, key := range job.keys {
+					refs[key] = modelViewerTexturePayload{
+						Key:          job.canonicalKey,
+						Role:         job.role,
+						Path:         job.path,
+						ResourceName: job.resourceName,
+					}
+				}
+			}
+			texturesByBatch = append(texturesByBatch, refs)
+		}
+	} else {
+		var jobs []modelViewerTextureJob
+		for _, work := range prepared.textures {
+			for _, job := range work.jobs {
+				path, err := prepared.cache.modFiles().path(job.path)
+				if err != nil {
+					continue
+				}
+				job.path = path
+				jobs = append(jobs, job)
+			}
+		}
+		var err error
+		texturesByBatch, textureStats, err = runModelViewerTextureJobs(ctx, settings, len(prepared.textures), jobs)
+		if err != nil {
+			return nil, nil, textureStats, err
+		}
 	}
 	var fallbackFaces []ModelViewerFaceTexture
 	for batchIndex, work := range prepared.textures {
@@ -68,6 +114,9 @@ func prepareModelViewerPayload(
 					return nil, nil, textureStats, err
 				}
 				mesh := work.meshes[i]
+				if options.card != nil {
+					mesh.blend = nil
+				}
 				item, payload := buildModelViewerDirectMeshPayload(
 					mesh,
 					work.bindings,
@@ -145,6 +194,7 @@ type modelViewerMeshPayload struct {
 }
 
 type modelViewerPayloadOptions struct {
+	card                   *cardPlan
 	files                  *modFiles
 	ddsPreviewMaxDimension uint32
 	// Smaller target reached through a stored mip, or else by decoding and
@@ -205,6 +255,24 @@ func (t *Service) storeModelViewerTexture(
 	coverage bool,
 ) (ModelViewerTextureTransport, []string, error) {
 	var ids []string
+	if options.card != nil && texture.DDS != nil {
+		bufferID := "tex-dds:" + id
+		url, err := t.protocol.StoreMemoryBuffer(sessionID, bufferID, texture.Bytes, "image/vnd-ms.dds")
+		if err != nil {
+			return ModelViewerTextureTransport{}, nil, err
+		}
+		return ModelViewerTextureTransport{
+			URL:          url,
+			Encoding:     "dds",
+			Role:         texture.Role,
+			Format:       texture.DDS.Format,
+			Width:        texture.DDS.Width,
+			Height:       texture.DDS.Height,
+			MipCount:     texture.DDS.MipCount,
+			InvertAlpha:  texture.InvertAlpha,
+			CoverageMask: texture.CoverageMask && coverage,
+		}, []string{bufferID}, nil
+	}
 	if texture.DDS == nil {
 		bufferID, mimeType, encoding := "tex:"+id, texture.MIMEType, "image"
 		if texture.Width > 0 {
@@ -215,7 +283,13 @@ func (t *Service) storeModelViewerTexture(
 			return ModelViewerTextureTransport{}, nil, err
 		}
 		return ModelViewerTextureTransport{
-			URL: url, Role: texture.Role, Encoding: encoding, Width: texture.Width, Height: texture.Height,
+			URL:          url,
+			Role:         texture.Role,
+			Encoding:     encoding,
+			Width:        texture.Width,
+			Height:       texture.Height,
+			InvertAlpha:  texture.InvertAlpha,
+			CoverageMask: texture.CoverageMask && coverage,
 		}, []string{bufferID}, nil
 	}
 
@@ -478,7 +552,7 @@ func writeModelViewerPayload(
 		float32s := func(values []float32) (int, func(io.Writer) error) {
 			return len(values) * 4, func(w io.Writer) error { return writeModelViewerFloat32s(w, values) }
 		}
-		if !modelViewerSourceIndicesAreIdentity(payload.SourceIndices) {
+		if options.card == nil && !modelViewerSourceIndicesAreIdentity(payload.SourceIndices) {
 			mesh.SourceIndicesURL, err = write(
 				".source-idx",
 				len(payload.SourceIndices)*4,

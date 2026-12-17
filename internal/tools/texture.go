@@ -2,9 +2,18 @@ package tools
 
 import (
 	"context"
+	"image"
 
 	"nahida.live/desktop/internal/tools/texture"
 )
+
+func (t *Tools) CachedModelPreview(ctx context.Context, key string, size int) image.Image {
+	return t.texture.CachedModelPreview(ctx, key, size)
+}
+
+func (t *Tools) SaveModelPreview(ctx context.Context, key string, pixels func() (*image.NRGBA, error)) error {
+	return t.texture.SaveModelPreview(ctx, key, pixels)
+}
 
 func (t *Tools) ViewerTextureDDS(
 	ctx context.Context, key [32]byte, width, height uint32, pixels func() ([]byte, error),

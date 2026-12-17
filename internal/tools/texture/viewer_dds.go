@@ -72,11 +72,11 @@ func (t *Service) ViewerTextureDDS(
 		return nil, err
 	}
 	if filename != "" {
-		if err := writeViewerDDS(ctx, filename, data.Bytes()); err != nil {
+		if err := writeViewerCacheFile(ctx, filename, data.Bytes()); err != nil {
 			t.reportViewerCache(err, "write")
 		} else if now := time.Now(); !now.Before(t.viewerPruneAfter) {
 			t.viewerPruneAfter = now.Add(time.Minute)
-			t.reportViewerCache(pruneViewerDDS(ctx, filepath.Dir(filename)), "prune")
+			t.reportViewerCache(pruneViewerCache(ctx, filepath.Dir(filename), 2<<30, ".dds", ".key"), "prune")
 		}
 	}
 	return data.Bytes(), ctx.Err()
@@ -214,7 +214,7 @@ func readViewerDDS(ctx context.Context, filename string, width, height uint32) (
 	return data, nil
 }
 
-func writeViewerDDS(ctx context.Context, filename string, data []byte) error {
+func writeViewerCacheFile(ctx context.Context, filename string, data []byte) error {
 	release, err := diskio.Acquire(ctx, filename)
 	if err != nil {
 		return err
@@ -223,7 +223,7 @@ func writeViewerDDS(ctx context.Context, filename string, data []byte) error {
 	return platform.WriteFileAtomic(filename, data, 0o600)
 }
 
-func pruneViewerDDS(ctx context.Context, dir string) error {
+func pruneViewerCache(ctx context.Context, dir string, maxBytes int64, extensions ...string) error {
 	release, err := diskio.AcquireDir(ctx, dir)
 	if err != nil {
 		return err
@@ -237,7 +237,7 @@ func pruneViewerDDS(ctx context.Context, dir string) error {
 	var total int64
 	for _, entry := range entries {
 		ext := filepath.Ext(entry.Name())
-		if !entry.Type().IsRegular() || ext != ".dds" && ext != ".key" {
+		if !entry.Type().IsRegular() || !slices.Contains(extensions, ext) {
 			continue
 		}
 		info, err := entry.Info()
@@ -250,7 +250,6 @@ func pruneViewerDDS(ctx context.Context, dir string) error {
 		total += info.Size()
 		files = append(files, info)
 	}
-	const maxBytes = 2 << 30
 	if total <= maxBytes {
 		return nil
 	}

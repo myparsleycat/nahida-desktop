@@ -25,6 +25,7 @@ const (
 	// ModelViewerSpoolDir holds the mesh buffers of open model viewer sessions.
 	ModelViewerSpoolDir   = "model-viewer-spool"
 	ViewerTextureCacheDir = "cache/model-viewer-textures-v2"
+	ModelPreviewCacheDir  = "cache/model-previews-v1"
 	WallpaperDir          = "wallpaper"
 	NativeKernelsDir      = "native-kernels"
 	// CharacterMotionDir caches the character motion files the model viewer plays.

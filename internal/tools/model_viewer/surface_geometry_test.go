@@ -40,7 +40,13 @@ func TestSurfaceGeometryRejectsChangesAfterDecode(t *testing.T) {
 			t.Cleanup(prepared.cache.releaseAll)
 			prepared.cache.releaseGeometryScratch()
 			transport := ModelViewerTransport{Textures: make(map[string]ModelViewerTextureTransport)}
-			payloads, _, _, err := prepareModelViewerPayload(ctx, prepared, &transport, &infra.DiagnosticBatch{}, nil)
+			payloads, _, _, err := prepareModelViewerPayload(
+				ctx,
+				prepared,
+				&transport,
+				&infra.DiagnosticBatch{},
+				modelViewerPayloadOptions{},
+			)
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/myparsleycat/fairy"
+
 	"nahida.live/desktop/internal/mod"
 	"nahida.live/desktop/internal/setting"
 	modelviewer "nahida.live/desktop/internal/tools/model_viewer"
@@ -75,16 +77,34 @@ func TestModelPreviewCancelIsNotAFailure(t *testing.T) {
 	s := &Shell{App: &App{}}
 	p := &s.mods.modelPreviews
 	job := &modelPreviewJob{key: "key", info: previewMod("a")}
-	p.current, p.cancel = job, func() {}
+	job.cancel = func() {}
+	p.running = map[*modelPreviewJob]struct{}{job: {}}
 	p.cancelRunning()
 
-	s.finishModelPreview(job, nil, 0, context.Canceled)
+	s.finishModelPreview(job, nil, context.Canceled)
 
-	if p.current != nil {
+	if len(p.running) != 0 {
 		t.Error("the preview queue is still marked running")
 	}
 	if failure := p.failure(job.key, job.info.Path); failure != nil {
 		t.Errorf("the canceled render was recorded as a failure: %+v", *failure)
+	}
+}
+
+func TestModelPreviewRefreshesSharedResourcesAfterRescan(t *testing.T) {
+	s := &Shell{App: &App{}}
+	p := &s.mods.modelPreviews
+	p.pumpPosted = true
+	info := previewMod("same signature")
+	key := modelPreviewKey(info, s.currentImporter())
+	entry := &modelPreviewImage{image: &fairy.Image{}, listingSeq: new(s.mods.listingSeq)}
+	p.store(key, entry)
+	if img, _ := s.requestModelPreview(info, nil, 0); img != entry.image {
+		t.Fatal("preview was not reused within the same listing")
+	}
+	s.mods.listingSeq++
+	if img, loading := s.requestModelPreview(info, nil, 0); img != nil || !loading {
+		t.Fatal("a rescan reused a preview with untracked dependencies")
 	}
 }
 
@@ -100,97 +120,107 @@ func TestModelPreviewDoesNotQueueTheRunningKey(t *testing.T) {
 	}
 	info := previewMod("a", [3]string{"Character.ini", "$outfit", "0"})
 	p := &s.mods.modelPreviews
-	p.current = &modelPreviewJob{key: modelPreviewKey(info, s.modelPreviewSettings())}
+	p.running = map[*modelPreviewJob]struct{}{{key: modelPreviewKey(info, s.currentImporter())}: {}}
 
-	if img, loading := s.modelPreview(info); img != nil || !loading {
+	if img, loading := s.requestModelPreview(info, nil, 0); img != nil || !loading {
 		t.Errorf("modelPreview = %v, %v; want a placeholder while it renders", img, loading)
 	}
+	s.preferences.values[setting.KeyModelViewerExposure] = 0.7
+	s.preferences.values[setting.KeyModelViewerToonShadows] = false
+	s.requestModelPreview(info, nil, 0)
 	if len(p.queue) != 0 {
 		t.Errorf("the running preview was queued again: %v", slices.Collect(maps.Keys(p.queue)))
 	}
 }
 
-// Previews share one render slot, so moving the pointer to another preset must drop the presets it left, running or
-// queued, without counting the stopped render as a failure.
 func TestTogglePresetPreviewDropsTheLeftPresets(t *testing.T) {
 	s := &Shell{App: &App{}}
-	s.preferences.values = map[string]any{
-		setting.KeyModelViewerToneMapping: "",
-		setting.KeyModelViewerEnvironment: "",
-		setting.KeyModelViewerExposure:    1.0,
-		setting.KeyModelViewerToonShadows: true,
-		setting.KeyModelViewerToonStyles:  "",
-	}
-	info := previewMod("a", [3]string{"Character.ini", "$outfit", "0"})
 	p := &s.mods.modelPreviews
+	p.pumpPosted = true
 	canceled := false
-	running := &modelPreviewJob{key: "preset a", preset: &mod.TogglePreset{ID: "a"}}
-	p.current, p.cancel = running, func() { canceled = true }
+	running := &modelPreviewJob{key: "preset a", preset: &mod.TogglePreset{ID: "a"}, cancel: func() { canceled = true }}
+	p.running = map[*modelPreviewJob]struct{}{running: {}}
 	p.queue = map[string]*modelPreviewJob{
-		"preset b": {key: "preset b", preset: &mod.TogglePreset{ID: "b"}, wanted: time.Now()},
-		"card":     {key: "card", info: info, wanted: time.Now()},
+		"preset b": {key: "preset b", preset: &mod.TogglePreset{ID: "b"}},
+		"card":     {key: "card", build: 1, lookup: true},
 	}
-
+	p.build++
+	info := previewMod("a", [3]string{"Character.ini", "$outfit", "0"})
 	preset := mod.TogglePreset{ID: "c", INIs: map[string]map[string]string{"Character.ini": {"outfit": "1"}}}
-	if img, loading := s.requestModelPreview(info, &preset); img != nil || !loading {
+	if img, loading := s.requestModelPreview(info, &preset, -1); img != nil || !loading {
 		t.Errorf("requestModelPreview = %v, %v; want a placeholder", img, loading)
 	}
-
+	s.viewers = map[*ModelViewer]struct{}{{loading: true}: {}}
+	s.pumpModelPreviews()
 	if !running.stopped || !canceled {
 		t.Errorf("the render of the left preset kept running: stopped=%v canceled=%v", running.stopped, canceled)
 	}
-	var presets []string
-	for _, job := range p.queue {
-		if job.preset != nil {
-			presets = append(presets, job.preset.ID)
-		}
-	}
-	if !slices.Equal(presets, []string{"c"}) || p.queue["card"] == nil {
-		t.Errorf("queue = %v, want the card and preset c", slices.Collect(maps.Keys(p.queue)))
+	next := p.next("", time.Now(), true)
+	if len(p.queue) != 2 || p.queue["card"] == nil || next == nil || next.preset == nil || next.preset.ID != "c" {
+		t.Fatalf("queued=%v next=%v, want preset c before the card", slices.Collect(maps.Keys(p.queue)), next)
 	}
 }
 
-// The view builds the cards before the preset under the pointer, so a free render slot must go to the preset only
-// after the whole build has asked, not to the first card that asked.
-func TestModelPreviewStartsThePresetBeforeCardsOfTheSameBuild(t *testing.T) {
+func TestModelPreviewPrioritizesVisibleAndHoveredCards(t *testing.T) {
 	s := &Shell{App: &App{}}
-	s.preferences.values = map[string]any{
-		setting.KeyModelViewerToneMapping: "",
-		setting.KeyModelViewerEnvironment: "",
-		setting.KeyModelViewerExposure:    1.0,
-		setting.KeyModelViewerToonShadows: true,
-		setting.KeyModelViewerToonStyles:  "",
-	}
-	// The render goroutine stops before rendering, so the test sees only which job took the slot.
-	s.deps.Ready = func(context.Context) error { return context.Canceled }
-	card := previewMod("card", [3]string{"Card.ini", "$outfit", "0"})
-	card.Path = `D:\Mods\Card`
-	info := previewMod("a", [3]string{"Character.ini", "$outfit", "0"})
-	preset := mod.TogglePreset{ID: "c", INIs: map[string]map[string]string{"Character.ini": {"outfit": "1"}}}
 	p := &s.mods.modelPreviews
-
-	s.modelPreview(card)
-	s.requestModelPreview(info, &preset)
-	if p.current != nil {
-		t.Fatalf("a render started while the build was still asking: %s", p.current.key)
+	p.pumpPosted = true
+	p.columns, p.height, p.scroll = 2, 400, modCardHeight+modCardGap+modGridPadding
+	for index, path := range []string{"above", "above2", "visible", "hover", "below"} {
+		info := previewMod(path)
+		info.Path = path
+		s.requestModelPreview(info, nil, index)
+	}
+	if len(p.running) != 0 {
+		t.Fatal("work started before the rest of the grid was built")
+	}
+	now := time.Now()
+	if job := p.next("hover", now, true); job.info.Path != "hover" {
+		t.Fatalf("hovered card lost priority to %s", job.info.Path)
+	}
+	seen := map[string]bool{}
+	for range 2 {
+		job := p.next("", now, true)
+		seen[job.info.Path] = true
+		delete(p.queue, job.key)
+	}
+	if !seen["visible"] || !seen["hover"] {
+		t.Fatalf("offscreen card started first: %v", seen)
+	}
+	if job := p.next("", now, true); job.info.Path != "below" {
+		t.Fatalf("downward prefetch picked %s", job.info.Path)
+	}
+	p.up = true
+	job := p.next("", now, true)
+	if job.index >= 2 {
+		t.Fatalf("upward prefetch picked %s", job.info.Path)
 	}
 
+	delete(p.queue, job.key)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	job.cancel = cancel
+	p.running = map[*modelPreviewJob]struct{}{job: {}}
+	p.scroll += 10 * modCardHeight
 	s.pumpModelPreviews()
-	if p.current == nil || p.current.preset == nil || p.current.preset.ID != "c" {
-		t.Errorf("the free slot went to %+v, want preset c", p.current)
+	if ctx.Err() == nil || len(p.queue) != 0 {
+		t.Fatal("scrolling away left stale work in the scheduler")
 	}
 }
 
 // A cached image must not outlive a change to what it shows.
 func TestModelPreviewKeyFollowsWhatTheImageShows(t *testing.T) {
-	settings := modelPreviewSettings{ToneMapping: "neutral", Environment: "studio", Exposure: 0.7}
-	base := modelPreviewKey(previewMod("a", [3]string{"Character.ini", "$outfit", "0"}), settings)
+	const importer = "ZZMI"
+	base := modelPreviewKey(previewMod("a", [3]string{"Character.ini", "$outfit", "0"}), importer)
 
+	chosen := previewMod("a", [3]string{"Character.ini", "$outfit", "0"})
+	chosen.ViewerTextureChoices = map[string]string{"body": "costume"}
 	changed := map[string]string{
-		"toggle value": modelPreviewKey(previewMod("a", [3]string{"Character.ini", "$outfit", "1"}), settings),
-		"signature":    modelPreviewKey(previewMod("b", [3]string{"Character.ini", "$outfit", "0"}), settings),
-		"settings": modelPreviewKey(previewMod("a", [3]string{"Character.ini", "$outfit", "0"}),
-			modelPreviewSettings{ToneMapping: "neutral", Environment: "studio", Exposure: 1}),
+		"texture choice": modelPreviewKey(chosen, importer),
+		"toggle value":   modelPreviewKey(previewMod("a", [3]string{"Character.ini", "$outfit", "1"}), importer),
+		"signature":      modelPreviewKey(previewMod("b", [3]string{"Character.ini", "$outfit", "0"}), importer),
+		"importer": modelPreviewKey(previewMod("a", [3]string{"Character.ini", "$outfit", "0"}),
+			"WWMI"),
 	}
 	for name, key := range changed {
 		if key == base {
@@ -200,13 +230,13 @@ func TestModelPreviewKeyFollowsWhatTheImageShows(t *testing.T) {
 
 	spelled := previewMod("a", [3]string{"CHARACTER.INI", "$Outfit", "0"})
 	spelled.Path = `d:\mods\character`
-	if key := modelPreviewKey(spelled, settings); key != base {
+	if key := modelPreviewKey(spelled, importer); key != base {
 		t.Errorf("another spelling of the same mod gives %s, want %s", key, base)
 	}
 
 	toggled := previewMod("a", [3]string{"Character.ini", "$outfit", "0"})
 	toggled.Path = `D:\Mods\DISABLED Character`
-	if key := modelPreviewKey(toggled, settings); key != base {
+	if key := modelPreviewKey(toggled, importer); key != base {
 		t.Errorf("the disabled mod gives %s, want %s", key, base)
 	}
 }

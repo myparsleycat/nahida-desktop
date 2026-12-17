@@ -2822,7 +2822,8 @@ func TestLoadModViewerLendsSiblingTextureWithoutChoice(t *testing.T) {
 			writeTextureFile(t, dir, "bodya.png", encodeTinyPNG())
 			writeTextureFile(t, dir, "bodyc.png", tt.bodyC)
 			writeTextureFile(t, dir, "bodyblight.png", encodeTinyPNG2x2())
-			result := loadViewerMod(t, dir, viewerSiblingTexturesINI+tt.extra)
+			fixture := loadViewerFixture(t, dir, viewerSiblingTexturesINI+tt.extra)
+			result := fixture.result
 			bodyB := meshesNamed(result, "BodyB")
 			if len(bodyB) == 0 {
 				t.Fatalf("meshes = %#v", result.Meshes)
@@ -2835,6 +2836,27 @@ func TestLoadModViewerLendsSiblingTextureWithoutChoice(t *testing.T) {
 				if !strings.Contains(lightMapKey(mesh), tt.lightMap) {
 					t.Fatalf("bodyB light map = %q, want %s", lightMapKey(mesh), tt.lightMap)
 				}
+			}
+			card, err := fixture.service.LoadCardPreview(
+				t.Context(),
+				dir,
+				func(v *ModelViewerTransport) map[string]any {
+					return v.DefaultState
+				},
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _, _ = fixture.service.CleanupModelViewer(context.Background(), card.MemorySessionID) }()
+			var diffuse string
+			for i, mesh := range card.Meshes {
+				if mesh.Component == "BodyB" {
+					diffuse = card.States[i].TexKey
+					break
+				}
+			}
+			if diffuse != texKey(bodyB[0]) {
+				t.Errorf("card BodyB diffuse = %q, want %q", diffuse, texKey(bodyB[0]))
 			}
 		})
 	}

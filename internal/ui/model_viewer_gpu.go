@@ -276,6 +276,7 @@ type viewerDrawOptions struct {
 	// world places the model: the scene's upright correction under the user's rotation.
 	world       mat4
 	background  [4]float32
+	preview     bool
 	normalMaps  bool
 	doubleSided bool
 	showProps   bool
@@ -893,6 +894,9 @@ func (r *viewerRenderer) drawScene(
 			float32(f.Width),
 			float32(f.Height),
 		},
+	}
+	if opts.preview {
+		frame.surface[2] = 1
 	}
 	lights := viewerLighting(opts.environment)
 	direction := func(position vec3, intensity float64) [4]float32 {

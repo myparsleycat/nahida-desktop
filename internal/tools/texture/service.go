@@ -21,15 +21,17 @@ type Options struct {
 }
 
 type Service struct {
-	log              *infra.Log
-	emit             func(string, ...any)
-	download         *infra.Download
-	archive          *infra.Archive
-	client           *db.Client
-	appData          *appdata.Store
-	loadNative       func() *nativeBlocks
-	viewerEncoding   *semaphore.Weighted
-	viewerPruneAfter time.Time
+	log               *infra.Log
+	emit              func(string, ...any)
+	download          *infra.Download
+	archive           *infra.Archive
+	client            *db.Client
+	appData           *appdata.Store
+	loadNative        func() *nativeBlocks
+	viewerEncoding    *semaphore.Weighted
+	viewerPruneAfter  time.Time
+	previewWriter     *semaphore.Weighted
+	previewPruneAfter time.Time
 
 	textureRuntimeMu sync.Mutex
 	textureEventMu   sync.Mutex
@@ -50,6 +52,7 @@ func NewWithOptions(opts Options) *Service {
 		textureState:   TextureResizeProgressEvent{Status: "idle"},
 		textureJobs:    make(map[uint64]TextureResizeProgressEvent),
 		viewerEncoding: semaphore.NewWeighted(1),
+		previewWriter:  semaphore.NewWeighted(1),
 	}
 }
 

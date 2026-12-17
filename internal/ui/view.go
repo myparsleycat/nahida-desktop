@@ -142,6 +142,11 @@ func (s *Shell) View(cx *fairy.Cx) *fairy.El {
 	if s.router.Current() != RouteTools {
 		s.leaveWallpaper()
 	}
+	previews := &s.mods.modelPreviews
+	previews.build++
+	if len(previews.queue) > 0 || len(previews.running) > 0 {
+		s.postModelPreviewPump()
+	}
 	s.modVideos.sweep()
 	s.driveVideos.sweep()
 	s.drive.videos.sweep()

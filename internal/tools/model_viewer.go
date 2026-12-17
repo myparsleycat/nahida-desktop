@@ -88,6 +88,14 @@ func (t *Tools) LoadModGridPreview(ctx context.Context, modPath string) (ModelVi
 	return t.modelViewer.LoadModGridPreview(ctx, modPath)
 }
 
+func (t *Tools) LoadCardPreview(
+	ctx context.Context,
+	path string,
+	pose modelviewer.CardPose,
+) (modelviewer.CardPreview, error) {
+	return t.modelViewer.LoadCardPreview(ctx, path, pose)
+}
+
 func (t *Tools) ListGenshinToonAssets(ctx context.Context, dir string) (GenshinToonAssetsTransport, error) {
 	return t.modelViewer.ListGenshinToonAssets(ctx, dir)
 }
