@@ -88,7 +88,8 @@ func TestWallpaperSceneSharesDepthAcrossModels(t *testing.T) {
 			viewer: model, viewport: viewport, placement: identity4(),
 		})
 	}
-	if err := canvas.drawScene(frame, &resources); err != nil {
+	prepared := canvas.prepareScene(image.Pt(size, size), generation)
+	if err := canvas.drawScene(frame, &resources, prepared); err != nil {
 		t.Fatal(err)
 	}
 	pixels, _, err := ctx.ReadPixels(output)
@@ -120,7 +121,8 @@ func TestWallpaperSceneSharesDepthAcrossModels(t *testing.T) {
 	}{{"high", false, 2048}, {"powerSaver", false, 1024}, {"balanced", false, 2048}, {"high", true, 1024}} {
 		canvas.sceneDraw.quality = test.quality
 		other.hidden = test.hidden
-		if err := canvas.drawScene(frame, &resources); err != nil {
+		prepared = canvas.prepareScene(image.Pt(size, size), generation)
+		if err := canvas.drawScene(frame, &resources, prepared); err != nil {
 			t.Fatal(err)
 		}
 		if got := model.viewer.renderer.shadowSize; got != test.want {

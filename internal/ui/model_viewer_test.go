@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/myparsleycat/fairy"
@@ -47,6 +48,42 @@ func TestWallpaperFrameClockAdvancesBeforeOutputsPaint(t *testing.T) {
 	if want := start.Add(4 * viewerFrameInterval); !clock.next.Equal(want) {
 		t.Fatalf("next request before any output paints = %v, want %v", clock.next, want)
 	}
+}
+
+func TestWallpaperFrameClockKeepsLateOutputInSync(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		clock := &viewerFrameClock{shared: true}
+		viewer := &ModelViewer{}
+		left := &viewerViewport{frames: clock, window: &fairy.Window{}}
+		right := &viewerViewport{frames: clock, window: &fairy.Window{}}
+		clock.beginFrame(time.Now())
+		clock.pending = map[*viewerViewport]*ModelViewer{left: viewer, right: viewer}
+		for _, action := range []string{"paint", "timeout", "remove"} {
+			left.invalidated, right.invalidated = true, true
+			left.didDraw(clock.timeForFrame(time.Now()))
+			frame := clock.frame
+			clock.timer = time.NewTimer(viewerFrameInterval)
+			due := <-clock.timer.C
+			clock.beginFrame(due)
+			if clock.frame != frame {
+				t.Fatal("the next slot replaced the pose before the second output painted")
+			}
+			var wait time.Duration
+			switch action {
+			case "paint":
+				right.didDraw(due)
+			case "timeout":
+				wait = viewerFrameInterval
+			case "remove":
+				right.cancelFrame()
+			}
+			retry := <-clock.timer.C
+			clock.beginFrame(retry)
+			if clock.frame != frame+1 || retry.Sub(due) != wait {
+				t.Fatalf("%s: frame %d after %v, want %d after %v", action, clock.frame, retry.Sub(due), frame+1, wait)
+			}
+		}
+	})
 }
 
 func TestViewerViewportsShareFrameSlot(t *testing.T) {

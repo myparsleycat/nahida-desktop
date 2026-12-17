@@ -275,20 +275,54 @@ func wallpaperTargetBytes(plans []wallpaperOutputPlan, selected []bool) int64 {
 	return bytes
 }
 
-func (c *wallpaperCanvas) render(f fairy.SurfaceFrame) bool {
+func (c *wallpaperCanvas) render(f fairy.SurfaceFrame, plan wallpaperPreparedLayers) {
 	if len(c.layers) == 0 {
-		return false
+		return
 	}
-	err := c.draw(f)
+	err := c.draw(f, plan)
 	c.drawErrors.Report(c.layers[0].viewer.log, err, "Wallpaper.composite", infra.Diagnostic{
 		Operation: "compose-layers",
 	})
-	return false
 }
 
-func (c *wallpaperCanvas) draw(f fairy.SurfaceFrame) error {
-	g := f.GPU()
+type wallpaperPreparedLayers struct {
+	layers       []wallpaperPreparedLayer
+	sizes        [2]image.Point
+	retainImages bool
+}
+
+func (c *wallpaperCanvas) prepareLayers(size image.Point, generation uint64) wallpaperPreparedLayers {
 	now := time.Now()
+	bounds := image.Rectangle{Max: size}
+	c.prepared = c.prepared[:0]
+	var sizes [2]image.Point
+	animated, invalidated, unchanged := false, false, false
+	for _, layer := range c.layers {
+		rect := layer.rect.Intersect(bounds)
+		if rect.Empty() {
+			continue
+		}
+		dirty := layer.viewport.invalidated
+		invalidated = invalidated || dirty
+		unchanged = unchanged || !dirty
+		prepared := layer.viewer.startViewportDraw(layer.viewport, generation, rect.Size(), now)
+		prepared.animated = prepared.animated && !layer.viewer.wallpaperPaused
+		animated = animated || prepared.animated
+		index := 0
+		if prepared.options.toon != nil && prepared.options.toon.profile == efmiProfile {
+			index = 1
+		}
+		sizes[index].X = max(sizes[index].X, rect.Dx())
+		sizes[index].Y = max(sizes[index].Y, rect.Dy())
+		layer.rect = rect
+		c.prepared = append(c.prepared, wallpaperPreparedLayer{layer, prepared, index, dirty})
+	}
+	return wallpaperPreparedLayers{layers: c.prepared, sizes: sizes, retainImages: animated || invalidated && unchanged}
+}
+
+func (c *wallpaperCanvas) draw(f fairy.SurfaceFrame, plan wallpaperPreparedLayers) error {
+	defer clear(plan.layers)
+	g := f.GPU()
 	resources := &viewerResources
 	resources.mu.Lock()
 	defer resources.mu.Unlock()
@@ -305,33 +339,7 @@ func (c *wallpaperCanvas) draw(f fairy.SurfaceFrame) error {
 	if err := resources.composite.init(g.Device); err != nil {
 		return err
 	}
-
-	bounds := image.Rect(0, 0, f.Width, f.Height)
-	c.prepared = c.prepared[:0]
-	var sizes [2]image.Point
-	animated, invalidated, unchanged := false, false, false
-	for _, layer := range c.layers {
-		rect := layer.rect.Intersect(bounds)
-		if rect.Empty() {
-			continue
-		}
-		dirty := layer.viewport.invalidated
-		invalidated = invalidated || dirty
-		unchanged = unchanged || !dirty
-		prepared := layer.viewer.startViewportDraw(layer.viewport, f.Generation, rect.Size(), now)
-		prepared.animated = prepared.animated && !layer.viewer.wallpaperPaused
-		animated = animated || prepared.animated
-		index := 0
-		if prepared.options.toon != nil && prepared.options.toon.profile == efmiProfile {
-			index = 1
-		}
-		sizes[index].X = max(sizes[index].X, rect.Dx())
-		sizes[index].Y = max(sizes[index].Y, rect.Dy())
-		layer.rect = rect
-		c.prepared = append(c.prepared, wallpaperPreparedLayer{layer, prepared, index, dirty})
-	}
-	defer func() { clear(c.prepared) }()
-	for index, size := range sizes {
+	for index, size := range plan.sizes {
 		lease := &c.targets[index]
 		if size == (image.Point{}) {
 			resources.releaseTarget(lease)
@@ -342,12 +350,11 @@ func (c *wallpaperCanvas) draw(f fairy.SurfaceFrame) error {
 		}
 	}
 
-	retainImages := animated || invalidated && unchanged
-	if !retainImages {
+	if !plan.retainImages {
 		c.releaseImages()
 	}
-	for _, layer := range c.prepared {
-		if err := c.drawLayer(f, resources, layer, retainImages && !layer.frame.animated); err != nil {
+	for _, layer := range plan.layers {
+		if err := c.drawLayer(f, resources, layer, plan.retainImages && !layer.frame.animated); err != nil {
 			return err
 		}
 	}

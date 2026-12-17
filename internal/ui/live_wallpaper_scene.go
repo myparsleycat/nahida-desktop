@@ -559,7 +559,15 @@ func (c *wallpaperCanvas) view(
 			}
 		}
 		root.Child(
-			fairy.Surface(c.render).Key(wallpaperCompositeKey).Retain(c.version).Left(0).Top(0).WFull().HFull(),
+			viewerSurface(
+				c.prepareLayers,
+				c.render,
+			).Key(wallpaperCompositeKey).
+				Retain(c.version).
+				Left(0).
+				Top(0).
+				WFull().
+				HFull(),
 		)
 	} else {
 		c.releaseTargets()

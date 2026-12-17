@@ -510,7 +510,7 @@ func (v *ModelViewer) wallpaperDrawFrame(
 	result := frame.frame
 	// The clock also advances for other layers. Reuse this layer's prepared state while it is still valid.
 	if frame.revision != v.revision || frame.generation != generation {
-		// A Surface holds the device lock. Draw from available state and run synchronization before the next paint.
+		// This paint can precede the shared frame callback. Synchronize all outputs on the next slot.
 		v.requestViewportFrame(viewport)
 		var style viewerToonStyle
 		if v.toonActive() {

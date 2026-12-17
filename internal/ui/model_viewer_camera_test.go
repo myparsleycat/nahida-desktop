@@ -107,6 +107,28 @@ func TestModelViewerDragRespondsImmediately(t *testing.T) {
 	}
 }
 
+func TestViewerDragCoalescesMovesUntilNextFrame(t *testing.T) {
+	t.Parallel()
+	v := ModelViewer{height: 400, camera: orbitCamera{distance: 4, radius: 1}, window: &fairy.Window{}}
+	viewport := v.viewport(v.window, nil)
+	viewport.frames.next = time.Now().Add(time.Hour)
+	v.requestViewportFrame(viewport)
+	t.Cleanup(viewport.cancelFrame)
+	if !v.drag(fairy.DragEvent{Phase: fairy.DragStart, DX: 10}) {
+		t.Fatal("drag start must refresh the view")
+	}
+	yaw := v.camera.yaw
+	if v.drag(fairy.DragEvent{Phase: fairy.DragMove, DX: 20}) {
+		t.Fatal("camera move requested a second build before the scheduled frame")
+	}
+	if v.camera.yaw == yaw {
+		t.Fatal("coalescing the view build discarded camera input")
+	}
+	if !v.drag(fairy.DragEvent{Phase: fairy.DragEnd, Canceled: true}) || v.camera.yaw != 0 {
+		t.Fatal("cancel must show the original camera immediately")
+	}
+}
+
 // settle steps a motion until it reports nothing left, and fails when it never does: a
 // motion that does not end keeps the viewer redrawing.
 func settle(t *testing.T, motion *cameraMotion, camera *orbitCamera) {

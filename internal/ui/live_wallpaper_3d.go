@@ -101,19 +101,24 @@ func (c *wallpaperCanvas) sceneSurface(
 		}
 		c.version++
 	}
-	return fairy.Surface(c.renderScene).Key(wallpaperCompositeKey).Retain(c.version).
+	return viewerSurface(c.prepareScene, c.renderScene).Key(wallpaperCompositeKey).Retain(c.version).
 		Left(rect[0]).Top(rect[1]).Size(rect[2], rect[3]).PassThrough()
 }
 
-func (c *wallpaperCanvas) renderScene(f fairy.SurfaceFrame) bool {
-	if len(c.sceneDraw.models) == 0 {
-		return false
+func (c *wallpaperCanvas) renderScene(f fairy.SurfaceFrame, scene wallpaperPreparedScene) {
+	if len(scene.models) == 0 {
+		return
 	}
-	err := c.drawScene(f, &viewerResources)
+	err := c.drawScene(f, &viewerResources, scene)
 	c.drawErrors.Report(c.sceneDraw.models[0].viewer.log, err, "Wallpaper", infra.Diagnostic{
 		Operation: "draw-3d-scene",
 	})
-	return false
+}
+
+type wallpaperPreparedScene struct {
+	models                []wallpaperSceneFrame
+	samples               uint32
+	stencil, cameraMoving bool
 }
 
 type wallpaperSceneFrame struct {
@@ -123,9 +128,11 @@ type wallpaperSceneFrame struct {
 	err   error
 }
 
-func (c *wallpaperCanvas) drawScene(f fairy.SurfaceFrame, resources *viewerDeviceResources) error {
-	now, size := time.Now(), image.Pt(f.Width, f.Height)
-	g, scene := f.GPU(), c.sceneDraw
+func (c *wallpaperCanvas) prepareScene(size image.Point, generation uint64) wallpaperPreparedScene {
+	now, scene := time.Now(), c.sceneDraw
+	if len(scene.models) == 0 {
+		return wallpaperPreparedScene{}
+	}
 	c.outputSize = size
 	shadowLimit, samples := uint32(4096), uint32(4)
 	switch scene.quality {
@@ -152,7 +159,7 @@ func (c *wallpaperCanvas) drawScene(f fairy.SurfaceFrame, resources *viewerDevic
 	stencil := false
 	prepared := c.scenePrepared[:0]
 	for _, model := range scene.models {
-		frame := model.viewer.startViewportDraw(model.viewport, g.Generation, size, now)
+		frame := model.viewer.startViewportDraw(model.viewport, generation, size, now)
 		opts := &frame.options
 		opts.camera, opts.aspect, opts.crop = camera, scene.aspect, scene.crop
 		opts.world = model.placement.mul(opts.world)
@@ -165,7 +172,6 @@ func (c *wallpaperCanvas) drawScene(f fairy.SurfaceFrame, resources *viewerDevic
 		prepared = append(prepared, wallpaperSceneFrame{wallpaperSceneModel: model, frame: frame, depth: depth})
 	}
 	c.scenePrepared = prepared
-	defer clear(prepared)
 	slices.SortStableFunc(prepared, func(a, b wallpaperSceneFrame) int { return cmp.Compare(b.depth, a.depth) })
 	near := max(nearest*0.5, wallpaperNearClipFloor(camera.distance))
 	clip := [2]float64{near, max(farthest*1.1, near*2)}
@@ -189,6 +195,17 @@ func (c *wallpaperCanvas) drawScene(f fairy.SurfaceFrame, resources *viewerDevic
 		}
 	}
 
+	return wallpaperPreparedScene{models: prepared, samples: samples, stencil: stencil, cameraMoving: cameraMoving}
+}
+
+func (c *wallpaperCanvas) drawScene(
+	f fairy.SurfaceFrame,
+	resources *viewerDeviceResources,
+	scene wallpaperPreparedScene,
+) error {
+	g := f.GPU()
+	prepared := scene.models
+	defer clear(prepared)
 	resources.mu.Lock()
 	defer resources.mu.Unlock()
 	if err := resources.selectGeneration(g.Generation); err != nil {
@@ -199,8 +216,8 @@ func (c *wallpaperCanvas) drawScene(f fairy.SurfaceFrame, resources *viewerDevic
 		&c.sceneTarget,
 		f.Width,
 		f.Height,
-		samples,
-		stencil,
+		scene.samples,
+		scene.stencil,
 		false,
 	); err != nil {
 		return err
@@ -232,7 +249,7 @@ func (c *wallpaperCanvas) drawScene(f fairy.SurfaceFrame, resources *viewerDevic
 		}
 	}
 	for _, model := range prepared {
-		model.viewer.finishViewportDraw(model.viewport, model.frame.animated || cameraMoving, model.err)
+		model.viewer.finishViewportDraw(model.viewport, model.frame.animated || scene.cameraMoving, model.err)
 	}
 	if targets.color.P != nil {
 		ctx.OMSetRenderTargets(nil, d3d.DepthStencilView{})

@@ -1353,6 +1353,12 @@ func (v *ModelViewer) drag(d fairy.DragEvent) bool {
 		}
 	}
 	v.dragAt(d, time.Now())
+	if d.Phase == fairy.DragMove && !d.Canceled && v.motion.running && v.maker == nil {
+		// The scheduled camera frame rebuilds the view with the latest input.
+		if viewport := v.viewports[v.window]; viewport != nil && !viewport.wallpaper && viewport.frames.timer != nil {
+			return false
+		}
+	}
 	return true
 }
 
@@ -1445,11 +1451,11 @@ func (v *ModelViewer) viewportSurface(
 		v.updateViewportOptions(viewport, opts, now)
 	}
 
-	return fairy.Surface(func(f fairy.SurfaceFrame) bool {
-		prepared := v.startViewportDraw(viewport, f.Generation, image.Pt(f.Width, f.Height), time.Now())
+	return viewerSurface(func(size image.Point, generation uint64) viewerPreparedFrame {
+		return v.startViewportDraw(viewport, generation, size, time.Now())
+	}, func(f fairy.SurfaceFrame, prepared viewerPreparedFrame) {
 		err := v.renderer.draw(f, v.scene, prepared.options, &viewport.targets)
 		v.finishViewportDraw(viewport, prepared.animated, err)
-		return false
 	}).Retain(viewport.retain).Key(v.surfaceKey()).WFull().HFull()
 }
 
@@ -1530,9 +1536,8 @@ func (v *ModelViewer) content(cx *fairy.Cx, t kit.Theme, header *fairy.El) *fair
 	if v.tool != nil && v.tool.overlay != nil {
 		opts.overlay = v.tool.overlay()
 	}
-	surface := v.viewportSurface(cx, opts, nil, time.Now()).
-		Cursor(fairy.CursorMove).DragButtons(cameraDragButtons).
-		OnDrag(v.drag).
+	surface := v.viewportSurface(cx, opts, nil, time.Now())
+	surface.Cursor(fairy.CursorMove).DragButtons(cameraDragButtons).OnDragQuiet(v.drag).
 		OnWheel(func(e fairy.WheelEvent) bool {
 			now := time.Now()
 			v.stopPreview()

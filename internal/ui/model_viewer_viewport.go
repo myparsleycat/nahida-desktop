@@ -30,6 +30,7 @@ type viewerFrameClock struct {
 	next      time.Time
 	timer     *time.Timer
 	pending   map[*viewerViewport]*ModelViewer
+	waiting   map[*viewerViewport]struct{}
 	shared    bool
 	frame     uint64
 	frameTime time.Time
@@ -70,17 +71,30 @@ func (v *ModelViewer) removeViewport(window *fairy.Window) {
 }
 
 func (p *viewerViewport) cancelFrame() {
-	p.invalidated = false
 	frames := p.frames
 	delete(frames.pending, p)
 	if len(frames.pending) == 0 && frames.timer != nil {
 		frames.timer.Stop()
 		frames.timer = nil
+		frames.waiting = nil
+	}
+	p.finishPaint()
+}
+
+func (p *viewerViewport) finishPaint() {
+	p.invalidated = false
+	c := p.frames
+	if _, ok := c.waiting[p]; ok {
+		delete(c.waiting, p)
+		if len(c.waiting) == 0 {
+			c.timer.Reset(0)
+		}
 	}
 }
 
 func (p *viewerViewport) didDraw(now time.Time) {
 	if p.frames.shared {
+		p.finishPaint()
 		if !p.frames.frameTime.IsZero() {
 			now = p.frames.frameTime
 		}
@@ -88,7 +102,6 @@ func (p *viewerViewport) didDraw(now time.Time) {
 		p.cancelFrame()
 	}
 	p.drawn = true
-	p.invalidated = false
 	p.frames.advance(now)
 }
 
@@ -105,13 +118,49 @@ func (c *viewerFrameClock) advance(now time.Time) {
 	c.next = c.next.Add((missed + 1) * interval)
 }
 
-func (c *viewerFrameClock) beginFrame(now time.Time) {
+func (c *viewerFrameClock) lateOutputs() map[*viewerViewport]struct{} {
+	var first *fairy.Window
+	multiple, remaining := false, 0
+	for p := range c.pending {
+		if first == nil {
+			first = p.window
+		}
+		multiple = multiple || first != p.window
+		if p.invalidated {
+			remaining++
+		}
+	}
+	if !multiple || remaining == 0 || remaining == len(c.pending) {
+		return nil
+	}
+	late := make(map[*viewerViewport]struct{}, remaining)
+	for p := range c.pending {
+		if p.invalidated {
+			late[p] = struct{}{}
+		}
+	}
+	return late
+}
+
+func (c *viewerFrameClock) beginFrame(now time.Time) bool {
 	if c.shared {
+		// Separate WM_PAINT messages can straddle the next slot. Keep the
+		// current pose for the other crops, bounded by one extra interval.
+		if c.waiting == nil {
+			c.waiting = c.lateOutputs()
+			if c.waiting != nil {
+				c.timer.Reset(max(c.interval, viewerFrameInterval))
+				return false
+			}
+		}
+		c.waiting = nil
 		// A shared request reserves its slot before any output can paint.
 		c.advance(now)
 	}
+	c.timer = nil
 	c.frame++
 	c.frameTime = time.Time{}
+	return true
 }
 
 func (c *viewerFrameClock) timeForFrame(now time.Time) time.Time {
@@ -174,9 +223,10 @@ func (v *ModelViewer) requestViewportFrame(viewport *viewerViewport) {
 			if frames.timer != timer {
 				return
 			}
-			frames.timer = nil
 			now := time.Now()
-			frames.beginFrame(now)
+			if !frames.beginFrame(now) {
+				return
+			}
 			for viewport, viewer := range frames.pending {
 				if !frames.shared || viewport.window.HWND() != 0 && viewport.window.IsVisible() {
 					viewer.invalidateViewport(viewport, now)
@@ -302,6 +352,18 @@ func (v *ModelViewer) redrawViewports() {
 type viewerPreparedFrame struct {
 	options  viewerDrawOptions
 	animated bool
+}
+
+func viewerSurface[T any](prepare func(image.Point, uint64) T, draw func(fairy.SurfaceFrame, T)) *fairy.El {
+	var frame T
+	return fairy.Surface(func(f fairy.SurfaceFrame) bool {
+		draw(f, frame)
+		var zero T
+		frame = zero
+		return false
+	}).OnPrepareSurface(func(width, height int, generation uint64) {
+		frame = prepare(image.Pt(width, height), generation)
+	})
 }
 
 func (v *ModelViewer) prepareDrawFrame(opts viewerDrawOptions, now time.Time) viewerPreparedFrame {
