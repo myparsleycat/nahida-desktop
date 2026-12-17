@@ -40,6 +40,18 @@ These rules apply to every screen and dialog.
 - Give one setting one control: a choice and its direction, such as a sort field and order, go in one icon `kit.DropdownMenu` with `Radio` items under `Heading` items. Actions on a choice, such as adding or editing one, go at the end of its menu (`kit.SelectTrigger` with `kit.DropdownMenu`), not in a `+` button beside it.
 - In a toolbar, keep icon buttons 4 pixels apart and groups 12 pixels apart, and give every icon button a `kit.Tooltip` and `Label`.
 
+## User-facing text
+
+These rules apply to `internal/ui/locales/*.json` and user-facing prose in `docs/`.
+
+- Translate meaning into natural, idiomatic prose for each target language rather than mirroring English clause boundaries, passive voice, or word order.
+- Join related clauses naturally (`~며`, `~고`, `~므로`, `、`, `；`, etc.) instead of stacking short standalone sentences with repeated endings (for example, avoid consecutive `~합니다. ~입니다. ~해야 합니다.` sentences in Korean).
+- Keep tone, terminology, spacing, and punctuation consistent within each locale:
+  - Korean (`ko`): use polite `~하세요` and `~할까요?` endings consistently (avoid `~하십시오.` or `~시겠습니까?`). Use the `josa` formatter (`{{name, josa(pair: 은/는)}}`) or particle-free phrasing instead of `이(가)`/`은(는)`/`을(를)`, and place numbers inside the translation key (`{{count}}개 슬롯`) instead of formatting `%d %s` in Go.
+  - Japanese (`ja`): use uppercase `MOD` (except proper tool names such as `Wuwa Mod Fixer`), standard Windows Japanese terms (`エクスプローラー`, `フォルダー`, `ブラウザー`, `サーバー`), and native terms rather than Korean-derived kanji compounds (such as `噴射ポイント`, not `付着点`).
+  - Chinese (`zh`): use Simplified Chinese punctuation and curly quotes (`“...”`) rather than ASCII quotes, and keep domain terms consistent (`喷射点`, not `附着点`).
+- Keep `{{...}}` interpolation keys identical across all four locales, and verify JSON syntax and placeholder parity after editing locale files.
+
 ## Required Gateways
 
 Each cross-cutting policy below has one owning package. Go through it instead of calling the standard library or a third-party package directly, and take the shared instance wired in `internal/app/runtime.go` through the feature's options rather than constructing a second one. When a gateway lacks something, extend the gateway; do not bypass it.
