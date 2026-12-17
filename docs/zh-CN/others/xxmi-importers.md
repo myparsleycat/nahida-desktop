@@ -12,11 +12,22 @@
 - **工具**：创建 Quick Start 桌面快捷方式、修复运行时或软件包、优化模组 INI 文件，以及开启日志模式以收集用于问题反馈的日志和崩溃转储。
 - **运行时**（仅限有运行时的 Importer）：由工具安装到游戏 Mods 文件夹中的全局模组，启动时会自动更新。
 
-## ReShade 与启动器管理
+## ReShade、OptiScaler 与启动器管理
 
 `ReShade` 页面用于安装 ReShade 及其官方效果包，并设置共享的预设文件夹。
 
 `管理` 显示待处理的更新、全局选项、启动前检查和缓存清理，并可重置内置启动器。
+
+### OptiScaler
+
+在内置启动器中，分别为每个导入器启用 **常规 → OptiScaler**。此功能默认关闭。使用 3DMigoto 运行时时，需将注入方式设为 `Native`。
+
+[OptiScaler 安装指南](https://github.com/optiscaler/OptiScaler/wiki/Installation) 不建议在联网游戏中使用。反作弊软件检测到后可能导致账号被封禁。
+
+- **OptiScaler → 版本** 对所有导入器生效。默认在首次启动时下载 0.9 系列中从 0.9.3 起支持的最新稳定版。更新失败时使用已通过验证的本地版本。固定版本后仅使用指定版本。
+- 在 **各游戏设置** 中选择导入器，设置各图形 API 的超分辨率、帧生成、锐度、帧率上限、叠加层和快捷键，然后保存。游戏内叠加层使用同一份 `OptiScaler.ini`。在外部修改后可选择 **重新加载**。
+- 默认按 `Insert` 打开叠加层。支持的功能取决于游戏提供的输入、图形 API 和 GPU。启动器不会自动更改渲染 API。
+- 启动器不会将 OptiScaler 安装到游戏目录。检测到重复安装时会停止启动。同时使用内置 ReShade 时，请将 `OptiScaler.ini` 中的 `[Plugins] LoadReshade` 设为 `auto` 或 `false`。
 
 ## DLL 注入器
 

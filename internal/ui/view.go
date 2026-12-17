@@ -55,6 +55,9 @@ func (s *Shell) ConfirmClose(closeWindow func()) bool {
 }
 
 func (s *Shell) hasUnsavedChanges() bool {
+	if e := s.xxmi.optiEditor; e != nil && e.draft != nil {
+		return true
+	}
 	p := &s.xxmi.importer
 	if p.key != "" && (!p.saving && p.dirty(s.xxmi.configs[p.key]) || s.hasUnsavedRuntimeSettings(p)) {
 		return true

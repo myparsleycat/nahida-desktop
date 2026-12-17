@@ -118,6 +118,9 @@ func (p *importerPage) discard() {
 func (s *Shell) leaveImporterPage(proceed func()) bool {
 	x := &s.xxmi
 	p := &x.importer
+	if x.page == xxmiOptiScalerPage {
+		return s.leaveOptiScaler(proceed)
+	}
 	if p.key == "" || x.page != p.key {
 		return false
 	}
@@ -649,17 +652,42 @@ func (s *Shell) importerGeneralTab(ic *importerContext) []*fairy.El {
 			ic.set(func(c *xxmi.ImporterConfig) { c.LaunchOptions = value })
 		}, kit.Label(T(prefix+"useLaunchOptions"))).Key("xxmi.launch-options").Font(monoFont)))
 
-	// The 3DMigoto loader injects on its own schedule, so ReShade cannot be loaded ahead of it.
-	reshadeUnsupported := c.Mode != xxmi.RuntimeXXMI && c.InjectionMethod != "Native"
+	preloadUnsupported := !c.SupportsPreload()
 	reshadeDescription := T(prefix + "reshade.toggleDescription")
-	if reshadeUnsupported {
+	if preloadUnsupported {
 		reshadeDescription = T(prefix + "reshade.legacyUnsupported")
 	}
 	launch = append(launch, toggleRow(T(prefix+"reshade.title"), reshadeDescription, c.ReShade.Enabled,
 		func(on bool) { ic.set(func(c *xxmi.ImporterConfig) { c.ReShade.Enabled = on }) },
-		reshadeUnsupported && !c.ReShade.Enabled,
+		preloadUnsupported && !c.ReShade.Enabled,
 		settingRow("", T(prefix+"reshade.managePageDescription"), kit.Button(T(prefix+"reshade.managePage"),
 			func() { s.openXXMIPage(xxmiReShadePage) }, kit.Ghost, kit.Small)).Pad(0)))
+
+	optiDescription := T(optiPrefix + "toggle")
+	if preloadUnsupported {
+		optiDescription = T(optiPrefix + "legacy")
+	}
+	launch = append(launch, toggleRow("OptiScaler", optiDescription, c.OptiScaler.Enabled, func(enabled bool) {
+		if !enabled {
+			ic.set(func(c *xxmi.ImporterConfig) { c.OptiScaler.Enabled = false })
+			return
+		}
+		s.Confirm(
+			Confirmation{
+				Title:        "OptiScaler",
+				Description:  T(optiPrefix + "warning"),
+				ConfirmLabel: T(optiPrefix + "enable"),
+				OnResult: func(ok bool) {
+					if ok {
+						ic.set(func(c *xxmi.ImporterConfig) { c.OptiScaler.Enabled = true })
+					}
+				},
+			},
+		)
+	}, preloadUnsupported && !c.OptiScaler.Enabled, settingRow("", T(optiPrefix+"manageDescription"), kit.Button(T(optiPrefix+"manage"), func() {
+		s.xxmi.optiEditor = &optiScalerEditor{key: key}
+		s.openXXMIPage(xxmiOptiScalerPage)
+	}, kit.Ghost, kit.Small)).Pad(0)))
 
 	injection := c.InjectionMethod
 	if injection == "" {

@@ -39,7 +39,7 @@ An in-app assistant that works with your mods. It appears in the navigation rail
 
 ## [XXMI](/others/set-up-xxmi)
 
-Chooses whether games start through the built-in launcher or an installed XXMI Launcher, and manages importer packages, XXMI libraries, ReShade, and per-game settings.
+Chooses whether games start through the built-in launcher or an installed XXMI Launcher, and manages importer packages, XXMI libraries, ReShade, OptiScaler, and per-game settings.
 
 ## Drive, Shared Drive, and Backup {#drive}
 

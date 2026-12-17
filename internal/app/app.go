@@ -100,6 +100,7 @@ func Run(icon []byte) (runErr error) {
 		GameBanana:   rt.gamebanana,
 		ImageCache:   rt.imageCache,
 		XXMI:         rt.xxmi,
+		OptiScaler:   rt.optiscaler,
 		ReShade:      rt.reshade,
 		Drive:        rt.drive,
 		Turnstile:    turnstile.verifyTurnstile,

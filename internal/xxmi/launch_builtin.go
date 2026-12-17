@@ -84,6 +84,7 @@ func (x *XXMI) launchBuiltinGameLocked(
 					"injectionMethod": cfg.InjectionMethod,
 					"packageVersion":  cfg.PackageVersion.Pinned,
 					"reshade":         cfg.ReShade.Enabled,
+					"optiscaler":      cfg.OptiScaler.Enabled,
 				},
 			})
 		}
@@ -372,13 +373,26 @@ func (x *XXMI) launchBuiltinGameLocked(
 			return fmt.Errorf("GIMI_FPS_UNLOCKER_CONFIG_FAILED: %w", err)
 		}
 	}
-	reshadeModule := ""
+	var preload []string
+	if cfg.OptiScaler.Enabled {
+		if !cfg.SupportsPreload() {
+			warn("OptiScaler needs native injection with the 3DMigoto runtime and was left out of this launch")
+		} else {
+			progress("optiscaler")
+			module, err := x.prepareOptiScaler(ctx, key, cfg, game.executable, reshadeUsed)
+			if err != nil {
+				return err
+			}
+			preload = append(preload, module)
+		}
+	}
 	if reshadeUsed {
 		progress("reshade")
-		reshadeModule, err = x.reshade.PrepareLaunch(ctx, key)
+		reshadeModule, err := x.reshade.PrepareLaunch(ctx, key)
 		if err != nil {
 			return err
 		}
+		preload = append(preload, reshadeModule)
 	}
 	if cfg.GameLaunch == "Steam" {
 		progress("platform-options")
@@ -403,11 +417,14 @@ func (x *XXMI) launchBuiltinGameLocked(
 	if err != nil {
 		return err
 	}
-	if reshadeModule != "" {
-		launchSpec.PreloadDLLs = []string{reshadeModule}
+	if len(preload) > 0 {
+		launchSpec.PreloadDLLs = preload
+		if cfg.OptiScaler.Enabled {
+			launchSpec.ExtraDLLs = slices.DeleteFunc(launchSpec.ExtraDLLs, isOptiScalerModule)
+		}
 
 		// A window hook loads the XXMI DLL whenever the game first handles a message, which cannot be
-		// ordered after ReShade.
+		// ordered after the preloaded modules.
 		if launchSpec.InjectMode == "Hook" {
 			launchSpec.InjectMode, launchSpec.UseHook = "Inject", false
 		}
@@ -728,6 +745,10 @@ func withoutReplacedReShadeLibraries(cfg ImporterConfig) (ImporterConfig, []stri
 	return cfg, warnings
 }
 
+func wwmiBinaryFolder(folder string) string {
+	return filepath.Join(folder, "Client", "Binaries", "Win64")
+}
+
 func (x *XXMI) builtinLaunchSpec(
 	ctx context.Context,
 	key string,
@@ -778,7 +799,7 @@ func (x *XXMI) builtinLaunchSpec(
 	}
 	if key == "WWMI" && cfg.UseLaunchOptions && gameExe != "" {
 		spec.StartExe = filepath.Join(
-			filepath.Dir(gameExe), "Client", "Binaries", "Win64", "Client-Win64-Shipping.exe",
+			wwmiBinaryFolder(filepath.Dir(gameExe)), "Client-Win64-Shipping.exe",
 		)
 		spec.WorkDir = filepath.Dir(spec.StartExe)
 	}

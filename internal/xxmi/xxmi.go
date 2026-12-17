@@ -18,6 +18,7 @@ import (
 	"nahida.live/desktop/internal/elevated"
 	"nahida.live/desktop/internal/github"
 	"nahida.live/desktop/internal/infra"
+	"nahida.live/desktop/internal/optiscaler"
 	"nahida.live/desktop/internal/platform"
 	"nahida.live/desktop/internal/provenance"
 	"nahida.live/desktop/internal/reshade"
@@ -52,7 +53,8 @@ type Options struct {
 	RemoveImporterDLLExclusion   func(context.Context, string) error
 	FindImporterLockingProcesses func(context.Context, string) []platform.ProcessInfo
 	// ReShade prepares the module a launch injects for importers that turn ReShade on.
-	ReShade reshadeProvider
+	ReShade    reshadeProvider
+	OptiScaler *optiscaler.OptiScaler
 }
 
 type reshadeProvider interface {
@@ -191,6 +193,7 @@ type XXMI struct {
 	archive     *infra.Archive
 	elevated    elevatedLauncher
 	reshade     reshadeProvider
+	optiscaler  *optiscaler.OptiScaler
 	eventEmit   func(string, ...any)
 	searchRoots func() ([]string, error)
 	busy        map[string]bool
@@ -278,6 +281,7 @@ func NewWithOptions(opts Options) *XXMI {
 		searchRoots:                  searchRoots,
 		elevated:                     opts.Elevated,
 		reshade:                      opts.ReShade,
+		optiscaler:                   opts.OptiScaler,
 		runningWake:                  make(chan struct{}, 1),
 		defenderWake:                 make(chan struct{}, 1),
 		processSnapshot:              snapshotProcessNames,

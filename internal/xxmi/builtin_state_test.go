@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"nahida.live/desktop/internal/db"
+	"nahida.live/desktop/internal/setting"
 )
 
 func TestBuiltinStateFeedsExistingConsumers(t *testing.T) {
@@ -256,6 +257,10 @@ func TestResetBuiltinRuntimeForgetsStateAndKeepsFiles(t *testing.T) {
 	if err := client.Settings.Upsert(ctx, "xxmi_auto_update", &autoUpdate); err != nil {
 		t.Fatal(err)
 	}
+	settings := setting.New(client)
+	if err := settings.Set(ctx, setting.KeyXXMIOptiScalerVersion, "0.9.3"); err != nil {
+		t.Fatal(err)
+	}
 
 	if !service.acquireImporter("GIMI") {
 		t.Fatal("acquire GIMI")
@@ -281,6 +286,9 @@ func TestResetBuiltinRuntimeForgetsStateAndKeepsFiles(t *testing.T) {
 		if value, err := client.Settings.GetValue(ctx, key); err != nil || value != nil {
 			t.Fatalf("setting %s after reset = %v, err = %v", key, value, err)
 		}
+	}
+	if pin, err := settings.Get(ctx, setting.KeyXXMIOptiScalerVersion); err != nil || pin != "" {
+		t.Fatalf("OptiScaler version after reset = %v, err = %v", pin, err)
 	}
 	if mode, err := service.GetLauncherMode(ctx); err != nil || mode != LauncherBuiltin {
 		t.Fatalf("launcher mode after reset = %q, err = %v", mode, err)

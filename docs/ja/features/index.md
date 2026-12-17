@@ -39,7 +39,7 @@ MOD を扱うアプリ内アシスタントです。[設定 → Nahida Agent](/j
 
 ## [XXMI](/ja/others/set-up-xxmi)
 
-ゲームを内蔵ランチャーとインストール済みの XXMI Launcher のどちらで起動するかを選択し、Importer パッケージ、XXMI ライブラリ、ReShade、ゲームごとの設定を管理します。
+ゲームを内蔵ランチャーとインストール済みの XXMI Launcher のどちらで起動するかを選択し、Importer パッケージ、XXMI ライブラリ、ReShade、OptiScaler、ゲームごとの設定を管理します。
 
 ## ドライブ、共有ドライブ、バックアップ {#drive}
 

@@ -57,6 +57,8 @@ var launchErrorCodes = []string{
 	"ZZMI_GAME_CONFIG_FAILED",
 	"WWMI_GAME_CONFIG_FAILED",
 	"RESHADE_NOT_INSTALLED",
+	"OPTISCALER_CONFLICT",
+	"OPTISCALER_NOT_INSTALLED",
 }
 
 var wwmiResourceTiers = []string{"UHD", "HD", "SD"}

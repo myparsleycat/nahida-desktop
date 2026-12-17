@@ -182,7 +182,7 @@ func validateGameFolder(
 				return GameFolderCandidate{}, fmt.Errorf("WWMI game folder is missing %s", name)
 			}
 		}
-		if !fileExists(filepath.Join(path, "Client", "Binaries", "Win64", "Client-Win64-Shipping.exe")) {
+		if !fileExists(filepath.Join(wwmiBinaryFolder(path), "Client-Win64-Shipping.exe")) {
 			return GameFolderCandidate{}, errors.New("WWMI game folder is missing Client-Win64-Shipping.exe")
 		}
 	}

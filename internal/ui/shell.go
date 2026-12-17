@@ -20,6 +20,7 @@ import (
 	"nahida.live/desktop/internal/infra"
 	"nahida.live/desktop/internal/mod"
 	"nahida.live/desktop/internal/modruntime"
+	"nahida.live/desktop/internal/optiscaler"
 	"nahida.live/desktop/internal/platform"
 	"nahida.live/desktop/internal/reshade"
 	"nahida.live/desktop/internal/setting"
@@ -47,6 +48,7 @@ type Deps struct {
 	// ImageCache fetches remote images through the HTTP cache on disk.
 	ImageCache *httpcache.Cache
 	XXMI       *xxmi.XXMI
+	OptiScaler *optiscaler.OptiScaler
 	ReShade    *reshade.ReShade
 	// Drive lists, uploads to and downloads from the nahida.live drive.
 	Drive     *drive.Drive
@@ -267,6 +269,10 @@ func (s *Shell) OnFocus(focused bool) {
 	s.modFocused()
 	s.refreshFixInspections()
 	switch s.router.Current() {
+	case RouteXXMI:
+		if e := s.xxmi.optiEditor; s.xxmi.page == xxmiOptiScalerPage && e != nil && e.draft == nil {
+			e.settings.invalidate()
+		}
 	case RouteGameBanana:
 		s.gbRefresh()
 	case RouteDrive, RouteShare:

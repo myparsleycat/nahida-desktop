@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"nahida.live/desktop/internal/tools"
+	"nahida.live/desktop/internal/xxmi"
 )
 
 func TestMainWindowCloseConfirmsUnsavedChanges(t *testing.T) {
@@ -13,6 +14,11 @@ func TestMainWindowCloseConfirmsUnsavedChanges(t *testing.T) {
 			s.xxmi.page = "GIMI"
 			s.xxmi.importer.key = "GIMI"
 			s.xxmi.importer.d3dx = map[string]string{"Rendering.hunting": "1"}
+		},
+		"OptiScaler": func(s *Shell) {
+			s.xxmi.page = xxmiOptiScalerPage
+			s.xxmi.optiEditor = &optiScalerEditor{key: "WWMI"}
+			s.xxmi.optiEditor.set(xxmi.OptiDX12, "fsr31")
 		},
 		"wallpaper sequence": func(s *Shell) {
 			s.mods.viewer = &ModelViewer{maker: &wallpaperMaker{dirty: true}}

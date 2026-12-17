@@ -35,7 +35,7 @@
 
 ## [XXMI](/ko/others/set-up-xxmi)
 
-게임을 내장 런처로 실행할지 설치된 XXMI 런처로 실행할지 선택하고, Importer 패키지, XXMI 라이브러리, ReShade, 게임별 설정을 관리합니다.
+게임을 내장 런처로 실행할지 설치된 XXMI 런처로 실행할지 선택하고, Importer 패키지, XXMI 라이브러리, ReShade, OptiScaler, 게임별 설정을 관리합니다.
 
 ## 드라이브, 공유 드라이브, 백업 {#drive}
 

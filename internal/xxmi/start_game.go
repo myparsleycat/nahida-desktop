@@ -79,9 +79,13 @@ func (x *XXMI) startGame(ctx context.Context, importer string, options LaunchOpt
 	return x.launchBuiltinGameLocked(ctx, importer, cfg, options, watch)
 }
 
-// The legacy loader injects on its own schedule, so ReShade cannot be ordered ahead of it.
+// The legacy loader injects on its own schedule, so other modules cannot be ordered ahead of it.
+func (cfg ImporterConfig) SupportsPreload() bool {
+	return cfg.Mode != RuntimeLegacy || cfg.InjectionMethod == "Native"
+}
+
 func (cfg ImporterConfig) usesReShade() bool {
-	return cfg.ReShade.Enabled && (cfg.Mode != RuntimeLegacy || cfg.InjectionMethod == "Native")
+	return cfg.ReShade.Enabled && cfg.SupportsPreload()
 }
 
 // LaunchPresetEffects returns the effect packages the importer's ReShade preset needs and lacks. It

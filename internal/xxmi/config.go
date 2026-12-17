@@ -62,6 +62,10 @@ type ExtraLibraries struct {
 	Paths   []string `json:"paths"`
 }
 
+type OptiScalerOptions struct {
+	Enabled bool `json:"enabled"`
+}
+
 type ReShadeOptions struct {
 	Enabled bool `json:"enabled"`
 }
@@ -171,6 +175,7 @@ type ImporterConfig struct {
 	RunPostLoad       CommandHook         `json:"runPostLoad"`
 	ExtraLibraries    ExtraLibraries      `json:"extraLibraries"`
 	ReShade           ReShadeOptions      `json:"reshade"`
+	OptiScaler        OptiScalerOptions   `json:"optiscaler"`
 	OverwriteINI      bool                `json:"overwriteINI"`
 	ConfigureGame     bool                `json:"configureGame"`
 	Migoto            MigotoOptions       `json:"migoto"`

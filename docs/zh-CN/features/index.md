@@ -39,7 +39,7 @@
 
 ## [XXMI](/zh-CN/others/set-up-xxmi)
 
-选择通过内置启动器还是已安装的 XXMI Launcher 启动游戏，并管理 Importer 包、XXMI 库、ReShade 以及各游戏的设置。
+选择通过内置启动器还是已安装的 XXMI Launcher 启动游戏，并管理 Importer 包、XXMI 库、ReShade、OptiScaler 以及各游戏的设置。
 
 ## 网盘、共享网盘和备份 {#drive}
 

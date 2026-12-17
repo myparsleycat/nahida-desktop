@@ -22,6 +22,7 @@ import (
 	"nahida.live/desktop/internal/github"
 	"nahida.live/desktop/internal/infra"
 	"nahida.live/desktop/internal/modruntime"
+	"nahida.live/desktop/internal/optiscaler"
 	"nahida.live/desktop/internal/platform"
 	"nahida.live/desktop/internal/reshade"
 	"nahida.live/desktop/internal/setting"
@@ -34,9 +35,10 @@ var xxmiAssets embed.FS
 const (
 	monoFont = "Consolas"
 
-	xxmiManagePage   = ""
-	xxmiReShadePage  = "reshade"
-	xxmiScrollGutter = 10
+	xxmiManagePage     = ""
+	xxmiReShadePage    = "reshade"
+	xxmiOptiScalerPage = "optiscaler"
+	xxmiScrollGutter   = 10
 )
 
 var importerKeys = []string{"GIMI", "SRMI", "HIMI", "ZZMI", "WWMI", "EFMI", "APMI"}
@@ -152,7 +154,6 @@ func invalidateAll[T any](m map[string]*query[T]) {
 type xxmiScreen struct {
 	*xxmiOperations
 
-	// page is "" for the manage page, "reshade", or an importer key.
 	page string
 
 	overview      query[xxmi.Overview]
@@ -169,6 +170,8 @@ type xxmiScreen struct {
 	diagSupport   map[string]*query[xxmi.DiagnosticsSupport]
 	modRuntimes   map[string]*query[modruntime.Listing]
 
+	optiStatus      query[optiscaler.Status]
+	optiEditor      *optiScalerEditor
 	reshadeStatus   query[reshade.Status]
 	reshadeVersions query[[]string]
 	effects         query[[]reshade.EffectPackage]
@@ -245,6 +248,10 @@ func (s *Shell) updatingImporter(key string) bool {
 func (s *Shell) refreshXXMI() {
 	x := &s.xxmi
 	x.overview.invalidate()
+	x.optiStatus.invalidate()
+	if e := x.optiEditor; e != nil && e.draft == nil {
+		e.settings.invalidate()
+	}
 	x.reshadeStatus.invalidate()
 	x.effects.invalidate()
 	x.updates.invalidate()
@@ -329,6 +336,19 @@ func (s *Shell) registerXXMIEvents(on func(string, func([]any))) {
 		s.showProgress("xxmi-import", fmt.Sprint(payload["importer"], " ", payload["name"], " · ",
 			T("page.setting.xxmi.builtin.movingUserData"), " ", downloadProgress(copied, total)))
 	})
+	on("optiscaler:status", func([]any) { x.optiStatus.invalidate() })
+	on("optiscaler:progress", func(data []any) {
+		p, ok := first(data).(optiscaler.Progress)
+		if !ok {
+			return
+		}
+		id := "optiscaler:" + p.Version
+		if p.Done {
+			s.endProgress(id)
+			return
+		}
+		s.showProgress(id, "OptiScaler "+p.Version+" · "+downloadProgress(float64(p.Downloaded), float64(p.Total)))
+	})
 	on("reshade:status", func([]any) {
 		x.reshadeStatus.invalidate()
 		x.reshadeVersions.invalidate()
@@ -379,6 +399,9 @@ func (s *Shell) registerXXMIEvents(on func(string, func([]any))) {
 // setXXMIRunning applies the running flags to the overview. The event carries only the flags, so a different
 // importer set or a read in flight needs the whole overview again.
 func (s *Shell) setXXMIRunning(running map[string]bool) {
+	if e := s.xxmi.optiEditor; e != nil && e.draft == nil && !running[e.key] {
+		e.settings.invalidate()
+	}
 	q := &s.xxmi.overview
 	if !q.loaded {
 		return
@@ -776,7 +799,7 @@ func findImporter(ov xxmi.Overview, key string) *xxmi.EnabledImporter {
 // navigateXXMI opens a page of the XXMI screen from a path below /xxmi.
 func (s *Shell) navigateXXMI(path string) {
 	page := strings.Trim(strings.TrimPrefix(path, string(RouteXXMI)), "/")
-	if page != xxmiReShadePage && !slices.Contains(importerKeys, page) {
+	if page != xxmiReShadePage && page != xxmiOptiScalerPage && !slices.Contains(importerKeys, page) {
 		page = xxmiManagePage
 	}
 	s.openXXMIPage(page)
@@ -791,6 +814,9 @@ func (s *Shell) openXXMIPage(page string) {
 	if s.leaveImporterPage(func() { s.openXXMIPage(page) }) {
 		return
 	}
+	if page == xxmiOptiScalerPage && x.optiEditor != nil {
+		x.optiEditor.settings.invalidate()
+	}
 	x.page = page
 }
 
@@ -800,7 +826,6 @@ func (s *Shell) xxmiPage(cx *fairy.Cx) *fairy.El {
 	overview := s.xxmiOverview()
 	external := s.xxmiExternal()
 	if external && x.page != xxmiManagePage {
-		// Only the built-in launcher has importer and ReShade pages, and the external one hides the way to them.
 		x.page = xxmiManagePage
 	}
 
@@ -811,6 +836,8 @@ func (s *Shell) xxmiPage(cx *fairy.Cx) *fairy.El {
 		if overview.loaded {
 			body = s.xxmiManagePage()
 		}
+	case xxmiOptiScalerPage:
+		body = s.optiScalerPage()
 	case xxmiReShadePage:
 		body = s.reshadeSettingsPage()
 	default:
@@ -849,7 +876,7 @@ func (s *Shell) xxmiHeader() *fairy.El {
 			switching = string(value)
 		}
 	}
-	busy := switching != ""
+	busy := switching != "" || x.page == xxmiOptiScalerPage && x.optiEditor != nil && x.optiEditor.draft != nil
 	toggle := xxmiButtonGroup(mode, switching, []kit.Item{
 		{Value: string(xxmi.LauncherBuiltin), Label: T("page.setting.xxmi.launcherMode.builtin"),
 			Disabled: !q.loaded || mode == string(xxmi.LauncherBuiltin) || busy},
@@ -1047,6 +1074,12 @@ func (s *Shell) xxmiSidebar() *fairy.El {
 			navRow(xxmiManagePage, fairy.Icon(xxmiLayoutDashboard).Size(16, 16).Color(t.MutedForeground),
 				T("page.setting.xxmi.builtin.manage"), manageIndicator),
 			navRow(xxmiReShadePage, reshadeIcon, T("page.setting.xxmi.builtin.reshade.title"), nil),
+			navRow(
+				xxmiOptiScalerPage,
+				fairy.Icon(lucide.Scaling).Size(16, 16).Color(t.MutedForeground),
+				"OptiScaler",
+				nil,
+			),
 		).Gap(2),
 		importers,
 	).W(256).HFull().Shrink(0).PadXY(8, 12).Gap(12).ScrollY().

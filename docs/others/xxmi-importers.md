@@ -12,11 +12,22 @@ In [XXMI](./set-up-xxmi), choose the built-in launcher and select an importer fr
 - **Tools**: Creates the Quick Start desktop shortcut, repairs the runtime or package, optimizes mod INI files, and turns on logging mode to collect logs and crash dumps for a problem report.
 - **Runtimes** (importers that have runtimes only): Global mods that tools install into the game's Mods folder, with automatic updates on launch.
 
-## ReShade and launcher management
+## ReShade, OptiScaler and launcher management
 
 The `ReShade` page installs ReShade and its official effect packages and sets a shared preset folder.
 
 `Manage` shows pending updates, global options, pre-launch checks, cache cleanup, and resets the built-in launcher.
+
+### OptiScaler
+
+Turn on **General → OptiScaler** for each importer in the built-in launcher. It is off by default. The 3DMigoto runtime requires Native injection.
+
+The [OptiScaler installation guide](https://github.com/optiscaler/OptiScaler/wiki/Installation) advises against use in online games. Anti-cheat detection may result in an account ban.
+
+- **OptiScaler → Version** applies to all importers. The default follows the latest supported stable 0.9 release from 0.9.3 onward. The first launch downloads the package. If an update fails, the launcher uses a verified local version. Pinning requires that exact version.
+- Under **Per-game settings**, select the importer, adjust upscaling for each API, frame generation, sharpness, FPS limit, overlay and shortcuts, then select **Save**. The in-game overlay uses the same `OptiScaler.ini`. Select **Reload** to read external changes.
+- Press `Insert` to open the overlay by default. Upscaling and frame generation depend on game inputs, rendering API and GPU. The launcher keeps the selected rendering API.
+- The launcher stores OptiScaler outside the game folder and blocks duplicate installations. When using built-in ReShade, keep `[Plugins] LoadReshade` in `OptiScaler.ini` set to `auto` or `false`.
 
 ## DLL Injector
 

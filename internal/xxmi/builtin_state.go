@@ -226,7 +226,7 @@ func (x *XXMI) GetOverview(ctx context.Context) (Overview, error) {
 // builtinSettingKeys are the setting rows owned by the built-in runtime. The launcher mode is not one of them.
 var builtinSettingKeys = append([]string{
 	"xxmi_root", "xxmi_auto_update", "xxmi_include_prereleases", sharedLibsVersionKey, sharedCustomDLLKey,
-	sharedLibsProviderKey, diagnosticsSessionsKey, defenderAutoExclusionsKey,
+	sharedLibsProviderKey, "xxmi_opti_scaler_version", diagnosticsSessionsKey, defenderAutoExclusionsKey,
 }, importerIconSettingKeys()...)
 
 // importerIconSettingKey names the setting row holding the custom icon ID of an importer. It lives outside
@@ -264,6 +264,13 @@ func (x *XXMI) ResetBuiltinRuntime(ctx context.Context) (returnErr error) {
 	// Holding every importer blocks launches and package installs until the reset commits.
 	x.packageMu.Lock()
 	defer x.packageMu.Unlock()
+	if x.optiscaler != nil {
+		release, err := x.optiscaler.HoldVersion()
+		if err != nil {
+			return err
+		}
+		defer release()
+	}
 	acquired := make([]string, 0, len(importerPackages))
 	defer func() {
 		for _, key := range acquired {

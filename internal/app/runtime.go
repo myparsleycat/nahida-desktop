@@ -20,6 +20,7 @@ import (
 	"nahida.live/desktop/internal/infra"
 	"nahida.live/desktop/internal/mod"
 	"nahida.live/desktop/internal/modruntime"
+	"nahida.live/desktop/internal/optiscaler"
 	"nahida.live/desktop/internal/platform"
 	"nahida.live/desktop/internal/provenance"
 	"nahida.live/desktop/internal/reshade"
@@ -68,6 +69,7 @@ type runtime struct {
 	// blenderLink is made once the app data folder is known; nil before.
 	blenderLink       *blenderlink.Manager
 	xxmi              *xxmi.XXMI
+	optiscaler        *optiscaler.OptiScaler
 	reshade           *reshade.ReShade
 	tools             *tools.Tools
 	dialog            *platform.Dialog
@@ -172,6 +174,14 @@ func newRuntime(host uiHost) *runtime {
 	githubRate.UseLog(log)
 	githubRate.OnTokenRejected(func() { eventEmit("github:token-rejected") })
 	githubClient := github.New(github.Options{HTTP: httpClient, Download: download, Rate: githubRate, Log: log})
+	optiScalerService := optiscaler.New(optiscaler.Options{
+		GitHub:    githubClient,
+		Archive:   archive,
+		Transfer:  transferService,
+		Settings:  settings,
+		Log:       log,
+		EventEmit: eventEmit,
+	})
 	var xxmiService *xxmi.XXMI
 	reshadeService := reshade.New(reshade.Options{
 		GitHub:    githubClient,
@@ -199,6 +209,7 @@ func newRuntime(host uiHost) *runtime {
 		RemovePendingDLLExclusion:    xxmiLauncher.removePendingDLLExclusion,
 		RemoveCacheDLLExclusion:      xxmiLauncher.removeCacheDLLExclusion,
 		RemoveImporterDLLExclusion:   xxmiLauncher.removeImporterDLLExclusion,
+		OptiScaler:                   optiScalerService,
 		ReShade:                      reshadeService,
 		FindImporterLockingProcesses: fs.FindDirectoryLockingProcesses,
 	})
@@ -270,6 +281,7 @@ func newRuntime(host uiHost) *runtime {
 		modRuntime:      modRuntime,
 		gameLink:        gameLink,
 		xxmi:            xxmiService,
+		optiscaler:      optiScalerService,
 		reshade:         reshadeService,
 		tools: tools.NewWithOptions(tools.Options{
 			ImporterForModPath: func(ctx context.Context, path string) (string, error) {
