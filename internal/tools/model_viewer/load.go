@@ -146,7 +146,13 @@ func (t *Service) loadModViewer(
 			})
 		}
 	}
-	files := &modFiles{ctx: ctx, root: folder, requested: requestedRoot, store: t.appData}
+	files := &modFiles{
+		ctx:       ctx,
+		root:      folder,
+		requested: requestedRoot,
+		store:     t.appData,
+		decoder:   t.nativeKernels().bc7,
+	}
 	keep := false
 	defer func() {
 		if !keep {

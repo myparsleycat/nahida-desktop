@@ -275,7 +275,7 @@ func hasDedicatedDumpDiffuse(inputFiles *modFiles, resources []modelViewerResour
 		if resolved == "" {
 			return false
 		}
-		hint := inspectWwmiTextureHint(resolved)
+		hint := inputFiles.dds().inspectWwmiTextureHint(resolved)
 		return hint != nil && hint.SRGB && isLikelyWwmiDiffuse(*hint)
 	})
 }
@@ -310,7 +310,7 @@ func attachWwmiDumpTextures(
 		if cached, ok := hintCache[resolved]; ok {
 			return cached
 		}
-		hint := inspectWwmiTextureHint(resolved)
+		hint := inputFiles.dds().inspectWwmiTextureHint(resolved)
 		hintCache[resolved] = hint
 		return hint
 	}
@@ -494,7 +494,7 @@ func keepLikelyDiffuseAssignments(
 	return kept
 }
 
-func inspectWwmiTextureHint(filePath string) *wwmiTextureHint {
+func (d ddsDecoder) inspectWwmiTextureHint(filePath string) *wwmiTextureHint {
 	info, err := os.Stat(filePath)
 	if err != nil {
 		return nil
@@ -562,7 +562,7 @@ func inspectWwmiTextureHint(filePath string) *wwmiTextureHint {
 
 	// The hint samples a bounded number of texels, so even an 8K atlas without
 	// mips is cheap to analyze, and ranking it against other dumps needs the result.
-	decoded, decodeErr := decodeModelViewerDDSHint(filePath, size)
+	decoded, decodeErr := d.decodeHint(filePath, size)
 	if decodeErr != nil {
 		if texturePixelCount(width, height) > uint64(maxHintDecodeArea) || size > maxHintDecodeBytes {
 			return unanalyzed

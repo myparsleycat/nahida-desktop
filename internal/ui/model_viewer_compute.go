@@ -420,7 +420,7 @@ func (c *viewerCompute) computeFrame(poseFrame int, phase float64, weights []flo
 			result.tangentUsable = usable
 		}
 		if mesh.recordStride != 0 && !authoredOutline && mesh.vertexCount > 0 {
-			normals := averagedNormalsStrided(current, current[3:], 6)
+			normals := c.kernel.AverageRecordNormals(current)
 			for vertex := range mesh.vertexCount {
 				at := result.extra[vertex*viewerVertexExtraStride+16:]
 				for axis, value := range normals[vertex*3 : vertex*3+3] {

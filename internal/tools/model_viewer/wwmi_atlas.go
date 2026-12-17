@@ -332,11 +332,11 @@ func newWwmiAtlasInspector(
 			return wwmiAtlas{}
 		}
 		remaining -= info.Size() * 2
-		hint := inspectWwmiTextureHint(path)
+		hint := paths.modFiles().dds().inspectWwmiTextureHint(path)
 		if hint == nil || hint.Area > maxHintDecodeArea || !isLikelyWwmiDiffuse(*hint) {
 			return wwmiAtlas{}
 		}
-		pixels, err := decodeModelViewerDDSHint(path, hint.Bytes)
+		pixels, err := paths.modFiles().dds().decodeHint(path, hint.Bytes)
 		if err != nil {
 			return wwmiAtlas{}
 		}

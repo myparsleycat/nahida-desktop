@@ -41,6 +41,7 @@ type ComputeDeformer struct {
 	vertexCount   int
 	keepsTangents bool
 	compute       computeKernel
+	normals       normalWorkspace
 }
 
 // NewComputeDeformer reads the sources of deformer through read and binds the kernel of its kind.
@@ -56,7 +57,11 @@ func (t *Service) NewComputeDeformer(
 	ctx context.Context,
 	deformer ModelViewerComputeDeformerTransport,
 ) (*ComputeDeformer, error) {
-	return newComputeDeformer(ctx, deformer, t.ReadResource, t.skinning)
+	kernel, err := newComputeDeformer(ctx, deformer, t.ReadResource, t.skinning)
+	if err == nil && deformer.Kind == modelViewerFrameRecordsKind {
+		kernel.normals.proc = t.nativeKernels().normals
+	}
+	return kernel, err
 }
 
 func newComputeDeformer(

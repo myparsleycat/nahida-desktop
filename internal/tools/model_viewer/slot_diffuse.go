@@ -51,7 +51,7 @@ func attachSlotBoundDiffuse(inputFiles *modFiles, meshes []modelViewerDirectMesh
 		}
 		hint, cached := hints[resolved]
 		if !cached {
-			hint = inspectWwmiTextureHint(resolved)
+			hint = inputFiles.dds().inspectWwmiTextureHint(resolved)
 			hints[resolved] = hint
 		}
 		return hint
@@ -81,7 +81,7 @@ func attachSlotBoundDiffuse(inputFiles *modFiles, meshes []modelViewerDirectMesh
 		}
 		normal, cached := normalMaps[resolved]
 		if !cached {
-			normal = isModelViewerNormalMap(resolved)
+			normal = inputFiles.dds().isNormalMap(resolved)
 			normalMaps[resolved] = normal
 		}
 		return normal
@@ -314,12 +314,12 @@ func replaceNormalMapDiffuse(
 
 // Normal maps center X and Y and either omit Z or store it near full blue.
 // Sparse extreme texels must not disqualify an otherwise flat RGB normal map.
-func isModelViewerNormalMap(path string) bool {
+func (d ddsDecoder) isNormalMap(path string) bool {
 	info, err := os.Stat(path)
 	if err != nil {
 		return false
 	}
-	decoded, err := decodeModelViewerDDSHint(path, info.Size())
+	decoded, err := d.decodeHint(path, info.Size())
 	if err != nil {
 		return false
 	}

@@ -1317,12 +1317,12 @@ func (t *Service) serveModelViewerOverlayTextures(
 			return readModelViewerOverlayImage(loadCtx, path)
 		}
 		if isDDS || imageType == modelViewerOverlayDDSType {
-			if _, err := inspectModelViewerDDS(ctx, path); err != nil {
+			if _, err := files.dds().inspect(ctx, path); err != nil {
 				return "", err
 			}
 			imageType = "image/png"
 			load = func(loadCtx context.Context) ([]byte, error) {
-				return prepareModelViewerDDSFallback(loadCtx, path, 0)
+				return files.dds().prepareFallback(loadCtx, path, 0)
 			}
 		}
 		url, err := t.protocol.StoreMemoryLoaderWithContentType(

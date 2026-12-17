@@ -553,7 +553,7 @@ func (m *viewerMesh) tangentOutline() bool {
 // outline, or the normals averaged across seams.
 func viewerOutline(tangentOutline bool, positions, normals, tangents []float32) []float32 {
 	if !tangentOutline {
-		return averagedNormals(positions, normals)
+		return modelviewer.AveragedNormals(positions, normals)
 	}
 	vertices := len(positions) / 3
 	outline := make([]float32, vertices*3)
@@ -629,63 +629,6 @@ func meanNormal(normals []float32) vec3 {
 		return vec3{0, 0, 1}
 	}
 	return sum.normalize()
-}
-
-// averagedNormals averages the normals of vertices at the same position. Vertices split along UV seams carry
-// different normals, which would tear an outline hull open along every seam.
-func averagedNormals(positions, normals []float32) []float32 {
-	return averagedNormalsStrided(positions, normals, 3)
-}
-
-func averagedNormalsStrided(positions, normals []float32, stride int) []float32 {
-	type key [3]int64
-	at := func(v int) key {
-		var k key
-		for i := range 3 {
-			k[i] = int64(math.Round(float64(positions[v*stride+i]) * 1e5))
-		}
-		return k
-	}
-	vertices := len(positions) / stride
-	// An open-addressed table: a Go map hashing the three-word key costs most of a mesh's decode.
-	size := 1
-	for size < vertices*2 {
-		size <<= 1
-	}
-	slotKeys := make([]key, size)
-	slotGroups := make([]int32, size)
-	for i := range slotGroups {
-		slotGroups[i] = -1
-	}
-	groups := make([]int32, vertices)
-	var sums []vec3
-	for v := range vertices {
-		k := at(v)
-		hash := uint64(k[0])*0x9e3779b97f4a7c15 ^ uint64(k[1])*0xc2b2ae3d27d4eb4f ^ uint64(k[2])*0x165667b19e3779f9
-		slot := int((hash ^ hash>>29) & uint64(size-1))
-		for slotGroups[slot] >= 0 && slotKeys[slot] != k {
-			slot = (slot + 1) & (size - 1)
-		}
-		group := slotGroups[slot]
-		if group < 0 {
-			group = int32(len(sums))
-			slotKeys[slot], slotGroups[slot] = k, group
-			sums = append(sums, vec3{})
-		}
-		groups[v] = group
-		sums[group] = sums[group].add(
-			vec3{float64(normals[v*stride]), float64(normals[v*stride+1]), float64(normals[v*stride+2])},
-		)
-	}
-	for i := range sums {
-		sums[i] = sums[i].normalize()
-	}
-	averaged := make([]float32, vertices*3)
-	for v, group := range groups {
-		n := sums[group]
-		averaged[v*3], averaged[v*3+1], averaged[v*3+2] = float32(n[0]), float32(n[1]), float32(n[2])
-	}
-	return averaged
 }
 
 // baseGeometryKey names the base positions with no shape target applied.

@@ -70,6 +70,36 @@ func TestMatchCharacterOriginal(t *testing.T) {
 	}
 }
 
+func TestOriginalMatchCellOrder(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		far  float32
+	}{
+		{"dense", 0.1}, {"sparse", 1000000},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// The first UV match in cell order wins, even when the next cell has a closer vertex.
+			parts := []CharacterOriginalPart{
+				originalTestPart(OriginalRoleBody, 0.0001, 0.4),
+				originalTestPart(OriginalRoleBody, -0.001, 0.4),
+				originalTestPart(OriginalRoleBody, tc.far, 0.8),
+			}
+			original := &CharacterOriginal{Game: "ZZMI", Parts: parts}
+			match, err := MatchCharacterOriginal(t.Context(), original, []OriginalMatchMesh{
+				{Positions: parts[0].Positions, UVs: parts[0].UVs},
+				{Positions: parts[0].Positions},
+				{Positions: parts[2].Positions, UVs: parts[2].UVs},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(match.Sources, []int{1, 0, 2}) {
+				t.Fatalf("match sources = %v", match.Sources)
+			}
+		})
+	}
+}
+
 // A mod that draws its own eye hides the eyelid shadow split from the original eye too, though it covers only the
 // iris.
 func TestMatchCharacterOriginalSplitEyeCoveredTogether(t *testing.T) {

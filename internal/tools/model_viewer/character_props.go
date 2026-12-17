@@ -64,11 +64,11 @@ func (t *Service) loadCharacterProps(
 	if err != nil {
 		return err
 	}
-	return m.readProps(data, entry.SHA256)
+	return t.readProps(m, data, entry.SHA256)
 }
 
-func (m *CharacterMotion) readProps(data []byte, digest string) error {
-	glb, err := gunzipCharacterMotion(data, characterOriginalMaxGLB)
+func (t *Service) readProps(m *CharacterMotion, data []byte, digest string) error {
+	glb, err := t.gunzipGLB(data, characterOriginalMaxGLB, "character motion")
 	if err != nil {
 		return err
 	}

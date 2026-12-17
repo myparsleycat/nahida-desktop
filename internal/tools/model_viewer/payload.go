@@ -25,6 +25,7 @@ func prepareModelViewerPayload(
 	progress LoadProgressFunc,
 ) ([]modelViewerMeshPayload, map[string]modelViewerTexturePayload, modelViewerTextureRunStats, error) {
 	settings := modelViewerTextureSettings{
+		decoder:         prepared.cache.modFiles().dds(),
 		TextureFormat:   "jpeg-safe",
 		JPEGQuality:     85,
 		MaterialProfile: transport.MaterialProfile,
@@ -299,7 +300,7 @@ func (t *Service) storeModelViewerTexture(
 		"image/png",
 		options.files.guard(func(loadCtx context.Context) ([]byte, error) {
 			startedAt := time.Now()
-			data, loadErr := prepareModelViewerDDSFallback(
+			data, loadErr := options.files.dds().prepareFallback(
 				loadCtx,
 				texture.Path,
 				options.ddsPreviewPreferredDimension,

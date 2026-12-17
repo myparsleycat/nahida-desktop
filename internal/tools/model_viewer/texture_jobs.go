@@ -14,6 +14,7 @@ import (
 )
 
 type modelViewerTextureSettings struct {
+	decoder         ddsDecoder
 	TextureFormat   string
 	JPEGQuality     int
 	MaterialProfile ModelViewerMaterialProfile
@@ -219,7 +220,7 @@ func runModelViewerTextureJobs(
 		metadata, exists := directPaths[pathKey]
 		if !exists && !failedDirectPaths[pathKey] {
 			var err error
-			metadata, err = inspectModelViewerDDS(ctx, job.path)
+			metadata, err = settings.decoder.inspect(ctx, job.path)
 			if err != nil {
 				fail(fmt.Errorf(
 					"inspect DDS texture path=%q resource=%q role=%q: %w",
@@ -385,7 +386,7 @@ hashDispatch:
 					continue
 				}
 				group.decodes++
-				decoded, err := decodeModelViewerTextureSource(ctx, group.path)
+				decoded, err := settings.decoder.decodeTextureSource(ctx, group.path)
 				if err != nil {
 					fail(fmt.Errorf(
 						"decode texture path=%q resource=%q role=%q: %w",

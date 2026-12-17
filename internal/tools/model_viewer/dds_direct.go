@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"image"
 	"io"
 	"os"
 	"strings"
@@ -43,8 +44,8 @@ type modelViewerDDSMetadata struct {
 	AutoOutlineMask  bool
 }
 
-func prepareModelViewerDDSFallback(ctx context.Context, path string, maxDimension uint32) ([]byte, error) {
-	decoded, err := decodeModelViewerDDSFallbackSource(ctx, path, maxDimension)
+func (d ddsDecoder) prepareFallback(ctx context.Context, path string, maxDimension uint32) ([]byte, error) {
+	decoded, err := d.fallbackSource(ctx, path, maxDimension)
 	if err != nil {
 		return nil, err
 	}
@@ -63,13 +64,13 @@ func prepareModelViewerDDSFallback(ctx context.Context, path string, maxDimensio
 	return prepared.bytes, nil
 }
 
-func decodeModelViewerDDSFallbackSource(
+func (d ddsDecoder) fallbackSource(
 	ctx context.Context,
 	path string,
 	maxDimension uint32,
 ) (*modelViewerDecodedTexture, error) {
 	if maxDimension == 0 {
-		return decodeModelViewerTextureSource(ctx, path)
+		return d.decodeTextureSource(ctx, path)
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -86,7 +87,7 @@ func decodeModelViewerDDSFallbackSource(
 	if err != nil {
 		return nil, err
 	}
-	rgba, err := decodeModelViewerDDSWithMip(
+	rgba, err := d.decodeWithMip(
 		path,
 		info.Size(),
 		func(width, height, mipmaps uint32) (uint32, uint32, uint32) {
@@ -268,21 +269,10 @@ func readModelViewerDDSDecimatedMip(
 	if !ok {
 		return nil, fmt.Errorf("unsupported DDS preview format: %v", format)
 	}
-	headerBytes, err := modelViewerDDSHeaderBytes(file)
+	offset, err := ddsMipOffset(file, plan.baseWidth, plan.baseHeight, plan.sourceMip, blockBytes)
 	if err != nil {
 		return nil, err
 	}
-	offset := int64(headerBytes)
-	width, height := plan.baseWidth, plan.baseHeight
-	for range plan.sourceMip {
-		mipBytes := modelViewerDDSMipBytes(width, height, blockBytes)
-		if mipBytes > uint64(maxModelViewerBufferFileBytes) {
-			return nil, fmt.Errorf("DDS preview source mip is too large")
-		}
-		offset += int64(mipBytes)
-		width, height = max(1, width/2), max(1, height/2)
-	}
-
 	sourceBlocksX := modelViewerDDSBlocks(plan.sourceWidth)
 	sourceBlocksY := modelViewerDDSBlocks(plan.sourceHeight)
 	targetBlocksX := modelViewerDDSBlocks(plan.width)
@@ -331,6 +321,58 @@ func readModelViewerDDSDecimatedMip(
 		}
 	}
 	return output, nil
+}
+
+func ddsMipOffset(file *os.File, width, height, mip uint32, blockBytes int) (int64, error) {
+	headerBytes, err := modelViewerDDSHeaderBytes(file)
+	if err != nil {
+		return 0, err
+	}
+	offset := int64(headerBytes)
+
+	for range mip {
+		mipBytes := modelViewerDDSMipBytes(width, height, blockBytes)
+		if mipBytes > uint64(maxModelViewerBufferFileBytes) {
+			return 0, fmt.Errorf("DDS preview source mip is too large")
+		}
+		offset += int64(mipBytes)
+		width, height = max(1, width/2), max(1, height/2)
+	}
+
+	return offset, nil
+}
+
+func (d ddsDecoder) decodeBC7(
+	file *os.File,
+	size int64,
+	meta ddsutil.DdsMetadata,
+	mip, targetWidth, targetHeight uint32,
+) (*image.NRGBA, error) {
+	const blockBytes = 16
+	offset, err := ddsMipOffset(file, meta.Width, meta.Height, mip, blockBytes)
+	if err != nil {
+		return nil, err
+	}
+	width, height := ddsutil.MipDimension(meta.Width, mip), ddsutil.MipDimension(meta.Height, mip)
+	if offset > size || modelViewerDDSMipBytes(width, height, blockBytes) > uint64(size-offset) {
+		return nil, ddsutil.ErrShortFile
+	}
+
+	row := make([]byte, modelViewerDDSBlocks(width)*blockBytes)
+	out := image.NewNRGBA(image.Rect(0, 0, int(targetWidth), int(targetHeight)))
+	previous := ^uint32(0)
+	for y := range targetHeight {
+		srcY := uint32(uint64(y) * uint64(height) / uint64(targetHeight))
+		if block := srcY / 4; block != previous {
+			if _, err := file.ReadAt(row, offset+int64(block)*int64(len(row))); err != nil {
+				return nil, err
+			}
+			previous = block
+		}
+		start := int(y) * out.Stride
+		d.decodeBC7Row(row, width, out.Pix[start:start+out.Stride], srcY%4)
+	}
+	return out, nil
 }
 
 func modelViewerDDSHeaderBytes(file *os.File) (int, error) {
@@ -386,7 +428,7 @@ func encodeModelViewerDDSSurface(ctx context.Context, surface *ddsutil.Surface) 
 	return output.Bytes(), ctx.Err()
 }
 
-func inspectModelViewerDDS(ctx context.Context, path string) (modelViewerDDSMetadata, error) {
+func (d ddsDecoder) inspect(ctx context.Context, path string) (modelViewerDDSMetadata, error) {
 	if err := ctx.Err(); err != nil {
 		return modelViewerDDSMetadata{}, err
 	}
@@ -421,7 +463,7 @@ func inspectModelViewerDDS(ctx context.Context, path string) (modelViewerDDSMeta
 	autoInvertAlpha, autoCoverageMask, autoOutlineMask := false, false, false
 	if modelViewerDDSFormatHasAlpha(format) {
 		mipmap, width, height := wwmiHintMipmap(metadata.Width, metadata.Height, metadata.Mipmaps)
-		rgba, decodeErr := decodeModelViewerDDSMip(reader, mipmap, width, height)
+		rgba, decodeErr := d.decodeMip(file, info.Size(), reader, mipmap, width, height)
 		if decodeErr == nil {
 			autoInvertAlpha = modelViewerTextureShouldInvertAlpha("", analyzeModelViewerTexture(rgba))
 			autoCoverageMask = modelViewerTextureIsCoverageMask(rgba)

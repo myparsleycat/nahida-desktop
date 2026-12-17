@@ -20,6 +20,7 @@ import (
 )
 
 type modFiles struct {
+	decoder   ddsDecoder
 	ctx       context.Context
 	root      string
 	requested string
@@ -32,6 +33,13 @@ type modFiles struct {
 	bytes     int64
 	used      bool
 	failure   error
+}
+
+func (s *modFiles) dds() ddsDecoder {
+	if s == nil {
+		return 0
+	}
+	return s.decoder
 }
 
 type decodedModFile struct {

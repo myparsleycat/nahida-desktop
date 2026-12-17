@@ -11,7 +11,7 @@ func BenchmarkPrepareModelViewerDDSPreview(b *testing.B) {
 	const width, height = uint32(8192), uint32(8192)
 	data := make([]byte, int(modelViewerDDSMipBytes(width, height, 16)))
 	path := writeModelViewerDDSurface(b, width, height, ddsutil.BC7RgbaUnorm, data)
-	metadata, err := inspectModelViewerDDS(context.Background(), path)
+	metadata, err := goDDS.inspect(context.Background(), path)
 	if err != nil {
 		b.Fatal(err)
 	}

@@ -301,7 +301,7 @@ func classifyEFMIMaterialMap(inputFiles *modFiles, resource, file, modDir string
 	if err != nil {
 		return ""
 	}
-	decoded, err := decodeModelViewerDDSHint(path, info.Size())
+	decoded, err := inputFiles.dds().decodeHint(path, info.Size())
 	if err != nil {
 		return ""
 	}
@@ -327,7 +327,7 @@ func classifyEFMIRampMap(inputFiles *modFiles, file, modDir string) string {
 	if err != nil {
 		return ""
 	}
-	decoded, err := decodeModelViewerDDSHint(path, info.Size())
+	decoded, err := inputFiles.dds().decodeHint(path, info.Size())
 	if err != nil || !efmiIsDiffRamp(decoded) {
 		return ""
 	}

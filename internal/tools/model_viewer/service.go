@@ -29,6 +29,7 @@ type Service struct {
 	importerForModPath     func(context.Context, string) (string, error)
 	download               *infra.Download
 	skinning               func() skinningProcs
+	kernels                func() viewerKernels
 	// motionFiles admits one character motion download or cache prune at a time, so two viewers never write the
 	// same file and a prune never removes a download in progress.
 	motionFiles chan struct{}
@@ -89,6 +90,25 @@ func (t *Service) BlenderLink() *BlenderLink { return t.blenderLink }
 func (t *Service) UseAppData(data *appdata.Store) { t.appData = data }
 
 func (t *Service) UseNativeCompute(library *nativecompute.Library) {
+	t.kernels = sync.OnceValue(func() viewerKernels {
+		lookup := func(name string) uintptr {
+			proc, err := library.Lookup(name)
+			if err != nil && t.log != nil {
+				_ = infra.ReportError(
+					t.log,
+					err,
+					"ModelViewer.kernel",
+					infra.Diagnostic{Operation: name, Severity: infra.DiagnosticWarn},
+				)
+			}
+			return proc
+		}
+		return viewerKernels{
+			gunzip:  lookup("gunzip_glb"),
+			bc7:     ddsDecoder(lookup("decode_bc7_row")),
+			normals: lookup("average_record_normals"),
+		}
+	})
 	t.skinning = sync.OnceValue(func() skinningProcs {
 		frames, err := lookupSkinningFrames(library)
 		if err != nil && t.log != nil {
@@ -98,6 +118,13 @@ func (t *Service) UseNativeCompute(library *nativecompute.Library) {
 		}
 		return frames
 	})
+}
+
+func (t *Service) nativeKernels() viewerKernels {
+	if t.kernels == nil {
+		return viewerKernels{}
+	}
+	return t.kernels()
 }
 
 // ReadResource returns the bytes behind a geometry, texture or position URL of a loaded transport.

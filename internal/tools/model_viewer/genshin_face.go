@@ -318,10 +318,11 @@ func (o *CharacterOriginal) FacePositions(part CharacterOriginalPart, morphs []V
 					radius = originalHeadCell
 				}
 				cell := motionCell(float32(at[0]), float32(at[1]), float32(at[2]), originalHeadCell)
-				forNeighbours(grid, cell, func(other int32) {
+				forNeighbours(grid, cell, func(other int32) bool {
 					if d := squaredDistance(at, base[other]); d <= radius*radius && d < distance {
 						index, distance = int(other), d
 					}
+					return false
 				})
 				if distance > originalCoverCell*originalCoverCell {
 					continue

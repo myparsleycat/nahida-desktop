@@ -19,9 +19,9 @@ import (
 	"nahida.live/desktop/internal/nativecompute"
 )
 
-func TestPackedSkinningBundledKernelMatchesGo(t *testing.T) {
-	t.Parallel()
-	const cacheEnv = "NAHIDA_TEST_PACKED_SKINNING_CACHE"
+func bundledViewerService(t *testing.T) *Service {
+	t.Helper()
+	const cacheEnv = "NAHIDA_TEST_VIEWER_KERNEL_CACHE"
 	cache := os.Getenv(cacheEnv)
 	if cache == "" {
 		// Windows keeps the DLL file locked until the subprocess exits.
@@ -29,12 +29,12 @@ func TestPackedSkinningBundledKernelMatchesGo(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		cmd := exec.CommandContext(t.Context(), exe, "-test.run=^TestPackedSkinningBundledKernelMatchesGo$")
+		cmd := exec.CommandContext(t.Context(), exe, "-test.run=^"+t.Name()+"$")
 		cmd.Env = append(cmd.Environ(), cacheEnv+"="+t.TempDir())
 		if output, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("packed skinning subprocess: %v\n%s", err, output)
+			t.Fatalf("viewer kernel subprocess: %v\n%s", err, output)
 		}
-		return
+		return nil
 	}
 	store, err := appdata.Open(cache)
 	if err != nil {
@@ -44,6 +44,15 @@ func TestPackedSkinningBundledKernelMatchesGo(t *testing.T) {
 	service := New()
 	service.UseAppData(store)
 	service.UseNativeCompute(nativecompute.New(store, nil))
+	return service
+}
+
+func TestPackedSkinningBundledKernelMatchesGo(t *testing.T) {
+	t.Parallel()
+	service := bundledViewerService(t)
+	if service == nil {
+		return
+	}
 	available := cpu.X86.HasAVX && cpu.X86.HasF16C
 	procs := service.skinning()
 	if (procs.legacy != 0) != available || (procs.variants != 0) != available || (procs.efmi != 0) != available {

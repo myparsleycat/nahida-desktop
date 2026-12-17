@@ -249,6 +249,117 @@ type OriginalMatch struct {
 	GenshinMaterials []GenshinMaterialMatch
 }
 
+type originalVertex struct {
+	position [3]float32
+	uv       [2]float32
+	part     int32
+}
+
+type originalGrid struct {
+	vertices     []originalVertex
+	origin, size [3]int32
+	offsets      []uint32
+	sparse       map[[3]int32][]int32
+}
+
+// Two empty cells on each side let a query one cell outside the occupied
+// bounds read all three Z cells as one range, in the original traversal order.
+func indexOriginalVertices(parts []CharacterOriginalPart, radius float64) originalGrid {
+	total := 0
+	for _, part := range parts {
+		if part.Role != OriginalRoleOverlay {
+			total += len(part.Positions) / 3
+		}
+	}
+	vertices := make([]originalVertex, 0, total)
+	cells := make([][3]int32, 0, total)
+	var lo, hi [3]int32
+	for axis := range 3 {
+		lo[axis], hi[axis] = math.MaxInt32, math.MinInt32
+	}
+	for p, part := range parts {
+		if part.Role == OriginalRoleOverlay {
+			continue
+		}
+		for v := range len(part.Positions) / 3 {
+			at := [3]float32(part.Positions[v*3:])
+			cell := motionCell(at[0], at[1], at[2], radius)
+			for axis, x := range cell {
+				lo[axis] = min(lo[axis], x)
+				hi[axis] = max(hi[axis], x)
+			}
+			item := originalVertex{part: int32(p), position: at}
+			if len(part.UVs) >= v*2+2 {
+				item.uv = [2]float32(part.UVs[v*2:])
+			}
+			vertices = append(vertices, item)
+			cells = append(cells, cell)
+		}
+	}
+
+	// Bound the offset table to 16 MiB and avoid dense storage for sparse models.
+	limit := min(4<<20, max(4096, total*64))
+	var grid originalGrid
+	count := 1
+	for axis := range 3 {
+		span := int64(hi[axis]) - int64(lo[axis]) + 5
+		if span <= 0 || span > int64(limit/count) || lo[axis] < math.MinInt32+2 || hi[axis] > math.MaxInt32-2 {
+			sparse := make(map[[3]int32][]int32)
+			for i, cell := range cells {
+				sparse[cell] = append(sparse[cell], int32(i))
+			}
+			return originalGrid{sparse: sparse, vertices: vertices}
+		}
+		grid.origin[axis] = lo[axis] - 2
+		grid.size[axis] = int32(span)
+		count *= int(span)
+	}
+
+	offsets := make([]uint32, count+1)
+	slot := func(cell [3]int32) int32 {
+		x, y, z := cell[0]-grid.origin[0], cell[1]-grid.origin[1], cell[2]-grid.origin[2]
+		return (x*grid.size[1]+y)*grid.size[2] + z
+	}
+	for _, cell := range cells {
+		offsets[slot(cell)]++
+	}
+	for i := range count {
+		offsets[i+1] += offsets[i]
+	}
+
+	// Fill backwards to preserve input order for tied matches. Each cell's end becomes its start.
+	grid.vertices = make([]originalVertex, total)
+	for i := total - 1; i >= 0; i-- {
+		index := slot(cells[i])
+		offsets[index]--
+		grid.vertices[offsets[index]] = vertices[i]
+	}
+	grid.offsets = offsets
+	return grid
+}
+
+func (g *originalGrid) search(cell [3]int32, visit func(int32) bool) bool {
+	if g.sparse != nil {
+		return forNeighbours(g.sparse, cell, visit)
+	}
+	x, y, z := cell[0]-g.origin[0], cell[1]-g.origin[1], cell[2]-g.origin[2]
+	if x < 1 || x >= g.size[0]-1 || y < 1 || y >= g.size[1]-1 || z < 1 || z >= g.size[2]-1 {
+		return false
+	}
+	for i := x - 1; i <= x+1; i++ {
+		for j := y - 1; j <= y+1; j++ {
+			start := (i*g.size[1]+j)*g.size[2] + z - 1
+			end := g.offsets[start+3]
+			for index := g.offsets[start]; index < end; index++ {
+				if visit(int32(index)) {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
 // MatchCharacterOriginal finds the original parts a mod does not cover and the original material behind each mod
 // mesh. A mesh whose vertices coincide with a part in position and UV takes its material; otherwise a clear
 // majority of nearby original vertices decides. Hair drawn separately can keep its geometry even if a nearby
@@ -269,35 +380,16 @@ func MatchCharacterOriginal(
 	// Endfield mod buffers can lay out UVs differently from Warfarin's model, so a Warfarin texture fits only the
 	// meshes whose UVs agree with it.
 	placeVotes := original.Game != "EFMI"
-	type vertex struct {
-		part int32
-		uv   [2]float32
-	}
-	var vertices []vertex
-	var positions []float32
-	grid := map[[3]int32][]int32{}
+	grid := indexOriginalVertices(original.Parts, coverCell)
+	vertices := grid.vertices
 	separateDraws := originalSeparateDraws[original.Game]
 	hairParts := map[string][]int{}
 	browVertices := make([][]int32, len(meshes))
 	headForms := make([]string, len(meshes))
 	for p, part := range original.Parts {
-		if part.Role == OriginalRoleOverlay {
-			continue
-		}
 		// Genshin's Bang mesh has its own draw, while hair materials within Body share the body's buffers.
 		if part.Role == OriginalRoleHair && (separateDraws || original.Game == "GIMI" && part.Mesh == "Bang") {
 			hairParts[part.Mesh] = append(hairParts[part.Mesh], p)
-		}
-		for v := range len(part.Positions) / 3 {
-			at := part.Positions[v*3 : v*3+3]
-			cell := motionCell(at[0], at[1], at[2], coverCell)
-			grid[cell] = append(grid[cell], int32(len(vertices)))
-			item := vertex{part: int32(p)}
-			if len(part.UVs) >= v*2+2 {
-				item.uv = [2]float32{part.UVs[v*2], part.UVs[v*2+1]}
-			}
-			vertices = append(vertices, item)
-			positions = append(positions, at...)
 		}
 	}
 	drawn := map[string]bool{}
@@ -325,8 +417,8 @@ func MatchCharacterOriginal(
 			cell := motionCell(at[0], at[1], at[2], coverCell)
 			nearest, nearestDistance := int32(-1), float32(math.Inf(1))
 			matched := int32(-1)
-			forNeighbours(grid, cell, func(index int32) {
-				o := positions[index*3 : index*3+3]
+			grid.search(cell, func(index int32) bool {
+				o := vertices[index].position
 				dx, dy, dz := o[0]-at[0], o[1]-at[1], o[2]-at[2]
 				distance := dx*dx + dy*dy + dz*dz
 				if checkForm && float64(distance) <= headCell*headCell &&
@@ -342,6 +434,7 @@ func MatchCharacterOriginal(
 					abs32(vertices[index].uv[1]-uv[1]) <= originalSameUV {
 					matched = index
 				}
+				return false
 			})
 			if matched >= 0 {
 				same[vertices[matched].part]++
@@ -558,23 +651,16 @@ func MatchCharacterOriginal(
 // character differ in height and build, so the form whose original covers the most of a mod is the one it replaces.
 func OriginalCoverage(original *CharacterOriginal, meshes []OriginalMatchMesh) float64 {
 	radius := originalCoverCell * modUnitsPerMetre(original.Game)
-	grid := map[[3]int32][]int32{}
-	var positions []float32
-	for _, part := range original.Parts {
-		if part.Role == OriginalRoleOverlay {
-			continue
-		}
-		for v := 0; v+2 < len(part.Positions); v += 3 {
-			at := part.Positions[v : v+3]
-			cell := motionCell(at[0], at[1], at[2], radius)
-			grid[cell] = append(grid[cell], int32(len(positions)/3))
-			positions = append(positions, at...)
-		}
-	}
+	grid := indexOriginalVertices(original.Parts, radius)
+	r := float32(radius)
 	covered, count := 0, 0
 	for _, mesh := range meshes {
 		for v := 0; v+2 < len(mesh.Positions); v += 3 {
-			if within(grid, positions, mesh.Positions[v:v+3], float32(radius)) {
+			at := mesh.Positions[v : v+3]
+			cell := motionCell(at[0], at[1], at[2], float64(r))
+			if grid.search(cell, func(i int32) bool {
+				return withinRadius(grid.vertices[i].position, at, r)
+			}) {
 				covered++
 			}
 			count++
@@ -603,28 +689,33 @@ func coveredShare(
 }
 
 func within(grid map[[3]int32][]int32, positions, at []float32, radius float32) bool {
-	found := false
-	forNeighbours(grid, motionCell(at[0], at[1], at[2], float64(radius)), func(index int32) {
-		if found {
-			return
-		}
-		o := positions[index*3 : index*3+3]
-		dx, dy, dz := o[0]-at[0], o[1]-at[1], o[2]-at[2]
-		found = dx*dx+dy*dy+dz*dz <= radius*radius
+	if len(grid) == 0 {
+		return false
+	}
+	cell := motionCell(at[0], at[1], at[2], float64(radius))
+	return forNeighbours(grid, cell, func(index int32) bool {
+		return withinRadius([3]float32(positions[index*3:]), at, radius)
 	})
-	return found
 }
 
-func forNeighbours(grid map[[3]int32][]int32, cell [3]int32, visit func(int32)) {
+func withinRadius(o [3]float32, at []float32, radius float32) bool {
+	dx, dy, dz := o[0]-at[0], o[1]-at[1], o[2]-at[2]
+	return dx*dx+dy*dy+dz*dz <= radius*radius
+}
+
+func forNeighbours(grid map[[3]int32][]int32, cell [3]int32, visit func(int32) bool) bool {
 	for dx := int32(-1); dx <= 1; dx++ {
 		for dy := int32(-1); dy <= 1; dy++ {
 			for dz := int32(-1); dz <= 1; dz++ {
 				for _, index := range grid[[3]int32{cell[0] + dx, cell[1] + dy, cell[2] + dz}] {
-					visit(index)
+					if visit(index) {
+						return true
+					}
 				}
 			}
 		}
 	}
+	return false
 }
 
 func argmax(values []int) int {

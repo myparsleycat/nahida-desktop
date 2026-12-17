@@ -423,14 +423,14 @@ func TestModelViewerTextureRejectsMaxUint32Dimensions(t *testing.T) {
 	if _, err := decodeModelViewerDDS(ddsHeader); err == nil || !strings.Contains(err.Error(), "input safety limit") {
 		t.Fatalf("oversized DDS in-memory decode err = %v", err)
 	}
-	if _, err := decodeModelViewerDDSFile(
+	if _, err := goDDS.decodeFile(
 		ddsPath,
 		int64(len(ddsHeader)),
 	); err == nil ||
 		!strings.Contains(err.Error(), "input safety limit") {
 		t.Fatalf("oversized DDS decode err = %v", err)
 	}
-	if _, err := decodeModelViewerDDSHint(
+	if _, err := goDDS.decodeHint(
 		ddsPath,
 		int64(len(ddsHeader)),
 	); err == nil ||
@@ -913,7 +913,7 @@ func TestDecodeModelViewerDDSFileUsesEmbeddedPreviewMip(t *testing.T) {
 	if err := os.WriteFile(path, raw, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	decoded, err := decodeModelViewerDDSFile(path, int64(len(raw)))
+	decoded, err := goDDS.decodeFile(path, int64(len(raw)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -931,7 +931,7 @@ func TestDecodeModelViewerDDSFileStreamsLastAvailableMip(t *testing.T) {
 	if err := os.WriteFile(path, raw, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	decoded, err := decodeModelViewerDDSFile(path, int64(len(raw)))
+	decoded, err := goDDS.decodeFile(path, int64(len(raw)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -950,7 +950,7 @@ func TestDecodeModelViewerDDSFileDoesNotFallbackFromTruncatedSelectedMip(t *test
 	if err := os.WriteFile(path, raw, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := decodeModelViewerDDSFile(path, int64(len(raw))); err == nil {
+	if _, err := goDDS.decodeFile(path, int64(len(raw))); err == nil {
 		t.Fatal("truncated selected mip unexpectedly decoded or fell back to mip 0")
 	}
 }

@@ -2,6 +2,8 @@
 
 mod bc7;
 mod bcn;
+mod decode;
+mod normals;
 mod packed_skinning;
 
 #[unsafe(no_mangle)]

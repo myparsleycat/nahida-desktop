@@ -2,14 +2,12 @@ package modelviewer
 
 import (
 	"bytes"
-	"compress/gzip"
 	"context"
 	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"image"
-	"io"
 	"math"
 	"path/filepath"
 	"slices"
@@ -234,7 +232,7 @@ func (t *Service) LoadCharacterOriginal(
 func (t *Service) prepareCharacterOriginal(
 	ctx context.Context, data []byte, game string, progress CharacterFileProgress,
 ) (*CharacterOriginal, error) {
-	original, err := parseCharacterOriginal(data, game)
+	original, err := t.parseCharacterOriginal(data, game)
 	if err != nil {
 		return nil, fmt.Errorf("parse character original: %w", err)
 	}
@@ -347,7 +345,7 @@ func (t *Service) pruneCharacterOriginalCache(ctx context.Context) {
 			if err != nil {
 				continue
 			}
-			textures, err := characterOriginalTextureFiles(data)
+			textures, err := t.characterOriginalTextureFiles(data)
 			if err != nil {
 				continue
 			}
@@ -362,17 +360,10 @@ func (t *Service) pruneCharacterOriginalCache(ctx context.Context) {
 	}
 }
 
-func readCharacterOriginalGLB(compressed []byte) (*characterGLTF, []byte, error) {
-	reader, err := gzip.NewReader(bytes.NewReader(compressed))
+func (t *Service) readCharacterOriginalGLB(compressed []byte) (*characterGLTF, []byte, error) {
+	glb, err := t.gunzipGLB(compressed, characterOriginalMaxGLB, "character original")
 	if err != nil {
 		return nil, nil, err
-	}
-	glb, err := io.ReadAll(io.LimitReader(reader, characterOriginalMaxGLB+1))
-	if err != nil {
-		return nil, nil, err
-	}
-	if len(glb) > characterOriginalMaxGLB {
-		return nil, nil, errors.New("character original is too large")
 	}
 	doc, bin, err := splitCharacterGLB(glb)
 	if err != nil {
@@ -384,8 +375,8 @@ func readCharacterOriginalGLB(compressed []byte) (*characterGLTF, []byte, error)
 	return doc, bin, nil
 }
 
-func characterOriginalTextureFiles(compressed []byte) ([]string, error) {
-	doc, _, err := readCharacterOriginalGLB(compressed)
+func (t *Service) characterOriginalTextureFiles(compressed []byte) ([]string, error) {
+	doc, _, err := t.readCharacterOriginalGLB(compressed)
 	if err != nil {
 		return nil, err
 	}
@@ -404,8 +395,8 @@ func characterOriginalTextureFiles(compressed []byte) ([]string, error) {
 
 // parseCharacterOriginal reads a gzip-compressed original model GLB written by
 // scripts/import-character-original.mjs.
-func parseCharacterOriginal(compressed []byte, game string) (*CharacterOriginal, error) {
-	doc, bin, err := readCharacterOriginalGLB(compressed)
+func (t *Service) parseCharacterOriginal(compressed []byte, game string) (*CharacterOriginal, error) {
+	doc, bin, err := t.readCharacterOriginalGLB(compressed)
 	if err != nil {
 		return nil, err
 	}

@@ -226,7 +226,7 @@ func TestInspectWwmiTextureHintSkipsOversizedPNGUsingIHDRArea(t *testing.T) {
 	if err := os.WriteFile(path, header, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	hint := inspectWwmiTextureHint(path)
+	hint := goDDS.inspectWwmiTextureHint(path)
 	if hint == nil || hint.Area != 8192*8192 || hint.IsLikelyFlat || hint.ColorSpace != "srgb" {
 		t.Fatalf("hint = %#v", hint)
 	}
@@ -239,7 +239,7 @@ func TestInspectWwmiTextureHintSkipsOversizedDDSUsingHeaderArea(t *testing.T) {
 	if err := os.WriteFile(path, makeDdsHeader(8192, 8192), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	hint := inspectWwmiTextureHint(path)
+	hint := goDDS.inspectWwmiTextureHint(path)
 	if hint == nil || hint.Area != 8192*8192 || hint.IsLikelyFlat {
 		t.Fatalf("hint = %#v", hint)
 	}

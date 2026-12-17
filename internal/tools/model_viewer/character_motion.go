@@ -207,7 +207,7 @@ func (t *Service) LoadCharacterMotion(
 		if err != nil {
 			return nil, fmt.Errorf("load wallpaper motion for %s/%s: %w", game, id, err)
 		}
-		motion, err := parseCharacterMotion(data, game)
+		motion, err := t.parseCharacterMotion(data, game)
 		if err != nil {
 			return nil, err
 		}
@@ -216,7 +216,7 @@ func (t *Service) LoadCharacterMotion(
 			if err != nil {
 				return nil, fmt.Errorf("load wallpaper props for %s/%s: %w", game, id, err)
 			}
-			if err := motion.readProps(data, strings.TrimSuffix(name, ".asset")); err != nil {
+			if err := t.readProps(motion, data, strings.TrimSuffix(name, ".asset")); err != nil {
 				return nil, fmt.Errorf("parse wallpaper props for %s/%s: %w", game, id, err)
 			}
 		}
@@ -263,7 +263,7 @@ func (t *Service) LoadCharacterMotion(
 			},
 		})
 	}
-	motion, err := parseCharacterMotion(data, game)
+	motion, err := t.parseCharacterMotion(data, game)
 	if err != nil {
 		return nil, fmt.Errorf("parse character motion %s: %w", destination, err)
 	}
@@ -392,6 +392,14 @@ func pruneCharacterCache(dir string, keep []string) error {
 	if err != nil {
 		return err
 	}
+	retained := make(map[string]struct{}, len(keep))
+	for _, path := range keep {
+		key := platform.PathFoldKey(path)
+		if key == "" {
+			return fmt.Errorf("cannot normalize character cache path %q", path)
+		}
+		retained[key] = struct{}{}
+	}
 	var errs []error
 	for _, game := range games {
 		if !game.IsDir() {
@@ -405,8 +413,8 @@ func pruneCharacterCache(dir string, keep []string) error {
 		}
 		for _, entry := range files {
 			file := filepath.Join(gameDir, entry.Name())
-			if !entry.Type().IsRegular() ||
-				slices.ContainsFunc(keep, func(kept string) bool { return platform.SamePathFold(kept, file) }) {
+			key := platform.PathFoldKey(file)
+			if _, ok := retained[key]; ok || key == "" || !entry.Type().IsRegular() {
 				continue
 			}
 			if err := os.Remove(file); err != nil {
@@ -791,8 +799,8 @@ func motionTRSFromMatrix(m [16]float64) motionTRS {
 }
 
 // parseCharacterMotion reads a gzip-compressed motion GLB written by scripts/import-character-motion.mjs.
-func parseCharacterMotion(compressed []byte, game string) (*CharacterMotion, error) {
-	glb, err := gunzipCharacterMotion(compressed, characterMotionMaxGLB)
+func (t *Service) parseCharacterMotion(compressed []byte, game string) (*CharacterMotion, error) {
+	glb, err := t.gunzipGLB(compressed, characterMotionMaxGLB, "character motion")
 	if err != nil {
 		return nil, err
 	}
@@ -851,28 +859,31 @@ func parseCharacterMotion(compressed []byte, game string) (*CharacterMotion, err
 	return motion, nil
 }
 
-func gunzipCharacterMotion(compressed []byte, limit int64) ([]byte, error) {
+func (t *Service) gunzipGLB(compressed []byte, limit int64, kind string) ([]byte, error) {
 	reader, err := gzip.NewReader(bytes.NewReader(compressed))
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = reader.Close() }()
+
+	// The trailer stores the uncompressed size modulo 2^32. Bound speculative allocations.
 	capacity := min(int64(len(compressed))*3, limit)
-	if len(compressed) >= 4 {
-		// The gzip trailer stores the uncompressed size mod 2^32; cap it by a bounded ratio against crafted headers.
-		isize := int64(binary.LittleEndian.Uint32(compressed[len(compressed)-4:]))
-		if isize > int64(len(compressed)) && isize <= min(int64(len(compressed))*16, limit) {
-			capacity = isize
-		}
+	size := int64(binary.LittleEndian.Uint32(compressed[len(compressed)-4:]))
+	if size > int64(len(compressed)) && size <= min(int64(len(compressed))*16, limit) {
+		capacity = size
 	}
-	// bytes.Buffer.ReadFrom grows whenever less than bytes.MinRead remains, including the final EOF read.
-	capacity = min(capacity+bytes.MinRead, limit+bytes.MinRead)
-	buf := bytes.NewBuffer(make([]byte, 0, int(capacity)))
+	// ReadFrom needs room for the final EOF read even when the trailer size is exact.
+	storage := make([]byte, capacity+bytes.MinRead)
+	// Leave optional headers, concatenated streams and error reporting to the Go reader.
+	if compressed[3] == 0 && size > 0 && size <= capacity && t.nativeKernels().inflate(compressed, storage[:size]) {
+		return storage[:size], nil
+	}
+	buf := bytes.NewBuffer(storage[:0])
 	if _, err := io.Copy(buf, io.LimitReader(reader, limit+1)); err != nil {
 		return nil, err
 	}
 	if int64(buf.Len()) > limit {
-		return nil, errors.New("character motion is too large")
+		return nil, fmt.Errorf("%s is too large", kind)
 	}
 	return buf.Bytes(), nil
 }

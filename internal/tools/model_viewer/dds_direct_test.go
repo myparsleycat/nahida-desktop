@@ -25,7 +25,7 @@ func TestInspectModelViewerDDS(t *testing.T) {
 	if err := os.WriteFile(path, encodeModelViewerBC1DDS(t, 4096, 2048, 3, 0), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	metadata, err := inspectModelViewerDDS(context.Background(), path)
+	metadata, err := goDDS.inspect(context.Background(), path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -104,7 +104,7 @@ func TestModelViewerLegacyBC5UInspects(t *testing.T) {
 	dir := t.TempDir()
 	writeTextureFile(t, dir, "normal.dds", legacy)
 
-	metadata, err := inspectModelViewerDDS(context.Background(), filepath.Join(dir, "normal.dds"))
+	metadata, err := goDDS.inspect(context.Background(), filepath.Join(dir, "normal.dds"))
 	if err != nil || metadata.Format != "bc5-unorm" {
 		t.Fatalf("metadata = %+v, err = %v", metadata, err)
 	}
@@ -124,7 +124,7 @@ func TestPrepareModelViewerDDSPreviewCopiesCenteredCompressedBlocks(t *testing.T
 		}
 	}
 	path := writeModelViewerDDSurface(t, width, height, ddsutil.BC7RgbaUnorm, data)
-	metadata, err := inspectModelViewerDDS(context.Background(), path)
+	metadata, err := goDDS.inspect(context.Background(), path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -158,7 +158,7 @@ func TestPrepareModelViewerDDSPreviewSamplesAcrossReadWindows(t *testing.T) {
 		data[x*16] = byte(x / 4096)
 	}
 	path := writeModelViewerDDSurface(t, width, height, ddsutil.BC7RgbaUnorm, data)
-	metadata, err := inspectModelViewerDDS(context.Background(), path)
+	metadata, err := goDDS.inspect(context.Background(), path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -187,7 +187,7 @@ func TestPrepareModelViewerDDSPreviewReusesExistingMip(t *testing.T) {
 	if err := os.WriteFile(path, encodeModelViewerBC1DDS(t, 16, 16, 3, 1), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	metadata, err := inspectModelViewerDDS(context.Background(), path)
+	metadata, err := goDDS.inspect(context.Background(), path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -268,7 +268,7 @@ func TestWriteModelViewerPayloadScalesMiplessDDSIntoFallback(t *testing.T) {
 	if err := os.WriteFile(path, encodeModelViewerBC1DDS(t, 16, 16, 1, 1), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	metadata, err := inspectModelViewerDDS(context.Background(), path)
+	metadata, err := goDDS.inspect(context.Background(), path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -316,7 +316,7 @@ func TestWriteModelViewerPayloadDecodesMiplessEFMIDDS(t *testing.T) {
 	}
 	textures := make(map[string]modelViewerTexturePayload)
 	for key, path := range map[string]string{"mipless": mipless, "mipped": mipped} {
-		metadata, err := inspectModelViewerDDS(context.Background(), path)
+		metadata, err := goDDS.inspect(context.Background(), path)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -381,7 +381,7 @@ func TestPrepareModelViewerDDSPreviewDecimatesOddFinalMip(t *testing.T) {
 	if err := os.WriteFile(path, encodeModelViewerBC1DDS(t, 15, 9, 2, 1), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	metadata, err := inspectModelViewerDDS(context.Background(), path)
+	metadata, err := goDDS.inspect(context.Background(), path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -436,7 +436,7 @@ func TestInspectModelViewerDDSMarksArrayForFallback(t *testing.T) {
 	if err := os.WriteFile(path, raw, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	metadata, err := inspectModelViewerDDS(context.Background(), path)
+	metadata, err := goDDS.inspect(context.Background(), path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -542,7 +542,7 @@ func TestRunModelViewerTextureJobsPreservesDetectedDDSAlphaInversion(t *testing.
 	if stats.DirectDDS != 1 || stats.Decodes != 0 || stats.Encodes != 0 {
 		t.Fatalf("stats = %#v", stats)
 	}
-	fallback, err := prepareModelViewerDDSFallback(context.Background(), path, 0)
+	fallback, err := goDDS.prepareFallback(context.Background(), path, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -560,7 +560,7 @@ func TestWriteModelViewerPayloadServesCompressedDDSPreview(t *testing.T) {
 	if err := os.WriteFile(path, encodeModelViewerBC1DDS(t, 4096, 4, 1, 0), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	metadata, err := inspectModelViewerDDS(context.Background(), path)
+	metadata, err := goDDS.inspect(context.Background(), path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -618,7 +618,7 @@ func TestWriteModelViewerPayloadKeepsLargeDDSDirectWhenPreviewDisabled(t *testin
 	if err := os.WriteFile(path, encodeModelViewerBC1DDS(t, 4096, 4, 1, 0), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	metadata, err := inspectModelViewerDDS(context.Background(), path)
+	metadata, err := goDDS.inspect(context.Background(), path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -652,7 +652,7 @@ func TestWriteModelViewerPayloadKeepsCoverageMaskOnlyOnEffectCards(t *testing.T)
 	if err := os.WriteFile(path, encodeModelViewerBC1DDS(t, 4, 4, 1, 0), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	metadata, err := inspectModelViewerDDS(context.Background(), path)
+	metadata, err := goDDS.inspect(context.Background(), path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -708,7 +708,7 @@ func TestWriteModelViewerPayloadDefersDDSFallback(t *testing.T) {
 	if err := os.WriteFile(path, encodeModelViewerBC1DDS(t, 4, 4, 1, 0), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	metadata, err := inspectModelViewerDDS(context.Background(), path)
+	metadata, err := goDDS.inspect(context.Background(), path)
 	if err != nil {
 		t.Fatal(err)
 	}

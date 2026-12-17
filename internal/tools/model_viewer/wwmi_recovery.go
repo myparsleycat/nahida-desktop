@@ -209,7 +209,7 @@ func newWwmiRecoveryInspector(inputFiles *modFiles, ctx context.Context, modDir 
 			return nil
 		}
 		remainingBytes -= info.Size()
-		hint := inspectWwmiTextureHint(path)
+		hint := inputFiles.dds().inspectWwmiTextureHint(path)
 		hints[key] = hint
 		return hint
 	}

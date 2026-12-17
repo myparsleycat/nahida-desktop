@@ -139,7 +139,7 @@ func TestInspectWwmiTextureHintDecodesInBudgetDDS(t *testing.T) {
 	}), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	flat := inspectWwmiTextureHint(flatPath)
+	flat := goDDS.inspectWwmiTextureHint(flatPath)
 	if flat == nil || !flat.IsLikelyFlat || isLikelyWwmiDiffuse(*flat) {
 		t.Fatalf("flat DDS hint = %#v", flat)
 	}
@@ -150,7 +150,7 @@ func TestInspectWwmiTextureHintDecodesInBudgetDDS(t *testing.T) {
 	}), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	diffuse := inspectWwmiTextureHint(diffusePath)
+	diffuse := goDDS.inspectWwmiTextureHint(diffusePath)
 	if diffuse == nil || diffuse.IsLikelyFlat || !isLikelyWwmiDiffuse(*diffuse) {
 		t.Fatalf("diffuse DDS hint = %#v", diffuse)
 	}
@@ -200,7 +200,7 @@ func TestInspectWwmiTextureHintKeepsOversizedHeaderWithoutDecode(t *testing.T) {
 	if err := os.WriteFile(ddsPath, encodeUncompressedDDSHeader(math.MaxUint32, math.MaxUint32), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	ddsHint := inspectWwmiTextureHint(ddsPath)
+	ddsHint := goDDS.inspectWwmiTextureHint(ddsPath)
 	if ddsHint == nil || ddsHint.Area != math.MaxInt || ddsHint.ColorSpace != "unknown" {
 		t.Fatalf("dds hint = %#v", ddsHint)
 	}
@@ -214,7 +214,7 @@ func TestInspectWwmiTextureHintKeepsOversizedHeaderWithoutDecode(t *testing.T) {
 	if err := os.WriteFile(pngPath, pngHeader, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	pngHint := inspectWwmiTextureHint(pngPath)
+	pngHint := goDDS.inspectWwmiTextureHint(pngPath)
 	if pngHint == nil || pngHint.Area != math.MaxInt || !pngHint.SRGB {
 		t.Fatalf("png hint = %#v", pngHint)
 	}
@@ -234,7 +234,7 @@ func TestInspectWwmiTextureHintAnalyzesDecodableAtlasOverDecodeLimits(t *testing
 	if err := os.Truncate(path, 148+width*height); err != nil {
 		t.Fatal(err)
 	}
-	hint := inspectWwmiTextureHint(path)
+	hint := goDDS.inspectWwmiTextureHint(path)
 	if hint == nil || !hint.Analyzed || hint.Area != width*height {
 		t.Fatalf("hint = %#v", hint)
 	}
@@ -255,14 +255,14 @@ func TestInspectWwmiTextureHintKeepsHeaderAreaAfterDownsample(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	flatDecoded, err := decodeModelViewerDDSHint(flatPath, flatInfo.Size())
+	flatDecoded, err := goDDS.decodeHint(flatPath, flatInfo.Size())
 	if err != nil {
 		t.Fatal(err)
 	}
 	if flatDecoded.Bounds().Dx() != 256 || flatDecoded.Bounds().Dy() != 256 {
 		t.Fatalf("flat decode size = %dx%d, want 256x256", flatDecoded.Bounds().Dx(), flatDecoded.Bounds().Dy())
 	}
-	flat := inspectWwmiTextureHint(flatPath)
+	flat := goDDS.inspectWwmiTextureHint(flatPath)
 	if flat == nil || flat.Area != dim*dim || !flat.IsLikelyFlat || isLikelyWwmiDiffuse(*flat) {
 		t.Fatalf("flat DDS hint = %#v", flat)
 	}
@@ -282,7 +282,7 @@ func TestInspectWwmiTextureHintKeepsHeaderAreaAfterDownsample(t *testing.T) {
 	if err := os.WriteFile(diffusePath, encodeWwmiUncompressedDDS(dim, dim, diffusePixels), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	diffuse := inspectWwmiTextureHint(diffusePath)
+	diffuse := goDDS.inspectWwmiTextureHint(diffusePath)
 	if diffuse == nil || diffuse.Area != dim*dim || diffuse.IsLikelyFlat || !isLikelyWwmiDiffuse(*diffuse) {
 		t.Fatalf("diffuse DDS hint = %#v", diffuse)
 	}
@@ -316,7 +316,7 @@ func TestInspectWwmiTextureHintDecodesCompressedMipChain(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	flatDecoded, err := decodeModelViewerDDSHint(flatPath, flatInfo.Size())
+	flatDecoded, err := goDDS.decodeHint(flatPath, flatInfo.Size())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -327,7 +327,7 @@ func TestInspectWwmiTextureHintDecodesCompressedMipChain(t *testing.T) {
 			flatDecoded.Bounds().Dy(),
 		)
 	}
-	flat := inspectWwmiTextureHint(flatPath)
+	flat := goDDS.inspectWwmiTextureHint(flatPath)
 	if flat == nil || flat.Area != dim*dim || !flat.IsLikelyFlat || isLikelyWwmiDiffuse(*flat) {
 		t.Fatalf("flat compressed DDS hint = %#v", flat)
 	}
@@ -347,7 +347,7 @@ func TestInspectWwmiTextureHintDecodesCompressedMipChain(t *testing.T) {
 	if err := os.WriteFile(diffusePath, encodeWwmiBC1MipDDS(t, dim, dim, diffusePixels), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	diffuse := inspectWwmiTextureHint(diffusePath)
+	diffuse := goDDS.inspectWwmiTextureHint(diffusePath)
 	if diffuse == nil || diffuse.Area != dim*dim || diffuse.IsLikelyFlat || !isLikelyWwmiDiffuse(*diffuse) {
 		t.Fatalf("diffuse compressed DDS hint = %#v", diffuse)
 	}
