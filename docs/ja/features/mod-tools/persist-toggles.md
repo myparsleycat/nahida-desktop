@@ -8,9 +8,9 @@
 
 ## コピーした MOD と namespace
 
-値を書き込む INI は、各変数を宣言した INI の namespace（`namespace = ...` で明示した名前を含む）で探します。複数の INI が同じ namespace 内で同じ変数を宣言している場合、その変数は保存せず、競合したファイルのパスをログに記録します。無効化された MOD はこの検査の対象外です。
+値は各 INI の namespace を基準に書き込まれます。有効な複数の INI が同じ namespace 内で同じ変数を宣言している場合、競合を防ぐためその変数は保存されません。
 
-フォルダー名を変更しても、明示した namespace は変わりません。コピーした MOD のトグル状態を独立させるには、各コピーに異なる namespace を設定し、help・メニュー INI の参照も変更する必要があります。Nahida Desktop は namespace や参照を変更しません。
+フォルダー名を変更しても INI 内の `namespace = ...` は変わらないため、コピーした MOD のトグル状態を独立させるには、各コピーに異なる namespace を設定し関連する参照も変更する必要があります。Nahida Desktop は namespace を自動で変更しません。
 
 ## 有効にする
 

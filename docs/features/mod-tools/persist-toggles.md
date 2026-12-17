@@ -8,9 +8,9 @@ When this feature is on, Nahida Desktop watches each importer's `d3dx_user.ini` 
 
 ## Copied Mods and Namespaces
 
-The INI to write is found by the namespace of the INI that declares each variable, including an explicit `namespace = ...`. If several INIs declare the same variable in the same namespace, that variable is skipped and the conflicting paths are recorded in the log. Disabled mods are not part of this check.
+Values are matched to each INI by its namespace. If two enabled INIs declare the same variable in the same namespace, that variable is skipped to avoid conflicts.
 
-Renaming a folder does not change an explicit namespace. To keep copied mods' toggle states independent, give each copy a distinct namespace and update the references in its help/menu INIs. Nahida Desktop does not change namespaces or references.
+Because renaming a folder does not change an explicit `namespace = ...` inside an INI, copied mods will share the same namespace unless you give each copy a distinct namespace and update its references. Nahida Desktop does not edit namespaces automatically.
 
 ## Turn It On
 

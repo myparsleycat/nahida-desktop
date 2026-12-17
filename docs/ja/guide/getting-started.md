@@ -9,7 +9,7 @@
 
 リリースノートとその他のファイルは [GitHub Releases](https://github.com/myparsleycat/nahida-desktop/releases/latest) ページにあります。
 
-リリースページの `SHA256SUMS` には、両方のファイルのチェックサムが記載されています。Nahida Desktop は 64 ビット版 Windows でのみ動作します。GameBanana へのサインインには Microsoft Edge WebView2 Runtime が必要で、インストーラー版には同梱されていますが、ポータブル版を使う場合はあらかじめインストールしておいてください。
+Nahida Desktop は 64 ビット版 Windows でのみ動作します。GameBanana へのサインインには Microsoft Edge WebView2 Runtime が必要で、インストーラー版には同梱されていますが、ポータブル版を使う場合はあらかじめインストールしておいてください。
 
 ## 最初の MOD を適用する
 

@@ -11,7 +11,7 @@ Supported games are Genshin Impact (GIMI), Honkai: Star Rail (SRMI), Zenless Zon
 
 ## Set a Character
 
-In the Model Viewer, select `Model` → `Set Character…`, choose the game and character, then select `Save`. The selection is saved in the current mod folder's `nhd.json` and used the next time the mod is opened. Select `Clear Mod Assignment` to use the folder's character again.
+In the Model Viewer, select `Model` → `Set Character…`, choose the game and character, then select `Save`. Select `Clear Mod Assignment` to use the folder's character again.
 
 To set a default for the mods in a folder:
 
@@ -38,13 +38,13 @@ Turn on `Original Game Data` in the `Model` menu to show the game's original dat
 
 - Face and head parts the mod leaves to the game are drawn from the original model. Face textures in the mod are applied to the original face.
 - Empty texture slots of the mod's meshes are filled with the original textures.
-- The `Missing Parts` submenu shows or hides original parts the mod does not include. Hair parts the game keeps drawing are shown from the start.
+- The `Missing Parts` submenu shows or hides original parts the mod does not include. Hair parts are shown by default.
 
 ## Expressions {#expression}
 
 When original game data is on and a shown part has expression data, the `Model` menu shows the `Expression` submenu.
 
-- Select `Default`, `Smile`, `Angry`, `Troubled`, `Surprised`, `Wink`, or `Eyes Closed`. Only expressions that apply to the shown parts are listed.
+- Choose from the expressions supported by the shown parts.
 - `Blinking`: Turns automatic blinking on or off.
 
 If a character motion clip contains expressions, the clip's expressions play. Selecting an expression other than `Default` overrides them.
@@ -53,7 +53,7 @@ If a character motion clip contains expressions, the clip's expressions play. Se
 
 For mods with a character set, the [toon style](/features/mod-manager/model-viewer#toon-style) submenu shows `Style for {character name}` at the top and uses the character's material values for toon shading.
 
-- In the `Shading` submenu, values taken from the character's material are marked `Character material`.
+- `Shading` uses the character's material values by default.
 - In Genshin Impact, `Auto ({character name})` in `Shadow Ramp` uses the character's ramp.
 - Toon style changes are saved per character. `Light Follows Camera` and the Genshin texture folder are saved per game.
 - `Reset Character Style` resets the values saved for the character.

@@ -18,7 +18,7 @@ Enable the mod manager under [In-game overlay](../features/game-overlay). Focus 
 
 ## An upload shows no byte progress
 
-Check the [transfer status](../features/transfers). While the server checks existing files, progress is measured in items. A spinner appears until the total is known.
+Check [Transfers](../features/transfers). While the server checks existing files, progress may stay at 0% until the actual upload starts.
 
 ## Report a problem
 

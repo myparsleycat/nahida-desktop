@@ -11,7 +11,7 @@ Choose `Add Game` from the game selector at the bottom of the sidebar.
 - **Game Name**: The name shown in the game selector.
 - **Importer**: Selects how the game loads mods. The default is `None`.
   - `None`: Select any folder as the `Mod folder path`. The game cannot be launched from Nahida Desktop.
-  - An XXMI importer (`GIMI`, `SRMI`, `WWMI`, `ZZMI`, `HIMI`, `EFMI`, `APMI`): The importer's Mods folder is used as the mod folder. Importers that are not installed are marked `Not installed` and cannot be selected. Before [XXMI is set up](/others/set-up-xxmi), an `Open Importer settings` button is shown.
+  - An XXMI importer (`GIMI`, `SRMI`, `WWMI`, `ZZMI`, `HIMI`, `EFMI`, `APMI`): Uses the importer's Mods folder. If the importer is not installed yet, [set up XXMI](/others/set-up-xxmi) first.
   - `NTE`: Select the `NTE install folder`. The initial game name is `NTE`. If you select a `Custom mod folder`, the game's Mods folder is linked to it. Nahida Desktop installs the files the game needs to load mods.
 
 ## Edit a Game

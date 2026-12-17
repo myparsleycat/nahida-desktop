@@ -24,18 +24,14 @@ Turn on **General → OptiScaler** for each importer in the built-in launcher. I
 
 The [OptiScaler installation guide](https://github.com/optiscaler/OptiScaler/wiki/Installation) advises against use in online games. Anti-cheat detection may result in an account ban.
 
-- **OptiScaler → Version** applies to all importers. The default follows the latest supported stable 0.9 release from 0.9.3 onward. The first launch downloads the package. If an update fails, the launcher uses a verified local version. Pinning requires that exact version.
-- Under **Per-game settings**, select the importer, adjust upscaling for each API, frame generation, sharpness, FPS limit, overlay and shortcuts, then select **Save**. The in-game overlay uses the same `OptiScaler.ini`. Select **Reload** to read external changes.
-- Press `Insert` to open the overlay by default. Upscaling and frame generation depend on game inputs, rendering API and GPU. The launcher keeps the selected rendering API.
-- The launcher stores OptiScaler outside the game folder and blocks duplicate installations. When using built-in ReShade, keep `[Plugins] LoadReshade` in `OptiScaler.ini` set to `auto` or `false`.
+- **OptiScaler → Version** applies to all importers. By default, it downloads the latest stable release on first launch, or you can pin a specific version.
+- Under **Per-game settings**, select the importer, adjust upscaling, frame generation, sharpness, FPS limit, overlay, and shortcuts, then click **Save**. Select **Reload** if `OptiScaler.ini` was changed from the in-game overlay.
+- Press `Insert` to open the overlay by default. Available features depend on the game, rendering API, and GPU.
+- If a manual OptiScaler installation already exists in the game folder, launch is blocked to avoid conflicts. When using built-in ReShade together, keep `[Plugins] LoadReshade` in `OptiScaler.ini` set to `auto` or `false`.
 
 ## DLL Injector
 
 `DLL injector` on an importer's `General` tab selects how the runtime DLL is loaded:
 
-- `Existing launcher`: The default. The runtime is loaded by its own hook or loader.
-- `Native`: The runtime and extra DLLs are injected directly into 64-bit games instead of through hooks.
-
-If `Injection mode` is `Bypass`, only the extra DLLs are injected.
-
-`Native` does not need the XXMI loader (`3dmloader.dll`) or the legacy 3DMigoto loader, so a legacy runtime can inject extra DLLs without the XXMI libraries. It works only with 64-bit games, and waits for the game process and each DLL up to the `Game start timeout (seconds)`.
+- `Existing launcher`: The default. Uses the runtime's own loader.
+- `Native`: Directly injects the runtime and extra DLLs into 64-bit games. If `Injection mode` is `Bypass`, only extra DLLs are injected.

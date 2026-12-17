@@ -14,10 +14,6 @@ The preset selector is below the game selector in the sidebar.
 
 <Screenshot name="preset" alt="Winter preset with its description and the Delete, Cancel, and Apply buttons" />
 
-If some mods cannot be found or changed while a preset is applied, the count is shown in a notification.
-
-Folders whose names differ only by the `DISABLED` prefix are treated as the same mod. If such folders exist when you save a preset, the `Duplicate mod entries found` dialog is shown. `Rename disabled duplicates and continue` renames the disabled folders and then saves the preset.
-
 Presets created in older versions are marked `Legacy` and cannot be applied. Delete and recreate them.
 
 ## Toggle Presets {#toggle-presets}
@@ -49,5 +45,5 @@ In the toggle presets dialog, enter a preset name and select `Save current value
 - **Applying**: Writes the preset's values to the mod's INI files. When the game is running and connected to the app, the values are also applied to the running game.
 
 ::: warning
-Saving and applying toggle presets requires [XXMI](/others/set-up-xxmi) to launch the game with the built-in launcher and the myparsleycat XXMI libraries. Otherwise, `Requires the built-in launcher and the myparsleycat libraries` is shown and saving and applying are disabled.
+Saving and applying toggle presets requires [XXMI](/others/set-up-xxmi) to launch the game with the built-in launcher and the `myparsleycat` XXMI libraries.
 :::

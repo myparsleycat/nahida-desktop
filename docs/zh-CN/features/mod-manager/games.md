@@ -11,7 +11,7 @@
 - **游戏名称**：在游戏选择器中显示的名称。
 - **导入器**：选择游戏加载模组的方式。默认值为 `无`。
   - `无`：选择任意文件夹作为 `模组文件夹路径`。无法从 Nahida Desktop 启动游戏。
-  - XXMI 导入器（`GIMI`、`SRMI`、`WWMI`、`ZZMI`、`HIMI`、`EFMI`、`APMI`）：使用该导入器的 Mods 文件夹作为模组文件夹。未安装的导入器会标记为 `未安装`，且无法选择。[连接 XXMI](/zh-CN/others/set-up-xxmi) 之前会显示 `打开导入器设置` 按钮。
+  - XXMI 导入器（`GIMI`、`SRMI`、`WWMI`、`ZZMI`、`HIMI`、`EFMI`、`APMI`）：使用该导入器的 Mods 文件夹。若尚未安装，请先[连接 XXMI](/zh-CN/others/set-up-xxmi)。
   - `NTE`：选择 `NTE 安装文件夹`。初始游戏名称为 `异环`。选择 `自定义模组文件夹` 后，游戏的 Mods 文件夹会链接到该文件夹。Nahida Desktop 会安装游戏加载模组所需的文件。
 
 ## 游戏设置

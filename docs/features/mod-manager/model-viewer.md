@@ -38,7 +38,7 @@ Mods compressed with Zstd open in read-only mode. To save changes, enable the mo
 
 ### Model
 
-- `Rotate`: Rotates the model with `Left 90°`, `Right 90°`, `Up 90°`, `Down 90°`, and `Flip 180°`.
+- `Rotate`: Rotates or flips the model in 90°/180° steps.
 - `Reset`: Returns the model's rotation and the camera to their starting state.
 - `Set Character…` assigns a character to the current mod. Use `Clear Mod Assignment` to return to the folder's character.
 - `Character Motion`, `Original Game Data`, `Missing Parts`, `Expression`: Shown when the assigned character and model support them. See [Character Data](/features/mod-manager/character-data).
@@ -49,11 +49,11 @@ Mods compressed with Zstd open in read-only mode. To save changes, enable the mo
 
 ### Rendering
 
-- `Tone Mapping`: Selects `Neutral`, `ACES Filmic`, or `None`.
-- `Environment`: Selects `Studio`, `Soft`, or `None`.
-- `Exposure`: Changes the exposure from 0 to 4 with the `-0.1` and `+0.1` buttons or the input field. `Reset` restores the default.
+- `Tone Mapping`: Selects the tone mapping mode.
+- `Environment`: Selects the environment lighting preset.
+- `Exposure`: Adjusts brightness from 0 to 4.
 - `Toon Shadows`: Turns toon shading on or off.
-- Toon style submenu: Named `Genshin Toon Style`, `Star Rail Toon Style`, `Zenless Zone Zero Toon Style`, `Wuthering Waves Toon Style`, or `Toon Style` (Endfield) depending on the game. See [Toon Style](#toon-style).
+- [Toon Style](#toon-style) submenu: Adjusts per-game toon shading options.
 - `Normal Maps`: Turns normal maps on or off for mods that have them.
 
 ### Toggle
@@ -72,7 +72,7 @@ Drag the overlay in the viewer to move it, and resize it with `Ctrl` + mouse whe
 ### Misc
 
 - `Capture and set preview`: Saves the center of the viewport as a square `preview.png` with a transparent background in the mod folder. If the mod already has a preview, a confirmation is shown before it is replaced.
-- `Save as PNG`: Saves the view as a PNG file with a transparent background at 1x, 2x, or 4x the viewport size. Each submenu item shows the resulting size, and the file location is chosen in the Save dialog.
+- `Save as PNG`: Saves the view as a PNG file with a transparent background at 1x, 2x, or 4x resolution.
 
 ## Toon Style {#toon-style}
 
@@ -84,7 +84,7 @@ The toon style submenu in the `Rendering` menu changes these items.
 - Genshin Impact also shows:
   - `Genshin Texture Folder...`: Selects a folder that contains Genshin toon textures. `Clear Texture Folder` removes it.
   - `Shadow Ramp`: Selects `Auto`, `Built-in`, or a ramp in the texture folder.
-  - `Face Shadow Map`: When a face is drawn, selects `Auto`, `Boy`, `Girl`, `Lady`, `Loli`, or `Male`.
+  - `Face Shadow Map`: Selects the body type used for face shading when a face is drawn.
 
 Mods with an assigned character use that character's toon style, and changes are saved per character. Other mods save changes per game. See [Character Data](/features/mod-manager/character-data#toon-style).
 
@@ -94,17 +94,17 @@ For mods with toggles, the Toggle Viewer on the right lists each toggle. Changin
 
 - Values that have no effect in the current combination are disabled. Hovering one shows the variables that must change with it, and `Apply this combination` changes them together.
 - Values that only change textures or effects the viewer does not render are listed under `Not shown in viewer`. They are still saved in presets.
-- Drag the splitter to resize the panel, or click it to show or hide the panel. While the splitter has focus, `Enter` or `Space` shows or hides the panel, and `←`/`→` resize it.
+- Drag the splitter to resize the panel, or click it to show or hide the panel.
 
 ## Playback Controller {#playback}
 
 When a mod has animations or [character motion](/features/mod-manager/character-data#character-motion) is playing, a playback controller appears at the bottom of the viewport. The character data download status and the [texture source](#texture-choice) item are also shown on this controller.
 
 - Mod animations and character motion each have their own lane. Each lane has `Play`/`Pause`, a clip menu, `Go to start`, `Go to end`, and the playback speed (0.25×–2×).
-- Drag the frame slider to move to a frame. While the slider has focus, `←`/`→` step one frame, and `Home`/`End` jump to the start and end.
+- Drag the frame slider to move to a frame.
 - Turn on `Interpolate frames` in the speed menu to interpolate between frames for smoother playback.
 - In the character motion picker, set `Loop` for each clip.
-- Drag the grip on the left of the controller (`Move controller`) to move it. Double-click the grip, or press `Home` while it has focus, to return it to its default position.
+- Drag the grip on the left of the controller (`Move controller`) to move it. Double-click the grip to return it to its default position.
 
 ## Texture Source {#texture-choice}
 
@@ -113,7 +113,7 @@ When a mod's INI replaces textures by hash, the viewer cannot tell which texture
 Click it to show these items.
 
 - `Highlight`: Highlights the parts that use in-game textures.
-- `Texture source`: For each part, selects `In-game texture` or a texture from another part of the same model. The choice is saved in `nhd.json` in the mod folder and is also used for model previews in grid view.
+- `Texture source`: For each part, selects `In-game texture` or a texture from another part of the same model. The choice is saved and also applies to model previews in grid view.
 
 ## Game Link
 

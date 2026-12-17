@@ -22,10 +22,10 @@ The `Mod` section is described in [Mod Settings](/features/mod-manager/settings)
 | `Blur effect` | On | Blurs the content behind menus, dialogs, toasts, and overlays. Turn it off if the interface is slow. |
 | `Language` | Windows language | `한국어`, `English`, `日本語`, or `中文`. The default is the Windows display language if it is one of these, and English otherwise. |
 | `Theme` | `System default` | `System default`, `Light`, or `Dark`. |
-| `Start page` | `Mod Manager` | Opens when you start the app or reopen the main window. Choose Transfer, GameBanana, Mod Manager, Tools, Nahida Agent, XXMI, Drive, Shared Drive, or Backup. Configure a provider and model for Agent. Both drives and Backup require sign-in. |
+| `Start page` | `Mod Manager` | Opens when you start the app or reopen the main window. Agent requires a provider and model; Drive, Shared Drive, and Backup require sign-in. |
 | `Log level` | `Warn` | The lowest level written to the log: `Trace`, `Debug`, `Info`, `Warn`, `Error`, or `Fatal`. |
 
-[Persist Toggles](/features/mod-tools/persist-toggles) and `Toggle Viewer Auto Generate` in Toggle Viewer Generator need the app to keep running. Turning either on also turns on `Run in background`, and turning `Run in background` off while either is on asks for confirmation.
+[Persist Toggles](/features/mod-tools/persist-toggles) and `Toggle Viewer Auto Generate` require `Run in background` to stay enabled.
 
 `UI scale` — Adjust the size of text and controls in the app windows.
 
@@ -35,10 +35,10 @@ The `Mod` section is described in [Mod Settings](/features/mod-manager/settings)
 
 | Setting | Default | Description |
 |---|---|---|
-| `Name sort policy` | `Natural sort + ignore spaces` | How spaces and numbers are handled when lists are sorted by name. Applies to every list sorted by name, including Drive, the mod sidebar and mod list, presets, and Fix Tool. |
+| `Name sort policy` | `Natural sort + ignore spaces` | Controls how spaces and numbers are handled in name-sorted lists. |
 
-- `Natural sort + ignore spaces`: compares numbers by value, and compares names without spaces first.
-- `Default natural sort`: compares numbers by value.
+- `Natural sort + ignore spaces`: Sorts numbers numerically (e.g., 2 before 10) while ignoring spaces.
+- `Default natural sort`: Sorts numbers numerically while keeping spaces.
 
 ### Updates
 
@@ -71,13 +71,7 @@ Settings for [shared link imports](./shared-drive).
 
 ## Account {#account}
 
-Shows the nahida.live account you are signed in with.
-
-- `Sign in`: Shown when you are not signed in.
-- `My Account`: Opens the account page on nahida.live.
-- `Sign out`: Signs out of the account.
-
-If the server cannot be reached, `Retry` checks the connection again.
+Shows the signed-in nahida.live account and lets you sign in, sign out, or open your account page.
 
 ## Transfer {#transfer}
 
@@ -100,15 +94,13 @@ Routes all external requests made by the app through a proxy. When it is off, th
 | Setting | Description |
 |---|---|
 | `Enable proxy` | Turns the proxy on or off. |
-| `Type` | `HTTP`, `SOCKS5`, or `SOCKS5h`. `SOCKS5` resolves destination names locally; `SOCKS5h` resolves them at the proxy. |
-| `Host (without scheme)` | The proxy host, without a scheme, path, or port. |
-| `Port` | An integer from 1 to 65535. |
-| `Username (optional)` | Required when a password is set. |
-| `Password (optional)` | `Remove password` deletes the saved password when you save; `Keep saved password` keeps it. |
+| `Type` | `HTTP`, `SOCKS5`, or `SOCKS5h` (resolves hostnames via the proxy). |
+| `Host (without scheme)` | Proxy server address. |
+| `Port` | Proxy port number. |
+| `Username (optional)` | Proxy username (required when a password is set). |
+| `Password (optional)` | Proxy password, if required. |
 
-Click `Save` to save. Proxy changes apply after the app restarts, and the `Restart required` dialog offers `Restart`.
-
-If the saved proxy configuration cannot be read, external requests are blocked until you enter a valid configuration or turn the proxy off, save, and restart.
+Click `Save` and restart the app for proxy changes to take effect.
 
 ### GitHub Token
 
@@ -117,13 +109,13 @@ Without a token, GitHub API requests are limited to 60 per hour per IP address. 
 1. Click `Create a token on GitHub` and create a token.
 2. Enter it in `Personal access token` and click `Save`.
 
-The token is encrypted for the current Windows user. `Remove token` deletes it. If GitHub rejects the saved token, or it cannot be decrypted for the current Windows user, requests are sent without authentication until you enter a new token.
+The token is encrypted for the current Windows user. Click `Remove token` to delete it.
 
 ## Tools {#tools}
 
 | Setting | Default | Description |
 |---|---|---|
-| `Update Notifications` (Wuwa Mod Fixer) | On | Shows a notification when a [Wuwa Mod Fixer](/features/mod-manager/mod-tools#fix) update is available. Background updates run every hour regardless of this setting. |
+| `Update Notifications` (Wuwa Mod Fixer) | On | Shows a notification when a [Wuwa Mod Fixer](/features/mod-manager/mod-tools#fix) update is available. |
 
 ## Nahida Agent {#nahida-agent}
 
@@ -134,10 +126,10 @@ Sets up the model that [Nahida Agent](./agent) uses. Nahida Agent appears in the
 | Setting | Description |
 |---|---|
 | `Provider` | A built-in provider from the model list, or `Custom`. Providers with saved credentials are marked `Connected`. |
-| `Model` | Select a model from the list or enter a model ID. The model list date is shown below the field; `Refresh the model list` updates it. |
-| `Reasoning` | The reasoning level. For built-in providers, only the levels the model supports are listed. |
-| `Run agent scripts without asking` | Runs the Python and PowerShell scripts the agent writes without asking for approval each time. Scripts run with your Windows account's permissions and are not limited to the agent's folders. |
-| `API key` | `Keep current value` (or `Keep configured key`), `Replace`, or `Clear`. Providers that support ChatGPT sign-in also offer `ChatGPT Pro/Plus`: click `Sign in with ChatGPT` and finish signing in in the browser. If the browser does not open, use `Copy link`. |
+| `Model` | Select a model from the list or enter a model ID. |
+| `Reasoning` | Reasoning level supported by the model. |
+| `Run agent scripts without asking` | Runs Python and PowerShell scripts written by the agent without asking for approval each time. Scripts run with your Windows account permissions. |
+| `API key` | Enter an API key, or sign in with ChatGPT where supported. |
 
 With `Custom`, these settings are also shown. Built-in providers take them from the model list.
 
@@ -147,7 +139,7 @@ With `Custom`, these settings are also shown. Built-in providers take them from 
 | `Endpoint` | The API base URL. |
 | `Model accepts image input` | Sends attached images and screenshots returned by tools to the model. Turn it on only if the model supports image input. |
 | `Context window`, `Maximum output tokens` | The model's token limits. |
-| `Custom headers` | Headers sent only with requests to the custom endpoint. `Store encrypted` encrypts a value. |
+| `Custom headers` | Extra headers sent with requests to the custom endpoint. |
 
 `Test connection` sends a test request and shows the model and latency. Click `Save` to save the provider settings.
 
@@ -161,7 +153,7 @@ Click `Add server` and set `Transport`:
 - `Streamable HTTP`: Enter the server URL.
 - `Blender (built-in)`: Connects to the Blender MCP add-on through its local socket. Start the bridge server in the add-on's preferences in Blender first.
 
-`Add entry` adds a name and value; `Store encrypted` encrypts the value. Turn on `Enabled` and click `Save`. `Test connection` on a saved server shows how many tools it provides.
+Add any required environment variables or headers, turn on `Enabled`, and click `Save`. You can verify the server with `Test connection`.
 
 ### Skills
 
@@ -169,13 +161,13 @@ Lists the built-in and user skills. Skills are loaded when the model requests th
 
 ## Advanced {#advanced}
 
-Shows every stored setting as a key and value. Use `Search setting keys...` to filter by key, and the edit button to change a raw value.
+Shows every stored setting as a key and value. Use `Search setting keys...` to filter by key, and the edit button to edit a value directly.
 
 ::: warning
 Values entered here are saved as they are. A wrong value can change how the app behaves.
 :::
 
-The proxy and the GitHub token are not listed; change them in [Network](#network). Values whose key contains `password`, `token`, `secret`, `credentials`, or `api_key` are shown as `********`.
+The proxy and GitHub token are not listed here; change them in [Network](#network). Sensitive values such as passwords and tokens are masked.
 
 ## Report a Problem {#report-a-problem}
 
@@ -184,8 +176,6 @@ Sends a problem report to the developer.
 | Item | Description |
 |---|---|
 | `Category` | `Desktop app problem`, `Nahida service problem`, or `XXMI library problem`. |
-| `Details` | What went wrong and how to make it happen again. Required. |
-| `Attachments` | `Add files` attaches images, videos, text files, and zip archives. `Add mod folder` attaches the folder of a mod that has the problem; it requires a nahida.live sign-in, and files of types the drive does not accept are left out. |
-| `Attach logs` | On by default. Attaches the app logs. Sensitive information such as your PC user name is anonymized. |
-
-The length and attachment limits are loaded from the server and shown next to each field. Click `Send` to send the report; `Cancel` stops a report that is being sent.
+| `Details` | What went wrong and how to reproduce it (required). |
+| `Attachments` | Attach images, videos, text files, zip archives, or a mod folder (requires nahida.live sign-in). |
+| `Attach logs` | On by default. Anonymizes sensitive details such as your PC user name. |

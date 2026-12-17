@@ -10,18 +10,9 @@ Requires Blender 3.6 or later and the Nahida Live Link add-on.
 
 ## Install the Add-on
 
-The `Add-on (bundled X)` section lists the Blender 3.6 or later installations found on the PC and the add-on state of each. Click `Refresh` if the list is out of date.
+The PC's detected Blender 3.6 or later installations and their add-on status are listed here. Click `Install` or `Update` to install and enable the add-on in Blender.
 
-- `Install`, `Update`, `Reinstall`: Installs the add-on version bundled with the app and enables it in Blender. A successful install turns Blender Live Preview on.
-- `Remove`: Removes the add-on.
-
-The add-on cannot be installed in these cases:
-
-- That version of Blender is running: Close Blender and try again.
-- Another copy of the add-on is installed elsewhere: Remove it in Blender first.
-- The add-on folder is linked to another folder: Update it in the linked folder.
-
-If the Blender executable is not found, only the add-on files are installed. Enable Nahida Live Link in Edit > Preferences > Add-ons in Blender.
+If installation fails, close the running Blender instance or remove any manually installed copy of the add-on first. If the Blender executable cannot be found, enable Nahida Live Link under Edit > Preferences > Add-ons in Blender.
 
 ## Connect
 

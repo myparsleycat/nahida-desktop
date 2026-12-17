@@ -1,6 +1,6 @@
 # Mod Tools
 
-Mod tools work on one mod or on the selected mods. To open them, right-click a mod and open the `Tools` submenu. In grid view, the card's `Mod Tools` button also opens a menu with a `Tools` submenu. For NTE, the right-click submenu contains only `Nahida Agent`.
+Mod tools work on one mod or on the selected mods. Right-click a mod and open `Tools` (or use the `Mod Tools` button on a card in grid view). For NTE, only `Nahida Agent` is shown.
 
 ## Tool List
 
@@ -44,7 +44,7 @@ Keeps the selected mod enabled and disables the other mods half at a time to fin
 
 ## Fix {#fix}
 
-Run fix tools from the `Fix` section of the mod menu or from the `Mod Tools` menu on a card. On the card, open the `Tools` submenu for Wuwa Mod Fixer or ZZMI Mod Fixer. Output appears in a log dialog. Tools that need input take it at the bottom of the dialog.
+Run fix tools from the `Fix` section of the mod menu (or from the card's `Mod Tools` menu).
 
 - `Preset`, `Fix Tool`: Run the presets and fix scripts registered in Fix Tool Manager on the Tools screen. Python fix tools require Python to be installed.
 - **Wuwa Mod Fixer**: Shown for WWMI games and games whose importer is `None`. It is installed the first time you run it, and a newer version is offered when available. Choose options and run it on the `Fix Mod` tab; restore backups on the `Rollback` tab.
@@ -59,7 +59,6 @@ When `Automatically inspect mods for required fixes` is enabled in [Mod Settings
 For Arknights: Endfield (EFMI) mods only. On Vulkan, some parts of a mod are drawn again in the outline pass and look opaque. This tool lists those parts by INI file; select the parts to keep out of the outline pass and apply.
 
 - `Revert`: Restores the original file.
-- If a file was edited by hand after applying, it shows `Edited by hand`. To apply or revert again, select `Use current file as original`.
 
 After applying, press `F10` in game to reload mods.
 

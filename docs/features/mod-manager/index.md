@@ -11,7 +11,7 @@ The screen is divided into the sidebar on the left and the mod list on the right
 - **Sidebar**: Shows the folders directly under the mod folder, each with its enabled and total mod counts. The folder search box and the `More options` menu are at the top; the game and preset selectors are at the bottom.
 - **Mod list**: Shows the mods in the folder selected in the sidebar. Downloading and enabled mods are listed first.
 
-Drag the border between the sidebar and the mod list to resize the sidebar. While the border has focus, `←`/`→`, `Shift+←`/`Shift+→`, and `Home`/`End` also resize it.
+Drag the border between the sidebar and the mod list to resize the sidebar.
 
 ### Mod List Header
 
@@ -21,7 +21,7 @@ Drag the border between the sidebar and the mod list to resize the sidebar. Whil
 | Sort | Selects `Name`, `Date`, or `Size`. The `Sort order` button next to it switches between ascending and descending. |
 | `List view` / `Grid view` | Switches how the mod list is shown. |
 | `Open folder` | Opens the selected folder in File Explorer. |
-| `More options` | Shows `Enable all`, `Disable all`, `Merge mods (Beta)`, `Download`, and `Tools`. `Merge mods (Beta)` appears only for GIMI, SRMI, ZZMI, HIMI, WWMI, and EFMI games, and `Tools` only for games that support Wuwa Mod Fixer or ZZMI Mod Fixer. |
+| `More options` | Shows `Enable all`, `Disable all`, `Merge mods (Beta)`, `Download`, and `Tools` depending on the game. |
 
 ### List View and Grid View
 
@@ -94,15 +94,11 @@ The `More options` menu at the top of the sidebar has these items.
 - `Hide empty folders`: Hides folders that contain no mods.
 - `Switch to Preview grid` / `Switch to Row list`: Shows the sidebar as a grid of square previews or as a row list.
 
-`Sort folders` and `Hide empty folders` reset when the app restarts.
-
 ### Subgroups {#subgroups}
 
 A folder in the sidebar can show its subfolders below it. Right-click the folder and select `Expand subgroups` to show them, or `Keep subgroups expanded` to keep them shown after the app restarts.
 
-Clicking a folder whose subfolders are shown collapses or expands it; clicking any other folder selects it. While holding `Ctrl`, clicking a folder expands and selects it. While holding `Alt`, clicking a folder collapses or expands its parent.
-
-A folder in the mod list can also be treated as a subgroup: right-click it and select `Mark as subgroup`. It then appears in the sidebar even while its parent is collapsed. `Unmark manual subgroup` in the sidebar folder's menu undoes it.
+Clicking a folder whose subfolders are shown collapses or expands it; clicking any other folder selects it. To treat a folder in the mod list as a subgroup, right-click it and select `Mark as subgroup` (undo this from the sidebar folder's menu).
 
 ### Group By {#group-by}
 
@@ -118,19 +114,19 @@ Select `Group by` → `Folders` to show folders again.
 
 With a folder selected in the sidebar, add a mod in one of these ways:
 
-- Download a mod from [GameBanana](/features/gamebanana). Selecting `Mod Manager` in the `Select Path` dialog opens `Confirm Download`, where you set the file name and download location.
+- Download a mod from [GameBanana](/features/gamebanana) and select `Mod Manager` as the destination.
 - Drag and drop a mod folder or an archive (`.zip`, `.rar`, `.7z`) into the mod list. Archives are extracted automatically.
-- Select `Download` in the `More options` menu above the mod list, and enter a direct download URL in the `Download from URL` dialog. Only http and https URLs are supported, and web page URLs cannot be used.
+- Select `Download` in the `More options` menu above the mod list and enter a direct file download URL (not a web page URL).
 
-How an archive with a single top-level folder is extracted is set with `Archive extraction path` in [Mod Settings](/features/mod-manager/settings). With `Ask every time`, the `Choose extraction path` dialog is shown for each archive.
+How an archive with a single top-level folder is extracted can be configured under `Archive extraction path` in [Mod Settings](/features/mod-manager/settings).
 
 ## Enable and Disable Mods
 
 - Click a mod to enable or disable it.
-- `Ctrl`+click a mod, or press `Ctrl+Enter` while it has focus, to disable every other mod in the folder and enable only that mod. If the mod is already enabled, it is disabled.
-- When the mod search returns exactly one mod, `Enter` applies the same action to it and clears the search.
+- `Ctrl`+click a mod, or press `Ctrl+Enter` while it has focus, to disable every other mod in the folder and enable only that mod (or disable it if it is already enabled).
+- When the mod search returns a single mod, press `Enter` to enable only that mod (or disable it if already enabled) and clear the search.
 
-Enabling a mod whose required dependencies are missing from the importer shows the `Required Dependencies Are Missing` dialog. `Enable Anyway` enables it as is.
+If a mod is missing required dependencies in the importer, a warning is shown where you can choose to enable it anyway.
 
 Right-click an enabled mod and choose `Toggle lock` to block its toggle inputs for the current game session. You can also change the lock in the [in-game overlay](../game-overlay).
 
@@ -139,7 +135,7 @@ Right-click an enabled mod and choose `Toggle lock` to block its toggle inputs f
 The folder search box is at the top of the sidebar, and the mod search box is above the mod list. `Ctrl+F` moves to the folder search; pressing it again while a folder is selected moves to the mod search.
 
 - **Folder search**: Shows folders whose names contain the search text. If exactly one folder matches, it is selected automatically.
-- **Mod search**: Searches the mods in the selected folder. Korean names also match by their initial consonants and partly typed syllables.
+- **Mod search**: Searches the mods in the selected folder.
 
 ## Change Keys {#keys}
 
@@ -151,7 +147,7 @@ NTE mods show a list of input keys instead of the INI list. Only one key without
 
 ## Mod Menu
 
-Right-click a mod to open its menu. The available actions depend on the game and the mod. `Toggle lock` requires an enabled mod and a connection to a game that supports it.
+Right-click a mod to open its menu. Available actions depend on the game and mod state (`Toggle lock` is available only for enabled mods in supported games).
 
 <Screenshot name="mod-menu" alt="Context menu for Amber - Winter with preview, fix, mod, and tool actions" />
 

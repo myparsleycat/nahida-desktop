@@ -8,9 +8,9 @@
 
 ## 复制的模组与 namespace
 
-写入目标 INI 根据声明各变量的 INI 所属的 namespace（包括通过 `namespace = ...` 显式指定的名称）查找。如果多个 INI 在同一个 namespace 中声明了同一个变量，则不保存该变量，并在日志中记录冲突文件的路径。已禁用的模组不参与此检查。
+切换值按各个 INI 的 namespace 匹配写入。如果多个已启用的 INI 在同一 namespace 中声明了同名变量，为避免冲突将跳过该变量。
 
-修改文件夹名称不会改变显式指定的 namespace。要让复制的模组各自保留切换状态，需要为每个副本设置不同的 namespace，并修改其 help、菜单 INI 中的相关引用。Nahida Desktop 不会修改 namespace 或引用。
+修改文件夹名称不会改变 INI 中的 `namespace = ...`。若要让复制的模组各自保留独立的切换状态，请为每个副本设置不同的 namespace 并修改相关引用，Nahida Desktop 不会自动修改 namespace。
 
 ## 开启功能
 

@@ -34,15 +34,15 @@ The options of `Archive extraction path` are:
 
 The options of `Mod grid layout` are:
 
-- `Responsive`: Calculates how many columns fit using `Responsive base card width` (240–640, default 400).
-- `Fixed card width`: Keeps the card width fixed (240–640, default 360) and only changes the column count.
-- `Fixed column count`: Uses this many columns when possible (1–8, default 4).
+- `Responsive`: Automatically adjusts column count based on `Responsive base card width`.
+- `Fixed card width`: Keeps card width fixed and adjusts the column count.
+- `Fixed column count`: Uses the specified number of columns when possible.
 
 ## Mod Compression
 
-Compresses mod files to save disk space. Turn it on and off with the `Enable mod compression` switch, which also shows the progress.
+Compresses mod files to save disk space. Turn it on and off with the `Enable mod compression` switch.
 
 - `Compression method`: The default is `XPRESS4K`.
-  - `Zstd`: Compresses only large files in disabled mods. The files are restored when the mod is enabled.
+  - `Zstd`: Compresses only large files in disabled mods. Files are restored when the mod is enabled.
   - `XPRESS4K`: Uses Windows file compression on all mod files. Mods stay usable while compressed.
-- `Compression size threshold`: The minimum file size for `Zstd` compression. The range is 1–64 MiB, and the default is 1 MiB.
+- `Compression size threshold`: Minimum file size to compress with `Zstd`.

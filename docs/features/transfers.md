@@ -4,7 +4,7 @@ Choose uploads or downloads and use **Status filter** to find queued, paused or 
 
 ## Why is the upload still at 0%?
 
-During **Checking existing files**, the server checks which files it can reuse. Progress counts processed items. Until the total is known, only an activity indicator appears. Wait for finalization to finish before treating the upload as complete.
+During **Checking existing files**, the server checks which files can be reused, so progress may stay at 0% until the actual upload begins. Wait until finalization finishes and the status changes to **Completed**.
 
 ## Pause or retry
 

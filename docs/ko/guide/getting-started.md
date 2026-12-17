@@ -9,7 +9,7 @@
 
 릴리스 노트와 기타 파일은 [GitHub Releases](https://github.com/myparsleycat/nahida-desktop/releases/latest) 페이지에 있습니다.
 
-릴리스 페이지의 `SHA256SUMS`에는 두 파일의 체크섬이 들어 있습니다. 나히다 데스크탑은 64비트 Windows 전용이며, 게임바나나 로그인에 필요한 Microsoft Edge WebView2 런타임은 인스톨러가 함께 설치하므로 포터블 버전을 쓸 때는 미리 설치해 두어야 합니다.
+나히다 데스크탑은 64비트 Windows 전용입니다. 게임바나나 로그인에는 Microsoft Edge WebView2 런타임이 필요하며, 인스톨러는 함께 설치하지만 포터블 버전을 쓸 때는 미리 설치되어 있어야 합니다.
 
 ## 첫 모드 적용하기
 

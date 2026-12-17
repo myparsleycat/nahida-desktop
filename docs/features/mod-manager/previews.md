@@ -6,15 +6,9 @@ Supported file types are `png`, `jpg`, `jpeg`, `gif`, `webp`, `bmp`, `avif`, `av
 
 ## Mod Previews
 
-The Mod Manager looks for the preview file of a mod in this order:
+The Mod Manager automatically finds image or video previews in the mod folder and its subfolders, prioritizing files named `preview` and skipping texture files (`normal`, `light`, `material`, `diffuse`).
 
-1. Files directly in the mod folder
-2. Files in subfolders
-3. Files in disabled (`DISABLED`) subfolders
-
-When a location has several files, a file whose name starts with `preview` is chosen first, then a file whose name contains `preview`, then any other file. Case is ignored. Files whose names contain `normal`, `light`, `material`, or `diffuse` are treated as textures and skipped.
-
-When a mod has several images, the preview in grid view shows the `Previous preview image` and `Next preview image` buttons. The selected image is saved in `nhd.json` in the mod folder and is shown next time.
+When a mod has multiple images, you can switch between them with the arrow buttons in grid view, and the selected image is remembered.
 
 ## Folder Previews
 
