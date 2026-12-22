@@ -1,6 +1,7 @@
 package xxmi
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -458,7 +459,8 @@ func (x *XXMI) rejectShaderCache(ctx context.Context, importer string, cfg Impor
 		}
 		return nil
 	}
-	if !shaderCacheOff(shaderCacheSetting(data)) {
+	doc := parseINI(bytes.ReplaceAll(data, []byte("\r\n"), []byte("\n")))
+	if value, set := doc.Option(shaderCacheSection, shaderCacheKey); set && !shaderCacheOff(value) {
 		return nil
 	}
 	x.log.Info(fmt.Sprintf("Rejected StartGame for importer %s: %s", importer, errShaderCacheDisabled),

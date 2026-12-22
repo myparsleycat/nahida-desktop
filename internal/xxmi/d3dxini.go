@@ -189,6 +189,10 @@ func mergeINI(template, base, previous []byte) (doc *iniDocument, lost bool) {
 	if len(base) > 0 {
 		base, _ = iniValidUTF8(base)
 		baseDoc := parseINI(bytes.ReplaceAll(base, []byte("\r\n"), []byte("\n")))
+		// A user who disabled the cache may have the same value as the old provider default.
+		if value, set := prev.Option(shaderCacheSection, shaderCacheKey); set && shaderCacheOff(value) {
+			baseDoc.RemoveOption(shaderCacheSection, shaderCacheKey)
+		}
 		prev, inherited = withoutTemplateLines(prev, baseDoc)
 		for _, line := range baseDoc.lines {
 			baseText[strings.TrimSpace(line)] = true
