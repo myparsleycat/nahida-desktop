@@ -3,6 +3,7 @@
   "characters": [
     {"key":"10000005","id":"aether","names":{"en":"Traveler (Male)","ko":"여행자 (남)","ja":"旅人（男性）","zh":"旅行者（男）"},"aliases":["Aether"],"genshin":{"body":"boy","avatar":"PlayerBoy"}},
     {"key":"aether-outfit-1","id":"aether-outfit-1","names":{"en":"Traveler (Male) · Outfit 1","ko":"여행자 (남) · 의상 1","ja":"旅人（男性） · 衣装 1","zh":"旅行者（男） · 时装 1"},"genshin":{"body":"boy","avatar":"PlayerBoy"},"outfit":true},
+    {"key":"aether-outfit-2","id":"aether-outfit-2","names":{"en":"Traveler (Male) · Outfit 2","ko":"여행자 (남) · 의상 2","ja":"旅人（男性） · 衣装 2","zh":"旅行者（男） · 时装 2"},"genshin":{"body":"boy","avatar":"PlayerBoy"},"outfit":true},
     {"key":"10000121","id":"aino","names":{"en":"Aino","ko":"아이노","ja":"アイノ","zh":"爱诺"},"genshin":{"body":"loli","avatar":"Aino"}},
     {"key":"10000038","id":"albedo","names":{"en":"Albedo","ko":"알베도","ja":"アルベド","zh":"阿贝多"},"genshin":{"body":"boy","avatar":"Albedo"}},
     {"key":"10000078","id":"alhaitham","names":{"en":"Alhaitham","ko":"알하이탐","ja":"アルハイゼン","zh":"艾尔海森"},"genshin":{"body":"male","avatar":"Alhatham"}},
@@ -90,6 +91,7 @@
     {"key":"10000129","id":"lohen","names":{"en":"Lohen","ko":"로엔","ja":"ローエン","zh":"洛恩"},"genshin":{"body":"boy","avatar":"Lohen"}},
     {"key":"10000007","id":"lumine","names":{"en":"Traveler (Female)","ko":"여행자 (여)","ja":"旅人（女性）","zh":"旅行者（女）"},"aliases":["Lumine"],"genshin":{"body":"girl","avatar":"PlayerGirl"}},
     {"key":"lumine-outfit-1","id":"lumine-outfit-1","names":{"en":"Traveler (Female) · Outfit 1","ko":"여행자 (여) · 의상 1","ja":"旅人（女性） · 衣装 1","zh":"旅行者（女） · 时装 1"},"genshin":{"body":"girl","avatar":"PlayerGirl"},"outfit":true},
+    {"key":"lumine-outfit-2","id":"lumine-outfit-2","names":{"en":"Traveler (Female) · Outfit 2","ko":"여행자 (여) · 의상 2","ja":"旅人（女性） · 衣装 2","zh":"旅行者（女） · 时装 2"},"genshin":{"body":"girl","avatar":"PlayerGirl"},"outfit":true},
     {"key":"10000083","id":"lynette","names":{"en":"Lynette","ko":"리넷","ja":"リネット","zh":"琳妮特"},"genshin":{"body":"girl","avatar":"Linette"}},
     {"key":"10000084","id":"lyney","names":{"en":"Lyney","ko":"리니","ja":"リネ","zh":"林尼"},"genshin":{"body":"boy","avatar":"Liney"}},
     {"key":"10000117","id":"manekin","names":{"en":"Manekin"},"genshin":{"body":"boy"}},

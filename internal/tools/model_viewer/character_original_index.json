@@ -204,6 +204,16 @@
           "sha256": "36dc8f1f16a8996490b47d46b3b58c74b4aea7a41dcf7dad0cf831dfb2352436"
         }
       },
+      "aether-outfit-2": {
+        "file": "gimi/aether-outfit-2.36120e06539d.glb.gz",
+        "size": 1433378,
+        "sha256": "36120e06539d88755d8f4cc88f5531edda4e6a670b6a0e3548d9a9e373f73a18",
+        "props": {
+          "file": "gimi/aether-outfit-2.props.6678af183508.glb.gz",
+          "size": 1089026,
+          "sha256": "6678af183508dc9a25611f42fe57e781beb71ce73e81d23b39db055508ab5e93"
+        }
+      },
       "aino": {
         "file": "gimi/aino.010c225ac721.glb.gz",
         "size": 936575,
@@ -275,9 +285,9 @@
         }
       },
       "anastasya": {
-        "file": "gimi/anastasya.df39aed29a16.glb.gz",
-        "size": 1870702,
-        "sha256": "df39aed29a16b1a04e3a4889ea5ac68bf1002c75ea4748ba5d5d67faa47f8fdf",
+        "file": "gimi/anastasya.4dbd92c1076d.glb.gz",
+        "size": 1871681,
+        "sha256": "4dbd92c1076d39429112275657dd4bfb553189a7565312ca5c8954ac992a29a2",
         "props": {
           "file": "gimi/anastasya.props.535567446c5d.glb.gz",
           "size": 6441620,
@@ -1074,6 +1084,16 @@
           "sha256": "ef033ed0d1c34e0aea48268d5ca9c480ca78b4855262b2b1565d3a80c6b01537"
         }
       },
+      "lumine-outfit-2": {
+        "file": "gimi/lumine-outfit-2.830e6a24ea5b.glb.gz",
+        "size": 1318673,
+        "sha256": "830e6a24ea5bfc9c3b1e90f3c023c8320a327c4ee9c8e9c8d2f410b801ae09bc",
+        "props": {
+          "file": "gimi/lumine-outfit-2.props.39b2a4fcc46e.glb.gz",
+          "size": 1089030,
+          "sha256": "39b2a4fcc46ee27ad81b86157c4e088a9ee03344b38dfec6c6e08204a8c10e9b"
+        }
+      },
       "lynette": {
         "file": "gimi/lynette.bf78ff4278cc.glb.gz",
         "size": 808250,
@@ -1515,13 +1535,13 @@
         }
       },
       "vesna": {
-        "file": "gimi/vesna.07ee5a1f849f.glb.gz",
-        "size": 1665416,
-        "sha256": "07ee5a1f849f7bdda4c6492f9276b0bcfca7157c34a1d6c433a525cb90a7633c",
+        "file": "gimi/vesna.f0435ff6f451.glb.gz",
+        "size": 1664964,
+        "sha256": "f0435ff6f451ec3670c5b83ff38ecda9a333f4bcda8cff5cadd91c48b6524003",
         "props": {
-          "file": "gimi/vesna.props.1ae54167d758.glb.gz",
-          "size": 3228984,
-          "sha256": "1ae54167d75823733e7966834eb241d6e8baff4392dca019114e21745873d1bd"
+          "file": "gimi/vesna.props.65103adc3a79.glb.gz",
+          "size": 3229433,
+          "sha256": "65103adc3a7927f8f12846205b16e716bb981c445558a8c38d386f2a16e7ca5a"
         }
       },
       "vodyanitsa": {
@@ -2903,6 +2923,16 @@
           "file": "zzmi/ju-fufu.props.a9711d977b3a.glb.gz",
           "size": 10687454,
           "sha256": "a9711d977b3af6093cfe2c11d71ea387f0ea188cccd76598a06d58b18915ad2c"
+        }
+      },
+      "kafka": {
+        "file": "zzmi/kafka.298d84dabdd0.glb.gz",
+        "size": 1679620,
+        "sha256": "298d84dabdd039f4ed941b57eecbd5f51c9896d8fa38d4088699ac2e860c19b0",
+        "props": {
+          "file": "zzmi/kafka.props.fbf2e310c2dc.glb.gz",
+          "size": 2066413,
+          "sha256": "fbf2e310c2dcbec3667513b2c805d84a4ffe59089ce92bb8071000629b8355a7"
         }
       },
       "koleda": {

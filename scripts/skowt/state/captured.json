@@ -152,6 +152,12 @@
   "name": "Traveler (Aether) · Outfit 3D model"
  },
  {
+  "key": "gimi/aether-outfit-2",
+  "publicId": "fTrBlI39E",
+  "rev": "0feb0d90fa",
+  "name": "Traveler (Aether) · Night Hunt in Snow 3D model"
+ },
+ {
   "key": "gimi/aino",
   "publicId": "0141S8lJV",
   "rev": "f73ccf67cc",
@@ -196,7 +202,7 @@
  {
   "key": "gimi/anastasya",
   "publicId": "bWYipL7WR",
-  "rev": "ab17e54475",
+  "rev": "b8686d29d1",
   "name": "Anastasya · 3D model"
  },
  {
@@ -674,6 +680,12 @@
   "name": "Traveler (Lumine) · Outfit 3D model"
  },
  {
+  "key": "gimi/lumine-outfit-2",
+  "publicId": "v8sdSevY3",
+  "rev": "d503058ba8",
+  "name": "Traveler (Lumine) · Night Hunt in Snow 3D model"
+ },
+ {
   "key": "gimi/lynette",
   "publicId": "xaITwUwKs",
   "rev": "465dde6079",
@@ -940,7 +952,7 @@
  {
   "key": "gimi/vesna",
   "publicId": "smWFph07H",
-  "rev": "070a387bdf",
+  "rev": "c331c98747",
   "name": "Vesna · 3D model"
  },
  {
@@ -1854,6 +1866,12 @@
   "publicId": "dJs5lPNG7",
   "rev": "e7220d37fa",
   "name": "Ju Fufu · 3D model"
+ },
+ {
+  "key": "zzmi/kafka",
+  "publicId": "3WW1eL49m",
+  "rev": "b7cf5556fb",
+  "name": "Kafka · 3D model"
  },
  {
   "key": "zzmi/koleda",

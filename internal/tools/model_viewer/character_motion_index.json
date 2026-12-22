@@ -194,6 +194,11 @@
         "size": 3839726,
         "sha256": "39d8567e849440936e894233af909b9e87de3fcf190bbfe69c21c2b2e468a2d6"
       },
+      "aether-outfit-2": {
+        "file": "gimi/aether-outfit-2.3eef0757a248.glb.gz",
+        "size": 2092973,
+        "sha256": "3eef0757a248715f68521626c6d4f8947d23d817cf6dfd8b0db9ad5479cdafd8"
+      },
       "aino": {
         "file": "gimi/aino.ec1c8238f498.glb.gz",
         "size": 5480696,
@@ -230,9 +235,9 @@
         "sha256": "d48051570bd4837fcd01179f5038995203ae2d576125afdc7b73b13f20a68834"
       },
       "anastasya": {
-        "file": "gimi/anastasya.a0703e5f842e.glb.gz",
-        "size": 11750147,
-        "sha256": "a0703e5f842eba344d819f9b83073b29a0e1b4e1efe39bd6cbb5703ce9f37ef2"
+        "file": "gimi/anastasya.3bc1cb36b8ca.glb.gz",
+        "size": 11750065,
+        "sha256": "3bc1cb36b8ca704ac78ea6e0ec293a35e7e0ee9a3eecea6bd33bbaec9d20ae61"
       },
       "arataki-itto": {
         "file": "gimi/arataki-itto.539a9f0a314a.glb.gz",
@@ -629,6 +634,11 @@
         "size": 4206854,
         "sha256": "7a8da6ae70ca3f23922632ad65684aad4406b5b5d9b5ddc8d2fd7c54c98b1041"
       },
+      "lumine-outfit-2": {
+        "file": "gimi/lumine-outfit-2.5a9f7c2fc844.glb.gz",
+        "size": 1933318,
+        "sha256": "5a9f7c2fc844f3a1d600918618babf5c390a590025a4545b7d59b7d9d2632f04"
+      },
       "lynette": {
         "file": "gimi/lynette.621b8cd76395.glb.gz",
         "size": 3672906,
@@ -850,9 +860,9 @@
         "sha256": "2f3e10232b935c4441f2848a6fe6fbeadfcf60e6968fd2c7d323a6daeef3e075"
       },
       "vesna": {
-        "file": "gimi/vesna.e284c2334729.glb.gz",
-        "size": 7559529,
-        "sha256": "e284c233472977c8fe4cda25d246edefd1ffd196e77b5ede1160e11d78aa5633"
+        "file": "gimi/vesna.5ff902f2d6b9.glb.gz",
+        "size": 8062869,
+        "sha256": "5ff902f2d6b92b71ec410c28dec44808578a69d7b70bf778ffbd04cb0284406e"
       },
       "vodyanitsa": {
         "file": "gimi/vodyanitsa.9bb0314387d2.glb.gz",
@@ -1914,6 +1924,11 @@
         "file": "zzmi/ju-fufu.3bdf10ffd52a.glb.gz",
         "size": 23201161,
         "sha256": "3bdf10ffd52a41b63fdbdf99c3366f6fdceb7a089d2df87f62d20a5ed3955415"
+      },
+      "kafka": {
+        "file": "zzmi/kafka.e16ca7f2ea5c.glb.gz",
+        "size": 29877111,
+        "sha256": "e16ca7f2ea5c92bad13525808b270cb6d60311c94753c86cdbb2166f711ae503"
       },
       "koleda": {
         "file": "zzmi/koleda.c071b8cb0084.glb.gz",
