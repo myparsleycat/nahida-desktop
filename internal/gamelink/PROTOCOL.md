@@ -87,6 +87,7 @@ All integers are little-endian. A frame is:
   - bit 8 `SHARED_WATCH` supports an additional set of watched variables.
   - bit 9 `HUNTING` supports target queries and temporary selection.
   - bit 10 `ANALYSIS` supports bounded frame captures. Query readiness separately.
+  - bit 11 `PROFILE` supports bounded Present interval measurements.
   - Other bits are reserved.
 - **Error** answers the request with the same `request_id`. Codes used in
   version 1:
@@ -234,6 +235,16 @@ Use a unique nonzero ID per operation and reuse it only for that operation on th
 - `targets` is a `u16` count followed by pairs of `u8 kind, u64 value`. Kinds 1–9 are VS, HS, DS, GS, PS, CS, IB, VB and RT. Bit N in `supported` enables kind N. Kind 0 requests a summary. RT IDs are temporary and specific to D3D11. Visited pages start at zero, with up to 256 entries. The set may change between calls.
 - Analyse actions 0–2 are query, begin and cancel. Query ID 0 for supported options and readiness. Bits 0–5 request RT/UAV, depth, textures, CB, VB and IB. Bits 8–10 request DDS, binary buffers and text buffers. Request 1–60 frames, 1–4096 resources and 1–512 MiB of readback. Inclusive one-based draw bounds and the shader hash restrict dumps, with zero disabling each filter.
 - Phases 0–7 are idle, recording, saving, complete, partial, failed, cancelled and external. Only 3–6 are terminal for an owned job. Poll the ID through saving even after cancellation. `resources` counts attempts, `reserved_bytes` measures reservations, and `missing` counts omitted or failed operations. Check `detail` for the reason. Files remain in the relative `directory` under the importer. Only the latest job is retained by the DLL.
+
+### Profiling
+
+`Profile` (0x74) carries u8 action (0 query, 1 begin, 2 stop, 3 cancel), nonzero u64 job ID, u16 frames (1–8192), u16 warmup (0–4096), u32 duration in ms (0–120000, zero disables the time limit), u8 flags (1 presenting thread CPU, 2 detailed scopes), u16 offset and u16 limit (up to 512). Only one job runs at a time per connection. Stop retains samples. Cancel discards unfinished data. The runtime checks expiry at Present after 180 seconds. Reconnection invalidates job IDs.
+
+`ProfileState` (0x75) carries u8 phase (0 idle, 1 warmup, 2 recording, 3 draining, 4 complete, 5 cancelled, 6 expired), u8 flags, u16 warmed, u16 recorded, u64 CPU ns, bool CPU valid, bool truncated, u32 incomplete GPU reports, u16 offset and arrays of samples and metrics. Page completed samples before starting another job. Only offset zero with a positive limit includes metrics.
+
+- Sample fields are u64 frame, u64 interval ns, u32 observed draw scopes, u16 largest render category (0 absent), u64 category ns. The first Present primes the clock. Frame numbers identify interval ends.
+- Metric fields are u8 kind (0 render, 1 worker, 2 counter, 3 command section self time, 4 GPU, 5 GPU idle after waits), u16 category, string name, u64 count, u64 total ns and u64 bytes. Match categories within one report. CPU scope totals are inclusive wall time unless marked self. Shader cache hits require `[Logging] shader_cache_stats=1`.
+- Detailed mode temporarily uses spike instrumentation. Up to eight extra Presents allow delayed GPU reports to arrive. D3D11 measures frame actions before Present. D3D12 and Vulkan report available queue work. Missing reports are unknown. Work on multiple queues may overlap. Only existing wait hooks can measure their waits.
 
 ### Picking
 

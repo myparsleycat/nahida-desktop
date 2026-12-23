@@ -144,6 +144,7 @@ func (c *Controller) Sessions() []Session {
 				{gamelink.CapabilitySharedWatch, "shared_watch"},
 				{gamelink.CapabilityHunting, "hunting"},
 				{gamelink.CapabilityAnalysis, "frame_analysis"},
+				{gamelink.CapabilityProfile, "profile"},
 			} {
 				if state.Info.Capabilities&capability.bit != 0 {
 					s.Capabilities = append(s.Capabilities, capability.name)

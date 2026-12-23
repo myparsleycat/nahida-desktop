@@ -71,3 +71,9 @@
 3. `session`, `capture`와 바인딩의 `resource`를 전달합니다. `xxmi_read_resource`는 최대 64KiB를 읽고 `xxmi_preview_texture`는 RGB 또는 개별 채널을 PNG로 반환합니다. DDS 내의 `mip`과 `layer`를 지정할 수 있습니다. `xxmi_compare_textures`에 `before`와 `after`를 지정해 두 결과를 비교합니다. 뷰 포맷과 밉 선택, 이후 쓰기 작업에 따라 파일과 런타임의 값이 다를 수 있습니다.
 
 로그가 256MiB, 호출이 5만 건, 바인딩이 15만 건에 도달하면 캡처 범위를 줄입니다. DDS 디코딩은 최대 128MiB, 기본 밉 16,777,216픽셀의 2D 이미지를 지원합니다. Desktop은 요청 시 색인을 만들고 최근 사용한 색인 두 개를 보관합니다.
+
+### 프레임 시간 비교
+
+프로파일링 권한을 켭니다. `xxmi_start_profile`에 세션과 `warmup=60`, `frames=600`을 지정합니다. 임시 변수를 시험할 때는 trial ID를 포함합니다. 반환된 ID로 `xxmi_get_profile`을 호출합니다. `view=spikes`는 `spike_ms` 초과 구간, `frames`는 전체 표본, `metrics`는 항목별 비용을 표시합니다. `xxmi_finish_profile`에서 `stop`은 측정을 종료하고 `cancel`은 취소합니다. 같은 조건에서 반복한 뒤 `xxmi_compare_profiles`로 비교합니다. 표준편차, 표본 수, 설정을 함께 확인합니다.
+
+Present 간격을 ms 단위로 측정합니다. FPS는 1000을 평균 간격으로 나눈 값입니다. 백분위수는 순위를 올림하여 구합니다. 1% Low는 1000을 가장 느린 1%의 평균 간격으로 나눈 값이며 표본 수는 올림합니다. 표준편차는 모집단 기준입니다. `thread_cpu`는 Present를 호출한 단일 스레드의 평균 CPU 시간을 추정합니다. `detail`은 추가 부하가 발생합니다. CPU 구간은 대기를 포함하며 서로 겹칠 수 있습니다. GPU 시간은 측정 가능한 D3D11 프레임 작업 또는 D3D12와 Vulkan의 큐 작업에 한정됩니다. 누락된 값은 알 수 없습니다. 상세 측정은 GPU 결과를 받기 위해 최대 8회의 추가 Present를 기다립니다. 장면 변경 전에 요약을 수집합니다.

@@ -92,6 +92,7 @@ func readVector(t *testing.T, path string) (uint32, Message) {
 		"ReloadConfig": &ReloadConfig{}, "ReloadQueued": &ReloadQueued{},
 		"GetDiagnostics": &GetDiagnostics{}, "DiagnosticsReply": &DiagnosticsReply{},
 		"Hunt": &Hunt{}, "HuntState": &HuntState{}, "Analyse": &Analyse{}, "AnalysisState": &AnalysisState{},
+		"Profile": &Profile{}, "ProfileState": &ProfileState{},
 		"OverlaySurface": &OverlaySurface{}, "OverlaySetTexture": &OverlaySetTexture{},
 		"OverlayTextureSet": &OverlayTextureSet{}, "OverlayFrame": &OverlayFrame{}, "OverlayCapture": &OverlayCapture{},
 		"OverlayCaptured": &OverlayCaptured{}, "OverlayInput": &OverlayInput{},

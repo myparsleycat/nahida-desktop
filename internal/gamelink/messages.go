@@ -37,6 +37,8 @@ const (
 	TypeHuntState         MessageType = 0x0071
 	TypeAnalyse           MessageType = 0x0072
 	TypeAnalysisState     MessageType = 0x0073
+	TypeProfile           MessageType = 0x0074
+	TypeProfileState      MessageType = 0x0075
 
 	TypeOverlaySurface    MessageType = 0x0200
 	TypeOverlaySetTexture MessageType = 0x0201
@@ -68,6 +70,7 @@ const (
 	CapabilitySharedWatch Capability = 1 << 8
 	CapabilityHunting     Capability = 1 << 9
 	CapabilityAnalysis    Capability = 1 << 10
+	CapabilityProfile     Capability = 1 << 11
 )
 
 type OverrideKind uint8
@@ -898,6 +901,51 @@ func Decode(frame Frame) (Message, error) {
 			Directory:     d.str(),
 			Detail:        d.str(),
 		}
+	case TypeProfile:
+		m = Profile{
+			Action:     d.u8(),
+			ID:         d.u64(),
+			Frames:     d.u16(),
+			Warmup:     d.u16(),
+			DurationMS: d.u32(),
+			Flags:      d.u8(),
+			Offset:     d.u16(),
+			Limit:      d.u16(),
+		}
+	case TypeProfileState:
+		result := ProfileState{
+			Phase:         d.u8(),
+			Flags:         d.u8(),
+			Warmed:        d.u16(),
+			Recorded:      d.u16(),
+			CPUNS:         d.u64(),
+			CPUValid:      d.bool(),
+			Truncated:     d.bool(),
+			IncompleteGPU: d.u32(),
+			Offset:        d.u16(),
+		}
+		result.Samples = make([]ProfileFrame, d.count16(30))
+		for i := range result.Samples {
+			result.Samples[i] = ProfileFrame{
+				Frame:        d.u64(),
+				IntervalNS:   d.u64(),
+				Draws:        d.u32(),
+				MainCategory: d.u16(),
+				MainNS:       d.u64(),
+			}
+		}
+		result.Metrics = make([]ProfileMetric, d.count16(29))
+		for i := range result.Metrics {
+			result.Metrics[i] = ProfileMetric{
+				Kind:     d.u8(),
+				Category: d.u16(),
+				Name:     d.str(),
+				Calls:    d.u64(),
+				TotalNS:  d.u64(),
+				Bytes:    d.u64(),
+			}
+		}
+		m = result
 	case TypeGetDiagnostics:
 		m = GetDiagnostics{}
 	case TypeDiagnosticsReply:

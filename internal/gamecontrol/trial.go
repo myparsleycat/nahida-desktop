@@ -24,6 +24,16 @@ type trial struct {
 	until   time.Time
 }
 
+func (m *Monitor) acquireTrial(ctx context.Context, owner, session, handle string) (func(), error) {
+	m.mu.Lock()
+	t, ok := m.trials[handle]
+	m.mu.Unlock()
+	if handle != "" && (!ok || t.owner != owner || t.session != session || time.Now().After(t.until)) {
+		return nil, errors.New("UNKNOWN_TRIAL")
+	}
+	return m.games.acquire(ctx, session, t.id)
+}
+
 func (m *Monitor) BeginTrial(
 	ctx context.Context,
 	owner, session string,

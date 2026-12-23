@@ -60,3 +60,9 @@
 3. 传入 `session`、`capture` 和绑定的 `resource`。`xxmi_read_resource` 最多读取 64 KiB，`xxmi_preview_texture` 返回 RGB 或单通道 PNG。可以选择 DDS 内的 `mip` 和 `layer`。使用 `xxmi_compare_textures` 比较 `before` 和 `after`。视图格式、所选 mip 和后续写入可能使文件数据与运行时结果不同。
 
 日志达到 256 MiB、调用达到 5 万次或绑定达到 15 万条时，请缩小捕获范围。支持不超过 128 MiB 且基础 mip 不超过 16,777,216 像素的 2D DDS 图像。Desktop 按需创建索引并保留最近使用的两个索引。
+
+### 比较帧时间
+
+启用性能分析权限。调用 `xxmi_start_profile` 并指定会话、`warmup=60` 和 `frames=600`。测试临时变量时提供 trial ID。使用返回的 ID 调用 `xxmi_get_profile`。`view=spikes` 显示超过 `spike_ms` 的区间，`frames` 显示全部样本，`metrics` 显示各项开销。使用 `xxmi_finish_profile` 的 `stop` 结束测量或用 `cancel` 取消。以相同条件重复测量，再用 `xxmi_compare_profiles` 比较，并检查标准差、样本数和设置。
+
+以毫秒测量 Present 间隔。FPS 是 1000 除以平均间隔。百分位按排名向上取整。1% Low 是 1000 除以最慢 1% 样本的平均间隔，样本数向上取整。标准差采用总体公式。`thread_cpu` 估算单个 Present 线程的平均 CPU 时间。`detail` 会增加开销。CPU 区间包含等待时间，可能重叠。GPU 时间仅涵盖可测量的 D3D11 帧操作或 D3D12 和 Vulkan 队列。缺失值表示未知。详细测量最多额外等待 8 次 Present 以获取 GPU 结果。切换场景前请获取摘要。

@@ -60,3 +60,9 @@
 3. `session`、`capture` とバインドの `resource` を指定します。`xxmi_read_resource` は最大64 KiBを読み込み、`xxmi_preview_texture` は RGB または単一チャンネルの PNG を返します。DDS 内の `mip` と `layer` を選択できます。`xxmi_compare_textures` で `before` と `after` を比較します。ビュー形式、ミップ選択、後続の書き込みによって実行時の値と異なる場合があります。
 
 ログが256 MiB、呼び出しが5万件、バインドが15万件に達した場合は範囲を絞ります。DDS は最大128 MiB、ベースミップ16,777,216画素の2D画像に対応します。必要に応じて索引を作成し、最近使った2件を保持します。
+
+### フレーム時間の比較
+
+プロファイリングを許可し、`xxmi_start_profile` にセッション、`warmup=60`、`frames=600` を指定します。一時変数の検証には trial ID も指定します。返された ID で `xxmi_get_profile` を呼び出します。`view=spikes` は `spike_ms` を超えた区間、`frames` は全標本、`metrics` は項目別の負荷を示します。`xxmi_finish_profile` の `stop` で終了し、`cancel` で取り消します。同じ条件で繰り返し、`xxmi_compare_profiles` で標準偏差、標本数、設定も確認します。
+
+Present 間隔を ms で測定します。FPS は 1000 を平均間隔で割った値です。パーセンタイルは順位を切り上げます。1% Low は遅い方から 1%（個数は切り上げ）の平均間隔で 1000 を割ります。標準偏差は母集団基準です。`thread_cpu` は単一の Present スレッドの平均 CPU 時間を推定します。`detail` は負荷が増えます。CPU 区間は待機を含み、重複する場合があります。GPU 時間は測定できた D3D11 フレーム処理または D3D12 と Vulkan のキューに限ります。欠測値は不明です。詳細測定は最大 8 回の追加 Present で GPU 結果を待ちます。シーン変更前に要約を取得します。

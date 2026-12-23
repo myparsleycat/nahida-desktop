@@ -124,13 +124,7 @@ func (m *Monitor) Analyse(
 		return "", reply, err
 	}
 	if cmd.Action == gamelink.AnalysisBegin {
-		m.mu.Lock()
-		t, ok := m.trials[in.Trial]
-		m.mu.Unlock()
-		if in.Trial != "" && (!ok || t.owner != owner || t.session != session || time.Now().After(t.until)) {
-			return "", empty, errors.New("UNKNOWN_TRIAL")
-		}
-		release, err := m.games.acquire(ctx, session, t.id)
+		release, err := m.acquireTrial(ctx, owner, session, in.Trial)
 		if err != nil {
 			return "", empty, err
 		}

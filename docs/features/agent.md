@@ -60,3 +60,9 @@ After `xxmi_get_analysis` reports a terminal phase, use `xxmi_list_captures`. De
 3. Pass the binding's `resource` with `session` and `capture` to `xxmi_read_resource` for up to 64 KiB or `xxmi_preview_texture` for an RGB or single-channel PNG. Select `mip` and `layer` within the DDS. `xxmi_compare_textures` compares `before` and `after` references. File samples can differ from runtime values because of view format, mip selection and later writes.
 
 Narrow the capture if the log reaches 256 MiB, 50000 calls or 150000 bindings. DDS decoding supports 2D images up to 128 MiB and 16777216 base pixels. Desktop builds indices on demand and keeps the two most recently accessed indices.
+
+### Compare frame times
+
+Enable profiling permission. Call `xxmi_start_profile` with the session, `warmup=60` and `frames=600`. Include the trial ID when testing temporary variables. Poll `xxmi_get_profile` with the returned ID. Use `view=spikes` for intervals above `spike_ms`, `frames` for all samples or `metrics` for costs. `xxmi_finish_profile` accepts `stop` or `cancel`. Repeat under the same conditions and use `xxmi_compare_profiles`. Check standard deviation, counts and settings before interpreting changes.
+
+Samples measure Present intervals in ms. FPS is 1000 divided by the mean. Percentiles use nearest rank. 1% low is 1000 divided by the mean of the slowest 1% rounded up to whole samples. Standard deviation uses the population. `thread_cpu` estimates mean CPU time on one presenting thread. `detail` adds overhead. CPU scopes include waits and may overlap. GPU times cover available D3D11 frame actions or D3D12 and Vulkan queues. Missing timings are unknown. Detailed jobs allow eight extra Presents for GPU results. Collect the summary before changing scenes.

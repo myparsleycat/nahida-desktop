@@ -78,6 +78,9 @@ type trialState struct {
 }
 
 func (r *resources) bind(server *mcp.Server, p Permissions) {
+	if p.Profile {
+		r.bindProfiling(server)
+	}
 	r.canAnalyse = p.Analysis
 	if p.Analysis {
 		r.bindAnalysis(server)

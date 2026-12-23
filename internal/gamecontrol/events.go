@@ -145,6 +145,7 @@ type Monitor struct {
 	mu           sync.Mutex
 	subs         map[string]*subscription
 	trials       map[string]trial
+	profiles     map[string]*profileRun
 	hunts        map[string]lease
 	captures     map[string]lease
 	history      map[string]captureRecord
@@ -172,6 +173,7 @@ func (c *Controller) Monitor(ctx context.Context) *Monitor {
 		games:        c,
 		subs:         make(map[string]*subscription),
 		trials:       make(map[string]trial),
+		profiles:     make(map[string]*profileRun),
 		hunts:        make(map[string]lease),
 		captures:     make(map[string]lease),
 		history:      make(map[string]captureRecord),
