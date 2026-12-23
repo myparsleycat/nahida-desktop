@@ -7,7 +7,10 @@ import (
 	"fmt"
 	"image"
 	"strconv"
+	"sync"
 	"time"
+
+	"golang.org/x/sync/semaphore"
 
 	"nahida.live/desktop/internal/gamelink"
 	"nahida.live/desktop/internal/platform"
@@ -27,10 +30,60 @@ type Controller struct {
 	links    Links
 	screen   Screen
 	instance string
+	mu       sync.Mutex
+	writers  map[string]*writer
+}
+
+type writer struct {
+	gate  *semaphore.Weighted
+	users int
+	trial uint64
+}
+
+func (c *Controller) acquire(ctx context.Context, session string, trial uint64) (func(), error) {
+	if _, err := c.resolve(session, 0); err != nil {
+		return nil, err
+	}
+	c.mu.Lock()
+	w := c.writers[session]
+	if w == nil {
+		w = &writer{gate: semaphore.NewWeighted(1)}
+		c.writers[session] = w
+	}
+	if w.users >= 16 {
+		c.mu.Unlock()
+		return nil, errors.New("BUSY: game write queue full")
+	}
+	w.users++
+	c.mu.Unlock()
+	err := w.gate.Acquire(ctx, 1)
+	release := func() {
+		c.mu.Lock()
+		w.users--
+		if w.users == 0 && w.trial == 0 {
+			delete(c.writers, session)
+		}
+		c.mu.Unlock()
+		if err == nil {
+			w.gate.Release(1)
+		}
+	}
+	if err != nil {
+		release()
+		return nil, err
+	}
+	c.mu.Lock()
+	busy := w.trial != 0 && w.trial != trial
+	c.mu.Unlock()
+	if busy {
+		release()
+		return nil, errors.New("BUSY: temporary variable changes in progress")
+	}
+	return release, nil
 }
 
 func New(links Links, screen Screen) *Controller {
-	return &Controller{links: links, screen: screen, instance: rand.Text()}
+	return &Controller{links: links, screen: screen, instance: rand.Text(), writers: make(map[string]*writer)}
 }
 
 type Session struct {
@@ -79,6 +132,8 @@ func (c *Controller) Sessions() []Session {
 				{gamelink.CapabilityActiveMods, "active_mods"},
 				{gamelink.CapabilityKeyBindings, "key_bindings"},
 				{gamelink.CapabilityReload, "reload"},
+				{gamelink.CapabilityTrial, "variable_trials"},
+				{gamelink.CapabilitySharedWatch, "shared_watch"},
 			} {
 				if state.Info.Capabilities&capability.bit != 0 {
 					s.Capabilities = append(s.Capabilities, capability.name)
@@ -162,6 +217,11 @@ func (c *Controller) SetVariables(
 	session string,
 	vars []gamelink.Assign,
 ) (gamelink.VarsApplied, error) {
+	release, err := c.acquire(ctx, session, 0)
+	if err != nil {
+		return gamelink.VarsApplied{}, err
+	}
+	defer release()
 	return request[gamelink.VarsApplied](ctx, c, session, gamelink.CapabilityVars, gamelink.SetVars{Vars: vars})
 }
 
@@ -174,6 +234,11 @@ func (c *Controller) SetLock(
 	session string,
 	lock gamelink.SetToggleLock,
 ) (gamelink.ToggleLockApplied, error) {
+	release, err := c.acquire(ctx, session, 0)
+	if err != nil {
+		return gamelink.ToggleLockApplied{}, err
+	}
+	defer release()
 	return request[gamelink.ToggleLockApplied](ctx, c, session, gamelink.CapabilityToggleLock, lock)
 }
 
@@ -186,6 +251,11 @@ func (c *Controller) Reload(
 	session string,
 ) (gamelink.ReloadQueued, gamelink.DiagnosticsReply, error) {
 	var empty gamelink.DiagnosticsReply
+	release, err := c.acquire(ctx, session, 0)
+	if err != nil {
+		return gamelink.ReloadQueued{}, empty, err
+	}
+	defer release()
 	id, err := c.resolve(session, gamelink.CapabilityReload)
 	if err != nil {
 		return gamelink.ReloadQueued{}, empty, err

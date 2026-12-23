@@ -242,14 +242,19 @@ func (t gameTools) getVariables(ctx context.Context, in variableNames) (variable
 	return out, nil
 }
 
-func (t gameTools) setVariables(ctx context.Context, in assignments) (variables, error) {
+func (in assignments) validate() ([]gamelink.Assign, error) {
 	names := make([]string, len(in.Variables))
 	vars := make([]gamelink.Assign, len(in.Variables))
 	for i, v := range in.Variables {
 		names[i] = v.Name
 		vars[i] = gamelink.Assign(v)
 	}
-	if err := validateNames(names); err != nil {
+	return vars, validateNames(names)
+}
+
+func (t gameTools) setVariables(ctx context.Context, in assignments) (variables, error) {
+	vars, err := in.validate()
+	if err != nil {
 		return variables{}, err
 	}
 	reply, err := t.games.SetVariables(ctx, in.Session, vars)

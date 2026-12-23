@@ -83,6 +83,8 @@ All integers are little-endian. A frame is:
   - bit 4 `ACTIVE_MODS`: active on-screen mods and runtime hash conflict queries.
   - bit 5 `KEY_BINDINGS`: key binding queries and variable change notifications.
   - bit 6 `RELOAD`: protocol-native config reload and INI load diagnostics.
+  - bit 7 `TRIAL` supports temporary variable changes.
+  - bit 8 `SHARED_WATCH` supports an additional set of watched variables.
   - Other bits are reserved.
 - **Error** answers the request with the same `request_id`. Codes used in
   version 1:
@@ -104,6 +106,9 @@ All integers are little-endian. A frame is:
 | `0x0011` | VarsReply | server to client | `Var[u16] values` |
 | `0x0012` | SetVars | client to server | `Assign[u16] vars` |
 | `0x0013` | VarsApplied | server to client | `u64 frame`, `Var[u16] values` |
+| `0x0014` | BeginTrial | client to server | `u64 id`, `u32 durationMs`, `Assign[u16] vars` |
+| `0x0015` | EndTrial | client to server | `u64 id` |
+| `0x0016` | TrialState | server to client | `u64 id`, `u64 frame`, `u8 status`, `str[u16] preserved` |
 
 - `Var` is `str name`, `bool exists`, `f32 value`.
 - `Assign` is `str name`, `f32 value`.
@@ -120,6 +125,22 @@ All integers are little-endian. A frame is:
 - A request whose response would exceed 4 MiB is rejected with Error
   `RESPONSE_TOO_LARGE` and the same `request_id`. A rejected SetVars changes no
   variables. The client can retry with fewer variables on the same connection.
+
+#### Temporary changes
+
+Require `TRIAL`. Use a unique nonzero ID per trial. The DLL accepts one trial
+at a time, with 1–128 distinct globals, names of 1–1024 bytes, finite values
+and a deadline of 100–300000 ms measured from receipt. `BUSY`, `EXPIRED` and
+`INVALID_VARIABLE` reject the whole batch. Locked variables, active overrides
+and transitions cannot start a trial. `TrialState` status 1 confirms application.
+
+The DLL excludes temporary values from persistent saves and restores the
+originals on the render thread at explicit end (2), expiry (3), configuration
+reload (4) or pipe loss. When rendering is paused, expiry and disconnect take
+effect on the next channel frame. Later writes by Desktop, key transitions
+and observed changes take precedence. `preserved` lists these exceptions.
+`EndTrial` returns the last result until another trial starts or the connection
+changes. A different ID returns `UNKNOWN_TRIAL`.
 
 ### Toggle locks
 
@@ -160,8 +181,8 @@ All integers are little-endian. A frame is:
 - Use these messages when HelloReply advertises `KEY_BINDINGS`.
 - `KeyBinding` is `str section`, `str ini_path`, `u8 kind` (1 activate, 2 hold, 3 toggle, 4 cycle), `bool active`, `bool condition_met`, `bool toggle_locked`, `str[u8] keys`, `str[u8] back_keys`, `i32 current_index`, `KeyBindingVar[u8] vars`.
 - `KeyBindingVar` is `str name`, `f32 current_value`, `f32[u16] cycle_values`.
-- `WatchVars` `mode`: 0 off, 1 key-bound variables, 2 explicit `names`.
-- `VarChanged` `source`: 1 key binding, 2 script/other. `VarChange` is `str name`, `f32 old_value`, `f32 new_value`, `str ini_path`, `str key_section`, `bool has_cycle_max`, and, when present, `f32 cycle_max`. The maximum is the highest finite value assigned to this variable by the triggering cycle. Changes made by `SetVars` or config reloads do not emit `VarChanged`.
+- `WatchVars` modes 0 (off), 1 (key-bound) and 2 (explicit) configure the base watch. With `SHARED_WATCH`, mode 3 adds key-bound variables and up to 512 names of 1–1024 bytes independently of the base watch. Mode 4 with no names removes this addition. The response counts the deduplicated union.
+- `VarChanged` source 1 identifies a key binding, 2 a script or other change, and 3 a Desktop write or trial when mode 3 is active. `VarChange` is `str name`, `f32 old_value`, `f32 new_value`, `str ini_path`, `str key_section`, `bool has_cycle_max`, and, when present, `f32 cycle_max`. The maximum is the highest finite value assigned to this variable by the triggering cycle. Reload rebuilds the watch baseline.
 
 ### Native reload and INI diagnostics
 
@@ -186,6 +207,8 @@ All integers are little-endian. A frame is:
 - 1 `RELOADED`: the INI files were reloaded.
 - 2 `SHUTDOWN`: the DLL is unloading.
 - 3 `TOGGLE_LOCK_BLOCKED`: a toggle lock blocked an eligible in-game key binding press (emitted at most once per input dispatch pass).
+- 4 `QUEUE_OVERFLOW` indicates dropped events. Read the current state again.
+- 5 `TRIAL_ENDED` indicates that the active trial has ended. Query the result with `EndTrial`.
 
 Events, VarsReply and VarsApplied arrive in the order the server produced them
 at `Present`. A `RELOADED` therefore precedes the replies to requests applied

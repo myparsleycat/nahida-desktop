@@ -35,3 +35,9 @@
 - **读取** · 使用 `xxmi_get_active_mods` 和 `xxmi_get_key_bindings` 检查模组和按键设置。使用 `filter` 搜索，并将 `next_offset` 作为下一页的 `offset`。修改前使用 `xxmi_get_variables` 和 `xxmi_get_toggle_locks` 检查当前状态。
 - **控制** · `xxmi_set_variables` 可能会更改已保存的设置。请检查每个值及其 `matches`。`xxmi_set_toggle_lock` 同时影响子文件夹，持续到解除锁定或退出游戏。`xxmi_reload_config` 等待重新加载完成，然后可使用读取权限调用 `xxmi_get_diagnostics` 检查同一帧的诊断结果。超时后请先检查状态再重试。
 - **截图** · `xxmi_capture_screen` 返回游戏窗口客户区的 PNG 图像。`region` 中的 `x`、`y`、`width` 和 `height` 以物理像素为单位。请先还原最小化的窗口。
+
+### 等待事件和临时更改
+
+使用**读取**权限在操作前调用 `xxmi_subscribe`。指定 `session` 和 `kinds`，可用 `names` 和目标 `value` 筛选变量更改。监听所有游戏的连接和断开事件时省略会话。将订阅 ID 传给 `xxmi_read_events`，并将返回的 `cursor` 作为下次请求的 `after`。`wait_ms` 最大为 45000，启用 `collect` 可收集指定时段内的事件。每个订阅保留最近 256 条事件。若 `lost` 为真，请重新查询状态。每 500 毫秒检查一次活动模组和按键绑定，可能遗漏短暂变化。诊断信息在重新加载时更新。完成后调用 `xxmi_unsubscribe` 取消订阅。5 分钟未读取的订阅会过期。
+
+具备**控制**权限且支持 `variable_trials` 时，将 `variables` 和 `duration_ms`（100 至 300000）传给 `xxmi_begin_trial`。使用返回的私密 `trial` ID 和原会话调用 `xxmi_end_trial`。每个游戏同时只能运行一次试验。DLL 不会将临时值写入持久设置。`preserved` 中列出的后续更改会保留。重新加载配置会结束试验。渲染暂停期间发生的超时和 Desktop 断开连接会在恢复渲染时处理。无状态客户端需要妥善保管 ID 并主动释放资源。若无法确认恢复结果，请在下次更改前重新查询变量。

@@ -35,3 +35,9 @@
 - **読み取り** · `xxmi_get_active_mods` と `xxmi_get_key_bindings` で MOD とキー設定を調べます。`filter` で検索し、次のページの `offset` に `next_offset` を指定します。変更前に `xxmi_get_variables` と `xxmi_get_toggle_locks` で状態を確認します。
 - **操作** · `xxmi_set_variables` は保存済みの設定を変更する場合があります。各値と `matches` を確認します。`xxmi_set_toggle_lock` は解除またはゲーム終了までサブフォルダーにも適用されます。`xxmi_reload_config` で再読み込みが完了したら、読み取り権限で `xxmi_get_diagnostics` を実行して同じフレームの診断結果を確認します。タイムアウト後は状態を確認してから再試行します。
 - **画面** · `xxmi_capture_screen` はクライアント領域を PNG で返します。`region` の `x`、`y`、`width`、`height` は物理ピクセル単位です。最小化したウィンドウは先に元に戻します。
+
+### イベントの待機と一時的な変更
+
+**読み取り**権限で操作前に `xxmi_subscribe` を呼び出します。`session` と `kinds` を指定し、変数の変更は `names` と目標の `value` で絞り込めます。すべてのゲームの接続と切断を監視する場合はセッションを省略します。`xxmi_read_events` に購読 ID を渡し、返された `cursor` を次の `after` に指定します。`wait_ms` は最大 45000 です。`collect` を有効にすると指定期間のイベントを収集します。購読ごとに直近 256 件を保持します。`lost` が真の場合は状態を再取得します。有効な MOD とキー割り当ての確認間隔は 500 ms のため、短時間の変化は検出できない場合があります。診断情報は再読み込み時に更新されます。終了時に `xxmi_unsubscribe` で解除します。5 分間読み取らなかった購読は失効します。
+
+**制御**権限と `variable_trials` がある場合は、`xxmi_begin_trial` に `variables` と `duration_ms`（100～300000）を渡します。返された非公開の `trial` ID と元のセッションで `xxmi_end_trial` を呼び出します。ゲームごとに同時に実行できる試行は 1 件です。DLL は一時的な値を永続設定に保存しません。後から変更された `preserved` の値は保持されます。設定の再読み込みで試行は終了します。描画停止中の期限切れや Desktop の切断は描画再開時に処理されます。ステートレスクライアントは ID を非公開で保持し、明示的に解除します。復元を確認できない場合は次の変更前に変数を再取得します。

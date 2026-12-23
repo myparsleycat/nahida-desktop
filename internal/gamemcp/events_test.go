@@ -1,0 +1,197 @@
+package gamemcp
+
+import (
+	"context"
+	"errors"
+	"net"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"nahida.live/desktop/internal/gamecontrol"
+	"nahida.live/desktop/internal/gamelink"
+)
+
+func TestCancelAfterTrialApplied(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	game := &gameFixture{
+		cancelTrial: cancel,
+		state: gamelink.State{
+			Session: gamelink.SessionID{PID: 7, Generation: 1},
+			Status:  gamelink.StatusConnected,
+			Info:    gamelink.HelloReply{Capabilities: gamelink.CapabilityTrial},
+		},
+	}
+	controller := gamecontrol.New(game, game)
+	monitor := controller.Monitor(t.Context())
+	defer monitor.Close()
+	_, _, err := monitor.BeginTrial(
+		ctx,
+		"owner",
+		controller.Sessions()[0].ID,
+		[]gamelink.Assign{{Name: "$x", Value: 1}},
+		5000,
+	)
+	game.mu.Lock()
+	defer game.mu.Unlock()
+	if !errors.Is(err, context.Canceled) || game.trial != 0 {
+		t.Fatalf("canceled preview still active: %d, %v", game.trial, err)
+	}
+}
+
+func TestFirstSampleBeforeSubscribeReturns(t *testing.T) {
+	game := &gameFixture{
+		state: gamelink.State{
+			Session: gamelink.SessionID{PID: 7, Generation: 1},
+			Status:  gamelink.StatusConnected,
+			Info:    gamelink.HelloReply{Capabilities: gamelink.CapabilityActiveMods | gamelink.CapabilityKeyBindings},
+		},
+	}
+	client := gameClient(t, game, Permissions{Read: true})
+	session := invoke[sessionList](t, client, "xxmi_list_sessions", struct{}{}).Sessions[0].ID
+	filter := gamecontrol.EventFilter{Session: session, Kinds: []string{"key_bindings", "active_mods"}}
+	handle := invoke[subscriptionID](t, client, "xxmi_subscribe", filter)
+	game.mu.Lock()
+	game.mods = []gamelink.ActiveMod{{IniPath: "example.ini"}}
+	game.mu.Unlock()
+	result := invoke[gamecontrol.EventBatch](
+		t,
+		client,
+		"xxmi_read_events",
+		eventQuery{subscriptionID: handle, Limit: 2, Collect: true, WaitMS: 3000},
+	)
+	var kinds []string
+	for _, e := range result.Events {
+		kinds = append(kinds, e.Kind)
+	}
+	slices.Sort(kinds)
+	if result.Lost || !slices.Equal(kinds, []string{"active_mods", "key_bindings"}) {
+		t.Fatalf("missed first change: %+v", result)
+	}
+}
+
+func TestSharedWatchAndTrialOwnership(t *testing.T) {
+	var lc net.ListenConfig
+	listener, err := lc.Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	game := &gameFixture{
+		state: gamelink.State{
+			PID:     42,
+			Session: gamelink.SessionID{PID: 42, Generation: 1},
+			Status:  gamelink.StatusConnected,
+			Info: gamelink.HelloReply{
+				Capabilities: gamelink.CapabilityTrial | gamelink.CapabilitySharedWatch | gamelink.CapabilityVars,
+			},
+		},
+	}
+	ep := serve(
+		listener,
+		profile{Config: Config{Permissions: Permissions{Read: true, Control: true}}, Token: "fixture"},
+		gamecontrol.New(game, game),
+	)
+	t.Cleanup(ep.close)
+	url := "http://" + listener.Addr().String() + "/mcp"
+	first := connect(t, url, "fixture", "2025-11-25")
+	second := connect(t, url, "fixture", "2026-07-28")
+	session := invoke[sessionList](t, first, "xxmi_list_sessions", struct{}{}).Sessions[0].ID
+	subscribe := func(client *mcp.ClientSession, name string) subscriptionID {
+		return invoke[subscriptionID](
+			t,
+			client,
+			"xxmi_subscribe",
+			gamecontrol.EventFilter{Session: session, Kinds: []string{"variable"}, Names: []string{name}},
+		)
+	}
+	a := subscribe(first, "$a")
+	b := subscribe(second, "$b")
+	game.mu.Lock()
+	watch := game.watch
+	for i := range 300 {
+		game.emit(
+			gamelink.VarChanged{
+				Frame:   uint64(i),
+				Source:  gamelink.VarChangeDesktop,
+				Changes: []gamelink.VarChange{{Name: "$a", NewValue: float32(i)}},
+			},
+		)
+	}
+	game.emit(
+		gamelink.VarChanged{
+			Frame:   301,
+			Source:  gamelink.VarChangeKey,
+			Changes: []gamelink.VarChange{{Name: "$B", NewValue: 2}},
+		},
+	)
+	game.mu.Unlock()
+	if watch.Mode != gamelink.WatchVarsAdditional || !slices.Equal(watch.Names, []string{"$a", "$b"}) {
+		t.Fatalf("combined watch: %+v", watch)
+	}
+	one := invoke[gamecontrol.EventBatch](t, second, "xxmi_read_events", eventQuery{subscriptionID: b, WaitMS: 500})
+	if one.Lost || len(one.Events) != 1 || one.Events[0].Source != "key" || one.Events[0].Name != "$B" {
+		t.Fatalf("unrelated events: %+v", one)
+	}
+	batch := invoke[gamecontrol.EventBatch](t, first, "xxmi_read_events", eventQuery{subscriptionID: a, Limit: 2})
+	if !batch.Lost || batch.Cursor != 46 || len(batch.Events) != 2 || *batch.Events[0].Value != 44 {
+		t.Fatalf("overflow: %+v", batch)
+	}
+	next := invoke[gamecontrol.EventBatch](
+		t,
+		first,
+		"xxmi_read_events",
+		eventQuery{subscriptionID: a, After: batch.Cursor, Limit: 1},
+	)
+	if next.Lost || len(next.Events) != 1 || *next.Events[0].Value != 46 {
+		t.Fatalf("cursor: %+v", next)
+	}
+	timeout := invoke[gamecontrol.EventBatch](
+		t,
+		second,
+		"xxmi_read_events",
+		eventQuery{subscriptionID: b, After: one.Cursor, WaitMS: 10},
+	)
+	if !timeout.TimedOut || timeout.Cursor != one.Cursor {
+		t.Fatal("empty wait advanced the cursor")
+	}
+	input := preview{
+		assignments: assignments{target: target{session}, Variables: []assignment{{Name: "$a", Value: 3}}},
+		DurationMS:  30000,
+	}
+	trial := invoke[trialState](t, first, "xxmi_begin_trial", input)
+	for _, params := range []*mcp.CallToolParams{
+		{Name: "xxmi_unsubscribe", Arguments: a},
+		{Name: "xxmi_end_trial", Arguments: endTrial{target{session}, trial.Trial}},
+		{Name: "xxmi_set_variables", Arguments: input.assignments},
+	} {
+		result, err := second.CallTool(t.Context(), params)
+		if err != nil || !result.IsError {
+			t.Fatalf("second client %s: %v, %v", params.Name, result, err)
+		}
+	}
+	if err := first.Close(); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		game.mu.Lock()
+		restored := game.trial == 0 && slices.Equal(game.watch.Names, []string{"$b"}) && game.writes == 0
+		game.mu.Unlock()
+		if restored {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("disconnect failed to release only the departing client's resources")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	invoke[struct{}](t, second, "xxmi_unsubscribe", b)
+	game.mu.Lock()
+	defer game.mu.Unlock()
+	if game.watch.Mode != gamelink.WatchVarsClearAdditional {
+		t.Fatalf("overlay watch overwritten: %+v", game.watch)
+	}
+}

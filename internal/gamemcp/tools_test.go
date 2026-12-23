@@ -19,10 +19,14 @@ import (
 )
 
 type gameFixture struct {
-	mu     sync.Mutex
-	state  gamelink.State
-	sub    gamelink.Subscriber
-	writes int
+	mu          sync.Mutex
+	state       gamelink.State
+	subs        map[*gamelink.Subscriber]bool
+	watch       gamelink.WatchVars
+	trial       uint64
+	cancelTrial context.CancelFunc
+	mods        []gamelink.ActiveMod
+	writes      int
 }
 
 func (g *gameFixture) States() []gamelink.State {
@@ -33,9 +37,20 @@ func (g *gameFixture) States() []gamelink.State {
 
 func (g *gameFixture) Subscribe(s gamelink.Subscriber) func() {
 	g.mu.Lock()
-	g.sub = s
+	if g.subs == nil {
+		g.subs = make(map[*gamelink.Subscriber]bool)
+	}
+	g.subs[&s] = true
 	g.mu.Unlock()
-	return func() { g.mu.Lock(); g.sub = gamelink.Subscriber{}; g.mu.Unlock() }
+	return func() { g.mu.Lock(); delete(g.subs, &s); g.mu.Unlock() }
+}
+
+func (g *gameFixture) emit(msg gamelink.Message) {
+	for sub := range g.subs {
+		if sub.OnMessage != nil {
+			sub.OnMessage("", g.state.Session, msg)
+		}
+	}
 }
 
 func (g *gameFixture) RequestSession(
@@ -49,8 +64,26 @@ func (g *gameFixture) RequestSession(
 		return nil, gamelink.ErrNotConnected
 	}
 	switch msg := m.(type) {
+	case gamelink.WatchVars:
+		g.watch = msg
+		return gamelink.WatchVarsReply{Mode: msg.Mode}, nil
+	case gamelink.BeginTrial:
+		if g.trial != 0 {
+			return nil, &gamelink.RemoteError{Code: "BUSY"}
+		}
+		g.trial = msg.ID
+		if g.cancelTrial != nil {
+			g.cancelTrial()
+		}
+		return gamelink.TrialState{ID: msg.ID, Status: gamelink.TrialActive}, nil
+	case gamelink.EndTrial:
+		if g.trial != msg.ID {
+			return nil, &gamelink.RemoteError{Code: "UNKNOWN_TRIAL"}
+		}
+		g.trial = 0
+		return gamelink.TrialState{ID: msg.ID, Status: gamelink.TrialEnded}, nil
 	case gamelink.GetActiveMods:
-		return gamelink.ActiveModsReply{Frame: 1 << 60, Conflicts: []gamelink.ActiveConflict{
+		return gamelink.ActiveModsReply{Frame: 1 << 60, Mods: g.mods, Conflicts: []gamelink.ActiveConflict{
 			{Kind: gamelink.OverrideShader, Hash: 0xfedcba9876543210, IniPaths: []string{"a.ini", "b.ini"}},
 		}}, nil
 	case gamelink.SetVars:
@@ -62,16 +95,24 @@ func (g *gameFixture) RequestSession(
 	case gamelink.GetVars:
 		return gamelink.VarsReply{Values: []gamelink.Var{{Name: "$a", Exists: true, Value: float32(g.writes)}}}, nil
 	case gamelink.GetKeyBindings:
-		return gamelink.KeyBindingsReply{Bindings: []gamelink.KeyBinding{{Kind: gamelink.KeyBindingCycle,
-			Section: "KeyCycle", Keys: []string{"x"}, BackKeys: []string{}, CurrentIndex: 1, ConditionMet: true,
-			Vars: []gamelink.KeyBindingVar{{Name: "$a", CurrentValue: 1, CycleValues: []float32{0, 1}}}}}}, nil
+		return gamelink.KeyBindingsReply{Bindings: []gamelink.KeyBinding{
+			{
+				Kind:         gamelink.KeyBindingCycle,
+				Section:      "KeyCycle",
+				Keys:         []string{"x"},
+				BackKeys:     []string{},
+				CurrentIndex: 1,
+				ConditionMet: len(g.mods) == 0,
+				Vars:         []gamelink.KeyBindingVar{{Name: "$a", CurrentValue: 1, CycleValues: []float32{0, 1}}},
+			},
+		}}, nil
 	case gamelink.SetToggleLock:
 		return gamelink.ToggleLockApplied(msg), nil
 	case gamelink.GetToggleLocks:
 		return gamelink.ToggleLocks{Directories: []string{"one", "two", "three"}}, nil
 	case gamelink.ReloadConfig:
-		g.sub.OnMessage("", id, gamelink.Event{Kind: gamelink.EventReloaded, ReceiveSequence: 1, Frame: 5})
-		g.sub.OnMessage("", id, gamelink.Event{Kind: gamelink.EventReloaded, ReceiveSequence: 3, Frame: 17})
+		g.emit(gamelink.Event{Kind: gamelink.EventReloaded, ReceiveSequence: 1, Frame: 5})
+		g.emit(gamelink.Event{Kind: gamelink.EventReloaded, ReceiveSequence: 3, Frame: 17})
 		return gamelink.ReloadQueued{ReceiveSequence: 2, Frame: 16}, nil
 	case gamelink.GetDiagnostics:
 		return gamelink.DiagnosticsReply{

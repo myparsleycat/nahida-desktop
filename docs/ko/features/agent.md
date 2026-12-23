@@ -46,3 +46,9 @@
 - **조회** · `xxmi_get_active_mods`와 `xxmi_get_key_bindings`로 활성 모드와 키 설정을 확인합니다. `filter`로 검색하고 다음 페이지의 `offset`에 `next_offset` 값을 지정합니다. 변경 전에 `xxmi_get_variables`와 `xxmi_get_toggle_locks`로 기존 상태를 확인합니다.
 - **제어** · `xxmi_set_variables`는 저장된 설정을 변경할 수 있습니다. 각 결과의 값과 `matches`를 확인합니다. `xxmi_set_toggle_lock`은 잠금을 해제하거나 게임을 종료할 때까지 지정한 폴더와 하위 폴더에 적용됩니다. `xxmi_reload_config`가 다시 로드를 완료하면 조회 권한으로 `xxmi_get_diagnostics`에서 해당 프레임의 진단 정보를 확인합니다. 시간 초과 시 재시도하기 전에 상태를 조회합니다.
 - **화면** · `xxmi_capture_screen`은 게임 창의 클라이언트 영역을 PNG로 반환합니다. `region`의 `x`, `y`, `width`, `height`는 물리 픽셀 단위입니다. 최소화한 창은 캡처 전에 복원합니다.
+
+### 이벤트 대기와 임시 변경
+
+**읽기** 권한으로 작업 전에 `xxmi_subscribe`를 호출합니다. `session`과 `kinds`를 지정하고 변수 변경은 `names`와 목표 `value`로 필터링합니다. 모든 게임의 연결과 종료를 감시할 때는 세션을 생략합니다. `xxmi_read_events`에 구독 ID를 전달하고 반환된 `cursor`를 다음 요청의 `after`에 지정합니다. `wait_ms`는 최대 45000이며, `collect`를 켜면 지정한 시간 동안 수집합니다. 구독별로 최근 이벤트 256개를 보관합니다. `lost`가 참이면 상태를 다시 조회합니다. 활성 모드와 키 바인딩은 500ms마다 확인하므로 짧은 변화는 누락될 수 있습니다. 진단 정보는 다시 로드할 때 갱신됩니다. 완료 후 `xxmi_unsubscribe`로 해제합니다. 5분 동안 조회하지 않은 구독은 만료됩니다.
+
+**제어** 권한과 `variable_trials` 기능이 있으면 `xxmi_begin_trial`에 `variables`와 `duration_ms`(100~300000)를 전달합니다. 반환된 비공개 `trial` ID와 원래 세션으로 `xxmi_end_trial`을 호출합니다. 게임별로 한 번에 하나의 실험만 실행할 수 있습니다. DLL은 임시 값을 영구 설정에 저장하지 않습니다. 실험 중 변경되어 `preserved`에 표시된 값은 유지합니다. 설정을 다시 로드하면 실험이 끝납니다. 렌더링이 중단된 동안 발생한 기한 만료와 Desktop 연결 종료는 렌더링 재개 시 처리됩니다. 무상태 클라이언트는 ID를 비공개로 보관하고 직접 해제해야 합니다. 복원이 확인되지 않으면 다음 변경 전에 변수 값을 다시 조회합니다.

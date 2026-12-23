@@ -1,0 +1,234 @@
+package gamecontrol
+
+import (
+	"context"
+	"errors"
+	"maps"
+	"math"
+	"slices"
+	"strconv"
+	"time"
+
+	"nahida.live/desktop/internal/gamelink"
+)
+
+type watchState struct {
+	names       []string
+	unconfirmed bool
+}
+
+func (m *Monitor) syncWatch(ctx context.Context, session string) error {
+	select {
+	case m.watchGate <- struct{}{}:
+		defer func() { <-m.watchGate }()
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	m.mu.Lock()
+	names := make(map[string]bool)
+	active := false
+	for _, s := range m.subs {
+		if s.filter.Session == session && slices.Contains(s.filter.Kinds, "variable") {
+			active = true
+			maps.Copy(names, s.names)
+		}
+	}
+	old, exists := m.watches[session]
+	m.mu.Unlock()
+	if len(names) > 512 {
+		return errors.New("BUSY: combined watch exceeds 512 variable names")
+	}
+	mode := gamelink.WatchVarsAdditional
+	list := slices.Sorted(maps.Keys(names))
+	if !active {
+		mode = gamelink.WatchVarsClearAdditional
+	}
+	if !old.unconfirmed && exists == active && slices.Equal(old.names, list) {
+		return nil
+	}
+	reply, err := request[gamelink.WatchVarsReply](
+		ctx,
+		m.games,
+		session,
+		gamelink.CapabilitySharedWatch,
+		gamelink.WatchVars{Mode: mode, Names: list},
+	)
+	if err == nil && reply.Mode != mode {
+		err = errors.New("PROTOCOL_ERROR: watch mode not applied")
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	switch {
+	case errors.Is(err, ErrDisconnected):
+		delete(m.watches, session)
+		if !active {
+			return nil
+		}
+	case err != nil:
+		// An unanswered request may have been applied by the time rendering resumes.
+		m.watches[session] = watchState{unconfirmed: true}
+	case active:
+		m.watches[session] = watchState{names: list}
+	default:
+		delete(m.watches, session)
+	}
+	return err
+}
+
+type sampleKey struct{ session, kind string }
+
+type sampler struct {
+	key   sampleKey
+	users int
+	stop  context.CancelFunc
+	ready chan struct{}
+	err   error
+}
+
+type bindingState struct {
+	ini, section              string
+	index                     int32
+	active, condition, locked bool
+}
+
+type sample struct {
+	frame    uint64
+	mods     []string
+	bindings []bindingState
+	values   []uint32
+}
+
+func (m *Monitor) snapshot(ctx context.Context, key sampleKey) (sample, error) {
+	var current sample
+	if key.kind == "active_mods" {
+		reply, err := m.games.ActiveMods(ctx, key.session, 0)
+		if err != nil {
+			return current, err
+		}
+		current.frame = reply.Frame
+		current.mods = make([]string, 0, len(reply.Mods))
+		for _, mod := range reply.Mods {
+			current.mods = append(current.mods, mod.IniPath)
+		}
+		slices.Sort(current.mods)
+	} else {
+		reply, err := m.games.Bindings(ctx, key.session, gamelink.GetKeyBindings{})
+		if err != nil {
+			return current, err
+		}
+		current.frame = reply.Frame
+		current.bindings = make([]bindingState, 0, len(reply.Bindings))
+		for _, b := range reply.Bindings {
+			current.bindings = append(
+				current.bindings,
+				bindingState{b.IniPath, b.Section, b.CurrentIndex, b.Active, b.ConditionMet, b.ToggleLocked},
+			)
+			for _, v := range b.Vars {
+				current.values = append(current.values, math.Float32bits(v.CurrentValue))
+			}
+		}
+	}
+	return current, nil
+}
+
+func (m *Monitor) sample(ctx context.Context, worker *sampler) {
+	key := worker.key
+	timer := time.NewTicker(500 * time.Millisecond)
+	defer timer.Stop()
+	var previous sample
+	ready := false
+	for {
+		call, cancel := context.WithTimeout(ctx, 2*time.Second)
+		next, err := m.snapshot(call, key)
+		cancel()
+		if !ready {
+			worker.err = err
+			close(worker.ready)
+			if err != nil {
+				return
+			}
+		}
+		if ctx.Err() != nil {
+			return
+		}
+		m.mu.Lock()
+		if err != nil {
+			m.send(Event{Kind: "gap", Session: key.session, Source: key.kind})
+		} else if ready && (!slices.Equal(previous.mods, next.mods) || !slices.Equal(previous.bindings, next.bindings) || !slices.Equal(previous.values, next.values)) {
+			m.send(Event{Session: key.session, Kind: key.kind, Frame: strconv.FormatUint(next.frame, 10)})
+		}
+		m.mu.Unlock()
+		previous = next
+		ready = true
+		select {
+		case <-ctx.Done():
+			return
+		case <-timer.C:
+		}
+	}
+}
+
+func (m *Monitor) run(ctx context.Context) {
+	defer close(m.done)
+	timer := time.NewTicker(time.Second)
+	defer timer.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-timer.C:
+			m.cleanup(ctx, "", false)
+		}
+	}
+}
+
+func (m *Monitor) cleanup(ctx context.Context, owner string, all bool) {
+	m.mu.Lock()
+	now := time.Now()
+	trials := maps.Clone(m.trials)
+	subs := make(map[string]string)
+	for id, s := range m.subs {
+		if all || owner != "" && owner == s.owner || now.After(s.expires) {
+			subs[id] = s.owner
+		}
+	}
+	sessions := slices.Collect(maps.Keys(m.watches))
+	m.mu.Unlock()
+	for id, client := range subs {
+		m.remove(client, id)
+	}
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	for handle, t := range trials {
+		if all || owner != "" && owner == t.owner {
+			_, _ = m.restore(ctx, handle, t)
+			if all {
+				m.dropTrial(handle, t)
+			}
+		} else if now.After(t.until.Add(5 * time.Minute)) {
+			m.dropTrial(handle, t)
+		} else if now.After(t.until) {
+			m.unlockTrial(t)
+		} else if _, err := m.games.resolve(t.session, 0); err != nil {
+			m.dropTrial(handle, t)
+		}
+	}
+	for _, session := range sessions {
+		_ = m.syncWatch(ctx, session)
+	}
+}
+
+func (m *Monitor) Release(owner string) {
+	if owner != "" {
+		m.cleanup(context.Background(), owner, false)
+	}
+}
+
+func (m *Monitor) Close() {
+	m.cancel()
+	m.unsubscribe()
+	<-m.done
+	<-m.dispatchDone
+	m.cleanup(context.Background(), "", true)
+	m.workers.Wait()
+}

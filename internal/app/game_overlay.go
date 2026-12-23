@@ -279,7 +279,7 @@ func (o *gameOverlay) linkMessage(_ string, id gamelink.SessionID, msg gamelink.
 					s.view.ToggleLockBlocked()
 				}
 			})
-		case gamelink.EventShutdown:
+		case gamelink.EventShutdown, gamelink.EventTrialEnded, gamelink.EventQueueOverflow:
 		}
 	case gamelink.VarChanged:
 		fairy.GoQuiet(func() {

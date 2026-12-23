@@ -14,6 +14,9 @@ const (
 	TypeVarsReply         MessageType = 0x0011
 	TypeSetVars           MessageType = 0x0012
 	TypeVarsApplied       MessageType = 0x0013
+	TypeBeginTrial        MessageType = 0x0014
+	TypeEndTrial          MessageType = 0x0015
+	TypeTrialState        MessageType = 0x0016
 	TypeEvent             MessageType = 0x0020
 	TypeGetToggleLocks    MessageType = 0x0030
 	TypeToggleLocks       MessageType = 0x0031
@@ -57,6 +60,8 @@ const (
 	CapabilityActiveMods  Capability = 1 << 4
 	CapabilityKeyBindings Capability = 1 << 5
 	CapabilityReload      Capability = 1 << 6
+	CapabilityTrial       Capability = 1 << 7
+	CapabilitySharedWatch Capability = 1 << 8
 )
 
 type OverrideKind uint8
@@ -78,16 +83,19 @@ const (
 type WatchVarsMode uint8
 
 const (
-	WatchVarsOff      WatchVarsMode = 0
-	WatchVarsKeyBound WatchVarsMode = 1
-	WatchVarsExplicit WatchVarsMode = 2
+	WatchVarsOff             WatchVarsMode = 0
+	WatchVarsKeyBound        WatchVarsMode = 1
+	WatchVarsExplicit        WatchVarsMode = 2
+	WatchVarsAdditional      WatchVarsMode = 3
+	WatchVarsClearAdditional WatchVarsMode = 4
 )
 
 type VarChangeSource uint8
 
 const (
-	VarChangeKey    VarChangeSource = 1
-	VarChangeScript VarChangeSource = 2
+	VarChangeKey     VarChangeSource = 1
+	VarChangeScript  VarChangeSource = 2
+	VarChangeDesktop VarChangeSource = 3
 )
 
 const ReloadFlagWipeUserConfig uint8 = 1 << 0
@@ -114,6 +122,8 @@ const (
 	EventReloaded          EventKind = 1
 	EventShutdown          EventKind = 2
 	EventToggleLockBlocked EventKind = 3
+	EventQueueOverflow     EventKind = 4
+	EventTrialEnded        EventKind = 5
 )
 
 type Message interface {
@@ -167,6 +177,30 @@ type Assign struct {
 }
 
 type SetVars struct{ Vars []Assign }
+
+type BeginTrial struct {
+	ID         uint64
+	DurationMS uint32
+	Vars       []Assign
+}
+
+type EndTrial struct{ ID uint64 }
+
+type TrialStatus uint8
+
+const (
+	TrialActive   TrialStatus = 1
+	TrialEnded    TrialStatus = 2
+	TrialExpired  TrialStatus = 3
+	TrialReloaded TrialStatus = 4
+)
+
+type TrialState struct {
+	ID        uint64
+	Frame     uint64
+	Status    TrialStatus
+	Preserved []string
+}
 
 type VarsApplied struct {
 	Frame           uint64
@@ -383,6 +417,9 @@ func (GetVars) Type() MessageType           { return TypeGetVars }
 func (VarsReply) Type() MessageType         { return TypeVarsReply }
 func (SetVars) Type() MessageType           { return TypeSetVars }
 func (VarsApplied) Type() MessageType       { return TypeVarsApplied }
+func (BeginTrial) Type() MessageType        { return TypeBeginTrial }
+func (EndTrial) Type() MessageType          { return TypeEndTrial }
+func (TrialState) Type() MessageType        { return TypeTrialState }
 func (GetToggleLocks) Type() MessageType    { return TypeGetToggleLocks }
 func (ToggleLocks) Type() MessageType       { return TypeToggleLocks }
 func (SetToggleLock) Type() MessageType     { return TypeSetToggleLock }
@@ -486,6 +523,24 @@ func (m SetVars) encode(e *encoder) {
 	for _, v := range m.Vars {
 		e.str(v.Name)
 		e.f32(v.Value)
+	}
+}
+
+func (m BeginTrial) encode(e *encoder) {
+	e.u64(m.ID)
+	e.u32(m.DurationMS)
+	SetVars{Vars: m.Vars}.encode(e)
+}
+
+func (m EndTrial) encode(e *encoder) { e.u64(m.ID) }
+
+func (m TrialState) encode(e *encoder) {
+	e.u64(m.ID)
+	e.u64(m.Frame)
+	e.u8(uint8(m.Status))
+	e.count16(len(m.Preserved))
+	for _, name := range m.Preserved {
+		e.str(name)
 	}
 }
 
@@ -668,11 +723,22 @@ func Decode(frame Frame) (Message, error) {
 	case TypeVarsReply:
 		m = VarsReply{Values: decodeVars(&d)}
 	case TypeSetVars:
-		vars := make([]Assign, d.count16(6))
-		for i := range vars {
-			vars[i] = Assign{Name: d.str(), Value: d.f32()}
+		m = SetVars{Vars: decodeAssignments(&d)}
+	case TypeBeginTrial:
+		m = BeginTrial{ID: d.u64(), DurationMS: d.u32(), Vars: decodeAssignments(&d)}
+	case TypeEndTrial:
+		m = EndTrial{ID: d.u64()}
+	case TypeTrialState:
+		state := TrialState{
+			ID:        d.u64(),
+			Frame:     d.u64(),
+			Status:    TrialStatus(d.u8()),
+			Preserved: make([]string, d.count16(2)),
 		}
-		m = SetVars{Vars: vars}
+		for i := range state.Preserved {
+			state.Preserved[i] = d.str()
+		}
+		m = state
 	case TypeVarsApplied:
 		frameNo := d.u64()
 		m = VarsApplied{Frame: frameNo, Values: decodeVars(&d)}
@@ -818,6 +884,14 @@ func Decode(frame Frame) (Message, error) {
 		return nil, fmt.Errorf("decode %#04x: %w", uint16(frame.Type), err)
 	}
 	return m, nil
+}
+
+func decodeAssignments(d *decoder) []Assign {
+	vars := make([]Assign, d.count16(6))
+	for i := range vars {
+		vars[i] = Assign{Name: d.str(), Value: d.f32()}
+	}
+	return vars
 }
 
 func decodeVars(d *decoder) []Var {
