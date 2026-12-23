@@ -1,0 +1,1 @@
+{"type":"HuntState","requestId":81,"message":{"frame":227,"enabled":true,"busy":true,"mode":2,"supported":1022,"total":5,"selected":[{"kind":1,"value":1234567}],"visited":[{"kind":1,"value":42}],"related":[{"kind":7,"value":123}],"truncated":false}}

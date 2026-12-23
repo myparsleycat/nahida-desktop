@@ -89,20 +89,26 @@ func PreviewDDS(ctx context.Context, path, channel string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	return PreviewPixels(ctx, dds.pixels, int(dds.surface.Width), int(dds.surface.Height), channel)
+}
+
+func PreviewPixels(ctx context.Context, pixels []byte, width, height int, channel string) ([]byte, error) {
+	if width < 1 || height < 1 || width > len(pixels)/4/height || width*height*4 != len(pixels) {
+		return nil, errors.New("invalid RGBA image")
+	}
 	channelIndex := strings.Index("rgba", channel)
 	if channel != "rgb" && (len(channel) != 1 || channelIndex < 0) {
 		return nil, errors.New("preview channel must be rgb, r, g, b, or a")
 	}
-	width, height := int(dds.surface.Width), int(dds.surface.Height)
 	scale := max(1, (max(width, height)+511)/512)
 	out := image.NewNRGBA(image.Rect(0, 0, max(1, width/scale), max(1, height/scale)))
 	for y := range out.Bounds().Dy() {
 		for x := range out.Bounds().Dx() {
 			source := (y*scale*width + x*scale) * 4
 			target := y*out.Stride + x*4
-			copy(out.Pix[target:target+3], dds.pixels[source:source+3])
+			copy(out.Pix[target:target+3], pixels[source:source+3])
 			if channel != "rgb" {
-				value := dds.pixels[source+channelIndex]
+				value := pixels[source+channelIndex]
 				out.Pix[target], out.Pix[target+1], out.Pix[target+2] = value, value, value
 			}
 			out.Pix[target+3] = 255

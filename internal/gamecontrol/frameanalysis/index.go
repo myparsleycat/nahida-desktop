@@ -1,0 +1,278 @@
+package frameanalysis
+
+import (
+	"bufio"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"path"
+	"slices"
+	"strings"
+)
+
+type Draw struct {
+	ID            string    `json:"id"`
+	Frame         uint32    `json:"frame"`
+	Number        uint32    `json:"number"`
+	Kind          string    `json:"kind"`
+	Origin        string    `json:"origin"`
+	Skipped       bool      `json:"skipped,omitempty"`
+	FirstIndex    *uint32   `json:"first_index,omitempty"`
+	IndexCount    *uint32   `json:"index_count,omitempty"`
+	FirstVertex   *uint32   `json:"first_vertex,omitempty"`
+	VertexCount   *uint32   `json:"vertex_count,omitempty"`
+	BaseVertex    *int32    `json:"base_vertex,omitempty"`
+	Instances     *uint32   `json:"instances,omitempty"`
+	FirstInstance *uint32   `json:"first_instance,omitempty"`
+	Groups        []uint32  `json:"groups,omitempty"`
+	Sections      []string  `json:"sections,omitempty"`
+	Bindings      []Binding `json:"-"`
+}
+
+type File struct {
+	ID     string `json:"resource"`
+	Format string `json:"format"`
+	Bytes  int64  `json:"bytes"`
+	Name   string `json:"-"`
+}
+
+type Binding struct {
+	Draw         string  `json:"draw"`
+	Slot         string  `json:"slot"`
+	Hash         string  `json:"hash,omitempty"`
+	Original     string  `json:"original_hash,omitempty"`
+	Contaminated bool    `json:"contaminated,omitempty"`
+	Width        uint32  `json:"width,omitempty"`
+	Height       uint32  `json:"height,omitempty"`
+	Format       uint32  `json:"dxgi_format,omitempty"`
+	Mips         uint32  `json:"mips,omitempty"`
+	Fingerprint  string  `json:"fingerprint,omitempty"`
+	Mip          *uint32 `json:"fp_mip,omitempty"`
+	DHash        string  `json:"dhash,omitempty"`
+	Files        []File  `json:"files,omitempty"`
+}
+
+type Index struct {
+	Draws  []Draw
+	byID   map[string]int
+	byHash map[string][]int
+	files  map[string]File
+	count  int
+}
+
+var errLarge = errors.New("INDEX_LIMIT: narrow the capture to fewer frames or bindings")
+
+func Parse(ctx context.Context, log io.Reader) (*Index, error) {
+	limit := &io.LimitedReader{R: log, N: 256 << 20}
+	scanner := bufio.NewScanner(limit)
+	scanner.Buffer(make([]byte, 64<<10), 1<<20)
+	p := parser{
+		index:  &Index{byID: make(map[string]int), byHash: make(map[string][]int), files: make(map[string]File)},
+		active: make(map[string]Binding),
+	}
+	for scanner.Scan() {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if err := p.line(scanner.Text()); err != nil {
+			return nil, err
+		}
+	}
+	if err := scanner.Err(); err != nil {
+		return nil, fmt.Errorf("read frame log: %w", err)
+	}
+	if limit.N == 0 {
+		return nil, errLarge
+	}
+	if len(p.index.Draws) == 0 {
+		return nil, errors.New("NO_DRAWS: no recognizable draw or dispatch in log")
+	}
+	return p.index, nil
+}
+
+func (index *Index) Draw(id string) (Draw, bool) {
+	i, ok := index.byID[id]
+	if !ok {
+		return Draw{}, false
+	}
+	return index.Draws[i], true
+}
+
+func (index *Index) File(id string) (File, bool) {
+	f, ok := index.files[id]
+	return f, ok
+}
+
+func (d *Draw) bind(b Binding) {
+	b.Draw = d.ID
+	for i, prev := range d.Bindings {
+		if prev.Slot == b.Slot {
+			if b.Hash != "" && prev.Hash != b.Hash {
+				if prev.Hash != "" {
+					prev.Fingerprint, prev.DHash, prev.Mip = "", "", nil
+					prev.Original = prev.Hash
+				}
+				prev.Hash = b.Hash
+			}
+			if b.Original != "" {
+				prev.Original = b.Original
+			}
+			prev.Contaminated = prev.Contaminated || b.Contaminated
+			prev.Files = append(prev.Files, b.Files...)
+			d.Bindings[i] = prev
+			return
+		}
+	}
+	d.Bindings = append(d.Bindings, b)
+}
+
+func (index *Index) Attach(name string, size int64) {
+	if strings.ContainsAny(name, `/\:`) {
+		return
+	}
+	ext := path.Ext(name)
+	if ext != ".dds" && ext != ".buf" && ext != ".txt" {
+		return
+	}
+	id, parts, ok := strings.Cut(strings.TrimSuffix(name, ext), "-")
+	i, exists := index.byID[id]
+	if !ok || !exists {
+		return
+	}
+	d := &index.Draws[i]
+	slot, tail, _ := strings.Cut(parts, "-")
+	if shaderStage(slot) {
+		reg, rest, _ := strings.Cut(tail, "-")
+		slot += "-" + reg
+		tail = rest
+	}
+	slot, hash, _ := strings.Cut(slot, "=")
+	if !validSlot(slot) || shaderStage(slot) {
+		return
+	}
+	b := Binding{Slot: slot}
+	if strings.HasPrefix(hash, "!") {
+		b.Contaminated = true
+		_, hash, _ = strings.Cut(hash, "!=")
+	}
+	raw, original, _ := strings.Cut(hash, "(")
+	b.Hash = hexValue(raw, 8)
+	b.Original = hexValue(strings.TrimSuffix(original, ")"), 8)
+	file := File{ID: id + ":" + slot + ext, Format: ext[1:], Bytes: size, Name: name}
+	if _, duplicate := index.files[file.ID]; duplicate {
+		return
+	}
+	index.files[file.ID] = file
+	b.Files = []File{file}
+	d.bind(b)
+	for part := range strings.SplitSeq(tail, "-") {
+		stage, hash, _ := strings.Cut(part, "=")
+		if shaderStage(stage) && hexValue(hash, 16) != "" {
+			d.bind(Binding{Slot: stage, Hash: hexValue(hash, 16)})
+		}
+	}
+}
+
+func (index *Index) Finalize() error {
+	total := 0
+	for i, d := range index.Draws {
+		total += len(d.Bindings)
+		if total > 150000 || len(d.Bindings) > 1024 {
+			return errLarge
+		}
+		slices.SortFunc(d.Bindings, func(a, b Binding) int { return strings.Compare(a.Slot, b.Slot) })
+		for _, b := range d.Bindings {
+			for _, key := range []string{b.Hash, b.Original} {
+				if key == "" {
+					continue
+				}
+				ids := index.byHash[key]
+				if len(ids) == 0 || ids[len(ids)-1] != i {
+					index.byHash[key] = append(ids, i)
+				}
+			}
+		}
+	}
+	return nil
+}
+
+type Query struct {
+	Frame  uint32  `json:"frame,omitempty" jsonschema:"Capture-relative frame, one based"`
+	Draw   string  `json:"draw,omitempty" jsonschema:"Exact draw ID from search results"`
+	Kind   string  `json:"kind,omitempty" jsonschema:"Exact call name such as DrawIndexed or Dispatch"`
+	Origin string  `json:"origin,omitempty" jsonschema:"game or mod"`
+	Shader string  `json:"shader,omitempty" jsonschema:"Hexadecimal shader hash (16 digits)"`
+	Hash   string  `json:"hash,omitempty" jsonschema:"Hexadecimal buffer or texture hash (8 digits), including the original hash"`
+	Slot   string  `json:"slot,omitempty" jsonschema:"Binding such as ps-t0, vs-cb0, cs-u0, ib, vb0, o0 or oD"`
+	Index  *uint32 `json:"index,omitempty" jsonschema:"Require an index range containing this position"`
+	Vertex *uint32 `json:"vertex,omitempty" jsonschema:"Require a non-indexed vertex range containing this position"`
+}
+
+func (q Query) Match(b Binding) bool {
+	if q.Slot != "" && !strings.EqualFold(q.Slot, b.Slot) {
+		return false
+	}
+	if q.Hash != "" {
+		return b.Hash == q.Hash || b.Original == q.Hash
+	}
+	return true
+}
+
+func contains(start, count, point *uint32) bool {
+	return point == nil || start != nil && count != nil && *point >= *start && *point-*start < *count
+}
+
+func (q *Query) Normalize() error {
+	q.Hash = strings.ToLower(q.Hash)
+	q.Shader = strings.ToLower(q.Shader)
+	if q.Hash != hexValue(q.Hash, 8) || q.Shader != hexValue(q.Shader, 16) ||
+		q.Origin != "" && q.Origin != "game" && q.Origin != "mod" {
+		return errors.New("INVALID_ARGUMENT: check hash lengths and origin")
+	}
+	return nil
+}
+
+func (index *Index) Search(ctx context.Context, q Query) ([]*Draw, error) {
+	if err := q.Normalize(); err != nil {
+		return nil, err
+	}
+	key := q.Hash
+	if q.Shader != "" && (key == "" || len(index.byHash[q.Shader]) < len(index.byHash[key])) {
+		key = q.Shader
+	}
+	n := len(index.Draws)
+	if key != "" {
+		n = len(index.byHash[key])
+	}
+	out := make([]*Draw, 0, n)
+	for pos := range n {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		i := pos
+		if key != "" {
+			i = index.byHash[key][pos]
+		}
+		d := &index.Draws[i]
+		if q.Draw != "" && d.ID != q.Draw || q.Frame != 0 && q.Frame != d.Frame ||
+			q.Kind != "" && !strings.EqualFold(q.Kind, d.Kind) ||
+			q.Origin != "" && q.Origin != d.Origin ||
+			!contains(d.FirstIndex, d.IndexCount, q.Index) ||
+			!contains(d.FirstVertex, d.VertexCount, q.Vertex) {
+			continue
+		}
+		shader, bound := q.Shader == "", q.Hash == "" && q.Slot == ""
+		for _, b := range d.Bindings {
+			if shader && bound {
+				break
+			}
+			shader = shader || b.Hash == q.Shader && shaderStage(b.Slot)
+			bound = bound || q.Match(b)
+		}
+		if shader && bound {
+			out = append(out, d)
+		}
+	}
+	return out, nil
+}

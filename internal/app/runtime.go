@@ -15,6 +15,7 @@ import (
 	"nahida.live/desktop/internal/feedback"
 	"nahida.live/desktop/internal/gamebanana"
 	"nahida.live/desktop/internal/gamelink"
+	"nahida.live/desktop/internal/gamemcp"
 	"nahida.live/desktop/internal/github"
 	"nahida.live/desktop/internal/httpcache"
 	"nahida.live/desktop/internal/infra"
@@ -63,6 +64,7 @@ type runtime struct {
 	mod             *mod.Mod
 	modRuntime      *modruntime.Manager
 	gameLink        *gamelink.Manager
+	gameMCP         *gamemcp.Service
 	// wallpaper shows a model viewer behind the desktop icons; nil until the UI is built.
 	wallpaper   *wallpaperHost
 	gameOverlay *gameOverlay

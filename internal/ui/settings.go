@@ -158,7 +158,8 @@ func (s *Shell) openSettings(section settingsSection) {
 			s.loadAdvanced()
 		}
 	case sectionAgent:
-		if a := st.agent; !a.loading && !a.busy && !a.mcpSaving && s.agentLogin == nil {
+		if a := st.agent; !a.loading && !a.busy && !a.mcpSaving && !a.gameMCP.saving && !a.link.busy &&
+			s.agentLogin == nil {
 			st.agent = agentSettingsSection{}
 		}
 	default:

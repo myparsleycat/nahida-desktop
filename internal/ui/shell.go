@@ -16,6 +16,7 @@ import (
 	"nahida.live/desktop/internal/drive"
 	"nahida.live/desktop/internal/feedback"
 	"nahida.live/desktop/internal/gamebanana"
+	"nahida.live/desktop/internal/gamemcp"
 	"nahida.live/desktop/internal/httpcache"
 	"nahida.live/desktop/internal/infra"
 	"nahida.live/desktop/internal/mod"
@@ -35,6 +36,7 @@ type Deps struct {
 	Updater   *infra.Updater
 	Auth      *auth.Auth
 	Agent     *agent.Service
+	GameMCP   *gamemcp.Service
 	Mod       *mod.Mod
 	Feedback  *feedback.Service
 	Dialog    *platform.Dialog

@@ -1,0 +1,1 @@
+{"type":"AnalysisState","requestId":83,"message":{"frame":229,"ready":true,"phase":4,"options":831,"requested":2,"recorded":2,"draws":700,"matched":100,"resources":199,"missing":5,"reservedBytes":200000,"directory":"FrameAnalysis-20261223","detail":"no completed GPU copy"}}

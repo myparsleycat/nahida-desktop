@@ -10,10 +10,18 @@ import (
 	"sort"
 	"strings"
 	"sync"
+
+	"nahida.live/desktop/internal/agent/integration"
+	"nahida.live/desktop/internal/db"
+	"nahida.live/desktop/internal/gamemcp"
 )
 
 //go:embed skills/*/SKILL.md skills/*/references/*
 var builtInSkills embed.FS
+
+func (s *Service) UseGameMCP(store db.AppStateStore, games *gamemcp.Service) {
+	s.Integrations = integration.New(store, games, builtInSkills, filepath.Dir(s.appData.Root()))
+}
 
 type SkillView struct {
 	Name        string `json:"name"`

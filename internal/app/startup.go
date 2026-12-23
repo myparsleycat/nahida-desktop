@@ -128,6 +128,8 @@ func (rt *runtime) runStartupWork(ctx context.Context) {
 		{"toggle-viewer-watcher", rt.tools.StartToggleViewerWatcher},
 		{"game-link", rt.startGameLink},
 		{"blender-link", rt.startBlenderLink},
+		{"game-mcp", rt.gameMCP.Start},
+		{"agent-integrations", rt.agent.Integrations.Start},
 	})
 	if ctx.Err() != nil {
 		return

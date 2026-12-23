@@ -83,6 +83,7 @@ func readVector(t *testing.T, path string) (uint32, Message) {
 	targets := map[string]Message{
 		"Hello": &Hello{}, "HelloReply": &HelloReply{}, "Ping": &Ping{}, "Pong": &Pong{}, "ErrorReply": &ErrorReply{},
 		"GetVars": &GetVars{}, "VarsReply": &VarsReply{}, "SetVars": &SetVars{}, "VarsApplied": &VarsApplied{},
+		"BeginTrial": &BeginTrial{}, "EndTrial": &EndTrial{}, "TrialState": &TrialState{},
 		"Event": &Event{}, "GetToggleLocks": &GetToggleLocks{}, "ToggleLocks": &ToggleLocks{},
 		"SetToggleLock": &SetToggleLock{}, "ToggleLockApplied": &ToggleLockApplied{},
 		"GetActiveMods": &GetActiveMods{}, "ActiveModsReply": &ActiveModsReply{},
@@ -90,6 +91,8 @@ func readVector(t *testing.T, path string) (uint32, Message) {
 		"WatchVars": &WatchVars{}, "WatchVarsReply": &WatchVarsReply{}, "VarChanged": &VarChanged{},
 		"ReloadConfig": &ReloadConfig{}, "ReloadQueued": &ReloadQueued{},
 		"GetDiagnostics": &GetDiagnostics{}, "DiagnosticsReply": &DiagnosticsReply{},
+		"Hunt": &Hunt{}, "HuntState": &HuntState{}, "Analyse": &Analyse{}, "AnalysisState": &AnalysisState{},
+		"Profile": &Profile{}, "ProfileState": &ProfileState{},
 		"OverlaySurface": &OverlaySurface{}, "OverlaySetTexture": &OverlaySetTexture{},
 		"OverlayTextureSet": &OverlayTextureSet{}, "OverlayFrame": &OverlayFrame{}, "OverlayCapture": &OverlayCapture{},
 		"OverlayCaptured": &OverlayCaptured{}, "OverlayInput": &OverlayInput{},

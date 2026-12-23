@@ -256,6 +256,9 @@ func (c *Conn) readLoop() {
 		case VarChanged:
 			received.ReceiveSequence = sequence
 			m = received
+		case TrialState:
+			received.ReceiveSequence = sequence
+			m = received
 		case ReloadQueued:
 			received.ReceiveSequence = sequence
 			m = received

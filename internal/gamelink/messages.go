@@ -14,6 +14,9 @@ const (
 	TypeVarsReply         MessageType = 0x0011
 	TypeSetVars           MessageType = 0x0012
 	TypeVarsApplied       MessageType = 0x0013
+	TypeBeginTrial        MessageType = 0x0014
+	TypeEndTrial          MessageType = 0x0015
+	TypeTrialState        MessageType = 0x0016
 	TypeEvent             MessageType = 0x0020
 	TypeGetToggleLocks    MessageType = 0x0030
 	TypeToggleLocks       MessageType = 0x0031
@@ -30,6 +33,12 @@ const (
 	TypeReloadQueued      MessageType = 0x0061
 	TypeGetDiagnostics    MessageType = 0x0062
 	TypeDiagnosticsReply  MessageType = 0x0063
+	TypeHunt              MessageType = 0x0070
+	TypeHuntState         MessageType = 0x0071
+	TypeAnalyse           MessageType = 0x0072
+	TypeAnalysisState     MessageType = 0x0073
+	TypeProfile           MessageType = 0x0074
+	TypeProfileState      MessageType = 0x0075
 
 	TypeOverlaySurface    MessageType = 0x0200
 	TypeOverlaySetTexture MessageType = 0x0201
@@ -57,6 +66,11 @@ const (
 	CapabilityActiveMods  Capability = 1 << 4
 	CapabilityKeyBindings Capability = 1 << 5
 	CapabilityReload      Capability = 1 << 6
+	CapabilityTrial       Capability = 1 << 7
+	CapabilitySharedWatch Capability = 1 << 8
+	CapabilityHunting     Capability = 1 << 9
+	CapabilityAnalysis    Capability = 1 << 10
+	CapabilityProfile     Capability = 1 << 11
 )
 
 type OverrideKind uint8
@@ -78,16 +92,19 @@ const (
 type WatchVarsMode uint8
 
 const (
-	WatchVarsOff      WatchVarsMode = 0
-	WatchVarsKeyBound WatchVarsMode = 1
-	WatchVarsExplicit WatchVarsMode = 2
+	WatchVarsOff             WatchVarsMode = 0
+	WatchVarsKeyBound        WatchVarsMode = 1
+	WatchVarsExplicit        WatchVarsMode = 2
+	WatchVarsAdditional      WatchVarsMode = 3
+	WatchVarsClearAdditional WatchVarsMode = 4
 )
 
 type VarChangeSource uint8
 
 const (
-	VarChangeKey    VarChangeSource = 1
-	VarChangeScript VarChangeSource = 2
+	VarChangeKey     VarChangeSource = 1
+	VarChangeScript  VarChangeSource = 2
+	VarChangeDesktop VarChangeSource = 3
 )
 
 const ReloadFlagWipeUserConfig uint8 = 1 << 0
@@ -114,6 +131,10 @@ const (
 	EventReloaded          EventKind = 1
 	EventShutdown          EventKind = 2
 	EventToggleLockBlocked EventKind = 3
+	EventQueueOverflow     EventKind = 4
+	EventTrialEnded        EventKind = 5
+	EventHuntingChanged    EventKind = 6
+	EventAnalysisChanged   EventKind = 7
 )
 
 type Message interface {
@@ -167,6 +188,31 @@ type Assign struct {
 }
 
 type SetVars struct{ Vars []Assign }
+
+type BeginTrial struct {
+	ID         uint64
+	DurationMS uint32
+	Vars       []Assign
+}
+
+type EndTrial struct{ ID uint64 }
+
+type TrialStatus uint8
+
+const (
+	TrialActive   TrialStatus = 1
+	TrialEnded    TrialStatus = 2
+	TrialExpired  TrialStatus = 3
+	TrialReloaded TrialStatus = 4
+)
+
+type TrialState struct {
+	ReceiveSequence uint64 `json:"-"`
+	ID              uint64
+	Frame           uint64
+	Status          TrialStatus
+	Preserved       []string
+}
 
 type VarsApplied struct {
 	Frame           uint64
@@ -383,6 +429,9 @@ func (GetVars) Type() MessageType           { return TypeGetVars }
 func (VarsReply) Type() MessageType         { return TypeVarsReply }
 func (SetVars) Type() MessageType           { return TypeSetVars }
 func (VarsApplied) Type() MessageType       { return TypeVarsApplied }
+func (BeginTrial) Type() MessageType        { return TypeBeginTrial }
+func (EndTrial) Type() MessageType          { return TypeEndTrial }
+func (TrialState) Type() MessageType        { return TypeTrialState }
 func (GetToggleLocks) Type() MessageType    { return TypeGetToggleLocks }
 func (ToggleLocks) Type() MessageType       { return TypeToggleLocks }
 func (SetToggleLock) Type() MessageType     { return TypeSetToggleLock }
@@ -486,6 +535,24 @@ func (m SetVars) encode(e *encoder) {
 	for _, v := range m.Vars {
 		e.str(v.Name)
 		e.f32(v.Value)
+	}
+}
+
+func (m BeginTrial) encode(e *encoder) {
+	e.u64(m.ID)
+	e.u32(m.DurationMS)
+	SetVars{Vars: m.Vars}.encode(e)
+}
+
+func (m EndTrial) encode(e *encoder) { e.u64(m.ID) }
+
+func (m TrialState) encode(e *encoder) {
+	e.u64(m.ID)
+	e.u64(m.Frame)
+	e.u8(uint8(m.Status))
+	e.count16(len(m.Preserved))
+	for _, name := range m.Preserved {
+		e.str(name)
 	}
 }
 
@@ -668,11 +735,22 @@ func Decode(frame Frame) (Message, error) {
 	case TypeVarsReply:
 		m = VarsReply{Values: decodeVars(&d)}
 	case TypeSetVars:
-		vars := make([]Assign, d.count16(6))
-		for i := range vars {
-			vars[i] = Assign{Name: d.str(), Value: d.f32()}
+		m = SetVars{Vars: decodeAssignments(&d)}
+	case TypeBeginTrial:
+		m = BeginTrial{ID: d.u64(), DurationMS: d.u32(), Vars: decodeAssignments(&d)}
+	case TypeEndTrial:
+		m = EndTrial{ID: d.u64()}
+	case TypeTrialState:
+		state := TrialState{
+			ID:        d.u64(),
+			Frame:     d.u64(),
+			Status:    TrialStatus(d.u8()),
+			Preserved: make([]string, d.count16(2)),
 		}
-		m = SetVars{Vars: vars}
+		for i := range state.Preserved {
+			state.Preserved[i] = d.str()
+		}
+		m = state
 	case TypeVarsApplied:
 		frameNo := d.u64()
 		m = VarsApplied{Frame: frameNo, Values: decodeVars(&d)}
@@ -773,6 +851,102 @@ func Decode(frame Frame) (Message, error) {
 		m = ReloadConfig{Flags: d.u8()}
 	case TypeReloadQueued:
 		m = ReloadQueued{Frame: d.u64()}
+	case TypeHunt:
+		m = Hunt{
+			Action: d.u8(),
+			Kind:   d.u8(),
+			Mode:   d.u8(),
+			ID:     d.u64(),
+			Target: d.u64(),
+			Offset: d.u32(),
+			Limit:  d.u16(),
+		}
+	case TypeHuntState:
+		m = HuntState{
+			Frame:     d.u64(),
+			Enabled:   d.bool(),
+			Busy:      d.bool(),
+			Mode:      d.u8(),
+			Supported: d.u16(),
+			Total:     d.u32(),
+			Selected:  decodeHuntTargets(&d),
+			Visited:   decodeHuntTargets(&d),
+			Related:   decodeHuntTargets(&d),
+			Truncated: d.bool(),
+		}
+	case TypeAnalyse:
+		m = Analyse{
+			Action:       d.u8(),
+			ID:           d.u64(),
+			Frames:       d.u16(),
+			Options:      d.u32(),
+			FirstDraw:    d.u32(),
+			LastDraw:     d.u32(),
+			Shader:       d.u64(),
+			MaxResources: d.u16(),
+			ReadbackMB:   d.u16(),
+		}
+	case TypeAnalysisState:
+		m = AnalysisState{
+			Frame:         d.u64(),
+			Ready:         d.bool(),
+			Phase:         d.u8(),
+			Options:       d.u32(),
+			Requested:     d.u16(),
+			Recorded:      d.u16(),
+			Draws:         d.u32(),
+			Matched:       d.u32(),
+			Resources:     d.u32(),
+			Missing:       d.u32(),
+			ReservedBytes: d.u64(),
+			Directory:     d.str(),
+			Detail:        d.str(),
+		}
+	case TypeProfile:
+		m = Profile{
+			Action:     d.u8(),
+			ID:         d.u64(),
+			Frames:     d.u16(),
+			Warmup:     d.u16(),
+			DurationMS: d.u32(),
+			Flags:      d.u8(),
+			Offset:     d.u16(),
+			Limit:      d.u16(),
+		}
+	case TypeProfileState:
+		result := ProfileState{
+			Phase:         d.u8(),
+			Flags:         d.u8(),
+			Warmed:        d.u16(),
+			Recorded:      d.u16(),
+			CPUNS:         d.u64(),
+			CPUValid:      d.bool(),
+			Truncated:     d.bool(),
+			IncompleteGPU: d.u32(),
+			Offset:        d.u16(),
+		}
+		result.Samples = make([]ProfileFrame, d.count16(30))
+		for i := range result.Samples {
+			result.Samples[i] = ProfileFrame{
+				Frame:        d.u64(),
+				IntervalNS:   d.u64(),
+				Draws:        d.u32(),
+				MainCategory: d.u16(),
+				MainNS:       d.u64(),
+			}
+		}
+		result.Metrics = make([]ProfileMetric, d.count16(29))
+		for i := range result.Metrics {
+			result.Metrics[i] = ProfileMetric{
+				Kind:     d.u8(),
+				Category: d.u16(),
+				Name:     d.str(),
+				Calls:    d.u64(),
+				TotalNS:  d.u64(),
+				Bytes:    d.u64(),
+			}
+		}
+		m = result
 	case TypeGetDiagnostics:
 		m = GetDiagnostics{}
 	case TypeDiagnosticsReply:
@@ -818,6 +992,14 @@ func Decode(frame Frame) (Message, error) {
 		return nil, fmt.Errorf("decode %#04x: %w", uint16(frame.Type), err)
 	}
 	return m, nil
+}
+
+func decodeAssignments(d *decoder) []Assign {
+	vars := make([]Assign, d.count16(6))
+	for i := range vars {
+		vars[i] = Assign{Name: d.str(), Value: d.f32()}
+	}
+	return vars
 }
 
 func decodeVars(d *decoder) []Var {

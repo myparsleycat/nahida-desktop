@@ -1,0 +1,292 @@
+package gamemcp
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"image"
+	"image/png"
+	"math"
+	"net"
+	"sync"
+	"testing"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"nahida.live/desktop/internal/gamecontrol"
+	"nahida.live/desktop/internal/gamelink"
+	"nahida.live/desktop/internal/platform"
+)
+
+type gameFixture struct {
+	mu            sync.Mutex
+	state         gamelink.State
+	subs          map[*gamelink.Subscriber]bool
+	watch         gamelink.WatchVars
+	trial         uint64
+	trialSequence uint64
+	afterBegin    func()
+	mods          []gamelink.ActiveMod
+	writes        int
+}
+
+func (g *gameFixture) States() []gamelink.State {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return []gamelink.State{g.state}
+}
+
+func (g *gameFixture) Subscribe(s gamelink.Subscriber) func() {
+	g.mu.Lock()
+	if g.subs == nil {
+		g.subs = make(map[*gamelink.Subscriber]bool)
+	}
+	g.subs[&s] = true
+	g.mu.Unlock()
+	return func() { g.mu.Lock(); delete(g.subs, &s); g.mu.Unlock() }
+}
+
+func (g *gameFixture) emit(msg gamelink.Message) {
+	for sub := range g.subs {
+		if sub.OnMessage != nil {
+			sub.OnMessage("", g.state.Session, msg)
+		}
+	}
+}
+
+func (g *gameFixture) RequestSession(
+	_ context.Context,
+	id gamelink.SessionID,
+	m gamelink.Message,
+) (gamelink.Message, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if id != g.state.Session {
+		return nil, gamelink.ErrNotConnected
+	}
+	switch msg := m.(type) {
+	case gamelink.WatchVars:
+		g.watch = msg
+		return gamelink.WatchVarsReply{Mode: msg.Mode}, nil
+	case gamelink.BeginTrial:
+		if g.trial != 0 {
+			return nil, &gamelink.RemoteError{Code: "BUSY"}
+		}
+		g.trial = msg.ID
+		if g.afterBegin != nil {
+			g.afterBegin()
+		}
+		return gamelink.TrialState{ID: msg.ID, Status: gamelink.TrialActive, ReceiveSequence: g.trialSequence}, nil
+	case gamelink.EndTrial:
+		if g.trial != msg.ID {
+			return nil, &gamelink.RemoteError{Code: "UNKNOWN_TRIAL"}
+		}
+		g.trial = 0
+		return gamelink.TrialState{ID: msg.ID, Status: gamelink.TrialEnded}, nil
+	case gamelink.GetActiveMods:
+		return gamelink.ActiveModsReply{Frame: 1 << 60, Mods: g.mods, Conflicts: []gamelink.ActiveConflict{
+			{Kind: gamelink.OverrideShader, Hash: 0xfedcba9876543210, IniPaths: []string{"a.ini", "b.ini"}},
+		}}, nil
+	case gamelink.SetVars:
+		g.writes++
+		return gamelink.VarsApplied{Frame: 13, Values: []gamelink.Var{
+			{Name: msg.Vars[0].Name, Exists: true, Value: msg.Vars[0].Value},
+			{Name: "$locked", Exists: true, Value: 0}, {Name: "$missing"},
+		}}, nil
+	case gamelink.GetVars:
+		return gamelink.VarsReply{Values: []gamelink.Var{{Name: "$a", Exists: true, Value: float32(g.writes)}}}, nil
+	case gamelink.GetKeyBindings:
+		return gamelink.KeyBindingsReply{Bindings: []gamelink.KeyBinding{
+			{
+				Kind:         gamelink.KeyBindingCycle,
+				Section:      "KeyCycle",
+				Keys:         []string{"x"},
+				BackKeys:     []string{},
+				CurrentIndex: 1,
+				ConditionMet: len(g.mods) == 0,
+				Vars: []gamelink.KeyBindingVar{
+					{Name: "$a", CurrentValue: 1, CycleValues: []float32{0, 1}},
+					{Name: "$b", CurrentValue: float32(math.NaN()), CycleValues: []float32{float32(math.Inf(1)), 2}},
+				},
+			},
+		}}, nil
+	case gamelink.SetToggleLock:
+		return gamelink.ToggleLockApplied(msg), nil
+	case gamelink.GetToggleLocks:
+		return gamelink.ToggleLocks{Directories: []string{"one", "two", "three"}}, nil
+	case gamelink.ReloadConfig:
+		g.emit(gamelink.Event{Kind: gamelink.EventReloaded, ReceiveSequence: 1, Frame: 5})
+		g.emit(gamelink.Event{Kind: gamelink.EventReloaded, ReceiveSequence: 3, Frame: 17})
+		return gamelink.ReloadQueued{ReceiveSequence: 2, Frame: 16}, nil
+	case gamelink.GetDiagnostics:
+		return gamelink.DiagnosticsReply{
+			ReloadFrame: 17,
+			LoadedInis:  12,
+			Diagnostics: []gamelink.Diagnostic{{Level: gamelink.DiagnosticWarning}},
+		}, nil
+	default:
+		return nil, errors.New("unexpected game request")
+	}
+}
+
+func (g *gameFixture) CaptureGameWindow(
+	_ context.Context,
+	pid uint32,
+	rect image.Rectangle,
+	_, _ int,
+) (platform.CaptureResult, error) {
+	if pid != 42 || rect != image.Rect(2, 4, 6, 8) {
+		return platform.CaptureResult{}, errors.New("incorrect target or crop")
+	}
+	var data bytes.Buffer
+	if err := png.Encode(&data, image.NewRGBA(image.Rect(0, 0, 4, 4))); err != nil {
+		return platform.CaptureResult{}, err
+	}
+	return platform.CaptureResult{
+		Window: platform.WindowInfo{PID: pid},
+		Width:  4,
+		Height: 4,
+		Scale:  1,
+		PNG:    data.Bytes(),
+	}, nil
+}
+
+func gameClient(t *testing.T, game *gameFixture, permissions Permissions) *mcp.ClientSession {
+	t.Helper()
+	var lc net.ListenConfig
+	listener, err := lc.Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ep := serve(t,
+		listener,
+		profile{Config: Config{Permissions: permissions}, Token: "fixture"},
+		gamecontrol.New(game, game, nil),
+	)
+	t.Cleanup(ep.close)
+	return connect(t, "http://"+listener.Addr().String()+"/mcp", "fixture", "2025-11-25")
+}
+
+func invoke[T any](t *testing.T, client *mcp.ClientSession, name string, input any) T {
+	t.Helper()
+	result, err := client.CallTool(t.Context(), &mcp.CallToolParams{Name: name, Arguments: input})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.IsError {
+		t.Fatalf("%s: %v", name, result.Content[0])
+	}
+	raw, err := json.Marshal(result.StructuredContent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out T
+	if err := json.Unmarshal(raw, &out); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+func TestGameTools(t *testing.T) {
+	game := &gameFixture{
+		state: gamelink.State{
+			PID:     42,
+			Session: gamelink.SessionID{PID: 42, Generation: 1},
+			Status:  gamelink.StatusConnected,
+			Info: gamelink.HelloReply{
+				RenderAPI: gamelink.RenderVulkan,
+				Capabilities: gamelink.CapabilityActiveMods | gamelink.CapabilityVars | gamelink.CapabilityReload |
+					gamelink.CapabilityToggleLock | gamelink.CapabilityKeyBindings,
+			},
+		},
+	}
+	readOnly := gameClient(t, game, Permissions{Read: true})
+	readSession := invoke[sessionList](t, readOnly, "xxmi_list_sessions", struct{}{}).Sessions[0]
+	blocked := &mcp.CallToolParams{
+		Name:      "xxmi_set_variables",
+		Arguments: assignments{target: target{readSession.ID}, Variables: []assignment{{"$a", 1}}},
+	}
+	if _, err := readOnly.CallTool(t.Context(), blocked); err == nil {
+		t.Fatal("read-only client can call the write tool")
+	}
+	client := gameClient(t, game, Permissions{Read: true, Control: true, Screen: true})
+	sessions := invoke[sessionList](t, client, "xxmi_list_sessions", struct{}{})
+	if len(sessions.Sessions) != 1 || sessions.Sessions[0].API != "Vulkan" {
+		t.Fatalf("games: %+v", sessions)
+	}
+	id := sessions.Sessions[0].ID
+	if got := invoke[gamecontrol.Session](t, client, "xxmi_get_session", target{id}); got.ID != id {
+		t.Fatal("wrong game")
+	}
+	locks := invoke[page[string]](t, client, "xxmi_get_toggle_locks", listing{target: target{id}, Limit: 1, Offset: 1})
+	if len(locks.Items) != 1 || locks.Items[0] != "two" || locks.Next == nil || *locks.Next != 2 {
+		t.Fatalf("locks: %+v", locks)
+	}
+	locked := invoke[lock](
+		t,
+		client,
+		"xxmi_set_toggle_lock",
+		map[string]any{"session": id, "directory": "one", "locked": true},
+	)
+	if !locked.Locked || locked.Directory != "one" {
+		t.Fatalf("lock: %+v", locked)
+	}
+	keys := invoke[bindings](t, client, "xxmi_get_key_bindings", target{id})
+	if len(keys.Bindings.Items) != 1 || len(keys.Bindings.Items[0].Vars) != 2 {
+		t.Fatalf("cycle: %+v", keys)
+	}
+	bound := keys.Bindings.Items[0].Vars
+	if *bound[0].Cycle[1] != 1 || bound[1].Current != nil || bound[1].Cycle[0] != nil || *bound[1].Cycle[1] != 2 {
+		t.Fatalf("binding values: %+v", bound)
+	}
+	active := invoke[activeResult](t, client, "xxmi_get_active_mods", map[string]any{"session": id, "filter": "b.ini"})
+	if active.Frame != "1152921504606846976" || len(active.Conflicts.Items) != 1 ||
+		active.Conflicts.Items[0].Hash != "fedcba9876543210" {
+		t.Fatalf("lost frame or hash precision: %+v", active)
+	}
+	input := assignments{target: target{id}, Variables: []assignment{{"$a", 1}, {"$locked", 1}, {"$missing", 1}}}
+	applied := invoke[variables](t, client, "xxmi_set_variables", input)
+	if len(applied.Values) != 3 || !*applied.Values[0].Matches || *applied.Values[1].Matches ||
+		applied.Values[2].Exists {
+		t.Fatalf("unexpected confirmation: %+v", applied)
+	}
+	actual := invoke[variables](t, client, "xxmi_get_variables", variableNames{target{id}, []string{"$a"}})
+	if len(actual.Values) != 1 || *actual.Values[0].Value != 1 {
+		t.Fatalf("read-back: %+v", actual)
+	}
+	loaded := invoke[loadResult](t, client, "xxmi_reload_config", target{id})
+	report := invoke[diagnostics](t, client, "xxmi_get_diagnostics", target{id})
+	if report.ReloadFrame != loaded.ReloadFrame || report.Diagnostics.Items[0].Level != "warning" {
+		t.Fatalf("diagnostics: %+v", report)
+	}
+	if loaded.ReloadFrame != "17" || loaded.QueuedFrame != "16" || loaded.Warnings != 1 {
+		t.Fatalf("wrong reload: %+v", loaded)
+	}
+	screenshot, err := client.CallTool(
+		t.Context(),
+		&mcp.CallToolParams{
+			Name:      "xxmi_capture_screen",
+			Arguments: capture{target: target{id}, Region: &crop{2, 4, 4, 4}},
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, ok := screenshot.Content[0].(*mcp.ImageContent)
+	if !ok || data.MIMEType != "image/png" {
+		t.Fatalf("missing PNG: %v", screenshot.Content)
+	}
+	game.mu.Lock()
+	game.state.Session.Generation++
+	game.mu.Unlock()
+	stale, err := client.CallTool(t.Context(), &mcp.CallToolParams{Name: "xxmi_set_variables", Arguments: input})
+	if err != nil {
+		t.Fatal(err)
+	}
+	game.mu.Lock()
+	defer game.mu.Unlock()
+	if !stale.IsError || game.writes != 1 {
+		t.Fatal("old session modified a reconnected game")
+	}
+}
