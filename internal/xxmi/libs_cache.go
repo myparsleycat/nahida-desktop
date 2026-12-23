@@ -84,9 +84,11 @@ func (x *XXMI) ensureLibsVersionLocked(ctx context.Context, version string) (ret
 	if zipURL == "" {
 		return fmt.Errorf("XXMI libraries asset %s not found", assetName)
 	}
-	zipBytes, err := x.downloadPackageBytes(ctx, "xxmi-libs", version, github.FileRequest{
-		Repo: libsRepo, URL: zipURL, MaxSize: 256 << 20,
+	progress, finish := x.packageDownloadProgress(ctx, "xxmi-libs", version)
+	zipBytes, err := x.github.DownloadBytes(ctx, github.FileRequest{
+		Repo: libsRepo, URL: zipURL, MaxSize: 256 << 20, Progress: progress,
 	})
+	finish(err)
 	if err != nil {
 		return fmt.Errorf("download XXMI libraries %s: %w", version, err)
 	}

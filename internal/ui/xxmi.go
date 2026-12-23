@@ -318,7 +318,7 @@ func (s *Shell) registerXXMIEvents(on func(string, func([]any))) {
 			label += " " + version
 		}
 		title := label + " · " + T("page.setting.xxmi.builtin.downloadingPackage") + " " +
-			downloadProgress(downloaded, total)
+			packageProgress(pkg, downloaded, total)
 		s.showProgress(key, title)
 		if applyingShared {
 			x.manage.sharedProgress = title
@@ -527,6 +527,13 @@ func number(v any) (float64, bool) {
 		return n, true
 	}
 	return 0, false
+}
+
+func packageProgress(pkg string, done, total float64) string {
+	if strings.HasPrefix(pkg, "xxmi-libs") && total > 0 && done < total {
+		return itoa(int(min(99, math.Round(done/total*100)))) + "%"
+	}
+	return downloadProgress(done, total)
 }
 
 func downloadProgress(done, total float64) string {

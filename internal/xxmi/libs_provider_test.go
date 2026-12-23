@@ -2134,6 +2134,38 @@ func TestProviderINIIsCachedWithVerifiedDLL(t *testing.T) {
 	})
 }
 
+func TestLibraryDownloadProgressWaitsForSuccess(t *testing.T) {
+	for _, pkg := range []string{"xxmi-libs", providerTestPackage} {
+		t.Run(pkg, func(t *testing.T) {
+			service := &XXMI{}
+			var completed int
+			service.eventEmit = func(name string, values ...any) {
+				if name != "xxmi:package-progress" {
+					return
+				}
+				event := values[0].(map[string]any)
+				if event["stage"] == "download" && event["downloaded"] == event["total"] {
+					completed++
+				}
+			}
+			report, finish := service.packageDownloadProgress(t.Context(), pkg, "2.0.0")
+			report(0, 100)
+			report(100, 100)
+
+			// The response can fail after the final bytes, before EOF.
+			report(0, 100)
+			report(100, 100)
+			if completed != 0 {
+				t.Errorf("reported 100%% before the retry succeeded")
+			}
+			finish(nil)
+			if completed != 1 {
+				t.Errorf("received %d completion updates, want 1", completed)
+			}
+		})
+	}
+}
+
 func TestProviderCompanionsAreCachedWithVerifiedDLL(t *testing.T) {
 	ctx := context.Background()
 	const version = "1.3.4-nhd.40"
@@ -2164,6 +2196,28 @@ func TestProviderCompanionsAreCachedWithVerifiedDLL(t *testing.T) {
 
 	t.Run("entry cached before the lookup", func(t *testing.T) {
 		service, _, _ := newProviderTestService(t, []providerTestRelease{release})
+		companionsSize := int64(len(dxc) + len(dxil))
+		fullSize := int64(len(image)) + companionsSize
+		wantTotal := fullSize
+		var totals []int64
+		var last int64
+		service.eventEmit = func(name string, values ...any) {
+			if name != "xxmi:package-progress" {
+				return
+			}
+			event := values[0].(map[string]any)
+			switch event["stage"] {
+			case "download":
+				done := event["downloaded"].(int64)
+				if done < last || event["total"] != wantTotal {
+					t.Errorf("progress after %d bytes = %v", last, event)
+				}
+				last = done
+			case "downloaded":
+				totals = append(totals, last)
+				last = 0
+			}
+		}
 		if _, err := service.ensureProviderDLL(ctx, spec, version); err != nil {
 			t.Fatal(err)
 		}
@@ -2181,9 +2235,13 @@ func TestProviderCompanionsAreCachedWithVerifiedDLL(t *testing.T) {
 			}
 		}
 
+		wantTotal = companionsSize
 		provider, err := service.providerRuntimeRelease(ctx, cfg)
 		if err != nil || len(provider.companionFiles()) != 2 {
 			t.Fatalf("refreshed provider = %+v, err = %v", provider, err)
+		}
+		if want := []int64{fullSize, companionsSize}; !slices.Equal(totals, want) {
+			t.Fatalf("completed downloads = %v, want %v", totals, want)
 		}
 	})
 
@@ -2627,9 +2685,12 @@ func TestProviderDependencyManifestDecidesDeployedLibraries(t *testing.T) {
 				"dxcompiler.dll": dxc, providerDependenciesName: providerTestManifest("dxcompiler.dll", "d3d11.dll"),
 			},
 		} {
-			service, _, _ := newProviderTestService(t, []providerTestRelease{release(version, companions)})
+			service, _, downloads := newProviderTestService(t, []providerTestRelease{release(version, companions)})
 			if _, err := service.ensureProviderDLL(ctx, spec, version); err == nil {
 				t.Fatalf("%s: release was cached", name)
+			}
+			if downloads.Load() != 1 {
+				t.Errorf("%s: fetched %d assets, want only the dependency manifest", name, downloads.Load())
 			}
 			if _, err := os.Stat(providerTestCache(t, service, version)); !os.IsNotExist(err) {
 				t.Fatalf("%s: rejected release left a cache entry: %v", name, err)

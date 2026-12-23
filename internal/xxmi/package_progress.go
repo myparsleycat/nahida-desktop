@@ -7,27 +7,19 @@ import (
 )
 
 func (x *XXMI) downloadPackageFile(ctx context.Context, pkg, version string, request github.FileRequest) error {
-	request, finish := x.packageDownloadProgress(ctx, pkg, version, request)
+	progress, finish := x.packageDownloadProgress(ctx, pkg, version)
+	request.Progress = progress
 	err := x.github.DownloadFile(ctx, request)
 	finish(err)
 	return err
 }
 
-func (x *XXMI) downloadPackageBytes(
-	ctx context.Context, pkg, version string, request github.FileRequest,
-) ([]byte, error) {
-	request, finish := x.packageDownloadProgress(ctx, pkg, version, request)
-	data, err := x.github.DownloadBytes(ctx, request)
-	finish(err)
-	return data, err
-}
-
 func (x *XXMI) packageDownloadProgress(
-	ctx context.Context, pkg, version string, request github.FileRequest,
-) (github.FileRequest, func(error)) {
+	ctx context.Context, pkg, version string,
+) (func(downloaded, total int64), func(error)) {
 	run, hasRun := updateRunOf(ctx)
 	if x.eventEmit == nil && !hasRun {
-		return request, func(error) {}
+		return func(int64, int64) {}, func(error) {}
 	}
 	payload := func(stage string) map[string]any {
 		data := map[string]any{"package": pkg, "version": version, "stage": stage}
@@ -36,7 +28,7 @@ func (x *XXMI) packageDownloadProgress(
 		}
 		return data
 	}
-	request.Progress = func(downloaded, total int64) {
+	report := func(downloaded, total int64) {
 		if hasRun {
 			x.updateInstallDownload(run, downloaded, total, true)
 		}
@@ -46,7 +38,27 @@ func (x *XXMI) packageDownloadProgress(
 			x.eventEmit("xxmi:package-progress", data)
 		}
 	}
-	return request, func(err error) {
+
+	_, overlay := lookupOverlayPackage(pkg)
+	peak, lastTotal := int64(-1), int64(0)
+	progress := func(downloaded, total int64) {
+		if overlay || pkg == "xxmi-libs" {
+			// In-memory retries restart the current file at zero, even after reading all expected bytes.
+			if downloaded <= peak && total == lastTotal {
+				return
+			}
+			peak, lastTotal = max(peak, downloaded), total
+			if total > 0 && peak >= total {
+				return
+			}
+			downloaded = peak
+		}
+		report(downloaded, total)
+	}
+	return progress, func(err error) {
+		if err == nil && lastTotal > 0 && peak >= lastTotal {
+			report(lastTotal, lastTotal)
+		}
 		if hasRun {
 			x.updateInstallDownload(run, 0, 0, false)
 		}

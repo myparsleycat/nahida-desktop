@@ -206,11 +206,8 @@ func (s *Shell) builtinDashboard() *fairy.El {
 			var frac float64
 			switch {
 			case current && run.Downloading:
-				status = T(
-					prefix+"downloadingPackage",
-				) + " " + downloadProgress(
-					float64(run.Downloaded),
-					float64(run.Total),
+				status = T(prefix+"downloadingPackage") + " " + packageProgress(
+					pkg, float64(run.Downloaded), float64(run.Total),
 				)
 				state = kit.LatticeDownloading
 				if run.Total > 0 {

@@ -1612,6 +1612,9 @@ func (x *XXMI) downloadProviderRelease(
 		return nil, fmt.Errorf("%s release %s has no %s", spec.overlayPackage, version, customDLLName)
 	}
 	asset := release.Assets[assetIndex]
+	if err := checkProviderDLLAsset(asset); err != nil {
+		return nil, fmt.Errorf("download %s %s %s: %w", spec.overlayPackage, version, customDLLName, err)
+	}
 
 	if err := os.MkdirAll(parent, 0o700); err != nil {
 		return nil, err
@@ -1623,14 +1626,7 @@ func (x *XXMI) downloadProviderRelease(
 	defer func() { _ = os.RemoveAll(staging) }()
 	install := libsInstall{x: x, pkg: spec.overlayPackage, version: version, staging: staging}
 	defer install.settle(&returnErr)
-	data, err := x.downloadProviderDLL(ctx, spec, asset, version, customDLLSizeLimit)
-	if err != nil {
-		return nil, fmt.Errorf("download %s %s %s: %w", spec.overlayPackage, version, customDLLName, err)
-	}
-	iniHash, err := x.downloadProviderINI(ctx, spec, version, *release, staging)
-	if err != nil {
-		return nil, err
-	}
+
 	manifestHash, manifest, err := x.downloadProviderDependencies(ctx, spec, version, *release, staging)
 	if err != nil {
 		return nil, err
@@ -1641,19 +1637,25 @@ func (x *XXMI) downloadProviderRelease(
 			"%w: %s %s %s: %w", errProviderReleaseUnusable, spec.overlayPackage, version, providerDependenciesName, err,
 		)
 	}
-	dlls := map[string][]byte{customDLLName: data}
-	files, err := x.downloadProviderCompanions(ctx, spec, *release, version, names, listed, dlls)
+	companions, searched, err := spec.companionAssets(*release, version, names, listed, nil)
 	if err != nil {
 		return nil, err
 	}
-	runtime, err := x.downloadProviderCompanions(
-		ctx, spec, *release, version, spec.runtimeFiles(version), true, dlls,
-	)
+	iniHash, err := x.downloadProviderINI(ctx, spec, version, *release, staging)
 	if err != nil {
 		return nil, err
 	}
-	maps.Copy(files, runtime)
-	files[providerININame], files[providerDependenciesName] = iniHash, manifestHash
+	dlls, err := x.downloadProviderDLLs(ctx, spec, version, append([]github.Asset{asset}, companions...))
+	if err != nil {
+		return nil, err
+	}
+
+	data := dlls[customDLLName]
+	delete(dlls, customDLLName)
+	files := map[string]string{providerININame: iniHash, providerDependenciesName: manifestHash}
+	for name, dll := range dlls {
+		files[name] = hashBytes(dll)
+	}
 	dllHash := hashBytes(data)
 	claim, err := providerClaim(spec, release.TagName, dllHash, files)
 	if err != nil {
@@ -1666,7 +1668,6 @@ func (x *XXMI) downloadProviderRelease(
 	if err := install.writeVerifiedDLL(ctx, customDLLName, data); err != nil {
 		return nil, err
 	}
-	delete(dlls, customDLLName)
 	for _, name := range slices.Sorted(maps.Keys(dlls)) {
 		if err := install.writeVerifiedDLL(ctx, name, dlls[name]); err != nil {
 			return nil, err
@@ -1678,10 +1679,8 @@ func (x *XXMI) downloadProviderRelease(
 	metadata, err := json.MarshalIndent(providerDLLSource{
 		Version: version, Tag: release.TagName, SHA256: dllHash, Size: int64(len(data)),
 		FetchedAt: time.Now().UTC().Format(time.RFC3339),
-		Searched: slices.Concat(
-			[]string{providerININame, providerDependenciesName}, names, spec.runtimeFiles(version),
-		),
-		Files: providerFileNames(files),
+		Searched:  append([]string{providerININame, providerDependenciesName}, searched...),
+		Files:     providerFileNames(files),
 	}, "", "  ")
 	if err != nil {
 		return nil, err
@@ -1816,77 +1815,101 @@ func (x *XXMI) downloadProviderTextFile(
 	return hashBytes(data), data, nil
 }
 
-// downloadProviderCompanions downloads the named companion libraries of a provider release into staging and
-// returns their hashes by file name. A release ships any of them or none, unless required, as files its manifest
-// lists or providerRuntimeFiles are, when one it does not ship makes it unusable. They are code that runs like
-// the DLL, so each is held to its published digest, and one that could not be checked is not downloaded at all.
-func (x *XXMI) downloadProviderCompanions(
-	ctx context.Context,
-	spec libsProviderSpec,
-	release github.Release,
-	version string,
-	names []string,
-	required bool,
-	dlls map[string][]byte,
-) (map[string]string, error) {
-	hashes := map[string]string{}
-	remaining := int64(256 << 20)
-	for _, data := range dlls {
-		remaining -= int64(len(data))
-	}
-	for _, name := range names {
-		index := slices.IndexFunc(release.Assets, func(asset github.Asset) bool {
-			return asset.Name == name && asset.BrowserDownloadURL != ""
-		})
-		if index < 0 && required {
-			return nil, fmt.Errorf(
-				"%w: %s release %s has no %s asset", errProviderReleaseUnusable, spec.overlayPackage, version, name,
-			)
-		}
-		if index < 0 {
-			continue
-		}
-		asset := release.Assets[index]
-		if remaining == 0 {
-			return nil, fmt.Errorf("%s %s exceeds the package DLL size limit", spec.overlayPackage, version)
-		}
-		data, err := x.downloadProviderDLL(ctx, spec, asset, version, min(remaining, customDLLSizeLimit))
-		if err != nil {
-			return nil, fmt.Errorf("%s %s %s: %w", spec.overlayPackage, version, name, err)
-		}
-		remaining -= int64(len(data))
-		dlls[name] = data
-		hashes[name] = hashBytes(data)
-	}
-	return hashes, nil
-}
-
-func (x *XXMI) downloadProviderDLL(
-	ctx context.Context,
-	spec libsProviderSpec,
-	asset github.Asset,
-	version string,
-	maxSize int64,
-) ([]byte, error) {
-	if asset.Size > maxSize {
-		return nil, fmt.Errorf("%s exceeds size limit", asset.Name)
+func checkProviderDLLAsset(asset github.Asset) error {
+	if asset.Size > customDLLSizeLimit {
+		return fmt.Errorf("%s exceeds size limit", asset.Name)
 	}
 	if asset.Digest == "" {
-		return nil, fmt.Errorf("%w: release has no asset digest for %s", ErrLibsVerification, asset.Name)
+		return fmt.Errorf("%w: release has no asset digest for %s", ErrLibsVerification, asset.Name)
 	}
-	data, err := x.downloadPackageBytes(ctx, spec.overlayPackage, version, github.FileRequest{
-		Repo: spec.repo, URL: asset.BrowserDownloadURL, MaxSize: maxSize,
-	})
-	if err != nil {
-		return nil, err
+	return nil
+}
+
+// searched includes optional libraries absent from the release so the cache won't look for them on every launch.
+func (spec libsProviderSpec) companionAssets(
+	release github.Release, version string, names []string, listed bool, cached *providerRelease,
+) (assets []github.Asset, searched []string, err error) {
+	for _, group := range []struct {
+		names    []string
+		required bool
+	}{{names, listed}, {spec.runtimeFiles(version), true}} {
+		for _, name := range group.names {
+			if cached != nil && cached.fresh(name, group.required) {
+				continue
+			}
+			searched = append(searched, name)
+			index := slices.IndexFunc(release.Assets, func(asset github.Asset) bool {
+				return asset.Name == name && asset.BrowserDownloadURL != ""
+			})
+			if index < 0 && !group.required {
+				continue
+			}
+			if index < 0 {
+				return nil, nil, fmt.Errorf(
+					"%w: %s release %s has no %s asset", errProviderReleaseUnusable, spec.overlayPackage, version, name,
+				)
+			}
+			asset := release.Assets[index]
+			if err := checkProviderDLLAsset(asset); err != nil {
+				return nil, nil, fmt.Errorf("%s %s %s: %w", spec.overlayPackage, version, name, err)
+			}
+			assets = append(assets, asset)
+		}
 	}
-	if err := verifyAssetDigest(asset.Digest, data); err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrLibsVerification, err)
+	return assets, searched, nil
+}
+
+func (x *XXMI) downloadProviderDLLs(
+	ctx context.Context, spec libsProviderSpec, version string, assets []github.Asset,
+) (_ map[string][]byte, returnErr error) {
+	if len(assets) == 0 {
+		return nil, nil
 	}
-	if err := validateCustomDLLImage(data); err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrLibsVerification, err)
+	var total int64
+	for _, asset := range assets {
+		if asset.Size <= 0 {
+			total = 0
+			break
+		}
+		total += asset.Size
 	}
-	return data, nil
+
+	report, finish := x.packageDownloadProgress(ctx, spec.overlayPackage, version)
+	defer func() { finish(returnErr) }()
+	dlls := make(map[string][]byte, len(assets))
+	var completed int64
+	for _, asset := range assets {
+		remaining := (256 << 20) - completed
+		if remaining == 0 || asset.Size > remaining {
+			return nil, fmt.Errorf("%s %s exceeds the package DLL size limit", spec.overlayPackage, version)
+		}
+		data, err := x.github.DownloadBytes(ctx, github.FileRequest{
+			Repo: spec.repo, URL: asset.BrowserDownloadURL, MaxSize: min(remaining, customDLLSizeLimit),
+			Progress: func(done, length int64) {
+				if length > 0 && length != asset.Size || done > asset.Size {
+					total = 0
+				}
+				report(completed+done, total)
+			},
+		})
+		if err != nil {
+			return nil, fmt.Errorf("download %s %s %s: %w", spec.overlayPackage, version, asset.Name, err)
+		}
+		if err = verifyAssetDigest(asset.Digest, data); err == nil {
+			err = validateCustomDLLImage(data)
+		}
+		if err != nil {
+			return nil, fmt.Errorf("%s %s %s: %w: %w",
+				spec.overlayPackage, version, asset.Name, ErrLibsVerification, err)
+		}
+		dlls[asset.Name] = data
+		completed += int64(len(data))
+		if total > 0 && int64(len(data)) != asset.Size {
+			total = 0
+			report(completed, total)
+		}
+	}
+	return dlls, nil
 }
 
 // refreshProviderFiles brings the stale files of a cache entry in line with its release and leaves the DLL and the
@@ -1944,25 +1967,24 @@ func (x *XXMI) refreshProviderFiles(ctx context.Context, release *providerReleas
 			fetched[name] = false
 		}
 	}
-	dlls := map[string][]byte{}
-	for _, group := range []struct {
-		names    []string
-		required bool
-	}{{names, listed}, {runtime, true}} {
-		missing := slices.DeleteFunc(slices.Clone(group.names), func(name string) bool {
-			return release.fresh(name, group.required)
-		})
-		downloaded, err := x.downloadProviderCompanions(
-			ctx, spec, *published, version, missing, group.required, dlls,
-		)
-		if err != nil {
-			return err
-		}
-		for _, name := range missing {
-			files[name], fetched[name] = downloaded[name], downloaded[name] != ""
-		}
-		searched = append(searched, missing...)
+	assets, missing, err := spec.companionAssets(*published, version, names, listed, release)
+	if err != nil {
+		return err
 	}
+	dlls, err := x.downloadProviderDLLs(ctx, spec, version, assets)
+	if err != nil {
+		return err
+	}
+	for _, name := range missing {
+		data, present := dlls[name]
+		fetched[name] = present
+		if present {
+			files[name] = hashBytes(data)
+		} else {
+			delete(files, name)
+		}
+	}
+	searched = append(searched, missing...)
 
 	// A launch works without the d3dx.ini, so one that cannot be fetched does not hold back the companion
 	// libraries. The cached file stays as it is, and the entry counts as never searched for it so that the next
