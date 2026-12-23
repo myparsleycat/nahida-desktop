@@ -89,6 +89,7 @@ func Run(icon []byte) (runErr error) {
 		Updater:      rt.updater,
 		Auth:         rt.auth,
 		Agent:        rt.agent,
+		GameMCP:      rt.gameMCP,
 		Mod:          rt.mod,
 		Feedback:     rt.feedback,
 		Dialog:       rt.dialog,

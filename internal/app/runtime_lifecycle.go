@@ -7,6 +7,7 @@ import (
 
 	"nahida.live/desktop/internal/appdata"
 	"nahida.live/desktop/internal/blenderlink"
+	"nahida.live/desktop/internal/gamemcp"
 	"nahida.live/desktop/internal/httpcache"
 	"nahida.live/desktop/internal/infra"
 	"nahida.live/desktop/internal/nativecompute"
@@ -134,6 +135,7 @@ func (rt *runtime) Init(ctx context.Context, dbPath string) error {
 		)
 	}
 	rt.store = store
+	rt.gameMCP = gamemcp.New(store.DB.AppState)
 	rt.updater.AttachGitHubRate(store.DB.AppState, rt.log)
 	rt.setting.UseClient(store.DB)
 	rt.loadGitHubToken(ctx)
@@ -185,6 +187,9 @@ func (rt *runtime) Close(watch *infra.StallWatch) error {
 		err = errors.Join(err, infra.AnnotateError(stop(), infra.Diagnostic{Stage: stage}))
 	}
 
+	if rt.gameMCP != nil {
+		step("game-mcp", rt.gameMCP.Close)
+	}
 	if rt.gameOverlay != nil {
 		step("game-overlay", rt.gameOverlay.wait)
 	}

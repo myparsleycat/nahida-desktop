@@ -19,3 +19,11 @@ Models with image input accept up to four images per message (5 MB each). Remove
 [Back up the files](./backup) first. Review the target and the proposed action before choosing **Approve once** or **Reject**. Python and PowerShell scripts run with your Windows account permissions and can access files outside the mod folder. Enabled MCP tools run automatically.
 
 **Revert to here** rewinds the conversation only. It does **not** restore edited files. **Share for training** is optional and sends the conversation, reasoning, tool inputs and results, images and session metadata to Nahida when you consent.
+
+## Connect Codex or Claude Code to XXMI
+
+1. In **Settings → Nahida Agent → XXMI MCP server**, enable the server, choose permissions and select **Apply**. The server is off by default. Every client with the token gets the selected permissions.
+2. Select **Copy token** and set `NAHIDA_MCP_TOKEN` in the environment that starts the client. Keep the token out of project files and chat.
+3. Merge the copied [Codex configuration](https://developers.openai.com/codex/mcp/) into `~/.codex/config.toml` or the [Claude Code configuration](https://code.claude.com/docs/en/mcp) into the project's `.mcp.json`. Restart the client and call `xxmi_get_access` to check permissions.
+
+Keep Desktop running on the same computer. The default endpoint is `http://127.0.0.1:17842/mcp`. If the port is busy, change it and copy the configuration again. Applying changes disconnects clients. After regenerating the token, update the environment and restart each client. **Refresh status** lists active sessions. Clients that send independent requests have no persistent session.
