@@ -27,3 +27,11 @@ Models with image input accept up to four images per message (5 MB each). Remove
 3. Merge the copied [Codex configuration](https://developers.openai.com/codex/mcp/) into `~/.codex/config.toml` or the [Claude Code configuration](https://code.claude.com/docs/en/mcp) into the project's `.mcp.json`. Restart the client and call `xxmi_get_access` to check permissions.
 
 Keep Desktop running on the same computer. The default endpoint is `http://127.0.0.1:17842/mcp`. If the port is busy, change it and copy the configuration again. Applying changes disconnects clients. After regenerating the token, update the environment and restart each client. **Refresh status** lists active sessions. Clients that send independent requests have no persistent session.
+
+### Inspect a running game
+
+Start a game with a compatible DLL. Desktop shares its existing GameLink connection with the overlay and MCP clients. Use `xxmi_list_sessions` and pass the connected game's `session` to the following tools. Refresh the ID after reconnecting. `xxmi_get_session` reports the DLL version, graphics API and capabilities.
+
+- **Read** · Start with `xxmi_get_active_mods` and `xxmi_get_key_bindings`. Use `filter` to narrow the results and pass `next_offset` as `offset` for another page. Check `xxmi_get_variables` and `xxmi_get_toggle_locks` before changing state.
+- **Control** · `xxmi_set_variables` can change saved settings. Check each returned value and `matches`. `xxmi_set_toggle_lock` affects a directory and its descendants until unlocked or the game exits. `xxmi_reload_config` waits for the reload. Check the same frame in `xxmi_get_diagnostics` with read access. After a timeout, check state before retrying.
+- **Screen** · `xxmi_capture_screen` returns a PNG of the client area. Use `region` with `x`, `y`, `width` and `height` in physical pixels. Restore minimized windows before capture.

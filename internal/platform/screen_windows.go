@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"sync"
 	"time"
 	"unsafe"
 
@@ -55,7 +56,8 @@ type grabTarget struct {
 // request, so a caller may pass a window title, a process name, a PID, or any
 // combination of them.
 type Screen struct {
-	diagnostic func(error, string, map[string]any)
+	gameCapture sync.Mutex
+	diagnostic  func(error, string, map[string]any)
 
 	windows windowScanner
 	grab    func(grabTarget) (*image.RGBA, error)
@@ -105,6 +107,53 @@ func (s *Screen) CaptureWindow(ctx context.Context, request CaptureRequest) (Cap
 		Window: record.info(), Width: captured.width, Height: captured.height,
 		Scale: captured.scale, PNG: captured.png,
 	}, nil
+}
+
+// CaptureGameWindow never falls back to reading screen pixels, even in the foreground.
+func (s *Screen) CaptureGameWindow(
+	ctx context.Context,
+	pid uint32,
+	region image.Rectangle,
+	maxEdge, maxBytes int,
+) (CaptureResult, error) {
+	scale := 1.0
+	isolated := Screen{windows: s.windows, grab: func(target grabTarget) (*image.RGBA, error) {
+		if !s.gameCapture.TryLock() {
+			return nil, fmt.Errorf("%w: capture in progress", ErrCaptureUnavailable)
+		}
+		defer s.gameCapture.Unlock()
+		if target.handle.IsIconic() || windowCloaked(target.handle) {
+			return nil, ErrCaptureUnavailable
+		}
+		pixels, err := captureCompositorFrame(target)
+		if err != nil {
+			return nil, err
+		}
+		_, owner, err := target.handle.GetWindowThreadProcessId()
+		if err != nil || owner != pid || pixels == nil {
+			return nil, ErrCaptureUnavailable
+		}
+		if region != (image.Rectangle{}) {
+			pixels, err = cropCapturedImage(pixels, region)
+			if err != nil {
+				return nil, err
+			}
+		}
+		for maxEdge > 0 && max(pixels.Rect.Dx(), pixels.Rect.Dy()) > maxEdge {
+			pixels = halveImage(pixels)
+			scale /= 2
+		}
+		return pixels, nil
+	}}
+	result, err := isolated.CaptureWindow(
+		ctx,
+		CaptureRequest{Target: WindowTarget{PID: pid}, ClientOnly: true, MaxBytes: maxBytes},
+	)
+	if err != nil {
+		return CaptureResult{}, err
+	}
+	result.Scale *= scale
+	return result, nil
 }
 
 // CapturePixels returns an unencoded frame for internal high-frequency image

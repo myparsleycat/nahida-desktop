@@ -13,6 +13,8 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"nahida.live/desktop/internal/db"
+	"nahida.live/desktop/internal/gamecontrol"
+	"nahida.live/desktop/internal/gamelink"
 	"nahida.live/desktop/internal/infra"
 )
 
@@ -57,7 +59,8 @@ func TestServerLifecycle(t *testing.T) {
 	if err := client.Reconcile(ctx); err != nil {
 		t.Fatal(err)
 	}
-	service := New(client.AppState)
+	games := gamecontrol.New(gamelink.NewManager(gamelink.Options{}), nil)
+	service := New(client.AppState, games)
 	t.Cleanup(service.Close)
 	if err := service.Start(ctx); err != nil {
 		t.Fatal(err)
@@ -121,7 +124,7 @@ func TestServerLifecycle(t *testing.T) {
 	}
 	current := service.Token()
 	service.Close()
-	restored := New(client.AppState)
+	restored := New(client.AppState, games)
 	t.Cleanup(restored.Close)
 	if err := restored.Start(ctx); err != nil {
 		t.Fatal(err)

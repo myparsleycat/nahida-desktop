@@ -27,3 +27,11 @@
 3. コピーした [Codex の設定](https://developers.openai.com/codex/mcp/) を `~/.codex/config.toml` に追加するか、[Claude Code の設定](https://code.claude.com/docs/en/mcp) をプロジェクトの `.mcp.json` に統合します。クライアントを再起動し、`xxmi_get_access` で権限を確認します。
 
 同じ PC で Desktop を起動したままにします。既定の接続先は `http://127.0.0.1:17842/mcp` です。ポートが使用中の場合は変更し、設定を再度コピーします。設定を適用すると接続が切れます。トークンの再発行後は環境変数を更新し、各クライアントを再起動します。**状態を更新** で現在のセッションを確認できます。リクエストごとに接続するクライアントはセッションを維持しません。
+
+### 実行中のゲームを調べる
+
+対応 DLL でゲームを起動すると、Desktop は既存の GameLink 接続をオーバーレイと MCP クライアントで共有します。`xxmi_list_sessions` で接続中のゲームの `session` を取得し、各ツールに渡します。再接続後は ID を再取得します。`xxmi_get_session` で DLL のバージョン、描画 API、対応機能を確認できます。
+
+- **読み取り** · `xxmi_get_active_mods` と `xxmi_get_key_bindings` で MOD とキー設定を調べます。`filter` で検索し、次のページの `offset` に `next_offset` を指定します。変更前に `xxmi_get_variables` と `xxmi_get_toggle_locks` で状態を確認します。
+- **操作** · `xxmi_set_variables` は保存済みの設定を変更する場合があります。各値と `matches` を確認します。`xxmi_set_toggle_lock` は解除またはゲーム終了までサブフォルダーにも適用されます。`xxmi_reload_config` で再読み込みが完了したら、読み取り権限で `xxmi_get_diagnostics` を実行して同じフレームの診断結果を確認します。タイムアウト後は状態を確認してから再試行します。
+- **画面** · `xxmi_capture_screen` はクライアント領域を PNG で返します。`region` の `x`、`y`、`width`、`height` は物理ピクセル単位です。最小化したウィンドウは先に元に戻します。

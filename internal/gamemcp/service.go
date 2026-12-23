@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"nahida.live/desktop/internal/db"
+	"nahida.live/desktop/internal/gamecontrol"
 	"nahida.live/desktop/internal/platform"
 )
 
@@ -67,14 +68,15 @@ type Status struct {
 type Service struct {
 	mu       sync.Mutex
 	store    db.AppStateStore
+	games    *gamecontrol.Controller
 	profile  profile
 	endpoint *endpoint
 	failure  error
 	closed   bool
 }
 
-func New(store db.AppStateStore) *Service {
-	return &Service{store: store, profile: profile{Config: Config{
+func New(store db.AppStateStore, games *gamecontrol.Controller) *Service {
+	return &Service{store: store, games: games, profile: profile{Config: Config{
 		Host: "127.0.0.1", Port: 17842, Permissions: Permissions{Read: true},
 	}}}
 }
@@ -145,7 +147,7 @@ func (s *Service) apply(ctx context.Context, next profile) error {
 		s.failure = fmt.Errorf("listen for MCP: %w", err)
 		return s.failure
 	}
-	s.endpoint = serve(listener, next)
+	s.endpoint = serve(listener, next, s.games)
 	return nil
 }
 

@@ -38,3 +38,11 @@
 3. 복사한 [Codex 설정](https://developers.openai.com/codex/mcp/)을 `~/.codex/config.toml`에 추가하거나 [Claude Code 설정](https://code.claude.com/docs/en/mcp)을 프로젝트의 `.mcp.json`에 병합합니다. 클라이언트를 다시 시작하고 `xxmi_get_access`로 권한을 확인합니다.
 
 같은 컴퓨터에서 Desktop을 실행한 상태로 유지합니다. 기본 주소는 `http://127.0.0.1:17842/mcp`입니다. 포트가 사용 중이면 포트를 변경하고 설정을 다시 복사합니다. 설정을 적용하면 기존 연결이 종료됩니다. 토큰을 재발급한 경우 환경 변수를 갱신하고 각 클라이언트를 다시 시작합니다. **상태 새로고침**은 활성 세션 목록을 갱신합니다. 요청마다 독립적으로 연결하는 클라이언트는 세션을 유지하지 않습니다.
+
+### 실행 중인 게임 진단
+
+호환 DLL로 게임을 실행하면 Desktop이 기존 GameLink 연결을 오버레이와 MCP 클라이언트 간에 공유합니다. `xxmi_list_sessions`에서 연결된 게임의 `session`을 확인하여 다음 도구에 전달합니다. 재연결 시 ID를 다시 조회합니다. `xxmi_get_session`은 DLL 버전, 그래픽 API 및 지원 기능을 반환합니다.
+
+- **조회** · `xxmi_get_active_mods`와 `xxmi_get_key_bindings`로 활성 모드와 키 설정을 확인합니다. `filter`로 검색하고 다음 페이지의 `offset`에 `next_offset` 값을 지정합니다. 변경 전에 `xxmi_get_variables`와 `xxmi_get_toggle_locks`로 기존 상태를 확인합니다.
+- **제어** · `xxmi_set_variables`는 저장된 설정을 변경할 수 있습니다. 각 결과의 값과 `matches`를 확인합니다. `xxmi_set_toggle_lock`은 잠금을 해제하거나 게임을 종료할 때까지 지정한 폴더와 하위 폴더에 적용됩니다. `xxmi_reload_config`가 다시 로드를 완료하면 조회 권한으로 `xxmi_get_diagnostics`에서 해당 프레임의 진단 정보를 확인합니다. 시간 초과 시 재시도하기 전에 상태를 조회합니다.
+- **화면** · `xxmi_capture_screen`은 게임 창의 클라이언트 영역을 PNG로 반환합니다. `region`의 `x`, `y`, `width`, `height`는 물리 픽셀 단위입니다. 최소화한 창은 캡처 전에 복원합니다.

@@ -1,0 +1,267 @@
+package gamecontrol
+
+import (
+	"context"
+	"crypto/rand"
+	"errors"
+	"fmt"
+	"image"
+	"strconv"
+	"time"
+
+	"nahida.live/desktop/internal/gamelink"
+	"nahida.live/desktop/internal/platform"
+)
+
+type Links interface {
+	States() []gamelink.State
+	RequestSession(context.Context, gamelink.SessionID, gamelink.Message) (gamelink.Message, error)
+	Subscribe(gamelink.Subscriber) func()
+}
+
+type Screen interface {
+	CaptureGameWindow(context.Context, uint32, image.Rectangle, int, int) (platform.CaptureResult, error)
+}
+
+type Controller struct {
+	links    Links
+	screen   Screen
+	instance string
+}
+
+func New(links Links, screen Screen) *Controller {
+	return &Controller{links: links, screen: screen, instance: rand.Text()}
+}
+
+type Session struct {
+	ID             string   `json:"session,omitempty"`
+	Importer       string   `json:"importer"`
+	PID            uint32   `json:"pid,omitempty"`
+	Status         string   `json:"status"`
+	API            string   `json:"api,omitempty"`
+	DLLVersion     string   `json:"dll_version,omitempty"`
+	Protocol       uint16   `json:"protocol,omitempty"`
+	Capabilities   []string `json:"capabilities,omitempty"`
+	CapabilityBits string   `json:"capability_bits,omitempty"`
+}
+
+func (c *Controller) sessionID(id gamelink.SessionID) string {
+	return fmt.Sprintf("%s-%d-%d", c.instance, id.PID, id.Generation)
+}
+
+func (c *Controller) Sessions() []Session {
+	states := c.links.States()
+	sessions := make([]Session, 0, len(states))
+	for _, state := range states {
+		s := Session{Importer: state.Importer, PID: state.PID, Status: string(state.Status)}
+		if state.Status == gamelink.StatusConnected {
+			s.ID = c.sessionID(state.Session)
+			s.DLLVersion = state.Info.DLLVersion
+			s.Protocol = state.Info.Version
+			s.CapabilityBits = strconv.FormatUint(uint64(state.Info.Capabilities), 16)
+			switch state.Info.RenderAPI {
+			case gamelink.RenderD3D11:
+				s.API = "D3D11"
+			case gamelink.RenderD3D12:
+				s.API = "D3D12"
+			case gamelink.RenderVulkan:
+				s.API = "Vulkan"
+			default:
+				s.API = "unknown"
+			}
+			for _, capability := range []struct {
+				bit  gamelink.Capability
+				name string
+			}{
+				{gamelink.CapabilityVars, "variables"},
+				{gamelink.CapabilityOverlay, "overlay"},
+				{gamelink.CapabilityToggleLock, "toggle_lock"},
+				{gamelink.CapabilityActiveMods, "active_mods"},
+				{gamelink.CapabilityKeyBindings, "key_bindings"},
+				{gamelink.CapabilityReload, "reload"},
+			} {
+				if state.Info.Capabilities&capability.bit != 0 {
+					s.Capabilities = append(s.Capabilities, capability.name)
+				}
+			}
+		}
+		sessions = append(sessions, s)
+	}
+	return sessions
+}
+
+var ErrDisconnected = errors.New("NOT_CONNECTED: refresh the game session list")
+
+func (c *Controller) resolve(session string, required gamelink.Capability) (gamelink.SessionID, error) {
+	for _, state := range c.links.States() {
+		if state.Status == gamelink.StatusConnected && session == c.sessionID(state.Session) {
+			if state.Info.Capabilities&required != required {
+				return gamelink.SessionID{}, errors.New("UNSUPPORTED: missing runtime capability")
+			}
+			return state.Session, nil
+		}
+	}
+	return gamelink.SessionID{}, ErrDisconnected
+}
+
+func request[T gamelink.Message](
+	ctx context.Context,
+	c *Controller,
+	session string,
+	required gamelink.Capability,
+	query gamelink.Message,
+) (T, error) {
+	var zero T
+	id, err := c.resolve(session, required)
+	if err != nil {
+		return zero, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	defer cancel()
+	reply, err := c.links.RequestSession(ctx, id, query)
+	if err != nil {
+		if errors.Is(err, gamelink.ErrNotConnected) || errors.Is(err, gamelink.ErrClosed) {
+			return zero, ErrDisconnected
+		}
+		if errors.Is(err, context.DeadlineExceeded) {
+			return zero, errors.New("TIMEOUT: no reply from game, check state before retrying changes")
+		}
+		return zero, err
+	}
+	result, ok := reply.(T)
+	if !ok {
+		return zero, fmt.Errorf("PROTOCOL_ERROR: unexpected reply %T to %T", reply, query)
+	}
+	return result, nil
+}
+
+func (c *Controller) ActiveMods(ctx context.Context, session string, window uint32) (gamelink.ActiveModsReply, error) {
+	return request[gamelink.ActiveModsReply](
+		ctx,
+		c,
+		session,
+		gamelink.CapabilityActiveMods,
+		gamelink.GetActiveMods{WindowFrames: window},
+	)
+}
+
+func (c *Controller) Bindings(
+	ctx context.Context,
+	session string,
+	query gamelink.GetKeyBindings,
+) (gamelink.KeyBindingsReply, error) {
+	return request[gamelink.KeyBindingsReply](ctx, c, session, gamelink.CapabilityKeyBindings, query)
+}
+
+func (c *Controller) Variables(ctx context.Context, session string, names []string) (gamelink.VarsReply, error) {
+	return request[gamelink.VarsReply](ctx, c, session, gamelink.CapabilityVars, gamelink.GetVars{Names: names})
+}
+
+func (c *Controller) SetVariables(
+	ctx context.Context,
+	session string,
+	vars []gamelink.Assign,
+) (gamelink.VarsApplied, error) {
+	return request[gamelink.VarsApplied](ctx, c, session, gamelink.CapabilityVars, gamelink.SetVars{Vars: vars})
+}
+
+func (c *Controller) Locks(ctx context.Context, session string) (gamelink.ToggleLocks, error) {
+	return request[gamelink.ToggleLocks](ctx, c, session, gamelink.CapabilityToggleLock, gamelink.GetToggleLocks{})
+}
+
+func (c *Controller) SetLock(
+	ctx context.Context,
+	session string,
+	lock gamelink.SetToggleLock,
+) (gamelink.ToggleLockApplied, error) {
+	return request[gamelink.ToggleLockApplied](ctx, c, session, gamelink.CapabilityToggleLock, lock)
+}
+
+func (c *Controller) Diagnostics(ctx context.Context, session string) (gamelink.DiagnosticsReply, error) {
+	return request[gamelink.DiagnosticsReply](ctx, c, session, gamelink.CapabilityReload, gamelink.GetDiagnostics{})
+}
+
+func (c *Controller) Reload(
+	ctx context.Context,
+	session string,
+) (gamelink.ReloadQueued, gamelink.DiagnosticsReply, error) {
+	var empty gamelink.DiagnosticsReply
+	id, err := c.resolve(session, gamelink.CapabilityReload)
+	if err != nil {
+		return gamelink.ReloadQueued{}, empty, err
+	}
+	events := make(chan gamelink.Event, 4)
+	changed := make(chan struct{}, 1)
+	overflow := make(chan struct{}, 1)
+	unsubscribe := c.links.Subscribe(gamelink.Subscriber{
+		OnMessage: func(_ string, source gamelink.SessionID, message gamelink.Message) {
+			e, ok := message.(gamelink.Event)
+			if !ok || source != id || e.Kind != gamelink.EventReloaded {
+				return
+			}
+			select {
+			case events <- e:
+			default:
+				select {
+				case overflow <- struct{}{}:
+				default:
+				}
+			}
+		},
+		OnChange: func() {
+			select {
+			case changed <- struct{}{}:
+			default:
+			}
+		},
+	})
+	defer unsubscribe()
+	queued, err := request[gamelink.ReloadQueued](ctx, c, session, gamelink.CapabilityReload, gamelink.ReloadConfig{})
+	if err != nil {
+		return queued, empty, err
+	}
+	for {
+		select {
+		case <-ctx.Done():
+			return queued, empty, fmt.Errorf("RELOAD_UNCONFIRMED: queued at frame %d: %w", queued.Frame, ctx.Err())
+		case <-changed:
+			if _, err := c.resolve(session, gamelink.CapabilityReload); err != nil {
+				return queued, empty, err
+			}
+		case <-overflow:
+			return queued, empty, errors.New("RELOAD_UNCONFIRMED: lost reload events")
+		case e := <-events:
+			if e.ReceiveSequence <= queued.ReceiveSequence {
+				continue
+			}
+			diagnostics, err := c.Diagnostics(ctx, session)
+			if err != nil {
+				return queued, empty, err
+			}
+			if diagnostics.ReloadFrame != e.Frame {
+				return queued, empty, errors.New("SUPERSEDED: diagnostics belong to another reload")
+			}
+			return queued, diagnostics, nil
+		}
+	}
+}
+
+func (c *Controller) Capture(
+	ctx context.Context,
+	session string,
+	region image.Rectangle,
+	maxEdge, maxBytes int,
+) (platform.CaptureResult, error) {
+	id, err := c.resolve(session, 0)
+	if err != nil {
+		return platform.CaptureResult{}, err
+	}
+	result, err := c.screen.CaptureGameWindow(ctx, id.PID, region, maxEdge, maxBytes)
+	if err != nil {
+		return platform.CaptureResult{}, err
+	}
+	if _, err := c.resolve(session, 0); err != nil || result.Window.PID != id.PID {
+		return platform.CaptureResult{}, ErrDisconnected
+	}
+	return result, nil
+}

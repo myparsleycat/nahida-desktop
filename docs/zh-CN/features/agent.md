@@ -27,3 +27,11 @@
 3. 将复制的 [Codex 配置](https://developers.openai.com/codex/mcp/) 添加到 `~/.codex/config.toml`，或将 [Claude Code 配置](https://code.claude.com/docs/en/mcp) 合并到项目的 `.mcp.json`。重启客户端并调用 `xxmi_get_access` 检查权限。
 
 请在同一台电脑上保持 Desktop 运行。默认地址为 `http://127.0.0.1:17842/mcp`。如果端口已占用，请修改端口并重新复制配置。应用更改会断开现有连接。重新生成令牌后，请更新环境变量并重启每个客户端。单击**刷新状态**可查看活动会话。每次请求都独立连接的客户端不会保留会话。
+
+### 检查运行中的游戏
+
+使用兼容的 DLL 启动游戏后，Desktop 会让浮层和 MCP 客户端共享现有的 GameLink 连接。调用 `xxmi_list_sessions`，将已连接游戏的 `session` 传给以下工具。重新连接后请重新获取 ID。`xxmi_get_session` 会返回 DLL 版本、图形 API 和支持的功能。
+
+- **读取** · 使用 `xxmi_get_active_mods` 和 `xxmi_get_key_bindings` 检查模组和按键设置。使用 `filter` 搜索，并将 `next_offset` 作为下一页的 `offset`。修改前使用 `xxmi_get_variables` 和 `xxmi_get_toggle_locks` 检查当前状态。
+- **控制** · `xxmi_set_variables` 可能会更改已保存的设置。请检查每个值及其 `matches`。`xxmi_set_toggle_lock` 同时影响子文件夹，持续到解除锁定或退出游戏。`xxmi_reload_config` 等待重新加载完成，然后可使用读取权限调用 `xxmi_get_diagnostics` 检查同一帧的诊断结果。超时后请先检查状态再重试。
+- **截图** · `xxmi_capture_screen` 返回游戏窗口客户区的 PNG 图像。`region` 中的 `x`、`y`、`width` 和 `height` 以物理像素为单位。请先还原最小化的窗口。
