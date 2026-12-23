@@ -182,15 +182,115 @@ func (m *Monitor) run(ctx context.Context) {
 	}
 }
 
+type stopRequest struct {
+	session string
+	id      uint64
+	kind    gamelink.MessageType
+}
+
+// A timed-out Begin may have reached the game. Retry by operation ID, even
+// after the client handle has gone away or a newer job owns the session.
+func (m *Monitor) stop(ctx context.Context, op stopRequest) bool {
+	var err error
+	var unknown string
+	switch op.kind {
+	case gamelink.TypeHunt:
+		unknown = "UNKNOWN_HUNT"
+		_, err = request[gamelink.HuntState](ctx, m.games, op.session, gamelink.CapabilityHunting,
+			gamelink.Hunt{ID: op.id, Action: gamelink.HuntEnd})
+	case gamelink.TypeAnalyse:
+		unknown = "UNKNOWN_CAPTURE"
+		_, err = request[gamelink.AnalysisState](ctx, m.games, op.session, gamelink.CapabilityAnalysis,
+			gamelink.Analyse{ID: op.id, Action: gamelink.AnalysisCancel})
+	case gamelink.TypeProfile:
+		unknown = "UNKNOWN_PROFILE"
+		_, err = request[gamelink.ProfileState](ctx, m.games, op.session, gamelink.CapabilityProfile,
+			gamelink.Profile{ID: op.id, Action: gamelink.ProfileCancel})
+	default:
+		return false
+	}
+	var remote *gamelink.RemoteError
+	if err == nil || errors.Is(err, ErrDisconnected) || errors.As(err, &remote) && remote.Code == unknown {
+		return true
+	}
+	m.mu.Lock()
+	m.pendingStops = append(m.pendingStops, op)
+	m.mu.Unlock()
+	return false
+}
+
+func (m *Monitor) expireHunt(ctx context.Context, op stopRequest) {
+	// A mutation may have renewed the hunt in the DLL before its reply reached Desktop.
+	release, err := m.games.acquire(ctx, op.session, 0)
+	if err != nil {
+		return
+	}
+	defer release()
+
+	m.mu.Lock()
+	job := m.hunts[op.session]
+	if job.id != op.id || time.Now().Before(job.expires) {
+		m.mu.Unlock()
+		return
+	}
+	delete(m.hunts, op.session)
+	m.mu.Unlock()
+	m.stop(ctx, op)
+}
+
 func (m *Monitor) cleanup(ctx context.Context, owner string, all bool) {
 	m.mu.Lock()
 	now := time.Now()
+	revoked := func(l lease, session string) bool {
+		if all || owner != "" && owner == l.owner {
+			return true
+		}
+		if m.connected[session] {
+			return false
+		}
+
+		// A new session can serve requests before its connection callback runs.
+		_, err := m.games.resolve(session, 0)
+		return err != nil
+	}
+
+	stops := m.pendingStops
+	m.pendingStops = nil
+	for id, record := range m.history {
+		if !now.Before(record.expires) || revoked(record.lease, record.session) {
+			delete(m.history, id)
+		}
+	}
+	for session, job := range m.captures {
+		if !now.Before(job.expires) || revoked(job, session) {
+			stops = append(stops, stopRequest{session, job.id, gamelink.TypeAnalyse})
+			delete(m.captures, session)
+		}
+	}
+	var expiredHunts []stopRequest
+	for session, job := range m.hunts {
+		op := stopRequest{session, job.id, gamelink.TypeHunt}
+		if revoked(job, session) {
+			stops = append(stops, op)
+			delete(m.hunts, session)
+		} else if !now.Before(job.expires) {
+			expiredHunts = append(expiredHunts, op)
+		}
+	}
+	for handle, job := range m.profiles {
+		if !now.Before(job.expires) || revoked(job.lease, job.settings.Session) {
+			if job.final.Load() == nil {
+				stops = append(stops, stopRequest{job.settings.Session, job.id, gamelink.TypeProfile})
+			}
+			delete(m.profiles, handle)
+		}
+	}
 	for id, snapshot := range m.snapshots {
-		if all || owner != "" && owner == snapshot.owner || now.After(snapshot.expires) ||
-			!m.connected[snapshot.session] {
+		if !now.Before(snapshot.expires) || revoked(snapshot.lease, snapshot.session) {
 			delete(m.snapshots, id)
 		}
 	}
+
 	trials := maps.Clone(m.trials)
 	subs := make(map[string]string)
 	for id, s := range m.subs {
@@ -200,16 +300,36 @@ func (m *Monitor) cleanup(ctx context.Context, owner string, all bool) {
 	}
 	sessions := slices.Collect(maps.Keys(m.watches))
 	m.mu.Unlock()
+
 	for id, client := range subs {
 		m.remove(client, id)
 	}
-	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
-	defer cancel()
-	m.releaseAnalysis(ctx, owner, all)
-	m.releaseProfiles(ctx, owner, all)
+
+	stopCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	for i, op := range stops {
+		if stopCtx.Err() != nil {
+			// Try unsent requests first on the next tick.
+			m.mu.Lock()
+			m.pendingStops = append(stops[i:], m.pendingStops...)
+			m.mu.Unlock()
+			break
+		}
+		m.stop(stopCtx, op)
+	}
+	for _, op := range expiredHunts {
+		if stopCtx.Err() != nil {
+			break
+		}
+
+		m.expireHunt(stopCtx, op)
+	}
+	cancel()
+
 	for handle, t := range trials {
 		if all || owner != "" && owner == t.owner {
-			_, _ = m.restore(ctx, handle, t)
+			restoreCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+			_, _ = m.restore(restoreCtx, handle, t)
+			cancel()
 			if all {
 				m.dropTrial(handle, t)
 			}
@@ -221,8 +341,11 @@ func (m *Monitor) cleanup(ctx context.Context, owner string, all bool) {
 			m.dropTrial(handle, t)
 		}
 	}
+
+	watchCtx, stop := context.WithTimeout(ctx, 2*time.Second)
+	defer stop()
 	for _, session := range sessions {
-		_ = m.syncWatch(ctx, session)
+		_ = m.syncWatch(watchCtx, session)
 	}
 }
 

@@ -8,6 +8,7 @@ import (
 	"image/png"
 	"net"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -19,6 +20,50 @@ import (
 
 type sceneFixture struct {
 	gameFixture
+	diagnosticDelay time.Duration
+}
+
+func (g *sceneFixture) RequestSession(
+	ctx context.Context,
+	id gamelink.SessionID,
+	msg gamelink.Message,
+) (gamelink.Message, error) {
+	if _, ok := msg.(gamelink.GetDiagnostics); ok && g.diagnosticDelay > 0 {
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(g.diagnosticDelay):
+		}
+	}
+	return g.gameFixture.RequestSession(ctx, id, msg)
+}
+
+func TestStateConditionDeadline(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		game := &sceneFixture{diagnosticDelay: time.Second}
+		game.state.Status = gamelink.StatusConnected
+		game.state.Info.Capabilities = gamelink.CapabilityReload | gamelink.CapabilityActiveMods
+		game.mods = []gamelink.ActiveMod{{IniPath: "Mods\\Demo\\mod.ini"}}
+		controller := gamecontrol.New(game, game, nil)
+		r := resources{monitor: controller.Monitor(t.Context()), permissions: Permissions{Read: true}}
+		defer r.monitor.Close()
+
+		in := collection{
+			target: target{controller.Sessions()[0].ID}, WaitMS: 100,
+			When: &condition{Condition: gamecontrol.Condition{Kind: "diagnostic", Level: "warning"}},
+		}
+		start := time.Now()
+		out, err := r.collect(t.Context(), "owner", in)
+		if err != nil || out.Status != "timed_out" || time.Since(start) != 100*time.Millisecond {
+			t.Errorf("late diagnostic after %v: %+v %v", time.Since(start), out, err)
+		}
+
+		in.When = &condition{Condition: gamecontrol.Condition{Kind: "active_mod", Name: "mods/./Demo/mod.ini"}}
+		out, err = r.collect(t.Context(), "owner", in)
+		if err != nil || out.Trigger == nil || out.Trigger.Name != game.mods[0].IniPath {
+			t.Errorf("equivalent INI path: %+v %v", out, err)
+		}
+	})
 }
 
 func (g *sceneFixture) CaptureGameWindow(

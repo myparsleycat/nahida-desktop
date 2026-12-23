@@ -5,7 +5,6 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
-	"maps"
 	"time"
 
 	"nahida.live/desktop/internal/gamelink"
@@ -68,19 +67,14 @@ func (m *Monitor) Hunt(
 		} else if cmd.Action != gamelink.HuntEnd {
 			cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
 			defer cancel()
-			_, endErr := request[gamelink.HuntState](
-				cleanup,
-				m.games,
-				session,
-				gamelink.CapabilityHunting,
-				gamelink.Hunt{Action: gamelink.HuntEnd, ID: h.id},
-			)
-			if endErr != nil {
+			m.mu.Lock()
+			if m.hunts[session].id == h.id {
+				delete(m.hunts, session)
+			}
+			m.mu.Unlock()
+			if !m.stop(cleanup, stopRequest{session, h.id, gamelink.TypeHunt}) {
 				return "", empty, fmt.Errorf("RESTORE_UNCONFIRMED: %w", err)
 			}
-			m.mu.Lock()
-			delete(m.hunts, session)
-			m.mu.Unlock()
 		}
 		return "", empty, err
 	}
@@ -175,14 +169,7 @@ func (m *Monitor) Analyse(
 		if cmd.Action == gamelink.AnalysisBegin && !errors.As(err, &remote) {
 			cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
 			defer cancel()
-			_, cancelErr := request[gamelink.AnalysisState](
-				cleanup,
-				m.games,
-				session,
-				gamelink.CapabilityAnalysis,
-				gamelink.Analyse{ID: capture.id, Action: gamelink.AnalysisCancel},
-			)
-			if cancelErr != nil {
+			if !m.stop(cleanup, stopRequest{session, capture.id, gamelink.TypeAnalyse}) {
 				return "", empty, fmt.Errorf("CANCEL_UNCONFIRMED: %w", err)
 			}
 		}
@@ -197,65 +184,4 @@ func (m *Monitor) Analyse(
 		m.rememberCapture(session, capture, reply)
 	}
 	return capture.handle, reply, nil
-}
-
-func (m *Monitor) releaseAnalysis(ctx context.Context, owner string, all bool) {
-	m.mu.Lock()
-	hunts, captures := maps.Clone(m.hunts), maps.Clone(m.captures)
-	for id, record := range m.history {
-		if all || owner != "" && owner == record.owner || time.Now().After(record.expires) {
-			delete(m.history, id)
-		}
-	}
-	m.mu.Unlock()
-	for session, job := range captures {
-		stop := all || owner != "" && job.owner == owner || time.Now().After(job.expires)
-		_, err := m.games.resolve(session, 0)
-		if err == nil && !stop {
-			continue
-		}
-		if err == nil {
-			_, _ = request[gamelink.AnalysisState](
-				ctx,
-				m.games,
-				session,
-				gamelink.CapabilityAnalysis,
-				gamelink.Analyse{ID: job.id, Action: gamelink.AnalysisCancel},
-			)
-		}
-		m.mu.Lock()
-		if m.captures[session] == job {
-			delete(m.captures, session)
-		}
-		if err != nil {
-			for id, record := range m.history {
-				if record.session == session {
-					delete(m.history, id)
-				}
-			}
-		}
-		m.mu.Unlock()
-	}
-
-	for session, job := range hunts {
-		stop := all || owner != "" && job.owner == owner
-		_, err := m.games.resolve(session, 0)
-		if err == nil && !stop && time.Now().Before(job.expires) {
-			continue
-		}
-		if err == nil && stop {
-			_, _ = request[gamelink.HuntState](
-				ctx,
-				m.games,
-				session,
-				gamelink.CapabilityHunting,
-				gamelink.Hunt{ID: job.id, Action: gamelink.HuntEnd},
-			)
-		}
-		m.mu.Lock()
-		if m.hunts[session] == job {
-			delete(m.hunts, session)
-		}
-		m.mu.Unlock()
-	}
 }

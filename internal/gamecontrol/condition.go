@@ -6,6 +6,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"nahida.live/desktop/internal/platform"
 )
 
 type Condition struct {
@@ -17,11 +19,11 @@ type Condition struct {
 }
 
 func (m *Monitor) WaitForState(
-	ctx context.Context,
+	parent context.Context,
 	owner, session string,
 	condition Condition,
 	wait time.Duration,
-) (Event, error) {
+) (result Event, err error) {
 	var empty Event
 	f := EventFilter{Session: session, Kinds: []string{"disconnected"}}
 	switch condition.Kind {
@@ -36,16 +38,27 @@ func (m *Monitor) WaitForState(
 	default:
 		return empty, errors.New("INVALID_ARGUMENT: unknown condition")
 	}
+
+	deadline := time.Now().Add(wait)
+	ctx, cancel := context.WithDeadline(parent, deadline)
 	handle, err := m.Subscribe(ctx, owner, f)
+	defer func() {
+		if err == nil || errors.Is(err, context.DeadlineExceeded) {
+			if parent.Err() != nil || !time.Now().Before(deadline) {
+				result, err = empty, parent.Err()
+			}
+		}
+		cancel()
+		if handle != "" {
+			cleanup, stop := context.WithTimeout(context.WithoutCancel(parent), time.Second)
+			defer stop()
+			_ = m.Unsubscribe(cleanup, owner, handle)
+		}
+	}()
 	if err != nil {
 		return empty, err
 	}
-	defer func() {
-		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
-		defer cancel()
-		_ = m.Unsubscribe(cleanup, owner, handle)
-	}()
-	deadline := time.Now().Add(wait)
+
 	var cursor uint64
 	for {
 		if cursor != 0 || !condition.NewOnly {
@@ -56,7 +69,7 @@ func (m *Monitor) WaitForState(
 					return empty, err
 				}
 				for _, mod := range reply.Mods {
-					if strings.EqualFold(mod.IniPath, condition.Name) {
+					if platform.SamePathFold(mod.IniPath, condition.Name) {
 						return Event{
 							Kind:    condition.Kind,
 							Session: session,

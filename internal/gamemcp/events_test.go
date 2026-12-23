@@ -6,6 +6,7 @@ import (
 	"net"
 	"slices"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -13,6 +14,188 @@ import (
 	"nahida.live/desktop/internal/gamecontrol"
 	"nahida.live/desktop/internal/gamelink"
 )
+
+type cleanupFixture struct {
+	gameFixture
+	unresponsive           bool
+	stallProfile           bool
+	hunt, capture, profile uint64
+}
+
+func (g *cleanupFixture) RequestSession(
+	ctx context.Context,
+	session gamelink.SessionID,
+	msg gamelink.Message,
+) (gamelink.Message, error) {
+	var active *uint64
+	var id uint64
+	var begin bool
+	var reply gamelink.Message
+	switch cmd := msg.(type) {
+	case gamelink.Hunt:
+		if cmd.Action == gamelink.HuntEnable {
+			g.mu.Lock()
+			owned := g.hunt == cmd.ID
+			g.mu.Unlock()
+			if !owned {
+				return nil, &gamelink.RemoteError{Code: "UNKNOWN_HUNT"}
+			}
+			time.Sleep(100 * time.Millisecond)
+			return gamelink.HuntState{Enabled: true}, nil
+		}
+		if cmd.Action != gamelink.HuntBegin && cmd.Action != gamelink.HuntEnd {
+			return nil, errors.New("unexpected hunt request")
+		}
+		active, id, begin = &g.hunt, cmd.ID, cmd.Action == gamelink.HuntBegin
+		reply = gamelink.HuntState{}
+	case gamelink.Analyse:
+		if cmd.Action != gamelink.AnalysisBegin && cmd.Action != gamelink.AnalysisCancel {
+			return nil, errors.New("unexpected analysis request")
+		}
+		active, id, begin = &g.capture, cmd.ID, cmd.Action == gamelink.AnalysisBegin
+		reply = gamelink.AnalysisState{Phase: gamelink.AnalysisRecording}
+	case gamelink.Profile:
+		if cmd.Action != gamelink.ProfileBegin && cmd.Action != gamelink.ProfileCancel {
+			return nil, errors.New("unexpected profile request")
+		}
+		active, id, begin = &g.profile, cmd.ID, cmd.Action == gamelink.ProfileBegin
+		reply = gamelink.ProfileState{Phase: gamelink.ProfileWarmup}
+		if !begin && g.stallProfile {
+			<-ctx.Done()
+			return nil, ctx.Err()
+		}
+	default:
+		return g.gameFixture.RequestSession(ctx, session, msg)
+	}
+
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if begin {
+		*active = id
+		if g.unresponsive {
+			return nil, context.DeadlineExceeded
+		}
+	} else if g.unresponsive {
+		return nil, &gamelink.RemoteError{Code: "BUSY"}
+	} else if *active == id && ctx.Err() == nil {
+		*active = 0
+	}
+	return reply, ctx.Err()
+}
+
+func TestHuntRenewalDuringCleanup(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		game := &cleanupFixture{}
+		game.state.Status = gamelink.StatusConnected
+		game.state.Info.Capabilities = gamelink.CapabilityHunting
+		controller := gamecontrol.New(game, game, nil)
+		m := controller.Monitor(t.Context())
+		defer m.Close()
+
+		session := controller.Sessions()[0].ID
+		handle, _, err := m.Hunt(t.Context(), "owner", session, "", gamelink.Hunt{Action: gamelink.HuntBegin})
+		if err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(2*time.Minute - 50*time.Millisecond)
+		enable := gamelink.Hunt{Action: gamelink.HuntEnable}
+		if _, _, err := m.Hunt(t.Context(), "owner", session, handle, enable); err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait()
+		if _, _, err := m.Hunt(t.Context(), "owner", session, handle, enable); err != nil {
+			t.Fatalf("renewed hunt: %v", err)
+		}
+		time.Sleep(2*time.Minute + time.Second)
+		synctest.Wait()
+		if game.hunt != 0 {
+			t.Fatal("idle hunt was not released after renewal expired")
+		}
+	})
+}
+
+func TestPendingCleanup(t *testing.T) {
+	for _, stage := range []string{"begin", "release"} {
+		t.Run(stage, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				game := &cleanupFixture{unresponsive: stage == "begin"}
+				game.state.Status = gamelink.StatusConnected
+				game.state.Info.Capabilities = gamelink.CapabilityHunting | gamelink.CapabilityAnalysis | gamelink.CapabilityProfile
+				controller := gamecontrol.New(game, game, nil)
+				m := controller.Monitor(t.Context())
+				defer m.Close()
+
+				session := controller.Sessions()[0].ID
+				hunt, _, huntErr := m.Hunt(t.Context(), "owner", session, "", gamelink.Hunt{Action: gamelink.HuntBegin})
+				_, _, captureErr := m.Analyse(
+					t.Context(),
+					"owner",
+					gamecontrol.AnalysisRequest{
+						Session: session,
+						Hunt:    hunt,
+						Command: gamelink.Analyse{Action: gamelink.AnalysisBegin},
+					},
+				)
+				_, profileErr := m.StartProfile(t.Context(), "owner", gamecontrol.ProfileRequest{Session: session})
+				for _, err := range []error{huntErr, captureErr, profileErr} {
+					if (err != nil) != (stage == "begin") {
+						t.Fatal("unexpected begin result", err)
+					}
+				}
+
+				if stage == "release" {
+					game.mu.Lock()
+					game.unresponsive = true
+					game.mu.Unlock()
+					m.Release("owner")
+				}
+
+				game.mu.Lock()
+				game.unresponsive = false
+				game.mu.Unlock()
+				time.Sleep(time.Second)
+				synctest.Wait()
+				if game.hunt != 0 || game.capture != 0 || game.profile != 0 {
+					t.Fatalf(
+						"active after retry: hunt %d, capture %d, profile %d",
+						game.hunt,
+						game.capture,
+						game.profile,
+					)
+				}
+			})
+		})
+	}
+}
+
+func TestTrialCleanupBudget(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		game := &cleanupFixture{stallProfile: true}
+		game.state = gamelink.State{
+			Status: gamelink.StatusConnected,
+			Info:   gamelink.HelloReply{Capabilities: gamelink.CapabilityTrial | gamelink.CapabilityProfile},
+		}
+		controller := gamecontrol.New(game, game, nil)
+		m := controller.Monitor(t.Context())
+		t.Cleanup(m.Close)
+		session := controller.Sessions()[0].ID
+		trial, _, err := m.BeginTrial(t.Context(), "owner", session, []gamelink.Assign{{Name: "$x", Value: 1}}, 30000)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := m.StartProfile(
+			t.Context(),
+			"owner",
+			gamecontrol.ProfileRequest{Session: session, Trial: trial},
+		); err != nil {
+			t.Fatal(err)
+		}
+		m.Release("owner")
+		if game.trial != 0 {
+			t.Fatal("timed-out profile cleanup prevented trial restoration")
+		}
+	})
+}
 
 func TestCancelAfterTrialApplied(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())

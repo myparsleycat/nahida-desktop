@@ -28,8 +28,8 @@ type catalog struct {
 	Captures []catalogRow `json:"captures"`
 }
 
-func (r *resources) catalog(_ context.Context, owner string, in catalogQuery) (catalog, error) {
-	records, err := r.monitor.Captures(owner, in.Session, in.Handles)
+func (r *resources) catalog(ctx context.Context, owner string, in catalogQuery) (catalog, error) {
+	records, err := r.monitor.Captures(ctx, owner, in.Session, in.Handles)
 	if err != nil {
 		return catalog{}, err
 	}
@@ -217,7 +217,7 @@ func (r *resources) previewTexture(
 	if in.Channel == "" {
 		in.Channel = "rgb"
 	}
-	t, data, err := r.monitor.Preview(ctx, sessionOwner(req.Session), in.TextureRef, in.Channel)
+	t, data, err := r.monitor.Preview(ctx, r.sessionOwner(req.Session), in.TextureRef, in.Channel)
 	if err != nil {
 		return nil, frameanalysis.Texture{}, err
 	}

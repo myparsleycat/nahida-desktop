@@ -2,7 +2,6 @@ package gamemcp
 
 import (
 	"context"
-	"crypto/rand"
 	"errors"
 	"fmt"
 	"io"
@@ -31,24 +30,6 @@ type localEndpoint struct {
 	listener    net.Listener
 	cancel      context.CancelFunc
 	workers     sync.WaitGroup
-}
-
-// SDK stream connections have no session ID. GameControl needs a distinct
-// owner for each live stream and releases that owner's leases at disconnect.
-type localTransport struct{ mcp.Transport }
-type localConnection struct {
-	mcp.Connection
-	id string
-}
-
-func (c localConnection) SessionID() string { return c.id }
-
-func (t localTransport) Connect(ctx context.Context) (mcp.Connection, error) {
-	c, err := t.Transport.Connect(ctx)
-	if err != nil {
-		return nil, err
-	}
-	return localConnection{c, rand.Text()}, nil
 }
 
 func (s *Service) sharedMonitor() *gamecontrol.Monitor {
@@ -106,6 +87,9 @@ func (s *Service) OpenLocal(id string, permissions Permissions) error {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	server, res := newServer(ctx, permissions, s.games, s.sharedMonitor())
+	if res != nil {
+		res.local = true
+	}
 	ep := &localEndpoint{server: server, resources: res, permissions: permissions, cancel: cancel, listener: listener}
 	if s.local == nil {
 		s.local = make(map[string]*localEndpoint)
@@ -137,7 +121,7 @@ func (ep *localEndpoint) accept(ctx context.Context) {
 				defer stop()
 				_ = ep.server.Run(
 					ctx,
-					localTransport{&mcp.IOTransport{Reader: conn, Writer: conn, MaxLineLength: 1 << 20}},
+					&mcp.IOTransport{Reader: conn, Writer: conn, MaxLineLength: 1 << 20},
 				)
 			})
 		default:
@@ -194,7 +178,7 @@ func (s *Service) ConnectBuiltin(ctx context.Context) (*mcp.ClientSession, error
 		return nil, nil
 	}
 	server, client := mcp.NewInMemoryTransports()
-	session, err := ep.server.Connect(ctx, localTransport{server}, nil)
+	session, err := ep.server.Connect(ctx, server, nil)
 	s.mu.Unlock()
 	if err != nil {
 		return nil, err

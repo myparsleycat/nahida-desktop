@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"image"
-	"math"
 	"strconv"
 	"strings"
 
@@ -213,11 +212,8 @@ func frame(value uint64) string { return strconv.FormatUint(value, 10) }
 func readVariable(v gamelink.Var) variable {
 	result := variable{Name: v.Name, Exists: v.Exists}
 	if v.Exists {
-		if math.IsInf(float64(v.Value), 0) || math.IsNaN(float64(v.Value)) {
-			result.NonFinite = true
-		} else {
-			result.Value = &v.Value
-		}
+		result.Value = gamecontrol.FiniteValue(v.Value)
+		result.NonFinite = result.Value == nil
 	}
 	return result
 }

@@ -2,6 +2,7 @@ package gamemcp
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"os"
@@ -23,6 +24,7 @@ type analysisFixture struct {
 	directory  string
 	phase      uint8
 	queryDelay time.Duration
+	queryErr   error
 }
 
 func (g *analysisFixture) ResolveHuntingRuntime(context.Context, string) (xxmi.HuntingRuntime, error) {
@@ -43,6 +45,9 @@ func (g *analysisFixture) RequestSession(
 			Total:     1,
 		}, nil
 	case gamelink.Analyse:
+		if cmd.Action == gamelink.AnalysisQuery && g.queryErr != nil {
+			return nil, g.queryErr
+		}
 		if cmd.Action == gamelink.AnalysisQuery && g.queryDelay > 0 {
 			select {
 			case <-ctx.Done():
@@ -87,6 +92,56 @@ func TestAnalysisWait(t *testing.T) {
 		defer cancel()
 		if _, err := r.getAnalysis(ctx, "owner", query); err == nil {
 			t.Fatal("ignored parent deadline")
+		}
+	})
+}
+
+func TestCaptureHistoryDuringRefreshFailure(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		game := &analysisFixture{}
+		game.state.Status = gamelink.StatusConnected
+		game.state.Info.Capabilities = gamelink.CapabilityAnalysis
+		controller := gamecontrol.New(game, game, nil)
+		m := controller.Monitor(t.Context())
+		defer m.Close()
+
+		session := controller.Sessions()[0].ID
+		begin := gamecontrol.AnalysisRequest{
+			Session: session,
+			Command: gamelink.Analyse{Action: gamelink.AnalysisBegin},
+		}
+		first, _, err := m.Analyse(t.Context(), "owner", begin)
+		if err != nil {
+			t.Fatal(err)
+		}
+		game.phase = gamelink.AnalysisComplete
+		current, _, err := m.Analyse(t.Context(), "owner", begin)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		game.queryDelay = 9 * time.Second
+		rows, err := m.Captures(t.Context(), "owner", session, nil)
+		if err != nil || len(rows) != 1 || rows[0].ID != first {
+			t.Errorf("archived capture during timeout: %+v, %v", rows, err)
+		}
+		if _, err := m.Captures(t.Context(), "owner", session, []string{current}); err == nil {
+			t.Error("ignored timeout without matching history")
+		}
+		ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+		defer cancel()
+		if _, err := m.Captures(ctx, "owner", session, nil); !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("parent deadline: %v", err)
+		}
+
+		game.queryErr = &gamelink.RemoteError{Code: "BUSY"}
+		rows, err = m.Captures(t.Context(), "owner", session, nil)
+		if err != nil || len(rows) != 1 || rows[0].ID != first {
+			t.Errorf("archived capture while busy: %+v, %v", rows, err)
+		}
+		game.queryErr = gamelink.ErrNotConnected
+		if _, err := m.Captures(t.Context(), "owner", session, nil); !errors.Is(err, gamecontrol.ErrDisconnected) {
+			t.Errorf("disconnected during refresh: %v", err)
 		}
 	})
 }
@@ -157,6 +212,10 @@ func TestCaptureAccess(t *testing.T) {
 	game.mu.Lock()
 	game.directory = out.Directory
 	game.mu.Unlock()
+	captures := invoke[catalog](t, client, "xxmi_list_captures", catalogQuery{target: id})
+	if len(captures.Captures) != 1 || captures.Captures[0].Capture != out.Capture {
+		t.Errorf("completed capture before querying its final state: %+v", captures)
+	}
 	denied(other, "xxmi_list_analysis_files", listing)
 	files := invoke[page[gamecontrol.CaptureFile]](t, client, "xxmi_list_analysis_files", listing)
 	if files.Total != 1 || files.Items[0].Name != "log.txt" {

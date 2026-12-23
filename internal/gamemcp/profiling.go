@@ -68,7 +68,7 @@ func (r *resources) getProfile(ctx context.Context, owner string, in profileQuer
 	}
 	report, err := r.waitProfile(ctx, owner, in)
 	out.ProfileReport = report
-	if errors.Is(err, errWaitExpired) && report.ID != "" {
+	if errors.Is(err, errWaitExpired) && report.ID != "" && !report.Terminal() {
 		err = nil
 	}
 	if err != nil {

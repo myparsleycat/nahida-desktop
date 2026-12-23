@@ -63,6 +63,19 @@ func TestGameIntegrationScope(t *testing.T) {
 	if result, err := r.Call(ctx, call); err != nil || result.IsError {
 		t.Fatalf("session query: %v %v", result, err)
 	}
+
+	if _, err := s.UpsertMCPServer(ctx, MCPServerInput{
+		Name: "XXMI", Transport: mcpTransportBlender, Enabled: true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	both, _ := s.openMCPRuntime(ctx, nil)
+	defer func() { _ = both.Close() }()
+	if both.tools["mcp__xxmi__get_blendfile_summary_of_linked_libraries"].session == nil ||
+		both.tools["mcp__xxmi_2__xxmi_list_sessions"].session == nil {
+		t.Error("saved and built-in servers must both remain available under distinct names")
+	}
+
 	cfg.MCP = false
 	if _, err := s.Integrations.Save(ctx, cfg); err != nil {
 		t.Fatal(err)

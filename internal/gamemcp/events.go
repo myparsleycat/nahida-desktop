@@ -2,6 +2,7 @@ package gamemcp
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"sync"
 	"time"
@@ -12,18 +13,36 @@ import (
 	"nahida.live/desktop/internal/gamelink"
 )
 
-func sessionOwner(session *mcp.ServerSession) string {
-	if id := session.ID(); id != "" {
-		return id
-	}
-	return gamecontrol.StatelessOwner
-}
-
 type resources struct {
 	permissions Permissions
 	monitor     *gamecontrol.Monitor
-	watching    sync.Map
+	local       bool
+	mu          sync.Mutex
+	owners      map[*mcp.ServerSession]string
 	clients     sync.WaitGroup
+}
+
+func (r *resources) sessionOwner(session *mcp.ServerSession) string {
+	// Both local streams and stateless HTTP lack SDK session IDs. Only streams
+	// stay connected across requests and have a disconnect to release leases.
+	if !r.local && session.ID() == "" {
+		return gamecontrol.StatelessOwner
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if owner := r.owners[session]; owner != "" {
+		return owner
+	}
+	owner := rand.Text()
+	r.owners[session] = owner
+	r.clients.Go(func() {
+		_ = session.Wait()
+		r.monitor.Release(owner)
+		r.mu.Lock()
+		delete(r.owners, session)
+		r.mu.Unlock()
+	})
+	return owner
 }
 
 func ownedTool[I, O any](
@@ -37,19 +56,7 @@ func ownedTool[I, O any](
 		server,
 		&mcp.Tool{Name: name, Description: description, Annotations: &mcp.ToolAnnotations{ReadOnlyHint: readOnly}},
 		func(ctx context.Context, req *mcp.CallToolRequest, in I) (*mcp.CallToolResult, O, error) {
-			session := req.Session
-			owner := sessionOwner(session)
-			// Stateless transports have no disconnect signal. Their opaque handles expire independently.
-			if owner != gamecontrol.StatelessOwner {
-				if _, loaded := r.watching.LoadOrStore(session, true); !loaded {
-					r.clients.Go(func() {
-						_ = session.Wait()
-						r.monitor.Release(owner)
-						r.watching.Delete(session)
-					})
-				}
-			}
-			out, err := run(ctx, owner, in)
+			out, err := run(ctx, r.sessionOwner(req.Session), in)
 			return nil, out, err
 		},
 	)

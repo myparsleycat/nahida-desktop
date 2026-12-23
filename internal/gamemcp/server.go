@@ -70,7 +70,7 @@ func newServer(
 	var res *resources
 	if permissions.Read || permissions.Control || permissions.Analysis ||
 		permissions.Profile || permissions.Screen {
-		res = &resources{monitor: monitor}
+		res = &resources{monitor: monitor, owners: make(map[*mcp.ServerSession]string)}
 		res.bind(server, permissions)
 	}
 	return server, res

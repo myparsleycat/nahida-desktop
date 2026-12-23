@@ -140,9 +140,9 @@ func (t gameTools) active(ctx context.Context, in recent) (activeResult, error) 
 }
 
 type boundVar struct {
-	Name    string    `json:"name"`
-	Current float32   `json:"current_value"`
-	Cycle   []float32 `json:"cycle_values"`
+	Name    string     `json:"name"`
+	Current *float32   `json:"current_value" jsonschema:"Null for a non-finite value"`
+	Cycle   []*float32 `json:"cycle_values" jsonschema:"Non-finite values are null at their original indices"`
 }
 
 type binding struct {
@@ -201,7 +201,11 @@ func (t gameTools) bindings(ctx context.Context, in bindingQuery) (bindings, err
 			Vars:         make([]boundVar, len(b.Vars)),
 		}
 		for j, v := range b.Vars {
-			row.Vars[j] = boundVar{v.Name, v.CurrentValue, v.CycleValues}
+			cycle := make([]*float32, len(v.CycleValues))
+			for k, value := range v.CycleValues {
+				cycle[k] = gamecontrol.FiniteValue(value)
+			}
+			row.Vars[j] = boundVar{v.Name, gamecontrol.FiniteValue(v.CurrentValue), cycle}
 		}
 		rows[i] = row
 	}

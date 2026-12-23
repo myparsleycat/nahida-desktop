@@ -146,6 +146,7 @@ type Monitor struct {
 	subs         map[string]*subscription
 	trials       map[string]trial
 	profiles     map[string]*profileRun
+	pendingStops []stopRequest
 	snapshots    map[string]*Snapshot
 	hunts        map[string]lease
 	captures     map[string]lease
@@ -197,14 +198,14 @@ func (c *Controller) Monitor(ctx context.Context) *Monitor {
 }
 
 func (m *Monitor) connections() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	current := make(map[string]bool)
 	for _, s := range m.games.links.States() {
 		if s.Status == gamelink.StatusConnected {
 			current[m.games.sessionID(s.Session)] = true
 		}
 	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
 	for id := range current {
 		if !m.connected[id] {
 			m.send(Event{Session: id, Kind: "connected"})
@@ -230,7 +231,7 @@ func (m *Monitor) send(e Event) {
 	}
 }
 
-func finite(v float32) *float32 {
+func FiniteValue(v float32) *float32 {
 	if math.IsNaN(float64(v)) || math.IsInf(float64(v), 0) {
 		return nil
 	}
@@ -306,8 +307,8 @@ func (m *Monitor) receive(_ string, id gamelink.SessionID, msg gamelink.Message)
 					Source:   source,
 					Frame:    strconv.FormatUint(v.Frame, 10),
 					Name:     c.Name,
-					Previous: finite(c.OldValue),
-					Value:    finite(c.NewValue),
+					Previous: FiniteValue(c.OldValue),
+					Value:    FiniteValue(c.NewValue),
 				},
 			)
 		}

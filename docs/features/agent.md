@@ -34,7 +34,8 @@ The five core skills cover live diagnosis, capture, resource analysis, profiling
 
 1. In **Settings → Nahida Agent → Manual XXMI MCP server (HTTP)**, enable the server, choose permissions and select **Apply**. The server is off by default. Every client with the token gets the selected permissions.
 2. Select **Copy token** and set `NAHIDA_MCP_TOKEN` in the environment that starts the client. Keep the token out of project files and chat.
-3. Merge the copied [Codex configuration](https://developers.openai.com/codex/mcp/) into `~/.codex/config.toml` or the [Claude Code configuration](https://code.claude.com/docs/en/mcp) into the project's `.mcp.json`. Restart the client and call `xxmi_get_access` to check permissions.
+3. Select **Copy Codex config** and merge the [Codex configuration](https://developers.openai.com/codex/mcp/) into `~/.codex/config.toml`, or select **Copy Claude Code config** and merge the [Claude Code configuration](https://code.claude.com/docs/en/mcp) into the project's `.mcp.json`.
+4. Restart the client and call `xxmi_get_access` to check permissions.
 
 Keep Desktop running on the same computer. The default endpoint is `http://127.0.0.1:17842/mcp`. If the port is busy, change it and copy the configuration again. Applying changes disconnects clients. After regenerating the token, update the environment and restart each client. **Refresh status** lists active sessions. Clients that send independent requests have no persistent session.
 

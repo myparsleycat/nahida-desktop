@@ -149,6 +149,15 @@ func (s *Service) openMCPRuntime(ctx context.Context, roots []SandboxRoot) (*mcp
 		if err != nil {
 			s.reportMCPError(err, "connect", row)
 		} else if session != nil {
+			reserved := make(map[string]bool, len(rows))
+			for _, saved := range rows {
+				if saved.Enabled {
+					reserved[mcpName(saved.Name)] = true
+				}
+			}
+			for n := 2; reserved[row.Name]; n++ {
+				row.Name = fmt.Sprintf("xxmi_%d", n)
+			}
 			register(row, session)
 		}
 	}

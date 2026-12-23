@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"maps"
 	"math"
 	"slices"
 	"strconv"
@@ -184,23 +183,13 @@ func (m *Monitor) StartProfile(ctx context.Context, owner string, in ProfileRequ
 		if !errors.As(err, &remote) {
 			cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
 			defer cancel()
-			if _, cancelErr := job.cancel(cleanup, m.games); cancelErr != nil {
+			if !m.stop(cleanup, stopRequest{in.Session, job.id, gamelink.TypeProfile}) {
 				return empty, fmt.Errorf("CANCEL_UNCONFIRMED: %w", err)
 			}
 		}
 		return empty, err
 	}
 	return ProfileReport{ID: job.handle, Phase: "warmup", Settings: in}, nil
-}
-
-func (job *profileRun) cancel(ctx context.Context, games *Controller) (gamelink.ProfileState, error) {
-	return request[gamelink.ProfileState](
-		ctx,
-		games,
-		job.settings.Session,
-		gamelink.CapabilityProfile,
-		gamelink.Profile{ID: job.id, Action: gamelink.ProfileCancel},
-	)
 }
 
 func (m *Monitor) Profile(ctx context.Context, owner, session, handle string, action uint8) (ProfileReport, error) {
@@ -369,22 +358,4 @@ func (r *ProfileReport) summarize(state gamelink.ProfileState) error {
 	stats.Low = 1000 * float64(tail) / slow
 	r.Statistics = stats
 	return nil
-}
-
-func (m *Monitor) releaseProfiles(ctx context.Context, owner string, all bool) {
-	m.mu.Lock()
-	jobs := maps.Clone(m.profiles)
-	m.mu.Unlock()
-	for handle, job := range jobs {
-		_, err := m.games.resolve(job.settings.Session, 0)
-		if err == nil && !all && (owner == "" || owner != job.owner) && time.Now().Before(job.expires) {
-			continue
-		}
-		if err == nil && job.final.Load() == nil {
-			_, _ = job.cancel(ctx, m.games)
-		}
-		m.mu.Lock()
-		delete(m.profiles, handle)
-		m.mu.Unlock()
-	}
 }

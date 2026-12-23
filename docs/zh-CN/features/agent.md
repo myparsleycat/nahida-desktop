@@ -34,7 +34,8 @@
 
 1. 在**设置 → Nahida Agent → XXMI MCP 手动连接 (HTTP)**中启用服务器，选择权限并单击**应用**。服务器默认关闭，使用该令牌的所有客户端均获得相同的权限。
 2. 单击**复制令牌**，在启动客户端的环境中设置 `NAHIDA_MCP_TOKEN`。请勿将令牌粘贴到项目文件或对话中。
-3. 将复制的 [Codex 配置](https://developers.openai.com/codex/mcp/) 添加到 `~/.codex/config.toml`，或将 [Claude Code 配置](https://code.claude.com/docs/en/mcp) 合并到项目的 `.mcp.json`。重启客户端并调用 `xxmi_get_access` 检查权限。
+3. 使用 [Codex](https://developers.openai.com/codex/mcp/) 时，单击**复制 Codex 配置**，将配置添加到 `~/.codex/config.toml`。使用 [Claude Code](https://code.claude.com/docs/en/mcp) 时，单击**复制 Claude Code 配置**，将配置合并到项目的 `.mcp.json`。
+4. 重启客户端并调用 `xxmi_get_access` 检查权限。
 
 请在同一台电脑上保持 Desktop 运行。默认地址为 `http://127.0.0.1:17842/mcp`。如果端口已占用，请修改端口并重新复制配置。应用更改会断开现有连接。重新生成令牌后，请更新环境变量并重启每个客户端。单击**刷新状态**可查看活动会话。每次请求都独立连接的客户端不会保留会话。
 

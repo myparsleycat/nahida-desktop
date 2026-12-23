@@ -118,7 +118,7 @@ func (m *Monitor) SaveSnapshot(
 			}
 			entry := StateEntry{Kind: "variable", Name: opts.Variables[i], Missing: !v.Exists}
 			if v.Exists {
-				entry.Value = finite(v.Value)
+				entry.Value = FiniteValue(v.Value)
 				entry.NonFinite = entry.Value == nil
 			}
 			s.Rows = append(s.Rows, entry)

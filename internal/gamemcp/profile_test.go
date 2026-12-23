@@ -2,6 +2,7 @@ package gamemcp
 
 import (
 	"context"
+	"errors"
 	"net"
 	"testing"
 	"testing/synctest"
@@ -107,8 +108,13 @@ func TestProfileWait(t *testing.T) {
 		if _, err := r.getProfile(t.Context(), "owner", query); err == nil {
 			t.Fatal("ignored game timeout")
 		}
-		query.WaitMS = 0
 		game.queryDelay = 0
+		game.pageDelay = 300 * time.Millisecond
+		query.View, query.WaitMS = "frames", 100
+		if _, err := r.getProfile(t.Context(), "owner", query); !errors.Is(err, errWaitExpired) {
+			t.Errorf("incomplete terminal page: %v", err)
+		}
+		query.WaitMS = 0
 		out, err = r.getProfile(t.Context(), "owner", query)
 		if err != nil || len(out.Frames) != 513 {
 			t.Fatalf("requery: %s %v", out.Phase, err)

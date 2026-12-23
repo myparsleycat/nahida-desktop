@@ -7,6 +7,7 @@ import (
 	"errors"
 	"image"
 	"image/png"
+	"math"
 	"net"
 	"sync"
 	"testing"
@@ -104,7 +105,10 @@ func (g *gameFixture) RequestSession(
 				BackKeys:     []string{},
 				CurrentIndex: 1,
 				ConditionMet: len(g.mods) == 0,
-				Vars:         []gamelink.KeyBindingVar{{Name: "$a", CurrentValue: 1, CycleValues: []float32{0, 1}}},
+				Vars: []gamelink.KeyBindingVar{
+					{Name: "$a", CurrentValue: 1, CycleValues: []float32{0, 1}},
+					{Name: "$b", CurrentValue: float32(math.NaN()), CycleValues: []float32{float32(math.Inf(1)), 2}},
+				},
 			},
 		}}, nil
 	case gamelink.SetToggleLock:
@@ -229,8 +233,12 @@ func TestGameTools(t *testing.T) {
 		t.Fatalf("lock: %+v", locked)
 	}
 	keys := invoke[bindings](t, client, "xxmi_get_key_bindings", target{id})
-	if len(keys.Bindings.Items) != 1 || keys.Bindings.Items[0].Vars[0].Cycle[1] != 1 {
+	if len(keys.Bindings.Items) != 1 || len(keys.Bindings.Items[0].Vars) != 2 {
 		t.Fatalf("cycle: %+v", keys)
+	}
+	bound := keys.Bindings.Items[0].Vars
+	if *bound[0].Cycle[1] != 1 || bound[1].Current != nil || bound[1].Cycle[0] != nil || *bound[1].Cycle[1] != 2 {
+		t.Fatalf("binding values: %+v", bound)
 	}
 	active := invoke[activeResult](t, client, "xxmi_get_active_mods", map[string]any{"session": id, "filter": "b.ini"})
 	if active.Frame != "1152921504606846976" || len(active.Conflicts.Items) != 1 ||

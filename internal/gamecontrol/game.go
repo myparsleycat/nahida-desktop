@@ -157,7 +157,10 @@ func (c *Controller) Sessions() []Session {
 	return sessions
 }
 
-var ErrDisconnected = errors.New("NOT_CONNECTED: refresh the game session list")
+var (
+	ErrDisconnected = errors.New("NOT_CONNECTED: refresh the game session list")
+	errGameTimeout  = errors.New("TIMEOUT: no reply from game, check state before retrying changes")
+)
 
 func (c *Controller) resolve(session string, required gamelink.Capability) (gamelink.SessionID, error) {
 	for _, state := range c.links.States() {
@@ -191,7 +194,7 @@ func request[T gamelink.Message](
 			return zero, ErrDisconnected
 		}
 		if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
-			return zero, errors.New("TIMEOUT: no reply from game, check state before retrying changes")
+			return zero, errGameTimeout
 		}
 		return zero, err
 	}

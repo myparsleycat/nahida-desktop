@@ -45,7 +45,8 @@
 
 1. **설정 → 나히다 에이전트 → XXMI MCP 수동 연결 (HTTP)**에서 서버를 활성화하고 권한을 선택한 후 **적용**을 누릅니다. 서버는 기본적으로 꺼져 있으며 토큰을 사용하는 모든 클라이언트에 같은 권한이 적용됩니다.
 2. **토큰 복사**를 선택하고 클라이언트를 시작하는 환경의 `NAHIDA_MCP_TOKEN` 변수에 토큰을 설정합니다. 토큰을 프로젝트 파일이나 대화에 입력하지 않습니다.
-3. 복사한 [Codex 설정](https://developers.openai.com/codex/mcp/)을 `~/.codex/config.toml`에 추가하거나 [Claude Code 설정](https://code.claude.com/docs/en/mcp)을 프로젝트의 `.mcp.json`에 병합합니다. 클라이언트를 다시 시작하고 `xxmi_get_access`로 권한을 확인합니다.
+3. [Codex](https://developers.openai.com/codex/mcp/)는 **Codex 설정 복사**를 선택해 `~/.codex/config.toml`에 설정을 추가하고, [Claude Code](https://code.claude.com/docs/en/mcp)는 **Claude Code 설정 복사**를 선택해 프로젝트의 `.mcp.json`에 설정을 병합합니다.
+4. 클라이언트를 다시 시작하고 `xxmi_get_access`로 권한을 확인합니다.
 
 같은 컴퓨터에서 Desktop을 실행한 상태로 유지합니다. 기본 주소는 `http://127.0.0.1:17842/mcp`입니다. 포트가 사용 중이면 포트를 변경하고 설정을 다시 복사합니다. 설정을 적용하면 기존 연결이 종료됩니다. 토큰을 재발급한 경우 환경 변수를 갱신하고 각 클라이언트를 다시 시작합니다. **상태 새로고침**은 활성 세션 목록을 갱신합니다. 요청마다 독립적으로 연결하는 클라이언트는 세션을 유지하지 않습니다.
 

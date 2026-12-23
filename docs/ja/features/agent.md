@@ -34,7 +34,8 @@
 
 1. **設定 → Nahida Agent → XXMI MCP 手動接続 (HTTP)** でサーバーを有効にし、権限を選択して **適用** を押します。初期設定では無効です。トークンを使用する全クライアントに同じ権限が付与されます。
 2. **トークンをコピー** を選択し、クライアントの起動環境で `NAHIDA_MCP_TOKEN` に設定します。プロジェクトファイルやチャットにトークンを貼り付けないでください。
-3. コピーした [Codex の設定](https://developers.openai.com/codex/mcp/) を `~/.codex/config.toml` に追加するか、[Claude Code の設定](https://code.claude.com/docs/en/mcp) をプロジェクトの `.mcp.json` に統合します。クライアントを再起動し、`xxmi_get_access` で権限を確認します。
+3. [Codex](https://developers.openai.com/codex/mcp/) では **Codex の設定をコピー** を選択し、設定を `~/.codex/config.toml` に追加します。[Claude Code](https://code.claude.com/docs/en/mcp) では **Claude Code の設定をコピー** を選択し、設定をプロジェクトの `.mcp.json` にマージします。
+4. クライアントを再起動し、`xxmi_get_access` で権限を確認します。
 
 同じ PC で Desktop を起動したままにします。既定の接続先は `http://127.0.0.1:17842/mcp` です。ポートが使用中の場合は変更し、設定を再度コピーします。設定を適用すると接続が切れます。トークンの再発行後は環境変数を更新し、各クライアントを再起動します。**状態を更新** で現在のセッションを確認できます。リクエストごとに接続するクライアントはセッションを維持しません。
 

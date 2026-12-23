@@ -57,13 +57,23 @@ func (m *Monitor) rememberCapture(session string, job lease, state gamelink.Anal
 	m.history[job.handle] = captureRecord{lease: job, session: session, state: state}
 }
 
-func (m *Monitor) Captures(owner, session string, handles []string) ([]Capture, error) {
+func (m *Monitor) Captures(ctx context.Context, owner, session string, handles []string) ([]Capture, error) {
 	if _, err := m.games.resolve(session, gamelink.CapabilityAnalysis); err != nil {
 		return nil, err
 	}
 	if len(handles) > 16 || (owner == "" || owner == StatelessOwner) && len(handles) == 0 {
 		return nil, errors.New("INVALID_ARGUMENT: supply up to 16 private IDs, required for stateless clients")
 	}
+	m.mu.Lock()
+	current := m.captures[session]
+	_, archived := m.history[current.handle]
+	m.mu.Unlock()
+	var refreshErr error
+	if !archived && current.owner == owner && time.Now().Before(current.expires) &&
+		(len(handles) == 0 || slices.Contains(handles, current.handle)) {
+		_, _, refreshErr = m.Analyse(ctx, owner, AnalysisRequest{Session: session, Capture: current.handle})
+	}
+
 	out := make([]Capture, 0)
 	m.mu.Lock()
 	for id, entry := range m.history {
@@ -73,6 +83,16 @@ func (m *Monitor) Captures(owner, session string, handles []string) ([]Capture, 
 		}
 	}
 	m.mu.Unlock()
+	if refreshErr != nil {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		var remote *gamelink.RemoteError
+		transient := errors.Is(refreshErr, errGameTimeout) || errors.As(refreshErr, &remote) && remote.Code == "BUSY"
+		if len(out) == 0 || !transient {
+			return nil, refreshErr
+		}
+	}
 	slices.SortFunc(out, func(a, b Capture) int { return b.Expires.Compare(a.Expires) })
 	return out, nil
 }
