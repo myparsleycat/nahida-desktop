@@ -20,11 +20,15 @@
 
 **回退到此消息**只会回退对话，**不会恢复已修改的文件**。**作为训练数据提供**为可选项，开启后会将对话、模型推理、工具输入和结果、图片及对话基本信息发送到 Nahida 服务器。
 
-## 从 Codex 或 Claude Code 连接 XXMI
+## 从代理连接 XXMI
 
 ### 代理集成
 
-在**设置 → Nahida Agent → XXMI 代理集成**中选择 Nahida Agent、Codex 或 Claude Code。外部客户端可选择当前用户的所有项目或指定项目文件夹。确认路径，选择 XXMI MCP、权限和技能后单击**应用**。保持 Desktop 运行，重启外部客户端并按提示批准项目配置。连接测试用于检查 Desktop 响应，刷新状态可查看实际连接数。
+在**设置 → Nahida Agent → XXMI 代理集成**中选择 Nahida Agent、Codex、Claude Code 或 Antigravity。外部客户端可选择当前用户的所有项目或指定项目文件夹。确认路径，选择 XXMI MCP、权限和技能后单击**应用**。保持 Desktop 运行，重启外部客户端并按提示批准项目配置。连接测试用于检查 Desktop 响应，刷新状态可查看实际连接数。
+
+[Antigravity](https://antigravity.google/docs/mcp/) 的 `mcp_config.json` 和 `skills` 文件夹保存在 `~/.gemini/config/`（当前用户的所有项目）或项目的 `.agents/` 目录中（仅当前项目）。Codex 和 Antigravity 共享项目的 `.agents/skills/` 目录。如果已通过 Codex 集成管理 XXMI 技能，只需为 Antigravity 启用 XXMI MCP。
+
+Desktop 为当前用户注册的 MCP 服务器名为 `xxmi`，为项目注册的服务器名为 `xxmi-project`，两者可以同时使用。如果之前通过 Desktop 为项目注册了 `xxmi`，请选择该项目，单击**应用**，然后重启 Antigravity 以使用新名称。
 
 内置代理直接在内存中连接。外部客户端通过同一 Windows 账户以标准输入输出模式启动 Desktop。每项集成都有独立权限。项目配置包含本地可执行文件路径和注册 ID，共享前请先检查。已有的 `xxmi` 配置会保留，也可以仅安装技能。
 
