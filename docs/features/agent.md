@@ -41,3 +41,12 @@ Start a game with a compatible DLL. Desktop shares its existing GameLink connect
 With **Read**, call `xxmi_subscribe` before an action. Set `session`, `kinds` and optionally `names` and a target `value` for variable changes. Omit the session for all connection events. With `xxmi_read_events`, pass the subscription handle and use each returned `cursor` as the next `after`. Set `wait_ms` up to 45000 and enable `collect` for a time window. Each subscription retains 256 events. Refresh state if `lost` is true. Active mods and key bindings are sampled every 500 ms and can miss short changes. Diagnostics refresh on reload. Call `xxmi_unsubscribe` when finished. Idle subscriptions expire after five minutes.
 
 With **Control** and `variable_trials`, send `variables` and `duration_ms` (100–300000) to `xxmi_begin_trial`. Use the returned private `trial` and original session with `xxmi_end_trial`. Only one trial can run per game. The DLL keeps temporary values out of persistent saves. Later edits listed in `preserved` take precedence. A reload ends the trial. Expiry and Desktop disconnect are handled when rendering resumes. Stateless clients must keep handles private and explicitly release them. If restoration is unconfirmed, read the variables before another edit.
+
+### Hunting and frame analysis
+
+Allow hunting and rendering data collection. Start with `[Hunting] hunting=1` to track resources from startup. Check `xxmi_get_hunting` and `xxmi_get_analysis`. A missing D3D11 capture context requires a restart.
+
+1. Send `action=begin` to `xxmi_hunt`. Keep the private `hunt` ID. List visited shaders with `kind=ps`, then use `select` with a `target_id` or use `next` and `previous`. Use `mode` for highlighting and `mark` for the configured shader dump.
+2. Call `xxmi_start_analysis` with `hunt` and optionally `trial`. Omit `resources` for a log or choose `ib`, `vb`, `cb`, `texture`, `rt_uav` or `depth`. Filter dumps by `shader`, `first_draw` and `last_draw`. Limits are 60 frames, 4096 resource attempts and 512 MiB of readback. Files can take more space.
+3. Pass `capture` to `xxmi_get_analysis`. After `xxmi_cancel_analysis`, wait for saving to finish too. Check `detail` for missing bindings or limits. Use `xxmi_list_analysis_files` after completion. Files remain in the importer's capture folder.
+4. End the variable trial, then use `action=end` to restore hunting. Changes renew the two-minute reservation.

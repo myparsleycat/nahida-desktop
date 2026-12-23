@@ -199,6 +199,7 @@ func (m *Monitor) cleanup(ctx context.Context, owner string, all bool) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
+	m.releaseAnalysis(ctx, owner, all)
 	for handle, t := range trials {
 		if all || owner != "" && owner == t.owner {
 			_, _ = m.restore(ctx, handle, t)

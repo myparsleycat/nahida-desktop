@@ -59,7 +59,7 @@ func TestServerLifecycle(t *testing.T) {
 	if err := client.Reconcile(ctx); err != nil {
 		t.Fatal(err)
 	}
-	games := gamecontrol.New(gamelink.NewManager(gamelink.Options{}), nil)
+	games := gamecontrol.New(gamelink.NewManager(gamelink.Options{}), nil, nil)
 	service := New(client.AppState, games)
 	t.Cleanup(service.Close)
 	if err := service.Start(ctx); err != nil {

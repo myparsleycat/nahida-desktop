@@ -33,6 +33,10 @@ const (
 	TypeReloadQueued      MessageType = 0x0061
 	TypeGetDiagnostics    MessageType = 0x0062
 	TypeDiagnosticsReply  MessageType = 0x0063
+	TypeHunt              MessageType = 0x0070
+	TypeHuntState         MessageType = 0x0071
+	TypeAnalyse           MessageType = 0x0072
+	TypeAnalysisState     MessageType = 0x0073
 
 	TypeOverlaySurface    MessageType = 0x0200
 	TypeOverlaySetTexture MessageType = 0x0201
@@ -62,6 +66,8 @@ const (
 	CapabilityReload      Capability = 1 << 6
 	CapabilityTrial       Capability = 1 << 7
 	CapabilitySharedWatch Capability = 1 << 8
+	CapabilityHunting     Capability = 1 << 9
+	CapabilityAnalysis    Capability = 1 << 10
 )
 
 type OverrideKind uint8
@@ -124,6 +130,8 @@ const (
 	EventToggleLockBlocked EventKind = 3
 	EventQueueOverflow     EventKind = 4
 	EventTrialEnded        EventKind = 5
+	EventHuntingChanged    EventKind = 6
+	EventAnalysisChanged   EventKind = 7
 )
 
 type Message interface {
@@ -839,6 +847,57 @@ func Decode(frame Frame) (Message, error) {
 		m = ReloadConfig{Flags: d.u8()}
 	case TypeReloadQueued:
 		m = ReloadQueued{Frame: d.u64()}
+	case TypeHunt:
+		m = Hunt{
+			Action: d.u8(),
+			Kind:   d.u8(),
+			Mode:   d.u8(),
+			ID:     d.u64(),
+			Target: d.u64(),
+			Offset: d.u32(),
+			Limit:  d.u16(),
+		}
+	case TypeHuntState:
+		m = HuntState{
+			Frame:     d.u64(),
+			Enabled:   d.bool(),
+			Busy:      d.bool(),
+			Mode:      d.u8(),
+			Supported: d.u16(),
+			Total:     d.u32(),
+			Selected:  decodeHuntTargets(&d),
+			Visited:   decodeHuntTargets(&d),
+			Related:   decodeHuntTargets(&d),
+			Truncated: d.bool(),
+		}
+	case TypeAnalyse:
+		m = Analyse{
+			Action:       d.u8(),
+			ID:           d.u64(),
+			Frames:       d.u16(),
+			Options:      d.u32(),
+			FirstDraw:    d.u32(),
+			LastDraw:     d.u32(),
+			Shader:       d.u64(),
+			MaxResources: d.u16(),
+			ReadbackMB:   d.u16(),
+		}
+	case TypeAnalysisState:
+		m = AnalysisState{
+			Frame:         d.u64(),
+			Ready:         d.bool(),
+			Phase:         d.u8(),
+			Options:       d.u32(),
+			Requested:     d.u16(),
+			Recorded:      d.u16(),
+			Draws:         d.u32(),
+			Matched:       d.u32(),
+			Resources:     d.u32(),
+			Missing:       d.u32(),
+			ReservedBytes: d.u64(),
+			Directory:     d.str(),
+			Detail:        d.str(),
+		}
 	case TypeGetDiagnostics:
 		m = GetDiagnostics{}
 	case TypeDiagnosticsReply:

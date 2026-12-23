@@ -36,7 +36,7 @@ type EventBatch struct {
 
 type EventFilter struct {
 	Session string   `json:"session,omitempty" jsonschema:"Game session. Omit only for connection events across games."`
-	Kinds   []string `json:"kinds" jsonschema:"Any of connected, disconnected, variable, key_bindings, active_mods, reloaded, diagnostics, trial_ended, toggle_blocked"`
+	Kinds   []string `json:"kinds" jsonschema:"Any of connected, disconnected, variable, key_bindings, active_mods, reloaded, diagnostics, trial_ended, toggle_blocked, hunting, analysis"`
 	Names   []string `json:"names,omitempty" jsonschema:"For variable events choose up to 128 names. Omit for changes caused by keys only."`
 	Value   *float32 `json:"value,omitempty" jsonschema:"Match variable events with this new value"`
 }
@@ -145,6 +145,8 @@ type Monitor struct {
 	mu           sync.Mutex
 	subs         map[string]*subscription
 	trials       map[string]trial
+	hunts        map[string]lease
+	captures     map[string]lease
 	connected    map[string]bool
 	watches      map[string]watchState
 	watchGate    chan struct{}
@@ -167,6 +169,8 @@ func (c *Controller) Monitor(ctx context.Context) *Monitor {
 		games:        c,
 		subs:         make(map[string]*subscription),
 		trials:       make(map[string]trial),
+		hunts:        make(map[string]lease),
+		captures:     make(map[string]lease),
 		watches:      make(map[string]watchState),
 		watchGate:    make(chan struct{}, 1),
 		cancel:       cancel,
@@ -304,6 +308,10 @@ func (m *Monitor) receive(_ string, id gamelink.SessionID, msg gamelink.Message)
 			e.Kind = "gap"
 		case gamelink.EventTrialEnded:
 			e.Kind = "trial_ended"
+		case gamelink.EventHuntingChanged:
+			e.Kind = "hunting"
+		case gamelink.EventAnalysisChanged:
+			e.Kind = "analysis"
 		case gamelink.EventToggleLockBlocked:
 			e.Kind = "toggle_blocked"
 		default:
@@ -332,6 +340,10 @@ func (m *Monitor) Subscribe(ctx context.Context, owner string, f EventFilter) (s
 			caps |= gamelink.CapabilityReload
 		case "trial_ended":
 			caps |= gamelink.CapabilityTrial
+		case "hunting":
+			caps |= gamelink.CapabilityHunting
+		case "analysis":
+			caps |= gamelink.CapabilityAnalysis
 		case "toggle_blocked":
 			caps |= gamelink.CapabilityToggleLock
 		default:

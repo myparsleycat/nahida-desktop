@@ -1,0 +1,126 @@
+package gamemcp
+
+import (
+	"context"
+	"fmt"
+	"net"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"nahida.live/desktop/internal/gamecontrol"
+	"nahida.live/desktop/internal/gamelink"
+	"nahida.live/desktop/internal/xxmi"
+)
+
+type analysisFixture struct {
+	gameFixture
+	root      string
+	directory string
+	phase     uint8
+}
+
+func (g *analysisFixture) ResolveHuntingRuntime(context.Context, string) (xxmi.HuntingRuntime, error) {
+	return xxmi.HuntingRuntime{ImporterFolder: g.root}, nil
+}
+
+func (g *analysisFixture) RequestSession(
+	ctx context.Context,
+	id gamelink.SessionID,
+	msg gamelink.Message,
+) (gamelink.Message, error) {
+	switch cmd := msg.(type) {
+	case gamelink.Hunt:
+		return gamelink.HuntState{
+			Enabled:   true,
+			Supported: 2,
+			Visited:   []gamelink.HuntTarget{{Kind: 1, Value: 0xfedcba9876543210}},
+			Total:     1,
+		}, nil
+	case gamelink.Analyse:
+		g.mu.Lock()
+		defer g.mu.Unlock()
+		if cmd.Action == gamelink.AnalysisBegin {
+			g.phase = gamelink.AnalysisRecording
+			g.directory = fmt.Sprintf("FrameAnalysis-2026-12-23-155000-%016x", cmd.ID)
+		}
+		return gamelink.AnalysisState{Phase: g.phase, Directory: g.directory, Ready: true}, nil
+	default:
+		return g.gameFixture.RequestSession(ctx, id, msg)
+	}
+}
+
+func TestCaptureAccess(t *testing.T) {
+	game := &analysisFixture{root: t.TempDir()}
+	game.state = gamelink.State{
+		Session: gamelink.SessionID{PID: 42, Generation: 1},
+		Status:  gamelink.StatusConnected,
+		Info: gamelink.HelloReply{
+			Capabilities:   gamelink.CapabilityHunting | gamelink.CapabilityAnalysis,
+			ImporterFolder: game.root,
+		},
+	}
+	var lc net.ListenConfig
+	listener, err := lc.Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ep := serve(
+		listener,
+		profile{Config: Config{Permissions: Permissions{Analysis: true}}, Token: "fixture"},
+		gamecontrol.New(game, game, game),
+	)
+	t.Cleanup(ep.close)
+	url := "http://" + listener.Addr().String() + "/mcp"
+	client := connect(t, url, "fixture", "2025-11-25")
+	other := connect(t, url, "fixture", "2025-11-25")
+	id := target{invoke[sessionList](t, client, "xxmi_list_sessions", struct{}{}).Sessions[0].ID}
+	hunt := invoke[huntResult](
+		t,
+		client,
+		"xxmi_hunt",
+		huntAction{huntQuery: huntQuery{target: id, Kind: "vs"}, Action: "begin"},
+	)
+	if hunt.Visited.Items[0].ID != "fedcba9876543210" {
+		t.Fatal("shader hash lost precision")
+	}
+	denied := func(c *mcp.ClientSession, name string, args any) {
+		t.Helper()
+		result, err := c.CallTool(t.Context(), &mcp.CallToolParams{Name: name, Arguments: args})
+		if err != nil || !result.IsError {
+			t.Fatalf("expected %s to be denied, got %v, %v", name, result, err)
+		}
+	}
+	start := analysisStart{target: id, Hunt: hunt.Hunt}
+	denied(other, "xxmi_start_analysis", start)
+	out := invoke[analysisResult](t, client, "xxmi_start_analysis", start)
+	listing := captureListing{listing: listing{target: id}, Capture: out.Capture}
+	dir := filepath.Join(game.root, out.Directory)
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "log.txt"), []byte("Draw"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	denied(client, "xxmi_list_analysis_files", listing)
+	denied(other, "xxmi_cancel_analysis", captureID{id, out.Capture})
+	game.mu.Lock()
+	game.phase = gamelink.AnalysisComplete
+	game.mu.Unlock()
+	denied(other, "xxmi_list_analysis_files", listing)
+	files := invoke[page[gamecontrol.CaptureFile]](t, client, "xxmi_list_analysis_files", listing)
+	if files.Total != 1 || files.Items[0].Name != "log.txt" {
+		t.Fatalf("files: %+v", files)
+	}
+	game.mu.Lock()
+	game.directory = filepath.Join("..", out.Directory)
+	game.mu.Unlock()
+	denied(client, "xxmi_list_analysis_files", listing)
+	game.mu.Lock()
+	game.directory = out.Directory
+	game.state.Info.ImporterFolder = filepath.Dir(game.root)
+	game.mu.Unlock()
+	denied(client, "xxmi_list_analysis_files", listing)
+}

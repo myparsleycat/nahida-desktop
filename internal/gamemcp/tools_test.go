@@ -157,7 +157,7 @@ func gameClient(t *testing.T, game *gameFixture, permissions Permissions) *mcp.C
 	ep := serve(
 		listener,
 		profile{Config: Config{Permissions: permissions}, Token: "fixture"},
-		gamecontrol.New(game, game),
+		gamecontrol.New(game, game, nil),
 	)
 	t.Cleanup(ep.close)
 	return connect(t, "http://"+listener.Addr().String()+"/mcp", "fixture", "2025-11-25")

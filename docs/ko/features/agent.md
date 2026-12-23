@@ -52,3 +52,12 @@
 **읽기** 권한으로 작업 전에 `xxmi_subscribe`를 호출합니다. `session`과 `kinds`를 지정하고 변수 변경은 `names`와 목표 `value`로 필터링합니다. 모든 게임의 연결과 종료를 감시할 때는 세션을 생략합니다. `xxmi_read_events`에 구독 ID를 전달하고 반환된 `cursor`를 다음 요청의 `after`에 지정합니다. `wait_ms`는 최대 45000이며, `collect`를 켜면 지정한 시간 동안 수집합니다. 구독별로 최근 이벤트 256개를 보관합니다. `lost`가 참이면 상태를 다시 조회합니다. 활성 모드와 키 바인딩은 500ms마다 확인하므로 짧은 변화는 누락될 수 있습니다. 진단 정보는 다시 로드할 때 갱신됩니다. 완료 후 `xxmi_unsubscribe`로 해제합니다. 5분 동안 조회하지 않은 구독은 만료됩니다.
 
 **제어** 권한과 `variable_trials` 기능이 있으면 `xxmi_begin_trial`에 `variables`와 `duration_ms`(100~300000)를 전달합니다. 반환된 비공개 `trial` ID와 원래 세션으로 `xxmi_end_trial`을 호출합니다. 게임별로 한 번에 하나의 실험만 실행할 수 있습니다. DLL은 임시 값을 영구 설정에 저장하지 않습니다. 실험 중 변경되어 `preserved`에 표시된 값은 유지합니다. 설정을 다시 로드하면 실험이 끝납니다. 렌더링이 중단된 동안 발생한 기한 만료와 Desktop 연결 종료는 렌더링 재개 시 처리됩니다. 무상태 클라이언트는 ID를 비공개로 보관하고 직접 해제해야 합니다. 복원이 확인되지 않으면 다음 변경 전에 변수 값을 다시 조회합니다.
+
+### 헌팅과 프레임 분석
+
+헌팅 제어 및 렌더링 데이터 수집을 허용합니다. 시작 시점부터 추적하려면 `[Hunting] hunting=1`을 설정합니다. `xxmi_get_hunting`과 `xxmi_get_analysis`로 준비 상태를 확인합니다. D3D11 캡처 컨텍스트가 없으면 게임을 다시 시작해야 합니다.
+
+1. `xxmi_hunt`에 `action=begin`을 전달하고 반환된 `hunt` ID를 비공개로 보관합니다. `kind=ps`로 픽셀 셰이더를 조회한 뒤 `select`와 `target_id`로 대상을 지정하거나 `next`와 `previous`로 이동합니다. `mode`로 표시 방식을 변경하고 `mark`로 설정된 셰이더 덤프를 실행합니다.
+2. `xxmi_start_analysis`에 `hunt`와 사용 중인 `trial`을 전달합니다. 로그만 기록하려면 `resources`를 생략합니다. `ib`, `vb`, `cb`, `texture`, `rt_uav`, `depth` 중 필요한 항목을 선택하고 `shader`, `first_draw`, `last_draw`로 범위를 제한합니다. 최대 60프레임, 리소스 수집 시도 4096건, GPU 읽기 512MiB까지 지정할 수 있습니다. 파일은 더 많은 공간을 사용할 수 있습니다.
+3. `xxmi_get_analysis`에 `capture`를 전달합니다. `xxmi_cancel_analysis`로 취소한 경우에도 저장이 끝날 때까지 기다립니다. `detail`에서 바인딩 누락이나 한도 초과를 확인하고 `xxmi_list_analysis_files`로 결과를 조회합니다. 파일은 임포터의 캡처 폴더에 남습니다.
+4. 임시 변수 변경을 종료한 뒤 `action=end`로 헌팅 상태를 복원합니다. 헌팅을 조작할 때마다 사용 기한이 2분 연장됩니다.

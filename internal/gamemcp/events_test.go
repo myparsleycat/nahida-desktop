@@ -25,7 +25,7 @@ func TestCancelAfterTrialApplied(t *testing.T) {
 			Info:    gamelink.HelloReply{Capabilities: gamelink.CapabilityTrial},
 		},
 	}
-	controller := gamecontrol.New(game, game)
+	controller := gamecontrol.New(game, game, nil)
 	monitor := controller.Monitor(t.Context())
 	defer monitor.Close()
 	_, _, err := monitor.BeginTrial(
@@ -92,7 +92,7 @@ func TestSharedWatchAndTrialOwnership(t *testing.T) {
 	ep := serve(
 		listener,
 		profile{Config: Config{Permissions: Permissions{Read: true, Control: true}}, Token: "fixture"},
-		gamecontrol.New(game, game),
+		gamecontrol.New(game, game, nil),
 	)
 	t.Cleanup(ep.close)
 	url := "http://" + listener.Addr().String() + "/mcp"

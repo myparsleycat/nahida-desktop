@@ -11,6 +11,12 @@ import (
 	"nahida.live/desktop/internal/gamelink"
 )
 
+func operationID() uint64 {
+	var random [8]byte
+	rand.Read(random[:])
+	return binary.LittleEndian.Uint64(random[:]) | 1
+}
+
 type trial struct {
 	owner   string
 	session string
@@ -33,9 +39,7 @@ func (m *Monitor) BeginTrial(
 		return "", empty, err
 	}
 	defer release()
-	var random [8]byte
-	rand.Read(random[:])
-	id := binary.LittleEndian.Uint64(random[:]) | 1
+	id := operationID()
 	query := gamelink.BeginTrial{ID: id, DurationMS: durationMS, Vars: vars}
 	result, err := request[gamelink.TrialState](ctx, m.games, session, gamelink.CapabilityTrial, query)
 	if err == nil && (result.ID != id || result.Status != gamelink.TrialActive) {

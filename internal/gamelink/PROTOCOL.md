@@ -85,6 +85,8 @@ All integers are little-endian. A frame is:
   - bit 6 `RELOAD`: protocol-native config reload and INI load diagnostics.
   - bit 7 `TRIAL` supports temporary variable changes.
   - bit 8 `SHARED_WATCH` supports an additional set of watched variables.
+  - bit 9 `HUNTING` supports target queries and temporary selection.
+  - bit 10 `ANALYSIS` supports bounded frame captures. Query readiness separately.
   - Other bits are reserved.
 - **Error** answers the request with the same `request_id`. Codes used in
   version 1:
@@ -209,11 +211,29 @@ changes. A different ID returns `UNKNOWN_TRIAL`.
 - 3 `TOGGLE_LOCK_BLOCKED`: a toggle lock blocked an eligible in-game key binding press (emitted at most once per input dispatch pass).
 - 4 `QUEUE_OVERFLOW` indicates dropped events. Read the current state again.
 - 5 `TRIAL_ENDED` indicates that the active trial has ended. Query the result with `EndTrial`.
+- 6 `HUNTING_CHANGED` signals a hunting change. Refresh selections with `Hunt`.
+- 7 `ANALYSIS_CHANGED` signals capture progress. Query the capture ID to confirm completion.
 
 Events, VarsReply and VarsApplied arrive in the order the server produced them
 at `Present`. A `RELOADED` therefore precedes the replies to requests applied
 after that reload. Pong and Error can arrive before earlier replies; a client
 matches replies by `request_id`.
+
+### Hunting and frame analysis
+
+| Type | Name | Direction | Payload |
+|---|---|---|---|
+| `0x0070` | Hunt | client to server | `u8 action, u8 kind, u8 mode, u64 id, u64 target, u32 offset, u16 limit` |
+| `0x0071` | HuntState | server to client | `u64 frame, bool enabled, bool busy, u8 mode, u16 supported, u32 total, targets selected, targets visited, targets related, bool truncated` |
+| `0x0072` | Analyse | client to server | `u8 action, u64 id, u16 frames, u32 options, u32 first_draw, u32 last_draw, u64 shader, u16 max_resources, u16 readback_mb` |
+| `0x0073` | AnalysisState | server to client | `u64 frame, bool ready, u8 phase, u32 options, u16 requested, u16 recorded, u32 draws, u32 matched, u32 resources, u32 missing, u64 reserved_bytes, str directory, str detail` |
+
+Use a unique nonzero ID per operation and reuse it only for that operation on this connection. Both commands run at Present and expire after seven seconds in the queue. A disconnect or reload requests cancellation and restoration. While Present is paused cleanup may be delayed.
+
+- Hunt actions 0–10 are query, begin, enable, disable, next, previous, select, mark, mode, end and clear. Begin enables hunting. Mutations renew a 120-second reservation. Modes 0–2 select skip, original and pink.
+- `targets` is a `u16` count followed by pairs of `u8 kind, u64 value`. Kinds 1–9 are VS, HS, DS, GS, PS, CS, IB, VB and RT. Bit N in `supported` enables kind N. Kind 0 requests a summary. RT IDs are temporary and specific to D3D11. Visited pages start at zero, with up to 256 entries. The set may change between calls.
+- Analyse actions 0–2 are query, begin and cancel. Query ID 0 for supported options and readiness. Bits 0–5 request RT/UAV, depth, textures, CB, VB and IB. Bits 8–10 request DDS, binary buffers and text buffers. Request 1–60 frames, 1–4096 resources and 1–512 MiB of readback. Inclusive one-based draw bounds and the shader hash restrict dumps, with zero disabling each filter.
+- Phases 0–7 are idle, recording, saving, complete, partial, failed, cancelled and external. Only 3–6 are terminal for an owned job. Poll the ID through saving even after cancellation. `resources` counts attempts, `reserved_bytes` measures reservations, and `missing` counts omitted or failed operations. Check `detail` for the reason. Files remain in the relative `directory` under the importer. Only the latest job is retained by the DLL.
 
 ### Picking
 

@@ -13,6 +13,7 @@ import (
 	"golang.org/x/sync/semaphore"
 
 	"nahida.live/desktop/internal/gamelink"
+	"nahida.live/desktop/internal/hunting"
 	"nahida.live/desktop/internal/platform"
 )
 
@@ -29,6 +30,7 @@ type Screen interface {
 type Controller struct {
 	links    Links
 	screen   Screen
+	importer hunting.ImporterResolver
 	instance string
 	mu       sync.Mutex
 	writers  map[string]*writer
@@ -82,8 +84,14 @@ func (c *Controller) acquire(ctx context.Context, session string, trial uint64) 
 	return release, nil
 }
 
-func New(links Links, screen Screen) *Controller {
-	return &Controller{links: links, screen: screen, instance: rand.Text(), writers: make(map[string]*writer)}
+func New(links Links, screen Screen, importer hunting.ImporterResolver) *Controller {
+	return &Controller{
+		links:    links,
+		screen:   screen,
+		importer: importer,
+		instance: rand.Text(),
+		writers:  make(map[string]*writer),
+	}
 }
 
 type Session struct {
@@ -134,6 +142,8 @@ func (c *Controller) Sessions() []Session {
 				{gamelink.CapabilityReload, "reload"},
 				{gamelink.CapabilityTrial, "variable_trials"},
 				{gamelink.CapabilitySharedWatch, "shared_watch"},
+				{gamelink.CapabilityHunting, "hunting"},
+				{gamelink.CapabilityAnalysis, "frame_analysis"},
 			} {
 				if state.Info.Capabilities&capability.bit != 0 {
 					s.Capabilities = append(s.Capabilities, capability.name)

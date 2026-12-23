@@ -41,3 +41,12 @@
 使用**读取**权限在操作前调用 `xxmi_subscribe`。指定 `session` 和 `kinds`，可用 `names` 和目标 `value` 筛选变量更改。监听所有游戏的连接和断开事件时省略会话。将订阅 ID 传给 `xxmi_read_events`，并将返回的 `cursor` 作为下次请求的 `after`。`wait_ms` 最大为 45000，启用 `collect` 可收集指定时段内的事件。每个订阅保留最近 256 条事件。若 `lost` 为真，请重新查询状态。每 500 毫秒检查一次活动模组和按键绑定，可能遗漏短暂变化。诊断信息在重新加载时更新。完成后调用 `xxmi_unsubscribe` 取消订阅。5 分钟未读取的订阅会过期。
 
 具备**控制**权限且支持 `variable_trials` 时，将 `variables` 和 `duration_ms`（100 至 300000）传给 `xxmi_begin_trial`。使用返回的私密 `trial` ID 和原会话调用 `xxmi_end_trial`。每个游戏同时只能运行一次试验。DLL 不会将临时值写入持久设置。`preserved` 中列出的后续更改会保留。重新加载配置会结束试验。渲染暂停期间发生的超时和 Desktop 断开连接会在恢复渲染时处理。无状态客户端需要妥善保管 ID 并主动释放资源。若无法确认恢复结果，请在下次更改前重新查询变量。
+
+### 猎取与帧分析
+
+允许控制猎取并收集渲染数据。要从启动时开始跟踪，请设置 `[Hunting] hunting=1`。使用 `xxmi_get_hunting` 和 `xxmi_get_analysis` 检查状态。缺少 D3D11 捕获上下文时需要重新启动游戏。
+
+1. 向 `xxmi_hunt` 传入 `action=begin`，妥善保管返回的 `hunt` ID。通过 `kind=ps` 查看像素着色器，使用 `select` 和 `target_id` 选择目标，或通过 `next` 和 `previous` 切换。使用 `mode` 更改显示方式，使用 `mark` 按配置导出着色器。
+2. 向 `xxmi_start_analysis` 传入 `hunt` 和正在使用的 `trial`。仅记录日志时省略 `resources`。可选择 `ib`、`vb`、`cb`、`texture`、`rt_uav` 或 `depth`，通过 `shader`、`first_draw` 和 `last_draw` 筛选。上限为 60 帧、4096 次资源收集尝试和 512 MiB 回读量。文件可能占用更多空间。
+3. 向 `xxmi_get_analysis` 传入 `capture`。使用 `xxmi_cancel_analysis` 取消后仍需等待保存结束。通过 `detail` 检查缺少的绑定和超出限制的原因，使用 `xxmi_list_analysis_files` 查看结果。文件保留在导入器的捕获文件夹内。
+4. 结束变量的临时更改，再使用 `action=end` 恢复猎取状态。每次操作都会将有效期重置为两分钟。
