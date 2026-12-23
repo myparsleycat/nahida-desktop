@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 
+	"nahida.live/desktop/internal/gamecontrol"
 	"nahida.live/desktop/internal/gamelink"
 )
 
@@ -260,18 +261,7 @@ func (t gameTools) diagnostics(ctx context.Context, in listing) (diagnostics, er
 	}
 	rows := make([]diagnostic, len(reply.Diagnostics))
 	for i, d := range reply.Diagnostics {
-		level := "unknown"
-		switch d.Level {
-		case gamelink.DiagnosticInfo:
-			level = "info"
-		case gamelink.DiagnosticNotice:
-			level = "notice"
-		case gamelink.DiagnosticWarning:
-			level = "warning"
-		case gamelink.DiagnosticError:
-			level = "error"
-		}
-		rows[i] = diagnostic{level, d.IniPath, d.Line, d.Section, d.Message}
+		rows[i] = diagnostic{gamecontrol.DiagnosticLevel(d.Level), d.IniPath, d.Line, d.Section, d.Message}
 	}
 	result, err := paginate(
 		in,

@@ -66,3 +66,25 @@ Narrow the capture if the log reaches 256 MiB, 50000 calls or 150000 bindings. D
 Enable profiling permission. Call `xxmi_start_profile` with the session, `warmup=60` and `frames=600`. Include the trial ID when testing temporary variables. Poll `xxmi_get_profile` with the returned ID. Use `view=spikes` for intervals above `spike_ms`, `frames` for all samples or `metrics` for costs. `xxmi_finish_profile` accepts `stop` or `cancel`. Repeat under the same conditions and use `xxmi_compare_profiles`. Check standard deviation, counts and settings before interpreting changes.
 
 Samples measure Present intervals in ms. FPS is 1000 divided by the mean. Percentiles use nearest rank. 1% low is 1000 divided by the mean of the slowest 1% rounded up to whole samples. Standard deviation uses the population. `thread_cpu` estimates mean CPU time on one presenting thread. `detail` adds overhead. CPU scopes include waits and may overlap. GPU times cover available D3D11 frame actions or D3D12 and Vulkan queues. Missing timings are unknown. Detailed jobs allow eight extra Presents for GPU results. Collect the summary before changing scenes.
+
+### Collect and compare snapshots
+
+Use `xxmi_collect` with a connected session and the components you want to save. Omit `when` for an immediate snapshot. This example waits for a variable change. Replace the session and variable name.
+
+```json
+{
+  "session": "SESSION",
+  "when": { "kind": "variable", "name": "$toggle", "value": 1 },
+  "wait_ms": 15000,
+  "variables": ["$toggle"],
+  "active_mods": true,
+  "diagnostics": true,
+  "screen": true
+}
+```
+
+- `active_mod` matches an exact INI path under `name` within the last 60 frames. `diagnostic` accepts a text filter in `name` and a severity in `level`. Both check current state unless `new_only` is true. Mod changes are sampled and brief activity may be missed.
+- For `draw`, pass search fields in `when.draw` and include `analysis` with the same arguments as `xxmi_start_analysis`, including the session. The capture records the selected resources throughout the search window. A texture hash filters logged bindings. For `frame_time`, include `profile` with `session`, `frames` and `spike_ms`. Both conditions use the first match after the window closes. Choose a window shorter than `wait_ms` (up to 40000). Timeout requests cancellation. Check any returned job until terminal.
+- Other selected jobs start after the match. The trigger, capture start, relative draw frame and window image times are separate observations. Later actions cannot recover a past frame. Inspect `issues` on partial results. A missing binding can make the search inconclusive. GPU readback can stall rendering. Resource files finish in the background.
+
+Use `xxmi_get_snapshot` with `state.snapshot` and `image=true` to retrieve the PNG. Desktop retains the latest 12 snapshots for up to 15 minutes during the session. Edit files with the authorized editor, reload and repeat with the same selections. Pass the two IDs to `xxmi_compare_snapshots` to inspect variables, active INIs, diagnostics and pixel differences. Set `region` in saved image pixels. Use `xxmi_compare_draws` with two capture and draw ID pairs to check changed calls and slots. Restore trials and hunting after verification.

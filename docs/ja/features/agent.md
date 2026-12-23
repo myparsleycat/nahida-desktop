@@ -66,3 +66,25 @@
 プロファイリングを許可し、`xxmi_start_profile` にセッション、`warmup=60`、`frames=600` を指定します。一時変数の検証には trial ID も指定します。返された ID で `xxmi_get_profile` を呼び出します。`view=spikes` は `spike_ms` を超えた区間、`frames` は全標本、`metrics` は項目別の負荷を示します。`xxmi_finish_profile` の `stop` で終了し、`cancel` で取り消します。同じ条件で繰り返し、`xxmi_compare_profiles` で標準偏差、標本数、設定も確認します。
 
 Present 間隔を ms で測定します。FPS は 1000 を平均間隔で割った値です。パーセンタイルは順位を切り上げます。1% Low は遅い方から 1%（個数は切り上げ）の平均間隔で 1000 を割ります。標準偏差は母集団基準です。`thread_cpu` は単一の Present スレッドの平均 CPU 時間を推定します。`detail` は負荷が増えます。CPU 区間は待機を含み、重複する場合があります。GPU 時間は測定できた D3D11 フレーム処理または D3D12 と Vulkan のキューに限ります。欠測値は不明です。詳細測定は最大 8 回の追加 Present で GPU 結果を待ちます。シーン変更前に要約を取得します。
+
+### 条件付き収集とスナップショットの比較
+
+`xxmi_collect` に接続中のセッションと保存項目を指定します。`when` を省略すると直ちに収集します。変数の変更を待つ例ではセッションと変数名を実際の値に置き換えます。
+
+```json
+{
+  "session": "SESSION",
+  "when": { "kind": "variable", "name": "$toggle", "value": 1 },
+  "wait_ms": 15000,
+  "variables": ["$toggle"],
+  "active_mods": true,
+  "diagnostics": true,
+  "screen": true
+}
+```
+
+- `active_mod` は直近 60 フレームで有効な INI のパスを `name` と照合します。`diagnostic` は `name` で文字列、`level` で重大度を指定します。`new_only` が真なら変更後から確認します。短時間の有効化は定期確認で見逃す場合があります。
+- `draw` では `when.draw` に検索条件、`analysis` にセッションを含む `xxmi_start_analysis` の引数を指定します。選択したリソースを検索区間全体で保存し、記録したバインドをテクスチャハッシュで絞り込みます。`frame_time` では `profile` に `session`、`frames`、`spike_ms` を指定します。どちらも区間終了後に最初の一致を使います。区間は `wait_ms`（最大 40000）より短くします。タイムアウトでキャンセルを要求します。返されたジョブは終了まで確認します。
+- 他の収集処理は一致後に始まります。条件の発生、キャプチャ開始、相対フレーム、画面取得の時刻は異なる場合があります。過去の画面は復元できません。部分収集では `issues` とジョブの詳細を確認します。バインドが欠けると判定できない場合があります。GPU 読み戻しで描画が遅れることがあります。ファイルはバックグラウンドで保存します。
+
+`xxmi_get_snapshot` に `state.snapshot` と `image=true` を指定して PNG を取得します。接続中の最新 12 件を最大 15 分間保持します。許可されたエディターで修正し、再読み込み後に同じ項目を収集します。`xxmi_compare_snapshots` に両方の ID を指定すると変数、有効な INI、診断、画素を比較できます。`region` は保存画像のピクセル座標です。`xxmi_compare_draws` にはキャプチャ ID と描画 ID の組を 2 つ指定して呼び出しとスロットを比較します。検証後に一時変数と Hunting を復元します。

@@ -29,6 +29,14 @@ func TestDrawBindings(t *testing.T) {
 	if err != nil || len(draws) != 1 || draws[0].ID != "1.000001" {
 		t.Fatalf("unbound resource leaked: %+v %v", draws, err)
 	}
+	next, ok := index.Draw("1.000002")
+	if !ok {
+		t.Fatal("missing next draw")
+	}
+	changes := draws[0].BindingChanges(next)
+	if len(changes) != 1 || changes[0].Before == nil || changes[0].Before.Slot != "ps-t2" || changes[0].After != nil {
+		t.Fatalf("lost unbinding or counted unchanged inherited shader: %+v", changes)
+	}
 	draws, err = index.Search(t.Context(), Query{Hash: "00000001", Index: new(uint32(14))})
 	if err != nil || len(draws) != 1 || len(draws[0].Sections) != 1 {
 		t.Fatalf("missing original hash or override: %+v %v", draws, err)

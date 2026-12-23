@@ -88,8 +88,7 @@ func (in ProfileRequest) flags() uint8 {
 
 var errBadProfile = errors.New("PROTOCOL_ERROR: inconsistent profile data")
 
-func (m *Monitor) StartProfile(ctx context.Context, owner string, in ProfileRequest) (ProfileReport, error) {
-	var empty ProfileReport
+func (in *ProfileRequest) Normalize() error {
 	if in.Frames == 0 {
 		in.Frames = 300
 		if in.DurationMS != 0 {
@@ -101,7 +100,16 @@ func (m *Monitor) StartProfile(ctx context.Context, owner string, in ProfileRequ
 	}
 	if in.Frames > 8192 || in.Warmup > 4096 || in.DurationMS > 120000 || in.Threshold <= 0 || in.Threshold > 180000 ||
 		math.IsNaN(in.Threshold) {
-		return empty, errors.New("INVALID_ARGUMENT: invalid profile limits")
+		return errors.New("INVALID_ARGUMENT: invalid profile limits")
+	}
+
+	return nil
+}
+
+func (m *Monitor) StartProfile(ctx context.Context, owner string, in ProfileRequest) (ProfileReport, error) {
+	var empty ProfileReport
+	if err := in.Normalize(); err != nil {
+		return empty, err
 	}
 	if _, err := m.games.resolve(in.Session, gamelink.CapabilityProfile); err != nil {
 		return empty, err

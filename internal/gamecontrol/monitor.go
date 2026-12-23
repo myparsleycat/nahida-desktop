@@ -185,6 +185,12 @@ func (m *Monitor) run(ctx context.Context) {
 func (m *Monitor) cleanup(ctx context.Context, owner string, all bool) {
 	m.mu.Lock()
 	now := time.Now()
+	for id, snapshot := range m.snapshots {
+		if all || owner != "" && owner == snapshot.owner || now.After(snapshot.expires) ||
+			!m.connected[snapshot.session] {
+			delete(m.snapshots, id)
+		}
+	}
 	trials := maps.Clone(m.trials)
 	subs := make(map[string]string)
 	for id, s := range m.subs {

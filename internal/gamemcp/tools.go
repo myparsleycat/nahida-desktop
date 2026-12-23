@@ -69,6 +69,16 @@ type crop struct {
 	Height int `json:"height"`
 }
 
+func (r *crop) rectangle() (image.Rectangle, error) {
+	if r == nil {
+		return image.Rectangle{}, nil
+	}
+	if r.X < 0 || r.Y < 0 || r.Width < 1 || r.Height < 1 || max(r.X, r.Y, r.Width, r.Height) > 65535 {
+		return image.Rectangle{}, errors.New("INVALID_ARGUMENT: invalid crop")
+	}
+	return image.Rect(r.X, r.Y, r.X+r.Width, r.Y+r.Height), nil
+}
+
 type capture struct {
 	target
 	Region   *crop `json:"region,omitempty" jsonschema:"Optional region in game client pixels from the top left"`
@@ -300,12 +310,9 @@ func (t gameTools) capture(
 	if in.MaxBytes < 16<<10 || in.MaxBytes > 4<<20 || in.MaxEdge < 160 || in.MaxEdge > 8192 {
 		return nil, screenSize{}, errors.New("INVALID_ARGUMENT: invalid image limits")
 	}
-	var rect image.Rectangle
-	if r := in.Region; r != nil {
-		if r.X < 0 || r.Y < 0 || r.Width < 1 || r.Height < 1 || max(r.X, r.Y, r.Width, r.Height) > 65535 {
-			return nil, screenSize{}, errors.New("INVALID_ARGUMENT: invalid crop")
-		}
-		rect = image.Rect(r.X, r.Y, r.X+r.Width, r.Y+r.Height)
+	rect, err := in.Region.rectangle()
+	if err != nil {
+		return nil, screenSize{}, err
 	}
 	result, err := t.games.Capture(ctx, in.Session, rect, in.MaxEdge, in.MaxBytes)
 	if err != nil {

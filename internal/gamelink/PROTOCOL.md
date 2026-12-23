@@ -236,6 +236,10 @@ Use a unique nonzero ID per operation and reuse it only for that operation on th
 - Analyse actions 0–2 are query, begin and cancel. Query ID 0 for supported options and readiness. Bits 0–5 request RT/UAV, depth, textures, CB, VB and IB. Bits 8–10 request DDS, binary buffers and text buffers. Request 1–60 frames, 1–4096 resources and 1–512 MiB of readback. Inclusive one-based draw bounds and the shader hash restrict dumps, with zero disabling each filter.
 - Phases 0–7 are idle, recording, saving, complete, partial, failed, cancelled and external. Only 3–6 are terminal for an owned job. Poll the ID through saving even after cancellation. `resources` counts attempts, `reserved_bytes` measures reservations, and `missing` counts omitted or failed operations. Check `detail` for the reason. Files remain in the relative `directory` under the importer. Only the latest job is retained by the DLL.
 
+Desktop keeps the frame returned by begin as the Present boundary that armed the capture. The frame on later status replies identifies the most recent phase change. Draw numbers in logs are capture-relative. Recorded command order cannot establish when the GPU displayed an image.
+
+During a Desktop capture, D3D11 copies mapped data and D3D12 and Vulkan resolve readbacks on the capture path. The runtime retains CPU copies up to the configured byte and resource limits and submits resource file writes to a worker after the log closes. Saving includes outstanding GPU reports and worker completion. Cancellation skips remaining writes. Completed files are retained. The byte limit does not cover staging overhead, logs or text expansion on disk.
+
 ### Profiling
 
 `Profile` (0x74) carries u8 action (0 query, 1 begin, 2 stop, 3 cancel), nonzero u64 job ID, u16 frames (1–8192), u16 warmup (0–4096), u32 duration in ms (0–120000, zero disables the time limit), u8 flags (1 presenting thread CPU, 2 detailed scopes), u16 offset and u16 limit (up to 512). Only one job runs at a time per connection. Stop retains samples. Cancel discards unfinished data. The runtime checks expiry at Present after 180 seconds. Reconnection invalidates job IDs.
@@ -247,6 +251,8 @@ Use a unique nonzero ID per operation and reuse it only for that operation on th
 - Detailed mode temporarily uses spike instrumentation. Up to eight extra Presents allow delayed GPU reports to arrive. D3D11 measures frame actions before Present. D3D12 and Vulkan report available queue work. Missing reports are unknown. Work on multiple queues may overlap. Only existing wait hooks can measure their waits.
 
 ### Picking
+
+This section describes older DLLs advertising `PICK_D3D11`. The current XXMI-Libs fork reserves the IDs and returns `UNSUPPORTED` for `PickArm`. MCP uses hunting and frame analysis capabilities independently.
 
 | Type | Name | Direction | Payload |
 |---|---|---|---|

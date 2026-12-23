@@ -13,10 +13,10 @@ import (
 )
 
 type resources struct {
-	canAnalyse bool
-	monitor    *gamecontrol.Monitor
-	watching   sync.Map
-	clients    sync.WaitGroup
+	permissions Permissions
+	monitor     *gamecontrol.Monitor
+	watching    sync.Map
+	clients     sync.WaitGroup
 }
 
 func ownedTool[I, O any](
@@ -81,7 +81,8 @@ func (r *resources) bind(server *mcp.Server, p Permissions) {
 	if p.Profile {
 		r.bindProfiling(server)
 	}
-	r.canAnalyse = p.Analysis
+	r.permissions = p
+	r.bindCollection(server)
 	if p.Analysis {
 		r.bindAnalysis(server)
 	}
@@ -133,7 +134,7 @@ func (r *resources) bind(server *mcp.Server, p Permissions) {
 
 func (r *resources) subscribe(ctx context.Context, owner string, in gamecontrol.EventFilter) (subscriptionID, error) {
 	for _, kind := range in.Kinds {
-		if (kind == "analysis" || kind == "hunting") && !r.canAnalyse {
+		if (kind == "analysis" || kind == "hunting") && !r.permissions.Analysis {
 			return subscriptionID{}, errors.New("PERMISSION_DENIED: analysis")
 		}
 	}

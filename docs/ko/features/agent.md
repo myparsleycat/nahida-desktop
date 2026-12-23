@@ -77,3 +77,25 @@
 프로파일링 권한을 켭니다. `xxmi_start_profile`에 세션과 `warmup=60`, `frames=600`을 지정합니다. 임시 변수를 시험할 때는 trial ID를 포함합니다. 반환된 ID로 `xxmi_get_profile`을 호출합니다. `view=spikes`는 `spike_ms` 초과 구간, `frames`는 전체 표본, `metrics`는 항목별 비용을 표시합니다. `xxmi_finish_profile`에서 `stop`은 측정을 종료하고 `cancel`은 취소합니다. 같은 조건에서 반복한 뒤 `xxmi_compare_profiles`로 비교합니다. 표준편차, 표본 수, 설정을 함께 확인합니다.
 
 Present 간격을 ms 단위로 측정합니다. FPS는 1000을 평균 간격으로 나눈 값입니다. 백분위수는 순위를 올림하여 구합니다. 1% Low는 1000을 가장 느린 1%의 평균 간격으로 나눈 값이며 표본 수는 올림합니다. 표준편차는 모집단 기준입니다. `thread_cpu`는 Present를 호출한 단일 스레드의 평균 CPU 시간을 추정합니다. `detail`은 추가 부하가 발생합니다. CPU 구간은 대기를 포함하며 서로 겹칠 수 있습니다. GPU 시간은 측정 가능한 D3D11 프레임 작업 또는 D3D12와 Vulkan의 큐 작업에 한정됩니다. 누락된 값은 알 수 없습니다. 상세 측정은 GPU 결과를 받기 위해 최대 8회의 추가 Present를 기다립니다. 장면 변경 전에 요약을 수집합니다.
+
+### 조건부 수집과 스냅샷 비교
+
+`xxmi_collect`에 연결된 세션과 저장할 항목을 지정합니다. `when`을 생략하면 즉시 수집합니다. 다음 예시는 변수 변경을 기다립니다. 세션과 변수 이름은 실제 값으로 바꿉니다.
+
+```json
+{
+  "session": "SESSION",
+  "when": { "kind": "variable", "name": "$toggle", "value": 1 },
+  "wait_ms": 15000,
+  "variables": ["$toggle"],
+  "active_mods": true,
+  "diagnostics": true,
+  "screen": true
+}
+```
+
+- `active_mod`는 최근 60프레임 동안 활성화된 INI 경로를 `name`과 정확히 대조합니다. `diagnostic`은 `name`으로 문자열을, `level`로 심각도를 지정합니다. 두 조건은 `new_only`가 참이면 변경 후부터 확인합니다. 모드는 주기적으로 조회하므로 짧은 활성 구간을 놓칠 수 있습니다.
+- `draw`는 `when.draw`에 검색 조건을 넣고 `analysis`에 세션을 포함한 `xxmi_start_analysis` 인수를 지정합니다. 검색 구간에서 선택한 리소스를 저장하며 텍스처 해시는 기록된 바인딩을 필터링합니다. `frame_time`은 `profile`에 `session`, `frames`, `spike_ms`를 지정합니다. 두 조건은 구간 종료 후 첫 일치 항목을 사용합니다. 측정 구간은 `wait_ms`(최대 40000)보다 짧게 지정합니다. 시간 초과 시 취소를 요청하며 반환된 작업은 종료 상태까지 확인합니다.
+- 그 밖의 수집 작업은 조건 확인 후 시작됩니다. 조건 발생 시점, 캡처 시작 프레임, 캡처 내 상대 프레임, 화면 수집 시각은 각각 다를 수 있습니다. 지난 프레임의 화면은 복구할 수 없습니다. 부분 수집 시 `issues`와 작업 상세 정보를 확인합니다. 바인딩 누락으로 판정이 불가능할 수 있습니다. GPU 데이터를 읽을 때 렌더링이 지연될 수 있으며 리소스 파일은 백그라운드에서 저장됩니다.
+
+`xxmi_get_snapshot`에 `state.snapshot` 값과 `image=true`를 지정하면 PNG를 받습니다. 세션이 유지되는 동안 최근 12개를 최대 15분간 보관합니다. 허용된 편집 도구로 파일을 수정하고 설정을 다시 로드한 뒤 같은 항목을 수집합니다. 두 ID를 `xxmi_compare_snapshots`에 전달해 변수, 활성 INI, 진단 및 픽셀 차이를 확인합니다. 영역 비교 시 `region`은 저장된 이미지의 픽셀 좌표입니다. `xxmi_compare_draws`에는 캡처 ID와 드로 ID 두 쌍을 지정해 호출 및 슬롯 변경을 확인합니다. 검증 후 임시 변수와 Hunting 상태를 복원합니다.

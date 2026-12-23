@@ -66,3 +66,25 @@
 启用性能分析权限。调用 `xxmi_start_profile` 并指定会话、`warmup=60` 和 `frames=600`。测试临时变量时提供 trial ID。使用返回的 ID 调用 `xxmi_get_profile`。`view=spikes` 显示超过 `spike_ms` 的区间，`frames` 显示全部样本，`metrics` 显示各项开销。使用 `xxmi_finish_profile` 的 `stop` 结束测量或用 `cancel` 取消。以相同条件重复测量，再用 `xxmi_compare_profiles` 比较，并检查标准差、样本数和设置。
 
 以毫秒测量 Present 间隔。FPS 是 1000 除以平均间隔。百分位按排名向上取整。1% Low 是 1000 除以最慢 1% 样本的平均间隔，样本数向上取整。标准差采用总体公式。`thread_cpu` 估算单个 Present 线程的平均 CPU 时间。`detail` 会增加开销。CPU 区间包含等待时间，可能重叠。GPU 时间仅涵盖可测量的 D3D11 帧操作或 D3D12 和 Vulkan 队列。缺失值表示未知。详细测量最多额外等待 8 次 Present 以获取 GPU 结果。切换场景前请获取摘要。
+
+### 按条件收集并比较快照
+
+向 `xxmi_collect` 传入已连接的会话和要保存的项目。省略 `when` 即可立即收集。以下示例等待变量变化，请替换会话和变量名。
+
+```json
+{
+  "session": "SESSION",
+  "when": { "kind": "variable", "name": "$toggle", "value": 1 },
+  "wait_ms": 15000,
+  "variables": ["$toggle"],
+  "active_mods": true,
+  "diagnostics": true,
+  "screen": true
+}
+```
+
+- `active_mod` 用 `name` 精确匹配最近 60 帧内活动的 INI 路径。`diagnostic` 用 `name` 筛选文本，用 `level` 指定严重程度。`new_only` 为真时两者都在变化后开始检查。定期采样可能遗漏短暂的活动。
+- 使用 `draw` 时，在 `when.draw` 中指定搜索条件，在 `analysis` 中传入包含会话的 `xxmi_start_analysis` 参数。整个搜索区间都会保存选定的资源，纹理哈希用于筛选已记录的绑定。使用 `frame_time` 时，在 `profile` 中指定 `session`、`frames` 和 `spike_ms`。两者都在区间结束后使用首个匹配项。区间应短于 `wait_ms`（最大 40000）。超时会请求取消，仍需检查返回的任务直至结束。
+- 其他任务在匹配后启动。触发时刻、捕获起始帧、相对帧和截图时间可能不同。无法恢复过去帧的画面。部分收集时检查 `issues` 和任务详情。绑定缺失时可能无法判断。GPU 回读可能导致渲染延迟。资源文件在后台保存。
+
+向 `xxmi_get_snapshot` 传入 `state.snapshot` 和 `image=true` 可获取 PNG。连接期间最近 12 个快照最多保留 15 分钟。使用获准的编辑器修改文件，重新加载后按相同条件收集。将两个 ID 传入 `xxmi_compare_snapshots` 可比较变量、活动 INI、诊断和像素。`region` 使用已保存图片的像素坐标。向 `xxmi_compare_draws` 传入两组捕获 ID 与绘制 ID，可比较调用和槽位。验证后恢复临时变量与 Hunting 状态。

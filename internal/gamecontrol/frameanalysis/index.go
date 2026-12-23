@@ -223,12 +223,19 @@ func contains(start, count, point *uint32) bool {
 	return point == nil || start != nil && count != nil && *point >= *start && *point-*start < *count
 }
 
-func (index *Index) Search(ctx context.Context, q Query) ([]*Draw, error) {
+func (q *Query) Normalize() error {
 	q.Hash = strings.ToLower(q.Hash)
 	q.Shader = strings.ToLower(q.Shader)
 	if q.Hash != hexValue(q.Hash, 8) || q.Shader != hexValue(q.Shader, 16) ||
 		q.Origin != "" && q.Origin != "game" && q.Origin != "mod" {
-		return nil, errors.New("INVALID_ARGUMENT: check hash lengths and origin")
+		return errors.New("INVALID_ARGUMENT: check hash lengths and origin")
+	}
+	return nil
+}
+
+func (index *Index) Search(ctx context.Context, q Query) ([]*Draw, error) {
+	if err := q.Normalize(); err != nil {
+		return nil, err
 	}
 	key := q.Hash
 	if q.Shader != "" && (key == "" || len(index.byHash[q.Shader]) < len(index.byHash[key])) {

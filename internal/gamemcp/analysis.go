@@ -76,7 +76,7 @@ func analysisMask(names []string, start, end int) (uint32, error) {
 	return mask, nil
 }
 
-func (r *resources) startAnalysis(ctx context.Context, owner string, in analysisStart) (analysisResult, error) {
+func (in analysisStart) request() (gamecontrol.AnalysisRequest, error) {
 	if in.Frames == 0 {
 		in.Frames = 1
 	}
@@ -88,18 +88,18 @@ func (r *resources) startAnalysis(ctx context.Context, owner string, in analysis
 	}
 	if in.Frames > 60 || in.MaxResources > 4096 || in.ReadbackMB > 512 ||
 		in.LastDraw != 0 && in.FirstDraw > in.LastDraw {
-		return analysisResult{}, errors.New("INVALID_ARGUMENT: invalid frame, draw or resource limits")
+		return gamecontrol.AnalysisRequest{}, errors.New("INVALID_ARGUMENT: invalid frame, draw or resource limits")
 	}
 	resources, err := analysisMask(in.Resources, 0, 6)
 	if err != nil {
-		return analysisResult{}, err
+		return gamecontrol.AnalysisRequest{}, err
 	}
 	formats, err := analysisMask(in.Formats, 8, len(analysisOptions))
 	if err != nil {
-		return analysisResult{}, err
+		return gamecontrol.AnalysisRequest{}, err
 	}
 	if resources == 0 && formats != 0 {
-		return analysisResult{}, errors.New("INVALID_ARGUMENT: choose resources before formats")
+		return gamecontrol.AnalysisRequest{}, errors.New("INVALID_ARGUMENT: choose resources before formats")
 	}
 	if resources&7 != 0 {
 		formats |= 0x100
@@ -119,14 +119,18 @@ func (r *resources) startAnalysis(ctx context.Context, owner string, in analysis
 	if in.Shader != "" {
 		cmd.Shader, err = parseHash(in.Shader)
 		if err != nil {
-			return analysisResult{}, err
+			return gamecontrol.AnalysisRequest{}, err
 		}
 	}
-	return r.analysis(
-		ctx,
-		owner,
-		gamecontrol.AnalysisRequest{Session: in.Session, Hunt: in.Hunt, Trial: in.Trial, Command: cmd},
-	)
+	return gamecontrol.AnalysisRequest{Session: in.Session, Hunt: in.Hunt, Trial: in.Trial, Command: cmd}, nil
+}
+
+func (r *resources) startAnalysis(ctx context.Context, owner string, in analysisStart) (analysisResult, error) {
+	req, err := in.request()
+	if err != nil {
+		return analysisResult{}, err
+	}
+	return r.analysis(ctx, owner, req)
 }
 
 func (r *resources) getAnalysis(ctx context.Context, owner string, in analysisQuery) (analysisResult, error) {
