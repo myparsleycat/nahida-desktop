@@ -55,6 +55,12 @@ func (m *Manager) paths(loc Location) (paths, error) {
 			config = filepath.Join(root, ".claude.json")
 		}
 		return paths{config, filepath.Join(root, "skills")}, nil
+	case Antigravity:
+		root := filepath.Join(home, ".gemini", "config")
+		if loc.Project != "" {
+			root = filepath.Join(home, ".agents")
+		}
+		return paths{filepath.Join(root, "mcp_config.json"), filepath.Join(root, "skills")}, nil
 	case gamemcp.Builtin:
 		if loc.Project == "" {
 			return paths{}, nil
@@ -64,13 +70,17 @@ func (m *Manager) paths(loc Location) (paths, error) {
 }
 
 type command struct {
-	Type    string   `json:"type" toml:"-"`
+	Type    string   `json:"type,omitempty" toml:"-"`
 	Command string   `json:"command" toml:"command"`
 	Args    []string `json:"args" toml:"args"`
 }
 
 func (r registration) command() command {
-	return command{"stdio", r.Executable, []string{gamemcp.StdioFlag, r.ID}}
+	cmd := command{Command: r.Executable, Args: []string{gamemcp.StdioFlag, r.ID}}
+	if r.Client == Claude {
+		cmd.Type = "stdio"
+	}
+	return cmd
 }
 
 func (r registration) section() ([]byte, error) {
@@ -81,7 +91,12 @@ func (r registration) section() ([]byte, error) {
 	return append([]byte("\n[mcp_servers.xxmi]\n"), data...), nil
 }
 
-const jsonKey = "mcpServers.xxmi"
+func (loc Location) serverName() string {
+	if loc.Client == Antigravity && loc.Project != "" {
+		return "xxmi-project"
+	}
+	return "xxmi"
+}
 
 func configState(data []byte, r registration) (State, error) {
 	if data == nil {
@@ -95,7 +110,7 @@ func configState(data []byte, r registration) (State, error) {
 			return Conflict, errors.New("invalid Codex TOML configuration")
 		}
 	} else if !jsontext.Value(data).IsValid() || json.Unmarshal(data, &root) != nil || root == nil {
-		return Conflict, errors.New("invalid Claude Code JSON configuration")
+		return Conflict, errors.New("invalid MCP JSON configuration")
 	}
 	servers, exists := root[key]
 	if !exists {
@@ -105,7 +120,15 @@ func configState(data []byte, r registration) (State, error) {
 	if !ok {
 		return Conflict, fmt.Errorf("invalid %s table", key)
 	}
-	entry, ok := entries["xxmi"]
+	name := r.serverName()
+	entry, ok := entries[name]
+	state := Installed
+	if legacy, exists := entries["xxmi"]; exists && name != "xxmi" {
+		if ok {
+			return Conflict, nil
+		}
+		entry, ok, state = legacy, true, Update
+	}
 	if !ok {
 		return Missing, nil
 	}
@@ -116,7 +139,8 @@ func configState(data []byte, r registration) (State, error) {
 	if !ok {
 		return Conflict, nil
 	}
-	if r.Client == Codex {
+	switch r.Client {
+	case Codex:
 		section, err := r.section()
 		if err != nil {
 			return Conflict, err
@@ -124,14 +148,20 @@ func configState(data []byte, r registration) (State, error) {
 		if len(fields) != 2 || bytes.Count(data, section) != 1 {
 			return Conflict, nil
 		}
-	} else if len(fields) != 3 || fields["type"] != "stdio" {
-		return Conflict, nil
+	case Claude:
+		if len(fields) != 3 || fields["type"] != "stdio" {
+			return Conflict, nil
+		}
+	case Antigravity:
+		if len(fields) != 2 {
+			return Conflict, nil
+		}
 	}
 	args, ok := fields["args"].([]any)
 	if !ok || len(args) != 2 || args[0] != gamemcp.StdioFlag || args[1] != r.ID || fields["command"] != r.Executable {
 		return Conflict, nil
 	}
-	return Installed, nil
+	return state, nil
 }
 
 func editConfig(data []byte, old, next registration, state State) ([]byte, error) {
@@ -157,11 +187,20 @@ func editConfig(data []byte, old, next registration, state State) ([]byte, error
 			}
 			data = append(bytes.Clone(data), section...)
 		}
-	} else if next.MCP {
-		data, err = sjson.SetBytes(data, jsonKey, next.command())
-	} else if state == Installed {
-		data, err = sjson.DeleteBytes(data, jsonKey)
-		if err == nil && old.CreatedTable {
+	} else {
+		key := "mcpServers." + next.serverName()
+		if state == Update {
+			data, err = sjson.DeleteBytes(data, "mcpServers.xxmi")
+			if err != nil {
+				return nil, err
+			}
+		}
+		if next.MCP {
+			data, err = sjson.SetBytes(data, key, next.command())
+		} else if state == Installed {
+			data, err = sjson.DeleteBytes(data, key)
+		}
+		if err == nil && !next.MCP && state != Missing && old.CreatedTable {
 			var root struct {
 				Servers map[string]json.RawMessage `json:"mcpServers"`
 			}
@@ -177,7 +216,7 @@ func editConfig(data []byte, old, next registration, state State) ([]byte, error
 		if next.Client == Codex && len(data) == 0 {
 			return nil, nil
 		}
-		if next.Client == Claude {
+		if next.Client != Codex {
 			var root map[string]json.RawMessage
 			if json.Unmarshal(data, &root) == nil && len(root) == 0 {
 				return nil, nil

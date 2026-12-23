@@ -3,6 +3,7 @@ package integration
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -46,7 +47,7 @@ func testManager(t *testing.T) (*Manager, fstest.MapFS) {
 }
 
 func TestInstallRepairAndUnregister(t *testing.T) {
-	for _, client := range []string{Codex, Claude} {
+	for _, client := range []string{Codex, Claude, Antigravity} {
 		t.Run(client, func(t *testing.T) {
 			m, skills := testManager(t)
 			ctx := t.Context()
@@ -55,8 +56,15 @@ func TestInstallRepairAndUnregister(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			if client == Antigravity {
+				root := filepath.Join(loc.Project, ".agents")
+				if !platform.SamePathFold(view.ConfigFile, filepath.Join(root, "mcp_config.json")) ||
+					!platform.SamePathFold(view.SkillDirectory, filepath.Join(root, "skills")) {
+					t.Fatalf("project paths: %s, %s", view.ConfigFile, view.SkillDirectory)
+				}
+			}
 			original := []byte("# retained\n[mcp_servers.other]\ncommand = 'my other tool'\n")
-			if client == Claude {
+			if client != Codex {
 				original = []byte(`{"mcpServers":{"other":{"command":"my other tool"}},"keep":123456789123456789}`)
 			}
 			if err := os.MkdirAll(filepath.Dir(view.ConfigFile), 0700); err != nil {
@@ -129,8 +137,140 @@ func TestInstallRepairAndUnregister(t *testing.T) {
 	}
 }
 
+func TestAntigravityScopes(t *testing.T) {
+	m, _ := testManager(t)
+	loc := Location{Client: Antigravity}
+	t.Setenv("PATHEXT", ".EXE")
+	cli := filepath.Join(m.home, "agy.exe")
+	if err := os.WriteFile(cli, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Save(t.Context(), Config{Location: loc, MCP: true, Skills: CoreSkills()}); err != nil {
+		t.Fatal(err)
+	}
+	view, err := m.Inspect(t.Context(), loc)
+	if err != nil || !platform.SamePathFold(view.CLI, cli) || view.Server != Installed {
+		t.Fatalf("registration: %+v, %v", view, err)
+	}
+
+	root := filepath.Join(m.home, ".gemini", "config")
+	if _, err := os.Stat(filepath.Join(root, "skills", "xxmi-runtime", "SKILL.md")); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(root, "mcp_config.json")
+	userID := antigravityRegistrationID(t, path, "xxmi")
+	project := Location{Client: Antigravity, Project: t.TempDir()}
+	cfg := Config{Location: project, MCP: true, Permissions: gamemcp.Permissions{Read: true}}
+	if _, err := m.Save(t.Context(), cfg); err != nil {
+		t.Fatal(err)
+	}
+	projectPath := filepath.Join(project.Project, ".agents", "mcp_config.json")
+	projectID := antigravityRegistrationID(t, projectPath, "xxmi-project")
+	userTools, err := m.server.TestLocal(t.Context(), userID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	projectTools, err := m.server.TestLocal(t.Context(), projectID)
+	if err != nil || projectTools <= userTools {
+		t.Fatalf("read access not isolated: user=%d project=%d, %v", userTools, projectTools, err)
+	}
+
+	if _, err := m.Save(t.Context(), Config{Location: loc}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("generated configuration retained: %v", err)
+	}
+	if _, err := m.server.TestLocal(t.Context(), projectID); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func antigravityRegistrationID(t *testing.T, path, name string) string {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var config struct {
+		Servers map[string]struct {
+			Command string   `json:"command"`
+			Args    []string `json:"args"`
+		} `json:"mcpServers"`
+	}
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&config); err != nil {
+		t.Fatal(err)
+	}
+
+	if len(config.Servers) != 1 {
+		t.Fatalf("expected only %s in %s", name, data)
+	}
+	entry := config.Servers[name]
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !platform.SamePathFold(entry.Command, exe) || len(entry.Args) != 2 || entry.Args[0] != gamemcp.StdioFlag {
+		t.Fatalf("expected stdio server %s in %s", name, data)
+	}
+	return entry.Args[1]
+}
+
+func TestAntigravityLegacyProject(t *testing.T) {
+	m, _ := testManager(t)
+	ctx := t.Context()
+	loc := Location{Client: Antigravity, Project: m.home}
+	cfg := Config{Location: loc, MCP: true}
+	if _, err := m.Save(ctx, cfg); err != nil {
+		t.Fatal(err)
+	}
+	_, r := m.find(loc)
+	path := r.Destination.Config
+	writeConfig := func(servers map[string]command) []byte {
+		t.Helper()
+		data, err := json.Marshal(map[string]map[string]command{"mcpServers": servers})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, data, 0600); err != nil {
+			t.Fatal(err)
+		}
+		return data
+	}
+
+	original := writeConfig(map[string]command{"xxmi": r.command(), "xxmi-project": {Command: "custom"}})
+	if _, err := m.Save(ctx, cfg); err == nil {
+		t.Fatal("accepted an occupied project server name")
+	}
+	if after, err := os.ReadFile(path); err != nil || !bytes.Equal(original, after) {
+		t.Fatalf("changed conflicting configuration: %s, %v", after, err)
+	}
+
+	writeConfig(map[string]command{"xxmi": r.command()})
+	view, err := m.Inspect(ctx, loc)
+	if err != nil || view.Server != Update {
+		t.Fatalf("legacy server: %s, %v", view.Server, err)
+	}
+	if _, err := m.Save(ctx, cfg); err != nil {
+		t.Fatal(err)
+	}
+	if id := antigravityRegistrationID(t, path, "xxmi-project"); id != r.ID {
+		t.Fatalf("registration ID changed from %s to %s", r.ID, id)
+	}
+
+	writeConfig(map[string]command{"xxmi": r.command()})
+	if _, err := m.Save(ctx, Config{Location: loc}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("legacy configuration retained: %v", err)
+	}
+}
+
 func TestRegistrationConflict(t *testing.T) {
-	for _, client := range []string{Codex, Claude} {
+	for _, client := range []string{Codex, Claude, Antigravity} {
 		t.Run(client, func(t *testing.T) {
 			m, _ := testManager(t)
 			ctx := t.Context()
@@ -140,7 +280,7 @@ func TestRegistrationConflict(t *testing.T) {
 				t.Fatal(err)
 			}
 			original := []byte("[mcp_servers.xxmi]\ncommand = 'custom'\n")
-			if client == Claude {
+			if client != Codex {
 				original = []byte(`{"mcpServers":{"xxmi":{"command":"custom"}}}`)
 			}
 			if err := os.MkdirAll(filepath.Dir(view.ConfigFile), 0700); err != nil {

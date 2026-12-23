@@ -20,11 +20,15 @@ Models with image input accept up to four images per message (5 MB each). Remove
 
 **Revert to here** rewinds the conversation only. It does **not** restore edited files. **Share for training** is optional and sends the conversation, reasoning, tool inputs and results, images and session metadata to Nahida when you consent.
 
-## Connect Codex or Claude Code to XXMI
+## Connect an agent to XXMI
 
 ### Managed connections
 
-In **Settings → Nahida Agent → XXMI agent integrations**, select Nahida Agent, Codex or Claude Code. Choose a user or project scope for external clients. Check the paths, select XXMI MCP, permissions and skills, then choose **Apply**. Keep Desktop running. Restart the external client and approve the project configuration if prompted. **Test connection** checks Desktop's endpoint. Refresh to see actual sessions.
+In **Settings → Nahida Agent → XXMI agent integrations**, select Nahida Agent, Codex, Claude Code or Antigravity. Choose a user or project scope for external clients. Check the paths, select XXMI MCP, permissions and skills, then choose **Apply**. Keep Desktop running. Restart the external client and approve the project configuration if prompted. **Test connection** checks Desktop's endpoint. Refresh to see actual sessions.
+
+[Antigravity](https://antigravity.google/docs/mcp/) stores `mcp_config.json` and the `skills` folder in `~/.gemini/config/` for the current user or in the project's `.agents/` folder. If Codex already manages the project's XXMI skills, enable only XXMI MCP for Antigravity. Both clients read `.agents/skills/`.
+
+Desktop registers `xxmi` for the current user and `xxmi-project` for the project. Both servers can be active at the same time. To rename an existing `xxmi` project registration managed by Desktop, select the project, choose **Apply**, then restart Antigravity.
 
 Nahida Agent includes all skills and connects in memory. Each external registration launches Desktop in stdio mode under the same Windows account with separate permissions. Project settings contain a local executable path and registration ID. Review them before sharing. If you have an existing `xxmi` entry, install just the skills.
 

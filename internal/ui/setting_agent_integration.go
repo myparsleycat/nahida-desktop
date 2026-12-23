@@ -130,6 +130,7 @@ func (s *Shell) integrationSettings() *fairy.El {
 		{Label: T("page.agent.title"), Value: gamemcp.Builtin},
 		{Label: "Codex", Value: integration.Codex},
 		{Label: "Claude Code", Value: integration.Claude},
+		{Label: "Antigravity", Value: integration.Antigravity},
 	}
 	rows := []*fairy.El{fairy.Row(
 		kit.Select("settings.agent.link-client", loc.Client, clients, func(client string) { s.inspectIntegration(integration.Location{Client: client}) }, disabled).

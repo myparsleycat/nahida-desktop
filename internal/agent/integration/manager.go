@@ -26,9 +26,10 @@ import (
 )
 
 const (
-	Codex    = "codex"
-	Claude   = "claude"
-	storeKey = "agent.xxmi.integrations"
+	Codex       = "codex"
+	Claude      = "claude"
+	Antigravity = "antigravity"
+	storeKey    = "agent.xxmi.integrations"
 )
 
 type State string
@@ -209,7 +210,12 @@ func (m *Manager) Inspect(ctx context.Context, loc Location) (Status, error) {
 	if index >= 0 && !r.Destination.same(paths) {
 		return view, errors.New("agent configuration location changed")
 	}
-	view.CLI, _ = exec.LookPath(loc.Client)
+	if loc.Client == Antigravity {
+		view.CLI, _ = exec.LookPath("agy")
+	}
+	if view.CLI == "" {
+		view.CLI, _ = exec.LookPath(loc.Client)
+	}
 	release, err := diskio.AcquireDir(ctx, filepath.Dir(paths.Config), paths.Skills)
 	if err != nil {
 		return view, err
@@ -429,7 +435,7 @@ func (plan *installationPlan) server(path string, old registration, next *regist
 			return err
 		}
 		next.CreatedConfig = next.MCP && (data == nil || old.CreatedConfig)
-		if next.Client == Claude && next.MCP {
+		if next.Client != Codex && next.MCP {
 			var root map[string]json.RawMessage
 			if data != nil {
 				if err := json.Unmarshal(data, &root); err != nil {
