@@ -22,7 +22,17 @@
 
 ## 从 Codex 或 Claude Code 连接 XXMI
 
-1. 在**设置 → Nahida Agent → XXMI MCP 服务器**中启用服务器，选择权限并单击**应用**。服务器默认关闭，使用该令牌的所有客户端均获得相同的权限。
+### 代理集成
+
+在**设置 → Nahida Agent → XXMI 代理集成**中选择 Nahida Agent、Codex 或 Claude Code。外部客户端可选择当前用户的所有项目或指定项目文件夹。确认路径，选择 XXMI MCP、权限和技能后单击**应用**。保持 Desktop 运行，重启外部客户端并按提示批准项目配置。连接测试用于检查 Desktop 响应，刷新状态可查看实际连接数。
+
+内置代理直接在内存中连接。外部客户端通过同一 Windows 账户以标准输入输出模式启动 Desktop。每项集成都有独立权限。项目配置包含本地可执行文件路径和注册 ID，共享前请先检查。已有的 `xxmi` 配置会保留，也可以仅安装技能。
+
+五项核心技能涵盖运行时诊断、帧捕获、资源分析、性能分析和修改验证。自动更新在 Desktop 启动时执行。单击**应用**可恢复缺失文件或修复启动路径。**取消注册**会保留修改过的文件。无法读取配置时，可选择**删除集成记录**以撤销权限并保留文件。
+
+### 手动 HTTP 连接
+
+1. 在**设置 → Nahida Agent → XXMI MCP 手动连接 (HTTP)**中启用服务器，选择权限并单击**应用**。服务器默认关闭，使用该令牌的所有客户端均获得相同的权限。
 2. 单击**复制令牌**，在启动客户端的环境中设置 `NAHIDA_MCP_TOKEN`。请勿将令牌粘贴到项目文件或对话中。
 3. 将复制的 [Codex 配置](https://developers.openai.com/codex/mcp/) 添加到 `~/.codex/config.toml`，或将 [Claude Code 配置](https://code.claude.com/docs/en/mcp) 合并到项目的 `.mcp.json`。重启客户端并调用 `xxmi_get_access` 检查权限。
 

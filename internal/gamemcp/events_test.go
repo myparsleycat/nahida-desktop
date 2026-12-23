@@ -73,6 +73,51 @@ func TestFirstSampleBeforeSubscribeReturns(t *testing.T) {
 	}
 }
 
+func TestBuiltinSessionOwnership(t *testing.T) {
+	game := &gameFixture{
+		state: gamelink.State{
+			PID:     42,
+			Session: gamelink.SessionID{PID: 42, Generation: 1},
+			Status:  gamelink.StatusConnected,
+			Info:    gamelink.HelloReply{Capabilities: gamelink.CapabilityTrial | gamelink.CapabilityVars},
+		},
+	}
+	s := &Service{games: gamecontrol.New(game, game, nil)}
+	defer s.Close()
+	if err := s.OpenLocal(Builtin, Permissions{Read: true, Control: true}); err != nil {
+		t.Fatal(err)
+	}
+	a, err := s.ConnectBuiltin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = a.Close() }()
+	b, err := s.ConnectBuiltin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = b.Close() }()
+	id := invoke[sessionList](t, a, "xxmi_list_sessions", struct{}{}).Sessions[0].ID
+	in := preview{
+		assignments: assignments{target: target{id}, Variables: []assignment{{Name: "$a", Value: 3}}},
+		DurationMS:  30000,
+	}
+	trial := invoke[trialState](t, a, "xxmi_begin_trial", in)
+	reply, err := b.CallTool(
+		t.Context(),
+		&mcp.CallToolParams{Name: "xxmi_end_trial", Arguments: endTrial{target{id}, trial.Trial}},
+	)
+	if err != nil || !reply.IsError {
+		t.Fatalf("foreign trial released: %v, %v", reply, err)
+	}
+	s.CloseLocal(Builtin)
+	game.mu.Lock()
+	defer game.mu.Unlock()
+	if game.trial != 0 {
+		t.Fatal("revoked trial was not restored")
+	}
+}
+
 func TestSharedWatchAndTrialOwnership(t *testing.T) {
 	var lc net.ListenConfig
 	listener, err := lc.Listen(t.Context(), "tcp", "127.0.0.1:0")
@@ -89,7 +134,7 @@ func TestSharedWatchAndTrialOwnership(t *testing.T) {
 			},
 		},
 	}
-	ep := serve(
+	ep := serve(t,
 		listener,
 		profile{Config: Config{Permissions: Permissions{Read: true, Control: true}}, Token: "fixture"},
 		gamecontrol.New(game, game, nil),

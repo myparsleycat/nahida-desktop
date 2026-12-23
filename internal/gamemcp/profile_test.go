@@ -55,7 +55,7 @@ func TestProfilePages(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ep := serve(
+	ep := serve(t,
 		listener,
 		profile{Config: Config{Permissions: Permissions{Profile: true}}, Token: "fixture"},
 		gamecontrol.New(game, game, nil),

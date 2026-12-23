@@ -58,7 +58,7 @@ Read [references/source-troubleshooting-guide.md](references/source-troubleshoot
 ## 2. Check compatible fixers when the symptom suggests an update
 
 - Use a compatible built-in fixer dry run when the evidence suggests stale hashes, a game/importer update, or a known structural migration. Do not use it as a prerequisite for a deterministic local INI edit.
-- Call the known read-only `tools.inspect_fixes` action directly. Use `list_desktop_actions` only if the needed action is unknown, and filter discovery by the relevant domain or query instead of listing the full catalog.
+- When available, call the read-only `tools.inspect_fixes` action directly. Use `list_desktop_actions` only if the needed action is unknown, and filter discovery by the relevant domain or query instead of listing the full catalog.
 - Do not run a mutating fixer merely to diagnose the mod.
 - If the dry run reports a required fix, explain the result and affected files. Run the reported fixer only when it is appropriate to the user's requested change.
 - If no compatible fixer is available, continue with inspection. Never search for, download, or execute an external fix script.
@@ -77,6 +77,8 @@ Load `ini-editing`, then inspect every active path relevant to the symptom:
 Do not delete cache, ShaderFixes, or configuration files. If an external cleanup or in-game reload is a useful test, describe it as a reversible manual experiment and state what each outcome would mean.
 
 ## 4. Escalate from static files to runtime evidence
+
+When the XXMI MCP tools are available, use the connected game identified by `xxmi_list_sessions`. Prefer `xxmi_reload_config` with a subsequent diagnostics check to simulated reload keys. Use the xxmi-runtime, xxmi-frame-analysis and xxmi-validation skills when installed. Client namespaces may precede tool names. In an external client without Nahida Desktop actions, use available file and MCP tools within the authorized scope. Never infer an action succeeded from its absence.
 
 A syntactically correct patch is not proof that the edited path executed. If a focused trial patch produces no visible change after the appropriate reload, do not stack more speculative edits on top of it. Confirm that the patch is present on disk, record the unchanged result, revert the rejected trial when it is no longer useful, and determine whether the edited override, branch, command list, shader, and draw actually ran.
 
@@ -108,7 +110,7 @@ Change one variable per test and keep a record of the enabled set. A successful 
 
 State the observed evidence, rejected hypotheses, most likely cause, remaining uncertainty, and smallest next test. For an authorized edit, explain the exact render path or reference being changed and preserve a straightforward rollback. Re-read every changed region. Once a sufficient fix has been applied and verified in the files, stop unrelated tool use and perform or request only the necessary runtime check.
 
-Use `F10` first for ordinary INI/resource changes when the importer supports reloading them. Require a full game-process restart when the diagnostic feature or shader source is initialized only on first load, when an importer or DLL changed, or when runtime evidence shows that reload did not refresh the relevant state. Do not require restarting the XXMI application when restarting only the game process is sufficient.
+When `xxmi_reload_config` is unavailable, check the importer's configured reload key. Use `F10` first for ordinary INI/resource changes if it is the active binding. Require a full game-process restart when the diagnostic feature or shader source is initialized only on first load, when an importer or DLL changed, or when runtime evidence shows that reload did not refresh the relevant state. Do not require restarting the XXMI application when restarting only the game process is sufficient.
 
 After the user or a captured screen confirms the fix, restore every temporary diagnostic setting. Clean up only artifacts that the current diagnostic session recorded as its own. Preserve the working mod, the final patch, a straightforward original backup, pre-existing ShaderFixes and caches, and any generated file that changed after creation. Report what was restored, removed, and retained.
 

@@ -129,6 +129,7 @@ func (rt *runtime) runStartupWork(ctx context.Context) {
 		{"game-link", rt.startGameLink},
 		{"blender-link", rt.startBlenderLink},
 		{"game-mcp", rt.gameMCP.Start},
+		{"agent-integrations", rt.agent.Integrations.Start},
 	})
 	if ctx.Err() != nil {
 		return

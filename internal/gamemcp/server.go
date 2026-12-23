@@ -24,8 +24,12 @@ type endpoint struct {
 	err       error
 }
 
-func serve(listener net.Listener, p profile, games *gamecontrol.Controller) *endpoint {
-	ctx, cancel := context.WithCancel(context.Background())
+func newServer(
+	ctx context.Context,
+	permissions Permissions,
+	games *gamecontrol.Controller,
+	monitor *gamecontrol.Monitor,
+) (*mcp.Server, *resources) {
 	server := mcp.NewServer(
 		&mcp.Implementation{Name: "nahida-xxmi", Version: platform.AppVersion},
 		&mcp.ServerOptions{
@@ -59,16 +63,23 @@ func serve(listener net.Listener, p profile, games *gamecontrol.Controller) *end
 		Description: "List the permissions granted by Nahida Desktop for this connection.",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
 	}, func(context.Context, *mcp.CallToolRequest, struct{}) (*mcp.CallToolResult, Permissions, error) {
-		return nil, p.Config.Permissions, nil
+		return nil, permissions, nil
 	})
 
-	bindGameTools(server, games, p.Config.Permissions)
-	ep := &endpoint{server: server, cancel: cancel, done: make(chan struct{})}
-	if p.Config.Permissions.Read || p.Config.Permissions.Control || p.Config.Permissions.Analysis ||
-		p.Config.Permissions.Profile || p.Config.Permissions.Screen {
-		ep.resources = &resources{monitor: games.Monitor(ctx)}
-		ep.resources.bind(server, p.Config.Permissions)
+	bindGameTools(server, games, permissions)
+	var res *resources
+	if permissions.Read || permissions.Control || permissions.Analysis ||
+		permissions.Profile || permissions.Screen {
+		res = &resources{monitor: monitor}
+		res.bind(server, permissions)
 	}
+	return server, res
+}
+
+func (s *Service) serve(listener net.Listener, p profile) *endpoint {
+	ctx, cancel := context.WithCancel(context.Background())
+	server, res := newServer(ctx, p.Config.Permissions, s.games, s.sharedMonitor())
+	ep := &endpoint{server: server, resources: res, cancel: cancel, done: make(chan struct{})}
 	getServer := func(*http.Request) *mcp.Server { return server }
 	opts := mcp.StreamableHTTPOptions{
 		SessionTimeout:               15 * time.Minute,
@@ -141,6 +152,6 @@ func (ep *endpoint) close() {
 	}
 	if ep.resources != nil {
 		ep.resources.clients.Wait()
-		ep.resources.monitor.Close()
+		ep.resources.monitor.Release(gamecontrol.StatelessOwner)
 	}
 }

@@ -154,7 +154,7 @@ func gameClient(t *testing.T, game *gameFixture, permissions Permissions) *mcp.C
 	if err != nil {
 		t.Fatal(err)
 	}
-	ep := serve(
+	ep := serve(t,
 		listener,
 		profile{Config: Config{Permissions: permissions}, Token: "fixture"},
 		gamecontrol.New(game, game, nil),

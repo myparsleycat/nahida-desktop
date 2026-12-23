@@ -11,6 +11,8 @@ Use for missing bands of hair or cloth, abrupt transparency, alpha cutouts, and 
 
 Compare the user's on/off screenshots under the same pose, camera, and lighting. Trace the active INI condition through draw commands, resource definitions, texture slots, and invoked command lists. Distinguish geometry/animation changes from pixel discard, depth, draw-range, or composition changes. Do not assume a resource called Alpha uses its alpha channel.
 
+For captured DDS resources, use the available XXMI MCP tools to locate the actual draw, search its bindings and preview individual channels. Follow xxmi-resource-analysis when installed. The Desktop actions below apply when exposed by Nahida Agent. In external clients use equivalent available evidence and report any missing measurements. Resolve linked skill references relative to the installed skill directory.
+
 Use `tools.inspect_dds` on the actual bound mask, then `tools.preview_dds` for the relevant channels. Discover these exact action schemas with `list_desktop_actions`, not the entire catalog. Inspection reports stored base-mip bytes, dimensions, format, mip count, SHA256, and a **conditional** sRGB-to-8-bit quantization model. Neither a histogram nor a CPU simulation establishes the live render-target format.
 
 Identify the active importer and the actual consumer of each texture channel before interpreting its values. Color textures, normal maps, effect masks, and alpha cutouts have different contracts. A filename, sRGB format, nonzero red, or transparency symptom does not establish those contracts. The inspector's redQuantizationRisk is only a numerical model, not a generic diagnosis or a reason to modify red.

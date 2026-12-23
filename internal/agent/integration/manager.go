@@ -1,0 +1,491 @@
+package integration
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"nahida.live/desktop/internal/db"
+	"nahida.live/desktop/internal/diskio"
+	"nahida.live/desktop/internal/gamemcp"
+	"nahida.live/desktop/internal/platform"
+)
+
+const (
+	Codex    = "codex"
+	Claude   = "claude"
+	storeKey = "agent.xxmi.integrations"
+)
+
+type State string
+
+const (
+	Missing   State = "missing"
+	Installed State = "installed"
+	Update    State = "update"
+	Conflict  State = "conflict"
+)
+
+type Config struct {
+	Location
+	MCP         bool
+	Permissions gamemcp.Permissions
+	Skills      []string
+	AutoUpdate  bool
+}
+
+type registration struct {
+	Config
+	Destination   paths
+	ID            string
+	Executable    string
+	CreatedConfig bool
+	CreatedTable  bool
+	Directories   []string
+	Files         map[string][32]byte
+}
+
+type Status struct {
+	Config
+	Managed        bool
+	Server         State
+	Running        bool
+	Connections    int
+	CLI            string
+	ConfigFile     string
+	SkillDirectory string
+	States         map[string]State
+	Projects       []string
+}
+
+type Manager struct {
+	mu                          sync.Mutex
+	store                       db.AppStateStore
+	server                      *gamemcp.Service
+	home, codexHome, claudeHome string
+	skills                      fs.FS
+	records                     []registration
+	ready                       bool
+}
+
+func New(store db.AppStateStore, server *gamemcp.Service, skills fs.FS, home string) *Manager {
+	return &Manager{
+		store:      store,
+		server:     server,
+		skills:     skills,
+		home:       home,
+		codexHome:  os.Getenv("CODEX_HOME"),
+		claudeHome: os.Getenv("CLAUDE_CONFIG_DIR"),
+	}
+}
+
+func (m *Manager) ConnectBuiltin(ctx context.Context) (*mcp.ClientSession, error) {
+	return m.server.ConnectBuiltin(ctx)
+}
+
+func (m *Manager) Start(ctx context.Context) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	data, err := m.store.GetValue(ctx, storeKey)
+	if err != nil {
+		return err
+	}
+	if data != nil {
+		if err := json.Unmarshal([]byte(*data), &m.records); err != nil {
+			return err
+		}
+	}
+	m.ready = true
+	var failures []error
+	for _, r := range slices.Clone(m.records) {
+		if r.MCP {
+			enabled := r.Client == gamemcp.Builtin
+			if !enabled {
+				paths, err := m.paths(r.Location)
+				if err != nil {
+					failures = append(failures, err)
+					continue
+				}
+				if !r.Destination.same(paths) {
+					continue
+				}
+				state, err := serverState(paths.Config, r)
+				if err != nil {
+					failures = append(failures, err)
+					continue
+				}
+				enabled = state == Installed
+			}
+			if enabled {
+				if err := m.server.OpenLocal(r.ID, r.Permissions); err != nil {
+					failures = append(failures, err)
+				}
+			}
+		}
+		if r.AutoUpdate && len(r.Skills) > 0 {
+			if _, err := m.save(ctx, r.Config, true); err != nil {
+				failures = append(failures, err)
+			}
+		}
+	}
+	return errors.Join(failures...)
+}
+
+func (m *Manager) find(loc Location) (int, registration) {
+	for i, r := range m.records {
+		if r.Client == loc.Client &&
+			(r.Project == "" && loc.Project == "" || platform.SamePathFold(r.Project, loc.Project)) {
+			return i, r
+		}
+	}
+	return -1, registration{Config: Config{Location: loc, Permissions: gamemcp.Permissions{Read: true}}}
+}
+
+func serverState(path string, r registration) (State, error) {
+	data, err := readFile(path)
+	if err != nil {
+		return Conflict, err
+	}
+	state, err := configState(data, r)
+	if err != nil || state != Installed {
+		return state, err
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		return Conflict, err
+	}
+	if !platform.SamePathFold(exe, r.Executable) {
+		return Update, nil
+	}
+	return Installed, nil
+}
+
+func (m *Manager) Inspect(ctx context.Context, loc Location) (Status, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if !m.ready {
+		return Status{}, errors.New("XXMI integrations could not be loaded")
+	}
+	paths, err := m.paths(loc)
+	if err != nil {
+		return Status{}, err
+	}
+	index, r := m.find(loc)
+	view := Status{
+		Config:         r.Config,
+		Managed:        index >= 0,
+		ConfigFile:     paths.Config,
+		SkillDirectory: paths.Skills,
+		Server:         Missing,
+		States:         map[string]State{},
+	}
+	view.Skills = slices.Clone(r.Skills)
+	view.Running, view.Connections = m.server.LocalStatus(r.ID)
+	if loc.Client == gamemcp.Builtin {
+		if r.MCP {
+			view.Server = Installed
+		}
+		return view, nil
+	}
+	for _, item := range m.records {
+		if item.Client == loc.Client && item.Project != "" {
+			view.Projects = append(view.Projects, item.Project)
+		}
+	}
+	if index >= 0 && !r.Destination.same(paths) {
+		return view, errors.New("agent configuration location changed")
+	}
+	view.CLI, _ = exec.LookPath(loc.Client)
+	release, err := diskio.AcquireDir(ctx, filepath.Dir(paths.Config), paths.Skills)
+	if err != nil {
+		return view, err
+	}
+	defer release()
+	view.Server, err = serverState(paths.Config, r)
+	if err != nil {
+		return view, err
+	}
+	for _, skill := range Skills() {
+		state, _, err := m.skill(paths.Skills, skill, r)
+		if err != nil {
+			return view, err
+		}
+		view.States[skill] = state
+	}
+	return view, nil
+}
+
+func (m *Manager) Test(ctx context.Context, loc Location) (int, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	_, r := m.find(loc)
+	if !r.MCP {
+		return 0, errors.New("XXMI integration is disabled")
+	}
+	return m.server.TestLocal(ctx, r.ID)
+}
+
+func (m *Manager) Forget(ctx context.Context, loc Location) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if !m.ready {
+		return errors.New("XXMI integrations could not be loaded")
+	}
+	i, r := m.find(loc)
+	if i < 0 {
+		return nil
+	}
+	rows := slices.Delete(slices.Clone(m.records), i, i+1)
+	if err := m.persist(ctx, rows); err != nil {
+		return err
+	}
+	m.server.CloseLocal(r.ID)
+	m.records = rows
+	return nil
+}
+
+func (m *Manager) persist(ctx context.Context, rows []registration) error {
+	data, err := json.Marshal(rows)
+	if err != nil {
+		return err
+	}
+	return m.store.Upsert(ctx, storeKey, string(data), time.Now().UTC().Format(time.RFC3339Nano))
+}
+
+func (m *Manager) Save(ctx context.Context, c Config) ([]string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.save(ctx, c, false)
+}
+
+func (m *Manager) save(ctx context.Context, c Config, automatic bool) ([]string, error) {
+	if !m.ready {
+		return nil, errors.New("XXMI integrations could not be loaded")
+	}
+	paths, err := m.paths(c.Location)
+	if err != nil {
+		return nil, err
+	}
+	i, old := m.find(c.Location)
+	removing := !c.MCP && len(c.Skills) == 0
+	if i < 0 && removing {
+		return nil, nil
+	}
+	builtin := c.Client == gamemcp.Builtin
+	if builtin && len(c.Skills) > 0 {
+		return nil, errors.New("built-in agent bundles all skills")
+	}
+	for _, name := range c.Skills {
+		if !slices.Contains(Skills(), name) {
+			return nil, errors.New("unknown XXMI skill")
+		}
+	}
+	if len(c.Skills) == 0 {
+		c.AutoUpdate = false
+	}
+	c.Skills = slices.Clone(c.Skills)
+	next := registration{
+		Config:        c,
+		Destination:   paths,
+		ID:            old.ID,
+		Files:         make(map[string][32]byte),
+		Executable:    old.Executable,
+		CreatedConfig: old.CreatedConfig,
+	}
+	if next.ID == "" || c.MCP && !old.MCP {
+		next.ID = uuid.NewString()
+	}
+	if builtin {
+		next.ID = gamemcp.Builtin
+	}
+	var plan installationPlan
+	if !builtin {
+		if i >= 0 && !old.Destination.same(paths) {
+			return nil, errors.New("agent configuration location changed")
+		}
+		release, err := diskio.AcquireDir(ctx, filepath.Dir(paths.Config), paths.Skills)
+		if err != nil {
+			return nil, err
+		}
+		defer release()
+		if c.Project != "" && !removing {
+			if info, err := os.Stat(c.Project); err != nil || !info.IsDir() {
+				return nil, errors.New("project folder is unavailable")
+			}
+		}
+		if !automatic && (old.MCP || c.MCP) {
+			if err := plan.server(paths.Config, old, &next); err != nil {
+				return nil, err
+			}
+		}
+		if err := plan.skills(m, paths.Skills, old, &next); err != nil {
+			return nil, err
+		}
+	}
+	if automatic && len(plan.changes) == 0 {
+		return plan.kept, nil
+	}
+	var stale []string
+	err = apply(ctx, plan.changes, func(created []string) error {
+		if !builtin {
+			next.Directories, stale = next.skillDirectories(append(slices.Clone(old.Directories), created...))
+		}
+		return m.commit(ctx, i, old, next, automatic, removing)
+	})
+	if err == nil {
+		removeEmpty(stale)
+	}
+	return plan.kept, err
+}
+
+func (r registration) skillDirectories(dirs []string) (keep, stale []string) {
+	root := r.Destination.Skills
+	for _, dir := range dirs {
+		if !platform.SameOrChildPath(root, dir) {
+			continue
+		}
+		if slices.ContainsFunc(r.Skills, func(name string) bool {
+			return platform.SameOrChildPath(filepath.Join(root, name), dir) || platform.SamePathFold(dir, root)
+		}) {
+			if !slices.Contains(keep, dir) {
+				keep = append(keep, dir)
+			}
+		} else {
+			stale = append(stale, dir)
+		}
+	}
+	return keep, stale
+}
+
+func (m *Manager) commit(ctx context.Context, i int, old, next registration, automatic, removing bool) error {
+	rows := slices.Clone(m.records)
+	switch {
+	case removing:
+		rows = slices.Delete(rows, i, i+1)
+	case i < 0:
+		rows = append(rows, next)
+	default:
+		rows[i] = next
+	}
+	running, _ := m.server.LocalStatus(old.ID)
+	if !automatic && next.MCP {
+		if err := m.server.OpenLocal(next.ID, next.Permissions); err != nil {
+			if running {
+				return errors.Join(err, m.server.OpenLocal(old.ID, old.Permissions))
+			}
+			return err
+		}
+	}
+	if err := m.persist(ctx, rows); err != nil {
+		if !automatic && next.MCP {
+			if running {
+				return errors.Join(err, m.server.OpenLocal(old.ID, old.Permissions))
+			}
+			m.server.CloseLocal(next.ID)
+		}
+		return err
+	}
+	if !next.MCP && old.MCP {
+		m.server.CloseLocal(old.ID)
+	}
+	m.records = rows
+	return nil
+}
+
+type installationPlan struct {
+	changes []change
+	kept    []string
+}
+
+func (plan *installationPlan) server(path string, old registration, next *registration) error {
+	data, err := readFile(path)
+	if err != nil {
+		return err
+	}
+	state, err := configState(data, old)
+	if err != nil {
+		return err
+	}
+	if state == Conflict && !next.MCP {
+		plan.kept = append(plan.kept, path)
+	} else {
+		next.Executable, err = os.Executable()
+		if err != nil {
+			return err
+		}
+		next.CreatedConfig = next.MCP && (data == nil || old.CreatedConfig)
+		if next.Client == Claude && next.MCP {
+			var root map[string]json.RawMessage
+			if data != nil {
+				if err := json.Unmarshal(data, &root); err != nil {
+					return err
+				}
+			}
+			next.CreatedTable = old.CreatedTable || root["mcpServers"] == nil
+		}
+		updated, err := editConfig(data, old, *next, state)
+		if err != nil {
+			return err
+		}
+		if !bytes.Equal(data, updated) || (data == nil) != (updated == nil) {
+			plan.changes = append(plan.changes, change{path, data, updated})
+		}
+	}
+	return nil
+}
+
+func (plan *installationPlan) skills(m *Manager, dir string, old registration, next *registration) error {
+	for _, name := range Skills() {
+		selected := slices.Contains(next.Skills, name)
+		if !selected && !slices.Contains(old.Skills, name) {
+			continue
+		}
+		state, files, err := m.skill(dir, name, old)
+		if err != nil {
+			return err
+		}
+		if selected && state == Conflict {
+			if !slices.Contains(old.Skills, name) {
+				return fmt.Errorf("skill already exists: %s", name)
+			}
+			plan.kept = append(plan.kept, name)
+			for path, hash := range old.Files {
+				if strings.HasPrefix(path, name+"/") {
+					next.Files[path] = hash
+				}
+			}
+			continue
+		}
+		for path, file := range files {
+			if !selected || file.after == nil {
+				if hash, managed := old.Files[path]; !managed || file.before == nil {
+					continue
+				} else if sha256.Sum256(file.before) != hash {
+					plan.kept = append(plan.kept, file.path)
+					continue
+				}
+				file.after = nil
+			} else {
+				next.Files[path] = sha256.Sum256(file.after)
+			}
+			if !bytes.Equal(file.before, file.after) || (file.before == nil) != (file.after == nil) {
+				plan.changes = append(plan.changes, file)
+			}
+		}
+	}
+	return nil
+}

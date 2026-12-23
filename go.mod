@@ -21,12 +21,14 @@ require (
 	github.com/myparsleycat/ddsutil v0.4.0
 	github.com/myparsleycat/fairy v0.1.49
 	github.com/openai/openai-go v1.12.0
+	github.com/pelletier/go-toml/v2 v2.4.3
 	github.com/rodrigocfd/windigo v0.2.7
 	github.com/samber/lo v1.53.0
 	github.com/sigstore/sigstore v1.11.4
 	github.com/sigstore/sigstore-go v1.4.1
 	github.com/syndtr/goleveldb v1.0.1-0.20220721030215-126854af5e6d
 	github.com/theupdateframework/go-tuf/v2 v2.6.0
+	github.com/tidwall/sjson v1.2.5
 	github.com/x448/float16 v0.8.4
 	github.com/zeebo/blake3 v0.2.4
 	golang.org/x/arch v0.30.0
@@ -120,7 +122,6 @@ require (
 	github.com/tidwall/gjson v1.18.0 // indirect
 	github.com/tidwall/match v1.1.1 // indirect
 	github.com/tidwall/pretty v1.2.1 // indirect
-	github.com/tidwall/sjson v1.2.5 // indirect
 	github.com/transparency-dev/formats v0.1.1 // indirect
 	github.com/transparency-dev/merkle v0.0.2 // indirect
 	github.com/ulikunitz/xz v0.5.15 // indirect

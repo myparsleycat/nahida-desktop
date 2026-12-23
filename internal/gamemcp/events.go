@@ -12,6 +12,13 @@ import (
 	"nahida.live/desktop/internal/gamelink"
 )
 
+func sessionOwner(session *mcp.ServerSession) string {
+	if id := session.ID(); id != "" {
+		return id
+	}
+	return gamecontrol.StatelessOwner
+}
+
 type resources struct {
 	permissions Permissions
 	monitor     *gamecontrol.Monitor
@@ -31,9 +38,9 @@ func ownedTool[I, O any](
 		&mcp.Tool{Name: name, Description: description, Annotations: &mcp.ToolAnnotations{ReadOnlyHint: readOnly}},
 		func(ctx context.Context, req *mcp.CallToolRequest, in I) (*mcp.CallToolResult, O, error) {
 			session := req.Session
-			owner := session.ID()
+			owner := sessionOwner(session)
 			// Stateless transports have no disconnect signal. Their opaque handles expire independently.
-			if owner != "" {
+			if owner != gamecontrol.StatelessOwner {
 				if _, loaded := r.watching.LoadOrStore(session, true); !loaded {
 					r.clients.Go(func() {
 						_ = session.Wait()

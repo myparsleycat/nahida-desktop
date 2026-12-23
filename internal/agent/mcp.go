@@ -94,20 +94,12 @@ func (s *Service) openMCPRuntime(ctx context.Context, roots []SandboxRoot) (*mcp
 		return runtime, nil
 	}
 	definitions := make([]ToolDefinition, 0)
-	for _, row := range rows {
-		if !row.Enabled {
-			continue
-		}
-		session, connectErr := s.connectMCP(ctx, row, roots)
-		if connectErr != nil {
-			s.reportMCPError(connectErr, "connect", row)
-			continue
-		}
+	register := func(row db.AgentMCPServerRow, session *mcp.ClientSession) {
 		serverName := mcpName(row.Name)
 		if serverName == "" {
 			_ = session.Close()
 			s.reportMCPError(errors.New("server name normalizes to an empty identifier"), "register-server", row)
-			continue
+			return
 		}
 		if _, collision := runtime.servers[serverName]; collision {
 			_ = session.Close()
@@ -116,7 +108,7 @@ func (s *Service) openMCPRuntime(ctx context.Context, roots []SandboxRoot) (*mcp
 				"register-server",
 				row,
 			)
-			continue
+			return
 		}
 		runtime.sessions = append(runtime.sessions, session)
 		runtime.servers[serverName] = session
@@ -150,6 +142,26 @@ func (s *Service) openMCPRuntime(ctx context.Context, roots []SandboxRoot) (*mcp
 			}
 			cursor = result.NextCursor
 		}
+	}
+	if s.Integrations != nil {
+		row := db.AgentMCPServerRow{Name: "xxmi"}
+		session, err := s.Integrations.ConnectBuiltin(ctx)
+		if err != nil {
+			s.reportMCPError(err, "connect", row)
+		} else if session != nil {
+			register(row, session)
+		}
+	}
+	for _, row := range rows {
+		if !row.Enabled {
+			continue
+		}
+		session, connectErr := s.connectMCP(ctx, row, roots)
+		if connectErr != nil {
+			s.reportMCPError(connectErr, "connect", row)
+			continue
+		}
+		register(row, session)
 	}
 	if len(runtime.sessions) > 0 {
 		definitions = append(definitions, mcpBuiltInToolDefinitions()...)

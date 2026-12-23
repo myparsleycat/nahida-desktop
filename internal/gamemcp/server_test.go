@@ -18,6 +18,14 @@ import (
 	"nahida.live/desktop/internal/infra"
 )
 
+func serve(t *testing.T, listener net.Listener, p profile, games *gamecontrol.Controller) *endpoint {
+	t.Helper()
+	s := &Service{games: games}
+	ep := s.serve(listener, p)
+	t.Cleanup(s.monitor.Close)
+	return ep
+}
+
 type bearerTransport struct {
 	token string
 	base  *http.Transport

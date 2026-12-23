@@ -5,8 +5,77 @@ import (
 	"strings"
 	"testing"
 
+	"nahida.live/desktop/internal/agent/integration"
+	"nahida.live/desktop/internal/appdata"
 	"nahida.live/desktop/internal/db"
+	"nahida.live/desktop/internal/gamecontrol"
+	"nahida.live/desktop/internal/gamelink"
+	"nahida.live/desktop/internal/gamemcp"
 )
+
+func TestGameIntegrationScope(t *testing.T) {
+	ctx := t.Context()
+	home := t.TempDir()
+	store, err := appdata.Open(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client, err := db.New(filepath.Join(home, "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = client.Close() }()
+	if err := client.Reconcile(ctx); err != nil {
+		t.Fatal(err)
+	}
+	s := New(Options{})
+	if err := s.UseClient(ctx, client); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.UseAppData(store); err != nil {
+		t.Fatal(err)
+	}
+	game := gamemcp.New(client.AppState, gamecontrol.New(gamelink.NewManager(gamelink.Options{}), nil, nil))
+	defer game.Close()
+	s.UseGameMCP(client.AppState, game)
+	if err := s.Integrations.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	first, _ := s.openMCPRuntime(ctx, nil)
+	defer func() { _ = first.Close() }()
+	if len(first.tools) != 0 {
+		t.Fatal("XXMI enabled without consent")
+	}
+	cfg := integration.Config{
+		Location:    integration.Location{Client: gamemcp.Builtin},
+		MCP:         true,
+		Permissions: gamemcp.Permissions{Read: true},
+	}
+	if _, err := s.Integrations.Save(ctx, cfg); err != nil {
+		t.Fatal(err)
+	}
+	r, _ := s.openMCPRuntime(ctx, nil)
+	defer func() { _ = r.Close() }()
+	if _, ok := r.tools["mcp__xxmi__xxmi_set_variables"]; ok || game.Status().Running {
+		t.Fatal("read permission exposed control or HTTP")
+	}
+	call := ToolCall{Name: "mcp__xxmi__xxmi_list_sessions", Arguments: []byte("{}")}
+	if result, err := r.Call(ctx, call); err != nil || result.IsError {
+		t.Fatalf("session query: %v %v", result, err)
+	}
+	cfg.MCP = false
+	if _, err := s.Integrations.Save(ctx, cfg); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Call(ctx, call); err == nil {
+		t.Fatal("revoked connection still usable")
+	}
+	for _, name := range integration.Skills() {
+		if _, err := s.skills.Load(name, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
 
 func TestTestMCPServerReportsConnectFailureInView(t *testing.T) {
 	t.Parallel()

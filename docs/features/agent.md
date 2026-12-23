@@ -22,7 +22,17 @@ Models with image input accept up to four images per message (5 MB each). Remove
 
 ## Connect Codex or Claude Code to XXMI
 
-1. In **Settings → Nahida Agent → XXMI MCP server**, enable the server, choose permissions and select **Apply**. The server is off by default. Every client with the token gets the selected permissions.
+### Managed connections
+
+In **Settings → Nahida Agent → XXMI agent integrations**, select Nahida Agent, Codex or Claude Code. Choose a user or project scope for external clients. Check the paths, select XXMI MCP, permissions and skills, then choose **Apply**. Keep Desktop running. Restart the external client and approve the project configuration if prompted. **Test connection** checks Desktop's endpoint. Refresh to see actual sessions.
+
+Nahida Agent includes all skills and connects in memory. Each external registration launches Desktop in stdio mode under the same Windows account with separate permissions. Project settings contain a local executable path and registration ID. Review them before sharing. If you have an existing `xxmi` entry, install just the skills.
+
+The five core skills cover live diagnosis, capture, resource analysis, profiling and validation. Optional skills may require Blender or other tools. Automatic updates run at Desktop startup. **Apply** repairs missing files or a moved executable. **Unregister** preserves local edits. If the configuration cannot be read, **Forget integration** revokes access without editing files.
+
+### Manual HTTP connection
+
+1. In **Settings → Nahida Agent → Manual XXMI MCP server (HTTP)**, enable the server, choose permissions and select **Apply**. The server is off by default. Every client with the token gets the selected permissions.
 2. Select **Copy token** and set `NAHIDA_MCP_TOKEN` in the environment that starts the client. Keep the token out of project files and chat.
 3. Merge the copied [Codex configuration](https://developers.openai.com/codex/mcp/) into `~/.codex/config.toml` or the [Claude Code configuration](https://code.claude.com/docs/en/mcp) into the project's `.mcp.json`. Restart the client and call `xxmi_get_access` to check permissions.
 

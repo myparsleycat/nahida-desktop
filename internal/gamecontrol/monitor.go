@@ -226,6 +226,10 @@ func (m *Monitor) cleanup(ctx context.Context, owner string, all bool) {
 	}
 }
 
+// The HTTP listener owns stateless handles until expiry or reconfiguration.
+// The empty owner is reserved for periodic cleanup.
+const StatelessOwner = "stateless-http"
+
 func (m *Monitor) Release(owner string) {
 	if owner != "" {
 		m.cleanup(context.Background(), owner, false)

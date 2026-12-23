@@ -20,6 +20,7 @@ import (
 	"github.com/google/uuid"
 
 	agentactions "nahida.live/desktop/internal/agent/actions"
+	"nahida.live/desktop/internal/agent/integration"
 	"nahida.live/desktop/internal/appdata"
 	"nahida.live/desktop/internal/db"
 	"nahida.live/desktop/internal/hunting"
@@ -62,6 +63,7 @@ type Options struct {
 }
 
 type Service struct {
+	Integrations     *integration.Manager
 	mu               sync.Mutex
 	client           *db.Client
 	appData          *appdata.Store

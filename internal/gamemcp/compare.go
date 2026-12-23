@@ -28,7 +28,7 @@ func (r *resources) readSnapshot(
 	in snapshotQuery,
 ) (*mcp.CallToolResult, snapshotResult, error) {
 	var out snapshotResult
-	snapshot, err := r.monitor.Snapshot(req.Session.ID(), in.Session, in.Snapshot)
+	snapshot, err := r.monitor.Snapshot(sessionOwner(req.Session), in.Session, in.Snapshot)
 	if err != nil {
 		return nil, out, err
 	}

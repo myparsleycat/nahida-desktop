@@ -67,7 +67,7 @@ func TestCaptureAccess(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ep := serve(
+	ep := serve(t,
 		listener,
 		profile{Config: Config{Permissions: Permissions{Analysis: true}}, Token: "fixture"},
 		gamecontrol.New(game, game, game),

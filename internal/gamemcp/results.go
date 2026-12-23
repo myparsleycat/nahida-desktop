@@ -217,7 +217,7 @@ func (r *resources) previewTexture(
 	if in.Channel == "" {
 		in.Channel = "rgb"
 	}
-	t, data, err := r.monitor.Preview(ctx, req.Session.ID(), in.TextureRef, in.Channel)
+	t, data, err := r.monitor.Preview(ctx, sessionOwner(req.Session), in.TextureRef, in.Channel)
 	if err != nil {
 		return nil, frameanalysis.Texture{}, err
 	}

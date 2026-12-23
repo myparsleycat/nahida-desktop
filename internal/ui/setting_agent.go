@@ -41,6 +41,7 @@ type agentSettingsSection struct {
 	mcpArguments string
 	mcpSaving    bool
 	gameMCP      gameMCPSettings
+	link         integrationSettings
 	// mcpTesting holds the ids of the MCP servers whose connection test runs.
 	mcpTesting map[string]bool
 	busy       bool
@@ -152,6 +153,9 @@ func (s *Shell) loadAgentSettings() {
 		sec.servers, sec.skills = out.servers, out.skills
 		if s.deps.GameMCP != nil {
 			sec.gameMCP.load(s.deps.GameMCP.Status())
+			if s.deps.Agent.Integrations != nil && !sec.link.busy {
+				s.inspectIntegration(sec.link.location)
+			}
 		}
 	})
 }
@@ -591,6 +595,7 @@ func (s *Shell) agentSettings() *fairy.El {
 	}
 	return settingsBody(
 		s.agentProviderSettings(),
+		s.integrationSettings(),
 		s.agentMCPSettings(),
 		s.gameMCPSettings(),
 		s.agentSkillSettings(),

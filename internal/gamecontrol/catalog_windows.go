@@ -61,7 +61,7 @@ func (m *Monitor) Captures(owner, session string, handles []string) ([]Capture, 
 	if _, err := m.games.resolve(session, gamelink.CapabilityAnalysis); err != nil {
 		return nil, err
 	}
-	if len(handles) > 16 || owner == "" && len(handles) == 0 {
+	if len(handles) > 16 || (owner == "" || owner == StatelessOwner) && len(handles) == 0 {
 		return nil, errors.New("INVALID_ARGUMENT: supply up to 16 private IDs, required for stateless clients")
 	}
 	out := make([]Capture, 0)

@@ -60,6 +60,28 @@ func (s *Shell) copyGameMCP(value string) {
 	s.toasts.Show(kit.ToastSuccess, T("page.agent.copied"), "")
 }
 
+func permissionControls(p *gamemcp.Permissions, busy bool) []*fairy.El {
+	var rows []*fairy.El
+	disabled := kit.Disabled(busy)
+	for _, permission := range []struct {
+		label   string
+		enabled *bool
+	}{
+		{T("page.agent.server_read"), &p.Read},
+		{T("page.agent.server_control"), &p.Control},
+		{T("page.agent.server_screen"), &p.Screen},
+		{T("page.agent.server_analysis"), &p.Analysis},
+		{T("page.agent.server_profile"), &p.Profile},
+	} {
+		rows = append(
+			rows,
+			kit.Checkbox(*permission.enabled, func(on bool) { *permission.enabled = on }, kit.Label(permission.label), disabled).
+				FontSize(12),
+		)
+	}
+	return rows
+}
+
 func (s *Shell) gameMCPSettings() *fairy.El {
 	service := s.deps.GameMCP
 	if service == nil {
@@ -101,22 +123,7 @@ func (s *Shell) gameMCPSettings() *fairy.El {
 	if len(g.status.Clients) > 0 {
 		rows = append(rows, fairy.Text(strings.Join(g.status.Clients, ", ")).FontSize(12).NoWrap().Ellipsis())
 	}
-	for _, permission := range []struct {
-		label   string
-		enabled *bool
-	}{
-		{T("page.agent.server_read"), &p.Read},
-		{T("page.agent.server_control"), &p.Control},
-		{T("page.agent.server_screen"), &p.Screen},
-		{T("page.agent.server_analysis"), &p.Analysis},
-		{T("page.agent.server_profile"), &p.Profile},
-	} {
-		rows = append(
-			rows,
-			kit.Checkbox(*permission.enabled, func(on bool) { *permission.enabled = on }, kit.Label(permission.label), disabled).
-				FontSize(12),
-		)
-	}
+	rows = append(rows, permissionControls(p, g.saving)...)
 	rows = append(rows, fairy.Row(
 		kit.Button(T("page.agent.server_rotate"), func() {
 			s.Confirm(Confirmation{

@@ -1,0 +1,13 @@
+---
+name: xxmi-frame-analysis
+description: Use XXMI MCP Hunting and Frame Analysis to isolate a mesh or shader, select visited targets, and collect bounded logs, buffers and DDS images from a running game.
+---
+
+# Capture a specific render path
+
+Check `xxmi_get_access`, the connected game in `xxmi_list_sessions`, and `xxmi_get_session`. Check `xxmi_get_hunting` and `xxmi_get_analysis` without a capture ID. If startup tracking is missing, report the need for hunting=1 before launch. A late enable may lack the D3D11 capture context.
+
+- Match a known IB for geometry or VS/PS for a render pass. Query visited targets by kind and page. For authorized changes reserve `xxmi_hunt` with action begin, keep its private hunt ID, then enable if needed. Select a visited target by kind and target_id, or move with next and previous. Compare the same region via `xxmi_capture_screen` before and after isolation. Marking can create files or trigger configured actions. Use it only when requested.
+- Clear diagnostic selection before capturing the normal rendering path. Call `xxmi_start_analysis` with session, any live hunt and trial IDs, and frames=1. Omit resources for a first log. For a known range add e.g. `{"first_draw":3,"last_draw":5,"resources":["ib","vb","texture"],"formats":["buf","dds"],"max_resources":24,"readback_mb":32}`. Draw bounds are one-based per frame. A shader filter restricts dumps, other draws can still appear in the log.
+- Follow capture with `xxmi_get_analysis` and wait_ms up to 45000. Poll the same ID during recording or saving. If interrupted use `xxmi_cancel_analysis` and wait for final state. TXT expansion can greatly exceed readback size. Report partial results with missing count and detail.
+- Use `xxmi_list_analysis_files` and xxmi-resource-analysis after completion. Leave captured user files intact. End any nested trial before `xxmi_hunt` action end. Verify restoration even after cancellation or an error.

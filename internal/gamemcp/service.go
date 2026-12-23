@@ -71,6 +71,8 @@ type Service struct {
 	games    *gamecontrol.Controller
 	profile  profile
 	endpoint *endpoint
+	monitor  *gamecontrol.Monitor
+	local    map[string]*localEndpoint
 	failure  error
 	closed   bool
 }
@@ -133,6 +135,7 @@ func (s *Service) Configure(ctx context.Context, config Config, rotate bool) err
 }
 
 func (s *Service) apply(ctx context.Context, next profile) error {
+	defer s.stopIdleMonitor()
 	if s.endpoint != nil {
 		s.endpoint.close()
 		s.endpoint = nil
@@ -147,7 +150,7 @@ func (s *Service) apply(ctx context.Context, next profile) error {
 		s.failure = fmt.Errorf("listen for MCP: %w", err)
 		return s.failure
 	}
-	s.endpoint = serve(listener, next, s.games)
+	s.endpoint = s.serve(listener, next)
 	return nil
 }
 
@@ -190,4 +193,9 @@ func (s *Service) Close() {
 		s.endpoint = nil
 	}
 	s.profile.Token = ""
+	for id, ep := range s.local {
+		ep.close()
+		delete(s.local, id)
+	}
+	s.stopIdleMonitor()
 }
