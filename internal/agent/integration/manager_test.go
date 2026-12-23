@@ -10,10 +10,13 @@ import (
 	"testing"
 	"testing/fstest"
 
+	"golang.org/x/sys/windows"
+
 	"nahida.live/desktop/internal/db"
 	"nahida.live/desktop/internal/gamecontrol"
 	"nahida.live/desktop/internal/gamelink"
 	"nahida.live/desktop/internal/gamemcp"
+	"nahida.live/desktop/internal/platform"
 )
 
 func testManager(t *testing.T) (*Manager, fstest.MapFS) {
@@ -198,8 +201,64 @@ func TestInstallRevocationAfterExternalChanges(t *testing.T) {
 	}
 }
 
+func TestClaudeAutoUpdateOwnership(t *testing.T) {
+	for _, original := range []string{"", `{"mcpServers":{}}`} {
+		t.Run(original, func(t *testing.T) {
+			m, skills := testManager(t)
+			loc := Location{Client: Claude, Project: m.home}
+			path := filepath.Join(m.home, ".mcp.json")
+			if original != "" {
+				if err := os.WriteFile(path, []byte(original), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			cfg := Config{Location: loc, MCP: true, Skills: CoreSkills(), AutoUpdate: true}
+			if _, err := m.Save(t.Context(), cfg); err != nil {
+				t.Fatal(err)
+			}
+			skills["skills/xxmi-runtime/SKILL.md"].Data = []byte("updated")
+			if err := m.Start(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := m.Save(t.Context(), Config{Location: loc}); err != nil {
+				t.Fatal(err)
+			}
+			data, err := os.ReadFile(path)
+			if original == "" {
+				if !os.IsNotExist(err) {
+					t.Fatalf("generated config retained: %s, %v", data, err)
+				}
+			} else if err != nil || string(data) != original {
+				t.Fatalf("user config changed: %s, %v", data, err)
+			}
+		})
+	}
+}
+
 func TestRegistrationRollback(t *testing.T) {
+	testRegistrationRollback(t, t.TempDir())
+}
+
+func TestShortPathRollback(t *testing.T) {
 	root := t.TempDir()
+	name, err := windows.UTF16PtrFromString(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	buf := make([]uint16, 32768)
+	n, err := windows.GetShortPathName(name, &buf[0], uint32(len(buf)))
+	if err != nil || n >= uint32(len(buf)) {
+		t.Fatalf("short path: %d %v", n, err)
+	}
+	short := windows.UTF16ToString(buf[:n])
+	if platform.SamePathFold(short, root) {
+		t.Skip("volume did not create a short name")
+	}
+	testRegistrationRollback(t, short)
+}
+
+func testRegistrationRollback(t *testing.T, root string) {
+	t.Helper()
 	config := filepath.Join(root, "config.toml")
 	skill := filepath.Join(root, "agent", "skill", "SKILL.md")
 	if err := os.WriteFile(config, []byte("original"), 0600); err != nil {
@@ -215,7 +274,7 @@ func TestRegistrationRollback(t *testing.T) {
 	if !errors.Is(err, fail) || readErr != nil || string(data) != "original" {
 		t.Fatalf("rollback: %s %v %v", data, readErr, err)
 	}
-	if _, err := os.Stat(skill); !os.IsNotExist(err) {
-		t.Fatal("orphaned skill")
+	if _, err := os.Stat(filepath.Join(root, "agent")); !os.IsNotExist(err) {
+		t.Fatalf("skill directory left after rollback: %v", err)
 	}
 }

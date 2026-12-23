@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -17,9 +19,10 @@ import (
 
 type analysisFixture struct {
 	gameFixture
-	root      string
-	directory string
-	phase     uint8
+	root       string
+	directory  string
+	phase      uint8
+	queryDelay time.Duration
 }
 
 func (g *analysisFixture) ResolveHuntingRuntime(context.Context, string) (xxmi.HuntingRuntime, error) {
@@ -40,6 +43,13 @@ func (g *analysisFixture) RequestSession(
 			Total:     1,
 		}, nil
 	case gamelink.Analyse:
+		if cmd.Action == gamelink.AnalysisQuery && g.queryDelay > 0 {
+			select {
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			case <-time.After(g.queryDelay):
+			}
+		}
 		g.mu.Lock()
 		defer g.mu.Unlock()
 		if cmd.Action == gamelink.AnalysisBegin {
@@ -50,6 +60,35 @@ func (g *analysisFixture) RequestSession(
 	default:
 		return g.gameFixture.RequestSession(ctx, id, msg)
 	}
+}
+
+func TestAnalysisWait(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		game := &analysisFixture{queryDelay: 150 * time.Millisecond}
+		game.state = gamelink.State{
+			Session: gamelink.SessionID{PID: 42, Generation: 1},
+			Status:  gamelink.StatusConnected,
+			Info:    gamelink.HelloReply{Capabilities: gamelink.CapabilityAnalysis},
+		}
+		controller := gamecontrol.New(game, game, nil)
+		r := resources{monitor: controller.Monitor(t.Context())}
+		defer r.monitor.Close()
+		id := target{controller.Sessions()[0].ID}
+		job, err := r.startAnalysis(t.Context(), "owner", analysisStart{target: id})
+		if err != nil {
+			t.Fatal(err)
+		}
+		query := analysisQuery{target: id, Capture: job.Capture, WaitMS: 300}
+		out, err := r.getAnalysis(t.Context(), "owner", query)
+		if err != nil || out.Capture != job.Capture || out.Phase != "recording" {
+			t.Fatalf("last confirmed capture: %+v %v", out, err)
+		}
+		ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+		defer cancel()
+		if _, err := r.getAnalysis(ctx, "owner", query); err == nil {
+			t.Fatal("ignored parent deadline")
+		}
+	})
 }
 
 func TestCaptureAccess(t *testing.T) {

@@ -19,14 +19,15 @@ import (
 )
 
 type gameFixture struct {
-	mu          sync.Mutex
-	state       gamelink.State
-	subs        map[*gamelink.Subscriber]bool
-	watch       gamelink.WatchVars
-	trial       uint64
-	cancelTrial context.CancelFunc
-	mods        []gamelink.ActiveMod
-	writes      int
+	mu            sync.Mutex
+	state         gamelink.State
+	subs          map[*gamelink.Subscriber]bool
+	watch         gamelink.WatchVars
+	trial         uint64
+	trialSequence uint64
+	afterBegin    func()
+	mods          []gamelink.ActiveMod
+	writes        int
 }
 
 func (g *gameFixture) States() []gamelink.State {
@@ -72,10 +73,10 @@ func (g *gameFixture) RequestSession(
 			return nil, &gamelink.RemoteError{Code: "BUSY"}
 		}
 		g.trial = msg.ID
-		if g.cancelTrial != nil {
-			g.cancelTrial()
+		if g.afterBegin != nil {
+			g.afterBegin()
 		}
-		return gamelink.TrialState{ID: msg.ID, Status: gamelink.TrialActive}, nil
+		return gamelink.TrialState{ID: msg.ID, Status: gamelink.TrialActive, ReceiveSequence: g.trialSequence}, nil
 	case gamelink.EndTrial:
 		if g.trial != msg.ID {
 			return nil, &gamelink.RemoteError{Code: "UNKNOWN_TRIAL"}

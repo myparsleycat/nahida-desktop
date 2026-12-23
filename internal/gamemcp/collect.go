@@ -199,6 +199,31 @@ func (r *resources) collect(ctx context.Context, owner string, in collection) (c
 	return out, nil
 }
 
+var errWaitExpired = errors.New("TIMEOUT: wait_ms elapsed before the result was available")
+
+func poll(ctx context.Context, waitMS int, interval time.Duration, query func(context.Context) (bool, error)) error {
+	if waitMS == 0 {
+		_, err := query(ctx)
+		return err
+	}
+	wait, cancel := context.WithTimeoutCause(ctx, time.Duration(waitMS)*time.Millisecond, errWaitExpired)
+	defer cancel()
+	for {
+		done, err := query(wait)
+		if wait.Err() != nil && (err == nil || errors.Is(err, context.DeadlineExceeded)) {
+			return context.Cause(wait)
+		}
+		if err != nil || done {
+			return err
+		}
+		select {
+		case <-wait.Done():
+			return context.Cause(wait)
+		case <-time.After(interval):
+		}
+	}
+}
+
 func (r *resources) drawWindow(ctx context.Context, owner string, in collection, out *collected) error {
 	job, err := r.startAnalysis(ctx, owner, *in.Analysis)
 	if err != nil {
@@ -206,6 +231,9 @@ func (r *resources) drawWindow(ctx context.Context, owner string, in collection,
 	}
 	out.AnalysisStarted = job.Frame
 	result, err := r.getAnalysis(ctx, owner, analysisQuery{target: in.target, Capture: job.Capture, WaitMS: in.WaitMS})
+	if errors.Is(err, errWaitExpired) {
+		result, err = job, nil
+	}
 	if err != nil || result.Phase == "recording" || result.Phase == "saving" {
 		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
 		defer cancel()
@@ -251,26 +279,39 @@ func (r *resources) timeWindow(ctx context.Context, owner string, in collection,
 	if err != nil {
 		return err
 	}
-	result, err := r.getProfile(
+	result, err := r.waitProfile(
 		ctx,
 		owner,
 		profileQuery{listing: listing{target: in.target}, Profile: job.ID, WaitMS: in.WaitMS},
 	)
-	if err != nil || result.Phase != "complete" {
-		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
-		defer cancel()
-		stopped, stopErr := r.monitor.Profile(cleanup, owner, in.Session, job.ID, gamelink.ProfileCancel)
-		if err != nil || stopErr != nil {
+	if result.ID == "" {
+		result = job
+	}
+	out.Profile = &result
+	if err != nil {
+		var stopErr error
+		if !result.Terminal() {
+			cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
+			defer cancel()
+			var stopped gamecontrol.ProfileReport
+			stopped, stopErr = r.monitor.Profile(cleanup, owner, in.Session, job.ID, gamelink.ProfileCancel)
+			if stopErr == nil {
+				out.Profile = &stopped
+			}
+		}
+		if !errors.Is(err, errWaitExpired) {
 			return errors.Join(err, stopErr)
 		}
-		out.Profile = &stopped
 		out.Status = "timed_out"
-		if result.Phase == "expired" || result.Phase == "cancelled" {
-			out.Status = result.Phase
+		if stopErr != nil {
+			out.Issues = append(out.Issues, "profile: "+stopErr.Error())
 		}
 		return nil
 	}
-	out.Profile = &result.ProfileReport
+	if result.Phase != "complete" {
+		out.Status = result.Phase
+		return nil
+	}
 	for i, t := range result.Frames {
 		if t.MS > result.Settings.Threshold {
 			out.Spike = &result.Frames[i]

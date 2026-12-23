@@ -18,7 +18,7 @@ func TestCancelAfterTrialApplied(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	game := &gameFixture{
-		cancelTrial: cancel,
+		afterBegin: cancel,
 		state: gamelink.State{
 			Session: gamelink.SessionID{PID: 7, Generation: 1},
 			Status:  gamelink.StatusConnected,
@@ -39,6 +39,54 @@ func TestCancelAfterTrialApplied(t *testing.T) {
 	defer game.mu.Unlock()
 	if !errors.Is(err, context.Canceled) || game.trial != 0 {
 		t.Fatalf("canceled preview still active: %d, %v", game.trial, err)
+	}
+}
+
+func TestTrialEndedWithoutSubscription(t *testing.T) {
+	game := &gameFixture{
+		state: gamelink.State{
+			Session: gamelink.SessionID{PID: 7, Generation: 1},
+			Status:  gamelink.StatusConnected,
+			Info: gamelink.HelloReply{
+				Capabilities: gamelink.CapabilityTrial | gamelink.CapabilityVars | gamelink.CapabilityProfile,
+			},
+		},
+	}
+	controller := gamecontrol.New(game, game, nil)
+	monitor := controller.Monitor(t.Context())
+	defer monitor.Close()
+	session := controller.Sessions()[0].ID
+	vars := []gamelink.Assign{{Name: "$x", Value: 1}}
+	for i, kind := range []gamelink.EventKind{gamelink.EventTrialEnded, gamelink.EventReloaded} {
+		sequence := uint64(2*i + 1)
+		game.trialSequence = sequence
+		end := func() { game.emit(gamelink.Event{Kind: kind, ReceiveSequence: sequence + 1}) }
+		if i == 0 {
+			game.afterBegin = end
+		} else {
+			game.afterBegin = nil
+		}
+		handle, _, err := monitor.BeginTrial(t.Context(), "owner", session, vars, 5000)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if i > 0 {
+			game.emit(gamelink.Event{Kind: gamelink.EventTrialEnded, ReceiveSequence: sequence - 1})
+			if _, err := controller.SetVariables(t.Context(), session, vars); err == nil {
+				t.Fatal("previous event unlocked a new trial")
+			}
+			end()
+		}
+		if _, err := controller.SetVariables(t.Context(), session, vars); err != nil {
+			t.Errorf("write after trial ended: %v", err)
+		}
+		_, err = monitor.StartProfile(t.Context(), "owner", gamecontrol.ProfileRequest{Session: session, Trial: handle})
+		if err == nil || err.Error() != "UNKNOWN_TRIAL" {
+			t.Errorf("profile with ended trial: %v", err)
+		}
+		if _, err := monitor.EndTrial(t.Context(), "owner", session, handle); err != nil {
+			t.Fatalf("retrieve ended trial: %v", err)
+		}
 	}
 }
 

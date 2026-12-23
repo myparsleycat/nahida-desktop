@@ -68,6 +68,10 @@ type ProfileReport struct {
 	Metrics       []Metric       `json:"-"`
 }
 
+func (r *ProfileReport) Terminal() bool {
+	return r.Phase == "complete" || r.Phase == "cancelled" || r.Phase == "expired"
+}
+
 type profileRun struct {
 	lease
 	settings ProfileRequest
@@ -253,6 +257,8 @@ func (m *Monitor) readProfile(ctx context.Context, job *profileRun, action uint8
 			return out, errBadProfile
 		}
 		cmd.Action = gamelink.ProfileQuery
+
+		// A page error leaves a confirmed terminal phase, but only a full report may be cached.
 		for len(state.Samples) < int(state.Recorded) {
 			cmd.Offset = uint16(len(state.Samples))
 			page, err := request[gamelink.ProfileState](
@@ -263,17 +269,17 @@ func (m *Monitor) readProfile(ctx context.Context, job *profileRun, action uint8
 				cmd,
 			)
 			if err != nil {
-				return ProfileReport{}, err
+				return out, err
 			}
 			if page.Flags != state.Flags || page.Phase != state.Phase || page.Recorded != state.Recorded ||
 				page.Offset != cmd.Offset ||
 				len(page.Samples) != min(int(cmd.Limit), int(state.Recorded)-len(state.Samples)) {
-				return ProfileReport{}, errBadProfile
+				return out, errBadProfile
 			}
 			state.Samples = append(state.Samples, page.Samples...)
 		}
 		if err := out.summarize(state); err != nil {
-			return ProfileReport{}, err
+			return out, err
 		}
 	}
 	job.final.Store(&out)

@@ -207,10 +207,11 @@ const (
 )
 
 type TrialState struct {
-	ID        uint64
-	Frame     uint64
-	Status    TrialStatus
-	Preserved []string
+	ReceiveSequence uint64 `json:"-"`
+	ID              uint64
+	Frame           uint64
+	Status          TrialStatus
+	Preserved       []string
 }
 
 type VarsApplied struct {

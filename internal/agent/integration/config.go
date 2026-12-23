@@ -200,11 +200,8 @@ func readFile(path string) ([]byte, error) {
 	}
 	dir := filepath.Dir(path)
 	for {
-		physical, err := platform.FinalPath(dir)
+		err := checkDirectory(dir)
 		if err == nil {
-			if !platform.SamePathFold(physical, dir) {
-				return nil, fmt.Errorf("linked integration directory: %s", dir)
-			}
 			break
 		}
 		if !os.IsNotExist(err) || platform.SamePathFold(filepath.Dir(dir), dir) {

@@ -305,6 +305,7 @@ func (m *Manager) save(ctx context.Context, c Config, automatic bool) ([]string,
 		Files:         make(map[string][32]byte),
 		Executable:    old.Executable,
 		CreatedConfig: old.CreatedConfig,
+		CreatedTable:  automatic && old.CreatedTable,
 	}
 	if next.ID == "" || c.MCP && !old.MCP {
 		next.ID = uuid.NewString()

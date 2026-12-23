@@ -273,6 +273,11 @@ func (m *Monitor) Resource(
 	if err != nil || stat.Size() != result.Bytes {
 		return empty, nil, errors.New("RESOURCE_CHANGED: check the capture folder")
 	}
+	release, err := diskio.Acquire(ctx, file.Name())
+	if err != nil {
+		return empty, nil, err
+	}
+	defer release()
 	buf := make([]byte, min(int64(length), result.Bytes-offset))
 	if _, err = io.ReadFull(io.NewSectionReader(file, offset, int64(len(buf))), buf); err != nil {
 		return empty, nil, err

@@ -126,10 +126,25 @@ func (c change) write(from, to []byte) error {
 	})
 }
 
+func checkDirectory(dir string) error {
+	physical, err := platform.FinalPath(dir)
+	if err != nil || platform.SamePathFold(physical, dir) {
+		return err
+	}
+	long, err := platform.LongPath(dir)
+	if err != nil {
+		return err
+	}
+	if !platform.SamePathFold(physical, long) {
+		return fmt.Errorf("linked integration directory: %s", dir)
+	}
+	return nil
+}
+
 func removeEmpty(dirs []string) {
 	slices.SortFunc(dirs, func(a, b string) int { return len(b) - len(a) })
 	for _, dir := range dirs {
-		if path, err := platform.FinalPath(dir); err == nil && platform.SamePathFold(path, dir) {
+		if checkDirectory(dir) == nil {
 			if info, err := os.Lstat(dir); err == nil && info.IsDir() {
 				_ = os.Remove(dir)
 			}

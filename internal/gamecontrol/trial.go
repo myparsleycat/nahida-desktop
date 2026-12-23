@@ -25,13 +25,27 @@ type trial struct {
 }
 
 func (m *Monitor) acquireTrial(ctx context.Context, owner, session, handle string) (func(), error) {
+	if handle == "" {
+		return m.games.acquire(ctx, session, 0)
+	}
 	m.mu.Lock()
 	t, ok := m.trials[handle]
 	m.mu.Unlock()
-	if handle != "" && (!ok || t.owner != owner || t.session != session || time.Now().After(t.until)) {
+	if !ok || t.owner != owner || t.session != session {
 		return nil, errors.New("UNKNOWN_TRIAL")
 	}
-	return m.games.acquire(ctx, session, t.id)
+	release, err := m.games.acquire(ctx, session, t.id)
+	if err != nil {
+		return nil, err
+	}
+	m.games.mu.Lock()
+	active := m.games.writers[session].trial == t.id
+	m.games.mu.Unlock()
+	if !active || time.Now().After(t.until) {
+		release()
+		return nil, errors.New("UNKNOWN_TRIAL")
+	}
+	return release, nil
 }
 
 func (m *Monitor) BeginTrial(
@@ -77,9 +91,16 @@ func (m *Monitor) BeginTrial(
 		return "", empty, err
 	}
 	handle := rand.Text()
+
+	// The reader can dispatch an end event before this goroutine handles the begin reply.
 	m.games.mu.Lock()
-	m.games.writers[session].trial = id
+	w := m.games.writers[session]
+	if result.ReceiveSequence >= w.trialSequence {
+		w.trial = id
+		w.trialSequence = result.ReceiveSequence
+	}
 	m.games.mu.Unlock()
+
 	m.mu.Lock()
 	for key, previous := range m.trials {
 		if previous.session == session {
@@ -143,9 +164,22 @@ func (m *Monitor) unlockTrial(t trial) {
 	m.games.mu.Lock()
 	defer m.games.mu.Unlock()
 	if w := m.games.writers[t.session]; w != nil && w.trial == t.id {
-		w.trial = 0
-		if w.users == 0 {
-			delete(m.games.writers, t.session)
-		}
+		m.games.clearTrial(t.session, w)
+	}
+}
+
+func (c *Controller) trialEnded(session string, sequence uint64) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if w := c.writers[session]; w != nil && sequence > w.trialSequence {
+		w.trialSequence = sequence
+		c.clearTrial(session, w)
+	}
+}
+
+func (c *Controller) clearTrial(session string, w *writer) {
+	w.trial = 0
+	if w.users == 0 {
+		delete(c.writers, session)
 	}
 }

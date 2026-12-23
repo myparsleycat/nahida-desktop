@@ -4,6 +4,8 @@ import (
 	"context"
 	"net"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -13,7 +15,11 @@ import (
 
 type timingFixture struct {
 	gameFixture
-	wrongPage bool
+	wrongPage  bool
+	queryDelay time.Duration
+	pageDelay  time.Duration
+	recording  bool
+	cancelled  bool
 }
 
 func (g *timingFixture) RequestSession(
@@ -28,6 +34,25 @@ func (g *timingFixture) RequestSession(
 	if cmd.Action == gamelink.ProfileBegin {
 		return gamelink.ProfileState{Phase: gamelink.ProfileWarmup}, nil
 	}
+	if cmd.Action == gamelink.ProfileCancel {
+		g.cancelled = true
+		return gamelink.ProfileState{Phase: gamelink.ProfileCancelled}, ctx.Err()
+	}
+	delay := g.queryDelay
+	if cmd.Offset != 0 {
+		delay = g.pageDelay
+	}
+	if delay > 0 {
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(delay):
+		}
+	}
+	if g.recording {
+		g.recording = false
+		return gamelink.ProfileState{Phase: gamelink.ProfileRecording}, nil
+	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	s := gamelink.ProfileState{Phase: gamelink.ProfileComplete, Recorded: 513, Offset: cmd.Offset}
@@ -41,6 +66,111 @@ func (g *timingFixture) RequestSession(
 		s.Samples[0].IntervalNS = 50000000
 	}
 	return s, nil
+}
+
+func (g *timingFixture) setup(t *testing.T) (*resources, target) {
+	t.Helper()
+	g.state = gamelink.State{
+		Session: gamelink.SessionID{PID: 4, Generation: 1},
+		Status:  gamelink.StatusConnected,
+		Info:    gamelink.HelloReply{Capabilities: gamelink.CapabilityProfile},
+	}
+	controller := gamecontrol.New(g, g, nil)
+	r := &resources{monitor: controller.Monitor(t.Context()), permissions: Permissions{Profile: true}}
+	return r, target{controller.Sessions()[0].ID}
+}
+
+func TestProfileWait(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		game := &timingFixture{recording: true, queryDelay: 150 * time.Millisecond}
+		r, id := game.setup(t)
+		defer r.monitor.Close()
+		job, err := r.monitor.StartProfile(
+			t.Context(),
+			"owner",
+			gamecontrol.ProfileRequest{Session: id.Session, Frames: 513},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		query := profileQuery{listing: listing{target: id}, Profile: job.ID, WaitMS: 400}
+		out, err := r.getProfile(t.Context(), "owner", query)
+		if err != nil || out.Phase != "recording" || game.cancelled {
+			t.Fatalf("last confirmed profile: %s %v", out.Phase, err)
+		}
+		query.WaitMS = 50
+		if _, err := r.getProfile(t.Context(), "owner", query); err == nil {
+			t.Fatal("no reply before deadline")
+		}
+		game.queryDelay = 9 * time.Second
+		query.WaitMS = 10000
+		if _, err := r.getProfile(t.Context(), "owner", query); err == nil {
+			t.Fatal("ignored game timeout")
+		}
+		query.WaitMS = 0
+		game.queryDelay = 0
+		out, err = r.getProfile(t.Context(), "owner", query)
+		if err != nil || len(out.Frames) != 513 {
+			t.Fatalf("requery: %s %v", out.Phase, err)
+		}
+	})
+}
+
+func TestFrameTimeDeadline(t *testing.T) {
+	for _, tc := range []struct {
+		status    string
+		waitMS    int
+		delay     time.Duration
+		threshold float64
+		cancel    bool
+	}{
+		{"timed_out", 100, 0, 33, true},
+		{"timed_out", 10000, 300 * time.Millisecond, 33, false},
+		{"matched", 10000, 50 * time.Millisecond, 33, false},
+		{"no_match", 10000, 50 * time.Millisecond, 60, false},
+	} {
+		t.Run(tc.status, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				game := &timingFixture{recording: true, queryDelay: 4850 * time.Millisecond, pageDelay: tc.delay}
+				r, id := game.setup(t)
+				defer r.monitor.Close()
+				in := collection{
+					target: id, WaitMS: tc.waitMS,
+					When:    &condition{Condition: gamecontrol.Condition{Kind: "frame_time"}},
+					Profile: &gamecontrol.ProfileRequest{Session: id.Session, Frames: 513, Threshold: tc.threshold},
+				}
+				start := time.Now()
+				out, err := r.collect(t.Context(), "owner", in)
+				if err != nil || out.Status != tc.status || out.Profile == nil || game.cancelled != tc.cancel {
+					t.Fatalf("collection: %s, cancelled=%v, %v", out.Status, game.cancelled, err)
+				}
+				if tc.status == "timed_out" {
+					if elapsed := time.Since(start); elapsed != time.Duration(tc.waitMS)*time.Millisecond {
+						t.Fatalf("expected timeout at %d ms, got %v", tc.waitMS, elapsed)
+					}
+					if out.Snapshot != nil || out.Trigger != nil {
+						t.Fatal("triggered after the deadline")
+					}
+					if tc.cancel {
+						if out.Profile.Phase != "cancelled" {
+							t.Fatal("unfinished profile was not cancelled")
+						}
+						return
+					}
+					report, err := r.monitor.Profile(
+						t.Context(),
+						"owner",
+						id.Session,
+						out.Profile.ID,
+						gamelink.ProfileQuery,
+					)
+					if err != nil || len(report.Frames) != 513 || report.Statistics.Worst.Frame != "512" {
+						t.Fatalf("incomplete result after timeout: %d frames, %v", len(report.Frames), err)
+					}
+				}
+			})
+		})
+	}
 }
 
 func TestProfilePages(t *testing.T) {

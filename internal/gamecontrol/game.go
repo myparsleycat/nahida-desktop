@@ -37,9 +37,10 @@ type Controller struct {
 }
 
 type writer struct {
-	gate  *semaphore.Weighted
-	users int
-	trial uint64
+	gate          *semaphore.Weighted
+	users         int
+	trial         uint64
+	trialSequence uint64
 }
 
 func (c *Controller) acquire(ctx context.Context, session string, trial uint64) (func(), error) {
@@ -182,14 +183,14 @@ func request[T gamelink.Message](
 	if err != nil {
 		return zero, err
 	}
-	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	requestCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
-	reply, err := c.links.RequestSession(ctx, id, query)
+	reply, err := c.links.RequestSession(requestCtx, id, query)
 	if err != nil {
 		if errors.Is(err, gamelink.ErrNotConnected) || errors.Is(err, gamelink.ErrClosed) {
 			return zero, ErrDisconnected
 		}
-		if errors.Is(err, context.DeadlineExceeded) {
+		if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
 			return zero, errors.New("TIMEOUT: no reply from game, check state before retrying changes")
 		}
 		return zero, err

@@ -270,6 +270,10 @@ func (m *Monitor) dispatch(ctx context.Context) {
 }
 
 func (m *Monitor) receive(_ string, id gamelink.SessionID, msg gamelink.Message) {
+	if event, ok := msg.(gamelink.Event); ok &&
+		(event.Kind == gamelink.EventTrialEnded || event.Kind == gamelink.EventReloaded) {
+		m.games.trialEnded(m.games.sessionID(id), event.ReceiveSequence)
+	}
 	if !m.listening.Load() {
 		return
 	}

@@ -137,30 +137,18 @@ func (r *resources) getAnalysis(ctx context.Context, owner string, in analysisQu
 	if in.WaitMS < 0 || in.WaitMS > 45000 || in.WaitMS != 0 && in.Capture == "" {
 		return analysisResult{}, errors.New("INVALID_ARGUMENT: wait_ms requires a capture and must be 0..45000")
 	}
-	if in.WaitMS > 0 {
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, time.Duration(in.WaitMS)*time.Millisecond)
-		defer cancel()
-	}
 	var last analysisResult
-	for {
+	err := poll(ctx, in.WaitMS, 100*time.Millisecond, func(ctx context.Context) (bool, error) {
 		out, err := r.analysis(ctx, owner, gamecontrol.AnalysisRequest{Session: in.Session, Capture: in.Capture})
-		if err != nil && last.Capture != "" && errors.Is(err, context.DeadlineExceeded) {
-			return last, nil
+		if err == nil {
+			last = out
 		}
-		if err != nil || out.Phase != "recording" && out.Phase != "saving" || in.WaitMS == 0 {
-			return out, err
-		}
-		last = out
-		select {
-		case <-ctx.Done():
-			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-				return out, nil
-			}
-			return analysisResult{}, ctx.Err()
-		case <-time.After(100 * time.Millisecond):
-		}
+		return out.Phase != "recording" && out.Phase != "saving", err
+	})
+	if errors.Is(err, errWaitExpired) && last.Capture != "" {
+		return last, nil
 	}
+	return last, err
 }
 
 func (r *resources) cancelAnalysis(ctx context.Context, owner string, in captureID) (analysisResult, error) {

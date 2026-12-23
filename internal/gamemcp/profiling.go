@@ -49,27 +49,30 @@ type profileComparison struct {
 	SpikeRate    float64                `json:"spike_percentage_point_delta"`
 }
 
+func (r *resources) waitProfile(ctx context.Context, owner string, in profileQuery) (gamecontrol.ProfileReport, error) {
+	var last gamecontrol.ProfileReport
+	err := poll(ctx, in.WaitMS, 200*time.Millisecond, func(ctx context.Context) (bool, error) {
+		report, err := r.monitor.Profile(ctx, owner, in.Session, in.Profile, gamelink.ProfileQuery)
+		if report.ID != "" {
+			last = report
+		}
+		return report.Terminal(), err
+	})
+	return last, err
+}
+
 func (r *resources) getProfile(ctx context.Context, owner string, in profileQuery) (profileResult, error) {
 	var out profileResult
 	if in.WaitMS < 0 || in.WaitMS > 45000 {
 		return out, errors.New("INVALID_ARGUMENT: wait_ms must be 0..45000")
 	}
-	deadline := time.Now().Add(time.Duration(in.WaitMS) * time.Millisecond)
-	for {
-		report, err := r.monitor.Profile(ctx, owner, in.Session, in.Profile, gamelink.ProfileQuery)
-		if err != nil {
-			return out, err
-		}
-		out.ProfileReport = report
-		remaining := time.Until(deadline)
-		if remaining <= 0 || report.Phase == "complete" || report.Phase == "cancelled" || report.Phase == "expired" {
-			break
-		}
-		select {
-		case <-ctx.Done():
-			return out, ctx.Err()
-		case <-time.After(min(remaining, 200*time.Millisecond)):
-		}
+	report, err := r.waitProfile(ctx, owner, in)
+	out.ProfileReport = report
+	if errors.Is(err, errWaitExpired) && report.ID != "" {
+		err = nil
+	}
+	if err != nil {
+		return out, err
 	}
 
 	switch in.View {
