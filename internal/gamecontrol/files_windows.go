@@ -36,21 +36,22 @@ func (m *Monitor) captureRoot(ctx context.Context, owner, session, handle string
 		return nil, errors.New("NOT_READY: capture is not finalized")
 	}
 	m.mu.Lock()
-	job := m.captures[session]
+	job := m.history[handle]
 	m.mu.Unlock()
-	if !job.owned(owner, handle) {
+	if job.session != session || !job.owned(owner, handle) || time.Now().After(job.expires) {
 		return nil, errors.New("UNKNOWN_CAPTURE")
 	}
-	dir := state.Directory
+	return m.openCapture(ctx, session, job.state.Directory)
+}
+
+func validDirectory(dir string, id uint64) bool {
 	date, ok := strings.CutPrefix(dir, "FrameAnalysis-")
-	date, exact := strings.CutSuffix(date, fmt.Sprintf("-%016x", job.id))
-	if _, err := time.Parse(
-		"2006-01-02-150405",
-		date,
-	); !ok || !exact || err != nil || !filepath.IsLocal(dir) ||
-		filepath.Base(dir) != dir {
-		return nil, errors.New("PROTOCOL_ERROR: invalid capture directory")
-	}
+	date, exact := strings.CutSuffix(date, fmt.Sprintf("-%016x", id))
+	_, err := time.Parse("2006-01-02-150405", date)
+	return ok && exact && err == nil && filepath.IsLocal(dir) && filepath.Base(dir) == dir
+}
+
+func (m *Monitor) openCapture(ctx context.Context, session, dir string) (*os.Root, error) {
 	for _, game := range m.games.links.States() {
 		if game.Status != gamelink.StatusConnected || m.games.sessionID(game.Session) != session {
 			continue
@@ -93,6 +94,10 @@ func (m *Monitor) CaptureFiles(ctx context.Context, owner, session, handle strin
 		return nil, err
 	}
 	defer func() { _ = root.Close() }()
+	return captureFiles(ctx, root)
+}
+
+func captureFiles(ctx context.Context, root *os.Root) ([]CaptureFile, error) {
 	release, err := diskio.AcquireDir(ctx, root.Name())
 	if err != nil {
 		return nil, err

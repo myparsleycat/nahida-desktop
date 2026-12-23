@@ -1,0 +1,281 @@
+package gamecontrol
+
+import (
+	"context"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"slices"
+	"time"
+
+	"golang.org/x/sys/windows"
+
+	"nahida.live/desktop/internal/diskio"
+	"nahida.live/desktop/internal/gamecontrol/frameanalysis"
+	"nahida.live/desktop/internal/gamelink"
+	"nahida.live/desktop/internal/platform"
+)
+
+const captureLifetime = 30 * time.Minute
+
+type captureRecord struct {
+	lease
+	session  string
+	state    gamelink.AnalysisState
+	index    *frameanalysis.Index
+	accessed time.Time
+}
+
+type Capture struct {
+	ID      string
+	State   gamelink.AnalysisState
+	Expires time.Time
+}
+
+func (m *Monitor) rememberCapture(session string, job lease, state gamelink.AnalysisState) {
+	if !validDirectory(state.Directory, job.id) {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.captures[session] != job || time.Now().After(job.expires) {
+		return
+	}
+	if _, ok := m.history[job.handle]; ok {
+		return
+	}
+	if len(m.history) >= 16 {
+		var oldest captureRecord
+		for _, entry := range m.history {
+			if oldest.id == 0 || entry.expires.Before(oldest.expires) {
+				oldest = entry
+			}
+		}
+		delete(m.history, oldest.handle)
+	}
+	m.history[job.handle] = captureRecord{lease: job, session: session, state: state}
+}
+
+func (m *Monitor) Captures(owner, session string, handles []string) ([]Capture, error) {
+	if _, err := m.games.resolve(session, gamelink.CapabilityAnalysis); err != nil {
+		return nil, err
+	}
+	if len(handles) > 16 || owner == "" && len(handles) == 0 {
+		return nil, errors.New("INVALID_ARGUMENT: supply up to 16 private IDs, required for stateless clients")
+	}
+	out := make([]Capture, 0)
+	m.mu.Lock()
+	for id, entry := range m.history {
+		if entry.owner == owner && entry.session == session && time.Now().Before(entry.expires) &&
+			(len(handles) == 0 || slices.Contains(handles, id)) {
+			out = append(out, Capture{ID: id, State: entry.state, Expires: entry.expires})
+		}
+	}
+	m.mu.Unlock()
+	slices.SortFunc(out, func(a, b Capture) int { return b.Expires.Compare(a.Expires) })
+	return out, nil
+}
+
+func openResult(ctx context.Context, root *os.Root, name string) (*os.File, error) {
+	entry, err := root.Lstat(name)
+	if err != nil || !entry.Mode().IsRegular() || reparse(entry) {
+		return nil, errors.New("UNTRUSTED_CAPTURE: expected a regular file")
+	}
+	file, err := root.Open(name)
+	if err != nil {
+		return nil, err
+	}
+	if err := verifyLinks(ctx, root, file); err != nil {
+		_ = file.Close()
+		return nil, err
+	}
+	return file, nil
+}
+
+func verifyLinks(ctx context.Context, root *os.Root, file *os.File) error {
+	var info windows.ByHandleFileInformation
+	if err := windows.GetFileInformationByHandle(windows.Handle(file.Fd()), &info); err != nil {
+		return err
+	}
+	if info.NumberOfLinks == 1 {
+		return nil
+	}
+	if filepath.Base(file.Name()) == "log.txt" {
+		return errors.New("UNTRUSTED_CAPTURE: linked log")
+	}
+	id, err := platform.FileIdentity(file)
+	if err != nil {
+		return err
+	}
+	files, err := captureFiles(ctx, root)
+	if err != nil {
+		return err
+	}
+	release, err := diskio.AcquireDir(ctx, root.Name())
+	if err != nil {
+		return err
+	}
+	defer release()
+	size := int64(info.FileSizeHigh)<<32 | int64(info.FileSizeLow)
+	var found uint32
+	for _, candidate := range files {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if candidate.Bytes != size {
+			continue
+		}
+		other, err := root.Open(filepath.FromSlash(candidate.Name))
+		if err != nil {
+			return err
+		}
+		identity, err := platform.FileIdentity(other)
+		_ = other.Close()
+		if err != nil {
+			return err
+		}
+		if identity == id {
+			found++
+			if found == info.NumberOfLinks {
+				return nil
+			}
+		}
+	}
+	return errors.New("UNTRUSTED_CAPTURE: file has links outside the capture")
+}
+
+func (m *Monitor) Index(ctx context.Context, owner, session, handle string) (*frameanalysis.Index, error) {
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case m.indexGate <- struct{}{}:
+	}
+	defer func() { <-m.indexGate }()
+	root, err := m.captureRoot(ctx, owner, session, handle)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = root.Close() }()
+	m.mu.Lock()
+	record, exists := m.history[handle]
+	if exists && record.index != nil {
+		record.accessed = time.Now()
+		m.history[handle] = record
+	}
+	m.mu.Unlock()
+	if !exists {
+		return nil, errors.New("UNKNOWN_CAPTURE")
+	}
+	if record.index != nil {
+		return record.index, nil
+	}
+
+	log, err := openResult(ctx, root, "log.txt")
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = log.Close() }()
+	files, err := captureFiles(ctx, root)
+	if err != nil {
+		return nil, err
+	}
+	release, err := diskio.AcquireDir(ctx, root.Name())
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+	index, err := frameanalysis.Parse(ctx, log)
+	if err != nil {
+		return nil, err
+	}
+	for _, file := range files {
+		index.Attach(file.Name, file.Bytes)
+	}
+	if err := index.Finalize(); err != nil {
+		return nil, err
+	}
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, ok := m.history[handle]; !ok {
+		return nil, errors.New("UNKNOWN_CAPTURE")
+	}
+	var oldest captureRecord
+	cached := 0
+	for _, entry := range m.history {
+		if entry.index == nil {
+			continue
+		}
+		cached++
+		if oldest.index == nil || entry.accessed.Before(oldest.accessed) {
+			oldest = entry
+		}
+	}
+	if cached >= 2 {
+		oldest.index = nil
+		m.history[oldest.handle] = oldest
+	}
+	record.accessed = time.Now()
+	record.index = index
+	m.history[handle] = record
+	return index, nil
+}
+
+type Resource struct {
+	Session string `json:"session"`
+	Capture string `json:"capture"`
+	ID      string `json:"resource" jsonschema:"Resource ID from a draw binding, scoped to this capture"`
+}
+
+func (m *Monitor) Resource(
+	ctx context.Context,
+	owner string,
+	ref Resource,
+	offset int64,
+	length int,
+) (frameanalysis.File, []byte, error) {
+	var empty frameanalysis.File
+	if length < 0 || length > 65536 || offset < 0 {
+		return empty, nil, errors.New("INVALID_ARGUMENT: invalid byte range")
+	}
+	index, err := m.Index(ctx, owner, ref.Session, ref.Capture)
+	if err != nil {
+		return empty, nil, err
+	}
+	result, ok := index.File(ref.ID)
+	if !ok {
+		return empty, nil, errors.New("UNKNOWN_RESOURCE")
+	}
+	if offset > result.Bytes {
+		return empty, nil, errors.New("INVALID_ARGUMENT: offset exceeds size")
+	}
+	if length == 0 {
+		if result.Format != "dds" {
+			return empty, nil, errors.New("UNSUPPORTED: expected a DDS resource")
+		}
+		if result.Bytes > 128<<20 {
+			return empty, nil, errors.New("IMAGE_TOO_LARGE: DDS exceeds 128 MiB")
+		}
+		length = int(result.Bytes)
+	}
+	root, err := m.captureRoot(ctx, owner, ref.Session, ref.Capture)
+	if err != nil {
+		return empty, nil, err
+	}
+	defer func() { _ = root.Close() }()
+	file, err := openResult(ctx, root, result.Name)
+	if err != nil {
+		return empty, nil, err
+	}
+	defer func() { _ = file.Close() }()
+	stat, err := file.Stat()
+	if err != nil || stat.Size() != result.Bytes {
+		return empty, nil, errors.New("RESOURCE_CHANGED: check the capture folder")
+	}
+	buf := make([]byte, min(int64(length), result.Bytes-offset))
+	if _, err = io.ReadFull(io.NewSectionReader(file, offset, int64(len(buf))), buf); err != nil {
+		return empty, nil, err
+	}
+	return result, buf, ctx.Err()
+}

@@ -50,3 +50,13 @@
 2. 向 `xxmi_start_analysis` 传入 `hunt` 和正在使用的 `trial`。仅记录日志时省略 `resources`。可选择 `ib`、`vb`、`cb`、`texture`、`rt_uav` 或 `depth`，通过 `shader`、`first_draw` 和 `last_draw` 筛选。上限为 60 帧、4096 次资源收集尝试和 512 MiB 回读量。文件可能占用更多空间。
 3. 向 `xxmi_get_analysis` 传入 `capture`。使用 `xxmi_cancel_analysis` 取消后仍需等待保存结束。通过 `detail` 检查缺少的绑定和超出限制的原因，使用 `xxmi_list_analysis_files` 查看结果。文件保留在导入器的捕获文件夹内。
 4. 结束变量的临时更改，再使用 `action=end` 恢复猎取状态。每次操作都会将有效期重置为两分钟。
+
+### 分析捕获的绘制调用
+
+通过 `xxmi_get_analysis` 确认任务结束后，使用 `xxmi_list_captures` 查看列表。连接期间最多保留 16 条记录，每条记录从任务开始起保留 30 分钟。无状态客户端需在 `captures` 中传入保存的私有 ID。到期后文件仍会保留。
+
+1. 使用 `xxmi_search_draws` 按 16 位 `shader`、8 位资源 `hash` 或 `slot` 搜索。保留前导零。`index` 和 `vertex` 可搜索记录范围内的位置。使用 `xxmi_get_draw` 查看调用和绑定。D3D11 跟踪日志开始后的状态更改。模组命令可能只记录覆盖项名称。D3D12 和 Vulkan 的记录顺序可能与 GPU 执行顺序不同。
+2. 向 `xxmi_search_bindings` 传入 `file_format=dds` 查找图像。将日志中的指纹传入 `reference`，按相似度排序。要记录 v1 指纹，请在加载纹理之前设置 `[Rendering] analyse_fingerprints=1`。`xxmi_fingerprint_distance` 计算 v1 的 64 个字节的绝对差之和，或 dHash 的不同位数。
+3. 传入 `session`、`capture` 和绑定的 `resource`。`xxmi_read_resource` 最多读取 64 KiB，`xxmi_preview_texture` 返回 RGB 或单通道 PNG。可以选择 DDS 内的 `mip` 和 `layer`。使用 `xxmi_compare_textures` 比较 `before` 和 `after`。视图格式、所选 mip 和后续写入可能使文件数据与运行时结果不同。
+
+日志达到 256 MiB、调用达到 5 万次或绑定达到 15 万条时，请缩小捕获范围。支持不超过 128 MiB 且基础 mip 不超过 16,777,216 像素的 2D DDS 图像。Desktop 按需创建索引并保留最近使用的两个索引。

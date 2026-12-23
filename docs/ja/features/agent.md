@@ -50,3 +50,13 @@
 2. `xxmi_start_analysis` に `hunt` と使用中の `trial` を渡します。ログのみの場合は `resources` を省略します。`ib`、`vb`、`cb`、`texture`、`rt_uav`、`depth` を選び、`shader`、`first_draw`、`last_draw` で絞り込めます。上限は60フレーム、リソース収集の試行4096回、読み戻し512 MiBです。保存容量はこれを超える場合があります。
 3. `xxmi_get_analysis` に `capture` を渡します。`xxmi_cancel_analysis` で中止した場合も保存の終了を待ちます。`detail` で欠落や上限超過を確認し、`xxmi_list_analysis_files` で結果を取得します。ファイルはインポーターのキャプチャフォルダーに残ります。
 4. 変数の一時変更を終了し、`action=end` でハンティングの状態を復元します。操作するたびに有効期限が2分に更新されます。
+
+### キャプチャした描画の解析
+
+`xxmi_get_analysis` で処理の終了を確認し、`xxmi_list_captures` で一覧を取得します。接続中は開始から30分間、最大16件を保持します。ステートレスクライアントは `captures` に保管した非公開 ID を指定します。期限が切れてもファイルは残ります。
+
+1. `xxmi_search_draws` で16桁の `shader`、8桁のリソース `hash` または `slot` を指定します。先頭のゼロも含めます。`index` と `vertex` で記録範囲内の位置を検索できます。`xxmi_get_draw` で呼び出しとバインドを確認します。D3D11 はログ開始後の変更を追跡します。MOD コマンドにはオーバーライド名だけが残る場合があります。D3D12 と Vulkan の記録順序は GPU 実行順序と異なる場合があります。
+2. `xxmi_search_bindings` で `file_format=dds` を指定し、画像を検索します。ログの指紋を `reference` に渡すと類似度順に取得できます。v1 ではテクスチャの読み込み前に `[Rendering] analyse_fingerprints=1` を設定します。`xxmi_fingerprint_distance` は v1 の64バイトの絶対差の合計または dHash の異なるビット数を返します。
+3. `session`、`capture` とバインドの `resource` を指定します。`xxmi_read_resource` は最大64 KiBを読み込み、`xxmi_preview_texture` は RGB または単一チャンネルの PNG を返します。DDS 内の `mip` と `layer` を選択できます。`xxmi_compare_textures` で `before` と `after` を比較します。ビュー形式、ミップ選択、後続の書き込みによって実行時の値と異なる場合があります。
+
+ログが256 MiB、呼び出しが5万件、バインドが15万件に達した場合は範囲を絞ります。DDS は最大128 MiB、ベースミップ16,777,216画素の2D画像に対応します。必要に応じて索引を作成し、最近使った2件を保持します。

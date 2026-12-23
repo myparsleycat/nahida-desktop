@@ -101,25 +101,51 @@ func TestCaptureAccess(t *testing.T) {
 	if err := os.Mkdir(dir, 0700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "log.txt"), []byte("Draw"), 0600); err != nil {
+	if err := os.WriteFile(
+		filepath.Join(dir, "log.txt"),
+		[]byte("000001 Draw(VertexCount:3, StartVertexLocation:0)\n"),
+		0600,
+	); err != nil {
 		t.Fatal(err)
 	}
 	denied(client, "xxmi_list_analysis_files", listing)
 	denied(other, "xxmi_cancel_analysis", captureID{id, out.Capture})
 	game.mu.Lock()
 	game.phase = gamelink.AnalysisComplete
+	game.directory = filepath.Join("..", out.Directory)
+	game.mu.Unlock()
+	denied(client, "xxmi_list_analysis_files", listing)
+	game.mu.Lock()
+	game.directory = out.Directory
 	game.mu.Unlock()
 	denied(other, "xxmi_list_analysis_files", listing)
 	files := invoke[page[gamecontrol.CaptureFile]](t, client, "xxmi_list_analysis_files", listing)
 	if files.Total != 1 || files.Items[0].Name != "log.txt" {
 		t.Fatalf("files: %+v", files)
 	}
+	dump := filepath.Join(dir, "000001-vb0=00abcdef.buf")
+	if err := os.WriteFile(dump, []byte{1, 2, 3}, 0600); err != nil {
+		t.Fatal(err)
+	}
+	read := resourceQuery{
+		Resource: gamecontrol.Resource{Session: id.Session, Capture: out.Capture, ID: "000001:vb0.buf"},
+		Offset:   1,
+		Length:   1,
+	}
+	denied(other, "xxmi_read_resource", read)
+	if err := os.Link(dump, filepath.Join(game.root, "external.buf")); err != nil {
+		t.Fatal(err)
+	}
+	denied(client, "xxmi_read_resource", read)
+	if err := os.Rename(filepath.Join(game.root, "external.buf"), filepath.Join(dir, "second.buf")); err != nil {
+		t.Fatal(err)
+	}
+	_ = invoke[analysisResult](t, client, "xxmi_start_analysis", start)
+	old := invoke[resourceBytes](t, client, "xxmi_read_resource", read)
+	if old.Data != "Ag==" || old.Next == nil || *old.Next != 2 {
+		t.Fatalf("archived byte range: %+v", old)
+	}
 	game.mu.Lock()
-	game.directory = filepath.Join("..", out.Directory)
-	game.mu.Unlock()
-	denied(client, "xxmi_list_analysis_files", listing)
-	game.mu.Lock()
-	game.directory = out.Directory
 	game.state.Info.ImporterFolder = filepath.Dir(game.root)
 	game.mu.Unlock()
 	denied(client, "xxmi_list_analysis_files", listing)

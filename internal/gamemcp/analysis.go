@@ -180,6 +180,10 @@ func (r *resources) analysis(
 	if err != nil {
 		return analysisResult{}, err
 	}
+	return describeAnalysis(id, state)
+}
+
+func describeAnalysis(id string, state gamelink.AnalysisState) (analysisResult, error) {
 	if int(state.Phase) >= len(phases) {
 		return analysisResult{}, errors.New("PROTOCOL_ERROR: unknown analysis phase")
 	}
@@ -230,6 +234,7 @@ func (r *resources) analysisFiles(
 }
 
 func (r *resources) bindAnalysis(server *mcp.Server) {
+	r.bindResults(server)
 	ownedTool(
 		r,
 		server,
@@ -250,7 +255,7 @@ func (r *resources) bindAnalysis(server *mcp.Server) {
 		r,
 		server,
 		"xxmi_get_analysis",
-		"Check frame analysis readiness and available options, or inspect the latest capture with its ID. Wait for complete, partial, failed or cancelled before reading files.",
+		"Check frame analysis readiness and available options, or inspect a capture by ID. Wait for complete, partial, failed or cancelled before reading files.",
 		true,
 		r.getAnalysis,
 	)
@@ -258,7 +263,7 @@ func (r *resources) bindAnalysis(server *mcp.Server) {
 		r,
 		server,
 		"xxmi_start_analysis",
-		"Record frames in the importer folder. Enable hunting first. For complete startup tracking start the game with hunting=1. The returned ID tracks the job through GPU readback and file writes. Finish reading before starting another capture.",
+		"Record frames in the importer folder. Enable hunting first. For complete startup tracking start the game with hunting=1. Track the returned ID through GPU readback and file writes. With analyse_fingerprints=1 check logged texture signatures in xxmi_search_bindings.",
 		false,
 		r.startAnalysis,
 	)

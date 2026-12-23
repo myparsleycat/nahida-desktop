@@ -139,6 +139,8 @@ func (m *Monitor) Analyse(
 	m.mu.Lock()
 	h := m.hunts[session]
 	capture := m.captures[session]
+	record := m.history[in.Capture]
+	_, saved := m.history[capture.handle]
 	m.mu.Unlock()
 	if cmd.Action == gamelink.AnalysisBegin {
 		if h.id != 0 && time.Now().Before(h.expires) && !h.owned(owner, in.Hunt) {
@@ -147,8 +149,26 @@ func (m *Monitor) Analyse(
 		if in.Hunt != "" && !h.owned(owner, in.Hunt) {
 			return "", empty, errors.New("UNKNOWN_HUNT")
 		}
+		if capture.id != 0 && !saved {
+			previous, err := request[gamelink.AnalysisState](
+				ctx,
+				m.games,
+				session,
+				gamelink.CapabilityAnalysis,
+				gamelink.Analyse{ID: capture.id},
+			)
+			if err != nil {
+				return "", empty, err
+			}
+			if previous.Phase < gamelink.AnalysisComplete || previous.Phase > gamelink.AnalysisCancelled {
+				return "", empty, errors.New("BUSY: previous capture is not finalized")
+			}
+			m.rememberCapture(session, capture, previous)
+		}
 		capture = newLease(owner)
-	} else if !capture.owned(owner, in.Capture) {
+	} else if cmd.Action == gamelink.AnalysisQuery && record.session == session && record.owned(owner, in.Capture) && time.Now().Before(record.expires) {
+		return in.Capture, record.state, nil
+	} else if !capture.owned(owner, in.Capture) || time.Now().After(capture.expires) {
 		return "", empty, errors.New("UNKNOWN_CAPTURE")
 	}
 	cmd.ID = capture.id
@@ -176,8 +196,11 @@ func (m *Monitor) Analyse(
 	}
 	if cmd.Action == gamelink.AnalysisBegin {
 		m.mu.Lock()
+		capture.expires = time.Now().Add(captureLifetime)
 		m.captures[session] = capture
 		m.mu.Unlock()
+	} else if reply.Phase >= gamelink.AnalysisComplete && reply.Phase <= gamelink.AnalysisCancelled {
+		m.rememberCapture(session, capture, reply)
 	}
 	return capture.handle, reply, nil
 }
@@ -185,9 +208,14 @@ func (m *Monitor) Analyse(
 func (m *Monitor) releaseAnalysis(ctx context.Context, owner string, all bool) {
 	m.mu.Lock()
 	hunts, captures := maps.Clone(m.hunts), maps.Clone(m.captures)
+	for id, record := range m.history {
+		if all || owner != "" && owner == record.owner || time.Now().After(record.expires) {
+			delete(m.history, id)
+		}
+	}
 	m.mu.Unlock()
 	for session, job := range captures {
-		stop := all || owner != "" && job.owner == owner
+		stop := all || owner != "" && job.owner == owner || time.Now().After(job.expires)
 		_, err := m.games.resolve(session, 0)
 		if err == nil && !stop {
 			continue
@@ -204,6 +232,13 @@ func (m *Monitor) releaseAnalysis(ctx context.Context, owner string, all bool) {
 		m.mu.Lock()
 		if m.captures[session] == job {
 			delete(m.captures, session)
+		}
+		if err != nil {
+			for id, record := range m.history {
+				if record.session == session {
+					delete(m.history, id)
+				}
+			}
 		}
 		m.mu.Unlock()
 	}

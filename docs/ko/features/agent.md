@@ -61,3 +61,13 @@
 2. `xxmi_start_analysis`에 `hunt`와 사용 중인 `trial`을 전달합니다. 로그만 기록하려면 `resources`를 생략합니다. `ib`, `vb`, `cb`, `texture`, `rt_uav`, `depth` 중 필요한 항목을 선택하고 `shader`, `first_draw`, `last_draw`로 범위를 제한합니다. 최대 60프레임, 리소스 수집 시도 4096건, GPU 읽기 512MiB까지 지정할 수 있습니다. 파일은 더 많은 공간을 사용할 수 있습니다.
 3. `xxmi_get_analysis`에 `capture`를 전달합니다. `xxmi_cancel_analysis`로 취소한 경우에도 저장이 끝날 때까지 기다립니다. `detail`에서 바인딩 누락이나 한도 초과를 확인하고 `xxmi_list_analysis_files`로 결과를 조회합니다. 파일은 임포터의 캡처 폴더에 남습니다.
 4. 임시 변수 변경을 종료한 뒤 `action=end`로 헌팅 상태를 복원합니다. 헌팅을 조작할 때마다 사용 기한이 2분 연장됩니다.
+
+### 캡처한 드로 호출 분석
+
+`xxmi_get_analysis`에서 종료 상태를 확인한 뒤 `xxmi_list_captures`로 목록을 조회합니다. 연결 중에는 작업 시작 시점부터 30분간 결과를 최대 16개 보관합니다. 무상태 클라이언트는 `captures`에 보관한 비공개 ID를 지정합니다. 접근 기한이 지나도 파일은 남습니다.
+
+1. `xxmi_search_draws`에 16자리 `shader`, 8자리 리소스 `hash` 또는 `slot`을 지정합니다. 해시 앞의 0도 포함합니다. `index`와 `vertex`는 로그에 기록된 범위 안의 위치를 검색합니다. `xxmi_get_draw`로 호출과 바인딩을 조회합니다. D3D11은 로그 시작 이후의 상태 변경을 추적합니다. 모드 명령에는 오버라이드 이름만 기록되고 바인딩 정보가 없을 수 있습니다. D3D12와 Vulkan의 명령 기록 순서는 GPU 실행 순서와 다를 수 있습니다.
+2. `xxmi_search_bindings`에 `file_format=dds`를 지정해 이미지를 찾습니다. `reference`에 로그의 지문을 지정하면 유사한 바인딩부터 반환합니다. v1 지문을 수집하려면 텍스처를 로드하기 전에 `[Rendering] analyse_fingerprints=1`을 설정합니다. `xxmi_fingerprint_distance`는 v1의 64바이트별 절대 차이 합계와 dHash의 서로 다른 비트 수를 각각 계산합니다.
+3. `session`, `capture`와 바인딩의 `resource`를 전달합니다. `xxmi_read_resource`는 최대 64KiB를 읽고 `xxmi_preview_texture`는 RGB 또는 개별 채널을 PNG로 반환합니다. DDS 내의 `mip`과 `layer`를 지정할 수 있습니다. `xxmi_compare_textures`에 `before`와 `after`를 지정해 두 결과를 비교합니다. 뷰 포맷과 밉 선택, 이후 쓰기 작업에 따라 파일과 런타임의 값이 다를 수 있습니다.
+
+로그가 256MiB, 호출이 5만 건, 바인딩이 15만 건에 도달하면 캡처 범위를 줄입니다. DDS 디코딩은 최대 128MiB, 기본 밉 16,777,216픽셀의 2D 이미지를 지원합니다. Desktop은 요청 시 색인을 만들고 최근 사용한 색인 두 개를 보관합니다.

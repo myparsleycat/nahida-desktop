@@ -50,3 +50,13 @@ Allow hunting and rendering data collection. Start with `[Hunting] hunting=1` to
 2. Call `xxmi_start_analysis` with `hunt` and optionally `trial`. Omit `resources` for a log or choose `ib`, `vb`, `cb`, `texture`, `rt_uav` or `depth`. Filter dumps by `shader`, `first_draw` and `last_draw`. Limits are 60 frames, 4096 resource attempts and 512 MiB of readback. Files can take more space.
 3. Pass `capture` to `xxmi_get_analysis`. After `xxmi_cancel_analysis`, wait for saving to finish too. Check `detail` for missing bindings or limits. Use `xxmi_list_analysis_files` after completion. Files remain in the importer's capture folder.
 4. End the variable trial, then use `action=end` to restore hunting. Changes renew the two-minute reservation.
+
+### Inspect captured draws
+
+After `xxmi_get_analysis` reports a terminal phase, use `xxmi_list_captures`. Desktop keeps up to 16 results for 30 minutes from the start of each job while connected. Stateless clients supply their private IDs in `captures`. Removing access leaves the files in place.
+
+1. Use `xxmi_search_draws` with a 16-digit `shader`, an 8-digit resource `hash` or a `slot`. Preserve leading zeros. Use `index` or `vertex` for a position within the logged range. Read the call and its bindings with `xxmi_get_draw`. D3D11 tracks changes from the beginning of the log. Mod commands may identify an override without recording its bindings. D3D12 and Vulkan record command order, which can differ from GPU execution order.
+2. Use `xxmi_search_bindings` with `file_format=dds` to find images. Supply a logged `reference` to rank similar bindings. Set `[Rendering] analyse_fingerprints=1` before loading textures for v1 fingerprints. `xxmi_fingerprint_distance` sums absolute differences across 64 bytes for v1 and counts different bits for dHash.
+3. Pass the binding's `resource` with `session` and `capture` to `xxmi_read_resource` for up to 64 KiB or `xxmi_preview_texture` for an RGB or single-channel PNG. Select `mip` and `layer` within the DDS. `xxmi_compare_textures` compares `before` and `after` references. File samples can differ from runtime values because of view format, mip selection and later writes.
+
+Narrow the capture if the log reaches 256 MiB, 50000 calls or 150000 bindings. DDS decoding supports 2D images up to 128 MiB and 16777216 base pixels. Desktop builds indices on demand and keeps the two most recently accessed indices.

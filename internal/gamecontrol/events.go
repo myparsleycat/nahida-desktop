@@ -147,6 +147,9 @@ type Monitor struct {
 	trials       map[string]trial
 	hunts        map[string]lease
 	captures     map[string]lease
+	history      map[string]captureRecord
+	indexGate    chan struct{}
+	imageGate    chan struct{}
 	connected    map[string]bool
 	watches      map[string]watchState
 	watchGate    chan struct{}
@@ -171,6 +174,9 @@ func (c *Controller) Monitor(ctx context.Context) *Monitor {
 		trials:       make(map[string]trial),
 		hunts:        make(map[string]lease),
 		captures:     make(map[string]lease),
+		history:      make(map[string]captureRecord),
+		indexGate:    make(chan struct{}, 1),
+		imageGate:    make(chan struct{}, 1),
 		watches:      make(map[string]watchState),
 		watchGate:    make(chan struct{}, 1),
 		cancel:       cancel,
