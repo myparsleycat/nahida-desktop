@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 
+	"nahida.live/desktop/internal/platform"
 	"nahida.live/desktop/internal/tools"
 )
 
@@ -241,11 +242,11 @@ func registerToolActions(registry *Registry, deps Dependencies) {
 		}))
 	registry.add(pathAction("tools.wuwa_backups", "List Wuwa fixer backups for a mod.", RiskRead,
 		func(ctx context.Context, path string, _ json.RawMessage) (any, error) {
-			return deps.Tools.WuwaFixerScanBackups(ctx, path)
+			return deps.Tools.WuwaFixerScanBackups(ctx, platform.DirectoryRef{Path: path})
 		}))
 	registry.add(pathAction("tools.wuwa_backup_size", "Get Wuwa fixer backup count and size.", RiskRead,
 		func(ctx context.Context, path string, _ json.RawMessage) (any, error) {
-			return deps.Tools.WuwaFixerGetBackupSize(ctx, path)
+			return deps.Tools.WuwaFixerGetBackupSize(ctx, platform.DirectoryRef{Path: path})
 		}))
 	wuwaRun := pathAction("tools.wuwa_run", "Run the prepared Wuwa fixer against a mod.", RiskConfirm,
 		func(ctx context.Context, path string, raw json.RawMessage) (any, error) {
@@ -265,11 +266,11 @@ func registerToolActions(registry *Registry, deps Dependencies) {
 	registry.add(wuwaRun)
 	registry.add(pathIDAction("tools.wuwa_restore", "Restore a Wuwa fixer backup group.", "groupKey",
 		RiskConfirm, func(ctx context.Context, path, groupKey string) (any, error) {
-			return actionOK(deps.Tools.WuwaFixerRollbackToGroup(ctx, path, groupKey))
+			return actionOK(deps.Tools.WuwaFixerRollbackToGroup(ctx, platform.DirectoryRef{Path: path}, groupKey))
 		}))
 	registry.add(pathAction("tools.wuwa_delete_backups", "Delete all Wuwa fixer backups for a mod.",
 		RiskConfirm, func(ctx context.Context, path string, _ json.RawMessage) (any, error) {
-			return actionOK(deps.Tools.WuwaFixerCleanBackups(ctx, path))
+			return actionOK(deps.Tools.WuwaFixerCleanBackups(ctx, platform.DirectoryRef{Path: path}))
 		}))
 	registry.add(pathAction("tools.zzmi_prepare", "Inspect a mod for prepared ZZMI fixer tools.", RiskRead,
 		func(ctx context.Context, path string, _ json.RawMessage) (any, error) {

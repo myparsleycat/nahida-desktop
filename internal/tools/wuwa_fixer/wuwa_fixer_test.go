@@ -141,15 +141,20 @@ func TestWuwaBackupScanSizeAndRollback(t *testing.T) {
 	if err := client.GamePaths.Insert(ctx, db.GamePathRow{Game: "WW", ModFolderPath: root}); err != nil {
 		t.Fatal(err)
 	}
-	groups, err := service.WuwaFixerScanBackups(ctx, modPath)
+	path, id, err := platform.RegularDirectoryIdentity(modPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	target := platform.DirectoryRef{Path: path, ID: id}
+	groups, err := service.WuwaFixerScanBackups(ctx, target)
 	if err != nil || len(groups) != 2 || groups[0].GroupKey != "2026-01-02 03-05" {
 		t.Fatalf("groups = %#v, %v", groups, err)
 	}
-	size, err := service.WuwaFixerGetBackupSize(ctx, modPath)
+	size, err := service.WuwaFixerGetBackupSize(ctx, target)
 	if err != nil || size.Count != 3 || size.Bytes != int64(len("oldest")+len("newer")+len("generated")) {
 		t.Fatalf("size = %#v, %v", size, err)
 	}
-	if err := service.WuwaFixerRollbackToGroup(ctx, modPath, "2026-01-02 03-04"); err != nil {
+	if err := service.WuwaFixerRollbackToGroup(ctx, target, "2026-01-02 03-04"); err != nil {
 		t.Fatal(err)
 	}
 	got, err := os.ReadFile(original)
@@ -161,6 +166,22 @@ func TestWuwaBackupScanSizeAndRollback(t *testing.T) {
 	}
 	if remaining, err := listWuwaBackupFiles(modPath); err != nil || len(remaining) != 0 {
 		t.Fatalf("remaining backups = %#v, %v", remaining, err)
+	}
+
+	if err := os.Rename(modPath, filepath.Join(root, "previous")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(modPath, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(oldBackup, []byte("replacement"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := service.WuwaFixerCleanBackups(ctx, target); !errors.Is(err, platform.ErrDirectoryIdentity) {
+		t.Fatalf("cleaning replacement backups returned %v", err)
+	}
+	if _, err := os.Stat(oldBackup); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -177,7 +198,7 @@ func TestWuwaBackupOperationsRejectOutsideManagedRoot(t *testing.T) {
 	}
 	if _, err := service.WuwaFixerScanBackups(
 		ctx,
-		outside,
+		platform.DirectoryRef{Path: outside},
 	); err == nil ||
 		err.Error() != "Path is outside the managed mod folder" {
 		t.Fatalf("outside path error = %v", err)
@@ -518,6 +539,13 @@ func TestPreviewRefreshPreservesCompatibleRules(t *testing.T) {
 	}
 	if err := service.WuwaFixerRun(t.Context(), path, WuwaFixerOptions{}); err == nil {
 		t.Fatal("run accepted invalid rules without a compatible cache")
+	}
+	remote = strings.Replace(local, "4.0.0", "5.0.0", 1)
+	if err := os.WriteFile(filepath.Join(dir, "config.json"), []byte(remote), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.wuwaEnsureLatestConfig(t.Context()); err == nil {
+		t.Fatal("accepted identical cached rules requiring a newer fixer")
 	}
 }
 

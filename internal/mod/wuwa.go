@@ -35,12 +35,13 @@ func (mods WuwaMods) GuardDownloads(ctx context.Context) (transfer.DownloadPaths
 	return mods.transfers.GuardActiveDownloadPaths(ctx)
 }
 
-func (m *Mod) wuwaGames(ctx context.Context) ([]GameConfig, error) {
+func (m *Mod) wuwaGames(ctx context.Context) ([]GameConfig, []string, error) {
 	games, err := m.listGames(ctx)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	var result []GameConfig
+	var unresolved []string
 	seen := map[string]bool{}
 	for _, game := range games {
 		if !gameUsesImporter(game, "WWMI") {
@@ -48,6 +49,7 @@ func (m *Mod) wuwaGames(ctx context.Context) ([]GameConfig, error) {
 		}
 		root, err := platform.FinalPath(game.ModFolderPath)
 		if err != nil {
+			unresolved = append(unresolved, game.ModFolderPath)
 			game.ModFolderPath = ""
 		} else {
 			key := strings.ToLower(root)
@@ -59,11 +61,11 @@ func (m *Mod) wuwaGames(ctx context.Context) ([]GameConfig, error) {
 		}
 		result = append(result, game)
 	}
-	return result, nil
+	return result, unresolved, nil
 }
 
 func (m *Mod) ListWuwaMods(ctx context.Context) (WuwaMods, error) {
-	games, err := m.wuwaGames(ctx)
+	games, _, err := m.wuwaGames(ctx)
 	if err != nil || len(games) == 0 {
 		return WuwaMods{}, err
 	}

@@ -117,6 +117,10 @@ func TestWuwaExpandedGroupAndDownloadThroughJunction(t *testing.T) {
 	if err != nil || len(before.Mods) != 1 {
 		t.Fatalf("initial list=%+v err=%v", before, err)
 	}
+	offline := filepath.Join(root, "offline")
+	if err := os.Rename(storage, offline); err != nil {
+		t.Fatal(err)
+	}
 	changes := make(chan string, 1)
 	m.WatchWuwaMods(ctx, func(path string) {
 		select {
@@ -128,6 +132,14 @@ func TestWuwaExpandedGroupAndDownloadThroughJunction(t *testing.T) {
 	case <-changes:
 	default:
 		t.Fatal("watcher did not start")
+	}
+	if err := os.Rename(offline, storage); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-changes:
+	case <-time.After(5 * time.Second):
+		t.Fatal("no rescan after junction target returned")
 	}
 	if err := m.SetGroupExpanded(ctx, category, true); err != nil {
 		t.Fatal(err)

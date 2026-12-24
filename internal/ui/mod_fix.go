@@ -486,23 +486,26 @@ func (s *Shell) runWuwaFixer(w *wuwaFixer) {
 	}()
 }
 
+func (w *wuwaFixer) backupTarget() platform.DirectoryRef {
+	return platform.DirectoryRef{Path: w.target.Path, ID: w.target.DirectoryID}
+}
+
 func (s *Shell) loadWuwaBackups(w *wuwaFixer) {
-	r := &s.mods.fix
 	if w.backupsBusy {
 		return
 	}
 	w.backupsBusy = true
-	path := r.modPath
+	target := w.backupTarget()
 	s.background(func(ctx context.Context) {
-		groups, err := s.deps.Tools.WuwaFixerScanBackups(ctx, path)
+		groups, err := s.deps.Tools.WuwaFixerScanBackups(ctx, target)
 		var size tools.WuwaBackupSize
 		if err == nil {
-			size, err = s.deps.Tools.WuwaFixerGetBackupSize(ctx, path)
+			size, err = s.deps.Tools.WuwaFixerGetBackupSize(ctx, target)
 		}
 		fairy.Go(func() {
 			w.backupsBusy, w.backupsLoaded = false, true
 			if err != nil {
-				s.fixerFailed(err, "wuwa-fixer-scan-backups", path)
+				s.fixerFailed(err, "wuwa-fixer-scan-backups", target.Path)
 				return
 			}
 			w.backups, w.backupSize = groups, size
@@ -510,21 +513,23 @@ func (s *Shell) loadWuwaBackups(w *wuwaFixer) {
 	})
 }
 
-func (s *Shell) wuwaBackupAction(w *wuwaFixer, operation string, action func(context.Context, string) error,
+func (s *Shell) wuwaBackupAction(
+	w *wuwaFixer,
+	operation string,
+	action func(context.Context, platform.DirectoryRef) error,
 	success string,
 ) {
-	r := &s.mods.fix
 	if w.busy {
 		return
 	}
 	w.busy = true
-	path := r.modPath
+	target := w.backupTarget()
 	s.background(func(ctx context.Context) {
-		err := action(ctx, path)
+		err := action(ctx, target)
 		fairy.Go(func() {
 			w.busy, w.pending, w.cleanConfirm, w.cleanInput = false, "", false, ""
 			if err != nil {
-				s.fixerFailed(err, operation, path)
+				s.fixerFailed(err, operation, target.Path)
 				return
 			}
 			if success != "" {
@@ -539,8 +544,8 @@ func (s *Shell) rollbackWuwa(w *wuwaFixer, key string) {
 	if key == restoreAllKey && len(w.backups) > 0 {
 		key = w.backups[len(w.backups)-1].GroupKey
 	}
-	s.wuwaBackupAction(w, "wuwa-fixer-rollback", func(ctx context.Context, path string) error {
-		return s.deps.Tools.WuwaFixerRollbackToGroup(ctx, path, key)
+	s.wuwaBackupAction(w, "wuwa-fixer-rollback", func(ctx context.Context, target platform.DirectoryRef) error {
+		return s.deps.Tools.WuwaFixerRollbackToGroup(ctx, target, key)
 	}, wuwaPrefix+"rollback.success")
 }
 

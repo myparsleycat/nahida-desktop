@@ -230,6 +230,34 @@ func TestWuwaDownloadAfterDiscovery(t *testing.T) {
 	}
 }
 
+func TestWuwaDownloadEndsWithoutFileEvent(t *testing.T) {
+	targets := wuwaTestMods(t)
+	synctest.Test(t, func(t *testing.T) {
+		s := New()
+		s.UseClient(openToolsTestDB(t))
+		t.Cleanup(func() { _ = s.Shutdown() })
+		tool := &testPreviewer{version: "v4", result: wuwafixer.Preview{Signature: "fix"}}
+		var downloading atomic.Bool
+		downloading.Store(true)
+		s.StartWuwa(tool, func(context.Context) (mod.WuwaMods, error) {
+			targets[0].Downloading = downloading.Load()
+			return mod.WuwaMods{Registered: true, Mods: targets}, nil
+		}, true)
+		synctest.Wait()
+		time.Sleep(2 * time.Second)
+		synctest.Wait()
+		if warnings := s.fixInspectionSnapshot().Wuwa; len(warnings) != 1 || warnings[0].Mod != targets[1] {
+			t.Fatalf("during download: %v", warnings)
+		}
+		downloading.Store(false)
+		time.Sleep(time.Minute)
+		synctest.Wait()
+		if warnings := s.fixInspectionSnapshot().Wuwa; len(warnings) != 2 || tool.calls.Load() != 2 {
+			t.Fatalf("after download: calls=%d warnings=%v", tool.calls.Load(), warnings)
+		}
+	})
+}
+
 func TestWuwaWarningDirectoryIdentity(t *testing.T) {
 	ctx := t.Context()
 	s := New()

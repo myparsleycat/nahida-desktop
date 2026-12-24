@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 
+	"nahida.live/desktop/internal/platform"
 	wuwafixer "nahida.live/desktop/internal/tools/wuwa_fixer"
 )
 
@@ -36,20 +37,20 @@ func (t *Tools) WuwaFixerRun(ctx context.Context, modPath string, options WuwaFi
 	return t.wuwa.WuwaFixerRun(ctx, modPath, options)
 }
 
-func (t *Tools) WuwaFixerScanBackups(ctx context.Context, modPath string) ([]WuwaBackupGroup, error) {
-	return t.wuwa.WuwaFixerScanBackups(ctx, modPath)
+func (t *Tools) WuwaFixerScanBackups(ctx context.Context, target platform.DirectoryRef) ([]WuwaBackupGroup, error) {
+	return t.wuwa.WuwaFixerScanBackups(ctx, target)
 }
 
-func (t *Tools) WuwaFixerGetBackupSize(ctx context.Context, modPath string) (WuwaBackupSize, error) {
-	return t.wuwa.WuwaFixerGetBackupSize(ctx, modPath)
+func (t *Tools) WuwaFixerGetBackupSize(ctx context.Context, target platform.DirectoryRef) (WuwaBackupSize, error) {
+	return t.wuwa.WuwaFixerGetBackupSize(ctx, target)
 }
 
-func (t *Tools) WuwaFixerRollbackToGroup(ctx context.Context, modPath, groupKey string) error {
-	return t.wuwa.WuwaFixerRollbackToGroup(ctx, modPath, groupKey)
+func (t *Tools) WuwaFixerRollbackToGroup(ctx context.Context, target platform.DirectoryRef, groupKey string) error {
+	return t.wuwa.WuwaFixerRollbackToGroup(ctx, target, groupKey)
 }
 
-func (t *Tools) WuwaFixerCleanBackups(ctx context.Context, modPath string) error {
-	return t.wuwa.WuwaFixerCleanBackups(ctx, modPath)
+func (t *Tools) WuwaFixerCleanBackups(ctx context.Context, target platform.DirectoryRef) error {
+	return t.wuwa.WuwaFixerCleanBackups(ctx, target)
 }
 
 func (t *Tools) StartWuwaAutoUpdateCheck() {

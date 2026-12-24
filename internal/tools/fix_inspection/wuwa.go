@@ -87,6 +87,7 @@ type wuwaQueue struct {
 	done         chan struct{}
 	list         func(context.Context) (mod.WuwaMods, error)
 	tool         WuwaPreviewer
+	downloads    []string
 
 	// Serialize dismissals with the short database commit, never with a file scan or process.
 	storeMu sync.Mutex
@@ -199,6 +200,8 @@ func (t *Service) watchWuwa(ctx context.Context) {
 	defer t.fixInspectionWG.Done()
 	q := &t.wuwa
 	ticker := time.NewTicker(time.Hour)
+	var retry <-chan time.Time
+	var delay time.Duration
 	var diagnostic infra.DiagnosticThrottle
 	defer ticker.Stop()
 	for {
@@ -207,6 +210,13 @@ func (t *Service) watchWuwa(ctx context.Context) {
 			return
 		case <-ticker.C:
 			t.QueueWuwaRules(true)
+		case <-retry:
+			retry = nil
+			q.mu.Lock()
+			for _, path := range q.downloads {
+				q.schedule(path, false)
+			}
+			q.mu.Unlock()
 		case <-q.wake:
 			q.mu.Lock()
 			req := q.pending
@@ -228,6 +238,12 @@ func (t *Service) watchWuwa(ctx context.Context) {
 			case <-job.Done():
 			case <-time.After(fixInspectionSettleDelay):
 				err := t.inspectWuwa(job, req)
+				if len(q.downloads) == 0 {
+					retry, delay = nil, 0
+				} else if retry == nil {
+					delay = min(max(2*delay, 5*time.Second), time.Minute)
+					retry = time.After(delay)
+				}
 				diagnostic.Report(
 					t.log,
 					err,
@@ -284,6 +300,7 @@ func (t *Service) inspectWuwa(ctx context.Context, req wuwaRequest) error {
 	if err != nil {
 		return err
 	}
+	q.downloads = q.downloads[:0]
 	if !targets.Registered {
 		q.rulesChecked = false
 		return t.commitWuwa(ctx, mod.WuwaMods{}, nil)
@@ -387,6 +404,7 @@ func (t *Service) previewWuwa(
 		}
 		release()
 		if paths.Overlaps(path) {
+			t.wuwa.downloads = append(t.wuwa.downloads, path)
 			return wuwaEntry{}, nil
 		}
 		entry.Preview, err = t.wuwa.tool.Preview(ctx, tool, path)
@@ -436,7 +454,8 @@ func (t *Service) commitWuwa(ctx context.Context, targets mod.WuwaMods, next map
 		dir := wuwaDirectory{target.GameID, target.DirectoryID}
 		old, known := q.cache[previous[dir]]
 		delete(previous, dir)
-		if paths.Overlaps(target.Path) {
+		if target.Active && (target.Downloading || paths.Overlaps(target.Path)) {
+			q.downloads = append(q.downloads, target.Path)
 			delete(next, key)
 		}
 		entry, ok := next[key]
