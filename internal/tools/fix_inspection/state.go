@@ -23,8 +23,8 @@ const (
 	fixInspectionSettleDelay  = 800 * time.Millisecond
 )
 
-// Fix inspection records are process-local and intentionally never persisted.
 type FixInspectionRecord struct {
+	GameID      string              `json:"gameId,omitempty"`
 	ModPath     string              `json:"modPath"`
 	DisplayName string              `json:"displayName"`
 	Result      FixInspectionResult `json:"result"`
@@ -32,6 +32,9 @@ type FixInspectionRecord struct {
 
 // Revision lets renderers reject an initial snapshot that loses a race with a watcher event.
 type FixInspectionSnapshot struct {
+	Wuwa        []WuwaWarning         `json:"wuwa,omitempty"`
+	InstallWuwa bool                  `json:"installWuwa,omitempty"`
+	WuwaNotice  uint64                `json:"wuwaNotice,omitempty"`
 	Revision    uint64                `json:"revision"`
 	Inspections []FixInspectionRecord `json:"inspections"`
 }
@@ -180,6 +183,14 @@ func (t *Service) QueueFixInspections(paths []string) {
 }
 
 func (t *Service) inspectAddedModForFix(ctx context.Context, modPath string) error {
+	importer, err := t.resolveFixInspectionImporter(ctx, modPath)
+	if err != nil {
+		return err
+	}
+	if strings.EqualFold(importer, "WWMI") {
+		t.QueueWuwaChange(modPath)
+		return nil
+	}
 	if settings, ok := t.settings.(FixInspectionSettings); ok {
 		enabled, err := settings.GetAutoInspectFix(ctx)
 		if err != nil {
@@ -190,10 +201,6 @@ func (t *Service) inspectAddedModForFix(ctx context.Context, modPath string) err
 		}
 	}
 
-	importer, err := t.resolveFixInspectionImporter(ctx, modPath)
-	if err != nil {
-		return err
-	}
 	_, err = t.InspectModForFix(ctx, modPath, importer)
 	return err
 }
@@ -537,7 +544,8 @@ func (t *Service) fixInspectionSnapshot() FixInspectionSnapshot {
 	slices.SortFunc(items, func(left, right FixInspectionRecord) int {
 		return strings.Compare(strings.ToLower(left.ModPath), strings.ToLower(right.ModPath))
 	})
-	return FixInspectionSnapshot{Revision: t.fixInspectionRevision, Inspections: items}
+	return FixInspectionSnapshot{Revision: t.fixInspectionRevision, Inspections: items,
+		Wuwa: slices.Clone(t.warnings), InstallWuwa: t.installWuwa, WuwaNotice: t.wuwaNotice}
 }
 
 func (t *Service) emitFixInspectionSnapshot() {

@@ -3118,6 +3118,10 @@
         "title": "Tools",
         "wuwaFixer": {
           "title": "Wuwa Mod Fixer",
+          "modNotification": {
+            "title": "Mod fix notifications",
+            "description": "Automatically checks enabled Wuthering Waves mods and notifies you when a fix is available. Mod files stay unchanged."
+          },
           "autoUpdateNotification": {
             "title": "Update Notifications",
             "description": "Show a notification when a Wuwa Mod Fixer update is available. Background auto-update runs every hour regardless of this setting.",
@@ -3313,7 +3317,7 @@
           "togglePresetStore": "Toggle preset storage",
           "togglePresetStoreDescription": "Where toggle presets are stored. Changing it moves the existing presets.",
           "autoInspectFix": "Automatically inspect mods for required fixes",
-          "autoInspectFixDescription": "Inspects newly downloaded or added mods in the background and notifies you if a fix is recommended.",
+          "autoInspectFixDescription": "Checks newly downloaded or added ZZMI mods and notifies you when a fix is available.",
           "autoResolveDownloadTarget": "Automatically select download target folder",
           "autoResolveDownloadTargetDescription": "Automatically select a mod folder with a name similar to the download.",
           "downloadSources": {
@@ -4418,6 +4422,15 @@
         "compressing": "Compressing mods",
         "decompressing": "Restoring mods",
         "error": "Mod compression error"
+      },
+      "wuwa": {
+        "setup": "Mod checks",
+        "install": "Install Wuwa Mod Fixer to check enabled Wuthering Waves mods.",
+        "count": "Wuthering Waves ({{count}})",
+        "title": "Wuthering Waves mods needing fixes ({{count}})",
+        "list": "View list",
+        "files": "INI files {{inis}} · Assets {{assets}}",
+        "unavailable": "The mod is disabled or its path has changed."
       },
       "modFix": {
         "label": "Fix needed",

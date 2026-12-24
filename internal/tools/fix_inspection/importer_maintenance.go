@@ -14,6 +14,7 @@ func (t *Service) SuspendImporterWatchers(ctx context.Context) (func([]xxmi.Impo
 		t.fixInspectionRunMu.Unlock()
 		return nil, err
 	}
+	t.pauseWuwa(true)
 	t.fixInspectionMu.Lock()
 	tracked := make([]*trackedFixInspection, 0, len(t.fixInspections))
 	for _, item := range t.fixInspections {
@@ -24,6 +25,7 @@ func (t *Service) SuspendImporterWatchers(ctx context.Context) (func([]xxmi.Impo
 
 	resume := func(moved []xxmi.ImportedImporter) error {
 		defer t.fixInspectionRunMu.Unlock()
+		defer t.pauseWuwa(false)
 		t.fixInspectionMu.Lock()
 		if t.fixInspectionClosed {
 			t.fixInspectionMu.Unlock()

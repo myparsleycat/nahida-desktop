@@ -168,6 +168,7 @@ func (s *Shell) View(cx *fairy.Cx) *fairy.El {
 		root.Fill(t.Background)
 	}
 	s.offerUpdateOnRouteChange()
+	s.wuwaWarningDialog(cx)
 	s.toolOperationDialogs(cx)
 	s.extractDialog(cx)
 	s.showPathPrompt(cx)

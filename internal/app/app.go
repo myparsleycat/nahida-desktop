@@ -283,6 +283,9 @@ func (rt *runtime) useSettingHooks() {
 	hooks.AfterSet = func(key string, value any) {
 		afterSet(key, value)
 		switch key {
+		case setting.KeyToolsWuwaFixerModNotification:
+			enabled, _ := value.(bool)
+			rt.tools.SetWuwaInspections(context.Background(), rt.mod, enabled)
 		case setting.KeyModelViewerBlenderLink:
 			enabled, _ := value.(bool)
 			rt.configureBlenderLink(enabled)

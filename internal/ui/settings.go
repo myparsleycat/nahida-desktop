@@ -276,7 +276,11 @@ func (s *App) settingsLoaded(keys ...string) bool {
 
 // revertOnSaveFailure lists the switches whose failed save React answered by showing the previous value with
 // its own message.
-var revertOnSaveFailure = []string{setting.KeyModAutoInspectFix, setting.KeyToolsWuwaFixerUpdateNotification}
+var revertOnSaveFailure = []string{
+	setting.KeyModAutoInspectFix,
+	setting.KeyToolsWuwaFixerUpdateNotification,
+	setting.KeyToolsWuwaFixerModNotification,
+}
 
 // setSetting shows value at once and saves it in the background. A failed save drops the cached value, so the
 // stored one is loaded again, or for revertOnSaveFailure shows the value from before the change.

@@ -407,18 +407,25 @@ func (s *Shell) loadGames(restore bool) {
 	})
 }
 
-// pendingFixReady reports whether the fix a fix inspection asked for can open now: a game holds its mod and no
-// fixer is being prepared. Until then the request is kept, as the React route kept it.
-func (s *Shell) pendingFixReady() bool {
+func (s *Shell) pendingFixGame() *mod.GameConfig {
 	m := &s.mods
 	record := m.pendingFix
 	if record == nil || !m.gamesLoaded || m.fix.preparing {
-		return false
+		return nil
 	}
-	return slices.ContainsFunc(m.games, func(game mod.GameConfig) bool {
-		return strings.EqualFold(deref(game.Importer), record.Result.Importer) &&
-			platform.SameOrChildPath(game.ModFolderPath, record.ModPath)
-	})
+	for i, game := range m.games {
+		if !strings.EqualFold(deref(game.Importer), record.Result.Importer) {
+			continue
+		}
+		match := record.GameID == game.ID
+		if record.GameID == "" {
+			match = platform.SameOrChildPath(game.ModFolderPath, record.ModPath)
+		}
+		if match {
+			return &m.games[i]
+		}
+	}
+	return nil
 }
 
 // followModFolder rereads the open game when the backend moved its mod folder with its importer folder, which
@@ -852,7 +859,7 @@ func (s *Shell) modPage(cx *fairy.Cx) *fairy.El {
 	s.startMods()
 	picking := s.tools.wallpaper.pickingMod
 	if !picking {
-		if s.pendingFixReady() {
+		if s.pendingFixGame() != nil {
 			s.applyPendingFix()
 		}
 		s.resolveDownloadTarget()

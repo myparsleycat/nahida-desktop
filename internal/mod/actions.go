@@ -502,6 +502,7 @@ func (m *Mod) finishFolderRename(oldPath, newPath, boundary string) (string, err
 			Fields: map[string]any{"oldPath": oldPath, "newPath": newPath, "rollback": rollback},
 		})
 	}
+	m.wuwaFolderChanged(newPath)
 	return newPath, nil
 }
 

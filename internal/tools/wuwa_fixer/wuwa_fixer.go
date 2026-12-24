@@ -1,6 +1,7 @@
 package wuwafixer
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -252,6 +253,9 @@ func (t *Service) wuwaInstallRelease(
 		return WuwaFixerStatus{}, infra.ContractError("Wuwa Mod Fixer download digest mismatch")
 	}
 	stage = "install"
+	t.runner.CancelPreview()
+	t.files.Lock()
+	defer t.files.Unlock()
 	if err := os.WriteFile(tempPath, body, 0o700); err != nil {
 		return WuwaFixerStatus{}, fmt.Errorf("write Wuwa Mod Fixer: %w", err)
 	}
@@ -269,6 +273,9 @@ func (t *Service) wuwaInstallRelease(
 		return WuwaFixerStatus{}, err
 	}
 	wwmi := "WWMI"
+	if t.onRulesChanged != nil {
+		t.onRulesChanged(true)
+	}
 	return t.WuwaFixerGetStatus(ctx, &wwmi)
 }
 
@@ -296,7 +303,19 @@ func (t *Service) WuwaFixerRun(ctx context.Context, modPath string, options Wuwa
 		return err
 	}
 	defer t.runner.Finish(run)
+	t.files.RLock()
+	defer t.files.RUnlock()
+	installed, err = t.wuwaGetInstalledBinaryInfo(ctx)
+	if err != nil {
+		return err
+	}
+	if installed.BinaryPath == nil {
+		return infra.ContractError("Wuwa Mod Fixer is not installed")
+	}
 	t.runner.Log("Running Wuwa Mod Fixer...", false)
+	if t.onModChanged != nil {
+		defer t.onModChanged(modPath)
+	}
 	if err := run.Execute(*installed.BinaryPath, db.ScriptTypeExec, modPath, args); err != nil {
 		return t.runner.ReportRunError(err)
 	}
@@ -350,6 +369,11 @@ func (t *Service) WuwaFixerRollbackToGroup(ctx context.Context, modPath, groupKe
 	if err := t.wuwaRequireModPath(ctx, modPath); err != nil {
 		return err
 	}
+	run, err := t.runner.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer t.runner.Finish(run)
 	groups, err := collectWuwaBackupGroups(modPath)
 	if err != nil {
 		return err
@@ -374,6 +398,9 @@ func (t *Service) WuwaFixerRollbackToGroup(ctx context.Context, modPath, groupKe
 	}
 	if !found {
 		return infra.ContractError(fmt.Sprintf("Backup group not found: %s", groupKey))
+	}
+	if t.onModChanged != nil {
+		defer t.onModChanged(modPath)
 	}
 	for originalPath, backup := range earliest {
 		info, statErr := os.Stat(backup.CurrentPath)
@@ -402,6 +429,11 @@ func (t *Service) WuwaFixerCleanBackups(ctx context.Context, modPath string) err
 	if err := t.wuwaRequireModPath(ctx, modPath); err != nil {
 		return err
 	}
+	run, err := t.runner.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer t.runner.Finish(run)
 	paths, err := listWuwaBackupFiles(modPath)
 	if err != nil {
 		return err
@@ -620,6 +652,19 @@ func (t *Service) wuwaLatestReleaseForInstall(ctx context.Context) (*wuwaLatestR
 }
 
 func (t *Service) wuwaEnsureLatestConfig(ctx context.Context) (string, error) {
+	for {
+		value, err, shared := t.configRefresh.Do("config", func() (any, error) { return t.refreshWuwaConfig(ctx) })
+		if shared && errors.Is(err, context.Canceled) && ctx.Err() == nil {
+			continue
+		}
+		if err != nil {
+			return "", err
+		}
+		return value.(string), ctx.Err()
+	}
+}
+
+func (t *Service) refreshWuwaConfig(ctx context.Context) (string, error) {
 	ctx = infra.WithGitHubOperation(ctx, "wuwa-fixer-config")
 	configPath, err := t.wuwaConfigPath()
 	if err != nil {
@@ -636,6 +681,27 @@ func (t *Service) wuwaEnsureLatestConfig(ctx context.Context) (string, error) {
 			err,
 		)
 	}
+	if current, err := os.ReadFile(configPath); err == nil && bytes.Equal(current, body) {
+		return configPath, nil
+	}
+	t.runner.CancelPreview()
+	t.files.Lock()
+	defer t.files.Unlock()
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	installed, err := t.wuwaGetInstalledBinaryInfo(ctx)
+	if err != nil {
+		return "", err
+	}
+	if installed.Version != nil {
+		version := "v" + strings.TrimPrefix(*installed.Version, "v")
+		if compareToolVersions(version, "4.0.0") >= 0 {
+			if err := validatePreviewConfig(body, version); err != nil {
+				return "", err
+			}
+		}
+	}
 	tempPath := configPath + ".download"
 	defer func() { t.reportCleanup(os.Remove(tempPath), "wuwaEnsureLatestConfig") }()
 	if err := os.WriteFile(tempPath, body, 0o600); err != nil {
@@ -643,6 +709,9 @@ func (t *Service) wuwaEnsureLatestConfig(ctx context.Context) (string, error) {
 	}
 	if err := platform.ReplaceAtomic(tempPath, configPath); err != nil {
 		return "", err
+	}
+	if t.onRulesChanged != nil {
+		t.onRulesChanged(false)
 	}
 	return configPath, nil
 }

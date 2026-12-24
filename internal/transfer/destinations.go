@@ -31,15 +31,35 @@ func (t *Transfer) GuardDownloadDestinations(paths []string) (blocked []bool, re
 	return blocked, t.destinationMu.RUnlock
 }
 
+type DownloadPaths []string
+
+func (paths DownloadPaths) Overlaps(path string) bool {
+	return slices.ContainsFunc(paths, func(destination string) bool {
+		return platform.SameOrChildPath(path, destination) || platform.SameOrChildPath(destination, path)
+	})
+}
+
+func (item *entry) activeDownloadPaths() DownloadPaths {
+	if item.record.Type == "download" &&
+		(isOpen(item.record.Status) || item.record.Status == StatusPaused || item.cancel != nil) {
+		return item.record.DestinationPaths
+	}
+	return nil
+}
+
+func (t *Transfer) ActiveDownloadPaths() DownloadPaths {
+	t.mu.RLock()
+	defer t.mu.RUnlock()
+	var paths DownloadPaths
+	for _, item := range t.entries {
+		paths = append(paths, item.activeDownloadPaths()...)
+	}
+	return paths
+}
+
 func (t *Transfer) isActiveDownloadDestinationLocked(path string) bool {
 	for _, item := range t.entries {
-		if item.record.Type != "download" ||
-			(!isOpen(item.record.Status) && item.record.Status != StatusPaused && item.cancel == nil) {
-			continue
-		}
-		if slices.ContainsFunc(item.record.DestinationPaths, func(destinationPath string) bool {
-			return transferPathsOverlap(path, destinationPath)
-		}) {
+		if item.activeDownloadPaths().Overlaps(path) {
 			return true
 		}
 	}
@@ -52,8 +72,4 @@ func destinationTargetPaths(targets []DestinationTarget) []string {
 		paths[index] = target.Path
 	}
 	return paths
-}
-
-func transferPathsOverlap(first, second string) bool {
-	return platform.SameOrChildPath(first, second) || platform.SameOrChildPath(second, first)
 }

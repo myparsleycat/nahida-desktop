@@ -36,6 +36,10 @@ type Service struct {
 	fixInspectionCtx      context.Context
 	fixInspectionCancel   context.CancelFunc
 	fixInspectionWG       sync.WaitGroup
+	wuwa                  wuwaQueue
+	warnings              []WuwaWarning
+	installWuwa           bool
+	wuwaNotice            uint64
 }
 
 func New() *Service { return NewWithOptions(Options{}) }

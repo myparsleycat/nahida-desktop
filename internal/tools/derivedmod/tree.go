@@ -16,12 +16,14 @@ import (
 
 	"nahida.live/desktop/internal/diskio"
 	"nahida.live/desktop/internal/infra"
+	"nahida.live/desktop/internal/modname"
 	"nahida.live/desktop/internal/nzst"
 )
 
 // Scan is what one pass over a mod folder found.
 type Scan struct {
-	Bytes int64
+	HasINI bool
+	Bytes  int64
 	// Compressed is set when the tree contains a managed zstd file.
 	Compressed bool
 	// Files fingerprints file metadata and the exact contents of regular INIs.
@@ -29,6 +31,16 @@ type Scan struct {
 }
 
 func ScanTree(ctx context.Context, root string) (Scan, error) {
+	return scanTree(ctx, root, false)
+}
+
+var ErrMixedTree = errors.New("recursive preview would include a disabled or linked entry")
+
+func ScanActiveTree(ctx context.Context, root string) (Scan, error) {
+	return scanTree(ctx, root, true)
+}
+
+func scanTree(ctx context.Context, root string, activeOnly bool) (Scan, error) {
 	release, err := diskio.AcquireDir(ctx, root)
 	if err != nil {
 		return Scan{}, err
@@ -43,6 +55,10 @@ func ScanTree(ctx context.Context, root string) (Scan, error) {
 		}
 		if err := ctx.Err(); err != nil {
 			return err
+		}
+		if activeOnly && (entry.Type()&(fs.ModeSymlink|fs.ModeIrregular) != 0 ||
+			((entry.IsDir() || strings.EqualFold(filepath.Ext(entry.Name()), ".ini")) && modname.IsDisabled(entry.Name()))) {
+			return fmt.Errorf("%w: %q", ErrMixedTree, path)
 		}
 		if entry.IsDir() {
 			return nil
@@ -61,6 +77,7 @@ func ScanTree(ctx context.Context, root string) (Scan, error) {
 		}
 		record := fmt.Sprintf("%q %d %d", filepath.ToSlash(rel), info.Size(), info.ModTime().UnixNano())
 		if entry.Type().IsRegular() && strings.EqualFold(filepath.Ext(entry.Name()), ".ini") {
+			scan.HasINI = true
 			data, err := os.ReadFile(path)
 			if err != nil {
 				return err

@@ -115,6 +115,7 @@
 
 | 설정 | 기본값 | 설명 |
 |---|---|---|
+| `모드 수정 알림` (Wuwa Mod Fixer) | 켜짐 | 활성화된 명조 모드를 자동으로 검사하고 수정이 필요하면 알립니다. 모드 파일은 변경하지 않습니다. |
 | `업데이트 알림` (Wuwa Mod Fixer) | 켜짐 | [Wuwa Mod Fixer](/ko/features/mod-manager/mod-tools#fix) 업데이트가 있으면 알림을 표시합니다. |
 
 ## 나히다 에이전트 {#nahida-agent}

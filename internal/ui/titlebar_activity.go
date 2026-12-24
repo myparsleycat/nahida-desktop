@@ -67,8 +67,10 @@ type activityButton struct {
 // activityState is the title bar's own state: open popovers, the badges shown in the last frame, and the elevated
 // helper status, which no screen keeps.
 type activityState struct {
-	open  map[string]bool
-	shown map[string]bool
+	wuwaInstall bool
+	wuwaList    bool
+	open        map[string]bool
+	shown       map[string]bool
 
 	elevated      platform.ElevatedHelperStatus
 	elevatedKnown bool
@@ -427,6 +429,11 @@ func (s *Shell) xxmiUpdatesActivity() *titlebarActivity {
 
 func (s *Shell) modFixActivities() []titlebarActivity {
 	var out []titlebarActivity
+	if s.win == nil || s.win.IsVisible() && !s.win.IsMinimized() {
+		if item := s.wuwaActivity(); item != nil {
+			out = append(out, *item)
+		}
+	}
 	for _, record := range s.mods.fixInspections.Inspections {
 		out = append(out, titlebarActivity{
 			id: "mod-fix:" + record.ModPath, label: T("titlebar.activity.modFix.label"),
@@ -459,6 +466,12 @@ func (s *Shell) modFixActivities() []titlebarActivity {
 func (s *Shell) setFixInspections(snapshot tools.FixInspectionSnapshot) {
 	if snapshot.Revision >= s.mods.fixInspections.Revision {
 		s.mods.fixInspections = snapshot
+		if len(snapshot.Wuwa) == 0 {
+			s.activity.wuwaList = false
+		}
+		if !snapshot.InstallWuwa {
+			s.activity.wuwaInstall = false
+		}
 	}
 }
 
@@ -469,23 +482,15 @@ func (s *Shell) openFixInspection(record tools.FixInspectionRecord) {
 	s.applyPendingFix()
 }
 
-// applyPendingFix runs once the games are loaded. A fix that no game matches is dropped, so the fixer never opens
-// later on its own.
 func (s *Shell) applyPendingFix() {
 	m := &s.mods
 	record := m.pendingFix
-	if !s.pendingFixReady() {
+	game := s.pendingFixGame()
+	if game == nil {
 		return
 	}
 	m.pendingFix = nil
-	i := slices.IndexFunc(m.games, func(game mod.GameConfig) bool {
-		return strings.EqualFold(deref(game.Importer), record.Result.Importer) &&
-			platform.SameOrChildPath(game.ModFolderPath, record.ModPath)
-	})
-	if i < 0 {
-		return
-	}
-	s.selectGame(m.games[i].ID)
+	s.selectGame(game.ID)
 	if id, _ := s.modFixer(); id == "zzmi" {
 		switch tool := record.Result.ActionTool; tool {
 		case "hash", "jane", "dialyn":

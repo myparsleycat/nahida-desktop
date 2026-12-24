@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"nahida.live/desktop/internal/appdata"
+	"nahida.live/desktop/internal/db"
 	"nahida.live/desktop/internal/platform"
 	"nahida.live/desktop/internal/setting"
 	"nahida.live/desktop/internal/xxmi"
@@ -1019,6 +1020,20 @@ func TestCompressionWatcherMergesMultipleModScopes(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitForCompression(t, m.compression)
+
+	wwmi := "WWMI"
+	locked := filepath.Join(base, wwmi, "Mods")
+	if err := os.MkdirAll(locked, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.client.GamePaths.Insert(
+		ctx,
+		db.GamePathRow{Game: "Wuwa", Importer: &wwmi, ModFolderPath: locked},
+	); err != nil {
+		t.Fatal(err)
+	}
+	lockModDirectory(t, locked)
+	m.WatchWuwaMods(ctx, func(string) {})
 
 	for _, folder := range folders {
 		if err := os.WriteFile(

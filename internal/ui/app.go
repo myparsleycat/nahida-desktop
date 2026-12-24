@@ -23,10 +23,13 @@ import (
 
 // App holds the UI services shared by the windows in the process.
 type App struct {
-	deps          Deps
-	font          string
-	main          *Shell
-	pendingToasts []appToast
+	deps             Deps
+	font             string
+	main             *Shell
+	pendingToasts    []appToast
+	wuwaNotice       uint64
+	wuwaInstallShown bool
+	wuwaInstalling   bool
 
 	ctx                             context.Context
 	backend                         infra.BackendStatus

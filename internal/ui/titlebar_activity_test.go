@@ -3,8 +3,43 @@ package ui
 import (
 	"testing"
 
+	"nahida.live/desktop/internal/mod"
+	"nahida.live/desktop/internal/tools"
 	"nahida.live/desktop/internal/transfer"
 )
+
+func TestWuwaGroupedActivities(t *testing.T) {
+	app := &App{}
+	shell := &Shell{App: app, activity: newActivityState()}
+	snap := tools.FixInspectionSnapshot{Revision: 1, WuwaNotice: 1}
+	for _, group := range []string{"one", "two", "three", "four", "five"} {
+		snap.Wuwa = append(snap.Wuwa, tools.WuwaWarning{Mod: mod.WuwaMod{Path: group + "/same"}})
+	}
+	shell.setFixInspections(snap)
+	badges := shell.modFixActivities()
+	if len(badges) != 1 || badges[0].popover.dismiss != nil {
+		t.Fatalf("badges=%+v", badges)
+	}
+	shell.syncActivityPopovers(badges)
+	if !shell.activity.open[badges[0].id] {
+		t.Fatal("new result did not open")
+	}
+	badges[0].popover.action.run()
+	if !shell.activity.wuwaList || shell.activity.open[badges[0].id] {
+		t.Fatal("list did not replace popover")
+	}
+	shell.setFixInspections(tools.FixInspectionSnapshot{Revision: 2, Wuwa: snap.Wuwa[:1], WuwaNotice: 1})
+	shell.setFixInspections(snap)
+	badges = shell.modFixActivities()
+	if len(badges) != 1 || badges[0].detail != "same" || badges[0].popover.dismiss == nil ||
+		badges[0].popover.autoOpen {
+		t.Fatalf("single warning=%+v", badges)
+	}
+	shell.setFixInspections(tools.FixInspectionSnapshot{Revision: 3})
+	if shell.activity.wuwaList || len(shell.modFixActivities()) != 0 {
+		t.Fatal("empty list or badge retained")
+	}
+}
 
 func TestTransferActivity(t *testing.T) {
 	t.Parallel()

@@ -442,6 +442,55 @@ func TestWuwaPrepareRunKeepsLocalConfigWhenRemoteFails(t *testing.T) {
 	}
 }
 
+func TestPreviewRefreshPreservesCompatibleRules(t *testing.T) {
+	const local = `{"version":{"min_required_version":"4.0.0","current_version":"4.0.0"},"settings":{},"characters":{"a":{}}}`
+	remote := strings.Replace(local, "4.0.0", "5.0.0", 1)
+	transport := wuwaRoundTripFunc(func(*http.Request) (*http.Response, error) {
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Header:     make(http.Header),
+			Body:       io.NopCloser(strings.NewReader(remote)),
+		}, nil
+	})
+	var changes int
+	service := NewWithOptions(Options{
+		HTTP:           infra.NewClientWithOptions(infra.ClientOptions{HTTPClient: &http.Client{Transport: transport}}),
+		OnRulesChanged: func(bool) { changes++ },
+	})
+	service.UseClient(openToolsTestDB(t))
+	useToolsTestAppData(t, service, t.TempDir())
+	dir, err := service.wuwaToolDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	for name, body := range map[string]string{"Wuwa_Mod_Fixer_v4.0.1.exe": "fixture", "config.json": local} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	prepare := func() string {
+		t.Helper()
+		tool, err := service.PreparePreview(t.Context(), true)
+		if err != nil || tool.Version == "" {
+			t.Fatalf("prepare: %v %v", tool.Version, err)
+		}
+		return tool.Version
+	}
+	version := prepare()
+	remote = "invalid"
+	if prepare() != version || changes != 0 {
+		t.Fatal("invalid remote rules replaced last compatible version")
+	}
+	remote = strings.Replace(local, `"a"`, `"b"`, 1)
+	updated := prepare()
+	if updated == version || prepare() != updated || changes != 1 {
+		t.Fatal("content change under identical version should signal once")
+	}
+}
+
 func writeWuwaInstalledTestFiles(userData, config string) error {
 	toolDir := filepath.Join(userData, "tools", wuwaFixerDirName)
 	if err := os.MkdirAll(toolDir, 0o700); err != nil {

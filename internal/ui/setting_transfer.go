@@ -43,12 +43,18 @@ func (s *Shell) transferSettings() *fairy.El {
 }
 
 func (s *Shell) toolsSettings() *fairy.El {
-	if !s.settingsLoaded(setting.KeyToolsWuwaFixerUpdateNotification) {
+	if !s.settingsLoaded(setting.KeyToolsWuwaFixerUpdateNotification, setting.KeyToolsWuwaFixerModNotification) {
 		return s.settingsLoading()
 	}
 	const prefix = "page.setting.tools.wuwaFixer."
 	return settingsBody(
-		settingsGroup(T(prefix+"title"),
+		settingsGroup(
+			T(prefix+"title"),
+			s.settingSwitch(
+				setting.KeyToolsWuwaFixerModNotification,
+				T(prefix+"modNotification.title"),
+				T(prefix+"modNotification.description"),
+			),
 			s.settingSwitch(setting.KeyToolsWuwaFixerUpdateNotification, T(prefix+"autoUpdateNotification.title"),
 				T(prefix+"autoUpdateNotification.description")),
 		),

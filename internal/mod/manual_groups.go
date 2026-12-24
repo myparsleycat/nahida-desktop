@@ -55,7 +55,11 @@ func (m *Mod) SetManualSubGroup(ctx context.Context, modPath string, enabled boo
 	} else {
 		groups[game.ID] = next
 	}
-	return m.saveManualSubGroups(ctx, groups)
+	err = m.saveManualSubGroups(ctx, groups)
+	if err == nil {
+		m.wuwaFolderChanged(modPath)
+	}
+	return err
 }
 
 func (m *Mod) GetManualSubGroups(
