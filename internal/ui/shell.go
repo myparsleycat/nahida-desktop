@@ -287,13 +287,11 @@ func (s *Shell) OnFocus(focused bool) {
 	}
 }
 
-// refreshAgent shows the agent screen once a provider with a usable credential is configured.
+// refreshAgent shows the agent screen once a provider is configured.
 func (s *App) refreshAgent() {
 	go func() {
 		settings, err := s.deps.Agent.GetSettings(context.Background())
-		available := err == nil && settings.Provider != "" && strings.TrimSpace(settings.Endpoint) != "" &&
-			strings.TrimSpace(settings.Model) != "" &&
-			(settings.Provider == "custom" || settings.Credential.Kind == "api" || settings.Credential.Kind == "oauth")
+		available := err == nil && settings.Configured()
 		fairy.Go(func() { s.agentAvailable = available })
 	}()
 }

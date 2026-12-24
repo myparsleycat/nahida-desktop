@@ -22,6 +22,8 @@ const (
 	codexEndpoint    = "https://chatgpt.com/backend-api/codex"
 	codexOriginator  = "nahida-desktop"
 	anthropicVersion = "2023-06-01"
+	claudeOAuthBeta  = "claude-code-20250219,oauth-2025-04-20"
+	claudeToolPrefix = "custom_"
 )
 
 type httpModelAdapter struct {
@@ -81,8 +83,7 @@ func (a *httpModelAdapter) route(credential providerCredential) providerRoute {
 	return route
 }
 
-// requestHeaders merges the provider headers with configured headers and adds the Codex headers a
-// ChatGPT login needs.
+// Account requests carry provider-specific headers alongside the configured headers.
 func (a *httpModelAdapter) requestHeaders(credential providerCredential) map[string]string {
 	headers := make(map[string]string, len(a.headers)+3)
 	for name, value := range a.headers {
@@ -97,6 +98,13 @@ func (a *httpModelAdapter) requestHeaders(credential providerCredential) map[str
 			headers["ChatGPT-Account-Id"] = credential.AccountID
 		}
 	}
+	if a.settings.Provider == providerClaudePlan && credential.Type == credentialKindOAuth {
+		headers["anthropic-beta"] = claudeOAuthBeta
+		headers["X-App"] = "cli"
+		if a.sessionID != "" {
+			headers["X-Claude-Code-Session-Id"] = a.sessionID
+		}
+	}
 	return headers
 }
 
@@ -107,11 +115,17 @@ func (a *httpModelAdapter) currentCredential() providerCredential {
 }
 
 // refreshCredential renews an expiring OAuth token and stores the result on the adapter.
-func (a *httpModelAdapter) refreshCredential(ctx context.Context) (providerCredential, error) {
+func (a *httpModelAdapter) refreshCredential(
+	ctx context.Context,
+	used providerCredential,
+) (providerCredential, error) {
+	if current := a.currentCredential(); current.Access != used.Access && !current.needsRefresh(time.Now()) {
+		return current, nil
+	}
 	if a.refresh == nil {
 		return providerCredential{}, errors.New("provider credentials cannot be refreshed")
 	}
-	refreshed, err := a.refresh(ctx, a.currentCredential())
+	refreshed, err := a.refresh(ctx, used)
 	if err != nil {
 		return providerCredential{}, err
 	}
@@ -405,6 +419,14 @@ func (a *httpModelAdapter) anthropic(
 	request ModelRequest,
 	emit func(kind, delta string),
 ) (ModelResponse, error) {
+	claudePlan := a.settings.Provider == providerClaudePlan
+	wireName := func(name string) string {
+		if claudePlan {
+			return limitToolName(claudeToolPrefix + name)
+		}
+		return name
+	}
+
 	messages := make([]map[string]any, 0, len(request.Messages))
 	for index := 0; index < len(request.Messages); index++ {
 		message := request.Messages[index]
@@ -433,28 +455,50 @@ func (a *httpModelAdapter) anthropic(
 			}
 			content = append(
 				content,
-				map[string]any{"type": "tool_use", "id": call.ID, "name": call.Name, "input": input},
+				map[string]any{"type": "tool_use", "id": call.ID, "name": wireName(call.Name), "input": input},
 			)
 		}
 		messages = append(messages, map[string]any{"role": message.Role, "content": content})
 	}
 	tools := make([]map[string]any, 0, len(request.Tools))
+	toolNames := make(map[string]string)
+	var promptNames []string
 	for _, tool := range request.Tools {
+		name := wireName(tool.Name)
+		if claudePlan {
+			toolNames[name] = tool.Name
+			promptNames = append(promptNames, "`"+tool.Name+"`", "`"+name+"`")
+		}
 		tools = append(
 			tools,
-			map[string]any{"name": tool.Name, "description": tool.Description, "input_schema": tool.InputSchema},
+			map[string]any{"name": name, "description": tool.Description, "input_schema": tool.InputSchema},
 		)
 	}
 	body := map[string]any{"model": a.settings.Model, "system": request.System, "messages": messages, "tools": tools,
 		"stream": true, "max_tokens": request.MaxOutputTokens}
+	if claudePlan {
+		system := []map[string]string{
+			{"type": "text", "text": "You are a Claude agent, built on Anthropic's Claude Agent SDK."},
+		}
+		if request.System != "" {
+			prompt := strings.NewReplacer(promptNames...).Replace(request.System)
+			system = append(system, map[string]string{"type": "text", "text": prompt})
+		}
+		body["system"] = system
+	}
 	// Anthropic carries the effort inside its output configuration; the other protocols put it
 	// next to the model.
 	if request.Reasoning != "" && request.Reasoning != "auto" {
 		body["output_config"] = map[string]any{"effort": request.Reasoning}
 	}
 	var response ModelResponse
-	type partialCall struct{ id, name, arguments string }
+	type partialCall struct {
+		id, name, arguments string
+		initialInput        any
+		complete            bool
+	}
 	partial := make([]*partialCall, 0)
+	messageComplete := false
 	err := a.stream(ctx, "/messages", body, func(event string, data []byte) error {
 		var value map[string]any
 		if err := json.Unmarshal(data, &value); err != nil {
@@ -464,12 +508,22 @@ func (a *httpModelAdapter) anthropic(
 		switch typeName {
 		case "content_block_start":
 			index := int(numberToInt64(value["index"]))
+			if index < 0 || index > 4096 {
+				return errors.New("invalid Anthropic content block index")
+			}
 			for len(partial) <= index {
 				partial = append(partial, nil)
 			}
 			block, _ := value["content_block"].(map[string]any)
 			if block["type"] == "tool_use" {
-				partial[index] = &partialCall{id: stringValue(block["id"]), name: stringValue(block["name"])}
+				name := stringValue(block["name"])
+				if claudePlan {
+					name = toolNames[name]
+					if name == "" {
+						return errors.New("unknown tool in the Claude response")
+					}
+				}
+				partial[index] = &partialCall{id: stringValue(block["id"]), name: name, initialInput: block["input"]}
 			}
 		case "content_block_delta":
 			index := int(numberToInt64(value["index"]))
@@ -489,6 +543,11 @@ func (a *httpModelAdapter) anthropic(
 					call.arguments += stringValue(delta["partial_json"])
 				}
 			}
+		case "content_block_stop":
+			index := int(numberToInt64(value["index"]))
+			if index >= 0 && index < len(partial) && partial[index] != nil {
+				partial[index].complete = true
+			}
 		case "message_delta":
 			usage, _ := value["usage"].(map[string]any)
 			response.OutputTokens = numberToInt64(usage["output_tokens"])
@@ -496,20 +555,43 @@ func (a *httpModelAdapter) anthropic(
 			message, _ := value["message"].(map[string]any)
 			usage, _ := message["usage"].(map[string]any)
 			response.InputTokens = numberToInt64(usage["input_tokens"])
+			if claudePlan {
+				response.InputTokens += numberToInt64(usage["cache_read_input_tokens"]) +
+					numberToInt64(usage["cache_creation_input_tokens"])
+			}
+		case "message_stop":
+			messageComplete = true
 		case "error":
 			return fmt.Errorf("provider response failed: %s", string(data))
 		}
 		return nil
 	})
-	for _, call := range partial {
-		if call != nil {
-			response.ToolCalls = append(
-				response.ToolCalls,
-				ToolCall{ID: call.id, Name: call.name, Arguments: json.RawMessage(call.arguments)},
-			)
-		}
+	if err != nil {
+		return response, err
 	}
-	return response, err
+	var calls []ToolCall
+	for _, call := range partial {
+		if call == nil {
+			continue
+		}
+		if !call.complete || !messageComplete {
+			return response, errors.New("incomplete tool response in the Anthropic stream")
+		}
+		arguments := json.RawMessage(call.arguments)
+		if len(arguments) == 0 && call.initialInput != nil {
+			encoded, encodeErr := json.Marshal(call.initialInput)
+			if encodeErr != nil {
+				return response, encodeErr
+			}
+			arguments = encoded
+		}
+		if !json.Valid(arguments) {
+			return response, errors.New("invalid Anthropic tool arguments")
+		}
+		calls = append(calls, ToolCall{ID: call.id, Name: call.name, Arguments: arguments})
+	}
+	response.ToolCalls = calls
+	return response, nil
 }
 
 // providerAuthError marks a response the provider rejected because the credential is invalid or
@@ -529,7 +611,16 @@ func (a *httpModelAdapter) stream(
 	body any,
 	handle func(event string, data []byte) error,
 ) error {
-	err := a.attempt(ctx, path, body, handle)
+	credential := a.currentCredential()
+	if credential.needsRefresh(time.Now()) {
+		refreshed, err := a.refreshCredential(ctx, credential)
+		if err == nil {
+			credential = refreshed
+		} else if credential.Access == "" {
+			return err
+		}
+	}
+	err := a.attempt(ctx, credential, path, body, handle)
 	if err == nil {
 		return nil
 	}
@@ -537,36 +628,29 @@ func (a *httpModelAdapter) stream(
 	if !errors.As(err, &authErr) {
 		return err
 	}
-	// Only an account login can be renewed; a rejected API key is final.
-	if current := a.currentCredential(); current.Type != credentialKindOAuth || current.Refresh == "" {
+	if a.settings.Provider == providerClaudePlan && authErr.status == http.StatusForbidden {
 		return err
 	}
-	if refreshed, refreshErr := a.refreshCredential(ctx); refreshErr == nil {
+	// Only an account login can be renewed; a rejected API key is final.
+	if credential.Type != credentialKindOAuth || credential.Refresh == "" {
+		return err
+	}
+	if refreshed, refreshErr := a.refreshCredential(ctx, credential); refreshErr == nil {
 		if refreshed.Type != credentialKindOAuth {
 			return err
 		}
-		return a.attempt(ctx, path, body, handle)
+		return a.attempt(ctx, refreshed, path, body, handle)
 	}
 	return err
 }
 
 func (a *httpModelAdapter) attempt(
 	ctx context.Context,
+	credential providerCredential,
 	path string,
 	body any,
 	handle func(event string, data []byte) error,
 ) error {
-	credential := a.currentCredential()
-	if credential.needsRefresh(time.Now()) {
-		refreshed, err := a.refreshCredential(ctx)
-		if err != nil {
-			if credential.Access == "" {
-				return err
-			}
-		} else {
-			credential = refreshed
-		}
-	}
 	route := a.route(credential)
 
 	encoded, err := json.Marshal(body)
