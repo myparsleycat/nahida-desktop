@@ -60,16 +60,9 @@ func launchBypass(ctx context.Context, spec LaunchSpec) (LaunchResult, error) {
 	} else if pid != 0 {
 		return LaunchResult{}, errors.New("XXMI_GAME_RUNNING")
 	}
-	if err := startGameProcess(spec); err != nil {
-		return LaunchResult{}, err
-	}
-	pid, err := waitForProcess(ctx, spec.ProcessName, spec.timeout())
+	pid, warnings, err := startGameProcess(ctx, spec)
 	if err != nil {
 		return LaunchResult{}, err
-	}
-	var warnings []string
-	if err := setProcessPriority(pid, spec.Priority); err != nil {
-		warnings = append(warnings, "Could not set game process priority: "+err.Error())
 	}
 	if additional := slices.Concat(spec.PreloadDLLs, spec.ExtraDLLs); len(additional) > 0 {
 		library, err := loadInjectorDLL(spec.LoaderDLL.Path)
@@ -140,16 +133,9 @@ func launchXXMI(ctx context.Context, spec LaunchSpec) (LaunchResult, error) {
 		}
 		defer func() { _, _, _ = unhookProc.Call(uintptr(unsafe.Pointer(&hook)), uintptr(unsafe.Pointer(&mutex))) }()
 	}
-	if err := startGameProcess(spec); err != nil {
-		return LaunchResult{}, err
-	}
-	pid, err := waitForProcess(ctx, spec.ProcessName, spec.timeout())
+	pid, warnings, err := startGameProcess(ctx, spec)
 	if err != nil {
 		return LaunchResult{}, err
-	}
-	var warnings []string
-	if err := setProcessPriority(pid, spec.Priority); err != nil {
-		warnings = append(warnings, "Could not set game process priority: "+err.Error())
 	}
 	if err := injectExtraDLLs(injectProc, pid, spec.PreloadDLLs, spec.TimeoutSeconds); err != nil {
 		return LaunchResult{}, err
@@ -225,33 +211,33 @@ func injectExtraDLLs(proc *windows.Proc, pid int, dlls []string, timeoutSeconds 
 	return nil
 }
 
-func startGameProcess(spec LaunchSpec) error {
+func startGame(spec LaunchSpec) (int, error) {
 	if spec.StartMethod == "Manual" {
-		return nil
+		return 0, nil
 	}
 	if spec.CustomLaunchCmd != "" {
 		command, err := ShellCommand(context.Background(), spec.CustomLaunchCmd)
 		if err != nil {
-			return err
+			return 0, err
 		}
 		command.Dir = spec.WorkDir
 		command.SysProcAttr.CreationFlags = windows.CREATE_NEW_CONSOLE
 		if err := command.Start(); err != nil {
-			return err
+			return 0, err
 		}
-		return command.Process.Release()
+		return 0, command.Process.Release()
 	}
 	if spec.ReadyEvent != "" {
 		name, err := windows.UTF16PtrFromString(spec.ReadyEvent)
 		if err != nil {
-			return err
+			return 0, err
 		}
 		event, err := windows.OpenEvent(windows.EVENT_MODIFY_STATE, false, name)
 		if err != nil {
-			return fmt.Errorf("open launch ready event: %w", err)
+			return 0, fmt.Errorf("open launch ready event: %w", err)
 		}
 		defer func() { _ = windows.CloseHandle(event) }()
-		return windows.SetEvent(event)
+		return 0, windows.SetEvent(event)
 	}
 	if spec.StartMethod == "Shell" {
 		verb, _ := windows.UTF16PtrFromString("open")
@@ -262,13 +248,13 @@ func startGameProcess(spec LaunchSpec) error {
 		}
 		args, _ := windows.UTF16PtrFromString(strings.Join(escaped, " "))
 		workDir, _ := windows.UTF16PtrFromString(spec.WorkDir)
-		return windows.ShellExecute(0, verb, file, args, workDir, 1)
+		return 0, windows.ShellExecute(0, verb, file, args, workDir, 1)
 	}
 	command := exec.Command(spec.StartExe, spec.StartArgs...)
 	command.Dir = spec.WorkDir
 	priority, err := priorityClass(spec.Priority)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	command.SysProcAttr = &syscall.SysProcAttr{
 		CreationFlags: windows.CREATE_NEW_CONSOLE | windows.CREATE_DEFAULT_ERROR_MODE | priority,
@@ -276,14 +262,20 @@ func startGameProcess(spec LaunchSpec) error {
 	if spec.parent != nil {
 		parent, err := spec.parent.start()
 		if err != nil {
-			return err
+			return 0, err
 		}
 		command.SysProcAttr.ParentProcess = syscall.Handle(parent)
 	}
 	if err := command.Start(); err != nil {
-		return err
+		return 0, err
 	}
-	return command.Process.Release()
+	// An intermediate launcher can start a different executable. Only reuse the
+	// PID if we started the requested game itself.
+	pid := 0
+	if strings.EqualFold(filepath.Base(spec.StartExe), spec.ProcessName) {
+		pid = command.Process.Pid
+	}
+	return pid, command.Process.Release()
 }
 
 func setProcessPriority(pid int, priority string) error {
@@ -299,27 +291,39 @@ func setProcessPriority(pid int, priority string) error {
 	return windows.SetPriorityClass(process, class)
 }
 
-func waitForProcess(ctx context.Context, name string, timeout time.Duration) (int, error) {
-	deadline := time.Now().Add(timeout)
+func startGameProcess(ctx context.Context, spec LaunchSpec) (int, []string, error) {
+	if err := ctx.Err(); err != nil {
+		return 0, nil, err
+	}
+	pid, err := startGame(spec)
+	if err != nil || pid != 0 {
+		return pid, nil, err
+	}
+	deadline := time.Now().Add(spec.timeout())
 	for {
-		pid, err := findProcessPID(name)
+		pid, err = findProcessPID(spec.ProcessName)
 		if err != nil {
-			return 0, err
+			return 0, nil, err
 		}
 		if pid != 0 {
-			return pid, nil
+			break
 		}
 		if time.Now().After(deadline) {
-			return 0, errors.New("XXMI_GAME_START_TIMEOUT")
+			return 0, nil, errors.New("XXMI_GAME_START_TIMEOUT")
 		}
 		timer := time.NewTimer(100 * time.Millisecond)
 		select {
 		case <-ctx.Done():
 			timer.Stop()
-			return 0, ctx.Err()
+			return 0, nil, ctx.Err()
 		case <-timer.C:
 		}
 	}
+	var warnings []string
+	if err := setProcessPriority(pid, spec.Priority); err != nil {
+		warnings = append(warnings, "Could not set game process priority: "+err.Error())
+	}
+	return pid, warnings, nil
 }
 
 func findProcessPID(name string) (int, error) {

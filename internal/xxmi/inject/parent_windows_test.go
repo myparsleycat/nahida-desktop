@@ -4,6 +4,7 @@ package inject
 
 import (
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -19,6 +20,18 @@ func TestParentProcessChild(t *testing.T) {
 		return
 	}
 	time.Sleep(30 * time.Second)
+}
+
+func TestCanceledDirectLaunch(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	pid, _, err := startGameProcess(ctx, LaunchSpec{
+		ProcessName: filepath.Base(os.Args[0]), StartExe: os.Args[0], WorkDir: t.TempDir(),
+		StartMethod: "Native", Priority: "Normal", StartArgs: []string{"-test.run=^$"},
+	})
+	if pid != 0 || !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled launch returned PID %d and error %v", pid, err)
+	}
 }
 
 func TestStartGameProcessUnderParentExe(t *testing.T) {
@@ -59,10 +72,12 @@ func TestStartGameProcessUnderParentExe(t *testing.T) {
 
 	t.Setenv("NAHIDA_PARENT_PROCESS_TEST", "1")
 	spec := LaunchSpec{
+		ProcessName: filepath.Base(os.Args[0]), TimeoutSeconds: 5,
 		StartMethod: "Native", Priority: "Normal", StartExe: os.Args[0], WorkDir: t.TempDir(),
 		StartArgs: []string{"-test.run=^TestParentProcessChild$"}, parent: parent,
 	}
-	if err := startGameProcess(spec); err != nil {
+	pid, _, err := startGameProcess(t.Context(), spec)
+	if err != nil {
 		t.Fatal(err)
 	}
 	parentPID, err := windows.GetProcessId(parent.process)
@@ -76,6 +91,10 @@ func TestStartGameProcessUnderParentExe(t *testing.T) {
 			_ = windows.CloseHandle(process)
 		}
 	}()
+
+	if pid != int(child) {
+		t.Fatalf("launch returned PID %d, started child %d", pid, child)
+	}
 
 	process := parent.process
 	duplicate := windows.Handle(0)

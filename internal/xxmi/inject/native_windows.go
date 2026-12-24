@@ -64,17 +64,6 @@ func launchNative(ctx context.Context, spec LaunchSpec) (LaunchResult, error) {
 	} else if pid != 0 {
 		return LaunchResult{}, errors.New("XXMI_GAME_RUNNING")
 	}
-	if err := startGameProcess(spec); err != nil {
-		return LaunchResult{}, err
-	}
-	pid, err := waitForProcess(ctx, spec.ProcessName, spec.timeout())
-	if err != nil {
-		return LaunchResult{}, err
-	}
-	warnings := []string{}
-	if err := setProcessPriority(pid, spec.Priority); err != nil {
-		warnings = append(warnings, "Could not set game process priority: "+err.Error())
-	}
 	dlls := slices.Clone(spec.ExtraDLLs)
 	if spec.InjectMode != "Bypass" {
 		dlls = slices.DeleteFunc(dlls, func(dll string) bool {
@@ -83,6 +72,10 @@ func launchNative(ctx context.Context, spec LaunchSpec) (LaunchResult, error) {
 		dlls = append([]string{spec.ModuleDLL}, dlls...)
 	}
 	dlls = slices.Concat(spec.PreloadDLLs, dlls)
+	pid, warnings, err := startGameProcess(ctx, spec)
+	if err != nil {
+		return LaunchResult{}, err
+	}
 	for _, dll := range dlls {
 		if _, err := injectNativeDLL(ctx, pid, dll, spec.timeout()); err != nil {
 			return LaunchResult{}, fmt.Errorf("XXMI_INJECT_FAILED: native injection PID %d DLL %q: %w", pid, dll, err)
