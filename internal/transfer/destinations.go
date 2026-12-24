@@ -1,8 +1,10 @@
 package transfer
 
 import (
+	"context"
 	"slices"
 
+	"nahida.live/desktop/internal/diskio"
 	"nahida.live/desktop/internal/platform"
 )
 
@@ -47,14 +49,52 @@ func (item *entry) activeDownloadPaths() DownloadPaths {
 	return nil
 }
 
-func (t *Transfer) ActiveDownloadPaths() DownloadPaths {
+func (t *Transfer) activeDownloadPaths() DownloadPaths {
 	t.mu.RLock()
 	defer t.mu.RUnlock()
 	var paths DownloadPaths
 	for _, item := range t.entries {
 		paths = append(paths, item.activeDownloadPaths()...)
 	}
+	slices.Sort(paths)
 	return paths
+}
+
+// GuardActiveDownloadPaths keeps the destinations stable until release. Resolve junctions
+// before taking the guard so a transfer holding a disk slot can still finish.
+func (t *Transfer) GuardActiveDownloadPaths(ctx context.Context) (DownloadPaths, func(), error) {
+	if t == nil {
+		return nil, func() {}, nil
+	}
+	for {
+		t.destinationMu.RLock()
+		paths := t.activeDownloadPaths()
+		if len(paths) == 0 {
+			return nil, t.destinationMu.RUnlock, nil
+		}
+		t.destinationMu.RUnlock()
+
+		release, err := diskio.Acquire(ctx, paths...)
+		if err != nil {
+			return nil, nil, err
+		}
+		physical := slices.Clone(paths)
+		for i, path := range paths {
+			if resolved, err := platform.PhysicalPath(path); err == nil {
+				physical[i] = resolved
+			}
+		}
+		release()
+
+		t.destinationMu.RLock()
+		if slices.Equal(paths, t.activeDownloadPaths()) {
+			return physical, t.destinationMu.RUnlock, nil
+		}
+		t.destinationMu.RUnlock()
+		if err := ctx.Err(); err != nil {
+			return nil, nil, err
+		}
+	}
 }
 
 func (t *Transfer) isActiveDownloadDestinationLocked(path string) bool {

@@ -24,6 +24,7 @@ const (
 )
 
 type FixInspectionRecord struct {
+	DirectoryID string              `json:"-"`
 	GameID      string              `json:"gameId,omitempty"`
 	ModPath     string              `json:"modPath"`
 	DisplayName string              `json:"displayName"`

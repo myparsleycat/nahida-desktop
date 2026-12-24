@@ -57,6 +57,25 @@ type DirectoryRef struct {
 	ID   string
 }
 
+// Hold prevents replacement during a path-based operation. Windows ignores the sharing
+// restriction on a handle opened for attributes alone.
+func (d DirectoryRef) Hold() (*os.File, error) {
+	handle, err := openDirectoryEntry(
+		d.Path,
+		windows.FILE_READ_ATTRIBUTES|windows.FILE_LIST_DIRECTORY,
+		windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE,
+	)
+	if err != nil {
+		return nil, err
+	}
+	physical, id, err := directoryIdentity(handle)
+	if err != nil || id != d.ID || !SamePathFold(physical, d.Path) {
+		_ = windows.CloseHandle(handle)
+		return nil, errors.Join(ErrDirectoryIdentity, err)
+	}
+	return os.NewFile(uintptr(handle), physical), nil
+}
+
 var ErrDirectoryOverlap = errors.New("protected directory and deletion target overlap")
 
 // RemoveVerifiedDirectory uses the verified target handle for the final unlink and keeps the

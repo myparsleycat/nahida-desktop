@@ -491,6 +491,10 @@ func (s *Shell) applyPendingFix() {
 	}
 	m.pendingFix = nil
 	s.selectGame(game.ID)
+	if record.DirectoryID != "" {
+		s.openWuwaFixer(record.ModPath, record.DirectoryID)
+		return
+	}
 	if id, _ := s.modFixer(); id == "zzmi" {
 		switch tool := record.Result.ActionTool; tool {
 		case "hash", "jane", "dialyn":

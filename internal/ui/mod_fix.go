@@ -58,6 +58,7 @@ type fixRun struct {
 }
 
 type wuwaFixer struct {
+	target  mod.WuwaMod
 	prepare tools.WuwaFixerPrepareResult
 	// dialog is "install", "update" or "options".
 	dialog  string
@@ -368,7 +369,7 @@ func (s *Shell) openModFixer(path string) {
 	case "zzmi":
 		s.openZZMIFixer(path)
 	case "wuwa":
-		s.openWuwaFixer(path)
+		s.openWuwaFixer(path, "")
 	}
 }
 
@@ -380,7 +381,7 @@ func (s *Shell) fixerFailed(err error, operation, path string) {
 	s.toasts.Show(kit.ToastError, err.Error(), "")
 }
 
-func (s *Shell) openWuwaFixer(path string) {
+func (s *Shell) openWuwaFixer(path, directoryID string) {
 	r := &s.mods.fix
 	if r.preparing {
 		return
@@ -390,6 +391,7 @@ func (s *Shell) openWuwaFixer(path string) {
 		return
 	}
 	r.modPath, r.preparing = path, true
+	target := mod.WuwaMod{GameID: game.ID, Path: path, DirectoryID: directoryID}
 	importer := game.Importer
 	s.background(func(ctx context.Context) {
 		result, err := s.deps.Tools.WuwaFixerPrepareRun(ctx, importer)
@@ -399,7 +401,7 @@ func (s *Shell) openWuwaFixer(path string) {
 				s.fixerFailed(err, "wuwa-fixer-prepare", path)
 				return
 			}
-			w := &wuwaFixer{prepare: result}
+			w := &wuwaFixer{prepare: result, target: target}
 			r.wuwa = w
 			switch {
 			case !result.Supported:
@@ -453,16 +455,21 @@ func (s *Shell) installWuwaFixer(w *wuwaFixer) {
 
 func (s *Shell) runWuwaFixer(w *wuwaFixer) {
 	r := &s.mods.fix
-	if s.fixRunning() || w.busy || r.modPath == "" {
+	if s.fixRunning() || w.busy || w.target.Path == "" {
 		return
 	}
-	path, options := r.modPath, w.options
+	target, options := w.target, w.options
+	path := target.Path
 	r.wuwa = nil
 	run, ctx := s.startFixLog("wuwa")
 	a := s.App
 	go func() {
 		defer run.cancel()
 		err := a.waitReady(ctx)
+		if err == nil && target.DirectoryID != "" {
+			_, err = a.deps.Mod.ResolveWuwaMod(ctx, target)
+			options.ExpectedDirectoryID = target.DirectoryID
+		}
 		if err == nil && ctx.Err() == nil {
 			err = a.deps.Tools.WuwaFixerRun(ctx, path, options)
 		}

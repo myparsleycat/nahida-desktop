@@ -53,11 +53,12 @@ var (
 type GitHubRateState = infra.GitHubRateState
 
 type WuwaFixerOptions struct {
-	DerivedHashes bool   `json:"derivedHashes"`
-	StableTexture bool   `json:"stableTexture"`
-	AemeathMech   bool   `json:"aemeathMech"`
-	Rendering33   bool   `json:"rendering33"`
-	AeroFix       string `json:"aeroFix"`
+	ExpectedDirectoryID string `json:"-"`
+	DerivedHashes       bool   `json:"derivedHashes"`
+	StableTexture       bool   `json:"stableTexture"`
+	AemeathMech         bool   `json:"aemeathMech"`
+	Rendering33         bool   `json:"rendering33"`
+	AeroFix             string `json:"aeroFix"`
 }
 
 type WuwaBackupFile struct {
@@ -311,6 +312,14 @@ func (t *Service) WuwaFixerRun(ctx context.Context, modPath string, options Wuwa
 	}
 	if installed.BinaryPath == nil {
 		return infra.ContractError("Wuwa Mod Fixer is not installed")
+	}
+	if options.ExpectedDirectoryID != "" {
+		target := platform.DirectoryRef{Path: modPath, ID: options.ExpectedDirectoryID}
+		dir, err := target.Hold()
+		if err != nil {
+			return err
+		}
+		defer func() { _ = dir.Close() }()
 	}
 	t.runner.Log("Running Wuwa Mod Fixer...", false)
 	if t.onModChanged != nil {
@@ -698,6 +707,10 @@ func (t *Service) refreshWuwaConfig(ctx context.Context) (string, error) {
 		version := "v" + strings.TrimPrefix(*installed.Version, "v")
 		if compareToolVersions(version, "4.0.0") >= 0 {
 			if err := validatePreviewConfig(body, version); err != nil {
+				if cached, cacheErr := t.previewTool(ctx); cacheErr == nil {
+					t.reportWuwaRecovery(err, "rejected-config")
+					return cached.config, nil
+				}
 				return "", err
 			}
 		}

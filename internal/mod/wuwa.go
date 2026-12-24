@@ -11,6 +11,7 @@ import (
 	"nahida.live/desktop/internal/infra"
 	"nahida.live/desktop/internal/modname"
 	"nahida.live/desktop/internal/platform"
+	"nahida.live/desktop/internal/transfer"
 )
 
 type WuwaMod struct {
@@ -27,6 +28,11 @@ type WuwaMods struct {
 	Registered  bool
 	Mods        []WuwaMod
 	Unavailable map[string][]string
+	transfers   *transfer.Transfer
+}
+
+func (mods WuwaMods) GuardDownloads(ctx context.Context) (transfer.DownloadPaths, func(), error) {
+	return mods.transfers.GuardActiveDownloadPaths(ctx)
 }
 
 func (m *Mod) wuwaGames(ctx context.Context) ([]GameConfig, error) {
@@ -70,7 +76,7 @@ func (m *Mod) ListWuwaMods(ctx context.Context) (WuwaMods, error) {
 		return WuwaMods{}, err
 	}
 	listing := wuwaListing{
-		result:   WuwaMods{Registered: true, Unavailable: map[string][]string{}},
+		result:   WuwaMods{Registered: true, Unavailable: map[string][]string{}, transfers: m.transfer},
 		expanded: map[string]bool{},
 	}
 	defer listing.failures.Report(m.log, "Mod", "WuwaModFixer.list")
@@ -105,22 +111,14 @@ func (m *Mod) ListWuwaMods(ctx context.Context) (WuwaMods, error) {
 		}
 	}
 
-	if m.transfer != nil {
-		paths := m.transfer.ActiveDownloadPaths()
-		release, err := diskio.Acquire(ctx, paths...)
-		if err != nil {
-			return WuwaMods{}, err
-		}
-		for i, path := range paths {
-			if physical, err := platform.PhysicalPath(path); err == nil {
-				paths[i] = physical
-			}
-		}
-		release()
-		for i := range listing.result.Mods {
-			item := &listing.result.Mods[i]
-			item.Downloading = item.Active && paths.Overlaps(item.Path)
-		}
+	paths, unlock, err := listing.result.GuardDownloads(ctx)
+	if err != nil {
+		return WuwaMods{}, err
+	}
+	unlock()
+	for i := range listing.result.Mods {
+		item := &listing.result.Mods[i]
+		item.Downloading = item.Active && paths.Overlaps(item.Path)
 	}
 	return listing.result, nil
 }

@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -49,12 +50,24 @@ func TestWuwaWatchRegisteredGameAndManualGroups(t *testing.T) {
 		t.Fatalf("active: %v", pending)
 	}
 	events := make(chan string, 32)
+	unlock := lockModDirectory(t, mods)
 	m.WatchWuwaMods(ctx, func(path string) {
 		select {
 		case events <- path:
 		default:
 		}
 	})
+	select {
+	case <-events:
+	default:
+		t.Fatal("missing initial inspection")
+	}
+	unlock()
+	select {
+	case <-events:
+	case <-time.After(5 * time.Second):
+		t.Fatal("no rescan after the WWMI root was unlocked")
+	}
 	for _, rel := range []string{"group/sub/first/test.ini", "group/second/test.ini"} {
 		if err := os.WriteFile(filepath.Join(mods, rel), []byte("a"), 0600); err != nil {
 			t.Fatal(err)
@@ -177,7 +190,7 @@ func TestWuwaInaccessibleGroupKeepsSiblings(t *testing.T) {
 	}
 }
 
-func lockModDirectory(t *testing.T, path string) {
+func lockModDirectory(t *testing.T, path string) func() {
 	t.Helper()
 	name, err := windows.UTF16PtrFromString(path)
 	if err != nil {
@@ -195,7 +208,9 @@ func lockModDirectory(t *testing.T, path string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = windows.CloseHandle(handle) })
+	unlock := sync.OnceFunc(func() { _ = windows.CloseHandle(handle) })
+	t.Cleanup(unlock)
+	return unlock
 }
 
 func TestWaitForWatchedPathRequiresTwoMatchingSnapshots(t *testing.T) {

@@ -188,9 +188,10 @@ func (s *Shell) openWuwaWarning(warning tools.WuwaWarning) {
 			s.activity.wuwaList = false
 			s.openFixInspection(
 				tools.FixInspectionRecord{
-					ModPath: path,
-					GameID:  warning.Mod.GameID,
-					Result:  tools.FixInspectionResult{Importer: "WWMI"},
+					ModPath:     path,
+					DirectoryID: warning.Mod.DirectoryID,
+					GameID:      warning.Mod.GameID,
+					Result:      tools.FixInspectionResult{Importer: "WWMI"},
 				},
 			)
 		})

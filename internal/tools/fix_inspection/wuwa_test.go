@@ -14,6 +14,7 @@ import (
 	"nahida.live/desktop/internal/mod"
 	"nahida.live/desktop/internal/platform"
 	wuwafixer "nahida.live/desktop/internal/tools/wuwa_fixer"
+	"nahida.live/desktop/internal/transfer"
 )
 
 type testPreviewer struct {
@@ -133,6 +134,99 @@ func TestWuwaInspectionPersistence(t *testing.T) {
 	rows, err := client.AppState.ListByPrefix(ctx, wuwaPrefix)
 	if err != nil || len(rows) != 0 {
 		t.Fatalf("orphaned cache: %v %v", rows, err)
+	}
+}
+
+type cancelAfterWuwaCommit struct {
+	context.Context
+	cancel context.CancelFunc
+	queue  *wuwaQueue
+}
+
+func (c cancelAfterWuwaCommit) Err() error {
+	if len(c.queue.cache) != 0 {
+		c.cancel()
+	}
+	return c.Context.Err()
+}
+
+func TestWuwaCanceledPublication(t *testing.T) {
+	s := New()
+	s.UseClient(openToolsTestDB(t))
+	t.Cleanup(func() { _ = s.Shutdown() })
+	targets := wuwaTestMods(t)
+	s.wuwa.tool = &testPreviewer{version: "v4", result: wuwafixer.Preview{Signature: "fix"}}
+	s.wuwa.list = func(context.Context) (mod.WuwaMods, error) {
+		return mod.WuwaMods{Registered: true, Mods: targets}, nil
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	err := s.inspectWuwa(cancelAfterWuwaCommit{ctx, cancel, &s.wuwa}, wuwaRequest{full: true})
+	if !errors.Is(err, context.Canceled) || len(s.fixInspectionSnapshot().Wuwa) != 0 {
+		t.Fatalf("canceled publication: %v, %v", err, s.fixInspectionSnapshot())
+	}
+	for range 2 {
+		if err := s.inspectWuwa(t.Context(), wuwaRequest{full: true}); err != nil {
+			t.Fatal(err)
+		}
+		if got := s.fixInspectionSnapshot(); got.WuwaNotice != 1 || len(got.Wuwa) != len(targets) {
+			t.Fatalf("expected one notice after retry, got %+v", got)
+		}
+	}
+}
+
+func TestWuwaDownloadAfterDiscovery(t *testing.T) {
+	s := New()
+	s.UseClient(openToolsTestDB(t))
+	t.Cleanup(func() { _ = s.Shutdown() })
+	transfers := transfer.New()
+	t.Cleanup(func() { _ = transfers.ServiceShutdown() })
+	m := mod.NewWithOptions(mod.Options{Transfer: transfers})
+	m.UseClient(s.client)
+	t.Cleanup(func() { _ = m.ServiceShutdown() })
+	root := t.TempDir()
+	importer := "WWMI"
+	if err := s.client.GamePaths.Insert(
+		t.Context(),
+		db.GamePathRow{Game: "Wuwa", Importer: &importer, ModFolderPath: root},
+	); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"a", "b", "c"} {
+		path := filepath.Join(root, "group", name)
+		if err := os.MkdirAll(path, 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(path, "mod.ini"), nil, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	start := func(name string) {
+		t.Helper()
+		if _, err := transfers.Create(
+			transfer.CreateParams{
+				PID:              name,
+				Name:             name,
+				Type:             "download",
+				InitialStatus:    transfer.StatusProgress,
+				ManualStart:      true,
+				DestinationPaths: []string{filepath.Join(root, "group", name, "mod.ini")},
+			},
+		); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tool := &testPreviewer{version: "v4", result: wuwafixer.Preview{Signature: "fix"}}
+	tool.prepare = func(context.Context, bool) error { start("a"); return nil }
+	tool.during = func() { tool.during = nil; start("b") }
+	s.wuwa.tool = tool
+	s.wuwa.list = m.ListWuwaMods
+	if err := s.inspectWuwa(t.Context(), wuwaRequest{full: true}); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.fixInspectionSnapshot().Wuwa; len(got) != 1 || filepath.Base(got[0].Mod.Path) != "c" ||
+		tool.calls.Load() != 2 {
+		t.Fatalf("preview calls=%d, warnings=%v", tool.calls.Load(), got)
 	}
 }
 

@@ -71,6 +71,7 @@ type compressionCoordinator struct {
 	cancel               context.CancelCauseFunc
 	done                 chan struct{}
 	watchers             []*watcher.Watcher
+	watchRetry           *time.Timer
 	wuwaChange           func(string)
 	wuwaRoots            []string
 	opMu                 sync.Mutex
@@ -855,8 +856,10 @@ func (c *compressionCoordinator) replaceWatcher(ctx context.Context) error {
 	if change != nil {
 		defer change("")
 	}
+	c.stopWatchRetry()
 	c.logError(closeCompressionWatchers(c.watchers), "close-watcher", "", "")
 	c.watchers = nil
+	var watchErr error
 	if watched := unionPaths(roots, wuwaRoots); len(watched) > 0 {
 		config := watcher.TreeConfig{
 			Depth: -1, Ops: watcher.All, Debounce: 0,
@@ -894,20 +897,72 @@ func (c *compressionCoordinator) replaceWatcher(ctx context.Context) error {
 		w, err := watcher.WatchTree(watched, config, handle)
 		if err == nil {
 			c.watchers = append(c.watchers, w)
-		} else if len(watched) == 1 {
-			c.logError(err, "watch", "", watched[0])
 		} else {
 			// WatchTree closes every handle when any root fails to open.
+			var failed []string
 			for _, root := range watched {
-				w, err := watcher.WatchTree([]string{root}, config, handle)
+				if len(watched) > 1 {
+					w, err = watcher.WatchTree([]string{root}, config, handle)
+				}
 				if err != nil {
-					c.logError(err, "watch", "", root)
+					watchErr = errors.Join(watchErr, fmt.Errorf("watch mod root %q: %w", root, err))
+					failed = append(failed, root)
 					continue
 				}
 				c.watchers = append(c.watchers, w)
 			}
+			if len(failed) != 0 {
+				c.retryWatchRoots(failed, config, handle, time.Second)
+			}
 		}
 	}
+	return errors.Join(watchErr, c.watchLauncher(ctx))
+}
+
+func (c *compressionCoordinator) stopWatchRetry() {
+	if c.watchRetry != nil {
+		c.watchRetry.Stop()
+		c.watchRetry = nil
+	}
+}
+
+func (c *compressionCoordinator) retryWatchRoots(
+	roots []string,
+	config watcher.TreeConfig,
+	handle func(watcher.Event),
+	delay time.Duration,
+) {
+	var retry *time.Timer
+	retry = time.AfterFunc(delay, func() {
+		c.watchMu.Lock()
+		defer c.watchMu.Unlock()
+		if c.watchRetry != retry || c.stopped.Load() {
+			return
+		}
+		c.watchRetry = nil
+		failed := roots[:0]
+		for _, root := range roots {
+			w, err := watcher.WatchTree([]string{root}, config, handle)
+			if err != nil {
+				failed = append(failed, root)
+				c.logError(err, "retry-watch", "", root)
+				continue
+			}
+			c.watchers = append(c.watchers, w)
+			c.scheduleScope(root)
+			if c.wuwaChange != nil &&
+				slices.ContainsFunc(c.wuwaRoots, func(path string) bool { return platform.SamePathFold(path, root) }) {
+				c.wuwaChange("")
+			}
+		}
+		if len(failed) > 0 {
+			c.retryWatchRoots(failed, config, handle, min(2*delay, time.Minute))
+		}
+	})
+	c.watchRetry = retry
+}
+
+func (c *compressionCoordinator) watchLauncher(ctx context.Context) error {
 	pathSource, ok := c.owner.xxmi.(interface {
 		GetXXMIPath(context.Context) (*string, error)
 	})
@@ -943,6 +998,7 @@ func (c *compressionCoordinator) replaceWatcher(ctx context.Context) error {
 func (c *compressionCoordinator) stop() error {
 	c.watchMu.Lock()
 	c.stopped.Store(true)
+	c.stopWatchRetry()
 	watchers := c.watchers
 	c.watchers = nil
 	c.watchMu.Unlock()

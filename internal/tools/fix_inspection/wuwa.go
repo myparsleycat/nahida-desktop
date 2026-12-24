@@ -42,6 +42,8 @@ type wuwaEntry struct {
 	Version   string
 	Preview   wuwafixer.Preview
 	Dismissed bool
+	// Process-local only. Restoring a persisted warning must not reopen the popup.
+	unpublished bool
 }
 
 type wuwaDirectory struct {
@@ -327,7 +329,7 @@ func (t *Service) inspectWuwa(ctx context.Context, req wuwaRequest) error {
 		q.mu.Unlock()
 		entry := prev
 		if prepareErr == nil && !stale {
-			entry, err = t.previewWuwa(ctx, tool, target, prev, force)
+			entry, err = t.previewWuwa(ctx, tool, targets, target, prev, force)
 			if err != nil {
 				if errors.Is(err, context.Canceled) && ctx.Err() == nil {
 					t.QueueWuwaChange(target.Path)
@@ -360,6 +362,7 @@ func (t *Service) inspectWuwa(ctx context.Context, req wuwaRequest) error {
 func (t *Service) previewWuwa(
 	ctx context.Context,
 	tool wuwafixer.PreviewTool,
+	targets mod.WuwaMods,
 	target mod.WuwaMod,
 	prev wuwaEntry,
 	force bool,
@@ -378,25 +381,36 @@ func (t *Service) previewWuwa(
 	}
 	entry := wuwaEntry{Path: path, ID: target.DirectoryID, Files: scan.Files, Version: tool.Version}
 	if scan.HasINI {
+		paths, release, err := targets.GuardDownloads(ctx)
+		if err != nil {
+			return wuwaEntry{}, err
+		}
+		release()
+		if paths.Overlaps(path) {
+			return wuwaEntry{}, nil
+		}
 		entry.Preview, err = t.wuwa.tool.Preview(ctx, tool, path)
 		if err != nil {
 			return wuwaEntry{}, err
 		}
-		if force {
-			after, err := derivedmod.ScanActiveTree(ctx, path)
-			if err != nil {
-				return wuwaEntry{}, err
-			}
-			if after != scan {
-				t.QueueWuwaChange(path)
-				return prev, nil
-			}
+		after, err := derivedmod.ScanActiveTree(ctx, path)
+		if err != nil {
+			return wuwaEntry{}, err
+		}
+		if after != scan {
+			t.QueueWuwaChange(path)
+			return wuwaEntry{}, nil
 		}
 	}
 	return entry, nil
 }
 
 func (t *Service) commitWuwa(ctx context.Context, targets mod.WuwaMods, next map[string]wuwaEntry) error {
+	paths, release, err := targets.GuardDownloads(ctx)
+	if err != nil {
+		return err
+	}
+	defer release()
 	q := &t.wuwa
 	q.storeMu.Lock()
 	defer q.storeMu.Unlock()
@@ -422,6 +436,9 @@ func (t *Service) commitWuwa(ctx context.Context, targets mod.WuwaMods, next map
 		dir := wuwaDirectory{target.GameID, target.DirectoryID}
 		old, known := q.cache[previous[dir]]
 		delete(previous, dir)
+		if paths.Overlaps(target.Path) {
+			delete(next, key)
+		}
 		entry, ok := next[key]
 		if !ok || pending.touches(target.Path) {
 			if !known {
@@ -436,12 +453,13 @@ func (t *Service) commitWuwa(ctx context.Context, targets mod.WuwaMods, next map
 		}
 		same := entry.Preview.Signature == old.Preview.Signature
 		entry.Dismissed = same && old.Dismissed
-		next[key] = entry
+		entry.unpublished = entry.Preview.Signature != "" && (!same || old.unpublished)
 		if target.Active && !target.Downloading && entry.Files != "" && entry.Preview.Signature != "" &&
 			!entry.Dismissed {
 			warnings = append(warnings, WuwaWarning{Mod: target, Preview: entry.Preview})
-			notice = notice || !same
+			notice = notice || entry.unpublished
 		}
+		next[key] = entry
 	}
 	for key, old := range q.cache {
 		if _, ok := next[key]; ok {
@@ -471,8 +489,16 @@ func (t *Service) commitWuwa(ctx context.Context, targets mod.WuwaMods, next map
 		return err
 	}
 	q.cache = next
-	if ctx.Err() == nil {
-		t.publishWuwa(warnings, false, notice)
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if t.publishWuwa(warnings, false, notice) && notice {
+		for _, warning := range warnings {
+			key := wuwaKey(warning.Mod)
+			entry := q.cache[key]
+			entry.unpublished = false
+			q.cache[key] = entry
+		}
 	}
 	return ctx.Err()
 }
@@ -513,11 +539,11 @@ func (t *Service) WuwaInstallShown(ctx context.Context) error {
 	return t.client.AppState.Upsert(ctx, wuwaInstallShown, "1", time.Now().UTC().Format(time.RFC3339Nano))
 }
 
-func (t *Service) publishWuwa(warnings []WuwaWarning, install, notice bool) {
+func (t *Service) publishWuwa(warnings []WuwaWarning, install, notice bool) bool {
 	t.fixInspectionMu.Lock()
-	if t.fixInspectionClosed || (t.installWuwa == install && slices.Equal(t.warnings, warnings)) {
+	if t.fixInspectionClosed || (!notice && t.installWuwa == install && slices.Equal(t.warnings, warnings)) {
 		t.fixInspectionMu.Unlock()
-		return
+		return false
 	}
 	t.warnings = warnings
 	t.installWuwa = install
@@ -527,4 +553,5 @@ func (t *Service) publishWuwa(warnings []WuwaWarning, install, notice bool) {
 	t.fixInspectionRevision++
 	t.fixInspectionMu.Unlock()
 	t.emitFixInspectionSnapshot()
+	return true
 }

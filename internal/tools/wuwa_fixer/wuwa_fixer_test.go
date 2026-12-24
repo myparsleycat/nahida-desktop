@@ -20,6 +20,7 @@ import (
 	"nahida.live/desktop/internal/db"
 	"nahida.live/desktop/internal/github"
 	"nahida.live/desktop/internal/infra"
+	"nahida.live/desktop/internal/platform"
 	fixtool "nahida.live/desktop/internal/tools/fix_tool"
 )
 
@@ -480,6 +481,28 @@ func TestPreviewRefreshPreservesCompatibleRules(t *testing.T) {
 		return tool.Version
 	}
 	version := prepare()
+	destination := t.TempDir()
+	target := filepath.Join(destination, "mod")
+	if err := os.Mkdir(target, 0700); err != nil {
+		t.Fatal(err)
+	}
+	path, id, err := platform.RegularDirectoryIdentity(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := service.WuwaFixerRun(t.Context(), path, WuwaFixerOptions{ExpectedDirectoryID: id}); err != nil {
+		t.Fatalf("run rejected compatible cached rules: %v", err)
+	}
+	if err := os.Rename(path, filepath.Join(destination, "old")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(path, 0700); err != nil {
+		t.Fatal(err)
+	}
+	err = service.WuwaFixerRun(t.Context(), path, WuwaFixerOptions{ExpectedDirectoryID: id})
+	if !errors.Is(err, platform.ErrDirectoryIdentity) {
+		t.Fatalf("run on replacement returned %v", err)
+	}
 	remote = "invalid"
 	if prepare() != version || changes != 0 {
 		t.Fatal("invalid remote rules replaced last compatible version")
@@ -488,6 +511,13 @@ func TestPreviewRefreshPreservesCompatibleRules(t *testing.T) {
 	updated := prepare()
 	if updated == version || prepare() != updated || changes != 1 {
 		t.Fatal("content change under identical version should signal once")
+	}
+	remote = "invalid"
+	if err := os.Remove(filepath.Join(dir, "config.json")); err != nil {
+		t.Fatal(err)
+	}
+	if err := service.WuwaFixerRun(t.Context(), path, WuwaFixerOptions{}); err == nil {
+		t.Fatal("run accepted invalid rules without a compatible cache")
 	}
 }
 

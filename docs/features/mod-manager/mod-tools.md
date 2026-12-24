@@ -54,7 +54,7 @@ Wuwa Mod Fixer and ZZMI Mod Fixer can also be run on a whole folder from `Tools`
 
 `Settings → Tools → Wuwa Mod Fixer → Mod fix notifications` is on by default. If you register a WWMI game without Wuwa Mod Fixer installed, Desktop offers to install it once. With v4.0.0 or later and compatible rules, Desktop checks enabled mods, including newly added, changed and re-enabled mods. Checks leave mod files unchanged.
 
-For one mod, select `Open Fixer` in the title bar notification. For multiple mods, select `View list` to see INI and asset counts and choose a mod. Run the fix from the options dialog. `Dismiss` hides a warning until the affected files or types of fixes change.
+For one mod, select `Open Fixer` in the title bar notification. For multiple mods, select `View list` to see INI and asset counts and choose a mod. Run the fix from the options dialog. After you select `Dismiss`, the warning reappears only when Wuwa Mod Fixer reports a different set of affected file paths or different fixes.
 
 Desktop skips automatic checks for mods containing disabled subfolders or links because the Fixer cannot exclude those paths.
 

@@ -208,6 +208,17 @@ func TestSuspendImporterWatchersRestartsCompressionOnMovedRoot(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitForCompression(t, m.compression)
+	retryResume, err := m.SuspendImporterWatchers(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = retryResume(nil) }()
+	unlock := lockModDirectory(t, filepath.Join(target, "Mods"))
+	if err := retryResume(nil); err == nil {
+		t.Error("resume did not report the unwatched compression root")
+	}
+	unlock()
+	waitForCompression(t, m.compression)
 	path := filepath.Join(target, "Mods", "DISABLED Test", "new.bin")
 	if err := os.WriteFile(path, make([]byte, 2*1024*1024), 0o600); err != nil {
 		t.Fatal(err)
