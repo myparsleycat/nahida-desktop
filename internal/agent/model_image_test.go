@@ -32,7 +32,9 @@ func captureProviderRequest(t *testing.T, protocol string, request ModelRequest)
 	received := make(chan map[string]any, 1)
 	server := httptest.NewServer(http.HandlerFunc(func(response http.ResponseWriter, raw *http.Request) {
 		var body map[string]any
-		if err := json.NewDecoder(raw.Body).Decode(&body); err != nil {
+		decoder := json.NewDecoder(raw.Body)
+		decoder.UseNumber()
+		if err := decoder.Decode(&body); err != nil {
 			t.Errorf("decode provider request: %v", err)
 			return
 		}
@@ -215,7 +217,7 @@ func TestAnthropicGroupsToolResults(t *testing.T) {
 			{Role: "user", Content: "check the hairstyle"},
 			{Role: "assistant", ToolCalls: []ToolCall{
 				{ID: "call-1", Name: "screenshot", Arguments: json.RawMessage(`{}`)},
-				{ID: "call-2", Name: "detail", Arguments: json.RawMessage(`{}`)},
+				{ID: "call-2", Name: "detail", Arguments: json.RawMessage(`{"id":9007199254740993}`)},
 			}},
 			{Role: "tool", ToolCallID: "call-1", Content: `{"ok":true}`, Images: []MessageImage{image}},
 			{Role: "tool", ToolCallID: "call-2", Content: `{"ok":true}`},
@@ -226,6 +228,11 @@ func TestAnthropicGroupsToolResults(t *testing.T) {
 	messages, ok := body["messages"].([]any)
 	if !ok || len(messages) != 3 {
 		t.Fatalf("messages = %#v", body["messages"])
+	}
+	calls := messages[1].(map[string]any)["content"].([]any)
+	input := calls[1].(map[string]any)["input"].(map[string]any)
+	if input["id"] != json.Number("9007199254740993") {
+		t.Fatalf("replayed tool input = %v", input)
 	}
 	results, ok := messages[2].(map[string]any)["content"].([]any)
 	if !ok || len(results) != 2 {

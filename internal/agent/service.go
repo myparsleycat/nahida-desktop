@@ -79,6 +79,7 @@ type Service struct {
 	hunting          *hunting.Service
 	log              *infra.Log
 	oauth            providerOAuthConfig
+	claudeOAuth      providerOAuthConfig
 	loginMu          sync.Mutex
 	login            *providerLogin
 	catalogMu        sync.Mutex
@@ -173,6 +174,7 @@ func New(options Options) *Service {
 		workers:           make(map[string]*sessionWorker),
 		cancelWaitTimeout: defaultCancelWaitTimeout,
 		oauth:             defaultOpenAIOAuth,
+		claudeOAuth:       defaultClaudeOAuth,
 		global:            make(chan struct{}, 2),
 		stop:              make(chan struct{}),
 		runCtx:            runCtx,
@@ -886,9 +888,12 @@ func (s *Service) TestProvider(
 	}
 	// The key typed in the form is tested as given, without saving it first.
 	if key := strings.TrimSpace(input.APIKey); key != "" {
+		if view.Provider == providerClaudePlan {
+			return AgentProviderTestView{}, errors.New("connect the Claude provider with a Claude subscription")
+		}
 		credential = providerCredential{Type: credentialKindAPI, Key: key}
 	}
-	if isBuiltinProvider(view.Provider) && credential.Type == "" {
+	if !applyCredential(view, credential).Configured() {
 		return AgentProviderTestView{}, errors.New(disconnectedProviderMessage(view.Provider))
 	}
 	secrets, err := resolveHeaderSecrets(ctx, client, s.crypto, input.Headers)
@@ -930,7 +935,7 @@ func providerView(spec providerSpec, credential providerCredential) AgentProvide
 		Name:            spec.Name,
 		Endpoint:        spec.Endpoint,
 		DefaultProtocol: spec.DefaultProtocol,
-		SupportsAPIKey:  true,
+		SupportsAPIKey:  spec.ID != providerClaudePlan,
 		SupportsOAuth:   spec.OAuth,
 		Credential:      credentialView(credential),
 	}
@@ -963,6 +968,9 @@ func providerName(providerID string) string {
 
 // disconnectedProviderMessage tells the user how to connect a provider that has no credential.
 func disconnectedProviderMessage(providerID string) string {
+	if providerID == providerClaudePlan {
+		return "sign in with a Claude subscription"
+	}
 	if spec, ok := providerSpecFor(providerID); ok && spec.OAuth {
 		return fmt.Sprintf("%s is not connected: sign in or add an API key", spec.Name)
 	}
@@ -1176,7 +1184,7 @@ func (s *Service) executeRun(ctx context.Context, sessionID string, run queuedRu
 		s.finishRunDetached(sessionID, run.id, "turn/error", map[string]any{"error": err.Error()})
 		return
 	}
-	if isBuiltinProvider(settings.Provider) && credential.Type == "" {
+	if !applyCredential(settings, credential).Configured() {
 		s.finishRunDetached(sessionID, run.id, "turn/error", map[string]any{
 			"error": disconnectedProviderMessage(settings.Provider),
 		})

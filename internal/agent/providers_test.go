@@ -240,8 +240,8 @@ func TestProjectCatalogRejectsForeignDocument(t *testing.T) {
 func TestEmbeddedCatalogMatchesProviderSpecs(t *testing.T) {
 	t.Parallel()
 	snapshot := catalog()
-	if len(snapshot.Providers) != len(providerSpecs) {
-		t.Fatalf("catalog providers = %d, want %d", len(snapshot.Providers), len(providerSpecs))
+	if len(snapshot.Providers) != len(catalogProviderSpecs) {
+		t.Fatalf("catalog providers = %d, want %d", len(snapshot.Providers), len(catalogProviderSpecs))
 	}
 	for _, spec := range providerSpecs {
 		models := catalogModelsFor(spec.ID)

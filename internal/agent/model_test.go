@@ -41,7 +41,9 @@ func TestProviderStreamMappings(t *testing.T) {
 			`data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"hello"}}`,
 			`data: {"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"call-1","name":"read_file"}}`,
 			`data: {"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"{\"rootId\":\"r\"}"}}`,
+			`data: {"type":"content_block_stop","index":1}`,
 			`data: {"type":"message_delta","usage":{"output_tokens":3}}`,
+			`data: {"type":"message_stop"}`,
 			"data: [DONE]",
 			"",
 		}, "\n\n")},
@@ -116,6 +118,10 @@ func TestProviderPreservesToolCallOrder(t *testing.T) {
 				`data: {"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{}"}}`,
 				`data: {"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"{}"}}`,
 				`data: {"type":"content_block_delta","index":2,"delta":{"type":"input_json_delta","partial_json":"{}"}}`,
+				`data: {"type":"content_block_stop","index":0}`,
+				`data: {"type":"content_block_stop","index":1}`,
+				`data: {"type":"content_block_stop","index":2}`,
+				`data: {"type":"message_stop"}`,
 				"data: [DONE]",
 				"",
 			}, "\n\n"),
@@ -260,6 +266,26 @@ func TestProviderOmitsAutomaticReasoningEffort(t *testing.T) {
 				t.Fatalf("%s sent %s for the automatic effort: %#v", protocol, field, body[field])
 			}
 		}
+	}
+}
+
+func TestAnthropicDoesNotReturnInterruptedToolCalls(t *testing.T) {
+	t.Parallel()
+	server := httptest.NewServer(http.HandlerFunc(func(response http.ResponseWriter, _ *http.Request) {
+		response.Header().Set("Content-Type", "text/event-stream")
+		_, _ = fmt.Fprintln(
+			response,
+			`data: {"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"call","name":"list_mcp_resources","input":{}}}`,
+		)
+	}))
+	defer server.Close()
+
+	adapter := newModelAdapter(modelAdapterConfig{
+		settings: AgentSettingsView{Provider: providerAnthropic, Protocol: protocolAnthropic, Endpoint: server.URL},
+	}, server.Client())
+	result, err := adapter.Complete(t.Context(), ModelRequest{MaxOutputTokens: 32}, func(string, string) {})
+	if err == nil || len(result.ToolCalls) != 0 {
+		t.Fatalf("interrupted tool stream returned calls %v, err = %v", result.ToolCalls, err)
 	}
 }
 

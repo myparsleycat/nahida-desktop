@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -88,7 +89,7 @@ func readSettings(ctx context.Context, client *db.Client, crypto *platform.Crypt
 // providerFromLegacySettings maps settings saved before providers existed onto a provider id.
 func providerFromLegacySettings(settings AgentSettingsView) string {
 	endpoint := strings.TrimRight(strings.TrimSpace(settings.Endpoint), "/")
-	for _, spec := range providerSpecs {
+	for _, spec := range catalogProviderSpecs {
 		if strings.EqualFold(endpoint, spec.Endpoint) && settings.Protocol == spec.DefaultProtocol {
 			return spec.ID
 		}
@@ -103,6 +104,22 @@ func normalizeSettings(settings AgentSettingsView) AgentSettingsView {
 	settings.Model = strings.TrimSpace(settings.Model)
 	if spec, ok := providerSpecFor(settings.Provider); ok {
 		settings.Endpoint = spec.Endpoint
+		if settings.Provider == providerClaudePlan {
+			switch settings.Model {
+			case "sonnet", "opus", "haiku":
+				for _, model := range catalogModelsFor(settings.Provider) {
+					if model.Status == "" && strings.HasPrefix(model.ID, "claude-"+settings.Model+"-") {
+						settings.Model = model.ID
+						break
+					}
+				}
+			}
+			settings = applyCatalogDefaults(settings)
+			if model, ok := catalogModelFor(settings.Provider, settings.Model); ok &&
+				!slices.Contains(model.Reasoning, settings.Reasoning) {
+				settings.Reasoning = "auto"
+			}
+		}
 		settings.Protocol = resolveProtocol(settings.Provider, settings.Model)
 		return settings
 	}
@@ -156,6 +173,11 @@ func updateSettings(
 	}
 	// The credential summary is derived from the credential store and never persisted here.
 	view.Credential = AgentCredentialView{}
+
+	// Older versions treat unknown providers as Custom and would send its key to the stored endpoint.
+	if view.Provider == providerClaudePlan {
+		view.Endpoint, view.Protocol = "", ""
+	}
 	encoded, err := json.Marshal(view)
 	if err != nil {
 		return AgentSettingsView{}, err
@@ -190,6 +212,9 @@ func updateCredential(
 	input UpdateAgentCredentialInput,
 ) error {
 	providerID := strings.TrimSpace(input.ProviderID)
+	if providerID == providerClaudePlan {
+		return errors.New("connect the Claude provider with a Claude subscription")
+	}
 	if providerID != providerCustom && !isBuiltinProvider(providerID) {
 		return fmt.Errorf("unsupported agent provider %q", input.ProviderID)
 	}
@@ -263,6 +288,9 @@ func applyPlanModelDefault(
 	crypto *platform.Crypto,
 	providerID string,
 ) error {
+	if providerID != providerOpenAI {
+		return nil
+	}
 	settings, err := readSettings(ctx, client, crypto)
 	if err != nil {
 		return err
@@ -487,6 +515,17 @@ func credentialFor(
 		return providerCredential{}, err
 	}
 	return credentials[providerID], nil
+}
+
+func (settings AgentSettingsView) Configured() bool {
+	if strings.TrimSpace(settings.Model) == "" {
+		return false
+	}
+	if settings.Provider == "" || strings.TrimSpace(settings.Endpoint) == "" {
+		return false
+	}
+	return settings.Provider == providerCustom || settings.Credential.Kind == credentialKindAPI ||
+		settings.Credential.Kind == credentialKindOAuth
 }
 
 func validateSettings(settings AgentSettingsView) error {

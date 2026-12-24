@@ -5,9 +5,11 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -162,6 +164,75 @@ func TestAdapterRefreshesRejectedOAuthTokenOnce(t *testing.T) {
 	}
 	if second := <-attempts; second != "Bearer fresh-token" {
 		t.Fatalf("second attempt = %q", second)
+	}
+}
+
+func TestAdapterReusesRefreshedTokenForInFlightRejection(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	firstRequest := make(chan struct{})
+	secondRequest := make(chan struct{})
+	firstCompleted := make(chan struct{})
+	var oldRequests, refreshes atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
+		if request.Header.Get("Authorization") == "Bearer old" {
+			wait := firstCompleted
+			if oldRequests.Add(1) == 1 {
+				close(firstRequest)
+				wait = secondRequest
+			} else {
+				close(secondRequest)
+			}
+			select {
+			case <-wait:
+			case <-request.Context().Done():
+				return
+			}
+			response.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		_, _ = fmt.Fprintln(response, "data: [DONE]")
+	}))
+	defer server.Close()
+
+	adapter := newModelAdapter(modelAdapterConfig{
+		settings: AgentSettingsView{Provider: providerCustom, Protocol: protocolOpenAICompatible, Endpoint: server.URL},
+		credential: providerCredential{
+			Type:    credentialKindOAuth,
+			Access:  "old",
+			Refresh: "refresh",
+			Expires: time.Now().Add(time.Hour).UnixMilli(),
+		},
+		refresh: func(context.Context, providerCredential) (providerCredential, error) {
+			refreshes.Add(1)
+			return providerCredential{
+				Type:    credentialKindOAuth,
+				Access:  "new",
+				Refresh: "refresh",
+				Expires: time.Now().Add(time.Hour).UnixMilli(),
+			}, nil
+		},
+	}, server.Client())
+	firstResult := make(chan error, 1)
+	go func() {
+		defer close(firstCompleted)
+		_, err := adapter.Complete(ctx, ModelRequest{MaxOutputTokens: 32}, func(string, string) {})
+		firstResult <- err
+	}()
+	select {
+	case <-firstRequest:
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	if _, err := adapter.Complete(ctx, ModelRequest{MaxOutputTokens: 32}, func(string, string) {}); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-firstResult; err != nil {
+		t.Fatal(err)
+	}
+	if got := refreshes.Load(); got != 1 {
+		t.Fatalf("credential refreshed %d times for two rejections of the same token", got)
 	}
 }
 
@@ -408,6 +479,227 @@ func TestProviderLoginStoresAccountCredential(t *testing.T) {
 	}
 	if credential.Expires <= time.Now().UnixMilli() {
 		t.Fatalf("credential expiry = %d", credential.Expires)
+	}
+}
+
+func TestClaudePlanLoginRefreshAndToolStream(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	const arguments = `{"id":9007199254740993}`
+	toolName := "mcp__" + strings.Repeat("name", 14) + "end"
+	var authorizeQuery atomic.Value
+	issuer := httptest.NewServer(http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
+		switch request.URL.Path {
+		case "/v1/oauth/token":
+			var fields map[string]string
+			if err := json.NewDecoder(request.Body).Decode(&fields); err != nil {
+				t.Errorf("decode token request: %v", err)
+				response.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			if request.Header.Get("Content-Type") != "application/json" || fields["client_id"] != "test-client" {
+				t.Error("invalid token request")
+			}
+			response.Header().Set("Content-Type", "application/json")
+			switch fields["grant_type"] {
+			case "authorization_code":
+				query := authorizeQuery.Load().(url.Values)
+				if fields["state"] != query.Get("state") || fields["redirect_uri"] != query.Get("redirect_uri") ||
+					fields["code"] != "test-code" || pkceChallenge(fields["code_verifier"]) != query.Get("code_challenge") {
+					t.Error("code exchange did not use the original authorization parameters")
+				}
+				_, _ = fmt.Fprint(response, `{"access_token":"first","refresh_token":"renew","expires_in":3600,
+					"account":{"uuid":"test-id","email_address":"test@example.com"}}`)
+			case "refresh_token":
+				if fields["refresh_token"] != "renew" {
+					t.Error("wrong refresh credential")
+				}
+				if fields["scope"] != "user:profile user:inference" {
+					t.Errorf("Claude refresh scope = %q", fields["scope"])
+				}
+				_, _ = fmt.Fprint(response, `{"access_token":"second","refresh_token":"rotated","expires_in":3600}`)
+			default:
+				t.Error("unknown grant type")
+				response.WriteHeader(http.StatusBadRequest)
+			}
+		case "/v1/messages":
+			switch request.Header.Get("Authorization") {
+			case "Bearer first":
+				response.WriteHeader(http.StatusUnauthorized)
+				return
+			case "Bearer second":
+			default:
+				t.Error("missing Claude bearer authentication")
+				response.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			if request.Header.Get("anthropic-beta") != claudeOAuthBeta || request.Header.Get("x-api-key") != "" {
+				t.Error("invalid Anthropic authentication headers")
+			}
+			var body struct {
+				System []struct{ Text string }
+				Tools  []struct{ Name string }
+			}
+			if err := json.NewDecoder(request.Body).Decode(&body); err != nil {
+				t.Errorf("decode Messages request: %v", err)
+			}
+			if len(body.System) != 2 || len(body.Tools) != 1 {
+				t.Errorf("unexpected Messages request: %+v", body)
+				response.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			name := body.Tools[0].Name
+			if !strings.HasPrefix(name, "custom_") || len(name) > 64 {
+				t.Errorf("wire tool name = %q", name)
+			}
+			if want := "Call `" + name + "`."; body.System[1].Text != want {
+				t.Errorf("system instructions = %q, want %q", body.System[1].Text, want)
+			}
+			response.Header().Set("Content-Type", "text/event-stream")
+			_, _ = fmt.Fprintln(
+				response,
+				"data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"Inspecting\"}}",
+			)
+			_, _ = fmt.Fprintf(
+				response,
+				"data: {\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"tool_use\",\"name\":%q,\"id\":\"toolu_test\",\"input\":%s}}\n",
+				name,
+				arguments,
+			)
+			_, _ = fmt.Fprintln(
+				response,
+				`data: {"type":"content_block_stop","index":1}`+"\n"+`data: {"type":"message_stop"}`,
+			)
+		default:
+			http.NotFound(response, request)
+		}
+	}))
+	t.Cleanup(issuer.Close)
+	service := newSettingsService(t, Options{HTTP: issuer.Client()})
+	service.claudeOAuth.Issuer = issuer.URL
+	service.claudeOAuth.ClientID = "test-client"
+	busy, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = busy.Close() })
+	service.claudeOAuth.CallbackPort = busy.Addr().(*net.TCPAddr).Port
+	service.claudeOAuth.TokenEndpoint = issuer.URL + "/v1/oauth/token"
+	_, err = service.UpdateSettings(ctx, UpdateAgentSettingsInput{
+		Provider: providerClaudePlan, Model: "claude-sonnet-test", Reasoning: "auto",
+		ContextWindowSize: 200000, MaxOutputTokens: 16384,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	login, err := service.StartProviderLogin(ctx, providerClaudePlan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = service.CancelProviderLogin(context.Background()) })
+	authorize, err := url.Parse(login.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	query := authorize.Query()
+	authorizeQuery.Store(query)
+	if scope := query.Get("scope"); scope != "user:profile user:inference" {
+		t.Errorf("Claude authorization scope = %q", scope)
+	}
+	if authorize.Path != "/oauth/authorize" || query.Get("code_challenge_method") != "S256" ||
+		!strings.HasSuffix(query.Get("redirect_uri"), "/callback") {
+		t.Fatal("invalid Claude authorization URL")
+	}
+	if err := completeLogin(t, login.URL, "test-code"); err != nil {
+		t.Fatal(err)
+	}
+	settings, err := service.CompleteProviderLogin(ctx)
+	if err != nil || !settings.Configured() || settings.Credential.AccountLabel != "test@example.com" ||
+		settings.Model != "claude-sonnet-test" {
+		t.Fatalf("settings = %+v, err = %v", settings, err)
+	}
+	client, err := service.dbClient()
+	if err != nil {
+		t.Fatal(err)
+	}
+	credential, err := credentialFor(ctx, client, service.crypto, providerClaudePlan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings.Endpoint = issuer.URL + "/v1"
+	adapter := newModelAdapter(modelAdapterConfig{
+		settings: settings, credential: credential, refresh: service.credentialRefresher(client, providerClaudePlan),
+	}, issuer.Client())
+	var delta string
+	result, err := adapter.Complete(ctx, ModelRequest{
+		System: "Call `" + toolName + "`.", Messages: []Message{{Role: "user", Content: "Test"}},
+		Tools: []ToolDefinition{{Name: toolName}}, MaxOutputTokens: 32,
+	}, func(kind, text string) {
+		if kind == "assistant-delta" {
+			delta += text
+		}
+	})
+	if err != nil || delta != "Inspecting" || len(result.ToolCalls) != 1 || result.ToolCalls[0].Name != toolName ||
+		string(result.ToolCalls[0].Arguments) != arguments {
+		t.Fatalf("result = %+v, delta = %q, err = %v", result, delta, err)
+	}
+	credential, err = credentialFor(ctx, client, service.crypto, providerClaudePlan)
+	if err != nil || credential.Refresh != "rotated" || credential.Email != "test@example.com" {
+		t.Fatal("refresh rotation or account identity was lost")
+	}
+}
+
+func TestClaudeRefreshKeepsTurnAccount(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	service := newSettingsService(t, Options{})
+	client, err := service.dbClient()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stored := providerCredential{
+		Type: credentialKindOAuth, Access: "new", Refresh: "rotated", AccountID: "account-2",
+		Expires: time.Now().Add(time.Hour).UnixMilli(),
+	}
+	credentials := map[string]providerCredential{providerClaudePlan: stored}
+	if err := writeCredentials(ctx, client, service.crypto, credentials); err != nil {
+		t.Fatal(err)
+	}
+	refresh := service.credentialRefresher(client, providerClaudePlan)
+	current := providerCredential{Type: credentialKindOAuth, Access: "old", Refresh: "original"}
+	for _, id := range []string{"account-1", ""} {
+		current.AccountID = id
+		if _, err := refresh(ctx, current); err == nil {
+			t.Errorf("turn with account %q adopted another login", id)
+		}
+	}
+	current.AccountID = stored.AccountID
+	if got, err := refresh(ctx, current); err != nil || got.Access != stored.Access {
+		t.Fatalf("same-account refresh was not reused: %v", err)
+	}
+}
+
+func TestClaudeRejectsUnexpectedRefreshGrants(t *testing.T) {
+	t.Parallel()
+	for name, response := range map[string]string{
+		"account": `{"access_token":"new","account":{"uuid":"other"}}`,
+		"scope":   `{"access_token":"new","scope":"user:profile user:inference org:create_api_key"}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			issuer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = fmt.Fprint(w, response)
+			}))
+			defer issuer.Close()
+			config := defaultClaudeOAuth
+			config.TokenEndpoint = issuer.URL
+			_, err := refreshProviderCredential(t.Context(), issuer.Client(), config, providerCredential{
+				Type: credentialKindOAuth, Refresh: "original", AccountID: "first",
+			})
+			if err == nil {
+				t.Fatal("accepted an unexpected refresh grant")
+			}
+		})
 	}
 }
 

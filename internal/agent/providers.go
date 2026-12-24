@@ -8,12 +8,12 @@ import (
 	"sync/atomic"
 )
 
-// Built-in providers. Each spec fixes the endpoint and the default wire protocol, so the user
-// only chooses a model; providerCustom keeps every field editable.
+// Built-in providers determine how to reach the model. Only providerCustom has an editable endpoint.
 const (
 	providerCustom     = "custom"
 	providerOpenAI     = "openai"
 	providerAnthropic  = "anthropic"
+	providerClaudePlan = "claude-code"
 	providerOpenRouter = "openrouter"
 	providerVercel     = "vercel"
 	providerZen        = "opencode"
@@ -24,6 +24,7 @@ const (
 	protocolOpenAIResponses  = "openai-responses"
 	protocolOpenAICompatible = "openai-compatible"
 	protocolAnthropic        = "anthropic"
+	anthropicEndpoint        = "https://api.anthropic.com/v1"
 )
 
 //go:embed providers/catalog.json
@@ -57,8 +58,7 @@ type CatalogModel struct {
 	Status          string   `json:"status,omitempty"`
 }
 
-// providerSpec fixes the endpoint and default wire protocol of a built-in provider. Headers are
-// applied to provider requests and never stored in user settings.
+// Headers are applied to provider requests and never stored in user settings.
 type providerSpec struct {
 	ID              string
 	Name            string
@@ -68,13 +68,13 @@ type providerSpec struct {
 	Headers         []AgentHeaderView
 }
 
-var providerSpecs = []providerSpec{
+var catalogProviderSpecs = []providerSpec{
 	{
 		ID: providerOpenAI, Name: "OpenAI", Endpoint: "https://api.openai.com/v1",
 		DefaultProtocol: protocolOpenAIResponses, OAuth: true,
 	},
 	{
-		ID: providerAnthropic, Name: "Anthropic", Endpoint: "https://api.anthropic.com/v1",
+		ID: providerAnthropic, Name: "Anthropic", Endpoint: anthropicEndpoint,
 		DefaultProtocol: protocolAnthropic,
 	},
 	{
@@ -101,6 +101,12 @@ var providerSpecs = []providerSpec{
 		},
 	},
 }
+
+var providerSpecs = append(catalogProviderSpecs,
+	providerSpec{
+		ID: providerClaudePlan, Name: "Claude", Endpoint: anthropicEndpoint,
+		DefaultProtocol: protocolAnthropic, OAuth: true,
+	})
 
 func providerSpecFor(id string) (providerSpec, bool) {
 	for _, spec := range providerSpecs {
@@ -166,6 +172,9 @@ func useCatalog(snapshot *ModelCatalog) {
 }
 
 func catalogModelsFor(providerID string) []CatalogModel {
+	if providerID == providerClaudePlan {
+		providerID = providerAnthropic
+	}
 	for _, provider := range catalog().Providers {
 		if provider.ID == providerID {
 			return provider.Models

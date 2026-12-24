@@ -3,8 +3,12 @@
 ## Connect a model
 
 1. Open [Settings → Nahida Agent](./settings#nahida-agent). Choose a provider and select a model or enter its ID.
-2. Enter the API key or sign in with ChatGPT if supported. For a custom provider, check the protocol, endpoint and image support.
+2. Enter the API key, sign in with ChatGPT where supported, or connect a Claude subscription as described below. For a custom provider, check the protocol, endpoint and image support.
 3. Use **Test connection**, then **Save**. Check the navigation rail for Nahida Agent.
+
+### Claude subscription
+
+Choose **Claude** as the provider and select **Sign in with Claude**. Complete the login in your browser, choose a model, then use **Test connection** and **Save**. Connection tests and conversations use your subscription allowance. The separate **Anthropic** provider uses an API key.
 
 ## Review one mod
 

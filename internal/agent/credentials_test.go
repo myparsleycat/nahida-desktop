@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -277,6 +278,67 @@ func TestUpdateProviderCredentialKeepsOAuthLogin(t *testing.T) {
 	}
 }
 
+func TestClaudePlanKeepsAnthropicAPIKeySeparate(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	service := newSettingsService(t, Options{})
+	_, err := service.UpdateProviderCredential(ctx, UpdateAgentCredentialInput{
+		ProviderID: providerAnthropic, Action: "replace", APIKey: "test-key",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	catalog, err := service.ListProviders(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, provider := range catalog.Providers {
+		if provider.ID != providerClaudePlan {
+			continue
+		}
+		if provider.SupportsAPIKey || !provider.SupportsOAuth || len(provider.Models) == 0 {
+			t.Fatalf("Claude plan provider = %+v", provider)
+		}
+		saved, err := service.UpdateSettings(ctx, UpdateAgentSettingsInput{
+			Provider: provider.ID, Model: "haiku", Reasoning: "minimal",
+			Endpoint: "https://example.com", Protocol: protocolAnthropic,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if saved.Configured() || saved.Endpoint != anthropicEndpoint || saved.Credential.Kind != "none" ||
+			!strings.HasPrefix(saved.Model, "claude-haiku-") || saved.Reasoning != "auto" {
+			t.Fatalf("Claude plan settings = %+v", saved)
+		}
+		if _, err := service.UpdateProviderCredential(ctx, UpdateAgentCredentialInput{
+			ProviderID: provider.ID, Action: "replace", APIKey: "another-key",
+		}); err == nil {
+			t.Fatal("Claude plan accepted a stored API key")
+		}
+		client, err := service.dbClient()
+		if err != nil {
+			t.Fatal(err)
+		}
+		key, err := credentialFor(ctx, client, service.crypto, providerAnthropic)
+		if err != nil || key.apiKey() != "test-key" {
+			t.Fatalf("Anthropic API key was not preserved: %v", err)
+		}
+		row, err := client.Settings.GetValue(ctx, settingsKey)
+		if err != nil || row == nil {
+			t.Fatalf("read stored Claude settings: %v", err)
+		}
+		legacy := defaultAgentSettings()
+		if err := json.Unmarshal([]byte(*row), &legacy); err != nil {
+			t.Fatal(err)
+		}
+		if legacy.Endpoint != "" || legacy.Protocol != "" {
+			t.Fatal("an older client can use the Claude endpoint with Custom credentials")
+		}
+		return
+	}
+	t.Fatal("Claude plan missing from provider picker")
+}
+
 func TestListProvidersHidesChatGPTPlanModelsForAPIKey(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -315,7 +377,7 @@ func TestListProvidersHidesChatGPTPlanModelsForAPIKey(t *testing.T) {
 			}
 			continue
 		}
-		if provider.SupportsOAuth {
+		if provider.ID != providerClaudePlan && provider.SupportsOAuth {
 			t.Fatalf("provider %s unexpectedly supports OAuth", provider.ID)
 		}
 		if len(provider.Models) == 0 {

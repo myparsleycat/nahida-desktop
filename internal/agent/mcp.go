@@ -332,7 +332,10 @@ const mcpToolNameLimit = 64
 // readable prefix and ends in a hash of the full name, so a shortened name stays unique and stable
 // across turns, restarts, and provider switches.
 func publicMCPToolName(server, tool string) string {
-	name := "mcp__" + mcpName(server) + "__" + mcpName(tool)
+	return limitToolName("mcp__" + mcpName(server) + "__" + mcpName(tool))
+}
+
+func limitToolName(name string) string {
 	if len(name) <= mcpToolNameLimit {
 		return name
 	}

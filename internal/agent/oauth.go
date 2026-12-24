@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -13,6 +14,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -31,13 +33,16 @@ const (
 	oauthLoginTimeout = 5 * time.Minute
 )
 
-// providerOAuthConfig holds the endpoints of the ChatGPT login; tests point them at a local
-// server.
+// providerOAuthConfig describes a browser login and its token exchange.
 type providerOAuthConfig struct {
-	Issuer       string
-	ClientID     string
-	CallbackPort int
-	Originator   string
+	Issuer           string
+	ClientID         string
+	CallbackPort     int
+	Originator       string
+	TokenEndpoint    string
+	CallbackPath     string
+	Scope            string
+	JSONTokenRequest bool
 }
 
 var defaultOpenAIOAuth = providerOAuthConfig{
@@ -47,36 +52,66 @@ var defaultOpenAIOAuth = providerOAuthConfig{
 	Originator:   codexOriginator,
 }
 
+var defaultClaudeOAuth = providerOAuthConfig{
+	Issuer:           "https://claude.ai",
+	ClientID:         "9d1c250a-e61b-44d9-88ed-5944d1962f5e",
+	CallbackPort:     54545,
+	CallbackPath:     "/callback",
+	TokenEndpoint:    anthropicEndpoint + "/oauth/token",
+	Scope:            "user:profile user:inference",
+	JSONTokenRequest: true,
+}
+
 func (c providerOAuthConfig) redirectURI() string {
-	return fmt.Sprintf("http://localhost:%d/auth/callback", c.CallbackPort)
+	return fmt.Sprintf("http://localhost:%d%s", c.CallbackPort, c.callbackPath())
+}
+
+func (c providerOAuthConfig) callbackPath() string {
+	if c.CallbackPath != "" {
+		return c.CallbackPath
+	}
+	return "/auth/callback"
 }
 
 func (c providerOAuthConfig) tokenURL() string {
+	if c.TokenEndpoint != "" {
+		return c.TokenEndpoint
+	}
 	return strings.TrimRight(c.Issuer, "/") + "/oauth/token"
 }
 
 func (c providerOAuthConfig) authorizeURL(redirect, challenge, state string) string {
 	query := url.Values{
-		"response_type":              {"code"},
-		"client_id":                  {c.ClientID},
-		"redirect_uri":               {redirect},
-		"scope":                      {"openid profile email offline_access"},
-		"code_challenge":             {challenge},
-		"code_challenge_method":      {"S256"},
-		"id_token_add_organizations": {"true"},
-		"codex_cli_simplified_flow":  {"true"},
-		"state":                      {state},
-		"originator":                 {c.Originator},
+		"response_type":         {"code"},
+		"client_id":             {c.ClientID},
+		"redirect_uri":          {redirect},
+		"scope":                 {"openid profile email offline_access"},
+		"code_challenge":        {challenge},
+		"code_challenge_method": {"S256"},
+		"state":                 {state},
+	}
+	if c.JSONTokenRequest {
+		query.Set("code", "true")
+		query.Set("scope", c.Scope)
+	} else {
+		query.Set("id_token_add_organizations", "true")
+		query.Set("codex_cli_simplified_flow", "true")
+		query.Set("originator", c.Originator)
 	}
 	return strings.TrimRight(c.Issuer, "/") + "/oauth/authorize?" + query.Encode()
 }
 
 // oauthTokenResponse is the token endpoint payload of both the code exchange and a refresh.
 type oauthTokenResponse struct {
+	Scope        string `json:"scope"`
 	IDToken      string `json:"id_token"`
 	AccessToken  string `json:"access_token"`
 	RefreshToken string `json:"refresh_token"`
 	ExpiresIn    int64  `json:"expires_in"`
+	Account      struct {
+		ID    string `json:"uuid"`
+		Email string `json:"email_address"`
+	} `json:"account"`
 }
 
 // oauthClaims is the subset of the id and access token claims the agent uses.
@@ -91,7 +126,7 @@ type oauthClaims struct {
 	} `json:"https://api.openai.com/auth"`
 }
 
-// providerLogin is one pending ChatGPT login: the loopback listener, the PKCE verifier, and the
+// providerLogin tracks one pending account login: the loopback server, the PKCE verifier, and the
 // channel that carries the exchanged credential back to CompleteProviderLogin.
 type providerLogin struct {
 	providerID string
@@ -100,14 +135,13 @@ type providerLogin struct {
 	verifier   string
 	state      string
 	http       *http.Client
-	listener   net.Listener
 	server     *http.Server
 	result     chan providerCredential
 	failed     chan error
 	done       chan struct{}
 }
 
-// StartProviderLogin begins a ChatGPT login, opens the authorization page, and returns its URL.
+// StartProviderLogin begins an account login, opens the authorization page, and returns its URL.
 // The renderer copies the URL when the browser does not open.
 func (s *Service) StartProviderLogin(ctx context.Context, providerID string) (AgentLoginView, error) {
 	spec, ok := providerSpecFor(strings.TrimSpace(providerID))
@@ -126,7 +160,7 @@ func (s *Service) StartProviderLogin(ctx context.Context, providerID string) (Ag
 	}
 	s.cancelLogin()
 
-	login, err := newProviderLogin(spec.ID, s.oauth, s.http)
+	login, err := newProviderLogin(spec.ID, s.oauthConfig(spec.ID), s.http)
 	if err != nil {
 		return AgentLoginView{}, err
 	}
@@ -136,6 +170,13 @@ func (s *Service) StartProviderLogin(ctx context.Context, providerID string) (Ag
 
 	s.authorize(login)
 	return AgentLoginView{Provider: spec.ID, URL: login.url()}, nil
+}
+
+func (s *Service) oauthConfig(providerID string) providerOAuthConfig {
+	if providerID == providerClaudePlan {
+		return s.claudeOAuth
+	}
+	return s.oauth
 }
 
 // CompleteProviderLogin waits for the browser callback, exchanges the code, and stores the
@@ -256,10 +297,13 @@ func newProviderLogin(providerID string, config providerOAuthConfig, client *htt
 	verifier := randomBase64(32)
 	state := randomBase64(32)
 	listener, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", config.CallbackPort))
+	if err != nil && config.JSONTokenRequest && config.CallbackPort != 0 {
+		config.CallbackPort = 0
+		listener, err = net.Listen("tcp", "127.0.0.1:0")
+	}
 	if err != nil {
 		return nil, fmt.Errorf(
-			"the ChatGPT login callback port %d is busy: close the program using it and retry",
-			config.CallbackPort,
+			"listen on login callback port %d: %w", config.CallbackPort, err,
 		)
 	}
 	// A configured port is the one the login server redirects to; port zero asks the system for
@@ -275,7 +319,6 @@ func newProviderLogin(providerID string, config providerOAuthConfig, client *htt
 		verifier:   verifier,
 		state:      state,
 		http:       client,
-		listener:   listener,
 		result:     make(chan providerCredential, 1),
 		failed:     make(chan error, 1),
 		done:       make(chan struct{}),
@@ -285,6 +328,11 @@ func newProviderLogin(providerID string, config providerOAuthConfig, client *htt
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	go func() { _ = login.server.Serve(listener) }()
+	if config.JSONTokenRequest {
+		if listener6, err := net.Listen("tcp6", fmt.Sprintf("[::1]:%d", config.CallbackPort)); err == nil {
+			go func() { _ = login.server.Serve(listener6) }()
+		}
+	}
 	return login, nil
 }
 
@@ -294,26 +342,20 @@ func (l *providerLogin) url() string {
 }
 
 func (l *providerLogin) handleCallback(response http.ResponseWriter, request *http.Request) {
-	if request.URL.Path != "/auth/callback" {
+	if request.URL.Path != l.config.callbackPath() {
 		http.NotFound(response, request)
 		return
 	}
 	query := request.URL.Query()
-	message := query.Get("error_description")
-	if message == "" {
-		message = query.Get("error")
-	}
-	if message != "" {
-		writeCallbackPage(response, http.StatusBadRequest, "Login failed", message)
-		l.fail(errors.New(message))
+	code := query.Get("code")
+	if query.Get("state") != l.state {
+		reason := "the login response did not match this request"
+		writeCallbackPage(response, http.StatusBadRequest, "Login failed", reason)
+		l.fail(errors.New(reason))
 		return
 	}
-	code := query.Get("code")
-	if code == "" || query.Get("state") != l.state {
-		reason := "The login response did not match this request."
-		if code == "" {
-			reason = "The login response carried no authorization code."
-		}
+	if code == "" || query.Get("error") != "" {
+		reason := "the login server did not grant authorization"
 		writeCallbackPage(response, http.StatusBadRequest, "Login failed", reason)
 		l.fail(errors.New(reason))
 		return
@@ -342,6 +384,9 @@ func (l *providerLogin) exchange(code string) (providerCredential, error) {
 		"redirect_uri":  {l.redirect},
 		"client_id":     {l.config.ClientID},
 		"code_verifier": {l.verifier},
+	}
+	if l.config.JSONTokenRequest {
+		form.Set("state", l.state)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -389,6 +434,9 @@ func refreshProviderCredential(
 		"refresh_token": {credential.Refresh},
 		"client_id":     {config.ClientID},
 	}
+	if config.Scope != "" {
+		form.Set("scope", config.Scope)
+	}
 	refreshed, err := requestOAuthToken(ctx, client, config, form)
 	if err != nil {
 		return providerCredential{}, err
@@ -397,6 +445,8 @@ func refreshProviderCredential(
 	// the login established.
 	if refreshed.AccountID == "" {
 		refreshed.AccountID = credential.AccountID
+	} else if config.JSONTokenRequest && credential.AccountID != "" && refreshed.AccountID != credential.AccountID {
+		return providerCredential{}, errors.New("the Claude account changed during refresh")
 	}
 	if refreshed.Email == "" {
 		refreshed.Email = credential.Email
@@ -413,19 +463,35 @@ func requestOAuthToken(
 	config providerOAuthConfig,
 	form url.Values,
 ) (providerCredential, error) {
+	var requestBody io.Reader = strings.NewReader(form.Encode())
+	contentType := "application/x-www-form-urlencoded"
+	if config.JSONTokenRequest {
+		fields := make(map[string]string, len(form))
+		for key := range form {
+			fields[key] = form.Get(key)
+		}
+		payload, err := json.Marshal(fields)
+		if err != nil {
+			return providerCredential{}, err
+		}
+		requestBody = bytes.NewReader(payload)
+		contentType = "application/json"
+	}
 	request, err := http.NewRequestWithContext(
 		ctx,
 		http.MethodPost,
 		config.tokenURL(),
-		strings.NewReader(form.Encode()),
+		requestBody,
 	)
 	if err != nil {
 		return providerCredential{}, err
 	}
-	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	request.Header.Set("Content-Type", contentType)
 	request.Header.Set("User-Agent", platform.UserAgent())
 
-	response, err := client.Do(request)
+	tokenClient := *client
+	tokenClient.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	response, err := tokenClient.Do(request)
 	if err != nil {
 		return providerCredential{}, err
 	}
@@ -453,6 +519,16 @@ func requestOAuthToken(
 	claims := oauthTokenClaims(tokens.IDToken)
 	if accountID := oauthTokenClaims(tokens.AccessToken).AccountID; claims.AccountID == "" {
 		claims.AccountID = accountID
+	}
+	if config.JSONTokenRequest {
+		requested := strings.Fields(config.Scope)
+		for scope := range strings.FieldsSeq(tokens.Scope) {
+			if !slices.Contains(requested, scope) {
+				return providerCredential{}, errors.New("the Claude token includes an unrequested permission")
+			}
+		}
+		claims.AccountID = tokens.Account.ID
+		claims.Email = tokens.Account.Email
 	}
 	return providerCredential{
 		Type:      credentialKindOAuth,
@@ -543,14 +619,18 @@ func (s *Service) credentialRefresher(
 			return providerCredential{}, err
 		}
 		if found && stored.Refresh != "" {
+			if providerID == providerClaudePlan && (stored.AccountID != current.AccountID ||
+				current.AccountID == "" && stored.Refresh != current.Refresh) {
+				return providerCredential{}, errors.New("the Claude account changed during the turn")
+			}
 			// Another run may have refreshed the tokens while this one waited for the lock.
-			if !stored.needsRefresh(time.Now()) {
+			if stored.Access != current.Access && !stored.needsRefresh(time.Now()) {
 				return stored, nil
 			}
 			current = stored
 		}
 
-		refreshed, err := refreshProviderCredential(ctx, s.http, s.oauth, current)
+		refreshed, err := refreshProviderCredential(ctx, s.http, s.oauthConfig(providerID), current)
 		if err != nil {
 			_ = infra.ReportError(s.log, err, "Agent", infra.Diagnostic{
 				Severity: infra.DiagnosticWarn, Operation: "agent-provider-auth", Stage: "refresh",

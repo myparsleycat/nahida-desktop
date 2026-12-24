@@ -76,7 +76,7 @@ func ProjectCatalog(raw []byte, source string, updatedAt string) (*ModelCatalog,
 	}
 
 	catalog := &ModelCatalog{Source: source, UpdatedAt: updatedAt}
-	for _, spec := range providerSpecs {
+	for _, spec := range catalogProviderSpecs {
 		provider, present := document[spec.ID]
 		if !present {
 			continue

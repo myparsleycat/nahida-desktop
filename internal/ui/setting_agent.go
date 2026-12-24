@@ -186,7 +186,8 @@ func (sec *agentSettingsSection) followPlanModels() {
 		return
 	}
 	provider := agentProviderOf(sec.catalog, sec.settings.Provider)
-	if provider == nil || provider.Credential.Kind != "oauth" || len(provider.Models) == 0 ||
+	if provider == nil || !provider.SupportsAPIKey || provider.Credential.Kind != "oauth" ||
+		len(provider.Models) == 0 ||
 		agentModelOf(provider, sec.settings.Model) != nil {
 		return
 	}
@@ -222,7 +223,7 @@ func (sec *agentSettingsSection) input() agent.UpdateAgentSettingsInput {
 // key field, so a key typed before switching to it is not applied.
 func (sec *agentSettingsSection) keyAction() (action, key string) {
 	provider := agentProviderOf(sec.catalog, sec.settings.Provider)
-	if provider != nil && provider.SupportsOAuth && sec.authMode == "account" {
+	if provider != nil && (!provider.SupportsAPIKey || provider.SupportsOAuth && sec.authMode == "account") {
 		return "keep", ""
 	}
 	return sec.apiKeyAction, sec.apiKey
@@ -785,9 +786,23 @@ func (s *Shell) agentCredentialSettings(active *agent.AgentProviderView) *fairy.
 	}
 	disabled := kit.Disabled(sec.busy || s.agentSettingsSaving || s.agentLogin != nil)
 	body := fairy.Col().Gap(8)
-	col := fairy.Col(agentFieldLabel(T("page.agent.api_key")), body)
 	oauth := active != nil && active.SupportsOAuth
-	if oauth {
+	claudePlan := oauth && !active.SupportsAPIKey
+	fieldLabel := T("page.agent.api_key")
+	connectLabel := T("page.agent.connect_chatgpt")
+	if claudePlan {
+		fieldLabel = T("page.agent.auth_claude")
+		connectLabel = T("page.agent.connect_claude")
+	}
+	col := fairy.Col(agentFieldLabel(fieldLabel), body)
+	if claudePlan {
+		body.Child(fairy.Row(
+			fairy.Icon(lucide.TriangleAlert).Size(14, 14).Color(t.Warning).Shrink(0),
+			fairy.Text(T("page.agent.claude_subscription_warning")).FontSize(12).LineHeight(16).
+				Color(t.Foreground).Wrap().Grow(1).MinW(0),
+		).Gap(8).Pad(8).Radius(t.RadiusMd()).Fill(t.Warning.Alpha(0.12)))
+	}
+	if oauth && !claudePlan {
 		radios := fairy.Row().Gap(12).Role(fairy.RoleGroup).FocusGroup()
 		for _, item := range []kit.Item{
 			{Value: "account", Label: T("page.agent.auth_account")},
@@ -801,7 +816,7 @@ func (s *Shell) agentCredentialSettings(active *agent.AgentProviderView) *fairy.
 		}
 		body.Child(radios)
 	}
-	if oauth && sec.authMode == "account" {
+	if oauth && (claudePlan || sec.authMode == "account") {
 		if credential.Kind == "oauth" {
 			label := credential.AccountLabel
 			if label == "" {
@@ -820,7 +835,7 @@ func (s *Shell) agentCredentialSettings(active *agent.AgentProviderView) *fairy.
 			).Gap(8).Align(fairy.Center).Pad(8).Radius(t.RadiusMd()).Fill(t.Muted.Alpha(0.5)).FontSize(12))
 			return col
 		}
-		body.Child(kit.Button(T("page.agent.connect_chatgpt"), s.connectAgentAccount, kit.Ghost,
+		body.Child(kit.Button(connectLabel, s.connectAgentAccount, kit.Ghost,
 			disabled).AlignSelf(fairy.Start))
 		return col
 	}
