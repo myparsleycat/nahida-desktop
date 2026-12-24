@@ -14,6 +14,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -57,7 +58,7 @@ var defaultClaudeOAuth = providerOAuthConfig{
 	CallbackPort:     54545,
 	CallbackPath:     "/callback",
 	TokenEndpoint:    anthropicEndpoint + "/oauth/token",
-	Scope:            "org:create_api_key user:profile user:inference",
+	Scope:            "user:profile user:inference",
 	JSONTokenRequest: true,
 }
 
@@ -102,6 +103,7 @@ func (c providerOAuthConfig) authorizeURL(redirect, challenge, state string) str
 
 // oauthTokenResponse is the token endpoint payload of both the code exchange and a refresh.
 type oauthTokenResponse struct {
+	Scope        string `json:"scope"`
 	IDToken      string `json:"id_token"`
 	AccessToken  string `json:"access_token"`
 	RefreshToken string `json:"refresh_token"`
@@ -432,6 +434,9 @@ func refreshProviderCredential(
 		"refresh_token": {credential.Refresh},
 		"client_id":     {config.ClientID},
 	}
+	if config.Scope != "" {
+		form.Set("scope", config.Scope)
+	}
 	refreshed, err := requestOAuthToken(ctx, client, config, form)
 	if err != nil {
 		return providerCredential{}, err
@@ -440,6 +445,8 @@ func refreshProviderCredential(
 	// the login established.
 	if refreshed.AccountID == "" {
 		refreshed.AccountID = credential.AccountID
+	} else if config.JSONTokenRequest && credential.AccountID != "" && refreshed.AccountID != credential.AccountID {
+		return providerCredential{}, errors.New("the Claude account changed during refresh")
 	}
 	if refreshed.Email == "" {
 		refreshed.Email = credential.Email
@@ -514,6 +521,12 @@ func requestOAuthToken(
 		claims.AccountID = accountID
 	}
 	if config.JSONTokenRequest {
+		requested := strings.Fields(config.Scope)
+		for scope := range strings.FieldsSeq(tokens.Scope) {
+			if !slices.Contains(requested, scope) {
+				return providerCredential{}, errors.New("the Claude token includes an unrequested permission")
+			}
+		}
 		claims.AccountID = tokens.Account.ID
 		claims.Email = tokens.Account.Email
 	}
@@ -606,6 +619,10 @@ func (s *Service) credentialRefresher(
 			return providerCredential{}, err
 		}
 		if found && stored.Refresh != "" {
+			if providerID == providerClaudePlan && (stored.AccountID != current.AccountID ||
+				current.AccountID == "" && stored.Refresh != current.Refresh) {
+				return providerCredential{}, errors.New("the Claude account changed during the turn")
+			}
 			// Another run may have refreshed the tokens while this one waited for the lock.
 			if stored.Access != current.Access && !stored.needsRefresh(time.Now()) {
 				return stored, nil

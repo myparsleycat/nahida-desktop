@@ -449,13 +449,9 @@ func (a *httpModelAdapter) anthropic(
 
 		content := anthropicContent(message.Content, message.Images)
 		for _, call := range message.ToolCalls {
-			var input any
-			if err := json.Unmarshal(call.Arguments, &input); err != nil {
-				return ModelResponse{}, err
-			}
 			content = append(
 				content,
-				map[string]any{"type": "tool_use", "id": call.ID, "name": wireName(call.Name), "input": input},
+				map[string]any{"type": "tool_use", "id": call.ID, "name": wireName(call.Name), "input": call.Arguments},
 			)
 		}
 		messages = append(messages, map[string]any{"role": message.Role, "content": content})
@@ -501,8 +497,13 @@ func (a *httpModelAdapter) anthropic(
 	messageComplete := false
 	err := a.stream(ctx, "/messages", body, func(event string, data []byte) error {
 		var value map[string]any
-		if err := json.Unmarshal(data, &value); err != nil {
+		decoder := json.NewDecoder(bytes.NewReader(data))
+		decoder.UseNumber()
+		if err := decoder.Decode(&value); err != nil {
 			return err
+		}
+		if decoder.InputOffset() != int64(len(data)) {
+			return errors.New("trailing data in Anthropic event")
 		}
 		typeName, _ := value["type"].(string)
 		switch typeName {

@@ -485,6 +485,7 @@ func TestProviderLoginStoresAccountCredential(t *testing.T) {
 func TestClaudePlanLoginRefreshAndToolStream(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
+	const arguments = `{"id":9007199254740993}`
 	toolName := "mcp__" + strings.Repeat("name", 14) + "end"
 	var authorizeQuery atomic.Value
 	issuer := httptest.NewServer(http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
@@ -512,6 +513,9 @@ func TestClaudePlanLoginRefreshAndToolStream(t *testing.T) {
 			case "refresh_token":
 				if fields["refresh_token"] != "renew" {
 					t.Error("wrong refresh credential")
+				}
+				if fields["scope"] != "user:profile user:inference" {
+					t.Errorf("Claude refresh scope = %q", fields["scope"])
 				}
 				_, _ = fmt.Fprint(response, `{"access_token":"second","refresh_token":"rotated","expires_in":3600}`)
 			default:
@@ -558,8 +562,9 @@ func TestClaudePlanLoginRefreshAndToolStream(t *testing.T) {
 			)
 			_, _ = fmt.Fprintf(
 				response,
-				"data: {\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"tool_use\",\"name\":%q,\"id\":\"toolu_test\",\"input\":{}}}\n",
+				"data: {\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"tool_use\",\"name\":%q,\"id\":\"toolu_test\",\"input\":%s}}\n",
 				name,
+				arguments,
 			)
 			_, _ = fmt.Fprintln(
 				response,
@@ -598,6 +603,9 @@ func TestClaudePlanLoginRefreshAndToolStream(t *testing.T) {
 	}
 	query := authorize.Query()
 	authorizeQuery.Store(query)
+	if scope := query.Get("scope"); scope != "user:profile user:inference" {
+		t.Errorf("Claude authorization scope = %q", scope)
+	}
 	if authorize.Path != "/oauth/authorize" || query.Get("code_challenge_method") != "S256" ||
 		!strings.HasSuffix(query.Get("redirect_uri"), "/callback") {
 		t.Fatal("invalid Claude authorization URL")
@@ -632,12 +640,66 @@ func TestClaudePlanLoginRefreshAndToolStream(t *testing.T) {
 		}
 	})
 	if err != nil || delta != "Inspecting" || len(result.ToolCalls) != 1 || result.ToolCalls[0].Name != toolName ||
-		string(result.ToolCalls[0].Arguments) != "{}" {
+		string(result.ToolCalls[0].Arguments) != arguments {
 		t.Fatalf("result = %+v, delta = %q, err = %v", result, delta, err)
 	}
 	credential, err = credentialFor(ctx, client, service.crypto, providerClaudePlan)
 	if err != nil || credential.Refresh != "rotated" || credential.Email != "test@example.com" {
 		t.Fatal("refresh rotation or account identity was lost")
+	}
+}
+
+func TestClaudeRefreshKeepsTurnAccount(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	service := newSettingsService(t, Options{})
+	client, err := service.dbClient()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stored := providerCredential{
+		Type: credentialKindOAuth, Access: "new", Refresh: "rotated", AccountID: "account-2",
+		Expires: time.Now().Add(time.Hour).UnixMilli(),
+	}
+	credentials := map[string]providerCredential{providerClaudePlan: stored}
+	if err := writeCredentials(ctx, client, service.crypto, credentials); err != nil {
+		t.Fatal(err)
+	}
+	refresh := service.credentialRefresher(client, providerClaudePlan)
+	current := providerCredential{Type: credentialKindOAuth, Access: "old", Refresh: "original"}
+	for _, id := range []string{"account-1", ""} {
+		current.AccountID = id
+		if _, err := refresh(ctx, current); err == nil {
+			t.Errorf("turn with account %q adopted another login", id)
+		}
+	}
+	current.AccountID = stored.AccountID
+	if got, err := refresh(ctx, current); err != nil || got.Access != stored.Access {
+		t.Fatalf("same-account refresh was not reused: %v", err)
+	}
+}
+
+func TestClaudeRejectsUnexpectedRefreshGrants(t *testing.T) {
+	t.Parallel()
+	for name, response := range map[string]string{
+		"account": `{"access_token":"new","account":{"uuid":"other"}}`,
+		"scope":   `{"access_token":"new","scope":"user:profile user:inference org:create_api_key"}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			issuer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = fmt.Fprint(w, response)
+			}))
+			defer issuer.Close()
+			config := defaultClaudeOAuth
+			config.TokenEndpoint = issuer.URL
+			_, err := refreshProviderCredential(t.Context(), issuer.Client(), config, providerCredential{
+				Type: credentialKindOAuth, Refresh: "original", AccountID: "first",
+			})
+			if err == nil {
+				t.Fatal("accepted an unexpected refresh grant")
+			}
+		})
 	}
 }
 

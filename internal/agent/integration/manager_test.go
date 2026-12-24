@@ -137,6 +137,36 @@ func TestInstallRepairAndUnregister(t *testing.T) {
 	}
 }
 
+func TestSharedProjectSkillOwnership(t *testing.T) {
+	m, _ := testManager(t)
+	ctx := t.Context()
+	owner := Config{Location: Location{Client: Codex, Project: m.home}, Skills: []string{"xxmi-runtime"}}
+	other := Config{Location: Location{Client: Antigravity, Project: m.home}, Skills: owner.Skills}
+	if _, err := m.Save(ctx, owner); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(m.home, ".agents", "skills", "xxmi-runtime", "SKILL.md")
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	view, err := m.Inspect(ctx, other.Location)
+	if err != nil || view.States["xxmi-runtime"] != Conflict {
+		t.Errorf("missing skill owned by Codex: %v, %v", view.States, err)
+	}
+	if _, err := m.Save(ctx, other); err == nil {
+		t.Fatal("Antigravity claimed a missing skill still managed by Codex")
+	}
+	if _, err := m.Save(ctx, owner); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Save(ctx, Config{Location: owner.Location}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Save(ctx, other); err != nil {
+		t.Fatalf("released skill could not be installed: %v", err)
+	}
+}
+
 func TestAntigravityScopes(t *testing.T) {
 	m, _ := testManager(t)
 	loc := Location{Client: Antigravity}

@@ -156,6 +156,26 @@ func (m *Manager) find(loc Location) (int, registration) {
 	return -1, registration{Config: Config{Location: loc, Permissions: gamemcp.Permissions{Read: true}}}
 }
 
+func (m *Manager) claimedSkills(root, ownID string) map[string]bool {
+	claimed := make(map[string]bool)
+	physical, _ := platform.PhysicalPath(root)
+	for _, r := range m.records {
+		if r.ID == ownID || len(r.Skills) == 0 {
+			continue
+		}
+		if !platform.SamePathFold(root, r.Destination.Skills) {
+			other, err := platform.PhysicalPath(r.Destination.Skills)
+			if err != nil || !platform.SamePathFold(physical, other) {
+				continue
+			}
+		}
+		for _, name := range r.Skills {
+			claimed[name] = true
+		}
+	}
+	return claimed
+}
+
 func serverState(path string, r registration) (State, error) {
 	data, err := readFile(path)
 	if err != nil {
@@ -225,7 +245,12 @@ func (m *Manager) Inspect(ctx context.Context, loc Location) (Status, error) {
 	if err != nil {
 		return view, err
 	}
+	claimed := m.claimedSkills(paths.Skills, r.ID)
 	for _, skill := range Skills() {
+		if claimed[skill] {
+			view.States[skill] = Conflict
+			continue
+		}
 		state, _, err := m.skill(paths.Skills, skill, r)
 		if err != nil {
 			return view, err
@@ -456,9 +481,16 @@ func (plan *installationPlan) server(path string, old registration, next *regist
 }
 
 func (plan *installationPlan) skills(m *Manager, dir string, old registration, next *registration) error {
+	claimed := m.claimedSkills(dir, old.ID)
 	for _, name := range Skills() {
 		selected := slices.Contains(next.Skills, name)
 		if !selected && !slices.Contains(old.Skills, name) {
+			continue
+		}
+		if claimed[name] {
+			if selected {
+				return fmt.Errorf("skill already managed by another registration: %s", name)
+			}
 			continue
 		}
 		state, files, err := m.skill(dir, name, old)

@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -321,6 +322,17 @@ func TestClaudePlanKeepsAnthropicAPIKeySeparate(t *testing.T) {
 		key, err := credentialFor(ctx, client, service.crypto, providerAnthropic)
 		if err != nil || key.apiKey() != "test-key" {
 			t.Fatalf("Anthropic API key was not preserved: %v", err)
+		}
+		row, err := client.Settings.GetValue(ctx, settingsKey)
+		if err != nil || row == nil {
+			t.Fatalf("read stored Claude settings: %v", err)
+		}
+		legacy := defaultAgentSettings()
+		if err := json.Unmarshal([]byte(*row), &legacy); err != nil {
+			t.Fatal(err)
+		}
+		if legacy.Endpoint != "" || legacy.Protocol != "" {
+			t.Fatal("an older client can use the Claude endpoint with Custom credentials")
 		}
 		return
 	}

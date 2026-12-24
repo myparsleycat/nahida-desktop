@@ -173,6 +173,11 @@ func updateSettings(
 	}
 	// The credential summary is derived from the credential store and never persisted here.
 	view.Credential = AgentCredentialView{}
+
+	// Older versions treat unknown providers as Custom and would send its key to the stored endpoint.
+	if view.Provider == providerClaudePlan {
+		view.Endpoint, view.Protocol = "", ""
+	}
 	encoded, err := json.Marshal(view)
 	if err != nil {
 		return AgentSettingsView{}, err
