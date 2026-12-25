@@ -45,6 +45,7 @@ func TestValidateDownloadURLMatchesElectronErrors(t *testing.T) {
 }
 
 func TestCustomDownloadPublicRunnersEndToEnd(t *testing.T) {
+	var customGets, gameBananaGets atomic.Int32
 	customArchive := nteBootstrapZip(t, map[string]string{"CustomRoot/mod.ini": "custom"})
 	gameBananaArchive := nteBootstrapZip(t, map[string]string{"OriginalGB/mod.ini": "gamebanana"})
 	var server *httptest.Server
@@ -63,8 +64,14 @@ func TestCustomDownloadPublicRunnersEndToEnd(t *testing.T) {
 				server.URL,
 			)
 		case "/custom.zip":
+			if request.Method == http.MethodGet {
+				customGets.Add(1)
+			}
 			serveCustomDownloadFixture(w, request, customArchive, "custom.zip", true)
 		case "/gb.zip":
+			if request.Method == http.MethodGet {
+				gameBananaGets.Add(1)
+			}
 			serveCustomDownloadFixture(w, request, gameBananaArchive, "gb.zip", true)
 		default:
 			http.NotFound(w, request)
@@ -83,7 +90,11 @@ func TestCustomDownloadPublicRunnersEndToEnd(t *testing.T) {
 		if err != nil || status != "started" {
 			t.Fatalf("DownloadFromURL = %q, %v", status, err)
 		}
+		checkStagedDownloadWaits(t, transfers, filepath.Join(destination, "CustomRoot"))
 		processCustomDownloadQueue(t, transfers, int64(len(customArchive)))
+		if customGets.Load() != 1 {
+			t.Fatalf("custom GET requests = %d", customGets.Load())
+		}
 		assertCustomDownloadFile(t, filepath.Join(destination, "CustomRoot", "mod.ini"), "custom")
 		raw, err := metadata.Read(filepath.Join(destination, "CustomRoot"))
 		if err != nil {
@@ -109,8 +120,12 @@ func TestCustomDownloadPublicRunnersEndToEnd(t *testing.T) {
 		if err != nil || status != "started" {
 			t.Fatalf("DownloadGameBananaFile = %q, %v", status, err)
 		}
-		processCustomDownloadQueue(t, transfers, int64(len(gameBananaArchive)))
 		modPath := filepath.Join(destination, "Selected GB")
+		checkStagedDownloadWaits(t, transfers, modPath)
+		processCustomDownloadQueue(t, transfers, int64(len(gameBananaArchive)))
+		if gameBananaGets.Load() != 1 {
+			t.Fatalf("GameBanana GET requests = %d", gameBananaGets.Load())
+		}
 		assertCustomDownloadFile(t, filepath.Join(modPath, "mod.ini"), "gamebanana")
 		raw, err := metadata.Read(modPath)
 		if err != nil {
@@ -124,6 +139,67 @@ func TestCustomDownloadPublicRunnersEndToEnd(t *testing.T) {
 			t.Fatalf("metadata = %s, %v", raw, err)
 		}
 	})
+}
+
+func checkStagedDownloadWaits(t *testing.T, transfers *transfer.Transfer, path string) {
+	t.Helper()
+	if err := os.Mkdir(path, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	ini := filepath.Join(path, "mod.ini")
+	if err := os.WriteFile(ini, []byte("original"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	physical, err := platform.FinalPath(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	release, err := transfers.ReserveDownloadPath(t.Context(), physical)
+	if err != nil || release == nil {
+		t.Fatalf("reserve: %v", err)
+	}
+	defer release()
+	if err := transfers.ProcessQueue(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	assertCustomDownloadFile(t, ini, "original")
+	if record := transfers.List()[0]; record.Status != transfer.StatusPending ||
+		!transfers.IsActiveDownloadDestination(ini) {
+		t.Fatalf("staged transfer did not reserve its destination: %+v", record)
+	}
+}
+
+func TestStagedDownloadDiscardedBeforeInstall(t *testing.T) {
+	archive := nteBootstrapZip(t, map[string]string{"Pack/mod.ini": "download"})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
+		serveCustomDownloadFixture(w, request, archive, "download.zip", true)
+	}))
+	defer server.Close()
+	for _, action := range []string{"cancel", "shutdown"} {
+		t.Run(action, func(t *testing.T) {
+			root := t.TempDir()
+			storage := t.TempDir()
+			destination := filepath.Join(root, "group")
+			createJunction(t, storage, destination)
+			t.Cleanup(func() { _ = os.Remove(destination) })
+			service, transfers := customDownloadTestService(t, server, destination, "", false)
+			if _, err := service.DownloadFromURL(t.Context(), server.URL+"/download.zip", destination); err != nil {
+				t.Fatal(err)
+			}
+			checkStagedDownloadWaits(t, transfers, filepath.Join(destination, "Pack"))
+			if action == "cancel" {
+				if err := transfers.Cancel(transfers.List()[0].PID); err != nil {
+					t.Fatal(err)
+				}
+			} else if err := transfers.ServiceShutdown(); err != nil {
+				t.Fatal(err)
+			}
+			if entries, err := os.ReadDir(root); err != nil || len(entries) != 1 {
+				t.Fatalf("staging not cleaned up: %v, %v", entries, err)
+			}
+			assertCustomDownloadFile(t, filepath.Join(storage, "Pack", "mod.ini"), "original")
+		})
+	}
 }
 
 func TestGameBananaDownloadRejectsHTMLResponse(t *testing.T) {

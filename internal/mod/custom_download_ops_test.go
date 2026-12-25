@@ -31,7 +31,11 @@ func TestFinalizeStagedDownloadPreservesSuccessfullyRestoredEntriesWhenALaterRes
 		t.Fatal(err)
 	}
 
-	finalized, err := finalizeStagedDownload(stagingPath, destinationDir)
+	targets, err := stagedDownloadTargets(t.Context(), stagingPath, destinationDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	finalized, err := finalizeStagedDownload(stagingPath, targets)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -93,7 +97,11 @@ func TestFinalizeStagedDownloadNoOpsRestoreAfterCommit(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	finalized, err := finalizeStagedDownload(stagingPath, destinationDir)
+	targets, err := stagedDownloadTargets(t.Context(), stagingPath, destinationDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	finalized, err := finalizeStagedDownload(stagingPath, targets)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -12,6 +12,8 @@ type entry struct {
 	runner       Runner
 	restartData  any
 	cancel       context.CancelFunc
+	discard      func()
+	blocked      bool
 	completedIDs map[string]struct{}
 	// completedIndexes is a bitset keyed by a file's position in the transfer's
 	// own file list, for transfers too large to track by ID.
@@ -24,6 +26,7 @@ type entry struct {
 type Transfer struct {
 	mu                 sync.RWMutex
 	destinationMu      sync.RWMutex
+	reservedPath       string
 	emitMu             sync.Mutex
 	powerMu            sync.Mutex
 	entries            map[string]*entry
@@ -133,6 +136,18 @@ func (t *Transfer) ServiceShutdown() error {
 	}
 	if done != nil {
 		<-done
+	}
+	t.mu.Lock()
+	var discard []func()
+	for _, item := range t.entries {
+		if item.discard != nil {
+			discard = append(discard, item.discard)
+			item.discard = nil
+		}
+	}
+	t.mu.Unlock()
+	for _, cleanup := range discard {
+		cleanup()
 	}
 	t.downloadBandwidth.Close()
 	t.slowChunks.Close()

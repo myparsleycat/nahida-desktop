@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"nahida.live/desktop/internal/platform"
 	"nahida.live/desktop/internal/transfer"
 )
 
@@ -204,7 +205,24 @@ func TestFolderDownloadWithoutANameTakesTheServerName(t *testing.T) {
 		t.Fatalf("an unnamed folder reserved %+v before its name was known", queued.DestinationTargets)
 	}
 
+	root, err := platform.FinalPath(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	release, err := transfers.ReserveDownloadPath(t.Context(), filepath.Join(root, "Pack"))
+	if err != nil || release == nil {
+		t.Fatalf("reserve: %v", err)
+	}
 	waitForQueue(t, runDownloadQueue(t, transfers))
+	pending, _ := transfers.Get(result.PID)
+	if pending.Status != transfer.StatusPending || server.fileGets["a.bin"].Load() != 0 {
+		t.Fatalf("download did not wait for its resolved destination: %+v", pending)
+	}
+	release()
+	waitForQueue(t, runDownloadQueue(t, transfers))
+	if server.walks.Load() != 1 {
+		t.Fatal("resuming a blocked download repeated enumeration")
+	}
 	record, _ := transfers.Get(result.PID)
 	want := []transfer.DestinationTarget{{Path: filepath.Join(target, "Pack"), Kind: transfer.DestinationDirectory}}
 	if record.Status != transfer.StatusCompleted || record.Name != "Pack" ||

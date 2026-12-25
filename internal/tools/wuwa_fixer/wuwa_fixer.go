@@ -314,20 +314,22 @@ func (t *Service) WuwaFixerRun(ctx context.Context, modPath string, options Wuwa
 		return infra.ContractError("Wuwa Mod Fixer is not installed")
 	}
 	if options.ExpectedDirectoryID != "" {
+		release, err := t.transfer.ReserveDownloadPath(run.Context(), modPath)
+		if err != nil {
+			return err
+		}
+		if release == nil {
+			return infra.ContractError("The selected mod is being downloaded")
+		}
+		defer release()
+
+		// Close the directory before waking downloads that may replace it.
 		target := platform.DirectoryRef{Path: modPath, ID: options.ExpectedDirectoryID}
 		dir, err := target.Hold()
 		if err != nil {
 			return err
 		}
 		defer func() { _ = dir.Close() }()
-		paths, release, err := t.transfer.GuardActiveDownloadPaths(run.Context())
-		if err != nil {
-			return err
-		}
-		defer release()
-		if paths.Overlaps(modPath) {
-			return infra.ContractError("The selected mod is being downloaded")
-		}
 	}
 	t.runner.Log("Running Wuwa Mod Fixer...", false)
 	if t.onModChanged != nil {

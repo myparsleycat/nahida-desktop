@@ -1,6 +1,7 @@
 package mod
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -10,7 +11,9 @@ import (
 
 	"github.com/google/uuid"
 
+	"nahida.live/desktop/internal/diskio"
 	"nahida.live/desktop/internal/infra"
+	"nahida.live/desktop/internal/transfer"
 )
 
 // stagedMove is fse.move({ overwrite: true }). Tests replace it the same way
@@ -139,20 +142,36 @@ type stagedBackup struct {
 	restored        bool
 }
 
-func finalizeStagedDownload(stagingPath, destinationDir string) (stagedDownloadHandle, error) {
-	if err := os.MkdirAll(destinationDir, 0o755); err != nil {
-		return stagedDownloadHandle{}, err
+func stagedDownloadTargets(
+	ctx context.Context,
+	stagingPath, destinationDir string,
+) ([]transfer.DestinationTarget, error) {
+	release, err := diskio.AcquireDir(ctx, stagingPath)
+	if err != nil {
+		return nil, err
 	}
+	defer release()
 	entries, err := os.ReadDir(stagingPath)
 	if err != nil {
-		return stagedDownloadHandle{}, err
+		return nil, err
 	}
 	if len(entries) == 0 {
-		return stagedDownloadHandle{}, errors.New("downloaded file did not produce staged content")
+		return nil, errors.New("downloaded file did not produce staged content")
 	}
+	targets := make([]transfer.DestinationTarget, len(entries))
+	for i, entry := range entries {
+		kind := transfer.DestinationFile
+		if entry.IsDir() {
+			kind = transfer.DestinationDirectory
+		}
+		targets[i] = transfer.DestinationTarget{Path: filepath.Join(destinationDir, entry.Name()), Kind: kind}
+	}
+	return targets, nil
+}
 
-	destinationPaths := make([]string, 0, len(entries))
-	backups := make([]stagedBackup, 0, len(entries))
+func finalizeStagedDownload(stagingPath string, targets []transfer.DestinationTarget) (stagedDownloadHandle, error) {
+	destinationPaths := make([]string, 0, len(targets))
+	backups := make([]stagedBackup, 0, len(targets))
 
 	rollbackPartial := func(err error) error {
 		restoreErrors := []error{}
@@ -190,9 +209,9 @@ func finalizeStagedDownload(stagingPath, destinationDir string) (stagedDownloadH
 		return err
 	}
 
-	for _, entry := range entries {
-		sourcePath := filepath.Join(stagingPath, entry.Name())
-		destinationPath := filepath.Join(destinationDir, entry.Name())
+	for _, target := range targets {
+		destinationPath := target.Path
+		sourcePath := filepath.Join(stagingPath, filepath.Base(destinationPath))
 		backupPath := ""
 		if _, statErr := os.Stat(destinationPath); statErr == nil {
 			backupPath = destinationPath + ".nhd-backup-" + uuid.NewString()

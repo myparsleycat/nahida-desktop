@@ -55,29 +55,10 @@ func (m *Mod) DownloadFromURL(ctx context.Context, rawURL, groupPath string) (st
 	suggested := parseDownloadFileName(head.finalURL, m.sanitizeName, head.header.Get("Content-Disposition"))
 	savePath := createSiblingTempPath(groupPath, "download"+getDownloadTempExtension(suggested))
 	stagingPath := createSiblingTempPath(groupPath, "staging")
-	pid := uuid.NewString()
-	size := int64(0)
-	if head.size != nil {
-		size = *head.size
-	}
-	if err := m.queueDownload(
-		pid,
-		suggested,
-		groupPath,
-		head.finalURL,
-		size,
-		func(runCtx context.Context, transfers *transfer.Transfer) error {
-			return m.runGroupDownload(runCtx, transfers, downloadTarget{
-				pid:            pid,
-				head:           head,
-				downloadPath:   savePath,
-				stagingPath:    stagingPath,
-				destinationDir: groupPath,
-				suggestedName:  suggested,
-				finalName:      suggested,
-			})
-		},
-	); err != nil {
+	if err := m.queueDownload(downloadTarget{
+		head: head, downloadPath: savePath, stagingPath: stagingPath, destinationDir: groupPath,
+		suggestedName: suggested, finalName: suggested,
+	}); err != nil {
 		return "", err
 	}
 	return "started", nil
@@ -127,29 +108,10 @@ func (m *Mod) DownloadGameBananaFile(ctx context.Context, props GameBananaDownlo
 		finalName = m.sanitizeName(*result.FileName)
 	}
 	stagingPath, stagedDownloadPath := getStagingPaths(finalName, m.sanitizeName)
-	size := int64(0)
-	if head.size != nil {
-		size = *head.size
-	}
-	pid := uuid.NewString()
-	if err := m.queueDownload(
-		pid,
-		finalName,
-		destination,
-		head.finalURL,
-		size,
-		func(runCtx context.Context, transfers *transfer.Transfer) error {
-			return m.runGameBananaDownload(runCtx, transfers, payload, downloadTarget{
-				pid:            pid,
-				head:           head,
-				downloadPath:   stagedDownloadPath,
-				stagingPath:    stagingPath,
-				destinationDir: destination,
-				suggestedName:  suggested,
-				finalName:      finalName,
-			})
-		},
-	); err != nil {
+	if err := m.queueDownload(downloadTarget{
+		head: head, downloadPath: stagedDownloadPath, stagingPath: stagingPath, destinationDir: destination,
+		suggestedName: suggested, finalName: finalName, gameBanana: &payload,
+	}); err != nil {
 		return "", err
 	}
 	return "started", nil
@@ -227,33 +189,6 @@ func (m *Mod) headDownload(ctx context.Context, rawURL string) (downloadHead, er
 	return head, nil
 }
 
-func (m *Mod) queueDownload(
-	pid, name, dest, fileURL string,
-	size int64,
-	run func(context.Context, *transfer.Transfer) error,
-) error {
-	parent := pid
-	data := transfer.Data{
-		Root: &transfer.Root{ID: pid, Name: name},
-		Files: []transfer.DownloadFile{{
-			ID: pid, FileID: pid, ParentID: &parent, Name: name, Size: size, URL: fileURL,
-		}},
-		Dirs: []transfer.Directory{},
-	}
-	if _, err := m.transfer.Create(transfer.CreateParams{
-		PID: pid, Type: "download", Name: name, Path: filepath.ToSlash(dest),
-		CurrentID: pid, InitialStatus: transfer.StatusPending, Data: data,
-	}); err != nil {
-		return err
-	}
-	return m.transfer.RegisterRunner(pid, func(runCtx context.Context, transfers *transfer.Transfer, _ string) error {
-		return run(runCtx, transfers)
-	})
-}
-
-// downloadTarget carries the state of one custom download run: the transfer
-// record, the response metadata, and the local paths and names the run writes
-// to and reports with.
 type downloadTarget struct {
 	pid            string
 	head           downloadHead
@@ -262,90 +197,123 @@ type downloadTarget struct {
 	destinationDir string
 	suggestedName  string
 	finalName      string
+	gameBanana     *gamebanana.DownloadFilePayload
+	downloaded     int64
+	staged         []transfer.DestinationTarget
 }
 
-func (m *Mod) runGroupDownload(
-	ctx context.Context,
-	transfers *transfer.Transfer,
-	target downloadTarget,
-) error {
-	progress := transfer.StatusProgress
-	_ = transfers.Update(target.pid, transfer.Updates{Status: &progress})
-	defer func() {
-		m.reportDownloadStep(os.RemoveAll(target.downloadPath), target.pid, "cleanup-download", target.downloadPath)
-		m.reportDownloadStep(os.RemoveAll(target.stagingPath), target.pid, "cleanup-staging", target.stagingPath)
-	}()
-	downloaded := int64(0)
-	if err := m.downloadFileTo(ctx, target.head, target.downloadPath, target.pid, "custom", func(bytes int64) {
-		downloaded += bytes
-		now := downloaded
-		_ = transfers.Update(target.pid, transfer.Updates{TransferredSize: &now})
+func (m *Mod) queueDownload(target downloadTarget) error {
+	pid := uuid.NewString()
+	target.pid = pid
+	name := target.finalName
+	var size int64
+	if target.head.size != nil {
+		size = *target.head.size
+	}
+	parent := pid
+	data := transfer.Data{
+		Root: &transfer.Root{ID: pid, Name: name},
+		Files: []transfer.DownloadFile{{
+			ID: pid, FileID: pid, ParentID: &parent, Name: name, Size: size, URL: target.head.finalURL,
+		}},
+		Dirs: []transfer.Directory{},
+	}
+	if _, err := m.transfer.Create(transfer.CreateParams{
+		PID: pid, Type: "download", Name: name, Path: filepath.ToSlash(target.destinationDir),
+		CurrentID: pid, InitialStatus: transfer.StatusPending, Data: data,
 	}); err != nil {
-		return m.finishDownloadError(ctx, transfers, target.pid, err, "CustomDownloader:downloadToGroup")
+		return err
 	}
-	html, err := isHTMLResponseOrContent(target.head.header, target.downloadPath)
-	if err != nil {
-		return m.finishDownloadError(ctx, transfers, target.pid, err, "CustomDownloader:downloadToGroup")
+	return m.transfer.RegisterRunner(pid, func(ctx context.Context, transfers *transfer.Transfer, _ string) error {
+		return m.runCustomDownload(ctx, transfers, &target)
+	})
+}
+
+func (m *Mod) runCustomDownload(ctx context.Context, transfers *transfer.Transfer, target *downloadTarget) error {
+	where := "CustomDownloader:downloadToGroup"
+	if target.gameBanana != nil {
+		where = "GameBanana:downloadFromGB:context"
 	}
-	if html {
-		return m.finishDownloadError(
-			ctx,
-			transfers,
-			target.pid,
-			errors.New("DOWNLOAD_URL_HTML_PAGE"),
-			"CustomDownloader:downloadToGroup",
-		)
+	cleanup := func() {
+		target.staged = nil
+		m.reportDownloadStep(os.RemoveAll(target.stagingPath), target.pid, "cleanup-staging", target.stagingPath)
 	}
-	if err := os.MkdirAll(target.stagingPath, 0o755); err != nil {
-		return m.finishDownloadError(ctx, transfers, target.pid, err, "CustomDownloader:downloadToGroup")
-	}
-	shouldExtract := isArchiveByResponseOrContent(
-		ctx, target.head.header, target.suggestedName, target.downloadPath, m.archive,
-	)
-	extractedPath := filepath.Join(target.stagingPath, target.suggestedName)
-	if shouldExtract {
-		extracted, extractErr := m.extractDownloadedArchive(ctx, target.downloadPath, target.stagingPath)
-		if extractErr != nil {
-			return m.finishDownloadError(ctx, transfers, target.pid, extractErr, "CustomDownloader:downloadToGroup")
+	var deferred bool
+	defer func() {
+		if !deferred {
+			cleanup()
 		}
-		extractedPath = extracted
-	} else if err := movePathOverwrite(target.downloadPath, extractedPath); err != nil {
-		return m.finishDownloadError(ctx, transfers, target.pid, err, "CustomDownloader:downloadToGroup")
+	}()
+
+	progress := transfer.StatusProgress
+	if err := transfers.UpdateRunning(target.pid, transfer.Updates{Status: &progress}); err != nil {
+		return err
 	}
-	entries, readErr := os.ReadDir(target.stagingPath)
-	if _, statErr := os.Stat(extractedPath); statErr != nil || len(entries) == 0 {
-		return m.finishDownloadError(
-			ctx,
-			transfers,
-			target.pid,
-			infra.WithCause(
-				errors.New("downloaded file did not produce staged content"),
-				errors.Join(readErr, statErr),
-			),
-			"CustomDownloader:downloadToGroup",
-		)
+	if target.staged == nil {
+		if err := m.stageDownload(ctx, target); err != nil {
+			return m.finishDownloadError(ctx, transfers, target.pid, err, where)
+		}
+		targets, err := stagedDownloadTargets(ctx, target.stagingPath, target.destinationDir)
+		if err != nil {
+			return m.finishDownloadError(ctx, transfers, target.pid, err, where)
+		}
+		target.staged = targets
+		if err := transfers.UpdateRunning(target.pid, transfer.Updates{DestinationTargets: targets}); err != nil {
+			return err
+		}
 	}
+	var err error
+	deferred, err = transfers.DeferDownload(ctx, target.pid, cleanup)
+	if err != nil || deferred {
+		return err
+	}
+
 	defer m.InvalidateLibraries()
-	finalized, err := finalizeStagedDownload(target.stagingPath, target.destinationDir)
+	if err := os.MkdirAll(target.destinationDir, 0o755); err != nil {
+		return m.finishDownloadError(ctx, transfers, target.pid, err, where)
+	}
+	finalized, err := finalizeStagedDownload(target.stagingPath, target.staged)
 	if err != nil {
-		return m.finishDownloadError(ctx, transfers, target.pid, err, "CustomDownloader:downloadToGroup")
+		return m.finishDownloadError(ctx, transfers, target.pid, err, where)
 	}
 	downloadedAt := time.Now().UTC().Format(time.RFC3339Nano)
-	if err := writeDownloadMetadataToPaths(
-		finalized.DestinationPaths,
-		m.reportMetadataCleanup,
-		func() metadata.DirectDownload {
-			return metadata.DirectDownload{
-				ID: uuid.NewString(), Source: metadata.DirectSource, DownloadedAt: downloadedAt,
-			}
-		},
-	); err != nil {
+	if payload := target.gameBanana; payload != nil {
+		err = writeDownloadMetadataToPaths(
+			finalized.DestinationPaths,
+			m.reportMetadataCleanup,
+			func() metadata.GameBananaDownload {
+				return metadata.GameBananaDownload{
+					ID:           uuid.NewString(),
+					Source:       metadata.GameBananaSource,
+					DownloadedAt: downloadedAt,
+					Mod: &metadata.GameBananaMod{
+						ID: int64(payload.ModID), PageURL: payload.ModPageURL, Version: payload.Version,
+					},
+					Author: metadata.GameBananaAuthor{Name: payload.AuthorName, URL: payload.AuthorURL},
+					File: metadata.GameBananaFile{
+						DownloadURL: payload.FileURL, MD5: payload.FileMD5,
+					},
+				}
+			},
+		)
+	} else {
+		err = writeDownloadMetadataToPaths(
+			finalized.DestinationPaths,
+			m.reportMetadataCleanup,
+			func() metadata.DirectDownload {
+				return metadata.DirectDownload{
+					ID:           uuid.NewString(),
+					Source:       metadata.DirectSource,
+					DownloadedAt: downloadedAt,
+				}
+			},
+		)
+	}
+	if err != nil {
 		return m.finishDownloadError(
-			ctx,
-			transfers,
-			target.pid,
+			ctx, transfers, target.pid,
 			infra.WithCause(err, infra.AnnotateError(finalized.Restore(), infra.Diagnostic{Stage: "rollback"})),
-			"CustomDownloader:downloadToGroup",
+			where,
 		)
 	}
 	m.reportDownloadStep(finalized.Commit(), target.pid, "commit-cleanup", target.destinationDir)
@@ -353,59 +321,74 @@ func (m *Mod) runGroupDownload(
 		transfers,
 		target.pid,
 		target.head,
-		downloaded,
+		target.downloaded,
 		target.destinationDir,
 		target.finalName,
 		finalized.DestinationPaths,
 	)
 }
 
-func (m *Mod) runGameBananaDownload(
-	ctx context.Context,
-	transfers *transfer.Transfer,
-	payload gamebanana.DownloadFilePayload,
-	target downloadTarget,
-) error {
-	progress := transfer.StatusProgress
-	_ = transfers.Update(target.pid, transfer.Updates{Status: &progress})
-	m.reportDownloadStep(os.MkdirAll(target.stagingPath, 0o755), target.pid, "prepare-staging", target.stagingPath)
-	defer func() {
-		m.reportDownloadStep(os.RemoveAll(target.stagingPath), target.pid, "cleanup-staging", target.stagingPath)
-	}()
-	downloaded := int64(0)
-	if err := m.downloadFileTo(ctx, target.head, target.downloadPath, target.pid, "gamebanana", func(bytes int64) {
-		downloaded += bytes
-		now := downloaded
-		_ = transfers.Update(target.pid, transfer.Updates{TransferredSize: &now})
+func (m *Mod) stageDownload(ctx context.Context, target *downloadTarget) error {
+	payload := target.gameBanana
+	cohort := "custom"
+	if payload != nil {
+		cohort = "gamebanana"
+		if err := os.MkdirAll(target.stagingPath, 0o755); err != nil {
+			return err
+		}
+	} else {
+		defer func() {
+			m.reportDownloadStep(os.RemoveAll(target.downloadPath), target.pid, "cleanup-download", target.downloadPath)
+		}()
+	}
+	if err := m.downloadFileTo(ctx, target.head, target.downloadPath, target.pid, cohort, func(bytes int64) {
+		target.downloaded += bytes
+		now := target.downloaded
+		_ = m.transfer.Update(target.pid, transfer.Updates{TransferredSize: &now})
 	}); err != nil {
-		return m.finishDownloadError(ctx, transfers, target.pid, err, "GameBanana:downloadFromGB:context")
+		return err
 	}
 	html, err := isHTMLResponseOrContent(target.head.header, target.downloadPath)
 	if err != nil {
-		return m.finishDownloadError(ctx, transfers, target.pid, err, "GameBanana:downloadFromGB:context")
+		return err
 	}
 	if html {
-		return m.finishDownloadError(
-			ctx,
-			transfers,
-			target.pid,
-			errors.New("DOWNLOAD_URL_HTML_PAGE"),
-			"GameBanana:downloadFromGB:context",
-		)
+		return errors.New("DOWNLOAD_URL_HTML_PAGE")
 	}
+	if payload == nil {
+		if err := os.MkdirAll(target.stagingPath, 0o755); err != nil {
+			return err
+		}
+		if !isArchiveByResponseOrContent(
+			ctx,
+			target.head.header,
+			target.suggestedName,
+			target.downloadPath,
+			m.archive,
+		) {
+			return movePathOverwrite(target.downloadPath, filepath.Join(target.stagingPath, target.suggestedName))
+		}
+		extracted, err := m.extractDownloadedArchive(ctx, target.downloadPath, target.stagingPath)
+		if err != nil {
+			return err
+		}
+		_, err = os.Stat(extracted)
+		return err
+	}
+
 	stagedPath := target.downloadPath
 	if isArchiveByResponseOrContent(
 		ctx, target.head.header, target.suggestedName, target.downloadPath, m.archive,
 	) {
 		extracted, err := m.extractGBArchive(ctx, target.downloadPath)
 		if err != nil {
-			return m.finishDownloadError(ctx, transfers, target.pid, err, "GameBanana:downloadFromGB:context")
+			return err
 		}
 		renamed, err := applySelectedExtractedName(
 			extracted, target.stagingPath, target.finalName, target.suggestedName, m.sanitizeName,
 		)
 		if err != nil {
-			return m.finishDownloadError(ctx, transfers, target.pid, err, "GameBanana:downloadFromGB:context")
+			return err
 		}
 		stagedPath = renamed
 	}
@@ -420,51 +403,10 @@ func (m *Mod) runGameBananaDownload(
 			"gamebanana-preview",
 			nil,
 		); err != nil {
-			return m.finishDownloadError(ctx, transfers, target.pid, err, "GameBanana:downloadFromGB:context")
+			return err
 		}
 	}
-	defer m.InvalidateLibraries()
-	finalized, err := finalizeStagedDownload(target.stagingPath, target.destinationDir)
-	if err != nil {
-		return m.finishDownloadError(ctx, transfers, target.pid, err, "GameBanana:downloadFromGB:context")
-	}
-	downloadedAt := time.Now().UTC().Format(time.RFC3339Nano)
-	if err := writeDownloadMetadataToPaths(
-		finalized.DestinationPaths,
-		m.reportMetadataCleanup,
-		func() metadata.GameBananaDownload {
-			return metadata.GameBananaDownload{
-				ID:           uuid.NewString(),
-				Source:       metadata.GameBananaSource,
-				DownloadedAt: downloadedAt,
-				Mod: &metadata.GameBananaMod{
-					ID: int64(payload.ModID), PageURL: payload.ModPageURL, Version: payload.Version,
-				},
-				Author: metadata.GameBananaAuthor{Name: payload.AuthorName, URL: payload.AuthorURL},
-				File: metadata.GameBananaFile{
-					DownloadURL: payload.FileURL, MD5: payload.FileMD5,
-				},
-			}
-		},
-	); err != nil {
-		return m.finishDownloadError(
-			ctx,
-			transfers,
-			target.pid,
-			infra.WithCause(err, infra.AnnotateError(finalized.Restore(), infra.Diagnostic{Stage: "rollback"})),
-			"GameBanana:downloadFromGB:context",
-		)
-	}
-	m.reportDownloadStep(finalized.Commit(), target.pid, "commit-cleanup", target.destinationDir)
-	return m.finishDownloadOK(
-		transfers,
-		target.pid,
-		target.head,
-		downloaded,
-		target.destinationDir,
-		target.finalName,
-		finalized.DestinationPaths,
-	)
+	return nil
 }
 
 func (m *Mod) downloadFileTo(

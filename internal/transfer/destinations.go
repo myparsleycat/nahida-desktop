@@ -2,11 +2,93 @@ package transfer
 
 import (
 	"context"
+	"fmt"
 	"slices"
 
 	"nahida.live/desktop/internal/diskio"
 	"nahida.live/desktop/internal/platform"
 )
+
+// ReserveDownloadPath protects a physical directory for the exclusive fix tool.
+// A nil release means a download or another reservation already owns the path.
+func (t *Transfer) ReserveDownloadPath(ctx context.Context, path string) (func(), error) {
+	if t == nil {
+		return func() {}, nil
+	}
+	paths, unlock, err := t.GuardActiveDownloadPaths(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
+	if paths.Overlaps(path) {
+		return nil, nil
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.reservedPath != "" {
+		return nil, nil
+	}
+	t.reservedPath = path
+	return func() {
+		t.mu.Lock()
+		t.reservedPath = ""
+		for _, item := range t.entries {
+			item.blocked = false
+		}
+		t.mu.Unlock()
+		t.signalQueue()
+	}, nil
+}
+
+func (t *Transfer) downloadBlocked(ctx context.Context, pid string) (bool, error) {
+	for {
+		t.mu.RLock()
+		item := t.entries[pid]
+		if t.reservedPath == "" || item == nil || item.record.Type != "download" ||
+			len(item.record.DestinationPaths) == 0 {
+			t.mu.RUnlock()
+			return false, ctx.Err()
+		}
+		paths := item.record.DestinationPaths
+		t.mu.RUnlock()
+
+		physical, err := physicalDownloadPaths(ctx, paths)
+		if err != nil {
+			return false, err
+		}
+		t.mu.Lock()
+		if slices.Equal(paths, item.record.DestinationPaths) {
+			blocked := t.reservedPath != "" && physical.Overlaps(t.reservedPath)
+			item.blocked = blocked
+			t.mu.Unlock()
+			return blocked, ctx.Err()
+		}
+		t.mu.Unlock()
+	}
+}
+
+// DeferDownload yields the queue after a runner publishes its final destinations.
+// Until the runner resumes, cancellation and shutdown own the staged files.
+func (t *Transfer) DeferDownload(ctx context.Context, pid string, discard func()) (bool, error) {
+	blocked, err := t.downloadBlocked(ctx, pid)
+	if err != nil || !blocked {
+		return false, err
+	}
+	t.destinationMu.Lock()
+	defer t.destinationMu.Unlock()
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+	item := t.entries[pid]
+	if item == nil {
+		return false, fmt.Errorf("transfer %q not found", pid)
+	}
+	setStatus(&item.record.Snapshot, StatusPending)
+	item.discard = discard
+	return true, nil
+}
 
 func (t *Transfer) IsActiveDownloadDestination(path string) bool {
 	t.destinationMu.RLock()
@@ -74,17 +156,10 @@ func (t *Transfer) GuardActiveDownloadPaths(ctx context.Context) (DownloadPaths,
 		}
 		t.destinationMu.RUnlock()
 
-		release, err := diskio.Acquire(ctx, paths...)
+		physical, err := physicalDownloadPaths(ctx, paths)
 		if err != nil {
 			return nil, nil, err
 		}
-		physical := slices.Clone(paths)
-		for i, path := range paths {
-			if resolved, err := platform.PhysicalPath(path); err == nil {
-				physical[i] = resolved
-			}
-		}
-		release()
 
 		t.destinationMu.RLock()
 		if slices.Equal(paths, t.activeDownloadPaths()) {
@@ -95,6 +170,24 @@ func (t *Transfer) GuardActiveDownloadPaths(ctx context.Context) (DownloadPaths,
 			return nil, nil, err
 		}
 	}
+}
+
+func physicalDownloadPaths(ctx context.Context, paths DownloadPaths) (DownloadPaths, error) {
+	release, err := diskio.Acquire(ctx, paths...)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+	physical := slices.Clone(paths)
+	for i, path := range paths {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if resolved, err := platform.PhysicalPath(path); err == nil {
+			physical[i] = resolved
+		}
+	}
+	return physical, nil
 }
 
 func (t *Transfer) isActiveDownloadDestinationLocked(path string) bool {
