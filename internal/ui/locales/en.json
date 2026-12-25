@@ -2027,7 +2027,7 @@
           },
           "character": {
             "title": "Set Character…",
-            "current": "Current character: {{name}}",
+            "current": "Current character: {{name}} (automatically detected)",
             "current_direct": "Current character: {{name}} (set for this mod)",
             "current_inherited": "Current character: {{name}} (from {{folder}})",
             "current_none": "No character set",

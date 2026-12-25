@@ -2,10 +2,112 @@ package ui
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"testing"
 
+	"nahida.live/desktop/internal/db"
+	"nahida.live/desktop/internal/mod"
 	"nahida.live/desktop/internal/mod/character"
+	"nahida.live/desktop/internal/platform"
+	modelviewer "nahida.live/desktop/internal/tools/model_viewer"
 )
+
+func TestViewerDetectedCharacterIsFallback(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	root := t.TempDir()
+	client, err := db.New(filepath.Join(root, "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = client.Close() })
+	if err := client.Reconcile(ctx); err != nil {
+		t.Fatal(err)
+	}
+	service := mod.New()
+	service.UseClient(client)
+
+	mods := filepath.Join(root, "Mods")
+	parent := filepath.Join(mods, "Character")
+	path := filepath.Join(parent, "Costume")
+	if err := os.MkdirAll(path, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := service.AddGame(ctx, "Game", mods, nil, nil, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	opened, err := platform.FinalPath(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	v := &ModelViewer{app: &App{deps: Deps{Mod: service}}, path: path}
+	amber := "amber"
+	scene := &modelviewer.ModelViewerTransport{MaterialProfile: "gimi", DetectedCharacter: &amber}
+	check := func(want string) {
+		t.Helper()
+		load := v.resolveCharacter(ctx, opened)
+		if load.needsDetection() {
+			v.detectCharacter(ctx, load, scene)
+		}
+		if load.err != nil || load.next == nil || load.next.ID != want {
+			t.Fatalf("character = %v, %v; want %s", load.next, load.err, want)
+		}
+	}
+
+	folder := &mod.CharacterAssignment{Game: "GIMI", ID: "diluc"}
+	direct := &mod.CharacterAssignment{Game: "GIMI", ID: "furina"}
+	if err := service.SetFolderCharacter(ctx, parent, folder); err != nil {
+		t.Fatal(err)
+	}
+	if err := service.SetViewerCharacter(ctx, path, opened, direct); err != nil {
+		t.Fatal(err)
+	}
+	check("furina")
+
+	if err := service.SetViewerCharacter(ctx, path, opened, nil); err != nil {
+		t.Fatal(err)
+	}
+	check("diluc")
+	if err := service.SetFolderCharacter(ctx, parent, nil); err != nil {
+		t.Fatal(err)
+	}
+	check("amber")
+
+	if err := service.SetFolderCharacter(ctx, parent, folder); err != nil {
+		t.Fatal(err)
+	}
+	check("diluc")
+
+	if err := service.SetViewerCharacter(ctx, path, opened, direct); err != nil {
+		t.Fatal(err)
+	}
+	v.finishCharacter(*v.resolveCharacter(ctx, opened))
+	if err := os.WriteFile(filepath.Join(parent, "nhd.json"), []byte(`{"character":`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := service.SetViewerCharacter(ctx, path, opened, nil); err != nil {
+		t.Fatal(err)
+	}
+	load := v.resolveCharacter(ctx, opened)
+	if load.err == nil || load.needsDetection() || load.next != nil {
+		t.Fatalf("unreadable folder assignment selected %v, error %v", load.next, load.err)
+	}
+	v.finishCharacter(*load)
+	if v.character != nil {
+		t.Fatalf("cleared assignment still active after folder read failed: %s", v.character.ID)
+	}
+}
+
+func TestViewerCharacterChangeDuringLoad(t *testing.T) {
+	t.Parallel()
+	v := &ModelViewer{app: &App{deps: Deps{Mod: mod.New()}}, loading: true}
+	v.loadCharacter()
+	if !v.characterSelection.loading || v.characterSelectionAvailable() {
+		t.Fatal("assignment change should wait for the scene before refreshing the character")
+	}
+}
 
 func TestViewerCharacterChangeDiscardsPreviousLoads(t *testing.T) {
 	t.Parallel()

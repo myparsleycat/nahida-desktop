@@ -526,6 +526,7 @@ func (v *ModelViewer) loadScene(ctx context.Context, progress *viewerLoadTracker
 	}
 	stage = "load-transport"
 	var transport modelviewer.ModelViewerTransport
+	var characterLoad *viewerCharacterLoad
 	if b := v.blender; b != nil {
 		progress.report(viewerLoadStageLoadScene, 0, 0)
 		transport, err = v.tools.BlenderLink().OpenScene(ctx, b.link, b.importer)
@@ -533,13 +534,19 @@ func (v *ModelViewer) loadScene(ctx context.Context, progress *viewerLoadTracker
 		progress.report(viewerLoadStageLoadScene, 0, 0)
 		transport, err = v.tools.LoadWallpaperScene(ctx, v.wallpaper.Scene)
 	} else {
-		var onProgress modelviewer.LoadProgressFunc
+		var options modelviewer.LoadOptions
 		if progress != nil {
-			onProgress = func(p modelviewer.LoadProgress) {
+			options.Progress = func(p modelviewer.LoadProgress) {
 				progress.report(viewerLoadStage(p.Stage), p.Done, p.Total)
 			}
 		}
-		transport, err = v.tools.LoadModViewerWithProgress(ctx, v.path, onProgress)
+		if v.wallpaper == nil && v.app != nil && v.app.deps.Mod != nil {
+			options.NeedsCharacter = func(ctx context.Context, opened string) bool {
+				characterLoad = v.resolveCharacter(ctx, opened)
+				return characterLoad.needsDetection()
+			}
+		}
+		transport, err = v.tools.LoadModViewerWithOptions(ctx, v.path, options)
 	}
 	if err != nil {
 		return nil, err
@@ -553,15 +560,10 @@ func (v *ModelViewer) loadScene(ctx context.Context, progress *viewerLoadTracker
 		release()
 		return nil, errViewerToolReadOnly
 	}
-	var charDone chan *viewerCharacterLoad
-	if v.blender == nil {
-		charCtx, cancelChar := context.WithCancel(ctx)
-		defer cancelChar()
-		charDone = make(chan *viewerCharacterLoad, 1)
-		openedPath := transport.OpenedModPath
-		go func() {
-			charDone <- v.resolveCharacter(charCtx, openedPath)
-		}()
+	if v.wallpaper != nil {
+		characterLoad = v.resolveCharacter(ctx, transport.OpenedModPath)
+	} else if transport.DetectedCharacter != nil {
+		v.detectCharacter(ctx, characterLoad, &transport)
 	}
 	stage = "read-meshes"
 	var state map[string]any
@@ -609,9 +611,7 @@ func (v *ModelViewer) loadScene(ctx context.Context, progress *viewerLoadTracker
 		release()
 		return nil, err
 	}
-	if charDone != nil {
-		scene.character = <-charDone
-	}
+	scene.character = characterLoad
 	return scene, nil
 }
 

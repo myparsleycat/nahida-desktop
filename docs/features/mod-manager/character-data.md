@@ -11,14 +11,16 @@ Supported games are Genshin Impact (GIMI), Honkai: Star Rail (SRMI), Zenless Zon
 
 ## Set a Character
 
-In the Model Viewer, select `Model` → `Set Character…`, choose the game and character, then select `Save`. Select `Clear Mod Assignment` to use the folder's character again.
+In the Model Viewer, select `Model` → `Set Character…`, choose the game and character, then select `Save`. A direct assignment takes priority. Select `Clear Mod Assignment` to use the nearest parent folder's assigned character.
+
+If neither the mod nor a folder has an assignment, the viewer compares mesh vertex positions and UVs with the original models. It applies a character only when both checks clearly identify the same character and outfit. The viewer does not save this result to the mod.
 
 To set a default for the mods in a folder:
 
 1. In the Mod Manager sidebar, right-click a folder and select `Set Character…`.
 2. Select the `Game` and `Character`, then click `Save`.
 
-When the mod has no direct assignment, the viewer uses the nearest folder's character. In [Blender Live Preview](/features/mod-manager/blender-live-preview), select the character in the connection list.
+In [Blender Live Preview](/features/mod-manager/blender-live-preview), select the character in the connection list.
 
 ## Downloads
 

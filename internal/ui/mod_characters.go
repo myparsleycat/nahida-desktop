@@ -98,7 +98,7 @@ func (s *Shell) saveFolderCharacter(d *characterDraft, assignment *mod.Character
 				s.mods.characterDraft = nil
 			}
 			for v := range s.viewers {
-				if v.canLoadFolderCharacter() && platform.SameOrChildPath(path, v.path) {
+				if platform.SameOrChildPath(path, v.path) {
 					v.loadCharacter()
 				}
 			}

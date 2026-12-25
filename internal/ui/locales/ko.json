@@ -2020,7 +2020,7 @@
           },
           "character": {
             "title": "캐릭터 지정…",
-            "current": "현재 캐릭터: {{name}}",
+            "current": "현재 캐릭터: {{name}} (자동 감지)",
             "current_direct": "현재 캐릭터: {{name}} (이 모드에 직접 지정)",
             "current_inherited": "현재 캐릭터: {{name}} ({{folder}} 폴더에서 상속)",
             "current_none": "지정된 캐릭터 없음",

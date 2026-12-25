@@ -47,19 +47,26 @@ func reportLoadProgress(fn LoadProgressFunc, stage LoadStage, done, total int) {
 	}
 }
 
-func (t *Service) LoadModViewer(ctx context.Context, modPath string) (ModelViewerTransport, error) {
-	return t.LoadModViewerWithProgress(ctx, modPath, nil)
+type LoadOptions struct {
+	Progress LoadProgressFunc
+	// NeedsCharacter checks the opened directory for assignments while geometry loads.
+	// Only an interactive viewer without an assignment requests mesh detection.
+	NeedsCharacter func(context.Context, string) bool
 }
 
-func (t *Service) LoadModViewerWithProgress(
+func (t *Service) LoadModViewer(ctx context.Context, modPath string) (ModelViewerTransport, error) {
+	return t.LoadModViewerWithOptions(ctx, modPath, LoadOptions{})
+}
+
+func (t *Service) LoadModViewerWithOptions(
 	ctx context.Context,
 	modPath string,
-	progress LoadProgressFunc,
+	options LoadOptions,
 ) (ModelViewerTransport, error) {
 	// The load leaves a heap sized for its peak and the spool now holds the meshes; return the pages now
 	// instead of waiting for the background scavenger. Grid previews skip this because they load in batches.
 	defer debug.FreeOSMemory()
-	return t.loadModViewer(ctx, modPath, true, modelViewerPayloadOptions{progress: progress})
+	return t.loadModViewer(ctx, modPath, true, modelViewerPayloadOptions{LoadOptions: options})
 }
 
 func (t *Service) LoadModGridPreview(ctx context.Context, modPath string) (ModelViewerTransport, error) {
@@ -146,6 +153,12 @@ func (t *Service) loadModViewer(
 			})
 		}
 	}
+	var needsCharacter chan bool
+	if check := options.NeedsCharacter; check != nil {
+		needsCharacter = make(chan bool, 1)
+		go func() { needsCharacter <- check(ctx, openedPath) }()
+	}
+
 	files := &modFiles{
 		ctx:       ctx,
 		root:      folder,
@@ -160,7 +173,7 @@ func (t *Service) loadModViewer(
 		}
 	}()
 	discoveryStartedAt := time.Now()
-	reportLoadProgress(options.progress, LoadStageDiscover, 0, 0)
+	reportLoadProgress(options.Progress, LoadStageDiscover, 0, 0)
 	diagnostics := &infra.DiagnosticBatch{}
 	defer diagnostics.Report(t.log, "Tools", "model-viewer-discovery")
 	iniPaths, discoverErr := discoverModelViewerActiveINIs(folder, files, diagnostics.Add)
@@ -227,12 +240,13 @@ func (t *Service) loadModViewer(
 		iniPaths,
 		budget,
 		options.spoolGeometry,
-		options.progress,
+		options.Progress,
 	)
 	if prepareErr != nil {
 		return ModelViewerTransport{}, prepareErr
 	}
 	defer prepared.cache.releaseAll()
+
 	var meshPayloadMs, postProcessMs, payloadWriteMs int64
 	var stageStartedAt time.Time
 	// Mesh payloads own the extracted attributes from this point onward. Drop
@@ -316,7 +330,7 @@ func (t *Service) loadModViewer(
 		return ModelViewerTransport{}, err
 	}
 	stage = "configure-state"
-	reportLoadProgress(options.progress, LoadStageWritePayload, 0, len(transport.Meshes))
+	reportLoadProgress(options.Progress, LoadStageWritePayload, 0, len(transport.Meshes))
 	stageStartedAt = time.Now()
 	t.configureLoadedModelViewerState(ctx, &transport, prepared, folder, options.includeAllStateVariables)
 	meshCount := len(transport.Meshes)
@@ -335,6 +349,31 @@ func (t *Service) loadModViewer(
 			"StaticGlb.loadForViewer",
 		)
 	}
+
+	var detect bool
+	if needsCharacter != nil {
+		select {
+		case detect = <-needsCharacter:
+		case <-ctx.Done():
+			return ModelViewerTransport{}, ctx.Err()
+		}
+	}
+
+	// Match the same base meshes available in the open scene after animation frames are folded.
+	if detect {
+		detected, detectErr := transport.detectPayloadCharacter(ctx, meshPayloads)
+		if detectErr != nil {
+			if ctx.Err() != nil {
+				return ModelViewerTransport{}, ctx.Err()
+			}
+			_ = infra.ReportError(t.log, detectErr, "ModelViewer", infra.Diagnostic{
+				Severity: infra.DiagnosticWarn, Operation: "detect-character",
+				Fields: map[string]any{"modPath": modPath, "profile": prepared.profile},
+			})
+		}
+		transport.DetectedCharacter = &detected
+	}
+
 	postProcessMs = time.Since(stageStartedAt).Milliseconds()
 	stageStartedAt = time.Now()
 	transport.ReadOnly, _ = files.restorationStatus()

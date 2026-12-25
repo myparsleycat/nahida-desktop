@@ -2020,7 +2020,7 @@
           },
           "character": {
             "title": "设置角色…",
-            "current": "当前角色：{{name}}",
+            "current": "当前角色：{{name}}（自动检测）",
             "current_direct": "当前角色：{{name}}（此模组单独设置）",
             "current_inherited": "当前角色：{{name}}（继承自 {{folder}}）",
             "current_none": "未设置角色",
