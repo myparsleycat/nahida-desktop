@@ -320,6 +320,14 @@ func (t *Service) WuwaFixerRun(ctx context.Context, modPath string, options Wuwa
 			return err
 		}
 		defer func() { _ = dir.Close() }()
+		paths, release, err := t.transfer.GuardActiveDownloadPaths(run.Context())
+		if err != nil {
+			return err
+		}
+		defer release()
+		if paths.Overlaps(modPath) {
+			return infra.ContractError("The selected mod is being downloaded")
+		}
 	}
 	t.runner.Log("Running Wuwa Mod Fixer...", false)
 	if t.onModChanged != nil {

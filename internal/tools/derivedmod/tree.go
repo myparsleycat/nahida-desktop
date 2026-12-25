@@ -49,6 +49,7 @@ func scanTree(ctx context.Context, root string, activeOnly bool) (Scan, error) {
 
 	var scan Scan
 	var entries []string
+	var buffer []byte
 	err = filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -82,11 +83,14 @@ func scanTree(ctx context.Context, root string, activeOnly bool) (Scan, error) {
 		record := fmt.Sprintf("%q %d %d", filepath.ToSlash(rel), info.Size(), info.ModTime().UnixNano())
 		if ini {
 			scan.HasINI = true
-			data, err := os.ReadFile(path)
+			if buffer == nil {
+				buffer = make([]byte, 64<<10)
+			}
+			digest, err := hashINI(ctx, path, buffer)
 			if err != nil {
 				return err
 			}
-			record += fmt.Sprintf(" %x", sha256.Sum256(data))
+			record += " " + digest
 		}
 		entries = append(entries, record)
 		return nil
@@ -102,6 +106,29 @@ func scanTree(ctx context.Context, root string, activeOnly bool) (Scan, error) {
 	}
 	scan.Files = hex.EncodeToString(h.Sum(nil))
 	return scan, nil
+}
+
+func hashINI(ctx context.Context, path string, buffer []byte) (string, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = file.Close() }()
+
+	h := sha256.New()
+	for {
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
+		n, err := file.Read(buffer)
+		_, _ = h.Write(buffer[:n])
+		if err == io.EOF {
+			return hex.EncodeToString(h.Sum(nil)), nil
+		}
+		if err != nil {
+			return "", err
+		}
+	}
 }
 
 // CopyTree copies the regular files of source that keep accepts into

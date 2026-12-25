@@ -16,6 +16,7 @@ import (
 	"nahida.live/desktop/internal/github"
 	"nahida.live/desktop/internal/infra"
 	fixtool "nahida.live/desktop/internal/tools/fix_tool"
+	"nahida.live/desktop/internal/transfer"
 )
 
 type Options struct {
@@ -24,6 +25,7 @@ type Options struct {
 	Notify    func(title, body string) error
 	Settings  any
 	HTTP      *infra.Client
+	Transfer  *transfer.Transfer
 	// Runner gates the fixer binary so it never runs next to another fix tool.
 	Runner         *fixtool.Service
 	OnRulesChanged func(refresh bool)
@@ -39,6 +41,7 @@ type Service struct {
 	settings any
 	github   *github.Client
 	runner   *fixtool.Service
+	transfer *transfer.Transfer
 	appData  *appdata.Store
 	client   *db.Client
 
@@ -69,6 +72,7 @@ func NewWithOptions(opts Options) *Service {
 		settings:       opts.Settings,
 		github:         opts.GitHub,
 		runner:         opts.Runner,
+		transfer:       opts.Transfer,
 		onRulesChanged: opts.OnRulesChanged,
 		onModChanged:   opts.OnModChanged,
 	}

@@ -22,6 +22,7 @@ import (
 	"nahida.live/desktop/internal/infra"
 	"nahida.live/desktop/internal/platform"
 	fixtool "nahida.live/desktop/internal/tools/fix_tool"
+	"nahida.live/desktop/internal/transfer"
 )
 
 type wuwaRoundTripFunc func(*http.Request) (*http.Response, error)
@@ -576,6 +577,39 @@ func TestWuwaConfigDownloadErrorMatchesElectronMessage(t *testing.T) {
 	_, err := service.wuwaEnsureLatestConfig(context.Background())
 	if err == nil || err.Error() != "Failed to download Wuwa Mod Fixer config: HTTP 503" {
 		t.Fatalf("error = %v", err)
+	}
+}
+
+func TestWuwaRunDownloadDuringConfigRefresh(t *testing.T) {
+	path, id, err := platform.RegularDirectoryIdentity(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	transfers := transfer.New()
+	t.Cleanup(func() { _ = transfers.ServiceShutdown() })
+	transport := wuwaRoundTripFunc(func(*http.Request) (*http.Response, error) {
+		if _, err := transfers.Create(transfer.CreateParams{
+			PID: "mod", Type: "download", InitialStatus: transfer.StatusProgress,
+			DestinationPaths: []string{filepath.Join(path, "mod.ini")},
+		}); err != nil {
+			return nil, err
+		}
+		return &http.Response{
+			StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{}`)),
+		}, nil
+	})
+	service := NewWithOptions(Options{
+		HTTP:     infra.NewClientWithOptions(infra.ClientOptions{HTTPClient: &http.Client{Transport: transport}}),
+		Transfer: transfers,
+	})
+	service.UseClient(openToolsTestDB(t))
+	root := useToolsTestAppData(t, service, t.TempDir())
+	if err := writeWuwaInstalledTestFiles(root, `{}`); err != nil {
+		t.Fatal(err)
+	}
+	err = service.WuwaFixerRun(t.Context(), path, WuwaFixerOptions{ExpectedDirectoryID: id})
+	if !errors.Is(err, infra.ContractError("The selected mod is being downloaded")) {
+		t.Fatalf("run during download returned %v", err)
 	}
 }
 

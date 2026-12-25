@@ -29,6 +29,7 @@ import (
 	videotexture "nahida.live/desktop/internal/tools/video_texture"
 	wuwafixer "nahida.live/desktop/internal/tools/wuwa_fixer"
 	zzmifixer "nahida.live/desktop/internal/tools/zzmi_fixer"
+	"nahida.live/desktop/internal/transfer"
 	"nahida.live/desktop/internal/xxmi"
 )
 
@@ -55,6 +56,7 @@ type Options struct {
 	FS                     *platform.FS
 	HTTP                   *infra.Client
 	Download               *infra.Download
+	Transfer               *transfer.Transfer
 	Archive                *infra.Archive
 	Protocol               *infra.Protocol
 	GitHubRate             *infra.GitHubRateCoordinator
@@ -231,6 +233,7 @@ func NewWithOptions(opts Options) *Tools {
 			XXMI:      opts.XXMI,
 		}),
 		wuwa: wuwafixer.NewWithOptions(wuwafixer.Options{
+			Transfer:       opts.Transfer,
 			OnRulesChanged: fixInspection.QueueWuwaRules,
 			OnModChanged:   fixInspection.QueueWuwaChange,
 			Log:            opts.Log,
