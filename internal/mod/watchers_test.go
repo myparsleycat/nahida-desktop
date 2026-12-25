@@ -88,6 +88,63 @@ func TestWuwaWatchRegisteredGameAndManualGroups(t *testing.T) {
 	}
 }
 
+func TestWuwaWatchRecreatedRoot(t *testing.T) {
+	m, root := newTestMod(t, testSettings{})
+	t.Cleanup(func() { _ = m.ServiceShutdown() })
+	mods := filepath.Join(root, "Mods")
+	if err := os.Mkdir(mods, 0700); err != nil {
+		t.Fatal(err)
+	}
+	importer := "WWMI"
+	if err := m.client.GamePaths.Insert(t.Context(), db.GamePathRow{
+		Game: "Wuwa", Importer: &importer, ModFolderPath: mods,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	events := make(chan string, 16)
+	m.WatchWuwaMods(t.Context(), func(path string) {
+		select {
+		case events <- path:
+		default:
+		}
+	})
+	waitFor := func(want string) {
+		t.Helper()
+		deadline := time.After(5 * time.Second)
+		for {
+			select {
+			case path := <-events:
+				if (want == "" && path == "") || platform.SamePathFold(path, want) {
+					return
+				}
+			case <-deadline:
+				t.Fatalf("timed out waiting for WWMI change (empty path means full scan): %q", want)
+			}
+		}
+	}
+	waitFor("")
+
+	if err := os.Remove(mods); err != nil {
+		t.Fatal(err)
+	}
+	waitFor("")
+	if err := os.Mkdir(mods, 0700); err != nil {
+		t.Fatal(err)
+	}
+	waitFor("")
+
+	physical, err := platform.FinalPath(mods)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ini := filepath.Join(physical, "mod.ini")
+	if err := os.WriteFile(ini, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(ini)
+}
+
 func TestWuwaExpandedGroupAndDownloadThroughJunction(t *testing.T) {
 	ctx := t.Context()
 	m, root := newTestMod(t, testSettings{})

@@ -862,13 +862,19 @@ func (c *compressionCoordinator) replaceWatcher(ctx context.Context) error {
 	c.mu.Unlock()
 	var watchErr error
 	if watched := unionPaths(roots, wuwaRoots); len(watched) > 0 || len(unresolved) > 0 {
+		var restart sync.Once
 		config := watcher.TreeConfig{
 			Depth: -1, Ops: watcher.All, Debounce: 0,
 			Filter: func(event watcher.Event) bool {
 				name := filepath.Base(event.Path)
 				return name != legacyCompressionManifestName && !strings.Contains(name, compressionTempMarker)
 			},
-			OnError: func(err error) { c.logError(err, "watch", "", "") },
+			OnError: func(err error) {
+				c.logError(err, "watch", "", "")
+
+				// Closing the watch waits for this callback to return.
+				restart.Do(func() { go c.owner.RefreshCompressionImporters(context.Background()) })
+			},
 		}
 		handle := func(event watcher.Event) {
 			c.mu.Lock()

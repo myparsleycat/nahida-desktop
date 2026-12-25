@@ -970,11 +970,14 @@ func buildWuwaCLIArgs(modPath, configPath string, options WuwaFixerOptions) ([]s
 }
 
 func listWuwaBackupFiles(root string) ([]string, error) {
-	paths, err := doublestar.FilepathGlob(
-		filepath.Join(root, "**", "*.BAK"),
+	paths, err := doublestar.Glob(
+		os.DirFS(root), "**/*.BAK",
 		doublestar.WithCaseInsensitive(),
 		doublestar.WithFilesOnly(),
 	)
+	for i, path := range paths {
+		paths[i] = filepath.Join(root, path)
+	}
 	sort.Strings(paths)
 	return paths, err
 }

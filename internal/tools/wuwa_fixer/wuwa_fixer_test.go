@@ -109,7 +109,7 @@ func TestParseWuwaLatestReleaseAcceptsElectronAssetPattern(t *testing.T) {
 func TestWuwaBackupScanSizeAndRollback(t *testing.T) {
 	ctx := context.Background()
 	root := t.TempDir()
-	modPath := filepath.Join(root, "Character")
+	modPath := filepath.Join(root, "[Character]")
 	if err := os.MkdirAll(modPath, 0o700); err != nil {
 		t.Fatal(err)
 	}

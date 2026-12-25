@@ -55,6 +55,9 @@ func TestWuwaInspectionPersistence(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(path, "모드.ini"), []byte("hash=123"), 0600); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(filepath.Join(path, "DISABLED_BACKUP_모드.ini"), []byte("hash=456"), 0600); err != nil {
+		t.Fatal(err)
+	}
 	path, id, err := platform.RegularDirectoryIdentity(path)
 	if err != nil {
 		t.Fatal(err)

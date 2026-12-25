@@ -57,10 +57,14 @@ func scanTree(ctx context.Context, root string, activeOnly bool) (Scan, error) {
 			return err
 		}
 		if activeOnly && (entry.Type()&(fs.ModeSymlink|fs.ModeIrregular) != 0 ||
-			((entry.IsDir() || strings.EqualFold(filepath.Ext(entry.Name()), ".ini")) && modname.IsDisabled(entry.Name()))) {
+			(entry.IsDir() && modname.IsDisabled(entry.Name()))) {
 			return fmt.Errorf("%w: %q", ErrMixedTree, path)
 		}
 		if entry.IsDir() {
+			return nil
+		}
+		ini := entry.Type().IsRegular() && strings.EqualFold(filepath.Ext(entry.Name()), ".ini")
+		if activeOnly && ini && modname.IsDisabled(entry.Name()) {
 			return nil
 		}
 		info, err := entry.Info()
@@ -76,7 +80,7 @@ func scanTree(ctx context.Context, root string, activeOnly bool) (Scan, error) {
 			scan.Compressed = true
 		}
 		record := fmt.Sprintf("%q %d %d", filepath.ToSlash(rel), info.Size(), info.ModTime().UnixNano())
-		if entry.Type().IsRegular() && strings.EqualFold(filepath.Ext(entry.Name()), ".ini") {
+		if ini {
 			scan.HasINI = true
 			data, err := os.ReadFile(path)
 			if err != nil {
