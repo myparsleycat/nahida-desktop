@@ -11,7 +11,7 @@ Settings → Mod sets how the Mod Manager behaves.
 | `Archive extraction path` | `Remove top-level folder` | How archives with a single top-level folder are extracted. |
 | `Delete archive after extraction` | On | Deletes the original archive after extracting it to the mod folder. |
 | `Move folder instead of copy` | On | Moves a folder dropped into the mod folder instead of copying it. |
-| `Automatically inspect mods for required fixes` | On | Inspects downloaded or added mods and notifies you if a fix is recommended. |
+| `Automatically inspect mods for required fixes` | On | Checks newly downloaded or added ZZMI mods and notifies you when a fix is available. |
 | `Copy ShaderFixes on enable` | On | Copies the mod's ShaderFixes files into the importer's ShaderFixes folder when the mod is enabled. |
 | `Disabled mod prefix style` | `DISABLED (space)` | The prefix added to the folder name when a mod is disabled. Both formats are recognized when enabling. |
 | `Search for previews in subfolders` | Off | If a sidebar folder has no preview, searches the mod folders inside it. |

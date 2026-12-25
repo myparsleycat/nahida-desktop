@@ -1,6 +1,7 @@
 package wuwafixer
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -52,11 +53,12 @@ var (
 type GitHubRateState = infra.GitHubRateState
 
 type WuwaFixerOptions struct {
-	DerivedHashes bool   `json:"derivedHashes"`
-	StableTexture bool   `json:"stableTexture"`
-	AemeathMech   bool   `json:"aemeathMech"`
-	Rendering33   bool   `json:"rendering33"`
-	AeroFix       string `json:"aeroFix"`
+	ExpectedDirectoryID string `json:"-"`
+	DerivedHashes       bool   `json:"derivedHashes"`
+	StableTexture       bool   `json:"stableTexture"`
+	AemeathMech         bool   `json:"aemeathMech"`
+	Rendering33         bool   `json:"rendering33"`
+	AeroFix             string `json:"aeroFix"`
 }
 
 type WuwaBackupFile struct {
@@ -252,6 +254,9 @@ func (t *Service) wuwaInstallRelease(
 		return WuwaFixerStatus{}, infra.ContractError("Wuwa Mod Fixer download digest mismatch")
 	}
 	stage = "install"
+	t.runner.CancelPreview()
+	t.files.Lock()
+	defer t.files.Unlock()
 	if err := os.WriteFile(tempPath, body, 0o700); err != nil {
 		return WuwaFixerStatus{}, fmt.Errorf("write Wuwa Mod Fixer: %w", err)
 	}
@@ -269,6 +274,9 @@ func (t *Service) wuwaInstallRelease(
 		return WuwaFixerStatus{}, err
 	}
 	wwmi := "WWMI"
+	if t.onRulesChanged != nil {
+		t.onRulesChanged(true)
+	}
 	return t.WuwaFixerGetStatus(ctx, &wwmi)
 }
 
@@ -296,7 +304,37 @@ func (t *Service) WuwaFixerRun(ctx context.Context, modPath string, options Wuwa
 		return err
 	}
 	defer t.runner.Finish(run)
+	t.files.RLock()
+	defer t.files.RUnlock()
+	installed, err = t.wuwaGetInstalledBinaryInfo(ctx)
+	if err != nil {
+		return err
+	}
+	if installed.BinaryPath == nil {
+		return infra.ContractError("Wuwa Mod Fixer is not installed")
+	}
+	if options.ExpectedDirectoryID != "" {
+		release, err := t.transfer.ReserveDownloadPath(run.Context(), modPath)
+		if err != nil {
+			return err
+		}
+		if release == nil {
+			return infra.ContractError("The selected mod is being downloaded")
+		}
+		defer release()
+
+		// Close the directory before waking downloads that may replace it.
+		target := platform.DirectoryRef{Path: modPath, ID: options.ExpectedDirectoryID}
+		dir, err := target.Hold()
+		if err != nil {
+			return err
+		}
+		defer func() { _ = dir.Close() }()
+	}
 	t.runner.Log("Running Wuwa Mod Fixer...", false)
+	if t.onModChanged != nil {
+		defer t.onModChanged(modPath)
+	}
 	if err := run.Execute(*installed.BinaryPath, db.ScriptTypeExec, modPath, args); err != nil {
 		return t.runner.ReportRunError(err)
 	}
@@ -304,24 +342,42 @@ func (t *Service) WuwaFixerRun(ctx context.Context, modPath string, options Wuwa
 	return nil
 }
 
-func (t *Service) WuwaFixerScanBackups(ctx context.Context, modPath string) ([]WuwaBackupGroup, error) {
-	if err := t.wuwaRequireModPath(ctx, modPath); err != nil {
-		return nil, infra.AnnotateError(err, infra.Diagnostic{
-			Severity: infra.DiagnosticWarn, Operation: "wuwa-fixer-scan-backups", Stage: "validate-path",
-			Fields: map[string]any{"modPath": modPath},
-		})
+func (t *Service) holdBackupTarget(ctx context.Context, target platform.DirectoryRef) (func(), error) {
+	if err := t.wuwaRequireModPath(ctx, target.Path); err != nil {
+		return nil, err
 	}
-	return collectWuwaBackupGroups(modPath)
+	if target.ID == "" {
+		return func() {}, nil
+	}
+	dir, err := target.Hold()
+	if err != nil {
+		return nil, err
+	}
+	return func() { _ = dir.Close() }, nil
 }
 
-func (t *Service) WuwaFixerGetBackupSize(ctx context.Context, modPath string) (WuwaBackupSize, error) {
-	if err := t.wuwaRequireModPath(ctx, modPath); err != nil {
-		return WuwaBackupSize{}, infra.AnnotateError(err, infra.Diagnostic{
-			Severity: infra.DiagnosticWarn, Operation: "wuwa-fixer-backup-size", Stage: "validate-path",
-			Fields: map[string]any{"modPath": modPath},
+func (t *Service) WuwaFixerScanBackups(ctx context.Context, target platform.DirectoryRef) ([]WuwaBackupGroup, error) {
+	release, err := t.holdBackupTarget(ctx, target)
+	if err != nil {
+		return nil, infra.AnnotateError(err, infra.Diagnostic{
+			Severity: infra.DiagnosticWarn, Operation: "wuwa-fixer-scan-backups", Stage: "validate-path",
+			Fields: map[string]any{"modPath": target.Path},
 		})
 	}
-	paths, err := listWuwaBackupFiles(modPath)
+	defer release()
+	return collectWuwaBackupGroups(target.Path)
+}
+
+func (t *Service) WuwaFixerGetBackupSize(ctx context.Context, target platform.DirectoryRef) (WuwaBackupSize, error) {
+	release, err := t.holdBackupTarget(ctx, target)
+	if err != nil {
+		return WuwaBackupSize{}, infra.AnnotateError(err, infra.Diagnostic{
+			Severity: infra.DiagnosticWarn, Operation: "wuwa-fixer-backup-size", Stage: "validate-path",
+			Fields: map[string]any{"modPath": target.Path},
+		})
+	}
+	defer release()
+	paths, err := listWuwaBackupFiles(target.Path)
 	if err != nil {
 		return WuwaBackupSize{}, err
 	}
@@ -346,11 +402,18 @@ func (t *Service) WuwaFixerGetBackupSize(ctx context.Context, modPath string) (W
 	return result, nil
 }
 
-func (t *Service) WuwaFixerRollbackToGroup(ctx context.Context, modPath, groupKey string) error {
-	if err := t.wuwaRequireModPath(ctx, modPath); err != nil {
+func (t *Service) WuwaFixerRollbackToGroup(ctx context.Context, target platform.DirectoryRef, groupKey string) error {
+	release, err := t.holdBackupTarget(ctx, target)
+	if err != nil {
 		return err
 	}
-	groups, err := collectWuwaBackupGroups(modPath)
+	defer release()
+	run, err := t.runner.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer t.runner.Finish(run)
+	groups, err := collectWuwaBackupGroups(target.Path)
 	if err != nil {
 		return err
 	}
@@ -375,6 +438,9 @@ func (t *Service) WuwaFixerRollbackToGroup(ctx context.Context, modPath, groupKe
 	if !found {
 		return infra.ContractError(fmt.Sprintf("Backup group not found: %s", groupKey))
 	}
+	if t.onModChanged != nil {
+		defer t.onModChanged(target.Path)
+	}
 	for originalPath, backup := range earliest {
 		info, statErr := os.Stat(backup.CurrentPath)
 		if statErr != nil {
@@ -398,11 +464,18 @@ func (t *Service) WuwaFixerRollbackToGroup(ctx context.Context, modPath, groupKe
 	return nil
 }
 
-func (t *Service) WuwaFixerCleanBackups(ctx context.Context, modPath string) error {
-	if err := t.wuwaRequireModPath(ctx, modPath); err != nil {
+func (t *Service) WuwaFixerCleanBackups(ctx context.Context, target platform.DirectoryRef) error {
+	release, err := t.holdBackupTarget(ctx, target)
+	if err != nil {
 		return err
 	}
-	paths, err := listWuwaBackupFiles(modPath)
+	defer release()
+	run, err := t.runner.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer t.runner.Finish(run)
+	paths, err := listWuwaBackupFiles(target.Path)
 	if err != nil {
 		return err
 	}
@@ -620,6 +693,19 @@ func (t *Service) wuwaLatestReleaseForInstall(ctx context.Context) (*wuwaLatestR
 }
 
 func (t *Service) wuwaEnsureLatestConfig(ctx context.Context) (string, error) {
+	for {
+		value, err, shared := t.configRefresh.Do("config", func() (any, error) { return t.refreshWuwaConfig(ctx) })
+		if shared && errors.Is(err, context.Canceled) && ctx.Err() == nil {
+			continue
+		}
+		if err != nil {
+			return "", err
+		}
+		return value.(string), ctx.Err()
+	}
+}
+
+func (t *Service) refreshWuwaConfig(ctx context.Context) (string, error) {
 	ctx = infra.WithGitHubOperation(ctx, "wuwa-fixer-config")
 	configPath, err := t.wuwaConfigPath()
 	if err != nil {
@@ -636,6 +722,41 @@ func (t *Service) wuwaEnsureLatestConfig(ctx context.Context) (string, error) {
 			err,
 		)
 	}
+	current, readErr := os.ReadFile(configPath)
+	unchanged := readErr == nil && bytes.Equal(current, body)
+	if unchanged {
+		t.files.RLock()
+		defer t.files.RUnlock()
+	} else {
+		t.runner.CancelPreview()
+		t.files.Lock()
+		defer t.files.Unlock()
+	}
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	installed, err := t.wuwaGetInstalledBinaryInfo(ctx)
+	if err != nil {
+		return "", err
+	}
+	if installed.Version != nil {
+		version := "v" + strings.TrimPrefix(*installed.Version, "v")
+		if compareToolVersions(version, "4.0.0") >= 0 {
+			if err := validatePreviewConfig(body, version); err != nil {
+				if unchanged {
+					return "", err
+				}
+				if cached, cacheErr := t.previewTool(ctx); cacheErr == nil {
+					t.reportWuwaRecovery(err, "rejected-config")
+					return cached.config, nil
+				}
+				return "", err
+			}
+		}
+	}
+	if unchanged {
+		return configPath, nil
+	}
 	tempPath := configPath + ".download"
 	defer func() { t.reportCleanup(os.Remove(tempPath), "wuwaEnsureLatestConfig") }()
 	if err := os.WriteFile(tempPath, body, 0o600); err != nil {
@@ -643,6 +764,9 @@ func (t *Service) wuwaEnsureLatestConfig(ctx context.Context) (string, error) {
 	}
 	if err := platform.ReplaceAtomic(tempPath, configPath); err != nil {
 		return "", err
+	}
+	if t.onRulesChanged != nil {
+		t.onRulesChanged(false)
 	}
 	return configPath, nil
 }
@@ -856,11 +980,14 @@ func buildWuwaCLIArgs(modPath, configPath string, options WuwaFixerOptions) ([]s
 }
 
 func listWuwaBackupFiles(root string) ([]string, error) {
-	paths, err := doublestar.FilepathGlob(
-		filepath.Join(root, "**", "*.BAK"),
+	paths, err := doublestar.Glob(
+		os.DirFS(root), "**/*.BAK",
 		doublestar.WithCaseInsensitive(),
 		doublestar.WithFilesOnly(),
 	)
+	for i, path := range paths {
+		paths[i] = filepath.Join(root, path)
+	}
 	sort.Strings(paths)
 	return paths, err
 }

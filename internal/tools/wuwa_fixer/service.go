@@ -9,11 +9,14 @@ import (
 	"sync"
 	"time"
 
+	"golang.org/x/sync/singleflight"
+
 	"nahida.live/desktop/internal/appdata"
 	"nahida.live/desktop/internal/db"
 	"nahida.live/desktop/internal/github"
 	"nahida.live/desktop/internal/infra"
 	fixtool "nahida.live/desktop/internal/tools/fix_tool"
+	"nahida.live/desktop/internal/transfer"
 )
 
 type Options struct {
@@ -22,8 +25,11 @@ type Options struct {
 	Notify    func(title, body string) error
 	Settings  any
 	HTTP      *infra.Client
+	Transfer  *transfer.Transfer
 	// Runner gates the fixer binary so it never runs next to another fix tool.
-	Runner *fixtool.Service
+	Runner         *fixtool.Service
+	OnRulesChanged func(refresh bool)
+	OnModChanged   func(string)
 	// GitHub serves the fixer releases; nil builds one from HTTP without rate gating.
 	GitHub *github.Client
 }
@@ -35,12 +41,17 @@ type Service struct {
 	settings any
 	github   *github.Client
 	runner   *fixtool.Service
+	transfer *transfer.Transfer
 	appData  *appdata.Store
 	client   *db.Client
 
 	wuwaDiagnostic infra.DiagnosticThrottle
 	wuwaMu         sync.Mutex
 	wuwaInstallMu  sync.Mutex
+	configRefresh  singleflight.Group
+	files          sync.RWMutex
+	onRulesChanged func(bool)
+	onModChanged   func(string)
 	wuwaAutoCancel context.CancelFunc
 	wuwaAutoDone   chan struct{}
 }
@@ -55,12 +66,15 @@ func NewWithOptions(opts Options) *Service {
 		opts.GitHub = github.New(github.Options{HTTP: opts.HTTP, Log: opts.Log})
 	}
 	return &Service{
-		log:      opts.Log,
-		emit:     opts.EventEmit,
-		notify:   opts.Notify,
-		settings: opts.Settings,
-		github:   opts.GitHub,
-		runner:   opts.Runner,
+		log:            opts.Log,
+		emit:           opts.EventEmit,
+		notify:         opts.Notify,
+		settings:       opts.Settings,
+		github:         opts.GitHub,
+		runner:         opts.Runner,
+		transfer:       opts.Transfer,
+		onRulesChanged: opts.OnRulesChanged,
+		onModChanged:   opts.OnModChanged,
 	}
 }
 

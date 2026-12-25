@@ -31,6 +31,9 @@ func (t *Transfer) Cancel(pid string) error {
 	}
 	if item.cancel != nil {
 		item.cancel()
+	} else if item.discard != nil {
+		defer item.discard()
+		item.discard = nil
 	}
 	setStatus(&item.record.Snapshot, StatusCanceled)
 	shouldEmit := t.scheduleEmitLocked(true, t.now())
@@ -61,6 +64,9 @@ func (t *Transfer) Pause(pid string) error {
 	setStatus(&item.record.Snapshot, StatusPaused)
 	if item.cancel != nil {
 		item.cancel()
+	} else if item.restartData == nil && item.discard != nil {
+		defer item.discard()
+		item.discard = nil
 	}
 	shouldEmit := t.scheduleEmitLocked(true, t.now())
 	t.mu.Unlock()
@@ -315,7 +321,13 @@ func (t *Transfer) ProcessQueue(ctx context.Context) error {
 		if runner == nil {
 			return nil
 		}
-		err := runner(runCtx, t, pid)
+		blocked, err := t.downloadBlocked(runCtx, pid)
+		if err == nil && !blocked {
+			t.mu.Lock()
+			t.entries[pid].discard = nil
+			t.mu.Unlock()
+			err = runner(runCtx, t, pid)
+		}
 		t.finishRun(pid, err)
 	}
 }
@@ -331,7 +343,7 @@ func (t *Transfer) next(parent context.Context) (string, Runner, context.Context
 		if item.record.Status != StatusPending {
 			continue
 		}
-		if item.runner == nil {
+		if item.runner == nil || item.blocked {
 			continue
 		}
 		if selected == nil || item.queueOrder < selected.queueOrder {
@@ -355,12 +367,20 @@ func (t *Transfer) finishRun(pid string, runErr error) {
 		t.destinationMu.Unlock()
 		return
 	}
-	item.cancel = nil
+	if item.cancel != nil {
+		item.cancel()
+		item.cancel = nil
+	}
 	interrupted := item.record.Status == StatusPaused || item.record.Status == StatusCanceled ||
 		item.record.Status == StatusPending && errors.Is(runErr, context.Canceled)
 	if !interrupted && runErr != nil && !isTerminal(item.record.Status) {
 		setStatus(&item.record.Snapshot, StatusError)
 		item.record.Error = runErr.Error()
+	}
+	if item.discard != nil &&
+		(isTerminal(item.record.Status) || item.record.Status == StatusPaused && item.restartData == nil) {
+		defer item.discard()
+		item.discard = nil
 	}
 	snapshot := item.record.Snapshot
 	shouldEmit := t.scheduleEmitLocked(true, t.now())
@@ -434,6 +454,10 @@ func (t *Transfer) RestartData(pid string) (any, bool) {
 }
 
 func (t *Transfer) ManualStart(pid string) error {
+	blocked, err := t.downloadBlocked(context.Background(), pid)
+	if err != nil {
+		return err
+	}
 	t.mu.RLock()
 	item, ok := t.entries[pid]
 	if !ok {
@@ -452,7 +476,7 @@ func (t *Transfer) ManualStart(pid string) error {
 		}
 	}
 	t.mu.RUnlock()
-	if runningPID != "" {
+	if !blocked && runningPID != "" {
 		if err := t.Pause(runningPID); err != nil {
 			return err
 		}

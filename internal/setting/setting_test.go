@@ -35,6 +35,24 @@ func rawValue(t *testing.T, s *Setting, storageKey string) string {
 	return *row.Value
 }
 
+func TestWuwaModNotificationIndependentDefaults(t *testing.T) {
+	s, _ := openTemp(t, Options{})
+	for _, key := range []string{KeyModAutoInspectFix, KeyToolsWuwaFixerUpdateNotification} {
+		if err := s.Set(t.Context(), key, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if value, err := s.Get(t.Context(), KeyToolsWuwaFixerModNotification); err != nil || value != true {
+		t.Fatalf("default=%v err=%v", value, err)
+	}
+	if err := s.Set(t.Context(), KeyToolsWuwaFixerModNotification, false); err != nil {
+		t.Fatal(err)
+	}
+	if raw := rawValue(t, s, "tools_wuwa_fixer_mod_notification"); raw != "false" {
+		t.Fatalf("stored=%s", raw)
+	}
+}
+
 func TestGetMissingWritesDefaultAndSurvivesReopen(t *testing.T) {
 	t.Parallel()
 

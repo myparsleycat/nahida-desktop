@@ -288,7 +288,7 @@ func (d *Drive) runDownload(
 	run *downloadRun,
 ) error {
 	preparing := transfer.StatusPreparing
-	if err := transfers.Update(
+	if err := transfers.UpdateRunning(
 		pid,
 		transfer.Updates{Status: &preparing, ClearError: true, ClearErrorCode: true},
 	); err != nil {
@@ -327,8 +327,18 @@ func (d *Drive) runDownload(
 	if len(run.params.Items) == 1 && run.layout.rootName == "" && plan.root.Name != "" {
 		updates.Name = &plan.root.Name
 	}
-	if err := transfers.Update(pid, updates); err != nil {
+	if err := transfers.UpdateRunning(pid, updates); err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 		return d.failDownloadTransfer(transfers, pid, "metadata", err)
+	}
+	deferred, err := transfers.DeferDownload(ctx, pid, func() {
+		d.reportCleanup(plan.remove(), "runDownload")
+		run.plan = nil
+	})
+	if err != nil || deferred {
+		return err
 	}
 	if err := d.executeDownload(ctx, transfers, pid, run.params, plan); err != nil {
 		if errors.Is(err, context.Canceled) {

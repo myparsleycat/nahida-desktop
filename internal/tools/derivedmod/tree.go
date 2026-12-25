@@ -16,12 +16,14 @@ import (
 
 	"nahida.live/desktop/internal/diskio"
 	"nahida.live/desktop/internal/infra"
+	"nahida.live/desktop/internal/modname"
 	"nahida.live/desktop/internal/nzst"
 )
 
 // Scan is what one pass over a mod folder found.
 type Scan struct {
-	Bytes int64
+	HasINI bool
+	Bytes  int64
 	// Compressed is set when the tree contains a managed zstd file.
 	Compressed bool
 	// Files fingerprints file metadata and the exact contents of regular INIs.
@@ -29,6 +31,16 @@ type Scan struct {
 }
 
 func ScanTree(ctx context.Context, root string) (Scan, error) {
+	return scanTree(ctx, root, false)
+}
+
+var ErrMixedTree = errors.New("recursive preview would include a disabled or linked entry")
+
+func ScanActiveTree(ctx context.Context, root string) (Scan, error) {
+	return scanTree(ctx, root, true)
+}
+
+func scanTree(ctx context.Context, root string, activeOnly bool) (Scan, error) {
 	release, err := diskio.AcquireDir(ctx, root)
 	if err != nil {
 		return Scan{}, err
@@ -37,6 +49,7 @@ func ScanTree(ctx context.Context, root string) (Scan, error) {
 
 	var scan Scan
 	var entries []string
+	var buffer []byte
 	err = filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -44,7 +57,15 @@ func ScanTree(ctx context.Context, root string) (Scan, error) {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
+		if activeOnly && (entry.Type()&(fs.ModeSymlink|fs.ModeIrregular) != 0 ||
+			(entry.IsDir() && modname.IsDisabled(entry.Name()))) {
+			return fmt.Errorf("%w: %q", ErrMixedTree, path)
+		}
 		if entry.IsDir() {
+			return nil
+		}
+		ini := entry.Type().IsRegular() && strings.EqualFold(filepath.Ext(entry.Name()), ".ini")
+		if activeOnly && ini && modname.IsDisabled(entry.Name()) {
 			return nil
 		}
 		info, err := entry.Info()
@@ -60,12 +81,16 @@ func ScanTree(ctx context.Context, root string) (Scan, error) {
 			scan.Compressed = true
 		}
 		record := fmt.Sprintf("%q %d %d", filepath.ToSlash(rel), info.Size(), info.ModTime().UnixNano())
-		if entry.Type().IsRegular() && strings.EqualFold(filepath.Ext(entry.Name()), ".ini") {
-			data, err := os.ReadFile(path)
+		if ini {
+			scan.HasINI = true
+			if buffer == nil {
+				buffer = make([]byte, 64<<10)
+			}
+			digest, err := hashINI(ctx, path, buffer)
 			if err != nil {
 				return err
 			}
-			record += fmt.Sprintf(" %x", sha256.Sum256(data))
+			record += " " + digest
 		}
 		entries = append(entries, record)
 		return nil
@@ -81,6 +106,29 @@ func ScanTree(ctx context.Context, root string) (Scan, error) {
 	}
 	scan.Files = hex.EncodeToString(h.Sum(nil))
 	return scan, nil
+}
+
+func hashINI(ctx context.Context, path string, buffer []byte) (string, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = file.Close() }()
+
+	h := sha256.New()
+	for {
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
+		n, err := file.Read(buffer)
+		_, _ = h.Write(buffer[:n])
+		if err == io.EOF {
+			return hex.EncodeToString(h.Sum(nil)), nil
+		}
+		if err != nil {
+			return "", err
+		}
+	}
 }
 
 // CopyTree copies the regular files of source that keep accepts into

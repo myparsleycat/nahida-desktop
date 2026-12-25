@@ -238,6 +238,33 @@ func TestResolveLinksAroundJunction(t *testing.T) {
 	}
 }
 
+func TestDirectoryRefHoldPreventsReplacement(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "mod")
+	if err := os.Mkdir(path, 0700); err != nil {
+		t.Fatal(err)
+	}
+	path, id, err := RegularDirectoryIdentity(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir, err := (DirectoryRef{Path: path, ID: id}).Hold()
+	if err != nil {
+		t.Fatal(err)
+	}
+	moved := filepath.Join(root, "old")
+	renameErr := os.Rename(path, moved)
+	if err := dir.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if renameErr == nil {
+		t.Fatal("directory was moved while held")
+	}
+	if err := os.Rename(path, moved); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestRemoveVerifiedDirectoryThroughJunctionParent(t *testing.T) {
 	root, err := FinalPath(t.TempDir())
 	if err != nil {

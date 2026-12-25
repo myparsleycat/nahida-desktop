@@ -3108,6 +3108,10 @@
         "title": "ツール",
         "wuwaFixer": {
           "title": "Wuwa Mod Fixer",
+          "modNotification": {
+            "title": "MODの修正通知",
+            "description": "有効な鳴潮のMODを自動で検査し、修正が必要な場合に通知します。MODファイルは変更しません。"
+          },
           "autoUpdateNotification": {
             "title": "更新通知",
             "description": "Wuwa Mod Fixer の更新がある際に通知を表示します。通知をオフにしても、1時間ごとのバックグラウンド自動更新は継続されます。",
@@ -3303,7 +3307,7 @@
           "togglePresetStore": "トグルプリセットの保存先",
           "togglePresetStoreDescription": "トグルプリセットの保存先です。変更すると既存のプリセットを移動します。",
           "autoInspectFix": "MODに必要な修正を自動検査",
-          "autoInspectFixDescription": "新しくダウンロードまたは追加したMODをバックグラウンドで検査し、修正が推奨される場合に通知します。",
+          "autoInspectFixDescription": "ZZMIのMODをダウンロードまたは追加したときに検査し、修正が必要な場合に通知します。",
           "autoResolveDownloadTarget": "ダウンロード先フォルダーを自動選択",
           "autoResolveDownloadTargetDescription": "ダウンロード名に似たMODフォルダーを自動的に選択します。",
           "downloadSources": {
@@ -4406,6 +4410,15 @@
         "compressing": "MODを圧縮中",
         "decompressing": "MODを解凍中",
         "error": "MOD圧縮エラー"
+      },
+      "wuwa": {
+        "setup": "MODの検査",
+        "install": "有効な鳴潮のMODを検査するには、Wuwa Mod Fixerをインストールしてください。",
+        "count": "鳴潮 {{count}}件",
+        "title": "修正が必要な鳴潮のMOD（{{count}}件）",
+        "list": "一覧を表示",
+        "files": "INIファイル {{inis}}件 · アセット {{assets}}件",
+        "unavailable": "MODが無効になったか、パスが変更されました。"
       },
       "modFix": {
         "label": "修正が必要",

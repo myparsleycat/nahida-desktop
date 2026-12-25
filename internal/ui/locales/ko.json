@@ -3108,6 +3108,10 @@
         "title": "도구",
         "wuwaFixer": {
           "title": "Wuwa Mod Fixer",
+          "modNotification": {
+            "title": "모드 수정 알림",
+            "description": "활성화된 명조 모드를 자동으로 검사하고 수정이 필요하면 알립니다. 모드 파일은 변경하지 않습니다."
+          },
           "autoUpdateNotification": {
             "title": "업데이트 알림",
             "description": "Wuwa Mod Fixer 업데이트가 있을 때 알림을 표시합니다. 알림을 꺼도 1시간마다 백그라운드 자동 업데이트는 계속 진행됩니다.",
@@ -3303,7 +3307,7 @@
           "togglePresetStore": "토글 프리셋 저장 위치",
           "togglePresetStoreDescription": "토글 프리셋을 저장하는 위치입니다. 변경하면 기존 프리셋을 이동합니다.",
           "autoInspectFix": "모드 추가 시 Fix 필요 여부 자동 검사",
-          "autoInspectFixDescription": "모드를 다운로드하거나 추가할 때 수정(Fix)이 필요한지 백그라운드에서 검사하고 알립니다.",
+          "autoInspectFixDescription": "ZZMI 모드를 다운로드하거나 추가할 때 수정이 필요한지 검사하고 알립니다.",
           "autoResolveDownloadTarget": "다운로드 대상 폴더 자동 선택",
           "autoResolveDownloadTargetDescription": "다운로드 이름과 비슷한 모드 폴더를 자동으로 선택합니다.",
           "downloadSources": {
@@ -4406,6 +4410,15 @@
         "compressing": "모드 압축 중",
         "decompressing": "모드 복원 중",
         "error": "모드 압축 오류"
+      },
+      "wuwa": {
+        "setup": "모드 검사 설정",
+        "install": "활성화된 명조 모드를 검사하려면 Wuwa Mod Fixer를 설치해야 합니다.",
+        "count": "명조 {{count}}개",
+        "title": "수정이 필요한 명조 모드 {{count}}개",
+        "list": "목록 보기",
+        "files": "INI {{inis}}개 · 에셋 {{assets}}개",
+        "unavailable": "모드가 비활성화되었거나 경로가 변경되었습니다."
       },
       "modFix": {
         "label": "수정 필요",

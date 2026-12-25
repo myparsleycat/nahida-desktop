@@ -301,6 +301,7 @@ func newRuntime(host uiHost) *runtime {
 			FS:                     fs,
 			HTTP:                   httpClient,
 			Download:               download,
+			Transfer:               transferService,
 			Archive:                archive,
 			Protocol:               protocolService,
 			GitHubRate:             githubRate,

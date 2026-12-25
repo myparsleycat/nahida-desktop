@@ -22,13 +22,16 @@ type Service struct {
 	emit   func(string, ...any)
 	client *db.Client
 
-	runMu sync.Mutex
-	run   *Run
+	runMu    sync.Mutex
+	run      *Run
+	takeover chan struct{}
+	closed   bool
 }
 
 // Run is an exclusive fix tool run. Only one run exists at a time: its context is
 // cancelled when the user cancels the run or the service shuts down.
 type Run struct {
+	preview  bool
 	ctx      context.Context
 	cancel   context.CancelFunc
 	executor *scriptExecutor
@@ -47,6 +50,7 @@ func (t *Service) UseClient(client *db.Client) {
 
 func (t *Service) Shutdown() error {
 	t.runMu.Lock()
+	t.closed = true
 	run := t.run
 	if run != nil {
 		run.cancel()
@@ -63,19 +67,78 @@ func (t *Service) Shutdown() error {
 	}
 }
 
-// Begin starts an exclusive run and fails while another one is active.
+func (t *Service) CancelPreview() {
+	t.runMu.Lock()
+	defer t.runMu.Unlock()
+	if t.run != nil && t.run.preview {
+		t.run.cancel()
+	}
+}
+
+// A manual request reserves the next slot before cancelling a background preview.
 func (t *Service) Begin(parent context.Context) (*Run, error) {
 	t.runMu.Lock()
 	defer t.runMu.Unlock()
-	if t.run != nil {
+	if t.takeover != nil || (t.run != nil && !t.run.preview) {
 		return nil, infra.ContractError("Another process is running.")
 	}
+	if current := t.run; current != nil {
+		t.takeover = make(chan struct{})
+		current.cancel()
+		t.runMu.Unlock()
+		select {
+		case <-current.done:
+		case <-parent.Done():
+		}
+		t.runMu.Lock()
+		close(t.takeover)
+		t.takeover = nil
+	}
+	if err := parent.Err(); err != nil {
+		return nil, err
+	}
+	if t.closed {
+		return nil, context.Canceled
+	}
+	return t.startRun(parent, false), nil
+}
+
+func (t *Service) BeginPreview(ctx context.Context) (*Run, error) {
+	for {
+		t.runMu.Lock()
+		if t.closed {
+			t.runMu.Unlock()
+			return nil, context.Canceled
+		}
+		if err := ctx.Err(); err != nil {
+			t.runMu.Unlock()
+			return nil, err
+		}
+		wait := t.takeover
+		if wait == nil && t.run != nil {
+			wait = t.run.done
+		}
+		if wait == nil {
+			run := t.startRun(ctx, true)
+			t.runMu.Unlock()
+			return run, nil
+		}
+		t.runMu.Unlock()
+		select {
+		case <-wait:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+}
+
+func (t *Service) startRun(parent context.Context, preview bool) *Run {
 	ctx, cancel := context.WithCancel(parent)
 	executor := newScriptExecutor(t.Log)
 	executor.onError = func(err error) { t.logError(err, "script-output-read") }
-	run := &Run{ctx: ctx, cancel: cancel, executor: executor, done: make(chan struct{})}
+	run := &Run{preview: preview, ctx: ctx, cancel: cancel, executor: executor, done: make(chan struct{})}
 	t.run = run
-	return run, nil
+	return run
 }
 
 // Finish releases the run gate and cancels the run context.

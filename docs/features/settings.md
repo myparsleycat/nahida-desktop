@@ -115,6 +115,7 @@ The token is encrypted for the current Windows user. Click `Remove token` to del
 
 | Setting | Default | Description |
 |---|---|---|
+| `Mod fix notifications` (Wuwa Mod Fixer) | On | Automatically checks enabled Wuthering Waves mods and notifies you when a fix is available. Mod files stay unchanged. |
 | `Update Notifications` (Wuwa Mod Fixer) | On | Shows a notification when a [Wuwa Mod Fixer](/features/mod-manager/mod-tools#fix) update is available. |
 
 ## Nahida Agent {#nahida-agent}

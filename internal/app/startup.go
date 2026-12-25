@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"nahida.live/desktop/internal/infra"
+	"nahida.live/desktop/internal/setting"
 )
 
 // startupWork owns deferred maintenance and its readiness signal.
@@ -124,6 +125,11 @@ func (rt *runtime) runStartupWork(ctx context.Context) {
 		{"d3dx-overrides", rt.xxmi.MigrateD3DXOverrides},
 		{"bisect-recovery", rt.tools.RecoverBisects},
 		{"compression", rt.runCompressionMaintenance},
+		{"wuwa-inspections", func(ctx context.Context) error {
+			value, err := rt.setting.Get(ctx, setting.KeyToolsWuwaFixerModNotification)
+			rt.tools.StartWuwaInspections(ctx, rt.mod, err == nil && value == true)
+			return err
+		}},
 		{"persist-watcher", rt.tools.StartPersistWatcher},
 		{"toggle-viewer-watcher", rt.tools.StartToggleViewerWatcher},
 		{"game-link", rt.startGameLink},

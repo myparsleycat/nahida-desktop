@@ -20,7 +20,9 @@ import (
 	"nahida.live/desktop/internal/db"
 	"nahida.live/desktop/internal/github"
 	"nahida.live/desktop/internal/infra"
+	"nahida.live/desktop/internal/platform"
 	fixtool "nahida.live/desktop/internal/tools/fix_tool"
+	"nahida.live/desktop/internal/transfer"
 )
 
 type wuwaRoundTripFunc func(*http.Request) (*http.Response, error)
@@ -108,7 +110,7 @@ func TestParseWuwaLatestReleaseAcceptsElectronAssetPattern(t *testing.T) {
 func TestWuwaBackupScanSizeAndRollback(t *testing.T) {
 	ctx := context.Background()
 	root := t.TempDir()
-	modPath := filepath.Join(root, "Character")
+	modPath := filepath.Join(root, "[Character]")
 	if err := os.MkdirAll(modPath, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -140,15 +142,20 @@ func TestWuwaBackupScanSizeAndRollback(t *testing.T) {
 	if err := client.GamePaths.Insert(ctx, db.GamePathRow{Game: "WW", ModFolderPath: root}); err != nil {
 		t.Fatal(err)
 	}
-	groups, err := service.WuwaFixerScanBackups(ctx, modPath)
+	path, id, err := platform.RegularDirectoryIdentity(modPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	target := platform.DirectoryRef{Path: path, ID: id}
+	groups, err := service.WuwaFixerScanBackups(ctx, target)
 	if err != nil || len(groups) != 2 || groups[0].GroupKey != "2026-01-02 03-05" {
 		t.Fatalf("groups = %#v, %v", groups, err)
 	}
-	size, err := service.WuwaFixerGetBackupSize(ctx, modPath)
+	size, err := service.WuwaFixerGetBackupSize(ctx, target)
 	if err != nil || size.Count != 3 || size.Bytes != int64(len("oldest")+len("newer")+len("generated")) {
 		t.Fatalf("size = %#v, %v", size, err)
 	}
-	if err := service.WuwaFixerRollbackToGroup(ctx, modPath, "2026-01-02 03-04"); err != nil {
+	if err := service.WuwaFixerRollbackToGroup(ctx, target, "2026-01-02 03-04"); err != nil {
 		t.Fatal(err)
 	}
 	got, err := os.ReadFile(original)
@@ -160,6 +167,22 @@ func TestWuwaBackupScanSizeAndRollback(t *testing.T) {
 	}
 	if remaining, err := listWuwaBackupFiles(modPath); err != nil || len(remaining) != 0 {
 		t.Fatalf("remaining backups = %#v, %v", remaining, err)
+	}
+
+	if err := os.Rename(modPath, filepath.Join(root, "previous")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(modPath, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(oldBackup, []byte("replacement"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := service.WuwaFixerCleanBackups(ctx, target); !errors.Is(err, platform.ErrDirectoryIdentity) {
+		t.Fatalf("cleaning replacement backups returned %v", err)
+	}
+	if _, err := os.Stat(oldBackup); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -176,7 +199,7 @@ func TestWuwaBackupOperationsRejectOutsideManagedRoot(t *testing.T) {
 	}
 	if _, err := service.WuwaFixerScanBackups(
 		ctx,
-		outside,
+		platform.DirectoryRef{Path: outside},
 	); err == nil ||
 		err.Error() != "Path is outside the managed mod folder" {
 		t.Fatalf("outside path error = %v", err)
@@ -442,6 +465,91 @@ func TestWuwaPrepareRunKeepsLocalConfigWhenRemoteFails(t *testing.T) {
 	}
 }
 
+func TestPreviewRefreshPreservesCompatibleRules(t *testing.T) {
+	const local = `{"version":{"min_required_version":"4.0.0","current_version":"4.0.0"},"settings":{},"characters":{"a":{}}}`
+	remote := strings.Replace(local, "4.0.0", "5.0.0", 1)
+	transport := wuwaRoundTripFunc(func(*http.Request) (*http.Response, error) {
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Header:     make(http.Header),
+			Body:       io.NopCloser(strings.NewReader(remote)),
+		}, nil
+	})
+	var changes int
+	service := NewWithOptions(Options{
+		HTTP:           infra.NewClientWithOptions(infra.ClientOptions{HTTPClient: &http.Client{Transport: transport}}),
+		OnRulesChanged: func(bool) { changes++ },
+	})
+	service.UseClient(openToolsTestDB(t))
+	useToolsTestAppData(t, service, t.TempDir())
+	dir, err := service.wuwaToolDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	for name, body := range map[string]string{"Wuwa_Mod_Fixer_v4.0.1.exe": "fixture", "config.json": local} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	prepare := func() string {
+		t.Helper()
+		tool, err := service.PreparePreview(t.Context(), true)
+		if err != nil || tool.Version == "" {
+			t.Fatalf("prepare: %v %v", tool.Version, err)
+		}
+		return tool.Version
+	}
+	version := prepare()
+	destination := t.TempDir()
+	target := filepath.Join(destination, "mod")
+	if err := os.Mkdir(target, 0700); err != nil {
+		t.Fatal(err)
+	}
+	path, id, err := platform.RegularDirectoryIdentity(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := service.WuwaFixerRun(t.Context(), path, WuwaFixerOptions{ExpectedDirectoryID: id}); err != nil {
+		t.Fatalf("run rejected compatible cached rules: %v", err)
+	}
+	if err := os.Rename(path, filepath.Join(destination, "old")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(path, 0700); err != nil {
+		t.Fatal(err)
+	}
+	err = service.WuwaFixerRun(t.Context(), path, WuwaFixerOptions{ExpectedDirectoryID: id})
+	if !errors.Is(err, platform.ErrDirectoryIdentity) {
+		t.Fatalf("run on replacement returned %v", err)
+	}
+	remote = "invalid"
+	if prepare() != version || changes != 0 {
+		t.Fatal("invalid remote rules replaced last compatible version")
+	}
+	remote = strings.Replace(local, `"a"`, `"b"`, 1)
+	updated := prepare()
+	if updated == version || prepare() != updated || changes != 1 {
+		t.Fatal("content change under identical version should signal once")
+	}
+	remote = "invalid"
+	if err := os.Remove(filepath.Join(dir, "config.json")); err != nil {
+		t.Fatal(err)
+	}
+	if err := service.WuwaFixerRun(t.Context(), path, WuwaFixerOptions{}); err == nil {
+		t.Fatal("run accepted invalid rules without a compatible cache")
+	}
+	remote = strings.Replace(local, "4.0.0", "5.0.0", 1)
+	if err := os.WriteFile(filepath.Join(dir, "config.json"), []byte(remote), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.wuwaEnsureLatestConfig(t.Context()); err == nil {
+		t.Fatal("accepted identical cached rules requiring a newer fixer")
+	}
+}
+
 func writeWuwaInstalledTestFiles(userData, config string) error {
 	toolDir := filepath.Join(userData, "tools", wuwaFixerDirName)
 	if err := os.MkdirAll(toolDir, 0o700); err != nil {
@@ -469,6 +577,39 @@ func TestWuwaConfigDownloadErrorMatchesElectronMessage(t *testing.T) {
 	_, err := service.wuwaEnsureLatestConfig(context.Background())
 	if err == nil || err.Error() != "Failed to download Wuwa Mod Fixer config: HTTP 503" {
 		t.Fatalf("error = %v", err)
+	}
+}
+
+func TestWuwaRunDownloadDuringConfigRefresh(t *testing.T) {
+	path, id, err := platform.RegularDirectoryIdentity(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	transfers := transfer.New()
+	t.Cleanup(func() { _ = transfers.ServiceShutdown() })
+	transport := wuwaRoundTripFunc(func(*http.Request) (*http.Response, error) {
+		if _, err := transfers.Create(transfer.CreateParams{
+			PID: "mod", Type: "download", InitialStatus: transfer.StatusProgress,
+			DestinationPaths: []string{filepath.Join(path, "mod.ini")},
+		}); err != nil {
+			return nil, err
+		}
+		return &http.Response{
+			StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{}`)),
+		}, nil
+	})
+	service := NewWithOptions(Options{
+		HTTP:     infra.NewClientWithOptions(infra.ClientOptions{HTTPClient: &http.Client{Transport: transport}}),
+		Transfer: transfers,
+	})
+	service.UseClient(openToolsTestDB(t))
+	root := useToolsTestAppData(t, service, t.TempDir())
+	if err := writeWuwaInstalledTestFiles(root, `{}`); err != nil {
+		t.Fatal(err)
+	}
+	err = service.WuwaFixerRun(t.Context(), path, WuwaFixerOptions{ExpectedDirectoryID: id})
+	if !errors.Is(err, infra.ContractError("The selected mod is being downloaded")) {
+		t.Fatalf("run during download returned %v", err)
 	}
 }
 

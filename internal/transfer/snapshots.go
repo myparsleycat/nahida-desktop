@@ -65,7 +65,8 @@ func (t *Transfer) UpdateRunning(pid string, updates Updates) error {
 
 func (t *Transfer) update(pid string, updates Updates, runningOnly bool) error {
 	now := t.now()
-	reservationChange := updates.Status != nil || updates.DestinationPaths != nil || updates.DestinationTargets != nil
+	newPaths := updates.DestinationPaths != nil || updates.DestinationTargets != nil
+	reservationChange := updates.Status != nil || newPaths
 	if reservationChange {
 		t.destinationMu.Lock()
 	}
@@ -86,6 +87,10 @@ func (t *Transfer) update(pid string, updates Updates, runningOnly bool) error {
 		return context.Canceled
 	}
 	applyUpdates(&item.record.Snapshot, updates)
+	if newPaths && item.blocked {
+		item.blocked = false
+		t.signalQueue()
+	}
 	if updates.TransferredSize != nil && item.record.Status == StatusProgress {
 		updateSpeed(item, now, true)
 		if item.record.TotalSize > 0 {
@@ -186,6 +191,10 @@ func (t *Transfer) SetData(
 	item.record.TotalFiles = len(data.Files)
 	item.record.DestinationPaths = destinationTargetPaths(destinationTargets)
 	item.record.DestinationTargets = slices.Clone(destinationTargets)
+	if item.blocked {
+		item.blocked = false
+		t.signalQueue()
+	}
 	if name != "" {
 		item.record.Name = name
 	}

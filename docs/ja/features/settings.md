@@ -115,6 +115,7 @@
 
 | 設定 | 既定値 | 説明 |
 |---|---|---|
+| `MODの修正通知` (Wuwa Mod Fixer) | オン | 有効な鳴潮のMODを自動で検査し、修正が必要な場合に通知します。MODファイルは変更しません。 |
 | `更新通知` (Wuwa Mod Fixer) | オン | [Wuwa Mod Fixer](/ja/features/mod-manager/mod-tools#fix) の更新があるときに通知を表示します。 |
 
 ## Nahida Agent {#nahida-agent}

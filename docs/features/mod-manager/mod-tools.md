@@ -52,7 +52,13 @@ Run fix tools from the `Fix` section of the mod menu (or from the card's `Mod To
 
 Wuwa Mod Fixer and ZZMI Mod Fixer can also be run on a whole folder from `Tools` in the sidebar folder menu or in the `More options` menu above the mod list.
 
-When `Automatically inspect mods for required fixes` is enabled in [Mod Settings](/features/mod-manager/settings), a notification is shown when a downloaded or added mod needs a fix. `Open Fixer` in the notification opens the matching fixer.
+`Settings → Tools → Wuwa Mod Fixer → Mod fix notifications` is on by default. If you register a WWMI game without Wuwa Mod Fixer installed, Desktop offers to install it once. With v4.0.0 or later and compatible rules, Desktop checks enabled mods, including newly added, changed and re-enabled mods. Checks leave mod files unchanged.
+
+For one mod, select `Open Fixer` in the title bar notification. For multiple mods, select `View list` to see INI and asset counts and choose a mod. Run the fix from the options dialog. After you select `Dismiss`, the warning reappears only when Wuwa Mod Fixer reports a different set of affected file paths or different fixes.
+
+Desktop skips automatic checks for mods containing disabled subfolders or links because the Fixer cannot exclude those paths.
+
+For ZZMI mods, `Automatically inspect mods for required fixes` in [Mod Settings](/features/mod-manager/settings) controls checks on download and import. Select `Open Fixer` in the notification to open ZZMI Mod Fixer.
 
 ## Vulkan Outline Fix {#vulkan-outline-fix}
 

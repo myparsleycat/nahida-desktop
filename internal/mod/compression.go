@@ -70,8 +70,10 @@ type compressionCoordinator struct {
 	debounceTimer        *time.Timer
 	cancel               context.CancelCauseFunc
 	done                 chan struct{}
-	watcher              *watcher.Watcher
-	configWatcher        *watcher.Watcher
+	watchers             []*watcher.Watcher
+	watchRetry           *time.Timer
+	wuwaChange           func(string)
+	wuwaRoots            []string
 	opMu                 sync.Mutex
 	watchMu              sync.Mutex
 	selfChangeMu         sync.Mutex
@@ -837,32 +839,166 @@ func (c *compressionCoordinator) replaceWatcher(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if c.watcher != nil {
-		c.logError(c.watcher.Close(), "close-watcher", "", "")
-		c.watcher = nil
-	}
-	if c.configWatcher != nil {
-		c.logError(c.configWatcher.Close(), "close-config-watcher", "", "")
-		c.configWatcher = nil
-	}
-	if len(roots) > 0 {
-		c.watcher, err = watcher.WatchTree(roots, watcher.TreeConfig{
-			Depth: -1, Ops: watcher.All, Debounce: 0,
-			Filter: func(event watcher.Event) bool {
-				name := filepath.Base(event.Path)
-				return name != legacyCompressionManifestName && !strings.Contains(name, compressionTempMarker) &&
-					!c.isSelfChange(event.Path) && !isCompressionDirectoryWrite(event)
-			},
-			OnError: func(err error) { c.logError(err, "watch", "", "") },
-		}, func(event watcher.Event) {
-			if scope := compressionScopeForPath(event.Path, roots); scope != "" {
-				c.scheduleScope(scope)
-			}
-		})
+	var wuwaRoots, unresolved []string
+	change := c.wuwaChange
+	if change != nil {
+		games, missing, err := c.owner.wuwaGames(ctx)
 		if err != nil {
 			return err
 		}
+		unresolved = missing
+		for _, game := range games {
+			if game.ModFolderPath != "" {
+				wuwaRoots = append(wuwaRoots, game.ModFolderPath)
+			}
+		}
+		defer change("")
 	}
+	c.stopWatchRetry()
+	c.logError(closeCompressionWatchers(c.watchers), "close-watcher", "", "")
+	c.watchers = nil
+	c.mu.Lock()
+	c.wuwaRoots = wuwaRoots
+	c.mu.Unlock()
+	var watchErr error
+	if watched := unionPaths(roots, wuwaRoots); len(watched) > 0 || len(unresolved) > 0 {
+		var restart sync.Once
+		config := watcher.TreeConfig{
+			Depth: -1, Ops: watcher.All, Debounce: 0,
+			Filter: func(event watcher.Event) bool {
+				name := filepath.Base(event.Path)
+				return name != legacyCompressionManifestName && !strings.Contains(name, compressionTempMarker)
+			},
+			OnError: func(err error) {
+				c.logError(err, "watch", "", "")
+
+				// Closing the watch waits for this callback to return.
+				restart.Do(func() { go c.owner.RefreshCompressionImporters(context.Background()) })
+			},
+		}
+		handle := func(event watcher.Event) {
+			c.mu.Lock()
+			wuwaRoots := c.wuwaRoots
+			c.mu.Unlock()
+			for _, root := range wuwaRoots {
+				if platform.SamePathFold(event.Path, root) {
+					change("")
+					return
+				}
+			}
+			if isCompressionDirectoryWrite(event) {
+				return
+			}
+			for _, root := range wuwaRoots {
+				if platform.SameOrChildPath(root, event.Path) {
+					if _, partial := compressionInProgressExtensions[strings.ToLower(filepath.Ext(event.Path))]; !partial {
+						change(event.Path)
+					}
+					break
+				}
+			}
+			if c.isSelfChange(event.Path) {
+				return
+			}
+			if scope := compressionScopeForPath(event.Path, roots); scope != "" {
+				c.scheduleScope(scope)
+			}
+		}
+		var failed []string
+		if len(watched) > 0 {
+			w, err := watcher.WatchTree(watched, config, handle)
+			if err == nil {
+				c.watchers = append(c.watchers, w)
+			} else {
+				// WatchTree closes every handle when any root fails to open.
+				for _, root := range watched {
+					if len(watched) > 1 {
+						w, err = watcher.WatchTree([]string{root}, config, handle)
+					}
+					if err != nil {
+						watchErr = errors.Join(watchErr, fmt.Errorf("watch mod root %q: %w", root, err))
+						failed = append(failed, root)
+						continue
+					}
+					c.watchers = append(c.watchers, w)
+				}
+			}
+		}
+		if len(failed) != 0 || len(unresolved) != 0 {
+			c.retryWatchRoots(failed, unresolved, watched, config, handle, time.Second)
+		}
+	}
+	return errors.Join(watchErr, c.watchLauncher(ctx))
+}
+
+func (c *compressionCoordinator) stopWatchRetry() {
+	if c.watchRetry != nil {
+		c.watchRetry.Stop()
+		c.watchRetry = nil
+	}
+}
+
+func (c *compressionCoordinator) retryWatchRoots(
+	roots, unresolved, watched []string,
+	config watcher.TreeConfig,
+	handle func(watcher.Event),
+	delay time.Duration,
+) {
+	var retry *time.Timer
+	retry = time.AfterFunc(delay, func() {
+		c.watchMu.Lock()
+		defer c.watchMu.Unlock()
+		if c.watchRetry != retry || c.stopped.Load() {
+			return
+		}
+		c.watchRetry = nil
+		missing := unresolved[:0]
+		var recovered []string
+		for _, path := range unresolved {
+			root, err := platform.FinalPath(path)
+			if err != nil {
+				missing = append(missing, path)
+				continue
+			}
+			recovered = append(recovered, root)
+		}
+		if len(recovered) > 0 {
+			c.mu.Lock()
+			c.wuwaRoots = unionPaths(c.wuwaRoots, recovered)
+			c.mu.Unlock()
+			for _, root := range recovered {
+				if !slices.ContainsFunc(watched, func(p string) bool { return platform.SamePathFold(p, root) }) {
+					watched = append(watched, root)
+					roots = append(roots, root)
+				}
+			}
+		}
+
+		rescan := len(recovered) > 0
+		failed := roots[:0]
+		for _, root := range roots {
+			w, err := watcher.WatchTree([]string{root}, config, handle)
+			if err != nil {
+				failed = append(failed, root)
+				c.logError(err, "retry-watch", "", root)
+				continue
+			}
+			c.watchers = append(c.watchers, w)
+			c.scheduleScope(root)
+			rescan = rescan ||
+				slices.ContainsFunc(c.wuwaRoots, func(path string) bool { return platform.SamePathFold(path, root) })
+		}
+		if rescan && c.wuwaChange != nil {
+			c.wuwaChange("")
+		}
+		if len(failed) > 0 || len(missing) > 0 {
+			c.retryWatchRoots(failed, missing, watched, config, handle, min(2*delay, time.Minute))
+		}
+	})
+	c.watchRetry = retry
+}
+
+func (c *compressionCoordinator) watchLauncher(ctx context.Context) error {
 	pathSource, ok := c.owner.xxmi.(interface {
 		GetXXMIPath(context.Context) (*string, error)
 	})
@@ -878,7 +1014,7 @@ func (c *compressionCoordinator) replaceWatcher(ctx context.Context) error {
 	if _, err := os.Stat(configPath); errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
-	c.configWatcher, err = watcher.WatchFile(configPath, watcher.FileConfig{
+	configWatcher, err := watcher.WatchFile(configPath, watcher.FileConfig{
 		Ops: watcher.All, SettleDelay: 900 * time.Millisecond, DistinctContent: true,
 		OnError: func(err error) { c.logError(err, "watch-importers", "", configPath) },
 	}, func(watcher.Event) {
@@ -889,16 +1025,20 @@ func (c *compressionCoordinator) replaceWatcher(ctx context.Context) error {
 			c.schedule()
 		}()
 	})
+	if err == nil {
+		c.watchers = append(c.watchers, configWatcher)
+	}
 	return err
 }
 
 func (c *compressionCoordinator) stop() error {
 	c.watchMu.Lock()
 	c.stopped.Store(true)
-	rootWatcher, configWatcher := c.watcher, c.configWatcher
-	c.watcher, c.configWatcher = nil, nil
+	c.stopWatchRetry()
+	watchers := c.watchers
+	c.watchers = nil
 	c.watchMu.Unlock()
-	watchErr := errors.Join(closeCompressionWatcher(rootWatcher), closeCompressionWatcher(configWatcher))
+	watchErr := closeCompressionWatchers(watchers)
 	c.requestMu.Lock()
 	c.mu.Lock()
 	if c.debounceTimer != nil {
@@ -929,11 +1069,12 @@ func (c *compressionCoordinator) stop() error {
 	return watchErr
 }
 
-func closeCompressionWatcher(value *watcher.Watcher) error {
-	if value == nil {
-		return nil
+func closeCompressionWatchers(watchers []*watcher.Watcher) error {
+	var err error
+	for _, w := range watchers {
+		err = errors.Join(err, w.Close())
 	}
-	return value.Close()
+	return err
 }
 
 // restoreBeforeEnable restores the zstd archives of a disabled folder before the caller renames it.

@@ -425,6 +425,7 @@ func buildSpecs() map[string]spec {
 			[]string{"high", "balanced", "powerSaver"},
 		),
 		KeyToolsWuwaFixerUpdateNotification: boolSpec(definitionsByKey[KeyToolsWuwaFixerUpdateNotification], true),
+		KeyToolsWuwaFixerModNotification:    boolSpec(definitionsByKey[KeyToolsWuwaFixerModNotification], true),
 
 		KeyTransferDownloadConcurrency: clampedIntSpec(
 			definitionsByKey[KeyTransferDownloadConcurrency],

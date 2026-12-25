@@ -436,7 +436,11 @@ func (m *Mod) SetGamePath(ctx context.Context, game, modFolderPath string) error
 	if existing != nil {
 		order = existing.Order
 	}
-	return client.GamePaths.Upsert(ctx, db.GamePathRow{Game: game, ModFolderPath: path, Order: order})
+	err = client.GamePaths.Upsert(ctx, db.GamePathRow{Game: game, ModFolderPath: path, Order: order})
+	if err == nil {
+		m.wuwaGamesChanged(ctx)
+	}
+	return err
 }
 
 // AddGame ignores modFolderPath for an XXMI importer and uses that importer's Mods folder.
@@ -545,6 +549,7 @@ func (m *Mod) AddGame(
 			)
 		}
 	}
+	m.wuwaGamesChanged(ctx)
 	return nil
 }
 
@@ -563,6 +568,7 @@ func (m *Mod) RenameGame(ctx context.Context, gameID, name string) error {
 	err = client.GamePaths.Rename(ctx, gameID, name)
 	switch {
 	case err == nil:
+		m.wuwaGamesChanged(ctx)
 		return nil
 	case errors.Is(err, db.ErrDuplicateGameName):
 		return ErrDuplicateGameName
@@ -650,6 +656,8 @@ func (m *Mod) UpdateGame(ctx context.Context, gameID string, updates GameUpdates
 	})
 	if err != nil {
 		m.rollbackNteDiskChanges(rollbacks)
+	} else {
+		m.wuwaGamesChanged(ctx)
 	}
 	return err
 }
@@ -676,6 +684,7 @@ func (m *Mod) RemoveGame(ctx context.Context, gameID string) error {
 	}
 
 	// The game is already removed, so a preference left behind is only logged.
+	m.wuwaGamesChanged(ctx)
 	if err := m.forgetGamePreferences(ctx, client, gameID); err != nil {
 		_ = infra.ReportError(m.log, err, "Mod", infra.Diagnostic{
 			Severity: infra.DiagnosticWarn, Operation: "remove-game", Stage: "forget-preferences",
@@ -790,6 +799,7 @@ func (m *Mod) SyncImporterModFolders(ctx context.Context) error {
 	}
 
 	if len(changed) > 0 {
+		m.wuwaGamesChanged(ctx)
 		names := make([]string, len(changed))
 		for i, row := range changed {
 			m.invalidateClassifiedFolders(row.ID)
@@ -1175,16 +1185,24 @@ func (m *Mod) SetLastGame(ctx context.Context, gameID string) error {
 	return client.Settings.Upsert(ctx, lastGameSettingKey, &gameID)
 }
 
-func (m *Mod) GetExpandedGroups(ctx context.Context) ([]string, error) {
+func (m *Mod) storedExpandedGroups(ctx context.Context) ([]string, error) {
 	value, err := m.settingValue(ctx, expandedGroupsSettingKey)
 	if err != nil || value == nil {
 		return []string{}, err
+	}
+	return decodeStringSlice(*value), nil
+}
+
+func (m *Mod) GetExpandedGroups(ctx context.Context) ([]string, error) {
+	paths, err := m.storedExpandedGroups(ctx)
+	if err != nil || len(paths) == 0 {
+		return paths, err
 	}
 	games, err := m.listGames(ctx)
 	if err != nil {
 		return nil, err
 	}
-	return managedExpandedGroups(m.managedRoots(games), decodeStringSlice(*value)), nil
+	return managedExpandedGroups(m.managedRoots(games), paths), nil
 }
 
 // managedExpandedGroups rewrites each stored folder into the spelling of the root that holds it, since the
@@ -1211,7 +1229,7 @@ func managedExpandedGroups(roots []managedRoot, paths []string) []string {
 const EventExpandedGroupsChanged = "mod:expanded-groups-changed"
 
 func (m *Mod) SetGroupExpanded(ctx context.Context, path string, expanded bool) error {
-	return m.updateExpandedGroups(ctx, func(paths []string) []string {
+	return m.updateExpandedGroups(ctx, path, func(paths []string) []string {
 		paths = slices.DeleteFunc(paths, func(saved string) bool { return platform.SamePathFold(saved, path) })
 		if expanded {
 			paths = append(paths, path)
@@ -1221,7 +1239,7 @@ func (m *Mod) SetGroupExpanded(ctx context.Context, path string, expanded bool) 
 }
 
 func (m *Mod) MoveExpandedGroups(ctx context.Context, oldPath, newPath string) error {
-	return m.updateExpandedGroups(ctx, func(paths []string) []string {
+	return m.updateExpandedGroups(ctx, newPath, func(paths []string) []string {
 		for i, path := range paths {
 			if platform.SameOrChildPath(oldPath, path) {
 				if rel, err := filepath.Rel(oldPath, path); err == nil {
@@ -1233,7 +1251,7 @@ func (m *Mod) MoveExpandedGroups(ctx context.Context, oldPath, newPath string) e
 	})
 }
 
-func (m *Mod) updateExpandedGroups(ctx context.Context, change func([]string) []string) error {
+func (m *Mod) updateExpandedGroups(ctx context.Context, path string, change func([]string) []string) error {
 	client, err := m.requireClient()
 	if err != nil {
 		return err
@@ -1259,6 +1277,7 @@ func (m *Mod) updateExpandedGroups(ctx context.Context, change func([]string) []
 		return client.Settings.Upsert(ctx, expandedGroupsSettingKey, &saved)
 	}()
 	if err == nil {
+		m.wuwaFolderChanged(path)
 		m.emitEvent(EventExpandedGroupsChanged)
 	}
 	return err

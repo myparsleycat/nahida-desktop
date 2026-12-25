@@ -205,6 +205,9 @@ func (t *Service) DeletePreset(ctx context.Context, presetID string) error {
 func (t *Service) CancelRun() bool {
 	t.runMu.Lock()
 	run := t.run
+	if run != nil && run.preview {
+		run = nil
+	}
 	if run != nil {
 		run.cancel()
 	}
@@ -220,7 +223,7 @@ func (t *Service) SendInput(input string) bool {
 	t.runMu.Lock()
 	run := t.run
 	t.runMu.Unlock()
-	if run == nil || !run.executor.sendInput(input) {
+	if run == nil || run.preview || !run.executor.sendInput(input) {
 		t.log.Warn("Cannot send input: No active script running", "FixTool")
 		return false
 	}
