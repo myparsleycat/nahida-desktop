@@ -396,7 +396,7 @@ func (v *ModelViewer) startCharacterMotion(key viewerCharacterKey) {
 			sources[i].positions = mesh.positions
 		}
 	}
-	ctx, cancel := context.WithCancel(v.ctx)
+	ctx, cancel := context.WithCancel(v.characterDataContext())
 	v.motionCancel = cancel
 	v.revision++
 	run := v.downloads.begin(downloadMotion, v.poster())
@@ -414,7 +414,7 @@ func (v *ModelViewer) startCharacterMotion(key viewerCharacterKey) {
 			input.props = true
 			var propErr error
 			m.props, _, propErr = buildViewerOriginal(ctx, tools, read, log, input, c, viewerDownloadRun{})
-			if propErr != nil && ctx.Err() == nil {
+			if propErr != nil && ctx.Err() == nil && !infra.IsCancellationError(propErr) {
 				log.Warn(fmt.Errorf("upload props for %s: %w", c.styleKey(), propErr), "ModelViewer.characterMotion")
 			}
 		}

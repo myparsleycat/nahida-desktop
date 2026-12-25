@@ -2021,6 +2021,8 @@
           "character": {
             "title": "캐릭터 지정…",
             "current": "현재 캐릭터: {{name}} (자동 감지)",
+            "download_title": "캐릭터 데이터 다운로드",
+            "download_description": "자동 감지한 캐릭터({{name}})의 데이터를 nahida.live에서 다운로드할까요? 이 창에서 필요한 파일만 요청하며 모드 메시는 전송하지 않습니다.",
             "current_direct": "현재 캐릭터: {{name}} (이 모드에 직접 지정)",
             "current_inherited": "현재 캐릭터: {{name}} ({{folder}} 폴더에서 상속)",
             "current_none": "지정된 캐릭터 없음",

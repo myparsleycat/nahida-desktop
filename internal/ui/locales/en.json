@@ -2028,6 +2028,8 @@
           "character": {
             "title": "Set Character…",
             "current": "Current character: {{name}} (automatically detected)",
+            "download_title": "Download Character Data",
+            "download_description": "Download data for the automatically detected character ({{name}}) from nahida.live? This window will request only the files it needs. Your mod’s mesh stays on this device.",
             "current_direct": "Current character: {{name}} (set for this mod)",
             "current_inherited": "Current character: {{name}} (from {{folder}})",
             "current_none": "No character set",

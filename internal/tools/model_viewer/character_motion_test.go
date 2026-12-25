@@ -2,15 +2,22 @@ package modelviewer
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
+
+	"nahida.live/desktop/internal/infra"
 )
 
 // mirroredTestMotion is a root with a left joint at mesh +X and a right joint at mesh -X, for a game whose mods
@@ -1898,6 +1905,40 @@ func TestCharacterMotion_LazyCarryLimitsConcurrent(t *testing.T) {
 	close(errs)
 	for err := range errs {
 		t.Fatalf("concurrent lazy carry evaluate failed: %v", err)
+	}
+}
+
+func TestCharacterDownloadApproval(t *testing.T) {
+	t.Parallel()
+	data := []byte("character data")
+	entry := characterFileEntry{
+		File:   "test.asset",
+		Size:   int64(len(data)),
+		SHA256: fmt.Sprintf("%x", sha256.Sum256(data)),
+	}
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		requests.Add(1)
+		_, _ = w.Write(data)
+	}))
+	defer server.Close()
+	service := NewWithOptions(Options{Download: infra.NewDownload()})
+	t.Cleanup(func() { _ = service.Shutdown() })
+	file := filepath.Join(t.TempDir(), entry.File)
+	load := func(ctx context.Context) error {
+		_, err := service.cachedCharacterFile(ctx, service.motionFiles, server.URL+"/", entry, file, nil)
+		return err
+	}
+	denied := WithCharacterDownloadApproval(t.Context(), func(context.Context) bool { return false })
+	if err := load(denied); !errors.Is(err, context.Canceled) || requests.Load() != 0 {
+		t.Fatalf("denied download: %v, requests = %d", err, requests.Load())
+	}
+	approved := WithCharacterDownloadApproval(t.Context(), func(context.Context) bool { return true })
+	if err := load(approved); err != nil {
+		t.Fatal(err)
+	}
+	if err := load(denied); err != nil || requests.Load() != 1 {
+		t.Fatalf("cached data: %v, requests = %d", err, requests.Load())
 	}
 }
 

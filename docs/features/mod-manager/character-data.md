@@ -24,7 +24,9 @@ In [Blender Live Preview](/features/mod-manager/blender-live-preview), select th
 
 ## Downloads
 
-Character data is downloaded from the nahida.live server the first time it is used, and the saved files are used after that. While it downloads, the progress is shown on the [playback controller](/features/mod-manager/model-viewer#playback).
+The viewer reuses cached character data and downloads missing files from nahida.live. The [playback controller](/features/mod-manager/model-viewer#playback) shows download progress.
+
+For an automatically detected character, the viewer asks before the first download in that window. Cancel to use only cached files. To include the character’s data in a live wallpaper without approving the download in the viewer, first assign the character to the mod or folder.
 
 ## Character Motion {#character-motion}
 

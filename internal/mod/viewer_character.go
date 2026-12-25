@@ -17,6 +17,7 @@ const viewerCharacterMetadataKey = "viewerCharacter"
 
 type ViewerCharacter struct {
 	DirectoryMatched bool
+	OverrideChecked  bool
 	Override         *CharacterAssignment
 	HasOverride      bool
 	Inherited        *ModCharacter
@@ -42,6 +43,7 @@ func (m *Mod) GetViewerCharacter(ctx context.Context, modPath, openedPath string
 	selection.DirectoryMatched = true
 
 	document, readErr := readViewerCharacterMetadata(resolved)
+	selection.OverrideChecked = readErr == nil
 	if encoded, ok := document[viewerCharacterMetadataKey]; ok {
 		selection.HasOverride = true
 		var assignment CharacterAssignment

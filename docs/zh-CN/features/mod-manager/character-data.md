@@ -24,7 +24,9 @@
 
 ## 下载
 
-角色数据会在首次使用时从 nahida.live 服务器下载，之后使用已保存的文件。下载期间，[播放控制器](/zh-CN/features/mod-manager/model-viewer#playback) 上会显示进度。
+查看器会复用已缓存的角色数据，并从 nahida.live 下载缺少的文件。[播放控制器](/zh-CN/features/mod-manager/model-viewer#playback) 会显示下载进度。
+
+对于自动检测到的角色，查看器会在当前窗口首次下载前请求确认。取消后仅使用已缓存的文件。如果尚未允许下载，但需要在动态壁纸中包含该角色的数据，请先为模组或文件夹设置角色。
 
 ## 角色动作 {#character-motion}
 

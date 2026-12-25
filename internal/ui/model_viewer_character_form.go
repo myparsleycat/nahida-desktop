@@ -122,7 +122,7 @@ func (v *ModelViewer) detectCharacterForm(key string) {
 	if originals == nil {
 		originals = map[string]*modelviewer.CharacterOriginal{}
 	}
-	ctx, cancel := context.WithCancel(v.ctx)
+	ctx, cancel := context.WithCancel(v.characterDataContext())
 	f.cancel, f.detecting = cancel, key
 	v.revision++
 
@@ -142,7 +142,9 @@ func (v *ModelViewer) detectCharacterForm(key string) {
 			defer v.prepareWallpaper()
 			f.cancel, f.detecting = nil, ""
 			f.originals = originals
-			if err != nil {
+			if infra.IsCancellationError(err) {
+				form = auto.Forms[0]
+			} else if err != nil {
 				err = infra.ReportError(v.log, err, "ModelViewer.characterForm", infra.Diagnostic{
 					Operation: "detect-character-form",
 					Fields:    map[string]any{"modPath": v.path, "game": game, "character": auto.ID},

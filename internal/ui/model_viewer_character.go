@@ -2,6 +2,7 @@ package ui
 
 import (
 	"context"
+	"sync"
 
 	"github.com/myparsleycat/fairy"
 	"github.com/myparsleycat/fairy/kit"
@@ -36,11 +37,51 @@ func (c *viewerCharacter) selectionKey() string {
 }
 
 type viewerCharacterSelection struct {
-	saved   mod.ViewerCharacter
-	request uint64
-	loading bool
-	failed  bool
-	draft   *viewerCharacterDraft
+	saved    mod.ViewerCharacter
+	request  uint64
+	loading  bool
+	failed   bool
+	draft    *viewerCharacterDraft
+	download *viewerCharacterDownload
+}
+
+// Motion, form and original loads may reach their first cache miss concurrently.
+type viewerCharacterDownload struct {
+	name     string
+	once     sync.Once
+	confirms confirmQueue
+	decided  chan struct{}
+	allowed  bool
+}
+
+func (d *viewerCharacterDownload) approve(ctx context.Context) bool {
+	d.once.Do(func() {
+		d.confirms.push(Confirmation{
+			Title:        T(viewerCharacterPrefix + "download_title"),
+			Description:  T(viewerCharacterPrefix+"download_description", "name", d.name),
+			ConfirmLabel: T("g.download"),
+			OnResult: func(allowed bool) {
+				d.allowed = allowed
+				close(d.decided)
+			},
+		})
+	})
+	select {
+	case <-ctx.Done():
+		return false
+	case <-d.decided:
+		return d.allowed
+	}
+}
+
+func (v *ModelViewer) characterDataContext() context.Context {
+	if d := v.characterSelection.download; d != nil {
+		if v.motionSuppressed || v.tool != nil {
+			return modelviewer.WithCharacterDownloadApproval(v.ctx, func(context.Context) bool { return false })
+		}
+		return modelviewer.WithCharacterDownloadApproval(v.ctx, d.approve)
+	}
+	return v.ctx
 }
 
 type viewerCharacterDraft struct {
@@ -67,11 +108,11 @@ type viewerCharacterLoad struct {
 // installCharacter applies the character resolved with the scene, so the first frame draws with its toon style.
 func (v *ModelViewer) installCharacter(scene *viewerScene) {
 	if v.wallpaper != nil {
-		v.applyCharacter(scene.character.next)
+		v.applyCharacter(scene.character.next, false)
 		return
 	}
 	if b := v.blender; b != nil {
-		v.applyCharacter(v.catalogCharacter(b.importer, b.character))
+		v.applyCharacter(v.catalogCharacter(b.importer, b.character), false)
 		return
 	}
 	if scene.character == nil || v.characterSelection.loading {
@@ -196,9 +237,15 @@ func wallpaperCharacter(game, id string) character.Character {
 
 func (v *ModelViewer) finishCharacter(load viewerCharacterLoad) {
 	selection := &v.characterSelection
-	selection.saved, selection.loading = load.saved, false
+	selection.loading = false
 	selection.failed = load.err != nil || !load.saved.DirectoryMatched
-	v.applyCharacter(load.next)
+	cleared := selection.saved.HasOverride && load.saved.OverrideChecked && !load.saved.HasOverride
+	if load.err != nil && load.next == nil && !cleared {
+		selection.saved.DirectoryMatched = load.saved.DirectoryMatched
+		return
+	}
+	selection.saved = load.saved
+	v.applyCharacter(load.next, load.next != nil && load.needsDetection())
 }
 
 // catalogCharacter resolves a catalog entry; an entry with forms resolves to its default form.
@@ -232,9 +279,22 @@ func (v *ModelViewer) characterForm(
 }
 
 // applyCharacter shows another chosen character. An entry with forms chosen again keeps the form found before.
-func (v *ModelViewer) applyCharacter(next *viewerCharacter) {
-	if (v.character == nil) == (next == nil) && (next == nil || v.character.selectionKey() == next.selectionKey()) {
+func (v *ModelViewer) applyCharacter(next *viewerCharacter, detected bool) {
+	selection := &v.characterSelection
+	if (selection.download != nil) == detected && (v.character == nil) == (next == nil) &&
+		(next == nil || v.character.selectionKey() == next.selectionKey()) {
 		return
+	}
+	selection.download = nil
+	if detected {
+		entry := next.Character
+		if next.auto != nil {
+			entry = *next.auto
+		}
+		selection.download = &viewerCharacterDownload{
+			name:    entry.Name(catalog.Language()),
+			decided: make(chan struct{}),
+		}
 	}
 	v.resetCharacterForms()
 	v.showCharacter(next)
@@ -272,6 +332,9 @@ func (v *ModelViewer) openCharacterSelection() {
 
 func (v *ModelViewer) characterSelectionDialog(cx *fairy.Cx) {
 	selection := &v.characterSelection
+	if download := selection.download; download != nil {
+		download.confirms.show(cx)
+	}
 	d := selection.draft
 	if d == nil {
 		return

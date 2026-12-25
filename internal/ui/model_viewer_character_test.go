@@ -79,11 +79,29 @@ func TestViewerDetectedCharacterIsFallback(t *testing.T) {
 		t.Fatal(err)
 	}
 	check("diluc")
-
+	if err := service.SetFolderCharacter(ctx, parent, nil); err != nil {
+		t.Fatal(err)
+	}
 	if err := service.SetViewerCharacter(ctx, path, opened, direct); err != nil {
 		t.Fatal(err)
 	}
 	v.finishCharacter(*v.resolveCharacter(ctx, opened))
+	metadataPath := filepath.Join(path, "nhd.json")
+	metadata, err := os.ReadFile(metadataPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(metadataPath, []byte(`{"viewerCharacter":`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	v.finishCharacter(*v.resolveCharacter(ctx, opened))
+	if !v.characterSelection.failed || v.character == nil || v.character.ID != direct.ID ||
+		v.characterSelection.saved.Override == nil {
+		t.Fatal("failed refresh lost the applied direct assignment")
+	}
+	if err := os.WriteFile(metadataPath, metadata, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(filepath.Join(parent, "nhd.json"), []byte(`{"character":`), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -97,6 +115,24 @@ func TestViewerDetectedCharacterIsFallback(t *testing.T) {
 	v.finishCharacter(*load)
 	if v.character != nil {
 		t.Fatalf("cleared assignment still active after folder read failed: %s", v.character.ID)
+	}
+}
+
+func TestDetectedCharacterDownloadScope(t *testing.T) {
+	t.Parallel()
+	v := &ModelViewer{ctx: t.Context()}
+	amber := &viewerCharacter{game: "GIMI", Character: character.Character{ID: "amber"}}
+	load := viewerCharacterLoad{saved: mod.ViewerCharacter{DirectoryMatched: true}, next: amber}
+	v.finishCharacter(load)
+	if v.wallpaperSnapshot("").Character != nil {
+		t.Fatal("unconfirmed inference authorized wallpaper asset downloads")
+	}
+
+	load.saved.HasOverride = true
+	load.saved.Override = &mod.CharacterAssignment{Game: amber.game, ID: amber.ID}
+	v.finishCharacter(load)
+	if got := v.wallpaperSnapshot("").Character; got == nil || *got != *load.saved.Override {
+		t.Fatal("assigning the same character did not enable its assets")
 	}
 }
 
@@ -126,7 +162,7 @@ func TestViewerCharacterChangeDiscardsPreviousLoads(t *testing.T) {
 	previous := v.downloads.begin(downloadMotion, nil)
 	previous.report("old", 1, 2, false)
 
-	v.applyCharacter(&viewerCharacter{game: "GIMI", Character: character.Character{ID: "furina"}})
+	v.applyCharacter(&viewerCharacter{game: "GIMI", Character: character.Character{ID: "furina"}}, false)
 	if motion.Err() == nil || original.Err() == nil {
 		t.Fatal("character change left the previous character's data loading")
 	}
@@ -158,12 +194,15 @@ func TestViewerCharacterAutoSelection(t *testing.T) {
 		characterForms: viewerCharacterForms{cancel: stopDetection, detecting: "body"},
 	}
 
-	v.applyCharacter(&viewerCharacter{game: "ZZMI", Character: character.Character{ID: "sunbringer-adult"}, auto: auto})
+	v.applyCharacter(
+		&viewerCharacter{game: "ZZMI", Character: character.Character{ID: "sunbringer-adult"}, auto: auto},
+		false,
+	)
 	if v.character.ID != "lindverne-sunbringer" || detection.Err() != nil {
 		t.Fatalf("auto chosen again: form %s, detection stopped %v", v.character.ID, detection.Err() != nil)
 	}
 
-	v.applyCharacter(&viewerCharacter{game: "ZZMI", Character: character.Character{ID: "sunbringer-adult"}})
+	v.applyCharacter(&viewerCharacter{game: "ZZMI", Character: character.Character{ID: "sunbringer-adult"}}, false)
 	if v.character.ID != "sunbringer-adult" || v.character.auto != nil || detection.Err() == nil {
 		t.Fatalf("explicit form chosen: form %s, auto %v, detection stopped %v",
 			v.character.ID, v.character.auto, detection.Err() != nil)

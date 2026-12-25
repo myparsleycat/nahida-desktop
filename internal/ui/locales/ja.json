@@ -2021,6 +2021,8 @@
           "character": {
             "title": "キャラクターを設定…",
             "current": "現在のキャラクター: {{name}}（自動検出）",
+            "download_title": "キャラクターデータのダウンロード",
+            "download_description": "自動検出したキャラクター（{{name}}）のデータを nahida.live からダウンロードしますか？ このウィンドウで必要なファイルだけをリクエストします。MOD のメッシュは送信しません。",
             "current_direct": "現在のキャラクター: {{name}}（この MOD に設定）",
             "current_inherited": "現在のキャラクター: {{name}}（{{folder}} から継承）",
             "current_none": "キャラクター未設定",
