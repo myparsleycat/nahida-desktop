@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 
+	"nahida.live/desktop/internal/meshfmt"
 	"nahida.live/desktop/internal/nzst"
 	"nahida.live/desktop/internal/platform"
 )
@@ -30,7 +31,7 @@ func loadModelViewerFmt(inputFiles *modFiles,
 	stem := strings.TrimSuffix(filepath.Base(ib.Filename), filepath.Ext(ib.Filename))
 	local := filepath.Join(modDir, stem+".fmt")
 	if text, err := inputFiles.readFile(local); err == nil {
-		return parseModelViewerFmt(string(text), stride, ib.Format)
+		return parseModelViewerFmt(string(text), stride, ib.Format, meshfmt.AppendPacked)
 	}
 	assetFiles, err := walkModelViewerFiles(inputFiles, assetDir)
 	if err != nil {
@@ -43,7 +44,7 @@ func loadModelViewerFmt(inputFiles *modFiles,
 			if readErr != nil {
 				return modelViewerFmtLayout{}, readErr
 			}
-			return parseModelViewerFmt(string(text), stride, ib.Format)
+			return parseModelViewerFmt(string(text), stride, ib.Format, meshfmt.AppendPacked)
 		}
 	}
 	if layout == "wwmi" {
@@ -98,7 +99,12 @@ func loadModelViewerFmt(inputFiles *modFiles,
 	if err != nil {
 		return modelViewerFmtLayout{}, err
 	}
-	return parseModelViewerFmt(extractModelViewerFmtFromVB0(string(text), stride, ib.Format), stride, ib.Format)
+	return parseModelViewerFmt(
+		extractModelViewerFmtFromVB0(string(text), stride, ib.Format),
+		stride,
+		ib.Format,
+		meshfmt.AppendAligned,
+	)
 }
 
 func findModelViewerWwmiFmt(
@@ -176,7 +182,7 @@ func chooseModelViewerFmt(
 		if err != nil {
 			return modelViewerFmtLayout{}, false, err
 		}
-		layout, err := parseModelViewerFmt(string(text), stride, indexFormat)
+		layout, err := parseModelViewerFmt(string(text), stride, indexFormat, meshfmt.AppendPacked)
 		if err != nil {
 			return modelViewerFmtLayout{}, false, err
 		}

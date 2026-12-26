@@ -213,13 +213,15 @@ func (m *Monitor) Index(ctx context.Context, owner, session, handle string) (*fr
 		index.Attach(file.Name, file.Bytes)
 		if file.Name == "bindings.jsonl" {
 			bindings, err := openResult(ctx, root, file.Name)
-			if err != nil {
-				return nil, err
+			if err == nil {
+				err = index.LoadBindings(ctx, bindings)
+				_ = bindings.Close()
 			}
-			err = index.LoadBindings(ctx, bindings)
-			_ = bindings.Close()
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
 			if err != nil {
-				return nil, err
+				index.BindingIssues = []string{"BINDING_METADATA_UNAVAILABLE"}
 			}
 		}
 	}

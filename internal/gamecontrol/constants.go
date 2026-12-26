@@ -45,6 +45,9 @@ func (m *Monitor) ConstantBuffers(
 		}
 		f, found := b.File("buf")
 		source := b.ConstantSource(idx.API, f)
+		if len(idx.BindingIssues) != 0 && source.Scope == "bound" {
+			source.Scope = "dump"
+		}
 		if shader, ok := d.Binding(stage); ok {
 			source.Shader = shader.Hash
 		}
@@ -59,8 +62,8 @@ func (m *Monitor) ConstantBuffers(
 			source.Missing = "OUTSIDE_WINDOW"
 		}
 		buf := frameanalysis.ConstantBuffer{Source: source}
-		if source.Native != nil && idx.API == "Vulkan" && source.Shader != "" &&
-			(options.Interpretation == "auto" || options.DetectMatrices || options.Interpretation == "matrix4x4") {
+		if source.Native != nil && idx.API == "Vulkan" &&
+			(source.Shader == "" || options.Interpretation == "auto" || options.DetectMatrices || options.Interpretation == "matrix4x4") {
 			report, exists := declarations[stage]
 			if !exists {
 				report, err = m.InspectShader(
@@ -70,10 +73,14 @@ func (m *Monitor) ConstantBuffers(
 					ref.Capture,
 					frameanalysis.ShaderOptions{Draw: ref.Draw, Stage: stage, Include: []string{"resources"}},
 				)
-				if err != nil {
+				if err != nil && !errors.Is(err, frameanalysis.ErrShaderNotObserved) &&
+					!errors.Is(err, frameanalysis.ErrMissingShaderRecord) {
 					return nil, err
 				}
 				declarations[stage] = report
+			}
+			if report.Hash != "" {
+				buf.Source.Shader = report.Hash
 			}
 			for _, mapping := range report.ResourceSlots {
 				if mapping.Slot == b.Slot {

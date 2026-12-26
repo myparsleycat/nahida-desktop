@@ -72,6 +72,20 @@ func traceText(s string) string {
 	}, s)
 }
 
+func (e *TraceEvent) display() *TraceEvent {
+	if e == nil {
+		return nil
+	}
+	out := *e
+	out.Text = traceText(e.Text)
+	out.Section = traceText(e.Section)
+	out.Slot = traceText(e.Slot)
+	out.Variable = traceText(e.Variable)
+	out.Result = traceText(e.Result)
+	out.Value = traceText(e.Value)
+	return &out
+}
+
 func parseCommand(text string) TraceEvent {
 	e := TraceEvent{Kind: "detail", Text: text}
 	if section, cmd, ok := strings.Cut(text, "] "); ok && strings.HasPrefix(section, "[") {
@@ -139,6 +153,7 @@ func (idx *Index) Trace(ctx context.Context, id string, o TraceOptions, read Rea
 		return out, errors.New("INVALID_ARGUMENT: check trace filters and page size")
 	}
 	out = Trace{Draw: id, API: idx.API, Skipped: d.Skipped, Source: "draw"}
+	out.Issues = slices.Clone(idx.BindingIssues)
 	for _, b := range d.Bindings {
 		if o.Variable == "" && o.Section == "" && o.Phase == "" && (o.Slot == "" || o.Slot == b.Slot) {
 			b.Files = nil
@@ -181,7 +196,7 @@ func (idx *Index) Trace(ctx context.Context, id string, o TraceOptions, read Rea
 			if seq > 100000 || len(stack) > 256 {
 				return errors.New("TRACE_LIMIT: too many events or nested commands")
 			}
-			e := parseCommand(traceText(strings.TrimSpace(body)))
+			e := parseCommand(strings.TrimSpace(body))
 			e.Seq = seq
 			if e.Kind == "end" {
 				if len(stack) == 0 {
@@ -239,6 +254,9 @@ func (t *Trace) Page(o TraceOptions) {
 	}
 	start := min(o.Offset, len(t.Events))
 	t.Events = t.Events[start:min(start+o.Limit, len(t.Events))]
+	for i := range t.Events {
+		t.Events[i] = *t.Events[i].display()
+	}
 }
 
 func (t *Trace) Compare(other Trace) {
@@ -268,7 +286,7 @@ func (t *Trace) Compare(other Trace) {
 				a.Value == b.Value {
 				continue
 			}
-			t.Difference = &TraceDifference{Before: a, After: b}
+			t.Difference = &TraceDifference{Before: a.display(), After: b.display()}
 			return
 		}
 	}
@@ -276,7 +294,19 @@ func (t *Trace) Compare(other Trace) {
 		t.Difference = &TraceDifference{BeforeOutcome: t.Outcome, AfterOutcome: other.Outcome}
 		return
 	}
-	if changes := (Draw{Bindings: t.Observed}).BindingChanges(Draw{Bindings: other.Observed}); len(changes) > 0 {
+	if t.Outcome == "" && other.Outcome == "" && t.Skipped != other.Skipped {
+		before, after := "not_skipped", "skipped"
+		if t.Skipped {
+			before, after = after, before
+		}
+		t.Difference = &TraceDifference{BeforeOutcome: before, AfterOutcome: after}
+		return
+	}
+	changes, incomplete := (Draw{Bindings: t.Observed}).BindingChanges(Draw{Bindings: other.Observed})
+	if incomplete {
+		t.Issues = append(t.Issues, "INCOMPLETE_BINDING_METADATA")
+	}
+	if len(changes) > 0 {
 		t.Difference = &TraceDifference{Binding: &changes[0]}
 	}
 }

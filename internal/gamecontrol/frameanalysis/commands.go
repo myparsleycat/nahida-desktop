@@ -71,9 +71,9 @@ func (idx *Index) commandTrace(
 				if _, ok := definitions[row.ID]; ok {
 					return invalid
 				}
-				e := parseCommand(traceText(row.Text))
+				e := parseCommand(row.Text)
 				if e.Section == "" {
-					e.Section = traceText(row.Section)
+					e.Section = row.Section
 				}
 				definitions[row.ID] = e
 			case row.Execution != 0:
@@ -130,13 +130,13 @@ func (idx *Index) commandTrace(
 				}
 				if row.Slot != "" {
 					e.Kind = "binding"
-					e.Slot = traceText(row.Slot)
+					e.Slot = row.Slot
 				}
 				if row.Result != "" {
-					e.Result = traceText(row.Result)
+					e.Result = row.Result
 				}
 				if row.Value != "" {
-					e.Value = traceText(row.Value)
+					e.Value = row.Value
 				}
 				if e.Result == "true" || e.Result == "false" {
 					e.Kind = "condition"

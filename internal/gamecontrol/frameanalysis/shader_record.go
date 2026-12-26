@@ -100,12 +100,13 @@ type shaderRecord struct {
 }
 
 var errShaderRecord = errors.New("INVALID_SHADER_RECORD: expected a matching version 1 shader fingerprint")
+var ErrMissingShaderRecord = errors.New("MISSING_SHADER_RECORD: incomplete capture")
 
 func (idx *Index) shaderRecord(id uint64, stage string, read ReadBuffer) (shaderRecord, error) {
 	var record shaderRecord
 	f, ok := idx.metadata[fmt.Sprintf("shader-%d.sfc", id)]
 	if !ok {
-		return record, errors.New("MISSING_SHADER_RECORD: incomplete capture")
+		return record, ErrMissingShaderRecord
 	}
 	if f.Bytes <= 0 || f.Bytes > 4<<20 {
 		return record, errShaderRecord

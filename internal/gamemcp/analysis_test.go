@@ -8,6 +8,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -146,6 +147,90 @@ func TestCaptureHistoryDuringRefreshFailure(t *testing.T) {
 			t.Errorf("disconnected during refresh: %v", err)
 		}
 	})
+}
+
+func TestCaptureBindingMetadata(t *testing.T) {
+	const binding = `{"version":1,"frame":0,"draw":1,"slot":"vs-cb0","kind":"cb","bytes":16,"space":1,"binding":2}`
+	const record = `{"version":1,"id":7,"hash":123,"entry":"main","features":{"stage":0,"format":2,"inputs":[],"outputs":[],"resources":[{"kind":0,"space":1,"slot":2}],"operations":[1],"resources_known":true}}`
+	for _, tc := range []struct {
+		name     string
+		bindings string
+		shader   bool
+	}{
+		{"record only", binding, true},
+		{"unknown shader", binding, false},
+		{"partial bindings", binding + "\n{", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			game := &analysisFixture{root: t.TempDir()}
+			game.state = gamelink.State{
+				Session: gamelink.SessionID{PID: 42, Generation: 1},
+				Status:  gamelink.StatusConnected,
+				Info:    gamelink.HelloReply{Capabilities: gamelink.CapabilityAnalysis, ImporterFolder: game.root},
+			}
+			controller := gamecontrol.New(game, game, game)
+			m := controller.Monitor(t.Context())
+			defer m.Close()
+			session := controller.Sessions()[0].ID
+			handle, state, err := m.Analyse(
+				t.Context(),
+				"owner",
+				gamecontrol.AnalysisRequest{
+					Session: session,
+					Command: gamelink.Analyse{Action: gamelink.AnalysisBegin},
+				},
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			dir := filepath.Join(game.root, state.Directory)
+			if err := os.Mkdir(dir, 0700); err != nil {
+				t.Fatal(err)
+			}
+			files := map[string]string{
+				"log.txt":           "Vulkan: commands in recording order\n000001 Draw(3, 0)\n",
+				"bindings.jsonl":    tc.bindings,
+				"000001-vs-cb0.buf": "0123456789abcdef",
+			}
+			if tc.shader {
+				files["shader-draws.tsv"] = "Vulkan\t0\t1\tvs\t7\n"
+				files["shader-7.sfc"] = record
+			}
+			for name, data := range files {
+				if err := os.WriteFile(filepath.Join(dir, name), []byte(data), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			game.mu.Lock()
+			game.phase = gamelink.AnalysisPartial
+			game.mu.Unlock()
+			ref := gamecontrol.DrawRef{Capture: handle, Draw: "000001"}
+			if tc.bindings != binding {
+				trace, err := m.TraceOverride(t.Context(), "owner", session, ref, frameanalysis.TraceOptions{})
+				if err != nil || len(trace.Observed) != 1 || trace.Observed[0].Native != nil ||
+					!slices.Contains(trace.Issues, "BINDING_METADATA_UNAVAILABLE") {
+					t.Fatalf("partial metadata leaked or hid the draw: %+v, %v", trace, err)
+				}
+				return
+			}
+			buffers, err := m.ConstantBuffers(
+				t.Context(),
+				"owner",
+				session,
+				gamecontrol.ConstantRef{DrawRef: ref},
+				nil,
+				frameanalysis.ConstantOptions{Interpretation: "auto", Count: 1},
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			cb := buffers["vs-cb0"]
+			if len(cb.Data) != 16 || tc.shader && (cb.Source.Shader != "000000000000007b" || cb.Declaration == nil) ||
+				!tc.shader && cb.Source.Shader != "" {
+				t.Fatalf("unexpected constant source: %+v", cb)
+			}
+		})
+	}
 }
 
 func TestCaptureAccess(t *testing.T) {

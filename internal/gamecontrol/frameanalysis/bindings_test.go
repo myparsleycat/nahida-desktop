@@ -32,7 +32,7 @@ func TestNativeBufferLayout(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	idx.Attach("000001-vb0.buf", 12)
+	idx.Attach("000001-vb0.buf", 24)
 	const rows = `{"version":1,"layout":1,"elements":[{"semantic":"ATTRIBUTE","index":2,"slot":0,"format":"R16G16_FLOAT","class":"per-vertex","step":0,"offset":0}]}
 {"version":1,"draw":1,"frame":0,"slot":"vb0","kind":"vb","stride":4,"dump_offset":0,"source_offset":64,"layout":1,"bytes":12,"topology":"trianglelist"}
 {"version":1,"draw":1,"frame":0,"slot":"vs-cb2","kind":"cb","dump_offset":0,"source_offset":128,"bytes":64,"stride":16,"space":3,"binding":9,"dynamic_offset":64}`
@@ -43,14 +43,16 @@ func TestNativeBufferLayout(t *testing.T) {
 		t.Fatal(err)
 	}
 	o := BufferOptions{Draw: "000001", Overrides: []SemanticOverride{{Location: 2, Semantic: "TEXCOORD"}}}
-	report, _, err := idx.InspectBuffer(
-		t.Context(),
-		o,
-		func(f File, fn func(io.ReaderAt) error) error { return fn(bytes.NewReader(make([]byte, 12))) },
-	)
+	read := func(f File, fn func(io.ReaderAt) error) error { return fn(bytes.NewReader(make([]byte, f.Bytes))) }
+	report, _, err := idx.InspectBuffer(t.Context(), o, read)
 	if err != nil || len(report.Streams) != 1 || report.Streams[0].Read != 3 ||
 		report.Streams[0].Attributes[0].SemanticName != "TEXCOORD" {
 		t.Fatalf("native layout: %+v %v", report, err)
+	}
+	o.Scope, o.Slot, o.Stride = "buffer", "vb0", 4
+	report, _, err = idx.InspectBuffer(t.Context(), o, read)
+	if err != nil || len(report.Streams) != 1 || report.Streams[0].Read != 3 {
+		t.Fatalf("explicit stride exceeded the native view: %+v %v", report.Streams, err)
 	}
 	b, ok := idx.Draws[0].Binding("vs-cb2")
 	if !ok || b.Native == nil || *b.Native.DynamicOffset != 64 || *b.Native.Space != 3 || *b.Native.Binding != 9 {

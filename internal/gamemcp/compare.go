@@ -116,6 +116,7 @@ type drawPair struct {
 	After  gamecontrol.DrawRef `json:"after"`
 }
 type drawDiff struct {
+	Issues      []string                          `json:"issues,omitempty"`
 	Before      frameanalysis.Draw                `json:"before"`
 	After       frameanalysis.Draw                `json:"after"`
 	CallChanged bool                              `json:"call_changed"`
@@ -135,9 +136,15 @@ func (r *resources) compareDraws(ctx context.Context, owner string, in drawPair)
 			return out, errors.New("UNKNOWN_DRAW")
 		}
 		calls[i] = d
+		if len(index.BindingIssues) != 0 {
+			out.Issues = index.BindingIssues
+		}
 	}
 	out.Before, out.After = calls[0], calls[1]
-	changes := calls[0].BindingChanges(calls[1])
+	changes, incomplete := calls[0].BindingChanges(calls[1])
+	if incomplete {
+		out.Issues = append(out.Issues, "INCOMPLETE_BINDING_METADATA")
+	}
 	for i := range calls {
 		calls[i].Bindings = nil
 		calls[i].Frame, calls[i].Number, calls[i].ID = 0, 0, ""

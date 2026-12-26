@@ -24,7 +24,14 @@ type Layout struct {
 	Elements    []Element
 }
 
-func Parse(text string, layout Layout) (Layout, error) {
+type AppendMode uint8
+
+const (
+	AppendAligned AppendMode = iota
+	AppendPacked
+)
+
+func Parse(text string, layout Layout, mode AppendMode) (Layout, error) {
 	type pendingElement struct {
 		value  Element
 		active bool
@@ -52,8 +59,12 @@ func Parse(text string, layout Layout) (Layout, error) {
 		e := current.value
 		size := ByteSize(e.Format)
 		if e.AlignedByteOffset < 0 {
-			alignment := max(1, min(size, 4))
-			e.AlignedByteOffset = (next[e.InputSlot] + alignment - 1) / alignment * alignment
+			e.AlignedByteOffset = next[e.InputSlot]
+			if mode == AppendAligned {
+				// D3D11 section 4.4.6 aligns by element size. Legacy .fmt files pack consecutive elements.
+				alignment := max(1, min(size, 4))
+				e.AlignedByteOffset = (e.AlignedByteOffset + alignment - 1) / alignment * alignment
+			}
 		}
 		layout.Elements = append(layout.Elements, e)
 		next[e.InputSlot] = e.AlignedByteOffset + size

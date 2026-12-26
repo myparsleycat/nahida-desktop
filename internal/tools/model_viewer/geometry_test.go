@@ -29,7 +29,7 @@ element[1]:
   AlignedByteOffset: append
   InputSlotClass: per-vertex
   InstanceDataStepRate: 0`
-	layout, err := parseModelViewerFmt(fmtText, 0, "")
+	layout, err := parseModelViewerFmt(fmtText, 0, "", meshfmt.AppendPacked)
 	if err != nil {
 		t.Fatal(err)
 	}

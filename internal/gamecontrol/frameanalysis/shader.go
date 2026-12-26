@@ -94,6 +94,9 @@ func (idx *Index) shaderRefs(ctx context.Context, stage string, read ReadBuffer)
 	})
 	return refs, err
 }
+
+var ErrShaderNotObserved = errors.New("SHADER_NOT_OBSERVED")
+
 func (idx *Index) InspectShader(ctx context.Context, o ShaderOptions, read ReadBuffer) (ShaderReport, error) {
 	var out ShaderReport
 	if o.Limit == 0 {
@@ -168,9 +171,10 @@ func (idx *Index) InspectShader(ctx context.Context, o ShaderOptions, read ReadB
 		}
 	}
 	if selected.ID == "" {
-		return out, errors.New("SHADER_NOT_OBSERVED")
+		return out, ErrShaderNotObserved
 	}
 	out = ShaderReport{API: idx.API, Stage: o.Stage, Draw: selected.ID, Hash: hash}
+	out.Issues = slices.Clone(idx.BindingIssues)
 	id := refs[selected.ID]
 	if id != 0 {
 		record, err := idx.shaderRecord(id, o.Stage, read)
@@ -216,7 +220,7 @@ func (idx *Index) InspectShader(ctx context.Context, o ShaderOptions, read ReadB
 		}
 	} else {
 		if hash == "" {
-			return out, errors.New("SHADER_NOT_OBSERVED")
+			return out, ErrShaderNotObserved
 		}
 		out.Issues = append(out.Issues, "NO_SHADER_RECORD")
 	}

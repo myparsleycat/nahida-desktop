@@ -273,7 +273,8 @@ func (m *meshSample) vertices(
 			at := int64(s.Offset) + int64(id)*int64(s.Stride)
 			if at+int64(s.Stride) > end {
 				begin = at
-				end = min(f.Bytes, at+int64(len(page)), int64(s.Offset)+(int64(ids[len(ids)-1])+1)*int64(s.Stride))
+				limit := min(s.Available, int64(ids[len(ids)-1])+1)
+				end = min(at+int64(len(page)), int64(s.Offset)+limit*int64(s.Stride))
 				m.reads += end - begin
 				if m.reads > 128<<20 {
 					return errors.New("READ_LIMIT: select fewer records")

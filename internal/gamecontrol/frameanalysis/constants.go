@@ -176,7 +176,10 @@ func (out *ConstantDiff) Compare(ctx context.Context, s ConstantSamples, o Const
 	} else if a.Source.Shader != b.Source.Shader {
 		summary.Issues = append(summary.Issues, "SHADER_CHANGED")
 	}
-	if !a.Source.sameBinding(b.Source) {
+	if a.Source.API == "Vulkan" && b.Source.API == "Vulkan" && a.Source.Slot == b.Source.Slot &&
+		(a.Source.Native == nil) != (b.Source.Native == nil) {
+		summary.Issues = append(summary.Issues, "INCOMPLETE_BINDING_METADATA")
+	} else if !a.Source.sameBinding(b.Source) {
 		summary.Issues = append(summary.Issues, "BINDING_CHANGED")
 	}
 	if a.Source.Scope == "dump" || b.Source.Scope == "dump" {

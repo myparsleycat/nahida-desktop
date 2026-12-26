@@ -34,7 +34,7 @@ func TestDrawBindings(t *testing.T) {
 	if !ok {
 		t.Fatal("missing next draw")
 	}
-	changes := draws[0].BindingChanges(next)
+	changes, _ := draws[0].BindingChanges(next)
 	if len(changes) != 1 || changes[0].Before == nil || changes[0].Before.Slot != "ps-t2" || changes[0].After != nil {
 		t.Fatalf("lost unbinding or counted unchanged inherited shader: %+v", changes)
 	}
@@ -92,7 +92,7 @@ func TestConstantBufferWindow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if changes := idx.Draws[0].BindingChanges(idx.Draws[1]); len(changes) != 1 {
+	if changes, _ := idx.Draws[0].BindingChanges(idx.Draws[1]); len(changes) != 1 {
 		t.Fatalf("missed a different window into the same constant buffer: %+v", changes)
 	}
 	if window := idx.Draws[1].Bindings[0].Constants; window == nil || window.First != 32 || window.Count != 16 {

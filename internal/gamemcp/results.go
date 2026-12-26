@@ -71,6 +71,7 @@ type drawQuery struct {
 type drawDetail struct {
 	Draw     frameanalysis.Draw          `json:"draw"`
 	Bindings page[frameanalysis.Binding] `json:"bindings"`
+	Issues   []string                    `json:"issues,omitempty"`
 }
 
 func (r *resources) getDraw(ctx context.Context, owner string, in drawQuery) (drawDetail, error) {
@@ -87,7 +88,7 @@ func (r *resources) getDraw(ctx context.Context, owner string, in drawQuery) (dr
 		d.Bindings,
 		func(b frameanalysis.Binding) bool { return in.matches(b.Slot, b.Hash, b.Original) },
 	)
-	return drawDetail{d, bindings}, err
+	return drawDetail{Draw: d, Bindings: bindings, Issues: index.BindingIssues}, err
 }
 
 type bindingSearch struct {

@@ -108,3 +108,59 @@ func TestCommandTrace(t *testing.T) {
 		t.Fatalf("slot changes: %+v", history)
 	}
 }
+
+func TestLegacyTraceOutcome(t *testing.T) {
+	idx, err := Parse(t.Context(), strings.NewReader("000001 Draw(3, 0)\n000002 Draw(3, 0) skipped\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := idx.Trace(t.Context(), "000001", TraceOptions{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := idx.Trace(t.Context(), "000002", TraceOptions{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.Compare(b)
+	if a.Difference == nil || a.Difference.AfterOutcome != "skipped" {
+		t.Fatalf("missing skipped draw: %+v", a.Difference)
+	}
+}
+
+func TestTraceLongCondition(t *testing.T) {
+	prefix := strings.Repeat("$visible && ", 100)
+	trace := func(tail string) Trace {
+		log := "000001 Draw(3, 0)\n000001 3DMigoto [mod] if " + prefix + tail +
+			": true {\n000001 3DMigoto  [mod] handling = skip\n000001 3DMigoto } endif\n"
+		idx, err := Parse(t.Context(), strings.NewReader(log))
+		if err != nil {
+			t.Fatal(err)
+		}
+		tr, err := idx.Trace(t.Context(), "000001", TraceOptions{}, func(_ File, fn func(io.ReaderAt) error) error {
+			return fn(strings.NewReader(log))
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return tr
+	}
+	a, b := trace("$x"), trace("$y")
+	if len(a.Events) != 2 || a.Events[1].Parent != 1 {
+		t.Errorf("lost parent of long condition")
+	}
+	a.Compare(b)
+	if a.Difference == nil || a.Difference.Before == nil || len(a.Difference.Before.Text) > 1024 {
+		t.Fatalf("comparison must detect the suffix change and bound the display: %+v", a.Difference)
+	}
+}
+
+func TestTraceBindingCoverage(t *testing.T) {
+	b := Binding{Slot: "vb0", Hash: "12345678"}
+	a := Trace{Observed: []Binding{b}}
+	b.Native = &BufferView{Kind: "vb", Bytes: 64, Stride: 16}
+	a.Compare(Trace{Observed: []Binding{b}})
+	if a.Difference != nil || len(a.Issues) == 0 {
+		t.Fatalf("one-sided metadata should be reported separately: %+v", a)
+	}
+}

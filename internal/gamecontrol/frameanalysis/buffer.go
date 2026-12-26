@@ -178,7 +178,7 @@ func (o BufferOptions) layout(api string, b Binding, read ReadBuffer) (meshfmt.L
 			if err != nil {
 				return err
 			}
-			l, err = meshfmt.Parse(header, l)
+			l, err = meshfmt.Parse(header, l, meshfmt.AppendAligned)
 			return err
 		})
 		if err != nil {
@@ -229,7 +229,7 @@ func (o BufferOptions) layout(api string, b Binding, read ReadBuffer) (meshfmt.L
 	}
 	s.Stride, s.Offset = l.Stride, l.ByteOffset
 	s.Available = (f.Bytes - int64(s.Offset)) / int64(s.Stride)
-	if v := b.Native; v != nil && s.Layout == "bindings" {
+	if v := b.Native; v != nil && o.Mode != "raw" && (o.Slot != b.Slot || o.ByteOffset == nil) {
 		s.Available = min(s.Available, v.Bytes/int64(s.Stride))
 	}
 	return l, s, f, nil
@@ -279,6 +279,7 @@ func (index *Index) InspectBuffer(ctx context.Context, o BufferOptions, read Rea
 		return out, nil, errors.New("UNKNOWN_DRAW")
 	}
 	out = BufferReport{API: index.API, Draw: d.ID, Mode: o.Mode, Scope: o.Scope, Topology: o.Topology}
+	out.Issues = slices.Clone(index.BindingIssues)
 	if o.Mode != "mesh" {
 		b, ok := d.Binding(o.Slot)
 		if !ok {

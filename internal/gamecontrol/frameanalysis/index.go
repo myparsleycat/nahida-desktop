@@ -66,16 +66,17 @@ type LogRange struct {
 }
 
 type Index struct {
-	API        string
-	LogBytes   int64
-	traces     map[string]LogRange
-	multiFrame bool
-	Draws      []Draw
-	byID       map[string]int
-	byHash     map[string][]int
-	files      map[string]File
-	metadata   map[string]File
-	count      int
+	API           string
+	BindingIssues []string
+	LogBytes      int64
+	traces        map[string]LogRange
+	multiFrame    bool
+	Draws         []Draw
+	byID          map[string]int
+	byHash        map[string][]int
+	files         map[string]File
+	metadata      map[string]File
+	count         int
 }
 
 var errLarge = errors.New("INDEX_LIMIT: narrow the capture to fewer frames or bindings")

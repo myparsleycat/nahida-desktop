@@ -48,6 +48,12 @@ func (idx *Index) LoadBindings(ctx context.Context, r io.Reader) error {
 	limited := &io.LimitedReader{R: r, N: budget + 1}
 	scanner := bufio.NewScanner(limited)
 	layouts := make(map[uint32][]meshfmt.Element)
+	// A partial capture can end mid-row. Publish the views only after the entire file validates.
+	type location struct {
+		draw int
+		slot string
+	}
+	pending := make(map[location]*BufferView)
 	invalid := errors.New("INVALID_BINDING_METADATA: expected version 1 bindings")
 	for scanner.Scan() {
 		if err := ctx.Err(); err != nil {
@@ -106,16 +112,20 @@ func (idx *Index) LoadBindings(ctx context.Context, r io.Reader) error {
 			return invalid
 		}
 		row.elements = layouts[row.Layout]
-		draw := &idx.Draws[idx.byID[d.ID]]
-		for _, b := range draw.Bindings {
-			if b.Slot == row.Slot && b.Native != nil {
-				return invalid
-			}
+		key := location{idx.byID[d.ID], row.Slot}
+		if pending[key] != nil {
+			return invalid
 		}
-		draw.bind(Binding{Slot: row.Slot, Native: &row.BufferView})
+		pending[key] = &row.BufferView
 	}
 	if limited.N == 0 {
 		return invalid
 	}
-	return scanner.Err()
+	if err := scanner.Err(); err != nil {
+		return err
+	}
+	for key, view := range pending {
+		idx.Draws[key.draw].bind(Binding{Slot: key.slot, Native: view})
+	}
+	return nil
 }

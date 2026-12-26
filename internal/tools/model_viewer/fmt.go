@@ -32,13 +32,19 @@ func modelViewerLayoutKey(layout modelViewerFmtLayout) string {
 	return builder.String()
 }
 
-func parseModelViewerFmt(text string, fallbackStride int, fallbackIndexFormat string) (modelViewerFmtLayout, error) {
+func parseModelViewerFmt(
+	text string,
+	fallbackStride int,
+	fallbackIndexFormat string,
+	mode meshfmt.AppendMode,
+) (modelViewerFmtLayout, error) {
 	if fallbackIndexFormat == "" {
 		fallbackIndexFormat = "DXGI_FORMAT_R32_UINT"
 	}
 	layout, err := meshfmt.Parse(
 		text,
 		meshfmt.Layout{Stride: fallbackStride, Topology: "trianglelist", IndexFormat: fallbackIndexFormat},
+		mode,
 	)
 	if err != nil {
 		return layout, err
