@@ -40,7 +40,7 @@ Mods compressed with Zstd open in read-only mode. To save changes, enable the mo
 
 - `Rotate`: Rotates or flips the model in 90°/180° steps.
 - `Reset`: Returns the model's rotation and the camera to their starting state.
-- `Set Character…` assigns a character to the current mod. Use `Clear Mod Assignment` to return to the folder's character.
+- `Set Character…` assigns a character to the current mod. Use `Clear Mod Assignment` to use the folder's character or, if none is set, try automatic detection.
 - `Character Motion`, `Original Game Data`, `Missing Parts`, `Expression`: Shown when the assigned character and model support them. See [Character Data](/features/mod-manager/character-data).
 
 ### Texture

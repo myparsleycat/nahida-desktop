@@ -30,7 +30,7 @@ func prepareModelViewerPayload(
 		JPEGQuality:     85,
 		MaterialProfile: transport.MaterialProfile,
 		diagnostics:     diagnostics,
-		progress:        options.progress,
+		progress:        options.Progress,
 	}
 	meshPayloads := make([]modelViewerMeshPayload, 0)
 	texturePayloads := make(map[string]modelViewerTexturePayload)
@@ -194,6 +194,7 @@ type modelViewerMeshPayload struct {
 }
 
 type modelViewerPayloadOptions struct {
+	LoadOptions
 	card                   *cardPlan
 	files                  *modFiles
 	ddsPreviewMaxDimension uint32
@@ -204,7 +205,6 @@ type modelViewerPayloadOptions struct {
 	// spoolGeometry asks for mesh buffers in a spool file, for a viewer that stays open; spool is that file.
 	spoolGeometry bool
 	spool         *modelViewerSpool
-	progress      LoadProgressFunc
 }
 
 // modelViewerEffectCardTextures returns the textures of meshes whose triangles
@@ -650,7 +650,7 @@ func writeModelViewerPayload(
 	meshErrors := make([]error, len(transport.Meshes))
 	totalMeshes := len(transport.Meshes)
 	var completed atomic.Int64
-	reportLoadProgress(options.progress, LoadStageWritePayload, 0, totalMeshes)
+	reportLoadProgress(options.Progress, LoadStageWritePayload, 0, totalMeshes)
 	for meshIndex := range transport.Meshes {
 		group.Go(func() error {
 			mesh := &transport.Meshes[meshIndex]
@@ -668,7 +668,7 @@ func writeModelViewerPayload(
 			// The session now owns the mesh, so the attributes need not outlive the remaining writes.
 			meshes[meshIndex] = modelViewerMeshPayload{}
 			if meshErrors[meshIndex] == nil {
-				reportLoadProgress(options.progress, LoadStageWritePayload, int(completed.Add(1)), totalMeshes)
+				reportLoadProgress(options.Progress, LoadStageWritePayload, int(completed.Add(1)), totalMeshes)
 			}
 			return meshErrors[meshIndex]
 		})

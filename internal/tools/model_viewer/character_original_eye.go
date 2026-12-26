@@ -2,6 +2,7 @@ package modelviewer
 
 import (
 	"context"
+	"errors"
 	"image"
 	"math"
 
@@ -59,7 +60,7 @@ func (t *Service) layerOriginalEyes(
 		if !ok {
 			var err error
 			lut, err = t.loadEyeColorMap(ctx, texture, progress)
-			if err != nil {
+			if err != nil && !errors.Is(err, ErrCharacterDownloadDeclined) {
 				if infra.IsCancellationError(err) || ctx.Err() != nil {
 					return err
 				}

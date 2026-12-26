@@ -249,7 +249,7 @@ func (v *ModelViewer) wallpaperSnapshot(monitor string) ViewerWallpaper {
 	}
 	if v.wallpaper != nil {
 		w.Character = v.wallpaper.Character
-	} else if c := v.character; c != nil {
+	} else if c := v.character; c != nil && (v.characterSelection.download == nil || v.characterSelection.download.allowed) {
 		id := c.ID
 		if c.auto != nil {
 			id = c.auto.ID

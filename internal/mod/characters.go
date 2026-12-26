@@ -118,6 +118,7 @@ func (m *Mod) ResolveModCharacter(ctx context.Context, modPath string) (*ModChar
 			Operation: "resolve-mod-character", Stage: "match-root", Fields: map[string]any{"modPath": modPath},
 		})
 	}
+	var lookupErr error
 	for relative := owned.relative; relative != "." && relative != ""; relative = filepath.Dir(relative) {
 		if escapesRoot(filepath.ToSlash(relative)) {
 			break
@@ -130,13 +131,14 @@ func (m *Mod) ResolveModCharacter(ctx context.Context, modPath string) (*ModChar
 				ThrottleSubject: folder,
 				Fields:          map[string]any{"path": folder, "modPath": modPath},
 			})
+			lookupErr = errors.Join(lookupErr, err)
 			continue
 		}
 		if assignment != nil {
 			return &ModCharacter{CharacterAssignment: *assignment, Folder: folder}, nil
 		}
 	}
-	return nil, nil
+	return nil, lookupErr
 }
 
 func readFolderCharacter(folderPath string) (*CharacterAssignment, error) {
@@ -160,7 +162,7 @@ func readFolderCharacter(folderPath string) (*CharacterAssignment, error) {
 		return nil, fmt.Errorf("decode folder character: %w", err)
 	}
 	if assignment.Game == "" || assignment.ID == "" {
-		return nil, nil
+		return nil, errors.New("incomplete folder character assignment")
 	}
 	return &assignment, nil
 }

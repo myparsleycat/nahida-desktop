@@ -50,12 +50,12 @@ func (t *Tools) LoadModViewer(ctx context.Context, modPath string) (ModelViewerT
 	return t.modelViewer.LoadModViewer(ctx, modPath)
 }
 
-func (t *Tools) LoadModViewerWithProgress(
+func (t *Tools) LoadModViewerWithOptions(
 	ctx context.Context,
 	modPath string,
-	progress ModelViewerLoadProgressFunc,
+	options modelviewer.LoadOptions,
 ) (ModelViewerTransport, error) {
-	return t.modelViewer.LoadModViewerWithProgress(ctx, modPath, progress)
+	return t.modelViewer.LoadModViewerWithOptions(ctx, modPath, options)
 }
 
 func (t *Tools) WriteWallpaperScene(ctx context.Context, file *os.File, source string, view json.RawMessage) error {

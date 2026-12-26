@@ -2,6 +2,7 @@ package ui
 
 import (
 	"context"
+	"sync"
 
 	"github.com/myparsleycat/fairy"
 	"github.com/myparsleycat/fairy/kit"
@@ -11,6 +12,7 @@ import (
 	"nahida.live/desktop/internal/mod/character"
 	"nahida.live/desktop/internal/modname"
 	"nahida.live/desktop/internal/platform"
+	modelviewer "nahida.live/desktop/internal/tools/model_viewer"
 )
 
 const viewerCharacterPrefix = "page.tools.model_viewer.dialog.character."
@@ -35,11 +37,51 @@ func (c *viewerCharacter) selectionKey() string {
 }
 
 type viewerCharacterSelection struct {
-	saved   mod.ViewerCharacter
-	request uint64
-	loading bool
-	failed  bool
-	draft   *viewerCharacterDraft
+	saved    mod.ViewerCharacter
+	request  uint64
+	loading  bool
+	failed   bool
+	draft    *viewerCharacterDraft
+	download *viewerCharacterDownload
+}
+
+// Motion, form and original loads may reach their first cache miss concurrently.
+type viewerCharacterDownload struct {
+	name     string
+	once     sync.Once
+	confirms confirmQueue
+	decided  chan struct{}
+	allowed  bool
+}
+
+func (d *viewerCharacterDownload) approve(ctx context.Context) bool {
+	d.once.Do(func() {
+		d.confirms.push(Confirmation{
+			Title:        T(viewerCharacterPrefix + "download_title"),
+			Description:  T(viewerCharacterPrefix+"download_description", "name", d.name),
+			ConfirmLabel: T("g.download"),
+			OnResult: func(allowed bool) {
+				d.allowed = allowed
+				close(d.decided)
+			},
+		})
+	})
+	select {
+	case <-ctx.Done():
+		return false
+	case <-d.decided:
+		return d.allowed
+	}
+}
+
+func (v *ModelViewer) characterDataContext() context.Context {
+	if d := v.characterSelection.download; d != nil {
+		if v.motionSuppressed || v.tool != nil {
+			return modelviewer.WithCharacterDownloadApproval(v.ctx, func(context.Context) bool { return false })
+		}
+		return modelviewer.WithCharacterDownloadApproval(v.ctx, d.approve)
+	}
+	return v.ctx
 }
 
 type viewerCharacterDraft struct {
@@ -50,12 +92,11 @@ type viewerCharacterDraft struct {
 }
 
 func (v *ModelViewer) canLoadFolderCharacter() bool {
-	return !v.closed && v.scene != nil &&
-		v.wallpaper == nil && v.blender == nil && v.app != nil && v.app.deps.Mod != nil
+	return !v.closed && v.wallpaper == nil && v.blender == nil && v.app != nil && v.app.deps.Mod != nil
 }
 
 func (v *ModelViewer) characterSelectionAvailable() bool {
-	return v.tool == nil && v.canLoadFolderCharacter()
+	return v.scene != nil && v.tool == nil && v.canLoadFolderCharacter()
 }
 
 type viewerCharacterLoad struct {
@@ -67,10 +108,14 @@ type viewerCharacterLoad struct {
 // installCharacter applies the character resolved with the scene, so the first frame draws with its toon style.
 func (v *ModelViewer) installCharacter(scene *viewerScene) {
 	if v.wallpaper != nil {
-		v.applyCharacter(scene.character.next)
+		v.applyCharacter(scene.character.next, false)
 		return
 	}
-	if scene.character == nil || !v.canLoadFolderCharacter() {
+	if b := v.blender; b != nil {
+		v.applyCharacter(v.catalogCharacter(b.importer, b.character), false)
+		return
+	}
+	if scene.character == nil || v.characterSelection.loading {
 		v.loadCharacter()
 		return
 	}
@@ -78,29 +123,78 @@ func (v *ModelViewer) installCharacter(scene *viewerScene) {
 }
 
 func (v *ModelViewer) loadCharacter() {
-	if b := v.blender; b != nil {
-		v.applyCharacter(v.catalogCharacter(b.importer, b.character))
-		return
-	}
 	if !v.canLoadFolderCharacter() {
 		return
 	}
 	selection := &v.characterSelection
+	if v.scene == nil {
+		// The assignment may have changed since the loader read it. Recheck when the scene installs.
+		selection.loading = v.loading
+		return
+	}
 	selection.request++
 	selection.loading = true
 	request, scene, ctx, post := selection.request, v.scene, v.ctx, v.poster()
+	transport := scene.transport
+	if transport.DetectedCharacter == nil {
+		transport = scene.snapshotMeshTransport()
+	}
 	go func() {
-		load := v.resolveCharacter(ctx, scene.transport.OpenedModPath)
+		load := v.resolveCharacter(ctx, transport.OpenedModPath)
+		if load.needsDetection() && ctx.Err() == nil {
+			v.detectCharacter(ctx, load, &transport)
+		}
 		post(func() {
 			if v.closed || v.scene != scene || selection.request != request {
 				return
 			}
+			scene.transport.DetectedCharacter = transport.DetectedCharacter
 			v.finishCharacter(*load)
 		})
 	}()
 }
 
-// resolveCharacter reads the mod's character off the UI thread. It returns nil when the viewer has no mod service.
+func (v *ModelViewer) detectCharacter(
+	ctx context.Context,
+	load *viewerCharacterLoad,
+	transport *modelviewer.ModelViewerTransport,
+) {
+	if transport.DetectedCharacter == nil {
+		id, err := transport.DetectCharacter(ctx, v.readCharacterMesh)
+		if err != nil {
+			if !infra.IsCancellationError(err) {
+				_ = infra.ReportError(v.log, err, "ModelViewer", infra.Diagnostic{
+					Severity: infra.DiagnosticWarn, Operation: "detect-character",
+					Fields: map[string]any{"modPath": v.path, "profile": transport.MaterialProfile},
+				})
+			}
+			return
+		}
+		transport.DetectedCharacter = &id
+	}
+	if id := *transport.DetectedCharacter; id != "" {
+		game := viewerToonProfiles[string(transport.MaterialProfile)].importer
+		load.next = v.catalogCharacter(game, id)
+	}
+}
+
+func (v *ModelViewer) readCharacterMesh(ctx context.Context, url string) ([]float32, []float32, error) {
+	data, err := v.read(ctx, url)
+	if err != nil {
+		return nil, nil, err
+	}
+	counts, err := parseViewerMeshHeader(data)
+	if err != nil {
+		return nil, nil, err
+	}
+	uvStart := 32 + 4*(counts[0]+counts[1]+counts[2])
+	return float32s(data[32 : 32+4*counts[0]]), float32s(data[uvStart : uvStart+4*counts[3]]), nil
+}
+
+func (load *viewerCharacterLoad) needsDetection() bool {
+	return load.err == nil && load.saved.DirectoryMatched && !load.saved.HasOverride && load.saved.Inherited == nil
+}
+
 func (v *ModelViewer) resolveCharacter(ctx context.Context, openedPath string) *viewerCharacterLoad {
 	if w := v.wallpaper; w != nil {
 		load := &viewerCharacterLoad{}
@@ -120,17 +214,16 @@ func (v *ModelViewer) resolveCharacter(ctx context.Context, openedPath string) *
 		}
 		return load
 	}
-	if v.app == nil || v.app.deps.Mod == nil {
-		return nil
-	}
 	saved, err := v.app.deps.Mod.GetViewerCharacter(ctx, v.path, openedPath)
 	load := &viewerCharacterLoad{saved: saved, err: err}
-	assignment := saved.Override
-	if assignment == nil && saved.Inherited != nil {
-		assignment = &saved.Inherited.CharacterAssignment
+	if ctx.Err() != nil {
+		return load
 	}
-	if assignment != nil && ctx.Err() == nil {
-		load.next = v.catalogCharacter(assignment.Game, assignment.ID)
+	switch {
+	case saved.Override != nil:
+		load.next = v.catalogCharacter(saved.Override.Game, saved.Override.ID)
+	case saved.Inherited != nil:
+		load.next = v.catalogCharacter(saved.Inherited.Game, saved.Inherited.ID)
 	}
 	return load
 }
@@ -144,11 +237,15 @@ func wallpaperCharacter(game, id string) character.Character {
 
 func (v *ModelViewer) finishCharacter(load viewerCharacterLoad) {
 	selection := &v.characterSelection
-	selection.saved, selection.loading = load.saved, false
+	selection.loading = false
 	selection.failed = load.err != nil || !load.saved.DirectoryMatched
-	if load.next != nil || load.err == nil {
-		v.applyCharacter(load.next)
+	cleared := selection.saved.HasOverride && load.saved.OverrideChecked && !load.saved.HasOverride
+	if load.err != nil && load.next == nil && !cleared {
+		selection.saved.DirectoryMatched = load.saved.DirectoryMatched
+		return
 	}
+	selection.saved = load.saved
+	v.applyCharacter(load.next, load.next != nil && load.needsDetection())
 }
 
 // catalogCharacter resolves a catalog entry; an entry with forms resolves to its default form.
@@ -182,9 +279,22 @@ func (v *ModelViewer) characterForm(
 }
 
 // applyCharacter shows another chosen character. An entry with forms chosen again keeps the form found before.
-func (v *ModelViewer) applyCharacter(next *viewerCharacter) {
-	if (v.character == nil) == (next == nil) && (next == nil || v.character.selectionKey() == next.selectionKey()) {
+func (v *ModelViewer) applyCharacter(next *viewerCharacter, detected bool) {
+	selection := &v.characterSelection
+	if (selection.download != nil) == detected && (v.character == nil) == (next == nil) &&
+		(next == nil || v.character.selectionKey() == next.selectionKey()) {
 		return
+	}
+	selection.download = nil
+	if detected {
+		entry := next.Character
+		if next.auto != nil {
+			entry = *next.auto
+		}
+		selection.download = &viewerCharacterDownload{
+			name:    entry.Name(catalog.Language()),
+			decided: make(chan struct{}),
+		}
 	}
 	v.resetCharacterForms()
 	v.showCharacter(next)
@@ -222,6 +332,9 @@ func (v *ModelViewer) openCharacterSelection() {
 
 func (v *ModelViewer) characterSelectionDialog(cx *fairy.Cx) {
 	selection := &v.characterSelection
+	if download := selection.download; download != nil {
+		download.confirms.show(cx)
+	}
 	d := selection.draft
 	if d == nil {
 		return
@@ -300,8 +413,8 @@ func (v *ModelViewer) saveCharacterSelection(assignment *mod.CharacterAssignment
 				return
 			}
 			for viewer := range s.viewers {
-				if viewer.canLoadFolderCharacter() &&
-					platform.SamePathFold(viewer.scene.transport.OpenedModPath, openedPath) {
+				if viewer.scene == nil && platform.SamePathFold(viewer.path, path) ||
+					viewer.scene != nil && platform.SamePathFold(viewer.scene.transport.OpenedModPath, openedPath) {
 					viewer.loadCharacter()
 				}
 			}

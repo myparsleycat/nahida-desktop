@@ -487,9 +487,11 @@ type ModelViewerTransport struct {
 	ModPath         string `json:"modPath"`
 	ReadOnly        bool   `json:"-"`
 	// OpenedModPath is the physical directory used to read a mod viewer scene.
-	OpenedModPath string  `json:"-"`
-	Name          string  `json:"name"`
-	PreviewPath   *string `json:"previewPath,omitempty"`
+	OpenedModPath string `json:"-"`
+	// A nil result means detection was skipped and can run if an assignment is cleared.
+	DetectedCharacter *string `json:"-"`
+	Name              string  `json:"name"`
+	PreviewPath       *string `json:"previewPath,omitempty"`
 	// An absent axis preserves bounds-based orientation for older wallpaper scenes.
 	UpAxis UpAxis `json:"upAxis,omitempty"`
 	// DefaultYaw is the rotation in degrees about viewer Y after upright correction.

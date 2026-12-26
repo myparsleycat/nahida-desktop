@@ -317,7 +317,44 @@ func TestBlenderSceneCannotOpenAfterShutdown(t *testing.T) {
 	}
 }
 
-func TestLoadModViewerWithProgressReportsStagesAndCounts(t *testing.T) {
+func TestLoadModViewerOnlyDetectsWhenRequested(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	writeViewerGeometry(t, dir)
+	writeTextureFile(
+		t,
+		dir,
+		"mod.ini",
+		[]byte(
+			"[TextureOverrideBody]\nib = ResourceBodyIB\nvb0 = ResourcePos\nvb1 = ResourceTc\ndrawindexed = 3, 0, 0\n"+viewerBodyResources,
+		),
+	)
+	service := NewWithOptions(
+		Options{ImporterForModPath: func(context.Context, string) (string, error) { return "GIMI", nil }},
+	)
+	t.Cleanup(func() { _ = service.Shutdown() })
+	for _, want := range []bool{false, true} {
+		var checked string
+		transport, err := service.LoadModViewerWithOptions(t.Context(), dir, LoadOptions{
+			NeedsCharacter: func(_ context.Context, opened string) bool { checked = opened; return want },
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if checked == "" || !platform.SamePathFold(checked, transport.OpenedModPath) ||
+			(transport.DetectedCharacter != nil) != want {
+			t.Fatalf(
+				"checked %q, opened %q, detection ran = %t, want %t",
+				checked,
+				transport.OpenedModPath,
+				transport.DetectedCharacter != nil,
+				want,
+			)
+		}
+	}
+}
+
+func TestLoadModViewerReportsStagesAndCounts(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	writeViewerGeometry(t, dir)
@@ -330,11 +367,11 @@ func TestLoadModViewerWithProgressReportsStagesAndCounts(t *testing.T) {
 	service := New()
 	var mu sync.Mutex
 	var events []LoadProgress
-	transport, err := service.LoadModViewerWithProgress(t.Context(), dir, func(p LoadProgress) {
+	transport, err := service.LoadModViewerWithOptions(t.Context(), dir, LoadOptions{Progress: func(p LoadProgress) {
 		mu.Lock()
 		events = append(events, p)
 		mu.Unlock()
-	})
+	}})
 	if err != nil {
 		t.Fatal(err)
 	}

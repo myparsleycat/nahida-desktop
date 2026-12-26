@@ -194,6 +194,15 @@ func HasCharacterMotion(ctx context.Context, game, id string) bool {
 // when a download restarts. cached marks a file read from the cache without a download.
 type CharacterFileProgress func(file string, done, size int64, cached bool)
 
+type characterDownloadKey struct{}
+
+// Declining one file cancels its download but still allows other files to be read from the cache.
+var ErrCharacterDownloadDeclined = fmt.Errorf("character download declined: %w", context.Canceled)
+
+func WithCharacterDownloadApproval(ctx context.Context, approve func(context.Context) bool) context.Context {
+	return context.WithValue(ctx, characterDownloadKey{}, approve)
+}
+
 // LoadCharacterMotion returns the motions of the character id of game, downloading its file into the app data
 // cache when the cache does not hold it yet. progress may be nil.
 func (t *Service) LoadCharacterMotion(
@@ -273,7 +282,7 @@ func (t *Service) LoadCharacterMotion(
 			if files.record != nil || ctx.Err() != nil {
 				return nil, err
 			}
-			if t.log != nil {
+			if t.log != nil && !infra.IsCancellationError(err) {
 				t.log.Warn(err, "ModelViewer.characterMotion")
 			}
 			return motion, nil
@@ -307,6 +316,17 @@ func (t *Service) cachedCharacterFile(
 	}
 	if t.download == nil {
 		return nil, errors.New("character data download is not available")
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+
+	// Wait for the viewer before taking the download slot shared by all windows.
+	if approve, _ := ctx.Value(characterDownloadKey{}).(func(context.Context) bool); approve != nil && !approve(ctx) {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		return nil, ErrCharacterDownloadDeclined
 	}
 
 	select {

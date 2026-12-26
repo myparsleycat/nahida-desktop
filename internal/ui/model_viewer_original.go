@@ -3,6 +3,7 @@ package ui
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"image"
 	"maps"
@@ -304,7 +305,7 @@ func (s viewerOriginalSource) matchMesh(ctx context.Context, read viewerReader) 
 // stay so.
 func (v *ModelViewer) loadOriginal(key viewerCharacterKey, c *viewerCharacter, previous *viewerOriginal) {
 	scene := key.scene
-	ctx, cancel := context.WithCancel(v.ctx)
+	ctx, cancel := context.WithCancel(v.characterDataContext())
 	v.cancelOriginal()
 	v.originalCancel, v.originalLoading = cancel, key
 	scene.originalStale = false
@@ -383,7 +384,7 @@ func (v *ModelViewer) loadOriginal(key viewerCharacterKey, c *viewerCharacter, p
 			}
 			v.originalCancel, v.originalLoading = nil, viewerCharacterKey{}
 			cancel()
-			o.ctx, o.cancel = context.WithCancel(v.ctx)
+			o.ctx, o.cancel = context.WithCancel(v.characterDataContext())
 			o.scene = scene
 			old := scene.original
 			if old != nil {
@@ -852,6 +853,12 @@ func loadOriginalTextures(
 			if err != nil {
 				if groupCtx.Err() != nil {
 					return groupCtx.Err()
+				}
+				if errors.Is(err, modelviewer.ErrCharacterDownloadDeclined) {
+					return nil
+				}
+				if infra.IsCancellationError(err) {
+					return err
 				}
 				fail(key, req, err)
 				return nil
