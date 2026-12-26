@@ -80,6 +80,15 @@ Desktop 为当前用户注册的 MCP 服务器名为 `xxmi`，为项目注册的
 
 日志达到 256 MiB、调用达到 5 万次或绑定达到 15 万条时，请缩小捕获范围。支持不超过 128 MiB 且基础 mip 不超过 16,777,216 像素的 2D DDS 图像。Desktop 按需创建索引并保留最近使用的两个索引。
 
+### 分析缓冲区、着色器与命令执行
+
+捕获前检查 `xxmi_get_analysis` 返回的 `metadata`。如果支持，请缩小绘制范围并指定 `resources=["ib","vb","cb"]`、`formats=["buf"]` 和 `metadata=["bindings","commands"]`。使用旧版 DLL 时省略 `metadata`，同时选择 `buf` 和 `txt` 以记录网格布局。捕获结束后检查缺失的资源。
+
+- `xxmi_inspect_buffer` 检查绘制引用的顶点。指定 `preview="uv"` 或 `"front"` 可获取 PNG。UV 超出范围可能是平铺所需。仅为 Vulkan 的 `ATTRIBUTE` 位置指定已确认的语义。
+- `xxmi_diff_cb` 比较常量缓冲区。分别为 `before` 和 `after` 指定 `capture`、`draw`，必要时再指定 `vs-cb0` 等槽位。添加 `baseline`、`repeat` 和 `restored` 检查变化是否可复现。候选矩阵为推测结果。
+- `xxmi_inspect_shader` 接受着色器阶段和绘制 ID 或 16 位哈希。要记录签名和资源声明，请在创建着色器前设置 `[Hunting] capture_shader_fingerprints=1`。
+- `xxmi_trace_override` 显示记录的分支结果与执行顺序。使用 `view="binding_history"` 检查槽位历史，或在 `compare` 中指定另一次捕获和绘制以查找首处差异。请区分命令请求的绑定与实际观测到的绑定。
+
 ### 比较帧时间
 
 启用性能分析权限。调用 `xxmi_start_profile` 并指定会话、`warmup=60` 和 `frames=600`。测试临时变量时提供 trial ID。使用返回的 ID 调用 `xxmi_get_profile`。`view=spikes` 显示超过 `spike_ms` 的区间，`frames` 显示全部样本，`metrics` 显示各项开销。使用 `xxmi_finish_profile` 的 `stop` 结束测量或用 `cancel` 取消。以相同条件重复测量，再用 `xxmi_compare_profiles` 比较，并检查标准差、样本数和设置。

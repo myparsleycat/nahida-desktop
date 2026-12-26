@@ -91,6 +91,15 @@ Desktop은 사용자 전체에 `xxmi`, 프로젝트에 `xxmi-project`라는 이�
 
 로그가 256MiB, 호출이 5만 건, 바인딩이 15만 건에 도달하면 캡처 범위를 줄입니다. DDS 디코딩은 최대 128MiB, 기본 밉 16,777,216픽셀의 2D 이미지를 지원합니다. Desktop은 요청 시 색인을 만들고 최근 사용한 색인 두 개를 보관합니다.
 
+### 버퍼·셰이더·명령 실행 분석
+
+캡처 전에 `xxmi_get_analysis`의 `metadata`를 확인합니다. 지원하는 경우 드로 범위를 좁히고 `resources=["ib","vb","cb"]`, `formats=["buf"]`, `metadata=["bindings","commands"]`를 지정합니다. 이전 DLL에서는 `metadata`를 생략하고 `buf`와 `txt`를 함께 지정해 메시 레이아웃을 기록합니다. 캡처가 끝나면 누락된 리소스를 확인합니다.
+
+- `xxmi_inspect_buffer`는 드로에서 참조한 정점을 검사합니다. `preview="uv"` 또는 `"front"`를 지정하면 PNG를 반환합니다. UV 범위 이탈은 타일링 때문일 수 있습니다. Vulkan의 `ATTRIBUTE` 위치에는 확인된 시맨틱만 지정합니다.
+- `xxmi_diff_cb`는 `before`와 `after`의 상수 버퍼를 비교합니다. 각 항목에 `capture`, `draw`와 필요한 경우 `vs-cb0` 같은 슬롯을 지정합니다. `baseline`, `repeat`, `restored`를 추가하면 변화가 반복되는지 확인합니다. 행렬 후보는 추정값입니다.
+- `xxmi_inspect_shader`에 셰이더 단계와 드로 ID 또는 16자리 해시를 지정합니다. 시그니처와 리소스 선언을 기록하려면 셰이더가 생성되기 전에 `[Hunting] capture_shader_fingerprints=1`을 설정합니다.
+- `xxmi_trace_override`는 기록된 분기 결과와 실행 순서를 표시합니다. 슬롯 이력은 `view="binding_history"`로 조회합니다. `compare`에 두 번째 캡처와 드로를 지정하면 첫 차이를 확인합니다. 명령이 요청한 바인딩과 실제로 관측된 바인딩을 구분합니다.
+
 ### 프레임 시간 비교
 
 프로파일링 권한을 켭니다. `xxmi_start_profile`에 세션과 `warmup=60`, `frames=600`을 지정합니다. 임시 변수를 시험할 때는 trial ID를 포함합니다. 반환된 ID로 `xxmi_get_profile`을 호출합니다. `view=spikes`는 `spike_ms` 초과 구간, `frames`는 전체 표본, `metrics`는 항목별 비용을 표시합니다. `xxmi_finish_profile`에서 `stop`은 측정을 종료하고 `cancel`은 취소합니다. 같은 조건에서 반복한 뒤 `xxmi_compare_profiles`로 비교합니다. 표준편차, 표본 수, 설정을 함께 확인합니다.

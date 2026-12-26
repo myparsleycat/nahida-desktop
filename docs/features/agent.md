@@ -80,6 +80,15 @@ After `xxmi_get_analysis` reports a terminal phase, use `xxmi_list_captures`. De
 
 Narrow the capture if the log reaches 256 MiB, 50000 calls or 150000 bindings. DDS decoding supports 2D images up to 128 MiB and 16777216 base pixels. Desktop builds indices on demand and keeps the two most recently accessed indices.
 
+### Inspect buffers, shaders and commands
+
+Check `metadata` in `xxmi_get_analysis` before starting a capture. For a small draw range use `resources=["ib","vb","cb"]`, `formats=["buf"]` and `metadata=["bindings","commands"]` when supported. Otherwise omit `metadata` and include `txt` alongside `buf` for mesh layouts. Wait for the capture to finish and check missing resources.
+
+- `xxmi_inspect_buffer` reads the vertices referenced by a draw. Set `preview="uv"` or `"front"` for a PNG. UV tiling can be intentional. Map Vulkan `ATTRIBUTE` locations only with a verified layout.
+- `xxmi_diff_cb` compares `before` and `after` objects containing `capture`, `draw` and an optional slot such as `vs-cb0`. Add `baseline`, `repeat` and `restored` to check repeatability. Matrix candidates are estimates.
+- `xxmi_inspect_shader` accepts a stage and a draw or 16-digit hash. Enable `[Hunting] capture_shader_fingerprints=1` before shader creation for signatures and declared resources.
+- `xxmi_trace_override` shows the recorded branch results and execution order. Use `view="binding_history"` for a slot or `compare` with another capture and draw to find the first difference. Check observed bindings separately from command requests.
+
 ### Compare frame times
 
 Enable profiling permission. Call `xxmi_start_profile` with the session, `warmup=60` and `frames=600`. Include the trial ID when testing temporary variables. Poll `xxmi_get_profile` with the returned ID. Use `view=spikes` for intervals above `spike_ms`, `frames` for all samples or `metrics` for costs. `xxmi_finish_profile` accepts `stop` or `cancel`. Repeat under the same conditions and use `xxmi_compare_profiles`. Check standard deviation, counts and settings before interpreting changes.
