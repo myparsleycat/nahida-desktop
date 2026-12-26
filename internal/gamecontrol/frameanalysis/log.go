@@ -16,7 +16,6 @@ type parser struct {
 	current  *Draw
 	prefix   string
 	uavStart uint32
-	modern   bool
 	modID    int
 }
 
@@ -66,6 +65,7 @@ func number(s string) uint32 {
 }
 
 func fields(b *Binding, values string) {
+	var first, count *uint32
 	for token := range strings.FieldsSeq(values) {
 		k, v, ok := strings.Cut(token, "=")
 		if !ok {
@@ -75,6 +75,14 @@ func fields(b *Binding, values string) {
 			continue
 		}
 		switch k {
+		case "first_constant", "num_constants":
+			if n, err := strconv.ParseUint(v, 10, 32); err == nil {
+				if k == "first_constant" {
+					first = new(uint32(n))
+				} else {
+					count = new(uint32(n))
+				}
+			}
 		case "hash":
 			b.Hash = hexValue(v, 8)
 		case "orig_hash":
@@ -98,6 +106,9 @@ func fields(b *Binding, values string) {
 				b.Mip = new(uint32(mip))
 			}
 		}
+	}
+	if first != nil && count != nil && *count > 0 {
+		b.Constants = &ConstantRange{First: *first, Count: *count}
 	}
 }
 
@@ -170,9 +181,10 @@ func drawArgs(d *Draw, args string) {
 	}
 }
 
-func (p *parser) line(line string) error {
+func (p *parser) line(line string, start, end int64) error {
 	if strings.HasPrefix(line, "D3D12:") || strings.HasPrefix(line, "Vulkan:") {
-		p.modern = true
+		api, _, _ := strings.Cut(line, ":")
+		p.index.API = strings.Clone(api)
 		return nil
 	}
 	if strings.HasPrefix(line, " ") {
@@ -193,12 +205,22 @@ func (p *parser) line(line string) error {
 	body, mod := strings.CutPrefix(body, "mod ")
 	var section string
 	if command, yes := strings.CutPrefix(body, "3DMigoto"); yes {
+		parent, hasParent := p.index.byID[id]
+		if hasParent {
+			key := p.index.Draws[parent].ID
+			r, found := p.index.traces[key]
+			if !found {
+				r.Start = start
+			}
+			r.End = end
+			p.index.traces[key] = r
+		}
 		prefix, text, found := strings.Cut(strings.TrimSpace(command), "] ")
 		if !found || !strings.HasPrefix(prefix, "[") || len(prefix) > 257 {
 			return nil
 		}
 		section = prefix[1:]
-		if parent, ok := p.index.byID[id]; ok {
+		if hasParent {
 			d := &p.index.Draws[parent]
 			if len(d.Sections) < 16 && !slices.Contains(d.Sections, section) {
 				d.Sections = append(d.Sections, strings.Clone(section))
@@ -228,7 +250,7 @@ func (p *parser) line(line string) error {
 		"Dispatch",
 		"DispatchIndirect":
 	default:
-		if !p.modern && !mod {
+		if p.index.API == "D3D11" && !mod {
 			p.set(name, args, body)
 		}
 		return nil
@@ -258,7 +280,8 @@ func (p *parser) line(line string) error {
 		d.Sections = []string{strings.Clone(section)}
 	}
 	drawArgs(&d, args)
-	if !p.modern && !mod {
+	p.index.multiFrame = p.index.multiFrame || hold
+	if p.index.API == "D3D11" && !mod {
 		compute := strings.HasPrefix(name, "Dispatch")
 		for slot, b := range p.active {
 			if compute != strings.HasPrefix(slot, "cs") {
@@ -283,7 +306,7 @@ func (p *parser) line(line string) error {
 
 func (p *parser) binding(line string) error {
 	token, values, _ := strings.Cut(line, " ")
-	if p.modern {
+	if p.index.API != "D3D11" {
 		if p.current == nil {
 			return nil
 		}

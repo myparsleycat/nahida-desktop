@@ -279,28 +279,45 @@ func (m *Monitor) Resource(
 		}
 		length = int(result.Bytes)
 	}
-	root, err := m.captureRoot(ctx, owner, ref.Session, ref.Capture)
+	var data []byte
+	err = m.readCaptureFile(ctx, owner, ref.Session, ref.Capture, result, func(file io.ReaderAt) error {
+		data = make([]byte, min(int64(length), result.Bytes-offset))
+		_, err := file.ReadAt(data, offset)
+		return err
+	})
 	if err != nil {
 		return empty, nil, err
+	}
+	return result, data, nil
+}
+
+func (m *Monitor) readCaptureFile(
+	ctx context.Context,
+	owner, session, capture string,
+	result frameanalysis.File,
+	read func(io.ReaderAt) error,
+) error {
+	root, err := m.captureRoot(ctx, owner, session, capture)
+	if err != nil {
+		return err
 	}
 	defer func() { _ = root.Close() }()
 	file, err := openResult(ctx, root, result.Name)
 	if err != nil {
-		return empty, nil, err
+		return err
 	}
 	defer func() { _ = file.Close() }()
 	stat, err := file.Stat()
 	if err != nil || stat.Size() != result.Bytes {
-		return empty, nil, errors.New("RESOURCE_CHANGED: check the capture folder")
+		return errors.New("RESOURCE_CHANGED: check the capture folder")
 	}
 	release, err := diskio.Acquire(ctx, file.Name())
 	if err != nil {
-		return empty, nil, err
+		return err
 	}
 	defer release()
-	buf := make([]byte, min(int64(length), result.Bytes-offset))
-	if _, err = io.ReadFull(io.NewSectionReader(file, offset, int64(len(buf))), buf); err != nil {
-		return empty, nil, err
+	if err := read(file); err != nil {
+		return err
 	}
-	return result, buf, ctx.Err()
+	return ctx.Err()
 }

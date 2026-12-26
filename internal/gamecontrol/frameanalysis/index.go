@@ -38,27 +38,42 @@ type File struct {
 }
 
 type Binding struct {
-	Draw         string  `json:"draw"`
-	Slot         string  `json:"slot"`
-	Hash         string  `json:"hash,omitempty"`
-	Original     string  `json:"original_hash,omitempty"`
-	Contaminated bool    `json:"contaminated,omitempty"`
-	Width        uint32  `json:"width,omitempty"`
-	Height       uint32  `json:"height,omitempty"`
-	Format       uint32  `json:"dxgi_format,omitempty"`
-	Mips         uint32  `json:"mips,omitempty"`
-	Fingerprint  string  `json:"fingerprint,omitempty"`
-	Mip          *uint32 `json:"fp_mip,omitempty"`
-	DHash        string  `json:"dhash,omitempty"`
-	Files        []File  `json:"files,omitempty"`
+	Draw         string         `json:"draw"`
+	Slot         string         `json:"slot"`
+	Hash         string         `json:"hash,omitempty"`
+	Original     string         `json:"original_hash,omitempty"`
+	Contaminated bool           `json:"contaminated,omitempty"`
+	Width        uint32         `json:"width,omitempty"`
+	Height       uint32         `json:"height,omitempty"`
+	Format       uint32         `json:"dxgi_format,omitempty"`
+	Mips         uint32         `json:"mips,omitempty"`
+	Constants    *ConstantRange `json:"constants,omitempty"`
+	Fingerprint  string         `json:"fingerprint,omitempty"`
+	Mip          *uint32        `json:"fp_mip,omitempty"`
+	DHash        string         `json:"dhash,omitempty"`
+	Files        []File         `json:"files,omitempty"`
+}
+
+type ConstantRange struct {
+	First uint32 `json:"first"`
+	Count uint32 `json:"count"`
+}
+
+type LogRange struct {
+	Start int64
+	End   int64
 }
 
 type Index struct {
-	Draws  []Draw
-	byID   map[string]int
-	byHash map[string][]int
-	files  map[string]File
-	count  int
+	API        string
+	LogBytes   int64
+	traces     map[string]LogRange
+	multiFrame bool
+	Draws      []Draw
+	byID       map[string]int
+	byHash     map[string][]int
+	files      map[string]File
+	count      int
 }
 
 var errLarge = errors.New("INDEX_LIMIT: narrow the capture to fewer frames or bindings")
@@ -67,15 +82,27 @@ func Parse(ctx context.Context, log io.Reader) (*Index, error) {
 	limit := &io.LimitedReader{R: log, N: 256 << 20}
 	scanner := bufio.NewScanner(limit)
 	scanner.Buffer(make([]byte, 64<<10), 1<<20)
+	var start, end int64
+	scanner.Split(func(data []byte, atEOF bool) (int, []byte, error) {
+		advance, token, err := bufio.ScanLines(data, atEOF)
+		start, end = end, end+int64(advance)
+		return advance, token, err
+	})
 	p := parser{
-		index:  &Index{byID: make(map[string]int), byHash: make(map[string][]int), files: make(map[string]File)},
+		index: &Index{
+			API:    "D3D11",
+			traces: make(map[string]LogRange),
+			byID:   make(map[string]int),
+			byHash: make(map[string][]int),
+			files:  make(map[string]File),
+		},
 		active: make(map[string]Binding),
 	}
 	for scanner.Scan() {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		if err := p.line(scanner.Text()); err != nil {
+		if err := p.line(scanner.Text(), start, end); err != nil {
 			return nil, err
 		}
 	}
@@ -88,7 +115,28 @@ func Parse(ctx context.Context, log io.Reader) (*Index, error) {
 	if len(p.index.Draws) == 0 {
 		return nil, errors.New("NO_DRAWS: no recognizable draw or dispatch in log")
 	}
+	p.index.LogBytes = end
 	return p.index, nil
+}
+
+func (index *Index) TraceRange(id string) (LogRange, bool) {
+	if _, ok := index.byID[id]; !ok {
+		return LogRange{}, false
+	}
+	parent, _, _ := strings.Cut(id, "/")
+	r, ok := index.traces[parent]
+	return r, ok
+}
+
+func (index *Index) RecordDraw(frame, number uint32) (Draw, bool) {
+	// Single-frame shader records use frame 0 on D3D12 and Vulkan and 1 on D3D11.
+	if index.multiFrame {
+		return index.Draw(fmt.Sprintf("%d.%06d", frame, number))
+	}
+	if frame > 1 {
+		return Draw{}, false
+	}
+	return index.Draw(fmt.Sprintf("%06d", number))
 }
 
 func (index *Index) Draw(id string) (Draw, bool) {
@@ -111,6 +159,7 @@ func (d *Draw) bind(b Binding) {
 			if b.Hash != "" && prev.Hash != b.Hash {
 				if prev.Hash != "" {
 					prev.Fingerprint, prev.DHash, prev.Mip = "", "", nil
+					prev.Constants = nil
 					prev.Original = prev.Hash
 				}
 				prev.Hash = b.Hash
