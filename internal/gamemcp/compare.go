@@ -110,14 +110,10 @@ func (r *resources) compareSnapshots(ctx context.Context, owner string, in snaps
 	return out, nil
 }
 
-type drawRef struct {
-	Capture string `json:"capture"`
-	Draw    string `json:"draw"`
-}
 type drawPair struct {
 	listing
-	Before drawRef `json:"before"`
-	After  drawRef `json:"after"`
+	Before gamecontrol.DrawRef `json:"before"`
+	After  gamecontrol.DrawRef `json:"after"`
 }
 type drawDiff struct {
 	Before      frameanalysis.Draw                `json:"before"`
@@ -129,7 +125,7 @@ type drawDiff struct {
 func (r *resources) compareDraws(ctx context.Context, owner string, in drawPair) (drawDiff, error) {
 	var out drawDiff
 	var calls [2]frameanalysis.Draw
-	for i, ref := range []drawRef{in.Before, in.After} {
+	for i, ref := range []gamecontrol.DrawRef{in.Before, in.After} {
 		index, err := r.monitor.Index(ctx, owner, in.Session, ref.Capture)
 		if err != nil {
 			return out, err

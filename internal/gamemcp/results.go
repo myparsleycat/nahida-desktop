@@ -253,6 +253,14 @@ func (r *resources) bindResults(server *mcp.Server) {
 	ownedTool(
 		r,
 		server,
+		"xxmi_diff_cb",
+		"Compare dumped CB bytes from two draws. Capture cb in buf format. Check scope and issues before interpreting values. Optional baseline, repeat and restored references test A/A/B/B/A changes.",
+		true,
+		r.diffCB,
+	)
+	ownedTool(
+		r,
+		server,
 		"xxmi_list_captures",
 		"List finalized captures for this session, latest first. Up to 16 retained for 30 minutes while connected. Expiry removes access and leaves files in place.",
 		true,

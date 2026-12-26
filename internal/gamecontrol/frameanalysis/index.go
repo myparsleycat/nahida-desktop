@@ -152,6 +152,27 @@ func (index *Index) File(id string) (File, bool) {
 	return f, ok
 }
 
+func (d Draw) Binding(slot string) (Binding, bool) {
+	i, ok := slices.BinarySearchFunc(
+		d.Bindings,
+		slot,
+		func(b Binding, s string) int { return strings.Compare(b.Slot, s) },
+	)
+	if !ok {
+		return Binding{}, false
+	}
+	return d.Bindings[i], true
+}
+
+func (b Binding) File(format string) (File, bool) {
+	for _, f := range b.Files {
+		if f.Format == format {
+			return f, true
+		}
+	}
+	return File{}, false
+}
+
 func (d *Draw) bind(b Binding) {
 	b.Draw = d.ID
 	for i, prev := range d.Bindings {

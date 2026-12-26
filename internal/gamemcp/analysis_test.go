@@ -2,6 +2,7 @@ package gamemcp
 
 import (
 	"context"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"net"
@@ -14,6 +15,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"nahida.live/desktop/internal/gamecontrol"
+	"nahida.live/desktop/internal/gamecontrol/frameanalysis"
 	"nahida.live/desktop/internal/gamelink"
 	"nahida.live/desktop/internal/xxmi"
 )
@@ -197,7 +199,14 @@ func TestCaptureAccess(t *testing.T) {
 	}
 	if err := os.WriteFile(
 		filepath.Join(dir, "log.txt"),
-		[]byte("000001 Draw(VertexCount:3, StartVertexLocation:0)\n"),
+		[]byte(`000001 VSSetShader(pVertexShader:0x123) hash=abcd123400001234
+000001 VSSetConstantBuffers1(StartSlot:0, NumBuffers:1)
+       0: resource=0x1 hash=12345678 first_constant=16 num_constants=16
+000001 Draw(VertexCount:3, StartVertexLocation:0)
+000002 VSSetConstantBuffers1(StartSlot:0, NumBuffers:1)
+       0: resource=0x1 hash=12345678 first_constant=32 num_constants=16
+000002 Draw(VertexCount:3, StartVertexLocation:0)
+`),
 		0600,
 	); err != nil {
 		t.Fatal(err)
@@ -224,6 +233,26 @@ func TestCaptureAccess(t *testing.T) {
 	dump := filepath.Join(dir, "000001-vb0=00abcdef.buf")
 	if err := os.WriteFile(dump, []byte{1, 2, 3}, 0600); err != nil {
 		t.Fatal(err)
+	}
+	cb := make([]byte, 768)
+	binary.LittleEndian.PutUint32(cb[16*17+4:], 10)
+	binary.LittleEndian.PutUint32(cb[16*33+4:], 12)
+	for _, draw := range []string{"000001", "000002"} {
+		if err := os.WriteFile(filepath.Join(dir, draw+"-vs-cb0=12345678.buf"), cb, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	query := constantQuery{
+		target:          id,
+		ConstantOptions: frameanalysis.ConstantOptions{Interpretation: "uint32", First: 1},
+		Before:          gamecontrol.ConstantRef{DrawRef: gamecontrol.DrawRef{Capture: out.Capture, Draw: "000001"}},
+		After:           gamecontrol.ConstantRef{DrawRef: gamecontrol.DrawRef{Capture: out.Capture, Draw: "000002"}},
+	}
+	denied(other, "xxmi_diff_cb", query)
+	diff := invoke[frameanalysis.ConstantDiff](t, client, "xxmi_diff_cb", query)
+	if len(diff.Changes) != 1 || diff.Changes[0].Component != "y" || diff.Changes[0].ByteOffset != 20 ||
+		diff.Changes[0].Delta == nil || *diff.Changes[0].Delta != 2 || diff.Buffers[0].Before.Shader != "abcd123400001234" {
+		t.Fatalf("CB window comparison: %+v", diff)
 	}
 	read := resourceQuery{
 		Resource: gamecontrol.Resource{Session: id.Session, Capture: out.Capture, ID: "000001:vb0.buf"},
