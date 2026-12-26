@@ -25,7 +25,7 @@ type analysisStart struct {
 	Frames       uint16   `json:"frames,omitempty" jsonschema:"Number of consecutive frames from 1 to 60, default 1"`
 	Resources    []string `json:"resources,omitempty" jsonschema:"Select ib, vb, cb, texture, rt_uav or depth. Omit for logs only. rt_uav enables both render targets and writable resources."`
 	Formats      []string `json:"formats,omitempty" jsonschema:"Optional buf or txt for buffers and dds for images. Defaults to buf and dds."`
-	Metadata     []string `json:"metadata,omitempty" jsonschema:"Optional bindings metadata for selected buffers. Check supported metadata with xxmi_get_analysis."`
+	Metadata     []string `json:"metadata,omitempty" jsonschema:"Optional bindings for selected buffers and commands for execution traces. Check support with xxmi_get_analysis."`
 	FirstDraw    uint32   `json:"first_draw,omitempty" jsonschema:"First draw to dump, inclusive and one-based, zero for no lower bound"`
 	LastDraw     uint32   `json:"last_draw,omitempty" jsonschema:"Last draw to dump, inclusive, zero for no upper bound"`
 	Shader       string   `json:"shader,omitempty" jsonschema:"Only dump bindings on draws matching this hexadecimal shader hash. Other draws remain in the log."`
@@ -68,6 +68,7 @@ var analysisOptions = [...]string{
 	"buf",
 	"txt",
 	25: "bindings",
+	26: "commands",
 }
 var phases = []string{"idle", "recording", "saving", "complete", "partial", "failed", "cancelled", "external"}
 

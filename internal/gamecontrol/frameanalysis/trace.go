@@ -34,6 +34,9 @@ type TraceOptions struct {
 	Limit    int    `json:"limit,omitempty" jsonschema:"Page size, default 50, maximum 200"`
 }
 type Trace struct {
+	Execution  uint32           `json:"execution,omitempty"`
+	Related    []string         `json:"related_draws,omitempty"`
+	Outcome    string           `json:"original_outcome,omitempty"`
 	API        string           `json:"api"`
 	Draw       string           `json:"draw"`
 	Source     string           `json:"source"`
@@ -45,9 +48,11 @@ type Trace struct {
 	Difference *TraceDifference `json:"first_difference,omitempty"`
 }
 type TraceDifference struct {
-	Before  *TraceEvent    `json:"before,omitempty"`
-	After   *TraceEvent    `json:"after,omitempty"`
-	Binding *BindingChange `json:"binding,omitempty"`
+	BeforeOutcome string         `json:"before_outcome,omitempty"`
+	AfterOutcome  string         `json:"after_outcome,omitempty"`
+	Before        *TraceEvent    `json:"before,omitempty"`
+	After         *TraceEvent    `json:"after,omitempty"`
+	Binding       *BindingChange `json:"binding,omitempty"`
 }
 
 func (o TraceOptions) matches(e TraceEvent) bool {
@@ -139,6 +144,9 @@ func (idx *Index) Trace(ctx context.Context, id string, o TraceOptions, read Rea
 			b.Files = nil
 			out.Observed = append(out.Observed, b)
 		}
+	}
+	if f, found := idx.metadata["commands.jsonl"]; found {
+		return idx.commandTrace(ctx, d, o, f, read, out)
 	}
 	span, ok := idx.TraceRange(id)
 	if !ok {
@@ -263,6 +271,10 @@ func (t *Trace) Compare(other Trace) {
 			t.Difference = &TraceDifference{Before: a, After: b}
 			return
 		}
+	}
+	if t.Outcome != other.Outcome && t.Source == other.Source {
+		t.Difference = &TraceDifference{BeforeOutcome: t.Outcome, AfterOutcome: other.Outcome}
+		return
 	}
 	if changes := (Draw{Bindings: t.Observed}).BindingChanges(Draw{Bindings: other.Observed}); len(changes) > 0 {
 		t.Difference = &TraceDifference{Binding: &changes[0]}
