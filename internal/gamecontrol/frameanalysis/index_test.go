@@ -2,6 +2,7 @@ package frameanalysis
 
 import (
 	"bytes"
+	"io"
 	"strings"
 	"testing"
 )
@@ -96,6 +97,26 @@ func TestConstantBufferWindow(t *testing.T) {
 	}
 	if window := idx.Draws[1].Bindings[0].Constants; window == nil || window.First != 32 || window.Count != 16 {
 		t.Fatalf("wrong shader-visible range: %+v", window)
+	}
+	data := make([]byte, 768)
+	data[256] = 42
+	idx.Attach("000001-vs-cb0=12345678.buf", int64(len(data)))
+	if err := idx.Finalize(); err != nil {
+		t.Fatal(err)
+	}
+	o := BufferOptions{Draw: "000001", Slot: "vs-cb0", Interpretation: "uint32", Count: 32}
+	read := func(_ File, fn func(io.ReaderAt) error) error { return fn(bytes.NewReader(data)) }
+	report, _, err := idx.InspectBuffer(t.Context(), o, read)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(report.Records) != 16 || *report.Records[0][0].Value != 42 {
+		t.Fatalf("ignored logged CB range: %+v", report.Streams)
+	}
+	o.Mode, o.Count = "raw", 1
+	report, _, err = idx.InspectBuffer(t.Context(), o, read)
+	if err != nil || *report.Records[0][0].Value != 0 {
+		t.Fatalf("raw dump must retain file coordinates: %+v %v", report.Streams, err)
 	}
 }
 

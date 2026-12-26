@@ -283,6 +283,7 @@ func TestCaptureAccess(t *testing.T) {
 		captureID: captureID{id, out.Capture},
 		BufferOptions: frameanalysis.BufferOptions{
 			Resource:       "000001:vs-cb0.buf",
+			ByteOffset:     new(uint32),
 			First:          17,
 			Count:          1,
 			Interpretation: "uint32",
@@ -292,6 +293,12 @@ func TestCaptureAccess(t *testing.T) {
 	report := invoke[frameanalysis.BufferReport](t, client, "xxmi_inspect_buffer", inspect)
 	if len(report.Records) != 1 || len(report.Records[0]) != 4 || report.Records[0][1].Bits != "0000000a" {
 		t.Fatalf("CB record: %+v", report)
+	}
+	inspect.ByteOffset = nil
+	inspect.First = 1
+	report = invoke[frameanalysis.BufferReport](t, client, "xxmi_inspect_buffer", inspect)
+	if len(report.Records) != 1 || len(report.Records[0]) != 4 || report.Records[0][1].Bits != "0000000a" {
+		t.Fatalf("CB record relative to the logged window: %+v", report)
 	}
 	diff := invoke[frameanalysis.ConstantDiff](t, client, "xxmi_diff_cb", query)
 	if len(diff.Buffers) != 1 || diff.Buffers[0].After.Native == nil || diff.Buffers[0].After.Scope != "bound" {

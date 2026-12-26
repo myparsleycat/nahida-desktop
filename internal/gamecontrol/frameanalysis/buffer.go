@@ -18,8 +18,8 @@ type BufferOptions struct {
 	Resource       string             `json:"resource,omitempty" jsonschema:"A .buf ID instead of a draw and slot"`
 	Slot           string             `json:"slot,omitempty" jsonschema:"vb0, ib, vs-cb0 or another captured buffer. Omit for all mesh streams."`
 	Mode           string             `json:"mode,omitempty" jsonschema:"mesh, structured, constant, or raw. Defaults to mesh for VB and IB."`
-	Scope          string             `json:"scope,omitempty" jsonschema:"draw (mesh default) or buffer (whole dump)"`
-	First          uint32             `json:"first,omitempty" jsonschema:"Skip indices, vertices or records within scope"`
+	Scope          string             `json:"scope,omitempty" jsonschema:"draw (mesh default) or buffer. Constant mode uses the bound range when known."`
+	First          uint32             `json:"first,omitempty" jsonschema:"Skip indices, vertices or records within scope. Set byte_offset to 0 for dump-relative constant records."`
 	Count          uint32             `json:"count,omitempty" jsonschema:"Maximum records. Mesh defaults to full scope. Other modes default to 16."`
 	Stride         int                `json:"stride,omitempty" jsonschema:"Explicit byte stride of selected slot"`
 	ByteOffset     *uint32            `json:"byte_offset,omitempty" jsonschema:"Explicit byte offset in the selected dump"`
@@ -150,6 +150,18 @@ func (o BufferOptions) layout(api string, b Binding, read ReadBuffer) (meshfmt.L
 	var l meshfmt.Layout
 	if !ok {
 		return l, s, f, errors.New("BUFFER_NOT_DUMPED: capture buf and txt for " + b.Slot)
+	}
+	if o.Mode == "constant" && o.ByteOffset == nil {
+		source := b.ConstantSource(api, f)
+		if source.Missing != "" {
+			return l, s, f, errors.New(source.Missing)
+		}
+		s.Layout = source.Scope
+		if source.Native != nil {
+			s.Layout = "bindings"
+		}
+		s.Stride, s.Offset, s.Available = 16, int(source.Offset), source.Bytes/16
+		return l, s, f, nil
 	}
 	if v := b.Native; v != nil && o.Mode != "raw" {
 		l = meshfmt.Layout{

@@ -31,6 +31,10 @@ Use the actual session and capture handles, then select a draw from `xxmi_search
 | `xxmi_inspect_shader` | Select `stage` and either `draw` or a 16-digit `hash`. Enable `[Hunting] capture_shader_fingerprints=1` before shader creation for original signatures, declarations and operation counts. The `.sfc` record contains no bytecode. Use `resource_slots` for confirmed descriptor mappings. |
 | `xxmi_trace_override` | Select `draw` and `view` (`tree`, `binding_history` or `first_difference`). Provide `compare` with a second capture and draw to compare filtered executions. Events retain sequence and parent indices across pages. `original_outcome` describes the game call even when a linked mod call is selected. |
 
+In constant mode, `first` counts 16-byte registers from the start of the bound range when known, including DX11 ranges recorded in the log. Set `byte_offset=0` to count from the start of the dump. Raw mode uses dump offsets.
+
+Shader hash lookup prefers a matching draw with a shader record. Use `draw` to inspect a specific occurrence. DX11 `uN` slots belong to the compute stage on dispatches and the pixel stage on draws.
+
 Vulkan `ATTRIBUTE` inputs keep their recorded locations unless `semantic_overrides` supplies a slot, location and semantic. A UV outside [0, 1] can be intentional. Compare raw bits for signed zero and nonfinite payloads. Repeated changes and matrix candidates are evidence for further checks. They cannot identify the purpose of a parameter. Legacy DX11 logs expose requested operations. A staged slot or an issued API call does not prove a final GPU binding. Use a matching draw observation and check missing data.
 
 ### Capture lifetime

@@ -25,6 +25,24 @@ type ConstantBuffer struct {
 	Declaration *ShaderResource
 }
 
+func (b Binding) ConstantSource(api string, f File) ConstantSource {
+	s := ConstantSource{API: api, Slot: b.Slot, Resource: f.ID, Scope: "bound", Bytes: f.Bytes, Native: b.Native}
+	if b.Native != nil {
+		s.Offset, s.Bytes = b.Native.Offset, b.Native.Bytes
+	} else if api == "D3D11" {
+		s.Scope = "dump"
+		if b.Constants != nil {
+			s.Scope = "logged_window"
+			s.Offset = int64(b.Constants.First) * 16
+			s.Bytes = int64(b.Constants.Count) * 16
+		}
+	}
+	if s.Offset+s.Bytes > f.Bytes {
+		s.Missing = "INCOMPLETE_WINDOW"
+	}
+	return s
+}
+
 type ConstantOptions struct {
 	Interpretation    string  `json:"interpretation,omitempty" jsonschema:"raw, float32, float4, int32, uint32, matrix4x4 or auto (raw when type is unknown)"`
 	AbsoluteTolerance float64 `json:"absolute_tolerance,omitempty" jsonschema:"Floating point comparisons only. Defaults to zero."`

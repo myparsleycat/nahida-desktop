@@ -43,36 +43,19 @@ func (m *Monitor) ConstantBuffers(
 		if !cb || ref.Slot != "" && ref.Slot != b.Slot || len(stages) > 0 && !slices.Contains(stages, stage) {
 			continue
 		}
-		source := frameanalysis.ConstantSource{Slot: b.Slot, API: idx.API}
+		f, found := b.File("buf")
+		source := b.ConstantSource(idx.API, f)
 		if shader, ok := d.Binding(stage); ok {
 			source.Shader = shader.Hash
 		}
-		f, found := b.File("buf")
 		if !found {
 			source.Missing = "BUFFER_NOT_DUMPED"
 			out[b.Slot] = frameanalysis.ConstantBuffer{Source: source}
 			continue
 		}
-		source.Resource = f.ID
-		source.Bytes = f.Bytes
-		source.Scope = "bound"
-		if b.Native != nil {
-			source.Native = b.Native
-			source.Offset = b.Native.Offset
-			source.Bytes = b.Native.Bytes
-		} else if idx.API == "D3D11" {
-			source.Scope = "dump"
-			if b.Constants != nil {
-				source.Scope = "logged_window"
-				source.Offset = int64(b.Constants.First) * 16
-				source.Bytes = int64(b.Constants.Count) * 16
-			}
-		}
 		start := int64(options.First) * 16
 		size := min(source.Bytes-start, int64(options.Count)*16)
-		if source.Offset+source.Bytes > f.Bytes {
-			source.Missing = "INCOMPLETE_WINDOW"
-		} else if size <= 0 {
+		if source.Missing == "" && size <= 0 {
 			source.Missing = "OUTSIDE_WINDOW"
 		}
 		buf := frameanalysis.ConstantBuffer{Source: source}

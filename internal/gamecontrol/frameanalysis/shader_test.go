@@ -66,11 +66,52 @@ func TestShaderRecords(t *testing.T) {
 			if byHash, err := idx.InspectShader(t.Context(), o, read); err != nil || byHash.Draw != "000001" {
 				t.Fatalf("hash without logged binding: %+v %v", byHash, err)
 			}
+			idx, err = Parse(t.Context(), strings.NewReader(log))
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, refs, _ = strings.Cut(refs, "\n")
+			idx.Attach(name, int64(len(record)))
+			idx.Attach(shaderDraws, int64(len(refs)))
+			for i := range idx.Draws {
+				idx.Draws[i].bind(Binding{Slot: "vs", Hash: report.Hash})
+			}
+			if err = idx.Finalize(); err != nil {
+				t.Fatal(err)
+			}
+			byHash, err := idx.InspectShader(t.Context(), o, read)
+			if err != nil || byHash.Draw != "000002" || byHash.Record != report.Record || byHash.Total != 2 {
+				t.Fatalf("filtered capture: %+v %v", byHash, err)
+			}
 			record = strings.Replace(record, `"stage":0`, `"stage":4`, 1)
-			o.Hash, o.Draw = "", "000001"
+			o.Hash, o.Draw = "", "000002"
 			if _, err = idx.InspectShader(t.Context(), o, read); err == nil {
 				t.Fatal("accepted wrong shader stage")
 			}
 		})
+	}
+}
+
+func TestDX11ShaderUAV(t *testing.T) {
+	idx, err := Parse(t.Context(), strings.NewReader("000001 Dispatch(1, 1, 1)\n000002 Draw(3, 0)\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	idx.Attach("000001-u0=11223344-cs=0000000000001122.buf", 64)
+	idx.Attach("000002-u1=55667788-vs=0000000000003344-ps=0000000000005566.dds", 64)
+	if err = idx.Finalize(); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ draw, stage, slot string }{
+		{"000001", "cs", "u0"}, {"000002", "ps", "u1"}, {"000002", "vs", ""},
+	} {
+		r, err := idx.InspectShader(t.Context(), ShaderOptions{Draw: tc.draw, Stage: tc.stage}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if tc.slot == "" && len(r.Bindings) != 0 ||
+			tc.slot != "" && (len(r.Bindings) != 1 || r.Bindings[0].Slot != tc.slot) {
+			t.Errorf("%s bindings: %+v", tc.stage, r.Bindings)
+		}
 	}
 }

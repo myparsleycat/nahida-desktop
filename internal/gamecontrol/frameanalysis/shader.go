@@ -15,7 +15,7 @@ import (
 type ShaderOptions struct {
 	Draw    string   `json:"draw,omitempty"`
 	Stage   string   `json:"stage" jsonschema:"vs, hs, ds, gs, ps or cs"`
-	Hash    string   `json:"hash,omitempty" jsonschema:"16 hexadecimal digits. Selects the first matching draw."`
+	Hash    string   `json:"hash,omitempty" jsonschema:"16 hexadecimal digits. Prefers a matching draw with a shader record."`
 	Include []string `json:"include,omitempty" jsonschema:"signature, resources, bindings, usage, overrides or draws. Defaults to all."`
 	Offset  int      `json:"offset,omitempty"`
 	Limit   int      `json:"limit,omitempty" jsonschema:"Related draw page size, defaults to 50, maximum 200"`
@@ -128,14 +128,26 @@ func (idx *Index) InspectShader(ctx context.Context, o ShaderOptions, read ReadB
 		b, _ := selected.Binding(o.Stage)
 		hash = b.Hash
 	} else {
+		for _, i := range idx.byHash[hash] {
+			d := idx.Draws[i]
+			b, _ := d.Binding(o.Stage)
+			if b.Hash != hash {
+				continue
+			}
+			if refs[d.ID] != 0 {
+				selected = d
+				break
+			}
+			if selected.ID == "" {
+				selected = d
+			}
+		}
+	}
+	if o.Draw == "" && refs[selected.ID] == 0 && len(refs) != 0 {
 		seen := make(map[uint64]bool)
 		var scanned int64
 		for _, d := range idx.Draws {
 			b, _ := d.Binding(o.Stage)
-			if b.Hash == hash {
-				selected = d
-				break
-			}
 			id := refs[d.ID]
 			if b.Hash != "" || id == 0 || seen[id] {
 				continue
@@ -209,8 +221,13 @@ func (idx *Index) InspectShader(ctx context.Context, o ShaderOptions, read ReadB
 		out.Issues = append(out.Issues, "NO_SHADER_RECORD")
 	}
 	if include("bindings") {
+		uav := "ps"
+		if strings.HasPrefix(selected.Kind, "Dispatch") {
+			uav = "cs"
+		}
 		for _, b := range selected.Bindings {
 			if strings.HasPrefix(b.Slot, o.Stage+"-") ||
+				idx.API == "D3D11" && o.Stage == uav && strings.HasPrefix(b.Slot, "u") ||
 				o.Stage == "vs" && (strings.HasPrefix(b.Slot, "vb") || b.Slot == "ib") ||
 				o.Stage == "ps" && strings.HasPrefix(b.Slot, "o") {
 				out.Bindings = append(out.Bindings, b)
