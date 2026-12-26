@@ -5,6 +5,8 @@ import (
 	"math"
 	"slices"
 	"testing"
+
+	"nahida.live/desktop/internal/meshfmt"
 )
 
 func TestModelViewerFmtAndGeometry(t *testing.T) {
@@ -161,16 +163,16 @@ func TestModelViewerDXGIFormatsAndIndices(t *testing.T) {
 	packed := uint32(1023 | (512 << 10) | (3 << 30))
 	data := make([]byte, 4)
 	binary.LittleEndian.PutUint32(data, packed)
-	values, err := modelViewerReadDXGI(data, 0, "DXGI_FORMAT_R10G10B10A2_UNORM")
+	values, err := meshfmt.Read(data, 0, "DXGI_FORMAT_R10G10B10A2_UNORM")
 	if err != nil || values[0] != 1 || math.Abs(float64(values[1]-float32(512.0/1023.0))) > 1e-6 || values[3] != 1 {
 		t.Fatalf("values=%v err=%v", values, err)
 	}
 	half := []byte{0x00, 0x3c, 0x00, 0xc0}
-	values, err = modelViewerReadDXGI(half, 0, "DXGI_FORMAT_R16G16_FLOAT")
+	values, err = meshfmt.Read(half, 0, "DXGI_FORMAT_R16G16_FLOAT")
 	if err != nil || values[0] != 1 || values[1] != -2 {
 		t.Fatalf("values=%v err=%v", values, err)
 	}
-	indices, err := modelViewerDecodeIndices([]byte{0, 0, 2, 0}, "DXGI_FORMAT_R16_UINT")
+	indices, err := meshfmt.DecodeIndices([]byte{0, 0, 2, 0}, "DXGI_FORMAT_R16_UINT")
 	if err != nil || len(indices) != 2 || indices[1] != 2 {
 		t.Fatalf("indices=%v err=%v", indices, err)
 	}

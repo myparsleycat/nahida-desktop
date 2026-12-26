@@ -1,4 +1,4 @@
-package modelviewer
+package meshfmt
 
 import (
 	"encoding/binary"
@@ -8,65 +8,56 @@ import (
 	"strings"
 )
 
-var modelViewerFormatChannelPattern = regexp.MustCompile(`[RGBA]\d+`)
+var formatChannelPattern = regexp.MustCompile(`[RGBA]\d+`)
 
-func modelViewerFormatComponentCount(format string) int {
+func ComponentCount(format string) int {
 	normalized := strings.TrimPrefix(strings.ToUpper(format), "DXGI_FORMAT_")
-	count := len(modelViewerFormatChannelPattern.FindAllString(normalized, -1))
+	count := len(formatChannelPattern.FindAllString(normalized, -1))
 	if count == 0 {
 		return 1
 	}
 	return count
 }
 
-func modelViewerFormatByteSize(format string) int {
-	upper := strings.ToUpper(format)
-	if upper == "DXGI_FORMAT_R10G10B10A2_UNORM" {
-		return 4
-	}
-	count := modelViewerFormatComponentCount(upper)
-	switch {
-	case strings.Contains(upper, "32"):
-		return count * 4
-	case strings.Contains(upper, "16"):
-		return count * 2
-	case strings.Contains(upper, "8"):
-		return count
-	default:
-		return 0
-	}
+func ByteSize(format string) int {
+	d, _ := Resolve(format)
+	return d.Size
 }
 
-// modelViewerFormatDecoder is a DXGI format resolved once so hot per-vertex
+// Decoder is a DXGI format resolved once so hot per-vertex
 // loops can decode without re-running ToUpper/regex per value.
-type modelViewerFormatDecoder struct {
-	byteSize   int
-	components int
+type Decoder struct {
+	Size       int
+	Components int
 	kind       int
 }
 
 const (
-	modelViewerFormatF32 = iota
-	modelViewerFormatF16
-	modelViewerFormatUnorm16
-	modelViewerFormatUnorm8
-	modelViewerFormatSnorm16
-	modelViewerFormatSnorm8
-	modelViewerFormatUint32
-	modelViewerFormatUint16
-	modelViewerFormatUint8
-	modelViewerFormatSint32
-	modelViewerFormatSint16
-	modelViewerFormatSint8
-	modelViewerFormatR10G10B10A2
+	formatF32 = iota
+	formatF16
+	formatUnorm16
+	formatUnorm8
+	formatSnorm16
+	formatSnorm8
+	formatUint32
+	formatUint16
+	formatUint8
+	formatSint32
+	formatSint16
+	formatSint8
+	formatR10G10B10A2
+	formatPackedUint
 )
 
-func resolveModelViewerFormatDecoder(format string) (modelViewerFormatDecoder, error) {
+func Resolve(format string) (Decoder, error) {
 	upper := strings.ToUpper(format)
-	if upper == "DXGI_FORMAT_R10G10B10A2_UNORM" {
-		return modelViewerFormatDecoder{byteSize: 4, components: 4, kind: modelViewerFormatR10G10B10A2}, nil
+	if strings.TrimPrefix(upper, "DXGI_FORMAT_") == "R10G10B10A2_UNORM" {
+		return Decoder{Size: 4, Components: 4, kind: formatR10G10B10A2}, nil
 	}
-	components := modelViewerFormatComponentCount(upper)
+	if strings.TrimPrefix(upper, "DXGI_FORMAT_") == "R10G10B10A2_UINT" {
+		return Decoder{Size: 4, Components: 4, kind: formatPackedUint}, nil
+	}
+	components := ComponentCount(upper)
 	byteSize := 0
 	switch {
 	case strings.Contains(upper, "32"):
@@ -76,97 +67,102 @@ func resolveModelViewerFormatDecoder(format string) (modelViewerFormatDecoder, e
 	case strings.Contains(upper, "8"):
 		byteSize = components
 	default:
-		return modelViewerFormatDecoder{}, fmt.Errorf("unsupported DXGI format: %s", format)
+		return Decoder{}, fmt.Errorf("unsupported DXGI format: %s", format)
 	}
 	var kind int
 	switch {
 	case strings.Contains(upper, "_FLOAT") && strings.Contains(upper, "32"):
-		kind = modelViewerFormatF32
+		kind = formatF32
 	case strings.Contains(upper, "_FLOAT") && strings.Contains(upper, "16"):
-		kind = modelViewerFormatF16
+		kind = formatF16
 	case strings.Contains(upper, "_UNORM") && strings.Contains(upper, "16"):
-		kind = modelViewerFormatUnorm16
+		kind = formatUnorm16
 	case strings.Contains(upper, "_UNORM") && strings.Contains(upper, "8"):
-		kind = modelViewerFormatUnorm8
+		kind = formatUnorm8
 	case strings.Contains(upper, "_SNORM") && strings.Contains(upper, "16"):
-		kind = modelViewerFormatSnorm16
+		kind = formatSnorm16
 	case strings.Contains(upper, "_SNORM") && strings.Contains(upper, "8"):
-		kind = modelViewerFormatSnorm8
+		kind = formatSnorm8
 	case strings.Contains(upper, "_UINT") && strings.Contains(upper, "32"):
-		kind = modelViewerFormatUint32
+		kind = formatUint32
 	case strings.Contains(upper, "_UINT") && strings.Contains(upper, "16"):
-		kind = modelViewerFormatUint16
+		kind = formatUint16
 	case strings.Contains(upper, "_UINT") && strings.Contains(upper, "8"):
-		kind = modelViewerFormatUint8
+		kind = formatUint8
 	case strings.Contains(upper, "_SINT") && strings.Contains(upper, "32"):
-		kind = modelViewerFormatSint32
+		kind = formatSint32
 	case strings.Contains(upper, "_SINT") && strings.Contains(upper, "16"):
-		kind = modelViewerFormatSint16
+		kind = formatSint16
 	case strings.Contains(upper, "_SINT") && strings.Contains(upper, "8"):
-		kind = modelViewerFormatSint8
+		kind = formatSint8
 	default:
-		return modelViewerFormatDecoder{}, fmt.Errorf("unsupported DXGI format: %s", format)
+		return Decoder{}, fmt.Errorf("unsupported DXGI format: %s", format)
 	}
-	return modelViewerFormatDecoder{byteSize: byteSize, components: components, kind: kind}, nil
+	return Decoder{Size: byteSize, Components: components, kind: kind}, nil
 }
 
-func readModelViewerDecoded(data []byte, offset int, decoder modelViewerFormatDecoder, out []float32) error {
-	if offset < 0 || decoder.byteSize <= 0 || offset+decoder.byteSize > len(data) {
+func (d Decoder) Float32() bool { return d.kind == formatF32 }
+
+func Decode(data []byte, offset int, decoder Decoder, out []float32) error {
+	if offset < 0 || decoder.Size <= 0 || offset > len(data)-decoder.Size || len(out) < decoder.Components {
 		return fmt.Errorf("out-of-bounds read at offset %d", offset)
 	}
 	switch decoder.kind {
-	case modelViewerFormatR10G10B10A2:
+	case formatPackedUint:
+		v := binary.LittleEndian.Uint32(data[offset:])
+		out[0], out[1], out[2], out[3] = float32(v&1023), float32(v>>10&1023), float32(v>>20&1023), float32(v>>30)
+	case formatR10G10B10A2:
 		value := binary.LittleEndian.Uint32(data[offset:])
 		out[0] = float32(value&0x3ff) / 1023
 		out[1] = float32((value>>10)&0x3ff) / 1023
 		out[2] = float32((value>>20)&0x3ff) / 1023
 		out[3] = float32((value>>30)&3) / 3
-	case modelViewerFormatF32:
-		for i := range decoder.components {
+	case formatF32:
+		for i := range decoder.Components {
 			out[i] = math.Float32frombits(binary.LittleEndian.Uint32(data[offset+i*4:]))
 		}
-	case modelViewerFormatF16:
-		for i := range decoder.components {
-			out[i] = modelViewerHalfToFloat(binary.LittleEndian.Uint16(data[offset+i*2:]))
+	case formatF16:
+		for i := range decoder.Components {
+			out[i] = HalfToFloat(binary.LittleEndian.Uint16(data[offset+i*2:]))
 		}
-	case modelViewerFormatUnorm16:
-		for i := range decoder.components {
+	case formatUnorm16:
+		for i := range decoder.Components {
 			out[i] = float32(binary.LittleEndian.Uint16(data[offset+i*2:])) / 65535
 		}
-	case modelViewerFormatUnorm8:
-		for i := range decoder.components {
+	case formatUnorm8:
+		for i := range decoder.Components {
 			out[i] = float32(data[offset+i]) / 255
 		}
-	case modelViewerFormatSnorm16:
-		for i := range decoder.components {
+	case formatSnorm16:
+		for i := range decoder.Components {
 			out[i] = max(-1, float32(int16(binary.LittleEndian.Uint16(data[offset+i*2:])))/32767)
 		}
-	case modelViewerFormatSnorm8:
-		for i := range decoder.components {
+	case formatSnorm8:
+		for i := range decoder.Components {
 			out[i] = max(-1, float32(int8(data[offset+i]))/127)
 		}
-	case modelViewerFormatUint32:
-		for i := range decoder.components {
+	case formatUint32:
+		for i := range decoder.Components {
 			out[i] = float32(binary.LittleEndian.Uint32(data[offset+i*4:]))
 		}
-	case modelViewerFormatUint16:
-		for i := range decoder.components {
+	case formatUint16:
+		for i := range decoder.Components {
 			out[i] = float32(binary.LittleEndian.Uint16(data[offset+i*2:]))
 		}
-	case modelViewerFormatUint8:
-		for i := range decoder.components {
+	case formatUint8:
+		for i := range decoder.Components {
 			out[i] = float32(data[offset+i])
 		}
-	case modelViewerFormatSint32:
-		for i := range decoder.components {
+	case formatSint32:
+		for i := range decoder.Components {
 			out[i] = float32(int32(binary.LittleEndian.Uint32(data[offset+i*4:])))
 		}
-	case modelViewerFormatSint16:
-		for i := range decoder.components {
+	case formatSint16:
+		for i := range decoder.Components {
 			out[i] = float32(int16(binary.LittleEndian.Uint16(data[offset+i*2:])))
 		}
-	case modelViewerFormatSint8:
-		for i := range decoder.components {
+	case formatSint8:
+		for i := range decoder.Components {
 			out[i] = float32(int8(data[offset+i]))
 		}
 	default:
@@ -175,19 +171,19 @@ func readModelViewerDecoded(data []byte, offset int, decoder modelViewerFormatDe
 	return nil
 }
 
-func modelViewerReadDXGI(bytes []byte, offset int, format string) ([]float32, error) {
-	decoder, err := resolveModelViewerFormatDecoder(format)
+func Read(bytes []byte, offset int, format string) ([]float32, error) {
+	decoder, err := Resolve(format)
 	if err != nil {
 		return nil, err
 	}
-	out := make([]float32, decoder.components)
-	if readErr := readModelViewerDecoded(bytes, offset, decoder, out); readErr != nil {
+	out := make([]float32, decoder.Components)
+	if readErr := Decode(bytes, offset, decoder, out); readErr != nil {
 		return nil, readErr
 	}
 	return out, nil
 }
 
-func modelViewerHalfToFloat(value uint16) float32 {
+func HalfToFloat(value uint16) float32 {
 	sign := float32(1)
 	if value&0x8000 != 0 {
 		sign = -1
@@ -206,7 +202,7 @@ func modelViewerHalfToFloat(value uint16) float32 {
 	return sign * float32(math.Ldexp(1, exponent-15)) * (1 + fraction/1024)
 }
 
-func modelViewerDecodeIndices(bytes []byte, format string) ([]uint32, error) {
+func DecodeIndices(bytes []byte, format string) ([]uint32, error) {
 	upper := strings.ToUpper(format)
 	switch {
 	case strings.Contains(upper, "R16_UINT"):

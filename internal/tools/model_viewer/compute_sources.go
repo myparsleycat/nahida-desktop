@@ -9,6 +9,8 @@ import (
 	"os"
 	"slices"
 
+	"nahida.live/desktop/internal/meshfmt"
+
 	"nahida.live/desktop/internal/diskio"
 	"nahida.live/desktop/internal/infra"
 )
@@ -410,7 +412,7 @@ func readModelViewerComputeRecords(
 		for axis := range 7 {
 			var value float32
 			if axis < 4 {
-				value = modelViewerHalfToFloat(binary.LittleEndian.Uint16(record[axis*2:]))
+				value = meshfmt.HalfToFloat(binary.LittleEndian.Uint16(record[axis*2:]))
 			} else {
 				value = float32(int8(record[8+axis-4]))
 			}

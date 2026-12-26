@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"math"
+
+	"nahida.live/desktop/internal/meshfmt"
 )
 
 const (
@@ -184,7 +186,7 @@ func (s *computeSources) packedVertices(
 		record := data[vertex*stride:]
 		at := values[vertex*computePackedVertexFloats:]
 		for axis := range 4 {
-			at[axis] = modelViewerHalfToFloat(binary.LittleEndian.Uint16(record[axis*2:]))
+			at[axis] = meshfmt.HalfToFloat(binary.LittleEndian.Uint16(record[axis*2:]))
 		}
 		for axis := range 3 {
 			at[4+axis] = float32(int8(record[8+axis]))

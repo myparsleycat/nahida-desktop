@@ -291,6 +291,20 @@ func (m *Monitor) Resource(
 	return result, data, nil
 }
 
+func (m *Monitor) InspectBuffer(
+	ctx context.Context,
+	owner, session, capture string,
+	o frameanalysis.BufferOptions,
+) (frameanalysis.BufferReport, []byte, error) {
+	idx, err := m.Index(ctx, owner, session, capture)
+	if err != nil {
+		return frameanalysis.BufferReport{}, nil, err
+	}
+	return idx.InspectBuffer(ctx, o, func(f frameanalysis.File, read func(io.ReaderAt) error) error {
+		return m.readCaptureFile(ctx, owner, session, capture, f, read)
+	})
+}
+
 func (m *Monitor) readCaptureFile(
 	ctx context.Context,
 	owner, session, capture string,

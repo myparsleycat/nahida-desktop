@@ -2,26 +2,14 @@ package modelviewer
 
 import (
 	"fmt"
-	"strconv"
+	"slices"
 	"strings"
+
+	"nahida.live/desktop/internal/meshfmt"
 )
 
-type modelViewerFmtElement struct {
-	SemanticName         string
-	SemanticIndex        int
-	Format               string
-	InputSlot            int
-	AlignedByteOffset    int
-	InputSlotClass       string
-	InstanceDataStepRate int
-}
-
-type modelViewerFmtLayout struct {
-	Stride      int
-	Topology    string
-	IndexFormat string
-	Elements    []modelViewerFmtElement
-}
+type modelViewerFmtElement = meshfmt.Element
+type modelViewerFmtLayout = meshfmt.Layout
 
 // modelViewerLayoutKey is a stable identity for a resolved layout, used to key
 // cached geometry extractions.
@@ -45,86 +33,23 @@ func modelViewerLayoutKey(layout modelViewerFmtLayout) string {
 }
 
 func parseModelViewerFmt(text string, fallbackStride int, fallbackIndexFormat string) (modelViewerFmtLayout, error) {
-	layout := modelViewerFmtLayout{Stride: fallbackStride, Topology: "trianglelist", IndexFormat: fallbackIndexFormat}
-	if layout.IndexFormat == "" {
-		layout.IndexFormat = "DXGI_FORMAT_R32_UINT"
+	if fallbackIndexFormat == "" {
+		fallbackIndexFormat = "DXGI_FORMAT_R32_UINT"
 	}
-	type pendingElement struct {
-		value  modelViewerFmtElement
-		active bool
+	layout, err := meshfmt.Parse(
+		text,
+		meshfmt.Layout{Stride: fallbackStride, Topology: "trianglelist", IndexFormat: fallbackIndexFormat},
+	)
+	if err != nil {
+		return layout, err
 	}
-	current := pendingElement{}
-	appendOffset := 0
-	finish := func() {
-		if !current.active {
-			return
-		}
-		if current.value.Format == "" {
-			current.value.Format = "DXGI_FORMAT_UNKNOWN"
-		}
-		if current.value.InputSlotClass == "" {
-			current.value.InputSlotClass = "per-vertex"
-		}
-		if !strings.EqualFold(current.value.InputSlotClass, "per-instance") {
-			layout.Elements = append(layout.Elements, current.value)
-		}
-		appendOffset = current.value.AlignedByteOffset + modelViewerFormatByteSize(current.value.Format)
-		current = pendingElement{}
-	}
-	for _, raw := range strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n") {
-		line := strings.TrimSpace(raw)
-		if line == "" {
-			continue
-		}
-		switch {
-		case strings.HasPrefix(line, "stride:"):
-			value, err := strconv.Atoi(strings.TrimSpace(strings.TrimPrefix(line, "stride:")))
-			if err != nil {
-				return layout, fmt.Errorf("parse FMT stride: %w", err)
-			}
-			layout.Stride = value
-		case strings.HasPrefix(line, "topology:"):
-			layout.Topology = strings.TrimSpace(strings.TrimPrefix(line, "topology:"))
-		case strings.HasPrefix(line, "format:"):
-			layout.IndexFormat = strings.TrimSpace(strings.TrimPrefix(line, "format:"))
-		case strings.HasPrefix(line, "element["):
-			finish()
-			current.active = true
-		default:
-			if !current.active {
-				continue
-			}
-			key, value, ok := strings.Cut(line, ":")
-			if !ok {
-				continue
-			}
-			key, value = strings.TrimSpace(key), strings.TrimSpace(value)
-			switch key {
-			case "SemanticName":
-				current.value.SemanticName = value
-			case "SemanticIndex":
-				current.value.SemanticIndex, _ = strconv.Atoi(value)
-			case "Format":
-				current.value.Format = value
-			case "InputSlot":
-				current.value.InputSlot, _ = strconv.Atoi(value)
-			case "AlignedByteOffset":
-				if value == "append" {
-					current.value.AlignedByteOffset = appendOffset
-				} else {
-					current.value.AlignedByteOffset, _ = strconv.Atoi(value)
-				}
-			case "InputSlotClass":
-				current.value.InputSlotClass = value
-			case "InstanceDataStepRate":
-				current.value.InstanceDataStepRate, _ = strconv.Atoi(value)
-			}
-		}
-	}
-	finish()
 	if layout.Stride <= 0 {
 		return layout, fmt.Errorf("invalid FMT stride %d", layout.Stride)
 	}
+	layout.Elements = slices.DeleteFunc(
+		layout.Elements,
+		func(e meshfmt.Element) bool { return strings.EqualFold(e.InputSlotClass, "per-instance") },
+	)
 	return layout, nil
 }
 

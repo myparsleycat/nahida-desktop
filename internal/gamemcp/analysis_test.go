@@ -249,6 +249,20 @@ func TestCaptureAccess(t *testing.T) {
 		After:           gamecontrol.ConstantRef{DrawRef: gamecontrol.DrawRef{Capture: out.Capture, Draw: "000002"}},
 	}
 	denied(other, "xxmi_diff_cb", query)
+	inspect := bufferQuery{
+		captureID: captureID{id, out.Capture},
+		BufferOptions: frameanalysis.BufferOptions{
+			Resource:       "000001:vs-cb0.buf",
+			First:          17,
+			Count:          1,
+			Interpretation: "uint32",
+		},
+	}
+	denied(other, "xxmi_inspect_buffer", inspect)
+	report := invoke[frameanalysis.BufferReport](t, client, "xxmi_inspect_buffer", inspect)
+	if len(report.Records) != 1 || len(report.Records[0]) != 4 || report.Records[0][1].Bits != "0000000a" {
+		t.Fatalf("CB record: %+v", report)
+	}
 	diff := invoke[frameanalysis.ConstantDiff](t, client, "xxmi_diff_cb", query)
 	if len(diff.Changes) != 1 || diff.Changes[0].Component != "y" || diff.Changes[0].ByteOffset != 20 ||
 		diff.Changes[0].Delta == nil || *diff.Changes[0].Delta != 2 || diff.Buffers[0].Before.Shader != "abcd123400001234" {

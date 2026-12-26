@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"nahida.live/desktop/internal/meshfmt"
 )
 
 // A small recognition fixture; pose arithmetic is verified independently in the
@@ -833,7 +835,7 @@ func TestPackedDualQuaternionUVStreamEvidence(t *testing.T) {
 			}
 			for vertex, index := range geometry.SourceIndices {
 				for axis := range 2 {
-					want := modelViewerHalfToFloat(binary.LittleEndian.Uint16(base[int(index)*20+tc.want+axis*2:]))
+					want := meshfmt.HalfToFloat(binary.LittleEndian.Uint16(base[int(index)*20+tc.want+axis*2:]))
 					if geometry.Texcoord0[vertex*2+axis] != want {
 						t.Fatal("UV source-index mapping changed")
 					}
@@ -1090,7 +1092,7 @@ func TestPackedDualQuaternionLocalMod(t *testing.T) {
 					index = int(geometry.SourceIndices[vertex])
 				}
 				for axis := range 2 {
-					want := modelViewerHalfToFloat(binary.LittleEndian.Uint16(uv[index*4+axis*2:]))
+					want := meshfmt.HalfToFloat(binary.LittleEndian.Uint16(uv[index*4+axis*2:]))
 					if axis == 1 {
 						want = 1 - want // Mesh construction flips V for renderer textures.
 					}
@@ -1163,7 +1165,7 @@ func TestPackedDualQuaternion24LocalMod(t *testing.T) {
 					index = int(geometry.SourceIndices[vertex])
 				}
 				for axis := range 2 {
-					want := modelViewerHalfToFloat(
+					want := meshfmt.HalfToFloat(
 						binary.LittleEndian.Uint16(base[index*d.Base.Stride+16+axis*2:]),
 					)
 					if axis == 1 {

@@ -250,6 +250,15 @@ type distanceResult struct {
 }
 
 func (r *resources) bindResults(server *mcp.Server) {
+	mcp.AddTool(
+		server,
+		&mcp.Tool{
+			Name:        "xxmi_inspect_buffer",
+			Description: "Inspect captured VB/IB meshes, structured records, constants or raw words. Capture buf and txt. Mesh scope draw resolves indices and base vertex. UV tiling is reported separately. Optional PNG previews use object coordinates.",
+			Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
+		},
+		r.inspectBuffer,
+	)
 	ownedTool(
 		r,
 		server,

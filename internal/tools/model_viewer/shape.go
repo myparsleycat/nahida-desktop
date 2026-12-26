@@ -8,6 +8,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"nahida.live/desktop/internal/meshfmt"
 )
 
 // modelViewerMidpointPairMode blends from the low endpoint below a weight of 0.5
@@ -215,9 +217,9 @@ func readModelViewerSparseShapePositions(
 	for index := begin; index < limit; index++ {
 		vertexID := binary.LittleEndian.Uint32(vertexIDs[index*4:])
 		prior := values[vertexID]
-		prior.x += modelViewerHalfToFloat(binary.LittleEndian.Uint16(deltas[index*12:]))
-		prior.y += modelViewerHalfToFloat(binary.LittleEndian.Uint16(deltas[index*12+2:]))
-		prior.z += modelViewerHalfToFloat(binary.LittleEndian.Uint16(deltas[index*12+4:]))
+		prior.x += meshfmt.HalfToFloat(binary.LittleEndian.Uint16(deltas[index*12:]))
+		prior.y += meshfmt.HalfToFloat(binary.LittleEndian.Uint16(deltas[index*12+2:]))
+		prior.z += meshfmt.HalfToFloat(binary.LittleEndian.Uint16(deltas[index*12+4:]))
 		values[vertexID] = prior
 	}
 	positions := append([]float32(nil), geometry.Position...)

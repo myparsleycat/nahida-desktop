@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"strings"
 
+	"nahida.live/desktop/internal/meshfmt"
+
 	"nahida.live/desktop/internal/diskio"
 	"nahida.live/desktop/internal/platform"
 )
@@ -770,7 +772,7 @@ func readModelViewerEFMIShapeTarget(
 			}
 			target := output[(key.segment.offset+vertex)*modelViewerEFMIDecodedVertex:]
 			for axis := range 3 {
-				delta := modelViewerHalfToFloat(binary.LittleEndian.Uint16(deltas[(entry*3+axis)*2:]))
+				delta := meshfmt.HalfToFloat(binary.LittleEndian.Uint16(deltas[(entry*3+axis)*2:]))
 				value := math.Float32frombits(binary.LittleEndian.Uint32(target[axis*4:])) + delta
 				binary.LittleEndian.PutUint32(target[axis*4:], math.Float32bits(value))
 			}

@@ -10,6 +10,8 @@ import (
 	"regexp"
 	"strings"
 
+	"nahida.live/desktop/internal/meshfmt"
+
 	"github.com/samber/lo"
 
 	"nahida.live/desktop/internal/platform"
@@ -260,15 +262,15 @@ func modelViewerPositionLooksPackedObject(data []byte, stride int) bool {
 	requireW := stride >= modelViewerPackedObjectStride24
 	for vertex := 0; vertex < vertexCount && sampled < sampleCount; vertex += step {
 		offset := vertex * stride
-		x := modelViewerHalfToFloat(binary.LittleEndian.Uint16(data[offset:]))
-		y := modelViewerHalfToFloat(binary.LittleEndian.Uint16(data[offset+2:]))
-		z := modelViewerHalfToFloat(binary.LittleEndian.Uint16(data[offset+4:]))
+		x := meshfmt.HalfToFloat(binary.LittleEndian.Uint16(data[offset:]))
+		y := meshfmt.HalfToFloat(binary.LittleEndian.Uint16(data[offset+2:]))
+		z := meshfmt.HalfToFloat(binary.LittleEndian.Uint16(data[offset+4:]))
 		sampled++
 		if !modelViewerPackedPositionSampleOK(x, y, z) {
 			continue
 		}
 		if requireW {
-			w := modelViewerHalfToFloat(binary.LittleEndian.Uint16(data[offset+6:]))
+			w := meshfmt.HalfToFloat(binary.LittleEndian.Uint16(data[offset+6:]))
 			if math.IsNaN(float64(w)) || math.IsInf(float64(w), 0) ||
 				math.Abs(float64(w-1)) > modelViewerPackedObjectWEpsilon {
 				continue
@@ -772,8 +774,8 @@ func modelViewerPackedUVScore(data []byte, stride, offset int) float64 {
 		if base+4 > len(data) {
 			break
 		}
-		u := modelViewerHalfToFloat(binary.LittleEndian.Uint16(data[base:]))
-		v := modelViewerHalfToFloat(binary.LittleEndian.Uint16(data[base+2:]))
+		u := meshfmt.HalfToFloat(binary.LittleEndian.Uint16(data[base:]))
+		v := meshfmt.HalfToFloat(binary.LittleEndian.Uint16(data[base+2:]))
 		sampled++
 		if math.IsNaN(float64(u)) || math.IsInf(float64(u), 0) ||
 			math.IsNaN(float64(v)) || math.IsInf(float64(v), 0) {
