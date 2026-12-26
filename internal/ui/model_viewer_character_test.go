@@ -2,14 +2,18 @@ package ui
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
 
+	"nahida.live/desktop/internal/appdata"
 	"nahida.live/desktop/internal/db"
+	"nahida.live/desktop/internal/infra"
 	"nahida.live/desktop/internal/mod"
 	"nahida.live/desktop/internal/mod/character"
 	"nahida.live/desktop/internal/platform"
+	"nahida.live/desktop/internal/tools"
 	modelviewer "nahida.live/desktop/internal/tools/model_viewer"
 )
 
@@ -133,6 +137,50 @@ func TestDetectedCharacterDownloadScope(t *testing.T) {
 	v.finishCharacter(load)
 	if got := v.wallpaperSnapshot("").Character; got == nil || *got != *load.saved.Override {
 		t.Fatal("assigning the same character did not enable its assets")
+	}
+}
+
+func TestCharacterDownloadDeniedKeepsCachedData(t *testing.T) {
+	t.Parallel()
+	data, err := appdata.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	download := infra.NewDownload()
+	download.UseClient(infra.NewClientWithOptions(infra.ClientOptions{Transport: infra.BlockedProxyTransport{}}))
+	service := tools.NewWithOptions(tools.Options{Download: download})
+	service.UseAppData(data)
+	t.Cleanup(func() { _ = service.ServiceShutdown() })
+	denied := modelviewer.WithCharacterDownloadApproval(t.Context(), func(context.Context) bool { return false })
+
+	var texture modelviewer.CharacterOriginalTexture
+	texture.Color.File, texture.Color.Size = "textures/missing.webp", 1
+	requests := map[string]originalTextureRequest{"missing": {texture: texture}}
+	_, _, failed, err := loadOriginalTextures(denied, service, nil, requests, false, viewerDownloadRun{})
+	if err != nil || len(failed) != 0 {
+		t.Errorf("declined texture caused a load failure: %v, failed: %v", err, failed)
+	}
+
+	positions := []float32{0, 0, 0, 1, 0, 0, 0, 1, 0}
+	sources := []viewerOriginalSource{{positions: positions}}
+	forms := []string{"sunbringer-adult", "lindverne-sunbringer"}
+	originals := map[string]*modelviewer.CharacterOriginal{
+		forms[1]: {Game: "ZZMI", Parts: []modelviewer.CharacterOriginalPart{{Positions: positions}}},
+	}
+	form, err := findCharacterForm(denied, service, nil, "ZZMI", forms, originals, sources, viewerDownloadRun{})
+	if err != nil || form != forms[1] {
+		t.Errorf("form = %q, %v, want cached %q", form, err, forms[1])
+	}
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	ctx = modelviewer.WithCharacterDownloadApproval(ctx, func(context.Context) bool {
+		cancel()
+		return false
+	})
+	_, err = findCharacterForm(ctx, service, nil, "ZZMI", forms, originals, sources, viewerDownloadRun{})
+	if !errors.Is(err, context.Canceled) {
+		t.Errorf("canceled form lookup returned %v", err)
 	}
 }
 

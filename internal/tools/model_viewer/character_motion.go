@@ -196,6 +196,9 @@ type CharacterFileProgress func(file string, done, size int64, cached bool)
 
 type characterDownloadKey struct{}
 
+// Declining one file cancels its download but still allows other files to be read from the cache.
+var ErrCharacterDownloadDeclined = fmt.Errorf("character download declined: %w", context.Canceled)
+
 func WithCharacterDownloadApproval(ctx context.Context, approve func(context.Context) bool) context.Context {
 	return context.WithValue(ctx, characterDownloadKey{}, approve)
 }
@@ -320,7 +323,10 @@ func (t *Service) cachedCharacterFile(
 
 	// Wait for the viewer before taking the download slot shared by all windows.
 	if approve, _ := ctx.Value(characterDownloadKey{}).(func(context.Context) bool); approve != nil && !approve(ctx) {
-		return nil, context.Canceled
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		return nil, ErrCharacterDownloadDeclined
 	}
 
 	select {

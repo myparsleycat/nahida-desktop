@@ -3,6 +3,7 @@ package ui
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"image"
 	"maps"
@@ -852,6 +853,9 @@ func loadOriginalTextures(
 			if err != nil {
 				if groupCtx.Err() != nil {
 					return groupCtx.Err()
+				}
+				if errors.Is(err, modelviewer.ErrCharacterDownloadDeclined) {
+					return nil
 				}
 				if infra.IsCancellationError(err) {
 					return err

@@ -2,6 +2,7 @@ package ui
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"strings"
@@ -190,6 +191,9 @@ func findCharacterForm(
 			}
 			var err error
 			if original, err = tools.LoadCharacterOriginal(ctx, game, form, run.report); err != nil {
+				if errors.Is(err, modelviewer.ErrCharacterDownloadDeclined) {
+					continue
+				}
 				return "", fmt.Errorf("original of form %s: %w", form, err)
 			}
 			originals[form] = original

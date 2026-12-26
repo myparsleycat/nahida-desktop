@@ -1,11 +1,38 @@
 package modelviewer
 
 import (
+	"context"
 	"image"
 	"image/color"
 	"slices"
 	"testing"
+
+	"nahida.live/desktop/internal/appdata"
+	"nahida.live/desktop/internal/infra"
 )
+
+func TestLayerOriginalEyesKeepsPartWhenDownloadDeclined(t *testing.T) {
+	t.Parallel()
+	data, err := appdata.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	download := infra.NewDownload()
+	download.UseClient(infra.NewClientWithOptions(infra.ClientOptions{Transport: infra.BlockedProxyTransport{}}))
+	service := NewWithOptions(Options{Download: download})
+	service.UseAppData(data)
+	t.Cleanup(func() { _ = service.Shutdown() })
+	ctx := WithCharacterDownloadApproval(t.Context(), func(context.Context) bool { return false })
+	original := &CharacterOriginal{Parts: []CharacterOriginalPart{{
+		eyeColumns: []uint8{0},
+		Textures: map[string]CharacterOriginalTexture{
+			zenlessEyeColorSlot: {Color: characterFileEntry{File: "textures/eye.webp", Size: 1}},
+		},
+	}}}
+	if err := service.layerOriginalEyes(ctx, original, nil); err != nil || len(original.Parts) != 1 {
+		t.Fatalf("declined eye map: %d parts, %v", len(original.Parts), err)
+	}
+}
 
 // A translucent eye piece moves to its own part with the vertices, weights and shape key offsets of its triangles,
 // so a blink still closes it.
