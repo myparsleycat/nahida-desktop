@@ -73,6 +73,7 @@ type Index struct {
 	byID       map[string]int
 	byHash     map[string][]int
 	files      map[string]File
+	metadata   map[string]File
 	count      int
 }
 
@@ -198,6 +199,13 @@ func (d *Draw) bind(b Binding) {
 }
 
 func (index *Index) Attach(name string, size int64) {
+	if MetadataName(name) {
+		if index.metadata == nil {
+			index.metadata = make(map[string]File)
+		}
+		index.metadata[name] = File{Name: name, Bytes: size}
+		return
+	}
 	if strings.ContainsAny(name, `/\:`) {
 		return
 	}

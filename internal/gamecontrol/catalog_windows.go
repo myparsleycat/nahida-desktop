@@ -121,8 +121,8 @@ func verifyLinks(ctx context.Context, root *os.Root, file *os.File) error {
 	if info.NumberOfLinks == 1 {
 		return nil
 	}
-	if filepath.Base(file.Name()) == "log.txt" {
-		return errors.New("UNTRUSTED_CAPTURE: linked log")
+	if name := filepath.Base(file.Name()); name == "log.txt" || frameanalysis.MetadataName(name) {
+		return errors.New("UNTRUSTED_CAPTURE: linked log or metadata")
 	}
 	id, err := platform.FileIdentity(file)
 	if err != nil {
@@ -289,6 +289,20 @@ func (m *Monitor) Resource(
 		return empty, nil, err
 	}
 	return result, data, nil
+}
+
+func (m *Monitor) InspectShader(
+	ctx context.Context,
+	owner, session, capture string,
+	o frameanalysis.ShaderOptions,
+) (frameanalysis.ShaderReport, error) {
+	idx, err := m.Index(ctx, owner, session, capture)
+	if err != nil {
+		return frameanalysis.ShaderReport{}, err
+	}
+	return idx.InspectShader(ctx, o, func(f frameanalysis.File, read func(io.ReaderAt) error) error {
+		return m.readCaptureFile(ctx, owner, session, capture, f, read)
+	})
 }
 
 func (m *Monitor) InspectBuffer(

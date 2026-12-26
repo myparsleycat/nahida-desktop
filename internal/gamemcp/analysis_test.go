@@ -249,6 +249,16 @@ func TestCaptureAccess(t *testing.T) {
 		After:           gamecontrol.ConstantRef{DrawRef: gamecontrol.DrawRef{Capture: out.Capture, Draw: "000002"}},
 	}
 	denied(other, "xxmi_diff_cb", query)
+	shader := shaderQuery{
+		captureID:     captureID{id, out.Capture},
+		ShaderOptions: frameanalysis.ShaderOptions{Stage: "vs", Hash: "abcd123400001234"},
+	}
+	denied(other, "xxmi_inspect_shader", shader)
+	observation := invoke[frameanalysis.ShaderReport](t, client, "xxmi_inspect_shader", shader)
+	if observation.Total != 2 || observation.Draw != "000001" || len(observation.Bindings) == 0 ||
+		observation.Record != "" {
+		t.Fatalf("legacy shader observation: %+v", observation)
+	}
 	inspect := bufferQuery{
 		captureID: captureID{id, out.Capture},
 		BufferOptions: frameanalysis.BufferOptions{
