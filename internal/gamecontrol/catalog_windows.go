@@ -291,6 +291,21 @@ func (m *Monitor) Resource(
 	return result, data, nil
 }
 
+func (m *Monitor) TraceOverride(
+	ctx context.Context,
+	owner, session string,
+	ref DrawRef,
+	o frameanalysis.TraceOptions,
+) (frameanalysis.Trace, error) {
+	idx, err := m.Index(ctx, owner, session, ref.Capture)
+	if err != nil {
+		return frameanalysis.Trace{}, err
+	}
+	return idx.Trace(ctx, ref.Draw, o, func(f frameanalysis.File, read func(io.ReaderAt) error) error {
+		return m.readCaptureFile(ctx, owner, session, ref.Capture, f, read)
+	})
+}
+
 func (m *Monitor) InspectShader(
 	ctx context.Context,
 	owner, session, capture string,

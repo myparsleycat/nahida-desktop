@@ -254,6 +254,18 @@ func TestCaptureAccess(t *testing.T) {
 		ShaderOptions: frameanalysis.ShaderOptions{Stage: "vs", Hash: "abcd123400001234"},
 	}
 	denied(other, "xxmi_inspect_shader", shader)
+	trace := traceQuery{
+		target:       id,
+		DrawRef:      query.Before.DrawRef,
+		Compare:      &query.After.DrawRef,
+		TraceOptions: frameanalysis.TraceOptions{Slot: "vs-cb0"},
+	}
+	denied(other, "xxmi_trace_override", trace)
+	changes := invoke[frameanalysis.Trace](t, client, "xxmi_trace_override", trace)
+	if changes.Source != "draw" || changes.Difference == nil || changes.Difference.Binding == nil ||
+		changes.Difference.Binding.Before.Slot != "vs-cb0" {
+		t.Fatalf("draw-only fallback: %+v", changes)
+	}
 	observation := invoke[frameanalysis.ShaderReport](t, client, "xxmi_inspect_shader", shader)
 	if observation.Total != 2 || observation.Draw != "000001" || len(observation.Bindings) == 0 ||
 		observation.Record != "" {

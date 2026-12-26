@@ -258,6 +258,14 @@ func (r *resources) bindResults(server *mcp.Server) {
 	ownedTool(
 		r,
 		server,
+		"xxmi_trace_override",
+		"Trace commands on a captured draw. Legacy DX11 logs show requested bindings, not confirmed outcomes. Use compare with a second capture and draw to find the first difference.",
+		true,
+		r.traceOverride,
+	)
+	ownedTool(
+		r,
+		server,
 		"xxmi_inspect_shader",
 		"Inspect the original shader signature, declared resources, observed bindings and related draws. Select stage and either draw or hash. Full features require capture_shader_fingerprints=1 before shader creation. Records do not contain shader code.",
 		true,
