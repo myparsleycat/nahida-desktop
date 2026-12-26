@@ -22,6 +22,7 @@ type toggleLockGameLink interface {
 
 type ToggleLockTarget struct {
 	Session   gamelink.SessionID
+	Locks     *gamelink.ToggleLockSnapshot
 	Game      string
 	Directory string
 }
@@ -47,7 +48,9 @@ func (m *Mod) ToggleLockTargets(root string) []ToggleLockTarget {
 		if game == "." {
 			game = state.Importer
 		}
-		targets = append(targets, ToggleLockTarget{Session: state.Session, Game: game, Directory: directory})
+		targets = append(targets, ToggleLockTarget{
+			Session: state.Session, Game: game, Directory: directory, Locks: state.ToggleLocks,
+		})
 	}
 	return targets
 }
@@ -92,9 +95,10 @@ func (m *Mod) SetToggleLock(
 				return gamelink.ToggleLockApplied{}, errors.New("mod is outside the selected importer")
 			}
 			if unlockDirectory != "" {
-				if locked || !filepath.IsLocal(unlockDirectory) ||
-					!platform.SameOrChildPath(unlockDirectory, directory) {
-					return gamelink.ToggleLockApplied{}, errors.New("unlock directory must contain the selected mod")
+				if locked || !filepath.IsLocal(unlockDirectory) || unlockDirectory == "." ||
+					(!platform.SameOrChildPath(unlockDirectory, directory) &&
+						!platform.SameOrChildPath(directory, unlockDirectory)) {
+					return gamelink.ToggleLockApplied{}, errors.New("unlock directory must overlap the selected mod")
 				}
 				directory = unlockDirectory
 			}

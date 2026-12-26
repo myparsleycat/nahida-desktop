@@ -89,44 +89,40 @@ type resolvedActiveMods struct {
 }
 
 func (o *GameOverlay) resolveActiveMods(
-	ctx context.Context, importerFolder, modRoot string, reply gamelink.ActiveModsReply,
+	ctx context.Context, importerFolder, modRoot string, reply gamelink.ActiveModsReply, listings [2]*mod.FolderGroup,
 ) (resolvedActiveMods, error) {
 	out := resolvedActiveMods{modSet: map[string]bool{}}
 	if modRoot == "" {
 		return out, nil
 	}
 
-	logicalRoot, _ := gamelink.ImporterRelativePath(importerFolder, modRoot)
-	var lookupErr error
+	inis := make([]string, 0, len(reply.Mods))
+	for _, item := range reply.Mods {
+		inis = append(inis, item.IniPath)
+	}
+	for _, conflict := range reply.Conflicts {
+		inis = append(inis, conflict.IniPaths...)
+	}
+	owners, lookupErr := o.app.deps.Mod.INIOwners(ctx, importerFolder, modRoot, inis, listings[:]...)
 	groupCache := map[string][]mod.ModInfo{}
 	lookupMod := func(relIni string) (mod.ModInfo, bool) {
-		absIni := resolveGameLinkModPath(importerFolder, modRoot, logicalRoot, relIni)
-		if absIni == "" {
+		owner := owners[relIni]
+		if owner.Path == "" {
 			return mod.ModInfo{}, false
 		}
-		dir := filepath.Dir(absIni)
-		for current := dir; platform.SameOrChildPath(modRoot, current) && !platform.SamePathFold(modRoot, current); {
-			parent := filepath.Dir(current)
-			key := platform.PathFoldKey(parent)
-			mods, cached := groupCache[key]
-			if !cached {
-				group, err := o.app.deps.Mod.GetMods(ctx, parent)
-				if err == nil {
-					mods = group.Mods
-				} else if lookupErr == nil {
-					lookupErr = fmt.Errorf("read mod folder %q: %w", parent, err)
-				}
-				groupCache[key] = mods
+		parent := filepath.Dir(owner.Path)
+		key := platform.PathFoldKey(parent)
+		mods, cached := groupCache[key]
+		if !cached {
+			group, err := o.app.deps.Mod.GetMods(ctx, parent)
+			if err == nil {
+				mods = group.Mods
+			} else if lookupErr == nil {
+				lookupErr = fmt.Errorf("read mod folder %q: %w", parent, err)
 			}
-			if info, ok := findModInfo(mods, current); ok {
-				return info, true
-			}
-			if parent == current {
-				break
-			}
-			current = parent
+			groupCache[key] = mods
 		}
-		return mod.ModInfo{}, false
+		return findModInfo(mods, owner.Path)
 	}
 
 	for _, item := range reply.Mods {
@@ -162,29 +158,6 @@ func (o *GameOverlay) resolveActiveMods(
 		}
 	}
 	return out, lookupErr
-}
-
-func resolveGameLinkModPath(importerFolder, modRoot, logicalRoot, path string) string {
-	if path == "" {
-		return ""
-	}
-	if !filepath.IsAbs(path) {
-		if importerFolder == "" || !filepath.IsLocal(path) {
-			return ""
-		}
-		path = filepath.Join(importerFolder, path)
-	}
-	if platform.SameOrChildPath(modRoot, path) {
-		return filepath.Clean(path)
-	}
-	if logicalRoot == "" {
-		return ""
-	}
-	relative, err := filepath.Rel(filepath.Join(importerFolder, logicalRoot), path)
-	if err != nil || !filepath.IsLocal(relative) {
-		return ""
-	}
-	return filepath.Join(modRoot, relative)
 }
 
 func (o *GameOverlay) onScreenSidebarButton() *fairy.El {

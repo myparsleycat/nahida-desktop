@@ -2,7 +2,6 @@ package ui
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"path/filepath"
 	"slices"
@@ -10,8 +9,8 @@ import (
 	"github.com/myparsleycat/fairy"
 	"github.com/myparsleycat/fairy/icons/lucide"
 	"github.com/myparsleycat/fairy/kit"
+	"github.com/myparsleycat/fairy/svg"
 
-	"nahida.live/desktop/internal/gamelink"
 	"nahida.live/desktop/internal/mod"
 	"nahida.live/desktop/internal/platform"
 )
@@ -20,8 +19,6 @@ const modToggleLockText = "page.mod.toggle-lock."
 
 type modToggleLockSession struct {
 	target  mod.ToggleLockTarget
-	locked  []string
-	ready   bool
 	pending bool
 }
 
@@ -56,11 +53,10 @@ func (s *Shell) refreshModToggleLocks() {
 						platform.SamePathFold(session.target.Directory, target.Directory)
 				})
 				if index >= 0 {
+					m.toggleLockSessions[index].target = target
 					sessions = append(sessions, m.toggleLockSessions[index])
 				} else {
-					session := &modToggleLockSession{target: target}
-					sessions = append(sessions, session)
-					s.loadModToggleLocks(session)
+					sessions = append(sessions, &modToggleLockSession{target: target})
 				}
 			}
 			m.toggleLockSessions = sessions
@@ -69,12 +65,13 @@ func (s *Shell) refreshModToggleLocks() {
 }
 
 func (s *Shell) loadModToggleLocks(session *modToggleLockSession) {
-	if session.ready || session.pending {
+	if session.pending {
 		return
 	}
 	session.pending = true
+	id := session.target.Session
 	s.backgroundRead(func(ctx context.Context) {
-		locked, err := s.deps.Mod.GetToggleLocks(ctx, session.target.Session)
+		_, err := s.deps.Mod.GetToggleLocks(ctx, id)
 		fairy.Go(func() {
 			if !slices.Contains(s.mods.toggleLockSessions, session) {
 				return
@@ -82,41 +79,61 @@ func (s *Shell) loadModToggleLocks(session *modToggleLockSession) {
 			session.pending = false
 			if err != nil {
 				s.modError(err, "get-toggle-locks", map[string]any{"pid": session.target.Session.PID})
-				return
 			}
-			session.locked, session.ready = locked, true
 		})
 	})
 }
 
-func (session *modToggleLockSession) isLocked(directory string) bool {
-	return session.ready && slices.ContainsFunc(session.locked, func(locked string) bool {
-		return platform.SameOrChildPath(locked, directory)
-	})
+func (session *modToggleLockSession) icon(directory string) *svg.Vector {
+	snapshot := session.target.Locks
+	if snapshot == nil || snapshot.Failed && snapshot.ReceiveSequence == 0 {
+		return lucide.RefreshCw
+	}
+	icon := lucide.LockOpen
+	for _, locked := range snapshot.Directories {
+		if platform.SameOrChildPath(locked, directory) {
+			return lucide.Lock
+		}
+		if platform.SameOrChildPath(directory, locked) {
+			icon = lucide.FolderLock
+		}
+	}
+	return icon
 }
 
-func (s *Shell) modToggleLocked(path string) bool {
+func (s *Shell) modToggleLockIcon(path string) *svg.Vector {
 	m := &s.mods
 	if len(m.toggleLockSessions) == 0 {
-		return false
+		return lucide.LockOpen
 	}
 	relative, err := filepath.Rel(m.toggleLockRoot, path)
 	if err != nil || relative == "." || !filepath.IsLocal(relative) {
-		return false
+		return lucide.LockOpen
 	}
-	return slices.ContainsFunc(m.toggleLockSessions, func(session *modToggleLockSession) bool {
-		return session.isLocked(filepath.Join(session.target.Directory, relative))
-	})
+	icon := lucide.LockOpen
+	for _, session := range m.toggleLockSessions {
+		switch session.icon(filepath.Join(session.target.Directory, relative)) {
+		case lucide.Lock:
+			return lucide.Lock
+		case lucide.FolderLock:
+			icon = lucide.FolderLock
+		}
+	}
+	return icon
 }
 
 func (s *Shell) modToggleLockButton(info mod.ModInfo) *fairy.El {
 	item := s.modToggleLockMenuItem(info)
 	label := item.Label
-	switch {
-	case item.Loading:
+	if item.Loading {
 		label = T(modToggleLockText + "loading")
-	case item.Icon == lucide.Lock:
-		label = T(modToggleLockText + "active")
+	} else if item.Checkbox || len(item.Submenu) > 0 {
+		switch item.Icon {
+		case lucide.Lock:
+			label = T(modToggleLockText + "active")
+		case lucide.FolderLock:
+			label = T(modToggleLockText + "partial")
+		}
 	}
 	button := kit.IconButton(item.Icon, item.OnClick, kit.Small, kit.Disabled(item.Disabled),
 		kit.Loading(item.Loading), kit.Tooltip(label)).Label(label)
@@ -145,11 +162,7 @@ func (s *Shell) modToggleLockMenuItem(info mod.ModInfo) kit.MenuItem {
 		if len(items) == 1 {
 			return items[0]
 		}
-		icon := lucide.LockOpen
-		if s.modToggleLocked(info.Path) {
-			icon = lucide.Lock
-		}
-		return kit.MenuItem{Label: title, Icon: icon, Submenu: items}
+		return kit.MenuItem{Label: title, Icon: s.modToggleLockIcon(info.Path), Submenu: items}
 	}
 	reason := "connection-required"
 	if !info.IsEnabled {
@@ -166,43 +179,48 @@ func (s *Shell) modToggleLockMenuItem(info mod.ModInfo) kit.MenuItem {
 func (s *Shell) modToggleLockSessionItem(
 	info mod.ModInfo, session *modToggleLockSession, relative, label string,
 ) kit.MenuItem {
+	directory := filepath.Join(session.target.Directory, relative)
 	item := kit.MenuItem{
-		Label: label, Icon: lucide.LockOpen, Checkbox: true, Disabled: session.pending, Loading: session.pending,
+		Label: label, Icon: session.icon(directory), Disabled: session.pending, Loading: session.pending,
 	}
-	if !session.ready {
-		if session.pending {
+	snapshot := session.target.Locks
+	if snapshot == nil || snapshot.Failed {
+		if snapshot == nil || session.pending {
+			item.Disabled, item.Loading = true, true
 			item.Preview = func() *fairy.El { return fairy.Text(T(modToggleLockText + "loading")).W(240).Pad(8) }
 		} else {
 			item.Label = T(modToggleLockText+"retry", "label", label)
-			item.Checkbox = false
 			item.OnClick = func() { s.loadModToggleLocks(session) }
 		}
 		return item
 	}
 
-	directory := filepath.Join(session.target.Directory, relative)
-	var lockItems []kit.MenuItem
-	var inherited bool
-	for _, locked := range session.locked {
-		if platform.SamePathFold(locked, directory) {
-			item.Checked = true
-			item.Icon = lucide.Lock
-		} else if platform.SameOrChildPath(locked, directory) {
-			inherited = true
-		} else {
-			continue
+	if item.Icon != lucide.LockOpen {
+		for _, locked := range snapshot.Directories {
+			if platform.SamePathFold(locked, directory) {
+				item.Checked = true
+			} else if !platform.SameOrChildPath(locked, directory) && !platform.SameOrChildPath(directory, locked) {
+				continue
+			}
+			item.Submenu = append(item.Submenu, kit.MenuItem{
+				Label: locked, Icon: lucide.Lock, Checkbox: true, Checked: true,
+				Preview: func() *fairy.El { return fairy.Text(T(modToggleLockText + "unlock-folder")).W(240).Pad(8) },
+				OnClick: func() { s.setModToggleLock(info.Path, session, locked, false) },
+			})
 		}
-		lockItems = append(lockItems, kit.MenuItem{
-			Label: locked, Icon: lucide.Lock, Checkbox: true, Checked: true,
-			Preview: func() *fairy.El { return fairy.Text(T(modToggleLockText + "unlock-folder")).W(240).Pad(8) },
-			OnClick: func() { s.setModToggleLock(info.Path, session, locked, false) },
-		})
-	}
-	if inherited {
-		return kit.MenuItem{
-			Label: label, Icon: lucide.Lock, Submenu: lockItems, Disabled: session.pending, Loading: session.pending,
+		if item.Icon == lucide.FolderLock {
+			item.Submenu = append(item.Submenu, kit.MenuItem{
+				Label: T(modToggleLockText + "lock-all"), Icon: lucide.Lock, Disabled: !info.IsEnabled,
+				OnClick: func() { s.setModToggleLock(info.Path, session, "", true) },
+			})
 		}
+		if !item.Checked || len(item.Submenu) > 1 {
+			item.Checked = false
+			return item
+		}
+		item.Submenu = nil
 	}
+	item.Checkbox = true
 	description := "description"
 	if !info.IsEnabled && !item.Checked {
 		item.Disabled = true
@@ -217,12 +235,14 @@ func (s *Shell) modToggleLockSessionItem(
 }
 
 func (s *Shell) setModToggleLock(path string, session *modToggleLockSession, directory string, locked bool) {
-	if !session.ready || session.pending || !slices.Contains(s.mods.toggleLockSessions, session) {
+	if session.target.Locks == nil || session.target.Locks.Failed || session.pending ||
+		!slices.Contains(s.mods.toggleLockSessions, session) {
 		return
 	}
 	session.pending = true
+	id := session.target.Session
 	s.backgroundRead(func(ctx context.Context) {
-		applied, err := s.deps.Mod.SetToggleLock(ctx, session.target.Session, path, directory, locked)
+		_, err := s.deps.Mod.SetToggleLock(ctx, id, path, directory, locked)
 		fairy.Go(func() {
 			if !slices.Contains(s.mods.toggleLockSessions, session) {
 				return
@@ -231,17 +251,6 @@ func (s *Shell) setModToggleLock(path string, session *modToggleLockSession, dir
 			if err != nil {
 				s.modError(err, "set-toggle-lock", map[string]any{"path": path, "pid": session.target.Session.PID})
 				s.toasts.Show(kit.ToastError, T(modToggleLockText+"save-failed"), "")
-				session.ready = false
-				if !errors.Is(err, gamelink.ErrNotConnected) {
-					s.loadModToggleLocks(session)
-				}
-				return
-			}
-			session.locked = slices.DeleteFunc(session.locked, func(directory string) bool {
-				return platform.SamePathFold(directory, applied.Directory)
-			})
-			if applied.Locked {
-				session.locked = append(session.locked, applied.Directory)
 			}
 		})
 	})

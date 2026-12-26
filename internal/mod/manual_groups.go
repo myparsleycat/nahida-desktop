@@ -31,9 +31,9 @@ func (m *Mod) SetManualSubGroup(ctx context.Context, modPath string, enabled boo
 	}
 
 	m.mu.Lock()
-	defer m.mu.Unlock()
 	groups, err := m.loadManualSubGroups(ctx)
 	if err != nil {
+		m.mu.Unlock()
 		return err
 	}
 	current := make(map[string]struct{}, len(groups[game.ID]))
@@ -56,10 +56,13 @@ func (m *Mod) SetManualSubGroup(ctx context.Context, modPath string, enabled boo
 		groups[game.ID] = next
 	}
 	err = m.saveManualSubGroups(ctx, groups)
-	if err == nil {
-		m.wuwaFolderChanged(modPath)
+	m.mu.Unlock()
+	if err != nil {
+		return err
 	}
-	return err
+	m.wuwaFolderChanged(modPath)
+	m.emitEvent(EventExpandedGroupsChanged)
+	return nil
 }
 
 func (m *Mod) GetManualSubGroups(

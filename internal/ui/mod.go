@@ -183,6 +183,7 @@ func newModScreen() modScreen {
 
 func (s *Shell) registerModEvents(on func(string, func([]any))) {
 	on(gamelink.EventState, func([]any) { s.refreshModToggleLocks() })
+	on(gamelink.EventToggleLocks, func([]any) { s.refreshModToggleLocks() })
 	on("mod:update-game", func([]any) { s.scheduleModRefresh(true) })
 	on("mod:update-mods", func([]any) { s.scheduleModRefresh(false) })
 	on(mod.EventExpandedGroupsChanged, func([]any) {

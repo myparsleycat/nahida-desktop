@@ -3,6 +3,8 @@ package ui
 import (
 	"context"
 	"fmt"
+	"maps"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"time"
@@ -11,6 +13,8 @@ import (
 
 	"nahida.live/desktop/internal/gamelink"
 	"nahida.live/desktop/internal/infra"
+	"nahida.live/desktop/internal/mod"
+	"nahida.live/desktop/internal/platform"
 )
 
 const (
@@ -20,6 +24,7 @@ const (
 )
 
 type overlayLiveRefresh struct {
+	listings   [2]*mod.FolderGroup
 	post       func(func())
 	timer      *time.Timer
 	generation uint64
@@ -28,22 +33,22 @@ type overlayLiveRefresh struct {
 }
 
 type overlayLiveResult struct {
-	snapshot          *activeModsSnapshot
-	active            resolvedActiveMods
-	bindings          []gamelink.KeyBinding
-	lockedDirectories []string
+	owners   map[string]mod.INIOwner
+	snapshot *activeModsSnapshot
+	active   resolvedActiveMods
+	bindings []gamelink.KeyBinding
 }
 
 func (o *GameOverlay) resetLiveResults() {
+	o.live.listings = [2]*mod.FolderGroup{}
 	o.active = overlayActive{}
-	o.keys.loaded, o.keys.loading, o.keys.bindings, o.keys.lockedDirectories = false, false, nil, nil
+	o.keys.loaded, o.keys.loading, o.keys.bindings, o.keys.owners = false, false, nil, nil
 }
 
 func (o *GameOverlay) activeModsChanged() {
 	o.active.snapshot = nil
-	if o.tab == gameOverlayTabMods {
-		o.refreshLive()
-	}
+	o.keys.owners = nil
+	o.refreshLive()
 }
 
 func (o *GameOverlay) refreshLive() {
@@ -81,6 +86,19 @@ func (o *GameOverlay) liveInterval() time.Duration {
 	return 0
 }
 
+func (o *GameOverlay) currentListings() [2]*mod.FolderGroup {
+	var listings [2]*mod.FolderGroup
+	if group := o.mods.listing; group != nil &&
+		(o.mods.group == gameOverlayOnScreenGroup || platform.SamePathFold(group.Path, o.mods.group)) {
+		listings[0] = group
+	}
+	if main := o.app.main; main != nil && main.mods.gameID == o.game.ID && main.mods.group != nil &&
+		main.mods.listing != nil && platform.SamePathFold(main.mods.listing.Path, main.mods.group.Path) {
+		listings[1] = main.mods.listing
+	}
+	return listings
+}
+
 func (o *GameOverlay) startLiveRead() {
 	live := &o.live
 	if live.inFlight || o.liveInterval() == 0 {
@@ -88,9 +106,17 @@ func (o *GameOverlay) startLiveRead() {
 	}
 	live.inFlight = true
 	generation, tab, post := live.generation, o.tab, live.post
+	listings := o.currentListings()
+	if live.listings != listings {
+		live.listings = listings
+		o.active.snapshot = nil
+		o.keys.owners = nil
+	}
 	previous := o.active.snapshot
 	importerFolder, modRoot := o.link.Info.ImporterFolder, o.game.ModFolderPath
 	request, canLock := o.opts.Request, o.supportsToggleLock()
+	locks := o.link.ToggleLocks
+	owners := o.keys.owners
 	var message gamelink.Message = gamelink.GetActiveMods{WindowFrames: gameOverlayActiveWindow}
 	if tab == gameOverlayTabKeys {
 		message = gamelink.GetKeyBindings{ActiveOnly: o.keys.activeOnly, WindowFrames: gameOverlayActiveWindow}
@@ -111,17 +137,28 @@ func (o *GameOverlay) startLiveRead() {
 					snapshot := snapshotActiveMods(active)
 					if !previous.equal(snapshot) {
 						result.snapshot = snapshot
-						result.active, err = o.resolveActiveMods(o.ctx, importerFolder, modRoot, active)
+						result.active, err = o.resolveActiveMods(o.ctx, importerFolder, modRoot, active, listings)
 					}
 				case tab == gameOverlayTabKeys && isKeys:
 					result.bindings = keys.Bindings
-					if canLock &&
-						slices.ContainsFunc(keys.Bindings, func(b gamelink.KeyBinding) bool { return b.ToggleLocked }) {
-						reply, err = request(ctx, gamelink.GetToggleLocks{})
-						if locks, ok := reply.(gamelink.ToggleLocks); ok {
-							result.lockedDirectories = locks.Directories
-						} else if err == nil {
-							err = fmt.Errorf("unexpected reply %T to GetToggleLocks", reply)
+					if canLock && bindingsNeedLocks(keys, locks) {
+						_, err = request(ctx, gamelink.GetToggleLocks{})
+					}
+					if canLock && err == nil && modRoot != "" {
+						var missing []string
+						for _, b := range keys.Bindings {
+							if _, ok := owners[b.IniPath]; !ok && b.IniPath != "" {
+								missing = append(missing, b.IniPath)
+							}
+						}
+						if len(missing) > 0 {
+							library := o.app.deps.Mod
+							result.owners, err = library.INIOwners(
+								o.ctx,
+								importerFolder,
+								modRoot,
+								missing,
+								listings[:]...)
 						}
 					}
 				default:
@@ -137,10 +174,42 @@ func (o *GameOverlay) startLiveRead() {
 	})
 }
 
+func bindingsNeedLocks(keys gamelink.KeyBindingsReply, locks *gamelink.ToggleLockSnapshot) bool {
+	if locks == nil {
+		return slices.ContainsFunc(keys.Bindings, func(b gamelink.KeyBinding) bool { return b.ToggleLocked })
+	}
+	if keys.ReceiveSequence < locks.ReceiveSequence {
+		return false
+	}
+	if locks.Failed {
+		return true
+	}
+	if len(locks.Directories) == 0 {
+		return slices.ContainsFunc(keys.Bindings, func(b gamelink.KeyBinding) bool { return b.ToggleLocked })
+	}
+	directories := make(map[string]bool, len(locks.Directories))
+	for _, path := range locks.Directories {
+		directories[platform.PathFoldKey(path)] = true
+	}
+	for _, b := range keys.Bindings {
+		locked := false
+		for dir := filepath.Dir(b.IniPath); dir != "." && filepath.IsLocal(dir); dir = filepath.Dir(dir) {
+			if directories[platform.PathFoldKey(dir)] {
+				locked = true
+				break
+			}
+		}
+		if locked != b.ToggleLocked {
+			return true
+		}
+	}
+	return false
+}
+
 func (o *GameOverlay) finishLiveRead(generation uint64, result overlayLiveResult, err error) {
 	live := &o.live
 	live.inFlight = false
-	if generation != live.generation {
+	if generation != live.generation || live.listings != o.currentListings() {
 		o.startLiveRead()
 		return
 	}
@@ -167,12 +236,19 @@ func (o *GameOverlay) finishLiveRead(generation uint64, result overlayLiveResult
 		}
 	} else {
 		changed, o.keys.loading = o.keys.loading, false
+		if result.owners != nil {
+			if o.keys.owners == nil {
+				o.keys.owners = result.owners
+			} else {
+				maps.Copy(o.keys.owners, result.owners)
+			}
+			changed = true
+		}
 		if err != nil && changed {
 			o.toasts.Show(kit.ToastError, T("gameOverlay.keys.readFailed"), "")
 		}
-		if err == nil && (!o.keys.loaded || !equalKeyBindings(o.keys.bindings, result.bindings) ||
-			!slices.Equal(o.keys.lockedDirectories, result.lockedDirectories)) {
-			o.keys.loaded, o.keys.bindings, o.keys.lockedDirectories = true, result.bindings, result.lockedDirectories
+		if err == nil && (!o.keys.loaded || !equalKeyBindings(o.keys.bindings, result.bindings)) {
+			o.keys.loaded, o.keys.bindings = true, result.bindings
 			changed = true
 		}
 	}

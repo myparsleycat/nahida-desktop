@@ -277,8 +277,9 @@ type KeyBinding struct {
 }
 
 type KeyBindingsReply struct {
-	Frame    uint64
-	Bindings []KeyBinding
+	ReceiveSequence uint64 `json:"-"`
+	Frame           uint64
+	Bindings        []KeyBinding
 }
 
 type WatchVars struct {

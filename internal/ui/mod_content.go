@@ -497,8 +497,10 @@ func (s *Shell) modCard(info mod.ModInfo, index int) *fairy.El {
 	for _, icon := range appliedToolIconsOf(info, t) {
 		title.Child(icon)
 	}
-	if info.IsEnabled && s.modToggleLocked(info.Path) {
-		title.Child(toggleLockIndicator())
+	if info.IsEnabled {
+		if icon := s.modToggleLockIcon(info.Path); icon != lucide.LockOpen {
+			title.Child(toggleLockIndicator(icon))
+		}
 	}
 	title.Child(fairy.Text(info.Name).FontSize(14).LineHeight(20).SemiBold().Ellipsis().MinW(0).TooltipWhenTruncated())
 	header := fairy.Row(title).H(32).Shrink(0).Gap(4).Align(fairy.Center).PadEdges(0, 0, 4, 0)
@@ -1138,8 +1140,10 @@ func (s *Shell) modRow(info mod.ModInfo) *fairy.El {
 	for _, icon := range appliedToolIconsOf(info, t) {
 		name.Child(icon)
 	}
-	if info.IsEnabled && s.modToggleLocked(info.Path) {
-		name.Child(toggleLockIndicator())
+	if info.IsEnabled {
+		if icon := s.modToggleLockIcon(info.Path); icon != lucide.LockOpen {
+			name.Child(toggleLockIndicator(icon))
+		}
 	}
 	name.Child(
 		fairy.Text(info.Name).FontSize(14).LineHeight(20).Medium().Ellipsis().Grow(1).MinW(0).TooltipWhenTruncated(),
@@ -1181,9 +1185,12 @@ func (s *Shell) modRow(info mod.ModInfo) *fairy.El {
 		kit.Width(224))
 }
 
-func toggleLockIndicator() *fairy.El {
-	return fairy.Icon(lucide.Lock).Size(16, 16).Shrink(0).Color(kit.T().MutedForeground).
-		Label(T("page.mod.toggle-lock.active")).Tooltip(T("page.mod.toggle-lock.description"))
+func toggleLockIndicator(icon *svg.Vector) *fairy.El {
+	label := T(modToggleLockText + "active")
+	if icon == lucide.FolderLock {
+		label = T(modToggleLockText + "partial")
+	}
+	return fairy.Icon(icon).Size(16, 16).Shrink(0).Color(kit.T().MutedForeground).Label(label).Tooltip(label)
 }
 
 // modKey toggles the focused mod alone with Ctrl+Enter; Enter and Space click it.

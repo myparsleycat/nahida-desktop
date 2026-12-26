@@ -1128,7 +1128,9 @@
         "retry": "重新读取{{label}}状态",
         "unlock-folder": "解除应用于此文件夹及其子文件夹的这项切换锁定。",
         "mod-disabled": "请先启用此模组，再设置切换锁定。",
-        "save-failed": "无法在游戏中应用切换锁定。"
+        "save-failed": "无法在游戏中应用切换锁定。",
+        "partial": "仅部分子文件夹已应用切换锁定。",
+        "lock-all": "锁定整个模组"
       },
       "toggle-presets": {
         "menu": "切换状态预设",
@@ -4575,7 +4577,8 @@
       "lockFailed": "更新切换锁定失败",
       "locked": "已锁定",
       "lockAction": "锁定此模组的切换项",
-      "unlockAction": "解锁此模组的切换项"
+      "unlockAction": "解锁此模组的切换项",
+      "lockFolder": "锁定此文件夹的切换项"
     },
     "tools": {
       "bisectOtherGame": "正在为 {{game}} 执行模组二分查找。",

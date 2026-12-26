@@ -338,7 +338,11 @@ func (o *GameOverlay) SetLink(state gamelink.State, found bool) bool {
 			o.loadDiagnostics()
 		}
 	}
-	return liveChanged
+	if !liveChanged && previous.ToggleLocks != state.ToggleLocks && o.tab == gameOverlayTabKeys &&
+		state.ToggleLocks != nil && !state.ToggleLocks.Failed {
+		o.refreshLive()
+	}
+	return liveChanged || previous.ToggleLocks != state.ToggleLocks
 }
 
 func (o *GameOverlay) SetSettings(reloadOnClose, notices, toggleChangeNotices bool) {
@@ -552,8 +556,7 @@ func (o *GameOverlay) gameReloaded(own bool, overrides OverlayToggleSnapshot, re
 		o.readToggleValues()
 	}
 	o.loadDiagnostics()
-	o.active.snapshot = nil
-	o.refreshLive()
+	o.activeModsChanged()
 	if len(overrides) == 0 && restored != nil {
 		restored()
 	}

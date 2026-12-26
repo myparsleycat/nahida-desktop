@@ -1128,7 +1128,9 @@
         "retry": "{{label}} 상태 다시 조회",
         "unlock-folder": "이 폴더와 하위 폴더에 적용된 이 토글 락을 해제합니다.",
         "mod-disabled": "토글 락을 설정하려면 모드를 활성화하세요.",
-        "save-failed": "게임에 토글 락 설정을 적용하지 못했습니다."
+        "save-failed": "게임에 토글 락 설정을 적용하지 못했습니다.",
+        "partial": "일부 하위 폴더에만 토글 락이 적용됩니다.",
+        "lock-all": "모드 전체 잠금"
       },
       "toggle-presets": {
         "menu": "토글 프리셋",
@@ -4575,7 +4577,8 @@
       "lockFailed": "토글 락 상태를 변경하지 못했습니다",
       "locked": "잠금",
       "lockAction": "이 모드의 토글 락",
-      "unlockAction": "이 모드의 토글 락 해제"
+      "unlockAction": "이 모드의 토글 락 해제",
+      "lockFolder": "이 폴더의 토글 락"
     },
     "tools": {
       "bisectOtherGame": "{{game}}에서 모드 이진 탐색이 진행 중입니다.",

@@ -200,6 +200,87 @@ func TestManagerFollowsGameProcesses(t *testing.T) {
 	}
 }
 
+func TestManagerToggleLockSession(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		client, server := net.Pipe()
+		defer func() { _ = server.Close() }()
+		dll := fakeDLL{pid: 10, conn: server}
+		var published *ToggleLockSnapshot
+		var manager *Manager
+		manager = NewManager(Options{
+			EventEmit: func(name string, _ ...any) {
+				if name == EventToggleLocks {
+					published = manager.States()[0].ToggleLocks
+				}
+			},
+			Processes: &fakeProcesses{pids: map[uint32]string{10: "GIMI"}},
+			Dial: func(ctx context.Context, pid uint32, handler func(Message)) (*Conn, error) {
+				return newConn(ctx, client, pid, handler)
+			},
+		})
+		manager.Start(t.Context())
+		defer manager.Shutdown()
+		hello, err := ReadFrame(server)
+		if err != nil {
+			t.Fatal(err)
+		}
+		dll.send(hello.RequestID, HelloReply{Version: ProtocolVersion, PID: 10, Capabilities: CapabilityToggleLock})
+		synctest.Wait()
+		if err := server.SetReadDeadline(time.Now().Add(time.Second)); err != nil {
+			t.Fatal(err)
+		}
+		read := func(want MessageType) uint32 {
+			t.Helper()
+			frame, err := ReadFrame(server)
+			if err != nil || frame.Type != want {
+				t.Fatalf("expected %v, got %v, %v", want, frame.Type, err)
+			}
+			return frame.RequestID
+		}
+		dll.send(read(TypeGetToggleLocks), ToggleLocks{})
+		synctest.Wait()
+		id := manager.States()[0].Session
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan error, 1)
+		go func() {
+			_, err := manager.RequestSession(ctx, id, SetToggleLock{Directory: "Mods", Locked: true})
+			done <- err
+		}()
+		write := read(TypeSetToggleLock)
+		synctest.Wait()
+		cancel()
+		if err := <-done; !errors.Is(err, context.Canceled) {
+			t.Fatal(err)
+		}
+		dll.send(write, ToggleLockApplied{Directory: "Mods", Locked: true})
+		synctest.Wait()
+		if got := manager.States()[0].ToggleLocks; got == nil || len(got.Directories) != 1 ||
+			got.Directories[0] != "Mods" {
+			t.Fatalf("late lock reply was lost: %+v", got)
+		}
+		dll.send(read(TypeGetToggleLocks), ToggleLocks{Directories: []string{"Mods"}})
+		synctest.Wait()
+		locked := published
+		if locked == nil || len(locked.Directories) != 1 || locked.Directories[0] != "Mods" {
+			t.Fatalf("no lock notification after cancellation: %+v", locked)
+		}
+		dll.send(0, Event{Kind: EventReloaded})
+		refresh := read(TypeGetToggleLocks)
+		dll.send(0, Event{Kind: EventQueueOverflow})
+		dll.send(0, Event{Kind: EventReloaded})
+		dll.send(refresh, ErrorReply{Code: "BUSY"})
+		synctest.Wait()
+		if got := manager.States()[0].ToggleLocks; !got.Failed || len(got.Directories) != 1 {
+			t.Fatalf("failed refresh discarded locks: %+v", got)
+		}
+		dll.send(read(TypeGetToggleLocks), ToggleLocks{})
+		synctest.Wait()
+		if published == nil || published.Failed || len(published.Directories) != 0 || len(locked.Directories) != 1 {
+			t.Fatalf("invalid snapshots after reload: before %+v, after %+v", locked, published)
+		}
+	})
+}
+
 func TestManagerShutdownWaitsForMessageHandlers(t *testing.T) {
 	for _, tc := range []struct {
 		name        string
