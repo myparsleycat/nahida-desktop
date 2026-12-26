@@ -8,19 +8,21 @@ import (
 )
 
 type ConstantSource struct {
-	API      string `json:"api,omitempty"`
-	Slot     string `json:"slot"`
-	Shader   string `json:"shader,omitempty"`
-	Resource string `json:"resource,omitempty"`
-	Scope    string `json:"scope,omitempty" jsonschema:"bound is a captured CBV or UBO range; logged_window is the DX11 binding in the log; dump is file-relative only"`
-	Offset   int64  `json:"dump_offset"`
-	Bytes    int64  `json:"window_bytes"`
-	Missing  string `json:"missing,omitempty"`
+	API      string      `json:"api,omitempty"`
+	Slot     string      `json:"slot"`
+	Shader   string      `json:"shader,omitempty"`
+	Native   *BufferView `json:"native,omitempty"`
+	Resource string      `json:"resource,omitempty"`
+	Scope    string      `json:"scope,omitempty" jsonschema:"bound is a captured CBV or UBO range; logged_window is the DX11 binding in the log; dump is file-relative only"`
+	Offset   int64       `json:"dump_offset"`
+	Bytes    int64       `json:"window_bytes"`
+	Missing  string      `json:"missing,omitempty"`
 }
 
 type ConstantBuffer struct {
-	Source ConstantSource
-	Data   []byte
+	Source      ConstantSource
+	Data        []byte
+	Declaration *ShaderResource
 }
 
 type ConstantOptions struct {
@@ -47,6 +49,7 @@ type Word struct {
 }
 
 type ComponentChange struct {
+	Interpretation string   `json:"interpretation,omitempty"`
 	Slot           string   `json:"slot"`
 	Register       uint32   `json:"register"`
 	Component      string   `json:"component"`
@@ -73,6 +76,7 @@ type ConstantSummary struct {
 	ChangedRegisters  int               `json:"changed_registers"`
 	Ranges            []ConstantRange   `json:"ranges,omitempty"`
 	Matrices          []MatrixCandidate `json:"matrix_candidates,omitempty"`
+	DeclaredMatrices  []ShaderMatrix    `json:"declared_matrices,omitempty"`
 	Issues            []string          `json:"issues,omitempty"`
 }
 
@@ -154,7 +158,7 @@ func (out *ConstantDiff) Compare(ctx context.Context, s ConstantSamples, o Const
 	} else if a.Source.Shader != b.Source.Shader {
 		summary.Issues = append(summary.Issues, "SHADER_CHANGED")
 	}
-	if a.Source.Slot != b.Source.Slot || a.Source.API != b.Source.API {
+	if !a.Source.sameBinding(b.Source) {
 		summary.Issues = append(summary.Issues, "BINDING_CHANGED")
 	}
 	if a.Source.Scope == "dump" || b.Source.Scope == "dump" {
@@ -167,12 +171,43 @@ func (out *ConstantDiff) Compare(ctx context.Context, s ConstantSamples, o Const
 		}
 		v := sample.Source
 		if v.Missing != "" || len(sample.Data) < n || v.Shader != a.Source.Shader ||
-			v.API != a.Source.API || v.Slot != a.Source.Slot || v.Bytes != a.Source.Bytes || v.Scope == "dump" {
+			!a.Source.sameBinding(v) || v.Bytes != a.Source.Bytes || v.Scope == "dump" {
 			summary.Issues = append(summary.Issues, "INCOMPATIBLE_SAMPLE")
 			break
 		}
 	}
 	comparable := len(summary.Issues) == 0
+	var types map[uint64]string
+	if comparable && a.Declaration != nil && b.Declaration != nil && a.Declaration.Space == b.Declaration.Space &&
+		a.Declaration.Slot == b.Declaration.Slot {
+		r := a.Declaration
+		summary.DeclaredMatrices = r.Matrices[:min(len(r.Matrices), 32)]
+		if o.Interpretation == "auto" {
+			types = make(map[uint64]string)
+			for _, field := range r.Members {
+				if field.Bits != 32 || field.Components > 4 || field.Scalar > 3 || len(field.Arrays) > 0 {
+					continue
+				}
+				for i := range field.Components {
+					types[uint64(field.Offset)+uint64(i)*4] = [...]string{"raw", "float32", "int32", "uint32"}[field.Scalar]
+				}
+			}
+			for _, matrix := range r.Matrices {
+				if matrix.Bits != 32 || len(matrix.Arrays) > 0 || matrix.Rows > 4 || matrix.Columns > 4 {
+					continue
+				}
+				rows, cols := matrix.Rows, matrix.Columns
+				if !matrix.RowMajor {
+					rows, cols = cols, rows
+				}
+				for row := range rows {
+					for col := range cols {
+						types[uint64(matrix.Offset)+uint64(row)*uint64(matrix.Stride)+uint64(col)*4] = "float32"
+					}
+				}
+			}
+		}
+	}
 	if n%4 != 0 {
 		summary.Issues = append(summary.Issues, "INCOMPLETE_WORD")
 	}
@@ -219,13 +254,21 @@ func (out *ConstantDiff) Compare(ctx context.Context, s ConstantSamples, o Const
 			out.Next = new(out.Total - 1)
 			continue
 		}
+		kind := o.Interpretation
+		if kind == "auto" {
+			kind = types[uint64(o.First)*16+uint64(i)]
+			if kind == "" {
+				kind = "raw"
+			}
+		}
 		c := ComponentChange{
-			Slot:       a.Source.Slot,
-			Register:   o.First + uint32(reg),
-			Component:  string("xyzw"[i/4%4]),
-			ByteOffset: uint64(o.First)*16 + uint64(i),
-			Before:     DecodeWord(x, o.Interpretation),
-			After:      DecodeWord(y, o.Interpretation),
+			Interpretation: kind,
+			Slot:           a.Source.Slot,
+			Register:       o.First + uint32(reg),
+			Component:      string("xyzw"[i/4%4]),
+			ByteOffset:     uint64(o.First)*16 + uint64(i),
+			Before:         DecodeWord(x, kind),
+			After:          DecodeWord(y, kind),
 		}
 		if c.Before.Value != nil && c.After.Value != nil {
 			c.Delta = new(*c.After.Value - *c.Before.Value)

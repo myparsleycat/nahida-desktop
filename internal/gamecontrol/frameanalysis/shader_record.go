@@ -12,7 +12,7 @@ import (
 const shaderDraws = "shader-draws.tsv"
 
 func MetadataName(name string) bool {
-	if name == shaderDraws {
+	if name == shaderDraws || name == "bindings.jsonl" {
 		return true
 	}
 	stem, ok := strings.CutPrefix(name, "shader-")

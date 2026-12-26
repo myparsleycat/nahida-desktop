@@ -151,7 +151,16 @@ func (o BufferOptions) layout(api string, b Binding, read ReadBuffer) (meshfmt.L
 	if !ok {
 		return l, s, f, errors.New("BUFFER_NOT_DUMPED: capture buf and txt for " + b.Slot)
 	}
-	if txt, ok := b.File("txt"); ok && o.Mode != "raw" && o.Mode != "constant" {
+	if v := b.Native; v != nil && o.Mode != "raw" {
+		l = meshfmt.Layout{
+			ByteOffset:  int(v.Offset),
+			Stride:      v.Stride,
+			IndexFormat: v.Format,
+			Topology:    v.Topology,
+			Elements:    v.elements,
+		}
+		s.Layout = "bindings"
+	} else if txt, ok := b.File("txt"); ok && o.Mode != "raw" && o.Mode != "constant" {
 		err := read(txt, func(r io.ReaderAt) error {
 			header, err := BufferHeader(io.NewSectionReader(r, 0, txt.Bytes))
 			if err != nil {
@@ -165,7 +174,7 @@ func (o BufferOptions) layout(api string, b Binding, read ReadBuffer) (meshfmt.L
 		}
 		s.Layout = "txt"
 	}
-	if api != "D3D11" {
+	if api != "D3D11" && s.Layout != "bindings" {
 		l.ByteOffset = 0
 	}
 	if o.Slot == b.Slot {
@@ -208,6 +217,9 @@ func (o BufferOptions) layout(api string, b Binding, read ReadBuffer) (meshfmt.L
 	}
 	s.Stride, s.Offset = l.Stride, l.ByteOffset
 	s.Available = (f.Bytes - int64(s.Offset)) / int64(s.Stride)
+	if v := b.Native; v != nil && s.Layout == "bindings" {
+		s.Available = min(s.Available, v.Bytes/int64(s.Stride))
+	}
 	return l, s, f, nil
 }
 

@@ -211,6 +211,17 @@ func (m *Monitor) Index(ctx context.Context, owner, session, handle string) (*fr
 	}
 	for _, file := range files {
 		index.Attach(file.Name, file.Bytes)
+		if file.Name == "bindings.jsonl" {
+			bindings, err := openResult(ctx, root, file.Name)
+			if err != nil {
+				return nil, err
+			}
+			err = index.LoadBindings(ctx, bindings)
+			_ = bindings.Close()
+			if err != nil {
+				return nil, err
+			}
+		}
 	}
 	if err := index.Finalize(); err != nil {
 		return nil, err

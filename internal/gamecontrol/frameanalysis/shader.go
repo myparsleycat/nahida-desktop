@@ -43,6 +43,7 @@ type ShaderReport struct {
 	Outputs        []ShaderField    `json:"outputs,omitempty"`
 	ResourcesKnown *bool            `json:"resources_known,omitempty"`
 	Resources      []ShaderResource `json:"resources,omitempty"`
+	ResourceSlots  []ResourceSlot   `json:"resource_slots,omitempty"`
 	Bindings       []Binding        `json:"bindings,omitempty"`
 	Usage          *ShaderUsage     `json:"usage,omitempty"`
 	Sections       []string         `json:"observed_sections,omitempty" jsonschema:"Sections observed on this draw. They may include unrelated overrides."`
@@ -178,6 +179,20 @@ func (idx *Index) InspectShader(ctx context.Context, o ShaderOptions, read ReadB
 		if include("resources") {
 			out.ResourcesKnown = v.ResourcesKnown
 			out.Resources = v.Resources
+			for i, r := range v.Resources {
+				for _, b := range selected.Bindings {
+					view := b.Native
+					if view == nil || view.Space == nil || view.Binding == nil ||
+						!strings.HasPrefix(b.Slot, o.Stage+"-") ||
+						*view.Space != r.Space ||
+						*view.Binding != r.Slot {
+						continue
+					}
+					if view.Kind == "cb" && r.Kind == 0 || view.Kind == "ssbo" && (r.Kind == 3 || r.Kind == 5) {
+						out.ResourceSlots = append(out.ResourceSlots, ResourceSlot{Resource: i, Slot: b.Slot})
+					}
+				}
+			}
 		}
 		if include("usage") {
 			out.Usage = &ShaderUsage{

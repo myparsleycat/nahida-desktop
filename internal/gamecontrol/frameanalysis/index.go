@@ -48,6 +48,7 @@ type Binding struct {
 	Format       uint32         `json:"dxgi_format,omitempty"`
 	Mips         uint32         `json:"mips,omitempty"`
 	Constants    *ConstantRange `json:"constants,omitempty"`
+	Native       *BufferView    `json:"native,omitempty"`
 	Fingerprint  string         `json:"fingerprint,omitempty"`
 	Mip          *uint32        `json:"fp_mip,omitempty"`
 	DHash        string         `json:"dhash,omitempty"`
@@ -178,6 +179,12 @@ func (d *Draw) bind(b Binding) {
 	b.Draw = d.ID
 	for i, prev := range d.Bindings {
 		if prev.Slot == b.Slot {
+			if b.Native != nil {
+				prev.Native = b.Native
+				if b.Native.Kind == "cb" {
+					prev.Constants = nil
+				}
+			}
 			if b.Hash != "" && prev.Hash != b.Hash {
 				if prev.Hash != "" {
 					prev.Fingerprint, prev.DHash, prev.Mip = "", "", nil

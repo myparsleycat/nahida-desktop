@@ -190,6 +190,10 @@ func TestCaptureAccess(t *testing.T) {
 		}
 	}
 	start := analysisStart{target: id, Hunt: hunt.Hunt}
+	withMetadata := start
+	withMetadata.Metadata = []string{"bindings"}
+	withMetadata.Resources = []string{"cb"}
+	denied(client, "xxmi_start_analysis", withMetadata)
 	denied(other, "xxmi_start_analysis", start)
 	out := invoke[analysisResult](t, client, "xxmi_start_analysis", start)
 	listing := captureListing{listing: listing{target: id}, Capture: out.Capture}
@@ -235,6 +239,10 @@ func TestCaptureAccess(t *testing.T) {
 		t.Fatal(err)
 	}
 	cb := make([]byte, 768)
+	metadata := `{"version":1,"frame":1,"draw":2,"slot":"vs-cb0","kind":"cb","dump_offset":512,"source_offset":512,"bytes":256,"stride":16,"space":0,"binding":0}`
+	if err := os.WriteFile(filepath.Join(dir, "bindings.jsonl"), []byte(metadata), 0600); err != nil {
+		t.Fatal(err)
+	}
 	binary.LittleEndian.PutUint32(cb[16*17+4:], 10)
 	binary.LittleEndian.PutUint32(cb[16*33+4:], 12)
 	for _, draw := range []string{"000001", "000002"} {
@@ -286,6 +294,9 @@ func TestCaptureAccess(t *testing.T) {
 		t.Fatalf("CB record: %+v", report)
 	}
 	diff := invoke[frameanalysis.ConstantDiff](t, client, "xxmi_diff_cb", query)
+	if len(diff.Buffers) != 1 || diff.Buffers[0].After.Native == nil || diff.Buffers[0].After.Scope != "bound" {
+		t.Fatalf("native CB window: %+v", diff.Buffers)
+	}
 	if len(diff.Changes) != 1 || diff.Changes[0].Component != "y" || diff.Changes[0].ByteOffset != 20 ||
 		diff.Changes[0].Delta == nil || *diff.Changes[0].Delta != 2 || diff.Buffers[0].Before.Shader != "abcd123400001234" {
 		t.Fatalf("CB window comparison: %+v", diff)

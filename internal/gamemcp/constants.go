@@ -37,13 +37,12 @@ func (in *constantQuery) normalize() error {
 	switch in.Interpretation {
 	case "":
 		in.Interpretation = "float4"
-	case "auto":
-		in.Interpretation = "raw"
-	case "float32", "float4", "matrix4x4", "int32", "uint32", "raw":
+	case "float32", "float4", "matrix4x4", "int32", "uint32", "raw", "auto":
 	default:
 		return errors.New("INVALID_ARGUMENT: unknown CB interpretation")
 	}
-	if in.Interpretation == "raw" || in.Interpretation == "int32" || in.Interpretation == "uint32" {
+	if in.Interpretation == "raw" || in.Interpretation == "int32" || in.Interpretation == "uint32" ||
+		in.Interpretation == "auto" {
 		if in.RelativeTolerance != 0 || in.AbsoluteTolerance != 0 || in.DetectMatrices {
 			return errors.New(
 				"INVALID_ARGUMENT: tolerances and matrix detection require a floating point interpretation",
@@ -96,7 +95,7 @@ func (r *resources) diffCB(ctx context.Context, owner string, in constantQuery) 
 		if ref == nil {
 			continue
 		}
-		buffers, err := r.monitor.ConstantBuffers(ctx, owner, in.Session, *ref, in.Stages, in.First, in.Count)
+		buffers, err := r.monitor.ConstantBuffers(ctx, owner, in.Session, *ref, in.Stages, in.ConstantOptions)
 		if err != nil {
 			return empty, err
 		}
