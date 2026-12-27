@@ -19,6 +19,8 @@ type cleanupFixture struct {
 	gameFixture
 	unresponsive           bool
 	stallProfile           bool
+	stallRelease           bool
+	held                   bool
 	hunt, capture, profile uint64
 }
 
@@ -32,6 +34,18 @@ func (g *cleanupFixture) RequestSession(
 	var begin bool
 	var reply gamelink.Message
 	switch cmd := msg.(type) {
+	case gamelink.TriggerBinding:
+		if cmd.Action == gamelink.BindingRelease && g.stallRelease {
+			<-ctx.Done()
+			return nil, ctx.Err()
+		}
+		g.mu.Lock()
+		defer g.mu.Unlock()
+		if cmd.Action == gamelink.BindingRelease && g.unresponsive {
+			return nil, &gamelink.RemoteError{Code: "BUSY"}
+		}
+		g.held = cmd.Action == gamelink.BindingHold
+		return gamelink.BindingTriggered{}, nil
 	case gamelink.Hunt:
 		if cmd.Action == gamelink.HuntEnable {
 			g.mu.Lock()
@@ -162,6 +176,65 @@ func TestPendingCleanup(t *testing.T) {
 						game.capture,
 						game.profile,
 					)
+				}
+			})
+		})
+	}
+}
+
+func TestHoldCleanup(t *testing.T) {
+	for _, stage := range []string{"shutdown", "retry"} {
+		t.Run(stage, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				game := &cleanupFixture{stallRelease: stage == "shutdown"}
+				game.state.Status = gamelink.StatusConnected
+				game.state.Info.Capabilities = gamelink.CapabilityTriggerBinding | gamelink.CapabilityHunting
+				controller := gamecontrol.New(game, game, nil)
+				m := controller.Monitor(t.Context())
+				session := controller.Sessions()[0].ID
+
+				if _, _, err := m.Hunt(
+					t.Context(),
+					"owner",
+					session,
+					"",
+					gamelink.Hunt{Action: gamelink.HuntBegin},
+				); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := m.Trigger(
+					t.Context(),
+					"owner",
+					session,
+					gamecontrol.BindingID(session, 5),
+					1,
+					"hold",
+					5000,
+					nil,
+				); err != nil {
+					t.Fatal(err)
+				}
+
+				if stage == "shutdown" {
+					m.Close()
+					if game.hunt != 0 {
+						t.Fatal("stalled hold release prevented hunt cancellation")
+					}
+					return
+				}
+
+				defer m.Close()
+				game.mu.Lock()
+				game.unresponsive = true
+				game.mu.Unlock()
+				m.Release("owner")
+				game.mu.Lock()
+				game.unresponsive = false
+				game.mu.Unlock()
+				time.Sleep(time.Second)
+				synctest.Wait()
+				if game.held {
+					t.Fatal("busy hold release was not retried")
 				}
 			})
 		})

@@ -10,12 +10,23 @@ import (
 	"testing/synctest"
 	"time"
 
+	"golang.org/x/sys/windows"
+
 	"nahida.live/desktop/internal/appdata"
+	"nahida.live/desktop/internal/db"
 	"nahida.live/desktop/internal/gamecontrol"
 	"nahida.live/desktop/internal/gamelink"
 )
 
 func TestGPUFaultDisconnect(t *testing.T) {
+	store, err := db.New(filepath.Join(t.TempDir(), "profile.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	if err := store.Reconcile(t.Context()); err != nil {
+		t.Fatal(err)
+	}
 	synctest.Test(t, func(t *testing.T) {
 		g := &analysisFixture{root: t.TempDir()}
 		g.state = gamelink.State{
@@ -29,31 +40,57 @@ func TestGPUFaultDisconnect(t *testing.T) {
 		}
 		games := gamecontrol.New(g, g, g)
 		games.UseLibrary(data, nil)
-		stop := games.WatchGPUFaults(t.Context())
-		defer stop()
-		synctest.Wait()
+		s := New(store.AppState, games)
+		defer s.Close()
+		if err := s.Start(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+
+		connected := g.state
+		change := func(state gamelink.State) {
+			synctest.Wait()
+			g.state = state
+			for sub := range g.subs {
+				sub.OnChange()
+			}
+			synctest.Wait()
+		}
+
 		log := filepath.Join(g.root, "d3d11_gpu_watch.txt")
-		if err := os.WriteFile(
-			log,
-			[]byte("[08:55:45.350] device removed: reason 0x887a0006, 20 ms after the last GPU progress\n"),
-			0600,
-		); err != nil {
+		disconnect := func(code int, want string) {
+			t.Helper()
+			change(connected)
+			report := fmt.Sprintf(
+				"[08:55:45.350] device removed: reason 0x887a000%d, 20 ms after the last GPU progress\n",
+				code,
+			)
+			if err := os.WriteFile(log, []byte(report), 0600); err != nil {
+				t.Fatal(err)
+			}
+			change(gamelink.State{})
+			if err := os.Truncate(log, 0); err != nil {
+				t.Fatal(err)
+			}
+			r, err := games.GPUFaults(t.Context(), gamecontrol.FaultQuery{Importer: "GIMI", Action: "list"})
+			if err != nil || want == "" && len(r.History) != 0 ||
+				want != "" && (len(r.History) != 1 || r.History[0].Reason != want) {
+				t.Fatalf("history after disconnect %d: %+v %v", code, r, err)
+			}
+		}
+
+		disconnect(0, "")
+		if err := s.OpenLocal(Builtin, Permissions{Read: true, Analysis: true}); err != nil {
 			t.Fatal(err)
 		}
-		g.mu.Lock()
-		g.state = gamelink.State{}
-		for sub := range g.subs {
-			sub.OnChange()
-		}
-		g.mu.Unlock()
-		synctest.Wait()
-		if err := os.Truncate(log, 0); err != nil {
+		disconnect(1, "0x887a0001")
+		if err := s.OpenLocal(Builtin, Permissions{Read: true}); err != nil {
 			t.Fatal(err)
 		}
-		r, err := games.GPUFaults(t.Context(), gamecontrol.FaultQuery{Importer: "GIMI"})
-		if err != nil || r.Fault == nil || r.Fault.Reason != "0x887a0006" {
-			t.Fatalf("missing report after disconnect: %+v %v", r, err)
+		disconnect(2, "0x887a0001")
+		if err := s.OpenLocal(Builtin, Permissions{Analysis: true}); err != nil {
+			t.Fatal(err)
 		}
+		disconnect(3, "0x887a0001")
 	})
 }
 
@@ -67,6 +104,49 @@ func TestGPUFaultOutsideLogTail(t *testing.T) {
 	got, err := gamecontrol.New(g, g, g).GPUFaults(t.Context(), gamecontrol.FaultQuery{Importer: "GIMI"})
 	if err != nil || !got.Incomplete || got.Status != "unavailable" {
 		t.Fatalf("partial log scan: %+v, %v", got, err)
+	}
+}
+
+func TestGPUFaultFirstScan(t *testing.T) {
+	const headline = "*** Frame 99 (FRAME_NUMBER 20): the D3D12 device has been removed, reason 0x887a0005\n"
+	for _, tc := range []struct {
+		name, evidence string
+		age            time.Duration
+	}{
+		{"different evidence", "  Page fault at 0x123456\n", time.Second},
+		{"different run", "", time.Hour},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g := &analysisFixture{root: t.TempDir()}
+			now := time.Now()
+			archive := fmt.Sprintf("XXMI_GPU_FAULT 1 5678 %d 0\n", now.UnixNano()/100+116444736000000000) + headline
+			if err := os.WriteFile(
+				filepath.Join(g.root, "desktop_gpu_fault_dx12.bin"),
+				[]byte(archive),
+				0600,
+			); err != nil {
+				t.Fatal(err)
+			}
+
+			log, err := os.Create(filepath.Join(g.root, "dx12_report.txt"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = log.Close() }()
+			if _, err := log.WriteString(headline + tc.evidence); err != nil {
+				t.Fatal(err)
+			}
+			stamp := windows.NsecToFiletime(now.Add(-tc.age).UnixNano())
+			if err := windows.SetFileTime(windows.Handle(log.Fd()), &stamp, nil, &stamp); err != nil {
+				t.Fatal(err)
+			}
+
+			got, err := gamecontrol.New(g, g, g).
+				GPUFaults(t.Context(), gamecontrol.FaultQuery{Importer: "GIMI", Action: "list"})
+			if err != nil || got.Incomplete || len(got.History) != 2 || got.History[0].PID != 5678 {
+				t.Fatalf("first scan: %+v %v", got, err)
+			}
+		})
 	}
 }
 

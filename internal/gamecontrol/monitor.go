@@ -258,7 +258,11 @@ func (m *Monitor) cleanup(ctx context.Context, owner string, all bool) {
 	for session, hold := range m.holds {
 		if !now.Before(hold.expires) {
 			delete(m.holds, session)
-		} else if revoked(hold, session) {
+		} else if hold.owner == "" || revoked(hold, session) {
+			// Relinquish ownership before sending. A failed release stays pending
+			// until the next tick, expiry or replacement by a new owner.
+			hold.owner = ""
+			m.holds[session] = hold
 			holds[session] = hold
 		}
 	}
@@ -314,9 +318,6 @@ func (m *Monitor) cleanup(ctx context.Context, owner string, all bool) {
 	}
 
 	stopCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
-	for session, hold := range holds {
-		_, _ = m.Trigger(stopCtx, hold.owner, session, hold.handle, operationID(), "release", 0, nil)
-	}
 	for i, op := range stops {
 		if stopCtx.Err() != nil {
 			// Try unsent requests first on the next tick.
@@ -357,6 +358,14 @@ func (m *Monitor) cleanup(ctx context.Context, owner string, all bool) {
 	defer stop()
 	for _, session := range sessions {
 		_ = m.syncWatch(watchCtx, session)
+	}
+
+	if len(holds) != 0 {
+		holdCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+		defer cancel()
+		for session, hold := range holds {
+			_, _ = m.Trigger(holdCtx, hold.owner, session, hold.handle, operationID(), "release", 0, nil)
+		}
 	}
 }
 

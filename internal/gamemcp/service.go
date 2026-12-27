@@ -28,6 +28,10 @@ type Permissions struct {
 	Profile  bool `json:"profile"`
 }
 
+func (p Permissions) allowsGPUFaults() bool {
+	return p.Read && p.Analysis
+}
+
 type Config struct {
 	Enabled     bool
 	Host        string
@@ -90,9 +94,6 @@ func (s *Service) Start(ctx context.Context) error {
 	if s.closed {
 		return net.ErrClosed
 	}
-	if s.stopFaults == nil {
-		s.stopFaults = s.games.WatchGPUFaults(ctx)
-	}
 	value, err := s.store.GetValue(ctx, profileKey)
 	if err != nil {
 		s.failure = err
@@ -139,7 +140,7 @@ func (s *Service) Configure(ctx context.Context, config Config, rotate bool) err
 }
 
 func (s *Service) apply(ctx context.Context, next profile) error {
-	defer s.stopIdleMonitor()
+	defer s.syncMonitors()
 	if s.endpoint != nil {
 		s.endpoint.close()
 		s.endpoint = nil
@@ -192,10 +193,6 @@ func (s *Service) Close() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.closed = true
-	if s.stopFaults != nil {
-		s.stopFaults()
-		s.stopFaults = nil
-	}
 	if s.endpoint != nil {
 		s.endpoint.close()
 		s.endpoint = nil
@@ -205,5 +202,5 @@ func (s *Service) Close() {
 		ep.close()
 		delete(s.local, id)
 	}
-	s.stopIdleMonitor()
+	s.syncMonitors()
 }

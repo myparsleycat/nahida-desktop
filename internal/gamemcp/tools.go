@@ -162,7 +162,7 @@ func bindGameTools(server *mcp.Server, games *gamecontrol.Controller, permission
 			t.diagnostics,
 		)
 	}
-	if permissions.Read && permissions.Analysis {
+	if permissions.allowsGPUFaults() {
 		tool(
 			server,
 			"xxmi_get_gpu_fault",

@@ -150,7 +150,7 @@ func (c *Controller) GPUFaults(ctx context.Context, q FaultQuery) (FaultReport, 
 		if err := ctx.Err(); err != nil {
 			return result, err
 		}
-		var archived GPUFault
+		var prior []GPUFault
 		for _, name := range names {
 			scan, err := readFaultFile(root, name)
 			if err != nil || scan.partial {
@@ -160,25 +160,23 @@ func (c *Controller) GPUFaults(ctx context.Context, q FaultQuery) (FaultReport, 
 			if f.ID == "" {
 				continue
 			}
-			if archived.ID != "" {
-				// The legacy log keeps growing after a recovery. Its creation time
-				// and the frame stay stable when unrelated lines are appended.
-				same := f.Evidence[0] == archived.Evidence[0] && f.Frame == archived.Frame ||
-					f.Kind == "aftermath_dump" && archived.Aftermath
-				if same && scan.created.Before(archived.Recorded.Add(time.Minute)) {
-					// Matching text cannot disprove a previously retained incident from another process.
-					continue
+			// Appending unrelated lines changes the legacy file's write time.
+			if slices.ContainsFunc(prior, func(old GPUFault) bool {
+				if scan.created.Sub(old.Recorded).Abs() >= time.Minute {
+					return false
 				}
-				if f.Recorded.Before(archived.Recorded) {
-					continue
-				}
+				return f.Kind == "aftermath_dump" && old.Aftermath ||
+					f.Kind == old.Kind && f.Frame == old.Frame &&
+						slices.Equal(f.Evidence, old.Evidence) && slices.Equal(f.Candidates, old.Candidates)
+			}) {
+				continue
 			}
 			if i := slices.IndexFunc(history, func(old GPUFault) bool { return old.ID == f.ID }); i >= 0 {
 				f.Recorded = history[i].Recorded
 				f.Aftermath = f.Aftermath || history[i].Aftermath
 				history = slices.Delete(history, i, i+1)
 			}
-			archived = f
+			prior = append(prior, f)
 			history = append(history, f)
 		}
 	}

@@ -140,7 +140,8 @@ func (m *Monitor) releaseHold(
 		return gamelink.BindingTriggered{}, errors.New("NOT_HELD: no matching hold for this client")
 	}
 	result, err := request[gamelink.BindingTriggered](ctx, m.games, session, gamelink.CapabilityTriggerBinding, query)
-	if err == nil {
+	var remote *gamelink.RemoteError
+	if err == nil || errors.As(err, &remote) && remote.Code == "NOT_HELD" {
 		m.mu.Lock()
 		delete(m.holds, session)
 		m.mu.Unlock()
