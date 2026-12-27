@@ -12,6 +12,7 @@ import (
 
 	"golang.org/x/sync/semaphore"
 
+	"nahida.live/desktop/internal/appdata"
 	"nahida.live/desktop/internal/gamelink"
 	"nahida.live/desktop/internal/hunting"
 	"nahida.live/desktop/internal/platform"
@@ -28,12 +29,19 @@ type Screen interface {
 }
 
 type Controller struct {
-	links    Links
-	screen   Screen
-	importer hunting.ImporterResolver
-	instance string
-	mu       sync.Mutex
-	writers  map[string]*writer
+	data       *appdata.Store
+	modHashes  ModHashes
+	baselineMu sync.Mutex
+	links      Links
+	screen     Screen
+	importer   hunting.ImporterResolver
+	instance   string
+	mu         sync.Mutex
+	writers    map[string]*writer
+}
+
+func (c *Controller) UseLibrary(data *appdata.Store, mods ModHashes) {
+	c.data, c.modHashes = data, mods
 }
 
 type writer struct {

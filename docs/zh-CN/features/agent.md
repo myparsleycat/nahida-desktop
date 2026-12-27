@@ -88,6 +88,7 @@ Desktop 为当前用户注册的 MCP 服务器名为 `xxmi`，为项目注册的
 - `xxmi_diff_cb` 比较常量缓冲区。分别为 `before` 和 `after` 指定 `capture`、`draw`，必要时再指定 `vs-cb0` 等槽位。添加 `baseline`、`repeat` 和 `restored` 检查变化是否可复现。候选矩阵为推测结果。
 - `xxmi_inspect_shader` 接受着色器阶段和绘制 ID 或 16 位哈希。要记录签名和资源声明，请在创建着色器前设置 `[Hunting] capture_shader_fingerprints=1`。
 - `xxmi_trace_override` 显示记录的分支结果与执行顺序。使用 `view="binding_history"` 检查槽位历史，或在 `compare` 中指定另一次捕获和绘制以查找首处差异。请区分命令请求的绑定与实际观测到的绑定。
+- 更新前，使用 `xxmi_match_broken_hashes` 的 `action="save_baseline"` 保存基准数据。重启后，在 `action="match"` 中指定已保存的 `baseline` 和新的 `capture`。画面外的资源可能未被记录，编辑 INI 前请核对候选项的匹配依据。
 
 ### 比较帧时间
 

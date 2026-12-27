@@ -88,6 +88,7 @@ Desktop はユーザー全体の MCP サーバーを `xxmi`、プロジェクト
 - `xxmi_diff_cb` の `before` と `after` にそれぞれ `capture`、`draw`、必要に応じて `vs-cb0` などのスロットを指定します。`baseline`、`repeat`、`restored` で再現性を確認します。行列の候補は推定値です。
 - `xxmi_inspect_shader` にステージと描画 ID または16桁のハッシュを指定します。シグネチャとリソース宣言を記録するにはシェーダー生成前に `[Hunting] capture_shader_fingerprints=1` を設定します。
 - `xxmi_trace_override` は分岐結果と実行順序を表示します。`view="binding_history"` でスロットの履歴を調べます。`compare` に別のキャプチャと描画を指定すると最初の差分を確認できます。要求されたバインドと実際に観測されたバインドを区別します。
+- 更新前に `xxmi_match_broken_hashes` の `action="save_baseline"` で基準データを保存します。再起動後、`action="match"` に保存した `baseline` と新しい `capture` を指定します。画面外のリソースは記録されない場合があるため、INI の編集前に候補の根拠を確認します。
 
 ### フレーム時間の比較
 

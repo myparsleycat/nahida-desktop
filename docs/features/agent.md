@@ -88,6 +88,7 @@ Check `metadata` in `xxmi_get_analysis` before starting a capture. For a small d
 - `xxmi_diff_cb` compares `before` and `after` objects containing `capture`, `draw` and an optional slot such as `vs-cb0`. Add `baseline`, `repeat` and `restored` to check repeatability. Matrix candidates are estimates.
 - `xxmi_inspect_shader` accepts a stage and a draw or 16-digit hash. Enable `[Hunting] capture_shader_fingerprints=1` before shader creation for signatures and declared resources.
 - `xxmi_trace_override` shows the recorded branch results and execution order. Use `view="binding_history"` for a slot or `compare` with another capture and draw to find the first difference. Check observed bindings separately from command requests.
+- Use `xxmi_match_broken_hashes` with `action="save_baseline"` before an update. After restarting, supply that `baseline` and a new `capture` with `action="match"`. Review the candidate evidence before editing an INI. A missing draw may simply be out of view.
 
 ### Compare frame times
 
