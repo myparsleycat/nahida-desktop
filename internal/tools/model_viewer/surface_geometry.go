@@ -14,6 +14,8 @@ import (
 	"slices"
 	"strings"
 
+	"nahida.live/desktop/internal/meshfmt"
+
 	"nahida.live/desktop/internal/diskio"
 	"nahida.live/desktop/internal/platform"
 )
@@ -193,7 +195,7 @@ func (t *Service) SurfaceGeometry(ctx context.Context, sessionID, meshID string)
 		geometry.VertexIDs[i] = binary.LittleEndian.Uint32(raw[4+vertices*12+i*4:])
 	}
 
-	indices, err := modelViewerDecodeIndices(ib, source.IBFormat)
+	indices, err := meshfmt.DecodeIndices(ib, source.IBFormat)
 	if err != nil {
 		return geometry, err
 	}

@@ -12,4 +12,8 @@ Use the XXMI MCP session and capture IDs from a completed analysis. Refresh `xxm
 3. For changed hashes rank candidates with reference and distance. Use `xxmi_fingerprint_distance` for comparable signatures. v1 sums absolute byte differences, dHash counts differing bits. Inspect `xxmi_compare_textures` for actual image differences. Similarity alone cannot identify a material. Runtime fingerprints need analyse_fingerprints=1 before texture load.
 4. Compare matching calls via `xxmi_compare_draws`. Report missing data separately. D3D11 logging may start after a binding was established. D3D12 and Vulkan command recording order can differ from execution order. Vulkan descriptor layouts or transfer limitations can prevent a copy. Treat missing resources as unknown.
 
+- Inspect geometry with `xxmi_inspect_buffer` using the draw ID and optional slot. Use `scope=draw` for referenced vertices and `scope=buffer` for a single complete stream. Request `preview=uv` or `preview=front` only with confirmed semantics. Supply explicit Vulkan location mappings only with evidence. Check out-of-bounds counts and partial layouts. UV tiling alone is inconclusive.
+- Use `xxmi_inspect_shader` with a stage and draw or hash. Keep declared resources separate from observed slots. Check `resource_slots` before mapping a Vulkan set and binding. Missing records limit inspection to observations. Shader records contain no shader code.
+- Use `xxmi_trace_override` for recorded command order, conditions and `view=binding_history`. Treat requested or staged assignments as unconfirmed until checked against the draw. Related draws share an execution. Legacy logs can be incomplete.
+
 Use the xxmi-frame-analysis skill to capture a narrower range if evidence is incomplete.

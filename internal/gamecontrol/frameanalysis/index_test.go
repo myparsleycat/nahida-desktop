@@ -2,6 +2,7 @@ package frameanalysis
 
 import (
 	"bytes"
+	"io"
 	"strings"
 	"testing"
 )
@@ -33,7 +34,7 @@ func TestDrawBindings(t *testing.T) {
 	if !ok {
 		t.Fatal("missing next draw")
 	}
-	changes := draws[0].BindingChanges(next)
+	changes, _ := draws[0].BindingChanges(next)
 	if len(changes) != 1 || changes[0].Before == nil || changes[0].Before.Slot != "ps-t2" || changes[0].After != nil {
 		t.Fatalf("lost unbinding or counted unchanged inherited shader: %+v", changes)
 	}
@@ -73,6 +74,74 @@ func TestRecordedComputeAndGraphics(t *testing.T) {
 	}
 	if d, ok := idx.Draw("000001"); !ok || len(d.Groups) != 3 || d.Groups[0] != 3 || len(d.Bindings) != 1 {
 		t.Fatalf("wrong dispatch: %+v", d)
+	}
+	if d, ok := idx.RecordDraw(0, 2); !ok || d.ID != "000002" || idx.API != "Vulkan" {
+		t.Fatalf("unresolved single-frame shader record: %+v", d)
+	}
+}
+
+func TestConstantBufferWindow(t *testing.T) {
+	log := `000001 VSSetConstantBuffers1(StartSlot:0, NumBuffers:1)
+       0: resource=0x1 hash=12345678 first_constant=16 num_constants=16
+000001 Draw(3, 0)
+000002 VSSetConstantBuffers1(StartSlot:0, NumBuffers:1)
+       0: resource=0x1 hash=12345678 first_constant=32 num_constants=16
+000002 Draw(3, 0)
+`
+	idx, err := Parse(t.Context(), strings.NewReader(log))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if changes, _ := idx.Draws[0].BindingChanges(idx.Draws[1]); len(changes) != 1 {
+		t.Fatalf("missed a different window into the same constant buffer: %+v", changes)
+	}
+	if window := idx.Draws[1].Bindings[0].Constants; window == nil || window.First != 32 || window.Count != 16 {
+		t.Fatalf("wrong shader-visible range: %+v", window)
+	}
+	data := make([]byte, 768)
+	data[256] = 42
+	idx.Attach("000001-vs-cb0=12345678.buf", int64(len(data)))
+	if err := idx.Finalize(); err != nil {
+		t.Fatal(err)
+	}
+	o := BufferOptions{Draw: "000001", Slot: "vs-cb0", Interpretation: "uint32", Count: 32}
+	read := func(_ File, fn func(io.ReaderAt) error) error { return fn(bytes.NewReader(data)) }
+	report, _, err := idx.InspectBuffer(t.Context(), o, read)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(report.Records) != 16 || *report.Records[0][0].Value != 42 {
+		t.Fatalf("ignored logged CB range: %+v", report.Streams)
+	}
+	o.Mode, o.Count = "raw", 1
+	report, _, err = idx.InspectBuffer(t.Context(), o, read)
+	if err != nil || *report.Records[0][0].Value != 0 {
+		t.Fatalf("raw dump must retain file coordinates: %+v %v", report.Streams, err)
+	}
+}
+
+func TestCaptureReferences(t *testing.T) {
+	const commands = "2.000001 3DMigoto pre {\r\n2.000001 3DMigoto  [Body] Draw(3, 0)\r\n2.000001 3DMigoto }\r\n"
+	log := "1.000001 Draw(2, 0)\r\n2.000001 Draw(3, 0)\r\n" + commands + "2.000002 Draw(5, 0)"
+	idx, err := Parse(t.Context(), strings.NewReader(log))
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, ok := idx.RecordDraw(2, 1)
+	if !ok || d.ID != "2.000001" || idx.LogBytes != int64(len(log)) {
+		t.Fatalf("wrong capture coordinates: %+v, %d", d, idx.LogBytes)
+	}
+	span, ok := idx.TraceRange("2.000001/mod1")
+	if !ok || log[span.Start:span.End] != commands {
+		t.Fatalf("wrong parent trace: %+v", span)
+	}
+}
+
+func TestBufferHeader(t *testing.T) {
+	const layout = "stride: 8\nelement[0]:\n  SemanticName: TEXCOORD\n"
+	got, err := BufferHeader(strings.NewReader(layout + "\nvertex-data:\n" + strings.Repeat("x", 1<<20)))
+	if err != nil || got != layout {
+		t.Fatalf("layout %q: %v", got, err)
 	}
 }
 

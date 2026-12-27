@@ -15,6 +15,7 @@ import (
 	"golang.org/x/sys/windows"
 
 	"nahida.live/desktop/internal/diskio"
+	"nahida.live/desktop/internal/gamecontrol/frameanalysis"
 	"nahida.live/desktop/internal/gamelink"
 	"nahida.live/desktop/internal/platform"
 )
@@ -138,6 +139,10 @@ func captureFiles(ctx context.Context, root *os.Root) ([]CaptureFile, error) {
 					continue
 				}
 				if !item.Mode().IsRegular() {
+					continue
+				}
+				if dir == "." && frameanalysis.MetadataName(item.Name()) {
+					files = append(files, CaptureFile{Name: item.Name(), Bytes: item.Size()})
 					continue
 				}
 				switch strings.ToLower(filepath.Ext(item.Name())) {

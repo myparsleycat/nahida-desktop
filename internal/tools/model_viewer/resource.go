@@ -16,6 +16,8 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"nahida.live/desktop/internal/meshfmt"
+
 	"nahida.live/desktop/internal/infra"
 	"nahida.live/desktop/internal/platform"
 )
@@ -838,7 +840,7 @@ func (c *modelViewerBufferCache) indexBuffer(path, format string) (indices []uin
 			return nil, readErr, nil
 		}
 	}
-	decoded, err := modelViewerDecodeIndices(raw, format)
+	decoded, err := meshfmt.DecodeIndices(raw, format)
 	if err != nil {
 		return nil, nil, err
 	}

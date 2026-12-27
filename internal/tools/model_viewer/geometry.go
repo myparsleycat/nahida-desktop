@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 
+	"nahida.live/desktop/internal/meshfmt"
+
 	"nahida.live/desktop/internal/infra"
 )
 
@@ -129,7 +131,7 @@ func extractModelViewerGeometry(
 		mesh.Normal = data
 	}
 	if tangent := findModelViewerElement(layout, "TANGENT", -1); options.includeTangents && tangent != nil {
-		width := min(4, modelViewerFormatComponentCount(tangent.Format))
+		width := min(4, meshfmt.ComponentCount(tangent.Format))
 		if data, valid := read(tangent, width, "TANGENT", false); valid && data != nil {
 			mesh.Tangent = ensureModelViewerVec4(data, vertexCount, width, 1)
 		}
@@ -148,7 +150,7 @@ func extractModelViewerGeometry(
 			mesh.Texcoord1 = data
 		}
 	} else if texcoord := findModelViewerElement(layout, "TEXCOORD", 0); texcoord != nil &&
-		modelViewerFormatComponentCount(texcoord.Format) == 4 {
+		meshfmt.ComponentCount(texcoord.Format) == 4 {
 		if data, valid := read(texcoord, 4, "TEXCOORD_0", false); valid {
 			mesh.Texcoord1 = make([]float32, vertexCount*2)
 			for vertex := range vertexCount {
@@ -157,7 +159,7 @@ func extractModelViewerGeometry(
 		}
 	}
 	if color := findModelViewerElement(layout, "COLOR", 0); options.includeColors && color != nil {
-		width := min(4, modelViewerFormatComponentCount(color.Format))
+		width := min(4, meshfmt.ComponentCount(color.Format))
 		if data, valid := read(color, width, "COLOR_0", false); valid && data != nil {
 			mesh.Color0 = ensureModelViewerVec4(data, vertexCount, width, 1)
 		}
@@ -182,11 +184,11 @@ func readModelViewerAttribute(
 	element modelViewerFmtElement,
 	width int,
 ) ([]float32, error) {
-	decoder, err := resolveModelViewerFormatDecoder(element.Format)
-	if err != nil || decoder.byteSize <= 0 {
+	decoder, err := meshfmt.Resolve(element.Format)
+	if err != nil || decoder.Size <= 0 {
 		return nil, infra.WithCause(fmt.Errorf("unsupported attribute format %s", element.Format), err)
 	}
-	endOffset := element.AlignedByteOffset + decoder.byteSize
+	endOffset := element.AlignedByteOffset + decoder.Size
 	if element.AlignedByteOffset < 0 || endOffset > stride {
 		return nil, fmt.Errorf("attribute exceeds vertex stride %d", stride)
 	}
@@ -198,14 +200,14 @@ func readModelViewerAttribute(
 		count = len(sourceIndices)
 	}
 	out := make([]float32, count*width)
-	if decoder.kind == modelViewerFormatF32 && width <= decoder.components {
+	if decoder.Float32() && width <= decoder.Components {
 		for i := range count {
 			source := i
 			if sourceIndices != nil {
 				source = int(sourceIndices[i])
 			}
 			offset := source*stride + element.AlignedByteOffset
-			if offset < 0 || offset+decoder.byteSize > len(bytes) {
+			if offset < 0 || offset+decoder.Size > len(bytes) {
 				return nil, fmt.Errorf("out-of-bounds read at offset %d", offset)
 			}
 			for component := range width {
@@ -214,17 +216,17 @@ func readModelViewerAttribute(
 		}
 		return out, nil
 	}
-	values := make([]float32, max(decoder.components, width))
+	values := make([]float32, max(decoder.Components, width))
 	for i := range count {
 		source := i
 		if sourceIndices != nil {
 			source = int(sourceIndices[i])
 		}
 		offset := source*stride + element.AlignedByteOffset
-		if err := readModelViewerDecoded(bytes, offset, decoder, values); err != nil {
+		if err := meshfmt.Decode(bytes, offset, decoder, values); err != nil {
 			return nil, err
 		}
-		copy(out[i*width:(i+1)*width], values[:min(width, decoder.components)])
+		copy(out[i*width:(i+1)*width], values[:min(width, decoder.Components)])
 	}
 	return out, nil
 }

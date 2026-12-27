@@ -1,0 +1,164 @@
+package frameanalysis
+
+import (
+	"encoding/json/v2"
+	"errors"
+	"fmt"
+	"io"
+	"strconv"
+	"strings"
+)
+
+const shaderDraws = "shader-draws.tsv"
+
+func MetadataName(name string) bool {
+	if name == shaderDraws || name == "bindings.jsonl" || name == "commands.jsonl" {
+		return true
+	}
+	stem, ok := strings.CutPrefix(name, "shader-")
+	if !ok {
+		return false
+	}
+	s, ok := strings.CutSuffix(stem, ".sfc")
+	if !ok {
+		return false
+	}
+	id, err := strconv.ParseUint(s, 10, 64)
+	return err == nil && id != 0 && strconv.FormatUint(id, 10) == s
+}
+
+type ShaderField struct {
+	Location      uint32 `json:"location"`
+	Mask          uint8  `json:"mask"`
+	Active        uint8  `json:"active"`
+	Semantic      string `json:"semantic"`
+	Index         uint32 `json:"index"`
+	Scalar        uint8  `json:"scalar" jsonschema:"0 unknown, 1 float, 2 signed, 3 unsigned"`
+	Interpolation uint8  `json:"interpolation,omitempty"`
+}
+type ShaderArray struct {
+	Count  uint32 `json:"count"`
+	Stride uint32 `json:"stride"`
+}
+type ShaderUniform struct {
+	Offset     uint32        `json:"offset"`
+	Scalar     uint8         `json:"scalar"`
+	Bits       uint8         `json:"bits"`
+	Components uint8         `json:"components"`
+	Arrays     []ShaderArray `json:"arrays,omitempty"`
+}
+type ShaderMatrix struct {
+	Offset   uint32        `json:"offset"`
+	Stride   uint32        `json:"stride"`
+	Rows     uint32        `json:"rows"`
+	Columns  uint32        `json:"columns"`
+	Bits     uint32        `json:"bits"`
+	RowMajor bool          `json:"row_major"`
+	Arrays   []ShaderArray `json:"arrays,omitempty"`
+}
+type ShaderResource struct {
+	Kind              uint8           `json:"kind" jsonschema:"0 constants, 1 sampler, 2 texture, 3 structured, 4 raw, 5 storage"`
+	Dimension         uint8           `json:"dimension"`
+	Space             uint32          `json:"space"`
+	Slot              uint32          `json:"slot"`
+	Bytes             uint32          `json:"bytes"`
+	Used              *uint32         `json:"used,omitempty"`
+	Dynamic           *bool           `json:"dynamic,omitempty"`
+	SamplerMode       uint8           `json:"sampler_mode,omitempty"`
+	TextureType       uint8           `json:"texture_type,omitempty"`
+	SampleCount       uint8           `json:"sample_count,omitempty"`
+	Counter           bool            `json:"has_counter,omitempty"`
+	Coherent          bool            `json:"globally_coherent,omitempty"`
+	Ordered           bool            `json:"rasterizer_ordered,omitempty"`
+	Depth             bool            `json:"depth,omitempty"`
+	ElementType       uint8           `json:"element_type,omitempty"`
+	ElementBits       uint8           `json:"element_bits,omitempty"`
+	ElementComponents uint8           `json:"element_components,omitempty"`
+	ArrayOffset       uint32          `json:"array_offset,omitempty"`
+	ArrayCount        uint32          `json:"array_count,omitempty"`
+	Members           []ShaderUniform `json:"members,omitempty"`
+	Matrices          []ShaderMatrix  `json:"matrices,omitempty"`
+}
+
+type shaderRecord struct {
+	Version  int     `json:"version"`
+	ID       uint64  `json:"id"`
+	Hash     *uint64 `json:"hash"`
+	Entry    string  `json:"entry"`
+	Features struct {
+		Format         *uint8           `json:"format"`
+		Stage          *uint8           `json:"stage"`
+		Inputs         []ShaderField    `json:"inputs"`
+		Outputs        []ShaderField    `json:"outputs"`
+		Resources      []ShaderResource `json:"resources"`
+		Operations     []uint32         `json:"operations"`
+		Samples        uint32           `json:"samples"`
+		Discards       uint32           `json:"discards"`
+		ResourcesKnown *bool            `json:"resources_known"`
+		Specialized    bool             `json:"specialized"`
+	} `json:"features"`
+}
+
+var errShaderRecord = errors.New("INVALID_SHADER_RECORD: expected a matching version 1 shader fingerprint")
+var ErrMissingShaderRecord = errors.New("MISSING_SHADER_RECORD: incomplete capture")
+
+func (idx *Index) shaderRecord(id uint64, stage string, read ReadBuffer) (shaderRecord, error) {
+	var record shaderRecord
+	f, ok := idx.metadata[fmt.Sprintf("shader-%d.sfc", id)]
+	if !ok {
+		return record, ErrMissingShaderRecord
+	}
+	if f.Bytes <= 0 || f.Bytes > 4<<20 {
+		return record, errShaderRecord
+	}
+	err := read(f, func(r io.ReaderAt) error {
+		data := make([]byte, f.Bytes)
+		if _, err := r.ReadAt(data, 0); err != nil {
+			return err
+		}
+		if json.Unmarshal(data, &record, json.RejectUnknownMembers(true)) != nil {
+			return errShaderRecord
+		}
+		return nil
+	})
+	if err != nil {
+		return record, err
+	}
+	v := &record.Features
+	stages := [...]string{"vs", "hs", "ds", "gs", "ps", "cs"}
+	if record.Version != 1 || record.ID != id || record.Hash == nil || v.Stage == nil || v.Format == nil ||
+		*v.Format > 2 || int(*v.Stage) >= len(stages) || stages[*v.Stage] != stage {
+		return record, errShaderRecord
+	}
+	if (*v.Format == 2) != (idx.API == "Vulkan") || (*v.Format == 2) != (record.Entry != "") ||
+		strings.ContainsRune(record.Entry, 0) || len(v.Operations) == 0 ||
+		int(v.Samples) > len(v.Operations) || int(v.Discards) > len(v.Operations) ||
+		v.ResourcesKnown == nil ||
+		v.Inputs == nil ||
+		v.Outputs == nil ||
+		v.Resources == nil {
+		return record, errShaderRecord
+	}
+	for i, fields := range [][]ShaderField{v.Inputs, v.Outputs} {
+		for _, field := range fields {
+			if field.Scalar > 3 || field.Mask > 15 || field.Active&^field.Mask != 0 ||
+				field.Mask == 0 && field.Scalar != 0 ||
+				field.Interpolation > 7 ||
+				field.Interpolation != 0 && (stage != "ps" || i != 0) {
+				return record, errShaderRecord
+			}
+		}
+	}
+	for _, r := range v.Resources {
+		if r.Kind > 5 || r.Dimension > 10 || r.ElementType > 3 || r.TextureType > 3 ||
+			len(r.Members)+len(r.Matrices) > 0 && (*v.Format != 2 || r.Kind != 0) ||
+			r.SampleCount != 0 && (*v.Format == 2 || r.Kind != 2 || r.Dimension != 6 && r.Dimension != 7) ||
+			(r.Counter || r.Coherent || r.Ordered) && (*v.Format != 1 || r.Kind != 5) ||
+			r.Depth && (*v.Format != 2 || r.Kind != 2) ||
+			r.TextureType != 0 && r.Kind != 2 ||
+			r.SamplerMode != 0 && r.Kind != 1 {
+			return record, errShaderRecord
+		}
+	}
+	return record, nil
+}

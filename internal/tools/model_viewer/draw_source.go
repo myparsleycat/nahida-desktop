@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"nahida.live/desktop/internal/meshfmt"
 )
 
 // DrawSource locates the INI draw call behind one viewer mesh so a tool can
@@ -211,7 +213,7 @@ func (d DrawSource) TriangleVertices(face int) ([3]uint32, error) {
 	if err != nil {
 		return [3]uint32{}, fmt.Errorf("read index buffer %q: %w", d.IBPath, err)
 	}
-	indices, err := modelViewerDecodeIndices(raw, d.IBFormat)
+	indices, err := meshfmt.DecodeIndices(raw, d.IBFormat)
 	if err != nil {
 		return [3]uint32{}, fmt.Errorf("decode index buffer %q: %w", d.IBPath, err)
 	}

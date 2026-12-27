@@ -25,6 +25,7 @@ type analysisStart struct {
 	Frames       uint16   `json:"frames,omitempty" jsonschema:"Number of consecutive frames from 1 to 60, default 1"`
 	Resources    []string `json:"resources,omitempty" jsonschema:"Select ib, vb, cb, texture, rt_uav or depth. Omit for logs only. rt_uav enables both render targets and writable resources."`
 	Formats      []string `json:"formats,omitempty" jsonschema:"Optional buf or txt for buffers and dds for images. Defaults to buf and dds."`
+	Metadata     []string `json:"metadata,omitempty" jsonschema:"Optional bindings for selected buffers and commands for execution traces. Check support with xxmi_get_analysis."`
 	FirstDraw    uint32   `json:"first_draw,omitempty" jsonschema:"First draw to dump, inclusive and one-based, zero for no lower bound"`
 	LastDraw     uint32   `json:"last_draw,omitempty" jsonschema:"Last draw to dump, inclusive, zero for no upper bound"`
 	Shader       string   `json:"shader,omitempty" jsonschema:"Only dump bindings on draws matching this hexadecimal shader hash. Other draws remain in the log."`
@@ -44,6 +45,7 @@ type analysisResult struct {
 	Capture       string   `json:"capture,omitempty"`
 	Resources     []string `json:"resources"`
 	Formats       []string `json:"formats"`
+	Metadata      []string `json:"metadata,omitempty"`
 	Requested     uint16   `json:"requested_frames"`
 	Recorded      uint16   `json:"recorded_frames"`
 	Draws         uint32   `json:"draws"`
@@ -55,7 +57,19 @@ type analysisResult struct {
 	Detail        string   `json:"detail,omitempty"`
 }
 
-var analysisOptions = []string{"rt_uav", "depth", "texture", "cb", "vb", "ib", "", "", "dds", "buf", "txt"}
+var analysisOptions = [...]string{
+	"rt_uav",
+	"depth",
+	"texture",
+	"cb",
+	"vb",
+	"ib",
+	8: "dds",
+	"buf",
+	"txt",
+	25: "bindings",
+	26: "commands",
+}
 var phases = []string{"idle", "recording", "saving", "complete", "partial", "failed", "cancelled", "external"}
 
 func analysisMask(names []string, start, end int) (uint32, error) {
@@ -94,12 +108,19 @@ func (in analysisStart) request() (gamecontrol.AnalysisRequest, error) {
 	if err != nil {
 		return gamecontrol.AnalysisRequest{}, err
 	}
-	formats, err := analysisMask(in.Formats, 8, len(analysisOptions))
+	formats, err := analysisMask(in.Formats, 8, 11)
+	if err != nil {
+		return gamecontrol.AnalysisRequest{}, err
+	}
+	metadata, err := analysisMask(in.Metadata, 25, len(analysisOptions))
 	if err != nil {
 		return gamecontrol.AnalysisRequest{}, err
 	}
 	if resources == 0 && formats != 0 {
 		return gamecontrol.AnalysisRequest{}, errors.New("INVALID_ARGUMENT: choose resources before formats")
+	}
+	if metadata&(1<<25) != 0 && resources&0x3d == 0 {
+		return gamecontrol.AnalysisRequest{}, errors.New("INVALID_ARGUMENT: bindings require buffer resources")
 	}
 	if resources&7 != 0 {
 		formats |= 0x100
@@ -110,7 +131,7 @@ func (in analysisStart) request() (gamecontrol.AnalysisRequest, error) {
 	cmd := gamelink.Analyse{
 		Action:       gamelink.AnalysisBegin,
 		Frames:       in.Frames,
-		Options:      resources | formats,
+		Options:      resources | formats | metadata,
 		FirstDraw:    in.FirstDraw,
 		LastDraw:     in.LastDraw,
 		MaxResources: in.MaxResources,
@@ -129,6 +150,15 @@ func (r *resources) startAnalysis(ctx context.Context, owner string, in analysis
 	req, err := in.request()
 	if err != nil {
 		return analysisResult{}, err
+	}
+	if len(in.Metadata) != 0 {
+		_, state, err := r.monitor.Analyse(ctx, owner, gamecontrol.AnalysisRequest{Session: in.Session})
+		if err != nil {
+			return analysisResult{}, err
+		}
+		if req.Command.Options&^state.Options != 0 {
+			return analysisResult{}, errors.New("UNSUPPORTED_METADATA: query supported analysis options before capture")
+		}
 	}
 	return r.analysis(ctx, owner, req)
 }
@@ -200,6 +230,8 @@ func describeAnalysis(id string, state gamelink.AnalysisState) (analysisResult, 
 		if name != "" && state.Options&(1<<bit) != 0 {
 			if bit < 6 {
 				out.Resources = append(out.Resources, name)
+			} else if bit >= 25 {
+				out.Metadata = append(out.Metadata, name)
 			} else {
 				out.Formats = append(out.Formats, name)
 			}

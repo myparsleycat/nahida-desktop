@@ -71,6 +71,7 @@ type drawQuery struct {
 type drawDetail struct {
 	Draw     frameanalysis.Draw          `json:"draw"`
 	Bindings page[frameanalysis.Binding] `json:"bindings"`
+	Issues   []string                    `json:"issues,omitempty"`
 }
 
 func (r *resources) getDraw(ctx context.Context, owner string, in drawQuery) (drawDetail, error) {
@@ -87,7 +88,7 @@ func (r *resources) getDraw(ctx context.Context, owner string, in drawQuery) (dr
 		d.Bindings,
 		func(b frameanalysis.Binding) bool { return in.matches(b.Slot, b.Hash, b.Original) },
 	)
-	return drawDetail{d, bindings}, err
+	return drawDetail{Draw: d, Bindings: bindings, Issues: index.BindingIssues}, err
 }
 
 type bindingSearch struct {
@@ -249,7 +250,47 @@ type distanceResult struct {
 	Distance int `json:"distance"`
 }
 
+type shaderQuery struct {
+	captureID
+	frameanalysis.ShaderOptions
+}
+
 func (r *resources) bindResults(server *mcp.Server) {
+	ownedTool(
+		r,
+		server,
+		"xxmi_trace_override",
+		"Trace commands on a captured draw. Legacy DX11 logs show requested bindings, not confirmed outcomes. Use compare with a second capture and draw to find the first difference.",
+		true,
+		r.traceOverride,
+	)
+	ownedTool(
+		r,
+		server,
+		"xxmi_inspect_shader",
+		"Inspect the original shader signature, declared resources, observed bindings and related draws. Select stage and either draw or hash. Full features require capture_shader_fingerprints=1 before shader creation. Records do not contain shader code.",
+		true,
+		func(ctx context.Context, owner string, in shaderQuery) (frameanalysis.ShaderReport, error) {
+			return r.monitor.InspectShader(ctx, owner, in.Session, in.Capture, in.ShaderOptions)
+		},
+	)
+	mcp.AddTool(
+		server,
+		&mcp.Tool{
+			Name:        "xxmi_inspect_buffer",
+			Description: "Inspect captured VB/IB meshes, structured records, constants or raw words. Capture buf and txt. Mesh scope draw resolves indices and base vertex. UV tiling is reported separately. Optional PNG previews use object coordinates.",
+			Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
+		},
+		r.inspectBuffer,
+	)
+	ownedTool(
+		r,
+		server,
+		"xxmi_diff_cb",
+		"Compare dumped CB bytes from two draws. Capture cb in buf format. Check scope and issues before interpreting values. Optional baseline, repeat and restored references test A/A/B/B/A changes.",
+		true,
+		r.diffCB,
+	)
 	ownedTool(
 		r,
 		server,

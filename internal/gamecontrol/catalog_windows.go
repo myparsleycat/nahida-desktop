@@ -121,8 +121,8 @@ func verifyLinks(ctx context.Context, root *os.Root, file *os.File) error {
 	if info.NumberOfLinks == 1 {
 		return nil
 	}
-	if filepath.Base(file.Name()) == "log.txt" {
-		return errors.New("UNTRUSTED_CAPTURE: linked log")
+	if name := filepath.Base(file.Name()); name == "log.txt" || frameanalysis.MetadataName(name) {
+		return errors.New("UNTRUSTED_CAPTURE: linked log or metadata")
 	}
 	id, err := platform.FileIdentity(file)
 	if err != nil {
@@ -211,6 +211,19 @@ func (m *Monitor) Index(ctx context.Context, owner, session, handle string) (*fr
 	}
 	for _, file := range files {
 		index.Attach(file.Name, file.Bytes)
+		if file.Name == "bindings.jsonl" {
+			bindings, err := openResult(ctx, root, file.Name)
+			if err == nil {
+				err = index.LoadBindings(ctx, bindings)
+				_ = bindings.Close()
+			}
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+			if err != nil {
+				index.BindingIssues = []string{"BINDING_METADATA_UNAVAILABLE"}
+			}
+		}
 	}
 	if err := index.Finalize(); err != nil {
 		return nil, err
@@ -279,28 +292,88 @@ func (m *Monitor) Resource(
 		}
 		length = int(result.Bytes)
 	}
-	root, err := m.captureRoot(ctx, owner, ref.Session, ref.Capture)
+	var data []byte
+	err = m.readCaptureFile(ctx, owner, ref.Session, ref.Capture, result, func(file io.ReaderAt) error {
+		data = make([]byte, min(int64(length), result.Bytes-offset))
+		_, err := file.ReadAt(data, offset)
+		return err
+	})
 	if err != nil {
 		return empty, nil, err
+	}
+	return result, data, nil
+}
+
+func (m *Monitor) TraceOverride(
+	ctx context.Context,
+	owner, session string,
+	ref DrawRef,
+	o frameanalysis.TraceOptions,
+) (frameanalysis.Trace, error) {
+	idx, err := m.Index(ctx, owner, session, ref.Capture)
+	if err != nil {
+		return frameanalysis.Trace{}, err
+	}
+	return idx.Trace(ctx, ref.Draw, o, func(f frameanalysis.File, read func(io.ReaderAt) error) error {
+		return m.readCaptureFile(ctx, owner, session, ref.Capture, f, read)
+	})
+}
+
+func (m *Monitor) InspectShader(
+	ctx context.Context,
+	owner, session, capture string,
+	o frameanalysis.ShaderOptions,
+) (frameanalysis.ShaderReport, error) {
+	idx, err := m.Index(ctx, owner, session, capture)
+	if err != nil {
+		return frameanalysis.ShaderReport{}, err
+	}
+	return idx.InspectShader(ctx, o, func(f frameanalysis.File, read func(io.ReaderAt) error) error {
+		return m.readCaptureFile(ctx, owner, session, capture, f, read)
+	})
+}
+
+func (m *Monitor) InspectBuffer(
+	ctx context.Context,
+	owner, session, capture string,
+	o frameanalysis.BufferOptions,
+) (frameanalysis.BufferReport, []byte, error) {
+	idx, err := m.Index(ctx, owner, session, capture)
+	if err != nil {
+		return frameanalysis.BufferReport{}, nil, err
+	}
+	return idx.InspectBuffer(ctx, o, func(f frameanalysis.File, read func(io.ReaderAt) error) error {
+		return m.readCaptureFile(ctx, owner, session, capture, f, read)
+	})
+}
+
+func (m *Monitor) readCaptureFile(
+	ctx context.Context,
+	owner, session, capture string,
+	result frameanalysis.File,
+	read func(io.ReaderAt) error,
+) error {
+	root, err := m.captureRoot(ctx, owner, session, capture)
+	if err != nil {
+		return err
 	}
 	defer func() { _ = root.Close() }()
 	file, err := openResult(ctx, root, result.Name)
 	if err != nil {
-		return empty, nil, err
+		return err
 	}
 	defer func() { _ = file.Close() }()
 	stat, err := file.Stat()
 	if err != nil || stat.Size() != result.Bytes {
-		return empty, nil, errors.New("RESOURCE_CHANGED: check the capture folder")
+		return errors.New("RESOURCE_CHANGED: check the capture folder")
 	}
 	release, err := diskio.Acquire(ctx, file.Name())
 	if err != nil {
-		return empty, nil, err
+		return err
 	}
 	defer release()
-	buf := make([]byte, min(int64(length), result.Bytes-offset))
-	if _, err = io.ReadFull(io.NewSectionReader(file, offset, int64(len(buf))), buf); err != nil {
-		return empty, nil, err
+	if err := read(file); err != nil {
+		return err
 	}
-	return result, buf, ctx.Err()
+	return ctx.Err()
 }

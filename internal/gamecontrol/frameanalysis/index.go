@@ -38,27 +38,45 @@ type File struct {
 }
 
 type Binding struct {
-	Draw         string  `json:"draw"`
-	Slot         string  `json:"slot"`
-	Hash         string  `json:"hash,omitempty"`
-	Original     string  `json:"original_hash,omitempty"`
-	Contaminated bool    `json:"contaminated,omitempty"`
-	Width        uint32  `json:"width,omitempty"`
-	Height       uint32  `json:"height,omitempty"`
-	Format       uint32  `json:"dxgi_format,omitempty"`
-	Mips         uint32  `json:"mips,omitempty"`
-	Fingerprint  string  `json:"fingerprint,omitempty"`
-	Mip          *uint32 `json:"fp_mip,omitempty"`
-	DHash        string  `json:"dhash,omitempty"`
-	Files        []File  `json:"files,omitempty"`
+	Draw         string         `json:"draw"`
+	Slot         string         `json:"slot"`
+	Hash         string         `json:"hash,omitempty"`
+	Original     string         `json:"original_hash,omitempty"`
+	Contaminated bool           `json:"contaminated,omitempty"`
+	Width        uint32         `json:"width,omitempty"`
+	Height       uint32         `json:"height,omitempty"`
+	Format       uint32         `json:"dxgi_format,omitempty"`
+	Mips         uint32         `json:"mips,omitempty"`
+	Constants    *ConstantRange `json:"constants,omitempty"`
+	Native       *BufferView    `json:"native,omitempty"`
+	Fingerprint  string         `json:"fingerprint,omitempty"`
+	Mip          *uint32        `json:"fp_mip,omitempty"`
+	DHash        string         `json:"dhash,omitempty"`
+	Files        []File         `json:"files,omitempty"`
+}
+
+type ConstantRange struct {
+	First uint32 `json:"first"`
+	Count uint32 `json:"count"`
+}
+
+type LogRange struct {
+	Start int64
+	End   int64
 }
 
 type Index struct {
-	Draws  []Draw
-	byID   map[string]int
-	byHash map[string][]int
-	files  map[string]File
-	count  int
+	API           string
+	BindingIssues []string
+	LogBytes      int64
+	traces        map[string]LogRange
+	multiFrame    bool
+	Draws         []Draw
+	byID          map[string]int
+	byHash        map[string][]int
+	files         map[string]File
+	metadata      map[string]File
+	count         int
 }
 
 var errLarge = errors.New("INDEX_LIMIT: narrow the capture to fewer frames or bindings")
@@ -67,15 +85,27 @@ func Parse(ctx context.Context, log io.Reader) (*Index, error) {
 	limit := &io.LimitedReader{R: log, N: 256 << 20}
 	scanner := bufio.NewScanner(limit)
 	scanner.Buffer(make([]byte, 64<<10), 1<<20)
+	var start, end int64
+	scanner.Split(func(data []byte, atEOF bool) (int, []byte, error) {
+		advance, token, err := bufio.ScanLines(data, atEOF)
+		start, end = end, end+int64(advance)
+		return advance, token, err
+	})
 	p := parser{
-		index:  &Index{byID: make(map[string]int), byHash: make(map[string][]int), files: make(map[string]File)},
+		index: &Index{
+			API:    "D3D11",
+			traces: make(map[string]LogRange),
+			byID:   make(map[string]int),
+			byHash: make(map[string][]int),
+			files:  make(map[string]File),
+		},
 		active: make(map[string]Binding),
 	}
 	for scanner.Scan() {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		if err := p.line(scanner.Text()); err != nil {
+		if err := p.line(scanner.Text(), start, end); err != nil {
 			return nil, err
 		}
 	}
@@ -88,7 +118,28 @@ func Parse(ctx context.Context, log io.Reader) (*Index, error) {
 	if len(p.index.Draws) == 0 {
 		return nil, errors.New("NO_DRAWS: no recognizable draw or dispatch in log")
 	}
+	p.index.LogBytes = end
 	return p.index, nil
+}
+
+func (index *Index) TraceRange(id string) (LogRange, bool) {
+	if _, ok := index.byID[id]; !ok {
+		return LogRange{}, false
+	}
+	parent, _, _ := strings.Cut(id, "/")
+	r, ok := index.traces[parent]
+	return r, ok
+}
+
+func (index *Index) RecordDraw(frame, number uint32) (Draw, bool) {
+	// Single-frame shader records use frame 0 on D3D12 and Vulkan and 1 on D3D11.
+	if index.multiFrame {
+		return index.Draw(fmt.Sprintf("%d.%06d", frame, number))
+	}
+	if frame > 1 {
+		return Draw{}, false
+	}
+	return index.Draw(fmt.Sprintf("%06d", number))
 }
 
 func (index *Index) Draw(id string) (Draw, bool) {
@@ -104,13 +155,41 @@ func (index *Index) File(id string) (File, bool) {
 	return f, ok
 }
 
+func (d Draw) Binding(slot string) (Binding, bool) {
+	i, ok := slices.BinarySearchFunc(
+		d.Bindings,
+		slot,
+		func(b Binding, s string) int { return strings.Compare(b.Slot, s) },
+	)
+	if !ok {
+		return Binding{}, false
+	}
+	return d.Bindings[i], true
+}
+
+func (b Binding) File(format string) (File, bool) {
+	for _, f := range b.Files {
+		if f.Format == format {
+			return f, true
+		}
+	}
+	return File{}, false
+}
+
 func (d *Draw) bind(b Binding) {
 	b.Draw = d.ID
 	for i, prev := range d.Bindings {
 		if prev.Slot == b.Slot {
+			if b.Native != nil {
+				prev.Native = b.Native
+				if b.Native.Kind == "cb" {
+					prev.Constants = nil
+				}
+			}
 			if b.Hash != "" && prev.Hash != b.Hash {
 				if prev.Hash != "" {
 					prev.Fingerprint, prev.DHash, prev.Mip = "", "", nil
+					prev.Constants = nil
 					prev.Original = prev.Hash
 				}
 				prev.Hash = b.Hash
@@ -128,6 +207,13 @@ func (d *Draw) bind(b Binding) {
 }
 
 func (index *Index) Attach(name string, size int64) {
+	if MetadataName(name) {
+		if index.metadata == nil {
+			index.metadata = make(map[string]File)
+		}
+		index.metadata[name] = File{Name: name, Bytes: size}
+		return
+	}
 	if strings.ContainsAny(name, `/\:`) {
 		return
 	}

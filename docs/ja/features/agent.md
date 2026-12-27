@@ -80,6 +80,15 @@ Desktop はユーザー全体の MCP サーバーを `xxmi`、プロジェクト
 
 ログが256 MiB、呼び出しが5万件、バインドが15万件に達した場合は範囲を絞ります。DDS は最大128 MiB、ベースミップ16,777,216画素の2D画像に対応します。必要に応じて索引を作成し、最近使った2件を保持します。
 
+### バッファ、シェーダー、コマンドの分析
+
+事前に `xxmi_get_analysis` の `metadata` を確認します。対応している場合は描画範囲を絞り、`resources=["ib","vb","cb"]`、`formats=["buf"]`、`metadata=["bindings","commands"]` を指定します。旧 DLL では `metadata` を省略し、`buf` と `txt` を指定してメッシュのレイアウトを記録します。完了後に欠落したリソースを確認します。
+
+- `xxmi_inspect_buffer` は描画が参照する頂点を調べます。`preview="uv"` または `"front"` で PNG を取得できます。UV が範囲外でもタイリングの可能性があります。Vulkan の `ATTRIBUTE` には確認済みのセマンティクスだけを割り当てます。
+- `xxmi_diff_cb` の `before` と `after` にそれぞれ `capture`、`draw`、必要に応じて `vs-cb0` などのスロットを指定します。`baseline`、`repeat`、`restored` で再現性を確認します。行列の候補は推定値です。
+- `xxmi_inspect_shader` にステージと描画 ID または16桁のハッシュを指定します。シグネチャとリソース宣言を記録するにはシェーダー生成前に `[Hunting] capture_shader_fingerprints=1` を設定します。
+- `xxmi_trace_override` は分岐結果と実行順序を表示します。`view="binding_history"` でスロットの履歴を調べます。`compare` に別のキャプチャと描画を指定すると最初の差分を確認できます。要求されたバインドと実際に観測されたバインドを区別します。
+
 ### フレーム時間の比較
 
 プロファイリングを許可し、`xxmi_start_profile` にセッション、`warmup=60`、`frames=600` を指定します。一時変数の検証には trial ID も指定します。返された ID で `xxmi_get_profile` を呼び出します。`view=spikes` は `spike_ms` を超えた区間、`frames` は全標本、`metrics` は項目別の負荷を示します。`xxmi_finish_profile` の `stop` で終了し、`cancel` で取り消します。同じ条件で繰り返し、`xxmi_compare_profiles` で標準偏差、標本数、設定も確認します。

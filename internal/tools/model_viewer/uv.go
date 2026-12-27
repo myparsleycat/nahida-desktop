@@ -4,6 +4,8 @@ import (
 	"encoding/binary"
 	"math"
 
+	"nahida.live/desktop/internal/meshfmt"
+
 	"github.com/x448/float16"
 )
 
@@ -152,8 +154,8 @@ func modelViewerHasLeadingUV(data []byte, stride, offset, step int) bool {
 	for vertex := 0; vertex < len(data)/stride; vertex += step {
 		at := vertex*stride + offset
 		word := binary.LittleEndian.Uint32(data[at:])
-		u := math.Abs(float64(modelViewerHalfToFloat(uint16(word))))
-		v := math.Abs(float64(modelViewerHalfToFloat(uint16(word >> 16))))
+		u := math.Abs(float64(meshfmt.HalfToFloat(uint16(word))))
+		v := math.Abs(float64(meshfmt.HalfToFloat(uint16(word >> 16))))
 		sampled++
 		if !(u <= modelViewerTiledUVLimit && v <= modelViewerTiledUVLimit) {
 			continue
@@ -188,8 +190,8 @@ func detectModelViewerUVBest(data []byte, vertexStride, baseOffset, texcoordStri
 	step := max(1, total/4096)
 	for _, relative := range []int{0, 4} {
 		for _, format := range []string{modelViewerHalfUVFormat, modelViewerFloatUVFormat} {
-			decoder, err := resolveModelViewerFormatDecoder(format)
-			if err != nil || relative+decoder.byteSize > texcoordStride {
+			decoder, err := meshfmt.Resolve(format)
+			if err != nil || relative+decoder.Size > texcoordStride {
 				continue
 			}
 			offset := baseOffset + relative
@@ -200,7 +202,7 @@ func detectModelViewerUVBest(data []byte, vertexStride, baseOffset, texcoordStri
 			sampled := 0
 			for vertex := 0; vertex < total; vertex += step {
 				at := vertex*vertexStride + offset
-				if err := readModelViewerDecoded(data, at, decoder, values[:]); err != nil {
+				if err := meshfmt.Decode(data, at, decoder, values[:]); err != nil {
 					break
 				}
 				sampled++
