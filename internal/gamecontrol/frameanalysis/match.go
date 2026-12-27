@@ -299,9 +299,7 @@ func (idx *Index) Match(
 		}
 		if truncated {
 			after.issue("SHORTLIST_TIE")
-			if best[0].score == best[len(best)-1].score {
-				result.Status = "ambiguous"
-			}
+			result.Status = "ambiguous"
 		}
 		shortlists[i] = best
 	}

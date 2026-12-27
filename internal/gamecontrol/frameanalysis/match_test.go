@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"testing"
 
@@ -114,6 +115,27 @@ func TestMatchTiedDDSCandidates(t *testing.T) {
 			got[0].Candidates[0].Hash != fmt.Sprintf("%08x", count) {
 			t.Errorf("top_k=%d: %+v %v %v", k, got, issues, err)
 		}
+	}
+}
+
+func TestMatchTruncatedCutoffTie(t *testing.T) {
+	base := ResourceFeatures{
+		Kind: "texture", Hash: "deadbeef", Width: 4, Height: 4,
+		Slots: []string{"ps-t0"}, Fingerprint: "v1:" + strings.Repeat("ff", 64),
+		DHash: "ffffffffffffffff",
+	}
+	leader := base
+	leader.Hash = "00000000"
+	after := Inventory{Resources: []ResourceFeatures{leader}}
+	for i := 1; i <= maxDetailFiles; i++ {
+		candidate := ResourceFeatures{Kind: "texture", Hash: fmt.Sprintf("%08x", i), Slots: []string{"ps-t1"}}
+		after.Resources = append(after.Resources, candidate)
+	}
+
+	before := Inventory{Resources: []ResourceFeatures{base}}
+	got, issues, err := new(Index).Match(t.Context(), before, after, before.Hashes(), 1, false, nil)
+	if err != nil || !slices.Contains(issues, "SHORTLIST_TIE") || len(got) != 1 || got[0].Status != "ambiguous" {
+		t.Fatalf("truncated tie: %+v, %v, %v", got, issues, err)
 	}
 }
 
