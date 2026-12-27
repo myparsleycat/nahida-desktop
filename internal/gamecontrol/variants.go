@@ -239,8 +239,14 @@ func (s *variantSweep) sample(ctx context.Context, row []int) (sample Variant, d
 	state := slices.Clone(base)
 	var trialID uint64
 	defer func() {
-		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 8*time.Second)
+		const restoreTimeout = 8 * time.Second
+		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), restoreTimeout)
 		defer cancel()
+
+		// A timed-out capture can leave a transition in progress. Give the inverse
+		// action and the final observation the shared restoration deadline.
+		restore := *s
+		restore.opts.MaxSettleMS = int(restoreTimeout / time.Millisecond)
 		var undo error
 		if trialID != 0 {
 			var end gamelink.TrialState
@@ -251,7 +257,7 @@ func (s *variantSweep) sample(ctx context.Context, row []int) (sample Variant, d
 		} else if s.opts.Mode == "binding" {
 			for i := len(state) - 1; i >= 0; i-- {
 				// A manual edit to one binding must not prevent restoring independent bindings.
-				axis := *s
+				axis := restore
 				axis.axes = s.axes[i : i+1]
 				axis.opts.Targets = s.opts.Targets[i : i+1]
 				_, moveErr := axis.move(cleanup, state[i:i+1], 0, base[i])
@@ -259,7 +265,7 @@ func (s *variantSweep) sample(ctx context.Context, row []int) (sample Variant, d
 			}
 		}
 		if undo == nil {
-			_, undo = s.observe(cleanup, base, 0)
+			_, undo = restore.observe(cleanup, base, 0)
 		}
 		restored = undo == nil
 		if undo != nil {

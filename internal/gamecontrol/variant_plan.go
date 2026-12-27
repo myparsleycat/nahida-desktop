@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"nahida.live/desktop/internal/gamelink"
+	"nahida.live/desktop/internal/platform"
 )
 
 type SweepTarget struct {
@@ -92,7 +93,7 @@ func (t SweepTarget) find(session string, keys []gamelink.KeyBinding) (gamelink.
 		return found, errors.New("STALE_BINDING: refresh key bindings")
 	}
 	for _, k := range keys {
-		if t.Section == "" || !strings.EqualFold(t.Section, k.Section) || !strings.EqualFold(t.IniPath, k.IniPath) {
+		if t.Section == "" || !strings.EqualFold(t.Section, k.Section) || !platform.SamePathFold(t.IniPath, k.IniPath) {
 			continue
 		}
 		if found.Section != "" {

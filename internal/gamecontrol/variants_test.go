@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"nahida.live/desktop/internal/gamelink"
@@ -23,6 +24,8 @@ type sweepFixture struct {
 	seen        [][2]float32
 	trial       uint64
 	conditional bool
+	transition  time.Duration
+	readyAt     time.Time
 }
 
 func (f *sweepFixture) States() []gamelink.State {
@@ -54,12 +57,14 @@ func (f *sweepFixture) RequestSession(
 			Frame: f.frame,
 			Bindings: []gamelink.KeyBinding{
 				{
-					ID:           5,
-					Section:      "KeySet",
-					Kind:         gamelink.KeyBindingCycle,
-					ConditionMet: true,
-					Conditional:  &f.conditional,
-					CurrentIndex: f.index,
+					ID:            5,
+					Section:       "KeySet",
+					IniPath:       `Mods\Set\mod.ini`,
+					Transitioning: time.Now().Before(f.readyAt),
+					Kind:          gamelink.KeyBindingCycle,
+					ConditionMet:  true,
+					Conditional:   &f.conditional,
+					CurrentIndex:  f.index,
 					Vars: []gamelink.KeyBindingVar{
 						{Name: "$a", CurrentValue: f.values[0], CycleValues: []float32{0, 1, 2}},
 						{Name: "$b", CurrentValue: f.values[1], CycleValues: []float32{0, 2, 4}},
@@ -99,6 +104,7 @@ func (f *sweepFixture) RequestSession(
 		default:
 			return nil, errors.New("wrong direction")
 		}
+		f.readyAt = time.Now().Add(f.transition)
 		f.values = [2]float32{float32(f.index), 2 * float32(f.index)}
 		return gamelink.BindingTriggered{Frame: f.frame, Before: m.ExpectedIndex, After: f.index}, nil
 	}
@@ -127,7 +133,7 @@ func TestSweepLinkedValues(t *testing.T) {
 	games := New(f, f, nil)
 	id := games.Sessions()[0].ID
 	opts := SweepOptions{
-		Targets:      []SweepTarget{{BindingID: BindingID(id, 5)}},
+		Targets:      []SweepTarget{{IniPath: "mods/Set/./mod.ini", Section: "KeySet"}},
 		Individual:   true,
 		SettleFrames: 1,
 		SettleMS:     1,
@@ -169,6 +175,27 @@ func TestSweepConditionalBinding(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "INELIGIBLE_BINDING") || len(f.seen) != 0 {
 		t.Fatalf("conditional binding was not rejected before capture: %+v, %v", f, err)
 	}
+}
+
+func TestSweepRestoreAfterSettleTimeout(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := &sweepFixture{transition: 1500 * time.Millisecond}
+		games := New(f, f, nil)
+		id := games.Sessions()[0].ID
+		opts := SweepOptions{
+			Targets:     []SweepTarget{{BindingID: BindingID(id, 5)}},
+			Mode:        "binding",
+			Strategy:    "explicit",
+			Variants:    [][]int{{1}},
+			MaxSettleMS: 500,
+		}
+
+		report, _, err := games.Sweep(t.Context(), id, opts, image.Rectangle{})
+		if err != nil || report.StopReason == "" || len(f.seen) != 0 || !report.Restored ||
+			f.index != 0 || f.values != [2]float32{} || time.Now().Before(f.readyAt) {
+			t.Fatalf("timeout: %+v, %+v, %v", report, f, err)
+		}
+	})
 }
 
 func TestSweepRestore(t *testing.T) {
