@@ -263,6 +263,12 @@ During a Desktop capture, D3D11 copies mapped data and D3D12 and Vulkan resolve 
 - Metric fields are u8 kind (0 render, 1 worker, 2 counter, 3 command section self time, 4 GPU, 5 GPU idle after waits), u16 category, string name, u64 count, u64 total ns and u64 bytes. Match categories within one report. CPU scope totals are inclusive wall time unless marked self. Shader cache hits require `[Logging] shader_cache_stats=1`.
 - Detailed mode temporarily uses spike instrumentation. Up to eight extra Presents allow delayed GPU reports to arrive. D3D11 measures frame actions before Present. D3D12 and Vulkan report available queue work. Missing reports are unknown. Work on multiple queues may overlap. Only existing wait hooks can measure their waits.
 
+### GPU fault records
+
+With `[Desktop] channel = 1` the DLL retains the latest incident per backend in the importer folder. The files are `desktop_gpu_fault_dx11.bin`, `desktop_gpu_fault_dx12.bin` and `desktop_gpu_fault_vk.bin`. A normal launch leaves them intact. An ASCII header `XXMI_GPU_FAULT 1 <pid> <UTC FILETIME ticks> <diagnostic bytes>` ends with LF. A nonzero length includes a complete v1 DiagnosticsReply frame with request ID zero (32 KiB budget). The remaining bytes contain up to 64 KiB of report text. Diagnostics are best effort. A process exit can interrupt the report.
+
+D3D11 uses `[Logging] gpu_watch` for fence markers and reports recovery when progress resumes. Aftermath is optional. D3D12 records device removal with DRED details when available. Vulkan records device loss, including available checkpoints and D3D12 translation details even when the general Vulkan dump is off. Only the text and diagnostic frame belong to this format. Binary driver dumps remain separate.
+
 ### Picking
 
 This section describes older DLLs advertising `PICK_D3D11`. The current XXMI-Libs fork reserves the IDs and returns `UNSUPPORTED` for `PickArm`. MCP uses hunting and frame analysis capabilities independently.

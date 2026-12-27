@@ -66,15 +66,16 @@ type Status struct {
 }
 
 type Service struct {
-	mu       sync.Mutex
-	store    db.AppStateStore
-	games    *gamecontrol.Controller
-	profile  profile
-	endpoint *endpoint
-	monitor  *gamecontrol.Monitor
-	local    map[string]*localEndpoint
-	failure  error
-	closed   bool
+	mu         sync.Mutex
+	store      db.AppStateStore
+	games      *gamecontrol.Controller
+	stopFaults func()
+	profile    profile
+	endpoint   *endpoint
+	monitor    *gamecontrol.Monitor
+	local      map[string]*localEndpoint
+	failure    error
+	closed     bool
 }
 
 func New(store db.AppStateStore, games *gamecontrol.Controller) *Service {
@@ -88,6 +89,9 @@ func (s *Service) Start(ctx context.Context) error {
 	defer s.mu.Unlock()
 	if s.closed {
 		return net.ErrClosed
+	}
+	if s.stopFaults == nil {
+		s.stopFaults = s.games.WatchGPUFaults(ctx)
 	}
 	value, err := s.store.GetValue(ctx, profileKey)
 	if err != nil {
@@ -188,6 +192,10 @@ func (s *Service) Close() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.closed = true
+	if s.stopFaults != nil {
+		s.stopFaults()
+		s.stopFaults = nil
+	}
 	if s.endpoint != nil {
 		s.endpoint.close()
 		s.endpoint = nil

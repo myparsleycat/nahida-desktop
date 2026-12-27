@@ -7,6 +7,8 @@ description: Measure XXMI frame timing, investigate stutter and CPU or GPU bottl
 
 Confirm profile access via `xxmi_get_access` and select a connected game via `xxmi_list_sessions`. If read access is enabled, check session details with `xxmi_get_session`. Keep camera, scene, resolution, frame cap, overlays and background load stable. Collect a baseline before changing one variable. Avoid screen capture, reload and Frame Analysis during timed intervals.
 
+After a GPU incident, use `xxmi_get_gpu_fault` with the configured `importer` and read + analysis access, including after disconnect. Choose `latest`, `list` or `get` with `fault_id`. Report the API, time, source, reason and evidence. Treat candidate markers, DRED and checkpoints as clues. Distinguish a recovered stall from device loss. Missing data and disconnects alone cannot establish a GPU failure.
+
 1. Call `xxmi_start_profile` with the connected session and e.g. `{"warmup":60,"frames":600,"spike_ms":33.333}`. Supply trial when testing a reversible toggle. Ensure the trial covers warmup and sampling.
 2. Query `xxmi_get_profile` with profile and wait_ms up to 45000. Reuse the ID until terminal. Use view spikes to inspect outliers, frames to inspect distribution, metrics to check available scope samples. For early exit use `xxmi_finish_profile` with action stop to keep data or cancel to discard. Restore the trial after the measurement.
 3. Repeat in both orders when practical. Use `xxmi_compare_profiles` with before and after IDs. Verify same_settings, sample counts and workload. Report mean, median, P95, P99, 1% low, spike rate and variation. Check the slowest intervals individually. Frame times measure Present spacing. Lower times and higher FPS are better.

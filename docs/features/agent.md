@@ -91,6 +91,7 @@ Check `metadata` in `xxmi_get_analysis` before starting a capture. For a small d
 - Use `xxmi_match_broken_hashes` with `action="save_baseline"` before an update. After restarting, supply that `baseline` and a new `capture` with `action="match"`. Review the candidate evidence before editing an INI. A missing draw may simply be out of view.
 - Use `xxmi_trigger_binding` with the current `binding_id` and a unique hexadecimal `operation_id`. Use `press` for toggles, `next` or `previous` for cycles, and `hold` for up to five seconds. Actions run INI commands and respect toggle locks.
 - With read, control and screen access, `xxmi_sweep_variants` captures a numbered PNG comparison sheet. Supply `targets` in label order. Default `trial` previews variable values. `binding` runs INI commands whose other effects may persist. Check `restored` and `stop_reason`.
+- After device loss, query `xxmi_get_gpu_fault` with the importer key, even after disconnect. Read and analysis access are required. `action="list"` shows retained incidents. A recovered stall or a candidate draw alone cannot establish the cause.
 
 ### Compare frame times
 

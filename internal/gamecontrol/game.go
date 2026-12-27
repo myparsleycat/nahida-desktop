@@ -32,6 +32,7 @@ type Controller struct {
 	data       *appdata.Store
 	modHashes  ModHashes
 	baselineMu sync.Mutex
+	faultMu    sync.Mutex
 	links      Links
 	screen     Screen
 	importer   hunting.ImporterResolver

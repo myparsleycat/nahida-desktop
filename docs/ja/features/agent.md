@@ -91,6 +91,7 @@ Desktop はユーザー全体の MCP サーバーを `xxmi`、プロジェクト
 - 更新前に `xxmi_match_broken_hashes` の `action="save_baseline"` で基準データを保存します。再起動後、`action="match"` に保存した `baseline` と新しい `capture` を指定します。画面外のリソースは記録されない場合があるため、INI の編集前に候補の根拠を確認します。
 - `xxmi_trigger_binding` に現在の `binding_id` と一意の16進数の `operation_id` を指定します。切り替えには `press`、順送りと逆送りには `next` と `previous`、最大5秒の長押しには `hold` を使います。INI コマンドが実行され、トグルロックが適用されます。
 - 読み取り・制御・画面の権限で `xxmi_sweep_variants` を使うと、番号付きの PNG 比較シートが生成されます。表示順に `targets` を指定します。既定の `trial` は変数のみを変更します。`binding` は INI コマンドを実行するため、他の効果が残る場合があります。`restored` と `stop_reason` を確認します。
+- GPU デバイスを喪失した後は、切断後でも読み取りと分析の権限で `xxmi_get_gpu_fault` にインポーターキーを指定して照会できます。`action="list"` は保存された記録を表示します。復旧した停止や描画候補だけでは原因を特定できません。
 
 ### フレーム時間の比較
 
