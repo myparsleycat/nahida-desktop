@@ -53,6 +53,7 @@ type Conn struct {
 	err      error
 	done     chan struct{}
 	readDone chan struct{}
+	locks    connectionLocks
 }
 
 func newConn(ctx context.Context, conn net.Conn, pid uint32, handler func(Message)) (*Conn, error) {
@@ -66,6 +67,10 @@ func newConn(ctx context.Context, conn net.Conn, pid uint32, handler func(Messag
 		return nil, err
 	}
 	c.info = info
+	if info.Capabilities&CapabilityToggleLock != 0 {
+		c.locks.changed = make(chan struct{}, 1)
+		c.invalidateLocks()
+	}
 	go c.readLoop()
 	return c, nil
 }
@@ -143,6 +148,13 @@ func (c *Conn) Close() error {
 // Request sends a message and waits for the reply with its request ID. An Error
 // reply comes back as *RemoteError.
 func (c *Conn) Request(ctx context.Context, m Message) (Message, error) {
+	if _, ok := m.(GetToggleLocks); ok && c.locks.changed != nil {
+		return c.requestLocks(ctx)
+	}
+	return c.request(ctx, m)
+}
+
+func (c *Conn) request(ctx context.Context, m Message) (Message, error) {
 	id := c.requestID()
 	reply := make(chan Message, 1)
 	c.mu.Lock()
@@ -171,6 +183,9 @@ func (c *Conn) Request(ctx context.Context, m Message) (Message, error) {
 	case <-c.done:
 		return nil, c.Err()
 	case <-ctx.Done():
+		if _, ok := m.(SetToggleLock); ok {
+			c.invalidateLocks()
+		}
 		return nil, ctx.Err()
 	}
 }
@@ -247,6 +262,13 @@ func (c *Conn) readLoop() {
 		// Replies and notifications can reach the UI through different goroutines.
 		sequence++
 		switch received := m.(type) {
+		case ToggleLocks:
+			c.receiveLocks(received, sequence)
+		case ToggleLockApplied:
+			c.receiveLockChange(received, sequence)
+		case KeyBindingsReply:
+			received.ReceiveSequence = sequence
+			m = received
 		case VarsReply:
 			received.ReceiveSequence = sequence
 			m = received
@@ -263,6 +285,9 @@ func (c *Conn) readLoop() {
 			received.ReceiveSequence = sequence
 			m = received
 		case Event:
+			if received.Kind == EventReloaded || received.Kind == EventQueueOverflow {
+				c.invalidateLocks()
+			}
 			received.ReceiveSequence = sequence
 			m = received
 		}

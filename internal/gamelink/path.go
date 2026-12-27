@@ -6,6 +6,30 @@ import (
 	"nahida.live/desktop/internal/platform"
 )
 
+// ModPath maps an INI under the importer's logical Mods folder to the library's spelling.
+func ModPath(importerFolder, modRoot, logicalRoot, path string) string {
+	if path == "" {
+		return ""
+	}
+	if !filepath.IsAbs(path) {
+		if importerFolder == "" || !filepath.IsLocal(path) {
+			return ""
+		}
+		path = filepath.Join(importerFolder, path)
+	}
+	if platform.SameOrChildPath(modRoot, path) {
+		return filepath.Clean(path)
+	}
+	if logicalRoot == "" {
+		return ""
+	}
+	relative, err := filepath.Rel(filepath.Join(importerFolder, logicalRoot), path)
+	if err != nil || !filepath.IsLocal(relative) {
+		return ""
+	}
+	return filepath.Join(modRoot, relative)
+}
+
 // ImporterRelativePath returns the path using the folder names loaded by the DLL.
 func ImporterRelativePath(folder, path string) (string, bool) {
 	if folder == "" || path == "" {

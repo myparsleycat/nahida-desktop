@@ -13,15 +13,17 @@ import (
 	"nahida.live/desktop/internal/db"
 	"nahida.live/desktop/internal/gamelink"
 	"nahida.live/desktop/internal/mod"
+	"nahida.live/desktop/internal/platform"
 )
 
 func TestOverlayLiveActiveModsFollowRenderedCharacters(t *testing.T) {
 	root := t.TempDir()
 	modRoot := filepath.Join(root, "Mods")
-	oldINI := filepath.Join("Mods", "First", "Outfit", "mod.ini")
+	oldINI := filepath.Join("Mods", "First", "Outfit", "Settings", "mod.ini")
 	newINI := filepath.Join("Mods", "Second", "Outfit", "mod.ini")
-	oldMod, newMod := filepath.Join(root, filepath.Dir(oldINI)), filepath.Join(root, filepath.Dir(newINI))
-	for _, ini := range []string{oldINI, newINI} {
+	oldMod, newMod := filepath.Join(modRoot, "First", "Outfit"), filepath.Join(root, filepath.Dir(newINI))
+	siblingINI := filepath.Join("Mods", "First", "Outfit", "Variant", "mod.ini")
+	for _, ini := range []string{oldINI, newINI, siblingINI} {
 		path := filepath.Join(root, ini)
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 			t.Fatal(err)
@@ -52,6 +54,40 @@ func TestOverlayLiveActiveModsFollowRenderedCharacters(t *testing.T) {
 	if err := library.AddGame(t.Context(), "Test game", modRoot, nil, nil, nil, nil); err != nil {
 		t.Fatal(err)
 	}
+
+	synctest.Test(t, func(t *testing.T) {
+		view, link := newOverlayLiveTest(t, gameOverlayTabKeys,
+			gamelink.CapabilityKeyBindings|gamelink.CapabilityToggleLock)
+		view.link.Info.ImporterFolder = importerFolder
+		view.link.ToggleLocks = &gamelink.ToggleLockSnapshot{}
+		view.game.ModFolderPath = modRoot
+		view.app.deps.Mod = library
+		keys := overlayLiveKeyReply(1)
+		keys.Bindings[0].IniPath = siblingINI
+		view.refreshLive()
+		link.reply(link.next(t), keys, nil)
+		if got := view.keys.owners[siblingINI].Path; !platform.SamePathFold(got, oldMod) {
+			t.Fatalf("default card = %q, want %q", got, oldMod)
+		}
+
+		listing, err := library.GetMods(t.Context(), oldMod)
+		if err != nil || len(listing.Mods) != 2 {
+			t.Fatalf("subgroup cards = %v, %v", listing.Mods, err)
+		}
+		view.toggleExpanded(filepath.Dir(oldMod))
+		view.mods.group, view.mods.listing = oldMod, &listing
+		link.advance(t, gameOverlayKeysRefresh)
+		link.reply(link.next(t), keys, nil)
+		if got := view.keys.owners[siblingINI].Directory; !platform.SamePathFold(got, filepath.Dir(siblingINI)) {
+			t.Fatalf("lock would cover a sibling card: %q, want %q", got, filepath.Dir(siblingINI))
+		}
+		view.mods.group, view.mods.listing = "", nil
+		link.advance(t, gameOverlayKeysRefresh)
+		link.reply(link.next(t), keys, nil)
+		if got := view.keys.owners[siblingINI].Path; !platform.SamePathFold(got, oldMod) {
+			t.Fatalf("previous subgroup still controls lock on %q", got)
+		}
+	})
 
 	synctest.Test(t, func(t *testing.T) {
 		view, link := newOverlayLiveTest(t, gameOverlayTabMods, gamelink.CapabilityActiveMods)
@@ -139,8 +175,11 @@ func TestOverlayLiveKeysDiscardSupersededReadsAndRecover(t *testing.T) {
 		}
 		const locked = `Mods\Character`
 		link.reply(lockRead, gamelink.ToggleLocks{Directories: []string{locked}}, nil)
-		if got := view.keys.lockedDirectories; len(got) != 1 || got[0] != locked {
-			t.Fatalf("available lock paths = %v, want %s", got, locked)
+		reconnected.ToggleLocks = &gamelink.ToggleLockSnapshot{Directories: []string{locked}}
+		view.SetLink(reconnected, true)
+		link.reply(link.next(t), keyReply, nil)
+		if !view.filteredKeyBindings()[0].ToggleLocked {
+			t.Fatal("the session's inherited lock is missing")
 		}
 		link.advance(t, gameOverlayKeysRefresh)
 		link.reply(link.next(t), nil, errors.New("game temporarily paused"))

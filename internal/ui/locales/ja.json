@@ -1128,7 +1128,9 @@
         "retry": "{{label}}の状態を再取得",
         "unlock-folder": "このフォルダーとサブフォルダーに適用されるトグルロックを解除します。",
         "mod-disabled": "トグルロックを設定するには、MODを有効にしてください。",
-        "save-failed": "ゲームにトグルロックを適用できませんでした。"
+        "save-failed": "ゲームにトグルロックを適用できませんでした。",
+        "partial": "一部のサブフォルダーにのみトグルロックが適用されています。",
+        "lock-all": "MOD全体をロック"
       },
       "toggle-presets": {
         "menu": "トグルプリセット",
@@ -4575,7 +4577,8 @@
       "lockFailed": "トグルロックの更新に失敗しました",
       "locked": "ロック中",
       "lockAction": "このMODのトグルをロック",
-      "unlockAction": "このMODのトグルロックを解除"
+      "unlockAction": "このMODのトグルロックを解除",
+      "lockFolder": "このフォルダーのトグルをロック"
     },
     "tools": {
       "bisectOtherGame": "{{game}}でMODの二分探索を実行中です。",

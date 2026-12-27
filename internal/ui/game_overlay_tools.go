@@ -229,7 +229,7 @@ func (o *GameOverlay) agentScopeForIni(relIni string) agent.AgentScope {
 	}
 	importerFolder, modRoot := o.link.Info.ImporterFolder, o.game.ModFolderPath
 	logicalRoot, _ := gamelink.ImporterRelativePath(importerFolder, modRoot)
-	absIni := resolveGameLinkModPath(importerFolder, modRoot, logicalRoot, relIni)
+	absIni := gamelink.ModPath(importerFolder, modRoot, logicalRoot, relIni)
 	if absIni == "" {
 		return agent.AgentScope{Type: "global"}
 	}

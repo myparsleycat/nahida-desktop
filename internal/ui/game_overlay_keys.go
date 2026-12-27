@@ -14,6 +14,7 @@ import (
 	"github.com/myparsleycat/fairy/kit"
 
 	"nahida.live/desktop/internal/gamelink"
+	"nahida.live/desktop/internal/mod"
 	"nahida.live/desktop/internal/platform"
 	togglepersist "nahida.live/desktop/internal/tools/toggle_persist"
 )
@@ -25,13 +26,13 @@ const (
 )
 
 type overlayKeys struct {
-	loaded            bool
-	loading           bool
-	activeOnly        bool
-	search            string
-	bindings          []gamelink.KeyBinding
-	lockedDirectories []string
-	lockBusy          map[string]bool
+	owners     map[string]mod.INIOwner
+	loaded     bool
+	loading    bool
+	activeOnly bool
+	search     string
+	bindings   []gamelink.KeyBinding
+	lockBusy   map[string]bool
 }
 
 func (o *GameOverlay) supportsKeyBindings() bool {
@@ -140,7 +141,7 @@ func equalKeyBindings(a, b []gamelink.KeyBinding) bool {
 }
 
 func (o *GameOverlay) setKeyLock(dir string, wantLocked bool) {
-	if !o.supportsToggleLock() {
+	if !o.supportsToggleLock() || o.link.ToggleLocks == nil || o.link.ToggleLocks.Failed {
 		return
 	}
 	k := &o.keys
@@ -166,10 +167,6 @@ func (o *GameOverlay) setKeyLock(dir string, wantLocked bool) {
 			if err != nil {
 				o.report(err, "set-toggle-lock", map[string]any{"directory": dir, "locked": wantLocked})
 				o.toasts.Show(kit.ToastError, T("gameOverlay.keys.lockFailed"), "")
-				return
-			}
-			if o.tab == gameOverlayTabKeys {
-				o.refreshLive()
 			}
 		})
 	})
@@ -192,7 +189,7 @@ func (o *GameOverlay) keysView() *fairy.El {
 	activeToggle := fairy.Row(
 		kit.Switch(k.activeOnly, func(on bool) {
 			k.activeOnly = on
-			k.loaded, k.bindings, k.lockedDirectories = false, nil, nil
+			k.loaded, k.bindings = false, nil
 			o.refreshLive()
 		}).Label(T("gameOverlay.keys.activeOnly")),
 		fairy.Text(T("gameOverlay.keys.activeOnly")).FontSize(12).LineHeight(16).Color(t.MutedForeground),
@@ -334,16 +331,42 @@ func (o *GameOverlay) keyBindingRow(b gamelink.KeyBinding) *fairy.El {
 }
 
 func (o *GameOverlay) keyLockButton(binding gamelink.KeyBinding, dir string) *fairy.El {
-	busy := o.keys.lockBusy[strings.ToLower(dir)]
+	locks := o.link.ToggleLocks
+	target := o.keys.owners[binding.IniPath].Directory
+	folderOnly := target == ""
+	if folderOnly {
+		target = dir
+	}
+	busy := o.keys.lockBusy[strings.ToLower(target)] || locks == nil || locks.Failed
 	if !binding.ToggleLocked {
+		lock := func() { o.setKeyLock(target, true) }
+		if folderOnly {
+			label := T("gameOverlay.keys.lockFolder")
+			button := kit.IconButton(lucide.LockOpen, nil, kit.Ghost, kit.Small,
+				kit.Tooltip(label+"\n"+target), kit.Disabled(busy)).Label(label)
+			return kit.DropdownMenu(
+				"game-overlay.key-lock:"+binding.Section,
+				button,
+				[]kit.MenuItem{
+					{Label: target, Icon: lucide.FolderLock, OnClick: lock},
+				},
+				kit.MaxWidth(360),
+				kit.AlignEnd,
+			)
+		}
 		label := T("gameOverlay.keys.lockAction")
-		return kit.IconButton(lucide.LockOpen, func() { o.setKeyLock(dir, true) }, kit.Ghost, kit.Small,
-			kit.Tooltip(label), kit.Disabled(busy)).Label(label)
+		return kit.IconButton(lucide.LockOpen, lock, kit.Ghost, kit.Small,
+			kit.Tooltip(label+"\n"+target), kit.Disabled(busy)).Label(label)
 	}
 	label := T("gameOverlay.keys.unlockAction")
 	var items []kit.MenuItem
-	for _, locked := range o.keys.lockedDirectories {
+	if locks == nil {
+		return kit.IconButton(lucide.Lock, nil, kit.Ghost, kit.Small, kit.Disabled(true)).Label(label)
+	}
+	wholeMod := false
+	for _, locked := range locks.Directories {
 		if platform.SameOrChildPath(locked, dir) {
+			wholeMod = wholeMod || platform.SameOrChildPath(locked, target)
 			pending := o.keys.lockBusy[strings.ToLower(locked)]
 			items = append(items, kit.MenuItem{
 				Label: locked, Icon: lucide.Lock, Disabled: pending,
@@ -351,6 +374,10 @@ func (o *GameOverlay) keyLockButton(binding gamelink.KeyBinding, dir string) *fa
 				OnClick: func() { o.setKeyLock(locked, false) },
 			})
 		}
+	}
+	if !folderOnly && !wholeMod {
+		items = append(items, kit.MenuItem{Label: T(modToggleLockText + "lock-all"), Icon: lucide.Lock,
+			OnClick: func() { o.setKeyLock(target, true) }})
 	}
 	button := kit.IconButton(lucide.Lock, nil, kit.Ghost, kit.Small, kit.Tooltip(label),
 		kit.Disabled(busy || len(items) == 0)).Label(label)

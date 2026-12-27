@@ -23,6 +23,8 @@ var ErrNotConnected = errors.New("game not connected to the desktop channel")
 // EventState carries States() whenever a link appears, disappears or changes status.
 const EventState = "gamelink:state"
 
+const EventToggleLocks = "gamelink:toggle-locks"
+
 // Processes lists the running game processes by PID with their importer key.
 type Processes interface {
 	GameProcesses(ctx context.Context, extra map[string][]string) (map[uint32]string, error)
@@ -56,10 +58,11 @@ type SessionID struct {
 }
 
 type State struct {
-	Importer string
-	PID      uint32
-	Status   Status
-	Session  SessionID
+	ToggleLocks *ToggleLockSnapshot
+	Importer    string
+	PID         uint32
+	Status      Status
+	Session     SessionID
 	// Info is the DLL's handshake reply while Status is connected.
 	Info HelloReply
 }
@@ -180,6 +183,7 @@ func (m *Manager) States() []State {
 		state := State{Importer: l.importer, PID: l.pid, Status: l.status}
 		if l.conn != nil {
 			state.Info = l.conn.Info()
+			state.ToggleLocks = l.conn.locks.snapshot.Load()
 			state.Session = l.session
 		}
 		states = append(states, state)
@@ -361,10 +365,31 @@ func (m *Manager) dial(ctx context.Context, l *link, id SessionID) {
 	}
 
 	m.notifyChange()
-	select {
-	case <-conn.Done():
-	case <-ctx.Done():
-		return
+	var published *ToggleLockSnapshot
+connected:
+	for {
+		select {
+		case <-conn.Done():
+			break connected
+		case <-ctx.Done():
+			return
+		case <-conn.locks.changed:
+			if conn.locks.dirty.Load() {
+				_, err := conn.requestLocks(ctx)
+				if err != nil && ctx.Err() == nil {
+					m.throttle.Report(m.opts.Log, err, "GameLink.ToggleLocks", infra.Diagnostic{
+						Operation: "get-toggle-locks", Fields: map[string]any{"pid": id.PID},
+					})
+				}
+				if conn.locks.dirty.Load() {
+					conn.signalLocks()
+				}
+			}
+			if current := conn.locks.snapshot.Load(); current != published && m.opts.EventEmit != nil {
+				published = current
+				m.opts.EventEmit(EventToggleLocks, id)
+			}
+		}
 	}
 	m.mu.Lock()
 	if l.conn == conn {

@@ -172,8 +172,10 @@ func (o *gameOverlay) Start(ctx context.Context, events *ui.Events) {
 	})
 	// These forward changes to whichever session runs.
 	events.On("mod:update-mods", func([]any) { o.withView((*ui.GameOverlay).ModsChanged) })
+	events.On(gamelink.EventToggleLocks, func([]any) { o.reconcile() })
 	events.On("mod:update-game", func([]any) { o.withView((*ui.GameOverlay).ModsChanged) })
 	events.On(mod.EventClassificationsChanged, func([]any) { o.withView((*ui.GameOverlay).ClassificationsChanged) })
+	events.On(mod.EventExpandedGroupsChanged, func([]any) { o.withView((*ui.GameOverlay).ModsChanged) })
 	events.On(mod.EventPresetsChanged, func([]any) { o.withView((*ui.GameOverlay).PresetsChanged) })
 	events.On(mod.EventTogglePresetsChanged, func([]any) { o.withView((*ui.GameOverlay).TogglePresetsChanged) })
 	events.On("download:completed", func(data []any) {

@@ -157,6 +157,7 @@ changes. A different ID returns `UNKNOWN_TRIAL`.
 - Use these messages when HelloReply advertises `TOGGLE_LOCK`. Requests are applied at the existing GameLink `Present` step. The reply confirms the state used by subsequent input dispatches.
 - A directory is relative to HelloReply's importer folder. Use backslashes and omit leading or trailing separators. Empty components, absolute paths, and `.` or `..` components receive `INVALID_DIRECTORY`. Matching is Windows ordinal case-insensitive and applies to key bindings in that directory and its descendants.
 - Locks are specific to the game process and survive disconnects and INI reloads. After reconnecting, use GetToggleLocks to obtain the current state. Each SetToggleLock sets the requested state explicitly. If adding a directory would exceed the snapshot's wire bounds, the server returns `RESPONSE_TOO_LARGE` before applying it.
+- On reload, the server follows a renamed or moved directory when its Windows volume and file ID identify a unique directory containing loaded key bindings within the same importer. Otherwise the lock stays at its previous path, including when an update replaces the directory. Refresh with GetToggleLocks after `RELOADED` or `QUEUE_OVERFLOW`.
 
 ### Active mods and conflicts
 

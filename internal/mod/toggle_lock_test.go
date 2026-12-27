@@ -108,11 +108,73 @@ func TestToggleLockTargetsAndApply(t *testing.T) {
 	}
 
 	disabled := filepath.Join(mods, "Character", "DISABLED Costume")
+	child := filepath.Join(directory, "Settings")
+	link.locks[target] = []string{child, unrelated}
+	if _, err := service.SetToggleLock(ctx, target, costume, child, false); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(link.locks[target], []string{unrelated}) {
+		t.Fatalf("child unlock affected other mods: %v", link.locks[target])
+	}
 	if err := os.Mkdir(disabled, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if applied, err := service.SetToggleLock(ctx, target, disabled, "", true); err == nil {
 		t.Errorf("set toggle lock on disabled mod = %+v, want error", applied)
+	}
+}
+
+func TestToggleLockOwnerFollowsLibraryGroups(t *testing.T) {
+	t.Parallel()
+	for _, mode := range []string{"normal", "expanded", "manual", "classified"} {
+		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			service, root := newClassificationFixture(t)
+			mods := filepath.Join(root, "mods")
+			top := filepath.Join(mods, "Diluc")
+			pack := filepath.Join(top, "Costume")
+			outfit := filepath.Join(pack, "Outfit")
+			if err := os.MkdirAll(filepath.Join(outfit, "Settings"), 0755); err != nil {
+				t.Fatal(err)
+			}
+			ini := filepath.Join("mods", "Diluc", "Costume", "Outfit", "Settings", "mod.ini")
+			if err := os.WriteFile(filepath.Join(root, ini), []byte("[KeySwap]\nkey = F1\n"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			want := outfit
+			switch mode {
+			case "normal":
+				want = pack
+			case "expanded":
+				if err := service.SetGroupExpanded(ctx, top, true); err != nil {
+					t.Fatal(err)
+				}
+			case "manual":
+				if err := service.SetManualSubGroup(ctx, pack, true); err != nil {
+					t.Fatal(err)
+				}
+			case "classified":
+				game := testGameID(t, service, "Game")
+				c, err := service.SaveClassification(ctx, game, nil, "Element", []ClassificationGroup{{Name: "Pyro"}})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := service.SetCharacterClassification(ctx, pack, c.ID, &c.Groups[0].ID); err != nil {
+					t.Fatal(err)
+				}
+				if err := service.SetActiveClassification(ctx, game, &c.ID); err != nil {
+					t.Fatal(err)
+				}
+			}
+			owners, err := service.INIOwners(ctx, root, mods, []string{ini})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := owners[ini]; got.Path != want || filepath.Join(root, got.Directory) != want {
+				t.Fatalf("owner of %q = %+v, want %q", ini, got, want)
+			}
+		})
 	}
 }
 

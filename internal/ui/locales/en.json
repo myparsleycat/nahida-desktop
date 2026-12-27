@@ -1131,7 +1131,9 @@
         "retry": "Retry reading {{label}}",
         "unlock-folder": "Clears the toggle lock for this folder and its subfolders.",
         "mod-disabled": "Enable this mod before setting a toggle lock.",
-        "save-failed": "Could not apply toggle lock in the game."
+        "save-failed": "Could not apply toggle lock in the game.",
+        "partial": "Toggle lock applies to some subfolders only.",
+        "lock-all": "Lock the entire mod"
       },
       "toggle-presets": {
         "menu": "Toggle presets",
@@ -4587,7 +4589,8 @@
       "lockFailed": "Failed to update toggle lock",
       "locked": "Locked",
       "lockAction": "Lock toggles for this mod",
-      "unlockAction": "Unlock toggles for this mod"
+      "unlockAction": "Unlock toggles for this mod",
+      "lockFolder": "Lock toggles for this folder"
     },
     "tools": {
       "bisectOtherGame": "A mod bisect is running for {{game}}.",

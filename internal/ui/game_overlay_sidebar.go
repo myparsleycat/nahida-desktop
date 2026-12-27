@@ -156,6 +156,7 @@ func (o *GameOverlay) scrollToFolder(path string) {
 
 func (o *GameOverlay) ClassificationsChanged() {
 	o.mods.classificationsRead = false
+	o.activeModsChanged()
 	o.loadCharacters(false)
 }
 
