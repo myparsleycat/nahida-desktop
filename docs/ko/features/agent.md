@@ -101,6 +101,7 @@ Desktop은 사용자 전체에 `xxmi`, 프로젝트에 `xxmi-project`라는 이�
 - `xxmi_trace_override`는 기록된 분기 결과와 실행 순서를 표시합니다. 슬롯 이력은 `view="binding_history"`로 조회합니다. `compare`에 두 번째 캡처와 드로를 지정하면 첫 차이를 확인합니다. 명령이 요청한 바인딩과 실제로 관측된 바인딩을 구분합니다.
 - 업데이트 전에 `xxmi_match_broken_hashes`의 `action="save_baseline"`으로 기준 데이터를 저장합니다. 재실행 후 `action="match"`에 저장한 `baseline`과 새 `capture`를 지정합니다. 화면에 없는 리소스도 검색에서 누락될 수 있으므로 INI를 편집하기 전에 후보별 근거를 확인합니다.
 - `xxmi_trigger_binding`에 현재 `binding_id`와 고유한 16진수 `operation_id`를 지정합니다. 토글에는 `press`, 순환에는 `next` 또는 `previous`, 최대 5초 유지에는 `hold`를 사용합니다. INI 명령이 실행되며 토글 잠금이 적용됩니다.
+- 읽기·제어·화면 권한이 있으면 `xxmi_sweep_variants`로 번호가 표시된 PNG 비교 시트를 생성합니다. 표기 순서대로 `targets`를 지정합니다. 기본 `trial` 모드는 변수 값을 미리 봅니다. `binding` 모드는 INI 명령을 실행하므로 다른 효과가 남을 수 있습니다. `restored`와 `stop_reason`을 확인합니다.
 
 ### 프레임 시간 비교
 

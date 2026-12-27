@@ -17,6 +17,15 @@ func BindingID(session string, id uint64) string {
 	return fmt.Sprintf("%s/%016x", session, id)
 }
 
+func parseBindingID(session, binding string) (uint64, error) {
+	raw, ok := strings.CutPrefix(binding, session+"/")
+	id, err := strconv.ParseUint(raw, 16, 64)
+	if !ok || err != nil || id == 0 || len(raw) != 16 {
+		return 0, errors.New("STALE_BINDING: use binding_id from this session")
+	}
+	return id, nil
+}
+
 func (c *Controller) Trigger(
 	ctx context.Context,
 	session, binding string,
@@ -26,10 +35,9 @@ func (c *Controller) Trigger(
 	expected *int32,
 ) (gamelink.BindingTriggered, error) {
 	var empty gamelink.BindingTriggered
-	raw, ok := strings.CutPrefix(binding, session+"/")
-	id, err := strconv.ParseUint(raw, 16, 64)
-	if !ok || err != nil || id == 0 || len(raw) != 16 {
-		return empty, errors.New("STALE_BINDING: use binding_id from this session")
+	id, err := parseBindingID(session, binding)
+	if err != nil {
+		return empty, err
 	}
 	query := gamelink.TriggerBinding{ID: id, Operation: operation, ExpectedIndex: -2, HoldMS: holdMS}
 	if expected != nil {

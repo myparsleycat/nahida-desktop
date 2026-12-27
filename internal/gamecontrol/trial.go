@@ -63,33 +63,11 @@ func (m *Monitor) BeginTrial(
 		return "", empty, err
 	}
 	defer release()
-	id := operationID()
-	query := gamelink.BeginTrial{ID: id, DurationMS: durationMS, Vars: vars}
-	result, err := request[gamelink.TrialState](ctx, m.games, session, gamelink.CapabilityTrial, query)
-	if err == nil && (result.ID != id || result.Status != gamelink.TrialActive) {
-		err = errors.New("PROTOCOL_ERROR: unexpected trial confirmation")
-	}
-	if err == nil {
-		err = ctx.Err()
-	}
+	result, err := m.games.startTrial(ctx, session, vars, durationMS)
 	if err != nil {
-		var remote *gamelink.RemoteError
-		if !errors.As(err, &remote) && !errors.Is(err, ErrDisconnected) {
-			cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
-			defer cancel()
-			_, rollback := request[gamelink.TrialState](
-				cleanup,
-				m.games,
-				session,
-				gamelink.CapabilityTrial,
-				gamelink.EndTrial{ID: id},
-			)
-			if rollback != nil && (!errors.As(rollback, &remote) || remote.Code != "UNKNOWN_TRIAL") {
-				return "", empty, fmt.Errorf("RESTORE_UNCONFIRMED: %w (runtime deadline %d ms)", err, durationMS)
-			}
-		}
 		return "", empty, err
 	}
+	id := result.ID
 	handle := rand.Text()
 
 	// The reader can dispatch an end event before this goroutine handles the begin reply.
@@ -132,17 +110,7 @@ func (m *Monitor) restore(ctx context.Context, handle string, t trial) (gamelink
 	release, err := m.games.acquire(ctx, t.session, t.id)
 	if err == nil {
 		defer release()
-		result, err = request[gamelink.TrialState](
-			ctx,
-			m.games,
-			t.session,
-			gamelink.CapabilityTrial,
-			gamelink.EndTrial{ID: t.id},
-		)
-		if err == nil &&
-			(result.ID != t.id || result.Status < gamelink.TrialEnded || result.Status > gamelink.TrialReloaded) {
-			err = errors.New("PROTOCOL_ERROR: invalid restore confirmation")
-		}
+		result, err = m.games.stopTrial(ctx, t.session, t.id)
 	}
 	if err == nil || errors.Is(err, ErrDisconnected) || time.Now().After(t.until) {
 		m.dropTrial(handle, t)
@@ -182,4 +150,58 @@ func (c *Controller) clearTrial(session string, w *writer) {
 	if w.users == 0 {
 		delete(c.writers, session)
 	}
+}
+
+// The caller holds the session write gate through the runtime acknowledgement.
+func (c *Controller) startTrial(
+	ctx context.Context,
+	session string,
+	vars []gamelink.Assign,
+	durationMS uint32,
+) (gamelink.TrialState, error) {
+	var empty gamelink.TrialState
+	id := operationID()
+	query := gamelink.BeginTrial{ID: id, DurationMS: durationMS, Vars: vars}
+	result, err := request[gamelink.TrialState](ctx, c, session, gamelink.CapabilityTrial, query)
+	if err == nil && (result.ID != id || result.Status != gamelink.TrialActive) {
+		err = errors.New("PROTOCOL_ERROR: unexpected trial confirmation")
+	}
+	if err == nil {
+		err = ctx.Err()
+	}
+	if err != nil {
+		var remote *gamelink.RemoteError
+		if !errors.As(err, &remote) && !errors.Is(err, ErrDisconnected) {
+			cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
+			defer cancel()
+			_, rollback := request[gamelink.TrialState](
+				cleanup,
+				c,
+				session,
+				gamelink.CapabilityTrial,
+				gamelink.EndTrial{ID: id},
+			)
+			if rollback != nil && (!errors.As(rollback, &remote) || remote.Code != "UNKNOWN_TRIAL") {
+				return empty, fmt.Errorf("RESTORE_UNCONFIRMED: %w (runtime deadline %d ms)", err, durationMS)
+			}
+		}
+		return empty, err
+	}
+
+	return result, nil
+}
+
+func (c *Controller) stopTrial(ctx context.Context, session string, id uint64) (gamelink.TrialState, error) {
+	result, err := request[gamelink.TrialState](
+		ctx,
+		c,
+		session,
+		gamelink.CapabilityTrial,
+		gamelink.EndTrial{ID: id},
+	)
+	if err == nil &&
+		(result.ID != id || result.Status < gamelink.TrialEnded || result.Status > gamelink.TrialReloaded) {
+		err = errors.New("PROTOCOL_ERROR: invalid restore confirmation")
+	}
+	return result, err
 }

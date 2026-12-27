@@ -45,6 +45,7 @@ func (c *Controller) UseLibrary(data *appdata.Store, mods ModHashes) {
 }
 
 type writer struct {
+	sweeping      bool
 	gate          *semaphore.Weighted
 	users         int
 	trial         uint64
@@ -61,9 +62,9 @@ func (c *Controller) acquire(ctx context.Context, session string, trial uint64) 
 		w = &writer{gate: semaphore.NewWeighted(1)}
 		c.writers[session] = w
 	}
-	if w.users >= 16 {
+	if w.sweeping || w.users >= 16 {
 		c.mu.Unlock()
-		return nil, errors.New("BUSY: game write queue full")
+		return nil, errors.New("BUSY: variant sweep or full game write queue")
 	}
 	w.users++
 	c.mu.Unlock()
