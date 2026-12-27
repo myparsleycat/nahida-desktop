@@ -96,6 +96,9 @@ func (c *Client) Reconcile(ctx context.Context) error {
 	if err := c.migrateXXMILibsProviderPinned(ctx); err != nil {
 		return err
 	}
+	if err := c.migrateOptiScalerSelections(ctx); err != nil {
+		return fmt.Errorf("migrate OptiScaler selections: %w", err)
+	}
 	if err := c.migrateModelViewerToonStyles(ctx); err != nil {
 		return err
 	}
@@ -103,6 +106,38 @@ func (c *Client) Reconcile(ctx context.Context) error {
 		return err
 	}
 	return c.removeXXMIProviderHashes(ctx)
+}
+
+func (c *Client) migrateOptiScalerSelections(ctx context.Context) error {
+	done, err := c.SchemaState.Get(ctx, SchemaKeyXXMIOptiScalerSelections)
+	if err != nil || done != nil && done.Value == "1" {
+		return err
+	}
+	return c.withImmediate(ctx, func(q queryExec) error {
+		if _, err := q.ExecContext(ctx, `INSERT INTO "setting" ("key","value")
+SELECT 'xxmi_opti_scaler_version_' || lower("key"), json_extract("config",'$.optiscaler.version')
+FROM "xxmi_importers"
+WHERE json_valid("config") AND json_type("config",'$.optiscaler.version') = 'object'
+ON CONFLICT("key") DO NOTHING`); err != nil {
+			return err
+		}
+
+		if _, err := q.ExecContext(ctx, `INSERT INTO "setting" ("key","value")
+SELECT 'xxmi_opti_scaler_nightly', "value" FROM "setting"
+WHERE "key" = 'xxmi_opti_scaler_version' AND ("value" = 'nightly' OR "value" GLOB 'nightly-*')
+ON CONFLICT("key") DO NOTHING`); err != nil {
+			return err
+		}
+		if _, err := q.ExecContext(ctx, `DELETE FROM "setting"
+WHERE "key" = 'xxmi_opti_scaler_version' AND ("value" = 'nightly' OR "value" GLOB 'nightly-*')`); err != nil {
+			return err
+		}
+
+		_, err := q.ExecContext(ctx, `INSERT INTO "_schema_state" ("key","value","updated_at") VALUES (?, '1', ?)
+ON CONFLICT("key") DO UPDATE SET "value" = excluded."value", "updated_at" = excluded."updated_at"`,
+			SchemaKeyXXMIOptiScalerSelections, time.Now().UTC().Format(time.RFC3339Nano))
+		return err
+	})
 }
 
 func (c *Client) reconcileTables(ctx context.Context) (err error) {

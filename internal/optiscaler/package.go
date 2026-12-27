@@ -24,6 +24,8 @@ import (
 const manifestName = "manifest.json"
 
 type manifest struct {
+	Channel Channel           `json:"channel,omitempty"`
+	Digest  string            `json:"digest,omitempty"`
 	Version string            `json:"version"`
 	Files   map[string]string `json:"files"`
 }
@@ -46,7 +48,7 @@ func hashFile(ctx context.Context, path string) (string, error) {
 	return hex.EncodeToString(hash.Sum(nil)), nil
 }
 
-func inventory(ctx context.Context, folder string) (map[string]string, error) {
+func inventory(ctx context.Context, folder string, channel Channel) (map[string]string, error) {
 	files := make(map[string]string)
 	err := filepath.WalkDir(folder, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
@@ -88,10 +90,17 @@ func inventory(ctx context.Context, folder string) (map[string]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	for _, name := range []string{
-		"OptiScaler.dll", "OptiScaler.ini", "fakenvapi.dll", "fakenvapi.ini", "libxess.dll", "libxess_fg.dll", "libxell.dll",
-		"amd_fidelityfx_upscaler_dx12.dll", "amd_fidelityfx_framegeneration_dx12.dll",
-	} {
+	required := []string{"OptiScaler.dll", "OptiScaler.ini"}
+	libs := ""
+	if channel == Nightly {
+		libs = "OptiScaler"
+	} else {
+		required = append(required, "fakenvapi.dll", "fakenvapi.ini")
+	}
+	for _, name := range []string{"libxess.dll", "libxess_fg.dll", "libxell.dll", "amd_fidelityfx_upscaler_dx12.dll", "amd_fidelityfx_framegeneration_dx12.dll"} {
+		required = append(required, filepath.Join(libs, name))
+	}
+	for _, name := range required {
 		if files[name] == "" {
 			return nil, fmt.Errorf("missing OptiScaler component %s", name)
 		}
@@ -107,6 +116,14 @@ func readManifest(dir string) (manifest, error) {
 	var record manifest
 	err = json.Unmarshal(data, &record)
 	return record, err
+}
+
+func RuntimeFiles(dir string) (map[string]string, error) {
+	record, err := readManifest(dir)
+	if err != nil {
+		return nil, err
+	}
+	return record.Files, nil
 }
 
 func ModuleCurrent(ctx context.Context, dir, dest string) (bool, error) {
@@ -132,7 +149,13 @@ func verify(ctx context.Context, dir, version string) error {
 	if record.Version != version {
 		return errors.New("OptiScaler version mismatch")
 	}
-	files, err := inventory(ctx, dir)
+	if record.Channel == "" {
+		record.Channel = Stable
+	}
+	if !record.Channel.supports(version) {
+		return errors.New("OptiScaler channel mismatch")
+	}
+	files, err := inventory(ctx, dir, record.Channel)
 	if err != nil {
 		return err
 	}
@@ -165,38 +188,15 @@ func (o *OptiScaler) download(
 			emit("optiscaler:progress", Progress{Version: r.version, Downloaded: n, Total: total})
 		}
 	}
-	archive := filepath.Join(temp, "package.bin")
-	if err = o.opts.GitHub.DownloadFile(
-		ctx,
-		github.FileRequest{Repo: repo, URL: url, Destination: archive, MaxSize: r.size, Progress: progress},
-	); err != nil {
-		return err
-	}
-	info, err := os.Stat(archive)
+	folder, err := o.extract(ctx, temp, r.channel.repo(), url, r.size, r.digest, progress)
 	if err != nil {
 		return err
 	}
-	digest, err := hashFile(ctx, archive)
+	files, err := inventory(ctx, folder, r.channel)
 	if err != nil {
 		return err
 	}
-	if info.Size() != r.size || digest != r.digest {
-		return errors.New("OptiScaler archive integrity check failed")
-	}
-	releaseDisk, err := diskio.AcquireDir(ctx, temp)
-	if err != nil {
-		return err
-	}
-	folder, err := o.opts.Archive.Extract(ctx, archive, temp, infra.ExtractOptions{}, nil)
-	releaseDisk()
-	if err != nil {
-		return err
-	}
-	files, err := inventory(ctx, folder)
-	if err != nil {
-		return err
-	}
-	data, err := json.Marshal(manifest{Version: r.version, Files: files})
+	data, err := json.Marshal(manifest{Channel: r.channel, Digest: r.digest, Version: r.version, Files: files})
 	if err != nil {
 		return err
 	}
@@ -219,4 +219,43 @@ func (o *OptiScaler) download(
 		return errors.Join(err, os.Rename(old, dir))
 	}
 	return os.RemoveAll(old)
+}
+
+func (o *OptiScaler) extract(
+	ctx context.Context,
+	temp string,
+	repository github.Repo,
+	url string,
+	size int64,
+	expected string,
+	progress func(int64, int64),
+) (string, error) {
+	archive := filepath.Join(temp, "package.bin")
+	if err := o.opts.GitHub.DownloadFile(
+		ctx,
+		github.FileRequest{Repo: repository, URL: url, Destination: archive, MaxSize: size, Progress: progress},
+	); err != nil {
+		return "", err
+	}
+	info, err := os.Stat(archive)
+	if err != nil {
+		return "", err
+	}
+	digest, err := hashFile(ctx, archive)
+	if err != nil {
+		return "", err
+	}
+	if info.Size() != size || digest != expected {
+		return "", errors.New("archive integrity check failed")
+	}
+	releaseDisk, err := diskio.AcquireDir(ctx, temp)
+	if err != nil {
+		return "", err
+	}
+	folder, err := o.opts.Archive.Extract(ctx, archive, temp, infra.ExtractOptions{}, nil)
+	releaseDisk()
+	if err != nil {
+		return "", err
+	}
+	return folder, nil
 }

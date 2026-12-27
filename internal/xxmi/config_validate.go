@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"nahida.live/desktop/internal/optiscaler"
 	"nahida.live/desktop/internal/platform"
 )
 
@@ -29,6 +30,9 @@ func ValidateImporterSettings(key string, cfg ImporterConfig) error {
 			strings.ContainsAny(pin.Pinned, `\/:*?"<>|`) {
 			return fmt.Errorf("invalid %s", name)
 		}
+	}
+	if v := cfg.OptiScaler.Version; v != (optiscaler.Selection{}) && !v.Valid() {
+		return errors.New("invalid OptiScaler version")
 	}
 	if cfg.PackageSource != "" && !slices.Contains(PackageSources(key), cfg.PackageSource) {
 		return fmt.Errorf("invalid package source %q", cfg.PackageSource)

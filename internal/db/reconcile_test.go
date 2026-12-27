@@ -414,6 +414,49 @@ VALUES
 	}
 }
 
+func TestReconcileOptiScalerSelections(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	client := mustNewTemp(t)
+	if err := client.reconcileTables(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := client.Settings.Upsert(ctx, "xxmi_opti_scaler_version", new("nightly-20261227")); err != nil {
+		t.Fatal(err)
+	}
+	const config = `{"optiscaler":{"enabled":true,"version":{"channel":"stable","pinned":"0.9.5"}}}`
+	if err := client.XXMIImporters.Upsert(ctx, "APMI", config); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := client.Reconcile(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if value, err := client.Settings.GetValue(ctx, "xxmi_opti_scaler_version"); err != nil || value != nil {
+		t.Errorf("nightly pin still in legacy setting: %v, %v", lo.FromPtr(value), err)
+	}
+	nightly, err := client.Settings.GetValue(ctx, "xxmi_opti_scaler_nightly")
+	if err != nil || lo.FromPtr(nightly) != "nightly-20261227" {
+		t.Errorf("nightly pin = %v, %v", lo.FromPtr(nightly), err)
+	}
+	const pin = `{"channel":"stable","pinned":"0.9.5"}`
+	const key = "xxmi_opti_scaler_version_apmi"
+	if value, err := client.Settings.GetValue(ctx, key); err != nil || lo.FromPtr(value) != pin {
+		t.Errorf("override = %v, %v", lo.FromPtr(value), err)
+	}
+
+	if err := client.Settings.Delete(ctx, key); err != nil {
+		t.Fatal(err)
+	}
+	if err := client.Reconcile(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if value, err := client.Settings.GetValue(ctx, key); err != nil || value != nil {
+		t.Fatalf("cleared override returned: %v, %v", lo.FromPtr(value), err)
+	}
+}
+
 func TestReconcileMovesLatestXXMILibsFollowersToSharedOnce(t *testing.T) {
 	t.Parallel()
 

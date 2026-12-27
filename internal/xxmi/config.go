@@ -12,6 +12,7 @@ import (
 	"nahida.live/desktop/internal/appdata"
 	"nahida.live/desktop/internal/db"
 	"nahida.live/desktop/internal/infra"
+	"nahida.live/desktop/internal/optiscaler"
 	"nahida.live/desktop/internal/platform"
 )
 
@@ -63,7 +64,8 @@ type ExtraLibraries struct {
 }
 
 type OptiScalerOptions struct {
-	Enabled bool `json:"enabled"`
+	Version optiscaler.Selection `json:"-"`
+	Enabled bool                 `json:"enabled"`
 }
 
 type ReShadeOptions struct {
@@ -380,10 +382,25 @@ func (x *XXMI) GetImporterConfig(ctx context.Context, key string) (ImporterConfi
 			return ImporterConfig{}, err
 		}
 	}
+	var cfg ImporterConfig
 	if row == nil {
-		return DefaultImporterConfig(key, rootPath)
+		cfg, err = DefaultImporterConfig(key, rootPath)
+	} else {
+		cfg, err = decodeImporterConfig(key, rootPath, row.Config)
 	}
-	return decodeImporterConfig(key, rootPath, row.Config)
+	if err != nil {
+		return ImporterConfig{}, err
+	}
+	version, err := client.Settings.GetValue(ctx, optiVersionKey(key))
+	if err != nil {
+		return ImporterConfig{}, err
+	}
+	if version != nil {
+		if err := json.Unmarshal([]byte(*version), &cfg.OptiScaler.Version); err != nil {
+			return ImporterConfig{}, fmt.Errorf("decode %s OptiScaler selection: %w", key, err)
+		}
+	}
+	return cfg, nil
 }
 
 func (x *XXMI) SaveImporterConfig(ctx context.Context, key string, cfg ImporterConfig) error {

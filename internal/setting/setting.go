@@ -205,6 +205,23 @@ func (s *Setting) Set(ctx context.Context, key string, value any) error {
 	return nil
 }
 
+// Older launchers only understand stable pins. Keep that key readable when switching channels.
+func (s *Setting) SetStableOptiScalerVersion(ctx context.Context, version string) error {
+	stable, err := s.spec(KeyXXMIOptiScalerVersion)
+	if err != nil {
+		return err
+	}
+	nightly := definitionsByKey[KeyXXMIOptiScalerNightly]
+	if err := s.client.Settings.UpsertMany(ctx, map[string]*string{
+		stable.def.StorageKey: &version, nightly.StorageKey: new(""),
+	}); err != nil {
+		return err
+	}
+	s.opts.Hooks.set(KeyXXMIOptiScalerVersion, version)
+	s.opts.Hooks.set(KeyXXMIOptiScalerNightly, "")
+	return nil
+}
+
 type Bounds struct {
 	X      int `json:"x"`
 	Y      int `json:"y"`

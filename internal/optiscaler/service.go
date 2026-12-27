@@ -2,7 +2,6 @@ package optiscaler
 
 import (
 	"context"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
@@ -12,7 +11,7 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"golang.org/x/mod/semver"
+	"golang.org/x/sync/singleflight"
 
 	"nahida.live/desktop/internal/appdata"
 	"nahida.live/desktop/internal/github"
@@ -21,8 +20,6 @@ import (
 	"nahida.live/desktop/internal/setting"
 	"nahida.live/desktop/internal/transfer"
 )
-
-var repo = github.Repo{Owner: "optiscaler", Name: "OptiScaler"}
 
 type Options struct {
 	GitHub    *github.Client
@@ -37,6 +34,7 @@ type OptiScaler struct {
 	opts      Options
 	data      atomic.Pointer[appdata.Store]
 	versionMu sync.Mutex
+	downloads singleflight.Group
 }
 
 func New(opts Options) *OptiScaler { return &OptiScaler{opts: opts} }
@@ -50,122 +48,118 @@ type Progress struct {
 }
 
 type Status struct {
-	Pinned, Latest, Active string
-	Versions               []string
-	Offline                bool
+	Selection
+	Latest, Active string
+	Versions       []string
+	Builds         map[string]string
+	Offline        bool
 }
 
-type release struct {
-	version, name, digest string
-	size                  int64
-}
-
-// The external library layout relies on the 0.9.3+ OptiDllPath handling.
-func supported(version string) bool {
-	v := "v" + version
-	return semver.IsValid(v) && semver.Canonical(v) == v && semver.Prerelease(v) == "" &&
-		semver.MajorMinor(v) == "v0.9" && semver.Compare(v, "v0.9.3") >= 0
-}
-
-func newer(a, b string) int { return semver.Compare("v"+b, "v"+a) }
-
-func stableReleases(list []github.Release) []release {
-	var out []release
-	for _, item := range list {
-		version, ok := strings.CutPrefix(item.TagName, "v")
-		if !ok || item.Draft || item.Prerelease || !supported(version) {
-			continue
-		}
-		for _, asset := range item.Assets {
-			name := strings.ToLower(asset.Name)
-			digest, found := strings.CutPrefix(asset.Digest, "sha256:")
-			if !strings.HasPrefix(name, "optiscaler_"+version+"-") || !strings.HasSuffix(name, ".7z") ||
-				filepath.Base(name) != name || !found || len(digest) != 64 || asset.Size <= 0 || asset.Size > 256<<20 {
-				continue
-			}
-			if _, err := hex.DecodeString(digest); err != nil {
-				continue
-			}
-			out = append(out, release{version, asset.Name, strings.ToLower(digest), asset.Size})
-			break
-		}
-	}
-	slices.SortFunc(out, func(a, b release) int { return newer(a.version, b.version) })
-	return out
-}
-
-func (o *OptiScaler) releases(ctx context.Context, refresh bool) ([]release, error) {
-	ctx = infra.WithGitHubOperation(ctx, "optiscaler-releases")
-	list, err := o.opts.GitHub.CachedReleases(ctx, repo, refresh)
+func (o *OptiScaler) releases(ctx context.Context, channel Channel, refresh bool) ([]release, error) {
+	list, err := o.opts.GitHub.CachedReleases(
+		infra.WithGitHubOperation(ctx, "optiscaler-releases"),
+		channel.repo(),
+		refresh,
+	)
 	if err != nil {
 		return nil, err
 	}
-	found := stableReleases(list)
-	if len(found) == 0 {
-		return nil, errors.New("no supported OptiScaler release")
-	}
-	return found, nil
+	return channel.releases(list)
 }
 
-func (o *OptiScaler) selection(ctx context.Context) (root, pin string, err error) {
+func (o *OptiScaler) Selection(ctx context.Context, override Selection) (Selection, error) {
+	if override == (Selection{}) {
+		value, err := o.opts.Settings.Get(ctx, setting.KeyXXMIOptiScalerNightly)
+		if err == nil && value == "" {
+			value, err = o.opts.Settings.Get(ctx, setting.KeyXXMIOptiScalerVersion)
+		}
+		if err != nil {
+			return Selection{}, err
+		}
+		pin, _ := value.(string)
+		override = Selection{Channel: Stable, Pinned: pin}
+		if pin == "nightly" {
+			override = Selection{Channel: Nightly}
+		} else if strings.HasPrefix(pin, "nightly-") {
+			override.Channel = Nightly
+		}
+	}
+	if !override.Valid() {
+		return Selection{}, errors.New("unsupported OptiScaler version")
+	}
+	return override, nil
+}
+
+func (o *OptiScaler) cacheRoot(name string) (string, error) {
 	data := o.data.Load()
-	root, err = data.Resolve(filepath.Join(appdata.XXMIDir, "packages", "optiscaler"))
+	relative := filepath.Join(appdata.XXMIDir, "packages", name)
+	root, err := data.Resolve(relative)
 	if err != nil {
-		return "", "", err
+		return "", err
 	}
 	base, err := platform.PhysicalPath(data.Root())
 	if err != nil {
-		return "", "", err
+		return "", err
 	}
 	resolved, err := platform.PhysicalPath(root)
 	if err != nil {
-		return "", "", err
+		return "", err
 	}
-	if !platform.SamePathFold(resolved, filepath.Join(base, appdata.XXMIDir, "packages", "optiscaler")) {
-		return "", "", errors.New("invalid OptiScaler cache path")
+	if !platform.SamePathFold(resolved, filepath.Join(base, relative)) {
+		return "", errors.New("invalid OptiScaler cache path")
 	}
-
-	value, err := o.opts.Settings.Get(ctx, setting.KeyXXMIOptiScalerVersion)
-	if err != nil {
-		return "", "", err
-	}
-	pin, _ = value.(string)
-	if pin != "" && !supported(pin) {
-		return "", "", errors.New("unsupported OptiScaler version")
-	}
-	return root, pin, nil
+	return root, nil
 }
 
-func installed(root string) ([]string, error) {
+func (o *OptiScaler) root(s Selection) (string, error) {
+	if !s.Valid() {
+		return "", errors.New("unsupported OptiScaler version")
+	}
+	if s.Channel == Nightly {
+		return o.cacheRoot(filepath.Join("optiscaler", "nightly"))
+	}
+	return o.cacheRoot("optiscaler")
+}
+
+func installed(root string, channel Channel) ([]string, error) {
 	entries, err := os.ReadDir(root)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}
 	var versions []string
 	for _, entry := range entries {
-		if !entry.IsDir() || !supported(entry.Name()) {
+		if !entry.IsDir() || !channel.supports(entry.Name()) {
 			continue
 		}
 		if _, err := os.Stat(filepath.Join(root, entry.Name(), manifestName)); err == nil {
 			versions = append(versions, entry.Name())
 		}
 	}
-	slices.SortFunc(versions, newer)
+	slices.SortFunc(versions, channel.newer)
 	return versions, err
 }
 
-func (o *OptiScaler) Status(ctx context.Context, refresh bool) (Status, error) {
-	root, pin, err := o.selection(ctx)
+func (o *OptiScaler) Status(ctx context.Context, override Selection, refresh bool) (Status, error) {
+	sel, err := o.Selection(ctx, override)
 	if err != nil {
 		return Status{}, err
 	}
-	versions, err := installed(root)
+	root, err := o.root(sel)
+	pin := sel.Pinned
 	if err != nil {
 		return Status{}, err
 	}
-	status := Status{Pinned: pin, Active: activeVersion(ctx, root, pin, versions)}
+	versions, err := installed(root, sel.Channel)
+	if err != nil {
+		return Status{}, err
+	}
+	status := Status{
+		Selection: sel,
+		Builds:    map[string]string{},
+		Active:    activeVersion(ctx, root, sel.Pinned, versions),
+	}
 
-	releases, err := o.releases(ctx, refresh)
+	releases, err := o.releases(ctx, sel.Channel, refresh)
 	if err != nil {
 		if refresh || infra.IsCancellationError(err) {
 			return Status{}, err
@@ -174,13 +168,18 @@ func (o *OptiScaler) Status(ctx context.Context, refresh bool) (Status, error) {
 	} else {
 		status.Latest = releases[0].version
 	}
-	for _, r := range releases {
-		versions = append(versions, r.version)
+	for i, r := range releases {
+		if r.build != "" {
+			status.Builds[r.version] = r.build
+		}
+		if sel.Channel != Nightly || i < 30 {
+			versions = append(versions, r.version)
+		}
 	}
 	if pin != "" {
 		versions = append(versions, pin)
 	}
-	slices.SortFunc(versions, newer)
+	slices.SortFunc(versions, sel.Channel.newer)
 	status.Versions = slices.Compact(versions)
 	return status, nil
 }
@@ -193,42 +192,48 @@ func (o *OptiScaler) HoldVersion() (release func(), err error) {
 	return o.versionMu.Unlock, nil
 }
 
-func (o *OptiScaler) SetVersion(ctx context.Context, version string) error {
+func (o *OptiScaler) SetVersion(ctx context.Context, sel Selection) error {
 	release, err := o.HoldVersion()
 	if err != nil {
 		return err
 	}
 	defer release()
 
-	if version != "" {
-		if !supported(version) {
-			return errors.New("unsupported OptiScaler version")
-		}
-		root, _, err := o.selection(ctx)
-		if err != nil {
-			return err
-		}
-		if _, err = o.resolve(ctx, root, version); err != nil {
+	previous, err := o.Selection(ctx, Selection{})
+	if err != nil {
+		return err
+	}
+	if sel.Pinned != "" || sel.Channel != previous.Channel {
+		if _, err := o.PrepareLaunch(ctx, sel); err != nil {
 			return err
 		}
 	}
-	if err := o.opts.Settings.Set(ctx, setting.KeyXXMIOptiScalerVersion, version); err != nil {
+	version := sel.Pinned
+	if sel.Channel == Nightly && version == "" {
+		version = "nightly"
+	}
+	if sel.Channel == Nightly {
+		err = o.opts.Settings.Set(ctx, setting.KeyXXMIOptiScalerNightly, version)
+	} else {
+		err = o.opts.Settings.SetStableOptiScalerVersion(ctx, version)
+	}
+	if err != nil {
 		return err
 	}
 	o.notify()
 	return nil
 }
 
-func (o *OptiScaler) Installed(ctx context.Context) (string, error) {
-	root, pin, err := o.selection(ctx)
+func (o *OptiScaler) Installed(ctx context.Context, sel Selection) (string, error) {
+	root, err := o.root(sel)
 	if err != nil {
 		return "", err
 	}
-	versions, err := installed(root)
+	versions, err := installed(root, sel.Channel)
 	if err != nil {
 		return "", err
 	}
-	if active := activeVersion(ctx, root, pin, versions); active != "" {
+	if active := activeVersion(ctx, root, sel.Pinned, versions); active != "" {
 		return filepath.Join(root, active), nil
 	}
 	return "", errors.New("OPTISCALER_NOT_INSTALLED")
@@ -243,43 +248,44 @@ func activeVersion(ctx context.Context, root, pin string, versions []string) str
 	return ""
 }
 
-func (o *OptiScaler) Install(ctx context.Context) error {
-	root, pin, err := o.selection(ctx)
+func (o *OptiScaler) Install(ctx context.Context, sel Selection) error {
+	root, err := o.root(sel)
 	if err != nil {
 		return err
 	}
-	_, err = o.resolve(ctx, root, pin)
+	_, err = o.resolve(ctx, root, sel)
 	return err
 }
 
-func (o *OptiScaler) PrepareLaunch(ctx context.Context) (string, error) {
-	root, pin, err := o.selection(ctx)
+func (o *OptiScaler) PrepareLaunch(ctx context.Context, sel Selection) (string, error) {
+	root, err := o.root(sel)
 	if err != nil {
 		return "", err
 	}
-	dir, err := o.resolve(ctx, root, pin)
-	if err == nil || pin != "" || infra.IsCancellationError(err) || ctx.Err() != nil {
+	dir, err := o.resolve(ctx, root, sel)
+	if err == nil || sel.Pinned != "" || infra.IsCancellationError(err) || ctx.Err() != nil {
 		return dir, err
 	}
 
-	versions, listErr := installed(root)
+	versions, listErr := installed(root, sel.Channel)
 	if listErr != nil {
 		return "", errors.Join(err, listErr)
 	}
-	if version := activeVersion(ctx, root, pin, versions); version != "" {
+	if version := activeVersion(ctx, root, sel.Pinned, versions); version != "" {
 		return filepath.Join(root, version), nil
 	}
 	return "", err
 }
 
-func (o *OptiScaler) resolve(ctx context.Context, root, pin string) (string, error) {
+func (o *OptiScaler) resolve(ctx context.Context, root string, sel Selection) (string, error) {
+	pin := sel.Pinned
 	if pin != "" {
 		dir := filepath.Join(root, pin)
 		if verify(ctx, dir, pin) == nil {
 			return dir, nil
 		}
 	}
-	releases, err := o.releases(ctx, false)
+	releases, err := o.releases(ctx, sel.Channel, false)
 	if err != nil {
 		return "", err
 	}
@@ -296,28 +302,47 @@ func (o *OptiScaler) resolve(ctx context.Context, root, pin string) (string, err
 		return dir, nil
 	}
 
-	url := github.ReleaseFileURL(repo, "v"+selected.version, selected.name)
-	err = o.opts.Transfer.RunDownload(ctx, "OptiScaler "+selected.version, dir, url,
-		func(ctx context.Context, progress func(int64, int64)) error {
-			if verify(ctx, dir, selected.version) == nil {
-				return nil
-			}
-			return o.download(ctx, root, dir, selected, url, progress)
-		}, func(err error) error {
-			if err == nil {
-				o.notify()
-				return nil
-			}
-			return infra.ReportError(o.opts.Log, err, "OptiScaler.Install", infra.Diagnostic{
-				Operation: "optiscaler", Stage: "install",
-				Fields: map[string]any{"version": selected.version, "path": dir, "url": infra.SanitizeLogURL(url)},
+	url := github.ReleaseFileURL(sel.Channel.repo(), selected.tag, selected.name)
+	err = o.sharedDownload(ctx, dir, func(ctx context.Context) error {
+		return o.opts.Transfer.RunDownload(ctx, "OptiScaler "+selected.version, dir, url,
+			func(ctx context.Context, progress func(int64, int64)) error {
+				if verify(ctx, dir, selected.version) == nil {
+					return nil
+				}
+				return o.download(ctx, root, dir, selected, url, progress)
+			}, func(err error) error {
+				if err == nil {
+					o.notify()
+					return nil
+				}
+				return infra.ReportError(o.opts.Log, err, "OptiScaler.Install", infra.Diagnostic{
+					Operation: "optiscaler", Stage: "install",
+					Fields: map[string]any{"version": selected.version, "path": dir, "url": infra.SanitizeLogURL(url)},
+				})
 			})
-		})
+	})
 	return dir, err
 }
 
 func (o *OptiScaler) notify() {
 	if o.opts.EventEmit != nil {
 		o.opts.EventEmit("optiscaler:status")
+	}
+}
+
+func (o *OptiScaler) sharedDownload(ctx context.Context, destination string, run func(context.Context) error) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	// The transfer queue owns cancellation of the download. Callers only cancel their own wait.
+	result := o.downloads.DoChan(destination, func() (any, error) { return nil, run(context.WithoutCancel(ctx)) })
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case completed := <-result:
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		return completed.Err
 	}
 }

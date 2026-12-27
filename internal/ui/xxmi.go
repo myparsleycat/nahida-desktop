@@ -250,6 +250,7 @@ func (s *Shell) refreshXXMI() {
 	x.overview.invalidate()
 	x.optiStatus.invalidate()
 	if e := x.optiEditor; e != nil && e.draft == nil {
+		e.status.invalidate()
 		e.settings.invalidate()
 	}
 	x.reshadeStatus.invalidate()
@@ -336,7 +337,15 @@ func (s *Shell) registerXXMIEvents(on func(string, func([]any))) {
 		s.showProgress("xxmi-import", fmt.Sprint(payload["importer"], " ", payload["name"], " · ",
 			T("page.setting.xxmi.builtin.movingUserData"), " ", downloadProgress(copied, total)))
 	})
-	on("optiscaler:status", func([]any) { x.optiStatus.invalidate() })
+	on("optiscaler:status", func([]any) {
+		x.optiStatus.invalidate()
+		if e := x.optiEditor; e != nil {
+			e.status.invalidate()
+			if e.draft == nil {
+				e.settings.invalidate()
+			}
+		}
+	})
 	on("optiscaler:progress", func(data []any) {
 		p, ok := first(data).(optiscaler.Progress)
 		if !ok {
