@@ -24,6 +24,8 @@ Query `xxmi_get_analysis` without a capture ID and check `metadata` before reque
 
 Use the actual session and capture handles, then select a draw from `xxmi_search_draws`. These tools require analysis permission.
 
+For recognized D3D12 skinning dispatches, `xxmi_search_draws` and `xxmi_get_draw` return an optional `skinning` object even in log-only captures. It reports `vertex_count`, `vertex_stride` in bytes and the available `virtual_vlr_hash`, `virtual_blend_hash` and `virtual_position_hash`. When Position uses an alias, `original_position_hash` identifies the source if known. Search by any of these hashes with `hash` and no `slot`. Slot filters still match the recorded bindings, including `cs-t0` and `cs-t1`.
+
 | Tool | Selection and evidence |
 |---|---|
 | `xxmi_inspect_buffer` | Use `draw` and optional `slot`, or a `resource` ID. Mesh scope `draw` selects referenced vertices with signed base vertex. Scope `buffer` requires a slot. Use `preview` for `uv`, `front`, `side`, `top`, `normals`, `bone_weights` or `anomalies`. Select at most 1,048,576 indices and 262,144 distinct vertices. Raw, constant and structured views read up to 4 KiB of whole words per page. |

@@ -26,8 +26,22 @@ type Draw struct {
 	Instances     *uint32   `json:"instances,omitempty"`
 	FirstInstance *uint32   `json:"first_instance,omitempty"`
 	Groups        []uint32  `json:"groups,omitempty"`
+	Skinning      *Skinning `json:"skinning,omitempty"`
 	Sections      []string  `json:"sections,omitempty"`
 	Bindings      []Binding `json:"-"`
+}
+
+type Skinning struct {
+	VertexCount          uint32 `json:"vertex_count"`
+	VertexStride         uint32 `json:"vertex_stride"`
+	VirtualVLRHash       string `json:"virtual_vlr_hash,omitempty"`
+	VirtualBlendHash     string `json:"virtual_blend_hash,omitempty"`
+	VirtualPositionHash  string `json:"virtual_position_hash,omitempty"`
+	OriginalPositionHash string `json:"original_position_hash,omitempty"`
+}
+
+func (s *Skinning) hashes() [4]string {
+	return [4]string{s.VirtualVLRHash, s.VirtualBlendHash, s.VirtualPositionHash, s.OriginalPositionHash}
 }
 
 type File struct {
@@ -260,6 +274,16 @@ func (index *Index) Attach(name string, size int64) {
 	}
 }
 
+func (index *Index) addHash(key string, draw int) {
+	if key == "" {
+		return
+	}
+	ids := index.byHash[key]
+	if len(ids) == 0 || ids[len(ids)-1] != draw {
+		index.byHash[key] = append(ids, draw)
+	}
+}
+
 func (index *Index) Finalize() error {
 	total := 0
 	for i, d := range index.Draws {
@@ -269,14 +293,12 @@ func (index *Index) Finalize() error {
 		}
 		slices.SortFunc(d.Bindings, func(a, b Binding) int { return strings.Compare(a.Slot, b.Slot) })
 		for _, b := range d.Bindings {
-			for _, key := range []string{b.Hash, b.Original} {
-				if key == "" {
-					continue
-				}
-				ids := index.byHash[key]
-				if len(ids) == 0 || ids[len(ids)-1] != i {
-					index.byHash[key] = append(ids, i)
-				}
+			index.addHash(b.Hash, i)
+			index.addHash(b.Original, i)
+		}
+		if d.Skinning != nil {
+			for _, hash := range d.Skinning.hashes() {
+				index.addHash(hash, i)
 			}
 		}
 	}
@@ -349,6 +371,10 @@ func (index *Index) Search(ctx context.Context, q Query) ([]*Draw, error) {
 			continue
 		}
 		shader, bound := q.Shader == "", q.Hash == "" && q.Slot == ""
+		if d.Skinning != nil && q.Slot == "" && q.Hash != "" {
+			hashes := d.Skinning.hashes()
+			bound = slices.Contains(hashes[:], q.Hash)
+		}
 		for _, b := range d.Bindings {
 			if shader && bound {
 				break

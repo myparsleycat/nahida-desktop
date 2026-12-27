@@ -303,7 +303,7 @@ func (r *resources) bindResults(server *mcp.Server) {
 		r,
 		server,
 		"xxmi_search_draws",
-		"Search frame logs by call name, origin, shader, binding, index or vertex position. IDs include the frame prefix in multi-frame captures. Use xxmi_get_draw for bindings.",
+		"Search frame logs by call name, origin, shader, binding, index or vertex position. Omit slot to include DX12 skinning hashes in hash searches. IDs include the frame prefix in multi-frame captures. Use xxmi_get_draw for bindings.",
 		true,
 		r.searchDraws,
 	)

@@ -80,6 +80,45 @@ func TestRecordedComputeAndGraphics(t *testing.T) {
 	}
 }
 
+func TestSkinningHashSearch(t *testing.T) {
+	log := `D3D12: commands in recording order
+1.000001 Dispatch(5, 1, 1)
+       cs=ba1adcd097858878
+       skinning vertex_count=300 vertex_stride=40 virtual_vlr_hash=d0c85681 virtual_blend_hash=69bfccb7 virtual_position_hash=0badf00d original_position_hash=b96ad156
+       cs-t0=11223344 buffer of 12000 bytes
+       cs-t1=55667788 buffer of 9600 bytes
+2.000001 Dispatch(5, 1, 1)
+       cs=ba1adcd097858878
+       skinning vertex_count=300 vertex_stride=40 virtual_vlr_hash=d0c85681
+`
+	idx, err := Parse(t.Context(), strings.NewReader(log))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := idx.Finalize(); err != nil {
+		t.Fatal(err)
+	}
+	for _, hash := range []string{"69BFCCB7", "0badf00d", "b96ad156"} {
+		found, err := idx.Search(t.Context(), Query{Shader: "ba1adcd097858878", Hash: hash})
+		if err != nil || len(found) != 1 || found[0].ID != "1.000001" {
+			t.Fatalf("skinning lookup %s: %+v, %v", hash, found, err)
+		}
+	}
+	found, err := idx.Search(t.Context(), Query{Hash: "d0c85681"})
+	if err != nil || len(found) != 2 {
+		t.Fatalf("shared VLR: %+v, %v", found, err)
+	}
+	first, second := found[0].Skinning, found[1].Skinning
+	if first.VertexCount != 300 || first.VertexStride != 40 || first.VirtualPositionHash != "0badf00d" ||
+		first.OriginalPositionHash != "b96ad156" || second.VirtualBlendHash != "" || second.VirtualPositionHash != "" {
+		t.Fatalf("incorrect per-dispatch skinning metadata: %+v, %+v", first, second)
+	}
+	found, err = idx.Search(t.Context(), Query{Slot: "cs-t1", Hash: "69bfccb7"})
+	if err != nil || len(found) != 0 {
+		t.Fatalf("virtual hash matched a native slot: %+v, %v", found, err)
+	}
+}
+
 func TestConstantBufferWindow(t *testing.T) {
 	log := `000001 VSSetConstantBuffers1(StartSlot:0, NumBuffers:1)
        0: resource=0x1 hash=12345678 first_constant=16 num_constants=16

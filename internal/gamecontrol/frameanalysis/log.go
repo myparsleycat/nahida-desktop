@@ -304,10 +304,39 @@ func (p *parser) line(line string, start, end int64) error {
 	return nil
 }
 
+func parseSkinning(values string) *Skinning {
+	var skin Skinning
+	for token := range strings.FieldsSeq(values) {
+		key, value, _ := strings.Cut(token, "=")
+		switch key {
+		case "vertex_count":
+			skin.VertexCount = number(value)
+		case "vertex_stride":
+			skin.VertexStride = number(value)
+		case "virtual_vlr_hash":
+			skin.VirtualVLRHash = hexValue(value, 8)
+		case "virtual_blend_hash":
+			skin.VirtualBlendHash = hexValue(value, 8)
+		case "virtual_position_hash":
+			skin.VirtualPositionHash = hexValue(value, 8)
+		case "original_position_hash":
+			skin.OriginalPositionHash = hexValue(value, 8)
+		}
+	}
+	if skin.VertexCount == 0 || skin.VertexStride == 0 {
+		return nil
+	}
+	return &skin
+}
+
 func (p *parser) binding(line string) error {
 	token, values, _ := strings.Cut(line, " ")
 	if p.index.API != "D3D11" {
 		if p.current == nil {
+			return nil
+		}
+		if token == "skinning" && p.index.API == "D3D12" && p.current.Kind == "Dispatch" && p.current.Origin == "game" {
+			p.current.Skinning = parseSkinning(values)
 			return nil
 		}
 		slot, hash, _ := strings.Cut(token, "=")
