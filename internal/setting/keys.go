@@ -96,6 +96,7 @@ const (
 	KeyModelViewerShowEffects         = "modelViewer.showEffects"
 	KeyModelViewerBlenderLink         = "modelViewer.blenderLink"
 
+	KeyXXMIOptiScalerNightly      = "xxmi.optiScalerNightly"
 	KeyXXMIOptiScalerVersion      = "xxmi.optiScalerVersion"
 	KeyXXMIRoot                   = "xxmi.root"
 	KeyXXMIAutoUpdate             = "xxmi.autoUpdate"
@@ -232,6 +233,7 @@ var allDefinitions = []Definition{
 	{KeyXXMIPersistToggles, ScopeXXMI, "xxmi_persist_toggles"},
 	{KeyXXMIToggleViewerAutoGenerate, ScopeXXMI, "xxmi_toggle_viewer_auto_generate"},
 	{KeyXXMIToggleViewerHotkey, ScopeXXMI, "xxmi_toggle_viewer_hotkey"},
+	{KeyXXMIOptiScalerNightly, ScopeXXMI, "xxmi_opti_scaler_nightly"},
 	{KeyXXMIOptiScalerVersion, ScopeXXMI, "xxmi_opti_scaler_version"},
 	{KeyXXMIRoot, ScopeXXMI, "xxmi_root"},
 	{KeyXXMIAutoUpdate, ScopeXXMI, "xxmi_auto_update"},

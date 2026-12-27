@@ -3882,6 +3882,7 @@
             "asiHint": "加载 OptiScaler 时将运行此文件夹中的所有 ASI 文件。请仅添加可信的文件。",
             "pluginFolder": "插件文件夹",
             "folderOpen": "打开文件夹",
+            "mfgIncomplete": "找不到插件文件。请重新安装插件或完成移除。",
             "mfgHint": "用于多帧生成的可选第三方插件。支持情况取决于游戏、GPU 和图形 API。",
             "mfgNightly": "与每夜构建版一起安装",
             "mfgSwitch": "仅将此游戏切换至最新的 OptiScaler 每夜构建版。",

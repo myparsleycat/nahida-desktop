@@ -225,9 +225,17 @@ func (x *XXMI) GetOverview(ctx context.Context) (Overview, error) {
 
 // builtinSettingKeys are the setting rows owned by the built-in runtime. The launcher mode is not one of them.
 var builtinSettingKeys = append([]string{
-	"xxmi_root", "xxmi_auto_update", "xxmi_include_prereleases", sharedLibsVersionKey, sharedCustomDLLKey,
-	sharedLibsProviderKey, "xxmi_opti_scaler_version", diagnosticsSessionsKey, defenderAutoExclusionsKey,
-}, importerIconSettingKeys()...)
+	"xxmi_root",
+	"xxmi_auto_update",
+	"xxmi_include_prereleases",
+	sharedLibsVersionKey,
+	sharedCustomDLLKey,
+	sharedLibsProviderKey,
+	"xxmi_opti_scaler_version",
+	"xxmi_opti_scaler_nightly",
+	diagnosticsSessionsKey,
+	defenderAutoExclusionsKey,
+}, importerSettingKeys()...)
 
 // importerIconSettingKey names the setting row holding the custom icon ID of an importer. It lives outside
 // ImporterConfig because the icon applies at once, while a config is saved from a draft that would overwrite it.
@@ -236,10 +244,10 @@ func importerIconSettingKey(key string) string {
 	return "xxmi_shortcut_icon_" + strings.ToLower(key)
 }
 
-func importerIconSettingKeys() []string {
-	keys := make([]string, 0, len(importerPackages))
+func importerSettingKeys() []string {
+	keys := make([]string, 0, 2*len(importerPackages))
 	for _, key := range slices.Sorted(maps.Keys(importerPackages)) {
-		keys = append(keys, importerIconSettingKey(key))
+		keys = append(keys, importerIconSettingKey(key), optiVersionKey(key))
 	}
 	return keys
 }

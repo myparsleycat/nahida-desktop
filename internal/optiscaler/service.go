@@ -69,7 +69,10 @@ func (o *OptiScaler) releases(ctx context.Context, channel Channel, refresh bool
 
 func (o *OptiScaler) Selection(ctx context.Context, override Selection) (Selection, error) {
 	if override == (Selection{}) {
-		value, err := o.opts.Settings.Get(ctx, setting.KeyXXMIOptiScalerVersion)
+		value, err := o.opts.Settings.Get(ctx, setting.KeyXXMIOptiScalerNightly)
+		if err == nil && value == "" {
+			value, err = o.opts.Settings.Get(ctx, setting.KeyXXMIOptiScalerVersion)
+		}
 		if err != nil {
 			return Selection{}, err
 		}
@@ -209,7 +212,12 @@ func (o *OptiScaler) SetVersion(ctx context.Context, sel Selection) error {
 	if sel.Channel == Nightly && version == "" {
 		version = "nightly"
 	}
-	if err := o.opts.Settings.Set(ctx, setting.KeyXXMIOptiScalerVersion, version); err != nil {
+	if sel.Channel == Nightly {
+		err = o.opts.Settings.Set(ctx, setting.KeyXXMIOptiScalerNightly, version)
+	} else {
+		err = o.opts.Settings.SetStableOptiScalerVersion(ctx, version)
+	}
+	if err != nil {
 		return err
 	}
 	o.notify()
@@ -295,8 +303,8 @@ func (o *OptiScaler) resolve(ctx context.Context, root string, sel Selection) (s
 	}
 
 	url := github.ReleaseFileURL(sel.Channel.repo(), selected.tag, selected.name)
-	_, err, _ = o.downloads.Do(dir, func() (any, error) {
-		return nil, o.opts.Transfer.RunDownload(ctx, "OptiScaler "+selected.version, dir, url,
+	err = o.sharedDownload(ctx, dir, func(ctx context.Context) error {
+		return o.opts.Transfer.RunDownload(ctx, "OptiScaler "+selected.version, dir, url,
 			func(ctx context.Context, progress func(int64, int64)) error {
 				if verify(ctx, dir, selected.version) == nil {
 					return nil
@@ -319,5 +327,22 @@ func (o *OptiScaler) resolve(ctx context.Context, root string, sel Selection) (s
 func (o *OptiScaler) notify() {
 	if o.opts.EventEmit != nil {
 		o.opts.EventEmit("optiscaler:status")
+	}
+}
+
+func (o *OptiScaler) sharedDownload(ctx context.Context, destination string, run func(context.Context) error) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	// The transfer queue owns cancellation of the download. Callers only cancel their own wait.
+	result := o.downloads.DoChan(destination, func() (any, error) { return nil, run(context.WithoutCancel(ctx)) })
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case completed := <-result:
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		return completed.Err
 	}
 }

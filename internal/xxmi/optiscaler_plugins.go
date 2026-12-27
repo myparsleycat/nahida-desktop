@@ -30,14 +30,24 @@ type OptiPlugins struct {
 	Files             []string
 	MFGVersion        string
 	ManualMFG         bool
+	MFGIncomplete     bool
 	Update            bool
 	MissingStreamline []string
 }
 
 type mfgInstall struct {
-	Version      string `json:"version"`
-	Digest       string `json:"sha256"`
-	PreviousLoad string `json:"previousLoad,omitempty"`
+	Version          string `json:"version"`
+	Digest           string `json:"sha256"`
+	PreviousLoad     string `json:"previousLoad,omitempty"`
+	ReplacingVersion string `json:"replacingVersion,omitempty"`
+	ReplacingDigest  string `json:"replacingDigest,omitempty"`
+}
+
+func (m mfgInstall) installed(hash string) mfgInstall {
+	if hash != "" && m.ReplacingDigest == hash {
+		m.Version, m.Digest = m.ReplacingVersion, m.ReplacingDigest
+	}
+	return m
 }
 
 func (p *optiProfile) plugins(ctx context.Context) (OptiPlugins, error) {
@@ -76,21 +86,26 @@ func (p *optiProfile) plugins(ctx context.Context) (OptiPlugins, error) {
 	if p.channel == optiscaler.Stable {
 		return state, nil
 	}
-	if state.ManualMFG && managed {
+	if managed {
 		data, _, err := p.root.readFile(filepath.Join(p.folder, mfgRecord))
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			return state, err
 		}
 		var record mfgInstall
-		if json.Unmarshal(data, &record) == nil && semver.IsValid("v"+record.Version) {
-			hash, err := p.root.optiHash(filepath.Join(p.libraries, "plugins", mfgPlugin))
-			if err != nil {
-				return state, err
-			}
-			if hash == record.Digest && hash != "" {
-				state.MFGVersion = record.Version
-				state.ManualMFG = false
-				state.Update = semver.Compare("v"+record.Version, "v"+optiscaler.MFGVersion) < 0
+		if json.Unmarshal(data, &record) == nil && record.Digest != "" && semver.IsValid("v"+record.Version) {
+			if !state.ManualMFG {
+				state.MFGIncomplete = true
+			} else {
+				hash, err := p.root.optiHash(filepath.Join(p.libraries, "plugins", mfgPlugin))
+				if err != nil {
+					return state, err
+				}
+				record = record.installed(hash)
+				if hash == record.Digest && hash != "" {
+					state.MFGVersion = record.Version
+					state.ManualMFG = false
+					state.Update = semver.Compare("v"+record.Version, "v"+optiscaler.MFGVersion) < 0
+				}
 			}
 		}
 	}
@@ -201,19 +216,28 @@ func (p *optiProfile) changeMFG(ctx context.Context, changes *optiChanges, data 
 			return ErrPluginConflict
 		}
 	}
-	if snapshot != nil && (record.Digest != snapshot.hash || record.Version != state.MFGVersion) {
-		return ErrPluginConflict
+	if snapshot != nil {
+		record = record.installed(snapshot.hash)
+		if record.Digest != snapshot.hash || record.Version != state.MFGVersion {
+			return ErrPluginConflict
+		}
+	} else if state.MFGVersion != "" || (recordSnapshot != nil) != state.MFGIncomplete {
+		return ErrOptiScalerChanged
 	}
 	load, _ := p.doc.Option("Plugins", "LoadAsiPlugins")
 	var next []byte
 	if data == nil {
-		if snapshot == nil {
+		if snapshot == nil && !state.MFGIncomplete {
 			return ErrOptiScalerChanged
 		}
 		if provider, _ := p.doc.Option("FrameGen", "FGNvngxReplacement"); strings.EqualFold(provider, "MFGUnlocker") {
 			p.doc.SetOption("FrameGen", "FGNvngxReplacement", "auto", false)
 		}
-		if len(state.Files) == 1 && strings.EqualFold(load, "true") &&
+		otherPlugins := slices.ContainsFunc(
+			state.Files,
+			func(name string) bool { return !strings.EqualFold(name, mfgPlugin) },
+		)
+		if !otherPlugins && strings.EqualFold(load, "true") &&
 			slices.Contains([]string{"false", "auto"}, record.PreviousLoad) {
 			p.doc.SetOption("Plugins", "LoadAsiPlugins", record.PreviousLoad, false)
 		}
@@ -228,19 +252,40 @@ func (p *optiProfile) changeMFG(ctx context.Context, changes *optiChanges, data 
 			}
 		}
 		p.doc.SetOption("Plugins", "LoadAsiPlugins", "true", false)
-		record.Version, record.Digest = version, hashBytes(data)
-		next, err = json.Marshal(record)
+		updated := mfgInstall{Version: version, Digest: hashBytes(data), PreviousLoad: record.PreviousLoad}
+		next, err = json.Marshal(updated)
 		if err != nil {
 			return err
 		}
+
+		// An interrupted upgrade can leave the old plugin beside the new record.
+		staged := next
+		if snapshot != nil && record.Digest != updated.Digest {
+			updated.ReplacingVersion, updated.ReplacingDigest = record.Version, record.Digest
+			staged, err = json.Marshal(updated)
+			if err != nil {
+				return err
+			}
+		}
+		recordSnapshot, err = changes.checkpoint(ctx, marker, staged, old, recordSnapshot)
+		if err != nil {
+			return err
+		}
+		old = staged
+	}
+	if err := changes.replace(
+		ctx,
+		filepath.Join(p.folder, optiINI),
+		p.doc.Bytes(),
+		p.original,
+		p.snapshot,
+	); err != nil {
+		return err
 	}
 	if err := changes.replace(ctx, plugin, data, original, snapshot); err != nil {
 		return err
 	}
-	if err := changes.replace(ctx, marker, next, old, recordSnapshot); err != nil {
-		return err
-	}
-	return changes.replace(ctx, filepath.Join(p.folder, optiINI), p.doc.Bytes(), p.original, p.snapshot)
+	return changes.replace(ctx, marker, next, old, recordSnapshot)
 }
 
 func streamlineFiles() []string {

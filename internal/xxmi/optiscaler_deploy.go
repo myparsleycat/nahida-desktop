@@ -122,6 +122,31 @@ func nightlyLibrary(name string) bool {
 		(len(parts) == 2 || len(parts) == 3 && parts[1] == "D3D12_OptiScaler")
 }
 
+type libraryManifest struct {
+	Owned   map[string]string `json:"owned"`
+	Pending map[string]string `json:"pending,omitempty"`
+}
+
+// Persist both possible file hashes before replacing binaries. A restart may find either one.
+func (c *optiChanges) checkpoint(
+	ctx context.Context,
+	name string,
+	data, old []byte,
+	snapshot *installFileSnapshot,
+) (*installFileSnapshot, error) {
+	if err := c.replace(ctx, name, data, old, snapshot); err != nil {
+		return nil, err
+	}
+	current, updated, err := c.root.readFile(name)
+	if err != nil {
+		return nil, err
+	}
+	if !bytes.Equal(data, current) {
+		return nil, ErrOptiScalerChanged
+	}
+	return updated, nil
+}
+
 func (p *optiProfile) deployNightly(ctx context.Context, dir string) (err error) {
 	files, err := optiscaler.RuntimeFiles(dir)
 	if err != nil {
@@ -132,37 +157,78 @@ func (p *optiProfile) deployNightly(ctx context.Context, dir string) (err error)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	var previous map[string]string
+	var record libraryManifest
 	if snapshot != nil {
-		if err = json.Unmarshal(old, &previous); err != nil {
+		if err := json.Unmarshal(old, &record); err != nil {
 			return err
+		}
+		if record.Owned == nil {
+			if err := json.Unmarshal(old, &record.Owned); err != nil {
+				return err
+			}
+		}
+	}
+
+	names := make(map[string]string, len(files))
+	maps.Copy(names, files)
+	maps.Copy(names, record.Owned)
+	maps.Copy(names, record.Pending)
+	current, next := make(map[string]string), make(map[string]string)
+	for name := range names {
+		if !nightlyLibrary(name) {
+			continue
+		}
+		path := filepath.Join(p.folder, name)
+		release, err := diskio.Acquire(ctx, filepath.Join(p.root.path, path))
+		if err != nil {
+			return err
+		}
+		hash, err := p.root.optiHash(path)
+		release()
+		if err != nil {
+			return err
+		}
+		target := files[name]
+		if hash != "" {
+			if hash != record.Owned[name] && hash != record.Pending[name] {
+				if hash != target {
+					return fmt.Errorf("OPTISCALER_CONFLICT: %s", path)
+				}
+				if record.Owned[name] == "" {
+					continue
+				}
+			}
+			current[name] = hash
+		}
+		if target != "" {
+			next[name] = target
 		}
 	}
 
 	changes := optiChanges{root: p.root}
 	defer changes.rollback(ctx, &err)
-	owned := make(map[string]string)
-	for name, digest := range files {
-		if !nightlyLibrary(name) {
-			continue
-		}
-		managed, err := p.syncLibrary(ctx, &changes, dir, name, previous[name], digest)
+	changed := !maps.Equal(current, next)
+	if changed {
+		staged, err := json.Marshal(libraryManifest{Owned: current, Pending: next})
 		if err != nil {
 			return err
 		}
-		if managed {
-			owned[name] = digest
+		snapshot, err = changes.checkpoint(ctx, manifest, staged, old, snapshot)
+		if err != nil {
+			return err
 		}
-	}
-	for name, digest := range previous {
-		if _, ok := files[name]; !ok && nightlyLibrary(name) {
-			if _, err := p.syncLibrary(ctx, &changes, dir, name, digest, ""); err != nil {
+		old = staged
+		for name := range names {
+			if current[name] == next[name] {
+				continue
+			}
+			if err := p.syncLibrary(ctx, &changes, dir, name, current[name], next[name]); err != nil {
 				return err
 			}
 		}
 	}
-	if !maps.Equal(previous, owned) {
-		data, err := json.Marshal(owned)
+	if len(record.Pending) > 0 || !maps.Equal(record.Owned, next) || changed {
+		data, err := json.Marshal(libraryManifest{Owned: next})
 		if err != nil {
 			return err
 		}
@@ -174,43 +240,32 @@ func (p *optiProfile) deployNightly(ctx context.Context, dir string) (err error)
 	return p.save(ctx)
 }
 
-func (p *optiProfile) syncLibrary(
-	ctx context.Context,
-	changes *optiChanges,
-	dir, name, previous, digest string,
-) (bool, error) {
+func (p *optiProfile) syncLibrary(ctx context.Context, changes *optiChanges, dir, name, previous, digest string) error {
 	src, dst := filepath.Join(dir, name), filepath.Join(p.folder, name)
 	release, err := diskio.Acquire(ctx, src, filepath.Join(p.root.path, dst))
 	if err != nil {
-		return false, err
+		return err
 	}
 	defer release()
-	current, err := p.root.optiHash(dst)
-	if err != nil || current == digest {
-		return current == previous, err
-	}
-	if current != "" && current != previous {
-		return false, fmt.Errorf("OPTISCALER_CONFLICT: %s", dst)
-	}
 	var original, data []byte
 	var snapshot *installFileSnapshot
-	if current != "" {
+	if previous != "" {
 		original, snapshot, err = p.root.readFile(dst)
 		if err != nil {
-			return false, err
+			return err
 		}
 		if snapshot.hash != previous {
-			return false, ErrOptiScalerChanged
+			return ErrOptiScalerChanged
 		}
 	}
 	if digest != "" {
 		data, err = os.ReadFile(src)
 		if err != nil {
-			return false, err
+			return err
 		}
 		if hashBytes(data) != digest {
-			return false, fmt.Errorf("OptiScaler library integrity check failed: %s", name)
+			return fmt.Errorf("OptiScaler library integrity check failed: %s", name)
 		}
 	}
-	return true, changes.replace(ctx, dst, data, original, snapshot)
+	return changes.replace(ctx, dst, data, original, snapshot)
 }

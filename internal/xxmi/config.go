@@ -64,7 +64,7 @@ type ExtraLibraries struct {
 }
 
 type OptiScalerOptions struct {
-	Version optiscaler.Selection `json:"version,omitzero"`
+	Version optiscaler.Selection `json:"-"`
 	Enabled bool                 `json:"enabled"`
 }
 
@@ -382,10 +382,25 @@ func (x *XXMI) GetImporterConfig(ctx context.Context, key string) (ImporterConfi
 			return ImporterConfig{}, err
 		}
 	}
+	var cfg ImporterConfig
 	if row == nil {
-		return DefaultImporterConfig(key, rootPath)
+		cfg, err = DefaultImporterConfig(key, rootPath)
+	} else {
+		cfg, err = decodeImporterConfig(key, rootPath, row.Config)
 	}
-	return decodeImporterConfig(key, rootPath, row.Config)
+	if err != nil {
+		return ImporterConfig{}, err
+	}
+	version, err := client.Settings.GetValue(ctx, optiVersionKey(key))
+	if err != nil {
+		return ImporterConfig{}, err
+	}
+	if version != nil {
+		if err := json.Unmarshal([]byte(*version), &cfg.OptiScaler.Version); err != nil {
+			return ImporterConfig{}, fmt.Errorf("decode %s OptiScaler selection: %w", key, err)
+		}
+	}
+	return cfg, nil
 }
 
 func (x *XXMI) SaveImporterConfig(ctx context.Context, key string, cfg ImporterConfig) error {
@@ -521,8 +536,6 @@ func (x *XXMI) saveImporterConfig(
 			}
 		}
 		previousCustomDLL = old.CustomDLL
-		// The separate OptiScaler editor can change this while an importer draft is open.
-		cfg.OptiScaler.Version = old.OptiScaler.Version
 		changes.selection = old.Enabled != cfg.Enabled ||
 			(cfg.Enabled && !platform.SamePathFold(old.ImporterFolder, cfg.ImporterFolder))
 		changes.dll = old.Mode != cfg.Mode || old.LibsProvider != cfg.LibsProvider ||

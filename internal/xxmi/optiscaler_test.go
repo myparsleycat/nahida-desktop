@@ -336,6 +336,12 @@ func TestOptiScalerLaunch(t *testing.T) {
 		if err != nil || cfg.OptiScaler.Version != selection {
 			t.Fatalf("game selection: %+v %v", cfg.OptiScaler, err)
 		}
+		if err := client.XXMIImporters.RemoveConfigValue(ctx, "APMI", "$.optiscaler.version"); err != nil {
+			t.Fatal(err)
+		}
+		if edited, err := x.GetImporterConfig(ctx, "APMI"); err != nil || edited.OptiScaler.Version != selection {
+			t.Errorf("override after legacy config rewrite = %v, %v", edited.OptiScaler.Version, err)
+		}
 		profile, err := x.OptiScalerSettings(ctx, "APMI")
 		if err != nil {
 			t.Fatal(err)
@@ -363,6 +369,16 @@ func TestOptiScalerLaunch(t *testing.T) {
 		writeTestFile(t, existing, []byte(optional))
 		writeTestFile(t, plugin, []byte("user"))
 		writeTestFile(t, stream, []byte("manual"))
+
+		// The installer stopped after the first copy, before finalizing ownership.
+		pending, err := json.Marshal(libraryManifest{Owned: map[string]string{}, Pending: map[string]string{
+			optiModule: hashBytes([]byte(nightly[optiModule])),
+		}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeTestFile(t, filepath.Join(filepath.Dir(saved), ".nahida-libraries.json"), pending)
+		writeTestFile(t, filepath.Join(filepath.Dir(saved), optiModule), []byte(nightly[optiModule]))
 		connect("", "")
 		path, err := x.prepareOptiScaler(ctx, "APMI", cfg, "", false)
 		if err != nil {
@@ -371,6 +387,8 @@ func TestOptiScalerLaunch(t *testing.T) {
 		assertFileContent(t, path, nightly[optiModule])
 		delete(nightly, "OptiScaler/optional.dll")
 		nightly[optiModule] = string(testCustomDLLImage("other build"))
+		// An interrupted update copied the new module before committing the manifest.
+		writeTestFile(t, path, []byte(nightly[optiModule]))
 		archive = writeXXMITestZip(t, nightly)
 		cfg.OptiScaler.Version.Pinned = "nightly-20261226"
 		connect(cfg.OptiScaler.Version.Pinned, hashBytes(archive))
@@ -379,6 +397,15 @@ func TestOptiScalerLaunch(t *testing.T) {
 		}
 		assertFileContent(t, path, nightly[optiModule])
 		assertFileContent(t, existing, optional)
+		if _, err := x.prepareOptiScaler(
+			ctx,
+			"APMI",
+			ImporterConfig{OptiScaler: OptiScalerOptions{Version: selection}},
+			"",
+			false,
+		); err != nil {
+			t.Errorf("switch after interrupted deployment: %v", err)
+		}
 		lib := filepath.Join(filepath.Dir(path), "OptiScaler", "libxess.dll")
 		assertFileContent(t, lib, files["libxess.dll"])
 		profile, err = x.OptiScalerSettings(ctx, "APMI")
@@ -409,6 +436,22 @@ func TestOptiScalerLaunch(t *testing.T) {
 		}
 		if _, err := x.SaveOptiScalerSettings(ctx, "APMI", profile, values); !errors.Is(err, ErrOptiScalerChanged) {
 			t.Fatalf("stale channel save: %v", err)
+		}
+
+		if err := x.optiscaler.SetVersion(ctx, selection); err != nil {
+			t.Fatal(err)
+		}
+		if legacy, err := settings.Get(ctx, setting.KeyXXMIOptiScalerVersion); err != nil || legacy != pinned.Pinned {
+			t.Errorf("stable pin read by older launcher = %v, %v", legacy, err)
+		}
+		if active, err := x.optiscaler.Selection(ctx, optiscaler.Selection{}); err != nil || active != selection {
+			t.Fatalf("nightly default = %v, %v", active, err)
+		}
+		if err := x.optiscaler.SetVersion(ctx, stableSelection); err != nil {
+			t.Fatal(err)
+		}
+		if active, err := x.optiscaler.Selection(ctx, optiscaler.Selection{}); err != nil || active != stableSelection {
+			t.Fatalf("stable default = %v, %v", active, err)
 		}
 	})
 
@@ -483,6 +526,20 @@ func TestMFGPluginOwnership(t *testing.T) {
 	if err != nil || state.MFGVersion != "1.8.1" {
 		t.Fatalf("rollback state = %+v %v", state, err)
 	}
+	// Resume an upgrade with the new marker on disk and the original plugin still in place.
+	staged, err := json.Marshal(
+		mfgInstall{
+			Version:          "1.8.2",
+			Digest:           hashBytes(v2),
+			ReplacingVersion: "1.8.1",
+			ReplacingDigest:  hashBytes(v1),
+			PreviousLoad:     "false",
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeTestFile(t, filepath.Join(filepath.Dir(ini), mfgRecord), staged)
 	if err := change(v2, "1.8.2"); err != nil {
 		t.Fatal(err)
 	}
@@ -527,6 +584,26 @@ func TestMFGPluginOwnership(t *testing.T) {
 		t.Fatalf("manual removal = %v", err)
 	}
 	assertFileContent(t, plugin, "user file")
+	if err := os.Remove(plugin); err != nil {
+		t.Fatal(err)
+	}
+	if err := change(v2, "1.8.2"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(plugin); err != nil {
+		t.Fatal(err)
+	}
+	state, err = load().plugins(ctx)
+	if err != nil || !state.MFGIncomplete {
+		t.Fatalf("missing managed plugin = %+v, %v", state, err)
+	}
+	if err := change(nil, ""); err != nil {
+		t.Errorf("resume removal after interrupted deletion: %v", err)
+	}
+	if fileExists(filepath.Join(filepath.Dir(ini), mfgRecord)) {
+		t.Error("left a stale plugin record")
+	}
+	assertFileContent(t, other, "manual")
 }
 
 func TestOptiScalerConcurrentFirstSave(t *testing.T) {

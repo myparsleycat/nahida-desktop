@@ -217,6 +217,11 @@ func (x *XXMI) editOpti(
 	return edit(cfg, root, folder, sel)
 }
 
+// Older importer editors rewrite the entire config and discard unknown fields.
+func optiVersionKey(key string) string {
+	return "xxmi_opti_scaler_version_" + strings.ToLower(strings.TrimSpace(key))
+}
+
 func (x *XXMI) saveOptiVersion(
 	ctx context.Context,
 	key string,
@@ -230,14 +235,14 @@ func (x *XXMI) saveOptiVersion(
 	if err != nil {
 		return err
 	}
-	cfg.OptiScaler.Version = version
-	data, err := json.Marshal(cfg)
+	if version == (optiscaler.Selection{}) {
+		return client.Settings.Delete(ctx, optiVersionKey(key))
+	}
+	data, err := json.Marshal(version)
 	if err != nil {
 		return err
 	}
-	x.customDLLMu.Lock()
-	defer x.customDLLMu.Unlock()
-	return client.XXMIImporters.SetOptiScalerVersion(ctx, strings.ToUpper(strings.TrimSpace(key)), string(data))
+	return client.Settings.Upsert(ctx, optiVersionKey(key), new(string(data)))
 }
 
 func (x *XXMI) SetOptiScalerVersion(ctx context.Context, key string, version optiscaler.Selection) error {

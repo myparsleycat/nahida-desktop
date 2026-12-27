@@ -1,8 +1,11 @@
 package optiscaler
 
 import (
+	"context"
+	"errors"
 	"strings"
 	"testing"
+	"testing/synctest"
 
 	"nahida.live/desktop/internal/github"
 )
@@ -28,4 +31,60 @@ func TestNightlyReleases(t *testing.T) {
 	if _, err := Stable.releases(releases); err == nil {
 		t.Fatal("nightlies appeared in stable releases")
 	}
+}
+
+func TestSharedDownloadCancellation(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		var o OptiScaler
+		first, cancelFirst := context.WithCancel(t.Context())
+		defer cancelFirst()
+		second, cancelSecond := context.WithCancel(t.Context())
+		defer cancelSecond()
+		finish := make(chan struct{})
+		started := make(chan struct{}, 3)
+		run := func(ctx context.Context) error {
+			started <- struct{}{}
+			select {
+			case <-finish:
+				return nil
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		}
+		wait := func(ctx context.Context) <-chan error {
+			done := make(chan error, 1)
+			go func() { done <- o.sharedDownload(ctx, "package", run) }()
+			synctest.Wait()
+			return done
+		}
+
+		leader := wait(first)
+		other := wait(second)
+		live := wait(t.Context())
+		cancelSecond()
+		synctest.Wait()
+		select {
+		case err := <-other:
+			if !errors.Is(err, context.Canceled) {
+				t.Errorf("waiter cancellation: %v", err)
+			}
+		default:
+			t.Error("canceled caller still waiting")
+		}
+
+		cancelFirst()
+		synctest.Wait()
+		close(finish)
+		if err := <-leader; !errors.Is(err, context.Canceled) {
+			t.Errorf("first caller: %v", err)
+		}
+		if err := <-live; err != nil {
+			t.Errorf("unrelated caller: %v", err)
+		}
+		if len(started) != 1 {
+			t.Errorf("started %d downloads", len(started))
+		}
+	})
 }

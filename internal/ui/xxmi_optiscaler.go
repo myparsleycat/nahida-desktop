@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -234,7 +235,9 @@ func (s *Shell) optiPlugins(e *optiScalerEditor, busy bool, values xxmi.OptiScal
 		rows = append(rows, e.choice(values, busy, xxmi.OptiLoadASI, T(optiPrefix+"asiHint")))
 		info := plugins.Path
 		if len(plugins.Files) > 0 {
-			info += "\n" + strings.Join(plugins.Files, ", ")
+			names := slices.Clone(plugins.Files)
+			slices.SortFunc(names, s.nameCompare())
+			info += "\n" + strings.Join(names, ", ")
 		}
 		rows = append(
 			rows,
@@ -287,6 +290,9 @@ func (s *Shell) optiPlugins(e *optiScalerEditor, busy bool, values xxmi.OptiScal
 		controls = mfg(T(optiPrefix+"mfgNightly"), true)
 	case plugins.Custom || plugins.ManualMFG:
 		description = T(optiPrefix + "pluginConflict")
+	case plugins.MFGIncomplete:
+		description = T(optiPrefix + "mfgIncomplete")
+		controls = fairy.Row(mfg(T(optiPrefix+"install"), true), mfg(T(optiPrefix+"remove"), false)).Gap(4)
 	case plugins.MFGVersion != "":
 		description = T(optiPrefix+"installed", "version", plugins.MFGVersion)
 		buttons := fairy.Row().Gap(4)

@@ -60,8 +60,8 @@ func (o *OptiScaler) MFGUnlocker(ctx context.Context) ([]byte, error) {
 	repo := github.Repo{Owner: "dashdogy", Name: "MFG-Unlocker"}
 	url := github.ReleaseFileURL(repo, "v"+MFGVersion, "MFGUnlocker-v"+MFGVersion+".zip")
 	dest := filepath.Join(dir, mfgModule)
-	_, err, _ = o.downloads.Do(dest, func() (any, error) {
-		return nil, o.opts.Transfer.RunDownload(
+	err = o.sharedDownload(ctx, dest, func(ctx context.Context) error {
+		return o.opts.Transfer.RunDownload(
 			ctx,
 			"MFG Unlocker "+MFGVersion,
 			dest,

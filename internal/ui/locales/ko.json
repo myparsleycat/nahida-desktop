@@ -3882,6 +3882,7 @@
             "asiHint": "OptiScaler를 불러올 때 이 폴더의 모든 ASI 파일을 실행합니다. 신뢰할 수 있는 파일만 추가하세요.",
             "pluginFolder": "플러그인 폴더",
             "folderOpen": "폴더 열기",
+            "mfgIncomplete": "설치 기록은 남아 있지만 플러그인 파일이 없습니다. 다시 설치하거나 제거를 완료하세요.",
             "mfgHint": "다중 프레임 생성을 지원하는 외부 플러그인입니다. 지원 여부는 게임, GPU, 그래픽 API에 따라 다릅니다.",
             "mfgNightly": "나이틀리와 함께 설치",
             "mfgSwitch": "이 게임만 최신 OptiScaler 나이틀리로 전환합니다.",

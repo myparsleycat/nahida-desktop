@@ -7,6 +7,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"nahida.live/desktop/internal/platform"
@@ -41,6 +42,46 @@ func (s testSettings) GetPowerSaveBlockInTransfer(context.Context) (bool, error)
 
 func (s testSettings) GetMoveTransferPageWhenStartTransfer(context.Context) (bool, error) {
 	return s.move, s.err
+}
+
+func TestPendingDownloadStopsWithQueue(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		queue := New()
+		if err := queue.Start(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		run := func(ctx context.Context, _ func(int64, int64)) error {
+			<-ctx.Done()
+			return ctx.Err()
+		}
+		finish := func(err error) error { return err }
+
+		first, pending := make(chan error, 1), make(chan error, 1)
+		go func() { first <- queue.RunDownload(ctx, "first", "first", "", run, finish) }()
+		synctest.Wait()
+		go func() { pending <- queue.RunDownload(ctx, "second", "second", "", run, finish) }()
+		synctest.Wait()
+
+		if err := queue.ServiceShutdown(); err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait()
+		if err := <-first; !errors.Is(err, context.Canceled) {
+			t.Errorf("running download: %v", err)
+		}
+		select {
+		case err := <-pending:
+			if !errors.Is(err, context.Canceled) {
+				t.Errorf("queued download: %v", err)
+			}
+		default:
+			t.Error("queued download still waiting after shutdown")
+		}
+	})
 }
 
 func TestCompletedIndexesTrackFilesByPositionUntilReset(t *testing.T) {
@@ -1005,7 +1046,12 @@ func TestCalculateWindowProgressMatchesElectronModes(t *testing.T) {
 		{
 			name: "byte transfers take priority over planning",
 			transfers: []Snapshot{
-				{Type: "upload", Status: StatusProgress, TotalSize: 100, PlanProgress: &PlanProgress{Phase: PlanStarting}},
+				{
+					Type:         "upload",
+					Status:       StatusProgress,
+					TotalSize:    100,
+					PlanProgress: &PlanProgress{Phase: PlanStarting},
+				},
 				{Type: "download", Status: StatusProgress, TotalSize: 100, TransferredSize: 50},
 			},
 			wantValue: float64Ptr(25),

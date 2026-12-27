@@ -3932,6 +3932,7 @@
             "asiHint": "All ASI files in this folder run when OptiScaler loads. Only add files you trust.",
             "pluginFolder": "Plugin folder",
             "folderOpen": "Open folder",
+            "mfgIncomplete": "The plugin file is missing. Reinstall the plugin or finish removing it.",
             "mfgHint": "Optional third-party plugin for multi frame generation. Support varies by game, GPU and graphics API.",
             "mfgNightly": "Install with Nightly",
             "mfgSwitch": "Only this game will switch to the latest OptiScaler Nightly.",

@@ -47,14 +47,6 @@ ON CONFLICT("key") DO UPDATE SET "config" = excluded."config", "updated_at" = ex
 		key, config, time.Now().UTC().Format(time.RFC3339Nano))
 }
 
-func (s XXMIImportersStore) SetOptiScalerVersion(ctx context.Context, key, config string) error {
-	return s.c.exec(ctx, `INSERT INTO "xxmi_importers" ("key", "config", "updated_at") VALUES (?, ?, ?)
-ON CONFLICT("key") DO UPDATE SET "config" = CASE
-WHEN json_type(excluded."config", '$.optiscaler.version') IS NULL THEN json_remove("config", '$.optiscaler.version')
-ELSE json_set("config", '$.optiscaler.version', json_extract(excluded."config", '$.optiscaler.version')) END,
-"updated_at" = excluded."updated_at"`, key, config, time.Now().UTC().Format(time.RFC3339Nano))
-}
-
 func (s XXMIImportersStore) ApplyImport(
 	ctx context.Context,
 	importers []XXMIImporterRow,

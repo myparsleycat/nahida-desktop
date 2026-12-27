@@ -61,12 +61,25 @@ func (t *Transfer) RunDownload(
 		_ = t.Cancel(pid)
 		return err
 	}
+
+	t.mu.Lock()
+	queueDone := t.queueDone
+	t.mu.Unlock()
 	ticker := time.NewTicker(100 * time.Millisecond)
 	defer ticker.Stop()
 	for {
 		select {
 		case err := <-result:
 			return err
+		case <-queueDone:
+			// A pending runner never publishes a result if the worker stops before its turn.
+			select {
+			case err := <-result:
+				return err
+			default:
+				_ = t.Cancel(pid)
+				return context.Canceled
+			}
 		case <-ctx.Done():
 			_ = t.Cancel(pid)
 			return ctx.Err()

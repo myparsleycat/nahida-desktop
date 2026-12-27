@@ -682,6 +682,12 @@ func buildSpecs() map[string]spec {
 			fromStored: func(_ *Setting, value *string) any { return lo.FromPtr(value) },
 			normalize:  func(_ *Setting, value any) any { return strings.TrimSpace(asString(value)) },
 		},
+		KeyXXMIOptiScalerNightly: {
+			def:        definitionsByKey[KeyXXMIOptiScalerNightly],
+			getDefault: func(*Setting) any { return "" },
+			fromStored: func(_ *Setting, value *string) any { return lo.FromPtr(value) },
+			normalize:  func(_ *Setting, value any) any { return strings.TrimSpace(asString(value)) },
+		},
 		KeyXXMIRoot: {
 			def: definitionsByKey[KeyXXMIRoot],
 			getDefault: func(s *Setting) any {
