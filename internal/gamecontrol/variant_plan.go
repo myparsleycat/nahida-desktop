@@ -122,6 +122,12 @@ func (o SweepOptions) axes(session string, keys []gamelink.KeyBinding) ([]sweepA
 				k.Section,
 			)
 		}
+		if k.Conditional == nil && (o.Mode == "binding" || k.Kind == gamelink.KeyBindingCycle) {
+			return nil, errors.New("UNSUPPORTED: update the runtime for sweep binding metadata")
+		}
+		if o.Mode == "binding" && *k.Conditional {
+			return nil, fmt.Errorf("INELIGIBLE_BINDING: %s is conditional, use trial mode", k.Section)
+		}
 		size := len(k.Vars[0].CycleValues)
 		switch k.Kind {
 		case gamelink.KeyBindingToggle:
@@ -143,7 +149,10 @@ func (o SweepOptions) axes(session string, keys []gamelink.KeyBinding) ([]sweepA
 		}
 		for _, v := range k.Vars {
 			name := strings.ToLower(v.Name)
-			if seen[name] || name == "" || len(name) > 1024 || len(v.CycleValues) != size ||
+			if len(v.CycleValues) != size {
+				return nil, errors.New("INELIGIBLE_BINDING: incomplete cycle")
+			}
+			if seen[name] || name == "" || len(name) > 1024 ||
 				FiniteValue(v.CurrentValue) == nil ||
 				len(seen) >= 128 {
 				return nil, errors.New("INVALID_ARGUMENT: overlapping or incomplete binding variables")

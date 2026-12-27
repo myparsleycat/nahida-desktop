@@ -208,7 +208,7 @@ func bindGameTools(server *mcp.Server, games *gamecontrol.Controller, permission
 			server,
 			&mcp.Tool{
 				Name:        "xxmi_sweep_variants",
-				Description: "Capture a numbered PNG sheet of cycle or toggle combinations. Use trial for variable-only previews. Binding mode executes INI commands with possible lasting effects. Check restored and stop_reason.",
+				Description: "Capture a numbered PNG sheet of cycle or toggle combinations. Cycles must assign every variable at every step. Use trial for conditional keys. Binding mode executes INI commands with possible lasting effects. Check restored and stop_reason.",
 			},
 			t.sweepVariants,
 		)

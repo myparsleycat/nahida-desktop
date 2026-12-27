@@ -151,6 +151,7 @@ func (c *Controller) Sessions() []Session {
 				{gamelink.CapabilityActiveMods, "active_mods"},
 				{gamelink.CapabilityKeyBindings, "key_bindings"},
 				{gamelink.CapabilityTriggerBinding, "trigger_binding"},
+				{gamelink.CapabilitySweepBindings, "sweep_bindings"},
 				{gamelink.CapabilityReload, "reload"},
 				{gamelink.CapabilityTrial, "variable_trials"},
 				{gamelink.CapabilitySharedWatch, "shared_watch"},
@@ -231,6 +232,16 @@ func (c *Controller) Bindings(
 	session string,
 	query gamelink.GetKeyBindings,
 ) (gamelink.KeyBindingsReply, error) {
+	if _, err := c.resolve(session, gamelink.CapabilitySweepBindings); err == nil {
+		reply, err := request[gamelink.SweepBindingsReply](
+			ctx,
+			c,
+			session,
+			gamelink.CapabilitySweepBindings,
+			gamelink.GetSweepBindings(query),
+		)
+		return gamelink.KeyBindingsReply(reply), err
+	}
 	if _, err := c.resolve(session, gamelink.CapabilityTriggerBinding); err == nil {
 		reply, err := request[gamelink.TriggerBindingsReply](
 			ctx,

@@ -33,6 +33,8 @@ const (
 	TypeBindingTriggered     MessageType = 0x0056
 	TypeGetTriggerBindings   MessageType = 0x0057
 	TypeTriggerBindingsReply MessageType = 0x0058
+	TypeGetSweepBindings     MessageType = 0x0059
+	TypeSweepBindingsReply   MessageType = 0x005a
 	TypeReloadConfig         MessageType = 0x0060
 	TypeReloadQueued         MessageType = 0x0061
 	TypeGetDiagnostics       MessageType = 0x0062
@@ -76,6 +78,7 @@ const (
 	CapabilityAnalysis       Capability = 1 << 10
 	CapabilityProfile        Capability = 1 << 11
 	CapabilityTriggerBinding Capability = 1 << 12
+	CapabilitySweepBindings  Capability = 1 << 13
 )
 
 type OverrideKind uint8
@@ -271,6 +274,7 @@ type KeyBindingVar struct {
 type KeyBinding struct {
 	ID            uint64
 	Transitioning bool
+	Conditional   *bool
 	Section       string
 	IniPath       string
 	Kind          KeyBindingKind
@@ -291,6 +295,8 @@ type KeyBindingsReply struct {
 
 type GetTriggerBindings GetKeyBindings
 type TriggerBindingsReply KeyBindingsReply
+type GetSweepBindings GetKeyBindings
+type SweepBindingsReply KeyBindingsReply
 
 type BindingAction uint8
 
@@ -476,6 +482,8 @@ func (GetKeyBindings) Type() MessageType       { return TypeGetKeyBindings }
 func (KeyBindingsReply) Type() MessageType     { return TypeKeyBindingsReply }
 func (GetTriggerBindings) Type() MessageType   { return TypeGetTriggerBindings }
 func (TriggerBindingsReply) Type() MessageType { return TypeTriggerBindingsReply }
+func (GetSweepBindings) Type() MessageType     { return TypeGetSweepBindings }
+func (SweepBindingsReply) Type() MessageType   { return TypeSweepBindingsReply }
 func (TriggerBinding) Type() MessageType       { return TypeTriggerBinding }
 func (BindingTriggered) Type() MessageType     { return TypeBindingTriggered }
 func (WatchVars) Type() MessageType            { return TypeWatchVars }
@@ -667,16 +675,25 @@ func (m BindingTriggered) encode(e *encoder) {
 }
 
 func (m GetTriggerBindings) encode(e *encoder)   { GetKeyBindings(m).encode(e) }
-func (m KeyBindingsReply) encode(e *encoder)     { m.encodeBindings(e, false) }
-func (m TriggerBindingsReply) encode(e *encoder) { KeyBindingsReply(m).encodeBindings(e, true) }
+func (m KeyBindingsReply) encode(e *encoder)     { m.encodeBindings(e, m.Type()) }
+func (m TriggerBindingsReply) encode(e *encoder) { KeyBindingsReply(m).encodeBindings(e, m.Type()) }
+func (m GetSweepBindings) encode(e *encoder)     { GetKeyBindings(m).encode(e) }
+func (m SweepBindingsReply) encode(e *encoder)   { KeyBindingsReply(m).encodeBindings(e, m.Type()) }
 
-func (m KeyBindingsReply) encodeBindings(e *encoder, extended bool) {
+func (m KeyBindingsReply) encodeBindings(e *encoder, kind MessageType) {
 	e.u64(m.Frame)
 	e.count16(len(m.Bindings))
 	for _, b := range m.Bindings {
-		if extended {
+		if kind != TypeKeyBindingsReply {
 			e.u64(b.ID)
 			e.bool(b.Transitioning)
+		}
+		if kind == TypeSweepBindingsReply {
+			if b.Conditional == nil {
+				e.fail("missing sweep condition metadata")
+				return
+			}
+			e.bool(*b.Conditional)
 		}
 		e.str(b.Section)
 		e.str(b.IniPath)
@@ -861,14 +878,21 @@ func Decode(frame Frame) (Message, error) {
 		m = BindingTriggered{Frame: d.u64(), Before: int32(d.u32()), After: int32(d.u32()), Transitioning: d.bool()}
 	case TypeGetTriggerBindings:
 		m = GetTriggerBindings{ActiveOnly: d.bool(), WindowFrames: d.u32()}
-	case TypeKeyBindingsReply, TypeTriggerBindingsReply:
+	case TypeGetSweepBindings:
+		m = GetSweepBindings{ActiveOnly: d.bool(), WindowFrames: d.u32()}
+	case TypeKeyBindingsReply, TypeTriggerBindingsReply, TypeSweepBindingsReply:
 		frameNo := d.u64()
 		bindings := make([]KeyBinding, d.count16(15))
 		for i := range bindings {
 			var id uint64
 			var transitioning bool
-			if frame.Type == TypeTriggerBindingsReply {
+			var conditional *bool
+			if frame.Type != TypeKeyBindingsReply {
 				id, transitioning = d.u64(), d.bool()
+			}
+			if frame.Type == TypeSweepBindingsReply {
+				value := d.bool()
+				conditional = &value
 			}
 			section := d.str()
 			iniPath := d.str()
@@ -896,16 +920,19 @@ func Decode(frame Frame) (Message, error) {
 				vars[j] = KeyBindingVar{Name: name, CurrentValue: curVal, CycleValues: cycles}
 			}
 			bindings[i] = KeyBinding{
-				ID: id, Transitioning: transitioning,
+				ID: id, Transitioning: transitioning, Conditional: conditional,
 				Section: section, IniPath: iniPath, Kind: kind, Active: active,
 				ConditionMet: condMet, ToggleLocked: locked, Keys: keys, BackKeys: backKeys,
 				CurrentIndex: currentIndex, Vars: vars,
 			}
 		}
 		reply := KeyBindingsReply{Frame: frameNo, Bindings: bindings}
-		if frame.Type == TypeTriggerBindingsReply {
+		switch frame.Type {
+		case TypeSweepBindingsReply:
+			m = SweepBindingsReply(reply)
+		case TypeTriggerBindingsReply:
 			m = TriggerBindingsReply(reply)
-		} else {
+		default:
 			m = reply
 		}
 	case TypeWatchVars:

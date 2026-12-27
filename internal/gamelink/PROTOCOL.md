@@ -89,6 +89,7 @@ All integers are little-endian. A frame is:
   - bit 10 `ANALYSIS` supports bounded frame captures. Query readiness separately.
   - bit 11 `PROFILE` supports bounded Present interval measurements.
   - bit 12 `TRIGGER_BINDING` supports logical INI key actions on D3D11, D3D12 and Vulkan.
+  - bit 13 `SWEEP_BINDINGS` identifies conditional bindings and incomplete cycle values.
   - Other bits are reserved.
 - **Error** answers the request with the same `request_id`. Codes used in
   version 1:
@@ -186,10 +187,13 @@ changes. A different ID returns `UNKNOWN_TRIAL`.
 | `0x0056` | BindingTriggered | server to client | `u64 frame`, `i32 before`, `i32 after`, `bool transitioning` |
 | `0x0057` | GetTriggerBindings | client to server | Same as GetKeyBindings |
 | `0x0058` | TriggerBindingsReply | server to client | Same as KeyBindingsReply with `u64 id` and `bool transitioning` prepended to each binding |
+| `0x0059` | GetSweepBindings | client to server | Same as GetKeyBindings |
+| `0x005A` | SweepBindingsReply | server to client | Same as TriggerBindingsReply with `bool conditional` immediately after `transitioning` |
 
+- Use 0x0059–5A with `SWEEP_BINDINGS`. `conditional` is true if the key or any cycle step has a condition. A variable omitted from any step has an empty cycle value array. Exclude incomplete cycles from sweeps and conditional keys from binding-mode sweeps.
 - Use 0x0050–54 with `KEY_BINDINGS` and 0x0055–58 with `TRIGGER_BINDING`. Binding IDs expire on reload. Discard them on reconnect. The last 128 executed nonzero operation IDs per connection are rejected on retry.
 - Actions are press (1, activate or toggle), next (2), previous (3), hold (4, 1–5000 ms) and release (5). Set hold_ms to zero for all other actions. Set expected_index to -2 to omit the check. Release ignores the index, condition and toggle lock, and applies only to the connection's active logical hold. A physical press takes over the hold. Expiry and disconnect release on the next input pass.
-- An accepted action runs on the next input pass before transition updates. The reported indices describe listener state. Check the binding again to observe final variable values. Timed variable transitions set `transitioning`.
+- An accepted action runs on the next input pass before transition updates. The reported indices describe listener state. Check the binding again to observe final variable values. Timed variable and IniParams transitions set `transitioning`.
 - `KeyBinding` is `str section`, `str ini_path`, `u8 kind` (1 activate, 2 hold, 3 toggle, 4 cycle), `bool active`, `bool condition_met`, `bool toggle_locked`, `str[u8] keys`, `str[u8] back_keys`, `i32 current_index`, `KeyBindingVar[u8] vars`.
 - `KeyBindingVar` is `str name`, `f32 current_value`, `f32[u16] cycle_values`.
 - `WatchVars` modes 0 (off), 1 (key-bound) and 2 (explicit) configure the base watch. With `SHARED_WATCH`, mode 3 adds key-bound variables and up to 512 names of 1–1024 bytes independently of the base watch. Mode 4 with no names removes this addition. The response counts the deduplicated union.

@@ -16,12 +16,13 @@ import (
 )
 
 type sweepFixture struct {
-	frame   uint64
-	index   int32
-	values  [2]float32
-	capture func()
-	seen    [][2]float32
-	trial   uint64
+	frame       uint64
+	index       int32
+	values      [2]float32
+	capture     func()
+	seen        [][2]float32
+	trial       uint64
+	conditional bool
 }
 
 func (f *sweepFixture) States() []gamelink.State {
@@ -30,7 +31,8 @@ func (f *sweepFixture) States() []gamelink.State {
 			Session: gamelink.SessionID{PID: 1, Generation: 1},
 			Status:  gamelink.StatusConnected,
 			Info: gamelink.HelloReply{
-				Capabilities: gamelink.CapabilityKeyBindings | gamelink.CapabilityTrial | gamelink.CapabilityTriggerBinding,
+				Capabilities: gamelink.CapabilityKeyBindings | gamelink.CapabilityTrial |
+					gamelink.CapabilityTriggerBinding | gamelink.CapabilitySweepBindings,
 			},
 		},
 	}
@@ -47,8 +49,8 @@ func (f *sweepFixture) RequestSession(
 	}
 	f.frame++
 	switch m := msg.(type) {
-	case gamelink.GetTriggerBindings:
-		return gamelink.TriggerBindingsReply{
+	case gamelink.GetSweepBindings:
+		return gamelink.SweepBindingsReply{
 			Frame: f.frame,
 			Bindings: []gamelink.KeyBinding{
 				{
@@ -56,6 +58,7 @@ func (f *sweepFixture) RequestSession(
 					Section:      "KeySet",
 					Kind:         gamelink.KeyBindingCycle,
 					ConditionMet: true,
+					Conditional:  &f.conditional,
 					CurrentIndex: f.index,
 					Vars: []gamelink.KeyBindingVar{
 						{Name: "$a", CurrentValue: f.values[0], CycleValues: []float32{0, 1, 2}},
@@ -120,7 +123,7 @@ func (f *sweepFixture) CaptureGameWindow(
 }
 
 func TestSweepLinkedValues(t *testing.T) {
-	f := &sweepFixture{}
+	f := &sweepFixture{conditional: true}
 	games := New(f, f, nil)
 	id := games.Sessions()[0].ID
 	opts := SweepOptions{
@@ -147,6 +150,24 @@ func TestSweepLinkedValues(t *testing.T) {
 	sheet, err := png.Decode(bytes.NewReader(images[0]))
 	if err != nil || sheet.Bounds().Dx() < 320 || sheet.Bounds().Dy() < 180 {
 		t.Fatal("incomplete sheet", err)
+	}
+}
+
+func TestSweepConditionalBinding(t *testing.T) {
+	f := &sweepFixture{conditional: true}
+	games := New(f, f, nil)
+	id := games.Sessions()[0].ID
+	opts := SweepOptions{
+		Targets:      []SweepTarget{{BindingID: BindingID(id, 5)}},
+		Mode:         "binding",
+		Strategy:     "explicit",
+		Variants:     [][]int{{1}},
+		SettleFrames: 1,
+		SettleMS:     1,
+	}
+	_, _, err := games.Sweep(t.Context(), id, opts, image.Rectangle{})
+	if err == nil || !strings.Contains(err.Error(), "INELIGIBLE_BINDING") || len(f.seen) != 0 {
+		t.Fatalf("conditional binding was not rejected before capture: %+v, %v", f, err)
 	}
 }
 

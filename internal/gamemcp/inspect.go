@@ -153,6 +153,7 @@ type binding struct {
 	Kind          string     `json:"kind"`
 	Active        bool       `json:"active"`
 	ConditionMet  bool       `json:"condition_met"`
+	Conditional   *bool      `json:"conditional,omitempty"`
 	ToggleLocked  bool       `json:"toggle_locked"`
 	Keys          []string   `json:"keys"`
 	BackKeys      []string   `json:"back_keys"`
@@ -198,6 +199,7 @@ func (t gameTools) bindings(ctx context.Context, in bindingQuery) (bindings, err
 			Kind:          kind,
 			Active:        b.Active,
 			ConditionMet:  b.ConditionMet,
+			Conditional:   b.Conditional,
 			ToggleLocked:  b.ToggleLocked,
 			Keys:          b.Keys,
 			BackKeys:      b.BackKeys,
