@@ -28,6 +28,10 @@ type Permissions struct {
 	Profile  bool `json:"profile"`
 }
 
+func (p Permissions) allowsGPUFaults() bool {
+	return p.Read && p.Analysis
+}
+
 type Config struct {
 	Enabled     bool
 	Host        string
@@ -66,15 +70,16 @@ type Status struct {
 }
 
 type Service struct {
-	mu       sync.Mutex
-	store    db.AppStateStore
-	games    *gamecontrol.Controller
-	profile  profile
-	endpoint *endpoint
-	monitor  *gamecontrol.Monitor
-	local    map[string]*localEndpoint
-	failure  error
-	closed   bool
+	mu         sync.Mutex
+	store      db.AppStateStore
+	games      *gamecontrol.Controller
+	stopFaults func()
+	profile    profile
+	endpoint   *endpoint
+	monitor    *gamecontrol.Monitor
+	local      map[string]*localEndpoint
+	failure    error
+	closed     bool
 }
 
 func New(store db.AppStateStore, games *gamecontrol.Controller) *Service {
@@ -135,7 +140,7 @@ func (s *Service) Configure(ctx context.Context, config Config, rotate bool) err
 }
 
 func (s *Service) apply(ctx context.Context, next profile) error {
-	defer s.stopIdleMonitor()
+	defer s.syncMonitors()
 	if s.endpoint != nil {
 		s.endpoint.close()
 		s.endpoint = nil
@@ -197,5 +202,5 @@ func (s *Service) Close() {
 		ep.close()
 		delete(s.local, id)
 	}
-	s.stopIdleMonitor()
+	s.syncMonitors()
 }

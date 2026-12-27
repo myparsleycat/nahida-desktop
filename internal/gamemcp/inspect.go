@@ -146,16 +146,19 @@ type boundVar struct {
 }
 
 type binding struct {
-	Section      string     `json:"section"`
-	Path         string     `json:"ini_path"`
-	Kind         string     `json:"kind"`
-	Active       bool       `json:"active"`
-	ConditionMet bool       `json:"condition_met"`
-	ToggleLocked bool       `json:"toggle_locked"`
-	Keys         []string   `json:"keys"`
-	BackKeys     []string   `json:"back_keys"`
-	Index        int32      `json:"current_index"`
-	Vars         []boundVar `json:"variables"`
+	ID            string     `json:"binding_id,omitempty"`
+	Transitioning bool       `json:"transition_pending"`
+	Section       string     `json:"section"`
+	Path          string     `json:"ini_path"`
+	Kind          string     `json:"kind"`
+	Active        bool       `json:"active"`
+	ConditionMet  bool       `json:"condition_met"`
+	Conditional   *bool      `json:"conditional,omitempty"`
+	ToggleLocked  bool       `json:"toggle_locked"`
+	Keys          []string   `json:"keys"`
+	BackKeys      []string   `json:"back_keys"`
+	Index         int32      `json:"current_index"`
+	Vars          []boundVar `json:"variables"`
 }
 
 type bindings struct {
@@ -189,16 +192,19 @@ func (t gameTools) bindings(ctx context.Context, in bindingQuery) (bindings, err
 			kind = "cycle"
 		}
 		row := binding{
-			Section:      b.Section,
-			Path:         b.IniPath,
-			Kind:         kind,
-			Active:       b.Active,
-			ConditionMet: b.ConditionMet,
-			ToggleLocked: b.ToggleLocked,
-			Keys:         b.Keys,
-			BackKeys:     b.BackKeys,
-			Index:        b.CurrentIndex,
-			Vars:         make([]boundVar, len(b.Vars)),
+			ID:            gamecontrol.BindingID(in.Session, b.ID),
+			Transitioning: b.Transitioning,
+			Section:       b.Section,
+			Path:          b.IniPath,
+			Kind:          kind,
+			Active:        b.Active,
+			ConditionMet:  b.ConditionMet,
+			Conditional:   b.Conditional,
+			ToggleLocked:  b.ToggleLocked,
+			Keys:          b.Keys,
+			BackKeys:      b.BackKeys,
+			Index:         b.CurrentIndex,
+			Vars:          make([]boundVar, len(b.Vars)),
 		}
 		for j, v := range b.Vars {
 			cycle := make([]*float32, len(v.CycleValues))

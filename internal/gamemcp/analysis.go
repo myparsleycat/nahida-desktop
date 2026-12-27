@@ -262,6 +262,14 @@ func (r *resources) bindAnalysis(server *mcp.Server) {
 	ownedTool(
 		r,
 		server,
+		"xxmi_match_broken_hashes",
+		"Rank hash candidates using a saved pre-update baseline or before_capture. Actions: save_baseline, list_baselines, match, delete_baseline. Baselines persist locally across sessions. Never edits mods. Scores measure similarity, not probability.",
+		!r.permissions.Control,
+		r.matchHashes,
+	)
+	ownedTool(
+		r,
+		server,
 		"xxmi_get_hunting",
 		"Get hunting status, supported targets, selections and a page of recently visited hashes. D3D11 render targets use temporary IDs.",
 		true,

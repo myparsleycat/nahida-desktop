@@ -88,6 +88,10 @@ Check `metadata` in `xxmi_get_analysis` before starting a capture. For a small d
 - `xxmi_diff_cb` compares `before` and `after` objects containing `capture`, `draw` and an optional slot such as `vs-cb0`. Add `baseline`, `repeat` and `restored` to check repeatability. Matrix candidates are estimates.
 - `xxmi_inspect_shader` accepts a stage and a draw or 16-digit hash. Enable `[Hunting] capture_shader_fingerprints=1` before shader creation for signatures and declared resources.
 - `xxmi_trace_override` shows the recorded branch results and execution order. Use `view="binding_history"` for a slot or `compare` with another capture and draw to find the first difference. Check observed bindings separately from command requests.
+- Use `xxmi_match_broken_hashes` with `action="save_baseline"` before an update. After restarting, supply that `baseline` and a new `capture` with `action="match"`. Review the candidate evidence before editing an INI. A missing draw may simply be out of view.
+- Use `xxmi_trigger_binding` with the current `binding_id` and a unique hexadecimal `operation_id`. Use `press` for toggles, `next` or `previous` for cycles, and `hold` with `hold_ms` (1–5000). Use `release` in the same session to end the hold early. Actions run INI commands and respect toggle locks.
+- With read, control and screen access, `xxmi_sweep_variants` captures a numbered PNG comparison sheet. Supply `targets` in label order. Default `trial` previews variable values. `binding` runs INI commands whose other effects may persist. Check `restored` and `stop_reason`.
+- After device loss, query `xxmi_get_gpu_fault` with the importer key, even after disconnect. Read and analysis access are required. `action="list"` shows retained incidents. A recovered stall or a candidate draw alone cannot establish the cause.
 
 ### Compare frame times
 

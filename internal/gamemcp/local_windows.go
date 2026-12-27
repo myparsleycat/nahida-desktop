@@ -39,7 +39,21 @@ func (s *Service) sharedMonitor() *gamecontrol.Monitor {
 	return s.monitor
 }
 
-func (s *Service) stopIdleMonitor() {
+func (s *Service) syncMonitors() {
+	watch := s.endpoint != nil && s.profile.Config.Permissions.allowsGPUFaults()
+	for _, ep := range s.local {
+		if ep.permissions.allowsGPUFaults() {
+			watch = true
+			break
+		}
+	}
+	if watch && s.stopFaults == nil {
+		s.stopFaults = s.games.WatchGPUFaults(context.Background())
+	} else if !watch && s.stopFaults != nil {
+		s.stopFaults()
+		s.stopFaults = nil
+	}
+
 	if s.endpoint == nil && len(s.local) == 0 && s.monitor != nil {
 		s.monitor.Close()
 		s.monitor = nil
@@ -66,7 +80,7 @@ func (s *Service) OpenLocal(id string, permissions Permissions) error {
 		old.close()
 		delete(s.local, id)
 	}
-	defer s.stopIdleMonitor()
+	defer s.syncMonitors()
 	var listener net.Listener
 	if id != Builtin {
 		name, err := pipeName(id)
@@ -150,7 +164,7 @@ func (s *Service) CloseLocal(id string) {
 	if ep := s.local[id]; ep != nil {
 		ep.close()
 		delete(s.local, id)
-		s.stopIdleMonitor()
+		s.syncMonitors()
 	}
 }
 

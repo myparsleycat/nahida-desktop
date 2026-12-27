@@ -12,6 +12,7 @@ import (
 
 	"golang.org/x/sync/semaphore"
 
+	"nahida.live/desktop/internal/appdata"
 	"nahida.live/desktop/internal/gamelink"
 	"nahida.live/desktop/internal/hunting"
 	"nahida.live/desktop/internal/platform"
@@ -28,15 +29,24 @@ type Screen interface {
 }
 
 type Controller struct {
-	links    Links
-	screen   Screen
-	importer hunting.ImporterResolver
-	instance string
-	mu       sync.Mutex
-	writers  map[string]*writer
+	data       *appdata.Store
+	modHashes  ModHashes
+	baselineMu sync.Mutex
+	faultMu    sync.Mutex
+	links      Links
+	screen     Screen
+	importer   hunting.ImporterResolver
+	instance   string
+	mu         sync.Mutex
+	writers    map[string]*writer
+}
+
+func (c *Controller) UseLibrary(data *appdata.Store, mods ModHashes) {
+	c.data, c.modHashes = data, mods
 }
 
 type writer struct {
+	sweeping      bool
 	gate          *semaphore.Weighted
 	users         int
 	trial         uint64
@@ -53,9 +63,9 @@ func (c *Controller) acquire(ctx context.Context, session string, trial uint64) 
 		w = &writer{gate: semaphore.NewWeighted(1)}
 		c.writers[session] = w
 	}
-	if w.users >= 16 {
+	if w.sweeping || w.users >= 16 {
 		c.mu.Unlock()
-		return nil, errors.New("BUSY: game write queue full")
+		return nil, errors.New("BUSY: variant sweep or full game write queue")
 	}
 	w.users++
 	c.mu.Unlock()
@@ -140,6 +150,9 @@ func (c *Controller) Sessions() []Session {
 				{gamelink.CapabilityToggleLock, "toggle_lock"},
 				{gamelink.CapabilityActiveMods, "active_mods"},
 				{gamelink.CapabilityKeyBindings, "key_bindings"},
+				{gamelink.CapabilityTriggerBinding, "trigger_binding"},
+				{gamelink.CapabilitySweepBindings, "sweep_bindings"},
+				{gamelink.CapabilityBindingResult, "binding_result"},
 				{gamelink.CapabilityReload, "reload"},
 				{gamelink.CapabilityTrial, "variable_trials"},
 				{gamelink.CapabilitySharedWatch, "shared_watch"},
@@ -220,6 +233,26 @@ func (c *Controller) Bindings(
 	session string,
 	query gamelink.GetKeyBindings,
 ) (gamelink.KeyBindingsReply, error) {
+	if _, err := c.resolve(session, gamelink.CapabilitySweepBindings); err == nil {
+		reply, err := request[gamelink.SweepBindingsReply](
+			ctx,
+			c,
+			session,
+			gamelink.CapabilitySweepBindings,
+			gamelink.GetSweepBindings(query),
+		)
+		return gamelink.KeyBindingsReply(reply), err
+	}
+	if _, err := c.resolve(session, gamelink.CapabilityTriggerBinding); err == nil {
+		reply, err := request[gamelink.TriggerBindingsReply](
+			ctx,
+			c,
+			session,
+			gamelink.CapabilityTriggerBinding,
+			gamelink.GetTriggerBindings(query),
+		)
+		return gamelink.KeyBindingsReply(reply), err
+	}
 	return request[gamelink.KeyBindingsReply](ctx, c, session, gamelink.CapabilityKeyBindings, query)
 }
 

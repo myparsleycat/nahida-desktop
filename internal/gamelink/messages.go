@@ -5,40 +5,46 @@ import "fmt"
 type MessageType uint16
 
 const (
-	TypeHello             MessageType = 0x0001
-	TypeHelloReply        MessageType = 0x0002
-	TypePing              MessageType = 0x0003
-	TypePong              MessageType = 0x0004
-	TypeError             MessageType = 0x00FF
-	TypeGetVars           MessageType = 0x0010
-	TypeVarsReply         MessageType = 0x0011
-	TypeSetVars           MessageType = 0x0012
-	TypeVarsApplied       MessageType = 0x0013
-	TypeBeginTrial        MessageType = 0x0014
-	TypeEndTrial          MessageType = 0x0015
-	TypeTrialState        MessageType = 0x0016
-	TypeEvent             MessageType = 0x0020
-	TypeGetToggleLocks    MessageType = 0x0030
-	TypeToggleLocks       MessageType = 0x0031
-	TypeSetToggleLock     MessageType = 0x0032
-	TypeToggleLockApplied MessageType = 0x0033
-	TypeGetActiveMods     MessageType = 0x0040
-	TypeActiveModsReply   MessageType = 0x0041
-	TypeGetKeyBindings    MessageType = 0x0050
-	TypeKeyBindingsReply  MessageType = 0x0051
-	TypeWatchVars         MessageType = 0x0052
-	TypeWatchVarsReply    MessageType = 0x0053
-	TypeVarChanged        MessageType = 0x0054
-	TypeReloadConfig      MessageType = 0x0060
-	TypeReloadQueued      MessageType = 0x0061
-	TypeGetDiagnostics    MessageType = 0x0062
-	TypeDiagnosticsReply  MessageType = 0x0063
-	TypeHunt              MessageType = 0x0070
-	TypeHuntState         MessageType = 0x0071
-	TypeAnalyse           MessageType = 0x0072
-	TypeAnalysisState     MessageType = 0x0073
-	TypeProfile           MessageType = 0x0074
-	TypeProfileState      MessageType = 0x0075
+	TypeHello                MessageType = 0x0001
+	TypeHelloReply           MessageType = 0x0002
+	TypePing                 MessageType = 0x0003
+	TypePong                 MessageType = 0x0004
+	TypeError                MessageType = 0x00FF
+	TypeGetVars              MessageType = 0x0010
+	TypeVarsReply            MessageType = 0x0011
+	TypeSetVars              MessageType = 0x0012
+	TypeVarsApplied          MessageType = 0x0013
+	TypeBeginTrial           MessageType = 0x0014
+	TypeEndTrial             MessageType = 0x0015
+	TypeTrialState           MessageType = 0x0016
+	TypeEvent                MessageType = 0x0020
+	TypeGetToggleLocks       MessageType = 0x0030
+	TypeToggleLocks          MessageType = 0x0031
+	TypeSetToggleLock        MessageType = 0x0032
+	TypeToggleLockApplied    MessageType = 0x0033
+	TypeGetActiveMods        MessageType = 0x0040
+	TypeActiveModsReply      MessageType = 0x0041
+	TypeGetKeyBindings       MessageType = 0x0050
+	TypeKeyBindingsReply     MessageType = 0x0051
+	TypeWatchVars            MessageType = 0x0052
+	TypeWatchVarsReply       MessageType = 0x0053
+	TypeVarChanged           MessageType = 0x0054
+	TypeTriggerBinding       MessageType = 0x0055
+	TypeBindingTriggered     MessageType = 0x0056
+	TypeGetTriggerBindings   MessageType = 0x0057
+	TypeTriggerBindingsReply MessageType = 0x0058
+	TypeGetSweepBindings     MessageType = 0x0059
+	TypeSweepBindingsReply   MessageType = 0x005a
+	TypeReloadConfig         MessageType = 0x0060
+	TypeReloadQueued         MessageType = 0x0061
+	TypeGetDiagnostics       MessageType = 0x0062
+	TypeDiagnosticsReply     MessageType = 0x0063
+	TypeHunt                 MessageType = 0x0070
+	TypeHuntState            MessageType = 0x0071
+	TypeAnalyse              MessageType = 0x0072
+	TypeAnalysisState        MessageType = 0x0073
+	TypeProfile              MessageType = 0x0074
+	TypeProfileState         MessageType = 0x0075
 
 	TypeOverlaySurface    MessageType = 0x0200
 	TypeOverlaySetTexture MessageType = 0x0201
@@ -60,17 +66,20 @@ const (
 type Capability uint64
 
 const (
-	CapabilityVars        Capability = 1 << 0
-	CapabilityOverlay     Capability = 1 << 2
-	CapabilityToggleLock  Capability = 1 << 3
-	CapabilityActiveMods  Capability = 1 << 4
-	CapabilityKeyBindings Capability = 1 << 5
-	CapabilityReload      Capability = 1 << 6
-	CapabilityTrial       Capability = 1 << 7
-	CapabilitySharedWatch Capability = 1 << 8
-	CapabilityHunting     Capability = 1 << 9
-	CapabilityAnalysis    Capability = 1 << 10
-	CapabilityProfile     Capability = 1 << 11
+	CapabilityVars           Capability = 1 << 0
+	CapabilityOverlay        Capability = 1 << 2
+	CapabilityToggleLock     Capability = 1 << 3
+	CapabilityActiveMods     Capability = 1 << 4
+	CapabilityKeyBindings    Capability = 1 << 5
+	CapabilityReload         Capability = 1 << 6
+	CapabilityTrial          Capability = 1 << 7
+	CapabilitySharedWatch    Capability = 1 << 8
+	CapabilityHunting        Capability = 1 << 9
+	CapabilityAnalysis       Capability = 1 << 10
+	CapabilityProfile        Capability = 1 << 11
+	CapabilityTriggerBinding Capability = 1 << 12
+	CapabilitySweepBindings  Capability = 1 << 13
+	CapabilityBindingResult  Capability = 1 << 14
 )
 
 type OverrideKind uint8
@@ -264,22 +273,54 @@ type KeyBindingVar struct {
 }
 
 type KeyBinding struct {
-	Section      string
-	IniPath      string
-	Kind         KeyBindingKind
-	Active       bool
-	ConditionMet bool
-	ToggleLocked bool
-	Keys         []string
-	BackKeys     []string
-	CurrentIndex int32
-	Vars         []KeyBindingVar
+	ID            uint64
+	Transitioning bool
+	Conditional   *bool
+	Section       string
+	IniPath       string
+	Kind          KeyBindingKind
+	Active        bool
+	ConditionMet  bool
+	ToggleLocked  bool
+	Keys          []string
+	BackKeys      []string
+	CurrentIndex  int32
+	Vars          []KeyBindingVar
 }
 
 type KeyBindingsReply struct {
 	ReceiveSequence uint64 `json:"-"`
 	Frame           uint64
 	Bindings        []KeyBinding
+}
+
+type GetTriggerBindings GetKeyBindings
+type TriggerBindingsReply KeyBindingsReply
+type GetSweepBindings GetKeyBindings
+type SweepBindingsReply KeyBindingsReply
+
+type BindingAction uint8
+
+const (
+	BindingPress BindingAction = iota + 1
+	BindingNext
+	BindingPrevious
+	BindingHold
+	BindingRelease
+	BindingCheck
+)
+
+type TriggerBinding struct {
+	ID, Operation uint64
+	Action        BindingAction
+	HoldMS        uint32
+	ExpectedIndex int32
+}
+
+type BindingTriggered struct {
+	Frame         uint64
+	Before, After int32
+	Transitioning bool
 }
 
 type WatchVars struct {
@@ -421,34 +462,40 @@ type OverlayInput struct {
 	Rune   uint32
 }
 
-func (Hello) Type() MessageType             { return TypeHello }
-func (HelloReply) Type() MessageType        { return TypeHelloReply }
-func (Ping) Type() MessageType              { return TypePing }
-func (Pong) Type() MessageType              { return TypePong }
-func (ErrorReply) Type() MessageType        { return TypeError }
-func (GetVars) Type() MessageType           { return TypeGetVars }
-func (VarsReply) Type() MessageType         { return TypeVarsReply }
-func (SetVars) Type() MessageType           { return TypeSetVars }
-func (VarsApplied) Type() MessageType       { return TypeVarsApplied }
-func (BeginTrial) Type() MessageType        { return TypeBeginTrial }
-func (EndTrial) Type() MessageType          { return TypeEndTrial }
-func (TrialState) Type() MessageType        { return TypeTrialState }
-func (GetToggleLocks) Type() MessageType    { return TypeGetToggleLocks }
-func (ToggleLocks) Type() MessageType       { return TypeToggleLocks }
-func (SetToggleLock) Type() MessageType     { return TypeSetToggleLock }
-func (ToggleLockApplied) Type() MessageType { return TypeToggleLockApplied }
-func (GetActiveMods) Type() MessageType     { return TypeGetActiveMods }
-func (ActiveModsReply) Type() MessageType   { return TypeActiveModsReply }
-func (GetKeyBindings) Type() MessageType    { return TypeGetKeyBindings }
-func (KeyBindingsReply) Type() MessageType  { return TypeKeyBindingsReply }
-func (WatchVars) Type() MessageType         { return TypeWatchVars }
-func (WatchVarsReply) Type() MessageType    { return TypeWatchVarsReply }
-func (VarChanged) Type() MessageType        { return TypeVarChanged }
-func (ReloadConfig) Type() MessageType      { return TypeReloadConfig }
-func (ReloadQueued) Type() MessageType      { return TypeReloadQueued }
-func (GetDiagnostics) Type() MessageType    { return TypeGetDiagnostics }
-func (DiagnosticsReply) Type() MessageType  { return TypeDiagnosticsReply }
-func (Event) Type() MessageType             { return TypeEvent }
+func (Hello) Type() MessageType                { return TypeHello }
+func (HelloReply) Type() MessageType           { return TypeHelloReply }
+func (Ping) Type() MessageType                 { return TypePing }
+func (Pong) Type() MessageType                 { return TypePong }
+func (ErrorReply) Type() MessageType           { return TypeError }
+func (GetVars) Type() MessageType              { return TypeGetVars }
+func (VarsReply) Type() MessageType            { return TypeVarsReply }
+func (SetVars) Type() MessageType              { return TypeSetVars }
+func (VarsApplied) Type() MessageType          { return TypeVarsApplied }
+func (BeginTrial) Type() MessageType           { return TypeBeginTrial }
+func (EndTrial) Type() MessageType             { return TypeEndTrial }
+func (TrialState) Type() MessageType           { return TypeTrialState }
+func (GetToggleLocks) Type() MessageType       { return TypeGetToggleLocks }
+func (ToggleLocks) Type() MessageType          { return TypeToggleLocks }
+func (SetToggleLock) Type() MessageType        { return TypeSetToggleLock }
+func (ToggleLockApplied) Type() MessageType    { return TypeToggleLockApplied }
+func (GetActiveMods) Type() MessageType        { return TypeGetActiveMods }
+func (ActiveModsReply) Type() MessageType      { return TypeActiveModsReply }
+func (GetKeyBindings) Type() MessageType       { return TypeGetKeyBindings }
+func (KeyBindingsReply) Type() MessageType     { return TypeKeyBindingsReply }
+func (GetTriggerBindings) Type() MessageType   { return TypeGetTriggerBindings }
+func (TriggerBindingsReply) Type() MessageType { return TypeTriggerBindingsReply }
+func (GetSweepBindings) Type() MessageType     { return TypeGetSweepBindings }
+func (SweepBindingsReply) Type() MessageType   { return TypeSweepBindingsReply }
+func (TriggerBinding) Type() MessageType       { return TypeTriggerBinding }
+func (BindingTriggered) Type() MessageType     { return TypeBindingTriggered }
+func (WatchVars) Type() MessageType            { return TypeWatchVars }
+func (WatchVarsReply) Type() MessageType       { return TypeWatchVarsReply }
+func (VarChanged) Type() MessageType           { return TypeVarChanged }
+func (ReloadConfig) Type() MessageType         { return TypeReloadConfig }
+func (ReloadQueued) Type() MessageType         { return TypeReloadQueued }
+func (GetDiagnostics) Type() MessageType       { return TypeGetDiagnostics }
+func (DiagnosticsReply) Type() MessageType     { return TypeDiagnosticsReply }
+func (Event) Type() MessageType                { return TypeEvent }
 
 func (OverlaySurface) Type() MessageType    { return TypeOverlaySurface }
 func (OverlaySetTexture) Type() MessageType { return TypeOverlaySetTexture }
@@ -614,10 +661,42 @@ func (m GetKeyBindings) encode(e *encoder) {
 	e.u32(m.WindowFrames)
 }
 
-func (m KeyBindingsReply) encode(e *encoder) {
+func (m TriggerBinding) encode(e *encoder) {
+	e.u64(m.ID)
+	e.u64(m.Operation)
+	e.u8(uint8(m.Action))
+	e.u32(m.HoldMS)
+	e.u32(uint32(m.ExpectedIndex))
+}
+
+func (m BindingTriggered) encode(e *encoder) {
+	e.u64(m.Frame)
+	e.u32(uint32(m.Before))
+	e.u32(uint32(m.After))
+	e.bool(m.Transitioning)
+}
+
+func (m GetTriggerBindings) encode(e *encoder)   { GetKeyBindings(m).encode(e) }
+func (m KeyBindingsReply) encode(e *encoder)     { m.encodeBindings(e, m.Type()) }
+func (m TriggerBindingsReply) encode(e *encoder) { KeyBindingsReply(m).encodeBindings(e, m.Type()) }
+func (m GetSweepBindings) encode(e *encoder)     { GetKeyBindings(m).encode(e) }
+func (m SweepBindingsReply) encode(e *encoder)   { KeyBindingsReply(m).encodeBindings(e, m.Type()) }
+
+func (m KeyBindingsReply) encodeBindings(e *encoder, kind MessageType) {
 	e.u64(m.Frame)
 	e.count16(len(m.Bindings))
 	for _, b := range m.Bindings {
+		if kind != TypeKeyBindingsReply {
+			e.u64(b.ID)
+			e.bool(b.Transitioning)
+		}
+		if kind == TypeSweepBindingsReply {
+			if b.Conditional == nil {
+				e.fail("missing sweep condition metadata")
+				return
+			}
+			e.bool(*b.Conditional)
+		}
 		e.str(b.Section)
 		e.str(b.IniPath)
 		e.u8(uint8(b.Kind))
@@ -789,10 +868,34 @@ func Decode(frame Frame) (Message, error) {
 		m = ActiveModsReply{Frame: frameNo, Mods: mods, Conflicts: conflicts}
 	case TypeGetKeyBindings:
 		m = GetKeyBindings{ActiveOnly: d.bool(), WindowFrames: d.u32()}
-	case TypeKeyBindingsReply:
+	case TypeTriggerBinding:
+		m = TriggerBinding{
+			ID:            d.u64(),
+			Operation:     d.u64(),
+			Action:        BindingAction(d.u8()),
+			HoldMS:        d.u32(),
+			ExpectedIndex: int32(d.u32()),
+		}
+	case TypeBindingTriggered:
+		m = BindingTriggered{Frame: d.u64(), Before: int32(d.u32()), After: int32(d.u32()), Transitioning: d.bool()}
+	case TypeGetTriggerBindings:
+		m = GetTriggerBindings{ActiveOnly: d.bool(), WindowFrames: d.u32()}
+	case TypeGetSweepBindings:
+		m = GetSweepBindings{ActiveOnly: d.bool(), WindowFrames: d.u32()}
+	case TypeKeyBindingsReply, TypeTriggerBindingsReply, TypeSweepBindingsReply:
 		frameNo := d.u64()
 		bindings := make([]KeyBinding, d.count16(15))
 		for i := range bindings {
+			var id uint64
+			var transitioning bool
+			var conditional *bool
+			if frame.Type != TypeKeyBindingsReply {
+				id, transitioning = d.u64(), d.bool()
+			}
+			if frame.Type == TypeSweepBindingsReply {
+				value := d.bool()
+				conditional = &value
+			}
 			section := d.str()
 			iniPath := d.str()
 			kind := KeyBindingKind(d.u8())
@@ -819,12 +922,21 @@ func Decode(frame Frame) (Message, error) {
 				vars[j] = KeyBindingVar{Name: name, CurrentValue: curVal, CycleValues: cycles}
 			}
 			bindings[i] = KeyBinding{
+				ID: id, Transitioning: transitioning, Conditional: conditional,
 				Section: section, IniPath: iniPath, Kind: kind, Active: active,
 				ConditionMet: condMet, ToggleLocked: locked, Keys: keys, BackKeys: backKeys,
 				CurrentIndex: currentIndex, Vars: vars,
 			}
 		}
-		m = KeyBindingsReply{Frame: frameNo, Bindings: bindings}
+		reply := KeyBindingsReply{Frame: frameNo, Bindings: bindings}
+		switch frame.Type {
+		case TypeSweepBindingsReply:
+			m = SweepBindingsReply(reply)
+		case TypeTriggerBindingsReply:
+			m = TriggerBindingsReply(reply)
+		default:
+			m = reply
+		}
 	case TypeWatchVars:
 		mode := WatchVarsMode(d.u8())
 		names := make([]string, d.count16(2))

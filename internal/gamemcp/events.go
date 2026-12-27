@@ -126,6 +126,16 @@ func (r *resources) bind(server *mcp.Server, p Permissions) {
 			r.unsubscribe,
 		)
 	}
+	if p.Read && p.Control {
+		ownedTool(
+			r,
+			server,
+			"xxmi_trigger_binding",
+			"Run one INI key action via its listener. Use binding_id from xxmi_get_key_bindings and a unique operation_id. Release holds from the same session. Recheck state after timeout.",
+			false,
+			r.triggerBinding,
+		)
+	}
 	if p.Control {
 		ownedTool(
 			r,

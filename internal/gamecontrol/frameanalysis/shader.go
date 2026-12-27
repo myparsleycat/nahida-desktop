@@ -52,7 +52,7 @@ type ShaderReport struct {
 	Issues         []string         `json:"issues,omitempty"`
 }
 
-func (idx *Index) shaderRefs(ctx context.Context, stage string, read ReadBuffer) (map[string]uint64, error) {
+func (idx *Index) shaderRefs(ctx context.Context, stage string, read ReadBuffer) (map[string]map[string]uint64, error) {
 	file, ok := idx.metadata[shaderDraws]
 	if !ok {
 		return nil, nil
@@ -60,7 +60,7 @@ func (idx *Index) shaderRefs(ctx context.Context, stage string, read ReadBuffer)
 	if file.Bytes > 16<<20 {
 		return nil, errors.New("SHADER_INDEX_LIMIT: shader-draws.tsv exceeds 16 MiB")
 	}
-	refs := make(map[string]uint64)
+	refs := make(map[string]map[string]uint64)
 	err := read(file, func(r io.ReaderAt) error {
 		scanner := bufio.NewScanner(io.NewSectionReader(r, 0, file.Bytes))
 		scanner.Buffer(make([]byte, 256), 256)
@@ -72,7 +72,7 @@ func (idx *Index) shaderRefs(ctx context.Context, stage string, read ReadBuffer)
 			if len(fields) != 5 || fields[0] != idx.API || !shaderStage(fields[3]) {
 				return errors.New("INVALID_SHADER_INDEX: invalid API or stage")
 			}
-			if fields[3] != stage {
+			if stage != "" && fields[3] != stage {
 				continue
 			}
 			frame, e1 := strconv.ParseUint(fields[1], 10, 32)
@@ -85,10 +85,15 @@ func (idx *Index) shaderRefs(ctx context.Context, stage string, read ReadBuffer)
 			if !ok {
 				continue
 			}
-			if prev := refs[d.ID]; prev != 0 && prev != id {
+			byDraw := refs[fields[3]]
+			if byDraw == nil {
+				byDraw = make(map[string]uint64)
+				refs[fields[3]] = byDraw
+			}
+			if prev := byDraw[d.ID]; prev != 0 && prev != id {
 				return errors.New("INVALID_SHADER_INDEX: ambiguous draw record")
 			}
-			refs[d.ID] = id
+			byDraw[d.ID] = id
 		}
 		return scanner.Err()
 	})
@@ -116,7 +121,8 @@ func (idx *Index) InspectShader(ctx context.Context, o ShaderOptions, read ReadB
 		}
 	}
 	include := func(part string) bool { return len(o.Include) == 0 || slices.Contains(o.Include, part) }
-	refs, err := idx.shaderRefs(ctx, o.Stage, read)
+	byStage, err := idx.shaderRefs(ctx, o.Stage, read)
+	refs := byStage[o.Stage]
 	if err != nil {
 		return out, err
 	}

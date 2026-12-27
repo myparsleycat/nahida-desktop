@@ -18,6 +18,8 @@ const (
 	ToolsDir         = "tools"
 	XXMIDir          = "xxmi"
 	ModBisectDir     = "mod-bisect"
+	HashBaselinesDir = "hash-baselines"
+	GPUFaultsDir     = "gpu-faults"
 	NTEModsDir       = "NTE-Mods"
 	DownloadSpoolDir = "download-spool"
 	DrivePreviewDir  = "drive-preview"

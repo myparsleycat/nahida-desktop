@@ -136,7 +136,9 @@ func (rt *runtime) Init(ctx context.Context, dbPath string) error {
 		)
 	}
 	rt.store = store
-	rt.gameMCP = gamemcp.New(store.DB.AppState, gamecontrol.New(rt.gameLink, rt.screen, rt.xxmi))
+	games := gamecontrol.New(rt.gameLink, rt.screen, rt.xxmi)
+	games.UseLibrary(rt.appData, rt.mod)
+	rt.gameMCP = gamemcp.New(store.DB.AppState, games)
 	rt.agent.UseGameMCP(store.DB.AppState, rt.gameMCP)
 	rt.updater.AttachGitHubRate(store.DB.AppState, rt.log)
 	rt.setting.UseClient(store.DB)

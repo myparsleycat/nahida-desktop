@@ -254,6 +254,18 @@ func (m *Monitor) cleanup(ctx context.Context, owner string, all bool) {
 		return err != nil
 	}
 
+	holds := make(map[string]lease)
+	for session, hold := range m.holds {
+		if !now.Before(hold.expires) {
+			delete(m.holds, session)
+		} else if hold.owner == "" || revoked(hold, session) {
+			// Relinquish ownership before sending. A failed release stays pending
+			// until the next tick, expiry or replacement by a new owner.
+			hold.owner = ""
+			m.holds[session] = hold
+			holds[session] = hold
+		}
+	}
 	stops := m.pendingStops
 	m.pendingStops = nil
 	for id, record := range m.history {
@@ -346,6 +358,14 @@ func (m *Monitor) cleanup(ctx context.Context, owner string, all bool) {
 	defer stop()
 	for _, session := range sessions {
 		_ = m.syncWatch(watchCtx, session)
+	}
+
+	if len(holds) != 0 {
+		holdCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+		defer cancel()
+		for session, hold := range holds {
+			_, _ = m.Trigger(holdCtx, hold.owner, session, hold.handle, operationID(), "release", 0, nil)
+		}
 	}
 }
 

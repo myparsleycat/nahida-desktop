@@ -5,12 +5,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"image"
 	"image/png"
 	"math"
 	"net"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -29,6 +31,7 @@ type gameFixture struct {
 	afterBegin    func()
 	mods          []gamelink.ActiveMod
 	writes        int
+	released      chan uint64
 }
 
 func (g *gameFixture) States() []gamelink.State {
@@ -96,6 +99,23 @@ func (g *gameFixture) RequestSession(
 		}}, nil
 	case gamelink.GetVars:
 		return gamelink.VarsReply{Values: []gamelink.Var{{Name: "$a", Exists: true, Value: float32(g.writes)}}}, nil
+	case gamelink.GetTriggerBindings:
+		return gamelink.TriggerBindingsReply{
+			Bindings: []gamelink.KeyBinding{{ID: 1<<40 | 3, Kind: gamelink.KeyBindingCycle, CurrentIndex: 2}},
+		}, nil
+	case gamelink.TriggerBinding:
+		if msg.Action == gamelink.BindingHold {
+			return gamelink.BindingTriggered{After: 0}, nil
+		}
+		if msg.Action == gamelink.BindingRelease {
+			g.released <- msg.ID
+			return gamelink.BindingTriggered{After: -1}, nil
+		}
+		if msg.ID != 1<<40|3 || msg.ExpectedIndex != 2 || msg.Action != gamelink.BindingPrevious ||
+			msg.Operation != 0xf1 {
+			return nil, fmt.Errorf("unexpected trigger: %+v", msg)
+		}
+		return gamelink.BindingTriggered{Before: 2, After: 1, Transitioning: true}, nil
 	case gamelink.GetKeyBindings:
 		return gamelink.KeyBindingsReply{Bindings: []gamelink.KeyBinding{
 			{
@@ -186,6 +206,79 @@ func invoke[T any](t *testing.T, client *mcp.ClientSession, name string, input a
 		t.Fatal(err)
 	}
 	return out
+}
+
+func TestHoldOwnership(t *testing.T) {
+	game := &gameFixture{released: make(chan uint64, 2), state: gamelink.State{
+		PID: 42, Session: gamelink.SessionID{PID: 42, Generation: 2}, Status: gamelink.StatusConnected,
+		Info: gamelink.HelloReply{Capabilities: gamelink.CapabilityTriggerBinding},
+	}}
+	var lc net.ListenConfig
+	listener, err := lc.Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ep := serve(
+		t,
+		listener,
+		profile{Config: Config{Permissions: Permissions{Read: true, Control: true}}, Token: "fixture"},
+		gamecontrol.New(game, game, nil),
+	)
+	t.Cleanup(ep.close)
+	url := "http://" + listener.Addr().String() + "/mcp"
+	first := connect(t, url, "fixture", "2025-11-25")
+	second := connect(t, url, "fixture", "2025-11-25")
+	id := invoke[sessionList](t, first, "xxmi_list_sessions", struct{}{}).Sessions[0].ID
+	in := bindingAction{
+		target:    target{id},
+		Binding:   gamecontrol.BindingID(id, 5),
+		Action:    "hold",
+		Operation: "f2",
+		HoldMS:    5000,
+	}
+	invoke[bindingOutcome](t, first, "xxmi_trigger_binding", in)
+	in.Action, in.Operation, in.HoldMS = "release", "f3", 0
+	reply, err := second.CallTool(t.Context(), &mcp.CallToolParams{Name: "xxmi_trigger_binding", Arguments: in})
+	if err != nil || !reply.IsError {
+		t.Fatalf("foreign release: %v %v", reply, err)
+	}
+	if err := first.Close(); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case binding := <-game.released:
+		if binding != 5 {
+			t.Fatalf("released binding %d", binding)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("hold survived client disconnect")
+	}
+}
+
+func TestTriggerBinding(t *testing.T) {
+	game := &gameFixture{
+		state: gamelink.State{
+			PID:     42,
+			Session: gamelink.SessionID{PID: 42, Generation: 2},
+			Status:  gamelink.StatusConnected,
+			Info: gamelink.HelloReply{
+				Capabilities: gamelink.CapabilityTriggerBinding | gamelink.CapabilityKeyBindings,
+			},
+		},
+	}
+	client := gameClient(t, game, Permissions{Read: true, Control: true})
+	id := invoke[sessionList](t, client, "xxmi_list_sessions", struct{}{}).Sessions[0].ID
+	key := invoke[bindings](t, client, "xxmi_get_key_bindings", target{id}).Bindings.Items[0]
+	in := bindingAction{target: target{id}, Binding: key.ID, Action: "previous", Operation: "f1", Expected: &key.Index}
+	out := invoke[bindingOutcome](t, client, "xxmi_trigger_binding", in)
+	if out.Before != 2 || out.After != 1 || !out.Transitioning {
+		t.Fatalf("trigger: %+v", out)
+	}
+	in.Binding = "old-" + key.ID
+	reply, err := client.CallTool(t.Context(), &mcp.CallToolParams{Name: "xxmi_trigger_binding", Arguments: in})
+	if err != nil || !reply.IsError {
+		t.Fatalf("foreign binding: %v, %v", reply, err)
+	}
 }
 
 func TestGameTools(t *testing.T) {
