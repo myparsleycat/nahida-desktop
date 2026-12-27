@@ -22,16 +22,16 @@ type bindingOutcome struct {
 	Transitioning bool   `json:"transition_pending"`
 }
 
-func (t gameTools) triggerBinding(ctx context.Context, in bindingAction) (bindingOutcome, error) {
+func (r *resources) triggerBinding(ctx context.Context, owner string, in bindingAction) (bindingOutcome, error) {
 	op, err := strconv.ParseUint(in.Operation, 16, 64)
 	if err != nil || op == 0 || len(in.Operation) > 16 {
 		return bindingOutcome{}, errors.New(
 			"INVALID_ARGUMENT: supply a nonzero hexadecimal operation_id up to 16 digits",
 		)
 	}
-	r, err := t.games.Trigger(ctx, in.Session, in.Binding, op, in.Action, in.HoldMS, in.Expected)
+	result, err := r.monitor.Trigger(ctx, owner, in.Session, in.Binding, op, in.Action, in.HoldMS, in.Expected)
 	if err != nil {
 		return bindingOutcome{}, err
 	}
-	return bindingOutcome{frame(r.Frame), r.Before, r.After, r.Transitioning}, nil
+	return bindingOutcome{frame(result.Frame), result.Before, result.After, result.Transitioning}, nil
 }

@@ -152,6 +152,7 @@ func (c *Controller) Sessions() []Session {
 				{gamelink.CapabilityKeyBindings, "key_bindings"},
 				{gamelink.CapabilityTriggerBinding, "trigger_binding"},
 				{gamelink.CapabilitySweepBindings, "sweep_bindings"},
+				{gamelink.CapabilityBindingResult, "binding_result"},
 				{gamelink.CapabilityReload, "reload"},
 				{gamelink.CapabilityTrial, "variable_trials"},
 				{gamelink.CapabilitySharedWatch, "shared_watch"},

@@ -79,6 +79,7 @@ const (
 	CapabilityProfile        Capability = 1 << 11
 	CapabilityTriggerBinding Capability = 1 << 12
 	CapabilitySweepBindings  Capability = 1 << 13
+	CapabilityBindingResult  Capability = 1 << 14
 )
 
 type OverrideKind uint8
@@ -306,6 +307,7 @@ const (
 	BindingPrevious
 	BindingHold
 	BindingRelease
+	BindingCheck
 )
 
 type TriggerBinding struct {

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	"nahida.live/desktop/internal/gamelink"
 )
@@ -26,9 +27,27 @@ func parseBindingID(session, binding string) (uint64, error) {
 	return id, nil
 }
 
-func (c *Controller) Trigger(
+func (c *Controller) bindingResult(
 	ctx context.Context,
-	session, binding string,
+	session string,
+	query gamelink.TriggerBinding,
+) (gamelink.BindingTriggered, error) {
+	check, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
+	defer cancel()
+	return request[gamelink.BindingTriggered](
+		check,
+		c,
+		session,
+		gamelink.CapabilityBindingResult,
+		gamelink.TriggerBinding{
+			ID: query.ID, Operation: query.Operation, Action: gamelink.BindingCheck, ExpectedIndex: -2,
+		},
+	)
+}
+
+func (m *Monitor) Trigger(
+	ctx context.Context,
+	owner, session, binding string,
 	operation uint64,
 	action string,
 	holdMS uint32,
@@ -63,10 +82,68 @@ func (c *Controller) Trigger(
 	if (action == "hold") != (holdMS != 0) || holdMS > 5000 {
 		return empty, errors.New("INVALID_ARGUMENT: hold_ms is required only for hold (1-5000 ms)")
 	}
-	release, err := c.acquire(ctx, session, 0)
+	release, err := m.games.acquire(ctx, session, 0)
 	if err != nil {
 		return empty, err
 	}
 	defer release()
-	return request[gamelink.BindingTriggered](ctx, c, session, gamelink.CapabilityTriggerBinding, query)
+	switch query.Action {
+	case gamelink.BindingRelease:
+		return m.releaseHold(ctx, owner, session, query)
+	case gamelink.BindingHold:
+		if err := ctx.Err(); err != nil {
+			return empty, err
+		}
+	default:
+		return request[gamelink.BindingTriggered](ctx, m.games, session, gamelink.CapabilityTriggerBinding, query)
+	}
+
+	run := context.WithoutCancel(ctx)
+	result, err := request[gamelink.BindingTriggered](run, m.games, session, gamelink.CapabilityTriggerBinding, query)
+	if errors.Is(err, errGameTimeout) {
+		if confirmed, checkErr := m.games.bindingResult(ctx, session, query); checkErr == nil {
+			result, err = confirmed, nil
+		}
+	}
+	if err != nil {
+		return empty, err
+	}
+	m.mu.Lock()
+	m.holds[session] = lease{
+		owner:   owner,
+		handle:  binding,
+		id:      id,
+		expires: time.Now().Add(time.Duration(holdMS) * time.Millisecond),
+	}
+	m.mu.Unlock()
+	if ctx.Err() != nil {
+		cleanup, cancel := context.WithTimeout(run, 2*time.Second)
+		defer cancel()
+		_, undo := m.releaseHold(cleanup, owner, session, gamelink.TriggerBinding{
+			ID: id, Operation: operationID(), Action: gamelink.BindingRelease, ExpectedIndex: -2,
+		})
+		return empty, errors.Join(ctx.Err(), undo)
+	}
+	return result, nil
+}
+
+// The game write gate serializes the ownership check with any replacement hold.
+func (m *Monitor) releaseHold(
+	ctx context.Context,
+	owner, session string,
+	query gamelink.TriggerBinding,
+) (gamelink.BindingTriggered, error) {
+	m.mu.Lock()
+	hold := m.holds[session]
+	m.mu.Unlock()
+	if hold.owner != owner || hold.id != query.ID {
+		return gamelink.BindingTriggered{}, errors.New("NOT_HELD: no matching hold for this client")
+	}
+	result, err := request[gamelink.BindingTriggered](ctx, m.games, session, gamelink.CapabilityTriggerBinding, query)
+	if err == nil {
+		m.mu.Lock()
+		delete(m.holds, session)
+		m.mu.Unlock()
+	}
+	return result, err
 }

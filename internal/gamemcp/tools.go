@@ -171,15 +171,6 @@ func bindGameTools(server *mcp.Server, games *gamecontrol.Controller, permission
 			games.GPUFaults,
 		)
 	}
-	if permissions.Read && permissions.Control {
-		tool(
-			server,
-			"xxmi_trigger_binding",
-			"Run one INI key action via its listener. Use binding_id from xxmi_get_key_bindings and a unique operation_id. Recheck state after timeout.",
-			false,
-			t.triggerBinding,
-		)
-	}
 	if permissions.Control {
 		tool(
 			server,

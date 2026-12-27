@@ -17,15 +17,18 @@ import (
 )
 
 type sweepFixture struct {
-	frame       uint64
-	index       int32
-	values      [2]float32
-	capture     func()
-	seen        [][2]float32
-	trial       uint64
-	conditional bool
-	transition  time.Duration
-	readyAt     time.Time
+	frame         uint64
+	index         int32
+	values        [2]float32
+	capture       func()
+	seen          [][2]float32
+	trial         uint64
+	conditional   bool
+	transition    time.Duration
+	readyAt       time.Time
+	loseReply     bool
+	lostOperation uint64
+	lostResult    gamelink.BindingTriggered
 }
 
 func (f *sweepFixture) States() []gamelink.State {
@@ -35,7 +38,7 @@ func (f *sweepFixture) States() []gamelink.State {
 			Status:  gamelink.StatusConnected,
 			Info: gamelink.HelloReply{
 				Capabilities: gamelink.CapabilityKeyBindings | gamelink.CapabilityTrial |
-					gamelink.CapabilityTriggerBinding | gamelink.CapabilitySweepBindings,
+					gamelink.CapabilityTriggerBinding | gamelink.CapabilitySweepBindings | gamelink.CapabilityBindingResult,
 			},
 		},
 	}
@@ -93,6 +96,9 @@ func (f *sweepFixture) RequestSession(
 		f.values[1] = 0
 		return result, nil
 	case gamelink.TriggerBinding:
+		if m.Action == gamelink.BindingCheck && m.Operation == f.lostOperation && m.ID == 5 {
+			return f.lostResult, nil
+		}
 		if m.ExpectedIndex != f.index {
 			return nil, errors.New("wrong position")
 		}
@@ -106,7 +112,12 @@ func (f *sweepFixture) RequestSession(
 		}
 		f.readyAt = time.Now().Add(f.transition)
 		f.values = [2]float32{float32(f.index), 2 * float32(f.index)}
-		return gamelink.BindingTriggered{Frame: f.frame, Before: m.ExpectedIndex, After: f.index}, nil
+		reply := gamelink.BindingTriggered{Frame: f.frame, Before: m.ExpectedIndex, After: f.index}
+		if f.loseReply && f.lostOperation == 0 {
+			f.lostOperation, f.lostResult = m.Operation, reply
+			return nil, context.DeadlineExceeded
+		}
+		return reply, nil
 	}
 	return nil, errors.New("unexpected request")
 }
@@ -196,6 +207,19 @@ func TestSweepRestoreAfterSettleTimeout(t *testing.T) {
 			t.Fatalf("timeout: %+v, %+v, %v", report, f, err)
 		}
 	})
+}
+
+func TestSweepLostBindingReply(t *testing.T) {
+	f := &sweepFixture{loseReply: true}
+	games := New(f, f, nil)
+	id := games.Sessions()[0].ID
+	result, _, err := games.Sweep(t.Context(), id, SweepOptions{
+		Targets: []SweepTarget{{BindingID: BindingID(id, 5)}},
+		Mode:    "binding", Strategy: "explicit", Variants: [][]int{{1}},
+	}, image.Rectangle{})
+	if err != nil || !result.Restored || result.StopReason == "" || len(f.seen) != 0 || f.index != 0 {
+		t.Fatalf("lost reply: %+v, index %d, %v", result, f.index, err)
+	}
 }
 
 func TestSweepRestore(t *testing.T) {

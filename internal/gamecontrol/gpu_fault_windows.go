@@ -166,7 +166,7 @@ func (c *Controller) GPUFaults(ctx context.Context, q FaultQuery) (FaultReport, 
 				same := f.Evidence[0] == archived.Evidence[0] && f.Frame == archived.Frame ||
 					f.Kind == "aftermath_dump" && archived.Aftermath
 				if same && scan.created.Before(archived.Recorded.Add(time.Minute)) {
-					history = slices.DeleteFunc(history, func(old GPUFault) bool { return old.ID == f.ID })
+					// Matching text cannot disprove a previously retained incident from another process.
 					continue
 				}
 				if f.Recorded.Before(archived.Recorded) {

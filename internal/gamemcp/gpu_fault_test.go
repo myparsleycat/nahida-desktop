@@ -172,7 +172,11 @@ func TestGPUFaultHistory(t *testing.T) {
 	if len(got.History) != 3 || !got.Incomplete {
 		t.Fatalf("legacy reports: %+v", got)
 	}
+	var legacyID string
 	for _, item := range got.History {
+		if item.API == "dx12" {
+			legacyID = item.ID
+		}
 		f := call("get", item.ID).Fault
 		if f == nil || item.API == "vulkan" && (len(f.Evidence) != 4 || f.Kind != "device_lost") ||
 			item.API == "dx12" && (len(f.Evidence) != 2 || f.Frame != "20") {
@@ -202,5 +206,19 @@ func TestGPUFaultHistory(t *testing.T) {
 	}
 	if got := call("list", ""); len(got.History) != 4 || got.History[0].Kind != "recovered" {
 		t.Fatalf("duplicate after log update: %+v", got)
+	}
+	if err := os.Remove(filepath.Join(g.root, "desktop_gpu_fault_dx11.bin")); err != nil {
+		t.Fatal(err)
+	}
+	write(
+		"desktop_gpu_fault_dx12.bin",
+		fmt.Sprintf("XXMI_GPU_FAULT 1 5678 %d 0\n", time.Now().UnixNano()/100+116444736000000000)+
+			"*** Frame 99 (FRAME_NUMBER 20): the D3D12 device has been removed, reason 0x887a0005\n",
+	)
+	if got := call("list", ""); len(got.History) != 5 || got.Incomplete {
+		t.Fatalf("distinct archive and legacy incidents: %+v", got)
+	}
+	if got := call("get", legacyID); got.Fault == nil || len(got.Fault.Evidence) != 2 {
+		t.Fatalf("lost legacy incident after a later device removal: %+v", got)
 	}
 }

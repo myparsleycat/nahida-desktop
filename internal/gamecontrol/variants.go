@@ -51,7 +51,7 @@ func (c *Controller) Sweep(
 	}
 	required := gamelink.CapabilityTrial
 	if o.Mode == "binding" {
-		required = gamelink.CapabilityTriggerBinding
+		required = gamelink.CapabilityTriggerBinding | gamelink.CapabilityBindingResult
 	}
 	if _, err := c.resolve(session, required|gamelink.CapabilityKeyBindings); err != nil {
 		return report, nil, err
@@ -203,20 +203,23 @@ func (s *variantSweep) move(ctx context.Context, state []int, i, target int) (ui
 			return 0, err
 		}
 		// Once sent, wait for confirmation even if capture was cancelled. Rollback needs the accepted step.
-		run, cancel := context.WithTimeout(context.WithoutCancel(ctx), 8*time.Second)
+		query := gamelink.TriggerBinding{
+			ID: a.key.ID, Action: action, ExpectedIndex: int32(index), Operation: operationID(),
+		}
 		result, err := request[gamelink.BindingTriggered](
-			run,
-			s.games,
-			s.session,
-			gamelink.CapabilityTriggerBinding,
-			gamelink.TriggerBinding{
-				ID:            a.key.ID,
-				Action:        action,
-				ExpectedIndex: int32(index),
-				Operation:     operationID(),
-			},
+			context.WithoutCancel(ctx), s.games, s.session, gamelink.CapabilityTriggerBinding, query,
 		)
-		cancel()
+		if errors.Is(err, errGameTimeout) {
+			confirmed, checkErr := s.games.bindingResult(ctx, s.session, query)
+			if checkErr != nil {
+				return 0, errors.Join(err, checkErr)
+			}
+			if target != a.initial {
+				state[i] += step
+				return 0, err
+			}
+			result, err = confirmed, nil
+		}
 		if err != nil {
 			return 0, err
 		}

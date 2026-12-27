@@ -89,7 +89,7 @@ Desktop 为当前用户注册的 MCP 服务器名为 `xxmi`，为项目注册的
 - `xxmi_inspect_shader` 接受着色器阶段和绘制 ID 或 16 位哈希。要记录签名和资源声明，请在创建着色器前设置 `[Hunting] capture_shader_fingerprints=1`。
 - `xxmi_trace_override` 显示记录的分支结果与执行顺序。使用 `view="binding_history"` 检查槽位历史，或在 `compare` 中指定另一次捕获和绘制以查找首处差异。请区分命令请求的绑定与实际观测到的绑定。
 - 更新前，使用 `xxmi_match_broken_hashes` 的 `action="save_baseline"` 保存基准数据。重启后，在 `action="match"` 中指定已保存的 `baseline` 和新的 `capture`。画面外的资源可能未被记录，编辑 INI 前请核对候选项的匹配依据。
-- 调用 `xxmi_trigger_binding` 时提供当前 `binding_id` 和唯一的十六进制 `operation_id`。切换使用 `press`，循环使用 `next` 或 `previous`，按住最多五秒使用 `hold`。操作会执行 INI 命令并遵守切换锁定。
+- 调用 `xxmi_trigger_binding` 时提供当前 `binding_id` 和唯一的十六进制 `operation_id`。切换使用 `press`，循环使用 `next` 或 `previous`，按住时使用 `hold` 并指定 `hold_ms`（1 至 5000 毫秒）。可在同一会话中使用 `release` 提前松开。操作会执行 INI 命令并遵守切换锁定。
 - 具有读取、控制和屏幕权限时，使用 `xxmi_sweep_variants` 按 `targets` 顺序生成带编号的 PNG 对比图。默认 `trial` 只预览变量值。`binding` 执行 INI 命令，其他效果可能保留。检查 `restored` 和 `stop_reason`。
 - GPU 设备丢失后，即使连接已断开，也可使用读取和分析权限向 `xxmi_get_gpu_fault` 提供导入器键进行查询。`action="list"` 列出保留的记录。仅凭已恢复的停顿或候选绘制调用无法确定原因。
 
