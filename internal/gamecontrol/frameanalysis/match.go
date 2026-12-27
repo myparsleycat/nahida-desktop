@@ -196,8 +196,8 @@ func (r *ResourceFeatures) group() string {
 }
 
 type rankedResource struct {
-	index     int
-	candidate HashCandidate
+	index int
+	score float64
 }
 
 func (idx *Index) Match(
@@ -233,8 +233,6 @@ func (idx *Index) Match(
 	if !sameAPI {
 		after.issue("DIFFERENT_RENDER_API")
 	}
-	selected := map[int]bool{}
-	var details []int
 	shortlists := make([][]rankedResource, len(hashes))
 	for i, h := range hashes {
 		if len(h) != 8 && len(h) != 16 || hexValue(h, len(h)) == "" {
@@ -270,30 +268,53 @@ func (idx *Index) Match(
 			}
 			continue
 		}
+		const shortlistSize = 40
 		var best []rankedResource
+		var truncated bool
 		for j, index := range indices {
 			if j%256 == 0 && ctx.Err() != nil {
 				return nil, nil, ctx.Err()
 			}
 			b := &after.Resources[index]
-			ranked := rankedResource{index, similarity(a, b, sameAPI, false)}
+			ranked := rankedResource{index, similarity(a, b, sameAPI, false).Score}
+			if len(best) >= shortlistSize && ranked.score < best[shortlistSize-1].score {
+				continue
+			}
 			at, _ := slices.BinarySearchFunc(best, ranked, func(x, y rankedResource) int {
-				if v := cmp.Compare(y.candidate.Score, x.candidate.Score); v != 0 {
+				if v := cmp.Compare(y.score, x.score); v != 0 {
 					return v
 				}
-				return cmp.Compare(x.candidate.Hash, y.candidate.Hash)
+				return cmp.Compare(after.Resources[x.index].Hash, after.Resources[y.index].Hash)
 			})
-			if at < max(32, topK*4) {
-				best = slices.Insert(best, at, ranked)
-				best = best[:min(len(best), max(32, topK*4))]
+
+			// A shared metadata score cannot distinguish DDS files until Enrich reads them.
+			best = slices.Insert(best, at, ranked)
+			if len(best) > shortlistSize && best[shortlistSize].score < best[shortlistSize-1].score {
+				best = best[:shortlistSize]
+				truncated = false
+			} else if len(best) > maxDetailFiles {
+				best = best[:maxDetailFiles]
+				truncated = true
 			}
 		}
-		if len(best) < len(indices) && best[len(best)-1].candidate.Score == best[0].candidate.Score {
+		if truncated {
 			after.issue("SHORTLIST_TIE")
-			result.Status = "ambiguous"
+			if best[0].score == best[len(best)-1].score {
+				result.Status = "ambiguous"
+			}
 		}
 		shortlists[i] = best
-		for _, v := range best {
+	}
+
+	// Share the file budget across hashes before exploring lower-ranked ties.
+	selected := map[int]bool{}
+	var details []int
+	for rank := range maxDetailFiles {
+		for _, best := range shortlists {
+			if rank >= len(best) {
+				continue
+			}
+			v := best[rank]
 			if !selected[v.index] {
 				details = append(details, v.index)
 				selected[v.index] = true

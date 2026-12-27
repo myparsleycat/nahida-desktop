@@ -1,10 +1,13 @@
 package frameanalysis
 
 import (
+	"bytes"
 	"fmt"
 	"io"
 	"strings"
 	"testing"
+
+	"github.com/myparsleycat/ddsutil"
 )
 
 func TestRankChangedTexture(t *testing.T) {
@@ -57,6 +60,60 @@ func TestRankChangedTexture(t *testing.T) {
 			after.Draws = nil
 			check(&after, "not_observed", "")
 		})
+	}
+}
+
+func TestMatchTiedDDSCandidates(t *testing.T) {
+	dds, err := ddsutil.NewDxgi(ddsutil.DxgiParams{
+		Width: 4, Height: 4, Format: ddsutil.DxgiFormatR8G8B8A8_UNorm,
+		ResourceDimension: ddsutil.D3D10ResourceDimensionTexture2D,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := make(map[string][]byte)
+	var log strings.Builder
+	const count = 65
+	for i := 1; i <= count; i++ {
+		fmt.Fprintf(&log, "%06d DrawIndexed(3, 0, 0)\n", i)
+		if i == count {
+			for j := range dds.Data {
+				dds.Data[j] = 255
+			}
+		}
+		var buf bytes.Buffer
+		if err := dds.Write(&buf); err != nil {
+			t.Fatal(err)
+		}
+		files[fmt.Sprintf("%06d-ps-t0=%08x.dds", i, i)] = buf.Bytes()
+	}
+	idx, err := Parse(t.Context(), strings.NewReader(log.String()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, data := range files {
+		idx.Attach(name, int64(len(data)))
+	}
+	if err := idx.Finalize(); err != nil {
+		t.Fatal(err)
+	}
+	read := func(f File, visit func(io.ReaderAt) error) error {
+		return visit(bytes.NewReader(files[f.Name]))
+	}
+	before := Inventory{API: idx.API, Resources: []ResourceFeatures{{
+		Hash: "deadbeef", Kind: "texture", Width: 4, Height: 4, Slots: []string{"ps-t0"}, DDS: true,
+		DHash: "ffffffffffffffff", Fingerprint: "v1:" + strings.Repeat("ff", 64),
+	}}}
+	for _, k := range []int{1, 10} {
+		after, err := idx.Inventory(t.Context(), nil, read)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, issues, err := idx.Match(t.Context(), before, after, before.Hashes(), k, false, read)
+		if err != nil || len(got) != 1 || got[0].Status != "candidate" || len(got[0].Candidates) != k ||
+			got[0].Candidates[0].Hash != fmt.Sprintf("%08x", count) {
+			t.Errorf("top_k=%d: %+v %v %v", k, got, issues, err)
+		}
 	}
 }
 

@@ -278,6 +278,8 @@ func (idx *Index) Inventory(ctx context.Context, include []string, read ReadBuff
 	return inv, nil
 }
 
+const maxDetailFiles = 256
+
 func (idx *Index) Enrich(ctx context.Context, inv *Inventory, selected []int, read ReadBuffer) error {
 	var total int64
 	var files int
@@ -302,7 +304,7 @@ func (idx *Index) Enrich(ctx context.Context, inv *Inventory, selected []int, re
 		if !ok {
 			continue
 		}
-		if f.Bytes <= 0 || f.Bytes > 64<<20 || total+f.Bytes > 256<<20 || files >= 256 {
+		if f.Bytes <= 0 || f.Bytes > 64<<20 || total+f.Bytes > 256<<20 || files >= maxDetailFiles {
 			inv.issue("DETAIL_LIMIT")
 			continue
 		}
