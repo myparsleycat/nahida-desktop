@@ -34,31 +34,37 @@ type FaultReport struct {
 	Incomplete bool              `json:"incomplete,omitempty"`
 }
 
-func readFaultFile(root *os.Root, name string) (GPUFault, bool, error) {
+type faultScan struct {
+	fault   GPUFault
+	created time.Time
+	partial bool
+}
+
+func readFaultFile(root *os.Root, name string) (faultScan, error) {
 	info, err := root.Lstat(name)
 	if errors.Is(err, os.ErrNotExist) {
-		return GPUFault{}, false, nil
+		return faultScan{}, nil
 	}
 	if err != nil || !info.Mode().IsRegular() || reparse(info) {
-		return GPUFault{}, false, errors.New("invalid report file")
+		return faultScan{}, errors.New("invalid report file")
 	}
 	file, err := root.Open(name)
 	if err != nil {
-		return GPUFault{}, false, err
+		return faultScan{}, err
 	}
 	defer func() { _ = file.Close() }()
 	const limit = 512 << 10
 	if info.Size() > limit {
 		if strings.HasSuffix(name, ".bin") {
-			return GPUFault{}, false, errors.New("oversized archive")
+			return faultScan{}, errors.New("oversized archive")
 		}
 		if _, err = file.Seek(-limit, io.SeekEnd); err != nil {
-			return GPUFault{}, false, err
+			return faultScan{}, err
 		}
 	}
 	data, err := io.ReadAll(io.LimitReader(file, limit))
 	if err != nil {
-		return GPUFault{}, false, err
+		return faultScan{}, err
 	}
 	api := "dx11"
 	if strings.Contains(name, "dx12") {
@@ -69,7 +75,7 @@ func readFaultFile(root *os.Root, name string) (GPUFault, bool, error) {
 	created := info.Sys().(*syscall.Win32FileAttributeData).CreationTime.Nanoseconds()
 	f, ok := parseGPUFault(api, name, data, info.ModTime(), created)
 	if !ok && strings.HasSuffix(name, ".bin") {
-		return f, false, errors.New("invalid archive")
+		return faultScan{}, errors.New("invalid archive")
 	}
 	if ok && api == "dx11" {
 		for i := 1; i <= 8; i++ {
@@ -81,7 +87,7 @@ func readFaultFile(root *os.Root, name string) (GPUFault, bool, error) {
 			}
 		}
 	}
-	return f, ok, nil
+	return faultScan{fault: f, created: time.Unix(0, created), partial: info.Size() > limit}, nil
 }
 
 func (c *Controller) GPUFaults(ctx context.Context, q FaultQuery) (FaultReport, error) {
@@ -146,17 +152,24 @@ func (c *Controller) GPUFaults(ctx context.Context, q FaultQuery) (FaultReport, 
 		}
 		var archived GPUFault
 		for _, name := range names {
-			f, ok, e := readFaultFile(root, name)
-			if e != nil {
+			scan, err := readFaultFile(root, name)
+			if err != nil || scan.partial {
 				result.Incomplete = true
-				continue
 			}
-			if !ok {
+			f := scan.fault
+			if f.ID == "" {
 				continue
 			}
 			if archived.ID != "" {
-				same := f.Evidence[0] == archived.Evidence[0] || f.Kind == "aftermath_dump" && archived.Aftermath
-				if f.Recorded.Before(archived.Recorded) || same && f.Recorded.Sub(archived.Recorded) < time.Minute {
+				// The legacy log keeps growing after a recovery. Its creation time
+				// and the frame stay stable when unrelated lines are appended.
+				same := f.Evidence[0] == archived.Evidence[0] && f.Frame == archived.Frame ||
+					f.Kind == "aftermath_dump" && archived.Aftermath
+				if same && scan.created.Before(archived.Recorded.Add(time.Minute)) {
+					history = slices.DeleteFunc(history, func(old GPUFault) bool { return old.ID == f.ID })
+					continue
+				}
+				if f.Recorded.Before(archived.Recorded) {
 					continue
 				}
 			}

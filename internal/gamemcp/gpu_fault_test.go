@@ -57,6 +57,19 @@ func TestGPUFaultDisconnect(t *testing.T) {
 	})
 }
 
+func TestGPUFaultOutsideLogTail(t *testing.T) {
+	g := &analysisFixture{root: t.TempDir()}
+	log := filepath.Join(g.root, "d3d11_gpu_watch.txt")
+	report := "device removed: reason 0x887a0006\n" + strings.Repeat("output\n", 80000)
+	if err := os.WriteFile(log, []byte(report), 0600); err != nil {
+		t.Fatal(err)
+	}
+	got, err := gamecontrol.New(g, g, g).GPUFaults(t.Context(), gamecontrol.FaultQuery{Importer: "GIMI"})
+	if err != nil || !got.Incomplete || got.Status != "unavailable" {
+		t.Fatalf("partial log scan: %+v, %v", got, err)
+	}
+}
+
 func TestGPUFaultHistory(t *testing.T) {
 	g := &analysisFixture{root: t.TempDir()}
 	data, err := appdata.Open(t.TempDir())
@@ -136,6 +149,14 @@ func TestGPUFaultHistory(t *testing.T) {
 	}
 	if got := call("list", ""); len(got.History) != 1 {
 		t.Fatalf("duplicate records: %+v", got)
+	}
+	later := time.Now().Add(2 * time.Minute)
+	write("d3d11_gpu_watch.txt", "[12:34:56.789] "+report+"ordinary output\n")
+	if err := os.Chtimes(filepath.Join(g.root, "d3d11_gpu_watch.txt"), later, later); err != nil {
+		t.Fatal(err)
+	}
+	if latest := call("latest", "").Fault; latest == nil || latest.ID != first.ID || latest.PID != 1234 {
+		t.Fatalf("growing log displaced the archive: %+v", latest)
 	}
 	write("desktop_gpu_fault_dx11.bin", header+string(frame[:3]))
 	write("d3d11_gpu_watch.txt", "GPU watch started\n")
