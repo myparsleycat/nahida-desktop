@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"image"
 	"image/png"
 	"math"
@@ -96,6 +97,16 @@ func (g *gameFixture) RequestSession(
 		}}, nil
 	case gamelink.GetVars:
 		return gamelink.VarsReply{Values: []gamelink.Var{{Name: "$a", Exists: true, Value: float32(g.writes)}}}, nil
+	case gamelink.GetTriggerBindings:
+		return gamelink.TriggerBindingsReply{
+			Bindings: []gamelink.KeyBinding{{ID: 1<<40 | 3, Kind: gamelink.KeyBindingCycle, CurrentIndex: 2}},
+		}, nil
+	case gamelink.TriggerBinding:
+		if msg.ID != 1<<40|3 || msg.ExpectedIndex != 2 || msg.Action != gamelink.BindingPrevious ||
+			msg.Operation != 0xf1 {
+			return nil, fmt.Errorf("unexpected trigger: %+v", msg)
+		}
+		return gamelink.BindingTriggered{Before: 2, After: 1, Transitioning: true}, nil
 	case gamelink.GetKeyBindings:
 		return gamelink.KeyBindingsReply{Bindings: []gamelink.KeyBinding{
 			{
@@ -186,6 +197,32 @@ func invoke[T any](t *testing.T, client *mcp.ClientSession, name string, input a
 		t.Fatal(err)
 	}
 	return out
+}
+
+func TestTriggerBinding(t *testing.T) {
+	game := &gameFixture{
+		state: gamelink.State{
+			PID:     42,
+			Session: gamelink.SessionID{PID: 42, Generation: 2},
+			Status:  gamelink.StatusConnected,
+			Info: gamelink.HelloReply{
+				Capabilities: gamelink.CapabilityTriggerBinding | gamelink.CapabilityKeyBindings,
+			},
+		},
+	}
+	client := gameClient(t, game, Permissions{Read: true, Control: true})
+	id := invoke[sessionList](t, client, "xxmi_list_sessions", struct{}{}).Sessions[0].ID
+	key := invoke[bindings](t, client, "xxmi_get_key_bindings", target{id}).Bindings.Items[0]
+	in := bindingAction{target: target{id}, Binding: key.ID, Action: "previous", Operation: "f1", Expected: &key.Index}
+	out := invoke[bindingOutcome](t, client, "xxmi_trigger_binding", in)
+	if out.Before != 2 || out.After != 1 || !out.Transitioning {
+		t.Fatalf("trigger: %+v", out)
+	}
+	in.Binding = "old-" + key.ID
+	reply, err := client.CallTool(t.Context(), &mcp.CallToolParams{Name: "xxmi_trigger_binding", Arguments: in})
+	if err != nil || !reply.IsError {
+		t.Fatalf("foreign binding: %v, %v", reply, err)
+	}
 }
 
 func TestGameTools(t *testing.T) {
