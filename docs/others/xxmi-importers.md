@@ -24,7 +24,10 @@ Turn on **General → OptiScaler** for each importer in the built-in launcher. I
 
 The [OptiScaler installation guide](https://github.com/optiscaler/OptiScaler/wiki/Installation) advises against use in online games. Anti-cheat detection may result in an account ban.
 
-- **OptiScaler → Version** applies to all importers. By default, it downloads the latest stable release on first launch, or you can pin a specific version.
+- **Default channel** applies to importers set to **Use default**. Choose Stable or Nightly and follow the latest build or pin a version. **Channel for this game** overrides the default for one importer. Each channel keeps its own settings and plugins.
+- Under **Plugins**, open the **Plugin folder**, add trusted ASI files, enable **Load ASI plugins**, and save. All ASI files in that folder load together. Reload after editing the folder.
+- **MFG Unlocker → Install with Nightly** switches only the selected game to Nightly and installs the optional [MFG Unlocker plugin](https://github.com/dashdogy/MFG-Unlocker/blob/main/docs/optiscaler.md). On Nightly, choose **Install**. Updates require confirmation. **Remove** keeps other plugins and user files. Games with anti-cheat are unsupported.
+- For 3× XeMFG in supported DirectX 12 games, set **Frame generation** to **On**, choose the appropriate input, then select **XeFG** output and **3×**. On Nightly, if both input and output are **XeFG** or the input is **NvngxFG**, set **Override game multiplier** to **3×**. For **DLSSG** output, select **None (DLSSG)** for NVIDIA DLSS MFG or **MFG Unlocker** for XeMFG. Supply the indicated libraries in the **Streamline** folder and reload. The available multipliers depend on the GPU, graphics API and game.
 - Under **Per-game settings**, select the importer, adjust upscaling, frame generation, sharpness, FPS limit, overlay, and shortcuts, then click **Save**. Select **Reload** if `OptiScaler.ini` was changed from the in-game overlay.
 - Press `Insert` to open the overlay by default. Available features depend on the game, rendering API, and GPU.
 - If a manual OptiScaler installation already exists in the game folder, launch is blocked to avoid conflicts. When using built-in ReShade together, keep `[Plugins] LoadReshade` in `OptiScaler.ini` set to `auto` or `false`.

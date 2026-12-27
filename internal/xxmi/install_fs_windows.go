@@ -297,6 +297,13 @@ func (r *installRoot) writeFileAtomicWithTemp(
 ) error {
 	return r.withParent(relative, true, 0o755, func(parent *os.Root, name string) (operationErr error) {
 		before, err := parent.Lstat(name)
+		// A zero snapshot expects a new file. A nil snapshot permits replacing an existing file.
+		if expected != nil && expected.info == nil {
+			if err == nil {
+				return fs.ErrExist
+			}
+			expected = nil
+		}
 		switch {
 		case err == nil:
 			if err := validateInstallFile(before, filepath.Join(r.path, relative)); err != nil {

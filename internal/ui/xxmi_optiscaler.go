@@ -20,19 +20,20 @@ const optiPrefix = "page.setting.xxmi.builtin.optiscaler."
 
 type optiScalerEditor struct {
 	key      string
-	settings query[xxmi.OptiScalerSettings]
+	settings query[xxmi.OptiScalerProfile]
+	status   query[optiscaler.Status]
 	draft    *xxmi.OptiScalerSettings
 }
 
 func (e *optiScalerEditor) set(field xxmi.OptiScalerField, value string) {
 	if e.draft == nil {
-		e.draft = new(e.settings.value)
+		e.draft = new(e.settings.value.Values)
 	}
 	e.draft[field] = value
 	if field == xxmi.OptiFGInput && value == "nukems" {
 		e.draft[xxmi.OptiFGOutput] = "nukems"
 	}
-	if *e.draft == e.settings.value {
+	if *e.draft == e.settings.value.Values {
 		e.draft = nil
 	}
 }
@@ -63,19 +64,55 @@ func (s *Shell) leaveOptiScaler(proceed func()) bool {
 	return true
 }
 
-func (s *Shell) optiScalerBinary() *fairy.El {
+func (s *Shell) optiBusy() bool {
+	return s.xxmi.busy["optiscaler-save"] || s.xxmi.busy["optiscaler-version"]
+}
+
+func optiError(err error) string {
+	switch {
+	case errors.Is(err, xxmi.ErrPluginConflict):
+		return T(optiPrefix + "pluginConflict")
+	case errors.Is(err, xxmi.ErrOptiScalerChanged):
+		return T(optiPrefix + "changed")
+	case strings.Contains(err.Error(), "XXMI_GAME_RUNNING"):
+		return T(optiPrefix + "running")
+	case strings.Contains(err.Error(), "OPTISCALER_CONFLICT"):
+		return T(optiPrefix + "conflict")
+	}
+	return ""
+}
+
+func (s *Shell) optiVersionRows(e *optiScalerEditor, shared bool, override optiscaler.Selection) []*fairy.El {
 	x := &s.xxmi
 	service := s.deps.OptiScaler
-	q := fetchFresh(
-		s,
-		&x.optiStatus,
-		releaseMaxAge,
-		func(ctx context.Context) (optiscaler.Status, error) { return service.Status(ctx, false) },
-	)
+	key := e.key
+	id := "opti." + key
+	q := &e.status
+	if shared {
+		q = &x.optiStatus
+		id = "opti.shared"
+	}
+	inheriting := !shared && override == (optiscaler.Selection{})
+	if inheriting {
+		q = &x.optiStatus
+	} else {
+		fetchFresh(
+			s,
+			q,
+			releaseMaxAge,
+			func(ctx context.Context) (optiscaler.Status, error) { return service.Status(ctx, override, false) },
+		)
+	}
 	status := q.value
 	info := T(optiPrefix + "missing")
+	display := func(version string) string {
+		if build := status.Builds[version]; build != "" {
+			return version + " · " + build
+		}
+		return version
+	}
 	if status.Active != "" {
-		info = T(optiPrefix+"installed", "version", status.Active)
+		info = T(optiPrefix+"installed", "version", display(status.Active))
 	}
 	if status.Offline {
 		info += "\n" + T(optiPrefix+"offline")
@@ -85,21 +122,62 @@ func (s *Shell) optiScalerBinary() *fairy.El {
 	} else if !q.loaded {
 		info = T("g.loading")
 	}
+	busy := s.optiBusy() || q.loading
+	const action = "optiscaler-version"
+	change := func(sel optiscaler.Selection) {
+		apply := func() {
+			s.xxmiAction(action, func(ctx context.Context) error {
+				if shared {
+					return service.SetVersion(ctx, sel)
+				}
+				return s.deps.XXMI.SetOptiScalerVersion(ctx, key, sel)
+			}, func() { s.refreshOpti(e) }, optiError)
+		}
+		if !s.leaveOptiScaler(apply) {
+			apply()
+		}
+	}
+	channels := []kit.Item{
+		{Value: "stable", Label: T(optiPrefix + "stable")},
+		{Value: "nightly", Label: T(optiPrefix + "nightly")},
+	}
+	current := string(status.Channel)
+	hint := ""
+	title := T(optiPrefix + "gameChannel")
+	if shared {
+		title = T(optiPrefix + "channel")
+		hint = T(optiPrefix + "versionHint")
+	} else {
+		channels = append([]kit.Item{{Value: "shared", Label: T(optiPrefix + "inherit")}}, channels...)
+		current = string(override.Channel)
+		if inheriting {
+			current = "shared"
+			hint = info
+		}
+	}
+	rows := []*fairy.El{selectRow(id+".channel", title, hint, current, channels, func(value string) {
+		if value == "shared" {
+			change(optiscaler.Selection{})
+			return
+		}
+		change(optiscaler.Selection{Channel: optiscaler.Channel(value)})
+	}, kit.Disabled(busy || shared && !q.loaded))}
+	if inheriting {
+		return rows
+	}
 	pin := status.Pinned
 	if pin == "" {
 		pin = followLatest
 	}
 	items := []kit.Item{{Value: followLatest, Label: T("page.setting.xxmi.builtin.latest")}}
 	for _, v := range status.Versions {
-		items = append(items, kit.Item{Value: v, Label: v})
+		items = append(items, kit.Item{Value: v, Label: display(v)})
 	}
-	const action = "optiscaler-version"
-	busy := x.busy[action] || q.loading
 	check := kit.Button(T(optiPrefix+"check"), func() {
 		var result optiscaler.Status
 		s.xxmiAction(action, func(ctx context.Context) error {
 			var err error
-			result, err = service.Status(ctx, true)
+			result, err = service.Status(ctx, override, true)
 			return err
 		}, func() { q.set(result) }, nil)
 	}, kit.Small, kit.Ghost, kit.Disabled(busy))
@@ -114,33 +192,133 @@ func (s *Shell) optiScalerBinary() *fairy.El {
 	if target != "" && status.Active != target {
 		label += " " + target
 	}
-	install := kit.Button(
-		label,
-		func() { s.xxmiAction(action, service.Install, q.invalidate, nil) },
-		kit.Small,
-		kit.Ghost,
-		kit.Icon(lucide.Download),
-		kit.Disabled(busy || target == "" || target == status.Active),
-		kit.Loading(x.busy[action]),
-	)
-	return settingsGroup("OptiScaler",
-		settingRow(T(optiPrefix+"package"), info, fairy.Row(check, install).Gap(4).Align(fairy.Center)),
-		selectRow("opti.version", T(optiPrefix+"version"), T(optiPrefix+"versionHint"), pin, items, func(value string) {
-			if value == followLatest {
-				value = ""
+	install := kit.Button(label, func() {
+		s.xxmiAction(
+			action,
+			func(ctx context.Context) error { return service.Install(ctx, status.Selection) },
+			q.invalidate,
+			nil,
+		)
+	}, kit.Small, kit.Ghost, kit.Icon(lucide.Download), kit.Disabled(busy || target == "" || target == status.Active), kit.Loading(x.busy[action]))
+	return append(rows, selectRow(id+".version", T(optiPrefix+"version"), "", pin, items, func(value string) {
+		if value == followLatest {
+			value = ""
+		}
+		change(optiscaler.Selection{Channel: status.Channel, Pinned: value})
+	}, kit.Disabled(busy || !q.loaded)), settingRow(T(optiPrefix+"package"), info, fairy.Row(check, install).Gap(4).Align(fairy.Center)))
+}
+
+func (s *Shell) refreshOpti(e *optiScalerEditor) {
+	s.xxmi.optiStatus.invalidate()
+	keyed(s.xxmi.configs, e.key).invalidate()
+	e.status.invalidate()
+	e.settings.invalidate()
+}
+
+func (s *Shell) optiPlugins(e *optiScalerEditor, busy bool, values xxmi.OptiScalerSettings, installed bool) *fairy.El {
+	profile := e.settings.value
+	sel, plugins := profile.Selection, profile.Plugins
+	nightly := sel.Channel == optiscaler.Nightly
+	disabled := busy || e.draft != nil
+	open := func(streamline bool) {
+		s.xxmiAction("optiscaler-save", func(ctx context.Context) error {
+			path, err := s.deps.XXMI.OptiScalerFolder(ctx, e.key, profile, streamline)
+			if err != nil {
+				return err
 			}
-			s.xxmiAction(
-				action,
-				func(ctx context.Context) error { return service.SetVersion(ctx, value) },
-				q.invalidate,
-				nil,
+			return s.deps.Platform.OpenPath(path)
+		}, nil, optiError)
+	}
+	var rows []*fairy.El
+	if installed {
+		rows = append(rows, e.choice(values, busy, xxmi.OptiLoadASI, T(optiPrefix+"asiHint")))
+		info := plugins.Path
+		if len(plugins.Files) > 0 {
+			info += "\n" + strings.Join(plugins.Files, ", ")
+		}
+		rows = append(
+			rows,
+			settingRow(
+				T(optiPrefix+"pluginFolder"),
+				info,
+				kit.Button(
+					T(optiPrefix+"folderOpen"),
+					func() { open(false) },
+					kit.Ghost,
+					kit.Small,
+					kit.Disabled(busy || !filepath.IsAbs(plugins.Path)),
+				),
+			),
+		)
+	}
+	mfg := func(label string, install bool) *fairy.El {
+		opts := kit.Ghost
+		description := T(optiPrefix+"mfgConfirm", "game", e.key, "version", optiscaler.MFGVersion)
+		if !install {
+			opts = kit.Destructive
+			description = T(optiPrefix+"mfgRemoveConfirm", "game", e.key)
+		} else if !nightly {
+			description = T(optiPrefix+"mfgSwitch") + "\n" + description
+		}
+		return kit.Button(label, func() {
+			s.Confirm(
+				Confirmation{
+					Title:        "MFG Unlocker",
+					Description:  description,
+					ConfirmLabel: label,
+					Danger:       !install,
+					OnResult: func(ok bool) {
+						if !ok {
+							return
+						}
+						s.xxmiAction("optiscaler-save", func(ctx context.Context) error {
+							return s.deps.XXMI.SetMFGUnlocker(ctx, e.key, profile, install)
+						}, func() { s.refreshOpti(e) }, optiError)
+					},
+				},
 			)
-		}, kit.Disabled(busy || !q.loaded)))
+		}, opts, kit.Small, kit.Disabled(disabled))
+	}
+	description := T(optiPrefix + "mfgHint")
+	var controls *fairy.El
+	switch {
+	case !nightly:
+		description = T(optiPrefix + "mfgSwitch")
+		controls = mfg(T(optiPrefix+"mfgNightly"), true)
+	case plugins.Custom || plugins.ManualMFG:
+		description = T(optiPrefix + "pluginConflict")
+	case plugins.MFGVersion != "":
+		description = T(optiPrefix+"installed", "version", plugins.MFGVersion)
+		buttons := fairy.Row().Gap(4)
+		if plugins.Update {
+			buttons.Child(mfg(T(optiPrefix+"update"), true))
+		}
+		buttons.Child(mfg(T(optiPrefix+"remove"), false))
+		controls = buttons
+	default:
+		controls = mfg(T(optiPrefix+"install"), true)
+	}
+	rows = append(rows, settingRow("MFG Unlocker", description, controls))
+	if nightly && values[xxmi.OptiFGOutput] == "dlssg" && values[xxmi.OptiFGInput] != "nvngxfg" {
+		hint := T(optiPrefix + "streamlineHint")
+		if len(plugins.MissingStreamline) > 0 {
+			hint += "\n" + T(optiPrefix+"missingFiles", "files", strings.Join(plugins.MissingStreamline, ", "))
+		}
+		rows = append(
+			rows,
+			settingRow(
+				"Streamline",
+				hint,
+				kit.Button(T(optiPrefix+"folderOpen"), func() { open(true) }, kit.Small, kit.Ghost, kit.Disabled(busy)),
+			),
+		)
+	}
+	return settingsGroup(T(optiPrefix+"plugins"), rows...)
 }
 
 func (s *Shell) optiScalerPage() *fairy.El {
 	x := &s.xxmi
-	binary := s.optiScalerBinary()
+
 	if x.optiEditor == nil {
 		key := importerKeys[0]
 		if list := x.overview.value.Importers; len(list) > 0 {
@@ -150,7 +328,7 @@ func (s *Shell) optiScalerPage() *fairy.El {
 	}
 	e := x.optiEditor
 	key := e.key
-	busy := x.busy["optiscaler-save"]
+	busy := s.optiBusy()
 	cfg := s.importerConfig(key)
 	hint := ""
 	if (key == "WWMI" || key == "EFMI") && cfg.loaded && !cfg.value.SkipD3D11Switch {
@@ -162,28 +340,55 @@ func (s *Shell) optiScalerPage() *fairy.El {
 			selectGame()
 		}
 	}, kit.Disabled(busy))
-	groups := []*fairy.El{binary, settingsGroup(T(optiPrefix+"settings"), selector)}
-	if entry := findImporter(x.overview.value, key); entry != nil && entry.Running {
+	common := settingsGroup("OptiScaler", s.optiVersionRows(e, true, optiscaler.Selection{})...)
+	rows := []*fairy.El{selector}
+	entry := findImporter(x.overview.value, key)
+	running := entry != nil && entry.Running
+	if cfg.current && !running {
+		rows = append(rows, s.optiVersionRows(e, false, cfg.value.OptiScaler.Version)...)
+	}
+	groups := []*fairy.El{common, settingsGroup(T(optiPrefix+"settings"), rows...)}
+	if running {
 		return xxmiBody(append(groups, settingRow(T(optiPrefix+"running"), "", nil))...)
 	}
-	q := fetch(s, &e.settings, func(ctx context.Context) (xxmi.OptiScalerSettings, error) {
+	q := fetch(s, &e.settings, func(ctx context.Context) (xxmi.OptiScalerProfile, error) {
 		return s.deps.XXMI.OptiScalerSettings(ctx, key)
 	})
+	refresh := func() { s.refreshOpti(e) }
 	reload := kit.Button(T(optiPrefix+"reload"), func() {
-		if !s.leaveOptiScaler(q.invalidate) {
-			q.invalidate()
+		if !s.leaveOptiScaler(refresh) {
+			refresh()
 		}
 	}, kit.Ghost, kit.Small, kit.Disabled(busy))
 	if q.err != nil {
 		return xxmiBody(append(groups, settingRow(xxmiFailureMessage(q.err), "", reload))...)
 	}
-	if !q.current || !x.optiStatus.loaded {
+	if cfg.err != nil {
+		return xxmiBody(append(groups, settingRow(xxmiFailureMessage(cfg.err), "", nil))...)
+	}
+	if !q.current || !cfg.current {
 		return xxmiBody(groups...)
 	}
-	if x.optiStatus.value.Active == "" {
-		return xxmiBody(append(groups, settingRow(T(optiPrefix+"installFirst"), "", nil))...)
+	status := &x.optiStatus
+	if cfg.value.OptiScaler.Version != (optiscaler.Selection{}) {
+		status = &e.status
 	}
-	values := q.value
+	if !status.current {
+		return xxmiBody(groups...)
+	}
+	if status.value.Selection != q.value.Selection {
+		return xxmiBody(append(groups, settingRow(T(optiPrefix+"changed"), "", reload))...)
+	}
+	if status.value.Active == "" {
+		return xxmiBody(
+			append(
+				groups,
+				settingRow(T(optiPrefix+"installFirst"), "", reload),
+				s.optiPlugins(e, busy, q.value.Values, false),
+			)...)
+	}
+	values := q.value.Values
+	channel := q.value.Selection.Channel
 	if e.draft != nil {
 		values = *e.draft
 	}
@@ -201,21 +406,19 @@ func (s *Shell) optiScalerPage() *fairy.El {
 				path = filepath.Dir(path)
 			}
 			return s.deps.Platform.OpenPath(path)
-		}, func() { e.draft = nil; q.invalidate() }, func(err error) string {
-			switch {
-			case errors.Is(err, xxmi.ErrOptiScalerChanged):
-				return T(optiPrefix + "changed")
-			case strings.Contains(err.Error(), "XXMI_GAME_RUNNING"):
-				return T(optiPrefix + "running")
-			case strings.Contains(err.Error(), "OPTISCALER_CONFLICT"):
-				return T(optiPrefix + "conflict")
-			}
-			return ""
-		})
+		}, func() { e.draft = nil; q.invalidate() }, optiError)
 	}
 	reset := kit.Button(T(optiPrefix+"reset"), func() {
 		for i := range values {
-			e.set(xxmi.OptiScalerField(i), "auto")
+			field := xxmi.OptiScalerField(i)
+			if field == xxmi.OptiLoadASI {
+				e.set(field, "false")
+				continue
+			}
+			if channel == optiscaler.Stable && field > xxmi.OptiXeCount {
+				continue
+			}
+			e.set(field, "auto")
 		}
 	}, kit.Ghost, kit.Small, kit.Disabled(busy))
 	tools := fairy.Row(reload, reset).Gap(4).Wrap()
@@ -230,11 +433,11 @@ func (s *Shell) optiScalerPage() *fairy.El {
 			),
 		)
 	}
-	groups = append(groups, tools)
+	groups = append(groups, tools, s.optiPlugins(e, busy, values, true))
 	groups = append(groups, e.controls(values, busy)...)
 	valid := true
 	for i, value := range values {
-		if value != q.value[i] && !xxmi.OptiScalerField(i).Valid(value) {
+		if value != q.value.Values[i] && !xxmi.OptiScalerField(i).Valid(value, channel) {
 			valid = false
 		}
 	}
@@ -251,7 +454,7 @@ func (s *Shell) optiScalerPage() *fairy.El {
 				T("g.save"),
 				func() { save("") },
 				kit.Default,
-				kit.Disabled(e.draft == nil || !valid),
+				kit.Disabled(busy || e.draft == nil || !valid),
 				kit.Loading(busy),
 			),
 		),
@@ -260,62 +463,91 @@ func (s *Shell) optiScalerPage() *fairy.El {
 }
 
 var optiLabels = map[string]string{
-	"fsr21":    "FSR 2.1",
-	"fsr22":    "FSR 2.2",
-	"fsr31":    "FSR 3.1",
-	"xess":     "XeSS",
-	"dlss":     "DLSS",
-	"fsr21_12": "FSR 2.1 (DX12)",
-	"fsr22_12": "FSR 2.2 (DX12)",
-	"fsr31_12": "FSR 3.1 / 4 (DX12)",
-	"xess_12":  "XeSS (DX12)",
-	"dlssg":    "DLSSG",
-	"nukems":   "Nukem’s",
-	"fsrfg":    "FSR FG",
-	"upscaler": "OptiFG",
-	"fsrfg30":  "FSR 3.0 FG",
-	"xefg":     "XeFG",
+	"fsr21":       "FSR 2.1",
+	"fsr22":       "FSR 2.2",
+	"fsr31":       "FSR 3.1",
+	"xess":        "XeSS",
+	"dlss":        "DLSS",
+	"fsr21_12":    "FSR 2.1 (DX12)",
+	"fsr22_12":    "FSR 2.2 (DX12)",
+	"fsr31_12":    "FSR 3.1 / 4 (DX12)",
+	"xess_12":     "XeSS (DX12)",
+	"dlssg":       "DLSSG",
+	"nukems":      "Nukem’s",
+	"fsrfg":       "FSR FG",
+	"upscaler":    "OptiFG",
+	"fsrfg30":     "FSR 3.0 FG",
+	"xefg":        "XeFG",
+	"ffx":         "FFX",
+	"ffx_12":      "FFX (DX12)",
+	"nvngxfg":     "NvngxFG",
+	"flipmeter":   "Flip Meter",
+	"mfgunlocker": "MFG Unlocker",
+	"arturs":      "Artur’s",
+	"none":        "None (DLSSG)",
+}
+
+func (e *optiScalerEditor) choice(
+	values xxmi.OptiScalerSettings,
+	busy bool,
+	field xxmi.OptiScalerField,
+	description string,
+) *fairy.El {
+	channel := e.settings.value.Selection.Channel
+	prefix := "opti." + e.key + "."
+	value := values[field]
+	plugins := e.settings.value.Plugins
+	missing := plugins.MFGVersion == "" && !plugins.ManualMFG
+	items := []kit.Item{{Value: "auto", Label: T(optiPrefix + "auto")}}
+	for _, code := range field.Choices(channel) {
+		label := optiLabels[code]
+		switch code {
+		case "1", "2", "3", "4", "5":
+			count, _ := strconv.Atoi(code)
+			label = strconv.Itoa(count+1) + "×"
+		case "fsr31":
+			if field == xxmi.OptiDX12 {
+				label = "FSR 3.1 / 4"
+			}
+		case "true":
+			label = T(optiPrefix + "on")
+		case "false", "nofg", "0":
+			label = T(optiPrefix + "off")
+		}
+		requiresPlugin := field == xxmi.OptiXeCount && (code == "4" || code == "5") || code == "mfgunlocker"
+		items = append(items, kit.Item{Value: code, Label: label, Disabled: requiresPlugin && missing})
+	}
+	if !field.Valid(value, channel) {
+		items = append(items, kit.Item{Value: value, Label: value, Disabled: true})
+	}
+	locked := false
+	if channel == optiscaler.Stable && field == xxmi.OptiFGOutput && values[xxmi.OptiFGInput] == "nukems" {
+		value = "nukems"
+		locked = true
+	} else if channel == optiscaler.Nightly && field == xxmi.OptiFGOutput && values[xxmi.OptiFGInput] == "nvngxfg" {
+		value = "nofg"
+		locked = true
+	}
+	return selectRow(
+		prefix+field.Key(),
+		T(optiPrefix+field.Key()),
+		description,
+		value,
+		items,
+		func(v string) { e.set(field, v) },
+		kit.Disabled(busy || locked),
+	)
 }
 
 func (e *optiScalerEditor) controls(values xxmi.OptiScalerSettings, busy bool) []*fairy.El {
+	channel := e.settings.value.Selection.Channel
 	prefix := "opti." + e.key + "."
 	choice := func(field xxmi.OptiScalerField, description string) *fairy.El {
-		value := values[field]
-		items := []kit.Item{{Value: "auto", Label: T(optiPrefix + "auto")}}
-		for _, code := range field.Choices() {
-			label := optiLabels[code]
-			switch code {
-			case "fsr31":
-				if field == xxmi.OptiDX12 {
-					label = "FSR 3.1 / 4"
-				}
-			case "true":
-				label = T(optiPrefix + "on")
-			case "false", "nofg":
-				label = T(optiPrefix + "off")
-			}
-			items = append(items, kit.Item{Value: code, Label: label})
-		}
-		if !field.Valid(value) {
-			items = append(items, kit.Item{Value: value, Label: value, Disabled: true})
-		}
-		locked := field == xxmi.OptiFGOutput && values[xxmi.OptiFGInput] == "nukems"
-		if locked {
-			value = "nukems"
-		}
-		return selectRow(
-			prefix+field.Key(),
-			T(optiPrefix+field.Key()),
-			description,
-			value,
-			items,
-			func(v string) { e.set(field, v) },
-			kit.Disabled(busy || locked),
-		)
+		return e.choice(values, busy, field, description)
 	}
 	sharp := values[xxmi.OptiSharpness]
 	strength, err := strconv.ParseFloat(sharp, 64)
-	if err != nil || !xxmi.OptiSharpness.Valid(sharp) {
+	if err != nil || !xxmi.OptiSharpness.Valid(sharp, channel) {
 		strength = 0.3
 	}
 	if sharp == "auto" {
@@ -376,6 +608,23 @@ func (e *optiScalerEditor) controls(values xxmi.OptiScalerSettings, busy bool) [
 		}, kit.AllowUnmodified, kit.Label(label), kit.Disabled(busy))
 		overlay = append(overlay, settingRow(label, hint, recorder))
 	}
+	generation := []*fairy.El{
+		choice(xxmi.OptiFrameGen, ""),
+		choice(xxmi.OptiFGInput, ""),
+		choice(xxmi.OptiFGOutput, ""),
+	}
+	output := values[xxmi.OptiFGOutput]
+	if channel == optiscaler.Nightly &&
+		(output == "dlssg" || output == "flipmeter" || values[xxmi.OptiFGInput] == "nvngxfg") {
+		generation = append(generation, choice(xxmi.OptiProvider, T(optiPrefix+"providerHint")))
+	}
+	if field, ok := values.Multiplier(channel); ok {
+		hint := T(optiPrefix + "ratioHint")
+		if channel == optiscaler.Nightly && values[xxmi.OptiFGInput] == "dlssg" && values[xxmi.OptiFrameGen] == "auto" {
+			hint = T(optiPrefix + "followGameHint")
+		}
+		generation = append(generation, choice(field, hint))
+	}
 	return []*fairy.El{
 		settingsGroup(
 			T(optiPrefix+"upscaling"),
@@ -383,12 +632,7 @@ func (e *optiScalerEditor) controls(values xxmi.OptiScalerSettings, busy bool) [
 			choice(xxmi.OptiDX12, ""),
 			choice(xxmi.OptiVulkan, ""),
 		),
-		settingsGroup(
-			T(optiPrefix+"generation"),
-			choice(xxmi.OptiFrameGen, ""),
-			choice(xxmi.OptiFGInput, ""),
-			choice(xxmi.OptiFGOutput, ""),
-		),
+		settingsGroup(T(optiPrefix+"generation"), generation...),
 		settingsGroup(
 			T(optiPrefix+"quality"),
 			choice(xxmi.OptiOverrideSharpness, ""),

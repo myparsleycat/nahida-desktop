@@ -12,6 +12,7 @@ import (
 	"nahida.live/desktop/internal/appdata"
 	"nahida.live/desktop/internal/db"
 	"nahida.live/desktop/internal/infra"
+	"nahida.live/desktop/internal/optiscaler"
 	"nahida.live/desktop/internal/platform"
 )
 
@@ -63,7 +64,8 @@ type ExtraLibraries struct {
 }
 
 type OptiScalerOptions struct {
-	Enabled bool `json:"enabled"`
+	Version optiscaler.Selection `json:"version,omitzero"`
+	Enabled bool                 `json:"enabled"`
 }
 
 type ReShadeOptions struct {
@@ -519,6 +521,8 @@ func (x *XXMI) saveImporterConfig(
 			}
 		}
 		previousCustomDLL = old.CustomDLL
+		// The separate OptiScaler editor can change this while an importer draft is open.
+		cfg.OptiScaler.Version = old.OptiScaler.Version
 		changes.selection = old.Enabled != cfg.Enabled ||
 			(cfg.Enabled && !platform.SamePathFold(old.ImporterFolder, cfg.ImporterFolder))
 		changes.dll = old.Mode != cfg.Mode || old.LibsProvider != cfg.LibsProvider ||

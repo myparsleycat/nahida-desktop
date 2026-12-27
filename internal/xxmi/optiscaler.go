@@ -1,7 +1,6 @@
 package xxmi
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -44,6 +43,13 @@ const (
 	OptiFPSKey
 	OptiCycleKey
 	OptiFGKey
+	OptiLoadASI
+	OptiXeCount
+	OptiDLSSCount
+	OptiFlipCount
+	OptiProvider
+	OptiXeOverride
+	OptiDLSSOverride
 )
 
 var optiFields = [...]struct {
@@ -73,13 +79,39 @@ var optiFields = [...]struct {
 	OptiFPSKey:            {"Menu", "FpsShortcutKey", nil},
 	OptiCycleKey:          {"Menu", "FpsCycleShortcutKey", nil},
 	OptiFGKey:             {"Menu", "FGShortcutKey", nil},
+	OptiLoadASI:           {"Plugins", "LoadAsiPlugins", []string{"true", "false"}},
+	OptiXeCount:           {"XeFG", "InterpolationCount", []string{"1", "2", "3"}},
+	OptiDLSSCount:         {"DLSSG", "InterpolationCount", nil},
+	OptiFlipCount:         {"FlipMeter", "InterpolationCount", nil},
+	OptiProvider:          {"FrameGen", "FGNvngxReplacement", nil},
+	OptiXeOverride:        {"XeFG", "OverrideInterpolationCount", nil},
+	OptiDLSSOverride:      {"DLSSG", "OverrideInterpolationCount", nil},
 }
 
 func (f OptiScalerField) Key() string { return optiFields[f].key }
 
-func (f OptiScalerField) Choices() []string { return slices.Clone(optiFields[f].choices) }
+var nightlyChoices = map[OptiScalerField][]string{
+	OptiDX11:         {"fsr22", "fsr31", "xess", "xess_12", "fsr21_12", "fsr22_12", "ffx_12", "dlss"},
+	OptiDX12:         {"xess", "fsr21", "fsr22", "ffx", "dlss"},
+	OptiVulkan:       {"fsr21", "fsr22", "ffx", "xess", "fsr21_12", "ffx_12", "dlss"},
+	OptiFGInput:      {"nofg", "dlssg", "nvngxfg", "fsrfg", "upscaler", "fsrfg30", "xefg"},
+	OptiFGOutput:     {"nofg", "fsrfg", "xefg", "dlssg", "flipmeter"},
+	OptiProvider:     {"none", "nukems", "arturs", "ffx", "mfgunlocker"},
+	OptiXeCount:      {"1", "2", "3", "4", "5"},
+	OptiDLSSCount:    {"1", "2", "3", "4", "5"},
+	OptiFlipCount:    {"1", "2", "3", "4", "5"},
+	OptiXeOverride:   {"0", "1", "2", "3", "4", "5"},
+	OptiDLSSOverride: {"0", "1", "2", "3", "4", "5"},
+}
 
-func (f OptiScalerField) Valid(value string) bool {
+func (f OptiScalerField) Choices(channel optiscaler.Channel) []string {
+	if choices, ok := nightlyChoices[f]; channel == optiscaler.Nightly && ok {
+		return slices.Clone(choices)
+	}
+	return slices.Clone(optiFields[f].choices)
+}
+
+func (f OptiScalerField) Valid(value string, channel optiscaler.Channel) bool {
 	if value == "auto" {
 		return true
 	}
@@ -91,11 +123,32 @@ func (f OptiScalerField) Valid(value string) bool {
 		n, err := strconv.ParseInt(value, 0, 32)
 		return err == nil && (n == -1 || n > 0 && n < 255)
 	default:
-		return slices.Contains(optiFields[f].choices, value)
+		return slices.Contains(f.Choices(channel), value)
 	}
 }
 
 type OptiScalerSettings [len(optiFields)]string
+
+func (s OptiScalerSettings) Multiplier(channel optiscaler.Channel) (OptiScalerField, bool) {
+	input, output := s[OptiFGInput], s[OptiFGOutput]
+	if channel == optiscaler.Stable {
+		return OptiXeCount, output == "xefg" && input != "nukems"
+	}
+	// Nvngx and XeFG passthrough use the game's generator, not OptiScaler's output pipeline.
+	switch {
+	case input == "nvngxfg":
+		return OptiDLSSOverride, true
+	case input == "xefg" && output == "xefg":
+		return OptiXeOverride, true
+	case output == "xefg":
+		return OptiXeCount, true
+	case output == "dlssg":
+		return OptiDLSSCount, true
+	case output == "flipmeter":
+		return OptiFlipCount, true
+	}
+	return 0, false
+}
 
 func readOptiSettings(doc *iniDocument) (settings OptiScalerSettings) {
 	for i, field := range optiFields {
@@ -108,7 +161,7 @@ func readOptiSettings(doc *iniDocument) (settings OptiScalerSettings) {
 	return settings
 }
 
-func mergeOptiSettings(doc *iniDocument, before, after OptiScalerSettings) error {
+func mergeOptiSettings(doc *iniDocument, before, after OptiScalerSettings, channel optiscaler.Channel) error {
 	current := readOptiSettings(doc)
 	for i, field := range optiFields {
 		if before[i] == after[i] {
@@ -117,124 +170,51 @@ func mergeOptiSettings(doc *iniDocument, before, after OptiScalerSettings) error
 		if current[i] != before[i] && current[i] != after[i] {
 			return ErrOptiScalerChanged
 		}
-		if !OptiScalerField(i).Valid(after[i]) {
+		if !OptiScalerField(i).Valid(after[i], channel) {
 			return fmt.Errorf("invalid OptiScaler value for %s", field.key)
 		}
-		doc.SetOption(field.section, field.key, after[i], false)
+		value := after[i]
+		if i == int(OptiProvider) && value == "mfgunlocker" {
+			value = "MFGUnlocker"
+		}
+		doc.SetOption(field.section, field.key, value, false)
 	}
 	return nil
 }
 
-func (x *XXMI) optiRoot(
+func (x *XXMI) optiLocation(
 	ctx context.Context,
 	key, gameFolder string,
-	open func(string) (*installRoot, error),
-) (*installRoot, string, error) {
+) (string, string, error) {
 	external, err := x.usesExternalLauncher(ctx)
 	if err != nil {
-		return nil, "", err
+		return "", "", err
 	}
 	if external {
-		return nil, "", errors.New("XXMI_EXTERNAL_LAUNCHER_UNSUPPORTED")
+		return "", "", errors.New("XXMI_EXTERNAL_LAUNCHER_UNSUPPORTED")
 	}
 	base, err := x.GetXXMIPath(ctx)
 	if err != nil {
-		return nil, "", err
+		return "", "", err
 	}
 	if base == nil || !filepath.IsAbs(*base) {
-		return nil, "", errors.New("XXMI_NOT_CONFIGURED")
+		return "", "", errors.New("XXMI_NOT_CONFIGURED")
 	}
 	folder := filepath.Join("OptiScaler", key)
 	if gameFolder != "" {
 		game, err := platform.PhysicalPath(gameFolder)
 		if err != nil {
-			return nil, "", err
+			return "", "", err
 		}
 		dest, err := platform.PhysicalPath(filepath.Join(*base, folder))
 		if err != nil {
-			return nil, "", err
+			return "", "", err
 		}
 		if platform.SameOrChildPath(game, dest) {
-			return nil, "", errors.New("OPTISCALER_CONFLICT")
+			return "", "", errors.New("OPTISCALER_CONFLICT")
 		}
 	}
-	root, err := open(*base)
-	return root, folder, err
-}
-
-func (x *XXMI) OptiScalerSettings(ctx context.Context, key string) (OptiScalerSettings, error) {
-	spec, ok := lookupImporterPackage(key)
-	if !ok {
-		return OptiScalerSettings{}, errors.New("unknown XXMI importer")
-	}
-	root, folder, err := x.optiRoot(ctx, spec.key, "", openInstallRoot)
-	if errors.Is(err, os.ErrNotExist) {
-		return readOptiSettings(parseINI(nil)), nil
-	}
-	if err != nil {
-		return OptiScalerSettings{}, err
-	}
-	defer func() { _ = root.Close() }()
-	data, _, err := root.readFile(filepath.Join(folder, optiINI))
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return OptiScalerSettings{}, err
-	}
-	return readOptiSettings(parseINI(data)), nil
-}
-
-func (x *XXMI) SaveOptiScalerSettings(
-	ctx context.Context,
-	key string,
-	before, after OptiScalerSettings,
-) (string, error) {
-	spec, ok := lookupImporterPackage(key)
-	if !ok {
-		return "", errors.New("unknown XXMI importer")
-	}
-	if !x.acquireImporter(spec.key) {
-		return "", errors.New("XXMI_BUSY")
-	}
-	defer x.releaseImporter(spec.key)
-	cfg, err := x.GetImporterConfig(ctx, spec.key)
-	if err != nil {
-		return "", err
-	}
-	running, err := x.runningImporters(ctx, map[string][]string{spec.key: cfg.gameProcessNames(spec.key)})
-	if err != nil {
-		return "", err
-	}
-	if running[spec.key] {
-		return "", errors.New("XXMI_GAME_RUNNING")
-	}
-	root, folder, err := x.optiRoot(ctx, spec.key, cfg.GameFolder, ensureInstallRoot)
-	if err != nil {
-		return "", err
-	}
-	defer func() { _ = root.Close() }()
-	name := filepath.Join(folder, optiINI)
-	data, snapshot, err := root.readFile(name)
-	if errors.Is(err, os.ErrNotExist) {
-		dir, err := x.optiscaler.Installed(ctx)
-		if err != nil {
-			return "", err
-		}
-		data, err = os.ReadFile(filepath.Join(dir, optiINI))
-		if err != nil {
-			return "", err
-		}
-	} else if err != nil {
-		return "", err
-	}
-	doc := parseINI(data)
-	if err := mergeOptiSettings(doc, before, after); err != nil {
-		return "", err
-	}
-	if doc.Changed() || snapshot == nil {
-		if err := root.writeFileAtomic(ctx, name, bytes.NewReader(doc.Bytes()), 0600, snapshot); err != nil {
-			return "", err
-		}
-	}
-	return filepath.Join(root.path, name), nil
+	return *base, folder, nil
 }
 
 func isOptiScalerModule(path string) bool {
@@ -267,30 +247,39 @@ func (x *XXMI) prepareOptiScaler(
 			}
 		}
 	}
-	root, folder, err := x.optiRoot(ctx, key, gameFolder, ensureInstallRoot)
+	base, folder, err := x.optiLocation(ctx, key, gameFolder)
+	if err != nil {
+		return "", err
+	}
+	root, err := ensureInstallRoot(base)
 	if err != nil {
 		return "", err
 	}
 	defer func() { _ = root.Close() }()
-	dir, err := x.optiscaler.PrepareLaunch(ctx)
+	sel, err := x.optiscaler.Selection(ctx, cfg.OptiScaler.Version)
+	if err != nil {
+		return "", err
+	}
+	dir, err := x.optiscaler.PrepareLaunch(ctx, sel)
 	if err != nil {
 		return "", fmt.Errorf("OPTISCALER_NOT_INSTALLED: %w", err)
 	}
-
-	name := filepath.Join(folder, optiINI)
-	data, snapshot, err := root.readFile(name)
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
+	profile, err := root.readOptiProfile(folder, sel.Channel, dir)
+	if err != nil {
 		return "", err
 	}
-	if snapshot == nil {
-		data, err = os.ReadFile(filepath.Join(dir, optiINI))
-		if err != nil {
-			return "", err
-		}
-	}
-	doc := parseINI(data)
+	doc := profile.doc
 	if load, _ := doc.Option("Plugins", "LoadReshade"); reshade && strings.EqualFold(load, "true") {
 		return "", errors.New("OPTISCALER_CONFLICT: LoadReshade")
+	}
+	if err := profile.preparePlugins(); err != nil {
+		return "", err
+	}
+	if sel.Channel == optiscaler.Nightly {
+		if err := profile.deployNightly(ctx, dir); err != nil {
+			return "", err
+		}
+		return filepath.Join(root.path, profile.folder, optiModule), nil
 	}
 	doc.SetOption("Libraries", "OptiDllPath", dir, false)
 	nvapi := filepath.Join(root.path, folder, fakeNVAPIModule)
@@ -309,10 +298,8 @@ func (x *XXMI) prepareOptiScaler(
 	} else {
 		doc.RemoveOption("NahidaDesktop", "ManagedNvapiPath")
 	}
-	if snapshot == nil || doc.Changed() {
-		if err := root.writeFileAtomic(ctx, name, bytes.NewReader(doc.Bytes()), 0600, snapshot); err != nil {
-			return "", err
-		}
+	if err := profile.save(ctx); err != nil {
+		return "", err
 	}
 	if err := root.deployOptiFile(ctx, dir, folder, optiModule); err != nil {
 		return "", err
