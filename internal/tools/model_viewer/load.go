@@ -496,8 +496,11 @@ func validateModelViewerMeshes(meshCount, iniCount int, prepared *modelViewerPre
 		)
 	}
 	hasGeometryGroups := slices.ContainsFunc(prepared.scans, func(scan modelViewerGeometryScan) bool {
-		return modelViewerHasGeometryGroup(scan.sections, scan.resources, prepared.profile)
+		return modelViewerHasGeometryGroup(prepared.cache.ctx, scan.sections, scan.resources, prepared.profile)
 	})
+	if err := prepared.cache.ctx.Err(); err != nil {
+		return err
+	}
 	if !hasGeometryGroups {
 		return infra.ContractError(fmt.Sprintf("No mesh geometry found across %d ini file(s).", iniCount))
 	}

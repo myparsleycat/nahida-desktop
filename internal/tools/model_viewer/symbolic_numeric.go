@@ -1,6 +1,52 @@
 package modelviewer
 
-import "math"
+import (
+	"math"
+	"regexp"
+	"strconv"
+	"strings"
+)
+
+var modelViewerPoolElementRE = regexp.MustCompile(`\$\w+\[\s*(?:\$\w+|\d+)\s*\]`)
+
+func (c *modelViewerSymbolicScanContext) bindPoolElements(line string) string {
+	return modelViewerPoolElementRE.ReplaceAllStringFunc(line, func(element string) string {
+		pool, index, _ := strings.Cut(element, "[")
+		name := modelViewerNormalizeKey(pool)
+		info, ok := c.variables.pools[unscopedModelViewerVariable(name)]
+		if !ok {
+			return element
+		}
+		index = strings.TrimSpace(strings.TrimSuffix(index, "]"))
+		if strings.HasPrefix(index, "$") {
+			variable := modelViewerNormalizeKey(index)
+			index = "v" + variable
+			if literal, assigned := c.assigned[variable]; assigned {
+				index = strconv.FormatFloat(literal.value, 'f', -1, 64)
+			} else if number := c.derived[variable]; len(number.values) == 1 && modelViewerDNFIsTrue(number.values[0].conditions) && len(number.unknown) == 0 {
+				index = strconv.FormatFloat(number.values[0].value, 'f', -1, 64)
+			}
+		} else if numeric, err := strconv.ParseUint(index, 10, 64); err == nil {
+			index = strconv.FormatUint(numeric, 10)
+		}
+		key := "mvpool" + strconv.Itoa(len(name)) + "x" + name + index
+		if _, exists := c.derived[key]; !exists {
+			if c.derived == nil {
+				c.derived = make(map[string]modelViewerSymbolicNumber)
+			}
+			// Overrides are scanned independently. A writer in another flow
+			// can invalidate the declaration before the first local read.
+			if !info.reset && (info.shared || info.writer != "" && info.writer != c.sectionName) {
+				c.derived[key] = modelViewerSymbolicNumber{unknown: modelViewerDNFTrue()}
+			} else {
+				c.derived[key] = modelViewerSymbolicNumber{values: []modelViewerSymbolicNumericValue{
+					{value: info.initial, conditions: modelViewerDNFTrue()},
+				}}
+			}
+		}
+		return "$" + key
+	})
+}
 
 type modelViewerSymbolicNumericValue struct {
 	value      float64
@@ -17,8 +63,9 @@ type modelViewerSymbolicNumber struct {
 func (c *modelViewerSymbolicScanContext) recordDerivedAssignment(
 	variable, expression string,
 	conditions ModelViewerDNF,
+	fallback map[string]any,
 ) {
-	resolved, ok := c.numericExpressionValues(expression, nil)
+	resolved, ok := c.numericExpressionValues(expression, fallback)
 	if !ok {
 		if _, exists := c.derived[variable]; !exists {
 			return
@@ -132,8 +179,8 @@ func (c *modelViewerSymbolicScanContext) numericExpressionValues(
 		}
 		parser := modelViewerExpressionParser{tokens: tokens, variables: state}
 		result, evalErr := parser.logicalOr()
-		number, numeric := result.(float64)
-		if evalErr != nil || parser.index != len(tokens) || !numeric || math.IsNaN(number) || math.IsInf(number, 0) {
+		number, err := modelViewerNumber(result)
+		if evalErr != nil || parser.index != len(tokens) || err != nil || math.IsNaN(number) || math.IsInf(number, 0) {
 			return false
 		}
 		output = append(output, modelViewerSymbolicNumericValue{value: number, conditions: conditions})

@@ -8,29 +8,94 @@ import (
 )
 
 func extractModelViewerDirectStateRules(sections []modINISection, defaults map[string]any) []ModelViewerStateRule {
+	return collectModelViewerPresentRules(sections, defaults, nil)
+}
+
+func collectModelViewerPresentRules(
+	sections []modINISection,
+	defaults map[string]any,
+	bindings []modelViewerSlotBinding,
+) []ModelViewerStateRule {
 	variables := buildModelViewerConditionVariables(sections, modelViewerConditionVariables{defaults: defaults})
 	assignmentRE := regexp.MustCompile(`^\$([\w.]+)\s*=\s*(-?\d+(?:\.\d+)?)\s*$`)
 	var rules []ModelViewerStateRule
+	var blocks [][]ModelViewerStateRule
 	for _, section := range sections {
 		if !strings.EqualFold(section.Header, "Present") {
 			continue
 		}
-		walkModelViewerBranchLines(section.Lines, func(line string, clauses []modelViewerConditionClause) {
-			match := assignmentRE.FindStringSubmatch(line)
-			if match == nil {
-				return
+		walkModelViewerBranchBlocks(section.Lines, func(lines []string, clauses []modelViewerConditionClause) {
+			start := len(rules)
+			var conditions ModelViewerDNF
+			for _, line := range lines {
+				match := assignmentRE.FindStringSubmatch(strings.TrimSpace(line))
+				if match == nil {
+					continue
+				}
+				if len(rules) == start {
+					conditions = modelViewerConditionsToDNF(clauses, variables)
+					if len(conditions) == 0 {
+						return
+					}
+				}
+				rules = append(
+					rules,
+					ModelViewerStateRule{
+						Var:        modelViewerNormalizeKey(match[1]),
+						Value:      match[2],
+						Conditions: conditions,
+					},
+				)
 			}
-			conditions := modelViewerConditionsToDNF(clauses, variables)
-			if len(conditions) == 0 {
-				return
+			if bindings != nil && len(rules) > start {
+				blocks = append(blocks, rules[start:])
 			}
-			rules = append(
-				rules,
-				ModelViewerStateRule{Var: modelViewerNormalizeKey(match[1]), Value: match[2], Conditions: conditions},
-			)
 		})
 	}
+	if len(blocks) > 0 {
+		applyModelViewerInitializers(sections, bindings, blocks, defaults)
+	}
 	return rules
+}
+
+// A Present block that closes its own persisted guard sets the initial selection.
+// Replaying it from the INI defaults on every preview would undo later selections.
+func applyModelViewerInitializers(
+	sections []modINISection,
+	bindings []modelViewerSlotBinding,
+	blocks [][]ModelViewerStateRule,
+	defaults map[string]any,
+) {
+	flags := modelViewerPersistedVariables(sections)
+	for _, binding := range bindings {
+		delete(flags, binding.Variable)
+		for _, effect := range binding.Effects {
+			delete(flags, effect.Var)
+		}
+	}
+	writes := make(map[string]int)
+	for _, block := range blocks {
+		for _, rule := range block {
+			writes[rule.Var]++
+		}
+	}
+	for _, block := range blocks {
+		conditions := block[0].Conditions
+		if len(conditions) != 1 || len(conditions[0]) != 1 {
+			continue
+		}
+		guard := conditions[0][0]
+		if !flags[guard.Var] || writes[guard.Var] != 1 || !viewerEvalDNFSatisfied(conditions, defaults) {
+			continue
+		}
+		if slices.ContainsFunc(block, func(rule ModelViewerStateRule) bool {
+			return rule.Var == guard.Var && equalModelViewerDNFValues(rule.Value, guard.Value) == guard.Negate
+		}) {
+			for _, initial := range block {
+				defaults[initial.Var] = initial.Value
+			}
+		}
+	}
 }
 
 // Present copies per-frame detections before clearing them. Keep selectors between
@@ -171,12 +236,32 @@ func trackModelViewerFrameFlags(
 // walkModelViewerBranchLines calls visit with every line outside the branch
 // keywords and the conditions of the branches enclosing it.
 func walkModelViewerBranchLines(lines []string, visit func(line string, clauses []modelViewerConditionClause)) {
+	walkModelViewerBranchBlocks(lines, func(block []string, clauses []modelViewerConditionClause) {
+		for _, line := range block {
+			visit(strings.TrimSpace(line), clauses)
+		}
+	})
+}
+
+func walkModelViewerBranchBlocks(lines []string, visit func([]string, []modelViewerConditionClause)) {
 	var stack []modelViewerBranchFrame
-	for _, raw := range lines {
+	start := 0
+	flush := func(end int) {
+		if start < end {
+			var clauses []modelViewerConditionClause
+			for _, frame := range stack {
+				clauses = append(clauses, frame.active...)
+			}
+			visit(lines[start:end], clauses)
+		}
+		start = end + 1
+	}
+	for index, raw := range lines {
 		line := strings.TrimSpace(raw)
 		lower := strings.ToLower(line)
 		switch {
 		case strings.HasPrefix(lower, "if "):
+			flush(index)
 			expression := strings.TrimSpace(line[3:])
 			stack = append(
 				stack,
@@ -185,8 +270,8 @@ func walkModelViewerBranchLines(lines []string, visit func(line string, clauses 
 					inverse: []modelViewerConditionClause{{Expression: expression, Expected: false}},
 				},
 			)
-			continue
 		case strings.HasPrefix(lower, "elif "), strings.HasPrefix(lower, "else if "):
+			flush(index)
 			expression := strings.TrimSpace(line[5:])
 			if strings.HasPrefix(lower, "else if ") {
 				expression = strings.TrimSpace(line[8:])
@@ -209,23 +294,18 @@ func walkModelViewerBranchLines(lines []string, visit func(line string, clauses 
 					),
 				},
 			)
-			continue
 		case lower == "else":
+			flush(index)
 			if len(stack) > 0 {
 				previous := stack[len(stack)-1]
 				stack[len(stack)-1] = modelViewerBranchFrame{active: previous.inverse}
 			}
-			continue
 		case lower == "endif":
+			flush(index)
 			if len(stack) > 0 {
 				stack = stack[:len(stack)-1]
 			}
-			continue
 		}
-		var clauses []modelViewerConditionClause
-		for _, frame := range stack {
-			clauses = append(clauses, frame.active...)
-		}
-		visit(line, clauses)
 	}
+	flush(len(lines))
 }

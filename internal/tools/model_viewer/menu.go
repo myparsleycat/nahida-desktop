@@ -161,13 +161,9 @@ func collectModelViewerKeyListBindings(
 	}
 	for _, section := range sections {
 		if strings.EqualFold(section.Header, "CommandList") {
-			lines := make([]string, 0, len(section.Lines))
-			for _, line := range section.Lines {
-				if line = strings.TrimSpace(strings.SplitN(line, ";", 2)[0]); line != "" {
-					lines = append(lines, line)
-				}
-			}
-			flattener.lists[modelViewerNormalizeKey(section.Header+section.Name)] = lines
+			flattener.lists[modelViewerNormalizeKey(section.Header+section.Name)] = cleanModelViewerOverlayLines(
+				section.Lines,
+			)
 		}
 	}
 	addModelViewerBindingDomains(flattener.domains, existing)
@@ -197,7 +193,8 @@ func collectModelViewerKeyListBindings(
 			if assignment == nil {
 				continue
 			}
-			match := modelViewerMenuIncrModRE.FindStringSubmatch(strings.TrimSpace(assignment[2]))
+			rhs := strings.TrimSpace(assignment[2])
+			match := modelViewerMenuIncrModRE.FindStringSubmatch(rhs)
 			if match == nil || !strings.EqualFold(match[1], assignment[1]) {
 				continue
 			}
@@ -241,6 +238,7 @@ func collectModelViewerKeyListBindings(
 			continue
 		}
 		seen[found.variable] = true
+		flattener.remaining = maxModelViewerDirectRunExpansions
 		effects, ok := flattener.flatten(found.rest, modelViewerDNFTrue())
 		if !ok {
 			effects = nil
@@ -253,6 +251,85 @@ func collectModelViewerKeyListBindings(
 			AlwaysVisible: found.clicked && len(effects) > 0,
 		})
 	}
+
+	return append(output, flattener.keyBindings(sections, seen)...)
+}
+
+// A key can set one persisted selector and any number of literal side effects.
+// A second selector or a runtime branch cannot be represented as an independent choice.
+func (f *modelViewerEffectFlattener) keyBindings(
+	sections []modINISection,
+	seen map[string]bool,
+) []modelViewerSlotBinding {
+	persisted := modelViewerPersistedVariables(sections)
+	choices := make(map[string]*modelViewerSlotBinding)
+	toggles := make(map[string]bool)
+	var order []string
+	f.emptyKeyLists = make(map[string]bool)
+	for _, section := range sections {
+		if !strings.HasPrefix(modelViewerNormalizeKey(section.Header), "key") ||
+			modelViewerSectionValue(section, "type") != "" {
+			continue
+		}
+		f.remaining = maxModelViewerDirectRunExpansions
+		effects, ok := f.flatten(cleanModelViewerOverlayLines(section.Lines), modelViewerDNFTrue())
+		if !ok {
+			continue
+		}
+		var choice ModelViewerMenuEffect
+		var sideEffects []ModelViewerMenuEffect
+		for _, effect := range effects {
+			if persisted[effect.Var] && choice.Var == "" {
+				choice = effect
+			} else if persisted[effect.Var] || !modelViewerMenuLiteralRE.MatchString(effect.Value) {
+				choice.Var = ""
+				break
+			} else {
+				sideEffects = append(sideEffects, effect)
+			}
+		}
+		if choice.Var == "" || seen[choice.Var] {
+			continue
+		}
+		binding := choices[choice.Var]
+		if binding == nil {
+			order = append(order, choice.Var)
+			binding = &modelViewerSlotBinding{Variable: choice.Var}
+			choices[choice.Var] = binding
+		}
+		if modelViewerMenuFlipRE.MatchString(choice.Value) {
+			if len(binding.Values) > 0 {
+				seen[choice.Var] = true
+				continue
+			}
+			toggles[choice.Var] = true
+			binding.Values = modelViewerMenuCycleValues(0, 1)
+			binding.Effects = sideEffects
+			continue
+		}
+
+		value, err := strconv.ParseFloat(choice.Value, 64)
+		if err != nil || toggles[choice.Var] || len(binding.Values) >= maxModelViewerMenuValues ||
+			len(
+				binding.Effects,
+			)+len(
+				sideEffects,
+			) > maxModelViewerMenuValues || slices.Contains(binding.Values, any(value)) {
+			seen[choice.Var] = true
+			continue
+		}
+		binding.Values = append(binding.Values, value)
+		for _, effect := range sideEffects {
+			effect.When = &ModelViewerMenuGuard{Var: choice.Var, Op: "==", Value: modelViewerString(value)}
+			binding.Effects = append(binding.Effects, effect)
+		}
+	}
+	var output []modelViewerSlotBinding
+	for _, variable := range order {
+		if binding := choices[variable]; !seen[variable] && len(binding.Values) > 1 {
+			output = append(output, *binding)
+		}
+	}
 	return output
 }
 
@@ -261,9 +338,11 @@ func collectModelViewerKeyListBindings(
 // the whole list, since a partial list would leave the model in a state the mod
 // never produces.
 type modelViewerEffectFlattener struct {
-	lists    map[string][]string
-	domains  map[string][]any
-	visiting map[string]bool
+	lists         map[string][]string
+	domains       map[string][]any
+	visiting      map[string]bool
+	remaining     int
+	emptyKeyLists map[string]bool
 }
 
 func (f *modelViewerEffectFlattener) flatten(lines []string, guard ModelViewerDNF) ([]ModelViewerMenuEffect, bool) {
@@ -271,6 +350,9 @@ func (f *modelViewerEffectFlattener) flatten(lines []string, guard ModelViewerDN
 	for index := 0; index < len(lines); index++ {
 		line := lines[index]
 		if strings.HasPrefix(strings.ToLower(line), "if ") {
+			if f.emptyKeyLists != nil {
+				return nil, false
+			}
 			branches, end, ok := splitModelViewerDirectConditional(lines, index)
 			if !ok {
 				return nil, false
@@ -287,22 +369,36 @@ func (f *modelViewerEffectFlattener) flatten(lines []string, guard ModelViewerDN
 			if !known && strings.HasPrefix(target, "commandlist") {
 				return nil, false
 			}
-			if known {
-				if f.visiting[target] {
-					return nil, false
-				}
-				f.visiting[target] = true
-				nested, listOK := f.flatten(list, guard)
-				delete(f.visiting, target)
-				if !listOK {
-					return nil, false
-				}
+			if !known || f.emptyKeyLists[target] {
+				continue
+			}
+			if f.visiting[target] || f.remaining == 0 {
+				return nil, false
+			}
+			f.remaining--
+			f.visiting[target] = true
+			nested, listOK := f.flatten(list, guard)
+			delete(f.visiting, target)
+			if !listOK {
+				return nil, false
+			}
+			// Shared sublists with no assignments can expand exponentially
+			// without ever reaching the limit on emitted effects.
+			if len(nested) == 0 && f.emptyKeyLists != nil {
+				f.emptyKeyLists[target] = true
+			}
+			if len(effects) == 0 {
+				effects = nested
+			} else {
 				effects = append(effects, nested...)
 			}
 		} else if assignment := modelViewerMenuAssignRE.FindStringSubmatch(line); assignment != nil {
 			value := strings.TrimSpace(assignment[2])
 			if !modelViewerMenuLiteralRE.MatchString(value) {
-				return nil, false
+				flip := modelViewerMenuFlipRE.FindStringSubmatch(value)
+				if f.emptyKeyLists == nil || flip == nil || !strings.EqualFold(flip[1], assignment[1]) {
+					return nil, false
+				}
 			}
 			effects = append(
 				effects,

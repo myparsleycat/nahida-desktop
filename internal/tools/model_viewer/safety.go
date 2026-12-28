@@ -15,6 +15,9 @@ const (
 	maxModelViewerDraws            = 10_000
 	maxModelViewerBufferFileBytes  = int64(512 * 1024 * 1024)
 	maxModelViewerTotalBufferBytes = int64(2 * 1024 * 1024 * 1024)
+	maxBindingEdges                = 1 << 20
+	maxBindingIntersections        = 1 << 19
+	maxBindingClauses              = 1 << 22
 )
 
 type modelViewerLoadBudget struct {

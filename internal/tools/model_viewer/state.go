@@ -115,7 +115,7 @@ func configureModelViewerState(
 	if clip, ok := modelViewerShapeWaveClip(transport.Meshes); ok {
 		animations = append(animations, clip)
 	}
-	stateRules := extractModelViewerDirectStateRules(allSections, defaults)
+	stateRules := collectModelViewerPresentRules(allSections, defaults, bindings)
 	variables := prependModelViewerShapeVariables(
 		buildModelViewerDirectVariables(allSections, bindings, defaults),
 		prepared.shapeKeys,
@@ -265,6 +265,15 @@ func trackModelViewerPersistedSelectors(sections []modINISection, tracked map[st
 			}
 		})
 	}
+	for name := range modelViewerPersistedVariables(sections) {
+		if !runtime[name] {
+			tracked[name] = true
+		}
+	}
+}
+
+func modelViewerPersistedVariables(sections []modINISection) map[string]bool {
+	persisted := make(map[string]bool)
 	for _, section := range sections {
 		if !strings.EqualFold(section.Header, "Constants") {
 			continue
@@ -276,14 +285,12 @@ func trackModelViewerPersistedSelectors(sections []modINISection, tracked map[st
 				continue
 			}
 			first, second := strings.ToLower(fields[0]), strings.ToLower(fields[1])
-			if (first != "global" || second != "persist") && (first != "persist" || second != "global") {
-				continue
-			}
-			if name := modelViewerNormalizeKey(fields[2]); !runtime[name] {
-				tracked[name] = true
+			if first == "global" && second == "persist" || first == "persist" && second == "global" {
+				persisted[modelViewerNormalizeKey(fields[2])] = true
 			}
 		}
 	}
+	return persisted
 }
 
 func (t *ModelViewerTransport) GeometryVariesByFrame(frames []ModelViewerAnimationFrame) bool {

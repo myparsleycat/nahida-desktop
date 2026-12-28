@@ -107,13 +107,14 @@ type zzmiTexcoordMaterial struct {
 	textures []modelViewerDirectTextureAssignment
 }
 
-func collectZZMITexcoordMaterial(state *modelViewerSymbolicSectionState) (zzmiTexcoordMaterial, bool) {
+func collectZZMITexcoordMaterial(state *modelViewerSymbolicSectionState) (zzmiTexcoordMaterial, bool, error) {
 	bindings := state.bufferAssignments("vb1")
 	if len(bindings) == 0 {
-		return zzmiTexcoordMaterial{}, false
+		return zzmiTexcoordMaterial{}, false, nil
 	}
 	material := zzmiTexcoordMaterial{}
-	for _, texture := range modelViewerSymbolicTextureHistory(state, modelViewerDNFTrue()) {
+	diagram := newBindingDiagram()
+	for _, texture := range diagram.textureHistory(state.textures, bindingTrue) {
 		if texture.textureSlot >= 0 && zzmiOriginalRoles[texture.role] != "" {
 			material.textures = append(material.textures, texture)
 		}
@@ -125,7 +126,7 @@ func collectZZMITexcoordMaterial(state *modelViewerSymbolicSectionState) (zzmiTe
 			material.buffers[key] = modelViewerDNFOr(material.buffers[key], binding.conditions)
 		}
 	}
-	return material, true
+	return material, true, diagram.err
 }
 
 func (material zzmiTexcoordMaterial) bind(

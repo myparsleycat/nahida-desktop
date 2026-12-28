@@ -962,6 +962,37 @@ func TestModelViewerVariableGatingDoesNotUseEffectVariables(t *testing.T) {
 	}
 }
 
+func TestModelViewerPresentInitializesSelectionOnce(t *testing.T) {
+	t.Parallel()
+
+	sections := parseModINI(`[Constants]
+global persist $shoes = 0
+global persist $ready = 0
+[KeyShoes]
+type = cycle
+$shoes = 0,1,2
+[Present]
+if $ready == 0 || $shoes > 2
+$shoes = 2
+$ready = 1
+endif
+if $ready == 0
+$shoes = 0
+endif
+if $shoes == 1
+$heels = 1
+endif`)
+	viewer := ModelViewerTransport{DefaultState: make(map[string]any)}
+	configureModelViewerState(&viewer, &modelViewerPreparedGeometry{sections: sections}, true)
+	if got := viewer.ResolveState(nil)["shoes"]; modelViewerString(got) != "2" {
+		t.Fatalf("initial shoes = %v, want 2", got)
+	}
+	state := viewer.ResolveState(ApplyViewerVariableSelection(viewer.DefaultState, viewer.Variables[0], 1))
+	if modelViewerString(state["shoes"]) != "1" || modelViewerString(state["heels"]) != "1" {
+		t.Fatalf("selection after initialization = %v, want shoes and heels set to 1", state)
+	}
+}
+
 // A variable reaching what the viewer draws only through an effect or a [Present]
 // rule still changes the model, so it is listed with a preview.
 func TestConfigureModelViewerStatePreviewsEffectAndRuleOnlyVariables(t *testing.T) {

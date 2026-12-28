@@ -90,8 +90,51 @@ var (
 	}{})
 )
 
+// Variants from one draw share immutable texture slices. Intern their contents once
+// so equivalent histories from separate draws still compare equal.
+type textureHistoryRef struct {
+	first  *modelViewerDirectTextureAssignment
+	length int
+}
+
+type textureHistoryIDs struct {
+	bySlice map[textureHistoryRef]int
+	byValue map[string]int
+}
+
+func (ids textureHistoryIDs) id(textures []modelViewerDirectTextureAssignment) int {
+	if textures == nil {
+		return -1
+	}
+	if len(textures) == 0 {
+		return 0
+	}
+	ref := textureHistoryRef{&textures[0], len(textures)}
+	if id, ok := ids.bySlice[ref]; ok {
+		return id
+	}
+
+	var key modelViewerIdentityKey
+	for _, texture := range textures {
+		key.str(texture.role)
+		key.str(texture.resource)
+		key.str(texture.file)
+		key.num(texture.textureSlot)
+		key.flag(texture.authored)
+		key.dnf(texture.conditions)
+		key.flag(texture.borrowed)
+	}
+	id, ok := ids.byValue[string(key)]
+	if !ok {
+		id = len(ids.byValue) + 1
+		ids.byValue[string(key)] = id
+	}
+	ids.bySlice[ref] = id
+	return id
+}
+
 // modelViewerDirectDrawRecordIdentity keys the fields of record that tell draws apart, as their %#v would.
-func modelViewerDirectDrawRecordIdentity(record modelViewerDirectDrawRecord) string {
+func modelViewerDirectDrawRecordIdentity(record modelViewerDirectDrawRecord, histories textureHistoryIDs) string {
 	var key modelViewerIdentityKey
 	key.str(record.sectionName)
 	key.str(record.commandForm)
@@ -111,18 +154,8 @@ func modelViewerDirectDrawRecordIdentity(record modelViewerDirectDrawRecord) str
 	key.dnf(record.conditions)
 	key.num(int(math.Float32bits(record.offsetY)))
 	key.str(record.offsetVariants.identity())
-	for _, textures := range [][]modelViewerDirectTextureAssignment{record.textureHistory, record.slotTextures} {
-		key.length(textures == nil, len(textures))
-		for _, texture := range textures {
-			key.str(texture.role)
-			key.str(texture.resource)
-			key.str(texture.file)
-			key.num(texture.textureSlot)
-			key.flag(texture.authored)
-			key.dnf(texture.conditions)
-			key.flag(texture.borrowed)
-		}
-	}
+	key.num(histories.id(record.textureHistory))
+	key.num(histories.id(record.slotTextures))
 	for _, parameter := range record.matCapParameters {
 		key.num(int(parameter.Layer))
 		key.num(int(parameter.Parameter))
@@ -197,7 +230,7 @@ func isNonDiffusePsSlot(key, resource string) bool {
 		return false
 	}
 	slot := strings.TrimPrefix(normalizedKey, "pst")
-	return slot != "0" && !strings.Contains(strings.ToLower(resource), "diffuse")
+	return slot != "0" && !isModelViewerNamedDiffuse(resource)
 }
 
 func modelViewerTextureAssignment(key, value, sectionName string) (string, string, bool, bool) {
@@ -245,21 +278,21 @@ func modelViewerTextureAssignment(key, value, sectionName string) (string, strin
 			return "light_map", resource, false, true
 		case strings.Contains(lowerResource, "materialmap"):
 			return "material_map", resource, false, true
-		case strings.Contains(lowerResource, "diffuse") || strings.EqualFold(sectionRole, "Diffuse"):
+		case isModelViewerNamedDiffuse(lowerResource) || strings.EqualFold(sectionRole, "Diffuse"):
 			return "diffuse", resource, true, true
 		default:
 			return "", "", false, false
 		}
 	case normalizedKey == "pst0":
 		channel = "diffuse"
-		authored = strings.Contains(lowerResource, "diffuse")
+		authored = isModelViewerNamedDiffuse(lowerResource)
 	case strings.HasPrefix(normalizedKey, "pst"):
 		if strings.Contains(lowerResource, "normalmap") || strings.Contains(lowerResource, "lightmap") ||
 			strings.Contains(lowerResource, "materialmap") {
 			channel = classifyModelViewerTextureRole(resource)
 			return channel, resource, false, true
 		}
-		if strings.Contains(lowerResource, "diffuse") {
+		if isModelViewerNamedDiffuse(lowerResource) {
 			channel = "diffuse"
 			authored = true
 			break
@@ -296,10 +329,11 @@ func modelViewerSemanticTextureRole(key string) (string, bool) {
 }
 
 func dedupeModelViewerDirectDrawRecords(records []modelViewerDirectDrawRecord) []modelViewerDirectDrawRecord {
+	histories := textureHistoryIDs{bySlice: make(map[textureHistoryRef]int), byValue: make(map[string]int)}
 	seen := make(map[string]int)
 	output := make([]modelViewerDirectDrawRecord, 0, len(records))
 	for _, record := range records {
-		key := modelViewerDirectDrawRecordIdentity(record)
+		key := modelViewerDirectDrawRecordIdentity(record, histories)
 		if index, exists := seen[key]; exists {
 			output[index].copies++
 			continue
@@ -572,9 +606,10 @@ func completeModelViewerResolvedDraws(
 }
 
 func modelViewerHasGeometryGroup(
-	sections []modINISection, resources []modelViewerResource, profile ModelViewerMaterialProfile,
+	ctx context.Context, sections []modINISection, resources []modelViewerResource, profile ModelViewerMaterialProfile,
 ) bool {
 	records, _, err := collectModelViewerSymbolicDrawRecords(
+		ctx,
 		sections, modelViewerConditionVariables{defaults: collectModelViewerDefaultVariables(sections)}, profile,
 	)
 	if err != nil || len(records) == 0 {
@@ -640,7 +675,7 @@ func buildModelViewerDirectScannedMeshesPrepared(
 	timing *modelViewerMeshBuildTiming,
 ) ([]modelViewerDirectMesh, []ModelViewerStateRule, error) {
 	stageStartedAt := time.Now()
-	records, fallbackVB0, err := collectModelViewerSymbolicDrawRecords(sections, variables, profile)
+	records, fallbackVB0, err := collectModelViewerSymbolicDrawRecords(cache.ctx, sections, variables, profile)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -1737,7 +1772,11 @@ func collectModelViewerComponentBufferAssignments(
 			}
 			if collectMaterial && !state.explicitDraw {
 				if _, exists := zzmiTexcoords[key]; !exists {
-					if material, ok := collectZZMITexcoordMaterial(state); ok {
+					material, ok, err := collectZZMITexcoordMaterial(state)
+					if err != nil {
+						return nil, nil, nil, err
+					}
+					if ok {
 						zzmiTexcoords[key] = material
 					}
 				}

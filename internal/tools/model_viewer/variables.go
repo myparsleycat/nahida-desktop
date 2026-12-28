@@ -1,8 +1,10 @@
 package modelviewer
 
 import (
+	"math"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -153,10 +155,18 @@ func modelViewerDirectVariableMetadata(
 	return label, effects
 }
 
+type modelViewerNumericPool struct {
+	initial float64
+	writer  string
+	shared  bool
+	reset   bool
+}
+
 type modelViewerConditionVariables struct {
 	defaults map[string]any
 	aliases  map[string]ModelViewerDNF
 	domains  map[string][]any
+	pools    map[string]*modelViewerNumericPool
 }
 
 func buildModelViewerConditionVariables(
@@ -180,10 +190,51 @@ func buildModelViewerConditionVariables(
 			domains[key] = current
 		}
 	}
+	var pools map[string]*modelViewerNumericPool
+	for _, section := range sections {
+		if !strings.HasPrefix(strings.ToLower(section.Header), "pool") {
+			continue
+		}
+		value, err := strconv.ParseFloat(modelViewerSectionValue(section, "pool_variable_default_value"), 64)
+		if err != nil || math.IsNaN(value) || math.IsInf(value, 0) {
+			continue
+		}
+		if pools == nil {
+			pools = make(map[string]*modelViewerNumericPool)
+		}
+		pools[modelViewerNormalizeKey(section.Header)] = &modelViewerNumericPool{initial: value}
+	}
+	if len(pools) != 0 {
+		for _, section := range sections {
+			modelViewerSectionAssignments(section, func(key, value string) {
+				name, index, indexed := strings.Cut(key, "[")
+				if !indexed || !strings.HasPrefix(name, "$") || !strings.HasSuffix(index, "]") {
+					return
+				}
+				pool := pools[unscopedModelViewerVariable(modelViewerNormalizeKey(name))]
+				if pool == nil {
+					return
+				}
+				if strings.EqualFold(section.Header, "Present") &&
+					strings.TrimSpace(strings.TrimSuffix(index, "]")) == "*" {
+					if reset, err := strconv.ParseFloat(value, 64); err == nil && reset == pool.initial {
+						pool.reset = true
+						return
+					}
+				}
+				if pool.writer != "" && pool.writer != section.Name ||
+					!strings.EqualFold(section.Header, "TextureOverride") {
+					pool.shared = true
+				}
+				pool.writer = section.Name
+			})
+		}
+	}
 	return modelViewerConditionVariables{
 		defaults: input.defaults,
 		aliases:  buildModelViewerBoolAliases(sections, domains),
 		domains:  domains,
+		pools:    pools,
 	}
 }
 

@@ -35,6 +35,131 @@ func TestModelViewerSymbolicLongFrameChain(t *testing.T) {
 	}
 }
 
+func TestModelViewerTextureAlternatives(t *testing.T) {
+	t.Parallel()
+
+	var terms []string
+	for i := range 18 {
+		terms = append(terms, fmt.Sprintf("($a%d == 1 && $b%d == 1)", i, i))
+	}
+	sections := parseModINI(`[TextureOverrideBody]
+vb0 = ResourcePos
+ib = ResourceIB
+if ` + strings.Join(terms, " || ") + `
+ps-t0 = ResourceDiffuse
+endif
+drawindexed = 3,0,0
+if $show
+drawindexed = 3,3,0
+endif
+[ResourceDiffuse]
+filename = Body.dds`)
+	records, err := collectModelViewerDirectDrawRecords(sections, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(records) != 2 {
+		t.Fatalf("draws = %d, want 2", len(records))
+	}
+	for _, record := range records {
+		if len(record.textureHistory) != 1 {
+			t.Fatalf("texture history = %v", record.textureHistory)
+		}
+		when := record.textureHistory[0].conditions
+		state := map[string]string{"a17": "1", "b17": "1", "show": "1"}
+		if !modelViewerDNFSatisfied(when, state) {
+			t.Fatal("last matching pair should select texture")
+		}
+		state["a17"] = "0"
+		if modelViewerDNFSatisfied(when, state) {
+			t.Fatal("partial match selected texture")
+		}
+	}
+}
+
+func TestModelViewerPoolDrawGuards(t *testing.T) {
+	t.Parallel()
+
+	for _, test := range []struct{ name, setup, index string }{
+		{"assigned index", "[TextureOverrideBody]\n$i = 1\n$PoolReady[$i] = 1", "1"},
+		{"external write", "[TextureOverrideDetect]\n$PoolReady[$instance] = 1\n[TextureOverrideBody]", "$instance"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+
+			sections := parseModINI(`[PoolReady]
+pool_variable_default_value = 0
+` + test.setup + `
+handling = skip
+vb0 = ResourcePos
+ib = ResourceIB
+if $PoolReady[` + test.index + `] == 1
+drawindexed = 3,0,0
+endif`)
+			records, err := collectModelViewerDirectDrawRecords(sections, nil)
+			if err != nil || len(records) != 1 {
+				t.Fatalf("draws = %d, error = %v, want one possible draw", len(records), err)
+			}
+		})
+	}
+}
+
+func TestModelViewerPoolSelectedAccessory(t *testing.T) {
+	t.Parallel()
+
+	sections := parseModINI(`[Constants]
+global persist $edit = 1
+global persist $hide = 0
+global persist $alternate = 0
+[KeyAccessory]
+type = cycle
+$hide = 0, 1
+[PoolObserved]
+pool_variable_default_value = -1
+[PoolChosen]
+pool_variable_default_value = 0
+[CommandListSelect]
+$PoolChosen[$id] = $PoolObserved[$id]
+if $PoolChosen[$id] < 0
+$PoolChosen[$id] = $edit
+endif
+local $other = $PoolChosen[$id] != $edit
+if $other
+$hidden = $alternate
+else
+$hidden = $hide
+endif
+[TextureOverrideBody]
+ib = ResourceIB
+vb0 = ResourcePos
+if $enabled
+run = CommandListSelect
+if $hidden
+drawindexed = 3, 0, 0
+else
+drawindexed = 3, 3, 0
+endif
+endif`)
+	sections, _ = scopeModelViewerSections(sections, 1, "", "")
+	records, err := collectModelViewerDirectDrawRecords(sections, collectModelViewerDefaultVariables(sections))
+	if err != nil {
+		t.Fatal(err)
+	}
+	hide := modelViewerScopeToken(1, "hide")
+	for value, want := range []int{3, 0} {
+		var got []int
+		for _, record := range records {
+			when := normalizeModelViewerDNFWithTracked(record.conditions, map[string]bool{hide: true})
+			if modelViewerDNFSatisfied(when, map[string]string{hide: fmt.Sprint(value)}) {
+				got = append(got, record.draw.StartIndex)
+			}
+		}
+		if !reflect.DeepEqual(got, []int{want}) {
+			t.Fatalf("hide = %d: draws = %v, want [%d]", value, got, want)
+		}
+	}
+}
+
 func TestModelViewerSymbolicDerivedBodySelector(t *testing.T) {
 	t.Parallel()
 
@@ -254,6 +379,83 @@ endif
 	}
 }
 
+func TestModelViewerSymbolicPairedBufferOverrides(t *testing.T) {
+	t.Parallel()
+
+	var ini strings.Builder
+	ini.WriteString("[TextureOverrideBody]\nib = ResourceIB\nvb0 = ResourcePosBase\nvb1 = ResourceUVBase\n")
+
+	// Eight independent pairs give 256 alternatives for the condition that keeps the base buffers.
+	for i := range 8 {
+		fmt.Fprintf(&ini, "if $a%[1]d == 1 && $b%[1]d == 1\nvb0 = ResourcePos%[1]d\nvb1 = ResourceUV%[1]d\nendif\n", i)
+	}
+	ini.WriteString("drawindexed = 3, 0, 0\n")
+	records, err := collectModelViewerDirectDrawRecords(parseModINI(ini.String()), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		state map[string]string
+		want  string
+	}{
+		{map[string]string{"a0": "1", "b1": "1"}, "Base"},
+		{map[string]string{"a0": "1", "b0": "1", "a7": "1"}, "0"},
+		{map[string]string{"a0": "1", "b0": "1", "a7": "1", "b7": "1"}, "7"},
+	} {
+		var got []modelViewerDirectBufferState
+		for _, record := range records {
+			if modelViewerDNFSatisfied(record.conditions, tc.state) {
+				got = append(got, record.state)
+			}
+		}
+		want := modelViewerDirectBufferState{ib: "IB", vb0: "Pos" + tc.want, vb1: "UV" + tc.want}
+		if len(got) != 1 || got[0] != want {
+			t.Errorf("state %v: got %v, want only %v", tc.state, got, want)
+		}
+	}
+}
+
+func TestModelViewerAccessoryRestoresBuffers(t *testing.T) {
+	t.Parallel()
+
+	sections := parseModINI(`[TextureOverrideBody]
+ib = ResourceBody
+vb0 = ResourcePos
+vb2 = ResourceUV
+if $accessory
+ResourceSavedIB = ref ib
+ResourceSavedUV = ref vb2
+ib = ResourceAccessory
+vb2 = ResourceTrim
+ps-t0 = ref ResourceTrimNormal
+ps-t3 = ref ResourceTrimAlbedo
+drawindexed = 3, 0, 0
+ib = ref ResourceSavedIB
+vb2 = ref ResourceSavedUV
+endif
+drawindexed = 3, 3, 0
+[ResourceTrimNormal]
+filename = Normal.dds
+[ResourceTrimAlbedo]
+filename = Albedo.dds`)
+	records, err := collectModelViewerDirectDrawRecords(sections, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, record := range records {
+		if record.draw.StartIndex == 0 {
+			if len(record.textureHistory) != 1 || record.textureHistory[0].resource != "TrimAlbedo" {
+				t.Errorf("accessory textures = %v, want TrimAlbedo", record.textureHistory)
+			}
+		} else if record.state.ib != "Body" || record.state.vb2 != "UV" {
+			t.Errorf("restored buffers = %v, want Body and UV", record.state)
+		}
+	}
+	if len(records) != 2 {
+		t.Fatalf("got %d draws, want one accessory and one body", len(records))
+	}
+}
+
 func TestModelViewerSymbolicBufferWritesPreserveDrawSnapshots(t *testing.T) {
 	sections := parseModINI(`[TextureOverrideBody]
 vb0 = ResourcePos
@@ -445,7 +647,13 @@ drawindexed = 3, 3, 0`)
 		lookup:    lookup,
 		variables: buildModelViewerConditionVariables(sections, modelViewerConditionVariables{}),
 	}
-	if err := ctx.scan(sections[0].Lines, full, nil, map[string]bool{"commandlistroot": true}); err != nil {
+	if err := ctx.scan(
+		t.Context(),
+		sections[0].Lines,
+		full,
+		nil,
+		map[string]bool{"commandlistroot": true},
+	); err != nil {
 		t.Fatal(err)
 	}
 	resources, _, err := newModelViewerSymbolicRootScanner(

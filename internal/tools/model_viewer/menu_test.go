@@ -20,6 +20,59 @@ $dress = 0, 1, 2`)
 	}
 }
 
+func TestModelViewerKeyAccessorySelectors(t *testing.T) {
+	t.Parallel()
+
+	sections := parseModINI(`[Constants]
+global persist $style = 0
+global persist $fitted = 1
+global persist $metal = 0
+global persist $ribbon = 0
+global $cache = -1
+[KeyPair]
+run = CommandListPair
+[CommandListPair]
+$metal = 1 - $metal
+$ribbon = 1 - $ribbon
+[KeyWarm]
+run = CommandListWarm
+[CommandListWarm]
+$style = 0
+$cache = 7
+[KeyCool]
+$style = 1
+$cache = -1
+[KeyFit]
+run = CommandListToggle
+[CommandListToggle]
+$fitted = 1 - $fitted
+$cache = -1`)
+	got := collectModelViewerBindingDomains(sections)
+	want := map[string][]any{
+		"style":  {float64(0), float64(1)},
+		"fitted": {float64(0), float64(1)},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("domains = %v, want %v", got, want)
+	}
+	viewer := ModelViewerTransport{DefaultState: make(map[string]any)}
+	configureModelViewerState(&viewer, &modelViewerPreparedGeometry{sections: sections}, true)
+	for _, variable := range viewer.Variables {
+		if variable.ID != "style" {
+			continue
+		}
+		state := viewer.DefaultState
+		for value, want := range []string{"7", "-1"} {
+			state = ApplyViewerVariableSelection(state, variable, value)
+			if modelViewerString(state["cache"]) != want {
+				t.Errorf("style %d: cache = %v, want %s", value, state["cache"], want)
+			}
+		}
+		return
+	}
+	t.Fatal("missing style selector")
+}
+
 func TestModelViewerSlotBindingsMergeKeyAndMenuValues(t *testing.T) {
 	sections := parseModINI(`[Constants]
 global persist $dress = 0

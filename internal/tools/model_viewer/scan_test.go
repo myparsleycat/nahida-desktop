@@ -25,7 +25,7 @@ func collectModelViewerDirectDrawRecords(
 ) ([]modelViewerDirectDrawRecord, error) {
 	profile, _ := matchModelViewerProfile(sections, "", false)
 	records, _, err := collectModelViewerSymbolicDrawRecords(
-		sections, modelViewerConditionVariables{defaults: variables}, profile,
+		context.Background(), sections, modelViewerConditionVariables{defaults: variables}, profile,
 	)
 	return records, err
 }

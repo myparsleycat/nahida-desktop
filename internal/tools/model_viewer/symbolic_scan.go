@@ -1,7 +1,9 @@
 package modelviewer
 
 import (
+	"context"
 	"fmt"
+	"iter"
 	"maps"
 	"math"
 	"regexp"
@@ -35,16 +37,6 @@ type modelViewerSymbolicAssignment struct {
 	textureSlot int
 }
 
-// modelViewerTextureResolution holds how a role's texture history resolves until the section assigns the role
-// again: in scoped by the key of the draw conditions resolved for, and in all for every state once unscoped is set.
-// all may be wrong in the states unsure selects.
-type modelViewerTextureResolution struct {
-	scoped   map[string][]modelViewerSymbolicAssignment
-	all      []modelViewerSymbolicAssignment
-	unsure   ModelViewerDNF
-	unscoped bool
-}
-
 type modelViewerSymbolicBranchFrame struct {
 	current      ModelViewerDNF
 	previous     ModelViewerDNF
@@ -63,20 +55,25 @@ func (f *modelViewerSymbolicBranchFrame) next(branch ModelViewerDNF) {
 	// Negating one branch at a time keeps a long chain of frame exclusions in one group.
 	// Materializing their union first would hit the alternative limit and discard later frames.
 	f.notSeen.negate(f.previous)
-	f.current = modelViewerDNFAnd(f.notSeen.result, branch)
+	f.current = absorbModelViewerDNF(modelViewerDNFAnd(f.notSeen.result, branch))
 	f.previous = branch
 }
 
+type savedBuffer struct {
+	slot       string
+	sequence   int
+	conditions ModelViewerDNF
+	history    []modelViewerSymbolicAssignment
+}
+
 type modelViewerSymbolicSectionState struct {
-	skipAssignments  map[string]float64
-	skipConditions   ModelViewerDNF
-	buffers          map[string][]modelViewerSymbolicAssignment
-	resolvedBuffers  map[string][]modelViewerSymbolicAssignment
-	textures         map[string][]modelViewerSymbolicAssignment
-	resolvedTextures map[string]modelViewerTextureResolution
-	// unsureTextures holds the roles whose history, resolved for every state, was unsure in every state. A history
-	// only grows, so their later histories are resolved per draw without trying that again.
-	unsureTextures        map[string]bool
+	skipAssignments       map[string]float64
+	skipConditions        ModelViewerDNF
+	buffers               map[string][]modelViewerSymbolicAssignment
+	savedBuffers          map[string]savedBuffer
+	resolvedBuffers       map[string][]modelViewerSymbolicAssignment
+	textures              map[string][]modelViewerSymbolicAssignment
+	diagram               *bindingDiagram
 	thisHistory           []modelViewerSymbolicAssignment
 	face                  *genshinFaceBindings
 	resolvedThis          []modelViewerSymbolicAssignment
@@ -167,13 +164,14 @@ func (s *modelViewerSymbolicRootScanner) scan(
 		state.face = &genshinFaceBindings{shaders: s.faceShaders}
 	}
 	visiting := map[string]bool{modelViewerNormalizeKey(section.Header + section.Name): true}
-	if err := ctx.scan(section.Lines, state, nil, visiting); err != nil {
+	if err := ctx.scan(context.Background(), section.Lines, state, nil, visiting); err != nil {
 		return nil, modelViewerConditionVariables{}, err
 	}
 	return state, variables, nil
 }
 
 func collectModelViewerSymbolicDrawRecords(
+	loadCtx context.Context,
 	sections []modINISection,
 	variables modelViewerConditionVariables,
 	profile ModelViewerMaterialProfile,
@@ -223,6 +221,7 @@ func collectModelViewerSymbolicDrawRecords(
 			walks:    walks,
 		}
 		if err := ctx.scan(
+			loadCtx,
 			section.Lines,
 			state,
 			nil,
@@ -240,6 +239,9 @@ func collectModelViewerSymbolicDrawRecords(
 				conditions = modelViewerDNFNot(state.nestedSkip)
 			}
 			records := ctx.implicitRecords(state, conditions)
+			if state.diagram != nil && state.diagram.err != nil {
+				return nil, nil, state.diagram.err
+			}
 			if len(records) > 0 {
 				ctx.draws += len(records)
 				if ctx.draws > maxModelViewerDraws {
@@ -270,7 +272,7 @@ func collectModelViewerSymbolicDrawRecords(
 		}
 		for _, run := range ctx.postRuns {
 			ctx.commandForm = run.commandForm
-			if err := ctx.scan([]string{run.line}, state, run.stack, run.visiting); err != nil {
+			if err := ctx.scan(loadCtx, []string{run.line}, state, run.stack, run.visiting); err != nil {
 				return nil, nil, err
 			}
 		}
@@ -302,16 +304,27 @@ func modelViewerNestedSectionName(key, value string) string {
 }
 
 func (c *modelViewerSymbolicScanContext) scan(
+	ctx context.Context,
 	lines []string,
 	state *modelViewerSymbolicSectionState,
 	stack []modelViewerSymbolicBranchFrame,
 	visiting map[string]bool,
 ) error {
 	stack = append([]modelViewerSymbolicBranchFrame(nil), stack...)
+	var conditions ModelViewerDNF
 	for lineIndex, raw := range lines {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		line := strings.TrimSpace(strings.SplitN(raw, ";", 2)[0])
 		if line == "" {
 			continue
+		}
+		hasPool := false
+		if c.variables.pools != nil && strings.Contains(line, "[") {
+			bound := c.bindPoolElements(line)
+			hasPool = bound != line
+			line = bound
 		}
 		lower := strings.ToLower(line)
 		switch {
@@ -322,6 +335,7 @@ func (c *modelViewerSymbolicScanContext) scan(
 			frame.seq = c.seq
 			frame.shaderFilter = modelViewerShaderFilterGuardRE.MatchString(line[3:])
 			frame.drawType = c.efmi && strings.Contains(lower, "draw_type")
+			conditions = nil
 			stack = append(stack, frame)
 			continue
 		case strings.HasPrefix(lower, "elif ") || strings.HasPrefix(lower, "else if "):
@@ -339,18 +353,21 @@ func (c *modelViewerSymbolicScanContext) scan(
 			// the DNF expansion limit and widen the surviving draw conditions.
 			branch = modelViewerDNFAnd(modelViewerSymbolicStackConditions(stack[:len(stack)-1]), branch)
 			frame := &stack[len(stack)-1]
+			conditions = nil
 			frame.next(branch)
 			frame.drawType = c.efmi && strings.Contains(lower, "draw_type")
 			continue
 		case lower == "else":
 			if len(stack) > 0 {
 				c.forgetAssignments(len(stack))
+				conditions = nil
 				stack[len(stack)-1].next(modelViewerDNFTrue())
 			}
 			continue
 		case lower == "endif":
 			if len(stack) > 0 {
 				c.forgetAssignments(len(stack))
+				conditions = nil
 				stack = stack[:len(stack)-1]
 			}
 			continue
@@ -375,7 +392,9 @@ func (c *modelViewerSymbolicScanContext) scan(
 				}
 			}
 		}
-		conditions := modelViewerSymbolicStackConditions(stack)
+		if conditions == nil {
+			conditions = modelViewerSymbolicStackConditions(stack)
+		}
 		sequence := modelViewerSymbolicStackSequence(stack)
 		if len(conditions) == 0 {
 			continue
@@ -395,13 +414,30 @@ func (c *modelViewerSymbolicScanContext) scan(
 			}
 		}
 		assignmentKey := key
+		if (hasPool || c.matCap) && strings.HasPrefix(strings.ToLower(key), "local ") {
+			assignmentKey = strings.TrimSpace(key[6:])
+			name := modelViewerNormalizeKey(assignmentKey)
+			previous, exists := c.derived[name]
+			literal, assigned := c.assigned[name]
+			delete(c.derived, name)
+			delete(c.assigned, name)
+			defer func() {
+				if exists {
+					c.derived[name] = previous
+				} else {
+					delete(c.derived, name)
+				}
+				if assigned {
+					c.assigned[name] = literal
+				} else {
+					delete(c.assigned, name)
+				}
+			}()
+		}
 		if c.matCap {
-			if strings.HasPrefix(strings.ToLower(key), "local ") {
-				assignmentKey = strings.TrimSpace(key[6:])
-			}
 			c.assignMatCapParameter(state, assignmentKey, value, conditions)
 		}
-		c.recordAssignment(assignmentKey, value, len(stack), conditions)
+		c.recordAssignment(assignmentKey, value, len(stack), conditions, hasPool)
 		if state.face != nil && strings.EqualFold(value, "copy this") {
 			state.face.copyThis(modelViewerResourceToken(key), conditions)
 		}
@@ -469,14 +505,18 @@ func (c *modelViewerSymbolicScanContext) scan(
 					c.commandForm = match[1]
 				}
 			}
-			if err := c.scan(section.Lines, state, stack, next); err != nil {
+			if err := c.scan(ctx, section.Lines, state, stack, next); err != nil {
 				return err
 			}
 			c.commandForm = previousForm
 			c.forgetAssignments(len(stack) + 1)
 			continue
 		}
-		switch strings.ToLower(key) {
+		slot := strings.ToLower(key)
+		if !c.resourcesOnly && state.restoreBuffer(slot, value, sequence, conditions) {
+			continue
+		}
+		switch slot {
 		case "handling":
 			if strings.EqualFold(value, "skip") {
 				if len(visiting) > 1 {
@@ -558,6 +598,9 @@ func (c *modelViewerSymbolicScanContext) scan(
 			}
 			if !c.resourcesOnly {
 				state.draws = append(state.draws, c.snapshotRecords(state, draw, draw.Auto, conditions, stack)...)
+				if state.diagram.err != nil {
+					return state.diagram.err
+				}
 			}
 		case `resource\rabbitfx\fxmap`:
 			state.assignRabbitFXMap(value, conditions, sequence)
@@ -622,7 +665,6 @@ func (c *modelViewerSymbolicScanContext) scan(
 				}
 				state.rabbitFXPending = state.rabbitFXPending ||
 					strings.HasPrefix(modelViewerNormalizeKey(key), "resourcerabbitfx")
-				delete(state.resolvedTextures, role)
 				state.textures[role] = append(
 					state.textures[role],
 					modelViewerSymbolicAssignment{
@@ -712,7 +754,6 @@ func (s *modelViewerSymbolicSectionState) assignRabbitFXMap(value string, condit
 }
 
 func (s *modelViewerSymbolicSectionState) appendTexture(role string, assignment modelViewerSymbolicAssignment) {
-	delete(s.resolvedTextures, role)
 	s.textures[role] = append(s.textures[role], assignment)
 }
 
@@ -752,10 +793,15 @@ func (c *modelViewerSymbolicScanContext) parseCondition(expression string) Model
 		assigned: c.assigned,
 		derived:  c.derived,
 	}
-	return parser.parseOr()
+	return absorbModelViewerDNF(parser.parseOr())
 }
 
-func (c *modelViewerSymbolicScanContext) recordAssignment(key, value string, depth int, conditions ModelViewerDNF) {
+func (c *modelViewerSymbolicScanContext) recordAssignment(
+	key, value string,
+	depth int,
+	conditions ModelViewerDNF,
+	hasPool bool,
+) {
 	match := modelViewerDNFBareRE.FindStringSubmatch(key)
 	if match == nil {
 		return
@@ -764,7 +810,11 @@ func (c *modelViewerSymbolicScanContext) recordAssignment(key, value string, dep
 	literal, err := strconv.ParseFloat(value, 64)
 	_, derived := c.derived[variable]
 	if err != nil || derived {
-		c.recordDerivedAssignment(variable, value, conditions)
+		var fallback map[string]any
+		if hasPool {
+			fallback = c.variables.defaults
+		}
+		c.recordDerivedAssignment(variable, value, conditions, fallback)
 	}
 	if err != nil {
 		delete(c.assigned, variable)
@@ -780,6 +830,39 @@ func (c *modelViewerSymbolicScanContext) forgetAssignments(depth int) {
 	maps.DeleteFunc(c.assigned, func(_ string, assigned modelViewerAssignedValue) bool {
 		return assigned.depth >= depth
 	})
+}
+
+// A ref saved and restored in the same branch brackets temporary bindings.
+// Retain the original history so copying it cannot widen its conditions.
+func (s *modelViewerSymbolicSectionState) restoreBuffer(
+	slot, value string,
+	sequence int,
+	conditions ModelViewerDNF,
+) bool {
+	delete(s.savedBuffers, slot)
+	if len(value) < 5 || !strings.EqualFold(value[:4], "ref ") {
+		return false
+	}
+	source := strings.ToLower(strings.TrimSpace(value[4:]))
+	if strings.HasPrefix(slot, "resource") {
+		switch source {
+		case "ib", "vb0", "vb1", "vb2", "vb4":
+			if len(s.buffers[source]) != 0 {
+				if s.savedBuffers == nil {
+					s.savedBuffers = make(map[string]savedBuffer)
+				}
+				s.savedBuffers[slot] = savedBuffer{source, sequence, conditions, slices.Clip(s.buffers[source])}
+			}
+		}
+		return false
+	}
+	saved, ok := s.savedBuffers[source]
+	if !ok || saved.slot != slot || saved.sequence != sequence || !equalModelViewerDNF(saved.conditions, conditions) {
+		return false
+	}
+	s.buffers[slot] = saved.history
+	delete(s.resolvedBuffers, slot)
+	return true
 }
 
 // Copies through a compute UAV keep the input's bind-pose vertex addresses.
@@ -814,8 +897,10 @@ func (c *modelViewerSymbolicScanContext) copyBuffer(
 		delete(s.resolvedBuffers, key)
 		return
 	}
-	assignments := s.bufferAssignments(source)
-	if len(assignments) == 0 {
+	var assignments []modelViewerSymbolicAssignment
+	if history := s.buffers[source]; len(history) > 0 {
+		assignments, _ = s.walks.effective(history, conditions)
+	} else {
 		resource := modelViewerResourceToken(value)
 		if key == "vb0" && source != "vb0" {
 			resource = modelViewerTrimResourcePrefix(value)
@@ -868,12 +953,18 @@ func (c *modelViewerSymbolicScanContext) snapshotRecords(
 	drawConditions ModelViewerDNF,
 	stack []modelViewerSymbolicBranchFrame,
 ) []modelViewerDirectDrawRecord {
-	states := []modelViewerSymbolicBufferVariant{{conditions: cloneModelViewerDNF(drawConditions)}}
-	for _, slot := range []string{"ib", "vb0", "vb1", "vb2"} {
-		states = bindModelViewerBufferVariants(states, slot, state.bufferAssignments(slot), modelViewerDNFAnd)
+	if state.diagram == nil {
+		state.diagram = newBindingDiagram()
 	}
+	diagram := state.diagram
+	scope := diagram.compile(drawConditions)
+	states := diagram.buffers(state.buffers, scope)
+	if len(states) == 0 {
+		return nil
+	}
+
 	var textures, slotTextures []modelViewerDirectTextureAssignment
-	for _, assignment := range modelViewerSymbolicTextureHistory(state, drawConditions) {
+	for _, assignment := range diagram.textureHistory(state.textures, scope) {
 		if _, ok := modelViewerSlotTextureNumber(assignment.role); ok {
 			slotTextures = append(slotTextures, assignment)
 		} else {
@@ -900,34 +991,39 @@ func (c *modelViewerSymbolicScanContext) snapshotRecords(
 		return frame.shaderFilter
 	})
 	var blendBuffers []string
-	for _, assignment := range state.bufferAssignments("vb4") {
-		if len(modelViewerDNFAnd(drawConditions, assignment.conditions)) > 0 {
-			blendBuffers = append(blendBuffers, assignment.resource)
-		}
+	for assignment := range diagram.visible(state.buffers["vb4"], scope) {
+		blendBuffers = append(blendBuffers, assignment.resource)
 	}
+	slices.Reverse(blendBuffers)
+	otherState := diagram.otherStateTextures(state.textures, scope)
+
 	records := make([]modelViewerDirectDrawRecord, 0, len(states))
 	for _, variant := range states {
 		recordDraw := draw
 		recordDraw.IBResourceName = variant.state.ib
-		offsetY, offsetVariants := state.offsets.forDraw(variant.conditions)
+		conditions := drawConditions
+		if variant.scope != scope {
+			conditions = diagram.expand(variant.scope)
+		}
+		offsetY, offsetVariants := state.offsets.forDraw(conditions)
 		records = append(records, modelViewerDirectDrawRecord{
 			sectionName:      c.sectionName,
 			commandForm:      c.commandForm,
 			state:            variant.state,
 			blendBuffers:     blendBuffers,
-			textureHistory:   append([]modelViewerDirectTextureAssignment(nil), textures...),
+			textureHistory:   textures,
 			matCapParameters: matCapParameters,
-			slotTextures:     append([]modelViewerDirectTextureAssignment(nil), slotTextures...),
+			slotTextures:     slotTextures,
 			nonDiffuse:       append([]string(nil), state.nonDiffuse...),
-			otherState:       modelViewerSymbolicOtherStateTextures(state, drawConditions),
+			otherState:       otherState,
 			thisFiles:        thisFiles,
-			conditions:       cloneModelViewerDNF(variant.conditions),
+			conditions:       conditions,
 			offsetY:          offsetY,
 			offsetVariants:   offsetVariants,
 			draw:             recordDraw,
 			auto:             auto,
 			shaderFiltered:   shaderFiltered,
-			zzmiSkinTexture:  modelViewerDNFGroupsCover(state.zzmiSkinTexture, variant.conditions),
+			zzmiSkinTexture:  modelViewerDNFGroupsCover(state.zzmiSkinTexture, conditions),
 			foreignIB: len(state.buffers["ib"]) > 0 &&
 				modelViewerNormalizeKey(variant.state.ib) !=
 					modelViewerNormalizeKey(state.buffers["ib"][0].resource),
@@ -979,6 +1075,89 @@ func dropModelViewerCrossIBSourceDraws(records []modelViewerDirectDrawRecord) []
 	})
 }
 
+// visible walks writes newest first. A later write, including a clear, consumes
+// its part of the scope before any earlier write can use it.
+func (d *bindingDiagram) visible(
+	history []modelViewerSymbolicAssignment,
+	scope bindingCondition,
+) iter.Seq2[modelViewerSymbolicAssignment, bindingCondition] {
+	return func(yield func(modelViewerSymbolicAssignment, bindingCondition) bool) {
+		for _, write := range slices.Backward(history) {
+			if scope == bindingFalse || d.err != nil {
+				return
+			}
+			when := d.compile(write.conditions)
+			hit := d.and(scope, when)
+			if hit == bindingFalse {
+				continue
+			}
+			if !yield(write, hit) {
+				return
+			}
+			scope = d.and(scope, ^when)
+		}
+	}
+}
+
+type boundBuffers struct {
+	state modelViewerDirectBufferState
+	scope bindingCondition
+}
+
+func (d *bindingDiagram) buffers(
+	history map[string][]modelViewerSymbolicAssignment,
+	scope bindingCondition,
+) []boundBuffers {
+	variants := []boundBuffers{{scope: scope}}
+	for _, slot := range []string{"ib", "vb0", "vb1", "vb2"} {
+		if len(history[slot]) == 0 {
+			continue
+		}
+		var next []boundBuffers
+		for _, variant := range variants {
+			// Different parent states cannot converge: each slot is assigned once.
+			start := len(next)
+			indices := make(map[string]int)
+			for write, hit := range d.visible(history[slot], variant.scope) {
+				if write.cleared && (slot == "ib" || slot == "vb0") {
+					continue
+				}
+				if index, ok := indices[write.resource]; ok {
+					next[index].scope = d.or(next[index].scope, hit)
+					continue
+				}
+				if len(next) >= maxModelViewerDraws {
+					d.err = infra.ContractError("Mod has too many conditional buffer combinations.")
+					return nil
+				}
+				state := variant.state
+				state.bind(slot, write.resource)
+				indices[write.resource] = len(next)
+				next = append(next, boundBuffers{state: state, scope: hit})
+			}
+			slices.Reverse(next[start:])
+		}
+		variants = next
+	}
+	return variants
+}
+
+func (s *modelViewerDirectBufferState) bind(slot, resource string) {
+	if resource == "" {
+		return
+	}
+	switch slot {
+	case "ib":
+		s.ib = resource
+	case "vb0":
+		s.vb0 = resource
+	case "vb1":
+		s.vb1 = resource
+	case "vb2":
+		s.vb2 = resource
+	}
+}
+
 type modelViewerSymbolicBufferVariant struct {
 	state      modelViewerDirectBufferState
 	conditions ModelViewerDNF
@@ -1006,18 +1185,7 @@ func bindModelViewerBufferVariants(
 			bound := variant
 			bound.conditions = conditions
 			// An empty resource keeps the slot in states with no applicable override.
-			if assignment.resource != "" {
-				switch slot {
-				case "ib":
-					bound.state.ib = assignment.resource
-				case "vb0":
-					bound.state.vb0 = assignment.resource
-				case "vb1":
-					bound.state.vb1 = assignment.resource
-				case "vb2":
-					bound.state.vb2 = assignment.resource
-				}
-			}
+			bound.state.bind(slot, assignment.resource)
 			next = append(next, bound)
 		}
 	}
@@ -1181,9 +1349,8 @@ func effectiveModelViewerSymbolicAssignmentsWithin(
 }
 
 // modelViewerAssignmentWalks keeps the conditions effectiveModelViewerSymbolicAssignmentsWithin resolved, which
-// depend only on scope and the conditions of the assignments, not on their resources. The texture roles of one draw,
-// such as a diffuse map with its normal and light maps, are usually assigned together, so their histories share
-// their conditions and each role would otherwise repeat the same walk. A nil cache resolves without keeping walks.
+// depend only on scope and the conditions of the assignments. Buffers copied together can share a walk.
+// A nil cache resolves without keeping walks.
 type modelViewerAssignmentWalks struct {
 	entries []modelViewerAssignmentWalk
 	next    int
@@ -1406,150 +1573,89 @@ func copyModelViewerDNFExact(dnf ModelViewerDNF) ModelViewerDNF {
 	return output
 }
 
-func modelViewerSymbolicTextureHistory(
-	state *modelViewerSymbolicSectionState,
-	drawConditions ModelViewerDNF,
+type boundTexture struct {
+	write modelViewerSymbolicAssignment
+	scope bindingCondition
+}
+
+func (d *bindingDiagram) textureHistory(
+	textures map[string][]modelViewerSymbolicAssignment,
+	scope bindingCondition,
 ) []modelViewerDirectTextureAssignment {
 	var output []modelViewerDirectTextureAssignment
-	scope := modelViewerDNFIdentity(drawConditions)
-	// Record dedupe compares texture lists in order, so roles must not follow map order.
-	for _, role := range slices.Sorted(maps.Keys(state.textures)) {
-		for _, assignment := range state.textureResolution(role, state.textures[role], scope, drawConditions) {
-			conditions := modelViewerDNFAnd(drawConditions, assignment.conditions)
-			if len(conditions) == 0 || assignment.resource == "" {
+	for _, role := range slices.Sorted(maps.Keys(textures)) {
+		history := textures[role]
+		var hits []boundTexture
+		if role == "diffuse" {
+			hits = d.diffuse(history, scope)
+		} else {
+			for write, hit := range d.visible(history, scope) {
+				if write.resource != "" {
+					hits = append(hits, boundTexture{write, hit})
+				}
+			}
+		}
+		for _, hit := range slices.Backward(hits) {
+			if hit.scope == bindingFalse {
 				continue
 			}
-			output = append(
-				output,
-				modelViewerDirectTextureAssignment{
-					role:        role,
-					resource:    assignment.resource,
-					textureSlot: assignment.textureSlot,
-					authored:    assignment.authored,
-					conditions:  conditions,
-				},
-			)
+			output = append(output, modelViewerDirectTextureAssignment{
+				role: role, resource: hit.write.resource, textureSlot: hit.write.textureSlot,
+				authored: hit.write.authored, conditions: d.expand(hit.scope),
+			})
 		}
 	}
 	return output
 }
 
-// textureResolution resolves the history of role for a draw whose conditions have the key scope. The first draw
-// after the role changes resolves only its own states, which stops early when it rebinds its textures right before
-// the draw. A draw with other conditions resolves every state once, and later draws reuse that unless they select a
-// state where it may be wrong; those draws resolve their own states. Draws with the same conditions always get the
-// same resolution, so that identical draws still merge.
-func (s *modelViewerSymbolicSectionState) textureResolution(
-	role string,
-	history []modelViewerSymbolicAssignment,
-	scope string,
-	drawConditions ModelViewerDNF,
-) []modelViewerSymbolicAssignment {
-	resolution := s.resolvedTextures[role]
-	if assignments, ok := resolution.scoped[scope]; ok {
-		return assignments
-	}
-	if s.resolvedTextures == nil {
-		s.resolvedTextures = make(map[string]modelViewerTextureResolution)
-	}
-
-	if len(resolution.scoped) > 0 && !resolution.unscoped && !s.unsureTextures[role] {
-		resolution.all, resolution.unsure = resolveModelViewerTextureRole(role, history, modelViewerDNFTrue(), s.walks)
-		resolution.unscoped = true
-		s.resolvedTextures[role] = resolution
-		if modelViewerDNFIsTrue(resolution.unsure) {
-			if s.unsureTextures == nil {
-				s.unsureTextures = make(map[string]bool)
-			}
-			s.unsureTextures[role] = true
-		}
-	}
-	if resolution.unscoped && !modelViewerDNFIntersects(drawConditions, resolution.unsure) {
-		return resolution.all
-	}
-
-	assignments, _ := resolveModelViewerTextureRole(role, history, drawConditions, s.walks)
-	if resolution.scoped == nil {
-		resolution.scoped = make(map[string][]modelViewerSymbolicAssignment)
-	}
-	resolution.scoped[scope] = assignments
-	s.resolvedTextures[role] = resolution
-	return assignments
-}
-
-func resolveModelViewerTextureRole(
-	role string,
-	history []modelViewerSymbolicAssignment,
-	scope ModelViewerDNF,
-	walks *modelViewerAssignmentWalks,
-) (assignments []modelViewerSymbolicAssignment, unsure ModelViewerDNF) {
-	if role == "diffuse" {
-		return effectiveModelViewerDiffuseAssignments(history, scope, walks)
-	}
-	return walks.effective(history, scope)
-}
-
-func effectiveModelViewerDiffuseAssignments(
-	history []modelViewerSymbolicAssignment,
-	scope ModelViewerDNF,
-	walks *modelViewerAssignmentWalks,
-) (assignments []modelViewerSymbolicAssignment, unsure ModelViewerDNF) {
+func (d *bindingDiagram) diffuse(history []modelViewerSymbolicAssignment, scope bindingCondition) []boundTexture {
 	bySlot := make(map[int][]modelViewerSymbolicAssignment)
-	for _, assignment := range history {
-		if assignment.resource == "" {
+	for _, write := range history {
+		if write.resource == "" {
 			// Releasing a material clears every bound slot under these conditions.
 			for slot := range bySlot {
-				bySlot[slot] = append(bySlot[slot], assignment)
+				bySlot[slot] = append(bySlot[slot], write)
 			}
-			continue
+		} else {
+			bySlot[write.textureSlot] = append(bySlot[write.textureSlot], write)
 		}
-		bySlot[assignment.textureSlot] = append(bySlot[assignment.textureSlot], assignment)
 	}
 
-	// A slot resolution is wrong only inside its unsure states, so the final resolution below is right outside them.
-	var candidates []modelViewerSymbolicAssignment
-	unsure = modelViewerDNFFalse()
-	// Slot order decides between candidates the sort below keeps equal, so it must not follow map order.
+	var candidates []boundTexture
 	for _, slot := range slices.Sorted(maps.Keys(bySlot)) {
-		effective, slotUnsure := walks.effective(bySlot[slot], scope)
-		unsure = modelViewerDNFOr(unsure, slotUnsure)
-		for _, assignment := range effective {
-			if assignment.resource != "" {
-				candidates = append(candidates, assignment)
+		for write, hit := range d.visible(bySlot[slot], scope) {
+			if write.resource != "" {
+				candidates = append(candidates, boundTexture{write, hit})
 			}
 		}
 	}
 
-	// Shader slots coexist: a named diffuse beats inferred ps-t0, then semantic
-	// bindings and lower slots take precedence over auxiliary effect textures.
+	// Shader slots coexist. Authored diffuse maps win, then semantic bindings and lower slots.
 	sort.SliceStable(candidates, func(i, j int) bool {
-		if candidates[i].authored != candidates[j].authored {
-			return !candidates[i].authored
-		}
-		return candidates[i].textureSlot > candidates[j].textureSlot
+		return candidates[i].write.authored && !candidates[j].write.authored
 	})
-	assignments, candidatesUnsure := walks.effective(candidates, scope)
-	return assignments, modelViewerDNFOr(unsure, candidatesUnsure)
+	for i, candidate := range candidates {
+		candidates[i].scope = d.and(scope, candidate.scope)
+		scope = d.and(scope, ^candidate.scope)
+	}
+	return candidates
 }
 
-// modelViewerSymbolicOtherStateTextures lists resources the section binds only
-// in states where this draw does not run.
-func modelViewerSymbolicOtherStateTextures(
-	state *modelViewerSymbolicSectionState,
-	drawConditions ModelViewerDNF,
+func (d *bindingDiagram) otherStateTextures(
+	textures map[string][]modelViewerSymbolicAssignment,
+	scope bindingCondition,
 ) []string {
 	var output []string
-	// Once appendUniqueModelViewer has seen a resource, it leaves output unchanged for it, so later assignments of
-	// the resource skip the intersection.
 	listed := make(map[string]bool)
-	for _, role := range slices.Sorted(maps.Keys(state.textures)) {
-		for _, assignment := range state.textures[role] {
-			if assignment.resource == "" || listed[assignment.resource] ||
-				modelViewerDNFIntersects(drawConditions, assignment.conditions) {
+	for _, role := range slices.Sorted(maps.Keys(textures)) {
+		for _, write := range textures[role] {
+			name := strings.TrimSpace(write.resource)
+			key := modelViewerNormalizeKey(name)
+			if name == "" || listed[key] || d.and(scope, d.compile(write.conditions)) != bindingFalse {
 				continue
 			}
-			output = appendUniqueModelViewer(output, assignment.resource)
-			listed[assignment.resource] = true
+			output = append(output, name)
+			listed[key] = true
 		}
 	}
 	return output
@@ -1572,6 +1678,9 @@ func modelViewerSymbolicStackConditions(stack []modelViewerSymbolicBranchFrame) 
 	conditions := modelViewerDNFTrue()
 	for _, frame := range stack {
 		conditions = modelViewerDNFAnd(conditions, frame.current)
+		if len(conditions) > 1 {
+			conditions = absorbModelViewerDNF(conditions)
+		}
 		if len(conditions) == 0 {
 			break
 		}
