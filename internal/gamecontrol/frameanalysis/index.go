@@ -12,6 +12,8 @@ import (
 )
 
 type Draw struct {
+	pass          *passData
+	list          string
 	ID            string    `json:"id"`
 	Frame         uint32    `json:"frame"`
 	Number        uint32    `json:"number"`
@@ -52,6 +54,7 @@ type File struct {
 }
 
 type Binding struct {
+	view         string
 	Draw         string         `json:"draw"`
 	Slot         string         `json:"slot"`
 	Hash         string         `json:"hash,omitempty"`
@@ -80,6 +83,7 @@ type LogRange struct {
 }
 
 type Index struct {
+	owners        map[string]string
 	API           string
 	BindingIssues []string
 	LogBytes      int64
@@ -285,11 +289,43 @@ func (index *Index) addHash(key string, draw int) {
 }
 
 func (index *Index) Finalize() error {
-	total := 0
-	for i, d := range index.Draws {
-		total += len(d.Bindings)
-		if total > 150000 || len(d.Bindings) > 1024 {
+	remaining := 150000
+	for i := range index.Draws {
+		remaining -= len(index.Draws[i].Bindings)
+		if remaining < 0 || len(index.Draws[i].Bindings) > 1024 {
 			return errLarge
+		}
+	}
+
+	// Optional metadata must never displace the log or attached files.
+	slots := make(map[string]int)
+	truncated := false
+	for i := range index.Draws {
+		d := &index.Draws[i]
+		if d.pass != nil && len(d.pass.views) > 0 {
+			clear(slots)
+			for j := range d.Bindings {
+				slots[d.Bindings[j].Slot] = j
+			}
+			for _, v := range d.pass.views {
+				if v.Slot == "skin" {
+					continue
+				}
+				j, ok := slots[v.Slot]
+				if !ok {
+					if remaining == 0 || len(d.Bindings) >= 1024 {
+						truncated = true
+						continue
+					}
+					remaining--
+					j = len(d.Bindings)
+					d.Bindings = append(d.Bindings, Binding{Draw: d.ID, Slot: v.Slot})
+				}
+				b := &d.Bindings[j]
+				if v.Width != 0 && v.Height != 0 && (b.Width == 0 || strings.HasPrefix(v.Slot, "o")) {
+					b.Width, b.Height, b.Format = v.Width, v.Height, v.Format
+				}
+			}
 		}
 		slices.SortFunc(d.Bindings, func(a, b Binding) int { return strings.Compare(a.Slot, b.Slot) })
 		for _, b := range d.Bindings {
@@ -302,19 +338,24 @@ func (index *Index) Finalize() error {
 			}
 		}
 	}
+	if truncated {
+		index.BindingIssues = append(index.BindingIssues, "PASS_BINDING_LIMIT")
+	}
 	return nil
 }
 
 type Query struct {
-	Frame  uint32  `json:"frame,omitempty" jsonschema:"Capture-relative frame, one based"`
-	Draw   string  `json:"draw,omitempty" jsonschema:"Exact draw ID from search results"`
-	Kind   string  `json:"kind,omitempty" jsonschema:"Exact call name such as DrawIndexed or Dispatch"`
-	Origin string  `json:"origin,omitempty" jsonschema:"game or mod"`
-	Shader string  `json:"shader,omitempty" jsonschema:"Hexadecimal shader hash (16 digits)"`
-	Hash   string  `json:"hash,omitempty" jsonschema:"Hexadecimal buffer or texture hash (8 digits), including the original hash"`
-	Slot   string  `json:"slot,omitempty" jsonschema:"Binding such as ps-t0, vs-cb0, cs-u0, ib, vb0, o0 or oD"`
-	Index  *uint32 `json:"index,omitempty" jsonschema:"Require an index range containing this position"`
-	Vertex *uint32 `json:"vertex,omitempty" jsonschema:"Require a non-indexed vertex range containing this position"`
+	FirstDraw uint32  `json:"first_draw,omitempty" jsonschema:"Inclusive one-based lower bound per frame"`
+	LastDraw  uint32  `json:"last_draw,omitempty" jsonschema:"Inclusive one-based upper bound per frame"`
+	Frame     uint32  `json:"frame,omitempty" jsonschema:"Capture-relative frame, one based"`
+	Draw      string  `json:"draw,omitempty" jsonschema:"Exact draw ID from search results"`
+	Kind      string  `json:"kind,omitempty" jsonschema:"Exact call name such as DrawIndexed or Dispatch"`
+	Origin    string  `json:"origin,omitempty" jsonschema:"game or mod"`
+	Shader    string  `json:"shader,omitempty" jsonschema:"Hexadecimal shader hash (16 digits)"`
+	Hash      string  `json:"hash,omitempty" jsonschema:"Hexadecimal buffer or texture hash (8 digits), including the original hash"`
+	Slot      string  `json:"slot,omitempty" jsonschema:"Binding such as ps-t0, vs-cb0, cs-u0, ib, vb0, o0 or oD"`
+	Index     *uint32 `json:"index,omitempty" jsonschema:"Require an index range containing this position"`
+	Vertex    *uint32 `json:"vertex,omitempty" jsonschema:"Require a non-indexed vertex range containing this position"`
 }
 
 func (q Query) Match(b Binding) bool {
@@ -332,6 +373,9 @@ func contains(start, count, point *uint32) bool {
 }
 
 func (q *Query) Normalize() error {
+	if q.LastDraw != 0 && q.FirstDraw > q.LastDraw {
+		return errors.New("INVALID_ARGUMENT: first_draw exceeds last_draw")
+	}
 	q.Hash = strings.ToLower(q.Hash)
 	q.Shader = strings.ToLower(q.Shader)
 	if q.Hash != hexValue(q.Hash, 8) || q.Shader != hexValue(q.Shader, 16) ||
@@ -363,7 +407,8 @@ func (index *Index) Search(ctx context.Context, q Query) ([]*Draw, error) {
 			i = index.byHash[key][pos]
 		}
 		d := &index.Draws[i]
-		if q.Draw != "" && d.ID != q.Draw || q.Frame != 0 && q.Frame != d.Frame ||
+		if d.Number < q.FirstDraw || q.LastDraw != 0 && d.Number > q.LastDraw ||
+			q.Draw != "" && d.ID != q.Draw || q.Frame != 0 && q.Frame != d.Frame ||
 			q.Kind != "" && !strings.EqualFold(q.Kind, d.Kind) ||
 			q.Origin != "" && q.Origin != d.Origin ||
 			!contains(d.FirstIndex, d.IndexCount, q.Index) ||

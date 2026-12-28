@@ -20,6 +20,7 @@ import (
 const captureLifetime = 30 * time.Minute
 
 type captureRecord struct {
+	owners map[string]string
 	lease
 	session  string
 	state    gamelink.AnalysisState
@@ -33,10 +34,43 @@ type Capture struct {
 	Expires time.Time
 }
 
-func (m *Monitor) rememberCapture(session string, job lease, state gamelink.AnalysisState) {
+func (m *Monitor) captureOwners(ctx context.Context, session, dir string) map[string]string {
+	if m.games.modLibrary == nil {
+		return nil
+	}
+	importer, err := m.sessionImporter(session)
+	if err != nil {
+		return nil
+	}
+	root, err := m.openCapture(ctx, session, dir)
+	if err != nil {
+		return nil
+	}
+	defer func() { _ = root.Close() }()
+	file, err := openResult(ctx, root, frameanalysis.PassFile)
+	if err != nil {
+		return nil
+	}
+	defer func() { _ = file.Close() }()
+	paths, err := frameanalysis.PassPaths(ctx, file)
+	if err != nil || len(paths) == 0 {
+		return nil
+	}
+	return m.games.modLibrary.CaptureOwners(ctx, importer, paths)
+}
+
+func (m *Monitor) rememberCapture(ctx context.Context, session string, job lease, state gamelink.AnalysisState) {
 	if !validDirectory(state.Directory, job.id) {
 		return
 	}
+	var owners map[string]string
+	if state.Phase == gamelink.AnalysisComplete || state.Phase == gamelink.AnalysisPartial {
+		owners = m.captureOwners(ctx, session, state.Directory)
+		if ctx.Err() != nil {
+			return
+		}
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.captures[session] != job || time.Now().After(job.expires) {
@@ -54,7 +88,7 @@ func (m *Monitor) rememberCapture(session string, job lease, state gamelink.Anal
 		}
 		delete(m.history, oldest.handle)
 	}
-	m.history[job.handle] = captureRecord{lease: job, session: session, state: state}
+	m.history[job.handle] = captureRecord{lease: job, session: session, state: state, owners: owners}
 }
 
 func (m *Monitor) Captures(ctx context.Context, owner, session string, handles []string) ([]Capture, error) {
@@ -211,6 +245,19 @@ func (m *Monitor) Index(ctx context.Context, owner, session, handle string) (*fr
 	}
 	for _, file := range files {
 		index.Attach(file.Name, file.Bytes)
+		if file.Name == frameanalysis.PassFile {
+			metadata, err := openResult(ctx, root, file.Name)
+			if err == nil {
+				err = index.LoadPasses(ctx, metadata, record.owners)
+				_ = metadata.Close()
+			}
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+			if err != nil {
+				index.BindingIssues = append(index.BindingIssues, "PASS_METADATA_UNAVAILABLE")
+			}
+		}
 		if file.Name == "bindings.jsonl" {
 			bindings, err := openResult(ctx, root, file.Name)
 			if err == nil {
@@ -221,7 +268,7 @@ func (m *Monitor) Index(ctx context.Context, owner, session, handle string) (*fr
 				return nil, ctx.Err()
 			}
 			if err != nil {
-				index.BindingIssues = []string{"BINDING_METADATA_UNAVAILABLE"}
+				index.BindingIssues = append(index.BindingIssues, "BINDING_METADATA_UNAVAILABLE")
 			}
 		}
 	}

@@ -151,7 +151,10 @@ func (m *Monitor) Analyse(
 			if previous.Phase < gamelink.AnalysisComplete || previous.Phase > gamelink.AnalysisCancelled {
 				return "", empty, errors.New("BUSY: previous capture is not finalized")
 			}
-			m.rememberCapture(session, capture, previous)
+			m.rememberCapture(ctx, session, capture, previous)
+			if err := ctx.Err(); err != nil {
+				return "", empty, err
+			}
 		}
 		capture = newLease(owner)
 	} else if cmd.Action == gamelink.AnalysisQuery && record.session == session && record.owned(owner, in.Capture) && time.Now().Before(record.expires) {
@@ -181,7 +184,10 @@ func (m *Monitor) Analyse(
 		m.captures[session] = capture
 		m.mu.Unlock()
 	} else if reply.Phase >= gamelink.AnalysisComplete && reply.Phase <= gamelink.AnalysisCancelled {
-		m.rememberCapture(session, capture, reply)
+		m.rememberCapture(ctx, session, capture, reply)
+		if err := ctx.Err(); err != nil {
+			return "", empty, err
+		}
 	}
 	return capture.handle, reply, nil
 }

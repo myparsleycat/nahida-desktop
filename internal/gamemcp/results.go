@@ -44,6 +44,33 @@ func (r *resources) catalog(ctx context.Context, owner string, in catalogQuery) 
 	return out, nil
 }
 
+type passSearch struct {
+	captureListing
+	Frame uint32 `json:"frame,omitempty" jsonschema:"Capture-relative frame, one based. Omit for all frames."`
+}
+
+func (r *resources) passes(ctx context.Context, owner string, in passSearch) (page[frameanalysis.Pass], error) {
+	idx, err := r.monitor.Index(ctx, owner, in.Session, in.Capture)
+	if err != nil {
+		return page[frameanalysis.Pass]{}, err
+	}
+	rows, err := idx.Passes(ctx, in.Frame)
+	if err != nil {
+		return page[frameanalysis.Pass]{}, err
+	}
+	return paginate(in.listing, rows, func(p frameanalysis.Pass) bool {
+		if in.matches(p.Kind, p.Pipeline) {
+			return true
+		}
+		for _, s := range p.Shaders {
+			if in.matches(s.Hash) {
+				return true
+			}
+		}
+		return false
+	})
+}
+
 type drawSearch struct {
 	captureListing
 	frameanalysis.Query
@@ -298,6 +325,14 @@ func (r *resources) bindResults(server *mcp.Server) {
 		"List finalized captures for this session, latest first. Up to 16 retained for 30 minutes while connected. Expiry removes access and leaves files in place.",
 		true,
 		r.catalog,
+	)
+	ownedTool(
+		r,
+		server,
+		"xxmi_summarize_passes",
+		"Start here for an unfamiliar capture. Summarize contiguous recorded passes, targets, leading shaders and dependencies. Filter by kind, pipeline or leading shader. Reuse frame, first_draw and last_draw in draw or binding search. Check inference evidence and INI versus confirmed mod counts. Links reflect recorded bindings. Missing data is unknown.",
+		true,
+		r.passes,
 	)
 	ownedTool(
 		r,

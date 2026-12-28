@@ -30,7 +30,7 @@ type Screen interface {
 
 type Controller struct {
 	data       *appdata.Store
-	modHashes  ModHashes
+	modLibrary ModLibrary
 	baselineMu sync.Mutex
 	faultMu    sync.Mutex
 	links      Links
@@ -41,8 +41,8 @@ type Controller struct {
 	writers    map[string]*writer
 }
 
-func (c *Controller) UseLibrary(data *appdata.Store, mods ModHashes) {
-	c.data, c.modHashes = data, mods
+func (c *Controller) UseLibrary(data *appdata.Store, mods ModLibrary) {
+	c.data, c.modLibrary = data, mods
 }
 
 type writer struct {

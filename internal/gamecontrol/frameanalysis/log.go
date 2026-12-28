@@ -75,6 +75,8 @@ func fields(b *Binding, values string) {
 			continue
 		}
 		switch k {
+		case "view":
+			b.view = strings.Clone(v)
 		case "first_constant", "num_constants":
 			if n, err := strconv.ParseUint(v, 10, 32); err == nil {
 				if k == "first_constant" {
@@ -271,7 +273,10 @@ func (p *parser) line(line string, start, end int64) error {
 		Frame:   number(frame),
 		Kind:    strings.Clone(name),
 		Origin:  "game",
-		Skipped: strings.Contains(body, ") skipped"),
+		Skipped: strings.Contains(body, ") skipped") || strings.HasPrefix(body, name+" skipped "),
+	}
+	if _, list, ok := strings.Cut(body, " list="); ok {
+		d.list = strings.Clone(list)
 	}
 	if mod {
 		d.Origin = "mod"

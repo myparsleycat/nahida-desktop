@@ -347,6 +347,26 @@ func TestCaptureAccess(t *testing.T) {
 		ShaderOptions: frameanalysis.ShaderOptions{Stage: "vs", Hash: "abcd123400001234"},
 	}
 	denied(other, "xxmi_inspect_shader", shader)
+	passQuery := passSearch{captureListing: listing}
+	denied(other, "xxmi_summarize_passes", passQuery)
+	passes := invoke[page[frameanalysis.Pass]](t, client, "xxmi_summarize_passes", passQuery)
+	if len(passes.Items) != 1 || passes.Items[0].Last != 2 || passes.Items[0].Activity != nil {
+		t.Fatalf("legacy summary: %+v", passes)
+	}
+	hit := invoke[page[match]](
+		t,
+		client,
+		"xxmi_search_bindings",
+		bindingSearch{
+			drawSearch: drawSearch{
+				captureListing: listing,
+				Query:          frameanalysis.Query{FirstDraw: 2, LastDraw: 2, Slot: "vs-cb0"},
+			},
+		},
+	)
+	if len(hit.Items) != 1 || hit.Items[0].Draw != "000002" {
+		t.Fatalf("range: %+v", hit)
+	}
 	trace := traceQuery{
 		target:       id,
 		DrawRef:      query.Before.DrawRef,

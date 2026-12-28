@@ -6,9 +6,11 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"nahida.live/desktop/internal/gamelink"
+	"nahida.live/desktop/internal/platform"
 )
 
 type testToggleLockLink struct {
@@ -166,6 +168,12 @@ func TestToggleLockOwnerFollowsLibraryGroups(t *testing.T) {
 				if err := service.SetActiveClassification(ctx, game, &c.ID); err != nil {
 					t.Fatal(err)
 				}
+			}
+			service.xxmi = compressionImporterSource{{Key: "GIMI", ImporterFolder: root}}
+			ids := service.CaptureOwners(ctx, "GIMI", []string{ini})
+			group := filepath.Dir(want)
+			if ids[strings.ToLower(ini)] != platform.PathFoldKey(group)+"/"+stableID(group, want) {
+				t.Fatalf("capture owner for %q: %v", ini, ids)
 			}
 			owners, err := service.INIOwners(ctx, root, mods, []string{ini})
 			if err != nil {

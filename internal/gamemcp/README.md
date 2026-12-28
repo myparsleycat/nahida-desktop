@@ -14,6 +14,27 @@ The [connection and tool guide](../../docs/features/agent.md) covers client conf
 
 ## Capture and comparison
 
+### Pass summary
+
+After a log-only capture finishes, call `xxmi_summarize_passes` with analysis permission. Omit `frame` for the full capture. The optional `filter` matches a kind, pipeline or leading shader hash. Follow `next_offset` to read additional rows.
+
+```json
+{"session":"SESSION","capture":"CAPTURE","frame":1,"limit":20}
+```
+
+Copy the inclusive range of a relevant row into `xxmi_search_draws` or `xxmi_search_bindings`. For example, to inspect the vertex shaders of draws 3 through 4, use the following arguments.
+
+```json
+{"session":"SESSION","capture":"CAPTURE","frame":1,"first_draw":3,"last_draw":4,"slot":"vs"}
+```
+
+Rows group consecutive calls by frame, command list, recorded pass boundary, pipeline, blend state and output views. A change in compute shader or recognized skinning also starts a row, as does a dispatch reading an earlier output of the current compute pass. The summary retains up to three shaders per stage. A D3D11 mod call shares the parent draw number. Skipped calls count toward the observed total. Only issued calls contribute to skinning dispatch counts and resource links. Recorded view slots are searchable even without a resource dump. A binding can have no hash or file.
+
+- Check `kind`, `confidence` and `evidence` before choosing a range. Rules can identify skinning, shadow, depth prepass, G-buffer, forward, lighting, transparency, post-processing and UI candidates. Ambiguous calls can remain `unknown`.
+- `inputs` and `consumers` show up to eight observed links in each direction, with totals in `input_count` and `consumer_count`. They use image subresources and overlapping buffer ranges in recording order. A binding does not prove shader access or execution. Resource IDs are local to the capture.
+- `activity.matched_inis` counts unique recorded INIs. Desktop resolves their owners when it first observes capture completion. Multiple INIs in one enabled library card count once in `confirmed_mods`. Check `unresolved_inis` and `activity.partial` if ownership or some draws are unavailable. A command hit does not prove a visible change.
+- Old captures still provide log-based ranges and available bindings. Missing activity is unknown. `partial_metadata` flags gaps in the recorded views.
+
 ### Inspecting a completed capture
 
 Query `xxmi_get_analysis` without a capture ID and check `metadata` before requesting optional files. The following one-frame selection requires both metadata options. On older runtimes omit `metadata` and add `txt` alongside `buf` to capture mesh layouts.

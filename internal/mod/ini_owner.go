@@ -11,6 +11,69 @@ import (
 	"nahida.live/desktop/internal/platform"
 )
 
+// CaptureOwners resolves only recorded INIs that belong to a managed card.
+func (m *Mod) CaptureOwners(ctx context.Context, importer string, paths []string) map[string]string {
+	importers, err := m.enabledImporters(ctx)
+	if err != nil {
+		return nil
+	}
+	root, ok := importerModFolder(importers, importer)
+	if !ok {
+		return nil
+	}
+	physical, err := platform.FinalPath(root)
+	if err != nil {
+		return nil
+	}
+	folder := filepath.Dir(root)
+	candidates := make([]string, 0, len(paths))
+	for _, name := range paths {
+		if ctx.Err() != nil {
+			return nil
+		}
+		if !filepath.IsLocal(name) || strings.Contains(name, ":") || !strings.EqualFold(filepath.Ext(name), ".ini") {
+			continue
+		}
+		path := filepath.Join(folder, name)
+		if !platform.SameOrChildPath(root, path) {
+			continue
+		}
+		resolved, err := platform.FinalPath(path)
+		if err == nil && platform.SameOrChildPath(physical, resolved) {
+			candidates = append(candidates, name)
+		}
+	}
+	owners, err := m.INIOwners(ctx, folder, root, candidates)
+	if err != nil {
+		return nil
+	}
+	result := make(map[string]string)
+	groups := make(map[string]bool)
+	cards := make(map[string]string)
+	for name, owner := range owners {
+		if owner.Path == "" {
+			continue
+		}
+		group := filepath.Dir(owner.Path)
+		if !groups[group] {
+			groups[group] = true
+			listing, err := m.GetModsLight(ctx, group)
+			if err != nil {
+				continue
+			}
+			for _, item := range listing.Mods {
+				if item.IsEnabled {
+					cards[platform.PathFoldKey(item.Path)] = platform.PathFoldKey(group) + "/" + item.ID
+				}
+			}
+		}
+		if id := cards[platform.PathFoldKey(owner.Path)]; id != "" {
+			result[strings.ToLower(name)] = id
+		}
+	}
+	return result
+}
+
 type INIOwner struct {
 	Path      string
 	Directory string

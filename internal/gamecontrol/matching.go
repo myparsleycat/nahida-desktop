@@ -18,7 +18,8 @@ import (
 	"nahida.live/desktop/internal/gamelink"
 )
 
-type ModHashes interface {
+type ModLibrary interface {
+	CaptureOwners(ctx context.Context, importer string, paths []string) map[string]string
 	OverrideHashes(ctx context.Context, importer, directory string) ([]string, error)
 }
 
@@ -51,10 +52,10 @@ func (m *Monitor) OverrideHashes(ctx context.Context, session, mod string) ([]st
 	if err != nil {
 		return nil, err
 	}
-	if m.games.modHashes == nil {
+	if m.games.modLibrary == nil {
 		return nil, errors.New("UNAVAILABLE: mod library")
 	}
-	return m.games.modHashes.OverrideHashes(ctx, importer, mod)
+	return m.games.modLibrary.OverrideHashes(ctx, importer, mod)
 }
 
 func (m *Monitor) inventory(
