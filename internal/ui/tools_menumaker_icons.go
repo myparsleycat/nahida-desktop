@@ -409,7 +409,6 @@ func (s *Shell) menuMakerIconPickerDialog(cx *fairy.Cx) {
 		OnClose: func() { m.iconPicker = nil },
 		Body: fairy.Col(
 			search,
-			fairy.Text(T(prefix+"online_policy")).FontSize(12).Color(t.MutedForeground).Wrap(),
 			collection,
 			cache,
 			fairy.Col(grid).H(400).ScrollY(),

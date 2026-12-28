@@ -611,10 +611,7 @@ func (e *bodyShapeEditor) export() {
 			case lo.FromPtr(result.ChangeLogPath) != "":
 				description = T("page.tools.body_shape.toast.exported_with_log")
 			default:
-				bytes := lo.SumBy(result.Meshes, func(mesh tools.BodyShapeExportedMesh) int {
-					return mesh.PositionBytes
-				})
-				description = T("page.tools.body_shape.toast.exported_description", "bytes", bytes)
+				description = T("page.tools.body_shape.toast.exported_description")
 			}
 			s.toasts.Show(kit.ToastSuccess, T("page.tools.body_shape.toast.exported"), description)
 			switch {

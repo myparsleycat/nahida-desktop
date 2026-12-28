@@ -58,6 +58,9 @@ func (s *Shell) saveIntegration(remove bool) {
 	}
 	label := T("g.apply")
 	hint := T("page.agent.link_confirm")
+	if cfg.Client != gamemcp.Builtin && cfg.Project != "" {
+		hint = T("page.agent.link_confirm_project")
+	}
 	forget := remove && g.failure != nil
 	if remove {
 		label = T("page.agent.link_remove")

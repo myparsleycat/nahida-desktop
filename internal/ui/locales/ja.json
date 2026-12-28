@@ -195,7 +195,8 @@
       "link_tested": "Desktop MCP 接続テスト成功 · ツール {{count}} 件",
       "link_remove": "登録を解除",
       "link_remove_hint": "この連携を切断し、Desktop が管理する設定とスキルを削除しますか？変更済みの項目は保持されます。",
-      "link_confirm": "選択した項目と権限を適用しますか？選択を解除した管理項目は削除されます。許可したツールは自動実行されることがあり、プロジェクトのファイルは他のユーザーと共有される場合があります。",
+      "link_confirm": "選択した項目と権限を適用しますか？ 選択を解除した項目は削除され、許可したツールは自動実行されることがあります。",
+      "link_confirm_project": "選択した項目と権限を適用しますか？ 選択を解除した項目は削除され、許可したツールは自動実行されることがあります。プロジェクトフォルダーに保存された設定ファイルは他のユーザーと共有される場合があります。",
       "link_kept": "変更済みの項目を保持しました",
       "link_forget": "連携記録を削除",
       "link_forget_hint": "権限を取り消し、ファイルの管理を終了しますか？ディスク上のファイルは保持されます。",
@@ -401,7 +402,7 @@
         "password_hint": "このリンクにはパスワードが必要です。",
         "resolving": "リンク情報を読み込み中…",
         "settings_title": "インポート設定",
-        "settings_description": "選択できるのはフォルダーのみです。ファイルは選択できません。",
+        "settings_description": "フォルダーのみ選択できます。",
         "selected_label": "選択したフォルダー",
         "selected_count": "{{count}}件選択済み",
         "tree_title": "フォルダーを選択",
@@ -512,11 +513,11 @@
         },
         "delete_items": {
           "title": "項目を削除",
-          "description": "リクエストが受け付けられると項目は一覧から削除され、残りの処理はバックグラウンドで実行されます。この操作は元に戻せません。",
+          "description": "選択した項目は完全に削除されます。この操作は元に戻せません。",
           "action": "削除",
           "#": {
             "toast": {
-              "partial": "{{accepted}}件の削除リクエストを受け付け、{{failed}}件は失敗しました",
+              "partial": "{{accepted}}件を削除し、{{failed}}件は削除できませんでした",
               "error": "削除リクエストに失敗しました"
             }
           }
@@ -747,7 +748,7 @@
         },
         "launch-blockers": {
           "title": "起動前にオフにする必要がある設定があります",
-          "description": "キャラクター動的解像度とスムーズモーションがオンのため、MOD が正常に適用されない場合があります。両方をオフにするか、今回の起動ではスムーズモーションを無視して残りの起動前確認を続けてください。",
+          "description": "キャラクター動的解像度とスムーズモーションがオンのため、MOD が正常に適用されない場合があります。両方をオフにするか、今回の起動ではスムーズモーションを無視して続行してください。",
           "confirm": "オフにして起動"
         },
         "wwmi-wounded": {
@@ -758,7 +759,7 @@
         },
         "apmi-game-process": {
           "title": "アズールプロミリアのクライアントを選択",
-          "description": "ゲームフォルダーと Windows の記録から実行ファイルを一つに絞り込めませんでした。",
+          "description": "ゲームの実行ファイルを自動で特定できませんでした。",
           "confirm": "保存して続行",
           "quickStart": "APMI の設定で、ゲームプロセス名に使用中のクライアントの実行ファイル名（{{processes}}）を入力してください。"
         },
@@ -999,11 +1000,11 @@
           },
           "jane": {
             "title": "Jane Doe Blend Remap",
-            "description": "Jane Doe の髪と手の blend index を現在のモデル構造に合わせます。認識された stride-32 リソースのみ変更します。"
+            "description": "Jane Doe の髪と手の blend index を現在のモデル構造に合わせます。"
           },
           "dialyn": {
             "title": "Dialyn Blend Remap",
-            "description": "Dialyn の blend index を現在のモデル構造に合わせます。認識された stride-32 リソースのみ変更します。"
+            "description": "Dialyn の blend index を現在のモデル構造に合わせます。"
           },
           "run": {
             "action": "Fixer を実行",
@@ -1447,7 +1448,7 @@
         "building": "ビルド中",
         "start_build": "ビルド開始",
         "obfuscate_description": "選択したインポーターの d3d11.dll をバックアップしてから、安全な PE パディングバイトを多様化します。",
-        "restore_description": "pe-padding-diversifier のバックアップがあるため、すでにパディング多様化が適用されています。再度適用する前にバックアップを復元してください。",
+        "restore_description": "すでにパディング多様化が適用されています。再度適用する前にバックアップを復元してください。",
         "obfuscating": "パディング多様化中",
         "restoring": "復元中",
         "start_obfuscate": "パディング多様化開始",
@@ -1478,12 +1479,12 @@
           "XXMI_BUILD_SUCCESS": "d3d11.dll が正常に適用されました。",
           "XXMI_OBFUSCATE_SUCCESS": "d3d11.dll のパディング多様化が完了しました。",
           "XXMI_OBFUSCATE_ALREADY_APPLIED": "d3d11.dll はすでにパディング多様化済みです。",
-          "XXMI_OBFUSCATE_BACKUP_EXISTS": "pe-padding-diversifier のバックアップがすでにあります。再度適用する前に復元してください。",
+          "XXMI_OBFUSCATE_BACKUP_EXISTS": "パディング多様化のバックアップがすでにあります。再度適用する前に復元してください。",
           "XXMI_RESTORE_SUCCESS": "d3d11.dll をバックアップから復元しました。",
           "XXMI_ERR_BUILD_FAILED": "ビルド中に予期しないエラーが発生しました。",
           "XXMI_ERR_OBFUSCATE_FAILED": "パディング多様化中に予期しないエラーが発生しました。",
           "XXMI_ERR_OBFUSCATE_NO_CANDIDATES": "d3d11.dll 内に安全に多様化できるパディング候補が見つかりませんでした。",
-          "XXMI_ERR_RESTORE_BACKUP_NOT_FOUND": "復元する pe-padding-diversifier バックアップが見つかりません。",
+          "XXMI_ERR_RESTORE_BACKUP_NOT_FOUND": "復元するバックアップが見つかりません。",
           "XXMI_ERR_RESTORE_FAILED": "バックアップ復元中に予期しないエラーが発生しました。",
           "XXMI_DOWNLOAD_GIT": "ポータブル版 Git をダウンロード中…",
           "XXMI_DOWNLOAD_REPO": "XXMI ソースコードをダウンロード中…",
@@ -1566,7 +1567,6 @@
         "icon_picker": "アイコンを選択",
         "icon_search": "Lucide アイコンをオフライン検索",
         "online_search": "Iconify を検索",
-        "online_policy": "Lucide アイコンはオフラインで検索します。[Iconify を検索] をクリックした場合のみネットワークに接続します。",
         "icon_offline": "Iconify を利用できません。キャッシュと Lucide は引き続き利用できます",
         "icon_cache": "Iconify キャッシュ: {{count}} 件 · {{size}}",
         "clear_cache": "キャッシュを消去",
@@ -1649,7 +1649,7 @@
         },
         "upscale_scale": "倍率",
         "upscale_scale_option": "{{scale}}倍",
-        "upscale_scale_description": "出力サイズは元サイズに選択した倍率を掛けた値です。一辺が 8192px を超える場合はスキップします。",
+        "upscale_scale_description": "拡大後に一辺が 8192px を超える場合はスキップします。",
         "upscale_normal_warning": "法線やラフネスなどの Linear テクスチャは、アップスケールによってチャンネルのデータが破損する場合があります。カラーテクスチャにのみ使用してください。",
         "upscale_progress": {
           "working": "アップスケールランタイムを準備中"
@@ -2024,7 +2024,7 @@
             "title": "キャラクターを設定…",
             "current": "現在のキャラクター: {{name}}（自動検出）",
             "download_title": "キャラクターデータのダウンロード",
-            "download_description": "自動検出したキャラクター（{{name}}）のデータを nahida.live からダウンロードしますか？ このウィンドウで必要なファイルだけをリクエストします。MOD のメッシュは送信しません。",
+            "download_description": "「{{name}}」として自動検出しました。モーションと元データを nahida.live からダウンロードしますか？",
             "current_direct": "現在のキャラクター: {{name}}（この MOD に設定）",
             "current_inherited": "現在のキャラクター: {{name}}（{{folder}} から継承）",
             "current_none": "キャラクター未設定",
@@ -2105,7 +2105,7 @@
             },
             "delete": {
               "title": "シーケンスを削除しますか？",
-              "description": "「{{name}}」をMODの nhd.json から削除します。"
+              "description": "この MOD から「{{name}}」シーケンスを削除します。"
             }
           },
           "toast": {
@@ -2429,7 +2429,7 @@
         },
         "modified": {
           "title": "適用後にこのファイルが手動で編集されました",
-          "description": "ファイルは変更していません。再適用や元に戻すには、現在のファイルを新しい元のファイルとして扱ってください。",
+          "description": "再適用や元に戻すには、現在のファイルを新しい元ファイルとして指定してください。",
           "adopt": "現在のファイルを元にする",
           "confirm_title": "現在のファイルを元のファイルとして扱いますか？",
           "confirm_description": "保存していた元のファイルのバックアップは削除されます。元に戻せません。"
@@ -2782,7 +2782,7 @@
         },
         "trajectory": {
           "label": "噴射の軌跡をプレビュー",
-          "hint": "選択した噴射ポイントの噴射の強さでの平均的な経路（1/10 速度、0.48 秒） · 衝突、移動、パルスは再現されません"
+          "hint": "選択した噴射ポイントの噴射の強さに基づく予想経路です。衝突、移動、パルスは反映されません。"
         },
         "remove_all": {
           "button": "すべて削除",
@@ -2843,7 +2843,7 @@
           "absorption_hint": "液体の色が十分に濃くなる厚さ（mm）です。値を下げると色が濃くなります。",
           "material": {
             "title": "質感",
-            "hint": "プリセットは散乱と粗さのみを変更します。色、ノズル、流れの設定は維持されます。",
+            "hint": "プリセットは散乱と粗さのみを変更します。",
             "preset": {
               "clear": "透明",
               "translucent": "半透明",
@@ -2876,7 +2876,7 @@
         },
         "error": {
           "unsupported_game": "このツールはまだこのゲームのMODに対応していません。",
-          "runtime_foreign": "{{detail}}に別のLiquidGravityProbeがインストールされています。先に無効化または削除してください。",
+          "runtime_foreign": "{{detail}} に別の噴射ランタイムがインストールされています。先に無効化または削除してください。",
           "runtime_disabled": "噴射ランタイムが無効になっています。MODライブラリで有効にしてください。",
           "viewer_session": "モデル表示が古くなっています。ツールを閉じて開き直してください。",
           "unsupported_draw": "このパーツは独自の描画呼び出しを持たず、インデックスバッファの後に頂点バッファをバインドするため、噴射ポイントを追加できません。",
@@ -3019,7 +3019,7 @@
           "loaded_description": "位置バッファ {{count}} 件",
           "load_failed": "MODメッシュの読み込みに失敗しました",
           "exported": "体型変更MODを作成しました",
-          "exported_description": "{{bytes}} バイトを書き込みました",
+          "exported_description": "位置バッファを更新しました",
           "exported_with_log": "位置バッファを更新し 변경사항.txt を作成しました",
           "exported_as_mod": "元MODを無効化し、新規作成しました: {{path}}",
           "export_failed": "体型変更に失敗しました",
@@ -3031,7 +3031,7 @@
     "setting": {
       "network": {
         "title": "プロキシ",
-        "description": "アプリ内のすべての外部リクエストに適用され（外部ブラウザー・ゲーム・スクリプトは対象外）、無効時は Windows のシステムプロキシ設定とネットワーク経路に従います。設定の変更はアプリの再起動後に適用されます。",
+        "description": "アプリのネットワークリクエストにこのプロキシを使用し、無効時は Windows のシステムプロキシ設定に従います。変更はアプリの再起動後に適用されます。",
         "enabled": "プロキシを使用",
         "type": "種類",
         "host": "ホスト（スキームなし）",
@@ -3114,7 +3114,7 @@
           "title": "Wuwa Mod Fixer",
           "modNotification": {
             "title": "MODの修正通知",
-            "description": "有効な鳴潮のMODを自動で検査し、修正が必要な場合に通知します。MODファイルは変更しません。"
+            "description": "有効な鳴潮の MOD を自動で検査し、修正が必要な場合に通知します。"
           },
           "autoUpdateNotification": {
             "title": "更新通知",
@@ -3201,7 +3201,7 @@
           "runInBackgroundDisableConfirmAction": "無効にする",
           "autoUpdate": "自動更新",
           "includePrerelease": "プレリリースを含める",
-          "includePrereleaseDescription": "正式リリースに加えて GitHub のプレリリースも更新候補に含めます。下書きリリースは含まれません。",
+          "includePrereleaseDescription": "正式リリースに加えて GitHub のプレリリースも更新候補に含めます。",
           "updateStatus": "更新状態",
           "autoUpdateModes": {
             "auto": {
@@ -3785,7 +3785,7 @@
           "gameProcessExe": "ゲームのプロセス名",
           "gameProcessExeDescription": "待機して注入する対象のプロセスです。空欄の場合はゲームフォルダーから検出します。",
           "apmiGameLaunchDirect": "直接起動 (Yostar)",
-          "apmiGameProcessExeDescription": "APMI が起動を待つゲーム実行ファイルです。空欄の場合はゲームフォルダーと Windows の記録からクライアントを検出します。",
+          "apmiGameProcessExeDescription": "APMI が起動を待つゲーム実行ファイルです。空欄の場合は自動で検出します。",
           "logLevel": "ログレベル",
           "logLevelDescription": "3DMigoto がログファイルに書き込む量です。Info と Debug はゲームの動作が重くなります。",
           "logLevelDisabled": "無効",
@@ -3887,7 +3887,7 @@
             "mfgNightly": "ナイトリー版と一緒にインストール",
             "mfgSwitch": "このゲームだけを最新の OptiScaler ナイトリー版に切り替えます。",
             "mfgConfirm": "{{game}} に外部プラグイン MFG Unlocker {{version}} をインストールしますか？ フォルダー内のすべての ASI プラグインが読み込まれます。アンチチートを使用するゲームはサポート対象外で、アカウントが停止される場合があります。",
-            "mfgRemoveConfirm": "{{game}} から MFG Unlocker を削除しますか？ 他のプラグインとユーザーファイルは保持されます。 プロバイダーが MFG Unlocker の場合は自動に戻ります。",
+            "mfgRemoveConfirm": "{{game}} から MFG Unlocker を削除しますか？ 他のプラグインとユーザーファイルは保持されます。プロバイダーが MFG Unlocker の場合は「自動」に戻ります。",
             "pluginConflict": "独自のプラグインフォルダーや、手動でインストールまたは変更したファイルは自動管理できません。",
             "install": "インストール",
             "remove": "削除",
@@ -3908,7 +3908,7 @@
         "disableImporter": "無効にする",
         "enableImporter": "有効にする",
         "persistToggles": "トグルの永続保存",
-        "persistTogglesDescription": "再読み込み時に、ゲームに保存されたトグルの値をMODのINIファイルに反映します。この設定をオンにしたときとバックアップ直前にも同期します。",
+        "persistTogglesDescription": "MOD の再読み込み時に、ゲームに保存されたトグル値を MOD の INI に反映し、バックアップ前にも自動で同期します。",
         "persistSyncIncomplete": "トグルの永続保存は有効ですが、初回の同期が完了しませんでした。再試行するには、設定をオフにしてからオンにしてください。",
         "persistNotFoundXXMI": "先にXXMI Launcherのパスを設定してください。",
         "persistLogs": "ログ",
@@ -4125,7 +4125,7 @@
             "XXMI_DIAGNOSTICS_UNSUPPORTED": "このゲームではログモードを使用できません。",
             "XXMI_DIAGNOSTICS_NOT_STARTED": "このゲームのログモードはオンになっていません。",
             "XXMI_DIAGNOSTICS_EMPTY": "ログモード開始後に書き込まれたログやクラッシュダンプがありません。先にゲームを起動して問題を再現してください。",
-            "XXMI_DIAGNOSTICS_TOO_LARGE": "収集したログが、縮小しても大きすぎて送信できません。",
+            "XXMI_DIAGNOSTICS_TOO_LARGE": "収集したログがサイズ上限を超えているため送信できません。",
             "XXMI_GAME_RUNNING": "先にゲームを終了してください。",
             "XXMI_BUSY": "別の操作がこのゲームを使用しています。しばらくしてからもう一度お試しください。"
           }
@@ -4163,7 +4163,7 @@
           "filter": "画像、動画、テキスト",
           "remove": "添付を削除",
           "file_count": "{{count}} 個のファイル",
-          "mod_description": "問題のある MOD フォルダー全体を添付できます。ドライブにアップロードできない形式のファイルは除外されます。",
+          "mod_description": "問題のある MOD フォルダー全体を添付できます。対応していない形式のファイルは除外されます。",
           "mod_login_required": "MOD フォルダーを添付するにはログインが必要です。"
         },
         "log": {
@@ -4337,7 +4337,7 @@
       },
       "restore": {
         "title": "バックアップを復元",
-        "description": "復元するフォルダーと空の復元先フォルダーを選んでください。既存のファイルは上書きしません。",
+        "description": "復元するフォルダーと空の復元先フォルダーを選択してください。",
         "choose_folder": "フォルダーを選択",
         "no_folder": "フォルダー未選択",
         "start": "復元",
@@ -4395,8 +4395,8 @@
     }
   },
   "titlebar": {
-    "server_inactive_badge": "サーバー無効",
-    "server_inactive_tooltip": "サーバーが無効化またはメンテナンス中のため、nahida.liveの機能を利用できません。",
+    "server_inactive_badge": "サーバーオフライン",
+    "server_inactive_tooltip": "サーバーに接続できないかメンテナンス中のため、nahida.live の機能を利用できません。",
     "controls": {
       "minimise": "最小化",
       "maximise": "最大化",

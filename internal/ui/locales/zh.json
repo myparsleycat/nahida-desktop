@@ -195,7 +195,8 @@
       "link_tested": "Desktop MCP 测试成功 · {{count}} 个工具",
       "link_remove": "取消注册",
       "link_remove_hint": "要断开此连接并移除 Desktop 管理的设置和技能吗？将保留本地修改。",
-      "link_confirm": "要应用选中的项目和权限吗？未选中的托管项目将被移除。获准的工具可能自动运行，项目文件可能与他人共享。",
+      "link_confirm": "要应用所选项目和权限吗？未选中的项目将被移除，获准的工具可能会自动运行。",
+      "link_confirm_project": "要应用所选项目和权限吗？未选中的项目将被移除，获准的工具可能会自动运行。保存在项目文件夹中的配置文件可能会与他人共享。",
       "link_kept": "已保留修改过的项目",
       "link_forget": "删除集成记录",
       "link_forget_hint": "要撤销权限并停止管理文件吗？将保留磁盘上的文件。",
@@ -401,7 +402,7 @@
         "password_hint": "此链接需要密码。",
         "resolving": "正在加载链接信息…",
         "settings_title": "导入设置",
-        "settings_description": "只能选择文件夹，文件不可选。",
+        "settings_description": "只能选择文件夹。",
         "selected_label": "已选文件夹",
         "selected_count": "已选择 {{count}} 个",
         "tree_title": "选择文件夹",
@@ -512,11 +513,11 @@
         },
         "delete_items": {
           "title": "删除项目",
-          "description": "项目将立即从列表中移除，清理在后台继续进行。此操作无法撤销。",
+          "description": "所选项目将被永久删除，此操作无法撤销。",
           "action": "删除",
           "#": {
             "toast": {
-              "partial": "已受理{{accepted}}个删除请求，{{failed}}个失败",
+              "partial": "已删除 {{accepted}} 个项目，{{failed}} 个失败",
               "error": "删除请求失败"
             }
           }
@@ -747,7 +748,7 @@
         },
         "launch-blockers": {
           "title": "启动前需要关闭设置",
-          "description": "动态角色分辨率和平滑运动已开启，可能导致模组无法正常生效。请关闭两者，或仅在本次启动中忽略平滑运动并继续其余启动前检查。",
+          "description": "动态角色分辨率和平滑运动已开启，可能导致模组无法正常生效。请关闭两者，或在本次启动中忽略平滑运动并继续。",
           "confirm": "关闭并启动"
         },
         "wwmi-wounded": {
@@ -758,7 +759,7 @@
         },
         "apmi-game-process": {
           "title": "选择蓝色星原客户端",
-          "description": "无法根据游戏文件夹和 Windows 记录确定唯一的可执行文件。",
+          "description": "无法自动识别游戏可执行文件。",
           "confirm": "保存并继续",
           "quickStart": "请在 APMI 设置中，将游戏进程名称设为当前客户端的可执行文件名（{{processes}}）。"
         },
@@ -999,11 +1000,11 @@
           },
           "jane": {
             "title": "Jane Doe Blend Remap",
-            "description": "将 Jane Doe 的头发和手部 blend index 重映射到当前模型结构。仅修改已识别的 stride-32 资源。"
+            "description": "将 Jane Doe 的头发和手部 blend index 重映射到当前模型结构。"
           },
           "dialyn": {
             "title": "Dialyn Blend Remap",
-            "description": "将 Dialyn 的 blend index 重映射到当前模型结构。仅修改已识别的 stride-32 资源。"
+            "description": "将 Dialyn 的 blend index 重映射到当前模型结构。"
           },
           "run": {
             "action": "运行 Fixer",
@@ -1447,7 +1448,7 @@
         "building": "构建中",
         "start_build": "开始构建",
         "obfuscate_description": "先备份所选导入器的 d3d11.dll，然后多样化安全的 PE 填充字节。",
-        "restore_description": "检测到 pe-padding-diversifier 备份，因此视为已应用过填充多样化。再次应用前请先恢复备份。",
+        "restore_description": "已应用填充多样化。再次应用前请先恢复备份。",
         "obfuscating": "填充多样化中",
         "restoring": "恢复中",
         "start_obfuscate": "开始填充多样化",
@@ -1478,12 +1479,12 @@
           "XXMI_BUILD_SUCCESS": "d3d11.dll 已成功应用。",
           "XXMI_OBFUSCATE_SUCCESS": "d3d11.dll 填充已成功多样化。",
           "XXMI_OBFUSCATE_ALREADY_APPLIED": "d3d11.dll 填充已完成多样化。",
-          "XXMI_OBFUSCATE_BACKUP_EXISTS": "pe-padding-diversifier 备份已存在。再次应用前请先恢复。",
+          "XXMI_OBFUSCATE_BACKUP_EXISTS": "填充多样化备份已存在。再次应用前请先恢复。",
           "XXMI_RESTORE_SUCCESS": "d3d11.dll 已从备份恢复。",
           "XXMI_ERR_BUILD_FAILED": "构建过程中发生意外错误。",
           "XXMI_ERR_OBFUSCATE_FAILED": "填充多样化过程中发生意外错误。",
           "XXMI_ERR_OBFUSCATE_NO_CANDIDATES": "在 d3d11.dll 中没有找到可安全多样化的填充候选项。",
-          "XXMI_ERR_RESTORE_BACKUP_NOT_FOUND": "未找到可恢复的 pe-padding-diversifier 备份。",
+          "XXMI_ERR_RESTORE_BACKUP_NOT_FOUND": "未找到可恢复的备份。",
           "XXMI_ERR_RESTORE_FAILED": "恢复备份时发生意外错误。",
           "XXMI_DOWNLOAD_GIT": "正在下载便携版 Git…",
           "XXMI_DOWNLOAD_REPO": "正在下载 XXMI 源代码…",
@@ -1566,7 +1567,6 @@
         "icon_picker": "选择图标",
         "icon_search": "离线搜索 Lucide 图标",
         "online_search": "搜索 Iconify",
-        "online_policy": "Lucide 完全离线；仅在按下 Iconify 搜索按钮时联网。",
         "icon_offline": "Iconify 不可用，仍可使用缓存与 Lucide 图标",
         "icon_cache": "Iconify 缓存：{{count}} 个 · {{size}}",
         "clear_cache": "清空缓存",
@@ -1649,7 +1649,7 @@
         },
         "upscale_scale": "倍率",
         "upscale_scale_option": "{{scale}}x",
-        "upscale_scale_description": "输出尺寸等于原始尺寸乘以所选倍率。任意一边超过 8192px 时会跳过。",
+        "upscale_scale_description": "放大后任意一边超过 8192px 时会跳过。",
         "upscale_normal_warning": "法线或粗糙度等 Linear 纹理在放大后可能会损坏通道。请仅用于颜色纹理。",
         "upscale_progress": {
           "working": "正在准备放大运行时"
@@ -2024,7 +2024,7 @@
             "title": "设置角色…",
             "current": "当前角色：{{name}}（自动检测）",
             "download_title": "下载角色数据",
-            "download_description": "是否从 nahida.live 下载自动检测到的角色（{{name}}）的数据？仅请求当前窗口所需的文件，不会上传模组网格。",
+            "download_description": "已自动检测为“{{name}}”。是否从 nahida.live 下载动作和原始数据？",
             "current_direct": "当前角色：{{name}}（此模组单独设置）",
             "current_inherited": "当前角色：{{name}}（继承自 {{folder}}）",
             "current_none": "未设置角色",
@@ -2105,7 +2105,7 @@
             },
             "delete": {
               "title": "删除序列？",
-              "description": "将从模组的 nhd.json 中删除“{{name}}”。"
+              "description": "将从此模组中删除“{{name}}”序列。"
             }
           },
           "toast": {
@@ -2429,7 +2429,7 @@
         },
         "modified": {
           "title": "应用后此文件被手动修改",
-          "description": "文件未被改动。如需再次应用或还原，请将当前文件作为新的原始文件。",
+          "description": "如需再次应用或还原，请将当前文件设为新的原始文件。",
           "adopt": "将当前文件作为原始文件",
           "confirm_title": "要将当前文件作为原始文件吗？",
           "confirm_description": "已保存的原始文件备份将被删除，且无法恢复。"
@@ -2782,7 +2782,7 @@
         },
         "trajectory": {
           "label": "预览喷射轨迹",
-          "hint": "所选喷射点在当前喷射强度下的平均路径（1/10 速度，0.48 秒）· 不模拟碰撞、移动和脉冲"
+          "hint": "所选喷射点在当前喷射强度下的预计路径，不模拟碰撞、移动和脉冲。"
         },
         "remove_all": {
           "button": "全部移除",
@@ -2843,7 +2843,7 @@
           "absorption_hint": "液体颜色充分显现所需的厚度，单位为毫米。数值越低，颜色越浓。",
           "material": {
             "title": "材质",
-            "hint": "预设仅更改散射和粗糙度，保留颜色、喷嘴和流动设置。",
+            "hint": "预设仅更改散射和粗糙度。",
             "preset": {
               "clear": "透明",
               "translucent": "半透明",
@@ -2876,7 +2876,7 @@
         },
         "error": {
           "unsupported_game": "此工具尚不支持该游戏的模组。",
-          "runtime_foreign": "{{detail}} 中已安装另一个 LiquidGravityProbe。请先禁用或删除它。",
+          "runtime_foreign": "{{detail}} 中已安装另一个喷射运行时。请先禁用或删除它。",
           "runtime_disabled": "喷射运行时已禁用。请在模组库中启用。",
           "viewer_session": "模型视图已过期。请关闭并重新打开此工具。",
           "unsupported_draw": "此部件没有自己的绘制调用，且在索引缓冲区之后绑定顶点缓冲区，无法添加喷射点。",
@@ -3019,7 +3019,7 @@
           "loaded_description": "{{count}} 个位置缓冲",
           "load_failed": "加载模组网格失败",
           "exported": "已创建体型修改模组",
-          "exported_description": "写入 {{bytes}} 字节",
+          "exported_description": "已更新位置缓冲",
           "exported_with_log": "已更新位置缓冲并写入 변경사항.txt",
           "exported_as_mod": "已禁用原模组并创建：{{path}}",
           "export_failed": "体型修改失败",
@@ -3031,7 +3031,7 @@
     "setting": {
       "network": {
         "title": "代理",
-        "description": "应用内的所有外部请求均使用此代理（外部浏览器、游戏和脚本除外）；禁用后将遵循 Windows 系统代理设置和网络路由。更改此设置后需重启应用才能生效。",
+        "description": "应用的网络请求将通过此代理发送，禁用后遵循 Windows 系统代理设置。更改需重启应用后生效。",
         "enabled": "启用代理",
         "type": "类型",
         "host": "主机（不含协议）",
@@ -3114,7 +3114,7 @@
           "title": "Wuwa Mod Fixer",
           "modNotification": {
             "title": "模组修复通知",
-            "description": "自动检查已启用的《鸣潮》模组，并在需要修复时通知你。检查不会修改模组文件。"
+            "description": "自动检查已启用的《鸣潮》模组，并在需要修复时通知你。"
           },
           "autoUpdateNotification": {
             "title": "更新通知",
@@ -3201,7 +3201,7 @@
           "runInBackgroundDisableConfirmAction": "仍然关闭",
           "autoUpdate": "自动更新",
           "includePrerelease": "包含预发布版本",
-          "includePrereleaseDescription": "除正式版本外，也将 GitHub 预发布版本作为更新候选。草稿版本不会包含在内。",
+          "includePrereleaseDescription": "除正式版本外，也将 GitHub 预发布版本作为更新候选。",
           "updateStatus": "更新状态",
           "autoUpdateModes": {
             "auto": {
@@ -3785,7 +3785,7 @@
           "gameProcessExe": "游戏进程名称",
           "gameProcessExeDescription": "等待并注入的进程。留空时从游戏文件夹中检测。",
           "apmiGameLaunchDirect": "直接启动 (Yostar)",
-          "apmiGameProcessExeDescription": "APMI 等待启动的游戏可执行文件。留空时会根据游戏文件夹和 Windows 记录检测客户端。",
+          "apmiGameProcessExeDescription": "APMI 等待启动的游戏可执行文件。留空时将自动检测。",
           "logLevel": "日志级别",
           "logLevelDescription": "3DMigoto 写入日志文件的详细程度。Info 和 Debug 会降低游戏性能。",
           "logLevelDisabled": "禁用",
@@ -3887,7 +3887,7 @@
             "mfgNightly": "与每夜构建版一起安装",
             "mfgSwitch": "仅将此游戏切换至最新的 OptiScaler 每夜构建版。",
             "mfgConfirm": "要为 {{game}} 安装第三方插件 MFG Unlocker {{version}} 吗？OptiScaler 将加载文件夹中的所有 ASI 插件。不支持带反作弊功能的游戏，使用后可能导致账号被封禁。",
-            "mfgRemoveConfirm": "要从 {{game}} 移除 MFG Unlocker 吗？其他插件和用户文件将保留。如果当前提供程序为 MFG Unlocker，移除后将恢复为自动。",
+            "mfgRemoveConfirm": "要从 {{game}} 移除 MFG Unlocker 吗？其他插件和用户文件将保留。如果当前提供程序为 MFG Unlocker，移除后将恢复为“自动”。",
             "pluginConflict": "无法自动管理自定义插件文件夹及手动安装或修改的文件。",
             "install": "安装",
             "remove": "移除",
@@ -3908,7 +3908,7 @@
         "disableImporter": "停用",
         "enableImporter": "启用",
         "persistToggles": "持久保存切换状态",
-        "persistTogglesDescription": "重新加载时，将游戏保存的切换状态写入模组 INI 文件。开启此选项时和备份前也会同步。",
+        "persistTogglesDescription": "重新加载模组时将游戏保存的切换状态写入模组 INI，并在备份前自动同步。",
         "persistSyncIncomplete": "已开启持久保存切换状态，但初始同步未完成。请关闭此选项后重新开启以重试。",
         "persistNotFoundXXMI": "请先设置 XXMI Launcher 路径。",
         "persistLogs": "日志",
@@ -4125,7 +4125,7 @@
             "XXMI_DIAGNOSTICS_UNSUPPORTED": "此游戏无法使用日志模式。",
             "XXMI_DIAGNOSTICS_NOT_STARTED": "此游戏的日志模式未开启。",
             "XXMI_DIAGNOSTICS_EMPTY": "开启日志模式后没有写入日志或崩溃转储。请先启动游戏并重现问题。",
-            "XXMI_DIAGNOSTICS_TOO_LARGE": "收集的日志即使缩减后仍然过大，无法发送。",
+            "XXMI_DIAGNOSTICS_TOO_LARGE": "收集的日志超出大小限制，无法发送。",
             "XXMI_GAME_RUNNING": "请先关闭游戏。",
             "XXMI_BUSY": "其他操作正在使用此游戏，请稍后重试。"
           }
@@ -4163,7 +4163,7 @@
           "filter": "图片、视频、文本",
           "remove": "移除附件",
           "file_count": "{{count}} 个文件",
-          "mod_description": "可以附加出现问题的整个模组文件夹。网盘不支持的文件类型会被排除。",
+          "mod_description": "可以附加出现问题的整个模组文件夹，不支持的文件类型会被排除。",
           "mod_login_required": "登录后才能附加模组文件夹。"
         },
         "log": {
@@ -4337,7 +4337,7 @@
       },
       "restore": {
         "title": "恢复备份",
-        "description": "选择要恢复的文件夹和一个空的目标文件夹。不会覆盖现有文件。",
+        "description": "选择要恢复的文件夹和一个空的目标文件夹。",
         "choose_folder": "选择文件夹",
         "no_folder": "未选择文件夹",
         "start": "恢复",
@@ -4395,8 +4395,8 @@
     }
   },
   "titlebar": {
-    "server_inactive_badge": "服务器已停用",
-    "server_inactive_tooltip": "服务器已停用或正在维护中，nahida.live 功能无法使用。",
+    "server_inactive_badge": "服务器离线",
+    "server_inactive_tooltip": "无法连接到服务器或服务器正在维护中，nahida.live 功能暂不可用。",
     "controls": {
       "minimise": "最小化",
       "maximise": "最大化",

@@ -195,7 +195,8 @@
       "link_tested": "Desktop MCP 연결 테스트 성공 · 도구 {{count}}개",
       "link_remove": "등록 해제",
       "link_remove_hint": "연결을 종료하고 Desktop이 관리하는 설정과 스킬을 제거할까요? 직접 수정한 항목은 유지됩니다.",
-      "link_confirm": "선택한 항목과 권한을 적용할까요? 선택을 해제한 관리 항목은 제거됩니다. 허용한 도구는 자동으로 실행될 수 있으며 프로젝트 파일은 다른 사용자와 공유될 수 있습니다.",
+      "link_confirm": "선택한 항목과 권한을 적용할까요? 선택을 해제한 항목은 제거되며, 허용한 도구는 자동으로 실행될 수 있습니다.",
+      "link_confirm_project": "선택한 항목과 권한을 적용할까요? 선택을 해제한 항목은 제거되며, 허용한 도구는 자동으로 실행될 수 있습니다. 프로젝트 폴더에 저장된 설정 파일은 다른 사용자와 공유될 수 있습니다.",
       "link_kept": "직접 수정한 항목을 유지했습니다",
       "link_forget": "연동 기록 삭제",
       "link_forget_hint": "권한을 회수하고 파일 관리를 중단할까요? 디스크에 있는 파일은 그대로 유지됩니다.",
@@ -401,7 +402,7 @@
         "password_hint": "비밀번호가 필요한 링크입니다.",
         "resolving": "링크 정보를 불러오는 중…",
         "settings_title": "가져오기 설정",
-        "settings_description": "폴더만 선택할 수 있습니다. 파일은 선택할 수 없습니다.",
+        "settings_description": "폴더만 선택할 수 있습니다.",
         "selected_label": "선택된 폴더",
         "selected_count": "{{count}}개 선택됨",
         "tree_title": "폴더 선택",
@@ -512,11 +513,11 @@
         },
         "delete_items": {
           "title": "항목 삭제",
-          "description": "삭제 요청이 접수되면 항목이 목록에서 즉시 제거되며, 실제 삭제는 백그라운드에서 진행됩니다. 이 작업은 되돌릴 수 없습니다.",
+          "description": "선택한 항목이 영구적으로 삭제됩니다. 이 작업은 되돌릴 수 없습니다.",
           "action": "삭제",
           "#": {
             "toast": {
-              "partial": "{{accepted}}개 항목의 삭제 요청이 접수되었으며, {{failed}}개는 실패했습니다",
+              "partial": "{{accepted}}개 항목을 삭제했으며, {{failed}}개는 삭제하지 못했습니다.",
               "error": "삭제 요청에 실패했습니다"
             }
           }
@@ -747,7 +748,7 @@
         },
         "launch-blockers": {
           "title": "실행 전에 꺼야 하는 설정이 있습니다",
-          "description": "캐릭터 동적 해상도와 부드러운 모션이 켜져 있어 모드가 정상적으로 적용되지 않을 수 있습니다. 두 설정을 모두 끄거나, 이번 실행에서는 부드러운 모션을 무시하고 나머지 실행 전 검사를 진행하세요.",
+          "description": "캐릭터 동적 해상도와 부드러운 모션이 켜져 있어 모드가 정상적으로 적용되지 않을 수 있습니다. 두 설정을 모두 끄고 실행하거나, 부드러운 모션을 무시하고 계속하세요.",
           "confirm": "끄고 실행"
         },
         "wwmi-wounded": {
@@ -758,7 +759,7 @@
         },
         "apmi-game-process": {
           "title": "아주르 프로밀리아 클라이언트 선택",
-          "description": "게임 폴더와 Windows 기록만으로는 실행 파일을 하나로 특정할 수 없습니다.",
+          "description": "게임 실행 파일을 자동으로 찾지 못했습니다.",
           "confirm": "저장하고 계속",
           "quickStart": "APMI 설정의 게임 프로세스 이름에 클라이언트가 사용하는 실행 파일 이름({{processes}})을 입력하세요."
         },
@@ -999,11 +1000,11 @@
           },
           "jane": {
             "title": "Jane Doe Blend Remap",
-            "description": "Jane Doe의 머리카락 및 손 blend index를 현재 모델 구조에 맞게 변경합니다. 인식된 stride-32 리소스만 수정합니다."
+            "description": "Jane Doe의 머리카락 및 손 blend index를 현재 모델 구조에 맞게 변경합니다."
           },
           "dialyn": {
             "title": "Dialyn Blend Remap",
-            "description": "Dialyn의 blend index를 현재 모델 구조에 맞게 변경합니다. 인식된 stride-32 리소스만 수정합니다."
+            "description": "Dialyn의 blend index를 현재 모델 구조에 맞게 변경합니다."
           },
           "run": {
             "action": "Fixer 실행",
@@ -1447,7 +1448,7 @@
         "building": "빌드 진행 중",
         "start_build": "빌드 시작",
         "obfuscate_description": "선택한 임포터의 d3d11.dll을 백업한 뒤 안전한 PE 패딩 바이트를 다양화합니다.",
-        "restore_description": "pe-padding-diversifier 백업 파일이 있으므로 이미 패딩 다양화가 적용되어 있습니다. 다시 적용하려면 먼저 백업을 복원하세요.",
+        "restore_description": "이미 패딩 다양화가 적용되어 있습니다. 다시 적용하려면 먼저 백업을 복원하세요.",
         "obfuscating": "패딩 다양화 진행 중",
         "restoring": "복원 진행 중",
         "start_obfuscate": "패딩 다양화 시작",
@@ -1478,12 +1479,12 @@
           "XXMI_BUILD_SUCCESS": "d3d11.dll이 성공적으로 적용되었습니다.",
           "XXMI_OBFUSCATE_SUCCESS": "d3d11.dll 패딩 다양화가 완료되었습니다.",
           "XXMI_OBFUSCATE_ALREADY_APPLIED": "d3d11.dll은 이미 패딩 다양화가 적용되어 있습니다.",
-          "XXMI_OBFUSCATE_BACKUP_EXISTS": "pe-padding-diversifier 백업 파일이 이미 있습니다. 다시 적용하려면 먼저 복원하세요.",
+          "XXMI_OBFUSCATE_BACKUP_EXISTS": "패딩 다양화 백업 파일이 이미 있습니다. 다시 적용하려면 먼저 복원하세요.",
           "XXMI_RESTORE_SUCCESS": "d3d11.dll이 백업에서 복원되었습니다.",
           "XXMI_ERR_BUILD_FAILED": "빌드 중 예기치 않은 오류가 발생했습니다.",
           "XXMI_ERR_OBFUSCATE_FAILED": "패딩 다양화 중 예기치 않은 오류가 발생했습니다.",
           "XXMI_ERR_OBFUSCATE_NO_CANDIDATES": "d3d11.dll에서 안전하게 다양화할 패딩 후보를 찾지 못했습니다.",
-          "XXMI_ERR_RESTORE_BACKUP_NOT_FOUND": "복원할 pe-padding-diversifier 백업 파일을 찾지 못했습니다.",
+          "XXMI_ERR_RESTORE_BACKUP_NOT_FOUND": "복원할 백업 파일을 찾지 못했습니다.",
           "XXMI_ERR_RESTORE_FAILED": "백업 복원 중 예기치 않은 오류가 발생했습니다.",
           "XXMI_DOWNLOAD_GIT": "포터블 Git 다운로드 중…",
           "XXMI_DOWNLOAD_REPO": "XXMI 소스 코드 다운로드 중…",
@@ -1566,7 +1567,6 @@
         "icon_picker": "아이콘 선택",
         "icon_search": "오프라인 Lucide 아이콘 검색",
         "online_search": "Iconify 검색",
-        "online_policy": "Lucide 아이콘은 오프라인으로 제공되며, Iconify는 Iconify 검색 버튼을 누를 때만 네트워크에 연결합니다.",
         "icon_offline": "Iconify를 사용할 수 없습니다. 캐시와 Lucide 아이콘은 계속 사용할 수 있습니다",
         "icon_cache": "Iconify 캐시: {{count}}개 · {{size}}",
         "clear_cache": "캐시 전체 삭제",
@@ -1649,7 +1649,7 @@
         },
         "upscale_scale": "배율",
         "upscale_scale_option": "{{scale}}배",
-        "upscale_scale_description": "출력 크기는 원본 크기에 선택한 배율을 곱한 값입니다. 한 변이 8192px를 넘으면 건너뜁니다.",
+        "upscale_scale_description": "확대 후 한 변이 8192px를 넘으면 건너뜁니다.",
         "upscale_normal_warning": "노멀·러프니스 같은 Linear 텍스처는 업스케일하면 채널이 손상될 수 있습니다. 컬러 텍스처에만 사용하세요.",
         "upscale_progress": {
           "working": "업스케일 런타임을 준비하는 중"
@@ -2024,7 +2024,7 @@
             "title": "캐릭터 지정…",
             "current": "현재 캐릭터: {{name}} (자동 감지)",
             "download_title": "캐릭터 데이터 다운로드",
-            "download_description": "자동 감지한 캐릭터({{name}})의 데이터를 nahida.live에서 다운로드할까요? 이 창에서 필요한 파일만 요청하며 모드 메시는 전송하지 않습니다.",
+            "download_description": "‘{{name}}’ 캐릭터로 자동 감지했습니다. 모션과 원본 데이터를 nahida.live에서 다운로드할까요?",
             "current_direct": "현재 캐릭터: {{name}} (이 모드에 직접 지정)",
             "current_inherited": "현재 캐릭터: {{name}} ({{folder}} 폴더에서 상속)",
             "current_none": "지정된 캐릭터 없음",
@@ -2105,7 +2105,7 @@
             },
             "delete": {
               "title": "시퀀스를 삭제할까요?",
-              "description": "모드의 nhd.json에서 \"{{name}}\" 시퀀스가 삭제됩니다."
+              "description": "이 모드에서 ‘{{name}}’ 시퀀스를 삭제합니다."
             }
           },
           "toast": {
@@ -2429,7 +2429,7 @@
         },
         "modified": {
           "title": "적용한 뒤 이 파일이 직접 수정되었습니다",
-          "description": "파일을 변경하지 않았습니다. 다시 적용하거나 되돌리려면 현재 파일을 새 원본으로 지정하세요.",
+          "description": "다시 적용하거나 되돌리려면 현재 파일을 새 원본으로 지정하세요.",
           "adopt": "현재 파일을 원본으로 사용",
           "confirm_title": "현재 파일을 원본으로 사용할까요?",
           "confirm_description": "저장된 원본 백업이 삭제됩니다. 이 작업은 되돌릴 수 없습니다."
@@ -2782,7 +2782,7 @@
         },
         "trajectory": {
           "label": "분사 궤적 미리보기",
-          "hint": "선택한 부착점의 분사 세기 기준 평균 예상 경로(1/10 속도, 0.48초) · 충돌, 이동, 펄스는 반영되지 않음"
+          "hint": "선택한 부착점의 분사 세기 기준 예상 경로입니다. 충돌, 이동, 펄스는 반영되지 않습니다."
         },
         "remove_all": {
           "button": "모두 제거",
@@ -2843,7 +2843,7 @@
           "absorption_hint": "액체 색상이 충분히 진해지는 두께(mm)입니다. 값이 낮을수록 색상이 진해집니다.",
           "material": {
             "title": "재질",
-            "hint": "프리셋은 산란과 거칠기만 변경합니다. 색상, 노즐, 흐름 설정은 유지됩니다.",
+            "hint": "프리셋은 산란과 거칠기만 변경합니다.",
             "preset": {
               "clear": "투명",
               "translucent": "반투명",
@@ -2876,7 +2876,7 @@
         },
         "error": {
           "unsupported_game": "이 도구는 아직 이 게임의 모드를 지원하지 않습니다.",
-          "runtime_foreign": "{{detail}}에 다른 LiquidGravityProbe가 설치되어 있습니다. 먼저 비활성화하거나 제거하세요.",
+          "runtime_foreign": "{{detail}}에 다른 분사 런타임이 설치되어 있습니다. 먼저 비활성화하거나 제거하세요.",
           "runtime_disabled": "분사 런타임이 비활성화되어 있습니다. 모드 라이브러리에서 활성화하세요.",
           "viewer_session": "모델 화면이 최신 상태가 아닙니다. 도구를 다시 여세요.",
           "unsupported_draw": "이 부품은 자체 그리기 항목 없이 인덱스 버퍼 뒤에 정점 버퍼를 바인딩하므로 부착점을 삽입할 수 없습니다.",
@@ -3019,7 +3019,7 @@
           "loaded_description": "위치 버퍼 {{count}}개",
           "load_failed": "모드 메시를 불러오지 못했습니다",
           "exported": "체형 변경 모드를 생성했습니다",
-          "exported_description": "{{bytes}}바이트 기록",
+          "exported_description": "위치 버퍼를 갱신했습니다",
           "exported_with_log": "위치 버퍼를 갱신하고 변경사항.txt를 작성했습니다",
           "exported_as_mod": "원본 모드를 비활성화하고 새 모드를 만들었습니다: {{path}}",
           "export_failed": "체형 변경에 실패했습니다",
@@ -3031,7 +3031,7 @@
     "setting": {
       "network": {
         "title": "프록시",
-        "description": "앱 내부의 모든 외부 요청에 적용되며(외부 브라우저·게임·스크립트 제외), 끄면 Windows 시스템 프록시 설정과 네트워크 경로를 따릅니다. 설정을 변경한 뒤에는 앱을 다시 시작해야 적용됩니다.",
+        "description": "앱의 네트워크 요청에 이 프록시를 사용하며, 끄면 Windows 시스템 프록시 설정을 따릅니다. 변경 사항은 앱을 다시 시작해야 적용됩니다.",
         "enabled": "프록시 사용",
         "type": "유형",
         "host": "호스트 (스킴 제외)",
@@ -3114,7 +3114,7 @@
           "title": "Wuwa Mod Fixer",
           "modNotification": {
             "title": "모드 수정 알림",
-            "description": "활성화된 명조 모드를 자동으로 검사하고 수정이 필요하면 알립니다. 모드 파일은 변경하지 않습니다."
+            "description": "활성화된 명조 모드를 자동으로 검사해 수정이 필요하면 알립니다."
           },
           "autoUpdateNotification": {
             "title": "업데이트 알림",
@@ -3201,7 +3201,7 @@
           "runInBackgroundDisableConfirmAction": "그래도 끄기",
           "autoUpdate": "자동 업데이트",
           "includePrerelease": "사전 릴리스 포함",
-          "includePrereleaseDescription": "정식 릴리스 외에 GitHub 사전 릴리스(pre-release)도 업데이트 후보에 포함하며, 초안 릴리스는 포함하지 않습니다.",
+          "includePrereleaseDescription": "정식 릴리스 외에 GitHub 사전 릴리스도 업데이트 대상에 포함합니다.",
           "updateStatus": "업데이트 상태",
           "autoUpdateModes": {
             "auto": {
@@ -3785,7 +3785,7 @@
           "gameProcessExe": "게임 프로세스 이름",
           "gameProcessExeDescription": "실행을 기다린 뒤 DLL을 주입할 프로세스입니다. 비워 두면 게임 폴더에서 찾습니다.",
           "apmiGameLaunchDirect": "직접 실행(Yostar)",
-          "apmiGameProcessExeDescription": "APMI가 실행을 기다릴 게임 실행 파일입니다. 비워 두면 게임 폴더와 Windows 기록에서 클라이언트를 찾습니다.",
+          "apmiGameProcessExeDescription": "APMI가 실행을 기다릴 게임 실행 파일입니다. 비워 두면 자동으로 찾습니다.",
           "logLevel": "로그 수준",
           "logLevelDescription": "3DMigoto가 로그 파일에 기록하는 정보의 수준입니다. Info와 Debug는 게임 성능을 저하시킵니다.",
           "logLevelDisabled": "사용 안 함",
@@ -3882,12 +3882,12 @@
             "asiHint": "OptiScaler를 불러올 때 이 폴더의 모든 ASI 파일을 실행합니다. 신뢰할 수 있는 파일만 추가하세요.",
             "pluginFolder": "플러그인 폴더",
             "folderOpen": "폴더 열기",
-            "mfgIncomplete": "설치 기록은 남아 있지만 플러그인 파일이 없습니다. 다시 설치하거나 제거를 완료하세요.",
+            "mfgIncomplete": "플러그인 파일이 없습니다. 다시 설치하거나 제거를 완료하세요.",
             "mfgHint": "다중 프레임 생성을 지원하는 외부 플러그인입니다. 지원 여부는 게임, GPU, 그래픽 API에 따라 다릅니다.",
             "mfgNightly": "나이틀리와 함께 설치",
             "mfgSwitch": "이 게임만 최신 OptiScaler 나이틀리로 전환합니다.",
             "mfgConfirm": "{{game}}에 외부 플러그인 MFG Unlocker {{version}}을 설치할까요? OptiScaler가 폴더의 모든 ASI 플러그인을 불러옵니다. 안티치트가 적용된 게임은 지원하지 않으며 계정이 제재될 수 있습니다.",
-            "mfgRemoveConfirm": "{{game}}에서 MFG Unlocker를 제거할까요? 다른 플러그인과 사용자 파일은 유지됩니다. MFG Unlocker가 공급자로 선택되어 있으면 자동으로 되돌립니다.",
+            "mfgRemoveConfirm": "{{game}}에서 MFG Unlocker를 제거할까요? 다른 플러그인과 사용자 파일은 유지되며, 공급자가 MFG Unlocker로 지정되어 있으면 ‘자동’으로 변경됩니다.",
             "pluginConflict": "사용자 지정 플러그인 폴더나 직접 설치 또는 수정한 파일은 자동으로 관리할 수 없습니다.",
             "install": "설치",
             "remove": "제거",
@@ -3908,7 +3908,7 @@
         "disableImporter": "비활성화",
         "enableImporter": "활성화",
         "persistToggles": "토글 영구 저장",
-        "persistTogglesDescription": "게임에 저장된 토글 값을 다시 불러올 때 모드 INI에 반영하며, 이 옵션을 켤 때와 백업 직전에도 동기화합니다.",
+        "persistTogglesDescription": "모드를 다시 불러올 때 게임에 저장된 토글 값을 모드 INI에 반영하며, 백업 전에도 자동으로 동기화합니다.",
         "persistSyncIncomplete": "토글 영구 저장을 켰지만 초기 동기화가 완료되지 않았습니다. 다시 시도하려면 옵션을 껐다가 켜세요.",
         "persistNotFoundXXMI": "XXMI Launcher 경로를 먼저 설정해 주세요.",
         "persistLogs": "로그",
@@ -4125,7 +4125,7 @@
             "XXMI_DIAGNOSTICS_UNSUPPORTED": "이 게임에서는 로깅 모드를 사용할 수 없습니다.",
             "XXMI_DIAGNOSTICS_NOT_STARTED": "이 게임의 로깅 모드가 켜져 있지 않습니다.",
             "XXMI_DIAGNOSTICS_EMPTY": "로깅 모드를 켠 뒤 기록된 로그나 크래시 덤프가 없습니다. 먼저 게임을 실행해 문제를 재현하세요.",
-            "XXMI_DIAGNOSTICS_TOO_LARGE": "수집한 로그를 축소해도 크기 제한을 초과해 전송할 수 없습니다.",
+            "XXMI_DIAGNOSTICS_TOO_LARGE": "수집한 로그가 크기 제한을 초과해 전송할 수 없습니다.",
             "XXMI_GAME_RUNNING": "먼저 게임을 종료하세요.",
             "XXMI_BUSY": "이 게임에서 다른 작업이 진행 중입니다. 잠시 후 다시 시도하세요."
           }
@@ -4163,7 +4163,7 @@
           "filter": "이미지, 영상, 텍스트",
           "remove": "첨부 제거",
           "file_count": "파일 {{count}}개",
-          "mod_description": "문제가 있는 모드 폴더 전체를 첨부할 수 있으며, 드라이브에 업로드할 수 없는 형식의 파일은 제외됩니다.",
+          "mod_description": "문제가 있는 모드 폴더 전체를 첨부할 수 있으며, 지원하지 않는 형식의 파일은 제외됩니다.",
           "mod_login_required": "모드 폴더를 첨부하려면 로그인이 필요합니다."
         },
         "log": {
@@ -4337,7 +4337,7 @@
       },
       "restore": {
         "title": "백업 복원",
-        "description": "복원할 폴더와 비어 있는 대상 폴더를 선택하세요. 기존 파일은 덮어쓰지 않습니다.",
+        "description": "복원할 폴더와 비어 있는 대상 폴더를 선택하세요.",
         "choose_folder": "폴더 선택",
         "no_folder": "선택한 폴더 없음",
         "start": "복원",
@@ -4395,8 +4395,8 @@
     }
   },
   "titlebar": {
-    "server_inactive_badge": "서버 비활성화됨",
-    "server_inactive_tooltip": "서버가 비활성화되었거나 점검 중이므로 nahida.live 기능을 이용할 수 없습니다.",
+    "server_inactive_badge": "서버 연결 안 됨",
+    "server_inactive_tooltip": "서버에 연결할 수 없거나 점검 중이므로 nahida.live 기능을 이용할 수 없습니다.",
     "controls": {
       "minimise": "최소화",
       "maximise": "최대화",
