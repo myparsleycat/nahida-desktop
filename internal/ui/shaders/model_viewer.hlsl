@@ -51,6 +51,7 @@ cbuffer Mesh : register(b1) {
     uint matCapSRGB;
     float offsetY;
     uint wwmiFTM;
+    float4 materialFinish;
 };
 
 // The character's stock material values, laid out as characterMaterial in model_viewer_character_material.go, which
@@ -1191,6 +1192,13 @@ float3 wwmiToon(VSOut i, float3 n, float3 v, float3 albedo, float diffuseAlpha) 
     float rimLobe = (1 - dot(l, v)) * (1.12 * facing + 0.08) + 0.3 * facing / (PI * denom * denom);
     float3 rimTint = albedo * (1.5 - 1.4 * smoothstep(0, 0.833, albedo));
     float3 rim = 4 * rimTint * rimLobe * toonSilhouetteBand(i, v, 4);
+    if (materialFinish.x > 0) {
+        float region = step(materialFinish.x, highlightMap.Sample(linearWrap, i.uv).r);
+        float exposed = step(materialFinish.x, typeMask.r);
+        float sleeve = (1 - exposed) * materialFinish.w;
+        float surface = exposed * (materialFinish.y * pow(NoH, 28) + materialFinish.z * pow(NoH, 96));
+        color += visibility * region * (surface + sleeve * pow(NoH, 48)) * saturate(NoL);
+    }
     return color + visibility * (specular * WWMI_SPECULAR + rim * WWMI_RIM_STRENGTH);
 }
 

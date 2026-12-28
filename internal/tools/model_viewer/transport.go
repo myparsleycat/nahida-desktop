@@ -483,6 +483,7 @@ const (
 )
 
 type ModelViewerTransport struct {
+	materials       []*materialProgram
 	MemorySessionID string `json:"memorySessionId"`
 	INIPath         string `json:"iniPath"`
 	ModPath         string `json:"modPath"`

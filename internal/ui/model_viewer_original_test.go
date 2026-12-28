@@ -137,6 +137,7 @@ func TestOriginalTextureFillUsesPresentedZZMIOverride(t *testing.T) {
 	}
 	textures := map[string]viewerTextureGPU{"explicit": {}, "shared": {}}
 	scene := &viewerScene{original: original, gpu: &viewerGPUSet{textures: textures}}
+	scene.gpu.generated = map[string]viewerTextureGPU{"filtered": {}}
 	original.scene = scene
 	viewer := &ModelViewer{scene: scene, toggleStates: []modelviewer.ViewerMeshState{{Visible: true}}}
 	for _, test := range []struct {
@@ -146,9 +147,10 @@ func TestOriginalTextureFillUsesPresentedZZMIOverride(t *testing.T) {
 		{name: "active hash", swap: 1, want: "shared"},
 		{name: "inactive hash", swap: 0, want: "stock"},
 		{name: "explicit slot", swap: 1, want: "explicit", bound: "explicit"},
+		{name: "generated slot", swap: 1, want: "filtered", bound: "filtered"},
 	} {
 		viewer.updateOriginalVisibility(original, map[string]any{"swap": test.swap}, nil, "")
-		state := original.fillState(0, modelviewer.ViewerMeshState{TexKey: test.bound}, textures)
+		state := original.fillState(0, modelviewer.ViewerMeshState{TexKey: test.bound}, scene.gpu)
 		if state.TexKey != test.want {
 			t.Errorf("%s: texture = %q, want %q", test.name, state.TexKey, test.want)
 		}
@@ -157,7 +159,7 @@ func TestOriginalTextureFillUsesPresentedZZMIOverride(t *testing.T) {
 		t.Errorf("shared diffuse loaded without stock pixels: missing texture count = %d, want 0", count)
 	}
 	delete(textures, "shared")
-	if state := original.fillState(0, modelviewer.ViewerMeshState{}, textures); state.TexKey != "stock" {
+	if state := original.fillState(0, modelviewer.ViewerMeshState{}, scene.gpu); state.TexKey != "stock" {
 		t.Errorf("unavailable override: texture = %q, want stock", state.TexKey)
 	}
 	if count := viewer.gameTextureCount(); count != 1 {

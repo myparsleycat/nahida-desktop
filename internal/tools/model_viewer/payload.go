@@ -304,7 +304,9 @@ func (t *Service) storeModelViewerTexture(
 	// Compressed uploads cannot generate mipmaps, and minified normal and light
 	// maps without them turn toon shading into speckles. Dumped EFMI textures are
 	// usually mipless, so they take the decoded fallback, which does.
-	if traits.resampleMiplessDDS && texture.DDS.MipCount == 1 {
+	if texture.DDS.Format == "r8-unorm" {
+		previewLimit, resample = 0, false
+	} else if traits.resampleMiplessDDS && texture.DDS.MipCount == 1 {
 		resample = true
 	}
 	if plan, needed := modelViewerDDSPreviewPlanFor(

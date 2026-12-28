@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/binary"
 	"fmt"
+	"maps"
 	"math"
 	"path/filepath"
 	"runtime"
@@ -167,7 +168,7 @@ func buildModelViewerDirectMeshesAt(
 	)
 	profile, _ := matchModelViewerProfile(sections, "", hasModelViewerWWMIBuffers(resources))
 	meshes, bindings, resources, shapes, _, err := buildModelViewerDirectMeshesPrepared(
-		iniPath, modDir, assetPath, sections, profile, resources, nil, nil, cache, timing,
+		iniPath, modDir, assetPath, sections, profile, resources, nil, modelViewerConditionVariables{}, cache, timing,
 	)
 	return meshes, bindings, resources, shapes, err
 }
@@ -180,14 +181,16 @@ func buildModelViewerDirectMeshesPrepared(
 	sections []modINISection,
 	profile ModelViewerMaterialProfile,
 	resources, siblingTextures []modelViewerResource,
-	domains map[string][]any,
+	variables modelViewerConditionVariables,
 	cache *modelViewerBufferCache,
 	timing *modelViewerMeshBuildTiming,
 ) ([]modelViewerDirectMesh, []modelViewerTextureBinding, []modelViewerResource, []modelViewerShapeKey, []ModelViewerStateRule, error) {
-	variables := modelViewerConditionVariables{
-		defaults: collectModelViewerDefaultVariables(sections),
-		domains:  domains,
+	local := collectModelViewerDefaultVariables(sections)
+	if len(variables.defaults) > 0 {
+		maps.Copy(local, variables.defaults)
+		maps.Copy(local, modelViewerOverlayInitialState(sections))
 	}
+	variables.defaults = local
 	textures := collectModelViewerTextureBindings(sections, variables.defaults, profile)
 	scanned, bufferRules, scanErr := buildModelViewerDirectScannedMeshesPrepared(
 		iniPath,

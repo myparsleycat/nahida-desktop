@@ -7,6 +7,189 @@ import (
 	"testing"
 )
 
+func TestWWMIConditionalDrawArguments(t *testing.T) {
+	t.Parallel()
+	var ini strings.Builder
+	ini.WriteString(`[Constants]
+global $offset = 9
+global $count = 3
+global $base = 0
+[TextureOverrideCloth]
+ib = ResourceIndex
+vb0 = ResourcePosition
+run = CommandListSelect
+run = CustomShaderReflection
+run = CommandListSubmit
+[CustomShaderReflection]
+ps = reflect.hlsl
+depth_write_mask = zero
+blend[0] = ADD ONE ONE
+mask = 0
+drawindexed = 9, 24, 0
+$base = 2
+[CommandListSubmit]
+drawindexed = $count, $offset, $base
+[CommandListSelect]
+`)
+	for fit := 1; fit <= 16; fit++ {
+		fmt.Fprintf(&ini, "if $fit == %d\n$count = %d\n$offset = %d\nendif\n", fit, 3+3*fit, 9+3*fit)
+	}
+	sections := parseModINI(ini.String())
+	records, _, err := collectModelViewerSymbolicDrawRecords(
+		t.Context(),
+		sections,
+		modelViewerConditionVariables{defaults: collectModelViewerDefaultVariables(sections)},
+		modelViewerWWMIProfile,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for fit := range 17 {
+		var draws []modelViewerDrawInstruction
+		for _, record := range records {
+			if modelViewerDNFSatisfied(record.conditions, map[string]string{"fit": modelViewerString(fit)}) {
+				draws = append(draws, record.draw)
+			}
+		}
+		if len(draws) != 1 || draws[0].IndexCount != 3+3*fit || draws[0].StartIndex != 9+3*fit ||
+			draws[0].BaseVertex != 2 {
+			t.Fatalf("fit %d draws %+v", fit, draws)
+		}
+	}
+}
+
+func TestWWMIDrawExcludesOverwrittenArguments(t *testing.T) {
+	t.Parallel()
+	var ini strings.Builder
+	ini.WriteString(`[TextureOverrideBody]
+ib = ResourceIndex
+vb0 = ResourcePosition
+$count = 3
+`)
+	state := make(map[string]string)
+	for i := range 8 {
+		fmt.Fprintf(&ini, "if $a%d == 1 && $b%d == 1\n$count = %d\nendif\n", i, i, 6+3*i)
+		state[fmt.Sprintf("a%d", i)] = "1"
+		state[fmt.Sprintf("b%d", i)] = "1"
+	}
+	ini.WriteString("drawindexed = $count,0,0")
+	records, _, err := collectModelViewerSymbolicDrawRecords(
+		t.Context(),
+		parseModINI(ini.String()),
+		modelViewerConditionVariables{},
+		modelViewerWWMIProfile,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var counts []int
+	for _, record := range records {
+		if modelViewerDNFSatisfied(record.conditions, state) {
+			counts = append(counts, record.draw.IndexCount)
+		}
+	}
+	if !reflect.DeepEqual(counts, []int{27}) {
+		t.Fatalf("visible index counts %v, want [27]", counts)
+	}
+}
+
+func TestWWMIRestoreFormatBoundTextures(t *testing.T) {
+	t.Parallel()
+	sections := parseModINI(`[TextureOverrideCloth]
+ib = ResourceIndex
+vb0 = ResourcePosition
+if ps-t2->format == 77 && ps-t7->format == 61 && ps-t0->format == 98 && ps-t5->format == 99
+ps-t0 = ref ResourceFirstNormal
+ps-t5 = ref ResourceFirstColor
+ResourceSaved0 = ref ps-t0
+ResourceSaved5 = ref ps-t5
+ps-t0 = ref ResourceSecondNormal
+ps-t5 = ref ResourceSecondColor
+drawindexed = 3, 0, 0
+ps-t0 = ref ResourceSaved0
+ps-t5 = ref ResourceSaved5
+drawindexed = 3, 3, 0
+endif
+[ResourceFirstNormal]
+filename = one-n.dds
+[ResourceFirstColor]
+filename = one-c.dds
+[ResourceSecondNormal]
+filename = two-n.dds
+[ResourceSecondColor]
+filename = two-c.dds
+[ResourceSaved0]
+[ResourceSaved5]`)
+	records, _, err := collectModelViewerSymbolicDrawRecords(
+		t.Context(),
+		sections,
+		modelViewerConditionVariables{},
+		modelViewerWWMIProfile,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(records) != 2 {
+		t.Fatalf("draws=%d", len(records))
+	}
+	for i, want := range []string{"Second", "First"} {
+		textures := make(map[string]string)
+		for _, tex := range records[i].textureHistory {
+			textures[tex.role] = tex.resource
+		}
+		if textures["normal_map"] != want+"Normal" || textures["diffuse"] != want+"Color" {
+			t.Fatalf("draw %d textures %v, want %s pair", i, textures, want)
+		}
+	}
+}
+
+func TestIndependentOverrideRunBudget(t *testing.T) {
+	t.Parallel()
+	sections := parseModINI("[TextureOverrideLayers]\n" +
+		strings.Repeat("run = CommandListLayer\n", maxModelViewerDirectRunExpansions) +
+		`[CommandListLayer]
+$layer = 1
+[TextureOverrideEye]
+run = CommandListShared
+drawindexed = 3,0,0
+[CommandListShared]
+ib = ResourceIndex
+vb0 = ResourcePosition`)
+	records, err := collectModelViewerDirectDrawRecords(sections, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(records) != 1 || records[0].state.vb0 != "Position" || records[0].state.ib != "Index" {
+		t.Fatalf("eye draw lost its shared buffers: %+v", records)
+	}
+}
+
+func TestNestedEffectKeepsParentSelection(t *testing.T) {
+	t.Parallel()
+	var terms []string
+	for i := range 16 {
+		terms = append(terms, fmt.Sprintf("$a%d == 1", i))
+	}
+	guard := strings.Join(terms, " || ")
+	sections := parseModINI(`[TextureOverrideOutfit]
+ib = ResourceIndex
+vb0 = ResourcePosition
+if $outfit == 1
+if ` + guard + "\nif " + strings.ReplaceAll(guard, "$a", "$b") + `
+drawindexed = 3,0,0
+endif
+endif
+endif`)
+	records, err := collectModelViewerDirectDrawRecords(sections, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(records) != 1 ||
+		modelViewerDNFSatisfied(records[0].conditions, map[string]string{"outfit": "0", "a0": "1", "b0": "1"}) {
+		t.Fatalf("effect escaped the selected outfit: %+v", records)
+	}
+}
+
 func TestModelViewerSymbolicLongFrameChain(t *testing.T) {
 	t.Parallel()
 

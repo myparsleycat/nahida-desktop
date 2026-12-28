@@ -624,6 +624,18 @@ func loadModelViewerDrawVertexBuffers(
 				strides,
 			)
 			combined, stride, buffersErr := cache.interleavedBuffers(key, func() ([]byte, int, error) {
+				// WWMI may replace just one stream. Compact extraction validates the draw's
+				// actual indices against the common prefix, preserving original vertex IDs.
+				rows := len(parts[0]) / posStride
+				for i, part := range parts {
+					if len(part)%strides[i] != 0 {
+						return nil, 0, &modelViewerInterleaveValidationError{msg: "partial WWMI vertex"}
+					}
+					rows = min(rows, len(part)/strides[i])
+				}
+				for i := range parts {
+					parts[i] = parts[i][:rows*strides[i]]
+				}
 				bytes, combinedStride, _, combineErr := interleaveModelViewerBuffers(parts, strides)
 				return bytes, combinedStride, combineErr
 			})

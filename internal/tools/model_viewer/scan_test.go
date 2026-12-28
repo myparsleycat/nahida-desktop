@@ -1209,7 +1209,7 @@ filename = BodyA.ib
 		"",
 		resources,
 		nil,
-		nil,
+		modelViewerConditionVariables{},
 		cache,
 		nil,
 	)
@@ -1479,11 +1479,12 @@ stride = 16`
 			binary.LittleEndian.PutUint32(positions[vertex*12+component*4:], math.Float32bits(value))
 		}
 	}
-	vectors := make([]byte, 3*8)
+	// Shared streams also hold vertices for another draw.
+	vectors := make([]byte, 4*8)
 	for vertex := range 3 {
 		copy(vectors[vertex*8:], []byte{127, 0, 0, 127, 0, 0, 127, 129})
 	}
-	texcoords := make([]byte, 3*16)
+	texcoords := make([]byte, 4*16)
 	for vertex, uv := range [][2]float32{{0, .25}, {1, .75}, {.5, .5}} {
 		binary.LittleEndian.PutUint32(texcoords[vertex*16+4:], math.Float32bits(uv[0]))
 		binary.LittleEndian.PutUint32(texcoords[vertex*16+8:], math.Float32bits(uv[1]))

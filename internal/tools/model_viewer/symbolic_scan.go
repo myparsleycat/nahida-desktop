@@ -38,6 +38,7 @@ type modelViewerSymbolicAssignment struct {
 }
 
 type modelViewerSymbolicBranchFrame struct {
+	materialPass bool
 	current      ModelViewerDNF
 	scope        ModelViewerDNF
 	previous     ModelViewerDNF
@@ -53,6 +54,7 @@ func newModelViewerSymbolicBranch(branch ModelViewerDNF) modelViewerSymbolicBran
 
 func (f *modelViewerSymbolicBranchFrame) next(branch ModelViewerDNF) {
 	f.drawType = false
+	f.materialPass = false
 	f.scope = nil
 	// Negating one branch at a time keeps a long chain of frame exclusions in one group.
 	// Materializing their union first would hit the alternative limit and discard later frames.
@@ -73,6 +75,8 @@ type modelViewerSymbolicSectionState struct {
 	skipConditions        ModelViewerDNF
 	buffers               map[string][]modelViewerSymbolicAssignment
 	savedBindings         map[string]savedBinding
+	materialFormats       map[int]int
+	auxiliaryPass         bool
 	resolvedBuffers       map[string][]modelViewerSymbolicAssignment
 	textures              map[string][]modelViewerSymbolicAssignment
 	diagram               *bindingDiagram
@@ -98,30 +102,34 @@ type modelViewerSymbolicSectionState struct {
 }
 
 type modelViewerSymbolicScanContext struct {
-	lookup         map[string]modINISection
-	variables      modelViewerConditionVariables
-	expansions     int
-	draws          int
-	seq            int
-	sectionName    string
-	commandForm    string
-	resourcesOnly  bool
-	postPhase      bool
-	postRuns       []modelViewerSymbolicPostRun
-	streamCaptures *modelViewerGameStreamCaptures
-	vertexCapture  *modelViewerVertexCaptureScan
-	assigned       map[string]modelViewerAssignedValue
-	derived        map[string]modelViewerSymbolicNumber
-	matCap         bool
-	wwmi           bool
-	efmi           bool
+	materialFormats map[int]int
+	drawParameters  map[string]bool
+	lookup          map[string]modINISection
+	variables       modelViewerConditionVariables
+	expansions      int
+	totalExpansions int
+	draws           int
+	seq             int
+	sectionName     string
+	commandForm     string
+	resourcesOnly   bool
+	postPhase       bool
+	postRuns        []modelViewerSymbolicPostRun
+	streamCaptures  *modelViewerGameStreamCaptures
+	vertexCapture   *modelViewerVertexCaptureScan
+	assigned        map[string]modelViewerAssignedValue
+	derived         map[string]modelViewerSymbolicNumber
+	matCap          bool
+	wwmi            bool
+	efmi            bool
 }
 
 type modelViewerSymbolicPostRun struct {
-	line        string
-	commandForm string
-	stack       []modelViewerSymbolicBranchFrame
-	visiting    map[string]bool
+	auxiliaryPass bool
+	line          string
+	commandForm   string
+	stack         []modelViewerSymbolicBranchFrame
+	visiting      map[string]bool
 }
 
 // modelViewerSymbolicRootScanner scans several root sections of one INI. The section lookup and condition
@@ -188,6 +196,19 @@ func collectModelViewerSymbolicDrawRecords(
 		efmi:      profile == modelViewerEFMIProfile,
 	}
 	var output []modelViewerDirectDrawRecord
+	if ctx.wwmi {
+		ctx.drawParameters = make(map[string]bool)
+		for _, section := range sections {
+			modelViewerSectionAssignments(section, func(key, value string) {
+				if key != "drawindexed" && key != "drawindexedinstanced" {
+					return
+				}
+				for name := range drawArgumentNames(key, value) {
+					ctx.drawParameters[name] = true
+				}
+			})
+		}
+	}
 	var fallback []modelViewerSymbolicAssignment
 	seenFallback := map[string]bool{}
 	walks := &modelViewerAssignmentWalks{}
@@ -215,6 +236,10 @@ func collectModelViewerSymbolicDrawRecords(
 			continue
 		}
 		ctx.sectionName = section.Name
+		if ctx.wwmi {
+			ctx.materialFormats = materialFormats(section)
+		}
+		ctx.expansions = 0
 		ctx.assigned = nil
 		ctx.derived = nil
 		state := &modelViewerSymbolicSectionState{
@@ -276,6 +301,7 @@ func collectModelViewerSymbolicDrawRecords(
 		}
 		for _, run := range ctx.postRuns {
 			ctx.commandForm = run.commandForm
+			state.auxiliaryPass = run.auxiliaryPass
 			if err := ctx.scan(loadCtx, []string{run.line}, state, run.stack, run.visiting); err != nil {
 				return nil, nil, err
 			}
@@ -336,6 +362,12 @@ func (c *modelViewerSymbolicScanContext) scan(
 			branch := c.parseCondition(strings.TrimSpace(line[3:]))
 			c.seq++
 			frame := newModelViewerSymbolicBranch(branch)
+			if len(c.materialFormats) == 4 && strings.Contains(lower, "->format") {
+				frame.materialPass = maps.Equal(c.materialFormats, materialGuard(lower[3:]))
+				if frame.materialPass {
+					state.materialFormats = c.materialFormats
+				}
+			}
 			frame.seq = c.seq
 			frame.shaderFilter = modelViewerShaderFilterGuardRE.MatchString(line[3:])
 			frame.drawType = c.efmi && strings.Contains(lower, "draw_type")
@@ -414,7 +446,8 @@ func (c *modelViewerSymbolicScanContext) scan(
 				strings.EqualFold(target, "run") {
 				if !c.postPhase {
 					c.postRuns = append(c.postRuns, modelViewerSymbolicPostRun{
-						line: line, commandForm: c.commandForm, stack: slices.Clone(stack), visiting: visiting,
+						auxiliaryPass: state.auxiliaryPass,
+						line:          line, commandForm: c.commandForm, stack: slices.Clone(stack), visiting: visiting,
 					})
 					continue
 				}
@@ -422,7 +455,7 @@ func (c *modelViewerSymbolicScanContext) scan(
 			}
 		}
 		assignmentKey := key
-		if (hasPool || c.matCap) && strings.HasPrefix(strings.ToLower(key), "local ") {
+		if (hasPool || c.matCap || c.wwmi) && strings.HasPrefix(strings.ToLower(key), "local ") {
 			assignmentKey = strings.TrimSpace(key[6:])
 			name := modelViewerNormalizeKey(assignmentKey)
 			previous, exists := c.derived[name]
@@ -445,7 +478,7 @@ func (c *modelViewerSymbolicScanContext) scan(
 		if c.matCap {
 			c.assignMatCapParameter(state, assignmentKey, value, conditions)
 		}
-		c.recordAssignment(assignmentKey, value, len(stack), conditions, hasPool)
+		c.recordAssignment(assignmentKey, value, stack, conditions, hasPool)
 		if state.face != nil && strings.EqualFold(value, "copy this") {
 			state.face.copyThis(modelViewerResourceToken(key), conditions)
 		}
@@ -505,6 +538,10 @@ func (c *modelViewerSymbolicScanContext) scan(
 				state.face.dispatch(name, conditions)
 			}
 			c.expansions++
+			c.totalExpansions++
+			if c.totalExpansions > 8*maxModelViewerDirectRunExpansions {
+				return infra.ContractError("Mod has too many nested command list calls.")
+			}
 			next := cloneModelViewerVisited(visiting)
 			next[name] = true
 			previousForm := c.commandForm
@@ -513,9 +550,13 @@ func (c *modelViewerSymbolicScanContext) scan(
 					c.commandForm = match[1]
 				}
 			}
+			previousAuxiliary := state.auxiliaryPass
+			state.auxiliaryPass = previousAuxiliary || c.wwmi &&
+				strings.EqualFold(section.Header, "CustomShader") && isAuxiliaryMaterialPass(section)
 			if err := c.scan(ctx, section.Lines, state, stack, next); err != nil {
 				return err
 			}
+			state.auxiliaryPass = previousAuxiliary
 			c.commandForm = previousForm
 			c.forgetAssignments(len(stack) + 1)
 			continue
@@ -588,8 +629,14 @@ func (c *modelViewerSymbolicScanContext) scan(
 				delete(state.resolvedBuffers, strings.ToLower(key))
 			}
 		case "drawindexed", "drawindexedinstanced":
-			draw, ok := parseModelViewerDrawIndexed(key, value, c.variables.defaults, c.assigned)
-			if !ok {
+			if state.auxiliaryPass {
+				continue
+			}
+			draws := c.resolveDraws(state, key, value, conditions)
+			if state.diagram != nil && state.diagram.err != nil {
+				return state.diagram.err
+			}
+			if len(draws) == 0 {
 				continue
 			}
 			state.explicitDraw = true
@@ -601,14 +648,18 @@ func (c *modelViewerSymbolicScanContext) scan(
 				}
 			}
 			state.rabbitFXCutoutPending = false
-			c.draws++
+			c.draws += len(draws)
 			if c.draws > maxModelViewerDraws {
 				return infra.ContractError(
 					fmt.Sprintf("Mod has too many draws (%d; limit %d).", c.draws, maxModelViewerDraws),
 				)
 			}
 			if !c.resourcesOnly {
-				state.draws = append(state.draws, c.snapshotRecords(state, draw, draw.Auto, conditions, stack)...)
+				for _, variant := range draws {
+					state.draws = append(
+						state.draws,
+						c.snapshotRecords(state, variant.draw, variant.draw.Auto, variant.conditions, stack)...)
+				}
 				if state.diagram.err != nil {
 					return state.diagram.err
 				}
@@ -648,13 +699,17 @@ func (c *modelViewerSymbolicScanContext) scan(
 					state.resourceAliases(resource, false, conditions, sequence)...)
 			}
 			number, psSlot := modelViewerPsSlotNumber(key)
-			if psSlot && number != 0 && !isModelViewerNamedDiffuse(resource) {
+			mappedRole := materialRole(state.materialFormats[number])
+			if psSlot && number != 0 && mappedRole != "diffuse" && !isModelViewerNamedDiffuse(resource) {
 				state.nonDiffuse = appendUniqueModelViewer(state.nonDiffuse, resource)
 			}
 			var role, textureResource string
 			var authored, texture bool
 			if c.wwmi && strings.HasPrefix(slot, "ps-t[") {
 				role, textureResource, texture = wwmiFilterBinding(slot, value)
+			} else if psSlot && mappedRole != "" &&
+				strings.HasPrefix(strings.ToLower(value), "ref resource") {
+				role, textureResource, authored, texture = mappedRole, resource, true, true
 			} else {
 				role, textureResource, authored, texture = modelViewerTextureAssignment(key, value, c.sectionName)
 			}
@@ -668,7 +723,7 @@ func (c *modelViewerSymbolicScanContext) scan(
 			}
 			// Named maps share histories across slots. A snapshot of a single
 			// numbered slot cannot restore those writes.
-			if texture && psSlot && len(state.savedBindings) > 0 {
+			if texture && psSlot && role != mappedRole && len(state.savedBindings) > 0 {
 				maps.DeleteFunc(state.savedBindings, func(_ string, saved savedBinding) bool {
 					return saved.slot == slot
 				})
@@ -827,9 +882,97 @@ func (c *modelViewerSymbolicScanContext) parseCondition(expression string) Model
 	return absorbModelViewerDNF(parser.parseOr())
 }
 
+type conditionalDraw struct {
+	draw       modelViewerDrawInstruction
+	conditions ModelViewerDNF
+}
+
+func drawArgumentNames(key, value string) iter.Seq[string] {
+	return func(yield func(string) bool) {
+		instanced := strings.EqualFold(key, "drawindexedinstanced")
+		i := 0
+		for token := range strings.SplitSeq(value, ",") {
+			i++
+			if i > 4 || !instanced && i > 3 {
+				return
+			}
+			if instanced && i == 2 {
+				continue
+			}
+			m := modelViewerDrawVariableRE.FindStringSubmatch(strings.TrimSpace(token))
+			if m != nil && !yield(modelViewerNormalizeKey(m[1])) {
+				return
+			}
+		}
+	}
+}
+
+func (c *modelViewerSymbolicScanContext) resolveDraws(
+	state *modelViewerSymbolicSectionState,
+	key, value string,
+	conditions ModelViewerDNF,
+) []conditionalDraw {
+	var params []string
+	if len(c.drawParameters) != 0 && strings.Contains(value, "$") {
+		for name := range drawArgumentNames(key, value) {
+			if _, assigned := c.assigned[name]; !assigned && len(c.derived[name].values) > 0 &&
+				!slices.Contains(params, name) {
+				params = append(params, name)
+			}
+		}
+	}
+	if len(params) == 0 {
+		draw, ok := parseModelViewerDrawIndexed(key, value, c.variables.defaults, c.assigned)
+		if !ok {
+			return nil
+		}
+		return []conditionalDraw{{draw, conditions}}
+	}
+	assigned := make(map[string]modelViewerAssignedValue)
+	maps.Copy(assigned, c.assigned)
+	if state.diagram == nil {
+		state.diagram = newBindingDiagram()
+	}
+	diagram := state.diagram
+	var draws []conditionalDraw
+
+	// Count compatible selections only. Count and offset often use the same selector.
+	budget := len(params) * (maxModelViewerDraws - c.draws)
+	var resolve func(int, bindingCondition)
+	resolve = func(i int, when bindingCondition) {
+		if i == len(params) {
+			if d, ok := parseModelViewerDrawIndexed(key, value, c.variables.defaults, assigned); ok {
+				draws = append(draws, conditionalDraw{d, diagram.expand(when)})
+			}
+			return
+		}
+		// A widened condition on an older value must never override a later write.
+		for _, item := range slices.Backward(c.derived[params[i]].values) {
+			if when == bindingFalse || diagram.err != nil {
+				break
+			}
+			scope := diagram.compile(item.conditions)
+			selected := diagram.and(when, scope)
+			if selected == bindingFalse {
+				continue
+			}
+			budget--
+			if budget < 0 {
+				diagram.err = infra.ContractError("Mod has too many conditional draw arguments.")
+				return
+			}
+			assigned[params[i]] = modelViewerAssignedValue{value: item.value}
+			resolve(i+1, selected)
+			when = diagram.and(when, ^scope)
+		}
+	}
+	resolve(0, diagram.compile(conditions))
+	return draws
+}
+
 func (c *modelViewerSymbolicScanContext) recordAssignment(
 	key, value string,
-	depth int,
+	stack []modelViewerSymbolicBranchFrame,
 	conditions ModelViewerDNF,
 	hasPool bool,
 ) {
@@ -838,9 +981,33 @@ func (c *modelViewerSymbolicScanContext) recordAssignment(
 		return
 	}
 	variable := modelViewerNormalizeKey(match[1])
+	depth := len(stack)
 	literal, err := strconv.ParseFloat(value, 64)
 	_, derived := c.derived[variable]
-	if err != nil || derived {
+	// A selector initialized before a toggle branch retains its previous
+	// literal in the other arm, even after the assignment goes out of scope.
+	if prev, ok := c.assigned[variable]; c.wwmi && ok && depth > 0 && prev.depth == depth-1 && !derived &&
+		!c.drawParameters[variable] {
+		when := stack[depth-1].current
+		known := stack[depth-1].materialPass || !modelViewerDNFIsTrue(when)
+		for _, group := range when {
+			for _, atom := range group {
+				if len(c.variables.domains[atom.Var]) == 0 {
+					known = false
+				}
+			}
+		}
+		if known {
+			derived = true
+			conditions = when
+		}
+	}
+	if c.drawParameters[variable] && err == nil {
+		resolved := modelViewerSymbolicNumber{
+			values: []modelViewerSymbolicNumericValue{{value: literal, conditions: modelViewerDNFTrue()}},
+		}
+		c.assignSymbolicNumber(variable, resolved, conditions, c.variables.defaults)
+	} else if err != nil || derived {
 		var fallback map[string]any
 		if hasPool {
 			fallback = c.variables.defaults
@@ -861,6 +1028,17 @@ func (c *modelViewerSymbolicScanContext) forgetAssignments(depth int) {
 	maps.DeleteFunc(c.assigned, func(_ string, assigned modelViewerAssignedValue) bool {
 		return assigned.depth >= depth
 	})
+}
+
+func (s *modelViewerSymbolicSectionState) slotRole(slot string) (string, bool) {
+	number, ok := modelViewerPsSlotNumber(slot)
+	if !ok {
+		return "", false
+	}
+	if role := materialRole(s.materialFormats[number]); role != "" {
+		return role, true
+	}
+	return modelViewerSlotTextureRole(number), number != 0
 }
 
 // A ref saved and restored in the same branch brackets temporary bindings.
@@ -884,12 +1062,12 @@ func (s *modelViewerSymbolicSectionState) restoreBinding(
 				return false
 			}
 		default:
-			number, ok := modelViewerSlotTextureNumber(source)
+			role, ok := s.slotRole(source)
 			if !ok {
 				return false
 			}
 			// An empty slot must also lose the temporary texture on restore.
-			history = s.textures[modelViewerSlotTextureRole(number)]
+			history = s.textures[role]
 		}
 		if s.savedBindings == nil {
 			s.savedBindings = make(map[string]savedBinding)
@@ -901,8 +1079,7 @@ func (s *modelViewerSymbolicSectionState) restoreBinding(
 	if !ok || saved.slot != slot || saved.sequence != sequence || !equalModelViewerDNF(saved.conditions, conditions) {
 		return false
 	}
-	if number, ok := modelViewerSlotTextureNumber(slot); ok {
-		role := modelViewerSlotTextureRole(number)
+	if role, ok := s.slotRole(slot); ok {
 		if len(saved.history) == 0 {
 			delete(s.textures, role)
 		} else {
@@ -1805,7 +1982,11 @@ func modelViewerSymbolicStackConditions(stack []modelViewerSymbolicBranchFrame) 
 	}
 	for i := start; i < len(stack); i++ {
 		frame := &stack[i]
-		conditions = modelViewerDNFAnd(conditions, frame.current)
+		// An overflowing product returns true. Keep the enclosing draw selection
+		// when a nested effect has more alternatives than we can represent.
+		if combined := modelViewerDNFAnd(conditions, frame.current); !modelViewerDNFIsTrue(combined) {
+			conditions = combined
+		}
 		if len(conditions) > 1 {
 			conditions = absorbModelViewerDNF(conditions)
 		}

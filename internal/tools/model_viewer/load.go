@@ -256,6 +256,26 @@ func (t *Service) loadModViewer(
 	if options.card == nil {
 		runtime.GC()
 	}
+	if prepared.profile.isWWMI() {
+		stage = "prepare-materials"
+		budget := int64(320 << 20)
+		for i, work := range prepared.textures {
+			if err := ctx.Err(); err != nil {
+				return ModelViewerTransport{}, err
+			}
+			program := prepareMaterialProgram(
+				ctx,
+				folder,
+				prepared.scans[i],
+				work.meshes,
+				prepared.variableNames,
+				&budget,
+			)
+			if program != nil {
+				transport.materials = append(transport.materials, program)
+			}
+		}
+	}
 	stage = "prepare-payload"
 	stageStartedAt = time.Now()
 	transport.MaterialProfile = prepared.profile
@@ -833,6 +853,10 @@ func (t *Service) prepareModelViewerGeometry(
 	}
 
 	domains := collectModelViewerBindingDomains(prepared.sections)
+	variables := modelViewerConditionVariables{domains: domains}
+	if profile.isWWMI() && len(units) > 1 {
+		variables.defaults = modelViewerOverlayInitialState(prepared.sections)
+	}
 	recoveries := make(map[*modelViewerGeometry]*modelViewerGeometryRecovery)
 	defer func() {
 		if ctx.Err() == nil {
@@ -862,7 +886,7 @@ func (t *Service) prepareModelViewerGeometry(
 			profile,
 			built[unitIndex].resources,
 			siblingTextures,
-			domains,
+			variables,
 			prepared.cache,
 			prepared.timing,
 		)

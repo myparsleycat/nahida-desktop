@@ -50,9 +50,20 @@ var viewerShaderCode = sync.OnceValues(func() (shaders.Viewer, error) {
 
 // viewerGPUSet is a scene's buffers and textures on one device generation.
 type viewerGPUSet struct {
-	generation uint64
-	meshes     []viewerMeshGPU
-	textures   map[string]viewerTextureGPU
+	materialsReady  bool
+	materialShaders map[string]d3d.PixelShader
+	generated       map[string]viewerTextureGPU
+	generation      uint64
+	meshes          []viewerMeshGPU
+	textures        map[string]viewerTextureGPU
+}
+
+func (s *viewerGPUSet) texture(key string) (viewerTextureGPU, bool) {
+	texture, ok := s.textures[key]
+	if !ok {
+		texture, ok = s.generated[key]
+	}
+	return texture, ok
 }
 
 func (s *viewerGPUSet) matchesGeneration(generation uint64) bool {
@@ -119,7 +130,13 @@ func (s *viewerGPUSet) release() {
 	for _, texture := range s.textures {
 		texture.release()
 	}
-	s.meshes, s.textures = nil, nil
+	for _, texture := range s.generated {
+		texture.release()
+	}
+	for _, shader := range s.materialShaders {
+		shader.Release()
+	}
+	*s = viewerGPUSet{}
 }
 
 func newViewerMeshGPU(dev d3d.Device, generation uint64, upload viewerMeshUpload) (viewerMeshGPU, error) {
@@ -209,6 +226,7 @@ type viewerMeshConstants struct {
 	matCapSRGB     uint32
 	offsetY        float32
 	wwmiFTM        uint32
+	finish         [4]float32
 }
 
 // Shader flags the renderer adds per mesh, matching FLAG_* in model_viewer.hlsl.
@@ -748,6 +766,7 @@ func (r *viewerRenderer) drawModel(
 			return err
 		}
 	}
+	scene.prepareGeneratedTextures(g.Device, g.Context, pipeline)
 	return r.drawScene(g.Context, rtv, f, scene, opts, targets)
 }
 
@@ -1191,7 +1210,7 @@ func (r *viewerRenderer) drawMaterials(
 			continue
 		}
 		blend, _ := skin.blend(i, mesh.vertexCount)
-		state := scene.original.fillState(i, mesh.state, gpu.textures)
+		state := scene.original.fillState(i, mesh.state, gpu)
 		var surface *efmiSurface
 		if scene.original != nil {
 			surface = scene.original.efmiSurfaces[i]
@@ -1790,6 +1809,17 @@ func meshMaterial(
 		}
 		data(state.MaterialMapKey, 5, viewerFlagMaterialMap)
 		data(state.NormalMapKey, 6, viewerFlagDataMap)
+		if state.Finish.Mask != "" && mode == toonModeWWMI {
+			if mask, ok := lookup(state.Finish.Mask); ok && c.flags&viewerFlagMaterialMap != 0 {
+				m.views[7] = mask.view
+				c.finish = [4]float32{
+					state.Finish.Threshold,
+					state.Finish.Sheen,
+					state.Finish.Coating,
+					state.Finish.Fabric,
+				}
+			}
+		}
 	case toonModeEFMI:
 		for _, slot := range []struct {
 			key  string

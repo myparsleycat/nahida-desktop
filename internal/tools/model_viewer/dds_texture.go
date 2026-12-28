@@ -3,6 +3,8 @@ package modelviewer
 import (
 	"encoding/binary"
 	"errors"
+	"math"
+	"math/bits"
 
 	"github.com/myparsleycat/ddsutil"
 )
@@ -23,16 +25,30 @@ const (
 	ddsCaps2Volume  = 0x200000
 )
 
-// ParseDDS reads a block-compressed 2D DDS into its mip levels. Levels larger than the device allows
-// are dropped.
+func luminanceDDS(data []byte) bool {
+	return binary.LittleEndian.Uint32(data[80:]) == 0x20000 &&
+		binary.LittleEndian.Uint32(data[88:]) == 8 && binary.LittleEndian.Uint32(data[92:]) == 255
+}
+
+// ParseDDS drops levels larger than the device allows.
 func ParseDDS(data []byte) (*DDS, error) {
+	return parseViewerDDS(data, false)
+}
+
+func parseViewerDDS(data []byte, shaderInput bool) (*DDS, error) {
+	return viewerDDSLayout(data, len(data), shaderInput)
+}
+
+// Inspection passes only the header. Check all row and mip ranges against
+// the file size before exposing either metadata or upload slices.
+func viewerDDSLayout(data []byte, size int, shaderInput bool) (*DDS, error) {
 	if len(data) < 128 || binary.LittleEndian.Uint32(data) != ddsMagic || binary.LittleEndian.Uint32(data[4:]) != 124 {
 		return nil, errors.New("invalid DDS header")
 	}
 	height := binary.LittleEndian.Uint32(data[12:])
 	width := binary.LittleEndian.Uint32(data[16:])
 	mipCount := max(binary.LittleEndian.Uint32(data[28:]), 1)
-	if width == 0 || height == 0 || mipCount > 32 {
+	if width == 0 || height == 0 || mipCount > 32 || int(mipCount) > bits.Len32(max(width, height)) {
 		return nil, errors.New("invalid DDS dimensions")
 	}
 	if binary.LittleEndian.Uint32(data[112:])&(ddsCaps2Cubemap|ddsCaps2Volume) != 0 {
@@ -40,12 +56,20 @@ func ParseDDS(data []byte) (*DDS, error) {
 	}
 	offset := 128
 	format := ddsLegacyFormat(string(data[84:88]))
+	if luminanceDDS(data) {
+		format = 61
+	}
 	if binary.LittleEndian.Uint32(data[84:]) == ddsFourCCDX10 {
 		if len(data) < 148 || binary.LittleEndian.Uint32(data[132:]) != 3 ||
+			binary.LittleEndian.Uint32(data[136:])&4 != 0 ||
 			binary.LittleEndian.Uint32(data[140:]) != 1 {
 			return nil, errors.New("DDS arrays and non-2D resources are unsupported")
 		}
-		format = ddsDXGIFormat(binary.LittleEndian.Uint32(data[128:]))
+		dxgi := binary.LittleEndian.Uint32(data[128:])
+		format = ddsDXGIFormat(dxgi)
+		if dxgi == 61 || shaderInput && (dxgi == 28 || dxgi == 29 || dxgi == 35 || dxgi == 42 || dxgi == 49) {
+			format = ddsutil.DxgiFormat(dxgi)
+		}
 		offset = 148
 	}
 	if format == 0 {
@@ -53,27 +77,40 @@ func ParseDDS(data []byte) (*DDS, error) {
 	}
 	// Direct3D needs the top level of a block-compressed texture in whole blocks.
 	blockBytes := ddsBlockBytes(format)
+	pixelBytes := map[ddsutil.DxgiFormat]uint64{28: 4, 29: 4, 35: 4, 42: 4, 49: 2, 61: 1}[format]
 	texture := &DDS{Format: format}
 	w, h := width, height
-	for range mipCount {
+	for level := range mipCount {
 		pitch := max((uint64(w)+3)/4, 1) * uint64(blockBytes)
 		rows := max((uint64(h)+3)/4, 1)
-		if pitch > uint64(len(data)-offset)/rows {
+		if pixelBytes > 0 {
+			rows, pitch = uint64(h), uint64(w)*pixelBytes
+			if level == 0 && binary.LittleEndian.Uint32(data[8:])&8 != 0 {
+				declared := uint64(binary.LittleEndian.Uint32(data[20:]))
+				if declared < pitch {
+					return nil, errors.New("invalid DDS row pitch")
+				}
+				pitch = declared
+			}
+		}
+		if pitch > uint64(size-offset)/rows || pitch > math.MaxUint32 {
 			return nil, errors.New("DDS mip data is truncated")
 		}
-		size := int(pitch * rows)
+		length := int(pitch * rows)
 		fits := w <= MaxTextureSize && h <= MaxTextureSize
-		if fits && (len(texture.Mips) > 0 || (w%4 == 0 && h%4 == 0)) {
-			if len(texture.Mips) == 0 {
+		if fits && (pixelBytes > 0 || len(texture.Pitches) > 0 || (w%4 == 0 && h%4 == 0)) {
+			if len(texture.Pitches) == 0 {
 				texture.Width, texture.Height = w, h
 			}
-			texture.Mips = append(texture.Mips, data[offset:offset+size])
+			if len(data) == size {
+				texture.Mips = append(texture.Mips, data[offset:offset+length])
+			}
 			texture.Pitches = append(texture.Pitches, uint32(pitch))
 		}
-		offset += size
+		offset += length
 		w, h = max(w/2, 1), max(h/2, 1)
 	}
-	if len(texture.Mips) == 0 {
+	if len(texture.Pitches) == 0 {
 		return nil, errors.New("DDS has no level the device can sample")
 	}
 	return texture, nil

@@ -954,6 +954,16 @@ func (s *viewerScene) apply(states []modelviewer.ViewerMeshState) viewerMissing 
 		if i >= len(states) {
 			break
 		}
+		if s.gpu != nil && s.gpu.materialsReady && (len(mesh.state.Generated) != 0 || len(states[i].Generated) != 0) {
+			s.gpu.materialsReady = mesh.state.Visible == states[i].Visible &&
+				slices.EqualFunc(
+					mesh.state.Generated,
+					states[i].Generated,
+					func(a, b *modelviewer.GeneratedTexture) bool {
+						return a.Key == b.Key
+					},
+				)
+		}
 		mesh.state = states[i]
 		if !mesh.state.Visible {
 			continue

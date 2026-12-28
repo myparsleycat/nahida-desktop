@@ -1380,7 +1380,7 @@ func (o *viewerOriginal) ensureSkin(dev d3d.Device, m *viewerMotion) {
 func (o *viewerOriginal) fillState(
 	i int,
 	state modelviewer.ViewerMeshState,
-	textures map[string]viewerTextureGPU,
+	gpu *viewerGPUSet,
 ) modelviewer.ViewerMeshState {
 	if o == nil {
 		return state
@@ -1391,10 +1391,10 @@ func (o *viewerOriginal) fillState(
 			continue
 		}
 		current := stateKey(&state, slot)
-		if _, shown := textures[*current]; shown {
+		if _, shown := gpu.texture(*current); shown {
 			continue
 		}
-		if fill := viewerFillTextureKey(key, shared[slot], textures); fill != "" {
+		if fill := viewerFillTextureKey(key, shared[slot], gpu.textures); fill != "" {
 			*current = fill
 		}
 	}
@@ -1423,7 +1423,7 @@ func (s *viewerScene) texture(key string) (viewerTextureGPU, bool) {
 	if key == "" {
 		return viewerTextureGPU{}, false
 	}
-	if texture, ok := s.gpu.textures[key]; ok {
+	if texture, ok := s.gpu.texture(key); ok {
 		return texture, true
 	}
 	if o := s.original; o != nil && o.generation == s.gpu.generation {

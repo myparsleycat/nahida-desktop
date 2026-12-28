@@ -256,6 +256,8 @@ func viewerEvalChoiceKeys(choices []ModelViewerTextureChoice, resolved map[strin
 
 // ViewerMeshState is how one mesh of a transport draws in a viewer state.
 type ViewerMeshState struct {
+	Finish          MaterialFinish
+	Generated       []*GeneratedTexture
 	Visible         bool
 	OffsetY         float32
 	TexKey          string
@@ -306,6 +308,9 @@ func EvaluateViewerState(
 
 			OriginalHairHidden: mesh.OriginalHairHidden,
 		}
+	}
+	for _, program := range payload.materials {
+		program.apply(evaluated.State, payload.Meshes, meshes)
 	}
 	return evaluated.State, meshes
 }

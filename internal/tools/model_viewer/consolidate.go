@@ -32,16 +32,23 @@ func consolidateModelViewerMeshes(
 	if len(payloads) != len(transport.Meshes) {
 		return nil, nil, fmt.Errorf("model viewer payload mesh count mismatch")
 	}
-	deformed := make(map[string]bool)
+	// Dynamic materials are evaluated by draw ID. They are not part of the
+	// static mesh identity used for duplicate and frame consolidation.
+	dynamic := make(map[string]bool)
+	for _, program := range transport.materials {
+		for id := range program.draws {
+			dynamic[id] = true
+		}
+	}
 	for _, deformer := range transport.ComputeDeformers {
 		for _, id := range deformer.MeshIDs {
-			deformed[id] = true
+			dynamic[id] = true
 		}
 	}
 	eligible := func(index int) bool {
 		mesh := transport.Meshes[index]
 		_, sourced := sources[mesh.ID]
-		return sourced && !deformed[mesh.ID] && len(mesh.ShapeTargets) == 0 && len(mesh.PositionVariants) == 0 &&
+		return sourced && !dynamic[mesh.ID] && len(mesh.ShapeTargets) == 0 && len(mesh.PositionVariants) == 0 &&
 			len(payloads[index].PositionSources) == 0 && len(payloads[index].Frames) == 0
 	}
 

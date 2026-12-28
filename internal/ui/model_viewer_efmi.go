@@ -447,7 +447,7 @@ func efmiDepthGeometry(
 		if !mesh.drawn() || i >= len(scene.gpu.meshes) || scene.gpu.meshes[i].indexCount == 0 {
 			continue
 		}
-		state := scene.original.fillState(i, mesh.state, scene.gpu.textures)
+		state := scene.original.fillState(i, mesh.state, scene.gpu)
 		blend, skinned := skin.blend(i, mesh.vertexCount)
 		draws = append(
 			draws,

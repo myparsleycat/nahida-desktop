@@ -103,7 +103,7 @@ func hitScene(scene *viewerScene, origin, direction vec3) (viewerHit, bool) {
 			continue
 		}
 		if mesh.info.AhaHead == modelviewer.AhaEyeSpecular && scene.gpu != nil {
-			state := scene.original.fillState(i, mesh.state, scene.gpu.textures)
+			state := scene.original.fillState(i, mesh.state, scene.gpu)
 			if _, ok := scene.texture(scene.ahaSpecularKey(state.TexKey)); !ok {
 				continue
 			}

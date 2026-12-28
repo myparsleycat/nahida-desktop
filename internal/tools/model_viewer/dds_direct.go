@@ -450,11 +450,31 @@ func (d ddsDecoder) inspect(ctx context.Context, path string) (modelViewerDDSMet
 		return modelViewerDDSMetadata{}, fmt.Errorf("viewer texture file is too large or invalid: %s", path)
 	}
 	reader, err := newModelViewerDDSReader(file, info.Size())
+	var format string
+	if err == nil {
+		format, _ = modelViewerDDSFormat(reader.Metadata().ImageFormat)
+	}
+	if format == "" {
+		var header [148]byte
+		n, _ := file.ReadAt(header[:], 0)
+		if n >= 128 &&
+			(luminanceDDS(header[:]) || n == 148 && string(header[84:88]) == "DX10" && binary.LittleEndian.Uint32(header[128:]) == 61) {
+			layout, layoutErr := viewerDDSLayout(header[:n], int(info.Size()), false)
+			if layoutErr != nil {
+				return modelViewerDDSMetadata{}, layoutErr
+			}
+			return modelViewerDDSMetadata{
+				Format:   "r8-unorm",
+				Width:    layout.Width,
+				Height:   layout.Height,
+				MipCount: uint32(len(layout.Pitches)),
+			}, ctx.Err()
+		}
+	}
 	if err != nil {
 		return modelViewerDDSMetadata{}, err
 	}
 	metadata := reader.Metadata()
-	format, _ := modelViewerDDSFormat(metadata.ImageFormat)
 	if metadata.Depth != 1 || metadata.Layers != 1 {
 		format = ""
 	}
