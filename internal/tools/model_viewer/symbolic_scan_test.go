@@ -77,6 +77,140 @@ filename = Body.dds`)
 	}
 }
 
+func TestModelViewerSlotTextureBindings(t *testing.T) {
+	t.Parallel()
+
+	var restores strings.Builder
+	restores.WriteString("ps-t1 = ResourceBase\n")
+	var terms []string
+	for i := range 18 {
+		terms = append(terms, fmt.Sprintf("($a%[1]d == 1 && $b%[1]d == 1) || ($a%[1]d != 1 && $c%[1]d == 1)", i))
+		fmt.Fprintf(&restores, "if $a%d && $b%d\nps-t1 = ResourceBase\nendif\n", i, i)
+	}
+	var frames strings.Builder
+	for frame := range 1100 {
+		fmt.Fprintf(&frames, "if $frame == %d\nps-t1 = ResourceBase\nendif\n", frame)
+	}
+	compact := `if $mode == 0 && (` + strings.Join(terms, " || ") + `)
+ps-t1 = ResourceBase
+endif
+`
+
+	overlap := compact + `if $mode == 1 && $x
+ps-t1 = ResourceBase
+endif
+if $mode == 1 && $y
+ps-t1 = ResourceBase
+endif`
+
+	type selection struct {
+		state map[string]string
+		want  string
+	}
+	for _, test := range []struct {
+		name   string
+		body   string
+		checks []selection
+	}{
+		{
+			name: "repeated restores",
+			body: restores.String() + `if $swap
+ps-t1 = ResourceOther
+endif
+if $restore
+ps-t1 = ResourceBase
+endif`,
+			checks: []selection{
+				{map[string]string{"swap": "0", "restore": "0"}, "Base"},
+				{map[string]string{"swap": "1", "restore": "0"}, "Other"},
+				{map[string]string{"swap": "1", "restore": "1"}, "Base"},
+			},
+		},
+		{
+			name: "compact alternatives",
+			body: compact + `if $mode == 1
+ps-t1 = ResourceBase
+endif`,
+			checks: []selection{
+				{map[string]string{"mode": "0", "a17": "1", "b17": "1"}, "Base"},
+				{map[string]string{"mode": "0", "a17": "0", "c17": "1"}, "Base"},
+				{map[string]string{"mode": "0", "a17": "1", "c17": "1"}, ""},
+				{map[string]string{"mode": "1"}, "Base"},
+				{map[string]string{"mode": "2"}, ""},
+			},
+		},
+		{
+			name: "compact alternatives with overlapping writes",
+			body: overlap,
+			checks: []selection{
+				{map[string]string{"mode": "0", "a17": "1", "b17": "1"}, "Base"},
+				{map[string]string{"mode": "1", "x": "1", "y": "0"}, "Base"},
+				{map[string]string{"mode": "1", "x": "1", "y": "1"}, "Base"},
+				{map[string]string{"mode": "1", "x": "0", "y": "0"}, ""},
+			},
+		},
+		{
+			name:   "overlapping writes preserve unconditional binding",
+			body:   "ps-t1 = ResourceBase\n" + overlap,
+			checks: []selection{{map[string]string{"mode": "2"}, "Base"}},
+		},
+		{
+			name: "disjoint frames",
+			body: frames.String(),
+			checks: []selection{
+				{map[string]string{"frame": "0"}, "Base"},
+				{map[string]string{"frame": "1099"}, "Base"},
+				{map[string]string{"frame": "1100"}, ""},
+			},
+		},
+		{
+			name: "undeclared save target",
+			body: `ps-t1 = ResourceBase
+ResourceMissing = ref ps-t1
+ps-t1 = ResourceOther
+ps-t1 = ref ResourceMissing`,
+			checks: []selection{{nil, "Other"}},
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+
+			sections := parseModINI(`[TextureOverrideBody]
+vb0 = ResourcePos
+ib = ResourceIB
+` + test.body + `
+drawindexed = 3,0,0
+[ResourceBase]
+filename = Base.dds
+[ResourceOther]
+filename = Other.dds`)
+			records, err := collectModelViewerDirectDrawRecords(sections, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(records) != 1 {
+				t.Fatalf("draws = %d, want 1", len(records))
+			}
+			var mesh modelViewerDirectMesh
+			appendModelViewerSlotTextureCandidates(&mesh, records[0].slotTextures, nil)
+			for _, check := range test.checks {
+				var selected string
+				for _, binding := range mesh.slotTextureCandidates {
+					if modelViewerDNFSatisfied(binding.conditions, check.state) {
+						if selected != "" {
+							t.Fatalf("state %v selects both %s and %s", check.state, selected, binding.resource)
+						}
+						selected = binding.resource
+					}
+				}
+				if selected != check.want {
+					t.Errorf("state %v selects %q, want %q", check.state, selected, check.want)
+				}
+			}
+		})
+	}
+}
+
 func TestModelViewerPoolDrawGuards(t *testing.T) {
 	t.Parallel()
 
@@ -379,6 +513,37 @@ endif
 	}
 }
 
+func TestModelViewerDisjointSelectorWrites(t *testing.T) {
+	t.Parallel()
+
+	var body strings.Builder
+	body.WriteString(`[TextureOverrideBody]
+ib = ResourceIB
+vb0 = ResourcePos
+$selector = 0 + 0
+if $outfit == 0
+$selector = 1
+endif
+`)
+	for i := 1; i <= 8; i++ {
+		fmt.Fprintf(&body, "if $outfit == %d && $part%d\n$selector = 2\nendif\n", i, i)
+	}
+	body.WriteString("if $selector == 1\ndrawindexed = 3, 0, 0\nendif")
+	records, err := collectModelViewerDirectDrawRecords(parseModINI(body.String()), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(records) != 1 {
+		t.Fatalf("draws = %d, want 1", len(records))
+	}
+	for outfit := range 9 {
+		state := map[string]string{"outfit": fmt.Sprint(outfit)}
+		if modelViewerDNFSatisfied(records[0].conditions, state) != (outfit == 0) {
+			t.Fatalf("outfit %d: unexpected visibility for base outfit", outfit)
+		}
+	}
+}
+
 func TestModelViewerSymbolicPairedBufferOverrides(t *testing.T) {
 	t.Parallel()
 
@@ -422,18 +587,31 @@ func TestModelViewerAccessoryRestoresBuffers(t *testing.T) {
 ib = ResourceBody
 vb0 = ResourcePos
 vb2 = ResourceUV
+ps-t1 = ref ResourceBodyMap
 if $accessory
 ResourceSavedIB = ref ib
 ResourceSavedUV = ref vb2
+ResourceSavedMap = ref ps-t1
+ResourceSavedEmpty = ref ps-t2
 ib = ResourceAccessory
 vb2 = ResourceTrim
 ps-t0 = ref ResourceTrimNormal
+ps-t1 = ref ResourceTrimMap
+ps-t2 = ref ResourceTrimMap
 ps-t3 = ref ResourceTrimAlbedo
 drawindexed = 3, 0, 0
 ib = ref ResourceSavedIB
 vb2 = ref ResourceSavedUV
+ps-t1 = ref ResourceSavedMap
+ps-t2 = ref ResourceSavedEmpty
 endif
 drawindexed = 3, 3, 0
+[ResourceSavedMap]
+[ResourceSavedEmpty]
+[ResourceBodyMap]
+filename = Body.dds
+[ResourceTrimMap]
+filename = Trim.dds
 [ResourceTrimNormal]
 filename = Normal.dds
 [ResourceTrimAlbedo]
@@ -447,8 +625,14 @@ filename = Albedo.dds`)
 			if len(record.textureHistory) != 1 || record.textureHistory[0].resource != "TrimAlbedo" {
 				t.Errorf("accessory textures = %v, want TrimAlbedo", record.textureHistory)
 			}
+			if len(record.slotTextures) != 2 || record.slotTextures[0].resource != "TrimMap" ||
+				record.slotTextures[1].resource != "TrimMap" {
+				t.Errorf("accessory slots = %v, want both TrimMap", record.slotTextures)
+			}
 		} else if record.state.ib != "Body" || record.state.vb2 != "UV" {
 			t.Errorf("restored buffers = %v, want Body and UV", record.state)
+		} else if len(record.slotTextures) != 1 || record.slotTextures[0].resource != "BodyMap" {
+			t.Errorf("restored slots = %v, want only BodyMap", record.slotTextures)
 		}
 	}
 	if len(records) != 2 {

@@ -39,6 +39,7 @@ type modelViewerSymbolicAssignment struct {
 
 type modelViewerSymbolicBranchFrame struct {
 	current      ModelViewerDNF
+	scope        ModelViewerDNF
 	previous     ModelViewerDNF
 	notSeen      modelViewerDNFNegation
 	seq          int
@@ -52,6 +53,7 @@ func newModelViewerSymbolicBranch(branch ModelViewerDNF) modelViewerSymbolicBran
 
 func (f *modelViewerSymbolicBranchFrame) next(branch ModelViewerDNF) {
 	f.drawType = false
+	f.scope = nil
 	// Negating one branch at a time keeps a long chain of frame exclusions in one group.
 	// Materializing their union first would hit the alternative limit and discard later frames.
 	f.notSeen.negate(f.previous)
@@ -59,7 +61,7 @@ func (f *modelViewerSymbolicBranchFrame) next(branch ModelViewerDNF) {
 	f.previous = branch
 }
 
-type savedBuffer struct {
+type savedBinding struct {
 	slot       string
 	sequence   int
 	conditions ModelViewerDNF
@@ -70,7 +72,7 @@ type modelViewerSymbolicSectionState struct {
 	skipAssignments       map[string]float64
 	skipConditions        ModelViewerDNF
 	buffers               map[string][]modelViewerSymbolicAssignment
-	savedBuffers          map[string]savedBuffer
+	savedBindings         map[string]savedBinding
 	resolvedBuffers       map[string][]modelViewerSymbolicAssignment
 	textures              map[string][]modelViewerSymbolicAssignment
 	diagram               *bindingDiagram
@@ -518,8 +520,11 @@ func (c *modelViewerSymbolicScanContext) scan(
 			c.forgetAssignments(len(stack) + 1)
 			continue
 		}
+		if modelViewerUndefinedLocalSlotResource(key, value, c.lookup) {
+			continue
+		}
 		slot := strings.ToLower(key)
-		if !c.resourcesOnly && state.restoreBuffer(slot, value, sequence, conditions) {
+		if !c.resourcesOnly && state.restoreBinding(slot, value, sequence, conditions) {
 			continue
 		}
 		switch slot {
@@ -621,9 +626,6 @@ func (c *modelViewerSymbolicScanContext) scan(
 			if strings.HasPrefix(strings.ToLower(key), "resource") || modelViewerUAVSlotRE.MatchString(key) {
 				c.copyBuffer(state, key, value, conditions, sequence)
 			}
-			if modelViewerUndefinedLocalSlotResource(key, value, c.lookup) {
-				continue
-			}
 			resource := modelViewerTrimTextureValue(value)
 			if resource == "" {
 				continue
@@ -663,6 +665,13 @@ func (c *modelViewerSymbolicScanContext) scan(
 						textureResource = ""
 					}
 				}
+			}
+			// Named maps share histories across slots. A snapshot of a single
+			// numbered slot cannot restore those writes.
+			if texture && psSlot && len(state.savedBindings) > 0 {
+				maps.DeleteFunc(state.savedBindings, func(_ string, saved savedBinding) bool {
+					return saved.slot == slot
+				})
 			}
 			if !texture {
 				// An unnamed resource at ps-tN keeps its slot as a role; only
@@ -708,10 +717,20 @@ func (s *modelViewerSymbolicSectionState) resourceAliases(
 	conditions ModelViewerDNF,
 	sequence int,
 ) []modelViewerSymbolicAssignment {
+	slot := "resource" + strings.ToLower(resource)
+	// Slots saved from the game can have a history of clears alone.
+	if !slices.ContainsFunc(s.buffers[slot], func(a modelViewerSymbolicAssignment) bool {
+		return !a.cleared && a.resource != ""
+	}) {
+		return nil
+	}
 	var output []modelViewerSymbolicAssignment
-	for _, alias := range s.bufferAssignments("resource" + strings.ToLower(resource)) {
+	for _, alias := range s.bufferAssignments(slot) {
+		if alias.resource == "" || alias.cleared {
+			continue
+		}
 		aliasConditions := modelViewerDNFAnd(conditions, alias.conditions)
-		if alias.resource == "" || alias.cleared || len(aliasConditions) == 0 {
+		if len(aliasConditions) == 0 {
 			continue
 		}
 		output = append(output, modelViewerSymbolicAssignment{
@@ -846,31 +865,50 @@ func (c *modelViewerSymbolicScanContext) forgetAssignments(depth int) {
 
 // A ref saved and restored in the same branch brackets temporary bindings.
 // Retain the original history so copying it cannot widen its conditions.
-func (s *modelViewerSymbolicSectionState) restoreBuffer(
+func (s *modelViewerSymbolicSectionState) restoreBinding(
 	slot, value string,
 	sequence int,
 	conditions ModelViewerDNF,
 ) bool {
-	delete(s.savedBuffers, slot)
+	delete(s.savedBindings, slot)
 	if len(value) < 5 || !strings.EqualFold(value[:4], "ref ") {
 		return false
 	}
 	source := strings.ToLower(strings.TrimSpace(value[4:]))
 	if strings.HasPrefix(slot, "resource") {
+		var history []modelViewerSymbolicAssignment
 		switch source {
 		case "ib", "vb0", "vb1", "vb2", "vb4":
-			if len(s.buffers[source]) != 0 {
-				if s.savedBuffers == nil {
-					s.savedBuffers = make(map[string]savedBuffer)
-				}
-				s.savedBuffers[slot] = savedBuffer{source, sequence, conditions, slices.Clip(s.buffers[source])}
+			history = s.buffers[source]
+			if len(history) == 0 {
+				return false
 			}
+		default:
+			number, ok := modelViewerSlotTextureNumber(source)
+			if !ok {
+				return false
+			}
+			// An empty slot must also lose the temporary texture on restore.
+			history = s.textures[modelViewerSlotTextureRole(number)]
 		}
+		if s.savedBindings == nil {
+			s.savedBindings = make(map[string]savedBinding)
+		}
+		s.savedBindings[slot] = savedBinding{source, sequence, conditions, slices.Clip(history)}
 		return false
 	}
-	saved, ok := s.savedBuffers[source]
+	saved, ok := s.savedBindings[source]
 	if !ok || saved.slot != slot || saved.sequence != sequence || !equalModelViewerDNF(saved.conditions, conditions) {
 		return false
+	}
+	if number, ok := modelViewerSlotTextureNumber(slot); ok {
+		role := modelViewerSlotTextureRole(number)
+		if len(saved.history) == 0 {
+			delete(s.textures, role)
+		} else {
+			s.textures[role] = saved.history
+		}
+		return true
 	}
 	s.buffers[slot] = saved.history
 	delete(s.resolvedBuffers, slot)
@@ -1607,17 +1645,75 @@ func (d *bindingDiagram) textureHistory(
 				}
 			}
 		}
+
+		// Only group visible writes after clears and slot priorities have taken
+		// effect. The first occurrence in output order sets the default texture.
+		type textureKey struct {
+			resource string
+			slot     int
+			authored bool
+		}
+		scopes := make(map[textureKey][]bindingCondition)
+		var order []textureKey
 		for _, hit := range slices.Backward(hits) {
-			if hit.scope == bindingFalse {
-				continue
+			key := textureKey{hit.write.resource, hit.write.textureSlot, hit.write.authored}
+			if len(scopes[key]) == 0 {
+				order = append(order, key)
 			}
+			scopes[key] = append(scopes[key], hit.scope)
+		}
+		for _, key := range order {
 			output = append(output, modelViewerDirectTextureAssignment{
-				role: role, resource: hit.write.resource, textureSlot: hit.write.textureSlot,
-				authored: hit.write.authored, conditions: d.expand(hit.scope),
+				role: role, resource: key.resource, textureSlot: key.slot,
+				authored: key.authored, conditions: d.textureConditions(scopes[key]),
 			})
 		}
 	}
 	return output
+}
+
+func (d *bindingDiagram) textureConditions(scopes []bindingCondition) ModelViewerDNF {
+	if len(scopes) == 1 {
+		return d.expand(scopes[0])
+	}
+
+	// Visible scopes are disjoint. Joining their immutable DNF groups avoids
+	// quadratic intermediate diagrams for long frame sequences.
+	groups := 0
+	fragments := bindingFalse
+	for _, scope := range slices.Backward(scopes) {
+		if conditions, ok := d.expanded[scope]; ok {
+			groups += len(conditions)
+		} else {
+			fragments = d.or(fragments, scope)
+		}
+	}
+	if groups == 0 {
+		return d.expand(fragments)
+	}
+
+	if fragments != bindingFalse {
+		// Restores can cancel all exclusions. Use the same order as visible
+		// so the union can reuse its intermediate nodes.
+		union := bindingFalse
+		for _, scope := range slices.Backward(scopes) {
+			union = d.or(union, scope)
+		}
+		if _, ok := d.expanded[union]; ok || union == bindingTrue {
+			return d.expand(union)
+		}
+	}
+
+	// Re-expanding a compact disjunction along with the fragments can
+	// enumerate exponentially many paths.
+	result := make(ModelViewerDNF, 0, groups)
+	for _, scope := range scopes {
+		result = append(result, d.expanded[scope]...)
+	}
+	if fragments != bindingFalse {
+		result = append(result, d.expand(fragments)...)
+	}
+	return result
 }
 
 func (d *bindingDiagram) diffuse(history []modelViewerSymbolicAssignment, scope bindingCondition) []boundTexture {
@@ -1646,11 +1742,18 @@ func (d *bindingDiagram) diffuse(history []modelViewerSymbolicAssignment, scope 
 	sort.SliceStable(candidates, func(i, j int) bool {
 		return candidates[i].write.authored && !candidates[j].write.authored
 	})
-	for i, candidate := range candidates {
-		candidates[i].scope = d.and(scope, candidate.scope)
-		scope = d.and(scope, ^candidate.scope)
+	visible := candidates[:0]
+	for _, candidate := range candidates {
+		if scope == bindingFalse {
+			break
+		}
+		candidate.scope = d.and(scope, candidate.scope)
+		if candidate.scope != bindingFalse {
+			visible = append(visible, candidate)
+			scope = d.and(scope, ^candidate.scope)
+		}
 	}
-	return candidates
+	return visible
 }
 
 func (d *bindingDiagram) otherStateTextures(
@@ -1693,11 +1796,20 @@ func modelViewerSymbolicResolvedResourceFiles(
 
 func modelViewerSymbolicStackConditions(stack []modelViewerSymbolicBranchFrame) ModelViewerDNF {
 	conditions := modelViewerDNFTrue()
-	for _, frame := range stack {
+	start := len(stack)
+	for start > 0 && stack[start-1].scope == nil {
+		start--
+	}
+	if start > 0 {
+		conditions = stack[start-1].scope
+	}
+	for i := start; i < len(stack); i++ {
+		frame := &stack[i]
 		conditions = modelViewerDNFAnd(conditions, frame.current)
 		if len(conditions) > 1 {
 			conditions = absorbModelViewerDNF(conditions)
 		}
+		frame.scope = conditions
 		if len(conditions) == 0 {
 			break
 		}

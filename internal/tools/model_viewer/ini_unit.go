@@ -179,7 +179,43 @@ func scopeModelViewerUnit(
 }
 
 type modelViewerForeignSection struct {
-	member, index int
+	unit, member, index int
+}
+
+func modelViewerResourceWriters(
+	units []modelViewerINIUnit,
+	current int,
+	parsed []modelViewerParsedINI,
+) map[string][]modelViewerForeignSection {
+	writers := make(map[string][]modelViewerForeignSection)
+	for unitIndex, unit := range units {
+		if unitIndex == current {
+			continue
+		}
+		prefix := `\` + strings.ToLower(unit.namespace) + `\`
+		for _, member := range unit.members {
+			for index, section := range parsed[member].Sections {
+				if strings.EqualFold(section.Header, "Resource") {
+					continue
+				}
+				source := modelViewerForeignSection{unitIndex, member, index}
+				modelViewerSectionAssignments(section, func(key, _ string) {
+					target, ok := strings.CutPrefix(key, "resource")
+					if !ok {
+						return
+					}
+					if !strings.HasPrefix(target, `\`) {
+						target = prefix + target
+					}
+					list := writers[target]
+					if len(list) == 0 || list[len(list)-1] != source {
+						writers[target] = append(list, source)
+					}
+				})
+			}
+		}
+	}
+	return writers
 }
 
 // importModelViewerForeignSections appends the command lists, custom shaders,
@@ -207,7 +243,7 @@ func importModelViewerForeignSections(
 				for index, section := range parsed[member].Sections {
 					key := modelViewerForeignSectionKey(section.Header, section.Name)
 					if _, exists := declared[unitIndex][key]; !exists && modelViewerImportableHeader(section.Header) {
-						declared[unitIndex][key] = modelViewerForeignSection{member: member, index: index}
+						declared[unitIndex][key] = modelViewerForeignSection{unitIndex, member, index}
 					}
 				}
 			}
@@ -220,7 +256,7 @@ func importModelViewerForeignSections(
 	// comes in as a command list of only its resource and slot assignments, so
 	// it neither draws nor runs anything here.
 	imported := make(map[modelViewerForeignSection]string)
-	importAt := func(unitIndex int, source modelViewerForeignSection) string {
+	importAt := func(source modelViewerForeignSection) string {
 		if localName, exists := imported[source]; exists {
 			return localName
 		}
@@ -233,13 +269,13 @@ func importModelViewerForeignSections(
 			name = section.Header + section.Name + "_" + modelViewerString(source.member) + "_" +
 				modelViewerString(source.index)
 		}
-		localName := modelViewerForeignSectionPrefix(unitIndex, units[unitIndex].namespace) + name
+		localName := modelViewerForeignSectionPrefix(source.unit, units[source.unit].namespace) + name
 		imported[source] = localName
 
 		selfRE := modelViewerNamespaceSelfRE(ini.Namespace)
 		memberDir := filepath.Dir(iniPaths[source.member])
 		qualifier := `\` + ini.Namespace + `\`
-		own := declaredIn(unitIndex)
+		own := declaredIn(source.unit)
 		lines := make([]string, 0, len(section.Lines))
 		for _, line := range section.Lines {
 			if bindingsOnly && !modelViewerBindingLine(line) {
@@ -274,6 +310,8 @@ func importModelViewerForeignSections(
 		origins = append(origins, source.member)
 		return localName
 	}
+
+	var writers map[string][]modelViewerForeignSection
 	importSection := func(unitIndex int, header, name string) (string, bool) {
 		source, exists := declaredIn(unitIndex)[modelViewerForeignSectionKey(header, name)]
 		if !exists {
@@ -282,29 +320,16 @@ func importModelViewerForeignSections(
 		if localName, exists := imported[source]; exists {
 			return localName, true
 		}
-		localName := importAt(unitIndex, source)
+		localName := importAt(source)
 		if !strings.EqualFold(header, "Resource") {
 			return localName, true
 		}
 
-		// Any namespace can assign the resource by its qualified name; its own
-		// namespace can also use the plain name.
-		for otherIndex, other := range units {
-			if otherIndex == current {
-				continue
-			}
-			for _, member := range other.members {
-				for index, section := range parsed[member].Sections {
-					if !strings.EqualFold(section.Header, "Resource") && modelViewerSectionAssignsResource(
-						section,
-						otherIndex == unitIndex,
-						units[unitIndex].namespace,
-						name,
-					) {
-						importAt(otherIndex, modelViewerForeignSection{member: member, index: index})
-					}
-				}
-			}
+		if writers == nil {
+			writers = modelViewerResourceWriters(units, current, parsed)
+		}
+		for _, writer := range writers[strings.ToLower(`\`+units[unitIndex].namespace+`\`+name)] {
+			importAt(writer)
 		}
 		return localName, true
 	}
@@ -376,23 +401,6 @@ func modelViewerAssignmentSectionLookup(sections []modINISection) map[string]mod
 // namespaces apart that differ only in non-word characters, such as A.B and A_B.
 func modelViewerForeignSectionPrefix(unitIndex int, namespace string) string {
 	return "__" + modelViewerString(unitIndex) + "_" + modelViewerNonWordRE.ReplaceAllString(namespace, "_") + "__"
-}
-
-// modelViewerSectionAssignsResource reports whether section assigns resource
-// name of namespace; owner allows the plain name of a section in namespace.
-func modelViewerSectionAssignsResource(section modINISection, owner bool, namespace, name string) bool {
-	for _, line := range section.Lines {
-		left, _, ok := strings.Cut(strings.TrimSpace(strings.SplitN(line, ";", 2)[0]), "=")
-		if !ok {
-			continue
-		}
-		target := modelViewerAssignmentTarget(left)
-		if owner && strings.EqualFold(target, "Resource"+name) ||
-			namespace != "" && strings.EqualFold(target, `Resource\`+namespace+`\`+name) {
-			return true
-		}
-	}
-	return false
 }
 
 // modelViewerBindingLine keeps the branches and the resource and shader slot

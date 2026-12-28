@@ -92,7 +92,14 @@ func (c *modelViewerSymbolicScanContext) assignSymbolicNumber(
 		modelViewerDNFAnd(resolved.unknown, conditions),
 	)}
 	for _, value := range previous.values {
-		value.conditions = modelViewerDNFAnd(value.conditions, remaining)
+		if modelViewerDNFGroupsCover(conditions, value.conditions) {
+			continue
+		}
+		// Disjoint states survive unchanged. Multiplying by the complement can
+		// otherwise overflow the group limit and turn a restricted value into true.
+		if modelViewerDNFIntersects(value.conditions, conditions) {
+			value.conditions = modelViewerDNFAnd(value.conditions, remaining)
+		}
 		if len(value.conditions) > 0 {
 			output.values = append(output.values, value)
 		}
