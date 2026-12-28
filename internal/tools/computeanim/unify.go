@@ -27,7 +27,7 @@ type unified struct {
 	ids      []uint32
 	corners  []int
 	frameIdx [][]uint32
-	// animated lists the unified vertices whose record differs in any frame.
+	// animated lists vertices that differ between the initial pose and a reachable pose.
 	animated  []uint32
 	normalize bool
 }
@@ -132,14 +132,23 @@ func (t *track) analyze(ctx context.Context, progress progressFunc) (string, str
 
 	stride := t.layout.stride
 	read := func(path string) ([]byte, error) { return readFile(ctx, path) }
+	used := make([]bool, frames)
+	used[t.clock.InitialFrame] = true
+	for slot := range frames {
+		used[t.clock.SourceFrame(slot)] = true
+	}
+	first := slices.Index(used, true)
 	var base []byte
 	moving := make([]bool, u.count)
 	for frame, path := range t.position.paths {
+		if !used[frame] {
+			continue
+		}
 		data, err := readSourceRecords(read, path, t.counts[frame], stride)
 		if err != nil {
 			return "", "", err
 		}
-		if frame == 0 {
+		if frame == first {
 			if t.layout.kind == layoutRecords && stride == 24 && packedPositionRecords(data) {
 				t.layout.packed = true
 				t.layout.normal = -1
@@ -155,7 +164,7 @@ func (t *track) analyze(ctx context.Context, progress progressFunc) (string, str
 			if moving[v] {
 				continue
 			}
-			a := int(u.vertex(0, uint32(v))) * stride
+			a := int(u.vertex(first, uint32(v))) * stride
 			b := int(u.vertex(frame, uint32(v))) * stride
 			if !bytes.Equal(base[a:a+stride], data[b:b+stride]) {
 				moving[v] = true
@@ -170,7 +179,7 @@ func (t *track) analyze(ctx context.Context, progress progressFunc) (string, str
 			u.animated = append(u.animated, uint32(v))
 		}
 	}
-	u.normalize = t.layout.kind == layoutRecords && !t.layout.packed && unitNormals(base, t.layout, u)
+	u.normalize = t.layout.kind == layoutRecords && !t.layout.packed && unitNormals(base, first, t.layout, u)
 
 	if reason, detail := t.checkShaderLimits(); reason != "" {
 		return reason, detail, nil
@@ -489,14 +498,14 @@ func (t *track) verifyAttribute(ctx context.Context, p *part) (string, string, e
 }
 
 // unitNormals reports normals of unit length in nearly every vertex of the
-// first frame, which the shader then normalizes after blending.
-func unitNormals(base []byte, layout recordLayout, u *unified) bool {
+// reference frame, which the shader then normalizes after blending.
+func unitNormals(base []byte, frame int, layout recordLayout, u *unified) bool {
 	if layout.normal < 0 || u.count == 0 {
 		return false
 	}
 	unit := 0
 	for v := range u.count {
-		offset := int(u.vertex(0, uint32(v)))*layout.stride + 4*layout.normal
+		offset := int(u.vertex(frame, uint32(v)))*layout.stride + 4*layout.normal
 		var length float64
 		for axis := range 3 {
 			value := float64(math.Float32frombits(binary.LittleEndian.Uint32(base[offset+4*axis:])))

@@ -24,6 +24,8 @@ type Clock struct {
 	InitialFrame         int
 	MayStartOutsideRange bool
 	UnknownInitialFrame  bool
+	sourceFrames         []int
+	remapBlocks          map[int]bool
 }
 
 var clockLineRE = regexp.MustCompile(`(?i)^(post\s+|pre\s+)?\$([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.+)$`)
@@ -37,20 +39,27 @@ type Expr struct {
 }
 
 type exprParser struct {
-	tokens []string
-	at     int
+	tokens     []string
+	at         int
+	conditions bool
 }
 
-var exprTokenRE = regexp.MustCompile(`//|\$\\?[A-Za-z_][A-Za-z0-9_\\]*|\d+(?:\.\d+)?|[A-Za-z_]+|[-+*/%()]`)
+var exprTokenRE = regexp.MustCompile(
+	`//|===?|!==?|<=|>=|&&|\|\||[!<>]|\$\\?[A-Za-z_][A-Za-z0-9_\\]*|\d+(?:\.\d+)?|[A-Za-z_]+|[-+*/%()]`,
+)
 
 func ParseExpr(text string) (*Expr, bool) {
+	return parseExpr(text, false)
+}
+
+func parseExpr(text string, conditions bool) (*Expr, bool) {
 	clean := strings.Join(strings.Fields(text), " ")
 	tokens := exprTokenRE.FindAllString(clean, -1)
-	if strings.ReplaceAll(strings.Join(tokens, ""), " ", "") != strings.ReplaceAll(clean, " ", "") {
+	if strings.Join(tokens, "") != strings.ReplaceAll(clean, " ", "") {
 		return nil, false
 	}
-	p := &exprParser{tokens: tokens}
-	node, ok := p.additive()
+	p := exprParser{tokens: tokens, conditions: conditions}
+	node, ok := p.expression(1)
 	return node, ok && p.at == len(tokens)
 }
 
@@ -61,46 +70,51 @@ func (p *exprParser) peek() string {
 	return ""
 }
 
-func (p *exprParser) additive() (*Expr, bool) {
-	left, ok := p.multiplicative()
-	for ok && (p.peek() == "+" || p.peek() == "-") {
-		op := p.tokens[p.at]
-		p.at++
-		var right *Expr
-		right, ok = p.multiplicative()
-		left = &Expr{op: op, left: left, right: right}
-	}
-	return left, ok
+var precedence = map[string]int{
+	"||": 1, "&&": 2, "==": 3, "!=": 3, "===": 3, "!==": 3,
+	"<": 4, "<=": 4, ">": 4, ">=": 4,
+	"+": 5, "-": 5, "*": 6, "/": 6, "%": 6, "//": 6,
 }
 
-func (p *exprParser) multiplicative() (*Expr, bool) {
-	left, ok := p.primary()
-	for ok && (p.peek() == "*" || p.peek() == "/" || p.peek() == "%" || p.peek() == "//") {
-		op := p.tokens[p.at]
-		p.at++
-		var right *Expr
-		right, ok = p.primary()
-		left = &Expr{op: op, left: left, right: right}
-	}
-	return left, ok
-}
-
-func (p *exprParser) primary() (*Expr, bool) {
+func (p *exprParser) expression(minimum int) (*Expr, bool) {
 	token := p.peek()
+	p.at++
+	var left *Expr
 	switch {
 	case token == "(":
-		p.at++
-		node, ok := p.additive()
+		var ok bool
+		left, ok = p.expression(1)
 		if !ok || p.peek() != ")" {
 			return nil, false
 		}
 		p.at++
-		return node, true
-	case token == "" || strings.ContainsAny(token, "+-*/%)"):
+	case p.conditions && (token == "!" || token == "-" || token == "+"):
+		right, ok := p.expression(7)
+		if !ok {
+			return nil, false
+		}
+		if token == "!" {
+			token = "=="
+		}
+		left = &Expr{op: token, left: &Expr{leaf: "0"}, right: right}
+	case token == "" || token == ")" || token == "!" || precedence[token] != 0:
 		return nil, false
+	default:
+		left = &Expr{leaf: token}
 	}
-	p.at++
-	return &Expr{leaf: token}, true
+	for {
+		op := p.peek()
+		level := precedence[op]
+		if level < minimum || !p.conditions && level < precedence["+"] {
+			return left, true
+		}
+		p.at++
+		right, ok := p.expression(level + 1)
+		if !ok {
+			return nil, false
+		}
+		left = &Expr{op: op, left: left, right: right}
+	}
 }
 
 func (n *Expr) String() string {
@@ -163,33 +177,36 @@ func (n *Expr) RateVariables() (multipliers, divisors []string) {
 
 // Eval evaluates a constant expression over the values of constants.
 func (n *Expr) Eval(constants map[string]float64) (float64, bool) {
-	return n.eval(constants, nil)
+	return evalExpr[float64](n, constants, nil)
 }
 
 func (n *Expr) EvalAtTime(constants map[string]float64, time float64) (float64, bool) {
-	return n.eval(constants, &time)
+	return evalExpr(n, constants, &time)
 }
 
-func (n *Expr) eval(constants map[string]float64, time *float64) (float64, bool) {
+// The importer evaluates frame assignments in float32. Keep the original precision for clock analysis.
+func evalExpr[T float32 | float64](n *Expr, constants map[string]float64, time *T) (T, bool) {
 	if n.op == "" {
 		if time != nil && strings.EqualFold(n.leaf, "time") {
 			return *time, true
 		}
-		if strings.HasPrefix(n.leaf, "$") {
-			value, ok := constants[strings.ToLower(strings.TrimPrefix(n.leaf, "$"))]
-			return value, ok
+		if name, ok := strings.CutPrefix(n.leaf, "$"); ok {
+			value, found := constants[strings.ToLower(name)]
+			return T(value), found
 		}
 		value, err := strconv.ParseFloat(n.leaf, 64)
-		return value, err == nil
+		return T(value), err == nil
 	}
-	left, ok := n.left.eval(constants, time)
+	left, ok := evalExpr(n.left, constants, time)
 	if !ok {
 		return 0, false
 	}
-	right, ok := n.right.eval(constants, time)
-	if !ok {
+	right, ok := evalExpr(n.right, constants, time)
+	if !ok || math.IsInf(float64(left), 0) || math.IsInf(float64(right), 0) || math.IsNaN(float64(left)) ||
+		math.IsNaN(float64(right)) {
 		return 0, false
 	}
+	var truth bool
 	switch n.op {
 	case "+":
 		return left + right, true
@@ -200,11 +217,32 @@ func (n *Expr) eval(constants map[string]float64, time *float64) (float64, bool)
 	case "/":
 		return left / right, right != 0
 	case "//":
-		return math.Floor(left / right), right != 0
+		return T(math.Floor(float64(left / right))), right != 0
 	case "%":
-		return math.Mod(left, right), right != 0
+		return T(math.Mod(float64(left), float64(right))), right != 0
+	case "==", "===":
+		truth = left == right
+	case "!=", "!==":
+		truth = left != right
+	case "<":
+		truth = left < right
+	case "<=":
+		truth = left <= right
+	case ">":
+		truth = left > right
+	case ">=":
+		truth = left >= right
+	case "&&":
+		truth = left != 0 && right != 0
+	case "||":
+		truth = left != 0 || right != 0
+	default:
+		return 0, false
 	}
-	return 0, false
+	if truth {
+		return 1, true
+	}
+	return 0, true
 }
 
 func EvalInt(n *Expr, constants map[string]float64) (int, bool) {
@@ -245,6 +283,14 @@ func ConstantValues(file *File, loaded []*File) map[string]float64 {
 var constantDeclRE = regexp.MustCompile(`(?i)^global\s+\$([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.+)$`)
 
 func FindClocks(file *File, loaded []*File) ClockMatches {
+	return findClocks(file, loaded, false)
+}
+
+func FindAnimationClocks(file *File, loaded []*File) ClockMatches {
+	return findClocks(file, loaded, true)
+}
+
+func findClocks(file *File, loaded []*File, remap bool) ClockMatches {
 	var matches ClockMatches
 	constants := ConstantValues(file, loaded)
 	var present []*Section
@@ -275,10 +321,6 @@ func FindClocks(file *File, loaded []*File) ClockMatches {
 				}
 				return
 			}
-			if AssignedElsewhere(loaded, file, name, true, s.Line) {
-				matches.add(nil, part, ReasonClockWrittenElsewhere, "")
-				return
-			}
 			c.File, c.Variable, c.Line = file, name, s.Line
 			initial, known := initialClockValue(file, c.Variable, constants)
 			c.UnknownInitialFrame = !known
@@ -287,6 +329,11 @@ func FindClocks(file *File, loaded []*File) ClockMatches {
 				c.InitialFrame = initial - c.Start
 			}
 			c.Post = strings.HasPrefix(strings.ToLower(match[1]), "post")
+			if AssignedElsewhere(loaded, file, name, true, s.Line) &&
+				(!remap || !c.resolveRemap(section, loaded, constants)) {
+				matches.add(nil, part, ReasonClockWrittenElsewhere, "")
+				return
+			}
 			matches.add(c, part, "", "")
 		})
 	}
@@ -420,6 +467,16 @@ func (f *File) WritesQualified(namespace, variable string) bool {
 }
 
 func AssignedElsewhere(loaded []*File, file *File, name string, allowInitializer bool, lines ...int) bool {
+	return assignedOutside(
+		loaded,
+		file,
+		name,
+		allowInitializer,
+		func(line int) bool { return slices.Contains(lines, line) },
+	)
+}
+
+func assignedOutside(loaded []*File, file *File, name string, allowInitializer bool, allowed func(int) bool) bool {
 	for _, other := range loaded {
 		for _, write := range other.writes[name] {
 			// Frame selectors in this INI are matched by name and may refer to a shadowing local.
@@ -427,7 +484,7 @@ func AssignedElsewhere(loaded []*File, file *File, name string, allowInitializer
 			if write.local && other != file {
 				continue
 			}
-			if other == file && (slices.Contains(lines, write.line) || allowInitializer && write.initializer) {
+			if other == file && (allowed(write.line) || allowInitializer && write.initializer) {
 				continue
 			}
 			if write.namespace != "" {

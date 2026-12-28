@@ -1623,6 +1623,92 @@ filename = other.buf
 	}
 }
 
+func TestTimeFrameRemap(t *testing.T) {
+	for _, tc := range []struct {
+		name, rules string
+		want        []int
+	}{
+		{"repeat", "if $swapvar == 6\n$swapvar = 7\nendif", []int{0, 2, 2}},
+		{"independent", "if $swapvar == 5\n$swapvar = 6\nendif\nif $swapvar == 7\n$swapvar = 5\nendif", []int{1, 1, 0}},
+		{"chained", "if $swapvar == 5\n$swapvar = 6\nendif\nif $swapvar == 6\n$swapvar = 5\nendif", []int{0, 0, 2}},
+		{"exclusive", "if $swapvar == 5\n$swapvar = 6\nelif $swapvar == 6\n$swapvar = 5\nendif", []int{1, 0, 2}},
+		{"nested range", `if $swapvar >= $start && $swapvar < 7
+	if $swapvar != 6
+		$swapvar = $swapvar + 1
+	endif
+else
+	$swapvar = $start
+endif`, []int{1, 1, 0}},
+		{"dynamic", "if $toggle\n$swapvar = 6\nendif", nil},
+		{"out of range", "if $swapvar == 6\n$swapvar = 8\nendif", nil},
+		{"fractional", "if $swapvar == 6\n$swapvar = 6.5\nendif", nil},
+		{"mixed stages", "if $swapvar == 6\npost $swapvar = 5\nendif", nil},
+		{"external write", "if $swapvar == 6\n$swapvar = 5\nendif\n[KeyChange]\n$swapvar = 6", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			files := meshFiles("Body")
+			files["Body2.buf"] = positionRecords(2)
+
+			// The last vertex moves only in the middle frame.
+			copy(files["Body2.buf"][3*40:], files["Body0.buf"][3*40:])
+
+			ini := `[Constants]
+global $start = 5
+global $swapvar = 5
+global persist $toggle = 1
+[Present]
+$swapvar = (time * 40 % 3 + $start) // 1
+` + tc.rules + `
+[TextureOverrideBody]
+hash = 11111111
+if $swapvar == 5
+vb0 = ResourceBodyPosition.0
+else if $swapvar == 6
+vb0 = ResourceBodyPosition.1
+else if $swapvar == 7
+vb0 = ResourceBodyPosition.2
+endif
+ib = ResourceBodyIB.0
+drawindexed = auto
+[ResourceBodyPosition.2]
+type = Buffer
+stride = 40
+filename = Body2.buf
+` + meshResources("Body", "ResourceBodyPosition")
+			files["mod.ini"] = []byte(ini)
+			p, err := analyzeMod(t.Context(), writeTestMod(t, files), "SRMI", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.want == nil {
+				if len(p.tracks) != 0 || keptReason(p, "$swapvar") != ReasonClockWrittenElsewhere {
+					t.Fatalf("unsafe remap: %+v", p.kept)
+				}
+				return
+			}
+			if len(p.tracks) != 1 || len(p.kept) != 0 {
+				t.Fatalf("tracks %+v kept %+v", p.summaries(), p.kept)
+			}
+			target := generateTestMod(t, p)
+			got, err := os.ReadFile(filepath.Join(target, outputDir, "Body_frames.buf"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var want []byte
+			size := 4 * 40
+			if !slices.Contains(tc.want, 1) {
+				size = 3 * 40
+			}
+			for _, frame := range tc.want {
+				want = append(want, files[fmt.Sprintf("Body%d.buf", frame)][:size]...)
+			}
+			if !bytes.Equal(got, want) {
+				t.Fatalf("expected frame sequence %v (%d bytes), got %d bytes", tc.want, len(want), len(got))
+			}
+		})
+	}
+}
+
 func TestConditionalTimeClockInitialPose(t *testing.T) {
 	clock := strings.Replace(
 		clockINI,

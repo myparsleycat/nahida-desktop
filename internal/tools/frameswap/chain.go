@@ -99,7 +99,7 @@ func clockIf(s *Statement, clocks map[string]*Clock) *Clock {
 	var found *Clock
 	for _, b := range s.Branches {
 		c, _, ok := FrameCondition(b.Cond, clocks)
-		if b.IsElse || !ok || (found != nil && found != c) {
+		if b.IsElse || !ok || c.remapBlocks[s.Line] || (found != nil && found != c) {
 			return nil
 		}
 		found = c

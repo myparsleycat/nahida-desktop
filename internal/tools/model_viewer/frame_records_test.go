@@ -35,6 +35,7 @@ func TestViewerFrameRecords(t *testing.T) {
 				if modern && damage == "" {
 					initialFPS = 0
 					wantFPS = 0
+					phaseExpr += "\nif $frame == 7\n$frame = 8\nendif"
 				}
 				divide := modern && damage == "frames" || !modern && damage == "map"
 				if divide {
@@ -201,6 +202,17 @@ void main(uint3 id : SV_DispatchThreadID) {
 					)
 				}
 				clip, d := model.Animations[0], model.ComputeDeformers[0]
+				if modern && damage == "" {
+					frame := clip.Frames[2]
+					state, _ := EvaluateViewerState(model, frame.Values, "")
+					if frame.Index != 7 || state[clip.ID] != float64(8) {
+						t.Errorf(
+							"expected playback frame 7 to select resource 8, got %d and %v",
+							frame.Index,
+							state[clip.ID],
+						)
+					}
+				}
 				wantMeshes := 2
 				if damage != "" {
 					wantMeshes = 1
@@ -209,7 +221,15 @@ void main(uint3 id : SV_DispatchThreadID) {
 					clip.FPS != wantFPS ||
 					len(d.MeshIDs) != wantMeshes ||
 					len(model.Meshes) != 2 {
-					t.Fatalf("clip=%+v bound=%v meshes=%d", clip, d.MeshIDs, len(model.Meshes))
+					t.Fatalf(
+						"clip %s %d..%d fps=%g bound=%v meshes=%d",
+						clip.DeformerID,
+						clip.FrameStart,
+						clip.FrameEnd,
+						clip.FPS,
+						d.MeshIDs,
+						len(model.Meshes),
+					)
 				}
 				previewFPS := slices.ContainsFunc(
 					model.Variables,

@@ -40,8 +40,9 @@ type recordClock struct {
 }
 
 type recordExpression struct {
-	value   string
-	clauses []modelViewerConditionClause
+	value      string
+	clauses    []modelViewerConditionClause
+	reassigned bool
 }
 
 func recordShaderClocks(sections []modINISection) (map[string]string, map[string]recordExpression) {
@@ -71,9 +72,20 @@ func recordShaderClocks(sections []modINISection) (map[string]string, map[string
 			line, _, _ = strings.Cut(line, ";")
 			left, right, ok := strings.Cut(line, "=")
 			key := strings.ToLower(modelViewerAssignmentTarget(left))
-			if ok && strings.HasPrefix(key, "$") {
-				expressions[key] = recordExpression{strings.TrimSpace(right), clauses}
+			if !ok || !strings.HasPrefix(key, "$") {
+				return
 			}
+			if prev, exists := expressions[key]; exists {
+				if prev.reassigned {
+					return
+				}
+				if clock, parsed := frameswap.ParseExpr(prev.value); parsed && clock.HasTime() {
+					prev.reassigned = true
+					expressions[key] = prev
+					return
+				}
+			}
+			expressions[key] = recordExpression{value: strings.TrimSpace(right), clauses: clauses}
 		})
 		visit(s, "", func(name, phase string) {
 			if cmd, ok := commands[name]; ok {
@@ -84,6 +96,17 @@ func recordShaderClocks(sections []modINISection) (map[string]string, map[string
 		})
 	}
 	return shaders, expressions
+}
+
+func recordFrameRemaps(sections []modINISection) map[string]*frameswap.Clock {
+	var text frameswap.Text
+	for _, s := range sections {
+		if strings.EqualFold(s.Header, "Constants") || strings.EqualFold(s.Header, "Present") {
+			text.Lines = append(text.Lines, "["+s.Header+"]")
+			text.Lines = append(text.Lines, s.Lines...)
+		}
+	}
+	return frameswap.ParseFrameRemaps(&text)
 }
 
 func resolveRecordClock(
@@ -352,6 +375,7 @@ func detectRecordAnimations(inputFiles *modFiles,
 	}
 	var deformers []ModelViewerComputeDeformerTransport
 	var clips []modelViewerPreparedAnimationClip
+	var remaps map[string]*frameswap.Clock
 	groups := map[string]int{}
 	for _, s := range sections {
 		if !strings.EqualFold(s.Header, "CustomShader") {
@@ -424,6 +448,15 @@ func detectRecordAnimations(inputFiles *modFiles,
 				clock.start,
 				clock.start+clock.count-1,
 			)
+			if remaps == nil && expressions["$"+clock.variable].reassigned {
+				remaps = recordFrameRemaps(sections)
+			}
+			if remap := remaps[clock.variable]; remap != nil && remap.Start == clock.start &&
+				remap.Frames == clock.count {
+				for slot, frame := range clip.Frames {
+					frame.Values[clock.variable] = float64(clock.start + remap.SourceFrame(slot))
+				}
+			}
 			clip.DeformerID = id
 			clip.Rate = clock.rate
 			clip.recordGuard = guard

@@ -193,12 +193,12 @@ void main(uint3 id : SV_DispatchThreadID)
 	if (v >= COUNT)
 		return;
 	uint slot = index[v];
-	if (slot == 0xffffffffu)
+	float phase = IniParams.Load(int2({{.Param}}, 0)).x;
+	if (slot == 0xffffffffu || phase == FRAMES)
 	{
 		output[v] = base[v];
 		return;
 	}
-	float phase = IniParams.Load(int2({{.Param}}, 0)).x;
 	float whole = floor(phase);
 	float t = phase - whole;
 	uint a = (uint)max(whole, 0.0);

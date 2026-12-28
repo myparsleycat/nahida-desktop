@@ -372,23 +372,28 @@ func (e *emission) clocks() []*frameswap.Clock {
 
 func (e *emission) constants() {
 	decls := []string{e.ed.Line(markerBegin)}
+	efmi := e.tracks[0].layout.kind == layoutEFMI
 	for _, c := range e.clocks() {
-		decls = append(decls, e.ed.Line("global "+phaseVar(c)+" = "+strconv.Itoa(c.InitialFrame)))
+		phase := c.InitialFrame
+		if efmi && c.SourceFrame(phase) != phase {
+			// EFMI can draw before Present. FRAMES is outside the playback cycle and selects the base pose.
+			phase = c.Frames
+		}
+		decls = append(decls, e.ed.Line("global "+phaseVar(c)+" = "+strconv.Itoa(phase)))
 	}
 	decls = append(decls, e.ed.Line("global "+savedVar+" = 0"))
-	efmi := false
-	for _, t := range e.tracks {
-		if t.layout.kind == layoutEFMI {
-			efmi = true
-		} else if t.threads() > 0 {
+	if efmi {
+		decls = append(decls, e.ed.Line("global "+doneVar+" = 0"))
+	} else {
+		for _, t := range e.tracks {
+			if t.threads() == 0 {
+				continue
+			}
 			decls = append(decls, e.ed.Line("global "+t.activeVar()+" = 0"))
 			if len(t.motion) > 0 {
 				decls = append(decls, e.ed.Line("global "+t.readyVar()+" = -1"))
 			}
 		}
-	}
-	if efmi {
-		decls = append(decls, e.ed.Line("global "+doneVar+" = 0"))
 	}
 	decls = append(decls, e.ed.Line(markerEnd))
 	for _, section := range e.file.Sections {

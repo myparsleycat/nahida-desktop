@@ -401,7 +401,7 @@ func discover(mod *modINIs, importer string) ([]*track, []Kept) {
 	var tracks []*track
 	var kept []Kept
 	for _, file := range mod.files {
-		matches := frameswap.FindClocks(file.File, mod.Files)
+		matches := frameswap.FindAnimationClocks(file.File, mod.Files)
 		if importer == "GIMI" {
 			matches.AddAccumulators(file.File, mod.Files)
 		}

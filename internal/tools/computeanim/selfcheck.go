@@ -250,7 +250,8 @@ func (t *track) check(ctx context.Context, target string, file *iniFile) error {
 		}
 	}
 
-	for frame := range t.counts {
+	for playback := range t.counts {
+		frame := t.clock.SourceFrame(playback)
 		if err := ctx.Err(); err != nil {
 			return err
 		}
@@ -258,11 +259,19 @@ func (t *track) check(ctx context.Context, target string, file *iniFile) error {
 		if err != nil {
 			return err
 		}
-		if frame == t.clock.InitialFrame {
+		if playback == t.clock.InitialFrame {
+			initial := t.clock.InitialFrame
+			data := original
+			if frame != initial {
+				data, err = readSourceRecords(readSource, t.position.paths[initial], t.counts[initial], stride)
+				if err != nil {
+					return err
+				}
+			}
 			for v := range u.count {
-				offset := int(u.vertex(frame, uint32(v))) * stride
-				if !bytes.Equal(base[v*stride:(v+1)*stride], original[offset:offset+stride]) {
-					return fmt.Errorf("initial frame %d vertex %d differs", t.clock.Start+frame, v)
+				offset := int(u.vertex(initial, uint32(v))) * stride
+				if !bytes.Equal(base[v*stride:(v+1)*stride], data[offset:offset+stride]) {
+					return fmt.Errorf("initial frame %d vertex %d differs", t.clock.Start+initial, v)
 				}
 			}
 		}
@@ -270,7 +279,7 @@ func (t *track) check(ctx context.Context, target string, file *iniFile) error {
 			if t.identity && p.attributeFrames == nil {
 				continue
 			}
-			if frame == 0 || p.attributeFrames != nil {
+			if playback == 0 || p.attributeFrames != nil {
 				name := p.attributeName(t, frame)
 				if p.attributeFrames != nil {
 					_, rel := t.outputPath(name)
@@ -301,7 +310,7 @@ func (t *track) check(ctx context.Context, target string, file *iniFile) error {
 		}
 		if t.identity {
 			for v := range u.count {
-				if !bytes.Equal(record(frame, uint32(v)), original[v*stride:(v+1)*stride]) {
+				if !bytes.Equal(record(playback, uint32(v)), original[v*stride:(v+1)*stride]) {
 					return fmt.Errorf("frame %d vertex %d differs", t.clock.Start+frame, v)
 				}
 			}
@@ -318,7 +327,7 @@ func (t *track) check(ctx context.Context, target string, file *iniFile) error {
 			return infra.ContractError(ErrorSourceChanged + ":" + detail)
 		}
 		for c, index := range corners {
-			if !bytes.Equal(record(frame, ids[c]), original[int(index)*stride:int(index+1)*stride]) {
+			if !bytes.Equal(record(playback, ids[c]), original[int(index)*stride:int(index+1)*stride]) {
 				return fmt.Errorf("frame %d corner %d position differs", t.clock.Start+frame, c)
 			}
 		}

@@ -12,6 +12,7 @@ import (
 	"unsafe"
 
 	"nahida.live/desktop/internal/d3dtest"
+	"nahida.live/desktop/internal/tools/frameswap"
 )
 
 func compileKernel(t *testing.T, layout string, params kernelParams) []byte {
@@ -410,6 +411,94 @@ func packEFMINormal(n [3]float32, high uint32) uint32 {
 	return high&0xfff00000 | (uint32(yi)&0x3ff)<<10 | uint32(xi)&0x3ff
 }
 
+func dispatchEFMI(t *testing.T, code, base, frames, index []byte, phase float32) []byte {
+	t.Helper()
+	d := d3dtest.NewDevice(t)
+	baseBuffer := d.Structured(base, 16)
+	frameBuffer := d.Structured(frames, 16)
+	indexBuffer := d.Typed(index, d3dtest.FormatR32Uint)
+	out := d.Typed(make([]byte, len(base)), d3dtest.FormatR32G32B32A32Uint)
+	params := d.IniParams(map[int][4]float32{iniParam: {phase}})
+	d.Dispatch(d.Shader(code), d3dtest.Bindings{
+		SRV: map[int]unsafe.Pointer{
+			50:  baseBuffer.SRV(),
+			51:  frameBuffer.SRV(),
+			52:  indexBuffer.SRV(),
+			120: params,
+		},
+		UAV: map[int]unsafe.Pointer{5: out.UAV()},
+	}, [3]int{(len(base)/16 + threadsPerGroup - 1) / threadsPerGroup, 1, 1})
+	return d.Read(out)
+}
+
+func TestEFMIRemappedInitialPose(t *testing.T) {
+	const ini = `[Constants]
+global $swapvar = 0
+[Present]
+$swapvar = (time * 40 % 2) // 1
+if $swapvar == 0
+	$swapvar = 1
+endif
+[TextureOverrideBody]
+hash = 11111111
+if $swapvar == 0
+	vb0 = ResourceBodyPosition.0
+elif $swapvar == 1
+	vb0 = ResourceBodyPosition.1
+endif
+draw = 2, 0
+[ResourceBodyPosition.0]
+type = Buffer
+stride = 16
+filename = Body0.buf
+[ResourceBodyPosition.1]
+type = Buffer
+stride = 16
+filename = Body1.buf
+`
+	files := map[string][]byte{
+		"mod.ini":   []byte(ini),
+		"Body0.buf": d3dtest.Bytes(d3dtest.FloatBits(1, 0, 0, 0, 2, 0, 0, 0)),
+		"Body1.buf": d3dtest.Bytes(d3dtest.FloatBits(5, 0, 0, 0, 2, 0, 0, 0)),
+	}
+	p, err := analyzeMod(t.Context(), writeTestMod(t, files), "EFMI", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(p.tracks) != 1 {
+		t.Fatalf("expected an EFMI track, kept %+v", p.kept)
+	}
+
+	target := generateTestMod(t, p)
+	mod, err := loadMod(t.Context(), target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	initial, ok := frameswap.ConstantValues(mod.Files[0], nil)["nhd_ca_phase_swapvar"]
+	if !ok {
+		t.Fatal("missing initial phase")
+	}
+
+	code, err := d3dtest.Compile(filepath.Join(target, outputDir, "Body.hlsl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	read := func(name string) []byte {
+		data, err := os.ReadFile(filepath.Join(target, outputDir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return data
+	}
+	base, frames, index := read("Body_base.buf"), read("Body_frames.buf"), read("Body_index.buf")
+	if got := dispatchEFMI(t, code, base, frames, index, float32(initial)); !slices.Equal(got, files["Body0.buf"]) {
+		t.Errorf("before Present: phase %g drew %x, want the declared pose", initial, got)
+	}
+	if got := dispatchEFMI(t, code, base, frames, index, 0); !slices.Equal(got, files["Body1.buf"]) {
+		t.Errorf("after Present: phase 0 drew %x, want frame 1", got)
+	}
+}
+
 func TestEFMIKernel(t *testing.T) {
 	const frames, vertices, moving = 3, 90, 40
 	rng := rand.New(rand.NewPCG(7, 9))
@@ -445,23 +534,9 @@ func TestEFMIKernel(t *testing.T) {
 		}
 		return out
 	}
+	baseData, frameData, indexData := d3dtest.Bytes(flatten(base)), d3dtest.Bytes(flatten(packed)), d3dtest.Bytes(index)
 	run := func(phase float32) []uint32 {
-		d := d3dtest.NewDevice(t)
-		baseBuffer := d.Structured(d3dtest.Bytes(flatten(base)), 16)
-		frameBuffer := d.Structured(d3dtest.Bytes(flatten(packed)), 16)
-		indexBuffer := d.Typed(d3dtest.Bytes(index), d3dtest.FormatR32Uint)
-		out := d.Typed(make([]byte, 16*vertices), d3dtest.FormatR32G32B32A32Uint)
-		params := d.IniParams(map[int][4]float32{iniParam: {phase}})
-		d.Dispatch(d.Shader(code), d3dtest.Bindings{
-			SRV: map[int]unsafe.Pointer{
-				50:  baseBuffer.SRV(),
-				51:  frameBuffer.SRV(),
-				52:  indexBuffer.SRV(),
-				120: params,
-			},
-			UAV: map[int]unsafe.Pointer{5: out.UAV()},
-		}, [3]int{(vertices + 63) / 64, 1, 1})
-		return d3dtest.Words(d.Read(out))
+		return d3dtest.Words(dispatchEFMI(t, code, baseData, frameData, indexData, phase))
 	}
 
 	for frame := range frames {

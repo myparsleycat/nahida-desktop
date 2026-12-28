@@ -219,7 +219,8 @@ func (t *track) write(ctx context.Context, target string) error {
 		return nil
 	}
 	if err := derivedmod.WriteNew(kind, out(t.id+"_frames.buf"), func(w io.Writer) error {
-		for frame := range t.counts {
+		for slot := range t.counts {
+			frame := t.clock.SourceFrame(slot)
 			if err := ctx.Err(); err != nil {
 				return err
 			}
