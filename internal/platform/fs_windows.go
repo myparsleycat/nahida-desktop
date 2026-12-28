@@ -61,6 +61,19 @@ func fileTimesFromSys(info os.FileInfo) (ctime, birth time.Time) {
 	return
 }
 
+func HasMultipleLinks(path string) (bool, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = file.Close() }()
+	var info windows.ByHandleFileInformation
+	if err := windows.GetFileInformationByHandle(windows.Handle(file.Fd()), &info); err != nil {
+		return false, &os.PathError{Op: "get link count", Path: path, Err: err}
+	}
+	return info.NumberOfLinks > 1, nil
+}
+
 // FileIdentity identifies an open file across renames without conflating copies with matching metadata.
 func FileIdentity(file *os.File) (string, error) {
 	id, err := fileIdentityOfHandle(windows.Handle(file.Fd()))

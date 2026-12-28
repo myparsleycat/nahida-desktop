@@ -33,6 +33,22 @@ func (t *Tools) WuwaFixerInstallOrUpdate(ctx context.Context) (WuwaFixerStatus, 
 	return t.wuwa.WuwaFixerInstallOrUpdate(ctx)
 }
 
+func (t *Tools) WuwaFixerExecute(
+	ctx context.Context,
+	req wuwafixer.Request,
+	progress func(wuwafixer.Progress),
+) (wuwafixer.Result, error) {
+	return t.wuwa.RunManual(ctx, req, progress)
+}
+
+func (t *Tools) WuwaFixerBackups(ctx context.Context, target platform.DirectoryRef) (wuwafixer.BackupOverview, error) {
+	return t.wuwa.Backups(ctx, target)
+}
+
+func (t *Tools) WuwaFixerChangeBackups(ctx context.Context, target platform.DirectoryRef, req wuwafixer.Restore) error {
+	return t.wuwa.ChangeBackups(ctx, target, req)
+}
+
 func (t *Tools) WuwaFixerRun(ctx context.Context, modPath string, options WuwaFixerOptions) error {
 	return t.wuwa.WuwaFixerRun(ctx, modPath, options)
 }

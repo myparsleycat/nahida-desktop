@@ -61,14 +61,15 @@ func TestReadOutput(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer service.Finish(run)
-	err = run.ReadOutput(os.Args[0], []string{"-test.run=^TestReadOutput$"}, func(r io.Reader) error {
+	var stderr strings.Builder
+	err = run.ReadOutput(os.Args[0], []string{"-test.run=^TestReadOutput$"}, &stderr, func(r io.Reader) error {
 		got, err := io.ReadAll(r)
 		if err == nil && string(got) != strings.Repeat("x", 128*1024) {
 			t.Errorf("unexpected stdout (%d bytes)", len(got))
 		}
 		return err
 	})
-	if err != nil {
-		t.Fatal(err)
+	if err != nil || strings.TrimSpace(stderr.String()) != "diagnostic" {
+		t.Fatalf("stderr %q, err %v", stderr.String(), err)
 	}
 }

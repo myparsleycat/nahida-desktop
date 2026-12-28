@@ -18,10 +18,17 @@ import (
 	"nahida.live/desktop/internal/infra"
 )
 
-func (r *Run) ReadOutput(path string, args []string, read func(io.Reader) error) error {
-	ctx, cancel := context.WithTimeout(r.ctx, 2*time.Minute)
+func (r *Run) ReadOutput(path string, args []string, stderr io.Writer, read func(io.Reader) error) error {
+	var ctx context.Context
+	var cancel context.CancelFunc
+	if r.preview {
+		ctx, cancel = context.WithTimeout(r.ctx, 2*time.Minute)
+	} else {
+		ctx, cancel = context.WithCancel(r.ctx)
+	}
 	defer cancel()
 	cmd := exec.CommandContext(ctx, path, args...)
+	cmd.Stderr = stderr
 	cmd.Dir = filepath.Dir(path)
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: windows.CREATE_NO_WINDOW}
 	cmd.Cancel = func() error { return killProcessTree(cmd) }

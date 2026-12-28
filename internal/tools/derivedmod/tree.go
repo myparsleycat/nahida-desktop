@@ -18,6 +18,7 @@ import (
 	"nahida.live/desktop/internal/infra"
 	"nahida.live/desktop/internal/modname"
 	"nahida.live/desktop/internal/nzst"
+	"nahida.live/desktop/internal/platform"
 )
 
 // Scan is what one pass over a mod folder found.
@@ -30,17 +31,30 @@ type Scan struct {
 	Files string
 }
 
+type scanPolicy uint8
+
+const (
+	allFiles scanPolicy = iota
+	activeFiles
+	isolatedFiles
+)
+
 func ScanTree(ctx context.Context, root string) (Scan, error) {
-	return scanTree(ctx, root, false)
+	return scanTree(ctx, root, allFiles)
 }
 
-var ErrMixedTree = errors.New("recursive preview would include a disabled or linked entry")
+var ErrMixedTree = errors.New("recursive operation would include a disabled or linked entry")
 
 func ScanActiveTree(ctx context.Context, root string) (Scan, error) {
-	return scanTree(ctx, root, true)
+	return scanTree(ctx, root, activeFiles)
 }
 
-func scanTree(ctx context.Context, root string, activeOnly bool) (Scan, error) {
+// ScanIsolatedTree checks for shared files before a recursive tool writes in place.
+func ScanIsolatedTree(ctx context.Context, root string) (Scan, error) {
+	return scanTree(ctx, root, isolatedFiles)
+}
+
+func scanTree(ctx context.Context, root string, policy scanPolicy) (Scan, error) {
 	release, err := diskio.AcquireDir(ctx, root)
 	if err != nil {
 		return Scan{}, err
@@ -57,16 +71,25 @@ func scanTree(ctx context.Context, root string, activeOnly bool) (Scan, error) {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if activeOnly && (entry.Type()&(fs.ModeSymlink|fs.ModeIrregular) != 0 ||
-			(entry.IsDir() && modname.IsDisabled(entry.Name()))) {
+		if (policy != allFiles && entry.Type()&(fs.ModeSymlink|fs.ModeIrregular) != 0) ||
+			(policy == activeFiles && entry.IsDir() && modname.IsDisabled(entry.Name())) {
 			return fmt.Errorf("%w: %q", ErrMixedTree, path)
 		}
 		if entry.IsDir() {
 			return nil
 		}
 		ini := entry.Type().IsRegular() && strings.EqualFold(filepath.Ext(entry.Name()), ".ini")
-		if activeOnly && ini && modname.IsDisabled(entry.Name()) {
+		if policy == activeFiles && ini && modname.IsDisabled(entry.Name()) {
 			return nil
+		}
+		if policy == isolatedFiles {
+			shared, err := platform.HasMultipleLinks(path)
+			if err != nil {
+				return err
+			}
+			if shared {
+				return fmt.Errorf("%w: %q", ErrMixedTree, path)
+			}
 		}
 		info, err := entry.Info()
 		if err != nil {

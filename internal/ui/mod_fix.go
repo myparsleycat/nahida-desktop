@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"embed"
+	"errors"
 	"fmt"
 	"math"
 	"path/filepath"
@@ -22,6 +23,7 @@ import (
 	"nahida.live/desktop/internal/platform"
 	"nahida.live/desktop/internal/tools"
 	fixtool "nahida.live/desktop/internal/tools/fix_tool"
+	wuwafixer "nahida.live/desktop/internal/tools/wuwa_fixer"
 )
 
 const (
@@ -65,15 +67,20 @@ type wuwaFixer struct {
 	tab     string
 	options tools.WuwaFixerOptions
 
-	backups       []tools.WuwaBackupGroup
-	backupSize    tools.WuwaBackupSize
-	backupsLoaded bool
-	backupsBusy   bool
-	busy          bool
-	pending       string
-	advanced      bool
-	cleanConfirm  bool
-	cleanInput    string
+	overview     wuwafixer.BackupOverview
+	packagePath  string
+	fromAlert    bool
+	extra        bool
+	cancel       context.CancelFunc
+	progress     wuwafixer.Progress
+	fix, verify  wuwaOutput
+	decisions    map[string]string
+	backupsBusy  bool
+	busy         bool
+	pending      string
+	advanced     bool
+	cleanConfirm bool
+	cleanInput   string
 }
 
 type zzmiFixer struct {
@@ -394,6 +401,14 @@ func (s *Shell) openWuwaFixer(path, directoryID string) {
 	target := mod.WuwaMod{GameID: game.ID, Path: path, DirectoryID: directoryID}
 	importer := game.Importer
 	s.background(func(ctx context.Context) {
+		var err error
+		if target.DirectoryID == "" {
+			target.Path, target.DirectoryID, err = platform.RegularDirectoryIdentity(path)
+			if err != nil {
+				fairy.Go(func() { r.preparing = false; s.fixerFailed(err, "wuwa-fixer-target", path) })
+				return
+			}
+		}
 		result, err := s.deps.Tools.WuwaFixerPrepareRun(ctx, importer)
 		fairy.Go(func() {
 			r.preparing = false
@@ -401,7 +416,7 @@ func (s *Shell) openWuwaFixer(path, directoryID string) {
 				s.fixerFailed(err, "wuwa-fixer-prepare", path)
 				return
 			}
-			w := &wuwaFixer{prepare: result, target: target}
+			w := &wuwaFixer{prepare: result, target: target, fromAlert: directoryID != ""}
 			r.wuwa = w
 			switch {
 			case !result.Supported:
@@ -409,7 +424,7 @@ func (s *Shell) openWuwaFixer(path, directoryID string) {
 				s.toasts.Show(kit.ToastError, T(wuwaPrefix+"unsupported_game"), "")
 			case !result.Installed:
 				w.dialog = "install"
-			case result.UpdateAvailable:
+			case result.UpdateAvailable || result.RequiresUpdate || result.RulesUnavailable:
 				w.dialog = "update"
 			default:
 				w.openOptions()
@@ -419,7 +434,12 @@ func (s *Shell) openWuwaFixer(path, directoryID string) {
 }
 
 func (w *wuwaFixer) openOptions() {
-	w.dialog, w.tab, w.options = "options", "fix", tools.WuwaFixerOptions{AeroFix: "none"}
+	w.dialog, w.tab, w.options = "options", "fix", tools.WuwaFixerOptions{AeroFix: "none", SlotOverlap: "ask"}
+	if w.prepare.RequiresUpdate {
+		w.tab = "rollback"
+	} else if w.prepare.RulesUnavailable {
+		w.tab = "verify"
+	}
 	w.pending, w.advanced, w.cleanConfirm, w.cleanInput = "", false, false, ""
 }
 
@@ -448,105 +468,77 @@ func (s *Shell) installWuwaFixer(w *wuwaFixer) {
 				return
 			}
 			w.prepare = result
+			if result.RequiresUpdate || result.RulesUnavailable {
+				w.dialog = "update"
+				return
+			}
 			w.openOptions()
 		})
 	})
 }
 
-func (s *Shell) runWuwaFixer(w *wuwaFixer) {
-	r := &s.mods.fix
-	if s.fixRunning() || w.busy || w.target.Path == "" {
-		return
-	}
-	target, options := w.target, w.options
-	path := target.Path
-	r.wuwa = nil
-	run, ctx := s.startFixLog("wuwa")
-	a := s.App
-	go func() {
-		defer run.cancel()
-		err := a.waitReady(ctx)
-		if err == nil && target.DirectoryID != "" {
-			_, err = a.deps.Mod.ResolveWuwaMod(ctx, target)
-			options.ExpectedDirectoryID = target.DirectoryID
-		}
-		if err == nil && ctx.Err() == nil {
-			err = a.deps.Tools.WuwaFixerRun(ctx, path, options)
-		}
-		err = a.reportFixRun(err, "wuwa-fixer-run", path)
-		fairy.Go(func() {
-			run.running = false
-			if err != nil {
-				a.toast(nil, kit.ToastError, err.Error(), "")
-			}
-			if a.main != nil {
-				a.main.refreshListing()
-			}
-		})
-	}()
-}
-
-func (w *wuwaFixer) backupTarget() platform.DirectoryRef {
+func (w *wuwaFixer) directoryRef() platform.DirectoryRef {
 	return platform.DirectoryRef{Path: w.target.Path, ID: w.target.DirectoryID}
 }
 
 func (s *Shell) loadWuwaBackups(w *wuwaFixer) {
-	if w.backupsBusy {
+	if w.backupsBusy || w.busy {
 		return
 	}
 	w.backupsBusy = true
-	target := w.backupTarget()
-	s.background(func(ctx context.Context) {
-		groups, err := s.deps.Tools.WuwaFixerScanBackups(ctx, target)
-		var size tools.WuwaBackupSize
-		if err == nil {
-			size, err = s.deps.Tools.WuwaFixerGetBackupSize(ctx, target)
-		}
+	w.pending, w.cleanConfirm, w.cleanInput = "", false, ""
+	target := w.directoryRef()
+	s.backgroundQuery(func(ctx context.Context) {
+		overview, err := s.deps.Tools.WuwaFixerBackups(ctx, target)
 		fairy.Go(func() {
-			w.backupsBusy, w.backupsLoaded = false, true
+			if s.mods.fix.wuwa != w {
+				return
+			}
+			w.backupsBusy = false
+			w.overview = overview
 			if err != nil {
+				w.packagePath = ""
 				s.fixerFailed(err, "wuwa-fixer-scan-backups", target.Path)
 				return
 			}
-			w.backups, w.backupSize = groups, size
+			if !slices.ContainsFunc(
+				overview.Packages,
+				func(p wuwafixer.PackageBackup) bool { return platform.SamePathFold(p.Path, w.packagePath) },
+			) {
+				w.packagePath = ""
+			}
 		})
 	})
 }
 
-func (s *Shell) wuwaBackupAction(
-	w *wuwaFixer,
-	operation string,
-	action func(context.Context, platform.DirectoryRef) error,
-	success string,
-) {
-	if w.busy {
+func (s *Shell) changeWuwaBackups(w *wuwaFixer, key string, clean bool) {
+	if w.busy || w.backupsBusy {
 		return
 	}
+	req := wuwafixer.Restore{Overview: &w.overview, GroupKey: key, Clean: clean, Package: w.packagePath}
+	if key == restoreAllKey {
+		req.GroupKey = w.overview.Groups[len(w.overview.Groups)-1].GroupKey
+	}
+	target := w.directoryRef()
 	w.busy = true
-	target := w.backupTarget()
 	s.background(func(ctx context.Context) {
-		err := action(ctx, target)
+		err := s.deps.Tools.WuwaFixerChangeBackups(ctx, target, req)
 		fairy.Go(func() {
-			w.busy, w.pending, w.cleanConfirm, w.cleanInput = false, "", false, ""
-			if err != nil {
-				s.fixerFailed(err, operation, target.Path)
-				return
-			}
-			if success != "" {
-				s.toasts.Show(kit.ToastSuccess, T(success), "")
+			w.busy = false
+			w.fix, w.verify = wuwaOutput{}, wuwaOutput{}
+			if errors.Is(err, wuwafixer.ErrChanged) {
+				s.toasts.Show(kit.ToastWarning, T(wuwaManual+"stale_backup"), "")
+			} else if err != nil {
+				s.fixerFailed(err, "wuwa-fixer-backup", target.Path)
+			} else if !clean {
+				s.toasts.Show(kit.ToastSuccess, T(wuwaPrefix+"rollback.success"), "")
 			}
 			s.loadWuwaBackups(w)
+			if !clean && s.main == s {
+				s.refreshListing()
+			}
 		})
 	})
-}
-
-func (s *Shell) rollbackWuwa(w *wuwaFixer, key string) {
-	if key == restoreAllKey && len(w.backups) > 0 {
-		key = w.backups[len(w.backups)-1].GroupKey
-	}
-	s.wuwaBackupAction(w, "wuwa-fixer-rollback", func(ctx context.Context, target platform.DirectoryRef) error {
-		return s.deps.Tools.WuwaFixerRollbackToGroup(ctx, target, key)
-	}, wuwaPrefix+"rollback.success")
 }
 
 func (s *Shell) wuwaDialogs(cx *fairy.Cx) {
@@ -556,7 +548,7 @@ func (s *Shell) wuwaDialogs(cx *fairy.Cx) {
 		return
 	}
 	close := func() {
-		if !r.preparing && !w.busy {
+		if !r.preparing && !w.busy && w.decisions == nil {
 			r.wuwa = nil
 		}
 	}
@@ -580,6 +572,15 @@ func (s *Shell) wuwaDialogs(cx *fairy.Cx) {
 			T(wuwaPrefix+"update.installed") + ": " + derefOr(w.prepare.InstalledVersion, unknown),
 			T(wuwaPrefix+"update.latest") + ": " + derefOr(w.prepare.LatestVersion, unknown),
 		}
+		continued := T(wuwaPrefix + "update.continue_without_update")
+		if w.prepare.RequiresUpdate || w.prepare.RulesUnavailable {
+			lines[0] = T(wuwaManual + "minimum")
+			continued = T(wuwaPrefix + "tabs.rollback")
+			if w.prepare.RulesUnavailable {
+				lines[0] = T(wuwaManual + "rules")
+				continued = T(wuwaManual + "verify")
+			}
+		}
 		if reset := rateResetText(w.prepare.RateState); w.prepare.RateLimited && reset != "" {
 			lines = append(lines, T(wuwaPrefix+"update.rate_limited_until", "time", reset))
 		}
@@ -590,7 +591,12 @@ func (s *Shell) wuwaDialogs(cx *fairy.Cx) {
 			Width:       480,
 			Actions: []*fairy.El{
 				kit.Button(T("g.cancel"), close, kit.Ghost, kit.Disabled(r.preparing)),
-				kit.Button(T(wuwaPrefix+"update.continue_without_update"), w.openOptions, kit.Ghost,
+				kit.Button(continued, func() {
+					w.openOptions()
+					if w.tab == "rollback" {
+						s.loadWuwaBackups(w)
+					}
+				}, kit.Ghost,
 					kit.Disabled(r.preparing)),
 				kit.Button(T(wuwaPrefix+"update.action"), func() { s.installWuwaFixer(w) }, kit.Loading(r.preparing)),
 			},
@@ -624,125 +630,6 @@ func rateResetText(state *tools.GitHubRateState) string {
 	return formatDateTime(time.Unix(reset, 0), true)
 }
 
-func (s *Shell) wuwaOptionsDialog(cx *fairy.Cx, w *wuwaFixer, close func()) {
-	t := kit.T()
-	unknown := T("g.unknown")
-	versions := fairy.Row(
-		kit.Badge(T(wuwaPrefix+"options.tool_version", "version", derefOr(w.prepare.InstalledVersion, unknown)),
-			kit.Secondary),
-		fairy.Text(T(wuwaPrefix+"options.config_version", "version", derefOr(w.prepare.ConfigVersion, unknown))).
-			FontSize(12).Color(t.MutedForeground),
-	).Gap(8).Align(fairy.Center).Wrap()
-	tabs := kit.Tabs(w.tab, []kit.Item{
-		{Value: "fix", Label: T(wuwaPrefix + "tabs.fix")},
-		{Value: "rollback", Label: T(wuwaPrefix + "tabs.rollback")},
-	}, func(v string) {
-		w.tab = v
-		// The backups are read again each time the tab opens, as they may have changed meanwhile.
-		if v == "rollback" {
-			s.loadWuwaBackups(w)
-		}
-	})
-	body := fairy.Col(versions, tabs).Gap(12)
-	if w.tab == "rollback" {
-		body.Child(s.wuwaRollback(w))
-	} else {
-		body.Child(s.wuwaOptions(w))
-	}
-	kit.ShowDialog(cx, kit.DialogProps{
-		Title:   T(wuwaPrefix + "options.title"),
-		Body:    body,
-		BodyKey: "mod.wuwa-options." + w.tab,
-		Width:   576,
-		Actions: []*fairy.El{
-			kit.Button(T("g.cancel"), close, kit.Ghost),
-			kit.Button(T(wuwaPrefix+"options.run"), func() { s.runWuwaFixer(w) },
-				kit.Disabled(s.fixRunning() || w.busy)),
-		},
-		OnClose: close,
-		Key:     "mod.wuwa-options",
-	})
-}
-
-// optionCard toggles its option when clicked anywhere but on the controls below its title, as the React card did.
-func optionCard(label, description string, on, disabled bool, toggle func(), extra ...*fairy.El) *fairy.El {
-	t := kit.T()
-	text := fairy.Col(fairy.Text(label).FontSize(14).SemiBold()).Gap(2).Grow(1).MinW(0)
-	if description != "" {
-		text.Child(fairy.Text(description).FontSize(12).Color(t.MutedForeground).Wrap())
-	}
-	card := fairy.Col(fairy.Row(text, kit.Switch(on, func(bool) { toggle() }, kit.Disabled(disabled)).Label(label)).
-		Gap(16).Align(fairy.Start)).Gap(10).Pad(16).Radius(8).Fill(t.Muted.Alpha(0.5)).HoverFill(t.Muted).
-		Animate(motion.Fast).Cursor(fairy.CursorPointer).Focusable().Role(fairy.RoleCheckBox).Checked(on).
-		Label(label).OnClick(toggle)
-	if len(extra) > 0 {
-		card.Child(fairy.Col(extra...).Gap(10).Cursor(fairy.CursorDefault).OnClick(func() {}))
-	}
-	if disabled {
-		card.Opacity(0.5).Disabled(true)
-	}
-	return card
-}
-
-func (s *Shell) wuwaOptions(w *wuwaFixer) *fairy.El {
-	t := kit.T()
-	o := &w.options
-	const p = wuwaPrefix + "options."
-	rendering := []*fairy.El{}
-	if o.Rendering33 {
-		rendering = append(rendering,
-			fairy.Text(T(p+"rendering_33.warning")).FontSize(12).Medium().Color(t.Warning).Wrap(),
-			fairy.Row(
-				fairy.Icon(lucide.TriangleAlert).Size(14, 14).Color(t.Warning).Shrink(0),
-				fairy.Text(T(p+"rendering_33.description")).
-					FontSize(11).
-					Color(t.MutedForeground).
-					Wrap().
-					Grow(1).
-					MinW(0),
-			).Gap(6))
-	}
-	aero := o.AeroFix != "none" && o.AeroFix != ""
-	aeroExtra := []*fairy.El{}
-	if aero {
-		aeroExtra = append(aeroExtra,
-			fairy.Text(T(p+"aero_fix.warning")).FontSize(12).Medium().Color(t.Destructive).Wrap(),
-			kit.Segmented(o.AeroFix, []kit.Item{
-				{Value: "1", Label: T(p + "aero_fix.options.texcoord_override")},
-				{Value: "2", Label: T(p + "aero_fix.options.texture_mirror_flip")},
-			}, func(v string) { o.AeroFix = v }),
-			fairy.Row(fairy.Icon(lucide.Info).Size(14, 14).Color(t.MutedForeground).Shrink(0),
-				fairy.Text(T(p+"aero_fix.tip")).FontSize(11).Color(t.MutedForeground).Wrap().Grow(1).MinW(0)).Gap(6))
-	}
-	return fairy.Col(
-		optionCard(T(p+"derived_hashes.label"), T(p+"derived_hashes.description"), o.DerivedHashes, o.StableTexture,
-			func() {
-				o.DerivedHashes = !o.DerivedHashes
-				if o.DerivedHashes {
-					o.StableTexture = false
-				}
-			}),
-		optionCard(T(p+"stable_texture.label"), T(p+"stable_texture.description"), o.StableTexture, o.DerivedHashes,
-			func() {
-				o.StableTexture = !o.StableTexture
-				if o.StableTexture {
-					o.DerivedHashes = false
-				}
-			}),
-		optionCard(T(p+"rendering_33.label"), "", o.Rendering33, false, func() { o.Rendering33 = !o.Rendering33 },
-			rendering...),
-		optionCard(T(p+"aemeath_mech.label"), T(p+"aemeath_mech.description"), o.AemeathMech, false,
-			func() { o.AemeathMech = !o.AemeathMech }),
-		optionCard(T(p+"aero_fix.label"), "", aero, false, func() {
-			if aero {
-				o.AeroFix = "none"
-			} else {
-				o.AeroFix = "1"
-			}
-		}, aeroExtra...),
-	).Gap(12)
-}
-
 func (s *Shell) wuwaRollback(w *wuwaFixer) *fairy.El {
 	t := kit.T()
 	const p = wuwaPrefix + "rollback."
@@ -751,26 +638,57 @@ func (s *Shell) wuwaRollback(w *wuwaFixer) *fairy.El {
 			kit.Loading(w.backupsBusy), kit.Disabled(w.busy)),
 		fairy.Box().Grow(1),
 	).Gap(8).Align(fairy.Center)
-	if w.backupSize.Count > 0 {
-		head.Child(fairy.Text(T(p+"backup_size_label") + " " + formatBackupSize(w.backupSize.Bytes)).FontSize(12).
+	if w.backupsBusy {
+		return fairy.Col(head, fairy.Text(T(p+"scanning")).FontSize(14).Color(t.MutedForeground).PadXY(0, 40).Center()).
+			Gap(12)
+	}
+	if w.overview.Size.Count > 0 {
+		head.Child(fairy.Text(T(p+"backup_size_label") + " " + formatBackupSize(w.overview.Size.Bytes)).FontSize(12).
 			Color(t.MutedForeground))
 	}
 
 	list := fairy.Col().Gap(12)
+	if len(w.overview.Packages) > 0 && !w.prepare.RequiresUpdate {
+		items := []kit.Item{{Label: T(wuwaPrefix + "manual.all"), Value: ""}}
+		for _, pkg := range w.overview.Packages {
+			name := pkg.Path
+			if name == "." {
+				name = filepath.Base(w.target.Path)
+			}
+			items = append(items, kit.Item{Label: name, Value: pkg.Path})
+		}
+		list.Child(
+			kit.Select(
+				"wuwa.package",
+				w.packagePath,
+				items,
+				func(path string) { w.packagePath = path; w.pending = ""; w.cleanConfirm = false; w.cleanInput = "" },
+				kit.Disabled(w.busy),
+			),
+		)
+	}
 	switch {
-	case w.backupsBusy && !w.backupsLoaded:
-		list.Child(fairy.Text(T(p+"scanning")).FontSize(14).Color(t.MutedForeground).PadXY(0, 40).Center())
-	case len(w.backups) == 0:
+	case len(w.overview.Groups) == 0:
 		list.Child(fairy.Col(
 			fairy.Icon(lucide.Info).Size(40, 40).Color(t.MutedForeground.Alpha(0.3)),
 			fairy.Text(T(p+"no_backups")).FontSize(12).Color(t.MutedForeground),
 		).Gap(8).Align(fairy.Center).PadXY(0, 48))
+	case w.packagePath != "":
+		list.Child(fairy.Text(T(wuwaManual + "latest")).FontSize(12).Wrap())
+		for _, pkg := range w.overview.Packages {
+			if platform.SamePathFold(pkg.Path, w.packagePath) {
+				list.Child(s.wuwaBackupCard(w, 0, pkg.Latest))
+			}
+		}
 	default:
-		for index, group := range w.backups {
+		for index, group := range w.overview.Groups {
 			list.Child(s.wuwaBackupCard(w, index, group))
 		}
 	}
 
+	if w.packagePath != "" {
+		return fairy.Col(head, list).Gap(12)
+	}
 	advancedLabel := fairy.Row(
 		fairy.Icon(lucide.ChevronRight).Size(12, 12).Rotate(pickAngle(w.advanced)).ScaleMotion(motion.Fast),
 		fairy.Text(T(p+"advanced")).SemiBold(),
@@ -798,17 +716,28 @@ func (s *Shell) wuwaBackupCard(w *wuwaFixer, index int, group tools.WuwaBackupGr
 	t := kit.T()
 	const p = wuwaPrefix + "rollback."
 	pending := w.pending == group.GroupKey
+	affected := group.Files
+	if pending && index > 0 {
+		affected = wuwafixer.FilesToRestore(w.overview.Groups[:index+1])
+	}
 	badges := fairy.Row(
 		kit.Badge(formatGroupKey(group.GroupKey), kit.Outline),
-		kit.Badge(T(p+"file_count", "n", len(group.Files)), kit.Secondary),
+		kit.Badge(T(p+"file_count", "n", len(affected)), kit.Secondary),
 	).Gap(6).Wrap().Grow(1).MinW(0)
 	if index == 0 {
 		badges.Child(kit.Badge(T(p+"latest_state"), kit.WithTone(kit.ToneSuccess)))
 	}
 	actions := fairy.Row().Gap(8).Shrink(0)
 	if pending {
-		actions.Child(kit.Button(T(p+"confirm_restore"), func() { s.rollbackWuwa(w, group.GroupKey) }, kit.Destructive,
-			kit.Small, kit.Disabled(w.busy)))
+		actions.Child(
+			kit.Button(
+				T(p+"confirm_restore"),
+				func() { s.changeWuwaBackups(w, group.GroupKey, false) },
+				kit.Destructive,
+				kit.Small,
+				kit.Disabled(w.busy),
+			),
+		)
 		actions.Child(
 			kit.Button(T("g.cancel"), func() { w.pending = "" }, kit.Ghost, kit.Small, kit.Disabled(w.busy)),
 		)
@@ -819,7 +748,7 @@ func (s *Shell) wuwaBackupCard(w *wuwaFixer, index int, group tools.WuwaBackupGr
 	}
 
 	files := fairy.Col().Gap(10).Font(monoFont).FontSize(11)
-	for _, dir := range groupFilesByDir(group.Files, s.mods.fix.modPath) {
+	for _, dir := range groupFilesByDir(affected, w.target.Path) {
 		files.Child(fairy.Col(
 			fairy.Row(fairy.Icon(lucide.Folder).Size(12, 12).Shrink(0), fairy.Text(dir.name+"/").SemiBold().Wrap()).
 				Gap(4).
@@ -860,14 +789,19 @@ func (s *Shell) wuwaAdvanced(w *wuwaFixer) *fairy.El {
 
 	var restore *fairy.El
 	switch {
-	case len(w.backups) == 0:
+	case len(w.overview.Groups) == 0:
 		restore = none
 	case w.pending == restoreAllKey:
 		restore = fairy.Col(
-			fairy.Text(T(p+"warn_delete_all", "n", len(w.backups))).FontSize(10).Bold().Color(t.Destructive),
+			fairy.Text(T(p+"warn_delete_all", "n", len(w.overview.Groups))).FontSize(10).Bold().Color(t.Destructive),
 			fairy.Row(
-				kit.Button(T("g.confirm"), func() { s.rollbackWuwa(w, restoreAllKey) }, kit.Destructive, kit.Small,
-					kit.Disabled(w.busy)),
+				kit.Button(
+					T("g.confirm"),
+					func() { s.changeWuwaBackups(w, restoreAllKey, false) },
+					kit.Destructive,
+					kit.Small,
+					kit.Disabled(w.busy),
+				),
 				kit.Button(T("g.cancel"), func() { w.pending = "" }, kit.Ghost, kit.Small, kit.Disabled(w.busy)),
 			).Gap(6),
 		).Gap(6).Align(fairy.End)
@@ -878,14 +812,14 @@ func (s *Shell) wuwaAdvanced(w *wuwaFixer) *fairy.El {
 
 	var clean *fairy.El
 	switch {
-	case w.backupSize.Count == 0:
+	case w.overview.Size.Count == 0:
 		clean = fairy.Text(T(p + "no_backups_short")).FontSize(10).Color(t.MutedForeground).AlignSelf(fairy.Center)
 	case w.cleanConfirm:
 		cleanup := func() {
 			if strings.ToUpper(w.cleanInput) != "WIPE" {
 				return
 			}
-			s.wuwaBackupAction(w, "wuwa-fixer-clean-backups", s.deps.Tools.WuwaFixerCleanBackups, "")
+			s.changeWuwaBackups(w, "", true)
 		}
 		clean = fairy.Col(
 			fairy.Text(T(p+"warn_clean")).FontSize(10).Bold().Color(t.Destructive),
@@ -908,12 +842,12 @@ func (s *Shell) wuwaAdvanced(w *wuwaFixer) *fairy.El {
 	).Gap(12).Pad(12).Radius(8).Fill(t.Muted.Alpha(0.3))
 }
 
-// formatGroupKey shows the hh-mm time at the end of a backup group key as hh:mm.
 func formatGroupKey(key string) string {
-	if len(key) >= 6 && key[len(key)-6] == ' ' && key[len(key)-3] == '-' {
-		return key[:len(key)-3] + ":" + key[len(key)-2:]
+	date, clock, ok := strings.Cut(key, " ")
+	if !ok {
+		return key
 	}
-	return key
+	return date + " " + strings.ReplaceAll(clock, "-", ":")
 }
 
 func formatBackupSize(bytes int64) string {
@@ -931,16 +865,18 @@ type backupDir struct {
 // groupFilesByDir lists the backed-up files by their folder relative to base, in order of first appearance.
 func groupFilesByDir(files []tools.WuwaBackupFile, base string) []backupDir {
 	var dirs []backupDir
+	index := make(map[string]int)
 	for _, file := range files {
 		relative := file.OriginalPath
 		if platform.SameOrChildPath(base, relative) {
 			relative = strings.TrimLeft(relative[len(strings.TrimRight(base, `\/`)):], `\/`)
 		}
 		dir := filepath.ToSlash(filepath.Dir(relative))
-		i := slices.IndexFunc(dirs, func(d backupDir) bool { return d.name == dir })
-		if i < 0 {
+		i, ok := index[dir]
+		if !ok {
+			i = len(dirs)
+			index[dir] = i
 			dirs = append(dirs, backupDir{name: dir})
-			i = len(dirs) - 1
 		}
 		dirs[i].files = append(dirs[i].files, filepath.Base(relative))
 	}

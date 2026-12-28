@@ -24,76 +24,48 @@ type Preview struct {
 	Assets    int
 }
 
-type previewReport struct {
+type FixReport struct {
 	Target    string `json:"target_dir"`
 	DryRun    bool   `json:"dry_run"`
 	Cancelled *bool  `json:"cancelled"`
 	Summary   struct {
-		Failures *int `json:"failure_count"`
+		Total    int    `json:"total_files"`
+		Success  int    `json:"success_count"`
+		Skipped  int    `json:"skipped_count"`
+		Session  string `json:"session_ts"`
+		Slots    []Slot `json:"ambiguous_items"`
+		Failures *int   `json:"failure_count"`
 	} `json:"summary"`
-	Packages []struct {
-		Root   string   `json:"root_dir"`
-		Status string   `json:"status"`
-		Fixers []string `json:"applied_fixers"`
-		INIs   []string `json:"modified_inis"`
-		Failed []string `json:"failed_inis"`
-		Assets []struct {
-			Path string `json:"path"`
-			Kind string `json:"kind"`
-		} `json:"asset_changes"`
-	} `json:"packages"`
+	Packages []PackageReport `json:"packages"`
+}
+
+type PackageReport struct {
+	Diagnostics []Diagnostic `json:"diagnostics"`
+	Skipped     []string     `json:"skipped_inis"`
+	Root        string       `json:"root_dir"`
+	Status      string       `json:"status"`
+	Fixers      []string     `json:"applied_fixers"`
+	INIs        []string     `json:"modified_inis"`
+	Failed      []string     `json:"failed_inis"`
+	Assets      []struct {
+		Path string `json:"path"`
+		Kind string `json:"kind"`
+	} `json:"asset_changes"`
 }
 
 func readPreview(reader io.Reader, target string) (Preview, error) {
-	decoder := json.NewDecoder(reader)
-	var report *previewReport
-	for {
-		var event struct {
-			Event   string         `json:"event"`
-			Success *bool          `json:"success"`
-			Report  *previewReport `json:"report"`
-		}
-		err := decoder.Decode(&event)
-		if errors.Is(err, io.EOF) {
-			break
-		}
-		if err != nil {
-			return Preview{}, err
-		}
-		if event.Event == "" || report != nil {
-			return Preview{}, errors.New("unexpected Wuwa preview event")
-		}
-		if event.Event == "finish" && event.Success != nil && !*event.Success {
-			return Preview{}, errors.New("unsuccessful Wuwa preview")
-		}
-		if event.Event == "fix_report" {
-			if event.Report == nil {
-				return Preview{}, errors.New("missing Wuwa preview report")
-			}
-			report = event.Report
-		}
+	out, err := readEvents(reader, PreviewMode, target, nil)
+	if err != nil {
+		return Preview{}, err
 	}
-	if report == nil || !report.DryRun || report.Cancelled == nil || *report.Cancelled ||
-		report.Summary.Failures == nil || *report.Summary.Failures != 0 || report.Packages == nil ||
-		!platform.SamePathFold(report.Target, target) {
-		return Preview{}, errors.New("incomplete Wuwa preview")
-	}
+	report := out.Fix
 
 	// Worker completion order and timestamps can differ between identical previews.
 	var changes []string
 	inis, assets := map[string]struct{}{}, map[string]struct{}{}
 	for _, pkg := range report.Packages {
-		if len(pkg.Failed) != 0 || !platform.SameOrChildPath(target, pkg.Root) {
-			return Preview{}, errors.New("invalid Wuwa package or failed INI")
-		}
 		if pkg.Status == "preview_clean" {
-			if len(pkg.INIs) != 0 || len(pkg.Assets) != 0 {
-				return Preview{}, errors.New("unexpected changes in clean Wuwa package")
-			}
 			continue
-		}
-		if pkg.Status != "preview_modified" || (len(pkg.INIs) == 0 && len(pkg.Assets) == 0) {
-			return Preview{}, errors.New("invalid Wuwa preview package")
 		}
 		root, err := filepath.Rel(target, pkg.Root)
 		if err != nil {
@@ -112,9 +84,6 @@ func readPreview(reader io.Reader, target string) (Preview, error) {
 			inis[rel] = struct{}{}
 		}
 		for _, asset := range pkg.Assets {
-			if asset.Kind != "modified" && asset.Kind != "created" {
-				return Preview{}, errors.New("unknown Wuwa asset change")
-			}
 			rel, err := previewPath(target, asset.Path)
 			if err != nil {
 				return Preview{}, err
@@ -170,7 +139,7 @@ func (t *Service) PreparePreview(ctx context.Context, refresh bool) (PreviewTool
 	return t.previewTool(ctx)
 }
 
-func (t *Service) previewTool(ctx context.Context) (PreviewTool, error) {
+func (t *Service) executable(ctx context.Context) (PreviewTool, error) {
 	installed, err := t.wuwaGetInstalledBinaryInfo(ctx)
 	if err != nil {
 		return PreviewTool{}, err
@@ -179,22 +148,33 @@ func (t *Service) previewTool(ctx context.Context) (PreviewTool, error) {
 		return PreviewTool{}, os.ErrNotExist
 	}
 	binary := *installed.BinaryPath
-	version := extractWuwaVersion(filepath.Base(binary))
 	dir, err := t.wuwaToolDir()
 	if err != nil {
 		return PreviewTool{}, err
 	}
-	if version == nil || !platform.SamePathFold(filepath.Dir(binary), dir) ||
-		*version != "v"+strings.TrimPrefix(*installed.Version, "v") ||
-		!semver.IsValid(*version) ||
-		semver.Compare(*version, "v4.0.0") < 0 {
-		return PreviewTool{}, errors.New("incompatible Wuwa preview binary")
+	if !compatibleBinary(installed.BinaryPath, installed.Version) || !platform.SamePathFold(filepath.Dir(binary), dir) {
+		return PreviewTool{}, ErrUpdateRequired
 	}
-	path, err := t.wuwaConfigPath()
+	binaryInfo, err := os.Lstat(binary)
 	if err != nil {
 		return PreviewTool{}, err
 	}
-	binaryInfo, err := os.Lstat(binary)
+	if !binaryInfo.Mode().IsRegular() {
+		return PreviewTool{}, ErrUpdateRequired
+	}
+	return PreviewTool{
+		binary:     binary,
+		binaryInfo: binaryInfo,
+		Version:    "v" + strings.TrimPrefix(*installed.Version, "v"),
+	}, nil
+}
+
+func (t *Service) previewTool(ctx context.Context) (PreviewTool, error) {
+	tool, err := t.executable(ctx)
+	if err != nil {
+		return PreviewTool{}, err
+	}
+	path, err := t.wuwaConfigPath()
 	if err != nil {
 		return PreviewTool{}, err
 	}
@@ -202,23 +182,29 @@ func (t *Service) previewTool(ctx context.Context) (PreviewTool, error) {
 	if err != nil {
 		return PreviewTool{}, err
 	}
-	if !binaryInfo.Mode().IsRegular() || !configInfo.Mode().IsRegular() || configInfo.Size() > wuwaMaxConfigSize {
+	if !configInfo.Mode().IsRegular() || configInfo.Size() > wuwaMaxConfigSize {
 		return PreviewTool{}, errors.New("invalid Wuwa preview files")
 	}
 	body, err := os.ReadFile(path)
 	if err != nil {
 		return PreviewTool{}, err
 	}
-	if err := validatePreviewConfig(body, *version); err != nil {
+	if err := validatePreviewConfig(body, tool.Version); err != nil {
 		return PreviewTool{}, err
 	}
-	return PreviewTool{
-		binary:     binary,
-		config:     path,
-		binaryInfo: binaryInfo,
-		configInfo: configInfo,
-		Version:    fmt.Sprintf("%s:%x", *version, sha256.Sum256(body)),
-	}, nil
+	tool.config = path
+	tool.configInfo = configInfo
+	tool.Version = fmt.Sprintf("%s:%x", tool.Version, sha256.Sum256(body))
+	return tool, nil
+}
+
+func compatibleBinary(path, version *string) bool {
+	if path == nil || version == nil {
+		return false
+	}
+	actual := extractWuwaVersion(filepath.Base(*path))
+	return actual != nil && *actual == "v"+strings.TrimPrefix(*version, "v") && semver.IsValid(*actual) &&
+		semver.Compare(*actual, "v4.0.0") >= 0
 }
 
 func validatePreviewConfig(body []byte, version string) error {
@@ -242,6 +228,10 @@ func validatePreviewConfig(body []byte, version string) error {
 	return nil
 }
 
+func sameToolFile(a, b os.FileInfo) bool {
+	return os.SameFile(a, b) && a.Size() == b.Size() && a.ModTime().Equal(b.ModTime())
+}
+
 func (t *Service) Preview(ctx context.Context, tool PreviewTool, target string) (Preview, error) {
 	run, err := t.runner.BeginPreview(ctx)
 	if err != nil {
@@ -263,8 +253,7 @@ func (t *Service) Preview(ctx context.Context, tool PreviewTool, target string) 
 		if err != nil {
 			return Preview{}, err
 		}
-		if !os.SameFile(info, file.info) || info.Size() != file.info.Size() ||
-			!info.ModTime().Equal(file.info.ModTime()) {
+		if !sameToolFile(info, file.info) {
 			return Preview{}, errors.New("inputs changed during Wuwa preview")
 		}
 	}
@@ -273,7 +262,7 @@ func (t *Service) Preview(ctx context.Context, tool PreviewTool, target string) 
 		return Preview{}, err
 	}
 	var result Preview
-	err = run.ReadOutput(tool.binary, append(args, "--dry-run", "--format", "json"), func(reader io.Reader) error {
+	err = run.ReadOutput(tool.binary, append(args, "--dry-run", "--format", "json"), nil, func(reader io.Reader) error {
 		var readErr error
 		result, readErr = readPreview(reader, target)
 		return readErr

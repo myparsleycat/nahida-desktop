@@ -11,6 +11,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -21,6 +22,7 @@ import (
 	"nahida.live/desktop/internal/github"
 	"nahida.live/desktop/internal/infra"
 	"nahida.live/desktop/internal/platform"
+	"nahida.live/desktop/internal/tools/derivedmod"
 	fixtool "nahida.live/desktop/internal/tools/fix_tool"
 	"nahida.live/desktop/internal/transfer"
 )
@@ -33,6 +35,7 @@ func (fn wuwaRoundTripFunc) RoundTrip(request *http.Request) (*http.Response, er
 
 func TestBuildWuwaCLIArgs(t *testing.T) {
 	args, err := buildWuwaCLIArgs(`C:\Mods\A`, `C:\Tools\config.json`, WuwaFixerOptions{
+		DisableDHash: true, SlotOverlap: "keep",
 		DerivedHashes: true,
 		AemeathMech:   true,
 		Rendering33:   true,
@@ -47,6 +50,7 @@ func TestBuildWuwaCLIArgs(t *testing.T) {
 		`C:\Mods\A`,
 		"--config",
 		`C:\Tools\config.json`,
+		"--no-dhash", "--slot-overlap", "keep",
 		"--derived-hashes",
 		"--aemeath-mech",
 		"--rendering-33",
@@ -62,6 +66,9 @@ func TestBuildWuwaCLIArgs(t *testing.T) {
 		WuwaFixerOptions{DerivedHashes: true, StableTexture: true},
 	); err == nil {
 		t.Fatal("mutually exclusive texture options were accepted")
+	}
+	if _, err := buildWuwaCLIArgs("mods", "config", WuwaFixerOptions{SlotOverlap: "invalid"}); err == nil {
+		t.Fatal("invalid slot policy was accepted")
 	}
 	if _, err := buildWuwaCLIArgs("mods", "config", WuwaFixerOptions{AeroFix: "3"}); err == nil {
 		t.Fatal("invalid aero fix was accepted")
@@ -127,7 +134,7 @@ func TestWuwaBackupScanSizeAndRollback(t *testing.T) {
 		t.Fatal(err)
 	}
 	createdThenRemoved := filepath.Join(modPath, "created.ini")
-	zeroBackup := createdThenRemoved + "_2026-01-02 03-05-01.BAK"
+	zeroBackup := createdThenRemoved + "_2026-01-02 03-05-00.987.BAK"
 	if err := os.WriteFile(createdThenRemoved, []byte("generated"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -148,12 +155,44 @@ func TestWuwaBackupScanSizeAndRollback(t *testing.T) {
 	}
 	target := platform.DirectoryRef{Path: path, ID: id}
 	groups, err := service.WuwaFixerScanBackups(ctx, target)
-	if err != nil || len(groups) != 2 || groups[0].GroupKey != "2026-01-02 03-05" {
+	if err != nil || len(groups) != 3 || groups[0].GroupKey != "2026-01-02 03-05-00.987" ||
+		groups[1].GroupKey != "2026-01-02 03-05-00.123" {
 		t.Fatalf("groups = %#v, %v", groups, err)
 	}
 	size, err := service.WuwaFixerGetBackupSize(ctx, target)
 	if err != nil || size.Count != 3 || size.Bytes != int64(len("oldest")+len("newer")+len("generated")) {
 		t.Fatalf("size = %#v, %v", size, err)
+	}
+	if err := service.WuwaFixerRollbackToGroup(ctx, target, "2026-01-02 03-05"); err == nil {
+		t.Fatal("accepted ambiguous legacy minute")
+	}
+	overview, err := service.Backups(ctx, target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(newBackup, []byte("other"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(newBackup, time.Unix(1, 0), time.Unix(1, 0)); err != nil {
+		t.Fatal(err)
+	}
+	stale := Restore{Overview: &overview, GroupKey: groups[1].GroupKey}
+	if err := service.ChangeBackups(ctx, target, stale); !errors.Is(err, ErrChanged) {
+		t.Fatalf("changed backup was accepted: %v", err)
+	}
+	overview, err = service.Backups(ctx, target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := service.WuwaFixerRollbackToGroup(ctx, target, groups[0].GroupKey); err != nil {
+		t.Fatal(err)
+	}
+	restore := Restore{Overview: &overview, GroupKey: groups[1].GroupKey}
+	if err := service.ChangeBackups(ctx, target, restore); !errors.Is(err, ErrChanged) {
+		t.Fatalf("stale snapshot: %v", err)
+	}
+	if body, err := os.ReadFile(original); err != nil || string(body) != "current" {
+		t.Fatalf("earlier session changed: %q %v", body, err)
 	}
 	if err := service.WuwaFixerRollbackToGroup(ctx, target, "2026-01-02 03-04"); err != nil {
 		t.Fatal(err)
@@ -165,7 +204,7 @@ func TestWuwaBackupScanSizeAndRollback(t *testing.T) {
 	if _, err := os.Stat(createdThenRemoved); !os.IsNotExist(err) {
 		t.Fatalf("zero-byte backup did not delete generated original: %v", err)
 	}
-	if remaining, err := listWuwaBackupFiles(modPath); err != nil || len(remaining) != 0 {
+	if remaining, err := scanBackups(ctx, modPath); err != nil || len(remaining.entries) != 0 {
 		t.Fatalf("remaining backups = %#v, %v", remaining, err)
 	}
 
@@ -253,7 +292,7 @@ func TestWuwaRequireModPathUsesOnlyPrimaryRootAndElectronErrorPriority(t *testin
 	}
 }
 
-func TestListWuwaBackupFilesFollowsFileSymlinks(t *testing.T) {
+func TestWuwaBackupCleanupIncludesFileLinksWithoutRestoringThem(t *testing.T) {
 	root := t.TempDir()
 	target := filepath.Join(root, "target.bin")
 	link := filepath.Join(root, "linked_2026-01-02 03-04-05.BAK")
@@ -263,9 +302,10 @@ func TestListWuwaBackupFilesFollowsFileSymlinks(t *testing.T) {
 	if err := os.Symlink(target, link); err != nil {
 		t.Skipf("file symlinks unavailable: %v", err)
 	}
-	paths, err := listWuwaBackupFiles(root)
-	if err != nil || len(paths) != 1 || filepath.Clean(paths[0]) != filepath.Clean(link) {
-		t.Fatalf("paths = %#v, %v", paths, err)
+	overview, err := scanBackups(t.Context(), root)
+	if err != nil || len(overview.entries) != 1 || !platform.SamePathFold(overview.entries[0].path, link) ||
+		len(overview.Groups) != 0 {
+		t.Fatalf("backups = %#v, %v", overview, err)
 	}
 }
 
@@ -580,22 +620,39 @@ func TestWuwaConfigDownloadErrorMatchesElectronMessage(t *testing.T) {
 	}
 }
 
-func TestWuwaRunDownloadDuringConfigRefresh(t *testing.T) {
-	path, id, err := platform.RegularDirectoryIdentity(t.TempDir())
+const compatibleConfig = `{"version":{"min_required_version":"4.0.0","current_version":"4.0.0"},"settings":{},"characters":{"a":{}}}`
+
+func TestWuwaRunTargetChangesDuringConfigRefresh(t *testing.T) {
+	rootDir := t.TempDir()
+	mod := filepath.Join(rootDir, "target")
+	if err := os.Mkdir(mod, 0700); err != nil {
+		t.Fatal(err)
+	}
+	path, id, err := platform.RegularDirectoryIdentity(mod)
 	if err != nil {
 		t.Fatal(err)
 	}
 	transfers := transfer.New()
 	t.Cleanup(func() { _ = transfers.ServiceShutdown() })
+	replace := false
 	transport := wuwaRoundTripFunc(func(*http.Request) (*http.Response, error) {
-		if _, err := transfers.Create(transfer.CreateParams{
+		if replace {
+			if err := os.Rename(path, filepath.Join(rootDir, "previous")); err != nil {
+				return nil, err
+			}
+			if err := os.Mkdir(path, 0700); err != nil {
+				return nil, err
+			}
+		} else if _, err := transfers.Create(transfer.CreateParams{
 			PID: "mod", Type: "download", InitialStatus: transfer.StatusProgress,
 			DestinationPaths: []string{filepath.Join(path, "mod.ini")},
 		}); err != nil {
 			return nil, err
 		}
 		return &http.Response{
-			StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{}`)),
+			StatusCode: http.StatusOK,
+			Header:     make(http.Header),
+			Body:       io.NopCloser(strings.NewReader(compatibleConfig)),
 		}, nil
 	})
 	service := NewWithOptions(Options{
@@ -604,12 +661,28 @@ func TestWuwaRunDownloadDuringConfigRefresh(t *testing.T) {
 	})
 	service.UseClient(openToolsTestDB(t))
 	root := useToolsTestAppData(t, service, t.TempDir())
-	if err := writeWuwaInstalledTestFiles(root, `{}`); err != nil {
+	dir := filepath.Join(root, "tools", wuwaFixerDirName)
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "Wuwa_Mod_Fixer_v4.0.0.exe"), []byte("fixture"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	err = service.WuwaFixerRun(t.Context(), path, WuwaFixerOptions{ExpectedDirectoryID: id})
 	if !errors.Is(err, infra.ContractError("The selected mod is being downloaded")) {
 		t.Fatalf("run during download returned %v", err)
+	}
+	replace = true
+	service.transfer = nil
+	if err := service.WuwaFixerRun(
+		t.Context(),
+		path,
+		WuwaFixerOptions{},
+	); !errors.Is(
+		err,
+		platform.ErrDirectoryIdentity,
+	) {
+		t.Fatalf("replacement during config refresh: %v", err)
 	}
 }
 
@@ -617,7 +690,7 @@ func TestWuwaRunLetsFileDestinationReachExternalToolLog(t *testing.T) {
 	ctx := context.Background()
 	client := openToolsTestDB(t)
 	root := t.TempDir()
-	binary := filepath.Join(root, "Wuwa_Mod_Fixer_v1.0.0.exe")
+	binary := filepath.Join(root, "Wuwa_Mod_Fixer_v4.0.0.exe")
 	destination := filepath.Join(root, "mod.ini")
 	for path, body := range map[string]string{binary: "not-an-executable", destination: "mod"} {
 		if err := os.WriteFile(path, []byte(body), 0600); err != nil {
@@ -637,7 +710,7 @@ func TestWuwaRunLetsFileDestinationReachExternalToolLog(t *testing.T) {
 			StatusCode: http.StatusOK,
 			Status:     "200 OK",
 			Header:     make(http.Header),
-			Body:       io.NopCloser(strings.NewReader(`{}`)),
+			Body:       io.NopCloser(strings.NewReader(compatibleConfig)),
 		}, nil
 	})
 	var logs []fixtool.FixToolLogEvent
@@ -947,5 +1020,163 @@ func TestWuwaInstallRejectsFailedRefreshWithPersistentRelease(t *testing.T) {
 				t.Fatalf("failed refresh changed install: %+v, %v", status, err)
 			}
 		})
+	}
+}
+
+func TestWuwaResolveSession(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("LOCALAPPDATA", root)
+	ini := filepath.Join(root, "body.ini")
+	if err := os.WriteFile(ini, []byte("[TextureOverrideBody]"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(root, "com.moonholder.wuwa-mod-fixer", "slot_sessions")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	report := &FixReport{Target: root}
+	report.Summary.Session = "2026-01-02 03-04-05"
+	report.Summary.Slots = []Slot{{ID: "a", Path: ini}, {ID: "b", Path: ini}, {ID: "c", Path: ini}}
+	decisions := map[string]string{"a": "skip", "b": "skip"}
+	if _, err := report.resolveArgs("config", decisions); err == nil {
+		t.Fatal("accepted missing decision")
+	}
+	decisions["c"] = "skip"
+	if args, err := report.resolveArgs("config", decisions); err != nil || len(args) > 0 {
+		t.Fatalf("all skipped: %v %v", args, err)
+	}
+	decisions["a"] = "shift"
+	decisions["c"] = "keep"
+	record, err := json.Marshal(
+		map[string]any{"root": root, "session_ts": report.Summary.Session, "items": report.Summary.Slots},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "2026-01-02-03-04-05.json"), record, 0600); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		"--cli",
+		"--config",
+		"config",
+		"--resolve-session",
+		report.Summary.Session,
+		"--shift-ids",
+		"a",
+		"--keep-ids",
+		"c",
+	}
+	if args, err := report.resolveArgs("config", decisions); err != nil || !reflect.DeepEqual(args, want) {
+		t.Fatalf("mixed decisions: %v, %v", args, err)
+	}
+	report.Target = filepath.Join(root, "other")
+	if _, err := report.resolveArgs("config", decisions); !errors.Is(err, ErrChanged) {
+		t.Fatalf("different session root: %v", err)
+	}
+}
+
+func TestWuwaRestorePreservesBackupsWhenFileBecameDirectory(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "generated.dds")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	marker := dir + "_2026-01-02 03-04-05.BAK"
+	if err := os.WriteFile(marker, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	overview, err := scanBackups(t.Context(), root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := restoreGroups(overview.Groups, overview.Groups[0].GroupKey); err == nil {
+		t.Fatal("removed a directory in place of a generated file")
+	}
+	for _, p := range []string{marker, dir} {
+		if _, err := os.Stat(p); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestWuwaLinkedTargets(t *testing.T) {
+	service := New()
+	client := openToolsTestDB(t)
+	service.UseClient(client)
+	useToolsTestAppData(t, service, t.TempDir())
+	dir, err := service.wuwaToolDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	for name, body := range map[string]string{"Wuwa_Mod_Fixer_v4.0.0.exe": "fixture", "config.json": compatibleConfig} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	root := t.TempDir()
+	ctx := t.Context()
+	if err := client.GamePaths.Insert(ctx, db.GamePathRow{Game: "WW", ModFolderPath: root}); err != nil {
+		t.Fatal(err)
+	}
+	mod := filepath.Join(root, "mod")
+	if err := os.Mkdir(mod, 0700); err != nil {
+		t.Fatal(err)
+	}
+	path, id, err := platform.RegularDirectoryIdentity(mod)
+	if err != nil {
+		t.Fatal(err)
+	}
+	target := platform.DirectoryRef{Path: path, ID: id}
+	other := t.TempDir()
+	original := filepath.Join(other, "body.ini")
+	if err := os.WriteFile(original, []byte("original"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Run("junction", func(t *testing.T) {
+		link := filepath.Join(mod, "sub")
+		if output, err := exec.Command("cmd", "/c", "mklink", "/J", link, other).CombinedOutput(); err != nil {
+			t.Skipf("junction unavailable: %v (%s)", err, output)
+		}
+		t.Cleanup(func() {
+			if err := os.Remove(link); err != nil {
+				t.Error(err)
+			}
+		})
+		_, err := service.RunManual(ctx, Request{Target: target, Mode: ApplyMode}, nil)
+		if !errors.Is(err, derivedmod.ErrMixedTree) {
+			t.Fatalf("junction reached fixer: %v", err)
+		}
+	})
+	link := filepath.Join(mod, "body.ini")
+	if err := os.Link(original, link); err != nil {
+		t.Fatal(err)
+	}
+	_, err = service.RunManual(ctx, Request{Target: target, Mode: ApplyMode}, nil)
+	if !errors.Is(err, derivedmod.ErrMixedTree) {
+		t.Errorf("hard link reached fixer: %v", err)
+	}
+	const key = "2026-01-02 03-04-05"
+	if err := os.WriteFile(link+"_"+key+".BAK", []byte("backup"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	overview, err := service.Backups(ctx, target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := service.ChangeBackups(
+		ctx,
+		target,
+		Restore{Overview: &overview, GroupKey: key, Package: "."},
+	); err != nil {
+		t.Fatal(err)
+	}
+	for p, want := range map[string]string{original: "original", link: "backup"} {
+		if got, err := os.ReadFile(p); err != nil || string(got) != want {
+			t.Fatalf("%q: %q %v", p, got, err)
+		}
 	}
 }
