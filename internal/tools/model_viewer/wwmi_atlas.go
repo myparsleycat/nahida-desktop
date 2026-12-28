@@ -105,7 +105,9 @@ func refineWwmiDumpAtlases(
 				len(strings.Split(match[1], "-")) <= 1 ||
 				!slices.Contains(strings.Split(match[1], "-"), wwmiComponentIndex(group[0].component)) ||
 				slices.ContainsFunc(group, func(mesh *modelViewerDirectMesh) bool {
-					return slices.Contains(mesh.nonDiffuseTextureFiles, resource.Filename) ||
+					return meshTextureBelongsToOtherState(mesh, resource.Name) ||
+						mesh.textureBoundOnAnotherDraw(resource.Name) ||
+						slices.Contains(mesh.nonDiffuseTextureFiles, resource.Filename) ||
 						slices.ContainsFunc(
 							mesh.textureAssignments,
 							func(assignment modelViewerDirectTextureAssignment) bool {

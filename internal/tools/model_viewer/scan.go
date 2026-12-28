@@ -224,15 +224,6 @@ func modelViewerTrimTextureValue(value string) string {
 	return modelViewerTrimResourcePrefix(resource)
 }
 
-func isNonDiffusePsSlot(key, resource string) bool {
-	normalizedKey := modelViewerNormalizeKey(key)
-	if !strings.HasPrefix(normalizedKey, "pst") || resource == "" {
-		return false
-	}
-	slot := strings.TrimPrefix(normalizedKey, "pst")
-	return slot != "0" && !isModelViewerNamedDiffuse(resource)
-}
-
 func modelViewerTextureAssignment(key, value, sectionName string) (string, string, bool, bool) {
 	// `reference ps-tN` aliases the resource bound to that slot rather than naming a mod texture.
 	if fields := strings.Fields(value); len(fields) > 0 && strings.EqualFold(fields[0], "reference") {
@@ -1129,8 +1120,14 @@ func buildModelViewerDirectScannedMeshesPrepared(
 	attachIbComponentDumpTextures(output, sections, slices.Concat(resources, siblingTextures))
 	bindHashImageTextures(cache.source, output, sections, resources, modDir, conditionVariables)
 	attachRenamedDumpDiffuse(cache.source, output, sections, resources, modDir, conditionVariables)
-	attachWwmiDumpTextures(cache.source, output, resources, modDir)
+	inspect := newWwmiTextureInspector(cache.source, modDir)
+	attachWwmiDumpTextures(output, resources, inspect)
 	attachSlotBoundDiffuse(cache.source, output, modDir, profile.isWWMI(), efmi)
+	if profile.isWWMI() {
+		if err := attachWwmiFilterTextures(output, sections, inspect); err != nil {
+			return nil, nil, err
+		}
+	}
 	if efmi {
 		attachEFMIMaterialMaps(cache.source, output, resources, modDir)
 	}
@@ -1178,7 +1175,7 @@ func recordModelViewerDrawTextureResources(meshes []modelViewerDirectMesh) {
 			sections[section] = resources
 		}
 		mesh.sectionDrawTextures = resources
-		for _, assignments := range [][]modelViewerDirectTextureAssignment{mesh.textureAssignments, mesh.slotTextureCandidates} {
+		for _, assignments := range [][]modelViewerDirectTextureAssignment{mesh.textureAssignments, mesh.slotTextureCandidates, mesh.filterTextures} {
 			for _, assignment := range assignments {
 				key := modelViewerNormalizeKey(assignment.resource)
 				if key == "" {
@@ -1510,7 +1507,11 @@ func appendModelViewerSlotTextureCandidates(
 		if resource, ok := resourceMap[modelViewerNormalizeKey(assignment.resource)]; ok {
 			assignment.file = resource.Filename
 		}
-		mesh.slotTextureCandidates = mergeModelViewerTextureAssignment(mesh.slotTextureCandidates, assignment)
+		if strings.HasPrefix(assignment.role, "ps-t[") {
+			mesh.filterTextures = mergeModelViewerTextureAssignment(mesh.filterTextures, assignment)
+		} else {
+			mesh.slotTextureCandidates = mergeModelViewerTextureAssignment(mesh.slotTextureCandidates, assignment)
+		}
 	}
 }
 

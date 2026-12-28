@@ -51,6 +51,8 @@ type modelViewerDirectMesh struct {
 	drawTextureResources   []string
 	sectionDrawTextures    map[string]bool
 	slotTextureCandidates  []modelViewerDirectTextureAssignment
+	filterTextures         []modelViewerDirectTextureAssignment
+	partialFilterDiffuse   bool
 	// textureChoices are the sibling texture sets the user may pick for a mesh the INI leaves without textures.
 	textureChoices []modelViewerDirectTextureChoice
 	// hashAtlasCandidates are the hash-replaced texture sets the mesh's draw could use when its INI does not say
@@ -579,7 +581,7 @@ func buildModelViewerLegacyMeshes(build modelViewerLegacyBuild) ([]modelViewerDi
 	attachFamilyAndStemTextures(output, sections, resources, conditionVariables)
 	attachIbComponentDumpTextures(output, sections, slices.Concat(resources, build.siblings))
 	bindHashImageTextures(cache.source, output, sections, resources, modDir, conditionVariables)
-	attachWwmiDumpTextures(cache.source, output, resources, modDir)
+	attachWwmiDumpTextures(output, resources, newWwmiTextureInspector(cache.source, modDir))
 	releaseBorrowedSiblingTextures(output)
 	for meshIndex := range output {
 		output[meshIndex].conditions = normalizeModelViewerDNFWithDomains(
@@ -893,7 +895,7 @@ func buildModelViewerDirectMeshPayload(
 		}
 	}
 	authoredRoles := applyModelViewerTextureAssignments(&item, mesh.textureAssignments, availableTextures)
-	if mesh.zzmiSlotDiffuse == zzmiSlotDiffusePartial {
+	if mesh.zzmiSlotDiffuse == zzmiSlotDiffusePartial || mesh.partialFilterDiffuse {
 		item.TexKey = nil
 	}
 	for _, choice := range mesh.textureChoices {

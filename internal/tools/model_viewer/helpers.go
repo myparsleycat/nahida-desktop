@@ -16,7 +16,7 @@ type modINISection struct {
 var (
 	modINIHeaderRE  = regexp.MustCompile(`^\[([^\]]+)\]$`)
 	modINISectionRE = regexp.MustCompile(
-		`(?i)^(TextureOverride|ShaderOverride|Resource|Constants|Present|CommandList|CustomShader)(.*)$`,
+		`(?i)^(TextureOverride|ShaderOverride|Resource|Constants|Present|CommandList|CustomShader|Filter)(.*)$`,
 	)
 )
 

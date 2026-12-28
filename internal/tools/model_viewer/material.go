@@ -257,6 +257,9 @@ func modelViewerBindsWwmiSlotMaps(slotTextures []modelViewerTextureSlotCandidate
 }
 
 func modelViewerPsSlotNumber(key string) (int, bool) {
+	if strings.ContainsAny(key, "[]") {
+		return 0, false
+	}
 	normalized := modelViewerNormalizeKey(key)
 	if !strings.HasPrefix(normalized, "pst") {
 		return 0, false

@@ -39,10 +39,12 @@ var (
 		"cs": true,
 	}
 	modelViewerForeignVarRE     = regexp.MustCompile(`\$\\([\w.\\-]+)\\(\w+)`)
-	modelViewerForeignSectionRE = regexp.MustCompile(`(?i)\b(CommandList|CustomShader|Resource)\\([\w.\\-]+)\\(\w+)`)
+	modelViewerForeignSectionRE = regexp.MustCompile(
+		`(?i)\b(CommandList|CustomShader|Resource|Filter)\\([\w.\\-]+)\\(\w+)`,
+	)
 	// The leading group keeps a variable such as $ResourceCount and the name part
 	// of a qualified reference from reading as a section reference.
-	modelViewerPlainSectionRE = regexp.MustCompile(`(?i)(^|[^\w$\\])(CommandList|CustomShader|Resource)(\w+)`)
+	modelViewerPlainSectionRE = regexp.MustCompile(`(?i)(^|[^\w$\\])(CommandList|CustomShader|Resource|Filter)(\w+)`)
 	modelViewerNonWordRE      = regexp.MustCompile(`\W+`)
 	modelViewerShaderSlotRE   = regexp.MustCompile(`^[vhdgpc]s-(?:t|u|cb)\d+$`)
 )
@@ -351,7 +353,7 @@ func importModelViewerForeignSections(
 
 func modelViewerImportableHeader(header string) bool {
 	return strings.EqualFold(header, "CommandList") || strings.EqualFold(header, "CustomShader") ||
-		strings.EqualFold(header, "Resource")
+		strings.EqualFold(header, "Resource") || strings.EqualFold(header, "Filter")
 }
 
 func modelViewerForeignSectionKey(header, name string) string {
@@ -406,7 +408,8 @@ func modelViewerBindingLine(line string) bool {
 		return false
 	}
 	target := modelViewerAssignmentTarget(left)
-	return strings.HasPrefix(target, "resource") || modelViewerShaderSlotRE.MatchString(target)
+	return strings.HasPrefix(target, "resource") || modelViewerShaderSlotRE.MatchString(target) ||
+		strings.HasPrefix(target, "ps-t[")
 }
 
 // attributeModelViewerDrawSources points the draw source of each mesh at the
@@ -443,10 +446,8 @@ func modelViewerNamespaceSelfRE(namespace string) *regexp.Regexp {
 	if namespace == "" {
 		return nil
 	}
-	return regexp.MustCompile(
-		`(?i)(\$|\b(?:CommandList|Resource|CustomShader|ShaderOverride|TextureOverride|ShaderRegex|Preset|Key))\\` +
-			regexp.QuoteMeta(namespace) + `\\`,
-	)
+	const prefix = `(?i)(\$|\b(?:CommandList|Resource|CustomShader|ShaderOverride|TextureOverride|ShaderRegex|Preset|Key|Filter))\\`
+	return regexp.MustCompile(prefix + regexp.QuoteMeta(namespace) + `\\`)
 }
 
 // rebaseModelViewerShaderLine makes a shader file of a CustomShader declared in

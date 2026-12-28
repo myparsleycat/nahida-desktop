@@ -111,6 +111,7 @@ type modelViewerSymbolicScanContext struct {
 	assigned       map[string]modelViewerAssignedValue
 	derived        map[string]modelViewerSymbolicNumber
 	matCap         bool
+	wwmi           bool
 	efmi           bool
 }
 
@@ -181,6 +182,7 @@ func collectModelViewerSymbolicDrawRecords(
 		lookup:    lookup,
 		variables: buildModelViewerConditionVariables(sections, variables),
 		matCap:    hasMatCapCommands(sections),
+		wwmi:      profile.isWWMI(),
 		efmi:      profile == modelViewerEFMIProfile,
 	}
 	var output []modelViewerDirectDrawRecord
@@ -386,9 +388,13 @@ func (c *modelViewerSymbolicScanContext) scan(
 			key = target
 		} else if !c.resourcesOnly && strings.HasPrefix(lower, "pre") {
 			if phase, target := splitModelViewerAssignmentTarget(key); phase == "pre" {
-				switch strings.ToLower(target) {
+				switch lowerTarget := strings.ToLower(target); lowerTarget {
 				case "ib", "vb0", "vb1", "vb2", "vb4":
 					key = target
+				default:
+					if c.wwmi && strings.HasPrefix(lowerTarget, "ps-t[") {
+						key = target
+					}
 				}
 			}
 		}
@@ -639,12 +645,19 @@ func (c *modelViewerSymbolicScanContext) scan(
 					state.thisHistory,
 					state.resourceAliases(resource, false, conditions, sequence)...)
 			}
-			if isNonDiffusePsSlot(key, resource) {
+			number, psSlot := modelViewerPsSlotNumber(key)
+			if psSlot && number != 0 && !isModelViewerNamedDiffuse(resource) {
 				state.nonDiffuse = appendUniqueModelViewer(state.nonDiffuse, resource)
 			}
-			role, textureResource, authored, texture := modelViewerTextureAssignment(key, value, c.sectionName)
-			if slot, ok := modelViewerPsSlotNumber(key); c.matCap && ok {
-				if effect := matCapSlotRole(slot, c.efmi); effect != "" {
+			var role, textureResource string
+			var authored, texture bool
+			if c.wwmi && strings.HasPrefix(slot, "ps-t[") {
+				role, textureResource, texture = wwmiFilterBinding(slot, value)
+			} else {
+				role, textureResource, authored, texture = modelViewerTextureAssignment(key, value, c.sectionName)
+			}
+			if c.matCap && psSlot {
+				if effect := matCapSlotRole(number, c.efmi); effect != "" {
 					role, textureResource, authored, texture = effect, resource, true, true
 					if strings.EqualFold(resource, "null") {
 						textureResource = ""
@@ -654,14 +667,13 @@ func (c *modelViewerSymbolicScanContext) scan(
 			if !texture {
 				// An unnamed resource at ps-tN keeps its slot as a role; only
 				// attachSlotBoundDiffuse may turn it into a texture role.
-				if slot, ok := modelViewerPsSlotNumber(key); ok && slot != 0 {
-					role, textureResource, texture = modelViewerSlotTextureRole(slot), resource, true
+				if psSlot && number != 0 {
+					role, textureResource, texture = modelViewerSlotTextureRole(number), resource, true
 				}
 			}
 			if texture {
-				slot, psSlot := modelViewerPsSlotNumber(key)
-				if !psSlot || c.matCap && matCapSlotRole(slot, c.efmi) != "" {
-					slot = -1
+				if !psSlot || c.matCap && matCapSlotRole(number, c.efmi) != "" {
+					number = -1
 				}
 				state.rabbitFXPending = state.rabbitFXPending ||
 					strings.HasPrefix(modelViewerNormalizeKey(key), "resourcerabbitfx")
@@ -672,11 +684,11 @@ func (c *modelViewerSymbolicScanContext) scan(
 						authored:    authored,
 						conditions:  cloneModelViewerDNF(conditions),
 						sequence:    sequence,
-						textureSlot: slot,
+						textureSlot: number,
 					},
 				)
 				for _, alias := range state.resourceAliases(textureResource, authored, conditions, sequence) {
-					alias.textureSlot = slot
+					alias.textureSlot = number
 					state.textures[role] = append(state.textures[role], alias)
 				}
 			}
@@ -965,7 +977,7 @@ func (c *modelViewerSymbolicScanContext) snapshotRecords(
 
 	var textures, slotTextures []modelViewerDirectTextureAssignment
 	for _, assignment := range diagram.textureHistory(state.textures, scope) {
-		if _, ok := modelViewerSlotTextureNumber(assignment.role); ok {
+		if _, ok := modelViewerSlotTextureNumber(assignment.role); ok || strings.HasPrefix(assignment.role, "ps-t[") {
 			slotTextures = append(slotTextures, assignment)
 		} else {
 			textures = append(textures, assignment)
@@ -1651,7 +1663,12 @@ func (d *bindingDiagram) otherStateTextures(
 		for _, write := range textures[role] {
 			name := strings.TrimSpace(write.resource)
 			key := modelViewerNormalizeKey(name)
-			if name == "" || listed[key] || d.and(scope, d.compile(write.conditions)) != bindingFalse {
+			if name == "" || listed[key] {
+				continue
+			}
+
+			// Filter resources compete only under their binding conditions, never as unconditional dumps.
+			if !strings.HasPrefix(role, "ps-t[") && d.and(scope, d.compile(write.conditions)) != bindingFalse {
 				continue
 			}
 			output = append(output, name)

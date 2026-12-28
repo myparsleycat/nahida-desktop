@@ -1179,6 +1179,112 @@ this = ResourceTexture11
 	}
 }
 
+func TestLoadModViewerWWMIFilterBindings(t *testing.T) {
+	const setup = `[Constants]
+global $required_wwmi_version = 1
+global persist $style = 0
+[KeyStyle]
+key = K
+type = cycle
+$style = 0, 1, 2
+[FilterA_B]
+match_format = BC7_UNORM_SRGB
+[FilterAB]
+match_format = BC1_UNORM
+[FilterSecond]
+match_format = BC7_UNORM_SRGB
+[ResourceA]
+filename = Textures/Components-2 t=11111111.dds
+[ResourceB]
+filename = Textures/alternate.dds
+[ResourceC]
+filename = Textures/helper.dds
+[ResourceMissing]
+filename = Textures/missing.dds
+[ResourcePalette]
+filename = Textures/palette.dds
+[CommandListChange]
+if $style == 1
+    ps-t[FilterA_B] = ref ResourceB
+elif $style == 2
+    ps-t[FilterA_B] = null
+endif
+[TextureOverrideComponent2]
+hash = beef000d
+ib = ResourceBodyIB
+vb0 = ResourcePos
+vb1 = ResourceTc
+`
+	const draw = "\ndrawindexed = 3, 0, 0"
+	const fallback = "Textures/Components-2 t=22222222.dds"
+	const primary = "diffuse::Textures/Components-2 t=11111111.dds"
+	const alternate = "diffuse::Textures/alternate.dds"
+	const shared = "diffuse::" + fallback
+	for _, tc := range []struct {
+		name, bindings string
+		fallback       bool
+		want           []string
+	}{
+		{"replace and clear", `pre ps-t[filtera_b] = ref ResourceA
+run = CommandListChange
+ps-t[FilterAB] = ref ResourceC` + draw, true, []string{primary, alternate, shared, primary}},
+		{"conditional only", `if $style == 1
+    ps-t[FilterA_B] = ref ResourceA
+endif` + draw, false, []string{"", primary, ""}},
+		{"undefined filter", "ps-t[FilterUnknown] = ResourceB" + draw, false, []string{alternate}},
+		{"inactive painted rival", `ps-t[FilterUnknown] = ResourcePalette
+if $style == 1
+    ps-t[FilterSecond] = ResourceB
+endif` + draw, false, []string{"diffuse::Textures/palette.dds", alternate}},
+		{"ambiguous", "ps-t[FilterA_B] = ResourceA\nps-t[FilterSecond] = ResourceB" + draw, true, []string{shared}},
+		{"explicit", "ps-t[FilterA_B] = ResourceA\nps-t0 = ResourceB" + draw, true, []string{alternate}},
+		{"helper and missing", "ps-t[FilterAB] = ResourceC\nps-t[FilterA_B] = ResourceMissing" + draw, true, []string{shared}},
+		{"foreign filter", `ps-t[FilterA_B] = ResourceA
+run = CommandList\Other\Maps` + draw, true, []string{primary}},
+		{"merged draws", `if $style == 0
+    ps-t[FilterA_B] = ResourceA
+    drawindexed = 3, 0, 0
+else
+    ps-t[FilterA_B] = ResourceB
+    drawindexed = 3, 0, 0
+endif`, true, []string{primary, alternate}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeTextureFile(t, dir, "Textures/Components-2 t=11111111.dds", encodeWwmiColorDDS(32))
+			writeTextureFile(t, dir, "Textures/alternate.dds", encodeWwmiColorDDS(40))
+			writeTextureFile(t, dir, "Textures/helper.dds", efmiSolidDDS(32, color.NRGBA{R: 255, A: 255}))
+			pixels := make([]color.NRGBA, 36*36)
+			for j := range pixels {
+				pixels[j] = color.NRGBA{R: uint8(j % 3 * 80), G: 40, B: 40, A: 255}
+			}
+			writeTextureFile(t, dir, "Textures/palette.dds", efmiDX10DDS(36, efmiDXGIBGRA8SRGB, pixels))
+			writeTextureFile(t, dir, "other.ini", []byte(`namespace = Other
+[FilterA_B]
+match_format = BC1_UNORM
+[CommandListMaps]
+ps-t[FilterA_B] = ResourceC
+[ResourceC]
+filename = Textures/helper.dds`))
+			ini := viewerBodyResources + setup + tc.bindings
+			if tc.fallback {
+				writeTextureFile(t, dir, fallback, encodeWwmiColorDDS(64))
+				ini += "\n[ResourceShared]\nfilename = " + fallback
+			}
+			result := loadViewerMod(t, dir, ini)
+			for i, want := range tc.want {
+				state := evaluateViewerTransport(result, map[string]any{"mod::style": i % 3})
+				if len(state.Meshes) != 1 || !state.Meshes[0].Visible {
+					t.Fatalf("style %d: meshes = %+v", i%3, state.Meshes)
+				}
+				if got := state.Meshes[0].TexKey; got != want {
+					t.Errorf("style %d: got %q, want %q", i%3, got, want)
+				}
+			}
+		})
+	}
+}
+
 func TestLoadModViewerDoesNotPickWWMIDumpAssignedToNonDiffusePsSlot(t *testing.T) {
 	dir := t.TempDir()
 	writeTextureFile(t, dir, "Textures/Components-2 t=beef001f.png", encodeColorPNG(32, 32))

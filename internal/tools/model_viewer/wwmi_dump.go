@@ -12,7 +12,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
-	"sort"
 	"strings"
 
 	"github.com/samber/lo"
@@ -89,51 +88,60 @@ func isLikelyWwmiDiffuse(hint wwmiTextureHint) bool {
 	return !hint.IsLikelyFlat && !hint.IsLikelyNormal && !hint.IsLikelyPacked
 }
 
-func pickWwmiDumpDiffuse(candidates []wwmiDumpCandidate) string {
-	if len(candidates) == 0 {
-		return ""
+func (hint *wwmiTextureHint) candidate(file string, order int) wwmiDumpCandidate {
+	return wwmiDumpCandidate{
+		File: file, SRGB: hint.SRGB, Area: hint.Area, Bytes: hint.Bytes, Order: order,
+		Analyzed: hint.Analyzed, ColorBlocks: hint.ColorBlockFraction,
 	}
-	ranked := append([]wwmiDumpCandidate(nil), candidates...)
+}
 
+func (c wwmiDumpCandidate) painted() bool {
+	return c.Analyzed && c.SRGB && c.ColorBlocks < wwmiPaintedColorBlocks
+}
+
+func (left wwmiDumpCandidate) before(right wwmiDumpCandidate) bool {
+	leftShare, rightShare := wwmiDumpShareCount(left.File), wwmiDumpShareCount(right.File)
+	if (leftShare == 1) != (rightShare == 1) {
+		return leftShare == 1
+	}
+
+	// Shared effect maps can cover fewer components than the diffuse atlas.
+	// Prefer color space and resolution before comparing their component counts.
+	if left.SRGB != right.SRGB {
+		return left.SRGB
+	}
+	if left.Area != right.Area {
+		return left.Area > right.Area
+	}
+	if leftShare != rightShare {
+		return leftShare < rightShare
+	}
+	if left.Bytes != right.Bytes {
+		return left.Bytes > right.Bytes
+	}
+	return left.Order < right.Order
+}
+
+func pickWwmiDumpDiffuse(candidates []wwmiDumpCandidate) string {
 	// Games reuse small palettes of solid colors across characters, so one can be
 	// dumped for a single component. It only yields to a painted map that could
 	// be the same part's atlas, because a flat-shaded diffuse has no better rival.
-	palette := func(candidate wwmiDumpCandidate) bool {
-		return candidate.ColorBlocks >= wwmiPaletteColorBlocks && slices.ContainsFunc(
-			candidates,
-			func(other wwmiDumpCandidate) bool {
-				return other.Analyzed && other.SRGB && other.Area >= candidate.Area &&
-					other.ColorBlocks < wwmiPaintedColorBlocks
-			},
-		)
+	paintedArea := -1
+	for _, c := range candidates {
+		if c.painted() {
+			paintedArea = max(paintedArea, c.Area)
+		}
 	}
-	sort.SliceStable(ranked, func(i, j int) bool {
-		left, right := ranked[i], ranked[j]
-		if leftPalette, rightPalette := palette(left), palette(right); leftPalette != rightPalette {
-			return rightPalette
+	var best wwmiDumpCandidate
+	for _, c := range candidates {
+		if c.ColorBlocks >= wwmiPaletteColorBlocks && c.Area <= paintedArea {
+			continue
 		}
-		leftShare, rightShare := wwmiDumpShareCount(left.File), wwmiDumpShareCount(right.File)
-		if (leftShare == 1) != (rightShare == 1) {
-			return leftShare == 1
+		if best.File == "" || c.before(best) {
+			best = c
 		}
-
-		// Shared effect maps can cover fewer components than the diffuse atlas.
-		// Prefer color space and resolution before comparing their component counts.
-		if left.SRGB != right.SRGB {
-			return left.SRGB
-		}
-		if left.Area != right.Area {
-			return left.Area > right.Area
-		}
-		if leftShare != rightShare {
-			return leftShare < rightShare
-		}
-		if left.Bytes != right.Bytes {
-			return left.Bytes > right.Bytes
-		}
-		return left.Order < right.Order
-	})
-	return ranked[0].File
+	}
+	return best.File
 }
 
 func wwmiDumpShareCount(file string) int {
@@ -184,7 +192,7 @@ func attachRenamedDumpDiffuse(inputFiles *modFiles,
 				partComponents[key] = append(partComponents[key], component)
 			}
 		}
-		if !meshHasDiffuseTexture(mesh) && len(mesh.slotTextureCandidates) == 0 {
+		if !meshHasDiffuseTexture(mesh) && len(mesh.slotTextureCandidates) == 0 && len(mesh.filterTextures) == 0 {
 			unbound[component] = append(unbound[component], mesh)
 		}
 	}
@@ -280,29 +288,9 @@ func hasDedicatedDumpDiffuse(inputFiles *modFiles, resources []modelViewerResour
 	})
 }
 
-func attachWwmiDumpTextures(
-	inputFiles *modFiles,
-	meshes []modelViewerDirectMesh,
-	resources []modelViewerResource,
-	modDir string,
-) {
-	targets := make([]*modelViewerDirectMesh, 0)
-	for index := range meshes {
-		mesh := &meshes[index]
-		if wwmiComponentIndex(mesh.component) == "" {
-			continue
-		}
-		if meshHasBoundAuthoredDiffuse(mesh) {
-			continue
-		}
-		targets = append(targets, mesh)
-	}
-	if len(targets) == 0 {
-		return
-	}
-
+func newWwmiTextureInspector(inputFiles *modFiles, modDir string) func(string) *wwmiTextureHint {
 	hintCache := make(map[string]*wwmiTextureHint)
-	inspect := func(relative string) *wwmiTextureHint {
+	return func(relative string) *wwmiTextureHint {
 		resolved := viewerResourcePath(inputFiles, modDir, relative)
 		if resolved == "" {
 			return nil
@@ -313,6 +301,24 @@ func attachWwmiDumpTextures(
 		hint := inputFiles.dds().inspectWwmiTextureHint(resolved)
 		hintCache[resolved] = hint
 		return hint
+	}
+}
+
+func attachWwmiDumpTextures(
+	meshes []modelViewerDirectMesh,
+	resources []modelViewerResource,
+	inspect func(string) *wwmiTextureHint,
+) {
+	targets := make([]*modelViewerDirectMesh, 0)
+	for index := range meshes {
+		mesh := &meshes[index]
+		if wwmiComponentIndex(mesh.component) == "" || meshHasBoundAuthoredDiffuse(mesh) {
+			continue
+		}
+		targets = append(targets, mesh)
+	}
+	if len(targets) == 0 {
+		return
 	}
 
 	needsDump := make(map[string]bool)
@@ -388,13 +394,7 @@ func attachWwmiDumpTextures(
 			if hint == nil || !isLikelyWwmiDiffuse(*hint) {
 				continue
 			}
-			scored = append(
-				scored,
-				wwmiDumpCandidate{
-					File: file, SRGB: hint.SRGB, Area: hint.Area, Bytes: hint.Bytes, Order: order,
-					Analyzed: hint.Analyzed, ColorBlocks: hint.ColorBlockFraction,
-				},
-			)
+			scored = append(scored, hint.candidate(file, order))
 		}
 		return pickWwmiDumpDiffuse(scored)
 	}
