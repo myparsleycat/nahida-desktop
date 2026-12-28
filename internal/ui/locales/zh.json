@@ -2739,7 +2739,7 @@
           "track_too_large": "动画超出 GPU 缓冲区大小上限。",
           "unbalanced_section": "节中的 if 与 endif 行不匹配。",
           "index_format_unsupported": "不支持的索引格式。",
-          "duplicate_component": "同一网格被动画化了两次。"
+          "duplicate_component": "同一网格存在重复的动画。"
         }
       },
       "liquid_emitter": {
@@ -3644,7 +3644,7 @@
           },
           "launchWarnings": {
             "GIMI_DCR_UNREADABLE": "无法读取动态角色分辨率设置。若该选项已开启，模组可能无法正常生效，请检查游戏画面设置。",
-            "XXMI_DX12_UNSUPPORTED": "未将游戏固定为 DirectX 11，但当前的 XXMI 库仅在 DirectX 11 下应用模组。若游戏以 DirectX 12 启动，模组将不会生效；请改用支持 DirectX 12 的 XXMI 库，或将渲染器改回 DirectX 11。",
+            "XXMI_DX12_UNSUPPORTED": "当前的 XXMI 库仅支持 DirectX 11，若游戏以 DirectX 12 启动，模组将不会生效。请改用支持 DirectX 12 的 XXMI 库，或将渲染器设为 DirectX 11。",
             "XXMI_GAME_LAUNCHER_NOT_SKIPPED": "未在 Steam 安装文件夹中找到游戏可执行文件，因此未跳过游戏自带的启动器。",
             "XXMI_GAME_WINDOW_LATE": "游戏窗口未在等待时间内出现。游戏仍在运行，请确认窗口是否打开以及模组是否生效。"
           },
@@ -3682,7 +3682,7 @@
           "launchOptions": "启动选项",
           "renderer": "渲染器",
           "rendererGameDefault": "游戏默认",
-          "rendererDescription": "启动游戏时使用的渲染器。除非使用 DirectX 12 版的 XXMI 库，否则请保持 DirectX 11。",
+          "rendererDescription": "启动游戏时使用的渲染器。除非使用支持 DirectX 12 或 Vulkan 的 XXMI 库，否则请保持 DirectX 11。",
           "useLaunchOptions": "使用启动参数",
           "timeout": "游戏启动超时（秒）",
           "browse": "浏览",
@@ -4105,7 +4105,7 @@
             "runtime": "日志模式需要 XXMI 运行时。",
             "dll-bypassed": "日志模式需要 XXMI DLL，但 Bypass 注入模式在启动时不会加载该 DLL。",
             "custom-dll": "使用自定义 d3d11.dll 时无法使用日志模式。",
-            "provider": "此游戏使用 myparsleycat 库时才能使用日志模式。",
+            "provider": "仅在使用 myparsleycat 库时才能启用日志模式。",
             "provider-unresolved": "无法确认此游戏使用的库。请在下次启动后重试。",
             "not-installed": "请先安装导入器包再使用日志模式。"
           },

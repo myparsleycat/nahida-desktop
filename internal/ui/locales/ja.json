@@ -2714,7 +2714,7 @@
           "clock_range_mutable": "フレーム範囲または再生間隔が固定されていることを確認できません。",
           "clock_written_elsewhere": "再生に使う変数が別の場所でも設定されています。",
           "too_few_frames": "フレームが2つ未満です。",
-          "selection_not_uniform": "フレーム分岐がリソース名と頂点数以外でも異なります。",
+          "selection_not_uniform": "フレーム分岐にリソース名と頂点数以外の違いがあります。",
           "selection_range_mismatch": "フレーム分岐がフレーム範囲をすべて含んでいません。",
           "resource_missing": "フレームのリソースまたはそのファイルがありません。",
           "role_conflict": "1つのリソースが位置バッファと別のバッファの両方に使われています。",
@@ -3644,7 +3644,7 @@
           },
           "launchWarnings": {
             "GIMI_DCR_UNREADABLE": "キャラクター動的解像度の設定を確認できませんでした。有効になっていると MOD が正しく適用されない可能性があるため、ゲームのグラフィック設定を確認してください。",
-            "XXMI_DX12_UNSUPPORTED": "ゲームを DirectX 11 に固定していませんが、現在の XXMI ライブラリは DirectX 11 でのみ MOD を適用します。ゲームが DirectX 12 で起動すると MOD が適用されないため、DirectX 12 に対応した XXMI ライブラリに切り替えるか、レンダラーを DirectX 11 に戻してください。",
+            "XXMI_DX12_UNSUPPORTED": "現在の XXMI ライブラリは DirectX 11 のみに対応しているため、ゲームが DirectX 12 で起動すると MOD が適用されません。DirectX 12 に対応した XXMI ライブラリに切り替えるか、レンダラーを DirectX 11 に設定してください。",
             "XXMI_GAME_LAUNCHER_NOT_SKIPPED": "Steam のインストールフォルダーでゲームの実行ファイルが見つからなかったため、ゲーム独自のランチャーをスキップしませんでした。",
             "XXMI_GAME_WINDOW_LATE": "待機時間内にゲームのウィンドウが表示されませんでした。ゲームは実行中です。ウィンドウが開き、MOD が適用されるか確認してください。"
           },
@@ -3682,7 +3682,7 @@
           "launchOptions": "起動オプション",
           "renderer": "レンダラー",
           "rendererGameDefault": "ゲームの既定",
-          "rendererDescription": "ゲームを起動するレンダラーです。DirectX 12 用の XXMI ライブラリを使う場合以外は DirectX 11 のままにしてください。",
+          "rendererDescription": "ゲームを起動するレンダラーです。DirectX 12・Vulkan に対応した XXMI ライブラリを使う場合以外は DirectX 11 のままにしてください。",
           "useLaunchOptions": "起動引数を使用",
           "timeout": "ゲーム起動の制限時間（秒）",
           "browse": "参照",
@@ -4105,7 +4105,7 @@
             "runtime": "ログモードには XXMI ランタイムが必要です。",
             "dll-bypassed": "ログモードには XXMI DLL が必要ですが、Bypass 注入モードでは起動時に読み込まれません。",
             "custom-dll": "カスタム d3d11.dll を使用している間はログモードを使用できません。",
-            "provider": "ログモードは、このゲームが myparsleycat ライブラリを使用しているときに使用できます。",
+            "provider": "ログモードは myparsleycat ライブラリを使用しているときのみ利用できます。",
             "provider-unresolved": "このゲームが使用するライブラリを確認できませんでした。次回の起動後にもう一度お試しください。",
             "not-installed": "ログモードを使うには、まずインポーターパッケージをインストールしてください。"
           },

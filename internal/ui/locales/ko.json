@@ -1231,7 +1231,7 @@
           "no-changes": "INI 파일에 이미 같은 값이 있습니다.",
           "missing-in-game": "게임에서 일부 변수를 찾지 못했습니다. 모드가 로드되어 있는지 확인하거나 게임에서 INI를 다시 불러오세요.",
           "skipped": "INI 파일 또는 persist 변수 선언을 찾을 수 없어 {{count}}개 항목을 건너뛰었습니다.",
-          "unlinked-game": "앱이 실행 중인 게임과 연결되어 있지 않아 게임이 종료될 때 이전 값으로 되돌려 저장할 수 있습니다. 게임을 종료한 뒤 프리셋을 다시 적용하세요.",
+          "unlinked-game": "앱이 실행 중인 게임과 연결되어 있지 않아 게임이 종료될 때 이전 값으로 덮어쓸 수 있습니다. 게임을 종료한 뒤 프리셋을 다시 적용하세요.",
           "game-error": "게임에 프리셋을 적용하지 못했습니다.",
           "duplicate-name": "같은 이름의 프리셋이 이미 있습니다.",
           "invalid-name": "프리셋 이름을 입력하세요.",
@@ -1478,7 +1478,7 @@
         "version": "버전",
         "version_hint": "빌드에 실패할 경우 버전을 낮춰 재시도해 보세요.",
         "requires_v143": "Visual Studio 2022 또는 2026의 MSVC v143과 Windows 10 또는 11 SDK가 필요합니다.",
-        "requires_vs2026": "Visual Studio 2026 {{vs}} 이상, MSVC {{msvc}} 이상, Windows SDK {{sdk}}가 필요합니다.",
+        "requires_vs2026": "Visual Studio 2026 {{vs}} 이상, MSVC {{msvc}} 이상, Windows SDK {{sdk}} 버전이 필요합니다.",
         "build_tools_path": "Visual Studio 경로",
         "build_tools_path_placeholder": "C:\\Program Files\\Microsoft Visual Studio\\18\\BuildTools",
         "build_tools_path_save": "저장",
@@ -1548,7 +1548,7 @@
         "draft_restored": "일치하는 초안을 복원했습니다",
         "load_failed": "원본 파일을 불러오지 못했습니다",
         "no_keys": "처리 가능한 [Key*] 섹션이 없습니다",
-        "scan_failed": "MOD 폴더를 스캔하지 못했습니다",
+        "scan_failed": "모드 폴더를 스캔하지 못했습니다",
         "font_failed": "내장 Inter 폰트를 불러오지 못해 내보내기를 중단했습니다",
         "source_changed": "Nahida Desktop 외부에서 원본이 변경되었습니다. 다시 불러온 뒤 적용하세요",
         "apply_failed": "생성한 파일을 적용하지 못했습니다",
@@ -1560,7 +1560,7 @@
         "choose_folder": "폴더 선택",
         "drafts": "초안 기록",
         "compare": "로직 비교",
-        "apply": "MOD에 적용",
+        "apply": "모드에 적용",
         "excluded": "제외",
         "inspector": "설정",
         "preview": "미리보기",
@@ -2702,7 +2702,7 @@
         },
         "warning": {
           "shared_motion": "공통 이동 보간",
-          "unified_growth": "어느 프레임보다 정점이 많음"
+          "unified_growth": "단일 프레임보다 정점이 많음"
         },
         "warning_detail": {
           "shared_motion": "정점이 일대일로 대응되지 않는 부분은 공통 이동량만 보간합니다. 나머지 변형은 원본 프레임을 따릅니다.",
@@ -2714,7 +2714,7 @@
           "clock_range_mutable": "고정된 프레임 범위 또는 재생 간격을 확인할 수 없습니다.",
           "clock_written_elsewhere": "재생에 사용하는 변수를 다른 곳에서도 설정합니다.",
           "too_few_frames": "프레임이 두 개 미만입니다.",
-          "selection_not_uniform": "프레임 분기가 리소스 이름과 정점 수 외에도 다릅니다.",
+          "selection_not_uniform": "프레임 분기에서 리소스 이름과 정점 수 외의 구문도 다릅니다.",
           "selection_range_mismatch": "프레임 분기가 프레임 범위를 모두 포함하지 않습니다.",
           "resource_missing": "프레임 리소스나 그 파일이 없습니다.",
           "role_conflict": "한 리소스가 위치 버퍼와 다른 버퍼로 함께 쓰입니다.",
@@ -2730,16 +2730,16 @@
           "position_consumed_elsewhere": "다른 섹션이 위치 버퍼를 읽습니다.",
           "unsupported_reference": "지원하지 않는 방식으로 프레임 리소스를 참조합니다.",
           "external_reference": "다른 INI가 프레임 리소스를 참조합니다.",
-          "vertex_count_unmatched": "정점 수 줄이 프레임의 정점 수와 맞지 않습니다.",
+          "vertex_count_unmatched": "INI에 지정된 정점 수가 프레임의 정점 수와 일치하지 않습니다.",
           "vertex_count_grows": "변환된 메시의 정점 수가 고정 정점 수 제한을 초과합니다.",
-          "vertex_count_ambiguous": "정점 수 줄이 이 메시의 것인지 확인할 수 없습니다.",
+          "vertex_count_ambiguous": "INI에 지정된 정점 수가 이 메시에 해당하는지 확인할 수 없습니다.",
           "layout_change_required": "프레임마다 정점 순서가 달라야 합니다.",
           "wwmi_shapekey_per_frame": "프레임마다 셰이프 키가 다릅니다.",
           "shared_vertex_range": "다른 드로우 호출이 같은 정점 범위를 사용합니다.",
           "track_too_large": "애니메이션이 GPU 버퍼 크기 한도를 넘습니다.",
           "unbalanced_section": "섹션의 if와 endif 줄이 짝이 맞지 않습니다.",
           "index_format_unsupported": "지원하지 않는 인덱스 형식입니다.",
-          "duplicate_component": "같은 메시가 두 번 애니메이션됩니다."
+          "duplicate_component": "같은 메시에 애니메이션이 중복 적용되어 있습니다."
         }
       },
       "liquid_emitter": {
@@ -3644,7 +3644,7 @@
           },
           "launchWarnings": {
             "GIMI_DCR_UNREADABLE": "캐릭터 동적 해상도 설정을 확인할 수 없습니다. 켜져 있으면 모드가 정상적으로 적용되지 않을 수 있으므로 게임 그래픽 설정을 확인하세요.",
-            "XXMI_DX12_UNSUPPORTED": "현재 XXMI 라이브러리는 DirectX 11에서만 모드를 적용하므로 게임이 DirectX 12로 실행되면 모드가 적용되지 않습니다. DirectX 12를 지원하는 XXMI 라이브러리로 변경하거나 렌더러를 DirectX 11로 고정하세요.",
+            "XXMI_DX12_UNSUPPORTED": "현재 XXMI 라이브러리는 DirectX 11만 지원하므로 게임이 DirectX 12로 실행되면 모드가 적용되지 않습니다. DirectX 12를 지원하는 XXMI 라이브러리로 변경하거나 렌더러를 DirectX 11로 설정하세요.",
             "XXMI_GAME_LAUNCHER_NOT_SKIPPED": "Steam 설치 폴더에서 게임 실행 파일을 찾지 못해 게임 자체 런처를 건너뛰지 않았습니다.",
             "XXMI_GAME_WINDOW_LATE": "대기 시간 안에 게임 창이 나타나지 않았습니다. 게임은 실행 중이므로 창이 열리고 모드가 적용되는지 확인하세요."
           },
@@ -3660,7 +3660,7 @@
           "currentPin": "선택한 패키지",
           "packageSource": "패키지 제공자",
           "packageSourceForced": "DirectX 12·Vulkan을 지원하는 myparsleycat 패키지로 고정됩니다. 다른 제공자를 선택하려면 렌더러를 DirectX 11로 설정하세요.",
-          "packageSourceMismatch": "설치된 패키지는 다른 제공자의 패키지입니다. 아래 목록에서 설치할 버전을 선택하세요.",
+          "packageSourceMismatch": "현재 설치된 패키지의 제공자가 다릅니다. 아래 목록에서 설치할 버전을 선택하세요.",
           "packageSources": {
             "spectrumqt": "SpectrumQT",
             "myparsleycat": "myparsleycat",
@@ -3682,7 +3682,7 @@
           "launchOptions": "실행 옵션",
           "renderer": "렌더러",
           "rendererGameDefault": "게임 기본값",
-          "rendererDescription": "게임을 실행할 렌더러입니다. DirectX 12용 XXMI 라이브러리를 사용하는 경우가 아니면 DirectX 11을 유지하세요.",
+          "rendererDescription": "게임을 실행할 렌더러입니다. DirectX 12·Vulkan을 지원하는 XXMI 라이브러리를 사용하는 경우가 아니면 DirectX 11을 유지하세요.",
           "useLaunchOptions": "실행 인자 사용",
           "timeout": "게임 시작 제한 시간(초)",
           "browse": "찾아보기",
@@ -3935,7 +3935,7 @@
             "mfgHint": "다중 프레임 생성을 지원하는 외부 플러그인입니다. 지원 여부는 게임, GPU, 그래픽 API에 따라 다릅니다.",
             "mfgNightly": "나이틀리와 함께 설치",
             "mfgSwitch": "이 게임만 최신 OptiScaler 나이틀리로 전환합니다.",
-            "mfgConfirm": "{{game}}에 외부 플러그인 MFG Unlocker {{version}}을 설치할까요? OptiScaler가 폴더의 모든 ASI 플러그인을 불러옵니다. 안티치트가 적용된 게임은 지원하지 않으며 계정이 제재될 수 있습니다.",
+            "mfgConfirm": "{{game}}에 MFG Unlocker {{version}} 외부 플러그인을 설치할까요? OptiScaler가 폴더의 모든 ASI 플러그인을 불러옵니다. 안티치트가 적용된 게임은 지원하지 않으며 계정이 제재될 수 있습니다.",
             "mfgRemoveConfirm": "{{game}}에서 MFG Unlocker를 제거할까요? 다른 플러그인과 사용자 파일은 유지되며, 공급자가 MFG Unlocker로 지정되어 있으면 ‘자동’으로 변경됩니다.",
             "pluginConflict": "사용자 지정 플러그인 폴더나 직접 설치 또는 수정한 파일은 자동으로 관리할 수 없습니다.",
             "install": "설치",
@@ -4105,7 +4105,7 @@
             "runtime": "로깅 모드에는 XXMI 런타임이 필요합니다.",
             "dll-bypassed": "로깅 모드에는 XXMI DLL이 필요하지만, Bypass 주입 모드에서는 실행할 때 DLL을 불러오지 않습니다.",
             "custom-dll": "사용자 지정 d3d11.dll을 사용하는 동안에는 로깅 모드를 사용할 수 없습니다.",
-            "provider": "로깅 모드는 이 게임이 myparsleycat 라이브러리를 사용할 때 이용할 수 있습니다.",
+            "provider": "로깅 모드는 myparsleycat 라이브러리를 사용할 때만 이용할 수 있습니다.",
             "provider-unresolved": "이 게임이 사용하는 라이브러리를 확인하지 못했습니다. 다음 실행 후 다시 시도하세요.",
             "not-installed": "로깅 모드를 사용하려면 먼저 임포터 패키지를 설치하세요."
           },
