@@ -45,6 +45,7 @@ type viewerTextureData struct {
 	// sourceFormat is the transport's lower-case format name.
 	sourceFormat    string
 	outlineMask     bool
+	wwmiFTM         bool
 	wallpaperSource *modelviewer.WallpaperTextureSource
 }
 
@@ -143,6 +144,7 @@ func (texture *viewerTextureData) applyMetadata(
 	format := strings.ToLower(entry.Format)
 	texture.sourceFormat = format
 	texture.outlineMask = entry.OutlineMask
+	texture.wwmiFTM = entry.WWMIFTM
 	direct := texture.format != d3d.FORMAT_R8G8B8A8_UNORM
 	bc4 := direct && strings.HasPrefix(format, "bc4-")
 	signed := direct && strings.HasSuffix(format, "snorm")

@@ -62,6 +62,34 @@ func TestAhaOriginalFaceKeepsExpressionTags(t *testing.T) {
 	}
 }
 
+func TestWWMIOriginalWinding(t *testing.T) {
+	var doc characterGLTF
+	if err := json.Unmarshal([]byte(`{
+		"meshes":[{"primitives":[{"indices":3,
+			"attributes":{"POSITION":0,"JOINTS_0":1,"WEIGHTS_0":1,"NORMAL":2}}]}]
+	}`), &doc); err != nil {
+		t.Fatal(err)
+	}
+	accessors := [][]float32{
+		{0, 0, 0, 1, 0, 0, 0, 1, 0}, make([]float32, 12),
+		{0, 0, 1, 0, 0, 1, 0, 0, 1}, {0, 2, 1},
+	}
+	for _, scale := range []float64{1, -1} {
+		transform := motionIdentity()
+		transform[0] = scale
+		part, err := readOriginalPart(&doc, "WWMI", 0, 0, nil, transform,
+			func(i, _ int) ([]float32, error) { return slices.Clone(accessors[i]), nil })
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, c := part.Indices[1]*3, part.Indices[2]*3
+		z := part.Positions[b]*part.Positions[c+1] - part.Positions[b+1]*part.Positions[c]
+		if z*part.Normals[2] <= 0 {
+			t.Errorf("scale %g: face points away from vertex normals", scale)
+		}
+	}
+}
+
 func TestZZMIOriginalFaceKeepsGameVertexColors(t *testing.T) {
 	var doc characterGLTF
 	if err := json.Unmarshal([]byte(`{

@@ -23,11 +23,11 @@ import (
 	modelviewer "nahida.live/desktop/internal/tools/model_viewer"
 )
 
-// The GIMI toon shading follows the Genshin Impact shader of HoyoToon (https://github.com/Hoyotoon/HoyoToon,
-// GPL-3.0) and kaze-mio's UnityGenshinToonShader (MIT); the SRMI, ZZMI and WWMI shading follows HoyoToon's Star
-// Rail, Zenless Zone Zero and Wuthering Waves shaders, the first with StarRailNPRShader (GPL-3.0); the EFMI shading
-// follows the HGRP character shaders as Warfarin Studio reconstructed them. All as the React viewer's material
-// profiles ported them.
+// The first four profiles follow HoyoToon (https://github.com/Hoyotoon/HoyoToon, GPL-3.0), with
+// UnityGenshinToonShader (MIT) for GIMI and StarRailNPRShader (GPL-3.0) for SRMI. EFMI follows Warfarin
+// Studio's reconstruction of the HGRP character shaders. Additional lighting references in model_viewer.hlsl:
+// GIMI and ZZMI: HJT Studio, https://github.com/GladiusTyrfing/HJT_Shaders (bf2a10c).
+// WWMI: https://github.com/nytsjared/resonance-toolkit (f06b3b3).
 
 const (
 	gimiProfile     = "gimi"

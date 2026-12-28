@@ -476,10 +476,12 @@ prepareDispatch:
 				continue
 			}
 			item := modelViewerTexturePayload{
-				Key:      prepared.job.canonicalKey,
-				Role:     prepared.job.role,
-				Bytes:    prepared.texture.bytes,
-				MIMEType: prepared.texture.mimeType,
+				Key:          prepared.job.canonicalKey,
+				Role:         prepared.job.role,
+				Path:         prepared.job.path,
+				ResourceName: prepared.job.resourceName,
+				Bytes:        prepared.texture.bytes,
+				MIMEType:     prepared.texture.mimeType,
 			}
 			for _, key := range prepared.job.keys {
 				outputs[prepared.job.batchIndex][key] = item

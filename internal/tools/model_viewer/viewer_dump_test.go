@@ -964,6 +964,44 @@ filename = Textures/Components-3 t=beef001cA.png
 	}
 }
 
+func TestLoadModViewerWWMIMaterialLayout(t *testing.T) {
+	t.Parallel()
+	dds := encodeWwmiBC1MipDDS(t, 4, 4, make([]color.NRGBA, 16))
+	for _, test := range []struct {
+		name, file string
+		data       []byte
+		ftm        bool
+	}{
+		{"packed DDS", "Body_FTM.dds", dds, true},
+		{"converted image", "Body_ftm.png", encodeTinyPNG(), true},
+		{"legacy material", "Body_TM.dds", dds, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			writeTextureFile(t, dir, test.file, test.data)
+			result := loadViewerMod(t, dir, `[Constants]
+global $required_wwmi_version = 1
+[TextureOverrideComponent0]
+ib = ResourceBodyIB
+vb0 = ResourcePos
+vb1 = ResourceTc
+Resource\WWMI\MaterialMap = ref ResourceMask
+drawindexed = 3, 0, 0
+[ResourceMask]
+filename = `+test.file+"\n"+viewerBodyResources)
+			_, states := EvaluateViewerState(result, nil, "")
+			if len(states) != 1 || states[0].MaterialMapKey == "" {
+				t.Fatalf("missing material binding in %v", states)
+			}
+			texture, ok := result.Textures[states[0].MaterialMapKey]
+			if !ok || texture.WWMIFTM != test.ftm {
+				t.Errorf("%s loaded=%t FTM=%t, want FTM=%t", test.file, ok, texture.WWMIFTM, test.ftm)
+			}
+		})
+	}
+}
+
 func TestLoadModViewerPrefersWWMISRGBSlotsOverHelperMaps(t *testing.T) {
 	t.Parallel()
 	colors := make([]color.NRGBA, 64)

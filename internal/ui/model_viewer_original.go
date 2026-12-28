@@ -1084,6 +1084,7 @@ func originalTextureData(img *image.NRGBA, req originalTextureRequest, reconstru
 		pitches:      []uint32{uint32(img.Stride)},
 		generateMips: true,
 		sourceFormat: "rgba8-unorm",
+		wwmiFTM:      modelviewer.IsWWMIFTM(req.texture.Name),
 	}
 	if req.srgb {
 		texture.flags |= viewerFlagDiffuseSRGB

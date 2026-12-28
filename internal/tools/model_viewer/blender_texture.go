@@ -283,6 +283,7 @@ func blenderPixelsPayload(
 	}
 	bounds := rgba.Bounds()
 	return modelViewerTexturePayload{
-		Key: key, Role: slot.role, Bytes: rgba.Pix, Width: uint32(bounds.Dx()), Height: uint32(bounds.Dy()),
+		Key: key, Role: slot.role, ResourceName: slot.name, Bytes: rgba.Pix,
+		Width: uint32(bounds.Dx()), Height: uint32(bounds.Dy()),
 	}
 }

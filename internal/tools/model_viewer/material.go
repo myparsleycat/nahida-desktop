@@ -664,6 +664,11 @@ func analyzeModelViewerTexture(rgba *image.NRGBA) *modelViewerDecodedTexture {
 	}
 }
 
+func IsWWMIFTM(name string) bool {
+	name = strings.ToLower(filepath.Base(name))
+	return strings.HasSuffix(name, "_ftm") || strings.HasSuffix(strings.TrimSuffix(name, filepath.Ext(name)), "_ftm")
+}
+
 func modelViewerTextureNameRequestsAlphaInvert(resourceName string) bool {
 	key := modelViewerNormalizeKey(resourceName)
 	return strings.Contains(key, "invertalpha") || strings.Contains(key, "alphainvert")

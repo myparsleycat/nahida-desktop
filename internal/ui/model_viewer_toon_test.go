@@ -7,9 +7,92 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/myparsleycat/fairy"
+	"github.com/myparsleycat/fairy/d3d"
+
 	"nahida.live/desktop/internal/setting"
 	modelviewer "nahida.live/desktop/internal/tools/model_viewer"
 )
+
+func TestWWMIShadowCoverage(t *testing.T) {
+	dev, ctx, _, err := d3d.CreateDeviceWithOptions(d3d.DeviceOptions{MinFeatureLevel: d3d.FEATURE_LEVEL_11_0})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dev.Release()
+	defer ctx.Release()
+	defer ctx.ClearState()
+
+	const size = 16
+	frame := fairy.SurfaceFrame{Device: dev.P, Context: ctx.P, Generation: 1, Width: size, Height: size}
+	var targets viewerTargets
+	defer targets.release()
+	if err := targets.create(dev, newViewerTargetKey(size, size, 1, d3d.FORMAT_D32_FLOAT, true)); err != nil {
+		t.Fatal(err)
+	}
+	var pipeline viewerPipeline
+	defer pipeline.release()
+	var renderer viewerRenderer
+	defer renderer.release()
+	mesh, err := newViewerMeshGPU(dev, 0, viewerMeshUpload{
+		current: []float32{-1, -1, 0, 0, 0, 1, 1, -1, 0, 0, 0, 1, 0, 1, 0, 0, 0, 1},
+		uvs:     make([]float32, 12), extra: make([]byte, 3*viewerVertexExtraStride), indices: []uint32{0, 1, 2},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := &viewerMesh{state: modelviewer.ViewerMeshState{Visible: true}}
+	scene := &viewerScene{meshes: []*viewerMesh{body}, gpu: &viewerGPUSet{
+		generation: frame.Generation, meshes: []viewerMeshGPU{mesh}, textures: map[string]viewerTextureGPU{},
+	}}
+	defer scene.gpu.release()
+	upload := func(key string, alpha byte, entry modelviewer.ModelViewerTextureTransport) {
+		t.Helper()
+		data, err := rawViewerImage([]byte{160, 160, 160, alpha}, 1, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		data.applyMetadata(entry, true)
+		scene.gpu.textures[key], err = data.uploadAsset(fairy.GPU{Device: dev, Context: ctx}, data.assetKey())
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	diffuse := modelviewer.ModelViewerTextureTransport{Role: "diffuse"}
+	upload("full", 255, diffuse)
+	upload("zero", 0, diffuse)
+	upload("partial", 32, diffuse)
+	upload("inverted", 0, modelviewer.ModelViewerTextureTransport{Role: "diffuse", InvertAlpha: true})
+	upload("legacy", 255, modelviewer.ModelViewerTextureTransport{Role: "material_map"})
+	upload("ftm", 255, modelviewer.ModelViewerTextureTransport{Role: "material_map", WWMIFTM: true})
+
+	opts := viewerDrawOptions{
+		world: identity4(), camera: orbitCamera{distance: 4, radius: 2},
+		profile: wwmiProfile, toon: &viewerToonDraw{profile: wwmiProfile},
+	}
+	draw := func(texture, mask string) byte {
+		t.Helper()
+		body.state.TexKey, body.state.MaterialMapKey = texture, mask
+		if err := renderer.drawTarget(frame, scene, opts, targets.colorRTV, &targets, &pipeline); err != nil {
+			t.Fatal(err)
+		}
+		pixels, _, err := ctx.ReadPixels(targets.color)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return pixels[(size/2*size+size/2)*4]
+	}
+	lit, shadow := draw("full", "legacy"), draw("zero", "legacy")
+	if lit <= shadow {
+		t.Fatalf("expected a lit surface with full coverage, got lit=%d shadow=%d", lit, shadow)
+	}
+	if got := draw("inverted", "legacy"); got != lit {
+		t.Errorf("shader-inverted alpha = %d, pre-inverted alpha = %d", got, lit)
+	}
+	if legacy, ftm := draw("partial", "legacy"), draw("partial", "ftm"); legacy >= ftm || ftm != lit {
+		t.Errorf("alpha 32: legacy=%d FTM=%d, want partial and full coverage (%d)", legacy, ftm, lit)
+	}
+}
 
 func TestMarkEFMIMeshesHidesOverlayShadows(t *testing.T) {
 	texture := func(key string) *string { return &key }

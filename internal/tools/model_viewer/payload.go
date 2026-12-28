@@ -255,6 +255,8 @@ func (t *Service) storeModelViewerTexture(
 	coverage bool,
 ) (ModelViewerTextureTransport, []string, error) {
 	var ids []string
+	ftm := profile.isWWMI() && texture.Role == "material_map" &&
+		(IsWWMIFTM(texture.Path) || IsWWMIFTM(texture.ResourceName))
 	if options.card != nil && texture.DDS != nil {
 		bufferID := "tex-dds:" + id
 		url, err := t.protocol.StoreMemoryBuffer(sessionID, bufferID, texture.Bytes, "image/vnd-ms.dds")
@@ -288,6 +290,7 @@ func (t *Service) storeModelViewerTexture(
 			Encoding:     encoding,
 			Width:        texture.Width,
 			Height:       texture.Height,
+			WWMIFTM:      ftm,
 			InvertAlpha:  texture.InvertAlpha,
 			CoverageMask: texture.CoverageMask && coverage,
 		}, []string{bufferID}, nil
@@ -457,6 +460,7 @@ func (t *Service) storeModelViewerTexture(
 		InvertAlpha:  texture.InvertAlpha,
 		CoverageMask: texture.CoverageMask && coverage,
 		OutlineMask:  texture.OutlineMask && traits.outlineMasks,
+		WWMIFTM:      ftm,
 	}, ids, nil
 }
 

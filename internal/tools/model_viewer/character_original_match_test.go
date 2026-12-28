@@ -258,6 +258,26 @@ func TestCharacterOriginalEFMISharedMaterialName(t *testing.T) {
 	}
 }
 
+func TestCharacterOriginalWWMIShadingMaps(t *testing.T) {
+	t.Parallel()
+	original := CharacterOriginal{Game: "WWMI", Parts: []CharacterOriginalPart{
+		{Role: OriginalRoleFace, Textures: map[string]CharacterOriginalTexture{
+			"MaskTex": {Name: "Face_SDF"}, "TypeMask": {Name: "Face_ID"}, "Ramp": {Name: "Skin"},
+		}},
+		{Role: OriginalRoleHair, Textures: map[string]CharacterOriginalTexture{"MaskTex": {Name: "Hair_HM"}}},
+	}}
+	for role, want := range map[string]string{
+		OriginalTextureLight: "Face_SDF", OriginalTextureMaterial: "Face_ID", OriginalTextureRamp: "Skin",
+	} {
+		if texture, ok := original.Texture(0, role); !ok || texture.Name != want {
+			t.Errorf("face %s = %q, want %q", role, texture.Name, want)
+		}
+	}
+	if texture, ok := original.Texture(1, OriginalTextureLight); !ok || texture.Name != "Hair_HM" {
+		t.Errorf("hair mask = %q, want Hair_HM", texture.Name)
+	}
+}
+
 func TestCharacterOriginalEFMIPackedMaps(t *testing.T) {
 	original := &CharacterOriginal{Game: "EFMI", Parts: []CharacterOriginalPart{
 		{Role: OriginalRoleBody, Shader: "Qpgh", Textures: map[string]CharacterOriginalTexture{

@@ -39,7 +39,10 @@ var originalTextureSlots = map[string]map[string]string{
 		OriginalTextureHighlight: "Q0g0",
 		OriginalTextureRamp:      "Qlc8",
 	},
-	"WWMI": {OriginalTextureDiffuse: "MainTex", OriginalTextureNormal: "Normal_Roughness_Metallic"},
+	"WWMI": {
+		OriginalTextureDiffuse: "MainTex", OriginalTextureNormal: "Normal_Roughness_Metallic",
+		OriginalTextureLight: "MaskTex", OriginalTextureMaterial: "TypeMask", OriginalTextureRamp: "Ramp",
+	},
 }
 
 // Hosted Endfield models keep the shader slots but omit glTF baseColorTexture. Brows share the face map.
@@ -107,6 +110,19 @@ func (o *CharacterOriginal) Texture(part int, role string) (CharacterOriginalTex
 		return CharacterOriginalTexture{}, false
 	}
 	p := o.Parts[part]
+	if o.Game == "WWMI" {
+		// Eyes also reference the face SDF. Only the face and hair shaders read MaskTex.
+		switch role {
+		case OriginalTextureLight:
+			if p.Role != OriginalRoleHair && p.Role != OriginalRoleFace {
+				return CharacterOriginalTexture{}, false
+			}
+		case OriginalTextureMaterial, OriginalTextureRamp:
+			if p.Role != OriginalRoleBody && p.Role != OriginalRoleFace {
+				return CharacterOriginalTexture{}, false
+			}
+		}
+	}
 	if o.Game == "EFMI" && (role == OriginalTextureDiffuse || role == OriginalTextureLight) {
 		// Qy3l can still carry a legacy diffuse. The _P and _M maps contain linear material channels.
 		surface, found := p.Textures["Qy3l"]

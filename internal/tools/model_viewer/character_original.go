@@ -708,10 +708,9 @@ func readOriginalPart(
 	}
 
 	part.Indices = rebased
-	if mirrored {
-		for i := 0; i < len(part.Indices); i += 3 {
-			part.Indices[i+1], part.Indices[i+2] = part.Indices[i+2], part.Indices[i+1]
-		}
+	// WWMI originals retain the game's clockwise triangles, just like mod draws.
+	if mirrored != (game == "WWMI") {
+		reverseModelViewerTriangleWinding(part.Indices)
 	}
 	return part, nil
 }

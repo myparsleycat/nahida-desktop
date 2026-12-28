@@ -91,6 +91,7 @@ type viewerTextureGPU struct {
 	format string
 	// outlineMask marks the flat outline width map EFMI binds in the light map slot.
 	outlineMask bool
+	wwmiFTM     bool
 }
 
 func (m *viewerMeshGPU) release() {
@@ -207,7 +208,7 @@ type viewerMeshConstants struct {
 	matCapMasks    uint32
 	matCapSRGB     uint32
 	offsetY        float32
-	_              float32
+	wwmiFTM        uint32
 }
 
 // Shader flags the renderer adds per mesh, matching FLAG_* in model_viewer.hlsl.
@@ -1289,9 +1290,9 @@ func (r *viewerRenderer) drawMaterials(
 			switch {
 			case pass == "outline":
 				ctx.PSSetShaderResources(0, material.views[0])
+				ctx.PSSetShaderResources(2, material.views[2])
 				if efmi {
 					ctx.PSSetShaderResources(26, material.efmiShadowLUT)
-					ctx.PSSetShaderResources(2, material.views[2])
 					ctx.PSSetShaderResources(5, cmpView(material.views[4], r.toonMaps[1]))
 					ctx.VSSetShaderResources(13, cmpView(material.outlineMask, r.toonMaps[3]))
 				} else {
@@ -1694,7 +1695,10 @@ func meshMaterial(
 	packed := hasLight && !strings.HasPrefix(light.format, "bc4-") && !strings.HasPrefix(light.format, "bc5-")
 	switch mode {
 	case toonModeWWMI:
-		// WWMI reads its shadow mask from any light map, from red in one-channel containers.
+		if ramp, ok := lookup(state.RampMapKey); ok {
+			m.views[4] = ramp.view
+			c.flags |= viewerFlagRampMap
+		}
 		if hasLight {
 			m.views[3] = light.view
 			c.flags |= viewerFlagLightMap
@@ -1779,6 +1783,9 @@ func meshMaterial(
 				!strings.HasPrefix(texture.format, "bc5-") {
 				m.views[view] = texture.view
 				c.flags |= flag
+				if flag == viewerFlagMaterialMap && texture.wwmiFTM {
+					c.wwmiFTM = 1
+				}
 			}
 		}
 		data(state.MaterialMapKey, 5, viewerFlagMaterialMap)

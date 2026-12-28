@@ -162,7 +162,7 @@ func (t *viewerTextureData) uploadAsset(g fairy.GPU, key viewerTextureKey) (view
 	}
 	return viewerTextureGPU{
 		view: view, resource: resource, resourceID: viewerResourceID.Add(1), flags: t.flags,
-		normalMode: t.normalMode, format: t.sourceFormat, outlineMask: t.outlineMask,
+		normalMode: t.normalMode, format: t.sourceFormat, outlineMask: t.outlineMask, wwmiFTM: t.wwmiFTM,
 	}, nil
 }
 

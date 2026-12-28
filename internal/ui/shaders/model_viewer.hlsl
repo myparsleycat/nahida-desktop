@@ -1,9 +1,7 @@
 // Generic material of the native model viewer: three.js r186's MeshStandardMaterial under the React viewer's
 // ambient, hemisphere and two directional lights, its RoomEnvironment image-based light and tone mapping,
-// with the texture decoding the React viewer applied to DDS maps. Toon Shadows replace it with the toon shading
-// of the model's material profile, as the React viewer's gimi.ts, srmi.ts, zzmi.ts and wwmi.ts ported HoyoToon's
-// Genshin Impact, Star Rail, Zenless Zone Zero and Wuthering Waves shaders and efmi.ts reconstructed Endfield's,
-// with their outline hulls and a shadow map.
+// with the texture decoding the React viewer applied to DDS maps. Toon Shadows selects the game's material,
+// outline hull and shadow map. See model_viewer_toon.go for shader references.
 #pragma pack_matrix(row_major)
 
 static const float PI = 3.14159265359;
@@ -52,7 +50,7 @@ cbuffer Mesh : register(b1) {
     uint matCapMasks;
     uint matCapSRGB;
     float offsetY;
-    float matCapPadding;
+    uint wwmiFTM;
 };
 
 // The character's stock material values, laid out as characterMaterial in model_viewer_character_material.go, which
@@ -122,6 +120,7 @@ static const uint TOON_ZZMI = 3;
 static const uint TOON_WWMI = 4;
 static const uint TOON_EFMI = 5;
 static const uint ZZMI_FACE_SURFACE = 16;
+static const uint ZZMI_FLAT = 32;
 static const uint ZZMI_MOUTH_INTERIOR = 64;
 
 uint toonMode() { return (uint)(toonLight.w + 0.5); }
@@ -654,9 +653,10 @@ float3 acesFilmicToneMapping(float3 color) {
 }
 
 // A step whose edge spans one screen pixel, so toon boundaries do not alias.
-float toonStep(float edge, float x) {
-    float width = max(fwidth(x), 1e-4);
-    return smoothstep(edge - width, edge + width, x);
+float toonStep(float edge, float x, float softness = 0) {
+    float distance = x - edge;
+    float width = max(fwidth(distance), max(softness, 1e-4));
+    return smoothstep(-width, width, distance);
 }
 
 // The game's rims compare scene depth a few pixels outward along the normal. Without a depth texture this is
@@ -669,12 +669,14 @@ float toonSilhouetteBand(VSOut i, float3 v, float pixels) {
     return 1 - smoothstep(pixels - 1, pixels, distance);
 }
 
-// Facing of the light in the horizontal plane, 1 when it shines from the front, and whether it comes from
-// the face's right, where the SDF is read mirrored.
-float2 toonFaceLight(float3 forward3, float3 light3) {
-    float2 forward = dot(forward3, forward3) > 1e-8 ? normalize(forward3).xz : float2(0, 1);
-    float2 light = dot(light3, light3) > 1e-8 ? normalize(light3).xz : forward;
-    return float2(dot(forward, light), forward.y * light.x - forward.x * light.y >= 0 ? 1 : 0);
+// The SDF encodes azimuth. Project before normalizing so light elevation and the slope of the
+// mesh's mean normal do not shift the shadow across the eyes.
+float2 toonFaceLight() {
+    float2 forward = mul((float3x3)world, faceForward.xyz).xz;
+    forward = dot(forward, forward) > 1e-8 ? normalize(forward) : float2(0, 1);
+    float2 light = toonLight.xz;
+    light = dot(light, light) > 1e-8 ? normalize(light) : forward;
+    return float2(dot(forward, light), forward.y * light.x - forward.x * light.y);
 }
 
 // three.js's PCF shadow: five comparisons on a Vogel disk of one texel, turned by interleaved gradient noise.
@@ -729,22 +731,13 @@ float efmiShadow(float3 position, float3 normal) {
     return saturate(visibility);
 }
 
-float genshinMaterialRow(float id) {
-    if (id < 0.2) return 4;
-    if (id < 0.4) return 1;
-    if (id < 0.6) return 2;
-    if (id < 0.8) return 0;
-    return 3;
-}
-
-// HoyoToon's Genshin material ID, 1 to 5 as 0 to 4, from the light map's alpha and the switches of materials 2 to 5.
+// The same material switches select the ramp, specular parameters and outline.
 uint gimiMaterialIndex(float alpha) {
-    float4 enabled = character[12];
-    uint id = enabled.x > 0.5 && alpha >= 0.8 ? 1 : 0;
-    if (enabled.y > 0.5 && alpha >= 0.4 && alpha <= 0.6) id = 2;
-    if (enabled.z > 0.5 && alpha >= 0.2 && alpha <= 0.4) id = 3;
-    if (enabled.w > 0.5 && alpha >= 0.6 && alpha <= 0.8) id = 4;
-    return id;
+    float4 enabled = (characterUse & CHARACTER_VALUES) != 0 ? character[12] : 1;
+    if (alpha >= 0.8) return enabled.x > 0.5 ? 1 : 0;
+    if (alpha >= 0.6) return enabled.w > 0.5 ? 4 : 0;
+    if (alpha >= 0.4) return enabled.y > 0.5 ? 2 : 0;
+    return alpha >= 0.2 && enabled.z > 0.5 ? 3 : 0;
 }
 
 float3 genshinToneMap(float3 color) {
@@ -759,8 +752,7 @@ float3 genshinToneMap(float3 color) {
     return lerp(color, balanced, saturate(GIMI_COLOR_CORRECTION));
 }
 
-// gimiToon is HoyoToon's ramp shading: the light map's AO and the half-Lambert give a shadow area, whose
-// distance below the light area picks a column of the shadow ramp; the light map's alpha picks its row.
+// GI Surface and Diffuse in HJT use vertex red for AO and green for the width of the shadow ramp.
 float3 gimiToon(VSOut i, float3 n, float3 v, float3 albedo, float emissionMask) {
     float3 l = toonLight.xyz;
     float4 lightTexel = lightMap.Sample(linearWrap, i.uv);
@@ -769,26 +761,27 @@ float3 gimiToon(VSOut i, float3 n, float3 v, float3 albedo, float emissionMask) 
     bool values = (characterUse & CHARACTER_VALUES) != 0;
     float lightArea = (characterUse & CHARACTER_LIGHT_AREA) != 0 ? character[11].y : GIMI_LIGHT_AREA;
     float NoL = dot(n, l);
-    float row = genshinMaterialRow(lightTexel.a);
+    uint id = gimiMaterialIndex(lightTexel.a);
+    float row = 4 - id;
 
     // The light map's AO is pushed away from 0.5 and scaled by the vertex AO; near 0 or 1 it forces shadow or
     // light.
     float aoOffset = lightTexel.g - 0.5;
     float threshold = (2 * aoOffset * abs(aoOffset) + 0.5) * vertexColor.r;
-    float area = threshold > 0.95 ? 1 : (threshold < 0.05 ? 0 : (NoL * 0.5 + 0.5 + threshold) * 0.5);
+    float area = threshold > 0.95 ? 1 : (threshold < 0.05 ? 0 : (NoL * 0.4975 + 0.5 + threshold) * 0.5);
     float lit = toonStep(lightArea, area);
-    float rampU = 1 - min(max(lightArea - area, 0) / lightArea, 1);
+    float rampWidth = max(0.01, 2 * vertexColor.g);
+    float rampU = saturate(1 - (lightArea - area) / (max(lightArea, 0.001) * rampWidth));
 
     if (face > 0.5) {
         row = faceForward.w;
-        // The face map encodes azimuth. Elevation must not move its shadow across the eyes.
-        float3 forward = mul((float3x3)world, faceForward.xyz);
-        float2 faceLight = toonFaceLight(float3(forward.x, 0, forward.z), float3(l.x, 0, l.z));
+        float2 faceLight = toonFaceLight();
         if (toonState.z > 0.5) {
             float2 faceUV = i.uv;
-            if (faceLight.y > 0.5) faceUV.x = 1 - faceUV.x;
-            float faceThreshold = smoothstep(0, 1, 0.5 - 0.5 * faceLight.x);
-            lit = toonStep(faceThreshold, faceLightMap.SampleLevel(linearClamp, faceUV, 0).a);
+            if (faceLight.y >= 0) faceUV.x = 1 - faceUV.x;
+            float angle = atan2(abs(faceLight.y), faceLight.x) / PI;
+            float faceThreshold = clamp(smoothstep(0, 1, angle), 0.001, 0.999);
+            lit = toonStep(faceThreshold, faceLightMap.SampleLevel(linearClamp, faceUV, 0).a, 0.001);
             lit = lerp(lit, 1, faceShadowMap.SampleLevel(linearClamp, i.uv, 0).a * toonState.w);
         } else {
             lit = smoothstep(-0.35, -0.15, faceLight.x);
@@ -798,12 +791,15 @@ float3 gimiToon(VSOut i, float3 n, float3 v, float3 albedo, float emissionMask) 
 
     // The cast shadow darkens like the ramp's deepest column.
     float occlusion = toonShadow.x > 0.5 ? shadowOcclusion(i.shadowCoord, i.pos.xy) : 1;
-    lit *= occlusion;
-    rampU *= occlusion;
     float rampV = (row + 5 * toonState.y + 0.5) / 10;
-    float3 ramp = rampMap.SampleLevel(linearClamp, float2(clamp(rampU, 0.004, 0.996), 1 - rampV), 0).rgb;
+    float3 ramp = rampMap.SampleLevel(linearClamp, float2(rampU, 1 - rampV), 0).rgb;
     float3 shade = ramp * lerp(GIMI_SHADOW_BRIGHTNESS, 1, smoothstep(0.9, 1, rampU));
     shade = lerp(shade, 1, lit);
+    if (toonShadow.x > 0.5) {
+        float3 cast = rampMap.SampleLevel(linearClamp, float2(0, 1 - rampV), 0).rgb;
+        shade = lerp(cast * GIMI_SHADOW_BRIGHTNESS, shade, occlusion);
+    }
+    lit *= occlusion;
 
     // Light map red at 0.9 and above marks metal, drawn from a view-space matcap with a sharp highlight, both
     // dimmed in shadow, with HoyoToon's default metal values or the character's.
@@ -822,29 +818,26 @@ float3 gimiToon(VSOut i, float3 n, float3 v, float3 albedo, float emissionMask) 
     float3 halfDirection = l + v;
     halfDirection *= rsqrt(max(dot(halfDirection, halfDirection), 1e-6));
     float NoH = max(dot(n, halfDirection), 0.001);
-    float metal = step(0.89, lightTexel.r) * step(0.5, metalEnabled);
+    float metal = step(0.9, lightTexel.r) * step(0.5, metalEnabled);
     float2 matcap = normalize(mul((float3x3)view, n)).xy * 0.5 + 0.5;
     float metalTexel = metalMap.SampleLevel(linearClamp, float2(matcap.x, 1 - matcap.y), 0).r;
     metalTexel = saturate(metalTexel * metalDark.w);
-    float3 metalSpecular = saturate(pow(NoH, metalLight.w) * metalShadow.w) * lightTexel.r *
+    float3 metalSpecular = saturate(pow(NoH, metalLight.w) * metalShadow.w) * lightTexel.b *
                            lerp(metalSpecularColor.w, 1, lit) * metalSpecularColor.rgb;
     float3 metalColor = albedo * lerp(metalDark.rgb, metalLight.rgb, metalTexel) * lerp(metalShadow.rgb, 1, lit);
 
-    // Hair keeps more of its base colour in the highlight than cloth.
+    // Light map B cuts out a constant-strength highlight. The lobe controls its shape only.
     float3 specularColor = GIMI_SPECULAR;
     float shininess = 10;
     if (values) {
-        uint id = gimiMaterialIndex(lightTexel.a);
         specularColor = character[id].rgb * character[5 + id].w * characterScale;
         shininess = character[id].w;
     }
     float term = pow(NoH, shininess);
-    float3 specular = toonStep(1.015 - lightTexel.b, term) * term * lightTexel.r * specularColor * 0.5;
-    float tintWeight = (flags & FLAG_HAIR) != 0 ? 0.35 : 0.1;
-    specular *= lerp(1, albedo, tintWeight) * lerp(0.35, 1, lit);
+    float3 specular = toonStep(1 - lightTexel.b, term) * lightTexel.r * specularColor * occlusion;
     // The metal material has its own shadow tint and specular attenuation.
     float3 surface = albedo * shade + specular * (1 - face);
-    float3 toon = lerp(surface, metalColor + 0.5 * metalSpecular, metal * (1 - face)) * GIMI_BRIGHTNESS;
+    float3 toon = lerp(surface, metalColor + metalSpecular, metal * (1 - face)) * GIMI_BRIGHTNESS;
 
     // Soften the directional bias when the light aligns with the view.
     float3 rimDirection = l - v;
@@ -885,10 +878,10 @@ float3 srmiToon(VSOut i, float3 n, float3 v, float3 albedo) {
     float band = smoothstep(SRMI_LIGHT_AREA - 0.17, SRMI_LIGHT_AREA - 0.045, rate) * (1 - lit);
 
     if (face > 0.5) {
-        float2 faceLight = toonFaceLight(mul((float3x3)world, faceForward.xyz), l);
+        float2 faceLight = toonFaceLight();
         if ((flags & FLAG_LIGHT_MAP) != 0) {
             float2 faceUV = i.uv;
-            if (faceLight.y > 0.5) faceUV.x = 1 - faceUV.x;
+            if (faceLight.y >= 0) faceUV.x = 1 - faceUV.x;
             float threshold = lightMap.Sample(linearWrap, faceUV).a;
             lit = toonStep(1 - threshold, faceLight.x * 0.5 + 0.5);
         } else {
@@ -946,7 +939,7 @@ float toonOcclusion(VSOut i) {
 
 // HoyoToon's ZZZ material defaults for a mod without a character's material values, which mods do not ship.
 // Metallic is 1 so the light map's green marks metal, as the game's metal materials set it.
-static const float ZZMI_ALBEDO_SMOOTHNESS = 0.05;
+static const float ZZMI_ALBEDO_SMOOTHNESS = 0.1;
 static const float ZZMI_METALLIC = 1;
 static const float ZZMI_GLOSSINESS = 0.5;
 static const float ZZMI_TOON_SPECULAR = 0.01;
@@ -960,84 +953,84 @@ static const float4 ZZMI_NEUTRAL_MATERIAL = float4(1, 0, 0, 1);
 static const float4 ZZMI_NEUTRAL_DATA = float4(0.5, 0.5, 0.5, 1);
 static const float4 ZZMI_NEUTRAL_COLOR = float4(0.5, 0.5, 0, 1);
 
-// HoyoToon's colour normalization: pulls a shadow colour toward its own hue at full brightness.
-float3 zzmiNormalizeColor(float3 color) {
-    color += 6e-5;
-    float average = (color.r + color.g + color.b) / 3;
-    return saturate(color / average) * 0.56275 + color * 0.43725;
-}
-
-// HoyoToon's ZZZ material ID, 1 to 5 as 0 to 4, from the light map's red.
 uint zzmiMaterialIndex(float red) {
     return red >= 0.8 ? 0 : red >= 0.6 ? 1 : red >= 0.4 ? 2 : red >= 0.2 ? 3 : 4;
 }
 
-// HoyoToon reads a face's material ID from the low two bits of the vertex colour's blue instead of a light map, and
-// gives a face only the first three materials' colours.
 uint zzmiFaceMaterialIndex(float blue) {
     return min((uint)(blue * 255 + 0.5) & 3, 2);
 }
 
-// HoyoToon's body shadow: the shadow value runs from -3 to 3 and splits into deep shadow, shadow, shallow,
-// transition, subsurface, front and lit bands, each with its tint.
-float3 zzmiShadowTint(float shade, float3 shadowColor, float3 shallowColor) {
-    const float smoothness = ZZMI_ALBEDO_SMOOTHNESS;
-    float k = 3 / (2 - 3 * smoothness);
-    float shallowEdge = 0.5 * smoothness - 0.3333;
-    float litEdge = 1.5 * smoothness + 0.3333;
-    float p = (shade + 0.3333) / smoothness + 0.5;
-    float q = (shade - 0.3333) / smoothness + 0.5;
-    float r = q - 1;
-    float deep = saturate(1 - (shade + 1) * k);
-    float shadow = saturate(min(1 - p, (shade + 1) * k));
-    float shallow = saturate(min(p, 1 - (shade - shallowEdge) * k));
-    float transition = saturate(min(1 - q, (shade - shallowEdge) * k));
-    float middle = saturate(min(1 - r, q));
-    float front = saturate(min(r, 1 - (shade - litEdge) * k));
-    float lit = saturate((shade - litEdge) * k);
-    shadowColor = zzmiNormalizeColor(shadowColor);
-    shallowColor = zzmiNormalizeColor(shallowColor);
-    float3 tint = float3(0.850980, 0.780392, 0.772549) * shadowColor * (deep + shadow) +
-                  float3(0.874510, 0.8, 0.792157) * shallowColor * shallow +
-                  float3(0.956863, 0.960784, 0.901961) * shallowColor * transition +
-                  float3(1.0, 0.996078, 0.929412) * front + float3(1.0, 0.948171, 0.929412) * middle + lit;
-    return saturate(tint);
+// HJT's ZZZ lighting preset. The cast shadow selects the shadow band independently of the normal bias.
+static const float3 ZZMI_SUN = float3(0.75473, 0.80521, 0.85);
+static const float3 ZZMI_AMBIENT = float3(0.18039, 0.19216, 0.2);
+static const float3 ZZMI_FRONT = float3(1, 0.97453, 0.87264);
+static const float3 ZZMI_SSS = float3(1, 0.82311, 0.78774);
+static const float3 ZZMI_SHADOW = float3(0.75102, 0.72245, 0.8);
+
+float3 zzmiBodyTint(float shade, float3 shadowColor, float3 shallowColor) {
+    const float w = ZZMI_ALBEDO_SMOOTHNESS;
+    float3 fade = (3 * shade + float3(3, 1 - 1.5 * w, -1 - 4.5 * w)) / (2 - 3 * w);
+    float shallow = (shade + 0.3333) / w + 0.5;
+    float front = (shade - 0.3333) / w + 0.5;
+    float3 dark = float3(0.67663, 0.63587, 0.75) * saturate(1 - fade.x)
+                + ZZMI_SHADOW * saturate(min(1 - shallow, fade.x));
+    float3 mid = float3(0.8, 0.68, 0.72138) * saturate(min(shallow, 1 - fade.y))
+               + float3(1, 0.9, 0.935) * saturate(min(1 - front, fade.y));
+    float3 bright = ZZMI_SSS * saturate(1 - abs(front - 1))
+                  + ZZMI_FRONT * saturate(min(front - 1, 1 - fade.z)) + saturate(fade.z);
+    return dark * shadowColor + mid * shallowColor + bright;
 }
 
-// HoyoToon's toon GGX on the shaded colour, or on hair a highlight band that the specular mask cuts from the
-// half-Lambert of the half vector. material holds the specular intensity, glossiness, metallic and toon specular,
-// and tint the specular colour.
-float3 zzmiSpecular(float3 color, float3 n, float3 l, float3 v, float4 lightTexel, float smoothness, float shade,
-                    bool hair, float4 material, float3 tint) {
-    float NoL = dot(n, l);
-    float lambert = saturate(NoL);
-    float luminance = dot(color, float3(0.29, 0.6, 0.11)) * 0.2875 + 1.4375;
-    float3 contrast = pow(color, lerp(luminance, 1, 0.5 * (NoL * 0.5 + 0.5) + 0.5 * lambert));
-    float3 surface = lerp(color, contrast, 0.5);
-    surface = lerp(surface, contrast, lambert);
-    float3 f0 = lerp(0.04, surface, material.z * lightTexel.g);
+// Red encodes the face boundary, green its softness. Only the middle range of green mirrors with the light.
+float3 zzmiFaceTint(float2 uv, float4 plain, float3 shadowColor, float3 bodyTint, bool faceSkin) {
+    float2 light = toonFaceLight();
+    float side = abs(light.y);
+    float angle = atan2(side, light.x + 0.5 * side) / PI;
+    if (light.y >= 0) uv.x = 1 - uv.x;
+    float4 sdf = dataMap.Sample(linearWrap, uv);
+    float green = sdf.g > 0.4 && sdf.g < 0.95 ? sdf.g : plain.g;
+    float width = lerp(ZZMI_ALBEDO_SMOOTHNESS, 0.025, saturate((green - 0.5) * 2.5));
+    if (green < 0.4 || green > 0.95) width = 0;
+    float edge = 0.6 + (sdf.r * 1.2 - 0.6) / (1 + 4 * width);
+    width = max(width, max(fwidth(edge), 0.0001));
+    float distance = edge - angle;
+    float shadow = saturate(1 - distance / width);
+    float sss = saturate(1 - abs(distance / width - 1));
+    float lit = saturate((distance - 2 * width) * 8);
+    float front = saturate(1 - shadow - sss - lit);
+    float3 tint = shadowColor * ZZMI_SHADOW * shadow + ZZMI_SSS * sss + ZZMI_FRONT * front + lit;
+    return lerp(bodyTint, tint, faceSkin ? sdf.a : 1);
+}
 
-    float roughness = 1 - smoothness * material.y;
-    float a = roughness * roughness;
-    float3 halfDirection = normalize(l + v);
+float3 zzmiCloth(float3 albedo, float NoL, float geometryNoL, bool flat) {
+    float luminance = dot(albedo, float3(0.29, 0.6, 0.11));
+    if (flat) return pow(albedo, 1 + 0.4 * luminance) * (1.05 - 0.05 * luminance);
+    float detail = saturate(1 - 3 * (geometryNoL - NoL));
+    float k = lerp((NoL * 0.5 + 0.5) * saturate(2 * detail * sqrt(detail)), saturate(NoL), 0.5);
+    float3 contrast = pow(saturate(albedo), lerp(1.4375 + 0.2875 * luminance, 1, k));
+    return lerp(albedo, contrast, 0.5 + 0.5 * saturate(geometryNoL));
+}
+
+float zzmiSpecular(float3 n, float3 l, float3 v, float mask, float smoothness, float shade, float toonSpecular) {
+    float3 halfDirection = l + v;
+    halfDirection *= rsqrt(max(dot(halfDirection, halfDirection), 1e-6));
     float NoH = dot(n, halfDirection);
-    float mask = lightTexel.b;
-    if (hair) {
-        float band = saturate(NoH * 0.5 + 0.5) * saturate(shade * 1.5 + 0.5);
-        mask = saturate((lightTexel.b - (1 - band)) / ZZMI_SHAPE_SOFTNESS);
+    float nl = saturate(dot(n, l) * 0.75 + 0.25);
+    float lh = saturate(dot(l, halfDirection) * 0.75 + 0.25);
+    float lh2 = max(0.1, lh * lh);
+    if ((flags & FLAG_HAIR) != 0) {
+        float shape = saturate(shade * 1.5 - 0.5);
+        float band = saturate((mask - 1 + shape * shape * saturate(NoH)) / ZZMI_SHAPE_SOFTNESS);
+        return 100 * nl * min(1, 0.166663 / lh2) * band;
     }
 
-    float wrappedNoL = saturate(NoL * 0.75 + 0.25);
-    float wrappedNoH = saturate(NoH * 0.75 + 0.25);
-    float wrappedLoH = saturate(dot(l, halfDirection) * 0.75 + 0.25);
-    float LoH2 = max(0.1, wrappedLoH * wrappedLoH);
-    float d = wrappedNoH * wrappedNoH * (a * a - 1) + 1.00001;
-    float D = (a * a) / (d * d * LoH2 * (4 * a + 2));
-    float toon = saturate(D - smoothness * material.y) * wrappedNoL / max(1e-5, a);
-    toon = saturate(10 * toon * material.w) * 100;
-    float shaped = min(1, 0.16666 / LoH2) * wrappedNoL * 100;
-    float lobe = hair ? shaped : toon;
-    return lobe * 0.5 * material.x * 10 * mask * f0 * color * tint;
+    float nh = saturate(NoH * 0.75 + 0.25);
+    float a = (1 - smoothness) * (1 - smoothness);
+    float d = nh * nh * (a * a - 1) + 1.00001;
+    float distribution = a * a / (d * d * lh2 * (4 * a + 2));
+    float lobe = saturate(distribution - smoothness) * nl / max(1e-5, a);
+    return 100 * saturate(10 * lobe * toonSpecular) * mask;
 }
 
 // HoyoToon's fresnel rim: brighter toward the camera-facing light and on upward normals, wider off skin, tinted by
@@ -1065,134 +1058,140 @@ float3 zzmiRim(float3 n, float3 v, float3 l, bool skin) {
     return rim * sun;
 }
 
-// zzmiToon is HoyoToon's Zenless Zone Zero shading in its order: the banded shadow tint over the albedo, specular,
-// rim, then emission. The face reads its SDF from its normal map, at the second UV set unless the vertex colour's
-// face flag says otherwise.
-float3 zzmiToon(VSOut i, float3 n, float3 v, float3 albedo) {
+float3 zzmiToon(VSOut i, float3 n, float3 geometryNormal, float3 v, float3 albedo) {
     float3 l = toonLight.xyz;
     float4 lightTexel = (flags & FLAG_LIGHT_MAP) != 0 ? lightMap.Sample(linearWrap, i.uv) : ZZMI_NEUTRAL_LIGHT;
     float4 materialTexel = (flags & FLAG_MATERIAL_MAP) != 0 ? materialMap.Sample(linearWrap, i.uv)
-                                                              : ZZMI_NEUTRAL_MATERIAL;
-    float4 normalData = (flags & FLAG_DATA_MAP) != 0 ? dataMap.Sample(linearWrap, i.uv) : ZZMI_NEUTRAL_DATA;
+                                                            : ZZMI_NEUTRAL_MATERIAL;
     bool vertexColors = (flags & FLAG_VERTEX_COLOR) != 0;
     float4 vertexColor = vertexColors ? i.color : ZZMI_NEUTRAL_COLOR;
+    uint tags = (uint)(vertexColor.b * 255 + 0.5);
     bool face = (flags & FLAG_FACE) != 0;
-    bool skin = 4 - floor(4.5 * lightTexel.r) < 0.5;
-    float occlusion = toonOcclusion(i);
-    float NoL = dot(n, l);
-
-    // The normal map's blue biases the shadow: 0.5 is neutral.
-    float shade = (normalData.b * occlusion * 2 - 1) * 2 + NoL * occlusion;
-    if (face) {
-        // The face SDF turns soft past its threshold; the bands sharpen it again.
-        bool faceSkin = ((uint)(vertexColor.b * 255 + 0.5) & ZZMI_FACE_SURFACE) != 0;
-        float2 faceUV = vertexColors && (flags & FLAG_UV1) != 0 && !faceSkin ? i.uv1 : i.uv;
-        float2 faceLight = toonFaceLight(mul((float3x3)world, faceForward.xyz), l);
-        if (faceLight.y > 0.5) faceUV.x = 1 - faceUV.x;
-        float4 faceMap = (flags & FLAG_DATA_MAP) != 0 ? dataMap.Sample(linearWrap, faceUV) : ZZMI_NEUTRAL_DATA;
-        float threshold = 0.5 - 0.5 * faceLight.x;
-        float faceAO = faceSkin ? faceMap.a : 1;
-        float faceLit = smoothstep(threshold - 0.5, threshold + 0.5, faceMap.r * 0.9 + 0.1) * faceAO;
-        shade = (faceLit * 2 - 1) * occlusion;
-    }
-
+    bool flat = (tags & ZZMI_FLAT) != 0;
+    bool faceSkin = (tags & ZZMI_FACE_SURFACE) != 0;
+    float2 uv = face && vertexColors && (flags & FLAG_UV1) != 0 && !faceSkin ? i.uv1 : i.uv;
+    float4 normalData = (flags & FLAG_DATA_MAP) != 0 ? dataMap.Sample(linearWrap, uv) : ZZMI_NEUTRAL_DATA;
     uint id = face ? zzmiFaceMaterialIndex(vertexColor.b) : zzmiMaterialIndex(lightTexel.r);
+    bool skin = face || id == 0;
     float3 shadowColor = (characterUse & CHARACTER_SHADOW) != 0 ? character[id].rgb : ZZMI_SHADOW_BRIGHTNESS;
     float3 shallowColor = (characterUse & CHARACTER_SHALLOW) != 0 ? character[5 + id].rgb : ZZMI_SHALLOW_BRIGHTNESS;
-    float3 color = saturate(albedo * zzmiShadowTint(shade, shadowColor, shallowColor));
-    float4 specularMaterial = float4(ZZMI_SPECULAR_INTENSITY, ZZMI_GLOSSINESS, ZZMI_METALLIC, ZZMI_TOON_SPECULAR);
-    float3 specularTint = 1;
-    if ((characterUse & CHARACTER_VALUES) != 0) {
-        specularMaterial = float4(character[20].x * characterScale, character[20].yz, character[id].w);
-        specularTint = character[10 + id].rgb;
-    }
-    float3 specular = zzmiSpecular(color, n, l, v, lightTexel, materialTexel.g, shade, (flags & FLAG_HAIR) != 0,
-                                   specularMaterial, specularTint);
-    color += face ? 0 : specular * (skin ? 0.1 : 1);
 
-    // The normal-based silhouette band also lights the folds inside an open mouth, where there is no silhouette.
+    float NoL = dot(n, l);
+    float height = saturate(n.y + 1.5 - 0.5 * min(3 * l.y, 1));
+    float heightBlend = vertexColors && !flat ? vertexColor.a : 0;
+    float shade = lerp(NoL, (NoL + 1) * height - 1, heightBlend) + normalData.b * 4 - 2;
+    float3 tint = zzmiBodyTint(shade, shadowColor, shallowColor);
+    if (face && (flags & FLAG_DATA_MAP) != 0) {
+        tint = zzmiFaceTint(uv, normalData, shadowColor, tint, faceSkin);
+    }
+    float visibility = lerp(1, saturate(4 * toonOcclusion(i)), 0.8 * smoothstep(0.05, 0.35, NoL));
+    float3 light = ZZMI_SUN * lerp(ZZMI_SHADOW * shadowColor, tint, visibility);
+    float3 base = skin ? albedo : zzmiCloth(albedo, NoL, dot(geometryNormal, l), flat);
+    float3 color = light * base + ZZMI_AMBIENT * albedo;
+    if (!face) {
+        bool values = (characterUse & CHARACTER_VALUES) != 0;
+        float intensity = values ? character[20].x * characterScale : ZZMI_SPECULAR_INTENSITY;
+        float smoothness = materialTexel.g * (values ? character[20].y : ZZMI_GLOSSINESS);
+        float metal = lightTexel.g * (values ? character[20].z : ZZMI_METALLIC);
+        float toonSpecular = values ? character[id].w : ZZMI_TOON_SPECULAR;
+        float3 specularTint = values ? character[10 + id].rgb : 1;
+        float lobe = zzmiSpecular(n, l, v, lightTexel.b, smoothness, shade, toonSpecular);
+        color *= 1 - 0.96 * metal;
+        color += light * lerp(0.04, base, metal) * specularTint * (lobe * intensity * visibility);
+    }
+
     float rimStrength = (1 - i.zzmiMouthInterior) * ZZMI_RIM_STRENGTH;
     color += zzmiRim(n, v, l, skin) * rimStrength * toonSilhouetteBand(i, v, 4) * saturate(NoL * 10);
-
-    // The material map's blue above 0.2 marks emission; below it is the matcap mask, and the game's matcaps are not
-    // in mods.
     return color + albedo * saturate((materialTexel.b - 0.2) * 1.25) * ZZMI_EMISSION;
 }
 
-// HoyoToon's WuWa material defaults; the game's shadow ramp and matcaps are not in mods, so the ramp is HoyoToon's
-// white default and the matcap is left out.
-static const float3 WWMI_SKIN_SUBSURFACE = float3(0.9387, 0.6038, 0.4072);
-
-// HoyoToon's base shadow: N.L past the front offset steps over the shadow width, is cut by the light map's mask and
-// then sharpened, so unmasked shade keeps half the lit colour.
-float wwmiShadowArea(float NoL, float mask) {
-    float area = smoothstep(WWMI_SHADOW_PROCESS, WWMI_SHADOW_PROCESS + saturate(WWMI_SHADOW_WIDTH + 0.25), NoL + 0.4);
-    return saturate(saturate(area * mask) * 4.99999905 + 0.5);
+// The V1 normal map packs metal in B and roughness in A. V2 moves metal to TypeMask G.
+float3 wwmiSpecular(float3 albedo, float NoH, float mask, float4 normalData, float4 typeMask) {
+    float metal = wwmiFTM != 0 ? saturate(typeMask.g / 0.9) : step(0.85, normalData.b);
+    float rough = saturate(normalData.a / (wwmiFTM != 0 ? 0.9 : 1));
+    float gloss = 1 - pow(rough, 0.1);
+    float lobe = pow(NoH, 1 + 999 * gloss);
+    float3 f0 = lerp(0.04, albedo, metal);
+    float energy = 0.1 + 19.9 * gloss;
+    return f0 * (energy * lobe * mask);
 }
 
-// HoyoToon's base specular: a Blinn-Phong lobe of power 1 kept only above 0.1, where the normal map's blue reaches
-// 0.5, plus a quarter-strength step where it stays at or below 0.85, tinted by the albedo and removed on metal.
-float3 wwmiSpecular(float3 albedo, float3 n, float3 halfDirection, float mask, float4 normalData, float nonSkin) {
-    float lobe = max(dot(n, halfDirection), 0);
-    lobe = max(lobe * lobe * step(0.1, lobe) * step(0.1, mask), 0.001);
-    float first = saturate(lobe * step(0.5, normalData.b));
-    float second = step(0.1, saturate(lobe * step(normalData.b, 0.85) * nonSkin));
-    float specular = saturate(first + second * 0.25);
-    return specular * pow(albedo, lerp(0.5, 2, normalData.b)) * (1 - normalData.a);
-}
-
-// wwmiToon is HoyoToon's Wuthering Waves shading in its order: the rim over the albedo, the shadow, then specular.
-// The light map holds the shadow mask in G, read from R in one-channel containers, and the face SDF in A; the normal
-// map holds the specular mask in B and metal in A. HoyoToon leaves bump mapping off, so n is the interpolated
-// normal.
-float3 wwmiToon(VSOut i, float3 n, float3 v, float3 albedo) {
+float3 wwmiToon(VSOut i, float3 n, float3 v, float3 albedo, float diffuseAlpha) {
     float3 l = toonLight.xyz;
-    float4 lightTexel = (flags & FLAG_LIGHT_MAP) != 0 ? lightMap.Sample(linearWrap, i.uv) : 1;
-    float4 normalData = (flags & FLAG_DATA_MAP) != 0 ? dataMap.Sample(linearWrap, i.uv) : float4(0.5, 0.5, 1, 1);
+    bool face = (flags & FLAG_FACE) != 0;
+    bool hair = (flags & FLAG_HAIR) != 0;
     bool packed = (flags & FLAG_PACKED_MASK) != 0;
-    float mask = (flags & FLAG_LIGHT_BC4) != 0 ? lightTexel.r : lightTexel.g;
-    if ((flags & FLAG_LIGHT_SIGNED) != 0) mask = mask * 0.5 + 0.5;
-    float occlusion = toonOcclusion(i);
+    float4 typeMask = (flags & FLAG_MATERIAL_MAP) != 0 ? materialMap.Sample(linearWrap, i.uv) : 0;
     float NoL = dot(n, l);
-    float shadowArea = wwmiShadowArea(NoL * occlusion, mask);
-    float3 skinType = float3(0, 0, 1);
-    if ((flags & FLAG_MATERIAL_MAP) != 0) {
-        float id = materialMap.Sample(linearWrap, i.uv).r;
-        skinType = float3(id > 0.9 ? 1 : 0, id > 0.5 && id <= 0.9 ? 1 : 0, id <= 0.5 ? 1 : 0);
-    }
-    float3 shadowColor = lerp(lerp(WWMI_SHADOW_BRIGHTNESS, WWMI_SKIN_SUBSURFACE, skinType.x), 1, 0.3);
-    float3 halfDirection = normalize(l + v);
-    float3 specular = wwmiSpecular(albedo, n, halfDirection, mask, normalData, skinType.z) * WWMI_SPECULAR;
+    float NoV = saturate(dot(n, v));
+    float halfLambert = NoL * 0.5 + 0.5;
+    float3 halfDirection = l + v;
+    float NoH = saturate(dot(n, halfDirection) * rsqrt(max(dot(halfDirection, halfDirection), 1e-6)));
+    float width = WWMI_SHADOW_WIDTH;
+    float lit, rampU;
+    float3 specular = 0;
+    bool skin = face || (!hair && wwmiFTM == 0 && typeMask.r > 0.9);
 
-    if ((flags & FLAG_FACE) != 0) {
-        float2 faceLight = toonFaceLight(mul((float3x3)world, faceForward.xyz), l);
-        float faceLit = smoothstep(-0.35, -0.15, faceLight.x);
+    if (face) {
+        float2 light = toonFaceLight();
         if (packed) {
-            float2 faceUV = i.uv;
-            if (faceLight.y > 0.5) faceUV.x = 1 - faceUV.x;
-            float sdf = lightMap.Sample(linearWrap, faceUV).a;
-            float edge = 0.5 - faceLight.x * 0.5;
-            faceLit = smoothstep(edge - 0.05, edge + 0.05, sdf) * step(-0.5, faceLight.x);
+            float2 uv = i.uv;
+            if (light.y >= 0) uv.x = 1 - uv.x;
+            float4 sdf = lightMap.Sample(linearWrap, uv);
+            // FaceLogic uses two edges: R/A for the hard band, B for the continuous ramp coordinate.
+            float angle = light.x * 0.5 + 0.5;
+            lit = toonStep(WWMI_SHADOW_PROCESS, (angle + 0.5 * (sdf.r + sdf.a)) * 0.5, width);
+            rampU = saturate((angle + pow(sdf.b, 1.5)) * 0.5 + 0.5 - WWMI_SHADOW_PROCESS);
+        } else {
+            lit = smoothstep(-0.35, -0.15, light.x);
+            rampU = lit;
         }
-        shadowArea = saturate(faceLit * occlusion + 0.5);
-        shadowColor = lerp(WWMI_SKIN_SUBSURFACE, 1, 0.3);
-        specular = 0;
-    } else if ((flags & FLAG_HAIR) != 0 && packed) {
-        float offset = pow(smoothstep(0.1, 1, lightTexel.g), 0.56) * 0.42;
-        float hairShadow = NoL * occlusion * 0.5 + 0.5 + offset;
-        shadowArea = smoothstep(WWMI_SHADOW_PROCESS - WWMI_SHADOW_WIDTH, WWMI_SHADOW_PROCESS + WWMI_SHADOW_WIDTH,
-                                hairShadow + 0.1) * step(0.05, lightTexel.g);
-        shadowColor = lerp(saturate(0.5 + float3(0.090033, 0.168722, 0.193576)), WWMI_SKIN_SUBSURFACE, skinType.x);
-        shadowColor = sqrt(sqrt(shadowColor));
-        float NoH = saturate(dot(n, halfDirection));
-        float highlight = (max(lightTexel.r, 1 - NoH) - (1 - NoH)) / max(0.0001, NoH);
-        specular = highlight * NoH * 0.2 * WWMI_SPECULAR;
+    } else {
+        float4 lightTexel = (flags & FLAG_LIGHT_MAP) != 0 ? lightMap.Sample(linearWrap, i.uv) : 1;
+        float mask = (flags & FLAG_LIGHT_BC4) != 0 ? lightTexel.r : lightTexel.g;
+        if ((flags & FLAG_LIGHT_SIGNED) != 0) mask = mask * 0.5 + 0.5;
+        // V2SolidShadowX divides the baked coverage by an additional solid shadow threshold of 0.2.
+        float coverage = saturate(diffuseAlpha * (wwmiFTM != 0 ? 10 : 2));
+        if (hair && packed) {
+            float boost = smoothstep(0.2, 1, mask);
+            float hairLight = halfLambert + 0.42 * boost;
+            coverage *= saturate(mask / 0.2);
+            lit = toonStep(WWMI_SHADOW_PROCESS, hairLight, width) * coverage;
+            rampU = 0;
+            specular = 0.1 * saturate(lightTexel.r + NoV - 1) * lit;
+        } else {
+            // LightMask shifts the terminator toward the viewer on grazing surfaces.
+            float offset = (0.15 + 0.25 * dot(l, v) * (1 - abs(v.y))) * (1 - NoV);
+            float edge = WWMI_SHADOW_PROCESS + offset;
+            coverage *= mask;
+            lit = toonStep(edge, halfLambert, width) * coverage;
+            rampU = saturate(halfLambert + 0.5 - edge);
+            rampU = lerp(min(rampU, 0.4), rampU, coverage);
+            if ((flags & FLAG_DATA_MAP) != 0 && (flags & FLAG_EYE) == 0) {
+                float4 normalData = dataMap.Sample(linearWrap, i.uv);
+                specular = wwmiSpecular(albedo, NoH, lit * halfLambert, normalData, typeMask);
+            }
+        }
     }
 
-    // HoyoToon's rim covers the band whose depth steps away past the silhouette, on the lit side.
-    float3 rim = WWMI_RIM_STRENGTH * toonSilhouetteBand(i, v, 4) * smoothstep(0, 0.5, saturate(NoL));
-    float3 color = albedo + rim;
-    return lerp(color * shadowColor, color, shadowArea) + specular;
+    float visibility = toonOcclusion(i);
+    lit *= visibility;
+    float3 subsurface = skin ? float3(0.9387, 0.6038, 0.4072) : 1;
+    if (skin && (flags & FLAG_RAMP_MAP) != 0) {
+        // Original textures arrive bottom-up. The skin row is the first of five in viewer texture space.
+        float3 ramp = srgbToLinear(rampMap.SampleLevel(linearClamp, float2(rampU * visibility, 0.1), 0).rgb);
+        subsurface = lerp(subsurface, ramp, typeMask.g);
+    }
+    float3 shadow = lerp(WWMI_SHADOW_BRIGHTNESS, 1, 0.3) * lerp(1, subsurface, 0.5);
+    float3 color = albedo * lerp(shadow, 1, lit);
+
+    // Resonance Toolkit's Rim and DarknessBoost preserve the material colour at the silhouette.
+    float facing = smoothstep(-0.2, 0, NoL);
+    float denom = 1 + 0.8 * NoH * NoH;
+    float rimLobe = (1 - dot(l, v)) * (1.12 * facing + 0.08) + 0.3 * facing / (PI * denom * denom);
+    float3 rimTint = albedo * (1.5 - 1.4 * smoothstep(0, 0.833, albedo));
+    float3 rim = 4 * rimTint * rimLobe * toonSilhouetteBand(i, v, 4);
+    return color + visibility * (specular * WWMI_SPECULAR + rim * WWMI_RIM_STRENGTH);
 }
 
 static const float EFMI_FACE_OUTLINE_DEPTH_OFFSET = 0.0236;
@@ -1516,10 +1515,11 @@ float4 shadeSurface(VSOut i, bool front) {
     float4 albedo = 1;
     // The emission mask is the texture's own alpha, before the inversion for maps that store opacity inverted.
     float emissionMask = 1;
+    float diffuseAlpha = 1;
     if ((flags & FLAG_DIFFUSE) != 0) {
         float4 c = decodeDiffuse(i.uv);
         emissionMask = c.a;
-        if ((flags & FLAG_INVERT_ALPHA) != 0) c.a = 1 - c.a;
+        diffuseAlpha = (flags & FLAG_INVERT_ALPHA) != 0 ? 1 - c.a : c.a;
         if ((flags & FLAG_COVERAGE) != 0) {
             albedo = float4(0.02, 0.02, 0.02, c.r);
         } else {
@@ -1555,8 +1555,8 @@ float4 shadeSurface(VSOut i, bool front) {
     if (mode != 0) {
         float3 toon;
         if (mode == TOON_SRMI) toon = srmiToon(i, n, v, albedo.rgb);
-        else if (mode == TOON_ZZMI) toon = zzmiToon(i, n, v, albedo.rgb);
-        else if (mode == TOON_WWMI) toon = wwmiToon(i, geometryNormal, v, albedo.rgb);
+        else if (mode == TOON_ZZMI) toon = zzmiToon(i, n, geometryNormal, v, albedo.rgb);
+        else if (mode == TOON_WWMI) toon = wwmiToon(i, n, v, albedo.rgb, diffuseAlpha);
         else if (mode == TOON_EFMI) toon = efmiToon(i, n, geometryNormal, v, albedo.rgb, emissionMask);
         else toon = gimiToon(i, n, v, albedo.rgb, (flags & FLAG_COVERAGE) != 0 ? albedo.a : emissionMask);
         toon = applyMatCaps(toon, n, i.uv);
@@ -1661,11 +1661,12 @@ OutlineOut zzmiOutline(VSIn i) {
     return o;
 }
 
-// HoyoToon's WuWa hull: it extrudes in view space along the smoothed normal by a fixed width.
+// WuWa meshes can be in centimetres or metres. Limit the projected shell in pixels.
 OutlineOut wwmiOutline(VSIn i) {
     float4 viewPos = mul(view, mul(world, float4(i.pos, 1)));
     OutlineOut o = outlineBase(i, viewPos);
-    viewPos.xyz += outlineViewNormal(i) * 0.00055 * WWMI_OUTLINE_WIDTH;
+    float pixel = 2 * abs(viewPos.z) / max(proj[1][1] * viewport.w, 1);
+    viewPos.xy += outlineViewNormal(i).xy * pixel * clamp(viewport.w / 1080, 0.65, 2) * WWMI_OUTLINE_WIDTH;
     o.pos = mul(proj, viewPos);
     return o;
 }
@@ -1781,6 +1782,7 @@ float4 ps_outline(OutlineOut i) : SV_Target {
     // The hull past the silhouette faces sideways. Its far side faces away and is only visible through
     // openings such as a missing face.
     if (i.facing < -0.5 || i.width < 0.05) discard;
+    if (cutout(i.uv, i.uv1)) discard;
     float3 albedo = 1;
     if ((flags & FLAG_DIFFUSE) != 0) {
         albedo = decodeDiffuse(i.uv).rgb;
@@ -1788,7 +1790,6 @@ float4 ps_outline(OutlineOut i) : SV_Target {
     }
     uint mode = toonMode();
     if (mode == TOON_EFMI) {
-        if (cutout(i.uv, i.uv1)) discard;
         float3 outline = efmiOutlineColor(i, albedo * tint.rgb);
         return float4(linearToSrgb(efmiToneMap(outline)), 1);
     }
@@ -1799,12 +1800,14 @@ float4 ps_outline(OutlineOut i) : SV_Target {
         : mode == TOON_ZZMI ? ZZMI_NEUTRAL_LIGHT : 0;
     float3 tint = GIMI_OUTLINE_COLOR;
     if (mode == TOON_ZZMI) {
-        // The albedo under a dimmed outline tint, darker on the side away from the light.
         float NoL = dot(i.normal, i.normal) > 1e-10 ? saturate(dot(normalize(i.normal), toonLight.xyz)) : 1;
         float3 brightness = ZZMI_OUTLINE_BRIGHTNESS;
         uint id = (flags & FLAG_FACE) != 0 ? zzmiFaceMaterialIndex(i.material) : zzmiMaterialIndex(lightTexel.r);
         if (characterOutline) brightness = pow(character[15 + id].rgb * 0.5, 1.5);
-        tint = lerp(0.01, 1, NoL * 0.5 + 0.5) * brightness;
+        float value = max(albedo.r, max(albedo.g, albedo.b));
+        float saturation = 1 - min(albedo.r, min(albedo.g, albedo.b)) / max(value, 1e-5);
+        float light = 0.7 + 0.3 * saturate((NoL - 0.28) * 10);
+        tint = brightness * (1 + 0.3333 * (saturation - value)) * (ZZMI_SHADOW * ZZMI_SUN * light + ZZMI_AMBIENT);
     } else if (mode == TOON_WWMI) {
         tint = WWMI_OUTLINE_COLOR;
     } else if (mode == TOON_SRMI) {

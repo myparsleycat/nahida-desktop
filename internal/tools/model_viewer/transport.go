@@ -205,6 +205,7 @@ type ModelViewerTextureTransport struct {
 	InvertAlpha     bool                    `json:"invertAlpha,omitempty"`
 	CoverageMask    bool                    `json:"coverageMask,omitempty"`
 	OutlineMask     bool                    `json:"outlineMask,omitempty"`
+	WWMIFTM         bool                    `json:"wwmiFTM,omitempty"`
 }
 
 // ViewerColorTextureKeys returns diffuse textures that are never bound to a data slot.
