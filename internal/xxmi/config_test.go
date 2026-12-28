@@ -318,6 +318,13 @@ func TestDecodeImporterConfigMovesUnsourcedPinToDefaultSource(t *testing.T) {
 	if err != nil || cfg.PackageVersion != (VersionPin{Pinned: "1.2.2.1"}) {
 		t.Fatalf("pin of the stored source = %+v, err = %v", cfg.PackageVersion, err)
 	}
+
+	cfg, err = decodeImporterConfig(
+		"SRMI", root, `{"schemaVersion":2,"packageSource":"","packageVersion":{"pinned":"2.4.3"}}`,
+	)
+	if err != nil || cfg.PackageSource != "myparsleycat" || cfg.PackageVersion != (VersionPin{Follow: "latest"}) {
+		t.Fatalf("SRMI with an empty source = %q, %+v, err = %v", cfg.PackageSource, cfg.PackageVersion, err)
+	}
 }
 
 func TestImporterSettingsRejectInvalidLaunchFields(t *testing.T) {

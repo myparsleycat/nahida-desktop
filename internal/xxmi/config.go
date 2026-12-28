@@ -277,21 +277,17 @@ func decodeImporterConfig(key, root, stored string) (ImporterConfig, error) {
 		return ImporterConfig{}, err
 	}
 	defaults := cfg
+	cfg.PackageSource = ""
 	if err := json.Unmarshal([]byte(stored), &cfg); err != nil {
 		return ImporterConfig{}, fmt.Errorf("decode importer %s config: %w", key, err)
 	}
 
 	// A config stored before its importer had other package sources takes the default source, while its pin names
 	// a release of the official source.
-	if spec, _ := lookupImporterPackage(key); len(spec.alternatives) > 0 && cfg.PackageVersion.Pinned != "" {
-		var source struct {
-			PackageSource *string `json:"packageSource"`
-		}
-		if err := json.Unmarshal([]byte(stored), &source); err != nil {
-			return ImporterConfig{}, fmt.Errorf("decode importer %s config: %w", key, err)
-		}
-		if source.PackageSource == nil {
-			cfg.PackageVersion = VersionPin{Follow: "latest"}
+	if cfg.PackageSource == "" && defaults.PackageSource != "" {
+		cfg.PackageSource = defaults.PackageSource
+		if cfg.PackageVersion.Pinned != "" {
+			cfg.PackageVersion = defaults.PackageVersion
 		}
 	}
 	if cfg.SchemaVersion != 1 {

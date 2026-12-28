@@ -54,10 +54,22 @@ type importerPackageSpec struct {
 var (
 	importerVersionPattern = regexp.MustCompile(`^global \$version = (\d+)\.*(\d)(\d*)`)
 	wwmiVersionPattern     = regexp.MustCompile(`^global \$wwmi_version = (\d+)\.*(\d)(\d*)`)
-	// forkWWMIVersionPattern reads the fork's revision of an official release from the digits after the official
-	// version, which mods compare against the version they require: 1.221 is revision 1 of 1.2.2.
+	// Forks append revision digits to the official version for numeric comparisons in mods.
+	forkSRMIVersionPattern = regexp.MustCompile(`^global \$version = (\d+)\.(\d)(\d)(\d+)`)
 	forkWWMIVersionPattern = regexp.MustCompile(`^global \$wwmi_version = (\d+)\.(\d)(\d)(\d+)`)
 )
+
+func importerAttestation(key string) *packageAttestation {
+	return &packageAttestation{
+		build: provenance.Build{
+			Repository: "https://github.com/myparsleycat/" + key + "-Package",
+			Workflow:   ".github/workflows/draft-release.yml",
+			Refs:       []string{"refs/heads/main"},
+		},
+		bundleFormat:   key + "-PACKAGE-v%s.sigstore.json",
+		versionSubject: strings.ToLower(key) + "-package-release-version",
+	}
+}
 
 var importerPackages = map[string]importerPackageSpec{
 	"GIMI": {
@@ -76,7 +88,14 @@ var importerPackages = map[string]importerPackageSpec{
 			assetFormat: "SRMI-TEST-PACKAGE-v%s.zip", versionFile: filepath.Join("Core", "SRMI", "main.ini"),
 			versionPattern: importerVersionPattern, publicKey: spectrumPublicKey,
 		},
-		gameExeNames: []string{"StarRail.exe"},
+		alternatives: []importerPackageSource{{
+			id: "myparsleycat", repo: github.Repo{Owner: "myparsleycat", Name: "SRMI-Package"},
+			assetFormat: "SRMI-PACKAGE-v%s.zip", versionFile: filepath.Join("Core", "SRMI", "main.ini"),
+			versionPattern: forkSRMIVersionPattern,
+			attestation:    importerAttestation("SRMI"),
+		}},
+		defaultSource: "myparsleycat",
+		gameExeNames:  []string{"StarRail.exe"},
 	},
 	"WWMI": {
 		key: "WWMI",
@@ -89,15 +108,7 @@ var importerPackages = map[string]importerPackageSpec{
 			id: "myparsleycat", repo: github.Repo{Owner: "myparsleycat", Name: "WWMI-Package"},
 			assetFormat: "WWMI-PACKAGE-v%s.zip", versionFile: filepath.Join("Core", "WWMI", "WuWa-Model-Importer.ini"),
 			versionPattern: forkWWMIVersionPattern, beyondD3D11: true,
-			attestation: &packageAttestation{
-				build: provenance.Build{
-					Repository: "https://github.com/myparsleycat/WWMI-Package",
-					Workflow:   ".github/workflows/draft-release.yml",
-					Refs:       []string{"refs/heads/main"},
-				},
-				bundleFormat:   "WWMI-PACKAGE-v%s.sigstore.json",
-				versionSubject: "wwmi-package-release-version",
-			},
+			attestation: importerAttestation("WWMI"),
 		}},
 		defaultSource: "myparsleycat",
 		gameExeNames:  []string{"Wuthering Waves.exe"},
@@ -141,15 +152,7 @@ var importerPackages = map[string]importerPackageSpec{
 			id: "myparsleycat", repo: github.Repo{Owner: "myparsleycat", Name: "APMI-Package"},
 			assetFormat: "APMI-PACKAGE-v%s.zip", versionFile: filepath.Join("Core", "APMI", "main.ini"),
 			versionPattern: importerVersionPattern,
-			attestation: &packageAttestation{
-				build: provenance.Build{
-					Repository: "https://github.com/myparsleycat/APMI-Package",
-					Workflow:   ".github/workflows/draft-release.yml",
-					Refs:       []string{"refs/heads/main"},
-				},
-				bundleFormat:   "APMI-PACKAGE-v%s.sigstore.json",
-				versionSubject: "apmi-package-release-version",
-			},
+			attestation:    importerAttestation("APMI"),
 		},
 		gameExeNames: []string{"AzurPromilia.exe", "AzurPromiliaJP.exe"},
 		gameLaunches: []string{"Manual", "Nexon", "Direct"},

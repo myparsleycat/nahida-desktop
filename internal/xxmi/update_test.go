@@ -1042,6 +1042,7 @@ func TestLaunchUpdatesAsksOnlyForInstallablePackagesWhenNotifying(t *testing.T) 
 		}
 		cfg.Enabled = true
 		cfg.PackageVersion = VersionPin{Pinned: "1.0.0"}
+		cfg.PackageSource = PackageSources(key)[0]
 		writeInstalledImporterPackage(t, key, cfg.ImporterFolder, "1.0.0")
 		cfg.XXMIVersion = pin
 		if err := x.SaveImporterConfig(ctx, key, cfg); err != nil {

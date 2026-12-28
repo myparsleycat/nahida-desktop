@@ -99,6 +99,22 @@ func TestImporterPackageSelectionRequiresSelectedSource(t *testing.T) {
 	}
 }
 
+func TestSRMIPackageRevision(t *testing.T) {
+	t.Parallel()
+	cfg, err := DefaultImporterConfig("SRMI", t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeInstalledImporterPackage(t, "SRMI", cfg.ImporterFolder, "2.4.3.1")
+	if version := selectedInstalledPackage("SRMI", cfg); version == nil || *version != "2.4.3.1" {
+		t.Fatalf("expected SRMI revision 2.4.3.1 with source %q", cfg.PackageSource)
+	}
+	cfg.PackageSource = "spectrumqt"
+	if selectedInstalledPackage("SRMI", cfg) != nil {
+		t.Fatal("fork revision detected as official SRMI 2.4.31")
+	}
+}
+
 func TestSaveAndLaunchRejectUninstalledPackagePin(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
