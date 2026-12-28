@@ -80,6 +80,23 @@ type ShaderResource struct {
 	Matrices          []ShaderMatrix  `json:"matrices,omitempty"`
 }
 
+type shaderUse struct {
+	Kind    uint8  `json:"kind"`
+	Space   uint32 `json:"space"`
+	Binding uint32 `json:"binding"`
+	Slot    uint32 `json:"slot"`
+	Reads   uint32 `json:"reads"`
+	Outputs uint64 `json:"outputs"`
+}
+
+type shaderSemantics struct {
+	Coordinates uint64 `json:"coordinates"`
+	Branches    uint64 `json:"branches"`
+	Predicates  uint64 `json:"predicates"`
+	Outputs     uint64 `json:"outputs"`
+	Loads       uint32 `json:"loads"`
+}
+
 type shaderRecord struct {
 	Version  int     `json:"version"`
 	ID       uint64  `json:"id"`
@@ -91,6 +108,11 @@ type shaderRecord struct {
 		Inputs         []ShaderField    `json:"inputs"`
 		Outputs        []ShaderField    `json:"outputs"`
 		Resources      []ShaderResource `json:"resources"`
+		Execution      uint64           `json:"execution"`
+		Access         uint64           `json:"access"`
+		TexelAddresses uint64           `json:"texel_addresses"`
+		Uses           []shaderUse      `json:"uses"`
+		Semantics      shaderSemantics  `json:"semantics"`
 		Operations     []uint32         `json:"operations"`
 		Samples        uint32           `json:"samples"`
 		Discards       uint32           `json:"discards"`
@@ -133,11 +155,39 @@ func (idx *Index) shaderRecord(id uint64, stage string, read ReadBuffer) (shader
 	if (*v.Format == 2) != (idx.API == "Vulkan") || (*v.Format == 2) != (record.Entry != "") ||
 		strings.ContainsRune(record.Entry, 0) || len(v.Operations) == 0 ||
 		int(v.Samples) > len(v.Operations) || int(v.Discards) > len(v.Operations) ||
+		v.Execution != 0 && (stage == "ps" || stage == "vs") ||
+		v.TexelAddresses != 0 && *v.Format != 0 ||
+		len(v.Uses) > len(v.Resources) ||
 		v.ResourcesKnown == nil ||
 		v.Inputs == nil ||
 		v.Outputs == nil ||
 		v.Resources == nil {
 		return record, errShaderRecord
+	}
+	s := v.Semantics
+	if (s.Loads != 0) != (s.Coordinates != 0) || int(s.Loads) > len(v.Operations) ||
+		s.Branches != 0 && stage != "vs" || s.Predicates != 0 && v.Discards == 0 ||
+		s.Outputs != 0 && (len(v.Resources) != 0 || v.Discards != 0) {
+		return record, errShaderRecord
+	}
+	if len(v.Uses) != 0 {
+		type binding struct {
+			kind        uint8
+			space, slot uint32
+		}
+		declared := make(map[binding]bool, len(v.Resources))
+		for _, resource := range v.Resources {
+			declared[binding{resource.Kind, resource.Space, resource.Slot}] = true
+		}
+		for _, use := range v.Uses {
+			key := binding{use.Kind, use.Space, use.Binding}
+			if !declared[key] || *v.Format != 2 && (use.Kind != 2 || use.Space != 0 || use.Binding != use.Slot) ||
+				use.Kind != 2 && (use.Reads != 0 || use.Outputs != 0 || use.Kind != 0 && use.Kind != 3) ||
+				int(use.Reads>>16+use.Reads&0xffff) > len(v.Operations) {
+				return record, errShaderRecord
+			}
+			delete(declared, key)
+		}
 	}
 	for i, fields := range [][]ShaderField{v.Inputs, v.Outputs} {
 		for _, field := range fields {
@@ -150,12 +200,13 @@ func (idx *Index) shaderRecord(id uint64, stage string, read ReadBuffer) (shader
 		}
 	}
 	for _, r := range v.Resources {
+		structured := v.Execution != 0 && (r.Kind == 3 || r.Kind == 5)
 		if r.Kind > 5 || r.Dimension > 10 || r.ElementType > 3 || r.TextureType > 3 ||
-			len(r.Members)+len(r.Matrices) > 0 && (*v.Format != 2 || r.Kind != 0) ||
+			len(r.Members)+len(r.Matrices) > 0 && (*v.Format != 2 || r.Kind != 0 && !structured) ||
 			r.SampleCount != 0 && (*v.Format == 2 || r.Kind != 2 || r.Dimension != 6 && r.Dimension != 7) ||
-			(r.Counter || r.Coherent || r.Ordered) && (*v.Format != 1 || r.Kind != 5) ||
+			(r.Counter || r.Coherent || r.Ordered) && (*v.Format == 2 || r.Kind != 5) ||
 			r.Depth && (*v.Format != 2 || r.Kind != 2) ||
-			r.TextureType != 0 && r.Kind != 2 ||
+			r.TextureType != 0 && r.Kind != 2 && r.Kind != 5 ||
 			r.SamplerMode != 0 && r.Kind != 1 {
 			return record, errShaderRecord
 		}

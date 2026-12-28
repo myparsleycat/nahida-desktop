@@ -7,6 +7,26 @@ import (
 	"testing"
 )
 
+func TestShaderExecutionRecord(t *testing.T) {
+	const record = `{"version":1,"id":1,"hash":2,"entry":"","features":{
+		"stage":5,"format":1,"inputs":[],"outputs":[],"operations":[1,2,3],
+		"execution":16850489719359497948,"access":12175529134864766148,
+		"resources_known":true,"resources":[{"kind":5,"dimension":4,"texture_type":1}],
+		"uses":[]}}`
+	idx, err := Parse(t.Context(), strings.NewReader("D3D12: commands in recording order\n000001 Dispatch(1,1,1)\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	idx.Attach("shader-1.sfc", int64(len(record)))
+	read := func(_ File, fn func(io.ReaderAt) error) error {
+		return fn(strings.NewReader(record))
+	}
+	got, err := idx.shaderRecord(1, "cs", read)
+	if err != nil || len(got.Features.Resources) != 1 || got.Features.Resources[0].TextureType != 1 {
+		t.Fatalf("compute record: %+v %v", got, err)
+	}
+}
+
 func TestShaderRecords(t *testing.T) {
 	for format, api := range []string{"D3D11", "D3D12", "Vulkan"} {
 		t.Run(api, func(t *testing.T) {
