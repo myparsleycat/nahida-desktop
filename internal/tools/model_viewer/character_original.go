@@ -557,11 +557,23 @@ func readOriginalPart(
 	if err != nil {
 		return part, err
 	}
-	colors, err := read("COLOR_0", 4, false)
+
+	// HoYoverse character models (format 1) store linear RGB and unmodified alpha in COLOR_1.
+	// Aha's expression tags and Zenless eye map columns use it as an index instead.
+	_, expressionAtlas := part.AhaExpressionAtlas()
+	_, eyeColorMap := part.Textures[zenlessEyeColorSlot]
+	_, hasGameColors := primitive.Attributes["COLOR_1"]
+	useGameColors := doc.Extras.Format == 1 && (game == "GIMI" || game == "SRMI" || game == "ZZMI") &&
+		hasGameColors && !expressionAtlas && !eyeColorMap
+	colorAttribute := "COLOR_0"
+	if useGameColors {
+		colorAttribute = "COLOR_1"
+	}
+	colors, err := read(colorAttribute, 4, false)
 	if err != nil {
 		return part, err
 	}
-	if _, ok := part.AhaExpressionAtlas(); ok {
+	if expressionAtlas {
 		tags, err := read("COLOR_1", 4, false)
 		if err != nil {
 			return part, err
@@ -569,34 +581,15 @@ func readOriginalPart(
 		if len(tags) != 0 && len(tags) != count*4 {
 			return part, errors.New("expression colours differ in length")
 		}
-		// COLOR_1 stores the game vertex colour in linear space. Only the red channel selects a layer.
 		if len(tags) != 0 && len(colors) == count*4 {
 			colors = slices.Clone(colors)
 			for v := range count {
 				colors[v*4] = linearToSRGB(tags[v*4])
 			}
 		}
-	} else if game == "ZZMI" && part.Role == OriginalRoleFace {
-		faceColors, err := read("COLOR_1", 4, false)
-		if err != nil {
-			return part, err
-		}
-		if faceColors != nil {
-			if len(faceColors) != count*4 {
-				return part, errors.New("face colours differ in length")
-			}
-			// The hosted face stores outline widths and material flags as linear RGB in COLOR_1.
-			for v := range count {
-				for channel := range 3 {
-					i := v*4 + channel
-					faceColors[i] = linearToSRGB(faceColors[i])
-				}
-			}
-			colors = faceColors
-		}
 	}
 	var eyeColors []float32
-	if _, ok := part.Textures[zenlessEyeColorSlot]; ok {
+	if eyeColorMap {
 		if eyeColors, err = read("COLOR_1", 4, false); err != nil {
 			return part, err
 		}
@@ -690,6 +683,9 @@ func readOriginalPart(
 	if colors != nil {
 		part.Colors = make([]uint8, len(colors))
 		for i, value := range colors {
+			if useGameColors && i%4 != 3 {
+				value = linearToSRGB(value)
+			}
 			part.Colors[i] = uint8(math.Round(float64(min(max(value, 0), 1)) * 255))
 		}
 	}

@@ -31,6 +31,7 @@ func TestCompactOriginalSharedBuffer(t *testing.T) {
 func TestAhaOriginalFaceKeepsExpressionTags(t *testing.T) {
 	var doc characterGLTF
 	err := json.Unmarshal([]byte(`{
+		"extras":{"format":1},
 		"meshes":[{"primitives":[{"material":0,"indices":4,"extras":{"role":"face"},
 			"attributes":{"POSITION":0,"JOINTS_0":1,"WEIGHTS_0":1,"COLOR_0":2,"COLOR_1":3}}]}],
 		"materials":[{"name":"Nihilux_10_Mat_Face","extras":{"textures":{
@@ -90,10 +91,10 @@ func TestWWMIOriginalWinding(t *testing.T) {
 	}
 }
 
-func TestZZMIOriginalFaceKeepsGameVertexColors(t *testing.T) {
+func TestOriginalGameVertexColors(t *testing.T) {
 	var doc characterGLTF
 	if err := json.Unmarshal([]byte(`{
-		"meshes":[{"primitives":[{"indices":4,"extras":{"role":"face"},
+		"meshes":[{"primitives":[{"indices":4,
 			"attributes":{"POSITION":0,"JOINTS_0":1,"WEIGHTS_0":1,"COLOR_0":2,"COLOR_1":3}}]}]
 	}`), &doc); err != nil {
 		t.Fatal(err)
@@ -104,14 +105,23 @@ func TestZZMIOriginalFaceKeepsGameVertexColors(t *testing.T) {
 		{0, 1, 3360.0 / 65535, 0, .21586053, 1, 340.0 / 65535, .5, 0, 1, 3464.0 / 65535, 1},
 		{0, 1, 2},
 	}
+	gameColors := []uint8{0, 255, 64, 0, 128, 255, 16, 128, 0, 255, 65, 255}
+	white := []uint8{255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255}
 	for _, tt := range []struct {
-		game string
-		want []uint8
+		game, role string
+		format     int
+		want       []uint8
 	}{
-		{"ZZMI", []uint8{0, 255, 64, 0, 128, 255, 16, 128, 0, 255, 65, 255}},
-		{"GIMI", []uint8{255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255}},
+		{"SRMI", OriginalRoleHair, 1, gameColors},
+		{"ZZMI", OriginalRoleFace, 1, gameColors},
+		{"ZZMI", OriginalRoleHair, 1, gameColors},
+		{"GIMI", OriginalRoleFace, 1, gameColors},
+		{"GIMI", OriginalRoleHair, 1, gameColors},
+		{"GIMI", OriginalRoleBody, 3, white},
 	} {
-		t.Run(tt.game, func(t *testing.T) {
+		t.Run(tt.game+"/"+tt.role, func(t *testing.T) {
+			doc.Extras.Format = tt.format
+			doc.Meshes[0].Primitives[0].Extras.Role = tt.role
 			part, err := readOriginalPart(
 				&doc,
 				tt.game,
@@ -127,7 +137,7 @@ func TestZZMIOriginalFaceKeepsGameVertexColors(t *testing.T) {
 				t.Fatal(err)
 			}
 			if !slices.Equal(part.Colors, tt.want) {
-				t.Errorf("face colours = %v, want %v", part.Colors, tt.want)
+				t.Errorf("vertex colours = %v, want %v", part.Colors, tt.want)
 			}
 		})
 	}
