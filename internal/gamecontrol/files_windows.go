@@ -18,6 +18,7 @@ import (
 	"nahida.live/desktop/internal/gamecontrol/frameanalysis"
 	"nahida.live/desktop/internal/gamelink"
 	"nahida.live/desktop/internal/platform"
+	"nahida.live/desktop/internal/xxmi"
 )
 
 type CaptureFile struct {
@@ -42,46 +43,88 @@ func (m *Monitor) captureRoot(ctx context.Context, owner, session, handle string
 	if job.session != session || !job.owned(owner, handle) || time.Now().After(job.expires) {
 		return nil, errors.New("UNKNOWN_CAPTURE")
 	}
-	return m.openCapture(ctx, session, job.state.Directory)
+	return m.openCapture(ctx, job)
 }
 
-func validDirectory(dir string, id uint64) bool {
+func (job captureLease) validDirectory(dir string) bool {
+	if job.parent != "" {
+		if !filepath.IsAbs(dir) || filepath.Clean(dir) != dir || !platform.SamePathFold(filepath.Dir(dir), job.parent) {
+			return false
+		}
+		dir = filepath.Base(dir)
+	}
 	date, ok := strings.CutPrefix(dir, "FrameAnalysis-")
-	date, exact := strings.CutSuffix(date, fmt.Sprintf("-%016x", id))
+	date, exact := strings.CutSuffix(date, fmt.Sprintf("-%016x", job.id))
 	_, err := time.Parse("2006-01-02-150405", date)
 	return ok && exact && err == nil && filepath.IsLocal(dir) && filepath.Base(dir) == dir
 }
 
-func (m *Monitor) openCapture(ctx context.Context, session, dir string) (*os.Root, error) {
+func (m *Monitor) captureRuntime(ctx context.Context, session string) (xxmi.HuntingRuntime, string, error) {
+	var empty xxmi.HuntingRuntime
 	for _, game := range m.games.links.States() {
 		if game.Status != gamelink.StatusConnected || m.games.sessionID(game.Session) != session {
 			continue
 		}
 		if m.games.importer == nil {
-			return nil, errors.New("UNAVAILABLE: importer resolver")
+			return empty, "", errors.New("UNAVAILABLE: importer resolver")
 		}
 		runtime, err := m.games.importer.ResolveHuntingRuntime(ctx, game.Importer)
 		if err != nil {
-			return nil, errors.New("UNAVAILABLE: importer folder")
+			return empty, "", errors.New("UNAVAILABLE: importer folder")
 		}
 		base, err := platform.FinalPath(runtime.ImporterFolder)
-		if err != nil ||
-			!strings.EqualFold(filepath.Clean(game.Info.ImporterFolder), filepath.Clean(runtime.ImporterFolder)) &&
-				!strings.EqualFold(filepath.Clean(game.Info.ImporterFolder), base) {
-			return nil, errors.New("UNTRUSTED_CAPTURE: runtime directory does not match importer")
+		if err != nil || !filepath.IsAbs(game.Info.ImporterFolder) {
+			return empty, "", errors.New("UNTRUSTED_CAPTURE: invalid importer folder")
 		}
-		root, err := os.OpenRoot(base)
+		if platform.SamePathFold(game.Info.ImporterFolder, base) {
+			runtime.ImporterFolder = base
+		} else if !platform.SamePathFold(game.Info.ImporterFolder, runtime.ImporterFolder) {
+			return empty, "", errors.New("UNTRUSTED_CAPTURE: runtime directory does not match importer")
+		}
+		return runtime, base, nil
+	}
+	return empty, "", ErrDisconnected
+}
+
+func (m *Monitor) openCapture(ctx context.Context, record captureRecord) (*os.Root, error) {
+	runtime, importer, err := m.captureRuntime(ctx, record.session)
+	if err != nil {
+		return nil, err
+	}
+	base := record.parent
+	if base == "" {
+		base = importer
+	} else if platform.SameOrChildPath(runtime.ImporterFolder, base) {
+		rel, err := filepath.Rel(runtime.ImporterFolder, base)
 		if err != nil {
 			return nil, err
 		}
-		defer func() { _ = root.Close() }()
-		info, err := root.Lstat(dir)
-		if err != nil || !info.IsDir() || reparse(info) {
-			return nil, errors.New("UNTRUSTED_CAPTURE: missing or linked directory")
-		}
-		return root.OpenRoot(dir)
+		base = filepath.Join(importer, rel)
 	}
-	return nil, ErrDisconnected
+	root, err := os.OpenRoot(base)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = root.Close() }()
+	parent, err := root.Open(".")
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = parent.Close() }()
+	final, err := platform.FinalPathOfHandle(windows.Handle(parent.Fd()))
+	if err != nil {
+		return nil, err
+	}
+	expected, err := platform.LongPath(base)
+	if err != nil || !platform.SamePathFold(expected, final) {
+		return nil, errors.New("UNTRUSTED_CAPTURE: linked capture parent")
+	}
+	dir := filepath.Base(record.state.Directory)
+	info, err := root.Lstat(dir)
+	if err != nil || !info.IsDir() || reparse(info) {
+		return nil, errors.New("UNTRUSTED_CAPTURE: missing or linked directory")
+	}
+	return root.OpenRoot(dir)
 }
 
 func reparse(info os.FileInfo) bool {

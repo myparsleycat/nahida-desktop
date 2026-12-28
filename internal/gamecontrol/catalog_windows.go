@@ -21,7 +21,7 @@ const captureLifetime = 30 * time.Minute
 
 type captureRecord struct {
 	owners map[string]string
-	lease
+	captureLease
 	session  string
 	state    gamelink.AnalysisState
 	index    *frameanalysis.Index
@@ -34,15 +34,15 @@ type Capture struct {
 	Expires time.Time
 }
 
-func (m *Monitor) captureOwners(ctx context.Context, session, dir string) map[string]string {
+func (m *Monitor) captureOwners(ctx context.Context, record captureRecord) map[string]string {
 	if m.games.modLibrary == nil {
 		return nil
 	}
-	importer, err := m.sessionImporter(session)
+	importer, err := m.sessionImporter(record.session)
 	if err != nil {
 		return nil
 	}
-	root, err := m.openCapture(ctx, session, dir)
+	root, err := m.openCapture(ctx, record)
 	if err != nil {
 		return nil
 	}
@@ -59,13 +59,13 @@ func (m *Monitor) captureOwners(ctx context.Context, session, dir string) map[st
 	return m.games.modLibrary.CaptureOwners(ctx, importer, paths)
 }
 
-func (m *Monitor) rememberCapture(ctx context.Context, session string, job lease, state gamelink.AnalysisState) {
-	if !validDirectory(state.Directory, job.id) {
+func (m *Monitor) rememberCapture(ctx context.Context, session string, job captureLease, state gamelink.AnalysisState) {
+	if !job.validDirectory(state.Directory) {
 		return
 	}
-	var owners map[string]string
+	record := captureRecord{captureLease: job, session: session, state: state}
 	if state.Phase == gamelink.AnalysisComplete || state.Phase == gamelink.AnalysisPartial {
-		owners = m.captureOwners(ctx, session, state.Directory)
+		record.owners = m.captureOwners(ctx, record)
 		if ctx.Err() != nil {
 			return
 		}
@@ -88,7 +88,7 @@ func (m *Monitor) rememberCapture(ctx context.Context, session string, job lease
 		}
 		delete(m.history, oldest.handle)
 	}
-	m.history[job.handle] = captureRecord{lease: job, session: session, state: state, owners: owners}
+	m.history[job.handle] = record
 }
 
 func (m *Monitor) Captures(ctx context.Context, owner, session string, handles []string) ([]Capture, error) {

@@ -1,5 +1,7 @@
 package gamelink
 
+const AnalysisDirectory uint32 = 1 << 27
+
 const (
 	HuntQuery uint8 = iota
 	HuntBegin

@@ -150,7 +150,7 @@ type Monitor struct {
 	snapshots    map[string]*Snapshot
 	holds        map[string]lease
 	hunts        map[string]lease
-	captures     map[string]lease
+	captures     map[string]captureLease
 	history      map[string]captureRecord
 	indexGate    chan struct{}
 	imageGate    chan struct{}
@@ -180,7 +180,7 @@ func (c *Controller) Monitor(ctx context.Context) *Monitor {
 		snapshots:    make(map[string]*Snapshot),
 		holds:        make(map[string]lease),
 		hunts:        make(map[string]lease),
-		captures:     make(map[string]lease),
+		captures:     make(map[string]captureLease),
 		history:      make(map[string]captureRecord),
 		indexGate:    make(chan struct{}, 1),
 		imageGate:    make(chan struct{}, 1),

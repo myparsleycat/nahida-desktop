@@ -89,6 +89,11 @@ func (m *Monitor) Hunt(
 	return h.handle, reply, nil
 }
 
+type captureLease struct {
+	lease
+	parent string
+}
+
 type AnalysisRequest struct {
 	Session string
 	Capture string
@@ -156,7 +161,17 @@ func (m *Monitor) Analyse(
 				return "", empty, err
 			}
 		}
-		capture = newLease(owner)
+		capture = captureLease{lease: newLease(owner)}
+		if cmd.Options&gamelink.AnalysisDirectory != 0 {
+			runtime, _, err := m.captureRuntime(ctx, session)
+			if err != nil {
+				return "", empty, err
+			}
+			capture.parent, err = runtime.AnalysisDirectory()
+			if err != nil {
+				return "", empty, fmt.Errorf("UNAVAILABLE: read analyse_directory: %w", err)
+			}
+		}
 	} else if cmd.Action == gamelink.AnalysisQuery && record.session == session && record.owned(owner, in.Capture) && time.Now().Before(record.expires) {
 		return in.Capture, record.state, nil
 	} else if !capture.owned(owner, in.Capture) || time.Now().After(capture.expires) {
@@ -166,6 +181,10 @@ func (m *Monitor) Analyse(
 	reply, err := request[gamelink.AnalysisState](ctx, m.games, session, gamelink.CapabilityAnalysis, cmd)
 	if err == nil {
 		err = ctx.Err()
+	}
+	if err == nil && cmd.Action == gamelink.AnalysisBegin && capture.parent != "" &&
+		!capture.validDirectory(reply.Directory) {
+		err = errors.New("UNTRUSTED_CAPTURE: directory does not match analyse_directory or capture ID")
 	}
 	if err != nil {
 		var remote *gamelink.RemoteError

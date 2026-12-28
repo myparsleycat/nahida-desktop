@@ -67,8 +67,10 @@ Allow hunting and rendering data collection. Start with `[Hunting] hunting=1` to
 
 1. Send `action=begin` to `xxmi_hunt`. Keep the private `hunt` ID. List visited shaders with `kind=ps`, then use `select` with a `target_id` or use `next` and `previous`. Use `mode` for highlighting and `mark` for the configured shader dump.
 2. Call `xxmi_start_analysis` with `hunt` and optionally `trial`. Omit `resources` for a log or choose `ib`, `vb`, `cb`, `texture`, `rt_uav` or `depth`. Filter dumps by `shader`, `first_draw` and `last_draw`. Limits are 60 frames, 4096 resource attempts and 512 MiB of readback. Files can take more space.
-3. Pass `capture` to `xxmi_get_analysis`. After `xxmi_cancel_analysis`, wait for saving to finish too. Check `detail` for missing bindings or limits. Use `xxmi_list_analysis_files` after completion. Files remain in the importer's capture folder.
+3. Pass `capture` to `xxmi_get_analysis`. After `xxmi_cancel_analysis`, wait for saving to finish too. Check `detail` for missing bindings or limits. Use `xxmi_list_analysis_files` after completion.
 4. End the variable trial, then use `action=end` to restore hunting. Changes renew the two-minute reservation.
+
+Set `analyse_directory` in the `[Hunting]` section of the importer's `d3dx.ini` to choose the parent folder for new captures. The default is `.\FrameAnalysis`. Relative paths start at the DLL folder. Use `.` to save beside the DLL or an absolute path to use another drive. Reload the configuration after editing it. Desktop checks the path against the setting at capture start. Older DLLs keep saving directly under the importer.
 
 ### Inspect captured draws
 

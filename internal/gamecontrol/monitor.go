@@ -274,7 +274,7 @@ func (m *Monitor) cleanup(ctx context.Context, owner string, all bool) {
 		}
 	}
 	for session, job := range m.captures {
-		if !now.Before(job.expires) || revoked(job, session) {
+		if !now.Before(job.expires) || revoked(job.lease, session) {
 			stops = append(stops, stopRequest{session, job.id, gamelink.TypeAnalyse})
 			delete(m.captures, session)
 		}

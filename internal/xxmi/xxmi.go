@@ -111,6 +111,24 @@ type HuntingRuntime struct {
 	GameEXENames   []string
 }
 
+func (r HuntingRuntime) AnalysisDirectory() (string, error) {
+	data, err := readImporterINI(r.ImporterFolder)
+	if err != nil {
+		return "", err
+	}
+	dir, _ := parseINI(data).Option("Hunting", "analyse_directory")
+	if dir == "" {
+		dir = "FrameAnalysis"
+	}
+	if filepath.IsAbs(dir) {
+		return filepath.Clean(dir), nil
+	}
+	if filepath.VolumeName(dir) != "" || os.IsPathSeparator(dir[0]) {
+		return "", errors.New("invalid analyse_directory")
+	}
+	return filepath.Join(r.ImporterFolder, dir), nil
+}
+
 type parsedConfig struct {
 	Launcher struct {
 		StartTimeout float64 `json:"start_timeout"`

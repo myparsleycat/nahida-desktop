@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -18,12 +19,14 @@ import (
 	"nahida.live/desktop/internal/gamecontrol"
 	"nahida.live/desktop/internal/gamecontrol/frameanalysis"
 	"nahida.live/desktop/internal/gamelink"
+	"nahida.live/desktop/internal/platform"
 	"nahida.live/desktop/internal/xxmi"
 )
 
 type analysisFixture struct {
 	gameFixture
 	root       string
+	parent     string
 	directory  string
 	phase      uint8
 	queryDelay time.Duration
@@ -60,9 +63,15 @@ func (g *analysisFixture) RequestSession(
 		}
 		g.mu.Lock()
 		defer g.mu.Unlock()
+		if cmd.Action == gamelink.AnalysisQuery && cmd.ID == 0 && g.parent != "" {
+			return gamelink.AnalysisState{Ready: true, Options: gamelink.AnalysisDirectory}, nil
+		}
 		if cmd.Action == gamelink.AnalysisBegin {
 			g.phase = gamelink.AnalysisRecording
 			g.directory = fmt.Sprintf("FrameAnalysis-2026-12-23-155000-%016x", cmd.ID)
+			if cmd.Options&gamelink.AnalysisDirectory != 0 {
+				g.directory = filepath.Join(g.parent, g.directory)
+			}
 		}
 		return gamelink.AnalysisState{Phase: g.phase, Directory: g.directory, Ready: true}, nil
 	default:
@@ -228,6 +237,64 @@ func TestCaptureBindingMetadata(t *testing.T) {
 			if len(cb.Data) != 16 || tc.shader && (cb.Source.Shader != "000000000000007b" || cb.Declaration == nil) ||
 				!tc.shader && cb.Source.Shader != "" {
 				t.Fatalf("unexpected constant source: %+v", cb)
+			}
+		})
+	}
+}
+
+func TestConfiguredCaptureDirectory(t *testing.T) {
+	external := t.TempDir()
+	for _, tc := range []struct {
+		name, setting, parent string
+		reject                bool
+	}{
+		{"default", "", "FrameAnalysis", false},
+		{"relative", "./Dumps/Frames", "Dumps/Frames", false},
+		{"beside DLL", ".", ".", false},
+		{"external", external, external, false},
+		{"unexpected parent", "Frames", external, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			game := &analysisFixture{root: t.TempDir(), parent: tc.parent}
+			if !filepath.IsAbs(game.parent) {
+				game.parent = filepath.Join(game.root, game.parent)
+			}
+			ini := filepath.Join(game.root, "d3dx.ini")
+			if err := os.WriteFile(ini, []byte("[Hunting]\nanalyse_directory = "+tc.setting+"\n"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			game.state.Status = gamelink.StatusConnected
+			game.state.Info = gamelink.HelloReply{Capabilities: gamelink.CapabilityAnalysis, ImporterFolder: game.root}
+			controller := gamecontrol.New(game, game, game)
+			r := resources{monitor: controller.Monitor(t.Context())}
+			defer r.monitor.Close()
+			id := target{controller.Sessions()[0].ID}
+			job, err := r.startAnalysis(t.Context(), "owner", analysisStart{target: id})
+			if tc.reject {
+				if err == nil || !strings.HasPrefix(err.Error(), "UNTRUSTED_CAPTURE:") {
+					t.Fatalf("expected untrusted parent rejection, got %v", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !platform.SamePathFold(filepath.Dir(job.Directory), game.parent) {
+				t.Fatalf("capture directory %q, want parent %q", job.Directory, game.parent)
+			}
+			if err := os.MkdirAll(game.directory, 0700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(game.directory, "log.txt"), []byte("draw"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(ini, []byte("[Hunting]\nanalyse_directory = other\n"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			game.phase = gamelink.AnalysisComplete
+			files, err := r.monitor.CaptureFiles(t.Context(), "owner", id.Session, job.Capture)
+			if err != nil || len(files) != 1 || files[0].Name != "log.txt" {
+				t.Fatalf("capture after settings change: %+v, %v", files, err)
 			}
 		})
 	}

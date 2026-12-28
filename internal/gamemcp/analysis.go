@@ -151,15 +151,14 @@ func (r *resources) startAnalysis(ctx context.Context, owner string, in analysis
 	if err != nil {
 		return analysisResult{}, err
 	}
-	if len(in.Metadata) != 0 {
-		_, state, err := r.monitor.Analyse(ctx, owner, gamecontrol.AnalysisRequest{Session: in.Session})
-		if err != nil {
-			return analysisResult{}, err
-		}
-		if req.Command.Options&^state.Options != 0 {
-			return analysisResult{}, errors.New("UNSUPPORTED_METADATA: query supported analysis options before capture")
-		}
+	_, state, err := r.monitor.Analyse(ctx, owner, gamecontrol.AnalysisRequest{Session: in.Session})
+	if err != nil {
+		return analysisResult{}, err
 	}
+	if len(in.Metadata) != 0 && req.Command.Options&^state.Options != 0 {
+		return analysisResult{}, errors.New("UNSUPPORTED_METADATA: query supported analysis options before capture")
+	}
+	req.Command.Options |= state.Options & gamelink.AnalysisDirectory
 	return r.analysis(ctx, owner, req)
 }
 
