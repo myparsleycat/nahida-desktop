@@ -3659,7 +3659,7 @@
           "overwriteINI": "安装软件包时覆盖 d3dx.ini",
           "currentPin": "选定的软件包",
           "packageSource": "软件包提供者",
-          "packageSourceForced": "对于可能使用 DirectX 12 或 Vulkan 渲染的游戏，只有 myparsleycat 软件包能应用 Mod。",
+          "packageSourceForced": "已固定为支持 DirectX 12 和 Vulkan 的 myparsleycat 软件包。如需选择其他提供者，请将渲染器设为 DirectX 11。",
           "packageSourceMismatch": "已安装的软件包来自其他提供者。请从下方列表中选择要安装的版本。",
           "packageSources": {
             "spectrumqt": "SpectrumQT",

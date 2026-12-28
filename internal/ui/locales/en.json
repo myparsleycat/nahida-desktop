@@ -3709,7 +3709,7 @@
           "overwriteINI": "Replace d3dx.ini when installing a package",
           "currentPin": "Selected package",
           "packageSource": "Package provider",
-          "packageSourceForced": "Only the myparsleycat package applies mods to a game that may render with DirectX 12 or Vulkan.",
+          "packageSourceForced": "Locked to the myparsleycat package for DirectX 12 and Vulkan support. Set the renderer to DirectX 11 to choose another provider.",
           "packageSourceMismatch": "The installed package is from another provider. Select a version to install from the list below.",
           "packageSources": {
             "spectrumqt": "SpectrumQT",

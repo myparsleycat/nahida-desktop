@@ -3659,7 +3659,7 @@
           "overwriteINI": "패키지 설치 시 d3dx.ini 덮어쓰기",
           "currentPin": "선택한 패키지",
           "packageSource": "패키지 제공자",
-          "packageSourceForced": "DirectX 12 또는 Vulkan을 사용할 수 있는 게임에는 myparsleycat 패키지만 모드를 적용합니다.",
+          "packageSourceForced": "DirectX 12·Vulkan을 지원하는 myparsleycat 패키지로 고정됩니다. 다른 제공자를 선택하려면 렌더러를 DirectX 11로 설정하세요.",
           "packageSourceMismatch": "설치된 패키지는 다른 제공자의 패키지입니다. 아래 목록에서 설치할 버전을 선택하세요.",
           "packageSources": {
             "spectrumqt": "SpectrumQT",

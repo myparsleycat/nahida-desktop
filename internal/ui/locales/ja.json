@@ -3659,7 +3659,7 @@
           "overwriteINI": "パッケージのインストール時に d3dx.ini を上書きする",
           "currentPin": "選択中のパッケージ",
           "packageSource": "パッケージ提供元",
-          "packageSourceForced": "DirectX 12 または Vulkan で描画する可能性があるゲームでは、myparsleycat のパッケージのみが MOD を適用します。",
+          "packageSourceForced": "DirectX 12・Vulkan に対応した myparsleycat パッケージに固定されます。別の提供元を選択するには、レンダラーを DirectX 11 に設定してください。",
           "packageSourceMismatch": "インストール済みのパッケージは別の提供元のものです。下の一覧からインストールするバージョンを選択してください。",
           "packageSources": {
             "spectrumqt": "SpectrumQT",
