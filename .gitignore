@@ -1,5 +1,6 @@
 .tmp
-*.db*
+*.db
+*.db-*
 .task
 bin
 node_modules
