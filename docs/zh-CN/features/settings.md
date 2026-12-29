@@ -116,6 +116,7 @@
 | 设置 | 默认值 | 说明 |
 |---|---|---|
 | `模组修复通知` (Wuwa Mod Fixer) | 开启 | 自动检查已启用的《鸣潮》模组，并在需要修复时通知你。检查不会修改模组文件。 |
+| `dHash 修复通知` (Wuwa Mod Fixer) | 关闭 | 自动检查时将 dHash 转换计入需要修复的项目。此设置不影响手动修复选项。 |
 | `更新通知` (Wuwa Mod Fixer) | 开启 | 有 [Wuwa Mod Fixer](/zh-CN/features/mod-manager/mod-tools#fix) 更新时显示通知。 |
 
 ## Nahida Agent {#nahida-agent}

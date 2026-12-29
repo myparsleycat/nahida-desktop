@@ -3165,6 +3165,10 @@
             "title": "模组修复通知",
             "description": "自动检查已启用的《鸣潮》模组，并在需要修复时通知你。"
           },
+          "dHashNotification": {
+            "title": "dHash 修复通知",
+            "description": "自动检查时将 dHash 转换计入需要修复的项目。此设置不影响手动修复选项。"
+          },
           "autoUpdateNotification": {
             "title": "更新通知",
             "description": "有 Wuwa Mod Fixer 更新时显示通知。即使关闭通知，每小时一次的后台自动更新仍会继续进行。",

@@ -14,11 +14,16 @@ type (
 	WuwaWarning           = fixinspection.WuwaWarning
 )
 
-func (t *Tools) StartWuwaInspections(ctx context.Context, mods *mod.Mod, enabled bool) {
+func (t *Tools) StartWuwaInspections(ctx context.Context, mods *mod.Mod, enabled, includeDHash bool) {
+	t.fixInspection.SetWuwaDHashNotification(includeDHash)
 	if enabled {
 		mods.WatchWuwaMods(ctx, t.fixInspection.QueueWuwaChange)
 	}
 	t.fixInspection.StartWuwa(t.wuwa, mods.ListWuwaMods, enabled)
+}
+
+func (t *Tools) SetWuwaDHashNotification(enabled bool) {
+	t.fixInspection.SetWuwaDHashNotification(enabled)
 }
 
 func (t *Tools) SetWuwaInspections(ctx context.Context, mods *mod.Mod, enabled bool) {

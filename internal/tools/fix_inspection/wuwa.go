@@ -36,12 +36,13 @@ type WuwaPreviewer interface {
 }
 
 type wuwaEntry struct {
-	Path      string
-	ID        string
-	Files     string
-	Version   string
-	Preview   wuwafixer.Preview
-	Dismissed bool
+	Path         string
+	ID           string
+	Files        string
+	Version      string
+	DisableDHash bool `json:",omitempty"`
+	Preview      wuwafixer.Preview
+	Dismissed    bool
 	// Process-local only. Restoring a persisted warning must not reopen the popup.
 	unpublished bool
 }
@@ -78,6 +79,7 @@ func (r wuwaRequest) touches(path string) bool {
 type wuwaQueue struct {
 	mu           sync.Mutex
 	enabled      bool
+	includeDHash bool
 	paused       bool
 	wake         chan struct{}
 	pending      wuwaRequest
@@ -172,6 +174,27 @@ func (t *Service) SetWuwaEnabled(enabled bool) {
 	} else {
 		t.publishWuwa(nil, false, false)
 	}
+}
+
+func (t *Service) SetWuwaDHashNotification(enabled bool) {
+	q := &t.wuwa
+	q.mu.Lock()
+	if q.includeDHash == enabled {
+		q.mu.Unlock()
+		return
+	}
+	q.includeDHash = enabled
+	if !q.enabled {
+		q.mu.Unlock()
+		return
+	}
+	done := q.stop()
+	q.mu.Unlock()
+	if done != nil {
+		<-done
+	}
+	t.publishWuwa(nil, false, false)
+	t.QueueWuwaRules(false)
 }
 
 func (q *wuwaQueue) stop() chan struct{} {
@@ -319,6 +342,7 @@ func (t *Service) inspectWuwa(ctx context.Context, req wuwaRequest) error {
 	}
 	q.mu.Lock()
 	q.previewing = true
+	tool.DisableDHash = !q.includeDHash
 	q.mu.Unlock()
 	next := make(map[string]wuwaEntry, len(cache))
 	var failures infra.DiagnosticBatch
@@ -332,7 +356,7 @@ func (t *Service) inspectWuwa(ctx context.Context, req wuwaRequest) error {
 		}
 		key := wuwaKey(target)
 		prev := cache[key]
-		if prev.ID != target.DirectoryID {
+		if prev.ID != target.DirectoryID || prev.DisableDHash != tool.DisableDHash {
 			prev = wuwaEntry{}
 		}
 		force := req.touches(target.Path)
@@ -396,7 +420,10 @@ func (t *Service) previewWuwa(
 		prev.Version == tool.Version {
 		return prev, nil
 	}
-	entry := wuwaEntry{Path: path, ID: target.DirectoryID, Files: scan.Files, Version: tool.Version}
+	entry := wuwaEntry{
+		Path: path, ID: target.DirectoryID, Files: scan.Files, Version: tool.Version,
+		DisableDHash: tool.DisableDHash,
+	}
 	if scan.HasINI {
 		paths, release, err := targets.GuardDownloads(ctx)
 		if err != nil {
@@ -464,11 +491,11 @@ func (t *Service) commitWuwa(ctx context.Context, targets mod.WuwaMods, next map
 				delete(next, key)
 				continue
 			}
-			entry = old
-			if !ok || !platform.SamePathFold(old.Path, target.Path) {
-				entry.Files = ""
-				entry.Path = target.Path
+			if !ok || old.DisableDHash != entry.DisableDHash || !platform.SamePathFold(old.Path, target.Path) {
+				old.Files = ""
+				old.Path = target.Path
 			}
+			entry = old
 		}
 		same := entry.Preview.Signature == old.Preview.Signature
 		entry.Dismissed = same && old.Dismissed

@@ -3165,6 +3165,10 @@
             "title": "MODの修正通知",
             "description": "有効な鳴潮の MOD を自動で検査し、修正が必要な場合に通知します。"
           },
+          "dHashNotification": {
+            "title": "dHash の修正通知",
+            "description": "自動検査で dHash 変換も修正の対象に含めます。手動で修正する際の設定には影響しません。"
+          },
           "autoUpdateNotification": {
             "title": "更新通知",
             "description": "Wuwa Mod Fixer の更新がある際に通知を表示します。通知をオフにしても、1時間ごとのバックグラウンド自動更新は継続されます。",

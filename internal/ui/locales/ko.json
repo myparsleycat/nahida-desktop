@@ -3165,6 +3165,10 @@
             "title": "모드 수정 알림",
             "description": "활성화된 명조 모드를 자동으로 검사해 수정이 필요하면 알립니다."
           },
+          "dHashNotification": {
+            "title": "dHash 수정 알림",
+            "description": "자동 검사에서 dHash 변환도 수정 필요 항목에 포함합니다. 수동 수정 옵션에는 영향을 주지 않습니다."
+          },
           "autoUpdateNotification": {
             "title": "업데이트 알림",
             "description": "Wuwa Mod Fixer 업데이트가 있을 때 알림을 표시합니다. 알림을 꺼도 1시간마다 백그라운드 자동 업데이트는 계속 진행됩니다.",

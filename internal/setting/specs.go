@@ -130,6 +130,11 @@ func buildSpecs() map[string]spec {
 		s.opts.Hooks.elevatedHelperChanged(asBool(value))
 		return nil
 	}
+	wuwaDHashNotification := boolSpec(definitionsByKey[KeyToolsWuwaFixerDHashNotification], false)
+	wuwaDHashNotification.afterSet = func(s *Setting, _ context.Context, value any) error {
+		s.opts.Hooks.wuwaDHashNotificationChanged(asBool(value))
+		return nil
+	}
 	specs := map[string]spec{
 		KeyGeneralRunOnStartup: runOnStartup,
 		KeyGeneralLanguage: {
@@ -426,6 +431,7 @@ func buildSpecs() map[string]spec {
 		),
 		KeyToolsWuwaFixerUpdateNotification: boolSpec(definitionsByKey[KeyToolsWuwaFixerUpdateNotification], true),
 		KeyToolsWuwaFixerModNotification:    boolSpec(definitionsByKey[KeyToolsWuwaFixerModNotification], true),
+		KeyToolsWuwaFixerDHashNotification:  wuwaDHashNotification,
 
 		KeyTransferDownloadConcurrency: clampedIntSpec(
 			definitionsByKey[KeyTransferDownloadConcurrency],

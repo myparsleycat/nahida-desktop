@@ -65,6 +65,7 @@ const (
 	KeyToolsWallpaperQuality            = "tools.wallpaperQuality"
 	KeyToolsWuwaFixerUpdateNotification = "tools.wuwaFixerUpdateNotification"
 	KeyToolsWuwaFixerModNotification    = "tools.wuwaFixerModNotification"
+	KeyToolsWuwaFixerDHashNotification  = "tools.wuwaFixerDHashNotification"
 
 	KeyTransferDownloadConcurrency         = "transfer.downloadConcurrency"
 	KeyTransferDownloadBandwidthLimitMibps = "transfer.downloadBandwidthLimitMibps"
@@ -199,6 +200,7 @@ var allDefinitions = []Definition{
 	{KeyToolsWallpaperQuality, ScopeTools, "tools_wallpaper_quality"},
 	{KeyToolsWuwaFixerUpdateNotification, ScopeTools, "tools_wuwa_fixer_update_notification"},
 	{KeyToolsWuwaFixerModNotification, ScopeTools, "tools_wuwa_fixer_mod_notification"},
+	{KeyToolsWuwaFixerDHashNotification, ScopeTools, "tools_wuwa_fixer_dhash_notification"},
 
 	{KeyTransferDownloadConcurrency, ScopeTransfer, "transfer_download_concurrency"},
 	{KeyTransferDownloadBandwidthLimitMibps, ScopeTransfer, "transfer_download_bandwidth_limit_mibps"},

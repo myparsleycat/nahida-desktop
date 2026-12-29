@@ -45,11 +45,40 @@ func TestWuwaModNotificationIndependentDefaults(t *testing.T) {
 	if value, err := s.Get(t.Context(), KeyToolsWuwaFixerModNotification); err != nil || value != true {
 		t.Fatalf("default=%v err=%v", value, err)
 	}
+	if value, err := s.Get(t.Context(), KeyToolsWuwaFixerDHashNotification); err != nil || value != false {
+		t.Fatalf("dHash default=%v err=%v", value, err)
+	}
+	if err := s.Set(t.Context(), KeyToolsWuwaFixerDHashNotification, true); err != nil {
+		t.Fatal(err)
+	}
 	if err := s.Set(t.Context(), KeyToolsWuwaFixerModNotification, false); err != nil {
 		t.Fatal(err)
 	}
 	if raw := rawValue(t, s, "tools_wuwa_fixer_mod_notification"); raw != "false" {
 		t.Fatalf("stored=%s", raw)
+	}
+	if value, err := s.Get(t.Context(), KeyToolsWuwaFixerDHashNotification); err != nil || value != true {
+		t.Fatalf("dHash after disabling notifications=%v err=%v", value, err)
+	}
+}
+
+func TestWuwaDHashNotificationHook(t *testing.T) {
+	t.Parallel()
+
+	var changes []bool
+	s, _ := openTemp(t, Options{Hooks: Hooks{
+		AfterWuwaDHashNotificationChanged: func(enabled bool) { changes = append(changes, enabled) },
+	}})
+	if err := s.Set(t.Context(), KeyToolsWuwaFixerDHashNotification, false); err != nil {
+		t.Fatal(err)
+	}
+	for _, value := range []string{"true", "false"} {
+		if err := s.AdvancedSet(t.Context(), "tools_wuwa_fixer_dhash_notification", value); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if want := []bool{false, true, false}; !slices.Equal(changes, want) {
+		t.Fatalf("dHash notification changes = %v, want %v", changes, want)
 	}
 }
 

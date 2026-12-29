@@ -286,6 +286,7 @@ func (rt *runtime) useSettingHooks() {
 	)
 	hooks.AfterWindowBackdropChanged = rt.window.SetBackdropEnabled
 	hooks.AfterUIScaleChanged = rt.setUIScale
+	hooks.AfterWuwaDHashNotificationChanged = rt.tools.SetWuwaDHashNotification
 	afterSet := hooks.AfterSet
 	hooks.AfterSet = func(key string, value any) {
 		afterSet(key, value)

@@ -3175,6 +3175,10 @@
             "title": "Mod fix notifications",
             "description": "Automatically checks enabled Wuthering Waves mods and notifies you when a fix is available."
           },
+          "dHashNotification": {
+            "title": "dHash fix notifications",
+            "description": "Includes dHash conversion in automatic checks. Manual fix options stay unchanged."
+          },
           "autoUpdateNotification": {
             "title": "Update Notifications",
             "description": "Show a notification when a Wuwa Mod Fixer update is available. Background auto-update runs every hour regardless of this setting.",

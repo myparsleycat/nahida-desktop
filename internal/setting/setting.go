@@ -390,6 +390,9 @@ func (s *Setting) AdvancedSet(ctx context.Context, key, value string) error {
 	if key == definitionsByKey[KeyGeneralUIScale].StorageKey {
 		s.opts.Hooks.uiScaleChanged(uiScaleFactor(stored))
 	}
+	if key == definitionsByKey[KeyToolsWuwaFixerDHashNotification].StorageKey {
+		s.opts.Hooks.wuwaDHashNotificationChanged(parseBooleanSetting(&stored, false))
+	}
 	s.opts.Hooks.set(key, stored)
 	s.opts.Hooks.rendererReload()
 	return nil

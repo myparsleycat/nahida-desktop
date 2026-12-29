@@ -20,6 +20,7 @@ import (
 type testPreviewer struct {
 	version string
 	prepare func(context.Context, bool) error
+	preview func(wuwafixer.PreviewTool, string) (wuwafixer.Preview, error)
 	calls   atomic.Int32
 	result  wuwafixer.Preview
 	err     error
@@ -36,8 +37,15 @@ func (p *testPreviewer) PreparePreview(ctx context.Context, refresh bool) (wuwaf
 	return wuwafixer.PreviewTool{Version: p.version}, nil
 }
 
-func (p *testPreviewer) Preview(ctx context.Context, _ wuwafixer.PreviewTool, _ string) (wuwafixer.Preview, error) {
+func (p *testPreviewer) Preview(
+	ctx context.Context,
+	tool wuwafixer.PreviewTool,
+	path string,
+) (wuwafixer.Preview, error) {
 	p.calls.Add(1)
+	if p.preview != nil {
+		return p.preview(tool, path)
+	}
 	if p.during != nil {
 		p.during()
 	}
@@ -138,6 +146,46 @@ func TestWuwaInspectionPersistence(t *testing.T) {
 	if err != nil || len(rows) != 0 {
 		t.Fatalf("orphaned cache: %v %v", rows, err)
 	}
+}
+
+func TestWuwaDHashNotificationChange(t *testing.T) {
+	targets := wuwaTestMods(t)
+	synctest.Test(t, func(t *testing.T) {
+		s := New()
+		s.UseClient(openToolsTestDB(t))
+		t.Cleanup(func() { _ = s.Shutdown() })
+		tool := &testPreviewer{version: "v4"}
+		tool.preview = func(tool wuwafixer.PreviewTool, path string) (wuwafixer.Preview, error) {
+			if platform.SamePathFold(path, targets[0].Path) {
+				if tool.DisableDHash {
+					return wuwafixer.Preview{}, nil
+				}
+				return wuwafixer.Preview{Signature: "dhash", INIs: 1}, nil
+			}
+			if tool.DisableDHash {
+				return wuwafixer.Preview{Signature: "general", INIs: 1}, nil
+			}
+			return wuwafixer.Preview{Signature: "mixed", INIs: 2}, nil
+		}
+		s.StartWuwa(tool, func(context.Context) (mod.WuwaMods, error) {
+			return mod.WuwaMods{Registered: true, Mods: targets}, nil
+		}, true)
+		check := func(count, inis int) {
+			t.Helper()
+			synctest.Wait()
+			time.Sleep(2 * time.Second)
+			synctest.Wait()
+			got := s.fixInspectionSnapshot().Wuwa
+			if len(got) != count || got[count-1].Mod != targets[1] || got[count-1].Preview.INIs != inis {
+				t.Fatalf("want %d warnings, %d INIs for mixed mod, got %+v", count, inis, got)
+			}
+		}
+		check(1, 1)
+		s.SetWuwaDHashNotification(true)
+		check(2, 2)
+		s.SetWuwaDHashNotification(false)
+		check(1, 1)
+	})
 }
 
 type cancelAfterWuwaCommit struct {
@@ -347,6 +395,7 @@ func TestWuwaPreparationFailureFiltersWarnings(t *testing.T) {
 	targets := wuwaTestMods(t)
 	tool := &testPreviewer{version: "v4", result: wuwafixer.Preview{Signature: "fix"}}
 	s.wuwa.tool = tool
+	s.SetWuwaDHashNotification(true)
 	s.wuwa.list = func(context.Context) (mod.WuwaMods, error) {
 		return mod.WuwaMods{Registered: true, Mods: targets}, nil
 	}
@@ -360,6 +409,17 @@ func TestWuwaPreparationFailureFiltersWarnings(t *testing.T) {
 	}
 	if got := s.fixInspectionSnapshot().Wuwa; len(got) != 1 || got[0].Mod != targets[1] {
 		t.Fatalf("expected only the active mod, got %v", got)
+	}
+	reopened := New()
+	reopened.UseClient(s.client)
+	t.Cleanup(func() { _ = reopened.Shutdown() })
+	reopened.wuwa.tool = tool
+	reopened.wuwa.list = s.wuwa.list
+	if err := reopened.inspectWuwa(t.Context(), wuwaRequest{full: true}); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("prepare error: %v", err)
+	}
+	if got := reopened.fixInspectionSnapshot().Wuwa; len(got) != 0 {
+		t.Fatalf("restored warnings from a scan that included dHash: %v", got)
 	}
 }
 

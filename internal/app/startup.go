@@ -126,9 +126,10 @@ func (rt *runtime) runStartupWork(ctx context.Context) {
 		{"bisect-recovery", rt.tools.RecoverBisects},
 		{"compression", rt.runCompressionMaintenance},
 		{"wuwa-inspections", func(ctx context.Context) error {
-			value, err := rt.setting.Get(ctx, setting.KeyToolsWuwaFixerModNotification)
-			rt.tools.StartWuwaInspections(ctx, rt.mod, err == nil && value == true)
-			return err
+			enabled, err := rt.setting.Get(ctx, setting.KeyToolsWuwaFixerModNotification)
+			dHash, dHashErr := rt.setting.Get(ctx, setting.KeyToolsWuwaFixerDHashNotification)
+			rt.tools.StartWuwaInspections(ctx, rt.mod, enabled == true, dHash == true)
+			return errors.Join(err, dHashErr)
 		}},
 		{"persist-watcher", rt.tools.StartPersistWatcher},
 		{"toggle-viewer-watcher", rt.tools.StartToggleViewerWatcher},

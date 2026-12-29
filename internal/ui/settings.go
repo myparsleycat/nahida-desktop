@@ -280,6 +280,7 @@ var revertOnSaveFailure = []string{
 	setting.KeyModAutoInspectFix,
 	setting.KeyToolsWuwaFixerUpdateNotification,
 	setting.KeyToolsWuwaFixerModNotification,
+	setting.KeyToolsWuwaFixerDHashNotification,
 }
 
 // setSetting shows value at once and saves it in the background. A failed save drops the cached value, so the

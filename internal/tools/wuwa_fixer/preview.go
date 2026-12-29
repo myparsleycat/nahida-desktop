@@ -109,11 +109,12 @@ func previewPath(target, path string) (string, error) {
 }
 
 type PreviewTool struct {
-	binary     string
-	config     string
-	binaryInfo os.FileInfo
-	configInfo os.FileInfo
-	Version    string
+	binary       string
+	config       string
+	binaryInfo   os.FileInfo
+	configInfo   os.FileInfo
+	Version      string
+	DisableDHash bool
 }
 
 func (t *Service) PreparePreview(ctx context.Context, refresh bool) (PreviewTool, error) {
@@ -257,7 +258,7 @@ func (t *Service) Preview(ctx context.Context, tool PreviewTool, target string) 
 			return Preview{}, errors.New("inputs changed during Wuwa preview")
 		}
 	}
-	args, err := buildWuwaCLIArgs(target, tool.config, WuwaFixerOptions{})
+	args, err := buildWuwaCLIArgs(target, tool.config, WuwaFixerOptions{DisableDHash: tool.DisableDHash})
 	if err != nil {
 		return Preview{}, err
 	}
