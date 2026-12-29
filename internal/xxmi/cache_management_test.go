@@ -327,7 +327,7 @@ func TestPruneLibsCacheKeepsVersionBeingSaved(t *testing.T) {
 				if name == "version change" {
 					saved <- service.SetImporterVersions(ctx, "WWMI", ImporterVersions{XXMI: &cfg.XXMIVersion})
 				} else {
-					saved <- service.SaveImporterConfigWithLibraries(ctx, "WWMI", cfg)
+					saved <- service.SaveImporterConfigWithLibraries(ctx, "WWMI", cfg, nil)
 				}
 			}()
 			select {

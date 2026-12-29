@@ -20,6 +20,7 @@ const (
 	envParentPID = "NAHIDA_UPDATE_PARENT_PID"
 	envReady     = "NAHIDA_UPDATE_READY"
 	envLog       = "NAHIDA_UPDATE_LOG"
+	envResume    = "NHD_UPDATE_RESUME"
 
 	helperReady       = "ready"
 	helperErrorPrefix = "error:"
@@ -56,9 +57,10 @@ func HandleHelperMode() {
 func runHelperProcess() int {
 	target, staged := os.Getenv(envTarget), os.Getenv(envStaged)
 	readyPath, logPath := os.Getenv(envReady), os.Getenv(envLog)
+	token := os.Getenv(envResume)
 	pid, _ := strconv.Atoi(os.Getenv(envParentPID))
 	// The new version and a restored one must start as the application, not as another helper.
-	for _, key := range []string{envHelper, envTarget, envStaged, envParentPID, envReady, envLog} {
+	for _, key := range []string{envHelper, envTarget, envStaged, envParentPID, envReady, envLog, envResume} {
 		_ = os.Unsetenv(key)
 	}
 	log := openHelperLog(logPath)
@@ -93,6 +95,7 @@ func runHelperProcess() int {
 		waitParent: parent.wait,
 		move:       platform.MoveNoReplace,
 		launch:     launchDetached,
+		resume:     token,
 		retryDelay: moveRetryDelay,
 		logf:       log.printf,
 	}.run(target, staged)
@@ -110,7 +113,8 @@ func signalHelper(path, status string) error {
 type swapper struct {
 	waitParent func(timeout time.Duration) error
 	move       func(source, destination string) error
-	launch     func(path string) error
+	launch     func(path, token string) error
+	resume     string
 	retryDelay time.Duration
 	logf       func(format string, args ...any)
 }
@@ -143,7 +147,7 @@ func (s swapper) run(target, staged string) int {
 		s.logf("helper: move %s into place: %v; restoring the previous version", staged, err)
 		return s.restore(aside, target, exitSwapFailed)
 	}
-	if err := s.launch(target); err != nil {
+	if err := s.launch(target, s.resume); err != nil {
 		s.logf("helper: start %s: %v; restoring the previous version", target, err)
 		if err := os.Remove(target); err != nil {
 			s.logf("helper: remove the update that failed to start: %v", err)
@@ -174,7 +178,7 @@ func (s swapper) restore(aside, target string, code int) int {
 }
 
 func (s swapper) relaunch(target string) {
-	if err := s.launch(target); err != nil {
+	if err := s.launch(target, ""); err != nil {
 		s.logf("helper: start %s: %v", target, err)
 	}
 }

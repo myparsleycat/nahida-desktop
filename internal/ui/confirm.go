@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"cmp"
 	"context"
 	"slices"
 	"strings"
@@ -29,12 +30,13 @@ type Confirmation struct {
 	// OnResult runs on the UI thread with false when the dialog is cancelled or dismissed.
 	OnResult func(confirmed bool)
 	// Run, when set, runs on a background goroutine after the confirm button while the dialog stays open with a
-	// busy confirm button. The dialog closes when it succeeds; an error stays in the dialog under Failed, or the
-	// error's text when Failed is empty. OnResult(true) runs only after a success.
+	// busy confirm button. Success and cancellation close the dialog. Other errors stay in the dialog under
+	// Failed, or the error's text when Failed is empty. OnResult(true) runs only after a success.
 	Run    func() error
 	Failed string
 
 	id      int
+	key     string
 	running bool
 	err     error
 }
@@ -61,7 +63,20 @@ func (q *confirmQueue) remove(id int) {
 	q.items = slices.DeleteFunc(q.items, func(c Confirmation) bool { return c.id == id })
 }
 
-func (q *confirmQueue) len() int { return len(q.items) }
+// A Desktop update can request approval while its own confirmation is still running.
+type shellConfirmations struct {
+	confirmQueue
+	compatibility confirmQueue
+}
+
+func (q *shellConfirmations) len() int { return len(q.items) + len(q.compatibility.items) }
+
+func (q *shellConfirmations) active() *confirmQueue {
+	if len(q.compatibility.items) != 0 {
+		return &q.compatibility
+	}
+	return &q.confirmQueue
+}
 
 // Confirm shows c in the main window after the confirmations already queued. It may be called from any
 // goroutine.
@@ -125,11 +140,10 @@ func (q *confirmQueue) show(cx *fairy.Cx) {
 		},
 		OnClose: func() { answer(false) },
 		Alert:   true,
-		Key:     "ui.confirm",
+		Key:     cmp.Or(c.key, "ui.confirm"),
 	})
 }
 
-// run runs the action of the confirmation at the head of the queue and closes it once the action succeeds.
 func (q *confirmQueue) run(c Confirmation) {
 	q.items[0].running, q.items[0].err = true, nil
 	go func() {
@@ -140,13 +154,13 @@ func (q *confirmQueue) run(c Confirmation) {
 				return
 			}
 			q.items[i].running = false
-			if err != nil {
+			if err != nil && !infra.IsCancellationError(err) {
 				q.items[i].err = err
 				return
 			}
 			q.items = slices.Delete(q.items, i, i+1)
 			if c.OnResult != nil {
-				c.OnResult(true)
+				c.OnResult(err == nil)
 			}
 		})
 	}()
@@ -174,8 +188,8 @@ func (s *Shell) promptUpdate() {
 		// The dialog stays open while the swap helper starts, so a failed install can be retried or dismissed.
 		Run: func() error {
 			err := s.deps.Updater.InstallUpdate(context.Background())
-			if err == nil {
-				return nil
+			if err == nil || infra.IsCancellationError(err) {
+				return err
 			}
 			return infra.ReportError(s.deps.Log, err, "Updater.InstallUpdate", infra.Diagnostic{
 				Operation: "updater.install", Stage: "shell",

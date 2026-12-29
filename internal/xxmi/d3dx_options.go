@@ -90,10 +90,6 @@ func parseD3DXValues(values map[string]string) ([]d3dxOptionValue, error) {
 // next save or launch writes the options the importer settings manage over these values.
 func (x *XXMI) SetD3DXOptions(ctx context.Context, importer string, values map[string]string) error {
 	importer = strings.ToUpper(strings.TrimSpace(importer))
-	options, err := parseD3DXValues(values)
-	if err != nil {
-		return err
-	}
 	// Taken before the importer, as syncSettingsINI does, so a save meanwhile waits instead of skipping its write.
 	x.settingsINIMu.Lock()
 	defer x.settingsINIMu.Unlock()
@@ -102,21 +98,29 @@ func (x *XXMI) SetD3DXOptions(ctx context.Context, importer string, values map[s
 	}
 	defer x.releaseImporter(importer)
 
-	stage := "read-config"
 	cfg, err := x.GetImporterConfig(ctx, importer)
-	if err == nil {
-		stage = "write-ini"
-		err = x.writeImporterINI(ctx, importer, cfg.ImporterFolder, func(data []byte) (*iniDocument, bool, error) {
-			doc := parseINI(data)
-			for _, option := range options {
-				doc.SetOption(option.section, option.key, option.value, true)
-			}
-			return doc, false, nil
-		})
+	if err != nil {
+		return err
 	}
+	return x.applyD3DXOptions(ctx, importer, cfg.ImporterFolder, values)
+}
+
+func (x *XXMI) applyD3DXOptions(ctx context.Context, importer, folder string, values map[string]string) error {
+	options, err := parseD3DXValues(values)
+	if err != nil {
+		return err
+	}
+	stage := "write-ini"
+	err = x.writeImporterINI(ctx, importer, folder, func(data []byte) (*iniDocument, bool, error) {
+		doc := parseINI(data)
+		for _, option := range options {
+			doc.SetOption(option.section, option.key, option.value, true)
+		}
+		return doc, false, nil
+	})
 	if err == nil {
 		stage = "release-base"
-		err = releaseINIBaseOptions(ctx, cfg.ImporterFolder, options)
+		err = releaseINIBaseOptions(ctx, folder, options)
 	}
 	if err == nil || infra.IsCancellationError(err) {
 		return err
@@ -124,7 +128,7 @@ func (x *XXMI) SetD3DXOptions(ctx context.Context, importer string, values map[s
 	return infra.ReportError(x.log, err, "XXMI.SetD3DXOptions", infra.Diagnostic{
 		Operation: "write-d3dx-options", Stage: stage,
 		Fields: map[string]any{
-			"importer": importer, "importerFolder": cfg.ImporterFolder, "options": slices.Sorted(maps.Keys(values)),
+			"importer": importer, "importerFolder": folder, "options": slices.Sorted(maps.Keys(values)),
 		},
 	})
 }

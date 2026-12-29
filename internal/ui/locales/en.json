@@ -3643,6 +3643,25 @@
           "resetDone": "Built-in launcher reset",
           "resetBusy": "An importer operation or OptiScaler version change is in progress. Try again when it finishes.",
           "launchUpdate": "Updates when launching a game",
+          "compatibility": {
+            "title": "Review compatibility",
+            "description": "Review the required versions and settings that will change.",
+            "restart": "Desktop will update, restart and resume the approved changes.",
+            "shared": "Change the shared DLL version",
+            "sharedDescription": "Leave off to pin the DLL for this game only. Turn on to change the shared version for {{games}}.",
+            "replaceCustom": "Switch to the released DLL",
+            "customDescription": "Compatibility of the custom DLL could not be verified for {{games}}. Leave off to continue using it.",
+            "reason": {
+              "dependency": "Another component requires this update.",
+              "pinned": "The pinned version will change.",
+              "source": "The DLL provider will change.",
+              "shared": "The shared DLL version will change.",
+              "custom": "Compatibility of the custom DLL could not be verified.",
+              "replaceCustom": "The released DLL will replace the custom DLL.",
+              "requested": "You selected this update.",
+              "restart": "Desktop needs to restart."
+            }
+          },
           "launchUpdateModes": {
             "auto": "Update automatically",
             "notify": "Ask before updating",

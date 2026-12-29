@@ -3,6 +3,7 @@ package db
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	"errors"
 	"fmt"
 )
@@ -105,7 +106,7 @@ type queryExec interface {
 	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
 }
 
-func (c *Client) withImmediate(ctx context.Context, fn func(queryExec) error) error {
+func (c *Client) withImmediate(ctx context.Context, fn func(queryExec) error) (returnErr error) {
 	conn, err := c.db.Conn(ctx)
 	if err != nil {
 		return fmt.Errorf("db conn: %w", err)
@@ -115,15 +116,26 @@ func (c *Client) withImmediate(ctx context.Context, fn func(queryExec) error) er
 	if _, err := conn.ExecContext(ctx, "BEGIN IMMEDIATE"); err != nil {
 		return fmt.Errorf("begin immediate: %w", err)
 	}
-	if err := fn(conn); err != nil {
-		_, rollbackErr := conn.ExecContext(ctx, "ROLLBACK")
-		if rollbackErr != nil {
-			return preserveRecovery(err, fmt.Errorf("rollback immediate transaction: %w", rollbackErr))
+
+	// A failed SQLite COMMIT can leave the transaction active on the shared connection.
+	committed := false
+	defer func() {
+		if committed {
+			return
 		}
+		if _, err := conn.ExecContext(context.WithoutCancel(ctx), "ROLLBACK"); err != nil {
+			_ = conn.Raw(func(any) error { return driver.ErrBadConn })
+			if returnErr != nil {
+				returnErr = preserveRecovery(returnErr, fmt.Errorf("rollback immediate transaction: %w", err))
+			}
+		}
+	}()
+	if err := fn(conn); err != nil {
 		return err
 	}
 	if _, err := conn.ExecContext(ctx, "COMMIT"); err != nil {
 		return fmt.Errorf("commit: %w", err)
 	}
+	committed = true
 	return nil
 }

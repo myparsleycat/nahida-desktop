@@ -14,15 +14,37 @@ import (
 )
 
 type InstallImporterPackageInput struct {
-	Importer      string          `json:"importer"`
-	Version       string          `json:"version"`
-	AllowUnsigned bool            `json:"allowUnsigned"`
-	Config        *ImporterConfig `json:"config,omitempty"`
+	archive       *packageArchive
+	D3DX          map[string]string `json:"d3dx,omitempty"`
+	Importer      string            `json:"importer"`
+	Version       string            `json:"version"`
+	AllowUnsigned bool              `json:"allowUnsigned"`
+	Config        *ImporterConfig   `json:"config,omitempty"`
 }
 
 func (x *XXMI) InstallImporterPackage(ctx context.Context, input InstallImporterPackageInput) error {
 	x.updateMu.Lock()
 	defer x.updateMu.Unlock()
+	if _, err := parseD3DXValues(input.D3DX); err != nil {
+		return err
+	}
+	if x.desktopUpdates != nil {
+		external, err := x.usesExternalLauncher(ctx)
+		if err != nil {
+			return err
+		}
+		if !external {
+			key := strings.ToUpper(strings.TrimSpace(input.Importer))
+			if handled, err := x.compatibleUpdate(
+				ctx,
+				updateRequest{Importer: key, Manual: &input},
+				nil,
+			); handled ||
+				err != nil {
+				return err
+			}
+		}
+	}
 	if err := x.installImporterPackage(ctx, input, nil); err != nil {
 		return err
 	}

@@ -13,6 +13,9 @@ import (
 //go:embed build/appicon.png
 var appIcon []byte
 
+//go:embed compatibility.json
+var compatibilityData []byte
+
 func main() {
 	if len(os.Args) > 1 && os.Args[1] == gamemcp.StdioFlag {
 		if len(os.Args) != 3 {
@@ -23,7 +26,7 @@ func main() {
 		}
 		return
 	}
-	if err := app.Run(appIcon); err != nil {
+	if err := app.Run(appIcon, compatibilityData); err != nil {
 		if dialogErr := platform.ShowStartupError(err); dialogErr != nil {
 			log.Printf("failed to show startup error dialog: %v", dialogErr)
 		}

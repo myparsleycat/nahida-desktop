@@ -60,39 +60,6 @@ func (x *XXMI) installBuiltinImporterPackage(
 	if version == "" {
 		return errors.New("invalid importer package version")
 	}
-	setStage("resolve-release")
-	releases, err := x.github.AllReleases(ctx, spec.repo)
-	if err != nil {
-		return err
-	}
-	var release *github.Release
-	for i := range releases {
-		if normalizeVersion(releases[i].TagName) == version {
-			release = &releases[i]
-			break
-		}
-	}
-	if release == nil {
-		return fmt.Errorf("importer %s release %s not found", spec.key, version)
-	}
-	assetName := fmt.Sprintf(spec.assetFormat, version)
-	assetURL := releaseAssetURL(*release, assetName)
-	if assetURL == "" {
-		return fmt.Errorf("importer %s asset %s not found", spec.key, assetName)
-	}
-	var signature, bundleURL string
-	digested := false
-	switch {
-	case spec.attestation != nil:
-		bundleURL = releaseAssetURL(*release, fmt.Sprintf(spec.attestation.bundleFormat, version))
-	case spec.digestTrusted:
-		digested = releaseAssetDigested(*release, assetName)
-	default:
-		signature = releaseSignature(release.Body)
-	}
-	if signature == "" && bundleURL == "" && !digested && !input.AllowUnsigned {
-		return errors.New("XXMI_UNSIGNED_RELEASE")
-	}
 	setStage("download")
 	workDir, err := os.MkdirTemp("", "nahida-xxmi-importer-")
 	if err != nil {
@@ -102,63 +69,32 @@ func (x *XXMI) installBuiltinImporterPackage(
 		watch.Stage("remove-work-dir")
 		x.reportCleanup(os.RemoveAll(workDir), "InstallImporterPackage")
 	}()
-	zipPath := filepath.Join(workDir, "package.zip")
-	if err := x.downloadPackageFile(
-		ctx,
-		ImporterPackageID(spec.key, spec.id), version,
-		github.FileRequest{Repo: spec.repo, URL: assetURL, Destination: zipPath},
-	); err != nil {
-		return err
-	}
-	setStage("verify")
-	zipInfo, err := os.Stat(zipPath)
-	if err != nil {
-		return err
-	}
-	if !zipInfo.Mode().IsRegular() || zipInfo.Size() > 1<<30 {
-		return errors.New("importer package is not a regular file or exceeds size limit")
-	}
-	zipBytes, err := os.ReadFile(zipPath)
-	if err != nil {
-		return err
-	}
-	verification := PackageVerification{Version: version, Source: spec.id}
-	switch {
-	case bundleURL != "":
-		bundle, err := x.github.FetchFile(ctx, spec.repo, bundleURL, maxAttestationBytes)
-		if err == nil {
-			digest := sha256.Sum256(zipBytes)
-			_, err = x.verifyProvenance(ctx, provenanceClaim{
-				signers: []provenanceSigner{{
-					build: spec.attestation.build, versionSubject: spec.attestation.versionSubject,
-				}},
-				asset: assetName, digest: digest[:], version: version,
-			}, []json.RawMessage{bundle}, trustRefreshed)
-		}
-		if err != nil {
-			return infra.AnnotateError(err, infra.Diagnostic{
-				Operation: "install-importer-package", Stage: "verify-provenance",
-				Fields: map[string]any{"bundle_url": infra.SanitizeLogURL(bundleURL)},
-			})
-		}
-		verification.Method = "provenance"
-	case signature != "":
-		if err := verifyPackageSignature(spec.publicKey, signature, zipBytes); err != nil {
+	archive := input.archive
+	if archive == nil {
+		archive = &packageArchive{path: filepath.Join(workDir, "package.zip")}
+		if err := x.preparePackage(ctx, spec, input, archive); err != nil {
 			return err
 		}
-		verification.Method = "ecdsa"
-	default:
-		verifiedDigest, err := verifyReleaseDigest(*release, assetName, zipBytes)
+	}
+	zipPath, verification := archive.path, archive.verification
+	if input.archive != nil {
+		info, err := os.Lstat(zipPath)
 		if err != nil {
 			return err
 		}
-		if !verifiedDigest && !input.AllowUnsigned {
-			return errors.New("XXMI_UNSIGNED_RELEASE")
+		if !info.Mode().IsRegular() || info.Size() > 1<<30 {
+			return errors.New("invalid staged package")
 		}
-		verification.Method = "none"
-		if verifiedDigest {
-			verification.Method = "digest"
+		data, err := os.ReadFile(zipPath)
+		if err != nil {
+			return err
 		}
+		if hashBytes(data) != verification.Digest {
+			return errors.New("staged package changed before installation")
+		}
+	}
+	if verification.Source != spec.id || verification.Version != version {
+		return errors.New("package selection changed during update")
 	}
 	setStage("extract")
 	extractedPath, err := x.archive.Extract(
@@ -253,6 +189,12 @@ func (x *XXMI) installBuiltinImporterPackage(
 			return err
 		}
 	}
+	if len(input.D3DX) > 0 {
+		if err := x.applyD3DXOptions(ctx, spec.key, stageRoot.path, input.D3DX); err != nil {
+			_ = stageRoot.Close()
+			return err
+		}
+	}
 	verificationData, err := json.Marshal(verification)
 	if err != nil {
 		_ = stageRoot.Close()
@@ -293,6 +235,9 @@ func (x *XXMI) installBuiltinImporterPackage(
 	}
 	committed = true
 	rollbackState = "committed"
+	if transaction.batchID != "" {
+		return nil
+	}
 	watch.Stage("finish-transaction")
 	x.reportCleanup(transaction.finish(), "InstallImporterPackage")
 	return nil
@@ -360,5 +305,131 @@ func verifyAssetDigest(digest string, data []byte) error {
 	if !strings.EqualFold(want, hex.EncodeToString(got[:])) {
 		return errors.New("release asset digest mismatch")
 	}
+	return nil
+}
+
+type packageArchive struct {
+	path         string
+	verification PackageVerification
+}
+
+func (x *XXMI) preparePackage(
+	ctx context.Context,
+	spec importerPackageSpec,
+	input InstallImporterPackageInput,
+	archive *packageArchive,
+) error {
+	zipPath := archive.path
+	version := normalizeVersion(input.Version)
+	releases, err := x.github.AllReleases(ctx, spec.repo)
+	if err != nil {
+		return err
+	}
+	var release *github.Release
+	for i := range releases {
+		if normalizeVersion(releases[i].TagName) == version {
+			release = &releases[i]
+			break
+		}
+	}
+	if release == nil {
+		return fmt.Errorf("importer %s release %s not found", spec.key, version)
+	}
+	assetName := fmt.Sprintf(spec.assetFormat, version)
+	id := releaseIdentity{"importer:" + spec.key, spec.id, version}
+	var declaration signedDeclaration
+	if id.required() {
+		declaration, err = x.releaseDeclaration(ctx, id, *release)
+		if err != nil {
+			return err
+		}
+		assetName = declaration.Asset
+	}
+	assetURL := releaseAssetURL(*release, assetName)
+	if assetURL == "" {
+		return fmt.Errorf("importer %s asset %s not found", spec.key, assetName)
+	}
+	var signature, bundleURL string
+	digested := false
+	switch {
+	case spec.attestation != nil:
+		bundleURL = releaseAssetURL(*release, fmt.Sprintf(spec.attestation.bundleFormat, version))
+	case spec.digestTrusted:
+		digested = releaseAssetDigested(*release, assetName)
+	default:
+		signature = releaseSignature(release.Body)
+	}
+	if signature == "" && bundleURL == "" && !digested && !input.AllowUnsigned {
+		return errors.New("XXMI_UNSIGNED_RELEASE")
+	}
+
+	if err := x.downloadPackageFile(
+		ctx,
+		ImporterPackageID(spec.key, spec.id), version,
+		github.FileRequest{Repo: spec.repo, URL: assetURL, Destination: zipPath},
+	); err != nil {
+		return err
+	}
+
+	zipInfo, err := os.Stat(zipPath)
+	if err != nil {
+		return err
+	}
+	if !zipInfo.Mode().IsRegular() || zipInfo.Size() > 1<<30 {
+		return errors.New("importer package is not a regular file or exceeds size limit")
+	}
+	zipBytes, err := os.ReadFile(zipPath)
+	if err != nil {
+		return err
+	}
+	verification := PackageVerification{Version: version, Source: spec.id}
+	switch {
+	case declaration.Digest != "":
+		if hashBytes(zipBytes) != declaration.Digest {
+			return errors.New("package does not match its attested compatibility declaration")
+		}
+		verification.Method = "provenance"
+		verification.Digest = declaration.Digest
+	case bundleURL != "":
+		bundle, err := x.github.FetchFile(ctx, spec.repo, bundleURL, maxAttestationBytes)
+		if err == nil {
+			digest := sha256.Sum256(zipBytes)
+			_, err = x.verifyProvenance(ctx, provenanceClaim{
+				signers: []provenanceSigner{{
+					build: spec.attestation.build, versionSubject: spec.attestation.versionSubject,
+				}},
+				asset: assetName, digest: digest[:], version: version,
+			}, []json.RawMessage{bundle}, trustRefreshed)
+		}
+		if err != nil {
+			return infra.AnnotateError(err, infra.Diagnostic{
+				Operation: "install-importer-package", Stage: "verify-provenance",
+				Fields: map[string]any{"bundle_url": infra.SanitizeLogURL(bundleURL)},
+			})
+		}
+		verification.Method = "provenance"
+	case signature != "":
+		if err := verifyPackageSignature(spec.publicKey, signature, zipBytes); err != nil {
+			return err
+		}
+		verification.Method = "ecdsa"
+	default:
+		verifiedDigest, err := verifyReleaseDigest(*release, assetName, zipBytes)
+		if err != nil {
+			return err
+		}
+		if !verifiedDigest && !input.AllowUnsigned {
+			return errors.New("XXMI_UNSIGNED_RELEASE")
+		}
+		verification.Method = "none"
+		if verifiedDigest {
+			verification.Method = "digest"
+		}
+	}
+
+	if input.archive != nil && verification.Digest == "" {
+		verification.Digest = hashBytes(zipBytes)
+	}
+	archive.verification = verification
 	return nil
 }

@@ -4,12 +4,14 @@ import (
 	"bufio"
 	"cmp"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
 
+	"nahida.live/desktop/internal/compatibility"
 	"nahida.live/desktop/internal/github"
 	"nahida.live/desktop/internal/provenance"
 )
@@ -27,8 +29,6 @@ type importerPackageSource struct {
 	// digestTrusted is whether the GitHub release asset digest verifies the source's releases, which carry no
 	// signature or provenance.
 	digestTrusted bool
-	// beyondD3D11 is whether the package applies mods to a game rendering with DirectX 12 or Vulkan.
-	beyondD3D11 bool
 }
 
 type importerPackageSpec struct {
@@ -55,19 +55,31 @@ var (
 	importerVersionPattern = regexp.MustCompile(`^global \$version = (\d+)\.*(\d)(\d*)`)
 	wwmiVersionPattern     = regexp.MustCompile(`^global \$wwmi_version = (\d+)\.*(\d)(\d*)`)
 	// Forks append revision digits to the official version for numeric comparisons in mods.
-	forkSRMIVersionPattern = regexp.MustCompile(`^global \$version = (\d+)\.(\d)(\d)(\d+)`)
+	forkVersionPattern     = regexp.MustCompile(`^global \$version = (\d+)\.(\d)(\d)(\d+)`)
 	forkWWMIVersionPattern = regexp.MustCompile(`^global \$wwmi_version = (\d+)\.(\d)(\d)(\d+)`)
 )
 
 func importerAttestation(key string) *packageAttestation {
 	return &packageAttestation{
 		build: provenance.Build{
-			Repository: "https://github.com/myparsleycat/" + key + "-Package",
+			Repository: "https://github.com/" + compatibility.Fork + "/" + key + "-Package",
 			Workflow:   ".github/workflows/draft-release.yml",
 			Refs:       []string{"refs/heads/main"},
 		},
 		bundleFormat:   key + "-PACKAGE-v%s.sigstore.json",
 		versionSubject: strings.ToLower(key) + "-package-release-version",
+	}
+}
+
+func importerFork(key string) importerPackageSource {
+	file, pattern := "main.ini", forkVersionPattern
+	if key == "WWMI" {
+		file, pattern = "WuWa-Model-Importer.ini", forkWWMIVersionPattern
+	}
+	return importerPackageSource{
+		id: compatibility.Fork, repo: github.Repo{Owner: compatibility.Fork, Name: key + "-Package"},
+		assetFormat: key + "-PACKAGE-v%s.zip", versionFile: filepath.Join("Core", key, file),
+		versionPattern: pattern, attestation: importerAttestation(key),
 	}
 }
 
@@ -88,13 +100,8 @@ var importerPackages = map[string]importerPackageSpec{
 			assetFormat: "SRMI-TEST-PACKAGE-v%s.zip", versionFile: filepath.Join("Core", "SRMI", "main.ini"),
 			versionPattern: importerVersionPattern, publicKey: spectrumPublicKey,
 		},
-		alternatives: []importerPackageSource{{
-			id: "myparsleycat", repo: github.Repo{Owner: "myparsleycat", Name: "SRMI-Package"},
-			assetFormat: "SRMI-PACKAGE-v%s.zip", versionFile: filepath.Join("Core", "SRMI", "main.ini"),
-			versionPattern: forkSRMIVersionPattern,
-			attestation:    importerAttestation("SRMI"),
-		}},
-		defaultSource: "myparsleycat",
+		alternatives:  []importerPackageSource{importerFork("SRMI")},
+		defaultSource: compatibility.Fork,
 		gameExeNames:  []string{"StarRail.exe"},
 	},
 	"WWMI": {
@@ -104,13 +111,8 @@ var importerPackages = map[string]importerPackageSpec{
 			assetFormat: "WWMI-PACKAGE-v%s.zip", versionFile: filepath.Join("Core", "WWMI", "WuWa-Model-Importer.ini"),
 			versionPattern: wwmiVersionPattern, publicKey: spectrumPublicKey,
 		},
-		alternatives: []importerPackageSource{{
-			id: "myparsleycat", repo: github.Repo{Owner: "myparsleycat", Name: "WWMI-Package"},
-			assetFormat: "WWMI-PACKAGE-v%s.zip", versionFile: filepath.Join("Core", "WWMI", "WuWa-Model-Importer.ini"),
-			versionPattern: forkWWMIVersionPattern, beyondD3D11: true,
-			attestation: importerAttestation("WWMI"),
-		}},
-		defaultSource: "myparsleycat",
+		alternatives:  []importerPackageSource{importerFork("WWMI")},
+		defaultSource: compatibility.Fork,
 		gameExeNames:  []string{"Wuthering Waves.exe"},
 		processNames:  []string{"Client-Win64-Shipping.exe"},
 	},
@@ -121,12 +123,16 @@ var importerPackages = map[string]importerPackageSpec{
 			assetFormat: "ZZMI-PACKAGE-v%s.zip", versionFile: filepath.Join("Core", "ZZMI", "main.ini"),
 			versionPattern: importerVersionPattern, publicKey: zzmiPublicKey,
 		},
-		alternatives: []importerPackageSource{{
-			id: "satan1c", repo: github.Repo{Owner: "Satan1c", Name: "ZZMI-Package"},
-			assetFormat: "ZZMI-Package-%s.zip", versionFile: filepath.Join("Core", "ZZMI", "main.ini"),
-			versionPattern: importerVersionPattern, digestTrusted: true,
-		}},
-		gameExeNames: []string{"ZenlessZoneZero.exe", "ZenlessZoneZeroBeta.exe"},
+		alternatives: []importerPackageSource{
+			{
+				id: "satan1c", repo: github.Repo{Owner: "Satan1c", Name: "ZZMI-Package"},
+				assetFormat: "ZZMI-Package-%s.zip", versionFile: filepath.Join("Core", "ZZMI", "main.ini"),
+				versionPattern: importerVersionPattern, digestTrusted: true,
+			},
+			importerFork("ZZMI"),
+		},
+		defaultSource: compatibility.Fork,
+		gameExeNames:  []string{"ZenlessZoneZero.exe", "ZenlessZoneZeroBeta.exe"},
 	},
 	"HIMI": {
 		key: "HIMI", useHook: true,
@@ -144,12 +150,14 @@ var importerPackages = map[string]importerPackageSpec{
 			assetFormat: "EFMI-PACKAGE-v%s.zip", versionFile: filepath.Join("Core", "EFMI", "main.ini"),
 			versionPattern: importerVersionPattern, publicKey: spectrumPublicKey,
 		},
-		gameExeNames: []string{"Endfield.exe"},
+		alternatives:  []importerPackageSource{importerFork("EFMI")},
+		defaultSource: compatibility.Fork,
+		gameExeNames:  []string{"Endfield.exe"},
 	},
 	"APMI": {
 		key: "APMI",
 		importerPackageSource: importerPackageSource{
-			id: "myparsleycat", repo: github.Repo{Owner: "myparsleycat", Name: "APMI-Package"},
+			id: compatibility.Fork, repo: github.Repo{Owner: compatibility.Fork, Name: "APMI-Package"},
 			assetFormat: "APMI-PACKAGE-v%s.zip", versionFile: filepath.Join("Core", "APMI", "main.ini"),
 			versionPattern: importerVersionPattern,
 			attestation:    importerAttestation("APMI"),
@@ -217,21 +225,52 @@ func PackageSource(key string, cfg ImporterConfig) (id string, forced bool) {
 	if !ok {
 		return "", false
 	}
-	sources := spec.sources()
-	if rendererBeyondD3D11(spec.key, cfg) && !sources[0].beyondD3D11 {
-		for _, source := range sources {
-			if source.beyondD3D11 {
-				return source.id, true
-			}
-		}
+	if rendererBeyondD3D11(spec.key, cfg) {
+		return compatibility.Fork, true
 	}
-	if slices.ContainsFunc(sources, func(source importerPackageSource) bool { return source.id == cfg.PackageSource }) {
+	if _, ok := spec.withSource(cfg.PackageSource); ok {
 		return cfg.PackageSource, false
 	}
-	if spec.defaultSource != "" {
-		return spec.defaultSource, false
+	return cmp.Or(spec.defaultSource, spec.id), false
+}
+
+func (cfg *ImporterConfig) SetPackageSource(key, source string) {
+	if _, forced := PackageSource(key, *cfg); forced || !slices.Contains(PackageSources(key), source) {
+		return
 	}
-	return sources[0].id, false
+	cfg.switchPackageSource(source)
+}
+
+func (cfg *ImporterConfig) SetSkipD3D11Switch(key string, skip bool) {
+	cfg.SkipD3D11Switch = skip
+	if source, forced := PackageSource(key, *cfg); forced {
+		if source != cfg.PackageSource {
+			cfg.DX11PackageSource = cfg.PackageSource
+			cfg.switchPackageSource(source)
+		}
+	} else if cfg.DX11PackageSource != "" {
+		cfg.switchPackageSource(cfg.DX11PackageSource)
+		cfg.DX11PackageSource = ""
+	}
+}
+
+func (cfg *ImporterConfig) switchPackageSource(source string) {
+	if source == cfg.PackageSource {
+		return
+	}
+	pins := maps.Clone(cfg.OtherPackagePins)
+	if cfg.PackageVersion.Pinned != "" && cfg.PackageSource != "" {
+		if pins == nil {
+			pins = make(map[string]VersionPin)
+		}
+		pins[cfg.PackageSource] = cfg.PackageVersion
+	}
+	next, ok := pins[source]
+	if !ok {
+		next = VersionPin{Follow: "latest"}
+	}
+	delete(pins, source)
+	cfg.PackageSource, cfg.PackageVersion, cfg.OtherPackagePins = source, next, pins
 }
 
 // ImporterPackageID names the importer's package from a source in update records and release lists. The official

@@ -22,6 +22,7 @@ import (
 	"github.com/sigstore/sigstore-go/pkg/root"
 	"golang.org/x/mod/semver"
 
+	"nahida.live/desktop/internal/compatibility"
 	"nahida.live/desktop/internal/diskio"
 	"nahida.live/desktop/internal/github"
 	"nahida.live/desktop/internal/infra"
@@ -71,38 +72,46 @@ type Options struct {
 	// Quit starts the application's normal shutdown once the swap helper waits for this process to exit.
 	Quit func()
 	// HelperLog is the file the swap helper appends its progress to; empty writes no helper log.
-	HelperLog string
+	HelperLog            string
+	CheckCompatibility   func(context.Context, compatibility.Manifest) error
+	PrepareCompatibility func(context.Context, compatibility.Manifest) (string, error)
+	AbortCompatibility   func()
 }
 
 // Engine implements infra.UpdateEngine.
 type Engine struct {
-	version   string
-	helperLog string
-	github    *github.Client
-	log       *infra.Log
-	quit      func()
+	version              string
+	helperLog            string
+	github               *github.Client
+	log                  *infra.Log
+	quit                 func()
+	checkCompatibility   func(context.Context, compatibility.Manifest) error
+	prepareCompatibility func(context.Context, compatibility.Manifest) (string, error)
+	abortCompatibility   func()
 
 	executable   func() (string, error)
 	spawn        func(executable string, env []string) (helperProcess, error)
 	loadTrust    func(ctx context.Context) (root.TrustedMaterial, error)
-	verify       func(trusted root.TrustedMaterial, bundle []byte, version string, digest []byte) error
+	verify       func(trusted root.TrustedMaterial, bundle []byte, version string, digest, declaration []byte) error
 	readyTimeout time.Duration
 
-	downloadMu sync.Mutex
+	mu        sync.Mutex
+	pending   *pendingRelease
+	candidate *pendingRelease
 
-	mu         sync.Mutex
-	pending    *pendingRelease
-	staged     string
-	stagingDir string
-	// restarting records that Restart handed the staging directory to a swap helper, which renames the staged
-	// executable into place after this process exits. Until then nothing here may delete or replace it, and it
-	// is released only when the helper is known not to be waiting.
+	downloadMu    sync.Mutex
+	staged        string
+	stagedRelease *pendingRelease
+	// Reserve the staged file during approval and until the swap helper releases it.
 	restarting bool
 }
 
 type pendingRelease struct {
-	tag    string
-	digest []byte
+	tag         string
+	digest      []byte
+	manifest    compatibility.Manifest
+	declaration [sha256.Size]byte
+	info        infra.UpdateRelease
 }
 
 type helperProcess interface {
@@ -125,22 +134,38 @@ func New(opts Options) (*Engine, error) {
 		version = platform.AppVersion
 	}
 	return &Engine{
-		version:    version,
-		helperLog:  opts.HelperLog,
-		github:     opts.GitHub,
-		log:        opts.Log,
-		quit:       opts.Quit,
-		executable: currentExecutable,
-		spawn:      spawnHelper,
+		version:              version,
+		helperLog:            opts.HelperLog,
+		github:               opts.GitHub,
+		log:                  opts.Log,
+		quit:                 opts.Quit,
+		checkCompatibility:   opts.CheckCompatibility,
+		prepareCompatibility: opts.PrepareCompatibility,
+		abortCompatibility:   opts.AbortCompatibility,
+		executable:           currentExecutable,
+		spawn:                spawnHelper,
 		loadTrust: func(ctx context.Context) (root.TrustedMaterial, error) {
 			return opts.Provenance.Load(ctx)
 		},
-		verify: func(trusted root.TrustedMaterial, bundle []byte, version string, digest []byte) error {
+		verify: func(trusted root.TrustedMaterial, bundle []byte, version string, digest, declaration []byte) error {
 			build, err := provenance.Verify(trusted, releaseBuild, bundle, digest)
 			if err != nil {
 				return err
 			}
-			return provenance.RequireRelease(build.Statement, assetName, digest, versionSubject, version)
+			if err := provenance.RequireRelease(
+				build.Statement,
+				assetName,
+				digest,
+				versionSubject,
+				version,
+			); err != nil {
+				return err
+			}
+			if declaration != nil {
+				hash := sha256.Sum256(declaration)
+				return provenance.RequireSubject(build.Statement, compatibility.File, hash[:])
+			}
+			return nil
 		},
 		readyTimeout: helperReadyTimeout,
 	}, nil
@@ -151,6 +176,58 @@ func New(opts Options) (*Engine, error) {
 // candidate's error if all candidates are defective. The caller's infra.WithGitHub* context values decide
 // whether the shared GitHub client caches or refreshes the release list.
 func (e *Engine) Check(ctx context.Context, includePrerelease bool) (*infra.UpdateRelease, error) {
+	pending, err := e.findRelease(ctx, includePrerelease, "", e.checkCompatibility)
+	if err != nil {
+		// Updater keeps the previous offer available when a refresh fails.
+		return nil, err
+	}
+	e.mu.Lock()
+	e.pending = pending
+	e.mu.Unlock()
+	if pending == nil {
+		return nil, nil
+	}
+	info := pending.info
+	return &info, nil
+}
+
+// CheckRelease probes compatibility without replacing either update selection.
+func (e *Engine) CheckRelease(
+	ctx context.Context,
+	includePrerelease bool,
+	check func(context.Context, compatibility.Manifest) error,
+) error {
+	release, err := e.findRelease(ctx, includePrerelease, "", check)
+	if err != nil {
+		return err
+	}
+	if release == nil {
+		return ErrNoPendingRelease
+	}
+	return nil
+}
+
+func (e *Engine) CompatibleRelease(
+	ctx context.Context,
+	includePrerelease bool,
+	check func(context.Context, compatibility.Manifest) error,
+) (compatibility.Manifest, error) {
+	candidate, err := e.findRelease(ctx, includePrerelease, "", check)
+	if candidate == nil {
+		return compatibility.Manifest{}, err
+	}
+	e.mu.Lock()
+	e.candidate = candidate
+	e.mu.Unlock()
+	return candidate.manifest, nil
+}
+
+func (e *Engine) findRelease(
+	ctx context.Context,
+	includePrerelease bool,
+	exact string,
+	check func(context.Context, compatibility.Manifest) error,
+) (*pendingRelease, error) {
 	releases, err := e.github.AllReleases(ctx, releaseRepo)
 	if err != nil {
 		return nil, err
@@ -159,13 +236,6 @@ func (e *Engine) Check(ctx context.Context, includePrerelease bool) (*infra.Upda
 		return nil, err
 	}
 	candidates := releaseCandidates(releases, e.version, includePrerelease)
-	if len(candidates) == 0 {
-		e.mu.Lock()
-		e.pending = nil
-		e.mu.Unlock()
-		return nil, nil
-	}
-
 	loadTrust := sync.OnceValues(func() (root.TrustedMaterial, error) { return e.loadTrust(ctx) })
 	var skipped []error
 	defer func() {
@@ -175,9 +245,15 @@ func (e *Engine) Check(ctx context.Context, includePrerelease bool) (*infra.Upda
 	}()
 	for _, release := range candidates {
 		tag := release.TagName
-		digest, defective, err := e.checkRelease(ctx, tag, loadTrust)
+		if exact != "" && tag != exact {
+			continue
+		}
+		pending, defective, err := e.checkRelease(ctx, release, loadTrust)
 		if err != nil && !defective {
 			return nil, err
+		}
+		if err == nil && check != nil {
+			err = check(ctx, pending.manifest)
 		}
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return nil, ctxErr
@@ -187,14 +263,10 @@ func (e *Engine) Check(ctx context.Context, includePrerelease bool) (*infra.Upda
 			continue
 		}
 
-		e.mu.Lock()
-		e.pending = &pendingRelease{tag: tag, digest: digest}
-		e.mu.Unlock()
-		channel := ""
-		if release.Prerelease {
-			channel = infra.UpdateChannelPrerelease
-		}
-		return &infra.UpdateRelease{Version: strings.TrimPrefix(tag, "v"), Channel: channel, Notes: release.Body}, nil
+		return pending, nil
+	}
+	if len(skipped) == 0 {
+		return nil, nil
 	}
 	newestErr := skipped[0]
 	skipped = skipped[1:]
@@ -203,9 +275,16 @@ func (e *Engine) Check(ctx context.Context, includePrerelease bool) (*infra.Upda
 
 func (e *Engine) checkRelease(
 	ctx context.Context,
-	tag string,
+	release github.Release,
 	loadTrust func() (root.TrustedMaterial, error),
-) (digest []byte, defective bool, err error) {
+) (*pendingRelease, bool, error) {
+	tag := release.TagName
+	version := strings.TrimPrefix(tag, "v")
+	manifest := compatibility.Manifest{Component: compatibility.Desktop, Source: compatibility.Fork, Version: version}
+	declared := hasAsset(release, compatibility.File)
+	if !declared && compatibility.Required(manifest.Component, manifest.Source, version) {
+		return nil, true, fmt.Errorf("release %s has no %s", tag, compatibility.File)
+	}
 	sumsURL := github.ReleaseFileURL(releaseRepo, tag, checksumAsset)
 	sums, err := e.github.FetchFile(ctx, releaseRepo, sumsURL, maxChecksumBytes)
 	if err != nil {
@@ -217,7 +296,7 @@ func (e *Engine) checkRelease(
 			},
 		)
 	}
-	digest, err = checksumFor(sums, assetName)
+	digest, err := checksumFor(sums, assetName)
 	if err != nil {
 		return nil, true, infra.AnnotateError(fmt.Errorf("release %s: %w", tag, err), infra.Diagnostic{
 			Operation: "self-update", Stage: "checksum",
@@ -244,11 +323,29 @@ func (e *Engine) checkRelease(
 	if err != nil {
 		return nil, false, infra.AnnotateError(fmt.Errorf("release %s: %w", tag, err), diagnostic)
 	}
-	if err := e.verify(trusted, bundle, strings.TrimPrefix(tag, "v"), digest); err != nil {
+	var declaration []byte
+	if declared {
+		url := github.ReleaseFileURL(releaseRepo, tag, compatibility.File)
+		declaration, err = e.github.FetchFile(ctx, releaseRepo, url, compatibility.MaxSize)
+		if err != nil {
+			return nil, false, fmt.Errorf("read %s of %s: %w", compatibility.File, tag, err)
+		}
+		manifest, err = compatibility.Parse(declaration, manifest.Component, manifest.Source, version)
+		if err != nil {
+			return nil, true, fmt.Errorf("release %s: %w", tag, err)
+		}
+	}
+	if err := e.verify(trusted, bundle, version, digest, declaration); err != nil {
 		defective := !infra.IsCancellationError(err) && !errors.Is(err, context.DeadlineExceeded)
 		return nil, defective, infra.AnnotateError(fmt.Errorf("release %s: %w", tag, err), diagnostic)
 	}
-	return digest, false, nil
+	info := infra.UpdateRelease{Version: version, Notes: release.Body}
+	if release.Prerelease {
+		info.Channel = infra.UpdateChannelPrerelease
+	}
+	return &pendingRelease{
+		tag: tag, digest: digest, manifest: manifest, declaration: sha256.Sum256(declaration), info: info,
+	}, false, nil
 }
 
 func releaseCandidates(releases []github.Release, current string, includePrerelease bool) []github.Release {
@@ -310,25 +407,41 @@ func (e *Engine) DownloadAndInstall(ctx context.Context, progress func(written, 
 	defer e.downloadMu.Unlock()
 
 	e.mu.Lock()
-	pending, restarting, current := e.pending, e.restarting, e.stagingDir
+	pending := e.pending
 	e.mu.Unlock()
-	if restarting {
+	if e.restarting {
 		return ErrRestartPending
 	}
 	if pending == nil {
 		return ErrNoPendingRelease
 	}
+	staged, err := e.stage(ctx, pending, progress)
+	if err != nil {
+		return err
+	}
+	if e.staged != "" {
+		e.removeStaging(filepath.Dir(e.staged))
+	}
+	e.staged, e.stagedRelease = staged, pending
+	return nil
+}
+
+func (e *Engine) stage(
+	ctx context.Context,
+	pending *pendingRelease,
+	progress func(written, total int64),
+) (string, error) {
 	target, err := e.executable()
 	if err != nil {
-		return infra.AnnotateError(fmt.Errorf("resolve executable: %w", err), infra.Diagnostic{
+		return "", infra.AnnotateError(fmt.Errorf("resolve executable: %w", err), infra.Diagnostic{
 			Operation: "self-update", Stage: "resolve-executable",
 		})
 	}
-	e.sweepStaging(filepath.Dir(target), current)
+	e.sweepStaging(filepath.Dir(target), filepath.Dir(e.staged))
 
 	dir, err := os.MkdirTemp(filepath.Dir(target), stagingPrefix+"*")
 	if err != nil {
-		return infra.AnnotateError(fmt.Errorf("create update staging directory: %w", err), infra.Diagnostic{
+		return "", infra.AnnotateError(fmt.Errorf("create update staging directory: %w", err), infra.Diagnostic{
 			Operation: "self-update", Stage: "stage", Fields: map[string]any{"executable": target},
 		})
 	}
@@ -340,28 +453,15 @@ func (e *Engine) DownloadAndInstall(ctx context.Context, progress func(written, 
 	})
 	if err != nil {
 		e.removeStaging(dir)
-		return infra.AnnotateError(fmt.Errorf("download update %s: %w", pending.tag, err), infra.Diagnostic{
+		return "", infra.AnnotateError(fmt.Errorf("download update %s: %w", pending.tag, err), infra.Diagnostic{
 			Operation: "self-update", Stage: "download", Fields: fields,
 		})
 	}
 	if err := verifyDigest(ctx, staged, pending.digest); err != nil {
 		e.removeStaging(dir)
-		return infra.AnnotateError(err, infra.Diagnostic{Operation: "self-update", Stage: "verify", Fields: fields})
+		return "", infra.AnnotateError(err, infra.Diagnostic{Operation: "self-update", Stage: "verify", Fields: fields})
 	}
-
-	e.mu.Lock()
-	if e.restarting {
-		e.mu.Unlock()
-		e.removeStaging(dir)
-		return ErrRestartPending
-	}
-	previous := e.stagingDir
-	e.staged, e.stagingDir = staged, dir
-	e.mu.Unlock()
-	if previous != "" {
-		e.removeStaging(previous)
-	}
-	return nil
+	return staged, nil
 }
 
 func verifyDigest(ctx context.Context, path string, want []byte) error {
@@ -425,6 +525,90 @@ func warnSelfUpdate(log *infra.Log, err error, stage string, fields map[string]a
 // Restart starts the swap helper and, once it reports that it is waiting for this process, asks the
 // application to quit. The application keeps running when the helper cannot be started.
 func (e *Engine) Restart(ctx context.Context) error {
+	e.downloadMu.Lock()
+	if e.restarting {
+		e.downloadMu.Unlock()
+		return ErrRestartPending
+	}
+	if e.staged == "" {
+		e.downloadMu.Unlock()
+		return ErrNotReady
+	}
+	e.restarting = true
+	staged, release := e.staged, e.stagedRelease
+	e.downloadMu.Unlock()
+
+	var token string
+	var err error
+	if e.prepareCompatibility != nil {
+		token, err = e.prepareCompatibility(ctx, release.manifest)
+	} else if e.checkCompatibility != nil {
+		err = e.checkCompatibility(ctx, release.manifest)
+	}
+	if err == nil {
+		err = verifyDigest(ctx, staged, release.digest)
+	}
+	if err == nil {
+		err = e.restart(ctx, staged, token)
+	}
+	if err == nil {
+		return nil
+	}
+	if token != "" && e.abortCompatibility != nil {
+		e.abortCompatibility()
+	}
+	e.downloadMu.Lock()
+	e.restarting = false
+	e.downloadMu.Unlock()
+	return err
+}
+
+// RestartForCompatibility stages only the build approved as part of the combined update.
+// A failed handoff leaves any independently staged application update available.
+func (e *Engine) RestartForCompatibility(ctx context.Context, version, token string) error {
+	if token == "" {
+		return errors.New("missing update resume token")
+	}
+	e.mu.Lock()
+	approved := e.candidate
+	e.mu.Unlock()
+	if approved == nil || approved.info.Version != version {
+		return ErrNoPendingRelease
+	}
+	e.downloadMu.Lock()
+	defer e.downloadMu.Unlock()
+	if e.restarting {
+		return ErrRestartPending
+	}
+	ctx = infra.WithGitHubRefresh(ctx, true)
+	pending, err := e.findRelease(ctx, approved.info.Channel == infra.UpdateChannelPrerelease, approved.tag, nil)
+	if err != nil {
+		return err
+	}
+	if pending == nil || pending.declaration != approved.declaration || !bytes.Equal(pending.digest, approved.digest) {
+		return fmt.Errorf("approved desktop release %s changed or is unavailable", version)
+	}
+	staged, err := e.stage(ctx, pending, nil)
+	if err != nil {
+		return err
+	}
+	if err := e.restart(ctx, staged, token); err != nil {
+		e.removeStaging(filepath.Dir(staged))
+		return err
+	}
+	e.restarting = true
+	return nil
+}
+
+func (e *Engine) restart(ctx context.Context, staged, token string) error {
+	if token != "" {
+		if decoded, err := hex.DecodeString(token); err != nil || len(decoded) != 32 {
+			return errors.New("invalid update resume token")
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	target, err := e.executable()
 	if err != nil {
 		return infra.AnnotateError(fmt.Errorf("resolve executable: %w", err), infra.Diagnostic{
@@ -432,23 +616,8 @@ func (e *Engine) Restart(ctx context.Context) error {
 		})
 	}
 
-	// The staged path, its directory and the claim are taken together, so a download that starts meanwhile
-	// either finishes before the claim or sees it and leaves the directory alone.
-	e.mu.Lock()
-	if e.restarting {
-		e.mu.Unlock()
-		return ErrRestartPending
-	}
-	staged, dir := e.staged, e.stagingDir
-	if staged == "" {
-		e.mu.Unlock()
-		return ErrNotReady
-	}
-	e.stagingDir, e.restarting = "", true
-	e.mu.Unlock()
-
 	fields := map[string]any{"executable": target, "staged": staged}
-	readyPath := filepath.Join(dir, readyFileName)
+	readyPath := filepath.Join(filepath.Dir(staged), readyFileName)
 	_ = os.Remove(readyPath)
 	defer func() { _ = os.Remove(readyPath) }()
 	env := append(os.Environ(),
@@ -458,33 +627,29 @@ func (e *Engine) Restart(ctx context.Context) error {
 		envParentPID+"="+strconv.Itoa(os.Getpid()),
 		envReady+"="+readyPath,
 		envLog+"="+e.helperLog,
+		envResume+"="+token,
 	)
 	process, err := e.spawn(target, env)
 	if err != nil {
-		e.reclaim(dir)
 		return infra.AnnotateError(fmt.Errorf("start update helper: %w", err), infra.Diagnostic{
 			Operation: "self-update", Stage: "spawn-helper", Fields: fields,
 		})
 	}
 	if err := waitForReady(ctx, readyPath, e.readyTimeout); err != nil {
 		process.Abort()
-		e.reclaim(dir)
 		return infra.AnnotateError(err, infra.Diagnostic{
 			Operation: "self-update", Stage: "helper-ready", Fields: fields,
 		})
 	}
 	process.Detach()
+	if e.staged != "" && e.staged != staged {
+		e.removeStaging(filepath.Dir(e.staged))
+	}
 
 	// The helper keeps its claim even if the shutdown is vetoed: it still swaps the executable when this
 	// process exits within its wait.
 	e.quit()
 	return nil
-}
-
-func (e *Engine) reclaim(dir string) {
-	e.mu.Lock()
-	e.stagingDir, e.restarting = dir, false
-	e.mu.Unlock()
 }
 
 func waitForReady(ctx context.Context, path string, timeout time.Duration) error {

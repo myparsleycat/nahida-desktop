@@ -7,6 +7,46 @@ import (
 	"testing"
 )
 
+func TestImmediateRollback(t *testing.T) {
+	t.Parallel()
+	for _, phase := range []string{"cancel", "commit failure"} {
+		t.Run(phase, func(t *testing.T) {
+			t.Parallel()
+			client := mustNewTemp(t)
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			if err := client.exec(ctx, "CREATE TABLE parent (id INTEGER PRIMARY KEY)"); err != nil {
+				t.Fatal(err)
+			}
+			if err := client.exec(
+				ctx,
+				"CREATE TABLE child (id INTEGER REFERENCES parent(id) DEFERRABLE INITIALLY DEFERRED)",
+			); err != nil {
+				t.Fatal(err)
+			}
+			err := client.withImmediate(ctx, func(q queryExec) error {
+				if _, err := q.ExecContext(ctx, "INSERT INTO child VALUES (1)"); err != nil {
+					t.Fatal(err)
+				}
+				if phase == "cancel" {
+					cancel()
+				}
+				return ctx.Err()
+			})
+			if err == nil || phase == "cancel" && !errors.Is(err, context.Canceled) {
+				t.Fatalf("transaction error = %v", err)
+			}
+			var count int
+			if err := client.SQL().QueryRowContext(t.Context(), "SELECT COUNT(*) FROM child").Scan(&count); err != nil {
+				t.Fatal(err)
+			}
+			if count != 0 {
+				t.Fatal("subsequent query saw a write from the failed transaction")
+			}
+		})
+	}
+}
+
 func TestAppStateApplyBatch(t *testing.T) {
 	t.Parallel()
 

@@ -73,6 +73,7 @@ type launchRequest struct {
 type launchGuard struct {
 	// starting marks importers whose launch is being checked or started, so their buttons wait.
 	starting map[string]bool
+	resuming bool
 
 	// A blocker keeps the original request across retries, even if the user has navigated away.
 	launchRequest
@@ -175,7 +176,7 @@ func launchDialog(message string) string {
 // never keeps the game from launching.
 func (s *Shell) startImporter(key string) {
 	g := &s.xxmi.guard
-	if g.starting[key] {
+	if g.resuming || g.starting[key] {
 		return
 	}
 	request := launchRequest{
@@ -510,7 +511,7 @@ func (s *App) installLaunchUpdates(u *pendingUpdate) {
 	}
 	u.busy = true
 	s.backgroundXXMI(func(ctx context.Context) {
-		_, err := s.deps.XXMI.InstallUpdates(ctx, u.importer, packagesOf(u.updates))
+		_, err := s.deps.XXMI.InstallLaunchUpdates(ctx, u.importer, packagesOf(u.updates), u.options)
 		if err != nil && !infra.IsCancellationError(err) {
 			err = infra.ReportError(s.deps.Log, err, "XXMI", infra.Diagnostic{
 				Operation: "launch-updates", Fields: map[string]any{"importer": u.importer},

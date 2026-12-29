@@ -1,15 +1,14 @@
 package xxmi
 
 import (
-	"cmp"
 	"context"
 	"fmt"
 	"regexp"
 	"slices"
-	"strconv"
+
 	"strings"
 
-	"golang.org/x/mod/semver"
+	"nahida.live/desktop/internal/compatibility"
 
 	"nahida.live/desktop/internal/db"
 	"nahida.live/desktop/internal/github"
@@ -187,45 +186,16 @@ func (x *XXMI) listReleases(
 	// Callers take the first release as the latest one, but GitHub does not list releases by version: a release
 	// edited after a newer one was published can come first.
 	slices.SortStableFunc(out, func(a, b ReleaseInfo) int {
-		_, _, validA := releaseSemver(a.Version)
-		_, _, validB := releaseSemver(b.Version)
+		_, _, validA := compatibility.Version(a.Version)
+		_, _, validB := compatibility.Version(b.Version)
 		if validA != validB {
 			if validA {
 				return -1
 			}
 			return 1
 		}
-		order, _ := compareReleaseVersions(b.Version, a.Version)
+		order, _ := compatibility.Compare(b.Version, a.Version)
 		return order
 	})
 	return out, nil
-}
-
-// releaseSemver returns version as a semantic version and the revision of a fourth numeric component, which a
-// package source appends to the official release it builds on, as in 1.2.2.1; the revision is -1 without one.
-func releaseSemver(version string) (base string, revision int, ok bool) {
-	parts := strings.Split(version, ".")
-	if len(parts) != 4 || strings.ContainsAny(parts[2], "-+") {
-		return "v" + version, -1, semver.IsValid("v" + version)
-	}
-	revision, err := strconv.Atoi(parts[3])
-	if err != nil || revision < 0 || strings.ContainsAny(parts[3], "+-") {
-		return "", 0, false
-	}
-	base = "v" + strings.Join(parts[:3], ".")
-	return base, revision, semver.IsValid(base)
-}
-
-// compareReleaseVersions orders two versions by semantic version and then by revision. ok is false when either is
-// not a version releaseSemver reads.
-func compareReleaseVersions(a, b string) (order int, ok bool) {
-	baseA, revisionA, okA := releaseSemver(a)
-	baseB, revisionB, okB := releaseSemver(b)
-	if !okA || !okB {
-		return 0, false
-	}
-	if order := semver.Compare(baseA, baseB); order != 0 {
-		return order, true
-	}
-	return cmp.Compare(revisionA, revisionB), true
 }

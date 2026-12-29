@@ -13,6 +13,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"nahida.live/desktop/internal/compatibility"
+
 	"nahida.live/desktop/internal/appdata"
 	"nahida.live/desktop/internal/db"
 	"nahida.live/desktop/internal/elevated"
@@ -156,6 +158,12 @@ type externalImporter struct {
 }
 
 type XXMI struct {
+	desktop                      compatibility.Manifest
+	desktopUpdates               DesktopUpdates
+	resumeToken                  string
+	pendingResume                atomic.Bool
+	resumeOptions                LaunchOptions
+	compatibilityPrompt          func(context.Context, CompatibilityPlan) (CompatibilityChoice, error)
 	defender                     libsDefender
 	defenderMu                   sync.Mutex
 	defenderWake                 chan struct{}

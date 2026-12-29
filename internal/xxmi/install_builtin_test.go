@@ -17,6 +17,7 @@ import (
 
 	"golang.org/x/sys/windows"
 
+	"nahida.live/desktop/internal/compatibility"
 	"nahida.live/desktop/internal/db"
 	"nahida.live/desktop/internal/infra"
 	"nahida.live/desktop/internal/platform"
@@ -204,6 +205,32 @@ func TestInstallBuiltinImporterPreservesModsAndExternalConfig(t *testing.T) {
 			}
 		})
 	}
+	t.Run("later dependency fails", func(t *testing.T) {
+		failure := errors.New("library update failed")
+		err := service.withUpdateRollback(t.Context(), []string{"GIMI"}, func(ctx context.Context) error {
+			if err := service.installImporterPackage(ctx, input, nil); err != nil {
+				return err
+			}
+			if err := service.recordSelectedRelease(ctx, "xxmi-libs", "1.7.6"); err != nil {
+				return err
+			}
+			return failure
+		})
+		if !errors.Is(err, failure) {
+			t.Fatal(err)
+		}
+		assertFile(t, mainINI, oldMain)
+		assertFile(t, filepath.Join(importerFolder, "Mods", "user.ini"), "user mod")
+		saved, err := service.GetImporterConfig(ctx, "GIMI")
+		if err != nil || saved.PackageVersion != stored.PackageVersion ||
+			saved.ProcessTimeout != stored.ProcessTimeout {
+			t.Fatalf("failed batch changed the importer: %+v, err = %v", saved, err)
+		}
+		pkg, err := client.XXMIPackages.Get(ctx, "xxmi-libs")
+		if err != nil || pkg != nil && pkg.SelectedVersion != nil {
+			t.Fatalf("failed batch changed the selected version: %+v, err = %v", pkg, err)
+		}
+	})
 	cacheRoot, err := service.cacheRoot()
 	if err != nil {
 		t.Fatal(err)
@@ -294,14 +321,36 @@ func TestInstallBuiltinImporterVerifiesProvenance(t *testing.T) {
 	const releaseURL = "https://github.com/myparsleycat/APMI-Package/releases/download/"
 	files := map[string][]byte{}
 	var releases []string
-	for _, version := range []string{"0.3.1", "0.3.2", "0.3.3"} {
+	declaration := []byte(
+		`{"schema":1,"component":"importer:APMI","source":"myparsleycat","version":"0.5.1","provides":[],"requires":[{"target":"nahida-desktop","minVersion":"3.69.0"}]}`,
+	)
+	for _, version := range []string{"0.3.1", "0.3.2", "0.3.3", "0.5.1"} {
 		asset := "APMI-PACKAGE-v" + version + ".zip"
+		if version == "0.5.1" {
+			asset = "APMI-PACKAGE-v0.5.1-nhd.zip"
+		}
 		zip := writeXXMITestZip(t, map[string]string{
 			"Core/APMI/main.ini": "global $version = 0." + version[2:3] + version[4:] + "\n",
 			"d3dx.ini":           "package ini",
 		})
 		files[releaseURL+"v"+version+"/"+asset] = zip
 		assets := fmt.Sprintf(`{"name":%q,"browser_download_url":%q}`, asset, releaseURL+"v"+version+"/"+asset)
+		if version == "0.5.1" {
+			base := releaseURL + "v0.5.1/"
+			files[base+compatibility.File] = declaration
+			entry, err := json.Marshal([]map[string]string{
+				{"name": asset, "browser_download_url": base + asset, "digest": "sha256:" + hashBytes(zip)},
+				{
+					"name":                 compatibility.File,
+					"browser_download_url": base + compatibility.File,
+					"digest":               "sha256:" + hashBytes(declaration),
+				},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			assets = string(entry[1 : len(entry)-1])
+		}
 		if version != "0.3.1" {
 			bundle := "APMI-PACKAGE-v" + version + ".sigstore.json"
 			attested := zip
@@ -336,6 +385,10 @@ func TestInstallBuiltinImporterVerifiesProvenance(t *testing.T) {
 	service.verifyProvenance = func(
 		_ context.Context, claim provenanceClaim, bundles []json.RawMessage, _ trustSource,
 	) (json.RawMessage, error) {
+		if claim.version == "0.5.1" &&
+			hex.EncodeToString(claim.subjects[compatibility.File]) != hashBytes(declaration) {
+			return nil, provenance.ErrUnverified
+		}
 		if len(claim.signers) != 1 || claim.signers[0].versionSubject != "apmi-package-release-version" ||
 			len(bundles) != 1 ||
 			string(bundles[0]) != hex.EncodeToString(claim.digest)+" "+claim.asset+" "+claim.version {
@@ -373,6 +426,41 @@ func TestInstallBuiltinImporterVerifiesProvenance(t *testing.T) {
 	if err != nil || record == nil ||
 		*record != (PackageVerification{Version: "0.3.3", Method: "provenance", Source: "myparsleycat"}) {
 		t.Fatalf("verification record = %+v, err = %v", record, err)
+	}
+	engine := &restartTestEngine{
+		next: compatibility.Manifest{Component: compatibility.Desktop, Source: compatibility.Fork, Version: "3.69.0"},
+	}
+	service.desktopUpdates = engine
+	service.desktop = engine.next
+	service.desktop.Version = "3.68.0"
+	cfg.LibsProvider = signedLibsProvider
+	cfg.Enabled = true
+	service.UseCompatibilityPrompt(func(_ context.Context, p CompatibilityPlan) (CompatibilityChoice, error) {
+		if !p.Restart {
+			t.Fatalf("missing desktop upgrade: %#v", p)
+		}
+		return CompatibilityChoice{Approved: true}, nil
+	})
+	err = service.InstallImporterPackage(
+		ctx,
+		InstallImporterPackageInput{Importer: "APMI", Version: "0.5.1", Config: &cfg},
+	)
+	if !errors.Is(err, context.Canceled) || engine.token == "" {
+		t.Fatalf("restart: %v", err)
+	}
+	record, err = service.GetImporterPackageVerification(ctx, "APMI")
+	if err != nil || record == nil || record.Version != "0.3.3" {
+		t.Fatalf("package changed before restart: %+v, %v", record, err)
+	}
+	service.desktop = engine.next
+	service.resumeToken = engine.token
+	clear(files)
+	if key, err := service.ResumeCompatibility(ctx); err != nil || key != "" {
+		t.Fatalf("resume manual install: %q, %v", key, err)
+	}
+	record, err = service.GetImporterPackageVerification(ctx, "APMI")
+	if err != nil || record == nil || record.Version != "0.5.1" || record.Digest == "" {
+		t.Fatalf("staged package: %+v, %v", record, err)
 	}
 }
 

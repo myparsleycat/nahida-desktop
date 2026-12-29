@@ -3,6 +3,7 @@ package xxmi
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -15,6 +16,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"nahida.live/desktop/internal/compatibility"
 
 	"golang.org/x/mod/semver"
 
@@ -208,11 +211,13 @@ var libsProviders = []libsProviderSpec{
 
 // providerDLLSource records where a cached provider d3d11.dll came from and what the cache entry holds beside it.
 type providerDLLSource struct {
-	Version   string `json:"version"`
-	Tag       string `json:"tag"`
-	SHA256    string `json:"sha256"`
-	Size      int64  `json:"size"`
-	FetchedAt string `json:"fetchedAt"`
+	Asset       string `json:"asset,omitempty"`
+	Declaration string `json:"declaration,omitempty"`
+	Version     string `json:"version"`
+	Tag         string `json:"tag"`
+	SHA256      string `json:"sha256"`
+	Size        int64  `json:"size"`
+	FetchedAt   string `json:"fetchedAt"`
 	// Searched names the files beside the DLL the release was searched for. A build that did not know of a
 	// file leaves its name out, so the release may ship one that was never downloaded.
 	Searched []string `json:"searched,omitempty"`
@@ -223,11 +228,12 @@ type providerDLLSource struct {
 
 // providerRelease is the package cache entry of a provider release, read in full.
 type providerRelease struct {
-	spec    libsProviderSpec
-	version string
-	folder  string
-	source  providerDLLSource
-	dll     []byte
+	provides []string
+	spec     libsProviderSpec
+	version  string
+	folder   string
+	source   providerDLLSource
+	dll      []byte
 	// files are the files cached beside the DLL, by name: its d3dx.ini, dependency manifest, companion libraries
 	// and, for a self-contained release, providerRuntimeFiles.
 	files map[string][]byte
@@ -293,7 +299,26 @@ func (r *providerRelease) claim() (provenanceClaim, error) {
 	for name, data := range r.files {
 		hashes[name] = hashBytes(data)
 	}
-	return providerClaim(r.spec, r.source.Tag, hashBytes(r.dll), hashes)
+	return r.source.claim(r.spec, hashBytes(r.dll), hashes)
+}
+
+func (s providerDLLSource) claim(
+	spec libsProviderSpec,
+	digest string,
+	files map[string]string,
+) (provenanceClaim, error) {
+	if s.Declaration != "" {
+		files = maps.Clone(files)
+		files[compatibility.File] = s.Declaration
+	}
+	claim, err := providerClaim(spec, s.Tag, digest, files)
+	if s.Asset != "" {
+		if s.Asset != "d3d11-nhd.dll" && s.Asset != customDLLName {
+			return provenanceClaim{}, errors.New("invalid DLL release asset")
+		}
+		claim.asset = s.Asset
+	}
+	return claim, err
 }
 
 func lookupLibsProvider(id string) (libsProviderSpec, bool) {
@@ -1079,7 +1104,19 @@ func (x *XXMI) providerRuntimeRelease(ctx context.Context, cfg ImporterConfig) (
 	if err != nil {
 		return nil, err
 	}
-	return x.ensureProviderDLL(ctx, spec, version)
+	release, err := x.ensureProviderDLL(ctx, spec, version)
+	if err != nil {
+		return nil, err
+	}
+	id := releaseIdentity{compatibility.DLL, spec.id, version}
+	if id.required() {
+		m, err := x.declaration(ctx, id, true)
+		if err != nil {
+			return nil, err
+		}
+		release.provides = m.Provides
+	}
+	return release, nil
 }
 
 // deploysSelfContainedProvider reports whether the importer's next deployment writes a self-contained provider
@@ -1186,6 +1223,13 @@ func (x *XXMI) importerDLLFeatures(ctx context.Context, cfg ImporterConfig) (DLL
 	version, err := x.resolveProviderDLLVersion(ctx, spec, pin, cfg.ImporterFolder)
 	if err != nil {
 		return DLLFeatures{}, err
+	}
+	if id := (releaseIdentity{compatibility.DLL, spec.id, version}); id.required() {
+		m, err := x.declaration(ctx, id, true)
+		if err != nil {
+			return DLLFeatures{}, err
+		}
+		return customDLLFeatures(strings.Join(m.Provides, ",")), nil
 	}
 	features.ShaderSamplerSlots = providerFeatureAt(spec, version, spec.shaderSamplerSlotsSince)
 	features.DesktopChannel = providerFeatureAt(spec, version, spec.desktopChannelSince)
@@ -1392,6 +1436,35 @@ func (x *XXMI) providerReleaseOn(
 	return built, nil
 }
 
+// Downloading a dependency only stages it. A failed multi-package update must
+// not activate that DLL on the next launch.
+func (x *XXMI) selectedProviderVersion(spec libsProviderSpec, state *db.XXMIPackageRow, deployed string) string {
+	base := x.providerDLLBaseVersion(deployed, spec)
+	if x.desktopUpdates == nil || spec.id != compatibility.Fork {
+		return base
+	}
+	if base != deployed && compatibility.Required(compatibility.DLL, spec.id, base) {
+		base = ""
+	}
+	if state == nil || state.SelectedVersion == nil {
+		return base
+	}
+	selected := normalizeVersion(*state.SelectedVersion)
+	if selected == "" || !providerReleaseAttested(spec, selected) {
+		return base
+	}
+	if deployed == "" || !providerReleaseAttested(spec, deployed) {
+		return selected
+	}
+	_, skipped, downgrade := packageVersions(state)
+	return selectLibsVersion(selected, skipped, downgrade, deployed, func(string) bool { return true })
+}
+
+func (x *XXMI) providerUpdateCached(ctx context.Context, spec libsProviderSpec, version string) bool {
+	return (x.desktopUpdates == nil || !compatibility.Required(compatibility.DLL, spec.id, version)) &&
+		x.verifiedProviderDLL(ctx, spec, version)
+}
+
 // resolveProviderDLLVersion picks the provider release an importer deploys: the pinned one, or else the
 // latest release with the same rules as the signed libraries, where a skipped or not yet cached update keeps
 // the deployed one.
@@ -1414,8 +1487,7 @@ func (x *XXMI) resolveProviderDLLVersion(
 		}
 		return version, nil
 	}
-	deployed := x.providerDLLBaseVersion(deployedProviderVersion(importerFolder, spec), spec)
-	cacheVerified := func(version string) bool { return x.verifiedProviderDLL(ctx, spec, version) }
+
 	include, err := includePrereleases(ctx, client)
 	if err != nil {
 		return "", err
@@ -1424,6 +1496,8 @@ func (x *XXMI) resolveProviderDLLVersion(
 	if err != nil {
 		return "", err
 	}
+	deployed := x.selectedProviderVersion(spec, pkg, deployedProviderVersion(importerFolder, spec))
+	cacheVerified := func(version string) bool { return x.providerUpdateCached(ctx, spec, version) }
 	latest, skipped, downgrade := packageVersions(pkg)
 	if latest == "" {
 		releases, err := x.ListReleases(ctx, spec.overlayPackage)
@@ -1595,7 +1669,7 @@ func (x *XXMI) downloadProviderRelease(
 		return nil, err
 	}
 	isDLL := func(asset github.Asset) bool {
-		return asset.Name == customDLLName && asset.BrowserDownloadURL != ""
+		return (asset.Name == customDLLName || asset.Name == "d3d11-nhd.dll") && asset.BrowserDownloadURL != ""
 	}
 	assetIndex := slices.IndexFunc(release.Assets, isDLL)
 
@@ -1612,6 +1686,15 @@ func (x *XXMI) downloadProviderRelease(
 		return nil, fmt.Errorf("%s release %s has no %s", spec.overlayPackage, version, customDLLName)
 	}
 	asset := release.Assets[assetIndex]
+	metadataSource := providerDLLSource{Tag: release.TagName, Asset: asset.Name, Version: version}
+	id := releaseIdentity{compatibility.DLL, spec.id, version}
+	if id.required() || asset.Name != customDLLName {
+		declaration, err := x.releaseDeclaration(ctx, id, *release)
+		if err != nil {
+			return nil, err
+		}
+		metadataSource.Declaration = hashBytes(declaration.Data)
+	}
 	if err := checkProviderDLLAsset(asset); err != nil {
 		return nil, fmt.Errorf("download %s %s %s: %w", spec.overlayPackage, version, customDLLName, err)
 	}
@@ -1650,14 +1733,14 @@ func (x *XXMI) downloadProviderRelease(
 		return nil, err
 	}
 
-	data := dlls[customDLLName]
-	delete(dlls, customDLLName)
+	data := dlls[asset.Name]
+	delete(dlls, asset.Name)
 	files := map[string]string{providerININame: iniHash, providerDependenciesName: manifestHash}
 	for name, dll := range dlls {
 		files[name] = hashBytes(dll)
 	}
 	dllHash := hashBytes(data)
-	claim, err := providerClaim(spec, release.TagName, dllHash, files)
+	claim, err := metadataSource.claim(spec, dllHash, files)
 	if err != nil {
 		return nil, err
 	}
@@ -1677,10 +1760,15 @@ func (x *XXMI) downloadProviderRelease(
 		return nil, err
 	}
 	metadata, err := json.MarshalIndent(providerDLLSource{
-		Version: version, Tag: release.TagName, SHA256: dllHash, Size: int64(len(data)),
-		FetchedAt: time.Now().UTC().Format(time.RFC3339),
-		Searched:  append([]string{providerININame, providerDependenciesName}, searched...),
-		Files:     providerFileNames(files),
+		Version:     version,
+		Tag:         release.TagName,
+		SHA256:      dllHash,
+		Size:        int64(len(data)),
+		Asset:       asset.Name,
+		Declaration: metadataSource.Declaration,
+		FetchedAt:   time.Now().UTC().Format(time.RFC3339),
+		Searched:    append([]string{providerININame, providerDependenciesName}, searched...),
+		Files:       providerFileNames(files),
 	}, "", "  ")
 	if err != nil {
 		return nil, err
@@ -2008,7 +2096,7 @@ func (x *XXMI) refreshProviderFiles(ctx context.Context, release *providerReleas
 
 	attested := slices.Contains(slices.Collect(maps.Values(fetched)), true)
 	if attested {
-		claim, err := providerClaim(spec, release.source.Tag, hashBytes(release.dll), files)
+		claim, err := release.source.claim(spec, hashBytes(release.dll), files)
 		if err != nil {
 			return err
 		}
@@ -2245,6 +2333,9 @@ func readProviderRelease(root string, spec libsProviderSpec, version string) (*p
 		if !slices.Contains(source.Searched, name) {
 			source.Searched = append(source.Searched, name)
 		}
+	}
+	if compatibility.Required(compatibility.DLL, spec.id, version) && len(source.Declaration) != sha256.Size*2 {
+		return nil, fmt.Errorf("%s %s: missing declaration digest", spec.id, version)
 	}
 	if source.Version != version || normalizeVersion(source.Tag) != version {
 		return nil, fmt.Errorf("%s metadata mismatch", spec.overlayPackage)

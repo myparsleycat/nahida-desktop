@@ -235,7 +235,7 @@ func (s *App) updateInstall() *xxmi.UpdateInstallState {
 
 func (s *App) installingUpdates() bool {
 	x := s.xxmiOperations
-	return x.busy["install-all-updates"] || x.busy["install-updates"] ||
+	return x.guard.resuming || x.busy["install-all-updates"] || x.busy["install-updates"] ||
 		x.guard.update != nil && x.guard.update.busy || s.updateInstall() != nil
 }
 
@@ -1174,8 +1174,16 @@ func (s *Shell) xxmiImporterRow(key string) *fairy.El {
 			HoverColor(t.Primary))
 	}
 	launch := T("page.setting.xxmi.builtin.launch")
-	return row.Child(kit.IconButton(lucide.Play, func() { s.startImporter(key) }, kit.Small,
-		kit.Disabled(importer.Running), kit.Loading(x.guard.starting[key]), kit.Tooltip(launch)).Label(launch))
+	return row.Child(kit.IconButton(
+		lucide.Play,
+		func() { s.startImporter(key) },
+		kit.Small,
+		kit.Disabled(
+			importer.Running || x.guard.resuming,
+		),
+		kit.Loading(x.guard.starting[key]),
+		kit.Tooltip(launch),
+	).Label(launch))
 }
 
 // importerIcon shows the importer's custom icon when one is set and readable, and its bundled icon otherwise.

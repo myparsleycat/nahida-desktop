@@ -11,6 +11,7 @@ import (
 const packageVerificationName = ".nahida-package-verification.json"
 
 type PackageVerification struct {
+	Digest  string `json:"digest,omitempty"`
 	Version string `json:"version"`
 	Method  string `json:"method"`
 	// Source is the package source the release came from; a record without one is of the official source.

@@ -109,6 +109,21 @@ func TestPinnedVersionsSurviveReload(t *testing.T) {
 	if stored.InjectionMethod != "Native" {
 		t.Fatalf("reloaded injection method = %q", stored.InjectionMethod)
 	}
+
+	cfg, err = DefaultImporterConfig("ZZMI", t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.PackageSource = ""
+	cfg.PackageVersion = VersionPin{Pinned: "1.5.3.1"}
+	writeInstalledImporterPackage(t, "ZZMI", cfg.ImporterFolder, cfg.PackageVersion.Pinned)
+	if err := service.SaveImporterConfig(ctx, "ZZMI", cfg); err != nil {
+		t.Fatal(err)
+	}
+	stored, err = service.GetImporterConfig(ctx, "ZZMI")
+	if err != nil || stored.PackageSource != "myparsleycat" || stored.PackageVersion != cfg.PackageVersion {
+		t.Fatalf("reloaded default source = %q, pin = %+v, err = %v", stored.PackageSource, stored.PackageVersion, err)
+	}
 }
 
 func TestImporterInjectionMethodValidation(t *testing.T) {
@@ -305,11 +320,11 @@ func TestStoredSchema1ConfigUpgrades(t *testing.T) {
 	}
 }
 
-func TestDecodeImporterConfigMovesUnsourcedPinToDefaultSource(t *testing.T) {
+func TestDecodeImporterConfigPreservesPackagePins(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
 	cfg, err := decodeImporterConfig("WWMI", root, `{"schemaVersion":2,"packageVersion":{"pinned":"1.2.2"}}`)
-	if err != nil || cfg.PackageSource != "myparsleycat" || cfg.PackageVersion != (VersionPin{Follow: "latest"}) {
+	if err != nil || cfg.PackageSource != "spectrumqt" || cfg.PackageVersion != (VersionPin{Pinned: "1.2.2"}) {
 		t.Fatalf("config stored before package sources = %q, %+v, err = %v", cfg.PackageSource, cfg.PackageVersion, err)
 	}
 	cfg, err = decodeImporterConfig(
@@ -324,6 +339,10 @@ func TestDecodeImporterConfigMovesUnsourcedPinToDefaultSource(t *testing.T) {
 	)
 	if err != nil || cfg.PackageSource != "myparsleycat" || cfg.PackageVersion != (VersionPin{Follow: "latest"}) {
 		t.Fatalf("SRMI with an empty source = %q, %+v, err = %v", cfg.PackageSource, cfg.PackageVersion, err)
+	}
+	cfg.SetPackageSource("SRMI", "spectrumqt")
+	if cfg.PackageVersion.Pinned != "2.4.3" {
+		t.Fatalf("SRMI original pin = %+v", cfg.PackageVersion)
 	}
 }
 

@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { deepStrictEqual } from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import process from 'node:process';
 
@@ -23,3 +24,9 @@ if (attested(executable) !== actual) {
 if (attested(versionSubject) !== createHash('sha256').update(version).digest('hex')) {
   throw new Error(`${bundlePath} does not attest release version ${version}`);
 }
+const declaration = await readFile('bin/compatibility.json');
+if (attested('compatibility.json') !== createHash('sha256').update(declaration).digest('hex')) {
+  throw new Error(`${bundlePath} does not attest bin/compatibility.json`);
+}
+const embedded = JSON.parse(await readFile('compatibility.json', 'utf8'));
+deepStrictEqual(JSON.parse(declaration), { ...embedded, version });

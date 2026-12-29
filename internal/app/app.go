@@ -26,7 +26,7 @@ import (
 	"nahida.live/desktop/internal/xxmi"
 )
 
-func Run(icon []byte) (runErr error) {
+func Run(icon, compatibilityData []byte) (runErr error) {
 	selfupdate.HandleHelperMode()
 	waitPendingRelaunch()
 	launches := &launchDispatcher{}
@@ -84,6 +84,7 @@ func Run(icon []byte) (runErr error) {
 	dark := func() bool { return uiApp.Dark() }
 	turnstile := rt.browserWindowOptions(appdata.WebViewDir, icon, font, dark)
 	uiApp = ui.NewApp(ui.Deps{
+		ShowMain:     rt.window.show,
 		Events:       events,
 		Settings:     rt.setting,
 		Updater:      rt.updater,
@@ -137,13 +138,19 @@ func Run(icon []byte) (runErr error) {
 	})
 	rt.gameBananaLogin.Configure(rt.browserWindowOptions(appdata.GameBananaWebViewDir, icon, font, dark), rt.log)
 	engine, err := selfupdate.New(selfupdate.Options{
-		GitHub:     rt.github,
-		Provenance: rt.provenance,
-		Log:        rt.log,
-		Quit:       rt.quit,
-		HelperLog:  filepath.Join(paths.Logs, "update-helper.log"),
+		CheckCompatibility:   rt.xxmi.CheckDesktopCompatibility,
+		PrepareCompatibility: rt.xxmi.PrepareDesktopCompatibility,
+		AbortCompatibility:   rt.xxmi.AbortDesktopCompatibility,
+		GitHub:               rt.github,
+		Provenance:           rt.provenance,
+		Log:                  rt.log,
+		Quit:                 rt.quit,
+		HelperLog:            filepath.Join(paths.Logs, "update-helper.log"),
 	})
 	if err != nil {
+		return err
+	}
+	if err := rt.xxmi.UseDesktopUpdates(compatibilityData, engine); err != nil {
 		return err
 	}
 	if err := rt.updater.Configure(infra.UpdaterOptions{

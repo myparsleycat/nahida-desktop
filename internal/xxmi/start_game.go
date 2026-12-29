@@ -12,6 +12,7 @@ import (
 )
 
 type LaunchOptions struct {
+	Resumed            bool `json:"-"`
 	KeepLogging        bool `json:"keepLogging"`
 	IgnoreSmoothMotion bool `json:"ignoreSmoothMotion"`
 	KeepShaderCacheOff bool `json:"keepShaderCacheOff"`

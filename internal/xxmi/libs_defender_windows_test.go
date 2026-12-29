@@ -1251,6 +1251,7 @@ func TestRestoreOfficialDLLPreservesRuntimeOnFailure(t *testing.T) {
 				t.Fatal(err)
 			}
 			cfg.Migoto.UnsafeMode = true
+			cfg.PackageSource = "spectrumqt"
 			cfg.PackageVersion = VersionPin{Pinned: "1.5.1"}
 			if err := service.SaveImporterConfig(ctx, importer, cfg); err != nil {
 				t.Fatal(err)

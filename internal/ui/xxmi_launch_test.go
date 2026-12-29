@@ -17,6 +17,49 @@ import (
 	"nahida.live/desktop/internal/xxmi"
 )
 
+func TestCancelCompatibilityDuringDesktopUpdate(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	stop := context.AfterFunc(ctx, fairy.Quit)
+	defer stop()
+	a := App{ctx: ctx, deps: Deps{Events: NewEvents()}}
+	shell := a.NewShell()
+	defer shell.Close()
+	var dismissed bool
+	if err := fairy.Main(func() error {
+		shell.confirms.enqueue(Confirmation{
+			Run: func() error {
+				choice, err := a.confirmCompatibility(ctx, xxmi.CompatibilityPlan{Restart: true})
+				if err == nil && !choice.Approved {
+					return context.Canceled
+				}
+				return err
+			},
+			OnResult: func(approved bool) {
+				dismissed = !approved
+				fairy.Quit()
+			},
+		})
+		shell.confirms.run(shell.confirms.items[0])
+		view := func(*fairy.Cx) *fairy.El {
+			q := shell.confirms.active()
+			if len(q.items) > 0 && q.items[0].Run == nil {
+				prompt := q.items[0]
+				q.remove(prompt.id)
+				prompt.OnResult(false)
+			}
+			return fairy.Box()
+		}
+		_, err := fairy.NewWindow(fairy.Options{Headless: true, Width: 24, Height: 24, View: view})
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if ctx.Err() != nil || !dismissed || shell.confirms.len() != 0 {
+		t.Fatal("cancelling compatibility did not dismiss the pending update")
+	}
+}
+
 func TestLaunchDialog(t *testing.T) {
 	tests := []struct {
 		name    string

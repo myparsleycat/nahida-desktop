@@ -125,6 +125,11 @@ func TestImportExternalLauncherAppliesConfirmedVersionPolicy(t *testing.T) {
 			}
 			packages := config["Packages"].(map[string]any)["packages"].(map[string]any)
 			packages["GIMI"].(map[string]any)["skipped_version"] = "1.3.0"
+			packages["ZZMI"] = xxmiTestPackage("1.3.0")
+			zzmiSettings := config["Importers"].(map[string]any)["ZZMI"].(map[string]any)["Importer"].(map[string]any)
+			zzmiSettings["process_start_method"] = "Native"
+			writeInstalledImporterPackage(t, "ZZMI", filepath.Join(external, "ZZMI"), "1.2.3")
+			writeTestFile(t, filepath.Join(external, "ZZMI", "d3dx.ini"), []byte("user ini"))
 			packages["XXMI"] = xxmiTestPackage("1.8.0")
 			packages["XXMI"].(map[string]any)["skipped_version"] = "1.8.0"
 			writeImportVersionConfig(t, external, config)
@@ -159,13 +164,14 @@ func TestImportExternalLauncherAppliesConfirmedVersionPolicy(t *testing.T) {
 				Path: external, Root: root, UserData: ImportUserDataKeep, VersionMode: mode,
 				Versions: []ImportPackageVersion{
 					{Package: "importer:GIMI", InstalledVersion: "1.2.3", LatestVersion: "1.3.0"},
+					{Package: "importer:ZZMI", InstalledVersion: "1.2.3", LatestVersion: "1.3.0"},
 					{Package: "xxmi-libs", InstalledVersion: "1.7.6", LatestVersion: "1.8.0"},
 				},
 			})
 			if err != nil {
 				t.Fatal(err)
 			}
-			if !reflect.DeepEqual(*installs, []string{"GIMI@" + wantImporter}) {
+			if !reflect.DeepEqual(*installs, []string{"GIMI@" + wantImporter, "ZZMI@" + wantImporter}) {
 				t.Fatalf("installs = %q", *installs)
 			}
 			cfg, err := service.GetImporterConfig(ctx, "GIMI")
@@ -179,6 +185,10 @@ func TestImportExternalLauncherAppliesConfirmedVersionPolicy(t *testing.T) {
 			}
 			if cfg.PackageVersion != wantPin {
 				t.Fatalf("package selection = %+v", cfg.PackageVersion)
+			}
+			zzmi, err := service.GetImporterConfig(ctx, "ZZMI")
+			if err != nil || zzmi.PackageSource != "leotorrez" || zzmi.PackageVersion != wantPin {
+				t.Fatalf("imported source = %q, pin = %+v, err = %v", zzmi.PackageSource, zzmi.PackageVersion, err)
 			}
 			// A pin names a signed release, which the default provider may have nothing built on.
 			if provider, err := service.libsProvider(ctx, cfg); err != nil || provider.id != wantProvider {

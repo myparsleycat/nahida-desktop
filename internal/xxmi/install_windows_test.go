@@ -304,6 +304,119 @@ func TestImporterInstallTransactionWithoutExternalConfig(t *testing.T) {
 	assertFile(t, filepath.Join(importerRoot, "marker.txt"), "new")
 }
 
+func TestRecoverPendingUpdate(t *testing.T) {
+	for _, phase := range []string{"before settings", "after settings", "user edit", "missing backup", "missing live"} {
+		t.Run(phase, func(t *testing.T) {
+			ctx, client, service, _ := newImportTest(t)
+			root := t.TempDir()
+			batch := &updateBatch{
+				client:  client,
+				journal: updateJournal{ID: installTemporaryName("")},
+				changes: db.XXMIUpdate{
+					Previous:      map[string]*db.XXMIImporterRow{"ZZMI": nil, "WWMI": nil},
+					SharedVersion: &db.SettingRow{Key: sharedLibsVersionKey, Value: new("4.2.0")},
+				},
+			}
+			active := context.WithValue(ctx, updateBatchKey{}, batch)
+			for _, key := range []string{"ZZMI", "WWMI"} {
+				folder := filepath.Join(root, key)
+				if err := os.MkdirAll(filepath.Join(folder, "Mods"), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(folder, "d3dx.ini"), []byte("old"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				tx, err := beginImporterInstallTransaction(active, folder, "", key, nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				stage, err := tx.prepare(active)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := stage.writeFileAtomic(active, "d3dx.ini", strings.NewReader("new"), 0o600, nil); err != nil {
+					t.Fatal(err)
+				}
+				if err := stage.Close(); err != nil {
+					t.Fatal(err)
+				}
+				if _, _, err := tx.commit(active, nil); err != nil {
+					t.Fatal(err)
+				}
+				if err := tx.Close(); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(folder, "Mods", "user.ini"), []byte("mod"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			want := "old"
+			if phase == "after settings" || phase == "missing live" {
+				if err := service.commitUpdate(ctx, batch); err != nil {
+					t.Fatal(err)
+				}
+				want = "new"
+			}
+			restarted := New()
+			restarted.UseClient(client)
+			if phase == "missing backup" || phase == "missing live" {
+				backup, live := filepath.Join(root, ".nahida-zzmi-install.backup"), filepath.Join(root, "ZZMI")
+				missing := backup
+				if phase == "missing live" {
+					missing = live
+				}
+				if err := os.Rename(missing, missing+".moved"); err != nil {
+					t.Fatal(err)
+				}
+				if err := restarted.RecoverPendingUpdate(ctx); err == nil {
+					t.Fatal("recovery accepted a missing package tree")
+				}
+				if err := restarted.CheckPendingUpdate(ctx, "ZZMI"); err == nil {
+					t.Fatal("launch allowed before recovery")
+				}
+				if err := os.Rename(missing+".moved", missing); err != nil {
+					t.Fatal(err)
+				}
+				assertFile(t, filepath.Join(backup, "d3dx.ini"), "old")
+			}
+			if phase == "user edit" {
+				path := filepath.Join(root, "ZZMI", "d3dx.ini")
+				if err := os.WriteFile(path, []byte("user"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				if err := restarted.RecoverPendingUpdate(ctx); err == nil {
+					t.Fatal("recovery overwrote a user edit")
+				}
+				assertFile(t, path, "user")
+				if err := restarted.CheckPendingUpdate(ctx, "ZZMI"); err == nil {
+					t.Fatal("launch allowed with an incomplete rollback")
+				}
+				if err := restarted.CheckPendingUpdate(ctx, "EFMI"); err != nil {
+					t.Fatalf("unrelated importer blocked during recovery: %v", err)
+				}
+				if err := os.WriteFile(path, []byte("new"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := restarted.RecoverPendingUpdate(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if err := restarted.CheckPendingUpdate(ctx, "ZZMI"); err != nil {
+				t.Fatal(err)
+			}
+			for _, key := range []string{"ZZMI", "WWMI"} {
+				assertFile(t, filepath.Join(root, key, "d3dx.ini"), want)
+				assertFile(t, filepath.Join(root, key, "Mods", "user.ini"), "mod")
+			}
+			version, err := client.Settings.GetValue(ctx, sharedLibsVersionKey)
+			if err != nil || want == "new" && (version == nil || *version != "4.2.0") ||
+				want == "old" && version != nil {
+				t.Fatalf("shared DLL selection after restart = %v, err = %v", version, err)
+			}
+		})
+	}
+}
+
 func TestImporterInstallTransactionPreservesLinkedMods(t *testing.T) {
 	root := t.TempDir()
 	mods := filepath.Join(root, "real-mods")

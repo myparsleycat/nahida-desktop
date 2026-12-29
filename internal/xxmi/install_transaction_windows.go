@@ -27,12 +27,15 @@ const (
 	installStateTreeBackedUp  = "tree-backed-up"
 	installStateTreeInstalled = "tree-installed"
 	installStateCommitted     = "committed"
+	installStateRestoring     = "restoring"
 )
 
 type importerInstallJournal struct {
-	State     string   `json:"state"`
-	HadLive   bool     `json:"hadLive"`
-	Preserved []string `json:"preserved,omitempty"`
+	State      string   `json:"state"`
+	HadLive    bool     `json:"hadLive"`
+	Preserved  []string `json:"preserved,omitempty"`
+	BatchID    string   `json:"batchId,omitempty"`
+	TreeDigest string   `json:"treeDigest,omitempty"`
 }
 
 type importerInstallTransaction struct {
@@ -49,6 +52,8 @@ type importerInstallTransaction struct {
 	configRaw    []byte
 	configInfo   *installFileSnapshot
 	state        string
+	batchID      string
+	treeDigest   string
 	// preserved names the live entries, relative to the importer folder, that commit moves into the new tree.
 	preserved []string
 	// dropped names the auto_update.xcmd delete targets, which the new tree does not take over from live.
@@ -68,17 +73,62 @@ func beginImporterInstallTransaction(
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	if info, err := os.Lstat(importerFolder); err == nil && isInstallReparsePoint(info) {
+		// Replace the link's target rather than the link, so a relocated importer folder stays where the user put it.
+		if importerFolder, err = filepath.EvalSymlinks(importerFolder); err != nil {
+			return nil, err
+		}
+	}
+	transaction, err := openImporterInstallTransaction(importerFolder, configPath, importerKey, restoreAccess)
+	if err != nil {
+		return nil, err
+	}
+	if err := transaction.recoverInterrupted("", false); err != nil {
+		_ = transaction.Close()
+		return nil, fmt.Errorf("recover interrupted importer installation: %w", err)
+	}
+	if transaction.configRoot != nil {
+		configRaw, configInfo, err := transaction.configRoot.readFile(transaction.configName)
+		if err != nil {
+			_ = transaction.Close()
+			return nil, err
+		}
+		transaction.configRaw = configRaw
+		transaction.configInfo = configInfo
+	}
+
+	liveInfo, err := transaction.parent.childInfo(transaction.liveName)
+	switch {
+	case err == nil:
+		if !liveInfo.IsDir() {
+			_ = transaction.Close()
+			return nil, fmt.Errorf("importer folder is not a directory: %q", importerFolder)
+		}
+		transaction.hadLive = true
+		transaction.liveIdentity = liveInfo
+	case errors.Is(err, os.ErrNotExist):
+	default:
+		_ = transaction.Close()
+		return nil, err
+	}
+	if batch := pendingUpdate(ctx); batch != nil && configPath == "" {
+		if err := batch.register(ctx, importerKey, transaction); err != nil {
+			_ = transaction.Close()
+			return nil, err
+		}
+	}
+	return transaction, nil
+}
+
+func openImporterInstallTransaction(
+	importerFolder, configPath, importerKey string,
+	restoreAccess func(context.Context, []string) error,
+) (*importerInstallTransaction, error) {
 	importerAbsolute, err := filepath.Abs(importerFolder)
 	if err != nil {
 		return nil, err
 	}
 	importerAbsolute = filepath.Clean(importerAbsolute)
-	if info, err := os.Lstat(importerAbsolute); err == nil && isInstallReparsePoint(info) {
-		// Replace the link's target rather than the link, so a relocated importer folder stays where the user put it.
-		if importerAbsolute, err = filepath.EvalSymlinks(importerAbsolute); err != nil {
-			return nil, err
-		}
-	}
 	if filepath.Dir(importerAbsolute) == importerAbsolute {
 		return nil, errors.New("importer folder cannot be a volume root")
 	}
@@ -115,35 +165,6 @@ func beginImporterInstallTransaction(
 		configName:   filepath.Base(configAbsolute),
 		// Recovery may have to remove a replaced tree this account cannot delete.
 		restoreAccess: restoreAccess,
-	}
-	if err := transaction.recoverInterrupted(); err != nil {
-		_ = transaction.Close()
-		return nil, fmt.Errorf("recover interrupted importer installation: %w", err)
-	}
-
-	if configRoot != nil {
-		configRaw, configInfo, err := transaction.configRoot.readFile(transaction.configName)
-		if err != nil {
-			_ = transaction.Close()
-			return nil, err
-		}
-		transaction.configRaw = configRaw
-		transaction.configInfo = configInfo
-	}
-
-	liveInfo, err := transaction.parent.childInfo(transaction.liveName)
-	switch {
-	case err == nil:
-		if !liveInfo.IsDir() {
-			_ = transaction.Close()
-			return nil, fmt.Errorf("importer folder is not a directory: %q", importerAbsolute)
-		}
-		transaction.hadLive = true
-		transaction.liveIdentity = liveInfo
-	case errors.Is(err, os.ErrNotExist):
-	default:
-		_ = transaction.Close()
-		return nil, err
 	}
 	return transaction, nil
 }
@@ -530,6 +551,16 @@ func (t *importerInstallTransaction) commit(
 	if err := t.movePreserved(ctx); err != nil {
 		return nil, parsedConfig{}, err
 	}
+	if t.batchID != "" {
+		digest, err := t.packageDigest(ctx, t.stageName)
+		if err != nil {
+			return nil, parsedConfig{}, err
+		}
+		t.treeDigest = digest
+		if err := t.writeJournal(ctx, installStateTreeBackedUp); err != nil {
+			return nil, parsedConfig{}, err
+		}
+	}
 	if err := t.parent.renameChild(t.stageName, t.liveName); err != nil {
 		return nil, parsedConfig{}, importerFolderInUseError(err, "")
 	}
@@ -663,7 +694,7 @@ func importerFolderInUseError(err error, folder string) error {
 }
 
 func (t *importerInstallTransaction) rollback() error {
-	journal := importerInstallJournal{State: t.state, HadLive: t.hadLive}
+	journal := importerInstallJournal{State: t.state, HadLive: t.hadLive, BatchID: t.batchID, TreeDigest: t.treeDigest}
 	return t.rollbackJournal(context.Background(), journal)
 }
 
@@ -752,7 +783,7 @@ func undeletableInstallEntries(ctx context.Context, root string) ([]string, erro
 	return denied, err
 }
 
-func (t *importerInstallTransaction) recoverInterrupted() error {
+func (t *importerInstallTransaction) recoverInterrupted(batchID string, committed bool) error {
 	raw, _, err := t.parent.readFile(t.journalName)
 	if errors.Is(err, os.ErrNotExist) {
 		for _, name := range []string{t.stageName, t.backupName, t.configBackup} {
@@ -771,11 +802,21 @@ func (t *importerInstallTransaction) recoverInterrupted() error {
 	if err := json.Unmarshal(raw, &journal); err != nil {
 		return err
 	}
+	if journal.BatchID != batchID {
+		return errors.New("importer belongs to another pending update")
+	}
 	t.preserved = journal.Preserved
+	t.batchID, t.hadLive, t.treeDigest = journal.BatchID, journal.HadLive, journal.TreeDigest
 	switch journal.State {
-	case installStatePrepared, installStateTreeBackedUp, installStateTreeInstalled:
+	case installStatePrepared, installStateTreeBackedUp, installStateTreeInstalled, installStateRestoring:
+		if committed {
+			return errors.New("incomplete package in committed update")
+		}
 		return t.rollbackJournal(context.Background(), journal)
 	case installStateCommitted:
+		if batchID != "" && !committed {
+			return t.rollbackJournal(context.Background(), journal)
+		}
 		return t.finish()
 	default:
 		return fmt.Errorf("invalid importer installation journal state %q", journal.State)
@@ -788,19 +829,49 @@ func (t *importerInstallTransaction) rollbackJournal(ctx context.Context, journa
 	if _, err := t.parent.childInfo(t.backupName); err == nil {
 		backupExists = true
 	} else if !errors.Is(err, os.ErrNotExist) {
-		result = errors.Join(result, err)
+		return err
+	} else if journal.BatchID != "" && journal.HadLive {
+		if journal.State != installStatePrepared && journal.State != installStateRestoring {
+			return fmt.Errorf("missing importer backup %q", filepath.Join(t.parent.path, t.backupName))
+		}
+		if _, err := t.parent.childInfo(t.liveName); err != nil {
+			return err
+		}
+	}
+	if journal.BatchID != "" && (backupExists || !journal.HadLive && journal.State != installStatePrepared) {
+		if _, err := t.parent.childInfo(t.liveName); err == nil {
+			digest, err := t.packageDigest(ctx, t.liveName)
+			if err != nil {
+				return err
+			}
+			if digest != journal.TreeDigest {
+				return fmt.Errorf("package files changed during update in %s", filepath.Join(t.parent.path, t.liveName))
+			}
+			// A second interruption during cleanup must not leave a half-deleted tree at the live path.
+			if err := t.parent.renameChild(t.liveName, t.stageName); err != nil {
+				return err
+			}
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
 	}
 	if backupExists {
 		if err := t.restorePreserved(); err != nil {
 			// Keep every tree in place; discarding the new tree now could delete preserved user data.
-			return errors.Join(result, err)
+			return err
 		}
-		result = errors.Join(result, t.parent.removeAll(t.liveName))
+
+		// After the following rename the backup no longer exists, even if cleanup is interrupted.
+		if journal.BatchID == "" {
+			result = t.parent.removeAll(t.liveName)
+		} else if err := t.writeJournal(ctx, installStateRestoring); err != nil {
+			return err
+		}
 		if result == nil {
-			result = errors.Join(result, t.parent.renameChild(t.backupName, t.liveName))
+			result = t.parent.renameChild(t.backupName, t.liveName)
 		}
-	} else if !journal.HadLive && journal.State != installStatePrepared {
-		result = errors.Join(result, t.parent.removeAll(t.liveName))
+	} else if journal.BatchID == "" && !journal.HadLive && journal.State != installStatePrepared {
+		result = t.parent.removeAll(t.liveName)
 	}
 
 	if journal.State != installStatePrepared && t.configRoot != nil {
@@ -821,7 +892,9 @@ func (t *importerInstallTransaction) rollbackJournal(ctx context.Context, journa
 }
 
 func (t *importerInstallTransaction) writeJournal(ctx context.Context, state string) error {
-	raw, err := json.Marshal(importerInstallJournal{State: state, HadLive: t.hadLive, Preserved: t.preserved})
+	raw, err := json.Marshal(importerInstallJournal{
+		State: state, HadLive: t.hadLive, Preserved: t.preserved, BatchID: t.batchID, TreeDigest: t.treeDigest,
+	})
 	if err != nil {
 		return err
 	}

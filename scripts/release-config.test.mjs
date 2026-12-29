@@ -12,7 +12,7 @@ test('uses stable main and beta v3 release branches', () => {
   assert.equal(config.tagFormat, 'v${version}');
 });
 
-test('publishes only the four documented draft assets', () => {
+test('publishes the desktop binaries with checksums, compatibility and provenance', () => {
   const github = config.plugins.find(
     (plugin) => Array.isArray(plugin) && plugin[0] === '@semantic-release/github',
   );
@@ -22,6 +22,7 @@ test('publishes only the four documented draft assets', () => {
     { path: 'bin/nahida-desktop-windows-amd64.exe' },
     { path: 'bin/nahida-desktop-windows-amd64-installer.exe' },
     { path: 'bin/SHA256SUMS' },
+    { path: 'bin/compatibility.json' },
     { path: 'bin/nahida-desktop-windows-amd64.sigstore.json' },
   ]);
 });

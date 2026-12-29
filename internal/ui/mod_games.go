@@ -828,7 +828,7 @@ func (s *Shell) gameStarting() bool {
 		return false
 	}
 	if importer := importerOf(*game); importer != nteImporter {
-		return s.xxmi.guard.starting[importer]
+		return s.xxmi.guard.resuming || s.xxmi.guard.starting[importer]
 	}
 	return s.mods.nteStarting
 }

@@ -916,6 +916,7 @@ func TestFirstProviderDeploymentKeepsCachedRelease(t *testing.T) {
 		{tag: "v0.3.0", data: newer, digest: providerTestDigest(newer)},
 		{tag: "v0.2.0", data: cached, digest: providerTestDigest(cached)},
 	})
+	service.desktopUpdates = &restartTestEngine{}
 	spec, _ := lookupOverlayPackage(providerTestPackage)
 	if _, err := service.ensureProviderDLL(ctx, spec, "0.2.0"); err != nil {
 		t.Fatal(err)

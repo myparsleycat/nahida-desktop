@@ -138,10 +138,11 @@ type ImporterConfig struct {
 	Enabled        bool        `json:"enabled"`
 	Mode           RuntimeMode `json:"mode"`
 	PackageVersion VersionPin  `json:"packageVersion"`
-	// PackageSource is the package source the importer installs from, one of PackageSources; PackageSource resolves
-	// the one in effect.
-	PackageSource string     `json:"packageSource"`
-	XXMIVersion   VersionPin `json:"xxmiVersion"`
+	PackageSource  string      `json:"packageSource"`
+	// The active source uses PackageVersion. Other sources follow latest unless pinned.
+	OtherPackagePins  map[string]VersionPin `json:"otherPackagePins,omitempty"`
+	DX11PackageSource string                `json:"dx11PackageSource,omitempty"`
+	XXMIVersion       VersionPin            `json:"xxmiVersion"`
 	// CustomDLL is the cached custom d3d11.dll this importer uses in place of its provider's in unsafe mode.
 	// Without one, an importer that follows the shared provider uses the shared custom DLL.
 	CustomDLL string `json:"customDll"`
@@ -282,14 +283,15 @@ func decodeImporterConfig(key, root, stored string) (ImporterConfig, error) {
 		return ImporterConfig{}, fmt.Errorf("decode importer %s config: %w", key, err)
 	}
 
-	// A config stored before its importer had other package sources takes the default source, while its pin names
-	// a release of the official source.
+	// Before source selection the launcher installed the original package, including for stored pins.
 	if cfg.PackageSource == "" && defaults.PackageSource != "" {
-		cfg.PackageSource = defaults.PackageSource
-		if cfg.PackageVersion.Pinned != "" {
-			cfg.PackageVersion = defaults.PackageVersion
+		spec, _ := lookupImporterPackage(key)
+		cfg.PackageSource = spec.id
+		if spec.key == "SRMI" {
+			cfg.switchPackageSource(defaults.PackageSource)
 		}
 	}
+	cfg.SetSkipD3D11Switch(key, cfg.SkipD3D11Switch)
 	if cfg.SchemaVersion != 1 {
 		return cfg, nil
 	}
@@ -364,6 +366,11 @@ func (x *XXMI) GetImporterConfig(ctx context.Context, key string) (ImporterConfi
 	if err != nil {
 		return ImporterConfig{}, err
 	}
+	if batch := pendingUpdate(ctx); batch != nil {
+		if draft, ok := batch.changes.Configs[key]; ok {
+			row = &db.XXMIImporterRow{Key: key, Config: draft}
+		}
+	}
 	root, err := client.Settings.GetValue(ctx, "xxmi_root")
 	if err != nil {
 		return ImporterConfig{}, err
@@ -404,7 +411,12 @@ func (x *XXMI) SaveImporterConfig(ctx context.Context, key string, cfg ImporterC
 }
 
 // SaveImporterConfigWithLibraries keeps the downloaded releases protected until the selection is saved.
-func (x *XXMI) SaveImporterConfigWithLibraries(ctx context.Context, key string, cfg ImporterConfig) error {
+func (x *XXMI) SaveImporterConfigWithLibraries(
+	ctx context.Context,
+	key string,
+	cfg ImporterConfig,
+	d3dx map[string]string,
+) error {
 	ctx = withDLLExclusionAttempt(ctx)
 	x.updateMu.Lock()
 	defer x.updateMu.Unlock()
@@ -420,6 +432,17 @@ func (x *XXMI) SaveImporterConfigWithLibraries(ctx context.Context, key string, 
 	provider, err := x.libsProvider(ctx, cfg)
 	if err != nil {
 		return err
+	}
+	if _, err := parseD3DXValues(d3dx); err != nil {
+		return err
+	}
+	if handled, err := x.checkImporterSelection(ctx, key, cfg, d3dx); handled || err != nil {
+		return err
+	}
+	if len(d3dx) > 0 {
+		if err := x.SetD3DXOptions(ctx, key, d3dx); err != nil {
+			return err
+		}
 	}
 	pinChanged := cfg.XXMIVersion.Pinned != "" && cfg.XXMIVersion.Pinned != previous.XXMIVersion.Pinned
 	var downloadErr error
@@ -460,6 +483,9 @@ func (x *XXMI) saveImporterConfigIf(
 	if err != nil {
 		return err
 	}
+	if pendingUpdate(ctx) != nil {
+		return nil
+	}
 	if changes.selection {
 		x.notifyImportersChanged(ctx)
 	}
@@ -484,6 +510,12 @@ func (x *XXMI) saveImporterConfig(
 	cfg ImporterConfig,
 	check func(previous *ImporterConfig) error,
 ) (configChanges, error) {
+	// An empty source in a stored row identifies a legacy installation of the original package.
+	if cfg.PackageSource == "" {
+		if spec, ok := lookupImporterPackage(key); ok && len(spec.alternatives) > 0 {
+			cfg.PackageSource, _ = PackageSource(spec.key, cfg)
+		}
+	}
 	if err := ValidateImporterSettings(key, cfg); err != nil {
 		return configChanges{}, err
 	}
@@ -564,6 +596,15 @@ func (x *XXMI) saveImporterConfig(
 	if err != nil {
 		return configChanges{}, err
 	}
+	if batch := pendingUpdate(ctx); batch != nil {
+		if _, ok := batch.changes.Previous[key]; !ok {
+			return configChanges{}, fmt.Errorf("importer %q is outside the update", key)
+		}
+		batch.changes.Configs[key] = string(data)
+		batch.notifications[key] = changes
+		batch.pruneCustom = batch.pruneCustom || cfg.CustomDLL != previousCustomDLL
+		return changes, nil
+	}
 	x.defenderMu.Lock()
 	custom, err := x.customDLLID(ctx, cfg)
 	if err == nil {
@@ -638,6 +679,9 @@ func (x *XXMI) SetImporterVersions(ctx context.Context, key string, versions Imp
 		return err
 	}
 	apply(&cfg)
+	if handled, err := x.checkImporterSelection(ctx, key, cfg, nil); handled || err != nil {
+		return err
+	}
 
 	var downloadErr error
 	stage := "download"
@@ -687,7 +731,13 @@ func (x *XXMI) SetSharedLibsVersion(ctx context.Context, version string) error {
 	if err != nil {
 		return err
 	}
-	if err := x.setSharedLibsVersion(ctx, client, normalizeVersion(version)); err != nil {
+	version = normalizeVersion(version)
+	if version != "" && x.desktopUpdates != nil {
+		if handled, err := x.compatibleUpdate(ctx, updateRequest{SharedPin: version}, nil); handled || err != nil {
+			return err
+		}
+	}
+	if err := x.setSharedLibsVersion(ctx, client, version); err != nil {
 		return err
 	}
 	// The version decides which release each following importer deploys, and so what its mod runtimes may use.
@@ -726,6 +776,10 @@ func (x *XXMI) setSharedLibsVersion(
 				return err
 			}
 		}
+	}
+	if batch := pendingUpdate(ctx); batch != nil {
+		batch.changes.SharedVersion = &db.SettingRow{Key: sharedLibsVersionKey, Value: &version}
+		return nil
 	}
 	return client.Settings.Upsert(ctx, sharedLibsVersionKey, &version)
 }
@@ -786,6 +840,9 @@ func (x *XXMI) sharedVersionProviders(ctx context.Context, client *db.Client) ([
 func (x *XXMI) libsPin(ctx context.Context, cfg ImporterConfig) (version string, notify bool, err error) {
 	if cfg.XXMIVersion.Follow != followShared {
 		return normalizeVersion(cfg.XXMIVersion.Pinned), cfg.XXMIVersion.Notify, nil
+	}
+	if batch := pendingUpdate(ctx); batch != nil && batch.changes.SharedVersion != nil {
+		return *batch.changes.SharedVersion.Value, false, nil
 	}
 	client, err := x.settingsClient()
 	if err != nil {

@@ -17,6 +17,7 @@ import (
 
 	"github.com/sigstore/sigstore-go/pkg/root"
 
+	"nahida.live/desktop/internal/compatibility"
 	"nahida.live/desktop/internal/github"
 	"nahida.live/desktop/internal/infra"
 	"nahida.live/desktop/internal/provenance"
@@ -76,8 +77,8 @@ func newTestEngine(t *testing.T, version string, transport http.RoundTripper) (*
 		t.Fatal(err)
 	}
 	engine.loadTrust = func(context.Context) (root.TrustedMaterial, error) { return nil, nil }
-	engine.verify = func(_ root.TrustedMaterial, bundle []byte, version string, digest []byte) error {
-		if string(bundle) != "attests "+hex.EncodeToString(digest)+" for "+version {
+	engine.verify = func(_ root.TrustedMaterial, bundle []byte, version string, digest, declaration []byte) error {
+		if string(bundle) != "attests "+hex.EncodeToString(digest)+" for "+version+string(declaration) {
 			return provenance.ErrUnverified
 		}
 		return nil
@@ -186,6 +187,81 @@ func TestCheckRejectsReleaseWithoutChecksumLine(t *testing.T) {
 	release, err := engine.Check(t.Context(), false)
 	if err == nil || release != nil || engine.pending != nil {
 		t.Fatalf("release = %+v, err = %v, pending = %+v", release, err, engine.pending)
+	}
+}
+
+func TestCheckRejectsReleaseWithoutCompatibility(t *testing.T) {
+	t.Parallel()
+	const tag = "v3.68.0"
+	server := &releaseServer{
+		releases: []github.Release{testRelease(tag, false, assetName, checksumAsset, bundleAsset)},
+		files:    map[string]string{},
+	}
+	server.setFile(tag, checksumAsset, checksumLine(tag, assetName))
+	server.setFile(tag, bundleAsset, attestation(tag, "3.68.0"))
+	engine, _ := newTestEngine(t, "3.67.0", server)
+
+	if release, err := engine.Check(t.Context(), false); err == nil || release != nil || engine.pending != nil {
+		t.Fatalf("release without a declaration = %+v, err = %v, pending = %+v", release, err, engine.pending)
+	}
+}
+
+func TestRestartForCompatibilityUsesOnlyTheApprovedBuild(t *testing.T) {
+	t.Parallel()
+	const version = "3.68.0"
+	const tag = "v" + version
+	const declaration = `{"schema":1,"component":"nahida-desktop","source":"myparsleycat",` +
+		`"version":"3.68.0","provides":[],"requires":[]}`
+	server := &releaseServer{
+		releases: []github.Release{testRelease(tag, false, assetName, checksumAsset, bundleAsset, compatibility.File)},
+		files:    map[string]string{},
+	}
+	server.setFile(tag, checksumAsset, checksumLine(tag, assetName))
+	server.setFile(tag, bundleAsset, attestation(tag, version)+declaration)
+	server.setFile(tag, compatibility.File, declaration)
+	server.setFile(tag, assetName, tag)
+	engine, _ := newTestEngine(t, "3.67.0", server)
+	conflict := errors.New("requires a package update")
+	engine.checkCompatibility = func(context.Context, compatibility.Manifest) error { return conflict }
+	if _, err := engine.Check(t.Context(), false); !errors.Is(err, conflict) {
+		t.Fatalf("ordinary update = %v, want compatibility conflict", err)
+	}
+	candidate, err := engine.CompatibleRelease(t.Context(), false, nil)
+	if err != nil || candidate.Version != version {
+		t.Fatalf("combined update = %+v, %v", candidate, err)
+	}
+	if err := engine.DownloadAndInstall(t.Context(), nil); !errors.Is(err, ErrNoPendingRelease) {
+		t.Fatalf("ordinary download after combined check = %v", err)
+	}
+
+	token := strings.Repeat("ab", 32)
+	quit := false
+	engine.quit = func() { quit = true }
+	engine.spawn = func(_ string, env []string) (helperProcess, error) {
+		var ready, resume string
+		for _, entry := range env {
+			key, value, _ := strings.Cut(entry, "=")
+			switch key {
+			case envReady:
+				ready = value
+			case envResume:
+				resume = value
+			}
+		}
+		if resume != token {
+			t.Fatal("missing update resume token")
+		}
+		return &fakeHelper{}, signalHelper(ready, helperReady)
+	}
+	server.setFile(tag, compatibility.File, declaration+"\n")
+	server.setFile(tag, bundleAsset, attestation(tag, version)+declaration+"\n")
+	if err := engine.RestartForCompatibility(t.Context(), version, token); err == nil || quit {
+		t.Fatalf("changed declaration allowed to restart, err = %v", err)
+	}
+	server.setFile(tag, compatibility.File, declaration)
+	server.setFile(tag, bundleAsset, attestation(tag, version)+declaration)
+	if err := engine.RestartForCompatibility(t.Context(), version, token); err != nil || !quit {
+		t.Fatalf("approved restart = %v, quit = %v", err, quit)
 	}
 }
 
@@ -332,6 +408,11 @@ func TestDownloadAndInstallKeepsOnlyVerifiedBuilds(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := engine.Check(ctx, false); !errors.Is(err, context.Canceled) {
+		t.Fatalf("interrupted refresh = %v", err)
+	}
 	if err := engine.DownloadAndInstall(t.Context(), nil); err != nil {
 		t.Fatal(err)
 	}
@@ -391,11 +472,22 @@ func TestRestartQuitsOnlyAfterHelperIsReady(t *testing.T) {
 	if err := os.WriteFile(staged, []byte("new build"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	engine.pending = &pendingRelease{tag: "v3.46.0"}
-	engine.staged, engine.stagingDir = staged, dir
+	hash := sha256.Sum256([]byte("new build"))
+	engine.stagedRelease = &pendingRelease{tag: "v3.46.0", digest: hash[:]}
+	engine.staged = staged
 	quits := 0
 	engine.quit = func() { quits++ }
 
+	resume := strings.Repeat("ab", 32)
+	reserved := false
+	engine.prepareCompatibility = func(context.Context, compatibility.Manifest) (string, error) {
+		if reserved {
+			return "", errors.New("restart already reserved")
+		}
+		reserved = true
+		return resume, nil
+	}
+	engine.abortCompatibility = func() { reserved = false }
 	helper := func(spawnErr error, status string) *fakeHelper {
 		process := &fakeHelper{}
 		engine.spawn = func(executable string, env []string) (helperProcess, error) {
@@ -405,8 +497,8 @@ func TestRestartQuitsOnlyAfterHelperIsReady(t *testing.T) {
 				values[key] = value
 			}
 			if executable != target || values[envHelper] != "1" || values[envTarget] != target ||
-				values[envStaged] != staged || values[envParentPID] == "" {
-				t.Errorf("helper started as %s with %v", executable, values)
+				values[envStaged] != staged || values[envParentPID] == "" || values[envResume] != resume {
+				t.Errorf("helper started as %s with incorrect update arguments", executable)
 			}
 			if spawnErr != nil {
 				return nil, spawnErr
@@ -431,7 +523,7 @@ func TestRestartQuitsOnlyAfterHelperIsReady(t *testing.T) {
 	}
 
 	ready := helper(nil, "ready")
-	if err := engine.Restart(t.Context()); err != nil || quits != 1 || !ready.detached || ready.aborted {
+	if err := engine.Restart(t.Context()); err != nil || quits != 1 || !ready.detached || ready.aborted || !reserved {
 		t.Fatalf("ready helper: err = %v, quits = %d, helper = %+v", err, quits, ready)
 	}
 

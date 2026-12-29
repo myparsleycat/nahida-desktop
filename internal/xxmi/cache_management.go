@@ -12,6 +12,8 @@ import (
 	"sort"
 	"strings"
 
+	"nahida.live/desktop/internal/compatibility"
+
 	"nahida.live/desktop/internal/diskio"
 )
 
@@ -114,11 +116,11 @@ func listProviderCachedLibs(root string, provider libsProviderSpec) ([]CachedLib
 		}
 	}
 	slices.SortFunc(cached, func(a, b CachedLibs) int {
-		if order, ok := compareReleaseVersions(b.Version, a.Version); ok && order != 0 {
+		if order, ok := compatibility.Compare(b.Version, a.Version); ok && order != 0 {
 			return order
 		}
-		_, _, validA := releaseSemver(a.Version)
-		_, _, validB := releaseSemver(b.Version)
+		_, _, validA := compatibility.Version(a.Version)
+		_, _, validB := compatibility.Version(b.Version)
 		if validA != validB {
 			if validA {
 				return -1

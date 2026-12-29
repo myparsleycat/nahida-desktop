@@ -3593,6 +3593,25 @@
           "resetDone": "내장 런처를 초기화했습니다",
           "resetBusy": "임포터 작업 또는 OptiScaler 버전 변경이 진행 중입니다. 완료된 후 다시 시도하세요.",
           "launchUpdate": "게임 실행 시 업데이트",
+          "compatibility": {
+            "title": "호환성 확인",
+            "description": "필요한 버전과 변경할 설정을 확인하세요.",
+            "restart": "Desktop을 업데이트하고 다시 시작한 후 승인한 작업을 계속합니다.",
+            "shared": "공용 DLL 버전 변경",
+            "sharedDescription": "끄면 이 게임에만 DLL 버전을 고정합니다. 켜면 다음 게임의 공용 버전이 변경됩니다. {{games}}",
+            "replaceCustom": "배포 DLL로 전환",
+            "customDescription": "{{games}}에서 사용자 지정 DLL의 호환성을 확인할 수 없습니다. 끄면 해당 DLL을 계속 사용합니다.",
+            "reason": {
+              "dependency": "다른 구성 요소의 호환 조건을 충족하려면 업데이트가 필요합니다.",
+              "pinned": "고정 버전이 변경됩니다.",
+              "source": "DLL 제공자가 변경됩니다.",
+              "shared": "공용 DLL 버전이 변경됩니다.",
+              "custom": "사용자 지정 DLL의 호환성을 확인할 수 없습니다.",
+              "replaceCustom": "사용자 지정 DLL을 배포 DLL로 교체합니다.",
+              "requested": "선택한 업데이트입니다.",
+              "restart": "Desktop을 다시 시작해야 합니다."
+            }
+          },
           "launchUpdateModes": {
             "auto": "자동으로 업데이트",
             "notify": "업데이트 전 확인",

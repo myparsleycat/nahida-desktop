@@ -67,7 +67,15 @@ func TestSwapperReplacesExecutableOrRestoresIt(t *testing.T) {
 					}
 					return platform.MoveNoReplace(source, destination)
 				},
-				launch: func(path string) error {
+				resume: "approved",
+				launch: func(path, token string) error {
+					content, err := os.ReadFile(path)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if (string(content) == "new build") != (token == "approved") {
+						t.Fatalf("launched %q with token %q", content, token)
+					}
 					launches = append(launches, path)
 					if len(launches) <= test.failLaunches {
 						return errFixture

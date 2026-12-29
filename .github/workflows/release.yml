@@ -98,12 +98,14 @@ jobs:
 
       # Attesting the version string binds the executables to this release, so an older attested build cannot be
       # republished under a newer tag.
-      - name: Write attested release version
+      - name: Write attested release version and compatibility declaration
         if: steps.plan-release.outputs.version != ''
         shell: pwsh
         env:
           RELEASE_VERSION: ${{ steps.plan-release.outputs.version }}
-        run: Set-Content -LiteralPath bin/nahida-desktop-release-version -Value $env:RELEASE_VERSION -NoNewline -Encoding ascii
+        run: |
+          Set-Content -LiteralPath bin/nahida-desktop-release-version -Value $env:RELEASE_VERSION -NoNewline -Encoding ascii
+          python -I scripts/release_compatibility.py $env:GITHUB_REPOSITORY $env:RELEASE_VERSION bin/compatibility.json
 
       - name: Attest release executables
         id: attest-release
@@ -114,6 +116,7 @@ jobs:
             bin/nahida-desktop-windows-amd64.exe
             bin/nahida-desktop-windows-amd64-installer.exe
             bin/nahida-desktop-release-version
+            bin/compatibility.json
 
       # The self-updater installs only builds whose digest this bundle attests.
       - name: Stage attestation bundle

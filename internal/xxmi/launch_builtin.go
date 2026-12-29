@@ -108,6 +108,9 @@ func (x *XXMI) launchBuiltinGameLocked(
 		x.log.Warn(map[string]any{"importer": key, "stage": stage, "warning": warning}, "XXMI.StartGame")
 		x.emitLaunchProgress(LaunchProgress{Importer: key, Stage: stage, Warning: warning})
 	}
+	if err := x.CheckPendingUpdate(ctx, key); err != nil {
+		return err
+	}
 	if err := x.checkBuiltinLaunch(ctx, key, cfg); err != nil {
 		return err
 	}
@@ -171,18 +174,34 @@ func (x *XXMI) launchBuiltinGameLocked(
 		}
 	}
 	progress("auto-update")
-	if err := x.autoUpdateForLaunch(ctx, key, lease); err != nil {
-		if infra.IsCancellationError(err) {
+	if !options.Resumed {
+		if err := x.autoUpdateForLaunch(ctx, key, lease, options); err != nil {
+			if infra.IsCancellationError(err) {
+				return err
+			}
+			_ = infra.ReportError(x.log, err, "XXMI.StartGame", infra.Diagnostic{
+				Severity: infra.DiagnosticWarn, Operation: "launch-game", Stage: stage,
+				Fields: map[string]any{"importer": key},
+			})
+			x.emitLaunchProgress(LaunchProgress{Importer: key, Stage: stage, StepFailed: true})
+		}
+	}
+	progress("launch-guard")
+	if err := x.CheckPendingUpdate(ctx, key); err != nil {
+		return err
+	}
+	if x.desktopUpdates != nil {
+		current, err := x.GetImporterConfig(ctx, key)
+		if err != nil {
 			return err
 		}
-		_ = infra.ReportError(x.log, err, "XXMI.StartGame", infra.Diagnostic{
-			Severity: infra.DiagnosticWarn, Operation: "launch-game", Stage: stage,
-			Fields: map[string]any{"importer": key},
-		})
-		x.emitLaunchProgress(LaunchProgress{Importer: key, Stage: stage, StepFailed: true})
+		cfg.XXMIVersion, cfg.LibsProvider, cfg.CustomDLL = current.XXMIVersion, current.LibsProvider, current.CustomDLL
+		cfg.Migoto.UnsafeMode = current.Migoto.UnsafeMode
+		cfg.PackageVersion = current.PackageVersion
+		if err := validateInstalledImporterPackage(key, cfg); err != nil {
+			return err
+		}
 	}
-
-	progress("launch-guard")
 	// An importer that follows the latest package passes the pin check without one, and 3DMigoto then loads the
 	// mods without the package they depend on. Checked after the auto-update, which may have installed it.
 	if migotoDLLUsed {
@@ -263,6 +282,9 @@ func (x *XXMI) launchBuiltinGameLocked(
 		progress("validate-runtime")
 		if err := validateLaunchRuntime(cfg, deployment); err != nil {
 			return fmt.Errorf(LaunchBlockerRuntime+": %w", err)
+		}
+		if err := x.validateDeployment(ctx, key, cfg, provider); err != nil {
+			return err
 		}
 		var providerINI []byte
 		if provider != nil && runtimeProvider == provider.id() {

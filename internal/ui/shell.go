@@ -65,6 +65,8 @@ type Deps struct {
 	Log   *infra.Log
 	// Restart relaunches the application.
 	Restart func() error
+	// ShowMain opens the main window on the UI thread, including after a background restart.
+	ShowMain func() *Shell
 	// Ready waits for startup maintenance, which every Mod call and the recycle bin wait for, as the Wails
 	// service guard made them.
 	Ready func(context.Context) error
@@ -96,7 +98,7 @@ type Shell struct {
 	toasts kit.Toaster
 	// progress holds the loading toasts that progress events update in place, by the event's subject.
 	progress                        map[string]kit.ToastID
-	confirms                        confirmQueue
+	confirms                        shellConfirmations
 	dark                            bool
 	confirmingClose, discardOnClose bool
 

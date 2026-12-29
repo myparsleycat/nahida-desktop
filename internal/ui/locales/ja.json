@@ -3593,6 +3593,25 @@
           "resetDone": "内蔵ランチャーをリセットしました",
           "resetBusy": "インポーターの処理または OptiScaler のバージョン変更が進行中です。完了してから再試行してください。",
           "launchUpdate": "ゲーム起動時の更新",
+          "compatibility": {
+            "title": "互換性の確認",
+            "description": "必要なバージョンと変更する設定を確認してください。",
+            "restart": "Desktop を更新して再起動し、承認した操作を続行します。",
+            "shared": "共通 DLL のバージョンを変更",
+            "sharedDescription": "オフの場合はこのゲームだけ DLL のバージョンを固定します。オンにすると {{games}} の共通バージョンを変更します。",
+            "replaceCustom": "配布版 DLL に切り替える",
+            "customDescription": "{{games}} のカスタム DLL の互換性を確認できません。オフのままにすると、この DLL を引き続き使用します。",
+            "reason": {
+              "dependency": "ほかのコンポーネントに必要な更新です。",
+              "pinned": "固定バージョンを変更します。",
+              "source": "DLL の提供元を変更します。",
+              "shared": "共通 DLL のバージョンを変更します。",
+              "custom": "カスタム DLL の互換性を確認できません。",
+              "replaceCustom": "カスタム DLL を配布版の DLL に置き換えます。",
+              "requested": "選択した更新です。",
+              "restart": "Desktop の再起動が必要です。"
+            }
+          },
           "launchUpdateModes": {
             "auto": "自動で更新",
             "notify": "更新前に確認",

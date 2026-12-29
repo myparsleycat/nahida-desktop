@@ -9,6 +9,9 @@ import (
 )
 
 func (x *XXMI) beginImporterMaintenance(ctx context.Context) (func([]ImportedImporter), error) {
+	if batch := pendingUpdate(ctx); batch != nil && batch.resume != nil {
+		return func([]ImportedImporter) {}, nil
+	}
 	x.mu.RLock()
 	begin := x.importerMaintenance
 	x.mu.RUnlock()
@@ -19,14 +22,19 @@ func (x *XXMI) beginImporterMaintenance(ctx context.Context) (func([]ImportedImp
 	if err != nil {
 		return nil, err
 	}
-	return func(moved []ImportedImporter) {
+	finish := func(moved []ImportedImporter) {
 		if err := resume(moved); err != nil {
 			// Installation may already be committed; a watcher failure must not trigger a data rollback.
 			_ = infra.ReportError(x.log, err, "XXMI.resumeImporterWatchers", infra.Diagnostic{
 				Operation: "resume-importer-watchers", Stage: "cleanup", Fields: map[string]any{"moved": moved},
 			})
 		}
-	}, nil
+	}
+	if batch := pendingUpdate(ctx); batch != nil {
+		batch.resume = finish
+		return func([]ImportedImporter) {}, nil
+	}
+	return finish, nil
 }
 
 // RelocateUserDataPath follows only user data moved by ImportExternalLauncher; package files stay in source.

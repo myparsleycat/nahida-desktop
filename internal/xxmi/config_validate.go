@@ -22,7 +22,26 @@ func ValidateImporterSettings(key string, cfg ImporterConfig) error {
 	if cfg.Mode != RuntimeXXMI && cfg.Mode != RuntimeLegacy {
 		return fmt.Errorf("invalid runtime mode %q", cfg.Mode)
 	}
-	for name, pin := range map[string]VersionPin{"packageVersion": cfg.PackageVersion, "xxmiVersion": cfg.XXMIVersion} {
+	sources := PackageSources(key)
+	if cfg.PackageSource != "" && !slices.Contains(sources, cfg.PackageSource) {
+		return fmt.Errorf("invalid package source %q", cfg.PackageSource)
+	}
+	selected, forced := PackageSource(key, cfg)
+	if forced && cfg.PackageSource != selected {
+		return fmt.Errorf("renderer requires package source %q", selected)
+	}
+	if preferred := cfg.DX11PackageSource; preferred != "" &&
+		(!forced || preferred == selected || !slices.Contains(sources, preferred)) {
+		return fmt.Errorf("invalid DirectX 11 package source %q", preferred)
+	}
+	pins := map[string]VersionPin{"packageVersion": cfg.PackageVersion, "xxmiVersion": cfg.XXMIVersion}
+	for source, pin := range cfg.OtherPackagePins {
+		if source == selected || !slices.Contains(sources, source) || pin.Pinned == "" {
+			return fmt.Errorf("invalid inactive package pin for %q", source)
+		}
+		pins["packageVersion."+source] = pin
+	}
+	for name, pin := range pins {
 		normalized := normalizeVersion(pin.Pinned)
 		follows := pin.Follow == "latest" || name == "xxmiVersion" && pin.Follow == followShared
 		if follows == (pin.Pinned != "") || pin.Notify && pin.Pinned == "" ||
@@ -33,9 +52,6 @@ func ValidateImporterSettings(key string, cfg ImporterConfig) error {
 	}
 	if v := cfg.OptiScaler.Version; v != (optiscaler.Selection{}) && !v.Valid() {
 		return errors.New("invalid OptiScaler version")
-	}
-	if cfg.PackageSource != "" && !slices.Contains(PackageSources(key), cfg.PackageSource) {
-		return fmt.Errorf("invalid package source %q", cfg.PackageSource)
 	}
 	if cfg.CustomDLL != "" && !isHashID(cfg.CustomDLL) {
 		return fmt.Errorf("invalid custom DLL %q", cfg.CustomDLL)

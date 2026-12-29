@@ -3593,6 +3593,25 @@
           "resetDone": "已重置内置启动器",
           "resetBusy": "正在执行导入器操作或更改 OptiScaler 版本，请在完成后重试。",
           "launchUpdate": "启动游戏时的更新",
+          "compatibility": {
+            "title": "确认兼容性",
+            "description": "请确认所需版本和将要更改的设置。",
+            "restart": "Desktop 将更新并重启，然后继续执行已确认的操作。",
+            "shared": "更改共享 DLL 版本",
+            "sharedDescription": "关闭时仅为当前游戏固定 DLL 版本。开启后将更改以下游戏的共享版本：{{games}}。",
+            "replaceCustom": "切换到发布版 DLL",
+            "customDescription": "无法确认 {{games}} 的自定义 DLL 是否兼容。关闭时将继续使用该 DLL。",
+            "reason": {
+              "dependency": "其他组件需要此更新。",
+              "pinned": "将更改固定版本。",
+              "source": "将更改 DLL 提供方。",
+              "shared": "将更改共享 DLL 版本。",
+              "custom": "无法确认自定义 DLL 是否兼容。",
+              "replaceCustom": "将用发布版 DLL 替换自定义 DLL。",
+              "requested": "这是您选择的更新。",
+              "restart": "需要重启 Desktop。"
+            }
+          },
           "launchUpdateModes": {
             "auto": "自动更新",
             "notify": "更新前询问",

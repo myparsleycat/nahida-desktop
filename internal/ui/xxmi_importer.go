@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -356,7 +357,7 @@ func (s *Shell) importerSettingsPage(key string) *fairy.El {
 			PadEdges(0, xxmiScrollGutter, 0, 0).BorderEdges(0, 0, 1, 0, t.Border),
 		bodyHost,
 	).Grow(1).MinH(0).WFull()
-	if p.saving {
+	if p.saving || x.guard.resuming {
 		page.Disabled(true)
 	}
 	if dirty {
@@ -375,14 +376,12 @@ func (s *Shell) importerSettingsPage(key string) *fairy.El {
 	return page
 }
 
-// saveImporter saves the draft, or next when installing a package with it. The d3dx.ini values go in first, so
-// the settings the save writes win over one for an option they manage.
 func (s *Shell) saveImporter(ic *importerContext, install *packageInstall) {
 	p := ic.p
 	a, windowCtx := s.App, s.ctx
 	key := ic.key
 	busyID := "save-importer:" + key
-	if a.xxmiOperations.busy[busyID] {
+	if a.xxmiOperations.busy[busyID] || a.xxmiOperations.guard.resuming {
 		return
 	}
 	next := ic.c
@@ -390,7 +389,7 @@ func (s *Shell) saveImporter(ic *importerContext, install *packageInstall) {
 		!ic.isInstalledPackage(next.PackageVersion.Pinned) {
 		return
 	}
-	d3dx := p.d3dx
+	d3dx := maps.Clone(p.d3dx)
 	a.xxmiOperations.busy[busyID] = true
 	p.saving = true
 	a.backgroundXXMI(func(ctx context.Context) {
@@ -404,17 +403,16 @@ func (s *Shell) saveImporter(ic *importerContext, install *packageInstall) {
 				}
 				next.GameFolder = folder.Path
 			}
-			if len(d3dx) > 0 {
-				if err := a.deps.XXMI.SetD3DXOptions(ctx, key, d3dx); err != nil {
-					return err
-				}
-			}
 			if install != nil {
 				return a.deps.XXMI.InstallImporterPackage(ctx, xxmi.InstallImporterPackageInput{
-					Importer: key, Version: install.version, AllowUnsigned: install.allowUnsigned, Config: &next,
+					Importer:      key,
+					Version:       install.version,
+					AllowUnsigned: install.allowUnsigned,
+					Config:        &next,
+					D3DX:          d3dx,
 				})
 			}
-			return a.deps.XXMI.SaveImporterConfigWithLibraries(ctx, key, next)
+			return a.deps.XXMI.SaveImporterConfigWithLibraries(ctx, key, next, d3dx)
 		}()
 		fairy.Go(func() {
 			delete(a.xxmiOperations.busy, busyID)
@@ -632,13 +630,9 @@ func (s *Shell) importerGeneralTab(ic *importerContext) []*fairy.El {
 		launch = append(launch, selectRow("xxmi.renderer", T(prefix+"renderer"), T(prefix+"rendererDescription"),
 			renderer, []kit.Item{{Value: "d3d11", Label: "DirectX 11"}, {Value: "other", Label: other}},
 			func(value string) {
+				ic.p.allowUnsigned = false
 				ic.set(func(c *xxmi.ImporterConfig) {
-					previous, _ := xxmi.PackageSource(key, *c)
-					c.SkipD3D11Switch = value != "d3d11"
-					// A pin names a release of one source, so a renderer that forces another source drops it.
-					if source, forced := xxmi.PackageSource(key, *c); forced && source != previous {
-						c.PackageSource, c.PackageVersion = source, xxmi.VersionPin{Follow: "latest"}
-					}
+					c.SetSkipD3D11Switch(key, value != "d3d11")
 				})
 			}))
 	}
@@ -1135,9 +1129,8 @@ func (s *Shell) importerPackageTab(ic *importerContext) []*fairy.El {
 					return
 				}
 				p.allowUnsigned = false
-				// A pin names a release of one source.
 				ic.set(func(c *xxmi.ImporterConfig) {
-					c.PackageSource, c.PackageVersion = value, xxmi.VersionPin{Follow: "latest"}
+					c.SetPackageSource(ic.key, value)
 				})
 			}, kit.Disabled(forced)).Pad(0))
 	}

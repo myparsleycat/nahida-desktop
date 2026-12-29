@@ -34,7 +34,8 @@ type runtimeManifest struct {
 	Custom string `json:"custom,omitempty"`
 	// Provider identifies the release that supplied the deployed d3d11.dll, as
 	// "<overlay package>@<version>". The file is listed in Files.
-	Provider string `json:"provider,omitempty"`
+	Provider string   `json:"provider,omitempty"`
+	Provides []string `json:"provides,omitempty"`
 	// ProviderRuntime identifies the overlay used with a custom DLL when Source is the signed base release.
 	ProviderRuntime string `json:"providerRuntime,omitempty"`
 	DeployedAt      string `json:"deployedAt"`
@@ -196,6 +197,11 @@ func (x *XXMI) deployRuntime(
 	default:
 		return runtimeDeployment{}, fmt.Errorf("invalid runtime mode %q", cfg.Mode)
 	}
+	if x.desktopUpdates != nil && cfg.Mode == RuntimeXXMI && action == runtimeDeploy {
+		if err := x.checkRuntimeSelection(ctx, key, cfg, provider, sourceID); err != nil {
+			return runtimeDeployment{}, err
+		}
+	}
 	before, _ := readXXMIRuntimeManifest(cfg.ImporterFolder)
 	source := runtimeFileSource{folder: sourceFolder, id: sourceID, provider: provider, custom: custom}
 	var finishExclusion func(bool) error
@@ -311,9 +317,6 @@ func (x *XXMI) resolveLibsVersion(ctx context.Context, cfg ImporterConfig) (stri
 	return x.latestSignedLibsVersion(ctx, cfg.ImporterFolder, x.verifiedCachedLibsVersion)
 }
 
-// latestSignedLibsVersion returns the signed libraries an importer following the latest release deploys: the
-// latest release once cacheVerified accepts it, otherwise the one deployed in folder. An empty folder has none
-// deployed.
 func (x *XXMI) latestSignedLibsVersion(
 	ctx context.Context,
 	folder string,
@@ -336,6 +339,11 @@ func (x *XXMI) latestSignedLibsVersion(
 	pkg, err := packageUpdateState(ctx, client, "xxmi-libs", include)
 	if err != nil {
 		return "", err
+	}
+	if x.desktopUpdates != nil && (deployed != "" || pkg != nil && pkg.SelectedVersion != nil) {
+		if selected := x.selectedSignedVersion(pkg, deployed, cacheVerified); selected != "" {
+			return selected, nil
+		}
 	}
 	latest, skipped, downgrade := packageVersions(pkg)
 	if latest == "" {
@@ -681,6 +689,7 @@ func deployRuntimeFiles(
 	if provider != nil {
 		if manifest.Files[customDLLName] != "" {
 			manifest.Provider = provider.id()
+			manifest.Provides = provider.provides
 		} else if custom != nil && !provider.selfContained() {
 			manifest.ProviderRuntime = provider.id()
 		}

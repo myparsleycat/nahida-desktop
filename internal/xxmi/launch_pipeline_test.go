@@ -433,6 +433,7 @@ func testLegacyLaunchPipeline(t *testing.T, restore, logging string) {
 		t.Fatal(err)
 	}
 	cfg.Enabled = true
+	cfg.PackageSource = "spectrumqt"
 	cfg.Mode = RuntimeLegacy
 	cfg.LegacyRuntime = "abcdef123456"
 	cfg.GameFolder = filepath.Join(root, "game")

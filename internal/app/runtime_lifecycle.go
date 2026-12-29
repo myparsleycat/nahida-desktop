@@ -165,6 +165,11 @@ func (rt *runtime) Init(ctx context.Context, dbPath string) error {
 	}
 	rt.auth.UseClient(store.DB)
 	rt.xxmi.UseClient(store.DB)
+	if err := rt.xxmi.RecoverPendingUpdate(ctx); err != nil {
+		_ = infra.ReportError(rt.log, err, "Runtime", infra.Diagnostic{
+			Operation: "startup", Stage: "recover-xxmi-update",
+		})
+	}
 	rt.reshade.UseClient(store.DB)
 	rt.gamebanana.UseClient(store.DB)
 	rt.mod.UseClient(store.DB)

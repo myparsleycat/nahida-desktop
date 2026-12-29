@@ -93,6 +93,36 @@ func TestSkipVersionPreservesPinnedImporter(t *testing.T) {
 	}
 }
 
+func TestSignedLibsKeepApprovedReleaseDuringStaging(t *testing.T) {
+	ctx := t.Context()
+	x, client, _ := newProviderTestService(t, nil)
+	x.desktopUpdates = &restartTestEngine{}
+	latest := "1.5.0"
+	if err := client.XXMIPackages.Upsert(
+		ctx,
+		db.XXMIPackageRow{Package: "xxmi-libs", LatestVersion: &latest},
+	); err != nil {
+		t.Fatal(err)
+	}
+	folder := t.TempDir()
+	writeTestFile(t, filepath.Join(folder, runtimeManifestName), []byte(`{"mode":"xxmi","source":"xxmi-libs@1.3.0"}`))
+	for _, want := range []string{"1.3.0", "1.4.0"} {
+		if want == "1.4.0" {
+			if err := x.recordSelectedRelease(ctx, "xxmi-libs", want); err != nil {
+				t.Fatal(err)
+			}
+		}
+		got, err := x.latestSignedLibsVersion(
+			ctx,
+			folder,
+			func(version string) bool { return version == latest || version == "1.4.0" },
+		)
+		if err != nil || got != want {
+			t.Fatalf("staged latest displaced %s: %s, %v", want, got, err)
+		}
+	}
+}
+
 func TestSignedLibsKeepInstalledDowngradeAfterPrereleaseSettingChange(t *testing.T) {
 	ctx := t.Context()
 	x, client, _ := newProviderTestService(t, []providerTestRelease{{tag: "v1.3.0", signed: true}})
@@ -840,7 +870,7 @@ func TestAutoUpdateLeavesNotifyingXXMILibrariesPinInPlace(t *testing.T) {
 		}
 	}
 
-	if err := x.autoUpdateForLaunch(ctx, "GIMI", nil); err != nil {
+	if err := x.autoUpdateForLaunch(ctx, "GIMI", nil, LaunchOptions{}); err != nil {
 		t.Fatalf("notifying pin triggered auto-install: %v", err)
 	}
 	stored, err := x.GetImporterConfig(ctx, "GIMI")
@@ -997,21 +1027,21 @@ func TestAutoUpdateUsesEnabledDefaultBeforeSettingsPageOpens(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := x.autoUpdateForLaunch(ctx, "GIMI", nil); err != nil || checks != 1 {
+	if err := x.autoUpdateForLaunch(ctx, "GIMI", nil, LaunchOptions{}); err != nil || checks != 1 {
 		t.Fatalf("default auto-update: checks = %d, err = %v", checks, err)
 	}
 	disabled := "false"
 	if err := client.Settings.Upsert(ctx, "xxmi_auto_update", &disabled); err != nil {
 		t.Fatal(err)
 	}
-	if err := x.autoUpdateForLaunch(ctx, "GIMI", nil); err != nil || checks != 1 {
+	if err := x.autoUpdateForLaunch(ctx, "GIMI", nil, LaunchOptions{}); err != nil || checks != 1 {
 		t.Fatalf("disabled auto-update: checks = %d, err = %v", checks, err)
 	}
 	notify := "notify"
 	if err := client.Settings.Upsert(ctx, "xxmi_auto_update", &notify); err != nil {
 		t.Fatal(err)
 	}
-	if err := x.autoUpdateForLaunch(ctx, "GIMI", nil); err != nil || checks != 1 {
+	if err := x.autoUpdateForLaunch(ctx, "GIMI", nil, LaunchOptions{}); err != nil || checks != 1 {
 		t.Fatalf("asking auto-update: checks = %d, err = %v", checks, err)
 	}
 }
@@ -1109,7 +1139,7 @@ func TestAutoUpdateLeavesPinnedPackagesUntouched(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := x.autoUpdateForLaunch(ctx, "GIMI", nil); err != nil {
+	if err := x.autoUpdateForLaunch(ctx, "GIMI", nil, LaunchOptions{}); err != nil {
 		t.Fatalf("pinned packages triggered auto-install: %v", err)
 	}
 	stored, err := x.GetImporterConfig(ctx, "GIMI")

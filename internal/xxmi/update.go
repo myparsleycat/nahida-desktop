@@ -11,6 +11,8 @@ import (
 	"strings"
 	"time"
 
+	"nahida.live/desktop/internal/compatibility"
+
 	"golang.org/x/mod/semver"
 
 	"nahida.live/desktop/internal/db"
@@ -45,7 +47,7 @@ func (s UpdateStatus) DisplayDowngrade() bool {
 	if s.LibsProvider == "" || s.UpdatesPin || s.DeployedVersion == "" {
 		return s.Downgrade
 	}
-	order, ok := compareReleaseVersions(s.LatestVersion, s.DeployedVersion)
+	order, ok := compatibility.Compare(s.LatestVersion, s.DeployedVersion)
 	return ok && order < 0
 }
 
@@ -292,9 +294,10 @@ func (x *XXMI) checkUpdates(ctx context.Context, client *db.Client, force, inclu
 			if cfg.Mode == RuntimeXXMI {
 				libs.Installed = libs.DeployedVersion
 				if pin == "" {
-					_, _, downgrade := packageVersions(states["xxmi-libs"])
-					libs.Installed = cachedLibsVersion(
-						libs.LatestVersion, libs.SkippedVersion, downgrade, libs.Installed, x.verifiedCachedLibsVersion,
+					libs.Installed = x.selectedSignedVersion(
+						states["xxmi-libs"],
+						libs.Installed,
+						x.verifiedCachedLibsVersion,
 					)
 				}
 			}
@@ -337,8 +340,10 @@ func (x *XXMI) checkUpdates(ctx context.Context, client *db.Client, force, inclu
 					dll.LatestVersion,
 					dll.SkippedVersion,
 					downgrade,
-					x.providerDLLBaseVersion(dll.DeployedVersion, provider),
-					func(version string) bool { return x.verifiedProviderDLL(ctx, provider, version) },
+					x.selectedProviderVersion(provider, states[provider.overlayPackage], dll.DeployedVersion),
+					func(version string) bool {
+						return x.providerUpdateCached(ctx, provider, version)
+					},
 				)
 			} else if version, err := x.resolveProviderDLLVersion(ctx, provider, pin, cfg.ImporterFolder); err == nil {
 				dll.Installed = version
@@ -382,6 +387,11 @@ func (x *XXMI) checkUpdates(ctx context.Context, client *db.Client, force, inclu
 		}
 	}
 
+	if x.desktopUpdates != nil {
+		if err := x.compatibleStatuses(ctx, statuses, include); err != nil {
+			return nil, err
+		}
+	}
 	slices.SortFunc(statuses, func(a, b UpdateStatus) int {
 		if order := cmp.Compare(a.Importer, b.Importer); order != 0 {
 			return order
@@ -430,6 +440,18 @@ func packageVersions(state *db.XXMIPackageRow) (latest, skipped, downgrade strin
 
 // cachedLibsVersion reports libraries ready for the next launch. Downloads are installed in the shared
 // cache before the next launch deploys them, so an older importer manifest must not announce them again.
+func (x *XXMI) selectedSignedVersion(state *db.XXMIPackageRow, deployed string, verified func(string) bool) string {
+	latest, skipped, downgrade := packageVersions(state)
+	if x.desktopUpdates != nil {
+		if state != nil && state.SelectedVersion != nil {
+			latest = normalizeVersion(*state.SelectedVersion)
+		} else if deployed != "" && latest != downgrade {
+			return deployed
+		}
+	}
+	return cachedLibsVersion(latest, skipped, downgrade, deployed, verified)
+}
+
 func cachedLibsVersion(latest, skipped, downgrade, deployed string, cacheVerified func(string) bool) string {
 	if deployed != "" {
 		return selectLibsVersion(latest, skipped, downgrade, deployed, cacheVerified)
@@ -483,6 +505,10 @@ func (x *XXMI) cachedReleaseVersion(ctx context.Context, pkg string, cacheVerifi
 
 // recordSelectedRelease makes version the release cachedReleaseVersion returns for pkg.
 func (x *XXMI) recordSelectedRelease(ctx context.Context, pkg, version string) error {
+	if batch := pendingUpdate(ctx); batch != nil {
+		batch.changes.Selected[pkg] = normalizeVersion(version)
+		return nil
+	}
 	client, err := x.settingsClient()
 	if err != nil {
 		return err
@@ -517,7 +543,7 @@ func updateDirection(latest, installed, skipped string) (available, downgrade bo
 	if latest == "" || latest == installed || latest == skipped {
 		return false, false
 	}
-	order, ok := compareReleaseVersions(latest, installed)
+	order, ok := compatibility.Compare(latest, installed)
 	if !ok {
 		return true, false
 	}
@@ -570,18 +596,62 @@ func (x *XXMI) SkipVersion(ctx context.Context, pkg, version string) error {
 	return client.XXMIPackages.Upsert(ctx, *state)
 }
 
+func (x *XXMI) InstallLaunchUpdates(
+	ctx context.Context,
+	importer string,
+	targets []string,
+	options LaunchOptions,
+) ([]string, error) {
+	x.updateMu.Lock()
+	defer x.updateMu.Unlock()
+	return x.installUpdatesFor(ctx, importer, targets, nil, &options)
+}
+
 // InstallUpdates installs the requested packages' available updates. A non-empty importer limits the install
 // to that importer's packages; an empty one covers every importer.
 func (x *XXMI) InstallUpdates(ctx context.Context, importer string, targets []string) ([]string, error) {
 	x.updateMu.Lock()
 	defer x.updateMu.Unlock()
-	return x.installUpdates(ctx, importer, targets, nil)
+	return x.installUpdatesFor(ctx, importer, targets, nil, nil)
 }
 
-// installUpdates is InstallUpdates for a caller that holds updateMu.
-func (x *XXMI) installUpdates(
-	ctx context.Context, importer string, targets []string, lease *elevated.FileLease,
+func (x *XXMI) beginUpdatePackage(ctx context.Context, pkg string) {
+	run, ok := updateRunOf(ctx)
+	if !ok {
+		return
+	}
+	current := x.UpdateInstallState()
+	if current == nil || current.run != run || slices.Contains(current.Packages[:current.Index], pkg) {
+		return
+	}
+	index := slices.Index(current.Packages, pkg)
+	if index < 0 {
+		current.Packages = append(current.Packages, pkg)
+		index = len(current.Packages) - 1
+	}
+	current.Packages[index], current.Packages[current.Index] = current.Packages[current.Index], pkg
+	current.Package = pkg
+	current.Index++
+	current.Downloaded, current.Total, current.Downloading = 0, 0, false
+	x.setUpdateInstall(current)
+	if x.eventEmit != nil {
+		x.eventEmit(
+			"xxmi:update-progress",
+			UpdateProgress{Run: run, Stage: "package", Package: pkg, Index: current.Index},
+		)
+	}
+}
+
+func (x *XXMI) installUpdatesFor(
+	ctx context.Context,
+	importer string,
+	targets []string,
+	lease *elevated.FileLease,
+	launch *LaunchOptions,
 ) ([]string, error) {
+	if x.updateInstall.Load() != nil {
+		return nil, errors.New("XXMI_BUSY")
+	}
 	ctx = withDLLExclusionAttempt(ctx)
 	run := x.updateRunSeq.Add(1)
 	preparing := &UpdateInstallState{run: run}
@@ -621,15 +691,44 @@ func (x *XXMI) installUpdates(
 	}
 
 	state := UpdateInstallState{run: run, Importers: importers, Packages: order}
-	reporting := len(order) > 0 && x.eventEmit != nil
+	if len(order) > 0 {
+		x.setUpdateInstall(&state)
+	}
 	ctx = context.WithValue(ctx, updateRunKey{}, run)
-	if reporting {
+	if len(order) > 0 && x.eventEmit != nil {
 		x.eventEmit("xxmi:update-progress", UpdateProgress{
 			Run: run, Stage: "start", Importers: slices.Clone(importers), Packages: slices.Clone(order),
 		})
 		defer x.eventEmit("xxmi:update-progress", UpdateProgress{Run: run, Stage: "end"})
 	}
-	var started []string
+	var changes []UpdateStatus
+	for _, status := range statuses {
+		if installable(status) {
+			changes = append(changes, status)
+		}
+	}
+	if len(changes) > 0 && x.desktopUpdates != nil {
+		for _, target := range targets {
+			if target != "" && !slices.Contains(order, target) {
+				return nil, fmt.Errorf("update target %s is not available", target)
+			}
+		}
+		req := updateRequest{
+			Importer:  importer,
+			Targets:   changes,
+			Launch:    launch != nil,
+			Automatic: lease != nil,
+		}
+		if launch != nil {
+			req.Options = *launch
+		}
+		if handled, err := x.compatibleUpdate(ctx, req, lease); handled || err != nil {
+			if err != nil {
+				return nil, err
+			}
+			return order, nil
+		}
+	}
 	installed := []string{}
 	for _, status := range statuses {
 		if err := ctx.Err(); err != nil {
@@ -638,23 +737,14 @@ func (x *XXMI) installUpdates(
 		if !installable(status) {
 			continue
 		}
-		// The shared libraries report one status per importer between the importers' own packages, so only the
-		// first one reports the package; the later ones count toward the package reported last.
-		if !slices.Contains(started, status.Package) {
-			started = append(started, status.Package)
-			current := state
-			current.Package, current.Index = status.Package, len(started)
-			x.setUpdateInstall(&current)
-			if reporting {
-				x.eventEmit("xxmi:update-progress", UpdateProgress{
-					Run: run, Stage: "package", Package: status.Package, Index: len(started),
-				})
-			}
-		}
+		x.beginUpdatePackage(ctx, status.Package)
 		provider, overlay := lookupOverlayPackage(status.Package)
 		switch {
 		case overlay:
 			err = x.installProviderUpdate(ctx, status.Importer, provider, status.LatestVersion)
+			if err == nil && !status.UpdatesPin && x.desktopUpdates != nil {
+				err = x.recordSelectedRelease(ctx, status.Package, status.LatestVersion)
+			}
 		case strings.HasPrefix(status.Package, "importer:"):
 			err = x.installImporterPackage(ctx, InstallImporterPackageInput{
 				Importer: status.Importer, Version: status.LatestVersion,
@@ -696,6 +786,10 @@ func (x *XXMI) installUpdates(
 // recordDowngrade lets launches select a cached release below the deployed one; see selectLibsVersion. An
 // importer package is installed into its folder and needs no record.
 func (x *XXMI) recordDowngrade(ctx context.Context, pkg, version string) error {
+	if batch := pendingUpdate(ctx); batch != nil {
+		batch.changes.Downgraded[pkg] = version
+		return nil
+	}
 	client, err := x.settingsClient()
 	if err != nil {
 		return err
@@ -785,7 +879,12 @@ func (x *XXMI) LaunchUpdates(ctx context.Context, importer string) ([]UpdateStat
 	return pending, nil
 }
 
-func (x *XXMI) autoUpdateForLaunch(ctx context.Context, importer string, lease *elevated.FileLease) error {
+func (x *XXMI) autoUpdateForLaunch(
+	ctx context.Context,
+	importer string,
+	lease *elevated.FileLease,
+	options LaunchOptions,
+) error {
 	mode, err := x.launchUpdateMode(ctx)
 	if err != nil || mode != launchUpdateAuto {
 		return err
@@ -807,13 +906,14 @@ func (x *XXMI) autoUpdateForLaunch(ctx context.Context, importer string, lease *
 		if (status.Package == "xxmi-libs" || overlay) && cfg.XXMIVersion.Pinned != "" {
 			continue
 		}
-		if status.Importer == importer && status.Available && !status.Pinned {
+		if status.Importer == importer && status.Available && !status.Pinned &&
+			(!status.Downgrade || x.desktopUpdates == nil) {
 			targets = append(targets, status.Package)
 		}
 	}
 	if len(targets) == 0 {
 		return nil
 	}
-	_, err = x.installUpdates(ctx, importer, targets, lease)
+	_, err = x.installUpdatesFor(ctx, importer, targets, lease, &options)
 	return err
 }

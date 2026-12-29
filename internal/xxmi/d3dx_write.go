@@ -14,6 +14,8 @@ import (
 	"syscall"
 	"time"
 
+	"nahida.live/desktop/internal/compatibility"
+
 	"golang.org/x/mod/semver"
 
 	"nahida.live/desktop/internal/infra"
@@ -255,6 +257,9 @@ func libsSourceReadsLogLevel(source string) bool {
 // deployedDesktopChannel reports whether the provider d3d11.dll a deployment wrote serves the desktop channel.
 func deployedDesktopChannel(manifest runtimeManifest) bool {
 	spec, version, ok := deployedOverlayProvider(manifest)
+	if ok && compatibility.Required(compatibility.DLL, spec.id, version) {
+		return slices.Contains(manifest.Provides, "desktop_channel")
+	}
 	return ok && providerFeatureAt(spec, version, spec.desktopChannelSince)
 }
 

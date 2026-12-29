@@ -1309,7 +1309,7 @@ func (s *Shell) externalImporters(data xxmi.Data) *fairy.El {
 			entries = append(entries, entry{importer, false})
 		}
 	}
-	anyStarting := len(x.guard.starting) > 0
+	anyStarting := x.guard.resuming || len(x.guard.starting) > 0
 	grid := fairy.Row().Justify(fairy.JustifyEvenly).Gap(8).PadEdges(8, 0, 0, 0)
 	for _, item := range entries {
 		key, enabled := item.importer.Key, item.enabled

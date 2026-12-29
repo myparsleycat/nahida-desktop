@@ -173,7 +173,7 @@ func (s *Shell) View(cx *fairy.Cx) *fairy.El {
 	s.extractDialog(cx)
 	s.showPathPrompt(cx)
 	s.launchGuardDialogs(cx)
-	s.confirms.show(cx)
+	s.confirms.active().show(cx)
 	cx.Overlay(s.toasts.View(), nil)
 	// The window buttons are the last overlay so they stay above dialogs and their backdrops, as the React title
 	// bar raised them above modal layers.

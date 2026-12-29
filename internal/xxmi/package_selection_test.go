@@ -11,6 +11,60 @@ import (
 	"nahida.live/desktop/internal/db"
 )
 
+func TestRendererPackageSource(t *testing.T) {
+	t.Parallel()
+	for _, key := range []string{"ZZMI", "WWMI", "EFMI"} {
+		t.Run(key, func(t *testing.T) {
+			t.Parallel()
+			root := t.TempDir()
+			cfg, err := DefaultImporterConfig(key, root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if source, forced := PackageSource(key, cfg); source != "myparsleycat" || forced {
+				t.Fatalf("DX11 default = %q, forced = %v", source, forced)
+			}
+			writeInstalledImporterPackage(t, key, cfg.ImporterFolder, "1.5.3.10")
+			if version := selectedInstalledPackage(key, cfg); version == nil || *version != "1.5.3.10" {
+				t.Fatalf("%s fork revision not recognized", key)
+			}
+			cfg, err = decodeImporterConfig(
+				key,
+				root,
+				`{"schemaVersion":2,"packageVersion":{"pinned":"1.5.3"},"skipD3D11Switch":true}`,
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if source, forced := PackageSource(
+				key,
+				cfg,
+			); source != "myparsleycat" || !forced ||
+				cfg.PackageVersion.Follow != "latest" {
+				t.Fatalf("forced source = %q, forced = %v, pin = %+v", source, forced, cfg.PackageVersion)
+			}
+			cfg.PackageVersion = VersionPin{Pinned: "1.5.3.10"}
+			cfg.SetPackageSource(key, PackageSources(key)[0])
+			data, err := json.Marshal(cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			cfg, err = decodeImporterConfig(key, root, string(data))
+			if err != nil {
+				t.Fatal(err)
+			}
+			cfg.SetSkipD3D11Switch(key, false)
+			if cfg.PackageSource != PackageSources(key)[0] || cfg.PackageVersion.Pinned != "1.5.3" {
+				t.Fatalf("restored DX11 source = %q, pin = %+v", cfg.PackageSource, cfg.PackageVersion)
+			}
+			cfg.SetSkipD3D11Switch(key, true)
+			if cfg.PackageSource != "myparsleycat" || cfg.PackageVersion.Pinned != "1.5.3.10" {
+				t.Fatalf("restored fork = %q, pin = %+v", cfg.PackageSource, cfg.PackageVersion)
+			}
+		})
+	}
+}
+
 func TestImporterPackageSelectionRequiresInstalledVersion(t *testing.T) {
 	t.Parallel()
 	for _, key := range []string{"GIMI", "SRMI", "ZZMI", "WWMI", "HIMI", "EFMI"} {

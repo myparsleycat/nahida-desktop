@@ -43,6 +43,9 @@
             "path": "bin/SHA256SUMS"
           },
           {
+            "path": "bin/compatibility.json"
+          },
+          {
             "path": "bin/nahida-desktop-windows-amd64.sigstore.json"
           }
         ],

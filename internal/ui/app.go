@@ -89,6 +89,9 @@ func NewApp(deps Deps, font string) *App {
 		desktopChannels: map[string]*query[bool]{},
 	}
 	a.modVideos.acquireCopyIO = diskio.Acquire
+	if deps.XXMI != nil {
+		deps.XXMI.UseCompatibilityPrompt(a.confirmCompatibility)
+	}
 	go a.runSettings(ctx)
 	a.registerXXMIOperationEvents()
 	a.registerToolOperationEvents()
@@ -190,6 +193,10 @@ func (a *App) Load(ctx context.Context) {
 	a.backend = infra.BackendStatus(a.deps.Auth.GetBackendStatus())
 	go a.loadSession()
 	a.refreshAgent()
+	if a.deps.XXMI != nil && a.deps.XXMI.HasPendingResume() {
+		a.xxmiOperations.guard.resuming = true
+		a.backgroundXXMI(a.resumeCompatibility)
+	}
 }
 
 // loadSession reads the session, retrying once when a token is stored and the server came online meanwhile.

@@ -3,6 +3,7 @@ package db
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"time"
 )
 
@@ -42,9 +43,14 @@ func (s XXMIImportersStore) List(ctx context.Context) ([]XXMIImporterRow, error)
 }
 
 func (s XXMIImportersStore) Upsert(ctx context.Context, key, config string) error {
-	return s.c.exec(ctx, `INSERT INTO "xxmi_importers" ("key", "config", "updated_at") VALUES (?, ?, ?)
+	return upsertXXMIImporter(ctx, s.c.db, key, config)
+}
+
+func upsertXXMIImporter(ctx context.Context, q queryExec, key, config string) error {
+	_, err := q.ExecContext(ctx, `INSERT INTO "xxmi_importers" ("key", "config", "updated_at") VALUES (?, ?, ?)
 ON CONFLICT("key") DO UPDATE SET "config" = excluded."config", "updated_at" = excluded."updated_at"`,
 		key, config, time.Now().UTC().Format(time.RFC3339Nano))
+	return err
 }
 
 func (s XXMIImportersStore) ApplyImport(
@@ -56,14 +62,7 @@ func (s XXMIImportersStore) ApplyImport(
 	return s.c.withImmediate(ctx, func(q queryExec) error {
 		updatedAt := time.Now().UTC().Format(time.RFC3339Nano)
 		for _, row := range importers {
-			if _, err := q.ExecContext(
-				ctx,
-				`INSERT INTO "xxmi_importers" ("key", "config", "updated_at") VALUES (?, ?, ?)
-ON CONFLICT("key") DO UPDATE SET "config" = excluded."config", "updated_at" = excluded."updated_at"`,
-				row.Key,
-				row.Config,
-				updatedAt,
-			); err != nil {
+			if err := upsertXXMIImporter(ctx, q, row.Key, row.Config); err != nil {
 				return err
 			}
 		}
@@ -204,12 +203,88 @@ ON CONFLICT("package") DO UPDATE SET "latest_version" = excluded."latest_version
 
 // SetDowngradeVersion records version as the package's installed downgrade while it is still the latest release.
 func (s XXMIPackagesStore) SetDowngradeVersion(ctx context.Context, pkg, version string) error {
-	return s.c.exec(ctx, `UPDATE "xxmi_packages" SET "downgrade_version" = ?, "updated_at" = ?
+	return setXXMIDowngradeVersion(ctx, s.c.db, pkg, version)
+}
+
+func setXXMIDowngradeVersion(ctx context.Context, q queryExec, pkg, version string) error {
+	_, err := q.ExecContext(ctx, `UPDATE "xxmi_packages" SET "downgrade_version" = ?, "updated_at" = ?
 WHERE "package" = ? AND "latest_version" = ?`, version, time.Now().UTC().Format(time.RFC3339Nano), pkg, version)
+	return err
 }
 
 func (s XXMIPackagesStore) SetSelectedVersion(ctx context.Context, pkg, version string) error {
-	return s.c.exec(ctx, `INSERT INTO "xxmi_packages" ("package", "selected_version", "updated_at") VALUES (?, ?, ?)
+	return setXXMISelectedVersion(ctx, s.c.db, pkg, version)
+}
+
+func setXXMISelectedVersion(ctx context.Context, q queryExec, pkg, version string) error {
+	_, err := q.ExecContext(
+		ctx,
+		`INSERT INTO "xxmi_packages" ("package", "selected_version", "updated_at") VALUES (?, ?, ?)
 ON CONFLICT("package") DO UPDATE SET "selected_version" = excluded."selected_version", "updated_at" = excluded."updated_at"`,
-		pkg, version, time.Now().UTC().Format(time.RFC3339Nano))
+		pkg,
+		version,
+		time.Now().UTC().Format(time.RFC3339Nano),
+	)
+	return err
+}
+
+type XXMIUpdate struct {
+	Previous      map[string]*XXMIImporterRow
+	Configs       map[string]string
+	SharedVersion *SettingRow
+	Selected      map[string]string
+	Downgraded    map[string]string
+	Journal       *AppStateRow
+}
+
+// CommitUpdate publishes the settings and the decision to discard the old package trees together.
+func (s XXMIImportersStore) CommitUpdate(ctx context.Context, update XXMIUpdate) error {
+	return s.c.withImmediate(ctx, func(q queryExec) error {
+		for key, old := range update.Previous {
+			var current string
+			err := q.QueryRowContext(ctx, `SELECT "config" FROM "xxmi_importers" WHERE "key" = ?`, key).Scan(&current)
+			if err != nil && !isNoRows(err) {
+				return err
+			}
+			if (old == nil) != isNoRows(err) || old != nil && old.Config != current {
+				return fmt.Errorf("%s settings changed during update", key)
+			}
+		}
+		for key, config := range update.Configs {
+			if err := upsertXXMIImporter(ctx, q, key, config); err != nil {
+				return err
+			}
+		}
+		if row := update.SharedVersion; row != nil {
+			if _, err := q.ExecContext(ctx, `INSERT INTO "setting" ("key", "value") VALUES (?, ?)
+ON CONFLICT("key") DO UPDATE SET "value" = excluded."value"`, row.Key, argString(row.Value)); err != nil {
+				return err
+			}
+		}
+		for pkg, version := range update.Selected {
+			if err := setXXMISelectedVersion(ctx, q, pkg, version); err != nil {
+				return err
+			}
+		}
+		for pkg, version := range update.Downgraded {
+			if err := setXXMIDowngradeVersion(ctx, q, pkg, version); err != nil {
+				return err
+			}
+		}
+		if row := update.Journal; row != nil {
+			result, err := q.ExecContext(ctx, `UPDATE "app_state" SET "value" = ?, "updated_at" = ? WHERE "key" = ?`,
+				row.Value, row.UpdatedAt, row.Key)
+			if err != nil {
+				return err
+			}
+			n, err := result.RowsAffected()
+			if err != nil {
+				return fmt.Errorf("check XXMI update journal: %w", err)
+			}
+			if n != 1 {
+				return fmt.Errorf("missing XXMI update journal %q", row.Key)
+			}
+		}
+		return nil
+	})
 }

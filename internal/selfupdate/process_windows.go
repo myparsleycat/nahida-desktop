@@ -65,9 +65,12 @@ func spawnHelper(executable string, env []string) (helperProcess, error) {
 	return execHelper{cmd: cmd}, nil
 }
 
-func launchDetached(path string) error {
+func launchDetached(path, token string) error {
 	cmd := exec.Command(path)
 	cmd.Dir = filepath.Dir(path)
+	if token != "" {
+		cmd.Env = append(os.Environ(), envResume+"="+token)
+	}
 	if err := cmd.Start(); err != nil {
 		return err
 	}
