@@ -22,6 +22,7 @@ import (
 	"nahida.live/desktop/internal/db"
 	"nahida.live/desktop/internal/diskio"
 	"nahida.live/desktop/internal/gamemcp"
+	"nahida.live/desktop/internal/infra"
 	"nahida.live/desktop/internal/platform"
 )
 
@@ -77,6 +78,7 @@ type Manager struct {
 	mu                          sync.Mutex
 	store                       db.AppStateStore
 	server                      *gamemcp.Service
+	executable                  string
 	home, codexHome, claudeHome string
 	skills                      fs.FS
 	records                     []registration
@@ -101,6 +103,10 @@ func (m *Manager) ConnectBuiltin(ctx context.Context) (*mcp.ClientSession, error
 func (m *Manager) Start(ctx context.Context) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	exe, err := os.Executable()
+	if err != nil {
+		return err
+	}
 	data, err := m.store.GetValue(ctx, storeKey)
 	if err != nil {
 		return err
@@ -110,31 +116,13 @@ func (m *Manager) Start(ctx context.Context) error {
 			return err
 		}
 	}
+	m.executable = exe
 	m.ready = true
 	var failures []error
-	for _, r := range slices.Clone(m.records) {
+	for i, r := range m.records {
 		if r.MCP {
-			enabled := r.Client == gamemcp.Builtin
-			if !enabled {
-				paths, err := m.paths(r.Location)
-				if err != nil {
-					failures = append(failures, err)
-					continue
-				}
-				if !r.Destination.same(paths) {
-					continue
-				}
-				state, err := serverState(paths.Config, r)
-				if err != nil {
-					failures = append(failures, err)
-					continue
-				}
-				enabled = state == Installed
-			}
-			if enabled {
-				if err := m.server.OpenLocal(r.ID, r.Permissions); err != nil {
-					failures = append(failures, err)
-				}
+			if err := m.startServer(ctx, i, r); err != nil {
+				failures = append(failures, err)
 			}
 		}
 		if r.AutoUpdate && len(r.Skills) > 0 {
@@ -144,6 +132,55 @@ func (m *Manager) Start(ctx context.Context) error {
 		}
 	}
 	return errors.Join(failures...)
+}
+
+func (m *Manager) startServer(ctx context.Context, i int, r registration) (err error) {
+	if r.Client == gamemcp.Builtin {
+		return m.server.OpenLocal(r.ID, r.Permissions)
+	}
+	stage := "read-config"
+	defer func() {
+		if err != nil {
+			err = infra.AnnotateError(err, infra.Diagnostic{
+				Operation: "start-xxmi-mcp", Stage: stage,
+				Fields: map[string]any{
+					"client": r.Client, "configPath": r.Destination.Config,
+					"registeredExecutable": r.Executable, "currentExecutable": m.executable,
+				},
+			})
+		}
+	}()
+
+	paths, err := m.paths(r.Location)
+	if err != nil || !r.Destination.same(paths) {
+		return err
+	}
+	release, err := diskio.Acquire(ctx, paths.Config)
+	if err != nil {
+		return err
+	}
+	defer release()
+	data, state, err := readServerConfig(paths.Config, r)
+	if err != nil || state != Installed {
+		return err
+	}
+	if platform.SamePathFold(m.executable, r.Executable) {
+		stage = "open-server"
+		return m.server.OpenLocal(r.ID, r.Permissions)
+	}
+
+	// Both ends of the local pipe must run from the same executable.
+	stage = "restore-executable"
+	next := r
+	next.Executable = m.executable
+	updated, err := editConfig(data, r, next, state)
+	if err != nil {
+		return err
+	}
+	return apply(ctx, []change{{paths.Config, data, updated}}, func([]string) error {
+		stage = "commit-executable"
+		return m.commit(ctx, i, r, next, false, false)
+	})
 }
 
 func (m *Manager) find(loc Location) (int, registration) {
@@ -176,23 +213,13 @@ func (m *Manager) claimedSkills(root, ownID string) map[string]bool {
 	return claimed
 }
 
-func serverState(path string, r registration) (State, error) {
+func readServerConfig(path string, r registration) ([]byte, State, error) {
 	data, err := readFile(path)
 	if err != nil {
-		return Conflict, err
+		return nil, Conflict, err
 	}
 	state, err := configState(data, r)
-	if err != nil || state != Installed {
-		return state, err
-	}
-	exe, err := os.Executable()
-	if err != nil {
-		return Conflict, err
-	}
-	if !platform.SamePathFold(exe, r.Executable) {
-		return Update, nil
-	}
-	return Installed, nil
+	return data, state, err
 }
 
 func (m *Manager) Inspect(ctx context.Context, loc Location) (Status, error) {
@@ -241,9 +268,12 @@ func (m *Manager) Inspect(ctx context.Context, loc Location) (Status, error) {
 		return view, err
 	}
 	defer release()
-	view.Server, err = serverState(paths.Config, r)
+	_, view.Server, err = readServerConfig(paths.Config, r)
 	if err != nil {
 		return view, err
+	}
+	if view.Server == Installed && !platform.SamePathFold(m.executable, r.Executable) {
+		view.Server = Update
 	}
 	claimed := m.claimedSkills(paths.Skills, r.ID)
 	for _, skill := range Skills() {
@@ -360,6 +390,7 @@ func (m *Manager) save(ctx context.Context, c Config, automatic bool) ([]string,
 			}
 		}
 		if !automatic && (old.MCP || c.MCP) {
+			next.Executable = m.executable
 			if err := plan.server(paths.Config, old, &next); err != nil {
 				return nil, err
 			}
@@ -444,21 +475,13 @@ type installationPlan struct {
 }
 
 func (plan *installationPlan) server(path string, old registration, next *registration) error {
-	data, err := readFile(path)
-	if err != nil {
-		return err
-	}
-	state, err := configState(data, old)
+	data, state, err := readServerConfig(path, old)
 	if err != nil {
 		return err
 	}
 	if state == Conflict && !next.MCP {
 		plan.kept = append(plan.kept, path)
 	} else {
-		next.Executable, err = os.Executable()
-		if err != nil {
-			return err
-		}
 		next.CreatedConfig = next.MCP && (data == nil || old.CreatedConfig)
 		if next.Client != Codex && next.MCP {
 			var root map[string]json.RawMessage

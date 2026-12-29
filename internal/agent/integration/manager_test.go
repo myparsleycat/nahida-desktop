@@ -11,6 +11,7 @@ import (
 	"testing"
 	"testing/fstest"
 
+	"github.com/google/uuid"
 	"golang.org/x/sys/windows"
 
 	"nahida.live/desktop/internal/db"
@@ -134,6 +135,103 @@ func TestInstallRepairAndUnregister(t *testing.T) {
 				t.Fatalf("unrelated config changed: %s, %v", data, err)
 			}
 		})
+	}
+}
+
+func TestStartAfterExecutableChange(t *testing.T) {
+	for _, client := range []string{Codex, Claude, Antigravity} {
+		t.Run(client, func(t *testing.T) {
+			m, _ := testManager(t)
+			ctx := t.Context()
+			loc := Location{Client: client, Project: m.home}
+			cfg := Config{Location: loc, MCP: true, Permissions: gamemcp.Permissions{Read: true}}
+			paths, err := m.paths(loc)
+			if err != nil {
+				t.Fatal(err)
+			}
+			r := registration{
+				Config: cfg, ID: uuid.NewString(), Destination: paths,
+				Executable: filepath.Join(m.home, "Other build", "nahida-desktop.exe"),
+			}
+			if err := m.persist(ctx, []registration{r}); err != nil {
+				t.Fatal(err)
+			}
+			if err := m.Start(ctx); err != nil {
+				t.Fatal(err)
+			}
+			path := paths.Config
+			if _, err := os.Stat(path); !os.IsNotExist(err) {
+				t.Fatalf("removed configuration restored: %v", err)
+			}
+
+			if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+				t.Fatal(err)
+			}
+			startWith := func(entry registration) []byte {
+				t.Helper()
+				data, err := editConfig(nil, registration{}, entry, Missing)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path, data, 0600); err != nil {
+					t.Fatal(err)
+				}
+				if err := m.Start(ctx); err != nil {
+					t.Fatal(err)
+				}
+				return data
+			}
+			custom := r
+			custom.Executable = filepath.Join(m.home, "custom.exe")
+			edited := startWith(custom)
+			if after, err := os.ReadFile(path); err != nil || !bytes.Equal(edited, after) {
+				t.Fatalf("edited configuration changed: %s, %v", after, err)
+			}
+			if running, _ := m.server.LocalStatus(r.ID); running {
+				t.Fatal("started a server for an edited entry")
+			}
+
+			startWith(r)
+			if _, err := m.server.TestLocal(ctx, r.ID); err != nil {
+				t.Fatal(err)
+			}
+			m.server.CloseLocal(r.ID)
+			if err := m.Start(ctx); err != nil {
+				t.Fatal(err)
+			}
+			view, err := m.Inspect(ctx, loc)
+			if err != nil || !view.Running || view.Server != Installed || view.Permissions != cfg.Permissions {
+				t.Fatalf("registration after restart: %+v, %v", view, err)
+			}
+		})
+	}
+}
+
+func TestSkillUpdateAfterExecutableRepairFails(t *testing.T) {
+	m, skills := testManager(t)
+	ctx := t.Context()
+	loc := Location{Client: Codex}
+	cfg := Config{Location: loc, MCP: true, AutoUpdate: true, Skills: []string{"xxmi-runtime"}}
+	m.executable = filepath.Join(m.home, "Other build", "nahida-desktop.exe")
+	if _, err := m.Save(ctx, cfg); err != nil {
+		t.Fatal(err)
+	}
+	_, r := m.find(loc)
+	m.server.CloseLocal(r.ID)
+	skills["skills/xxmi-runtime/SKILL.md"].Data = []byte("updated")
+	if err := os.Chmod(r.Destination.Config, 0400); err != nil {
+		t.Fatal(err)
+	}
+	err := m.Start(ctx)
+	if e := os.Chmod(r.Destination.Config, 0600); e != nil {
+		t.Fatal(e)
+	}
+	if !errors.Is(err, os.ErrPermission) {
+		t.Fatalf("expected configuration replacement to fail, got %v", err)
+	}
+	view, err := m.Inspect(ctx, loc)
+	if err != nil || view.Server != Update || view.Running || view.States["xxmi-runtime"] != Installed {
+		t.Fatalf("expected updated skill and pending server repair: %+v, %v", view, err)
 	}
 }
 

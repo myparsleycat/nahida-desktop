@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 
+	"nahida.live/desktop/internal/infra"
 	"nahida.live/desktop/internal/platform"
 )
 
@@ -161,11 +162,19 @@ func apply(ctx context.Context, changes []change, commit func([]string) error) (
 		if err == nil {
 			return
 		}
+		rollback := "not-started"
+		if applied > 0 {
+			rollback = "rolled-back"
+		}
 		for j := applied - 1; j >= 0; j-- {
 			c := changes[j]
-			err = errors.Join(err, c.write(c.after, c.before))
+			if restoreErr := c.write(c.after, c.before); restoreErr != nil {
+				rollback = "rollback-failed"
+				err = errors.Join(err, restoreErr)
+			}
 		}
 		removeEmpty(created)
+		err = infra.AnnotateError(err, infra.Diagnostic{Fields: map[string]any{"rollback": rollback}})
 	}()
 	for _, c := range changes {
 		if err = ctx.Err(); err != nil {

@@ -173,18 +173,20 @@ func editConfig(data []byte, old, next registration, state State) ([]byte, error
 	}
 	var err error
 	if next.Client == Codex {
-		if state == Installed {
-			section, e := old.section()
-			if e != nil {
-				return nil, e
-			}
-			data = bytes.Replace(data, section, nil, 1)
-		}
+		var section []byte
 		if next.MCP {
-			section, e := next.section()
+			section, err = next.section()
+			if err != nil {
+				return nil, err
+			}
+		}
+		if state == Installed {
+			previous, e := old.section()
 			if e != nil {
 				return nil, e
 			}
+			data = bytes.Replace(data, previous, section, 1)
+		} else if next.MCP {
 			data = append(bytes.Clone(data), section...)
 		}
 	} else {
@@ -195,7 +197,9 @@ func editConfig(data []byte, old, next registration, state State) ([]byte, error
 				return nil, err
 			}
 		}
-		if next.MCP {
+		if next.MCP && state == Installed && old.ID == next.ID {
+			data, err = sjson.SetBytes(data, key+".command", next.Executable)
+		} else if next.MCP {
 			data, err = sjson.SetBytes(data, key, next.command())
 		} else if state == Installed {
 			data, err = sjson.DeleteBytes(data, key)
