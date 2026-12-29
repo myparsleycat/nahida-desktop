@@ -1148,6 +1148,12 @@
   "name": "Asta · 3D model"
  },
  {
+  "key": "srmi/astra-yao",
+  "publicId": "snUuJKa21",
+  "rev": "c929c2847d",
+  "name": "Astra Yao · 3D model"
+ },
+ {
   "key": "srmi/aventurine",
   "publicId": "Lps53WFcO",
   "rev": "d2b233779c",
@@ -1254,6 +1260,12 @@
   "publicId": "AX6D71DNg",
   "rev": "6b30523cf0",
   "name": "Dr. Ratio · 3D model"
+ },
+ {
+  "key": "srmi/ellen",
+  "publicId": "hU6gL0yX3",
+  "rev": "df569857a9",
+  "name": "Ellen · 3D model"
  },
  {
   "key": "srmi/evanescia",
@@ -1674,6 +1686,12 @@
   "publicId": "6VtLIi4D4",
   "rev": "cb05416699",
   "name": "Yao Guang · 3D model"
+ },
+ {
+  "key": "srmi/yao-guang-outfit-1",
+  "publicId": "KXPH3IUEo",
+  "rev": "8ad62349b6",
+  "name": "Yao Guang · Outfit 3D model"
  },
  {
   "key": "srmi/yukong",

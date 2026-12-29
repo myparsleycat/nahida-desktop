@@ -1846,6 +1846,16 @@
         "size": 678445,
         "sha256": "4e173ed4605cab03efa57af5323cfc295b72800c1c9904e2ec353380b8a43b32"
       },
+      "astra-yao": {
+        "file": "srmi/astra-yao.ccc0b73f2805.glb.gz",
+        "size": 1008215,
+        "sha256": "ccc0b73f2805556aa8e96bec2e8c408b293831ae5986e368a408ab368bedf365",
+        "props": {
+          "file": "srmi/astra-yao.props.373282c5b205.glb.gz",
+          "size": 2560764,
+          "sha256": "373282c5b2056985ec00a6cf040250479e2b553cde862f804cfa172d5ea48404"
+        }
+      },
       "aventurine": {
         "file": "srmi/aventurine.de1873e7dfe9.glb.gz",
         "size": 751141,
@@ -1970,6 +1980,16 @@
         "file": "srmi/dr-ratio.120eb7e005d4.glb.gz",
         "size": 778954,
         "sha256": "120eb7e005d421926f6cb5954c15d95850120473d01bc4e621004170b2cbd8a5"
+      },
+      "ellen": {
+        "file": "srmi/ellen.b52a565b8981.glb.gz",
+        "size": 1335383,
+        "sha256": "b52a565b89813b20b9092a52c0ca1f780ece31bd0e0018ee375a6af2ef674ae8",
+        "props": {
+          "file": "srmi/ellen.props.bc078dcd7364.glb.gz",
+          "size": 2537394,
+          "sha256": "bc078dcd73644ac85db5a2e48a3eb4942929736e0f87cd0cd47197af65bdadc1"
+        }
       },
       "evanescia": {
         "file": "srmi/evanescia.75ec8f5ecd3b.glb.gz",
@@ -2330,6 +2350,11 @@
         "file": "srmi/yao-guang.74931fa04838.glb.gz",
         "size": 1012021,
         "sha256": "74931fa0483844b6095cf24c2de9e9ab82cab173c51548b0be3e30a48f1112ea"
+      },
+      "yao-guang-outfit-1": {
+        "file": "srmi/yao-guang-outfit-1.4ecdd0f9f807.glb.gz",
+        "size": 1095718,
+        "sha256": "4ecdd0f9f807c3efe14d392db2d85beac573d704b13860f6764c6b63bbd3c6aa"
       },
       "yukong": {
         "file": "srmi/yukong.c153c0a6e535.glb.gz",

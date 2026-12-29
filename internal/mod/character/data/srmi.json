@@ -11,6 +11,7 @@
     {"key":"1008","id":"arlan","names":{"en":"Arlan","ko":"아를란","ja":"アーラン","zh":"阿兰"}},
     {"key":"1504","id":"ashveil","names":{"en":"Ashveil","ko":"애쉬베일","ja":"不死途","zh":"不死途"}},
     {"key":"1009","id":"asta","names":{"en":"Asta","ko":"아스타","ja":"アスター","zh":"艾丝妲"}},
+    {"key":"1515","id":"astra-yao","names":{"en":"Astra Yao","ko":"아스트라 야오","ja":"アストラ・ヤオ","zh":"耀嘉音"}},
     {"key":"1304","id":"aventurine","names":{"en":"Aventurine","ko":"어벤츄린","ja":"アベンチュリン","zh":"砂金"}},
     {"key":"1513","id":"aventurine-waveflair","names":{"en":"Aventurine • Waveflair","ko":"어벤츄린•웨이브","ja":"アベンチュリン・波と戯れる夏","zh":"砂金•戏浪"}},
     {"key":"1211","id":"bailu","names":{"en":"Bailu","ko":"백로","ja":"白露","zh":"白露"}},
@@ -30,6 +31,7 @@
     {"key":"1213","id":"dan-heng-imbibitor-lunae","names":{"en":"Dan Heng • Imbibitor Lunae","ko":"단항•음월","ja":"丹恒・飲月","zh":"丹恒•饮月"}},
     {"key":"1414","id":"dan-heng-permansor-terrae","names":{"en":"Dan Heng • Permansor Terrae","ko":"단항•등황","ja":"丹恒・騰荒","zh":"丹恒•腾荒"}},
     {"key":"1305","id":"dr-ratio","names":{"en":"Dr. Ratio","ko":"Dr. 레이시오","ja":"Dr.レイシオ","zh":"真理医生"}},
+    {"key":"1514","id":"ellen","names":{"en":"Ellen","ko":"엘렌","ja":"エレン","zh":"艾莲"}},
     {"key":"1505","id":"evanescia","names":{"en":"Evanescia","ko":"에바네시아","ja":"緋英","zh":"绯英"}},
     {"key":"evanescia-outfit-1","id":"evanescia-outfit-1","names":{"en":"Evanescia · Outfit 1","ko":"에바네시아 · 의상 1","ja":"緋英 · 衣装 1","zh":"绯英 · 时装 1"},"outfit":true},
     {"key":"1413","id":"evernight","names":{"en":"Evernight","ko":"에버나이트","ja":"長夜月","zh":"长夜月"}},
@@ -99,6 +101,7 @@
     {"key":"1214","id":"xueyi","names":{"en":"Xueyi","ko":"설의","ja":"雪衣","zh":"雪衣"}},
     {"key":"1209","id":"yanqing","names":{"en":"Yanqing","ko":"연경","ja":"彦卿","zh":"彦卿"}},
     {"key":"1502","id":"yao-guang","names":{"en":"Yao Guang","ko":"효광","ja":"爻光","zh":"爻光"}},
+    {"key":"yao-guang-outfit-1","id":"yao-guang-outfit-1","names":{"en":"Yao Guang · Outfit 1","ko":"효광 · 의상 1","ja":"爻光 · 衣装 1","zh":"爻光 · 时装 1"},"outfit":true},
     {"key":"1207","id":"yukong","names":{"en":"Yukong","ko":"어공","ja":"御空","zh":"驭空"}},
     {"key":"1221","id":"yunli","names":{"en":"Yunli","ko":"운리","ja":"雲璃","zh":"云璃"}}
   ]
