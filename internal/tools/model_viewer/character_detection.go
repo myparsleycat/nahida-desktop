@@ -16,6 +16,7 @@ import (
 
 const (
 	characterSampleSize     = 1024
+	characterVoteWords      = characterSampleSize / 64
 	characterMinimumMatches = 10
 	characterLeadRatio      = 5
 )
@@ -256,16 +257,20 @@ func (v characterVotes) add(feature int) {
 	v[feature/64] |= uint64(1) << (feature % 64)
 }
 
+func (v characterVotes) count(i int) int {
+	n := 0
+	for _, word := range v[i*characterVoteWords : (i+1)*characterVoteWords] {
+		n += bits.OnesCount64(word)
+	}
+	return n
+}
+
 func (v characterVotes) winner() int {
-	const words = characterSampleSize / 64
 	best, first, second := -1, 0, 0
-	for i := 0; i < len(v); i += words {
-		n := 0
-		for _, word := range v[i : i+words] {
-			n += bits.OnesCount64(word)
-		}
+	for i := range len(v) / characterVoteWords {
+		n := v.count(i)
 		if n > first {
-			best, first, second = i/words, n, first
+			best, first, second = i, n, first
 		} else if n > second {
 			second = n
 		}
@@ -276,12 +281,25 @@ func (v characterVotes) winner() int {
 	return best
 }
 
+// Compare the strongest confirmed form with outsiders without inflating the lead by adding forms together.
+func (v characterVotes) groupLeads(confirmed map[int]bool) bool {
+	var first, other int
+	for i := range len(v) / characterVoteWords {
+		if confirmed[i] {
+			first = max(first, v.count(i))
+		} else {
+			other = max(other, v.count(i))
+		}
+	}
+	return first >= characterLeadRatio*other
+}
+
 type characterMatches struct {
 	positions, vertices characterVotes
 }
 
 func newCharacterMatches(characters int) characterMatches {
-	words := characters * characterSampleSize / 64
+	words := characters * characterVoteWords
 	return characterMatches{positions: make(characterVotes, words), vertices: make(characterVotes, words)}
 }
 
@@ -348,6 +366,10 @@ func (d *characterDetector) add(
 	})
 }
 
+func parentCharacterForm(name string) string {
+	return name[:max(0, strings.LastIndex(name, "::"))]
+}
+
 func (d *characterDetector) result(forms []ModelViewerForm) string {
 	combined := d.matches[""]
 	if len(forms) > 0 {
@@ -357,35 +379,72 @@ func (d *characterDetector) result(forms []ModelViewerForm) string {
 		}
 	}
 	best := combined.winner()
-	if best < 0 {
-		return ""
+	var group string
+	current := combined
+	if best >= 0 {
+		group = d.index.groups[d.index.ids[best]]
+	} else {
+		if len(forms) < 2 || len(d.index.groups) == 0 {
+			return ""
+		}
+		current = newCharacterMatches(len(d.index.ids))
 	}
 
-	id := d.index.ids[best]
-	group := d.index.groups[id]
+	// A folder's draws are shared by all command forms beneath it. They can expose
+	// a conflict, but cannot independently identify one of those forms.
+	descendants := make(map[string]int)
+	if best < 0 || group != "" {
+		for _, form := range forms {
+			for name := parentCharacterForm(form.ID); name != ""; name = parentCharacterForm(name) {
+				descendants[name]++
+			}
+		}
+	}
+
+	confirmed := make(map[int]bool)
 	for _, form := range forms {
-		clear(combined.positions)
-		clear(combined.vertices)
+		clear(current.positions)
+		clear(current.vertices)
+		formWinner := -1
 
 		// Check the form before its ancestors and shared meshes can mask a conflicting character.
-		for name := form.ID; ; {
+		for name := form.ID; ; name = parentCharacterForm(name) {
 			if matches, ok := d.matches[name]; ok {
-				combined.merge(matches)
-				if other := combined.winner(); other >= 0 && other != best {
-					if group == "" || group != d.index.groups[d.index.ids[other]] {
+				current.merge(matches)
+				other := current.winner()
+				if other >= 0 && other != best {
+					candidate := d.index.groups[d.index.ids[other]]
+					if best < 0 && group == "" {
+						group = candidate
+					}
+					if group == "" || candidate != group {
 						return ""
 					}
-					id = group
+				}
+				if formWinner < 0 && name != "" && descendants[name] < 2 {
+					formWinner = other
 				}
 			}
 			if name == "" {
 				break
 			}
-			end := strings.LastIndex(name, "::")
-			name = name[:max(0, end)]
+		}
+		if formWinner >= 0 {
+			confirmed[formWinner] = true
 		}
 	}
-	return id
+
+	if best >= 0 {
+		if len(confirmed) > 0 && !confirmed[best] {
+			return ""
+		}
+		if len(confirmed) < 2 {
+			return d.index.ids[best]
+		}
+	} else if len(confirmed) < 2 || !combined.positions.groupLeads(confirmed) || !combined.vertices.groupLeads(confirmed) {
+		return ""
+	}
+	return group
 }
 
 func (t *ModelViewerTransport) detectPayloadCharacter(

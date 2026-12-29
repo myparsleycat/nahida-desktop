@@ -80,15 +80,15 @@ func TestDetectCharacterRequiresDistinctMatchingFeatures(t *testing.T) {
 func TestCharacterConflictAcrossForms(t *testing.T) {
 	t.Parallel()
 	index := characterFeatureIndex{
-		ids:       []string{"first", "second"},
+		ids:       []string{"first", "second", "third"},
 		positions: make(map[[3]int16]int),
 		vertices:  make(map[[5]int16]int),
 	}
 	mesh := func(owner, start, count int) *modelViewerMeshPayload {
 		g := &modelViewerMeshPayload{}
 		for i := range count {
-			x := int16(owner*100 + start + i)
 			feature := owner*characterSampleSize + start + i
+			x := int16(feature)
 			index.positions[[3]int16{x, 0, 0}] = feature
 			index.vertices[[5]int16{x, 0, 0, 0, 0}] = feature
 			g.Positions = append(g.Positions, float32(x)/1000, 0, 0)
@@ -100,12 +100,14 @@ func TestCharacterConflictAcrossForms(t *testing.T) {
 	main := mesh(0, 0, 60)
 	parent := mesh(1, 0, 6)
 	other := mesh(1, 0, 12)
+	equal := mesh(1, 0, 60)
 	shared := mesh(0, 0, 6)
 	for _, tc := range []struct {
 		name     string
 		geometry *modelViewerMeshPayload
 		shared   modelViewerMeshPayload
 		grouped  bool
+		siblings bool
 		want     string
 	}{
 		{name: "unidentified accessory", geometry: parent, want: "first"},
@@ -114,12 +116,26 @@ func TestCharacterConflictAcrossForms(t *testing.T) {
 		{name: "conflict with parent geometry", geometry: mesh(1, 6, 6)},
 		{name: "shared geometry masks a conflict", geometry: other, shared: *shared},
 		{name: "catalog forms", geometry: other, grouped: true, want: "group"},
+		{name: "tied catalog forms", geometry: equal, grouped: true, want: "group"},
+		{name: "tied unrelated forms", geometry: equal},
+		{name: "shared draw alone cannot confirm a form", geometry: parent, shared: *equal, grouped: true},
+		{name: "shared draw cannot promote a clear winner", geometry: parent, shared: *other, grouped: true, want: "first"},
+		{name: "shared winner conflicts with a specific form", geometry: parent, shared: *mesh(1, 0, 300), grouped: true},
+		{name: "shared parent cannot resolve a tie", geometry: parent, shared: *equal, grouped: true, siblings: true},
+		{name: "siblings with independent matches", geometry: equal, grouped: true, siblings: true, want: "group"},
+		{name: "branch with parent geometry", geometry: mesh(1, 6, 7), grouped: true, want: "group"},
+		{name: "catalog forms without a lead", geometry: equal, shared: *mesh(2, 0, 13), grouped: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			scene := ModelViewerTransport{
 				Forms:  []ModelViewerForm{{ID: "A"}, {ID: "B::alt"}},
 				Meshes: []ModelViewerMeshTransport{{Form: "A"}, {Form: "B"}, {Form: "B::alt"}, {}},
+			}
+			if tc.siblings {
+				scene.Forms[0].ID = "B::main"
+				scene.Meshes[0].Form = "B::main"
+				scene.Meshes[3].Form = "B"
 			}
 			features := index
 			if tc.grouped {
