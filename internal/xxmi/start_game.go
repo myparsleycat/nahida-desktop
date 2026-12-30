@@ -12,10 +12,12 @@ import (
 )
 
 type LaunchOptions struct {
-	Resumed            bool `json:"-"`
-	KeepLogging        bool `json:"keepLogging"`
-	IgnoreSmoothMotion bool `json:"ignoreSmoothMotion"`
-	KeepShaderCacheOff bool `json:"keepShaderCacheOff"`
+	// OnWait receives a cancel function scoped to one process or window wait, then nil when it ends.
+	OnWait             func(context.CancelFunc) `json:"-"`
+	Resumed            bool                     `json:"-"`
+	KeepLogging        bool                     `json:"keepLogging"`
+	IgnoreSmoothMotion bool                     `json:"ignoreSmoothMotion"`
+	KeepShaderCacheOff bool                     `json:"keepShaderCacheOff"`
 }
 
 func (x *XXMI) StartGame(ctx context.Context, importer string) error {
@@ -64,7 +66,7 @@ func (x *XXMI) startGame(ctx context.Context, importer string, options LaunchOpt
 			guards.smoothMotion = false
 		}
 		watch.ExternalStage("external-launch")
-		return x.startExternalGame(ctx, importer, guards)
+		return x.startExternalGame(ctx, importer, guards, options.OnWait)
 	}
 	watch.Stage("read-config")
 	cfg, err := x.GetImporterConfig(ctx, importer)

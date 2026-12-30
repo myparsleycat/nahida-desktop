@@ -1318,8 +1318,13 @@ func (s *Shell) externalImporters(data xxmi.Data) *fairy.El {
 			version = *item.importer.InstalledVersion
 		}
 		icon := fairy.Box(s.importerIcon(key, 64)).Size(64, 64)
+		wait := x.guard.waits[key]
 		if x.guard.starting[key] {
-			icon.Child(fairy.Box(kit.Spinner(32)).Absolute().WFull().HFull().Center().Radius(6).
+			indicator := kit.Spinner(32)
+			if wait != nil && wait.cancel != nil {
+				indicator = fairy.Icon(lucide.X).Size(32, 32).Color(fairy.Hex(0xffffff))
+			}
+			icon.Child(fairy.Box(indicator).Absolute().WFull().HFull().Center().Radius(6).
 				Fill(fairy.Hex(0x000000).Alpha(0.6)))
 		}
 		tile := fairy.Col(icon, fairy.Text(key).FontSize(12).LineHeight(16), fairy.Text(version).FontSize(12).LineHeight(16)).
@@ -1328,6 +1333,11 @@ func (s *Shell) externalImporters(data xxmi.Data) *fairy.El {
 			Align(fairy.Center).
 			Label(key)
 		switch {
+		case wait != nil:
+			tile.Label(key + " · " + wait.tooltip()).Tooltip(wait.tooltip())
+			if wait.cancel != nil {
+				tile.Cursor(fairy.CursorPointer).Focusable().FocusRing(3, t.Ring.Alpha(0.5)).OnClick(wait.stop)
+			}
 		case !enabled:
 			tile.Opacity(0.5)
 		case anyStarting && !x.guard.starting[key]:

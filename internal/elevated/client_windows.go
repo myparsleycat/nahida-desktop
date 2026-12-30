@@ -587,6 +587,11 @@ type remoteError struct {
 	message string
 }
 
+func IsRemoteError(err error, code string) bool {
+	remote, ok := errors.AsType[*remoteError](err)
+	return ok && remote.code == code
+}
+
 func (e *remoteError) Error() string {
 	if e.code == "" {
 		return "elevated helper: " + e.message

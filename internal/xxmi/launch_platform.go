@@ -11,7 +11,6 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
-	"unsafe"
 
 	"golang.org/x/sys/windows"
 
@@ -102,20 +101,7 @@ func (x *XXMI) launchWithURI(ctx context.Context, spec inject.LaunchSpec, uri st
 	var suffix [16]byte
 	_, _ = rand.Read(suffix[:])
 	spec.ReadyEvent = inject.ReadyEventPrefix + hex.EncodeToString(suffix[:])
-	name, err := windows.UTF16PtrFromString(spec.ReadyEvent)
-	if err != nil {
-		return inject.LaunchResult{}, err
-	}
-
-	// The helper may run under another administrator account, which the default access list of
-	// an event created here would lock out.
-	descriptor, err := windows.SecurityDescriptorFromString("D:(A;;0x100002;;;AU)")
-	if err != nil {
-		return inject.LaunchResult{}, err
-	}
-	attributes := windows.SecurityAttributes{SecurityDescriptor: descriptor}
-	attributes.Length = uint32(unsafe.Sizeof(attributes))
-	event, err := windows.CreateEvent(&attributes, 1, 0, name)
+	event, err := inject.CreateLaunchEvent(spec.ReadyEvent)
 	if err != nil {
 		return inject.LaunchResult{}, fmt.Errorf("create launch ready event: %w", err)
 	}

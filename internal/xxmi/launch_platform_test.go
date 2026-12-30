@@ -409,6 +409,15 @@ func TestEpicBypassLaunchNeedsNoImporterFiles(t *testing.T) {
 	if err := inject.ValidateLaunchSpec(spec); err != nil {
 		t.Fatal(err)
 	}
+	helper.fail = context.Canceled
+	stages = nil
+	postLoadWarnings = nil
+	err = service.launchBuiltinGameLocked(ctx, "EFMI", cfg, LaunchOptions{}, nil)
+	if !errors.Is(err, context.Canceled) || len(stages) == 0 || stages[len(stages)-1] != "canceled" ||
+		len(postLoadWarnings) != 0 {
+		t.Fatalf("canceled launch: err %v, stages %v, post-load warnings %v", err, stages, postLoadWarnings)
+	}
+
 	entries, err := os.ReadDir(cfg.ImporterFolder)
 	if err != nil || len(entries) != 0 {
 		t.Fatalf("importer folder entries = %v, %v", entries, err)

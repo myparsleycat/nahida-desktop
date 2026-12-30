@@ -148,9 +148,7 @@ func (s *Shell) diagnosticsSection(key string, running, launchDisabled bool) *fa
 	}
 	if armed {
 		actions.Child(
-			kit.Button(T(prefix+"launch"), func() { s.startImporter(key) }, kit.Ghost, kit.Small,
-				kit.Icon(lucide.Play), kit.Disabled(running || launchDisabled),
-				kit.Loading(s.xxmi.guard.starting[key])),
+			s.importerLaunchButton(key, T(prefix+"launch"), "", running || launchDisabled, kit.Small),
 			kit.Button(T(prefix+"collect"), openReport, kit.Small, kit.Disabled(running)),
 			kit.Button(T(prefix+"changeOptions"), openStart, kit.Ghost, kit.Small),
 		)

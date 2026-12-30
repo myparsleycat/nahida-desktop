@@ -66,6 +66,10 @@ func (x *XXMI) launchBuiltinGameLocked(
 	rollbackState := "not-started"
 	var game builtinGameTarget
 	defer func() {
+		if infra.IsCancellationError(returnErr) {
+			x.emitLaunchProgress(LaunchProgress{Importer: key, Stage: "canceled"})
+			return
+		}
 		if returnErr != nil {
 			x.emitLaunchProgress(LaunchProgress{Importer: key, Stage: "failed"})
 			returnErr = infra.ReportError(x.log, returnErr, "XXMI.StartGame", infra.Diagnostic{
@@ -476,6 +480,13 @@ func (x *XXMI) launchBuiltinGameLocked(
 		}
 	}
 	progress("inject-launch")
+	if options.OnWait != nil {
+		stop, err := launchSpec.WatchWait(options.OnWait)
+		if err != nil {
+			return fmt.Errorf("watch game start: %w", err)
+		}
+		defer stop()
+	}
 	var result inject.LaunchResult
 	switch cfg.GameLaunch {
 	case "Epic":

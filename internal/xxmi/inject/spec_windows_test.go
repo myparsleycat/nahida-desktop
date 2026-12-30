@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -121,6 +122,11 @@ func TestValidateLaunchSpecLimitsReadyEvent(t *testing.T) {
 		if err := ValidateLaunchSpec(other); err == nil {
 			t.Errorf("ready event %q was accepted", name)
 		}
+	}
+	invalid := spec
+	invalid.WaitID = strings.Repeat("a", 31) + `\`
+	if err := ValidateLaunchSpec(invalid); err == nil {
+		t.Error("wait ID containing a path separator was accepted")
 	}
 	for name, change := range map[string]func(*LaunchSpec){
 		"custom command": func(s *LaunchSpec) { s.CustomLaunchCmd = "start game" },

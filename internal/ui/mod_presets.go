@@ -76,9 +76,7 @@ func (s *Shell) gameSelector() *fairy.El {
 
 	gameRow := fairy.Row().Gap(4).Align(fairy.Center)
 	if len(m.games) > 0 {
-		launch := T("page.mod.game-selector.launch_game")
-		gameRow.Child(kit.IconButton(lucide.Play, s.playGame, kit.Disabled(m.gameID == ""),
-			kit.Loading(s.gameStarting()), kit.Tooltip(launch)).Label(launch))
+		gameRow.Child(s.gameLaunchButton())
 	}
 	gameRow.Child(
 		kit.DropdownMenu("mod.game", kit.SelectTrigger(gameLabel, kit.Placeholder(gamePlaceholder)), games).

@@ -22,6 +22,7 @@ import (
 
 	"nahida.live/desktop/internal/github"
 	"nahida.live/desktop/internal/infra"
+	"nahida.live/desktop/internal/xxmi/inject"
 )
 
 // externalDisabledImportersKey stores the importers the user turned off for this app as a JSON array.
@@ -276,7 +277,12 @@ func (x *XXMI) externalGameExecutable(ctx context.Context, importer string) (str
 	return executable, nil
 }
 
-func (x *XXMI) startExternalGame(ctx context.Context, importer string, guards launchGuards) error {
+func (x *XXMI) startExternalGame(
+	ctx context.Context,
+	importer string,
+	guards launchGuards,
+	onWait func(context.CancelFunc),
+) error {
 	importer = strings.TrimSpace(importer)
 	if importer == "" {
 		return errors.New("importer is required")
@@ -309,8 +315,13 @@ func (x *XXMI) startExternalGame(ctx context.Context, importer string, guards la
 	if info, err := os.Stat(executable); err != nil || !info.Mode().IsRegular() {
 		return fmt.Errorf("XXMI Launcher not found at %s", executable)
 	}
+	if pid, err := x.findProcess(ctx, processName); err != nil {
+		return fmt.Errorf("check for running game %s: %w", processName, err)
+	} else if pid != 0 {
+		return errors.New("XXMI_GAME_RUNNING")
+	}
 	x.log.Info("Starting game "+importer+" via XXMI Launcher", "XXMI.startGame")
-	if err := startLauncher(executable, importer); err != nil {
+	if err := x.startLauncher(executable, importer); err != nil {
 		return err
 	}
 
@@ -318,7 +329,23 @@ func (x *XXMI) startExternalGame(ctx context.Context, importer string, guards la
 	if timeoutSeconds <= 0 {
 		timeoutSeconds = 60
 	}
-	pid, err := waitForVisibleProcess(ctx, processName, time.Duration(timeoutSeconds*float64(time.Second)))
+
+	waitCtx, cancel := context.WithCancel(ctx)
+	if onWait != nil {
+		onWait(cancel)
+	}
+	pid, err := waitForVisibleProcessWith(
+		waitCtx,
+		processName,
+		time.Duration(timeoutSeconds*float64(time.Second)),
+		100*time.Millisecond,
+		x.findProcess,
+		processHasVisibleWindow,
+	)
+	cancel()
+	if onWait != nil {
+		onWait(nil)
+	}
 	if err != nil {
 		return err
 	}
@@ -333,17 +360,6 @@ func (x *XXMI) startExternalGame(ctx context.Context, importer string, guards la
 	}
 }
 
-func waitForVisibleProcess(ctx context.Context, processName string, timeout time.Duration) (int, error) {
-	return waitForVisibleProcessWith(
-		ctx,
-		processName,
-		timeout,
-		100*time.Millisecond,
-		findProcessPID,
-		processHasVisibleWindow,
-	)
-}
-
 func waitForVisibleProcessWith(
 	ctx context.Context,
 	processName string,
@@ -351,19 +367,40 @@ func waitForVisibleProcessWith(
 	find func(context.Context, string) (int, error),
 	hasVisibleWindow func(int) bool,
 ) (int, error) {
+	// The launcher may hand off to a replacement process with the same name.
+	const replacementGrace = time.Second
 	deadline := time.Now().Add(timeout)
+	seen := false
+	var missingSince time.Time
 	for {
+		if err := ctx.Err(); err != nil {
+			return 0, err
+		}
 		pid, err := find(ctx, processName)
 		if err != nil {
 			return 0, err
 		}
-		if pid > 0 && hasVisibleWindow(pid) {
-			return pid, nil
+		if pid > 0 {
+			if hasVisibleWindow(pid) {
+				return pid, nil
+			}
+			seen = true
+			missingSince = time.Time{}
+		} else if seen {
+			if missingSince.IsZero() {
+				missingSince = time.Now()
+			} else if time.Since(missingSince) >= replacementGrace {
+				return 0, inject.ErrGameExited
+			}
 		}
-		if timeout > 0 && !time.Now().Before(deadline) {
-			return 0, fmt.Errorf("failed to detect game process %s after starting launcher", processName)
+		delay := pollInterval
+		if timeout > 0 {
+			delay = min(delay, time.Until(deadline))
+			if delay <= 0 {
+				return 0, fmt.Errorf("failed to detect game process %s after starting launcher", processName)
+			}
 		}
-		timer := time.NewTimer(pollInterval)
+		timer := time.NewTimer(delay)
 		select {
 		case <-ctx.Done():
 			timer.Stop()

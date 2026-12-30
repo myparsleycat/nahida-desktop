@@ -236,7 +236,8 @@ type XXMI struct {
 	modRuntimeUpdate    func(context.Context, string) error
 	importerMaintenance func(context.Context) (func([]ImportedImporter) error, error)
 	// findProcess queries running games; tests replace it to stay independent of the host process list.
-	findProcess func(context.Context, string) (int, error)
+	findProcess   func(context.Context, string) (int, error)
+	startLauncher func(string, string) error
 	// registryGameExecutables reads Windows shell records for game executables.
 	registryGameExecutables func(context.Context, []string) ([]string, error)
 	// crashEvents reads the Windows crash records of the game since a session started; tests replace it so
@@ -326,6 +327,7 @@ func NewWithOptions(opts Options) *XXMI {
 	x.readProviderCache = readProviderRelease
 	x.prepareImportLibraries = x.cacheImportLibraries
 	x.findProcess = findProcessPID
+	x.startLauncher = startLauncher
 	x.registryGameExecutables = registryGameExecutablePaths
 	x.crashEvents = queryCrashEvents
 	x.killExecutableProcess = killProcessForExecutable

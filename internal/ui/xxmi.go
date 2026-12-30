@@ -491,7 +491,7 @@ func (a *App) xxmiLaunchProgress(progress xxmi.LaunchProgress) {
 		}
 	}
 	key := "xxmi-launch:" + importer
-	if stage == "finish" || stage == "failed" {
+	if stage == "finish" || stage == "failed" || stage == "canceled" {
 		for id := range x.launchWarned {
 			if strings.HasPrefix(id, importer+":") {
 				delete(x.launchWarned, id)
@@ -1172,6 +1172,9 @@ func (s *Shell) xxmiImporterRow(key string) *fairy.El {
 			kit.Disabled(importer.Running || s.installingUpdates() || x.guard.starting[key]),
 			kit.Loading(s.updatingImporter(key)), kit.Tooltip(label)).Label(label).Color(t.Primary).
 			HoverColor(t.Primary))
+	}
+	if wait := x.guard.waits[key]; wait != nil {
+		return row.Child(wait.iconButton(kit.Small))
 	}
 	launch := T("page.setting.xxmi.builtin.launch")
 	return row.Child(kit.IconButton(

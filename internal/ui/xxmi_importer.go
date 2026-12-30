@@ -286,17 +286,7 @@ func (s *Shell) importerSettingsPage(key string) *fairy.El {
 		s.importerIcon(key, 28),
 		// The React title inherited the 16px body size.
 		fairy.Text(key).FontSize(16).LineHeight(24).SemiBold().Grow(1),
-		kit.Button(
-			T(prefix+"launch"),
-			func() { s.startImporter(key) },
-			kit.Ghost,
-			kit.Icon(lucide.Play),
-			kit.Disabled(
-				dirty || needsInstall || p.saving,
-			),
-			kit.Loading(x.guard.starting[key]),
-			kit.Tooltip(launchTip),
-		),
+		s.importerLaunchButton(key, T(prefix+"launch"), launchTip, dirty || needsInstall || p.saving),
 		kit.Button(T("g.save"), func() { s.saveImporter(ic, nil) }, kit.Disabled(!dirty || saveBlocked),
 			kit.Loading(p.saving)),
 	).Gap(8).Align(fairy.Center)).Gap(12)

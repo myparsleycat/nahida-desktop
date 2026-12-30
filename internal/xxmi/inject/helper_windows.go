@@ -61,6 +61,9 @@ func LaunchThroughHelper(ctx context.Context, caller elevated.Caller, spec Launc
 	ctx, cancel := context.WithTimeout(ctx, helperTimeout(spec))
 	defer cancel()
 	response, err := caller.Call(ctx, HelperOperation, payload)
+	if elevated.IsRemoteError(err, "XXMI_LAUNCH_CANCELED") {
+		return LaunchResult{}, context.Canceled
+	}
 	if err != nil {
 		return LaunchResult{}, err
 	}

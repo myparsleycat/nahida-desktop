@@ -18,6 +18,9 @@ func ClassifyError(err error) string {
 	if errors.Is(err, context.DeadlineExceeded) {
 		return "XXMI_GAME_START_TIMEOUT"
 	}
+	if errors.Is(err, ErrGameExited) {
+		return ErrGameExited.Error()
+	}
 	for _, code := range []string{
 		"XXMI_LOADER_TOO_OLD",
 		"XXMI_INJECT_FAILED",

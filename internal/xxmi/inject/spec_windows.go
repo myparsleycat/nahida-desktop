@@ -47,6 +47,7 @@ type LaunchSpec struct {
 	// ReadyEvent names an event the helper signals once the game may start. The caller then starts
 	// the game itself, which keeps a store client it opens from running elevated.
 	ReadyEvent      string       `json:"readyEvent"`
+	WaitID          string       `json:"waitId,omitempty"`
 	InjectMode      string       `json:"injectMode"`
 	InjectionMethod string       `json:"injectionMethod"`
 	UseHook         bool         `json:"useHook"`
@@ -106,6 +107,9 @@ func ValidateLaunchSpec(spec LaunchSpec) error {
 	}
 	if spec.CustomLaunchCmd != "" && spec.StartMethod == "Manual" {
 		return errors.New("custom launch cannot use manual start")
+	}
+	if spec.WaitID != "" && (len(spec.WaitID) != 32 || strings.Trim(spec.WaitID, "0123456789abcdef") != "") {
+		return errors.New("invalid wait ID")
 	}
 	if spec.ReadyEvent != "" {
 		// The helper only signals events this app names itself.

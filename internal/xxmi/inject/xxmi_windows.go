@@ -80,7 +80,7 @@ func launchBypass(ctx context.Context, spec LaunchSpec) (LaunchResult, error) {
 			return LaunchResult{}, err
 		}
 	}
-	late, err := waitForWindow(ctx, pid, spec.timeout(), alwaysInjected)
+	late, err := spec.waitForWindow(ctx, pid, spec.timeout(), alwaysInjected)
 	if err != nil {
 		return LaunchResult{}, err
 	}
@@ -154,7 +154,7 @@ func launchXXMI(ctx context.Context, spec LaunchSpec) (LaunchResult, error) {
 		if err := injectExtraDLLs(injectProc, pid, extras, spec.TimeoutSeconds); err != nil {
 			return LaunchResult{}, err
 		}
-		late, err := waitForWindow(ctx, pid, spec.timeout(), alwaysInjected)
+		late, err := spec.waitForWindow(ctx, pid, spec.timeout(), alwaysInjected)
 		if err != nil {
 			return LaunchResult{}, err
 		}
@@ -165,7 +165,7 @@ func launchXXMI(ctx context.Context, spec LaunchSpec) (LaunchResult, error) {
 	}
 	earlyCode, _, _ := waitProc.Call(uintptr(unsafe.Pointer(module)), uintptr(unsafe.Pointer(process)), 5)
 	// The hook stays until the window wait ends, so only a DLL the hook already loaded lets a late window pass.
-	late, err := waitForWindow(ctx, pid, spec.windowTimeout(), func() bool { return earlyCode == 0 })
+	late, err := spec.waitForWindow(ctx, pid, spec.windowTimeout(), func() bool { return earlyCode == 0 })
 	if err != nil {
 		return LaunchResult{}, err
 	}
@@ -299,8 +299,17 @@ func startGameProcess(ctx context.Context, spec LaunchSpec) (int, []string, erro
 	if err != nil || pid != 0 {
 		return pid, nil, err
 	}
+
+	wait, err := spec.beginWait(processWait)
+	if err != nil {
+		return 0, nil, err
+	}
+	defer wait.end()
 	deadline := time.Now().Add(spec.timeout())
 	for {
+		if wait.canceled() {
+			return 0, nil, context.Canceled
+		}
 		pid, err = findProcessPID(spec.ProcessName)
 		if err != nil {
 			return 0, nil, err

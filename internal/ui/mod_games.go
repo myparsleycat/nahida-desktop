@@ -822,15 +822,22 @@ func (s *Shell) playGame() {
 	s.startImporter(*game.Importer)
 }
 
-func (s *Shell) gameStarting() bool {
+func (s *Shell) gameLaunchButton() *fairy.El {
 	game := s.gameConfig()
-	if game == nil {
-		return false
+	starting := false
+	if game != nil {
+		importer := importerOf(*game)
+		if importer == nteImporter {
+			starting = s.mods.nteStarting
+		} else if wait := s.xxmi.guard.waits[importer]; wait != nil {
+			return wait.iconButton()
+		} else {
+			starting = s.xxmi.guard.resuming || s.xxmi.guard.starting[importer]
+		}
 	}
-	if importer := importerOf(*game); importer != nteImporter {
-		return s.xxmi.guard.resuming || s.xxmi.guard.starting[importer]
-	}
-	return s.mods.nteStarting
+	launch := T("page.mod.game-selector.launch_game")
+	return kit.IconButton(lucide.Play, s.playGame, kit.Disabled(game == nil), kit.Loading(starting), kit.Tooltip(launch)).
+		Label(launch)
 }
 
 func (s *Shell) showNteLaunchError(err error, gameID, name string) {

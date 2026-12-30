@@ -41,6 +41,7 @@ var launchErrorCodes = []string{
 	"XXMI_LOADER_TOO_OLD",
 	"XXMI_PROVIDER_UNATTESTED",
 	"XXMI_INJECT_FAILED",
+	"XXMI_GAME_EXITED",
 	"XXMI_GAME_START_TIMEOUT",
 	"XXMI_GAME_LAUNCHER_NOT_FOUND",
 	"XXMI_LEGACY_LOADER_RUNNING",
@@ -73,6 +74,7 @@ type launchRequest struct {
 type launchGuard struct {
 	// starting marks importers whose launch is being checked or started, so their buttons wait.
 	starting map[string]bool
+	waits    map[string]*launchWait
 	resuming bool
 
 	// A blocker keeps the original request across retries, even if the user has navigated away.
@@ -119,9 +121,56 @@ type pendingTextures struct {
 	cancel   context.CancelFunc
 }
 
+type launchWait struct {
+	cancel context.CancelFunc
+}
+
+func (w *launchWait) stop() {
+	if w.cancel != nil {
+		w.cancel()
+		w.cancel = nil
+	}
+}
+
+func (w *launchWait) tooltip() string {
+	if w.cancel == nil {
+		return T("page.setting.xxmi.builtin.cancelingWait")
+	}
+	return T("page.setting.xxmi.builtin.cancelWaitTip")
+}
+
+func (w *launchWait) iconButton(opts ...kit.Option) *fairy.El {
+	label := w.tooltip()
+	return kit.IconButton(lucide.X, w.stop, append(opts, kit.Loading(w.cancel == nil), kit.Tooltip(label))...).
+		Label(label)
+}
+
+func (s *Shell) importerLaunchButton(key, label, tip string, disabled bool, opts ...kit.Option) *fairy.El {
+	g := &s.xxmi.guard
+	opts = append(opts, kit.Ghost)
+	if wait := g.waits[key]; wait != nil {
+		label = T("page.setting.xxmi.builtin.cancelWait")
+		if wait.cancel == nil {
+			label = wait.tooltip()
+		}
+		return kit.Button(
+			label,
+			wait.stop,
+			append(opts, kit.Icon(lucide.X), kit.Loading(wait.cancel == nil), kit.Tooltip(wait.tooltip()))...)
+	}
+	return kit.Button(
+		label,
+		func() { s.startImporter(key) },
+		append(opts, kit.Icon(lucide.Play), kit.Disabled(disabled), kit.Loading(g.starting[key]), kit.Tooltip(tip))...)
+}
+
 func newLaunchGuard() launchGuard {
 	return launchGuard{
-		starting: map[string]bool{}, resourceTier: "HD", declined: map[string]bool{}, ignored: map[string]bool{},
+		starting:     map[string]bool{},
+		waits:        map[string]*launchWait{},
+		resourceTier: "HD",
+		declined:     map[string]bool{},
+		ignored:      map[string]bool{},
 	}
 }
 
@@ -255,11 +304,22 @@ func (s *App) launch(request launchRequest, afterFix string) {
 	key := request.importer
 	g.starting[key] = true
 	s.backgroundXXMI(func(ctx context.Context) {
-		err := s.deps.XXMI.StartGameWithOptions(ctx, key, request.options)
+		options := request.options
+		options.OnWait = func(cancel context.CancelFunc) {
+			fairy.Go(func() {
+				if cancel != nil {
+					g.waits[key] = &launchWait{cancel: cancel}
+				} else if wait := g.waits[key]; wait != nil && wait.cancel != nil {
+					delete(g.waits, key)
+				}
+			})
+		}
+		err := s.deps.XXMI.StartGameWithOptions(ctx, key, options)
 		fairy.Go(func() {
+			delete(g.waits, key)
 			delete(g.starting, key)
 			if err != nil {
-				if afterFix != "" {
+				if afterFix != "" && launchErrorCode(err.Error()) != "XXMI_GAME_EXITED" {
 					s.xxmiFail(err, "start-game", map[string]any{"importer": key, "after": afterFix}, "")
 				} else {
 					s.launchFailed(request, err)

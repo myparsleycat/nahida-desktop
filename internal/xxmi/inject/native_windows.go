@@ -81,7 +81,7 @@ func launchNative(ctx context.Context, spec LaunchSpec) (LaunchResult, error) {
 			return LaunchResult{}, fmt.Errorf("XXMI_INJECT_FAILED: native injection PID %d DLL %q: %w", pid, dll, err)
 		}
 	}
-	late, err := waitForWindow(ctx, pid, spec.timeout(), alwaysInjected)
+	late, err := spec.waitForWindow(ctx, pid, spec.timeout(), alwaysInjected)
 	if err != nil {
 		return LaunchResult{}, err
 	}

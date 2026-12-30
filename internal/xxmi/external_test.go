@@ -24,12 +24,14 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"nahida.live/desktop/internal/appdata"
 	"nahida.live/desktop/internal/db"
 	"nahida.live/desktop/internal/infra"
 	"nahida.live/desktop/internal/platform"
+	"nahida.live/desktop/internal/xxmi/inject"
 )
 
 // newTestAppData opens a temporary app data root and returns it with its XXMI cache root.
@@ -546,6 +548,126 @@ func TestWaitForVisibleProcessRejectsHeadlessProcessUntilWindowAppears(t *testin
 	if windowChecks != 2 {
 		t.Fatalf("window checks = %d, want 2", windowChecks)
 	}
+}
+
+func TestExternalCancelAndRetry(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	writeXXMITestConfig(t, root)
+	writeTestFile(t, filepath.Join(root, "Resources", "Bin", launcherImageName), nil)
+	service := New()
+	service.UseClient(newXXMITestClient(t))
+	useExternalLauncher(t, service, root)
+	service.launchSettings = &fakeLaunch{}
+	service.findProcess = noGameProcess
+	launches := 0
+	service.startLauncher = func(string, string) error {
+		launches++
+		return nil
+	}
+
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	var previous context.CancelFunc
+	var waiting bool
+	err := service.StartGameWithOptions(ctx, "GIMI", LaunchOptions{
+		KeepLogging: true,
+		OnWait: func(stop context.CancelFunc) {
+			waiting = stop != nil
+			if waiting {
+				previous = stop
+				stop()
+			}
+		},
+	})
+	if !errors.Is(err, context.Canceled) || waiting || launches != 1 {
+		t.Fatalf("cancel: err %v, waiting %t, launches %d", err, waiting, launches)
+	}
+
+	lookupErr := errors.New("snapshot failed")
+	service.findProcess = func(context.Context, string) (int, error) {
+		if launches == 2 {
+			return 0, lookupErr
+		}
+		return 0, nil
+	}
+	err = service.StartGameWithOptions(ctx, "GIMI", LaunchOptions{
+		KeepLogging: true,
+		OnWait: func(stop context.CancelFunc) {
+			if stop != nil {
+				previous()
+			}
+		},
+	})
+	if !errors.Is(err, lookupErr) {
+		t.Fatalf("retry after stale cancel: got %v, want process lookup error", err)
+	}
+
+	service.findProcess = func(context.Context, string) (int, error) { return 42, nil }
+	err = service.StartGameUnattended(ctx, "GIMI")
+	if err == nil || err.Error() != "XXMI_GAME_RUNNING" || launches != 2 {
+		t.Fatalf("retry with running game: err %v, launches %d", err, launches)
+	}
+}
+
+func TestExternalGameExitBeforeWindow(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		seen        bool
+		replacement time.Duration
+		wantPID     int
+		wantTime    time.Duration
+	}{
+		{"exited", true, 0, 0, 1100 * time.Millisecond},
+		{"replacement", true, 900 * time.Millisecond, 84, 900 * time.Millisecond},
+		{"late replacement", true, 2 * time.Second, 0, 1100 * time.Millisecond},
+		{"slow start", false, 2 * time.Second, 84, 2 * time.Second},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				start := time.Now()
+				find := func(context.Context, string) (int, error) {
+					elapsed := time.Since(start)
+					if tc.seen && elapsed == 0 {
+						return 42, nil
+					}
+					if tc.replacement > 0 && elapsed >= tc.replacement {
+						return 84, nil
+					}
+					return 0, nil
+				}
+				pid, err := waitForVisibleProcessWith(t.Context(), "Game.exe", time.Minute, 100*time.Millisecond,
+					find, func(pid int) bool { return pid == 84 })
+				if tc.wantPID == 0 {
+					if !errors.Is(err, inject.ErrGameExited) {
+						t.Fatalf("expected early exit, got pid %d, err %v", pid, err)
+					}
+				} else if pid != tc.wantPID || err != nil {
+					t.Fatalf("want pid %d, got %d, err %v", tc.wantPID, pid, err)
+				}
+				if elapsed := time.Since(start); elapsed != tc.wantTime {
+					t.Fatalf("waited %v, want %v", elapsed, tc.wantTime)
+				}
+			})
+		})
+	}
+}
+
+func TestExternalProcessReplacementDoesNotExtendDeadline(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const timeout = 350 * time.Millisecond
+		start := time.Now()
+		_, err := waitForVisibleProcessWith(t.Context(), "Game.exe", timeout, 100*time.Millisecond,
+			func(context.Context, string) (int, error) {
+				if time.Now().Equal(start) {
+					return 42, nil
+				}
+				return 0, nil
+			}, func(int) bool { return false })
+		if err == nil || errors.Is(err, inject.ErrGameExited) || time.Since(start) != timeout {
+			t.Fatalf("waited %v, error %v, want timeout at %v", time.Since(start), err, timeout)
+		}
+	})
 }
 
 func TestWaitForVisibleProcessHonorsContextCancellation(t *testing.T) {

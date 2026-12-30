@@ -89,7 +89,7 @@ func launchLegacy(ctx context.Context, spec LaunchSpec) (LaunchResult, error) {
 			return LaunchResult{}, err
 		}
 	}
-	late, err := waitForWindow(ctx, pid, spec.windowTimeout(), func() bool {
+	late, err := spec.waitForWindow(ctx, pid, spec.windowTimeout(), func() bool {
 		loaded, err := processHasModule(pid, spec.ModuleDLL)
 		return err == nil && loaded
 	})
