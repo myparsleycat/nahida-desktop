@@ -202,6 +202,10 @@ func (m *Monitor) stop(ctx context.Context, op stopRequest) bool {
 		unknown = "UNKNOWN_CAPTURE"
 		_, err = request[gamelink.AnalysisState](ctx, m.games, op.session, gamelink.CapabilityAnalysis,
 			gamelink.Analyse{ID: op.id, Action: gamelink.AnalysisCancel})
+	case gamelink.TypeRenderDiagnostics:
+		unknown = "UNKNOWN_DIAGNOSTICS"
+		_, err = request[gamelink.RenderDiagnosticState](ctx, m.games, op.session, gamelink.CapabilityRenderDiagnostics,
+			gamelink.RenderDiagnostics{ID: op.id, Action: gamelink.DiagnosticsCancel})
 	case gamelink.TypeProfile:
 		unknown = "UNKNOWN_PROFILE"
 		_, err = request[gamelink.ProfileState](ctx, m.games, op.session, gamelink.CapabilityProfile,
@@ -287,6 +291,12 @@ func (m *Monitor) cleanup(ctx context.Context, owner string, all bool) {
 			delete(m.hunts, session)
 		} else if !now.Before(job.expires) {
 			expiredHunts = append(expiredHunts, op)
+		}
+	}
+	for session, job := range m.diagnostics {
+		if !now.Before(job.expires) || revoked(job, session) {
+			stops = append(stops, stopRequest{session, job.id, gamelink.TypeRenderDiagnostics})
+			delete(m.diagnostics, session)
 		}
 	}
 	for handle, job := range m.profiles {

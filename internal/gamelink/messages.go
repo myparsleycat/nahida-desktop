@@ -46,6 +46,9 @@ const (
 	TypeProfile              MessageType = 0x0074
 	TypeProfileState         MessageType = 0x0075
 
+	TypeRenderDiagnostics     MessageType = 0x0076
+	TypeRenderDiagnosticState MessageType = 0x0077
+
 	TypeOverlaySurface    MessageType = 0x0200
 	TypeOverlaySetTexture MessageType = 0x0201
 	TypeOverlayTextureSet MessageType = 0x0202
@@ -80,6 +83,9 @@ const (
 	CapabilityTriggerBinding Capability = 1 << 12
 	CapabilitySweepBindings  Capability = 1 << 13
 	CapabilityBindingResult  Capability = 1 << 14
+
+	// Bit 15 identified the development build that returned full snapshots.
+	CapabilityRenderDiagnostics Capability = 1 << 16
 )
 
 type OverrideKind uint8
@@ -1015,6 +1021,29 @@ func Decode(frame Frame) (Message, error) {
 			Directory:     d.str(),
 			Detail:        d.str(),
 		}
+	case TypeRenderDiagnostics:
+		m = RenderDiagnostics{
+			Action: d.u8(), ID: d.u64(), Mode: d.u8(), DurationMS: d.u32(),
+			After: d.u64(), Limit: d.u16(), Queues: d.bool(),
+		}
+	case TypeRenderDiagnosticState:
+		result := RenderDiagnosticState{
+			Mode: d.u8(), Recording: d.bool(), ElapsedMS: d.u32(), Failures: d.u64(), Dependencies: d.u64(),
+			NextAfter: d.u64(), More: d.bool(),
+		}
+		result.Reasons = make([]RenderReason, d.count16(6))
+		for i := range result.Reasons {
+			result.Reasons[i] = RenderReason{Stage: d.str(), Reason: d.str(), Count: d.u16()}
+		}
+		result.Events = make([]RenderEvent, d.count16(56))
+		for i := range result.Events {
+			result.Events[i] = RenderEvent{
+				Sequence: d.u64(), Frame: d.u64(), ElapsedMS: d.u32(), Stage: d.str(), Reason: d.str(),
+				List: d.u32(), Producer: d.u32(), Consumer: d.u32(), Fence: d.u32(),
+				Required: d.u64(), Completed: d.u64(),
+			}
+		}
+		m = result
 	case TypeProfile:
 		m = Profile{
 			Action:     d.u8(),

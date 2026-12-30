@@ -94,6 +94,7 @@ type trialState struct {
 func (r *resources) bind(server *mcp.Server, p Permissions) {
 	if p.Profile {
 		r.bindProfiling(server)
+		r.bindRenderDiagnostics(server)
 	}
 	r.permissions = p
 	r.bindCollection(server)

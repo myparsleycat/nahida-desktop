@@ -69,6 +69,37 @@ func (g *gameFixture) RequestSession(
 		return nil, gamelink.ErrNotConnected
 	}
 	switch msg := m.(type) {
+	case gamelink.RenderDiagnostics:
+		if msg.Action == gamelink.DiagnosticsBegin {
+			return gamelink.RenderDiagnosticState{Mode: msg.Mode, Recording: true}, nil
+		}
+		state := gamelink.RenderDiagnosticState{
+			Mode: gamelink.DiagnosticsDependencies, Recording: msg.Action == gamelink.DiagnosticsQuery,
+			Failures: 256, Dependencies: 4098,
+			Reasons: []gamelink.RenderReason{
+				{Stage: "dispatch", Reason: "bind_tables", Count: 1},
+				{Stage: "dependency", Reason: "same_queue", Count: 4096},
+				{Stage: "prepare", Reason: "pending_write", Count: 255},
+			},
+		}
+		switch {
+		case msg.Limit == 0:
+		case msg.Limit == 1 && msg.Queues && msg.After == 0:
+			state.Events = []gamelink.RenderEvent{{Sequence: 4, Frame: 61, Stage: "dependency", Reason: "same_queue",
+				Producer: 3, Consumer: 3, Fence: 4, Required: 1<<60 + 1, Completed: 1 << 60}}
+			state.NextAfter, state.More = 4, true
+		case msg.Limit == 1 && msg.After == 0:
+			state.Events = []gamelink.RenderEvent{{Sequence: 1, Frame: 5, Stage: "dispatch", Reason: "bind_tables"}}
+			state.NextAfter, state.More = 1, true
+		case msg.After == 4353 && msg.Limit == 64:
+			state.Events = []gamelink.RenderEvent{
+				{Sequence: 4354, Frame: 62, Stage: "prepare", Reason: "pending_write"},
+			}
+			state.NextAfter = 4354
+		default:
+			return nil, errors.New("unexpected diagnostic page")
+		}
+		return state, nil
 	case gamelink.WatchVars:
 		g.watch = msg
 		return gamelink.WatchVarsReply{Mode: msg.Mode}, nil
@@ -278,6 +309,106 @@ func TestTriggerBinding(t *testing.T) {
 	reply, err := client.CallTool(t.Context(), &mcp.CallToolParams{Name: "xxmi_trigger_binding", Arguments: in})
 	if err != nil || !reply.IsError {
 		t.Fatalf("foreign binding: %v, %v", reply, err)
+	}
+}
+
+func TestDiagnosticsDuringTrial(t *testing.T) {
+	game := &gameFixture{state: gamelink.State{
+		Status: gamelink.StatusConnected, Session: gamelink.SessionID{PID: 42, Generation: 1},
+		Info: gamelink.HelloReply{Capabilities: gamelink.CapabilityRenderDiagnostics | gamelink.CapabilityTrial},
+	}}
+	controller := gamecontrol.New(game, game, nil)
+	r := &resources{monitor: controller.Monitor(t.Context())}
+	defer r.monitor.Close()
+	session := target{controller.Sessions()[0].ID}
+	start, err := r.beginDiagnostics(t.Context(), "owner", diagnosticStart{target: session, Mode: "dependencies"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	trial, _, err := r.monitor.BeginTrial(
+		t.Context(),
+		"owner",
+		session.Session,
+		[]gamelink.Assign{{Name: "$x", Value: 1}},
+		30000,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := diagnosticID{target: session, Diagnostics: start.Diagnostics}
+	if _, err = r.diagnosticSummary(t.Context(), "owner", id, gamelink.DiagnosticsQuery); err != nil {
+		t.Fatalf("query during trial: %v", err)
+	}
+	if _, err = r.diagnosticSummary(t.Context(), "owner", id, gamelink.DiagnosticsEnd); err != nil {
+		t.Fatalf("stop during trial: %v", err)
+	}
+	in := diagnosticStart{target: session, Trial: trial}
+	if _, err := r.beginDiagnostics(t.Context(), "other", in); err == nil {
+		t.Fatal("another owner used the trial")
+	}
+	if _, err := r.beginDiagnostics(t.Context(), "owner", in); err != nil {
+		t.Fatalf("start during owned trial: %v", err)
+	}
+	if _, err := r.monitor.EndTrial(t.Context(), "owner", session.Session, trial); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRenderDiagnostics(t *testing.T) {
+	game := &gameFixture{state: gamelink.State{
+		Status:  gamelink.StatusConnected,
+		Session: gamelink.SessionID{PID: 42, Generation: 1},
+		Info:    gamelink.HelloReply{Capabilities: gamelink.CapabilityRenderDiagnostics},
+	}}
+	read := gameClient(t, game, Permissions{Read: true})
+	if _, err := read.CallTool(
+		t.Context(),
+		&mcp.CallToolParams{Name: "xxmi_begin_diagnostics", Arguments: diagnosticStart{}},
+	); err == nil {
+		t.Fatal("read-only client could start a recording")
+	}
+	client := gameClient(t, game, Permissions{Profile: true})
+	session := target{invoke[sessionList](t, client, "xxmi_list_sessions", struct{}{}).Sessions[0].ID}
+	start := invoke[diagnosticSummary](
+		t,
+		client,
+		"xxmi_begin_diagnostics",
+		diagnosticStart{target: session, Mode: "dependencies"},
+	)
+	id := diagnosticID{target: session, Diagnostics: start.Diagnostics}
+	first := invoke[diagnosticEvents](
+		t,
+		client,
+		"xxmi_list_diagnostic_events",
+		diagnosticQuery{diagnosticID: id, Limit: 1},
+	)
+	if len(first.Items) != 1 || first.Items[0].Frame != "5" || !first.More || first.NextAfter != 1 ||
+		first.LostDependencies != 2 ||
+		first.LostFailures != 0 {
+		t.Fatalf("lost independent failure history: %+v", first)
+	}
+	queues := invoke[diagnosticEvents](
+		t,
+		client,
+		"xxmi_get_queue_dependencies",
+		diagnosticQuery{diagnosticID: id, Limit: 1},
+	)
+	if len(queues.Items) != 1 || queues.Items[0].Required != "1152921504606846977" || !queues.More ||
+		queues.NextAfter != 4 {
+		t.Fatalf("lost queue decision or fence precision: %+v", queues)
+	}
+	last := invoke[diagnosticEvents](
+		t,
+		client,
+		"xxmi_list_diagnostic_events",
+		diagnosticQuery{diagnosticID: id, After: 4353},
+	)
+	if len(last.Items) != 1 || last.Items[0].Sequence != 4354 || last.More {
+		t.Fatalf("unexpected final page: %+v", last)
+	}
+	frozen := invoke[diagnosticSummary](t, client, "xxmi_end_diagnostics", id)
+	if frozen.Recording || frozen.Reasons["dispatch.bind_tables"] != 1 {
+		t.Fatalf("incomplete stop summary: %+v", frozen)
 	}
 }
 

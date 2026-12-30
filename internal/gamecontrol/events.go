@@ -146,6 +146,7 @@ type Monitor struct {
 	subs         map[string]*subscription
 	trials       map[string]trial
 	profiles     map[string]*profileRun
+	diagnostics  map[string]lease
 	pendingStops []stopRequest
 	snapshots    map[string]*Snapshot
 	holds        map[string]lease
@@ -177,6 +178,7 @@ func (c *Controller) Monitor(ctx context.Context) *Monitor {
 		subs:         make(map[string]*subscription),
 		trials:       make(map[string]trial),
 		profiles:     make(map[string]*profileRun),
+		diagnostics:  make(map[string]lease),
 		snapshots:    make(map[string]*Snapshot),
 		holds:        make(map[string]lease),
 		hunts:        make(map[string]lease),

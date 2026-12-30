@@ -15,3 +15,11 @@ After a GPU incident, use `xxmi_get_gpu_fault` with the configured `importer` an
 4. Run separate matched detail=true profiles to investigate scope costs. thread_cpu estimates one presenting thread. CPU scopes may overlap and include waits. D3D11 GPU measurements cover sampled frame actions. D3D12 and Vulkan queues may overlap and arrive late. Compare sample counts, never sum overlapping intervals or treat absent measurements as zero.
 
 For conditional evidence use `xxmi_collect` with when.kind=frame_time and a profile window including session, frames and spike_ms. Keep the window shorter than wait_ms. The match is evaluated after measurement.
+
+## Intermittent D3D12 rendering faults
+
+With profile access and the `render_diagnostics` session capability, call `xxmi_begin_diagnostics` **before** reproduction. Use `mode=failures` for preparation, Dispatch, skinning, Draw, fallback and queue failures. Choose `mode=dependencies` to include successful queue decisions. The default window is 30 seconds, with a maximum of 120 seconds. Recording is independent of hunting and frame analysis.
+
+When starting during your variable trial, supply its `trial` ID. Use the private `diagnostics` handle for queries and termination even if a trial starts or ends during the recording.
+
+Freeze the history with `xxmi_end_diagnostics` after reproduction. Pass the private `diagnostics` handle and session to `xxmi_get_diagnostic_summary`, `xxmi_list_diagnostic_events` or `xxmi_get_queue_dependencies`. Page each view with its own `next_after` as `after`. Check overwrite counts before drawing conclusions. A single failure can affect multiple stages. A submitted wait establishes ordering. GPU execution may still be pending. Results expire after five minutes, on replacement or on disconnect.

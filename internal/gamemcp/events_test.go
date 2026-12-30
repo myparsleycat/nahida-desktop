@@ -17,11 +17,11 @@ import (
 
 type cleanupFixture struct {
 	gameFixture
-	unresponsive           bool
-	stallProfile           bool
-	stallRelease           bool
-	held                   bool
-	hunt, capture, profile uint64
+	unresponsive                        bool
+	stallProfile                        bool
+	stallRelease                        bool
+	held                                bool
+	hunt, capture, profile, diagnostics uint64
 }
 
 func (g *cleanupFixture) RequestSession(
@@ -68,6 +68,9 @@ func (g *cleanupFixture) RequestSession(
 		}
 		active, id, begin = &g.capture, cmd.ID, cmd.Action == gamelink.AnalysisBegin
 		reply = gamelink.AnalysisState{Phase: gamelink.AnalysisRecording}
+	case gamelink.RenderDiagnostics:
+		active, id, begin = &g.diagnostics, cmd.ID, cmd.Action == gamelink.DiagnosticsBegin
+		reply = gamelink.RenderDiagnosticState{Mode: cmd.Mode, Recording: begin}
 	case gamelink.Profile:
 		if cmd.Action != gamelink.ProfileBegin && cmd.Action != gamelink.ProfileCancel {
 			return nil, errors.New("unexpected profile request")
@@ -134,7 +137,8 @@ func TestPendingCleanup(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				game := &cleanupFixture{unresponsive: stage == "begin"}
 				game.state.Status = gamelink.StatusConnected
-				game.state.Info.Capabilities = gamelink.CapabilityHunting | gamelink.CapabilityAnalysis | gamelink.CapabilityProfile
+				game.state.Info.Capabilities = gamelink.CapabilityHunting | gamelink.CapabilityAnalysis |
+					gamelink.CapabilityProfile | gamelink.CapabilityRenderDiagnostics
 				controller := gamecontrol.New(game, game, nil)
 				m := controller.Monitor(t.Context())
 				defer m.Close()
@@ -151,13 +155,36 @@ func TestPendingCleanup(t *testing.T) {
 					},
 				)
 				_, profileErr := m.StartProfile(t.Context(), "owner", gamecontrol.ProfileRequest{Session: session})
-				for _, err := range []error{huntErr, captureErr, profileErr} {
+				diagnostics, _, diagErr := m.RenderDiagnostics(
+					t.Context(),
+					"owner",
+					session,
+					"",
+					"",
+					gamelink.RenderDiagnostics{
+						Action: gamelink.DiagnosticsBegin, Mode: gamelink.DiagnosticsFailures, DurationMS: 30000,
+					},
+				)
+				for _, err := range []error{huntErr, captureErr, profileErr, diagErr} {
 					if (err != nil) != (stage == "begin") {
 						t.Fatal("unexpected begin result", err)
 					}
 				}
 
 				if stage == "release" {
+					_, _, err := m.RenderDiagnostics(
+						t.Context(),
+						"other",
+						session,
+						diagnostics,
+						"",
+						gamelink.RenderDiagnostics{
+							Action: gamelink.DiagnosticsEnd,
+						},
+					)
+					if err == nil {
+						t.Fatal("another owner stopped the recording")
+					}
 					game.mu.Lock()
 					game.unresponsive = true
 					game.mu.Unlock()
@@ -169,6 +196,9 @@ func TestPendingCleanup(t *testing.T) {
 				game.mu.Unlock()
 				time.Sleep(time.Second)
 				synctest.Wait()
+				if game.diagnostics != 0 {
+					t.Fatalf("diagnostics still recording after cleanup retry: %d", game.diagnostics)
+				}
 				if game.hunt != 0 || game.capture != 0 || game.profile != 0 {
 					t.Fatalf(
 						"active after retry: hunt %d, capture %d, profile %d",
