@@ -10,6 +10,7 @@ import (
 func TestShaderExecutionRecord(t *testing.T) {
 	const record = `{"version":1,"id":1,"hash":2,"entry":"","features":{
 		"stage":5,"format":1,"inputs":[],"outputs":[],"operations":[1,2,3],
+		"textures":{"keys":[0,0,0,0],"unknown":0,"reads_complete":true},
 		"execution":16850489719359497948,"access":12175529134864766148,
 		"resources_known":true,"resources":[{"kind":5,"dimension":4,"texture_type":1}],
 		"uses":[]}}`
@@ -46,7 +47,7 @@ func TestShaderRecords(t *testing.T) {
 			}
 			const name = "shader-18446744073709551614.sfc"
 			record := fmt.Sprintf(
-				`{"version":1,"id":18446744073709551614,"hash":18446744073709551615,"entry":"%s","features":{"stage":0,"format":%d,"inputs":[],"outputs":[{"location":0,"mask":15,"active":7,"scalar":1,"semantic":"sv_position","index":0}],"resources":[{"kind":0,"dimension":0,"space":1,"slot":3,"bytes":64,"dynamic":false,"used":4}],"operations":[1,2,3],"samples":0,"discards":0,"resources_known":true,"specialized":false}}`,
+				`{"version":1,"id":18446744073709551614,"hash":18446744073709551615,"entry":"%s","features":{"stage":0,"format":%d,"inputs":[],"outputs":[{"location":0,"mask":15,"active":7,"scalar":1,"semantic":"sv_position","index":0}],"resources":[{"kind":0,"dimension":0,"space":1,"slot":3,"bytes":64,"dynamic":false,"used":4}],"operations":[1,2,3],"semantics":{"coordinates":0,"branches":0,"predicates":0,"outputs":1,"family_outputs":0,"loads":0,"input_channels":0,"colors":[0,0,0,0,0,0,0,0]},"samples":0,"discards":0,"resources_known":true,"specialized":false}}`,
 				entry,
 				format,
 			)

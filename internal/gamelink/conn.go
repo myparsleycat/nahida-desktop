@@ -183,8 +183,13 @@ func (c *Conn) request(ctx context.Context, m Message) (Message, error) {
 	case <-c.done:
 		return nil, c.Err()
 	case <-ctx.Done():
-		if _, ok := m.(SetToggleLock); ok {
+		switch m.(type) {
+		case SetToggleLock:
 			c.invalidateLocks()
+		case ShaderQuery, ShaderCompare, ShaderRule:
+			cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
+			defer cancel()
+			_ = c.Send(cleanup, ShaderCancelRequest{Target: id})
 		}
 		return nil, ctx.Err()
 	}

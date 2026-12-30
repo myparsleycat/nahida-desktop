@@ -410,7 +410,7 @@ func TestCaptureAccess(t *testing.T) {
 	}
 	denied(other, "xxmi_diff_cb", query)
 	shader := shaderQuery{
-		captureID:     captureID{id, out.Capture},
+		target: id, Capture: out.Capture,
 		ShaderOptions: frameanalysis.ShaderOptions{Stage: "vs", Hash: "abcd123400001234"},
 	}
 	denied(other, "xxmi_inspect_shader", shader)

@@ -139,7 +139,15 @@ func (m *Monitor) SaveBaseline(
 	if err != nil {
 		return out, err
 	}
-	out = Baseline{
+	return m.saveInventory(ctx, importer, label, inv)
+}
+
+func (m *Monitor) saveInventory(
+	ctx context.Context,
+	importer, label string,
+	inv frameanalysis.Inventory,
+) (Baseline, error) {
+	out := Baseline{
 		ID:        rand.Text(),
 		Label:     label,
 		Version:   1,

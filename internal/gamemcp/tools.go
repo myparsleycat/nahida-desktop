@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -91,7 +92,10 @@ type screenSize struct {
 	Scale  float64 `json:"scale"`
 }
 
-type gameTools struct{ games *gamecontrol.Controller }
+type gameTools struct {
+	games    *gamecontrol.Controller
+	analysis bool
+}
 
 func tool[I, O any](
 	server *mcp.Server,
@@ -110,7 +114,7 @@ func tool[I, O any](
 }
 
 func bindGameTools(server *mcp.Server, games *gamecontrol.Controller, permissions Permissions) {
-	t := gameTools{games}
+	t := gameTools{games, permissions.Analysis}
 	if permissions == (Permissions{}) {
 		return
 	}
@@ -217,13 +221,27 @@ func bindGameTools(server *mcp.Server, games *gamecontrol.Controller, permission
 	}
 }
 
-func (t gameTools) session(_ context.Context, in target) (gamecontrol.Session, error) {
+type sessionDetails struct {
+	gamecontrol.Session
+	ShaderAnalysis *shaderStatus `json:"shader_analysis,omitempty"`
+}
+
+func (t gameTools) session(ctx context.Context, in target) (sessionDetails, error) {
 	for _, s := range t.games.Sessions() {
-		if s.ID != "" && s.ID == in.Session {
-			return s, nil
+		if s.ID == "" || s.ID != in.Session {
+			continue
 		}
+		result := sessionDetails{Session: s}
+		if t.analysis && slices.Contains(s.Capabilities, "shader_analysis") {
+			state, err := t.games.ShaderStatus(ctx, s.ID, gamelink.ShaderAnalysis{})
+			if err != nil {
+				return result, err
+			}
+			result.ShaderAnalysis = statusReport("", state)
+		}
+		return result, nil
 	}
-	return gamecontrol.Session{}, gamecontrol.ErrDisconnected
+	return sessionDetails{}, gamecontrol.ErrDisconnected
 }
 
 func frame(value uint64) string { return strconv.FormatUint(value, 10) }

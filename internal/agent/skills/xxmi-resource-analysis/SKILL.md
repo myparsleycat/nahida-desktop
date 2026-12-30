@@ -18,3 +18,10 @@ Use the XXMI MCP session and capture IDs from a completed analysis. Refresh `xxm
 - Before a patch, save a representative `xxmi_match_broken_hashes` baseline with permission. Match a new capture from the same importer and scene. Use `before_capture` instead for two live captures. Verify the top candidates against draws, previews and buffer layouts. Scores are heuristic. Missing, ambiguous or contaminated evidence cannot justify rewriting an INI.
 
 Use the xxmi-frame-analysis skill to capture a narrower range if evidence is incomplete.
+
+## Shader fingerprint rules
+
+- Check read and analysis access and `shader_analysis` in `xxmi_get_session`. For a retained shader, omit capture and inspect by stage and hash. Explicitly include `fingerprint` for a live or captured shader ID. With control and approval, begin `xxmi_shader_analysis` to scan retained originals and observe new shaders. Poll for `scan=complete`, check `source_unavailable`, keep the private ID and end collection in cleanup. A missing source may require shader recreation or a restart with capture enabled. Never change startup settings without permission.
+- Reuse `shader_id` in `xxmi_search_shaders` and `xxmi_compare_shaders`. Reuse `generation` when returned. Refresh after `STALE_SNAPSHOT` or `UNKNOWN_SHADER`. Verify additional matches against actual draws; unresolved slots and unavailable overlap scores are not zero. Do not infer material names from slot mappings.
+- Start with strict `xxmi_generate_shader_rule`. Include confirmed variants of one stage, exclude similar passes and review other scenes. Check `exclusions_tested` and run `xxmi_validate_shader_rule`. Report `incomplete` and `inconclusive`; neither establishes absence. Only with explicit approval use `xxmi_export_shader_rule` and `confirm=true` to create a disabled selector draft. Installing or reloading a mod is a separate action.
+- With approval save `xxmi_match_broken_hashes` baselines before updates using a capture with shaders or up to 64 live hashes. Use `action=match_shaders` with one old hash and the baseline to retrieve candidates and the stored reference. Confirm visually before proposing changes.

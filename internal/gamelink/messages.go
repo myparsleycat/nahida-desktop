@@ -46,6 +46,14 @@ const (
 	TypeProfile              MessageType = 0x0074
 	TypeProfileState         MessageType = 0x0075
 
+	TypeShaderAnalysis        MessageType = 0x0078
+	TypeShaderAnalysisState   MessageType = 0x0079
+	TypeShaderQuery           MessageType = 0x007A
+	TypeShaderCompare         MessageType = 0x007B
+	TypeShaderRule            MessageType = 0x007C
+	TypeShaderPage            MessageType = 0x007D
+	TypeShaderArtifact        MessageType = 0x007E
+	TypeShaderCancelRequest   MessageType = 0x007F
 	TypeRenderDiagnostics     MessageType = 0x0076
 	TypeRenderDiagnosticState MessageType = 0x0077
 
@@ -85,6 +93,7 @@ const (
 	CapabilityBindingResult  Capability = 1 << 14
 
 	// Bit 15 identified the development build that returned full snapshots.
+	CapabilityShaderAnalysis    Capability = 1 << 17
 	CapabilityRenderDiagnostics Capability = 1 << 16
 )
 
@@ -1021,6 +1030,139 @@ func Decode(frame Frame) (Message, error) {
 			Directory:     d.str(),
 			Detail:        d.str(),
 		}
+	case TypeShaderAnalysis:
+		var result ShaderAnalysis
+		result.Action = d.u8()
+		result.ID = d.u64()
+		m = result
+	case TypeShaderCancelRequest:
+		m = ShaderCancelRequest{Target: d.u32()}
+	case TypeShaderAnalysisState:
+		var result ShaderAnalysisState
+		result.Active = d.bool()
+		result.Scan = d.u8()
+		if result.Scan > ShaderScanFailed {
+			return nil, ErrMalformed
+		}
+		result.Generation = d.u64()
+		result.Registered = d.u32()
+		result.Ready = d.u32()
+		result.Pending = d.u32()
+		result.Unsupported = d.u32()
+		result.Insufficient = d.u32()
+		result.Ambiguous = d.u32()
+		result.Dropped = d.u32()
+		result.Missing = d.u32()
+		result.Retained = d.u64()
+		m = result
+	case TypeShaderQuery:
+		var result ShaderQuery
+		result.Upload = d.u64()
+		result.Generation = d.u64()
+		result.Reference = d.u64()
+		result.Hash = d.u64()
+		result.Stage = d.str()
+		result.Format = d.str()
+		result.Mode = d.u8()
+		result.Near = d.bool()
+		result.Inspect = d.bool()
+		result.Outputs = d.str()
+		result.Resources = d.str()
+		result.CbBytes = d.str()
+		result.Offset = d.u32()
+		result.Limit = d.u16()
+		result.Scope = make([]uint64, d.count16(8))
+		for i := range result.Scope {
+			result.Scope[i] = d.u64()
+		}
+		m = result
+	case TypeShaderCompare:
+		var result ShaderCompare
+		result.Upload = d.u64()
+		result.Reference = d.u64()
+		result.Candidate = d.u64()
+		result.Slots = d.str()
+		m = result
+	case TypeShaderRule:
+		var result ShaderRule
+		result.Upload = d.u64()
+		result.Generation = d.u64()
+		result.Mode = d.u8()
+		result.Validate = d.bool()
+		result.Offset = d.u32()
+		result.Limit = d.u16()
+		result.Include = make([]uint64, d.count16(8))
+		for i := range result.Include {
+			result.Include[i] = d.u64()
+		}
+		result.Exclude = make([]uint64, d.count16(8))
+		for i := range result.Exclude {
+			result.Exclude[i] = d.u64()
+		}
+		result.Review = make([]uint64, d.count16(8))
+		for i := range result.Review {
+			result.Review[i] = d.u64()
+		}
+		result.Scope = make([]uint64, d.count16(8))
+		for i := range result.Scope {
+			result.Scope[i] = d.u64()
+		}
+		m = result
+	case TypeShaderPage:
+		var result ShaderPage
+		result.Generation = d.u64()
+		result.Artifact = d.u64()
+		result.Size = d.u32()
+		result.Evaluated = d.u32()
+		result.Total = d.u32()
+		result.Expected = d.u32()
+		result.Inconclusive = d.u32()
+		result.Incomplete = d.bool()
+		result.Stage = d.str()
+		result.Tested = d.bool()
+		result.Outputs = d.str()
+		result.Resources = d.str()
+		result.CbBytes = d.u32()
+		result.CbUsed = d.u32()
+		result.Rows = make([]ShaderRow, d.count16(64))
+		for i := range result.Rows {
+			item := &result.Rows[i]
+			item.ID = d.u64()
+			item.Hash = d.u64()
+			item.Stage = d.str()
+			item.Format = d.str()
+			item.Entry = d.str()
+			item.Status = d.str()
+			item.Operations = d.u32()
+			item.Portable = d.bool()
+			item.Textures = d.u32()
+			item.Samplers = d.u32()
+			item.Constants = d.u32()
+			item.ResourcesKnown = d.bool()
+			item.Structured = d.u32()
+			item.Raw = d.u32()
+			item.Storage = d.u32()
+			item.Outputs = d.str()
+			item.Strict = d.bool()
+			item.Family = d.bool()
+			item.Decision = d.str()
+			item.OperationOverlap = d.u16()
+			item.TripleOverlap = d.u16()
+		}
+		result.Mappings = make([]ShaderSlot, d.count16(8))
+		for i := range result.Mappings {
+			item := &result.Mappings[i]
+			item.Logical = d.u32()
+			item.Physical = d.u32()
+		}
+		m = result
+	case TypeShaderArtifact:
+		var result ShaderArtifact
+		result.ID = d.u64()
+		result.Size = d.u32()
+		result.Offset = d.u32()
+		result.Data = d.take(int(d.u32()))
+		m = result
 	case TypeRenderDiagnostics:
 		m = RenderDiagnostics{
 			Action: d.u8(), ID: d.u64(), Mode: d.u8(), DurationMS: d.u32(),

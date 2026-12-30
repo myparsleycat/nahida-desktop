@@ -21,6 +21,7 @@ type Inventory struct {
 }
 
 type ResourceFeatures struct {
+	ShaderRecord []byte `json:",omitempty"`
 	Hash         string
 	Kind         string
 	Draw         string
@@ -46,6 +47,7 @@ type ResourceFeatures struct {
 	Signature    string       `json:",omitempty"`
 	Declarations string       `json:",omitempty"`
 	Usage        *ShaderUsage `json:",omitempty"`
+	shaderID     uint64
 	dhash        Signature
 	fingerprint  Signature
 	dumped       bool
@@ -109,10 +111,12 @@ func (idx *Index) shaderFeatures(
 				}
 				v := record.Features
 				r = ResourceFeatures{
-					Hash:   fmt.Sprintf("%016x", *record.Hash),
-					Slot:   stage,
-					Kind:   "shader",
-					Format: [...]string{"DXBC", "DXIL", "SPIR-V"}[*v.Format],
+					ShaderRecord: record.raw,
+					shaderID:     id,
+					Hash:         fmt.Sprintf("%016x", *record.Hash),
+					Slot:         stage,
+					Kind:         "shader",
+					Format:       [...]string{"DXBC", "DXIL", "SPIR-V"}[*v.Format],
 					Usage: &ShaderUsage{
 						Operations:  len(v.Operations),
 						Samples:     v.Samples,
@@ -241,9 +245,13 @@ func (idx *Index) Inventory(ctx context.Context, include []string, read ReadBuff
 				inv.Resources = append(inv.Resources, r)
 			}
 			target := &inv.Resources[i]
+			if r.Kind == "shader" && r.Usage != nil && target.shaderID != 0 && target.shaderID != r.shaderID {
+				target.ShaderRecord = nil
+				inv.issue("AMBIGUOUS_SHADER")
+			}
 			if r.Usage != nil && target.Usage == nil || r.Fingerprint != "" && target.Fingerprint == "" ||
 				r.Stride > 0 &&
-					target.Stride == 0 || r.dumped && !target.dumped && target.Fingerprint == "" && r.Stride >= target.Stride {
+					target.Stride == 0 || r.dumped && target.Usage == nil && !target.dumped && target.Fingerprint == "" && r.Stride >= target.Stride {
 				r.Related, r.Slots = target.Related, target.Slots
 				*target = r
 			}

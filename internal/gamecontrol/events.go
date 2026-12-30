@@ -137,16 +137,21 @@ func (s *subscription) read(
 var errSubscription = errors.New("UNKNOWN_SUBSCRIPTION: expired or not owned by this client")
 
 type Monitor struct {
-	inbox        chan incoming
-	sequence     atomic.Uint64
-	overflow     atomic.Bool
-	listening    atomic.Bool
-	games        *Controller
-	mu           sync.Mutex
-	subs         map[string]*subscription
-	trials       map[string]trial
-	profiles     map[string]*profileRun
-	diagnostics  map[string]lease
+	inbox       chan incoming
+	sequence    atomic.Uint64
+	overflow    atomic.Bool
+	listening   atomic.Bool
+	games       *Controller
+	mu          sync.Mutex
+	subs        map[string]*subscription
+	trials      map[string]trial
+	profiles    map[string]*profileRun
+	diagnostics map[string]lease
+
+	shaderSessions  map[string]lease
+	shaderStores    map[shaderOwner]*shaderStore
+	shaderTransfers map[string]bool
+
 	pendingStops []stopRequest
 	snapshots    map[string]*Snapshot
 	holds        map[string]lease
@@ -174,11 +179,16 @@ type incoming struct {
 func (c *Controller) Monitor(ctx context.Context) *Monitor {
 	ctx, cancel := context.WithCancel(ctx)
 	m := &Monitor{
-		games:        c,
-		subs:         make(map[string]*subscription),
-		trials:       make(map[string]trial),
-		profiles:     make(map[string]*profileRun),
-		diagnostics:  make(map[string]lease),
+		games:       c,
+		subs:        make(map[string]*subscription),
+		trials:      make(map[string]trial),
+		profiles:    make(map[string]*profileRun),
+		diagnostics: make(map[string]lease),
+
+		shaderSessions:  make(map[string]lease),
+		shaderStores:    make(map[shaderOwner]*shaderStore),
+		shaderTransfers: make(map[string]bool),
+
 		snapshots:    make(map[string]*Snapshot),
 		holds:        make(map[string]lease),
 		hunts:        make(map[string]lease),

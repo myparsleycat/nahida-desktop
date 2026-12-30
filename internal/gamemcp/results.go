@@ -278,7 +278,8 @@ type distanceResult struct {
 }
 
 type shaderQuery struct {
-	captureID
+	target
+	Capture string `json:"capture,omitempty" jsonschema:"Omit to inspect a live shader by hash"`
 	frameanalysis.ShaderOptions
 }
 
@@ -295,11 +296,9 @@ func (r *resources) bindResults(server *mcp.Server) {
 		r,
 		server,
 		"xxmi_inspect_shader",
-		"Inspect the original shader signature, declared resources, observed bindings and related draws. Select stage and either draw or hash. Full features require capture_shader_fingerprints=1 before shader creation. Records do not contain shader code.",
+		"Inspect stage and hash live, or stage plus draw or hash in a capture. Include fingerprint for a private shader_id. Observed bindings and related draws require a capture.",
 		true,
-		func(ctx context.Context, owner string, in shaderQuery) (frameanalysis.ShaderReport, error) {
-			return r.monitor.InspectShader(ctx, owner, in.Session, in.Capture, in.ShaderOptions)
-		},
+		r.inspectShader,
 	)
 	mcp.AddTool(
 		server,

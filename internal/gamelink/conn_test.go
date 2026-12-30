@@ -145,3 +145,33 @@ func newIdleConn(t *testing.T) (*Conn, net.Conn) {
 	t.Cleanup(func() { _ = conn.Close() })
 	return conn, server
 }
+
+func TestShaderRequestCancelTargetsOnlyAbandonedRequest(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		conn, server := newIdleConn(t)
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		done := make(chan error, 1)
+		go func() { _, err := conn.Request(ctx, ShaderQuery{Limit: 1}); done <- err }()
+		query, err := ReadFrame(server)
+		if err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait()
+		if err = server.SetReadDeadline(time.Now().Add(2 * time.Second)); err != nil {
+			t.Fatal(err)
+		}
+		cancel()
+		frame, err := ReadFrame(server)
+		if err != nil {
+			t.Fatalf("missing targeted cancellation: %v", err)
+		}
+		msg, err := Decode(frame)
+		if err != nil || msg != (ShaderCancelRequest{Target: query.RequestID}) {
+			t.Fatalf("cancellation %+v, wanted request %d", frame, query.RequestID)
+		}
+		if err = <-done; !errors.Is(err, context.Canceled) {
+			t.Fatal(err)
+		}
+	})
+}

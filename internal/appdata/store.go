@@ -18,6 +18,7 @@ const (
 	ToolsDir         = "tools"
 	XXMIDir          = "xxmi"
 	ModBisectDir     = "mod-bisect"
+	ShaderDraftsDir  = "shader-drafts"
 	HashBaselinesDir = "hash-baselines"
 	GPUFaultsDir     = "gpu-faults"
 	NTEModsDir       = "NTE-Mods"

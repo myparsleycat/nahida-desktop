@@ -159,6 +159,7 @@ func (c *Controller) Sessions() []Session {
 				{gamelink.CapabilityHunting, "hunting"},
 				{gamelink.CapabilityAnalysis, "frame_analysis"},
 				{gamelink.CapabilityProfile, "profile"},
+				{gamelink.CapabilityShaderAnalysis, "shader_analysis"},
 				{gamelink.CapabilityRenderDiagnostics, "render_diagnostics"},
 			} {
 				if state.Info.Capabilities&capability.bit != 0 {

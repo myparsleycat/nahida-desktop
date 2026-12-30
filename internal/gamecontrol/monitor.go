@@ -202,6 +202,13 @@ func (m *Monitor) stop(ctx context.Context, op stopRequest) bool {
 		unknown = "UNKNOWN_CAPTURE"
 		_, err = request[gamelink.AnalysisState](ctx, m.games, op.session, gamelink.CapabilityAnalysis,
 			gamelink.Analyse{ID: op.id, Action: gamelink.AnalysisCancel})
+	case gamelink.TypeShaderAnalysis:
+		unknown = "UNKNOWN_SHADER_ANALYSIS"
+		_, err = m.games.ShaderStatus(
+			ctx,
+			op.session,
+			gamelink.ShaderAnalysis{ID: op.id, Action: gamelink.ShaderCancel},
+		)
 	case gamelink.TypeRenderDiagnostics:
 		unknown = "UNKNOWN_DIAGNOSTICS"
 		_, err = request[gamelink.RenderDiagnosticState](ctx, m.games, op.session, gamelink.CapabilityRenderDiagnostics,
@@ -291,6 +298,17 @@ func (m *Monitor) cleanup(ctx context.Context, owner string, all bool) {
 			delete(m.hunts, session)
 		} else if !now.Before(job.expires) {
 			expiredHunts = append(expiredHunts, op)
+		}
+	}
+	for session, job := range m.shaderSessions {
+		if !now.Before(job.expires) || revoked(job, session) {
+			stops = append(stops, stopRequest{session, job.id, gamelink.TypeShaderAnalysis})
+			delete(m.shaderSessions, session)
+		}
+	}
+	for key, store := range m.shaderStores {
+		if !now.Before(store.expires) || revoked(lease{owner: key.owner}, key.session) {
+			delete(m.shaderStores, key)
 		}
 	}
 	for session, job := range m.diagnostics {

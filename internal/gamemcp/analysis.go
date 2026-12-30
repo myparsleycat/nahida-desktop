@@ -258,11 +258,14 @@ func (r *resources) analysisFiles(
 
 func (r *resources) bindAnalysis(server *mcp.Server) {
 	r.bindResults(server)
+	if r.permissions.Read {
+		r.bindShaders(server)
+	}
 	ownedTool(
 		r,
 		server,
 		"xxmi_match_broken_hashes",
-		"Rank hash candidates using a saved pre-update baseline or before_capture. Actions: save_baseline, list_baselines, match, delete_baseline. Baselines persist locally across sessions. Never edits mods. Scores measure similarity, not probability.",
+		"Rank hash candidates using a saved pre-update baseline or before_capture. Use match_shaders with one previous hash to compare runtime fingerprints against a capture or the live registry. Other actions: save_baseline, list_baselines, match, delete_baseline. Baselines persist locally across sessions. Never edits mods. Scores measure similarity, not probability.",
 		!r.permissions.Control,
 		r.matchHashes,
 	)

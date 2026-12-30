@@ -89,15 +89,25 @@ type shaderUse struct {
 	Outputs uint64 `json:"outputs"`
 }
 
+type textureAccess struct {
+	Keys          [4]uint64 `json:"keys"`
+	Unknown       uint32    `json:"unknown"`
+	ReadsComplete bool      `json:"reads_complete"`
+}
+
 type shaderSemantics struct {
-	Coordinates uint64 `json:"coordinates"`
-	Branches    uint64 `json:"branches"`
-	Predicates  uint64 `json:"predicates"`
-	Outputs     uint64 `json:"outputs"`
-	Loads       uint32 `json:"loads"`
+	FamilyOutputs uint64    `json:"family_outputs"`
+	InputChannels uint32    `json:"input_channels"`
+	Colors        [8]uint64 `json:"colors"`
+	Coordinates   uint64    `json:"coordinates"`
+	Branches      uint64    `json:"branches"`
+	Predicates    uint64    `json:"predicates"`
+	Outputs       uint64    `json:"outputs"`
+	Loads         uint32    `json:"loads"`
 }
 
 type shaderRecord struct {
+	raw      []byte
 	Version  int     `json:"version"`
 	ID       uint64  `json:"id"`
 	Hash     *uint64 `json:"hash"`
@@ -110,6 +120,7 @@ type shaderRecord struct {
 		Resources      []ShaderResource `json:"resources"`
 		Execution      uint64           `json:"execution"`
 		Access         uint64           `json:"access"`
+		Textures       *textureAccess   `json:"textures"`
 		TexelAddresses uint64           `json:"texel_addresses"`
 		Uses           []shaderUse      `json:"uses"`
 		Semantics      shaderSemantics  `json:"semantics"`
@@ -133,30 +144,34 @@ func (idx *Index) shaderRecord(id uint64, stage string, read ReadBuffer) (shader
 	if f.Bytes <= 0 || f.Bytes > 4<<20 {
 		return record, errShaderRecord
 	}
+	data := make([]byte, f.Bytes)
 	err := read(f, func(r io.ReaderAt) error {
-		data := make([]byte, f.Bytes)
-		if _, err := r.ReadAt(data, 0); err != nil {
-			return err
-		}
-		if json.Unmarshal(data, &record, json.RejectUnknownMembers(true)) != nil {
-			return errShaderRecord
-		}
-		return nil
+		_, err := r.ReadAt(data, 0)
+		return err
 	})
 	if err != nil {
 		return record, err
 	}
+	return decodeShader(data, idx.API, id, stage)
+}
+
+func decodeShader(data []byte, api string, id uint64, stage string) (shaderRecord, error) {
+	var record shaderRecord
+	if len(data) > 4<<20 || json.Unmarshal(data, &record, json.RejectUnknownMembers(true)) != nil {
+		return record, errShaderRecord
+	}
+	record.raw = data
 	v := &record.Features
 	stages := [...]string{"vs", "hs", "ds", "gs", "ps", "cs"}
 	if record.Version != 1 || record.ID != id || record.Hash == nil || v.Stage == nil || v.Format == nil ||
 		*v.Format > 2 || int(*v.Stage) >= len(stages) || stages[*v.Stage] != stage {
 		return record, errShaderRecord
 	}
-	if (*v.Format == 2) != (idx.API == "Vulkan") || (*v.Format == 2) != (record.Entry != "") ||
+	if (*v.Format == 2) != (api == "Vulkan") || (*v.Format == 2) != (record.Entry != "") ||
 		strings.ContainsRune(record.Entry, 0) || len(v.Operations) == 0 ||
 		int(v.Samples) > len(v.Operations) || int(v.Discards) > len(v.Operations) ||
 		v.Execution != 0 && (stage == "ps" || stage == "vs") ||
-		v.TexelAddresses != 0 && *v.Format != 0 ||
+		v.TexelAddresses != 0 && stage != "ps" && stage != "vs" ||
 		len(v.Uses) > len(v.Resources) ||
 		v.ResourcesKnown == nil ||
 		v.Inputs == nil ||
@@ -167,8 +182,19 @@ func (idx *Index) shaderRecord(id uint64, stage string, read ReadBuffer) (shader
 	s := v.Semantics
 	if (s.Loads != 0) != (s.Coordinates != 0) || int(s.Loads) > len(v.Operations) ||
 		s.Branches != 0 && stage != "vs" || s.Predicates != 0 && v.Discards == 0 ||
-		s.Outputs != 0 && (len(v.Resources) != 0 || v.Discards != 0) {
+		s.Outputs != 0 && v.Discards != 0 || s.FamilyOutputs != 0 && (s.Outputs == 0 || stage != "ps") ||
+		(s.InputChannels != 0) != (s.Colors != [8]uint64{}) || s.InputChannels != 0 && (s.Outputs == 0 || stage != "ps" || len(v.Resources) != 0) {
 		return record, errShaderRecord
+	}
+	if t := v.Textures; t != nil {
+		if t.Unknown>>4 != 0 {
+			return record, errShaderRecord
+		}
+		for i, key := range t.Keys {
+			if key != 0 && t.Unknown&(1<<i) != 0 {
+				return record, errShaderRecord
+			}
+		}
 	}
 	if len(v.Uses) != 0 {
 		type binding struct {

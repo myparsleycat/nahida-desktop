@@ -16,7 +16,7 @@ type ShaderOptions struct {
 	Draw    string   `json:"draw,omitempty"`
 	Stage   string   `json:"stage" jsonschema:"vs, hs, ds, gs, ps or cs"`
 	Hash    string   `json:"hash,omitempty" jsonschema:"16 hexadecimal digits. Prefers a matching draw with a shader record."`
-	Include []string `json:"include,omitempty" jsonschema:"signature, resources, bindings, usage, overrides or draws. Defaults to all."`
+	Include []string `json:"include,omitempty" jsonschema:"signature, resources, usage or fingerprint; captures also support bindings, overrides and draws. Defaults to all available sections except fingerprint. Request fingerprint for a shader_id."`
 	Offset  int      `json:"offset,omitempty"`
 	Limit   int      `json:"limit,omitempty" jsonschema:"Related draw page size, defaults to 50, maximum 200"`
 }
@@ -32,6 +32,7 @@ type ShaderUsage struct {
 	Specialized bool   `json:"specialized"`
 }
 type ShaderReport struct {
+	RecordData     []byte           `json:"-"`
 	API            string           `json:"api"`
 	Draw           string           `json:"draw"`
 	Stage          string           `json:"stage"`
@@ -116,7 +117,10 @@ func (idx *Index) InspectShader(ctx context.Context, o ShaderOptions, read ReadB
 		)
 	}
 	for _, part := range o.Include {
-		if !slices.Contains([]string{"signature", "resources", "bindings", "usage", "overrides", "draws"}, part) {
+		if !slices.Contains(
+			[]string{"signature", "resources", "bindings", "usage", "overrides", "draws", "fingerprint"},
+			part,
+		) {
 			return out, errors.New("INVALID_ARGUMENT: unknown shader section")
 		}
 	}
@@ -192,6 +196,7 @@ func (idx *Index) InspectShader(ctx context.Context, o ShaderOptions, read ReadB
 			return out, errShaderRecord
 		}
 		v := record.Features
+		out.RecordData = record.raw
 		out.Record = strconv.FormatUint(id, 10)
 		out.Entry = record.Entry
 		out.Format = [...]string{"DXBC", "DXIL", "SPIR-V"}[*v.Format]
@@ -271,6 +276,43 @@ func (idx *Index) InspectShader(ctx context.Context, o ShaderOptions, read ReadB
 	}
 	if len(data) > 512<<10 {
 		return ShaderReport{}, errors.New("RESPONSE_TOO_LARGE: request fewer shader sections")
+	}
+	return out, nil
+}
+
+func LiveShader(api string, id uint64, data []byte, o ShaderOptions) (ShaderReport, error) {
+	r, err := decodeShader(data, api, id, o.Stage)
+	if err != nil {
+		return ShaderReport{}, err
+	}
+	v := r.Features
+	out := ShaderReport{
+		API:    api,
+		Stage:  o.Stage,
+		Entry:  r.Entry,
+		Hash:   fmt.Sprintf("%016x", *r.Hash),
+		Format: [...]string{"DXBC", "DXIL", "SPIR-V"}[*v.Format],
+	}
+	for _, part := range o.Include {
+		if !slices.Contains([]string{"signature", "resources", "usage", "fingerprint"}, part) {
+			return ShaderReport{}, errors.New(
+				"INVALID_ARGUMENT: live inspection supports signature, resources, usage and fingerprint",
+			)
+		}
+	}
+	if len(o.Include) == 0 || slices.Contains(o.Include, "signature") {
+		out.Inputs, out.Outputs = v.Inputs, v.Outputs
+	}
+	if len(o.Include) == 0 || slices.Contains(o.Include, "resources") {
+		out.ResourcesKnown, out.Resources = v.ResourcesKnown, v.Resources
+	}
+	if len(o.Include) == 0 || slices.Contains(o.Include, "usage") {
+		out.Usage = &ShaderUsage{
+			Operations:  len(v.Operations),
+			Samples:     v.Samples,
+			Discards:    v.Discards,
+			Specialized: v.Specialized,
+		}
 	}
 	return out, nil
 }
