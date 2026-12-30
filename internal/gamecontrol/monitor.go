@@ -211,7 +211,7 @@ func (m *Monitor) stop(ctx context.Context, op stopRequest) bool {
 		)
 	case gamelink.TypeRenderDiagnostics:
 		unknown = "UNKNOWN_DIAGNOSTICS"
-		_, err = request[gamelink.RenderDiagnosticState](ctx, m.games, op.session, gamelink.CapabilityRenderDiagnostics,
+		_, err = request[gamelink.RenderDiagnosticState](ctx, m.games, op.session, 0,
 			gamelink.RenderDiagnostics{ID: op.id, Action: gamelink.DiagnosticsCancel})
 	case gamelink.TypeProfile:
 		unknown = "UNKNOWN_PROFILE"

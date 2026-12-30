@@ -3,6 +3,7 @@ package gamemcp
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strconv"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -13,7 +14,7 @@ import (
 type diagnosticStart struct {
 	target
 	Trial      string `json:"trial,omitempty" jsonschema:"Active variable trial ID when starting during your trial"`
-	Mode       string `json:"mode,omitempty" jsonschema:"failures (default) or dependencies to also trace successful queue decisions"`
+	Mode       string `json:"mode,omitempty" jsonschema:"failures (default), dependencies for queue decisions, or lod for automatic Blend matching"`
 	DurationMS uint32 `json:"duration_ms,omitempty" jsonschema:"Recording window up to 120000 ms. Defaults to 30000."`
 }
 
@@ -41,17 +42,24 @@ type diagnosticQuery struct {
 }
 
 type diagnosticEvent struct {
-	Sequence  uint64 `json:"sequence"`
-	Frame     string `json:"frame"`
-	ElapsedMS uint32 `json:"elapsed_ms"`
-	Stage     string `json:"stage"`
-	Reason    string `json:"reason"`
-	List      uint32 `json:"command_list,omitempty"`
-	Producer  uint32 `json:"producer,omitempty"`
-	Consumer  uint32 `json:"consumer,omitempty"`
-	Fence     uint32 `json:"fence,omitempty"`
-	Required  string `json:"required,omitempty"`
-	Completed string `json:"completed,omitempty"`
+	Sequence   uint64  `json:"sequence"`
+	Frame      string  `json:"frame"`
+	ElapsedMS  uint32  `json:"elapsed_ms"`
+	Stage      string  `json:"stage"`
+	Reason     string  `json:"reason"`
+	List       uint32  `json:"command_list,omitempty"`
+	Producer   uint32  `json:"producer,omitempty"`
+	Consumer   uint32  `json:"consumer,omitempty"`
+	Fence      uint32  `json:"fence,omitempty"`
+	Required   string  `json:"required,omitempty"`
+	Completed  string  `json:"completed,omitempty"`
+	Generation string  `json:"generation,omitempty"`
+	Shader     string  `json:"shader,omitempty"`
+	Index      string  `json:"index_hash,omitempty"`
+	Output     string  `json:"output_hash,omitempty"`
+	UV         string  `json:"uv_hash,omitempty"`
+	Blend      string  `json:"blend_hash,omitempty"`
+	Candidates *uint32 `json:"candidates,omitempty"`
 }
 
 type diagnosticEvents struct {
@@ -67,12 +75,15 @@ func diagnosticReport(id string, state gamelink.RenderDiagnosticState) (diagnost
 		Failures: state.Failures, Dependencies: state.Dependencies, Reasons: make(map[string]int),
 		LostFailures: state.Failures, LostDependencies: state.Dependencies,
 	}
-	if state.Mode == gamelink.DiagnosticsDependencies {
+	switch state.Mode {
+	case gamelink.DiagnosticsDependencies:
 		out.Mode = "dependencies"
+	case gamelink.DiagnosticsLOD:
+		out.Mode = "lod"
 	}
 	for _, reason := range state.Reasons {
 		remaining := &out.LostFailures
-		if reason.Stage == "dependency" {
+		if reason.Stage == "dependency" || state.Mode == gamelink.DiagnosticsLOD && reason.Stage == "lod" {
 			remaining = &out.LostDependencies
 		}
 		key := reason.Stage + "." + reason.Reason
@@ -119,8 +130,10 @@ func (r *resources) beginDiagnostics(ctx context.Context, owner string, in diagn
 	case "", "failures":
 	case "dependencies":
 		cmd.Mode = gamelink.DiagnosticsDependencies
+	case "lod":
+		cmd.Mode = gamelink.DiagnosticsLOD
 	default:
-		return diagnosticSummary{}, errors.New("INVALID_ARGUMENT: mode must be failures or dependencies")
+		return diagnosticSummary{}, errors.New("INVALID_ARGUMENT: mode must be failures, dependencies or lod")
 	}
 	if cmd.DurationMS == 0 {
 		cmd.DurationMS = 30000
@@ -161,7 +174,8 @@ func (r *resources) diagnosticEvents(
 		Items: make([]diagnosticEvent, 0, len(state.Events)),
 	}
 	previous := in.After
-	for _, e := range state.Events {
+	for i := range state.Events {
+		e := &state.Events[i]
 		if e.Sequence <= previous || e.Sequence > state.NextAfter || e.ElapsedMS > state.ElapsedMS ||
 			summary.Reasons[e.Stage+"."+e.Reason] == 0 ||
 			queues && e.Stage != "queue" && e.Stage != "dependency" && e.Stage != "cannot_wait" {
@@ -176,6 +190,15 @@ func (r *resources) diagnosticEvents(
 			item.Required = strconv.FormatUint(e.Required, 10)
 			item.Completed = strconv.FormatUint(e.Completed, 10)
 		}
+		if state.Mode == gamelink.DiagnosticsLOD {
+			item.Generation = strconv.FormatUint(e.Generation, 10)
+			item.Shader = fmt.Sprintf("%016x", e.Shader)
+			item.Index = fmt.Sprintf("%08x", e.Index)
+			item.Output = fmt.Sprintf("%08x", e.Output)
+			item.UV = fmt.Sprintf("%08x", e.UV)
+			item.Blend = fmt.Sprintf("%08x", e.Blend)
+			item.Candidates = &e.Candidates
+		}
 		out.Items = append(out.Items, item)
 	}
 	return out, nil
@@ -186,7 +209,7 @@ func (r *resources) bindRenderDiagnostics(server *mcp.Server) {
 		r,
 		server,
 		"xxmi_begin_diagnostics",
-		"Start a bounded D3D12 render history before reproducing a fault. Requires render_diagnostics. Independent of hunting and frame capture. Dependencies mode adds successful queue decisions and may affect timing.",
+		"Record render events before reproducing a fault. D3D12 failures and dependencies require render_diagnostics. Mode lod requires lod_diagnostics and auto_lod enabled. Recording may affect timing.",
 		false,
 		r.beginDiagnostics,
 	)
@@ -204,7 +227,7 @@ func (r *resources) bindRenderDiagnostics(server *mcp.Server) {
 		r,
 		server,
 		"xxmi_list_diagnostic_events",
-		"Read preparation, dispatch, skinning, draw, fallback and queue events in sequence order. The runtime retains up to 256 failures and, in dependencies mode, 4096 successful decisions separately.",
+		"Read ordered render events. History holds 256 failures and up to 4096 queue or LOD decisions. LOD mode reports Blend inputs and submission separately. Submission does not establish GPU completion.",
 		true,
 		func(ctx context.Context, owner string, in diagnosticQuery) (diagnosticEvents, error) {
 			return r.diagnosticEvents(ctx, owner, in, false)

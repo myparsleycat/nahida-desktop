@@ -13,12 +13,17 @@ func (m *Monitor) RenderDiagnostics(
 	ctx context.Context, owner, session, handle, trial string, cmd gamelink.RenderDiagnostics,
 ) (string, gamelink.RenderDiagnosticState, error) {
 	var empty gamelink.RenderDiagnosticState
-	if _, err := m.games.resolve(session, gamelink.CapabilityRenderDiagnostics); err != nil {
-		return "", empty, err
-	}
 	begin := cmd.Action == gamelink.DiagnosticsBegin
 	var job lease
+	var capability gamelink.Capability
 	if begin {
+		capability = gamelink.CapabilityRenderDiagnostics
+		if cmd.Mode == gamelink.DiagnosticsLOD {
+			capability = gamelink.CapabilityLODDiagnostics
+		}
+		if _, err := m.games.resolve(session, capability); err != nil {
+			return "", empty, err
+		}
 		release, err := m.acquireTrial(ctx, owner, session, trial)
 		if err != nil {
 			return "", empty, err
@@ -38,13 +43,13 @@ func (m *Monitor) RenderDiagnostics(
 		ctx,
 		m.games,
 		session,
-		gamelink.CapabilityRenderDiagnostics,
+		capability,
 		cmd,
 	)
 	if err == nil {
 		err = ctx.Err()
 	}
-	if err == nil && (state.Mode != gamelink.DiagnosticsFailures && state.Mode != gamelink.DiagnosticsDependencies ||
+	if err == nil && (state.Mode < gamelink.DiagnosticsFailures || state.Mode > gamelink.DiagnosticsLOD ||
 		begin && (!state.Recording || state.Mode != cmd.Mode) || cmd.Action == gamelink.DiagnosticsEnd && state.Recording ||
 		len(state.Events) > int(cmd.Limit) || state.ElapsedMS > 120000 ||
 		state.More && (len(state.Events) != int(cmd.Limit) || state.NextAfter <= cmd.After) ||

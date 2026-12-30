@@ -10,6 +10,7 @@ const (
 const (
 	DiagnosticsFailures uint8 = iota + 1
 	DiagnosticsDependencies
+	DiagnosticsLOD
 )
 
 const (
@@ -45,11 +46,13 @@ type RenderReason struct {
 }
 
 type RenderEvent struct {
-	Sequence, Frame                 uint64
-	ElapsedMS                       uint32
-	Stage, Reason                   string
-	List, Producer, Consumer, Fence uint32
-	Required, Completed             uint64
+	Sequence, Frame                      uint64
+	ElapsedMS                            uint32
+	Stage, Reason                        string
+	List, Producer, Consumer, Fence      uint32
+	Required, Completed                  uint64
+	Generation, Shader                   uint64
+	Index, Output, UV, Blend, Candidates uint32
 }
 
 type RenderDiagnosticState struct {
@@ -92,5 +95,14 @@ func (m RenderDiagnosticState) encode(e *encoder) {
 		e.u32(event.Fence)
 		e.u64(event.Required)
 		e.u64(event.Completed)
+		if m.Mode == DiagnosticsLOD {
+			e.u64(event.Generation)
+			e.u64(event.Shader)
+			e.u32(event.Index)
+			e.u32(event.Output)
+			e.u32(event.UV)
+			e.u32(event.Blend)
+			e.u32(event.Candidates)
+		}
 	}
 }

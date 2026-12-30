@@ -161,6 +161,7 @@ func (c *Controller) Sessions() []Session {
 				{gamelink.CapabilityProfile, "profile"},
 				{gamelink.CapabilityShaderAnalysis, "shader_analysis"},
 				{gamelink.CapabilityRenderDiagnostics, "render_diagnostics"},
+				{gamelink.CapabilityLODDiagnostics, "lod_diagnostics"},
 			} {
 				if state.Info.Capabilities&capability.bit != 0 {
 					s.Capabilities = append(s.Capabilities, capability.name)

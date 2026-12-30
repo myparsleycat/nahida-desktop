@@ -93,8 +93,9 @@ const (
 	CapabilityBindingResult  Capability = 1 << 14
 
 	// Bit 15 identified the development build that returned full snapshots.
-	CapabilityShaderAnalysis    Capability = 1 << 17
 	CapabilityRenderDiagnostics Capability = 1 << 16
+	CapabilityShaderAnalysis    Capability = 1 << 17
+	CapabilityLODDiagnostics    Capability = 1 << 18
 )
 
 type OverrideKind uint8
@@ -1183,6 +1184,11 @@ func Decode(frame Frame) (Message, error) {
 				Sequence: d.u64(), Frame: d.u64(), ElapsedMS: d.u32(), Stage: d.str(), Reason: d.str(),
 				List: d.u32(), Producer: d.u32(), Consumer: d.u32(), Fence: d.u32(),
 				Required: d.u64(), Completed: d.u64(),
+			}
+			if result.Mode == DiagnosticsLOD {
+				event := &result.Events[i]
+				event.Generation, event.Shader = d.u64(), d.u64()
+				event.Index, event.Output, event.UV, event.Blend, event.Candidates = d.u32(), d.u32(), d.u32(), d.u32(), d.u32()
 			}
 		}
 		m = result

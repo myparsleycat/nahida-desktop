@@ -22,16 +22,17 @@ import (
 )
 
 type gameFixture struct {
-	mu            sync.Mutex
-	state         gamelink.State
-	subs          map[*gamelink.Subscriber]bool
-	watch         gamelink.WatchVars
-	trial         uint64
-	trialSequence uint64
-	afterBegin    func()
-	mods          []gamelink.ActiveMod
-	writes        int
-	released      chan uint64
+	mu             sync.Mutex
+	state          gamelink.State
+	subs           map[*gamelink.Subscriber]bool
+	watch          gamelink.WatchVars
+	trial          uint64
+	trialSequence  uint64
+	diagnosticMode uint8
+	afterBegin     func()
+	mods           []gamelink.ActiveMod
+	writes         int
+	released       chan uint64
 }
 
 func (g *gameFixture) States() []gamelink.State {
@@ -71,7 +72,25 @@ func (g *gameFixture) RequestSession(
 	switch msg := m.(type) {
 	case gamelink.RenderDiagnostics:
 		if msg.Action == gamelink.DiagnosticsBegin {
+			g.diagnosticMode = msg.Mode
 			return gamelink.RenderDiagnosticState{Mode: msg.Mode, Recording: true}, nil
+		}
+		if g.diagnosticMode == gamelink.DiagnosticsLOD {
+			state := gamelink.RenderDiagnosticState{
+				Mode: g.diagnosticMode, Recording: msg.Action == gamelink.DiagnosticsQuery, Dependencies: 2,
+				Reasons: []gamelink.RenderReason{
+					{Stage: "lod", Reason: "ambiguous", Count: 1},
+					{Stage: "lod", Reason: "incomplete", Count: 1},
+				},
+			}
+			if msg.Limit != 0 {
+				state.NextAfter = 2
+				state.Events = []gamelink.RenderEvent{
+					{Sequence: 1, Stage: "lod", Reason: "ambiguous", Shader: 1<<60 + 1, Blend: 10, Candidates: 2},
+					{Sequence: 2, Stage: "lod", Reason: "incomplete"},
+				}
+			}
+			return state, nil
 		}
 		state := gamelink.RenderDiagnosticState{
 			Mode: gamelink.DiagnosticsDependencies, Recording: msg.Action == gamelink.DiagnosticsQuery,
@@ -351,6 +370,35 @@ func TestDiagnosticsDuringTrial(t *testing.T) {
 	}
 	if _, err := r.monitor.EndTrial(t.Context(), "owner", session.Session, trial); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestLODDiagnostics(t *testing.T) {
+	game := &gameFixture{state: gamelink.State{
+		Status: gamelink.StatusConnected, Session: gamelink.SessionID{PID: 42, Generation: 1},
+		Info: gamelink.HelloReply{Capabilities: gamelink.CapabilityLODDiagnostics},
+	}}
+	client := gameClient(t, game, Permissions{Profile: true})
+	session := target{invoke[sessionList](t, client, "xxmi_list_sessions", struct{}{}).Sessions[0].ID}
+	start := invoke[diagnosticSummary](
+		t,
+		client,
+		"xxmi_begin_diagnostics",
+		diagnosticStart{target: session, Mode: "lod"},
+	)
+	id := diagnosticID{target: session, Diagnostics: start.Diagnostics}
+	page := invoke[diagnosticEvents](t, client, "xxmi_list_diagnostic_events", diagnosticQuery{diagnosticID: id})
+	if page.Mode != "lod" || page.Reasons["lod.ambiguous"] != 1 || len(page.Items) != 2 ||
+		page.Items[0].Shader != "1000000000000001" || page.Items[0].Blend != "0000000a" ||
+		page.Items[0].Candidates == nil || *page.Items[0].Candidates != 2 {
+		t.Fatalf("lost LOD evidence: %+v", page)
+	}
+	if count := page.Items[1].Candidates; count == nil || *count != 0 {
+		t.Fatalf("expected explicit zero candidates, got %v", count)
+	}
+	frozen := invoke[diagnosticSummary](t, client, "xxmi_end_diagnostics", id)
+	if frozen.Recording || frozen.Dependencies != 2 || frozen.LostDependencies != 0 {
+		t.Fatalf("incomplete LOD summary: %+v", frozen)
 	}
 }
 
