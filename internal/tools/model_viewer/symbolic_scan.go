@@ -1251,9 +1251,7 @@ func (c *modelViewerSymbolicScanContext) snapshotRecords(
 			auto:             auto,
 			shaderFiltered:   shaderFiltered,
 			zzmiSkinTexture:  modelViewerDNFGroupsCover(state.zzmiSkinTexture, conditions),
-			foreignIB: len(state.buffers["ib"]) > 0 &&
-				modelViewerNormalizeKey(variant.state.ib) !=
-					modelViewerNormalizeKey(state.buffers["ib"][0].resource),
+			foreignIB:        variant.foreignIB,
 		})
 	}
 	return records
@@ -1327,8 +1325,9 @@ func (d *bindingDiagram) visible(
 }
 
 type boundBuffers struct {
-	state modelViewerDirectBufferState
-	scope bindingCondition
+	state     modelViewerDirectBufferState
+	scope     bindingCondition
+	foreignIB bool
 }
 
 func (d *bindingDiagram) buffers(
@@ -1365,6 +1364,46 @@ func (d *bindingDiagram) buffers(
 			slices.Reverse(next[start:])
 		}
 		variants = next
+	}
+
+	// Equal final buffers can have different original palettes in different branches.
+	if len(history["ib"]) < 2 || len(variants) == 0 {
+		return variants
+	}
+
+	firstIB := make(map[string]bindingCondition)
+	remaining := scope
+	for _, write := range history["ib"] {
+		if write.cleared {
+			continue
+		}
+		when := d.compile(write.conditions)
+		if hit := d.and(remaining, when); hit != bindingFalse {
+			key := modelViewerNormalizeKey(write.resource)
+			firstIB[key] = d.or(firstIB[key], hit)
+			remaining = d.and(remaining, ^when)
+			if remaining == bindingFalse {
+				break
+			}
+		}
+	}
+
+	for i, variant := range variants {
+		first := firstIB[modelViewerNormalizeKey(variant.state.ib)]
+		foreign := d.and(variant.scope, ^first)
+		if foreign == bindingFalse {
+			continue
+		}
+		if foreign == variant.scope {
+			variants[i].foreignIB = true
+			continue
+		}
+		if len(variants) >= maxModelViewerDraws {
+			d.err = infra.ContractError("Mod has too many conditional buffer combinations.")
+			return nil
+		}
+		variants[i].scope = d.and(variant.scope, first)
+		variants = append(variants, boundBuffers{state: variant.state, scope: foreign, foreignIB: true})
 	}
 	return variants
 }

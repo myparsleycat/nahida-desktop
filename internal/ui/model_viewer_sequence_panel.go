@@ -338,13 +338,17 @@ func (v *ModelViewer) shotPlaySeconds(shot WallpaperShot) float64 {
 		rate = 1
 	}
 	fps := clip.FPS
-	if clip.Rate != nil {
+	if clip.Rate != nil || clip.Timer != nil {
 		state := maps.Clone(v.state)
 		if state == nil {
 			state = map[string]any{}
 		}
 		maps.Copy(state, shot.State)
-		fps = clip.PlaybackFPS(v.scene.transport.ResolveState(state))
+		resolved := v.scene.transport.ResolveState(state)
+		if clip.Timer != nil {
+			clip = *clip.ForState(resolved)
+		}
+		fps = clip.PlaybackFPS(resolved)
 		if fps == 0 {
 			return 0
 		}

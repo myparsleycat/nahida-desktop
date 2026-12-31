@@ -159,6 +159,14 @@ func configureModelViewerState(
 	var clockVariables modelViewerConditionVariables
 	var drawLiterals map[string]float64
 	for _, clip := range animations {
+		if clip.Timer != nil {
+			if id := clip.Timer.DivisorVar; id != "" {
+				gating[id] = true
+			}
+			if id := clip.Timer.DelayVar; id != "" {
+				gating[id] = true
+			}
+		}
 		if clip.Selector != "" {
 			gating[clip.Selector] = true
 		}
@@ -213,6 +221,8 @@ func configureModelViewerState(
 	}
 	for _, prepared := range animations {
 		clip := ModelViewerAnimationClip{
+			Timer:       prepared.Timer,
+			Frames:      slices.Clone(prepared.Frames),
 			Selector:    prepared.Selector,
 			Segments:    prepared.Segments,
 			LoopStart:   prepared.LoopStart,
@@ -225,9 +235,6 @@ func configureModelViewerState(
 			FrameStart:  prepared.FrameStart,
 			FrameEnd:    prepared.FrameEnd,
 			Loop:        prepared.Loop,
-		}
-		for _, frame := range prepared.Frames {
-			clip.Frames = append(clip.Frames, ModelViewerAnimationFrame(frame))
 		}
 		transport.Animations = append(transport.Animations, clip)
 		for _, id := range clip.VariableIDs {

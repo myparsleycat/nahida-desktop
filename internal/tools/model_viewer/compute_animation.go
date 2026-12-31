@@ -299,7 +299,7 @@ func bindModelViewerComputeBranch(
 		}
 		matching := clips[:0]
 		for _, clip := range clips {
-			if slices.ContainsFunc(clip.Frames, func(frame modelViewerPreparedAnimationFrame) bool {
+			if slices.ContainsFunc(clip.Frames, func(frame ModelViewerAnimationFrame) bool {
 				current, exists := frame.Values[equality.variable]
 				return exists && modelViewerString(current) != modelViewerString(value)
 			}) {
@@ -422,7 +422,7 @@ func buildModelViewerComputeFallbackClip(
 	for frame := range frameCount {
 		clip.Frames = append(
 			clip.Frames,
-			modelViewerPreparedAnimationFrame{Index: frame, Time: float64(frame) / fps, Values: map[string]any{}},
+			ModelViewerAnimationFrame{Index: frame, Time: float64(frame) / fps, Values: map[string]any{}},
 		)
 	}
 	return clip
@@ -1160,7 +1160,7 @@ func detectModelViewerGIMIShapePoseClips(
 		for frame := rangeValue.start; frame <= rangeValue.end; frame++ {
 			clip.Frames = append(
 				clip.Frames,
-				modelViewerPreparedAnimationFrame{
+				ModelViewerAnimationFrame{
 					Index:  frame,
 					Time:   float64(frame-rangeValue.start) / fps,
 					Values: map[string]any{stateVariable: stateValue},

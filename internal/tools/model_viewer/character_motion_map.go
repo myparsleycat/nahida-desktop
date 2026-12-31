@@ -93,6 +93,7 @@ type motionDrawSkin struct {
 	Hash    string `json:"hash"`
 	First   []int  `json:"first"`
 	Skin    int    `json:"skin"`
+	Rigid   bool   `json:"rigid"`
 	Missing []int  `json:"missing"`
 	Joints  []int  `json:"joints"`
 }
@@ -142,6 +143,30 @@ func motionSkinIndex(data []byte) func() (map[string]motionSkinEntry, error) {
 		return entries, err
 	})
 }
+
+// Mesh loading precedes character selection. Only trust a single-joint layout if
+// every indexed use of the same draw agrees.
+var zzmiRigidDraws = sync.OnceValue(func() map[MotionDraw]bool {
+	skins, err := motionSkinIndexes["ZZMI"]()
+	if err != nil {
+		return nil
+	}
+	draws := make(map[MotionDraw]bool)
+	for character, entry := range skins {
+		file, ok := characterMotionLookup("ZZMI", character)
+		if !ok || entry.SHA256 != file.SHA256 {
+			continue
+		}
+		for _, palette := range entry.Palettes {
+			for _, first := range palette.First {
+				draw := MotionDraw{Hash: palette.Hash, FirstIndex: first}
+				rigid, seen := draws[draw]
+				draws[draw] = palette.Rigid && (!seen || rigid)
+			}
+		}
+	}
+	return draws
+})
 
 // ReferenceForDraws resolves aliases of the same draw, including older game hashes retained by the mod.
 func (m *CharacterMotion) ReferenceForDraws(draws []MotionDraw) MotionReference {

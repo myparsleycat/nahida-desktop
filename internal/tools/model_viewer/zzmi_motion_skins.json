@@ -2001,7 +2001,8 @@
         "first": [
           0
         ],
-        "skin": 5
+        "skin": 5,
+        "rigid": true
       }
     ]
   },

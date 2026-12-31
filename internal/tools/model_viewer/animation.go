@@ -10,13 +10,8 @@ import (
 	"strings"
 )
 
-type modelViewerPreparedAnimationFrame struct {
-	Index  int
-	Time   float64
-	Values map[string]any
-}
-
 type modelViewerPreparedAnimationClip struct {
+	Timer       *ModelViewerAnimationTimer
 	recordGuard []modelViewerConditionClause
 	Rate        *ModelViewerAnimationRate
 	ID          string
@@ -30,7 +25,7 @@ type modelViewerPreparedAnimationClip struct {
 	LoopStart   int
 	Selector    string
 	Segments    map[string]ModelViewerAnimationSegment
-	Frames      []modelViewerPreparedAnimationFrame
+	Frames      []ModelViewerAnimationFrame
 }
 
 const maxModelViewerAnimationFrames = 4096
@@ -83,7 +78,7 @@ func detectModelViewerPresentAnimations(
 			for frame := clip.FrameStart; frame <= clip.FrameEnd; frame++ {
 				clip.Frames = append(
 					clip.Frames,
-					modelViewerPreparedAnimationFrame{
+					ModelViewerAnimationFrame{
 						Index:  frame,
 						Time:   float64(frame-clip.FrameStart) / fps,
 						Values: map[string]any{variable: float64(frame)},
@@ -212,6 +207,103 @@ func modelViewerAccumulatorStep(
 	return fraction[2].literal(), int(limit), true
 }
 
+// Some loops timestamp the last step, reset the accumulator and wait on a flag.
+// Sample in game ticks so the delay stays in seconds even for a fractional step.
+func modelViewerTimedAccumulatorClip(
+	writes []modelViewerAccumulatorAssignment, variable string, defaults map[string]any,
+) *modelViewerPreparedAnimationClip {
+	if len(writes) < 5 {
+		return nil
+	}
+	step, stamp, reset, pause, resume := writes[0], writes[1], writes[2], writes[3], writes[4]
+	if len(step.guards) != 2 || !strings.EqualFold(stamp.expression, "time") ||
+		!slices.Equal(step.guards, stamp.guards) ||
+		reset.target != step.target ||
+		!slices.Equal(reset.guards, pause.guards) {
+		return nil
+	}
+	divisor, limit, ok := modelViewerAccumulatorStep(step, reset, defaults)
+	if !ok {
+		return nil
+	}
+	flag, running := modelViewerAccumulatorSelector(step.guards[:1])
+	paused, ok := resolveModelViewerNumericToken(pause.expression, defaults)
+	if !ok || pause.target != flag || resume.target != flag || modelViewerString(paused) == running ||
+		canonicalModelViewerDNFValue(resume.expression) != running || len(resume.guards) != 2 ||
+		resume.guards[0].Expected || resume.guards[0].Expression != step.guards[0].Expression || !resume.guards[1].Expected {
+		return nil
+	}
+	timer, err := tokenizeModelViewerExpression(strings.ToLower(resume.guards[1].Expression))
+	if err != nil || len(timer) != 5 || timer[0].text != "time" || timer[1].text != "-" ||
+		modelViewerNormalizeKey(timer[2].text) != stamp.target || (timer[3].text != ">" && timer[3].text != ">=") {
+		return nil
+	}
+
+	delay, delayOK := resolveModelViewerNumericToken(timer[4].literal(), defaults)
+	start, startOK := resolveModelViewerNumericToken(reset.expression, defaults)
+	speed, speedOK := resolveModelViewerNumericToken(divisor, defaults)
+	span := float64(limit) - start
+	if !delayOK || !startOK || !speedOK || start != math.Trunc(start) || span < 2 ||
+		span > maxModelViewerAnimationFrames {
+		return nil
+	}
+	loop := ModelViewerAnimationTimer{
+		Start: int(start), Limit: limit, Divisor: speed, Delay: delay, Inclusive: timer[3].text == ">=",
+	}
+	if strings.HasPrefix(divisor, "$") {
+		loop.DivisorVar = modelViewerNormalizeKey(divisor)
+	}
+	if timer[4].kind == "identifier" {
+		loop.DelayVar = modelViewerNormalizeKey(timer[4].text)
+	}
+	return loop.clip(variable)
+}
+
+func (timer ModelViewerAnimationTimer) Changed(previous, state map[string]any) bool {
+	return timer.resolved(previous) != timer.resolved(state)
+}
+
+func (timer ModelViewerAnimationTimer) resolved(state map[string]any) ModelViewerAnimationTimer {
+	if value, exists := state[timer.DivisorVar]; exists {
+		if divisor, ok := anyToFloat(value); ok {
+			timer.Divisor = divisor
+		}
+	}
+	if value, exists := state[timer.DelayVar]; exists {
+		if delay, ok := anyToFloat(value); ok {
+			timer.Delay = delay
+		}
+	}
+	return timer
+}
+
+func (timer ModelViewerAnimationTimer) clip(variable string) *modelViewerPreparedAnimationClip {
+	steps := math.Ceil(float64(timer.Limit-timer.Start) * timer.Divisor)
+
+	// The last step timestamps the tick before reset. The resume branch can
+	// first run one tick after reset and cannot advance the accumulator itself.
+	ticks := timer.Delay * computeGameFramesPerSecond
+	hold := math.Floor(ticks)
+	if timer.Inclusive {
+		hold = math.Ceil(ticks) - 1
+	}
+	total := steps + max(1, hold)
+	if !(steps >= 2 && timer.Delay >= 0 && total <= maxModelViewerAnimationFrames) {
+		return nil
+	}
+
+	clip := buildModelViewerFrameRange(variable, computeGameFramesPerSecond, 0, int(total)-1)
+	clip.Timer = &timer
+	for i, frame := range clip.Frames {
+		value := float64(timer.Start)
+		if i < int(steps) {
+			value += math.Floor(float64(i) / timer.Divisor)
+		}
+		frame.Values[variable] = value
+	}
+	return clip
+}
+
 func modelViewerAccumulatorClip(
 	assignments []modelViewerAccumulatorAssignment, variable, aux string, defaults map[string]any,
 ) *modelViewerPreparedAnimationClip {
@@ -227,6 +319,9 @@ func modelViewerAccumulatorClip(
 			continue
 		}
 		next := assignments[i+1]
+		if clip := modelViewerTimedAccumulatorClip(assignments[i:], variable, defaults); clip != nil {
+			return clip
+		}
 		speed, limit, ok := modelViewerAccumulatorStep(step, next, defaults)
 		if !ok {
 			continue
@@ -325,7 +420,7 @@ func buildModelViewerFrameRange(variable string, fps float64, start, end int) *m
 	for frame := start; frame <= end; frame++ {
 		clip.Frames = append(
 			clip.Frames,
-			modelViewerPreparedAnimationFrame{
+			ModelViewerAnimationFrame{
 				Index:  frame,
 				Time:   float64(frame-start) / timelineFPS,
 				Values: map[string]any{variable: float64(frame)},
@@ -413,7 +508,7 @@ func detectModelViewerIncrementalAnimations(
 				for frame := clip.FrameStart; frame <= clip.FrameEnd; frame++ {
 					clip.Frames = append(
 						clip.Frames,
-						modelViewerPreparedAnimationFrame{
+						ModelViewerAnimationFrame{
 							Index:  frame,
 							Time:   float64(frame-clip.FrameStart) / fps,
 							Values: map[string]any{variable: float64(frame)},
@@ -441,6 +536,19 @@ func (clip *ModelViewerAnimationClip) segment(state map[string]any) (ModelViewer
 }
 
 func (clip *ModelViewerAnimationClip) ForState(state map[string]any) *ModelViewerAnimationClip {
+	if clip.Timer != nil {
+		timer := clip.Timer.resolved(state)
+		if timer == *clip.Timer {
+			return clip
+		}
+		timed := timer.clip(clip.ID)
+		if timed == nil {
+			return clip
+		}
+		selected := *clip
+		selected.Timer, selected.FrameEnd, selected.Frames = timed.Timer, timed.FrameEnd, timed.Frames
+		return &selected
+	}
 	segment, ok := clip.segment(state)
 	if !ok {
 		return clip

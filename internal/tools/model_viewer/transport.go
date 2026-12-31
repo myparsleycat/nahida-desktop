@@ -323,7 +323,18 @@ type ModelViewerAnimationSegment struct {
 	LoopStart int  `json:"loopStart"`
 }
 
+type ModelViewerAnimationTimer struct {
+	Start      int     `json:"start"`
+	Limit      int     `json:"limit"`
+	Divisor    float64 `json:"divisor"`
+	Delay      float64 `json:"delay"`
+	DivisorVar string  `json:"divisorVar,omitempty"`
+	DelayVar   string  `json:"delayVar,omitempty"`
+	Inclusive  bool    `json:"inclusive,omitempty"`
+}
+
 type ModelViewerAnimationClip struct {
+	Timer       *ModelViewerAnimationTimer             `json:"timer,omitempty"`
 	Selector    string                                 `json:"selector,omitempty"`
 	Segments    map[string]ModelViewerAnimationSegment `json:"segments,omitempty"`
 	Rate        *ModelViewerAnimationRate              `json:"rate,omitempty"`

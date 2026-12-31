@@ -778,6 +778,7 @@ func buildModelViewerDirectScannedMeshesPrepared(
 	}
 
 	type geometryIndexKey struct {
+		motionDraw     MotionDraw
 		sectionName    string
 		commandForm    string
 		offsetY        float32
@@ -881,6 +882,9 @@ func buildModelViewerDirectScannedMeshesPrepared(
 			offsetY:        record.offsetY,
 			offsetVariants: record.offsetVariants.identity(),
 			source:         sourceKey,
+		}
+		if !record.foreignIB && (zzmi || source.kind == modelViewerDrawVertexMihoyo) {
+			geometryKey.motionDraw = motionDraws[modelViewerNormalizeKey(record.sectionName)]
 		}
 		if source.kind == modelViewerDrawVertexMihoyo {
 			geometryKey.blend = draw.state.vb2
@@ -1034,6 +1038,7 @@ func buildModelViewerDirectScannedMeshesPrepared(
 		}
 		mesh := modelViewerDirectMesh{
 			ahaHead:                sourceKey.ahaHead,
+			motionDraw:             geometryKey.motionDraw,
 			component:              component,
 			sectionName:            record.sectionName,
 			commandForm:            record.commandForm,
@@ -1065,9 +1070,6 @@ func buildModelViewerDirectScannedMeshesPrepared(
 				carrierRows: record.draw.BaseVertex - vertexBase,
 			},
 		}
-		if !record.foreignIB && (zzmi || source.kind == modelViewerDrawVertexMihoyo) {
-			mesh.motionDraw = motionDraws[modelViewerNormalizeKey(record.sectionName)]
-		}
 		mesh.originalHairOverride = cloneModelViewerDNF(
 			hairOverrides[overrideHashes[modelViewerNormalizeKey(record.sectionName)]],
 		)
@@ -1077,9 +1079,12 @@ func buildModelViewerDirectScannedMeshesPrepared(
 			if wwmiDraw {
 				bound = record.blendBuffers
 			}
-			triggerFace := zzmi && !wwmiDraw && mesh.motionDraw == (MotionDraw{Hash: "40cd4182"})
+			var zzmiDraw MotionDraw
+			if zzmi && !wwmiDraw {
+				zzmiDraw = mesh.motionDraw
+			}
 			mesh.blend = resolveModelViewerBlendSource(
-				modDir, bound, position, source.carrierStart, wwmiDraw, triggerFace, resourceMap, namedBlends, cache,
+				modDir, bound, position, source.carrierStart, wwmiDraw, zzmiDraw, resourceMap, namedBlends, cache,
 			)
 			if wwmiDraw && mesh.blend != nil {
 				mesh.blend.palette = wwmiComponentPalette(mesh.blend.palette, component)

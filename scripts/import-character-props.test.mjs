@@ -108,9 +108,17 @@ test('motion skin imports preserve verified draws and remap reordered groups by 
   execFileSync(process.execPath, args);
   const output = path.join(viewer, 'zzmi_motion_skins.json');
   const original = await readFile(output, 'utf8');
-  assert.deepEqual(JSON.parse(original).sample.palettes[0].first, [0, 3]);
+  const palette = JSON.parse(original).sample.palettes[0];
+  assert.deepEqual(palette.first, [0, 3]);
+  assert.equal(palette.rigid, true);
 
   await writeFile(hash, JSON.stringify([{ ...entry, object_indexes: [0] }]));
+  const legacyIndex = JSON.parse(original);
+  delete legacyIndex.sample.palettes[0].rigid;
+  await writeFile(output, JSON.stringify(legacyIndex));
+  execFileSync(process.execPath, [...args, '--character', 'sample']);
+  assert.equal(await readFile(output, 'utf8'), original);
+
   assert.equal(spawnSync(process.execPath, args).status, 1);
   assert.equal(await readFile(output, 'utf8'), original);
   execFileSync(process.execPath, [...args, '--allow-removals']);
