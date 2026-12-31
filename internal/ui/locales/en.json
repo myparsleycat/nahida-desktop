@@ -2542,6 +2542,29 @@
           "unknown": "Unknown"
         }
       },
+      "outline_tint": {
+        "title": "Outline color",
+        "description": "The game draws outlines in a fixed dark color, whatever the clothes look like. Choose the parts whose outline should take on the color of the clothes.",
+        "empty": "This mod has no parts whose outline color can be changed.",
+        "line": "Line {{line}}",
+        "custom": "Has a hand-written outline setting, so it is left unchanged.",
+        "preview": "Preview of {{name}}",
+        "preview_hint": "Select a part above to preview its colors and outline.",
+        "preview_empty": "The diffuse texture could not be read, so there is no preview. You can still apply the color.",
+        "original": "Original (example)",
+        "tinted": "After",
+        "mix": "Clothes color",
+        "mix_hint": "Higher values move the outline from the game's color to the color of the clothes.",
+        "dark": "Brightness",
+        "dark_hint": "Lower values make the outline darker. The difference grows with the clothes color.",
+        "use_for_all": "Use these values for all selected parts",
+        "install": "Applying also installs or updates OutlineTint, which this feature needs, in the game's Mods folder.",
+        "applied": "Applied. Press F10 in the game to reload your mods.",
+        "error": {
+          "not_gimi": "This tool only works with Genshin Impact (GIMI) mods.",
+          "stale": "The mod files have changed. Check the parts again before applying."
+        }
+      },
       "efmi_outline": {
         "title": "Vulkan Outline Fix",
         "description": "On Vulkan, some parts of this mod are drawn again in the outline pass and look opaque. Choose the parts to keep out of the outline pass.",
@@ -4248,7 +4271,11 @@
           "removeDescription": "The runtime folder moves to the recycle bin together with the data its tool keeps there, such as liquid emitter profiles. Mods that use it stop working until it is installed again. To turn it off for a while, disable it instead.",
           "foreignDescription": "Another copy of {{name}} is enabled at {{path}}. Disable or remove that copy first; the game would load both.",
           "usedBy": {
-            "LiquidGravityProbe": "Used by the liquid emitter tool"
+            "LiquidGravityProbe": "Used by the liquid emitter tool",
+            "NormalFX": "Used by mods that add normal maps to characters without them",
+            "OutlineTint": "Used by the outline color tool",
+            "STFix": "Used by mods with translucent or glowing parts; includes GlowFX",
+            "StockingFX": "Used by mods with stocking shading and gloss"
           },
           "errors": {
             "MOD_RUNTIME_UNKNOWN": "This importer has no runtime named {{detail}}.",

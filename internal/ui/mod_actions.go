@@ -545,6 +545,12 @@ func (s *Shell) modFileToolItems(info mod.ModInfo) []kit.MenuItem {
 			OnClick: func() { s.openOutline(info.Path, info.Name) },
 		})
 	}
+	if s.isGimiGame() {
+		items = append(items, kit.MenuItem{
+			Label: T(outlineTintPrefix + "title"), Icon: lucide.Palette,
+			OnClick: func() { s.openOutlineTint(info.Path, info.Name) },
+		})
+	}
 	if s.supportsLiquidEmitter() {
 		items = append(items, kit.MenuItem{
 			Label: T("page.tools.liquid_emitter.title") + " (" + T("g.beta") + ")", Icon: lucide.Droplets,
@@ -1068,6 +1074,7 @@ func (s *Shell) showModDialogs(cx *fairy.Cx) {
 	s.conflictDialog(cx)
 	s.textureResizeDialog(cx)
 	s.outlineDialog(cx)
+	s.outlineTintDialog(cx)
 	s.wuwaDialogs(cx)
 	s.zzmiDialogs(cx)
 	s.modelViewerDialog(cx)

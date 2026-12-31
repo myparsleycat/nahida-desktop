@@ -74,6 +74,9 @@ func (s *Shell) hasUnsavedChanges() bool {
 	if d := s.mods.outline; d != nil && d.dirty() {
 		return true
 	}
+	if d := s.mods.outlineTint; d != nil && d.dirty() {
+		return true
+	}
 	for _, e := range []*bodyShapeEditor{s.tools.bodyShape, s.tools.bodyShapeDialog} {
 		if e.dirty() {
 			return true

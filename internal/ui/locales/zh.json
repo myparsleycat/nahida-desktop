@@ -2533,6 +2533,29 @@
           "unknown": "未知"
         }
       },
+      "outline_tint": {
+        "title": "描边颜色",
+        "description": "无论服装是什么颜色，游戏都会用固定的深色绘制描边。请选择要让描边接近服装颜色的部件。",
+        "empty": "此模组没有可更改描边颜色的部件。",
+        "line": "第 {{line}} 行",
+        "custom": "已有手动编写的描边设置，因此不会更改。",
+        "preview": "{{name}} 预览",
+        "preview_hint": "选择上方的部件即可预览服装和描边的颜色。",
+        "preview_empty": "无法读取漫反射贴图，因此没有预览，但仍可应用。",
+        "original": "原始（示例）",
+        "tinted": "更改后",
+        "mix": "服装颜色比例",
+        "mix_hint": "数值越高，描边越从游戏原本的颜色接近服装颜色。",
+        "dark": "亮度",
+        "dark_hint": "数值越低，描边越深。服装颜色比例越高，差异越明显。",
+        "use_for_all": "所有选中的部件使用相同数值",
+        "install": "应用时还会在游戏的 Mods 文件夹中安装或更新此功能所需的 OutlineTint。",
+        "applied": "已应用。请在游戏中按 F10 重新加载模组。",
+        "error": {
+          "not_gimi": "此工具仅适用于原神（GIMI）模组。",
+          "stale": "模组文件已更改。请重新确认部件后再应用。"
+        }
+      },
       "efmi_outline": {
         "title": "Vulkan 描边修正",
         "description": "在 Vulkan 下，此模组的部分部件会在描边通道中再次绘制，显示为不透明。请选择要从描边通道中排除的部件。",
@@ -4197,7 +4220,11 @@
           "removeDescription": "运行时文件夹将移至回收站，工具保存在其中的数据（例如液体喷射配置）也会一并移走；使用此运行时的模组在重新安装前将无法工作。如需暂时关闭，请改用禁用。",
           "foreignDescription": "{{path}} 中启用了另一个 {{name}} 副本。游戏会同时加载两者，请先禁用或移除该副本。",
           "usedBy": {
-            "LiquidGravityProbe": "由液体喷射工具使用"
+            "LiquidGravityProbe": "由液体喷射工具使用",
+            "NormalFX": "供为没有法线贴图的角色添加法线贴图的模组使用",
+            "OutlineTint": "供描边颜色工具使用",
+            "STFix": "供使用半透明或发光效果的模组使用，包含 GlowFX",
+            "StockingFX": "供使用丝袜明暗与光泽的模组使用"
           },
           "errors": {
             "MOD_RUNTIME_UNKNOWN": "此导入器没有名为 {{detail}} 的运行时。",

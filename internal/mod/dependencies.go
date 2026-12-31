@@ -38,6 +38,9 @@ var modLibraries = []modLibrary{
 	{name: "Tracking", namespace: `global\tracking`},
 	{name: "KatMatcapFX", namespace: "katmatcapfx"},
 	{name: "KatFXMatcap", namespace: "katfxmatcap"},
+	{name: "STFix", namespace: "stfix"},
+	{name: "GlowFX", namespace: "glowfx"},
+	{name: "NormalFX", namespace: "normalfx"},
 }
 
 // libraryMask holds one bit per modLibraries entry.

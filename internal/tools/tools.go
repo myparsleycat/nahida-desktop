@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"errors"
+	"slices"
 
 	"nahida.live/desktop/internal/appdata"
 	"nahida.live/desktop/internal/db"
@@ -18,10 +19,12 @@ import (
 	fixinspection "nahida.live/desktop/internal/tools/fix_inspection"
 	fixtool "nahida.live/desktop/internal/tools/fix_tool"
 	fixer4001 "nahida.live/desktop/internal/tools/fixer_4001"
+	gimifx "nahida.live/desktop/internal/tools/gimi_fx"
 	liquidemitter "nahida.live/desktop/internal/tools/liquid_emitter"
 	"nahida.live/desktop/internal/tools/menumaker"
 	modbisect "nahida.live/desktop/internal/tools/mod_bisect"
 	modelviewer "nahida.live/desktop/internal/tools/model_viewer"
+	outlinetint "nahida.live/desktop/internal/tools/outline_tint"
 	"nahida.live/desktop/internal/tools/texture"
 	togglepersist "nahida.live/desktop/internal/tools/toggle_persist"
 	toggleviewer "nahida.live/desktop/internal/tools/toggle_viewer"
@@ -77,7 +80,7 @@ type Options struct {
 
 // ModRuntimes lists the global mods the tools install through modruntime.
 func ModRuntimes() []modruntime.Spec {
-	return liquidemitter.RuntimeSpecs()
+	return slices.Concat(liquidemitter.RuntimeSpecs(), gimifx.RuntimeSpecs())
 }
 
 // Tools is the Wails service the renderer calls. Feature behavior lives in the
@@ -96,6 +99,7 @@ type Tools struct {
 	liquidEmitter *liquidemitter.Service
 	menuMaker     *menumaker.MenuMaker
 	modelViewer   *modelviewer.Service
+	outlineTint   *outlinetint.Service
 	texture       *texture.Service
 	persist       *togglepersist.Service
 	toggleViewer  *toggleviewer.Service
@@ -205,6 +209,7 @@ func NewWithOptions(opts Options) *Tools {
 		}),
 		menuMaker:   menumaker.NewWithOptions(menumaker.Options{Log: opts.Log, HTTP: opts.HTTP}),
 		modelViewer: modelViewer,
+		outlineTint: outlinetint.NewWithOptions(outlinetint.Options{Log: opts.Log, Runtimes: opts.Runtimes}),
 		texture: texture.NewWithOptions(texture.Options{
 			Log:       opts.Log,
 			EventEmit: opts.EventEmit,
@@ -254,6 +259,7 @@ func (t *Tools) UseClient(client *db.Client) {
 	t.bisect.UseClient(client)
 	t.efmiOutline.UseClient(client)
 	t.liquidEmitter.UseClient(client)
+	t.outlineTint.UseClient(client)
 	t.computeAnim.UseClient(client)
 	t.videoTexture.UseClient(client)
 	t.fixInspection.UseClient(client)
