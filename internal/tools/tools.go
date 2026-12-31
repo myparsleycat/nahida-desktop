@@ -16,15 +16,21 @@ import (
 	bodyshape "nahida.live/desktop/internal/tools/body_shape"
 	"nahida.live/desktop/internal/tools/computeanim"
 	efmioutline "nahida.live/desktop/internal/tools/efmi_outline"
+	facehash "nahida.live/desktop/internal/tools/face_hash"
 	fixinspection "nahida.live/desktop/internal/tools/fix_inspection"
 	fixtool "nahida.live/desktop/internal/tools/fix_tool"
 	fixer4001 "nahida.live/desktop/internal/tools/fixer_4001"
 	gimifx "nahida.live/desktop/internal/tools/gimi_fx"
+	glossmask "nahida.live/desktop/internal/tools/gloss_mask"
+	lightmapblend "nahida.live/desktop/internal/tools/lightmap_blend"
 	liquidemitter "nahida.live/desktop/internal/tools/liquid_emitter"
 	"nahida.live/desktop/internal/tools/menumaker"
+	"nahida.live/desktop/internal/tools/mipmaps"
 	modbisect "nahida.live/desktop/internal/tools/mod_bisect"
 	modelviewer "nahida.live/desktop/internal/tools/model_viewer"
+	normalmap "nahida.live/desktop/internal/tools/normal_map"
 	outlinetint "nahida.live/desktop/internal/tools/outline_tint"
+	stfixlink "nahida.live/desktop/internal/tools/stfix_link"
 	"nahida.live/desktop/internal/tools/texture"
 	togglepersist "nahida.live/desktop/internal/tools/toggle_persist"
 	toggleviewer "nahida.live/desktop/internal/tools/toggle_viewer"
@@ -100,7 +106,13 @@ type Tools struct {
 	menuMaker     *menumaker.MenuMaker
 	modelViewer   *modelviewer.Service
 	gimi          *gimifx.Workspace
+	faceHash      *facehash.Service
+	mipmaps       *mipmaps.Service
+	normalMap     *normalmap.Service
 	outlineTint   *outlinetint.Service
+	stfixLink     *stfixlink.Service
+	lightmapBlend *lightmapblend.Service
+	glossMask     *glossmask.Service
 	texture       *texture.Service
 	persist       *togglepersist.Service
 	toggleViewer  *toggleviewer.Service
@@ -209,10 +221,16 @@ func NewWithOptions(opts Options) *Tools {
 			FS:       opts.FS,
 			Runtimes: opts.Runtimes,
 		}),
-		menuMaker:   menumaker.NewWithOptions(menumaker.Options{Log: opts.Log, HTTP: opts.HTTP}),
-		modelViewer: modelViewer,
-		outlineTint: outlinetint.New(gimi),
-		gimi:        gimi,
+		menuMaker:     menumaker.NewWithOptions(menumaker.Options{Log: opts.Log, HTTP: opts.HTTP}),
+		modelViewer:   modelViewer,
+		faceHash:      facehash.New(gimi),
+		mipmaps:       mipmaps.New(gimi),
+		normalMap:     normalmap.New(gimi),
+		outlineTint:   outlinetint.New(gimi),
+		stfixLink:     stfixlink.New(gimi),
+		lightmapBlend: lightmapblend.New(gimi),
+		glossMask:     glossmask.New(gimi),
+		gimi:          gimi,
 		texture: texture.NewWithOptions(texture.Options{
 			Log:       opts.Log,
 			EventEmit: opts.EventEmit,
