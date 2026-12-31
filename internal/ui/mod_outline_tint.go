@@ -3,18 +3,12 @@ package ui
 import (
 	"context"
 	"math"
-	"slices"
 	"strconv"
-	"strings"
 
 	"github.com/myparsleycat/fairy"
-	"github.com/myparsleycat/fairy/icons/lucide"
 	"github.com/myparsleycat/fairy/kit"
-	"github.com/myparsleycat/fairy/motion"
 
-	"nahida.live/desktop/internal/modruntime"
 	"nahida.live/desktop/internal/tools"
-	gimifx "nahida.live/desktop/internal/tools/gimi_fx"
 	outlinetint "nahida.live/desktop/internal/tools/outline_tint"
 )
 
@@ -26,8 +20,6 @@ const (
 // outlineTintExample stands in for the game's outline color, which depends on the material and is not in the mod.
 var outlineTintExample = [3]uint8{44, 38, 66}
 
-type outlineTintID struct{ path, part string }
-
 type outlineTintValue struct {
 	enabled   bool
 	mix, dark float64
@@ -38,55 +30,35 @@ type outlineTintColors struct {
 	colors  [][3]uint8
 }
 
-// outlineTintDraft is the outline color tool of one mod: the inspected parts and the values the user picked.
-type outlineTintDraft struct {
-	modPath, modName string
-	loading, busy    bool
-	err              error
-	inspection       *tools.OutlineTintInspection
-	values           map[outlineTintID]outlineTintValue
-	focus            outlineTintID
-	colors           map[outlineTintID]outlineTintColors
+type outlineTintTool struct {
+	inspection outlinetint.Inspection
+	values     map[gimiPartID]outlineTintValue
+	focus      gimiPartID
+	colors     map[gimiPartID]outlineTintColors
 }
 
-func (s *Shell) isGimiGame() bool {
-	game := s.gameConfig()
-	return game != nil && strings.EqualFold(deref(game.Importer), "GIMI")
+func (*outlineTintTool) name() string { return "outline_tint" }
+
+func (o *outlineTintTool) runtime() string { return o.inspection.Runtime.State }
+
+func (o *outlineTintTool) empty() bool { return len(o.inspection.Files) == 0 }
+
+func (o *outlineTintTool) inspect(ctx context.Context, t *tools.Tools, modPath string) (func(), error) {
+	inspection, err := t.OutlineTintInspect(ctx, modPath)
+	return func() { o.show(inspection) }, err
 }
 
-func (s *Shell) openOutlineTint(path, name string) {
-	d := &outlineTintDraft{modPath: path, modName: name}
-	s.mods.outlineTint = d
-	s.inspectOutlineTint(d)
-}
-
-func (s *Shell) inspectOutlineTint(d *outlineTintDraft) {
-	d.loading = true
-	s.background(func(ctx context.Context) {
-		inspection, err := s.deps.Tools.OutlineTintInspect(ctx, d.modPath)
-		fairy.Go(func() {
-			d.loading = false
-			if err != nil {
-				s.modError(err, "outline-tint-inspect", map[string]any{"path": d.modPath})
-				d.err = err
-				return
-			}
-			d.setInspection(inspection)
-		})
-	})
-}
-
-func (d *outlineTintDraft) setInspection(inspection tools.OutlineTintInspection) {
-	d.inspection, d.err = &inspection, nil
-	d.values = map[outlineTintID]outlineTintValue{}
-	d.colors = map[outlineTintID]outlineTintColors{}
+func (o *outlineTintTool) show(inspection outlinetint.Inspection) {
+	o.inspection = inspection
+	o.values = map[gimiPartID]outlineTintValue{}
+	o.colors = map[gimiPartID]outlineTintColors{}
 	for _, file := range inspection.Files {
 		for _, part := range file.Parts {
-			d.values[outlineTintID{file.Path, part.ID}] = savedOutlineTint(part)
+			o.values[gimiPartID{file.Path, part.ID}] = savedOutlineTint(part)
 		}
 	}
-	if _, ok := d.values[d.focus]; !ok {
-		d.focus = outlineTintID{}
+	if _, ok := o.values[o.focus]; !ok {
+		o.focus = gimiPartID{}
 	}
 }
 
@@ -95,14 +67,11 @@ func savedOutlineTint(part outlinetint.Part) outlineTintValue {
 }
 
 // changes lists the parts that differ from their files. The values of a part left off do not count.
-func (d *outlineTintDraft) changes() []outlinetint.Change {
-	if d.inspection == nil {
-		return nil
-	}
+func (o *outlineTintTool) changes() []outlinetint.Change {
 	var changes []outlinetint.Change
-	for _, file := range d.inspection.Files {
+	for _, file := range o.inspection.Files {
 		for _, part := range file.Parts {
-			value, saved := d.values[outlineTintID{file.Path, part.ID}], savedOutlineTint(part)
+			value, saved := o.values[gimiPartID{file.Path, part.ID}], savedOutlineTint(part)
 			if part.Custom || value == saved || !value.enabled && !saved.enabled {
 				continue
 			}
@@ -116,15 +85,12 @@ func (d *outlineTintDraft) changes() []outlinetint.Change {
 	return changes
 }
 
-func (d *outlineTintDraft) dirty() bool { return len(d.changes()) > 0 }
+func (o *outlineTintTool) dirty() bool { return len(o.changes()) > 0 }
 
-func (d *outlineTintDraft) focused() (outlinetint.Part, bool) {
-	if d.inspection == nil {
-		return outlinetint.Part{}, false
-	}
-	for _, file := range d.inspection.Files {
+func (o *outlineTintTool) focused() (outlinetint.Part, bool) {
+	for _, file := range o.inspection.Files {
 		for _, part := range file.Parts {
-			if (outlineTintID{file.Path, part.ID}) == d.focus {
+			if (gimiPartID{file.Path, part.ID}) == o.focus {
 				return part, true
 			}
 		}
@@ -132,13 +98,13 @@ func (d *outlineTintDraft) focused() (outlinetint.Part, bool) {
 	return outlinetint.Part{}, false
 }
 
-func (s *Shell) focusOutlineTint(d *outlineTintDraft, id outlineTintID) {
-	d.focus = id
-	if _, ok := d.colors[id]; ok {
+func (o *outlineTintTool) selectPart(s *Shell, d *gimiDraft, id gimiPartID) {
+	o.focus = id
+	if _, ok := o.colors[id]; ok {
 		return
 	}
 	// An inspection replaces the map, which drops colors read from the files before it.
-	colors := d.colors
+	colors := o.colors
 	colors[id] = outlineTintColors{loading: true}
 	s.background(func(ctx context.Context) {
 		found, err := s.deps.Tools.OutlineTintColors(ctx, d.modPath, id.path, id.part)
@@ -151,154 +117,61 @@ func (s *Shell) focusOutlineTint(d *outlineTintDraft, id outlineTintID) {
 	})
 }
 
-func (s *Shell) applyOutlineTint(d *outlineTintDraft) {
-	if d.busy || d.loading {
-		return
-	}
-	d.busy = true
-	input := tools.OutlineTintApplyInput{ModPath: d.modPath, Changes: d.changes()}
-	s.background(func(ctx context.Context) {
-		inspection, err := s.deps.Tools.OutlineTintApply(ctx, input)
-		fairy.Go(func() {
-			d.busy = false
-			if err != nil {
-				s.modError(err, "outline-tint-apply", map[string]any{"path": d.modPath})
-				s.toasts.Show(kit.ToastError, outlineTintError(err), "")
-				if strings.Contains(err.Error(), gimifx.ErrorStale) {
-					s.inspectOutlineTint(d)
+func (o *outlineTintTool) actions(s *Shell, d *gimiDraft) []*fairy.El {
+	return []*fairy.El{kit.Button(T("g.apply"), func() {
+		input := outlinetint.ApplyInput{ModPath: d.modPath, Changes: o.changes()}
+		s.runGimi(d, "apply", T(gimiPrefix+"applied"), func(ctx context.Context, t *tools.Tools) (func(), error) {
+			inspection, err := t.OutlineTintApply(ctx, input)
+			return func() {
+				o.show(inspection)
+				if o.focus != (gimiPartID{}) {
+					o.selectPart(s, d, o.focus)
 				}
-				return
-			}
-			d.setInspection(inspection)
-			if d.focus != (outlineTintID{}) {
-				s.focusOutlineTint(d, d.focus)
-			}
-			s.toasts.Show(kit.ToastSuccess, T(outlineTintPrefix+"applied"), "")
+			}, err
 		})
-	})
+	}, kit.Loading(d.busy), kit.Disabled(d.loading || !o.dirty()))}
 }
 
-func outlineTintError(err error) string {
-	switch message := err.Error(); {
-	case strings.Contains(message, gimifx.ErrorNotGIMI):
-		return T(outlineTintPrefix + "error.not_gimi")
-	case strings.Contains(message, gimifx.ErrorStale):
-		return T(outlineTintPrefix + "error.stale")
-	default:
-		return message
+func (o *outlineTintTool) body(s *Shell, d *gimiDraft) *fairy.El {
+	files := fairy.Col().Gap(12)
+	byPath := func(f outlinetint.File) string { return f.Path }
+	for _, file := range sortedByName(o.inspection.Files, byPath, s.nameCompare()) {
+		rows := fairy.Col(fairy.Text(file.Path).FontSize(14).Medium().Ellipsis()).Gap(4)
+		for _, part := range file.Parts {
+			id := gimiPartID{file.Path, part.ID}
+			focus := func() { o.selectPart(s, d, id) }
+			if part.Custom {
+				focus = nil
+			}
+			toggle := func(on bool) {
+				value := o.values[id]
+				value.enabled = on
+				o.values[id] = value
+				o.selectPart(s, d, id)
+			}
+			rows.Child(gimiRow(o.values[id].enabled, d.busy || part.Custom, o.focus == id, part.Name,
+				gimiPartDetail(part.PartInfo), "", toggle, focus))
+			if part.Custom {
+				rows.Child(liquidHint(T(outlineTintPrefix + "custom")))
+			}
+		}
+		files.Child(rows)
 	}
+	return fairy.Col(fairy.Col(files).MaxH(240).ScrollY(), o.preview(d)).Gap(16)
 }
 
-func (s *Shell) outlineTintDialog(cx *fairy.Cx) {
-	m := &s.mods
-	d := m.outlineTint
-	if d == nil {
-		return
-	}
+func (o *outlineTintTool) preview(d *gimiDraft) *fairy.El {
 	t := kit.T()
-	body := fairy.Col(
-		fairy.Text(d.modName).FontSize(14).Color(t.MutedForeground).Ellipsis(),
-	).Gap(16)
-	switch {
-	case d.loading && d.inspection == nil:
-		body.Child(fairy.Box(kit.LatticeStatus(kit.LatticeStatusProps{
-			ID:       "mod.outline-tint.loading",
-			Status:   kit.LatticeScanning,
-			Label:    T("g.loading"),
-			Grid:     4,
-			Color:    t.MutedForeground,
-			Size:     16,
-			FontSize: 14,
-		}).Color(t.MutedForeground)).PadXY(0, 24).Center())
-	case d.err != nil:
-		body.Child(xxmiAlert(lucide.TriangleAlert, true, "", outlineTintError(d.err)))
-	case d.inspection != nil && len(d.inspection.Files) == 0:
-		body.Child(fairy.Text(T(outlineTintPrefix + "empty")).FontSize(14))
-	case d.inspection != nil:
-		files := fairy.Col().Gap(16)
-		byPath := func(f outlinetint.File) string { return f.Path }
-		for _, file := range sortedByName(d.inspection.Files, byPath, s.nameCompare()) {
-			files.Child(s.outlineTintFile(d, file))
-		}
-		body.Child(fairy.Col(files).MaxH(240).ScrollY(), s.outlineTintPreview(d))
-		state := d.inspection.Runtime.State
-		if state != modruntime.StateCurrent && state != modruntime.StateForeign {
-			body.Child(fairy.Text(T(outlineTintPrefix + "install")).FontSize(12).Color(t.MutedForeground).Wrap())
-		}
-	}
-
-	close := func() {
-		if !d.busy {
-			m.outlineTint = nil
-		}
-	}
-	kit.ShowDialog(cx, kit.DialogProps{
-		Title:       T(outlineTintPrefix + "title"),
-		Description: T(outlineTintPrefix + "description"),
-		Body:        body,
-		Width:       672,
-		Actions: []*fairy.El{
-			kit.Button(T("g.close"), close, kit.Ghost, kit.Disabled(d.busy)),
-			kit.Button(T("g.apply"), func() { s.applyOutlineTint(d) }, kit.Loading(d.busy),
-				kit.Disabled(d.loading || !d.dirty())),
-		},
-		OnClose:         close,
-		HideCloseButton: d.busy,
-		Key:             "mod.outline-tint",
-	})
-}
-
-func (s *Shell) outlineTintFile(d *outlineTintDraft, file outlinetint.File) *fairy.El {
-	t := kit.T()
-	list := fairy.Col(fairy.Text(file.Path).FontSize(14).Medium().Ellipsis()).Gap(4)
-	for _, part := range file.Parts {
-		id := outlineTintID{file.Path, part.ID}
-		detail := []string{part.Section, T(outlineTintPrefix+"line", "line", part.Line)}
-		if part.Condition != "" {
-			detail = slices.Insert(detail, 1, part.Condition)
-		}
-		text := fairy.Col(
-			fairy.Text(part.Name).FontSize(14).Medium().Ellipsis(),
-			fairy.Text(strings.Join(detail, " · ")).FontSize(12).Color(t.MutedForeground).Ellipsis(),
-		).Gap(2).Grow(1).MinW(0)
-		if part.Custom {
-			text.Child(fairy.Text(T(outlineTintPrefix + "custom")).FontSize(12).Color(t.MutedForeground).Wrap())
-		}
-
-		toggle := func(on bool) {
-			value := d.values[id]
-			value.enabled = on
-			d.values[id] = value
-			s.focusOutlineTint(d, id)
-		}
-		row := fairy.Row(
-			kit.Checkbox(d.values[id].enabled, toggle, kit.Disabled(d.busy || part.Custom)).Label(part.Name),
-			text,
-		).Gap(8).Align(fairy.Center).PadXY(12, 8).Radius(6).HoverFill(hoverFill(t)).Animate(motion.Fast)
-		if d.focus == id {
-			row.Fill(t.Muted)
-		}
-		if !part.Custom {
-			row.Cursor(fairy.CursorPointer).OnClick(func() { s.focusOutlineTint(d, id) })
-		}
-		list.Child(row)
-	}
-	return list
-}
-
-// outlineTintPreview shows the focused part's colors with the outline before and after, and the values behind it.
-func (s *Shell) outlineTintPreview(d *outlineTintDraft) *fairy.El {
-	t := kit.T()
-	part, ok := d.focused()
+	part, ok := o.focused()
 	if !ok {
 		return fairy.Text(T(outlineTintPrefix + "preview_hint")).FontSize(12).Color(t.MutedForeground).Wrap()
 	}
-	id, value := d.focus, d.values[d.focus]
+	id, value := o.focus, o.values[o.focus]
 	panel := fairy.Col(
 		fairy.Text(T(outlineTintPrefix+"preview", "name", part.Name)).FontSize(14).Medium().Ellipsis(),
 	).Gap(12)
 
-	switch found := d.colors[id]; {
+	switch found := o.colors[id]; {
 	case found.loading:
 		panel.Child(fairy.Text(T("g.loading")).FontSize(12).Color(t.MutedForeground))
 	case len(found.colors) == 0:
@@ -320,10 +193,10 @@ func (s *Shell) outlineTintPreview(d *outlineTintDraft) *fairy.El {
 	}
 
 	set := func(change func(*outlineTintValue)) {
-		next := d.values[id]
+		next := o.values[id]
 		next.enabled = true
 		change(&next)
-		d.values[id] = next
+		o.values[id] = next
 	}
 	slider := func(key string, current, low, high float64, change func(v *outlineTintValue, next float64)) *fairy.El {
 		return fairy.Col(
@@ -342,10 +215,10 @@ func (s *Shell) outlineTintPreview(d *outlineTintDraft) *fairy.El {
 				func(v *outlineTintValue, next float64) { v.dark = next }),
 		).Gap(16),
 		fairy.Row(kit.Button(T(outlineTintPrefix+"use_for_all"), func() {
-			for other, v := range d.values {
+			for other, v := range o.values {
 				if v.enabled {
 					v.mix, v.dark = value.mix, value.dark
-					d.values[other] = v
+					o.values[other] = v
 				}
 			}
 		}, kit.Ghost, kit.Small, kit.Disabled(d.busy || !value.enabled))),
@@ -354,21 +227,11 @@ func (s *Shell) outlineTintPreview(d *outlineTintDraft) *fairy.El {
 
 // outlineTintColor is the outline the runtime draws around cloth. The shader mixes in linear light.
 func outlineTintColor(cloth [3]uint8, mix, dark float64) [3]uint8 {
-	linear := func(v uint8) float64 {
-		c := float64(v) / 255
-		if c <= 0.04045 {
-			return c / 12.92
-		}
-		return math.Pow((c+0.055)/1.055, 2.4)
-	}
 	var out [3]uint8
 	for i, base := range outlineTintExample {
-		c := linear(base) + (linear(cloth[i])*dark-linear(base))*mix
-		if c <= 0.0031308 {
-			c *= 12.92
-		} else {
-			c = 1.055*math.Pow(c, 1/2.4) - 0.055
-		}
+		original := srgbToLinear(float64(base) / 255)
+		tinted := srgbToLinear(float64(cloth[i])/255) * dark
+		c := linearToSRGB(original + (tinted-original)*mix)
 		out[i] = uint8(math.Round(min(max(c, 0), 1) * 255))
 	}
 	return out

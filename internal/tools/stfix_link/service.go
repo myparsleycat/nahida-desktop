@@ -64,7 +64,7 @@ func (s *Service) Inspect(ctx context.Context, modPath string) (Inspection, erro
 	err := s.workspace.Run(ctx, gimifx.Request{
 		Tool: diagnosticWhere, Operation: "inspect-stfix-link", ModPath: modPath, Runtime: gimifx.RuntimeSTFix,
 	}, func(m *gimifx.Mod) (err error) {
-		inspection, err = inspect(m)
+		inspection, err = inspect(ctx, m)
 		return err
 	})
 	return inspection, err
@@ -79,48 +79,47 @@ func (s *Service) Apply(ctx context.Context, modPath string, action Action, file
 		var writes []gimifx.Write
 		for _, rel := range files {
 			m.At("edit", "file", rel, "action", action)
-			ini, err := m.LoadINI(rel)
+			ini, err := m.LoadINI(ctx, rel)
 			if err != nil {
 				return err
 			}
-			original := ini.Doc.Bytes()
-			lines, err := edit(ini.Doc.Lines(), action)
+			err = edit(ini.Doc, action)
 			if errors.Is(err, errUnusualCondition) || errors.Is(err, errUnbalanced) {
 				return infra.ContractError(ErrorUnusual + ":" + rel)
 			}
 			if err != nil {
 				return err
 			}
-			ini.Doc.SetLines(lines)
+			write := gimifx.WriteINI(ini, ini.Doc)
 			if action == ActionOpaque {
-				backup, err := backupPath(filepath.Join(ini.Dir, filepath.Base(rel)))
+				backup, err := backupPath(write.Path)
 				if err != nil {
 					return err
 				}
-				writes = append(writes, gimifx.Write{Path: backup, Data: original})
+				writes = append(writes, gimifx.Write{Path: backup, Data: write.Before})
 			}
-			writes = append(writes, gimifx.WriteINI(ini, ini.Doc))
+			writes = append(writes, write)
 		}
-		if err := m.Commit(writes); err != nil {
+		if err := m.Commit(ctx, writes); err != nil {
 			return err
 		}
 		var err error
-		inspection, err = inspect(m)
+		inspection, err = inspect(ctx, m)
 		return err
 	})
 	return inspection, err
 }
 
-func edit(lines []string, action Action) ([]string, error) {
+func edit(doc *gimifx.Document, action Action) error {
 	switch action {
 	case ActionLink:
-		return link(lines), nil
+		return link(doc)
 	case ActionUnlink:
-		return unlink(lines)
+		return unlink(doc)
 	case ActionOpaque:
-		return makeOpaque(lines)
+		return makeOpaque(doc)
 	}
-	return nil, infra.ContractError(gimifx.ErrorInvalid + ":" + string(action))
+	return infra.ContractError(gimifx.ErrorInvalid + ":" + string(action))
 }
 
 // backupPath names a copy the loader ignores without replacing an earlier one.
@@ -139,27 +138,32 @@ func backupPath(path string) (string, error) {
 	}
 }
 
-func inspect(m *gimifx.Mod) (Inspection, error) {
+func inspect(ctx context.Context, m *gimifx.Mod) (Inspection, error) {
 	inspection := Inspection{ModPath: m.Root, Runtime: m.Runtime, Files: []File{}}
-	inis, err := m.LoadINIs()
+	inis, err := m.LoadINIs(ctx)
 	if err != nil {
 		return inspection, err
 	}
 	for _, ini := range inis {
-		if slices.Contains(libraries, strings.ToLower(ini.Doc.Namespace())) {
+		if name, _ := ini.Doc.Namespace(); slices.Contains(libraries, strings.ToLower(name)) {
 			continue
 		}
-		lines := ini.Doc.Lines()
+		lines := ini.Doc.Lines
 		file := File{Path: ini.Rel, Parts: []string{}, Linked: slices.ContainsFunc(lines, references)}
-		for _, s := range sections(lines) {
-			if slices.ContainsFunc(lines[s.start+1:s.end], func(text string) bool { return transparencyMap(text) != "" }) {
-				file.Parts = append(file.Parts, s.name)
+		for s := range ini.Doc.Sections() {
+			if slices.ContainsFunc(lines[s.Header+1:s.End], hasMap) {
+				file.Parts = append(file.Parts, s.Name)
 			}
 		}
 		if len(file.Parts) == 0 && !file.Linked {
 			continue
 		}
-		file.Linkable = !slices.Equal(link(lines), lines)
+		candidate := *ini.Doc
+		if err := link(&candidate); err == nil {
+			file.Linkable = !slices.Equal(candidate.Lines, lines)
+		} else if !errors.Is(err, errUnbalanced) {
+			return inspection, err
+		}
 		file.Glow = slices.ContainsFunc(lines, usesGlow)
 		inspection.Files = append(inspection.Files, file)
 	}

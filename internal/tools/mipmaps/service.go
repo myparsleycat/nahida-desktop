@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"nahida.live/desktop/internal/diskio"
 	"nahida.live/desktop/internal/infra"
 	gimifx "nahida.live/desktop/internal/tools/gimi_fx"
 )
@@ -45,7 +46,7 @@ func New(workspace *gimifx.Workspace) *Service { return &Service{workspace: work
 func (s *Service) Inspect(ctx context.Context, modPath string) (Inspection, error) {
 	var inspection Inspection
 	err := s.run(ctx, "inspect-mipmaps", modPath, func(m *gimifx.Mod) (err error) {
-		inspection, err = inspect(m)
+		inspection, err = inspect(ctx, m)
 		return err
 	})
 	return inspection, err
@@ -63,32 +64,32 @@ func (s *Service) Apply(ctx context.Context, modPath string, files []string, und
 				return err
 			}
 			m.At("convert", "file", rel, "undo", undo)
-			if err := convert(m, rel, undo); err != nil {
+			if err := convert(ctx, m, rel, undo); err != nil {
 				return err
 			}
 			progress(i+1, len(files))
 		}
 		var err error
-		inspection, err = inspect(m)
+		inspection, err = inspect(ctx, m)
 		return err
 	})
 	return inspection, err
 }
 
-func convert(m *gimifx.Mod, rel string, undo bool) error {
+func convert(ctx context.Context, m *gimifx.Mod, rel string, undo bool) error {
 	if !filepath.IsLocal(rel) {
 		return infra.ContractError(gimifx.ErrorInvalid + ":" + rel)
 	}
 	path := filepath.Join(m.Root, rel)
-	data, err := os.ReadFile(path)
+	write, err := m.Snapshot(ctx, path)
 	if err != nil {
 		return err
 	}
 	var output []byte
 	if undo {
-		output, err = remove(data)
+		output, err = remove(write.Before)
 	} else {
-		output, err = Add(rel, data)
+		output, err = Add(ctx, rel, write.Before)
 	}
 	if errors.Is(err, errUnsupported) {
 		return infra.ContractError(gimifx.ErrorStale + ":" + rel)
@@ -96,16 +97,17 @@ func convert(m *gimifx.Mod, rel string, undo bool) error {
 	if err != nil {
 		return err
 	}
-	return m.Commit([]gimifx.Write{{Path: path, Data: output}})
+	write.Data = output
+	return m.Commit(ctx, []gimifx.Write{write})
 }
 
 func (s *Service) run(ctx context.Context, operation, modPath string, action func(*gimifx.Mod) error) error {
 	return s.workspace.Run(ctx, gimifx.Request{Tool: diagnosticWhere, Operation: operation, ModPath: modPath}, action)
 }
 
-func inspect(m *gimifx.Mod) (Inspection, error) {
+func inspect(ctx context.Context, m *gimifx.Mod) (Inspection, error) {
 	inspection := Inspection{ModPath: m.Root, Textures: []Texture{}}
-	files, err := m.Files(".dds")
+	files, err := m.Files(ctx, ".dds")
 	if err != nil {
 		return inspection, err
 	}
@@ -113,7 +115,7 @@ func inspect(m *gimifx.Mod) (Inspection, error) {
 		if kindOf(rel) == kindOther {
 			continue
 		}
-		head, err := readHead(filepath.Join(m.Root, rel))
+		head, err := readHead(ctx, filepath.Join(m.Root, rel))
 		if err != nil {
 			return inspection, err
 		}
@@ -129,7 +131,15 @@ func inspect(m *gimifx.Mod) (Inspection, error) {
 	return inspection, nil
 }
 
-func readHead(path string) ([]byte, error) {
+func readHead(ctx context.Context, path string) ([]byte, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	release, err := diskio.Acquire(ctx, path)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
 	file, err := os.Open(path)
 	if err != nil {
 		return nil, err

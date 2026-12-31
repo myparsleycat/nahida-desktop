@@ -1,12 +1,14 @@
 package normalmap
 
 import (
+	"maps"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 
+	"nahida.live/desktop/internal/platform"
 	gimifx "nahida.live/desktop/internal/tools/gimi_fx"
 )
 
@@ -83,9 +85,9 @@ func connect(doc *gimifx.Document, id, file string) {
 	}
 	resources := doc.Resources()
 	name := ""
-	for _, key := range slices.Sorted(resourceNames(resources)) {
+	for _, key := range slices.Sorted(maps.Keys(resources)) {
 		resource := resources[key]
-		if strings.Contains(key, "normal") && sameFile(resource.Values["filename"], file) {
+		if strings.Contains(key, "normal") && platform.SamePathFold(resource.Values["filename"], file) {
 			name = resource.Name
 			break
 		}
@@ -104,21 +106,6 @@ func connect(doc *gimifx.Document, id, file string) {
 		part, _ = doc.Part(id)
 	}
 	doc.InsertPartLines(part, []string{marker, opens, "    " + slot + " = " + name, "endif"}, reset)
-}
-
-func resourceNames(resources map[string]gimifx.Resource) func(func(string) bool) {
-	return func(yield func(string) bool) {
-		for name := range resources {
-			if !yield(name) {
-				return
-			}
-		}
-	}
-}
-
-func sameFile(a, b string) bool {
-	clean := func(name string) string { return strings.ToLower(strings.ReplaceAll(name, "/", `\`)) }
-	return clean(a) == clean(b)
 }
 
 // mapFile names the normal map after the diffuse it is made from.

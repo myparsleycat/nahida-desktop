@@ -2,12 +2,14 @@ package tools
 
 import (
 	"context"
+	"image"
 
 	facehash "nahida.live/desktop/internal/tools/face_hash"
 	glossmask "nahida.live/desktop/internal/tools/gloss_mask"
 	lightmapblend "nahida.live/desktop/internal/tools/lightmap_blend"
 	"nahida.live/desktop/internal/tools/mipmaps"
 	normalmap "nahida.live/desktop/internal/tools/normal_map"
+	outlinetint "nahida.live/desktop/internal/tools/outline_tint"
 	stfixlink "nahida.live/desktop/internal/tools/stfix_link"
 )
 
@@ -36,13 +38,26 @@ func (t *Tools) NormalMapInspect(ctx context.Context, modPath string) (normalmap
 }
 
 func (t *Tools) NormalMapPreview(ctx context.Context, modPath, file, partID string, settings normalmap.Settings,
-) ([]byte, error) {
+) (*image.NRGBA, error) {
 	return t.normalMap.Preview(ctx, modPath, file, partID, settings)
 }
 
 func (t *Tools) NormalMapApply(ctx context.Context, input normalmap.ApplyInput) (normalmap.Inspection, error) {
 	defer t.changedModFiles()
 	return t.normalMap.Apply(ctx, input)
+}
+
+func (t *Tools) OutlineTintInspect(ctx context.Context, modPath string) (outlinetint.Inspection, error) {
+	return t.outlineTint.Inspect(ctx, modPath)
+}
+
+func (t *Tools) OutlineTintApply(ctx context.Context, input outlinetint.ApplyInput) (outlinetint.Inspection, error) {
+	defer t.changedModFiles()
+	return t.outlineTint.Apply(ctx, input)
+}
+
+func (t *Tools) OutlineTintColors(ctx context.Context, modPath, file, partID string) ([][3]uint8, error) {
+	return t.outlineTint.Colors(ctx, modPath, file, partID)
 }
 
 func (t *Tools) STFixLinkInspect(ctx context.Context, modPath string) (stfixlink.Inspection, error) {
@@ -89,9 +104,13 @@ func (t *Tools) GlossMaskApply(ctx context.Context, target glossmask.Target, she
 	return t.glossMask.Apply(ctx, target, sheet, layers, share)
 }
 
-func (t *Tools) GlossMaskRemove(ctx context.Context, target glossmask.Target) (glossmask.Inspection, error) {
+func (t *Tools) GlossMaskRemove(
+	ctx context.Context,
+	target glossmask.Target,
+	sheet *glossmask.Sheet,
+) (glossmask.Inspection, error) {
 	defer t.changedModFiles()
-	return t.glossMask.Remove(ctx, target)
+	return t.glossMask.Remove(ctx, target, sheet)
 }
 
 func (t *Tools) changedModFiles() {

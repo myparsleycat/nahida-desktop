@@ -24,8 +24,6 @@ const (
 	gimiPreviewSide = 360
 )
 
-type gimiPartID struct{ path, part string }
-
 // normalMapTool gives parts of old characters a normal map.
 type normalMapTool struct {
 	inspection normalmap.Inspection
@@ -50,11 +48,15 @@ func newNormalMapTool() *normalMapTool {
 	return &normalMapTool{settings: normalmap.Settings{Cloth: 1, Metal: 1, FlatSkin: true}}
 }
 
-func (*normalMapTool) name() string      { return "normal_map" }
-func (*normalMapTool) width() float32    { return 860 }
+func (*normalMapTool) name() string { return "normal_map" }
+
+func (*normalMapTool) width() float32 { return 860 }
+
 func (n *normalMapTool) runtime() string { return n.inspection.Runtime.State }
-func (n *normalMapTool) empty() bool     { return len(n.inspection.Files) == 0 }
-func (n *normalMapTool) dirty() bool     { return len(n.changes()) > 0 }
+
+func (n *normalMapTool) empty() bool { return len(n.inspection.Files) == 0 }
+
+func (n *normalMapTool) dirty() bool { return len(n.changes()) > 0 }
 
 func (n *normalMapTool) inspect(ctx context.Context, t *tools.Tools, modPath string) (func(), error) {
 	inspection, err := t.NormalMapInspect(ctx, modPath)
@@ -90,10 +92,10 @@ func (n *normalMapTool) request(s *Shell, d *gimiDraft) {
 	n.previewing = true
 	wanted := n.wanted
 	s.background(func(ctx context.Context) {
-		data, err := s.deps.Tools.NormalMapPreview(ctx, d.modPath, wanted.id.path, wanted.id.part, wanted.settings)
+		normal, err := s.deps.Tools.NormalMapPreview(ctx, d.modPath, wanted.id.path, wanted.id.part, wanted.settings)
 		var preview *fairy.Image
 		if err == nil {
-			preview, err = fairy.DecodeImage(data)
+			preview = fairy.NewImage(normal)
 		}
 		fairy.Go(func() {
 			if err != nil {
@@ -125,11 +127,13 @@ func (n *normalMapTool) body(s *Shell, d *gimiDraft) *fairy.El {
 			if !usable {
 				focus = nil
 			}
-			rows.Child(gimiRow(n.enabled[id], d.busy || !usable, n.focus == id, part.Name, gimiPartDetail(part.PartInfo),
-				status, func(on bool) {
-					n.enabled[id] = on
-					focus()
-				}, focus))
+			rows.Child(
+				gimiRow(n.enabled[id], d.busy || !usable, n.focus == id, part.Name, gimiPartDetail(part.PartInfo),
+					status, func(on bool) {
+						n.enabled[id] = on
+						focus()
+					}, focus),
+			)
 		}
 		list.Child(rows)
 	}
@@ -201,11 +205,15 @@ func newLightmapBlendTool() *lightmapBlendTool {
 	return &lightmapBlendTool{input: lightmapblend.ApplyInput{Pattern: lightmapblend.PatternSmooth, UseEdited: true}}
 }
 
-func (*lightmapBlendTool) name() string    { return "lightmap_blend" }
-func (*lightmapBlendTool) width() float32  { return 860 }
+func (*lightmapBlendTool) name() string { return "lightmap_blend" }
+
+func (*lightmapBlendTool) width() float32 { return 860 }
+
 func (*lightmapBlendTool) runtime() string { return "" }
-func (b *lightmapBlendTool) empty() bool   { return len(b.inspection.Lightmaps) == 0 }
-func (b *lightmapBlendTool) dirty() bool   { return b.input.Mask != "" }
+
+func (b *lightmapBlendTool) empty() bool { return len(b.inspection.Lightmaps) == 0 }
+
+func (b *lightmapBlendTool) dirty() bool { return b.input.Mask != "" }
 
 func (b *lightmapBlendTool) inspect(ctx context.Context, t *tools.Tools, modPath string) (func(), error) {
 	inspection, err := t.LightmapBlendInspect(ctx, modPath)
@@ -213,7 +221,10 @@ func (b *lightmapBlendTool) inspect(ctx context.Context, t *tools.Tools, modPath
 }
 
 func (b *lightmapBlendTool) lightmap() (lightmapblend.Lightmap, bool) {
-	return lo.Find(b.inspection.Lightmaps, func(l lightmapblend.Lightmap) bool { return l.Path == b.input.Lightmap })
+	return lo.Find(
+		b.inspection.Lightmaps,
+		func(l lightmapblend.Lightmap) bool { return platform.SamePathFold(l.Path, b.input.Lightmap) },
+	)
 }
 
 // open reads the chosen lightmap and mask again. Only the latest request shows.
@@ -267,9 +278,12 @@ func tintPixel(pixel []byte, color [3]float32, share float32) {
 func (b *lightmapBlendTool) chooseMask(s *Shell, d *gimiDraft) {
 	go func() {
 		result, err := s.deps.Dialog.ShowOpenDialog(platform.OpenDialogOptions{
-			Title:      T(lightmapBlendPrefix + "choose_mask"),
-			Filters:    []platform.FileFilter{{Name: "Image", Extensions: []string{"png", "dds", "jpg", "bmp", "webp"}}},
-			Properties: []string{"openFile"}, Role: "lightmap-blend-mask",
+			Title: T(lightmapBlendPrefix + "choose_mask"),
+			Filters: []platform.FileFilter{
+				{Name: "Image", Extensions: []string{"png", "dds", "jpg", "bmp", "webp"}},
+			},
+			Properties: []string{"openFile"},
+			Role:       "lightmap-blend-mask",
 		})
 		s.post(func() {
 			if err != nil {
@@ -293,13 +307,17 @@ func (b *lightmapBlendTool) setMaterial(material uint8) {
 
 func (b *lightmapBlendTool) body(s *Shell, d *gimiDraft) *fairy.El {
 	t := kit.T()
-	items := lo.Map(b.inspection.Lightmaps, func(l lightmapblend.Lightmap, _ int) kit.Item {
-		label := l.Path
-		if l.Blended {
-			label += " (" + T(lightmapBlendPrefix+"blended") + ")"
-		}
-		return kit.Item{Value: l.Path, Label: label}
-	})
+	byPath := func(l lightmapblend.Lightmap) string { return l.Path }
+	items := lo.Map(
+		sortedByName(b.inspection.Lightmaps, byPath, s.nameCompare()),
+		func(l lightmapblend.Lightmap, _ int) kit.Item {
+			label := l.Path
+			if l.Blended {
+				label += " (" + T(lightmapBlendPrefix+"blended") + ")"
+			}
+			return kit.Item{Value: l.Path, Label: label}
+		},
+	)
 	maskLabel := T(lightmapBlendPrefix + "choose_mask")
 	if b.input.Mask != "" {
 		maskLabel = filepath.Base(b.input.Mask)
@@ -371,11 +389,14 @@ func (b *lightmapBlendTool) materialRow(d *gimiDraft) *fairy.El {
 	if !slices.ContainsFunc(items, func(i kit.Item) bool { return i.Value == current }) {
 		items = append(items, kit.Item{Value: current, Label: current})
 	}
-	return kit.Field(T(lightmapBlendPrefix+"material"), kit.Select("mod.gimi.material", current, items, func(value string) {
-		if number, err := strconv.ParseUint(value, 10, 8); err == nil {
-			b.setMaterial(uint8(number))
-		}
-	}, kit.Disabled(d.busy)))
+	return kit.Field(
+		T(lightmapBlendPrefix+"material"),
+		kit.Select("mod.gimi.material", current, items, func(value string) {
+			if number, err := strconv.ParseUint(value, 10, 8); err == nil {
+				b.setMaterial(uint8(number))
+			}
+		}, kit.Disabled(d.busy)),
+	)
 }
 
 func (b *lightmapBlendTool) actions(s *Shell, d *gimiDraft) []*fairy.El {

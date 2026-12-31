@@ -20,14 +20,12 @@ var (
 )
 
 // Document is an INI file whose parts can be edited.
-type Document struct{ text *modini.Document }
+type Document struct{ *modini.Document }
 
-func ParseDocument(data []byte) *Document { return &Document{text: modini.Parse(data)} }
-
-func (d *Document) Bytes() []byte { return d.text.Bytes() }
+func ParseDocument(data []byte) *Document { return &Document{modini.Parse(data)} }
 
 func (d *Document) Clone() *Document {
-	return &Document{text: d.text.WithLines(slices.Clone(d.text.Lines))}
+	return &Document{d.WithLines(slices.Clone(d.Lines))}
 }
 
 // KeyValue splits an assignment, with the key in lower case. Both are empty
@@ -42,33 +40,6 @@ func control(text string) modini.ControlWord {
 	return word
 }
 
-// Namespace is the namespace the file declares, or "".
-func (d *Document) Namespace() string {
-	name, _ := d.text.Namespace()
-	return name
-}
-
-// Section is one section of the document, with its lines below the header.
-type Section struct {
-	Name  string
-	Start int
-	Lines []string
-}
-
-func (d *Document) Sections() []Section {
-	var sections []Section
-	for s := range d.text.Sections() {
-		lines := make([]string, 0, s.End-s.Header-1)
-		for _, text := range d.text.Lines[s.Header+1 : s.End] {
-			lines = append(lines, strings.TrimSuffix(text, "\r"))
-		}
-		sections = append(sections, Section{Name: s.Name, Start: s.Header, Lines: lines})
-	}
-	return sections
-}
-
-func (d *Document) InsertLines(at int, lines ...string) { d.text.InsertLines(at, lines...) }
-
 // Resource is a [Resource...] section with its keys in lower case.
 type Resource struct {
 	Name   string
@@ -78,13 +49,13 @@ type Resource struct {
 // Resources returns the resource sections by lower-case name.
 func (d *Document) Resources() map[string]Resource {
 	resources := map[string]Resource{}
-	for s := range d.text.Sections() {
+	for s := range d.Sections() {
 		id := strings.ToLower(s.Name)
 		if !strings.HasPrefix(id, "resource") {
 			continue
 		}
 		values := map[string]string{}
-		for _, text := range d.text.Lines[s.Header+1 : s.End] {
+		for _, text := range d.Lines[s.Header+1 : s.End] {
 			if key, value := KeyValue(text); key != "" {
 				values[key] = value
 			}
@@ -114,149 +85,89 @@ type Part struct {
 	Draw  *Draw
 	Label string
 
-	start, top, bind, end int
-	draws                 []int
-	shared                bool
+	top, bind, end int
+	scopes         modini.LineScopes
+	section        *modini.CommandSection
+	draws          []int
+	shared         bool
 	// only reports the only draw of its part.
 	only bool
 }
 
-// branchEnd is the line closing the if branch that holds line at, or end.
-func (d *Document) branchEnd(at, end int) int {
-	depth := 0
-	for i := at + 1; i < end; i++ {
-		switch control(d.text.Lines[i]) {
-		case modini.ControlNone:
-		case modini.ControlIf:
-			depth++
-		case modini.ControlEndif:
-			if depth == 0 {
-				return i
-			}
-			depth--
-		case modini.ControlElif, modini.ControlElse:
-			if depth == 0 {
-				return i
-			}
-		}
-	}
-	return end
-}
-
-func (d *Document) depth(start, at int) int {
-	depth := 0
-	for _, text := range d.text.Lines[start+1 : at] {
-		if word := control(text); word == modini.ControlIf {
-			depth++
-		} else if word == modini.ControlEndif {
-			depth--
-		}
-	}
-	return depth
-}
-
-func (d *Document) branchCondition(start, at int) string {
-	depth := 0
-	for i := at - 1; i > start; i-- {
-		word, condition := modini.Control(d.text.Lines[i])
-		switch word {
-		case modini.ControlNone:
-		case modini.ControlEndif:
-			depth++
-		case modini.ControlIf:
-			if depth == 0 {
-				return condition
-			}
-			depth--
-		case modini.ControlElif, modini.ControlElse:
-			if depth == 0 {
-				return condition
-			}
-		}
-	}
-	return ""
-}
-
 func (d *Document) Parts() []Part {
 	resources := d.Resources()
+	counts := map[string]int{}
 	var parts []Part
-	for s := range d.text.Sections() {
+	for s := range d.Sections() {
 		id := strings.ToLower(s.Name)
 		list := strings.HasPrefix(id, "commandlist")
 		if !list && !strings.HasPrefix(id, "textureoverride") {
 			continue
 		}
-		binds := d.indexBindings(s, resources)
-		for n, bind := range binds {
-			end := d.branchEnd(bind, s.End)
-			if n+1 < len(binds) {
-				end = min(end, binds[n+1])
-			}
-			_, index := KeyValue(d.text.Lines[bind])
-			index = resources[strings.ToLower(index)].Name
-			part := Part{
-				Section: s.Name,
-				Line:    bind + 1,
-				Index:   index,
-				start:   s.Header,
-				top:     d.partTop(s.Header, bind),
-				bind:    bind,
-				end:     end,
-				shared:  n+1 < len(binds),
-			}
-			name := strings.TrimPrefix(index, index[:len("resource")])
+		section := d.Commands(s)
+		if section.Unbalanced {
+			continue
+		}
+		for _, part := range d.sectionParts(section, resources) {
+			index := part.Index
+			name := index[len("resource"):]
 			part.Name = indexSuffixRE.ReplaceAllString(name, "$1")
 			if list {
-				part.Condition = d.branchCondition(s.Header, bind)
-			}
-			for i := bind; i < end; i++ {
-				if key, _ := KeyValue(d.text.Lines[i]); key == "drawindexed" {
-					part.draws = append(part.draws, i)
-				}
+				part.Condition = part.scopes.At(part.bind).Cond
 			}
 			part.Diffuse = d.partTexture(part, resources, "diffuse")
 			part.LightMap = d.partTexture(part, resources, "lightmap")
 			part.NormalMap = d.bindsTexture(part, resources, "normalmap")
 
 			base := strings.ToLower(strings.Join([]string{s.Name, index, part.Condition}, "\x00"))
-			repeat := 0
-			for _, other := range parts {
-				if strings.HasPrefix(other.ID, base+"\x00") {
-					repeat++
-				}
-			}
-			part.ID = base + "\x00" + strconv.Itoa(repeat)
+			part.ID = base + "\x00" + strconv.Itoa(counts[base])
+			counts[base]++
 			parts = append(parts, part)
 		}
 	}
 	return parts
 }
 
-// indexBindings lists the bindings that start a part. A binding deeper inside
-// an if with no draw since the last one swaps the model of the same part.
-func (d *Document) indexBindings(s modini.Span, resources map[string]Resource) []int {
-	var binds []int
-	for i := s.Header + 1; i < s.End; i++ {
-		key, value := KeyValue(d.text.Lines[i])
-		if key != "ib" {
+// A binding nested below the last binding without a draw in between swaps
+// the model of the same part. STFix can also target externally supplied buffers.
+func (d *Document) sectionParts(section *modini.CommandSection, resources map[string]Resource) []Part {
+	scopes := section.Scopes()
+	var parts []Part
+	for i := section.Header + 1; i < section.End; i++ {
+		key, value := KeyValue(d.Lines[i])
+		var last *Part
+		if len(parts) > 0 && i < parts[len(parts)-1].end {
+			last = &parts[len(parts)-1]
+		}
+		if key == "drawindexed" && last != nil {
+			last.draws = append(last.draws, i)
+		}
+		if key != "ib" || strings.EqualFold(value, "null") || strings.EqualFold(value, "none") {
 			continue
 		}
-		if _, ok := resources[strings.ToLower(value)]; !ok {
-			continue
-		}
-		if len(binds) > 0 {
-			last := binds[len(binds)-1]
-			drawn := slices.ContainsFunc(d.text.Lines[last:i], func(text string) bool {
-				key, _ := KeyValue(text)
-				return key == "drawindexed"
-			})
-			if !drawn && i < d.branchEnd(last, s.End) && d.depth(s.Header, i) > d.depth(s.Header, last) {
+		if resources != nil {
+			resource, ok := resources[strings.ToLower(value)]
+			if !ok {
 				continue
 			}
+			value = resource.Name
 		}
-		binds = append(binds, i)
+		scope := scopes.At(i)
+		if last != nil {
+			if len(last.draws) == 0 && scope.Depth > scopes.At(last.bind).Depth {
+				continue
+			}
+			last.end = i
+		}
+		if len(parts) > 0 {
+			parts[len(parts)-1].shared = true
+		}
+		parts = append(parts, Part{
+			Section: section.Name, Line: i + 1, Index: value,
+			section: section, scopes: scopes, top: d.partTop(scope.Line, i), bind: i, end: scope.End,
+		})
 	}
-	return binds
+	return parts
 }
 
 // partTop finds where the part's own lines begin, since some INIs bind the
@@ -266,7 +177,7 @@ func (d *Document) partTop(start, bind int) int {
 	top := bind
 	previous := ""
 	for top-1 > start {
-		text := d.text.Lines[top-1]
+		text := d.Lines[top-1]
 		previous, _ = KeyValue(text)
 		if control(text) != modini.ControlNone || previous == "ib" || previous == "drawindexed" {
 			break
@@ -274,7 +185,7 @@ func (d *Document) partTop(start, bind int) int {
 		top--
 	}
 	if previous == "drawindexed" {
-		for top < bind && resetRE.MatchString(d.text.Lines[top]) {
+		for top < bind && resetRE.MatchString(d.Lines[top]) {
 			top++
 		}
 	}
@@ -285,7 +196,7 @@ func (d *Document) partTop(start, bind int) int {
 // one the part binds, else one named after the part.
 func (d *Document) partTexture(p Part, resources map[string]Resource, word string) string {
 	seen := map[string]bool{}
-	for _, text := range d.text.Lines[p.top:p.end] {
+	for _, text := range d.Lines[p.top:p.end] {
 		key, value := KeyValue(text)
 		number, ok := strings.CutPrefix(key, "ps-t")
 		if slot, err := strconv.Atoi(number); !ok || err != nil || slot >= maxTextureSlot || seen[key] {
@@ -343,7 +254,7 @@ func (d *Document) Part(id string) (Part, bool) {
 const maxTextureSlot = 60
 
 func (d *Document) bindsTexture(p Part, resources map[string]Resource, word string) bool {
-	for _, text := range d.text.Lines[p.top:p.end] {
+	for _, text := range d.Lines[p.top:p.end] {
 		key, value := KeyValue(text)
 		number, ok := strings.CutPrefix(key, "ps-t")
 		if slot, err := strconv.Atoi(number); !ok || err != nil || slot >= maxTextureSlot {
@@ -375,7 +286,7 @@ func (d *Document) Draws() []Part {
 			continue
 		}
 		for n, line := range part.draws {
-			draw, ok := parseDraw(d.text.Lines[line])
+			draw, ok := parseDraw(d.Lines[line])
 			if !ok {
 				continue
 			}
@@ -384,7 +295,7 @@ func (d *Document) Draws() []Part {
 			one.ID += "\x00" + strconv.Itoa(n)
 			one.Draw, one.Line, one.draws = &draw, line+1, []int{line}
 			one.only = len(part.draws) == 1
-			one.Condition = LineCondition(d.Lines()[:part.end], part.start, line)
+			one.Condition = LineCondition(part.scopes.At(line))
 			if len(part.draws) > 1 {
 				one.Label = d.drawLabel(part.bind, line)
 			}
@@ -417,7 +328,7 @@ func parseDraw(text string) (Draw, bool) {
 // drawLabel is the comment that names the draw, as many exporters write one.
 func (d *Document) drawLabel(bind, line int) string {
 	for i := line - 1; i > bind; i-- {
-		text := d.text.Lines[i]
+		text := d.Lines[i]
 		if isPreparation(text) || strings.TrimSpace(text) == "" || control(text) == modini.ControlIf {
 			continue
 		}
@@ -442,10 +353,10 @@ func (d *Document) FindDraw(id string) (Part, bool) {
 // PartLines returns the text of the part's lines and how many if blocks each
 // is nested in below the part itself.
 func (d *Document) PartLines(p Part) (texts []string, nested []int) {
-	base := d.depth(p.start, p.bind)
+	base := p.scopes.At(p.bind).Depth
 	for i := p.top; i < p.end; i++ {
-		texts = append(texts, d.text.Lines[i])
-		nested = append(nested, d.depth(p.start, i)-base)
+		texts = append(texts, d.Lines[i])
+		nested = append(nested, p.scopes.At(i).Depth-base)
 	}
 	return texts, nested
 }
@@ -455,40 +366,44 @@ func (d *Document) PartLines(p Part) (texts []string, nested []int) {
 func (d *Document) DropPartLines(p Part, drop []bool) {
 	for i := p.end - 1; i >= p.top; i-- {
 		if drop[i-p.top] {
-			d.text.DeleteLines(i, i+1)
+			d.DeleteLines(i, i+1)
 		}
 	}
 }
 
 // AppendSection adds a section at the end of the file.
 func (d *Document) AppendSection(name string, lines ...string) {
-	at := len(d.text.Lines)
-	for at > 0 && modini.StatementText(d.text.Lines[at-1]) == "" && !isComment(d.text.Lines[at-1]) {
+	at := len(d.Lines)
+	for at > 0 && modini.StatementText(d.Lines[at-1]) == "" && !isComment(d.Lines[at-1]) {
 		at--
 	}
-	d.text.InsertLines(at, append([]string{"", "[" + name + "]"}, lines...)...)
+	d.InsertLines(at, append([]string{"", "[" + name + "]"}, lines...)...)
 }
 
 // DropUnusedResource deletes a resource section that nothing names any more.
 func (d *Document) DropUnusedResource(name string) {
-	used := regexp.MustCompile(`(?i)=\s*(ref\s+|copy\s+)?` + regexp.QuoteMeta(name) + `\s*$`)
-	for _, text := range d.text.Lines {
-		if !isComment(text) && used.MatchString(text) {
+	for _, raw := range d.Lines {
+		_, value, ok := modini.AssignmentParts(raw)
+		if !ok {
+			continue
+		}
+		fields := strings.Fields(value)
+		if len(fields) > 0 && strings.EqualFold(fields[len(fields)-1], name) {
 			return
 		}
 	}
-	for s := range d.text.Sections() {
+	for s := range d.Sections() {
 		if !strings.EqualFold(s.Name, name) {
 			continue
 		}
 		start, end := s.Header, s.End
-		for end-1 > start && strings.TrimSpace(d.text.Lines[end-1]) == "" {
+		for end-1 > start && strings.TrimSpace(d.Lines[end-1]) == "" {
 			end--
 		}
-		if start > 0 && strings.TrimSpace(d.text.Lines[start-1]) == "" {
+		if start > 0 && strings.TrimSpace(d.Lines[start-1]) == "" {
 			start--
 		}
-		d.text.DeleteLines(start, end)
+		d.DeleteLines(start, end)
 		return
 	}
 }
@@ -512,18 +427,19 @@ func (d *Document) InsertPartLines(p Part, block []string, reset string) {
 	if len(p.draws) > 0 {
 		at = p.draws[0]
 		if p.shared && reset != "" {
-			after := p.draws[len(p.draws)-1] + 1
-			for after < p.end && trailResetRE.MatchString(d.text.Lines[after]) {
+			_, last := p.drawBounds(p.draws[len(p.draws)-1])
+			after := last + 1
+			for after < p.end && trailResetRE.MatchString(d.Lines[after]) {
 				after++
 			}
 			d.insert(after, p.bind, []string{reset})
 		}
-		for at-1 > p.bind && isPreparation(d.text.Lines[at-1]) {
+		for at-1 > p.bind && isPreparation(d.Lines[at-1]) {
 			at--
 		}
 	} else {
 		for at-1 > p.bind {
-			text := strings.TrimSpace(d.text.Lines[at-1])
+			text := strings.TrimSpace(d.Lines[at-1])
 			if text != "" && !strings.HasPrefix(text, ";") {
 				break
 			}
@@ -531,25 +447,38 @@ func (d *Document) InsertPartLines(p Part, block []string, reset string) {
 		}
 	}
 	for i := p.bind + 1; i < at; i++ {
-		if stfixCallRE.MatchString(d.text.Lines[i]) {
+		if stfixCallRE.MatchString(d.Lines[i]) {
 			at = i
 			break
 		}
 	}
 
-	base := d.depth(p.start, p.bind)
-	for at-1 > p.bind && d.depth(p.start, at) > base {
-		at--
+	if at < p.end {
+		at, _ = p.drawBounds(at)
 	}
 	d.insert(at, p.bind, block)
 }
 
+// A conditional draw must keep both the preparation and reset outside the
+// enclosing block so that every alternative uses the same effect.
+func (p Part) drawBounds(line int) (int, int) {
+	scope := p.scopes.At(line)
+	base := p.scopes.At(p.bind)
+	if scope.Depth <= base.Depth {
+		return line, line
+	}
+	for scope.Depth > base.Depth+1 {
+		scope = scope.Parent
+	}
+	return scope.Block.Line, scope.Block.End
+}
+
 // insert adds texts at a line with the indent of line like.
 func (d *Document) insert(at, like int, texts []string) {
-	indent := modini.LineIndent(d.text.Lines[like])
+	indent := modini.LineIndent(d.Lines[like])
 	indented := make([]string, len(texts))
 	for i, text := range texts {
 		indented[i] = indent + text
 	}
-	d.text.InsertLines(at, indented...)
+	d.InsertLines(at, indented...)
 }

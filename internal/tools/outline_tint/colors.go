@@ -2,6 +2,7 @@ package outlinetint
 
 import (
 	"cmp"
+	"context"
 	"fmt"
 	"image"
 	"math"
@@ -25,22 +26,22 @@ type rgb = [3]uint8
 // partColors returns the colors the part shows most, the most used first. It
 // samples the diffuse where the part's triangles map to it, so texture areas
 // no model uses do not count.
-func partColors(dir string, doc *gimifx.Document, part gimifx.Part) ([]rgb, error) {
+func partColors(ctx context.Context, dir string, doc *gimifx.Document, part gimifx.Part) ([]rgb, error) {
 	resources := doc.Resources()
 	diffuse, ok := resources[strings.ToLower(part.Diffuse)]
 	if !ok {
 		return nil, nil
 	}
-	path, err := gimifx.ResourcePath(dir, diffuse)
+	path, err := gimifx.ResourcePath(dir, diffuse.Values["filename"])
 	if err != nil {
 		return nil, err
 	}
-	texture, err := gimifx.ReadTexture(path, minTextureSide)
+	texture, err := gimifx.ReadTexture(ctx, path, minTextureSide)
 	if err != nil {
 		return nil, fmt.Errorf("read diffuse %q: %w", path, err)
 	}
 
-	samples := sampleModel(dir, doc, part, texture)
+	samples := sampleModel(ctx, dir, doc, part, texture)
 	if len(samples) == 0 {
 		bounds := texture.Bounds()
 		for y := range sampleGrid {
@@ -60,8 +61,8 @@ func pixel(texture *image.NRGBA, x, y int) rgb {
 // sampleModel reads the diffuse across the part's triangles in proportion to
 // their UV area. It returns nothing when the buffers cannot be read, which
 // only costs the preview its precision.
-func sampleModel(dir string, doc *gimifx.Document, part gimifx.Part, texture *image.NRGBA) []rgb {
-	mesh, err := gimifx.ReadMesh(dir, doc, part, false)
+func sampleModel(ctx context.Context, dir string, doc *gimifx.Document, part gimifx.Part, texture *image.NRGBA) []rgb {
+	mesh, err := gimifx.ReadMesh(ctx, dir, doc, part, false)
 	if err != nil {
 		return nil
 	}

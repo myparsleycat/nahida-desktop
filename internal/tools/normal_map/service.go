@@ -4,17 +4,16 @@
 package normalmap
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"image"
-	"image/png"
 	"io/fs"
 	"os"
 	"strings"
 
 	"nahida.live/desktop/internal/infra"
 	"nahida.live/desktop/internal/modruntime"
+	"nahida.live/desktop/internal/platform"
 	gimifx "nahida.live/desktop/internal/tools/gimi_fx"
 )
 
@@ -82,20 +81,19 @@ func (s *Service) Inspect(ctx context.Context, modPath string) (Inspection, erro
 	err := s.workspace.Run(ctx, gimifx.Request{
 		Tool: diagnosticWhere, Operation: "inspect-normal-map", ModPath: modPath, Runtime: gimifx.RuntimeNormalFX,
 	}, func(m *gimifx.Mod) (err error) {
-		inspection, err = inspect(m)
+		inspection, err = inspect(ctx, m)
 		return err
 	})
 	return inspection, err
 }
 
-// Preview returns the normal map the settings give the part as a PNG.
-func (s *Service) Preview(ctx context.Context, modPath, file, partID string, settings Settings) ([]byte, error) {
-	var out bytes.Buffer
+func (s *Service) Preview(ctx context.Context, modPath, file, partID string, settings Settings) (*image.NRGBA, error) {
+	var normal *image.NRGBA
 	err := s.workspace.Run(ctx, gimifx.Request{
 		Tool: diagnosticWhere, Operation: "preview-normal-map", ModPath: modPath,
 	}, func(m *gimifx.Mod) error {
 		m.At("generate", "file", file)
-		ini, err := m.LoadINI(file)
+		ini, err := m.LoadINI(ctx, file)
 		if err != nil {
 			return err
 		}
@@ -103,13 +101,10 @@ func (s *Service) Preview(ctx context.Context, modPath, file, partID string, set
 		if !ok {
 			return infra.ContractError(gimifx.ErrorStale + ":" + file)
 		}
-		normal, err := fromPart(ini, part, settings, previewSide)
-		if err != nil {
-			return err
-		}
-		return png.Encode(&out, normal)
+		normal, err = fromPart(ctx, ini, part, settings, previewSide)
+		return err
 	})
-	return out.Bytes(), err
+	return normal, err
 }
 
 func (s *Service) Apply(ctx context.Context, input ApplyInput) (Inspection, error) {
@@ -129,10 +124,10 @@ func (s *Service) Apply(ctx context.Context, input ApplyInput) (Inspection, erro
 		if err != nil {
 			return err
 		}
-		if err := m.Commit(writes); err != nil {
+		if err := m.Commit(ctx, writes); err != nil {
 			return err
 		}
-		inspection, err = inspect(m)
+		inspection, err = inspect(ctx, m)
 		return err
 	})
 	return inspection, err
@@ -152,13 +147,14 @@ func edit(ctx context.Context, m *gimifx.Mod, input ApplyInput) ([]gimifx.Write,
 			return nil, err
 		}
 		m.At("edit", "file", change.Path)
-		ini := inis[change.Path]
+		key := platform.PathFoldKey(change.Path)
+		ini := inis[key]
 		if ini == nil {
 			var err error
-			if ini, err = m.LoadINI(change.Path); err != nil {
+			if ini, err = m.LoadINI(ctx, change.Path); err != nil {
 				return nil, err
 			}
-			inis[change.Path] = ini
+			inis[key] = ini
 			order = append(order, ini)
 		}
 		part, ok := ini.Doc.Part(change.PartID)
@@ -174,24 +170,34 @@ func edit(ctx context.Context, m *gimifx.Mod, input ApplyInput) ([]gimifx.Write,
 		if info.State == StateNative || info.State == StateNoDiffuse {
 			return nil, infra.ContractError(gimifx.ErrorStale + ":" + change.Path)
 		}
-		path, err := gimifx.ResourcePath(ini.Dir, gimifx.Resource{
-			Name: part.Name, Values: map[string]string{"filename": info.Map},
-		})
+		path, err := gimifx.ResourcePath(ini.Dir, info.Map)
 		if err != nil {
 			return nil, err
 		}
-		if (!info.Exists || input.Regenerate) && !made[strings.ToLower(path)] {
-			m.At("generate", "part", part.Name)
-			normal, err := fromPart(ini, part, input.Settings, 0)
+		outputKey := platform.PathFoldKey(path)
+		if (!info.Exists || input.Regenerate) && !made[outputKey] {
+			write, err := m.Snapshot(ctx, path)
 			if err != nil {
+				return nil, err
+			}
+			if !info.Exists && write.Before != nil {
+				return nil, infra.ContractError(gimifx.ErrorStale + ":" + path)
+			}
+			m.At("generate", "part", part.Name)
+			normal, err := fromPart(ctx, ini, part, input.Settings, 0)
+			if err != nil {
+				return nil, err
+			}
+			if err := ctx.Err(); err != nil {
 				return nil, err
 			}
 			data, err := gimifx.EncodeDDS(gimifx.FormatBC5, levels(normal))
 			if err != nil {
 				return nil, err
 			}
-			writes = append(writes, gimifx.Write{Path: path, Data: data})
-			made[strings.ToLower(path)] = true
+			write.Data = data
+			writes = append(writes, write)
+			made[outputKey] = true
 		}
 		connect(ini.Doc, change.PartID, info.Map)
 	}
@@ -201,9 +207,9 @@ func edit(ctx context.Context, m *gimifx.Mod, input ApplyInput) ([]gimifx.Write,
 	return writes, nil
 }
 
-func inspect(m *gimifx.Mod) (Inspection, error) {
+func inspect(ctx context.Context, m *gimifx.Mod) (Inspection, error) {
 	inspection := Inspection{ModPath: m.Root, Runtime: m.Runtime, Files: []File{}}
-	inis, err := m.LoadINIs()
+	inis, err := m.LoadINIs(ctx)
 	if err != nil {
 		return inspection, err
 	}
@@ -236,7 +242,7 @@ func partOf(ini *gimifx.INI, part gimifx.Part) Part {
 		out.State = StateNoDiffuse
 	default:
 		out.Map = mapFile(diffuse)
-		path, err := gimifx.ResourcePath(ini.Dir, gimifx.Resource{Values: map[string]string{"filename": out.Map}})
+		path, err := gimifx.ResourcePath(ini.Dir, out.Map)
 		if err == nil {
 			_, err = os.Stat(path)
 		}
@@ -246,13 +252,19 @@ func partOf(ini *gimifx.INI, part gimifx.Part) Part {
 }
 
 // fromPart generates the part's normal map, no larger than side when it is set.
-func fromPart(ini *gimifx.INI, part gimifx.Part, settings Settings, side int) (*image.NRGBA, error) {
+func fromPart(
+	ctx context.Context,
+	ini *gimifx.INI,
+	part gimifx.Part,
+	settings Settings,
+	side int,
+) (*image.NRGBA, error) {
 	resources := ini.Doc.Resources()
-	path, err := gimifx.ResourcePath(ini.Dir, resources[strings.ToLower(part.Diffuse)])
+	path, err := gimifx.ResourcePath(ini.Dir, resources[strings.ToLower(part.Diffuse)].Values["filename"])
 	if err != nil {
 		return nil, infra.ContractError(ErrorNoDiffuse + ":" + part.Name)
 	}
-	diffuse, err := gimifx.ReadTexture(path, 0)
+	diffuse, err := gimifx.ReadTexture(ctx, path, 0)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, infra.ContractError(ErrorNoDiffuse + ":" + part.Name)
 	}
@@ -267,10 +279,17 @@ func fromPart(ini *gimifx.INI, part gimifx.Part, settings Settings, side int) (*
 
 	// Without a lightmap there is no metal, which only costs detail.
 	var lightmap *image.NRGBA
-	if path, err := gimifx.ResourcePath(ini.Dir, resources[strings.ToLower(part.LightMap)]); err == nil {
-		if lightmap, err = gimifx.ReadTexture(path, 0); err == nil {
+	if path, err := gimifx.ResourcePath(
+		ini.Dir,
+		resources[strings.ToLower(part.LightMap)].Values["filename"],
+	); err == nil {
+		if lightmap, err = gimifx.ReadTexture(ctx, path, 0); err == nil {
 			lightmap = gimifx.Resize(lightmap, width, height)
 		}
 	}
-	return generate(diffuse, lightmap, usedTexels(ini.Dir, ini.Doc, part, width, height), settings), nil
+	used := usedTexels(ctx, ini.Dir, ini.Doc, part, width, height)
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return generate(diffuse, lightmap, used, settings), nil
 }

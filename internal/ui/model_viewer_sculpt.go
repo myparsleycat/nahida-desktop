@@ -166,12 +166,7 @@ func (v *sculptViewport) setColors(colors []float32) {
 
 func linearToSRGB8(value float32) byte {
 	c := min(max(float64(value), 0), 1)
-	if c <= 0.0031308 {
-		c *= 12.92
-	} else {
-		c = 1.055*math.Pow(c, 1/2.4) - 0.055
-	}
-	return byte(math.Round(c * 255))
+	return byte(math.Round(linearToSRGB(c) * 255))
 }
 
 func (v *sculptViewport) world() mat4 { return orientationMatrix(v.orientation) }

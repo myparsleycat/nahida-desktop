@@ -9,6 +9,7 @@ import (
 	"github.com/myparsleycat/fairy"
 	"github.com/myparsleycat/fairy/kit"
 
+	"nahida.live/desktop/internal/platform"
 	"nahida.live/desktop/internal/tools"
 	gimifx "nahida.live/desktop/internal/tools/gimi_fx"
 	glossmask "nahida.live/desktop/internal/tools/gloss_mask"
@@ -269,6 +270,7 @@ func (e *glossMaskEditor) step(from, to *[][]*glossmask.Layer) {
 }
 
 func (e *glossMaskEditor) undo() { e.step(&e.undos, &e.redos) }
+
 func (e *glossMaskEditor) redo() { e.step(&e.redos, &e.undos) }
 
 // selectArea adds an area to the current layer, or takes it out.
@@ -369,9 +371,9 @@ func (e *glossMaskEditor) remove() {
 				return
 			}
 			e.busy = true
-			target := e.target
+			target, sheet := e.target, e.sheet
 			e.run("remove", func(ctx context.Context, t *tools.Tools) (glossmask.Inspection, error) {
-				return t.GlossMaskRemove(ctx, target)
+				return t.GlossMaskRemove(ctx, target, sheet)
 			}, func() {
 				e.shell.toasts.Show(kit.ToastSuccess, T(gimiPrefix+"restored"), "")
 				e.open(target.Path, e.part)
@@ -396,7 +398,7 @@ func (e *glossMaskEditor) run(operation string,
 			e.inspection = &inspection
 			for _, file := range inspection.Files {
 				for _, part := range file.Parts {
-					if file.Path == e.target.Path && part.ID == e.target.PartID {
+					if platform.SamePathFold(file.Path, e.target.Path) && part.ID == e.target.PartID {
 						e.part = part
 					}
 				}

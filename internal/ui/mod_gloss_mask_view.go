@@ -215,9 +215,9 @@ func (e *glossMaskEditor) sidePanel(t *kit.Theme) *fairy.El {
 				e.sheet.Saved = nil
 			}, kit.Ghost, kit.Small, kit.Disabled(e.busy))))
 	}
-	body.Child(e.toolControls(t), kit.Separator(), e.layerList(t))
+	body.Child(e.toolControls(t), e.layerList(t))
 	if layer := e.layer(); layer != nil && layer.Fixed == nil {
-		body.Child(kit.Separator(), e.layerControls(layer))
+		body.Child(e.layerControls(layer))
 	}
 
 	footer := fairy.Col().Gap(8).Pad(12).Shrink(0).BorderEdges(1, 0, 0, 0, t.Border)
@@ -239,7 +239,8 @@ func (e *glossMaskEditor) partPicker() *fairy.El {
 	const separator = "\x01"
 	items := []kit.Item{}
 	parts := map[string]func(){}
-	for _, file := range e.inspection.Files {
+	byPath := func(f glossmask.File) string { return f.Path }
+	for _, file := range sortedByName(e.inspection.Files, byPath, e.shell.nameCompare()) {
 		for _, part := range file.Parts {
 			label := part.Name
 			for _, extra := range []string{part.Label, part.Condition} {
@@ -248,7 +249,7 @@ func (e *glossMaskEditor) partPicker() *fairy.El {
 				}
 			}
 			if part.Label == "" && part.Condition == "" {
-				label += " · " + T(outlineTintPrefix+"line", "line", part.Line)
+				label += " · " + T(gimiPrefix+"line", "line", part.Line)
 			}
 			if len(e.inspection.Files) > 1 {
 				label += " (" + file.Path + ")"
@@ -288,8 +289,16 @@ func (e *glossMaskEditor) toolControls(t *kit.Theme) *fairy.El {
 				func(value string) { e.pick.Material = value == "material" }))
 		}
 		box.Child(
-			liquidRange(T(glossMaskPrefix+"tolerance"), fmt.Sprintf("%.0f", e.pick.Tolerance), e.pick.Tolerance, 0, 80, 1,
-				false, func(v float64) { e.pick.Tolerance = v }),
+			liquidRange(
+				T(glossMaskPrefix+"tolerance"),
+				fmt.Sprintf("%.0f", e.pick.Tolerance),
+				e.pick.Tolerance,
+				0,
+				80,
+				1,
+				false,
+				func(v float64) { e.pick.Tolerance = v },
+			),
 			liquidCheck(e.pick.Connected, false, T(glossMaskPrefix+"connected"), "",
 				func(on bool) { e.pick.Connected = on }),
 			liquidCheck(e.pick.InIsland, false, T(glossMaskPrefix+"in_island"), "",
@@ -367,7 +376,7 @@ func (e *glossMaskEditor) layerList(t *kit.Theme) *fairy.El {
 		kit.IconButton(lucide.Trash, func() {
 			e.change(func() { e.layers = slices.Delete(slices.Clone(e.layers), e.current, e.current+1) })
 		}, kit.Small, kit.Tooltip(T("g.delete")), kit.Disabled(e.busy || last == 0)).Label(T("g.delete")),
-	).Gap(2).Align(fairy.Center)
+	).Gap(4).Align(fairy.Center)
 	return fairy.Col(tools, list).Gap(4)
 }
 

@@ -9,6 +9,7 @@ import (
 	"github.com/myparsleycat/fairy/kit"
 	"github.com/myparsleycat/fairy/motion"
 
+	"nahida.live/desktop/internal/infra"
 	"nahida.live/desktop/internal/modruntime"
 	"nahida.live/desktop/internal/tools"
 	gimifx "nahida.live/desktop/internal/tools/gimi_fx"
@@ -68,6 +69,13 @@ type gimiDraft struct {
 	cancel           context.CancelFunc
 }
 
+type gimiPartID struct{ path, part string }
+
+func (s *Shell) isGimiGame() bool {
+	game := s.gameConfig()
+	return game != nil && strings.EqualFold(deref(game.Importer), gimifx.Importer)
+}
+
 func (s *Shell) gimiToolItems(path, name string) []kit.MenuItem {
 	open := func(tool func() gimiTool) func() { return func() { s.openGimiTool(path, name, tool()) } }
 	return []kit.MenuItem{
@@ -81,7 +89,7 @@ func (s *Shell) gimiToolItems(path, name string) []kit.MenuItem {
 		},
 		{
 			Label: T(outlineTintPrefix + "title"), Icon: lucide.Palette,
-			OnClick: func() { s.openOutlineTint(path, name) },
+			OnClick: open(func() gimiTool { return &outlineTintTool{} }),
 		},
 		{
 			Label: T("page.tools.lightmap_blend.title"), Icon: lucide.Blend,
@@ -138,11 +146,10 @@ func (s *Shell) runGimi(d *gimiDraft, operation, done string,
 		defer cancel()
 		fairy.Go(func() { d.cancel = cancel })
 		show, err := change(ctx, s.deps.Tools)
-		canceled := ctx.Err() != nil
 		fairy.Go(func() {
 			d.busy, d.cancel = false, nil
 			if err != nil {
-				if !canceled {
+				if !infra.IsCancellationError(err) {
 					s.modError(err, d.tool.name()+"-"+operation, map[string]any{"path": d.modPath})
 					s.toasts.Show(kit.ToastError, gimiError(err), "")
 				}
@@ -186,7 +193,8 @@ func (s *Shell) gimiDialog(cx *fairy.Cx) {
 		body.Child(fairy.Text(T(prefix + "empty")).FontSize(14).Wrap())
 	default:
 		body.Child(d.tool.body(s, d))
-		if state := d.tool.runtime(); state != "" && state != modruntime.StateCurrent && state != modruntime.StateForeign {
+		if state := d.tool.runtime(); state != "" && state != modruntime.StateCurrent &&
+			state != modruntime.StateForeign {
 			body.Child(liquidHint(T(gimiPrefix + "install")))
 		}
 		actions = append(actions, d.tool.actions(s, d)...)
@@ -246,5 +254,5 @@ func gimiPartDetail(part gimifx.PartInfo) string {
 	if part.Condition != "" {
 		detail = append(detail, part.Condition)
 	}
-	return strings.Join(append(detail, T(outlineTintPrefix+"line", "line", part.Line)), " · ")
+	return strings.Join(append(detail, T(gimiPrefix+"line", "line", part.Line)), " · ")
 }

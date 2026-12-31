@@ -27,10 +27,13 @@ type faceHashTool struct {
 	selected   map[string]bool
 }
 
-func (*faceHashTool) name() string    { return "face_hash" }
-func (*faceHashTool) dirty() bool     { return false }
+func (*faceHashTool) name() string { return "face_hash" }
+
+func (*faceHashTool) dirty() bool { return false }
+
 func (*faceHashTool) runtime() string { return "" }
-func (f *faceHashTool) empty() bool   { return f.inspection.Faces == 0 }
+
+func (f *faceHashTool) empty() bool { return f.inspection.Faces == 0 }
 
 func (f *faceHashTool) inspect(ctx context.Context, t *tools.Tools, modPath string) (func(), error) {
 	inspection, err := t.FaceHashInspect(ctx, modPath)
@@ -79,10 +82,13 @@ type mipmapTool struct {
 	done, total int
 }
 
-func (*mipmapTool) name() string    { return "mipmaps" }
-func (*mipmapTool) dirty() bool     { return false }
+func (*mipmapTool) name() string { return "mipmaps" }
+
+func (*mipmapTool) dirty() bool { return false }
+
 func (*mipmapTool) runtime() string { return "" }
-func (m *mipmapTool) empty() bool   { return len(m.inspection.Textures) == 0 }
+
+func (m *mipmapTool) empty() bool { return len(m.inspection.Textures) == 0 }
 
 func (m *mipmapTool) inspect(ctx context.Context, t *tools.Tools, modPath string) (func(), error) {
 	inspection, err := t.MipmapsInspect(ctx, modPath)
@@ -149,10 +155,13 @@ type stfixLinkTool struct {
 	selected   map[string]bool
 }
 
-func (*stfixLinkTool) name() string      { return "stfix_link" }
-func (*stfixLinkTool) dirty() bool       { return false }
+func (*stfixLinkTool) name() string { return "stfix_link" }
+
+func (*stfixLinkTool) dirty() bool { return false }
+
 func (l *stfixLinkTool) runtime() string { return l.inspection.Runtime.State }
-func (l *stfixLinkTool) empty() bool     { return len(l.inspection.Files) == 0 }
+
+func (l *stfixLinkTool) empty() bool { return len(l.inspection.Files) == 0 }
 
 func (l *stfixLinkTool) inspect(ctx context.Context, t *tools.Tools, modPath string) (func(), error) {
 	inspection, err := t.STFixLinkInspect(ctx, modPath)
@@ -192,10 +201,15 @@ func (l *stfixLinkTool) actions(s *Shell, d *gimiDraft) []*fairy.El {
 		return files
 	}
 	run := func(action stfixlink.Action, files []string) {
-		s.runGimi(d, string(action), T(gimiPrefix+"applied"), func(ctx context.Context, t *tools.Tools) (func(), error) {
-			inspection, err := t.STFixLinkApply(ctx, d.modPath, action, files)
-			return func() { l.show(inspection) }, err
-		})
+		s.runGimi(
+			d,
+			string(action),
+			T(gimiPrefix+"applied"),
+			func(ctx context.Context, t *tools.Tools) (func(), error) {
+				inspection, err := t.STFixLinkApply(ctx, d.modPath, action, files)
+				return func() { l.show(inspection) }, err
+			},
+		)
 	}
 	button := func(action stfixlink.Action, files []string, onClick func(), options ...kit.Option) *fairy.El {
 		return kit.Button(T(stfixLinkPrefix+string(action)), onClick,

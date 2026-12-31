@@ -21,6 +21,9 @@ type Sheet struct {
 	// something else since, so Layers shows the edited mask.
 	Saved []*Layer
 
+	// Edits are based on the mask and layer bytes last opened or saved by this editor.
+	sources map[string][]byte
+
 	// triangles holds the triangle of each texel and islands the connected
 	// piece of each triangle.
 	triangles []int32

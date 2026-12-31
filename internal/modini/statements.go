@@ -20,7 +20,8 @@ type Statement struct {
 }
 
 type Branch struct {
-	Line int
+	// End is the next branch header or the closing endif, excluded from Body.
+	Line, End int
 	// Cond is empty for an else branch.
 	Cond   string
 	IsElse bool
@@ -43,15 +44,63 @@ func (s *Statement) Value() string {
 type CommandSection struct {
 	Span
 	// Body is nil for an empty section or unbalanced control flow.
-	Body []*Statement
+	Body       []*Statement
+	Unbalanced bool
+}
+
+func (d *Document) Commands(span Span) *CommandSection {
+	body, ok := parseStatements(d, span.Header+1, span.End)
+	return &CommandSection{Span: span, Body: body, Unbalanced: !ok}
 }
 
 func (d *Document) CommandSections() []*CommandSection {
 	var sections []*CommandSection
 	for span := range d.Sections() {
-		sections = append(sections, &CommandSection{Span: span, Body: parseStatements(d, span.Header+1, span.End)})
+		sections = append(sections, d.Commands(span))
 	}
 	return sections
+}
+
+// CommandScope covers a branch body, including its comments and blank lines.
+// The outermost scope covers the section and has no enclosing if.
+type CommandScope struct {
+	*Branch
+	Block  *Statement
+	Parent *CommandScope
+	Depth  int
+}
+
+type LineScopes struct {
+	header int
+	lines  []*CommandScope
+}
+
+func (s LineScopes) At(line int) *CommandScope { return s.lines[line-s.header] }
+
+// Scopes indexes source lines in one pass. Control lines belong to the scope
+// containing the entire if, so an edit there cannot split one of its branches.
+func (s *CommandSection) Scopes() LineScopes {
+	index := LineScopes{header: s.Header, lines: make([]*CommandScope, s.End-s.Header)}
+	var visit func(*CommandScope)
+	visit = func(scope *CommandScope) {
+		at := scope.Line + 1
+		for _, stmt := range scope.Body {
+			for _, branch := range stmt.Branches {
+				for ; at <= branch.Line; at++ {
+					index.lines[at-s.Header] = scope
+				}
+				visit(&CommandScope{Branch: branch, Block: stmt, Parent: scope, Depth: scope.Depth + 1})
+				at = branch.End
+			}
+		}
+		for ; at < scope.End; at++ {
+			index.lines[at-s.Header] = scope
+		}
+	}
+	root := &CommandScope{Branch: &Branch{Line: s.Header, End: s.End, Body: s.Body}}
+	index.lines[0] = root
+	visit(root)
+	return index
 }
 
 type ControlWord int
@@ -100,7 +149,7 @@ func Control(text string) (ControlWord, string) {
 	return ControlNone, ""
 }
 
-func parseStatements(doc *Document, start, end int) []*Statement {
+func parseStatements(doc *Document, start, end int) ([]*Statement, bool) {
 	var root []*Statement
 	body := &root
 	type frame struct {
@@ -123,31 +172,34 @@ func parseStatements(doc *Document, start, end int) []*Statement {
 			body = &branch.Body
 		case ControlElif, ControlElse:
 			if len(stack) == 0 {
-				return nil
+				return nil, false
 			}
 			block := stack[len(stack)-1].block
-			if block.Branches[len(block.Branches)-1].IsElse {
-				return nil
+			last := block.Branches[len(block.Branches)-1]
+			if last.IsElse {
+				return nil, false
 			}
+			last.End = i
 			branch := &Branch{Line: i, Cond: condition, IsElse: word == ControlElse}
 			block.Branches = append(block.Branches, branch)
 			body = &branch.Body
 		case ControlEndif:
 			if len(stack) == 0 {
-				return nil
+				return nil, false
 			}
 			top := stack[len(stack)-1]
 			stack = stack[:len(stack)-1]
 			top.block.End = i
+			top.block.Branches[len(top.block.Branches)-1].End = i
 			body = top.parent
 		default:
 			*body = append(*body, &Statement{Kind: StatementPlain, Line: i, Text: text})
 		}
 	}
 	if len(stack) != 0 {
-		return nil
+		return nil, false
 	}
-	return root
+	return root, true
 }
 
 // Walk calls visit for every statement, plain or if, depth first.

@@ -4,13 +4,12 @@ import (
 	"encoding/binary"
 	"fmt"
 	"hash/crc32"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
 
-	gimifx "nahida.live/desktop/internal/tools/gimi_fx"
+	"nahida.live/desktop/internal/modini"
 )
 
 const (
@@ -22,12 +21,6 @@ const (
 	faceStride               = 40
 
 	comment = "; Paired face hash: some screens use this one instead"
-)
-
-var (
-	hashRE   = regexp.MustCompile(`(?i)^(\s*hash\s*=\s*)([0-9a-f]{8})(\s*(?:;.*)?)$`)
-	actionRE = regexp.MustCompile(`(?i)^\s*(run|this|vb\d)\s*=`)
-	skipRE   = regexp.MustCompile(`(?i)^\s*handling\s*=\s*skip`)
 )
 
 // faceHashes is every hash a face part can have. Its vertex buffer is hashed
@@ -55,7 +48,7 @@ type Missing struct {
 }
 
 type faceSection struct {
-	gimifx.Section
+	modini.Span
 	hashLine int
 	hash     uint32
 }
@@ -63,23 +56,32 @@ type faceSection struct {
 // addPairs gives every face section without its pair a copy with the paired
 // hash. Sections that hide by vertex buffer are left out: hiding the pair as
 // well would hide interface parts. faces counts the face sections.
-func addPairs(doc *gimifx.Document) (missing []Missing, faces int) {
+func addPairs(doc *modini.Document) (missing []Missing, faces int) {
 	names, handled := map[string]bool{}, map[uint32]bool{}
 	var found []faceSection
-	for _, section := range doc.Sections() {
+	for section := range doc.Sections() {
 		names[strings.ToLower(section.Name)] = true
 		if !strings.HasPrefix(strings.ToLower(section.Name), "textureoverride") {
 			continue
 		}
-		face := faceSection{Section: section, hashLine: -1}
+		face := faceSection{Span: section, hashLine: -1}
 		acts, hides := false, false
-		for i, text := range section.Lines {
-			if match := hashRE.FindStringSubmatch(text); match != nil {
-				hash, _ := strconv.ParseUint(match[2], 16, 32)
-				face.hash, face.hashLine = uint32(hash), i
+		for i := section.Header + 1; i < section.End; i++ {
+			line := modini.ParseLine(doc.Lines[i])
+			key := strings.ToLower(line.Key)
+			switch key {
+			case "hash":
+				value := modini.WithoutInlineComment(line.Value)
+				if hash, err := strconv.ParseUint(value, 16, 32); err == nil && len(value) == 8 {
+					face.hash, face.hashLine = uint32(hash), i
+				}
+			case "run", "this":
+				acts = true
+			case "handling":
+				hides = hides || strings.EqualFold(modini.WithoutInlineComment(line.Value), "skip")
+			default:
+				acts = acts || len(key) == 3 && strings.HasPrefix(key, "vb") && key[2] >= '0' && key[2] <= '9'
 			}
-			acts = acts || actionRE.MatchString(text)
-			hides = hides || skipRE.MatchString(text)
 		}
 		if face.hashLine < 0 {
 			continue
@@ -102,32 +104,28 @@ func addPairs(doc *gimifx.Document) (missing []Missing, faces int) {
 		}
 		names[strings.ToLower(name)] = true
 
-		end := len(face.Lines)
-		for end > 0 && isBlankOrComment(face.Lines[end-1]) {
+		end := face.End
+		for end > face.Header+1 && modini.StatementText(doc.Lines[end-1]) == "" {
 			end--
 		}
 		block := []string{"", comment, "[" + name + "]"}
-		for i, text := range face.Lines[:end] {
-			match := hashRE.FindStringSubmatch(text)
+		for i := face.Header + 1; i < end; i++ {
+			raw := doc.Lines[i]
+			line := modini.ParseLine(raw)
 			switch {
 			case i == face.hashLine:
-				block = append(block, match[1]+formatHash(pair))
-			case match == nil && !isBlankOrComment(text):
-				block = append(block, text)
+				block = append(block, modini.LineIndent(raw)+"hash = "+formatHash(pair))
+			case line.Text != "" && !strings.EqualFold(line.Key, "hash"):
+				block = append(block, strings.TrimSuffix(raw, "\r"))
 			}
 		}
-		doc.InsertLines(face.Start+1+end, block...)
+		doc.InsertLines(end, block...)
 		missing = append(missing, Missing{
 			Section: face.Name, Hash: formatHash(face.hash), Pair: formatHash(pair),
 		})
 	}
 	slices.Reverse(missing)
 	return missing, len(found)
-}
-
-func isBlankOrComment(text string) bool {
-	text = strings.TrimSpace(text)
-	return text == "" || strings.HasPrefix(text, ";")
 }
 
 func formatHash(hash uint32) string { return fmt.Sprintf("%08x", hash) }

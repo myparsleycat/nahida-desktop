@@ -2,13 +2,10 @@ package gimifx
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
-	"fmt"
 	"image"
 	"image/draw"
-	"os"
-	"path/filepath"
-	"strings"
 
 	"github.com/myparsleycat/ddsutil"
 
@@ -25,20 +22,11 @@ const (
 	bytesPerRGBA = 4
 )
 
-// ResourcePath resolves the file of a resource, which must stay inside dir.
-func ResourcePath(dir string, resource Resource) (string, error) {
-	name := filepath.Clean(filepath.FromSlash(strings.ReplaceAll(resource.Values["filename"], `\`, "/")))
-	if resource.Values["filename"] == "" || !filepath.IsLocal(name) {
-		return "", fmt.Errorf("resource %s has no file inside the mod folder", resource.Name)
-	}
-	return filepath.Join(dir, name), nil
-}
-
 // ReadTexture decodes a texture. A smaller stored mipmap is read instead of
 // the full image when it still has minSide pixels on its longer side; 0 always
 // reads the full image.
-func ReadTexture(path string, minSide uint32) (*image.NRGBA, error) {
-	data, err := os.ReadFile(path)
+func ReadTexture(ctx context.Context, path string, minSide uint32) (*image.NRGBA, error) {
+	data, err := readFile(ctx, path)
 	if err != nil {
 		return nil, err
 	}

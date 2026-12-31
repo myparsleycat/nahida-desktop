@@ -2,13 +2,16 @@ package gimifx
 
 import (
 	"cmp"
+	"context"
 	"encoding/binary"
 	"errors"
 	"math"
-	"os"
 	"slices"
 	"strconv"
 	"strings"
+
+	"nahida.live/desktop/internal/meshfmt"
+	"nahida.live/desktop/internal/tools/modmesh"
 )
 
 const (
@@ -30,17 +33,26 @@ type Mesh struct {
 }
 
 // ReadMesh reads the triangles and UVs of a part, and its positions when asked.
-func ReadMesh(dir string, doc *Document, part Part, positions bool) (Mesh, error) {
+func ReadMesh(ctx context.Context, dir string, doc *Document, part Part, positions bool) (Mesh, error) {
 	resources := doc.Resources()
-	indices, err := readIndices(dir, resources[strings.ToLower(part.Index)])
+	index := resources[strings.ToLower(part.Index)]
+	data, err := readBuffer(ctx, dir, index)
+	if err != nil {
+		return Mesh{}, err
+	}
+	format := index.Values["format"]
+	if format == "" {
+		format = "R32_UINT"
+	}
+	indices, err := meshfmt.DecodeIndices(data, format)
 	if err != nil {
 		return Mesh{}, err
 	}
 	if draw := part.Draw; draw != nil && draw.Count >= 0 {
-		if draw.Start < 0 || draw.Start+draw.Count > len(indices) {
+		if draw.Start < 0 || draw.Count > len(indices)-draw.Start {
 			return Mesh{}, errNoBuffers
 		}
-		indices = slices.Clone(indices[draw.Start : draw.Start+draw.Count])
+		indices = indices[draw.Start : draw.Start+draw.Count]
 		for i := range indices {
 			indices[i] += uint32(draw.Base) //nolint:gosec // Checked against the vertex count below.
 		}
@@ -51,7 +63,7 @@ func ReadMesh(dir string, doc *Document, part Part, positions bool) (Mesh, error
 		return Mesh{}, errNoBuffers
 	}
 	mesh := Mesh{}
-	if mesh.UVs, err = readUVs(dir, texcoord, indices); err != nil {
+	if mesh.UVs, err = readUVs(ctx, dir, texcoord, indices); err != nil {
 		return Mesh{}, err
 	}
 	vertices := len(mesh.UVs)
@@ -60,10 +72,12 @@ func ReadMesh(dir string, doc *Document, part Part, positions bool) (Mesh, error
 		if !ok {
 			return Mesh{}, errNoBuffers
 		}
-		if mesh.Positions, err = readPositions(dir, position); err != nil {
+		if mesh.Positions, err = readPositions(ctx, dir, position); err != nil {
 			return Mesh{}, err
 		}
 		vertices = min(vertices, len(mesh.Positions))
+		mesh.Positions = mesh.Positions[:vertices]
+		mesh.UVs = mesh.UVs[:vertices]
 	}
 	for i := 0; i+2 < len(indices); i += 3 {
 		if int(max(indices[i], indices[i+1], indices[i+2])) < vertices {
@@ -76,12 +90,12 @@ func ReadMesh(dir string, doc *Document, part Part, positions bool) (Mesh, error
 	return mesh, nil
 }
 
-func readBuffer(dir string, resource Resource) ([]byte, error) {
-	path, err := ResourcePath(dir, resource)
+func readBuffer(ctx context.Context, dir string, resource Resource) ([]byte, error) {
+	path, err := modmesh.ResolveResource(dir, resource.Values["filename"])
 	if err != nil {
 		return nil, err
 	}
-	return os.ReadFile(path)
+	return readFile(ctx, path)
 }
 
 func bufferStride(resource Resource, fallback int) int {
@@ -91,61 +105,39 @@ func bufferStride(resource Resource, fallback int) int {
 	return fallback
 }
 
-func readIndices(dir string, resource Resource) ([]uint32, error) {
-	data, err := readBuffer(dir, resource)
+func readPositions(ctx context.Context, dir string, resource Resource) ([][3]float32, error) {
+	data, err := readBuffer(ctx, dir, resource)
 	if err != nil {
 		return nil, err
 	}
-	size := 4
-	if strings.Contains(strings.ToUpper(resource.Values["format"]), "R16") {
-		size = 2
-	}
-	indices := make([]uint32, len(data)/size)
-	for i := range indices {
-		if size == 2 {
-			indices[i] = uint32(binary.LittleEndian.Uint16(data[i*2:]))
-		} else {
-			indices[i] = binary.LittleEndian.Uint32(data[i*4:])
-		}
-	}
-	return indices, nil
-}
-
-func readPositions(dir string, resource Resource) ([][3]float32, error) {
-	data, err := readBuffer(dir, resource)
+	values, err := modmesh.ExtractPositions(data, bufferStride(resource, defaultPositionStride))
 	if err != nil {
 		return nil, err
 	}
-	stride := bufferStride(resource, defaultPositionStride)
-	if stride < 12 {
-		return nil, errNoBuffers
-	}
-	positions := make([][3]float32, len(data)/stride)
+	positions := make([][3]float32, len(values)/3)
 	for i := range positions {
-		for axis := range 3 {
-			positions[i][axis] = math.Float32frombits(binary.LittleEndian.Uint32(data[i*stride+axis*4:]))
-		}
+		positions[i] = [3]float32(values[i*3:])
 	}
 	return positions, nil
 }
 
 // readUVs reads UVs stored as two floats or, in some mods, two half floats.
 // The format is not in the INI, so the one that gives sane values wins.
-func readUVs(dir string, resource Resource, used []uint32) ([][2]float64, error) {
-	data, err := readBuffer(dir, resource)
+func readUVs(ctx context.Context, dir string, resource Resource, used []uint32) ([][2]float64, error) {
+	data, err := readBuffer(ctx, dir, resource)
 	if err != nil {
 		return nil, err
 	}
 	stride := bufferStride(resource, defaultTexcoordStride)
-	if stride < uvOffset+4 {
+	if stride < uvOffset+4 || len(data)%stride != 0 {
 		return nil, errNoBuffers
 	}
 	floats, halves := make([][2]float64, len(data)/stride), make([][2]float64, len(data)/stride)
 	for i := range halves {
 		at := data[i*stride+uvOffset:]
-		halves[i] = [2]float64{
-			halfFloat(binary.LittleEndian.Uint16(at)), halfFloat(binary.LittleEndian.Uint16(at[2:])),
-		}
+		u := meshfmt.HalfToFloat(binary.LittleEndian.Uint16(at))
+		v := meshfmt.HalfToFloat(binary.LittleEndian.Uint16(at[2:]))
+		halves[i] = [2]float64{float64(u), float64(v)}
 		if stride >= uvOffset+8 {
 			floats[i] = [2]float64{
 				float64(math.Float32frombits(binary.LittleEndian.Uint32(at))),
@@ -172,21 +164,6 @@ func readUVs(dir string, resource Resource, used []uint32) ([][2]float64, error)
 	return floats, nil
 }
 
-func halfFloat(bits uint16) float64 {
-	sign := 1.0
-	if bits&0x8000 != 0 {
-		sign = -1
-	}
-	exponent, fraction := int(bits>>10&0x1F), float64(bits&0x3FF)
-	switch exponent {
-	case 0:
-		return sign * math.Ldexp(fraction, -24)
-	case 0x1F:
-		return math.NaN()
-	}
-	return sign * math.Ldexp(1024+fraction, exponent-25)
-}
-
 // boundBuffers lists the vertex buffers a toggle mod binds under the condition,
 // which are the ones of the part drawn under it.
 func (d *Document) boundBuffers(condition string) map[string]bool {
@@ -194,13 +171,22 @@ func (d *Document) boundBuffers(condition string) map[string]bool {
 	if condition == "" {
 		return bound
 	}
-	for s := range d.text.Sections() {
+	for s := range d.Sections() {
 		if !strings.HasPrefix(strings.ToLower(s.Name), "commandlist") {
 			continue
 		}
+		section := d.Commands(s)
+		if section.Unbalanced {
+			continue
+		}
+		scopes := section.Scopes()
 		for i := s.Header + 1; i < s.End; i++ {
-			key, value := KeyValue(d.text.Lines[i])
-			if (key == "vb0" || key == "vb1") && strings.EqualFold(d.branchCondition(s.Header, i), condition) {
+			key, value := KeyValue(d.Lines[i])
+			if key != "vb0" && key != "vb1" {
+				continue
+			}
+			scope := scopes.At(i)
+			if strings.EqualFold(scope.Cond, condition) || strings.EqualFold(LineCondition(scope), condition) {
 				bound[strings.ToLower(value)] = true
 			}
 		}

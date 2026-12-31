@@ -33,7 +33,7 @@ func (s *Service) Inspect(ctx context.Context, modPath string) (Inspection, erro
 	err := s.workspace.Run(ctx, gimifx.Request{
 		Tool: diagnosticWhere, Operation: "inspect-face-hash", ModPath: modPath,
 	}, func(m *gimifx.Mod) (err error) {
-		inspection, err = inspect(m)
+		inspection, err = inspect(ctx, m)
 		return err
 	})
 	return inspection, err
@@ -48,34 +48,34 @@ func (s *Service) Apply(ctx context.Context, modPath string, files []string) (In
 		var writes []gimifx.Write
 		for _, rel := range files {
 			m.At("edit", "file", rel)
-			ini, err := m.LoadINI(rel)
+			ini, err := m.LoadINI(ctx, rel)
 			if err != nil {
 				return err
 			}
-			missing, _ := addPairs(ini.Doc)
+			missing, _ := addPairs(ini.Doc.Document)
 			if len(missing) == 0 {
 				return infra.ContractError(gimifx.ErrorStale + ":" + rel)
 			}
 			writes = append(writes, gimifx.WriteINI(ini, ini.Doc))
 		}
-		if err := m.Commit(writes); err != nil {
+		if err := m.Commit(ctx, writes); err != nil {
 			return err
 		}
 		var err error
-		inspection, err = inspect(m)
+		inspection, err = inspect(ctx, m)
 		return err
 	})
 	return inspection, err
 }
 
-func inspect(m *gimifx.Mod) (Inspection, error) {
+func inspect(ctx context.Context, m *gimifx.Mod) (Inspection, error) {
 	inspection := Inspection{ModPath: m.Root, Files: []File{}}
-	inis, err := m.LoadINIs()
+	inis, err := m.LoadINIs(ctx)
 	if err != nil {
 		return inspection, err
 	}
 	for _, ini := range inis {
-		missing, faces := addPairs(ini.Doc)
+		missing, faces := addPairs(ini.Doc.Document)
 		if faces > 0 {
 			inspection.Faces++
 		}

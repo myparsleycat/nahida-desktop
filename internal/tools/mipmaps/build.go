@@ -2,6 +2,7 @@ package mipmaps
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -214,7 +215,7 @@ func typical(values [4]float32, turn int) float32 {
 }
 
 // Add appends the missing levels to a texture without touching the full image.
-func Add(name string, data []byte) ([]byte, error) {
+func Add(ctx context.Context, name string, data []byte) ([]byte, error) {
 	h, err := readHeader(data)
 	if err != nil {
 		return nil, err
@@ -240,6 +241,9 @@ func Add(name string, data []byte) ([]byte, error) {
 	out := bytes.Clone(data)
 	levels := uint32(1)
 	for current := fromImage(full, gamma); current.width > 1 || current.height > 1; levels++ {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		current = current.half(texture == kindLightMap)
 		var encoded []byte
 		if texture == kindLightMap && format != gimifx.FormatBC5 {

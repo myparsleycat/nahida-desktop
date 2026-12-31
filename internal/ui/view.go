@@ -74,9 +74,6 @@ func (s *Shell) hasUnsavedChanges() bool {
 	if d := s.mods.outline; d != nil && d.dirty() {
 		return true
 	}
-	if d := s.mods.outlineTint; d != nil && d.dirty() {
-		return true
-	}
 	if d := s.mods.gimi; d != nil && (d.busy || d.tool.dirty()) || s.mods.glossMask.dirty() {
 		return true
 	}

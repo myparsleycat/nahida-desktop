@@ -169,7 +169,11 @@ func fit(block texels, first, count, bits int, weights []int) channelFit {
 			for index, weight := range weights {
 				sum := 0
 				for c := range count {
-					d := texel[first+c] - interpolate(expand(current.low[c], bits), expand(current.high[c], bits), weight)
+					d := texel[first+c] - interpolate(
+						expand(current.low[c], bits),
+						expand(current.high[c], bits),
+						weight,
+					)
 					sum += d * d
 				}
 				if sum < nearest {

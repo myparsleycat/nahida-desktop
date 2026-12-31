@@ -1,6 +1,7 @@
 package normalmap
 
 import (
+	"context"
 	"image"
 	"math"
 	"runtime"
@@ -290,9 +291,9 @@ func levels(full *image.NRGBA) []*image.NRGBA {
 
 // usedTexels marks the texture area the part shows, or all of it when the
 // buffers cannot be read.
-func usedTexels(dir string, doc *gimifx.Document, part gimifx.Part, width, height int) []bool {
+func usedTexels(ctx context.Context, dir string, doc *gimifx.Document, part gimifx.Part, width, height int) []bool {
 	used := make([]bool, width*height)
-	mesh, err := gimifx.ReadMesh(dir, doc, part, false)
+	mesh, err := gimifx.ReadMesh(ctx, dir, doc, part, false)
 	if err == nil {
 		covered := 0
 		for i, triangle := range mesh.Raster(width, height) {

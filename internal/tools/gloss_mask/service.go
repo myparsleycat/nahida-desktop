@@ -8,7 +8,6 @@ import (
 	"errors"
 	"image"
 	"io/fs"
-	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -16,6 +15,7 @@ import (
 
 	"nahida.live/desktop/internal/infra"
 	"nahida.live/desktop/internal/modruntime"
+	"nahida.live/desktop/internal/platform"
 	gimifx "nahida.live/desktop/internal/tools/gimi_fx"
 )
 
@@ -71,7 +71,7 @@ func (s *Service) Inspect(ctx context.Context, modPath string) (Inspection, erro
 	err := s.workspace.Run(ctx, gimifx.Request{
 		Tool: diagnosticWhere, Operation: "inspect-gloss-mask", ModPath: modPath, Runtime: gimifx.RuntimeStockingFX,
 	}, func(m *gimifx.Mod) (err error) {
-		inspection, err = inspect(m)
+		inspection, err = inspect(ctx, m)
 		return err
 	})
 	return inspection, err
@@ -83,11 +83,11 @@ func (s *Service) Open(ctx context.Context, target Target) (*Sheet, error) {
 	err := s.workspace.Run(ctx, gimifx.Request{
 		Tool: diagnosticWhere, Operation: "open-gloss-mask", ModPath: target.ModPath,
 	}, func(m *gimifx.Mod) error {
-		ini, part, err := load(m, target)
+		ini, part, err := load(ctx, m, target)
 		if err != nil {
 			return err
 		}
-		sheet, err = open(m, ini, part)
+		sheet, err = open(ctx, m, ini, part)
 		return err
 	})
 	return sheet, err
@@ -101,117 +101,157 @@ func (s *Service) Apply(ctx context.Context, target Target, sheet *Sheet, layers
 	if len(used) == 0 {
 		return Inspection{}, infra.ContractError(ErrorEmpty)
 	}
-	made := sheet.compose(used)
-	saved, err := saveLayers(layers, sheet.Width, sheet.Height)
-	if err != nil {
-		return Inspection{}, err
-	}
-	return s.edit(ctx, "apply-gloss-mask", target, true, func(ini *gimifx.INI, part gimifx.Part) ([]gimifx.Write, error) {
-		names := maskNames(ini.Doc, part)
-		mask, err := names.path(ini.Dir, names.mask)
-		if err != nil {
-			return nil, err
-		}
-		gloss, err := names.path(ini.Dir, names.gloss)
-		if err != nil {
-			return nil, err
-		}
-		binds := []gimifx.GlossMask{{Slot: slotMask, Resource: names.maskResource}, {Slot: slotSkin, Resource: names.maskResource}}
-		if made.line {
-			binds = append(binds, gimifx.GlossMask{Slot: slotLine, Resource: names.maskResource})
-		}
-		writes := []gimifx.Write{{Path: mask, Data: encodeMask(made.main)}, {Path: layersPath(mask), Data: saved}}
-		if made.gloss != nil {
-			writes = append(writes, gimifx.Write{Path: gloss, Data: encodeMask(made.gloss)})
-			binds = append(binds, gimifx.GlossMask{Slot: slotRound, Resource: names.glossResource})
-			if made.wet {
-				binds = append(binds, gimifx.GlossMask{Slot: slotWet, Resource: names.glossResource})
+	return s.edit(
+		ctx,
+		"apply-gloss-mask",
+		target,
+		sheet,
+		true,
+		func(m *gimifx.Mod, ini *gimifx.INI, part gimifx.Part) ([]gimifx.Write, error) {
+			names := maskNames(ini.Doc, part)
+			mask, gloss, err := names.paths(ini.Dir)
+			if err != nil {
+				return nil, err
 			}
-		} else {
-			writes = append(writes, gimifx.Write{Path: gloss})
-		}
+			maskWrite := sheet.write(mask)
+			layersWrite := sheet.write(layersPath(mask))
+			glossWrite := sheet.write(gloss)
 
-		targets := []string{part.ID}
-		resources := ini.Doc.Resources()
-		for _, other := range ini.Doc.Draws() {
-			if other.ID != part.ID && (boundMask(ini.Doc, other, slotMask) != "" &&
-				strings.EqualFold(boundMask(ini.Doc, other, slotMask), names.maskResource) ||
-				share && isTwin(ini.Doc, resources, part, other)) {
-				targets = append(targets, other.ID)
+			m.At("compose", "part", part.Name)
+			made := sheet.compose(used)
+			if err := ctx.Err(); err != nil {
+				return nil, err
 			}
-		}
-		note := describe(used)
-		for _, id := range targets {
-			ini.Doc.AddResource(names.maskResource, names.mask)
+			layersWrite.Data, err = saveLayers(layers, sheet.Width, sheet.Height)
+			if err != nil {
+				return nil, err
+			}
+			maskWrite.Data = encodeMask(made.main)
+			binds := []gimifx.GlossMask{
+				{Slot: slotMask, Resource: names.maskResource},
+				{Slot: slotSkin, Resource: names.maskResource},
+			}
+			if made.line {
+				binds = append(binds, gimifx.GlossMask{Slot: slotLine, Resource: names.maskResource})
+			}
+			writes := []gimifx.Write{maskWrite, layersWrite}
 			if made.gloss != nil {
-				ini.Doc.AddResource(names.glossResource, names.gloss)
+				glossWrite.Data = encodeMask(made.gloss)
+				binds = append(binds, gimifx.GlossMask{Slot: slotRound, Resource: names.glossResource})
+				if made.wet {
+					binds = append(binds, gimifx.GlossMask{Slot: slotWet, Resource: names.glossResource})
+				}
 			}
-			if draw, ok := ini.Doc.FindDraw(id); ok {
-				ini.Doc.SetGloss(draw, note, binds)
+			if made.gloss != nil || boundMask(ini.Doc, part, slotRound) != "" {
+				writes = append(writes, glossWrite)
 			}
-		}
-		return writes, nil
-	})
+
+			targets := []string{part.ID}
+			resources := ini.Doc.Resources()
+			for _, other := range ini.Doc.Draws() {
+				if other.ID != part.ID && (boundMask(ini.Doc, other, slotMask) != "" &&
+					strings.EqualFold(boundMask(ini.Doc, other, slotMask), names.maskResource) ||
+					share && isTwin(ini.Doc, resources, part, other)) {
+					targets = append(targets, other.ID)
+				}
+			}
+			note := describe(used)
+			for _, id := range targets {
+				ini.Doc.AddResource(names.maskResource, names.mask)
+				if made.gloss != nil {
+					ini.Doc.AddResource(names.glossResource, names.gloss)
+				}
+				if draw, ok := ini.Doc.FindDraw(id); ok {
+					ini.Doc.SetGloss(draw, note, binds)
+				}
+			}
+			return writes, nil
+		},
+	)
 }
 
 // Remove unbinds the masks of a draw and deletes the ones nothing else uses.
-func (s *Service) Remove(ctx context.Context, target Target) (Inspection, error) {
-	return s.edit(ctx, "remove-gloss-mask", target, false, func(ini *gimifx.INI, part gimifx.Part) ([]gimifx.Write, error) {
-		before := ini.Doc.Resources()
-		masks := ini.Doc.GlossMasks(part)
-		ini.Doc.SetGloss(part, "", nil)
-		after := ini.Doc.Resources()
-		var writes []gimifx.Write
-		for _, mask := range masks {
-			id := strings.ToLower(mask.Resource)
-			if _, kept := after[id]; kept {
-				continue
+func (s *Service) Remove(ctx context.Context, target Target, sheet *Sheet) (Inspection, error) {
+	return s.edit(
+		ctx,
+		"remove-gloss-mask",
+		target,
+		sheet,
+		false,
+		func(_ *gimifx.Mod, ini *gimifx.INI, part gimifx.Part) ([]gimifx.Write, error) {
+			before := ini.Doc.Resources()
+			masks := ini.Doc.GlossMasks(part)
+			ini.Doc.SetGloss(part, "", nil)
+			after := ini.Doc.Resources()
+			var writes []gimifx.Write
+			for _, mask := range masks {
+				id := strings.ToLower(mask.Resource)
+				if _, kept := after[id]; kept {
+					continue
+				}
+				path, err := gimifx.ResourcePath(ini.Dir, before[id].Values["filename"])
+				if err != nil ||
+					slices.ContainsFunc(
+						writes,
+						func(w gimifx.Write) bool { return platform.SamePathFold(w.Path, path) },
+					) {
+					continue
+				}
+				for _, name := range []string{path, layersPath(path)} {
+					if write := sheet.write(name); write.Before != nil {
+						writes = append(writes, write)
+					}
+				}
 			}
-			path, err := gimifx.ResourcePath(ini.Dir, before[id])
-			if err != nil || slices.ContainsFunc(writes, func(w gimifx.Write) bool { return w.Path == path }) {
-				continue
-			}
-			writes = append(writes, gimifx.Write{Path: path}, gimifx.Write{Path: layersPath(path)})
-		}
-		return writes, nil
-	})
+			return writes, nil
+		},
+	)
 }
 
-func (s *Service) edit(ctx context.Context, operation string, target Target, install bool,
-	change func(*gimifx.INI, gimifx.Part) ([]gimifx.Write, error),
+func (s *Sheet) write(path string) gimifx.Write {
+	return gimifx.Write{Path: path, Before: s.sources[platform.PathFoldKey(path)]}
+}
+
+func (s *Service) edit(ctx context.Context, operation string, target Target, sheet *Sheet, install bool,
+	change func(*gimifx.Mod, *gimifx.INI, gimifx.Part) ([]gimifx.Write, error),
 ) (Inspection, error) {
 	var inspection Inspection
 	err := s.workspace.Run(ctx, gimifx.Request{
 		Tool: diagnosticWhere, Operation: operation, ModPath: target.ModPath,
 		Runtime: gimifx.RuntimeStockingFX, Install: install,
 	}, func(m *gimifx.Mod) error {
-		ini, part, err := load(m, target)
+		ini, part, err := load(ctx, m, target)
 		if err != nil {
 			return err
 		}
-		writes, err := change(ini, part)
+		masks, err := change(m, ini, part)
 		if err != nil {
 			return err
 		}
-		// The INI comes last to be bound and first to be unbound, so it never
-		// names a missing mask.
-		if link := gimifx.WriteINI(ini, ini.Doc); install {
+
+		// Bind only after writing the masks and unbind before removing them.
+		link := gimifx.WriteINI(ini, ini.Doc)
+		writes := masks
+		if install {
 			writes = append(writes, link)
 		} else {
 			writes = append([]gimifx.Write{link}, writes...)
 		}
-		if err := m.Commit(writes); err != nil {
+		if err := m.Commit(ctx, writes); err != nil {
 			return err
 		}
-		inspection, err = inspect(m)
+		for _, write := range masks {
+			sheet.sources[platform.PathFoldKey(write.Path)] = write.Data
+		}
+		inspection, err = inspect(ctx, m)
 		return err
 	})
 	return inspection, err
 }
 
-func load(m *gimifx.Mod, target Target) (*gimifx.INI, gimifx.Part, error) {
+func load(ctx context.Context, m *gimifx.Mod, target Target) (*gimifx.INI, gimifx.Part, error) {
 	m.At("load", "file", target.Path)
-	ini, err := m.LoadINI(target.Path)
+	ini, err := m.LoadINI(ctx, target.Path)
 	if err != nil {
 		return nil, gimifx.Part{}, err
 	}
@@ -222,9 +262,9 @@ func load(m *gimifx.Mod, target Target) (*gimifx.INI, gimifx.Part, error) {
 	return ini, part, nil
 }
 
-func inspect(m *gimifx.Mod) (Inspection, error) {
+func inspect(ctx context.Context, m *gimifx.Mod) (Inspection, error) {
 	inspection := Inspection{ModPath: m.Root, Runtime: m.Runtime, Files: []File{}}
-	inis, err := m.LoadINIs()
+	inis, err := m.LoadINIs(ctx)
 	if err != nil {
 		return inspection, err
 	}
@@ -263,13 +303,13 @@ func boundMask(doc *gimifx.Document, part gimifx.Part, slot int) string {
 // so the same UV layout, which has no masks yet.
 func isTwin(doc *gimifx.Document, resources map[string]gimifx.Resource, part, other gimifx.Part) bool {
 	file := func(p gimifx.Part) string {
-		return strings.ToLower(resources[strings.ToLower(p.Diffuse)].Values["filename"])
+		return resources[strings.ToLower(p.Diffuse)].Values["filename"]
 	}
 	base := func(p gimifx.Part) string {
 		return strings.ToLower(strings.TrimSuffix(p.Name, filepath.Ext(p.Name)))
 	}
 	return part.Condition != "" && other.Condition != "" && !strings.EqualFold(part.Index, other.Index) &&
-		base(part) == base(other) && file(part) != "" && file(part) == file(other) &&
+		base(part) == base(other) && platform.SamePathFold(file(part), file(other)) &&
 		boundMask(doc, other, slotMask) == ""
 }
 
@@ -278,8 +318,13 @@ type names struct {
 	gloss, glossResource string
 }
 
-func (names) path(dir, file string) (string, error) {
-	return gimifx.ResourcePath(dir, gimifx.Resource{Values: map[string]string{"filename": file}})
+func (n names) paths(dir string) (mask, gloss string, err error) {
+	mask, err = gimifx.ResourcePath(dir, n.mask)
+	if err != nil {
+		return "", "", err
+	}
+	gloss, err = gimifx.ResourcePath(dir, n.gloss)
+	return mask, gloss, err
 }
 
 // maskNames keeps the names a draw already has. Several draws of one part
@@ -302,7 +347,10 @@ func maskNames(doc *gimifx.Document, part gimifx.Part) names {
 	}
 	stem := strings.ReplaceAll(strings.TrimSuffix(out.mask, filepath.Ext(out.mask)), maskSuffix, "")
 	out.gloss = stem + glossSuffix + ".dds"
-	out.glossResource = "Resource" + strings.TrimPrefix(strings.ReplaceAll(out.maskResource, maskSuffix, ""), "Resource") + glossSuffix
+	out.glossResource = "Resource" + strings.TrimPrefix(
+		strings.ReplaceAll(out.maskResource, maskSuffix, ""),
+		"Resource",
+	) + glossSuffix
 	if bound, ok := resources[strings.ToLower(boundMask(doc, part, slotRound))]; ok && bound.Values["filename"] != "" {
 		out.gloss, out.glossResource = bound.Values["filename"], bound.Name
 	}
@@ -321,21 +369,23 @@ func describe(layers []*Layer) string {
 	return "- " + strings.Join(titles, ", ")
 }
 
-func open(m *gimifx.Mod, ini *gimifx.INI, part gimifx.Part) (*Sheet, error) {
+func open(ctx context.Context, m *gimifx.Mod, ini *gimifx.INI, part gimifx.Part) (*Sheet, error) {
 	m.At("mesh", "part", part.Name)
-	mesh, err := gimifx.ReadMesh(ini.Dir, ini.Doc, part, true)
+	mesh, err := gimifx.ReadMesh(ctx, ini.Dir, ini.Doc, part, true)
 	if err != nil {
-		m.Warn(err)
-		return nil, infra.ContractError(ErrorMesh + ":" + part.Name)
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		return nil, infra.WithCause(infra.ContractError(ErrorMesh+":"+part.Name), err)
 	}
 	m.At("textures")
 	resources := ini.Doc.Resources()
 	read := func(name string) *image.NRGBA {
-		path, err := gimifx.ResourcePath(ini.Dir, resources[strings.ToLower(name)])
+		path, err := gimifx.ResourcePath(ini.Dir, resources[strings.ToLower(name)].Values["filename"])
 		if err != nil {
 			return nil
 		}
-		texture, err := gimifx.ReadTexture(path, maxMaskSide)
+		texture, err := gimifx.ReadTexture(ctx, path, maxMaskSide)
 		if err != nil {
 			if !errors.Is(err, fs.ErrNotExist) {
 				m.Warn(err)
@@ -363,17 +413,38 @@ func open(m *gimifx.Mod, ini *gimifx.INI, part gimifx.Part) (*Sheet, error) {
 	}
 	sheet.Diffuse, sheet.LightMap = fit(diffuse), fit(read(part.LightMap))
 
-	main, gloss := fit(read(boundMask(ini.Doc, part, slotMask))), fit(read(boundMask(ini.Doc, part, slotRound)))
+	maskPath, glossPath, err := maskNames(ini.Doc, part).paths(ini.Dir)
+	if err != nil {
+		return nil, err
+	}
+	sheet.sources = make(map[string][]byte)
+	for _, path := range []string{maskPath, glossPath, layersPath(maskPath)} {
+		file, err := m.Snapshot(ctx, path)
+		if err != nil {
+			return nil, err
+		}
+		sheet.sources[platform.PathFoldKey(path)] = file.Before
+	}
+	decode := func(path string, slot int) *image.NRGBA {
+		data := sheet.sources[platform.PathFoldKey(path)]
+		if data == nil || boundMask(ini.Doc, part, slot) == "" {
+			return nil
+		}
+		texture, err := gimifx.DecodeTexture(data, maxMaskSide)
+		if err != nil {
+			m.Warn(err)
+			return nil
+		}
+		return fit(texture)
+	}
+	main := decode(maskPath, slotMask)
 	if main == nil {
 		return sheet, nil
 	}
-	names := maskNames(ini.Doc, part)
-	if path, err := names.path(ini.Dir, names.mask); err == nil {
-		data, err := os.ReadFile(layersPath(path))
-		if err == nil {
-			sheet.Layers, err = loadLayers(data, width, height)
-		}
-		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+	gloss := decode(glossPath, slotRound)
+	if data := sheet.sources[platform.PathFoldKey(layersPath(maskPath))]; data != nil {
+		sheet.Layers, err = loadLayers(data, width, height)
+		if err != nil {
 			m.Warn(err)
 		}
 	}

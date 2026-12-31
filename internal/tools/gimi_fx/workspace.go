@@ -1,14 +1,13 @@
 package gimifx
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
-	"regexp"
-	"slices"
 	"strings"
 	"sync"
 
@@ -29,21 +28,17 @@ const (
 	operationPrefix = "gimi-fx-"
 )
 
-var disabledNameRE = regexp.MustCompile(`(?i)^disabled`)
-
 type WorkspaceOptions struct {
 	Log      *infra.Log
 	Runtimes *modruntime.Manager
 	Games    modruntime.GamePaths
 }
 
-// Workspace opens Genshin Impact mods for the tools that edit them, one at a
-// time.
 type Workspace struct {
 	log      *infra.Log
 	runtimes *modruntime.Manager
 	games    modruntime.GamePaths
-	mu       sync.Mutex
+	commitMu sync.Mutex
 }
 
 func NewWorkspace(opts WorkspaceOptions) *Workspace {
@@ -66,17 +61,18 @@ type Request struct {
 	Install bool
 }
 
-// Mod is a mod folder whose disk slot the workspace holds. Code working on it
-// must not take another.
 type Mod struct {
 	Root string
 	// Runtime is the state of the requested shader mod.
 	Runtime modruntime.Status
 
-	log    *infra.Log
-	tool   string
-	stage  string
-	fields map[string]any
+	workspace    *Workspace
+	physicalRoot string
+	modsRoot     string
+	install      string
+	tool         string
+	stage        string
+	fields       map[string]any
 }
 
 // At records what the operation is doing, for the diagnostics of a failure.
@@ -89,18 +85,20 @@ func (m *Mod) At(stage string, fields ...any) {
 
 // Warn logs a failure the operation works around.
 func (m *Mod) Warn(err error) {
-	if m.log != nil {
-		m.log.Warn(fmt.Sprintf("%s: %v", m.stage, err), m.tool)
+	if m.workspace.log != nil && !infra.IsCancellationError(err) {
+		m.workspace.log.Warn(fmt.Sprintf("%s: %v", m.stage, err), m.tool)
 	}
 }
 
 // Run opens the mod and runs action. A copy of the runtime installed by hand
 // serves the mod as well, so Install only adds the bundled one without it.
 func (w *Workspace) Run(ctx context.Context, req Request, action func(m *Mod) error) error {
-	m := &Mod{log: w.log, tool: req.Tool, stage: "resolve", fields: map[string]any{"modPath": req.ModPath}}
+	m := &Mod{workspace: w, tool: req.Tool, stage: "resolve", fields: map[string]any{"modPath": req.ModPath}}
 	err := w.run(ctx, req, m, action)
-	var contract infra.ContractError
-	if err == nil || infra.IsCancellationError(err) || errors.As(err, &contract) {
+	if err == nil || infra.IsCancellationError(err) {
+		return err
+	}
+	if _, ok := err.(infra.ContractError); ok { //nolint:errorlint // A wrapped contract can include a failed rollback.
 		return err
 	}
 	return infra.ReportError(w.log, err, req.Tool, infra.Diagnostic{
@@ -111,6 +109,9 @@ func (w *Workspace) Run(ctx context.Context, req Request, action func(m *Mod) er
 }
 
 func (w *Workspace) run(ctx context.Context, req Request, m *Mod, action func(m *Mod) error) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if w.games == nil {
 		return errors.New("gimi tools are not bound to a database")
 	}
@@ -121,33 +122,36 @@ func (w *Workspace) run(ctx context.Context, req Request, m *Mod, action func(m 
 	if !strings.EqualFold(location.Importer, Importer) {
 		return infra.ContractError(ErrorNotGIMI + ":" + location.Root)
 	}
-	m.Root = location.Root
-
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	if req.Runtime == "" {
-		release, err := diskio.AcquireDir(ctx, m.Root)
-		if err != nil {
+	m.Root, m.modsRoot = location.Root, location.ModsRoot
+	m.physicalRoot, err = platform.FinalPath(m.Root)
+	if err != nil {
+		return err
+	}
+	if req.Install {
+		m.install = req.Runtime
+	} else if req.Runtime != "" {
+		if err := m.useRuntime(ctx, req.Runtime, false); err != nil {
 			return err
 		}
-		defer release()
-		return action(m)
 	}
+	return action(m)
+}
 
-	if w.runtimes == nil {
+func (m *Mod) useRuntime(ctx context.Context, name string, install bool) error {
+	if m.workspace.runtimes == nil {
 		return errors.New("mod runtimes are unavailable")
 	}
-	m.At("runtime")
+	m.At("runtime", "name", name)
 	use := func(install bool) error {
-		return w.runtimes.Use(ctx, Importer, location.ModsRoot, req.Runtime, install,
+		return m.workspace.runtimes.Use(ctx, Importer, m.modsRoot, name, install,
 			func(_ string, status modruntime.Status) error {
 				m.Runtime = status
 				m.At("load", "runtime", status.State)
-				return action(m)
+				return nil
 			})
 	}
-	err = use(req.Install)
-	if req.Install && isForeign(err) {
+	err := use(install)
+	if install && isForeign(err) {
 		return use(false)
 	}
 	return err
@@ -160,21 +164,30 @@ func isForeign(err error) bool {
 
 // Files lists the files of the mod with the extension, relative to its folder,
 // leaving out DISABLED ones as the loader does.
-func (m *Mod) Files(extension string) ([]string, error) {
+func (m *Mod) Files(ctx context.Context, extension string) ([]string, error) {
+	release, err := diskio.AcquireDir(ctx, m.Root)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+
 	var files []string
-	err := filepath.WalkDir(m.Root, func(path string, entry fs.DirEntry, err error) error {
-		if path == m.Root {
-			return err
+	err = filepath.WalkDir(m.Root, func(path string, entry fs.DirEntry, err error) error {
+		if canceled := ctx.Err(); canceled != nil {
+			return canceled
 		}
 		if err != nil {
+			if platform.SamePathFold(path, m.Root) {
+				return err
+			}
 			if entry != nil && entry.IsDir() {
 				return filepath.SkipDir
 			}
 			return nil
 		}
 		switch {
-		case disabledNameRE.MatchString(entry.Name()):
-			if entry.IsDir() {
+		case strings.HasPrefix(strings.ToLower(entry.Name()), "disabled"):
+			if entry.IsDir() && !platform.SamePathFold(path, m.Root) {
 				return filepath.SkipDir
 			}
 		case entry.Type().IsRegular() && strings.EqualFold(filepath.Ext(path), extension):
@@ -198,32 +211,37 @@ type INI struct {
 	// names in the INI are relative to.
 	Rel, Dir string
 	Doc      *Document
+	original []byte
 }
 
-func (m *Mod) LoadINI(rel string) (*INI, error) {
-	path, err := m.path(rel, ".ini")
+func (m *Mod) LoadINI(ctx context.Context, rel string) (*INI, error) {
+	if !filepath.IsLocal(rel) || !strings.EqualFold(filepath.Ext(rel), ".ini") {
+		return nil, infra.ContractError(ErrorInvalid + ":" + rel)
+	}
+	path := filepath.Join(m.Root, rel)
+	if err := validateFile(m.Root, m.physicalRoot, path); err != nil {
+		return nil, err
+	}
+
+	data, err := modini.Read(ctx, path)
+	if errors.Is(err, modini.ErrUTF16) {
+		return nil, infra.ContractError(ErrorInvalid + ":" + rel)
+	}
 	if err != nil {
 		return nil, err
 	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return nil, fmt.Errorf("read %q: %w", path, err)
-	}
-	if modini.IsUTF16(data) {
-		return nil, infra.ContractError(ErrorInvalid + ":" + rel)
-	}
-	return &INI{Rel: rel, Dir: filepath.Dir(path), Doc: ParseDocument(data)}, nil
+	return &INI{Rel: rel, Dir: filepath.Dir(path), Doc: ParseDocument(data), original: data}, nil
 }
 
 // LoadINIs reads every INI file of the mod that the tools can edit.
-func (m *Mod) LoadINIs() ([]*INI, error) {
-	files, err := m.Files(".ini")
+func (m *Mod) LoadINIs(ctx context.Context) ([]*INI, error) {
+	files, err := m.Files(ctx, ".ini")
 	if err != nil {
 		return nil, err
 	}
 	var inis []*INI
 	for _, rel := range files {
-		ini, err := m.LoadINI(rel)
+		ini, err := m.LoadINI(ctx, rel)
 		var contract infra.ContractError
 		if errors.As(err, &contract) {
 			continue
@@ -236,68 +254,167 @@ func (m *Mod) LoadINIs() ([]*INI, error) {
 	return inis, nil
 }
 
-func (m *Mod) path(rel, extension string) (string, error) {
-	if !filepath.IsLocal(rel) || !strings.EqualFold(filepath.Ext(rel), extension) {
-		return "", infra.ContractError(ErrorInvalid + ":" + rel)
+func readFile(ctx context.Context, path string) ([]byte, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
-	return filepath.Join(m.Root, rel), nil
-}
-
-// Write replaces the file at Path, or removes it when Data is nil.
-type Write struct {
-	Path string
-	Data []byte
-}
-
-// WriteINI is the write of an edited document.
-func WriteINI(ini *INI, doc *Document) Write {
-	return Write{Path: filepath.Join(ini.Dir, filepath.Base(ini.Rel)), Data: doc.Bytes()}
-}
-
-// Commit makes the writes in order. When one fails, the files already written
-// get their earlier content back, so a mod is never left half edited.
-func (m *Mod) Commit(writes []Write) error {
-	type previous struct {
-		path   string
-		data   []byte
-		exists bool
+	release, err := diskio.Acquire(ctx, path)
+	if err != nil {
+		return nil, err
 	}
-	var done []previous
-	for _, write := range writes {
-		m.At("write", "file", write.Path)
-		data, err := os.ReadFile(write.Path)
-		before := previous{path: write.Path, data: data, exists: err == nil}
-		if err == nil || errors.Is(err, fs.ErrNotExist) {
-			err = replaceFile(write.Path, write.Data)
+	defer release()
+	return os.ReadFile(path)
+}
+
+func ResourcePath(dir, name string) (string, error) {
+	if !filepath.IsLocal(name) {
+		return "", infra.ContractError(ErrorInvalid + ":" + name)
+	}
+	root, err := platform.FinalPath(dir)
+	if err != nil {
+		return "", err
+	}
+	path := filepath.Join(dir, name)
+	return path, validateFile(dir, root, path)
+}
+
+func validateFile(root, physicalRoot, path string) error {
+	if !platform.SameOrChildPath(root, path) || platform.SamePathFold(root, path) {
+		return infra.ContractError(ErrorInvalid + ":" + path)
+	}
+
+	// Replacement acts on the parent entry even if the file itself links back into the mod.
+	for i, target := range []string{path, filepath.Dir(path)} {
+		physical, err := platform.PhysicalPath(target)
+		if err != nil {
+			return err
 		}
+		if !platform.SameOrChildPath(physicalRoot, physical) ||
+			i == 0 && platform.SamePathFold(physicalRoot, physical) {
+			return infra.AnnotateError(infra.ContractError(ErrorInvalid+":"+path), infra.Diagnostic{
+				Fields: map[string]any{"root": root, "file": path, "resolvedPath": physical},
+			})
+		}
+	}
+	return nil
+}
+
+// A nil Before means the file must be absent. A nil Data removes it.
+// An existing empty file has a non-nil, zero-length slice.
+type Write struct {
+	Path         string
+	Before, Data []byte
+}
+
+func WriteINI(ini *INI, doc *Document) Write {
+	return Write{Path: filepath.Join(ini.Dir, filepath.Base(ini.Rel)), Before: ini.original, Data: doc.Bytes()}
+}
+
+// Snapshot captures a destination before preparing its replacement.
+func (m *Mod) Snapshot(ctx context.Context, path string) (Write, error) {
+	if err := validateFile(m.Root, m.physicalRoot, path); err != nil {
+		return Write{}, err
+	}
+	data, err := readFile(ctx, path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return Write{Path: path}, nil
+	}
+	return Write{Path: path, Before: data}, err
+}
+
+// Commit serializes publication, leaving generation and encoding outside the lock.
+// Cancellation or a stale destination rolls back earlier changes in this batch.
+func (m *Mod) Commit(ctx context.Context, writes []Write) error {
+	m.workspace.commitMu.Lock()
+	defer m.workspace.commitMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if m.install != "" && len(writes) > 0 {
+		if err := m.useRuntime(ctx, m.install, true); err != nil {
+			return err
+		}
+	}
+
+	for i, write := range writes {
+		m.At("write", "file", write.Path)
+		err := m.replace(ctx, write)
 		if err == nil {
-			done = append(done, before)
 			continue
 		}
 
-		m.fields["rollback"] = "none"
-		for _, file := range slices.Backward(done) {
-			m.fields["rollback"] = "restored"
-			restore := file.data
-			if !file.exists {
-				restore = nil
+		rollbackCtx := context.WithoutCancel(ctx)
+		var failed []error
+		restored := 0
+		for j := i - 1; j >= 0; j-- {
+			undo := writes[j]
+			if undo.unchanged() {
+				continue
 			}
-			if rollbackErr := replaceFile(file.path, restore); rollbackErr != nil {
-				m.fields["rollback"] = "failed"
-				err = errors.Join(err, fmt.Errorf("roll back %q: %w", file.path, rollbackErr))
+			undo.Before, undo.Data = undo.Data, undo.Before
+			if rollbackErr := m.replace(rollbackCtx, undo); rollbackErr != nil {
+				failed = append(failed, fmt.Errorf("roll back %q: %w", undo.Path, rollbackErr))
+			} else {
+				restored++
 			}
+		}
+		m.fields["restoredFiles"] = restored
+		if len(failed) > 0 {
+			m.fields["rollback"] = "failed"
+			return errors.Join(append([]error{err}, failed...)...)
 		}
 		return err
 	}
 	return nil
 }
 
-func replaceFile(path string, data []byte) error {
-	if data == nil {
-		if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+func (w Write) unchanged() bool {
+	return (w.Before == nil) == (w.Data == nil) && bytes.Equal(w.Before, w.Data)
+}
+
+func (m *Mod) replace(ctx context.Context, write Write) error {
+	check := func(string) error {
+		if err := ctx.Err(); err != nil {
 			return err
 		}
-		return nil
+		if err := validateFile(m.Root, m.physicalRoot, write.Path); err != nil {
+			return err
+		}
+		current, err := os.ReadFile(write.Path)
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+		if (err == nil) != (write.Before != nil) || !bytes.Equal(current, write.Before) {
+			return infra.ContractError(ErrorStale + ":" + write.Path)
+		}
+		return ctx.Err()
 	}
-	return platform.WriteFileAtomicWithOptions(path, data, 0o600, platform.AtomicWriteOptions{})
+
+	unchanged := write.unchanged()
+	staging := write.Data != nil && !unchanged
+	if staging {
+		// Check before creating a temporary file, then recheck after staging.
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if err := validateFile(m.Root, m.physicalRoot, write.Path); err != nil {
+			return err
+		}
+	}
+	opts := platform.AtomicWriteOptions{BeforeReplace: check, IncludeReplacePath: true}
+	if staging && strings.EqualFold(filepath.Ext(write.Path), ".ini") {
+		return modini.SaveWithOptions(ctx, write.Path, write.Data, 0o600, opts)
+	}
+	release, err := diskio.Acquire(ctx, write.Path)
+	if err != nil {
+		return err
+	}
+	defer release()
+	if staging {
+		return platform.WriteFileAtomicWithOptions(write.Path, write.Data, 0o600, opts)
+	}
+	if err := check(""); err != nil || unchanged {
+		return err
+	}
+	return os.Remove(write.Path)
 }

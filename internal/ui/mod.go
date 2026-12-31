@@ -163,7 +163,6 @@ type modScreen struct {
 	fixInspections tools.FixInspectionSnapshot
 	pendingFix     *tools.FixInspectionRecord
 	outline        *outlineDraft
-	outlineTint    *outlineTintDraft
 	gimi           *gimiDraft
 	glossMask      *glossMaskEditor
 	// viewer is the model viewer dialog open on one mod.
@@ -339,7 +338,7 @@ func (s *Shell) canSelectRunningGame(selection uint64) bool {
 		m.pasteDraft == nil && m.openPreset == nil && m.presetDraft == nil && m.togglePresets == nil &&
 		m.classificationEditor == nil && m.gameDraft == nil && m.gameRename == nil && m.nteLaunch == nil &&
 		m.urlDownload == nil && m.lightbox == nil && m.conflict == nil && m.texture == nil &&
-		m.outline == nil && m.outlineTint == nil && m.gimi == nil && m.glossMask == nil && m.viewer == nil && !m.bulkBusy && len(m.busyPaths) == 0 &&
+		m.outline == nil && m.gimi == nil && m.glossMask == nil && m.viewer == nil && !m.bulkBusy && len(m.busyPaths) == 0 &&
 		tools.bodyShapeDialog == nil && tools.touchDialog == nil && tools.liquidDialog == nil &&
 		tools.computeAnimDialog == nil && tools.videoTextureDialog == nil
 }

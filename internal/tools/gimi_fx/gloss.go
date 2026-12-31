@@ -20,7 +20,7 @@ type GlossMask struct {
 func (d *Document) GlossMasks(p Part) []GlossMask {
 	var masks []GlossMask
 	for _, i := range d.glossLines(p) {
-		key, value := KeyValue(d.text.Lines[i])
+		key, value := KeyValue(d.Lines[i])
 		slot, err := strconv.Atoi(strings.TrimPrefix(key, "ps-t"))
 		if err == nil && !strings.EqualFold(value, "null") {
 			masks = append(masks, GlossMask{Slot: slot, Resource: value})
@@ -34,7 +34,7 @@ func isGloss(text string) bool { return isGlossBind(text) || glossResetRE.MatchS
 // glossLines finds the StockingFX lines of a draw: the ones around it, or all
 // of the part when nothing else is drawn there.
 func (d *Document) glossLines(p Part) []int {
-	lines := d.text.Lines
+	lines := d.Lines
 	var found []int
 	if p.Draw == nil || p.only {
 		for i := p.bind; i < p.end; i++ {
@@ -63,12 +63,12 @@ func (d *Document) SetGloss(p Part, note string, masks []GlossMask) {
 	if p.Draw != nil {
 		at = p.Draw.line
 	}
-	indent := modini.LineIndent(d.text.Lines[p.bind])
+	indent := modini.LineIndent(d.Lines[p.bind])
 	if p.Draw != nil {
-		indent = modini.LineIndent(d.text.Lines[at])
+		indent = modini.LineIndent(d.Lines[at])
 	}
 	for _, i := range slices.Backward(d.glossLines(p)) {
-		d.text.DeleteLines(i, i+1)
+		d.DeleteLines(i, i+1)
 		if i < at {
 			at--
 		}
@@ -81,18 +81,17 @@ func (d *Document) SetGloss(p Part, note string, masks []GlossMask) {
 			before, after = append(before, slot+" = "+mask.Resource), append(after, slot+" = null")
 		}
 		if p.Draw != nil {
-			d.text.InsertLines(at+1, after...)
+			d.InsertLines(at+1, after...)
 		} else {
-			for at-1 > p.bind && modini.StatementText(d.text.Lines[at-1]) == "" {
+			for at-1 > p.bind && modini.StatementText(d.Lines[at-1]) == "" {
 				at--
 			}
 		}
-		d.text.InsertLines(at, before...)
+		d.InsertLines(at, before...)
 	}
 	for _, mask := range old {
 		d.DropUnusedResource(mask.Resource)
 	}
-	d.SetLines(ReorderToolLines(d.Lines()))
 }
 
 // AddResource names a file unless a resource of the name exists.

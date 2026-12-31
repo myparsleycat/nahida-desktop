@@ -19,7 +19,7 @@ func TestRemoveRestoresTexture(t *testing.T) {
 	}
 	// Another tool may have marked the texture.
 	copy(original[markerAt:], "LMDT")
-	added, err := Add("BodyDiffuse.dds", original)
+	added, err := Add(t.Context(), "BodyDiffuse.dds", original)
 	if err != nil {
 		t.Fatal(err)
 	}

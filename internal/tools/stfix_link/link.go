@@ -12,52 +12,26 @@ import (
 
 var (
 	texfxRunRE     = regexp.MustCompile(`(?i)^\s*run\s*=\s*CommandList\\texfx\\\S+\s*$`)
-	transparencyRE = regexp.MustCompile(`(?i)^\s*(?:(?:pre|post)\s+)?run\s*=\s*CommandList\\texfx\\(?:T|Transparency)\b\S*\s*$`)
-	referenceRE    = regexp.MustCompile(`(?i)\\STFix\\`)
-	conditionRE    = regexp.MustCompile(`(?i)^\$\\STFix\\\w+\s*(==|!=)\s*(\d+)$`)
-	bindingRE      = regexp.MustCompile(`(?i)^\s*(ps-t\d+|ib|match_first_index)\s*=`)
-	oldLinkRE      = regexp.MustCompile(`(?i)^\s*if\s+\$\\STFix\\mode\s*==\s*0\s*$`)
-	oldPostRE      = regexp.MustCompile(`(?i)^\s*post\s+run\s*=\s*CommandList\\STFix\\PartPost\s*$`)
+	transparencyRE = regexp.MustCompile(
+		`(?i)^\s*(?:(?:pre|post)\s+)?run\s*=\s*CommandList\\texfx\\(?:T|Transparency)\b\S*\s*$`,
+	)
+	referenceRE = regexp.MustCompile(`(?i)\\STFix\\`)
+	conditionRE = regexp.MustCompile(`(?i)^\$\\STFix\\\w+\s*(==|!=)\s*(\d+)$`)
+	bindingRE   = regexp.MustCompile(`(?i)^\s*(ps-t\d+|ib|match_first_index)\s*=`)
+	oldLinkRE   = regexp.MustCompile(`(?i)^\s*if\s+\$\\STFix\\mode\s*==\s*0\s*$`)
+	oldPostRE   = regexp.MustCompile(`(?i)^\s*post\s+run\s*=\s*CommandList\\STFix\\PartPost\s*$`)
 
 	// errUnusualCondition reports STFix conditions the tool did not write.
 	errUnusualCondition = errors.New("unusual STFix condition")
 	errUnbalanced       = errors.New("if and endif do not match")
 )
 
-const mapSlot = "ps-t69"
+const (
+	mapSlot      = "ps-t69"
+	stfixEnabled = `if $\STFix\mode != 0`
+)
 
-type section struct {
-	name       string
-	start, end int
-}
-
-func sections(lines []string) []section {
-	var out []section
-	for i, text := range lines {
-		if name, ok := modini.SectionName(text); ok {
-			if len(out) > 0 {
-				out[len(out)-1].end = i
-			}
-			out = append(out, section{name: name, start: i, end: len(lines)})
-		}
-	}
-	return out
-}
-
-func (s section) is(prefix string) bool { return strings.HasPrefix(strings.ToLower(s.name), prefix) }
-
-func (s section) value(lines []string, key string) (string, bool) {
-	for _, text := range lines[s.start+1 : s.end] {
-		if found, value := gimifx.KeyValue(text); found == key {
-			return value, true
-		}
-	}
-	return "", false
-}
-
-// transparencyMap returns the map a line binds, or "" for any other line and
-// for one that clears the slot
-// or copies a resource, which belongs to an effect of the mod.
+// A cleared slot or a copy command belongs to the mod's own effects.
 func transparencyMap(text string) string {
 	key, value := gimifx.KeyValue(text)
 	if key != mapSlot || strings.EqualFold(value, "null") || strings.EqualFold(value, "resourcenull") ||
@@ -68,38 +42,38 @@ func transparencyMap(text string) string {
 }
 
 func references(text string) bool {
-	return !strings.HasPrefix(strings.TrimSpace(text), ";") && referenceRE.MatchString(text)
+	return referenceRE.MatchString(modini.StatementText(text))
 }
 
 // drawKey is the draw call of the game a section replaces.
 type drawKey struct{ hash, first string }
 
-func (s section) draw(lines []string) drawKey {
-	hash, _ := s.value(lines, "hash")
-	first, _ := s.value(lines, "match_first_index")
+func draw(doc *gimifx.Document, s modini.Span) drawKey {
+	hash, _ := doc.Value(s, "hash")
+	first, _ := doc.Value(s, "match_first_index")
 	return drawKey{hash: strings.ToLower(hash), first: first}
 }
 
 // backFaces lists the draws whose back faces the mod draws itself, through a
 // custom shader that culls the front.
-func backFaces(lines []string, all []section) map[drawKey]bool {
-	byName := map[string]section{}
+func backFaces(doc *gimifx.Document, all []modini.Span) map[drawKey]bool {
+	byName := map[string]modini.Span{}
 	for _, s := range all {
-		byName[strings.ToLower(s.name)] = s
+		byName[strings.ToLower(s.Name)] = s
 	}
 	found := map[drawKey]bool{}
 	for _, s := range all {
-		if !s.is("textureoverride") {
+		if !strings.EqualFold(modini.SectionPrefix(s.Name), "TextureOverride") {
 			continue
 		}
-		for _, text := range lines[s.start+1 : s.end] {
+		for _, text := range doc.Lines[s.Header+1 : s.End] {
 			key, value := gimifx.KeyValue(text)
 			shader, ok := byName[strings.ToLower(value)]
-			if key != "run" || !ok || !shader.is("customshader") {
+			if key != "run" || !ok || !strings.EqualFold(modini.SectionPrefix(shader.Name), "CustomShader") {
 				continue
 			}
-			if cull, _ := shader.value(lines, "cull"); strings.EqualFold(cull, "front") {
-				found[s.draw(lines)] = true
+			if cull, _ := doc.Value(shader, "cull"); strings.EqualFold(cull, "front") {
+				found[draw(doc, s)] = true
 			}
 		}
 	}
@@ -107,77 +81,85 @@ func backFaces(lines []string, all []section) map[drawKey]bool {
 }
 
 // lastCommand is the last line of the section that is not blank or a comment.
-func (s section) lastCommand(lines []string) int {
-	i := s.end - 1
-	for i > s.start && modini.StatementText(lines[i]) == "" {
+func lastCommand(lines []string, s modini.Span) int {
+	i := s.End - 1
+	for i > s.Header && modini.StatementText(lines[i]) == "" {
 		i--
 	}
 	return i
 }
 
 func calls(twoSided bool) []string {
-	out := []string{`if $\STFix\mode != 0`}
+	out := []string{stfixEnabled}
 	if twoSided {
 		out = append(out, `    $\STFix\twosided = 1`)
 	}
 	return append(out, `    run = CommandList\STFix\Part`, "endif", `post run = CommandList\STFix\PartPost`)
 }
 
-// change replaces count lines at a position.
-type change struct {
-	at, count int
-	lines     []string
-}
-
-// link connects every part with a transparency map to STFix. The calls go last
-// in the section, since STFix draws the part right there with everything the
-// section set before. TexFx keeps its call for when STFix is switched off.
-func link(lines []string) []string {
-	all := sections(lines)
-	inside := backFaces(lines, all)
-	var changes []change
+func link(doc *gimifx.Document) error {
+	lines := doc.Lines
+	all := slices.Collect(doc.Sections())
+	inside := backFaces(doc, all)
+	ed := modini.NewEditor(doc.Document)
 	hashes := map[string]bool{}
 	for _, s := range all {
-		if !s.is("textureoverride") || !slices.ContainsFunc(lines[s.start+1:s.end], func(text string) bool {
-			return transparencyMap(text) != ""
-		}) {
+		body := lines[s.Header+1 : s.End]
+		if !strings.EqualFold(modini.SectionPrefix(s.Name), "TextureOverride") || !slices.ContainsFunc(body, hasMap) {
 			continue
 		}
-		hashes[s.draw(lines).hash] = true
-		body := lines[s.start+1 : s.end]
+		section := doc.Commands(s)
+		if section.Unbalanced {
+			return errUnbalanced
+		}
+		key := draw(doc, s)
+		hashes[key.hash] = true
 		if slices.ContainsFunc(body, references) {
-			changes = append(changes, moveOldLink(lines, s)...)
+			moveOldLink(doc, ed, section)
 			continue
 		}
-		if at, ok := lastMatch(lines, s.start+1, s.end, texfxRunRE); ok {
-			changes = append(changes, guardTexFx(lines[at], at, "    "))
+		if at, ok := lastMatch(lines, s.Header+1, s.End, texfxRunRE); ok {
+			guardTexFx(ed, lines[at], at, "    ")
 		}
-		changes = append(changes, change{at: s.lastCommand(lines) + 1, lines: calls(inside[s.draw(lines)])})
+		doc.InsertSTFixCalls(ed, section, calls(inside[key]))
 	}
-	changes = append(changes, linkToggles(lines, all, inside, hashes)...)
+	if err := linkToggles(doc, ed, all, inside, hashes); err != nil {
+		return err
+	}
 
-	// A part of the same mesh without a map of its own would be drawn with the
-	// one of the part before it.
+	// A part of the same mesh without a map of its own must not inherit
+	// the previous part's transparency map.
 	for _, s := range all {
-		_, partial := s.value(lines, "match_first_index")
-		_, bound := s.value(lines, mapSlot)
-		if !s.is("textureoverride") || !partial || bound || !hashes[s.draw(lines).hash] {
+		if !strings.EqualFold(modini.SectionPrefix(s.Name), "TextureOverride") {
 			continue
 		}
-		if at, ok := lastMatch(lines, s.start+1, s.end, bindingRE); ok {
-			changes = append(changes, change{at: at + 1, lines: []string{mapSlot + " = null"}})
+		_, partial := doc.Value(s, "match_first_index")
+		_, bound := doc.Value(s, mapSlot)
+		if !partial || bound || !hashes[draw(doc, s).hash] {
+			continue
+		}
+		if at, ok := lastMatch(lines, s.Header+1, s.End, bindingRE); ok {
+			indent := modini.LineIndent(lines[at])
+			ed.InsertAfter(
+				at,
+				ed.Line(indent+stfixEnabled),
+				ed.Line(indent+"    "+mapSlot+" = null"),
+				ed.Line(indent+"endif"),
+			)
 		}
 	}
-	return gimifx.ReorderToolLines(applyChanges(lines, changes))
+	return applyLink(doc, ed)
 }
 
-func applyChanges(lines []string, changes []change) []string {
-	slices.SortStableFunc(changes, func(a, b change) int { return b.at - a.at })
-	lines = slices.Clone(lines)
-	for _, c := range changes {
-		lines = slices.Replace(lines, c.at, c.at+c.count, c.lines...)
+func hasMap(text string) bool { return transparencyMap(text) != "" }
+
+func applyLink(doc *gimifx.Document, ed *modini.Editor) error {
+	edited, err := ed.ApplyDocument()
+	if err != nil {
+		return err
 	}
-	return lines
+	doc.Document = edited
+	return nil
 }
 
 func lastMatch(lines []string, start, end int, pattern *regexp.Regexp) (int, bool) {
@@ -189,89 +171,100 @@ func lastMatch(lines []string, start, end int, pattern *regexp.Regexp) (int, boo
 	return 0, false
 }
 
-func guardTexFx(text string, at int, step string) change {
+func guardTexFx(ed *modini.Editor, text string, at int, step string) {
 	indent := modini.LineIndent(text)
-	return change{at: at, count: 1, lines: []string{
-		indent + `if $\STFix\mode == 0`, indent + step + strings.TrimSpace(text), indent + "endif",
-	}}
+	ed.SetLine(at, ed.Line(indent+`if $\STFix\mode == 0`), indent+step+text[len(indent):], ed.Line(indent+"endif"))
 }
 
-// moveOldLink turns a link of the tool's first versions, one if with both
-// calls in the middle of the section, into the present one.
-func moveOldLink(lines []string, s section) []change {
-	for i := s.start + 1; i < s.end; i++ {
-		if !oldLinkRE.MatchString(lines[i]) {
+// Early links put the TexFx and STFix calls in the two arms of one if.
+func moveOldLink(doc *gimifx.Document, ed *modini.Editor, s *modini.CommandSection) {
+	lines := doc.Lines
+	for _, stmt := range s.Body {
+		if len(stmt.Branches) != 2 || !stmt.Branches[1].IsElse || !oldLinkRE.MatchString(stmt.Text) {
 			continue
 		}
-		for _, size := range []int{6, 7} {
-			end := i + size
-			if end > s.end || !strings.EqualFold(strings.TrimSpace(lines[i+2]), "else") ||
-				!strings.EqualFold(strings.TrimSpace(lines[end-2]), "endif") || !oldPostRE.MatchString(lines[end-1]) {
-				continue
-			}
-			last := s.lastCommand(lines)
-			if last == end-1 {
-				return nil
-			}
-			indent := modini.LineIndent(lines[i])
-			return []change{
-				{at: i, count: size, lines: []string{indent + `if $\STFix\mode == 0`, lines[i+1], indent + "endif"}},
-				{at: last + 1, lines: calls(size == 7)},
-			}
+		first, other := stmt.Branches[0], stmt.Branches[1]
+		post := stmt.End + 1
+		if len(first.Body) != 1 || !texfxRunRE.MatchString(first.Body[0].Text) ||
+			len(other.Body) < 1 || len(other.Body) > 2 || post >= s.End || !oldPostRE.MatchString(lines[post]) {
+			continue
 		}
+		last := lastCommand(lines, s.Span)
+		if last == post {
+			return
+		}
+		ed.DropLines(other.Line, stmt.End-1)
+		ed.SetLine(post)
+		doc.InsertSTFixCalls(ed, s, calls(len(other.Body) == 2))
+		return
 	}
-	return nil
 }
 
 // linkToggles links the parts of a merged toggle mod, whose maps are bound in
 // the branches of a command list. The calls go last in the list, under the
 // conditions of the branches with a map.
-func linkToggles(lines []string, all []section, inside map[drawKey]bool, hashes map[string]bool) []change {
+func linkToggles(
+	doc *gimifx.Document,
+	ed *modini.Editor,
+	all []modini.Span,
+	inside map[drawKey]bool,
+	hashes map[string]bool,
+) error {
+	lines := doc.Lines
 	owners := map[string][]drawKey{}
 	for _, s := range all {
-		if !s.is("textureoverride") {
+		if !strings.EqualFold(modini.SectionPrefix(s.Name), "TextureOverride") {
 			continue
 		}
-		for _, text := range lines[s.start+1 : s.end] {
+		for _, text := range doc.Lines[s.Header+1 : s.End] {
 			key, value := gimifx.KeyValue(text)
-			if key == "run" && strings.HasPrefix(strings.ToLower(value), "commandlist") && !strings.Contains(value, `\`) {
+			if key == "run" && strings.EqualFold(modini.SectionPrefix(value), "CommandList") &&
+				!strings.Contains(value, `\`) {
 				list := strings.ToLower(value)
-				owners[list] = append(owners[list], s.draw(lines))
+				owners[list] = append(owners[list], draw(doc, s))
 			}
 		}
 	}
 
-	var changes []change
 	for _, s := range all {
-		keys := owners[strings.ToLower(s.name)]
-		if len(keys) == 0 {
+		keys := owners[strings.ToLower(s.Name)]
+		if len(keys) == 0 || !slices.ContainsFunc(lines[s.Header+1:s.End], hasMap) {
 			continue
 		}
-		var conditions []string
-		guarded := map[int]bool{}
-		linked := slices.ContainsFunc(lines[s.start+1:s.end], references)
-		for i := s.start + 1; i < s.end; i++ {
-			if transparencyMap(lines[i]) == "" {
+		section := doc.Commands(s)
+		if section.Unbalanced {
+			return errUnbalanced
+		}
+		for _, key := range keys {
+			hashes[key.hash] = true
+		}
+		if slices.ContainsFunc(lines[s.Header+1:s.End], references) {
+			continue
+		}
+
+		scopes := section.Scopes()
+		seen := map[*modini.CommandScope]bool{}
+		conditions := []string{}
+		for i := s.Header + 1; i < s.End; i++ {
+			if !hasMap(lines[i]) {
 				continue
 			}
-			for _, key := range keys {
-				hashes[key.hash] = true
+			scope := scopes.At(i)
+			if seen[scope] {
+				continue
 			}
-			if linked {
-				break
-			}
-			if condition := gimifx.LineCondition(lines, s.start, i); !slices.Contains(conditions, condition) {
+			seen[scope] = true
+			if condition := gimifx.LineCondition(scope); !slices.Contains(conditions, condition) {
 				conditions = append(conditions, condition)
 			}
-			start, end := gimifx.LineBranch(lines, s.start, s.end, i)
-			if at, ok := lastMatch(lines, start+1, end, texfxRunRE); ok && !guarded[at] {
-				guarded[at] = true
-				changes = append(changes, guardTexFx(lines[at], at, "\t"))
+			for _, stmt := range slices.Backward(scope.Body) {
+				if texfxRunRE.MatchString(stmt.Text) {
+					guardTexFx(ed, lines[stmt.Line], stmt.Line, "\t")
+					break
+				}
 			}
 		}
-		if len(conditions) == 0 {
-			continue
-		}
+
 		tail := calls(slices.ContainsFunc(keys, func(key drawKey) bool { return inside[key] }))
 		if !slices.Contains(conditions, "") {
 			wrapped := []string{"if (" + strings.Join(conditions, ") || (") + ")"}
@@ -281,110 +274,122 @@ func linkToggles(lines []string, all []section, inside map[drawKey]bool, hashes 
 			wrapped = append(wrapped, "endif", tail[len(tail)-1])
 			tail = wrapped
 		}
-		changes = append(changes, change{at: s.lastCommand(lines) + 1, lines: tail})
+		doc.SetRampResets(ed, section, false)
+		ed.InsertBlock(lastCommand(lines, s)+1, strings.Join(tail, "\n"))
 	}
-	return changes
+	return nil
 }
 
-// unlink removes every STFix call and what only guarded one, which leaves the
-// mod as it runs without STFix: with its original TexFx calls.
-func unlink(lines []string) ([]string, error) {
-	out, _, err := unlinkBlock(lines, 0, false)
-	return out, err
-}
-
-func isReference(text string) bool {
-	trimmed := strings.TrimSpace(text)
-	return references(text) || strings.HasPrefix(trimmed, ";") && strings.Contains(strings.ToLower(trimmed), "stfix")
-}
-
-type arm struct {
-	head  string
-	empty bool
-	body  []string
-}
-
-func unlinkBlock(lines []string, at int, nested bool) (out []string, end int, err error) {
-	for at < len(lines) {
-		text := lines[at]
-		word, _ := modini.Control(text)
-		if nested {
-			if _, ok := modini.SectionName(text); ok {
-				return nil, 0, errUnbalanced
+func unlink(doc *gimifx.Document) error {
+	// Restore resets before replacing an enclosing toggle as a whole.
+	if doc.UsesRampBlend() {
+		ed := modini.NewEditor(doc.Document)
+		for span := range doc.Sections() {
+			if !slices.ContainsFunc(doc.Lines[span.Header+1:span.End], references) {
+				continue
 			}
-			if word != modini.ControlNone && word != modini.ControlIf {
-				return out, at, nil
+			section := doc.Commands(span)
+			if section.Unbalanced {
+				return errUnbalanced
 			}
+			doc.SetRampResets(ed, section, true)
 		}
-		if word != modini.ControlIf {
-			if !isReference(text) {
-				out = append(out, text)
-			}
-			at++
+		if err := applyLink(doc, ed); err != nil {
+			return err
+		}
+	}
+	ed := modini.NewEditor(doc.Document)
+	for span := range doc.Sections() {
+		if !slices.ContainsFunc(doc.Lines[span.Header+1:span.End], references) {
 			continue
 		}
-
-		first := at
-		var arms []arm
-		for {
-			body, next, err := unlinkBlock(lines, at+1, true)
+		section := doc.Commands(span)
+		if section.Unbalanced {
+			return errUnbalanced
+		}
+		for _, stmt := range section.Body {
+			if stmt.Kind == modini.StatementPlain {
+				if references(stmt.Text) {
+					ed.SetLine(stmt.Line)
+				}
+				continue
+			}
+			if !slices.ContainsFunc(doc.Lines[stmt.Line:stmt.End+1], references) {
+				continue
+			}
+			kept, err := unlinkIf(doc.Lines, stmt)
 			if err != nil {
-				return nil, 0, err
+				return err
 			}
-			if next >= len(lines) {
-				return nil, 0, errUnbalanced
-			}
-			arms = append(arms, arm{head: lines[at], empty: next == at+1, body: body})
-			at = next
-			if closing, _ := modini.Control(lines[at]); closing == modini.ControlEndif {
-				break
-			}
+			ed.SetLine(stmt.Line, kept...)
+			ed.DropLines(stmt.Line+1, stmt.End)
 		}
-		kept, err := keepArms(arms, lines[first:at+1])
-		if err != nil {
-			return nil, 0, err
-		}
-		out = append(out, kept...)
-		at++
 	}
-	return out, at, nil
+	return applyLink(doc, ed)
 }
 
-// keepArms is what is left of an if once its STFix lines are gone.
-func keepArms(arms []arm, original []string) ([]string, error) {
-	if slices.ContainsFunc(arms, func(a arm) bool { return references(a.head) }) {
-		_, condition := modini.Control(arms[0].head)
-		match := conditionRE.FindStringSubmatch(strings.TrimSpace(condition))
-		hasElse := len(arms) == 2
-		if hasElse {
-			word, _ := modini.Control(arms[1].head)
-			hasElse = word == modini.ControlElse
+func unlinkBody(lines []string, b *modini.Branch) ([]string, error) {
+	var kept []string
+	at := b.Line + 1
+	for _, stmt := range b.Body {
+		kept = append(kept, lines[at:stmt.Line]...)
+		if stmt.Kind == modini.StatementIf {
+			body, err := unlinkIf(lines, stmt)
+			if err != nil {
+				return nil, err
+			}
+			kept = append(kept, body...)
+			at = stmt.End + 1
+		} else {
+			if !references(stmt.Text) {
+				kept = append(kept, lines[stmt.Line])
+			}
+			at = stmt.Line + 1
 		}
+	}
+	return append(kept, lines[at:b.End]...), nil
+}
+
+func unlinkIf(lines []string, stmt *modini.Statement) ([]string, error) {
+	arms := stmt.Branches
+	if slices.ContainsFunc(arms, func(b *modini.Branch) bool { return references(b.Cond) }) {
+		match := conditionRE.FindStringSubmatch(arms[0].Cond)
+		hasElse := len(arms) == 2 && arms[1].IsElse
 		if match == nil || len(arms) > 1 && !hasElse {
 			return nil, errUnusualCondition
 		}
-		// Without STFix all of its variables read 0.
-		if (match[2] == "0") == (match[1] == "==") {
-			return indentTo(arms[0].body, modini.LineIndent(arms[0].head)), nil
-		}
-		if hasElse {
-			return indentTo(arms[1].body, modini.LineIndent(arms[0].head)), nil
-		}
-		return nil, nil
-	}
 
-	held := slices.ContainsFunc(arms, func(a arm) bool { return !a.empty })
-	left := slices.ContainsFunc(arms, func(a arm) bool {
-		return slices.ContainsFunc(a.body, func(text string) bool { return strings.TrimSpace(text) != "" })
-	})
-	if held && !left && slices.ContainsFunc(original, references) {
+		// Without STFix its variables read zero.
+		selected := arms[0]
+		if (match[2] == "0") != (match[1] == "==") {
+			if !hasElse {
+				return nil, nil
+			}
+			selected = arms[1]
+		}
+		body, err := unlinkBody(lines, selected)
+		if err != nil {
+			return nil, err
+		}
+		return indentTo(body, modini.LineIndent(lines[stmt.Line])), nil
+	}
+	var kept []string
+	empty := true
+	for _, b := range arms {
+		body, err := unlinkBody(lines, b)
+		if err != nil {
+			return nil, err
+		}
+		if slices.ContainsFunc(body, func(text string) bool { return strings.TrimSpace(text) != "" }) {
+			empty = false
+		}
+		kept = append(kept, lines[b.Line])
+		kept = append(kept, body...)
+	}
+	if empty && slices.ContainsFunc(lines[stmt.Line:stmt.End+1], references) {
 		return nil, nil
 	}
-	var out []string
-	for _, a := range arms {
-		out = append(append(out, a.head), a.body...)
-	}
-	return append(out, original[len(original)-1]), nil
+	return append(kept, lines[stmt.End]), nil
 }
 
 func indentTo(body []string, indent string) []string {
@@ -411,57 +416,40 @@ func indentTo(body []string, indent string) []string {
 
 // makeOpaque removes the transparency maps along with STFix, and the sections
 // of the maps that nothing binds any more.
-func makeOpaque(lines []string) ([]string, error) {
-	lines, err := unlink(lines)
-	if err != nil {
-		return nil, err
+func makeOpaque(doc *gimifx.Document) error {
+	if err := unlink(doc); err != nil {
+		return err
 	}
-	drop := make([]bool, len(lines))
+	ed := modini.NewEditor(doc.Document)
 	maps := map[string]bool{}
-	for _, s := range sections(lines) {
+	for s := range doc.Sections() {
 		found := false
-		for i := s.start + 1; i < s.end; i++ {
-			if key, value := gimifx.KeyValue(lines[i]); key != mapSlot || len(strings.Fields(value)) != 1 {
+		for i := s.Header + 1; i < s.End; i++ {
+			key, value := gimifx.KeyValue(doc.Lines[i])
+			if key != mapSlot || len(strings.Fields(value)) != 1 {
 				continue
 			}
-			drop[i] = true
-			if name := transparencyMap(lines[i]); name != "" {
-				found, maps[strings.ToLower(name)] = true, true
+			ed.SetLine(i)
+			if name := transparencyMap(doc.Lines[i]); name != "" {
+				found = true
+				maps[strings.ToLower(name)] = true
 			}
 		}
-		for i := s.start + 1; i < s.end; i++ {
-			drop[i] = drop[i] || found && transparencyRE.MatchString(lines[i])
+		if found {
+			for i := s.Header + 1; i < s.End; i++ {
+				if transparencyRE.MatchString(doc.Lines[i]) {
+					ed.SetLine(i)
+				}
+			}
 		}
 	}
-	var kept []string
-	for i, text := range lines {
-		if !drop[i] {
-			kept = append(kept, text)
-		}
+	edited, err := ed.ApplyDocument()
+	if err != nil {
+		return err
 	}
-
+	doc.Document = edited
 	for name := range maps {
-		if slices.ContainsFunc(kept, func(text string) bool {
-			_, value := gimifx.KeyValue(text)
-			fields := strings.Fields(value)
-			return len(fields) > 0 && strings.EqualFold(fields[len(fields)-1], name)
-		}) {
-			continue
-		}
-		for _, s := range sections(kept) {
-			if !strings.EqualFold(s.name, name) {
-				continue
-			}
-			end := s.start + 1
-			for end < s.end && modini.ParseLine(kept[end]).Kind == modini.Assignment {
-				end++
-			}
-			if end < s.end && strings.TrimSpace(kept[end]) == "" {
-				end++
-			}
-			kept = slices.Delete(kept, s.start, end)
-			break
-		}
+		doc.DropUnusedResource(name)
 	}
-	return kept, nil
+	return nil
 }

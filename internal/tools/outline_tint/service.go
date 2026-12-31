@@ -10,6 +10,7 @@ import (
 	"slices"
 
 	"nahida.live/desktop/internal/infra"
+	"nahida.live/desktop/internal/platform"
 	gimifx "nahida.live/desktop/internal/tools/gimi_fx"
 )
 
@@ -29,7 +30,7 @@ func (s *Service) Inspect(ctx context.Context, modPath string) (Inspection, erro
 	err := s.workspace.Run(ctx, gimifx.Request{
 		Tool: diagnosticWhere, Operation: "inspect-outline-tint", ModPath: modPath, Runtime: gimifx.RuntimeOutlineTint,
 	}, func(m *gimifx.Mod) (err error) {
-		inspection, err = inspect(m)
+		inspection, err = inspect(ctx, m)
 		return err
 	})
 	return inspection, err
@@ -43,9 +44,9 @@ func (s *Service) Apply(ctx context.Context, input ApplyInput) (Inspection, erro
 		Runtime: gimifx.RuntimeOutlineTint,
 		Install: slices.ContainsFunc(input.Changes, func(c Change) bool { return c.Enabled }),
 	}, func(m *gimifx.Mod) error {
-		err := apply(m, input.Changes)
+		err := apply(ctx, m, input.Changes)
 		if err == nil {
-			inspection, err = inspect(m)
+			inspection, err = inspect(ctx, m)
 		}
 		return err
 	})
@@ -60,7 +61,7 @@ func (s *Service) Colors(ctx context.Context, modPath, file, partID string) ([][
 		Tool: diagnosticWhere, Operation: "read-outline-colors", ModPath: modPath,
 	}, func(m *gimifx.Mod) error {
 		m.At("read-texture", "file", file)
-		ini, err := m.LoadINI(file)
+		ini, err := m.LoadINI(ctx, file)
 		if err != nil {
 			return err
 		}
@@ -68,18 +69,19 @@ func (s *Service) Colors(ctx context.Context, modPath, file, partID string) ([][
 		if !ok {
 			return infra.ContractError(gimifx.ErrorStale + ":" + file)
 		}
-		colors, err = partColors(ini.Dir, ini.Doc, part)
+		colors, err = partColors(ctx, ini.Dir, ini.Doc, part)
 		return err
 	})
 	return colors, err
 }
 
-func apply(m *gimifx.Mod, changes []Change) error {
+func apply(ctx context.Context, m *gimifx.Mod, changes []Change) error {
 	byFile := map[string]map[string]*tint{}
 	var order []string
 	for _, change := range changes {
-		if byFile[change.Path] == nil {
-			byFile[change.Path] = map[string]*tint{}
+		key := platform.PathFoldKey(change.Path)
+		if byFile[key] == nil {
+			byFile[key] = map[string]*tint{}
 			order = append(order, change.Path)
 		}
 		var value *tint
@@ -89,33 +91,34 @@ func apply(m *gimifx.Mod, changes []Change) error {
 			}
 			value = &tint{mix: change.Mix, dark: change.Dark}
 		}
-		byFile[change.Path][change.PartID] = value
+		byFile[key][change.PartID] = value
 	}
 
 	var writes []gimifx.Write
 	for _, rel := range order {
 		m.At("edit", "file", rel)
-		ini, err := m.LoadINI(rel)
+		ini, err := m.LoadINI(ctx, rel)
 		if err != nil {
 			return err
 		}
-		for id := range byFile[rel] {
+		selected := byFile[platform.PathFoldKey(rel)]
+		for id := range selected {
 			if part, ok := ini.Doc.Part(id); !ok || isCustom(ini.Doc, part) {
 				return infra.ContractError(gimifx.ErrorStale + ":" + rel)
 			}
 		}
-		edited, err := edit(ini.Doc, byFile[rel])
+		edited, err := edit(ini.Doc, selected)
 		if err != nil {
 			return err
 		}
 		writes = append(writes, gimifx.WriteINI(ini, edited))
 	}
-	return m.Commit(writes)
+	return m.Commit(ctx, writes)
 }
 
-func inspect(m *gimifx.Mod) (Inspection, error) {
+func inspect(ctx context.Context, m *gimifx.Mod) (Inspection, error) {
 	inspection := Inspection{ModPath: m.Root, Runtime: m.Runtime, Files: []File{}}
-	inis, err := m.LoadINIs()
+	inis, err := m.LoadINIs(ctx)
 	if err != nil {
 		return inspection, err
 	}

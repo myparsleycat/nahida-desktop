@@ -1074,7 +1074,6 @@ func (s *Shell) showModDialogs(cx *fairy.Cx) {
 	s.conflictDialog(cx)
 	s.textureResizeDialog(cx)
 	s.outlineDialog(cx)
-	s.outlineTintDialog(cx)
 	s.gimiDialog(cx)
 	s.glossMaskDialog(cx)
 	s.wuwaDialogs(cx)
