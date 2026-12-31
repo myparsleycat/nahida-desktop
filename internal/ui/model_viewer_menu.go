@@ -176,7 +176,7 @@ func (v *ModelViewer) menuBar() *fairy.El {
 			})
 			if v.characterSelectionAvailable() {
 				items = append(items, kit.MenuItem{Separator: true}, kit.MenuItem{
-					Label: T(viewerCharacterPrefix + "title"), OnClick: v.openCharacterSelection,
+					Label: T("page.tools.model_viewer.menu.set_character"), OnClick: v.openCharacterSelection,
 					Loading: v.characterSelection.loading,
 				})
 			}

@@ -550,7 +550,12 @@ func (s *Shell) settingsPage(cx *fairy.Cx) *fairy.El {
 		items.Child(s.settingsNavItem(section, section.id == active.id))
 	}
 	nav := fairy.Col(
-		fairy.Text("SECTIONS").FontSize(10).LineHeight(15).LetterSpacing(1).Medium().Color(t.MutedForeground).
+		fairy.Text(strings.ToUpper(T("shell.settings_sections"))).
+			FontSize(10).
+			LineHeight(15).
+			LetterSpacing(1).
+			Medium().
+			Color(t.MutedForeground).
 			PadEdges(0, 8, 8, 8),
 		items,
 	)

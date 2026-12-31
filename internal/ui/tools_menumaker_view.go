@@ -622,7 +622,7 @@ func (s *Shell) menuMakerSlotCard(index, columns int, slot menuMakerSlot) *fairy
 				m.selected = append(m.selected, id)
 			}
 		}).Label(T(prefix+"select_slot")).OnDrag(blockDrag),
-		fairy.Text(fmt.Sprintf("%d handler", len(slot.Handlers))).FontSize(10).LineHeight(15).
+		fairy.Text(T(prefix+"handler_count", "count", len(slot.Handlers))).FontSize(10).LineHeight(15).
 			Color(t.MutedForeground).Grow(1).MinW(0).Ellipsis(),
 		kit.Button(skipLabel, func() {
 			s.menuMakerUpdateSlot(id, func(slot *menuMakerSlot) { slot.Skip = !slot.Skip })

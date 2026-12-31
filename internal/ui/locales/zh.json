@@ -224,7 +224,7 @@
       "server_rotate": "重新生成令牌",
       "server_rotate_hint": "应用这些设置并使旧令牌失效？重新连接前请更新每个客户端的 NAHIDA_MCP_TOKEN。",
       "server_token": "复制令牌",
-      "server_token_hint": "请将复制的令牌设为客户端的 NAHIDA_MCP_TOKEN 环境变量。以下配置会引用此变量。",
+      "server_token_hint": "请将复制的令牌设为客户端的 NAHIDA_MCP_TOKEN 环境变量。以下配置会使用此变量。",
       "server_copy": "复制 {{client}} 配置",
       "server_copy_failed": "无法复制到剪贴板。",
       "enabled": "已启用",
@@ -252,7 +252,21 @@
       "open": "打开代理",
       "open_settings": "打开代理设置",
       "scroll_to_bottom": "跳转至最新消息",
-      "regenerate": "重新生成回复"
+      "regenerate": "重新生成回复",
+      "time_now": "刚刚",
+      "time_minutes": "{{count}}分钟",
+      "time_hours": "{{count}}小时",
+      "time_days": "{{count}}天",
+      "reasoning_effort": {
+        "auto": "自动",
+        "none": "无",
+        "minimal": "极低",
+        "low": "低",
+        "medium": "中",
+        "high": "高",
+        "xhigh": "极高",
+        "max": "最高"
+      }
     },
     "root": {
       "error": {
@@ -1493,7 +1507,10 @@
         "title": "窗口过窄",
         "description": "请加宽窗口以浏览 GameBanana 内容。"
       },
-      "preview_load_failed": "无法加载预览图。"
+      "preview_load_failed": "无法加载预览图。",
+      "no_preview": "无预览",
+      "icon_placeholder": "图标",
+      "preview_image_alt": "预览图片 {{index}}"
     },
     "tools": {
       "dashboard": {
@@ -1663,7 +1680,8 @@
         "delete_all": "删除全部草稿",
         "original_logic": "原始逻辑",
         "generated_logic": "生成逻辑",
-        "drafts_empty": "没有已保存的草稿"
+        "drafts_empty": "没有已保存的草稿",
+        "handler_count": "{{count}} 个处理器"
       },
       "toggle_viewer_generator": {
         "title": "Toggle Viewer 生成器",
@@ -2101,14 +2119,15 @@
           "expression_surprised": "惊讶",
           "expression_wink": "单眼眨眼",
           "expression_closed": "闭眼",
-          "expression_blink": "眨眼"
+          "expression_blink": "眨眼",
+          "set_character": "设置角色…"
         },
         "dialog": {
           "save_preset": {
             "title": "保存为预设"
           },
           "character": {
-            "title": "设置角色…",
+            "title": "设置角色",
             "current": "当前角色：{{name}}（自动检测）",
             "download_title": "下载角色数据",
             "download_description": "已自动检测为“{{name}}”。是否从 nahida.live 下载动作和原始数据？",
@@ -2234,7 +2253,8 @@
             "search": "搜索脚本…",
             "add": "添加到预设",
             "delete_title": "要删除此脚本吗？",
-            "delete_description": "“{{name}}”将从脚本库中永久删除。"
+            "delete_description": "“{{name}}”将从脚本库中永久删除。",
+            "script_filter": "脚本 (*.py, *.exe)"
           },
           "right": {
             "title": "预设配置",
@@ -2496,7 +2516,19 @@
         "bone_select_placeholder": "选择骨骼…",
         "channel_select_placeholder": "选择通道…",
         "no_bones": "没有匹配的骨骼",
-        "bone_label_short": "骨骼 {{id}}"
+        "bone_label_short": "骨骼 {{id}}",
+        "channel_l_breast": "左胸",
+        "channel_r_breast": "右胸",
+        "channel_l_butt_thigh": "左臀/大腿",
+        "channel_r_butt_thigh": "右臀/大腿",
+        "channel_number": "通道 {{number}}",
+        "kind": {
+          "body": "身体",
+          "legs": "腿部",
+          "hair": "头发",
+          "accessory": "饰品",
+          "unknown": "未知"
+        }
       },
       "efmi_outline": {
         "title": "Vulkan 描边修正",
@@ -2628,7 +2660,7 @@
           "selection_range_mismatch": "帧分支未覆盖整个帧范围。",
           "resource_missing": "缺少帧资源或其文件。",
           "unbalanced_section": "节中的 if 与 endif 行不匹配。",
-          "selection_not_uniform": "各帧分支除了纹理引用外还有其他差异。",
+          "selection_not_uniform": "各帧分支除了纹理指定外还有其他差异。",
           "slot_not_texture": "帧分支更改了非纹理槽位。",
           "slot_form_unsupported": "纹理赋值必须直接指定资源名称。",
           "resource_keys_unsupported": "帧资源包含不支持的设置。",
@@ -2772,8 +2804,8 @@
           "attribute_varies": "各帧的纹理坐标或混合数据不同。",
           "attribute_count_mismatch": "属性缓冲区大小与位置缓冲区不同。",
           "position_consumed_elsewhere": "另一个节读取了位置缓冲区。",
-          "unsupported_reference": "以不支持的方式引用了帧资源。",
-          "external_reference": "另一个 INI 引用了帧资源。",
+          "unsupported_reference": "以不支持的方式使用了帧资源。",
+          "external_reference": "另一个 INI 文件使用了帧资源。",
           "vertex_count_unmatched": "顶点数行与该帧的顶点数不匹配。",
           "vertex_count_grows": "转换后的网格超出固定的顶点数。",
           "vertex_count_ambiguous": "无法确定顶点数行是否属于此网格。",
@@ -4037,9 +4069,33 @@
             "ratioHint": "可用倍数取决于游戏、图形 API、GPU 和帧生成提供程序。",
             "OverrideInterpolationCount": "覆盖游戏的帧生成倍数",
             "followGameHint": "使用 DLSSG 输入时，若帧生成设为自动，则沿用游戏的倍数。请开启帧生成以应用所选倍数。",
-            "saved": "已保存 OptiScaler 设置"
+            "saved": "已保存 OptiScaler 设置",
+            "noneDLSSG": "无 (DLSSG)"
           },
-          "saveAndLaunch": "保存并启动"
+          "saveAndLaunch": "保存并启动",
+          "windowModes": {
+            "Windowed": "窗口",
+            "Borderless": "无边框窗口",
+            "Fullscreen": "全屏",
+            "Exclusive Fullscreen": "独占全屏"
+          },
+          "startMethods": {
+            "Native": "直接启动 (Native)",
+            "Shell": "Shell 启动 (Shell)"
+          },
+          "priorities": {
+            "Low": "低",
+            "BelowNormal": "低于正常",
+            "Normal": "正常",
+            "AboveNormal": "高于正常",
+            "High": "高",
+            "Realtime": "实时"
+          },
+          "injectModes": {
+            "Hook": "挂钩 (Hook)",
+            "Inject": "直接注入 (Inject)",
+            "Bypass": "绕过 (Bypass)"
+          }
         },
         "xxmiPath": "XXMI 路径",
         "autoScan": "自动扫描",
@@ -4355,7 +4411,10 @@
         "warning_title": "注意",
         "warning_description": "更改此处的设置可能会影响应用行为。",
         "search_placeholder": "搜索设置键…",
-        "no_results": "没有匹配的设置键。"
+        "no_results": "没有匹配的设置键。",
+        "column_key": "键",
+        "column_value": "值",
+        "column_action": "操作"
       },
       "transfer": {
         "title": "传输",
@@ -4773,7 +4832,13 @@
       "locked": "已锁定",
       "lockAction": "锁定此模组的切换项",
       "unlockAction": "解锁此模组的切换项",
-      "lockFolder": "锁定此文件夹的切换项"
+      "lockFolder": "锁定此文件夹的切换项",
+      "kind": {
+        "hold": "按住",
+        "toggle": "切换",
+        "cycle": "循环",
+        "activate": "触发"
+      }
     },
     "tools": {
       "bisectOtherGame": "正在为 {{game}} 执行模组二分查找。",
@@ -4790,6 +4855,15 @@
       "levelError": "错误",
       "fixWithAgent": "用 Agent 修复",
       "fixAllWithAgent": "用 Agent 全部修复"
+    }
+  },
+  "deeplink": {
+    "download": {
+      "ticket_unavailable_title": "无法使用下载凭据",
+      "ticket_unavailable_body": "请从网页重新发起下载。",
+      "start_failed": "无法开始下载",
+      "login_required": "需要登录",
+      "canceled": "已取消下载"
     }
   }
 }

@@ -551,7 +551,7 @@ func routeTitle(route Route) string {
 	case RouteMod:
 		return T("page.mod.title")
 	case RouteTools:
-		return "Tools"
+		return T("page.tools.dashboard.tools_label")
 	case RouteAgent:
 		return T("page.agent.title")
 	case RouteXXMI:

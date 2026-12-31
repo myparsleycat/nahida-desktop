@@ -557,8 +557,12 @@ func (s *Shell) gbPreviewCard(item gamebanana.Submission, width float32) *fairy.
 	} else if previewURL == "" {
 		// A preview that is loading leaves the box empty, as the React card only marked a missing one.
 		media.Child(
-			fairy.Col(fairy.Icon(lucide.Image).Size(32, 32), fairy.Text("No preview").FontSize(12).LineHeight(16)).
-				WFull().HFull().Center().Gap(8).Color(t.MutedForeground),
+			fairy.Col(fairy.Icon(lucide.Image).Size(32, 32), fairy.Text(T("page.gamebanana.no_preview")).FontSize(12).LineHeight(16)).
+				WFull().
+				HFull().
+				Center().
+				Gap(8).
+				Color(t.MutedForeground),
 		)
 	} else if fairy.Images.SizedErr(gbImageKey(previewURL), width, height, fairy.FitCover) != nil {
 		media.Child(fairy.Col(fairy.Icon(lucide.ImageOff).Size(32, 32)).WFull().HFull().Center().
@@ -665,7 +669,8 @@ func (s *Shell) gbCategoryRow(category gamebanana.Category) *fairy.El {
 	if img := s.gbImage(category.IconURL, 40, 40, fairy.FitCover); img != nil {
 		icon.Child(fairy.ImageEl(img).WFull().HFull().Fit(fairy.FitCover))
 	} else {
-		icon.Child(fairy.Text("Icon").FontSize(14).LineHeight(20).Color(t.MutedForeground)).Center()
+		icon.Child(fairy.Text(T("page.gamebanana.icon_placeholder")).FontSize(10).LineHeight(14).Color(t.MutedForeground).Ellipsis()).
+			Center()
 	}
 	row := fairy.Row(icon, fairy.Text(name).FontSize(14).LineHeight(20).Medium().Ellipsis().MinW(0)).
 		Key("gamebanana.category."+strconv.Itoa(id)).

@@ -80,9 +80,9 @@ func (s *Shell) advancedSettings(viewHeight float32) *fairy.El {
 
 	query := strings.ToLower(strings.TrimSpace(adv.search))
 	header := fairy.Row(
-		advancedCell(fairy.Text("KEY").LineHeight(19.5), 1, 150),
-		advancedCell(fairy.Text("VALUE").LineHeight(19.5), 3, 200),
-		fairy.Box(fairy.Text("ACTION").LineHeight(19.5)).W(80).Pad(12).Center(),
+		advancedCell(fairy.Text(strings.ToUpper(T(prefix+"column_key"))).LineHeight(19.5), 1, 150),
+		advancedCell(fairy.Text(strings.ToUpper(T(prefix+"column_value"))).LineHeight(19.5), 3, 200),
+		fairy.Box(fairy.Text(strings.ToUpper(T(prefix+"column_action"))).LineHeight(19.5)).W(80).Pad(12).Center(),
 	).Radius(6).Fill(t.Muted.Alpha(0.5)).Medium().LetterSpacing(0.65).Color(t.MutedForeground)
 	table := fairy.Col(header).FontSize(13)
 	matches := 0

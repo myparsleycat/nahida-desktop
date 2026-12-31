@@ -224,7 +224,7 @@
       "server_rotate": "Regenerate token",
       "server_rotate_hint": "Apply these settings and invalidate the old token? Update NAHIDA_MCP_TOKEN in each client before reconnecting.",
       "server_token": "Copy token",
-      "server_token_hint": "Set NAHIDA_MCP_TOKEN in the client environment to the copied token. The configuration snippets reference this variable.",
+      "server_token_hint": "Set NAHIDA_MCP_TOKEN in the client environment to the copied token. The configuration snippets below use this variable.",
       "server_copy": "Copy {{client}} config",
       "server_copy_failed": "Could not copy to the clipboard.",
       "enabled": "Enabled",
@@ -252,7 +252,21 @@
       "open": "Open Agent",
       "open_settings": "Open Agent settings",
       "scroll_to_bottom": "Jump to latest message",
-      "regenerate": "Regenerate response"
+      "regenerate": "Regenerate response",
+      "time_now": "now",
+      "time_minutes": "{{count}}m",
+      "time_hours": "{{count}}h",
+      "time_days": "{{count}}d",
+      "reasoning_effort": {
+        "auto": "Auto",
+        "none": "None",
+        "minimal": "Minimal",
+        "low": "Low",
+        "medium": "Medium",
+        "high": "High",
+        "xhigh": "Extra high",
+        "max": "Max"
+      }
     },
     "root": {
       "error": {
@@ -1496,7 +1510,10 @@
         "title": "Window is too narrow",
         "description": "Widen the window to browse GameBanana content."
       },
-      "preview_load_failed": "Failed to load preview image."
+      "preview_load_failed": "Failed to load preview image.",
+      "no_preview": "No preview",
+      "icon_placeholder": "Icon",
+      "preview_image_alt": "Preview image {{index}}"
     },
     "tools": {
       "dashboard": {
@@ -1666,7 +1683,9 @@
         "delete_all": "Delete all drafts",
         "original_logic": "Original logic",
         "generated_logic": "Generated logic",
-        "drafts_empty": "No saved drafts"
+        "drafts_empty": "No saved drafts",
+        "handler_count_one": "{{count}} handler",
+        "handler_count_other": "{{count}} handlers"
       },
       "toggle_viewer_generator": {
         "title": "Toggle Viewer Generator",
@@ -2108,14 +2127,15 @@
           "expression_surprised": "Surprised",
           "expression_wink": "Wink",
           "expression_closed": "Eyes Closed",
-          "expression_blink": "Blinking"
+          "expression_blink": "Blinking",
+          "set_character": "Set Character…"
         },
         "dialog": {
           "save_preset": {
             "title": "Save as preset"
           },
           "character": {
-            "title": "Set Character…",
+            "title": "Set Character",
             "current": "Current character: {{name}} (automatically detected)",
             "download_title": "Download Character Data",
             "download_description": "Automatically detected as {{name}}. Download motion and original data from nahida.live?",
@@ -2241,7 +2261,8 @@
             "search": "Search scripts…",
             "add": "Add to preset",
             "delete_title": "Delete script?",
-            "delete_description": "\"{{name}}\" will be deleted from the script library permanently."
+            "delete_description": "\"{{name}}\" will be deleted from the script library permanently.",
+            "script_filter": "Scripts (*.py, *.exe)"
           },
           "right": {
             "title": "Preset Configuration",
@@ -2504,7 +2525,19 @@
         "bone_select_placeholder": "Select bones…",
         "channel_select_placeholder": "Select channel…",
         "no_bones": "No matching bones",
-        "bone_label_short": "Bone {{id}}"
+        "bone_label_short": "Bone {{id}}",
+        "channel_l_breast": "L Breast",
+        "channel_r_breast": "R Breast",
+        "channel_l_butt_thigh": "L Butt/Thigh",
+        "channel_r_butt_thigh": "R Butt/Thigh",
+        "channel_number": "Ch {{number}}",
+        "kind": {
+          "body": "Body",
+          "legs": "Legs",
+          "hair": "Hair",
+          "accessory": "Accessory",
+          "unknown": "Unknown"
+        }
       },
       "efmi_outline": {
         "title": "Vulkan Outline Fix",
@@ -2636,7 +2669,7 @@
           "selection_range_mismatch": "Frame branches do not cover the frame range.",
           "resource_missing": "A frame resource or its file is missing.",
           "unbalanced_section": "The section has unmatched if and endif lines.",
-          "selection_not_uniform": "Frame branches differ in more than their texture references.",
+          "selection_not_uniform": "Frame branches differ in more than their texture assignments.",
           "slot_not_texture": "A frame branch changes a non-texture slot.",
           "slot_form_unsupported": "The texture assignment requires a direct resource name.",
           "resource_keys_unsupported": "The frame resource has unsupported settings.",
@@ -2782,8 +2815,8 @@
           "attribute_varies": "Texture coordinates or blend data differ between frames.",
           "attribute_count_mismatch": "An attribute buffer size differs from the position buffer.",
           "position_consumed_elsewhere": "Another section reads the position buffer.",
-          "unsupported_reference": "A frame resource is referenced in an unsupported way.",
-          "external_reference": "Another INI references the frame resources.",
+          "unsupported_reference": "A frame resource is used in an unsupported way.",
+          "external_reference": "Another INI file uses the frame resources.",
           "vertex_count_unmatched": "A vertex count line does not match the frame's vertex count.",
           "vertex_count_grows": "The converted mesh exceeds a fixed vertex count.",
           "vertex_count_ambiguous": "A vertex count line cannot be attributed to this mesh.",
@@ -4087,9 +4120,33 @@
             "ratioHint": "Available multipliers depend on the game, graphics API, GPU and provider.",
             "OverrideInterpolationCount": "Override game multiplier",
             "followGameHint": "With DLSSG input, Auto follows the game’s multiplier. Turn on frame generation to apply the selected multiplier.",
-            "saved": "OptiScaler settings saved"
+            "saved": "OptiScaler settings saved",
+            "noneDLSSG": "None (DLSSG)"
           },
-          "saveAndLaunch": "Save and launch"
+          "saveAndLaunch": "Save and launch",
+          "windowModes": {
+            "Windowed": "Windowed",
+            "Borderless": "Borderless",
+            "Fullscreen": "Fullscreen",
+            "Exclusive Fullscreen": "Exclusive Fullscreen"
+          },
+          "startMethods": {
+            "Native": "Native",
+            "Shell": "Shell"
+          },
+          "priorities": {
+            "Low": "Low",
+            "BelowNormal": "Below Normal",
+            "Normal": "Normal",
+            "AboveNormal": "Above Normal",
+            "High": "High",
+            "Realtime": "Realtime"
+          },
+          "injectModes": {
+            "Hook": "Hook",
+            "Inject": "Inject",
+            "Bypass": "Bypass"
+          }
         },
         "xxmiPath": "XXMI Path",
         "autoScan": "Auto Scan",
@@ -4405,7 +4462,10 @@
         "warning_title": "Caution",
         "warning_description": "Changing settings here may affect app behavior.",
         "search_placeholder": "Search setting keys…",
-        "no_results": "No matching setting keys found."
+        "no_results": "No matching setting keys found.",
+        "column_key": "Key",
+        "column_value": "Value",
+        "column_action": "Action"
       }
     },
     "backup": {
@@ -4785,7 +4845,13 @@
       "locked": "Locked",
       "lockAction": "Lock toggles for this mod",
       "unlockAction": "Unlock toggles for this mod",
-      "lockFolder": "Lock toggles for this folder"
+      "lockFolder": "Lock toggles for this folder",
+      "kind": {
+        "hold": "Hold",
+        "toggle": "Toggle",
+        "cycle": "Cycle",
+        "activate": "Activate"
+      }
     },
     "tools": {
       "bisectOtherGame": "A mod bisect is running for {{game}}.",
@@ -4802,6 +4868,15 @@
       "levelError": "Error",
       "fixWithAgent": "Fix with Agent",
       "fixAllWithAgent": "Fix all with Agent"
+    }
+  },
+  "deeplink": {
+    "download": {
+      "ticket_unavailable_title": "Download ticket unavailable",
+      "ticket_unavailable_body": "Request the download again from the web.",
+      "start_failed": "Could not start download",
+      "login_required": "Sign-in required",
+      "canceled": "Download canceled"
     }
   }
 }

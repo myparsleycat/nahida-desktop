@@ -547,7 +547,6 @@ var optiLabels = map[string]string{
 	"flipmeter":   "Flip Meter",
 	"mfgunlocker": "MFG Unlocker",
 	"arturs":      "Artur’s",
-	"none":        "None (DLSSG)",
 }
 
 func (e *optiScalerEditor) choice(
@@ -576,6 +575,8 @@ func (e *optiScalerEditor) choice(
 			label = T(optiPrefix + "on")
 		case "false", "nofg", "0":
 			label = T(optiPrefix + "off")
+		case "none":
+			label = T(optiPrefix + "noneDLSSG")
 		}
 		requiresPlugin := field == xxmi.OptiXeCount && (code == "4" || code == "5") || code == "mfgunlocker"
 		items = append(items, kit.Item{Value: code, Label: label, Disabled: requiresPlugin && missing})

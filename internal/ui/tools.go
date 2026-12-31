@@ -277,7 +277,12 @@ func (s *Shell) toolsPage(cx *fairy.Cx) *fairy.El {
 		fairy.Row(
 			fairy.Box(fairy.Icon(lucide.Wrench).Size(14, 14).Color(t.Accent)).Size(28, 28).Center().Radius(4).
 				Fill(t.Accent.Alpha(0.2)),
-			fairy.Text("Tools").FontSize(14).LineHeight(20).LetterSpacing(-0.35).SemiBold().Color(t.SidebarForeground),
+			fairy.Text(T("page.tools.dashboard.tools_label")).
+				FontSize(14).
+				LineHeight(20).
+				LetterSpacing(-0.35).
+				SemiBold().
+				Color(t.SidebarForeground),
 		).Shrink(0).Gap(10).Align(fairy.Center).Pad(16).BorderEdges(0, 0, 1, 0, t.SidebarBorder),
 		fairy.Col(
 			fairy.Text(strings.ToUpper(T("page.tools.dashboard.tools_label"))).

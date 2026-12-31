@@ -224,7 +224,7 @@
       "server_rotate": "トークンを再発行",
       "server_rotate_hint": "この設定を適用して以前のトークンを無効にしますか？再接続する前に各クライアントの NAHIDA_MCP_TOKEN を更新してください。",
       "server_token": "トークンをコピー",
-      "server_token_hint": "コピーしたトークンをクライアントの環境変数 NAHIDA_MCP_TOKEN に設定してください。以下の設定はこの変数を参照します。",
+      "server_token_hint": "コピーしたトークンをクライアントの環境変数 NAHIDA_MCP_TOKEN に設定してください。以下の設定はこの変数を使用します。",
       "server_copy": "{{client}} の設定をコピー",
       "server_copy_failed": "クリップボードにコピーできませんでした。",
       "enabled": "有効",
@@ -252,7 +252,21 @@
       "open": "エージェントを開く",
       "open_settings": "エージェント設定を開く",
       "scroll_to_bottom": "最新のメッセージへ移動",
-      "regenerate": "応答を再生成"
+      "regenerate": "応答を再生成",
+      "time_now": "たった今",
+      "time_minutes": "{{count}}分",
+      "time_hours": "{{count}}時間",
+      "time_days": "{{count}}日",
+      "reasoning_effort": {
+        "auto": "自動",
+        "none": "なし",
+        "minimal": "最小",
+        "low": "低",
+        "medium": "中",
+        "high": "高",
+        "xhigh": "非常に高い",
+        "max": "最大"
+      }
     },
     "root": {
       "error": {
@@ -1493,7 +1507,10 @@
         "title": "ウィンドウが狭すぎます",
         "description": "GameBanana コンテンツを表示するにはウィンドウを広げてください。"
       },
-      "preview_load_failed": "プレビュー画像を読み込めませんでした。"
+      "preview_load_failed": "プレビュー画像を読み込めませんでした。",
+      "no_preview": "プレビューなし",
+      "icon_placeholder": "アイコン",
+      "preview_image_alt": "プレビュー画像 {{index}}"
     },
     "tools": {
       "dashboard": {
@@ -1663,7 +1680,8 @@
         "delete_all": "下書きをすべて削除",
         "original_logic": "元のロジック",
         "generated_logic": "生成後のロジック",
-        "drafts_empty": "保存された下書きはありません"
+        "drafts_empty": "保存された下書きはありません",
+        "handler_count": "ハンドラー {{count}}件"
       },
       "toggle_viewer_generator": {
         "title": "Toggle Viewer ジェネレーター",
@@ -2101,14 +2119,15 @@
           "expression_surprised": "驚き",
           "expression_wink": "ウインク",
           "expression_closed": "目を閉じる",
-          "expression_blink": "まばたき"
+          "expression_blink": "まばたき",
+          "set_character": "キャラクターを設定…"
         },
         "dialog": {
           "save_preset": {
             "title": "プリセットとして保存"
           },
           "character": {
-            "title": "キャラクターを設定…",
+            "title": "キャラクターを設定",
             "current": "現在のキャラクター: {{name}}（自動検出）",
             "download_title": "キャラクターデータのダウンロード",
             "download_description": "「{{name}}」として自動検出しました。モーションと元データを nahida.live からダウンロードしますか？",
@@ -2234,7 +2253,8 @@
             "search": "スクリプトを検索…",
             "add": "プリセットに追加",
             "delete_title": "スクリプトを削除しますか？",
-            "delete_description": "「{{name}}」はスクリプトライブラリから完全に削除されます。"
+            "delete_description": "「{{name}}」はスクリプトライブラリから完全に削除されます。",
+            "script_filter": "スクリプト (*.py, *.exe)"
           },
           "right": {
             "title": "プリセット構成",
@@ -2496,7 +2516,19 @@
         "bone_select_placeholder": "ボーンを選択してください…",
         "channel_select_placeholder": "チャンネルを選択してください…",
         "no_bones": "一致するボーンがありません",
-        "bone_label_short": "ボーン {{id}}"
+        "bone_label_short": "ボーン {{id}}",
+        "channel_l_breast": "左胸",
+        "channel_r_breast": "右胸",
+        "channel_l_butt_thigh": "左尻・太もも",
+        "channel_r_butt_thigh": "右尻・太もも",
+        "channel_number": "Ch {{number}}",
+        "kind": {
+          "body": "ボディ",
+          "legs": "脚部",
+          "hair": "髪",
+          "accessory": "アクセサリー",
+          "unknown": "不明"
+        }
       },
       "efmi_outline": {
         "title": "Vulkan アウトライン補正",
@@ -2628,7 +2660,7 @@
           "selection_range_mismatch": "フレーム分岐がフレーム範囲をすべて含んでいません。",
           "resource_missing": "フレームのリソースまたはそのファイルがありません。",
           "unbalanced_section": "セクションのifとendifの行が対応していません。",
-          "selection_not_uniform": "フレーム分岐にテクスチャ参照以外の違いがあります。",
+          "selection_not_uniform": "フレーム分岐にテクスチャ指定以外の違いがあります。",
           "slot_not_texture": "フレーム分岐でテクスチャ以外のスロットが変更されています。",
           "slot_form_unsupported": "テクスチャの代入にはリソース名を直接指定する必要があります。",
           "resource_keys_unsupported": "フレームリソースに未対応の設定があります。",
@@ -2772,8 +2804,8 @@
           "attribute_varies": "フレームごとにテクスチャ座標またはブレンドデータが異なります。",
           "attribute_count_mismatch": "属性バッファのサイズが位置バッファと異なります。",
           "position_consumed_elsewhere": "別のセクションが位置バッファを読み取っています。",
-          "unsupported_reference": "対応していない方法でフレームリソースを参照しています。",
-          "external_reference": "別のINIがフレームリソースを参照しています。",
+          "unsupported_reference": "対応していない方法でフレームリソースを使用しています。",
+          "external_reference": "別のINIファイルがフレームリソースを使用しています。",
           "vertex_count_unmatched": "頂点数の行がフレームの頂点数と一致しません。",
           "vertex_count_grows": "変換後のメッシュが固定の頂点数を超えます。",
           "vertex_count_ambiguous": "頂点数の行がこのメッシュのものか判別できません。",
@@ -4037,9 +4069,33 @@
             "ratioHint": "使用できる倍率はゲーム、グラフィックス API、GPU、プロバイダーによって異なります。",
             "OverrideInterpolationCount": "ゲームのフレーム生成倍率を上書き",
             "followGameHint": "DLSSG 入力でフレーム生成が自動の場合は、ゲームの倍率が使われます。選択した倍率を適用するにはフレーム生成をオンにしてください。",
-            "saved": "OptiScaler設定を保存しました"
+            "saved": "OptiScaler設定を保存しました",
+            "noneDLSSG": "なし (DLSSG)"
           },
-          "saveAndLaunch": "保存して起動"
+          "saveAndLaunch": "保存して起動",
+          "windowModes": {
+            "Windowed": "ウィンドウ",
+            "Borderless": "ボーダーレス",
+            "Fullscreen": "フルスクリーン",
+            "Exclusive Fullscreen": "排他フルスクリーン"
+          },
+          "startMethods": {
+            "Native": "直接起動 (Native)",
+            "Shell": "シェル起動 (Shell)"
+          },
+          "priorities": {
+            "Low": "低",
+            "BelowNormal": "通常以下",
+            "Normal": "通常",
+            "AboveNormal": "通常以上",
+            "High": "高",
+            "Realtime": "リアルタイム"
+          },
+          "injectModes": {
+            "Hook": "フック (Hook)",
+            "Inject": "直接注入 (Inject)",
+            "Bypass": "バイパス (Bypass)"
+          }
         },
         "xxmiPath": "XXMIパス",
         "autoScan": "自動検索",
@@ -4355,7 +4411,10 @@
         "warning_title": "注意",
         "warning_description": "ここでの設定を変更すると、アプリの動作に影響を与える可能性があります。",
         "search_placeholder": "設定キーを検索…",
-        "no_results": "一致する設定キーはありません。"
+        "no_results": "一致する設定キーはありません。",
+        "column_key": "キー",
+        "column_value": "値",
+        "column_action": "操作"
       },
       "transfer": {
         "title": "転送",
@@ -4773,7 +4832,13 @@
       "locked": "ロック中",
       "lockAction": "このMODのトグルをロック",
       "unlockAction": "このMODのトグルロックを解除",
-      "lockFolder": "このフォルダーのトグルをロック"
+      "lockFolder": "このフォルダーのトグルをロック",
+      "kind": {
+        "hold": "長押し",
+        "toggle": "切り替え",
+        "cycle": "循環",
+        "activate": "実行"
+      }
     },
     "tools": {
       "bisectOtherGame": "{{game}}でMODの二分探索を実行中です。",
@@ -4790,6 +4855,15 @@
       "levelError": "エラー",
       "fixWithAgent": "エージェントで修正",
       "fixAllWithAgent": "すべてエージェントで修正"
+    }
+  },
+  "deeplink": {
+    "download": {
+      "ticket_unavailable_title": "ダウンロードチケットを使用できません",
+      "ticket_unavailable_body": "Webからもう一度ダウンロードをリクエストしてください。",
+      "start_failed": "ダウンロードを開始できませんでした",
+      "login_required": "ログインが必要です",
+      "canceled": "ダウンロードがキャンセルされました"
     }
   }
 }

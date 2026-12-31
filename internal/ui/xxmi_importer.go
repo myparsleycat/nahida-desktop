@@ -621,9 +621,14 @@ func (s *Shell) importerGeneralTab(ic *importerContext) []*fairy.El {
 		launch = append(launch, nested(steam...))
 	}
 	if c.GIMI != nil && c.GIMI.UnlockFPS {
-		launch = append(launch, selectRow("xxmi.window-mode", T(prefix+"windowMode"), T(prefix+"windowModeDescription"),
-			c.WindowMode, plainItems("Windowed", "Borderless", "Fullscreen", "Exclusive Fullscreen"),
-			func(value string) { ic.set(func(c *xxmi.ImporterConfig) { c.WindowMode = value }) }))
+		launch = append(launch, selectRow(
+			"xxmi.window-mode",
+			T(prefix+"windowMode"),
+			T(prefix+"windowModeDescription"),
+			c.WindowMode,
+			xxmiLocalizedItems(prefix+"windowModes.", "Windowed", "Borderless", "Fullscreen", "Exclusive Fullscreen"),
+			func(value string) { ic.set(func(c *xxmi.ImporterConfig) { c.WindowMode = value }) },
+		))
 	}
 	if key == "WWMI" || key == "EFMI" || key == "ZZMI" {
 		other := T(prefix + "rendererGameDefault")
@@ -696,13 +701,13 @@ func (s *Shell) importerGeneralTab(ic *importerContext) []*fairy.El {
 	}
 	launch = append(launch,
 		selectRow("xxmi.start-method", T(prefix+"startMethod"), T(prefix+"startMethodDescription"),
-			c.ProcessStartMethod, plainItems("Native", "Shell"),
+			c.ProcessStartMethod, xxmiLocalizedItems(prefix+"startMethods.", "Native", "Shell"),
 			func(value string) { ic.set(func(c *xxmi.ImporterConfig) { c.ProcessStartMethod = value }) }),
 		selectRow("xxmi.priority", T(prefix+"priority"), "", c.ProcessPriority,
-			plainItems("Low", "BelowNormal", "Normal", "AboveNormal", "High", "Realtime"),
+			xxmiLocalizedItems(prefix+"priorities.", "Low", "BelowNormal", "Normal", "AboveNormal", "High", "Realtime"),
 			func(value string) { ic.set(func(c *xxmi.ImporterConfig) { c.ProcessPriority = value }) }),
 		selectRow("xxmi.inject-mode", T(prefix+"injectMode"), T(prefix+"injectModeDescription"),
-			c.XXMIDLLInjectMode, plainItems("Hook", "Inject", "Bypass"),
+			c.XXMIDLLInjectMode, xxmiLocalizedItems(prefix+"injectModes.", "Hook", "Inject", "Bypass"),
 			func(value string) { ic.set(func(c *xxmi.ImporterConfig) { c.XXMIDLLInjectMode = value }) }),
 		selectRow("xxmi.injection-method", T(prefix+"injectionMethod"), T(prefix+"injectionMethodDescription"),
 			injection, []kit.Item{
@@ -715,6 +720,14 @@ func (s *Shell) importerGeneralTab(ic *importerContext) []*fairy.El {
 			atLeast(0), func(n int) { ic.set(func(c *xxmi.ImporterConfig) { c.XXMIDLLInitDelay = n }) }),
 	)
 	return []*fairy.El{settingsGroup("", general...), settingsGroup(T(prefix+"launchOptions"), launch...)}
+}
+
+func xxmiLocalizedItems(prefix string, values ...string) []kit.Item {
+	items := make([]kit.Item, len(values))
+	for i, value := range values {
+		items[i] = kit.Item{Value: value, Label: T(prefix + value)}
+	}
+	return items
 }
 
 func (s *Shell) importerIconField(key string) *fairy.El {

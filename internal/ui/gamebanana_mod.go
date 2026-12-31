@@ -84,7 +84,7 @@ func gbPreviewImages(media *gamebanana.PreviewMedia) []gbPreview {
 		}
 		alt := strings.TrimSpace(shot.Caption)
 		if alt == "" {
-			alt = "Preview image " + strconv.Itoa(i+1)
+			alt = T("page.gamebanana.preview_image_alt", "index", i+1)
 		}
 		out = append(out, gbPreview{url: link, alt: alt})
 	}

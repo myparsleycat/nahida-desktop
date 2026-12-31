@@ -17,6 +17,13 @@ import (
 
 var agentReasoningOrder = []string{"auto", "none", "minimal", "low", "medium", "high", "xhigh", "max"}
 
+func agentReasoningLabel(value string) string {
+	if slices.Contains(agentReasoningOrder, value) {
+		return T("page.agent.reasoning_effort." + value)
+	}
+	return value
+}
+
 var agentProtocols = []kit.Item{
 	{Value: "openai-responses", Label: "OpenAI Responses"},
 	{Value: "openai-compatible", Label: "OpenAI-compatible"},
@@ -818,7 +825,7 @@ func (s *Shell) agentProviderSettings() *fairy.El {
 	for _, value := range agentReasoningOrder {
 		if !builtin || value == "auto" || value == st.Reasoning ||
 			(selected != nil && slices.Contains(selected.Reasoning, value)) {
-			efforts = append(efforts, kit.Item{Value: value, Label: value})
+			efforts = append(efforts, kit.Item{Value: value, Label: agentReasoningLabel(value)})
 		}
 	}
 	if !builtin || len(efforts) > 1 {

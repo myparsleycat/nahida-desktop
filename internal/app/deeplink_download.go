@@ -38,21 +38,24 @@ func (rt *runtime) runDeepLinkDownload(ctx context.Context, download deepLinkDow
 		var redemptionErr *drive.ModTicketRedemptionError
 		if errors.As(err, &redemptionErr) {
 			rt.emit("fn:toast", platform.Toast{
-				Title: "다운로드 티켓을 사용할 수 없습니다",
-				Body:  "웹에서 다시 다운로드를 요청해 주세요",
+				Title: ui.T("deeplink.download.ticket_unavailable_title"),
+				Body:  ui.T("deeplink.download.ticket_unavailable_body"),
 			})
 			return
 		}
-		rt.emit("fn:toast", platform.Toast{Title: "다운로드를 시작하지 못했습니다", Body: download.Name})
+		rt.emit("fn:toast", platform.Toast{Title: ui.T("deeplink.download.start_failed"), Body: download.Name})
 	case status == "unauthorized":
 		fairy.Go(func() {
 			if shell := rt.window.show(); shell != nil {
 				shell.NavigatePath(string(ui.RouteAuth))
-				rt.emit("fn:toast", platform.Toast{Title: "로그인이 필요합니다", Body: download.Name})
+				rt.emit(
+					"fn:toast",
+					platform.Toast{Title: ui.T("deeplink.download.login_required"), Body: download.Name},
+				)
 			}
 		})
 	case status == "canceled":
-		rt.emit("fn:toast", platform.Toast{Title: "다운로드가 취소되었습니다", Body: download.Name})
+		rt.emit("fn:toast", platform.Toast{Title: ui.T("deeplink.download.canceled"), Body: download.Name})
 	}
 }
 

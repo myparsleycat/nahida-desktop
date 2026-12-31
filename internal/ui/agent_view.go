@@ -1247,16 +1247,16 @@ func agentRelativeTime(value string) string {
 	}
 	minutes := max(0, int(math.Round(time.Since(at).Minutes())))
 	if minutes < 1 {
-		return "now"
+		return T("page.agent.time_now")
 	}
 	if minutes < 60 {
-		return itoa(minutes) + "m"
+		return T("page.agent.time_minutes", "count", minutes)
 	}
 	hours := int(math.Round(float64(minutes) / 60))
 	if hours < 24 {
-		return itoa(hours) + "h"
+		return T("page.agent.time_hours", "count", hours)
 	}
-	return itoa(int(math.Round(float64(hours)/24))) + "d"
+	return T("page.agent.time_days", "count", int(math.Round(float64(hours)/24)))
 }
 
 func agentImagePickerOptions() platform.OpenDialogOptions {

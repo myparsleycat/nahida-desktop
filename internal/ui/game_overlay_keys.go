@@ -269,13 +269,13 @@ func containsVarQuery(vars []gamelink.KeyBindingVar, query string) bool {
 func keyKindLabel(kind gamelink.KeyBindingKind) string {
 	switch kind {
 	case gamelink.KeyBindingHold:
-		return "Hold"
+		return T("gameOverlay.keys.kind.hold")
 	case gamelink.KeyBindingToggle:
-		return "Toggle"
+		return T("gameOverlay.keys.kind.toggle")
 	case gamelink.KeyBindingCycle:
-		return "Cycle"
+		return T("gameOverlay.keys.kind.cycle")
 	default:
-		return "Activate"
+		return T("gameOverlay.keys.kind.activate")
 	}
 }
 

@@ -54,8 +54,10 @@ func (s *Shell) fixToolPage(cx *fairy.Cx) *fairy.El {
 		return button
 	}
 	body := fairy.Col(
-		fairy.Row(segment("presets", "Presets"), segment("builder", "Builder")).
-			H(40).Pad(6).Gap(8).Radius(14).Fill(t.Card).AlignSelf(fairy.Start).Shrink(0).Role(fairy.RoleGroup),
+		fairy.Row(
+			segment("presets", T("page.tools.fix-tool-manager.tabs.presets")),
+			segment("builder", T("page.tools.fix-tool-manager.tabs.builder")),
+		).H(40).Pad(6).Gap(8).Radius(14).Fill(t.Card).AlignSelf(fairy.Start).Shrink(0).Role(fairy.RoleGroup),
 	).Gap(8).Pad(16).WFull().Grow(1).MinH(0)
 	if f.tab == "presets" {
 		return body.Child(s.fixPresetList().Grow(1).MinH(0))
@@ -234,8 +236,11 @@ func (s *Shell) fixScriptList(cx *fairy.Cx) *fairy.El {
 
 func (s *Shell) pickFixScripts() {
 	s.pickFile(platform.OpenDialogOptions{
-		Title:      T("page.tools.fix-tool-manager.builder.left.title"),
-		Filters:    []platform.FileFilter{{Name: "Scripts (*.py, *.exe)", Extensions: []string{"py", "exe"}}},
+		Title: T("page.tools.fix-tool-manager.builder.left.title"),
+		Filters: []platform.FileFilter{{
+			Name:       T("page.tools.fix-tool-manager.builder.left.script_filter"),
+			Extensions: []string{"py", "exe"},
+		}},
 		Properties: []string{"openFile", "multiSelections"},
 	}, s.saveFixScripts)
 }

@@ -224,7 +224,7 @@
       "server_rotate": "토큰 재발급",
       "server_rotate_hint": "현재 설정을 적용하고 기존 토큰을 폐기할까요? 다시 연결하려면 각 클라이언트의 NAHIDA_MCP_TOKEN 값을 변경하세요.",
       "server_token": "토큰 복사",
-      "server_token_hint": "클라이언트의 NAHIDA_MCP_TOKEN 환경 변수에 복사한 토큰을 설정하세요. 아래 설정은 이 변수를 참조합니다.",
+      "server_token_hint": "클라이언트의 NAHIDA_MCP_TOKEN 환경 변수에 복사한 토큰을 설정하세요. 아래 설정에서 이 변수를 사용합니다.",
       "server_copy": "{{client}} 설정 복사",
       "server_copy_failed": "클립보드에 복사하지 못했습니다.",
       "enabled": "활성화",
@@ -252,7 +252,21 @@
       "open": "에이전트 열기",
       "open_settings": "에이전트 설정 열기",
       "scroll_to_bottom": "최신 메시지로 이동",
-      "regenerate": "응답 다시 생성"
+      "regenerate": "응답 다시 생성",
+      "time_now": "방금",
+      "time_minutes": "{{count}}분",
+      "time_hours": "{{count}}시간",
+      "time_days": "{{count}}일",
+      "reasoning_effort": {
+        "auto": "자동",
+        "none": "없음",
+        "minimal": "최소",
+        "low": "낮음",
+        "medium": "보통",
+        "high": "높음",
+        "xhigh": "매우 높음",
+        "max": "최대"
+      }
     },
     "root": {
       "error": {
@@ -515,7 +529,7 @@
         },
         "conflict_name": {
           "title": "이름이 중복된 항목이 있습니다",
-          "description": "이름이 겹치는 {{count}}개 항목을 어떻게 처리할지 선택해 주세요.",
+          "description": "이름이 겹치는 {{count}}개 항목을 어떻게 처리할지 선택하세요.",
           "option_suffix": "이름 변경: name (2) 형태로 바꾸어 업로드",
           "option_skip": "건너뛰기: 중복 항목 제외 후 업로드",
           "preview_label": "중복 항목:",
@@ -555,7 +569,7 @@
       },
       "download_completed": "\"{{name}}\" 다운로드가 완료되었습니다.",
       "fix_needed_toast": {
-        "title": "\"{{name}}\" 모드에 수정이 필요한 항목이 있습니다.",
+        "title": "\"{{name}}\" 모드에 수정이 필요한 항목이 있습니다",
         "action": "Fixer 열기"
       },
       "download_action_blocked": "다운로드 중인 모드는 변경할 수 없습니다.",
@@ -690,12 +704,12 @@
         }
       },
       "play": {
-        "no_importer": "게임을 실행하려면 먼저 임포터를 설정해 주세요."
+        "no_importer": "게임을 실행하려면 먼저 임포터를 설정하세요."
       },
       "dialog": {
         "extract_archive_path": {
           "title": "압축 해제 경로 선택",
-          "description": "{{fileName}} 안에 최상위 폴더가 하나만 있을 때 어떤 구조로 압축을 해제할지 선택해 주세요.",
+          "description": "{{fileName}} 안에 최상위 폴더가 하나만 있을 때 어떤 구조로 압축을 해제할지 선택하세요.",
           "cancel": "취소",
           "flatten_single_root": "최상위 폴더 제거",
           "flatten_single_root_example": "예: mod.zip/a/b/mod.ini -> b/mod.ini",
@@ -727,9 +741,9 @@
             "percent": "{{value}}%"
           },
           "#": {
-            "0": "게임 이름을 입력해 주세요",
-            "1": "모드 폴더 경로를 선택해 주세요",
-            "2": "NTE 설치 폴더를 선택해 주세요"
+            "0": "게임 이름을 입력하세요",
+            "1": "모드 폴더 경로를 선택하세요",
+            "2": "NTE 설치 폴더를 선택하세요"
           }
         },
         "edit-game": {
@@ -744,7 +758,7 @@
         "rename-game": {
           "title": "이름 변경",
           "name_label": "게임 이름",
-          "required": "게임 이름을 입력해 주세요.",
+          "required": "게임 이름을 입력하세요.",
           "duplicate": "이미 사용 중인 게임 이름입니다.",
           "failed": "게임 이름을 변경하지 못했습니다."
         },
@@ -789,7 +803,7 @@
         },
         "d3d11-mode": {
           "title": "DirectX 11 안내",
-          "description": "{{importer}}에는 DirectX 11이 필요합니다. 공식 런처가 열리면 창 오른쪽 아래의 DirectX 11 모드 체크박스를 선택해 주세요. 이 안내는 한 번만 표시됩니다.",
+          "description": "{{importer}}에는 DirectX 11이 필요합니다. 공식 런처가 열리면 창 오른쪽 아래의 DirectX 11 모드 체크박스를 선택하세요. 이 안내는 한 번만 표시됩니다.",
           "confirm": "확인하고 시작"
         },
         "xxmi-logging": {
@@ -814,7 +828,7 @@
         },
         "preset-management": {
           "legacy-badge": "레거시",
-          "legacy-description": "이 프리셋은 구버전 형식이라 적용할 수 없습니다. 삭제 후 다시 만들어 주세요.",
+          "legacy-description": "이 프리셋은 구버전 형식이라 적용할 수 없습니다. 삭제 후 다시 만드세요.",
           "delete-title": "이 프리셋을 삭제할까요?",
           "delete-description": "\"{{name}}\" 프리셋이 영구적으로 삭제됩니다."
         },
@@ -907,7 +921,7 @@
             "action": "비활성 중복 폴더 이름 변경 후 계속"
           },
           "#": {
-            "0": "프리셋 이름을 입력해 주세요"
+            "0": "프리셋 이름을 입력하세요"
           }
         },
         "wuwa-fix-runner": {
@@ -1127,7 +1141,7 @@
       "hooks": {
         "use-mod-mutations": {
           "classification": {
-            "INVALID_CLASSIFICATION_NAME": "이름을 입력해 주세요.",
+            "INVALID_CLASSIFICATION_NAME": "이름을 입력하세요.",
             "CLASSIFICATION_NAME_EXISTS": "이미 존재하는 분류 기준 이름입니다.",
             "CLASSIFICATION_GROUP_NAME_EXISTS": "같은 이름의 그룹이 이미 있습니다.",
             "CLASSIFICATION_NOT_FOUND": "분류 기준 또는 그룹을 찾을 수 없습니다.",
@@ -1137,11 +1151,11 @@
           "add-game-mutation": {
             "duplicate-game-name": "이미 존재하는 게임 이름입니다.",
             "duplicate-mod-folder-path": "이미 사용 중인 모드 폴더 경로입니다.",
-            "invalid-params": "게임 이름과 모드 폴더 경로를 입력해 주세요.",
-            "invalid-mod-folder-path": "모드 폴더를 찾을 수 없습니다. 경로를 확인해 주세요.",
-            "importer-not-available": "임포터가 설치되지 않았거나 활성화되지 않았습니다. 임포터 설정을 확인해 주세요.",
+            "invalid-params": "게임 이름과 모드 폴더 경로를 입력하세요.",
+            "invalid-mod-folder-path": "모드 폴더를 찾을 수 없습니다. 경로를 확인하세요.",
+            "importer-not-available": "임포터가 설치되지 않았거나 활성화되지 않았습니다. 임포터 설정을 확인하세요.",
             "failed": "게임 추가에 실패했습니다.",
-            "nte_mods_link_conflict": "게임 Mods 폴더와 사용자 지정 모드 폴더 모두에 파일이 있습니다. 연결하기 전에 한쪽 폴더를 비워 주세요.",
+            "nte_mods_link_conflict": "게임 Mods 폴더와 사용자 지정 모드 폴더 모두에 파일이 있습니다. 연결하기 전에 한쪽 폴더를 비우세요.",
             "nte_mods_link_path_occupied": "게임 Mods 폴더 경로가 사용 중이어서 연결할 수 없습니다.",
             "nte_custom_mod_folder_inside_link_path": "사용자 지정 모드 폴더와 게임 Mods 폴더는 서로의 하위 경로에 있을 수 없습니다."
           },
@@ -1167,7 +1181,7 @@
           "rename-mutation": {
             "0": "이미 {{name}} 폴더가 존재합니다",
             "1": "{{processes}}에서 모드 폴더 또는 파일을 사용 중이어서 이름을 변경할 수 없습니다",
-            "2": "올바른 모드 이름을 입력해 주세요",
+            "2": "올바른 모드 이름을 입력하세요",
             "3": "모드 이름 변경에 실패했습니다",
             "1-fallback": "폴더가 잠겨 있어 이름을 변경할 수 없습니다. 사용 중인 프로그램을 확인하지 못했습니다."
           },
@@ -1181,7 +1195,7 @@
             "failed": "프리셋 생성에 실패했습니다."
           },
           "apply-preset-mutation": {
-            "legacy": "레거시 프리셋은 적용할 수 없습니다. 삭제 후 다시 만들어 주세요.",
+            "legacy": "구버전 형식 프리셋은 적용할 수 없습니다. 삭제 후 다시 만드세요.",
             "success": "프리셋이 적용되었습니다.",
             "missing": "프리셋 적용이 완료되었지만 누락된 모드가 {{count}}개 있습니다.",
             "failed": "프리셋 적용이 완료되었지만 상태를 변경하지 못한 모드가 {{count}}개 있습니다."
@@ -1259,7 +1273,7 @@
           "failed": "토글 프리셋 작업에 실패했습니다."
         }
       },
-      "empty_selection": "사이드바에서 그룹이나 캐릭터 폴더를 선택해 주세요.",
+      "empty_selection": "사이드바에서 그룹이나 캐릭터 폴더를 선택하세요.",
       "no-preview": "미리보기 없음",
       "previous-preview": "이전 미리보기 이미지",
       "next-preview": "다음 미리보기 이미지",
@@ -1287,7 +1301,7 @@
       "toast": {
         "trash-error": "삭제 실패",
         "change-preview-error": "기본 미리보기 이미지를 변경하지 못했습니다.",
-        "value-required": "값을 입력해 주세요.",
+        "value-required": "값을 입력하세요.",
         "paste-preview": {
           "copy-error": "미리보기 복사에 실패했습니다",
           "downloading": "미리보기 다운로드 중…",
@@ -1367,23 +1381,23 @@
         "signed_in_as": "{{name}} 님으로 로그인됨",
         "guest_notice": "로그인하지 않아도 모드를 둘러보거나 공개 모드를 다운로드할 수 있습니다. 좋아요를 누르려면 로그인하세요.",
         "unsupported_title": "GameBanana 자동 로그인을 사용할 수 없습니다",
-        "unsupported_description": "이 환경에서는 GameBanana 로그인 창을 열 수 없습니다. 로그인 쿠키를 직접 입력해 주세요.",
+        "unsupported_description": "이 환경에서는 GameBanana 로그인 창을 열 수 없습니다. 로그인 쿠키를 직접 입력하세요.",
         "init_failed_title": "GameBanana 로그인 준비에 실패했습니다",
-        "init_failed_description": "로그인 창을 준비하지 못했습니다. 잠시 후 다시 시도해 주세요.",
+        "init_failed_description": "로그인 창을 준비하지 못했습니다. 잠시 후 다시 시도하세요.",
         "check_failed_title": "GameBanana 인증을 확인하지 못했습니다",
-        "check_failed_description": "서버 응답으로 로그인 상태를 확인할 수 없습니다. 잠시 후 다시 시도해 주세요.",
+        "check_failed_description": "서버 응답으로 로그인 상태를 확인할 수 없습니다. 잠시 후 다시 시도하세요.",
         "unreachable_title": "GameBanana 서버에 연결할 수 없습니다",
-        "unreachable_description": "GameBanana에 연결하지 못했습니다. 네트워크 상태를 확인한 뒤 다시 시도해 주세요.",
+        "unreachable_description": "GameBanana에 연결하지 못했습니다. 네트워크 상태를 확인한 뒤 다시 시도하세요.",
         "retry": "다시 로그인",
         "manual_rmc": {
           "button": "쿠키 직접 입력",
           "title": "GameBanana 로그인 쿠키 입력",
-          "description": "rmc 쿠키 값을 입력하거나 did와 sess를 did=값; sess=값 형식으로 함께 입력해 주세요.",
-          "empty": "로그인 쿠키를 입력해 주세요.",
+          "description": "rmc 쿠키 값을 입력하거나 did와 sess를 did=값; sess=값 형식으로 함께 입력하세요.",
+          "empty": "로그인 쿠키를 입력하세요.",
           "GAMEBANANA_INVALID_RMC": "로그인 쿠키가 올바르지 않습니다.",
           "GAMEBANANA_SERVER_UNREACHABLE": "서버가 응답하지 않습니다.",
-          "GAMEBANANA_AUTH_CHECK_FAILED": "서버 응답으로 로그인 상태를 확인할 수 없습니다. 잠시 후 다시 시도해 주세요.",
-          "GAMEBANANA_LOGIN_INIT_FAILED": "로그인 창을 준비하지 못했습니다. 잠시 후 다시 시도해 주세요.",
+          "GAMEBANANA_AUTH_CHECK_FAILED": "서버 응답으로 로그인 상태를 확인할 수 없습니다. 잠시 후 다시 시도하세요.",
+          "GAMEBANANA_LOGIN_INIT_FAILED": "로그인 창을 준비하지 못했습니다. 잠시 후 다시 시도하세요.",
           "GAMEBANANA_MANUAL_RMC_SAVE_FAILED": "로그인 쿠키를 저장하지 못했습니다."
         }
       },
@@ -1418,7 +1432,7 @@
         "button": "URL 열기",
         "title": "모드 URL로 열기",
         "placeholder": "https://gamebanana.com/mods/...",
-        "invalid": "올바른 GameBanana 모드 URL을 입력해 주세요.",
+        "invalid": "올바른 GameBanana 모드 URL을 입력하세요.",
         "confirm": "열기"
       },
       "logout": "로그아웃",
@@ -1491,9 +1505,12 @@
       "file_downloads": "{{count}}회 다운로드",
       "narrow_window": {
         "title": "창이 너무 좁습니다",
-        "description": "GameBanana 콘텐츠를 보려면 창을 더 넓혀 주세요."
+        "description": "GameBanana 콘텐츠를 보려면 창을 더 넓히세요."
       },
-      "preview_load_failed": "미리보기 이미지를 불러오지 못했습니다."
+      "preview_load_failed": "미리보기 이미지를 불러오지 못했습니다.",
+      "no_preview": "미리보기 없음",
+      "icon_placeholder": "아이콘",
+      "preview_image_alt": "미리보기 이미지 {{index}}"
     },
     "tools": {
       "dashboard": {
@@ -1529,7 +1546,7 @@
         "load_failed": "버전을 불러오지 못했습니다.",
         "no_versions": "사용 가능한 버전이 없습니다.",
         "no_importer": "사용 가능한 GIMI 임포터가 없습니다",
-        "select_importer_msg": "대상 GIMI 임포터를 선택해 주세요.",
+        "select_importer_msg": "대상 GIMI 임포터를 선택하세요.",
         "building": "빌드 진행 중",
         "start_build": "빌드 시작",
         "obfuscate_description": "선택한 임포터의 d3d11.dll을 백업한 뒤 안전한 PE 패딩 바이트를 다양화합니다.",
@@ -1578,8 +1595,8 @@
         }
       },
       "menu_maker": {
-        "no_visibility": "모드 표시 상태를 확인할 활성 변수나 Position 연결을 찾지 못했습니다. 원본 INI의 렌더링 조건을 확인해 주세요.",
-        "generate_failed": "메뉴를 생성하지 못했습니다. 원본 INI의 namespace와 기존 메뉴 충돌 여부를 확인해 주세요.",
+        "no_visibility": "모드 표시 상태를 확인할 활성 변수나 Position 연결을 찾지 못했습니다. 원본 INI의 렌더링 조건을 확인하세요.",
+        "generate_failed": "메뉴를 생성하지 못했습니다. 원본 INI의 namespace와 기존 메뉴 충돌 여부를 확인하세요.",
         "title": "XXMI 메뉴 메이커",
         "draft_restored": "일치하는 초안을 복원했습니다",
         "load_failed": "원본 파일을 불러오지 못했습니다",
@@ -1663,7 +1680,8 @@
         "delete_all": "초안 전체 삭제",
         "original_logic": "원본 로직",
         "generated_logic": "생성 로직",
-        "drafts_empty": "저장된 임시 저장본이 없습니다"
+        "drafts_empty": "저장된 임시 저장본이 없습니다",
+        "handler_count": "핸들러 {{count}}개"
       },
       "toggle_viewer_generator": {
         "title": "Toggle Viewer 생성기",
@@ -2101,14 +2119,15 @@
           "expression_surprised": "놀람",
           "expression_wink": "윙크",
           "expression_closed": "눈 감기",
-          "expression_blink": "눈 깜빡임"
+          "expression_blink": "눈 깜빡임",
+          "set_character": "캐릭터 지정…"
         },
         "dialog": {
           "save_preset": {
             "title": "프리셋으로 저장"
           },
           "character": {
-            "title": "캐릭터 지정…",
+            "title": "캐릭터 지정",
             "current": "현재 캐릭터: {{name}} (자동 감지)",
             "download_title": "캐릭터 데이터 다운로드",
             "download_description": "‘{{name}}’ 캐릭터로 자동 감지했습니다. 모션과 원본 데이터를 nahida.live에서 다운로드할까요?",
@@ -2192,7 +2211,7 @@
             },
             "delete": {
               "title": "시퀀스를 삭제할까요?",
-              "description": "이 모드에서 ‘{{name}}’ 시퀀스를 삭제합니다."
+              "description": "이 모드에서 \"{{name}}\" 시퀀스를 삭제합니다."
             }
           },
           "toast": {
@@ -2234,13 +2253,14 @@
             "search": "스크립트 검색…",
             "add": "프리셋에 추가",
             "delete_title": "스크립트를 삭제할까요?",
-            "delete_description": "\"{{name}}\" 스크립트가 라이브러리에서 영구적으로 삭제됩니다."
+            "delete_description": "\"{{name}}\" 스크립트가 라이브러리에서 영구적으로 삭제됩니다.",
+            "script_filter": "스크립트 (*.py, *.exe)"
           },
           "right": {
             "title": "프리셋 구성",
             "description": "드래그해 스크립트 순서를 변경할 수 있습니다",
             "presetName": "프리셋 이름",
-            "enterPresetName": "프리셋 이름을 입력해 주세요",
+            "enterPresetName": "프리셋 이름을 입력하세요",
             "noScripts": {
               "title": "추가된 스크립트가 없습니다",
               "description": "왼쪽 목록에서 + 버튼을 눌러 스크립트를 추가할 수 있습니다"
@@ -2347,13 +2367,13 @@
         "exclude_paths_add": "추가",
         "exclude_paths_remove": "삭제",
         "exclude_count": "{{count}}개 경로를 비활성화에서 제외함",
-        "exclude_empty": "경로를 입력해 주세요.",
+        "exclude_empty": "경로를 입력하세요.",
         "exclude_outside": "선택한 임포터의 모드 폴더 안 경로만 지정할 수 있습니다.",
         "exclude_root": "모드 폴더 루트는 제외할 수 없습니다.",
         "exclude_missing": "해당 경로가 존재하지 않습니다.",
-        "exclude_invalid": "선택한 게임의 모드 폴더 안에 있는 경로를 입력해 주세요.",
+        "exclude_invalid": "선택한 게임의 모드 폴더 안에 있는 경로를 입력하세요.",
         "exclude_duplicate": "이미 지정된 경로입니다.",
-        "exclude_no_game": "게임을 먼저 선택해 주세요.",
+        "exclude_no_game": "게임을 먼저 선택하세요.",
         "status": {
           "idle": "대기 중",
           "scanning": "스캔 중",
@@ -2496,7 +2516,19 @@
         "bone_select_placeholder": "본을 선택하세요…",
         "channel_select_placeholder": "채널을 선택하세요…",
         "no_bones": "일치하는 본이 없습니다",
-        "bone_label_short": "본 {{id}}"
+        "bone_label_short": "본 {{id}}",
+        "channel_l_breast": "왼쪽 가슴",
+        "channel_r_breast": "오른쪽 가슴",
+        "channel_l_butt_thigh": "왼쪽 엉덩이/허벅지",
+        "channel_r_butt_thigh": "오른쪽 엉덩이/허벅지",
+        "channel_number": "채널 {{number}}",
+        "kind": {
+          "body": "상체",
+          "legs": "하체",
+          "hair": "머리",
+          "accessory": "장식",
+          "unknown": "기타"
+        }
       },
       "efmi_outline": {
         "title": "Vulkan 외곽선 보정",
@@ -2628,7 +2660,7 @@
           "selection_range_mismatch": "프레임 분기가 프레임 범위를 모두 포함하지 않습니다.",
           "resource_missing": "프레임 리소스나 그 파일이 없습니다.",
           "unbalanced_section": "섹션의 if와 endif 줄이 짝이 맞지 않습니다.",
-          "selection_not_uniform": "프레임 분기에서 텍스처 참조 외의 구문도 다릅니다.",
+          "selection_not_uniform": "프레임 분기에서 텍스처 지정 외의 구문도 다릅니다.",
           "slot_not_texture": "프레임 분기에서 텍스처 이외의 슬롯을 변경합니다.",
           "slot_form_unsupported": "텍스처 대입문에는 리소스 이름을 직접 지정해야 합니다.",
           "resource_keys_unsupported": "프레임 리소스에 지원하지 않는 설정이 있습니다.",
@@ -2772,8 +2804,8 @@
           "attribute_varies": "프레임마다 텍스처 좌표나 블렌드 데이터가 다릅니다.",
           "attribute_count_mismatch": "속성 버퍼 크기가 위치 버퍼와 다릅니다.",
           "position_consumed_elsewhere": "다른 섹션이 위치 버퍼를 읽습니다.",
-          "unsupported_reference": "지원하지 않는 방식으로 프레임 리소스를 참조합니다.",
-          "external_reference": "다른 INI가 프레임 리소스를 참조합니다.",
+          "unsupported_reference": "지원하지 않는 방식으로 프레임 리소스를 사용합니다.",
+          "external_reference": "다른 INI 파일이 프레임 리소스를 사용합니다.",
           "vertex_count_unmatched": "INI에 지정된 정점 수가 프레임의 정점 수와 일치하지 않습니다.",
           "vertex_count_grows": "변환된 메시의 정점 수가 고정 정점 수 제한을 초과합니다.",
           "vertex_count_ambiguous": "INI에 지정된 정점 수가 이 메시에 해당하는지 확인할 수 없습니다.",
@@ -2859,7 +2891,7 @@
         },
         "position": {
           "title": "위치",
-          "hint": "원본 메시 좌표 · 단위 m ({{axis}}가 위쪽)"
+          "hint": "원본 메시 좌표 · 단위 m (위쪽 축: {{axis}})"
         },
         "offset": {
           "title": "이동 (mm)",
@@ -3593,7 +3625,7 @@
           "importUserDataTitle": "사용자 데이터 가져오기",
           "importUserDataDescription": "패키지와 XXMI 라이브러리는 {{root}} 아래에 새로 설치하며, ShaderFixes는 가져오지 않습니다. Mods와 d3dx_user.ini를 어떻게 처리할지 선택하세요.",
           "importUserDataKeepHint": "유지: Mods는 외부 런처 폴더에 유지하고 새 임포터 폴더에 연결합니다. d3dx_user.ini는 복사하므로 이후 두 런처 사이에 변경 사항이 동기화되지 않습니다.",
-          "importUserDataMoveHint": "이동: 새 임포터 폴더로 이동하고, 기존 Mods 폴더를 사용하던 게임의 경로도 갱신합니다. 다른 드라이브로 이동할 때는 복사하므로 시간이 걸릴 수 있습니다. 원본은 자동으로 삭제되지 않으며, 복사본과 이후 변경 사항이 동기화되지 않습니다. 가져온 데이터를 확인한 뒤 필요하면 원본을 직접 삭제하세요.",
+          "importUserDataMoveHint": "이동: 새 임포터 폴더로 이동하고, 기존 Mods 폴더를 사용하던 게임의 경로도 갱신합니다. 다른 드라이브로 이동할 때는 복사하므로 시간이 걸릴 수 있습니다. 원본은 자동으로 삭제되지 않으며, 사본과 이후 변경 사항이 동기화되지 않습니다. 가져온 데이터를 확인한 뒤 필요하면 원본을 직접 삭제하세요.",
           "importUserDataKeep": "기존 경로 유지",
           "importUserDataMove": "새 임포터 폴더로 이동",
           "importCheckingVersions": "설치된 버전과 최신 버전을 확인하는 중…",
@@ -3723,8 +3755,8 @@
             "ZZMI_GAME_CONFIG_FAILED": "젠레스 존 제로 그래픽 설정을 변경하지 못했습니다. 게임 폴더를 확인하거나 게임 설정 자동 조정을 끄세요.",
             "WWMI_GAME_CONFIG_FAILED": "명조 설정을 변경하지 못했습니다. 게임 폴더를 확인하거나 게임 설정 자동 조정을 끄세요.",
             "RESHADE_NOT_INSTALLED": "ReShade를 준비하지 못했습니다. 네트워크 연결을 확인하거나 XXMI의 ReShade 페이지에서 다운로드하세요.",
-            "OPTISCALER_NOT_INSTALLED": "OptiScaler를 준비하지 못했습니다. OptiScaler 관리 페이지에서 패키지를 확인해 주세요.",
-            "OPTISCALER_CONFLICT": "게임 폴더에 이미 설치된 OptiScaler 파일, 게임 폴더와 XXMI 데이터 경로의 중복, 또는 OptiScaler.ini의 ReShade 중복 로드 설정을 확인해 주세요."
+            "OPTISCALER_NOT_INSTALLED": "OptiScaler를 준비하지 못했습니다. OptiScaler 관리 페이지에서 패키지를 확인하세요.",
+            "OPTISCALER_CONFLICT": "게임 폴더에 이미 설치된 OptiScaler 파일, 게임 폴더와 XXMI 데이터 경로의 중복, 또는 OptiScaler.ini의 ReShade 중복 로드 설정을 확인하세요."
           },
           "launchWarnings": {
             "GIMI_DCR_UNREADABLE": "캐릭터 동적 해상도 설정을 확인할 수 없습니다. 켜져 있으면 모드가 정상적으로 적용되지 않을 수 있으므로 게임 그래픽 설정을 확인하세요.",
@@ -3807,11 +3839,11 @@
           "modFolderChanged": "모드 폴더를 변경했습니다",
           "modFolderUnlinked": "모드 폴더 링크를 해제했습니다",
           "modFolderErrors": {
-            "XXMI_MOD_FOLDER_TARGET_NOT_EMPTY": "현재 Mods 폴더와 선택한 폴더 모두에 모드가 있습니다. 한쪽 폴더를 먼저 비워 주세요.",
-            "XXMI_MOD_FOLDER_INVALID_TARGET": "임포터 폴더 밖의 로컬 드라이브 폴더를 선택해 주세요.",
+            "XXMI_MOD_FOLDER_TARGET_NOT_EMPTY": "현재 Mods 폴더와 선택한 폴더 모두에 모드가 있습니다. 한쪽 폴더를 먼저 비우세요.",
+            "XXMI_MOD_FOLDER_INVALID_TARGET": "임포터 폴더 밖의 로컬 드라이브 폴더를 선택하세요.",
             "XXMI_IMPORT_NO_SPACE": "선택한 드라이브의 여유 공간이 부족합니다.",
-            "XXMI_GAME_RUNNING": "모드 폴더를 변경하기 전에 게임을 종료해 주세요.",
-            "XXMI_BUSY": "임포터가 다른 작업 중입니다. 작업이 완료된 후 다시 시도해 주세요."
+            "XXMI_GAME_RUNNING": "모드 폴더를 변경하기 전에 게임을 종료하세요.",
+            "XXMI_BUSY": "임포터가 다른 작업 중입니다. 작업이 완료된 후 다시 시도하세요."
           },
           "gameFolderDescription": "게임 실행 파일이 들어 있는 폴더입니다.",
           "launcherFolderDescription": "GRYPHLINK 런처 폴더입니다. 게임은 공식 런처를 거치지 않으면 종료되므로, 직접 실행할 때 이 런처를 통해 게임을 시작합니다. 비워 두면 자동으로 찾습니다.",
@@ -3881,7 +3913,7 @@
             "presetEffectsTitle": "필요한 이펙트 팩이 없습니다",
             "presetEffectsDescription": "프리셋이 사용하는 이펙트 중 설치되지 않은 것이 있습니다. 다음 이펙트 팩을 설치할까요?",
             "presetEffectsUnknown": "다음 이펙트는 공식 목록에 없어 직접 설치해야 합니다.",
-            "presetEffectsUnknownOnly": "프리셋이 사용하는 이펙트 중 설치되지 않았고 공식 목록에도 없는 것이 있습니다. 직접 설치해 주세요.",
+            "presetEffectsUnknownOnly": "프리셋이 사용하는 이펙트 중 설치되지 않았고 공식 목록에도 없는 것이 있습니다. 직접 설치하세요.",
             "presetEffectsInstall": "설치",
             "presetEffectsInstallAndLaunch": "설치 후 실행",
             "presetEffectsSkipLaunch": "설치하지 않고 실행",
@@ -3979,11 +4011,11 @@
             "reload": "다시 불러오기",
             "installFirst": "OptiScaler를 다운로드하면 설정을 편집할 수 있습니다.",
             "changed": "게임이나 XXMI 경로, 버전 또는 설정이 변경되었습니다. 다시 불러온 후 저장하세요.",
-            "conflict": "게임 폴더에 이미 설치된 OptiScaler 파일, 게임 폴더와 XXMI 데이터 경로의 중복, 또는 OptiScaler.ini의 ReShade 중복 로드 설정을 확인해 주세요.",
+            "conflict": "게임 폴더에 이미 설치된 OptiScaler 파일, 게임 폴더와 XXMI 데이터 경로의 중복, 또는 OptiScaler.ini의 ReShade 중복 로드 설정을 확인하세요.",
             "reset": "기본값 복원",
             "folder": "설정 폴더 열기",
             "file": "설정 파일 열기",
-            "invalid": "입력한 값을 확인해 주세요.",
+            "invalid": "입력한 값을 확인하세요.",
             "saveHint": "저장한 설정은 다음 게임 실행부터 적용됩니다.",
             "auto": "자동",
             "on": "켜짐",
@@ -4009,7 +4041,7 @@
             "FpsShortcutKey": "FPS 표시 전환",
             "FpsCycleShortcutKey": "FPS 표시 모드 변경",
             "FGShortcutKey": "프레임 생성 전환",
-            "singleKey": "보조 키 없이 키 하나만 지정해 주세요.",
+            "singleKey": "보조 키 없이 키 하나만 지정하세요.",
             "channel": "공통 배포 채널",
             "gameChannel": "게임별 배포 채널",
             "inherit": "공통 설정 사용",
@@ -4037,9 +4069,33 @@
             "ratioHint": "실제 적용 가능한 배율은 게임, 그래픽 API, GPU 및 공급자에 따라 다릅니다.",
             "OverrideInterpolationCount": "게임 프레임 생성 배율 재정의",
             "followGameHint": "DLSSG 입력에서 프레임 생성이 자동이면 게임의 배율을 따릅니다. 선택한 배율을 적용하려면 프레임 생성을 켜세요.",
-            "saved": "OptiScaler 설정을 저장했습니다"
+            "saved": "OptiScaler 설정을 저장했습니다",
+            "noneDLSSG": "없음 (DLSSG)"
           },
-          "saveAndLaunch": "저장 후 실행"
+          "saveAndLaunch": "저장 후 실행",
+          "windowModes": {
+            "Windowed": "창 모드",
+            "Borderless": "테두리 없는 창",
+            "Fullscreen": "전체 화면",
+            "Exclusive Fullscreen": "독점 전체 화면"
+          },
+          "startMethods": {
+            "Native": "직접 실행 (Native)",
+            "Shell": "셸 실행 (Shell)"
+          },
+          "priorities": {
+            "Low": "낮음",
+            "BelowNormal": "보통 미만",
+            "Normal": "보통",
+            "AboveNormal": "보통 초과",
+            "High": "높음",
+            "Realtime": "실시간"
+          },
+          "injectModes": {
+            "Hook": "후킹 (Hook)",
+            "Inject": "직접 주입 (Inject)",
+            "Bypass": "우회 (Bypass)"
+          }
         },
         "xxmiPath": "XXMI 경로",
         "autoScan": "자동 탐색",
@@ -4050,7 +4106,7 @@
         "persistToggles": "토글 영구 저장",
         "persistTogglesDescription": "모드를 다시 불러올 때 게임에 저장된 토글 값을 모드 INI에 반영하며, 백업 전에도 자동으로 동기화합니다.",
         "persistSyncIncomplete": "토글 영구 저장을 켰지만 초기 동기화가 완료되지 않았습니다. 다시 시도하려면 옵션을 껐다가 켜세요.",
-        "persistNotFoundXXMI": "XXMI Launcher 경로를 먼저 설정해 주세요.",
+        "persistNotFoundXXMI": "XXMI Launcher 경로를 먼저 설정하세요.",
         "persistLogs": "로그",
         "persistLogsEmpty": "아직 로그가 없습니다.",
         "dllVersion": "XXMI DLL 버전",
@@ -4074,7 +4130,7 @@
             "xxmiNotFound": "XXMI를 찾을 수 없습니다",
             "alert": {
               "title": "주의",
-              "description": "자동 탐색된 XXMI 런처 경로를 확인하세요. 경로가 올바르지 않으면 직접 입력해 주세요."
+              "description": "자동 탐색된 XXMI 런처 경로를 확인하세요. 경로가 올바르지 않으면 직접 입력하세요."
             }
           },
           "saveXXMIPath": {
@@ -4251,7 +4307,7 @@
           "openFolder": "폴더 열기",
           "bundleSummary": "로그 {{log}} · 크래시 덤프 {{dumps}}개 · Windows 크래시 기록 {{events}}개",
           "logTruncated": "로그가 너무 커서 앞부분과 끝부분만 포함했습니다.",
-          "bodyPlaceholder": "발생한 문제, 화면에 표시된 캐릭터나 모드, 재현 방법을 적어 주세요.",
+          "bodyPlaceholder": "발생한 문제, 화면에 표시된 캐릭터나 모드, 재현 방법을 적으세요.",
           "mods": "첨부할 모드",
           "modsDescription": "문제와 관련된 모드를 선택하세요(폴더를 펼쳐 하위 폴더만 선택할 수도 있습니다). 선택한 모드는 신고와 함께 전송됩니다.",
           "modsSelected": "{{count}}개 선택",
@@ -4305,7 +4361,7 @@
       },
       "feedback": {
         "title": "문제 신고",
-        "description": "발생한 문제를 입력해 주세요. 제출한 내용은 문제 확인과 해결에만 사용됩니다.",
+        "description": "발생한 문제를 입력하세요. 제출한 내용은 문제 확인과 해결에만 사용됩니다.",
         "category": {
           "label": "분류",
           "desktop": "Desktop 앱 문제",
@@ -4314,7 +4370,7 @@
         },
         "body": {
           "label": "내용",
-          "placeholder": "발생한 문제와 재현 방법을 적어 주세요."
+          "placeholder": "발생한 문제와 재현 방법을 적으세요."
         },
         "attachments": {
           "label": "첨부",
@@ -4342,12 +4398,12 @@
           "body_too_long": "내용은 {{max}}자를 넘을 수 없습니다.",
           "FEEDBACK_UNSUPPORTED_FILE": "첨부할 수 없는 파일입니다: {{name}}",
           "empty_file": "빈 파일은 첨부할 수 없습니다: {{name}}",
-          "FEEDBACK_MEDIA_TOO_LARGE": "이미지·영상·텍스트·zip 첨부는 합계 {{size}}를 넘을 수 없습니다.",
+          "FEEDBACK_MEDIA_TOO_LARGE": "이미지·영상·텍스트·zip 첨부 총 크기는 {{size}} 이하만 가능합니다.",
           "FEEDBACK_TOO_MANY_MEDIA": "이미지·영상·텍스트·zip 파일은 {{count}}개까지 첨부할 수 있습니다.",
           "FEEDBACK_TOO_MANY_MOD_FILES": "모드 파일은 최대 {{count}}개까지 첨부할 수 있습니다.",
           "FEEDBACK_EMPTY_MOD": "첨부할 수 있는 파일이 모드 폴더에 없습니다.",
           "FEEDBACK_BUSY": "이미 보내는 중인 신고가 있습니다.",
-          "rules_unavailable": "첨부 규칙을 불러오지 못했습니다. 잠시 후 다시 시도해 주세요."
+          "rules_unavailable": "첨부 규칙을 불러오지 못했습니다. 잠시 후 다시 시도하세요."
         }
       },
       "adv": {
@@ -4355,7 +4411,10 @@
         "warning_title": "주의",
         "warning_description": "고급 설정을 변경하면 앱 동작에 영향을 줄 수 있습니다.",
         "search_placeholder": "설정 키 검색…",
-        "no_results": "일치하는 설정 키가 없습니다."
+        "no_results": "일치하는 설정 키가 없습니다.",
+        "column_key": "키",
+        "column_value": "값",
+        "column_action": "작업"
       },
       "transfer": {
         "title": "전송",
@@ -4652,7 +4711,7 @@
     },
     "toast": {
       "available": {
-        "title": "새로운 버전이 출시되었습니다.",
+        "title": "새로운 버전이 출시되었습니다",
         "description": "Nahida Desktop의 새로운 버전이 출시되었습니다. 다시 시작하여 업데이트하세요.",
         "action": "업데이트",
         "releaseNotesTitle": "릴리스 노트",
@@ -4660,7 +4719,7 @@
         "showTranslation": "번역 보기"
       },
       "notAvailable": {
-        "title": "최신 버전을 사용 중입니다.",
+        "title": "최신 버전을 사용 중입니다",
         "description": "현재 사용할 수 있는 업데이트가 없습니다."
       }
     }
@@ -4773,7 +4832,13 @@
       "locked": "잠금",
       "lockAction": "이 모드의 토글 락",
       "unlockAction": "이 모드의 토글 락 해제",
-      "lockFolder": "이 폴더의 토글 락"
+      "lockFolder": "이 폴더의 토글 락",
+      "kind": {
+        "hold": "누르고 있기",
+        "toggle": "토글",
+        "cycle": "순환",
+        "activate": "실행"
+      }
     },
     "tools": {
       "bisectOtherGame": "{{game}}에서 모드 이진 탐색이 진행 중입니다.",
@@ -4790,6 +4855,15 @@
       "levelError": "오류",
       "fixWithAgent": "에이전트로 수정",
       "fixAllWithAgent": "에이전트로 모두 수정"
+    }
+  },
+  "deeplink": {
+    "download": {
+      "ticket_unavailable_title": "다운로드 티켓을 사용할 수 없습니다",
+      "ticket_unavailable_body": "웹에서 다시 다운로드를 요청하세요.",
+      "start_failed": "다운로드를 시작하지 못했습니다",
+      "login_required": "로그인이 필요합니다",
+      "canceled": "다운로드가 취소되었습니다"
     }
   }
 }
