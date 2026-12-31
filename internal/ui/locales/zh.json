@@ -1386,6 +1386,7 @@
       "error_description_auth": "加载此内容需要登录 GameBanana。",
       "error_description_http": "GameBanana 返回了 HTTP {{status}}{{statusText}}。",
       "error_description_schema": "GameBanana 返回了非预期的 {{context}} 数据。",
+      "error_description_search_too_broad": "搜索范围过大，请输入更具体的关键词。",
       "game_overview_description": "查看所选游戏的概览和热门投稿。",
       "open_profile": "在网页中打开",
       "open_mod_url": {

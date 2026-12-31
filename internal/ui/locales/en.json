@@ -1389,6 +1389,7 @@
       "error_description_auth": "This content requires a GameBanana sign-in.",
       "error_description_http": "GameBanana returned HTTP {{status}}{{statusText}}.",
       "error_description_schema": "GameBanana returned unexpected data for {{context}}.",
+      "error_description_search_too_broad": "There are too many mods to check. Enter a more specific search term.",
       "game_overview_description": "Overview and highlighted submissions for the selected game.",
       "open_profile": "Open in Browser",
       "open_mod_url": {

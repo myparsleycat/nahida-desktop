@@ -245,7 +245,8 @@ func gbFetchRetrying[T any](ctx context.Context, fetch func(context.Context) (T,
 }
 
 func gbRetryable(err error) bool {
-	if infra.IsCancellationError(err) || errors.Is(err, gamebanana.ErrSearchQueryTooShort) {
+	if infra.IsCancellationError(err) || errors.Is(err, gamebanana.ErrSearchQueryTooShort) ||
+		errors.Is(err, gamebanana.ErrSearchTooBroad) {
 		return false
 	}
 	message := strings.TrimSpace(err.Error())
@@ -1071,6 +1072,8 @@ func gbErrorPresentation(err error) (string, string) {
 	switch {
 	case message == "":
 		return T("page.gamebanana.error_description_unknown"), ""
+	case errors.Is(err, gamebanana.ErrSearchTooBroad):
+		return T("page.gamebanana.error_description_search_too_broad"), ""
 	case message == gamebanana.ErrAuthRequired.Error() || message == gamebanana.ErrAuthFailed.Error():
 		return T("page.gamebanana.error_description_auth"), ""
 	case strings.HasPrefix(message, "GAMEBANANA_HTTP_ERROR:"):

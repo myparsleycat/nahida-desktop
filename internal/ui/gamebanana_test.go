@@ -357,6 +357,7 @@ func TestGameBananaRetryableSkipsClientErrors(t *testing.T) {
 		retryable bool
 	}{
 		{"short query", gamebanana.ErrSearchQueryTooShort, false},
+		{"broad query", gamebanana.ErrSearchTooBroad, false},
 		{"auth required", gamebanana.ErrAuthRequired, false},
 		{"schema error", errors.New("GAMEBANANA_SCHEMA_ERROR:mod_search:root: expected object"), false},
 		{"bad request", errors.New("GAMEBANANA_HTTP_ERROR:400:Bad Request"), false},
@@ -391,6 +392,9 @@ func TestGameBananaRestoreViewSyncsAppliedSearch(t *testing.T) {
 		gameBanana: newGameBananaScreen(&gameBananaOperations{}),
 	}
 	s.restoreGameBananaView(t.Context())
+	if s.gameBanana.modsPage != 1 {
+		t.Errorf("legacy category search restored page %d, want 1", s.gameBanana.modsPage)
+	}
 	if s.gameBanana.modSearchApplied != "furina" {
 		t.Fatalf("modSearchApplied = %q, want %q", s.gameBanana.modSearchApplied, "furina")
 	}
@@ -413,5 +417,45 @@ func TestGameBananaRestoreViewSyncsAppliedSearch(t *testing.T) {
 	if s2.gameBanana.homeSearchApplied != "" || s2.gameBanana.homeSearchOrder != gamebanana.SearchOrderBestMatch {
 		t.Fatalf("short/invalid restored home search = applied:%q order:%q",
 			s2.gameBanana.homeSearchApplied, s2.gameBanana.homeSearchOrder)
+	}
+}
+
+func TestGameBananaSavedSearchPages(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, home, category string
+		homePage, modsPage   int
+	}{
+		{"unchanged", "  hu tao  ", "  furina  ", 3, 2},
+		{"home draft", "skin", "furina", 1, 2},
+		{"category draft", "hu tao", "outfit", 3, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			settings, err := setting.Open(t.Context(), filepath.Join(t.TempDir(), "settings.db"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = settings.Close() })
+			app := NewApp(Deps{Settings: settings, Events: NewEvents()}, "")
+			screen := &Shell{App: app, gameBanana: newGameBananaScreen(&gameBananaOperations{})}
+			g := &screen.gameBanana
+			g.homeSearch, g.homeSearchApplied, g.homeSearchPage = tc.home, "hu tao", 3
+			g.categoryID, g.modSearch, g.modSearchApplied, g.modsPage = 18140, tc.category, "furina", 2
+			screen.saveGameBananaView()
+			app.Close()
+
+			restored := &Shell{
+				App:        &App{deps: Deps{Settings: settings}},
+				gameBanana: newGameBananaScreen(&gameBananaOperations{}),
+			}
+			restored.restoreGameBananaView(t.Context())
+			got := &restored.gameBanana
+			if got.homeSearchApplied != strings.TrimSpace(tc.home) || got.homeSearchPage != tc.homePage ||
+				got.modSearchApplied != strings.TrimSpace(tc.category) || got.modsPage != tc.modsPage {
+				t.Errorf("restored home %q page %d, category %q page %d",
+					got.homeSearchApplied, got.homeSearchPage, got.modSearchApplied, got.modsPage)
+			}
+		})
 	}
 }

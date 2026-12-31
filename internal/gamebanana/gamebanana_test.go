@@ -886,6 +886,23 @@ func TestGetModIndexPaginatesLiteralCommaMatches(t *testing.T) {
 	}
 }
 
+func TestGetModIndexBoundsCommaSearch(t *testing.T) {
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		_, _ = io.WriteString(w, `{"_aMetadata":{"_nRecordCount":100,"_nPerpage":1,"_bIsComplete":false},"_aRecords":[
+			{"_idRow":1,"_sModelName":"Mod","_sName":"Skin","_aSubmitter":{"_sName":"a"}}
+		]}`)
+	}))
+	defer server.Close()
+	service, _ := gameBananaTestService(t, server)
+
+	feed, err := service.GetModIndex(t.Context(), ModIndexInput{CategoryID: 18140, Name: ","})
+	if !errors.Is(err, ErrSearchTooBroad) || feed != nil || requests.Load() != maxCommaSearchPages {
+		t.Fatalf("feed = %+v, err = %v after %d requests", feed, err, requests.Load())
+	}
+}
+
 func TestGetModCategoryMetadataFetchesProfileAndCategoriesOnly(t *testing.T) {
 	started := make(chan struct{}, 2)
 	release := make(chan struct{})

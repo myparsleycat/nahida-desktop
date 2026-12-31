@@ -32,6 +32,7 @@ type gbViewState struct {
 	HomeSearchPage      int               `json:"homeSearchPage,omitempty"`
 	ModsPage            int               `json:"modsPage"`
 	ModSearch           string            `json:"modSearch"`
+	ModSearchPage       int               `json:"modSearchPage,omitempty"`
 	ModsSort            string            `json:"modsSort"`
 	IsModURLOpen        bool              `json:"isModUrlOpen"`
 }
@@ -86,6 +87,10 @@ func (s *Shell) restoreGameBananaView(ctx context.Context) {
 	g.subfeedPage = max(v.SubfeedPage, 1)
 	g.homeSearchPage = max(v.HomeSearchPage, 1)
 	g.modsPage = max(v.ModsPage, 1)
+	if g.modSearchApplied != "" {
+		// Older views filtered the loaded page locally, so modsPage belongs to the unfiltered list.
+		g.modsPage = max(v.ModSearchPage, 1)
+	}
 	if v.ModsSort != "" {
 		g.modsSort = v.ModsSort
 	}
@@ -111,11 +116,21 @@ func (s *Shell) saveGameBananaView() {
 		SubfeedPage:     g.subfeedPage,
 		HomeSearch:      g.homeSearch,
 		HomeSearchOrder: g.homeSearchOrder,
-		HomeSearchPage:  g.homeSearchPage,
-		ModsPage:        g.modsPage,
+		HomeSearchPage:  1,
+		ModsPage:        1,
 		ModSearch:       g.modSearch,
 		ModsSort:        g.modsSort,
 		IsModURLOpen:    g.modURLOpen,
+	}
+	if strings.TrimSpace(g.homeSearch) == g.homeSearchApplied {
+		view.HomeSearchPage = g.homeSearchPage
+	}
+	if query := strings.TrimSpace(g.modSearch); query == g.modSearchApplied {
+		if query == "" {
+			view.ModsPage = g.modsPage
+		} else {
+			view.ModSearchPage = g.modsPage
+		}
 	}
 	if g.categoryID > 0 {
 		view.SelectedCategoryID = lo.ToPtr(g.categoryID)

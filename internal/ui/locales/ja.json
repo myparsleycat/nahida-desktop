@@ -1386,6 +1386,7 @@
       "error_description_auth": "このコンテンツを読み込むには GameBanana へのログインが必要です。",
       "error_description_http": "GameBanana から HTTP {{status}}{{statusText}} が返されました。",
       "error_description_schema": "GameBanana から {{context}} について想定外のデータが返されました。",
+      "error_description_search_too_broad": "検索対象のMODが多すぎます。より具体的なキーワードを入力してください。",
       "game_overview_description": "選択したゲームの概要と注目投稿を表示します。",
       "open_profile": "Webで開く",
       "open_mod_url": {

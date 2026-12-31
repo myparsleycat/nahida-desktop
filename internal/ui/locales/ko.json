@@ -1386,6 +1386,7 @@
       "error_description_auth": "이 콘텐츠를 불러오려면 GameBanana 로그인이 필요합니다.",
       "error_description_http": "GameBanana에서 HTTP {{status}}{{statusText}} 응답을 반환했습니다.",
       "error_description_schema": "GameBanana에서 {{context}}에 대해 예상과 다른 데이터를 받았습니다.",
+      "error_description_search_too_broad": "검색 범위가 너무 넓습니다. 검색어를 더 구체적으로 입력하세요.",
       "game_overview_description": "선택한 게임의 개요와 주요 게시물을 확인합니다.",
       "open_profile": "웹에서 열기",
       "open_mod_url": {

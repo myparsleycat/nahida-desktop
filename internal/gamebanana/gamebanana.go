@@ -22,6 +22,7 @@ const (
 	cookieSettingKey      = "gamebanana_auth_cookies"
 	gameBananaUserAgent   = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0.0.0 Safari/537.36"
 	MinSearchQueryLength  = 2
+	maxCommaSearchPages   = 10
 	SearchOrderBestMatch  = "best_match"
 	SearchOrderPopularity = "popularity"
 	SearchOrderDate       = "date"
@@ -369,7 +370,7 @@ func (g *GameBanana) GetModIndex(ctx context.Context, input ModIndexInput) (*Fee
 	candidates.PerPage = 50
 	result := &Feed{Metadata: FeedMetadata{PerPage: Number(input.PerPage), IsComplete: true}}
 	var scanned Number
-	for candidates.Page = 1; ; candidates.Page++ {
+	for candidates.Page = 1; candidates.Page <= maxCommaSearchPages; candidates.Page++ {
 		feed, err := g.fetchModIndex(ctx, candidates)
 		if err != nil {
 			return nil, err
@@ -387,7 +388,8 @@ func (g *GameBanana) GetModIndex(ctx context.Context, input ModIndexInput) (*Fee
 			result.Metadata.RecordCount++
 		}
 		scanned += Number(len(feed.Records))
-		if feed.Metadata.IsComplete || scanned >= feed.Metadata.RecordCount || len(feed.Records) == 0 {
+		if feed.Metadata.IsComplete || len(feed.Records) == 0 ||
+			(feed.Metadata.RecordCount >= 0 && scanned >= feed.Metadata.RecordCount) {
 			return result, nil
 		}
 		if !result.Metadata.IsComplete {
@@ -396,6 +398,7 @@ func (g *GameBanana) GetModIndex(ctx context.Context, input ModIndexInput) (*Fee
 			return result, nil
 		}
 	}
+	return nil, ErrSearchTooBroad
 }
 
 func (g *GameBanana) fetchModIndex(ctx context.Context, input ModIndexInput) (*Feed, error) {
