@@ -13,6 +13,7 @@ import (
 
 type LaunchOptions struct {
 	ConfirmPackageRepair func(ctx context.Context, importer, version string) error `json:"-"`
+	AskDependencies      dependencyQuestion                                        `json:"-"`
 	// OnWait receives a cancel function scoped to one process or window wait, then nil when it ends.
 	OnWait             func(context.CancelFunc) `json:"-"`
 	Resumed            bool                     `json:"-"`

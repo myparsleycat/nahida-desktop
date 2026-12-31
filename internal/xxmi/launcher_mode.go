@@ -53,14 +53,30 @@ func (x *XXMI) SetLauncherMode(ctx context.Context, mode LauncherMode) error {
 		return errors.New("XXMI_BUSY")
 	}
 
+	var releases []dependencyChange
+	if mode == LauncherExternal {
+		// A first-time dependency enable has no saved selection to discover yet.
+		for key := range importerPackages {
+			if !x.acquireImporter(key) {
+				return errors.New("XXMI_BUSY")
+			}
+			defer x.releaseImporter(key)
+		}
+		releases, err = x.storedDependencyChanges(ctx, nil)
+		if err != nil {
+			return err
+		}
+	}
 	value := string(mode)
 	x.defenderMu.Lock()
-	if mode == LauncherExternal {
-		err = x.removeDefenderImporterExclusions(ctx, client)
-	}
-	if err == nil {
-		err = client.Settings.Upsert(ctx, launcherModeKey, &value)
-	}
+	err = x.withDependencyChanges(ctx, releases, func() error {
+		if mode == LauncherExternal {
+			if err := x.removeDefenderImporterExclusions(ctx, client); err != nil {
+				return err
+			}
+		}
+		return client.Settings.Upsert(ctx, launcherModeKey, &value)
+	})
 	x.defenderMu.Unlock()
 	if err != nil {
 		return err

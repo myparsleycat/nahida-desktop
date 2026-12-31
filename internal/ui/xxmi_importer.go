@@ -23,13 +23,14 @@ import (
 const followShared = "__shared__"
 
 const (
-	importerTabGeneral  = "general"
-	importerTabPackage  = "package"
-	importerTabGame     = "game"
-	importerTabAdvanced = "advanced"
-	importerTabD3DX     = "d3dx"
-	importerTabTools    = "tools"
-	importerTabRuntimes = "runtimes"
+	importerTabGeneral      = "general"
+	importerTabPackage      = "package"
+	importerTabDependencies = "dependencies"
+	importerTabGame         = "game"
+	importerTabAdvanced     = "advanced"
+	importerTabD3DX         = "d3dx"
+	importerTabTools        = "tools"
+	importerTabRuntimes     = "runtimes"
 
 	allSections = "__all__"
 )
@@ -64,6 +65,7 @@ type importerPage struct {
 	numbers       map[string]string
 
 	modFolder       query[xxmi.ImporterModFolder]
+	dependencies    query[xxmi.DependencyListing]
 	modFolderTarget *string
 	d3dxOptions     query[[]xxmi.D3DXOption]
 	// d3dxFailure keeps the failed read on screen while Retry reads the options again.
@@ -266,6 +268,7 @@ func (s *Shell) importerSettingsPage(key string) *fairy.El {
 
 	ic := &importerContext{s: s, p: p, key: key, saved: saved, c: saved.value, ov: x.overview.value}
 	if p.draft != nil {
+		p.draft.Dependencies = saved.value.Dependencies
 		ic.c = *p.draft
 	}
 	ic.entry = findImporter(ic.ov, key)
@@ -299,6 +302,7 @@ func (s *Shell) importerSettingsPage(key string) *fairy.El {
 	tabs := []kit.Item{
 		{Value: importerTabGeneral, Label: T(prefix + "general")},
 		{Value: importerTabPackage, Label: T(prefix + "packageTab")},
+		{Value: importerTabDependencies, Label: T(dependencyText + "tab")},
 	}
 	hasGameTweaks := ic.c.GIMI != nil || ic.c.SRMI != nil || ic.c.HIMI != nil || ic.c.WWMI != nil
 	if hasGameTweaks {
@@ -322,6 +326,8 @@ func (s *Shell) importerSettingsPage(key string) *fairy.El {
 	switch p.tab {
 	case importerTabPackage:
 		body = s.importerPackageTab(ic)
+	case importerTabDependencies:
+		body = s.dependenciesTab(ic)
 	case importerTabGame:
 		body = s.importerGameTab(ic)
 	case importerTabAdvanced:

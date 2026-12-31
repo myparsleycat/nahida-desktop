@@ -82,7 +82,7 @@ func Optimize(ctx context.Context, options Options) (Report, error) {
 	librariesComplete := true
 	if options.Importer == "GIMI" || options.Importer == "ZZMI" {
 		library := filepath.Join(options.ImporterFolder, "Core", options.Importer, "Libraries")
-		if err := walkINI(ctx, library, options.Exclude, func(path string, info fs.FileInfo) error {
+		if err := WalkINI(ctx, library, options.Exclude, func(path string, info fs.FileInfo) error {
 			file, ok, err := read(path)
 			if !ok {
 				librariesComplete = false
@@ -103,7 +103,7 @@ func Optimize(ctx context.Context, options Options) (Report, error) {
 	pending := []pendingINI{}
 	modDisables := map[string]Change{}
 	for _, folder := range []string{mods, shaderFixes} {
-		if err := walkINI(ctx, folder, options.Exclude, func(path string, info fs.FileInfo) error {
+		if err := WalkINI(ctx, folder, options.Exclude, func(path string, info fs.FileInfo) error {
 			if !options.DryRun && cache[path] == info.ModTime().UnixNano() {
 				return nil
 			}
@@ -198,10 +198,10 @@ func Optimize(ctx context.Context, options Options) (Report, error) {
 	return report, nil
 }
 
-// walkINI visits the INI files under folder. Like the reference launcher's os.walk(followlinks=True), it
+// WalkINI visits the INI files under folder. Like the reference launcher's os.walk(followlinks=True), it
 // follows symbolic links and junctions, including a linked folder itself, since users commonly relocate Mods
 // or individual mods that way. A link back into one of its own ancestors is skipped to stop cycles.
-func walkINI(ctx context.Context, folder string, exclude []string, visit func(string, fs.FileInfo) error) error {
+func WalkINI(ctx context.Context, folder string, exclude []string, visit func(string, fs.FileInfo) error) error {
 	info, err := os.Stat(folder)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
@@ -230,7 +230,9 @@ func walkINIDir(
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if excludedININame(entry.Name(), exclude) {
+		if ExcludedININame(entry.Name(), exclude) ||
+			len(ancestors) == 1 && strings.EqualFold(filepath.Base(folder), "Mods") &&
+				strings.EqualFold(entry.Name(), "nhd-deps") {
 			continue
 		}
 		path := filepath.Join(folder, entry.Name())
@@ -261,7 +263,7 @@ func walkINIDir(
 	return nil
 }
 
-func excludedININame(name string, exclude []string) bool {
+func ExcludedININame(name string, exclude []string) bool {
 	for _, pattern := range exclude {
 		if matched, _ := filepath.Match(strings.ToLower(pattern), strings.ToLower(name)); matched {
 			return true

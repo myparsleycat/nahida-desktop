@@ -105,7 +105,7 @@ func (x *XXMI) launchBuiltinGameLocked(
 	progress := func(next string) {
 		stage = next
 		switch next {
-		case "pre-launch", "elevate", "inject-launch", "post-load", "confirm-package-repair":
+		case "pre-launch", "elevate", "inject-launch", "post-load", "confirm-package-repair", "dependencies":
 			watch.ExternalStage(next)
 		default:
 			watch.Stage(next)
@@ -333,6 +333,12 @@ func (x *XXMI) launchBuiltinGameLocked(
 					Fields: map[string]any{"importer": key},
 				})
 				x.emitLaunchProgress(LaunchProgress{Importer: key, Stage: stage, StepFailed: true})
+			}
+		}
+		if len(cfg.Dependencies) > 0 || options.AskDependencies != nil && rendererBeyondD3D11(key, cfg) {
+			progress("dependencies")
+			if err := x.prepareDependencies(ctx, key, cfg, options.AskDependencies, warn); err != nil {
+				return fmt.Errorf("prepare dependencies: %w", err)
 			}
 		}
 		if cfg.IniOptimizer.Enabled {

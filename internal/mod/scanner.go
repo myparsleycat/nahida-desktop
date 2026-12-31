@@ -21,6 +21,7 @@ import (
 	"nahida.live/desktop/internal/diskio"
 	"nahida.live/desktop/internal/infra"
 	"nahida.live/desktop/internal/mod/appliedtool"
+	"nahida.live/desktop/internal/modini"
 	"nahida.live/desktop/internal/modname"
 	"nahida.live/desktop/internal/nzst"
 	"nahida.live/desktop/internal/platform"
@@ -475,13 +476,13 @@ func parseINI(path string, reports ...func(error)) IniResult {
 			continue
 		}
 		if strings.IndexByte(line, '\\') >= 0 {
-			result.references |= referencedLibraries(strings.ToLower(iniCode(line)))
+			result.references |= referencedLibraries(strings.ToLower(modini.Code(line)))
 		}
 		if section != "" {
 			if at := strings.IndexByte(line, '='); at >= 0 {
 				values[strings.ToLower(strings.TrimSpace(line[:at]))] = strings.TrimSpace(line[at+1:])
 			}
-		} else if namespace, ok := iniNamespace(line); ok {
+		} else if namespace, ok := modini.Namespace(line); ok {
 			result.declares |= declaredLibrary(namespace)
 		}
 	}

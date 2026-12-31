@@ -37,7 +37,7 @@ func TestWalkINIFollowsLinkedFolders(t *testing.T) {
 	createJunction(t, realMods, filepath.Join(realMods, "Plain", "Loop"))
 
 	var visited []string
-	err := walkINI(context.Background(), mods, []string{"DISABLED*"}, func(path string, _ fs.FileInfo) error {
+	err := WalkINI(context.Background(), mods, []string{"DISABLED*"}, func(path string, _ fs.FileInfo) error {
 		relative, err := filepath.Rel(mods, path)
 		visited = append(visited, relative)
 		return err

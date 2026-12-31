@@ -125,7 +125,7 @@ func (x *XXMI) declarationPath(id releaseIdentity) (string, error) {
 	), nil
 }
 
-func (x *XXMI) readDeclaration(ctx context.Context, id releaseIdentity) (signedDeclaration, error) {
+func (x *XXMI) loadDeclaration(id releaseIdentity) (signedDeclaration, error) {
 	var s signedDeclaration
 	path, err := x.declarationPath(id)
 	if err != nil {
@@ -139,6 +139,14 @@ func (x *XXMI) readDeclaration(ctx context.Context, id releaseIdentity) (signedD
 		return s, errors.New("oversize cached declaration")
 	}
 	if err = json.Unmarshal(data, &s); err != nil {
+		return s, err
+	}
+	return s, nil
+}
+
+func (x *XXMI) readDeclaration(ctx context.Context, id releaseIdentity) (signedDeclaration, error) {
+	s, err := x.loadDeclaration(id)
+	if err != nil {
 		return s, err
 	}
 	claim, err := id.claim(s)

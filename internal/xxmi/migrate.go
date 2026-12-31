@@ -483,8 +483,20 @@ func (x *XXMI) ImportExternalLauncher(
 		provider := signedLibsProvider
 		settings[sharedLibsProviderKey] = &provider
 	}
+	keys := make([]string, 0, len(importRows))
+	for _, row := range importRows {
+		keys = append(keys, row.Key)
+	}
+	releases, err := x.storedDependencyChanges(ctx, keys)
+	if err != nil {
+		return nil, err
+	}
 	x.defenderMu.Lock()
-	err = client.XXMIImporters.ApplyImport(ctx, importRows, packageRows, settings)
+	err = x.withDependencyChanges(
+		ctx,
+		releases,
+		func() error { return client.XXMIImporters.ApplyImport(ctx, importRows, packageRows, settings) },
+	)
 	x.defenderMu.Unlock()
 	if err != nil {
 		return nil, err

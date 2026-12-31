@@ -175,7 +175,8 @@ type XXMI struct {
 	// the shared libraries choice, the libraries cache), one at a time. An update install holds it from its update
 	// check on, so one waiting for another picks its packages from the other's result. It is taken before
 	// libsProviderMu, customDLLMu and packageMu.
-	updateMu sync.Mutex
+	updateMu     sync.Mutex
+	dependencyMu sync.Mutex
 	// disabledMu serializes read-modify-write updates of the disabled external importer list.
 	disabledMu sync.Mutex
 	// externalConfigMu serializes read-modify-write updates of the external launcher's Config.json.
