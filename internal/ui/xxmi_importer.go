@@ -283,15 +283,24 @@ func (s *Shell) importerSettingsPage(key string) *fairy.El {
 	// A disabled importer never launches, so it can be saved, and so turned off, without its package.
 	saveBlocked := ic.c.Enabled && needsInstall
 
+	running := ic.entry != nil && ic.entry.Running
 	launchTip := ""
-	if dirty {
+	switch {
+	case running:
+		launchTip = T("page.setting.xxmi.fn.startXXMI.errors.XXMI_GAME_RUNNING")
+	case dirty:
 		launchTip = T(prefix + "unsavedChanges")
 	}
 	header := fairy.Col(fairy.Row(
 		s.importerIcon(key, 28),
 		// The React title inherited the 16px body size.
 		fairy.Text(key).FontSize(16).LineHeight(24).SemiBold().Grow(1),
-		s.importerLaunchButton(key, T(prefix+"launch"), launchTip, dirty || needsInstall || p.saving),
+		s.importerLaunchButton(
+			key,
+			T(prefix+"launch"),
+			launchTip,
+			running || x.guard.resuming || dirty || needsInstall || p.saving,
+		),
 		kit.Button(T("g.save"), func() { s.saveImporter(ic, nil) }, kit.Disabled(!dirty || saveBlocked),
 			kit.Loading(p.saving)),
 	).Gap(8).Align(fairy.Center)).Gap(12)
@@ -1458,8 +1467,8 @@ func (s *Shell) importerD3DXTab(ic *importerContext) []*fairy.El {
 	}
 
 	search := kit.TextField(p.d3dxSearch, func(value string) { p.d3dxSearch = value }, kit.Icon(lucide.Search),
-		kit.Placeholder(T("g.search")), kit.Label(T("g.search"))).Key("xxmi.d3dx-search").Grow(1).MinW(0).
-		PadXY(8, 0).Gap(4)
+		kit.InputKey("xxmi.d3dx-search"), kit.Placeholder(T("g.search")), kit.Label(T("g.search"))).
+		Key("xxmi.d3dx-search").Grow(1).MinW(0).PadXY(8, 0).Gap(4)
 	out := []*fairy.El{
 		fairy.Text(T(prefix+"applyNotice")).FontSize(12).LineHeight(16).Color(t.MutedForeground).Wrap().PadXY(4, 0),
 		fairy.Row(

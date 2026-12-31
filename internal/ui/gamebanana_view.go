@@ -29,32 +29,19 @@ func (s *Shell) gameBananaPage(cx *fairy.Cx) *fairy.El {
 	t := kit.T()
 	g := &s.gameBanana
 	width, _ := cx.Size()
-	if width < gbNarrowWidth {
-		return fairy.Col(fairy.Col(
-			fairy.Text(T("page.gamebanana.narrow_window.title")).
-				FontSize(16).
-				LineHeight(24).
-				Medium().
-				TextAlign(fairy.TextCenter),
-			fairy.Text(T("page.gamebanana.narrow_window.description")).
-				FontSize(14).
-				LineHeight(20).
-				Color(t.MutedForeground).
-				TextAlign(fairy.TextCenter),
-		).MaxW(448).WFull().Pad(24).Gap(8).Align(fairy.Center).Radius(t.RadiusXl()).Border(1, t.Border).BorderDashed()).
-			WFull().HFull().Center().Pad(16)
-	}
+	narrow := width < gbNarrowWidth
 	s.startGameBanana()
 	s.saveGameBananaView()
 
-	header := fairy.Col(s.gbToolbar()).WFull().Pad(8).BorderEdges(0, 0, 1, 0, t.Border).Shrink(0)
+	showSidebar := s.gbShowSidebar()
+	header := fairy.Col(s.gbToolbar(narrow && showSidebar)).WFull().Pad(8).BorderEdges(0, 0, 1, 0, t.Border).Shrink(0)
 	if g.modURLOpen {
 		header.Child(s.gbModURLForm())
 	}
 
-	showSidebar := s.gbShowSidebar()
+	sideVisible := showSidebar && (!narrow || g.narrowSidebarOpen)
 	mainWidth := width - navWidth - 1
-	if showSidebar {
+	if sideVisible && !narrow {
 		mainWidth -= gbSidebarWidth + 1
 	}
 	var main *fairy.El
@@ -62,19 +49,31 @@ func (s *Shell) gameBananaPage(cx *fairy.Cx) *fairy.El {
 	case g.mod != nil:
 		main = s.gbModPanel(mainWidth)
 	case g.categoryID > 0:
-		main = s.gbCategoryPanel(width, mainWidth, showSidebar)
+		main = s.gbCategoryPanel(width, mainWidth, sideVisible && !narrow)
 	default:
 		main = s.gbHomePanel(width, mainWidth)
 	}
-	body := fairy.Row(main.Grow(1).MinW(0).HFull()).Grow(1).MinH(0).WFull()
-	if showSidebar {
-		var sidebar *fairy.El
+
+	var sidebar *fairy.El
+	if sideVisible {
 		if g.mod != nil {
 			sidebar = s.gbFilesSidebar()
 		} else {
 			sidebar = s.gbCategorySidebar()
 		}
-		body.Child(sidebar.W(gbSidebarWidth).Shrink(0).HFull().BorderEdges(0, 0, 0, 1, t.Border))
+	}
+
+	var body *fairy.El
+	if narrow {
+		body = fairy.Col(main.Grow(1).MinH(0).WFull()).Grow(1).MinH(0).WFull()
+		if sidebar != nil {
+			body.Child(sidebar.WFull().H(280).Shrink(0).BorderEdges(1, 0, 0, 0, t.Border))
+		}
+	} else {
+		body = fairy.Row(main.Grow(1).MinW(0).HFull()).Grow(1).MinH(0).WFull()
+		if sidebar != nil {
+			body.Child(sidebar.W(gbSidebarWidth).Shrink(0).HFull().BorderEdges(0, 0, 0, 1, t.Border))
+		}
 	}
 
 	s.gbDialogs(cx)
@@ -159,7 +158,28 @@ func (s *Shell) gbGoBack() {
 	s.gbResetToGameHome()
 }
 
-func (s *Shell) gbToolbar() *fairy.El {
+func gbGameDisplayName(key string) string {
+	switch strings.ToLower(key) {
+	case "gi":
+		return "Genshin Impact"
+	case "sr":
+		return "Honkai: Star Rail"
+	case "hi":
+		return "Honkai Impact 3rd"
+	case "zz":
+		return "Zenless Zone Zero"
+	case "ww":
+		return "Wuthering Waves"
+	case "ef":
+		return "Arknights: Endfield"
+	case "nte":
+		return "Neverness to Everness"
+	default:
+		return strings.ToUpper(key)
+	}
+}
+
+func (s *Shell) gbToolbar(sidebarToggle bool) *fairy.El {
 	t := kit.T()
 	g := &s.gameBanana
 	left := fairy.Row().Gap(12).Align(fairy.Center).Grow(1).MinW(0)
@@ -173,15 +193,18 @@ func (s *Shell) gbToolbar() *fairy.El {
 	for _, game := range games {
 		key := game.Key
 		items = append(items, kit.MenuItem{
-			Label: strings.ToUpper(key), Radio: true, Checked: key == g.game,
+			Label: gbGameDisplayName(key), Radio: true, Checked: key == g.game,
 			OnClick: func() { s.gbSelectGame(key) },
 		})
 	}
+	gameLabel := s.gbGameLabel()
 	trigger := fairy.Row(
 		fairy.Text(T("page.gamebanana.game_menu")).FontSize(12).LineHeight(16).Color(t.MutedForeground),
-		fairy.Text(s.gbGameLabel()).FontSize(14).LineHeight(20).Medium().Ellipsis().MaxW(176),
+		fairy.Text(gameLabel).FontSize(14).LineHeight(20).Medium().Ellipsis().MaxW(176),
+		fairy.Icon(lucide.ChevronDown).Size(14, 14).Color(t.MutedForeground).Shrink(0),
 	).H(36).PadXY(12, 0).Gap(8).Align(fairy.Center).Radius(t.RadiusLg()).HoverFill(t.Muted).
-		Cursor(fairy.CursorPointer).Shrink(0)
+		Cursor(fairy.CursorPointer).Role(fairy.RoleButton).Label(T("page.gamebanana.game_menu") + ": " + gameLabel).
+		Shrink(0)
 	left.Child(kit.DropdownMenu("gamebanana.game", trigger, items))
 	left.Child(s.gbBreadcrumbBar())
 
@@ -189,7 +212,9 @@ func (s *Shell) gbToolbar() *fairy.El {
 	if g.modURLOpen {
 		urlTurn = math.Pi
 	}
+	refreshLabel := T("g.refresh")
 	links := fairy.Row(
+		kit.IconButton(lucide.RefreshCw, s.gbRefresh, kit.Small, kit.Tooltip(refreshLabel)).Label(refreshLabel),
 		kit.Button("", s.gbToggleModURL, kit.Ghost, kit.Small, kit.Icon(lucide.Link),
 			kit.Tooltip(T("page.gamebanana.open_mod_url.button"))).
 			Child(fairy.Icon(lucide.ChevronDown).Size(14, 14).Rotate(urlTurn).ScaleMotion(motion.Snappy)).
@@ -199,6 +224,18 @@ func (s *Shell) gbToolbar() *fairy.El {
 		profileLabel := T("page.gamebanana.open_profile")
 		links.Child(kit.IconButton(lucide.ExternalLink, func() { s.gbOpenExternal(link) }, kit.Small,
 			kit.Tooltip(profileLabel)).Label(profileLabel))
+	}
+	if sidebarToggle {
+		panelLabel := T("page.gamebanana.category_panel_title")
+		if g.mod != nil {
+			panelLabel = T("page.gamebanana.files_title")
+		}
+		toggleBtn := kit.IconButton(lucide.PanelRight, func() { g.narrowSidebarOpen = !g.narrowSidebarOpen },
+			kit.Small, kit.Tooltip(panelLabel)).Label(panelLabel).Checked(g.narrowSidebarOpen)
+		if g.narrowSidebarOpen {
+			toggleBtn.Fill(t.Muted).Color(t.Primary)
+		}
+		links.Child(toggleBtn)
 	}
 
 	account := fairy.Row().Gap(4).Align(fairy.Center)
@@ -356,12 +393,18 @@ func (s *Shell) gbDialogs(cx *fairy.Cx) {
 	s.gbLightbox(cx)
 }
 
-// gbColumns is the card count per row at the React grid breakpoints for the window width.
+// gbColumns is the card count per row across responsive window widths.
 func gbColumns(windowWidth float32, narrow, wide int) int {
-	if windowWidth >= gbWideWidth {
+	switch {
+	case windowWidth >= gbWideWidth:
 		return wide
+	case windowWidth < 680:
+		return 1
+	case windowWidth < gbNarrowWidth:
+		return 2
+	default:
+		return narrow
 	}
-	return narrow
 }
 
 func gbCardWidth(mainWidth float32, columns int) float32 {
@@ -443,7 +486,8 @@ func (s *Shell) gbHomePanel(windowWidth, mainWidth float32) *fairy.El {
 			content.Child(grid)
 		}
 	}
-	return fairy.Col(header, fairy.Col(content).Key("gamebanana.home").Grow(1).MinH(0).WFull().ScrollY()).
+	scrollKey := "gamebanana.home:" + pageID + ":" + strconv.Itoa(*page)
+	return fairy.Col(header, fairy.Col(content).Key(scrollKey).Grow(1).MinH(0).WFull().ScrollY()).
 		Key("gamebanana.home-panel")
 }
 
@@ -491,7 +535,8 @@ func (s *Shell) gbCategoryPanel(windowWidth, mainWidth float32, hasSidebar bool)
 		}
 		content.Child(grid)
 	}
-	return fairy.Col(header, fairy.Col(content).Key("gamebanana.category").Grow(1).MinH(0).WFull().ScrollY()).
+	scrollKey := "gamebanana.category:" + strconv.Itoa(g.categoryID) + ":" + strconv.Itoa(g.modsPage)
+	return fairy.Col(header, fairy.Col(content).Key(scrollKey).Grow(1).MinH(0).WFull().ScrollY()).
 		Key("gamebanana.category-panel")
 }
 
@@ -544,13 +589,10 @@ func (s *Shell) gbPreviewCard(item gamebanana.Submission, width float32) *fairy.
 		}
 	}
 	text := fairy.Col(
-		fairy.Row(
-			fairy.Col(
-				fairy.Text(item.Name).FontSize(16).LineHeight(24).Medium().Ellipsis(),
-				fairy.Text(subtitle).FontSize(12).Color(t.MutedForeground).LineHeight(16).MaxH(32).Clip(),
-			).Gap(4).Grow(1).MinW(0),
-			fairy.Icon(lucide.ExternalLink).Size(16, 16).Color(t.MutedForeground).Shrink(0),
-		).Gap(12).Align(fairy.Start),
+		fairy.Col(
+			fairy.Text(item.Name).FontSize(16).LineHeight(24).Medium().Ellipsis(),
+			fairy.Text(subtitle).FontSize(12).Color(t.MutedForeground).LineHeight(16).MaxH(32).Clip(),
+		).Gap(4).MinW(0),
 		meta.FontSize(12).Color(t.MutedForeground),
 		stats.FontSize(12).Color(t.MutedForeground),
 	).Pad(16).Gap(12)
@@ -660,6 +702,9 @@ func (s *Shell) gbPagination(id string, current *int, feed *gamebanana.Feed) *fa
 	if feed != nil && feed.Metadata.PerPage > 0 && feed.Metadata.RecordCount >= 0 {
 		meta := feed.Metadata
 		totalPages = int((meta.RecordCount + meta.PerPage - 1) / meta.PerPage)
+	}
+	if totalPages == 0 {
+		return nil
 	}
 	edit, editing := g.pageEdits[id]
 	value := strconv.Itoa(page)

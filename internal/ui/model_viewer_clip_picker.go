@@ -108,7 +108,7 @@ func (v *ModelViewer) animationClipPicker(
 	}
 	trigger := fairy.Row(
 		fairy.Icon(icon).Size(14, 14).Shrink(0),
-		fairy.Text(clip.Label).FontSize(12).LineHeight(16).Medium().Ellipsis().MinW(0).Grow(1),
+		fairy.Text(clip.Label).FontSize(12).LineHeight(16).Medium().Ellipsis().MinW(0).Grow(1).TooltipWhenTruncated(),
 	).Gap(5).Align(fairy.Center).H(28).PadXY(8, 0).MinW(0).MaxW(160).Radius(14)
 	if paired {
 		trigger.W(viewerAnimationClipWidth)

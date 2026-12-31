@@ -98,11 +98,11 @@ func (o *GameOverlay) presetsView() *fairy.El {
 	}
 	list := fairy.Col().Gap(6).Pad(12)
 	for _, preset := range p.items {
-		text := fairy.Col(fairy.Text(preset.Name).FontSize(13).LineHeight(18).Medium().Ellipsis().MinW(0)).
-			Grow(1).MinW(0).Gap(2)
+		text := fairy.Col(fairy.Text(preset.Name).FontSize(13).LineHeight(18).Medium().Ellipsis().MinW(0).
+			TooltipWhenTruncated()).Grow(1).MinW(0).Gap(2)
 		if preset.Description != nil && *preset.Description != "" {
 			text.Child(fairy.Text(*preset.Description).FontSize(12).LineHeight(16).Color(t.MutedForeground).
-				Ellipsis().MinW(0))
+				Ellipsis().MinW(0).TooltipWhenTruncated())
 		}
 		row := fairy.Row(text).Key("game-overlay.preset:"+preset.ID).PadXY(12, 8).Gap(10).Align(fairy.Center).
 			Radius(8).Border(1, t.Border)

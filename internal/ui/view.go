@@ -196,6 +196,18 @@ func (s *Shell) titleBar() *fairy.El {
 	t := kit.T()
 	bar := fairy.Row().Key("ui.titlebar").WFull().H(titleBarHeight).Shrink(0).PadEdges(0, 0, 0, 8).Gap(6).
 		Align(fairy.Center).DragRegion().WindowChrome()
+	_, canBack := s.router.PeekBack()
+	_, canForward := s.router.PeekForward()
+	if s.router.Current() != RouteAuth && (canBack || canForward) {
+		backLabel := T("g.back")
+		forwardLabel := T("g.forward")
+		bar.Child(fairy.Row(
+			kit.IconButton(lucide.ArrowLeft, func() { s.travelBack() }, kit.XS,
+				kit.Disabled(!canBack), kit.Tooltip(backLabel)).Label(backLabel),
+			kit.IconButton(lucide.ArrowRight, func() { s.travelForward() }, kit.XS,
+				kit.Disabled(!canForward), kit.Tooltip(forwardLabel)).Label(forwardLabel),
+		).Gap(4).Align(fairy.Center).WindowChromeExclude())
+	}
 	if s.backendDown() {
 		bar.Child(fairy.Row(
 			fairy.Icon(lucide.ServerOff).Size(12, 12),

@@ -179,12 +179,18 @@ func (o *GameOverlay) keysView() *fairy.El {
 	}
 	k := &o.keys
 	placeholder := T("gameOverlay.keys.search")
-	search := kit.FieldBox(fairy.Row(
+	searchRow := fairy.Row(
 		fairy.Icon(lucide.Search).Size(16, 16).Color(t.MutedForeground),
 		fairy.Input(k.search, func(v string) { k.search = v }).Key(gameOverlayKeysSearchKey).
 			FontSize(14).LineHeight(20).Placeholder(placeholder).PlaceholderColor(t.MutedForeground).
 			Label(placeholder).Grow(1).MinW(0),
-	).H(32).PadXY(10, 0).Gap(8).Align(fairy.Center).FocusWithin()).Grow(1).MinW(0)
+	).H(32).PadXY(10, 0).Gap(8).Align(fairy.Center).FocusWithin()
+	if k.search != "" {
+		clearLabel := T("g.clear")
+		searchRow.Child(kit.IconButton(lucide.X, func() { k.search = "" }, kit.XS,
+			kit.Tooltip(clearLabel)).Label(clearLabel))
+	}
+	search := kit.FieldBox(searchRow).Grow(1).MinW(0)
 
 	activeToggle := fairy.Row(
 		kit.Switch(k.activeOnly, func(on bool) {

@@ -761,15 +761,9 @@ func (s *Shell) agentProviderSettings() *fairy.El {
 				s.selectAgentModel(id)
 			}})
 		}
-		// The React field was an input with a datalist, whose picker arrow shows inside the field only while
-		// the pointer is over it.
-		hovered := fairy.Local[bool]("settings.agent.model-hover")
-		model.OnHover(func(h bool) bool { *hovered = h; return true })
 		modelLabel := T("page.agent.model")
-		picker := kit.IconButton(lucide.ChevronDown, nil, kit.XS, kit.Tooltip(modelLabel)).Label(modelLabel)
-		if !*hovered {
-			picker.Opacity(0)
-		}
+		picker := kit.IconButton(lucide.ChevronDown, nil, kit.XS, kit.Tooltip(modelLabel)).Label(modelLabel).
+			Color(t.MutedForeground)
 		model.Child(kit.DropdownMenu("settings.agent.models", picker, items).Absolute().Top(4).Right(4))
 	}
 	rows = append(rows, agentField(T("page.agent.model"), model))
@@ -856,6 +850,13 @@ func (s *Shell) agentProviderSettings() *fairy.El {
 	}
 	providerActions.Child(
 		fairy.Spacer(),
+	)
+	if s.agentAvailable && !sec.providerDirty(s.agentSettingsSaving) {
+		providerActions.Child(kit.Button(T("page.agent.open"), func() {
+			s.openAgentScope(agent.AgentScope{Type: "global"})
+		}, kit.Ghost, kit.Icon(lucide.Sparkles), disabled))
+	}
+	providerActions.Child(
 		kit.Button(T("page.agent.test_connection"), s.testAgentProvider, kit.Ghost, disabled),
 		kit.Button(T("g.save"), s.saveAgentSettings, kit.Icon(lucide.Save), disabled),
 	)

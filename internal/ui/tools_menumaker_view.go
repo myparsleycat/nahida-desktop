@@ -121,7 +121,12 @@ func (s *Shell) menuMakerHeader() *fairy.El {
 				TooltipWhenTruncated(),
 		)
 	}
-	header := fairy.Row(title).
+	backLabel := T("g.back")
+	header := fairy.Row(
+		kit.IconButton(lucide.ArrowLeft, func() { s.openTool("") }, kit.Small,
+			kit.Tooltip(backLabel)).Label(backLabel),
+		title,
+	).
 		Wrap().
 		Gap(12).
 		RowGap(8).

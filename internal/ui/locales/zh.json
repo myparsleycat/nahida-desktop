@@ -28,7 +28,9 @@
     "retry": "重试",
     "back": "返回",
     "unsaved": "未保存的更改",
-    "revert": "还原"
+    "revert": "还原",
+    "forward": "前进",
+    "refresh": "刷新"
   },
   "page": {
     "auth": {
@@ -246,7 +248,11 @@
       "add_entry": "添加条目",
       "load_failed": "无法加载 Nahida Agent。",
       "mcp_delete_title": "要删除此 MCP 服务器吗？",
-      "mcp_delete_description": "要从 Nahida Agent 中删除“{{name}}”吗？"
+      "mcp_delete_description": "要从 Nahida Agent 中删除“{{name}}”吗？",
+      "open": "打开代理",
+      "open_settings": "打开代理设置",
+      "scroll_to_bottom": "跳转至最新消息",
+      "regenerate": "重新生成回复"
     },
     "root": {
       "error": {
@@ -287,7 +293,8 @@
         "completed": "无已完成的传输",
         "failed": "无失败的传输",
         "paused": "无暂停的传输",
-        "search_results": "未找到搜索结果"
+        "search_results": "未找到搜索结果",
+        "no_matches": "没有符合当前筛选条件的传输"
       },
       "item": {
         "uploading": "上传中",
@@ -341,7 +348,10 @@
           "resume": "继续",
           "open_folder": "打开文件夹",
           "more": "更多选项"
-        }
+        },
+        "view_error": "查看错误详情",
+        "cancel_confirm_title": "取消传输？",
+        "cancel_confirm_description": "要停止正在进行的“{{name}}”传输并将其从列表中移除吗？"
       }
     },
     "drive": {
@@ -1652,7 +1662,8 @@
         "crop_hint": "拖动调整位置，使用鼠标滚轮缩放",
         "delete_all": "删除全部草稿",
         "original_logic": "原始逻辑",
-        "generated_logic": "生成逻辑"
+        "generated_logic": "生成逻辑",
+        "drafts_empty": "没有已保存的草稿"
       },
       "toggle_viewer_generator": {
         "title": "Toggle Viewer 生成器",
@@ -1930,7 +1941,8 @@
         "invalid_image": "背景图像无效或过大。",
         "pause": "暂停壁纸",
         "resume": "继续播放壁纸",
-        "cancel": "取消"
+        "cancel": "取消",
+        "empty_scene": "此场景中还没有模型。添加一个模组即可开始。"
       },
       "model_viewer": {
         "title": "模型查看器",
@@ -2349,7 +2361,9 @@
           "done": "完成",
           "reverting": "恢复中",
           "cancelled": "已取消"
-        }
+        },
+        "cancel_confirm_title": "取消模组二分查找？",
+        "cancel_confirm_description": "当前正在进行第 {{round}} 轮。取消后将还原模组状态并丢弃当前进度。"
       },
       "touch_profile": {
         "title": "触摸配置",
@@ -4022,7 +4036,8 @@
             "InterpolationCount": "帧生成倍数",
             "ratioHint": "可用倍数取决于游戏、图形 API、GPU 和帧生成提供程序。",
             "OverrideInterpolationCount": "覆盖游戏的帧生成倍数",
-            "followGameHint": "使用 DLSSG 输入时，若帧生成设为自动，则沿用游戏的倍数。请开启帧生成以应用所选倍数。"
+            "followGameHint": "使用 DLSSG 输入时，若帧生成设为自动，则沿用游戏的倍数。请开启帧生成以应用所选倍数。",
+            "saved": "已保存 OptiScaler 设置"
           },
           "saveAndLaunch": "保存并启动"
         },
@@ -4449,11 +4464,13 @@
         },
         "keep_count": {
           "title": "保留数量",
-          "description": "保留此电脑指定数量的备份，并从服务器删除超出的旧备份。范围：1–30 个。"
+          "description": "保留此电脑指定数量的备份，并从服务器删除超出的旧备份。范围：1–30 个。",
+          "range_error": "请输入 1 到 30 之间的数字"
         },
         "device_name": {
           "title": "电脑名称",
-          "description": "在网页上显示此电脑的名称。"
+          "description": "在网页上显示此电脑的名称。",
+          "max_length_error": "设备名称最多可输入 {{max}} 个字符"
         }
       },
       "targets": {

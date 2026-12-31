@@ -84,7 +84,7 @@ func (s *Shell) xxmiConfigured() (configured, known bool) {
 func (s *Shell) persistToolPage() *fairy.El {
 	configured, known := s.xxmiConfigured()
 	if !known {
-		return fairy.Box()
+		return fairy.Box(kit.Spinner(20)).Grow(1).WFull().Center()
 	}
 	if !configured {
 		return s.toolXXMIMissing(T("page.setting.xxmi.persistToggles"), T("page.setting.xxmi.persistNotFoundXXMI"))
@@ -109,7 +109,7 @@ func (s *Shell) toggleViewerToolPage(cx *fairy.Cx) *fairy.El {
 	const prefix = "page.tools.toggle_viewer_generator."
 	configured, known := s.xxmiConfigured()
 	if !known {
-		return fairy.Box()
+		return fairy.Box(kit.Spinner(20)).Grow(1).WFull().Center()
 	}
 	if !configured {
 		return s.toolXXMIMissing(T(prefix+"title"), T(prefix+"not_configured"))

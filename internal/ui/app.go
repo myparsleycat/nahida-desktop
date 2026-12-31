@@ -62,6 +62,7 @@ type App struct {
 	viewers                         map[*ModelViewer]struct{}
 	wallpaperBudget                 wallpaperRenderBudget
 	toonStyles, characterToonStyles viewerToonRecords
+	characterItemsCache             map[characterItemsKey]cachedCharacterItems
 }
 
 type modOperations struct {

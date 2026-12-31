@@ -118,6 +118,7 @@ type gameBananaScreen struct {
 	homeSearchApplied string
 	homeSearchSeq     int
 	homeSearchHint    bool
+	narrowSidebarOpen bool
 	homeSearchOrder   string
 	homeSearchPage    int
 	modsPage          int

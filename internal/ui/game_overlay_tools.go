@@ -325,8 +325,23 @@ func (o *GameOverlay) overlayBisectSection() *fairy.El {
 					return o.app.deps.Tools.BisectUndoLastRound(ctx, version)
 				})
 			}, kit.Ghost, kit.Small, kit.Disabled(disabled || snapshot.UndoStackDepth == 0)),
-			kit.Button(T(prefix+"cancel"), func() { o.cancelOverlayBisect(version) },
-				kit.Ghost, kit.Small, kit.Disabled(busy)),
+			kit.Button(T(prefix+"cancel"), func() {
+				if snapshot.Round > 1 {
+					o.confirms.enqueue(Confirmation{
+						Title:        T(prefix + "cancel_confirm_title"),
+						Description:  T(prefix+"cancel_confirm_description", "round", snapshot.Round),
+						ConfirmLabel: T(prefix + "cancel"),
+						Danger:       true,
+						OnResult: func(confirmed bool) {
+							if confirmed {
+								o.cancelOverlayBisect(version)
+							}
+						},
+					})
+					return
+				}
+				o.cancelOverlayBisect(version)
+			}, kit.Ghost, kit.Small, kit.Disabled(busy)),
 		).Gap(8).Wrap())
 	case "done":
 		if snapshot.FinalBadPath != nil {

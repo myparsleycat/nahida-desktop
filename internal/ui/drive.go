@@ -144,12 +144,14 @@ type driveScreen struct {
 	// uploads are the last seen statuses of upload transfers, to refresh a folder when one into it completes.
 	uploads map[string]transfer.Status
 
-	rename   *driveRename
-	mkdir    *driveMkdir
-	conflict *driveConflict
-	preview  *driveItem
-	importer *driveImport
-	videos   driveVideoFiles
+	rename       *driveRename
+	mkdir        *driveMkdir
+	conflict     *driveConflict
+	preview      *driveItem
+	importer     *driveImport
+	videos       driveVideoFiles
+	failedImages map[string]bool
+	gridColumns  int
 }
 
 type driveRename struct {
@@ -268,6 +270,7 @@ func (s *Shell) loadDriveFolder(v *driveView) {
 	v.seq++
 	seq := v.seq
 	v.loading, v.loadErr = true, nil
+	s.retryFailedDriveMedia()
 	down := s.backendDown()
 	go func() {
 		var (
@@ -578,6 +581,22 @@ func (s *Shell) selectDriveIndex(v *driveView, items []driveItem, index int) {
 	if s.win != nil && !s.drive.grid {
 		s.win.ScrollToRow(driveListKey+v.listed, index)
 	}
+}
+
+func (s *Shell) moveDriveSelection(v *driveView, items []driveItem, index int, extend bool) {
+	if extend && v.anchor >= 0 && v.anchor < len(items) {
+		lo, hi := min(v.anchor, index), max(v.anchor, index)
+		picked := make([]string, 0, hi-lo+1)
+		for _, it := range items[lo : hi+1] {
+			picked = append(picked, it.ID)
+		}
+		v.selected = picked
+		if s.win != nil && !s.drive.grid {
+			s.win.ScrollToRow(driveListKey+v.listed, index)
+		}
+		return
+	}
+	s.selectDriveIndex(v, items, index)
 }
 
 // revealDriveItem selects the pending reveal item once it is in the listing.
@@ -1138,6 +1157,17 @@ func (s *Shell) driveKey(v *driveView, k keyboard.KeyEvent) bool {
 				s.downloadDriveItems([]driveItem{items[current]})
 			}
 		}
+	case k.Is(keyboard.KeySpace, 0):
+		if len(v.selected) == 1 && current >= 0 && items[current].hasPreview() {
+			picked := items[current]
+			s.drive.preview = &picked
+		}
+	case k.Is(keyboard.KeyDelete, 0):
+		if selected := v.selectedItems(items); len(selected) > 0 {
+			s.deleteDriveItems(v, selected)
+		}
+	case k.Is(keyboard.KeyBackspace, 0):
+		s.driveUp(v)
 	case k.Is(keyboard.KeyF1+1, 0):
 		if len(v.selected) == 1 && current >= 0 {
 			s.openDriveRename(items[current])
@@ -1148,23 +1178,52 @@ func (s *Shell) driveKey(v *driveView, k keyboard.KeyEvent) bool {
 		}
 	case k.Is(keyboard.KeyUp, keyboard.ModCtrl):
 		s.driveUp(v)
-	case k.Is(keyboard.KeyDown, 0):
+	case k.Is(keyboard.KeyDown, 0), k.Is(keyboard.KeyDown, keyboard.ModShift):
 		if len(items) > 0 {
-			s.selectDriveIndex(v, items, min(current+1, len(items)-1))
+			step := 1
+			if s.drive.grid && s.drive.gridColumns > 1 {
+				step = s.drive.gridColumns
+			}
+			next := min(current+step, len(items)-1)
+			if current < 0 {
+				next = 0
+			}
+			s.moveDriveSelection(v, items, next, k.Mods&keyboard.ModShift != 0)
 		}
-	case k.Is(keyboard.KeyUp, 0):
+	case k.Is(keyboard.KeyUp, 0), k.Is(keyboard.KeyUp, keyboard.ModShift):
 		if len(items) > 0 {
-			s.selectDriveIndex(v, items, max(current-1, 0))
+			step := 1
+			if s.drive.grid && s.drive.gridColumns > 1 {
+				step = s.drive.gridColumns
+			}
+			next := max(current-step, 0)
+			if current < 0 {
+				next = 0
+			}
+			s.moveDriveSelection(v, items, next, k.Mods&keyboard.ModShift != 0)
+		}
+	case s.drive.grid && (k.Is(keyboard.KeyRight, 0) || k.Is(keyboard.KeyRight, keyboard.ModShift)):
+		if len(items) > 0 {
+			next := min(current+1, len(items)-1)
+			if current < 0 {
+				next = 0
+			}
+			s.moveDriveSelection(v, items, next, k.Mods&keyboard.ModShift != 0)
+		}
+	case s.drive.grid && (k.Is(keyboard.KeyLeft, 0) || k.Is(keyboard.KeyLeft, keyboard.ModShift)):
+		if len(items) > 0 {
+			next := max(current-1, 0)
+			if current < 0 {
+				next = 0
+			}
+			s.moveDriveSelection(v, items, next, k.Mods&keyboard.ModShift != 0)
 		}
 	case k.Is(keyboard.KeyEscape, 0):
 		v.selected, v.anchor = nil, -1
-		s.drive.clipboard = driveClipboard{}
 	case k.Is(keyboard.KeyA, keyboard.ModCtrl):
-		if v.listing != nil {
-			v.selected = v.selected[:0]
-			for _, item := range v.listing.children {
-				v.selected = append(v.selected, item.ID)
-			}
+		v.selected = v.selected[:0]
+		for _, item := range items {
+			v.selected = append(v.selected, item.ID)
 		}
 	case k.Is(keyboard.KeyC, keyboard.ModCtrl):
 		s.setDriveClipboard(v.selectedItems(items), false)

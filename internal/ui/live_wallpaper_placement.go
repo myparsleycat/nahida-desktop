@@ -206,7 +206,9 @@ func (p *liveWallpaperTool) sceneTools() *fairy.El {
 	return row
 }
 
-func (p *liveWallpaperTool) sceneKey(k keyboard.KeyEvent) bool {
+const maxWallpaperRotation = 3600
+
+func (p *liveWallpaperTool) sceneKey(s *Shell, k keyboard.KeyEvent) bool {
 	if p.editor != nil || p.modSourceOpen || p.cameraMenuOpen {
 		return false
 	}
@@ -218,12 +220,16 @@ func (p *liveWallpaperTool) sceneKey(k keyboard.KeyEvent) bool {
 		return false
 	}
 	switch {
+	case k.Is('S', keyboard.ModCtrl):
+		p.savePreset(s)
 	case k.Is(keyboard.KeyZ, keyboard.ModCtrl):
 		p.step(true)
 	case k.Is(keyboard.KeyY, keyboard.ModCtrl), k.Is(keyboard.KeyZ, keyboard.ModCtrl|keyboard.ModShift):
 		p.step(false)
 	case p.preset.Scene.NeedsConversion():
 		return false
+	case k.Is(keyboard.KeyDelete, 0) && len(p.selection) > 0:
+		p.deleteSelectedModels()
 	case k.Is('W', 0):
 		p.transformMode = wallpaperTranslate
 	case k.Is('E', 0):
@@ -556,7 +562,7 @@ func (p *liveWallpaperTool) transformFields(s *Shell, index int) *fairy.El {
 	fields := fairy.Col(fairy.Row(
 		fairy.Box().W(12),
 		fairy.Text(position).FontSize(12).Grow(1).MinW(0),
-		fairy.Text(rotation).FontSize(12).Grow(1).MinW(0),
+		fairy.Text(rotation+" (°)").FontSize(12).Grow(1).MinW(0),
 	).Gap(4)).Gap(4)
 	for axis, unit := range [...]string{"X", "Y", "Z"} {
 		fields.Child(fairy.Row(
@@ -571,10 +577,10 @@ func (p *liveWallpaperTool) transformFields(s *Shell, index int) *fairy.El {
 			),
 			field(
 				"rotation."+unit,
-				rotation+" "+unit,
+				rotation+" "+unit+" (°)",
 				layer.Rotation[axis],
-				-maxWallpaperPosition,
-				maxWallpaperPosition,
+				-maxWallpaperRotation,
+				maxWallpaperRotation,
 				func(l *WallpaperLayer, n float64) { l.Rotation[axis] = n },
 			),
 		).Gap(4).Align(fairy.Center))

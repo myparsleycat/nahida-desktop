@@ -12,6 +12,7 @@ import (
 	"github.com/myparsleycat/fairy/motion"
 
 	"nahida.live/desktop/internal/db"
+	"nahida.live/desktop/internal/platform"
 	"nahida.live/desktop/internal/tools"
 )
 
@@ -58,6 +59,13 @@ func (s *Shell) fixToolPage(cx *fairy.Cx) *fairy.El {
 	).Gap(8).Pad(16).WFull().Grow(1).MinH(0)
 	if f.tab == "presets" {
 		return body.Child(s.fixPresetList().Grow(1).MinH(0))
+	}
+	width, _ := cx.Size()
+	if width < 820 {
+		return body.Child(fairy.Col(
+			s.fixScriptList(cx).Basis(0).Grow(1).MinH(0),
+			s.fixPresetBuilder().Basis(0).Grow(1).MinH(0),
+		).Gap(12).Grow(1).MinH(0))
 	}
 	return body.Child(fairy.Row(
 		s.fixScriptList(cx).Basis(0).Grow(1).MinW(0),
@@ -208,18 +216,28 @@ func (s *Shell) fixScriptList(cx *fairy.Cx) *fairy.El {
 			Animate(motion.Fast))
 	}
 
-	var dropBadge []*fairy.El
+	trailing := []*fairy.El{
+		kit.Button(T("g.add"), s.pickFixScripts, kit.Ghost, kit.Small, kit.Icon(lucide.FilePlus)),
+	}
 	if cx.FileDropTarget() == fixScriptsKey {
-		dropBadge = append(dropBadge, kit.Badge(T(prefix+"dropToAdd"), kit.Icon(lucide.Upload)).Pulse(2, 0.5))
+		trailing = append(trailing, kit.Badge(T(prefix+"dropToAdd"), kit.Icon(lucide.Upload)).Pulse(2, 0.5))
 	}
 	header := fairy.Col(
-		fixPaneHeader(T(prefix+"title"), T(prefix+"description"), dropBadge...),
+		fixPaneHeader(T(prefix+"title"), T(prefix+"description"), trailing...),
 		kit.TextField(f.search, func(value string) { f.search = value }, kit.Placeholder(T(prefix+"search")),
 			kit.Icon(lucide.Search), kit.Label(T(prefix+"search"))).Key("tools.fix.search"),
 	).Gap(8).Pad(12).BorderEdges(0, 0, 1, 0, t.Border)
 	return fairy.Col(header, fairy.Col(list).Grow(1).MinH(0).ScrollY()).Key(fixScriptsKey).Radius(8).
 		OnFileDrop(func(drop fairy.FileDrop) { s.saveFixScripts(drop.Paths) }).
 		DropFill(t.Accent.Alpha(0.05)).DropBorder(t.Accent.Alpha(0.2)).Animate(motion.Bezier(0.2, 0.4, 0, 0.2, 1))
+}
+
+func (s *Shell) pickFixScripts() {
+	s.pickFile(platform.OpenDialogOptions{
+		Title:      T("page.tools.fix-tool-manager.builder.left.title"),
+		Filters:    []platform.FileFilter{{Name: "Scripts (*.py, *.exe)", Extensions: []string{"py", "exe"}}},
+		Properties: []string{"openFile", "multiSelections"},
+	}, s.saveFixScripts)
 }
 
 // saveFixScripts adds the dropped .py and .exe files to the script library.

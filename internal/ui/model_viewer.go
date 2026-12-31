@@ -17,6 +17,7 @@ import (
 
 	"github.com/myparsleycat/fairy"
 	"github.com/myparsleycat/fairy/icons/lucide"
+	"github.com/myparsleycat/fairy/keyboard"
 	"github.com/myparsleycat/fairy/kit"
 
 	"nahida.live/desktop/internal/infra"
@@ -1561,7 +1562,7 @@ func (v *ModelViewer) content(cx *fairy.Cx, t kit.Theme, header *fairy.El) *fair
 			OnClick(func() { v.pickAt(v.pressAt[0], v.pressAt[1]) })
 	}
 
-	viewport := fairy.Box(surface).Grow(1).MinH(320).MinW(0).Radius(6).Clip()
+	viewport := fairy.Box(surface).Grow(1).MinH(320).MinW(0).Radius(6).Clip().Focusable().OnKey(v.viewportKey)
 	var bar *fairy.El
 	if scene != nil && !v.loading {
 		viewport.Child(viewerAxisGizmo("model-viewer.axis", v.camera, t.Foreground, &v.axisHover, v.viewAlong))
@@ -1667,13 +1668,45 @@ func (v *ModelViewer) header(t kit.Theme, onClose func()) *fairy.El {
 	}
 	row := fairy.Row(
 		fairy.Col(
-			fairy.Text(name).FontSize(14).LineHeight(20).SemiBold().Ellipsis(),
-			fairy.Text(v.path).FontSize(12).LineHeight(16).Color(t.MutedForeground).Ellipsis(),
+			fairy.Text(name).FontSize(14).LineHeight(20).SemiBold().Ellipsis().TooltipWhenTruncated(),
+			fairy.Text(v.path).FontSize(12).LineHeight(16).Color(t.MutedForeground).Ellipsis().TooltipWhenTruncated(),
 		).Grow(1).MinW(0),
-		kit.Button(T("page.tools.model_viewer.open_folder"), v.openFolder,
-			kit.Small, kit.Ghost).Shrink(0),
 	).Gap(12).Align(fairy.Center).Shrink(0)
+	if v.blender == nil && v.path != "" {
+		row.Child(kit.Button(T("page.tools.model_viewer.open_folder"), v.openFolder,
+			kit.Small, kit.Ghost).Shrink(0))
+	}
 	return row
+}
+
+func (v *ModelViewer) viewportKey(k keyboard.KeyEvent) bool {
+	if v.scene == nil || v.loading || k.Repeat {
+		return false
+	}
+	switch {
+	case k.Is(keyboard.KeySpace, 0):
+		tracks := v.animationTracks()
+		if len(tracks) == 0 {
+			return false
+		}
+		anyPlaying := false
+		for _, track := range tracks {
+			if v.playback(track).playing {
+				anyPlaying = true
+				break
+			}
+		}
+		for _, track := range tracks {
+			if clip := v.trackClip(track); clip != nil && len(clip.Frames) > 1 {
+				v.setTrackPlaying(track, !anyPlaying)
+			}
+		}
+		return true
+	case k.Is('R', 0):
+		v.resetView()
+		return true
+	}
+	return false
 }
 
 func (v *ModelViewer) openFolder() {

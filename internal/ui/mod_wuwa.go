@@ -289,19 +289,19 @@ func (s *Shell) wuwaOptionsDialog(cx *fairy.Cx, w *wuwaFixer, close func()) {
 		if w.fix.mode == wuwafixer.PreviewMode && w.fix.failure == "" {
 			report := w.fix.result.Fix
 			actions = []*fairy.El{
+				closeButton,
 				kit.Button(T(p+"preview"), preview, kit.Ghost),
 				kit.Button(
 					T(p+"apply"),
 					apply,
 					kit.Disabled(!hasWuwaChanges(report) && len(report.Summary.Slots) == 0),
 				),
-				closeButton,
 			}
 		} else {
 			actions = []*fairy.El{
-				kit.Button(T(p+"preview"), preview),
-				kit.Button(T(p+"direct"), apply, kit.Ghost),
 				closeButton,
+				kit.Button(T(p+"direct"), apply, kit.Ghost),
+				kit.Button(T(p+"preview"), preview),
 			}
 		}
 	}

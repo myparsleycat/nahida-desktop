@@ -28,7 +28,9 @@
     "retry": "Retry",
     "back": "Back",
     "unsaved": "Unsaved changes",
-    "revert": "Revert"
+    "revert": "Revert",
+    "forward": "Forward",
+    "refresh": "Refresh"
   },
   "page": {
     "auth": {
@@ -246,7 +248,11 @@
       "add_entry": "Add entry",
       "load_failed": "Failed to load Nahida Agent.",
       "mcp_delete_title": "Delete MCP server?",
-      "mcp_delete_description": "Remove \"{{name}}\" from Nahida Agent?"
+      "mcp_delete_description": "Remove \"{{name}}\" from Nahida Agent?",
+      "open": "Open Agent",
+      "open_settings": "Open Agent settings",
+      "scroll_to_bottom": "Jump to latest message",
+      "regenerate": "Regenerate response"
     },
     "root": {
       "error": {
@@ -287,7 +293,8 @@
         "completed": "No completed transfers",
         "failed": "No failed transfers",
         "paused": "No paused transfers",
-        "search_results": "No search results found"
+        "search_results": "No search results found",
+        "no_matches": "No transfers match the current filters"
       },
       "item": {
         "uploading": "Uploading",
@@ -344,7 +351,10 @@
           "resume": "Resume",
           "open_folder": "Open folder",
           "more": "More options"
-        }
+        },
+        "view_error": "View error details",
+        "cancel_confirm_title": "Cancel transfer?",
+        "cancel_confirm_description": "Stop the in-progress transfer for \"{{name}}\" and remove it from the list?"
       }
     },
     "drive": {
@@ -1655,7 +1665,8 @@
         "crop_hint": "Drag to position and use the mouse wheel to zoom",
         "delete_all": "Delete all drafts",
         "original_logic": "Original logic",
-        "generated_logic": "Generated logic"
+        "generated_logic": "Generated logic",
+        "drafts_empty": "No saved drafts"
       },
       "toggle_viewer_generator": {
         "title": "Toggle Viewer Generator",
@@ -1936,7 +1947,8 @@
         "invalid_image": "The background image is invalid or too large.",
         "pause": "Pause wallpaper",
         "resume": "Resume wallpaper",
-        "cancel": "Cancel"
+        "cancel": "Cancel",
+        "empty_scene": "No models in this scene yet. Add a mod to get started."
       },
       "model_viewer": {
         "title": "Model Viewer",
@@ -2356,7 +2368,9 @@
           "done": "Done",
           "reverting": "Reverting",
           "cancelled": "Cancelled"
-        }
+        },
+        "cancel_confirm_title": "Cancel mod bisect?",
+        "cancel_confirm_description": "Round {{round}} is in progress. Canceling restores your mod states and discards the current progress."
       },
       "touch_profile": {
         "title": "Touch Profile",
@@ -4072,7 +4086,8 @@
             "InterpolationCount": "Frame generation multiplier",
             "ratioHint": "Available multipliers depend on the game, graphics API, GPU and provider.",
             "OverrideInterpolationCount": "Override game multiplier",
-            "followGameHint": "With DLSSG input, Auto follows the game’s multiplier. Turn on frame generation to apply the selected multiplier."
+            "followGameHint": "With DLSSG input, Auto follows the game’s multiplier. Turn on frame generation to apply the selected multiplier.",
+            "saved": "OptiScaler settings saved"
           },
           "saveAndLaunch": "Save and launch"
         },
@@ -4460,11 +4475,13 @@
         },
         "keep_count": {
           "title": "Backups to keep",
-          "description": "Keep this many backups for this PC and delete older backups from the server. Range: 1–30."
+          "description": "Keep this many backups for this PC and delete older backups from the server. Range: 1–30.",
+          "range_error": "Enter a number between 1 and 30"
         },
         "device_name": {
           "title": "PC name",
-          "description": "The name this PC is listed under on the web."
+          "description": "The name this PC is listed under on the web.",
+          "max_length_error": "Device name can be up to {{max}} characters"
         }
       },
       "targets": {

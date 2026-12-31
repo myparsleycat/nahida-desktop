@@ -28,7 +28,9 @@
     "retry": "再試行",
     "back": "戻る",
     "unsaved": "未保存の変更",
-    "revert": "元に戻す"
+    "revert": "元に戻す",
+    "forward": "進む",
+    "refresh": "更新"
   },
   "page": {
     "auth": {
@@ -246,7 +248,11 @@
       "add_entry": "項目を追加",
       "load_failed": "Nahida Agent を読み込めませんでした。",
       "mcp_delete_title": "MCP サーバーを削除しますか？",
-      "mcp_delete_description": "「{{name}}」を Nahida Agent から削除しますか？"
+      "mcp_delete_description": "「{{name}}」を Nahida Agent から削除しますか？",
+      "open": "エージェントを開く",
+      "open_settings": "エージェント設定を開く",
+      "scroll_to_bottom": "最新のメッセージへ移動",
+      "regenerate": "応答を再生成"
     },
     "root": {
       "error": {
@@ -287,7 +293,8 @@
         "completed": "完了した転送はありません",
         "failed": "失敗した転送はありません",
         "paused": "一時停止中の転送はありません",
-        "search_results": "検索結果がありません"
+        "search_results": "検索結果がありません",
+        "no_matches": "現在のフィルターに一致する転送がありません"
       },
       "item": {
         "uploading": "アップロード中",
@@ -341,7 +348,10 @@
           "resume": "再開",
           "open_folder": "フォルダーを開く",
           "more": "その他のオプション"
-        }
+        },
+        "view_error": "エラーの詳細を表示",
+        "cancel_confirm_title": "転送をキャンセルしますか？",
+        "cancel_confirm_description": "進行中の「{{name}}」の転送を中止して一覧から削除しますか？"
       }
     },
     "drive": {
@@ -1652,7 +1662,8 @@
         "crop_hint": "ドラッグで位置を調整し、マウスホイールで拡大します",
         "delete_all": "下書きをすべて削除",
         "original_logic": "元のロジック",
-        "generated_logic": "生成後のロジック"
+        "generated_logic": "生成後のロジック",
+        "drafts_empty": "保存された下書きはありません"
       },
       "toggle_viewer_generator": {
         "title": "Toggle Viewer ジェネレーター",
@@ -1930,7 +1941,8 @@
         "invalid_image": "背景画像が無効か、大きすぎます。",
         "pause": "壁紙を一時停止",
         "resume": "壁紙を再開",
-        "cancel": "キャンセル"
+        "cancel": "キャンセル",
+        "empty_scene": "シーンにモデルがまだありません。MODを追加して始めましょう。"
       },
       "model_viewer": {
         "title": "モデルビューアー",
@@ -2349,7 +2361,9 @@
           "done": "完了",
           "reverting": "復元中",
           "cancelled": "キャンセル済み"
-        }
+        },
+        "cancel_confirm_title": "MOD二分探索をキャンセルしますか？",
+        "cancel_confirm_description": "現在ラウンド{{round}}が進行中です。キャンセルするとMODの状態が復元され、これまでの進行状況は破棄されます。"
       },
       "touch_profile": {
         "title": "タッチプロファイル",
@@ -4022,7 +4036,8 @@
             "InterpolationCount": "フレーム生成倍率",
             "ratioHint": "使用できる倍率はゲーム、グラフィックス API、GPU、プロバイダーによって異なります。",
             "OverrideInterpolationCount": "ゲームのフレーム生成倍率を上書き",
-            "followGameHint": "DLSSG 入力でフレーム生成が自動の場合は、ゲームの倍率が使われます。選択した倍率を適用するにはフレーム生成をオンにしてください。"
+            "followGameHint": "DLSSG 入力でフレーム生成が自動の場合は、ゲームの倍率が使われます。選択した倍率を適用するにはフレーム生成をオンにしてください。",
+            "saved": "OptiScaler設定を保存しました"
           },
           "saveAndLaunch": "保存して起動"
         },
@@ -4449,11 +4464,13 @@
         },
         "keep_count": {
           "title": "保持数",
-          "description": "このPCのバックアップを指定した数だけ保持し、超過した古いバックアップをサーバーから削除します。範囲: 1～30個。"
+          "description": "このPCのバックアップを指定した数だけ保持し、超過した古いバックアップをサーバーから削除します。範囲: 1～30個。",
+          "range_error": "1から30の間の数値を入力してください"
         },
         "device_name": {
           "title": "PC名",
-          "description": "WebでこのPCを表示する名前です。"
+          "description": "WebでこのPCを表示する名前です。",
+          "max_length_error": "デバイス名は最大{{max}}文字まで入力できます"
         }
       },
       "targets": {

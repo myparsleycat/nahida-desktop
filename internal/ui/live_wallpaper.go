@@ -151,6 +151,13 @@ func (s *Shell) liveWallpaperPage(cx *fairy.Cx) *fairy.El {
 	} else if scene.NeedsConversion() {
 		view.Child(fairy.Box(kit.Button(T(wallpaperText+"convert_scene"), p.convertScene,
 			kit.Default, kit.Disabled(p.busy))).Absolute().Inset(0).Center())
+	} else if len(scene.Layers) == 0 {
+		view.Child(fairy.Col(
+			fairy.Text(T(wallpaperText+"empty_scene")).FontSize(13).LineHeight(18).Color(t.MutedForeground).
+				TextAlign(fairy.TextCenter),
+			kit.Button(T(wallpaperText+"add"), func() { p.openModSource(false, 0) },
+				kit.Default, kit.Small, kit.Icon(lucide.Plus), kit.Disabled(p.busy)),
+		).Absolute().Inset(0).Center().Gap(10).Pad(16))
 	}
 	if !scene.NeedsConversion() && !p.canApply() {
 		view.Child(fairy.Box(fairy.Row(
@@ -476,7 +483,10 @@ func (p *liveWallpaperTool) toolbar(s *Shell) *fairy.El {
 	if stop := p.cancel; stop != nil {
 		cancel = kit.Button(T(wallpaperText+"cancel"), stop, kit.Ghost, kit.Small)
 	}
+	backLabel := T("g.back")
 	return fairy.Row(
+		kit.IconButton(lucide.ArrowLeft, func() { s.openTool("") }, kit.Small,
+			kit.Tooltip(backLabel)).Label(backLabel),
 		p.presetMenu(s),
 		kit.TextField(p.preset.Name, func(name string) { p.preset.Name = name }, kit.Small,
 			kit.InputKey("wallpaper.name"), kit.Label(T(wallpaperText+"name")), kit.Disabled(legacy || p.busy)).W(160),
@@ -488,22 +498,29 @@ func (p *liveWallpaperTool) toolbar(s *Shell) *fairy.El {
 		p.sceneTools(),
 		p.sceneCameraTools(s),
 		fairy.Box().Grow(1),
-		kit.Button(T("g.save"), func() {
-			preset := p.preset
-			p.run(s, func(ctx context.Context) (func(), error) {
-				saved, err := host.SavePreset(ctx, preset)
-				return func() {
-					p.clean, p.preset = saved, saved
-					p.preset.Scene.Layers = slices.Clone(saved.Scene.Layers)
-					p.upsert(saved)
-					s.toasts.Show(kit.ToastSuccess, T(wallpaperText+"saved"), "")
-				}, err
-			})
-		}, saveVariant, kit.Small, kit.Disabled(legacy || p.busy || strings.TrimSpace(p.preset.Name) == "" || !p.dirty())),
+		kit.Button(T("g.save"), func() { p.savePreset(s) }, saveVariant, kit.Small,
+			kit.Disabled(legacy || p.busy || strings.TrimSpace(p.preset.Name) == "" || !p.dirty())),
 		cancel,
 		kit.Button(T(wallpaperText+"apply"), func() { p.apply(s) }, applyVariant, kit.Small,
 			kit.Disabled(!p.canApply() || p.busy || host.Busy() || !p.validTarget())),
-	).Align(fairy.Center).Gap(12).Wrap()
+	).Align(fairy.Center).Gap(12).RowGap(8).Wrap()
+}
+
+func (p *liveWallpaperTool) savePreset(s *Shell) {
+	if p.preset.Scene.NeedsConversion() || p.busy || strings.TrimSpace(p.preset.Name) == "" || !p.dirty() {
+		return
+	}
+	host := s.deps.Wallpaper
+	preset := p.preset
+	p.run(s, func(ctx context.Context) (func(), error) {
+		saved, err := host.SavePreset(ctx, preset)
+		return func() {
+			p.clean, p.preset = saved, saved
+			p.preset.Scene.Layers = slices.Clone(saved.Scene.Layers)
+			p.upsert(saved)
+			s.toasts.Show(kit.ToastSuccess, T(wallpaperText+"saved"), "")
+		}, err
+	})
 }
 
 func (p *liveWallpaperTool) characterUpdateButton(s *Shell) *fairy.El {

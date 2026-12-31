@@ -463,7 +463,8 @@ func (s *Shell) effectPackagesSection() *fairy.El {
 	}
 
 	search := kit.TextField(r.search, func(value string) { r.search = value }, kit.Icon(lucide.Search),
-		kit.Placeholder(T("g.search")), kit.Label(T("g.search"))).Key("reshade.effect-search").PadXY(8, 0).Gap(4)
+		kit.InputKey("reshade.effect-search"), kit.Placeholder(T("g.search")), kit.Label(T("g.search"))).
+		Key("reshade.effect-search").PadXY(8, 0).Gap(4)
 	return section(
 		fairy.Row(tabs, fairy.Box().Grow(1), actions).Wrap().Gap(8).RowGap(8).Align(fairy.Center),
 		search,

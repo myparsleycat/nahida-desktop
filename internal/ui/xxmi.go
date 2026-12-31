@@ -980,9 +980,9 @@ func xxmiButtonGroup(value, loading string, items []kit.Item, onChange func(stri
 
 func xxmiTabs(value string, items []kit.Item, onChange func(string), line bool) *fairy.El {
 	t := kit.T()
-	list := fairy.Row().H(32).Pad(3).Align(fairy.Center).Role(fairy.RoleTabList).FocusGroup()
+	list := fairy.Row().MinH(32).Pad(3).Align(fairy.Center).Role(fairy.RoleTabList).FocusGroup()
 	if line {
-		list.WFull().Gap(4)
+		list.WFull().Gap(4).RowGap(4).Wrap()
 	} else {
 		list.Radius(t.RadiusLg()).Fill(t.Muted)
 	}
@@ -996,12 +996,11 @@ func xxmiTabs(value string, items []kit.Item, onChange func(string), line bool) 
 			ink = t.Foreground
 		}
 		tab := fairy.Row(fairy.Text(item.Label).FontSize(14).LineHeight(20).Medium().NoWrap()).Key(item.Value).
-			H(25).PadXY(6, 2).Align(fairy.Center).Justify(fairy.JustifyCenter).Radius(t.RadiusMd()).
+			H(25).PadXY(8, 2).Align(fairy.Center).Justify(fairy.JustifyCenter).Radius(t.RadiusMd()).
 			Border(1, fairy.Transparent).Color(ink).Role(fairy.RoleTab).Selected(active).Animate(motion.Fast)
 		if line {
-			tab.Grow(1).Basis(0).MinW(0)
 			if active {
-				tab.Child(fairy.Box().H(2).Left(0).Right(0).Bottom(-5).Fill(t.Foreground))
+				tab.Child(fairy.Box().H(2).Left(4).Right(4).Bottom(-3).Fill(t.Foreground))
 			}
 		} else if active {
 			tab.Fill(t.Background).Shadow(0, 1, 3, 0, fairy.RGBA(0, 0, 0, 0.1)).
@@ -1205,15 +1204,20 @@ func (s *Shell) xxmiImporterRow(key string) *fairy.El {
 		return row.Child(wait.iconButton(kit.Small))
 	}
 	launch := T("page.setting.xxmi.builtin.launch")
+	unsaved := x.importer.key == key && x.importer.dirty(s.importerConfig(key))
+	tip := launch
+	if unsaved {
+		tip = T("page.setting.xxmi.builtin.unsavedChanges")
+	}
 	return row.Child(kit.IconButton(
 		lucide.Play,
 		func() { s.startImporter(key) },
 		kit.Small,
 		kit.Disabled(
-			importer.Running || x.guard.resuming,
+			importer.Running || x.guard.resuming || unsaved || (x.importer.key == key && x.importer.saving),
 		),
 		kit.Loading(x.guard.starting[key]),
-		kit.Tooltip(launch),
+		kit.Tooltip(tip),
 	).Label(launch))
 }
 

@@ -307,14 +307,61 @@ func (s *Shell) OnKey(k keyboard.KeyEvent) bool {
 		return s.travelForward()
 	case k.Is(keyboard.KeyEscape, 0) && s.router.Current() == RouteMod:
 		return s.modPageKey(k)
-	case k.Is('F', keyboard.ModCtrl) && s.router.Current() == RouteMod:
-		s.switchModSearch()
-		return true
+	case k.Is('F', keyboard.ModCtrl):
+		return s.focusPageSearch()
 	case (s.router.Current() == RouteDrive || s.router.Current() == RouteShare) && s.signedIn():
 		return s.driveKey(s.driveView(s.router.Current()), k)
+	case s.router.Current() == RouteAgent:
+		return s.agentPageKey(k)
 	case s.router.Current() == RouteTools && s.tools.active == toolWallpaper &&
 		s.deps.Wallpaper != nil && s.confirms.len() == 0:
-		return s.tools.wallpaper.sceneKey(k)
+		return s.tools.wallpaper.sceneKey(s, k)
+	}
+	return false
+}
+
+func (s *Shell) focusInputKey(key string) bool {
+	if s.win == nil {
+		return false
+	}
+	s.win.Focus(key)
+	s.win.EditInput(key, fairy.EditSelectAll)
+	return true
+}
+
+func (s *Shell) focusPageSearch() bool {
+	switch s.router.Current() {
+	case RouteMod:
+		s.switchModSearch()
+		return true
+	case RouteDrive, RouteShare:
+		if s.signedIn() && !s.driveDialogOpen() {
+			return s.focusInputKey(driveSearchKey)
+		}
+	case RouteGameBanana:
+		g := &s.gameBanana
+		if g.mod != nil || g.manualOpen || g.logoutConfirm {
+			return false
+		}
+		if g.categoryID > 0 {
+			return s.focusInputKey("gamebanana.mod-search")
+		}
+		return s.focusInputKey("gamebanana.home-search")
+	case RouteTransfer:
+		if s.transfers.errorText == nil {
+			return s.focusInputKey("transfer.search")
+		}
+	case RouteXXMI:
+		switch s.xxmi.page {
+		case xxmiReShadePage:
+			return s.focusInputKey("reshade.effect-search")
+		case xxmiManagePage, xxmiOptiScalerPage:
+		default:
+			if s.xxmi.importer.tab == importerTabD3DX {
+				return s.focusInputKey("xxmi.d3dx-search")
+			}
+		}
+	default:
 	}
 	return false
 }

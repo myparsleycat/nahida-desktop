@@ -60,6 +60,7 @@ type activityPopover struct {
 
 type activityButton struct {
 	label    string
+	icon     *svg.Vector
 	run      func()
 	disabled bool
 }
@@ -215,7 +216,12 @@ func (s *Shell) titlebarActivities() []titlebarActivity {
 			popover: &activityPopover{
 				title: label,
 				action: &activityButton{
-					label: T("page.setting.feedback.cancel"), run: upload.stop, disabled: upload.cancelled,
+					label: T(
+						"page.setting.feedback.cancel",
+					),
+					icon:     lucide.X,
+					run:      upload.stop,
+					disabled: upload.cancelled,
 				},
 			},
 		})
@@ -359,7 +365,9 @@ func (s *Shell) elevatedActivity() *titlebarActivity {
 		id: "elevated-helper", label: T(prefix + "label"), icon: lucide.ShieldAlert, status: activityWarning,
 		popover: &activityPopover{
 			title: T(prefix + "title"), description: T(description),
-			action:   &activityButton{label: T(prefix + "start"), run: s.startElevatedHelper, disabled: a.starting},
+			action: &activityButton{
+				label: T(prefix + "start"), icon: lucide.Play, run: s.startElevatedHelper, disabled: a.starting,
+			},
 			autoOpen: !a.prompted, opened: func() { a.prompted = true },
 		},
 	}
@@ -448,7 +456,8 @@ func (s *Shell) modFixActivities() []titlebarActivity {
 				),
 				description: record.Result.Summary,
 				action: &activityButton{
-					label: T("page.mod.fix_needed_toast.action"), run: func() { s.openFixInspection(record) },
+					label: T("page.mod.fix_needed_toast.action"), icon: lucide.Wrench,
+					run: func() { s.openFixInspection(record) },
 				},
 				dismiss: &activityButton{
 					label: T(
@@ -596,11 +605,17 @@ func (s *Shell) activityClickNavigates() bool {
 	return !ok || on
 }
 
+const activityOverflowID = "__overflow__"
+
 // activityBadges shows the first activities and counts the rest, or returns nil when nothing runs.
 func (s *Shell) activityBadges() *fairy.El {
 	activities := s.titlebarActivities()
 	visible := activities[:min(len(activities), maxVisibleActivities)]
+	hidden := activities[len(visible):]
 	s.syncActivityPopovers(visible)
+	if len(hidden) == 0 {
+		delete(s.activity.open, activityOverflowID)
+	}
 	if len(visible) == 0 {
 		return nil
 	}
@@ -610,9 +625,8 @@ func (s *Shell) activityBadges() *fairy.El {
 	for _, activity := range visible {
 		row.Child(s.activityBadge(activity, navigates))
 	}
-	if hidden := len(activities) - len(visible); hidden > 0 {
-		row.Child(kit.Badge(T("titlebar.activity.more", "count", hidden), kit.Outline).FontSize(11).
-			Color(kit.T().MutedForeground))
+	if len(hidden) > 0 {
+		row.Child(s.activityOverflowBadge(hidden, navigates))
 	}
 	return row
 }
@@ -632,11 +646,61 @@ func (s *Shell) syncActivityPopovers(visible []titlebarActivity) {
 		}
 	}
 	for id := range a.open {
-		if !shown[id] {
+		if id != activityOverflowID && !shown[id] {
 			delete(a.open, id)
 		}
 	}
 	a.shown = shown
+}
+
+func (s *Shell) activityOverflowBadge(hidden []titlebarActivity, navigates bool) *fairy.El {
+	t := kit.T()
+	label := T("titlebar.activity.more", "count", len(hidden))
+	open := s.activity.open[activityOverflowID]
+	badge := kit.Badge(label, kit.Outline).Key(activityOverflowID).FontSize(11).
+		Color(t.MutedForeground).HoverFill(t.Muted).HoverColor(t.Foreground).Animate(motion.Fast).
+		Cursor(fairy.CursorPointer).Label(label).Expanded(open).
+		OnClick(func() { s.activity.open[activityOverflowID] = !s.activity.open[activityOverflowID] })
+	if !open {
+		return badge
+	}
+	closePanel := func() { delete(s.activity.open, activityOverflowID) }
+	list := fairy.Col().Gap(4)
+	for _, item := range hidden {
+		text := item.label
+		if item.detail != "" {
+			text += " · " + item.detail
+		}
+		ink := t.Foreground
+		if item.status == activityError {
+			ink = t.Destructive
+		}
+		row := fairy.Row(
+			fairy.Icon(item.icon).Size(13, 13).Shrink(0),
+			fairy.Text(text).FontSize(12).LineHeight(16).Ellipsis().Grow(1).MinW(0),
+		).Key(item.id).WFull().PadXY(8, 6).Gap(8).Align(fairy.Center).Radius(t.RadiusMd()).Color(ink)
+		switch {
+		case item.popover != nil && item.popover.action != nil && !item.popover.action.disabled:
+			act := item.popover.action
+			row.Child(kit.Button(act.label, func() {
+				closePanel()
+				act.run()
+			}, kit.Ghost, kit.XS).H(22))
+		case navigates && item.path != "":
+			path := item.path
+			row.HoverFill(t.Muted).Cursor(fairy.CursorPointer).Label(text).OnClick(func() {
+				closePanel()
+				s.NavigatePath(path)
+			})
+		}
+		list.Child(row)
+	}
+	panel := fairy.Col(list).W(280).Pad(8).Radius(12).Border(1, t.Border).
+		Shadow(0, 8, 24, 0, shadowColor(t)).Label(label)
+	glass(panel, opacity(t.Popover, t.SurfaceAlpha), t.Card, t.SurfaceBlur)
+	return badge.Popover(panel, fairy.PopoverOptions{
+		Side: fairy.SideBottom, Align: fairy.AlignStart, Gap: 6, OnDismiss: closePanel,
+	})
 }
 
 // activityBadge is clickable only when it opens something; otherwise it is part of the window's drag region.
@@ -704,7 +768,11 @@ func (s *Shell) activityPanel(id string, p *activityPopover) *fairy.El {
 			}, kit.Ghost, kit.Small).H(24))
 		}
 		if a := p.action; a != nil {
-			footer.Child(kit.Button(a.label, a.run, kit.Small, kit.Icon(lucide.Wrench), kit.Disabled(a.disabled)).H(24))
+			opts := []kit.Option{kit.Small, kit.Disabled(a.disabled)}
+			if a.icon != nil {
+				opts = append(opts, kit.Icon(a.icon))
+			}
+			footer.Child(kit.Button(a.label, a.run, opts...).H(24))
 		}
 		panel.Child(footer)
 	}

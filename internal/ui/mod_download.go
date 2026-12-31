@@ -152,6 +152,7 @@ func (s *Shell) applyDownloadTarget() {
 	if parent := parentPath(target.group.Path); parent != "" &&
 		lo.SomeBy(m.characters, func(g mod.FolderGroup) bool { return platform.SamePathFold(g.Path, parent) }) {
 		m.expanded[parent] = true
+		m.folderTreeVer++
 	}
 	m.downloadTarget = nil
 	group := target.group

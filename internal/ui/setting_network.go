@@ -180,6 +180,7 @@ func (s *Shell) proxySettings() *fairy.El {
 
 	saving := s.networkOperations.proxySaving
 	disabled := kit.Disabled(saving)
+	fieldsDisabled := kit.Disabled(saving || !draft.Enabled)
 	types := []kit.Item{
 		{Value: "http", Label: "HTTP"},
 		{Value: "socks5", Label: "SOCKS5"},
@@ -191,38 +192,46 @@ func (s *Shell) proxySettings() *fairy.El {
 	}
 	// Enter in any field saves, as the React form submitted.
 	submit := func(string) { s.saveProxy() }
-	passwordButtons := fairy.Row(kit.Button(T(prefix+"clearPassword"), func() {
-		draft.Password, draft.PasswordAction = "", "clear"
-	}, kit.Ghost, disabled)).Gap(8)
-	if saved.HasPassword {
-		passwordButtons.Child(kit.Button(T(prefix+"keepPassword"), func() {
-			draft.Password, draft.PasswordAction = "", "keep"
-		}, kit.Ghost, disabled))
-	}
 	password := fairy.Col(
 		networkField(T(prefix+"password"), kit.TextField(draft.Password, func(value string) {
-			draft.Password, draft.PasswordAction = value, "replace"
-		}, kit.Placeholder(passwordPlaceholder), disabled).Password().OnSubmit(submit), ""),
-		passwordButtons,
+			draft.Password, draft.PasswordAction, net.proxyError = value, "replace", ""
+		}, kit.Placeholder(passwordPlaceholder), fieldsDisabled).Password().OnSubmit(submit), ""),
 	).Gap(4)
-	if draft.PasswordAction == "clear" {
+	if saved.HasPassword || draft.Password != "" {
+		passwordButtons := fairy.Row(kit.Button(T(prefix+"clearPassword"), func() {
+			draft.Password, draft.PasswordAction, net.proxyError = "", "clear", ""
+		}, kit.Ghost, fieldsDisabled)).Gap(8)
+		if saved.HasPassword && draft.PasswordAction != "keep" {
+			passwordButtons.Child(kit.Button(T(prefix+"keepPassword"), func() {
+				draft.Password, draft.PasswordAction, net.proxyError = "", "keep", ""
+			}, kit.Ghost, fieldsDisabled))
+		}
+		password.Child(passwordButtons)
+	}
+	if draft.PasswordAction == "clear" && saved.HasPassword {
 		password.Child(fairy.Text(T(prefix + "passwordWillClear")).FontSize(12).LineHeight(16).Color(t.MutedForeground))
 	}
 
 	form.Child(
 		fairy.Row(fairy.Text(T(prefix+"enabled")).FontSize(14).LineHeight(20).Grow(1),
-			kit.Switch(draft.Enabled, func(on bool) { draft.Enabled = on }, disabled).Label(T(prefix+"enabled"))).
+			kit.Switch(draft.Enabled, func(on bool) {
+				draft.Enabled = on
+				net.proxyError = ""
+			}, disabled).Label(T(prefix+"enabled"))).
 			Align(fairy.Center),
 		networkField(T(prefix+"type"), kit.Select("settings.proxy.type", draft.Type, types,
-			func(value string) { draft.Type = value }, disabled).AlignSelf(fairy.Start), T(prefix+"dns")),
-		networkField(T(prefix+"host"), kit.TextField(draft.Host, func(value string) { draft.Host = value },
-			disabled, kit.Invalid(net.proxyError == "host")).OnSubmit(submit), ""),
+			func(value string) { draft.Type, net.proxyError = value, "" }, fieldsDisabled).AlignSelf(fairy.Start),
+			T(prefix+"dns")),
+		networkField(T(prefix+"host"), kit.TextField(draft.Host, func(value string) {
+			draft.Host, net.proxyError = value, ""
+		}, fieldsDisabled, kit.Invalid(net.proxyError == "host")).OnSubmit(submit), ""),
 		networkField(T(prefix+"port"), kit.TextField(net.port, func(value string) {
-			net.port = value
+			net.port, net.proxyError = value, ""
 			draft.Port, _ = parseInt(value)
-		}, disabled, kit.Invalid(net.proxyError == "port")).OnSubmit(submit), ""),
-		networkField(T(prefix+"username"), kit.TextField(draft.Username, func(value string) { draft.Username = value },
-			disabled, kit.Invalid(net.proxyError == "username")).OnSubmit(submit), ""),
+		}, fieldsDisabled, kit.Invalid(net.proxyError == "port")).OnSubmit(submit), ""),
+		networkField(T(prefix+"username"), kit.TextField(draft.Username, func(value string) {
+			draft.Username, net.proxyError = value, ""
+		}, fieldsDisabled, kit.Invalid(net.proxyError == "username")).OnSubmit(submit), ""),
 		password,
 	)
 	if net.proxyError != "" {

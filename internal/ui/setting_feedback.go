@@ -175,7 +175,13 @@ func (s *Shell) feedbackSettings() *fairy.El {
 		fairy.Row(label(T(prefix+"attachments.label")), fairy.Spacer(),
 			counter(mediaSize, rules != nil && mediaBytes > rules.MaxMediaBytes)).Align(fairy.End),
 		fairy.Text(T(prefix+"attachments.description")).FontSize(12).LineHeight(16).Color(t.MutedForeground),
-	).Gap(8)
+	).Gap(8).Radius(t.RadiusMd()).Pad(4)
+	if !sending && rules != nil {
+		attachments.OnFileDrop(func(drop fairy.FileDrop) {
+			paths := slices.Clone(drop.Paths)
+			s.addFeedbackPaths(func() ([]string, error) { return paths, nil })
+		}).DropFill(t.Accent.Alpha(0.08)).DropBorder(t.Accent)
+	}
 	if len(f.attachments) > 0 {
 		list := fairy.Col().Gap(4).Role(fairy.RoleList)
 		for _, item := range f.attachments {
@@ -183,9 +189,17 @@ func (s *Shell) feedbackSettings() *fairy.El {
 		}
 		attachments.Child(list)
 	}
-	modNote := T(prefix + "attachments.mod_login_required")
-	if s.signedIn() {
-		modNote = T(prefix + "attachments.mod_description")
+	modNoteRow := fairy.Row(
+		fairy.Text(func() string {
+			if s.signedIn() {
+				return T(prefix + "attachments.mod_description")
+			}
+			return T(prefix + "attachments.mod_login_required")
+		}()).FontSize(12).LineHeight(16).Color(t.MutedForeground).Wrap().Grow(1).MinW(0),
+	).Gap(8).Align(fairy.Center)
+	if !s.signedIn() {
+		modNoteRow.Child(kit.Button(T("page.setting.acc.not_logged_in.login"), s.startLogin, kit.Ghost, kit.XS,
+			kit.Loading(s.login.busy), kit.Disabled(s.login.busy || sending)))
 	}
 	attachments.Child(
 		fairy.Row(
@@ -194,7 +208,7 @@ func (s *Shell) feedbackSettings() *fairy.El {
 			kit.Button(T(prefix+"attachments.add_mod"), func() { s.addFeedbackPaths(s.pickFeedbackMod) },
 				kit.Ghost, kit.Small, kit.Icon(lucide.FolderPlus), kit.Disabled(sending || !s.signedIn())),
 		).Wrap().Gap(8),
-		fairy.Text(modNote).FontSize(12).LineHeight(16).Color(t.MutedForeground),
+		modNoteRow,
 	)
 
 	form := fairy.Col(

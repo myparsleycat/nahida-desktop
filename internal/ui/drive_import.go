@@ -607,15 +607,15 @@ func (s *Shell) showDriveImport(cx *fairy.Cx, v *driveView) {
 		fairy.Text(T("page.drive.import.title")).FontSize(15).SemiBold().Grow(1).MinW(0),
 		kit.IconButton(lucide.X, closeOverlay, kit.Small, kit.Tooltip(T("g.close"))).Label(T("g.close")),
 	).PadXY(16, 8).Align(fairy.Center).BorderEdges(0, 0, 1, 0, t.Border)
-	var body *fairy.El
-	if tree {
-		body = s.driveImportTree(im, destName)
-	} else {
-		body = s.driveImportURL(im, destName)
-	}
 	viewWidth, viewHeight := cx.Size()
 	width = max(min(width, viewWidth-32), 1)
 	height := max(min(720, viewHeight-titleBarHeight-32), 1)
+	var body *fairy.El
+	if tree {
+		body = s.driveImportTree(im, destName, max(min(560, height-48), 200))
+	} else {
+		body = s.driveImportURL(im, destName)
+	}
 	panel := fairy.Col(head, body).W(width).MaxH(height).Radius(t.RadiusXl()).Border(1, t.Border).
 		Clip().Shadow(0, 20, 50, 0, shadowColor(t)).Role(fairy.RoleDialog).Label(T("page.drive.import.title")).
 		Enter(fairy.SlideY(12)).OnClick(func() {})
@@ -725,7 +725,7 @@ func (s *Shell) driveImportURL(im *driveImport, destName string) *fairy.El {
 	return col
 }
 
-func (s *Shell) driveImportTree(im *driveImport, destName string) *fairy.El {
+func (s *Shell) driveImportTree(im *driveImport, destName string, height float32) *fairy.El {
 	t := kit.T()
 	small := func(text string) *fairy.El { return fairy.Text(text).FontSize(12).Color(t.MutedForeground) }
 	count := T("page.drive.import.selected_count", "count", len(im.selected))
@@ -780,7 +780,7 @@ func (s *Shell) driveImportTree(im *driveImport, destName string) *fairy.El {
 		fairy.Row(fairy.Text(T("page.drive.import.tree_title")).FontSize(14).Medium(), fairy.Spacer(), small(count)).
 			PadXY(16, 10).Align(fairy.Center).BorderEdges(0, 0, 1, 0, t.Border),
 		list,
-	).Grow(1).MinW(0)).WFull().H(560).MinH(0)
+	).Grow(1).MinW(0)).WFull().H(height).MinH(0)
 }
 
 func (s *Shell) driveImportRow(im *driveImport, node *driveImportNode, partly bool) *fairy.El {
@@ -811,9 +811,12 @@ func (s *Shell) driveImportRow(im *driveImport, node *driveImportNode, partly bo
 	}
 	row.Child(expander)
 	checked := node.isDir && im.selected[node.id]
+	inherited := node.isDir && !checked && im.hasSelectedAncestor(node.id)
 	switch {
 	case !node.isDir:
 		row.Child(kit.Checkbox(false, func(bool) {}, kit.Disabled(true)))
+	case inherited:
+		row.Child(kit.Checkbox(true, func(bool) {}, kit.Disabled(true)).Label(node.name))
 	case partly && !checked:
 		row.Child(
 			fairy.Box(fairy.Icon(lucide.Minus).Size(12, 12).Color(t.AccentForeground)).Size(16, 16).Radius(4).Center().
@@ -824,7 +827,7 @@ func (s *Shell) driveImportRow(im *driveImport, node *driveImportNode, partly bo
 	default:
 		row.Child(kit.Checkbox(checked, func(bool) { im.toggleImport(node.id) }).Label(node.name))
 	}
-	if checked {
+	if checked || inherited {
 		row.Fill(accentSoft(t))
 	}
 	icon, color := lucide.File, t.MutedForeground

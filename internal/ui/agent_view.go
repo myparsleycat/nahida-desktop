@@ -307,8 +307,8 @@ func (s *Shell) agentChat(windowWidth, windowHeight float32) *fairy.El {
 		pane.Child(fairy.Col(hero).Absolute().Left(margin).Right(margin).Top(72).
 			Align(fairy.Center).PassThrough())
 		if reason := s.agentUnavailableReason(); reason != "" {
-			pane.Child(fairy.Col(agentNotice(reason).MaxW(chatWidth).WFull()).
-				Absolute().Top(28).Left(margin).Right(margin).Align(fairy.Center).PassThrough())
+			pane.Child(fairy.Col(s.agentUnavailableBanner(reason).MaxW(chatWidth).WFull()).
+				Absolute().Top(28).Left(margin).Right(margin).Align(fairy.Center))
 		}
 		return pane.Child(fairy.Col(s.agentComposer(true).MaxW(712)).Absolute().
 			Top(min(max(paneHeight*0.42, 190), 350)).Left(24).Right(24).Align(fairy.Center).PassThrough())
@@ -320,7 +320,10 @@ func (s *Shell) agentChat(windowWidth, windowHeight float32) *fairy.El {
 	}
 	rows := make([]chatRow, 0)
 	if reason := s.agentUnavailableReason(); reason != "" {
-		rows = append(rows, chatRow{key: "unavailable", build: func() *fairy.El { return agentNotice(reason) }})
+		rows = append(
+			rows,
+			chatRow{key: "unavailable", build: func() *fairy.El { return s.agentUnavailableBanner(reason) }},
+		)
 	}
 	for i, entry := range s.agentVisibleEntries() {
 		key := agentEntryKey(entry, i)
@@ -356,8 +359,16 @@ func (s *Shell) agentChat(windowWidth, windowHeight float32) *fairy.El {
 			return row.PadEdges(18, margin, 0, margin)
 		}
 		return row.PadXY(margin, 0)
-	}).Key(agentChatKey).HFull().MinH(0).WFull().PadEdges(28, 0, height+22, 0).StickToBottom()
+	}).Key(agentChatKey).HFull().MinH(0).WFull().PadEdges(28, 0, height+22, 0).StickToBottom().
+		OnScrollEdges(func(_, bottom bool) { a.scrolledUp = !bottom })
 	pane.Child(list)
+	if a.scrolledUp {
+		jumpLabel := T("page.agent.scroll_to_bottom")
+		jump := kit.IconButton(lucide.ArrowDown, s.scrollAgentToBottom, kit.Small, kit.Tooltip(jumpLabel)).
+			Label(jumpLabel).Radius(16).Fill(t.Card).Border(1, t.Border).Shadow(0, 4, 12, 0, shadowColor(t))
+		pane.Child(fairy.Row(jump).Absolute().Left(0).Right(0).Bottom(height + 10).
+			Justify(fairy.JustifyCenter).PassThrough())
+	}
 	if a.loading {
 		pane.Child(fairy.Box(kit.Spinner(20).Color(t.MutedForeground)).Absolute().Inset(0).Center().PassThrough())
 	}
@@ -392,6 +403,17 @@ func (s *Shell) agentUnavailableReason() string {
 		return ""
 	}
 	return s.agent.snapshot.UnavailableReason
+}
+
+func (s *Shell) agentUnavailableBanner(reason string) *fairy.El {
+	t := kit.T()
+	return fairy.Row(
+		fairy.Text(reason).FontSize(13).LineHeight(20).Color(t.Destructive).Selectable().Grow(1).MinW(0),
+		kit.Button(T("page.agent.open_settings"), func() {
+			s.NavigatePath(string(RouteSetting) + "/" + string(sectionAgent))
+		}, kit.Ghost, kit.Small, kit.Icon(lucide.Settings)),
+	).Gap(12).Align(fairy.Center).PadXY(12, 10).Radius(10).Fill(t.Destructive.Alpha(0.08)).
+		Border(1, t.Destructive.Alpha(0.3))
 }
 
 func agentNotice(text string) *fairy.El {
@@ -444,7 +466,11 @@ func (s *Shell) agentEntryView(entry agentEntry, key string) *fairy.El {
 		}
 		if entry.Text != "" {
 			markdown := kit.Markdown(entry.Text, kit.MarkdownOptions{
-				OnLink:     s.openAgentLink,
+				OnLink: s.openAgentLink,
+				OnCopy: func(code string) {
+					s.copyAgentText(key+":code", code)
+					s.toasts.Show(kit.ToastSuccess, T("page.agent.copied"), "")
+				},
 				Images:     s.agentMarkdownImage,
 				Selectable: true,
 				Streaming:  entry.streaming,
@@ -471,7 +497,6 @@ func (s *Shell) agentEntryView(entry agentEntry, key string) *fairy.El {
 					CodePadding:          12,
 					CodeRadius:           8,
 					CodeBackground:       t.Muted,
-					PlainCode:            true,
 					WrapCode:             true,
 					TableCellPadding:     [2]float32{12, 8},
 					RulesOnlyTable:       true,
@@ -485,12 +510,35 @@ func (s *Shell) agentEntryView(entry agentEntry, key string) *fairy.El {
 		}
 		if entry.streaming {
 			col.Child(fairy.Box().Size(4, 16).Fill(t.Accent).MarginEdges(0, 0, 0, 4).Pulse(2, 0.5))
+		} else if entry.Text != "" {
+			copyIcon, copyLabel := lucide.Copy, T("page.agent.copy_message")
+			if s.agent.copied == key {
+				copyIcon, copyLabel = lucide.Check, T("page.agent.copied")
+			}
+			retryDisabled := s.agent.runID != "" || s.agent.sending || s.agentPending() || s.agent.reverting ||
+				s.agentUnavailableReason() != ""
+			turnID := entry.TurnID
+			col.Child(fairy.Row(
+				agentIconButton(copyIcon, copyLabel, false, func() { s.copyAgentText(key, entry.Text) }),
+				agentIconButton(lucide.RotateCw, T("page.agent.regenerate"), retryDisabled, func() {
+					s.regenerateAgent(turnID)
+				}),
+			).Gap(4).MarginEdges(6, 0, 0, 0))
 		}
 		return col
 	case strings.HasPrefix(entry.Type, "tool/"):
 		return s.agentToolEntry(entry, key)
 	}
-	return agentNotice(entry.Error)
+	retryDisabled := s.agent.runID != "" || s.agent.sending || s.agentPending() || s.agent.reverting ||
+		s.agentUnavailableReason() != ""
+	turnID := entry.TurnID
+	return fairy.Col(
+		agentNotice(entry.Error).WFull(),
+		fairy.Row(
+			kit.Button(T("g.retry"), func() { s.regenerateAgent(turnID) }, kit.Ghost, kit.Small,
+				kit.Icon(lucide.RotateCw), kit.Disabled(retryDisabled)),
+		),
+	).Gap(6).WFull()
 }
 
 func (s *Shell) agentUserMessage(entry agentEntry, key string) *fairy.El {
@@ -556,6 +604,9 @@ func (s *Shell) agentToolEntry(entry agentEntry, key string) *fairy.El {
 	if entry.Error != "" {
 		body.Child(fairy.Text(entry.Error).Color(t.Destructive))
 	}
+	if len(entry.Arguments) > 0 && strings.TrimSpace(string(entry.Arguments)) != "{}" {
+		body.Child(agentCodeBlock(agentPrettyJSON(entry.Arguments), 160, true))
+	}
 	if len(entry.ChangedFiles) > 0 {
 		files := fairy.Col().Gap(2).PadEdges(4, 0, 4, 18)
 		for _, file := range entry.ChangedFiles {
@@ -589,7 +640,7 @@ func (s *Shell) agentToolEntry(entry agentEntry, key string) *fairy.El {
 		HideTimer: !running && entry.elapsed == 0,
 		Elapsed:   entry.elapsed,
 	})
-	return s.agentDisclosure(key, running, header, entry.ToolName, body)
+	return s.agentDisclosure(key, running || entry.Error != "", header, entry.ToolName, body)
 }
 
 func agentCodeBlock(text string, maxH float32, wrap bool) *fairy.El {
@@ -989,10 +1040,17 @@ func (s *Shell) agentContextMeter() *fairy.El {
 	}
 	reading := itoa(percent) + "%"
 	label := T("page.agent.context_used", "percent", reading)
+	ringColor, textColor := t.Accent, t.MutedForeground
+	switch {
+	case percent >= 95:
+		ringColor, textColor = t.Destructive, t.Destructive
+	case percent >= 80:
+		ringColor, textColor = agentAmberStrong, agentAmberStrong
+	}
 	meter := fairy.Row(
-		kit.ProgressCircle(float64(percent)/100, 14).Color(t.Accent).Role(fairy.RoleHidden),
+		kit.ProgressCircle(float64(percent)/100, 14).Color(ringColor).Role(fairy.RoleHidden),
 		fairy.Text(reading),
-	).H(26).PadXY(8, 0).Gap(6).Align(fairy.Center).Radius(13).FontSize(12).Medium().Color(t.MutedForeground).
+	).H(26).PadXY(8, 0).Gap(6).Align(fairy.Center).Radius(13).FontSize(12).Medium().Color(textColor).
 		HoverFill(t.Foreground.Alpha(0.07)).HoverColor(t.Foreground).Animate(agentMotion100).
 		Cursor(fairy.CursorPointer).Label(label).Expanded(a.meterOpen).OnClick(func() { a.meterOpen = !a.meterOpen })
 	if !a.meterOpen {

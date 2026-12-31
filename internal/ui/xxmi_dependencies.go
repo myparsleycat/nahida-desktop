@@ -24,7 +24,7 @@ func (s *Shell) dependenciesTab(ic *importerContext) []*fairy.El {
 	q := fetch(s, &ic.p.dependencies, func(ctx context.Context) (xxmi.DependencyListing, error) {
 		return s.deps.XXMI.ListDependencies(ctx, ic.key)
 	})
-	if !q.current && q.err == nil {
+	if !q.loaded && q.err == nil {
 		return []*fairy.El{kit.Spinner(20)}
 	}
 	list := q.value
@@ -38,7 +38,12 @@ func (s *Shell) dependenciesTab(ic *importerContext) []*fairy.El {
 	} else if len(list.Packages) == 0 {
 		header.Child(fairy.Text(T(prefix + "empty")).Wrap())
 	} else {
-		header.Child(fairy.Text(T(prefix+"version", "version", list.Version)).Medium())
+		versionRow := fairy.Row(fairy.Text(T(prefix+"version", "version", list.Version)).Medium()).
+			Gap(8).Align(fairy.Center)
+		if !q.current {
+			versionRow.Child(kit.Spinner(14))
+		}
+		header.Child(versionRow)
 	}
 	renderer := ic.c.DependencyRenderer(ic.key)
 	choices := ic.saved.value.Dependencies[renderer]

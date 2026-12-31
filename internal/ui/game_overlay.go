@@ -732,6 +732,9 @@ func (o *GameOverlay) panelView(cx *fairy.Cx) *fairy.El {
 
 func (o *GameOverlay) panelKey(k keyboard.KeyEvent) bool {
 	switch {
+	case (k.Is(keyboard.KeyLeft, 0) || k.Is(keyboard.KeyBackspace, 0)) &&
+		o.tab == gameOverlayTabMods && o.mods.detail != "":
+		o.closeToggles()
 	case k.Is('F', keyboard.ModCtrl) && o.tab == gameOverlayTabMods && o.mods.detail == "":
 		o.win.Focus(gameOverlaySearchKey)
 	case k.Is('F', keyboard.ModCtrl) && o.tab == gameOverlayTabKeys:

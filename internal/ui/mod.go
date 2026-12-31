@@ -81,6 +81,11 @@ type modScreen struct {
 	// dropTarget is the key of the element under files being dragged over the window.
 	dropTarget string
 
+	folderTreeVer      uint64
+	folderRowsKey      folderRowsKey
+	folderRowsCache    []folderRow
+	folderParentsCache []int
+
 	search   string
 	sortType string
 	sortDesc bool
@@ -139,8 +144,8 @@ type modScreen struct {
 	// nteProgress is the last NTE bootstrap progress event, which adding or editing an NTE game shows.
 	nteProgress *mod.NteBootstrapProgress
 	urlDownload *urlDownloadDraft
-	// lightbox is the mod whose preview is shown large.
-	lightbox *mod.ModInfo
+	// lightbox is the mod whose preview gallery is shown large.
+	lightbox *modLightbox
 
 	// modelPreviews holds the mod grid's rendered model previews.
 	modelPreviews modelPreviews
@@ -302,6 +307,7 @@ func (s *Shell) loadExpandedGroups() {
 				}
 			}
 			m.persistent = persistent
+			m.folderTreeVer++
 		})
 	})
 }
@@ -449,6 +455,7 @@ func (s *Shell) followModFolder(before *mod.GameConfig) {
 	s.refreshModToggleLocks()
 	clear(m.subGroups)
 	clear(m.manualGroups)
+	m.folderTreeVer++
 	s.selectGroup(nil)
 	s.loadCharacters()
 	s.watchModGame(after.ID)
@@ -495,6 +502,7 @@ func (s *Shell) setGame(id string, persist bool) {
 	m.characters, m.classifications, m.presets, m.charactersErr = nil, nil, nil, nil
 	clear(m.subGroups)
 	clear(m.manualGroups)
+	m.folderTreeVer++
 	m.sidebarSearch = ""
 	s.selectGroup(nil)
 	s.watchModGame(id)
@@ -543,6 +551,7 @@ func (s *Shell) loadCharacters() {
 				return
 			}
 			m.characters, m.charactersErr = groups, nil
+			m.folderTreeVer++
 			s.dropMissingSelection()
 		})
 	})
@@ -644,6 +653,7 @@ func (s *Shell) loadSubGroups(path string, manual bool) {
 			} else {
 				m.subGroups[path] = groups
 			}
+			m.folderTreeVer++
 		})
 	})
 }
@@ -717,6 +727,7 @@ func (s *Shell) selectGroup(group *mod.FolderGroup) {
 		return
 	}
 	m.group, m.listing, m.listingFull, m.listingErr, m.hover, m.lightbox = group, nil, false, nil, "", nil
+	m.search = ""
 	m.listingSeq++
 	m.modelPreviews.cancelRunning()
 	s.setMergeMode(false)
@@ -808,6 +819,7 @@ func (s *Shell) renameFolderPath(oldPath, newPath string) {
 	}
 	renameSet(m.expanded)
 	renameSet(m.persistent)
+	m.folderTreeVer++
 	mods := s.deps.Mod
 	s.saveExpandedGroups(func(ctx context.Context) error { return mods.MoveExpandedGroups(ctx, oldPath, newPath) })
 	if m.group != nil && platform.SameOrChildPath(oldPath, m.group.Path) {
@@ -919,6 +931,10 @@ func (s *Shell) modPageKey(k keyboard.KeyEvent) bool {
 		s.finishWallpaperModPick(false)
 	case s.mods.mergeMode:
 		s.setMergeMode(false)
+	case s.win != nil && s.win.Focused("mod.folder-search") && s.mods.sidebarSearch != "":
+		s.setFolderSearch("")
+	case s.mods.search != "":
+		s.setModSearch("")
 	default:
 		return false
 	}

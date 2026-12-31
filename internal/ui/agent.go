@@ -17,6 +17,7 @@ import (
 
 	"github.com/myparsleycat/fairy"
 	"github.com/myparsleycat/fairy/clipboard"
+	"github.com/myparsleycat/fairy/keyboard"
 	"github.com/myparsleycat/fairy/kit"
 
 	"nahida.live/desktop/internal/agent"
@@ -72,9 +73,10 @@ type agentScreen struct {
 	rename      *agentRename
 	share       *agentShare
 	// expanded holds the disclosure state of reasoning and tool entries the user toggled, by entry key.
-	expanded  map[string]bool
-	copied    string
-	meterOpen bool
+	expanded   map[string]bool
+	copied     string
+	meterOpen  bool
+	scrolledUp bool
 }
 
 type agentDraft struct {
@@ -654,6 +656,52 @@ func (s *Shell) huntingNext(category hunting.Category) {
 func (s *Shell) huntingFound() { s.huntingAction("found", s.deps.Agent.HuntingFound) }
 
 func (s *Shell) huntingCancel() { s.huntingAction("cancel", s.deps.Agent.HuntingCancel) }
+
+func (s *Shell) agentPageKey(k keyboard.KeyEvent) bool {
+	a := &s.agent
+	switch {
+	case k.Is(keyboard.KeyEscape, 0) && a.runID != "":
+		s.cancelAgentRun()
+		return true
+	case k.Is('N', keyboard.ModCtrl) && a.rename == nil && a.share == nil:
+		s.createAgentSession()
+		return true
+	}
+	return false
+}
+
+// regenerateAgent reverts to the user message that started turnID and immediately sends it again.
+func (s *Shell) regenerateAgent(turnID string) {
+	a := &s.agent
+	if a.snapshot == nil || a.runID != "" || a.sending || s.agentPending() || a.reverting ||
+		a.snapshot.UnavailableReason != "" {
+		return
+	}
+	var target *agent.AgentChatEntry
+	for i := len(a.snapshot.Entries) - 1; i >= 0; i-- {
+		entry := a.snapshot.Entries[i]
+		if entry.Reverted || entry.Role != "user" {
+			continue
+		}
+		if turnID == "" || entry.TurnID == turnID {
+			copyEntry := entry
+			target = &copyEntry
+			break
+		}
+	}
+	if target == nil || strings.TrimSpace(target.Text) == "" {
+		return
+	}
+	s.agentRevertCall("regenerate-session", func(ctx context.Context, id string) (agent.AgentSessionSnapshot, error) {
+		return s.deps.Agent.RevertSession(ctx, id, target.Sequence)
+	}, func() {
+		a.live = nil
+		draft := a.draftFor(a.snapshot.Summary.ID)
+		draft.text = target.Text
+		draft.images = nil
+		s.sendAgent()
+	})
+}
 
 // revertAgent stages a revert to entry and puts its text back into an empty composer.
 func (s *Shell) revertAgent(entry agentEntry) {

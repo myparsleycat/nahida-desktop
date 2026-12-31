@@ -43,6 +43,7 @@ func (s *Shell) wuwaActivity() *titlebarActivity {
 				},
 				action: &activityButton{
 					label:    T(wuwaPrefix + "install.action"),
+					icon:     lucide.Download,
 					disabled: s.wuwaInstalling,
 					run:      s.installWuwaFromNotification,
 				},
@@ -71,10 +72,12 @@ func (s *Shell) wuwaActivity() *titlebarActivity {
 		item.detail = truncateName(name, 8)
 		popover.title = T("page.mod.fix_needed_toast.title", "name", name, "tool", "Wuwa Mod Fixer")
 		popover.description = wuwaCounts(warning)
-		popover.action = &activityButton{label: T("page.mod.fix_needed_toast.action"), run: func() {
-			delete(s.activity.open, id)
-			s.openWuwaWarning(warning)
-		}}
+		popover.action = &activityButton{
+			label: T("page.mod.fix_needed_toast.action"), icon: lucide.Wrench, run: func() {
+				delete(s.activity.open, id)
+				s.openWuwaWarning(warning)
+			},
+		}
 		popover.dismiss = &activityButton{
 			label: T("titlebar.activity.modFix.dismiss"),
 			run:   func() { s.dismissWuwaWarning(warning) },
@@ -82,7 +85,7 @@ func (s *Shell) wuwaActivity() *titlebarActivity {
 	} else {
 		item.detail = T(wuwaActivityPrefix+"count", "count", count)
 		popover.title = T(wuwaActivityPrefix+"title", "count", count)
-		popover.action = &activityButton{label: T(wuwaActivityPrefix + "list"), run: func() {
+		popover.action = &activityButton{label: T(wuwaActivityPrefix + "list"), icon: lucide.List, run: func() {
 			delete(s.activity.open, id)
 			s.activity.wuwaList = true
 		}}
@@ -117,6 +120,10 @@ func (s *Shell) wuwaWarningDialog(cx *fairy.Cx) {
 		return
 	}
 	warnings := slices.Clone(s.mods.fixInspections.Wuwa)
+	if len(warnings) == 0 {
+		s.activity.wuwaList = false
+		return
+	}
 	compare := s.nameCompare()
 	slices.SortFunc(warnings, func(a, b tools.WuwaWarning) int {
 		return cmp.Or(
