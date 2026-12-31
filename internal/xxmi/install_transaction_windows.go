@@ -48,6 +48,7 @@ type importerInstallTransaction struct {
 	configBackup string
 	configName   string
 	hadLive      bool
+	keepLiveINI  bool
 	liveIdentity os.FileInfo
 	configRaw    []byte
 	configInfo   *installFileSnapshot
@@ -258,7 +259,7 @@ func (t *importerInstallTransaction) carryLive(ctx context.Context) error {
 
 	restored := map[string]bool{}
 	for {
-		carried, denied, err := carriedEntries(ctx, live, stage, t.dropped)
+		carried, denied, err := t.carriedEntries(ctx, live, stage)
 		if err != nil {
 			return err
 		}
@@ -289,15 +290,15 @@ func (t *importerInstallTransaction) carryLive(ctx context.Context) error {
 	}
 }
 
-// carriedEntries lists, relative to live, the entries the new tree takes over by rename: the Mods folder, every
-// top-level link, nested links the package does not replace, and every other entry the package neither replaces
+// carriedEntries lists the entries the new tree takes over by rename: Mods, any retained INI, every top-level
+// link, nested links the package does not replace, and every other entry the package neither replaces
 // nor deletes. It descends only into folders the stage also has or that hold a delete target, so its cost
 // follows the package rather than the user's data. The folders it may not list are returned apart.
-func carriedEntries(
-	ctx context.Context, live, stage *installRoot, dropped []string,
+func (t *importerInstallTransaction) carriedEntries(
+	ctx context.Context, live, stage *installRoot,
 ) ([]string, []*installSourceError, error) {
-	droppedPaths := make([]string, len(dropped))
-	for i, target := range dropped {
+	droppedPaths := make([]string, len(t.dropped))
+	for i, target := range t.dropped {
 		droppedPaths[i] = filepath.Join(live.path, target)
 	}
 	isDropped := func(relative string) bool {
@@ -344,6 +345,8 @@ func carriedEntries(
 			}
 
 			switch {
+			case t.keepLiveINI && dir == "." && strings.EqualFold(entry.Name(), "d3dx.ini"):
+				carried = append(carried, relative)
 			case isInstallReparsePoint(info) || (dir == "." && strings.EqualFold(entry.Name(), "Mods")):
 				// Top-level user entries are merged with a staged copy at commit; a nested link the package
 				// replaces is left behind.

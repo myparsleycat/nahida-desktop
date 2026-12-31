@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 
 	"nahida.live/desktop/internal/compatibility"
 )
@@ -46,11 +47,49 @@ func (x *XXMI) checkRuntimeSelection(
 	return checkCombination(x.desktop, dll, pkg, false)
 }
 
+func (x *XXMI) packageForLaunch(
+	ctx context.Context,
+	cfg ImporterConfig,
+	spec importerPackageSpec,
+) (releaseIdentity, error) {
+	if _, err := os.Stat(filepath.Join(cfg.ImporterFolder, spec.versionFile)); err != nil {
+		return releaseIdentity{}, fmt.Errorf("XXMI_IMPORTER_NOT_INSTALLED: %w", err)
+	}
+	record, readErr := readPackageVerification(cfg.ImporterFolder)
+	version, source := resolveInstalledPackage(cfg.ImporterFolder, spec, record)
+	if version == nil || source != spec.id {
+		return releaseIdentity{}, fmt.Errorf("XXMI_IMPORTER_NOT_INSTALLED: package from %s is not installed", spec.id)
+	}
+	id := releaseIdentity{"importer:" + spec.key, source, normalizeVersion(*version)}
+	if x.desktopUpdates == nil || cfg.Mode != RuntimeXXMI || !id.required() {
+		return id, nil
+	}
+	_, err := x.verifiedPackage(ctx, id, record, readErr)
+	return id, err
+}
+
+func (x *XXMI) verifiedPackage(
+	ctx context.Context, id releaseIdentity, record *PackageVerification, readErr error,
+) (compatibility.Manifest, error) {
+	if err := record.check(id, readErr); err != nil {
+		return compatibility.Manifest{}, err
+	}
+	s, err := x.signedRelease(ctx, id, true)
+	if err != nil {
+		return compatibility.Manifest{}, err
+	}
+	if record.Digest != s.Digest {
+		return compatibility.Manifest{}, fmt.Errorf("%s: %w: digest mismatch", id.Component, ErrPackageMismatch)
+	}
+	return compatibility.Parse(s.Data, id.Component, id.Source, id.Version)
+}
+
 func (x *XXMI) validateDeployment(
 	ctx context.Context,
 	key string,
 	cfg ImporterConfig,
 	provider *providerRelease,
+	expected releaseIdentity,
 ) error {
 	if x.desktopUpdates == nil || cfg.Mode != RuntimeXXMI {
 		return nil
@@ -61,6 +100,9 @@ func (x *XXMI) validateDeployment(
 	}
 	if g.pkg.Version == "" {
 		return errors.New("XXMI_IMPORTER_NOT_INSTALLED")
+	}
+	if g.pkg != expected && (expected.required() || g.pkg.required()) {
+		return fmt.Errorf("%w: package changed during launch", ErrPackageMismatch)
 	}
 	deployed, ok := readXXMIRuntimeManifest(cfg.ImporterFolder)
 	if !ok {
@@ -80,22 +122,15 @@ func (x *XXMI) validateDeployment(
 			g.dll.Version = deployed.signedLibsVersion()
 		}
 	}
-	pkg, err := x.declaration(ctx, g.pkg, true)
-	if err != nil {
-		return err
-	}
+	var pkg compatibility.Manifest
 	if g.pkg.required() {
-		record, err := readPackageVerification(cfg.ImporterFolder)
+		record, readErr := readPackageVerification(cfg.ImporterFolder)
+		pkg, err = x.verifiedPackage(ctx, g.pkg, record, readErr)
 		if err != nil {
 			return err
 		}
-		s, err := x.readDeclaration(ctx, g.pkg)
-		if err != nil {
-			return err
-		}
-		if record == nil || record.Digest != s.Digest || record.Source != g.pkg.Source {
-			return fmt.Errorf("%s: installed package differs from signed release", key)
-		}
+	} else {
+		pkg = g.pkg.legacy()
 	}
 	if g.custom != "" {
 		if err = x.desktop.Check(pkg); err != nil {

@@ -18,6 +18,23 @@ import (
 )
 
 func TestCancelCompatibilityDuringDesktopUpdate(t *testing.T) {
+	testCancelNestedConfirmation(t, func(ctx context.Context, a *App) error {
+		choice, err := a.confirmCompatibility(ctx, xxmi.CompatibilityPlan{Restart: true})
+		if err == nil && !choice.Approved {
+			return context.Canceled
+		}
+		return err
+	})
+}
+
+func TestCancelPackageRepairDuringLaunch(t *testing.T) {
+	testCancelNestedConfirmation(t, func(ctx context.Context, a *App) error {
+		return a.confirmPackageRepair(ctx, "WWMI", "1.2.2.2")
+	})
+}
+
+func testCancelNestedConfirmation(t *testing.T, ask func(context.Context, *App) error) {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	stop := context.AfterFunc(ctx, fairy.Quit)
@@ -29,11 +46,7 @@ func TestCancelCompatibilityDuringDesktopUpdate(t *testing.T) {
 	if err := fairy.Main(func() error {
 		shell.confirms.enqueue(Confirmation{
 			Run: func() error {
-				choice, err := a.confirmCompatibility(ctx, xxmi.CompatibilityPlan{Restart: true})
-				if err == nil && !choice.Approved {
-					return context.Canceled
-				}
-				return err
+				return ask(ctx, &a)
 			},
 			OnResult: func(approved bool) {
 				dismissed = !approved
@@ -56,7 +69,7 @@ func TestCancelCompatibilityDuringDesktopUpdate(t *testing.T) {
 		t.Fatal(err)
 	}
 	if ctx.Err() != nil || !dismissed || shell.confirms.len() != 0 {
-		t.Fatal("cancelling compatibility did not dismiss the pending update")
+		t.Fatal("cancelling the nested prompt did not dismiss the pending operation")
 	}
 }
 

@@ -10,12 +10,52 @@ import (
 
 const packageVerificationName = ".nahida-package-verification.json"
 
+const packageRepairHelp = ". Check the d3dx.ini overwrite setting, then use Tools > Maintenance > Repair package"
+
+var (
+	ErrPackageRepairRequired = errors.New("package digest missing" + packageRepairHelp)
+	ErrPackageRecordMissing  = errors.New("package verification record missing" + packageRepairHelp)
+	ErrPackageRecordInvalid  = errors.New("invalid package verification record" + packageRepairHelp)
+	ErrPackageMismatch       = errors.New("installed package differs from signed release")
+	ErrPackageRepairChanged  = errors.New("package selection or installation changed during repair")
+)
+
+type PackageRepairError struct {
+	Err error
+}
+
+func (e *PackageRepairError) Error() string {
+	return "repair importer package: " + e.Err.Error()
+}
+
+func (e *PackageRepairError) Unwrap() error {
+	return e.Err
+}
+
 type PackageVerification struct {
 	Digest  string `json:"digest,omitempty"`
 	Version string `json:"version"`
 	Method  string `json:"method"`
 	// Source is the package source the release came from; a record without one is of the official source.
 	Source string `json:"source,omitempty"`
+}
+
+func (record *PackageVerification) check(id releaseIdentity, readErr error) error {
+	switch {
+	case readErr != nil:
+		return fmt.Errorf("%w: %w", ErrPackageRecordInvalid, readErr)
+	case record == nil:
+		return ErrPackageRecordMissing
+	case record.Source != id.Source:
+		return fmt.Errorf("%w: source mismatch", ErrPackageMismatch)
+	case normalizeVersion(record.Version) != id.Version:
+		return fmt.Errorf("%w: version mismatch", ErrPackageMismatch)
+	case record.Digest == "" && record.Method == "provenance":
+		return ErrPackageRepairRequired
+	case record.Digest == "":
+		return fmt.Errorf("%w: missing digest for %s", ErrPackageRecordInvalid, record.Method)
+	}
+	return nil
 }
 
 func (x *XXMI) GetImporterPackageVerification(ctx context.Context, key string) (*PackageVerification, error) {

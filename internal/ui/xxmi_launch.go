@@ -299,12 +299,33 @@ func (s *App) launchWithTextures(ctx context.Context, request launchRequest) {
 		})
 }
 
+func (s *App) confirmPackageRepair(ctx context.Context, importer, version string) error {
+	approved, err := s.confirmXXMI(ctx, func() Confirmation {
+		const prefix = "page.setting.xxmi.builtin."
+		return Confirmation{
+			key:          "ui.package-repair",
+			Title:        T(prefix + "repairPackage"),
+			Description:  T(prefix+"packageRepairPrompt", "importer", importer, "version", version),
+			ConfirmLabel: T(prefix + "repairAndLaunch"),
+			Width:        480,
+		}
+	})
+	if err != nil {
+		return err
+	}
+	if !approved {
+		return context.Canceled
+	}
+	return nil
+}
+
 func (s *App) launch(request launchRequest, afterFix string) {
 	g := &s.xxmiOperations.guard
 	key := request.importer
 	g.starting[key] = true
 	s.backgroundXXMI(func(ctx context.Context) {
 		options := request.options
+		options.ConfirmPackageRepair = s.confirmPackageRepair
 		options.OnWait = func(cancel context.CancelFunc) {
 			fairy.Go(func() {
 				if cancel != nil {

@@ -43,7 +43,7 @@ func (x *XXMI) installBuiltinImporterPackage(
 		}
 		fields := map[string]any{
 			"importer": spec.key, "version": input.Version, "importer_path": cfg.ImporterFolder,
-			"rollback": rollbackState,
+			"rollback": rollbackState, "packageSource": spec.id,
 		}
 		x.describeImporterFolderInUse(ctx, returnErr, fields, watch)
 		returnErr = infra.ReportError(x.log, returnErr, "XXMI.installBuiltinImporterPackage", infra.Diagnostic{
@@ -55,6 +55,11 @@ func (x *XXMI) installBuiltinImporterPackage(
 	}
 	if err := validateImporterFolderTarget(cfg.ImporterFolder); err != nil {
 		return err
+	}
+	if input.repair != nil {
+		if err := x.checkPackageRepair(ctx, spec, cfg, input.repair); err != nil {
+			return err
+		}
 	}
 	version := normalizeVersion(input.Version)
 	if version == "" {
@@ -183,7 +188,8 @@ func (x *XXMI) installBuiltinImporterPackage(
 		_ = stageRoot.Close()
 		return err
 	}
-	if !cfg.OverwriteINI && iniBackup != nil {
+	transaction.keepLiveINI = input.repair != nil
+	if !transaction.keepLiveINI && !cfg.OverwriteINI && iniBackup != nil {
 		if err := stageRoot.writeFileAtomic(ctx, "d3dx.ini", bytes.NewReader(iniBackup), 0o600, nil); err != nil {
 			_ = stageRoot.Close()
 			return err
@@ -223,6 +229,18 @@ func (x *XXMI) installBuiltinImporterPackage(
 		return err
 	}
 	setStage("commit")
+	if input.repair != nil {
+		if !os.SameFile(transaction.liveIdentity, input.repair.folder) {
+			return ErrPackageRepairChanged
+		}
+		current, err := x.GetImporterConfig(ctx, spec.key)
+		if err != nil {
+			return err
+		}
+		if err := x.checkPackageRepair(ctx, spec, current, input.repair); err != nil {
+			return err
+		}
+	}
 	if _, _, err := transaction.commit(ctx, nil); err != nil {
 		return err
 	}

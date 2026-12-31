@@ -320,9 +320,13 @@ func parseImporterPackageID(pkg string) (importerPackageSpec, bool) {
 // format the version file uses, or the official source, as for an installation made before importers had other
 // sources or by the external launcher.
 func installedImporterPackage(folder string, spec importerPackageSpec) (version *string, source string) {
+	record, _ := readPackageVerification(folder)
+	return resolveInstalledPackage(folder, spec, record)
+}
+
+func resolveInstalledPackage(folder string, spec importerPackageSpec, record *PackageVerification) (*string, string) {
 	official, _ := spec.withSource(spec.sources()[0].id)
-	record, err := readPackageVerification(folder)
-	if err == nil && record != nil {
+	if record != nil {
 		if recorded, ok := spec.withSource(cmp.Or(record.Source, official.id)); ok {
 			version := readImporterVersion(folder, recorded)
 			if version != nil && normalizeVersion(*version) == normalizeVersion(record.Version) {

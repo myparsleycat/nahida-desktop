@@ -12,6 +12,7 @@ import (
 )
 
 type LaunchOptions struct {
+	ConfirmPackageRepair func(ctx context.Context, importer, version string) error `json:"-"`
 	// OnWait receives a cancel function scoped to one process or window wait, then nil when it ends.
 	OnWait             func(context.CancelFunc) `json:"-"`
 	Resumed            bool                     `json:"-"`
@@ -24,8 +25,7 @@ func (x *XXMI) StartGame(ctx context.Context, importer string) error {
 	return x.startGame(ctx, importer, LaunchOptions{})
 }
 
-// StartGameUnattended starts the game without the questions a caller with no dialog cannot ask: about 3DMigoto
-// logging and about a disabled shader cache.
+// StartGameUnattended keeps logging and shader cache settings and stops if a package repair needs approval.
 func (x *XXMI) StartGameUnattended(ctx context.Context, importer string) error {
 	return x.startGame(ctx, importer, LaunchOptions{KeepLogging: true, KeepShaderCacheOff: true})
 }

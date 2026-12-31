@@ -27,4 +27,7 @@ func TestImporterFolderMessageShowsDetectedProcesses(t *testing.T) {
 	if message != T(key+"_WITH_PROCESSES", "processes", processes) || !strings.Contains(message, processes) {
 		t.Fatalf("message with processes = %q", message)
 	}
+	if got := xxmiFailureMessage(&xxmi.PackageRepairError{Err: err}); got != message {
+		t.Fatalf("repair during launch lost the locking processes: %q", got)
+	}
 }

@@ -144,7 +144,7 @@ func TestExecuteXcmdDeletesSkipsJunctionInDeletionPath(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	skipped, err := executeXcmdDeletes(commandRoot, importerRoot, "PreInstall")
+	skipped, err := executeXcmdDeletes(t.Context(), commandRoot, importerRoot, "PreInstall")
 	if err != nil {
 		t.Fatalf("executeXcmdDeletes() error = %v, want the junction target skipped", err)
 	}
@@ -167,7 +167,7 @@ func TestExecuteXcmdDeletesIgnoresMissingParentDirectory(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := executeXcmdDeletes(importerRoot, importerRoot, "PreLaunch"); err != nil {
+	if _, err := executeXcmdDeletes(t.Context(), importerRoot, importerRoot, "PreLaunch"); err != nil {
 		t.Fatalf("executeXcmdDeletes() error = %v, want nil for a missing parent directory", err)
 	}
 }
@@ -665,7 +665,7 @@ func TestExecuteXcmdDeletesFollowsLinkedImporterRoot(t *testing.T) {
 	linked := filepath.Join(root, "GIMI")
 	createXXMIJunction(t, realImporter, linked)
 
-	if _, err := executeXcmdDeletes(linked, linked, "PreLaunch"); err != nil {
+	if _, err := executeXcmdDeletes(t.Context(), linked, linked, "PreLaunch"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(victim); !errors.Is(err, os.ErrNotExist) {
