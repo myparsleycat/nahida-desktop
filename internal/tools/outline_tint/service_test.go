@@ -41,9 +41,8 @@ func newTestService(t *testing.T) (service *Service, modsRoot, mod string) {
 	importer := gimifx.Importer
 	games := fakeGames{{ModFolderPath: modsRoot, Importer: &importer}}
 	runtimes := modruntime.New(modruntime.Options{GamePaths: games, Specs: gimifx.RuntimeSpecs()})
-	service = NewWithOptions(Options{Runtimes: runtimes})
-	service.games = games
-	return service, modsRoot, mod
+	workspace := gimifx.NewWorkspace(gimifx.WorkspaceOptions{Runtimes: runtimes, Games: games})
+	return New(workspace), modsRoot, mod
 }
 
 func changeAll(inspection Inspection, enabled bool) []Change {

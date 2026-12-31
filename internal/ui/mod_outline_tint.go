@@ -14,6 +14,7 @@ import (
 
 	"nahida.live/desktop/internal/modruntime"
 	"nahida.live/desktop/internal/tools"
+	gimifx "nahida.live/desktop/internal/tools/gimi_fx"
 	outlinetint "nahida.live/desktop/internal/tools/outline_tint"
 )
 
@@ -163,7 +164,7 @@ func (s *Shell) applyOutlineTint(d *outlineTintDraft) {
 			if err != nil {
 				s.modError(err, "outline-tint-apply", map[string]any{"path": d.modPath})
 				s.toasts.Show(kit.ToastError, outlineTintError(err), "")
-				if strings.Contains(err.Error(), outlinetint.ErrorStale) {
+				if strings.Contains(err.Error(), gimifx.ErrorStale) {
 					s.inspectOutlineTint(d)
 				}
 				return
@@ -179,9 +180,9 @@ func (s *Shell) applyOutlineTint(d *outlineTintDraft) {
 
 func outlineTintError(err error) string {
 	switch message := err.Error(); {
-	case strings.Contains(message, outlinetint.ErrorNotGIMI):
+	case strings.Contains(message, gimifx.ErrorNotGIMI):
 		return T(outlineTintPrefix + "error.not_gimi")
-	case strings.Contains(message, outlinetint.ErrorStale):
+	case strings.Contains(message, gimifx.ErrorStale):
 		return T(outlineTintPrefix + "error.stale")
 	default:
 		return message

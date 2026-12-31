@@ -99,6 +99,7 @@ type Tools struct {
 	liquidEmitter *liquidemitter.Service
 	menuMaker     *menumaker.MenuMaker
 	modelViewer   *modelviewer.Service
+	gimi          *gimifx.Workspace
 	outlineTint   *outlinetint.Service
 	texture       *texture.Service
 	persist       *togglepersist.Service
@@ -160,6 +161,7 @@ func NewWithOptions(opts Options) *Tools {
 			return string(opts.XXMI.VideoTexturesState(ctx, importer))
 		}
 	}
+	gimi := gimifx.NewWorkspace(gimifx.WorkspaceOptions{Log: opts.Log, Runtimes: opts.Runtimes})
 	return &Tools{
 		modFilesChanged: modFilesChanged,
 		githubRate:      opts.GitHubRate,
@@ -209,7 +211,8 @@ func NewWithOptions(opts Options) *Tools {
 		}),
 		menuMaker:   menumaker.NewWithOptions(menumaker.Options{Log: opts.Log, HTTP: opts.HTTP}),
 		modelViewer: modelViewer,
-		outlineTint: outlinetint.NewWithOptions(outlinetint.Options{Log: opts.Log, Runtimes: opts.Runtimes}),
+		outlineTint: outlinetint.New(gimi),
+		gimi:        gimi,
 		texture: texture.NewWithOptions(texture.Options{
 			Log:       opts.Log,
 			EventEmit: opts.EventEmit,
@@ -259,7 +262,7 @@ func (t *Tools) UseClient(client *db.Client) {
 	t.bisect.UseClient(client)
 	t.efmiOutline.UseClient(client)
 	t.liquidEmitter.UseClient(client)
-	t.outlineTint.UseClient(client)
+	t.gimi.UseClient(client)
 	t.computeAnim.UseClient(client)
 	t.videoTexture.UseClient(client)
 	t.fixInspection.UseClient(client)

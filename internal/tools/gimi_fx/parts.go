@@ -42,6 +42,33 @@ func control(text string) modini.ControlWord {
 	return word
 }
 
+// Namespace is the namespace the file declares, or "".
+func (d *Document) Namespace() string {
+	name, _ := d.text.Namespace()
+	return name
+}
+
+// Section is one section of the document, with its lines below the header.
+type Section struct {
+	Name  string
+	Start int
+	Lines []string
+}
+
+func (d *Document) Sections() []Section {
+	var sections []Section
+	for s := range d.text.Sections() {
+		lines := make([]string, 0, s.End-s.Header-1)
+		for _, text := range d.text.Lines[s.Header+1 : s.End] {
+			lines = append(lines, strings.TrimSuffix(text, "\r"))
+		}
+		sections = append(sections, Section{Name: s.Name, Start: s.Header, Lines: lines})
+	}
+	return sections
+}
+
+func (d *Document) InsertLines(at int, lines ...string) { d.text.InsertLines(at, lines...) }
+
 // Resource is a [Resource...] section with its keys in lower case.
 type Resource struct {
 	Name   string
@@ -77,12 +104,21 @@ type Part struct {
 	Condition string
 	Line      int
 	// Diffuse is the resource name of the part's diffuse texture, or empty.
-	Diffuse string
-	Index   string
+	Diffuse  string
+	LightMap string
+	// NormalMap reports a normal map the game's own shader reads.
+	NormalMap bool
+	Index     string
+	// Draw is the one draw the part was narrowed to by Draws, or nil, and
+	// Label the name the INI gives it.
+	Draw  *Draw
+	Label string
 
 	start, top, bind, end int
 	draws                 []int
 	shared                bool
+	// only reports the only draw of its part.
+	only bool
 }
 
 // branchEnd is the line closing the if branch that holds line at, or end.
@@ -179,6 +215,8 @@ func (d *Document) Parts() []Part {
 				}
 			}
 			part.Diffuse = d.partTexture(part, resources, "diffuse")
+			part.LightMap = d.partTexture(part, resources, "lightmap")
+			part.NormalMap = d.bindsTexture(part, resources, "normalmap")
 
 			base := strings.ToLower(strings.Join([]string{s.Name, index, part.Condition}, "\x00"))
 			repeat := 0
@@ -250,7 +288,7 @@ func (d *Document) partTexture(p Part, resources map[string]Resource, word strin
 	for _, text := range d.text.Lines[p.top:p.end] {
 		key, value := KeyValue(text)
 		number, ok := strings.CutPrefix(key, "ps-t")
-		if slot, err := strconv.Atoi(number); !ok || err != nil || slot >= 60 || seen[key] {
+		if slot, err := strconv.Atoi(number); !ok || err != nil || slot >= maxTextureSlot || seen[key] {
 			continue
 		}
 		resource, ok := resources[strings.ToLower(refRE.ReplaceAllString(value, ""))]
@@ -276,6 +314,131 @@ func (d *Document) partTexture(p Part, resources map[string]Resource, word strin
 	return ""
 }
 
+// PartInfo names a part to the user.
+type PartInfo struct {
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Section string `json:"section"`
+	// Condition tells apart the toggle variants of one part.
+	Condition string `json:"condition"`
+	Line      int    `json:"line"`
+}
+
+func (p Part) Info() PartInfo {
+	return PartInfo{ID: p.ID, Name: p.Name, Section: p.Section, Condition: p.Condition, Line: p.Line}
+}
+
+// Part finds a part by its ID.
+func (d *Document) Part(id string) (Part, bool) {
+	for _, part := range d.Parts() {
+		if part.ID == id {
+			return part, true
+		}
+	}
+	return Part{}, false
+}
+
+// maxTextureSlot is the end of the slots the game's materials use. Shader mods
+// bind their masks above it.
+const maxTextureSlot = 60
+
+func (d *Document) bindsTexture(p Part, resources map[string]Resource, word string) bool {
+	for _, text := range d.text.Lines[p.top:p.end] {
+		key, value := KeyValue(text)
+		number, ok := strings.CutPrefix(key, "ps-t")
+		if slot, err := strconv.Atoi(number); !ok || err != nil || slot >= maxTextureSlot {
+			continue
+		}
+		resource, ok := resources[strings.ToLower(refRE.ReplaceAllString(value, ""))]
+		if ok && strings.Contains(strings.ToLower(resource.Name), word) {
+			return true
+		}
+	}
+	return false
+}
+
+// Draw is one drawindexed line. Count is negative for "auto", which draws
+// the whole buffer.
+type Draw struct {
+	Count, Start, Base int
+
+	line int
+}
+
+// Draws splits every part into its draws, which often are separate pieces of
+// clothing. A part the game itself draws stays whole.
+func (d *Document) Draws() []Part {
+	var out []Part
+	for _, part := range d.Parts() {
+		if len(part.draws) == 0 {
+			out = append(out, part)
+			continue
+		}
+		for n, line := range part.draws {
+			draw, ok := parseDraw(d.text.Lines[line])
+			if !ok {
+				continue
+			}
+			draw.line = line
+			one := part
+			one.ID += "\x00" + strconv.Itoa(n)
+			one.Draw, one.Line, one.draws = &draw, line+1, []int{line}
+			one.only = len(part.draws) == 1
+			one.Condition = LineCondition(d.Lines()[:part.end], part.start, line)
+			if len(part.draws) > 1 {
+				one.Label = d.drawLabel(part.bind, line)
+			}
+			out = append(out, one)
+		}
+	}
+	return out
+}
+
+func parseDraw(text string) (Draw, bool) {
+	_, value := KeyValue(text)
+	if strings.EqualFold(value, "auto") {
+		return Draw{Count: -1}, true
+	}
+	var numbers [3]int
+	fields := strings.Split(value, ",")
+	if len(fields) != len(numbers) {
+		return Draw{}, false
+	}
+	for i, field := range fields {
+		number, err := strconv.Atoi(strings.TrimSpace(field))
+		if err != nil {
+			return Draw{}, false
+		}
+		numbers[i] = number
+	}
+	return Draw{Count: numbers[0], Start: numbers[1], Base: numbers[2]}, numbers[0] >= 0
+}
+
+// drawLabel is the comment that names the draw, as many exporters write one.
+func (d *Document) drawLabel(bind, line int) string {
+	for i := line - 1; i > bind; i-- {
+		text := d.text.Lines[i]
+		if isPreparation(text) || strings.TrimSpace(text) == "" || control(text) == modini.ControlIf {
+			continue
+		}
+		if !isComment(text) {
+			break
+		}
+		return strings.TrimSpace(strings.TrimLeft(strings.TrimSpace(text), ";"))
+	}
+	return ""
+}
+
+// FindDraw finds an entry of Draws by its ID.
+func (d *Document) FindDraw(id string) (Part, bool) {
+	for _, part := range d.Draws() {
+		if part.ID == id {
+			return part, true
+		}
+	}
+	return Part{}, false
+}
+
 // PartLines returns the text of the part's lines and how many if blocks each
 // is nested in below the part itself.
 func (d *Document) PartLines(p Part) (texts []string, nested []int) {
@@ -287,15 +450,50 @@ func (d *Document) PartLines(p Part) (texts []string, nested []int) {
 	return texts, nested
 }
 
-// RemovePartLines deletes the part's lines that match. Parts found earlier no
-// longer describe the document afterwards.
-func (d *Document) RemovePartLines(p Part, match func(text string) bool) {
+// DropPartLines deletes the lines of PartLines whose entry in drop is set.
+// Parts found earlier no longer describe the document afterwards.
+func (d *Document) DropPartLines(p Part, drop []bool) {
 	for i := p.end - 1; i >= p.top; i-- {
-		if match(d.text.Lines[i]) {
+		if drop[i-p.top] {
 			d.text.DeleteLines(i, i+1)
 		}
 	}
 }
+
+// AppendSection adds a section at the end of the file.
+func (d *Document) AppendSection(name string, lines ...string) {
+	at := len(d.text.Lines)
+	for at > 0 && modini.StatementText(d.text.Lines[at-1]) == "" && !isComment(d.text.Lines[at-1]) {
+		at--
+	}
+	d.text.InsertLines(at, append([]string{"", "[" + name + "]"}, lines...)...)
+}
+
+// DropUnusedResource deletes a resource section that nothing names any more.
+func (d *Document) DropUnusedResource(name string) {
+	used := regexp.MustCompile(`(?i)=\s*(ref\s+|copy\s+)?` + regexp.QuoteMeta(name) + `\s*$`)
+	for _, text := range d.text.Lines {
+		if !isComment(text) && used.MatchString(text) {
+			return
+		}
+	}
+	for s := range d.text.Sections() {
+		if !strings.EqualFold(s.Name, name) {
+			continue
+		}
+		start, end := s.Header, s.End
+		for end-1 > start && strings.TrimSpace(d.text.Lines[end-1]) == "" {
+			end--
+		}
+		if start > 0 && strings.TrimSpace(d.text.Lines[start-1]) == "" {
+			start--
+		}
+		d.text.DeleteLines(start, end)
+		return
+	}
+}
+
+func isComment(text string) bool { return strings.HasPrefix(strings.TrimSpace(text), ";") }
 
 // isPreparation reports a line another shader mod needs directly above the
 // draw: ramp blending (x160) and StockingFX (ps-t88 and up).

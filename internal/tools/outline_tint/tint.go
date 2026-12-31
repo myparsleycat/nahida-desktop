@@ -77,26 +77,22 @@ func isCustom(doc *gimifx.Document, part gimifx.Part) bool {
 	return count > 1 && !slices.ContainsFunc(texts, isMarker)
 }
 
-func findPart(doc *gimifx.Document, id string) (gimifx.Part, bool) {
-	parts := doc.Parts()
-	i := slices.IndexFunc(parts, func(p gimifx.Part) bool { return p.ID == id })
-	if i < 0 {
-		return gimifx.Part{}, false
-	}
-	return parts[i], true
-}
-
 // setTint gives the part an outline color, or the game's own when value is nil.
 func setTint(doc *gimifx.Document, id string, value *tint) {
-	part, ok := findPart(doc, id)
+	part, ok := doc.Part(id)
 	if !ok {
 		return
 	}
-	doc.RemovePartLines(part, ownsLine)
+	texts, _ := doc.PartLines(part)
+	drop := make([]bool, len(texts))
+	for i, text := range texts {
+		drop[i] = ownsLine(text)
+	}
+	doc.DropPartLines(part, drop)
 	if value == nil {
 		return
 	}
-	if part, ok = findPart(doc, id); ok {
+	if part, ok = doc.Part(id); ok {
 		doc.InsertPartLines(part, []string{
 			marker,
 			fmt.Sprintf("%s = %.2f", mixKey, value.mix),

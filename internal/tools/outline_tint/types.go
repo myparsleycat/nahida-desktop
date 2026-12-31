@@ -1,6 +1,9 @@
 package outlinetint
 
-import "nahida.live/desktop/internal/modruntime"
+import (
+	"nahida.live/desktop/internal/modruntime"
+	gimifx "nahida.live/desktop/internal/tools/gimi_fx"
+)
 
 type Inspection struct {
 	ModPath string `json:"modPath"`
@@ -16,13 +19,8 @@ type File struct {
 }
 
 type Part struct {
-	ID      string `json:"id"`
-	Name    string `json:"name"`
-	Section string `json:"section"`
-	// Condition tells apart the toggle variants of one part.
-	Condition string `json:"condition"`
-	Line      int    `json:"line"`
-	Enabled   bool   `json:"enabled"`
+	gimifx.PartInfo
+	Enabled bool `json:"enabled"`
 	// Mix is how far the outline moves from the game's color, 0, to the
 	// clothes' color multiplied by Dark, 1.
 	Mix  float64 `json:"mix"`
