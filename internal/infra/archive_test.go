@@ -245,6 +245,31 @@ func TestArchiveExtractPasswords(t *testing.T) {
 	}
 }
 
+func TestArchiveExtractMixedZIP(t *testing.T) {
+	// The encrypted symlink precedes unencrypted Zstandard, Bzip2 and XZ entries.
+	path := filepath.Join("testdata", "viewer-archives", "mixed.zip")
+	archive := NewArchive()
+	target := t.TempDir()
+	_, err := archive.Extract(t.Context(), path, target, ExtractOptions{}, nil)
+	if !errors.Is(err, ErrArchivePassword) {
+		t.Errorf("encrypted link did not request a password: %v", err)
+	}
+	root, err := archive.Extract(t.Context(), path, target, ExtractOptions{Password: "fixture"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]string{
+		"link":      "mod.ini",
+		"mod.ini":   "mod.ini",
+		"body.ib":   "body.ib",
+		"color.dds": "color.dds",
+	} {
+		if got, err := os.ReadFile(filepath.Join(root, name)); err != nil || string(got) != want {
+			t.Errorf("%s = %q, %v, want %q", name, got, err, want)
+		}
+	}
+}
+
 func TestArchiveExtractLimitsAndCancellation(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "mod.zip")
 	writeZip(t, path, map[string]string{"a": "12", "b": "34"})

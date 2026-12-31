@@ -1,6 +1,7 @@
 package infra
 
 import (
+	"archive/zip"
 	"context"
 	"errors"
 	"fmt"
@@ -14,7 +15,6 @@ import (
 	"strings"
 
 	"github.com/bodgit/sevenzip"
-	"github.com/klauspost/compress/zip"
 	"github.com/mholt/archives"
 )
 
