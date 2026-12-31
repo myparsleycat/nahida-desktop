@@ -30,6 +30,34 @@ func collectModelViewerDirectDrawRecords(
 	return records, err
 }
 
+func TestModelViewerBufferCommandListsFollowNestedBindingsInSourceOrder(t *testing.T) {
+	t.Parallel()
+
+	sections := parseModINI(`[CommandListMenu]
+run = CommandListPanel
+[CommandListPanel]
+ps-t0 = ResourceIcon
+run = CommandListMenu
+[CommandListDispatch]
+run = CustomShaderPass
+[CustomShaderPass]
+CommandList\EFMIv1\Callback_Component_DrawCustom = ref CommandListBind
+[CommandListBind]
+run = CommandListDispatch
+if $style == 1
+VB1 = ResourceTexcoord
+endif
+[CommandListIndex]
+ib = ResourceIndex`)
+	var names []string
+	for _, section := range modelViewerBufferCommandLists(sections) {
+		names = append(names, section.Name)
+	}
+	if want := []string{"Dispatch", "Bind", "Index"}; !slices.Equal(names, want) {
+		t.Fatalf("buffer command lists = %v, want %v", names, want)
+	}
+}
+
 func TestLoadModViewerBindsComponentCommandBuffersByFrame(t *testing.T) {
 	t.Parallel()
 

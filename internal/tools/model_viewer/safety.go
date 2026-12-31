@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -98,29 +99,47 @@ func (b *modelViewerLoadBudget) validateReferencedResources(
 	return nil
 }
 
-func collectModelViewerReferencedResources(sections []modINISection) map[string]bool {
-	resources := collectModelViewerResources(sections)
+func collectModelViewerReferencedResources(
+	sections []modINISection,
+	resources []modelViewerResource,
+) map[string]bool {
 	referenced := make(map[string]bool)
-	names := make([]string, len(resources))
-	needles := make([]string, len(resources))
-	for index, resource := range resources {
-		names[index] = modelViewerNormalizeKey(resource.Name)
-		needles[index] = "resource" + names[index]
+	names := make([]string, 0, len(resources))
+	longest := 0
+	for _, resource := range resources {
+		if name := modelViewerNormalizeKey(resource.Name); name != "" {
+			names = append(names, name)
+			longest = max(longest, len(name))
+		}
 	}
+	if len(names) == 0 {
+		return referenced
+	}
+
+	// Normalization removes delimiters. Keep every possible prefix match, including multiple references on one line.
+	var suffixes []string
 	for _, section := range sections {
 		if strings.EqualFold(section.Header, "Resource") {
 			continue
 		}
 		for _, line := range section.Lines {
-			normalizedLine := modelViewerNormalizeKey(line)
-			if !strings.Contains(normalizedLine, "resource") {
-				continue
-			}
-			for index, needle := range needles {
-				if names[index] != "" && strings.Contains(normalizedLine, needle) {
-					referenced[names[index]] = true
+			rest := modelViewerNormalizeKey(line)
+			for {
+				_, tail, found := strings.Cut(rest, "resource")
+				if !found {
+					break
 				}
+				suffixes = append(suffixes, tail[:min(len(tail), longest)])
+				rest = tail
 			}
+		}
+	}
+	slices.Sort(suffixes)
+
+	for _, name := range names {
+		index, _ := slices.BinarySearch(suffixes, name)
+		if index < len(suffixes) && strings.HasPrefix(suffixes[index], name) {
+			referenced[name] = true
 		}
 	}
 	return referenced

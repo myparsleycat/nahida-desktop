@@ -276,7 +276,7 @@ func buildModelViewerLegacyMeshes(build modelViewerLegacyBuild) ([]modelViewerDi
 	}
 	conditionVariables := buildModelViewerConditionVariables(sections, variables)
 	legacyScanStartedAt := time.Now()
-	resourceConditions := collectModelViewerDirectResourceConditions(sections, variables)
+	resourceConditions := collectModelViewerDirectResourceConditions(sections, conditionVariables)
 	draws := collectModelViewerDrawBindings(sections, variables.defaults)
 	ibs := collectModelViewerIBResources(resources, groups, sections, textures, draws)
 	if timing != nil {

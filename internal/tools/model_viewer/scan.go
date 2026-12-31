@@ -335,16 +335,68 @@ func dedupeModelViewerDirectDrawRecords(records []modelViewerDirectDrawRecord) [
 	return output
 }
 
+// Filter only independent roots. A nested command without buffer writes can still set
+// a variable or resource used by a later binding in the caller.
+func modelViewerBufferCommandLists(sections []modINISection) []modINISection {
+	var lists []modINISection
+	for _, section := range sections {
+		if strings.EqualFold(section.Header, "CommandList") {
+			lists = append(lists, section)
+		}
+	}
+	if len(lists) == 0 {
+		return nil
+	}
+
+	callers := make(map[string][]string)
+	writes := make(map[string]bool)
+	var pending []string
+	mark := func(name string) {
+		if !writes[name] {
+			writes[name] = true
+			pending = append(pending, name)
+		}
+	}
+	for _, section := range sections {
+		name := modelViewerNormalizeKey(section.Title())
+		modelViewerSectionAssignments(section, func(key, value string) {
+			switch key {
+			case "ib", "vb0", "vb1", "vb2":
+				mark(name)
+				return
+			}
+			if nested := modelViewerNestedSectionName(key, value); nested != "" {
+				// Pool indices can change the target during symbolic evaluation.
+				if strings.Contains(nested, "[") && modelViewerPoolElementRE.MatchString(nested) {
+					mark(name)
+					return
+				}
+				target := modelViewerNormalizeKey(nested)
+				callers[target] = append(callers[target], name)
+			}
+		})
+	}
+
+	for len(pending) > 0 {
+		last := len(pending) - 1
+		name := pending[last]
+		pending = pending[:last]
+		for _, caller := range callers[name] {
+			mark(caller)
+		}
+	}
+	return slices.DeleteFunc(lists, func(section modINISection) bool {
+		return !writes[modelViewerNormalizeKey(section.Title())]
+	})
+}
+
 func collectModelViewerDirectResourceConditions(
 	sections []modINISection,
 	variables modelViewerConditionVariables,
 ) map[string]ModelViewerDNF {
 	output := make(map[string]ModelViewerDNF)
 	roots := newModelViewerSymbolicRootScanner(sections, variables)
-	for _, section := range sections {
-		if !strings.EqualFold(section.Header, "CommandList") {
-			continue
-		}
+	for _, section := range modelViewerBufferCommandLists(sections) {
 		state, _, err := roots.scan(section, nil)
 		if err != nil {
 			continue
@@ -659,13 +711,14 @@ func buildModelViewerDirectScannedMeshesPrepared(
 	iniPath, modDir string,
 	sections []modINISection,
 	profile ModelViewerMaterialProfile,
-	variables modelViewerConditionVariables,
+	input modelViewerConditionVariables,
 	resources, siblingTextures []modelViewerResource,
 	cache *modelViewerBufferCache,
 	timing *modelViewerMeshBuildTiming,
 ) ([]modelViewerDirectMesh, []ModelViewerStateRule, error) {
 	stageStartedAt := time.Now()
-	records, fallbackVB0, err := collectModelViewerSymbolicDrawRecords(cache.ctx, sections, variables, profile)
+	conditionVariables := buildModelViewerConditionVariables(sections, input)
+	records, fallbackVB0, err := collectModelViewerSymbolicDrawRecords(cache.ctx, sections, conditionVariables, profile)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -691,7 +744,7 @@ func buildModelViewerDirectScannedMeshesPrepared(
 	for _, resource := range resources {
 		resourceMap[modelViewerNormalizeKey(resource.Name)] = resource
 	}
-	globalBuffers := collectModelViewerGlobalBuffers(sections, variables, resources, resourceMap)
+	globalBuffers := collectModelViewerGlobalBuffers(sections, conditionVariables, resources, resourceMap)
 
 	// A WWMI mod can include separate objects with packed vertices or just position and UV streams.
 	layoutName := modelViewerDrawVertexMihoyo
@@ -699,7 +752,6 @@ func buildModelViewerDirectScannedMeshesPrepared(
 		slices.ContainsFunc(records, func(record modelViewerDirectDrawRecord) bool { return record.state.vb2 != "" })) {
 		layoutName = modelViewerDrawVertexWWMI
 	}
-	conditionVariables := buildModelViewerConditionVariables(sections, variables)
 	overrideHashes := collectModelViewerOverrideHashes(sections)
 	// Classic SRMI exports can lack material markers. The selected motion scopes the draw hashes to a game.
 	motionDraws := collectMotionDraws(sections, overrideHashes)
@@ -721,7 +773,13 @@ func buildModelViewerDirectScannedMeshesPrepared(
 	var vertexCaptures map[string]modelViewerVertexCapture
 	mergedSkinStarts := collectModelViewerMergedSkinStarts(cache.source, modDir, filepath.Dir(iniPath), sections)
 	if layoutName != "wwmi" {
-		streamPositions, err = collectModelViewerGameStreamPositions(modDir, sections, variables, resourceMap, cache)
+		streamPositions, err = collectModelViewerGameStreamPositions(
+			modDir,
+			sections,
+			conditionVariables,
+			resourceMap,
+			cache,
+		)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -730,14 +788,14 @@ func buildModelViewerDirectScannedMeshesPrepared(
 			return replayed || streamReplays.ambiguous[name]
 		})
 		vertexCaptures, err = collectModelViewerVertexCaptures(
-			sections, variables, records, resourceMap, streamReplays, streamPositions,
+			sections, conditionVariables, records, resourceMap, streamReplays, streamPositions,
 		)
 		if err != nil {
 			return nil, nil, err
 		}
 		componentAssignments, hashAssignments, positionBlends, err = collectModelViewerComponentBufferAssignments(
 			sections,
-			variables,
+			conditionVariables,
 			resourceMap,
 			&bufferConditions,
 			zzmiTexcoords,
@@ -1242,10 +1300,7 @@ func collectModelViewerGlobalBuffers(
 ) modelViewerDirectBufferState {
 	var global modelViewerDirectBufferState
 	roots := newModelViewerSymbolicRootScanner(sections, variables)
-	for _, section := range sections {
-		if !strings.EqualFold(section.Header, "CommandList") {
-			continue
-		}
+	for _, section := range modelViewerBufferCommandLists(sections) {
 		state, _, err := roots.scan(section, nil)
 		if err != nil {
 			continue
@@ -1269,6 +1324,9 @@ func collectModelViewerGlobalBuffers(
 		}
 		if global.vb2 == "" {
 			global.vb2 = unconditional("vb2")
+		}
+		if global.ib != "" && global.vb0 != "" && global.vb1 != "" && global.vb2 != "" {
+			break
 		}
 	}
 

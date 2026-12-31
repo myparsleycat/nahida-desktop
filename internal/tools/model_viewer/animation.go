@@ -30,7 +30,13 @@ type modelViewerPreparedAnimationClip struct {
 
 const maxModelViewerAnimationFrames = 4096
 
-var modelViewerPresentAssignmentRE = regexp.MustCompile(`(?i)^(?:post\s+)?\$([\w.]+)\s*=\s*(.+)$`)
+var (
+	modelViewerPresentAssignmentRE = regexp.MustCompile(`(?i)^(?:post\s+)?\$([\w.]+)\s*=\s*(.+)$`)
+	modelViewerAnimationFPSRE      = regexp.MustCompile(`(?i)\$([\w.]*fps[\w.]*)`)
+	modelViewerFrameBranchRE       = regexp.MustCompile(
+		`(?i)^(?:if|elif|else if)\s+\$([\w.]+)\s*==\s*(-?\d+(?:\.\d+)?)$`,
+	)
+)
 
 func detectModelViewerPresentAnimations(
 	sections []modINISection,
@@ -41,6 +47,14 @@ func detectModelViewerPresentAnimations(
 	for _, binding := range slotBindings {
 		manual[modelViewerNormalizeKey(binding.Variable)] = true
 	}
+	var ranges map[string]modelViewerFrameRange
+	frameRange := func(variable string) modelViewerFrameRange {
+		if ranges == nil {
+			ranges = collectModelViewerFrameRanges(sections)
+		}
+		return ranges[variable]
+	}
+
 	discovered := make(map[string]modelViewerPreparedAnimationClip)
 	for _, section := range sections {
 		if !strings.EqualFold(section.Header, "Present") {
@@ -55,37 +69,14 @@ func detectModelViewerPresentAnimations(
 			if manual[variable] {
 				continue
 			}
-			values := collectModelViewerDiscreteBranchValues(sections, variable)
-			if len(values) < 2 {
-				continue
-			}
 			fps := normalizeModelViewerAnimationFPS(resolveModelViewerAnimationFPS(defaults, match[2]))
 			if fps == 0 {
 				continue
 			}
-			clip := modelViewerPreparedAnimationClip{
-				ID:          variable,
-				Label:       humanizeModelViewerLabel(variable),
-				VariableIDs: []string{variable},
-				FPS:         fps,
-				FrameStart:  values[0],
-				FrameEnd:    values[len(values)-1],
-				Loop:        true,
+			frames := frameRange(variable)
+			if validModelViewerAnimationRange(frames.start, frames.end) {
+				discovered[variable] = *buildModelViewerFrameRange(variable, fps, frames.start, frames.end)
 			}
-			if !validModelViewerAnimationRange(clip.FrameStart, clip.FrameEnd) {
-				continue
-			}
-			for frame := clip.FrameStart; frame <= clip.FrameEnd; frame++ {
-				clip.Frames = append(
-					clip.Frames,
-					ModelViewerAnimationFrame{
-						Index:  frame,
-						Time:   float64(frame-clip.FrameStart) / fps,
-						Values: map[string]any{variable: float64(frame)},
-					},
-				)
-			}
-			discovered[variable] = clip
 		}
 	}
 	for _, clip := range detectModelViewerIncrementalAnimations(sections, defaults, manual) {
@@ -93,7 +84,7 @@ func detectModelViewerPresentAnimations(
 			discovered[clip.ID] = clip
 		}
 	}
-	for _, clip := range detectModelViewerAccumulatorAnimations(sections, defaults, manual) {
+	for _, clip := range detectModelViewerAccumulatorAnimations(sections, defaults, manual, frameRange) {
 		if _, exists := discovered[clip.ID]; !exists {
 			discovered[clip.ID] = clip
 		}
@@ -120,6 +111,7 @@ func detectModelViewerAccumulatorAnimations(
 	sections []modINISection,
 	defaults map[string]any,
 	manual map[string]bool,
+	frameRange func(string) modelViewerFrameRange,
 ) []modelViewerPreparedAnimationClip {
 	var clips []modelViewerPreparedAnimationClip
 	for _, section := range sections {
@@ -138,9 +130,10 @@ func detectModelViewerAccumulatorAnimations(
 				if err == nil && len(tokens) == 3 && tokens[0].kind == "identifier" &&
 					tokens[1].text == "//" && tokens[2].value == 1.0 {
 					aux := modelViewerNormalizeKey(tokens[0].text)
-					if clip := modelViewerAccumulatorClip(assignments, target, aux, defaults); clip != nil &&
-						len(collectModelViewerDiscreteBranchValues(sections, target)) >= 2 {
-						clips = append(clips, *clip)
+					if clip := modelViewerAccumulatorClip(assignments, target, aux, defaults); clip != nil {
+						if frames := frameRange(target); frames.start < frames.end {
+							clips = append(clips, *clip)
+						}
 					}
 				}
 			}
@@ -606,33 +599,41 @@ func normalizeModelViewerAnimationFPS(fps float64) float64 {
 	return fps
 }
 
-func collectModelViewerDiscreteBranchValues(sections []modINISection, variable string) []int {
-	pattern := regexp.MustCompile(
-		`(?i)^(?:if|elif|else if)\s+\$` + regexp.QuoteMeta(variable) + `\s*==\s*(-?\d+(?:\.\d+)?)$`,
-	)
-	seen := make(map[int]bool)
-	var values []int
+type modelViewerFrameRange struct {
+	start, end int
+}
+
+func collectModelViewerFrameRanges(sections []modINISection) map[string]modelViewerFrameRange {
+	ranges := make(map[string]modelViewerFrameRange)
 	for _, section := range sections {
 		for _, raw := range section.Lines {
-			if match := pattern.FindStringSubmatch(strings.TrimSpace(raw)); match != nil {
-				value, err := strconv.ParseFloat(match[1], 64)
-				if err == nil && value == math.Trunc(value) && !seen[int(value)] {
-					seen[int(value)] = true
-					values = append(values, int(value))
-				}
+			match := modelViewerFrameBranchRE.FindStringSubmatch(strings.TrimSpace(raw))
+			if match == nil {
+				continue
 			}
+			value, err := strconv.ParseFloat(match[2], 64)
+			if err != nil || value != math.Trunc(value) {
+				continue
+			}
+			variable, frame := strings.ToLower(match[1]), int(value)
+			frames, ok := ranges[variable]
+			if !ok {
+				frames = modelViewerFrameRange{frame, frame}
+			} else {
+				frames.start = min(frames.start, frame)
+				frames.end = max(frames.end, frame)
+			}
+			ranges[variable] = frames
 		}
 	}
-	sort.Ints(values)
-	return values
+	return ranges
 }
 
 func resolveModelViewerAnimationFPS(defaults map[string]any, expression string) float64 {
 	if value := modelViewerAsFloat(defaults["fps"]); value > 0 {
 		return value
 	}
-	pattern := regexp.MustCompile(`(?i)\$([\w.]*fps[\w.]*)`)
-	if match := pattern.FindStringSubmatch(expression); match != nil {
+	if match := modelViewerAnimationFPSRE.FindStringSubmatch(expression); match != nil {
 		return modelViewerAsFloat(defaults[modelViewerNormalizeKey(match[1])])
 	}
 	return math.NaN()

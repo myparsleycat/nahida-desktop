@@ -173,6 +173,11 @@ func buildModelViewerConditionVariables(
 	sections []modINISection,
 	input modelViewerConditionVariables,
 ) modelViewerConditionVariables {
+	// Only a fully analyzed INI has an alias table, even when empty. Its scans share the read-only result.
+	if input.aliases != nil {
+		return input
+	}
+
 	domains := make(map[string][]any, len(input.domains))
 	for name, domain := range input.domains {
 		domains[name] = slices.Clip(domain)
