@@ -19,6 +19,7 @@ import (
 
 	"nahida.live/desktop/internal/compatibility"
 	"nahida.live/desktop/internal/db"
+	"nahida.live/desktop/internal/github"
 	"nahida.live/desktop/internal/infra"
 	"nahida.live/desktop/internal/platform"
 	"nahida.live/desktop/internal/provenance"
@@ -308,16 +309,8 @@ func TestInstallBuiltinImporterPreservesModsAndExternalConfig(t *testing.T) {
 	}
 }
 
-func TestInstallBuiltinImporterVerifiesProvenance(t *testing.T) {
-	ctx := context.Background()
-	client, err := db.New(filepath.Join(t.TempDir(), "data.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = client.Close() }()
-	if err := client.Reconcile(ctx); err != nil {
-		t.Fatal(err)
-	}
+func useAPMITestReleases(t *testing.T, service *XXMI) map[string][]byte {
+	t.Helper()
 	const releaseURL = "https://github.com/myparsleycat/APMI-Package/releases/download/"
 	files := map[string][]byte{}
 	var releases []string
@@ -381,10 +374,14 @@ func TestInstallBuiltinImporterVerifiesProvenance(t *testing.T) {
 	infraClient := infra.NewClientWithOptions(infra.ClientOptions{HTTPClient: httpClient, Status: infra.BackendOnline})
 	download := infra.NewDownload()
 	download.UseClient(infraClient)
-	service := NewWithOptions(Options{HTTP: infraClient, Download: download, Archive: infra.NewArchive()})
+	service.github = github.New(github.Options{HTTP: infraClient, Download: download})
+	verifyProvider := service.verifyProvenance
 	service.verifyProvenance = func(
-		_ context.Context, claim provenanceClaim, bundles []json.RawMessage, _ trustSource,
+		ctx context.Context, claim provenanceClaim, bundles []json.RawMessage, trust trustSource,
 	) (json.RawMessage, error) {
+		if claim.asset == customDLLName {
+			return verifyProvider(ctx, claim, bundles, trust)
+		}
 		if claim.version == "0.5.1" &&
 			hex.EncodeToString(claim.subjects[compatibility.File]) != hashBytes(declaration) {
 			return nil, provenance.ErrUnverified
@@ -396,8 +393,15 @@ func TestInstallBuiltinImporterVerifiesProvenance(t *testing.T) {
 		}
 		return bundles[0], nil
 	}
+	return files
+}
+
+func TestInstallBuiltinImporterVerifiesProvenance(t *testing.T) {
+	ctx := t.Context()
+	service := NewWithOptions(Options{Archive: infra.NewArchive()})
+	files := useAPMITestReleases(t, service)
 	useTestAppData(t, service)
-	service.UseClient(client)
+	service.UseClient(newXXMITestClient(t))
 	useBuiltinLauncher(t, service)
 	cfg, err := service.GetImporterConfig(ctx, "APMI")
 	if err != nil {

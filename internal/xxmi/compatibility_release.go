@@ -239,32 +239,33 @@ func (x *XXMI) declaration(ctx context.Context, id releaseIdentity, installed bo
 	if !id.required() {
 		return id.legacy(), nil
 	}
-	var s signedDeclaration
-	var err error
+	s, err := x.signedRelease(ctx, id, installed)
+	if err != nil {
+		return compatibility.Manifest{}, err
+	}
+	return compatibility.Parse(s.Data, id.Component, id.Source, id.Version)
+}
+
+func (x *XXMI) signedRelease(ctx context.Context, id releaseIdentity, installed bool) (signedDeclaration, error) {
 	if installed {
-		s, err = x.readDeclaration(ctx, id)
-		if err == nil {
-			return compatibility.Parse(s.Data, id.Component, id.Source, id.Version)
+		if s, err := x.readDeclaration(ctx, id); err == nil {
+			return s, nil
 		}
 	}
 	repo, _, _, err := id.repository()
 	if err != nil {
-		return compatibility.Manifest{}, err
+		return signedDeclaration{}, err
 	}
 	releases, err := x.github.CachedReleases(ctx, repo, false)
 	if err != nil {
-		return compatibility.Manifest{}, err
+		return signedDeclaration{}, err
 	}
 	i := slices.IndexFunc(
 		releases,
 		func(r github.Release) bool { return !r.Draft && normalizeVersion(r.TagName) == id.Version },
 	)
 	if i < 0 {
-		return compatibility.Manifest{}, fmt.Errorf("%s %s: release unavailable", id.Component, id.Version)
+		return signedDeclaration{}, fmt.Errorf("%s %s: release unavailable", id.Component, id.Version)
 	}
-	s, err = x.releaseDeclaration(ctx, id, releases[i])
-	if err != nil {
-		return compatibility.Manifest{}, err
-	}
-	return compatibility.Parse(s.Data, id.Component, id.Source, id.Version)
+	return x.releaseDeclaration(ctx, id, releases[i])
 }

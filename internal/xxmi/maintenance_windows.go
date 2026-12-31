@@ -14,31 +14,26 @@ import (
 	"strings"
 	"time"
 
+	"nahida.live/desktop/internal/elevated"
 	"nahida.live/desktop/internal/infra"
+	"nahida.live/desktop/internal/platform"
 )
 
 func (x *XXMI) RepairRuntime(ctx context.Context, key string) ([]string, error) {
 	ctx = withDLLExclusionAttempt(ctx)
 	key = strings.ToUpper(strings.TrimSpace(key))
-	spec, ok := lookupImporterPackage(key)
-	if !ok {
+	if _, ok := lookupImporterPackage(key); !ok {
 		return nil, errors.New("unknown XXMI importer")
 	}
 	if !x.acquireImporter(key) {
 		return nil, errors.New("XXMI_BUSY")
 	}
 	defer x.releaseImporter(key)
-	for _, name := range append(append([]string{}, spec.gameExeNames...), spec.processNames...) {
-		pid, err := x.findProcess(ctx, name)
-		if err != nil {
-			return nil, err
-		}
-		if pid != 0 {
-			return nil, errors.New("XXMI_GAME_RUNNING")
-		}
-	}
 	cfg, err := x.GetImporterConfig(ctx, key)
 	if err != nil {
+		return nil, err
+	}
+	if err := x.requireGameStopped(ctx, key, cfg); err != nil {
 		return nil, err
 	}
 	if err := ValidateImporterSettings(key, cfg); err != nil {
@@ -86,6 +81,95 @@ func (x *XXMI) RepairRuntime(ctx context.Context, key string) ([]string, error) 
 	return append(warnings, deployment.warnings...), err
 }
 
+type packageRepair struct {
+	folder  os.FileInfo
+	path    string
+	process string
+	pin     VersionPin
+	id      releaseIdentity
+}
+
+func newPackageRepair(cfg ImporterConfig, id releaseIdentity) (*packageRepair, error) {
+	// Windows may defer resolving a path-based Stat's file ID until SameFile, after the confirmation.
+	dir, err := os.Open(cfg.ImporterFolder)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = dir.Close() }()
+	folder, err := dir.Stat()
+	if err != nil {
+		return nil, err
+	}
+	return &packageRepair{
+		folder: folder, path: cfg.ImporterFolder, process: cfg.GameProcessExe, pin: cfg.PackageVersion, id: id,
+	}, nil
+}
+
+func (x *XXMI) repairLaunchPackage(
+	ctx context.Context,
+	key string,
+	repair *packageRepair,
+	lease *elevated.FileLease,
+) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	x.updateMu.Lock()
+	defer x.updateMu.Unlock()
+	if err := x.CheckPendingUpdate(ctx, key); err != nil {
+		return err
+	}
+	return x.installImporterPackage(ctx, InstallImporterPackageInput{
+		Importer: key, Version: repair.id.Version, repair: repair,
+	}, lease)
+}
+
+func (x *XXMI) checkPackageRepair(
+	ctx context.Context,
+	spec importerPackageSpec,
+	cfg ImporterConfig,
+	repair *packageRepair,
+) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	source, _ := PackageSource(spec.key, cfg)
+	if !cfg.Enabled || cfg.Mode != RuntimeXXMI || !platform.SamePathFold(cfg.ImporterFolder, repair.path) ||
+		source != repair.id.Source || cfg.PackageVersion != repair.pin || cfg.GameProcessExe != repair.process {
+		return ErrPackageRepairChanged
+	}
+	info, err := os.Stat(cfg.ImporterFolder)
+	if err != nil {
+		return err
+	}
+	if !os.SameFile(info, repair.folder) {
+		return ErrPackageRepairChanged
+	}
+	record, err := readPackageVerification(cfg.ImporterFolder)
+	if err != nil {
+		return err
+	}
+	version := readImporterVersion(cfg.ImporterFolder, spec)
+	if version == nil || normalizeVersion(*version) != repair.id.Version ||
+		!errors.Is(record.check(repair.id, nil), ErrPackageRepairRequired) {
+		return ErrPackageRepairChanged
+	}
+	return x.requireGameStopped(ctx, spec.key, cfg)
+}
+
+func (x *XXMI) requireGameStopped(ctx context.Context, key string, cfg ImporterConfig) error {
+	for _, name := range cfg.gameProcessNames(key) {
+		pid, err := x.findProcess(ctx, name)
+		if err != nil {
+			return err
+		}
+		if pid != 0 {
+			return errors.New("XXMI_GAME_RUNNING")
+		}
+	}
+	return nil
+}
+
 // RepairImporterPackage installs the importer's package again over the installed one, at the version that is
 // installed, so that package files that were changed or removed come back. Mods are left alone, and the
 // d3dx.ini is treated as any other installation of the package treats it.
@@ -101,21 +185,17 @@ func (x *XXMI) RepairImporterPackage(ctx context.Context, key string) (returnErr
 	if !ok {
 		return errors.New("unknown XXMI importer")
 	}
-	for _, name := range append(append([]string{}, spec.gameExeNames...), spec.processNames...) {
-		pid, err := x.findProcess(ctx, name)
-		if err != nil {
-			return err
-		}
-		if pid != 0 {
-			return errors.New("XXMI_GAME_RUNNING")
-		}
-	}
-
-	stage = "resolve-version"
+	stage = "read-config"
 	cfg, err := x.GetImporterConfig(ctx, spec.key)
 	if err != nil {
 		return err
 	}
+	stage = "check-game"
+	if err := x.requireGameStopped(ctx, spec.key, cfg); err != nil {
+		return err
+	}
+
+	stage = "resolve-version"
 	// A package from another source than the selected one is replaced by the selected source's release.
 	selected, _ := PackageSource(spec.key, cfg)
 	if installed := selectedInstalledPackage(spec.key, cfg); installed != nil {

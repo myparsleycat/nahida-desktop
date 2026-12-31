@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -15,6 +16,7 @@ import (
 
 	"golang.org/x/sys/windows"
 
+	"nahida.live/desktop/internal/compatibility"
 	"nahida.live/desktop/internal/db"
 	"nahida.live/desktop/internal/elevated"
 	"nahida.live/desktop/internal/infra"
@@ -92,6 +94,331 @@ func newProviderLaunchTest(t *testing.T, releases []providerTestRelease) (
 		t.Fatal(err)
 	}
 	return service, client, helper, cfg
+}
+
+func TestLaunchWWMIForkWithLegacyVerification(t *testing.T) {
+	ctx := t.Context()
+	service, _, helper, _ := newProviderLaunchTest(t, nil)
+	service.desktopUpdates = &restartTestEngine{}
+	cfg, err := DefaultImporterConfig("WWMI", t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Enabled, cfg.ConfigureGame, cfg.WWMI.ResourceTierDecided = true, false, true
+	cfg.GameFolder = filepath.Join(t.TempDir(), "Wuthering Waves Game")
+	writeTestFile(t, filepath.Join(cfg.GameFolder, "Wuthering Waves.exe"), nil)
+	writeTestFile(t, filepath.Join(cfg.GameFolder, "Client", "Binaries", "Win64", "Client-Win64-Shipping.exe"), nil)
+	if err := os.Mkdir(filepath.Join(cfg.GameFolder, "Engine"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeTestFile(
+		t,
+		filepath.Join(cfg.ImporterFolder, "d3dx.ini"),
+		[]byte("[Loader]\n[Rendering]\ncache_shaders = 1\n"),
+	)
+	writeTestFile(t, filepath.Join(cfg.ImporterFolder, "Core", "WWMI", "WuWa-Model-Importer.ini"),
+		[]byte("global $wwmi_version = 1.222\n"))
+	writeTestFile(t, filepath.Join(cfg.ImporterFolder, packageVerificationName),
+		[]byte(`{"version":"1.2.2.2","method":"provenance","source":"myparsleycat"}`))
+	old := filepath.Join(cfg.ImporterFolder, "Core", "old.ini")
+	writeTestFile(t, old, []byte("keep until launch"))
+	writeTestFile(t, filepath.Join(cfg.ImporterFolder, "Core", "auto_update.xcmd"),
+		[]byte("[PreLaunch]\ndelete = Core\\old.ini\n"))
+	if err := service.SaveImporterConfig(ctx, "WWMI", cfg); err != nil {
+		t.Fatal(err)
+	}
+	var prompted string
+	err = service.StartGameWithOptions(ctx, "WWMI", LaunchOptions{
+		ConfirmPackageRepair: func(_ context.Context, key, version string) error {
+			prompted = key + " " + version
+			return context.Canceled
+		},
+	})
+	assertFile(t, old, "keep until launch")
+	if !errors.Is(err, context.Canceled) || prompted != "WWMI 1.2.2.2" || helper.calls != 0 {
+		t.Fatalf("got %v, prompted for %q, launches %d", err, prompted, helper.calls)
+	}
+}
+
+const legacyAPMIRecord = `{"version":"0.5.1","method":"provenance","source":"myparsleycat"}`
+
+func newLegacyAPMILaunch(t *testing.T) (*XXMI, *recordingLaunchHelper, ImporterConfig, map[string][]byte) {
+	t.Helper()
+	ctx := t.Context()
+	dll := testCustomDLLImage("official")
+	service, _, helper, cfg := newProviderLaunchTest(t, []providerTestRelease{{
+		tag: "v2.0.0", data: dll, digest: providerTestDigest(dll),
+		companions: map[string][]byte{
+			providerLoaderName: testCustomDLLImage("loader"), providerCompilerName: testCustomDLLImage("compiler"),
+		},
+	}})
+	spec, _ := lookupLibsProvider(cfg.LibsProvider)
+	if _, err := service.ensureProviderDLL(ctx, spec, cfg.XXMIVersion.Pinned); err != nil {
+		t.Fatal(err)
+	}
+	files := useAPMITestReleases(t, service)
+	service.desktopUpdates = &restartTestEngine{}
+	service.desktop = compatibility.Manifest{
+		Component: compatibility.Desktop,
+		Source:    compatibility.Fork,
+		Version:   "3.69.0",
+	}
+	writeTestFile(t, filepath.Join(cfg.ImporterFolder, "Core", "APMI", "main.ini"), []byte("global $version = 0.51\n"))
+	writeTestFile(t, filepath.Join(cfg.ImporterFolder, packageVerificationName), []byte(legacyAPMIRecord))
+	return service, helper, cfg, files
+}
+
+func TestRepairRejectsReplacedImporterFolder(t *testing.T) {
+	ctx := t.Context()
+	service, helper, cfg, _ := newLegacyAPMILaunch(t)
+	err := service.StartGameWithOptions(ctx, "APMI", LaunchOptions{
+		ConfirmPackageRepair: func(context.Context, string, string) error {
+			original := cfg.ImporterFolder + "-original"
+			if err := os.Rename(cfg.ImporterFolder, original); err != nil {
+				t.Fatal(err)
+			}
+			if err := copyTreeContext(ctx, original, cfg.ImporterFolder); err != nil {
+				t.Fatal(err)
+			}
+			return nil
+		},
+	})
+	if !errors.Is(err, ErrPackageRepairChanged) || helper.calls != 0 {
+		t.Fatalf("replaced folder: %v, launches %d", err, helper.calls)
+	}
+	assertFile(t, filepath.Join(cfg.ImporterFolder, packageVerificationName), legacyAPMIRecord)
+}
+
+func TestRepairPreservesConcurrentINIEdit(t *testing.T) {
+	service, helper, cfg, _ := newLegacyAPMILaunch(t)
+	ini := filepath.Join(cfg.ImporterFolder, "d3dx.ini")
+	var latest string
+	var revision int
+	service.eventEmit = func(name string, args ...any) {
+		if name == "xxmi:launch-progress" && args[0].(LaunchProgress).Stage == "xcmd-prelaunch" {
+			service.findProcess = noGameProcess
+			assertFile(t, ini, latest)
+		}
+	}
+	err := service.StartGameWithOptions(t.Context(), "APMI", LaunchOptions{
+		ConfirmPackageRepair: func(context.Context, string, string) error {
+			service.findProcess = func(context.Context, string) (int, error) {
+				revision++
+				latest = fmt.Sprintf("[Loader]\ncustom = %d\n[Rendering]\ncache_shaders = 1\n", revision)
+				writeTestFile(t, ini, []byte(latest))
+				return 0, nil
+			}
+			return nil
+		},
+	})
+	if err != nil || helper.calls != 1 {
+		t.Fatalf("repair: %v, launches %d", err, helper.calls)
+	}
+}
+
+func TestCancelAfterPackageRepair(t *testing.T) {
+	service, helper, cfg, _ := newLegacyAPMILaunch(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	old := filepath.Join(cfg.ImporterFolder, "Core", "old.ini")
+	writeTestFile(t, old, []byte("keep"))
+	writeTestFile(t, filepath.Join(cfg.ImporterFolder, "Core", "auto_update.xcmd"),
+		[]byte("[PreLaunch]\ndelete = Core\\old.ini\n"))
+	service.importerMaintenance = func(context.Context) (func([]ImportedImporter) error, error) {
+		return func([]ImportedImporter) error {
+			cancel()
+			return nil
+		}, nil
+	}
+	err := service.StartGameWithOptions(ctx, "APMI", LaunchOptions{
+		ConfirmPackageRepair: func(context.Context, string, string) error { return nil },
+	})
+	if !errors.Is(err, context.Canceled) || helper.calls != 0 {
+		t.Fatalf("cancelled launch: %v, launches %d", err, helper.calls)
+	}
+	assertFile(t, old, "keep")
+	record, err := service.GetImporterPackageVerification(t.Context(), "APMI")
+	if err != nil || record == nil || record.Digest == "" {
+		t.Fatalf("committed repair lost: %+v, err = %v", record, err)
+	}
+}
+
+func TestRepairRejectsVersionChangeBeforeFinalValidation(t *testing.T) {
+	service, helper, cfg, _ := newLegacyAPMILaunch(t)
+	service.eventEmit = func(name string, args ...any) {
+		if name == "xxmi:launch-progress" && args[0].(LaunchProgress).Stage == "validate-runtime" {
+			writeTestFile(
+				t,
+				filepath.Join(cfg.ImporterFolder, "Core", "APMI", "main.ini"),
+				[]byte("global $version = 0.50\n"),
+			)
+			writeTestFile(t, filepath.Join(cfg.ImporterFolder, packageVerificationName),
+				[]byte(`{"version":"0.5.0","method":"provenance","source":"myparsleycat"}`))
+		}
+	}
+	err := service.StartGameWithOptions(t.Context(), "APMI", LaunchOptions{
+		ConfirmPackageRepair: func(context.Context, string, string) error { return nil },
+	})
+	if !errors.Is(err, ErrPackageMismatch) || helper.calls != 0 {
+		t.Fatalf("changed package: %v, launches %d", err, helper.calls)
+	}
+
+	service.eventEmit = nil
+	if err := service.StartGameUnattended(t.Context(), "APMI"); err != nil || helper.calls != 1 {
+		t.Fatalf("launch with existing 0.5.0 package: %v, launches %d", err, helper.calls)
+	}
+}
+
+func TestLaunchRejectsInvalidPackageVerification(t *testing.T) {
+	ctx := t.Context()
+	service, helper, cfg, _ := newLegacyAPMILaunch(t)
+	recordPath := filepath.Join(cfg.ImporterFolder, packageVerificationName)
+
+	err := service.StartGameUnattended(ctx, "APMI")
+	if !errors.Is(err, ErrPackageRepairRequired) || helper.calls != 0 {
+		t.Fatalf("unattended launch should require manual package repair, got %v, launches %d", err, helper.calls)
+	}
+	assertFile(t, recordPath, legacyAPMIRecord)
+
+	const mismatch = `{"version":"0.5.1","method":"provenance","source":"myparsleycat","digest":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}`
+	options := LaunchOptions{ConfirmPackageRepair: func(context.Context, string, string) error {
+		writeTestFile(t, recordPath, []byte(mismatch))
+		return nil
+	}}
+	if err := service.StartGameWithOptions(ctx, "APMI", options); !errors.Is(err, ErrPackageRepairChanged) {
+		t.Fatalf("record changed during confirmation: %v", err)
+	}
+	assertFile(t, recordPath, mismatch)
+
+	old := filepath.Join(cfg.ImporterFolder, "Core", "old.ini")
+	writeTestFile(t, filepath.Join(cfg.ImporterFolder, "Core", "auto_update.xcmd"),
+		[]byte("[PreLaunch]\ndelete = Core\\old.ini\n"))
+	for _, tc := range []struct {
+		name, record string
+		want         error
+	}{
+		{"mismatch", mismatch, ErrPackageMismatch},
+		{"missing", "", ErrPackageRecordMissing},
+		{"malformed", "{", ErrPackageRecordInvalid},
+		{"other source", `{"version":"0.5.1","method":"provenance","source":"other"}`, ErrPackageMismatch},
+		{"other version", `{"version":"0.5.0","method":"provenance","source":"myparsleycat"}`, ErrPackageMismatch},
+		{"unverified", `{"version":"0.5.1","method":"none","source":"myparsleycat"}`, ErrPackageRecordInvalid},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			options := LaunchOptions{ConfirmPackageRepair: func(context.Context, string, string) error {
+				t.Fatal("unexpected repair prompt")
+				return context.Canceled
+			}}
+			writeTestFile(t, old, []byte("keep until verified"))
+			if tc.record == "" {
+				if err := os.Remove(recordPath); err != nil && !errors.Is(err, os.ErrNotExist) {
+					t.Fatal(err)
+				}
+			} else {
+				writeTestFile(t, recordPath, []byte(tc.record))
+			}
+			err := service.StartGameWithOptions(ctx, "APMI", options)
+			assertFile(t, old, "keep until verified")
+			if !errors.Is(err, tc.want) || helper.calls != 0 {
+				t.Fatalf("got %v, launches %d", err, helper.calls)
+			}
+		})
+	}
+}
+
+func TestRepairStopsForConfiguredProcess(t *testing.T) {
+	ctx := t.Context()
+	service, helper, cfg, _ := newLegacyAPMILaunch(t)
+	cfg.GameProcessExe = "CustomClient.exe"
+	writeTestFile(t, filepath.Join(cfg.GameFolder, cfg.GameProcessExe), nil)
+	if err := service.SaveImporterConfig(ctx, "APMI", cfg); err != nil {
+		t.Fatal(err)
+	}
+	err := service.StartGameWithOptions(
+		ctx,
+		"APMI",
+		LaunchOptions{ConfirmPackageRepair: func(context.Context, string, string) error {
+			service.findProcess = func(_ context.Context, name string) (int, error) {
+				if name == cfg.GameProcessExe {
+					return 123, nil
+				}
+				return 0, nil
+			}
+			return nil
+		}},
+	)
+	if err == nil || !strings.Contains(err.Error(), "XXMI_GAME_RUNNING") || helper.calls != 0 {
+		t.Fatalf("running game: %v, launches %d", err, helper.calls)
+	}
+	assertFile(t, filepath.Join(cfg.ImporterFolder, packageVerificationName), legacyAPMIRecord)
+}
+
+func TestLaunchWithLegacyPackageVerification(t *testing.T) {
+	ctx := t.Context()
+	service, helper, cfg, files := newLegacyAPMILaunch(t)
+	recordPath := filepath.Join(cfg.ImporterFolder, packageVerificationName)
+	prompts := 0
+	options := LaunchOptions{ConfirmPackageRepair: func(_ context.Context, key, version string) error {
+		if key != "APMI" || version != "0.5.1" {
+			t.Fatalf("prompted for %s %s", key, version)
+		}
+		prompts++
+		return nil
+	}}
+	const asset = "https://github.com/myparsleycat/APMI-Package/releases/download/v0.5.1/APMI-PACKAGE-v0.5.1-nhd.zip"
+	archive := files[asset]
+	files[asset] = []byte("damaged package")
+	if err := service.StartGameWithOptions(ctx, "APMI", options); err == nil || helper.calls != 0 || prompts != 1 {
+		t.Fatalf("bad package: %v, launches %d, prompts %d", err, helper.calls, prompts)
+	}
+	assertFile(t, recordPath, legacyAPMIRecord)
+	files[asset] = archive
+
+	ini := filepath.Join(cfg.ImporterFolder, "d3dx.ini")
+	const userINI = "[Loader]\ncustom = keep\n[Rendering]\ncache_shaders = 1\n"
+	mod := filepath.Join(cfg.ImporterFolder, "Mods", "my mod", "mod.ini")
+	writeTestFile(t, mod, []byte("my mod"))
+	for _, overwrite := range []bool{true, false} {
+		cfg.OverwriteINI = overwrite
+		if err := service.SaveImporterConfig(ctx, "APMI", cfg); err != nil {
+			t.Fatal(err)
+		}
+		writeTestFile(t, recordPath, []byte(legacyAPMIRecord))
+		writeTestFile(t, ini, []byte(userINI))
+		prompts, helper.calls = 0, 0
+		preLaunch := 0
+		service.eventEmit = func(name string, args ...any) {
+			if name != "xxmi:launch-progress" {
+				return
+			}
+			switch args[0].(LaunchProgress).Stage {
+			case "pre-launch":
+				preLaunch++
+			case "xcmd-prelaunch":
+				if preLaunch == 1 {
+					assertFile(t, ini, userINI)
+				}
+			}
+		}
+		if err := service.StartGameWithOptions(ctx, "APMI", options); err != nil {
+			t.Fatal(err)
+		}
+		if preLaunch != 1 || helper.calls != 1 || prompts != 1 {
+			t.Fatalf("pre-launch %d, launches %d, prompts %d", preLaunch, helper.calls, prompts)
+		}
+		assertFile(t, mod, "my mod")
+		record, err := service.GetImporterPackageVerification(ctx, "APMI")
+		if err != nil || record == nil || record.Digest != hashBytes(archive) {
+			t.Fatalf("repaired record = %+v, err = %v", record, err)
+		}
+		saved, err := service.GetImporterConfig(ctx, "APMI")
+		if err != nil || saved.OverwriteINI != cfg.OverwriteINI {
+			t.Fatalf("overwrite option changed: %t, err = %v", saved.OverwriteINI, err)
+		}
+		if err := service.StartGameUnattended(ctx, "APMI"); err != nil || helper.calls != 2 {
+			t.Fatalf("next launch: %v, launches %d", err, helper.calls)
+		}
+	}
 }
 
 func TestLaunchWithUnavailableDefender(t *testing.T) {

@@ -49,9 +49,33 @@ func (a *App) resumeCompatibility(ctx context.Context) {
 }
 
 func (a *App) confirmCompatibility(ctx context.Context, plan xxmi.CompatibilityPlan) (xxmi.CompatibilityChoice, error) {
+	var choice xxmi.CompatibilityChoice
+	approved, err := a.confirmXXMI(ctx, func() Confirmation {
+		const prefix = "page.setting.xxmi.builtin.compatibility."
+		description := T(prefix + "description")
+		if plan.Restart {
+			description = T(prefix + "restart")
+		}
+		return Confirmation{
+			key:   "ui.compatibility",
+			Title: T(prefix + "title"), Description: description, Width: 512,
+			Body: func() *fairy.El {
+				return compatibilityChoices(plan, &choice)
+			},
+			ConfirmLabel: T("g.apply"),
+		}
+	})
+	if err != nil {
+		return xxmi.CompatibilityChoice{}, err
+	}
+	choice.Approved = approved
+	return choice, nil
+}
+
+func (a *App) confirmXXMI(ctx context.Context, build func() Confirmation) (bool, error) {
 	var shell *Shell
 	var id int
-	result := make(chan xxmi.CompatibilityChoice, 1)
+	result := make(chan bool, 1)
 	fairy.Do(func() {
 		if ctx.Err() != nil || a.ctx.Err() != nil {
 			return
@@ -63,38 +87,23 @@ func (a *App) confirmCompatibility(ctx context.Context, plan xxmi.CompatibilityP
 		if shell == nil {
 			return
 		}
-		const prefix = "page.setting.xxmi.builtin.compatibility."
-		var choice xxmi.CompatibilityChoice
-		description := T(prefix + "description")
-		if plan.Restart {
-			description = T(prefix + "restart")
-		}
-		id = shell.confirms.compatibility.enqueue(Confirmation{
-			key:   "ui.compatibility",
-			Title: T(prefix + "title"), Description: description, Width: 512,
-			Body: func() *fairy.El {
-				return compatibilityChoices(plan, &choice)
-			},
-			ConfirmLabel: T("g.apply"),
-			OnResult: func(approved bool) {
-				choice.Approved = approved
-				result <- choice
-			},
-		})
+		c := build()
+		c.OnResult = func(approved bool) { result <- approved }
+		id = shell.confirms.compatibility.enqueue(c)
 	})
 	if shell == nil {
-		return xxmi.CompatibilityChoice{}, context.Canceled
+		return false, context.Canceled
 	}
 	select {
-	case choice := <-result:
-		return choice, ctx.Err()
+	case approved := <-result:
+		return approved, ctx.Err()
 	case <-shell.ctx.Done():
-		return xxmi.CompatibilityChoice{}, context.Canceled
+		return false, context.Canceled
 	case <-a.ctx.Done():
-		return xxmi.CompatibilityChoice{}, context.Canceled
+		return false, context.Canceled
 	case <-ctx.Done():
 		fairy.Go(func() { shell.confirms.compatibility.remove(id) })
-		return xxmi.CompatibilityChoice{}, ctx.Err()
+		return false, ctx.Err()
 	}
 }
 

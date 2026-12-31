@@ -63,6 +63,8 @@ func (x *XXMI) launchBuiltinGameLocked(
 	runtimeProvider := ""
 	// provider is the verified provider release the deployment wrote files from, or nil.
 	var provider *providerRelease
+	var installedPackage releaseIdentity
+	var repair *packageRepair
 	rollbackState := "not-started"
 	var game builtinGameTarget
 	defer func() {
@@ -86,7 +88,9 @@ func (x *XXMI) launchBuiltinGameLocked(
 					"gameProcess":     game.processName,
 					"gameLaunch":      cfg.GameLaunch,
 					"injectionMethod": cfg.InjectionMethod,
-					"packageVersion":  cfg.PackageVersion.Pinned,
+					"packageVersion":  installedPackage.Version,
+					"packageSource":   installedPackage.Source,
+					"packagePin":      cfg.PackageVersion.Pinned,
 					"reshade":         cfg.ReShade.Enabled,
 					"optiscaler":      cfg.OptiScaler.Enabled,
 				},
@@ -101,7 +105,7 @@ func (x *XXMI) launchBuiltinGameLocked(
 	progress := func(next string) {
 		stage = next
 		switch next {
-		case "pre-launch", "elevate", "inject-launch", "post-load", "dependencies":
+		case "pre-launch", "elevate", "inject-launch", "post-load", "confirm-package-repair", "dependencies":
 			watch.ExternalStage(next)
 		default:
 			watch.Stage(next)
@@ -209,12 +213,16 @@ func (x *XXMI) launchBuiltinGameLocked(
 	// An importer that follows the latest package passes the pin check without one, and 3DMigoto then loads the
 	// mods without the package they depend on. Checked after the auto-update, which may have installed it.
 	if migotoDLLUsed {
-		if _, err := os.Stat(filepath.Join(cfg.ImporterFolder, packageSpec.versionFile)); err != nil {
-			return fmt.Errorf("XXMI_IMPORTER_NOT_INSTALLED: %w", err)
-		}
-		// A package from another source stays installed until an update installs the selected one.
-		if selectedInstalledPackage(key, cfg) == nil {
-			return fmt.Errorf("XXMI_IMPORTER_NOT_INSTALLED: package from %s is not installed", packageSpec.id)
+		installedPackage, err = x.packageForLaunch(ctx, cfg, packageSpec)
+		if err != nil {
+			if !errors.Is(err, ErrPackageRepairRequired) || options.ConfirmPackageRepair == nil {
+				stage = "verify-package"
+				return err
+			}
+			repair, err = newPackageRepair(cfg, installedPackage)
+			if err != nil {
+				return err
+			}
 		}
 	}
 	guards, err := x.launchGuards(ctx)
@@ -257,8 +265,18 @@ func (x *XXMI) launchBuiltinGameLocked(
 		return errors.New("XXMI_ELEVATION_DENIED: elevated helper is unavailable")
 	}
 	if migotoDLLUsed {
+		if repair != nil {
+			progress("confirm-package-repair")
+			if err := options.ConfirmPackageRepair(ctx, key, installedPackage.Version); err != nil {
+				return err
+			}
+			progress("repair-package")
+			if err := x.repairLaunchPackage(ctx, key, repair, lease); err != nil {
+				return &PackageRepairError{Err: err}
+			}
+		}
 		progress("xcmd-prelaunch")
-		skipped, err := executeXcmdDeletes(cfg.ImporterFolder, cfg.ImporterFolder, "PreLaunch")
+		skipped, err := executeXcmdDeletes(ctx, cfg.ImporterFolder, cfg.ImporterFolder, "PreLaunch")
 		if err != nil {
 			return err
 		}
@@ -287,7 +305,7 @@ func (x *XXMI) launchBuiltinGameLocked(
 		if err := validateLaunchRuntime(cfg, deployment); err != nil {
 			return fmt.Errorf(LaunchBlockerRuntime+": %w", err)
 		}
-		if err := x.validateDeployment(ctx, key, cfg, provider); err != nil {
+		if err := x.validateDeployment(ctx, key, cfg, provider, installedPackage); err != nil {
 			return err
 		}
 		var providerINI []byte

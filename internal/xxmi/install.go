@@ -15,6 +15,7 @@ import (
 
 type InstallImporterPackageInput struct {
 	archive       *packageArchive
+	repair        *packageRepair
 	D3DX          map[string]string `json:"d3dx,omitempty"`
 	Importer      string            `json:"importer"`
 	Version       string            `json:"version"`
@@ -97,6 +98,9 @@ func (x *XXMI) installImporterPackage(
 		return err
 	}
 	if external {
+		if input.repair != nil {
+			return ErrPackageRepairChanged
+		}
 		if input.Config != nil {
 			return errors.New("importer config is only supported by the built-in launcher")
 		}
@@ -172,37 +176,23 @@ func installDiagnosticValue(value string) string {
 	return value
 }
 
-func executeXcmdDeletes(commandRoot, importerFolder, section string) ([]string, error) {
+func executeXcmdDeletes(ctx context.Context, commandRoot, importerFolder, section string) ([]string, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	targetRoot, err := openInstallRoot(importerFolder)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = targetRoot.Close() }()
-	return executeXcmdDeletesRoot(context.Background(), commandRoot, targetRoot, section)
-}
 
-func executeXcmdDeletesRoot(
-	ctx context.Context,
-	commandRoot string,
-	targetRoot *installRoot,
-	section string,
-) ([]string, error) {
 	root, err := openInstallRoot(commandRoot)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = root.Close() }()
-	return executeXcmdDeletesFromRoot(ctx, root, targetRoot, section)
-}
 
-// executeXcmdDeletesFromRoot runs one auto_update.xcmd section and returns the targets it skipped.
-func executeXcmdDeletesFromRoot(
-	ctx context.Context,
-	commandRoot *installRoot,
-	targetRoot *installRoot,
-	section string,
-) ([]string, error) {
-	targets, err := xcmdDeleteTargets(commandRoot, section)
+	targets, err := xcmdDeleteTargets(root, section)
 	if err != nil {
 		return nil, err
 	}

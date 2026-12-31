@@ -516,6 +516,8 @@ func (a *App) xxmiLaunchProgress(progress xxmi.LaunchProgress) {
 	}
 	status := "launchPreparing"
 	switch stage {
+	case "repair-package":
+		status = "launchRepairingPackage"
 	case "ensure-runtime":
 		status = "launchDownloading"
 	case "update-ini", "mod-runtimes", "dependencies", "game-tweaks", "ini-optimizer", "pre-launch":
@@ -569,6 +571,12 @@ func (s *App) xxmiFail(err error, operation string, fields map[string]any, messa
 		message = xxmiFailureMessage(err)
 	}
 	detail := ""
+	_, repairFailed := errors.AsType[*xxmi.PackageRepairError](err)
+	if errors.Is(err, xxmi.ErrPackageRecordInvalid) || errors.Is(err, xxmi.ErrPackageRecordMissing) ||
+		errors.Is(err, xxmi.ErrPackageMismatch) || errors.Is(err, xxmi.ErrPackageRepairRequired) ||
+		(repairFailed && !errors.Is(err, xxmi.ErrPackageRepairChanged)) {
+		detail = T("page.setting.xxmi.builtin.packageRepairHelp")
+	}
 	var rollback *xxmi.RuntimeRestoreRollbackError
 	if errors.As(err, &rollback) {
 		detail = T("page.setting.xxmi.builtin.runtimeRestoreRollbackFailed")
@@ -598,6 +606,16 @@ func xxmiFailureMessage(err error) string {
 	switch key := xxmiSecurityMessageKey(err); {
 	case key != "":
 		return T(prefix + key)
+	case errors.Is(err, xxmi.ErrPackageRecordMissing):
+		return T(prefix + "packageRecordMissing")
+	case errors.Is(err, xxmi.ErrPackageRecordInvalid):
+		return T(prefix + "packageRecordInvalid")
+	case errors.Is(err, xxmi.ErrPackageMismatch):
+		return T(prefix + "packageMismatch")
+	case errors.Is(err, xxmi.ErrPackageRepairRequired):
+		return T(prefix + "packageRepairRequired")
+	case errors.Is(err, xxmi.ErrPackageRepairChanged):
+		return T(prefix + "packageRepairChanged")
 	case errors.Is(err, windows.ERROR_DISK_FULL), errors.Is(err, windows.ERROR_HANDLE_DISK_FULL):
 		return T(prefix + "diskFull")
 	}
@@ -610,6 +628,12 @@ func xxmiFailureMessage(err error) string {
 	}
 	if path, ok := errors.AsType[*os.PathError](err); ok && errors.Is(path, os.ErrPermission) {
 		return T(prefix+"fileDenied", "path", path.Path)
+	}
+	if _, ok := errors.AsType[*xxmi.PackageRepairError](err); ok {
+		if message := importerFolderMessage(err); message != "" {
+			return message
+		}
+		return T(prefix + "packageRepairFailed")
 	}
 	return err.Error()
 }
