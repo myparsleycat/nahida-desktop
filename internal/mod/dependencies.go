@@ -11,6 +11,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"nahida.live/desktop/internal/modini"
 )
 
 // ModDependency is a shared 3DMigoto library that a mod references without shipping it.
@@ -34,11 +36,12 @@ var modLibraries = []modLibrary{
 	{name: "Offset", namespace: `global\offset`},
 	{name: "HealthBar", namespace: `global\healthbar`},
 	{name: "Tracking", namespace: `global\tracking`},
+	{name: "KatMatcapFX", namespace: "katmatcapfx"},
 	{name: "KatFXMatcap", namespace: "katfxmatcap"},
 }
 
 // libraryMask holds one bit per modLibraries entry.
-type libraryMask uint8
+type libraryMask uint16
 
 // libraryIndex is the installed libraries of one mod folder and importer as of a
 // libraryChanges count, with the INIs it read so that a rescan reads only the changed ones.
@@ -55,13 +58,6 @@ type libraryFile struct {
 	declares libraryMask
 }
 
-// libraryReferencePrefixes are the lowercase words that qualify a namespaced symbol,
-// as in CommandList\RabbitFX\Run or $\TexFx\glow.
-var libraryReferencePrefixes = map[string]bool{
-	"$": true, "resource": true, "commandlist": true, "customshader": true, "textureoverride": true,
-	"shaderoverride": true, "shaderregex": true, "preset": true, "key": true, "constants": true, "present": true,
-}
-
 // libraryHeadSize bounds how much of an INI is read to find its namespace declaration,
 // which precedes the first section. Libraries such as KatFXMatcap document their API in a
 // comment header of nearly 4 KiB before the declaration.
@@ -72,22 +68,8 @@ const libraryHeadSize = 16 << 10
 func referencedLibraries(line string) libraryMask {
 	var mask libraryMask
 	for index, library := range modLibraries {
-		needle := `\` + library.namespace + `\`
-		for start := 0; ; {
-			at := strings.Index(line[start:], needle)
-			if at < 0 {
-				break
-			}
-			at += start
-			prefix := at
-			for prefix > 0 && (line[prefix-1] == '$' || line[prefix-1] >= 'a' && line[prefix-1] <= 'z') {
-				prefix--
-			}
-			if libraryReferencePrefixes[line[prefix:at]] {
-				mask |= 1 << index
-				break
-			}
-			start = at + 1
+		if modini.References(line, library.namespace) {
+			mask |= 1 << index
 		}
 	}
 	return mask
@@ -100,42 +82,6 @@ func declaredLibrary(namespace string) libraryMask {
 		}
 	}
 	return 0
-}
-
-// iniCode returns line without its trailing comment, with each quoted string replaced by
-// a space. It follows the namespace package: ; and # start a comment anywhere outside
-// quotes, except in WWMI's #Pool resource queries.
-func iniCode(line string) string {
-	if !strings.ContainsAny(line, `;#"'`) {
-		return line
-	}
-	var code strings.Builder
-	for i := 0; i < len(line); i++ {
-		switch c := line[i]; {
-		case c == '#' && len(line)-i >= 5 && strings.EqualFold(line[i:i+5], "#pool"):
-			code.WriteByte(c)
-		case c == ';' || c == '#':
-			return code.String()
-		case c == '"' || c == '\'':
-			end := strings.IndexByte(line[i+1:], c)
-			if end < 0 {
-				return code.String()
-			}
-			i += end + 1
-			code.WriteByte(' ')
-		default:
-			code.WriteByte(c)
-		}
-	}
-	return code.String()
-}
-
-func iniNamespace(line string) (string, bool) {
-	key, value, found := strings.Cut(iniCode(line), "=")
-	if !found || !strings.EqualFold(strings.TrimSpace(key), "namespace") {
-		return "", false
-	}
-	return strings.TrimSpace(value), true
 }
 
 // requiredLibraries reports the libraries a mod references but does not declare itself.
@@ -343,7 +289,7 @@ func readININamespace(path string) (string, error) {
 		if strings.HasPrefix(line, "[") {
 			break
 		}
-		if namespace, ok := iniNamespace(line); ok {
+		if namespace, ok := modini.Namespace(line); ok {
 			return namespace, nil
 		}
 	}

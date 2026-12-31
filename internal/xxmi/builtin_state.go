@@ -255,7 +255,7 @@ func importerSettingKeys() []string {
 // ResetBuiltinRuntime returns the built-in runtime to its unconfigured state by forgetting importer configs,
 // package update state, logging sessions, and the root and update preferences. Files stay on disk: importer
 // folders hold user mods and may still belong to an external XXMI Launcher, and the shared package caches
-// remain reusable. Only the logging sessions' own changes to d3dx.ini and their bundles are undone.
+// remain reusable. Managed dependencies and logging sessions are removed, restoring the user's files.
 func (x *XXMI) ResetBuiltinRuntime(ctx context.Context) (returnErr error) {
 	stage := "acquire"
 	defer func() {
@@ -330,6 +330,11 @@ func (x *XXMI) ResetBuiltinRuntime(ctx context.Context) (returnErr error) {
 		}
 	}
 
+	stage = "restore-dependencies"
+	releases, err := x.storedDependencyChanges(ctx, nil)
+	if err != nil {
+		return err
+	}
 	stage = "delete-state"
 	x.defenderMu.Lock()
 	err = x.removeDefenderImporterExclusions(ctx, client)
@@ -337,7 +342,11 @@ func (x *XXMI) ResetBuiltinRuntime(ctx context.Context) (returnErr error) {
 		err = x.removeDefenderCacheExclusions(ctx, client, defenderCachePrefix)
 	}
 	if err == nil {
-		err = client.XXMIImporters.Reset(ctx, builtinSettingKeys)
+		err = x.withDependencyChanges(
+			ctx,
+			releases,
+			func() error { return client.XXMIImporters.Reset(ctx, builtinSettingKeys) },
+		)
 	}
 	x.defenderMu.Unlock()
 	if err != nil {

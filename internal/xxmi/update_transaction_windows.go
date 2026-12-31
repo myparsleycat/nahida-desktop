@@ -180,7 +180,22 @@ func (x *XXMI) commitUpdate(ctx context.Context, b *updateBatch) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if err := b.client.XXMIImporters.CommitUpdate(context.WithoutCancel(ctx), b.changes); err != nil {
+	var releases []dependencyChange
+	for key, changes := range b.notifications {
+		if changes.dependencies == nil {
+			continue
+		}
+		if !x.acquireImporter(key) {
+			return errors.New("XXMI_BUSY")
+		}
+		defer x.releaseImporter(key)
+		releases = append(releases, *changes.dependencies)
+	}
+	if err := x.withDependencyChanges(
+		ctx,
+		releases,
+		func() error { return b.client.XXMIImporters.CommitUpdate(context.WithoutCancel(ctx), b.changes) },
+	); err != nil {
 		return err
 	}
 	if b.pruneCustom {

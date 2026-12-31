@@ -139,6 +139,10 @@ type ImporterConfig struct {
 	Mode           RuntimeMode `json:"mode"`
 	PackageVersion VersionPin  `json:"packageVersion"`
 	PackageSource  string      `json:"packageSource"`
+
+	// An absent ID has not been offered. A stored false is an explicit refusal.
+	Dependencies map[string]map[string]bool `json:"dependencies,omitempty"`
+
 	// The active source uses PackageVersion. Other sources follow latest unless pinned.
 	OtherPackagePins  map[string]VersionPin `json:"otherPackagePins,omitempty"`
 	DX11PackageSource string                `json:"dx11PackageSource,omitempty"`
@@ -425,6 +429,8 @@ func (x *XXMI) SaveImporterConfigWithLibraries(
 	if err != nil {
 		return err
 	}
+	// Dependency toggles are committed independently of the settings draft.
+	cfg.Dependencies = previous.Dependencies
 	previousProvider, err := x.libsProvider(ctx, previous)
 	if err != nil {
 		return err
@@ -498,7 +504,8 @@ func (x *XXMI) saveImporterConfigIf(
 
 // configChanges is what a saved importer config changed that other parts of the app follow.
 type configChanges struct {
-	// selection is whether the importer was enabled, disabled, or moved to another folder.
+	dependencies *dependencyChange
+	// selection marks a change in the active importer or its visible mods.
 	selection bool
 	// dll is whether the d3d11.dll the importer deploys may come from somewhere else now.
 	dll bool
@@ -569,6 +576,10 @@ func (x *XXMI) saveImporterConfig(
 		changes.dll = old.Mode != cfg.Mode || old.LibsProvider != cfg.LibsProvider ||
 			old.CustomDLL != cfg.CustomDLL || old.Migoto.UnsafeMode != cfg.Migoto.UnsafeMode ||
 			old.XXMIVersion != cfg.XXMIVersion
+		changes.dependencies = changedDependencies(key, old, cfg)
+		if changes.dependencies != nil {
+			changes.selection = true
+		}
 		if old.Mode != cfg.Mode {
 			if !x.acquireImporter(key) {
 				return configChanges{}, errors.New("XXMI_GAME_RUNNING")
@@ -605,6 +616,16 @@ func (x *XXMI) saveImporterConfig(
 		batch.pruneCustom = batch.pruneCustom || cfg.CustomDLL != previousCustomDLL
 		return changes, nil
 	}
+	var releases []dependencyChange
+	if change := changes.dependencies; change != nil {
+		if change.previous.Mode == cfg.Mode {
+			if !x.acquireImporter(key) {
+				return configChanges{}, errors.New("XXMI_BUSY")
+			}
+			defer x.releaseImporter(key)
+		}
+		releases = append(releases, *change)
+	}
 	x.defenderMu.Lock()
 	custom, err := x.customDLLID(ctx, cfg)
 	if err == nil {
@@ -612,7 +633,11 @@ func (x *XXMI) saveImporterConfig(
 		err = x.reconcileDefenderImporterExclusion(ctx, client, key, cfg, keepExclusion)
 	}
 	if err == nil {
-		err = client.XXMIImporters.Upsert(ctx, key, string(data))
+		err = x.withDependencyChanges(
+			ctx,
+			releases,
+			func() error { return client.XXMIImporters.Upsert(ctx, key, string(data)) },
+		)
 	}
 	x.defenderMu.Unlock()
 	if err != nil {

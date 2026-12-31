@@ -46,16 +46,9 @@ func (x *XXMI) optimizeMods(
 	if err != nil {
 		return optimizer.Report{}, err
 	}
-	prefix := "DISABLED "
-	x.mu.RLock()
-	client := x.client
-	x.mu.RUnlock()
-	style, err := client.Settings.GetValue(ctx, "mod_disabled_prefix_style")
+	prefix, err := x.disabledPrefix(ctx)
 	if err != nil {
 		return optimizer.Report{}, err
-	}
-	if style != nil && *style == "underscore" {
-		prefix = "DISABLED_"
 	}
 	return optimizer.Optimize(ctx, optimizer.Options{
 		Importer: input.Importer, ImporterFolder: cfg.ImporterFolder,
@@ -89,4 +82,19 @@ func iniOptimizerExclusions(data []byte) []string {
 		return []string{"DISABLED*"}
 	}
 	return patterns
+}
+
+func (x *XXMI) disabledPrefix(ctx context.Context) (string, error) {
+	prefix := "DISABLED "
+	x.mu.RLock()
+	client := x.client
+	x.mu.RUnlock()
+	style, err := client.Settings.GetValue(ctx, "mod_disabled_prefix_style")
+	if err != nil {
+		return "", err
+	}
+	if style != nil && *style == "underscore" {
+		prefix = "DISABLED_"
+	}
+	return prefix, nil
 }

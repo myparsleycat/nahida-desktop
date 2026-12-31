@@ -118,7 +118,9 @@ func (x *XXMI) installImporterPackage(
 		return err
 	}
 	if input.Config != nil {
+		choices := cfg.Dependencies
 		cfg = *input.Config
+		cfg.Dependencies = choices
 		if err := ValidateImporterSettings(spec.key, cfg); err != nil {
 			return err
 		}
