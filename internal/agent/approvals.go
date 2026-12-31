@@ -166,10 +166,11 @@ func (s *Service) executeApprovedAction(ctx context.Context, approvalID string) 
 	if err != nil || session == nil {
 		return s.failApprovalDetached(*row, errors.New("agent session not found"))
 	}
-	_, roots, err := s.resolveScope(ctx, rowScope(*session))
+	resolvedSession, roots, err := s.resolveSessionScope(ctx, client, *session)
 	if err != nil {
 		return s.failApprovalDetached(*row, err)
 	}
+	*session = resolvedSession
 	events, err := client.AgentEvents.List(ctx, row.SessionID)
 	if err != nil {
 		return s.failApprovalDetached(*row, err)

@@ -261,6 +261,9 @@ var TableSpecs = []TableSpec{
 		Columns: []ColumnSpec{
 			{Name: "id", Type: TypeText, PrimaryKey: true, NotNull: true},
 			{Name: "scope_type", Type: TypeText, NotNull: true},
+			{Name: "mod_id", Type: TypeText, NotNull: true, DefaultSQL: sqlDefault("''")},
+			{Name: "mod_directory_id", Type: TypeText, NotNull: true, DefaultSQL: sqlDefault("''")},
+			{Name: "mod_root_id", Type: TypeText, NotNull: true, DefaultSQL: sqlDefault("''")},
 			{Name: "mod_path", Type: TypeText},
 			{Name: "mod_name", Type: TypeText},
 			{Name: "title", Type: TypeText, NotNull: true},
@@ -271,6 +274,7 @@ var TableSpecs = []TableSpec{
 		},
 		Indexes: []IndexSpec{
 			{Name: "agent_session_scope_updated_idx", Columns: []string{"scope_type", "updated_at"}},
+			{Name: "agent_session_mod_id_updated_idx", Columns: []string{"scope_type", "mod_id", "updated_at"}},
 		},
 	},
 	{
@@ -588,6 +592,9 @@ type ModScanCacheRow struct {
 type AgentSessionRow struct {
 	ID             string
 	ScopeType      string
+	ModID          string
+	ModDirectoryID string
+	ModRootID      string
 	ModPath        *string
 	ModName        *string
 	Title          string

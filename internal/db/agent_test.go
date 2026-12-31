@@ -264,3 +264,78 @@ func TestAgentSessionRenameIfUnchanged(t *testing.T) {
 		t.Fatalf("title after rename = %#v, %v", stored, err)
 	}
 }
+
+func TestAgentSessionModTrackingQueries(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	client, err := New(filepath.Join(t.TempDir(), "mod-tracking.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = client.Close() }()
+	if err := client.Reconcile(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	modPath := `C:\Mods\Char\CoolMod`
+	modName := "CoolMod"
+	for _, row := range []AgentSessionRow{
+		{
+			ID: "bound-old", ScopeType: "mod", ModID: "mod-1", ModPath: &modPath, ModName: &modName,
+			Title: "Old", CreatedAt: "1", UpdatedAt: "1",
+		},
+		{
+			ID: "bound-new", ScopeType: "mod", ModID: "mod-1", ModPath: &modPath, ModName: &modName,
+			Title: "New", CreatedAt: "2", UpdatedAt: "3",
+		},
+		{
+			ID: "unbound", ScopeType: "mod", ModPath: &modPath, ModName: &modName,
+			Title: "Legacy", CreatedAt: "1", UpdatedAt: "2",
+		},
+	} {
+		if err := client.AgentSessions.Insert(ctx, row); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	latest, err := client.AgentSessions.FindLatestModID(ctx, "mod-1")
+	if err != nil || latest == nil || latest.ID != "bound-new" {
+		t.Fatalf("FindLatestModID = %#v, %v; want bound-new", latest, err)
+	}
+	unbound, err := client.AgentSessions.FindLatestUnboundModScope(ctx, modPath)
+	if err != nil || unbound == nil || unbound.ID != "unbound" {
+		t.Fatalf("FindLatestUnboundModScope = %#v, %v; want unbound", unbound, err)
+	}
+	legacy, err := client.AgentSessions.ListUnboundMods(ctx)
+	if err != nil || len(legacy) != 1 || legacy[0].ID != "unbound" || legacy[0].ModPath == nil ||
+		*legacy[0].ModPath != modPath {
+		t.Fatalf("ListUnboundMods = %#v, %v", legacy, err)
+	}
+
+	disabledPath := `C:\Mods\Char\DISABLED CoolMod`
+	if err := client.AgentSessions.UpdateModLocation(ctx, "mod-1", "dir-1", disabledPath, modName); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []struct {
+		id, updatedAt string
+	}{{"bound-old", "1"}, {"bound-new", "3"}} {
+		row, err := client.AgentSessions.Get(ctx, want.id)
+		if err != nil || row == nil || row.ModPath == nil || *row.ModPath != disabledPath ||
+			row.UpdatedAt != want.updatedAt {
+			t.Fatalf("session %s after UpdateModLocation = %#v, %v", want.id, row, err)
+		}
+	}
+
+	legacy[0].ModID = "mod-legacy"
+	if err := client.AgentSessions.BindModIdentity(ctx, legacy[0]); err != nil {
+		t.Fatal(err)
+	}
+	boundLegacy, err := client.AgentSessions.Get(ctx, "unbound")
+	if err != nil || boundLegacy == nil || boundLegacy.ModID != "mod-legacy" || boundLegacy.UpdatedAt != "2" {
+		t.Fatalf("legacy session after BindModIdentity = %#v, %v", boundLegacy, err)
+	}
+	unbound, err = client.AgentSessions.FindLatestUnboundModScope(ctx, modPath)
+	if err != nil || unbound != nil {
+		t.Fatalf("FindLatestUnboundModScope after bind = %#v, %v; want nil", unbound, err)
+	}
+}

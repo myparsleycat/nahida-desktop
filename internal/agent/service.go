@@ -204,7 +204,11 @@ func (s *Service) UseClient(ctx context.Context, client *db.Client) error {
 	if err := s.repairInterruptedApprovals(ctx, client); err != nil {
 		return fmt.Errorf("repair interrupted agent approvals: %w", err)
 	}
-	return client.AgentEvents.SealInterrupted(ctx, now)
+	if err := client.AgentEvents.SealInterrupted(ctx, now); err != nil {
+		return err
+	}
+	s.backfillModTrackingIDs(ctx, client)
+	return nil
 }
 
 func (s *Service) UseAppData(store *appdata.Store) error {
@@ -225,41 +229,67 @@ func (s *Service) UseAppData(store *appdata.Store) error {
 }
 
 func (s *Service) OpenSession(ctx context.Context, scope AgentScope) (AgentSessionSummary, error) {
-	validated, _, err := s.resolveScope(ctx, scope)
-	if err != nil {
-		return AgentSessionSummary{}, err
-	}
-	client, err := s.dbClient()
-	if err != nil {
-		return AgentSessionSummary{}, err
-	}
-	row, err := client.AgentSessions.FindLatestScope(ctx, validated.Type, validated.ModPath)
-	if err != nil {
-		return AgentSessionSummary{}, err
-	}
-	if row == nil {
-		return s.CreateSession(ctx, validated)
-	}
-	return s.sessionSummary(*row), nil
+	return s.startSession(ctx, scope, true)
 }
 
 func (s *Service) CreateSession(ctx context.Context, scope AgentScope) (AgentSessionSummary, error) {
-	validated, _, err := s.resolveScope(ctx, scope)
-	if err != nil {
-		return AgentSessionSummary{}, err
-	}
-	now := time.Now().UTC().Format(time.RFC3339Nano)
-	row := db.AgentSessionRow{
-		ID: uuid.NewString(), ScopeType: validated.Type, Title: defaultSessionTitle, CreatedAt: now, UpdatedAt: now,
-	}
-	if validated.Type == "mod" {
-		row.ModPath = &validated.ModPath
-		row.ModName = &validated.ModName
-	}
+	return s.startSession(ctx, scope, false)
+}
+
+func (s *Service) startSession(ctx context.Context, scope AgentScope, reuse bool) (AgentSessionSummary, error) {
 	client, err := s.dbClient()
 	if err != nil {
 		return AgentSessionSummary{}, err
 	}
+	row := db.AgentSessionRow{ScopeType: scope.Type}
+	var latest *db.AgentSessionRow
+	if scope.Type == "mod" {
+		gameRoots, err := s.loadGameRoots(ctx, client)
+		if err != nil {
+			return AgentSessionSummary{}, err
+		}
+		mod, err := s.selectMod(ctx, client, scope, gameRoots)
+		if err != nil {
+			return AgentSessionSummary{}, err
+		}
+		row.ModID, row.ModDirectoryID = mod.ModID, mod.directoryID
+		row.ModPath, row.ModName = &mod.ModPath, &mod.ModName
+		if reuse && mod.ModID != "" {
+			latest, err = client.AgentSessions.FindLatestModID(ctx, mod.ModID)
+			if err != nil {
+				return AgentSessionSummary{}, err
+			}
+		}
+		if reuse && latest == nil {
+			latest, err = client.AgentSessions.FindLatestUnboundModScope(ctx, mod.ModPath)
+			if err != nil {
+				return AgentSessionSummary{}, err
+			}
+			if latest != nil && mod.ModID != "" {
+				if err := bindModSession(ctx, client, latest, mod); err != nil {
+					return AgentSessionSummary{}, err
+				}
+			}
+		}
+	} else {
+		validated, _, err := s.resolveScope(ctx, scope)
+		if err != nil {
+			return AgentSessionSummary{}, err
+		}
+		if reuse {
+			latest, err = client.AgentSessions.FindLatestScope(ctx, validated.Type, validated.ModPath)
+			if err != nil {
+				return AgentSessionSummary{}, err
+			}
+		}
+	}
+	if latest != nil {
+		return s.sessionSummary(*latest), nil
+	}
+
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+	row.ID, row.Title = uuid.NewString(), defaultSessionTitle
+	row.CreatedAt, row.UpdatedAt = now, now
 	if err := client.AgentSessions.Insert(ctx, row); err != nil {
 		return AgentSessionSummary{}, err
 	}
@@ -318,8 +348,8 @@ func (s *Service) GetSession(ctx context.Context, id string) (AgentSessionSnapsh
 			entries[index].Approval = &current
 		}
 	}
-	scope := rowScope(*row)
-	_, roots, scopeErr := s.resolveScope(ctx, scope)
+	resolvedRow, roots, scopeErr := s.resolveSessionScope(ctx, client, *row)
+	*row = resolvedRow
 	var staged *AgentSessionRevert
 	contextRow := *row
 	// A staged revert already defines the next request surface even though Send has not committed
@@ -628,7 +658,7 @@ func (s *Service) Send(ctx context.Context, id, text string, images []AgentImage
 	if err != nil || row == nil {
 		return SendResult{}, errors.New("agent session not found")
 	}
-	if _, _, err := s.resolveScope(ctx, rowScope(*row)); err != nil {
+	if _, _, err := s.resolveSessionScope(ctx, client, *row); err != nil {
 		return SendResult{}, err
 	}
 	approvals, err := client.AgentApprovals.ListSession(ctx, id)
@@ -1131,11 +1161,12 @@ func (s *Service) executeRun(ctx context.Context, sessionID string, run queuedRu
 		s.finishRunDetached(sessionID, run.id, "turn/error", map[string]any{"error": message})
 		return
 	}
-	_, roots, err := s.resolveScope(ctx, rowScope(*row))
+	resolvedRow, roots, err := s.resolveSessionScope(ctx, client, *row)
 	if err != nil {
 		s.finishRunDetached(sessionID, run.id, "turn/error", map[string]any{"error": err.Error()})
 		return
 	}
+	*row = resolvedRow
 	events, err := client.AgentEvents.List(ctx, sessionID)
 	if err != nil {
 		s.finishRunDetached(sessionID, run.id, "turn/error", map[string]any{"error": err.Error()})
@@ -1558,9 +1589,17 @@ func (s *Service) resolveScope(ctx context.Context, scope AgentScope) (AgentScop
 	if err != nil {
 		return AgentScope{}, nil, err
 	}
-	paths, err := client.GamePaths.List(ctx)
+	gameRoots, err := s.loadGameRoots(ctx, client)
 	if err != nil {
 		return AgentScope{}, nil, err
+	}
+	return s.resolveScopeWithRoots(ctx, scope, gameRoots)
+}
+
+func (s *Service) loadGameRoots(ctx context.Context, client *db.Client) ([]SandboxRoot, error) {
+	paths, err := client.GamePaths.List(ctx)
+	if err != nil {
+		return nil, err
 	}
 	gameRoots := make([]SandboxRoot, 0, len(paths))
 	for _, path := range paths {
@@ -1581,6 +1620,14 @@ func (s *Service) resolveScope(ctx context.Context, scope AgentScope) (AgentScop
 			SandboxRoot{ID: rootID(identity, canonical), Name: path.Game, Path: canonical, Importer: importer},
 		)
 	}
+	return gameRoots, nil
+}
+
+func (s *Service) resolveScopeWithRoots(
+	ctx context.Context,
+	scope AgentScope,
+	gameRoots []SandboxRoot,
+) (AgentScope, []SandboxRoot, error) {
 	switch scope.Type {
 	case "global":
 		if len(gameRoots) == 0 {
@@ -1595,49 +1642,61 @@ func (s *Service) resolveScope(ctx context.Context, scope AgentScope) (AgentScop
 		}
 		return AgentScope{Type: "global"}, append(gameRoots, coreRoots...), nil
 	case "mod":
-		canonical, err := canonicalExistingDir(scope.ModPath)
-		if err != nil {
-			return AgentScope{}, nil, infra.AnnotateError(
-				fmt.Errorf("selected mod folder is unavailable: %w", err),
-				infra.Diagnostic{
-					Operation: "agent-session", Stage: "resolve-mod-folder",
-					Fields: map[string]any{"modPath": scope.ModPath, "modName": scope.ModName},
-				},
-			)
-		}
-		entry, err := entryPath(canonical)
-		if err != nil {
-			return AgentScope{}, nil, fmt.Errorf("resolve selected mod folder location %q: %w", scope.ModPath, err)
-		}
-		for _, gameRoot := range gameRoots {
-			physicalRoot, err := platform.FinalPath(gameRoot.Path)
-			if err != nil {
-				continue
-			}
-			if pathWithin(physicalRoot, entry) && !platform.SamePathFold(physicalRoot, entry) {
-				name := strings.TrimSpace(scope.ModName)
-				if name == "" {
-					name = modname.DisplayName(canonical)
-				}
-				validated := AgentScope{Type: "mod", ModPath: canonical, ModName: name}
-				// The rest of the game's Mods folder is there to compare against and to trace shared
-				// dependencies, so it joins read-only around the writable mod.
-				reference := gameRoot
-				reference.ReadOnly, reference.overridable = true, true
-				roots := []SandboxRoot{
-					{ID: rootID(name, canonical), Name: name, Path: canonical, Importer: gameRoot.Importer},
-					reference,
-				}
-				if core, ok := s.importerCoreRoot(ctx, gameRoot.Importer); ok {
-					roots = append(roots, core)
-				}
-				return validated, roots, nil
-			}
-		}
-		return AgentScope{}, nil, errors.New("selected mod folder is outside configured game Mods folders")
+		return s.resolveModInGameRoots(ctx, scope, gameRoots)
 	default:
 		return AgentScope{}, nil, fmt.Errorf("invalid agent scope %q", scope.Type)
 	}
+}
+
+func (s *Service) resolveModInGameRoots(
+	ctx context.Context,
+	scope AgentScope,
+	gameRoots []SandboxRoot,
+) (AgentScope, []SandboxRoot, error) {
+	canonical, err := canonicalExistingDir(scope.ModPath)
+	if err != nil {
+		return AgentScope{}, nil, infra.AnnotateError(
+			fmt.Errorf("selected mod folder is unavailable: %w", err),
+			infra.Diagnostic{
+				Operation: "agent-session", Stage: "resolve-mod-folder",
+				Fields: map[string]any{"modPath": scope.ModPath, "modName": scope.ModName},
+			},
+		)
+	}
+	entry, err := entryPath(canonical)
+	if err != nil {
+		return AgentScope{}, nil, fmt.Errorf("resolve selected mod folder location %q: %w", scope.ModPath, err)
+	}
+	for _, gameRoot := range gameRoots {
+		physicalRoot, err := platform.FinalPath(gameRoot.Path)
+		if err != nil {
+			continue
+		}
+		if pathWithin(physicalRoot, entry) && !platform.SamePathFold(physicalRoot, entry) {
+			name := strings.TrimSpace(scope.ModName)
+			if name == "" {
+				name = modname.DisplayName(canonical)
+			}
+			validated := AgentScope{Type: "mod", ModID: scope.ModID, ModPath: canonical, ModName: name}
+			// The rest of the game's Mods folder is there to compare against and to trace shared
+			// dependencies, so it joins read-only around the writable mod.
+			reference := gameRoot
+			reference.ReadOnly, reference.overridable = true, true
+			modRootID := rootID(name, canonical)
+			if validated.ModID != "" {
+				modRootID = rootID("mod", validated.ModID)
+			}
+			roots := []SandboxRoot{
+				{ID: modRootID, Name: name, Path: canonical, Importer: gameRoot.Importer},
+				reference,
+			}
+			if core, ok := s.importerCoreRoot(ctx, gameRoot.Importer); ok {
+				roots = append(roots, core)
+			}
+			return validated, roots, nil
+		}
+	}
+	return AgentScope{}, nil, errors.New("selected mod folder is outside configured game Mods folders")
 }
 
 // importerCoreRoot exposes the importer's Core folder, which holds the shared INI and shader
@@ -1993,7 +2052,7 @@ func (s *Service) appendRevertedTurn(
 }
 
 func rowScope(row db.AgentSessionRow) AgentScope {
-	scope := AgentScope{Type: row.ScopeType}
+	scope := AgentScope{Type: row.ScopeType, ModID: row.ModID}
 	if row.ModPath != nil {
 		scope.ModPath = *row.ModPath
 	}
