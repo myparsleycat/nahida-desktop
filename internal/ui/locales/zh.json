@@ -1386,6 +1386,7 @@
       "error_description_auth": "加载此内容需要登录 GameBanana。",
       "error_description_http": "GameBanana 返回了 HTTP {{status}}{{statusText}}。",
       "error_description_schema": "GameBanana 返回了非预期的 {{context}} 数据。",
+      "error_description_search_too_broad": "搜索范围过大，请输入更具体的关键词。",
       "game_overview_description": "查看所选游戏的概览和热门投稿。",
       "open_profile": "在网页中打开",
       "open_mod_url": {
@@ -1426,6 +1427,15 @@
       "mods": "模组",
       "mods_description": "分页浏览所选分类下的模组列表。",
       "search_mods": "搜索模组…",
+      "search_category_mods": "在当前分类中搜索模组…",
+      "search_results": "搜索结果",
+      "search_min_length": "请输入至少 2 个字符进行搜索。",
+      "search_order": {
+        "label": "搜索结果排序",
+        "best_match": "相关性",
+        "popularity": "热门",
+        "date": "最新"
+      },
       "mod_sort": {
         "label": "模组排序",
         "Generic_Newest": "最新",

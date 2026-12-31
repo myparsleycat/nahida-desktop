@@ -144,6 +144,11 @@ type CategoryProfile struct {
 	ProfileURL string `json:"_sProfileUrl"`
 }
 
+type CategoryMetadata struct {
+	Profile    CategoryProfile `json:"profile"`
+	Categories []Category      `json:"categories"`
+}
+
 type CategoryOverview struct {
 	Profile    CategoryProfile `json:"profile"`
 	Index      Feed            `json:"index"`

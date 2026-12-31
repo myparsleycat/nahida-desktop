@@ -2,10 +2,13 @@ package ui
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"image"
 	"image/png"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -13,8 +16,10 @@ import (
 
 	"github.com/myparsleycat/fairy"
 
+	"nahida.live/desktop/internal/gamebanana"
 	"nahida.live/desktop/internal/httpcache"
 	"nahida.live/desktop/internal/infra"
+	"nahida.live/desktop/internal/setting"
 )
 
 func TestParseGameBananaModURL(t *testing.T) {
@@ -204,6 +209,252 @@ func TestGameBananaImageCheckRejectsNonImageResponses(t *testing.T) {
 			err := gbImageCheck(tc.status, http.Header{"Content-Type": {tc.contentType}}, tc.body)
 			if (err == nil) != tc.ok {
 				t.Fatalf("gbImageCheck() error = %v, want success %v", err, tc.ok)
+			}
+		})
+	}
+}
+
+func TestGameBananaSearchStateTransitions(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	s := &Shell{
+		ctx:        ctx,
+		gameBanana: newGameBananaScreen(&gameBananaOperations{}),
+	}
+
+	s.gameBanana.modsPage = 4
+	s.gameBanana.pageEdits["category"] = "9"
+	s.gbSetModSearch("  furina  ")
+	if s.gameBanana.modSearchApplied != "" {
+		t.Fatalf("modSearchApplied changed before debounce/submit: %q", s.gameBanana.modSearchApplied)
+	}
+	s.gbSubmitModSearch()
+	if s.gameBanana.modSearchApplied != "furina" || s.gameBanana.modsPage != 1 {
+		t.Fatalf("after submit: applied=%q page=%d", s.gameBanana.modSearchApplied, s.gameBanana.modsPage)
+	}
+	if _, exists := s.gameBanana.pageEdits["category"]; exists {
+		t.Fatal("stale category page edit was not cleared on search")
+	}
+
+	s.gameBanana.modsPage = 3
+	s.gbSetModSearch("   ")
+	if s.gameBanana.modSearchApplied != "" || s.gameBanana.modsPage != 1 {
+		t.Fatalf("clearing category search did not reset immediately: applied=%q page=%d",
+			s.gameBanana.modSearchApplied, s.gameBanana.modsPage)
+	}
+
+	s.gameBanana.homeSearchPage = 5
+	s.gameBanana.pageEdits["home-search"] = "8"
+	s.gbSetHomeSearch("a")
+	s.gbSubmitHomeSearch()
+	if !s.gameBanana.homeSearchHint || s.gameBanana.homeSearchApplied != "" {
+		t.Fatalf("1-char home search: hint=%v applied=%q", s.gameBanana.homeSearchHint, s.gameBanana.homeSearchApplied)
+	}
+
+	s.gbSetHomeSearch("  hu tao ")
+	s.gbSubmitHomeSearch()
+	if s.gameBanana.homeSearchHint || s.gameBanana.homeSearchApplied != "hu tao" || s.gameBanana.homeSearchPage != 1 {
+		t.Fatalf("2+ char home search: hint=%v applied=%q page=%d",
+			s.gameBanana.homeSearchHint, s.gameBanana.homeSearchApplied, s.gameBanana.homeSearchPage)
+	}
+	if _, exists := s.gameBanana.pageEdits["home-search"]; exists {
+		t.Fatal("stale home-search page edit was not cleared on search")
+	}
+
+	s.gameBanana.homeSearchPage = 2
+	s.gbSetHomeSearch("")
+	if s.gameBanana.homeSearchApplied != "" || s.gameBanana.homeSearchPage != 1 || s.gameBanana.homeSearchHint {
+		t.Fatalf("clearing home search did not reset immediately: applied=%q page=%d hint=%v",
+			s.gameBanana.homeSearchApplied, s.gameBanana.homeSearchPage, s.gameBanana.homeSearchHint)
+	}
+
+	s.gameBanana.modSearch, s.gameBanana.modSearchApplied = "furina", "furina"
+	s.gameBanana.homeSearch, s.gameBanana.homeSearchApplied, s.gameBanana.homeSearchHint = "skin", "skin", true
+	s.gbSelectGame("sr")
+	if s.gameBanana.modSearch != "" || s.gameBanana.modSearchApplied != "" ||
+		s.gameBanana.homeSearch != "" || s.gameBanana.homeSearchApplied != "" || s.gameBanana.homeSearchHint {
+		t.Fatalf("gbSelectGame did not reset search state: %+v", s.gameBanana)
+	}
+}
+
+type gbFailedSearchTransport struct {
+	searches atomic.Int32
+}
+
+func (tr *gbFailedSearchTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	if r.URL.Path == "/apiv13/Util/Search/Results" {
+		tr.searches.Add(1)
+	}
+	return &http.Response{StatusCode: http.StatusBadRequest, Body: http.NoBody}, nil
+}
+
+func TestGameBananaFailedSearch(t *testing.T) {
+	var transport gbFailedSearchTransport
+	var output bytes.Buffer
+	client := infra.NewClientWithOptions(infra.ClientOptions{Transport: &transport, Status: infra.BackendOnline})
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	s := &Shell{
+		App: &App{deps: Deps{
+			GameBanana: gamebanana.NewWithOptions(gamebanana.Options{HTTP: client}),
+			Log:        infra.NewLogWithOptions(infra.LogOptions{Writer: &output, DisableFile: true}),
+		}},
+		ctx:        ctx,
+		gameBanana: newGameBananaScreen(&gameBananaOperations{}),
+	}
+	g := &s.gameBanana
+	const query = "private-search-text"
+	g.homeSearch = query
+	s.gbSubmitHomeSearch()
+
+	phase := 0
+	stop := context.AfterFunc(ctx, fairy.Quit)
+	defer stop()
+	err := fairy.Main(func() error {
+		view := func(*fairy.Cx) *fairy.El {
+			s.startGameBanana()
+			if g.overview.loading || g.homeSearchResults.loading || g.categoryMeta.loading || g.categoryMods.loading {
+				return fairy.Box()
+			}
+			switch phase {
+			case 0:
+				s.gbSubmitHomeSearch()
+			case 1:
+				s.gbSetHomeSearch("")
+				g.homeSearch = query
+				s.gbApplyHomeSearch()
+			case 2:
+				s.gbSelectCategory(18140, "Skins")
+				g.modSearch = query
+				s.gbSubmitModSearch()
+			case 3:
+				fairy.Quit()
+			}
+			phase++
+			s.startGameBanana()
+			return fairy.Box()
+		}
+		_, err := fairy.NewWindow(fairy.Options{Headless: true, Width: 24, Height: 24, View: view})
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ctx.Err() != nil || phase < 4 || transport.searches.Load() != 3 {
+		t.Errorf("phase %d, searches = %d, want initial search and two retries", phase, transport.searches.Load())
+	}
+	if strings.Contains(output.String(), query) {
+		t.Error("search text leaked into diagnostics")
+	}
+}
+
+func TestGameBananaRetryableSkipsClientErrors(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name      string
+		err       error
+		retryable bool
+	}{
+		{"short query", gamebanana.ErrSearchQueryTooShort, false},
+		{"broad query", gamebanana.ErrSearchTooBroad, false},
+		{"auth required", gamebanana.ErrAuthRequired, false},
+		{"schema error", errors.New("GAMEBANANA_SCHEMA_ERROR:mod_search:root: expected object"), false},
+		{"bad request", errors.New("GAMEBANANA_HTTP_ERROR:400:Bad Request"), false},
+		{"not found", errors.New("GAMEBANANA_HTTP_ERROR:404:Not Found"), false},
+		{"canceled", context.Canceled, false},
+		{"rate limit", errors.New("GAMEBANANA_HTTP_ERROR:429:Too Many Requests"), true},
+		{"server error", errors.New("GAMEBANANA_HTTP_ERROR:503:Service Unavailable"), true},
+		{"network error", errors.New("dial tcp: timeout"), true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got := gbRetryable(tc.err); got != tc.retryable {
+				t.Fatalf("gbRetryable(%v) = %v, want %v", tc.err, got, tc.retryable)
+			}
+		})
+	}
+}
+
+func TestGameBananaRestoreViewSyncsAppliedSearch(t *testing.T) {
+	t.Parallel()
+	settings, err := setting.Open(t.Context(), filepath.Join(t.TempDir(), "settings.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = settings.Close() })
+	raw := `{"state":{"selectedGame":"gi","selectedCategoryId":18140,"categoryBreadcrumbs":[{"id":18140,"name":"Skins"}],"modSearch":"  furina  ","homeSearch":"  hu tao  ","homeSearchOrder":"date","homeSearchPage":3,"modsPage":2},"version":1}`
+	if err := settings.SetRendererState(t.Context(), gbViewStateKey, &raw); err != nil {
+		t.Fatal(err)
+	}
+	s := &Shell{
+		App:        &App{deps: Deps{Settings: settings}},
+		gameBanana: newGameBananaScreen(&gameBananaOperations{}),
+	}
+	s.restoreGameBananaView(t.Context())
+	if s.gameBanana.modsPage != 1 {
+		t.Errorf("legacy category search restored page %d, want 1", s.gameBanana.modsPage)
+	}
+	if s.gameBanana.modSearchApplied != "furina" {
+		t.Fatalf("modSearchApplied = %q, want %q", s.gameBanana.modSearchApplied, "furina")
+	}
+	if s.gameBanana.homeSearchApplied != "hu tao" ||
+		s.gameBanana.homeSearchOrder != gamebanana.SearchOrderDate ||
+		s.gameBanana.homeSearchPage != 3 {
+		t.Fatalf("restored home search = applied:%q order:%q page:%d",
+			s.gameBanana.homeSearchApplied, s.gameBanana.homeSearchOrder, s.gameBanana.homeSearchPage)
+	}
+
+	short := `{"state":{"selectedGame":"gi","homeSearch":"a","homeSearchOrder":"invalid"},"version":1}`
+	if err := settings.SetRendererState(t.Context(), gbViewStateKey, &short); err != nil {
+		t.Fatal(err)
+	}
+	s2 := &Shell{
+		App:        &App{deps: Deps{Settings: settings}},
+		gameBanana: newGameBananaScreen(&gameBananaOperations{}),
+	}
+	s2.restoreGameBananaView(t.Context())
+	if s2.gameBanana.homeSearchApplied != "" || s2.gameBanana.homeSearchOrder != gamebanana.SearchOrderBestMatch {
+		t.Fatalf("short/invalid restored home search = applied:%q order:%q",
+			s2.gameBanana.homeSearchApplied, s2.gameBanana.homeSearchOrder)
+	}
+}
+
+func TestGameBananaSavedSearchPages(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, home, category string
+		homePage, modsPage   int
+	}{
+		{"unchanged", "  hu tao  ", "  furina  ", 3, 2},
+		{"home draft", "skin", "furina", 1, 2},
+		{"category draft", "hu tao", "outfit", 3, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			settings, err := setting.Open(t.Context(), filepath.Join(t.TempDir(), "settings.db"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = settings.Close() })
+			app := NewApp(Deps{Settings: settings, Events: NewEvents()}, "")
+			screen := &Shell{App: app, gameBanana: newGameBananaScreen(&gameBananaOperations{})}
+			g := &screen.gameBanana
+			g.homeSearch, g.homeSearchApplied, g.homeSearchPage = tc.home, "hu tao", 3
+			g.categoryID, g.modSearch, g.modSearchApplied, g.modsPage = 18140, tc.category, "furina", 2
+			screen.saveGameBananaView()
+			app.Close()
+
+			restored := &Shell{
+				App:        &App{deps: Deps{Settings: settings}},
+				gameBanana: newGameBananaScreen(&gameBananaOperations{}),
+			}
+			restored.restoreGameBananaView(t.Context())
+			got := &restored.gameBanana
+			if got.homeSearchApplied != strings.TrimSpace(tc.home) || got.homeSearchPage != tc.homePage ||
+				got.modSearchApplied != strings.TrimSpace(tc.category) || got.modsPage != tc.modsPage {
+				t.Errorf("restored home %q page %d, category %q page %d",
+					got.homeSearchApplied, got.homeSearchPage, got.modSearchApplied, got.modsPage)
 			}
 		})
 	}

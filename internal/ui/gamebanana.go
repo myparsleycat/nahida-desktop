@@ -23,6 +23,7 @@ import (
 const (
 	gbModsSortNewest     = "Generic_Newest"
 	gbCommentsPerPage    = 15
+	gbSearchDebounce     = 300 * time.Millisecond
 	gbImageFetchTimeout  = 30 * time.Second
 	gbImageMaxBytes      = 32 << 20
 	gbMaxVisiblePreviews = 8
@@ -43,28 +44,43 @@ type gbPosts struct {
 	Records  []gbPost
 }
 
+type gbQueryKey struct {
+	resource string
+	page     int
+	order    string
+	search   string
+}
+
 // gbQuery is one cached request. key identifies its inputs; a different key starts a new load and drops a
 // late answer to the old one. A new generation loads the same key again in the background, keeping what is
 // shown, as React Query refetched invalidated queries.
 type gbQuery[T any] struct {
-	key string
-	gen int
-	seq int
+	key    gbQueryKey
+	gen    int
+	seq    int
+	cancel context.CancelFunc
 	// loading is set while a load runs with nothing to show; a refetch of shown data leaves it unset.
 	loading bool
 	data    *T
 	err     error
 	// pages keeps earlier answers by key, shown at once while they load again, as React kept each page in its
 	// query cache.
-	pages map[string]*T
+	pages map[gbQueryKey]*T
 }
 
-func (q *gbQuery[T]) store(key string, data *T) {
+func (q *gbQuery[T]) store(key gbQueryKey, data *T) {
 	q.data, q.err = data, nil
 	if q.pages == nil || len(q.pages) >= gbQueryCacheSize {
-		q.pages = map[string]*T{}
+		q.pages = map[gbQueryKey]*T{}
 	}
 	q.pages[key] = data
+}
+
+func (q *gbQuery[T]) retryFailed() {
+	if q.err != nil && !q.loading {
+		q.key = gbQueryKey{}
+		q.err = nil
+	}
 }
 
 const (
@@ -92,27 +108,37 @@ type gameBananaScreen struct {
 
 	session gbQuery[gamebanana.SessionStatus]
 
-	game           string
-	categoryID     int
-	breadcrumbs    []gbCrumb
-	categorySearch string
-	mod            *gbSelection
-	subfeedPage    int
-	modsPage       int
-	modSearch      string
-	modsSort       string
-	modURLOpen     bool
-	modURL         string
-	modURLError    string
+	game              string
+	categoryID        int
+	breadcrumbs       []gbCrumb
+	categorySearch    string
+	mod               *gbSelection
+	subfeedPage       int
+	homeSearch        string
+	homeSearchApplied string
+	homeSearchSeq     int
+	homeSearchHint    bool
+	homeSearchOrder   string
+	homeSearchPage    int
+	modsPage          int
+	modSearch         string
+	modSearchApplied  string
+	modSearchSeq      int
+	modsSort          string
+	modURLOpen        bool
+	modURL            string
+	modURLError       string
 	// syncFromMod picks the game the mod screen shows the next time the screen builds.
 	syncFromMod bool
 	// savedView is the view as last stored in the renderer state.
 	savedView string
 
-	overview gbQuery[gamebanana.GameOverview]
-	subfeed  gbQuery[gamebanana.Feed]
-	category gbQuery[gamebanana.CategoryOverview]
-	modView  gbQuery[gbModOverview]
+	overview          gbQuery[gamebanana.GameOverview]
+	subfeed           gbQuery[gamebanana.Feed]
+	homeSearchResults gbQuery[gamebanana.Feed]
+	categoryMeta      gbQuery[gamebanana.CategoryMetadata]
+	categoryMods      gbQuery[gamebanana.Feed]
+	modView           gbQuery[gbModOverview]
 
 	commentSort  string
 	posts        []gbPosts
@@ -149,16 +175,21 @@ type gbLikeOverride struct {
 func newGameBananaScreen(operations *gameBananaOperations) gameBananaScreen {
 	return gameBananaScreen{
 		gameBananaOperations: operations,
-		subfeedPage:          1, modsPage: 1, modsSort: gbModsSortNewest, commentSort: "popular",
+		subfeedPage:          1, homeSearchPage: 1, homeSearchOrder: gamebanana.SearchOrderBestMatch,
+		modsPage: 1, modsSort: gbModsSortNewest, commentSort: "popular",
 		lightbox: -1, pageEdits: map[string]string{},
 	}
 }
 
 // gbLoad starts loading q when its key or the screen's generation changed. fetch runs off the UI thread.
-func gbLoad[T any](s *Shell, q *gbQuery[T], key string, operation string, fetch func(context.Context) (*T, error)) {
+func gbLoad[T any](s *Shell, q *gbQuery[T], key gbQueryKey, operation string, fetch func(context.Context) (*T, error)) {
 	gen := s.gameBanana.generation
 	if q.key == key && q.gen == gen {
 		return
+	}
+	if q.cancel != nil {
+		q.cancel()
+		q.cancel = nil
 	}
 	if q.key != key {
 		q.data, q.err = q.pages[key], nil
@@ -166,17 +197,22 @@ func gbLoad[T any](s *Shell, q *gbQuery[T], key string, operation string, fetch 
 	q.key, q.gen, q.loading = key, gen, q.data == nil
 	q.seq++
 	seq := q.seq
+	reqCtx, cancel := context.WithCancel(s.ctx)
+	q.cancel = cancel
 	go func() {
-		data, err := gbFetchRetrying(s.ctx, fetch)
+		defer cancel()
+		data, err := gbFetchRetrying(reqCtx, fetch)
 		if err != nil && !infra.IsCancellationError(err) {
 			err = infra.ReportError(s.deps.Log, err, "GameBanana", infra.Diagnostic{
-				Severity: infra.DiagnosticWarn, Operation: operation, Fields: map[string]any{"key": key},
+				Severity: infra.DiagnosticWarn, Operation: operation,
+				Fields: map[string]any{"resource": key.resource, "page": key.page, "order": key.order},
 			})
 		}
 		fairy.Go(func() {
 			if s.ctx.Err() != nil || q.seq != seq {
 				return
 			}
+			q.cancel = nil
 			q.loading = false
 			// A failed refetch keeps the answer already shown.
 			if err != nil {
@@ -209,20 +245,29 @@ func gbFetchRetrying[T any](ctx context.Context, fetch func(context.Context) (T,
 }
 
 func gbRetryable(err error) bool {
-	if infra.IsCancellationError(err) {
+	if infra.IsCancellationError(err) || errors.Is(err, gamebanana.ErrSearchQueryTooShort) ||
+		errors.Is(err, gamebanana.ErrSearchTooBroad) {
 		return false
 	}
 	message := strings.TrimSpace(err.Error())
 	return message != gamebanana.ErrAuthRequired.Error() && message != gamebanana.ErrAuthFailed.Error() &&
-		!strings.HasPrefix(message, "GAMEBANANA_SCHEMA_ERROR:")
+		!strings.HasPrefix(message, "GAMEBANANA_SCHEMA_ERROR:") &&
+		!strings.HasPrefix(message, "GAMEBANANA_HTTP_ERROR:400:") &&
+		!strings.HasPrefix(message, "GAMEBANANA_HTTP_ERROR:404:")
 }
 
 func (s *Shell) startGameBanana() {
 	g := &s.gameBanana
-	gbLoad(s, &g.session, "session", "session-status", func(ctx context.Context) (*gamebanana.SessionStatus, error) {
-		status, err := s.deps.GameBanana.GetSessionStatus(ctx)
-		return &status, err
-	})
+	gbLoad(
+		s,
+		&g.session,
+		gbQueryKey{resource: "session"},
+		"session-status",
+		func(ctx context.Context) (*gamebanana.SessionStatus, error) {
+			status, err := s.deps.GameBanana.GetSessionStatus(ctx)
+			return &status, err
+		},
+	)
 	games := s.deps.GameBanana.GetGameRegistry()
 	if len(games) == 0 {
 		return
@@ -242,36 +287,73 @@ func (s *Shell) startGameBanana() {
 	gbLoad(
 		s,
 		&g.overview,
-		strconv.Itoa(gameID),
+		gbQueryKey{resource: strconv.Itoa(gameID)},
 		"game-overview",
 		func(ctx context.Context) (*gamebanana.GameOverview, error) {
 			return s.deps.GameBanana.GetGameOverview(ctx, gameID)
 		},
 	)
-	page := g.subfeedPage
-	gbLoad(
-		s,
-		&g.subfeed,
-		fmt.Sprint(gameID, ":", page),
-		"game-subfeed",
-		func(ctx context.Context) (*gamebanana.Feed, error) {
-			return s.deps.GameBanana.GetGameSubfeed(ctx, gamebanana.GameSubfeedInput{GameID: gameID, Page: page})
-		},
-	)
+	if g.categoryID == 0 && g.mod == nil {
+		if query := g.homeSearchApplied; query != "" {
+			page, order := g.homeSearchPage, g.homeSearchOrder
+			gbLoad(
+				s,
+				&g.homeSearchResults,
+				gbQueryKey{resource: strconv.Itoa(gameID), page: page, order: order, search: query},
+				"game-search",
+				func(ctx context.Context) (*gamebanana.Feed, error) {
+					return s.deps.GameBanana.SearchMods(ctx, gamebanana.SearchModsInput{
+						GameID: gameID, Query: query, Order: order, Page: page,
+					})
+				},
+			)
+		} else {
+			page := g.subfeedPage
+			gbLoad(
+				s,
+				&g.subfeed,
+				gbQueryKey{resource: strconv.Itoa(gameID), page: page},
+				"game-subfeed",
+				func(ctx context.Context) (*gamebanana.Feed, error) {
+					return s.deps.GameBanana.GetGameSubfeed(
+						ctx,
+						gamebanana.GameSubfeedInput{GameID: gameID, Page: page},
+					)
+				},
+			)
+		}
+	}
 	if g.categoryID > 0 {
-		id, page, sort := g.categoryID, g.modsPage, g.modsSort
-		gbLoad(s, &g.category, fmt.Sprint(id, ":", page, ":", sort), "category-overview",
-			func(ctx context.Context) (*gamebanana.CategoryOverview, error) {
-				return s.deps.GameBanana.GetModCategoryOverview(ctx, gamebanana.ModCategoryOverviewInput{
-					CategoryID: id, Page: page, ModSort: sort,
+		id, page, sort, query := g.categoryID, g.modsPage, g.modsSort, g.modSearchApplied
+		gbLoad(s, &g.categoryMeta, gbQueryKey{resource: strconv.Itoa(id)}, "category-metadata",
+			func(ctx context.Context) (*gamebanana.CategoryMetadata, error) {
+				return s.deps.GameBanana.GetModCategoryMetadata(ctx, gamebanana.ModCategoryMetadataInput{
+					CategoryID: id,
 				})
 			})
+		gbLoad(
+			s,
+			&g.categoryMods,
+			gbQueryKey{resource: strconv.Itoa(id), page: page, order: sort, search: query},
+			"category-mods",
+			func(ctx context.Context) (*gamebanana.Feed, error) {
+				return s.deps.GameBanana.GetModIndex(ctx, gamebanana.ModIndexInput{
+					CategoryID: id, Page: page, Sort: sort, Name: query,
+				})
+			},
+		)
 	}
 	if g.mod != nil {
 		sel := *g.mod
-		gbLoad(s, &g.modView, sel.key(), "mod-overview", func(ctx context.Context) (*gbModOverview, error) {
-			return s.gbFetchModOverview(ctx, sel)
-		})
+		gbLoad(
+			s,
+			&g.modView,
+			gbQueryKey{resource: sel.key()},
+			"mod-overview",
+			func(ctx context.Context) (*gbModOverview, error) {
+				return s.gbFetchModOverview(ctx, sel)
+			},
+		)
 		s.gbLoadPosts(sel.key()+":"+g.commentSort, sel)
 	}
 }
@@ -382,7 +464,7 @@ func (s *App) gbRefetchMod(ctx context.Context, sel gbSelection) error {
 			g := &main.gameBanana
 			if g.mod != nil && *g.mod == sel {
 				q := &g.modView
-				q.key, q.gen, q.loading = sel.key(), g.generation, false
+				q.key, q.gen, q.loading = gbQueryKey{resource: sel.key()}, g.generation, false
 				q.seq++
 				q.store(q.key, data)
 			}
@@ -418,11 +500,106 @@ func (s *Shell) gameBananaKeyForModGame(games []gamebanana.GameRegistration) str
 	return ""
 }
 
+func (s *Shell) gbSetModSearch(text string) {
+	g := &s.gameBanana
+	g.modSearch = text
+	g.modSearchSeq++
+	if strings.TrimSpace(text) == "" {
+		s.gbApplyModSearch()
+		return
+	}
+	seq := g.modSearchSeq
+	time.AfterFunc(gbSearchDebounce, func() {
+		fairy.Go(func() {
+			if s.ctx.Err() == nil && s.gameBanana.modSearchSeq == seq {
+				s.gbApplyModSearch()
+			}
+		})
+	})
+}
+
+func (s *Shell) gbSubmitModSearch() {
+	s.gameBanana.modSearchSeq++
+	s.gameBanana.categoryMods.retryFailed()
+	s.gbApplyModSearch()
+}
+
+func (s *Shell) gbApplyModSearch() {
+	g := &s.gameBanana
+	query := strings.TrimSpace(g.modSearch)
+	if g.modSearchApplied == query {
+		return
+	}
+	g.modSearchApplied = query
+	g.modsPage = 1
+	delete(g.pageEdits, "category")
+}
+
+func (s *Shell) gbSetHomeSearch(text string) {
+	g := &s.gameBanana
+	g.homeSearch = text
+	g.homeSearchSeq++
+	g.homeSearchHint = false
+	if strings.TrimSpace(text) == "" {
+		s.gbApplyHomeSearch()
+		return
+	}
+	seq := g.homeSearchSeq
+	time.AfterFunc(gbSearchDebounce, func() {
+		fairy.Go(func() {
+			if s.ctx.Err() == nil && s.gameBanana.homeSearchSeq == seq {
+				s.gbApplyHomeSearch()
+			}
+		})
+	})
+}
+
+func (s *Shell) gbSubmitHomeSearch() {
+	s.gameBanana.homeSearchSeq++
+	s.gbApplyHomeSearch()
+}
+
+func (s *Shell) gbApplyHomeSearch() {
+	g := &s.gameBanana
+	query := strings.TrimSpace(g.homeSearch)
+	if query == "" {
+		g.homeSearchHint = false
+		if g.homeSearchApplied != "" {
+			g.homeSearchApplied = ""
+			g.homeSearchPage = 1
+			delete(g.pageEdits, "home-search")
+		}
+		return
+	}
+	if len([]rune(query)) < gamebanana.MinSearchQueryLength {
+		g.homeSearchHint = true
+		if g.homeSearchApplied != "" {
+			g.homeSearchApplied = ""
+			g.homeSearchPage = 1
+			delete(g.pageEdits, "home-search")
+		}
+		return
+	}
+	g.homeSearchHint = false
+	g.homeSearchResults.retryFailed()
+	if g.homeSearchApplied == query {
+		return
+	}
+	g.homeSearchApplied = query
+	g.homeSearchPage = 1
+	delete(g.pageEdits, "home-search")
+}
+
 func (s *Shell) gbSelectGame(key string) {
 	g := &s.gameBanana
 	g.game = key
 	g.categoryID, g.breadcrumbs, g.categorySearch, g.mod = 0, nil, "", nil
-	g.subfeedPage, g.modsPage, g.modSearch = 1, 1, ""
+	g.subfeedPage, g.modsPage = 1, 1
+	g.modSearch, g.modSearchApplied = "", ""
+	g.modSearchSeq++
+	g.homeSearch, g.homeSearchApplied, g.homeSearchHint, g.homeSearchPage = "", "", false, 1
+	g.homeSearchSeq++
+	clear(g.pageEdits)
 }
 
 func (s *Shell) gbSelectCategory(id int, name string) {
@@ -432,7 +609,10 @@ func (s *Shell) gbSelectCategory(id int, name string) {
 	} else {
 		g.breadcrumbs = append(g.breadcrumbs, gbCrumb{id, name})
 	}
-	g.categoryID, g.categorySearch, g.mod, g.modsPage, g.modSearch = id, "", nil, 1, ""
+	g.categoryID, g.categorySearch, g.mod, g.modsPage = id, "", nil, 1
+	g.modSearch, g.modSearchApplied = "", ""
+	g.modSearchSeq++
+	delete(g.pageEdits, "category")
 }
 
 func (s *Shell) gbSelectBreadcrumb(index int) {
@@ -442,13 +622,21 @@ func (s *Shell) gbSelectBreadcrumb(index int) {
 	}
 	g.breadcrumbs = g.breadcrumbs[:index+1]
 	g.categoryID = g.breadcrumbs[index].id
-	g.categorySearch, g.mod, g.modsPage, g.modSearch = "", nil, 1, ""
+	g.categorySearch, g.mod, g.modsPage = "", nil, 1
+	g.modSearch, g.modSearchApplied = "", ""
+	g.modSearchSeq++
+	delete(g.pageEdits, "category")
 }
 
 func (s *Shell) gbResetToGameHome() {
 	g := &s.gameBanana
 	g.categoryID, g.breadcrumbs, g.categorySearch, g.mod = 0, nil, "", nil
-	g.subfeedPage, g.modsPage, g.modSearch = 1, 1, ""
+	g.subfeedPage, g.modsPage = 1, 1
+	g.modSearch, g.modSearchApplied = "", ""
+	g.modSearchSeq++
+	g.homeSearch, g.homeSearchApplied, g.homeSearchHint, g.homeSearchPage = "", "", false, 1
+	g.homeSearchSeq++
+	clear(g.pageEdits)
 }
 
 func (s *Shell) gbSelectMod(id int, model string) {
@@ -884,6 +1072,8 @@ func gbErrorPresentation(err error) (string, string) {
 	switch {
 	case message == "":
 		return T("page.gamebanana.error_description_unknown"), ""
+	case errors.Is(err, gamebanana.ErrSearchTooBroad):
+		return T("page.gamebanana.error_description_search_too_broad"), ""
 	case message == gamebanana.ErrAuthRequired.Error() || message == gamebanana.ErrAuthFailed.Error():
 		return T("page.gamebanana.error_description_auth"), ""
 	case strings.HasPrefix(message, "GAMEBANANA_HTTP_ERROR:"):
