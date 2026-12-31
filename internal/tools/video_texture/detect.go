@@ -16,6 +16,7 @@ import (
 	"strings"
 
 	"nahida.live/desktop/internal/infra"
+	"nahida.live/desktop/internal/modini"
 	"nahida.live/desktop/internal/platform"
 	"nahida.live/desktop/internal/tools/frameswap"
 )
@@ -63,7 +64,7 @@ type candidateSlot struct {
 
 func loadMod(ctx context.Context, root string) (*frameswap.Mod, error) {
 	mod, err := frameswap.Load(ctx, root)
-	if errors.Is(err, frameswap.ErrUTF16) {
+	if errors.Is(err, modini.ErrUTF16) {
 		var pathErr *fs.PathError
 		if errors.As(err, &pathErr) {
 			return nil, infra.ContractError(ErrorUnsupportedINI + ":" + pathErr.Path)
@@ -193,8 +194,8 @@ func slotResources(
 	for index, branch := range group.Branches {
 		line := branch.Lines[slot.Position]
 		value := slot.Values[index]
-		_, rhs, ok := strings.Cut(line.Text, "=")
-		if !ok || strings.TrimSpace(rhs) != value || !frameswap.IsResourceToken(value) {
+		_, rhs, ok := modini.AssignmentParts(line.Text)
+		if !ok || rhs != value || !frameswap.IsResourceToken(value) {
 			return candidateSlot{}, ReasonSlotFormUnsupported, line.Text
 		}
 		resource := group.File.Resources[frameswap.ResourceKey(value)]
@@ -216,19 +217,18 @@ func slotResources(
 func textureResource(file *frameswap.File, r *frameswap.Resource) bool {
 	var filename, typ bool
 	for index := r.Section.Header + 1; index < r.Section.End; index++ {
-		line := frameswap.StatementText(file.Text.Lines[index])
-		if line == "" {
+		line := modini.ParseLine(file.Text.Lines[index])
+		if line.Text == "" {
 			continue
 		}
-		key, value, _ := strings.Cut(line, "=")
-		switch strings.ToLower(strings.TrimSpace(key)) {
+		switch strings.ToLower(line.Key) {
 		case "filename":
-			if filename || strings.TrimSpace(value) == "" {
+			if filename || line.Value == "" {
 				return false
 			}
 			filename = true
 		case "type":
-			if typ || !strings.EqualFold(strings.TrimSpace(value), "Texture2D") {
+			if typ || !strings.EqualFold(line.Value, "Texture2D") {
 				return false
 			}
 			typ = true

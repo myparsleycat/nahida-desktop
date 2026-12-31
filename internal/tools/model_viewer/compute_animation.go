@@ -15,6 +15,7 @@ import (
 
 	"github.com/samber/lo"
 
+	"nahida.live/desktop/internal/modini"
 	"nahida.live/desktop/internal/platform"
 )
 
@@ -31,7 +32,7 @@ var (
 	)
 	modelViewerPhaseExpressionRE = regexp.MustCompile(`(?i)^\$([\w.]+)(?:\s*([+-])\s*([\d.]+))?$`)
 	modelViewerStateBranchRE     = regexp.MustCompile(
-		`(?i)^(?:if|elif|else\s+if)\s+\$([\w.]+)\s*==\s*(-?\d+(?:\.\d+)?)\s*$`,
+		`(?i)^\$([\w.]+)\s*==\s*(-?\d+(?:\.\d+)?)\s*$`,
 	)
 	modelViewerShaderCommentRE = regexp.MustCompile(`(?s)/\*.*?\*/|//[^\r\n]*`)
 	modelViewerShapeWeightRE   = regexp.MustCompile(
@@ -661,8 +662,8 @@ func walkModelViewerCommandSections(
 		section := queue[0]
 		queue = queue[1:]
 		for _, raw := range section.Lines {
-			line := strings.TrimSpace(strings.SplitN(raw, ";", 2)[0])
-			left, right, ok := strings.Cut(line, "=")
+			line := modini.WithoutInlineComment(raw)
+			left, right, ok := modini.AssignmentParts(line)
 			if !ok {
 				continue
 			}
@@ -689,7 +690,7 @@ func collectModelViewerComputePasses(section modINISection) []modelViewerCompute
 	deltaParams := make(map[int]string)
 	var output []modelViewerComputePass
 	for _, raw := range section.Lines {
-		line := strings.TrimSpace(strings.SplitN(raw, ";", 2)[0])
+		line := modini.WithoutInlineComment(raw)
 		if match := modelViewerMergedDeltaBindRE.FindStringSubmatch(line); match != nil {
 			if register, err := strconv.Atoi(match[1]); err == nil && register >= modelViewerMergedDeltaFirstParam {
 				if match[2] == "" {
@@ -933,9 +934,9 @@ func findModelViewerAccumulatorLoop(
 		depth, guardDepth := 0, 0
 		wrap := 0.0
 		for _, raw := range section.Lines {
-			line := strings.TrimSpace(strings.SplitN(raw, ";", 2)[0])
-			lower := strings.ToLower(line)
-			if strings.HasPrefix(lower, "if ") {
+			line := modini.WithoutInlineComment(raw)
+			word, _ := modini.Control(line)
+			if word == modini.ControlIf {
 				depth++
 				if guardDepth == 0 {
 					if match := guardPattern.FindStringSubmatch(line); match != nil {
@@ -949,11 +950,10 @@ func findModelViewerAccumulatorLoop(
 
 			// Only a direct reset in this guard belongs to its loop; key bindings,
 			// nested conditions, and else branches must not supply the start value.
-			if guardDepth > 0 && depth == guardDepth && (lower == "endif" || lower == "else" ||
-				strings.HasPrefix(lower, "elif ") || strings.HasPrefix(lower, "else if ")) {
+			if guardDepth > 0 && depth == guardDepth && word != modini.ControlNone {
 				return wrap, 0
 			}
-			if lower == "endif" {
+			if word == modini.ControlEndif {
 				depth--
 				continue
 			}
@@ -1048,9 +1048,9 @@ func detectModelViewerGIMIShapePoseClips(
 	for _, lines := range modelViewerPoseFrameLogicLines(poseSection, sections) {
 		depth, rangeDepth := 0, 0
 		for _, raw := range lines {
-			line := strings.TrimSpace(strings.SplitN(raw, ";", 2)[0])
-			lower := strings.ToLower(line)
-			if strings.HasPrefix(lower, "if ") {
+			line := modini.WithoutInlineComment(raw)
+			word, _ := modini.Control(line)
+			if word == modini.ControlIf {
 				depth++
 				if !explicitRange {
 					if match := endPattern.FindStringSubmatch(line); match != nil {
@@ -1068,11 +1068,10 @@ func detectModelViewerGIMIShapePoseClips(
 
 			// A reset belongs to the selected loop guard, not a key binding,
 			// state-entry assignment, or the guard's else branch.
-			if rangeDepth > 0 && depth == rangeDepth && (lower == "endif" || lower == "else" ||
-				strings.HasPrefix(lower, "elif ") || strings.HasPrefix(lower, "else if ")) {
+			if rangeDepth > 0 && depth == rangeDepth && word != modini.ControlNone {
 				break
 			}
-			if lower == "endif" {
+			if word == modini.ControlEndif {
 				depth--
 				continue
 			}
@@ -1210,44 +1209,15 @@ func collectModelViewerStateRanges(
 ) map[string]modelViewerStateRange {
 	output := make(map[string]modelViewerStateRange)
 	assignmentRE := regexp.MustCompile(`(?i)^\$([\w.]+)\s*=\s*(-?\d+(?:\.\d+)?)\s*$`)
-	type branch struct{ parentVariable, parentValue, variable, value string }
 	for _, section := range sections {
 		if !strings.EqualFold(section.Header, "Present") {
 			continue
 		}
-		var stack []branch
+		var stack []modelViewerComputeBranchFrame
 		for _, raw := range section.Lines {
-			line := strings.TrimSpace(strings.SplitN(raw, ";", 2)[0])
-			lower := strings.ToLower(line)
-			switch {
-			case strings.HasPrefix(lower, "if "):
-				parentVariable, parentValue := "", ""
-				if len(stack) > 0 {
-					parentVariable, parentValue = stack[len(stack)-1].variable, stack[len(stack)-1].value
-				}
-				variable, value := parentVariable, parentValue
-				if match := modelViewerStateBranchRE.FindStringSubmatch(line); match != nil {
-					variable, value = modelViewerNormalizeKey(match[1]), match[2]
-				}
-				stack = append(
-					stack,
-					branch{parentVariable: parentVariable, parentValue: parentValue, variable: variable, value: value},
-				)
-				continue
-			case strings.HasPrefix(lower, "elif ") || strings.HasPrefix(lower, "else if "):
-				if len(stack) == 0 {
-					continue
-				}
-				current := &stack[len(stack)-1]
-				current.variable, current.value = current.parentVariable, current.parentValue
-				if match := modelViewerStateBranchRE.FindStringSubmatch(line); match != nil {
-					current.variable, current.value = modelViewerNormalizeKey(match[1]), match[2]
-				}
-				continue
-			case lower == "endif":
-				if len(stack) > 0 {
-					stack = stack[:len(stack)-1]
-				}
+			line := modini.WithoutInlineComment(raw)
+			if word, expression := modini.Control(line); word != modini.ControlNone {
+				stack = applyModelViewerComputeBranch(stack, word, expression)
 				continue
 			}
 			if len(stack) == 0 || stack[len(stack)-1].variable == "" {

@@ -170,9 +170,10 @@ func TestPersistWatcherResolvesNamespaceDeclarations(t *testing.T) {
 		{
 			name: "case insensitive namespace and bom",
 			files: map[string]string{
-				"Mods/Copy/mod.ini": "\uFEFF; header\r\nNaMeSpAcE = Creator\\Outfit ; original namespace\r\n[constants]\r\nglobal\tpersist\t$Toggle = 0\r\n",
+				"Mods/Copy/mod.ini": "\uFEFF; header\r\nNaMeSpAcE = Creator\\Outfit#1 ; original namespace\r\n" +
+					"[constants]\r\nglobal\tpersist\t$Toggle = 0\r\n",
 			},
-			state: `$\CREATOR\OUTFIT\toggle = 2`,
+			state: `$\CREATOR\OUTFIT#1\toggle = 2`,
 			want:  map[string]string{"Mods/Copy/mod.ini": "$Toggle = 2"},
 		},
 		{
@@ -483,7 +484,7 @@ func TestViewerRejectsReplacedModBeforeUserINISync(t *testing.T) {
 	if err := os.Rename(h.targetINIPath, h.targetINIPath+".old"); err != nil {
 		t.Fatal(err)
 	}
-	writePersistFixture(t, h, "Mods/Example/mod.ini", written.content)
+	writePersistFixture(t, h, "Mods/Example/mod.ini", written.doc.String())
 	importer := persistImporter{Key: "test", Folder: filepath.Dir(h.d3dxPath)}
 	if err := h.engine.saveViewerValues(importer, h.targetINIPath, written, updates); err == nil {
 		t.Fatal("viewer accepted a replacement mod")

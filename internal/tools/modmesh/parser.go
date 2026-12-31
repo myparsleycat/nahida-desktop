@@ -3,25 +3,20 @@
 package modmesh
 
 import (
-	"encoding/json"
+	"context"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
-	"sort"
 	"strings"
 
 	"nahida.live/desktop/internal/infra"
+	"nahida.live/desktop/internal/modini"
 	"nahida.live/desktop/internal/platform"
 )
 
-type Section struct {
-	Header string
-	Name   string
-	Lines  []string
-	Values map[string]string
-}
+type Section = modini.Section
 
 type BufferResource struct {
 	Name     string
@@ -31,12 +26,6 @@ type BufferResource struct {
 }
 
 var (
-	modINIHeaderRE  = regexp.MustCompile(`^\[([^\]]+)\]$`)
-	persistDeclRE   = regexp.MustCompile(`(?i)^(?:global\s+persist|persist\s+global)\s+\$`)
-	modINIMergedRE  = regexp.MustCompile(`(?i)^\s*;\s*(?:merged mods?|合并mod)\s*:\s*(.+)$`)
-	modINISectionRE = regexp.MustCompile(
-		`(?i)^(TextureOverride|ShaderOverride|Resource|Constants|Present|CommandList|CustomShader)(.*)$`,
-	)
 	modLOResourceRE  = regexp.MustCompile(`(?i)(?:_LOD$|_VB\d+_LOD)`)
 	positionCSNameRE = regexp.MustCompile(`(?i)position(?:\.\d+)?cs$`)
 	componentVB0RE   = regexp.MustCompile(`(?i)component\d+_vb0$`)
@@ -51,53 +40,47 @@ func LoadINIBundle(input string) (string, []Section, error) {
 }
 
 func LoadINIBundleWithSources(input string) (string, []Section, []string, error) {
-	iniPath, err := FindPrimaryINI(input)
+	iniPath, text, err := readPrimaryINI(input)
 	if err != nil {
 		return "", nil, nil, err
 	}
-	text, err := os.ReadFile(iniPath)
-	if err != nil {
-		return "", nil, nil, err
-	}
-	sections := parseINI(string(text))
+	sections := modini.RuntimeSections(text, iniPath)
 	sourcePaths := []string{iniPath}
 	base := filepath.Dir(iniPath)
-	refs := extractMergedINIRefs(string(text))
+	refs := modini.MergedPaths(text)
 	for _, ref := range refs {
 		refPath, resolveErr := resolveMergedINIRef(base, ref)
 		if resolveErr != nil || platform.SamePathFold(refPath, iniPath) {
 			continue
 		}
-		refText, readErr := os.ReadFile(refPath)
+		refText, readErr := modini.Read(context.Background(), refPath)
 		if readErr != nil {
 			return "", nil, nil, readErr
 		}
-		sections = append(sections, parseINI(string(refText))...)
+		sections = append(sections, modini.RuntimeSections(string(refText), refPath)...)
 		sourcePaths = append(sourcePaths, refPath)
 	}
 	return iniPath, sections, sourcePaths, nil
 }
 
-func FindPrimaryINI(input string) (string, error) {
+func readPrimaryINI(input string) (string, string, error) {
 	resolved, err := filepath.Abs(input)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	info, err := os.Stat(resolved)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	if info.Mode().IsRegular() {
-		return resolved, nil
+		raw, err := modini.Read(context.Background(), resolved)
+		return resolved, string(raw), err
 	}
 	if !info.IsDir() {
-		return "", fmt.Errorf("path is not a file or directory: %s", resolved)
+		return "", "", fmt.Errorf("path is not a file or directory: %s", resolved)
 	}
-	type candidate struct {
-		path  string
-		score int
-	}
-	var candidates []candidate
+	var bestPath, bestText string
+	var bestScore int
 	err = filepath.WalkDir(resolved, func(path string, entry os.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
@@ -112,145 +95,27 @@ func FindPrimaryINI(input string) (string, error) {
 			strings.HasPrefix(strings.ToLower(entry.Name()), "disabled") {
 			return nil
 		}
-		raw, readErr := os.ReadFile(path)
+		raw, readErr := modini.Read(context.Background(), path)
+		if errors.Is(readErr, modini.ErrUTF16) {
+			return nil
+		}
 		if readErr != nil {
 			return readErr
 		}
-		candidates = append(candidates, candidate{path: path, score: scoreModINI(path, string(raw))})
+		text := string(raw)
+		score := modini.PrimaryScore(path, text)
+		if bestPath == "" || score > bestScore || score == bestScore && path < bestPath {
+			bestPath, bestScore, bestText = path, score, text
+		}
 		return nil
 	})
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
-	if len(candidates) == 0 {
-		return "", infra.ContractError(fmt.Sprintf("No .ini found in %s", input))
+	if bestPath == "" {
+		return "", "", infra.ContractError(fmt.Sprintf("No .ini found in %s", input))
 	}
-	sort.Slice(candidates, func(i, j int) bool {
-		if candidates[i].score != candidates[j].score {
-			return candidates[i].score > candidates[j].score
-		}
-		return candidates[i].path < candidates[j].path
-	})
-	return candidates[0].path, nil
-}
-
-func scoreModINI(path, text string) int {
-	base := strings.ToLower(filepath.Base(path))
-	score := 0
-	overrideCount, resourceCount := 0, 0
-	if base == "merged.ini" {
-		score += 120
-	}
-	if strings.HasPrefix(base, "master") && strings.HasSuffix(base, ".ini") {
-		score += 140
-	}
-	if len(extractMergedINIRefs(text)) > 0 {
-		score += 80
-	}
-	for _, raw := range strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n") {
-		line := strings.TrimSpace(raw)
-		lower := strings.ToLower(line)
-		switch {
-		case strings.HasPrefix(lower, "namespace") && strings.Contains(line, "="):
-			score += 60
-		case persistDeclRE.MatchString(line):
-			score += 15
-		case lower == "type = cycle" || lower == "type=cycle":
-			score += 10
-		case strings.HasPrefix(lower, "[textureoverride"):
-			overrideCount++
-		case strings.HasPrefix(lower, "[resource"):
-			resourceCount++
-		}
-	}
-	score += min(overrideCount, 50) + min(resourceCount, 50)
-	if strings.Contains(strings.ToLower(text), "[keyhelp]") {
-		score -= 25
-	}
-	if strings.HasPrefix(base, "disabled") && len(extractMergedINIRefs(text)) == 0 {
-		score -= 10
-	}
-	return score
-}
-
-func parseINI(text string) []Section {
-	sections := make([]Section, 0)
-	current := -1
-	for _, raw := range strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n") {
-		line := strings.TrimSpace(strings.TrimSuffix(raw, "\r"))
-		if line == "" || strings.HasPrefix(line, ";") {
-			continue
-		}
-		if match := modINIHeaderRE.FindStringSubmatch(line); len(match) == 2 {
-			full := strings.TrimSpace(match[1])
-			header, name := full, full
-			if kind := modINISectionRE.FindStringSubmatch(full); len(kind) == 3 {
-				header, name = kind[1], kind[2]
-			}
-			sections = append(sections, Section{Header: header, Name: name, Values: make(map[string]string)})
-			current = len(sections) - 1
-			continue
-		}
-		if current < 0 {
-			continue
-		}
-		sections[current].Lines = append(sections[current].Lines, strings.TrimSpace(line))
-		if index := strings.Index(line, "="); index >= 0 {
-			sections[current].Values[strings.TrimSpace(line[:index])] = strings.TrimSpace(line[index+1:])
-		}
-	}
-	return sections
-}
-
-func extractMergedINIRefs(text string) []string {
-	var rawMatches []string
-	for _, raw := range strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n") {
-		trimmed := strings.TrimSpace(raw)
-		if strings.HasPrefix(trimmed, "[") && !strings.HasPrefix(trimmed, "[;") {
-			break
-		}
-		if match := modINIMergedRE.FindStringSubmatch(raw); len(match) == 2 {
-			rawMatches = append(rawMatches, strings.TrimSpace(match[1]))
-		}
-	}
-	var out []string
-	for _, raw := range rawMatches {
-		if strings.HasPrefix(raw, "[") && strings.HasSuffix(raw, "]") {
-			var list []string
-			if json.Unmarshal([]byte(raw), &list) == nil {
-				for _, entry := range list {
-					if entry = strings.TrimSpace(entry); entry != "" {
-						out = append(out, entry)
-					}
-				}
-				continue
-			}
-		}
-		if strings.HasPrefix(raw, `"`) && strings.HasSuffix(raw, `"`) {
-			var value string
-			if json.Unmarshal([]byte(raw), &value) == nil && strings.TrimSpace(value) != "" {
-				out = append(out, strings.TrimSpace(value))
-				continue
-			}
-		}
-		parts := strings.Split(raw, ",")
-		if len(parts) > 1 {
-			allINI := true
-			for i := range parts {
-				parts[i] = strings.Trim(strings.TrimSpace(parts[i]), `"'`)
-				allINI = allINI && strings.EqualFold(filepath.Ext(parts[i]), ".ini")
-			}
-			if allINI {
-				out = append(out, parts...)
-				continue
-			}
-		}
-		value := strings.Trim(strings.TrimSpace(raw), `"'`)
-		if value != "" {
-			out = append(out, value)
-		}
-	}
-	return out
+	return bestPath, bestText, nil
 }
 
 func resolveMergedINIRef(baseDir, entry string) (string, error) {

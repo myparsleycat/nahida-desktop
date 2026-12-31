@@ -3,6 +3,8 @@ package modelviewer
 import (
 	"strconv"
 	"strings"
+
+	"nahida.live/desktop/internal/modini"
 )
 
 // collectModelViewerMergedSkinStarts finds carriers of a merged skeleton, whose
@@ -18,9 +20,9 @@ func collectModelViewerMergedSkinStarts(
 		if !strings.EqualFold(section.Header, "CustomShader") {
 			continue
 		}
-		shaderPath := stripModelViewerQuotes(sectionValue(section.Lines, "cs"))
-		carrier := modelViewerResourceToken(sectionValue(section.Lines, "cs-t0"))
-		start, err := strconv.Atoi(sectionValue(section.Lines, "y1"))
+		shaderPath := stripModelViewerQuotes(modini.LastValue(section.Lines, "cs"))
+		carrier := modelViewerResourceToken(modini.LastValue(section.Lines, "cs-t0"))
+		start, err := strconv.Atoi(modini.LastValue(section.Lines, "y1"))
 		if shaderPath == "" || carrier == "" || err != nil || start <= 0 {
 			continue
 		}

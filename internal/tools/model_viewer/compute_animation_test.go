@@ -88,6 +88,9 @@ global persist $anime_state = 0
 if $anime_state == 0
   $start = 0
   $end = 2
+else
+  $start = 1
+  $end = 1
 endif
 run = CustomShaderShape
 run = CustomShaderPose

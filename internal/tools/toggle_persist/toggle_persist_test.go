@@ -10,12 +10,13 @@ import (
 	"testing"
 	"time"
 
+	"nahida.live/desktop/internal/modini"
 	"nahida.live/desktop/internal/platform"
 )
 
 func TestPersistModelViewerToggleStateOnlyUpdatesConstantsPersistVariables(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "mod.ini")
-	input := "[Constants]\r\nglobal persist $Toggle = 0\r\nglobal $Ignored = 1\r\n\r\n[Other]\r\nglobal persist $Toggle = 5\r\n"
+	input := "\ufeff[Constants] ; toggles\r\n\tglobal persist $Toggle=0\nglobal $Ignored = 1\r\n\r\n[Other]\r\nglobal persist $Toggle = 5"
 	if err := os.WriteFile(path, []byte(input), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -27,7 +28,7 @@ func TestPersistModelViewerToggleStateOnlyUpdatesConstantsPersistVariables(t *te
 	if !reflect.DeepEqual(result.UpdatedVariables, []string{"Toggle"}) {
 		t.Fatalf("updated variables = %#v", result.UpdatedVariables)
 	}
-	want := "[Constants]\r\nglobal persist $Toggle = 2\r\nglobal $Ignored = 1\r\n\r\n[Other]\r\nglobal persist $Toggle = 5\r\n"
+	want := "\ufeff[Constants] ; toggles\r\n\tglobal persist $Toggle=2\nglobal $Ignored = 1\r\n\r\n[Other]\r\nglobal persist $Toggle = 5"
 	raw, err := os.ReadFile(path)
 	if err != nil || string(raw) != want {
 		t.Fatalf("updated INI = %q, %v; want %q", raw, err, want)
@@ -79,7 +80,7 @@ func TestPersistModelViewerToggleStateRepairsWithoutViewerState(t *testing.T) {
 func TestParsePersistTargetsReadsDeclarationVariants(t *testing.T) {
 	content := "[Constants]\npersist global $Reversed = 1\nglobal persist $Plain = 0\nglobal $Local = 0\n" +
 		"global persis $Typo = 0\n"
-	targets, _ := parsePersistTargets(content, "")
+	targets, _ := parsePersistTargets(modini.ParseString(content), "")
 	got := map[string]bool{}
 	for _, target := range targets {
 		got[target.varName] = target.persistent
@@ -91,14 +92,14 @@ func TestParsePersistTargetsReadsDeclarationVariants(t *testing.T) {
 }
 
 func TestFingerprintIgnoresWhatASaveRewrites(t *testing.T) {
-	want := fingerprintTogglePersistINI("[Constants]\nglobal persist $Toggle = 2\n")
+	want := fingerprintTogglePersistINI(modini.ParseString("[Constants]\nglobal persist $Toggle = 2\n"))
 	for _, input := range []string{
 		"[Constants]\npersist global $Toggle = 0\n",
 		"[Constants]\nglobal persis $Toggle = 1\n",
 		"[Constants]\n  persist global $Toggle=0\n",
 		"[Constants]\nglobal persist $Toggle\n",
 	} {
-		if got := fingerprintTogglePersistINI(input); got != want {
+		if got := fingerprintTogglePersistINI(modini.ParseString(input)); got != want {
 			t.Fatalf("fingerprint of %q differs from the rewritten declaration", input)
 		}
 	}
@@ -247,7 +248,7 @@ func TestTogglePersistRevalidatesAMatchingLearnedProfileBeforeSuppressingWrites(
 		"version": 1,
 		"files": map[string]any{
 			"mod.ini": map[string]any{
-				"fingerprint": fingerprintTogglePersistINI(string(target)),
+				"fingerprint": fingerprintTogglePersistINI(modini.Parse(target)),
 				"variables": map[string]any{
 					"phase": map[string]any{
 						"name": "Phase", "medianIntervalMs": 2000, "learnedAt": "1970-01-01T00:00:00.000Z",

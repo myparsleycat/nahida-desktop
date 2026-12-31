@@ -11,6 +11,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"nahida.live/desktop/internal/modini"
 	"nahida.live/desktop/internal/platform"
 )
 
@@ -149,16 +150,16 @@ func matchModelViewerProfile(
 			continue
 		}
 		if component, ok := trimModelViewerOverrideSuffix(section.Name, "Blend"); ok {
-			vb1 := modelViewerSectionValue(section, "vb1")
-			if strings.EqualFold(modelViewerSectionValue(section, "checktextureoverride"), "ib") &&
-				strings.EqualFold(modelViewerSectionValue(section, "vb0"), "Resource"+component+"Position") &&
+			vb1 := section.Value("vb1")
+			if strings.EqualFold(section.Value("checktextureoverride"), "ib") &&
+				strings.EqualFold(section.Value("vb0"), "Resource"+component+"Position") &&
 				strings.EqualFold(vb1, "Resource"+component+"Texcoord") &&
-				strings.EqualFold(modelViewerSectionValue(section, "vb2"), "Resource"+component+"Blend") {
+				strings.EqualFold(section.Value("vb2"), "Resource"+component+"Blend") {
 				return modelViewerZZMIProfile, true
 			}
 			if strings.EqualFold(vb1, "Resource"+component+"Blend") &&
-				strings.EqualFold(modelViewerSectionValue(section, "handling"), "skip") &&
-				modelViewerSectionValue(section, "vb2") == "" {
+				strings.EqualFold(section.Value("handling"), "skip") &&
+				section.Value("vb2") == "" {
 				separateBlend = true
 			}
 		}
@@ -192,65 +193,57 @@ func isModelViewerASCII(value string) bool {
 	return true
 }
 
-// parseModelViewerINI is the Go equivalent of Electron's parseIniText. It is
-// intentionally separate from parseModINI because the latter is shared by
-// unrelated tools and has different comment and duplicate-section semantics.
+// The viewer combines repeated sections and accepts trailing annotations
+// except on key bindings, where a semicolon may itself be the bound key.
 func parseModelViewerINI(text, iniPath string) modelViewerParsedINI {
 	parsed := modelViewerParsedINI{Lines: make(map[string][]modelViewerINILine)}
-	sectionIndexes := make(map[string]int)
-	current := ""
-	text = strings.TrimPrefix(text, "\ufeff")
-	for index, raw := range strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n") {
-		line := strings.TrimSpace(strings.TrimSuffix(raw, "\r"))
-		if line == "" || strings.HasPrefix(line, ";") {
-			continue
-		}
-		lhs := line
-		if eq := strings.Index(lhs, "="); eq >= 0 {
-			lhs = lhs[:eq]
-		}
-		lhs = strings.ToLower(strings.TrimSpace(lhs))
-		if lhs != "key" && lhs != "back" {
-			if comment := strings.Index(line, ";"); comment >= 0 {
-				line = strings.TrimSpace(line[:comment])
+	indexes := make(map[string]int)
+	var current string
+	var section *modINISection
+	preamble := true
+	for index, line := range modini.Entries(text) {
+		if line.Kind == modini.Header {
+			preamble = false
+			current = line.Name
+			section = nil
+			if current == "" {
+				continue
 			}
-		}
-		if line == "" {
-			continue
-		}
-		if strings.HasPrefix(line, "[") && strings.HasSuffix(line, "]") {
-			current = strings.TrimSpace(line[1 : len(line)-1])
-			if _, exists := sectionIndexes[current]; !exists {
+			at, exists := indexes[current]
+			if !exists {
 				header, name := current, current
-				if match := modINISectionRE.FindStringSubmatch(current); len(match) == 3 {
-					header, name = match[1], match[2]
+				switch prefix := modini.SectionPrefix(current); strings.ToLower(prefix) {
+				case "textureoverride", "shaderoverride", "resource", "commandlist", "customshader", "filter":
+					header, name = prefix, current[len(prefix):]
+				default:
+					if strings.EqualFold(current, "Constants") || strings.EqualFold(current, "Present") {
+						name = ""
+					}
 				}
-				sectionIndexes[current] = len(parsed.Sections)
-				parsed.Sections = append(parsed.Sections, modINISection{
-					Header: header,
-					Name:   name,
-					Values: make(map[string]string),
-				})
+				at = len(parsed.Sections)
+				indexes[current] = at
+				parsed.Sections = append(parsed.Sections, modINISection{Header: header, Name: name})
 			}
+			section = &parsed.Sections[at]
 			continue
 		}
-		if current == "" {
-			if lhs == "namespace" {
-				_, value, _ := strings.Cut(line, "=")
-				parsed.Namespace = strings.TrimSpace(value)
-			}
+		if preamble && strings.EqualFold(line.Key, "namespace") {
+			parsed.Namespace = modini.WithoutInlineComment(line.Value)
+		}
+		if section == nil {
 			continue
 		}
-		sectionIndex := sectionIndexes[current]
-		section := &parsed.Sections[sectionIndex]
-		section.Lines = append(section.Lines, line)
+		if !strings.EqualFold(line.Key, "key") && !strings.EqualFold(line.Key, "back") {
+			if code := modini.WithoutInlineComment(line.Text); code != line.Text {
+				line = modini.ParseLine(code)
+			}
+		}
+		section.Lines = append(section.Lines, line.Text)
 		parsed.Lines[current] = append(parsed.Lines[current], modelViewerINILine{
-			Text: line, INIPath: iniPath, LineNo: index + 1, Section: current,
+			Text: line.Text, INIPath: iniPath, LineNo: index + 1, Section: current,
 		})
-		if eq := strings.Index(line, "="); eq >= 0 {
-			key := strings.TrimSpace(line[:eq])
-			value := stripModelViewerQuotes(strings.TrimSpace(line[eq+1:]))
-			section.Values[key] = value
+		if line.Kind == modini.Assignment {
+			section.SetValue(line.Key, stripModelViewerQuotes(line.Value))
 		}
 	}
 	return parsed
@@ -456,11 +449,10 @@ func modelViewerScopeToken(scopeIndex int, name string) string {
 // values from them, as parseModelViewerINI derives them.
 func setModelViewerSectionLines(section *modINISection, lines []string) {
 	section.Lines = lines
-	section.Values = make(map[string]string, len(lines))
+	section.Values = nil
 	for _, line := range lines {
-		if eq := strings.Index(line, "="); eq >= 0 {
-			key := strings.TrimSpace(line[:eq])
-			section.Values[key] = stripModelViewerQuotes(strings.TrimSpace(line[eq+1:]))
+		if key, value, ok := modini.AssignmentParts(line); ok {
+			section.SetValue(key, stripModelViewerQuotes(value))
 		}
 	}
 }
@@ -475,34 +467,15 @@ func rebaseModelViewerResources(sections []modINISection, iniPath, folder string
 		if !strings.EqualFold(section.Header, "Resource") {
 			continue
 		}
-		filename := modelViewerSectionValue(*section, "filename")
+		filename := section.Value("filename")
 		if filename == "" {
 			continue
 		}
 		rebased := filepath.Clean(
 			filepath.Join(relativeDir, filepath.FromSlash(strings.ReplaceAll(filename, `\`, "/"))),
 		)
-		setModelViewerSectionValue(section, "filename", rebased)
+		section.SetValue("filename", rebased)
 	}
-}
-
-func modelViewerSectionValue(section modINISection, key string) string {
-	for candidate, value := range section.Values {
-		if strings.EqualFold(candidate, key) {
-			return value
-		}
-	}
-	return ""
-}
-
-func setModelViewerSectionValue(section *modINISection, key, value string) {
-	for candidate := range section.Values {
-		if strings.EqualFold(candidate, key) {
-			section.Values[candidate] = value
-			return
-		}
-	}
-	section.Values[key] = value
 }
 
 func stripModelViewerQuotes(value string) string {

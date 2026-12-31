@@ -14,6 +14,7 @@ import (
 
 	"nahida.live/desktop/internal/diskio"
 	"nahida.live/desktop/internal/infra"
+	"nahida.live/desktop/internal/modini"
 	"nahida.live/desktop/internal/modname"
 	"nahida.live/desktop/internal/platform"
 )
@@ -256,8 +257,8 @@ func (x *XXMI) StartDiagnostics(ctx context.Context, importer string, options Di
 	// session whose end restores the values the file had.
 	stage = "write-ini"
 	iniSupport := migotoINISupport(cfg, "")
-	err = x.writeImporterINI(ctx, key, cfg.ImporterFolder, func(data []byte) (*iniDocument, bool, error) {
-		doc := parseINI(data)
+	err = x.writeImporterINI(ctx, key, cfg.ImporterFolder, func(data []byte) (*modini.Document, bool, error) {
+		doc := modini.Parse(data)
 		// A session stored before an option was restored has not read that option's value yet, which the
 		// session has not set either.
 		current := currentDiagnosticsOptions(doc)
@@ -640,7 +641,7 @@ func (x *XXMI) diagnosticsFolder() (string, error) {
 }
 
 // currentDiagnosticsOptions reads the values of diagnosticsRestoredOptions the file sets.
-func currentDiagnosticsOptions(doc *iniDocument) map[string]*string {
+func currentDiagnosticsOptions(doc *modini.Document) map[string]*string {
 	values := make(map[string]*string, len(diagnosticsRestoredOptions))
 	for _, restored := range diagnosticsRestoredOptions {
 		if value, ok := doc.Option(restored.section, restored.option); ok {
@@ -654,7 +655,7 @@ func currentDiagnosticsOptions(doc *iniDocument) map[string]*string {
 
 // applyDiagnosticsINI writes the session's logging options. The log is unbuffered so a crash does not lose
 // its end, and the crash handler writes a minidump. logLevel is whether the DLL reads log_level.
-func applyDiagnosticsINI(doc *iniDocument, record diagnosticsRecord, logLevel bool) {
+func applyDiagnosticsINI(doc *modini.Document, record diagnosticsRecord, logLevel bool) {
 	if logLevel {
 		doc.SetOption("Logging", "log_level", string(record.Level), true)
 	} else {
@@ -691,7 +692,7 @@ func applyDiagnosticsINI(doc *iniDocument, record diagnosticsRecord, logLevel bo
 }
 
 // restoreDiagnosticsOption puts back the value the file had, or leaves an option the session never read alone.
-func restoreDiagnosticsOption(doc *iniDocument, section, option string, restore map[string]*string) {
+func restoreDiagnosticsOption(doc *modini.Document, section, option string, restore map[string]*string) {
 	value, read := restore[option]
 	if !read {
 		return

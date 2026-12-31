@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"nahida.live/desktop/internal/meshfmt"
+	"nahida.live/desktop/internal/modini"
 )
 
 // modelViewerMidpointPairMode blends from the low endpoint below a weight of 0.5
@@ -67,7 +68,7 @@ func collectModelViewerShapeKeys(inputFiles *modFiles,
 	}
 	var output []modelViewerShapeKey
 	for _, shader := range sections {
-		shaderPath := sectionValue(shader.Lines, "cs")
+		shaderPath := modini.LastValue(shader.Lines, "cs")
 		if !strings.EqualFold(shader.Header, "CustomShader") ||
 			!strings.EqualFold(filepath.Base(shaderPath), "shapekey.hlsl") {
 			continue

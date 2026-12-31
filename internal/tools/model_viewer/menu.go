@@ -8,6 +8,8 @@ import (
 	"strings"
 
 	"github.com/samber/lo"
+
+	"nahida.live/desktop/internal/modini"
 )
 
 type ModelViewerSlider struct {
@@ -61,7 +63,7 @@ func collectModelViewerSlotBindings(sections []modINISection, defaults map[strin
 	for _, section := range sections {
 		if strings.HasPrefix(modelViewerNormalizeKey(section.Header), "key") {
 			keyIndex++
-			if !strings.EqualFold(modelViewerSectionValue(section, "type"), "cycle") {
+			if !strings.EqualFold(section.Value("type"), "cycle") {
 				continue
 			}
 			for _, line := range section.Lines {
@@ -178,7 +180,7 @@ func collectModelViewerKeyListBindings(
 	var visit func(block []string)
 	visit = func(block []string) {
 		for index := 0; index < len(block); index++ {
-			if strings.HasPrefix(strings.ToLower(block[index]), "if ") {
+			if word, _ := modini.Control(block[index]); word == modini.ControlIf {
 				branches, end, ok := splitModelViewerDirectConditional(block, index)
 				if !ok {
 					return
@@ -214,7 +216,7 @@ func collectModelViewerKeyListBindings(
 			if strings.HasPrefix(modelViewerNormalizeKey(section.Header), "key") &&
 				modelViewerOverlayIsClickKey(cleanModelViewerOverlayLines(section.Lines)) == clicked {
 				start := len(steps)
-				visit(flattener.lists[modelViewerNormalizeKey(sectionValue(section.Lines, "run"))])
+				visit(flattener.lists[modelViewerNormalizeKey(modini.LastValue(section.Lines, "run"))])
 				for index := start; index < len(steps); index++ {
 					steps[index].clicked = clicked
 				}
@@ -268,7 +270,7 @@ func (f *modelViewerEffectFlattener) keyBindings(
 	f.emptyKeyLists = make(map[string]bool)
 	for _, section := range sections {
 		if !strings.HasPrefix(modelViewerNormalizeKey(section.Header), "key") ||
-			modelViewerSectionValue(section, "type") != "" {
+			section.Value("type") != "" {
 			continue
 		}
 		f.remaining = maxModelViewerDirectRunExpansions
@@ -349,7 +351,7 @@ func (f *modelViewerEffectFlattener) flatten(lines []string, guard ModelViewerDN
 	var effects []ModelViewerMenuEffect
 	for index := 0; index < len(lines); index++ {
 		line := lines[index]
-		if strings.HasPrefix(strings.ToLower(line), "if ") {
+		if word, _ := modini.Control(line); word == modini.ControlIf {
 			if f.emptyKeyLists != nil {
 				return nil, false
 			}
@@ -363,7 +365,7 @@ func (f *modelViewerEffectFlattener) flatten(lines []string, guard ModelViewerDN
 			}
 			effects = append(effects, nested...)
 			index = end
-		} else if key, value, ok := strings.Cut(line, "="); ok && strings.EqualFold(strings.TrimSpace(key), "run") {
+		} else if key, value, ok := modini.AssignmentParts(line); ok && strings.EqualFold(key, "run") {
 			target := modelViewerNormalizeKey(value)
 			list, known := f.lists[target]
 			if !known && strings.HasPrefix(target, "commandlist") {
@@ -568,7 +570,7 @@ func modelViewerStepDispatchBindings(
 	seen map[string]bool,
 ) ([]modelViewerSlotBinding, bool) {
 	for index := 0; index < len(lines); index++ {
-		if !strings.HasPrefix(strings.ToLower(lines[index]), "if ") {
+		if word, _ := modini.Control(lines[index]); word != modini.ControlIf {
 			continue
 		}
 		branches, end, ok := splitModelViewerDirectConditional(lines, index)
@@ -636,12 +638,12 @@ func parseModelViewerStepBranches(
 	for _, branch := range ordered {
 		depth := 0
 		for _, line := range branch.lines {
-			lower := strings.ToLower(line)
+			word, _ := modini.Control(line)
 			switch {
-			case strings.HasPrefix(lower, "if "):
+			case word == modini.ControlIf:
 				depth++
 				continue
-			case lower == "endif":
+			case word == modini.ControlEndif:
 				depth--
 				continue
 			case depth > 0:
@@ -694,7 +696,7 @@ func collectModelViewerWrapBindings(
 	labels := make(map[string]string)
 	for _, section := range sections {
 		if strings.HasPrefix(modelViewerNormalizeKey(section.Header), "key") && len(section.Header) > 3 {
-			if run := modelViewerNormalizeKey(sectionValue(section.Lines, "run")); run != "" && labels[run] == "" {
+			if run := modelViewerNormalizeKey(modini.LastValue(section.Lines, "run")); run != "" && labels[run] == "" {
 				labels[run] = section.Header[3:]
 			}
 		}
@@ -706,7 +708,7 @@ func collectModelViewerWrapBindings(
 		}
 		lines := make([]string, len(section.Lines))
 		for index, line := range section.Lines {
-			lines[index] = strings.TrimSpace(strings.SplitN(line, ";", 2)[0])
+			lines[index] = modini.WithoutInlineComment(line)
 		}
 		for index, line := range lines {
 			assignment := modelViewerMenuAssignRE.FindStringSubmatch(line)
@@ -767,11 +769,11 @@ func parseModelViewerWrapBound(lines []string, variable string, defaults map[str
 
 	depth := 0
 	for _, line := range lines[1:] {
-		lower := strings.ToLower(line)
+		word, _ := modini.Control(line)
 		switch {
-		case strings.HasPrefix(lower, "if "):
+		case word == modini.ControlIf:
 			depth++
-		case lower == "endif":
+		case word == modini.ControlEndif:
 			if depth == 0 {
 				return 0, false
 			}
@@ -790,13 +792,13 @@ func parseModelViewerWrapBound(lines []string, variable string, defaults map[str
 func splitModelViewerMenuSlotBranches(lines []string) []modelViewerMenuSlotBranch {
 	cleaned := make([]string, len(lines))
 	for index, line := range lines {
-		cleaned[index] = strings.TrimSpace(strings.SplitN(line, ";", 2)[0])
+		cleaned[index] = modini.WithoutInlineComment(line)
 	}
 	var scan func([]string, int) []modelViewerMenuSlotBranch
 	scan = func(block []string, depth int) []modelViewerMenuSlotBranch {
 		var found []modelViewerMenuSlotBranch
 		for index := 0; index < len(block); index++ {
-			if !strings.HasPrefix(strings.ToLower(block[index]), "if ") {
+			if word, _ := modini.Control(block[index]); word != modini.ControlIf {
 				continue
 			}
 			branches, end, ok := splitModelViewerDirectConditional(block, index)
@@ -874,12 +876,12 @@ func parseModelViewerMenuBranch(lines []string) (string, []any, []ModelViewerMen
 	inWrapElse := false
 	for _, raw := range lines {
 		line := strings.TrimSpace(raw)
-		lower := strings.ToLower(line)
-		if strings.HasPrefix(lower, "if ") {
-			stack = append(stack, frame{guard: parseModelViewerMenuGuard(strings.TrimSpace(line[3:])), branches: 1})
+		switch word, expression := modini.Control(line); word {
+		case modini.ControlNone:
+		case modini.ControlIf:
+			stack = append(stack, frame{guard: parseModelViewerMenuGuard(expression), branches: 1})
 			continue
-		}
-		if lower == "endif" {
+		case modini.ControlEndif:
 			if len(stack) > 0 {
 				stack = stack[:len(stack)-1]
 			}
@@ -887,19 +889,14 @@ func parseModelViewerMenuBranch(lines []string) (string, []any, []ModelViewerMen
 				wrap, inWrapElse = nil, false
 			}
 			continue
-		}
-		if lower == "else" || strings.HasPrefix(lower, "elif ") || strings.HasPrefix(lower, "else if ") {
-			inWrapElse = wrap != nil && len(stack) == wrap.depth && lower == "else"
+		case modini.ControlElif, modini.ControlElse:
+			inWrapElse = wrap != nil && len(stack) == wrap.depth && word == modini.ControlElse
 			if len(stack) > 0 {
 				current := &stack[len(stack)-1]
-				if lower == "else" {
+				if word == modini.ControlElse {
 					current.guard = negateModelViewerMenuGuard(current.guard)
 				} else {
-					offset := 5
-					if strings.HasPrefix(lower, "else if ") {
-						offset = 8
-					}
-					current.guard = parseModelViewerMenuGuard(strings.TrimSpace(line[offset:]))
+					current.guard = parseModelViewerMenuGuard(expression)
 				}
 				current.branches++
 			}
@@ -1058,17 +1055,17 @@ func parseModelViewerArrowButton(lines []string) (string, []any, bool) {
 		return "", nil, false
 	}
 	for index, line := range lines {
-		lower := strings.ToLower(strings.TrimSpace(line))
-		if !strings.HasPrefix(lower, "if ") {
+		word, expression := modini.Control(line)
+		if word != modini.ControlIf {
 			continue
 		}
-		guard := parseModelViewerMenuGuard(strings.TrimSpace(line)[3:])
+		guard := parseModelViewerMenuGuard(expression)
 		if guard == nil || guard.variable != variable || direction == "-" && guard.op != "<" && guard.op != "<=" ||
 			direction == "+" && guard.op != ">" && guard.op != ">=" {
 			continue
 		}
 		for _, later := range lines[index+1:] {
-			if strings.EqualFold(strings.TrimSpace(later), "endif") {
+			if word, _ := modini.Control(later); word == modini.ControlEndif {
 				break
 			}
 			assignment := modelViewerMenuAssignRE.FindStringSubmatch(strings.TrimSpace(later))

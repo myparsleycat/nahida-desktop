@@ -10,7 +10,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -131,17 +130,12 @@ type Options struct {
 	Capabilities func(ctx context.Context, importer string) (Capabilities, error)
 }
 
-type runtimeSpec struct {
-	Spec
-	namespace *regexp.Regexp
-}
-
-func (s runtimeSpec) supports(importer string) bool {
+func (s Spec) supports(importer string) bool {
 	return slices.ContainsFunc(s.Importers, func(name string) bool { return strings.EqualFold(name, importer) })
 }
 
 // variant selects the runtime's variant for the capabilities.
-func (s runtimeSpec) variant(caps Capabilities) string {
+func (s Spec) variant(caps Capabilities) string {
 	for _, variant := range s.Variants {
 		if variant.Requires(caps) {
 			return variant.Name
@@ -152,7 +146,7 @@ func (s runtimeSpec) variant(caps Capabilities) string {
 
 // selection is a runtime with the variant chosen for one importer.
 type selection struct {
-	runtimeSpec
+	Spec
 	variant string
 }
 
@@ -162,7 +156,7 @@ type Manager struct {
 	mod          ModToggler
 	trash        func(string) error
 	capabilities func(ctx context.Context, importer string) (Capabilities, error)
-	specs        []runtimeSpec
+	specs        []Spec
 	// mu keeps management actions out while a feature writes into a runtime.
 	mu sync.Mutex
 	// writeFile is replaced in tests to cut an install short.
@@ -195,12 +189,7 @@ func New(opts Options) *Manager {
 				panic(fmt.Sprintf("mod runtime %s: two specs for importer %s", spec.Name, importer))
 			}
 		}
-		manager.specs = append(manager.specs, runtimeSpec{
-			Spec: spec,
-			namespace: regexp.MustCompile(
-				`(?im)^[ \t]*namespace[ \t]*=[ \t]*` + regexp.QuoteMeta(spec.Namespace) + `[ \t]*\r?$`,
-			),
-		})
+		manager.specs = append(manager.specs, spec)
 	}
 	return manager
 }
@@ -210,7 +199,7 @@ func (m *Manager) UseClient(client *db.Client) { m.games = client.GamePaths }
 // Supports reports whether the importer has any runtime. Unlike List, it does
 // not scan the Mods folder.
 func (m *Manager) Supports(importer string) bool {
-	return slices.ContainsFunc(m.specs, func(spec runtimeSpec) bool { return spec.supports(importer) })
+	return slices.ContainsFunc(m.specs, func(spec Spec) bool { return spec.supports(importer) })
 }
 
 // List reports every runtime the importer can use, in its game's Mods folder.
@@ -310,7 +299,7 @@ func (m *Manager) SetSettings(
 		importer,
 		name,
 		func(sc *scope, modsRoot string, sel selection) (Status, error) {
-			normalized, err := normalizeSettings(sel.runtimeSpec, values)
+			normalized, err := normalizeSettings(sel.Spec, values)
 			if err != nil {
 				return Status{}, infra.ContractError(ErrorInvalid + ":" + err.Error())
 			}
@@ -573,8 +562,8 @@ func (m *Manager) prepared(sc *scope, modsRoot string, sel selection) (Status, e
 
 // resolve picks the runtime's variant from what the importer's d3d11.dll can
 // run. Without a capabilities source every importer gets the base variant.
-func (m *Manager) resolve(ctx context.Context, importer string, spec runtimeSpec) (selection, error) {
-	sel := selection{runtimeSpec: spec, variant: VariantBase}
+func (m *Manager) resolve(ctx context.Context, importer string, spec Spec) (selection, error) {
+	sel := selection{Spec: spec, variant: VariantBase}
 	if m.capabilities == nil || len(spec.Variants) == 0 {
 		return sel, nil
 	}
@@ -601,13 +590,13 @@ func (m *Manager) report(sc *scope, operation string, err error) error {
 	})
 }
 
-func (m *Manager) spec(name, importer string) (runtimeSpec, bool) {
+func (m *Manager) spec(name, importer string) (Spec, bool) {
 	for _, spec := range m.specs {
 		if spec.Name == name && spec.supports(importer) {
 			return spec, true
 		}
 	}
-	return runtimeSpec{}, false
+	return Spec{}, false
 }
 
 func (m *Manager) modsRoot(ctx context.Context, importer string) (string, error) {

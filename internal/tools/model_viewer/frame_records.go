@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"nahida.live/desktop/internal/modini"
 	"nahida.live/desktop/internal/platform"
 	"nahida.live/desktop/internal/tools/frameswap"
 )
@@ -69,8 +70,7 @@ func recordShaderClocks(sections []modINISection) (map[string]string, map[string
 			continue
 		}
 		walkModelViewerBranchLines(s.Lines, func(line string, clauses []modelViewerConditionClause) {
-			line, _, _ = strings.Cut(line, ";")
-			left, right, ok := strings.Cut(line, "=")
+			left, right, ok := modini.AssignmentParts(modini.WithoutInlineComment(line))
 			key := strings.ToLower(modelViewerAssignmentTarget(left))
 			if !ok || !strings.HasPrefix(key, "$") {
 				return
@@ -85,7 +85,7 @@ func recordShaderClocks(sections []modINISection) (map[string]string, map[string
 					return
 				}
 			}
-			expressions[key] = recordExpression{value: strings.TrimSpace(right), clauses: clauses}
+			expressions[key] = recordExpression{value: right, clauses: clauses}
 		})
 		visit(s, "", func(name, phase string) {
 			if cmd, ok := commands[name]; ok {
@@ -99,7 +99,7 @@ func recordShaderClocks(sections []modINISection) (map[string]string, map[string
 }
 
 func recordFrameRemaps(sections []modINISection) map[string]*frameswap.Clock {
-	var text frameswap.Text
+	var text modini.Document
 	for _, s := range sections {
 		if strings.EqualFold(s.Header, "Constants") || strings.EqualFold(s.Header, "Present") {
 			text.Lines = append(text.Lines, "["+s.Header+"]")
@@ -385,7 +385,7 @@ func detectRecordAnimations(inputFiles *modFiles,
 		if expressions[phase].value == "" {
 			continue
 		}
-		shader, ok := readModelViewerComputeShader(inputFiles, root, dir, modelViewerSectionValue(s, "cs"))
+		shader, ok := readModelViewerComputeShader(inputFiles, root, dir, s.Value("cs"))
 		if !ok {
 			continue
 		}

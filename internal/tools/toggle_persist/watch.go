@@ -18,6 +18,7 @@ import (
 
 	"nahida.live/desktop/internal/appdata"
 	"nahida.live/desktop/internal/infra"
+	"nahida.live/desktop/internal/modini"
 	"nahida.live/desktop/internal/platform"
 	"nahida.live/desktop/internal/watcher"
 )
@@ -172,7 +173,7 @@ func (e *persistEngine) Start(
 		}
 		values := map[string]savedAssignment{}
 		if !missing {
-			values = parseD3dxUserINI(string(raw), info).values
+			values = parseD3dxUserINI(modini.Parse(raw), info).values
 			e.restoreHistory(importer, values)
 		}
 		_ = e.workMu.Acquire(context.Background(), 1)
@@ -211,7 +212,7 @@ func (e *persistEngine) handleD3dxUserINIChange(importer persistImporter, iniPat
 		e.logError("Error handling d3dx_user.ini change: "+err.Error(), err)
 		return
 	}
-	newParsed := parseD3dxUserINI(string(raw), info)
+	newParsed := parseD3dxUserINI(modini.Parse(raw), info)
 	previous := e.cached[importer]
 	if maps.EqualFunc(previous, newParsed.values, func(a, b savedAssignment) bool {
 		return a.Value == b.Value && a.Position == b.Position
@@ -678,29 +679,16 @@ func (e *persistEngine) addLog(level, message string) {
 	}
 }
 
-func parseD3dxUserINI(content string, info os.FileInfo) parsedD3dx {
+func parseD3dxUserINI(doc *modini.Document, info os.FileInfo) parsedD3dx {
 	result := parsedD3dx{values: map[string]savedAssignment{}}
-	inConstants := false
-	for _, line := range strings.Split(strings.ReplaceAll(content, "\r\n", "\n"), "\n") {
-		trimmed := strings.TrimSpace(strings.TrimPrefix(line, "\uFEFF"))
-		if trimmed == "" || strings.HasPrefix(trimmed, ";") {
+	for _, line := range constantEntries(doc) {
+		if !strings.HasPrefix(line.Key, "$") {
 			continue
 		}
-		if strings.HasPrefix(trimmed, "[") {
-			inConstants = strings.EqualFold(trimmed, "[Constants]")
-			continue
-		}
-		if !inConstants || !strings.HasPrefix(trimmed, "$") {
-			continue
-		}
-		parts := strings.SplitN(trimmed, "=", 2)
-		if len(parts) < 2 {
-			continue
-		}
-		key := strings.ToLower(strings.TrimSpace(parts[0]))
+		key := strings.ToLower(line.Key)
 		result.order = append(result.order, key)
 		result.values[key] = savedAssignment{
-			Value:     strings.TrimSpace(parts[1]),
+			Value:     line.Value,
 			Position:  len(result.order),
 			ChangedAt: info.ModTime(),
 		}

@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"nahida.live/desktop/internal/modini"
 )
 
 const (
@@ -585,7 +587,7 @@ func buildModelViewerBoolAliases(sections []modINISection, domains map[string][]
 	rawDefinitions := make(map[string]string)
 	for _, section := range sections {
 		for _, raw := range section.Lines {
-			line := strings.TrimSpace(strings.SplitN(raw, ";", 2)[0])
+			line := modini.WithoutInlineComment(raw)
 			match := modelViewerAliasRE.FindStringSubmatch(line)
 			if match == nil || !strings.Contains(match[2], "==") && !strings.Contains(match[2], "!=") {
 				continue

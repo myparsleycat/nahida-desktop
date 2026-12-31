@@ -15,6 +15,7 @@ import (
 	"github.com/samber/lo"
 
 	"nahida.live/desktop/internal/infra"
+	"nahida.live/desktop/internal/modini"
 	"nahida.live/desktop/internal/modname"
 	"nahida.live/desktop/internal/platform"
 )
@@ -646,7 +647,7 @@ func firstUnresolvedModelViewerPositionResource(scans []modelViewerGeometryScan)
 				continue
 			}
 			for _, raw := range section.Lines {
-				left, right, ok := strings.Cut(strings.TrimSpace(strings.SplitN(raw, ";", 2)[0]), "=")
+				left, right, ok := modini.AssignmentParts(modini.WithoutInlineComment(raw))
 				if !ok || !strings.EqualFold(strings.TrimSpace(left), "vb0") {
 					continue
 				}

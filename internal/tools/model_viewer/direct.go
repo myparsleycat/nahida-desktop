@@ -18,6 +18,7 @@ import (
 	"github.com/samber/lo"
 
 	"nahida.live/desktop/internal/infra"
+	"nahida.live/desktop/internal/modini"
 	"nahida.live/desktop/internal/platform"
 )
 
@@ -667,7 +668,7 @@ func modelViewerShaderInputResources(sections []modINISection) map[string]bool {
 	indexBuffers := make(map[string]bool)
 	for _, section := range sections {
 		for _, raw := range section.Lines {
-			left, right, ok := strings.Cut(strings.TrimSpace(strings.SplitN(raw, ";", 2)[0]), "=")
+			left, right, ok := modini.AssignmentParts(modini.WithoutInlineComment(raw))
 			resource := modelViewerResourceToken(right)
 			if !ok || resource == "" {
 				continue

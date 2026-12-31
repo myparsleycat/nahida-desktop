@@ -280,20 +280,11 @@ func readININamespace(path string) (string, error) {
 
 	// Dropping the zero bytes of a UTF-16 head leaves its ASCII text, which is all a
 	// library namespace contains.
-	if bytes.HasPrefix(head, []byte{0xff, 0xfe}) || bytes.HasPrefix(head, []byte{0xfe, 0xff}) {
+	if modini.IsUTF16(head) {
 		head = bytes.ReplaceAll(head[2:], []byte{0}, nil)
 	}
-	head = bytes.TrimPrefix(head, []byte{0xef, 0xbb, 0xbf})
-	for line := range strings.Lines(string(head)) {
-		line = strings.TrimSpace(line)
-		if strings.HasPrefix(line, "[") {
-			break
-		}
-		if namespace, ok := modini.Namespace(line); ok {
-			return namespace, nil
-		}
-	}
-	return "", nil
+	namespace, _ := modini.Parse(head).Namespace()
+	return strings.TrimSpace(modini.Code(namespace)), nil
 }
 
 // libraryDisabledPath reports whether a folder below root carries the DISABLED prefix.

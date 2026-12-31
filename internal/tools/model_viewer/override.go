@@ -3,8 +3,11 @@ package modelviewer
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
+
+	"nahida.live/desktop/internal/modini"
 )
 
 type modelViewerConditionClause struct {
@@ -26,11 +29,6 @@ type modelViewerDrawBinding struct {
 	IBResourceName string
 	OverrideHash   string
 	Draws          []modelViewerDrawInstruction
-}
-
-type modelViewerBranchFrame struct {
-	active  []modelViewerConditionClause
-	inverse []modelViewerConditionClause
 }
 
 var modelViewerDefaultVariableRE = regexp.MustCompile(
@@ -100,7 +98,7 @@ func collectModelViewerDrawBindings(sections []modINISection, variables map[stri
 				modelViewerDrawBinding{
 					SectionName:    section.Name,
 					IBResourceName: group[0].IBResourceName,
-					OverrideHash:   modelViewerSectionValue(section, "hash"),
+					OverrideHash:   section.Value("hash"),
 					Draws:          group,
 				},
 			)
@@ -124,96 +122,42 @@ func collectModelViewerDrawContext(
 	visited = cloneModelViewerVisited(visited)
 	visited[name] = true
 	var instructions []modelViewerDrawInstruction
-	var stack []modelViewerBranchFrame
 	currentIB := inheritedIB
-	activeConditions := func() []modelViewerConditionClause {
-		out := append([]modelViewerConditionClause(nil), inherited...)
-		for _, frame := range stack {
-			out = append(out, frame.active...)
+	walkModelViewerBranchLines(section.Lines, func(line string, clauses []modelViewerConditionClause) {
+		key, value, ok := modini.AssignmentParts(line)
+		if !ok {
+			return
 		}
-		return out
-	}
-	for _, raw := range section.Lines {
-		line := strings.TrimSpace(raw)
-		lower := strings.ToLower(line)
+		if nested := modelViewerNestedSectionName(key, value); nested != "" {
+			if nestedSection, ok := sectionLookup[modelViewerNormalizeKey(nested)]; ok {
+				draws, nextIB := collectModelViewerDrawContext(
+					nestedSection,
+					variables,
+					sectionLookup,
+					slices.Concat(inherited, clauses),
+					currentIB,
+					visited,
+				)
+				instructions = append(instructions, draws...)
+				if nextIB != "" {
+					currentIB = nextIB
+				}
+			}
+			return
+		}
 		switch {
-		case strings.HasPrefix(lower, "if "):
-			expression := strings.TrimSpace(line[3:])
-			stack = append(
-				stack,
-				modelViewerBranchFrame{
-					active:  []modelViewerConditionClause{{Expression: expression, Expected: true}},
-					inverse: []modelViewerConditionClause{{Expression: expression, Expected: false}},
-				},
-			)
-			continue
-		case strings.HasPrefix(lower, "elif "), strings.HasPrefix(lower, "else if "):
-			expression := strings.TrimSpace(line[5:])
-			if strings.HasPrefix(lower, "else if ") {
-				expression = strings.TrimSpace(line[8:])
+		case modelViewerNormalizeKey(key) == "ib":
+			currentIB = modelViewerTrimResourcePrefix(value)
+		case strings.EqualFold(key, "drawindexed") || strings.EqualFold(key, "drawindexedinstanced"):
+			draw, ok := parseModelViewerDrawIndexed(key, value, variables, nil)
+			if !ok || draw.Auto {
+				return
 			}
-			previous := modelViewerBranchFrame{}
-			if len(stack) > 0 {
-				previous = stack[len(stack)-1]
-				stack = stack[:len(stack)-1]
-			}
-			active := append(
-				append([]modelViewerConditionClause(nil), previous.inverse...),
-				modelViewerConditionClause{Expression: expression, Expected: true},
-			)
-			inverse := append(
-				append([]modelViewerConditionClause(nil), previous.inverse...),
-				modelViewerConditionClause{Expression: expression, Expected: false},
-			)
-			stack = append(stack, modelViewerBranchFrame{active: active, inverse: inverse})
-			continue
-		case lower == "else":
-			if len(stack) > 0 {
-				previous := stack[len(stack)-1]
-				stack[len(stack)-1] = modelViewerBranchFrame{active: previous.inverse}
-			}
-			continue
-		case lower == "endif":
-			if len(stack) > 0 {
-				stack = stack[:len(stack)-1]
-			}
-			continue
+			draw.IBResourceName = currentIB
+			draw.Conditions = slices.Concat(inherited, clauses)
+			instructions = append(instructions, draw)
 		}
-		key, value, assignment := strings.Cut(line, "=")
-		if assignment {
-			key, value = strings.TrimSpace(key), strings.TrimSpace(value)
-			if nested := modelViewerNestedSectionName(key, value); nested != "" {
-				if nestedSection, ok := sectionLookup[modelViewerNormalizeKey(nested)]; ok {
-					draws, nextIB := collectModelViewerDrawContext(
-						nestedSection,
-						variables,
-						sectionLookup,
-						activeConditions(),
-						currentIB,
-						visited,
-					)
-					instructions = append(instructions, draws...)
-					if nextIB != "" {
-						currentIB = nextIB
-					}
-				}
-				continue
-			}
-			if modelViewerNormalizeKey(key) == "ib" {
-				currentIB = modelViewerTrimResourcePrefix(value)
-				continue
-			}
-			if strings.EqualFold(key, "drawindexed") || strings.EqualFold(key, "drawindexedinstanced") {
-				draw, ok := parseModelViewerDrawIndexed(key, value, variables, nil)
-				if !ok || draw.Auto {
-					continue
-				}
-				draw.IBResourceName = currentIB
-				draw.Conditions = activeConditions()
-				instructions = append(instructions, draw)
-			}
-		}
-	}
+	})
 	return instructions, currentIB
 }
 

@@ -20,6 +20,7 @@ import (
 	"nahida.live/desktop/internal/db"
 	"nahida.live/desktop/internal/elevated"
 	"nahida.live/desktop/internal/infra"
+	"nahida.live/desktop/internal/modini"
 	"nahida.live/desktop/internal/platform"
 	"nahida.live/desktop/internal/xxmi/inject"
 )
@@ -679,7 +680,7 @@ func TestAPMIManualLaunchUsesJapaneseExecutable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	doc := parseINI(updated)
+	doc := modini.Parse(updated)
 	if target, _ := doc.Option("Loader", "target"); target != process {
 		t.Fatalf("INI target = %q; want %s", target, process)
 	}

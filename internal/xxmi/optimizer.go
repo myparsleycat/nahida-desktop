@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"nahida.live/desktop/internal/infra"
+	"nahida.live/desktop/internal/modini"
 	"nahida.live/desktop/internal/xxmi/optimizer"
 )
 
@@ -61,21 +62,17 @@ func (x *XXMI) optimizeMods(
 
 func iniOptimizerExclusions(data []byte) []string {
 	patterns := []string{}
-	section := ""
-	for _, line := range strings.Split(string(data), "\n") {
-		line = strings.TrimSpace(strings.TrimPrefix(line, "\ufeff"))
-		if strings.HasPrefix(line, "[") && strings.HasSuffix(line, "]") {
-			section = strings.ToLower(strings.TrimSpace(strings.Trim(line, "[]")))
+	inInclude := false
+	for _, line := range modini.Entries(string(data)) {
+		if line.Kind == modini.Header {
+			inInclude = strings.EqualFold(line.Name, "Include")
 			continue
 		}
-		if section != "include" || strings.HasPrefix(line, ";") || strings.HasPrefix(line, "#") {
+		if !inInclude || !strings.EqualFold(line.Key, "exclude_recursive") {
 			continue
 		}
-		key, value, ok := strings.Cut(line, "=")
-		if ok && strings.EqualFold(strings.TrimSpace(key), "exclude_recursive") {
-			if pattern := strings.TrimSpace(strings.SplitN(value, ";", 2)[0]); pattern != "" {
-				patterns = append(patterns, pattern)
-			}
+		if pattern := modini.WithoutInlineComment(line.Value); pattern != "" {
+			patterns = append(patterns, pattern)
 		}
 	}
 	if len(patterns) == 0 {

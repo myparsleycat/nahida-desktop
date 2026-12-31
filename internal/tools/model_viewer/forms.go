@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"nahida.live/desktop/internal/modini"
 	"nahida.live/desktop/internal/modname"
 	"nahida.live/desktop/internal/platform"
 )
@@ -118,9 +119,9 @@ func (p *modelViewerPreparedGeometry) hasZZMIAlternateForms(folder string) bool 
 				continue
 			}
 			detectsDraw := slices.ContainsFunc(section.Lines, func(line string) bool {
-				target, value, found := strings.Cut(line, "=")
-				return found && modelViewerDNFBareRE.MatchString(strings.TrimSpace(target)) &&
-					equalModelViewerDNFValues(strings.TrimSpace(value), "1")
+				target, value, found := modini.AssignmentParts(line)
+				return found && modelViewerDNFBareRE.MatchString(target) &&
+					equalModelViewerDNFValues(value, "1")
 			})
 			if sectionHasIBOrDraw(section) || detectsDraw {
 				rootMatches[match.hash] = append(rootMatches[match.hash], match)

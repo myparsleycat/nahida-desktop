@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"nahida.live/desktop/internal/infra"
+	"nahida.live/desktop/internal/modini"
 )
 
 func (e *persistEngine) saveViewerValues(
@@ -16,7 +17,7 @@ func (e *persistEngine) saveViewerValues(
 	written persistWrite,
 	updates map[string]string,
 ) error {
-	keys := userKeys(importer.Folder, path, written.content)
+	keys := userKeys(importer.Folder, path, written.doc)
 	userPath := filepath.Join(importer.Folder, "d3dx_user.ini")
 	user, userInfo, err := readPersistINI(userPath)
 	if errors.Is(err, os.ErrNotExist) {
@@ -25,7 +26,8 @@ func (e *persistEngine) saveViewerValues(
 	if err != nil {
 		return err
 	}
-	saved := parseD3dxUserINI(string(user), userInfo)
+	doc := modini.Parse(user)
+	saved := parseD3dxUserINI(doc, userInfo)
 	values := make(map[string]string)
 	for name, value := range updates {
 		if parseFiniteNumber(value) == nil {
@@ -57,7 +59,7 @@ func (e *persistEngine) saveViewerValues(
 		return err
 	}
 	defer func() { _ = guard.Close() }()
-	if _, err := writeUserINI(userPath, user, userInfo, values); err != nil {
+	if _, err := writeUserINI(userPath, doc, userInfo, values); err != nil {
 		return err
 	}
 	cached := e.cached[importer]
@@ -85,43 +87,27 @@ func updateUserINI(path string, values map[string]string) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	return writeUserINI(path, raw, info, values)
+	return writeUserINI(path, modini.Parse(raw), info, values)
 }
 
-func writeUserINI(path string, raw []byte, info os.FileInfo, values map[string]string) (int, error) {
-	content := string(raw)
-	lineEnding := "\n"
-	if strings.Contains(content, "\r\n") {
-		lineEnding = "\r\n"
-	}
-	lines := strings.Split(strings.ReplaceAll(content, "\r\n", "\n"), "\n")
-	inConstants := false
+func writeUserINI(path string, doc *modini.Document, info os.FileInfo, values map[string]string) (int, error) {
 	changed := 0
-	for index, line := range lines {
-		trimmed := strings.TrimSpace(strings.TrimPrefix(line, "\uFEFF"))
-		if strings.HasPrefix(trimmed, "[") {
-			inConstants = strings.EqualFold(trimmed, "[Constants]")
+	for index, line := range constantEntries(doc) {
+		if !strings.HasPrefix(line.Key, "$") {
 			continue
 		}
-		if !inConstants || !strings.HasPrefix(trimmed, "$") {
+		next, ok := values[strings.ToLower(line.Key)]
+		if !ok || line.Value == strings.TrimSpace(next) {
 			continue
 		}
-		keyPart, current, found := strings.Cut(line, "=")
-		if !found {
-			continue
-		}
-		next, ok := values[strings.ToLower(strings.TrimSpace(strings.TrimPrefix(keyPart, "\uFEFF")))]
-		if !ok || strings.TrimSpace(current) == strings.TrimSpace(next) {
-			continue
-		}
-		lines[index] = strings.TrimRight(keyPart, " \t") + " = " + strings.TrimSpace(next)
+		doc.SetLine(index, modini.LineIndent(doc.Lines[index])+line.Key+" = "+strings.TrimSpace(next))
 		changed++
 	}
 	if changed == 0 {
 		return 0, nil
 	}
 
-	if _, err := replacePersistINI(path, strings.Join(lines, lineEnding), info); err != nil {
+	if _, err := replacePersistINI(path, doc, info); err != nil {
 		return 0, infra.AnnotateError(err, infra.Diagnostic{
 			Stage:  "user-ini",
 			Fields: map[string]any{"userIniPath": path, "entries": changed},
@@ -130,37 +116,14 @@ func writeUserINI(path string, raw []byte, info os.FileInfo, values map[string]s
 	return changed, nil
 }
 
-// lastUserValue returns the value of the last [Constants] line in d3dx_user.ini that sets one of the lowercase
-// keys. 3DMigoto runs the section top to bottom, so when a variable is saved under both its declared namespace
-// and its path, the later line is the one the game ends up with.
-func lastUserValue(content string, keys []string) (string, bool) {
-	if content == "" || len(keys) == 0 {
-		return "", false
-	}
-	value, found := "", false
-	inConstants := false
-	for _, line := range strings.Split(strings.ReplaceAll(content, "\r\n", "\n"), "\n") {
-		trimmed := strings.TrimSpace(strings.TrimPrefix(line, "\uFEFF"))
-		if strings.HasPrefix(trimmed, "[") {
-			inConstants = strings.EqualFold(trimmed, "[Constants]")
-			continue
-		}
-		if !inConstants || !strings.HasPrefix(trimmed, "$") {
-			continue
-		}
-		key, current, ok := strings.Cut(trimmed, "=")
-		if ok && containsFold(keys, strings.TrimSpace(key)) {
-			value, found = strings.TrimSpace(current), true
+// A variable can be saved under both its declared namespace and its path.
+// 3DMigoto runs [Constants] in order, so the later assignment wins.
+func (saved parsedD3dx) lastValue(keys []string) (string, bool) {
+	var last savedAssignment
+	for _, key := range keys {
+		if entry := saved.values[key]; entry.Position > last.Position {
+			last = entry
 		}
 	}
-	return value, found
-}
-
-func containsFold(values []string, value string) bool {
-	for _, candidate := range values {
-		if strings.EqualFold(candidate, value) {
-			return true
-		}
-	}
-	return false
+	return last.Value, last.Position != 0
 }

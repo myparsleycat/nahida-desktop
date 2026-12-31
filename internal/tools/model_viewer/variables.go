@@ -200,7 +200,7 @@ func buildModelViewerConditionVariables(
 		if !strings.HasPrefix(strings.ToLower(section.Header), "pool") {
 			continue
 		}
-		value, err := strconv.ParseFloat(modelViewerSectionValue(section, "pool_variable_default_value"), 64)
+		value, err := strconv.ParseFloat(section.Value("pool_variable_default_value"), 64)
 		if err != nil || math.IsNaN(value) || math.IsInf(value, 0) {
 			continue
 		}

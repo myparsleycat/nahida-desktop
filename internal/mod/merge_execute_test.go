@@ -126,7 +126,7 @@ func TestWriteNamespaceMergeNamespacesClassicMergedINI(t *testing.T) {
 	bIni := writeMergePackINI(t, classicDir, "B.ini", ordinaryMergeINI(""))
 	ordinaryIni := writeMergePackINI(t, ordinaryDir, "C.ini", ordinaryMergeINI(""))
 	created := []mergeRollback{}
-	if err := writeClassicMergedINI(classicDir, []classicSource{
+	if err := writeClassicMergedINI(t.Context(), classicDir, []classicSource{
 		{path: aIni, index: 0}, {path: bIni, index: 1},
 	}, "vk_right", "", &created); err != nil {
 		t.Fatal(err)

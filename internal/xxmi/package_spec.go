@@ -13,6 +13,7 @@ import (
 
 	"nahida.live/desktop/internal/compatibility"
 	"nahida.live/desktop/internal/github"
+	"nahida.live/desktop/internal/modini"
 	"nahida.live/desktop/internal/provenance"
 )
 
@@ -22,7 +23,7 @@ type importerPackageSource struct {
 	repo           github.Repo
 	assetFormat    string
 	versionFile    string
-	versionPattern *regexp.Regexp
+	versionPattern versionPattern
 	publicKey      string
 	// attestation verifies releases by their build provenance instead of a signature by publicKey.
 	attestation *packageAttestation
@@ -51,12 +52,19 @@ type importerPackageSpec struct {
 	nexonExeName string
 }
 
+type versionPattern struct {
+	key    string
+	number *regexp.Regexp
+}
+
 var (
-	importerVersionPattern = regexp.MustCompile(`^global \$version = (\d+)\.*(\d)(\d*)`)
-	wwmiVersionPattern     = regexp.MustCompile(`^global \$wwmi_version = (\d+)\.*(\d)(\d*)`)
+	officialVersion = regexp.MustCompile(`^(\d+)\.*(\d)(\d*)`)
 	// Forks append revision digits to the official version for numeric comparisons in mods.
-	forkVersionPattern     = regexp.MustCompile(`^global \$version = (\d+)\.(\d)(\d)(\d+)`)
-	forkWWMIVersionPattern = regexp.MustCompile(`^global \$wwmi_version = (\d+)\.(\d)(\d)(\d+)`)
+	forkVersion            = regexp.MustCompile(`^(\d+)\.(\d)(\d)(\d+)`)
+	importerVersionPattern = versionPattern{"global $version", officialVersion}
+	wwmiVersionPattern     = versionPattern{"global $wwmi_version", officialVersion}
+	forkVersionPattern     = versionPattern{"global $version", forkVersion}
+	forkWWMIVersionPattern = versionPattern{"global $wwmi_version", forkVersion}
 )
 
 func importerAttestation(key string) *packageAttestation {
@@ -412,15 +420,20 @@ func validateInstalledImporterPackage(key string, cfg ImporterConfig) error {
 	return nil
 }
 
-func parseImporterVersionFile(path string, pattern *regexp.Regexp) (string, error) {
+func parseImporterVersionFile(path string, pattern versionPattern) (string, error) {
 	file, err := os.Open(path)
 	if err != nil {
 		return "", err
 	}
 	defer func() { _ = file.Close() }()
-	scanner := bufio.NewScanner(file)
-	for scanner.Scan() {
-		matches := pattern.FindStringSubmatch(scanner.Text())
+	for line, err := range modini.Scan(file, bufio.MaxScanTokenSize) {
+		if err != nil {
+			return "", err
+		}
+		if !strings.EqualFold(line.Key, pattern.key) {
+			continue
+		}
+		matches := pattern.number.FindStringSubmatch(line.Value)
 		switch len(matches) {
 		case 4:
 			patch := matches[3]
@@ -431,9 +444,6 @@ func parseImporterVersionFile(path string, pattern *regexp.Regexp) (string, erro
 		case 5:
 			return strings.Join(matches[1:], "."), nil
 		}
-	}
-	if err := scanner.Err(); err != nil {
-		return "", err
 	}
 	return "", os.ErrNotExist
 }

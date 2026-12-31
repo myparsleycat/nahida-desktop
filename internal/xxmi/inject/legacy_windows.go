@@ -18,6 +18,8 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+
+	"nahida.live/desktop/internal/modini"
 )
 
 const (
@@ -122,25 +124,10 @@ func legacyLoaderExitTimeout(modulePath string) time.Duration {
 	if err != nil {
 		return 15 * time.Second
 	}
-	inLoader := false
-	for _, line := range strings.Split(string(raw), "\n") {
-		line = strings.TrimSpace(line)
-		if strings.HasPrefix(line, "[") && strings.HasSuffix(line, "]") {
-			inLoader = strings.EqualFold(line, "[Loader]")
-			continue
-		}
-		if !inLoader || strings.HasPrefix(line, ";") || strings.HasPrefix(line, "#") {
-			continue
-		}
-		key, value, found := strings.Cut(line, "=")
-		if !found || !strings.EqualFold(strings.TrimSpace(key), "delay") {
-			continue
-		}
-		seconds, err := strconv.Atoi(strings.TrimSpace(value))
-		if err == nil && seconds > 10 && seconds <= int(legacyLoaderMaxDelay/time.Second) {
-			return time.Duration(seconds)*time.Second + legacyLoaderExitMargin
-		}
-		return 15 * time.Second
+	value, _ := modini.Parse(raw).Option("Loader", "delay")
+	seconds, err := strconv.Atoi(value)
+	if err == nil && seconds > 10 && seconds <= int(legacyLoaderMaxDelay/time.Second) {
+		return time.Duration(seconds)*time.Second + legacyLoaderExitMargin
 	}
 	return 15 * time.Second
 }

@@ -63,14 +63,14 @@ func collectModelViewerResources(sections []modINISection) []modelViewerResource
 		if !strings.EqualFold(section.Header, "Resource") {
 			continue
 		}
-		stride, _ := strconv.Atoi(modelViewerSectionValue(section, "stride"))
+		stride, _ := strconv.Atoi(section.Value("stride"))
 		resources = append(
 			resources,
 			modelViewerResource{
 				Name:     section.Name,
-				Filename: modelViewerSectionValue(section, "filename"),
+				Filename: section.Value("filename"),
 				Stride:   stride,
-				Format:   modelViewerSectionValue(section, "format"),
+				Format:   section.Value("format"),
 				Values:   section.Values,
 			},
 		)

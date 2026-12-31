@@ -16,6 +16,7 @@ import (
 	"github.com/samber/lo"
 
 	"nahida.live/desktop/internal/infra"
+	"nahida.live/desktop/internal/modini"
 	"nahida.live/desktop/internal/tools/modmesh"
 )
 
@@ -57,7 +58,7 @@ type touchBlendData struct {
 }
 
 type touchConditionalLine struct {
-	Line      string
+	modini.Line
 	Condition *string
 }
 
@@ -516,7 +517,7 @@ func findTouchDrawContext(
 		if !strings.EqualFold(section.Header, "TextureOverride") {
 			continue
 		}
-		lines := modmesh.ExpandCommandListLines(section.Lines, commandLists, map[string]bool{})
+		lines := modini.ExpandCommandLists(section.Lines, commandLists)
 		conditionLines := touchLinesWithConditions(lines)
 		positionAssign := touchConditionalAssignments(conditionLines, "vb0", byName)
 		for _, assignment := range positionAssign {
@@ -536,7 +537,7 @@ func findTouchDrawContext(
 				ibSection = &value
 			}
 			if ibHash == nil {
-				if value := modmesh.SectionValue(lines, "hash"); value != "" {
+				if value := modini.LastValue(lines, "hash"); value != "" {
 					ibHash = &value
 				}
 			}
@@ -551,7 +552,7 @@ func findTouchDrawContext(
 				}
 			}
 			for _, entry := range conditionLines {
-				if regexp.MustCompile(`(?i)^drawindexed\s*=\s*auto$`).MatchString(entry.Line) &&
+				if strings.EqualFold(entry.Key, "drawindexed") && strings.EqualFold(entry.Value, "auto") &&
 					sameTouchCondition(entry.Condition, assignment.condition) {
 					ranges = append(
 						ranges,
@@ -582,17 +583,12 @@ func touchConditionalAssignments(
 	resources map[string]modmesh.BufferResource,
 ) []touchAssignment {
 	out := []touchAssignment{}
-	refRE := regexp.MustCompile(`(?i)^(?:ref\s+)?Resource(.+)$`)
 	for _, entry := range lines {
-		separator := strings.Index(entry.Line, "=")
-		if separator < 0 || !strings.EqualFold(strings.TrimSpace(entry.Line[:separator]), key) {
+		if !strings.EqualFold(entry.Key, key) {
 			continue
 		}
-		match := refRE.FindStringSubmatch(strings.TrimSpace(entry.Line[separator+1:]))
-		if len(match) == 2 {
-			if resource, ok := resources[strings.ToLower(match[1])]; ok {
-				out = append(out, touchAssignment{resource, entry.Condition})
-			}
+		if resource, ok := modmesh.ResourceForReference(entry.Value, resources); ok {
+			out = append(out, touchAssignment{resource, entry.Condition})
 		}
 	}
 	return out
@@ -606,34 +602,31 @@ func touchLinesWithConditions(lines []string) []touchConditionalLine {
 	stack := []frame{}
 	out := []touchConditionalLine{}
 	for _, raw := range lines {
-		line := strings.TrimSpace(raw)
-		lower := strings.ToLower(line)
-		switch {
-		case strings.HasPrefix(lower, "if "):
-			expression := strings.TrimSpace(line[3:])
+		line := modini.ParseLine(raw)
+		switch word, expression := modini.Control(line.Text); word {
+		case modini.ControlNone:
+			if line.Kind != modini.Assignment {
+				continue
+			}
+		case modini.ControlIf:
 			stack = append(stack, frame{[]string{expression}, expression})
 			continue
-		case strings.HasPrefix(lower, "elif ") || strings.HasPrefix(lower, "else if "):
-			expression := strings.TrimSpace(line[5:])
-			if strings.HasPrefix(lower, "else if ") {
-				expression = strings.TrimSpace(line[8:])
-			}
+		case modini.ControlElif:
 			if len(stack) == 0 {
 				stack = append(stack, frame{[]string{expression}, expression})
 			} else {
 				top := &stack[len(stack)-1]
-				branches := append(append([]string(nil), top.branches...), expression)
-				top.condition = touchBranchCondition(branches, false)
-				top.branches = branches
+				top.branches = append(top.branches, expression)
+				top.condition = touchBranchCondition(top.branches, false)
 			}
 			continue
-		case lower == "else":
+		case modini.ControlElse:
 			if len(stack) > 0 {
 				top := &stack[len(stack)-1]
 				top.condition = touchBranchCondition(top.branches, true)
 			}
 			continue
-		case lower == "endif":
+		case modini.ControlEndif:
 			if len(stack) > 0 {
 				stack = stack[:len(stack)-1]
 			}
@@ -679,16 +672,18 @@ func sameTouchCondition(left, right *string) bool {
 }
 
 func extractTouchDrawRanges(lines []touchConditionalLine) []TouchDrawRange {
-	re := regexp.MustCompile(`(?i)^drawindexed\s*=\s*([^,]+)\s*,\s*([^,]+)\s*,\s*([^,]+)$`)
 	out := []TouchDrawRange{}
 	for _, entry := range lines {
-		match := re.FindStringSubmatch(entry.Line)
-		if len(match) != 4 {
+		if !strings.EqualFold(entry.Key, "drawindexed") {
 			continue
 		}
-		count, e1 := strconv.Atoi(strings.TrimSpace(match[1]))
-		first, e2 := strconv.Atoi(strings.TrimSpace(match[2]))
-		base, e3 := strconv.Atoi(strings.TrimSpace(match[3]))
+		values := strings.Split(entry.Value, ",")
+		if len(values) != 3 {
+			continue
+		}
+		count, e1 := strconv.Atoi(strings.TrimSpace(values[0]))
+		first, e2 := strconv.Atoi(strings.TrimSpace(values[1]))
+		base, e3 := strconv.Atoi(strings.TrimSpace(values[2]))
 		if e1 == nil && e2 == nil && e3 == nil && count > 0 {
 			out = append(
 				out,

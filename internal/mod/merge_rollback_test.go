@@ -52,7 +52,7 @@ func TestEnsureMergeBackupIgnoresUnrelatedDisabledFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	created := []mergeRollback{}
-	if err := ensureMergeBackup(active, &created); err != nil {
+	if err := ensureMergeBackup(t.Context(), active, []byte("original"), &created); err != nil {
 		t.Fatal(err)
 	}
 	got, err := os.ReadFile(disabled)
@@ -69,7 +69,7 @@ func TestEnsureMergeBackupIgnoresUnrelatedDisabledFile(t *testing.T) {
 	if string(backupText) != "original" {
 		t.Fatalf("backup = %s", backupText)
 	}
-	if err := ensureMergeBackup(active, &created); err != nil {
+	if err := ensureMergeBackup(t.Context(), active, []byte("original"), &created); err != nil {
 		t.Fatal(err)
 	}
 	entries, err := os.ReadDir(root)
@@ -103,7 +103,7 @@ func TestEnsureMergeBackupRejectsNonNumericBackupPrefix(t *testing.T) {
 		t.Fatal(err)
 	}
 	created := []mergeRollback{}
-	if err := ensureMergeBackup(active, &created); err != nil {
+	if err := ensureMergeBackup(t.Context(), active, []byte("original"), &created); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(filepath.Join(root, "DISABLED_BACKUP_CharA.ini")); err != nil {

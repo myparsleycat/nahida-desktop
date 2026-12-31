@@ -140,12 +140,12 @@ func sanitizeModelViewerResourcePaths(
 		if !strings.EqualFold(section.Header, "Resource") {
 			continue
 		}
-		filename := modelViewerSectionValue(*section, "filename")
+		filename := section.Value("filename")
 		if strings.TrimSpace(filename) == "" {
 			continue
 		}
 		if _, err := cache.resourcePath(root, baseDir, filename); err != nil {
-			setModelViewerSectionValue(section, "filename", "")
+			section.SetValue("filename", "")
 			skipped = append(skipped, section.Name)
 		}
 	}

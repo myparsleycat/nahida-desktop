@@ -17,6 +17,7 @@ import (
 	"nahida.live/desktop/internal/appdata"
 	"nahida.live/desktop/internal/mod/appliedtool"
 	"nahida.live/desktop/internal/mod/metadata"
+	"nahida.live/desktop/internal/modini"
 	"nahida.live/desktop/internal/modname"
 	"nahida.live/desktop/internal/platform"
 	"nahida.live/desktop/internal/tools/modmesh"
@@ -611,11 +612,15 @@ $active = 1
 ib = ResourceAliceBodyAIB
 `
 
-	text := ensureTouchConstants(source, prefix, []TouchComponentAnalysis{{ID: "AliceBodyPosition"}})
-	text = ensureTouchKeys(text, prefix)
-	text = ensureTouchPresent(text, prefix)
 	blend := "AliceBodyBlend"
-	text = patchTouchBlendSections(text, prefix, []TouchComponentAnalysis{{BlendSectionName: &blend}})
+	doc := modini.ParseString(source)
+	ed := modini.NewEditor(doc)
+	patchTouchINI(doc, ed, prefix, []TouchComponentAnalysis{{ID: "AliceBodyPosition", BlendSectionName: &blend}}, false)
+	compiled, err := ed.Apply()
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(compiled)
 
 	for _, snippet := range []string{
 		"global $nhd_touch_mod_active = 0",
@@ -632,6 +637,18 @@ ib = ResourceAliceBodyAIB
 	}
 	if issues := touchINIStructureErrors(text); len(issues) != 0 {
 		t.Fatalf("compiled INI structure errors: %v\n%s", issues, text)
+	}
+	preamble := "\ufeffnamespace = Alice\r\ncondition = 1\n; [Constants] example\r\n"
+	doc = modini.ParseString(preamble + "[ResourceA]\nfilename = a.buf")
+	ed = modini.NewEditor(doc)
+	patchTouchINI(doc, ed, prefix, nil, false)
+	compiled, err = ed.Apply()
+	if err != nil {
+		t.Fatal(err)
+	}
+	inserted := string(compiled)
+	if !strings.HasPrefix(inserted, preamble+"[Constants]") {
+		t.Fatalf("lost preamble or edited a commented header: %s", inserted)
 	}
 }
 

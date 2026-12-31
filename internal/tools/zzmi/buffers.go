@@ -16,6 +16,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"nahida.live/desktop/internal/modini"
 )
 
 type bufferFix struct{ path, id string }
@@ -111,7 +113,6 @@ var (
 	blendMarker  = regexp.MustCompile(
 		`(?im)^[ \t]*;[ \t]*blend_indices[ \t]*=[ \t]*remapped\([ \t]*([a-f0-9]+)[ \t]*\)[ \t]*$`,
 	)
-	bufferLine   = iniPattern(`(?i)^\s*(filename|stride)\s*=\s*(.*)\s*$`)
 	texcoordName = regexp.MustCompile(`(?i)texcoord`)
 )
 
@@ -145,22 +146,11 @@ func (b *hashBlock) bufferResources(hash, target string) ([]resourceSection, err
 		}
 		sections[m.start] = true
 		r := resourceSection{sectionMatch: m, name: name}
-		var filename string
-		var found bool
-		for _, line := range splitLines(b.content[m.start:m.end]) {
-			field := bufferLine.FindStringSubmatch(line)
-			if field == nil {
-				continue
-			}
-			if strings.EqualFold(field[1], "filename") {
-				if !found {
-					filename = field[2]
-					found = true
-				}
-			} else {
-				n, err := strconv.Atoi(strings.TrimSpace(field[2]))
-				r.stride, r.hasStride = n, err == nil
-			}
+		doc, section := m.document(b.content)
+		filename, _ := doc.Value(section, "filename")
+		if value, ok := doc.Value(section, "stride"); ok {
+			n, err := strconv.Atoi(value)
+			r.stride, r.hasStride = n, err == nil
 		}
 		if filename == "" {
 			b.warn("Skipping " + name + ": resource section has no filename line")
@@ -181,18 +171,16 @@ func (b *hashBlock) bufferResources(hash, target string) ([]resourceSection, err
 }
 
 func rewriteStride(body string, stride int, mark bool) string {
-	lines := splitLines(body)
-	for i, line := range lines {
-		m := bufferLine.FindStringSubmatch(line)
-		if m == nil || !strings.EqualFold(m[1], "stride") {
-			continue
-		}
-		lines[i] = "stride = " + strconv.Itoa(stride)
+	doc := modini.ParseString(body)
+	section := modini.Span{End: len(doc.Lines)}
+	if i := doc.AssignmentIndex(section, "stride"); i >= 0 {
+		raw := doc.Lines[i]
+		doc.SetValue(i, strconv.Itoa(stride))
 		if mark {
-			lines[i] += "\n;" + line
+			doc.InsertLines(i+1, ";"+strings.TrimSuffix(raw, "\r"))
 		}
 	}
-	return strings.Join(lines, "\n")
+	return doc.String()
 }
 
 func legacyColourLayout(data []byte, stride int) bool {
@@ -287,11 +275,12 @@ func (b *hashBlock) blendVertexCount(hash, texPath string) (int, error) {
 			if !ok {
 				continue
 			}
-			field := blendFilename.FindStringSubmatch(b.content[m.start:m.end])
-			if field == nil {
+			doc, section := m.document(b.content)
+			filename, ok := doc.Value(section, "filename")
+			if !ok {
 				continue
 			}
-			candidate, err := b.bufferPath(strings.TrimSpace(field[1]))
+			candidate, err := b.bufferPath(filename)
 			if errors.Is(err, os.ErrNotExist) {
 				continue
 			}
@@ -330,8 +319,6 @@ func (b *hashBlock) blendVertexCount(hash, texPath string) (int, error) {
 	}
 	return 0, nil
 }
-
-var blendFilename = iniPattern(`(?im)^\s*filename\s*=\s*(.*)\s*$`)
 
 type texcoordFormat struct {
 	old, new             []string

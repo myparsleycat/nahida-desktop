@@ -18,6 +18,8 @@ import (
 	"strconv"
 	"strings"
 
+	"nahida.live/desktop/internal/modini"
+
 	"nahida.live/desktop/internal/diskio"
 	"nahida.live/desktop/internal/infra"
 )
@@ -287,14 +289,14 @@ func newModelViewerOverlayProgram(folder string, scan modelViewerGeometryScan) *
 	if clickKey == nil {
 		return nil
 	}
-	program.clickLines = program.lists[modelViewerNormalizeKey(sectionValue(clickKey.Lines, "run"))]
+	program.clickLines = program.lists[modelViewerNormalizeKey(modini.LastValue(clickKey.Lines, "run"))]
 	if len(program.clickLines) == 0 {
 		return nil
 	}
 
 	// The lists assigning what the click key tests are the ones drawing the menu.
 	watched := make(map[string]bool)
-	for _, match := range modelViewerVariableRE.FindAllStringSubmatch(sectionValue(clickKey.Lines, "condition"), -1) {
+	for _, match := range modelViewerVariableRE.FindAllStringSubmatch(modini.LastValue(clickKey.Lines, "condition"), -1) {
 		watched[modelViewerNormalizeKey(match[1])] = true
 	}
 	for _, branch := range splitModelViewerMenuSlotBranches(program.clickLines) {
@@ -312,7 +314,7 @@ func newModelViewerOverlayProgram(folder string, scan modelViewerGeometryScan) *
 			}
 		}
 	}
-	program.addPresentTargets(sectionValue(clickKey.Lines, "condition"))
+	program.addPresentTargets(modini.LastValue(clickKey.Lines, "condition"))
 	if len(program.targets) == 0 {
 		return nil
 	}
@@ -331,7 +333,7 @@ func (p *modelViewerOverlayProgram) addPresentTargets(clickCondition string) {
 	var visit func(lines []string)
 	visit = func(lines []string) {
 		for index := 0; index < len(lines); index++ {
-			if !strings.HasPrefix(strings.ToLower(lines[index]), "if ") {
+			if word, _ := modini.Control(lines[index]); word != modini.ControlIf {
 				continue
 			}
 			branches, end, ok := splitModelViewerDirectConditional(lines, index)
@@ -352,8 +354,8 @@ func (p *modelViewerOverlayProgram) addPresentTargets(clickCondition string) {
 					continue
 				}
 				for _, line := range branch.lines {
-					key, value, isAssign := strings.Cut(line, "=")
-					if isAssign && strings.EqualFold(strings.TrimSpace(key), "run") {
+					key, value, isAssign := modini.AssignmentParts(line)
+					if isAssign && strings.EqualFold(key, "run") {
 						p.targets[modelViewerNormalizeKey(value)] = true
 					}
 				}
@@ -393,7 +395,7 @@ func modelViewerOverlayInitialState(sections []modINISection) map[string]any {
 func cleanModelViewerOverlayLines(lines []string) []string {
 	cleaned := make([]string, 0, len(lines))
 	for _, line := range lines {
-		if line = strings.TrimSpace(strings.SplitN(line, ";", 2)[0]); line != "" {
+		if line = modini.WithoutInlineComment(line); line != "" {
 			cleaned = append(cleaned, line)
 		}
 	}
@@ -401,12 +403,12 @@ func cleanModelViewerOverlayLines(lines []string) []string {
 }
 
 func modelViewerOverlayIsClickKey(lines []string) bool {
-	if sectionValue(lines, "run") == "" || strings.EqualFold(sectionValue(lines, "type"), "hold") {
+	if modini.LastValue(lines, "run") == "" || strings.EqualFold(modini.LastValue(lines, "type"), "hold") {
 		return false
 	}
 	return slices.ContainsFunc(lines, func(line string) bool {
-		key, value, ok := strings.Cut(line, "=")
-		return ok && strings.EqualFold(strings.TrimSpace(key), "key") &&
+		key, value, ok := modini.AssignmentParts(line)
+		return ok && strings.EqualFold(key, "key") &&
 			strings.Contains(strings.ToUpper(value), "VK_LBUTTON")
 	})
 }
@@ -1518,7 +1520,7 @@ func (r *modelViewerOverlayRun) exec(lines []string, depth int, followMenuOnly b
 			continue
 		}
 		line = strings.TrimSpace(strings.TrimPrefix(strings.TrimPrefix(line, "pre "), "PRE "))
-		if strings.HasPrefix(lower, "if ") {
+		if word, _ := modini.Control(lines[index]); word == modini.ControlIf {
 			branches, end, ok := splitModelViewerDirectConditional(lines, index)
 			if !ok {
 				r.program.unsupported = true
@@ -1539,7 +1541,7 @@ func (r *modelViewerOverlayRun) exec(lines []string, depth int, followMenuOnly b
 			r.bound[match[1]] = modelViewerNormalizeKey(modelViewerTrimResourcePrefix(fields[len(fields)-1]))
 			continue
 		}
-		if key, value, ok := strings.Cut(line, "="); ok && strings.EqualFold(strings.TrimSpace(key), "run") {
+		if key, value, ok := modini.AssignmentParts(line); ok && strings.EqualFold(key, "run") {
 			target := modelViewerNormalizeKey(value)
 			if followMenuOnly && !r.program.reaches(target, make(map[string]bool)) {
 				continue
@@ -1584,7 +1586,7 @@ func (r *modelViewerOverlayRun) exec(lines []string, depth int, followMenuOnly b
 }
 
 func modelViewerOverlayIsDrawLine(line string) bool {
-	key, _, ok := strings.Cut(line, "=")
+	key, _, ok := modini.AssignmentParts(line)
 	if !ok {
 		return false
 	}
@@ -1604,9 +1606,9 @@ func (p *modelViewerOverlayProgram) listDraws(list string, visiting map[string]b
 		if modelViewerOverlayIsDrawLine(line) {
 			return true
 		}
-		key, value, ok := strings.Cut(line, "=")
+		key, value, ok := modini.AssignmentParts(line)
 		target := modelViewerNormalizeKey(value)
-		return ok && strings.EqualFold(strings.TrimSpace(key), "run") &&
+		return ok && strings.EqualFold(key, "run") &&
 			strings.HasPrefix(target, "commandlist") && p.listDraws(target, visiting)
 	})
 }
@@ -1675,8 +1677,8 @@ func (p *modelViewerOverlayProgram) selectsPage(expression string) bool {
 
 func (p *modelViewerOverlayProgram) linesReachMenu(lines []string) bool {
 	return slices.ContainsFunc(lines, func(line string) bool {
-		key, value, ok := strings.Cut(line, "=")
-		return ok && strings.EqualFold(strings.TrimSpace(key), "run") &&
+		key, value, ok := modini.AssignmentParts(line)
+		return ok && strings.EqualFold(key, "run") &&
 			p.reaches(modelViewerNormalizeKey(value), make(map[string]bool))
 	})
 }
@@ -1691,8 +1693,8 @@ func (p *modelViewerOverlayProgram) reaches(list string, visiting map[string]boo
 	visiting[list] = true
 	body, ok := p.lists[list]
 	return ok && slices.ContainsFunc(body, func(line string) bool {
-		key, value, isAssign := strings.Cut(line, "=")
-		return isAssign && strings.EqualFold(strings.TrimSpace(key), "run") &&
+		key, value, isAssign := modini.AssignmentParts(line)
+		return isAssign && strings.EqualFold(key, "run") &&
 			p.reaches(modelViewerNormalizeKey(value), visiting)
 	})
 }
@@ -1799,7 +1801,7 @@ func (p *modelViewerOverlayProgram) shader(list string) *modelViewerOverlayShade
 }
 
 func (p *modelViewerOverlayProgram) shaderSource(list, stage string) string {
-	relative := stripModelViewerQuotes(sectionValue(p.lists[list], stage))
+	relative := stripModelViewerQuotes(modini.LastValue(p.lists[list], stage))
 	if relative == "" {
 		return ""
 	}

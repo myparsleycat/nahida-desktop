@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"nahida.live/desktop/internal/diskio"
+	"nahida.live/desktop/internal/modini"
 	"nahida.live/desktop/internal/platform"
 	"nahida.live/desktop/internal/tools/modmesh"
 )
@@ -19,7 +20,7 @@ type File struct {
 	Path, Rel, Dir string
 	Namespace      string
 	writes         map[string][]variableWrite
-	Text           *Text
+	Text           *modini.Document
 	Sections       []*Section
 	Resources      map[string]*Resource
 	Clocks         map[string]*Clock
@@ -70,14 +71,14 @@ func Load(ctx context.Context, root string) (*Mod, error) {
 			unreadable = append(unreadable, path)
 			return nil
 		}
-		if errors.Is(err, ErrUTF16) {
+		if errors.Is(err, modini.ErrUTF16) {
 			return &fs.PathError{Op: "read", Path: path, Err: err}
 		}
 		if err != nil {
 			return err
 		}
 		file := &File{Path: path, Rel: filepath.ToSlash(rel), Dir: filepath.Dir(path), Text: text}
-		file.Sections = ParseSections(text)
+		file.Sections = text.CommandSections()
 		if !disabled {
 			file.indexVariables()
 		}
@@ -166,12 +167,15 @@ func (m *Mod) LeftOut(removedFile func(path string) bool, removedResource func(k
 	return paths
 }
 
-func readINIText(path string) (*Text, error) {
+func readINIText(path string) (*modini.Document, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}
-	return ParseText(data)
+	if modini.IsUTF16(data) {
+		return nil, modini.ErrUTF16
+	}
+	return modini.Parse(data), nil
 }
 
 // mergeSources lists the INIs named in the "; Merged Mod:" header comments
@@ -179,17 +183,8 @@ func readINIText(path string) (*Text, error) {
 func mergeSources(files []*File) []string {
 	var out []string
 	for _, file := range files {
-		for _, line := range file.Text.Lines {
-			list, ok := strings.CutPrefix(strings.TrimSpace(line), "; Merged Mod:")
-			if !ok {
-				continue
-			}
-			for _, name := range strings.Split(list, ",") {
-				name = strings.TrimSpace(strings.ReplaceAll(name, `\`, "/"))
-				if name != "" {
-					out = append(out, filepath.Join(file.Dir, filepath.FromSlash(name)))
-				}
-			}
+		for _, name := range file.Text.MergedPaths() {
+			out = append(out, filepath.Join(file.Dir, filepath.FromSlash(name)))
 		}
 	}
 	return out
@@ -281,7 +276,7 @@ func CollectReferences(file *File) []*Reference {
 		}
 		if section.Body == nil {
 			for line := section.Header + 1; line < section.End; line++ {
-				if text := StatementText(file.Text.Lines[line]); text != "" {
+				if text := modini.StatementText(file.Text.Lines[line]); text != "" {
 					add(section, line, (&Statement{Kind: StatementPlain, Text: text}).Key(), true)
 				}
 			}
@@ -314,12 +309,11 @@ func CollectReferencesWithResourceNames(file *File) []*Reference {
 			next++
 			continue
 		}
-		line := StatementText(raw)
-		if line == "" {
+		line := modini.ParseLine(raw)
+		if line.Text == "" {
 			continue
 		}
-		key, _, _ := strings.Cut(line, "=")
-		key = strings.ToLower(strings.TrimSpace(key))
+		key := strings.ToLower(line.KeyOrCommand())
 		if section != nil && IsResourceToken(section.Name) && key == "filename" {
 			continue
 		}

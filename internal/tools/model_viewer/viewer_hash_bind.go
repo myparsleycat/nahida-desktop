@@ -10,6 +10,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"nahida.live/desktop/internal/modini"
 )
 
 var (
@@ -394,15 +396,15 @@ func sectionMatchMeta(section modINISection) (meta struct {
 	priority int
 }) {
 	for _, line := range section.Lines {
-		key, value, ok := strings.Cut(line, "=")
+		key, value, ok := modini.AssignmentParts(line)
 		if !ok {
 			continue
 		}
-		switch strings.ToLower(strings.TrimSpace(key)) {
+		switch strings.ToLower(key) {
 		case "hash":
-			meta.hash = strings.ToLower(strings.TrimSpace(value))
+			meta.hash = strings.ToLower(value)
 		case "match_priority":
-			if parsed, err := strconv.Atoi(strings.TrimSpace(value)); err == nil {
+			if parsed, err := strconv.Atoi(value); err == nil {
 				meta.priority = parsed
 			}
 		}
@@ -1042,7 +1044,7 @@ func isDumpTextureResource(resource modelViewerResource) bool {
 
 func sectionHasIBOrDraw(section modINISection) bool {
 	for _, line := range section.Lines {
-		key, _, ok := strings.Cut(line, "=")
+		key, _, ok := modini.AssignmentParts(line)
 		if !ok {
 			continue
 		}

@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"nahida.live/desktop/internal/modini"
 )
 
 const sidecarMarker = "; NAHIDA MENU SIDECAR SOURCE="
@@ -29,18 +31,13 @@ func generatedMenuHasVisibility(text string) bool {
 	if start < 0 || end < start {
 		return false
 	}
-	for _, section := range parseSections(text[start:end]) {
-		if section.Name == nil || !strings.EqualFold(*section.Name, "KeyGuiMenu") {
-			continue
-		}
-		for _, line := range section.Lines {
-			key, value, found := strings.Cut(stripComment(line), "=")
-			if found && strings.EqualFold(strings.TrimSpace(key), "condition") {
-				return strings.TrimSpace(value) != "0"
-			}
-		}
+	doc := modini.ParseString(text[start:end])
+	section, found := doc.FirstSection("KeyGuiMenu")
+	if !found {
+		return false
 	}
-	return false
+	value, found := doc.Value(section, "condition")
+	return found && modini.WithoutInlineComment(value) != "0"
 }
 
 func isOwnedSidecar(text, outputPath, sourceText string) bool {
@@ -54,15 +51,9 @@ func isOwnedSidecar(text, outputPath, sourceText string) bool {
 }
 
 func resolvedSourceNamespace(sourcePath, text string) (string, bool) {
-	for _, section := range parseSections(text) {
-		if section.Name != nil {
-			break
-		}
-		for _, line := range section.Lines {
-			key, value, found := strings.Cut(stripComment(line), "=")
-			if found && strings.EqualFold(strings.TrimSpace(key), "namespace") && strings.TrimSpace(value) != "" {
-				return strings.TrimSpace(value), true
-			}
+	if namespace, ok := modini.ParseString(text).Namespace(); ok {
+		if name := modini.WithoutInlineComment(namespace); name != "" {
+			return name, true
 		}
 	}
 	for root := filepath.Dir(sourcePath); ; root = filepath.Dir(root) {

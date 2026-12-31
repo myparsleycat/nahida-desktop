@@ -10,6 +10,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"nahida.live/desktop/internal/modini"
 )
 
 const (
@@ -294,7 +296,7 @@ func collectModelViewerMergedDeltaGroups(
 			continue
 		}
 		for _, raw := range section.Lines {
-			line := strings.TrimSpace(strings.SplitN(raw, ";", 2)[0])
+			line := modini.WithoutInlineComment(raw)
 			until := pendingUntil
 			pendingUntil = -1
 			if match := modelViewerMergedDeltaRatioRE.FindStringSubmatch(line); match != nil {

@@ -7,6 +7,8 @@ import (
 	"sort"
 	"strings"
 	"testing"
+
+	"nahida.live/desktop/internal/modini"
 )
 
 const namespaceChildINI = `[TextureOverrideCharAPosition]
@@ -28,7 +30,7 @@ func writeNamespaceChild(t *testing.T, dir, name, contents string) string {
 
 func mustWriteNamespaceMerge(t *testing.T, options namespaceMergeOptions) string {
 	t.Helper()
-	path, err := writeNamespaceMerge(options)
+	path, err := writeNamespaceMerge(t.Context(), options)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -300,35 +302,35 @@ func TestExtractMergedModPathsHandlesLineJSONAndLegacyLists(t *testing.T) {
 		`; Merged Mod: C:\Mods\CharA, (Blue Dress)\CharA.ini`,
 		`namespace = CharA\Master`,
 	}, "\n")
-	if got := extractMergedModPaths(multiLine); !mergeStringSlicesEqual(got, []string{
+	if got := modini.MergedPaths(multiLine); !mergeStringSlicesEqual(got, []string{
 		`C:\Mods\CharA, (Red Dress)\CharA.ini`,
 		`C:\Mods\CharA, (Blue Dress)\CharA.ini`,
 	}) {
 		t.Fatalf("multiLine = %#v", got)
 	}
 	jsonArray := `; Merged Mod: ["C:\\Mods\\CharA, (Red)\\CharA.ini", "D:\\Other.ini"]`
-	if got := extractMergedModPaths(jsonArray); !mergeStringSlicesEqual(got, []string{
+	if got := modini.MergedPaths(jsonArray); !mergeStringSlicesEqual(got, []string{
 		`C:\Mods\CharA, (Red)\CharA.ini`,
 		`D:\Other.ini`,
 	}) {
 		t.Fatalf("jsonArray = %#v", got)
 	}
 	mixedJSONArray := `; Merged Mod: ["A.ini", 7, null, " ", "B.ini"]`
-	if got := extractMergedModPaths(mixedJSONArray); !mergeStringSlicesEqual(got, []string{"A.ini", "B.ini"}) {
+	if got := modini.MergedPaths(mixedJSONArray); !mergeStringSlicesEqual(got, []string{"A.ini", "B.ini"}) {
 		t.Fatalf("mixedJSONArray = %#v", got)
 	}
 	singleCommaPath := `; Merged Mod: C:\Mods\CharA, (Red Dress)\CharA.ini`
-	if got := extractMergedModPaths(singleCommaPath); !mergeStringSlicesEqual(got, []string{
+	if got := modini.MergedPaths(singleCommaPath); !mergeStringSlicesEqual(got, []string{
 		`C:\Mods\CharA, (Red Dress)\CharA.ini`,
 	}) {
 		t.Fatalf("singleCommaPath = %#v", got)
 	}
 	legacyList := `; Merged Mod: a.ini, b.ini, c.ini`
-	if got := extractMergedModPaths(legacyList); !mergeStringSlicesEqual(got, []string{"a.ini", "b.ini", "c.ini"}) {
+	if got := modini.MergedPaths(legacyList); !mergeStringSlicesEqual(got, []string{"a.ini", "b.ini", "c.ini"}) {
 		t.Fatalf("legacyList = %#v", got)
 	}
 	commaInDirLegacyList := `; Merged Mods: C:\Mods\CharA, (Red Dress)\CharA.ini, D:\Mods\CharA, (Blue Dress)\CharA.ini`
-	if got := extractMergedModPaths(commaInDirLegacyList); !mergeStringSlicesEqual(got, []string{
+	if got := modini.MergedPaths(commaInDirLegacyList); !mergeStringSlicesEqual(got, []string{
 		`C:\Mods\CharA, (Red Dress)\CharA.ini`,
 		`D:\Mods\CharA, (Blue Dress)\CharA.ini`,
 	}) {
@@ -376,7 +378,7 @@ func TestWriteNamespaceMergeRoundTripsCommaPathsAndRediscoversChildren(t *testin
 	if !strings.Contains(headerLines[0], rel1) || !strings.Contains(headerLines[0], rel2) {
 		t.Fatalf("header = %s", headerLines[0])
 	}
-	if got := extractMergedModPaths(
+	if got := modini.MergedPaths(
 		string(masterContent),
 	); !mergeStringSlicesEqual(
 		got,
@@ -384,7 +386,7 @@ func TestWriteNamespaceMergeRoundTripsCommaPathsAndRediscoversChildren(t *testin
 	) {
 		t.Fatalf("extracted = %#v", got)
 	}
-	discovered, err := collectNamespaceChildren(masterPath, root)
+	discovered, err := collectNamespaceChildren(t.Context(), masterPath, root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -401,7 +403,7 @@ func TestWriteNamespaceMergeRoundTripsCommaPathsAndRediscoversChildren(t *testin
 		forwardKey: "]", backKey: "[",
 		existingMasterPath: masterPath,
 	})
-	rediscovered, err := collectNamespaceChildren(updatedMasterPath, root)
+	rediscovered, err := collectNamespaceChildren(t.Context(), updatedMasterPath, root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -445,7 +447,7 @@ endif
 	}
 	root := t.TempDir()
 	childPath := writeNamespaceChild(t, root, "CharA.ini", compound)
-	if _, err := writeNamespaceMerge(namespaceMergeOptions{
+	if _, err := writeNamespaceMerge(t.Context(), namespaceMergeOptions{
 		masterDir: root, name: "CharA",
 		sources:    []namespaceMergeSource{{iniPath: childPath, index: 0}},
 		forwardKey: "]", backKey: "[",
@@ -491,7 +493,7 @@ func TestCollectNamespaceChildrenScansWhenListedPathsAreMissing(t *testing.T) {
 	); err != nil {
 		t.Fatal(err)
 	}
-	discovered, err := collectNamespaceChildren(masterPath, root)
+	discovered, err := collectNamespaceChildren(t.Context(), masterPath, root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -518,7 +520,7 @@ func TestCollectNamespaceChildrenUnionsListedAndScanned(t *testing.T) {
 	); err != nil {
 		t.Fatal(err)
 	}
-	discovered, err := collectNamespaceChildren(masterPath, root)
+	discovered, err := collectNamespaceChildren(t.Context(), masterPath, root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -551,7 +553,7 @@ func TestCollectNamespaceChildrenIgnoresListedPathsOutsideGroup(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	discovered, err := collectNamespaceChildren(masterPath, root)
+	discovered, err := collectNamespaceChildren(t.Context(), masterPath, root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -669,7 +671,7 @@ filename = CharAPosition.buf
 hash = abcdef01
 vb0 = ResourcePosition
 `
-	if got := extractPositionSectionHash(text); got != "abcdef01" {
+	if got := selectNamespaceOverride(text).hash; got != "abcdef01" {
 		t.Fatalf("hash = %q", got)
 	}
 }
@@ -757,5 +759,16 @@ func TestWrapNamespaceHashesRecognizesSpacedHashAndWrapsEarlierCommands(t *testi
 		`if $\CharA\Master\swapvar==2` + "\n\thandling = skip\n\tvb0 = ResourceBody\nendif\n"
 	if wrapped != want {
 		t.Fatalf("wrapped =\n%s\nwant\n%s", wrapped, want)
+	}
+
+	const input = "\ufeff[TextureOverrideBody] ; model\r\nhash = abcdef01\r\nvb0 = ResourceBody"
+	wrapped = wrapNamespaceHashes(input, "CharA", 2)
+	want = "\ufeff[TextureOverrideBody] ; model\r\nhash = abcdef01\r\nmatch_priority = 2\r\n" +
+		"if $\\CharA\\Master\\swapvar==2\r\n\tvb0 = ResourceBody\r\nendif"
+	if wrapped != want {
+		t.Fatalf("wrapped = %q, want %q", wrapped, want)
+	}
+	if original, err := unwrapNamespace(wrapped); err != nil || original != input {
+		t.Fatalf("unwrapped = %q, err = %v", original, err)
 	}
 }

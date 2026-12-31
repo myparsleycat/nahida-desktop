@@ -97,8 +97,10 @@ func TestINIHooksRoundTrip(t *testing.T) {
 	if len(sites) != 2 {
 		t.Fatalf("sites = %+v, want both literal 6,3,0 draws", sites)
 	}
-	text.insertHooks(sites, 7, 6, 0, "")
-	patched := string(text.bytes())
+	if err := text.insertHooks(sites, 7, 6, 0, ""); err != nil {
+		t.Fatal(err)
+	}
+	patched := text.String()
 	if strings.Count(patched, "\t; nahida-liquid 7 begin\r\n\tx243 = 7\r\n\ty243 = 6\r\n\tz243 = 0\r\n\t"+
 		captureCommand+"\r\n\t; nahida-liquid 7 end\r\n\tdrawindexed = 6, 3, 0") != 2 {
 		t.Fatalf("hooks not placed above both draws:\n%s", patched)
@@ -112,33 +114,37 @@ func TestINIHooksRoundTrip(t *testing.T) {
 
 	// Another emitter on the same draw stacks its block under the first, and
 	// each comes off on its own.
-	text.insertHooks(newINIUnit(text).drawSites(bodyDraw), 8, 9, 0, "")
+	if err := text.insertHooks(newINIUnit(text).drawSites(bodyDraw), 8, 9, 0, ""); err != nil {
+		t.Fatal(err)
+	}
 	if again := newINIUnit(text).drawSites(bodyDraw); !slices.Equal(again[0].pids, []int{8, 7}) ||
 		!slices.Equal(again[1].pids, []int{8, 7}) {
 		t.Fatalf("stacked hooks not detected: %+v", again)
 	}
-	if removed := text.removeHooks(func(pid int) bool { return pid == 7 }); removed != 2 {
+	if removed, err := text.removeHooks(func(pid int) bool { return pid == 7 }); err != nil || removed != 2 {
 		t.Fatalf("removed %d blocks", removed)
 	}
 	if again := newINIUnit(text).drawSites(bodyDraw); !slices.Equal(again[0].pids, []int{8}) {
 		t.Fatalf("hook left on the draw = %+v", again)
 	}
-	if removed := text.removeHooks(func(pid int) bool { return pid == 8 }); removed != 2 {
+	if removed, err := text.removeHooks(func(pid int) bool { return pid == 8 }); err != nil || removed != 2 {
 		t.Fatalf("removed %d blocks", removed)
 	}
-	if !bytes.Equal(text.bytes(), []byte(characterINI)) {
-		t.Fatalf("removal did not restore the original:\n%q", text.bytes())
+	if !bytes.Equal(text.Bytes(), []byte(characterINI)) {
+		t.Fatalf("removal did not restore the original:\n%q", text.Bytes())
 	}
 
 	// The command list is reached second but sits above the override in the file.
-	const listFirst = "[CommandListBody]\ndrawindexed = 6, 3, 0\n\n" +
+	const listFirst = "[CommandListBody] ; body\ndrawindexed = 6, 3, 0\n\n" +
 		"[TextureOverrideBody]\nrun = CommandListBody\ndrawindexed = 6, 3, 0\n"
 	text, err = parseINIText([]byte(listFirst))
 	if err != nil {
 		t.Fatal(err)
 	}
-	text.insertHooks(newINIUnit(text).drawSites(bodyDraw), 7, 6, 0, "")
-	if patched := string(text.bytes()); strings.Count(patched, "; nahida-liquid 7 end\ndrawindexed = 6, 3, 0") != 2 {
+	if err := text.insertHooks(newINIUnit(text).drawSites(bodyDraw), 7, 6, 0, ""); err != nil {
+		t.Fatal(err)
+	}
+	if patched := text.String(); strings.Count(patched, "; nahida-liquid 7 end\ndrawindexed = 6, 3, 0") != 2 {
 		t.Fatalf("hooks not placed above both draws:\n%s", patched)
 	}
 
@@ -281,10 +287,16 @@ func TestINIHooksRoundTrip(t *testing.T) {
 			t.Fatalf("implicit draw sites of %s = %+v", draw.Section, sites)
 		}
 	}
-	text.insertHooks(newINIUnit(text).drawSites(head), 7, 6, 0, "")
-	text.insertHooks(newINIUnit(text).drawSites(amberBody), 7, 6, 0, "")
-	text.insertHooks(newINIUnit(text).drawSites(amberBody), 8, 9, 0, "")
-	patched = string(text.bytes())
+	if err := text.insertHooks(newINIUnit(text).drawSites(head), 7, 6, 0, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := text.insertHooks(newINIUnit(text).drawSites(amberBody), 7, 6, 0, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := text.insertHooks(newINIUnit(text).drawSites(amberBody), 8, 9, 0, ""); err != nil {
+		t.Fatal(err)
+	}
+	patched = text.String()
 	block := func(pid, first int) string {
 		return "; nahida-liquid " + strconv.Itoa(pid) + " begin\nx243 = " + strconv.Itoa(pid) + "\ny243 = " +
 			strconv.Itoa(first) + "\nz243 = 0\n" + captureCommand + "\n; nahida-liquid " + strconv.Itoa(pid) + " end"
@@ -297,9 +309,26 @@ func TestINIHooksRoundTrip(t *testing.T) {
 	if sites := newINIUnit(text).drawSites(amberBody); len(sites) != 1 || !slices.Equal(sites[0].pids, []int{8, 7}) {
 		t.Fatalf("stacked implicit hooks = %+v", sites)
 	}
-	if removed := text.removeHooks(func(int) bool { return true }); removed != 3 ||
-		string(text.bytes()) != implicitParts {
-		t.Fatalf("removed %d implicit blocks:\n%q", removed, text.bytes())
+	if removed, err := text.removeHooks(func(int) bool { return true }); err != nil || removed != 3 ||
+		text.String() != implicitParts {
+		t.Fatalf("removed %d implicit blocks:\n%q", removed, text.Bytes())
+	}
+
+	const unterminated = "[TextureOverrideAmberHead]\r\nib = ResourceAmberHeadIB"
+	if text, err = parseINIText([]byte(unterminated)); err != nil {
+		t.Fatal(err)
+	}
+	if err := text.insertHooks(newINIUnit(text).drawSites(head), 7, 6, 0, ""); err != nil {
+		t.Fatal(err)
+	}
+	if text.String() != unterminated+"\r\n"+strings.ReplaceAll(block(7, 6), "\n", "\r\n") {
+		t.Fatalf("hook after last buffer = %q", text.Bytes())
+	}
+	if removed, err := text.removeHooks(
+		func(int) bool { return true },
+	); err != nil || removed != 1 ||
+		text.String() != unterminated {
+		t.Fatalf("removed %d blocks at EOF, got %q", removed, text.Bytes())
 	}
 
 	// The merger script binds each outfit's buffer in its own branch.
@@ -320,9 +349,11 @@ func TestINIHooksRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	srmiHead := modelviewer.DrawSource{Section: "Head", IB: "HeadIB", Auto: true, Implicit: true}
-	text.insertHooks(newINIUnit(text).drawSites(srmiHead), 7, 6, 0, "")
-	if !strings.Contains(string(text.bytes()), "vb1 = ResourceHeadTexcoord\n"+block(7, 6)+"\nps-t0") {
-		t.Fatalf("hook not placed below the vertex buffers:\n%s", text.bytes())
+	if err := text.insertHooks(newINIUnit(text).drawSites(srmiHead), 7, 6, 0, ""); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(text.String(), "vb1 = ResourceHeadTexcoord\n"+block(7, 6)+"\nps-t0") {
+		t.Fatalf("hook not placed below the vertex buffers:\n%s", text.Bytes())
 	}
 
 	// A vertex buffer bound later is not bound yet at the hook, and the runtime
@@ -353,9 +384,9 @@ func TestINIHooksRoundTrip(t *testing.T) {
 	if text, err = parseINIText([]byte(hooked)); err != nil {
 		t.Fatal(err)
 	}
-	if removed := text.removeHooks(func(pid int) bool { return pid == 7 }); removed != 1 ||
-		string(text.bytes()) != mixed+"drawindexed = 6, 3, 0\n" {
-		t.Fatalf("removed %d blocks from a mixed line-ending file:\n%q", removed, text.bytes())
+	if removed, err := text.removeHooks(func(pid int) bool { return pid == 7 }); err != nil || removed != 1 ||
+		text.String() != mixed+"drawindexed = 6, 3, 0\n" {
+		t.Fatalf("removed %d blocks from a mixed line-ending file:\n%q", removed, text.Bytes())
 	}
 }
 

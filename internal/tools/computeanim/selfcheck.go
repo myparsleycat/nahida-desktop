@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"nahida.live/desktop/internal/infra"
+	"nahida.live/desktop/internal/modini"
 	"nahida.live/desktop/internal/platform"
 	"nahida.live/desktop/internal/tools/frameswap"
 )
@@ -349,7 +350,7 @@ func (t *track) check(ctx context.Context, target string, file *iniFile) error {
 }
 
 // hasMarker reports an INI line the converter wrote.
-func hasMarker(text *frameswap.Text) bool {
+func hasMarker(text *modini.Document) bool {
 	return slices.ContainsFunc(text.Lines, func(line string) bool {
 		return strings.TrimSpace(strings.TrimSuffix(line, "\r")) == markerBegin
 	})

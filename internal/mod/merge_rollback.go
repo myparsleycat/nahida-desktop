@@ -1,12 +1,14 @@
 package mod
 
 import (
+	"context"
 	"fmt"
 	"os"
 
 	"github.com/samber/lo"
 
 	"nahida.live/desktop/internal/infra"
+	"nahida.live/desktop/internal/modini"
 	"nahida.live/desktop/internal/platform"
 )
 
@@ -14,7 +16,7 @@ var (
 	rollbackRemovePath = os.RemoveAll
 	rollbackMovePath   = movePathOverwrite
 	rollbackWriteFile  = func(path string, content []byte, mode os.FileMode) error {
-		return platform.WriteFileAtomic(path, content, mode)
+		return modini.Save(context.Background(), path, content, mode)
 	}
 )
 

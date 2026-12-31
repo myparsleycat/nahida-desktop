@@ -1,7 +1,7 @@
 package hunting
 
 import (
-	"bufio"
+	"bytes"
 	"errors"
 	"fmt"
 	"os"
@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"nahida.live/desktop/internal/modini"
 )
 
 const (
@@ -135,22 +137,18 @@ func readINI(
 	}
 
 	section := ""
-	scanner := bufio.NewScanner(strings.NewReader(string(raw)))
-	scanner.Buffer(make([]byte, 64<<10), 1<<20)
-	for scanner.Scan() {
-		line := strings.TrimSpace(strings.TrimPrefix(scanner.Text(), "\ufeff"))
-		if line == "" || strings.HasPrefix(line, ";") || strings.HasPrefix(line, "#") {
+	for line, err := range modini.Scan(bytes.NewReader(raw), 1<<20) {
+		if err != nil {
+			return err
+		}
+		if line.Kind == modini.Header {
+			section = strings.ToLower(line.Name)
 			continue
 		}
-		if strings.HasPrefix(line, "[") && strings.HasSuffix(line, "]") {
-			section = strings.ToLower(strings.TrimSpace(line[1 : len(line)-1]))
+		if line.Kind != modini.Assignment || strings.HasPrefix(line.Key, "#") {
 			continue
 		}
-		name, value, found := strings.Cut(line, "=")
-		if !found {
-			continue
-		}
-		name, value = strings.ToLower(strings.TrimSpace(name)), strings.TrimSpace(value)
+		name, value := strings.ToLower(line.Key), line.Value
 		if section == "include" && name == "include_recursive" {
 			// Importer configs conventionally point this at the entire Mods tree.
 			// Walking user mods is both unbounded and unnecessary for the base
@@ -184,7 +182,7 @@ func readINI(
 			hunting[name] = value
 		}
 	}
-	return scanner.Err()
+	return nil
 }
 
 func secureINIPath(root, path string) (string, error) {

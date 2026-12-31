@@ -11,16 +11,18 @@ import (
 // The helper runs elevated from a folder its user can write to. Package initializers run before main
 // restricts DLL loading, so a dependency whose initializer loads a library by name, as the Wails UI packages
 // do, would load a DLL planted beside the helper. New dependencies have to be reviewed for that first.
+// A trailing slash includes subpackages. The loader needs only the core INI package.
 var allowedHelperDependencies = []string{
 	"nahida.live/desktop/cmd/nahida-elevated-helper",
 	"nahida.live/desktop/internal/appdata",
 	"nahida.live/desktop/internal/diskio",
 	"nahida.live/desktop/internal/elevated",
+	"nahida.live/desktop/internal/modini",
 	"nahida.live/desktop/internal/platform",
 	"nahida.live/desktop/internal/xxmi/inject",
 	"golang.org/x/sys/",
 	"golang.org/x/sync/semaphore",
-	"github.com/Microsoft/go-winio",
+	"github.com/Microsoft/go-winio/",
 	"github.com/rodrigocfd/windigo/",
 }
 
@@ -40,7 +42,8 @@ func TestHelperDependenciesAreReviewed(t *testing.T) {
 
 func allowedHelperDependency(dependency string) bool {
 	for _, allowed := range allowedHelperDependencies {
-		if dependency == allowed || strings.HasPrefix(dependency, strings.TrimSuffix(allowed, "/")+"/") {
+		if dependency == strings.TrimSuffix(allowed, "/") ||
+			strings.HasSuffix(allowed, "/") && strings.HasPrefix(dependency, allowed) {
 			return true
 		}
 	}

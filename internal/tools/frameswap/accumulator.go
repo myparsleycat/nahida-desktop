@@ -3,6 +3,8 @@ package frameswap
 import (
 	"slices"
 	"strings"
+
+	"nahida.live/desktop/internal/modini"
 )
 
 // Accumulator is a fractional playback cursor sampled by a frame selector.
@@ -73,7 +75,7 @@ func (c *Clock) selectionRange() bool {
 		if strings.EqualFold(section.Name, "Present") {
 			continue
 		}
-		Walk(section.Body, func(s *Statement) {
+		modini.Walk(section.Body, func(s *Statement) {
 			if s.Kind != StatementIf {
 				return
 			}

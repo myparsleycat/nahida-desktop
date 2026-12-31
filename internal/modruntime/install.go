@@ -18,6 +18,7 @@ import (
 	"strings"
 
 	"nahida.live/desktop/internal/infra"
+	"nahida.live/desktop/internal/modini"
 	"nahida.live/desktop/internal/platform"
 )
 
@@ -47,7 +48,7 @@ func installRoot(modsRoot, name string) string {
 // same namespace wins over every other state, because the importer would
 // load both.
 func (m *Manager) inspect(modsRoot string, sel selection) (Status, error) {
-	spec := sel.runtimeSpec
+	spec := sel.Spec
 	root := installRoot(modsRoot, spec.Name)
 	status, err := inspectAt(root, sel)
 	if err != nil {
@@ -84,7 +85,7 @@ func (m *Manager) inspect(modsRoot string, sel selection) (Status, error) {
 }
 
 func inspectAt(root string, sel selection) (Status, error) {
-	spec := sel.runtimeSpec
+	spec := sel.Spec
 	status := Status{Name: spec.Name, State: StateMissing, Path: root, BundledVersion: spec.Version}
 	if _, err := os.Stat(root); errors.Is(err, fs.ErrNotExist) {
 		return status, nil
@@ -140,7 +141,7 @@ func userChanged(root string, sel selection) (bool, error) {
 	if err != nil || found == nil {
 		return false, err
 	}
-	values, err := settingValues(root, sel.runtimeSpec)
+	values, err := settingValues(root, sel.Spec)
 	if err != nil {
 		return false, err
 	}
@@ -175,7 +176,7 @@ func userChanged(root string, sel selection) (bool, error) {
 		if !kept {
 			return true, nil
 		}
-		if bundled, err = renderSettings(name, bundled, sel.runtimeSpec, values); err != nil {
+		if bundled, err = renderSettings(name, bundled, sel.Spec, values); err != nil {
 			return false, err
 		}
 		if installed != digest(bundled) {
@@ -223,7 +224,7 @@ func findDisabled(parent, base, manifestName string) string {
 
 // findForeign looks for an enabled INI declaring the runtime's namespace
 // outside its install folder. The importer skips DISABLED folders and files.
-func findForeign(modsRoot, ownRoot string, spec runtimeSpec) (string, error) {
+func findForeign(modsRoot, ownRoot string, spec Spec) (string, error) {
 	const maxDepth = 4
 	modsRoot, ownRoot = physicalPath(modsRoot), physicalPath(ownRoot)
 	found := ""
@@ -261,7 +262,7 @@ func findForeign(modsRoot, ownRoot string, spec runtimeSpec) (string, error) {
 	return found, err
 }
 
-func declaresBelow(root string, spec runtimeSpec) bool {
+func declaresBelow(root string, spec Spec) bool {
 	found := false
 	_ = filepath.WalkDir(root, func(name string, entry fs.DirEntry, err error) error {
 		if err == nil && !entry.IsDir() && strings.EqualFold(filepath.Ext(name), ".ini") && declares(name, spec) {
@@ -273,7 +274,7 @@ func declaresBelow(root string, spec runtimeSpec) bool {
 	return found
 }
 
-func declares(name string, spec runtimeSpec) bool {
+func declares(name string, spec Spec) bool {
 	file, err := os.Open(name)
 	if err != nil {
 		return false
@@ -281,7 +282,8 @@ func declares(name string, spec runtimeSpec) bool {
 	defer func() { _ = file.Close() }()
 	head := make([]byte, 4096)
 	count, _ := io.ReadFull(file, head)
-	return spec.namespace.Match(bytes.TrimPrefix(head[:count], []byte{0xef, 0xbb, 0xbf}))
+	namespace, ok := modini.Parse(head[:count]).Namespace()
+	return ok && strings.EqualFold(namespace, spec.Namespace)
 }
 
 // physicalPath resolves junctions and links. The Mods folder is often a
@@ -302,7 +304,7 @@ func physicalPath(name string) string {
 // retry removes them too; a first install also claims the folder with it,
 // without which those files would read as a foreign copy.
 func (m *Manager) installAt(root, modsRoot string, sel selection) error {
-	spec := sel.runtimeSpec
+	spec := sel.Spec
 	values, err := settingValues(root, spec)
 	if err != nil {
 		return err
@@ -383,7 +385,7 @@ func installPlan(
 	values map[string]string,
 	previous *manifest,
 ) (writes map[string][]byte, stale, shaders []string, err error) {
-	spec := sel.runtimeSpec
+	spec := sel.Spec
 	next := manifest{Name: spec.Name, RuntimeVersion: spec.Version, Variant: sel.variant, Files: map[string]string{}}
 	writes = make(map[string][]byte)
 	files, err := variantFiles(sel)

@@ -17,6 +17,7 @@ import (
 	"nahida.live/desktop/internal/db"
 	"nahida.live/desktop/internal/elevated"
 	"nahida.live/desktop/internal/infra"
+	"nahida.live/desktop/internal/modini"
 	"nahida.live/desktop/internal/platform"
 	"nahida.live/desktop/internal/xxmi/gameplatform"
 	"nahida.live/desktop/internal/xxmi/inject"
@@ -954,9 +955,9 @@ func epicHoYoPlayInstall(gameExe string) bool {
 	if err != nil {
 		return false
 	}
-	for line := range strings.Lines(string(data)) {
-		_, value, ok := strings.Cut(line, "=")
-		if ok && !strings.Contains(value, "=") && strings.Contains(strings.ToLower(value), "epic") {
+	for _, line := range modini.Entries(string(data)) {
+		if line.Kind == modini.Assignment && !strings.Contains(line.Value, "=") &&
+			strings.Contains(strings.ToLower(line.Value), "epic") {
 			return true
 		}
 	}

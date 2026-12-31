@@ -4,6 +4,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"nahida.live/desktop/internal/modini"
 )
 
 type modelViewerGameStreamCaptures struct {
@@ -88,8 +90,7 @@ func (c *modelViewerGameStreamCaptures) collect(
 	for _, step := range []int{-1, 1} {
 		index := drawLine + step
 		for index >= 0 && index < len(lines) {
-			line, _, _ := strings.Cut(lines[index], ";")
-			if strings.TrimSpace(line) != "" {
+			if modini.WithoutInlineComment(lines[index]) != "" {
 				break
 			}
 			index += step
@@ -179,9 +180,8 @@ func excludeModelViewerConditions(scope, exclusion ModelViewerDNF) (ModelViewerD
 }
 
 func modelViewerStreamCaptureTarget(line string) (name string, reference bool) {
-	line, _, _ = strings.Cut(line, ";")
-	key, value, _ := strings.Cut(line, "=")
-	if !strings.HasPrefix(strings.ToLower(strings.TrimSpace(key)), "resource") {
+	key, value, _ := modini.AssignmentParts(modini.WithoutInlineComment(line))
+	if !strings.HasPrefix(strings.ToLower(key), "resource") {
 		return "", false
 	}
 	fields := strings.Fields(strings.ToLower(value))

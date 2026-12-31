@@ -1,7 +1,6 @@
 package xxmi
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"errors"
@@ -40,22 +39,18 @@ func normalizedDependencyINI(data []byte) []byte {
 }
 
 func dependencyHeader(r io.Reader) (namespace, firstSection string, err error) {
-	scanner := bufio.NewScanner(r)
-	scanner.Buffer(nil, 16<<20)
-	for scanner.Scan() {
-		line := bytes.TrimSpace(bytes.TrimPrefix(scanner.Bytes(), []byte("\xef\xbb\xbf")))
-		if len(line) == 0 || line[0] == ';' || line[0] == '#' {
-			continue
+	for line, err := range modini.Scan(r, 16<<20) {
+		if err != nil {
+			return "", "", err
 		}
-		if line[0] == '[' {
-			section, _ := iniSectionName(modini.Code(string(line)))
-			return "", strings.ToLower(section), nil
+		if line.Kind == modini.Header {
+			return "", strings.ToLower(line.Name), nil
 		}
-		if name, ok := modini.Namespace(string(line)); ok {
+		if name, ok := line.LibraryNamespace(); ok {
 			return strings.ToLower(name), "", nil
 		}
 	}
-	return "", "", scanner.Err()
+	return "", "", nil
 }
 
 type dependencyNamespace struct {
@@ -126,15 +121,13 @@ func indexDependencyFiles(files map[string]map[string][]byte) (dependencyIndex, 
 				index.namespaces[ns]++
 			}
 			group.names[name] = true
-			for line := range strings.Lines(string(data)) {
-				if !strings.HasPrefix(strings.TrimSpace(line), "[") {
+			for _, line := range modini.Entries(string(data)) {
+				if line.Kind != modini.Header {
 					continue
 				}
-				if section, ok := iniSectionName(modini.Code(line)); ok {
-					section = strings.ToLower(section)
-					group.sections[section] = true
-					group.hasEntry = group.hasEntry || dependencyEntryPoint(section)
-				}
+				section := strings.ToLower(line.Name)
+				group.sections[section] = true
+				group.hasEntry = group.hasEntry || dependencyEntryPoint(section)
 			}
 		}
 		index.libraries[id] = lib
@@ -361,15 +354,16 @@ func dependencyEntryPoint(name string) bool {
 // shared entry point and reject unknown overrides that may belong to a character.
 func (group dependencyNamespace) matchesSections(data []byte) bool {
 	identified := false
-	for line := range strings.Lines(string(data)) {
-		if !strings.HasPrefix(strings.TrimSpace(line), "[") {
+	for _, line := range modini.Entries(string(data)) {
+		if line.Kind != modini.Header {
 			continue
 		}
-		section, ok := iniSectionName(modini.Code(line))
-		if !ok {
+		// A replacement candidate must have complete headers, even though the runtime accepts a missing ']'.
+		header := strings.TrimSpace(modini.Code(line.Text))
+		if line.Name == "" || strings.IndexByte(header, ']') != len(header)-1 {
 			return false
 		}
-		name := strings.ToLower(section)
+		name := strings.ToLower(line.Name)
 		shader := strings.HasPrefix(name, "shaderregex") || strings.HasPrefix(name, "fingerprintregex")
 		if !group.sections[name] {
 			if shader {

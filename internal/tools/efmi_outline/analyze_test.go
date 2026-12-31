@@ -106,7 +106,7 @@ func TestClassifyDrawConditions(t *testing.T) {
 // may change, and inserted lines take the terminator of the draw they wrap.
 func TestApplyExclusionsPreservesBytes(t *testing.T) {
 	t.Parallel()
-	original := string(utf8BOM) + "[CommandList_Draw_Component0]\r\n" +
+	original := "\ufeff[CommandList_Draw_Component0] ; body\r\n" +
 		"if vs == 202 || vs == 203\r\n" +
 		"    if $a || $b\n" +
 		"        drawindexed = 6, 0, 0\r\n" +
@@ -117,7 +117,7 @@ func TestApplyExclusionsPreservesBytes(t *testing.T) {
 		"        drawindexed = 3, 9, 0\r\n" +
 		"    endif\n" +
 		"endif"
-	want := string(utf8BOM) + "[CommandList_Draw_Component0]\r\n" +
+	want := "\ufeff[CommandList_Draw_Component0] ; body\r\n" +
 		"if vs == 202 || vs == 203\r\n" +
 		"    if ($a || $b) && vs != 203\n" +
 		"        drawindexed = 6, 0, 0\r\n" +

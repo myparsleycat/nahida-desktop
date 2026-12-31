@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"nahida.live/desktop/internal/diskio"
+	"nahida.live/desktop/internal/modini"
 	"nahida.live/desktop/internal/optiscaler"
 	"nahida.live/desktop/internal/platform"
 )
@@ -150,7 +151,7 @@ func (s OptiScalerSettings) Multiplier(channel optiscaler.Channel) (OptiScalerFi
 	return 0, false
 }
 
-func readOptiSettings(doc *iniDocument) (settings OptiScalerSettings) {
+func readOptiSettings(doc *modini.Document) (settings OptiScalerSettings) {
 	for i, field := range optiFields {
 		value, ok := doc.Option(field.section, field.key)
 		if !ok {
@@ -161,7 +162,7 @@ func readOptiSettings(doc *iniDocument) (settings OptiScalerSettings) {
 	return settings
 }
 
-func mergeOptiSettings(doc *iniDocument, before, after OptiScalerSettings, channel optiscaler.Channel) error {
+func mergeOptiSettings(doc *modini.Document, before, after OptiScalerSettings, channel optiscaler.Channel) error {
 	current := readOptiSettings(doc)
 	for i, field := range optiFields {
 		if before[i] == after[i] {

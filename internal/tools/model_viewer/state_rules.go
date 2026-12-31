@@ -5,6 +5,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"nahida.live/desktop/internal/modini"
 )
 
 func extractModelViewerDirectStateRules(sections []modINISection, defaults map[string]any) []ModelViewerStateRule {
@@ -118,7 +120,7 @@ func trackModelViewerFrameFlags(
 			if len(clauses) != 0 {
 				return
 			}
-			key, value, ok := strings.Cut(line, "=")
+			key, value, ok := modini.AssignmentParts(line)
 			if !ok {
 				return
 			}
@@ -128,8 +130,7 @@ func trackModelViewerFrameFlags(
 				return
 			}
 			name := modelViewerNormalizeKey(target[1])
-			value, _, _ = strings.Cut(value, ";")
-			value = strings.TrimSpace(value)
+			value = modini.WithoutInlineComment(value)
 			if value == "0" {
 				if phase == "post" {
 					postResets[name] = true
@@ -243,6 +244,11 @@ func walkModelViewerBranchLines(lines []string, visit func(line string, clauses 
 	})
 }
 
+type modelViewerBranchFrame struct {
+	active  []modelViewerConditionClause
+	inverse []modelViewerConditionClause
+}
+
 func walkModelViewerBranchBlocks(lines []string, visit func([]string, []modelViewerConditionClause)) {
 	var stack []modelViewerBranchFrame
 	start := 0
@@ -258,11 +264,11 @@ func walkModelViewerBranchBlocks(lines []string, visit func([]string, []modelVie
 	}
 	for index, raw := range lines {
 		line := strings.TrimSpace(raw)
-		lower := strings.ToLower(line)
-		switch {
-		case strings.HasPrefix(lower, "if "):
+		switch word, expression := modini.Control(line); word {
+		case modini.ControlNone:
+			continue
+		case modini.ControlIf:
 			flush(index)
-			expression := strings.TrimSpace(line[3:])
 			stack = append(
 				stack,
 				modelViewerBranchFrame{
@@ -270,12 +276,8 @@ func walkModelViewerBranchBlocks(lines []string, visit func([]string, []modelVie
 					inverse: []modelViewerConditionClause{{Expression: expression, Expected: false}},
 				},
 			)
-		case strings.HasPrefix(lower, "elif "), strings.HasPrefix(lower, "else if "):
+		case modini.ControlElif:
 			flush(index)
-			expression := strings.TrimSpace(line[5:])
-			if strings.HasPrefix(lower, "else if ") {
-				expression = strings.TrimSpace(line[8:])
-			}
 			previous := modelViewerBranchFrame{}
 			if len(stack) > 0 {
 				previous = stack[len(stack)-1]
@@ -294,13 +296,13 @@ func walkModelViewerBranchBlocks(lines []string, visit func([]string, []modelVie
 					),
 				},
 			)
-		case lower == "else":
+		case modini.ControlElse:
 			flush(index)
 			if len(stack) > 0 {
 				previous := stack[len(stack)-1]
 				stack[len(stack)-1] = modelViewerBranchFrame{active: previous.inverse}
 			}
-		case lower == "endif":
+		case modini.ControlEndif:
 			flush(index)
 			if len(stack) > 0 {
 				stack = stack[:len(stack)-1]

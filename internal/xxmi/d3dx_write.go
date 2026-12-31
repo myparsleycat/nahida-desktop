@@ -14,11 +14,11 @@ import (
 	"syscall"
 	"time"
 
-	"nahida.live/desktop/internal/compatibility"
-
 	"golang.org/x/mod/semver"
 
+	"nahida.live/desktop/internal/compatibility"
 	"nahida.live/desktop/internal/infra"
+	"nahida.live/desktop/internal/modini"
 )
 
 // migotoLogLevelVersion is the first XXMI libraries release that reads log_level, the [Input] switches,
@@ -69,16 +69,16 @@ func newImporterINIInput(key string, cfg ImporterConfig) importerINIInput {
 
 // merge returns the file rebuilt from the template, or the file itself without one. lost reports whether a line
 // of data is gone.
-func (in importerINIInput) merge(data []byte) (doc *iniDocument, lost bool) {
+func (in importerINIInput) merge(data []byte) (doc *modini.Document, lost bool) {
 	if len(in.template) == 0 {
-		return parseINI(data), false
+		return modini.Parse(data), false
 	}
 	return mergeINI(in.template, in.base, data)
 }
 
-func (in importerINIInput) render(data []byte) (doc *iniDocument, lost bool) {
+func (in importerINIInput) render(data []byte) (doc *modini.Document, lost bool) {
 	// A fallback yields to an option the file set before this write, which the template may have replaced.
-	before := parseINI(data)
+	before := modini.Parse(data)
 	doc, lost = in.merge(data)
 
 	for _, restored := range diagnosticsRestoredOptions {
@@ -97,8 +97,10 @@ func (in importerINIInput) render(data []byte) (doc *iniDocument, lost bool) {
 		addPackageInclude(doc, in.key)
 	}
 	for _, write := range settingsINIWrites(in.key, in.cfg, in.support) {
-		if write.fallback && len(before.optionIndexes(write.section, write.key)) > 0 {
-			continue
+		if write.fallback {
+			if _, set := before.Option(write.section, write.key); set {
+				continue
+			}
 		}
 		doc.SetOption(write.section, write.key, write.value, true)
 	}
@@ -113,7 +115,7 @@ func (in importerINIInput) render(data []byte) (doc *iniDocument, lost bool) {
 }
 
 func (x *XXMI) writeImporterINIInput(ctx context.Context, in importerINIInput) error {
-	return x.writeImporterINI(ctx, in.key, in.cfg.ImporterFolder, func(data []byte) (*iniDocument, bool, error) {
+	return x.writeImporterINI(ctx, in.key, in.cfg.ImporterFolder, func(data []byte) (*modini.Document, bool, error) {
 		doc, lost := in.render(data)
 		return doc, lost, nil
 	})
@@ -320,30 +322,28 @@ func (x *XXMI) updateLaunchINI(
 // doc, unless the section mentions it, set or commented out. The provider ships one d3dx.ini for every importer
 // without that line, so neither a rebuild from it nor an edit in place brings back a file that lost it, and 3DMigoto
 // then loads no mod that depends on the package.
-func addPackageInclude(doc *iniDocument, key string) {
+func addPackageInclude(doc *modini.Document, key string) {
 	spec, ok := lookupImporterPackage(key)
-	start, end := doc.sectionBounds("Include")
-	if !ok || start < 0 {
+	span, found := doc.FirstSection("Include")
+	if !ok || !found {
 		return
 	}
 
-	include := "include = " + strings.ReplaceAll(spec.versionFile, "/", `\`)
-	id := iniIncludeID(iniOptionPattern.FindStringSubmatch(include))
-	body := doc.lines[start+1 : end]
+	path := strings.ReplaceAll(spec.versionFile, "/", `\`)
+	id := iniIncludeID(modini.Option{Key: "include", Value: path})
+	body := doc.Lines[span.Header+1 : span.End]
 	if slices.ContainsFunc(body, func(line string) bool {
-		match := iniOptionPattern.FindStringSubmatch(strings.TrimLeft(line, " \t;#"))
-		return len(match) != 0 && iniIncludeID(match) == id
+		return iniIncludeID(modini.MentionedOption(line)) == id
 	}) {
 		return
 	}
-	at := slices.IndexFunc(body, iniOptionPattern.MatchString)
+	at := slices.IndexFunc(body, isINIOption)
 	if at < 0 {
-		at = doc.sectionEnd("Include")
+		at = doc.SectionEnd(span)
 	} else {
-		at += start + 1
+		at += span.Header + 1
 	}
-	doc.lines = slices.Insert(doc.lines, at, include)
-	doc.changed = true
+	doc.InsertLines(at, "include = "+path)
 }
 
 // iniBaseName is the provider's d3dx.ini the importer's d3dx.ini was last rebuilt from, kept in the importer
@@ -405,8 +405,7 @@ func releaseINIBaseOptions(ctx context.Context, folder string, options []d3dxOpt
 		return err
 	}
 
-	// mergeINI reads the base with its line endings normalized the same way.
-	doc := parseINI(bytes.ReplaceAll(data, []byte("\r\n"), []byte("\n")))
+	doc := modini.Parse(data)
 	for _, option := range options {
 		if current, ok := doc.Option(option.section, option.key); ok && current == option.value {
 			doc.RemoveOption(option.section, option.key)
@@ -513,7 +512,7 @@ func readImporterINI(folder string) ([]byte, error) {
 func (x *XXMI) writeImporterINI(
 	ctx context.Context,
 	key, folder string,
-	render func(data []byte) (doc *iniDocument, lost bool, err error),
+	render func(data []byte) (doc *modini.Document, lost bool, err error),
 ) error {
 	root, name, closeINI, err := openImporterINI(folder)
 	if err != nil {

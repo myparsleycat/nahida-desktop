@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"path/filepath"
 	"strings"
+
+	"nahida.live/desktop/internal/modini"
 )
 
 func (m *Mod) executeNamespaceMerge(
@@ -97,19 +99,19 @@ func (m *Mod) executeNamespaceMerge(
 
 	var existingChildren []string
 	if existingMasterPath != "" {
-		existingChildren, err = collectNamespaceChildren(existingMasterPath, request.GroupPath)
+		existingChildren, err = collectNamespaceChildren(ctx, existingMasterPath, request.GroupPath)
 		if err != nil {
 			return "", err
 		}
 	}
-	sources, err := buildNamespaceSources(iniRoots, existingChildren, node.IncludeVanilla)
+	sources, err := buildNamespaceSources(ctx, iniRoots, existingChildren, node.IncludeVanilla)
 	if err != nil {
 		return "", err
 	}
 	if len(sources) == 0 {
 		return "", errors.New("NAMESPACE_MERGE_NEEDS_CHILD")
 	}
-	masterPath, err := writeNamespaceMerge(namespaceMergeOptions{
+	masterPath, err := writeNamespaceMerge(ctx, namespaceMergeOptions{
 		masterDir:          masterDir,
 		name:               name,
 		sources:            sources,
@@ -129,113 +131,84 @@ func (m *Mod) executeNamespaceMerge(
 }
 
 func wrapNamespaceHashes(text, name string, index int) string {
-	lines := strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
-	output := make([]string, 0, len(lines)+8)
-	wrapping := false
-	var pending []string
-	flush := func() {
-		if !wrapping {
-			return
-		}
-		block := pending
-		pending = nil
-		wrapping = false
-		output = append(output, buildNamespaceWrappedBlock(block, name, index)...)
+	doc := modini.ParseString(text)
+	last := len(doc.Lines) - 1
+	unterminated := last >= 0 && doc.LineEnding(last) == ""
+	if unterminated {
+		// A newly inserted endif can move the former final line into the body.
+		doc.Lines[last] += doc.EOL()
 	}
-	// sectionStart is where the lines of the current section begin in output, until its hash line is seen.
-	sectionStart := -1
-	for _, raw := range lines {
-		trimmed := strings.TrimSpace(strings.TrimPrefix(raw, string(rune(0xFEFF))))
-		isComment := strings.HasPrefix(trimmed, ";")
-		isHeader := !isComment && strings.HasPrefix(trimmed, "[")
-		key, _, isKey := mergeINIKeyValue(raw)
-		isHash := !isComment && !isHeader && isKey && strings.EqualFold(key, "hash")
-		if wrapping && (isHeader || isHash) {
-			flush()
-		}
-		if isHeader {
-			output = append(output, raw)
-			sectionStart = len(output)
+
+	output := make([]string, 0, len(doc.Lines)+8)
+	priority := fmt.Sprintf("match_priority = %d", index) + doc.EOL()
+	condition := fmt.Sprintf("if $\\%s\\Master\\swapvar==%d", name, index) + doc.EOL()
+	end := "endif" + doc.EOL()
+	start := 0
+	for section := range doc.Sections() {
+		hash := doc.AssignmentIndex(section, "hash")
+		if hash < 0 {
 			continue
 		}
-		if !wrapping && isHash {
-			// Commands written above the hash line belong to the same override and switch with it.
-			if sectionStart >= 0 {
-				pending = append(pending, output[sectionStart:]...)
-				output = output[:sectionStart]
-				sectionStart = -1
+
+		// Commands above the hash switch with the rest of its override.
+		output = append(output, doc.Lines[start:section.Header+1]...)
+		body := doc.Lines[section.Header+1 : section.End]
+		hash -= section.Header + 1
+		for {
+			next := len(body)
+			for i := hash + 1; i < len(body); i++ {
+				key, _, ok := modini.AssignmentParts(body[i])
+				if ok && strings.EqualFold(key, "hash") {
+					next = i
+					break
+				}
 			}
-			output = append(output, raw)
-			wrapping = true
-			continue
-		}
-		if wrapping {
-			pending = append(pending, raw)
-			continue
-		}
-		output = append(output, raw)
-	}
-	flush()
-	return strings.TrimRight(strings.Join(output, "\n"), "\n") + "\n"
-}
 
-func buildNamespaceWrappedBlock(block []string, name string, baseIndex int) []string {
-	var matchLines, commandLines []string
-	for _, raw := range block {
-		key, _, ok := mergeINIKeyValue(raw)
-		if ok && strings.EqualFold(key, "match_priority") {
-			continue
+			output = append(output, body[hash], priority)
+			commands := make([]string, 0, next)
+			lastCode := -1
+			for i, raw := range body[:next] {
+				if i == hash {
+					continue
+				}
+				line := modini.ParseLine(raw)
+				switch {
+				case strings.EqualFold(line.Key, "match_priority"):
+					continue
+				case isOverrideMatchKey(line.Key):
+					output = append(output, strings.TrimLeft(raw, " \t"))
+					continue
+				case line.Kind != modini.Blank && line.Kind != modini.Comment:
+					lastCode = len(commands)
+					raw = "\t" + raw
+				}
+				commands = append(commands, raw)
+			}
+			if lastCode == -1 {
+				lastCode = len(commands) - 1
+			}
+			output = append(output, condition)
+			output = append(output, commands[:lastCode+1]...)
+			output = append(output, end)
+			output = append(output, commands[lastCode+1:]...)
+			if (next < len(body) || section.End < len(doc.Lines)) && strings.TrimSpace(output[len(output)-1]) != "" {
+				output = append(output, doc.EOL())
+			}
+			if next == len(body) {
+				break
+			}
+			body, hash = body[next:], 0
 		}
-		if ok && isOverrideMatchKey(key) {
-			matchLines = append(matchLines, strings.TrimLeft(raw, " \t"))
-			continue
-		}
-		commandLines = append(commandLines, raw)
+		start = section.End
 	}
-	out := []string{fmt.Sprintf("match_priority = %d", baseIndex)}
-	out = append(out, matchLines...)
-	out = append(out, fmt.Sprintf("if $\\%s\\Master\\swapvar==%d", name, baseIndex))
-	return append(out, closeNamespaceWrap(commandLines)...)
-}
-
-func closeNamespaceWrap(block []string) []string {
-	lastCode := -1
-	next := make([]string, len(block))
-	for index, line := range block {
-		trimmed := strings.TrimSpace(line)
-		if strings.HasPrefix(trimmed, ";") {
-			next[index] = line
-			continue
-		}
-		if trimmed != "" && !strings.HasPrefix(trimmed, "[") {
-			lastCode = index
-		}
-		if trimmed == "" || strings.HasPrefix(trimmed, "[") {
-			next[index] = line
-			continue
-		}
-		next[index] = "\t" + line
+	if start == 0 {
+		return text
 	}
-	if lastCode >= 0 {
-		out := make([]string, 0, len(next)+2)
-		out = append(out, next[:lastCode+1]...)
-		out = append(out, "endif", "")
-		out = append(out, next[lastCode+1:]...)
-		return out
+	output = append(output, doc.Lines[start:]...)
+	if unterminated {
+		output[len(output)-1] = strings.TrimSuffix(output[len(output)-1], "\r")
 	}
-	return append(next, "endif", "")
-}
-
-func mergeINIKeyValue(raw string) (string, string, bool) {
-	line := strings.TrimSpace(strings.SplitN(raw, ";", 2)[0])
-	if line == "" || strings.HasPrefix(line, "[") {
-		return "", "", false
-	}
-	key, value, ok := strings.Cut(line, "=")
-	if !ok {
-		return "", "", false
-	}
-	return strings.TrimSpace(key), strings.TrimSpace(value), true
+	return doc.WithLines(output).String()
 }
 
 var overrideMatchKeys = map[string]bool{

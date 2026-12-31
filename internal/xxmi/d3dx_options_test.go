@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"nahida.live/desktop/internal/modini"
 )
 
 func TestUpdateLaunchINIRebuildsFromProviderINI(t *testing.T) {
@@ -306,13 +308,16 @@ func TestSetD3DXOptionsWritesValuesInPlace(t *testing.T) {
 	writeTestFile(t, path, []byte(original))
 
 	for name, values := range map[string]map[string]string{
-		"loader":          {"Loader.target": "evil.exe"},
-		"command section": {"TextureOverrideBody.hash": "1234abcd"},
-		"new line":        {"Hunting.reload_config": "VK_F5\r\n[Loader]\r\ntarget = evil.exe"},
-		"comment":         {"Hunting.reload_config": "VK_F5 ; note"},
-		"empty":           {"Rendering.cache_shaders": ""},
-		"padded":          {"Rendering.cache_shaders": " 1"},
-		"case duplicate":  {"Rendering.cache_shaders": "1", "rendering.CACHE_SHADERS": "0"},
+		"loader":               {"Loader.target": "evil.exe"},
+		"command section":      {"TextureOverrideBody.hash": "1234abcd"},
+		"fingerprint command":  {"FingerprintOverrideBody.run": "CommandListBody"},
+		"repeated layout rule": {"TextureLayoutBody.match": "1234abcd"},
+		"named includes":       {"IncludeCore.include": "extra.ini"},
+		"new line":             {"Hunting.reload_config": "VK_F5\r\n[Loader]\r\ntarget = evil.exe"},
+		"comment":              {"Hunting.reload_config": "VK_F5 ; note"},
+		"empty":                {"Rendering.cache_shaders": ""},
+		"padded":               {"Rendering.cache_shaders": " 1"},
+		"case duplicate":       {"Rendering.cache_shaders": "1", "rendering.CACHE_SHADERS": "0"},
 	} {
 		if err := service.SetD3DXOptions(ctx, "GIMI", values); err == nil {
 			t.Errorf("%s value accepted: %v", name, values)
@@ -431,7 +436,7 @@ func TestUpdateLaunchINIKeepsShaderCacheOffAcrossProviderUpdate(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if value, ok := parseINI(data).Option("Rendering", "cache_shaders"); !ok || value != "0" {
+		if value, ok := modini.Parse(data).Option("Rendering", "cache_shaders"); !ok || value != "0" {
 			t.Fatalf("cache_shaders after launch = %q, want 0", value)
 		}
 	}
@@ -439,7 +444,7 @@ func TestUpdateLaunchINIKeepsShaderCacheOffAcrossProviderUpdate(t *testing.T) {
 
 func TestINIOptionDropsTrailingComment(t *testing.T) {
 	t.Parallel()
-	doc := parseINI([]byte("[Hunting]\n;hunting = 1\nhunting = 2 ; soft disabled\nrepeat_rate=6\n"))
+	doc := modini.Parse([]byte("[Hunting]\n;hunting = 1\nhunting = 2 ; soft disabled\nrepeat_rate=6\n"))
 	for key, want := range map[string]string{"hunting": "2", "repeat_rate": "6"} {
 		if got, ok := doc.Option("hunting", key); !ok || got != want {
 			t.Errorf("Option(%q) = %q, %v; want %q", key, got, ok, want)

@@ -1,8 +1,6 @@
 package reshade
 
 import (
-	"bufio"
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -18,6 +16,7 @@ import (
 	"nahida.live/desktop/internal/diskio"
 	"nahida.live/desktop/internal/github"
 	"nahida.live/desktop/internal/infra"
+	"nahida.live/desktop/internal/modini"
 	"nahida.live/desktop/internal/platform"
 )
 
@@ -259,17 +258,14 @@ func parseEffectPackages(data []byte, layout layout) []EffectPackage {
 		pkg.Supported = shadersOK && texturesOK && effectPackRE.MatchString(pkg.ID)
 		packages = append(packages, pkg)
 	}
-	scanner := bufio.NewScanner(bytes.NewReader(data))
-	scanner.Buffer(make([]byte, 0, 64<<10), maxEffectList)
-	for scanner.Scan() {
-		line := strings.TrimSpace(strings.TrimPrefix(scanner.Text(), "\ufeff"))
-		if strings.HasPrefix(line, "[") && strings.HasSuffix(line, "]") {
+	for _, line := range modini.Entries(string(data)) {
+		if line.Kind == modini.Header && strings.HasSuffix(line.Text, "]") {
 			flush()
 			fields = map[string]string{}
 			continue
 		}
-		if key, value, ok := strings.Cut(line, "="); ok && fields != nil {
-			fields[strings.TrimSpace(key)] = strings.TrimSpace(value)
+		if line.Kind == modini.Assignment && fields != nil {
+			fields[line.Key] = line.Value
 		}
 	}
 	flush()

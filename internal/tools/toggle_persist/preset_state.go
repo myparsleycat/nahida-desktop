@@ -16,6 +16,7 @@ import (
 	"nahida.live/desktop/internal/diskio"
 	"nahida.live/desktop/internal/gamelink"
 	"nahida.live/desktop/internal/infra"
+	"nahida.live/desktop/internal/modini"
 	"nahida.live/desktop/internal/modname"
 	"nahida.live/desktop/internal/platform"
 )
@@ -80,7 +81,7 @@ func (t *Service) CaptureModState(ctx context.Context, modPath string) (Captured
 		return CapturedState{}, err
 	}
 	importer := t.importerFor(ctx, modPath, gamelink.SessionID{})
-	userContent := readUserINI(importer.folder)
+	user := readUserINI(importer.folder)
 
 	captured := CapturedState{INIs: INIValues{}}
 	total, live := 0, 0
@@ -92,15 +93,15 @@ func (t *Service) CaptureModState(ctx context.Context, modPath string) (Captured
 				Fields: map[string]any{"modPath": modPath, "iniPath": ini.path},
 			})
 		}
-		content := string(raw)
-		declared := declaredPersistValues(content)
+		doc := modini.Parse(raw)
+		declared := declaredPersistValues(doc)
 		if len(declared) == 0 {
 			continue
 		}
 
 		values := make(map[string]string, len(declared))
-		gameValues := t.liveValues(ctx, ini.path, content)
-		keys := userKeys(importer.folder, ini.path, content)
+		gameValues := t.liveValues(ctx, ini.path, doc)
+		keys := userKeys(importer.folder, ini.path, doc)
 		for _, variable := range declared {
 			lower := strings.ToLower(variable.name)
 			total++
@@ -110,7 +111,7 @@ func (t *Service) CaptureModState(ctx context.Context, modPath string) (Captured
 				continue
 			}
 			values[variable.name] = variable.value
-			if value, ok := lastUserValue(userContent, keys[lower]); ok {
+			if value, ok := user.lastValue(keys[lower]); ok {
 				values[variable.name] = value
 			}
 		}
@@ -144,7 +145,7 @@ func (t *Service) PersistValuesFromState(modPath string, inis map[string]map[str
 			return nil, err
 		}
 		declared := map[string]string{}
-		for _, variable := range declaredPersistValues(string(raw)) {
+		for _, variable := range declaredPersistValues(modini.Parse(raw)) {
 			declared[strings.ToLower(variable.name)] = variable.name
 		}
 		values := map[string]string{}
@@ -182,9 +183,8 @@ func (t *Service) ApplyModState(
 	}
 
 	type update struct {
-		ini     modINI
-		content string
-		state   map[string]any
+		ini   modINI
+		state map[string]any
 	}
 	var updates []update
 	for _, key := range slices.Sorted(maps.Keys(values)) {
@@ -201,7 +201,7 @@ func (t *Service) ApplyModState(
 			})
 		}
 		declared := map[string]string{}
-		for _, variable := range declaredPersistValues(string(raw)) {
+		for _, variable := range declaredPersistValues(modini.Parse(raw)) {
 			declared[strings.ToLower(variable.name)] = variable.name
 		}
 		state := map[string]any{}
@@ -216,7 +216,7 @@ func (t *Service) ApplyModState(
 			applied[declaredName] = values[key][name]
 		}
 		if len(state) > 0 {
-			updates = append(updates, update{ini: ini, content: string(raw), state: state})
+			updates = append(updates, update{ini: ini, state: state})
 			result.Values[ini.path] = applied
 		}
 	}
@@ -247,7 +247,7 @@ func (t *Service) ApplyModState(
 			for _, name := range written.UpdatedVariables {
 				result.Written = append(result.Written, u.ini.key+": "+name)
 			}
-			keys := userKeys(importer.folder, u.ini.path, u.content)
+			keys := userKeys(importer.folder, u.ini.path, written.doc)
 			for name, value := range u.state {
 				for _, key := range keys[strings.ToLower(name)] {
 					userValues[key] = fmt.Sprint(value)
@@ -340,29 +340,19 @@ func modINIs(ctx context.Context, modPath string) ([]modINI, error) {
 }
 
 // declaredPersistValues lists the `global persist` variables in [Constants] with the values they start with.
-func declaredPersistValues(content string) []declaredValue {
+func declaredPersistValues(doc *modini.Document) []declaredValue {
 	var declared []declaredValue
 	seen := map[string]bool{}
-	inConstants := false
-	for _, line := range strings.Split(strings.ReplaceAll(content, "\r\n", "\n"), "\n") {
-		trimmed := strings.TrimSpace(strings.TrimPrefix(line, "\uFEFF"))
-		if strings.HasPrefix(trimmed, "[") {
-			inConstants = strings.EqualFold(trimmed, "[Constants]")
+	for _, line := range constantEntries(doc) {
+		name, kind := globalDeclaration(line)
+		if kind != globalPersist && kind != persistGlobal {
 			continue
 		}
-		if !inConstants {
-			continue
+		key := strings.ToLower(name)
+		if !seen[key] {
+			seen[key] = true
+			declared = append(declared, declaredValue{name: name, value: line.Value})
 		}
-		match := persistDeclarationRE.FindStringSubmatch(trimmed)
-		if match == nil || strings.EqualFold(match[1], "persis") {
-			continue
-		}
-		name := strings.TrimSpace(match[2])
-		if seen[strings.ToLower(name)] {
-			continue
-		}
-		seen[strings.ToLower(name)] = true
-		declared = append(declared, declaredValue{name: name, value: strings.TrimSpace(match[3])})
 	}
 	return declared
 }
@@ -405,20 +395,20 @@ func (t *Service) importerFor(ctx context.Context, path string, session gamelink
 	return importerInfo{}
 }
 
-func readUserINI(importer string) string {
+func readUserINI(importer string) parsedD3dx {
 	if importer == "" {
-		return ""
+		return parsedD3dx{}
 	}
-	raw, _, err := readPersistINI(filepath.Join(importer, "d3dx_user.ini"))
+	raw, info, err := readPersistINI(filepath.Join(importer, "d3dx_user.ini"))
 	if err != nil {
-		return ""
+		return parsedD3dx{}
 	}
-	return string(raw)
+	return parseD3dxUserINI(modini.Parse(raw), info)
 }
 
 // userKeys maps each persist variable of the INI, lowercased, to the names d3dx_user.ini may save it under: its
 // declared namespace and its path below the importer. A disabled mod gets the names it has once enabled.
-func userKeys(importer, iniPath, content string) map[string][]string {
+func userKeys(importer, iniPath string, doc *modini.Document) map[string][]string {
 	if importer == "" {
 		return nil
 	}
@@ -433,7 +423,7 @@ func userKeys(importer, iniPath, content string) map[string][]string {
 		}
 	}
 	pathNamespace := strings.Join(parts, `\`)
-	targets, namespace := parsePersistTargets(content, pathNamespace)
+	targets, namespace := parsePersistTargets(doc, pathNamespace)
 	keys := map[string][]string{}
 	for _, target := range targets {
 		if !target.persistent {
@@ -450,13 +440,13 @@ func userKeys(importer, iniPath, content string) map[string][]string {
 
 // liveValues reads the persist variables of the INI from the first linked game that loads it, by lowercase name.
 // A game that fails to answer leaves the values to the files.
-func (t *Service) liveValues(ctx context.Context, iniPath, content string) map[string]string {
+func (t *Service) liveValues(ctx context.Context, iniPath string, doc *modini.Document) map[string]string {
 	links, _ := t.gameLinks(iniPath, gamelink.SessionID{})
 	if len(links) == 0 {
 		return nil
 	}
 	link := links[0]
-	targets, _ := parsePersistTargets(content, link.namespace)
+	targets, _ := parsePersistTargets(doc, link.namespace)
 	byKey := map[string]string{}
 	var names []string
 	for _, target := range targets {

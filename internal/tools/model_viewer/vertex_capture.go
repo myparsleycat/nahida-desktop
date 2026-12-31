@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 
+	"nahida.live/desktop/internal/modini"
 	"nahida.live/desktop/internal/platform"
 )
 
@@ -95,7 +96,7 @@ func collectModelViewerVertexCaptures(
 			}
 		}
 		for _, line := range section.Lines {
-			key, value, ok := strings.Cut(line, "=")
+			key, value, ok := modini.AssignmentParts(line)
 			if !ok {
 				continue
 			}
@@ -108,7 +109,7 @@ func collectModelViewerVertexCaptures(
 			// An additional write can replace the inherited buffer between draws.
 			writers[target] = -1
 			if previous == 0 && override && phase != "post" &&
-				modelViewerVB0CaptureRE.MatchString(strings.TrimSpace(value)) {
+				modelViewerVB0CaptureRE.MatchString(value) {
 				writers[target] = index + 1
 			}
 		}

@@ -16,6 +16,8 @@ import (
 	"time"
 
 	"golang.org/x/sys/windows"
+
+	"nahida.live/desktop/internal/modini"
 )
 
 func newDiagnosticsTestService(t *testing.T, ini string) (*XXMI, ImporterConfig) {
@@ -57,21 +59,21 @@ func newImporterDiagnosticsTestService(
 	return service, cfg
 }
 
-func readTestINI(t *testing.T, cfg ImporterConfig) *iniDocument {
+func readTestINI(t *testing.T, cfg ImporterConfig) *modini.Document {
 	t.Helper()
 	data, err := os.ReadFile(filepath.Join(cfg.ImporterFolder, "d3dx.ini"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	return parseINI(data)
+	return modini.Parse(data)
 }
 
-func assertLoggingOptions(t *testing.T, step string, doc *iniDocument, want map[string]string) {
+func assertLoggingOptions(t *testing.T, step string, doc *modini.Document, want map[string]string) {
 	t.Helper()
 	assertINIOptions(t, step, doc, "Logging", want)
 }
 
-func assertINIOptions(t *testing.T, step string, doc *iniDocument, section string, want map[string]string) {
+func assertINIOptions(t *testing.T, step string, doc *modini.Document, section string, want map[string]string) {
 	t.Helper()
 	for option, value := range want {
 		got, ok := doc.Option(section, option)

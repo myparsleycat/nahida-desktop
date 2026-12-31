@@ -10,6 +10,8 @@ import (
 	"sync"
 
 	"github.com/samber/lo"
+
+	"nahida.live/desktop/internal/modini"
 )
 
 type MergePackClassification struct {
@@ -31,17 +33,9 @@ type ClassifyMergePacksResult struct {
 }
 
 var (
-	hashLineRE        = regexp.MustCompile(`(?im)^\s*hash\s*=\s*([0-9a-f]+)\s*$`)
-	objectGUIDRE      = regexp.MustCompile(`(?im)^\s*global\s+\$object_guid\s*=\s*(\S+)`)
-	namespaceRE       = regexp.MustCompile(`(?im)^\s*namespace\s*=\s*([^;\r\n]+)`)
-	keySectionRE      = regexp.MustCompile(`(?im)^\s*\[Key`)
-	persistVarRE      = regexp.MustCompile(`(?im)^\s*(?:global\s+persist|persist\s+global)\s+\$`)
-	controlFlowRE     = regexp.MustCompile(`(?im)^\s*(?:if|else\s+if|elif|else|endif)\b`)
-	numberedResRE     = regexp.MustCompile(`(?im)^\s*\[Resource[^\]]*\.\d+\]`)
-	commandListRE     = regexp.MustCompile(`(?im)^\s*\[CommandList`)
-	textureOverrideRE = regexp.MustCompile(`(?im)^\s*\[TextureOverride`)
-	resourceRE        = regexp.MustCompile(`(?im)^\s*\[Resource`)
-	typeCycleRE       = regexp.MustCompile(`(?im)^\s*type\s*=\s*cycle\s*$`)
+	objectGUIDRE  = regexp.MustCompile(`(?i)^global\s+\$object_guid$`)
+	persistVarRE  = regexp.MustCompile(`(?i)^(?:global\s+persist|persist\s+global)\s+\$`)
+	numberedResRE = regexp.MustCompile(`\.\d+$`)
 )
 
 func (m *Mod) ClassifyMergePacks(
@@ -59,7 +53,7 @@ func (m *Mod) ClassifyMergePacks(
 		if _, err := m.ownedPath(ctx, path); err != nil {
 			return result, err
 		}
-		classification, err := classifyMergePack(path)
+		classification, err := classifyMergePack(ctx, path)
 		if err != nil {
 			return result, err
 		}
@@ -93,7 +87,7 @@ func (m *Mod) ClassifyMergePacks(
 	return result, nil
 }
 
-func classifyMergePack(modPath string) (MergePackClassification, error) {
+func classifyMergePack(ctx context.Context, modPath string) (MergePackClassification, error) {
 	result := MergePackClassification{
 		Path: modPath, Name: stripDisabled(filepath.Base(modPath)), Family: "support",
 		Dialect: "unknown", Hashes: []string{}, Warnings: []string{},
@@ -106,44 +100,88 @@ func classifyMergePack(modPath string) (MergePackClassification, error) {
 		result.Warnings = []string{"no_enabled_ini"}
 		return result, nil
 	}
-	type scoredINI struct {
-		path  string
-		text  string
-		score int
-	}
-	scored := make([]scoredINI, 0, len(inis))
-	allText := strings.Builder{}
-	for _, path := range inis {
-		raw, readErr := os.ReadFile(path)
+	var path, text string
+	var best, overrideINIs int
+	var masterSwap bool
+	for _, candidate := range inis {
+		raw, readErr := modini.Read(ctx, candidate)
 		if readErr != nil {
 			return result, readErr
 		}
-		text := string(raw)
-		allText.WriteString(text)
-		allText.WriteByte('\n')
-		scored = append(scored, scoredINI{path: path, text: text, score: scoreMergeINI(path, text)})
-	}
-	sort.Slice(scored, func(i, j int) bool {
-		if scored[i].score != scored[j].score {
-			return scored[i].score > scored[j].score
+		source := string(raw)
+		if score := modini.PrimaryScore(candidate, source); path == "" || score > best {
+			path, text, best = candidate, source, score
 		}
-		return scored[i].path < scored[j].path
-	})
-	primary := scored[0]
-	result.PrimaryIniPath = lo.ToPtr(primary.path)
-	result.Dialect = detectMergeDialect(primary.text)
-	result.Family = detectMergeFamily(primary.path, primary.text, allText.String())
-	result.Hashes = extractMergeHashes(primary.text)
-	result.ObjectGuid = regexFirst(objectGUIDRE, primary.text)
-	result.Warnings = mergeWarnings(result.Family, result.Dialect, primary.text)
-	// A classic merge switches and disables one INI per pack, so a second INI with overrides would stay
-	// active for every slot.
-	overrideINIs := lo.CountBy(scored, func(ini scoredINI) bool {
-		return textureOverrideRE.MatchString(ini.text) && !isSupportINIText(ini.text, filepath.Base(ini.path))
-	})
+		masterSwap = masterSwap || hasMasterSwapRef(source)
+
+		// A second override INI would remain active for every classic slot.
+		if overrideINIs < 2 {
+			for _, line := range modini.Entries(source) {
+				if line.Kind == modini.Header && strings.EqualFold(modini.SectionPrefix(line.Name), "TextureOverride") {
+					overrideINIs++
+					break
+				}
+			}
+		}
+	}
+
+	result.PrimaryIniPath = &path
+	result.Dialect = detectMergeDialect(text)
+	var namespace string
+	var resource, numbered, commandList, key, override, control bool
+	preamble := true
+	persist := 0
+	for _, line := range modini.Entries(text) {
+		if line.Kind == modini.Header {
+			preamble = false
+			switch strings.ToLower(modini.SectionPrefix(line.Name)) {
+			case "resource":
+				resource = true
+				numbered = numbered || numberedResRE.MatchString(line.Name)
+			case "commandlist":
+				commandList = true
+			case "key":
+				key = true
+			case "textureoverride":
+				override = true
+			}
+			continue
+		}
+		switch {
+		case preamble && strings.EqualFold(line.Key, "namespace"):
+			namespace = modini.WithoutInlineComment(line.Value)
+		case strings.EqualFold(line.Key, "hash") && mergeHashRE.MatchString(line.Value):
+			result.Hashes = append(result.Hashes, strings.ToLower(line.Value))
+		case result.ObjectGuid == nil && line.Value != "" && objectGUIDRE.MatchString(line.Key):
+			if fields := strings.Fields(line.Value); len(fields) > 0 {
+				result.ObjectGuid = &fields[0]
+			}
+		case persistVarRE.MatchString(line.Text):
+			persist++
+		default:
+			if !control {
+				word, _ := modini.Control(line.Text)
+				control = word != modini.ControlNone
+			}
+		}
+	}
+	result.Hashes = lo.Uniq(result.Hashes)
+	base := strings.ToLower(filepath.Base(path))
+	switch {
+	case masterSwap || isMasterIniPath(path) || !resource && strings.HasSuffix(strings.ToLower(namespace), `\master`):
+		result.Family = "namespace_merge"
+	case len(modini.MergedPaths(text)) > 0 || base == "merged.ini" || numbered && commandList && strings.Contains(strings.ToLower(text), "$swapvar"):
+		result.Family = "classic_merge"
+	case !override && isSupportINIText(text, base):
+		result.Family = "support"
+	case key || persist >= 2:
+		result.Family = "in_mod_toggle"
+	default:
+		result.Family = "ordinary"
+	}
+	result.Warnings = mergeWarnings(result.Family, result.Dialect, namespace != "")
 	result.AllowsClassic = result.Family == "ordinary" && result.Dialect != "wwmi" &&
-		result.Dialect != "efmi" && result.Dialect != "unknown" && !controlFlowRE.MatchString(primary.text) &&
-		overrideINIs <= 1
+		result.Dialect != "efmi" && result.Dialect != "unknown" && !control && overrideINIs <= 1
 	return result, nil
 }
 
@@ -191,29 +229,7 @@ func detectMergeDialect(text string) string {
 	}
 }
 
-func detectMergeFamily(primaryPath, primaryText, packText string) string {
-	base := strings.ToLower(filepath.Base(primaryPath))
-	namespace := regexFirst(namespaceRE, primaryText)
-	masterName := strings.HasPrefix(base, "master") && strings.HasSuffix(base, ".ini")
-	if masterName || (namespace != nil && strings.HasSuffix(strings.ToLower(*namespace), `\master`) &&
-		!resourceRE.MatchString(primaryText)) || masterSwapRefRE.MatchString(packText) {
-		return "namespace_merge"
-	}
-	if hasMergedModHeader(primaryText) || base == "merged.ini" ||
-		(numberedResRE.MatchString(primaryText) && strings.Contains(strings.ToLower(primaryText), "$swapvar") &&
-			commandListRE.MatchString(primaryText)) {
-		return "classic_merge"
-	}
-	if isSupportINIText(primaryText, base) {
-		return "support"
-	}
-	if keySectionRE.MatchString(primaryText) || len(persistVarRE.FindAllString(primaryText, -1)) >= 2 {
-		return "in_mod_toggle"
-	}
-	return "ordinary"
-}
-
-func mergeWarnings(family, dialect, text string) []string {
+func mergeWarnings(family, dialect string, namespaced bool) []string {
 	result := []string{}
 	if family == "in_mod_toggle" {
 		result = append(result, "in_mod_toggle")
@@ -227,44 +243,10 @@ func mergeWarnings(family, dialect, text string) []string {
 	if dialect == "unknown" {
 		result = append(result, "unknown_dialect")
 	}
-	if namespaceRE.MatchString(text) && family == "in_mod_toggle" {
+	if namespaced && family == "in_mod_toggle" {
 		result = append(result, "namespaced_toggle")
 	}
 	return result
-}
-
-func scoreMergeINI(path, text string) int {
-	base := strings.ToLower(filepath.Base(path))
-	score := 0
-	if base == "merged.ini" {
-		score += 120
-	}
-	if strings.HasPrefix(base, "master") && strings.HasSuffix(base, ".ini") {
-		score += 140
-	}
-	if hasMergedModHeader(text) {
-		score += 80
-	}
-	if namespaceRE.MatchString(text) {
-		score += 60
-	}
-	score += len(persistVarRE.FindAllString(text, -1)) * 15
-	score += len(typeCycleRE.FindAllString(text, -1)) * 10
-	score += min(len(textureOverrideRE.FindAllString(text, -1)), 50)
-	score += min(len(resourceRE.FindAllString(text, -1)), 50)
-	if regexAny(text, `(?im)^\s*\[KeyHelp\]`) {
-		score -= 25
-	}
-	if strings.HasPrefix(base, "disabled") && !hasMergedModHeader(text) {
-		score -= 10
-	}
-	return score
-}
-
-func extractMergeHashes(text string) []string {
-	return lo.Uniq(lo.Map(hashLineRE.FindAllStringSubmatch(text, -1), func(match []string, _ int) string {
-		return strings.ToLower(match[1])
-	}))
 }
 
 func mergePacksOverlap(left, right MergePackClassification) bool {
@@ -283,10 +265,6 @@ func mergePacksOverlap(left, right MergePackClassification) bool {
 	return false
 }
 
-func hasMergedModHeader(text string) bool {
-	return len(extractMergedModPaths(text)) > 0
-}
-
 func isSupportININame(name string) bool {
 	switch strings.ToLower(name) {
 	case "crossibclassifier.ini", "ibskip.ini", "draw_image.ini", "cutoutmask.ini",
@@ -301,20 +279,10 @@ func isSupportINIText(text, basename string) bool {
 	if isSupportININame(basename) {
 		return true
 	}
-	supportMarker := regexAny(text,
+	return regexAny(text,
 		`(?i)CommandList\\global\\ORFix`, `(?i)CommandList\\TexFx`,
 		`(?i)Resource\\ZZMI\\`, `(?i)Resource\\SRMI\\`, `(?i)Resource\\WWMIv1\\`,
 		`(?i)Resource\\EFMIv1\\`, `(?i)ShaderFixes\\help`)
-	return supportMarker && !textureOverrideRE.MatchString(text)
-}
-
-func regexFirst(expression *regexp.Regexp, text string) *string {
-	match := expression.FindStringSubmatch(text)
-	if len(match) < 2 {
-		return nil
-	}
-	value := strings.TrimSpace(match[1])
-	return &value
 }
 
 var mergePatterns sync.Map

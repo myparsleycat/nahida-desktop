@@ -1,8 +1,6 @@
 package reshade
 
 import (
-	"bufio"
-	"bytes"
 	"context"
 	"errors"
 	"io/fs"
@@ -13,6 +11,7 @@ import (
 
 	"nahida.live/desktop/internal/diskio"
 	"nahida.live/desktop/internal/infra"
+	"nahida.live/desktop/internal/modini"
 	"nahida.live/desktop/internal/platform"
 )
 
@@ -250,19 +249,13 @@ func presetEffectFiles(preset []byte) []string {
 // iniValue returns the last value of key in section; the empty section is the part before any header.
 func iniValue(data []byte, section, key string) string {
 	value, current := "", ""
-	scanner := bufio.NewScanner(bytes.NewReader(data))
-	scanner.Buffer(make([]byte, 0, 64<<10), maxPreset)
-	for scanner.Scan() {
-		line := strings.TrimSpace(strings.TrimPrefix(scanner.Text(), "\ufeff"))
-		if strings.HasPrefix(line, "[") && strings.HasSuffix(line, "]") {
-			current = line[1 : len(line)-1]
+	for _, line := range modini.Entries(string(data)) {
+		if line.Kind == modini.Header && strings.HasSuffix(line.Text, "]") {
+			current = line.Name
 			continue
 		}
-		if !strings.EqualFold(current, section) {
-			continue
-		}
-		if name, found, ok := strings.Cut(line, "="); ok && strings.EqualFold(strings.TrimSpace(name), key) {
-			value = strings.TrimSpace(found)
+		if line.Kind == modini.Assignment && strings.EqualFold(current, section) && strings.EqualFold(line.Key, key) {
+			value = line.Value
 		}
 	}
 	return value

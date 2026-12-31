@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"nahida.live/desktop/internal/modini"
 )
 
 type materialDraw struct {
@@ -33,35 +35,35 @@ type materialProgram struct {
 }
 
 func isAuxiliaryMaterialPass(sec modINISection) bool {
-	target := sectionValue(sec.Lines, "o0")
-	if strings.EqualFold(target, "null") && sectionValue(sec.Lines, "od") != "" {
+	target := modini.LastValue(sec.Lines, "o0")
+	if strings.EqualFold(target, "null") && modini.LastValue(sec.Lines, "od") != "" {
 		return true
 	}
-	if !strings.EqualFold(sectionValue(sec.Lines, "depth_write_mask"), "zero") {
+	if !strings.EqualFold(modini.LastValue(sec.Lines, "depth_write_mask"), "zero") {
 		return false
 	}
-	if target != "" && sectionValue(sec.Lines, "od") != "" {
-		if sectionValue(sec.Lines, "mask[0]") == "8" {
+	if target != "" && modini.LastValue(sec.Lines, "od") != "" {
+		if modini.LastValue(sec.Lines, "mask[0]") == "8" {
 			return true
 		}
 		// Offscreen layers drawn against a prepass feed the later composite.
-		if strings.EqualFold(sectionValue(sec.Lines, "depth_func"), "equal") &&
+		if strings.EqualFold(modini.LastValue(sec.Lines, "depth_func"), "equal") &&
 			strings.HasPrefix(materialRef(target), "resource") &&
-			strings.HasPrefix(materialRef(sectionValue(sec.Lines, "o1")), "resource") &&
-			strings.HasPrefix(materialRef(sectionValue(sec.Lines, "od")), "resource") {
+			strings.HasPrefix(materialRef(modini.LastValue(sec.Lines, "o1")), "resource") &&
+			strings.HasPrefix(materialRef(modini.LastValue(sec.Lines, "od")), "resource") {
 			return true
 		}
 	}
-	if sectionValue(sec.Lines, "mask") != "0" {
+	if modini.LastValue(sec.Lines, "mask") != "0" {
 		return false
 	}
-	blend := strings.ToUpper(strings.Join(strings.Fields(sectionValue(sec.Lines, "blend[0]")), " "))
-	if blend == "ADD ONE ONE" || sectionValue(sec.Lines, "mask[0]") == "" {
+	blend := strings.ToUpper(strings.Join(strings.Fields(modini.LastValue(sec.Lines, "blend[0]")), " "))
+	if blend == "ADD ONE ONE" || modini.LastValue(sec.Lines, "mask[0]") == "" {
 		return true
 	}
-	return strings.EqualFold(sectionValue(sec.Lines, "depth_func"), "equal") &&
-		sectionValue(sec.Lines, "mask[0]") == "7" &&
-		strings.EqualFold(sectionValue(sec.Lines, "alpha"), "ADD ZERO ONE") &&
+	return strings.EqualFold(modini.LastValue(sec.Lines, "depth_func"), "equal") &&
+		modini.LastValue(sec.Lines, "mask[0]") == "7" &&
+		strings.EqualFold(modini.LastValue(sec.Lines, "alpha"), "ADD ZERO ONE") &&
 		blend == "ADD ONE INV_SRC_ALPHA"
 }
 
@@ -88,13 +90,13 @@ func materialRef(value string) string {
 }
 
 func materialShaderTargets(section modINISection, resources map[string]modelViewerResource) []materialTarget {
-	if !strings.EqualFold(sectionValue(section.Lines, "depth_enable"), "false") ||
-		!strings.EqualFold(sectionValue(section.Lines, "blend"), "disable") {
+	if !strings.EqualFold(modini.LastValue(section.Lines, "depth_enable"), "false") ||
+		!strings.EqualFold(modini.LastValue(section.Lines, "blend"), "disable") {
 		return nil
 	}
 	var targets []materialTarget
 	for i := range 2 {
-		ref := materialRef(sectionValue(section.Lines, "o"+strconv.Itoa(i)))
+		ref := materialRef(modini.LastValue(section.Lines, "o"+strconv.Itoa(i)))
 		if ref == "" {
 			break
 		}
@@ -141,7 +143,12 @@ func prepareMaterialProgram(
 		if len(targets) == 0 {
 			continue
 		}
-		src, ok := readModelViewerComputeShader(scan.paths.source, folder, scan.iniDir, sectionValue(sec.Lines, "ps"))
+		src, ok := readModelViewerComputeShader(
+			scan.paths.source,
+			folder,
+			scan.iniDir,
+			modini.LastValue(sec.Lines, "ps"),
+		)
 		if !ok {
 			continue
 		}
@@ -157,12 +164,12 @@ func prepareMaterialProgram(
 	p.finishes = make(map[string]materialFinish)
 	for _, sec := range scan.sections {
 		if !strings.EqualFold(sec.Header, "CustomShader") ||
-			!strings.EqualFold(sectionValue(sec.Lines, "blend[0]"), "ADD ONE ONE") ||
-			!strings.EqualFold(sectionValue(sec.Lines, "depth_func"), "equal") {
+			!strings.EqualFold(modini.LastValue(sec.Lines, "blend[0]"), "ADD ONE ONE") ||
+			!strings.EqualFold(modini.LastValue(sec.Lines, "depth_func"), "equal") {
 			continue
 		}
-		if finish, ok := readMaterialFinish(scan, folder, sectionValue(sec.Lines, "ps")); ok {
-			finish.draw = sectionValue(sec.Lines, "drawindexed")
+		if finish, ok := readMaterialFinish(scan, folder, modini.LastValue(sec.Lines, "ps")); ok {
+			finish.draw = modini.LastValue(sec.Lines, "drawindexed")
 			p.finishes[modelViewerNormalizeKey(sec.Header+sec.Name)] = finish
 		}
 	}
@@ -430,24 +437,24 @@ func materialReplacementGuard(override modINISection, domains map[string][]any) 
 	var outer string
 	depth := 0
 	for _, raw := range override.Lines {
-		line, _, _ := strings.Cut(raw, ";")
-		line = strings.ToLower(strings.TrimSpace(line))
+		line := strings.ToLower(modini.WithoutInlineComment(raw))
+		word, expression := modini.Control(line)
 		switch {
-		case strings.HasPrefix(line, "if "):
+		case word == modini.ControlIf:
 			if depth == 0 {
 				outer = ""
-				if m := modelViewerDrawVariableRE.FindStringSubmatch(strings.TrimSpace(line[3:])); m != nil {
+				if m := modelViewerDrawVariableRE.FindStringSubmatch(expression); m != nil {
 					outer = modelViewerNormalizeKey(m[1])
 				}
 			}
 			depth++
-		case line == "endif":
+		case word == modini.ControlEndif:
 			depth--
-		case depth == 1 && (strings.HasPrefix(line, "else") || strings.HasPrefix(line, "elif ")):
+		case depth == 1 && (word == modini.ControlElse || word == modini.ControlElif):
 			outer = ""
 		case depth > 0 && outer != "" && len(domains[outer]) == 0:
-			k, v, ok := strings.Cut(line, "=")
-			if ok && strings.TrimSpace(k) == "handling" && strings.TrimSpace(v) == "skip" {
+			k, v, ok := modini.AssignmentParts(line)
+			if ok && k == "handling" && v == "skip" {
 				return outer
 			}
 		}
@@ -461,10 +468,11 @@ func materialFormats(sec modINISection) map[int]int {
 	ambiguous := false
 	for _, line := range sec.Lines {
 		line = strings.ToLower(strings.TrimSpace(line))
-		if !strings.HasPrefix(line, "if ") || !strings.Contains(line, "->format") {
+		word, expression := modini.Control(line)
+		if word != modini.ControlIf || !strings.Contains(expression, "->format") {
 			continue
 		}
-		formats := materialGuard(line[3:])
+		formats := materialGuard(expression)
 		if len(formats) > len(best) {
 			best = formats
 			ambiguous = false
@@ -624,14 +632,13 @@ func compileMaterialCommands(section modINISection, inputs map[string]bool) []ma
 	var stack []branch
 	var commands []materialCommand
 	for _, raw := range section.Lines {
-		line, _, _ := strings.Cut(raw, ";")
-		line = strings.ToLower(strings.TrimSpace(line))
+		line := strings.ToLower(modini.WithoutInlineComment(raw))
 		var cmd materialCommand
-		switch {
-		case strings.HasPrefix(line, "if "):
+		switch word, expression := modini.Control(line); word {
+		case modini.ControlIf:
 			stack = append(stack, branch{test: len(commands)})
-			cmd.key, cmd.value = "if", strings.TrimSpace(line[3:])
-		case line == "else" || strings.HasPrefix(line, "else if ") || strings.HasPrefix(line, "elif "):
+			cmd.key, cmd.value = "if", expression
+		case modini.ControlElse, modini.ControlElif:
 			if len(stack) == 0 {
 				return nil
 			}
@@ -643,14 +650,12 @@ func compileMaterialCommands(section modINISection, inputs map[string]bool) []ma
 			b.exits = append(b.exits, len(commands))
 			commands = append(commands, materialCommand{key: "jump"})
 			b.test = -1
-			if line == "else" {
+			if word == modini.ControlElse {
 				continue
 			}
 			b.test = len(commands)
-			cmd.key, cmd.value = "if", strings.TrimSpace(
-				strings.TrimPrefix(strings.TrimPrefix(line, "else if "), "elif "),
-			)
-		case line == "endif":
+			cmd.key, cmd.value = "if", expression
+		case modini.ControlEndif:
 			if len(stack) == 0 {
 				return nil
 			}
@@ -664,19 +669,19 @@ func compileMaterialCommands(section modINISection, inputs map[string]bool) []ma
 			stack = stack[:len(stack)-1]
 			continue
 		default:
-			left, right, ok := strings.Cut(line, "=")
-			phase, k := splitModelViewerAssignmentTarget(left)
+			entry := modini.ParseLine(line)
+			phase, k := splitModelViewerAssignmentTarget(entry.KeyOrCommand())
 			if phase == "post" {
 				continue
 			}
-			v := strings.TrimSpace(right)
 			if local, decl := strings.CutPrefix(k, "local "); decl {
 				k = strings.TrimSpace(local)
 				commands = append(commands, materialCommand{key: "local", value: modelViewerNormalizeKey(k)})
 			}
-			if !ok {
+			if entry.Kind != modini.Assignment {
 				continue
 			}
+			v := entry.Value
 			switch {
 			case k == "run":
 				cmd = materialCommand{key: k, value: modelViewerNormalizeKey(v)}

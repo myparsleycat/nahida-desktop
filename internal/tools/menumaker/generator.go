@@ -14,6 +14,8 @@ import (
 	"unicode"
 
 	"github.com/samber/lo"
+
+	"nahida.live/desktop/internal/modini"
 )
 
 const (
@@ -26,11 +28,6 @@ var (
 	generatedSectionRe = regexp.MustCompile(
 		`(?i)^(?:KeyGui(?:Menu|Hold|Click|RightClick)|CommandListGui(?:Dims|Menu|Bg|Slots|Slot|Click|RightClick|ActivateReset)|CustomShaderGuiDraw|ResourceGui(?:Bg|Title|Slot(?:Hover)?(?:On)?\d+(?:S\d+)?))$`,
 	)
-	preservedMetaRe = regexp.MustCompile(
-		`(?i)^(key|condition|type|run|back|wrap|smart|transition|transition_type|delay|release_delay)\s*=`,
-	)
-	ifLineRe    = regexp.MustCompile(`(?i)^if\b`)
-	endifLineRe = regexp.MustCompile(`(?i)^endif\b`)
 	guiMenuRe   = regexp.MustCompile(`(?i)\$gui_menu\b`)
 	legacyVarRe = func() []*regexp.Regexp {
 		out := make([]*regexp.Regexp, 0, 5)
@@ -709,10 +706,22 @@ func preservedLines(section MenuMakerSection) []string {
 			out = append(out, line)
 			continue
 		}
-		if preservedMetaRe.MatchString(trimmed) {
+		key, value, _ := modini.AssignmentParts(modini.WithoutInlineComment(trimmed))
+		switch strings.ToLower(key) {
+		case "key",
+			"condition",
+			"type",
+			"run",
+			"back",
+			"wrap",
+			"smart",
+			"transition",
+			"transition_type",
+			"delay",
+			"release_delay":
 			continue
 		}
-		if assignRe.MatchString(stripComment(trimmed)) {
+		if variableRe.MatchString(key) && value != "" {
 			continue
 		}
 		out = append(out, line)
@@ -721,37 +730,8 @@ func preservedLines(section MenuMakerSection) []string {
 }
 
 func originalSemanticLines(section MenuMakerSection) []string {
-	for _, line := range section.Lines {
-		trimmed := strings.TrimSpace(line)
-		if !strings.HasPrefix(strings.ToLower(trimmed), originalLinesPrefix) {
-			continue
-		}
-		decoded, err := decodeURIComponent(trimmed[len(originalLinesPrefix):])
-		if err != nil {
-			break
-		}
-		var parsed any
-		if json.Unmarshal([]byte(decoded), &parsed) != nil {
-			break
-		}
-		items, ok := parsed.([]any)
-		if !ok {
-			break
-		}
-		out := make([]string, 0, len(items))
-		valid := true
-		for _, item := range items {
-			text, isString := item.(string)
-			if !isString {
-				valid = false
-				break
-			}
-			out = append(out, text)
-		}
-		if valid {
-			return out
-		}
-		break
+	if original, ok := readOriginalLines(section.Lines); ok {
+		return original
 	}
 	if len(section.Lines) == 0 {
 		return []string{}
@@ -766,24 +746,14 @@ func originalSemanticLines(section MenuMakerSection) []string {
 	return out
 }
 
-func appendedAt(lines []string, index int, inserted []string) []string {
-	if index > len(lines) {
-		index = len(lines)
-	}
-	out := make([]string, 0, len(lines)+len(inserted))
-	out = append(out, lines[:index]...)
-	out = append(out, inserted...)
-	out = append(out, lines[index:]...)
-	return out
-}
-
 func stripGeneratedPresent(lines []string) []string {
 	if len(lines) == 0 {
 		return []string{}
 	}
 	output := []string{lines[0]}
 	for index := 1; index < len(lines); {
-		if !ifLineRe.MatchString(strings.TrimSpace(lines[index])) || !guiMenuRe.MatchString(lines[index]) {
+		word, condition := modini.Control(modini.WithoutInlineComment(lines[index]))
+		if word != modini.ControlIf || !guiMenuRe.MatchString(condition) {
 			output = append(output, lines[index])
 			index++
 			continue
@@ -791,10 +761,11 @@ func stripGeneratedPresent(lines []string) []string {
 		depth := 0
 		end := -1
 		for cursor := index; cursor < len(lines); cursor++ {
-			if ifLineRe.MatchString(strings.TrimSpace(lines[cursor])) {
+			word, _ := modini.Control(modini.WithoutInlineComment(lines[cursor]))
+			if word == modini.ControlIf {
 				depth++
 			}
-			if endifLineRe.MatchString(strings.TrimSpace(lines[cursor])) {
+			if word == modini.ControlEndif {
 				depth--
 				if depth == 0 {
 					end = cursor
@@ -1025,14 +996,14 @@ func parseInitialConstants(sections []MenuMakerSection) map[string]string {
 			continue
 		}
 		for _, line := range section.Lines[1:] {
-			body := strings.TrimSpace(globalPrefixRe.ReplaceAllString(stripComment(line), ""))
-			match := assignRe.FindStringSubmatch(body)
-			if match == nil {
+			body := strings.TrimSpace(globalPrefixRe.ReplaceAllString(modini.WithoutInlineComment(line), ""))
+			key, value, _ := modini.AssignmentParts(body)
+			if value == "" || !variableRe.MatchString(key) {
 				continue
 			}
-			key := strings.ToLower(match[1])
+			key = strings.ToLower(key)
 			if _, exists := values[key]; !exists {
-				values[key] = strings.TrimSpace(match[2])
+				values[key] = value
 			}
 		}
 	}

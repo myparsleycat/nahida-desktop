@@ -5,6 +5,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"nahida.live/desktop/internal/modini"
 )
 
 // modelViewerShapeWaveRE matches A*(sin(phase*S)+B) in a compacted shader, whatever the phase is named.
@@ -38,12 +40,11 @@ func findModelViewerShapeWaves(
 		}
 		shaderPath, phase, shapeID, bound := "", "", -1, false
 		for _, raw := range section.Lines {
-			left, right, ok := strings.Cut(cleanModelViewerShapeLine(raw), "=")
+			left, right, ok := modini.AssignmentParts(modini.WithoutInlineComment(raw))
 			if !ok {
 				continue
 			}
-			right = strings.TrimSpace(right)
-			switch strings.ToLower(strings.TrimSpace(left)) {
+			switch strings.ToLower(left) {
 			case "cs":
 				shaderPath = stripModelViewerQuotes(right)
 			case "cs-u5":
@@ -154,10 +155,10 @@ func modelViewerRunGuard(
 			caller = modelViewerDNFTrue()
 		}
 		walkModelViewerBranchLines(section.Lines, func(line string, clauses []modelViewerConditionClause) {
-			left, right, ok := strings.Cut(line, "=")
+			left, right, ok := modini.AssignmentParts(line)
 			if !ok ||
 				!strings.EqualFold(modelViewerAssignmentTarget(left), "run") ||
-				modelViewerNormalizeKey(strings.TrimSpace(right)) != target {
+				modelViewerNormalizeKey(right) != target {
 				return
 			}
 			if !callerResolved {

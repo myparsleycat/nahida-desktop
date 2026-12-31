@@ -10,6 +10,8 @@ import (
 	"strings"
 
 	"github.com/samber/lo"
+
+	"nahida.live/desktop/internal/modini"
 )
 
 type touchSettingsFingerprint struct{ Radius, Strength, Falloff, MaxOffset, Damping, Spring float64 }
@@ -54,10 +56,11 @@ func validateTouchOutput(
 			add("error", "missing_shader", "Missing runtime shader: "+shader, nil)
 		}
 	}
-	headers := regexp.MustCompile(`(?m)^\s*\[([^\]]+)\]\s*$`).FindAllStringSubmatch(iniText, -1)
-	duplicates := lo.FindDuplicates(lo.Map(headers, func(match []string, _ int) string {
-		return strings.ToLower(strings.TrimSpace(match[1]))
-	}))
+	var headers []string
+	for span := range modini.ParseString(iniText).Sections() {
+		headers = append(headers, strings.ToLower(span.Name))
+	}
+	duplicates := lo.FindDuplicates(headers)
 	if len(duplicates) > 0 {
 		add(
 			"warning",

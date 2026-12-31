@@ -1,6 +1,7 @@
 package touchprofile
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,6 +13,7 @@ import (
 	"nahida.live/desktop/internal/infra"
 	"nahida.live/desktop/internal/mod/appliedtool"
 	"nahida.live/desktop/internal/mod/metadata"
+	"nahida.live/desktop/internal/modini"
 	"nahida.live/desktop/internal/platform"
 	"nahida.live/desktop/internal/tools/modmesh"
 )
@@ -23,11 +25,7 @@ type touchInputDetection struct {
 }
 
 func assertTouchProfileInputAllowed(modPath string) error {
-	_, _, sourcePaths, err := modmesh.LoadINIBundleWithSources(modPath)
-	if err != nil {
-		return err
-	}
-	iniPath, err := modmesh.FindPrimaryINI(modPath)
+	iniPath, _, sourcePaths, err := modmesh.LoadINIBundleWithSources(modPath)
 	if err != nil {
 		return err
 	}
@@ -91,7 +89,7 @@ func inspectTouchProfileBundle(modRoot, root string, sourcePaths []string) (touc
 	}
 	var builder strings.Builder
 	for _, path := range sourcePaths {
-		raw, err := os.ReadFile(path)
+		raw, err := modini.Read(context.Background(), path)
 		if err != nil {
 			return touchInputDetection{}, err
 		}

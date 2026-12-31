@@ -97,6 +97,16 @@ func TestStates(t *testing.T) {
 	if got := manager.state(t).State; got != StateMissing {
 		t.Fatalf("fresh Mods folder = %s", got)
 	}
+	if err := os.WriteFile(
+		filepath.Join(modsRoot, "other.ini"),
+		[]byte("[ResourceA]\nnamespace = Probe\n"),
+		0o600,
+	); err != nil {
+		t.Fatal(err)
+	}
+	if got := manager.state(t).State; got != StateMissing {
+		t.Fatalf("namespace inside a section was treated as a runtime declaration: %s", got)
+	}
 
 	// A first install cut off after Probe.ini must not pass for a foreign copy.
 	failing := errors.New("disk full")

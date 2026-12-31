@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"nahida.live/desktop/internal/modini"
 	"nahida.live/desktop/internal/platform"
 	"nahida.live/desktop/internal/tools/frameswap"
 )
@@ -252,7 +253,7 @@ func (t *track) drawScope() map[*frameswap.Section]bool { return drawScope(t.fil
 // lines one by one when its if blocks do not balance.
 func eachStatement(file *iniFile, section *frameswap.Section, visit func(*frameswap.Statement)) {
 	if section.Body != nil {
-		frameswap.Walk(section.Body, func(s *frameswap.Statement) {
+		modini.Walk(section.Body, func(s *frameswap.Statement) {
 			if s.Kind == frameswap.StatementPlain {
 				visit(s)
 			}
@@ -260,7 +261,7 @@ func eachStatement(file *iniFile, section *frameswap.Section, visit func(*frames
 		return
 	}
 	for line := section.Header + 1; line < section.End; line++ {
-		if text := frameswap.StatementText(file.Text.Lines[line]); text != "" {
+		if text := modini.StatementText(file.Text.Lines[line]); text != "" {
 			visit(&frameswap.Statement{Kind: frameswap.StatementPlain, Line: line, Text: text})
 		}
 	}
