@@ -10,10 +10,12 @@ import (
 	"golang.org/x/sys/windows/registry"
 )
 
-// The NSIS installer registers this Explorer verb for directories. The app
-// also repairs the registration for installations upgraded in place from a
-// version that predates the verb. Portable runs must not grow this menu.
-const modelViewerMenuKeyPath = `Software\Classes\Directory\shell\nahida.live.ModelViewer`
+var modelViewerMenuKeyPaths = [...]string{
+	`Software\Classes\Directory\shell\nahida.live.ModelViewer`,
+	`Software\Classes\SystemFileAssociations\.zip\shell\nahida.live.ModelViewer`,
+	`Software\Classes\SystemFileAssociations\.rar\shell\nahida.live.ModelViewer`,
+	`Software\Classes\SystemFileAssociations\.7z\shell\nahida.live.ModelViewer`,
+}
 
 const shcneAssocChanged = 0x08000000
 
@@ -44,11 +46,19 @@ func UpdateModelViewerContextMenu(language string) error {
 			return fmt.Errorf("resolve executable for model viewer context menu: %w", err)
 		}
 	}
-	updated, err := updateModelViewerMenu(registry.CURRENT_USER, modelViewerMenuKeyPath, language, executable)
-	if err == nil && updated {
+	var changed bool
+	var errs []error
+	for _, path := range modelViewerMenuKeyPaths {
+		updated, err := updateModelViewerMenu(registry.CURRENT_USER, path, language, executable)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", path, err))
+		}
+		changed = changed || updated
+	}
+	if changed {
 		_, _, _ = shellChangeNotify.Call(shcneAssocChanged, 0, 0, 0)
 	}
-	return err
+	return errors.Join(errs...)
 }
 
 func updateModelViewerMenu(hive registry.Key, path, language, executable string) (bool, error) {

@@ -10,7 +10,7 @@ import (
 	"nahida.live/desktop/internal/platform"
 )
 
-// modelViewerArgument returns the folder a --model-viewer launch names, which the installer's Explorer
+// modelViewerArgument returns the folder or archive a --model-viewer launch names, which the installer's Explorer
 // context menu passes, resolved against the launch's working directory.
 func modelViewerArgument(args []string, workingDir string) string {
 	for i := 1; i+1 < len(args); i++ {

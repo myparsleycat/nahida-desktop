@@ -115,6 +115,13 @@ func (v *ModelViewer) installCharacter(scene *viewerScene) {
 		v.applyCharacter(v.catalogCharacter(b.importer, b.character), false)
 		return
 	}
+	if scene.transport.FromArchive {
+		v.characterSelection.loading = false
+		if scene.character != nil {
+			v.applyCharacter(scene.character.next, scene.character.next != nil)
+		}
+		return
+	}
 	if scene.character == nil || v.characterSelection.loading {
 		v.loadCharacter()
 		return
@@ -123,7 +130,7 @@ func (v *ModelViewer) installCharacter(scene *viewerScene) {
 }
 
 func (v *ModelViewer) loadCharacter() {
-	if !v.canLoadFolderCharacter() {
+	if v.archivePreview() || !v.canLoadFolderCharacter() {
 		return
 	}
 	selection := &v.characterSelection
@@ -362,7 +369,11 @@ func (v *ModelViewer) characterSelectionDialog(cx *fairy.Cx) {
 			current = T(viewerCharacterPrefix+"current", "name", name)
 		}
 	}
-	disabled := d.busy || selection.loading || !selection.saved.DirectoryMatched
+	action := T("g.save")
+	if v.archivePreview() {
+		action = T("g.apply")
+	}
+	disabled := d.busy || selection.loading || (!v.archivePreview() && !selection.saved.DirectoryMatched)
 	body := fairy.Col(v.app.characterFields(cx, key, &d.game, &d.id, disabled)...).Gap(16)
 	if d.failed {
 		body.Child(fairy.Text(T(viewerCharacterPrefix + "save_failed")).Color(kit.T().Destructive).Wrap())
@@ -383,7 +394,7 @@ func (v *ModelViewer) characterSelectionDialog(cx *fairy.Cx) {
 		LeadingActions: leading,
 		Actions: []*fairy.El{
 			kit.Button(T("g.cancel"), close, kit.Ghost, kit.Disabled(d.busy)),
-			kit.Button(T("g.save"), func() { v.saveCharacterSelection(&assignment) },
+			kit.Button(action, func() { v.saveCharacterSelection(&assignment) },
 				kit.Loading(d.busy), kit.Disabled(disabled || d.id == "" || unchanged)),
 		},
 		OnClose: close,
@@ -394,8 +405,17 @@ func (v *ModelViewer) characterSelectionDialog(cx *fairy.Cx) {
 func (v *ModelViewer) saveCharacterSelection(assignment *mod.CharacterAssignment) {
 	selection := &v.characterSelection
 	d := selection.draft
-	if !v.characterSelectionAvailable() || d == nil || d.busy || selection.loading ||
-		!selection.saved.DirectoryMatched {
+	if !v.characterSelectionAvailable() || d == nil || d.busy || selection.loading {
+		return
+	}
+	if v.archivePreview() {
+		selection.draft = nil
+		if assignment != nil {
+			v.applyCharacter(v.catalogCharacter(assignment.Game, assignment.ID), false)
+		}
+		return
+	}
+	if !selection.saved.DirectoryMatched {
 		return
 	}
 	d.busy, d.failed = true, false

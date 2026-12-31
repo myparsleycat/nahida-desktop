@@ -15,6 +15,7 @@ import (
 
 	"nahida.live/desktop/internal/appdata"
 	"nahida.live/desktop/internal/diskio"
+	"nahida.live/desktop/internal/infra"
 	"nahida.live/desktop/internal/nzst"
 	"nahida.live/desktop/internal/platform"
 )
@@ -220,6 +221,40 @@ func (s *modFiles) bound(path string) string {
 		return parent
 	}
 	return filepath.Join(parent, sibling)
+}
+
+func (s *modFiles) extractArchive(archive *infra.Archive, path string, options LoadOptions) (string, error) {
+	if archive == nil {
+		return "", errors.New("model viewer archive support unavailable")
+	}
+	ext := strings.ToLower(filepath.Ext(path))
+	if ext != ".zip" && ext != ".rar" && ext != ".7z" {
+		return "", infra.ErrArchiveFormat
+	}
+	dir, err := s.tempDir()
+	if err != nil {
+		return "", err
+	}
+	release, err := diskio.AcquireDir(s.ctx, filepath.Dir(path), dir)
+	if err != nil {
+		return "", err
+	}
+	defer release()
+	if !archive.IsArchiveOf(s.ctx, path, ext) {
+		if err := s.ctx.Err(); err != nil {
+			return "", err
+		}
+		return "", infra.ErrArchiveFormat
+	}
+
+	return archive.Extract(s.ctx, path, dir, infra.ExtractOptions{
+		FlattenSingleRoot: new(false),
+		Password:          options.ArchivePassword,
+		MaxBytes:          8 << 30,
+		MaxEntries:        65_536,
+	}, func(percent int, _ string) {
+		reportLoadProgress(options.Progress, LoadStageExtract, percent, 100)
+	})
 }
 
 func (s *modFiles) tempDir() (string, error) {

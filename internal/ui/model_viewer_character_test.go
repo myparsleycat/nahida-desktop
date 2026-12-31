@@ -256,3 +256,26 @@ func TestViewerCharacterAutoSelection(t *testing.T) {
 			v.character.ID, v.character.auto, detection.Err() != nil)
 	}
 }
+
+func TestArchiveViewerKeepsSelectionLocal(t *testing.T) {
+	t.Parallel()
+	v := &ModelViewer{app: &App{deps: Deps{Mod: mod.New()}}, allowArchive: true}
+	v.finishLoad(t.Context(), nil, infra.ErrArchivePassword)
+	if v.archivePrompt == nil || v.archivePrompt.retry {
+		t.Fatal("expected a password prompt")
+	}
+	v.finishLoad(t.Context(), nil, infra.ErrArchivePasswordOrCorrupt)
+	if v.archivePrompt == nil || !v.archivePrompt.retry {
+		t.Fatal("expected a password retry")
+	}
+	v.archivePrompt = nil
+	v.scene = &viewerScene{transport: modelviewer.ModelViewerTransport{FromArchive: true, ReadOnly: true}}
+	v.openCharacterSelection()
+	v.saveCharacterSelection(&mod.CharacterAssignment{Game: "GIMI", ID: "amber"})
+	if v.character == nil || v.character.ID != "amber" || v.characterSelection.draft != nil {
+		t.Fatal("local character choice did not apply")
+	}
+	if v.storesTextureChoices() {
+		t.Fatal("archive viewer would persist texture choices")
+	}
+}

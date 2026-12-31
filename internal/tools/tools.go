@@ -157,6 +157,7 @@ func NewWithOptions(opts Options) *Tools {
 	})
 	fixInspection.Register(zzmifixer.NewInspector(zzmi))
 	modelViewer := modelviewer.NewWithOptions(modelviewer.Options{
+		Archive:                opts.Archive,
 		Log:                    opts.Log,
 		Protocol:               opts.Protocol,
 		FindModelViewerPreview: opts.FindModelViewerPreview,

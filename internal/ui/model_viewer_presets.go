@@ -25,7 +25,7 @@ type viewerPresetDraft struct {
 }
 
 func (v *ModelViewer) loadTogglePresets() {
-	if v.wallpaper != nil || v.app == nil || v.app.deps.Mod == nil {
+	if v.scene == nil || v.modReadOnly() || v.wallpaper != nil || v.app == nil || v.app.deps.Mod == nil {
 		return
 	}
 	v.togglePresetsSeq++
@@ -124,7 +124,7 @@ func (v *ModelViewer) togglePresetDialogs(cx *fairy.Cx) {
 func (v *ModelViewer) saveTogglePreset() {
 	d := v.presetDraft
 	scene := v.scene
-	if d == nil || d.busy || scene == nil {
+	if d == nil || d.busy || scene == nil || v.modReadOnly() {
 		return
 	}
 	name := strings.TrimSpace(d.name)

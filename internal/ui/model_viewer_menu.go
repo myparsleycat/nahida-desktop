@@ -282,7 +282,9 @@ func (v *ModelViewer) menuBar() *fairy.El {
 			menus,
 			kit.MenubarMenu{Label: T("page.tools.model_viewer.menu.toggle"), Items: func() []kit.MenuItem {
 				saveLabel := T("page.tools.model_viewer.menu.save_to_ini")
-				if v.modReadOnly() {
+				if v.archivePreview() {
+					saveLabel = T("page.tools.model_viewer.archive.read_only")
+				} else if v.modReadOnly() {
 					saveLabel = T("page.tools.model_viewer.menu.compressed_mod_read_only")
 				}
 				items := []kit.MenuItem{
@@ -332,7 +334,7 @@ func (v *ModelViewer) menuBar() *fairy.El {
 
 func (v *ModelViewer) captureMenuItems() []kit.MenuItem {
 	var items []kit.MenuItem
-	if v.blender == nil {
+	if v.blender == nil && !v.archivePreview() {
 		items = append(items, kit.MenuItem{
 			Label: T("page.tools.model_viewer.menu.capture_set_preview"), Icon: lucide.Camera,
 			Disabled: v.scene == nil || v.savingPreview, OnClick: v.requestPreviewCapture,
@@ -537,7 +539,7 @@ func (v *ModelViewer) applyTogglesToGame() {
 // refreshGameLinked rechecks whether a running game takes the mod's toggle changes. Call it on the UI thread; the
 // check resolves paths on disk, so it runs in the background and only the latest one sets gameLinked.
 func (v *ModelViewer) refreshGameLinked() {
-	if v.wallpaper != nil || v.tools == nil || v.app == nil || v.modReadOnly() {
+	if v.scene == nil || v.wallpaper != nil || v.tools == nil || v.app == nil || v.modReadOnly() {
 		return
 	}
 	v.gameLinkCheck++
@@ -598,7 +600,7 @@ func iniToggleValues(state map[string]any, prefix string) map[string]any {
 }
 
 func (v *ModelViewer) requestPreviewCapture() {
-	if v.scene == nil || v.savingPreview {
+	if v.scene == nil || v.archivePreview() || v.savingPreview {
 		return
 	}
 	if v.previewPath != "" {

@@ -11,7 +11,7 @@ import (
 	"nahida.live/desktop/internal/ui"
 )
 
-// modelViewerWindows keeps one model viewer window per mod folder for --model-viewer launches; the mod list shows
+// modelViewerWindows keeps one model viewer window per mod path for --model-viewer launches; the mod list shows
 // the viewer in a dialog instead. Its methods run on the UI thread.
 type modelViewerWindows struct {
 	ui       *ui.App
@@ -49,7 +49,7 @@ func newModelViewerWindows(
 	}
 }
 
-// Open shows the viewer of the mod folder at path, focusing the window that already shows it.
+// Open shows the viewer of the mod at path, focusing the window that already shows it.
 func (m *modelViewerWindows) Open(path string) {
 	for window, folder := range m.windows {
 		if window.HWND() == 0 {

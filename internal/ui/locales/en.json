@@ -1991,7 +1991,20 @@
         "retry": "Try Again",
         "draw_error": "Failed to draw the model",
         "loading": "Loading model…",
+        "archive": {
+          "password": "Archive password",
+          "prompt": "Enter the password to open {{name}}. The password won’t be saved.",
+          "retry": "The password may be incorrect or the archive may be damaged. Check the password and try again.",
+          "open": "Open",
+          "read_only": "To edit this mod, extract it and open the mod folder.",
+          "format": "Select a ZIP, RAR, or 7z mod archive.",
+          "limit": "The archive contains too many files or is too large to preview. Extract it and open the mod folder.",
+          "no_ini": "No active mod INI files were found in this archive.",
+          "preview": "Read-only",
+          "extract_failed": "Could not extract the archive. Check the file format, file integrity, and available disk space."
+        },
         "loading_stage": {
+          "extract": "Extracting files…",
           "discover": "Scanning mod files…",
           "parse_ini": "Parsing INI files…",
           "build_geometry": "Building meshes…",
