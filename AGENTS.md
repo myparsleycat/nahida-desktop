@@ -97,7 +97,7 @@ Each cross-cutting policy below has one owning package. Go through it instead of
 ## Commands
 
 - Windows build: `task build`
-- Development run with rebuild and restart on changes: `task dev` (air, configured in `.air.toml`). It shares the single-instance lock with an installed copy, so close that first. Each restart force-kills the app, so its shutdown path does not run; check shutdown behavior with `task run`. It runs until stopped and is exempt from the time limit below; an agent that starts it must kill its whole process tree before running any other `task` command.
+- Development run with rebuild and restart on changes: `task dev` (air, configured in `.air.toml`). It shares the single-instance lock with an installed copy, so close that first. Each restart force-kills the app, so its shutdown path does not run; check shutdown behavior with `task run`. It runs until stopped; an agent that starts it must kill its whole process tree before running any other `task` command.
 - Windows package: `task package APP_VERSION=<version>`
 - Go tests: `task test` (runs `go test ./...`)
 - Go commands run outside `task` need `-tags nodynamic`; `internal/xxmi` fails to compile without it so `github.com/gen2brain/avif` never loads `libavif.dll` at startup. The Taskfile sets it through `GOFLAGS`.
@@ -116,19 +116,6 @@ Do not run `golangci-lint` or `govulncheck` from `PATH`; use the project tasks s
 - Run `task` and `pnpm` commands strictly one at a time: one command per tool call, and wait for it to finish before starting the next. Never issue them as parallel tool calls or as background jobs alongside another command.
 - Concurrent runs race on shared state: the shell working directory, the `.task` checksum and tool cache, `node_modules`, and build outputs.
 - Parallel tool calls remain appropriate for read-only work such as reading files and searching.
-
-### Command time limit
-
-- No `task` command takes more than two minutes locally, including `task build`. A run that passes two minutes is hung, not slow.
-- Run every `task` command under a hard two-minute limit that kills the whole process tree. A tool-level timeout is not enough: it can move the command to the background, where it keeps holding the shared state above.
-- Use this PowerShell form from the repository root, replacing `build` with the task and its arguments:
-
-  ```powershell
-  $p = Start-Process task -ArgumentList 'build' -NoNewWindow -PassThru; $null = $p.Handle; if (-not $p.WaitForExit(120000)) { taskkill /T /F /PID $p.Id; exit 124 }; exit $p.ExitCode
-  ```
-
-- After a timeout, confirm that no `task`, `go`, or `node` process from the run is left, then retry once. Investigate the cause instead of retrying again if it hangs a second time.
-- Leave processes that belong to another checkout or worktree alone.
 
 ### Go formatting
 

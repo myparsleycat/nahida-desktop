@@ -465,12 +465,12 @@ failure.
 
 ## 14. Final checks
 
-Run each `task` command separately with a two-minute time limit.
+Run each `task` command separately.
 
 ```powershell
-$p = Start-Process task -ArgumentList 'build' -NoNewWindow -PassThru; $null = $p.Handle; if (-not $p.WaitForExit(120000)) { taskkill /T /F /PID $p.Id; exit 124 }; exit $p.ExitCode
-$p = Start-Process task -ArgumentList 'test' -NoNewWindow -PassThru; $null = $p.Handle; if (-not $p.WaitForExit(120000)) { taskkill /T /F /PID $p.Id; exit 124 }; exit $p.ExitCode
-$p = Start-Process task -ArgumentList 'lint' -NoNewWindow -PassThru; $null = $p.Handle; if (-not $p.WaitForExit(120000)) { taskkill /T /F /PID $p.Id; exit 124 }; exit $p.ExitCode
+task build
+task test
+task lint
 ```
 
 The build should succeed, all test results should be `ok`, and lint should

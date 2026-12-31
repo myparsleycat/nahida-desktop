@@ -245,8 +245,7 @@ is for initial setup, which was completed on 2026-11-28.
 - On failure: target slug, request URL, status, error message
 ```
 
-Run `task build`, `task test`, and `task lint` separately, with a two-minute
-time limit for each command.
+Run `task build`, `task test`, and `task lint` separately.
 
 ---
 
