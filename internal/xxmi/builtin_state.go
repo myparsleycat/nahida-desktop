@@ -2,7 +2,6 @@ package xxmi
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"maps"
 	"os"
@@ -10,42 +9,78 @@ import (
 	"slices"
 	"strings"
 
+	"nahida.live/desktop/internal/db"
 	"nahida.live/desktop/internal/infra"
 )
 
 func (x *XXMI) builtinEnabledImporters(ctx context.Context) ([]EnabledImporter, error) {
-	x.mu.RLock()
-	client := x.client
-	x.mu.RUnlock()
-	if client == nil {
-		return nil, errors.New("XXMI settings store is not configured")
-	}
-	rows, err := client.XXMIImporters.List(ctx)
+	client, err := x.settingsClient()
 	if err != nil {
 		return nil, err
+	}
+	state, err := x.loadBuiltinImporters(ctx, client, false)
+	return state.enabled, err
+}
+
+type builtinImporterState struct {
+	root       string
+	configured bool
+	enabled    []EnabledImporter
+}
+
+func (x *XXMI) loadBuiltinImporters(
+	ctx context.Context,
+	client *db.Client,
+	forOverview bool,
+) (builtinImporterState, error) {
+	rows, err := client.XXMIImporters.List(ctx)
+	if err != nil {
+		return builtinImporterState{}, err
 	}
 	include, err := includePrereleases(ctx, client)
 	if err != nil {
-		return nil, err
+		return builtinImporterState{}, err
 	}
-	out := make([]EnabledImporter, 0, len(rows))
+	state := builtinImporterState{
+		configured: len(rows) > 0,
+		enabled:    make([]EnabledImporter, 0, len(rows)),
+	}
+	var watched map[string][]string
+	if forOverview {
+		state.root, err = x.builtinRoot(ctx, client)
+		if err != nil {
+			return builtinImporterState{}, err
+		}
+		watched = make(map[string][]string, len(rows))
+	}
 	for _, row := range rows {
-		var cfg ImporterConfig
-		if err := json.Unmarshal([]byte(row.Config), &cfg); err != nil {
-			return nil, err
+		cfg := ImporterConfig{Mode: RuntimeXXMI}
+		if err := cfg.readStoredConfig(row.Key, row.Config); err != nil {
+			return builtinImporterState{}, err
 		}
 		if !cfg.Enabled {
 			continue
 		}
+
 		var installed *string
 		installedSource := ""
 		if spec, ok := lookupImporterPackage(row.Key); ok {
+			if cfg.ImporterFolder == "" && state.root == "" {
+				state.root, err = x.builtinRoot(ctx, client)
+				if err != nil {
+					return builtinImporterState{}, err
+				}
+			}
+			if cfg.ImporterFolder == "" {
+				cfg.ImporterFolder = filepath.Join(state.root, spec.key)
+			}
 			installed, installedSource = installedImporterPackage(cfg.ImporterFolder, spec)
 		}
+
 		selected, _ := PackageSource(row.Key, cfg)
 		pkg, err := packageUpdateState(ctx, client, ImporterPackageID(row.Key, selected), include)
 		if err != nil {
-			return nil, err
+			return builtinImporterState{}, err
 		}
 		info := PackageInfo{}
 		if pkg != nil {
@@ -65,10 +100,13 @@ func (x *XXMI) builtinEnabledImporters(ctx context.Context) ([]EnabledImporter, 
 		}
 		customDLL, err := x.launchesCustomDLL(ctx, cfg)
 		if err != nil {
-			return nil, err
+			return builtinImporterState{}, err
 		}
 		available, _ := updateDirection(info.LatestVersion, info.DeployedVersion, info.SkippedVersion)
-		out = append(out, EnabledImporter{
+		if forOverview {
+			watched[row.Key] = cfg.gameProcessNames(row.Key)
+		}
+		state.enabled = append(state.enabled, EnabledImporter{
 			Key:              row.Key,
 			Mode:             cfg.Mode,
 			ImporterFolder:   cfg.ImporterFolder,
@@ -80,7 +118,16 @@ func (x *XXMI) builtinEnabledImporters(ctx context.Context) ([]EnabledImporter, 
 			CustomDLL:        customDLL,
 		})
 	}
-	return out, nil
+	if forOverview {
+		running, err := x.runningImporters(ctx, watched)
+		if err != nil {
+			return builtinImporterState{}, err
+		}
+		for i := range state.enabled {
+			state.enabled[i].Running = running[state.enabled[i].Key]
+		}
+	}
+	return state, nil
 }
 
 type Overview struct {
@@ -107,11 +154,9 @@ type Overview struct {
 }
 
 func (x *XXMI) GetOverview(ctx context.Context) (Overview, error) {
-	x.mu.RLock()
-	client := x.client
-	x.mu.RUnlock()
-	if client == nil {
-		return Overview{}, errors.New("XXMI settings store is not configured")
+	client, err := x.settingsClient()
+	if err != nil {
+		return Overview{}, err
 	}
 	mode, err := launcherMode(ctx, client)
 	if err != nil {
@@ -119,20 +164,6 @@ func (x *XXMI) GetOverview(ctx context.Context) (Overview, error) {
 	}
 	if mode == LauncherExternal {
 		return x.externalOverview(ctx)
-	}
-	root, err := client.Settings.GetValue(ctx, "xxmi_root")
-	if err != nil {
-		return Overview{}, err
-	}
-	rootPath := ""
-	if root != nil {
-		rootPath = *root
-	}
-	if rootPath == "" {
-		rootPath, err = x.cacheRoot()
-		if err != nil {
-			return Overview{}, err
-		}
 	}
 	sharedLibs, err := client.Settings.GetValue(ctx, sharedLibsVersionKey)
 	if err != nil {
@@ -146,38 +177,15 @@ func (x *XXMI) GetOverview(ctx context.Context) (Overview, error) {
 	if err != nil {
 		return Overview{}, err
 	}
-	importers, err := x.builtinEnabledImporters(ctx)
+	state, err := x.loadBuiltinImporters(ctx, client, true)
 	if err != nil {
 		return Overview{}, err
-	}
-	rows, err := client.XXMIImporters.List(ctx)
-	if err != nil {
-		return Overview{}, err
-	}
-	configs := make(map[string]ImporterConfig, len(rows))
-	for _, row := range rows {
-		cfg, err := storedImporterConfig(row)
-		if err != nil {
-			return Overview{}, err
-		}
-		configs[row.Key] = cfg
-	}
-	watched := make(map[string][]string, len(importers))
-	for _, importer := range importers {
-		watched[importer.Key] = configs[importer.Key].gameProcessNames(importer.Key)
-	}
-	running, err := x.runningImporters(ctx, watched)
-	if err != nil {
-		return Overview{}, err
-	}
-	for i := range importers {
-		importers[i].Running = running[importers[i].Key]
 	}
 	overview := Overview{
 		LauncherMode: LauncherBuiltin,
-		Configured:   len(rows) > 0,
-		Root:         filepath.Clean(rootPath),
-		Importers:    importers,
+		Configured:   state.configured,
+		Root:         filepath.Clean(state.root),
+		Importers:    state.enabled,
 
 		SharedLibsProvider: sharedProvider.id,
 		LibsProviders:      libsProviderIDs(),

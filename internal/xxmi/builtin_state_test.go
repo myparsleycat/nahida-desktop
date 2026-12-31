@@ -2,6 +2,7 @@ package xxmi
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
@@ -9,6 +10,7 @@ import (
 	"testing"
 
 	"nahida.live/desktop/internal/db"
+	"nahida.live/desktop/internal/platform"
 	"nahida.live/desktop/internal/setting"
 )
 
@@ -85,6 +87,89 @@ func TestBuiltinStateFeedsExistingConsumers(t *testing.T) {
 	hunting, err := service.ResolveHuntingRuntime(ctx, "GIMI")
 	if err != nil || hunting.ImporterFolder != importerFolder || len(hunting.GameEXENames) == 0 {
 		t.Fatalf("hunting runtime = %+v, err = %v", hunting, err)
+	}
+}
+
+func TestEnabledImportersUseStoredPackageSource(t *testing.T) {
+	t.Parallel()
+	const official, fork = "1.5.3", "1.5.3.1"
+	for _, key := range []string{"ZZMI", "WWMI", "EFMI"} {
+		t.Run(key, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			client := newXXMITestClient(t)
+			service := New()
+			service.UseClient(client)
+			useTestAppData(t, service)
+			root := t.TempDir()
+			if err := service.SetRoot(ctx, root); err != nil {
+				t.Fatal(err)
+			}
+			writeInstalledImporterPackage(t, key, filepath.Join(root, key), official)
+			folder := filepath.Join(root, "custom", key)
+			writeInstalledImporterPackage(t, key, folder, official)
+			for pkg, latest := range map[string]string{
+				"importer:" + key:                   official,
+				"importer:" + key + "@myparsleycat": fork,
+			} {
+				row := db.XXMIPackageRow{Package: pkg, LatestVersion: &latest}
+				if err := client.XXMIPackages.Upsert(ctx, row); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			for _, tc := range []struct {
+				name      string
+				folder    string
+				source    *string
+				skipD3D11 bool
+				deployed  string
+				latest    string
+				update    bool
+			}{
+				{name: "default folder", deployed: official, latest: official},
+				{name: "missing", folder: folder, deployed: official, latest: official},
+				{name: "empty", folder: folder, source: new(""), deployed: official, latest: official},
+				{name: "official", folder: folder, source: new(PackageSources(key)[0]), deployed: official, latest: official},
+				{name: "fork", folder: folder, source: new("myparsleycat"), latest: fork, update: true},
+				{name: "forced", folder: folder, skipD3D11: true, latest: fork, update: true},
+			} {
+				t.Run(tc.name, func(t *testing.T) {
+					data, err := json.Marshal(struct {
+						Enabled         bool    `json:"enabled"`
+						ImporterFolder  string  `json:"importerFolder,omitempty"`
+						PackageSource   *string `json:"packageSource,omitempty"`
+						SkipD3D11Switch bool    `json:"skipD3D11Switch"`
+					}{true, tc.folder, tc.source, tc.skipD3D11})
+					if err != nil {
+						t.Fatal(err)
+					}
+					if err := client.XXMIImporters.Upsert(ctx, key, string(data)); err != nil {
+						t.Fatal(err)
+					}
+
+					cfg, err := service.GetImporterConfig(ctx, key)
+					if err != nil {
+						t.Fatal(err)
+					}
+					importers, err := service.GetEnabledImporters(ctx)
+					if err != nil || len(importers) != 1 {
+						t.Fatalf("enabled importers = %+v, err = %v", importers, err)
+					}
+					got := importers[0]
+					if !platform.SamePathFold(got.ImporterFolder, cfg.ImporterFolder) {
+						t.Fatalf("list folder = %q, configured folder = %q", got.ImporterFolder, cfg.ImporterFolder)
+					}
+					if got.InstalledVersion == nil || *got.InstalledVersion != official {
+						t.Fatalf("installed package = %+v", got)
+					}
+					if got.PackageInfo.DeployedVersion != tc.deployed || got.PackageInfo.LatestVersion != tc.latest ||
+						got.UpdateAvailable != tc.update {
+						t.Fatalf("package = %+v, update available = %v", got.PackageInfo, got.UpdateAvailable)
+					}
+				})
+			}
+		})
 	}
 }
 

@@ -205,6 +205,17 @@ func (x *XXMI) cacheRoot() (string, error) {
 	return x.appData.Load().Resolve(appdata.XXMIDir)
 }
 
+func (x *XXMI) builtinRoot(ctx context.Context, client *db.Client) (string, error) {
+	root, err := client.Settings.GetValue(ctx, "xxmi_root")
+	if err != nil {
+		return "", err
+	}
+	if root != nil && *root != "" {
+		return *root, nil
+	}
+	return x.cacheRoot()
+}
+
 func (x *XXMI) SetRoot(ctx context.Context, path string) error {
 	path = strings.TrimSpace(path)
 	if err := validateLocalFolder("xxmi root", path, true); err != nil {
@@ -271,27 +282,33 @@ func DefaultImporterConfig(key, root string) (ImporterConfig, error) {
 	return cfg, nil
 }
 
+func (cfg *ImporterConfig) readStoredConfig(key, stored string) error {
+	cfg.PackageSource = ""
+	if err := json.Unmarshal([]byte(stored), cfg); err != nil {
+		return fmt.Errorf("decode importer %s config: %w", key, err)
+	}
+
+	// Before source selection the launcher installed the original package, including for stored pins.
+	if spec, _ := lookupImporterPackage(key); cfg.PackageSource == "" && len(spec.alternatives) > 0 {
+		cfg.PackageSource = spec.id
+		if spec.key == "SRMI" {
+			cfg.switchPackageSource(spec.defaultSource)
+		}
+	}
+	cfg.SetSkipD3D11Switch(key, cfg.SkipD3D11Switch)
+	return nil
+}
+
 // decodeImporterConfig applies a stored config over the importer defaults and upgrades older layouts.
 func decodeImporterConfig(key, root, stored string) (ImporterConfig, error) {
 	cfg, err := DefaultImporterConfig(key, root)
 	if err != nil {
 		return ImporterConfig{}, err
 	}
-	defaults := cfg
-	cfg.PackageSource = ""
-	if err := json.Unmarshal([]byte(stored), &cfg); err != nil {
-		return ImporterConfig{}, fmt.Errorf("decode importer %s config: %w", key, err)
+	defaultProcessStartMethod := cfg.ProcessStartMethod
+	if err := cfg.readStoredConfig(key, stored); err != nil {
+		return ImporterConfig{}, err
 	}
-
-	// Before source selection the launcher installed the original package, including for stored pins.
-	if cfg.PackageSource == "" && defaults.PackageSource != "" {
-		spec, _ := lookupImporterPackage(key)
-		cfg.PackageSource = spec.id
-		if spec.key == "SRMI" {
-			cfg.switchPackageSource(defaults.PackageSource)
-		}
-	}
-	cfg.SetSkipD3D11Switch(key, cfg.SkipD3D11Switch)
 	if cfg.SchemaVersion != 1 {
 		return cfg, nil
 	}
@@ -330,7 +347,7 @@ func decodeImporterConfig(key, root, stored string) (ImporterConfig, error) {
 	}
 	if legacy.ProcessStartMethod == "Manual" {
 		cfg.GameLaunch = "Manual"
-		cfg.ProcessStartMethod = defaults.ProcessStartMethod
+		cfg.ProcessStartMethod = defaultProcessStartMethod
 	}
 	switch {
 	case legacy.Migoto.LogLevel != "":
@@ -371,19 +388,9 @@ func (x *XXMI) GetImporterConfig(ctx context.Context, key string) (ImporterConfi
 			row = &db.XXMIImporterRow{Key: key, Config: draft}
 		}
 	}
-	root, err := client.Settings.GetValue(ctx, "xxmi_root")
+	rootPath, err := x.builtinRoot(ctx, client)
 	if err != nil {
 		return ImporterConfig{}, err
-	}
-	rootPath := ""
-	if root != nil {
-		rootPath = *root
-	}
-	if rootPath == "" {
-		rootPath, err = x.cacheRoot()
-		if err != nil {
-			return ImporterConfig{}, err
-		}
 	}
 	var cfg ImporterConfig
 	if row == nil {
