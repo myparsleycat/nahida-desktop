@@ -1,49 +1,17 @@
 package mod
 
 import (
-	"encoding/json"
 	"path/filepath"
 	"regexp"
 	"strings"
+
+	"nahida.live/desktop/internal/modini"
 )
-
-type mergeINILineKind int
-
-const (
-	mergeINIBlank mergeINILineKind = iota
-	mergeINIComment
-	mergeINIHeader
-	mergeINIKV
-	mergeINIOther
-)
-
-type mergeINILine struct {
-	kind   mergeINILineKind
-	raw    string
-	name   string
-	key    string
-	value  string
-	indent string
-}
-
-type mergeINISection struct {
-	header string
-	name   string
-	lines  []mergeINILine
-}
-
-type parsedMergeINI struct {
-	preamble []mergeINILine
-	sections []mergeINISection
-}
 
 var (
-	mergeINIHeaderRE      = regexp.MustCompile(`^\[([^\]]+)\]\s*$`)
-	mergedModHeaderRE     = regexp.MustCompile(`(?i)^\s*;\s*(?:merged mods?|合并mod)\s*:\s*(.+)$`)
-	mergedINICommaSplitRE = regexp.MustCompile(`(?i)^(.+?\.ini["']?)\s*,\s*(.*)$`)
-	mergeNamespaceLineRE  = regexp.MustCompile(`(?im)^\s*namespace\s*=\s*([^;\r\n]+)`)
-	masterSwapRefRE       = regexp.MustCompile(`(?i)\$\\[^\\\s]+\\Master\\swapvar\w*`)
-	masterSwapIfRE        = regexp.MustCompile(
+	mergeHashRE     = regexp.MustCompile(`(?i)^[0-9a-f]+$`)
+	masterSwapRefRE = regexp.MustCompile(`(?i)\$\\[^\\\s]+\\Master\\swapvar\w*`)
+	masterSwapIfRE  = regexp.MustCompile(
 		`(?i)^if\s+\(?\s*\$\\[^\\\s]+\\master\\swapvar\w*(?:\s*==\s*\S+\s*\)?)?\s*(?:;.*)?$`,
 	)
 	masterSwapElseIfRE = regexp.MustCompile(
@@ -64,241 +32,53 @@ var (
 	}
 )
 
-func parseMergeINI(text string) parsedMergeINI {
-	parsed := parsedMergeINI{}
-	current := -1
-	for _, raw := range strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n") {
-		line := classifyMergeINILine(raw)
-		if line.kind == mergeINIHeader {
-			parsed.sections = append(parsed.sections, mergeINISection{
-				header: line.raw, name: line.name,
-			})
-			current = len(parsed.sections) - 1
+type namespaceOverride struct {
+	hash     string
+	position bool
+	matches  []string
+}
+
+func selectNamespaceOverride(text string) namespaceOverride {
+	doc := modini.ParseString(text)
+	best := len(positionSectionPatterns) + 1
+	var selected modini.Span
+	var override namespaceOverride
+	for section := range doc.Sections() {
+		hash, ok := doc.Value(section, "hash")
+		if !ok {
 			continue
 		}
-		if current >= 0 {
-			parsed.sections[current].lines = append(parsed.sections[current].lines, line)
-			continue
-		}
-		parsed.preamble = append(parsed.preamble, line)
-	}
-	return parsed
-}
-
-func serializeMergeINI(parsed parsedMergeINI) string {
-	lines := make([]string, 0, len(parsed.preamble)+len(parsed.sections)*8)
-	for _, line := range parsed.preamble {
-		lines = append(lines, line.raw)
-	}
-	for _, section := range parsed.sections {
-		lines = append(lines, section.header)
-		for _, line := range section.lines {
-			lines = append(lines, line.raw)
-		}
-	}
-	return strings.TrimRight(strings.Join(lines, "\n"), "\n") + "\n"
-}
-
-func classifyMergeINILine(raw string) mergeINILine {
-	trimmed := strings.TrimSpace(raw)
-	if trimmed == "" {
-		return mergeINILine{kind: mergeINIBlank, raw: raw}
-	}
-	if strings.HasPrefix(strings.TrimLeft(raw, " \t"), ";") {
-		return mergeINILine{kind: mergeINIComment, raw: raw}
-	}
-	if match := mergeINIHeaderRE.FindStringSubmatch(trimmed); match != nil {
-		return mergeINILine{kind: mergeINIHeader, raw: raw, name: strings.TrimSpace(match[1])}
-	}
-	indent := raw[:len(raw)-len(strings.TrimLeft(raw, " \t"))]
-	if eq := strings.Index(raw, "="); eq >= 0 {
-		return mergeINILine{
-			kind:   mergeINIKV,
-			raw:    raw,
-			key:    strings.TrimSpace(raw[:eq]),
-			value:  strings.TrimSpace(raw[eq+1:]),
-			indent: indent,
-		}
-	}
-	return mergeINILine{kind: mergeINIOther, raw: raw}
-}
-
-func mergeINISectionValues(section mergeINISection) map[string]string {
-	values := map[string]string{}
-	for _, line := range section.lines {
-		if line.kind == mergeINIKV {
-			values[strings.ToLower(line.key)] = line.value
-		}
-	}
-	return values
-}
-
-func extractMergedModPaths(text string) []string {
-	var rawMatches []string
-	for _, raw := range strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n") {
-		trimmed := strings.TrimSpace(raw)
-		if strings.HasPrefix(trimmed, "[") && !strings.HasPrefix(trimmed, "[;") {
-			break
-		}
-		if match := mergedModHeaderRE.FindStringSubmatch(raw); len(match) == 2 {
-			rawMatches = append(rawMatches, strings.TrimSpace(match[1]))
-		}
-	}
-	if len(rawMatches) == 0 {
-		return nil
-	}
-	var out []string
-	for _, rawMatch := range rawMatches {
-		if rawMatch == "" {
-			continue
-		}
-		if strings.HasPrefix(rawMatch, "[") && strings.HasSuffix(rawMatch, "]") {
-			var list []any
-			if json.Unmarshal([]byte(rawMatch), &list) == nil {
-				var items []string
-				for _, item := range list {
-					value, ok := item.(string)
-					if !ok || strings.TrimSpace(value) == "" {
-						continue
-					}
-					items = append(items, strings.TrimSpace(value))
-				}
-				out = append(out, items...)
-				continue
-			}
-		}
-		if strings.HasPrefix(rawMatch, `"`) && strings.HasSuffix(rawMatch, `"`) {
-			var value string
-			if json.Unmarshal([]byte(rawMatch), &value) == nil && strings.TrimSpace(value) != "" {
-				out = append(out, strings.TrimSpace(value))
-				continue
-			}
-		}
-		if strings.Contains(rawMatch, ",") {
-			parts := splitMergedModCommaList(rawMatch)
-			if len(parts) > 1 {
-				allINI := true
-				for _, part := range parts {
-					if !strings.HasSuffix(strings.ToLower(part), ".ini") {
-						allINI = false
-						break
-					}
-				}
-				if allINI {
-					out = append(out, parts...)
-					continue
-				}
-			}
-		}
-		out = append(out, strings.Trim(strings.TrimSpace(rawMatch), `"'`))
-	}
-	return out
-}
-
-func splitMergedModCommaList(raw string) []string {
-	var parts []string
-	remaining := raw
-	for {
-		match := mergedINICommaSplitRE.FindStringSubmatch(remaining)
-		if match == nil {
-			if trimmed := strings.Trim(strings.TrimSpace(remaining), `"'`); trimmed != "" {
-				parts = append(parts, trimmed)
-			}
-			return parts
-		}
-		parts = append(parts, strings.Trim(strings.TrimSpace(match[1]), `"'`))
-		remaining = match[2]
-	}
-}
-
-func extractMergeNamespace(text string) string {
-	match := mergeNamespaceLineRE.FindStringSubmatch(text)
-	if len(match) < 2 {
-		return ""
-	}
-	return strings.TrimSpace(match[1])
-}
-
-func extractPositionSectionHash(text string) string {
-	parsed := parseMergeINI(text)
-	for _, pattern := range positionSectionPatterns {
-		for _, section := range parsed.sections {
-			if !pattern.MatchString(section.name) {
-				continue
-			}
-			if hash := strings.ToLower(strings.TrimSpace(mergeINISectionValues(section)["hash"])); hash != "" {
-				return hash
-			}
-		}
-	}
-	return ""
-}
-
-func extractPositionHash(text string) string {
-	if hash := extractPositionSectionHash(text); hash != "" {
-		return hash
-	}
-	hashes := extractMergeHashes(text)
-	if len(hashes) == 0 {
-		return ""
-	}
-	return hashes[0]
-}
-
-func extractPositionSectionMatchLines(text string) []string {
-	parsed := parseMergeINI(text)
-	var section *mergeINISection
-	for _, pattern := range positionSectionPatterns {
-		for i := range parsed.sections {
-			entry := &parsed.sections[i]
-			if pattern.MatchString(entry.name) && mergeINISectionValues(*entry)["hash"] != "" {
-				section = entry
+		rank := len(positionSectionPatterns)
+		for i, pattern := range positionSectionPatterns {
+			if pattern.MatchString(section.Name) {
+				rank = i
 				break
 			}
 		}
-		if section != nil {
+		position := rank < len(positionSectionPatterns)
+		if rank >= best || !position && !mergeHashRE.MatchString(hash) {
+			continue
+		}
+		best = rank
+		selected = section
+		override.hash, override.position = strings.ToLower(hash), position
+		if best == 0 {
 			break
 		}
 	}
-	if section == nil {
-		for i := range parsed.sections {
-			if mergeINISectionValues(parsed.sections[i])["hash"] != "" {
-				section = &parsed.sections[i]
-				break
+	if override.hash != "" {
+		for _, raw := range doc.Lines[selected.Header+1 : selected.End] {
+			key, value, ok := modini.AssignmentParts(raw)
+			if ok && isOverrideMatchKey(key) && !strings.EqualFold(key, "allow_duplicate_hash") {
+				override.matches = append(override.matches, key+" = "+value)
 			}
 		}
 	}
-	if section == nil {
-		return nil
-	}
-	var lines []string
-	for _, line := range section.lines {
-		if line.kind != mergeINIKV {
-			continue
-		}
-		key := strings.ToLower(line.key)
-		if key == "hash" || key == "match_priority" || key == "allow_duplicate_hash" {
-			continue
-		}
-		if !isOverrideMatchKey(line.key) {
-			continue
-		}
-		lines = append(lines, line.key+" = "+line.value)
-	}
-	return lines
+	return override
 }
 
 func hasMasterSwapRef(text string) bool {
 	return masterSwapRefRE.MatchString(text)
-}
-
-func hasCompoundMasterSwap(text string) bool {
-	for _, line := range strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n") {
-		if compoundMasterSwapRE.MatchString(strings.TrimSpace(line)) {
-			return true
-		}
-	}
-	return false
 }
 
 func isFileDisabledIniName(fileName string) bool {

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"nahida.live/desktop/internal/diskio"
+	"nahida.live/desktop/internal/modini"
 	"nahida.live/desktop/internal/platform"
 )
 
@@ -233,7 +234,7 @@ func disableINIForMerge(path string, created *[]mergeRollback) error {
 	return nil
 }
 
-func ensureMergeBackup(path string, created *[]mergeRollback) error {
+func ensureMergeBackup(ctx context.Context, path string, input []byte, created *[]mergeRollback) error {
 	directory := filepath.Dir(path)
 	base := strings.ToLower(filepath.Base(path))
 	entries, err := os.ReadDir(directory)
@@ -250,11 +251,7 @@ func ensureMergeBackup(path string, created *[]mergeRollback) error {
 	if err != nil {
 		return err
 	}
-	input, err := os.ReadFile(path)
-	if err != nil {
-		return err
-	}
-	if err := platform.WriteFileAtomic(destination, input, 0o644); err != nil {
+	if err := modini.Save(ctx, destination, input, 0o644); err != nil {
 		return err
 	}
 	*created = append(*created, mergeRollback{kind: "remove", path: destination})
@@ -329,22 +326,22 @@ func mergeDisabledBackupName(fileName string, counter int) string {
 	return fmt.Sprintf("DISABLED %s (%d)", base, counter)
 }
 
-func recordMergeWrite(path string, created *[]mergeRollback) error {
+func saveMergeINI(ctx context.Context, path string, data []byte, created *[]mergeRollback) error {
+	action := mergeRollback{kind: "remove", path: path}
 	info, err := os.Stat(path)
-	if os.IsNotExist(err) {
-		*created = append(*created, mergeRollback{kind: "remove", path: path})
-		return nil
-	}
-	if err != nil {
+	if err == nil {
+		content, readErr := modini.Read(ctx, path)
+		if readErr != nil {
+			return readErr
+		}
+		action = mergeRollback{kind: "restore", path: path, content: content, mode: info.Mode().Perm()}
+	} else if !os.IsNotExist(err) {
 		return err
 	}
-	content, err := os.ReadFile(path)
-	if err != nil {
+	if err := modini.Save(ctx, path, data, 0o644); err != nil {
 		return err
 	}
-	*created = append(*created, mergeRollback{
-		kind: "restore", path: path, content: content, mode: info.Mode().Perm(),
-	})
+	*created = append(*created, action)
 	return nil
 }
 

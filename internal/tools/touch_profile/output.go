@@ -103,12 +103,12 @@ func (t *Service) generateTouchOutput(
 	}
 	analysis.Components = interactive
 	if _, _, err = compileTouchINI(
+		ctx,
 		sourceINI,
 		targetINI,
 		analysis,
 		draft.Components,
 		assets,
-		namespace,
 		varPrefix,
 		t.touchUseFrameGuard(ctx, sourceRoot),
 	); err != nil {

@@ -5,6 +5,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	"nahida.live/desktop/internal/modini"
 )
 
 var (
@@ -77,7 +79,7 @@ func collectSimpleModelViewerShapeKeys(
 		variable := ""
 		var buffers []string
 		for _, raw := range section.Lines {
-			line := cleanModelViewerShapeLine(raw)
+			line := modini.WithoutInlineComment(raw)
 			if variable == "" {
 				if match := modelViewerSimpleShapeValueRE.FindStringSubmatch(line); match != nil {
 					variable = modelViewerNormalizeKey(match[1])
@@ -106,7 +108,7 @@ func collectX88ModelViewerShapeKeys(
 	authoredSliders := make(map[string]bool)
 	for _, section := range sections {
 		for _, raw := range section.Lines {
-			line := cleanModelViewerShapeLine(raw)
+			line := modini.WithoutInlineComment(raw)
 			if strings.EqualFold(section.Header, "CommandList") &&
 				strings.HasPrefix(strings.ToLower(section.Name), "drawslider") {
 				if match := modelViewerShapeSliderRE.FindStringSubmatch(line); match != nil {
@@ -128,7 +130,7 @@ func collectX88ModelViewerShapeKeys(
 		pairs := make(map[string]pair)
 		var candidates []pair
 		for _, raw := range section.Lines {
-			line := cleanModelViewerShapeLine(raw)
+			line := modini.WithoutInlineComment(raw)
 			if match := modelViewerShapeX88RE.FindStringSubmatch(line); match != nil {
 				value := strings.TrimSpace(match[1])
 				direct := modelViewerShapeDirectValueRE.FindStringSubmatch(value)
@@ -228,7 +230,7 @@ func collectSparseModelViewerShapeKeys(inputFiles *modFiles,
 	for _, section := range sections {
 		pendingID := -1
 		for _, raw := range section.Lines {
-			line := cleanModelViewerShapeLine(raw)
+			line := modini.WithoutInlineComment(raw)
 			if strings.EqualFold(section.Header, "CommandList") &&
 				strings.HasPrefix(strings.ToLower(section.Name), "drawslider") {
 				if match := modelViewerShapeSliderRE.FindStringSubmatch(line); match != nil {
@@ -313,7 +315,7 @@ func collectMultiModelViewerShapeKeys(
 			continue
 		}
 		for _, raw := range section.Lines {
-			if match := modelViewerShapeSliderAnyRE.FindStringSubmatch(cleanModelViewerShapeLine(raw)); match != nil {
+			if match := modelViewerShapeSliderAnyRE.FindStringSubmatch(modini.WithoutInlineComment(raw)); match != nil {
 				menuVars[modelViewerNormalizeKey(match[1])] = true
 			}
 		}
@@ -330,7 +332,7 @@ func collectMultiModelViewerShapeKeys(
 			current = make(map[int]string)
 		}
 		for _, raw := range section.Lines {
-			line := cleanModelViewerShapeLine(raw)
+			line := modini.WithoutInlineComment(raw)
 			if match := modelViewerMultiBufferRE.FindStringSubmatch(line); match != nil {
 				slot, _ := strconv.Atoi(match[1])
 				slot -= 50
@@ -430,11 +432,4 @@ func lookupModelViewerShapeResource(resources map[string]modelViewerResource, na
 
 func shapeResourcePath(modDir string, resource modelViewerResource) string {
 	return filepath.Join(modDir, filepath.FromSlash(resource.Filename))
-}
-
-func cleanModelViewerShapeLine(raw string) string {
-	if comment := strings.Index(raw, ";"); comment >= 0 {
-		raw = raw[:comment]
-	}
-	return strings.TrimSpace(raw)
 }

@@ -17,6 +17,7 @@ import (
 	"nahida.live/desktop/internal/db"
 	"nahida.live/desktop/internal/diskio"
 	"nahida.live/desktop/internal/infra"
+	"nahida.live/desktop/internal/modini"
 	"nahida.live/desktop/internal/platform"
 	"nahida.live/desktop/internal/watcher"
 )
@@ -28,7 +29,7 @@ const (
 	maxLogs      = 30
 
 	// tempPrefix marks in-flight artifact replacements, which the watcher must not rescan for.
-	tempPrefix        = ".toggle-viewer-"
+	tempPrefix        = ".nhd-write-"
 	defaultRetryDelay = time.Minute
 )
 
@@ -357,7 +358,7 @@ func (s *Service) ApplyHotkey(ctx context.Context, hotkey string) error {
 		if next == string(current) {
 			return toggleContentSHA(next), nil
 		}
-		if err := writeArtifact(path, next); err != nil {
+		if err := modini.Save(ctx, path, []byte(next), 0o600); err != nil {
 			s.logError(fmt.Sprintf("Deferred hotkey update of %s: %s", path, err), err)
 			deferred = true
 			return toggleContentSHA(string(current)), nil
@@ -841,8 +842,8 @@ func (s *Service) persistArtifacts(
 		if err := ctx.Err(); err != nil {
 			return deferred, err
 		}
-		txtErr := writeArtifactIfChanged(artifact.toggleTXTPath, artifact.txtContent)
-		iniErr := writeArtifactIfChanged(artifact.toggleINIPath, artifact.iniContent)
+		txtErr := writeArtifactIfChanged(recordCtx, artifact.toggleTXTPath, artifact.txtContent)
+		iniErr := writeArtifactIfChanged(recordCtx, artifact.toggleINIPath, artifact.iniContent)
 		if err := errors.Join(txtErr, iniErr); err != nil {
 			dir := filepath.Dir(artifact.toggleINIPath)
 			deferred = append(deferred, dir)
@@ -1194,33 +1195,14 @@ func keptArtifactHash(writeErr error, path, writtenHash string) string {
 	return toggleContentSHA(string(content))
 }
 
-func writeArtifactIfChanged(path, content string) error {
+func writeArtifactIfChanged(ctx context.Context, path, content string) error {
 	if current, err := os.ReadFile(path); err == nil && string(current) == content {
 		return nil
 	}
-	return writeArtifact(path, content)
-}
-
-// writeArtifact replaces the file through a sibling temporary file so a failed write never leaves a
-// truncated INI behind. XXMI keeps loaded INI files open without delete sharing, which fails the
-// replacement until the game releases them; the existing file is then kept as it was.
-func writeArtifact(path, content string) (returnErr error) {
-	temp, err := os.CreateTemp(filepath.Dir(path), tempPrefix+"*.tmp")
-	if err != nil {
-		return err
+	if strings.EqualFold(filepath.Base(path), artifactININame) {
+		return modini.Save(ctx, path, []byte(content), 0o600)
 	}
-	defer func() {
-		if returnErr != nil {
-			returnErr = errors.Join(returnErr, os.Remove(temp.Name()))
-		}
-	}()
-	if _, err := temp.WriteString(content); err != nil {
-		return errors.Join(err, temp.Close())
-	}
-	if err := temp.Close(); err != nil {
-		return err
-	}
-	return platform.ReplaceAtomic(temp.Name(), path)
+	return platform.WriteFileAtomic(path, []byte(content), 0o600)
 }
 
 func managedArtifactPaths(targetINIPath string) []string {

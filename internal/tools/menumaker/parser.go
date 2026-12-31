@@ -13,6 +13,8 @@ import (
 	"strings"
 
 	"github.com/samber/lo"
+
+	"nahida.live/desktop/internal/modini"
 )
 
 const (
@@ -22,24 +24,14 @@ const (
 )
 
 var (
-	sectionRe         = regexp.MustCompile(`^\s*\[([^\]]+)\]\s*$`)
-	assignRe          = regexp.MustCompile(`(?i)^\s*(\$[A-Za-z0-9_]+|[xyzw](?:\d+)?)\s*=\s*([^;]+?)\s*$`)
-	generatedKeyRe    = regexp.MustCompile(`(?i)^KeyGui(?:Menu|Hold|Click|RightClick)$`)
-	keyPrefixRe       = regexp.MustCompile(`(?i)^Key`)
-	keyLineRe         = regexp.MustCompile(`(?i)^\s*key\s*=`)
-	conditionLineRe   = regexp.MustCompile(`(?i)^\s*condition\s*=`)
-	commentTailRe     = regexp.MustCompile(`\s+;.*`)
-	keyAssignRe       = regexp.MustCompile(`(?i)^key\s*=`)
-	conditionAssignRe = regexp.MustCompile(`(?i)^condition\s*=`)
-	typeAssignRe      = regexp.MustCompile(`(?i)^type\s*=`)
-	backAssignRe      = regexp.MustCompile(`(?i)^back\s*=`)
-	wrapAssignRe      = regexp.MustCompile(`(?i)^wrap\s*=`)
-	runAssignRe       = regexp.MustCompile(`(?i)^run\s*=`)
-	skipMetaAssignRe  = regexp.MustCompile(`(?i)^(smart|transition|transition_type|delay|release_delay)\s*=`)
-	wrapFalseRe       = regexp.MustCompile(`(?i)^(false|0|no|off)$`)
-	spaceRe           = regexp.MustCompile(`\s+`)
-	noModifiersRe     = regexp.MustCompile(`(?i)\bno_modifiers\b`)
-	identifierRe      = regexp.MustCompile(`[^A-Za-z0-9_]`)
+	variableRe     = regexp.MustCompile(`(?i)^(?:\$[A-Za-z0-9_]+|[xyzw](?:\d+)?)$`)
+	generatedKeyRe = regexp.MustCompile(`(?i)^KeyGui(?:Menu|Hold|Click|RightClick)$`)
+	keyPrefixRe    = regexp.MustCompile(`(?i)^Key`)
+	commentTailRe  = regexp.MustCompile(`\s+;.*`)
+	wrapFalseRe    = regexp.MustCompile(`(?i)^(false|0|no|off)$`)
+	spaceRe        = regexp.MustCompile(`\s+`)
+	noModifiersRe  = regexp.MustCompile(`(?i)\bno_modifiers\b`)
+	identifierRe   = regexp.MustCompile(`[^A-Za-z0-9_]`)
 )
 
 func parseDocument(text string) MenuMakerDocument {
@@ -54,34 +46,31 @@ func parseDocument(text string) MenuMakerDocument {
 }
 
 func parseSections(text string) []MenuMakerSection {
-	sections := []MenuMakerSection{}
-	var name *string
-	lines := []string{}
-	index := 0
-	normalized := strings.ReplaceAll(text, "\r\n", "\n")
-	inputLines := []string{}
-	for _, line := range strings.Split(normalized, "\n") {
-		if strings.HasPrefix(strings.TrimSpace(line), disabledKeyPrefix) {
-			encoded := strings.TrimPrefix(strings.TrimSpace(line), disabledKeyPrefix)
+	doc := modini.ParseString(text)
+	lines := make([]string, 0, len(doc.Lines)+1)
+	for _, raw := range doc.Lines {
+		line := strings.TrimSuffix(raw, "\r")
+		if encoded, ok := strings.CutPrefix(strings.TrimSpace(line), disabledKeyPrefix); ok {
 			if decoded, ok := readOriginalLines([]string{originalLinesPrefix + encoded}); ok {
-				inputLines = append(inputLines, decoded...)
+				lines = append(lines, decoded...)
 				continue
 			}
 		}
-		inputLines = append(inputLines, line)
-	}
-	for _, line := range inputLines {
-		if match := sectionRe.FindStringSubmatch(line); match != nil {
-			sections = append(sections, MenuMakerSection{Name: name, Lines: lines, Index: index})
-			index++
-			trimmed := strings.TrimSpace(match[1])
-			name = &trimmed
-			lines = []string{line}
-			continue
-		}
 		lines = append(lines, line)
 	}
-	sections = append(sections, MenuMakerSection{Name: name, Lines: lines, Index: index})
+	if len(doc.Lines) == 0 || strings.HasSuffix(text, "\n") {
+		lines = append(lines, "")
+	}
+
+	sections := []MenuMakerSection{{Lines: lines}}
+	for span := range doc.WithLines(lines).Sections() {
+		if len(sections) == 1 {
+			sections[0].Lines = lines[:span.Header:span.Header]
+		}
+		sections = append(sections, MenuMakerSection{
+			Name: &span.Name, Lines: lines[span.Header:span.End:span.End], Index: len(sections),
+		})
+	}
 	return sections
 }
 
@@ -105,13 +94,17 @@ func parseHandlers(sections []MenuMakerSection) []MenuMakerHandler {
 		originalLines, ok := readOriginalLines(section.Lines)
 		var semanticLines []string
 		if ok {
-			semanticLines = append(semanticLines, filterLines(section.Lines, keyLineRe)...)
-			semanticLines = append(semanticLines, filterLines(section.Lines, conditionLineRe)...)
-			for _, line := range originalLines {
-				if keyLineRe.MatchString(line) || conditionLineRe.MatchString(line) {
-					continue
+			for _, line := range section.Lines {
+				key, _, _ := modini.AssignmentParts(line)
+				if strings.EqualFold(key, "key") || strings.EqualFold(key, "condition") {
+					semanticLines = append(semanticLines, line)
 				}
-				semanticLines = append(semanticLines, line)
+			}
+			for _, line := range originalLines {
+				key, _, _ := modini.AssignmentParts(line)
+				if !strings.EqualFold(key, "key") && !strings.EqualFold(key, "condition") {
+					semanticLines = append(semanticLines, line)
+				}
 			}
 		} else if len(section.Lines) > 0 {
 			semanticLines = section.Lines[1:]
@@ -122,47 +115,42 @@ func parseHandlers(sections []MenuMakerSection) []MenuMakerHandler {
 		back := ""
 		wrap := true
 		entries := []MenuMakerEntry{}
-		for _, line := range semanticLines {
-			trimmed := strings.TrimSpace(line)
-			if trimmed == "" || strings.HasPrefix(trimmed, ";") {
+		for _, raw := range semanticLines {
+			line := modini.ParseLine(raw)
+			if line.Text == "" {
 				continue
 			}
-			switch {
-			case keyAssignRe.MatchString(trimmed):
-				keys = append(keys, parseValue(trimmed))
-			case conditionAssignRe.MatchString(trimmed):
-				condition = stripComment(afterEquals(trimmed))
-			case typeAssignRe.MatchString(trimmed):
-				typeName = strings.ToLower(strings.TrimSpace(afterEquals(stripComment(trimmed))))
-			case backAssignRe.MatchString(trimmed):
-				back = parseValue(trimmed)
-			case wrapAssignRe.MatchString(trimmed):
-				wrap = !wrapFalseRe.MatchString(parseValue(trimmed))
-			case skipMetaAssignRe.MatchString(trimmed):
+			switch strings.ToLower(line.Key) {
+			case "key":
+				keys = append(keys, bindingValue(line.Value))
+			case "condition":
+				condition = modini.WithoutInlineComment(line.Value)
+			case "type":
+				typeName = strings.ToLower(modini.WithoutInlineComment(line.Value))
+			case "back":
+				back = bindingValue(line.Value)
+			case "wrap":
+				wrap = !wrapFalseRe.MatchString(bindingValue(line.Value))
+			case "smart", "transition", "transition_type", "delay", "release_delay":
 				continue
-			case runAssignRe.MatchString(trimmed):
+			case "run":
 				entries = append(entries, MenuMakerEntry{
-					Kind:   "run",
-					Target: strings.TrimSpace(afterEquals(stripComment(trimmed))),
-					Raw:    trimmed,
+					Kind: "run", Target: modini.WithoutInlineComment(line.Value), Raw: line.Text,
 				})
 			default:
-				if assignment := assignRe.FindStringSubmatch(stripComment(trimmed)); assignment != nil {
+				if value := modini.WithoutInlineComment(line.Value); value != "" && variableRe.MatchString(line.Key) {
 					values := []string{}
-					for _, value := range strings.Split(assignment[2], ",") {
-						if trimmedValue := strings.TrimSpace(value); trimmedValue != "" {
-							values = append(values, trimmedValue)
+					for token := range strings.SplitSeq(value, ",") {
+						if trimmed := strings.TrimSpace(token); trimmed != "" {
+							values = append(values, trimmed)
 						}
 					}
 					entries = append(entries, MenuMakerEntry{
-						Kind:     "assign",
-						Variable: assignment[1],
-						Values:   values,
-						Raw:      trimmed,
+						Kind: "assign", Variable: line.Key, Values: values, Raw: line.Text,
 					})
 					continue
 				}
-				entries = append(entries, MenuMakerEntry{Kind: "raw", Line: trimmed})
+				entries = append(entries, MenuMakerEntry{Kind: "raw", Line: line.Text})
 			}
 		}
 		if len(entries) == 0 {
@@ -287,35 +275,8 @@ func normalizeMenuMakerKey(key string) string {
 	return strings.ToLower(strings.TrimSpace(normalized))
 }
 
-func filterLines(lines []string, pattern *regexp.Regexp) []string {
-	out := []string{}
-	for _, line := range lines {
-		if pattern.MatchString(line) {
-			out = append(out, line)
-		}
-	}
-	return out
-}
-
-func parseValue(line string) string {
-	value := strings.TrimSpace(afterEquals(line))
-	if value == ";" {
-		return value
-	}
+func bindingValue(value string) string {
 	return strings.TrimSpace(commentTailRe.ReplaceAllString(value, ""))
-}
-
-func afterEquals(line string) string {
-	_, rest, ok := strings.Cut(line, "=")
-	if !ok {
-		return ""
-	}
-	return rest
-}
-
-func stripComment(line string) string {
-	before, _, _ := strings.Cut(line, ";")
-	return strings.TrimSpace(before)
 }
 
 func safeIdentifier(value string) string {

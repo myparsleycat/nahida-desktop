@@ -33,12 +33,12 @@ func collectModelViewerBangOverrides(
 		if !strings.EqualFold(section.Header, "TextureOverride") {
 			continue
 		}
-		hash := strings.ToLower(modelViewerSectionValue(section, "hash"))
+		hash := strings.ToLower(section.Value("hash"))
 		character, known := genshinBangCharacters[hash]
 		if !known {
 			continue
 		}
-		if first := modelViewerSectionValue(section, "match_first_index"); first != "" {
+		if first := section.Value("match_first_index"); first != "" {
 			if index, err := strconv.Atoi(first); err != nil || index != 0 {
 				continue
 			}

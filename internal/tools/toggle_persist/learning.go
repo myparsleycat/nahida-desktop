@@ -7,9 +7,12 @@ import (
 	"fmt"
 	"math"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
+
+	"nahida.live/desktop/internal/modini"
 )
 
 const (
@@ -398,24 +401,17 @@ func (l *TogglePersistLearner) evaluateLearning(file *persistFileState, at int64
 	return newlyLearned
 }
 
-func fingerprintTogglePersistINI(content string) string {
-	normalized := strings.ReplaceAll(content, "\r\n", "\n")
-	lines := strings.Split(normalized, "\n")
-	inConstants := false
-	out := make([]string, 0, len(lines))
-	for _, line := range lines {
-		trimmed := strings.TrimSpace(strings.TrimPrefix(line, "\uFEFF"))
-		if strings.HasPrefix(trimmed, "[") {
-			inConstants = strings.EqualFold(trimmed, "[Constants]")
+func fingerprintTogglePersistINI(doc *modini.Document) string {
+	lines := slices.Clone(doc.Lines)
+	for index, line := range constantEntries(doc) {
+		name, kind := globalDeclaration(line)
+		if kind != notDeclared && kind != globalOnly {
+			// A save must not look like an external edit of the INI.
+			lines[index] = "global persist $" + name + " = <persist-value>"
 		}
-		// A save rewrites a declaration to this form, which must not look like an edit of the INI.
-		if match := persistDeclarationRE.FindStringSubmatch(trimmed); inConstants && match != nil {
-			out = append(out, "global persist $"+match[2]+" = <persist-value>")
-			continue
-		}
-		out = append(out, line)
 	}
-	sum := sha256.Sum256([]byte(strings.Join(out, "\n")))
+	normalized := strings.ReplaceAll(doc.WithLines(lines).String(), "\r\n", "\n")
+	sum := sha256.Sum256([]byte(normalized))
 	return hex.EncodeToString(sum[:])
 }
 

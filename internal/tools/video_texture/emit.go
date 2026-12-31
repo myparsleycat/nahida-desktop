@@ -9,7 +9,7 @@ import (
 	"strconv"
 	"strings"
 
-	"nahida.live/desktop/internal/diskio"
+	"nahida.live/desktop/internal/modini"
 	"nahida.live/desktop/internal/platform"
 	"nahida.live/desktop/internal/tools/derivedmod"
 	"nahida.live/desktop/internal/tools/frameswap"
@@ -96,7 +96,7 @@ func (p *plan) findDropped(paths map[string]string, infos map[string]frameInfo) 
 }
 
 func (p *plan) emitINI(file *frameswap.File, input ApplyInput) ([]byte, error) {
-	ed := frameswap.NewEditor(file.Text)
+	ed := modini.NewEditor(file.Text)
 	lines := file.Text.Lines
 	for _, edit := range p.groups {
 		if edit.group.File == file {
@@ -125,7 +125,7 @@ func (p *plan) emitINI(file *frameswap.File, input ApplyInput) ([]byte, error) {
 		}
 		last := section.Header
 		for index := section.Header + 1; index < section.End; index++ {
-			if frameswap.StatementText(lines[index]) != "" {
+			if modini.StatementText(lines[index]) != "" {
 				last = index
 			}
 		}
@@ -152,13 +152,13 @@ func (p *plan) emitINI(file *frameswap.File, input ApplyInput) ([]byte, error) {
 	return ed.Apply()
 }
 
-func emitGroup(ed *frameswap.Editor, lines []string, edit groupEdit) {
+func emitGroup(ed *modini.Editor, lines []string, edit groupEdit) {
 	g := edit.group
 	first := g.Branches[0]
-	outer := frameswap.LineIndent(lines[g.First])
-	bodyIndent := frameswap.LineIndent(lines[first.Lines[0].Line])
+	outer := modini.LineIndent(lines[g.First])
+	bodyIndent := modini.LineIndent(lines[first.Lines[0].Line])
 	for _, line := range first.Lines[1:] {
-		indent := frameswap.LineIndent(lines[line.Line])
+		indent := modini.LineIndent(lines[line.Line])
 		if len(indent) < len(bodyIndent) {
 			bodyIndent = indent
 		}
@@ -187,7 +187,7 @@ func emitGroup(ed *frameswap.Editor, lines []string, edit groupEdit) {
 	ed.DropLines(g.First+1, g.Last)
 }
 
-func videoSection(ed *frameswap.Editor, root string, v *video, input ApplyInput) ([]string, error) {
+func videoSection(ed *modini.Editor, root string, v *video, input ApplyInput) ([]string, error) {
 	fps := strconv.FormatFloat(v.fps(input), 'g', 6, 64)
 	comment := fmt.Sprintf("; %d frames at %s fps", v.Frames, fps)
 	original := v.Clock == clockCounter && input.Timing == timingOriginal
@@ -252,13 +252,7 @@ func (p *plan) writeFiles(ctx context.Context, target string, input ApplyInput, 
 				return fmt.Errorf("rewrite %s: %w", file.Rel, err)
 			}
 			path := filepath.Join(target, filepath.FromSlash(file.Rel))
-			release, err := diskio.Acquire(ctx, path)
-			if err != nil {
-				return err
-			}
-			err = platform.WriteFileAtomic(path, data, 0o644)
-			release()
-			if err != nil {
+			if err := modini.Save(ctx, path, data, 0o644); err != nil {
 				return err
 			}
 		}

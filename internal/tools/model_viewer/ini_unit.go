@@ -5,6 +5,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"nahida.live/desktop/internal/modini"
 )
 
 // modelViewerINIUnit is the INIs of one 3DMigoto namespace, which reach each
@@ -109,7 +111,7 @@ func scopeModelViewerUnit(
 		for _, section := range parsed[member].Sections {
 			lines := make([]string, 0, len(section.Lines))
 			for _, line := range section.Lines {
-				if selfRE != nil && !strings.EqualFold(strings.TrimSpace(strings.SplitN(line, "=", 2)[0]), "filename") {
+				if selfRE != nil && !strings.EqualFold(modini.ParseLine(line).Key, "filename") {
 					line = selfRE.ReplaceAllString(line, "${1}")
 				}
 				if memberDir != primaryDir && strings.EqualFold(section.Header, "CustomShader") {
@@ -281,7 +283,7 @@ func importModelViewerForeignSections(
 			if bindingsOnly && !modelViewerBindingLine(line) {
 				continue
 			}
-			if !strings.EqualFold(strings.TrimSpace(strings.SplitN(line, "=", 2)[0]), "filename") {
+			if !strings.EqualFold(modini.ParseLine(line).Key, "filename") {
 				if selfRE != nil {
 					line = selfRE.ReplaceAllString(line, "${1}")
 				}
@@ -343,8 +345,8 @@ func importModelViewerForeignSections(
 		}
 		lines := make([]string, 0, len(source))
 		for _, line := range source {
-			key, value, _ := strings.Cut(line, "=")
-			namespace, name := modelViewerSlotResourceReference(strings.TrimSpace(key), strings.TrimSpace(value))
+			key, value, _ := modini.AssignmentParts(line)
+			namespace, name := modelViewerSlotResourceReference(key, value)
 			if target, known := unitByNamespace[strings.ToLower(namespace)]; known {
 				localName, ok := name, true
 				if target != current {
@@ -406,12 +408,11 @@ func modelViewerForeignSectionPrefix(unitIndex int, namespace string) string {
 // modelViewerBindingLine keeps the branches and the resource and shader slot
 // assignments of a section imported for the resources it assigns.
 func modelViewerBindingLine(line string) bool {
-	trimmed := strings.ToLower(strings.TrimSpace(strings.SplitN(line, ";", 2)[0]))
-	if strings.HasPrefix(trimmed, "if ") || strings.HasPrefix(trimmed, "elif ") ||
-		strings.HasPrefix(trimmed, "else if ") || trimmed == "else" || trimmed == "endif" {
+	trimmed := strings.ToLower(modini.WithoutInlineComment(line))
+	if word, _ := modini.Control(trimmed); word != modini.ControlNone {
 		return true
 	}
-	left, _, ok := strings.Cut(trimmed, "=")
+	left, _, ok := modini.AssignmentParts(trimmed)
 	if !ok {
 		return false
 	}
@@ -461,11 +462,11 @@ func modelViewerNamespaceSelfRE(namespace string) *regexp.Regexp {
 // rebaseModelViewerShaderLine makes a shader file of a CustomShader declared in
 // memberDir relative to primaryDir, where the unit resolves shader paths.
 func rebaseModelViewerShaderLine(line, memberDir, primaryDir string) string {
-	key, value, ok := strings.Cut(line, "=")
-	if !ok || !modelViewerShaderStageKeys[strings.ToLower(strings.TrimSpace(key))] {
+	key, value, ok := modini.AssignmentParts(line)
+	if !ok || !modelViewerShaderStageKeys[strings.ToLower(key)] {
 		return line
 	}
-	path := stripModelViewerQuotes(strings.TrimSpace(value))
+	path := stripModelViewerQuotes(value)
 	if path == "" || strings.EqualFold(path, "null") || filepath.IsAbs(path) {
 		return line
 	}
@@ -476,5 +477,5 @@ func rebaseModelViewerShaderLine(line, memberDir, primaryDir string) string {
 	if err != nil {
 		return line
 	}
-	return strings.TrimSpace(key) + " = " + relative
+	return key + " = " + relative
 }

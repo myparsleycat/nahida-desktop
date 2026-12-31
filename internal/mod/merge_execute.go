@@ -78,7 +78,7 @@ func (m *Mod) executeMergeNode(
 	}
 	packs := make([]MergePackClassification, len(children))
 	for i, path := range children {
-		classification, err := classifyMergePack(path)
+		classification, err := classifyMergePack(ctx, path)
 		if err != nil {
 			return "", err
 		}

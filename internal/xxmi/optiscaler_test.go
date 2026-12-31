@@ -15,6 +15,7 @@ import (
 
 	"nahida.live/desktop/internal/github"
 	"nahida.live/desktop/internal/infra"
+	"nahida.live/desktop/internal/modini"
 	"nahida.live/desktop/internal/optiscaler"
 	"nahida.live/desktop/internal/platform"
 	"nahida.live/desktop/internal/reshade"
@@ -160,10 +161,10 @@ func TestOptiScalerLaunch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if path, _ := parseINI(data).Option("Libraries", "OptiDllPath"); !platform.SamePathFold(path, active) {
+	if path, _ := modini.Parse(data).Option("Libraries", "OptiDllPath"); !platform.SamePathFold(path, active) {
 		t.Fatalf("library folder = %s", path)
 	}
-	nvapi, _ := parseINI(data).Option("Libraries", "NvapiPath")
+	nvapi, _ := modini.Parse(data).Option("Libraries", "NvapiPath")
 	if !platform.SamePathFold(nvapi, filepath.Join(filepath.Dir(module), "fakenvapi.dll")) {
 		t.Fatalf("FakeNVAPI path = %s", nvapi)
 	}
@@ -273,7 +274,7 @@ func TestOptiScalerLaunch(t *testing.T) {
 		if _, err := x.SaveOptiScalerSettings(ctx, "APMI", preview, edited); !errors.Is(err, ErrOptiScalerChanged) {
 			t.Errorf("saved draft to a different XXMI root: %v", err)
 		}
-		prepare := func() *iniDocument {
+		prepare := func() *modini.Document {
 			t.Helper()
 			if _, err := x.prepareOptiScaler(ctx, "APMI", cfg, "", true); err != nil {
 				t.Fatal(err)
@@ -282,7 +283,7 @@ func TestOptiScalerLaunch(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			return parseINI(data)
+			return modini.Parse(data)
 		}
 		doc := prepare()
 		path, _ := doc.Option("Libraries", "NvapiPath")
@@ -359,7 +360,7 @@ func TestOptiScalerLaunch(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if count, _ := parseINI(config).Option("DLSSG", "InterpolationCount"); count != "2" {
+		if count, _ := modini.Parse(config).Option("DLSSG", "InterpolationCount"); count != "2" {
 			t.Fatalf("3x DLSSG override: %s", config)
 		}
 		plugin := filepath.Join(profile.Plugins.Path, "custom.asi")
@@ -635,7 +636,7 @@ func TestOptiScalerGameMultiplier(t *testing.T) {
 			t.Parallel()
 			ini := "[FrameGen]\nFGInput=" + tt.input + "\nFGOutput=" + tt.output +
 				"\n[" + tt.section + "]\nInterpolationCount=1\nOverrideInterpolationCount=auto\n"
-			doc := parseINI([]byte(ini))
+			doc := modini.Parse([]byte(ini))
 			before := readOptiSettings(doc)
 			after := before
 			field, ok := before.Multiplier(optiscaler.Nightly)

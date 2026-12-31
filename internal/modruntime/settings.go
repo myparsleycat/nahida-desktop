@@ -12,6 +12,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"nahida.live/desktop/internal/modini"
 )
 
 const (
@@ -73,7 +75,7 @@ type storedSettings struct {
 
 // settingValues reads the values stored in root. A missing or invalid value
 // falls back to its default, so a hand-edited file cannot break an install.
-func settingValues(root string, spec runtimeSpec) (map[string]string, error) {
+func settingValues(root string, spec Spec) (map[string]string, error) {
 	values := make(map[string]string, len(spec.Settings))
 	var stored storedSettings
 	data, err := os.ReadFile(filepath.Join(root, settingsFile))
@@ -95,7 +97,7 @@ func settingValues(root string, spec runtimeSpec) (map[string]string, error) {
 	return values, nil
 }
 
-func settingStatus(spec runtimeSpec, values map[string]string) []SettingValue {
+func settingStatus(spec Spec, values map[string]string) []SettingValue {
 	settings := make([]SettingValue, 0, len(spec.Settings))
 	for _, setting := range spec.Settings {
 		value, ok := values[setting.ID]
@@ -112,7 +114,7 @@ func settingStatus(spec runtimeSpec, values map[string]string) []SettingValue {
 
 // normalizeSettings validates the values the renderer sends; a setting it
 // leaves out goes back to its default.
-func normalizeSettings(spec runtimeSpec, values map[string]string) (map[string]string, error) {
+func normalizeSettings(spec Spec, values map[string]string) (map[string]string, error) {
 	normalized := make(map[string]string, len(spec.Settings))
 	for _, setting := range spec.Settings {
 		value, ok := values[setting.ID]
@@ -186,56 +188,60 @@ func (s Setting) targetValue(value string, index int) string {
 // renderSettings writes each target of the settings that apply to file name.
 // Every target must be found, so a bundle update that drops one fails the
 // install instead of silently ignoring the user's value.
-func renderSettings(name string, data []byte, spec runtimeSpec, values map[string]string) ([]byte, error) {
-	var targets []Target
-	var targetValues []string
+func renderSettings(name string, data []byte, spec Spec, values map[string]string) ([]byte, error) {
+	type edit struct {
+		target Target
+		value  string
+		found  bool
+	}
+	var edits []edit
+	bySection := make(map[string]map[string][]int)
 	for _, setting := range spec.Settings {
 		for index, target := range setting.Targets {
-			if target.File == name {
-				targets = append(targets, target)
-				targetValues = append(targetValues, setting.targetValue(values[setting.ID], index))
+			if target.File != name {
+				continue
 			}
+			section, key := strings.ToLower(target.Section), strings.ToLower(target.Name)
+			if bySection[section] == nil {
+				bySection[section] = make(map[string][]int)
+			}
+			bySection[section][key] = append(bySection[section][key], len(edits))
+			edits = append(edits, edit{target: target, value: setting.targetValue(values[setting.ID], index)})
 		}
 	}
-	if len(targets) == 0 {
+	if len(edits) == 0 {
 		return data, nil
 	}
 
-	lines := bytes.SplitAfter(data, []byte("\n"))
-	found := make([]bool, len(targets))
-	section := ""
-	for index, line := range lines {
-		body := strings.TrimRight(string(line), "\r\n")
-		trimmed := strings.TrimSpace(body)
-		if strings.HasPrefix(trimmed, "[") && strings.HasSuffix(trimmed, "]") {
-			section = strings.TrimSpace(trimmed[1 : len(trimmed)-1])
+	doc := modini.Parse(data)
+	for section := range doc.Sections() {
+		keys := bySection[strings.ToLower(section.Name)]
+		if keys == nil {
 			continue
 		}
-		left, right, ok := strings.Cut(body, "=")
-		if !ok {
-			continue
-		}
-		assigned := strings.Join(strings.Fields(left), " ")
-		spacing := right[:len(right)-len(strings.TrimLeft(right, " \t"))]
-		for target, candidate := range targets {
-			if !strings.EqualFold(candidate.Section, section) || !strings.EqualFold(candidate.Name, assigned) {
+		for index := section.Header + 1; index < section.End; index++ {
+			key, _, ok := modini.AssignmentParts(doc.Lines[index])
+			if !ok {
 				continue
 			}
-			found[target] = true
-			lines[index] = []byte(left + "=" + spacing + targetValues[target] + string(line[len(body):]))
+			assigned := strings.ToLower(strings.Join(strings.Fields(key), " "))
+			for _, i := range keys[assigned] {
+				edits[i].found = true
+				doc.SetValue(index, edits[i].value)
+			}
 		}
 	}
-	for target, ok := range found {
-		if !ok {
+	for _, item := range edits {
+		if !item.found {
 			return nil, fmt.Errorf(
 				"setting target [%s] %s not found in %s",
-				targets[target].Section,
-				targets[target].Name,
+				item.target.Section,
+				item.target.Name,
 				name,
 			)
 		}
 	}
-	return bytes.Join(lines, nil), nil
+	return doc.Bytes(), nil
 }
 
 func writeSettings(write func(string, []byte) error, root string, values map[string]string) error {

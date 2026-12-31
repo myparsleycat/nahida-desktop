@@ -16,9 +16,9 @@ import (
 	"nahida.live/desktop/internal/infra"
 	"nahida.live/desktop/internal/mod/appliedtool"
 	"nahida.live/desktop/internal/mod/metadata"
+	"nahida.live/desktop/internal/modini"
 	"nahida.live/desktop/internal/platform"
 	"nahida.live/desktop/internal/tools/derivedmod"
-	"nahida.live/desktop/internal/tools/frameswap"
 )
 
 type fakeGamePaths []db.GamePathRow
@@ -755,11 +755,10 @@ func TestServiceApplyPreservesConditionalFrameSelection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	parsed, err := frameswap.ParseText(data)
-	if err != nil {
-		t.Fatal(err)
+	if modini.IsUTF16(data) {
+		t.Fatal("unexpected UTF-16 INI")
 	}
-	for _, section := range frameswap.ParseSections(parsed) {
+	for _, section := range modini.Parse(data).CommandSections() {
 		if section.Name != "CommandListBody" {
 			continue
 		}

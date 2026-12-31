@@ -33,7 +33,7 @@ func attachWwmiFilterTextures(
 		if colorFilters == nil {
 			colorFilters = make(map[string]bool)
 			for _, section := range sections {
-				if !strings.HasSuffix(strings.ToUpper(modelViewerSectionValue(section, "match_format")), "_SRGB") {
+				if !strings.HasSuffix(strings.ToUpper(section.Value("match_format")), "_SRGB") {
 					continue
 				}
 				name := section.Header + section.Name

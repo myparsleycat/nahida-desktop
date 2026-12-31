@@ -283,6 +283,11 @@ func TestParseImporterVersionFile(t *testing.T) {
 		want    string
 	}{
 		{name: "gimi three digit", content: "global $version = 8.90\n", want: "8.9.0"},
+		{
+			name:    "compact assignment",
+			content: "\ufeff;global $version=8.70\r\n[Constants]\r\n\tglobal $version=8.90",
+			want:    "8.9.0",
+		},
 		{name: "wwmi variable", content: "global $wwmi_version = 1.00\n", pattern: "wwmi", want: "1.0.0"},
 		{name: "missing patch digit", content: "global $version = 8.9\n", want: "8.9.0"},
 	}

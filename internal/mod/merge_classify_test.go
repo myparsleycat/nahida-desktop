@@ -161,27 +161,23 @@ func TestClassifyMergePacksPreservesWarningInsertionOrder(t *testing.T) {
 	}
 }
 
-func TestMergeHeaderAndNamespaceGatesMatchElectronRegexes(t *testing.T) {
+func TestMergeHeaderAndNamespaceGates(t *testing.T) {
 	t.Parallel()
 
-	if hasMergedModHeader("; Merged Mod:\n[Constants]\n") {
-		t.Fatal("empty merged-mod header matched")
-	}
-	if !hasMergedModHeader(" ;  Merged Mods : child.ini\n[Constants]\n") {
-		t.Fatal("spaced merged-mod header did not match")
-	}
-	if family := detectMergeFamily(
-		"mod.ini",
-		"[Constants]\n",
-		`plain\master\swapvar text`,
-	); family == "namespace_merge" {
-		t.Fatalf("plain text family = %q", family)
-	}
-	if family := detectMergeFamily(
-		"mod.ini",
-		"[Constants]\n",
-		`if $\CharA\Master\swapvar0 == 1`,
-	); family != "namespace_merge" {
-		t.Fatalf("qualified swap ref family = %q", family)
+	for _, tc := range []struct{ text, family string }{
+		{"; Merged Mod:\n[Constants]\n", "ordinary"},
+		{" ;  Merged Mods : child.ini\n[Constants]\n", "classic_merge"},
+		{`plain\master\swapvar text`, "ordinary"},
+		{`if $\CharA\Master\swapvar0 == 1`, "namespace_merge"},
+	} {
+		dir := t.TempDir()
+		writeMergePackINI(t, dir, "mod.ini", tc.text)
+		result, err := classifyMergePack(t.Context(), dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if result.Family != tc.family {
+			t.Fatalf("family for %q = %q, want %q", tc.text, result.Family, tc.family)
+		}
 	}
 }

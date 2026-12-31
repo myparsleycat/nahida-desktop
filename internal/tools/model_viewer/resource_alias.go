@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"strings"
 
+	"nahida.live/desktop/internal/modini"
 	"nahida.live/desktop/internal/platform"
 )
 
@@ -151,46 +152,40 @@ func collectModelViewerResourceAliases(
 		inheritsVB0 := family != "" && !positionOverride
 		var stack []modelViewerSymbolicBranchFrame
 		for _, raw := range section.Lines {
-			line := strings.TrimSpace(strings.SplitN(raw, ";", 2)[0])
-			lower := strings.ToLower(line)
-			switch {
-			case strings.HasPrefix(lower, "if "):
+			line := modini.WithoutInlineComment(raw)
+			switch word, expression := modini.Control(line); word {
+			case modini.ControlNone:
+			case modini.ControlIf:
 				branch := parseModelViewerConditionDNF(
-					strings.TrimSpace(line[3:]),
+					expression,
 					variables.aliases,
 					variables.domains,
 				)
 				stack = append(stack, newModelViewerSymbolicBranch(branch))
 				continue
-			case strings.HasPrefix(lower, "elif ") || strings.HasPrefix(lower, "else if "):
+			case modini.ControlElif:
 				if len(stack) == 0 {
 					continue
-				}
-				expression := strings.TrimSpace(line[5:])
-				if strings.HasPrefix(lower, "else if ") {
-					expression = strings.TrimSpace(line[8:])
 				}
 				branch := parseModelViewerConditionDNF(expression, variables.aliases, variables.domains)
 				stack[len(stack)-1].next(branch)
 				continue
-			case lower == "else":
+			case modini.ControlElse:
 				if len(stack) > 0 {
 					stack[len(stack)-1].next(modelViewerDNFTrue())
 				}
 				continue
-			case lower == "endif":
+			case modini.ControlEndif:
 				if len(stack) > 0 {
 					stack = stack[:len(stack)-1]
 				}
 				continue
 			}
 			defaultActive := modelViewerDNFSatisfied(modelViewerSymbolicStackConditions(stack), defaultState)
-			left, right, ok := strings.Cut(line, "=")
+			left, right, ok := modini.AssignmentParts(line)
 			if !ok {
 				continue
 			}
-			left = strings.TrimSpace(left)
-			right = strings.TrimSpace(right)
 			plainLeft := strings.ToLower(modelViewerAssignmentTarget(left))
 			if family != "" && positionOverride {
 				switch plainLeft {
@@ -295,12 +290,11 @@ func (a modelViewerResourceAliases) addRunVB0(
 	}
 	visited[key] = true
 	for _, raw := range section.Lines {
-		left, right, ok := strings.Cut(strings.TrimSpace(strings.SplitN(raw, ";", 2)[0]), "=")
+		left, right, ok := modini.AssignmentParts(modini.WithoutInlineComment(raw))
 		if !ok {
 			continue
 		}
-		right = strings.TrimSpace(right)
-		switch strings.ToLower(modelViewerAssignmentTarget(strings.TrimSpace(left))) {
+		switch strings.ToLower(modelViewerAssignmentTarget(left)) {
 		case "vb0":
 			a.add(positions, family, modelViewerResourceToken(right))
 		case "run":
@@ -317,12 +311,11 @@ func (a modelViewerResourceAliases) addWWMIShapeKeyApplierInputs(sections []modI
 		input, output := "", ""
 		applied := false
 		for _, raw := range section.Lines {
-			line := strings.TrimSpace(strings.SplitN(raw, ";", 2)[0])
-			left, right, ok := strings.Cut(line, "=")
+			line := modini.WithoutInlineComment(raw)
+			left, right, ok := modini.AssignmentParts(line)
 			if !ok {
 				continue
 			}
-			left, right = strings.TrimSpace(left), strings.TrimSpace(right)
 			switch {
 			case strings.EqualFold(left, "cs-t6"):
 				input = modelViewerResourceToken(right)

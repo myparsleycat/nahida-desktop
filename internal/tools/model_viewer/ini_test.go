@@ -15,6 +15,10 @@ import (
 	"nahida.live/desktop/internal/infra"
 )
 
+func parseModINI(text string) []modINISection {
+	return parseModelViewerINI(text, "").Sections
+}
+
 func TestParseModelViewerINIMatchesElectronCommentsAndDuplicateSections(t *testing.T) {
 	parsed := parseModelViewerINI(
 		"\ufeff[KeyToggle]\nkey = no_ctrl K ; keep\n$Mode = 0, 1 ; trim\n[KeyToggle]\nback = L ; keep\n$Reset = 0 ; trim\n",
@@ -36,6 +40,26 @@ func TestParseModelViewerINIMatchesElectronCommentsAndDuplicateSections(t *testi
 	meta := parsed.Lines["KeyToggle"]
 	if len(meta) != 4 || meta[0].INIPath != "mod.ini" || meta[0].LineNo != 2 || meta[0].Section != "KeyToggle" {
 		t.Fatalf("metadata = %#v", meta)
+	}
+}
+
+func TestViewerINIResourcePathAndLineOrigin(t *testing.T) {
+	for _, tc := range []struct{ value, want string }{
+		{`"skin;hat.dds"`, "skin;hat.dds"},
+		{"'skin;hat.dds'", "skin;hat.dds"},
+		{"Girl's Hair.dds", "Girl's Hair.dds"},
+		{"Rock 'n Roll.dds", "Rock 'n Roll.dds"},
+	} {
+		parsed := parseModelViewerINI(
+			"; note\r\n[ResourceHat] trailing text\nfilename = "+tc.value+" ; alternate\n",
+			"hat.ini",
+		)
+		if len(parsed.Sections) != 1 || parsed.Sections[0].Value("filename") != tc.want {
+			t.Fatalf("resource for %q = %#v", tc.value, parsed.Sections)
+		}
+		if lines := parsed.Lines["ResourceHat"]; len(lines) != 1 || lines[0].LineNo != 3 {
+			t.Fatalf("source lines = %#v", lines)
+		}
 	}
 }
 

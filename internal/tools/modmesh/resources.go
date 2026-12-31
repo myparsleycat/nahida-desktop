@@ -8,6 +8,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"nahida.live/desktop/internal/modini"
 )
 
 func CollectResources(sections []Section) []BufferResource {
@@ -16,10 +18,10 @@ func CollectResources(sections []Section) []BufferResource {
 		if !strings.EqualFold(section.Header, "Resource") {
 			continue
 		}
-		stride, _ := strconv.Atoi(SectionValue(section.Lines, "stride"))
+		stride, _ := strconv.Atoi(section.Value("stride"))
 		resources = append(resources, BufferResource{
-			Name: section.Name, Filename: SectionValue(section.Lines, "filename"),
-			Stride: stride, Format: SectionValue(section.Lines, "format"),
+			Name: section.Name, Filename: section.Value("filename"),
+			Stride: stride, Format: section.Value("format"),
 		})
 	}
 	return resources
@@ -86,9 +88,9 @@ func MatchIndexResources(
 		}
 	}
 	for _, section := range sections {
-		lines := ExpandCommandListLines(section.Lines, commandLists, make(map[string]bool))
-		position, positionOK := resourceForReference(SectionValue(lines, "vb0"), byName)
-		index, indexOK := resourceForReference(SectionValue(lines, "ib"), byName)
+		lines := modini.ExpandCommandLists(section.Lines, commandLists)
+		position, positionOK := ResourceForReference(modini.LastValue(lines, "vb0"), byName)
+		index, indexOK := ResourceForReference(modini.LastValue(lines, "ib"), byName)
 		if positionOK && indexOK {
 			addIndexMatch(matches, position, index)
 		}
@@ -126,47 +128,7 @@ func MatchIndexResources(
 	return matches
 }
 
-func ExpandCommandListLines(lines []string, lists map[string]Section, stack map[string]bool) []string {
-	var out []string
-	for _, line := range lines {
-		trimmed := strings.TrimSpace(line)
-		index := strings.Index(trimmed, "=")
-		if index < 0 || !strings.EqualFold(strings.TrimSpace(trimmed[:index]), "run") {
-			out = append(out, line)
-			continue
-		}
-		ref := strings.Fields(strings.TrimSpace(strings.SplitN(trimmed[index+1:], ";", 2)[0]))
-		if len(ref) == 0 || !strings.HasPrefix(strings.ToLower(ref[0]), "commandlist") {
-			out = append(out, line)
-			continue
-		}
-		key := strings.ToLower(ref[0])
-		section, ok := lists[key]
-		if !ok || stack[key] {
-			out = append(out, line)
-			continue
-		}
-		nextStack := make(map[string]bool, len(stack)+1)
-		for item := range stack {
-			nextStack[item] = true
-		}
-		nextStack[key] = true
-		out = append(out, ExpandCommandListLines(section.Lines, lists, nextStack)...)
-	}
-	return out
-}
-
-func SectionValue(lines []string, key string) string {
-	for index := len(lines) - 1; index >= 0; index-- {
-		separator := strings.Index(lines[index], "=")
-		if separator >= 0 && strings.EqualFold(strings.TrimSpace(lines[index][:separator]), key) {
-			return strings.TrimSpace(lines[index][separator+1:])
-		}
-	}
-	return ""
-}
-
-func resourceForReference(value string, resources map[string]BufferResource) (BufferResource, bool) {
+func ResourceForReference(value string, resources map[string]BufferResource) (BufferResource, bool) {
 	match := resourceRefRE.FindStringSubmatch(strings.TrimSpace(value))
 	if len(match) != 2 {
 		return BufferResource{}, false

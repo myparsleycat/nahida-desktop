@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"nahida.live/desktop/internal/modini"
 	"nahida.live/desktop/internal/platform"
 )
 
@@ -62,7 +63,7 @@ func (e *persistEngine) syncImporter(ctx context.Context, importer persistImport
 	if err != nil {
 		return err
 	}
-	saved := parseD3dxUserINI(string(raw), info)
+	saved := parseD3dxUserINI(modini.Parse(raw), info)
 	if len(saved.order) == 0 {
 		return nil
 	}

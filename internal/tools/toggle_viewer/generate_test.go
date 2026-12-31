@@ -4,6 +4,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"nahida.live/desktop/internal/modini"
 )
 
 func TestGenerateToggleViewerArtifact(t *testing.T) {
@@ -74,7 +76,7 @@ func TestGenerateToggleViewerTXTKeepsPrintableASCII(t *testing.T) {
 }
 
 func TestGenerateToggleViewerArtifactAfterBOM(t *testing.T) {
-	if artifact := generateArtifact("mod.ini", utf8BOM+cycleModINI, "ctrl H"); artifact == nil {
+	if artifact := generateArtifact("mod.ini", "\ufeff"+cycleModINI, "ctrl H"); artifact == nil {
 		t.Fatal("BOM hid the first key section")
 	}
 }
@@ -86,45 +88,20 @@ func TestReplaceToggleViewerHotkeyPreservesNewlines(t *testing.T) {
 		strings.Contains(strings.ReplaceAll(updated, "\r\n", ""), "\n") {
 		t.Fatalf("updated = %q", updated)
 	}
+	mixed := "\ufeff[Key] ; main\r\n\tKey=ctrl ;  \t\nkey = F4\r\n[Other]\nkey = ctrl ;"
+	if got := replaceToggleViewerHotkey(mixed, "alt J"); got != strings.Replace(mixed, "ctrl ;", "alt J", 1) {
+		t.Fatalf("updated mixed file = %q", got)
+	}
 }
 
 func TestResolveTogglePositionHashThroughResourceReference(t *testing.T) {
-	sections := parseToggleINI(
+	sections := modini.RuntimeSections(
 		"[ResourceBodyPosition]\nfilename=x.buf\n[TextureOverrideBody]\nhash=deadbeef\nvb0=ResourceBodyPosition",
+		"mod.ini",
 	)
 	if got := resolveTogglePositionHash(sections); got != "deadbeef" {
 		t.Fatalf("hash = %q", got)
 	}
-}
-
-func TestParseToggleINIPreservesSemicolonKeyValues(t *testing.T) {
-	t.Run("preserves a bare semicolon key value", func(t *testing.T) {
-		sections := parseToggleINI("[KeyOne]\nkey = ;\n")
-		if len(sections) != 1 || len(sections[0].entries) != 1 {
-			t.Fatalf("sections = %#v", sections)
-		}
-		if sections[0].entries[0].key != "key" || sections[0].entries[0].value != ";" {
-			t.Fatalf("entry = %#v", sections[0].entries[0])
-		}
-	})
-	t.Run("preserves a modifier + semicolon key value", func(t *testing.T) {
-		sections := parseToggleINI("[KeyTwo]\nkey = ctrl ;\n")
-		if sections[0].entries[0].value != "ctrl ;" {
-			t.Fatalf("value = %q", sections[0].entries[0].value)
-		}
-	})
-	t.Run("skips a leading-semicolon comment line", func(t *testing.T) {
-		sections := parseToggleINI("; full line comment\n[KeyThree]\nkey = x\n")
-		if len(sections) != 1 || sections[0].entries[0].value != "x" {
-			t.Fatalf("sections = %#v", sections)
-		}
-	})
-	t.Run("preserves inline comment text in a value", func(t *testing.T) {
-		sections := parseToggleINI("[KeyFour]\nkey = 0 ; note\n")
-		if sections[0].entries[0].value != "0 ; note" {
-			t.Fatalf("value = %q", sections[0].entries[0].value)
-		}
-	})
 }
 
 func TestBuildToggleViewerArtifactMergesFolderSources(t *testing.T) {

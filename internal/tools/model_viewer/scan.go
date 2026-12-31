@@ -20,6 +20,7 @@ import (
 	"github.com/samber/lo"
 
 	"nahida.live/desktop/internal/infra"
+	"nahida.live/desktop/internal/modini"
 	"nahida.live/desktop/internal/platform"
 )
 
@@ -177,34 +178,32 @@ func (offsets modelViewerOffsets) identity() string {
 }
 
 func splitModelViewerDirectConditional(lines []string, start int) ([]modelViewerDirectConditionalBranch, int, bool) {
-	first := strings.TrimSpace(lines[start])
-	expression := strings.TrimSpace(first[3:])
+	_, expression := modini.Control(lines[start])
 	branches := []modelViewerDirectConditionalBranch{{expression: &expression}}
 	branchStart, depth := start+1, 0
 	for index := start + 1; index < len(lines); index++ {
-		line := strings.TrimSpace(lines[index])
-		lower := strings.ToLower(line)
-		switch {
-		case strings.HasPrefix(lower, "if "):
+		switch word, condition := modini.Control(lines[index]); word {
+		case modini.ControlNone:
+			continue
+		case modini.ControlIf:
 			depth++
-		case lower == "endif":
+		case modini.ControlEndif:
 			if depth > 0 {
 				depth--
 				continue
 			}
 			branches[len(branches)-1].lines = lines[branchStart:index]
 			return branches, index, true
-		case depth == 0 && (strings.HasPrefix(lower, "elif ") || strings.HasPrefix(lower, "else if ")):
-			branches[len(branches)-1].lines = lines[branchStart:index]
-			nextExpression := strings.TrimSpace(line[5:])
-			if strings.HasPrefix(lower, "else if ") {
-				nextExpression = strings.TrimSpace(line[8:])
+		case modini.ControlElif, modini.ControlElse:
+			if depth > 0 {
+				continue
 			}
-			branches = append(branches, modelViewerDirectConditionalBranch{expression: &nextExpression})
-			branchStart = index + 1
-		case depth == 0 && lower == "else":
 			branches[len(branches)-1].lines = lines[branchStart:index]
-			branches = append(branches, modelViewerDirectConditionalBranch{})
+			var next modelViewerDirectConditionalBranch
+			if word == modini.ControlElif {
+				next.expression = &condition
+			}
+			branches = append(branches, next)
 			branchStart = index + 1
 		}
 	}
@@ -1562,8 +1561,8 @@ func collectHashVertexBuffers(sections []modINISection) (map[string]string, map[
 		if hash == "" {
 			continue
 		}
-		vb0 := modelViewerTrimTextureValue(modelViewerSectionValue(section, "vb0"))
-		vb1 := modelViewerTrimTextureValue(modelViewerSectionValue(section, "vb1"))
+		vb0 := modelViewerTrimTextureValue(section.Value("vb0"))
+		vb1 := modelViewerTrimTextureValue(section.Value("vb1"))
 		if vb0 != "" {
 			if _, exists := positions[hash]; !exists {
 				positions[hash] = vb0
@@ -1592,7 +1591,7 @@ func collectModelViewerOverrideHashes(sections []modINISection) map[string]strin
 		if !strings.EqualFold(section.Header, "TextureOverride") {
 			continue
 		}
-		if hash := strings.ToLower(strings.TrimSpace(modelViewerSectionValue(section, "hash"))); hash != "" {
+		if hash := strings.ToLower(strings.TrimSpace(section.Value("hash"))); hash != "" {
 			hashes[modelViewerNormalizeKey(section.Name)] = hash
 		}
 	}
@@ -1607,7 +1606,7 @@ func collectMotionDraws(sections []modINISection, hashes map[string]string) map[
 		if hash == "" || !strings.EqualFold(section.Header, "TextureOverride") {
 			continue
 		}
-		first, err := strconv.Atoi(modelViewerSectionValue(section, "match_first_index"))
+		first, err := strconv.Atoi(section.Value("match_first_index"))
 		if err == nil && first >= 0 {
 			draws[name] = MotionDraw{Hash: hash, FirstIndex: first}
 		}
@@ -1626,7 +1625,7 @@ func extractSectionHash(name string) string {
 }
 
 func sectionHandlingSkip(section modINISection) bool {
-	return strings.EqualFold(strings.TrimSpace(modelViewerSectionValue(section, "handling")), "skip")
+	return strings.EqualFold(strings.TrimSpace(section.Value("handling")), "skip")
 }
 
 var (
@@ -1691,7 +1690,7 @@ func collectModelViewerComponentBuffers(
 			continue
 		}
 		if component, ok := trimModelViewerOverrideSuffix(section.Name, "Texcoord"); ok {
-			if value := modelViewerSectionValue(section, "vb1"); value != "" {
+			if value := section.Value("vb1"); value != "" {
 				assign(componentTexcoords, component, value)
 			}
 		}
@@ -1701,11 +1700,11 @@ func collectModelViewerComponentBuffers(
 			continue
 		}
 		if component, ok := trimModelViewerOverrideSuffix(section.Name, "Blend"); ok {
-			if value := modelViewerSectionValue(section, "vb0"); value != "" {
+			if value := section.Value("vb0"); value != "" {
 				assign(componentPositions, component, value)
 			}
 			key := modelViewerNormalizeKey(component)
-			if value := modelViewerTrimResourcePrefix(modelViewerSectionValue(section, "vb1")); value != "" {
+			if value := modelViewerTrimResourcePrefix(section.Value("vb1")); value != "" {
 				if _, exists := componentTexcoords[key]; !exists {
 					if resource, ok := resourceMap[modelViewerNormalizeKey(value)]; !ok || resource.Stride != 32 {
 						componentTexcoords[key] = value
@@ -1713,7 +1712,7 @@ func collectModelViewerComponentBuffers(
 				}
 			}
 		} else if component, ok := trimModelViewerOverrideSuffix(section.Name, "Position"); ok {
-			if value := modelViewerSectionValue(section, "vb0"); value != "" {
+			if value := section.Value("vb0"); value != "" {
 				assign(componentPositions, component, value)
 			}
 		}
@@ -1759,15 +1758,15 @@ func collectModelViewerComponentBufferAssignments(
 				continue
 			}
 			key := modelViewerNormalizeKey(component)
-			directTexcoord := suffix == "Texcoord" && lod == nil && modelViewerSectionValue(section, "vb1") != ""
+			directTexcoord := suffix == "Texcoord" && lod == nil && section.Value("vb1") != ""
 			if directTexcoord {
 				directTexcoords[key] = true
 			}
-			hasRun := modelViewerSectionValue(section, "run") != ""
+			hasRun := section.Value("run") != ""
 			collectMaterial := zzmiTexcoords != nil && suffix == "Texcoord" && lod == nil
 			scanDirectTexcoord := collectMaterial && directTexcoord
 			if lod == nil && !hasRun && !scanDirectTexcoord &&
-				(modelViewerSectionValue(section, "vb0") == "" || modelViewerSectionValue(section, "vb2") == "") {
+				(section.Value("vb0") == "" || section.Value("vb2") == "") {
 				continue
 			}
 			state, conditionVariables, scanErr := roots.scan(section, nil)

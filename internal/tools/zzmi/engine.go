@@ -12,35 +12,18 @@ import (
 	"math"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"sort"
 	"strconv"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/x448/float16"
-	"golang.org/x/text/encoding/simplifiedchinese"
-	"golang.org/x/text/transform"
 
 	"nahida.live/desktop/internal/infra"
+	"nahida.live/desktop/internal/modini"
+	"nahida.live/desktop/internal/modini/codec"
 	"nahida.live/desktop/internal/platform"
 )
-
-var assignmentPattern = regexp.MustCompile(`(?i)^\s*([a-z0-9_]+)\s*=\s*(.*?)\s*$`)
-
-type textEncoding struct {
-	name string
-	bom  bool
-	crlf bool
-}
-
-type section struct {
-	start int
-	end   int
-	title string
-	body  string
-}
 
 type engine struct {
 	ctx           context.Context
@@ -242,11 +225,11 @@ type queuedCommand struct {
 }
 
 func (e *engine) fixHashFile(filename string) ([]Change, error) {
-	original, err := os.ReadFile(filename)
+	original, err := modini.Read(e.ctx, filename)
 	if err != nil {
 		return nil, err
 	}
-	text, encoding, err := decodeINI(original)
+	text, encoding, err := codec.Decode(original)
 	if err != nil {
 		return nil, err
 	}
@@ -293,7 +276,7 @@ func (e *engine) fixHashFile(filename string) ([]Change, error) {
 
 	var changes []Change
 	if ini.touched {
-		updated, err := encodeINI(ini.content, encoding)
+		updated, err := encoding.Encode(ini.content)
 		if err != nil {
 			return nil, err
 		}
@@ -443,15 +426,15 @@ func (b *hashBlock) command(cmd Command) (executionResult, error) {
 }
 
 func (e *engine) fixRemapperFile(filename, tool string) ([]Change, error) {
-	raw, err := os.ReadFile(filename)
+	raw, err := modini.Read(e.ctx, filename)
 	if err != nil {
 		return nil, err
 	}
-	content, _, err := decodeINI(raw)
+	content, _, err := codec.Decode(raw)
 	if err != nil {
 		return nil, err
 	}
-	content = strings.ReplaceAll(content, "\r\n", "\n")
+	doc := modini.ParseString(content)
 	rules := e.pack.Dialyn
 	if tool == ToolJane {
 		rules = e.pack.Jane
@@ -461,22 +444,25 @@ func (e *engine) fixRemapperFile(filename, tool string) ([]Change, error) {
 		valid[strings.ToLower(hash)] = true
 	}
 	resourceTargets := map[string]string{}
-	for _, item := range parseSections(content) {
-		hash := strings.ToLower(assignmentValue(item.body, "hash"))
+	for item := range doc.Sections() {
+		hash, _ := doc.Value(item, "hash")
+		hash = strings.ToLower(hash)
 		if mapped := rules.PositionToBlend[hash]; mapped != "" {
 			hash = mapped
 		}
 		if !valid[hash] {
 			continue
 		}
-		resource := trimResourcePrefix(assignmentValue(item.body, "vb2"))
+		vb2, _ := doc.Value(item, "vb2")
+		resource := trimResourcePrefix(vb2)
 		if resource != "" {
 			resourceTargets[strings.ToLower(resource)] = hash
 		}
 	}
 	if len(resourceTargets) == 0 {
-		for _, item := range parseSections(content) {
-			resource := trimResourcePrefix(assignmentValue(item.body, "vb2"))
+		for item := range doc.Sections() {
+			vb2, _ := doc.Value(item, "vb2")
+			resource := trimResourcePrefix(vb2)
 			lower := strings.ToLower(resource)
 			if tool == ToolDialyn && lower != "" {
 				resourceTargets[lower] = rules.ValidHashes[0]
@@ -492,7 +478,7 @@ func (e *engine) fixRemapperFile(filename, tool string) ([]Change, error) {
 	}
 	for _, resource := range slices.Sorted(maps.Keys(resourceTargets)) {
 		hash := resourceTargets[resource]
-		path, stride, pathErr := e.resourceFile(filename, content, resource)
+		path, stride, pathErr := e.resourceFile(filename, doc, resource)
 		if pathErr != nil {
 			e.warn(fmt.Sprintf("Skipped resource %s in %s: %v", resource, relativeDisplay(e.root, filename), pathErr))
 			continue
@@ -557,29 +543,27 @@ func containsAnyToken(value string, tokens ...string) bool {
 	return false
 }
 
-func (e *engine) resourceFile(iniPath, content, name string) (string, int, error) {
-	name = trimResourcePrefix(name)
-	for _, item := range parseSections(content) {
-		if !strings.EqualFold(item.title, "Resource"+name) {
-			continue
-		}
-		if !strings.EqualFold(assignmentValue(item.body, "type"), "Buffer") {
-			return "", 0, errors.New("resource is not a Buffer")
-		}
-		stride, err := strconv.Atoi(assignmentValue(item.body, "stride"))
-		if err != nil || stride <= 0 {
-			return "", 0, infra.WithCause(errors.New("resource has invalid stride"), err)
-		}
-		filename := strings.TrimSpace(assignmentValue(item.body, "filename"))
-		if filename == "" {
-			return "", 0, errors.New("resource has no filename")
-		}
-		resolved, err := e.securePath(
-			filepath.Join(filepath.Dir(iniPath), filepath.FromSlash(strings.ReplaceAll(filename, "\\", "/"))),
-		)
-		return resolved, stride, err
+func (e *engine) resourceFile(iniPath string, doc *modini.Document, name string) (string, int, error) {
+	item, ok := doc.FirstSection("Resource" + name)
+	if !ok {
+		return "", 0, fmt.Errorf("resource %s was not found", name)
 	}
-	return "", 0, fmt.Errorf("resource %s was not found", name)
+	if kind, _ := doc.Value(item, "type"); !strings.EqualFold(kind, "Buffer") {
+		return "", 0, errors.New("resource is not a Buffer")
+	}
+	rawStride, _ := doc.Value(item, "stride")
+	stride, err := strconv.Atoi(rawStride)
+	if err != nil || stride <= 0 {
+		return "", 0, infra.WithCause(errors.New("resource has invalid stride"), err)
+	}
+	filename, _ := doc.Value(item, "filename")
+	if filename == "" {
+		return "", 0, errors.New("resource has no filename")
+	}
+	resolved, err := e.securePath(
+		filepath.Join(filepath.Dir(iniPath), filepath.FromSlash(strings.ReplaceAll(filename, "\\", "/"))),
+	)
+	return resolved, stride, err
 }
 
 // Restrict all fixer reads to the selected tree, including indirect buffer references.
@@ -687,79 +671,6 @@ func (e *engine) warn(message string) {
 	if e.log != nil {
 		e.log("Warning: " + message)
 	}
-}
-
-func decodeINI(data []byte) (string, textEncoding, error) {
-	// Go parses UTF-8 without its BOM, restores it on write, and uses GBK for legacy text.
-	pairs := bytes.Count(data, []byte("\r\n"))
-	encoding := textEncoding{crlf: pairs > 0 && pairs == bytes.Count(data, []byte("\n"))}
-	if bytes.HasPrefix(data, []byte{0xef, 0xbb, 0xbf}) {
-		encoding.name, encoding.bom, data = "utf8", true, data[3:]
-		return string(data), encoding, nil
-	}
-	if utf8.Valid(data) {
-		encoding.name = "utf8"
-		return string(data), encoding, nil
-	}
-	decoded, err := ioReadAll(transform.NewReader(bytes.NewReader(data), simplifiedchinese.GBK.NewDecoder()))
-	if err != nil {
-		return "", encoding, infra.WithCause(errors.New("INI is neither UTF-8 nor GBK"), err)
-	}
-	encoding.name = "gbk"
-	return string(decoded), encoding, nil
-}
-
-func encodeINI(content string, encoding textEncoding) ([]byte, error) {
-	if encoding.crlf {
-		content = strings.ReplaceAll(strings.ReplaceAll(content, "\r\n", "\n"), "\n", "\r\n")
-	}
-	if encoding.name == "gbk" {
-		return ioReadAll(transform.NewReader(strings.NewReader(content), simplifiedchinese.GBK.NewEncoder()))
-	}
-	data := []byte(content)
-	if encoding.bom {
-		data = append([]byte{0xef, 0xbb, 0xbf}, data...)
-	}
-	return data, nil
-}
-
-var ioReadAll = func(reader interface{ Read([]byte) (int, error) }) ([]byte, error) {
-	var buffer bytes.Buffer
-	_, err := buffer.ReadFrom(reader)
-	return buffer.Bytes(), err
-}
-
-func parseSections(content string) []section {
-	lines := strings.SplitAfter(content, "\n")
-	sections := []section{}
-	offset := 0
-	current := -1
-	for _, line := range lines {
-		trimmed := strings.TrimSpace(strings.TrimSuffix(line, "\n"))
-		if strings.HasPrefix(trimmed, "[") && strings.HasSuffix(trimmed, "]") {
-			if current >= 0 {
-				sections[current].end = offset
-				sections[current].body = content[sections[current].start:offset]
-			}
-			sections = append(sections, section{start: offset, title: strings.TrimSpace(trimmed[1 : len(trimmed)-1])})
-			current = len(sections) - 1
-		}
-		offset += len(line)
-	}
-	if current >= 0 {
-		sections[current].end = len(content)
-		sections[current].body = content[sections[current].start:]
-	}
-	return sections
-}
-
-func assignmentValue(body, key string) string {
-	for _, line := range strings.Split(body, "\n") {
-		if m := assignmentPattern.FindStringSubmatch(line); len(m) == 3 && strings.EqualFold(m[1], key) {
-			return strings.TrimSpace(m[2])
-		}
-	}
-	return ""
 }
 
 func stringArg(args []any, index int) (string, error) {

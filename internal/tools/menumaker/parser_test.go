@@ -66,6 +66,12 @@ func TestParseDocumentPreservesPreambleAndDuplicateSections(t *testing.T) {
 	if !slices.Equal(document.Handlers[0].Assignments[0].Values, []string{"0", "1", "1"}) {
 		t.Fatalf("unexpected assignment values: %v", document.Handlers[0].Assignments[0].Values)
 	}
+
+	withSuffix := parseDocument("\ufeff[ KeySwap ] ; costume\r\nkey = ;\r\n$swap = 0,1\r\n[Present]\npost $swap = 0")
+	if len(withSuffix.Handlers) != 1 || withSuffix.Handlers[0].Key != ";" ||
+		withSuffix.Handlers[0].Section != "KeySwap" {
+		t.Fatalf("section with suffix and semicolon key: %#v", withSuffix.Handlers)
+	}
 }
 
 func TestParseDocumentGroupsNormalizedKeys(t *testing.T) {

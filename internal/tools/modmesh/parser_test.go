@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"nahida.live/desktop/internal/modini"
 )
 
 func TestLoadModINIBundleLoadsInDirectoryMergedReferences(t *testing.T) {
@@ -13,9 +15,13 @@ func TestLoadModINIBundleLoadsInDirectoryMergedReferences(t *testing.T) {
 	if err := os.MkdirAll(childDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(childDir, "CharB.ini"), []byte(`[TextureOverrideCharBPosition]
+	if err := os.WriteFile(
+		filepath.Join(childDir, "CharB.ini"),
+		[]byte("\ufeff"+`[TextureOverrideCharBPosition] ; source
 hash = abcdef01
-`), 0o600); err != nil {
+`),
+		0o600,
+	); err != nil {
 		t.Fatal(err)
 	}
 	mergedPath := filepath.Join(root, "merged.ini")
@@ -196,7 +202,7 @@ func TestScoreModINICapsOverrideAndResourceCounts(t *testing.T) {
 	for range 80 {
 		text.WriteString("[TextureOverrideBody]\n[ResourceBody]\n")
 	}
-	if got := scoreModINI("mod.ini", text.String()); got != 100 {
+	if got := modini.PrimaryScore("mod.ini", text.String()); got != 100 {
 		t.Fatalf("scoreModINI = %d, want capped score 100", got)
 	}
 }

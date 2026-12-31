@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"nahida.live/desktop/internal/modini"
 )
 
 const (
@@ -109,7 +111,7 @@ func newModelViewerOverlayPanel(folder string, scan modelViewerGeometryScan) *mo
 	// The rest of [Present] runs the mod itself and would spend the step budget.
 	for _, lines := range presentLines {
 		for index := 0; index < len(lines); index++ {
-			if !strings.HasPrefix(strings.ToLower(lines[index]), "if ") {
+			if word, _ := modini.Control(lines[index]); word != modini.ControlIf {
 				continue
 			}
 			branches, end, ok := splitModelViewerDirectConditional(lines, index)
@@ -130,7 +132,7 @@ func newModelViewerOverlayPanel(folder string, scan modelViewerGeometryScan) *mo
 	program.loadTextures(folder, scan)
 
 	gates := make(map[string]any)
-	condition := sectionValue(pressSection, "condition")
+	condition := modini.LastValue(pressSection, "condition")
 	for _, match := range modelViewerOverlayPanelGateRE.FindAllStringSubmatch(condition, -1) {
 		if value, err := strconv.ParseFloat(match[2], 64); err == nil {
 			gates[modelViewerNormalizeKey(match[1])] = value
@@ -153,24 +155,24 @@ func newModelViewerOverlayPanel(folder string, scan modelViewerGeometryScan) *mo
 }
 
 func modelViewerOverlayIsPressKey(lines []string) bool {
-	if !strings.EqualFold(sectionValue(lines, "type"), "hold") || sectionValue(lines, "run") != "" {
+	if !strings.EqualFold(modini.LastValue(lines, "type"), "hold") || modini.LastValue(lines, "run") != "" {
 		return false
 	}
 	return slices.ContainsFunc(lines, func(line string) bool {
-		key, value, ok := strings.Cut(line, "=")
-		return ok && strings.EqualFold(strings.TrimSpace(key), "key") &&
+		key, value, ok := modini.AssignmentParts(line)
+		return ok && strings.EqualFold(key, "key") &&
 			strings.Contains(strings.ToUpper(value), "VK_LBUTTON")
 	})
 }
 
 func (p *modelViewerOverlayProgram) linesDrawQuad(lines []string) bool {
 	return slices.ContainsFunc(lines, func(line string) bool {
-		key, value, ok := strings.Cut(line, "=")
-		if !ok || !strings.EqualFold(strings.TrimSpace(key), "run") {
+		key, value, ok := modini.AssignmentParts(line)
+		if !ok || !strings.EqualFold(key, "run") {
 			return false
 		}
 		target := modelViewerNormalizeKey(value)
-		return strings.HasPrefix(target, "customshader") && sectionValue(p.lists[target], "ps") != ""
+		return strings.HasPrefix(target, "customshader") && modini.LastValue(p.lists[target], "ps") != ""
 	})
 }
 

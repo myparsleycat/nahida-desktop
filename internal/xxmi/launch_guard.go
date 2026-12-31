@@ -1,7 +1,6 @@
 package xxmi
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -10,6 +9,7 @@ import (
 	"strings"
 
 	"nahida.live/desktop/internal/infra"
+	"nahida.live/desktop/internal/modini"
 )
 
 const (
@@ -459,7 +459,7 @@ func (x *XXMI) rejectShaderCache(ctx context.Context, importer string, cfg Impor
 		}
 		return nil
 	}
-	doc := parseINI(bytes.ReplaceAll(data, []byte("\r\n"), []byte("\n")))
+	doc := modini.Parse(data)
 	if value, set := doc.Option(shaderCacheSection, shaderCacheKey); set && !shaderCacheOff(value) {
 		return nil
 	}

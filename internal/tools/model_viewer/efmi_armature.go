@@ -12,9 +12,9 @@ import (
 	"strconv"
 	"strings"
 
-	"nahida.live/desktop/internal/meshfmt"
-
 	"nahida.live/desktop/internal/diskio"
+	"nahida.live/desktop/internal/meshfmt"
+	"nahida.live/desktop/internal/modini"
 	"nahida.live/desktop/internal/platform"
 )
 
@@ -95,7 +95,7 @@ type modelViewerEFMIArmaturePass struct {
 func collectModelViewerEFMIArmaturePass(section modINISection) (modelViewerEFMIArmaturePass, bool) {
 	var pass modelViewerEFMIArmaturePass
 	for _, raw := range section.Lines {
-		left, right, ok := strings.Cut(strings.TrimSpace(strings.SplitN(raw, ";", 2)[0]), "=")
+		left, right, ok := modini.AssignmentParts(modini.WithoutInlineComment(raw))
 		if !ok {
 			continue
 		}
@@ -149,7 +149,7 @@ func collectModelViewerPoolSources(sections []modINISection) map[string][]string
 	pools := make(map[string][]string)
 	for _, section := range sections {
 		for _, raw := range section.Lines {
-			match := modelViewerPoolCopyRE.FindStringSubmatch(strings.TrimSpace(strings.SplitN(raw, ";", 2)[0]))
+			match := modelViewerPoolCopyRE.FindStringSubmatch(modini.WithoutInlineComment(raw))
 			if match == nil {
 				continue
 			}
@@ -433,7 +433,7 @@ func collectModelViewerRunTargets(sections []modINISection) map[string]bool {
 	targets := make(map[string]bool)
 	for _, section := range sections {
 		for _, raw := range section.Lines {
-			left, right, ok := strings.Cut(strings.TrimSpace(strings.SplitN(raw, ";", 2)[0]), "=")
+			left, right, ok := modini.AssignmentParts(modini.WithoutInlineComment(raw))
 			if ok && strings.EqualFold(modelViewerAssignmentTarget(left), "run") {
 				targets[modelViewerNormalizeKey(strings.TrimSpace(right))] = true
 			}
@@ -578,7 +578,7 @@ func collectModelViewerEFMIShapeComponents(sections []modINISection) map[string]
 	for _, section := range sections {
 		component := ""
 		for _, raw := range section.Lines {
-			left, right, ok := strings.Cut(strings.TrimSpace(strings.SplitN(raw, ";", 2)[0]), "=")
+			left, right, ok := modini.AssignmentParts(modini.WithoutInlineComment(raw))
 			if !ok {
 				continue
 			}
@@ -636,7 +636,7 @@ func detectModelViewerEFMIShapePasses(inputFiles *modFiles,
 		}
 		component, shapeKey := "", -1
 		for _, line := range section.Lines {
-			left, right, ok := strings.Cut(strings.TrimSpace(strings.SplitN(line, ";", 2)[0]), "=")
+			left, right, ok := modini.AssignmentParts(modini.WithoutInlineComment(line))
 			if !ok {
 				continue
 			}

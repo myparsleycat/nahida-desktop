@@ -1,7 +1,6 @@
 package mod
 
 import (
-	"bufio"
 	"context"
 	"errors"
 	"fmt"
@@ -446,50 +445,53 @@ func parseINI(path string, reports ...func(error)) IniResult {
 		return result
 	}
 	defer func() { _ = file.Close() }()
-	section := ""
-	values := map[string]string{}
+	scope := modini.Scope{Namespace: path}
+	var values map[string]string
 	flush := func() {
-		if key := sectionToggle(section, filepath.Base(path), values); key != nil {
+		if values == nil {
+			return
+		}
+		if key := sectionToggle(scope.Name, result.Name, values); key != nil {
 			result.ToggleKeys = append(result.ToggleKeys, *key)
-			if key.Key != nil {
-				result.HasToggleKey = true
-			}
+			result.HasToggleKey = result.HasToggleKey || key.Key != nil
 		}
-		values = map[string]string{}
+		values = nil
 	}
-	scanner := bufio.NewScanner(file)
-	scanner.Buffer(make([]byte, 0, 4*1024), 1024*1024)
-	first := true
-	for scanner.Scan() {
-		line := scanner.Text()
-		if first {
-			line = strings.TrimPrefix(line, "\ufeff")
-			first = false
+
+	for line, scanErr := range modini.Scan(file, 1024*1024) {
+		if scanErr != nil {
+			reportScanFailure(
+				infra.AnnotateError(scanErr, infra.Diagnostic{Stage: "read-ini", Fields: map[string]any{"path": path}}),
+				reports,
+			)
+			break
 		}
-		line = strings.TrimSpace(line)
-		if line == "" || strings.HasPrefix(line, ";") || strings.HasPrefix(line, "#") {
-			continue
-		}
-		if strings.HasPrefix(line, "[") && strings.HasSuffix(line, "]") {
+		if line.Kind == modini.Header {
 			flush()
-			section = line[1 : len(line)-1]
+		}
+		if !scope.Accept(line) {
 			continue
 		}
-		if strings.IndexByte(line, '\\') >= 0 {
-			result.references |= referencedLibraries(strings.ToLower(modini.Code(line)))
-		}
-		if section != "" {
-			if at := strings.IndexByte(line, '='); at >= 0 {
-				values[strings.ToLower(strings.TrimSpace(line[:at]))] = strings.TrimSpace(line[at+1:])
+		if line.Kind == modini.Header {
+			if strings.HasPrefix(strings.ToLower(scope.Name), "key") {
+				values = make(map[string]string)
 			}
-		} else if namespace, ok := modini.Namespace(line); ok {
-			result.declares |= declaredLibrary(namespace)
+			continue
+		}
+		if strings.IndexByte(line.Text, '\\') >= 0 {
+			result.references |= referencedLibraries(strings.ToLower(modini.Code(line.Text)))
+		}
+		if scope.Name == "" {
+			if namespace, ok := line.LibraryNamespace(); ok {
+				result.declares = declaredLibrary(namespace)
+			}
+		} else if values != nil && line.Kind == modini.Assignment {
+			key := strings.ToLower(line.Key)
+			if _, exists := values[key]; !exists {
+				values[key] = line.Value
+			}
 		}
 	}
-	reportScanFailure(
-		infra.AnnotateError(scanner.Err(), infra.Diagnostic{Stage: "read-ini", Fields: map[string]any{"path": path}}),
-		reports,
-	)
 	flush()
 	sort.SliceStable(result.ToggleKeys, func(i, j int) bool {
 		return result.ToggleKeys[i].Key != nil && result.ToggleKeys[j].Key == nil
@@ -498,9 +500,6 @@ func parseINI(path string, reports ...func(error)) IniResult {
 }
 
 func sectionToggle(section, fileName string, data map[string]string) *ToggleKey {
-	if !strings.HasPrefix(strings.ToLower(section), "key") {
-		return nil
-	}
 	typeValue := optionalMapValue(data, "type")
 	isHold := typeValue != nil && strings.EqualFold(*typeValue, "hold")
 	variables := make([]string, 0)

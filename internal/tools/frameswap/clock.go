@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"nahida.live/desktop/internal/modini"
 )
 
 type Clock struct {
@@ -300,7 +302,7 @@ func findClocks(file *File, loaded []*File, remap bool) ClockMatches {
 		}
 	}
 	for _, section := range present {
-		Walk(section.Body, func(s *Statement) {
+		modini.Walk(section.Body, func(s *Statement) {
 			if s.Kind != StatementPlain {
 				return
 			}
@@ -350,17 +352,18 @@ func initialClockValue(file *File, variable string, constants map[string]float64
 			continue
 		}
 		for _, stmt := range section.Body {
-			fields := strings.Fields(strings.ToLower(strings.SplitN(stmt.Text, "=", 2)[0]))
+			entry := modini.ParseLine(stmt.Text)
+			fields := strings.Fields(strings.ToLower(entry.KeyOrCommand()))
 			if len(fields) < 2 || fields[0] != "global" || fields[len(fields)-1] != "$"+variable {
 				continue
 			}
 			if slices.Contains(fields, "persist") {
 				return 0, false
 			}
-			if _, expr, ok := strings.Cut(stmt.Text, "="); ok {
-				node, parsed := ParseExpr(expr)
+			if entry.Kind == modini.Assignment {
+				node, parsed := ParseExpr(entry.Value)
 				if !parsed {
-					node = &Expr{leaf: strings.TrimSpace(expr)}
+					node = &Expr{leaf: entry.Value}
 				}
 				value, valid := EvalInt(node, constants)
 				if !valid {
@@ -376,7 +379,7 @@ func initialClockValue(file *File, variable string, constants map[string]float64
 func SelectsFrames(file *File, name string) bool {
 	pattern := regexp.MustCompile(`(?i)\$` + regexp.QuoteMeta(name) + `\s*==\s*-?\d+\b`)
 	return slices.ContainsFunc(file.Text.Lines, func(line string) bool {
-		return pattern.MatchString(StatementText(line))
+		return pattern.MatchString(modini.StatementText(line))
 	})
 }
 
@@ -391,12 +394,8 @@ func (f *File) indexVariables() {
 	if len(f.Sections) == 0 {
 		return
 	}
-	for _, line := range f.Text.Lines[:f.Sections[0].Header] {
-		stmt := Statement{Kind: StatementPlain, Text: StatementText(line)}
-		if stmt.Key() == "namespace" {
-			f.Namespace = strings.ToLower(stmt.Value())
-		}
-	}
+	namespace, _ := f.Text.Namespace()
+	f.Namespace = strings.ToLower(namespace)
 
 	f.writes = make(map[string][]variableWrite)
 	for _, section := range f.Sections {
@@ -404,7 +403,7 @@ func (f *File) indexVariables() {
 		if section.Body == nil {
 			// Unbalanced blocks cannot establish where a local stops masking a global.
 			for line := section.Header + 1; line < section.End; line++ {
-				f.indexWrite(StatementText(f.Text.Lines[line]), line, constants, nil)
+				f.indexWrite(modini.StatementText(f.Text.Lines[line]), line, constants, nil)
 			}
 			continue
 		}
@@ -425,9 +424,9 @@ func (f *File) indexBlock(body []*Statement, constants bool, locals []string) {
 }
 
 func (f *File) indexWrite(text string, line int, constants bool, locals []string) []string {
-	key, value, assigned := strings.Cut(text, "=")
-	prefix, target, ok := strings.Cut(key, "$")
-	if !ok || strings.HasPrefix(value, "=") {
+	entry := modini.ParseLine(text)
+	prefix, target, ok := strings.Cut(entry.KeyOrCommand(), "$")
+	if !ok || strings.HasPrefix(entry.Value, "=") {
 		return locals
 	}
 	modifiers := strings.Fields(strings.ToLower(prefix))
@@ -451,7 +450,7 @@ func (f *File) indexWrite(text string, line int, constants bool, locals []string
 	} else {
 		write.local = slices.Contains(locals, name)
 	}
-	if assigned || write.initializer {
+	if entry.Kind == modini.Assignment || write.initializer {
 		f.writes[name] = append(f.writes[name], write)
 	}
 	return locals

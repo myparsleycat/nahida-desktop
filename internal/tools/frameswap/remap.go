@@ -4,6 +4,8 @@ import (
 	"math"
 	"slices"
 	"strings"
+
+	"nahida.live/desktop/internal/modini"
 )
 
 // SourceFrame maps a zero-based playback slot to the zero-based resource index.
@@ -15,8 +17,8 @@ func (c *Clock) SourceFrame(slot int) int {
 }
 
 // ParseFrameRemaps recovers resource selections from the Constants and Present sections of a converted INI.
-func ParseFrameRemaps(text *Text) map[string]*Clock {
-	file := &File{Text: text, Sections: ParseSections(text)}
+func ParseFrameRemaps(text *modini.Document) map[string]*Clock {
+	file := &File{Text: text, Sections: text.CommandSections()}
 	file.indexVariables()
 	clocks, _ := FindAnimationClocks(file, []*File{file}).Resolve(nil)
 	remaps := make(map[string]*Clock)
@@ -63,7 +65,7 @@ func (c *Clock) resolveRemap(section *Section, loaded []*File, constants map[str
 			continue
 		}
 		valid := true
-		Walk([]*Statement{stmt}, func(s *Statement) {
+		modini.Walk([]*Statement{stmt}, func(s *Statement) {
 			if !valid {
 				return
 			}

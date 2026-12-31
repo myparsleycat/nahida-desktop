@@ -4,7 +4,6 @@ import (
 	"context"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 )
 
@@ -15,7 +14,7 @@ func TestOptimizePreviewApplyAndCache(t *testing.T) {
 		t.Fatal(err)
 	}
 	path := filepath.Join(mods, "effect.ini")
-	original := []byte("\xef\xbb\xbf[TextureOverrideExample]\r\nchecktextureoverride = ib\r\n")
+	original := []byte("\xef\xbb\xbf[TextureOverrideExample]\r\n\tchecktextureoverride = ib\nrun = CommandListDraw\r\n")
 	if err := os.WriteFile(path, original, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -37,7 +36,8 @@ func TestOptimizePreviewApplyAndCache(t *testing.T) {
 		t.Fatal(err)
 	}
 	data, err = os.ReadFile(path)
-	if err != nil || !strings.Contains(string(data), `$\WWMIv1\enable_ib_callbacks = 1`) {
+	want := "\xef\xbb\xbf[TextureOverrideExample]\r\n\t$\\WWMIv1\\enable_ib_callbacks = 1\nrun = CommandListDraw\r\n"
+	if err != nil || string(data) != want {
 		t.Fatalf("INI was not sanitized: %q, %v", data, err)
 	}
 	backup, err := os.ReadFile(path + ".xxmi_bak")
@@ -47,6 +47,30 @@ func TestOptimizePreviewApplyAndCache(t *testing.T) {
 	again, err := Optimize(context.Background(), options)
 	if err != nil || len(again.Changes) != 0 {
 		t.Fatalf("cached run = %+v, %v", again, err)
+	}
+}
+
+func TestOptimizePreservesEditsAfterInspection(t *testing.T) {
+	t.Parallel()
+	folder := t.TempDir()
+	path := filepath.Join(folder, "effect.ini")
+	if err := os.WriteFile(path, []byte("[TextureOverrideExample]\nchecktextureoverride = ib\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	file, err := readINI(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	changes := inspect(file, "WWMI", folder, nil)
+	edited := "[TextureOverrideExample]\nrun = CommandListUser\n"
+	if err := os.WriteFile(path, []byte(edited), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := apply(t.Context(), file, changes, "DISABLED "); err == nil {
+		t.Fatal("applied a stale optimization")
+	}
+	if data, err := os.ReadFile(path); err != nil || string(data) != edited {
+		t.Fatalf("INI = %q, %v", data, err)
 	}
 }
 

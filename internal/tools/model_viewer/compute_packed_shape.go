@@ -5,6 +5,8 @@ import (
 	"math"
 	"regexp"
 	"strings"
+
+	"nahida.live/desktop/internal/modini"
 )
 
 const modelViewerPackedShapeKind ModelViewerComputeDeformerKind = "gimi_cyclic_packed_shape_v1"
@@ -201,10 +203,9 @@ func collectModelViewerComputeDispatchEqualities(section modINISection) [][]mode
 	var stack []modelViewerComputeBranchFrame
 	var output [][]modelViewerStateEquality
 	for _, raw := range section.Lines {
-		line := strings.TrimSpace(strings.SplitN(raw, ";", 2)[0])
-		var handled bool
-		stack, handled = applyModelViewerComputeBranch(stack, line)
-		if handled {
+		line := modini.WithoutInlineComment(raw)
+		if word, expression := modini.Control(line); word != modini.ControlNone {
+			stack = applyModelViewerComputeBranch(stack, word, expression)
 			continue
 		}
 		match := modelViewerComputeBindingRE.FindStringSubmatch(line)
@@ -218,51 +219,27 @@ func collectModelViewerComputeDispatchEqualities(section modINISection) [][]mode
 
 func applyModelViewerComputeBranch(
 	stack []modelViewerComputeBranchFrame,
-	line string,
-) ([]modelViewerComputeBranchFrame, bool) {
-	lower := strings.ToLower(line)
-	switch {
-	case strings.HasPrefix(lower, "if "):
-		parentVariable, parentValue := "", ""
+	word modini.ControlWord,
+	expression string,
+) []modelViewerComputeBranchFrame {
+	if word == modini.ControlIf {
+		frame := modelViewerComputeBranchFrame{}
 		if len(stack) > 0 {
-			parentVariable, parentValue = stack[len(stack)-1].variable, stack[len(stack)-1].value
+			parent := stack[len(stack)-1]
+			frame.parentVariable, frame.parentValue = parent.variable, parent.value
 		}
-		variable, value := parentVariable, parentValue
-		if match := modelViewerStateBranchRE.FindStringSubmatch(line); match != nil {
-			variable, value = modelViewerNormalizeKey(match[1]), match[2]
-		}
-		return append(stack, modelViewerComputeBranchFrame{
-			variable: variable, value: value, parentVariable: parentVariable, parentValue: parentValue,
-		}), true
-	case strings.HasPrefix(lower, "elif ") || strings.HasPrefix(lower, "else if "):
-		variable, value := "", ""
-		if match := modelViewerStateBranchRE.FindStringSubmatch(line); match != nil {
-			variable, value = modelViewerNormalizeKey(match[1]), match[2]
-		}
-		if len(stack) == 0 {
-			return append(stack, modelViewerComputeBranchFrame{variable: variable, value: value}), true
-		}
-		current := stack[len(stack)-1]
-		current.variable, current.value = current.parentVariable, current.parentValue
-		if variable != "" {
-			current.variable, current.value = variable, value
-		}
-		stack[len(stack)-1] = current
-		return stack, true
-	case lower == "else":
-		if len(stack) > 0 {
-			current := stack[len(stack)-1]
-			current.variable, current.value = current.parentVariable, current.parentValue
-			stack[len(stack)-1] = current
-		}
-		return stack, true
-	case lower == "endif":
-		if len(stack) > 0 {
-			stack = stack[:len(stack)-1]
-		}
-		return stack, true
+		stack = append(stack, frame)
+	} else if len(stack) == 0 {
+		return stack
+	} else if word == modini.ControlEndif {
+		return stack[:len(stack)-1]
 	}
-	return stack, false
+	current := &stack[len(stack)-1]
+	current.variable, current.value = current.parentVariable, current.parentValue
+	if match := modelViewerStateBranchRE.FindStringSubmatch(expression); match != nil {
+		current.variable, current.value = modelViewerNormalizeKey(match[1]), match[2]
+	}
+	return stack
 }
 
 func modelViewerComputeEqualities(stack []modelViewerComputeBranchFrame) []modelViewerStateEquality {
@@ -333,16 +310,13 @@ func modelViewerComputeBranchLines(section modINISection, variable, value string
 	var stack []modelViewerComputeBranchFrame
 	var lines []string
 	for _, raw := range section.Lines {
-		line := strings.TrimSpace(strings.SplitN(raw, ";", 2)[0])
-		lower := strings.ToLower(line)
-		isOpen := strings.HasPrefix(lower, "if ") || strings.HasPrefix(lower, "elif ") ||
-			strings.HasPrefix(lower, "else if ")
-		if isOpen && modelViewerComputeStackHas(stack, variable, value) {
-			lines = append(lines, line)
-		}
-		var handled bool
-		stack, handled = applyModelViewerComputeBranch(stack, line)
-		if handled || isOpen {
+		line := modini.WithoutInlineComment(raw)
+		if word, expression := modini.Control(line); word != modini.ControlNone {
+			if (word == modini.ControlIf || word == modini.ControlElif) &&
+				modelViewerComputeStackHas(stack, variable, value) {
+				lines = append(lines, line)
+			}
+			stack = applyModelViewerComputeBranch(stack, word, expression)
 			continue
 		}
 		if modelViewerComputeStackHas(stack, variable, value) {

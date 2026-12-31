@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"nahida.live/desktop/internal/modini"
 	"nahida.live/desktop/internal/platform"
 )
 
@@ -309,8 +310,8 @@ func zzmiTextureMatchOf(section modINISection) zzmiTextureMatch {
 	return zzmiTextureMatch{
 		zzmiDrawMatch: zzmiDrawMatch{
 			hash:       meta.hash,
-			firstIndex: modelViewerSectionValue(section, "match_first_index"),
-			indexCount: modelViewerSectionValue(section, "match_index_count"),
+			firstIndex: section.Value("match_first_index"),
+			indexCount: section.Value("match_index_count"),
 		},
 		name:     strings.ToLower(section.Name),
 		priority: meta.priority,
@@ -437,7 +438,7 @@ func collectSplitZZMITextures(
 				continue
 			}
 			match := zzmiTextureMatchOf(section)
-			if match.hash == "" || modelViewerSectionValue(section, "handling") != "" {
+			if match.hash == "" || section.Value("handling") != "" {
 				continue
 			}
 			bindings := splitZZMISectionTextures(section, scanner)
@@ -461,18 +462,23 @@ func splitZZMISectionTextures(
 	setTextures := -1
 	depth := 0
 	for index, line := range section.Lines {
-		line = strings.TrimSpace(strings.SplitN(line, ";", 2)[0])
-		switch lower := strings.ToLower(line); {
-		case strings.HasPrefix(lower, "if "):
+		line = modini.WithoutInlineComment(line)
+		switch word, _ := modini.Control(line); word {
+		case modini.ControlNone:
+		case modini.ControlIf:
 			depth++
-		case lower == "endif":
+			continue
+		case modini.ControlEndif:
 			depth--
+			continue
+		case modini.ControlElif, modini.ControlElse:
+			continue
 		}
-		key, value, ok := strings.Cut(line, "=")
+		key, value, ok := modini.AssignmentParts(line)
 		if !ok {
 			continue
 		}
-		key, value = strings.ToLower(strings.TrimSpace(key)), strings.TrimSpace(value)
+		key = strings.ToLower(key)
 		if key == "run" && strings.EqualFold(value, zzmiSetTextures) {
 			if setTextures >= 0 || depth != 0 {
 				return nil
@@ -524,7 +530,7 @@ func splitZZMISectionTextures(
 				continue
 			}
 			resource := scanner.lookup[modelViewerForeignSectionKey("Resource", assignment.resource)]
-			if isHashImageResource(modelViewerResource{Filename: modelViewerSectionValue(resource, "filename")}) {
+			if isHashImageResource(modelViewerResource{Filename: resource.Value("filename")}) {
 				variants = append(variants, zzmiTextureBinding{resource: resource, conditions: conditions})
 				covered = modelViewerDNFMergeExact(covered, conditions)
 			}
@@ -605,7 +611,7 @@ func applySplitZZMITextures(
 		}
 		override := matchSplitZZMITexture(matches, zzmiTextureMatchOf(section))
 		if len(override.bindings) == 0 || !slices.ContainsFunc(section.Lines, func(line string) bool {
-			key, value, ok := strings.Cut(line, "=")
+			key, value, ok := modini.AssignmentParts(line)
 			return ok && strings.EqualFold(strings.TrimSpace(key), "run") &&
 				strings.EqualFold(strings.TrimSpace(value), zzmiSetTextures)
 		}) {
@@ -633,7 +639,7 @@ func applySplitZZMITextures(
 		diffuse := override.bindings[zzmiDiffuse]
 		if match.firstIndex == "" || !companions[override.ini] || len(diffuse) == 0 ||
 			slices.ContainsFunc(diffuse, func(binding zzmiTextureBinding) bool {
-				name := filepath.Base(modelViewerSectionValue(binding.resource, "filename"))
+				name := filepath.Base(binding.resource.Value("filename"))
 				return !modelViewerNameHasFace(name) && !strings.ContainsAny(name, "脸臉")
 			}) {
 			continue
@@ -681,8 +687,8 @@ func splitZZMIFaceTexturesAgree(left, right zzmiTextureOverride) bool {
 	for _, a := range left.bindings[zzmiDiffuse] {
 		for _, b := range right.bindings[zzmiDiffuse] {
 			if platform.SamePathFold(
-				modelViewerSectionValue(a.resource, "filename"),
-				modelViewerSectionValue(b.resource, "filename"),
+				a.resource.Value("filename"),
+				b.resource.Value("filename"),
 			) || !modelViewerDNFIntersects(a.conditions, b.conditions) {
 				continue
 			}

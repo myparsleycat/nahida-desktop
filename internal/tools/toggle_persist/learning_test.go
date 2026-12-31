@@ -6,6 +6,8 @@ import (
 	"strconv"
 	"testing"
 	"time"
+
+	"nahida.live/desktop/internal/modini"
 )
 
 const togglePersistTestINI = `C:\Mods\Example\example.ini`
@@ -313,10 +315,11 @@ func TestFingerprintTogglePersistININormalizesPersistValues(t *testing.T) {
 	first := "[Constants]\r\nglobal persist $Toggle = 0\r\n[Present]\r\npost $Toggle = 1"
 	second := "[Constants]\nglobal persist $Toggle = 9\n[Present]\npost $Toggle = 1"
 	structural := "[Constants]\nglobal persist $Toggle = 9\n[Present]\npost $Toggle = 2"
-	if fingerprintTogglePersistINI(first) != fingerprintTogglePersistINI(second) {
+	secondFingerprint := fingerprintTogglePersistINI(modini.ParseString(second))
+	if fingerprintTogglePersistINI(modini.ParseString(first)) != secondFingerprint {
 		t.Fatal("persist value should be normalized")
 	}
-	if fingerprintTogglePersistINI(second) == fingerprintTogglePersistINI(structural) {
+	if secondFingerprint == fingerprintTogglePersistINI(modini.ParseString(structural)) {
 		t.Fatal("structural change should change fingerprint")
 	}
 }

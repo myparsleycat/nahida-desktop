@@ -2,15 +2,18 @@ package menumaker
 
 import (
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
+
+	"nahida.live/desktop/internal/modini"
 )
 
 const visibilityMarker = " ; nahida-menu-maker-visibility"
 
 var (
 	visibilityGlobalRe   = regexp.MustCompile(`(?i)^global\s+(\$[a-z0-9_]+)(?:\s*=|\s*$)`)
-	visibilityHashRe     = regexp.MustCompile(`(?i)^hash\s*=\s*[a-f0-9]{8}$`)
+	visibilityHashRe     = regexp.MustCompile(`(?i)^[a-f0-9]{8}$`)
 	visibilityVariableRe = regexp.MustCompile(`(?i)\$[a-z0-9_]+`)
 )
 
@@ -78,7 +81,7 @@ func scanVisibilitySections(sections []MenuMakerSection) visibilityScan {
 		hasHash := false
 		position := strings.Contains(name, "position")
 		for _, line := range section.Lines {
-			line = stripComment(line)
+			line = modini.WithoutInlineComment(line)
 			for _, variable := range visibilityVariableRe.FindAllString(line, -1) {
 				scan.used[strings.ToLower(variable)] = true
 			}
@@ -87,9 +90,9 @@ func scanVisibilitySections(sections []MenuMakerSection) visibilityScan {
 					scan.declared[strings.ToLower(match[1])] = true
 				}
 			}
-			hasHash = hasHash || visibilityHashRe.MatchString(line)
-			key, value, _ := strings.Cut(line, "=")
-			if strings.EqualFold(strings.TrimSpace(key), "vb0") &&
+			key, value, _ := modini.AssignmentParts(line)
+			hasHash = hasHash || strings.EqualFold(key, "hash") && visibilityHashRe.MatchString(value)
+			if strings.EqualFold(key, "vb0") &&
 				strings.Contains(strings.ToLower(value), "position") {
 				position = true
 			}
@@ -114,7 +117,7 @@ func recordVisibilityResets(section *MenuMakerSection, reset map[string][]string
 	section.Lines = stripGeneratedPresent(section.Lines)
 	filtered := []string{}
 	for _, line := range section.Lines {
-		if !strings.EqualFold(stripComment(line), "post run = CommandListGuiActivateReset") {
+		if !strings.EqualFold(modini.WithoutInlineComment(line), "post run = CommandListGuiActivateReset") {
 			filtered = append(filtered, line)
 		}
 	}
@@ -123,11 +126,11 @@ func recordVisibilityResets(section *MenuMakerSection, reset map[string][]string
 		if !strings.HasPrefix(strings.ToLower(scoped.line), "post ") {
 			continue
 		}
-		match := assignRe.FindStringSubmatch(strings.TrimSpace(scoped.line[5:]))
-		if match == nil || match[2] != "0" {
+		key, value, _ := modini.AssignmentParts(scoped.line[5:])
+		if value != "0" || !variableRe.MatchString(key) {
 			continue
 		}
-		variable := strings.ToLower(match[1])
+		variable := strings.ToLower(key)
 		reset[variable] = append(reset[variable], scoped.condition)
 	}
 }
@@ -140,9 +143,10 @@ func visibilityInputs(renderLines []string, scan visibilityScan) ([]string, map[
 	inputs := []string{}
 	visited := map[string]bool{}
 	for index := 0; index < len(renderLines); index++ {
-		line := stripComment(renderLines[index])
-		if match := assignRe.FindStringSubmatch(line); match != nil && match[2] == "1" {
-			variable := strings.ToLower(match[1])
+		line := modini.WithoutInlineComment(renderLines[index])
+		key, value, _ := modini.AssignmentParts(line)
+		if value == "1" && variableRe.MatchString(key) {
+			variable := strings.ToLower(key)
 			if scan.declared[variable] && len(scan.reset[variable]) > 0 {
 				for _, condition := range scan.reset[variable] {
 					input := variable + " == 1"
@@ -153,8 +157,8 @@ func visibilityInputs(renderLines []string, scan visibilityScan) ([]string, map[
 				}
 			}
 		}
-		if runAssignRe.MatchString(line) {
-			command := strings.ToLower(strings.TrimSpace(afterEquals(line)))
+		if strings.EqualFold(key, "run") {
+			command := strings.ToLower(value)
 			if !visited[command] {
 				visited[command] = true
 				renderLines = append(renderLines, scan.commands[command]...)
@@ -176,10 +180,10 @@ func visibilityInputConditions(sections []MenuMakerSection, inputs []string) []s
 				continue
 			}
 			for _, line := range section.Lines {
-				if !conditionAssignRe.MatchString(stripComment(line)) {
+				key, condition, _ := modini.AssignmentParts(modini.WithoutInlineComment(line))
+				if !strings.EqualFold(key, "condition") {
 					continue
 				}
-				condition := stripComment(afterEquals(line))
 				for _, token := range visibilityVariableRe.FindAllString(condition, -1) {
 					if strings.EqualFold(token, variable) {
 						conditions = append(conditions, "("+input+") && ("+condition+")")
@@ -211,21 +215,21 @@ func collectVisibilityHooks(sections []MenuMakerSection, scan visibilityScan) ma
 		}
 		if strings.HasPrefix(name, "textureoverride") {
 			for _, line := range section.Lines {
-				eligible = eligible || visibilityHashRe.MatchString(stripComment(line))
+				key, value, _ := modini.AssignmentParts(modini.WithoutInlineComment(line))
+				eligible = eligible || strings.EqualFold(key, "hash") && visibilityHashRe.MatchString(value)
 			}
 		}
 		if !eligible {
 			continue
 		}
 		for lineIndex, line := range section.Lines {
-			line = stripComment(line)
-			key, value, _ := strings.Cut(line, "=")
-			if strings.EqualFold(strings.TrimSpace(key), "vb0") &&
+			line = modini.WithoutInlineComment(line)
+			key, value, _ := modini.AssignmentParts(line)
+			if strings.EqualFold(key, "vb0") &&
 				strings.Contains(strings.ToLower(value), "position") {
 				hooks[index] = append(hooks[index], lineIndex)
-			} else if match := assignRe.FindStringSubmatch(line); match != nil && match[2] == "1" &&
-				scan.declared[strings.ToLower(match[1])] &&
-				strings.Contains(strings.ToLower(match[1]), "active") {
+			} else if value == "1" && variableRe.MatchString(key) && scan.declared[strings.ToLower(key)] &&
+				strings.Contains(strings.ToLower(key), "active") {
 				hooks[index] = append(hooks[index], lineIndex)
 			}
 		}
@@ -243,13 +247,13 @@ func insertVisibilityHooks(sections []MenuMakerSection, positionSections []int, 
 		section := &sections[index]
 		anchor := -1
 		for lineIndex, line := range section.Lines {
-			key, value, _ := strings.Cut(stripComment(line), "=")
-			if strings.EqualFold(strings.TrimSpace(key), "vb0") &&
+			key, value, _ := modini.AssignmentParts(modini.WithoutInlineComment(line))
+			if strings.EqualFold(key, "vb0") &&
 				strings.Contains(strings.ToLower(value), "position") {
 				anchor = lineIndex
 				break
 			}
-			if visibilityHashRe.MatchString(stripComment(line)) {
+			if strings.EqualFold(key, "hash") && visibilityHashRe.MatchString(value) {
 				anchor = lineIndex + 1
 			}
 		}
@@ -259,11 +263,7 @@ func insertVisibilityHooks(sections []MenuMakerSection, positionSections []int, 
 	}
 	for index, anchors := range hooks {
 		for i := len(anchors) - 1; i >= 0; i-- {
-			sections[index].Lines = appendedAt(
-				sections[index].Lines,
-				anchors[i],
-				[]string{variable + " = 1" + visibilityMarker},
-			)
+			sections[index].Lines = slices.Insert(sections[index].Lines, anchors[i], variable+" = 1"+visibilityMarker)
 		}
 	}
 }
@@ -279,25 +279,21 @@ func visibilityScopedLines(lines []string) []visibilityScopedLine {
 	stack := []branch{}
 	out := []visibilityScopedLine{}
 	for _, raw := range lines {
-		line := stripComment(raw)
-		lower := strings.ToLower(line)
+		line := modini.WithoutInlineComment(raw)
+		word, expression := modini.Control(line)
 		switch {
-		case strings.HasPrefix(lower, "if "):
-			condition := strings.TrimSpace(line[3:])
-			stack = append(stack, branch{previous: "(" + condition + ")", current: "(" + condition + ")"})
-		case (strings.HasPrefix(lower, "elif ") || strings.HasPrefix(lower, "else if ")) && len(stack) > 0:
-			start := 5
-			if strings.HasPrefix(lower, "else if ") {
-				start = 8
-			}
-			condition := "(" + strings.TrimSpace(line[start:]) + ")"
+		case word == modini.ControlIf:
+			condition := "(" + expression + ")"
+			stack = append(stack, branch{previous: condition, current: condition})
+		case word == modini.ControlElif && len(stack) > 0:
+			condition := "(" + expression + ")"
 			top := &stack[len(stack)-1]
 			top.current = "!(" + top.previous + ") && " + condition
 			top.previous += " || " + condition
-		case lower == "else" && len(stack) > 0:
+		case word == modini.ControlElse && len(stack) > 0:
 			top := &stack[len(stack)-1]
 			top.current = "!(" + top.previous + ")"
-		case lower == "endif" && len(stack) > 0:
+		case word == modini.ControlEndif && len(stack) > 0:
 			stack = stack[:len(stack)-1]
 		default:
 			conditions := []string{}

@@ -14,12 +14,10 @@ import (
 	"sort"
 	"strings"
 	"time"
-	"unicode/utf8"
-
-	"golang.org/x/text/encoding/simplifiedchinese"
-	"golang.org/x/text/transform"
 
 	"nahida.live/desktop/internal/infra"
+	"nahida.live/desktop/internal/modini"
+	"nahida.live/desktop/internal/modini/codec"
 	"nahida.live/desktop/internal/platform"
 )
 
@@ -42,12 +40,6 @@ type Options struct {
 type MenuMaker struct {
 	log  *infra.Log
 	http *infra.Client
-}
-
-type textEncoding struct {
-	name    string
-	bom     bool
-	newline string
 }
 
 type promotion struct {
@@ -149,9 +141,12 @@ func (m *MenuMaker) LoadSource(ctx context.Context, filePath string) (MenuMakerS
 	if err != nil {
 		return MenuMakerSource{}, err
 	}
-	text, encoding, err := decodeText(raw)
+	text, encoding, err := codec.Decode(raw)
 	if err != nil {
 		return MenuMakerSource{}, err
+	}
+	if encoding.Newline == "mixed" {
+		encoding.Newline = "crlf"
 	}
 	document := parseDocument(text)
 	if strings.EqualFold(filepath.Base(path), menuININame) && strings.Contains(text, sidecarMarker) {
@@ -162,7 +157,7 @@ func (m *MenuMaker) LoadSource(ctx context.Context, filePath string) (MenuMakerS
 	}
 	return MenuMakerSource{
 		Path: path, FileName: filepath.Base(path), Text: text, SHA256: sha256Hex(raw),
-		Encoding: encoding.name, HasBOM: encoding.bom, Newline: encoding.newline,
+		Encoding: encoding.Name, HasBOM: encoding.BOM, Newline: encoding.Newline,
 		Document: document,
 	}, nil
 }
@@ -216,7 +211,7 @@ func (m *MenuMaker) ApplyBundle(
 	if !strings.EqualFold(strings.TrimSpace(req.SourceSHA256), sha256Hex(original)) {
 		return result, ErrSourceChanged
 	}
-	text, _, err := decodeText(original)
+	text, _, err := codec.Decode(original)
 	if err != nil {
 		return result, err
 	}
@@ -266,14 +261,14 @@ func (m *MenuMaker) applyGenerated(
 	if err != nil {
 		return result, err
 	}
-	encoding := textEncoding{name: req.encoding, bom: req.hasBOM, newline: req.newline}
-	iniBytes, err := encodeText(req.iniText, encoding)
+	encoding := codec.Encoding{Name: req.encoding, BOM: req.hasBOM, Newline: req.newline}
+	iniBytes, err := encoding.Encode(req.iniText)
 	if err != nil {
 		return result, err
 	}
 	dir := filepath.Dir(req.sourcePath)
 	outputPath := filepath.Join(dir, outputName)
-	sourceText, _, err := decodeText(req.original)
+	sourceText, _, err := codec.Decode(req.original)
 	if err != nil {
 		return result, err
 	}
@@ -299,7 +294,7 @@ func (m *MenuMaker) applyGenerated(
 	candidate := filepath.Join(dir, menuININame)
 	if !samePath(candidate, outputPath) {
 		if existing, readErr := readLimited(candidate, maxSourceBytes); readErr == nil {
-			decoded, _, decodeErr := decodeText(existing)
+			decoded, _, decodeErr := codec.Decode(existing)
 			if decodeErr == nil && isOwnedSidecar(decoded, outputPath, sourceText) {
 				sidecarPath = candidate
 			}
@@ -488,15 +483,18 @@ func (m *MenuMaker) SaveINI(ctx context.Context, req MenuMakerSaveINIRequest) (r
 	if err != nil {
 		return MenuMakerWriteResult{}, err
 	}
-	encoding := textEncoding{name: req.Encoding, bom: req.HasBOM, newline: req.Newline}
-	data, err := encodeText(generated.INIText, encoding)
+	encoding := codec.Encoding{Name: req.Encoding, BOM: req.HasBOM, Newline: req.Newline}
+	data, err := encoding.Encode(generated.INIText)
 	if err != nil {
 		return MenuMakerWriteResult{}, err
 	}
 	if err = ctx.Err(); err != nil {
 		return MenuMakerWriteResult{}, err
 	}
-	if err = writeAtomic(destination, data, m.reportCleanup); err != nil {
+	if err = os.MkdirAll(filepath.Dir(destination), 0o755); err != nil {
+		return MenuMakerWriteResult{}, err
+	}
+	if err = modini.Save(ctx, destination, data, 0o600, m.reportCleanup); err != nil {
 		return MenuMakerWriteResult{}, err
 	}
 	return MenuMakerWriteResult{
@@ -524,14 +522,14 @@ func (m *MenuMaker) SaveZIP(_ context.Context, req MenuMakerSaveZIPRequest) (res
 	if err != nil {
 		return MenuMakerWriteResult{}, err
 	}
-	encoding := textEncoding{name: req.Encoding, bom: req.HasBOM, newline: req.Newline}
+	encoding := codec.Encoding{Name: req.Encoding, BOM: req.HasBOM, Newline: req.Newline}
 	sourceName := strings.TrimSuffix(filepath.Base(req.SourcePath), filepath.Ext(req.SourcePath)) + ".ini"
 	return saveZIPBytes(req.DestinationPath, sourceName, generated.INIText, encoding, req.Assets, m.reportCleanup)
 }
 
 func saveZIPBytes(
 	destination, outputININame, iniText string,
-	encoding textEncoding,
+	encoding codec.Encoding,
 	assets []MenuMakerGeneratedAsset,
 	reports ...func(error),
 ) (MenuMakerWriteResult, error) {
@@ -546,7 +544,7 @@ func saveZIPBytes(
 	if err != nil {
 		return MenuMakerWriteResult{}, err
 	}
-	iniData, err := encodeText(iniText, encoding)
+	iniData, err := encoding.Encode(iniText)
 	if err != nil {
 		return MenuMakerWriteResult{}, err
 	}
@@ -691,42 +689,6 @@ func readLimited(path string, limit int64) ([]byte, error) {
 	}
 	if int64(len(data)) > limit {
 		return nil, errors.New("menu maker source is too large")
-	}
-	return data, nil
-}
-
-func decodeText(data []byte) (string, textEncoding, error) {
-	encoding := textEncoding{name: "utf8", newline: "lf"}
-	if bytes.Contains(data, []byte("\r\n")) {
-		encoding.newline = "crlf"
-	}
-	if bytes.HasPrefix(data, []byte{0xef, 0xbb, 0xbf}) {
-		encoding.bom = true
-		data = data[3:]
-	}
-	if utf8.Valid(data) {
-		return string(data), encoding, nil
-	}
-	decoded, err := io.ReadAll(transform.NewReader(bytes.NewReader(data), simplifiedchinese.GBK.NewDecoder()))
-	if err != nil {
-		return "", encoding, errors.New("menu maker source is neither UTF-8 nor GBK")
-	}
-	encoding.name = "gbk"
-	encoding.bom = false
-	return string(decoded), encoding, nil
-}
-
-func encodeText(content string, encoding textEncoding) ([]byte, error) {
-	content = strings.ReplaceAll(content, "\r\n", "\n")
-	if encoding.newline == "crlf" {
-		content = strings.ReplaceAll(content, "\n", "\r\n")
-	}
-	if encoding.name == "gbk" {
-		return io.ReadAll(transform.NewReader(strings.NewReader(content), simplifiedchinese.GBK.NewEncoder()))
-	}
-	data := []byte(content)
-	if encoding.bom {
-		data = append([]byte{0xef, 0xbb, 0xbf}, data...)
 	}
 	return data, nil
 }

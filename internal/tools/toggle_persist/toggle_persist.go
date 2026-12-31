@@ -5,17 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"regexp"
 	"strings"
 
 	"golang.org/x/sys/windows"
 
-	"nahida.live/desktop/internal/diskio"
+	"nahida.live/desktop/internal/modini"
 	"nahida.live/desktop/internal/platform"
-)
-
-var persistDeclarationRE = regexp.MustCompile(
-	`(?i)^(?:global\s+(persist?)|persist\s+global)\s+\$([^\s=\\]+)(?:\s*=\s*(.*))?$`,
 )
 
 var errPersistTargetChanged = errors.New("persist target changed before write")
@@ -125,8 +120,8 @@ func persistUpdatesFromState(state map[string]any) map[string]string {
 
 type persistWrite struct {
 	PersistModelViewerResult
-	content string
-	info    os.FileInfo
+	doc  *modini.Document
+	info os.FileInfo
 }
 
 // With repairSpelling, "global persis $x" becomes "global persist $x". 3DMigoto rejects the misspelling, leaving $x
@@ -145,39 +140,30 @@ func applyPersistUpdates(
 	if !info.Mode().IsRegular() {
 		return persistWrite{}, errors.New("target INI path is not a regular file")
 	}
-	content := string(raw)
+	doc := modini.Parse(raw)
 	if expected != nil && (!sameFileRevision(info, expected.info) ||
-		fingerprintTogglePersistINI(content) != expected.fingerprint) {
+		fingerprintTogglePersistINI(doc) != expected.fingerprint) {
 		return persistWrite{}, errPersistTargetChanged
 	}
+
 	declared := map[string]bool{}
-	targets, _ := parsePersistTargets(content, "")
-	for _, target := range targets {
-		declared[strings.ToLower(target.varName)] = true
+	if repairSpelling {
+		for _, line := range constantEntries(doc) {
+			name, kind := globalDeclaration(line)
+			if kind != notDeclared && kind != misspelledPersist {
+				declared[strings.ToLower(name)] = true
+			}
+		}
 	}
-	lineEnding := "\n"
-	if strings.Contains(content, "\r\n") {
-		lineEnding = "\r\n"
-	}
-	lines := strings.Split(strings.ReplaceAll(content, "\r\n", "\n"), "\n")
-	inConstants := false
+
 	changed, repaired := []string{}, []string{}
-	for index, line := range lines {
-		trimmed := strings.TrimSpace(strings.TrimPrefix(line, "\uFEFF"))
-		if strings.HasPrefix(trimmed, "[") {
-			inConstants = strings.EqualFold(trimmed, "[Constants]")
+	for index, line := range constantEntries(doc) {
+		name, kind := globalDeclaration(line)
+		if kind == notDeclared || kind == globalOnly {
 			continue
 		}
-		if !inConstants {
-			continue
-		}
-		match := persistDeclarationRE.FindStringSubmatch(trimmed)
-		if match == nil {
-			continue
-		}
-		name := strings.TrimSpace(match[2])
 		key := strings.ToLower(name)
-		misspelled := strings.EqualFold(match[1], "persis")
+		misspelled := kind == misspelledPersist
 		if misspelled {
 			// Repairing a name that is already declared would make 3DMigoto report a redeclaration.
 			if !repairSpelling || declared[key] {
@@ -185,7 +171,7 @@ func applyPersistUpdates(
 			}
 			declared[key] = true
 		}
-		value := strings.TrimSpace(match[3])
+		value := line.Value
 		next, exists := updates[key]
 		valueChanged := exists && value != strings.TrimSpace(next)
 		if !valueChanged && !misspelled {
@@ -197,18 +183,22 @@ func applyPersistUpdates(
 		} else {
 			repaired = append(repaired, name)
 		}
-		lines[index] = "global persist $" + name
-		if value != "" {
-			lines[index] += " = " + value
+		if kind == globalPersist && line.Kind == modini.Assignment && value != "" {
+			doc.SetValue(index, value)
+			continue
 		}
+		declaration := modini.LineIndent(doc.Lines[index]) + "global persist $" + name
+		if value != "" {
+			declaration += " = " + value
+		}
+		doc.SetLine(index, declaration)
 	}
 	result := persistWrite{
 		PersistModelViewerResult: PersistModelViewerResult{UpdatedVariables: changed, RepairedVariables: repaired},
-		content:                  content, info: info,
+		doc:                      doc, info: info,
 	}
-	if len(changed) > 0 || len(repaired) > 0 {
-		result.content = strings.Join(lines, lineEnding)
-		result.info, err = replacePersistINI(iniPath, result.content, info)
+	if doc.Changed() {
+		result.info, err = replacePersistINI(iniPath, doc, info)
 		if err != nil {
 			return persistWrite{}, err
 		}
@@ -220,15 +210,9 @@ func sameFileRevision(a, b os.FileInfo) bool {
 	return os.SameFile(a, b) && a.ModTime().Equal(b.ModTime()) && a.Size() == b.Size()
 }
 
-func replacePersistINI(path, content string, source os.FileInfo) (os.FileInfo, error) {
-	release, err := diskio.Acquire(context.Background(), path)
-	if err != nil {
-		return nil, err
-	}
-	defer release()
-
+func replacePersistINI(path string, doc *modini.Document, source os.FileInfo) (os.FileInfo, error) {
 	var staged os.FileInfo
-	err = platform.WriteFileAtomicWithOptions(path, []byte(content), source.Mode().Perm(), platform.AtomicWriteOptions{
+	options := platform.AtomicWriteOptions{
 		BeforeReplace: func(temp string) error {
 			file, err := os.Open(temp)
 			if err != nil {
@@ -246,7 +230,8 @@ func replacePersistINI(path, content string, source os.FileInfo) (os.FileInfo, e
 			}
 			return guard.Close()
 		},
-	})
+	}
+	err := modini.SaveWithOptions(context.Background(), path, doc.Bytes(), source.Mode().Perm(), options)
 	return staged, err
 }
 

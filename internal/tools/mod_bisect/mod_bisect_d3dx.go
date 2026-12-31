@@ -14,6 +14,7 @@ import (
 
 	"nahida.live/desktop/internal/appdata"
 	"nahida.live/desktop/internal/db"
+	"nahida.live/desktop/internal/modini"
 	"nahida.live/desktop/internal/platform"
 	"nahida.live/desktop/internal/watcher"
 )
@@ -64,7 +65,7 @@ func (t *Service) startD3dxGuardLocked(ctx context.Context, game db.GamePathRow)
 	if err := os.MkdirAll(filepath.Dir(backupPath), 0o700); err != nil {
 		return err
 	}
-	if err := platform.WriteFileAtomic(backupPath, initial, 0o600, func(err error) {
+	if err := modini.Save(ctx, backupPath, initial, 0o600, func(err error) {
 		t.reportCleanup(err, "startD3dxGuardLocked")
 	}); err != nil {
 		return err
@@ -135,7 +136,7 @@ func (t *Service) restoreD3dx(ctx context.Context, guard *d3dxGuard) {
 			return
 		}
 		if err == nil {
-			err = os.WriteFile(guard.path, guard.initial, 0o600)
+			err = modini.Save(ctx, guard.path, guard.initial, 0o600)
 		}
 		if err == nil {
 			return
@@ -167,7 +168,7 @@ func (t *Service) stopD3dxGuardLocked(gameID string) error {
 	defer guard.restoreMu.Unlock()
 	backup, err := os.ReadFile(guard.backupPath)
 	if err == nil {
-		if writeErr := platform.WriteFileAtomic(guard.path, backup, 0o600, func(err error) {
+		if writeErr := modini.Save(context.Background(), guard.path, backup, 0o600, func(err error) {
 			t.reportCleanup(err, "stopD3dxGuardLocked")
 		}); writeErr != nil {
 			return writeErr
@@ -231,7 +232,7 @@ func (t *Service) restoreD3dxBackup(ctx context.Context, path, backupPath string
 	if err != nil {
 		return err
 	}
-	if err := platform.WriteFileAtomic(path, backup, 0o600, func(err error) {
+	if err := modini.Save(ctx, path, backup, 0o600, func(err error) {
 		t.reportCleanup(err, "restoreD3dxBackup")
 	}); err != nil {
 		return err

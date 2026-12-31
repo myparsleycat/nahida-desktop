@@ -21,6 +21,7 @@ import (
 	"nahida.live/desktop/internal/db"
 	"nahida.live/desktop/internal/diskio"
 	"nahida.live/desktop/internal/infra"
+	"nahida.live/desktop/internal/modini"
 	"nahida.live/desktop/internal/modruntime"
 	"nahida.live/desktop/internal/platform"
 )
@@ -357,7 +358,7 @@ func loadFile(root, rel string) (*loadedFile, error) {
 		return nil, fmt.Errorf("read backup %q: %w", file.backup, err)
 	}
 
-	if isUTF16(current) || (file.hasBackup && isUTF16(original)) {
+	if modini.IsUTF16(current) || (file.hasBackup && modini.IsUTF16(original)) {
 		file.state = StateUnsupported
 		return file, nil
 	}
@@ -387,10 +388,6 @@ func loadFile(root, rel string) (*loadedFile, error) {
 		file.state = StateApplied
 	}
 	return file, nil
-}
-
-func isUTF16(data []byte) bool {
-	return bytes.HasPrefix(data, []byte{0xFF, 0xFE}) || bytes.HasPrefix(data, []byte{0xFE, 0xFF})
 }
 
 func (f *loadedFile) requireEditable() error {

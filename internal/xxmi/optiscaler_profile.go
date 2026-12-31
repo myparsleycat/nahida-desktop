@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"nahida.live/desktop/internal/modini"
 	"nahida.live/desktop/internal/optiscaler"
 	"nahida.live/desktop/internal/platform"
 )
@@ -18,7 +19,7 @@ type optiProfile struct {
 	channel   optiscaler.Channel
 	folder    string
 	libraries string
-	doc       *iniDocument
+	doc       *modini.Document
 	original  []byte
 	snapshot  *installFileSnapshot
 }
@@ -36,7 +37,7 @@ func (r *installRoot) readOptiProfile(base string, channel optiscaler.Channel, d
 	p := &optiProfile{root: r, channel: channel, folder: folder, libraries: libraries}
 	data, snapshot, err := r.readFile(filepath.Join(p.folder, optiINI))
 	if err == nil {
-		p.original, p.snapshot, p.doc = data, snapshot, parseINI(data)
+		p.original, p.snapshot, p.doc = data, snapshot, modini.Parse(data)
 		return p, nil
 	}
 	if !errors.Is(err, os.ErrNotExist) {
@@ -48,14 +49,14 @@ func (r *installRoot) readOptiProfile(base string, channel optiscaler.Channel, d
 			return nil, err
 		}
 	}
-	p.doc = parseINI(data)
+	p.doc = modini.Parse(data)
 	p.doc.SetOption("Plugins", "LoadAsiPlugins", "false", false)
 	if channel == optiscaler.Nightly {
 		stable, _, err := r.readFile(filepath.Join(base, optiINI))
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			return nil, err
 		}
-		for i, value := range readOptiSettings(parseINI(stable)) {
+		for i, value := range readOptiSettings(modini.Parse(stable)) {
 			field := OptiScalerField(i)
 			if field >= OptiFrameGen && field <= OptiFGOutput || field >= OptiLoadASI || value == "auto" ||
 				!field.Valid(value, channel) {
@@ -146,7 +147,7 @@ func (x *XXMI) OptiScalerSettings(ctx context.Context, key string) (OptiScalerPr
 	root, err := openInstallRoot(base)
 	if errors.Is(err, os.ErrNotExist) {
 		_, libs := optiFolders(result.base, sel.Channel)
-		result.Values = readOptiSettings(parseINI(nil))
+		result.Values = readOptiSettings(modini.Parse(nil))
 		result.Values[OptiLoadASI] = "false"
 		result.Plugins.Path = filepath.Join(libs, "plugins")
 		if sel.Channel == optiscaler.Nightly {

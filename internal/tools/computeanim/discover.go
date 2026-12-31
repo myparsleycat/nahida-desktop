@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"nahida.live/desktop/internal/infra"
+	"nahida.live/desktop/internal/modini"
 	"nahida.live/desktop/internal/tools/frameswap"
 )
 
@@ -34,7 +35,7 @@ type modINIs struct {
 func loadMod(ctx context.Context, root string) (*modINIs, error) {
 	mod, err := frameswap.Load(ctx, root)
 	if err != nil {
-		if pathErr, ok := errors.AsType[*fs.PathError](err); ok && errors.Is(pathErr, frameswap.ErrUTF16) {
+		if pathErr, ok := errors.AsType[*fs.PathError](err); ok && errors.Is(pathErr, modini.ErrUTF16) {
 			return nil, infra.ContractError(ErrorUnsupportedINI + ":" + pathErr.Path)
 		}
 		return nil, err
@@ -1075,7 +1076,7 @@ func vertexCountOverrides(file *iniFile, comp string, srmi bool) []int {
 		if !ok || !matched {
 			continue
 		}
-		frameswap.Walk(section.Body, func(s *frameswap.Statement) {
+		modini.Walk(section.Body, func(s *frameswap.Statement) {
 			if s.Key() == "override_vertex_count" {
 				if _, err := strconv.Atoi(s.Value()); err == nil {
 					lines = append(lines, s.Line)

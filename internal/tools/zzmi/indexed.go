@@ -8,19 +8,11 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"nahida.live/desktop/internal/modini"
 )
 
-var (
-	transferFirst    = iniPattern(`\n\s*match_first_index\s*=\s*([0-9]+)`)
-	transferTitle    = regexp.MustCompile(`(?i)^\[TextureOverride(.*?)\]`)
-	checkTitle       = iniPattern(`^\s*\[(?:Texture|Shader)Override([^\]]*)\]`)
-	checkFirst       = iniPattern(`\nmatch_first_index\s*=\s*([0-9]+)`)
-	checkCount       = iniPattern(`\nmatch_index_count\s*=\s*([0-9]+)`)
-	checkSkip        = regexp.MustCompile(`(?im)^[ \t]*handling[ \t]*=[ \t]*skip[ \t]*$`)
-	checkDraw        = regexp.MustCompile(`(?im)^[ \t]*drawindexed[ \t]*=[ \t]*auto[ \t]*$`)
-	insertAfterHash  = regexp.MustCompile(`\nhash[ \t]*=[^\n]*`)
-	insertAfterFirst = regexp.MustCompile(`\nmatch_first_index[ \t]*=[^\n]*`)
-)
+var indexNumber = regexp.MustCompile(`^[0-9]+`)
 
 func indexSet(indices []string) map[string]bool {
 	out := map[string]bool{}
@@ -38,20 +30,20 @@ func (b *hashBlock) planTransfer(sourceIndices, targetIndices []string) (executi
 	current := map[string]bool{}
 	indexed := 0
 	for _, s := range sections {
-		body := b.content[s.start:s.end]
-		first := transferFirst.FindStringSubmatch(body)
+		doc, section := s.document(b.content)
+		value, _ := doc.Value(section, "match_first_index")
 		cut := 2
-		if first != nil {
+		if first := indexNumber.FindString(value); first != "" {
 			indexed++
-			current[first[1]] = true
+			current[first] = true
 			cut = 1
 		}
 		if title == "" {
-			m := transferTitle.FindStringSubmatch(body)
-			if m == nil {
+			prefix := modini.SectionPrefix(section.Name)
+			if !strings.EqualFold(prefix, "TextureOverride") {
 				return executionResult{}, errors.New("indexed section is not a TextureOverride")
 			}
-			runes := []rune(m[1])
+			runes := []rune(section.Name[len(prefix):])
 			// An indexless anchor loses its final two characters even when they are not "IB".
 			title = string(runes[:max(0, len(runes)-cut)])
 		}
@@ -143,13 +135,6 @@ func segmentCounts(indices, counts []string) map[string]string {
 	return result
 }
 
-func insertAfter(body string, re *regexp.Regexp, line string) string {
-	if m := re.FindStringIndex(body); m != nil {
-		return body[:m[1]] + "\n" + line + body[m[1]:]
-	}
-	return body
-}
-
 type sectionEdit struct {
 	sectionMatch
 	text string
@@ -168,13 +153,6 @@ func applySectionEdits(content string, edits []sectionEdit) string {
 	}
 	out.WriteString(content[last:])
 	return out.String()
-}
-
-func indexedTitle(body string) string {
-	if m := checkTitle.FindStringSubmatch(body); m != nil {
-		return m[1]
-	}
-	return ""
 }
 
 type indexedCheckOptions struct {
@@ -202,13 +180,18 @@ func (b *hashBlock) checkIndexed(options indexedCheckOptions) executionResult {
 	var edits []sectionEdit
 	if added {
 		for _, s := range hashSections(b.content, b.active) {
-			body := b.content[s.start:s.end]
-			if checkFirst.MatchString(body) || !checkSkip.MatchString(body) || !checkDraw.MatchString(body) {
+			doc, section := s.document(b.content)
+			if _, ok := doc.Value(section, "match_first_index"); ok {
 				continue
 			}
-			title := indexedTitle(body)
-			if filled := insertAfter(body, insertAfterHash, "match_first_index = 0"); options.fix && filled != body {
-				edits = append(edits, sectionEdit{s, filled})
+			if !doc.HasAssignmentFold(section, "handling", "skip") ||
+				!doc.HasAssignmentFold(section, "drawindexed", "auto") {
+				continue
+			}
+			title := section.Name[len(modini.SectionPrefix(section.Name)):]
+			if hash := doc.AssignmentIndex(section, "hash"); options.fix && hash >= 0 {
+				doc.InsertLines(hash+1, "match_first_index = 0")
+				edits = append(edits, sectionEdit{s, doc.String()})
 				note("+ %s: match_first_index = 0 added so the new segment %s stays out", title, last)
 			} else {
 				note(
@@ -226,12 +209,16 @@ func (b *hashBlock) checkIndexed(options indexedCheckOptions) executionResult {
 	present := map[string]bool{}
 	targets := indexSet(targetIndices)
 	for _, s := range hashSections(b.content, b.active) {
-		body := b.content[s.start:s.end]
-		first := checkFirst.FindStringSubmatch(body)
-		if first == nil {
+		doc, section := s.document(b.content)
+		first := doc.AssignmentIndex(section, "match_first_index")
+		if first < 0 {
 			continue
 		}
-		index, title := first[1], indexedTitle(body)
+		index := indexNumber.FindString(modini.ParseLine(doc.Lines[first]).Value)
+		if index == "" {
+			continue
+		}
+		title := section.Name[len(modini.SectionPrefix(section.Name)):]
 		if present[index] {
 			note("! %s: duplicate section for index %s", title, index)
 		}
@@ -239,15 +226,19 @@ func (b *hashBlock) checkIndexed(options indexedCheckOptions) executionResult {
 		if slices.Contains(options.droppedIndices, index) {
 			note("! %s: index %s no longer exists in the new segments (section should be commented)", title, index)
 			if options.fix {
-				edits = append(edits, sectionEdit{s, commentBlock(body)})
+				edits = append(edits, sectionEdit{s, commentBlock(b.content[s.start:s.end])})
 			}
 			continue
 		}
-		count := checkCount.FindStringSubmatchIndex(body)
+		count := doc.AssignmentIndex(section, "match_index_count")
+		var rawCount string
+		if count >= 0 {
+			rawCount = modini.ParseLine(doc.Lines[count]).Value
+		}
+		value := indexNumber.FindString(rawCount)
 		want, known := expected[index]
 		switch {
-		case known && count != nil && body[count[2]:count[3]] != want:
-			value := body[count[2]:count[3]]
+		case known && value != "" && value != want:
 			why := "mismatch"
 			for _, old := range legacy {
 				if value == old {
@@ -257,18 +248,15 @@ func (b *hashBlock) checkIndexed(options indexedCheckOptions) executionResult {
 			}
 			note("! %s: match_index_count = %s -> %s (%s)", title, value, want, why)
 			if options.fix {
-				edits = append(edits, sectionEdit{s, body[:count[2]] + want + body[count[3]:]})
+				doc.SetValue(count, want+rawCount[len(value):])
+				edits = append(edits, sectionEdit{s, doc.String()})
 			}
 		case !targets[index]:
 			note("! %s: index %s is outside the index map (left untouched)", title, index)
-		case added && count == nil && known && index != last:
-			if filled := insertAfter(
-				body,
-				insertAfterFirst,
-				"match_index_count = "+want,
-			); options.fix &&
-				filled != body {
-				edits = append(edits, sectionEdit{s, filled})
+		case added && count < 0 && known && index != last:
+			if options.fix {
+				doc.InsertLines(first+1, "match_index_count = "+want)
+				edits = append(edits, sectionEdit{s, doc.String()})
 				note(
 					"+ %s: index %s got match_index_count = %s so the new segment %s stays out",
 					title,

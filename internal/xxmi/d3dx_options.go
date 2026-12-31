@@ -12,6 +12,7 @@ import (
 	"unicode"
 
 	"nahida.live/desktop/internal/infra"
+	"nahida.live/desktop/internal/modini"
 )
 
 type D3DXOptionManaged string
@@ -111,8 +112,8 @@ func (x *XXMI) applyD3DXOptions(ctx context.Context, importer, folder string, va
 		return err
 	}
 	stage := "write-ini"
-	err = x.writeImporterINI(ctx, importer, folder, func(data []byte) (*iniDocument, bool, error) {
-		doc := parseINI(data)
+	err = x.writeImporterINI(ctx, importer, folder, func(data []byte) (*modini.Document, bool, error) {
+		doc := modini.Parse(data)
 		for _, option := range options {
 			doc.SetOption(option.section, option.key, option.value, true)
 		}
@@ -269,27 +270,22 @@ func (x *XXMI) GetD3DXOptions(ctx context.Context, importer string) ([]D3DXOptio
 		}
 	}
 
-	options, listed, section := []D3DXOption{}, map[string]bool{}, ""
-	for _, line := range doc.lines {
-		if name, ok := iniSectionName(line); ok {
-			section = name
-			continue
+	options, listed := []D3DXOption{}, map[string]bool{}
+	for section := range doc.Sections() {
+		for _, line := range doc.Lines[section.Header+1 : section.End] {
+			option, ok := modini.ParseOption(line)
+			if !ok {
+				continue
+			}
+			id := strings.ToLower(d3dxOptionKey(section.Name, option.Key))
+			if _, _, ok := splitD3DXOptionKey(id); !ok || listed[id] {
+				continue
+			}
+			listed[id] = true
+			options = append(options, D3DXOption{
+				Section: section.Name, Key: option.Key, Value: option.Value, Managed: managed[id],
+			})
 		}
-		match := iniOptionPattern.FindStringSubmatch(line)
-		if len(match) == 0 {
-			continue
-		}
-		key := match[2]
-		optionKey := d3dxOptionKey(section, key)
-		if _, _, ok := splitD3DXOptionKey(optionKey); !ok || listed[strings.ToLower(optionKey)] {
-			continue
-		}
-		listed[strings.ToLower(optionKey)] = true
-
-		value, _ := doc.Option(section, key)
-		options = append(options, D3DXOption{
-			Section: section, Key: key, Value: value, Managed: managed[strings.ToLower(optionKey)],
-		})
 	}
 	return options, nil
 }

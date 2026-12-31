@@ -5,6 +5,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"nahida.live/desktop/internal/modini"
 )
 
 // modelViewerDrawnVariables extends the variables gating what the viewer draws with
@@ -286,7 +288,7 @@ func modelViewerPersistedVariables(sections []modINISection) map[string]bool {
 			continue
 		}
 		for _, line := range section.Lines {
-			key, _, ok := strings.Cut(line, "=")
+			key, _, ok := modini.AssignmentParts(line)
 			fields := strings.Fields(key)
 			if !ok || len(fields) != 3 {
 				continue

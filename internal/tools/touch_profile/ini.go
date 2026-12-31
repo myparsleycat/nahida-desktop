@@ -1,14 +1,15 @@
 package touchprofile
 
 import (
+	"context"
 	"fmt"
-	"os"
 	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
 
 	"nahida.live/desktop/internal/infra"
+	"nahida.live/desktop/internal/modini"
 )
 
 type touchInteractiveEntry struct {
@@ -87,19 +88,20 @@ func touchVersionParts(value string) ([]int, bool) {
 }
 
 func compileTouchINI(
+	ctx context.Context,
 	sourcePath, targetPath string,
 	analysis TouchModAnalysis,
 	drafts []TouchComponentDraft,
 	assets []TouchGeneratedAssets,
-	namespace, varPrefix string,
+	varPrefix string,
 	useFrameGuard bool,
 ) (string, int, error) {
-	raw, err := os.ReadFile(sourcePath)
+	doc, err := modini.Load(ctx, sourcePath)
 	if err != nil {
 		return "", 0, err
 	}
 	backup := targetPath + ".bak-before-touch"
-	if err = os.WriteFile(backup, raw, 0600); err != nil {
+	if err = doc.Save(ctx, backup, 0o600); err != nil {
 		return "", 0, err
 	}
 	iniDir := filepath.Dir(targetPath)
@@ -133,21 +135,24 @@ func compileTouchINI(
 	if len(entries) == 0 {
 		return "", 0, infra.ContractError("No interactive components available for INI compile")
 	}
-	text := strings.ReplaceAll(string(raw), "\r\n", "\n")
 	components := make([]TouchComponentAnalysis, len(entries))
 	for i := range entries {
 		components[i] = entries[i].Component
 	}
-	text = ensureTouchConstants(text, varPrefix, components)
-	text = ensureTouchKeys(text, varPrefix)
-	text = ensureTouchPresent(text, varPrefix)
-	text = patchTouchBlendSections(text, varPrefix, components)
-	text = patchTouchIBSections(text, varPrefix, components, useFrameGuard)
-	text, err = appendTouchRuntime(text, varPrefix, entries, entries[0].Asset.RelativeDir)
+	ed := modini.NewEditor(doc)
+	patchTouchINI(doc, ed, varPrefix, components, useFrameGuard)
+	if _, ok := doc.FirstSection("CommandList" + touchSectionToken(varPrefix) + "Present"); !ok {
+		runtime, err := buildTouchRuntime(varPrefix, entries, entries[0].Asset.RelativeDir)
+		if err != nil {
+			return "", 0, err
+		}
+		ed.InsertBlock(len(doc.Lines), runtime)
+	}
+	data, err := ed.Apply()
 	if err != nil {
 		return "", 0, err
 	}
-	if err = os.WriteFile(targetPath, []byte(strings.ReplaceAll(text, "\n", "\r\n")), 0600); err != nil {
+	if err = modini.Save(ctx, targetPath, data, 0o600); err != nil {
 		return "", 0, err
 	}
 	return backup, len(entries), nil
@@ -175,35 +180,104 @@ func rebaseTouchAsset(asset TouchGeneratedAssets, iniDir string) TouchGeneratedA
 	return asset
 }
 
-func ensureTouchConstants(text, varPrefix string, components []TouchComponentAnalysis) string {
-	if strings.Contains(text, "global $"+varPrefix+"_active") {
-		return text
-	}
-	lines := []string{"", "; Nahida Touch Profile state (" + varPrefix + ")"}
-	for _, suffix := range touchStateInitializers {
-		lines = append(lines, "global $"+varPrefix+"_"+suffix)
-	}
-	for _, component := range components {
-		lines = append(lines, "global $"+varPrefix+"_last_dispatch_"+touchToken(component.ID)+" = -1")
-	}
-	lines = append(lines, "")
-	block := strings.Join(lines, "\n")
-	re := regexp.MustCompile(`(?i)(\[Constants\][^\n]*\n)`)
-	if loc := re.FindStringIndex(text); loc != nil {
-		// Do not use regexp replacement strings for generated INI. Go expands
-		// $name in replacements as a capture reference, which would erase the
-		// literal $variable names in this block.
-		return text[:loc[1]] + block + text[loc[1]:]
-	}
-	return "[Constants]\n" + block + "\n" + text
-}
-
-func ensureTouchKeys(text, varPrefix string) string {
+func patchTouchINI(
+	doc *modini.Document,
+	ed *modini.Editor,
+	varPrefix string,
+	components []TouchComponentAnalysis,
+	useFrame bool,
+) {
 	st := touchSectionToken(varPrefix)
-	if strings.Contains(text, "[Key"+st+"LMB]") {
-		return text
+	first := len(doc.Lines)
+	sections := make(map[string]modini.Span)
+	for span := range doc.Sections() {
+		first = min(first, span.Header)
+		key := strings.ToLower(span.Name)
+		if _, ok := sections[key]; !ok {
+			sections[key] = span
+		}
 	}
-	block := touchTemplate(`
+
+	constants, ok := sections["constants"]
+	if !ok || doc.AssignmentIndex(constants, "global $"+varPrefix+"_active") < 0 {
+		lines := []string{"", "; Nahida Touch Profile state (" + varPrefix + ")"}
+		for _, suffix := range touchStateInitializers {
+			lines = append(lines, "global $"+varPrefix+"_"+suffix)
+		}
+		for _, component := range components {
+			lines = append(lines, "global $"+varPrefix+"_last_dispatch_"+touchToken(component.ID)+" = -1")
+		}
+		if ok {
+			ed.InsertBlock(constants.Header+1, strings.Join(lines, "\n"))
+		} else {
+			ed.InsertBlock(first, "[Constants]\n"+strings.Join(lines, "\n")+"\n")
+		}
+	}
+
+	active := "$" + varPrefix + "_active"
+	blends := make(map[string]bool)
+	groups := make(map[string][]TouchComponentAnalysis)
+	for _, component := range components {
+		if component.IBSectionName != nil {
+			name := strings.ToLower("TextureOverride" + *component.IBSectionName)
+			groups[name] = append(groups[name], component)
+		}
+		if component.BlendSectionName == nil {
+			continue
+		}
+		name := strings.ToLower("TextureOverride" + *component.BlendSectionName)
+		span, ok := sections[name]
+		if !ok || blends[name] {
+			continue
+		}
+		blends[name] = true
+		if value, _ := doc.Value(span, active); value == "1" {
+			continue
+		}
+		at := doc.SectionEnd(span)
+		block := "\t$active = 1\n\t" + active + " = 1"
+		for i := span.Header + 1; i < span.End; i++ {
+			key, value, assigned := modini.AssignmentParts(doc.Lines[i])
+			if assigned && strings.EqualFold(key, "$active") && modini.WithoutInlineComment(value) == "1" {
+				at, block = i+1, "\t"+active+" = 1"
+				break
+			}
+		}
+		ed.InsertBlock(at, block)
+	}
+	for name, group := range groups {
+		span, ok := sections[name]
+		if !ok {
+			continue
+		}
+		ib, run := -1, span.Header
+		shaders := make(map[string]bool)
+		for i := span.Header + 1; i < span.End; i++ {
+			line := modini.ParseLine(doc.Lines[i])
+			if strings.EqualFold(line.Key, "ib") && line.Value != "" && ib < 0 {
+				ib = i
+			}
+			if strings.EqualFold(line.Key, "run") {
+				target := strings.ToLower(modini.WithoutInlineComment(line.Value))
+				if strings.HasPrefix(target, "commandlist") {
+					run = i
+				}
+				shaders[target] = true
+			}
+		}
+		if ib < 0 {
+			ib = run
+		}
+		for _, component := range group {
+			if !shaders[strings.ToLower("CustomShader"+st+"Bake"+touchToken(component.ID))] {
+				ed.InsertBlock(ib+1, buildTouchIBInjection(component, varPrefix, st, useFrame))
+			}
+		}
+	}
+
+	present, hasPresent := sections["present"]
+	if _, exists := sections[strings.ToLower("Key"+st+"LMB")]; !exists {
+		block := touchTemplate(`
 [Key{{S}}LMB]
 key = VK_LBUTTON
 type = hold
@@ -230,102 +304,31 @@ ${{V}}_mode = 1
 post ${{V}}_modifier_down = 0
 post ${{V}}_mode = 0
 	`, varPrefix, st, "", "")
-	re := regexp.MustCompile(`(?i)(\[Present\])`)
-	if loc := re.FindStringIndex(text); loc != nil {
-		return text[:loc[0]] + block + "\n" + text[loc[0]:]
-	}
-	return strings.TrimRight(text, " \t\r\n") + "\n" + block + "\n"
-}
 
-func ensureTouchPresent(text, varPrefix string) string {
-	st := touchSectionToken(varPrefix)
-	full, body, ok := matchTouchINISection(text, "[Present]")
-	if !ok {
-		return strings.TrimRight(
-			text,
-			" \t\r\n",
-		) + "\n\n[Present]\nrun = CommandList" + st + "Present\npost $" + varPrefix + "_active = 0\n"
+		at := len(doc.Lines)
+		if hasPresent {
+			at = present.Header
+		}
+		ed.InsertBlock(at, block)
 	}
-	if !strings.Contains(body, "CommandList"+st+"Present") {
-		body = "\nrun = CommandList" + st + "Present" + body
+	run := "CommandList" + st + "Present"
+	reset := "post " + active
+	if !hasPresent {
+		ed.InsertBlock(len(doc.Lines), "\n[Present]\nrun = "+run+"\n"+reset+" = 0")
+		return
 	}
-	if !strings.Contains(body, "post $"+varPrefix+"_active = 0") {
-		body += "post $" + varPrefix + "_active = 0\n"
+	hasRun, hasReset := false, false
+	for _, raw := range doc.Lines[present.Header+1 : present.End] {
+		line := modini.ParseLine(raw)
+		hasRun = hasRun || strings.EqualFold(line.Key, "run") && strings.EqualFold(line.Value, run)
+		hasReset = hasReset || strings.EqualFold(line.Key, reset) && line.Value == "0"
 	}
-	return strings.Replace(text, full, "[Present]"+body, 1)
-}
-
-func patchTouchBlendSections(text, varPrefix string, components []TouchComponentAnalysis) string {
-	for _, component := range components {
-		if component.BlendSectionName == nil {
-			continue
-		}
-		header := "[TextureOverride" + *component.BlendSectionName + "]"
-		full, body, ok := matchTouchINISection(text, header)
-		if !ok || strings.Contains(body, "$"+varPrefix+"_active = 1") {
-			continue
-		}
-		active := regexp.MustCompile(`(?i)(\$active\s*=\s*1[^\n]*\n)`)
-		if loc := active.FindStringIndex(body); loc != nil {
-			body = body[:loc[1]] + "\t$" + varPrefix + "_active = 1\n" + body[loc[1]:]
-		} else {
-			body += "\t$active = 1\n\t$" + varPrefix + "_active = 1\n"
-		}
-		text = strings.Replace(text, full, header+body, 1)
+	if !hasRun {
+		ed.InsertBlock(present.Header+1, "run = "+run)
 	}
-	return text
-}
-
-func patchTouchIBSections(text, varPrefix string, components []TouchComponentAnalysis, useFrame bool) string {
-	st := touchSectionToken(varPrefix)
-	groups := map[string][]TouchComponentAnalysis{}
-	order := []string{}
-	for _, component := range components {
-		if component.IBSectionName == nil {
-			continue
-		}
-		name := *component.IBSectionName
-		if _, ok := groups[name]; !ok {
-			order = append(order, name)
-		}
-		groups[name] = append(groups[name], component)
+	if !hasReset {
+		ed.InsertBlock(doc.SectionEnd(present), reset+" = 0")
 	}
-	for _, name := range order {
-		header := "[TextureOverride" + name + "]"
-		full, body, ok := matchTouchINISection(text, header)
-		if !ok {
-			continue
-		}
-		skip := false
-		for _, component := range groups[name] {
-			if strings.Contains(body, "CustomShader"+st+"Bake"+touchToken(component.ID)) {
-				skip = true
-			}
-		}
-		if skip {
-			continue
-		}
-		injections := []string{}
-		for _, component := range groups[name] {
-			injections = append(injections, buildTouchIBInjection(component, varPrefix, st, useFrame))
-		}
-		inject := strings.Join(injections, "\n")
-		ibRE := regexp.MustCompile(`(?im)^\s*ib\s*=\s*.+$`)
-		if loc := ibRE.FindStringIndex(body); loc != nil {
-			body = body[:loc[1]] + "\n" + strings.TrimRight(inject, "\n") + body[loc[1]:]
-		} else {
-			runRE := regexp.MustCompile(`(?im)^\s*run\s*=\s*CommandList[^\r\n]*$`)
-			runs := runRE.FindAllStringIndex(body, -1)
-			if len(runs) > 0 {
-				loc := runs[len(runs)-1]
-				body = body[:loc[1]] + "\n" + strings.TrimRight(inject, "\n") + body[loc[1]:]
-			} else {
-				body = inject + body
-			}
-		}
-		text = strings.Replace(text, full, header+body, 1)
-	}
-	return text
 }
 
 func buildTouchIBInjection(component TouchComponentAnalysis, varPrefix, st string, useFrame bool) string {
@@ -356,11 +359,8 @@ endif`, varPrefix, st, "", id)
 	return "if " + *component.VariantCondition + "\n" + strings.Join(indented, "\n") + "\nendif"
 }
 
-func appendTouchRuntime(text, varPrefix string, entries []touchInteractiveEntry, runtimeDir string) (string, error) {
+func buildTouchRuntime(varPrefix string, entries []touchInteractiveEntry, runtimeDir string) (string, error) {
 	st := touchSectionToken(varPrefix)
-	if strings.Contains(text, "[CommandList"+st+"Present]") {
-		return text, nil
-	}
 	overrides, err := buildTouchZoneOverrides(entries)
 	if err != nil {
 		return "", err
@@ -375,16 +375,7 @@ func appendTouchRuntime(text, varPrefix string, entries []touchInteractiveEntry,
 	for _, entry := range entries {
 		lines = append(lines, buildTouchComponentResources(st, entry)...)
 	}
-	return strings.TrimRight(text, " \t\r\n") + "\n" + strings.Join(lines, "\n") + "\n", nil
-}
-
-func matchTouchINISection(text, header string) (string, string, bool) {
-	re := regexp.MustCompile(`(?is)` + regexp.QuoteMeta(header) + `([^\[]*)`)
-	match := re.FindStringSubmatch(text)
-	if len(match) != 2 {
-		return "", "", false
-	}
-	return match[0], match[1], true
+	return strings.Join(lines, "\n"), nil
 }
 
 func touchToken(value string) string {

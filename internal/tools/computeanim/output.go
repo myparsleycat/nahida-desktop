@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 
 	"nahida.live/desktop/internal/diskio"
+	"nahida.live/desktop/internal/modini"
 	"nahida.live/desktop/internal/platform"
 	"nahida.live/desktop/internal/tools/derivedmod"
 )
@@ -86,7 +87,7 @@ func generate(ctx context.Context, p *plan, target string, progress progressFunc
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 			return err
 		}
-		if err := platform.WriteFileAtomic(path, data, 0o644); err != nil {
+		if err := modini.Save(ctx, path, data, 0o644); err != nil {
 			return err
 		}
 	}

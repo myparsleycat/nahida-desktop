@@ -15,6 +15,7 @@ import (
 
 	"nahida.live/desktop/internal/infra"
 	"nahida.live/desktop/internal/mod/metadata"
+	"nahida.live/desktop/internal/modini"
 	"nahida.live/desktop/internal/modname"
 	"nahida.live/desktop/internal/platform"
 )
@@ -40,68 +41,31 @@ func (m *Mod) UpdateToggleKey(
 	// drops the earlier change.
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	content, err := os.ReadFile(iniPath)
+	doc, err := modini.Load(ctx, iniPath)
 	if err != nil {
 		return err
 	}
-	text := string(content)
-	newline := "\n"
-	if strings.Contains(text, "\r\n") {
-		newline = "\r\n"
-	}
-	normalized := strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\r", "\n")
-	lines := strings.Split(normalized, "\n")
-	newLines := make([]string, 0, len(lines)+1)
-	currentSection := ""
-	foundVariable := false
-	sectionStart := -1
-	updated := false
-	variableLine := variable + " = " + value
-	insertCurrent := func() {
-		if !strings.EqualFold(currentSection, sectionName) || foundVariable || value == "" {
-			return
-		}
-		insertAt := len(newLines)
-		for insertAt > sectionStart+1 && strings.TrimSpace(newLines[insertAt-1]) == "" {
-			insertAt--
-		}
-		newLines = append(newLines, "")
-		copy(newLines[insertAt+1:], newLines[insertAt:])
-		newLines[insertAt] = variableLine
-		updated, foundVariable = true, true
-	}
-	for _, line := range lines {
-		trimmed := strings.TrimSpace(line)
-		if strings.HasPrefix(trimmed, "[") && strings.HasSuffix(trimmed, "]") {
-			insertCurrent()
-			currentSection = trimmed[1 : len(trimmed)-1]
-			newLines = append(newLines, line)
-			sectionStart = len(newLines) - 1
-			foundVariable = false
-			continue
-		}
-		lower := strings.ToLower(trimmed)
-		lowerVariable := strings.ToLower(variable)
-		isVariable := strings.HasPrefix(lower, lowerVariable+" =") ||
-			strings.HasPrefix(lower, lowerVariable+"=")
-		if strings.EqualFold(currentSection, sectionName) && isVariable {
-			foundVariable, updated = true, true
-			if value != "" {
-				newLines = append(newLines, variableLine)
-			}
-			continue
-		}
-		newLines = append(newLines, line)
-	}
-	insertCurrent()
-	if !updated {
+	span, ok := doc.FirstSection(sectionName)
+	if !ok {
 		return nil
 	}
+
+	if value == "" {
+		doc.RemoveAssignments(span, variable)
+	} else if index := doc.AssignmentIndex(span, variable); index >= 0 {
+		doc.SetValue(index, value)
+	} else {
+		doc.InsertLines(doc.SectionEnd(span), variable+" = "+value)
+	}
+	if !doc.Changed() {
+		return nil
+	}
+
 	// A read-only INI would refuse the replacement, so the attribute is cleared first.
 	if err := os.Chmod(iniPath, 0o666); err != nil {
 		return err
 	}
-	return platform.WriteFileAtomic(iniPath, []byte(strings.Join(newLines, newline)), 0o666)
+	return doc.Save(ctx, iniPath, 0o666)
 }
 
 func (m *Mod) ExtractArchiveToGroup(

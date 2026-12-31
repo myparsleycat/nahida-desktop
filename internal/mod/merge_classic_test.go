@@ -6,6 +6,8 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"nahida.live/desktop/internal/modini"
 )
 
 func TestWriteClassicMergedINIWritesMergedAndDisablesSources(t *testing.T) {
@@ -25,7 +27,7 @@ vb0 = ResourcePosition
 filename = B.buf
 `)
 	created := []mergeRollback{}
-	if err := writeClassicMergedINI(root, []classicSource{
+	if err := writeClassicMergedINI(t.Context(), root, []classicSource{
 		{path: aIni, index: 0}, {path: bIni, index: 1},
 	}, "vk_right", "vk_left", &created); err != nil {
 		t.Fatal(err)
@@ -87,7 +89,7 @@ vb0 = ResourcePosition
 		t.Fatal(err)
 	}
 	created := []mergeRollback{}
-	if err := writeClassicMergedINI(root, []classicSource{
+	if err := writeClassicMergedINI(t.Context(), root, []classicSource{
 		{path: aIni, index: 0}, {path: bIni, index: 1},
 	}, "vk_right", "", &created); err != nil {
 		t.Fatal(err)
@@ -127,6 +129,7 @@ filename = Relative.buf
 `)
 	created := []mergeRollback{}
 	if err := writeClassicMergedINI(
+		t.Context(),
 		root,
 		[]classicSource{{path: aIni, index: 0}},
 		"vk_right",
@@ -168,6 +171,7 @@ filename = A.buf
 `)
 	created := []mergeRollback{}
 	if err := writeClassicMergedINI(
+		t.Context(),
 		root,
 		[]classicSource{{path: aIni, index: 0}},
 		"vk_right",
@@ -222,6 +226,7 @@ filename = CharCHairPosition.buf
 `)
 	created := []mergeRollback{}
 	if err := writeClassicMergedINI(
+		t.Context(),
 		root,
 		[]classicSource{{path: aIni, index: 0}},
 		"vk_right",
@@ -257,6 +262,7 @@ endif
 `)
 	created := []mergeRollback{}
 	if err := writeClassicMergedINI(
+		t.Context(),
 		root,
 		[]classicSource{{path: aIni, index: 0}},
 		"vk_right",
@@ -290,7 +296,7 @@ hash = abcdef01
 vb0 = ResourcePosition
 `)
 	created := []mergeRollback{}
-	if err := writeClassicMergedINI(root, []classicSource{
+	if err := writeClassicMergedINI(t.Context(), root, []classicSource{
 		{path: aIni, index: 0}, {path: bIni, index: 1},
 	}, "vk_right", "", &created); err != nil {
 		t.Fatal(err)
@@ -312,7 +318,7 @@ vb0 = ResourcePosition
 		!strings.Contains(headerLines[0], "CharA, (Blue Dress)") {
 		t.Fatalf("header = %s", headerLines[0])
 	}
-	got := extractMergedModPaths(string(text))
+	got := modini.MergedPaths(string(text))
 	want := []string{`.\CharA, (Red Dress)\CharA.ini`, `.\CharA, (Blue Dress)\CharA.ini`}
 	if !mergeStringSlicesEqual(got, want) {
 		t.Fatalf("extracted = %#v want %#v", got, want)
@@ -365,7 +371,7 @@ hash = 12345678
 vb0 = ResourceBody
 `)
 	created := []mergeRollback{}
-	if err := writeClassicMergedINI(root, []classicSource{
+	if err := writeClassicMergedINI(t.Context(), root, []classicSource{
 		{path: aIni, index: 0}, {path: bIni, index: 1},
 	}, "vk_right", "", &created); err != nil {
 		t.Fatal(err)

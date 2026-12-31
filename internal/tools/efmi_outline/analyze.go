@@ -1,9 +1,10 @@
 package efmioutline
 
 import (
-	"bytes"
 	"regexp"
 	"strings"
+
+	"nahida.live/desktop/internal/modini"
 )
 
 const (
@@ -16,53 +17,13 @@ const (
 )
 
 var (
-	ifRE          = regexp.MustCompile(`(?i)^if\b(.*)$`)
-	elifRE        = regexp.MustCompile(`(?i)^(?:elif|else\s+if)\b(.*)$`)
-	elseRE        = regexp.MustCompile(`(?i)^else$`)
-	endifRE       = regexp.MustCompile(`(?i)^endif$`)
-	drawRE        = regexp.MustCompile(`(?i)^(?:(?:pre|post)\s+)?draw\w*\s*=`)
-	geometryRE    = regexp.MustCompile(`(?i)^(?:(?:pre|post)\s+)?draw(?:indexed\w*|instanced\w*|auto)\s*=`)
-	runRE         = regexp.MustCompile(`(?i)^(?:(?:pre|post)\s+)?run\s*=\s*(.+?)\s*$`)
-	lodSuffixRE   = regexp.MustCompile(`(?i)[_.]?lod\d*$`)
-	spaceRunRE    = regexp.MustCompile(`\s+`)
-	exclusionRE   = regexp.MustCompile(`(?i)\s*&&\s*vs\s*!=\s*203\s*$`)
-	utf8BOM       = []byte{0xEF, 0xBB, 0xBF}
-	utf8BOMString = string(utf8BOM)
+	drawRE      = regexp.MustCompile(`(?i)^(?:(?:pre|post)\s+)?draw\w*$`)
+	geometryRE  = regexp.MustCompile(`(?i)^(?:(?:pre|post)\s+)?draw(?:indexed\w*|instanced\w*|auto)$`)
+	runRE       = regexp.MustCompile(`(?i)^(?:(?:pre|post)\s+)?run$`)
+	lodSuffixRE = regexp.MustCompile(`(?i)[_.]?lod\d*$`)
+	spaceRunRE  = regexp.MustCompile(`\s+`)
+	exclusionRE = regexp.MustCompile(`(?i)\s*&&\s*vs\s*!=\s*203\s*$`)
 )
-
-type sourceLine struct {
-	text string
-	eol  string
-}
-
-// splitLines keeps each line's own terminator so that joinLines restores the
-// exact bytes; mod files mix CRLF and LF within one file.
-func splitLines(data []byte) []sourceLine {
-	var lines []sourceLine
-	for len(data) > 0 {
-		index := bytes.IndexByte(data, '\n')
-		if index < 0 {
-			lines = append(lines, sourceLine{text: string(data)})
-			break
-		}
-		text, eol := data[:index], "\n"
-		if len(text) > 0 && text[len(text)-1] == '\r' {
-			text, eol = text[:len(text)-1], "\r\n"
-		}
-		lines = append(lines, sourceLine{text: string(text), eol: eol})
-		data = data[index+1:]
-	}
-	return lines
-}
-
-func joinLines(lines []sourceLine) []byte {
-	var out bytes.Buffer
-	for _, line := range lines {
-		out.WriteString(line.text)
-		out.WriteString(line.eol)
-	}
-	return out.Bytes()
-}
 
 type branch struct {
 	cond *condition // nil for else
@@ -121,14 +82,14 @@ type callRecord struct {
 }
 
 type document struct {
-	lines    []sourceLine
+	source   *modini.Document
 	draws    []*drawRecord
 	calls    []*callRecord
 	geometry map[string]bool
 }
 
 func parseDocument(data []byte) *document {
-	doc := &document{lines: splitLines(data), geometry: map[string]bool{}}
+	doc := &document{source: modini.Parse(data), geometry: map[string]bool{}}
 	var (
 		section     string
 		path        []step
@@ -171,59 +132,51 @@ func parseDocument(data []byte) *document {
 		return true
 	}
 
-	for index, line := range doc.lines {
-		text := line.text
-		if index == 0 {
-			text = strings.TrimPrefix(text, utf8BOMString)
-		}
-		trimmed := strings.TrimSpace(text)
-		if trimmed == "" || strings.HasPrefix(trimmed, ";") {
-			continue
-		}
-
-		if strings.HasPrefix(trimmed, "[") && strings.HasSuffix(trimmed, "]") {
+	for index, raw := range doc.source.Lines {
+		line := modini.ParseLine(raw)
+		if line.Kind == modini.Header {
 			finishSection()
-			section = strings.TrimSpace(trimmed[1 : len(trimmed)-1])
+			section = line.Name
 			continue
 		}
-		if section == "" {
+		if section == "" || line.Text == "" {
 			continue
 		}
 
-		switch {
-		case ifRE.MatchString(trimmed):
+		switch word, condition := modini.Control(line.Text); word {
+		case modini.ControlIf:
 			addStatement(false)
 			opened := &frame{branches: []*branch{{
-				cond: parseCondition(ifRE.FindStringSubmatch(trimmed)[1]), line: index, onlyDraws: true,
+				cond: parseCondition(condition), line: index, onlyDraws: true,
 			}}}
 			path = append(path, step{frame: opened})
-		case elifRE.MatchString(trimmed):
-			if !addBranch(parseCondition(elifRE.FindStringSubmatch(trimmed)[1]), index) {
+		case modini.ControlElif:
+			if !addBranch(parseCondition(condition), index) {
 				broken = true
 			}
-		case elseRE.MatchString(trimmed):
+		case modini.ControlElse:
 			if !addBranch(nil, index) {
 				broken = true
 			}
-		case endifRE.MatchString(trimmed):
+		case modini.ControlEndif:
 			if len(path) == 0 {
 				broken = true
 				continue
 			}
 			path = path[:len(path)-1]
-		case drawRE.MatchString(trimmed):
-			addStatement(true)
-			if geometryRE.MatchString(trimmed) {
-				doc.geometry[strings.ToLower(section)] = true
-			}
-			doc.draws = append(doc.draws, &drawRecord{
-				line: index, section: section, path: append([]step(nil), path...),
-			})
 		default:
-			addStatement(false)
-			if match := runRE.FindStringSubmatch(trimmed); match != nil {
+			draw := drawRE.MatchString(line.Key)
+			addStatement(draw)
+			if draw {
+				if geometryRE.MatchString(line.Key) {
+					doc.geometry[strings.ToLower(section)] = true
+				}
+				doc.draws = append(doc.draws, &drawRecord{
+					line: index, section: section, path: append([]step(nil), path...),
+				})
+			} else if line.Value != "" && runRE.MatchString(line.Key) {
 				doc.calls = append(doc.calls, &callRecord{
-					line: index, section: section, target: match[1], path: append([]step(nil), path...),
+					line: index, section: section, target: line.Value, path: append([]step(nil), path...),
 				})
 			}
 		}
@@ -341,7 +294,7 @@ func (doc *document) partKey(draw *drawRecord) (label, key string) {
 		}
 	}
 	if label == "" {
-		label = strings.TrimSpace(doc.lines[draw.line].text)
+		label = strings.TrimSpace(doc.source.Lines[draw.line])
 	}
 	label = spaceRunRE.ReplaceAllString(label, " ")
 	return label, strings.ToLower(sectionBase(draw.section)) + "|" + strings.ToLower(label)

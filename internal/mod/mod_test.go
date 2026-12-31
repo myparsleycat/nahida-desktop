@@ -897,6 +897,25 @@ func TestUpdateToggleKeyOnlyTouchesRequestedSection(t *testing.T) {
 	if got := string(raw); got != "[KeyFirst]\r\n$swap = 0, 1\r\n\r\n[KeySecond]\r\nkey = F2\r\n" {
 		t.Fatalf("removed ini variable = %q", got)
 	}
+
+	const rest = "\nkey = F5\r\n$swap = 0, 1\r\n[KEYSWAP]\nkey = F2\n$swap = 1, 0"
+	const mixed = "\ufeff[ KeySwap ] ; costume\r\n\tkey\t= ;" + rest
+	if err := os.WriteFile(iniPath, []byte(mixed), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := service.UpdateToggleKey(ctx, modPath, iniPath, "KeySwap", "key", "F3"); err != nil {
+		t.Fatal(err)
+	}
+	raw, err = os.ReadFile(iniPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := string(raw); got != "\ufeff[ KeySwap ] ; costume\r\n\tkey\t= F3"+rest {
+		t.Fatalf("mixed line endings or key changed unexpectedly: %q", got)
+	}
+	if keys := parseINI(iniPath).ToggleKeys; len(keys) != 1 || keys[0].Key == nil || *keys[0].Key != "F3" {
+		t.Fatalf("active binding after update: %#v", keys)
+	}
 }
 
 func TestPastePreviewReplacesStalePreview(t *testing.T) {

@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"nahida.live/desktop/internal/modini"
 )
 
 // wwmiRetiredEngineOptions are performance tweaks earlier versions wrote to Engine.ini.
@@ -34,7 +36,7 @@ func configureWWMIINIFiles(
 	if options.UnlockFPS {
 		if err := editWWMIINI(ctx,
 			filepath.Join(game, "Client", "Saved", "Config", "WindowsNoEditor", "GameUserSettings.ini"), publish,
-			func(doc *iniDocument) {
+			func(doc *modini.Document) {
 				doc.SetOption("/Script/Engine.GameUserSettings", "FrameRateLimit", "120.000000", false)
 			}); err != nil {
 			return fmt.Errorf("edit WWMI GameUserSettings.ini: %w", err)
@@ -46,7 +48,7 @@ func configureWWMIINIFiles(
 
 	if err := editWWMIINI(ctx,
 		filepath.Join(game, "Client", "Saved", "Config", "WindowsNoEditor", "Engine.ini"), publish,
-		func(doc *iniDocument) {
+		func(doc *modini.Document) {
 			doc.RemoveOption("ConsoleVariables", "r.Kuro.SkeletalMesh.DistanceLODBaseFOV")
 			if !options.RetiredEngineOptionsPending {
 				return
@@ -58,7 +60,7 @@ func configureWWMIINIFiles(
 		return fmt.Errorf("edit WWMI Engine.ini: %w", err)
 	}
 	if err := editWWMIINI(ctx, filepath.Join(game, "Client", "Config", "UserEngine.ini"), publish,
-		func(doc *iniDocument) {
+		func(doc *modini.Document) {
 			doc.SetOption(
 				"ConsoleVariables",
 				"r.Kuro.SkeletalMesh.DistanceLODBaseFOV",
@@ -71,7 +73,7 @@ func configureWWMIINIFiles(
 	return nil
 }
 
-func editWWMIINI(ctx context.Context, path string, publish *gameFilePublisher, edit func(*iniDocument)) error {
+func editWWMIINI(ctx context.Context, path string, publish *gameFilePublisher, edit func(*modini.Document)) error {
 	name := filepath.Base(path)
 	owns := func(candidate string) bool { return strings.EqualFold(candidate, name) }
 	return editGameFolder(ctx, filepath.Dir(path), owns, publish, func(folder string) error {
@@ -79,7 +81,7 @@ func editWWMIINI(ctx context.Context, path string, publish *gameFilePublisher, e
 	})
 }
 
-func editINIFile(ctx context.Context, folder, name string, edit func(*iniDocument)) error {
+func editINIFile(ctx context.Context, folder, name string, edit func(*modini.Document)) error {
 	root, err := ensureInstallRoot(folder)
 	if err != nil {
 		return err
@@ -92,7 +94,7 @@ func editINIFile(ctx context.Context, folder, name string, edit func(*iniDocumen
 	if len(data) > 8<<20 {
 		return errors.New("WWMI INI file exceeds size limit")
 	}
-	doc := parseINI(data)
+	doc := modini.Parse(data)
 	edit(doc)
 	if !doc.Changed() {
 		return nil

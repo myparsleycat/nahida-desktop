@@ -336,7 +336,7 @@ func TestRunDialynRemapProducesBufferChange(t *testing.T) {
 hash = ` + pack.rules.Dialyn.ValidHashes[0] + `
 vb2 = ResourceDialynBlend
 
-[ResourceDialynBlend]
+[ResourceDialynBlend] ; index remap
 type = Buffer
 stride = 32
 filename = dialyn.buf
@@ -664,6 +664,26 @@ drawindexed = auto
 	}
 }
 
+func TestCheckIndexedFindsAutoInLaterBranch(t *testing.T) {
+	t.Parallel()
+	const header = "[TextureOverrideBody]\nhash = abcd1234\n"
+	const body = `handling = skip
+if $mode
+    drawindexed = 100, 0, 0
+else
+    DrawIndexed = Auto
+endif
+`
+	const other = "[TextureOverrideHair]\nhash = abcd1234\nhandling = skip\n; drawindexed = auto\n"
+	block := hashBlock{hashINI: &hashINI{content: header + body + other}, active: "abcd1234"}
+	block.checkIndexed(
+		indexedCheckOptions{sourceIndices: []string{"0"}, targetIndices: []string{"0", "100"}, fix: true},
+	)
+	if want := header + "match_first_index = 0\nmatch_index_count = 100\n" + body + other; block.content != want {
+		t.Fatalf("fixed INI = %q, want %q", block.content, want)
+	}
+}
+
 func TestTransferIndexedSectionsPreservesUnrelatedSections(t *testing.T) {
 	t.Parallel()
 	const hash = "0f82a13e"
@@ -722,14 +742,14 @@ ib = ResourceGraceBodyB
 
 func TestReferencedResourcesStopsCommandListCycles(t *testing.T) {
 	t.Parallel()
-	content := `[TextureOverrideCycle]
+	content := `[TextureOverrideCycle] ; root
 hash = 12345678
 run = CommandListA
 
 [CommandListA]
 run = CommandListB
 
-[CommandListB]
+[CommandListB] ; cycle
 run = CommandListA
 vb1 = ResourceTexcoord
 `

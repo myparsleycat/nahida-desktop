@@ -11,7 +11,7 @@ func TestUpdateUserINIRewritesOnlyExistingEntriesOfTheMod(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "d3dx_user.ini")
 	original := "\xEF\xBB\xBF; saved by 3DMigoto\r\n" +
 		"[Constants]\r\n" +
-		"$\\mods\\baz\\baz.ini\\outfit = 3\r\n" +
+		"$\\mods\\baz\\baz.ini\\outfit = 3\n" +
 		"$\\Custom\\Foo\\Outfit = 1\r\n" +
 		"$\\mods\\foo\\foo.ini\\outfit=1\r\n" +
 		"$\\custom\\foo\\glow = 0.5\r\n" +
@@ -33,7 +33,7 @@ func TestUpdateUserINIRewritesOnlyExistingEntriesOfTheMod(t *testing.T) {
 	}
 	want := "\xEF\xBB\xBF; saved by 3DMigoto\r\n" +
 		"[Constants]\r\n" +
-		"$\\mods\\baz\\baz.ini\\outfit = 3\r\n" +
+		"$\\mods\\baz\\baz.ini\\outfit = 3\n" +
 		"$\\Custom\\Foo\\Outfit = 2\r\n" +
 		"$\\mods\\foo\\foo.ini\\outfit = 2\r\n" +
 		"$\\custom\\foo\\glow = 0.5\r\n" +

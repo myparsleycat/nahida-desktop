@@ -6,6 +6,8 @@ import (
 	"maps"
 	"strconv"
 	"strings"
+
+	"nahida.live/desktop/internal/modini"
 )
 
 type modelViewerStreamOutput struct {
@@ -103,17 +105,17 @@ func collectModelViewerStreamOutputs(
 			copies = nil
 		}
 		for _, raw := range section.Lines {
-			line := strings.TrimSpace(strings.SplitN(raw, ";", 2)[0])
-			lower := strings.ToLower(line)
-			switch {
-			case strings.HasPrefix(lower, "if "):
+			line := modini.WithoutInlineComment(raw)
+			switch word, expression := modini.Control(line); word {
+			case modini.ControlNone:
+			case modini.ControlIf:
 				depth++
-				condition := modelViewerStreamCondition(strings.TrimSpace(line[3:]))
+				condition := modelViewerStreamCondition(expression)
 				branches = append(branches, modelViewerStreamBranch{
 					active: condition, seen: condition, uncertain: condition == 1, position: position,
 				})
 				continue
-			case lower == "endif":
+			case modini.ControlEndif:
 				if len(branches) == 0 {
 					continue
 				}
@@ -124,16 +126,12 @@ func collectModelViewerStreamOutputs(
 				branches = branches[:len(branches)-1]
 				depth--
 				continue
-			case lower == "else" || strings.HasPrefix(lower, "else if ") || strings.HasPrefix(lower, "elif "):
+			case modini.ControlElse, modini.ControlElif:
 				if len(branches) == 0 {
 					continue
 				}
 				condition := 2
-				if lower != "else" {
-					expression := strings.TrimSpace(line[5:])
-					if strings.HasPrefix(lower, "else if ") {
-						expression = strings.TrimSpace(line[8:])
-					}
+				if word != modini.ControlElse {
 					condition = modelViewerStreamCondition(expression)
 				}
 				frame := &branches[len(branches)-1]
@@ -162,11 +160,11 @@ func collectModelViewerStreamOutputs(
 			if active == 0 {
 				continue
 			}
-			key, value, ok := strings.Cut(line, "=")
+			key, value, ok := modini.AssignmentParts(line)
 			if !ok {
 				continue
 			}
-			key, value = strings.ToLower(strings.TrimSpace(key)), strings.TrimSpace(value)
+			key = strings.ToLower(key)
 			resource := modelViewerNormalizeKey(modelViewerResourceToken(value))
 			copied := strings.HasPrefix(strings.ToLower(value), "copy ")
 			referenced := strings.HasPrefix(strings.ToLower(value), "ref ")

@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"nahida.live/desktop/internal/modini"
 )
 
 // Group is a frame selection: an if block, or a run of sibling if blocks,
@@ -202,7 +204,7 @@ func framesCover(branches []GroupBranch, c *Clock) bool {
 func flatten(file *File, body []*Statement) []FlatLine {
 	var out []FlatLine
 	add := func(line int, key string) {
-		text := StatementText(file.Text.Lines[line])
+		text := modini.StatementText(file.Text.Lines[line])
 		out = append(out, FlatLine{Line: line, Text: text, Key: key, Tokens: Tokenize(file.Text.Lines[line])})
 	}
 	var visit func([]*Statement)
@@ -270,7 +272,7 @@ func (g *Group) align(literal func(string, int) bool) {
 
 func sectionMentionsClock(file *File, section *Section, clocks map[string]*Clock) bool {
 	for line := section.Header + 1; line < section.End; line++ {
-		if mentionsClock(StatementText(file.Text.Lines[line]), clocks) {
+		if mentionsClock(modini.StatementText(file.Text.Lines[line]), clocks) {
 			return true
 		}
 	}

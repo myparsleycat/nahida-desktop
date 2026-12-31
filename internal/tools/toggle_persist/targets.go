@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"iter"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -13,12 +14,54 @@ import (
 	"strings"
 
 	"nahida.live/desktop/internal/diskio"
+	"nahida.live/desktop/internal/modini"
 	"nahida.live/desktop/internal/platform"
 )
 
-var globalDeclarationRE = regexp.MustCompile(
-	`(?i)^(?:(persist)\s+global|global(?:\s+(persist))?)\s+\$([^\s=\\]+)(?:\s*=\s*(.*))?$`,
+type declarationKind uint8
+
+const (
+	notDeclared declarationKind = iota
+	globalOnly
+	globalPersist
+	persistGlobal
+	misspelledPersist
 )
+
+var globalDeclarationRE = regexp.MustCompile(
+	`(?i)^(?:(persist)\s+global|global(?:\s+(persist?))?)\s+\$([^\s=\\]+)$`,
+)
+
+func globalDeclaration(line modini.Line) (string, declarationKind) {
+	match := globalDeclarationRE.FindStringSubmatch(line.KeyOrCommand())
+	switch {
+	case match == nil:
+		return "", notDeclared
+	case match[1] != "":
+		return match[3], persistGlobal
+	case match[2] == "":
+		return match[3], globalOnly
+	case strings.EqualFold(match[2], "persis"):
+		return match[3], misspelledPersist
+	default:
+		return match[3], globalPersist
+	}
+}
+
+func constantEntries(doc *modini.Document) iter.Seq2[int, modini.Line] {
+	return func(yield func(int, modini.Line) bool) {
+		for section := range doc.Sections() {
+			if !strings.EqualFold(section.Name, "Constants") {
+				continue
+			}
+			for index := section.Header + 1; index < section.End; index++ {
+				if line := modini.ParseLine(doc.Lines[index]); line.Text != "" && !yield(index, line) {
+					return
+				}
+			}
+		}
+	}
+}
 
 type persistTarget struct {
 	iniPath     string
@@ -132,11 +175,12 @@ func indexPersistTargets(ctx context.Context, importerFolder string, selected ..
 			namespace = ""
 		}
 		pathNamespace := namespace
-		targets, namespace := parsePersistTargets(string(content), namespace)
-		graph.add(string(content), namespace)
+		doc := modini.Parse(content)
+		targets, namespace := parsePersistTargets(doc, namespace)
+		graph.add(doc, namespace)
 		fingerprint := ""
 		if len(targets) > 0 {
-			fingerprint = fingerprintTogglePersistINI(string(content))
+			fingerprint = fingerprintTogglePersistINI(doc)
 		}
 		for _, target := range targets {
 			target.iniPath = path
@@ -201,43 +245,22 @@ func indexPersistTargets(ctx context.Context, importerFolder string, selected ..
 	return index, ctx.Err()
 }
 
-func parsePersistTargets(content, namespace string) ([]persistTarget, string) {
-	targets := []persistTarget{}
-	preamble := true
-	inConstants := false
-	for _, line := range strings.Split(strings.ReplaceAll(content, "\r\n", "\n"), "\n") {
-		trimmed := strings.TrimSpace(strings.TrimPrefix(line, "\uFEFF"))
-		if trimmed == "" || strings.HasPrefix(trimmed, ";") {
+func parsePersistTargets(doc *modini.Document, namespace string) ([]persistTarget, string) {
+	if declared, ok := doc.Namespace(); ok {
+		namespace = modini.WithoutInlineComment(declared)
+	}
+	var targets []persistTarget
+	for _, line := range constantEntries(doc) {
+		name, kind := globalDeclaration(line)
+		if kind == notDeclared || kind == misspelledPersist {
 			continue
 		}
-		if strings.HasPrefix(trimmed, "[") {
-			preamble = false
-			inConstants = strings.EqualFold(trimmed, "[Constants]")
-			continue
-		}
-		if preamble {
-			key, value, found := strings.Cut(trimmed, "=")
-			if found && strings.EqualFold(strings.TrimSpace(key), "namespace") {
-				if comment := strings.IndexAny(value, ";#"); comment >= 0 {
-					value = value[:comment]
-				}
-				namespace = strings.TrimSpace(value)
-			}
-			continue
-		}
-		if !inConstants {
-			continue
-		}
-		match := globalDeclarationRE.FindStringSubmatch(trimmed)
-		if match == nil {
-			continue
-		}
-		key := "$" + match[3]
+		key := "$" + name
 		if namespace != "" {
-			key = `$\` + namespace + `\` + match[3]
+			key = `$\` + namespace + `\` + name
 		}
 		targets = append(targets, persistTarget{
-			key: strings.ToLower(key), varName: match[3], value: match[4], persistent: match[1] != "" || match[2] != "",
+			key: strings.ToLower(key), varName: name, value: line.Value, persistent: kind != globalOnly,
 		})
 	}
 	return targets, namespace
@@ -246,7 +269,7 @@ func parsePersistTargets(content, namespace string) ([]persistTarget, string) {
 // add records the command lists of one INI under the names other files use to
 // reach them: 3DMigoto exposes `$var` and `[CommandListName]` of a namespaced
 // file as `$\namespace\var` and `CommandList\namespace\Name`.
-func (graph commandGraph) add(content, namespace string) {
+func (graph commandGraph) add(doc *modini.Document, namespace string) {
 	namespace = strings.ToLower(namespace)
 	variable := func(token string) string {
 		unqualified := strings.HasPrefix(token, "$") && !strings.HasPrefix(token, `$\`)
@@ -274,65 +297,58 @@ func (graph commandGraph) add(content, namespace string) {
 		return found
 	}
 
-	var section *commandSection
-	var conditions [][]string
-	lower := strings.ToLower(strings.TrimPrefix(content, "\uFEFF"))
-	for _, line := range strings.Split(strings.ReplaceAll(lower, "\r\n", "\n"), "\n") {
-		trimmed := strings.TrimSpace(line)
-		if trimmed == "" || strings.HasPrefix(trimmed, ";") {
-			continue
+	for span := range doc.Sections() {
+		name := strings.ToLower(span.Name)
+		key, shared := callable(name)
+		if !shared {
+			key = namespace + "|" + name
 		}
-		if strings.HasPrefix(trimmed, "[") {
-			name, _, _ := strings.Cut(strings.TrimPrefix(trimmed, "["), "]")
-			name = strings.TrimSpace(name)
-			key, shared := callable(name)
-			if !shared {
-				key = namespace + "|" + name
-			}
-			section = graph[key]
-			if section == nil {
-				section = &commandSection{}
-				graph[key] = section
-			}
-			section.perFrame = section.perFrame || slices.ContainsFunc(frameSectionPrefixes, func(prefix string) bool {
-				return strings.HasPrefix(name, prefix)
-			})
-			conditions = nil
-			continue
-		}
+		section := graph[key]
 		if section == nil {
-			continue
+			section = &commandSection{}
+			graph[key] = section
 		}
-		for _, modifier := range []string{"pre ", "post "} {
-			trimmed = strings.TrimSpace(strings.TrimPrefix(trimmed, modifier))
-		}
+		section.perFrame = section.perFrame || slices.ContainsFunc(frameSectionPrefixes, func(prefix string) bool {
+			return strings.HasPrefix(name, prefix)
+		})
 
-		switch {
-		case strings.HasPrefix(trimmed, "if "):
-			conditions = append(conditions, tokens(trimmed))
-		case strings.HasPrefix(trimmed, "elif "), strings.HasPrefix(trimmed, "else if "):
-			// A later branch also depends on every earlier condition being false.
-			if last := len(conditions) - 1; last >= 0 {
-				conditions[last] = append(conditions[last], tokens(trimmed)...)
-			}
-		case trimmed == "endif":
-			if last := len(conditions) - 1; last >= 0 {
-				conditions = conditions[:last]
-			}
-		default:
-			key, value, found := strings.Cut(trimmed, "=")
-			if !found {
+		var conditions [][]string
+		for _, raw := range doc.Lines[span.Header+1 : span.End] {
+			trimmed := strings.ToLower(modini.StatementText(raw))
+			if trimmed == "" {
 				continue
 			}
-			key = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(key), "local "))
-			enclosing := slices.Concat(conditions...)
-			if key == "run" {
-				target, _ := callable(strings.TrimSpace(value))
-				section.runs = append(section.runs, commandRun{target: target, conditions: enclosing})
-			} else if strings.HasPrefix(key, "$") {
-				section.assigns = append(section.assigns, commandAssignment{
-					variable: variable(key), inputs: append(tokens(value), enclosing...),
-				})
+			for _, modifier := range []string{"pre ", "post "} {
+				trimmed = strings.TrimSpace(strings.TrimPrefix(trimmed, modifier))
+			}
+
+			switch word, condition := modini.Control(trimmed); word {
+			case modini.ControlIf:
+				conditions = append(conditions, tokens(condition))
+			case modini.ControlElif:
+				// A later branch also depends on every earlier condition being false.
+				if last := len(conditions) - 1; last >= 0 {
+					conditions[last] = append(conditions[last], tokens(condition)...)
+				}
+			case modini.ControlEndif:
+				if last := len(conditions) - 1; last >= 0 {
+					conditions = conditions[:last]
+				}
+			default:
+				key, value, found := modini.AssignmentParts(trimmed)
+				if !found {
+					continue
+				}
+				key = strings.TrimSpace(strings.TrimPrefix(key, "local "))
+				enclosing := slices.Concat(conditions...)
+				if key == "run" {
+					target, _ := callable(value)
+					section.runs = append(section.runs, commandRun{target: target, conditions: enclosing})
+				} else if strings.HasPrefix(key, "$") {
+					section.assigns = append(section.assigns, commandAssignment{
+						variable: variable(key), inputs: append(tokens(value), enclosing...),
+					})
+				}
 			}
 		}
 	}

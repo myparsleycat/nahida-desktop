@@ -15,6 +15,7 @@ import (
 	"github.com/samber/lo"
 
 	"nahida.live/desktop/internal/infra"
+	"nahida.live/desktop/internal/modini"
 )
 
 const (
@@ -215,13 +216,14 @@ func collectModelViewerSymbolicDrawRecords(
 	sharedAuto := make(map[string]bool)
 	for _, section := range sections {
 		if !strings.EqualFold(section.Header, "TextureOverride") || !sectionHandlingSkip(section) ||
-			!strings.EqualFold(modelViewerSectionValue(section, "drawindexed"), "auto") ||
-			modelViewerSectionValue(section, "ib") != "" || isModelViewerPreviewSkippedOverride(section.Name) {
+			!strings.EqualFold(section.Value("drawindexed"), "auto") ||
+			section.Value("ib") != "" || isModelViewerPreviewSkippedOverride(section.Name) {
 			continue
 		}
 		filtered := slices.ContainsFunc(section.Lines, func(line string) bool {
 			line = strings.ToLower(strings.TrimSpace(line))
-			return strings.HasPrefix(line, "if ") ||
+			word, _ := modini.Control(line)
+			return word == modini.ControlIf ||
 				strings.HasPrefix(line, "match_") && !strings.HasPrefix(line, "match_priority")
 		})
 		if hash := sectionMatchMeta(section).hash; !filtered && hash != "" {
@@ -243,7 +245,7 @@ func collectModelViewerSymbolicDrawRecords(
 		ctx.assigned = nil
 		ctx.derived = nil
 		state := &modelViewerSymbolicSectionState{
-			sharedAuto: modelViewerSectionValue(section, "match_first_index") != "" &&
+			sharedAuto: section.Value("match_first_index") != "" &&
 				sharedAuto[sectionMatchMeta(section).hash],
 			buffers:  make(map[string][]modelViewerSymbolicAssignment),
 			textures: make(map[string][]modelViewerSymbolicAssignment),
@@ -346,7 +348,7 @@ func (c *modelViewerSymbolicScanContext) scan(
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		line := strings.TrimSpace(strings.SplitN(raw, ";", 2)[0])
+		line := modini.WithoutInlineComment(raw)
 		if line == "" {
 			continue
 		}
@@ -357,30 +359,27 @@ func (c *modelViewerSymbolicScanContext) scan(
 			line = bound
 		}
 		lower := strings.ToLower(line)
-		switch {
-		case strings.HasPrefix(lower, "if "):
-			branch := c.parseCondition(strings.TrimSpace(line[3:]))
+		switch word, expression := modini.Control(line); word {
+		case modini.ControlNone:
+		case modini.ControlIf:
+			branch := c.parseCondition(expression)
 			c.seq++
 			frame := newModelViewerSymbolicBranch(branch)
 			if len(c.materialFormats) == 4 && strings.Contains(lower, "->format") {
-				frame.materialPass = maps.Equal(c.materialFormats, materialGuard(lower[3:]))
+				frame.materialPass = maps.Equal(c.materialFormats, materialGuard(strings.ToLower(expression)))
 				if frame.materialPass {
 					state.materialFormats = c.materialFormats
 				}
 			}
 			frame.seq = c.seq
-			frame.shaderFilter = modelViewerShaderFilterGuardRE.MatchString(line[3:])
+			frame.shaderFilter = modelViewerShaderFilterGuardRE.MatchString(expression)
 			frame.drawType = c.efmi && strings.Contains(lower, "draw_type")
 			conditions = nil
 			stack = append(stack, frame)
 			continue
-		case strings.HasPrefix(lower, "elif ") || strings.HasPrefix(lower, "else if "):
+		case modini.ControlElif:
 			if len(stack) == 0 {
 				continue
-			}
-			expression := strings.TrimSpace(line[5:])
-			if strings.HasPrefix(lower, "else if ") {
-				expression = strings.TrimSpace(line[8:])
 			}
 			c.forgetAssignments(len(stack))
 			branch := c.parseCondition(expression)
@@ -393,14 +392,14 @@ func (c *modelViewerSymbolicScanContext) scan(
 			frame.next(branch)
 			frame.drawType = c.efmi && strings.Contains(lower, "draw_type")
 			continue
-		case lower == "else":
+		case modini.ControlElse:
 			if len(stack) > 0 {
 				c.forgetAssignments(len(stack))
 				conditions = nil
 				stack[len(stack)-1].next(modelViewerDNFTrue())
 			}
 			continue
-		case lower == "endif":
+		case modini.ControlEndif:
 			if len(stack) > 0 {
 				c.forgetAssignments(len(stack))
 				conditions = nil
@@ -409,11 +408,10 @@ func (c *modelViewerSymbolicScanContext) scan(
 			continue
 		}
 
-		key, value, ok := strings.Cut(line, "=")
+		key, value, ok := modini.AssignmentParts(line)
 		if !ok {
 			continue
 		}
-		key, value = strings.TrimSpace(key), strings.TrimSpace(value)
 		if c.vertexCapture != nil {
 			phase, target := splitModelViewerAssignmentTarget(key)
 			if phase == "post" {

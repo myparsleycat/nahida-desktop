@@ -8,24 +8,15 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"nahida.live/desktop/internal/modini"
 )
 
 const (
 	defaultHotkey   = "ctrl H"
 	artifactININame = "toggle-viewer.ini"
 	artifactTXTName = "toggle-viewer.txt"
-	utf8BOM         = string(rune(0xFEFF))
 )
-
-type toggleINIEntry struct {
-	key   string
-	value string
-}
-
-type toggleINISection struct {
-	name    string
-	entries []toggleINIEntry
-}
 
 type toggleKeySection struct {
 	sectionName string
@@ -51,49 +42,18 @@ type toggleViewerArtifact struct {
 	iniContent     string
 }
 
-var (
-	toggleSectionRE = regexp.MustCompile(`^\[(.+)\]$`)
-	functionKeyRE   = regexp.MustCompile(`^F\d+$`)
-)
-
-func parseToggleINI(content string) []toggleINISection {
-	var sections []toggleINISection
-	current := -1
-	content = strings.TrimPrefix(content, utf8BOM)
-	for _, raw := range strings.Split(strings.ReplaceAll(content, "\r\n", "\n"), "\n") {
-		trimmed := strings.TrimSpace(strings.TrimSuffix(raw, "\r"))
-		if trimmed == "" || strings.HasPrefix(trimmed, ";") {
-			continue
-		}
-		if match := toggleSectionRE.FindStringSubmatch(trimmed); len(match) == 2 {
-			sections = append(sections, toggleINISection{name: strings.TrimSpace(match[1])})
-			current = len(sections) - 1
-			continue
-		}
-		if current < 0 {
-			continue
-		}
-		separator := strings.Index(trimmed, "=")
-		if separator <= 0 {
-			continue
-		}
-		sections[current].entries = append(sections[current].entries, toggleINIEntry{
-			key: strings.TrimSpace(trimmed[:separator]), value: strings.TrimSpace(trimmed[separator+1:]),
-		})
-	}
-	return sections
-}
+var functionKeyRE = regexp.MustCompile(`^F\d+$`)
 
 // findToggleKeySections returns the key sections that switch a variable between states: a cycle
 // through at least two values, or a toggle, which flips its single value with the variable's default.
-func findToggleKeySections(sections []toggleINISection) []toggleKeySection {
+func findToggleKeySections(sections []modini.Section) []toggleKeySection {
 	var out []toggleKeySection
 	for _, section := range sections {
-		if !strings.HasPrefix(strings.ToLower(section.name), "key") {
+		if !strings.EqualFold(section.Header, "key") {
 			continue
 		}
 		minValues := 0
-		switch strings.ToLower(toggleEntryValue(section, "type")) {
+		switch strings.ToLower(section.Value("type")) {
 		case "cycle":
 			minValues = 2
 		case "toggle":
@@ -102,12 +62,13 @@ func findToggleKeySections(sections []toggleINISection) []toggleKeySection {
 			continue
 		}
 		switches := false
-		for _, entry := range section.entries {
-			if !strings.HasPrefix(entry.key, "$") {
+		for _, raw := range section.Lines {
+			entry := modini.ParseLine(raw)
+			if !strings.HasPrefix(entry.Key, "$") {
 				continue
 			}
 			count := 0
-			for _, value := range strings.Split(entry.value, ",") {
+			for _, value := range strings.Split(entry.Value, ",") {
 				if strings.TrimSpace(value) != "" {
 					count++
 				}
@@ -117,32 +78,32 @@ func findToggleKeySections(sections []toggleINISection) []toggleKeySection {
 				break
 			}
 		}
-		key := toggleEntryValue(section, "key")
+		key := section.Value("key")
 		if !switches || key == "" {
 			continue
 		}
 		out = append(
 			out,
-			toggleKeySection{sectionName: section.name, keyValue: key, backValue: toggleEntryValue(section, "back")},
+			toggleKeySection{sectionName: section.Title(), keyValue: key, backValue: section.Value("back")},
 		)
 	}
 	return out
 }
 
-func resolveTogglePositionHash(sections []toggleINISection) string {
-	var textureSections, resourceSections []toggleINISection
+func resolveTogglePositionHash(sections []modini.Section) string {
+	var textureSections, resourceSections []modini.Section
 	for _, section := range sections {
-		lower := strings.ToLower(section.name)
-		if strings.HasPrefix(lower, "textureoverride") {
+		lower := strings.ToLower(section.Header)
+		if lower == "textureoverride" {
 			textureSections = append(textureSections, section)
 		}
-		if strings.HasPrefix(lower, "resource") {
+		if lower == "resource" {
 			resourceSections = append(resourceSections, section)
 		}
 	}
 	for _, section := range textureSections {
-		if strings.Contains(strings.ToLower(section.name), "bodyposition") {
-			if hash := toggleEntryValue(section, "hash"); hash != "" {
+		if strings.Contains(strings.ToLower(section.Title()), "bodyposition") {
+			if hash := section.Value("hash"); hash != "" {
 				return hash
 			}
 		}
@@ -160,12 +121,12 @@ func resolveTogglePositionHash(sections []toggleINISection) string {
 		}
 	}
 	for _, section := range resourceSections {
-		if !strings.Contains(strings.ToLower(section.name), "position") {
+		if !strings.Contains(strings.ToLower(section.Title()), "position") {
 			continue
 		}
 		for _, texture := range textureSections {
-			if strings.EqualFold(toggleEntryValue(texture, "vb0"), section.name) {
-				if hash := toggleEntryValue(texture, "hash"); hash != "" {
+			if strings.EqualFold(texture.Value("vb0"), section.Title()) {
+				if hash := texture.Value("hash"); hash != "" {
 					return hash
 				}
 			}
@@ -173,13 +134,13 @@ func resolveTogglePositionHash(sections []toggleINISection) string {
 		break
 	}
 	for _, section := range sections {
-		if !strings.EqualFold(section.name, "CommandListOverrideSharedResources") ||
-			!strings.Contains(strings.ToLower(toggleEntryValue(section, "vb0")), "position") {
+		if !strings.EqualFold(section.Title(), "CommandListOverrideSharedResources") ||
+			!strings.Contains(strings.ToLower(section.Value("vb0")), "position") {
 			continue
 		}
 		for _, texture := range textureSections {
-			if strings.Contains(strings.ToLower(texture.name), "component") {
-				if hash := toggleEntryValue(texture, "hash"); hash != "" {
+			if strings.Contains(strings.ToLower(texture.Title()), "component") {
+				if hash := texture.Value("hash"); hash != "" {
 					return hash
 				}
 			}
@@ -188,23 +149,23 @@ func resolveTogglePositionHash(sections []toggleINISection) string {
 	return ""
 }
 
-func toggleResourceNameSet(sections []toggleINISection, fragment string) map[string]bool {
+func toggleResourceNameSet(sections []modini.Section, fragment string) map[string]bool {
 	out := make(map[string]bool)
 	for _, section := range sections {
-		if strings.Contains(strings.ToLower(section.name), fragment) {
-			out[strings.ToLower(section.name)] = true
+		if strings.Contains(strings.ToLower(section.Title()), fragment) {
+			out[strings.ToLower(section.Title())] = true
 		}
 	}
 	return out
 }
 
-func hashForReferencedResource(textures []toggleINISection, names map[string]bool, bodyOnly bool) string {
+func hashForReferencedResource(textures []modini.Section, names map[string]bool, bodyOnly bool) string {
 	for _, section := range textures {
-		if bodyOnly && !strings.Contains(strings.ToLower(section.name), "body") {
+		if bodyOnly && !strings.Contains(strings.ToLower(section.Title()), "body") {
 			continue
 		}
-		if names[strings.ToLower(toggleEntryValue(section, "vb0"))] {
-			if hash := toggleEntryValue(section, "hash"); hash != "" {
+		if names[strings.ToLower(section.Value("vb0"))] {
+			if hash := section.Value("hash"); hash != "" {
 				return hash
 			}
 		}
@@ -267,24 +228,10 @@ func buildToggleViewerINI(sources []toggleViewerSource, hotkey string) string {
 }
 
 func replaceToggleViewerHotkey(content, hotkey string) string {
-	newline := "\n"
-	if strings.Contains(content, "\r\n") {
-		newline = "\r\n"
-	}
-	lines := strings.Split(strings.ReplaceAll(content, "\r\n", "\n"), "\n")
-	inKey := false
-	for index, line := range lines {
-		trimmed := strings.TrimSpace(line)
-		if match := toggleSectionRE.FindStringSubmatch(trimmed); len(match) == 2 {
-			inKey = strings.EqualFold(strings.TrimSpace(match[1]), "key")
-			continue
-		}
-		if inKey {
-			separator := strings.Index(trimmed, "=")
-			if separator >= 0 && strings.EqualFold(strings.TrimSpace(trimmed[:separator]), "key") {
-				lines[index] = "key = " + hotkey
-				return strings.Join(lines, newline)
-			}
+	doc := modini.ParseString(content)
+	if section, ok := doc.FirstSection("Key"); ok {
+		if index := doc.AssignmentIndex(section, "key"); index >= 0 && doc.SetValue(index, hotkey) {
+			return doc.String()
 		}
 	}
 	return content
@@ -293,7 +240,7 @@ func replaceToggleViewerHotkey(content, hotkey string) string {
 // parseToggleViewerSource returns nil when the INI does not qualify, reporting whether that is only
 // because no position hash was found for its toggle keys.
 func parseToggleViewerSource(iniPath, content string) (*toggleViewerSource, bool) {
-	sections := parseToggleINI(content)
+	sections := modini.RuntimeSections(content, iniPath)
 	keys := findToggleKeySections(sections)
 	if len(keys) == 0 {
 		return nil, false
@@ -318,15 +265,6 @@ func buildToggleViewerArtifact(sources []toggleViewerSource, hotkey string) togg
 		toggleINIPath: filepath.Join(dir, artifactININame), toggleTXTHash: toggleContentSHA(txt),
 		toggleINIHash: toggleContentSHA(ini), txtContent: txt, iniContent: ini,
 	}
-}
-
-func toggleEntryValue(section toggleINISection, key string) string {
-	for _, entry := range section.entries {
-		if strings.EqualFold(entry.key, key) {
-			return entry.value
-		}
-	}
-	return ""
 }
 
 func toggleContentSHA(content string) string {

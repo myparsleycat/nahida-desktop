@@ -27,6 +27,7 @@ import (
 
 	"nahida.live/desktop/internal/diskio"
 	"nahida.live/desktop/internal/infra"
+	"nahida.live/desktop/internal/modini"
 )
 
 const (
@@ -121,7 +122,7 @@ func collectModelViewerTextureBindings(
 				); resolved != "" {
 					if zzmi && !semantic {
 						resource := lookup[modelViewerNormalizeKey("Resource"+resolved)]
-						if isZZMIAuxiliaryTexture(resolved, modelViewerSectionValue(resource, "filename")) {
+						if isZZMIAuxiliaryTexture(resolved, resource.Value("filename")) {
 							continue
 						}
 					}
@@ -232,7 +233,7 @@ func collectModelViewerTextureBindings(
 					DiffuseResourceName:  diffuse,
 					TextureResourceNames: textureNames,
 					TextureRoles:         textureRoles,
-					OverrideHash:         strings.TrimSpace(modelViewerSectionValue(section, "hash")),
+					OverrideHash:         strings.TrimSpace(section.Value("hash")),
 				},
 			)
 		}
@@ -320,14 +321,14 @@ func resolveModelViewerAssignments(
 	}
 	for _, raw := range section.Lines {
 		line := strings.TrimSpace(raw)
-		lower := strings.ToLower(line)
-		switch {
-		case strings.HasPrefix(lower, "if "):
+		switch word, expression := modini.Control(line); word {
+		case modini.ControlNone:
+		case modini.ControlIf:
 			parent := isActive()
-			result := parent && evaluateModelViewerCondition(strings.TrimSpace(line[3:]), variables)
+			result := parent && evaluateModelViewerCondition(expression, variables)
 			active, matched = append(active, result), append(matched, result)
 			continue
-		case strings.HasPrefix(lower, "elif "), strings.HasPrefix(lower, "else if "):
+		case modini.ControlElif:
 			if len(active) == 0 {
 				continue
 			}
@@ -336,14 +337,10 @@ func resolveModelViewerAssignments(
 			for _, value := range active[:depth] {
 				parent = parent && value
 			}
-			expression := strings.TrimSpace(line[5:])
-			if strings.HasPrefix(lower, "else if ") {
-				expression = strings.TrimSpace(line[8:])
-			}
 			result := parent && !matched[depth] && evaluateModelViewerCondition(expression, variables)
 			active[depth], matched[depth] = result, matched[depth] || result
 			continue
-		case lower == "else":
+		case modini.ControlElse:
 			if len(active) > 0 {
 				depth := len(active) - 1
 				parent := true
@@ -353,7 +350,7 @@ func resolveModelViewerAssignments(
 				active[depth], matched[depth] = parent && !matched[depth], true
 			}
 			continue
-		case lower == "endif":
+		case modini.ControlEndif:
 			if len(active) > 0 {
 				active, matched = active[:len(active)-1], matched[:len(matched)-1]
 			}
@@ -362,11 +359,10 @@ func resolveModelViewerAssignments(
 		if !isActive() {
 			continue
 		}
-		key, value, ok := strings.Cut(line, "=")
+		key, value, ok := modini.AssignmentParts(line)
 		if !ok {
 			continue
 		}
-		key, value = strings.TrimSpace(key), strings.TrimSpace(value)
 		if strings.EqualFold(key, "run") {
 			if nested, exists := lookup[modelViewerNormalizeKey(value)]; exists {
 				resolved := resolveModelViewerAssignments(nested, targets, lookup, variables, visited)
@@ -414,7 +410,7 @@ func resolveModelViewerTextureReference(
 func collectModelViewerSectionIBNames(section modINISection) []string {
 	var names []string
 	for _, line := range section.Lines {
-		key, value, ok := strings.Cut(line, "=")
+		key, value, ok := modini.AssignmentParts(line)
 		if ok && modelViewerNormalizeKey(key) == "ib" {
 			names = appendUniqueModelViewer(names, modelViewerTrimResourcePrefix(value))
 		}
@@ -440,11 +436,10 @@ func collectModelViewerScopeIBNames(
 	visited[name] = true
 	var names []string
 	for _, raw := range section.Lines {
-		key, value, ok := strings.Cut(strings.TrimSpace(raw), "=")
+		key, value, ok := modini.AssignmentParts(raw)
 		if !ok {
 			continue
 		}
-		key, value = strings.TrimSpace(key), strings.TrimSpace(value)
 		if strings.EqualFold(key, "run") {
 			if nested, exists := lookup[modelViewerNormalizeKey(value)]; exists {
 				for _, nestedName := range collectModelViewerScopeIBNames(nested, lookup, visited) {

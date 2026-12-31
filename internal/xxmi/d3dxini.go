@@ -1,136 +1,15 @@
 package xxmi
 
 import (
-	"bytes"
 	"regexp"
 	"slices"
 	"strings"
 	"unicode/utf8"
 
 	"golang.org/x/text/encoding/charmap"
+
+	"nahida.live/desktop/internal/modini"
 )
-
-var iniOptionPattern = regexp.MustCompile(`^(\s*)([^\s=;#]+)(\s*=\s*)(.*)$`)
-
-type iniDocument struct {
-	bom      []byte
-	lines    []string
-	newline  string
-	terminal bool
-	changed  bool
-}
-
-func parseINI(data []byte) *iniDocument {
-	doc := &iniDocument{newline: "\n"}
-	if bytes.HasPrefix(data, []byte{0xef, 0xbb, 0xbf}) {
-		doc.bom = []byte{0xef, 0xbb, 0xbf}
-		data = data[3:]
-	}
-	if bytes.Contains(data, []byte("\r\n")) {
-		doc.newline = "\r\n"
-	}
-	text := string(data)
-	doc.terminal = strings.HasSuffix(text, "\n")
-	text = strings.TrimSuffix(text, "\n")
-	text = strings.TrimSuffix(text, "\r")
-	if text != "" {
-		doc.lines = strings.Split(text, doc.newline)
-	}
-	return doc
-}
-
-func (d *iniDocument) Bytes() []byte {
-	text := strings.Join(d.lines, d.newline)
-	if d.terminal && len(d.lines) > 0 {
-		text += d.newline
-	}
-	return append(append([]byte(nil), d.bom...), text...)
-}
-
-func (d *iniDocument) Changed() bool { return d.changed }
-
-func (d *iniDocument) sectionBounds(section string) (int, int) {
-	start := -1
-	for index, line := range d.lines {
-		name, ok := iniSectionName(line)
-		if !ok {
-			continue
-		}
-		if start >= 0 {
-			return start, index
-		}
-		if strings.EqualFold(name, section) {
-			start = index
-		}
-	}
-	return start, len(d.lines)
-}
-
-func (d *iniDocument) SetOption(section, key, value string, spaced bool) {
-	indexes := d.optionIndexes(section, key)
-	if len(indexes) > 0 {
-		first := indexes[0]
-		match := iniOptionPattern.FindStringSubmatch(d.lines[first])
-		replacement := match[1] + match[2] + match[3] + value + iniCommentSuffix(match[4])
-		if d.lines[first] != replacement {
-			d.lines[first] = replacement
-			d.changed = true
-		}
-		for index := len(indexes) - 1; index > 0; index-- {
-			duplicate := indexes[index]
-			d.lines = append(d.lines[:duplicate], d.lines[duplicate+1:]...)
-			d.changed = true
-		}
-		return
-	}
-
-	separator := "="
-	if spaced {
-		separator = " = "
-	}
-	insert := d.sectionEnd(section)
-	d.lines = slices.Insert(d.lines, insert, key+separator+value)
-	d.changed = true
-}
-
-// sectionEnd returns the line index that appends to the section, ahead of the blank lines that close it. A
-// missing section is created at the end of the document.
-func (d *iniDocument) sectionEnd(section string) int {
-	start, end := d.sectionBounds(section)
-	if start < 0 {
-		if len(d.lines) > 0 && strings.TrimSpace(d.lines[len(d.lines)-1]) != "" {
-			d.lines = append(d.lines, "")
-		}
-		d.lines = append(d.lines, "["+section+"]")
-		start, end = len(d.lines)-1, len(d.lines)
-		d.changed = true
-	}
-	for end > start+1 && strings.TrimSpace(d.lines[end-1]) == "" {
-		end--
-	}
-	return end
-}
-
-type iniBlock struct {
-	// name is "" for the lines above the first section.
-	name   string
-	header string
-	body   []string
-}
-
-// blocks splits the document at its section headers.
-func (d *iniDocument) blocks() []iniBlock {
-	blocks := []iniBlock{{}}
-	for _, line := range d.lines {
-		if name, ok := iniSectionName(line); ok {
-			blocks = append(blocks, iniBlock{name: name, header: line})
-			continue
-		}
-		last := &blocks[len(blocks)-1]
-		last.body = append(last.body, line)
-	}
-	return blocks
-}
 
 // iniTail returns where the run of blank and comment lines that ends body starts. In a d3dx.ini that run is
 // the banner of the next section.
@@ -177,68 +56,69 @@ func iniVerbatimSection(name string) bool {
 //
 // The result merges into itself, so a launch that repeats it leaves the file alone. lost reports whether a line
 // of previous that base lacks is gone, which is when the caller backs the file up.
-func mergeINI(template, base, previous []byte) (doc *iniDocument, lost bool) {
+func mergeINI(template, base, previous []byte) (doc *modini.Document, lost bool) {
 	template, _ = iniValidUTF8(template)
-	tpl := parseINI(template)
+	tpl := modini.Parse(template)
 	previous, lost = iniValidUTF8(previous)
-	// A file with mixed line endings would otherwise parse into lines that span several options.
-	prev := parseINI(bytes.ReplaceAll(previous, []byte("\r\n"), []byte("\n")))
+	prev := modini.Parse(previous)
+
 	// The loss is judged on the whole file: the filter also drops comments and ignored duplicates of the user's. A
 	// line base has word for word, such as a banner, is the template's.
-	original, inherited, baseText := prev, make([]bool, len(prev.lines)), map[string]bool{}
+	original, inherited, baseText := prev, make([]bool, len(prev.Lines)), map[string]bool{}
 	if len(base) > 0 {
 		base, _ = iniValidUTF8(base)
-		baseDoc := parseINI(bytes.ReplaceAll(base, []byte("\r\n"), []byte("\n")))
+		baseDoc := modini.Parse(base)
+
 		// A user who disabled the cache may have the same value as the old provider default.
 		if value, set := prev.Option(shaderCacheSection, shaderCacheKey); set && shaderCacheOff(value) {
 			baseDoc.RemoveOption(shaderCacheSection, shaderCacheKey)
 		}
 		prev, inherited = withoutTemplateLines(prev, baseDoc)
-		for _, line := range baseDoc.lines {
+		for _, line := range baseDoc.Lines {
 			baseText[strings.TrimSpace(line)] = true
 		}
 	}
-	out := &iniDocument{bom: tpl.bom, newline: tpl.newline, terminal: tpl.terminal}
+	out := make([]string, 0, len(tpl.Lines))
 
 	prevBody, prevHeader, prevOrder := map[string][]string{}, map[string]string{}, []string{}
-	for _, block := range prev.blocks() {
-		if block.name == "" {
+	for span := range prev.Sections() {
+		if span.Name == "" {
 			continue
 		}
-		key := strings.ToLower(block.name)
+		key := strings.ToLower(span.Name)
 		if _, ok := prevHeader[key]; !ok {
-			prevHeader[key] = block.header
+			prevHeader[key] = prev.Lines[span.Header]
 			prevOrder = append(prevOrder, key)
-		} else if iniVerbatimSection(block.name) {
+		} else if iniVerbatimSection(span.Name) {
 			lost = true
 			continue
 		}
-		prevBody[key] = append(prevBody[key], block.body...)
+		prevBody[key] = append(prevBody[key], prev.Lines[span.Header+1:span.End]...)
 	}
 
 	seen, carried := map[string]bool{}, map[string]bool{}
-	for _, block := range tpl.blocks() {
-		if block.name == "" {
-			out.lines = append(out.lines, block.body...)
-			continue
-		}
-		out.lines = append(out.lines, block.header)
-		key := strings.ToLower(block.name)
+	cursor := 0
+	for span := range tpl.Sections() {
+		out = append(out, tpl.Lines[cursor:span.Header+1]...)
+		cursor = span.End
+		lines := tpl.Lines[span.Header+1 : span.End]
+		key := strings.ToLower(span.Name)
 		first := !seen[key]
 		seen[key] = true
 		old, had := prevBody[key]
 
-		if iniVerbatimSection(block.name) {
-			tail := iniTail(block.body)
+		if iniVerbatimSection(span.Name) {
+			tail := iniTail(lines)
 			switch {
 			case !first || !had:
-				out.lines = append(out.lines, block.body...)
+				out = append(out, lines...)
 			case tail > 0:
 				kept := old[:iniTail(old)]
-				if strings.EqualFold(block.name, "include") {
-					kept = iniRestoreIncludes(block.body[:tail], old)
+				if strings.EqualFold(span.Name, "include") {
+					kept = iniRestoreIncludes(lines[:tail], old)
 				}
-				out.lines = slices.Concat(out.lines, kept, block.body[tail:])
+				out = append(out, kept...)
+				out = append(out, lines[tail:]...)
 			default:
 				// The template only documents the section, so the previous commands go below that text
 				// instead of bringing a second copy of it along.
@@ -246,17 +126,22 @@ func mergeINI(template, base, previous []byte) (doc *iniDocument, lost bool) {
 					line = strings.TrimSpace(line)
 					return line == "" || strings.HasPrefix(line, ";")
 				})
-				banner := iniBanner(block.body)
-				out.lines = slices.Concat(out.lines, block.body[:banner], commands, block.body[banner:])
+				banner := iniBanner(lines)
+				out = append(out, lines[:banner]...)
+				out = append(out, commands...)
+				out = append(out, lines[banner:]...)
 			}
 			continue
 		}
 
-		body := make([]string, 0, len(block.body))
-		for _, line := range block.body {
-			match := iniOptionPattern.FindStringSubmatch(line)
-			optionKey := iniMentionedKey(line)
-			if len(match) == 0 && !iniSettingKeyPattern.MatchString(optionKey) {
+		body := make([]string, 0, len(lines))
+		for _, line := range lines {
+			option, active := modini.ParseOption(line)
+			optionKey := option.Key
+			if !active {
+				optionKey = modini.MentionedOption(line).Key
+			}
+			if !active && !iniSettingKeyPattern.MatchString(optionKey) {
 				body = append(body, line)
 				continue
 			}
@@ -265,14 +150,14 @@ func mergeINI(template, base, previous []byte) (doc *iniDocument, lost bool) {
 				body = append(body, line)
 				continue
 			}
-			if value, ok := prev.Option(block.name, optionKey); ok {
-				if len(match) != 0 {
+			if value, ok := prev.Option(span.Name, optionKey); ok {
+				if active {
 					carried[id] = true
-					line = match[1] + match[2] + match[3] + value + iniCommentSuffix(match[4])
+					line = option.WithValue(value)
 				}
 			} else {
 				for _, previousLine := range old {
-					if strings.EqualFold(iniMentionedKey(previousLine), optionKey) {
+					if strings.EqualFold(modini.MentionedOption(previousLine).Key, optionKey) {
 						line = previousLine
 						break
 					}
@@ -283,8 +168,8 @@ func mergeINI(template, base, previous []byte) (doc *iniDocument, lost bool) {
 		if first && had {
 			var extra []string
 			for _, line := range old {
-				if match := iniOptionPattern.FindStringSubmatch(line); len(match) != 0 {
-					if len(tpl.optionIndexes(block.name, match[2])) == 0 {
+				if option, ok := modini.ParseOption(line); ok {
+					if _, set := tpl.Option(span.Name, option.Key); !set {
 						extra = append(extra, line)
 					}
 					continue
@@ -292,26 +177,27 @@ func mergeINI(template, base, previous []byte) (doc *iniDocument, lost bool) {
 
 				// A later template that sets the option would otherwise turn it back on. The key pattern
 				// keeps prose such as "; 0 = off" from passing for one.
-				key := iniMentionedKey(line)
-				if iniSettingKeyPattern.MatchString(key) && !tpl.mentionsOption(block.name, key) {
+				key := modini.MentionedOption(line).Key
+				if iniSettingKeyPattern.MatchString(key) && !tpl.MentionsOption(span.Name, key) {
 					extra = append(extra, line)
 				}
 			}
 			body = slices.Insert(body, iniTail(body), extra...)
 		}
-		out.lines = append(out.lines, body...)
+		out = append(out, body...)
 	}
 
+	out = append(out, tpl.Lines[cursor:]...)
 	for _, key := range prevOrder {
 		if seen[key] {
 			continue
 		}
-		if len(out.lines) > 0 && strings.TrimSpace(out.lines[len(out.lines)-1]) != "" {
-			out.lines = append(out.lines, "")
+		if len(out) > 0 && strings.TrimSpace(out[len(out)-1]) != "" {
+			out = append(out, "")
 		}
 		body := prevBody[key]
 		tail := iniTail(body)
-		out.lines = append(append(out.lines, prevHeader[key]), body[:tail]...)
+		out = append(append(out, prevHeader[key]), body[:tail]...)
 		if iniVerbatimSection(key) {
 			continue
 		}
@@ -319,21 +205,21 @@ func mergeINI(template, base, previous []byte) (doc *iniDocument, lost bool) {
 		// The run that ends the section is dropped as the banner of the next one, but an option commented out
 		// in it has to outlive that like one further up.
 		for _, line := range body[tail:] {
-			if iniSettingKeyPattern.MatchString(iniMentionedKey(line)) {
-				out.lines = append(out.lines, line)
+			if iniSettingKeyPattern.MatchString(modini.MentionedOption(line).Key) {
+				out = append(out, line)
 			}
 		}
 	}
 
-	kept := make(map[string]bool, len(out.lines))
-	for _, line := range out.lines {
+	kept := make(map[string]bool, len(out))
+	for _, line := range out {
 		kept[strings.TrimSpace(line)] = true
 	}
-	for index, line := range original.lines {
+	for index, line := range original.Lines {
 		line = strings.TrimSpace(line)
 		lost = lost || line != "" && !kept[line] && !inherited[index] && !baseText[line]
 	}
-	return out, lost
+	return tpl.WithNormalizedLines(out), lost
 }
 
 // withoutTemplateLines returns previous without what it still holds of base: the option lines base has too and,
@@ -343,21 +229,22 @@ func mergeINI(template, base, previous []byte) (doc *iniDocument, lost bool) {
 // inherited marks the lines of previous that are dropped as base's own, an option or command base has too, so
 // losing them loses nothing of the user's. Comments, an option line whose trailing comment base lacks, the other
 // lines of an option whose value is base's, and duplicate sections are dropped without that mark.
-func withoutTemplateLines(previous, base *iniDocument) (filtered *iniDocument, inherited []bool) {
+func withoutTemplateLines(previous, base *modini.Document) (filtered *modini.Document, inherited []bool) {
 	// options holds, by section and state, the trailing comments base writes after the option.
 	options, commands := map[string][]string{}, map[string]string{}
-	for _, block := range base.blocks() {
-		key := strings.ToLower(block.name)
-		if block.name == "" {
+	for span := range base.Sections() {
+		lines := base.Lines[span.Header+1 : span.End]
+		key := strings.ToLower(span.Name)
+		if span.Name == "" {
 			continue
 		}
-		if iniVerbatimSection(block.name) {
+		if iniVerbatimSection(span.Name) {
 			if _, ok := commands[key]; !ok {
-				commands[key] = iniCommands(block.name, block.body)
+				commands[key] = iniCommands(span.Name, lines)
 			}
 			continue
 		}
-		for _, line := range block.body {
+		for _, line := range lines {
 			if state, comment, ok := iniOptionState(line); ok {
 				options[key+"."+state] = append(options[key+"."+state], comment)
 			}
@@ -367,8 +254,8 @@ func withoutTemplateLines(previous, base *iniDocument) (filtered *iniDocument, i
 	// 3DMigoto reads the first value a section sets for a key. Where that value is base's, the other lines of the key
 	// go with it: a later duplicate or a commented-out line left behind would take its place in the merge.
 	resolved, owned, section := map[string]bool{}, map[string]bool{}, ""
-	for _, line := range previous.lines {
-		if name, ok := iniSectionName(line); ok {
+	for _, line := range previous.Lines {
+		if name, ok := modini.SectionName(line); ok {
 			section = strings.ToLower(name)
 			continue
 		}
@@ -383,21 +270,10 @@ func withoutTemplateLines(previous, base *iniDocument) (filtered *iniDocument, i
 		}
 	}
 
-	dropped, inherited := make([]bool, len(previous.lines)), make([]bool, len(previous.lines))
+	dropped, inherited := make([]bool, len(previous.Lines)), make([]bool, len(previous.Lines))
 	seen, matched := map[string]bool{}, map[string]bool{}
-	for start := 0; start < len(previous.lines); {
-		name, named := iniSectionName(previous.lines[start])
-		end := start + 1
-		for end < len(previous.lines) {
-			if _, ok := iniSectionName(previous.lines[end]); ok {
-				break
-			}
-			end++
-		}
-		if !named {
-			start = end
-			continue
-		}
+	for span := range previous.Sections() {
+		name, start, end := span.Name, span.Header, span.End
 		key := strings.ToLower(name)
 
 		if iniVerbatimSection(name) {
@@ -405,27 +281,26 @@ func withoutTemplateLines(previous, base *iniDocument) (filtered *iniDocument, i
 			seen[key] = true
 			if first {
 				baseCommands, ok := commands[key]
-				matched[key] = ok && baseCommands == iniCommands(name, previous.lines[start+1:end])
+				matched[key] = ok && baseCommands == iniCommands(name, previous.Lines[start+1:end])
 			}
 			for index := start; matched[key] && index < end; index++ {
-				line := strings.TrimSpace(previous.lines[index])
+				line := strings.TrimSpace(previous.Lines[index])
 				dropped[index] = true
 				inherited[index] = first && !strings.HasPrefix(line, ";")
 			}
-			start = end
 			continue
 		}
 
 		content := false
 		for index := start + 1; index < end; index++ {
-			state, comment, ok := iniOptionState(previous.lines[index])
+			state, comment, ok := iniOptionState(previous.Lines[index])
 			option, _, _ := strings.Cut(strings.TrimPrefix(state, ";"), "=")
 			if comments, found := options[key+"."+state]; ok && found {
 				dropped[index] = true
 				inherited[index] = comment == "" || slices.Contains(comments, comment)
 			} else if ok && owned[key+"."+option] {
 				dropped[index] = true
-			} else if iniContentLine(previous.lines[index]) {
+			} else if iniContentLine(previous.Lines[index]) {
 				content = true
 			}
 		}
@@ -435,16 +310,15 @@ func withoutTemplateLines(previous, base *iniDocument) (filtered *iniDocument, i
 			}
 			inherited[start] = true
 		}
-		start = end
 	}
 
-	filtered = &iniDocument{bom: previous.bom, newline: previous.newline, terminal: previous.terminal}
-	for index, line := range previous.lines {
+	kept := make([]string, 0, len(previous.Lines))
+	for index, line := range previous.Lines {
 		if !dropped[index] {
-			filtered.lines = append(filtered.lines, line)
+			kept = append(kept, line)
 		}
 	}
-	return filtered, inherited
+	return previous.WithLines(kept), inherited
 }
 
 // iniOptionState names what an option line sets, as "key=value" with the key in lowercase, or as ";key=value"
@@ -452,16 +326,15 @@ func withoutTemplateLines(previous, base *iniDocument) (filtered *iniDocument, i
 // case of the key, or the trailing comment name the same state.
 func iniOptionState(line string) (state, comment string, ok bool) {
 	trimmed := strings.TrimSpace(line)
-	match := iniOptionPattern.FindStringSubmatch(strings.TrimLeft(trimmed, " \t;#"))
-	if len(match) == 0 || !iniSettingKeyPattern.MatchString(match[2]) {
+	option := modini.MentionedOption(trimmed)
+	if !iniSettingKeyPattern.MatchString(option.Key) {
 		return "", "", false
 	}
-	comment = iniCommentSuffix(match[4])
-	state = strings.ToLower(match[2]) + "=" + strings.TrimSpace(strings.TrimSuffix(match[4], comment))
+	state = strings.ToLower(option.Key) + "=" + option.Value
 	if trimmed[0] == ';' || trimmed[0] == '#' {
 		state = ";" + state
 	}
-	return state, strings.TrimSpace(comment), true
+	return state, option.Comment(), true
 }
 
 // iniCommands returns the lines of a section body that are neither blank nor comments. In [Include] a commented-out
@@ -475,8 +348,8 @@ func iniCommands(section string, body []string) string {
 			continue
 		}
 		if strings.HasPrefix(line, ";") {
-			match := iniOptionPattern.FindStringSubmatch(strings.TrimLeft(line, " \t;#"))
-			if !include || len(match) == 0 || !strings.EqualFold(match[2], "include") {
+			option := modini.MentionedOption(line)
+			if !include || !strings.EqualFold(option.Key, "include") {
 				continue
 			}
 		}
@@ -492,7 +365,7 @@ func iniContentLine(line string) bool {
 	if trimmed == "" {
 		return false
 	}
-	return !strings.HasPrefix(trimmed, ";") || iniSettingKeyPattern.MatchString(iniMentionedKey(line))
+	return !strings.HasPrefix(trimmed, ";") || iniSettingKeyPattern.MatchString(modini.MentionedOption(line).Key)
 }
 
 // iniRestoreIncludes returns the previous [Include] body with each line the template sets and previous does not
@@ -501,19 +374,20 @@ func iniContentLine(line string) bool {
 func iniRestoreIncludes(template, previous []string) []string {
 	mentioned := map[string]bool{}
 	for _, line := range previous {
-		if match := iniOptionPattern.FindStringSubmatch(strings.TrimLeft(line, " \t;#")); len(match) != 0 {
-			mentioned[iniIncludeID(match)] = true
+		if option := modini.MentionedOption(line); option.Key != "" {
+			mentioned[iniIncludeID(option)] = true
 		}
 	}
 	set := map[string]bool{}
 	var missing []string
 	for _, line := range template {
-		match := iniOptionPattern.FindStringSubmatch(line)
-		if len(match) == 0 {
+		option, ok := modini.ParseOption(line)
+		if !ok {
 			continue
 		}
-		set[iniIncludeID(match)] = true
-		if !mentioned[iniIncludeID(match)] {
+		id := iniIncludeID(option)
+		set[id] = true
+		if !mentioned[id] {
 			missing = append(missing, line)
 		}
 	}
@@ -523,28 +397,32 @@ func iniRestoreIncludes(template, previous []string) []string {
 	tail := iniTail(previous)
 	body := slices.Clone(previous[:tail])
 	for _, line := range previous[tail:] {
-		if match := iniOptionPattern.FindStringSubmatch(strings.TrimLeft(line, " \t;#")); len(match) != 0 &&
-			set[iniIncludeID(match)] {
+		if option := modini.MentionedOption(line); option.Key != "" &&
+			set[iniIncludeID(option)] {
 			body = append(body, line)
 		}
 	}
 
-	at := slices.IndexFunc(body, iniOptionPattern.MatchString)
+	at := slices.IndexFunc(body, isINIOption)
 	if at < 0 {
 		at = len(body)
 	}
 	return slices.Insert(body, at, missing...)
 }
 
+func isINIOption(line string) bool {
+	_, ok := modini.ParseOption(line)
+	return ok
+}
+
 // iniIncludeID identifies a repeatable include by its key and path, and any other option, such as user_config, by
 // its key alone: 3DMigoto reads the first value of a single-valued key, so a template default put ahead of the
 // previous value would replace it.
-func iniIncludeID(match []string) string {
-	key := strings.ToLower(match[2])
+func iniIncludeID(option modini.Option) string {
+	key := strings.ToLower(option.Key)
 	switch key {
 	case "include", "include_recursive", "exclude_recursive":
-		value := strings.TrimSpace(strings.TrimSuffix(match[4], iniCommentSuffix(match[4])))
-		return key + "=" + strings.ToLower(strings.ReplaceAll(value, "/", `\`))
+		return key + "=" + strings.ToLower(strings.ReplaceAll(option.Value, "/", `\`))
 	}
 	return key
 }
@@ -574,114 +452,12 @@ var iniSettingKeyPattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 // iniSettingsSection reports whether a d3dx.ini section holds independent options. The others are command
 // lists, overrides, and sections the launch writes itself, where a line means something only in its place.
 func iniSettingsSection(name string) bool {
-	name = strings.ToLower(name)
-	if slices.Contains([]string{
-		"loader", "include", "constants", "present", "profile", "clearrendertargetview", "cleardepthstencilview",
-		"clearunorderedaccessviewuint", "clearunorderedaccessviewfloat",
-	}, name) {
+	if strings.EqualFold(name, "Loader") || modini.AllowsCommands(name) {
 		return false
 	}
-	return !slices.ContainsFunc([]string{
-		"key", "commandlist", "builtincommandlist", "shaderoverride", "shaderregex", "textureoverride",
-		"resource", "customshader", "builtincustomshader", "preset",
-	}, func(prefix string) bool { return strings.HasPrefix(name, prefix) })
-}
-
-func iniSectionName(line string) (string, bool) {
-	trimmed := strings.TrimSpace(line)
-	if len(trimmed) < 3 || trimmed[0] != '[' || trimmed[len(trimmed)-1] != ']' {
-		return "", false
+	switch strings.ToLower(modini.SectionPrefix(name)) {
+	case "include", "key", "preset", "resource", "texturelayout":
+		return false
 	}
-	return strings.TrimSpace(trimmed[1 : len(trimmed)-1]), true
-}
-
-// mentionsOption reports whether the section has the option, set or commented out.
-func (d *iniDocument) mentionsOption(section, key string) bool {
-	inSection := false
-	for _, line := range d.lines {
-		if name, ok := iniSectionName(line); ok {
-			inSection = strings.EqualFold(name, section)
-			continue
-		}
-		if !inSection {
-			continue
-		}
-		if strings.EqualFold(iniMentionedKey(line), key) {
-			return true
-		}
-	}
-	return false
-}
-
-// iniMentionedKey returns the key of an option line, set or commented out, or "" for any other line.
-func iniMentionedKey(line string) string {
-	match := iniOptionPattern.FindStringSubmatch(strings.TrimLeft(line, " \t;#"))
-	if len(match) == 0 {
-		return ""
-	}
-	return match[2]
-}
-
-func iniCommentSuffix(value string) string {
-	quote := byte(0)
-	for index := range len(value) {
-		char := value[index]
-		if quote != 0 {
-			if char == quote && (index == 0 || value[index-1] != '\\') {
-				quote = 0
-			}
-			continue
-		}
-		if char == '\'' || char == '"' {
-			quote = char
-			continue
-		}
-		if (char != ';' && char != '#') || index == 0 || value[index-1] != ' ' && value[index-1] != '\t' {
-			continue
-		}
-		start := index - 1
-		for start > 0 && (value[start-1] == ' ' || value[start-1] == '\t') {
-			start--
-		}
-		return value[start:]
-	}
-	return ""
-}
-
-func (d *iniDocument) RemoveOption(section, key string) {
-	indexes := d.optionIndexes(section, key)
-	for index := len(indexes) - 1; index >= 0; index-- {
-		match := indexes[index]
-		d.lines = append(d.lines[:match], d.lines[match+1:]...)
-		d.changed = true
-	}
-}
-
-// Option returns the value the section sets for key, without the comment that may follow it.
-func (d *iniDocument) Option(section, key string) (string, bool) {
-	indexes := d.optionIndexes(section, key)
-	if len(indexes) == 0 {
-		return "", false
-	}
-	value := iniOptionPattern.FindStringSubmatch(d.lines[indexes[0]])[4]
-	return strings.TrimSpace(strings.TrimSuffix(value, iniCommentSuffix(value))), true
-}
-
-func (d *iniDocument) optionIndexes(section, key string) []int {
-	indexes := []int{}
-	inSection := false
-	for index, line := range d.lines {
-		if name, ok := iniSectionName(line); ok {
-			inSection = strings.EqualFold(name, section)
-			continue
-		}
-		if !inSection {
-			continue
-		}
-		match := iniOptionPattern.FindStringSubmatch(line)
-		if len(match) != 0 && strings.EqualFold(match[2], key) {
-			indexes = append(indexes, index)
-		}
-	}
-	return indexes
+	return true
 }

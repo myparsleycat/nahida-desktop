@@ -18,7 +18,7 @@ func collectModelViewerOriginalHairOverrides(
 			!strings.HasSuffix(strings.ToLower(section.Name[:lod[0]]), "hairib") {
 			continue
 		}
-		hash := strings.ToLower(modelViewerSectionValue(section, "hash"))
+		hash := strings.ToLower(section.Value("hash"))
 		if hash != "" {
 			if overrides == nil {
 				overrides = make(map[string]ModelViewerDNF)
@@ -35,7 +35,7 @@ func collectModelViewerOriginalHairOverrides(
 		if !strings.EqualFold(section.Header, "TextureOverride") || isModelViewerPreviewSkippedOverride(section.Name) {
 			continue
 		}
-		hash := strings.ToLower(modelViewerSectionValue(section, "hash"))
+		hash := strings.ToLower(section.Value("hash"))
 		previous, known := overrides[hash]
 		if !known || modelViewerDNFIsTrue(previous) {
 			continue

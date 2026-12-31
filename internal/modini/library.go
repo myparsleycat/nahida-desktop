@@ -57,10 +57,9 @@ func Code(line string) string {
 	return code.String()
 }
 
-func Namespace(line string) (string, bool) {
-	key, value, found := strings.Cut(Code(line), "=")
-	if !found || !strings.EqualFold(strings.TrimSpace(key), "namespace") {
+func (line Line) LibraryNamespace() (string, bool) {
+	if !strings.EqualFold(line.Key, "namespace") {
 		return "", false
 	}
-	return strings.TrimSpace(value), true
+	return strings.TrimSpace(Code(line.Value)), true
 }

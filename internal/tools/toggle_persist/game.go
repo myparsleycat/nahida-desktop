@@ -11,6 +11,7 @@ import (
 
 	"nahida.live/desktop/internal/gamelink"
 	"nahida.live/desktop/internal/infra"
+	"nahida.live/desktop/internal/modini"
 	"nahida.live/desktop/internal/platform"
 )
 
@@ -132,7 +133,7 @@ func (t *Service) ReadStateInSession(
 		return nil, true, err
 	}
 	link := links[0]
-	targets, _ := parsePersistTargets(string(content), link.namespace)
+	targets, _ := parsePersistTargets(modini.Parse(content), link.namespace)
 	byKey := map[string]string{}
 	names := make([]string, 0, len(targets))
 	for _, target := range targets {
@@ -217,7 +218,7 @@ func gameAssignments(content, namespace string, state map[string]any, persistent
 		}
 	}
 
-	targets, _ := parsePersistTargets(content, namespace)
+	targets, _ := parsePersistTargets(modini.ParseString(content), namespace)
 	var vars []gamelink.Assign
 	seen := map[string]bool{}
 	for _, target := range targets {

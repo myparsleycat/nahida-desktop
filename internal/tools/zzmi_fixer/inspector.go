@@ -2,6 +2,7 @@ package zzmifixer
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -9,11 +10,12 @@ import (
 	"regexp"
 	"strings"
 
+	"nahida.live/desktop/internal/modini"
 	fixinspection "nahida.live/desktop/internal/tools/fix_inspection"
 	zzmiengine "nahida.live/desktop/internal/tools/zzmi"
 )
 
-var inspectorHashPattern = regexp.MustCompile(`(?i)^\s*hash\s*=\s*([a-f0-9]{8})\b`)
+var inspectorHashPattern = regexp.MustCompile(`(?i)^([a-f0-9]{8})\b`)
 
 type Inspector struct {
 	service *Service
@@ -165,14 +167,19 @@ func (z *Inspector) checkRemapperHashes(
 			return nil
 		}
 
-		data, readErr := os.ReadFile(path)
+		data, readErr := modini.Read(ctx, path)
+		if errors.Is(readErr, modini.ErrUTF16) {
+			return nil
+		}
 		if readErr != nil {
 			return readErr
 		}
 
-		lines := strings.Split(string(data), "\n")
-		for _, line := range lines {
-			match := inspectorHashPattern.FindStringSubmatch(line)
+		for _, line := range modini.Entries(string(data)) {
+			if !strings.EqualFold(line.Key, "hash") {
+				continue
+			}
+			match := inspectorHashPattern.FindStringSubmatch(line.Value)
 			if len(match) == 2 {
 				hash := strings.ToLower(match[1])
 				if janeHashes[hash] {

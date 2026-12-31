@@ -13,13 +13,13 @@ import (
 	"sync/atomic"
 	"time"
 
-	"nahida.live/desktop/internal/compatibility"
-
 	"nahida.live/desktop/internal/appdata"
+	"nahida.live/desktop/internal/compatibility"
 	"nahida.live/desktop/internal/db"
 	"nahida.live/desktop/internal/elevated"
 	"nahida.live/desktop/internal/github"
 	"nahida.live/desktop/internal/infra"
+	"nahida.live/desktop/internal/modini"
 	"nahida.live/desktop/internal/optiscaler"
 	"nahida.live/desktop/internal/platform"
 	"nahida.live/desktop/internal/provenance"
@@ -118,7 +118,7 @@ func (r HuntingRuntime) AnalysisDirectory() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	dir, _ := parseINI(data).Option("Hunting", "analyse_directory")
+	dir, _ := modini.Parse(data).Option("Hunting", "analyse_directory")
 	if dir == "" {
 		dir = "FrameAnalysis"
 	}

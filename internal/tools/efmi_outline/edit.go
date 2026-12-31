@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+
+	"nahida.live/desktop/internal/modini"
 )
 
 const exclusionSuffix = " && vs != 203"
@@ -86,7 +88,7 @@ func (doc *document) manualItem(section string, line int, reason manualReason) m
 	return manualItem{
 		section: section,
 		line:    line + 1,
-		text:    strings.TrimSpace(doc.lines[line].text),
+		text:    strings.TrimSpace(doc.source.Lines[line]),
 		reason:  reason,
 	}
 }
@@ -99,9 +101,7 @@ var errSelfCheck = errors.New("excluded draws did not verify")
 // "if vs != 203" block, because appending to an if with elif or else
 // branches would run those branches in the outline pass instead.
 func applyExclusions(doc *document, selected map[string]bool) ([]byte, error) {
-	lines := append([]sourceLine(nil), doc.lines...)
-	before := map[int]sourceLine{}
-	after := map[int]sourceLine{}
+	edits := modini.NewEditor(doc.source)
 	appended := map[int]bool{}
 
 	for _, draw := range doc.draws {
@@ -111,34 +111,23 @@ func applyExclusions(doc *document, selected map[string]bool) ([]byte, error) {
 		if target, ok := appendTarget(draw); ok {
 			if !appended[target.line] {
 				appended[target.line] = true
-				lines[target.line].text = withExclusion(lines[target.line].text, target.cond)
+				raw := strings.TrimSuffix(doc.source.Lines[target.line], "\r")
+				eol := strings.TrimSuffix(doc.source.LineEnding(target.line), "\n")
+				edits.SetLine(target.line, withExclusion(raw, target.cond)+eol)
 			}
 			continue
 		}
 
-		indent := leadingSpace(lines[draw.line].text)
-		eol := lines[draw.line].eol
-		if eol == "" {
-			eol = previousEOL(lines, draw.line)
-			lines[draw.line].eol = eol
-			after[draw.line] = sourceLine{text: indent + "endif"}
-		} else {
-			after[draw.line] = sourceLine{text: indent + "endif", eol: eol}
-		}
-		before[draw.line] = sourceLine{text: indent + "if vs != 203", eol: eol}
+		indent := modini.LineIndent(doc.source.Lines[draw.line])
+		eol := strings.TrimSuffix(doc.source.LineEnding(draw.line), "\n")
+		edits.InsertBefore(draw.line, indent+"if vs != 203"+eol)
+		edits.InsertAfter(draw.line, indent+"endif"+eol)
 	}
 
-	out := make([]sourceLine, 0, len(lines)+2*len(before))
-	for index, line := range lines {
-		if inserted, ok := before[index]; ok {
-			out = append(out, inserted)
-		}
-		out = append(out, line)
-		if inserted, ok := after[index]; ok {
-			out = append(out, inserted)
-		}
+	data, err := edits.Apply()
+	if err != nil {
+		return nil, err
 	}
-	data := joinLines(out)
 	if err := verifyExclusions(doc, parseDocument(data), selected); err != nil {
 		return nil, err
 	}
@@ -163,9 +152,9 @@ func withExclusion(text string, cond *condition) string {
 	if !cond.isOr() {
 		return body + exclusionSuffix
 	}
-	keyword := len(leadingSpace(body)) + len("if")
+	keyword := len(modini.LineIndent(body)) + len("if")
 	rest := body[keyword:]
-	gap := leadingSpace(rest)
+	gap := modini.LineIndent(rest)
 	if gap == "" {
 		gap = " "
 	}
@@ -194,19 +183,6 @@ func verifyExclusions(original, edited *document, selected map[string]bool) erro
 		}
 	}
 	return nil
-}
-
-func leadingSpace(text string) string {
-	return text[:len(text)-len(strings.TrimLeft(text, " \t"))]
-}
-
-func previousEOL(lines []sourceLine, index int) string {
-	for i := index - 1; i >= 0; i-- {
-		if lines[i].eol != "" {
-			return lines[i].eol
-		}
-	}
-	return "\r\n"
 }
 
 func containsFold(values []string, value string) bool {

@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"nahida.live/desktop/internal/modini"
 	"nahida.live/desktop/internal/tools/frameswap"
 )
 
@@ -71,7 +72,7 @@ func (p *part) attributeName(t *track, frame int) string {
 type emission struct {
 	file   *iniFile
 	tracks []*track
-	ed     *frameswap.Editor
+	ed     *modini.Editor
 	// deleted holds the keys of the resource sections removed, and
 	// rewritten the new filename of each resource the converter refills.
 	deleted   map[string]bool
@@ -83,7 +84,7 @@ type emission struct {
 
 func emitFile(file *iniFile, tracks []*track) (*emission, error) {
 	e := &emission{
-		file: file, tracks: tracks, ed: frameswap.NewEditor(file.Text),
+		file: file, tracks: tracks, ed: modini.NewEditor(file.Text),
 		deleted: map[string]bool{}, rewritten: map[string]string{}, counted: map[int]bool{},
 	}
 	for _, g := range file.Groups {
@@ -189,7 +190,7 @@ func (e *emission) rewriteGroup(g *frameswap.Group) {
 		for position, line := range branch.Lines {
 			byLine[line.Line] = position
 		}
-		indent := frameswap.LineIndent(e.file.Text.Lines[g.First])
+		indent := modini.LineIndent(e.file.Text.Lines[g.First])
 		clock := "$" + g.Clock.Variable
 		first, last := g.Clock.Start, g.Clock.Start+g.Clock.Frames-1
 		condition := fmt.Sprintf("%sif (%s >= %d && %s <= %d && (%s // 1) == %s)",
@@ -229,8 +230,7 @@ func (e *emission) withCount(index int, raw string) string {
 	for _, t := range e.tracks {
 		if slices.Contains(t.countLines, index) {
 			e.counted[index] = true
-			key, _, _ := strings.Cut(frameswap.StatementText(raw), "=")
-			_, operand := countOperand(strings.ToLower(strings.TrimSpace(key)))
+			_, operand := countOperand(strings.ToLower(modini.ParseLine(raw).Key))
 			return frameswap.RewriteLine(
 				raw,
 				frameswap.Tokenize(raw),
@@ -254,7 +254,7 @@ func (e *emission) withActivation(raw string) []string {
 			if !strings.EqualFold(name, t.resourceName("Out")) && !strings.EqualFold(name, t.resourceName("OutCS")) {
 				continue
 			}
-			indent := frameswap.LineIndent(raw)
+			indent := modini.LineIndent(raw)
 			if t.layout.kind == layoutEFMI {
 				return []string{e.ed.Line(indent + "run = " + applyCommand), raw}
 			}
@@ -299,11 +299,11 @@ func (e *emission) resources() {
 		for _, line := range t.overrides {
 			raw := e.file.Text.Lines[line]
 			value, _ := strconv.Atoi(
-				(&frameswap.Statement{Kind: frameswap.StatementPlain, Text: frameswap.StatementText(raw)}).Value(),
+				(&frameswap.Statement{Kind: frameswap.StatementPlain, Text: modini.StatementText(raw)}).Value(),
 			)
 			e.ed.SetLine(
 				line,
-				e.ed.Line(frameswap.LineIndent(raw)+"override_vertex_count = "+strconv.Itoa(max(value, t.unify.count))),
+				e.ed.Line(modini.LineIndent(raw)+"override_vertex_count = "+strconv.Itoa(max(value, t.unify.count))),
 			)
 		}
 	}
@@ -315,7 +315,7 @@ func (e *emission) resources() {
 		}
 		last := r.Section.Header
 		for index := r.Section.Header + 1; index < r.Section.End; index++ {
-			if frameswap.StatementText(e.file.Text.Lines[index]) != "" {
+			if modini.StatementText(e.file.Text.Lines[index]) != "" {
 				last = index
 			}
 		}
@@ -324,14 +324,14 @@ func (e *emission) resources() {
 	for key, filename := range e.rewritten {
 		r := e.file.Resources[key]
 		raw := e.file.Text.Lines[r.FilenameLine]
-		e.ed.SetLine(r.FilenameLine, e.ed.Line(frameswap.LineIndent(raw)+"filename = "+filename))
+		e.ed.SetLine(r.FilenameLine, e.ed.Line(modini.LineIndent(raw)+"filename = "+filename))
 	}
 }
 
 func (e *emission) bindSharedTexcoords(t *track, p *part) {
 	line := p.texcoordBinding.Line
 	raw := e.file.Text.Lines[line]
-	indent := frameswap.LineIndent(raw)
+	indent := modini.LineIndent(raw)
 	l := e.ed.Line
 	var lines []string
 	for frame, rep := range p.attributeFrames {
@@ -416,12 +416,12 @@ func (e *emission) present() {
 			prefix = "post "
 		}
 		e.ed.InsertAfter(c.Line,
-			e.ed.Line(frameswap.LineIndent(raw)+prefix+phaseVar(c)+" = "+phaseExpr(c)))
+			e.ed.Line(modini.LineIndent(raw)+prefix+phaseVar(c)+" = "+phaseExpr(c)))
 	}
 	section := e.presentSection()
 	last := section.Header
 	for index := section.Header + 1; index < section.End; index++ {
-		if frameswap.StatementText(e.file.Text.Lines[index]) != "" {
+		if modini.StatementText(e.file.Text.Lines[index]) != "" {
 			last = index
 		}
 	}
@@ -572,7 +572,7 @@ func (e *emission) motionBindings(t *track) {
 	l := e.ed.Line
 	e.padMotionBuffers(t)
 	for _, g := range t.position.groups {
-		e.ed.InsertBefore(g.First, l(frameswap.LineIndent(e.file.Text.Lines[g.First])+t.activeVar()+" = 1"))
+		e.ed.InsertBefore(g.First, l(modini.LineIndent(e.file.Text.Lines[g.First])+t.activeVar()+" = 1"))
 		for _, slot := range g.Slots {
 			if slot.Key != "vb0" || !t.position.member(slot.Values[0]) {
 				continue
@@ -581,7 +581,7 @@ func (e *emission) motionBindings(t *track) {
 				b := g.Branches[step.frame]
 				line := b.Lines[slot.Position]
 				raw := e.file.Text.Lines[line.Line]
-				indent := frameswap.LineIndent(raw)
+				indent := modini.LineIndent(raw)
 				e.ed.SetLine(line.Line,
 					l(indent+"if "+t.readyVar()+" == "+strconv.Itoa(b.Frame)),
 					"\t"+frameswap.RewriteLine(raw, line.Tokens, map[int]string{slot.Token: t.resourceName("Out")}),

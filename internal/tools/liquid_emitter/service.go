@@ -18,6 +18,7 @@ import (
 	"nahida.live/desktop/internal/infra"
 	"nahida.live/desktop/internal/mod/appliedtool"
 	"nahida.live/desktop/internal/mod/metadata"
+	"nahida.live/desktop/internal/modini"
 	"nahida.live/desktop/internal/modname"
 	"nahida.live/desktop/internal/modruntime"
 	"nahida.live/desktop/internal/platform"
@@ -486,10 +487,11 @@ func (s *Service) apply(
 	}
 	texts := map[string]*iniText{source.INIPath: text}
 	originals := map[string][]byte{source.INIPath: original}
-	err = eachINI(sc.root, func(name string, other *iniText) {
+	err = eachINI(sc.root, func(name string, other *iniText) error {
 		if !platform.SamePathFold(name, source.INIPath) {
-			texts[name], originals[name] = other, other.bytes()
+			texts[name], originals[name] = other, other.Bytes()
 		}
+		return nil
 	})
 	if err != nil {
 		return err
@@ -554,7 +556,10 @@ func (s *Service) apply(
 	drop := func(candidate int) bool { return replaced[candidate] }
 	removed := make(map[string]int, len(texts))
 	for name, other := range texts {
-		removed[name] = other.removeHooks(drop)
+		removed[name], err = other.removeHooks(drop)
+		if err != nil {
+			return err
+		}
 	}
 	firstIndex := source.StartIndex + sourceFace*3
 	sites := unit.drawSites(source)
@@ -562,7 +567,9 @@ func (s *Service) apply(
 	for file, member := range unit.texts {
 		own := slices.DeleteFunc(slices.Clone(sites), func(site drawSite) bool { return site.file != file })
 		if len(own) > 0 {
-			member.insertHooks(own, pid, firstIndex, source.BaseVertex, source.Section)
+			if err := member.insertHooks(own, pid, firstIndex, source.BaseVertex, source.Section); err != nil {
+				return err
+			}
 			hooked[members[file]] = true
 		}
 	}
@@ -572,7 +579,7 @@ func (s *Service) apply(
 		if !hooked[name] && removed[name] == 0 {
 			continue
 		}
-		changes = append(changes, fileChange{path: name, data: other.bytes()})
+		changes = append(changes, fileChange{path: name, data: other.Bytes()})
 		backup := name + backupSuffix
 		switch {
 		case hooked[name]:
@@ -760,14 +767,16 @@ func (s *Service) remove(sc *scope, layout runtimeLayout, pids []int) error {
 	}
 	sc.stage = stagePatch
 	var changes []fileChange
-	err = eachINI(sc.root, func(name string, text *iniText) {
-		if text.removeHooks(remove) == 0 {
-			return
+	err = eachINI(sc.root, func(name string, text *iniText) error {
+		removed, err := text.removeHooks(remove)
+		if err != nil || removed == 0 {
+			return err
 		}
-		changes = append(changes, fileChange{path: name, data: text.bytes()})
+		changes = append(changes, fileChange{path: name, data: text.Bytes()})
 		if len(text.hookPIDs()) == 0 {
 			changes = append(changes, fileChange{path: name + backupSuffix, remove: true})
 		}
+		return nil
 	})
 	if err != nil {
 		return err
@@ -913,12 +922,13 @@ func (s *Service) forkCopy(
 	}
 	texts := make(map[string]*iniText)
 	hooked := make(map[int]bool)
-	err = eachINI(sc.root, func(name string, text *iniText) {
+	err = eachINI(sc.root, func(name string, text *iniText) error {
 		for pid := range text.hookPIDs() {
 			if index.ownerOf(pid) == key {
 				hooked[pid], texts[name] = true, text
 			}
 		}
+		return nil
 	})
 	if err != nil {
 		return "", nil, err
@@ -968,7 +978,7 @@ func (s *Service) forkCopy(
 	var changes []fileChange
 	for name, text := range texts {
 		if text.renumberHooks(pids) > 0 {
-			changes = append(changes, fileChange{path: name, data: text.bytes()})
+			changes = append(changes, fileChange{path: name, data: text.Bytes()})
 		}
 	}
 	profileChanges, err := s.profileChanges(layout, index, forked, doc)
@@ -1001,21 +1011,20 @@ func markersElsewhere(modsRoot, self, key string) ([]string, error) {
 
 // eachINI parses every INI below root. The tool never writes hooks into
 // UTF-16 files, so those are skipped.
-func eachINI(root string, visit func(name string, text *iniText)) error {
+func eachINI(root string, visit func(name string, text *iniText) error) error {
 	return filepath.WalkDir(root, func(name string, entry fs.DirEntry, err error) error {
 		if err != nil || entry.IsDir() || !strings.EqualFold(filepath.Ext(name), ".ini") {
 			return err
 		}
 		data, err := os.ReadFile(name)
-		if err != nil || isUTF16(data) {
+		if err != nil || modini.IsUTF16(data) {
 			return err
 		}
 		text, err := parseHookedINI(root, name, data)
 		if err != nil {
 			return err
 		}
-		visit(name, text)
-		return nil
+		return visit(name, text)
 	})
 }
 

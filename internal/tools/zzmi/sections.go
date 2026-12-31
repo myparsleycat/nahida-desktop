@@ -8,6 +8,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"nahida.live/desktop/internal/modini"
 )
 
 func iniPattern(pattern string) *regexp.Regexp {
@@ -15,26 +17,27 @@ func iniPattern(pattern string) *regexp.Regexp {
 }
 
 var (
-	hashDiscovery    = iniPattern(`(?i)(?:^|\n)\s*hash\s*=\s*([a-f0-9]*)`)
-	hashAssignment   = iniPattern(`(?i)^\n\s*hash\s*=\s*`)
-	hashBarrier      = iniPattern(`(?i)^\n[ \t]*hash\s*=`)
-	overrideHeader   = regexp.MustCompile(`(?i)^\[(?:Texture|Shader)Override.*\][ \t]*$`)
-	headerStart      = regexp.MustCompile(`(?m)^[ \t]*\[`)
-	trailHeader      = regexp.MustCompile(`(?im)^[ \t]*\[(?:Texture|Shader)Override[^\]]*\][^\n]*\n`)
-	activeLine       = regexp.MustCompile(`(?m)^[ \t]*hash[ \t]*=[ \t]*([0-9a-fA-F]+)[ \t]*$`)
-	trailLine        = regexp.MustCompile(`(?m)^[ \t]*;[ \t]*hash[ \t]*=[ \t]*([0-9a-fA-F]+)[ \t]*$`)
-	runLine          = iniPattern(`(?i)^\s*(run|vb1|vb2)\s*=\s*(.*)\s*$`)
-	indexAssignment  = iniPattern(`(?i)\n\s*match_first_index\s*=`)
-	injectAfterIndex = iniPattern(`(?i)\n\s*match_first_index\s*=.*?\n`)
-	zzmiFootprint    = iniPattern(`(?i)\n\s*(?:Resource\\ZZMI\\[a-z]+\s*=\s*ref|run\s*=\s*CommandList\\ZZMI)`)
-	rabbitFootprint  = iniPattern(`(?i)\n\s*(?:(?:\$|Resource)\\RabbitFX\\[a-z]+\s*=|run\s*=\s*CommandList\\RabbitFX)`)
-	hasRun           = iniPattern(
+	hashToken       = regexp.MustCompile(`(?i)^[a-f0-9]+`)
+	zzmiFootprint   = iniPattern(`(?i)\n\s*(?:Resource\\ZZMI\\[a-z]+\s*=\s*ref|run\s*=\s*CommandList\\ZZMI)`)
+	rabbitFootprint = iniPattern(`(?i)\n\s*(?:(?:\$|Resource)\\RabbitFX\\[a-z]+\s*=|run\s*=\s*CommandList\\RabbitFX)`)
+	hasRun          = iniPattern(
 		`(?i)\n\s*(?:;\s*)?run\s*=\s*(?:CommandList|CustomShader)|if\s+0\s*==\s*1\s*\n\s*run\s*=`,
 	)
 )
 
 type sectionMatch struct {
 	start, end, spanEnd int
+	name                string
+}
+
+func (m sectionMatch) document(content string) (*modini.Document, modini.Span) {
+	doc := modini.ParseString(content[m.start:m.end])
+	return doc, modini.Span{Name: m.name, End: len(doc.Lines)}
+}
+
+func isOverride(name string) bool {
+	prefix := modini.SectionPrefix(name)
+	return strings.EqualFold(prefix, "TextureOverride") || strings.EqualFold(prefix, "ShaderOverride")
 }
 
 func pythonSpace(r rune) bool {
@@ -51,68 +54,45 @@ func lineEnd(content string, start int) int {
 func matchSections(content, key string, byHash, firstOnly bool) []sectionMatch {
 	var matches []sectionMatch
 	for start := 0; start < len(content); {
-		lineStop := lineEnd(content, start)
-		line := strings.TrimLeft(content[start:lineStop], " \t")
-		next := lineStop + 1
-		if !strings.HasPrefix(line, "[") {
-			start = next
+		stop := lineEnd(content, start)
+		name, header := modini.SectionName(content[start:stop])
+		if !header || byHash && !isOverride(name) || !byHash && !strings.EqualFold(name, key) {
+			start = stop + 1
 			continue
 		}
 
-		end := -1
-		if byHash && overrideHeader.MatchString(line) {
-			for p := lineStop; p < len(content); {
-				after := content[p:]
-				if loc := hashAssignment.FindStringIndex(after); loc != nil {
-					value := p + loc[1]
-					if len(content)-value >= len(key) && strings.EqualFold(content[value:value+len(key)], key) {
-						end = value + len(key)
-						for end < len(content) && (content[end] == ' ' || content[end] == '\t') {
-							end++
-						}
-						break
-					}
-				}
-				if hashBarrier.MatchString(after) || strings.HasPrefix(strings.TrimLeft(after[1:], " \t"), "[") {
+		// Upstream edits byte spans ending at the last command. Trailing comments
+		// remain in place when it removes or replaces the matched section.
+		end := stop
+		matched := !byHash
+		next := stop + 1
+		for next < len(content) {
+			stop = lineEnd(content, next)
+			line := modini.ParseLine(content[next:stop])
+			if line.Kind == modini.Header {
+				break
+			}
+			next = stop + 1
+			if !matched && strings.EqualFold(line.Key, "hash") && line.Value != "" {
+				if !strings.EqualFold(hashToken.FindString(line.Value), key) {
 					break
 				}
-				p = lineEnd(content, p+1)
+				matched = true
 			}
-		} else if !byHash {
-			header := "[" + key + "]"
-			if len(line) >= len(header) && strings.EqualFold(line[:len(header)], header) {
-				end = lineStop - len(line) + len(header)
-			}
-		}
-		if end < 0 {
-			start = next
-			continue
-		}
-
-		// The body can extend only from a newline, and ends on the last $ or word line.
-		if end < len(content) && content[end] == '\n' {
-			for p := end + 1; p < len(content); {
-				stop := lineEnd(content, p)
-				bodyLine := strings.TrimLeft(content[p:stop], " \t")
-				if strings.HasPrefix(bodyLine, "[") {
-					break
-				}
-				r, _ := utf8.DecodeRuneInString(bodyLine)
-				if r == '$' || r == '_' || unicode.IsLetter(r) || unicode.IsNumber(r) {
-					end = stop
-				}
-				p = stop + 1
+			r, _ := utf8.DecodeRuneInString(line.Text)
+			if r == '$' || r == '_' || unicode.IsLetter(r) || unicode.IsNumber(r) {
+				end = stop
 			}
 		}
-		spanEnd := len(content) - len(strings.TrimLeftFunc(content[end:], pythonSpace))
-		matches = append(matches, sectionMatch{start: start, end: end, spanEnd: spanEnd})
-		if firstOnly {
-			break
+		if matched {
+			limit := min(next, len(content))
+			spanEnd := limit - len(strings.TrimLeftFunc(content[end:limit], pythonSpace))
+			matches = append(matches, sectionMatch{start: start, end: end, spanEnd: spanEnd, name: name})
+			if firstOnly {
+				break
+			}
 		}
-		start = spanEnd
-		if start > 0 && content[start-1] != '\n' {
-			start = lineEnd(content, start) + 1
-		}
+		start = next
 	}
 	return matches
 }
@@ -131,62 +111,71 @@ func firstSection(content, key string, byHash bool) (sectionMatch, bool) {
 
 func collectHashes(content string) []string {
 	var hashes []string
-	for _, m := range hashDiscovery.FindAllStringSubmatch(content, -1) {
-		hashes = append(hashes, strings.ToLower(m[1]))
+	for _, line := range modini.Entries(content) {
+		if strings.EqualFold(line.Key, "hash") {
+			if hash := hashToken.FindString(line.Value); hash != "" {
+				hashes = append(hashes, strings.ToLower(hash))
+			}
+		}
 	}
 	return hashes
 }
 
 func replaceHashLines(content, oldHash, newHash string) (string, int) {
-	re := iniPattern(`(?i)((?:^|\n)\s*)(hash\s*=\s*` + regexp.QuoteMeta(oldHash) + `)`)
-	var out strings.Builder
-	last, count := 0, 0
-	for _, m := range re.FindAllStringSubmatchIndex(content, -1) {
-		if m[1] < len(content) && strings.ContainsRune("0123456789abcdefABCDEF", rune(content[m[1]])) {
+	doc := modini.ParseString(content)
+	var output []string
+	start, count := 0, 0
+	for i, raw := range doc.Lines {
+		key, value, ok := modini.AssignmentParts(raw)
+		if !ok || !strings.EqualFold(key, "hash") || !strings.EqualFold(hashToken.FindString(value), oldHash) {
 			continue
 		}
-		out.WriteString(content[last:m[3]])
-		out.WriteString("hash = " + newHash + "\n; ")
-		out.WriteString(content[m[4]:m[5]])
-		last = m[1]
+		indent := modini.LineIndent(raw)
+		output = append(output, doc.Lines[start:i]...)
+		output = append(output, indent+"hash = "+newHash+doc.EOL(), "; "+raw[len(indent):])
+		start = i + 1
 		count++
 	}
 	if count == 0 {
 		return content, 0
 	}
-	out.WriteString(content[last:])
-	return out.String(), count
+	return doc.WithLines(append(output, doc.Lines[start:]...)).String(), count
+}
+
+func sectionHash(raw string) (hash string, commented bool) {
+	code, commented := strings.CutPrefix(strings.TrimLeft(raw, " \t"), ";")
+	key, value, ok := modini.AssignmentParts(code)
+	if !ok || !strings.EqualFold(key, "hash") || hashToken.FindString(value) != value {
+		return "", commented
+	}
+	return strings.ToLower(value), commented
 }
 
 func trailHashPairs(content string) [][2]string {
 	var pairs [][2]string
-	for _, m := range trailHeader.FindAllStringIndex(content, -1) {
-		body := content[m[1]:]
-		if next := headerStart.FindStringIndex(body); next != nil {
-			body = body[:next[0]]
+	doc := modini.ParseString(content)
+	for section := range doc.Sections() {
+		if !isOverride(section.Name) {
+			continue
 		}
-		active, old := activeLine.FindStringSubmatch(body), trailLine.FindStringSubmatch(body)
-		if active != nil && old != nil {
-			pair := [2]string{strings.ToLower(old[1]), strings.ToLower(active[1])}
-			if pair[0] != pair[1] && !slices.Contains(pairs, pair) {
-				pairs = append(pairs, pair)
+		var active, old string
+		for _, raw := range doc.Lines[section.Header+1 : section.End] {
+			hash, commented := sectionHash(raw)
+			if commented && old == "" {
+				old = hash
+			} else if !commented && active == "" {
+				active = hash
+			}
+			if active != "" && old != "" {
+				pair := [2]string{old, active}
+				if old != active && !slices.Contains(pairs, pair) {
+					pairs = append(pairs, pair)
+				}
+				break
 			}
 		}
 	}
 	return pairs
-}
-
-func sectionBlocks(content, title string) []string {
-	header := regexp.MustCompile(`(?m)^\[TextureOverride` + regexp.QuoteMeta(title) + `\]`)
-	var blocks []string
-	for _, m := range header.FindAllStringIndex(content, -1) {
-		body := content[m[1]:]
-		if next := strings.Index(body, "\n["); next >= 0 {
-			body = body[:next]
-		}
-		blocks = append(blocks, body)
-	}
-	return blocks
 }
 
 func (ini *hashINI) hasHash(hash string) bool {
@@ -198,8 +187,18 @@ func hasSectionHash(content, title, hash string) bool {
 	if title == "" {
 		return false
 	}
-	re := iniPattern(`(?im)^\s*;?\s*hash\s*=\s*` + regexp.QuoteMeta(hash) + `\s*$`)
-	return slices.ContainsFunc(sectionBlocks(content, title), re.MatchString)
+	doc := modini.ParseString(content)
+	for section := range doc.Sections() {
+		if !strings.EqualFold(section.Name, "TextureOverride"+title) {
+			continue
+		}
+		for _, raw := range doc.Lines[section.Header+1 : section.End] {
+			if value, _ := sectionHash(raw); strings.EqualFold(value, hash) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func (ini *hashINI) renameAnchor(hash, title, body string) string {
@@ -213,19 +212,23 @@ func (ini *hashINI) renameAnchor(hash, title, body string) string {
 		return ""
 	}
 	expected := strings.TrimSpace("hash = " + hash + "\n" + body)
+	doc := modini.ParseString(ini.content)
 	var old string
-	for _, name := range anchor.Titles {
-		for _, candidate := range sectionBlocks(ini.content, name) {
-			if old != "" || strings.TrimSpace(candidate) != expected {
-				return ""
-			}
-			old = name
+	index := -1
+	for section := range doc.Sections() {
+		name, ok := strings.CutPrefix(section.Name, "TextureOverride")
+		if !ok || !slices.Contains(anchor.Titles, name) {
+			continue
 		}
+		candidate := strings.Join(doc.Lines[section.Header+1:section.End], "\n")
+		if index >= 0 || strings.TrimSpace(candidate) != expected {
+			return ""
+		}
+		index, old = section.Header, name
 	}
-	if old != "" {
-		re := regexp.MustCompile(`(?m)^\[TextureOverride` + regexp.QuoteMeta(old) + `\]`)
-		m := re.FindStringIndex(ini.content)
-		ini.content = ini.content[:m[0]] + "[TextureOverride" + title + "]" + ini.content[m[1]:]
+	if index >= 0 {
+		doc.SetLine(index, strings.Replace(doc.Lines[index], "TextureOverride"+old, "TextureOverride"+title, 1))
+		ini.content = doc.String()
 	}
 	return old
 }
@@ -294,18 +297,13 @@ func criticalContent(body string) (string, string) {
 	var lines []string
 	index := "None"
 	for _, line := range splitLines(body) {
-		if strings.HasPrefix(strings.TrimSpace(line), "[") {
+		entry := modini.ParseLine(line)
+		if entry.Kind == modini.Header || strings.EqualFold(entry.Key, "hash") {
 			continue
 		}
-		key, value, ok := strings.Cut(line, "=")
-		if ok {
-			switch strings.ToLower(strings.TrimSpace(key)) {
-			case "hash":
-				continue
-			case "match_first_index":
-				index = strings.TrimSpace(value)
-				continue
-			}
+		if strings.EqualFold(entry.Key, "match_first_index") {
+			index = entry.Value
+			continue
 		}
 		lines = append(lines, line)
 	}
@@ -359,7 +357,7 @@ func (b *hashBlock) runQueuedCommand(command queuedCommand) (executionResult, er
 			body := b.content[m.start:m.end]
 			key := options.captureContent
 			critical, index := criticalContent(body)
-			if indexAssignment.MatchString(body) {
+			if index != "None" {
 				key = options.captureIndexedContent
 				if key != "" {
 					key = key + index + key
@@ -430,10 +428,12 @@ func (b *hashBlock) addIBChecks() executionResult {
 	needed := false
 	for _, m := range sections {
 		body, span := b.content[m.start:m.end], b.content[m.start:m.spanEnd]
-		if !hasRun.MatchString(body) && indexAssignment.MatchString(body) {
-			needed = true
-			if idx := injectAfterIndex.FindStringIndex(span); idx != nil {
-				span = span[:idx[1]] + "run = " + inject + "\n" + span[idx[1]:]
+		if !hasRun.MatchString(body) {
+			doc, section := m.document(b.content)
+			if idx := doc.AssignmentIndex(section, "match_first_index"); idx >= 0 {
+				doc.InsertLines(idx+1, "run = "+inject)
+				span = doc.String() + b.content[m.end:m.spanEnd]
+				needed = true
 			}
 		}
 		out.WriteString(span)
@@ -461,19 +461,18 @@ func referencedResources(content, hash, target string) []string {
 	var visit func(string)
 	visit = func(body string) {
 		for _, line := range splitLines(body) {
-			match := runLine.FindStringSubmatch(line)
-			if match == nil {
+			field, name, ok := modini.AssignmentParts(line)
+			if !ok || name == "" {
 				continue
 			}
-			name := match[2]
 			key := strings.ToLower(name)
-			if strings.EqualFold(match[1], target) {
+			if strings.EqualFold(field, target) {
 				// Duplicate resources would apply the same text edit twice at stale offsets.
 				if !seen[key] {
 					resources = append(resources, name)
 					seen[key] = true
 				}
-			} else if strings.EqualFold(match[1], "run") && !visited[key] {
+			} else if strings.EqualFold(field, "run") && !visited[key] {
 				// Stop command-list cycles at the first repeated list.
 				visited[key] = true
 				if sub, found := firstSection(content, name, false); found {

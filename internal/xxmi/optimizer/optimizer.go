@@ -6,11 +6,16 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"nahida.live/desktop/internal/diskio"
+	"nahida.live/desktop/internal/modini"
+	"nahida.live/desktop/internal/platform"
 )
 
 type Options struct {
@@ -41,12 +46,9 @@ type Report struct {
 }
 
 type iniFile struct {
-	path    string
-	data    []byte
-	lines   []string
-	newline string
-	bom     bool
-	final   bool
+	path string
+	data []byte
+	doc  *modini.Document
 }
 
 func Optimize(ctx context.Context, options Options) (Report, error) {
@@ -64,7 +66,7 @@ func Optimize(ctx context.Context, options Options) (Report, error) {
 	// A file the user may not read, such as one left by an older package under other permissions, would
 	// otherwise block every launch. The game usually runs elevated and may still load it unoptimized.
 	read := func(path string) (iniFile, bool, error) {
-		file, err := readINI(path)
+		file, err := readINI(ctx, path)
 		if !errors.Is(err, fs.ErrPermission) {
 			return file, err == nil, err
 		}
@@ -88,8 +90,8 @@ func Optimize(ctx context.Context, options Options) (Report, error) {
 				librariesComplete = false
 				return err
 			}
-			if namespace := iniNamespace(file); namespace != "" {
-				packagedNamespaces[namespace] = true
+			if namespace, _ := file.doc.Namespace(); namespace != "" {
+				packagedNamespaces[strings.ToLower(namespace)] = true
 			}
 			return nil
 		}); err != nil {
@@ -116,6 +118,9 @@ func Optimize(ctx context.Context, options Options) (Report, error) {
 				modDisables[changes[0].Path] = changes[0]
 				changes = nil
 			}
+			if options.DryRun || len(changes) == 0 || changes[0].Action != "edit-line" {
+				file = iniFile{path: path}
+			}
 			pending = append(pending, pendingINI{file: file, changes: changes})
 			return nil
 		}); err != nil {
@@ -138,7 +143,7 @@ func Optimize(ctx context.Context, options Options) (Report, error) {
 		if options.DryRun {
 			continue
 		}
-		if err := apply(item.file, item.changes, options.Prefix); err != nil {
+		if err := apply(ctx, item.file, item.changes, options.Prefix); err != nil {
 			return Report{}, err
 		}
 		if !librariesComplete {
@@ -272,44 +277,34 @@ func ExcludedININame(name string, exclude []string) bool {
 	return false
 }
 
-func readINI(path string) (iniFile, error) {
-	data, err := os.ReadFile(path)
+func readINI(ctx context.Context, path string) (iniFile, error) {
+	release, err := diskio.Acquire(ctx, path)
 	if err != nil {
 		return iniFile{}, err
 	}
-	if len(data) > 16<<20 {
-		return iniFile{}, fmt.Errorf("INI %q exceeds 16 MiB", path)
+	data, err := readINIBytes(path)
+	release()
+	if err != nil {
+		return iniFile{}, err
 	}
-	file := iniFile{path: path, data: data, newline: "\n", final: bytes.HasSuffix(data, []byte("\n"))}
-	if bytes.HasPrefix(data, []byte{0xef, 0xbb, 0xbf}) {
-		file.bom = true
-		data = data[3:]
-	}
-	if bytes.Contains(data, []byte("\r\n")) {
-		file.newline = "\r\n"
-	}
-	text := strings.TrimSuffix(string(data), "\n")
-	text = strings.TrimSuffix(text, "\r")
-	if text != "" {
-		file.lines = strings.Split(text, file.newline)
-	}
-	return file, nil
+	return iniFile{path: path, data: data, doc: modini.Parse(data)}, nil
 }
 
-// iniNamespace returns the namespace an INI file declares. 3DMigoto honors the declaration
-// only on the first line that is neither blank nor a comment.
-func iniNamespace(file iniFile) string {
-	for _, line := range file.lines {
-		line = strings.ToLower(strings.TrimSpace(line))
-		if line == "" || strings.HasPrefix(line, ";") || strings.HasPrefix(line, "#") {
-			continue
-		}
-		if name, value, ok := strings.Cut(line, "="); ok && strings.TrimSpace(name) == "namespace" {
-			return strings.TrimSpace(value)
-		}
-		return ""
+func readINIBytes(path string) ([]byte, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, err
 	}
-	return ""
+	defer func() { _ = file.Close() }()
+	const limit = 16 << 20
+	data, err := io.ReadAll(io.LimitReader(file, limit+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(data) > limit {
+		return nil, fmt.Errorf("INI %q exceeds 16 MiB", path)
+	}
+	return data, nil
 }
 
 type section struct {
@@ -332,26 +327,28 @@ func inspect(file iniFile, importer, folder string, packagedNamespaces map[strin
 	if !shaderFixes && importer == "EFMI" && name == "vscheck.ini" {
 		return add("disable-file", "unwanted VSCheck file", 0)
 	}
-	if !shaderFixes && packagedNamespaces[iniNamespace(file)] && iniNamespace(file) != "" {
+	if namespace, _ := file.doc.Namespace(); !shaderFixes && namespace != "" &&
+		packagedNamespaces[strings.ToLower(namespace)] {
 		return add("disable-file", "duplicate packaged library namespace", 0)
 	}
 	sections := map[string]*section{}
 	var current *section
 	changes := []Change{}
-	for index, raw := range file.lines {
-		line := strings.ToLower(strings.TrimSpace(raw))
-		if line == "" || strings.HasPrefix(line, ";") || strings.HasPrefix(line, "#") {
+	scope := modini.Scope{Namespace: file.path}
+	for index, raw := range file.doc.Lines {
+		line := modini.ParseLine(raw)
+		if !scope.Accept(line) {
 			continue
 		}
-		if strings.HasPrefix(line, "[") {
+		if line.Kind == modini.Header {
+			name := strings.ToLower(scope.Name)
 			if !shaderFixes {
-				for _, prefix := range []string{"[loader", "[system", "[stereo", "[commandlistunbindallrendertargets"} {
-					if strings.HasPrefix(line, prefix) {
+				for _, prefix := range []string{"loader", "system", "stereo", "commandlistunbindallrendertargets"} {
+					if strings.HasPrefix(name, prefix) {
 						return add("disable-file", "rogue d3dx.ini section", 0)
 					}
 				}
 			}
-			name := strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(line, "["), "]"))
 			current = sections[name]
 			if current == nil {
 				current = &section{name: name}
@@ -359,14 +356,10 @@ func inspect(file iniFile, importer, folder string, packagedNamespaces map[strin
 			}
 			continue
 		}
-		if current == nil {
+		if current == nil || line.Kind != modini.Assignment {
 			continue
 		}
-		key, value, ok := strings.Cut(line, "=")
-		if !ok {
-			continue
-		}
-		key, value = strings.TrimSpace(key), strings.TrimSpace(value)
+		key, value := strings.ToLower(line.Key), strings.ToLower(line.Value)
 		if !shaderFixes && current.name == "include" &&
 			(key == "include_recursive" && value == "mods" || key == "exclude_recursive" && value == "disabled*") {
 			return add("disable-file", "rogue d3dx.ini include", 0)
@@ -421,7 +414,7 @@ func inspect(file iniFile, importer, folder string, packagedNamespaces map[strin
 	return slices.CompactFunc(changes, func(a, b Change) bool { return a.Line == b.Line })
 }
 
-func apply(file iniFile, changes []Change, prefix string) error {
+func apply(ctx context.Context, file iniFile, changes []Change, prefix string) error {
 	if len(changes) == 0 {
 		return nil
 	}
@@ -430,39 +423,56 @@ func apply(file iniFile, changes []Change, prefix string) error {
 	}
 	for _, change := range changes {
 		index := change.Line - 1
-		if index < 0 || index >= len(file.lines) {
+		if index < 0 || index >= len(file.doc.Lines) {
 			return fmt.Errorf("invalid INI line %d", change.Line)
 		}
-		line := file.lines[index]
-		indent := line[:len(line)-len(strings.TrimLeft(line, " \t"))]
+		line := file.doc.Lines[index]
+		indent := modini.LineIndent(line)
 		if change.Reason == "wwmi ib" {
-			file.lines[index] = indent + `$\WWMIv1\enable_ib_callbacks = 1`
+			file.doc.SetLine(index, indent+`$\WWMIv1\enable_ib_callbacks = 1`)
 		} else {
-			file.lines[index] = indent + ";" + strings.TrimSpace(line)
+			file.doc.SetLine(index, indent+";"+strings.TrimSpace(line))
 		}
+	}
+	return modini.SaveWithOptions(ctx, file.path, file.doc.Bytes(), 0o600, platform.AtomicWriteOptions{
+		BeforeReplace: file.backupOriginal,
+	})
+}
+
+func (file iniFile) backupOriginal(_ string) error {
+	// A file may have changed since the mod scan. Replacing a final symlink would also remove the link.
+	entry, err := os.Lstat(file.path)
+	if err != nil {
+		return err
+	}
+	if !entry.Mode().IsRegular() {
+		return fmt.Errorf("cannot replace non-regular INI %q", file.path)
+	}
+	current, err := readINIBytes(file.path)
+	if err != nil {
+		return err
+	}
+	if !bytes.Equal(current, file.data) {
+		return fmt.Errorf("INI %q changed during optimization", file.path)
 	}
 	for index := 0; ; index++ {
 		backup := file.path + ".xxmi_bak"
 		if index > 0 {
 			backup = fmt.Sprintf("%s.%d", backup, index)
 		}
-		if _, err := os.Lstat(backup); errors.Is(err, os.ErrNotExist) {
-			if err := os.WriteFile(backup, file.data, 0o600); err != nil {
-				return err
-			}
-			break
-		} else if err != nil {
+		out, err := os.OpenFile(backup, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+		if errors.Is(err, os.ErrExist) {
+			continue
+		}
+		if err != nil {
 			return err
 		}
+		_, writeErr := out.Write(file.data)
+		if err := errors.Join(writeErr, out.Close()); err != nil {
+			return errors.Join(err, os.Remove(backup))
+		}
+		return nil
 	}
-	result := strings.Join(file.lines, file.newline)
-	if file.final {
-		result += file.newline
-	}
-	if file.bom {
-		result = "\xef\xbb\xbf" + result
-	}
-	return os.WriteFile(file.path, []byte(result), 0o600)
 }
 
 func disablePath(path, prefix string) error {

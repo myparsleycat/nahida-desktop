@@ -21,7 +21,7 @@ func TestWriteArtifactKeepsFileOpenWithoutDeleteSharing(t *testing.T) {
 	writeTestFile(t, path, "old")
 	openWithoutDeleteSharing(t, path)
 
-	if err := writeArtifactIfChanged(path, "new"); err == nil {
+	if err := writeArtifactIfChanged(t.Context(), path, "new"); err == nil {
 		t.Fatal("replacement succeeded while the game holds the artifact")
 	}
 	content, err := os.ReadFile(path)

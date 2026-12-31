@@ -3,6 +3,8 @@ package modelviewer
 import (
 	"slices"
 	"strings"
+
+	"nahida.live/desktop/internal/modini"
 )
 
 type AhaHeadPart string
@@ -20,7 +22,7 @@ func ahaHeadSections(sections []modINISection) map[string]AhaHeadPart {
 			continue
 		}
 		var part AhaHeadPart
-		switch sectionValue(section.Lines, "match_first_index") {
+		switch modini.LastValue(section.Lines, "match_first_index") {
 		case "", "0":
 			part = AhaFace
 		case "15114":

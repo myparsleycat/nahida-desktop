@@ -113,11 +113,11 @@ func (s modelViewerGeometryScan) genshinFaceShaders(folder string) map[string]ge
 		if !strings.EqualFold(section.Header, "CustomShader") {
 			continue
 		}
-		output := modelViewerResourceToken(modelViewerSectionValue(section, "cs-u1"))
-		if output == "" || !strings.EqualFold(modelViewerSectionValue(section, "Resource"+output), "copy cs-u1") {
+		output := modelViewerResourceToken(section.Value("cs-u1"))
+		if output == "" || !strings.EqualFold(section.Value("Resource"+output), "copy cs-u1") {
 			continue
 		}
-		dispatch := strings.Split(modelViewerSectionValue(section, "dispatch"), ",")
+		dispatch := strings.Split(section.Value("dispatch"), ",")
 		if len(dispatch) != 3 || strings.TrimSpace(dispatch[1]) != "1" || strings.TrimSpace(dispatch[2]) != "1" {
 			continue
 		}
@@ -129,7 +129,7 @@ func (s modelViewerGeometryScan) genshinFaceShaders(folder string) map[string]ge
 			s.paths.source,
 			folder,
 			s.iniDir,
-			modelViewerSectionValue(section, "cs"),
+			section.Value("cs"),
 		)
 		if !ok || !modelViewerShaderContainsAll(compactModelViewerShader(source), []string{
 			"structvb0{float3position;float3normal;float4tangent;}",
@@ -146,8 +146,8 @@ func (s modelViewerGeometryScan) genshinFaceShaders(folder string) map[string]ge
 		shaders[modelViewerNormalizeKey(section.Header+section.Name)] = genshinFaceShader{
 			output: modelViewerNormalizeKey(output),
 			inputs: genshinFaceInputs{
-				base:  modelViewerNormalizeKey(modelViewerResourceToken(modelViewerSectionValue(section, "cs-t0"))),
-				key:   modelViewerNormalizeKey(modelViewerResourceToken(modelViewerSectionValue(section, "cs-t1"))),
+				base:  modelViewerNormalizeKey(modelViewerResourceToken(section.Value("cs-t0"))),
+				key:   modelViewerNormalizeKey(modelViewerResourceToken(section.Value("cs-t1"))),
 				count: count,
 			},
 		}
@@ -179,7 +179,7 @@ func (p *modelViewerPreparedGeometry) genshinFaceMorphs(folder string) []Genshin
 			form = path.Dir(form)
 		}
 		for _, section := range scan.sections {
-			if !strings.EqualFold(section.Header, "TextureOverride") || modelViewerSectionValue(section, "hash") == "" {
+			if !strings.EqualFold(section.Header, "TextureOverride") || section.Value("hash") == "" {
 				continue
 			}
 			state, _, err := roots.scan(section, nil)

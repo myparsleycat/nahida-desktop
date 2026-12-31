@@ -9,11 +9,11 @@ import (
 	"regexp"
 	"strings"
 
-	"nahida.live/desktop/internal/platform"
+	"nahida.live/desktop/internal/modini"
 )
 
 type classicEntry struct {
-	control bool
+	control modini.ControlWord
 	key     string
 	value   string
 	raw     string
@@ -83,7 +83,7 @@ func (m *Mod) executeClassicMerge(
 	if len(sources) < 2 {
 		return "", errors.New("CLASSIC_MERGE_NEEDS_TWO_INIS")
 	}
-	if err := writeClassicMergedINI(container, sources, node.ForwardKey, node.BackKey, created); err != nil {
+	if err := writeClassicMergedINI(ctx, container, sources, node.ForwardKey, node.BackKey, created); err != nil {
 		return "", err
 	}
 	if request.Placement == "new_folder" {
@@ -102,6 +102,7 @@ type classicSource struct {
 }
 
 func writeClassicMergedINI(
+	ctx context.Context,
 	outputDir string,
 	sources []classicSource,
 	forwardKey, backKey string,
@@ -109,7 +110,7 @@ func writeClassicMergedINI(
 ) error {
 	sections := []classicSection{}
 	for _, source := range sources {
-		raw, err := os.ReadFile(source.path)
+		raw, err := modini.Read(ctx, source.path)
 		if err != nil {
 			return err
 		}
@@ -205,10 +206,7 @@ func writeClassicMergedINI(
 		strings.Join(paths, ", "), forwardKey, backLine, strings.Join(values, ","),
 		present, strings.Join(overrides, "\n"), strings.Join(commands, "\n"), strings.Join(resources, "\n"))
 	output := filepath.Join(outputDir, "merged.ini")
-	if err := recordMergeWrite(output, created); err != nil {
-		return err
-	}
-	if err := platform.WriteFileAtomic(output, []byte(content), 0o644); err != nil {
+	if err := saveMergeINI(ctx, output, []byte(content), created); err != nil {
 		return err
 	}
 	for _, source := range sources {
@@ -233,11 +231,16 @@ func parseClassicSections(text, location string, groupIndex int) []classicSectio
 	}
 	result := []classicSection{}
 	current := -1
-	text = strings.TrimPrefix(text, "\ufeff")
-	for _, raw := range strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n") {
-		trimmed := strings.TrimSpace(raw)
-		if strings.HasPrefix(trimmed, "[") && strings.HasSuffix(trimmed, "]") {
-			name := strings.TrimSpace(trimmed[1 : len(trimmed)-1])
+	scope := modini.Scope{Namespace: location}
+	for _, line := range modini.Entries(text) {
+		if !scope.Accept(line) {
+			if line.Kind == modini.Header {
+				current = -1
+			}
+			continue
+		}
+		if line.Kind == modini.Header {
+			name := line.Name
 			lower := strings.ToLower(name)
 			current = -1
 			for _, header := range recognized {
@@ -258,18 +261,13 @@ func parseClassicSections(text, location string, groupIndex int) []classicSectio
 		if current < 0 {
 			continue
 		}
-		if strings.HasPrefix(strings.TrimLeft(raw, " \t"), ";") {
+		if word, _ := modini.Control(line.Text); word != modini.ControlNone {
+			result[current].entries = append(result[current].entries, classicEntry{control: word, raw: line.Text})
 			continue
 		}
-		if isControlFlowLine(trimmed) {
-			result[current].entries = append(result[current].entries, classicEntry{control: true, raw: trimmed})
-			continue
-		}
-		if at := strings.IndexByte(raw, '='); at >= 0 {
-			key, value := strings.TrimSpace(raw[:at]), strings.TrimSpace(raw[at+1:])
-			if !strings.Contains(key, "CharacterIB") && !strings.Contains(key, "ResourceRef") {
-				result[current].entries = append(result[current].entries, classicEntry{key: key, value: value})
-			}
+		if line.Kind == modini.Assignment && !strings.Contains(line.Key, "CharacterIB") &&
+			!strings.Contains(line.Key, "ResourceRef") {
+			result[current].entries = append(result[current].entries, classicEntry{key: line.Key, value: line.Value})
 		}
 	}
 	return result
@@ -288,7 +286,7 @@ func buildClassicOverride(section classicSection, name, commandName string, setA
 	preserve := map[string]bool{"allow_duplicate_hash": true, "filter_index": true, "match_priority": true,
 		"cull": true, "topology": true, "override_vertex_count": true, "override_byte_stride": true}
 	for _, entry := range section.entries {
-		if !entry.control && preserve[strings.ToLower(entry.key)] {
+		if entry.control == modini.ControlNone && preserve[strings.ToLower(entry.key)] {
 			lines = append(lines, entry.key+" = "+entry.value)
 		}
 	}
@@ -304,7 +302,7 @@ func buildClassicOverride(section classicSection, name, commandName string, setA
 func buildClassicResource(section classicSection, outputDir string) string {
 	lines := []string{fmt.Sprintf("[%s%s.%d]", section.header, section.name, section.groupIndex)}
 	for _, entry := range section.entries {
-		if entry.control {
+		if entry.control != modini.ControlNone {
 			continue
 		}
 		value := entry.value
@@ -332,18 +330,12 @@ func buildClassicCommandList(name string, group []classicSection) string {
 		lines = append(lines, fmt.Sprintf("%s $swapvar == %d", branch, section.groupIndex))
 		indent := 1
 		for _, entry := range section.entries {
-			if entry.control {
-				lower := strings.ToLower(entry.raw)
-				if lower == "endif" {
+			if entry.control != modini.ControlNone {
+				if entry.control != modini.ControlIf {
 					indent = max(1, indent-1)
-				} else if strings.HasPrefix(lower, "else") || strings.HasPrefix(lower, "elif") {
-					indent = max(1, indent-1)
-					lines = append(lines, strings.Repeat("\t", indent)+entry.raw)
-					indent++
-					continue
 				}
 				lines = append(lines, strings.Repeat("\t", indent)+entry.raw)
-				if strings.HasPrefix(lower, "if") {
+				if entry.control != modini.ControlEndif {
 					indent++
 				}
 				continue
@@ -363,7 +355,7 @@ func buildClassicCommandList(name string, group []classicSection) string {
 
 func classicEntryValue(section classicSection, key string) string {
 	for _, entry := range section.entries {
-		if !entry.control && strings.EqualFold(entry.key, key) {
+		if entry.control == modini.ControlNone && strings.EqualFold(entry.key, key) {
 			return entry.value
 		}
 	}
@@ -379,13 +371,6 @@ func classicEntryValueDefault(section classicSection, key, fallback string) stri
 
 func classicHasEntry(section classicSection, key string) bool {
 	return classicEntryValue(section, key) != ""
-}
-
-func isControlFlowLine(line string) bool {
-	lower := strings.ToLower(strings.TrimSpace(line))
-	return strings.HasPrefix(lower, "if ") || strings.HasPrefix(lower, "if\t") ||
-		strings.HasPrefix(lower, "else if") || strings.HasPrefix(lower, "elif") ||
-		lower == "else" || lower == "endif"
 }
 
 var (

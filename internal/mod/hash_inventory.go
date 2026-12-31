@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"nahida.live/desktop/internal/diskio"
+	"nahida.live/desktop/internal/modini"
 	"nahida.live/desktop/internal/platform"
 )
 
@@ -115,16 +116,17 @@ func readOverrideHashes(ctx context.Context, card string) ([]string, error) {
 		if bytesLeft < 0 {
 			return errors.New("MOD_LIMIT: more than 16 MiB of INI data")
 		}
-		for _, section := range parseMergeINI(strings.TrimPrefix(string(raw), "\ufeff")).sections {
-			n := strings.ToLower(section.name)
+		doc := modini.Parse(raw)
+		for section := range doc.Sections() {
+			n := strings.ToLower(section.Name)
 			size := 8
 			if strings.HasPrefix(n, "shaderoverride") {
 				size = 16
 			} else if !strings.HasPrefix(n, "textureoverride") {
 				continue
 			}
-			value, _, _ := strings.Cut(mergeINISectionValues(section)["hash"], ";")
-			value = strings.TrimPrefix(strings.ToLower(strings.TrimSpace(value)), "0x")
+			hash, _ := doc.Value(section, "hash")
+			value := strings.TrimPrefix(strings.ToLower(modini.WithoutInlineComment(hash)), "0x")
 			if _, err := strconv.ParseUint(value, 16, 64); err == nil && len(value) == size {
 				hashes = append(hashes, value)
 			}
