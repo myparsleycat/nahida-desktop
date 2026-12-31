@@ -535,27 +535,35 @@ func (p *liveWallpaperTool) transformFields(s *Shell, index int) *fairy.El {
 		if *draft != nil {
 			text = **draft
 		}
-		commit := func() {
+		commit := func() bool {
 			if *draft == nil {
-				return
+				return true
 			}
 			input := strings.TrimSpace(**draft)
 			*draft = nil
-			if input == display || p.busy || p.drag != nil || scene.NeedsConversion() || index >= len(scene.Layers) {
-				return
+			if p.busy || p.drag != nil || scene.NeedsConversion() || index >= len(scene.Layers) {
+				return false
+			}
+			if input == display {
+				return true
 			}
 			next, err := strconv.ParseFloat(input, 64)
 			if err != nil || !(next >= lo && next <= hi) {
 				showWallpaperNumberRange(s, name, lo, hi)
-				return
+				return false
 			}
 			if next != value {
 				p.remember()
 				change(&scene.Layers[index], next)
 			}
+			return true
 		}
 		return kit.TextField(text, func(text string) { *draft = &text }, kit.Small, kit.InputKey(key), kit.Label(name),
-			kit.Disabled(p.busy || p.drag != nil)).OnBlur(commit).OnSubmit(func(string) { commit() }).
+			kit.Disabled(p.busy || p.drag != nil)).OnBlur(func() { commit() }).OnSubmit(func(string) { commit() }).
+			OnKey(func(k keyboard.KeyEvent) bool {
+				// Let a valid edit reach the window's save shortcut.
+				return k.Is('S', keyboard.ModCtrl) && !k.Repeat && !commit()
+			}).
 			Grow(1).MinW(0)
 	}
 	position, rotation := T(wallpaperText+"position"), T(wallpaperText+"rotation")

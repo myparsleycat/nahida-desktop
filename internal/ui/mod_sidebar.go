@@ -686,6 +686,16 @@ func folderSectionEl(row folderRow, toggle func()) *fairy.El {
 		Expanded(!row.shut).OnClick(toggle)
 }
 
+func (it folderItem) expandButton() *fairy.El {
+	icon := lucide.ChevronRight
+	label := T("page.mod.character-sidebar.expand-subgroups")
+	if it.expanded {
+		icon = lucide.ChevronDown
+		label = T("page.mod.character-sidebar.collapse-subgroups")
+	}
+	return kit.IconButton(icon, it.expand, kit.Ghost, kit.XS, kit.Tooltip(label)).Label(label).Checked(it.expanded)
+}
+
 func (s *App) folderRowEl(row folderRow, it folderItem) *fairy.El {
 	t := kit.T()
 	g := row.group
@@ -713,19 +723,11 @@ func (s *App) folderRowEl(row folderRow, it folderItem) *fairy.El {
 	if row.depth > 0 {
 		indent = float32(row.depth*16 + 8)
 	}
-	item := fairy.Row(avatar, name, count)
+	item := fairy.Row()
 	if it.expand != nil {
-		icon := lucide.ChevronRight
-		expandLabel := T("page.mod.character-sidebar.expand-subgroups")
-		if it.expanded {
-			icon = lucide.ChevronDown
-			expandLabel = T("page.mod.character-sidebar.collapse-subgroups")
-		}
-		item = fairy.Row(kit.IconButton(icon, it.expand, kit.Ghost, kit.XS, kit.Tooltip(expandLabel)).
-			Label(expandLabel).Checked(it.expanded),
-			avatar, name, count)
+		item.Child(it.expandButton())
 	}
-	item.Key(row.rowKey()).H(folderRowHeight).WFull().
+	item.Child(avatar, name, count).Key(row.rowKey()).H(folderRowHeight).WFull().
 		PadEdges(8, 16, 8, indent).Gap(12).Align(fairy.Center).HoverFill(hoverFill(t)).Animate(motion.Fast).
 		Cursor(fairy.CursorPointer).Focusable().Selected(it.selected).Expanded(it.expanded).Label(g.Name).
 		OnClick(it.onClick)

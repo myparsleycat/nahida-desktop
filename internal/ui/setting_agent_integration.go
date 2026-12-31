@@ -11,6 +11,7 @@ import (
 
 	"nahida.live/desktop/internal/agent/integration"
 	"nahida.live/desktop/internal/gamemcp"
+	"nahida.live/desktop/internal/platform"
 )
 
 type integrationSettings struct {
@@ -243,38 +244,20 @@ func (s *Shell) integrationSettings() *fairy.El {
 				Icon:     lucide.FolderOpen,
 				Disabled: g.busy,
 				OnClick: func() {
-					pickProject := func() {
-						g.busy = true
-						go func() {
-							result, err := s.deps.Dialog.SelectDirectory("xxmi-agent-project")
-							fairy.Go(func() {
-								g.busy = false
-								if err != nil {
-									s.agentFailed(err)
-								} else if !result.Canceled {
-									s.inspectIntegration(
-										integration.Location{Client: loc.Client, Project: result.FilePath},
-									)
-								}
-							})
-						}()
-					}
-					if !g.dirty() {
-						pickProject()
-						return
-					}
-					s.confirms.enqueue(Confirmation{
-						Title:        T("shell.unsaved_leave_title"),
-						Description:  T("shell.unsaved_leave_description"),
-						ConfirmLabel: T("shell.unsaved_leave_confirm"),
-						Danger:       true,
-						OnResult: func(confirmed bool) {
-							if confirmed {
-								g.discard()
-								pickProject()
+					g.busy = true
+					go func() {
+						result, err := s.deps.Dialog.SelectDirectory("xxmi-agent-project")
+						fairy.Go(func() {
+							g.busy = false
+							if err != nil {
+								s.agentFailed(err)
+							} else if !result.Canceled && result.FilePath != "" && !platform.SamePathFold(result.FilePath, loc.Project) {
+								s.switchIntegrationLocation(
+									integration.Location{Client: loc.Client, Project: result.FilePath},
+								)
 							}
-						},
-					})
+						})
+					}()
 				},
 			},
 		)

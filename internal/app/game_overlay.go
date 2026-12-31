@@ -514,6 +514,7 @@ func (o *gameOverlay) begin(state gamelink.State, surface gamelink.OverlaySurfac
 		Zoom:     o.zoom,
 		Font:     o.opts.Font,
 		View:     s.view.View,
+		OnKey:    s.view.OnKey,
 		OnClose:  func() bool { return s.closing },
 		OnFrame:  func(f fairy.Frame) { o.frame(s, f) },
 		OnCursor: func(c fairy.Cursor) { s.out.setCursor(overlayCursor(c)) },

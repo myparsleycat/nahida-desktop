@@ -499,12 +499,11 @@ func (s *Shell) optiScalerPage() *fairy.El {
 			),
 		),
 	)
-	body := xxmiBody(groups...)
+	host := fairy.Box(xxmiBody(groups...)).Grow(1).MinH(0).WFull()
 	if e.draft == nil {
-		return body
+		return host
 	}
 	t := kit.T()
-	host := fairy.Box(body).Grow(1).MinH(0).WFull()
 	noticeText := T("page.setting.xxmi.builtin.unsavedChanges")
 	if !valid {
 		noticeText = T(optiPrefix + "invalid")

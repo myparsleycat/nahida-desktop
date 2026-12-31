@@ -408,7 +408,7 @@ func (s *Shell) modBody(cx *fairy.Cx) *fairy.El {
 	s.pruneModCardShown(m.listing)
 	mods := s.filteredMods()
 	if len(mods) == 0 {
-		if strings.TrimSpace(m.search) != "" {
+		if m.search != "" {
 			return fairy.Col(
 				fairy.Text(T("page.mod.no_results")).FontSize(14).LineHeight(20).Color(t.MutedForeground).
 					TextAlign(fairy.TextCenter),

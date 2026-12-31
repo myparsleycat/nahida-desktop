@@ -127,7 +127,7 @@ func (s *Shell) leaveImporterPage(proceed func()) bool {
 	if p.key == "" || x.page != p.key {
 		return false
 	}
-	dirtyConfig := !p.saving && p.dirty(keyed(x.configs, p.key))
+	dirtyConfig := p.dirty(keyed(x.configs, p.key))
 	dirtyRuntimes := s.hasUnsavedRuntimeSettings(p)
 	if !dirtyConfig && !dirtyRuntimes {
 		return false

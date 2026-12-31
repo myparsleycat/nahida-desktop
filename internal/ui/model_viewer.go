@@ -1562,7 +1562,8 @@ func (v *ModelViewer) content(cx *fairy.Cx, t kit.Theme, header *fairy.El) *fair
 			OnClick(func() { v.pickAt(v.pressAt[0], v.pressAt[1]) })
 	}
 
-	viewport := fairy.Box(surface).Grow(1).MinH(320).MinW(0).Radius(6).Clip().Focusable().OnKey(v.viewportKey)
+	surface.Focusable().OnKey(v.viewportKey)
+	viewport := fairy.Box(surface).Grow(1).MinH(320).MinW(0).Radius(6).Clip()
 	var bar *fairy.El
 	if scene != nil && !v.loading {
 		viewport.Child(viewerAxisGizmo("model-viewer.axis", v.camera, t.Foreground, &v.axisHover, v.viewAlong))

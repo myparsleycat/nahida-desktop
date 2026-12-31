@@ -617,7 +617,7 @@ func clickDriveItem(v *driveView, items []driveItem, index int, mods keyboard.Mo
 
 func (s *Shell) moveDriveSelection(v *driveView, items []driveItem, index int, mods keyboard.Mods) {
 	clickDriveItem(v, items, index, mods)
-	if s.win != nil && !s.drive.grid {
+	if s.win != nil {
 		s.win.ScrollToRow(driveListKey+v.listed, index)
 	}
 }
@@ -1181,10 +1181,12 @@ func (s *Shell) driveKey(v *driveView, k keyboard.KeyEvent) bool {
 			}
 		}
 	case k.Is(keyboard.KeySpace, 0):
-		if len(v.selected) == 1 && current >= 0 && items[current].hasPreview() {
-			picked := items[current]
-			s.drive.preview = &picked
+		if s.win != nil && !s.win.Focused(driveAreaKey) || len(v.selected) != 1 || current < 0 ||
+			!items[current].hasPreview() {
+			return false
 		}
+		picked := items[current]
+		s.drive.preview = &picked
 	case k.Is(keyboard.KeyDelete, 0):
 		if selected := v.selectedItems(items); len(selected) > 0 {
 			s.deleteDriveItems(v, selected)

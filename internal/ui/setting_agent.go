@@ -226,6 +226,7 @@ func (sec *agentSettingsSection) discardProvider() {
 	restored := *sec.saved
 	restored.Headers = slices.Clone(sec.saved.Headers)
 	sec.settings = &restored
+	sec.customDraft = nil
 	sec.headers = agentHeaderDrafts(restored.Headers)
 	sec.apiKey, sec.apiKeyAction = "", "keep"
 	sec.authMode = "key"

@@ -171,7 +171,7 @@ func (s *Shell) agentEvent(update agent.AgentStreamEvent) {
 	case update.Type == "status" || update.Type == "error":
 		status := agentPayloadString(update.Payload, "status")
 		if update.Type == "status" && status == "running" {
-			a.runID = update.RunID
+			a.runID, a.cancelling = update.RunID, false
 		}
 		if update.Type == "error" || status == "completed" || status == "cancelled" {
 			if a.ended == nil {
@@ -879,14 +879,14 @@ func (s *Shell) pasteAgentImage(draft *agentDraft) bool {
 	return true
 }
 
-func (s *Shell) copyAgentText(key, text string) {
+func (s *Shell) copyAgentText(key, text string) bool {
 	if text == "" {
-		return
+		return false
 	}
 	if !clipboard.SetText(text) {
 		s.toasts.Show(kit.ToastError, T(lo.Ternary(key == "hunting", "page.agent.hunting_copy_failed",
 			"page.agent.copy_failed")), "")
-		return
+		return false
 	}
 	s.agent.copied = key
 	time.AfterFunc(1500*time.Millisecond, func() {
@@ -896,6 +896,7 @@ func (s *Shell) copyAgentText(key, text string) {
 			}
 		})
 	})
+	return true
 }
 
 // openAgentLink opens a web or mail link of an assistant message in the browser; other schemes are ignored.

@@ -162,6 +162,9 @@ func (s *App) folderCellEl(row folderRow, size float32, it folderItem) *fairy.El
 			Color(t.MutedForeground).Shadow(0, 1, 2, 0, shadowColor(t)), 4)
 	}
 	square := fairy.Box(preview).Size(size-8, size-8).Radius(8).Fill(t.Muted).Clip()
+	if it.expand != nil {
+		square.Child(it.expandButton().Absolute().Top(6).Right(6).Fill(t.Background.Alpha(0.85)))
+	}
 	if row.depth == 0 && row.parentName != "" {
 		square.Child(badge(row.parentName).Absolute().Top(6).Left(6).MaxW(size - 8 - 44))
 	}

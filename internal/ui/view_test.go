@@ -151,6 +151,35 @@ func TestNavigationGuardsUnsavedChanges(t *testing.T) {
 		confirm.OnResult(confirmed)
 	}
 
+	t.Run("XXMI save in progress guards page switch", func(t *testing.T) {
+		t.Parallel()
+		s := (&App{deps: Deps{Events: NewEvents()}}).NewShell()
+		p := &s.xxmi.importer
+		s.xxmi.page, p.key, p.saving = "GIMI", "GIMI", true
+		p.d3dx = map[string]string{"Rendering.hunting": "1"}
+		s.openXXMIPage("WWMI")
+		answerConfirm(t, s, false)
+		p.saving = false
+		if s.xxmi.page != "GIMI" || p.d3dx["Rendering.hunting"] != "1" {
+			t.Fatal("cancelled navigation lost the pending importer edit")
+		}
+	})
+
+	t.Run("discard custom provider before switching back", func(t *testing.T) {
+		t.Parallel()
+		s := &Shell{}
+		sec := &s.settings.agent
+		sec.catalog = &agent.AgentProviderCatalogView{Providers: []agent.AgentProviderView{{ID: "openai"}}}
+		sec.setSaved(agent.AgentSettingsView{Provider: "openai", Model: "saved"})
+		sec.settings = &agent.AgentSettingsView{Provider: "custom", Model: "discarded"}
+		s.selectAgentProvider("openai")
+		sec.discardProvider()
+		s.selectAgentProvider("custom")
+		if sec.settings.Model != "saved" {
+			t.Fatalf("custom model after discard = %q", sec.settings.Model)
+		}
+	})
+
 	t.Run("XXMI mod runtime drafts guard page switch", func(t *testing.T) {
 		t.Parallel()
 		a := &App{deps: Deps{Events: NewEvents()}}

@@ -472,8 +472,9 @@ func (s *Shell) agentEntryView(entry agentEntry, key string, canRetry bool) *fai
 			markdown := kit.Markdown(entry.Text, kit.MarkdownOptions{
 				OnLink: s.openAgentLink,
 				OnCopy: func(code string) {
-					s.copyAgentText(key+":code", code)
-					s.toasts.Show(kit.ToastSuccess, T("page.agent.copied"), "")
+					if s.copyAgentText(key+":code", code) {
+						s.toasts.Show(kit.ToastSuccess, T("page.agent.copied"), "")
+					}
 				},
 				Images:     s.agentMarkdownImage,
 				Selectable: true,

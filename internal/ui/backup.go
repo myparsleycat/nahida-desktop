@@ -534,11 +534,10 @@ func (s *Shell) backupScheduleCard() *fairy.El {
 	}
 	nameControl := fairy.Col(
 		kit.TextField(name, func(text string) {
+			b.nameDraft, b.nameErr = &text, ""
 			if len([]rune(text)) > 80 {
 				b.nameErr = T(prefix+"device_name.max_length_error", "max", 80)
-				return
 			}
-			b.nameDraft, b.nameErr = &text, ""
 		}, kit.Label(T(prefix+"device_name.title")), kit.Invalid(b.nameErr != "")).Key("backup.device").W(224).
 			Grow(0).OnBlur(saveName).OnSubmit(func(string) { saveName() }),
 	).Gap(4).Align(fairy.End)

@@ -151,6 +151,11 @@ func TestDriveKeySelectsFilteredItemsAndPreservesClipboard(t *testing.T) {
 		t.Fatalf("Space preview = %+v, want item 1", s.drive.preview)
 	}
 	s.drive.preview = nil
+	v.search = ""
+	clickDriveItem(v, s.driveDisplay(v), 1, 0)
+	if s.driveKey(v, keyboard.KeyEvent{Key: keyboard.KeySpace}) {
+		t.Fatal("Space was consumed for an item with no preview")
+	}
 
 	s.setDriveClipboard([]driveItem{v.listing.children[0]}, false)
 	if !s.driveKey(v, keyboard.KeyEvent{Key: keyboard.KeyEscape}) {

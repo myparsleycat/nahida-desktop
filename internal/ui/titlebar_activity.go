@@ -695,7 +695,7 @@ func (s *Shell) activityOverflowBadge(hidden []titlebarActivity, navigates bool)
 		}
 		list.Child(row)
 	}
-	panel := fairy.Col(list).W(280).Pad(8).Radius(12).Border(1, t.Border).
+	panel := fairy.Col(list).W(280).ScrollY().Pad(8).Radius(12).Border(1, t.Border).
 		Shadow(0, 8, 24, 0, shadowColor(t)).Label(label)
 	glass(panel, opacity(t.Popover, t.SurfaceAlpha), t.Card, t.SurfaceBlur)
 	return badge.Popover(panel, fairy.PopoverOptions{

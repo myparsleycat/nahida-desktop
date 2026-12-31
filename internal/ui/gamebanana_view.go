@@ -34,7 +34,7 @@ func (s *Shell) gameBananaPage(cx *fairy.Cx) *fairy.El {
 	s.saveGameBananaView()
 
 	showSidebar := s.gbShowSidebar()
-	header := fairy.Col(s.gbToolbar(narrow && showSidebar)).WFull().Pad(8).BorderEdges(0, 0, 1, 0, t.Border).Shrink(0)
+	header := fairy.Col(s.gbToolbar(narrow, showSidebar)).WFull().Pad(8).BorderEdges(0, 0, 1, 0, t.Border).Shrink(0)
 	if g.modURLOpen {
 		header.Child(s.gbModURLForm())
 	}
@@ -179,7 +179,7 @@ func gbGameDisplayName(key string) string {
 	}
 }
 
-func (s *Shell) gbToolbar(sidebarToggle bool) *fairy.El {
+func (s *Shell) gbToolbar(narrow, showSidebar bool) *fairy.El {
 	t := kit.T()
 	g := &s.gameBanana
 	left := fairy.Row().Gap(12).Align(fairy.Center).Grow(1).MinW(0)
@@ -206,7 +206,7 @@ func (s *Shell) gbToolbar(sidebarToggle bool) *fairy.El {
 		Cursor(fairy.CursorPointer).Role(fairy.RoleButton).Label(T("page.gamebanana.game_menu") + ": " + gameLabel).
 		Shrink(0)
 	left.Child(kit.DropdownMenu("gamebanana.game", trigger, items))
-	left.Child(s.gbBreadcrumbBar())
+	left.Child(s.gbBreadcrumbBar().Clip())
 
 	urlTurn := float32(0)
 	if g.modURLOpen {
@@ -225,7 +225,7 @@ func (s *Shell) gbToolbar(sidebarToggle bool) *fairy.El {
 		links.Child(kit.IconButton(lucide.ExternalLink, func() { s.gbOpenExternal(link) }, kit.Small,
 			kit.Tooltip(profileLabel)).Label(profileLabel))
 	}
-	if sidebarToggle {
+	if narrow && showSidebar {
 		panelLabel := T("page.gamebanana.category_panel_title")
 		if g.mod != nil {
 			panelLabel = T("page.gamebanana.files")
@@ -260,6 +260,9 @@ func (s *Shell) gbToolbar(sidebarToggle bool) *fairy.El {
 		links,
 		account,
 	).Gap(12).Align(fairy.Center).Shrink(0)
+	if narrow {
+		return fairy.Col(left.Grow(0).WFull(), right.WFull().Justify(fairy.JustifyBetween)).WFull().Gap(4)
+	}
 	return fairy.Row(left, right).WFull().Gap(12).Align(fairy.Center)
 }
 

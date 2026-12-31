@@ -30,6 +30,7 @@ var feedbackErrorCodes = []string{
 }
 
 type feedbackSection struct {
+	generation   uint64
 	started      bool
 	rules        *feedback.Rules
 	rulesLoading bool
@@ -45,6 +46,7 @@ func (f *feedbackSection) dirty(uploading bool) bool {
 }
 
 func (f *feedbackSection) discard() {
+	f.generation++
 	f.body = ""
 	f.attachments = nil
 	if f.started {
@@ -354,7 +356,7 @@ func (s *Shell) pickFeedbackMod() ([]string, error) {
 
 // addFeedbackPaths attaches what pick returns, leaving out unsupported and empty files with a toast each.
 func (s *Shell) addFeedbackPaths(pick func() ([]string, error)) {
-	const prefix = "page.setting.feedback.error."
+	generation := s.settings.feedback.generation
 	go func() {
 		paths, err := pick()
 		var described []feedback.Attachment
@@ -365,41 +367,32 @@ func (s *Shell) addFeedbackPaths(pick func() ([]string, error)) {
 			err = infra.ReportError(s.deps.Log, err, "Feedback.Describe", infra.Diagnostic{
 				Operation: "feedback.attach", Fields: map[string]any{"paths": paths},
 			})
-			s.toasts.Show(kit.ToastError, err.Error(), "")
-			return
 		}
-		var unsupported, empty []string
-		var accepted []feedback.Attachment
-		for _, item := range described {
-			switch {
-			case item.Kind == feedback.KindUnsupported:
-				unsupported = append(unsupported, item.Name)
-			case item.Kind != feedback.KindMod && item.Size == 0:
-				// An empty file has no bytes to sign an upload for.
-				empty = append(empty, item.Name)
-			default:
-				accepted = append(accepted, item)
-			}
-		}
-		if len(unsupported) > 0 {
-			s.toasts.Show(
-				kit.ToastError,
-				T(prefix+"FEEDBACK_UNSUPPORTED_FILE", "name", strings.Join(unsupported, ", ")),
-				"",
-			)
-		}
-		if len(empty) > 0 {
-			s.toasts.Show(kit.ToastError, T(prefix+"empty_file", "name", strings.Join(empty, ", ")), "")
-		}
-		fairy.Go(func() { s.attachFeedbackFiles(accepted) })
+		fairy.Go(func() { s.attachFeedbackFiles(generation, described, err) })
 	}()
 }
 
-func (s *Shell) attachFeedbackFiles(items []feedback.Attachment) {
+func (s *Shell) attachFeedbackFiles(generation uint64, items []feedback.Attachment, err error) {
 	f := &s.settings.feedback
+	if generation != f.generation {
+		return
+	}
+	if err != nil {
+		s.toasts.Show(kit.ToastError, err.Error(), "")
+		return
+	}
+	const prefix = "page.setting.feedback.error."
+	var unsupported, empty []string
 	blockedMod := false
 	for _, item := range items {
-		if item.Kind == feedback.KindMod && !s.signedIn() {
+		switch {
+		case item.Kind == feedback.KindUnsupported:
+			unsupported = append(unsupported, item.Name)
+			continue
+		case item.Kind != feedback.KindMod && item.Size == 0:
+			empty = append(empty, item.Name)
+			continue
+		case item.Kind == feedback.KindMod && !s.signedIn():
 			blockedMod = true
 			continue
 		}
@@ -408,6 +401,16 @@ func (s *Shell) attachFeedbackFiles(items []feedback.Attachment) {
 		}) {
 			f.attachments = append(f.attachments, item)
 		}
+	}
+	if len(unsupported) > 0 {
+		s.toasts.Show(
+			kit.ToastError,
+			T(prefix+"FEEDBACK_UNSUPPORTED_FILE", "name", strings.Join(unsupported, ", ")),
+			"",
+		)
+	}
+	if len(empty) > 0 {
+		s.toasts.Show(kit.ToastError, T(prefix+"empty_file", "name", strings.Join(empty, ", ")), "")
 	}
 	if blockedMod {
 		s.toasts.Show(kit.ToastError, T("page.setting.feedback.attachments.mod_login_required"), "")
@@ -442,7 +445,9 @@ func (s *Shell) submitFeedback() {
 	app, windowCtx := s.App, s.ctx
 	app.submitReport(request, rules, nil, func(error) {
 		if main := app.main; main != nil && main.ctx == windowCtx {
-			main.settings.feedback.body, main.settings.feedback.attachments = "", nil
+			f := &main.settings.feedback
+			f.generation++
+			f.body, f.attachments = "", nil
 		}
 	})
 }

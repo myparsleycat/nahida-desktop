@@ -380,6 +380,22 @@ func TestWallpaperMotionVisibilityIsLocalToLayer(t *testing.T) {
 	}
 }
 
+func TestWallpaperEditorDistinguishesPlaybackEndFromPause(t *testing.T) {
+	t.Parallel()
+	v := &ModelViewer{scene: &viewerScene{}}
+	v.anim.clipID, v.anim.playing = "once", true
+	clean := v.wallpaperSnapshot("")
+	p := &liveWallpaperTool{editor: v, editorClean: &clean}
+	v.anim.frame, v.anim.playing, v.anim.ended = 5, false, true
+	if p.editorDirty() {
+		t.Fatal("natural playback completion changed the editor")
+	}
+	v.setTrackPlaying(trackMod, false)
+	if !p.editorDirty() {
+		t.Fatal("explicit pause did not change the editor")
+	}
+}
+
 func TestWallpaperSnapshotKeepsArchivedTexturesForMissingCharacter(t *testing.T) {
 	view := ViewerWallpaper{
 		AssetDir:   t.TempDir(),

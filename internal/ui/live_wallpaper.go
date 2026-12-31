@@ -37,6 +37,7 @@ var wallpaperFileFilters = []platform.FileFilter{{
 }}
 
 type liveWallpaperTool struct {
+	sceneGeneration  uint64
 	preset           WallpaperPreset
 	presets          []WallpaperPreset
 	previous         []WallpaperScene
@@ -246,6 +247,7 @@ func (p *liveWallpaperTool) newScene() {
 }
 
 func (p *liveWallpaperTool) open(preset WallpaperPreset) {
+	p.sceneGeneration++
 	p.clean = preset
 	preset.Scene.Layers = slices.Clone(preset.Scene.Layers)
 	p.preset = preset
@@ -513,12 +515,16 @@ func (p *liveWallpaperTool) savePreset(s *Shell) {
 	}
 	host := s.deps.Wallpaper
 	preset := p.preset
+	generation := p.sceneGeneration
 	p.run(s, func(ctx context.Context) (func(), error) {
 		saved, err := host.SavePreset(ctx, preset)
 		return func() {
+			p.upsert(saved)
+			if generation != p.sceneGeneration {
+				return
+			}
 			p.clean, p.preset = saved, saved
 			p.preset.Scene.Layers = slices.Clone(saved.Scene.Layers)
-			p.upsert(saved)
 			s.toasts.Show(kit.ToastSuccess, T(wallpaperText+"saved"), "")
 		}, err
 	})
@@ -571,6 +577,7 @@ func (p *liveWallpaperTool) characterUpdateButton(s *Shell) *fairy.El {
 					return
 				}
 				scene := p.preset.Scene
+				generation := p.sceneGeneration
 				progress := &wallpaperCharacterProgress{total: len(layers)}
 				p.characterUpdate = progress
 				p.run(s, func(ctx context.Context) (func(), error) {
@@ -578,6 +585,9 @@ func (p *liveWallpaperTool) characterUpdateButton(s *Shell) *fairy.El {
 						fairy.Go(func() { progress.completed = completed })
 					})
 					return func() {
+						if generation != p.sceneGeneration {
+							return
+						}
 						p.remember()
 						p.preset.Scene = update.Scene
 						title := T(wallpaperText + "character_update_ready")
@@ -629,9 +639,14 @@ func (p *liveWallpaperTool) presetMenu(s *Shell) *fairy.El {
 			*open = false
 			if preset.ID != p.preset.ID {
 				p.replaceDraft(s, func() {
+					generation := p.sceneGeneration
 					p.run(s, func(ctx context.Context) (func(), error) {
 						opened, err := s.deps.Wallpaper.OpenPreset(ctx, preset.ID)
-						return func() { p.open(opened) }, err
+						return func() {
+							if generation == p.sceneGeneration {
+								p.open(opened)
+							}
+						}, err
 					})
 				})
 			}
@@ -1016,13 +1031,14 @@ func (p *liveWallpaperTool) canvasControls(t *kit.Theme, w, h float32) *fairy.El
 }
 
 func (p *liveWallpaperTool) pickModFolder(s *Shell, replace bool, index int) {
+	generation := p.sceneGeneration
 	p.run(s, func(ctx context.Context) (func(), error) {
 		result, err := s.deps.Dialog.SelectDirectory("wallpaper-mod")
 		if err != nil || result.Canceled {
 			return nil, err
 		}
 		return func() {
-			if s.router.Current() == RouteTools && s.tools.active == toolWallpaper {
+			if generation == p.sceneGeneration && s.router.Current() == RouteTools && s.tools.active == toolWallpaper {
 				if replace {
 					p.replaceLayerMod(s, index, result.FilePath)
 				} else {
@@ -1092,7 +1108,7 @@ func (p *liveWallpaperTool) editLayer(s *Shell, index int, path string) {
 		v.editAppearance.Style.AssetDir = assetDir
 		if p.layerBatch == nil {
 			v.openWallpaperMaker()
-			clean := normalizeWallpaperEditorSnapshot(v.wallpaperSnapshot(""))
+			clean := v.wallpaperEditorSnapshot()
 			p.editorClean = &clean
 		}
 	}
@@ -1170,16 +1186,14 @@ func (p *liveWallpaperTool) editLayer(s *Shell, index int, path string) {
 	v.load()
 }
 
-func normalizeWallpaperEditorSnapshot(w ViewerWallpaper) ViewerWallpaper {
-	if w.Animation != nil && !w.Animation.Paused {
-		anim := *w.Animation
-		anim.Frame = 0
-		w.Animation = &anim
+func (v *ModelViewer) wallpaperEditorSnapshot() ViewerWallpaper {
+	w := v.wallpaperSnapshot("")
+	if w.Animation != nil && (!w.Animation.Paused || v.anim.ended) {
+		w.Animation.Frame, w.Animation.Paused = 0, false
 	}
-	if w.Motion != nil && !w.Motion.Paused {
-		motion := *w.Motion
-		motion.Frame = 0
-		w.Motion = &motion
+	if w.Motion != nil && (!w.Motion.Paused || v.playback(trackMotion).ended) {
+		w.Motion.Frame, w.Motion.Paused = 0, false
+		w.Motion.Wrapped, w.Motion.WrappedFrames = false, 0
 	}
 	return w
 }
@@ -1189,7 +1203,7 @@ func (p *liveWallpaperTool) editorDirty() bool {
 	if v == nil || v.scene == nil || p.editorClean == nil {
 		return false
 	}
-	current := normalizeWallpaperEditorSnapshot(v.wallpaperSnapshot(""))
+	current := v.wallpaperEditorSnapshot()
 	return !reflect.DeepEqual(current, *p.editorClean)
 }
 
@@ -1283,6 +1297,7 @@ func (p *liveWallpaperTool) layerDialog(s *Shell, cx *fairy.Cx) {
 }
 
 func (p *liveWallpaperTool) pickBackground(s *Shell) {
+	generation := p.sceneGeneration
 	p.run(s, func(ctx context.Context) (func(), error) {
 		result, err := s.deps.Dialog.ShowOpenDialog(platform.OpenDialogOptions{
 			Role:       "wallpaper-background",
@@ -1314,6 +1329,9 @@ func (p *liveWallpaperTool) pickBackground(s *Shell) {
 		}
 		img, _, err := infra.DecodeImage(io.LimitReader(file, 128<<20))
 		return func() {
+			if generation != p.sceneGeneration {
+				return
+			}
 			p.remember()
 			p.preset.Scene.Background, p.preset.Scene.ImageAsset, p.preset.Scene.Image = "image", "", img
 		}, err
@@ -1321,6 +1339,7 @@ func (p *liveWallpaperTool) pickBackground(s *Shell) {
 }
 
 func (p *liveWallpaperTool) importPreset(s *Shell, filename string) {
+	generation := p.sceneGeneration
 	p.run(s, func(ctx context.Context) (func(), error) {
 		path := filename
 		open := s.deps.Wallpaper.OpenPresetFile
@@ -1341,7 +1360,9 @@ func (p *liveWallpaperTool) importPreset(s *Shell, filename string) {
 		}
 		return func() {
 			p.upsert(preset)
-			p.open(preset)
+			if generation == p.sceneGeneration {
+				p.open(preset)
+			}
 		}, nil
 	})
 }
