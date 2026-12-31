@@ -111,7 +111,7 @@ func (m dependencyMove) reverse() dependencyMove {
 	return dependencyMove{From: m.To, To: m.From, Identity: m.Identity}
 }
 
-func (m dependencyMove) apply(root *installRoot) error {
+func (m dependencyMove) apply(root *installRoot, inis []dependencyINI) error {
 	if filepath.Dir(m.From) != filepath.Dir(m.To) || m.Identity == "" {
 		return errors.New("invalid dependency rename")
 	}
@@ -125,6 +125,15 @@ func (m dependencyMove) apply(root *installRoot) error {
 	if !new(platform.FS).IsValidWindowsFilename(filepath.Base(m.To)) {
 		return errors.New("invalid dependency destination")
 	}
+	for _, ini := range inis {
+		_, current, err := root.readFile(ini.path)
+		if err != nil {
+			return err
+		}
+		if current.hash != ini.hash {
+			return fmt.Errorf("dependency changed %q", ini.path)
+		}
+	}
 	return platform.MoveNoReplace(filepath.Join(root.path, m.From), filepath.Join(root.path, m.To))
 }
 
@@ -134,10 +143,17 @@ func (s *dependencyState) recover(root *installRoot, path string) error {
 	}
 	// Intent is persisted before the first rename. A crash can leave any prefix applied.
 	for _, move := range slices.Backward(s.Pending) {
-		if id, err := dependencyFileID(root, move.From); err == nil && id == move.Identity {
+		id, fromErr := dependencyFileID(root, move.From)
+		if fromErr == nil && id == move.Identity {
 			continue
 		}
-		if err := move.reverse().apply(root); err != nil {
+		if fromErr != nil && !errors.Is(fromErr, fs.ErrNotExist) {
+			return fromErr
+		}
+		if err := move.reverse().apply(root, nil); err != nil {
+			if errors.Is(fromErr, fs.ErrNotExist) && errors.Is(err, fs.ErrNotExist) {
+				continue
+			}
 			return err
 		}
 	}
@@ -247,7 +263,7 @@ func (s *dependencyState) beginReconcile(
 	}
 	wanted := map[string][]byte{}
 	var disable []dependencyMove
-	disabled := map[string]bool{}
+	disabled := map[string][]dependencyINI{}
 	// Moving a folder would hide disabled files whose original paths are still in the journal.
 	keepDirs := map[string]bool{}
 	for _, copy := range s.Copies {
@@ -266,8 +282,8 @@ func (s *dependencyState) beginReconcile(
 		}
 		blocked := matches.blocked
 		var copies []dependencyMove
-		for _, rel := range matches.paths {
-			if disabled[rel] {
+		for _, rel := range matches.paths() {
+			if disabled[rel] != nil {
 				continue
 			}
 			to := filepath.Join(filepath.Dir(rel), prefix+filepath.Base(rel))
@@ -291,7 +307,7 @@ func (s *dependencyState) beginReconcile(
 		}
 		disable = append(disable, copies...)
 		for _, move := range copies {
-			disabled[move.From] = true
+			disabled[move.From] = matches.inis[move.From]
 			owners := matches.shared[move.From]
 			if len(owners) == 0 {
 				owners = []string{p.ID}
@@ -364,7 +380,7 @@ func (s *dependencyState) beginReconcile(
 		}
 		moves = append(moves, dependencyMove{stage, dependencyFolder, id})
 	}
-	if err := s.begin(ctx, root, path, moves); err != nil {
+	if err := s.begin(ctx, root, path, moves, disabled); err != nil {
 		return *s, err
 	}
 	return next, nil
@@ -499,7 +515,7 @@ func (s *dependencyState) beginRelease(
 	if err != nil {
 		return dependencyState{}, err
 	}
-	return next, s.begin(ctx, root, path, slices.Concat(moves, promote, restore))
+	return next, s.begin(ctx, root, path, slices.Concat(moves, promote, restore), nil)
 }
 
 func (s dependencyState) sharedPromotions(root *installRoot, next *dependencyState) ([]dependencyMove, error) {
@@ -547,7 +563,13 @@ func (s dependencyState) sharedPromotions(root *installRoot, next *dependencySta
 	return moves, nil
 }
 
-func (s *dependencyState) begin(ctx context.Context, root *installRoot, path string, moves []dependencyMove) error {
+func (s *dependencyState) begin(
+	ctx context.Context,
+	root *installRoot,
+	path string,
+	moves []dependencyMove,
+	disabled map[string][]dependencyINI,
+) error {
 	if len(moves) > 0 {
 		s.Pending = moves
 		if err := s.save(path); err != nil {
@@ -558,7 +580,7 @@ func (s *dependencyState) begin(ctx context.Context, root *installRoot, path str
 			if err := ctx.Err(); err != nil {
 				return errors.Join(err, s.recover(root, path))
 			}
-			if err := move.apply(root); err != nil {
+			if err := move.apply(root, disabled[move.From]); err != nil {
 				return errors.Join(err, s.recover(root, path))
 			}
 		}

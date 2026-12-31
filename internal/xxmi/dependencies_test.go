@@ -196,6 +196,21 @@ func TestDependencyLaunchAndRestore(t *testing.T) {
 		}
 		assertFile(t, managed, rabbit)
 	})
+	t.Run("canceled release restores missing dependencies before a folder move", func(t *testing.T) {
+		if err := os.Remove(managed); err != nil {
+			t.Fatal(err)
+		}
+		canceled, cancel := context.WithCancel(ctx)
+		cancel()
+		target := filepath.Join(t.TempDir(), "Mods")
+		if _, err := service.moveImporterMods(canceled, key, cfg, mods, target); !errors.Is(err, context.Canceled) {
+			t.Fatalf("move: %v", err)
+		}
+		assertFile(t, managed, rabbit)
+		if _, err := os.Stat(target); !errors.Is(err, fs.ErrNotExist) {
+			t.Fatalf("move continued after cancellation: %v", err)
+		}
+	})
 	before, err := os.Stat(managed)
 	if err != nil {
 		t.Fatal(err)
@@ -223,6 +238,38 @@ func TestDependencyLaunchAndRestore(t *testing.T) {
 	service.processSnapshot = func(context.Context) (map[string]bool, error) {
 		return map[string]bool{"zenlesszonezero.exe": true}, nil
 	}
+	t.Run("full release checks game before removing exclusions", func(t *testing.T) {
+		if err := service.client.AppState.Upsert(ctx, defenderImporterPrefix+key, cfg.ImporterFolder, ""); err != nil {
+			t.Fatal(err)
+		}
+		remove := service.defender.removeImporter
+		defer func() { service.defender.removeImporter = remove }()
+		cleanupErr := errors.New("cleanup failed")
+		service.defender.removeImporter = func(context.Context, string) error { return cleanupErr }
+		disable := func(ctx context.Context) error { return service.DisableImporter(ctx, key) }
+		for name, run := range map[string]func(context.Context) error{
+			"disable":  disable,
+			"update":   func(ctx context.Context) error { return service.withUpdateRollback(ctx, []string{key}, disable) },
+			"external": func(ctx context.Context) error { return service.SetLauncherMode(ctx, LauncherExternal) },
+			"reset":    service.ResetBuiltinRuntime,
+		} {
+			if err := run(ctx); err == nil || err.Error() != "XXMI_GAME_RUNNING" {
+				t.Errorf("%s: %v", name, err)
+			}
+		}
+
+		running := service.processSnapshot
+		defer func() { service.processSnapshot = running }()
+		service.processSnapshot = snapshot
+		if err := disable(ctx); !errors.Is(err, cleanupErr) {
+			t.Fatalf("disable: %v", err)
+		}
+		assertFile(t, managed, rabbit)
+		assertFile(t, filepath.Join(mods, "My mod", "DISABLED library", "RabbitFX.ini"), legacy)
+		if err := service.client.AppState.Delete(ctx, defenderImporterPrefix+key); err != nil {
+			t.Fatal(err)
+		}
+	})
 	if err := service.SetImporterDependency(ctx, key, "dx12", "katmatcapfx", true); err != nil {
 		t.Fatal(err)
 	}
@@ -458,14 +505,14 @@ func TestDependencyMixedINI(t *testing.T) {
 	pkg := DependencyPackage{ID: "rabbitfx", Name: "RabbitFX"}
 	files := map[string][]byte{filepath.Join(pkg.Name, "RabbitFX.ini"): []byte(lib)}
 	for _, tc := range []struct {
-		name, file, content string
-		blocked             bool
+		name, file, content, disable string
 	}{
-		{"appended character sections", "RabbitFX.ini", merged, true},
-		{"mixed line endings", "RabbitFX.ini", "namespace = RabbitFX\r\n[CommandListRun]\r\nrun = CommandListRun\n[TextureOverrideBody]\nhash = 1234\n", true},
-		{"case insensitive filename", "rabbitfx.ini", lib, false},
-		{"renamed legacy INI", "old.ini", "namespace = RabbitFX\n[CommandListRun]\n[ShaderRegexDiffuse.Pattern]\n", false},
-		{"namespace only", "other.ini", "namespace = RabbitFX\n[Present]\n", true},
+		{"appended character sections", "RabbitFX.ini", merged, ""},
+		{"mixed line endings", "RabbitFX.ini", "namespace = RabbitFX\r\n[CommandListRun]\r\nrun = CommandListRun\n[TextureOverrideBody]\nhash = 1234\n", ""},
+		{"case insensitive filename", "rabbitfx.ini", lib, "bundle"},
+		{"renamed legacy INI", "old.ini", "namespace = RabbitFX\n[CommandListRun]\n[ShaderRegexDiffuse.Pattern]\n", "bundle"},
+		{"individual INI", "RabbitFX.ini", lib, filepath.Join("bundle", "RabbitFX.ini")},
+		{"namespace only", "other.ini", "namespace = RabbitFX\n[Present]\n", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			folder := t.TempDir()
@@ -478,6 +525,9 @@ func TestDependencyMixedINI(t *testing.T) {
 			defer func() { _ = root.Close() }()
 			path := filepath.Join("bundle", tc.file)
 			writeTestFile(t, filepath.Join(mods, path), []byte(tc.content))
+			if tc.disable == path {
+				writeTestFile(t, filepath.Join(mods, "bundle", "other.ini"), []byte("[Present]\n"))
+			}
 			index, err := indexDependencyFiles(map[string]map[string][]byte{pkg.ID: files})
 			if err != nil {
 				t.Fatal(err)
@@ -487,17 +537,31 @@ func TestDependencyMixedINI(t *testing.T) {
 				t.Fatal(err)
 			}
 			matches, err := scan.copies(root, pkg.ID, nil)
-			copies, blocked := matches.paths, matches.blocked
+			copies, blocked := matches.paths(), matches.blocked
 			if err != nil {
 				t.Fatal(err)
 			}
-			if tc.blocked {
+			if tc.disable == "" {
 				if blocked != path || len(copies) != 0 {
 					t.Fatalf("mixed INI was disabled: %v, conflict %q", copies, blocked)
 				}
-			} else if blocked != "" || !slices.Equal(copies, []string{"bundle"}) {
+				return
+			}
+			if blocked != "" || !slices.Equal(copies, []string{tc.disable}) {
 				t.Fatalf("standalone library: %v, conflict %q", copies, blocked)
 			}
+
+			id, err := dependencyFileID(root, tc.disable)
+			if err != nil {
+				t.Fatal(err)
+			}
+			to := filepath.Join(filepath.Dir(tc.disable), "DISABLED "+filepath.Base(tc.disable))
+			move := dependencyMove{tc.disable, to, id}
+			writeTestFile(t, filepath.Join(mods, path), []byte(merged))
+			if err := move.apply(root, matches.inis[tc.disable]); err == nil {
+				t.Fatalf("disabled %s after a character section was added", tc.disable)
+			}
+			assertFile(t, filepath.Join(mods, path), merged)
 		})
 	}
 }
@@ -532,7 +596,7 @@ func TestDependencyRepackedLibrary(t *testing.T) {
 	}
 	defer func() { _ = root.Close() }()
 	matches, err := scan.copies(root, pkg.ID, nil)
-	paths, blocked := matches.paths, matches.blocked
+	paths, blocked := matches.paths(), matches.blocked
 	if err != nil || blocked != "" || !slices.Equal(paths, []string{provider, shader}) {
 		t.Fatalf("expected only the two library INIs, got %v, conflict %q, error %v", paths, blocked, err)
 	}
@@ -554,15 +618,16 @@ func TestDependencyRollbackDoesNotReplaceUserFiles(t *testing.T) {
 	}
 	move := dependencyMove{"library.ini", "DISABLED library.ini", id}
 	path := filepath.Join(t.TempDir(), "record.json")
-	state := dependencyState{Root: dir, Importer: "ZZMI", Pending: []dependencyMove{move}}
+	missing := dependencyMove{From: "gone.ini", To: "DISABLED gone.ini", Identity: "gone"}
+	state := dependencyState{Root: dir, Importer: "ZZMI", Pending: []dependencyMove{move, missing}}
 	if err := state.save(path); err != nil {
 		t.Fatal(err)
 	}
-	if err := move.apply(root); err != nil {
+	if err := move.apply(root, nil); err != nil {
 		t.Fatal(err)
 	}
 	writeTestFile(t, original, []byte("new file"))
-	if err := state.recover(root, path); err == nil {
+	if err := state.recover(root, path); !errors.Is(err, fs.ErrExist) {
 		t.Fatal("expected a restore conflict")
 	}
 	assertFile(t, original, "new file")
@@ -628,7 +693,7 @@ func TestDependencyCompanion(t *testing.T) {
 		t.Fatal(err)
 	}
 	matches, err := scan.copies(root, pkg.ID, nil)
-	paths, blocked := matches.paths, matches.blocked
+	paths, blocked := matches.paths(), matches.blocked
 	if err != nil || blocked != "" || !slices.Equal(paths, []string{renamed, rel}) {
 		t.Errorf("companion copy: %v %s %v", paths, blocked, err)
 	}
@@ -654,7 +719,7 @@ func TestDependencyCompanion(t *testing.T) {
 		t.Errorf("expected only provider locations: %v", prompts)
 	}
 	matches, err = scan.copies(root, pkg.ID, nil)
-	paths, blocked = matches.paths, matches.blocked
+	paths, blocked = matches.paths(), matches.blocked
 	if err != nil || blocked != "" || slices.Contains(paths, consumer) ||
 		!slices.Contains(paths, filepath.Join("library", "extras", "exceptions.ini")) {
 		t.Fatalf("companion detection: %v %s %v", paths, blocked, err)

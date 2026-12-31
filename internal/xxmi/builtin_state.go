@@ -337,17 +337,15 @@ func (x *XXMI) ResetBuiltinRuntime(ctx context.Context) (returnErr error) {
 	}
 	stage = "delete-state"
 	x.defenderMu.Lock()
-	err = x.removeDefenderImporterExclusions(ctx, client)
-	if err == nil {
-		err = x.removeDefenderCacheExclusions(ctx, client, defenderCachePrefix)
-	}
-	if err == nil {
-		err = x.withDependencyChanges(
-			ctx,
-			releases,
-			func() error { return client.XXMIImporters.Reset(ctx, builtinSettingKeys) },
-		)
-	}
+	err = x.withDependencyChanges(ctx, releases, func() error {
+		if err := x.removeDefenderImporterExclusions(ctx, client); err != nil {
+			return err
+		}
+		if err := x.removeDefenderCacheExclusions(ctx, client, defenderCachePrefix); err != nil {
+			return err
+		}
+		return client.XXMIImporters.Reset(ctx, builtinSettingKeys)
+	})
 	x.defenderMu.Unlock()
 	if err != nil {
 		return err

@@ -232,9 +232,6 @@ func (x *XXMI) moveImporterMods(
 		) {
 		return nil, fmt.Errorf("%w: %q", errModFolderTargetNotEmpty, target)
 	}
-	if err := x.releaseDependencies(ctx, key, cfg); err != nil {
-		return nil, err
-	}
 	if hasEnabledDependency(cfg.Dependencies[cfg.DependencyRenderer(key)]) {
 		defer func() {
 			if returnErr != nil {
@@ -248,6 +245,9 @@ func (x *XXMI) moveImporterMods(
 				returnErr = errors.Join(returnErr, restoreErr)
 			}
 		}()
+	}
+	if err := x.releaseDependencies(ctx, key, cfg); err != nil {
+		return nil, err
 	}
 	entries, err = os.ReadDir(mods)
 	if err != nil {

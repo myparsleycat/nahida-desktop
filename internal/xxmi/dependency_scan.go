@@ -230,9 +230,17 @@ func (s dependencyScan) prompts(
 
 type dependencyMatches struct {
 	locations []string
-	paths     []string
+	inis      map[string][]dependencyINI
 	shared    map[string][]string
 	blocked   string
+}
+
+type dependencyINI struct {
+	path, hash string
+}
+
+func (m dependencyMatches) paths() []string {
+	return slices.Sorted(maps.Keys(m.inis))
 }
 
 func (s dependencyScan) copies(root *installRoot, id string, keepDirs map[string]bool) (dependencyMatches, error) {
@@ -242,12 +250,12 @@ func (s dependencyScan) copies(root *installRoot, id string, keepDirs map[string
 		candidates = append(candidates, s.providers[ns]...)
 	}
 	slices.Sort(candidates)
-	dirs := map[string]map[string]bool{}
+	dirs := map[string]map[string]dependencyINI{}
 	anonymous := map[string]bool{}
 	primary := map[string]bool{}
-	var result dependencyMatches
+	result := dependencyMatches{inis: map[string][]dependencyINI{}}
 	for _, rel := range candidates {
-		data, _, err := root.readFile(rel)
+		data, snapshot, err := root.readFile(rel)
 		if errors.Is(err, errInstallReparsePoint) {
 			return dependencyMatches{blocked: rel}, nil
 		}
@@ -284,9 +292,9 @@ func (s dependencyScan) copies(root *installRoot, id string, keepDirs map[string
 			}
 		}
 		if dirs[dir] == nil {
-			dirs[dir] = map[string]bool{}
+			dirs[dir] = map[string]dependencyINI{}
 		}
-		dirs[dir][name] = true
+		dirs[dir][name] = dependencyINI{rel, snapshot.hash}
 		if ns == "" {
 			anonymous[rel] = true
 		}
@@ -306,7 +314,8 @@ func (s dependencyScan) copies(root *installRoot, id string, keepDirs map[string
 				for _, entry := range entries {
 					name := entry.Name()
 					shared := result.shared[filepath.Join(dir, name)] != nil
-					if shared || !matches[name] && !optimizer.ExcludedININame(name, s.patterns) && !lib.isAsset(entry) {
+					_, matched := matches[name]
+					if shared || !matched && !optimizer.ExcludedININame(name, s.patterns) && !lib.isAsset(entry) {
 						standalone = false
 						break
 					}
@@ -318,11 +327,11 @@ func (s dependencyScan) copies(root *installRoot, id string, keepDirs map[string
 			}
 		}
 		if standalone {
-			result.paths = append(result.paths, dir)
+			result.inis[dir] = slices.Collect(maps.Values(matches))
 			continue
 		}
-		for _, name := range slices.Sorted(maps.Keys(matches)) {
-			rel := filepath.Join(dir, name)
+		for _, ini := range matches {
+			rel := ini.path
 			if anonymous[rel] && !primary[dir] {
 				// An anonymous companion has no identity outside its library's directory tree.
 				ancestor := dir
@@ -333,7 +342,7 @@ func (s dependencyScan) copies(root *installRoot, id string, keepDirs map[string
 					continue
 				}
 			}
-			result.paths = append(result.paths, rel)
+			result.inis[rel] = []dependencyINI{ini}
 		}
 	}
 	return result, nil

@@ -364,9 +364,10 @@ func (x *XXMI) releaseDependencies(ctx context.Context, key string, cfg Importer
 }
 
 type dependencyChange struct {
-	key      string
-	previous ImporterConfig
-	keep     map[string]bool
+	key             string
+	previous        ImporterConfig
+	keep            map[string]bool
+	importerChanged bool
 }
 
 func changedDependencies(key string, old, cfg ImporterConfig) *dependencyChange {
@@ -374,9 +375,10 @@ func changedDependencies(key string, old, cfg ImporterConfig) *dependencyChange 
 	if !hasEnabledDependency(old.Dependencies[renderer]) {
 		return nil
 	}
-	if old.Enabled && !cfg.Enabled || !platform.SamePathFold(old.ImporterFolder, cfg.ImporterFolder) ||
-		old.PackageSource != cfg.PackageSource || renderer != cfg.DependencyRenderer(key) {
-		return &dependencyChange{key: key, previous: old}
+	importerChanged := old.Enabled && !cfg.Enabled || !platform.SamePathFold(old.ImporterFolder, cfg.ImporterFolder) ||
+		old.PackageSource != cfg.PackageSource
+	if importerChanged || renderer != cfg.DependencyRenderer(key) {
+		return &dependencyChange{key: key, previous: old, importerChanged: importerChanged}
 	}
 	choices := cfg.Dependencies[renderer]
 	for id, on := range old.Dependencies[renderer] {

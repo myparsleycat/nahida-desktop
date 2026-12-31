@@ -58,6 +58,7 @@ func (s *Shell) dependenciesTab(ic *importerContext) []*fairy.El {
 	compare := s.nameCompare()
 	slices.SortFunc(packages, func(a, b xxmi.DependencyPackage) int { return compare(a.Name, b.Name) })
 	var rows []*fairy.El
+	disabled := s.xxmi.guard.starting[ic.key] || s.xxmi.busy["save-importer:"+ic.key] || !ic.saved.current
 	for _, pkg := range packages {
 		enabled, decided := choices[pkg.ID]
 		status := T(prefix + "undecided")
@@ -75,7 +76,7 @@ func (s *Shell) dependenciesTab(ic *importerContext) []*fairy.El {
 		}
 		rows = append(rows, toggleRow(pkg.Name, status, enabled, func(on bool) {
 			s.setImporterDependency(ic.key, renderer, pkg.ID, on)
-		}, s.xxmi.guard.starting[ic.key] || !ic.saved.current))
+		}, disabled))
 	}
 	header.Child(fairy.Text(T(prefix + "description")).Wrap().FontSize(12).Color(kit.T().MutedForeground))
 	if len(list.Applied) > 0 {

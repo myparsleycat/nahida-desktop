@@ -627,18 +627,10 @@ func (x *XXMI) saveImporterConfig(
 		releases = append(releases, *change)
 	}
 	x.defenderMu.Lock()
-	custom, err := x.customDLLID(ctx, cfg)
-	if err == nil {
-		keepExclusion := cfg.Enabled && cfg.Mode == RuntimeXXMI && custom == ""
-		err = x.reconcileDefenderImporterExclusion(ctx, client, key, cfg, keepExclusion)
-	}
-	if err == nil {
-		err = x.withDependencyChanges(
-			ctx,
-			releases,
-			func() error { return client.XXMIImporters.Upsert(ctx, key, string(data)) },
-		)
-	}
+	err = x.writeImporterConfigs(ctx, releases,
+		func() error { return x.reconcileConfigExclusion(ctx, client, key, cfg) },
+		func() error { return client.XXMIImporters.Upsert(ctx, key, string(data)) },
+	)
 	x.defenderMu.Unlock()
 	if err != nil {
 		return configChanges{}, err
@@ -648,6 +640,36 @@ func (x *XXMI) saveImporterConfig(
 	}
 	x.wakeRunningWatch()
 	return changes, nil
+}
+
+func (x *XXMI) reconcileConfigExclusion(ctx context.Context, client *db.Client, key string, cfg ImporterConfig) error {
+	custom, err := x.customDLLID(ctx, cfg)
+	if err != nil {
+		return err
+	}
+	keep := cfg.Enabled && cfg.Mode == RuntimeXXMI && custom == ""
+	return x.reconcileDefenderImporterExclusion(ctx, client, key, cfg, keep)
+}
+
+func (x *XXMI) writeImporterConfigs(
+	ctx context.Context,
+	releases []dependencyChange,
+	reconcile, write func() error,
+) error {
+	for _, change := range releases {
+		if change.importerChanged {
+			return x.withDependencyChanges(ctx, releases, func() error {
+				if err := reconcile(); err != nil {
+					return err
+				}
+				return write()
+			})
+		}
+	}
+	if err := reconcile(); err != nil {
+		return err
+	}
+	return x.withDependencyChanges(ctx, releases, write)
 }
 
 func (x *XXMI) EnableImporter(ctx context.Context, key, folder string) error {

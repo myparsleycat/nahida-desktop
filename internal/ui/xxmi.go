@@ -249,6 +249,7 @@ func (s *Shell) updatingImporter(key string) bool {
 func (s *Shell) refreshXXMI() {
 	x := &s.xxmi
 	x.overview.invalidate()
+	x.importer.dependencies.invalidate()
 	x.optiStatus.invalidate()
 	if e := x.optiEditor; e != nil && e.draft == nil {
 		e.status.invalidate()

@@ -69,16 +69,14 @@ func (x *XXMI) SetLauncherMode(ctx context.Context, mode LauncherMode) error {
 	}
 	value := string(mode)
 	x.defenderMu.Lock()
-	if mode == LauncherExternal {
-		err = x.removeDefenderImporterExclusions(ctx, client)
-	}
-	if err == nil {
-		err = x.withDependencyChanges(
-			ctx,
-			releases,
-			func() error { return client.Settings.Upsert(ctx, launcherModeKey, &value) },
-		)
-	}
+	err = x.withDependencyChanges(ctx, releases, func() error {
+		if mode == LauncherExternal {
+			if err := x.removeDefenderImporterExclusions(ctx, client); err != nil {
+				return err
+			}
+		}
+		return client.Settings.Upsert(ctx, launcherModeKey, &value)
+	})
 	x.defenderMu.Unlock()
 	if err != nil {
 		return err

@@ -163,23 +163,6 @@ func (x *XXMI) commitUpdate(ctx context.Context, b *updateBatch) error {
 	defer x.customDLLMu.Unlock()
 	x.defenderMu.Lock()
 	defer x.defenderMu.Unlock()
-	for key, draft := range b.changes.Configs {
-		var cfg ImporterConfig
-		if err := json.Unmarshal([]byte(draft), &cfg); err != nil {
-			return err
-		}
-		custom, err := x.customDLLID(ctx, cfg)
-		if err != nil {
-			return err
-		}
-		keep := cfg.Enabled && cfg.Mode == RuntimeXXMI && custom == ""
-		if err := x.reconcileDefenderImporterExclusion(ctx, b.client, key, cfg, keep); err != nil {
-			return err
-		}
-	}
-	if err := ctx.Err(); err != nil {
-		return err
-	}
 	var releases []dependencyChange
 	for key, changes := range b.notifications {
 		if changes.dependencies == nil {
@@ -191,11 +174,21 @@ func (x *XXMI) commitUpdate(ctx context.Context, b *updateBatch) error {
 		defer x.releaseImporter(key)
 		releases = append(releases, *changes.dependencies)
 	}
-	if err := x.withDependencyChanges(
-		ctx,
-		releases,
-		func() error { return b.client.XXMIImporters.CommitUpdate(context.WithoutCancel(ctx), b.changes) },
-	); err != nil {
+	err := x.writeImporterConfigs(ctx, releases, func() error {
+		for key, draft := range b.changes.Configs {
+			var cfg ImporterConfig
+			if err := json.Unmarshal([]byte(draft), &cfg); err != nil {
+				return err
+			}
+			if err := x.reconcileConfigExclusion(ctx, b.client, key, cfg); err != nil {
+				return err
+			}
+		}
+		return ctx.Err()
+	}, func() error {
+		return b.client.XXMIImporters.CommitUpdate(context.WithoutCancel(ctx), b.changes)
+	})
+	if err != nil {
 		return err
 	}
 	if b.pruneCustom {
