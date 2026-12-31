@@ -26,6 +26,7 @@ type viewerReader func(context.Context, string) ([]byte, error)
 type viewerLoadStage string
 
 const (
+	viewerLoadStageExtract         viewerLoadStage = viewerLoadStage(modelviewer.LoadStageExtract)
 	viewerLoadStageDiscover        viewerLoadStage = viewerLoadStage(modelviewer.LoadStageDiscover)
 	viewerLoadStageParseINI        viewerLoadStage = viewerLoadStage(modelviewer.LoadStageParseINI)
 	viewerLoadStageBuildGeometry   viewerLoadStage = viewerLoadStage(modelviewer.LoadStageBuildGeometry)
@@ -50,6 +51,7 @@ type viewerLoadStageRange struct {
 }
 
 var viewerLoadStageRanges = map[viewerLoadStage]viewerLoadStageRange{
+	viewerLoadStageExtract:         {order: 0, start: 0, end: 1},
 	viewerLoadStageDiscover:        {order: 1, start: 0.02, end: 0.06},
 	viewerLoadStageParseINI:        {order: 2, start: 0.06, end: 0.16},
 	viewerLoadStageBuildGeometry:   {order: 3, start: 0.16, end: 0.42},
@@ -65,18 +67,19 @@ const viewerLoadProgressInterval = 40 * time.Millisecond
 // viewerLoadTracker maps stage progress from background workers onto a monotonic overall fraction
 // and coalesces UI thread updates so rapid worker completions do not flood window rebuilds.
 type viewerLoadTracker struct {
-	mu        sync.Mutex
-	latest    viewerLoadProgress
-	dirty     bool
-	pending   bool
-	lastPost  time.Time
-	timer     *time.Timer
-	timerGen  uint64
-	stopped   bool
-	now       func() time.Time
-	afterFunc func(time.Duration, func()) *time.Timer
-	post      func(func())
-	apply     func(viewerLoadProgress)
+	mu         sync.Mutex
+	hasArchive bool
+	latest     viewerLoadProgress
+	dirty      bool
+	pending    bool
+	lastPost   time.Time
+	timer      *time.Timer
+	timerGen   uint64
+	stopped    bool
+	now        func() time.Time
+	afterFunc  func(time.Duration, func()) *time.Timer
+	post       func(func())
+	apply      func(viewerLoadProgress)
 }
 
 func newViewerLoadTracker(post func(func()), apply func(viewerLoadProgress)) *viewerLoadTracker {
@@ -143,7 +146,15 @@ func (t *viewerLoadTracker) report(stage viewerLoadStage, done, total int) {
 	if total > 0 {
 		stageFraction = float64(done) / float64(total)
 	}
-	fraction := min(max(prev.fraction, spec.start+(spec.end-spec.start)*stageFraction), 1)
+	fraction := spec.start + (spec.end-spec.start)*stageFraction
+	const extractionShare = 0.25
+	if stage == viewerLoadStageExtract {
+		t.hasArchive = true
+		fraction *= extractionShare
+	} else if t.hasArchive {
+		fraction = extractionShare + (1-extractionShare)*fraction
+	}
+	fraction = min(max(prev.fraction, fraction), 1)
 	next := viewerLoadProgress{
 		stage:    stage,
 		done:     done,

@@ -12,6 +12,7 @@ import (
 )
 
 type Options struct {
+	Archive                *infra.Archive
 	Log                    *infra.Log
 	Protocol               *infra.Protocol
 	FindModelViewerPreview func(string) *string
@@ -23,6 +24,7 @@ type Options struct {
 }
 
 type Service struct {
+	archive                *infra.Archive
 	log                    *infra.Log
 	protocol               *infra.Protocol
 	findModelViewerPreview func(string) *string
@@ -66,6 +68,7 @@ func NewWithOptions(opts Options) *Service {
 		opts.Protocol = infra.NewProtocol()
 	}
 	service := &Service{
+		archive:                opts.Archive,
 		log:                    opts.Log,
 		protocol:               opts.Protocol,
 		findModelViewerPreview: opts.FindModelViewerPreview,

@@ -12,21 +12,26 @@
 # creates the mutex Local\nahida.fairy.<ID> before the application starts its services.
 !define APP_SINGLE_INSTANCE_MUTEX "Local\nahida.fairy.com.nahida.desktop"
 
-!define MODEL_VIEWER_KEY "Software\Classes\Directory\shell\nahida.live.ModelViewer"
 !define WALLPAPER_EXTENSION_KEY "Software\Classes\.nhdwp"
 !define WALLPAPER_PROG_ID "NahidaDesktop.WallpaperScene"
 !define WALLPAPER_PROG_ID_KEY "Software\Classes\${WALLPAPER_PROG_ID}"
 
-!macro nahida.registerModelViewer
+!macro nahida.modelViewerMenus ACTION
     SetRegView 64
+    !insertmacro ${ACTION} "Software\Classes\Directory\shell\nahida.live.ModelViewer"
+    !insertmacro ${ACTION} "Software\Classes\SystemFileAssociations\.zip\shell\nahida.live.ModelViewer"
+    !insertmacro ${ACTION} "Software\Classes\SystemFileAssociations\.rar\shell\nahida.live.ModelViewer"
+    !insertmacro ${ACTION} "Software\Classes\SystemFileAssociations\.7z\shell\nahida.live.ModelViewer"
+!macroend
+
+!macro nahida.registerModelViewer MODEL_VIEWER_KEY
     WriteRegStr HKCU "${MODEL_VIEWER_KEY}" "" "모델 뷰어로 보기"
     WriteRegStr HKCU "${MODEL_VIEWER_KEY}" "Icon" '$\"$INSTDIR\${PRODUCT_EXECUTABLE}$\",0'
     WriteRegStr HKCU "${MODEL_VIEWER_KEY}" "MultiSelectModel" "Single"
     WriteRegStr HKCU "${MODEL_VIEWER_KEY}\command" "" '$\"$INSTDIR\${PRODUCT_EXECUTABLE}$\" --model-viewer $\"%1$\"'
 !macroend
 
-!macro nahida.unregisterModelViewer
-    SetRegView 64
+!macro nahida.unregisterModelViewer MODEL_VIEWER_KEY
     DeleteRegKey HKCU "${MODEL_VIEWER_KEY}"
 !macroend
 
@@ -138,7 +143,7 @@ Section
     CreateShortCut "$DESKTOP\${INFO_PRODUCTNAME}.lnk" "$INSTDIR\${PRODUCT_EXECUTABLE}"
 
     !insertmacro nahida.registerProtocol
-    !insertmacro nahida.registerModelViewer
+    !insertmacro nahida.modelViewerMenus nahida.registerModelViewer
     !insertmacro nahida.registerWallpaperScene
     System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
 
@@ -166,7 +171,7 @@ Section "uninstall"
     Delete "$DESKTOP\${INFO_PRODUCTNAME}.lnk"
 
     !insertmacro nahida.unregisterProtocol
-    !insertmacro nahida.unregisterModelViewer
+    !insertmacro nahida.modelViewerMenus nahida.unregisterModelViewer
     !insertmacro nahida.unregisterWallpaperScene
     System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
     # The application registers its notification identity at startup.

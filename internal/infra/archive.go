@@ -1,21 +1,40 @@
 package infra
 
 import (
+	"archive/zip"
 	"context"
 	"errors"
 	"fmt"
+	"hash"
+	"hash/crc32"
 	"io"
 	"io/fs"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
 
+	"github.com/bodgit/sevenzip"
 	"github.com/mholt/archives"
 )
 
 type ExtractOptions struct {
 	// nil preserves the Electron extractor default of true.
 	FlattenSingleRoot *bool
+	Password          string
+	MaxBytes          int64
+	MaxEntries        int
+}
+
+var (
+	ErrArchivePassword          = errors.New("archive password required")
+	ErrArchivePasswordOrCorrupt = errors.New("incorrect password or corrupted archive")
+	ErrArchiveFormat            = errors.New("unsupported archive format")
+	ErrArchiveLimit             = errors.New("archive exceeds extraction limit")
+)
+
+func IsArchivePasswordError(err error) bool {
+	return errors.Is(err, ErrArchivePassword) || errors.Is(err, ErrArchivePasswordOrCorrupt)
 }
 
 type ExtractProgress func(percent int, message string)
@@ -46,7 +65,7 @@ func (a *Archive) IsArchive(ctx context.Context, archivePath string) bool {
 		return false
 	}
 	defer func() { _ = input.Close() }()
-	format, _, err := archives.Identify(ctx, archivePath, input)
+	format, _, err := archives.Identify(ctx, "", input)
 	if err != nil {
 		return false
 	}
@@ -92,7 +111,7 @@ func (a *Archive) IsArchiveOf(ctx context.Context, archivePath string, extension
 
 func (a *Archive) HasSingleTopLevelDirectory(ctx context.Context, archivePath string) (bool, error) {
 	top := make(map[string]bool)
-	err := walkArchive(ctx, archivePath, func(_ context.Context, info archives.FileInfo) error {
+	err := walkArchive(ctx, archivePath, "", func(_ context.Context, info archives.FileInfo) error {
 		name := normalizeArchiveName(info.NameInArchive)
 		if name == "" {
 			return nil
@@ -135,8 +154,23 @@ func (a *Archive) Extract(
 	emitExtractProgress(onProgress, 0, "Preparing extraction")
 
 	files := 0
-	if err := walkArchive(ctx, archivePath, func(_ context.Context, info archives.FileInfo) error {
+	entries := 0
+	var declaredBytes int64
+	if err := walkArchive(ctx, archivePath, options.Password, func(_ context.Context, info archives.FileInfo) error {
+		entries++
+		if options.MaxEntries > 0 && entries > options.MaxEntries {
+			return ErrArchiveLimit
+		}
 		if !info.IsDir() && !shouldSkipArchiveEntry(info.NameInArchive) {
+			if header, ok := info.Header.(zip.FileHeader); ok && header.Flags&1 != 0 && options.Password == "" {
+				return ErrArchivePassword
+			}
+			if options.MaxBytes > 0 {
+				if info.Size() < 0 || info.Size() > options.MaxBytes-declaredBytes {
+					return ErrArchiveLimit
+				}
+				declaredBytes += info.Size()
+			}
 			files++
 		}
 		return nil
@@ -166,9 +200,15 @@ func (a *Archive) Extract(
 	emitExtractProgress(onProgress, 1, "Starting extraction")
 
 	extracted := 0
-	err = walkArchive(ctx, archivePath, func(ctx context.Context, info archives.FileInfo) error {
+	entries = 0
+	var written int64
+	err = walkArchive(ctx, archivePath, options.Password, func(ctx context.Context, info archives.FileInfo) error {
 		if err := ctx.Err(); err != nil {
 			return err
+		}
+		entries++
+		if options.MaxEntries > 0 && entries > options.MaxEntries {
+			return ErrArchiveLimit
 		}
 		if shouldSkipArchiveEntry(info.NameInArchive) {
 			return nil
@@ -193,9 +233,25 @@ func (a *Archive) Extract(
 			_ = input.Close()
 			return fmt.Errorf("create archive entry %q: %w", info.NameInArchive, err)
 		}
-		_, copyErr := io.Copy(output, input)
+		var source io.Reader = archiveReader{ctx, input}
+		if options.MaxBytes > 0 && options.MaxBytes-written < math.MaxInt64 {
+			source = io.LimitReader(source, options.MaxBytes-written+1)
+		}
+
+		// The 7z reader may return bytes without an error for a wrong password on stored entries.
+		header, is7z := info.Header.(sevenzip.FileHeader)
+		var checksum hash.Hash32
+		if is7z && header.CRC32 != 0 {
+			checksum = crc32.NewIEEE()
+			source = io.TeeReader(source, checksum)
+		}
+		n, copyErr := io.Copy(output, source)
+		written += n
 		inputCloseErr := input.Close()
 		outputCloseErr := output.Close()
+		if options.MaxBytes > 0 && written > options.MaxBytes {
+			return ErrArchiveLimit
+		}
 		if copyErr != nil {
 			return fmt.Errorf("extract archive entry %q: %w", info.NameInArchive, copyErr)
 		}
@@ -204,6 +260,12 @@ func (a *Archive) Extract(
 		}
 		if outputCloseErr != nil {
 			return fmt.Errorf("finalize archive entry %q: %w", info.NameInArchive, outputCloseErr)
+		}
+		if is7z && (n != info.Size() || checksum != nil && checksum.Sum32() != header.CRC32) {
+			if options.Password == "" {
+				return ErrArchivePassword
+			}
+			return ErrArchivePasswordOrCorrupt
 		}
 		extracted++
 		if files > 0 {
@@ -215,6 +277,9 @@ func (a *Archive) Extract(
 	if err != nil {
 		return "", fmt.Errorf("extract archive: %w", err)
 	}
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
 	emitExtractProgress(onProgress, 92, "Finalizing extracted files")
 
 	flatten := true
@@ -223,7 +288,7 @@ func (a *Archive) Extract(
 	}
 	currentPath := temporaryDir
 	targetName := strings.TrimSuffix(filepath.Base(archivePath), filepath.Ext(archivePath))
-	if targetName == "" || targetName == "." {
+	if targetName == "" || targetName == "." || targetName == ".." {
 		targetName = "extracted"
 	}
 	for flatten {
@@ -253,21 +318,16 @@ func (a *Archive) Extract(
 
 var errMultipleTopLevels = errors.New("archive has multiple top-level entries")
 
-func walkArchive(ctx context.Context, archivePath string, handler archives.FileHandler) error {
-	input, err := os.Open(archivePath)
-	if err != nil {
-		return err
+type archiveReader struct {
+	ctx   context.Context
+	input io.Reader
+}
+
+func (r archiveReader) Read(p []byte) (int, error) {
+	if err := r.ctx.Err(); err != nil {
+		return 0, err
 	}
-	defer func() { _ = input.Close() }()
-	format, stream, err := archives.Identify(ctx, archivePath, input)
-	if err != nil {
-		return err
-	}
-	extractor, ok := format.(archives.Extractor)
-	if !ok {
-		return fmt.Errorf("format %T is not an archive", format)
-	}
-	return extractor.Extract(ctx, stream, handler)
+	return r.input.Read(p)
 }
 
 func normalizeArchiveName(name string) string {

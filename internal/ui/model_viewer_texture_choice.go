@@ -161,7 +161,7 @@ func (v *ModelViewer) showTextureChoice(g int, source string) {
 
 // storesTextureChoices reports whether the viewer shows a mod folder whose nhd.json can hold its choices.
 func (v *ModelViewer) storesTextureChoices() bool {
-	return v.blender == nil && v.app != nil && v.app.deps.Mod != nil
+	return !v.archivePreview() && v.blender == nil && v.app != nil && v.app.deps.Mod != nil
 }
 
 // loadTextureChoices applies the choices the mod's nhd.json records for the parts of scene.

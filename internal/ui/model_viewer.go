@@ -10,6 +10,8 @@ import (
 	"image"
 	"maps"
 	"math"
+	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"sync/atomic"
@@ -47,6 +49,8 @@ type ModelViewer struct {
 	cancel context.CancelFunc
 	closed bool
 
+	allowArchive         bool
+	archivePrompt        *viewerArchivePrompt
 	loading              bool
 	loadSeq              uint64
 	loadProgress         viewerLoadProgress
@@ -233,6 +237,7 @@ type ModelViewer struct {
 // NewModelViewer makes the viewer of the mod at path and starts loading it. Call it on the UI thread.
 func (s *App) NewModelViewer(path string) *ModelViewer {
 	v := s.createModViewer(path)
+	v.allowArchive = true
 	v.load()
 	return v
 }
@@ -316,10 +321,7 @@ func (s *App) createModelViewer(
 		s.viewers = map[*ModelViewer]struct{}{}
 	}
 	s.viewers[v] = struct{}{}
-	if wallpaper == nil {
-		v.refreshGameLinked()
-		v.loadTogglePresets()
-	} else {
+	if wallpaper != nil {
 		v.toasts = &v.windowToasts
 		v.normalMaps, v.doubleSided = wallpaper.NormalMaps, wallpaper.DoubleSided
 		v.motionDismissed = wallpaper.MotionOff
@@ -352,6 +354,7 @@ func (v *ModelViewer) Close() {
 		return
 	}
 	v.closed = true
+	v.archivePrompt = nil
 	v.postWindow.Store(nil)
 	v.loadTracker.stop()
 	v.loadTracker = nil
@@ -437,6 +440,13 @@ func (v *ModelViewer) tracksLoadProgress() bool {
 
 // load reads the mod on a background goroutine and installs it on the UI thread.
 func (v *ModelViewer) load() {
+	var password string
+	if v.archivePrompt != nil {
+		password = v.archivePrompt.password
+		v.archivePrompt.password = ""
+		v.archivePrompt = nil
+	}
+
 	v.loading, v.loadErr, v.uploadErr = true, "", ""
 	v.loadSeq++
 	v.loadProgress = viewerLoadProgress{}
@@ -464,7 +474,7 @@ func (v *ModelViewer) load() {
 	}
 	go func() {
 		defer tracker.stop()
-		scene, err := v.loadScene(ctx, tracker)
+		scene, err := v.loadScene(ctx, tracker, password)
 		fairy.Go(func() {
 			if v.loadSeq != seq {
 				v.disposeScene(scene)
@@ -473,6 +483,10 @@ func (v *ModelViewer) load() {
 			v.finishLoad(ctx, scene, err)
 		})
 	}()
+}
+
+func (v *ModelViewer) archivePreview() bool {
+	return v.scene != nil && v.scene.transport.FromArchive
 }
 
 func (v *ModelViewer) modReadOnly() bool {
@@ -484,6 +498,10 @@ func (v *ModelViewer) finishLoad(ctx context.Context, scene *viewerScene, err er
 	defer v.finishPreviewClose()
 	if v.closed || ctx.Err() != nil {
 		v.disposeScene(scene)
+		return
+	}
+	if v.allowArchive && infra.IsArchivePasswordError(err) {
+		v.archivePrompt = &viewerArchivePrompt{retry: errors.Is(err, infra.ErrArchivePasswordOrCorrupt)}
 		return
 	}
 	if errors.Is(err, errViewerToolReadOnly) {
@@ -498,7 +516,18 @@ func (v *ModelViewer) finishLoad(ctx context.Context, scene *viewerScene, err er
 			v.openFailed(err)
 			return
 		}
-		v.loadErr = err.Error()
+		switch {
+		case errors.Is(err, infra.ErrArchiveFormat):
+			v.loadErr = T("page.tools.model_viewer.archive.format")
+		case errors.Is(err, infra.ErrArchiveLimit):
+			v.loadErr = T("page.tools.model_viewer.archive.limit")
+		case errors.Is(err, modelviewer.ErrArchiveExtract):
+			v.loadErr = T("page.tools.model_viewer.archive.extract_failed")
+		case errors.Is(err, modelviewer.ErrArchiveNoINI):
+			v.loadErr = T("page.tools.model_viewer.archive.no_ini")
+		default:
+			v.loadErr = err.Error()
+		}
 		return
 	}
 	v.opened = true
@@ -506,11 +535,18 @@ func (v *ModelViewer) finishLoad(ctx context.Context, scene *viewerScene, err er
 	v.prepareWallpaper()
 }
 
-func (v *ModelViewer) loadScene(ctx context.Context, progress *viewerLoadTracker) (scene *viewerScene, err error) {
+func (v *ModelViewer) loadScene(
+	ctx context.Context,
+	progress *viewerLoadTracker,
+	password string,
+) (scene *viewerScene, err error) {
 	rendererReady := prepareViewerRenderer()
 	stage := "wait-startup"
 	defer func() {
-		if err != nil && !errors.Is(err, errViewerToolReadOnly) && !infra.IsCancellationError(err) && ctx.Err() == nil {
+		if err == nil || ctx.Err() != nil || infra.IsCancellationError(err) {
+			return
+		}
+		if !infra.IsArchivePasswordError(err) && !errors.Is(err, errViewerToolReadOnly) {
 			err = infra.ReportError(v.log, err, "ModelViewer.load", infra.Diagnostic{
 				Operation: "load", Stage: stage, Fields: map[string]any{"modPath": v.path},
 			})
@@ -535,7 +571,7 @@ func (v *ModelViewer) loadScene(ctx context.Context, progress *viewerLoadTracker
 		progress.report(viewerLoadStageLoadScene, 0, 0)
 		transport, err = v.tools.LoadWallpaperScene(ctx, v.wallpaper.Scene)
 	} else {
-		var options modelviewer.LoadOptions
+		options := modelviewer.LoadOptions{AllowArchive: v.allowArchive, ArchivePassword: password}
 		if progress != nil {
 			options.Progress = func(p modelviewer.LoadProgress) {
 				progress.report(viewerLoadStage(p.Stage), p.Done, p.Total)
@@ -564,6 +600,9 @@ func (v *ModelViewer) loadScene(ctx context.Context, progress *viewerLoadTracker
 	if v.wallpaper != nil {
 		characterLoad = v.resolveCharacter(ctx, transport.OpenedModPath)
 	} else if transport.DetectedCharacter != nil {
+		if transport.FromArchive {
+			characterLoad = &viewerCharacterLoad{}
+		}
 		v.detectCharacter(ctx, characterLoad, &transport)
 	}
 	stage = "read-meshes"
@@ -665,6 +704,8 @@ func shareViewerCacheBudgets(viewers map[*ModelViewer]struct{}) {
 
 func (v *ModelViewer) install(scene *viewerScene) {
 	v.scene = scene
+	v.refreshGameLinked()
+	v.loadTogglePresets()
 	v.textureUpgradesPending = true
 	if v.app != nil {
 		shareViewerCacheBudgets(v.app.viewers)
@@ -1492,6 +1533,11 @@ func (v *ModelViewer) surfaceKey() string {
 	return modelViewerSurfaceKey
 }
 
+type viewerArchivePrompt struct {
+	password string
+	retry    bool
+}
+
 // View builds the content of a viewer window of its own.
 func (v *ModelViewer) View(cx *fairy.Cx) *fairy.El {
 	dark := v.dark()
@@ -1506,6 +1552,31 @@ func (v *ModelViewer) View(cx *fairy.Cx) *fairy.El {
 	v.toasts = &v.windowToasts
 	content := v.content(cx, t, v.header(t, nil))
 	v.dialogs(cx)
+	if prompt := v.archivePrompt; prompt != nil {
+		const prefix = "page.tools.model_viewer.archive."
+		submit := func() {
+			if v.archivePrompt == prompt && prompt.password != "" {
+				v.load()
+			}
+		}
+		field := kit.TextField(prompt.password, func(password string) { prompt.password = password },
+			kit.Label(T(prefix+"password")), kit.Invalid(prompt.retry))
+		body := fairy.Col(field.Password().OnSubmit(func(string) { submit() }).AutoFocus()).Gap(8)
+		if prompt.retry {
+			body.Child(fairy.Text(T(prefix + "retry")).Color(t.Destructive).Wrap())
+		}
+		kit.ShowDialog(cx, kit.DialogProps{
+			Key:         "model-viewer.archive",
+			Title:       T(prefix + "password"),
+			Description: T(prefix+"prompt", "name", filepath.Base(v.path)),
+			Body:        body,
+			Actions: []*fairy.El{
+				kit.Button(T("g.cancel"), cx.Window().Close, kit.Ghost),
+				kit.Button(T(prefix+"open"), submit, kit.Disabled(prompt.password == "")),
+			},
+			OnClose: cx.Window().Close,
+		})
+	}
 	cx.Overlay(v.windowToasts.View(), nil)
 	return content.Pad(12)
 }
@@ -1673,6 +1744,10 @@ func (v *ModelViewer) header(t kit.Theme, onClose func()) *fairy.El {
 			fairy.Text(v.path).FontSize(12).LineHeight(16).Color(t.MutedForeground).Ellipsis().TooltipWhenTruncated(),
 		).Grow(1).MinW(0),
 	).Gap(12).Align(fairy.Center).Shrink(0)
+	if v.archivePreview() {
+		row.Child(fairy.Text(T("page.tools.model_viewer.archive.preview")).FontSize(12).Color(t.MutedForeground).
+			Tooltip(T("page.tools.model_viewer.archive.read_only")))
+	}
 	if v.blender == nil && v.path != "" {
 		row.Child(kit.Button(T("page.tools.model_viewer.open_folder"), v.openFolder,
 			kit.Small, kit.Ghost).Shrink(0))
@@ -1714,9 +1789,23 @@ func (v *ModelViewer) openFolder() {
 	if v.platform == nil || v.blender != nil {
 		return
 	}
-	if err := v.platform.OpenPath(v.path); err != nil {
+	path := v.path
+	var err error
+	if v.archivePreview() {
+		path = filepath.Dir(path)
+	} else if v.allowArchive && v.scene == nil {
+		var info os.FileInfo
+		info, err = os.Stat(path)
+		if err == nil && !info.IsDir() {
+			path = filepath.Dir(path)
+		}
+	}
+	if err == nil {
+		err = v.platform.OpenPath(path)
+	}
+	if err != nil {
 		_ = infra.ReportError(v.log, err, "ModelViewer.openFolder", infra.Diagnostic{
-			Operation: "open-folder", Fields: map[string]any{"modPath": v.path},
+			Operation: "open-folder", Fields: map[string]any{"modPath": v.path, "folder": path},
 		})
 	}
 }
@@ -1736,7 +1825,7 @@ func (s *Shell) openBlenderViewer(name string, blender viewerBlenderSource) {
 func (v *ModelViewer) loadingOverlay(t kit.Theme) *fairy.El {
 	p := v.loadProgress
 	label := viewerLoadStageLabel(p.stage)
-	if p.total > 1 {
+	if p.total > 1 && p.stage != viewerLoadStageExtract {
 		label += " " + strconv.Itoa(min(p.done, p.total)) + "/" + strconv.Itoa(p.total)
 	}
 	bar := kit.Progress(p.fraction).WFull()
@@ -1773,6 +1862,8 @@ func (v *ModelViewer) loadingOverlay(t kit.Theme) *fairy.El {
 
 func viewerLoadStageLabel(stage viewerLoadStage) string {
 	switch stage {
+	case viewerLoadStageExtract:
+		return T("page.tools.model_viewer.loading_stage.extract")
 	case viewerLoadStageDiscover:
 		return T("page.tools.model_viewer.loading_stage.discover")
 	case viewerLoadStageParseINI:

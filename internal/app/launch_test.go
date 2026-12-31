@@ -45,8 +45,8 @@ func TestLaunchHandlerOpensModelViewerWithoutMain(t *testing.T) {
 		func(string, bool) {},
 	)
 	handler(fairy.Launch{Args: []string{"app", "--model-viewer", "first", "nahida://gamebanana/42"}, Dir: `C:\Mods`})
-	handler(fairy.Launch{Args: []string{"app", "--model-viewer", `D:\Other`}})
-	if want := []string{`C:\Mods\first`, `D:\Other`}; !reflect.DeepEqual(got, want) {
+	handler(fairy.Launch{Args: []string{"app", "--model-viewer", `D:\모드 파일.7z`}})
+	if want := []string{`C:\Mods\first`, `D:\모드 파일.7z`}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("launches = %v, want %v", got, want)
 	}
 }

@@ -3,6 +3,7 @@ package modelviewer
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -20,10 +21,16 @@ import (
 	"nahida.live/desktop/internal/platform"
 )
 
+var (
+	ErrArchiveNoINI   = errors.New("no active INI files found in archive")
+	ErrArchiveExtract = errors.New("could not extract mod archive")
+)
+
 // LoadStage identifies a phase of loading a mod into the model viewer.
 type LoadStage string
 
 const (
+	LoadStageExtract         LoadStage = "extract"
 	LoadStageDiscover        LoadStage = "discover"
 	LoadStageParseINI        LoadStage = "parse-ini"
 	LoadStageBuildGeometry   LoadStage = "build-geometry"
@@ -49,7 +56,9 @@ func reportLoadProgress(fn LoadProgressFunc, stage LoadStage, done, total int) {
 }
 
 type LoadOptions struct {
-	Progress LoadProgressFunc
+	AllowArchive    bool
+	ArchivePassword string
+	Progress        LoadProgressFunc
 	// NeedsCharacter checks the opened directory for assignments while geometry loads.
 	// Only an interactive viewer without an assignment requests mesh detection.
 	NeedsCharacter func(context.Context, string) bool
@@ -91,6 +100,9 @@ func (t *Service) loadModViewer(
 	t.log.Info("Starting model viewer load", "StaticGlb.loadForViewer")
 	defer func() {
 		if err != nil {
+			if infra.IsArchivePasswordError(err) || infra.IsCancellationError(err) {
+				return
+			}
 			err = infra.ReportError(
 				t.log,
 				err,
@@ -133,11 +145,36 @@ func (t *Service) loadModViewer(
 	if absErr != nil {
 		return ModelViewerTransport{}, absErr
 	}
-	if info, statErr := os.Stat(folder); statErr != nil {
-		return ModelViewerTransport{}, statErr
-	} else if !info.IsDir() {
-		return ModelViewerTransport{}, infra.ContractError("Model viewer path must be a folder.")
+	info, err := os.Stat(folder)
+	if err != nil {
+		return ModelViewerTransport{}, err
 	}
+	files := &modFiles{ctx: ctx, store: t.appData, decoder: t.nativeKernels().bc7}
+	keep := false
+	defer func() {
+		if !keep {
+			t.removeModFiles(files)
+		}
+	}()
+
+	fromArchive := !info.IsDir()
+	if fromArchive {
+		if !fullViewer || !options.AllowArchive || !info.Mode().IsRegular() {
+			return ModelViewerTransport{}, infra.ContractError("Model viewer path must be a folder.")
+		}
+		stage = "extract"
+		extracted, extractErr := files.extractArchive(t.archive, folder, options.LoadOptions)
+		if extractErr != nil {
+			if infra.IsCancellationError(extractErr) {
+				return ModelViewerTransport{}, extractErr
+			}
+			return ModelViewerTransport{}, fmt.Errorf("%w: %w", ErrArchiveExtract, extractErr)
+		}
+		folder = extracted
+		stage = "discover"
+		options.ArchivePassword = ""
+	}
+
 	requestedRoot := folder
 	var openedPath, logicalRoot string
 	if fullViewer {
@@ -155,24 +192,13 @@ func (t *Service) loadModViewer(
 		}
 	}
 	var needsCharacter chan bool
-	if check := options.NeedsCharacter; check != nil {
+	if check := options.NeedsCharacter; check != nil && !fromArchive {
 		needsCharacter = make(chan bool, 1)
 		go func() { needsCharacter <- check(ctx, openedPath) }()
 	}
 
-	files := &modFiles{
-		ctx:       ctx,
-		root:      folder,
-		requested: requestedRoot,
-		store:     t.appData,
-		decoder:   t.nativeKernels().bc7,
-	}
-	keep := false
-	defer func() {
-		if !keep {
-			t.removeModFiles(files)
-		}
-	}()
+	files.root, files.requested = folder, requestedRoot
+
 	discoveryStartedAt := time.Now()
 	reportLoadProgress(options.Progress, LoadStageDiscover, 0, 0)
 	diagnostics := &infra.DiagnosticBatch{}
@@ -190,6 +216,9 @@ func (t *Service) loadModViewer(
 		"StaticGlb.loadForViewer",
 	)
 	if len(iniPaths) == 0 {
+		if fromArchive {
+			return ModelViewerTransport{}, ErrArchiveNoINI
+		}
 		return ModelViewerTransport{}, infra.ContractError("No active .ini files found in this folder.")
 	}
 	if err := ctx.Err(); err != nil {
@@ -215,6 +244,7 @@ func (t *Service) loadModViewer(
 		MemorySessionID:  sessionID,
 		INIPath:          iniPaths[0],
 		ModPath:          requestedPath,
+		FromArchive:      fromArchive,
 		OpenedModPath:    openedPath,
 		Name:             modname.DisplayName(requestedPath),
 		Meshes:           []ModelViewerMeshTransport{},
@@ -231,7 +261,7 @@ func (t *Service) loadModViewer(
 	if requestedPath == "" {
 		transport.Name = ""
 	}
-	if options.card == nil && t.findModelViewerPreview != nil {
+	if !fromArchive && options.card == nil && t.findModelViewerPreview != nil {
 		transport.PreviewPath = t.findModelViewerPreview(folder)
 	}
 	stage = "prepare-geometry"
@@ -371,7 +401,7 @@ func (t *Service) loadModViewer(
 		)
 	}
 
-	var detect bool
+	detect := fromArchive && options.NeedsCharacter != nil
 	if needsCharacter != nil {
 		select {
 		case detect = <-needsCharacter:
@@ -397,7 +427,8 @@ func (t *Service) loadModViewer(
 
 	postProcessMs = time.Since(stageStartedAt).Milliseconds()
 	stageStartedAt = time.Now()
-	transport.ReadOnly, _ = files.restorationStatus()
+	restored, _ := files.restorationStatus()
+	transport.ReadOnly = fromArchive || restored
 	if options.spoolGeometry && !transport.ReadOnly {
 		if err := prepareSurfaceSnapshots(
 			ctx,

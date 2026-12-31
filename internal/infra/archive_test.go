@@ -4,8 +4,10 @@ import (
 	"archive/tar"
 	"archive/zip"
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -159,7 +161,7 @@ func TestArchiveExtractFlattensSingleRootAndUsesUniqueName(t *testing.T) {
 
 func TestArchiveExtractCanKeepArchiveNamedRoot(t *testing.T) {
 	directory := t.TempDir()
-	archivePath := filepath.Join(directory, "pack.zip")
+	archivePath := filepath.Join(directory, "pack.gz.zip")
 	writeZip(t, archivePath, map[string]string{"Root/file.txt": "contents"})
 	flatten := false
 	extracted, err := NewArchive().Extract(
@@ -172,7 +174,7 @@ func TestArchiveExtractCanKeepArchiveNamedRoot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if filepath.Base(extracted) != "pack" {
+	if filepath.Base(extracted) != "pack.gz" {
 		t.Fatalf("extracted path = %q", extracted)
 	}
 	if _, err := os.Stat(filepath.Join(extracted, "Root", "file.txt")); err != nil {
@@ -198,5 +200,103 @@ func TestArchiveExtractRejectsTraversalAndCleansTemp(t *testing.T) {
 	}
 	if len(entries) != 0 {
 		t.Fatalf("target contains leftover entries: %v", entries)
+	}
+}
+
+func TestArchiveExtractPasswords(t *testing.T) {
+	for _, name := range []string{
+		"plain.zip", "plain.7z", "plain.rar", "legacy.zip", "aes.zip",
+		"headers.rar", "locked.rar", "headers.7z", "locked.7z", "stored.7z",
+	} {
+		t.Run(name, func(t *testing.T) {
+			archive := NewArchive()
+			path := filepath.Join("testdata", "viewer-archives", name)
+			target := t.TempDir()
+			if !archive.IsArchiveOf(t.Context(), path, filepath.Ext(name)) {
+				t.Fatal("format detection failed")
+			}
+			var opts ExtractOptions
+			if !strings.HasPrefix(name, "plain.") {
+				for _, password := range []string{"", "wrong"} {
+					opts.Password = password
+					_, err := archive.Extract(t.Context(), path, target, opts, nil)
+					want := ErrArchivePassword
+					if password != "" {
+						want = ErrArchivePasswordOrCorrupt
+					}
+					if !errors.Is(err, want) {
+						t.Fatalf("password prompt = %v, want %v", err, want)
+					}
+					if entries, err := os.ReadDir(target); err != nil || len(entries) != 0 {
+						t.Fatalf("failed attempt left %v, %v", entries, err)
+					}
+				}
+				opts.Password = "fixture"
+			}
+			root, err := archive.Extract(t.Context(), path, target, opts, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := os.ReadFile(filepath.Join(root, "mod.ini"))
+			if err != nil || string(got) != strings.Repeat("[Constants]\nglobal $toggle = 1\n", 32) {
+				t.Fatalf("unexpected content (%d bytes): %v", len(got), err)
+			}
+		})
+	}
+}
+
+func TestArchiveExtractMixedZIP(t *testing.T) {
+	// The encrypted symlink precedes unencrypted Zstandard, Bzip2 and XZ entries.
+	path := filepath.Join("testdata", "viewer-archives", "mixed.zip")
+	archive := NewArchive()
+	target := t.TempDir()
+	_, err := archive.Extract(t.Context(), path, target, ExtractOptions{}, nil)
+	if !errors.Is(err, ErrArchivePassword) {
+		t.Errorf("encrypted link did not request a password: %v", err)
+	}
+	root, err := archive.Extract(t.Context(), path, target, ExtractOptions{Password: "fixture"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]string{
+		"link":      "mod.ini",
+		"mod.ini":   "mod.ini",
+		"body.ib":   "body.ib",
+		"color.dds": "color.dds",
+	} {
+		if got, err := os.ReadFile(filepath.Join(root, name)); err != nil || string(got) != want {
+			t.Errorf("%s = %q, %v, want %q", name, got, err, want)
+		}
+	}
+}
+
+func TestArchiveExtractLimitsAndCancellation(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "mod.zip")
+	writeZip(t, path, map[string]string{"a": "12", "b": "34"})
+	for _, tc := range []struct {
+		name    string
+		options ExtractOptions
+		want    error
+	}{
+		{"bytes", ExtractOptions{MaxBytes: 3}, ErrArchiveLimit},
+		{"entries", ExtractOptions{MaxEntries: 1}, ErrArchiveLimit},
+		{"cancel", ExtractOptions{MaxBytes: 4, MaxEntries: 2}, context.Canceled},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			target := t.TempDir()
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			_, err := NewArchive().Extract(ctx, path, target, tc.options, func(percent int, _ string) {
+				if errors.Is(tc.want, context.Canceled) && percent > 1 && percent < 90 {
+					cancel()
+				}
+			})
+			if !errors.Is(err, tc.want) {
+				t.Fatalf("extract error = %v, want %v", err, tc.want)
+			}
+			if entries, err := os.ReadDir(target); err != nil || len(entries) != 0 {
+				t.Fatalf("left %v, %v", entries, err)
+			}
+		})
 	}
 }
