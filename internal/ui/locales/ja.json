@@ -1426,6 +1426,15 @@
       "mods": "MOD",
       "mods_description": "選択したカテゴリの MOD 一覧をページ単位で表示します。",
       "search_mods": "MOD を検索…",
+      "search_category_mods": "カテゴリ内の MOD を検索…",
+      "search_results": "検索結果",
+      "search_min_length": "検索するには 2 文字以上入力してください。",
+      "search_order": {
+        "label": "検索結果の並べ替え",
+        "best_match": "関連度順",
+        "popularity": "人気順",
+        "date": "新着順"
+      },
       "mod_sort": {
         "label": "MOD の並べ替え",
         "Generic_Newest": "新着順",

@@ -1429,6 +1429,15 @@
       "mods": "Mods",
       "mods_description": "Browse mods in the selected category.",
       "search_mods": "Search mods…",
+      "search_category_mods": "Search mods in category…",
+      "search_results": "Search Results",
+      "search_min_length": "Enter at least 2 characters to search.",
+      "search_order": {
+        "label": "Sort search results",
+        "best_match": "Best match",
+        "popularity": "Popular",
+        "date": "Newest"
+      },
       "mod_sort": {
         "label": "Sort mods",
         "Generic_Newest": "Newest",

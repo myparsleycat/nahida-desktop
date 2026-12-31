@@ -1426,6 +1426,15 @@
       "mods": "모드",
       "mods_description": "선택한 카테고리의 모드 목록을 페이지별로 탐색합니다.",
       "search_mods": "모드 검색…",
+      "search_category_mods": "카테고리 내 모드 검색…",
+      "search_results": "검색 결과",
+      "search_min_length": "검색어는 2글자 이상 입력하세요.",
+      "search_order": {
+        "label": "검색 결과 정렬",
+        "best_match": "관련도순",
+        "popularity": "인기순",
+        "date": "최신순"
+      },
       "mod_sort": {
         "label": "모드 정렬",
         "Generic_Newest": "최신순",

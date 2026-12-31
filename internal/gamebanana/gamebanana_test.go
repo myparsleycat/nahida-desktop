@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -313,6 +314,17 @@ func TestResponseSchemasRejectMalformedPayloads(t *testing.T) {
 			},
 			invoke: func(service *GameBanana) error {
 				_, err := service.GetModIndex(context.Background(), ModIndexInput{CategoryID: 7})
+				return err
+			},
+		},
+		{
+			name:    "mod search",
+			context: "mod_search",
+			responses: map[string]string{
+				"/apiv13/Util/Search/Results": `{"_aMetadata":{},"_aRecords":[{}]}`,
+			},
+			invoke: func(service *GameBanana) error {
+				_, err := service.SearchMods(context.Background(), SearchModsInput{GameID: 8552, Query: "furina"})
 				return err
 			},
 		},
@@ -789,6 +801,222 @@ func TestGetModOverviewNormalizesPreviewShapes(t *testing.T) {
 	if payload.PreviewURL == nil || *payload.PreviewURL != "https://images.gamebanana.com/img/ss/mods/abc.jpg" {
 		t.Fatalf("preview URL = %v", payload.PreviewURL)
 	}
+}
+
+func TestGetModIndexAppliesNameFilter(t *testing.T) {
+	var seenQueries []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/apiv13/Mod/Index" {
+			http.NotFound(w, r)
+			return
+		}
+		seenQueries = append(seenQueries, r.URL.RawQuery)
+		_, _ = io.WriteString(w, `{"_aMetadata":{"_nRecordCount":0,"_nPerpage":15,"_bIsComplete":true},"_aRecords":[]}`)
+	}))
+	defer server.Close()
+	service, _ := gameBananaTestService(t, server)
+
+	if _, err := service.GetModIndex(t.Context(), ModIndexInput{
+		CategoryID: 18140, Page: 2, Sort: "Generic_MostLiked", Name: `  Furina_M 100% \ skin  `,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.GetModIndex(t.Context(), ModIndexInput{
+		CategoryID: 18140, Name: "   ",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if len(seenQueries) != 2 {
+		t.Fatalf("requests = %d, want 2", len(seenQueries))
+	}
+	withName, err := url.ParseQuery(seenQueries[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := withName.Get("_aFilters[Generic_Name]"); got != `contains,Furina\_M 100\% \\ skin` {
+		t.Fatalf("Generic_Name = %q", got)
+	}
+	if withName.Get("_aFilters[Generic_Category]") != "18140" ||
+		withName.Get("_nPage") != "2" ||
+		withName.Get("_sSort") != "Generic_MostLiked" {
+		t.Fatalf("unexpected query = %v", withName)
+	}
+	withoutName, err := url.ParseQuery(seenQueries[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if withoutName.Has("_aFilters[Generic_Name]") {
+		t.Fatalf("whitespace-only name sent Generic_Name filter: %v", withoutName)
+	}
+}
+
+func TestGetModIndexPaginatesLiteralCommaMatches(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		query := r.URL.Query()
+		if got := query.Get("_aFilters[Generic_Name]"); got != "contains,4k_ default" {
+			t.Errorf("Generic_Name = %q", got)
+		}
+		switch query.Get("_nPage") {
+		case "1":
+			_, _ = io.WriteString(w, `{"_aMetadata":{"_nRecordCount":3,"_nPerpage":2,"_bIsComplete":false},"_aRecords":[
+				{"_idRow":1,"_sModelName":"Mod","_sName":"4k+ default","_aSubmitter":{"_sName":"a"}},
+				{"_idRow":2,"_sModelName":"Mod","_sName":"4K, Default","_aSubmitter":{"_sName":"a"}}
+			]}`)
+		case "2":
+			_, _ = io.WriteString(w, `{"_aMetadata":{"_nRecordCount":3,"_nPerpage":2,"_bIsComplete":true},"_aRecords":[
+				{"_idRow":3,"_sModelName":"Mod","_sName":"Skin (4k, default)","_aSubmitter":{"_sName":"a"}}
+			]}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	service, _ := gameBananaTestService(t, server)
+	for page, want := range []Number{2, 3} {
+		feed, err := service.GetModIndex(t.Context(), ModIndexInput{
+			CategoryID: 18140, Name: "4k, default", Page: page + 1, PerPage: 1,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(feed.Records) != 1 || feed.Records[0].ID != want ||
+			feed.Metadata.PerPage != 1 || feed.Metadata.RecordCount != 2 || feed.Metadata.IsComplete != (page == 1) {
+			t.Errorf("page %d = %+v", page+1, feed)
+		}
+	}
+}
+
+func TestGetModCategoryMetadataFetchesProfileAndCategoriesOnly(t *testing.T) {
+	started := make(chan struct{}, 2)
+	release := make(chan struct{})
+	var modIndexCalls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/apiv13/ModCategory/18140/ProfilePage":
+			started <- struct{}{}
+			<-release
+			_, _ = io.WriteString(
+				w,
+				`{"_idRow":18140,"_sName":"Skins","_sProfileUrl":"https://gamebanana.com/mods/cats/18140"}`,
+			)
+		case "/apiv13/Mod/Categories":
+			started <- struct{}{}
+			<-release
+			_, _ = io.WriteString(w, `[{"_idRow":25471,"_sName":"Furina"}]`)
+		case "/apiv13/Mod/Index":
+			modIndexCalls.Add(1)
+			http.NotFound(w, r)
+		default:
+			t.Errorf("unexpected URL %s", r.URL)
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	service, _ := gameBananaTestService(t, server)
+
+	done := make(chan struct {
+		meta *CategoryMetadata
+		err  error
+	}, 1)
+	go func() {
+		meta, err := service.GetModCategoryMetadata(t.Context(), ModCategoryMetadataInput{CategoryID: 18140})
+		done <- struct {
+			meta *CategoryMetadata
+			err  error
+		}{meta, err}
+	}()
+	for range 2 {
+		select {
+		case <-started:
+		case <-time.After(time.Second):
+			close(release)
+			t.Fatal("metadata requests did not start concurrently")
+		}
+	}
+	close(release)
+	res := <-done
+	if res.err != nil {
+		t.Fatal(res.err)
+	}
+	if modIndexCalls.Load() != 0 {
+		t.Fatalf("Mod/Index called %d times, want 0", modIndexCalls.Load())
+	}
+	if res.meta.Profile.Name != "Skins" || len(res.meta.Categories) != 1 || res.meta.Categories[0].Name != "Furina" {
+		t.Fatalf("metadata = %+v", res.meta)
+	}
+}
+
+func TestSearchMods(t *testing.T) {
+	var requests atomic.Int32
+	var lastQuery url.Values
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		if r.URL.Path != "/apiv13/Util/Search/Results" {
+			http.NotFound(w, r)
+			return
+		}
+		lastQuery = r.URL.Query()
+		_, _ = io.WriteString(w, `{"_aMetadata":{"_nRecordCount":1,"_nPerpage":15,"_bIsComplete":true},"_aRecords":[{
+			"_idRow":479526,"_sModelName":"Mod","_sName":"Furina Bikini","_aSubmitter":{"_sName":"author"}
+		}]}`)
+	}))
+	defer server.Close()
+	service, _ := gameBananaTestService(t, server)
+
+	t.Run("validation rejects short query, bad order, and bad game without network", func(t *testing.T) {
+		if _, err := service.SearchMods(t.Context(), SearchModsInput{GameID: 8552, Query: " a "}); !errors.Is(
+			err,
+			ErrSearchQueryTooShort,
+		) {
+			t.Fatalf("short query error = %v, want %v", err, ErrSearchQueryTooShort)
+		}
+		if _, err := service.SearchMods(t.Context(), SearchModsInput{GameID: 8552, Query: "아"}); !errors.Is(
+			err,
+			ErrSearchQueryTooShort,
+		) {
+			t.Fatalf("single rune error = %v, want %v", err, ErrSearchQueryTooShort)
+		}
+		if _, err := service.SearchMods(
+			t.Context(),
+			SearchModsInput{GameID: 8552, Query: "furina", Order: "views"},
+		); err == nil {
+			t.Fatal("invalid order succeeded")
+		}
+		if _, err := service.SearchMods(t.Context(), SearchModsInput{GameID: 0, Query: "furina"}); err == nil {
+			t.Fatal("invalid game ID succeeded")
+		}
+		if requests.Load() != 0 {
+			t.Fatalf("validation sent %d HTTP requests, want 0", requests.Load())
+		}
+	})
+
+	t.Run("defaults and explicit pagination/order", func(t *testing.T) {
+		feed, err := service.SearchMods(t.Context(), SearchModsInput{GameID: 8552, Query: "  furina  "})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(feed.Records) != 1 || feed.Records[0].Name != "Furina Bikini" {
+			t.Fatalf("records = %+v", feed.Records)
+		}
+		if lastQuery.Get("_sModelName") != "Mod" ||
+			lastQuery.Get("_idGameRow") != "8552" ||
+			lastQuery.Get("_sSearchString") != "furina" ||
+			lastQuery.Get("_sOrder") != SearchOrderBestMatch ||
+			lastQuery.Get("_nPage") != "1" {
+			t.Fatalf("query = %v", lastQuery)
+		}
+
+		if _, err := service.SearchMods(t.Context(), SearchModsInput{
+			GameID: 8552, Query: "hu tao", Order: SearchOrderDate, Page: 3,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if lastQuery.Get("_sSearchString") != "hu tao" ||
+			lastQuery.Get("_sOrder") != SearchOrderDate ||
+			lastQuery.Get("_nPage") != "3" {
+			t.Fatalf("query = %v", lastQuery)
+		}
+	})
 }
 
 func TestNormalizePreviewMediaKeepsExistingScreenshotsArray(t *testing.T) {

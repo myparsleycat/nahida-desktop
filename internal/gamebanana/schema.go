@@ -203,6 +203,7 @@ var (
 	gameTopSubsResponseSchema        = responseSchema{"game_top_submissions", arraySchema(submissionRecordSchema)}
 	gameSubfeedResponseSchema        = responseSchema{"game_subfeed", feedSchema}
 	modIndexResponseSchema           = responseSchema{"mod_index", feedSchema}
+	modSearchResponseSchema          = responseSchema{"mod_search", feedSchema}
 	modCategoryProfileResponseSchema = responseSchema{"mod_category_profile", modCategoryProfileSchema}
 	modCategoriesResponseSchema      = responseSchema{"mod_categories", arraySchema(basicCategorySchema)}
 )

@@ -1426,6 +1426,15 @@
       "mods": "模组",
       "mods_description": "分页浏览所选分类下的模组列表。",
       "search_mods": "搜索模组…",
+      "search_category_mods": "在当前分类中搜索模组…",
+      "search_results": "搜索结果",
+      "search_min_length": "请输入至少 2 个字符进行搜索。",
+      "search_order": {
+        "label": "搜索结果排序",
+        "best_match": "相关性",
+        "popularity": "热门",
+        "date": "最新"
+      },
       "mod_sort": {
         "label": "模组排序",
         "Generic_Newest": "最新",

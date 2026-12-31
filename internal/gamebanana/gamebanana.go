@@ -19,11 +19,18 @@ import (
 )
 
 const (
-	cookieSettingKey    = "gamebanana_auth_cookies"
-	gameBananaUserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0.0.0 Safari/537.36"
+	cookieSettingKey      = "gamebanana_auth_cookies"
+	gameBananaUserAgent   = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0.0.0 Safari/537.36"
+	MinSearchQueryLength  = 2
+	SearchOrderBestMatch  = "best_match"
+	SearchOrderPopularity = "popularity"
+	SearchOrderDate       = "date"
 )
 
 var submissionModelPattern = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_-]*$`)
+
+// Generic_Name uses LIKE patterns and splits on commas before interpreting escapes.
+var modNamePattern = strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`, ",", "_")
 
 // GameRegistration links a GameBanana game to its mod importer.
 type GameRegistration struct {
@@ -73,6 +80,13 @@ type ModIndexInput struct {
 	PerPage    int    `json:"perPage,omitempty"`
 	Page       int    `json:"page,omitempty"`
 	Sort       string `json:"sort,omitempty"`
+	Name       string `json:"name,omitempty"`
+}
+
+type ModCategoryMetadataInput struct {
+	CategoryID int    `json:"categoryId"`
+	Sort       string `json:"sort,omitempty"`
+	ShowEmpty  *bool  `json:"showEmpty,omitempty"`
 }
 
 type ModCategoryOverviewInput struct {
@@ -82,6 +96,14 @@ type ModCategoryOverviewInput struct {
 	Sort       string `json:"sort,omitempty"`
 	ShowEmpty  *bool  `json:"showEmpty,omitempty"`
 	ModSort    string `json:"modSort,omitempty"`
+	Name       string `json:"name,omitempty"`
+}
+
+type SearchModsInput struct {
+	GameID int    `json:"gameId"`
+	Query  string `json:"query"`
+	Order  string `json:"order,omitempty"`
+	Page   int    `json:"page,omitempty"`
 }
 
 type ModOverviewInput struct {
@@ -336,11 +358,55 @@ func (g *GameBanana) GetGameSubfeed(ctx context.Context, input GameSubfeedInput)
 
 func (g *GameBanana) GetModIndex(ctx context.Context, input ModIndexInput) (*Feed, error) {
 	applyModIndexDefaults(&input)
+	input.Name = strings.TrimSpace(input.Name)
+	if !strings.Contains(input.Name, ",") {
+		return g.fetchModIndex(ctx, input)
+	}
+
+	// Each comma matches one candidate character. Count only literal matches, in server order.
+	name := strings.ToLower(input.Name)
+	candidates := input
+	candidates.PerPage = 50
+	result := &Feed{Metadata: FeedMetadata{PerPage: Number(input.PerPage), IsComplete: true}}
+	var scanned Number
+	for candidates.Page = 1; ; candidates.Page++ {
+		feed, err := g.fetchModIndex(ctx, candidates)
+		if err != nil {
+			return nil, err
+		}
+		for _, record := range feed.Records {
+			if !strings.Contains(strings.ToLower(record.Name), name) {
+				continue
+			}
+			page := int(result.Metadata.RecordCount)/input.PerPage + 1
+			if page == input.Page {
+				result.Records = append(result.Records, record)
+			} else if page > input.Page {
+				result.Metadata.IsComplete = false
+			}
+			result.Metadata.RecordCount++
+		}
+		scanned += Number(len(feed.Records))
+		if feed.Metadata.IsComplete || scanned >= feed.Metadata.RecordCount || len(feed.Records) == 0 {
+			return result, nil
+		}
+		if !result.Metadata.IsComplete {
+			// The next page exists, but the total is unknown until the last candidate page.
+			result.Metadata.RecordCount = -1
+			return result, nil
+		}
+	}
+}
+
+func (g *GameBanana) fetchModIndex(ctx context.Context, input ModIndexInput) (*Feed, error) {
 	query := url.Values{
 		"_nPerpage":                   []string{strconv.Itoa(input.PerPage)},
 		"_aFilters[Generic_Category]": []string{strconv.Itoa(input.CategoryID)},
 		"_nPage":                      []string{strconv.Itoa(input.Page)},
 		"_sSort":                      []string{input.Sort},
+	}
+	if input.Name != "" {
+		query.Set("_aFilters[Generic_Name]", "contains,"+modNamePattern.Replace(input.Name))
 	}
 	return getJSON[Feed](
 		g, ctx,
@@ -349,6 +415,69 @@ func (g *GameBanana) GetModIndex(ctx context.Context, input ModIndexInput) (*Fee
 		categoryReferer(input.CategoryID),
 		modIndexResponseSchema,
 	)
+}
+
+func (g *GameBanana) SearchMods(ctx context.Context, input SearchModsInput) (*Feed, error) {
+	if input.GameID <= 0 {
+		return nil, errors.New("invalid GameBanana game ID")
+	}
+	queryText := strings.TrimSpace(input.Query)
+	if len([]rune(queryText)) < MinSearchQueryLength {
+		return nil, ErrSearchQueryTooShort
+	}
+	order := input.Order
+	if order == "" {
+		order = SearchOrderBestMatch
+	}
+	switch order {
+	case SearchOrderBestMatch, SearchOrderPopularity, SearchOrderDate:
+	default:
+		return nil, errors.New("invalid GameBanana search order")
+	}
+	if input.Page < 1 {
+		input.Page = 1
+	}
+	query := url.Values{
+		"_sModelName":    []string{"Mod"},
+		"_idGameRow":     []string{strconv.Itoa(input.GameID)},
+		"_sSearchString": []string{queryText},
+		"_sOrder":        []string{order},
+		"_nPage":         []string{strconv.Itoa(input.Page)},
+	}
+	return getJSON[Feed](
+		g, ctx,
+		"/Util/Search/Results",
+		query,
+		gameReferer(input.GameID),
+		modSearchResponseSchema,
+	)
+}
+
+func (g *GameBanana) GetModCategoryMetadata(
+	ctx context.Context,
+	input ModCategoryMetadataInput,
+) (*CategoryMetadata, error) {
+	var profile *CategoryProfile
+	var categories *[]Category
+	var profileErr, categoriesErr error
+	var wait sync.WaitGroup
+	wait.Add(2)
+	go func() {
+		defer wait.Done()
+		profile, profileErr = g.fetchModCategoryProfile(ctx, input.CategoryID)
+	}()
+	go func() {
+		defer wait.Done()
+		categories, categoriesErr = g.fetchModCategories(ctx, input)
+	}()
+	wait.Wait()
+	if profileErr != nil {
+		return nil, profileErr
+	}
+	if categoriesErr != nil {
+		return nil, categoriesErr
+	}
+	return &CategoryMetadata{Profile: *profile, Categories: *categories}, nil
 }
 
 func (g *GameBanana) GetModCategoryOverview(
@@ -360,19 +489,12 @@ func (g *GameBanana) GetModCategoryOverview(
 		PerPage:    input.PerPage,
 		Page:       input.Page,
 		Sort:       input.ModSort,
+		Name:       input.Name,
 	}
-	applyModIndexDefaults(&indexInput)
-	if input.Sort == "" {
-		input.Sort = "a_to_z"
-	}
-	showEmpty := true
-	if input.ShowEmpty != nil {
-		showEmpty = *input.ShowEmpty
-	}
-	query := url.Values{
-		"_idCategoryRow": []string{strconv.Itoa(input.CategoryID)},
-		"_sSort":         []string{input.Sort},
-		"_bShowEmpty":    []string{strconv.FormatBool(showEmpty)},
+	metaInput := ModCategoryMetadataInput{
+		CategoryID: input.CategoryID,
+		Sort:       input.Sort,
+		ShowEmpty:  input.ShowEmpty,
 	}
 	var profile *CategoryProfile
 	var index *Feed
@@ -382,13 +504,7 @@ func (g *GameBanana) GetModCategoryOverview(
 	wait.Add(3)
 	go func() {
 		defer wait.Done()
-		profile, profileErr = getJSON[CategoryProfile](
-			g, ctx,
-			fmt.Sprintf("/ModCategory/%d/ProfilePage", input.CategoryID),
-			nil,
-			categoryReferer(input.CategoryID),
-			modCategoryProfileResponseSchema,
-		)
+		profile, profileErr = g.fetchModCategoryProfile(ctx, input.CategoryID)
 	}()
 	go func() {
 		defer wait.Done()
@@ -396,13 +512,7 @@ func (g *GameBanana) GetModCategoryOverview(
 	}()
 	go func() {
 		defer wait.Done()
-		categories, categoriesErr = getJSON[[]Category](
-			g, ctx,
-			"/Mod/Categories",
-			query,
-			categoryReferer(input.CategoryID),
-			modCategoriesResponseSchema,
-		)
+		categories, categoriesErr = g.fetchModCategories(ctx, metaInput)
 	}()
 	wait.Wait()
 	if profileErr != nil {
@@ -415,6 +525,39 @@ func (g *GameBanana) GetModCategoryOverview(
 		return nil, categoriesErr
 	}
 	return &CategoryOverview{Profile: *profile, Index: *index, Categories: *categories}, nil
+}
+
+func (g *GameBanana) fetchModCategoryProfile(ctx context.Context, categoryID int) (*CategoryProfile, error) {
+	return getJSON[CategoryProfile](
+		g, ctx,
+		fmt.Sprintf("/ModCategory/%d/ProfilePage", categoryID),
+		nil,
+		categoryReferer(categoryID),
+		modCategoryProfileResponseSchema,
+	)
+}
+
+func (g *GameBanana) fetchModCategories(ctx context.Context, input ModCategoryMetadataInput) (*[]Category, error) {
+	sort := input.Sort
+	if sort == "" {
+		sort = "a_to_z"
+	}
+	showEmpty := true
+	if input.ShowEmpty != nil {
+		showEmpty = *input.ShowEmpty
+	}
+	query := url.Values{
+		"_idCategoryRow": []string{strconv.Itoa(input.CategoryID)},
+		"_sSort":         []string{sort},
+		"_bShowEmpty":    []string{strconv.FormatBool(showEmpty)},
+	}
+	return getJSON[[]Category](
+		g, ctx,
+		"/Mod/Categories",
+		query,
+		categoryReferer(input.CategoryID),
+		modCategoriesResponseSchema,
+	)
 }
 
 func (g *GameBanana) GetModOverview(ctx context.Context, input ModOverviewInput) (*ModOverview, error) {

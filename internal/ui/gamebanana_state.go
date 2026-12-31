@@ -3,9 +3,11 @@ package ui
 import (
 	"context"
 	"encoding/json"
+	"strings"
 
 	"github.com/samber/lo"
 
+	"nahida.live/desktop/internal/gamebanana"
 	"nahida.live/desktop/internal/infra"
 )
 
@@ -25,6 +27,9 @@ type gbViewState struct {
 	CategorySearch      string            `json:"categorySearch"`
 	SelectedMod         *gbStoredSelected `json:"selectedMod,omitempty"`
 	SubfeedPage         int               `json:"subfeedPage"`
+	HomeSearch          string            `json:"homeSearch,omitempty"`
+	HomeSearchOrder     string            `json:"homeSearchOrder,omitempty"`
+	HomeSearchPage      int               `json:"homeSearchPage,omitempty"`
 	ModsPage            int               `json:"modsPage"`
 	ModSearch           string            `json:"modSearch"`
 	ModsSort            string            `json:"modsSort"`
@@ -57,6 +62,17 @@ func (s *Shell) restoreGameBananaView(ctx context.Context) {
 	g, v := &s.gameBanana, stored.State
 	g.savedView = raw
 	g.game, g.categorySearch, g.modSearch, g.modURLOpen = v.SelectedGame, v.CategorySearch, v.ModSearch, v.IsModURLOpen
+	g.modSearchApplied = strings.TrimSpace(g.modSearch)
+	g.homeSearch = v.HomeSearch
+	if trimmed := strings.TrimSpace(g.homeSearch); len([]rune(trimmed)) >= gamebanana.MinSearchQueryLength {
+		g.homeSearchApplied = trimmed
+	} else {
+		g.homeSearchApplied = ""
+	}
+	g.homeSearchHint = false
+	if gbValidHomeSearchOrder(v.HomeSearchOrder) {
+		g.homeSearchOrder = v.HomeSearchOrder
+	}
 	if v.SelectedCategoryID != nil && *v.SelectedCategoryID > 0 {
 		g.categoryID = *v.SelectedCategoryID
 		g.breadcrumbs = lo.Map(
@@ -67,10 +83,20 @@ func (s *Shell) restoreGameBananaView(ctx context.Context) {
 	if v.SelectedMod != nil && v.SelectedMod.ID > 0 {
 		g.mod = &gbSelection{id: v.SelectedMod.ID, model: lo.CoalesceOrEmpty(v.SelectedMod.ModelName, "Mod")}
 	}
-	g.subfeedPage, g.modsPage = max(v.SubfeedPage, 1), max(v.ModsPage, 1)
+	g.subfeedPage = max(v.SubfeedPage, 1)
+	g.homeSearchPage = max(v.HomeSearchPage, 1)
+	g.modsPage = max(v.ModsPage, 1)
 	if v.ModsSort != "" {
 		g.modsSort = v.ModsSort
 	}
+}
+
+func gbValidHomeSearchOrder(order string) bool {
+	switch order {
+	case gamebanana.SearchOrderBestMatch, gamebanana.SearchOrderPopularity, gamebanana.SearchOrderDate:
+		return true
+	}
+	return false
 }
 
 // saveGameBananaView stores the view when it changed since the last save.
@@ -82,11 +108,14 @@ func (s *Shell) saveGameBananaView() {
 		CategoryBreadcrumbs: lo.Map(g.breadcrumbs, func(c gbCrumb, _ int) gbStoredCrumb {
 			return gbStoredCrumb{ID: c.id, Name: c.name}
 		}),
-		SubfeedPage:  g.subfeedPage,
-		ModsPage:     g.modsPage,
-		ModSearch:    g.modSearch,
-		ModsSort:     g.modsSort,
-		IsModURLOpen: g.modURLOpen,
+		SubfeedPage:     g.subfeedPage,
+		HomeSearch:      g.homeSearch,
+		HomeSearchOrder: g.homeSearchOrder,
+		HomeSearchPage:  g.homeSearchPage,
+		ModsPage:        g.modsPage,
+		ModSearch:       g.modSearch,
+		ModsSort:        g.modsSort,
+		IsModURLOpen:    g.modURLOpen,
 	}
 	if g.categoryID > 0 {
 		view.SelectedCategoryID = lo.ToPtr(g.categoryID)

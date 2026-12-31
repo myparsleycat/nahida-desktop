@@ -83,10 +83,10 @@ func (s *Shell) gameBananaPage(cx *fairy.Cx) *fairy.El {
 
 func (s *Shell) gbShowSidebar() bool {
 	g := &s.gameBanana
-	if g.categoryID == 0 || g.mod != nil || g.category.loading || g.category.err != nil {
+	if g.categoryID == 0 || g.mod != nil || g.categoryMeta.loading || g.categoryMeta.err != nil {
 		return true
 	}
-	return g.category.data != nil && len(g.category.data.Categories) > 0
+	return g.categoryMeta.data != nil && len(g.categoryMeta.data.Categories) > 0
 }
 
 func (s *Shell) gbGameLabel() string {
@@ -107,8 +107,8 @@ func (s *Shell) gbBreadcrumbs() []gbCrumb {
 		return nil
 	}
 	name := ""
-	if g.category.data != nil {
-		name = g.category.data.Profile.Name
+	if g.categoryMeta.data != nil {
+		name = g.categoryMeta.data.Profile.Name
 	}
 	if name == "" && g.overview.data != nil {
 		for _, c := range g.overview.data.Profile.RootCategories {
@@ -135,8 +135,8 @@ func (s *Shell) gbProfileURL() string {
 	switch {
 	case g.mod != nil && g.modView.data != nil && g.modView.data.Profile.ProfileURL != "":
 		return g.modView.data.Profile.ProfileURL
-	case g.categoryID > 0 && g.category.data != nil && g.category.data.Profile.ProfileURL != "":
-		return g.category.data.Profile.ProfileURL
+	case g.categoryID > 0 && g.categoryMeta.data != nil && g.categoryMeta.data.Profile.ProfileURL != "":
+		return g.categoryMeta.data.Profile.ProfileURL
 	case g.overview.data != nil:
 		return g.overview.data.Profile.ProfileURL
 	}
@@ -367,114 +367,114 @@ func gbCardWidth(mainWidth float32, columns int) float32 {
 	return max(160, (inner-gbCardGap*float32(columns-1))/float32(columns))
 }
 
+var (
+	gbModSorts     = []string{"Generic_Newest", "Generic_MostLiked", "Generic_MostDownloaded", "Generic_MostViewed"}
+	gbSearchOrders = []string{
+		gamebanana.SearchOrderBestMatch,
+		gamebanana.SearchOrderPopularity,
+		gamebanana.SearchOrderDate,
+	}
+)
+
 func (s *Shell) gbHomePanel(windowWidth, mainWidth float32) *fairy.El {
 	t := kit.T()
 	g := &s.gameBanana
-	totalPages := -1
-	disableNext := true
-	if feed := g.subfeed.data; feed != nil {
-		if feed.Metadata.PerPage > 0 {
-			totalPages = int((feed.Metadata.RecordCount + feed.Metadata.PerPage - 1) / feed.Metadata.PerPage)
-		}
-		disableNext = feed.Metadata.IsComplete
+	searching := g.homeSearchApplied != ""
+	feedQuery := &g.subfeed
+	page := &g.subfeedPage
+	pageID := "home"
+	title := T("page.gamebanana.latest_feed")
+	if searching {
+		feedQuery = &g.homeSearchResults
+		page = &g.homeSearchPage
+		pageID = "home-search"
+		title = T("page.gamebanana.search_results")
 	}
+
 	header := fairy.Row(
-		fairy.Text(T("page.gamebanana.latest_feed")).FontSize(14).LineHeight(20).Medium(),
+		fairy.Text(title).FontSize(14).LineHeight(20).Medium(),
 		fairy.Spacer(),
-		s.gbPagination("home", g.subfeedPage, totalPages, g.subfeedPage <= 1, disableNext,
-			func(page int) { g.subfeedPage = max(1, page) }),
-	).WFull().PadXY(16, 8).Gap(12).Align(fairy.Center).BorderEdges(0, 0, 1, 0, t.Border).Shrink(0)
+		kit.TextField(g.homeSearch, s.gbSetHomeSearch, kit.Icon(lucide.Search),
+			kit.InputKey("gamebanana.home-search"),
+			kit.Placeholder(T("page.gamebanana.search_mods")),
+			kit.Label(T("page.gamebanana.search_mods")),
+			kit.OnSubmit(func(string) { s.gbSubmitHomeSearch() })).Key("gamebanana.home-search-box").W(256),
+	).WFull().PadXY(16, 8).Gap(8).Align(fairy.Center).Wrap().BorderEdges(0, 0, 1, 0, t.Border).Shrink(0)
+	if searching {
+		orders := make([]kit.Item, 0, len(gbSearchOrders))
+		for _, order := range gbSearchOrders {
+			orders = append(orders, kit.Item{Value: order, Label: T("page.gamebanana.search_order." + order)})
+		}
+		header.Child(kit.Select("gamebanana.search-order", g.homeSearchOrder, orders, func(v string) {
+			g.homeSearchOrder, g.homeSearchPage = v, 1
+			delete(g.pageEdits, "home-search")
+		}, kit.Label(T("page.gamebanana.search_order.label"))).Key("gamebanana.search-order-box").W(144))
+	}
+	header.Child(s.gbPagination(pageID, page, feedQuery.data))
 
 	content := fairy.Col().WFull().Pad(gbContentPad).Gap(12)
-	if g.subfeed.loading {
+	if g.homeSearchHint {
+		content.Child(fairy.Text(T("page.gamebanana.search_min_length")).
+			FontSize(12).LineHeight(16).Color(t.MutedForeground))
+	}
+	if feedQuery.loading {
 		content.Child(gbOverviewSkeleton())
 	}
-	if g.subfeed.err != nil {
-		content.Child(gbErrorState(g.subfeed.err))
+	if feedQuery.err != nil {
+		content.Child(gbErrorState(feedQuery.err))
 	}
-	if feed := g.subfeed.data; feed != nil {
+	if feed := feedQuery.data; feed != nil {
 		columns := gbColumns(windowWidth, 3, 4)
 		cardWidth := gbCardWidth(mainWidth, columns)
 		grid := fairy.Row().Wrap().Gap(gbCardGap).WFull()
+		shown := 0
 		for _, record := range feed.Records {
 			if record.ModelName != "Mod" {
 				continue
 			}
+			shown++
 			grid.Child(s.gbPreviewCard(record, cardWidth))
 		}
-		content.Child(grid)
+		if searching && shown == 0 {
+			content.Child(gbEmptyState(T("page.gamebanana.no_results")))
+		} else {
+			content.Child(grid)
+		}
 	}
 	return fairy.Col(header, fairy.Col(content).Key("gamebanana.home").Grow(1).MinH(0).WFull().ScrollY()).
 		Key("gamebanana.home-panel")
 }
 
-var gbModSorts = []string{"Generic_Newest", "Generic_MostLiked", "Generic_MostDownloaded", "Generic_MostViewed"}
-
-// gbFilteredMods filters the loaded page by name, as the React search box did.
-func (s *Shell) gbFilteredMods() []gamebanana.Submission {
-	g := &s.gameBanana
-	if g.category.data == nil {
-		return nil
-	}
-	records := g.category.data.Index.Records
-	query := strings.ToLower(strings.TrimSpace(g.modSearch))
-	if query == "" {
-		return records
-	}
-	var out []gamebanana.Submission
-	for _, record := range records {
-		if strings.Contains(strings.ToLower(record.Name), query) {
-			out = append(out, record)
-		}
-	}
-	return out
-}
-
 func (s *Shell) gbCategoryPanel(windowWidth, mainWidth float32, hasSidebar bool) *fairy.El {
 	t := kit.T()
 	g := &s.gameBanana
-	loaded := g.category.data != nil
-	searching := strings.TrimSpace(g.modSearch) != ""
-	totalPages := -1
-	complete := false
-	if loaded {
-		meta := g.category.data.Index.Metadata
-		if meta.PerPage > 0 {
-			totalPages = int((meta.RecordCount + meta.PerPage - 1) / meta.PerPage)
-		}
-		complete = meta.IsComplete
-	}
-	page := g.modsPage
-	if searching {
-		page, totalPages = 1, 1
-	}
 	sorts := make([]kit.Item, 0, len(gbModSorts))
 	for _, sort := range gbModSorts {
 		sorts = append(sorts, kit.Item{Value: sort, Label: T("page.gamebanana.mod_sort." + sort)})
 	}
 	header := fairy.Row(
 		fairy.Spacer(),
-		kit.Select("gamebanana.mod-sort", g.modsSort, sorts, func(v string) { g.modsSort, g.modsPage = v, 1 },
-			kit.Label(T("page.gamebanana.mod_sort.label"))).W(192),
-		kit.TextField(g.modSearch, func(v string) { g.modSearch = v }, kit.Icon(lucide.Search),
-			kit.Placeholder(T("page.gamebanana.search_mods"))).W(256),
-		s.gbPagination("category", page, totalPages, !loaded || searching || g.modsPage <= 1,
-			!loaded || searching || complete, func(p int) {
-				if loaded && !searching {
-					g.modsPage = max(1, p)
-				}
-			}),
+		kit.Select("gamebanana.mod-sort", g.modsSort, sorts, func(v string) {
+			g.modsSort, g.modsPage = v, 1
+			delete(g.pageEdits, "category")
+		}, kit.Label(T("page.gamebanana.mod_sort.label"))).W(192),
+		kit.TextField(g.modSearch, s.gbSetModSearch, kit.Icon(lucide.Search),
+			kit.InputKey("gamebanana.mod-search"),
+			kit.Placeholder(T("page.gamebanana.search_category_mods")),
+			kit.Label(T("page.gamebanana.search_category_mods")),
+			kit.OnSubmit(func(string) { s.gbSubmitModSearch() })).Key("gamebanana.mod-search-box").W(256),
+		s.gbPagination("category", &g.modsPage, g.categoryMods.data),
 	).WFull().PadXY(16, 8).Gap(8).Align(fairy.Center).Wrap().BorderEdges(0, 0, 1, 0, t.Border).Shrink(0)
 
 	content := fairy.Col().WFull().Pad(gbContentPad).Gap(16)
-	if g.category.loading {
+	if g.categoryMods.loading {
 		content.Child(gbOverviewSkeleton())
 	}
-	if g.category.err != nil {
-		content.Child(gbErrorState(g.category.err))
+	if g.categoryMods.err != nil {
+		content.Child(gbErrorState(g.categoryMods.err))
 	}
-	if loaded {
-		mods := s.gbFilteredMods()
+	if feed := g.categoryMods.data; feed != nil {
+		mods := feed.Records
 		if len(mods) == 0 {
 			content.Child(gbEmptyState(T("page.gamebanana.no_results")))
 		}
@@ -565,9 +565,9 @@ func (s *Shell) gbCategorySidebar() *fairy.El {
 	var categories []gamebanana.Category
 	loading, err := g.overview.loading, g.overview.err
 	if nested {
-		loading, err = g.category.loading, g.category.err
-		if g.category.data != nil {
-			categories = g.category.data.Categories
+		loading, err = g.categoryMeta.loading, g.categoryMeta.err
+		if g.categoryMeta.data != nil {
+			categories = g.categoryMeta.data.Categories
 		}
 	} else if g.overview.data != nil {
 		categories = g.overview.data.Profile.RootCategories
@@ -650,14 +650,15 @@ func (s *Shell) gbCategoryRow(category gamebanana.Category) *fairy.El {
 
 // gbPagination is the previous and next buttons around an editable page number. A negative totalPages is
 // unknown and hides the total; zero is a loaded empty feed and shows "/ 0", as the React buttons did.
-func (s *Shell) gbPagination(
-	id string,
-	page, totalPages int,
-	disablePrev, disableNext bool,
-	onPage func(int),
-) *fairy.El {
+func (s *Shell) gbPagination(id string, current *int, feed *gamebanana.Feed) *fairy.El {
 	t := kit.T()
 	g := &s.gameBanana
+	page := *current
+	totalPages := -1
+	if feed != nil && feed.Metadata.PerPage > 0 && feed.Metadata.RecordCount >= 0 {
+		meta := feed.Metadata
+		totalPages = int((meta.RecordCount + meta.PerPage - 1) / meta.PerPage)
+	}
 	edit, editing := g.pageEdits[id]
 	value := strconv.Itoa(page)
 	if editing {
@@ -676,9 +677,7 @@ func (s *Shell) gbPagination(
 		if totalPages > 0 {
 			n = min(n, totalPages)
 		}
-		if n != page {
-			onPage(n)
-		}
+		*current = n
 	}
 	field := kit.FieldBox(fairy.Input(value, func(v string) { g.pageEdits[id] = v }).Key("gamebanana.page."+id).
 		W(56).H(28).PadXY(10, 0).TextAlign(fairy.TextCenter).LineHeight(20)).Radius(t.RadiusMd()).
@@ -700,11 +699,11 @@ func (s *Shell) gbPagination(
 		number.Child(fairy.Text("/ " + strconv.Itoa(totalPages)).FontSize(12).LineHeight(16).Color(t.MutedForeground))
 	}
 	return fairy.Row(
-		kit.Button(T("page.gamebanana.previous"), func() { onPage(page - 1) }, kit.Ghost, kit.Small,
-			kit.Disabled(disablePrev)),
+		kit.Button(T("page.gamebanana.previous"), func() { *current = page - 1 }, kit.Ghost, kit.Small,
+			kit.Disabled(page <= 1)),
 		number,
-		kit.Button(T("page.gamebanana.next"), func() { onPage(page + 1) }, kit.Ghost, kit.Small,
-			kit.Disabled(disableNext)),
+		kit.Button(T("page.gamebanana.next"), func() { *current = page + 1 }, kit.Ghost, kit.Small,
+			kit.Disabled(feed == nil || feed.Metadata.IsComplete)),
 	).Gap(8).Align(fairy.Center).Shrink(0)
 }
 

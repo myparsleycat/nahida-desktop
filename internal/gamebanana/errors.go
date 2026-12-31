@@ -11,6 +11,7 @@ const (
 	errCodeInvalidRMC           = "GAMEBANANA_INVALID_RMC"
 	errCodeLoginInitFailed      = "GAMEBANANA_LOGIN_INIT_FAILED"
 	errCodeAuthCheckFailed      = "GAMEBANANA_AUTH_CHECK_FAILED"
+	errCodeSearchQueryTooShort  = "GAMEBANANA_SEARCH_QUERY_TOO_SHORT"
 )
 
 var (
@@ -22,4 +23,5 @@ var (
 	ErrInvalidRMC           = errors.New(errCodeInvalidRMC)
 	ErrLoginInitFailed      = errors.New(errCodeLoginInitFailed)
 	ErrAuthCheckFailed      = errors.New(errCodeAuthCheckFailed)
+	ErrSearchQueryTooShort  = errors.New(errCodeSearchQueryTooShort)
 )
