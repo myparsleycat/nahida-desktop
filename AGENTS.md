@@ -44,8 +44,9 @@ These rules apply to every screen and dialog.
 
 These rules apply to `internal/ui/locales/*.json` and user-facing prose in `docs/`.
 
-- Translate meaning into natural, idiomatic prose for each target language rather than mirroring English clause boundaries, passive voice, or word order.
-- Join related clauses naturally (`~며`, `~고`, `~므로`, `、`, `；`, etc.) instead of stacking short standalone sentences with repeated endings (for example, avoid consecutive `~합니다. ~입니다. ~해야 합니다.` sentences in Korean).
+- Write for an ordinary user seeing the screen or dialog for the first time, not from the code's internal view: inspect when and why the UI appears, lead with its purpose or trigger context (for example, stating that a launch prompt installs DirectX 12/Vulkan-compatible dependencies so the listed mods work, or stating what a settings tab manages before listing folder warnings), and follow with concrete side effects and where to change the choice later.
+- Keep labels, prerequisites, and statuses aligned with actual UI behavior: name buttons after the full user-visible outcome (for example, "Save and launch" when a launch dialog continues launching), state multi-step prerequisites in the order the UI requires them, and avoid internal or developer-centric phrasing (such as "references", "copies", or naming a tab a "menu").
+- Translate meaning into natural, idiomatic prose for each target language rather than mirroring English clause boundaries, passive voice, or word order; when improving locales, revise unclear source copy across all four locales rather than only polishing translation phrasing.
 - Keep tone, terminology, spacing, and punctuation consistent within each locale:
   - Korean (`ko`): use polite `~하세요` and `~할까요?` endings consistently (avoid `~하십시오.` or `~시겠습니까?`). Use the `josa` formatter (`{{name, josa(pair: 은/는)}}`) or particle-free phrasing instead of `이(가)`/`은(는)`/`을(를)`, and place numbers inside the translation key (`{{count}}개 슬롯`) instead of formatting `%d %s` in Go.
   - Japanese (`ja`): use uppercase `MOD` (except proper tool names such as `Wuwa Mod Fixer`), standard Windows Japanese terms (`エクスプローラー`, `フォルダー`, `ブラウザー`, `サーバー`), and native terms rather than Korean-derived kanji compounds (such as `噴射ポイント`, not `付着点`).
