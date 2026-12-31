@@ -113,7 +113,7 @@ func (p *importerPage) dirty(saved *query[xxmi.ImporterConfig]) bool {
 }
 
 func (p *importerPage) discard() {
-	p.draft, p.d3dx, p.pickingDLL, p.runtimes.drafts = nil, nil, false, nil
+	p.draft, p.d3dx, p.pickingDLL = nil, nil, false
 }
 
 // leaveImporterPage asks before dropping unsaved importer settings and runs proceed once the user agrees. It
@@ -139,6 +139,7 @@ func (s *Shell) leaveImporterPage(proceed func()) bool {
 		OnResult: func(confirmed bool) {
 			if confirmed {
 				p.discard()
+				p.runtimes.drafts = nil
 				proceed()
 			}
 		},
@@ -287,7 +288,7 @@ func (s *Shell) importerSettingsPage(key string) *fairy.El {
 	launchTip := ""
 	switch {
 	case running:
-		launchTip = T("page.setting.xxmi.fn.startXXMI.errors.XXMI_GAME_RUNNING")
+		launchTip = T(prefix + "launchErrors.XXMI_GAME_RUNNING")
 	case dirty:
 		launchTip = T(prefix + "unsavedChanges")
 	}

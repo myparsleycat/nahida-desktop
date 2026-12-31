@@ -103,7 +103,8 @@ func (b *wallpaperLayerBatch) loadVisibility(app *App) bool {
 }
 
 func (s *Shell) OpenWallpaperFile(filename string) {
-	if s.router.Current() != RouteTools && s.leaveCurrentView(RouteTools, func() { s.OpenWallpaperFile(filename) }) {
+	if (s.router.Current() != RouteTools || s.tools.active != toolWallpaper) &&
+		s.leaveCurrentView(RouteTools, func() { s.OpenWallpaperFile(filename) }) {
 		return
 	}
 	s.NavigatePath(string(RouteTools) + "/" + string(toolWallpaper))

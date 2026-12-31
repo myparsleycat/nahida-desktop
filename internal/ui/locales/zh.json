@@ -365,6 +365,7 @@
         },
         "view_error": "查看错误详情",
         "cancel_confirm_title": "取消传输？",
+        "cancel_confirm_action": "取消传输",
         "cancel_confirm_description": "要停止正在进行的“{{name}}”传输并将其从列表中移除吗？"
       }
     },
@@ -2383,6 +2384,8 @@
           "cancelled": "已取消"
         },
         "cancel_confirm_title": "取消模组二分查找？",
+        "cancel_confirm_action": "结束排查",
+        "continue_bisect": "继续排查",
         "cancel_confirm_description": "当前正在进行第 {{round}} 轮。取消后将还原模组状态并丢弃当前进度。"
       },
       "touch_profile": {

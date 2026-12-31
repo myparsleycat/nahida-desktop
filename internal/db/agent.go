@@ -196,9 +196,8 @@ func (s AgentSessionsStore) ClearRevert(ctx context.Context, id, updatedAt strin
 	return s.c.exec(ctx, `UPDATE "agent_session" SET "revert" = '', "updated_at" = ? WHERE "id" = ?`, updatedAt, id)
 }
 
-// CommitRevertAndAppend applies a staged revert and appends the new turn/start event in one
-// transaction. The marker is claimed before the reverted events are removed, so a concurrent send
-// cannot delete the new event accepted by an earlier commit.
+// CommitRevertAndAppend replaces a suffix of the conversation atomically. Regeneration expects
+// an empty revert marker and holds the session lock from reading the last turn through commit.
 func (s AgentSessionsStore) CommitRevertAndAppend(
 	ctx context.Context,
 	id string,
@@ -332,6 +331,20 @@ FROM "agent_event" WHERE "session_id" = ? ORDER BY "sequence"`, sessionID)
 		out = append(out, row)
 	}
 	return out, rows.Err()
+}
+
+func (s AgentEventsStore) LatestTurn(ctx context.Context, sessionID string) (*AgentEventRow, error) {
+	row := AgentEventRow{SessionID: sessionID, EventType: "turn/start"}
+	err := s.c.db.QueryRowContext(ctx, `SELECT "sequence", "turn_id", "payload", "created_at" FROM "agent_event"
+WHERE "session_id" = ? AND "event_type" = 'turn/start' ORDER BY "sequence" DESC LIMIT 1`, sessionID).
+		Scan(&row.Sequence, &row.TurnID, &row.Payload, &row.CreatedAt)
+	if isNoRows(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &row, nil
 }
 
 // LatestSummaryBefore returns the payload of the latest compaction summary event before sequence, or

@@ -610,7 +610,8 @@ func (s *Shell) transferActions(item transfer.Snapshot, status string) *fairy.El
 		s.Confirm(Confirmation{
 			Title:        T("page.transfer.item.cancel_confirm_title"),
 			Description:  T("page.transfer.item.cancel_confirm_description", "name", name),
-			ConfirmLabel: T("page.transfer.item.dropdown_menu.cancel"),
+			ConfirmLabel: T("page.transfer.item.cancel_confirm_action"),
+			CancelLabel:  T("g.back"),
 			Danger:       true,
 			OnResult: func(confirmed bool) {
 				if confirmed {

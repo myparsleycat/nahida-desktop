@@ -365,6 +365,7 @@
         },
         "view_error": "오류 세부 정보 보기",
         "cancel_confirm_title": "전송을 취소할까요?",
+        "cancel_confirm_action": "전송 취소",
         "cancel_confirm_description": "진행 중인 {{name}} 전송을 중단하고 목록에서 제거할까요?"
       }
     },
@@ -2383,6 +2384,8 @@
           "cancelled": "취소됨"
         },
         "cancel_confirm_title": "모드 이진 탐색을 취소할까요?",
+        "cancel_confirm_action": "탐색 종료",
+        "continue_bisect": "탐색 계속",
         "cancel_confirm_description": "현재 {{round}}라운드가 진행 중입니다. 취소하면 모드 상태가 복원되고 진행 내용이 사라집니다."
       },
       "touch_profile": {

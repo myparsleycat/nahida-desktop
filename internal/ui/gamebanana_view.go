@@ -228,7 +228,7 @@ func (s *Shell) gbToolbar(sidebarToggle bool) *fairy.El {
 	if sidebarToggle {
 		panelLabel := T("page.gamebanana.category_panel_title")
 		if g.mod != nil {
-			panelLabel = T("page.gamebanana.files_title")
+			panelLabel = T("page.gamebanana.files")
 		}
 		toggleBtn := kit.IconButton(lucide.PanelRight, func() { g.narrowSidebarOpen = !g.narrowSidebarOpen },
 			kit.Small, kit.Tooltip(panelLabel)).Label(panelLabel).Checked(g.narrowSidebarOpen)

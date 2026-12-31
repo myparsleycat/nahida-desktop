@@ -44,16 +44,18 @@ func (s *Shell) drivePage(cx *fairy.Cx, route Route) *fairy.El {
 	s.showDriveDialogs(cx, v)
 
 	var content *fairy.El
+	var items []driveItem
 	switch {
 	case v.loadErr != nil && (v.listing == nil || v.listed != s.driveFolder(v)):
 		content = s.driveError(v)
 	case v.listing == nil:
 		content = fairy.Col(fairy.Spinner().Size(28, 28)).Grow(1).MinH(0).WFull().Center()
 	default:
-		content = s.driveContent(cx, v)
+		items = s.driveDisplay(v)
+		content = s.driveContent(cx, v, items)
 	}
 	body := fairy.Col(
-		fairy.Row(s.driveBreadcrumb(v), s.driveHeadButtons(v)).H(48).Shrink(0).WFull().PadXY(8, 0).Gap(8).
+		fairy.Row(s.driveBreadcrumb(v), s.driveHeadButtons(v, items)).H(48).Shrink(0).WFull().PadXY(8, 0).Gap(8).
 			Align(fairy.Center).BorderEdges(0, 0, 1, 0, t.Border),
 		content,
 	).WFull().HFull()
@@ -99,7 +101,7 @@ func (s *Shell) driveBreadcrumb(v *driveView) *fairy.El {
 	return row.Child(kit.DropdownMenu("drive.crumbs", trigger, menu, kit.MaxWidth(400)).MinW(0))
 }
 
-func (s *Shell) driveHeadButtons(v *driveView) *fairy.El {
+func (s *Shell) driveHeadButtons(v *driveView, items []driveItem) *fairy.El {
 	t := kit.T()
 	d := &s.drive
 	folder := s.driveFolder(v)
@@ -136,9 +138,11 @@ func (s *Shell) driveHeadButtons(v *driveView) *fairy.El {
 	row.Child(kit.IconButton(layoutIcon, func() { d.grid = !d.grid }, kit.Tooltip(layoutLabel)).Label(layoutLabel))
 
 	download := T("page.drive.head_buttons.dropdown_menu.download")
-	selected := v.selectedItems(s.driveDisplay(v))
-	row.Child(kit.IconButton(lucide.Download, func() { s.downloadDriveItems(selected) },
-		kit.Disabled(len(selected) == 0), kit.Tooltip(download)).Label(download))
+	canDownload := len(v.selected) > 0 && slices.ContainsFunc(items, func(item driveItem) bool {
+		return v.isSelected(item.ID)
+	})
+	row.Child(kit.IconButton(lucide.Download, func() { s.downloadDriveItems(v.selectedItems(items)) },
+		kit.Disabled(!canDownload), kit.Tooltip(download)).Label(download))
 
 	prefix := "page.drive.head_buttons.dropdown_menu.make_new."
 	noUpload := !canUploadTo(folder) || v.pickBusy
@@ -186,16 +190,15 @@ func driveSortMenu(sortField *string, desc *bool) *fairy.El {
 	)
 }
 
-func (s *Shell) driveContent(cx *fairy.Cx, v *driveView) *fairy.El {
+func (s *Shell) driveContent(cx *fairy.Cx, v *driveView, items []driveItem) *fairy.El {
 	t := kit.T()
 	d := &s.drive
 	folder := s.driveFolder(v)
-	items := s.driveDisplay(v)
 	area := fairy.Col().Key(driveAreaKey).Grow(1).MinH(0).WFull().Focusable().Clip().
-		OnPointerDown(func(fairy.PointerEvent) { v.selected, v.anchor = nil, -1 })
+		OnPointerDown(func(fairy.PointerEvent) { v.clearSelection() })
 
 	subdir := s.driveSubdirSearch(v) && len([]rune(strings.TrimSpace(v.search))) >= driveSearchMinLength
-	searched := subdir && v.resultsFor != ""
+	searched := subdir && v.hasSearchResult()
 	switch {
 	case len(items) > 0:
 		if !d.grid {
@@ -206,12 +209,12 @@ func (s *Shell) driveContent(cx *fairy.Cx, v *driveView) *fairy.El {
 		area.Child(driveEmpty(nil, driveSearchError(v.resultsErr), "").
 			Child(kit.Button(T("g.retry"), func() { s.searchDrive(v) }, kit.Ghost, kit.Icon(lucide.RefreshCw)).
 				MarginEdges(12, 0, 0, 0)))
-	case searched, strings.TrimSpace(v.search) != "":
+	case subdir && !searched:
+		area.Child(fairy.Col(fairy.Spinner().Size(24, 24)).Grow(1).WFull().Center())
+	case searched, !s.driveSubdirSearch(v) && strings.TrimSpace(v.search) != "":
 		area.Child(driveEmpty(lucide.Search, T("page.drive.head_buttons.search_no_results"), "").
 			Child(kit.Button(T("g.clear"), func() { s.setDriveSearch(v, "") }, kit.Ghost, kit.Icon(lucide.X)).
 				MarginEdges(12, 0, 0, 0)))
-	case subdir:
-		area.Child(fairy.Col(fairy.Spinner().Size(24, 24)).Grow(1).WFull().Center())
 	case v.share && folder == shareRootID && len(v.listing.children) == 0:
 		area.Child(driveEmpty(lucide.Share2, T("page.share_drive.no_accessible_drives"), ""))
 	default:
@@ -393,7 +396,7 @@ func (s *Shell) driveItemEvents(e *fairy.El, v *driveView, items []driveItem, i 
 	return e.Key("drive.item:" + item.ID).Cursor(fairy.CursorPointer).Selected(selected).Label(item.Name).
 		OnPointerDown(func(p fairy.PointerEvent) {
 			if p.Button == 1 && !v.isSelected(item.ID) {
-				v.selected, v.anchor = []string{item.ID}, i
+				clickDriveItem(v, items, i, 0)
 			}
 		}).
 		OnClick(func() { clickDriveItem(v, items, i, s.win.Mods()) }).

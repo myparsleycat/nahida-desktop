@@ -20,6 +20,7 @@ type integrationSettings struct {
 	initial  integration.Config
 	draft    integration.Config
 	busy     bool
+	saving   bool
 	failure  error
 }
 
@@ -34,7 +35,7 @@ func integrationConfigEqual(a, b integration.Config) bool {
 }
 
 func (g *integrationSettings) dirty() bool {
-	return g.loaded && !g.busy && g.failure == nil && !integrationConfigEqual(g.draft, g.initial)
+	return g.loaded && !g.saving && !integrationConfigEqual(g.draft, g.initial)
 }
 
 func (g *integrationSettings) discard() {
@@ -130,14 +131,14 @@ func (s *Shell) saveIntegration(remove bool) {
 				if !ok {
 					return
 				}
-				g.busy = true
+				g.busy, g.saving = true, true
 				agentCall(s, "integration.save", nil, func(ctx context.Context) ([]string, error) {
 					if forget {
 						return nil, s.deps.Agent.Integrations.Forget(ctx, cfg.Location)
 					}
 					return s.deps.Agent.Integrations.Save(ctx, cfg)
 				}, func(kept []string, err error) {
-					g.busy = false
+					g.busy, g.saving = false, false
 					if err != nil {
 						s.agentFailed(err)
 						return
@@ -147,6 +148,7 @@ func (s *Shell) saveIntegration(remove bool) {
 					} else {
 						s.toasts.Show(kit.ToastSuccess, T("page.agent.settings_saved"), "")
 					}
+					g.loaded = false
 					s.inspectIntegration(cfg.Location)
 				})
 			},

@@ -89,8 +89,9 @@ type driveView struct {
 	sortedFor string
 	columns   driveColumns
 
-	selected []string
-	anchor   int
+	selected       []string
+	selectionOrder map[string]int
+	anchor, cursor string
 	// reveal is the item to select and scroll to once the folder shows, as when going up to a parent.
 	reveal string
 	// revealDir names a folder just created in the listed folder. The create response carries no id, so it
@@ -177,8 +178,7 @@ type driveConflict struct {
 
 func newDriveScreen() driveScreen {
 	return driveScreen{
-		drive:     driveView{anchor: -1},
-		share:     driveView{share: true, anchor: -1},
+		share:     driveView{share: true},
 		sortField: "name",
 		uploads:   map[string]transfer.Status{},
 	}
@@ -228,7 +228,8 @@ func (s *Shell) openDriveFolder(v *driveView, id, reveal string) {
 		}
 		return
 	}
-	v.selected, v.anchor, v.revealDir = nil, -1, ""
+	v.clearSelection()
+	v.revealDir = ""
 	v.search, v.searchApplied, v.results, v.resultsFor, v.resultsBusy = "", "", nil, "", false
 	s.loadDriveFolder(v)
 }
@@ -247,6 +248,9 @@ func (s *Shell) showDrive(v *driveView) {
 	}
 	v.active = true
 	s.loadDriveFolder(v)
+	if !v.hasSearchResult() && !v.resultsBusy {
+		s.searchDrive(v)
+	}
 }
 
 // hideDrives stops the refresh of the drive screens the window no longer shows.
@@ -424,7 +428,7 @@ func (s *Shell) driveSubdirSearch(v *driveView) bool {
 func (s *Shell) driveDisplay(v *driveView) []driveItem {
 	if s.driveSubdirSearch(v) {
 		if len([]rune(strings.TrimSpace(v.search))) >= driveSearchMinLength {
-			if v.resultsFor == "" {
+			if !v.hasSearchResult() {
 				return nil
 			}
 			return v.results
@@ -468,16 +472,21 @@ func (s *Shell) setDriveSearch(v *driveView, text string) {
 	})
 }
 
-// searchDrive runs the subfolder search for the current text, unless it already ran for it.
+func (v *driveView) hasSearchResult() bool {
+	return v.resultsFor != "" && v.searchApplied == strings.TrimSpace(v.search)
+}
+
+// searchDrive runs the subfolder search for the current text unless it already succeeded.
 func (s *Shell) searchDrive(v *driveView) {
 	query := strings.TrimSpace(v.search)
 	if !s.driveSubdirSearch(v) || len([]rune(query)) < driveSearchMinLength {
-		v.searchApplied = ""
+		v.searchApplied, v.resultsBusy = "", false
 		return
 	}
 	folder := s.driveFolder(v)
 	key := folder + "\x00" + query
-	if v.resultsFor == key {
+	if v.resultsFor == key && v.resultsErr == nil {
+		v.searchApplied = query
 		return
 	}
 	v.searchApplied, v.results, v.resultsFor, v.resultsCursor, v.resultsMore, v.resultsErr = query, nil, "", "", false, nil
@@ -533,70 +542,84 @@ func driveSearchError(err error) string {
 
 // Selection.
 
-func (v *driveView) isSelected(id string) bool { return slices.Contains(v.selected, id) }
+func (v *driveView) isSelected(id string) bool {
+	_, ok := v.selectionOrder[id]
+	return ok
+}
+
+func (v *driveView) clearSelection() {
+	v.selected = v.selected[:0]
+	clear(v.selectionOrder)
+	v.anchor, v.cursor = "", ""
+}
+
+func (v *driveView) addSelection(id string) {
+	if v.selectionOrder == nil {
+		v.selectionOrder = make(map[string]int)
+	}
+	if !v.isSelected(id) {
+		v.selectionOrder[id] = len(v.selected)
+		v.selected = append(v.selected, id)
+	}
+}
 
 // selectedItems returns the selected items of items in selection order.
 func (v *driveView) selectedItems(items []driveItem) []driveItem {
-	out := make([]driveItem, 0, len(v.selected))
-	for _, id := range v.selected {
-		if i := slices.IndexFunc(items, func(item driveItem) bool { return item.ID == id }); i >= 0 {
-			out = append(out, items[i])
+	if len(v.selected) == 0 {
+		return nil
+	}
+	out := make([]driveItem, len(v.selected))
+	for i := range items {
+		if pos, ok := v.selectionOrder[items[i].ID]; ok {
+			out[pos] = items[i]
 		}
 	}
-	return out
+	return slices.DeleteFunc(out, func(item driveItem) bool { return item.ID == "" })
 }
 
 // clickDriveItem selects as the React list did: Shift selects the range from the last clicked item, adding to the
 // selection with Ctrl; Ctrl toggles the item; a plain click selects it alone.
 func clickDriveItem(v *driveView, items []driveItem, index int, mods keyboard.Mods) {
-	item := items[index]
+	id := items[index].ID
 	shift, ctrl := mods&keyboard.ModShift != 0, mods&keyboard.ModCtrl != 0
-	switch {
-	case shift && v.anchor >= 0 && v.anchor < len(items):
-		lo, hi := min(v.anchor, index), max(v.anchor, index)
-		var picked []string
-		if ctrl {
-			picked = slices.Clone(v.selected)
-		}
-		for _, it := range items[lo : hi+1] {
-			if !slices.Contains(picked, it.ID) {
-				picked = append(picked, it.ID)
+	if shift && v.anchor != "" {
+		anchor := slices.IndexFunc(items, func(item driveItem) bool { return item.ID == v.anchor })
+		if anchor >= 0 {
+			if !ctrl {
+				v.clearSelection()
+				v.anchor = items[anchor].ID
 			}
+			for i := min(anchor, index); i <= max(anchor, index); i++ {
+				v.addSelection(items[i].ID)
+			}
+			v.cursor = id
+			return
 		}
-		v.selected = picked
-	case ctrl:
-		if i := slices.Index(v.selected, item.ID); i >= 0 {
-			v.selected = slices.Delete(slices.Clone(v.selected), i, i+1)
-		} else {
-			v.selected = append(slices.Clone(v.selected), item.ID)
+	}
+	if !ctrl {
+		v.clearSelection()
+	}
+	v.anchor, v.cursor = id, id
+	if pos, ok := v.selectionOrder[id]; ok {
+		delete(v.selectionOrder, id)
+		v.selected = slices.Delete(v.selected, pos, pos+1)
+		for i := pos; i < len(v.selected); i++ {
+			v.selectionOrder[v.selected[i]] = i
 		}
-		v.anchor = index
-	default:
-		v.selected, v.anchor = []string{item.ID}, index
+		v.cursor = ""
+		if len(v.selected) > 0 {
+			v.cursor = v.selected[len(v.selected)-1]
+		}
+	} else {
+		v.addSelection(id)
 	}
 }
 
-func (s *Shell) selectDriveIndex(v *driveView, items []driveItem, index int) {
-	v.selected, v.anchor = []string{items[index].ID}, index
+func (s *Shell) moveDriveSelection(v *driveView, items []driveItem, index int, mods keyboard.Mods) {
+	clickDriveItem(v, items, index, mods)
 	if s.win != nil && !s.drive.grid {
 		s.win.ScrollToRow(driveListKey+v.listed, index)
 	}
-}
-
-func (s *Shell) moveDriveSelection(v *driveView, items []driveItem, index int, extend bool) {
-	if extend && v.anchor >= 0 && v.anchor < len(items) {
-		lo, hi := min(v.anchor, index), max(v.anchor, index)
-		picked := make([]string, 0, hi-lo+1)
-		for _, it := range items[lo : hi+1] {
-			picked = append(picked, it.ID)
-		}
-		v.selected = picked
-		if s.win != nil && !s.drive.grid {
-			s.win.ScrollToRow(driveListKey+v.listed, index)
-		}
-		return
-	}
-	s.selectDriveIndex(v, items, index)
 }
 
 // revealDriveItem selects the pending reveal item once it is in the listing.
@@ -617,7 +640,7 @@ func (s *Shell) revealDriveItem(v *driveView) {
 	items := s.driveDisplay(v)
 	if i := slices.IndexFunc(items, func(item driveItem) bool { return item.ID == v.reveal }); i >= 0 {
 		v.reveal = ""
-		v.selected, v.anchor = []string{items[i].ID}, i
+		clickDriveItem(v, items, i, 0)
 		if s.win != nil && !s.drive.grid {
 			s.win.ScrollToRowInstant(driveListKey+v.listed, i)
 		}
@@ -1034,7 +1057,7 @@ func (s *Shell) driveDeleted(v *driveView, ids []string, action string, outcome 
 		current.dropDriveClipboard(outcome.AcceptedIDs)
 	}
 	if s.main == s {
-		v.selected, v.anchor = nil, -1
+		v.clearSelection()
 	}
 	s.reloadDrives()
 }
@@ -1129,7 +1152,7 @@ func (s *Shell) driveKey(v *driveView, k keyboard.KeyEvent) bool {
 		case k.Is(keyboard.KeyDown, 0):
 			s.win.Focus(driveAreaKey)
 			if len(items) > 0 {
-				s.selectDriveIndex(v, items, 0)
+				s.moveDriveSelection(v, items, 0, 0)
 			}
 			return true
 		case k.Is(keyboard.KeyEscape, 0):
@@ -1144,8 +1167,8 @@ func (s *Shell) driveKey(v *driveView, k keyboard.KeyEvent) bool {
 	}
 	folder := s.driveFolder(v)
 	current := -1
-	if len(v.selected) > 0 {
-		current = slices.IndexFunc(items, func(item driveItem) bool { return item.ID == v.selected[0] })
+	if v.cursor != "" {
+		current = slices.IndexFunc(items, func(item driveItem) bool { return item.ID == v.cursor })
 	}
 	ctrl := k.Mods&keyboard.ModCtrl != 0
 	switch {
@@ -1178,52 +1201,33 @@ func (s *Shell) driveKey(v *driveView, k keyboard.KeyEvent) bool {
 		}
 	case k.Is(keyboard.KeyUp, keyboard.ModCtrl):
 		s.driveUp(v)
-	case k.Is(keyboard.KeyDown, 0), k.Is(keyboard.KeyDown, keyboard.ModShift):
+	case k.Is(keyboard.KeyDown, 0), k.Is(keyboard.KeyDown, keyboard.ModShift),
+		k.Is(keyboard.KeyUp, 0), k.Is(keyboard.KeyUp, keyboard.ModShift),
+		s.drive.grid && (k.Is(keyboard.KeyRight, 0) || k.Is(keyboard.KeyRight, keyboard.ModShift) ||
+			k.Is(keyboard.KeyLeft, 0) || k.Is(keyboard.KeyLeft, keyboard.ModShift)):
 		if len(items) > 0 {
 			step := 1
-			if s.drive.grid && s.drive.gridColumns > 1 {
-				step = s.drive.gridColumns
+			if s.drive.grid && (k.Key == keyboard.KeyUp || k.Key == keyboard.KeyDown) {
+				step = max(1, s.drive.gridColumns)
 			}
-			next := min(current+step, len(items)-1)
-			if current < 0 {
-				next = 0
+			if k.Key == keyboard.KeyLeft || k.Key == keyboard.KeyUp {
+				step = -step
 			}
-			s.moveDriveSelection(v, items, next, k.Mods&keyboard.ModShift != 0)
-		}
-	case k.Is(keyboard.KeyUp, 0), k.Is(keyboard.KeyUp, keyboard.ModShift):
-		if len(items) > 0 {
-			step := 1
-			if s.drive.grid && s.drive.gridColumns > 1 {
-				step = s.drive.gridColumns
+			next := 0
+			if current >= 0 {
+				next = min(max(current+step, 0), len(items)-1)
 			}
-			next := max(current-step, 0)
-			if current < 0 {
-				next = 0
-			}
-			s.moveDriveSelection(v, items, next, k.Mods&keyboard.ModShift != 0)
-		}
-	case s.drive.grid && (k.Is(keyboard.KeyRight, 0) || k.Is(keyboard.KeyRight, keyboard.ModShift)):
-		if len(items) > 0 {
-			next := min(current+1, len(items)-1)
-			if current < 0 {
-				next = 0
-			}
-			s.moveDriveSelection(v, items, next, k.Mods&keyboard.ModShift != 0)
-		}
-	case s.drive.grid && (k.Is(keyboard.KeyLeft, 0) || k.Is(keyboard.KeyLeft, keyboard.ModShift)):
-		if len(items) > 0 {
-			next := max(current-1, 0)
-			if current < 0 {
-				next = 0
-			}
-			s.moveDriveSelection(v, items, next, k.Mods&keyboard.ModShift != 0)
+			s.moveDriveSelection(v, items, next, k.Mods)
 		}
 	case k.Is(keyboard.KeyEscape, 0):
-		v.selected, v.anchor = nil, -1
+		v.clearSelection()
 	case k.Is(keyboard.KeyA, keyboard.ModCtrl):
-		v.selected = v.selected[:0]
+		v.clearSelection()
 		for _, item := range items {
-			v.selected = append(v.selected, item.ID)
+			v.addSelection(item.ID)
+		}
+		if len(items) > 0 {
+			v.anchor, v.cursor = items[0].ID, items[len(items)-1].ID
 		}
 	case k.Is(keyboard.KeyC, keyboard.ModCtrl):
 		s.setDriveClipboard(v.selectedItems(items), false)
@@ -1240,7 +1244,7 @@ func (s *Shell) driveKey(v *driveView, k keyboard.KeyEvent) bool {
 		if i := slices.IndexFunc(items, func(item driveItem) bool {
 			return strings.HasPrefix(strings.ToLower(item.Name), v.typeBuffer)
 		}); i >= 0 {
-			s.selectDriveIndex(v, items, i)
+			s.moveDriveSelection(v, items, i, 0)
 		}
 	default:
 		return false

@@ -391,18 +391,27 @@ func (s *Shell) addFeedbackPaths(pick func() ([]string, error)) {
 		if len(empty) > 0 {
 			s.toasts.Show(kit.ToastError, T(prefix+"empty_file", "name", strings.Join(empty, ", ")), "")
 		}
-		fairy.Go(func() {
-			f := &s.settings.feedback
-			for _, item := range accepted {
-				if !slices.ContainsFunc(
-					f.attachments,
-					func(a feedback.Attachment) bool { return a.Path == item.Path },
-				) {
-					f.attachments = append(f.attachments, item)
-				}
-			}
-		})
+		fairy.Go(func() { s.attachFeedbackFiles(accepted) })
 	}()
+}
+
+func (s *Shell) attachFeedbackFiles(items []feedback.Attachment) {
+	f := &s.settings.feedback
+	blockedMod := false
+	for _, item := range items {
+		if item.Kind == feedback.KindMod && !s.signedIn() {
+			blockedMod = true
+			continue
+		}
+		if !slices.ContainsFunc(f.attachments, func(a feedback.Attachment) bool {
+			return platform.SamePathFold(a.Path, item.Path)
+		}) {
+			f.attachments = append(f.attachments, item)
+		}
+	}
+	if blockedMod {
+		s.toasts.Show(kit.ToastError, T("page.setting.feedback.attachments.mod_login_required"), "")
+	}
 }
 
 func (s *Shell) submitFeedback() {
@@ -421,6 +430,10 @@ func (s *Shell) submitFeedback() {
 	}
 	for _, item := range f.attachments {
 		if item.Kind == feedback.KindMod {
+			if !s.signedIn() {
+				s.toasts.Show(kit.ToastError, T("page.setting.feedback.attachments.mod_login_required"), "")
+				return
+			}
 			request.ModDirs = append(request.ModDirs, feedback.ModDir{Path: item.Path})
 		} else {
 			request.Files = append(request.Files, item.Path)

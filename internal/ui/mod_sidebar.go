@@ -125,14 +125,14 @@ func (s *Shell) folderTree() folderTree {
 }
 
 type folderRowsKey struct {
-	ver             uint64
-	classifications uint64
-	search          string
-	sort            string
-	desc            bool
-	hideEmpty       bool
-	searchParents   bool
-	nameSort        string
+	ver            uint64
+	classification *mod.Classification
+	search         string
+	sort           string
+	desc           bool
+	hideEmpty      bool
+	searchParents  bool
+	nameSort       string
 }
 
 func (s *Shell) folderRows() []folderRow {
@@ -143,14 +143,14 @@ func (s *Shell) folderRows() []folderRow {
 func (s *Shell) cachedFolderRows() ([]folderRow, []int) {
 	m := &s.mods
 	key := folderRowsKey{
-		ver:             m.folderTreeVer,
-		classifications: m.classificationsSeq,
-		search:          m.sidebarSearch,
-		sort:            m.folderSort,
-		desc:            m.folderDesc,
-		hideEmpty:       m.hideEmpty,
-		searchParents:   s.folderSearchParents(),
-		nameSort:        s.nameSortPolicy(),
+		ver:            m.folderTreeVer,
+		classification: s.activeClassification(),
+		search:         m.sidebarSearch,
+		sort:           m.folderSort,
+		desc:           m.folderDesc,
+		hideEmpty:      m.hideEmpty,
+		searchParents:  s.folderSearchParents(),
+		nameSort:       s.nameSortPolicy(),
 	}
 	if m.folderRowsCache != nil && m.folderRowsKey == key {
 		return m.folderRowsCache, m.folderParentsCache

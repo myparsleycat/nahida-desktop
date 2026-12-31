@@ -36,19 +36,22 @@ func TestMainWindowCloseConfirmsUnsavedChanges(t *testing.T) {
 			s.settings.network.useProxy(setting.ProxySettings{Type: "http", Host: "127.0.0.1", Port: 8080})
 			s.settings.network.draft.Host = "127.0.0.2"
 		},
-		"agent provider settings": func(s *Shell) {
+		"agent provider settings during connection test": func(s *Shell) {
 			saved := agent.AgentSettingsView{Provider: "openai", Model: "gpt-4o"}
 			draft := saved
 			draft.Model = "gpt-5"
 			s.settings.agent.setSaved(saved)
 			s.settings.agent.settings = &draft
+			s.settings.agent.apiKeyAction = "keep"
+			s.settings.agent.busy = true
 		},
 		"game MCP settings": func(s *Shell) {
 			s.settings.agent.gameMCP.load(gamemcp.Status{Config: gamemcp.Config{Host: "127.0.0.1", Port: 3100}})
 			s.settings.agent.gameMCP.draft.Enabled = true
 		},
-		"XXMI integration settings": func(s *Shell) {
+		"XXMI integration settings during connection test": func(s *Shell) {
 			s.settings.agent.link.loaded = true
+			s.settings.agent.link.busy = true
 			s.settings.agent.link.initial = integration.Config{Location: integration.Location{Client: gamemcp.Builtin}}
 			s.settings.agent.link.draft = integration.Config{
 				Location: integration.Location{Client: gamemcp.Builtin},
@@ -113,7 +116,7 @@ func TestMainWindowCloseResetsBrowsingState(t *testing.T) {
 	a := &App{deps: Deps{Events: NewEvents()}}
 	s := a.NewShell()
 	s.drive.drive.folder, s.drive.drive.search = "old-folder", "old-search"
-	s.drive.drive.selected = []string{"old-selection"}
+	s.drive.drive.addSelection("old-selection")
 	s.drive.share.folder = "old-share"
 	s.gameBanana.mod = &gbSelection{id: 42}
 	s.transfers.tab, s.transfers.search = "upload", "old-filter"
@@ -157,6 +160,11 @@ func TestNavigationGuardsUnsavedChanges(t *testing.T) {
 		s.xxmi.importer.key = "GIMI"
 		s.xxmi.importer.runtimes.drafts = map[string]map[string]string{
 			"orfix": {"enabled": "1"},
+		}
+		s.xxmi.importer.d3dx = map[string]string{"Rendering.hunting": "1"}
+		s.xxmi.importer.discard()
+		if !s.hasUnsavedRuntimeSettings(&s.xxmi.importer) {
+			t.Fatal("discarding importer edits also discarded runtime settings")
 		}
 
 		s.openXXMIPage("WWMI")
@@ -212,6 +220,25 @@ func TestNavigationGuardsUnsavedChanges(t *testing.T) {
 		}
 		if s.settings.agent.dirty(false) {
 			t.Fatal("confirming leave did not discard agent edits")
+		}
+	})
+
+	t.Run("cancel tool switch cancels wallpaper file request", func(t *testing.T) {
+		t.Parallel()
+		s := (&App{deps: Deps{Events: NewEvents()}}).NewShell()
+		s.router = NewRouter(RouteTools)
+		s.tools.active = toolTouchProfile
+		s.tools.touch.edited = true
+		const file = "scene.nhdwp"
+		s.OpenWallpaperFile(file)
+		answerConfirm(t, s, false)
+		if s.tools.wallpaper.pendingFile != "" || s.tools.active != toolTouchProfile {
+			t.Fatal("cancelled wallpaper request survived the tool switch")
+		}
+		s.OpenWallpaperFile(file)
+		answerConfirm(t, s, true)
+		if s.tools.wallpaper.pendingFile != file || s.tools.active != toolWallpaper {
+			t.Fatal("confirmed wallpaper request did not reach the editor")
 		}
 	})
 

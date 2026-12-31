@@ -330,7 +330,8 @@ func (o *GameOverlay) overlayBisectSection() *fairy.El {
 					o.confirms.enqueue(Confirmation{
 						Title:        T(prefix + "cancel_confirm_title"),
 						Description:  T(prefix+"cancel_confirm_description", "round", snapshot.Round),
-						ConfirmLabel: T(prefix + "cancel"),
+						ConfirmLabel: T(prefix + "cancel_confirm_action"),
+						CancelLabel:  T(prefix + "continue_bisect"),
 						Danger:       true,
 						OnResult: func(confirmed bool) {
 							if confirmed {

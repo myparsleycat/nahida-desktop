@@ -196,7 +196,7 @@ func cloneMCPServerInput(in agent.MCPServerInput) agent.MCPServerInput {
 }
 
 func (sec *agentSettingsSection) providerDirty(saving bool) bool {
-	if sec.settings == nil || sec.saved == nil || saving || sec.busy {
+	if sec.settings == nil || sec.saved == nil || saving {
 		return false
 	}
 	if action, _ := sec.keyAction(); action != "keep" {

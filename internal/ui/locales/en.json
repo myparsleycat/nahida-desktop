@@ -368,6 +368,7 @@
         },
         "view_error": "View error details",
         "cancel_confirm_title": "Cancel transfer?",
+        "cancel_confirm_action": "Cancel transfer",
         "cancel_confirm_description": "Stop the in-progress transfer for \"{{name}}\" and remove it from the list?"
       }
     },
@@ -2391,6 +2392,8 @@
           "cancelled": "Cancelled"
         },
         "cancel_confirm_title": "Cancel mod bisect?",
+        "cancel_confirm_action": "End bisect",
+        "continue_bisect": "Continue bisect",
         "cancel_confirm_description": "Round {{round}} is in progress. Canceling restores your mod states and discards the current progress."
       },
       "touch_profile": {

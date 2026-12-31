@@ -367,13 +367,17 @@ func (s *Shell) agentPending() bool {
 	return s.agent.snapshot != nil && agentPendingApproval(s.agent.snapshot.Approvals)
 }
 
-func (s *Shell) agentCanSend() bool {
+func (s *Shell) agentReadyToSend() bool {
 	a := &s.agent
-	if a.snapshot == nil || a.snapshot.Summary.ID != a.shown || a.loading || a.sending || a.runID != "" ||
-		s.agentPending() || a.reverting || a.snapshot.UnavailableReason != "" {
+	return a.snapshot != nil && a.snapshot.Summary.ID == a.shown && !a.loading && !a.sending && a.runID == "" &&
+		!s.agentPending() && !a.reverting && a.snapshot.UnavailableReason == ""
+}
+
+func (s *Shell) agentCanSend() bool {
+	if !s.agentReadyToSend() {
 		return false
 	}
-	draft := a.draftFor(a.shown)
+	draft := s.agent.draftFor(s.agent.shown)
 	return strings.TrimSpace(draft.text) != "" || len(draft.images) > 0
 }
 
@@ -421,24 +425,27 @@ func (s *Shell) sendAgent() {
 		func(ctx context.Context) (agent.SendResult, error) {
 			return s.deps.Agent.Send(ctx, id, text, inputs)
 		}, func(run agent.SendResult, err error) {
-			a.sending = false
 			if err != nil && strings.TrimSpace(draft.text) == "" && len(draft.images) == 0 {
 				draft.text, draft.images = text, attachments
 			}
-			if a.shown != id {
-				s.agentFailed(err)
-				return
-			}
-			if err != nil {
-				s.agentFailed(err)
-				s.openAgentSnapshot(id)
-				return
-			}
-			// The run's events travel separately and may have ended it before this result arrived.
-			if !a.ended[run.RunID] {
-				a.runID, a.cancelling = run.RunID, false
-			}
+			s.agentSent(id, run, err)
 		})
+}
+
+func (s *Shell) agentSent(id string, run agent.SendResult, err error) {
+	a := &s.agent
+	a.sending = false
+	if err != nil {
+		s.agentFailed(err)
+		if a.shown == id {
+			s.openAgentSnapshot(id)
+		}
+		return
+	}
+	// The run's events travel separately and may have ended it before this result arrived.
+	if a.shown == id && !a.ended[run.RunID] {
+		a.runID, a.cancelling = run.RunID, false
+	}
 }
 
 func (s *Shell) cancelAgentRun() {
@@ -670,43 +677,46 @@ func (s *Shell) agentPageKey(k keyboard.KeyEvent) bool {
 	return false
 }
 
-// regenerateAgent reverts to the user message that started turnID and immediately sends it again.
-func (s *Shell) regenerateAgent(turnID string) {
+func (s *Shell) lastAgentRequest() int {
 	a := &s.agent
-	if a.snapshot == nil || a.runID != "" || a.sending || s.agentPending() || a.reverting ||
-		a.snapshot.UnavailableReason != "" {
-		return
+	if !s.agentReadyToSend() || a.snapshot.Revert != nil {
+		return -1
 	}
-	var target *agent.AgentChatEntry
 	for i := len(a.snapshot.Entries) - 1; i >= 0; i-- {
 		entry := a.snapshot.Entries[i]
-		if entry.Reverted || entry.Role != "user" {
-			continue
-		}
-		if turnID == "" || entry.TurnID == turnID {
-			copyEntry := entry
-			target = &copyEntry
-			break
+		if entry.Role == "user" {
+			if entry.TurnID == "" || entry.Reverted || len(entry.Images) > 0 && !a.snapshot.SupportsImages {
+				return -1
+			}
+			return i
 		}
 	}
-	if target == nil || strings.TrimSpace(target.Text) == "" {
+	return -1
+}
+
+func (s *Shell) regenerateAgent(turnID string) {
+	a := &s.agent
+	index := s.lastAgentRequest()
+	if index < 0 || a.snapshot.Entries[index].TurnID != turnID {
 		return
 	}
-	s.agentRevertCall("regenerate-session", func(ctx context.Context, id string) (agent.AgentSessionSnapshot, error) {
-		return s.deps.Agent.RevertSession(ctx, id, target.Sequence)
-	}, func() {
-		a.live = nil
-		draft := a.draftFor(a.snapshot.Summary.ID)
-		draft.text = target.Text
-		draft.images = nil
-		s.sendAgent()
-	})
+	id := a.shown
+	snapshot := *a.snapshot
+	snapshot.Entries = snapshot.Entries[: index+1 : index+1]
+	a.snapshot, a.live, a.sending = &snapshot, nil, true
+	s.scrollAgentToBottom()
+	agentCall(s, "regenerate-session", map[string]any{"sessionId": id, "turnId": turnID},
+		func(ctx context.Context) (agent.SendResult, error) {
+			return s.deps.Agent.Regenerate(ctx, id, turnID)
+		}, func(run agent.SendResult, err error) {
+			s.agentSent(id, run, err)
+		})
 }
 
 // revertAgent stages a revert to entry and puts its text back into an empty composer.
 func (s *Shell) revertAgent(entry agentEntry) {
 	a := &s.agent
-	if a.snapshot == nil || a.runID != "" || s.agentPending() || a.reverting {
+	if a.snapshot == nil || a.sending || a.runID != "" || s.agentPending() || a.reverting {
 		return
 	}
 	s.agentRevertCall("revert-session", func(ctx context.Context, id string) (agent.AgentSessionSnapshot, error) {

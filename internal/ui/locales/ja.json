@@ -365,6 +365,7 @@
         },
         "view_error": "エラーの詳細を表示",
         "cancel_confirm_title": "転送をキャンセルしますか？",
+        "cancel_confirm_action": "転送を中止",
         "cancel_confirm_description": "進行中の「{{name}}」の転送を中止して一覧から削除しますか？"
       }
     },
@@ -2383,6 +2384,8 @@
           "cancelled": "キャンセル済み"
         },
         "cancel_confirm_title": "MOD二分探索をキャンセルしますか？",
+        "cancel_confirm_action": "探索を終了",
+        "continue_bisect": "探索を続ける",
         "cancel_confirm_description": "現在ラウンド{{round}}が進行中です。キャンセルするとMODの状態が復元され、これまでの進行状況は破棄されます。"
       },
       "touch_profile": {

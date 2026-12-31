@@ -163,3 +163,28 @@ func TestDriveKeySelectsFilteredItemsAndPreservesClipboard(t *testing.T) {
 		t.Fatalf("Escape cleared clipboard: %+v", s.drive.clipboard.items)
 	}
 }
+
+func TestDriveRangeSelectionFollowsMovingEnd(t *testing.T) {
+	t.Parallel()
+	s := &Shell{App: &App{preferences: newSettingValues()}}
+	v := &s.drive.drive
+	v.listing = &driveListing{children: []driveItem{
+		{ID: "a", Name: "a"}, {ID: "b", Name: "b"}, {ID: "c", Name: "c"}, {ID: "d", Name: "d"},
+	}}
+	clickDriveItem(v, s.driveDisplay(v), 1, 0)
+	for _, step := range []struct {
+		key  keyboard.Key
+		want []string
+	}{
+		{keyboard.KeyDown, []string{"b", "c"}},
+		{keyboard.KeyDown, []string{"b", "c", "d"}},
+		{keyboard.KeyUp, []string{"b", "c"}},
+		{keyboard.KeyUp, []string{"b"}},
+		{keyboard.KeyUp, []string{"a", "b"}},
+	} {
+		s.driveKey(v, keyboard.KeyEvent{Key: step.key, Mods: keyboard.ModShift})
+		if !slices.Equal(v.selected, step.want) {
+			t.Fatalf("selected %v, want %v", v.selected, step.want)
+		}
+	}
+}

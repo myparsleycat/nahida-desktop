@@ -325,10 +325,14 @@ func (s *Shell) agentChat(windowWidth, windowHeight float32) *fairy.El {
 			chatRow{key: "unavailable", build: func() *fairy.El { return s.agentUnavailableBanner(reason) }},
 		)
 	}
+	var retryTurn string
+	if index := s.lastAgentRequest(); index >= 0 {
+		retryTurn = a.snapshot.Entries[index].TurnID
+	}
 	for i, entry := range s.agentVisibleEntries() {
 		key := agentEntryKey(entry, i)
 		rows = append(rows, chatRow{key: key, build: func() *fairy.El {
-			el := s.agentEntryView(entry, key)
+			el := s.agentEntryView(entry, key, retryTurn != "" && entry.TurnID == retryTurn)
 			if entry.Reverted {
 				el.Opacity(0.45)
 			}
@@ -438,7 +442,7 @@ func agentEntryKey(entry agentEntry, index int) string {
 	return fmt.Sprint(entry.TurnID, ":", entry.Sequence, ":", entry.Type, ":", index)
 }
 
-func (s *Shell) agentEntryView(entry agentEntry, key string) *fairy.El {
+func (s *Shell) agentEntryView(entry agentEntry, key string, canRetry bool) *fairy.El {
 	t := kit.T()
 	switch {
 	case entry.Approval != nil:
@@ -515,28 +519,28 @@ func (s *Shell) agentEntryView(entry agentEntry, key string) *fairy.El {
 			if s.agent.copied == key {
 				copyIcon, copyLabel = lucide.Check, T("page.agent.copied")
 			}
-			retryDisabled := s.agent.runID != "" || s.agent.sending || s.agentPending() || s.agent.reverting ||
-				s.agentUnavailableReason() != ""
-			turnID := entry.TurnID
-			col.Child(fairy.Row(
+			actions := fairy.Row(
 				agentIconButton(copyIcon, copyLabel, false, func() { s.copyAgentText(key, entry.Text) }),
-				agentIconButton(lucide.RotateCw, T("page.agent.regenerate"), retryDisabled, func() {
-					s.regenerateAgent(turnID)
-				}),
-			).Gap(4).MarginEdges(6, 0, 0, 0))
+			).Gap(4).MarginEdges(6, 0, 0, 0)
+			if canRetry {
+				actions.Child(agentIconButton(lucide.RotateCw, T("page.agent.regenerate"), false, func() {
+					s.regenerateAgent(entry.TurnID)
+				}))
+			}
+			col.Child(actions)
 		}
 		return col
 	case strings.HasPrefix(entry.Type, "tool/"):
 		return s.agentToolEntry(entry, key)
 	}
-	retryDisabled := s.agent.runID != "" || s.agent.sending || s.agentPending() || s.agent.reverting ||
-		s.agentUnavailableReason() != ""
-	turnID := entry.TurnID
+	if !canRetry {
+		return agentNotice(entry.Error)
+	}
 	return fairy.Col(
 		agentNotice(entry.Error).WFull(),
 		fairy.Row(
-			kit.Button(T("g.retry"), func() { s.regenerateAgent(turnID) }, kit.Ghost, kit.Small,
-				kit.Icon(lucide.RotateCw), kit.Disabled(retryDisabled)),
+			kit.Button(T("g.retry"), func() { s.regenerateAgent(entry.TurnID) }, kit.Ghost, kit.Small,
+				kit.Icon(lucide.RotateCw)),
 		),
 	).Gap(6).WFull()
 }
@@ -555,7 +559,7 @@ func (s *Shell) agentUserMessage(entry agentEntry, key string) *fairy.El {
 	if s.agent.copied == key {
 		copyIcon, copyLabel = lucide.Check, T("page.agent.copied")
 	}
-	revertDisabled := s.agent.runID != "" || s.agentPending() || s.agent.reverting
+	revertDisabled := s.agent.runID != "" || s.agent.sending || s.agentPending() || s.agent.reverting
 	actions := fairy.Row(
 		agentIconButton(lucide.Undo2, T("page.agent.revert_message"), revertDisabled, func() { s.revertAgent(entry) }),
 		agentIconButton(copyIcon, copyLabel, entry.Text == "", func() { s.copyAgentText(key, entry.Text) }),

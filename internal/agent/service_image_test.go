@@ -72,6 +72,85 @@ func TestSendRejectsImagesWhenTheModelDoesNotAcceptThem(t *testing.T) {
 	}
 }
 
+func TestRegenerateOnlyLatestTurnWithOriginalImages(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	received := make(chan map[string]any, 1)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
+		var body map[string]any
+		if err := json.NewDecoder(request.Body).Decode(&body); err != nil {
+			t.Errorf("decode provider request: %v", err)
+			return
+		}
+		received <- body
+		writeAssistantText(w, "done")
+	}))
+	defer server.Close()
+	service, store := newImageSessionService(t, Options{HTTP: server.Client()})
+	input := headerSettingsInput(nil)
+	input.Endpoint, input.SupportsImages = server.URL, true
+	if _, err := service.UpdateSettings(ctx, input); err != nil {
+		t.Fatal(err)
+	}
+	session := createNamedSession(t, service, AgentScope{Type: "global"})
+	images, err := service.storeImages(
+		session.ID,
+		[]pendingImage{{Name: "shot.png", MIMEType: "image/png", Data: testPNG}},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, turn := range []struct {
+		id    string
+		input eventPayload
+	}{
+		{"first", eventPayload{Text: "first question"}},
+		{"last", eventPayload{Images: images}},
+	} {
+		row := db.AgentEventRow{SessionID: session.ID, TurnID: turn.id, EventType: "turn/start"}
+		if _, err := service.appendEvent(ctx, row, turn.input); err != nil {
+			t.Fatal(err)
+		}
+		row.EventType = "turn/error"
+		if _, err := service.appendEvent(ctx, row, eventPayload{Error: "interrupted"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := service.Regenerate(ctx, session.ID, "first"); err == nil {
+		t.Fatal("regenerated an earlier turn despite a later user message")
+	}
+	if err := os.Remove(images[0].Src); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.Regenerate(ctx, session.ID, "last"); err == nil {
+		t.Fatal("regenerated without the original attachment")
+	}
+	before, err := service.GetSession(ctx, session.ID)
+	if err != nil || before.Revert != nil || len(before.Entries) != 4 {
+		t.Fatalf("failed retry changed the conversation: %+v, %v", before, err)
+	}
+	if err := store.WriteFile(images[0].Path, testPNG, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.Regenerate(ctx, session.ID, "last"); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case body := <-received:
+		messages := body["messages"].([]any)
+		if len(messages) != 3 || messages[1].(map[string]any)["content"] != "first question" {
+			t.Fatalf("missing history after retry: %#v", messages)
+		}
+		parts, ok := messages[2].(map[string]any)["content"].([]any)
+		want := "data:image/png;base64," + base64.StdEncoding.EncodeToString(testPNG)
+		if !ok || len(parts) == 0 || parts[len(parts)-1].(map[string]any)["image_url"].(map[string]any)["url"] != want {
+			t.Fatalf("replacement lost its attachment: %#v", messages[2])
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("regenerated request was not received")
+	}
+}
+
 func TestSendDeliversAttachedImagesToTheProvider(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
