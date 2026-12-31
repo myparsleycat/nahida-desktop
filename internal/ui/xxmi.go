@@ -130,6 +130,7 @@ func (s *Shell) invalidateImporterFiles(key string) {
 		x.importer.verification.invalidate()
 		x.importer.d3dxOptions.invalidate()
 		x.importer.modFolder.invalidate()
+		x.importer.dependencies.invalidate()
 	}
 	if q := x.modRuntimes[key]; q != nil {
 		q.invalidate()
@@ -248,6 +249,7 @@ func (s *Shell) updatingImporter(key string) bool {
 func (s *Shell) refreshXXMI() {
 	x := &s.xxmi
 	x.overview.invalidate()
+	x.importer.dependencies.invalidate()
 	x.optiStatus.invalidate()
 	if e := x.optiEditor; e != nil && e.draft == nil {
 		e.status.invalidate()
@@ -466,6 +468,12 @@ func (a *App) xxmiLaunchProgress(progress xxmi.LaunchProgress) {
 			a.toast(nil, kit.ToastWarning, T("page.setting.xxmi.builtin.launchWarnings."+code), "")
 		}
 	} else if warning := progress.Warning; warning != "" {
+		if progress.Stage == "dependencies" {
+			warning = T(dependencyText+"warning", "detail", warning)
+			if s := a.main; s != nil && s.xxmi.importer.key == importer {
+				s.xxmi.importer.dependencies.invalidate()
+			}
+		}
 		a.toast(nil, kit.ToastWarning, warning, "")
 	}
 
@@ -510,7 +518,7 @@ func (a *App) xxmiLaunchProgress(progress xxmi.LaunchProgress) {
 	switch stage {
 	case "ensure-runtime":
 		status = "launchDownloading"
-	case "update-ini", "mod-runtimes", "game-tweaks", "ini-optimizer", "pre-launch":
+	case "update-ini", "mod-runtimes", "dependencies", "game-tweaks", "ini-optimizer", "pre-launch":
 		status = "launchConfiguring"
 	case "elevate", "inject-launch", "post-load":
 		status = "launchStarting"

@@ -12,6 +12,7 @@ import (
 )
 
 type LaunchOptions struct {
+	AskDependencies dependencyQuestion `json:"-"`
 	// OnWait receives a cancel function scoped to one process or window wait, then nil when it ends.
 	OnWait             func(context.CancelFunc) `json:"-"`
 	Resumed            bool                     `json:"-"`

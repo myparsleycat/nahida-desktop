@@ -7,6 +7,8 @@ import (
 	"slices"
 	"testing"
 	"unicode/utf16"
+
+	"nahida.live/desktop/internal/modini"
 )
 
 func TestReferencedLibrariesRequiresQualifiedPrefix(t *testing.T) {
@@ -49,8 +51,8 @@ func TestINICodeDropsCommentsAndQuotedStrings(t *testing.T) {
 		{`x = #PoolName[0] ; c`, `x = #PoolName[0] `},
 	}
 	for _, tt := range tests {
-		if got := iniCode(tt.line); got != tt.want {
-			t.Errorf("iniCode(%q) = %q, want %q", tt.line, got, tt.want)
+		if got := modini.Code(tt.line); got != tt.want {
+			t.Errorf("modini.Code(%q) = %q, want %q", tt.line, got, tt.want)
 		}
 	}
 }

@@ -91,10 +91,11 @@ type launchGuard struct {
 	// generation drops a confirmation still running when its dialog was dismissed, so it does not launch.
 	generation int
 
-	update      *pendingUpdate
-	effects     *pendingEffects
-	textures    *pendingTextures
-	effectsBusy bool
+	update       *pendingUpdate
+	effects      *pendingEffects
+	textures     *pendingTextures
+	dependencies []*pendingDependencies
+	effectsBusy  bool
 
 	// declined and ignored hold the preset effects and textures the user launched without, which are not
 	// asked about again until the app restarts.
@@ -305,6 +306,9 @@ func (s *App) launch(request launchRequest, afterFix string) {
 	g.starting[key] = true
 	s.backgroundXXMI(func(ctx context.Context) {
 		options := request.options
+		options.AskDependencies = func(ctx context.Context, items []xxmi.DependencyPrompt) (map[string]bool, error) {
+			return s.askDependencies(ctx, key, items)
+		}
 		options.OnWait = func(cancel context.CancelFunc) {
 			fairy.Go(func() {
 				if cancel != nil {
@@ -318,6 +322,9 @@ func (s *App) launch(request launchRequest, afterFix string) {
 		fairy.Go(func() {
 			delete(g.waits, key)
 			delete(g.starting, key)
+			if s.main != nil {
+				keyed(s.main.xxmi.configs, key).invalidate()
+			}
 			if err != nil {
 				if afterFix != "" && launchErrorCode(err.Error()) != "XXMI_GAME_EXITED" {
 					s.xxmiFail(err, "start-game", map[string]any{"importer": key, "after": afterFix}, "")
@@ -559,6 +566,9 @@ func (s *Shell) launchGuardDialogs(cx *fairy.Cx) {
 	}
 	if g.textures != nil {
 		s.texturesDialog(cx)
+	}
+	if len(g.dependencies) > 0 {
+		s.dependenciesDialog(cx, g.dependencies[0])
 	}
 }
 

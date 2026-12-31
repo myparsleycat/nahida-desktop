@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -100,7 +101,7 @@ func (x *XXMI) SetImporterModFolder(
 		return folder, err
 	}
 	stage = "relink"
-	warnings, err := relinkImporterMods(ctx, spec.key, cfg.ImporterFolder, target, x.renameUserData)
+	warnings, err := x.relinkImporterMods(ctx, spec.key, cfg, target)
 	resume(nil)
 	if err != nil {
 		return folder, err
@@ -136,13 +137,14 @@ func readImporterModFolder(importerFolder string) (ImporterModFolder, error) {
 }
 
 // relinkImporterMods points importerFolder\Mods at target, or turns it back into an ordinary folder when target is
-// empty or names Mods itself. rename moves an ordinary Mods folder to target.
-func relinkImporterMods(
+// empty or names Mods itself.
+func (x *XXMI) relinkImporterMods(
 	ctx context.Context,
-	key, importerFolder, target string,
-	rename func(from, to string) error,
+	key string,
+	cfg ImporterConfig,
+	target string,
 ) ([]string, error) {
-	importerFolder = filepath.Clean(importerFolder)
+	importerFolder := filepath.Clean(cfg.ImporterFolder)
 	mods := filepath.Join(importerFolder, "Mods")
 	unlink := strings.TrimSpace(target) == "" || platform.SamePathFold(filepath.Clean(target), mods)
 	if !unlink {
@@ -165,24 +167,27 @@ func relinkImporterMods(
 	case err != nil:
 		return nil, err
 	case isInstallReparsePoint(info):
-		return nil, retargetModsLink(mods, target, unlink)
+		previous, err := os.Readlink(mods)
+		if err != nil {
+			return nil, fmt.Errorf("read Mods link %q: %w", mods, err)
+		}
+		if !unlink && platform.SamePathFold(filepath.Clean(previous), target) {
+			return nil, nil
+		}
+		return nil, x.withDependencyChanges(ctx, []dependencyChange{{key: key, previous: cfg}}, func() error {
+			return retargetModsLink(mods, previous, target, unlink)
+		})
 	case !info.IsDir():
 		return nil, fmt.Errorf("%w: %q is not a folder", errModFolderInvalidTarget, mods)
 	case unlink:
 		return nil, nil
 	}
-	return moveImporterMods(ctx, key, mods, target, rename)
+	return x.moveImporterMods(ctx, key, cfg, mods, target)
 }
 
 // retargetModsLink replaces the Mods junction. The folder it pointed to keeps its mods.
-func retargetModsLink(mods, target string, unlink bool) error {
-	previous, err := os.Readlink(mods)
-	if err != nil {
-		return fmt.Errorf("read Mods link %q: %w", mods, err)
-	}
-	if !unlink && platform.SamePathFold(filepath.Clean(previous), target) {
-		return nil
-	}
+func retargetModsLink(mods, previous, target string, unlink bool) error {
+	var err error
 	if !unlink {
 		if err := os.MkdirAll(target, 0o755); err != nil {
 			return err
@@ -204,11 +209,12 @@ func retargetModsLink(mods, target string, unlink bool) error {
 }
 
 // moveImporterMods carries an ordinary Mods folder over to target and leaves a junction to it in its place.
-func moveImporterMods(
+func (x *XXMI) moveImporterMods(
 	ctx context.Context,
-	key, mods, target string,
-	rename func(from, to string) error,
-) ([]string, error) {
+	key string,
+	cfg ImporterConfig,
+	mods, target string,
+) (warnings []string, returnErr error) {
 	entries, err := os.ReadDir(mods)
 	if err != nil {
 		return nil, err
@@ -219,6 +225,34 @@ func moveImporterMods(
 		return nil, err
 	}
 
+	if len(targetEntries) > 0 &&
+		slices.ContainsFunc(
+			entries,
+			func(entry os.DirEntry) bool { return !strings.EqualFold(entry.Name(), dependencyFolder) },
+		) {
+		return nil, fmt.Errorf("%w: %q", errModFolderTargetNotEmpty, target)
+	}
+	if hasEnabledDependency(cfg.Dependencies[cfg.DependencyRenderer(key)]) {
+		defer func() {
+			if returnErr != nil {
+				restoreErr := x.prepareDependencies(
+					context.WithoutCancel(ctx),
+					key,
+					cfg,
+					nil,
+					func(detail string) { warnings = append(warnings, detail) },
+				)
+				returnErr = errors.Join(returnErr, restoreErr)
+			}
+		}()
+	}
+	if err := x.releaseDependencies(ctx, key, cfg); err != nil {
+		return nil, err
+	}
+	entries, err = os.ReadDir(mods)
+	if err != nil {
+		return nil, err
+	}
 	// An empty Mods folder has nothing to carry over, so it links to target as it is, mods included.
 	if len(entries) == 0 {
 		if err := os.MkdirAll(target, 0o755); err != nil {
@@ -251,7 +285,7 @@ func moveImporterMods(
 		return os.MkdirAll(target, 0o755)
 	}
 
-	migration := &importerFolderMigration{mode: ImportUserDataMove, rename: rename}
+	migration := &importerFolderMigration{mode: ImportUserDataMove, rename: x.renameUserData}
 	if err := migration.move(ctx, key, "Mods", mods, target); err != nil {
 		return nil, errors.Join(err, migration.rollback(), restoreTarget())
 	}

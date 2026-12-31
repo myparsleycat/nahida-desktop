@@ -23,6 +23,16 @@ func ValidateImporterSettings(key string, cfg ImporterConfig) error {
 		return fmt.Errorf("invalid runtime mode %q", cfg.Mode)
 	}
 	sources := PackageSources(key)
+	for renderer, choices := range cfg.Dependencies {
+		if !slices.Contains([]string{"dx11", "dx12", "vulkan", "default"}, renderer) {
+			return fmt.Errorf("invalid dependency renderer %q", renderer)
+		}
+		for id := range choices {
+			if !dependencyID.MatchString(id) {
+				return fmt.Errorf("invalid dependency id %q", id)
+			}
+		}
+	}
 	if cfg.PackageSource != "" && !slices.Contains(sources, cfg.PackageSource) {
 		return fmt.Errorf("invalid package source %q", cfg.PackageSource)
 	}

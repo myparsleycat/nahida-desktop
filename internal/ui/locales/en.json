@@ -4265,6 +4265,27 @@
             "XXMI_GAME_RUNNING": "Close the game first.",
             "XXMI_BUSY": "Another operation is using this game. Try again later."
           }
+        },
+        "dependencies": {
+          "tab": "Dependencies",
+          "saveFirst": "Install the selected package and save the settings first.",
+          "failed": "Could not load package dependencies.",
+          "empty": "This package does not provide dependencies for the current renderer.",
+          "version": "Dependency package {{version}}",
+          "description": "Turning a dependency on or off updates your mod files immediately. If the game is running, press F10 in the game to reload mods. Enabling a dependency disables existing duplicates. Disabling it restores them. During installation and at game launch, files you edit or add in Mods\\nhd-deps may be replaced or deleted without a backup.",
+          "undecided": "Off · Not set",
+          "blocked": "Not applied · Conflict: {{path}}",
+          "applied": "Applied",
+          "notApplied": "Not applied",
+          "off": "Off",
+          "question": "Switch to dependencies from the {{importer}} package?",
+          "moreLocations": "{{path}} and {{count}} more",
+          "explain": "We found dependencies you installed in Mods. For each item you select, the app disables the existing files and installs the package version for your renderer settings. Turn it off in the Dependencies tab to restore your files.",
+          "later": "Later",
+          "decline": "Keep existing versions",
+          "confirm": "Save and launch",
+          "unavailable": "Not provided by the current package. Turn off to restore the previous files.",
+          "warning": "Skipped applying dependencies. {{detail}}"
         }
       },
       "acc": {

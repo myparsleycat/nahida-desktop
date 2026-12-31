@@ -3,6 +3,7 @@ package db
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"time"
 )
@@ -79,6 +80,32 @@ ON CONFLICT("key") DO UPDATE SET "value" = excluded."value"`, key, argString(val
 		}
 		return nil
 	})
+}
+
+// SetDependencies rejects a selection if the importer changed while its files were being prepared.
+func (s XXMIImportersStore) SetDependencies(
+	ctx context.Context,
+	row XXMIImporterRow,
+	choices map[string]map[string]bool,
+) error {
+	data, err := json.Marshal(choices)
+	if err != nil {
+		return err
+	}
+	result, err := s.c.db.ExecContext(ctx, `UPDATE "xxmi_importers"
+SET "config" = json_set("config", '$.dependencies', json(?)), "updated_at" = ?
+WHERE "key" = ? AND "config" = ?`, string(data), time.Now().UTC().Format(time.RFC3339Nano), row.Key, row.Config)
+	if err != nil {
+		return err
+	}
+	count, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if count != 1 {
+		return fmt.Errorf("%s settings changed during dependency selection", row.Key)
+	}
+	return nil
 }
 
 // IncrementLaunchCount records one launch. A missing or negative count means "not counted yet", so the
