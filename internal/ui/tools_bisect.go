@@ -198,7 +198,8 @@ func (s *Shell) bisectExcludeList(gameID string, disabled bool) *fairy.El {
 				OnBlur(func() { s.commitBisectExclude(row, gameID) }).
 				OnSubmit(func(string) { s.commitBisectExclude(row, gameID) }),
 			kit.IconButton(lucide.X, func() { b.removeExclude(row) }, kit.Small,
-				kit.Label(T(prefix+"exclude_paths_remove")), kit.Disabled(disabled)),
+				kit.Tooltip(T(prefix+"exclude_paths_remove")), kit.Disabled(disabled)).
+				Label(T(prefix+"exclude_paths_remove")),
 		).Gap(6).Align(fairy.Center))
 	}
 	rows.Child(kit.Button(T(prefix+"exclude_paths_add"), b.addExclude, kit.Ghost, kit.Small,

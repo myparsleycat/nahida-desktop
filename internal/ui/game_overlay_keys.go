@@ -361,7 +361,8 @@ func (o *GameOverlay) keyLockButton(binding gamelink.KeyBinding, dir string) *fa
 	label := T("gameOverlay.keys.unlockAction")
 	var items []kit.MenuItem
 	if locks == nil {
-		return kit.IconButton(lucide.Lock, nil, kit.Ghost, kit.Small, kit.Disabled(true)).Label(label)
+		return kit.IconButton(lucide.Lock, nil, kit.Ghost, kit.Small, kit.Disabled(true), kit.Tooltip(label)).
+			Label(label)
 	}
 	wholeMod := false
 	for _, locked := range locks.Directories {

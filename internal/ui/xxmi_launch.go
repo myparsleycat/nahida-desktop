@@ -12,6 +12,7 @@ import (
 	"github.com/myparsleycat/fairy/motion"
 
 	"nahida.live/desktop/internal/infra"
+	"nahida.live/desktop/internal/platform"
 	"nahida.live/desktop/internal/reshade"
 	"nahida.live/desktop/internal/tools/texture"
 	"nahida.live/desktop/internal/xxmi"
@@ -413,15 +414,22 @@ func (g *launchGuard) closeDialog() {
 // logging are saved answers, and the launch may still need another question, so those go through the guard again;
 // after the other fixes a rejection means the fix did not take effect, which is shown instead of looping.
 func (s *App) confirmBlocker() {
+	s.confirmBlockerWith(false)
+}
+
+func (s *App) confirmBlockerWith(ignoreSmoothMotion bool) {
 	g := &s.xxmiOperations.guard
 	if g.importer == "" || g.confirming {
 		return
 	}
 	importer, dialog, folder, process, tier := g.importer, g.dialog, g.gameFolder, g.gameProcess, g.resourceTier
 	request := g.launchRequest
+	if ignoreSmoothMotion {
+		request.options.IgnoreSmoothMotion = true
+	}
 	g.generation++
 	generation := g.generation
-	g.confirming = true
+	g.confirming, g.keeping = true, ignoreSmoothMotion
 	s.backgroundXXMI(func(ctx context.Context) {
 		var warnings []string
 		err := s.applyBlockerFix(ctx, importer, dialog, folder, process, tier, request.options, &warnings)
@@ -429,7 +437,7 @@ func (s *App) confirmBlocker() {
 			if g.generation != generation {
 				return
 			}
-			g.confirming = false
+			g.confirming, g.keeping = false, false
 			for _, warning := range warnings {
 				s.toast(nil, kit.ToastWarning, warning, "")
 			}
@@ -872,11 +880,13 @@ func (s *Shell) blockerDialog(cx *fairy.Cx) {
 	confirm := T("page.mod.dialog." + dialog + ".confirm")
 	switch dialog {
 	case dialogGameFolder:
-		title, description, confirm = T("page.setting.xxmi.builtin.gameFolder"), "", T("g.save")
+		title = T("page.setting.xxmi.builtin.gameFolder")
+		description = T("page.setting.xxmi.builtin.gameFolderDescription")
+		confirm = T("page.setting.xxmi.builtin.saveAndLaunch")
 	case dialogRuntimeRepair:
 		title = T("page.setting.xxmi.builtin.repairRuntime")
 		description = T("page.setting.xxmi.builtin.runtimeRepairPrompt")
-		confirm = title
+		confirm = T("page.setting.xxmi.builtin.repairAndLaunch")
 	}
 
 	var body *fairy.El
@@ -889,9 +899,20 @@ func (s *Shell) blockerDialog(cx *fairy.Cx) {
 		}
 	case dialogGameFolder:
 		label := T("page.setting.xxmi.builtin.gameFolder")
+		browse := T("g.browse")
 		body = fairy.Col(fairy.Row(
 			kit.TextField(g.gameFolder, func(value string) { g.gameFolder = value }, kit.Label(label)).Grow(1).
 				MinW(0),
+			kit.IconButton(lucide.FolderOpen, func() {
+				s.pickFile(
+					platform.OpenDialogOptions{
+						Title:       label,
+						DefaultPath: g.gameFolder,
+						Properties:  []string{"openDirectory"},
+					},
+					func(paths []string) { g.gameFolder = paths[0] },
+				)
+			}, kit.Disabled(g.confirming), kit.Tooltip(browse)).Label(browse),
 			kit.Button(T("page.setting.xxmi.builtin.detectGame"), func() {
 				s.detectGameFolders(importer, func(found []xxmi.GameFolderCandidate) {
 					if g.importer == importer {
@@ -899,7 +920,7 @@ func (s *Shell) blockerDialog(cx *fairy.Cx) {
 					}
 				})
 			}, kit.Ghost, kit.Disabled(g.confirming), kit.Loading(s.xxmi.busy["detect-game:"+importer])),
-		).Gap(8)).Gap(8)
+		).Gap(8).Align(fairy.Center)).Gap(8)
 		if g.detected != nil {
 			body.Child(gameFolderChoices(*g.detected, func(path string) { g.gameFolder = path }))
 		}
@@ -946,9 +967,13 @@ func (s *Shell) blockerDialog(cx *fairy.Cx) {
 	case dialogShaderCache:
 		actions = append(actions, launchAnyway(T("page.mod.dialog.xxmi-shader-cache.keep"),
 			func(options *xxmi.LaunchOptions) { options.KeepShaderCacheOff = true }))
-	case dialogSmoothMotion, dialogLaunchBlockers:
+	case dialogSmoothMotion:
 		actions = append(actions, launchAnyway(T("page.mod.dialog.smooth-motion.ignore"),
 			func(options *xxmi.LaunchOptions) { options.IgnoreSmoothMotion = true }))
+	case dialogLaunchBlockers:
+		actions = append(actions, kit.Button(T("page.mod.dialog.launch-blockers.ignore"),
+			func() { s.confirmBlockerWith(true) }, kit.Ghost,
+			kit.Disabled(g.confirming), kit.Loading(g.confirming && g.keeping)))
 	}
 	confirmDisabled := g.keeping || dialog == dialogGameFolder && strings.TrimSpace(g.gameFolder) == "" ||
 		dialog == dialogAPMIProcess && g.gameProcess == ""

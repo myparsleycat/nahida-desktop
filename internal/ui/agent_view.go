@@ -268,6 +268,14 @@ func (s *Shell) agentChat(windowWidth, windowHeight float32) *fairy.El {
 		margin = 20
 	}
 	pane := fairy.Box().Key("agent.chat-pane").Grow(1).MinH(0).WFull().Clip()
+	if a.snapshot == nil && a.loadErr != nil && !a.loading {
+		return pane.Child(fairy.Col(
+			fairy.Text(T("page.agent.load_failed")).FontSize(15).LineHeight(22).Medium().TextAlign(fairy.TextCenter),
+			fairy.Text(a.loadErr.Error()).FontSize(13).LineHeight(18).Color(t.Destructive).
+				Wrap().TextAlign(fairy.TextCenter).MaxW(480),
+			kit.Button(T("g.retry"), s.enterAgent, kit.Ghost, kit.Icon(lucide.RefreshCw)),
+		).WFull().HFull().Center().Gap(10).Pad(24))
+	}
 	empty := s.agentEmpty()
 	if empty {
 		height := fairy.Local[float32]("agent.empty-pane-height")
@@ -738,7 +746,7 @@ func (s *Shell) agentComposer(empty bool) *fairy.El {
 	t := kit.T()
 	a := &s.agent
 	snapshot := a.snapshot
-	disabled := snapshot == nil || snapshot.Summary.ID != a.shown || a.loading ||
+	disabled := snapshot == nil || snapshot.Summary.ID != a.shown || a.loading || a.sending ||
 		s.agentPending() || a.reverting || s.agentUnavailableReason() != ""
 	canAttach := !disabled && snapshot.SupportsImages
 	draft := a.draftFor(a.shown)
@@ -834,18 +842,22 @@ func (s *Shell) agentComposer(empty bool) *fairy.El {
 			right.Child(meter)
 		}
 	}
-	round := func(icon *svg.Vector, label string, enabled bool, onClick func()) *fairy.El {
-		b := fairy.Box(fairy.Icon(icon).Size(17, 17)).Size(34, 34).Center().Radius(17).Fill(t.Accent).
+	round := func(icon *svg.Vector, label string, enabled, loading bool, onClick func()) *fairy.El {
+		glyph := fairy.Icon(icon).Size(17, 17)
+		if loading {
+			glyph = kit.Spinner(16).Color(fairy.Hex(0xffffff))
+		}
+		b := fairy.Box(glyph).Size(34, 34).Center().Radius(17).Fill(t.Accent).
 			Color(fairy.Hex(0xffffff)).Label(label).Tooltip(label).Animate(agentMotion100)
-		if !enabled {
+		if !enabled || loading {
 			return b.Opacity(0.35).Isolate().Disabled(true)
 		}
 		return b.HoverFill(accentHover(t)).Cursor(fairy.CursorPointer).OnClick(onClick)
 	}
 	if a.runID != "" {
-		right.Child(round(lucide.Square, T("page.agent.stop"), true, s.cancelAgentRun))
+		right.Child(round(lucide.Square, T("page.agent.stop"), !a.cancelling, a.cancelling, s.cancelAgentRun))
 	} else {
-		right.Child(round(lucide.ArrowUp, T("page.agent.send"), s.agentCanSend(), s.sendAgent))
+		right.Child(round(lucide.ArrowUp, T("page.agent.send"), s.agentCanSend(), a.sending, s.sendAgent))
 	}
 	panel.Child(fairy.Row(left, right).Gap(12).Align(fairy.Center))
 	return panel

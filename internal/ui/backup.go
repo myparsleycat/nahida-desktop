@@ -283,7 +283,11 @@ func (s *Shell) backupPage(cx *fairy.Cx) *fairy.El {
 	case b.section == backupSnapshots:
 		content = s.backupSnapshotsCard()
 	case b.loadErr != nil:
-		content = fairy.Text(backupErrorMessage(b.loadErr.Error())).FontSize(14).LineHeight(20).Color(t.Destructive)
+		content = fairy.Col(
+			fairy.Text(backupErrorMessage(b.loadErr.Error())).FontSize(14).LineHeight(20).Color(t.Destructive).Wrap(),
+			kit.Button(T("g.retry"), s.loadBackupOverview, kit.Ghost, kit.Small, kit.Icon(lucide.RefreshCw),
+				kit.Loading(b.loading), kit.Disabled(b.loading)).AlignSelf(fairy.Start),
+		).Gap(10)
 	case b.overview == nil:
 		content = fairy.Text(T("page.backup.loading")).FontSize(14).LineHeight(20).Color(t.MutedForeground)
 	case b.section == backupSchedule:

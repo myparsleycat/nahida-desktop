@@ -47,7 +47,7 @@ func (s *Shell) touchProfileDialog(cx *fairy.Cx) {
 	}
 	header := fairy.Row(
 		fairy.Text(title).FontSize(16).LineHeight(24).SemiBold().Ellipsis().Grow(1).MinW(0),
-		kit.IconButton(lucide.X, s.closeTouchProfileDialog, kit.Small).Label(T("g.close")),
+		kit.IconButton(lucide.X, s.closeTouchProfileDialog, kit.Small, kit.Tooltip(T("g.close"))).Label(T("g.close")),
 	).Gap(8).Align(fairy.Center).Shrink(0)
 	panel := fairy.Col(header, s.touchProfileView(cx, tp)).Gap(12).Pad(12).
 		Fill(t.Background).Radius(t.RadiusXl()).Border(1, t.Border).Clip().Shadow(0, 20, 50, 0, shadowColor(t)).
@@ -77,8 +77,14 @@ func (s *Shell) touchProfileView(cx *fairy.Cx, tp *touchProfile) *fairy.El {
 						s.touchLoad(tp, value)
 					}
 				})).Grow(1).MinW(0),
-			kit.IconButton(lucide.FolderOpen, func() { s.touchSelectFolder(tp) },
-				kit.Disabled(tp.applying || tp.rollingBack)).Label(T(touchPrefix+"mod_path")),
+			kit.IconButton(
+				lucide.FolderOpen,
+				func() { s.touchSelectFolder(tp) },
+				kit.Disabled(
+					tp.applying || tp.rollingBack,
+				),
+				kit.Tooltip(T("g.browse")),
+			).Label(T(touchPrefix+"mod_path")),
 		).Gap(8)))
 	}
 	if tp.phase != touchSelect {

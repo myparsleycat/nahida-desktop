@@ -688,7 +688,8 @@ func (s *Shell) agentProviderSettings() *fairy.El {
 		// the pointer is over it.
 		hovered := fairy.Local[bool]("settings.agent.model-hover")
 		model.OnHover(func(h bool) bool { *hovered = h; return true })
-		picker := kit.IconButton(lucide.ChevronDown, nil, kit.XS, kit.Tooltip(T("page.agent.model")))
+		modelLabel := T("page.agent.model")
+		picker := kit.IconButton(lucide.ChevronDown, nil, kit.XS, kit.Tooltip(modelLabel)).Label(modelLabel)
 		if !*hovered {
 			picker.Opacity(0)
 		}
@@ -895,7 +896,7 @@ func (s *Shell) agentHeaderSettings() *fairy.El {
 				if index < len(sec.headers) {
 					sec.headers = slices.Delete(sec.headers, index, index+1)
 				}
-			}, kit.Ghost, kit.Tooltip(T("g.delete"))),
+			}, kit.Ghost, kit.Tooltip(T("g.delete"))).Label(T("g.delete")),
 		).Gap(8).Align(fairy.Center))
 	}
 	return col.Child(kit.Button(T("page.agent.add_header"), func() {
@@ -921,7 +922,7 @@ func (s *Shell) agentMCPSettings() *fairy.El {
 			kit.Button(T("page.agent.test_connection"), func() { s.testMCPServer(server.ID) }, kit.Ghost, kit.Small,
 				kit.Loading(sec.mcpTesting[server.ID])),
 			kit.IconButton(lucide.Trash, func() { s.deleteMCPServer(server.ID) },
-				kit.Tooltip(T("g.delete"))),
+				kit.Tooltip(T("g.delete"))).Label(T("g.delete")),
 		).Gap(8).Align(fairy.Center).PadXY(8, 6).Radius(t.RadiusMd()).HoverFill(hoverFill(t)))
 	}
 	list.Child(kit.Button(T("page.agent.add_server"), func() {
@@ -1001,7 +1002,7 @@ func (s *Shell) mcpEditor(draft *agent.MCPServerInput) *fairy.El {
 				if index < len(draft.Entries) {
 					draft.Entries = slices.Delete(draft.Entries, index, index+1)
 				}
-			}, kit.Ghost, kit.Tooltip(T("g.delete"))),
+			}, kit.Ghost, kit.Tooltip(T("g.delete"))).Label(T("g.delete")),
 		).Gap(8).Align(fairy.Center))
 	}
 	entries.Child(kit.Button(T("page.agent.add_entry"), func() {

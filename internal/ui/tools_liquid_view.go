@@ -33,7 +33,7 @@ func (s *Shell) liquidEmitterDialog(cx *fairy.Cx) {
 	}
 	header := fairy.Row(
 		fairy.Text(title).FontSize(16).LineHeight(24).SemiBold().Ellipsis().Grow(1).MinW(0),
-		kit.IconButton(lucide.X, lt.requestClose, kit.Small).Label(T("g.close")),
+		kit.IconButton(lucide.X, lt.requestClose, kit.Small, kit.Tooltip(T("g.close"))).Label(T("g.close")),
 	).Gap(8).Align(fairy.Center).Shrink(0)
 	// A model that failed to load leaves nothing to edit, so the tool shows only the error, as React does.
 	var body *fairy.El

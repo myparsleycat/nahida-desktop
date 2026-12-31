@@ -24,7 +24,9 @@
     "clear": "Clear",
     "move_up": "Move up",
     "move_down": "Move down",
-    "loading": "Loading…"
+    "loading": "Loading…",
+    "retry": "Retry",
+    "back": "Back"
   },
   "page": {
     "auth": {
@@ -40,7 +42,8 @@
       "copy_failed": "Could not copy the sign-in link",
       "reopen": "Open in browser again",
       "cancel": "Cancel sign-in",
-      "expired": "The sign-in timed out. Sign in again."
+      "expired": "The sign-in timed out. Sign in again.",
+      "description": "Sign in to your Nahida account to continue."
     },
     "agent": {
       "title": "Nahida Agent",
@@ -238,7 +241,8 @@
       "mcp_arguments": "Arguments (one per line)",
       "mcp_working_directory": "Working directory",
       "mcp_secret_value": "Secret value",
-      "add_entry": "Add entry"
+      "add_entry": "Add entry",
+      "load_failed": "Failed to load Nahida Agent."
     },
     "root": {
       "error": {
@@ -752,7 +756,8 @@
         "launch-blockers": {
           "title": "Settings need to be turned off before launch",
           "description": "Dynamic Character Resolution and Smooth Motion are on, which may prevent mods from applying correctly. Turn both off, or ignore Smooth Motion for this launch and continue.",
-          "confirm": "Turn off and start"
+          "confirm": "Turn off and start",
+          "ignore": "Ignore Smooth Motion and start"
         },
         "wwmi-wounded": {
           "title": "Wounded effect detected",
@@ -1144,16 +1149,16 @@
           "toggle-mutation": {
             "0": "The {{name}} folder already exists",
             "1": "Cannot change the mod while its folder or a file is in use by {{processes}}",
-            "1-fallback": "Cannot change the mod because its folder is locked. The program using it could not be identified.",
             "2": "Failed to change mod status",
+            "1-fallback": "Cannot change the mod because its folder is locked. The program using it could not be identified.",
             "busy": "Another mod in this folder is still being toggled. Try again when it finishes."
           },
           "rename-mutation": {
             "0": "The {{name}} folder already exists",
             "1": "Cannot rename the mod folder while it or a file inside it is in use by {{processes}}",
-            "1-fallback": "Cannot rename the locked folder. The program using it could not be identified.",
             "2": "Enter a valid mod name",
-            "3": "Failed to rename mod"
+            "3": "Failed to rename mod",
+            "1-fallback": "Cannot rename the locked folder. The program using it could not be identified."
           },
           "locked-description": "Used by: {{processes}}",
           "locked-retry": "Close the mod folder or files in File Explorer, your editor, or any other program, then try again.",
@@ -1331,7 +1336,13 @@
         "list": "List view",
         "grid": "Grid view"
       },
-      "sort_order": "Sort order"
+      "sort_order": "Sort order",
+      "no_games": "No games have been added yet.",
+      "empty_folder": "No mods in this folder.",
+      "no_results": "No matching mods found.",
+      "load_games_failed": "Failed to load games.",
+      "load_folders_failed": "Failed to load folders.",
+      "load_mods_failed": "Failed to load mods."
     },
     "gamebanana": {
       "title": "GameBanana",
@@ -1470,7 +1481,8 @@
       "narrow_window": {
         "title": "Window is too narrow",
         "description": "Widen the window to browse GameBanana content."
-      }
+      },
+      "preview_load_failed": "Failed to load preview image."
     },
     "tools": {
       "dashboard": {
@@ -3687,7 +3699,8 @@
               "replaceCustom": "The released DLL will replace the custom DLL.",
               "requested": "You selected this update.",
               "restart": "Desktop needs to restart."
-            }
+            },
+            "applyAndRestart": "Apply and restart"
           },
           "launchUpdateModes": {
             "auto": "Update automatically",
@@ -4045,7 +4058,8 @@
             "ratioHint": "Available multipliers depend on the game, graphics API, GPU and provider.",
             "OverrideInterpolationCount": "Override game multiplier",
             "followGameHint": "With DLSSG input, Auto follows the game’s multiplier. Turn on frame generation to apply the selected multiplier."
-          }
+          },
+          "saveAndLaunch": "Save and launch"
         },
         "xxmiPath": "XXMI Path",
         "autoScan": "Auto Scan",

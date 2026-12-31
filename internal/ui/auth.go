@@ -27,6 +27,12 @@ type loginState struct {
 	seq        int
 }
 
+func (s *Shell) leaveAuth() {
+	if !s.router.Back() {
+		s.navigate(RouteMod)
+	}
+}
+
 func (s *Shell) authPage() *fairy.El {
 	t := kit.T()
 	if s.login.busy {
@@ -34,8 +40,13 @@ func (s *Shell) authPage() *fairy.El {
 	}
 	return fairy.Col(
 		fairy.Icon(lucide.LogIn).Size(48, 48).Color(t.Foreground),
-		kit.Button(T("page.setting.acc.not_logged_in.login"), s.startLogin),
-	).Grow(1).WFull().Center().Gap(24)
+		fairy.Text(T("page.auth.description")).FontSize(14).LineHeight(20).Color(t.MutedForeground).
+			TextAlign(fairy.TextCenter).MaxW(360),
+		fairy.Row(
+			kit.Button(T("g.back"), s.leaveAuth, kit.Ghost, kit.Icon(lucide.ArrowLeft)),
+			kit.Button(T("page.setting.acc.not_logged_in.login"), s.startLogin),
+		).Gap(8).Align(fairy.Center),
+	).Grow(1).WFull().Center().Gap(20).Pad(16)
 }
 
 // loginProgress shows the running sign-in: a spinner while the backend prepares it, then the sign-in page link

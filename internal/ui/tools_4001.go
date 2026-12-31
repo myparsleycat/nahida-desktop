@@ -458,8 +458,9 @@ func (s *Shell) buildToolsPathField(disabled bool) *fairy.El {
 		OnSubmit(func(string) { save() })
 	var action *fairy.El
 	if locked {
+		clearLabel := T(prefix + "build_tools_path_clear")
 		action = kit.IconButton(lucide.X, clearPath, kit.Loading(b.busy),
-			kit.Label(T(prefix+"build_tools_path_clear")), kit.Disabled(disabled || b.busy))
+			kit.Tooltip(clearLabel), kit.Disabled(disabled || b.busy)).Label(clearLabel)
 	} else {
 		action = kit.Button(T(prefix+"build_tools_path_save"), save, kit.Ghost, kit.Loading(b.busy),
 			kit.Disabled(disabled || b.busy || strings.TrimSpace(b.draft) == ""))

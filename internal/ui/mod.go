@@ -35,6 +35,7 @@ type modScreen struct {
 	started        bool
 	games          []mod.GameConfig
 	gamesLoaded    bool
+	gamesErr       error
 	gamesSeq       int
 	gameID         string
 	onPage         bool
@@ -43,6 +44,7 @@ type modScreen struct {
 	characters     []mod.FolderGroup
 	charactersSeq  int
 	charactersBusy bool
+	charactersErr  error
 	// subGroups and manualGroups cache folder listings by parent path; a missing entry is loaded when a row
 	// needs it.
 	subGroups     map[string][]mod.FolderGroup
@@ -63,6 +65,7 @@ type modScreen struct {
 	group       *mod.FolderGroup
 	listing     *mod.FolderGroup
 	listingFull bool
+	listingErr  error
 	listingSeq  int
 	watchGame   context.CancelFunc
 	watchGroup  context.CancelFunc
@@ -371,6 +374,7 @@ func (s *Shell) loadGames(restore bool) {
 	m := &s.mods
 	restore = restore || !m.gamesLoaded
 	m.gamesSeq++
+	m.gamesErr = nil
 	seq := m.gamesSeq
 	s.backgroundRead(func(ctx context.Context) {
 		games, err := s.deps.Mod.GetGames(ctx)
@@ -389,11 +393,15 @@ func (s *Shell) loadGames(restore bool) {
 			}
 		}
 		fairy.Go(func() {
-			if ctx.Err() != nil || err != nil || seq != m.gamesSeq {
+			if ctx.Err() != nil || seq != m.gamesSeq {
+				return
+			}
+			if err != nil {
+				m.gamesErr = err
 				return
 			}
 			before := s.gameConfig()
-			m.games, m.gamesLoaded = games, true
+			m.games, m.gamesLoaded, m.gamesErr = games, true, nil
 			s.followModFolder(before)
 			switch {
 			// A download handed to the screen chooses its own game.
@@ -484,7 +492,7 @@ func (s *Shell) setGame(id string, persist bool) {
 	}
 	m.gameID = id
 	s.refreshModToggleLocks()
-	m.characters, m.classifications, m.presets = nil, nil, nil
+	m.characters, m.classifications, m.presets, m.charactersErr = nil, nil, nil, nil
 	clear(m.subGroups)
 	clear(m.manualGroups)
 	m.sidebarSearch = ""
@@ -519,7 +527,7 @@ func (s *Shell) loadCharacters() {
 	m := &s.mods
 	m.charactersSeq++
 	seq, gameID := m.charactersSeq, m.gameID
-	m.charactersBusy = true
+	m.charactersBusy, m.charactersErr = true, nil
 	s.backgroundRead(func(ctx context.Context) {
 		groups, err := s.deps.Mod.GetCharacters(ctx, gameID, nil)
 		if err != nil {
@@ -531,9 +539,10 @@ func (s *Shell) loadCharacters() {
 			}
 			m.charactersBusy = false
 			if err != nil {
+				m.charactersErr = err
 				return
 			}
-			m.characters = groups
+			m.characters, m.charactersErr = groups, nil
 			s.dropMissingSelection()
 		})
 	})
@@ -707,7 +716,7 @@ func (s *Shell) selectGroup(group *mod.FolderGroup) {
 		m.group = group
 		return
 	}
-	m.group, m.listing, m.listingFull, m.hover, m.lightbox = group, nil, false, "", nil
+	m.group, m.listing, m.listingFull, m.listingErr, m.hover, m.lightbox = group, nil, false, nil, "", nil
 	m.listingSeq++
 	m.modelPreviews.cancelRunning()
 	s.setMergeMode(false)
@@ -745,6 +754,7 @@ func (s *Shell) loadListing(light bool) {
 		return
 	}
 	m.listingSeq++
+	m.listingErr = nil
 	seq, path := m.listingSeq, m.group.Path
 	s.backgroundQuery(func(ctx context.Context) {
 		if light {
@@ -760,10 +770,15 @@ func (s *Shell) loadListing(light bool) {
 			s.modError(err, "read-mods", map[string]any{"path": path})
 		}
 		fairy.Go(func() {
-			if ctx.Err() == nil && err == nil && seq == m.listingSeq {
-				m.listing, m.listingFull = &group, true
-				s.forgetSavedTogglePresets()
+			if ctx.Err() != nil || seq != m.listingSeq {
+				return
 			}
+			if err != nil {
+				m.listingErr = err
+				return
+			}
+			m.listing, m.listingFull, m.listingErr = &group, true, nil
+			s.forgetSavedTogglePresets()
 		})
 	})
 }
@@ -775,7 +790,7 @@ func (s *Shell) applyListing(path string, group mod.FolderGroup) {
 	m := &s.mods
 	if m.group != nil && m.group.Path == path {
 		m.listingSeq++
-		m.listing, m.listingFull = &group, true
+		m.listing, m.listingFull, m.listingErr = &group, true, nil
 	}
 }
 

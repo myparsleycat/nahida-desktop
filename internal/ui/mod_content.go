@@ -290,10 +290,11 @@ func (s *Shell) modHeader() *fairy.El {
 		fixer.Label = T("page.mod.content-header.tools")
 		items = append(items, kit.MenuItem{Separator: true}, *fixer)
 	}
+	moreLabel := T("page.mod.character-sidebar.more-options")
 	more := kit.DropdownMenu(
 		"mod.content-menu",
-		kit.IconButton(lucide.Ellipsis, nil).
-			Label(T("page.mod.character-sidebar.more-options")),
+		kit.IconButton(lucide.Ellipsis, nil, kit.Tooltip(moreLabel)).
+			Label(moreLabel),
 		items,
 	)
 	title := fairy.Row(fairy.Text(group.Name).FontSize(24).LineHeight(32).SemiBold().Ellipsis().MinW(0)).
@@ -368,17 +369,51 @@ func (s *Shell) modBody(cx *fairy.Cx) *fairy.El {
 	t := kit.T()
 	m := &s.mods
 	if m.group == nil {
-		return fairy.Col(fairy.Text(T("page.mod.empty_selection")).FontSize(16).Color(t.MutedForeground)).
-			Grow(1).
-			MinH(0).
-			WFull().
-			Center()
+		switch {
+		case !m.gamesLoaded && m.gamesErr != nil:
+			return fairy.Col(
+				fairy.Text(T("page.mod.load_games_failed")).FontSize(14).LineHeight(20).Color(t.Destructive).
+					TextAlign(fairy.TextCenter),
+				kit.Button(T("g.retry"), func() { s.loadGames(true) }, kit.Ghost, kit.Icon(lucide.RefreshCw)),
+			).Grow(1).MinH(0).WFull().Center().Gap(12).Pad(16)
+		case m.gamesLoaded && len(m.games) == 0:
+			return fairy.Col(
+				fairy.Text(T("page.mod.no_games")).FontSize(16).Color(t.MutedForeground).TextAlign(fairy.TextCenter),
+				kit.Button(T("page.mod.dialog.add-game.title"), s.openAddGame, kit.Icon(lucide.Plus)),
+			).Grow(1).MinH(0).WFull().Center().Gap(12).Pad(16)
+		default:
+			return fairy.Col(fairy.Text(T("page.mod.empty_selection")).FontSize(16).Color(t.MutedForeground)).
+				Grow(1).
+				MinH(0).
+				WFull().
+				Center()
+		}
 	}
 	if m.listing == nil {
+		if m.listingErr != nil {
+			return fairy.Col(
+				fairy.Text(T("page.mod.load_mods_failed")).FontSize(14).LineHeight(20).Color(t.Destructive).
+					TextAlign(fairy.TextCenter),
+				kit.Button(T("g.retry"), func() { s.loadListing(true) }, kit.Ghost, kit.Icon(lucide.RefreshCw)),
+			).Grow(1).MinH(0).WFull().Center().Gap(12).Pad(16)
+		}
 		return s.modSkeleton()
 	}
 	s.pruneModCardShown(m.listing)
 	mods := s.filteredMods()
+	if len(mods) == 0 {
+		if strings.TrimSpace(m.search) != "" {
+			return fairy.Col(
+				fairy.Text(T("page.mod.no_results")).FontSize(14).LineHeight(20).Color(t.MutedForeground).
+					TextAlign(fairy.TextCenter),
+				kit.Button(T("g.clear"), func() { s.setModSearch("") }, kit.Ghost, kit.Icon(lucide.X)),
+			).Grow(1).MinH(0).WFull().Center().Gap(10).Pad(16)
+		}
+		return fairy.Col(
+			fairy.Text(T("page.mod.empty_folder")).FontSize(14).LineHeight(20).Color(t.MutedForeground).
+				TextAlign(fairy.TextCenter),
+		).Grow(1).MinH(0).WFull().Center().Pad(16)
+	}
 	if m.list {
 		return fairy.Col(
 			s.modListHead(),
@@ -510,9 +545,10 @@ func (s *Shell) modCard(info mod.ModInfo, index int) *fairy.El {
 			s.openAgentScope(agent.AgentScope{Type: "mod", ModPath: info.Path, ModName: info.Name})
 		}, kit.Ghost, kit.Small).Label(T("page.agent.title")).Tooltip(T("page.agent.title")))
 		if !nte && s.deps.Tools != nil {
+			toolsLabel := T("page.mod.card.mod_tools")
 			header.Child(
 				kit.DropdownMenuFunc("mod.tools:"+info.Path,
-					kit.IconButton(lucide.Wrench, nil, kit.Small).Label(T("page.mod.card.mod_tools")),
+					kit.IconButton(lucide.Wrench, nil, kit.Small, kit.Tooltip(toolsLabel)).Label(toolsLabel),
 					func() []kit.MenuItem { return s.modCardToolItems(info) }, kit.MaxWidth(208)),
 				kit.IconButton(lucide.Box, func() { s.openModelViewer(info.Path) }, kit.Small).
 					Label(T("page.mod.context-menu.open-model-viewer")).
@@ -814,8 +850,8 @@ func (s *Shell) modPreview(info mod.ModInfo, hovered bool, shown cardPreview, in
 
 	if info.Preview != nil && isPreviewMedia(*info.Preview) && len(info.PreviewImages) > 1 {
 		step := func(icon *svg.Vector, label string, direction int) *fairy.El {
-			return kit.IconButton(icon, func() { s.stepPreview(info, direction) }, kit.Secondary, kit.Small).
-				Label(label).Radius(16)
+			return kit.IconButton(icon, func() { s.stepPreview(info, direction) }, kit.Secondary, kit.Small,
+				kit.Tooltip(label)).Label(label).Radius(16)
 		}
 		steps := fairy.Row(
 			step(lucide.ChevronLeft, T("page.mod.previous-preview"), -1),

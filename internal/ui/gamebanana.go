@@ -384,6 +384,14 @@ func (s *Shell) gbLoadMorePosts() {
 	s.gbFetchPosts(g.postsKey, g.postsGen, *g.mod, len(g.posts)+1, 1)
 }
 
+func (s *Shell) gbRetryPosts() {
+	g := &s.gameBanana
+	if g.postsLoading {
+		return
+	}
+	g.postsKey, g.postsErr = "", nil
+}
+
 // gbFetchPosts loads count pages from first on. Pages from 1 replace the list; later ones append.
 func (s *Shell) gbFetchPosts(key string, gen int, sel gbSelection, first, count int) {
 	g := &s.gameBanana

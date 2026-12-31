@@ -880,9 +880,16 @@ func (s *Shell) xxmiPage(cx *fairy.Cx) *fairy.El {
 	var body *fairy.El
 	switch x.page {
 	case xxmiManagePage:
-		body = fairy.Box().Grow(1)
-		if overview.loaded {
+		switch {
+		case overview.loaded:
 			body = s.xxmiManagePage()
+		case overview.err != nil:
+			body = fairy.Col(
+				fairy.Text(overview.err.Error()).Color(t.Destructive).Wrap().TextAlign(fairy.TextCenter),
+				kit.Button(T("g.retry"), overview.invalidate, kit.Ghost, kit.Icon(lucide.RefreshCw)),
+			).Grow(1).Center().Gap(8).Pad(16)
+		default:
+			body = fairy.Box(kit.Spinner(20)).Grow(1).Center()
 		}
 	case xxmiOptiScalerPage:
 		body = s.optiScalerPage()

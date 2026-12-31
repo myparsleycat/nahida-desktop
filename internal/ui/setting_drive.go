@@ -80,8 +80,9 @@ func (s *Shell) passwordListSetting() *fairy.El {
 	for i := range list.rows {
 		row := &list.rows[i]
 		id := row.id
-		removeButton := kit.IconButton(lucide.X, func() { remove(id) }, kit.Small, kit.Label(T("g.delete"))).
-			Size(28, 28).Shrink(0)
+		deleteLabel := T("g.delete")
+		removeButton := kit.IconButton(lucide.X, func() { remove(id) }, kit.Small, kit.Tooltip(deleteLabel)).
+			Label(deleteLabel).Size(28, 28).Shrink(0)
 		if row.locked {
 			rows.Child(fairy.Row(
 				fairy.Box(fairy.Text(row.value).FontSize(14).LineHeight(20).Ellipsis()).H(32).PadXY(12, 0).

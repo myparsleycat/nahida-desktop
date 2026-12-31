@@ -42,6 +42,7 @@ var agentImageTypes = map[string]string{
 type agentScreen struct {
 	active   bool
 	loading  bool
+	loadErr  error
 	sessions []agent.AgentSessionSummary
 	shown    string
 	// requested and requestScope name what enterAgent opens next: a conversation, or the latest of a scope.
@@ -52,6 +53,8 @@ type agentScreen struct {
 	snapshot      *agent.AgentSessionSnapshot
 	live          []agentEntry
 	runID         string
+	sending       bool
+	cancelling    bool
 	latest        map[string]int64
 	// ended holds the runs whose terminal event arrived, so a late Send result does not revive one.
 	ended map[string]bool
@@ -160,7 +163,7 @@ func (s *Shell) agentEvent(update agent.AgentStreamEvent) {
 		}
 	case agentApprovalEvent(update.Type):
 		if update.Type == "approval-requested" {
-			a.runID = ""
+			a.runID, a.cancelling = "", false
 		}
 		s.openAgentSnapshot(update.SessionID)
 	case update.Type == "status" || update.Type == "error":
@@ -173,7 +176,7 @@ func (s *Shell) agentEvent(update agent.AgentStreamEvent) {
 				a.ended = map[string]bool{}
 			}
 			a.ended[update.RunID] = true
-			a.runID, a.live = "", nil
+			a.runID, a.cancelling, a.live = "", false, nil
 			s.openAgentSnapshot(update.SessionID)
 			s.refreshAgentSessions()
 		}
@@ -218,7 +221,7 @@ func (s *Shell) agentFailed(err error) {
 // the latest one of the requested scope, the one shown before, or the latest global one.
 func (s *Shell) enterAgent() {
 	a := &s.agent
-	a.active, a.loading = true, true
+	a.active, a.loading, a.loadErr = true, true, nil
 	requested, scope, prompt := a.requested, a.requestScope, a.requestPrompt
 	if requested == "" && scope == nil {
 		requested = a.shown
@@ -255,6 +258,10 @@ func (s *Shell) enterAgent() {
 	}, func(result opened, err error) {
 		if err != nil {
 			a.loading = false
+			if generation == a.generation {
+				a.loadErr = err
+				a.requested, a.requestScope, a.requestPrompt = requested, scope, prompt
+			}
 			s.agentFailed(err)
 			return
 		}
@@ -310,7 +317,7 @@ func (s *Shell) openAgentSnapshotThen(id string, then func()) {
 	if a.shown != id {
 		a.expanded = nil
 	}
-	a.shown, a.reverting, a.usage = id, false, nil
+	a.shown, a.reverting, a.usage, a.loadErr = id, false, nil, nil
 	agentCall(s, "get-session", map[string]any{"sessionId": id},
 		func(ctx context.Context) (agent.AgentSessionSnapshot, error) {
 			return s.deps.Agent.GetSession(ctx, id)
@@ -322,12 +329,13 @@ func (s *Shell) openAgentSnapshotThen(id string, then func()) {
 				return
 			}
 			if err != nil {
+				a.loadErr = err
 				s.agentFailed(err)
 				return
 			}
-			a.snapshot, a.live, a.sentImages = &snapshot, nil, nil
+			a.snapshot, a.live, a.sentImages, a.loadErr = &snapshot, nil, nil, nil
 			syncAgentSessionScope(a.sessions, snapshot.Summary)
-			a.runID = ""
+			a.runID, a.cancelling = "", false
 			if snapshot.Summary.Running {
 				a.runID = agentRestoredRun
 			}
@@ -359,7 +367,7 @@ func (s *Shell) agentPending() bool {
 
 func (s *Shell) agentCanSend() bool {
 	a := &s.agent
-	if a.snapshot == nil || a.snapshot.Summary.ID != a.shown || a.loading || a.runID != "" ||
+	if a.snapshot == nil || a.snapshot.Summary.ID != a.shown || a.loading || a.sending || a.runID != "" ||
 		s.agentPending() || a.reverting || a.snapshot.UnavailableReason != "" {
 		return false
 	}
@@ -375,7 +383,7 @@ func (s *Shell) sendAgent() {
 	id := a.snapshot.Summary.ID
 	draft := a.draftFor(id)
 	text, attachments := strings.TrimSpace(draft.text), draft.images
-	*draft, a.live = agentDraft{}, nil
+	*draft, a.live, a.sending = agentDraft{}, nil, true
 
 	// Sending commits a staged revert, which deletes the reverted events, so they leave the screen now.
 	entries := make([]agent.AgentChatEntry, 0, len(a.snapshot.Entries)+1)
@@ -411,6 +419,7 @@ func (s *Shell) sendAgent() {
 		func(ctx context.Context) (agent.SendResult, error) {
 			return s.deps.Agent.Send(ctx, id, text, inputs)
 		}, func(run agent.SendResult, err error) {
+			a.sending = false
 			if err != nil && strings.TrimSpace(draft.text) == "" && len(draft.images) == 0 {
 				draft.text, draft.images = text, attachments
 			}
@@ -425,20 +434,26 @@ func (s *Shell) sendAgent() {
 			}
 			// The run's events travel separately and may have ended it before this result arrived.
 			if !a.ended[run.RunID] {
-				a.runID = run.RunID
+				a.runID, a.cancelling = run.RunID, false
 			}
 		})
 }
 
 func (s *Shell) cancelAgentRun() {
 	a := &s.agent
-	if a.snapshot == nil || a.runID == "" {
+	if a.snapshot == nil || a.runID == "" || a.cancelling {
 		return
 	}
 	id, runID := a.snapshot.Summary.ID, a.runID
+	a.cancelling = true
 	agentCall(s, "cancel", map[string]any{"sessionId": id, "runId": runID},
 		func(context.Context) (struct{}, error) { return struct{}{}, s.deps.Agent.Cancel(id, runID) },
-		func(_ struct{}, err error) { s.agentFailed(err) })
+		func(_ struct{}, err error) {
+			if err != nil {
+				a.cancelling = false
+				s.agentFailed(err)
+			}
+		})
 }
 
 // createAgentSession starts a conversation in the scope on screen, reusing an empty one so repeated clicks do not

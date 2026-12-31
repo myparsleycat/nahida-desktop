@@ -318,6 +318,12 @@ func (s *Shell) modSidebar(cx *fairy.Cx) *fairy.El {
 
 	var list *fairy.El
 	switch {
+	case m.charactersErr != nil && len(m.characters) == 0 && !m.charactersBusy:
+		list = fairy.Col(
+			fairy.Text(T("page.mod.load_folders_failed")).FontSize(13).LineHeight(18).Color(t.Destructive).
+				Wrap().TextAlign(fairy.TextCenter),
+			kit.Button(T("g.retry"), s.loadCharacters, kit.Ghost, kit.Small, kit.Icon(lucide.RefreshCw)),
+		).Key("mod.folders").Grow(1).MinH(0).Center().Gap(8).Pad(16)
 	case m.charactersBusy && len(m.characters) == 0 && s.folderGridLayout():
 		list = folderGridSkeleton(width)
 	case m.charactersBusy && len(m.characters) == 0:
@@ -670,7 +676,8 @@ func (s *App) folderRowEl(row folderRow, it folderItem) *fairy.El {
 		if it.expanded {
 			icon = lucide.ChevronDown
 		}
-		item = fairy.Row(kit.IconButton(icon, it.expand, kit.Ghost, kit.XS).Label(g.Name).Checked(it.expanded),
+		item = fairy.Row(kit.IconButton(icon, it.expand, kit.Ghost, kit.XS, kit.Tooltip(g.Name)).
+			Label(g.Name).Checked(it.expanded),
 			avatar, name, count)
 	}
 	item.Key(row.rowKey()).H(folderRowHeight).WFull().

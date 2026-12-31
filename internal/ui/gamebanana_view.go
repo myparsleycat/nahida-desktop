@@ -83,7 +83,10 @@ func (s *Shell) gameBananaPage(cx *fairy.Cx) *fairy.El {
 
 func (s *Shell) gbShowSidebar() bool {
 	g := &s.gameBanana
-	if g.categoryID == 0 || g.mod != nil || g.categoryMeta.loading || g.categoryMeta.err != nil {
+	if g.mod != nil {
+		return g.modView.err == nil
+	}
+	if g.categoryID == 0 || g.categoryMeta.loading || g.categoryMeta.err != nil {
 		return true
 	}
 	return g.categoryMeta.data != nil && len(g.categoryMeta.data.Categories) > 0
@@ -421,7 +424,7 @@ func (s *Shell) gbHomePanel(windowWidth, mainWidth float32) *fairy.El {
 		content.Child(gbOverviewSkeleton())
 	}
 	if feedQuery.err != nil {
-		content.Child(gbErrorState(feedQuery.err))
+		content.Child(gbErrorState(feedQuery.err, feedQuery.retryFailed))
 	}
 	if feed := feedQuery.data; feed != nil {
 		columns := gbColumns(windowWidth, 3, 4)
@@ -471,7 +474,7 @@ func (s *Shell) gbCategoryPanel(windowWidth, mainWidth float32, hasSidebar bool)
 		content.Child(gbOverviewSkeleton())
 	}
 	if g.categoryMods.err != nil {
-		content.Child(gbErrorState(g.categoryMods.err))
+		content.Child(gbErrorState(g.categoryMods.err, g.categoryMods.retryFailed))
 	}
 	if feed := g.categoryMods.data; feed != nil {
 		mods := feed.Records
@@ -563,9 +566,9 @@ func (s *Shell) gbCategorySidebar() *fairy.El {
 	g := &s.gameBanana
 	nested := g.categoryID > 0
 	var categories []gamebanana.Category
-	loading, err := g.overview.loading, g.overview.err
+	loading, err, retry := g.overview.loading, g.overview.err, g.overview.retryFailed
 	if nested {
-		loading, err = g.categoryMeta.loading, g.categoryMeta.err
+		loading, err, retry = g.categoryMeta.loading, g.categoryMeta.err, g.categoryMeta.retryFailed
 		if g.categoryMeta.data != nil {
 			categories = g.categoryMeta.data.Categories
 		}
@@ -592,7 +595,7 @@ func (s *Shell) gbCategorySidebar() *fairy.El {
 			list.Child(kit.Skeleton().WFull().H(48))
 		}
 	case err != nil:
-		list.Child(gbErrorState(err))
+		list.Child(gbErrorState(err, retry))
 	default:
 		shown := 0
 		for _, category := range categories {
@@ -723,7 +726,7 @@ func gbEmptyState(text string) *fairy.El {
 		BorderDashed()
 }
 
-func gbErrorState(err error) *fairy.El {
+func gbErrorState(err error, onRetry func()) *fairy.El {
 	t := kit.T()
 	description, details := gbErrorPresentation(err)
 	col := fairy.Col(fairy.Text(T("page.gamebanana.error_title")).FontSize(14).LineHeight(20).Medium().Color(t.Foreground)).
@@ -741,6 +744,9 @@ func gbErrorState(err error) *fairy.El {
 		col.Child(
 			fairy.Text(details).FontSize(12).LineHeight(16).WFull().PadXY(12, 8).Radius(6).Fill(t.Muted.Alpha(0.5)),
 		)
+	}
+	if onRetry != nil {
+		return col.Child(kit.Button(T("g.retry"), onRetry, kit.Ghost, kit.Small, kit.Icon(lucide.RefreshCw)))
 	}
 	return col.Child(
 		fairy.Row(fairy.Icon(lucide.RefreshCw).Size(16, 16), fairy.Text(T("page.gamebanana.retry_later")).FontSize(14).LineHeight(20)).

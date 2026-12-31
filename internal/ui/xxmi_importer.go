@@ -256,11 +256,11 @@ func (s *Shell) importerSettingsPage(key string) *fairy.El {
 	if !saved.loaded {
 		if saved.err != nil {
 			return fairy.Col(
-				fairy.Text(saved.err.Error()).Color(t.Destructive),
-				kit.Button(T("page.setting.xxmi.dllVersionRetry"), saved.invalidate, kit.Ghost),
-			).Grow(1).Center().Gap(8)
+				fairy.Text(saved.err.Error()).Color(t.Destructive).Wrap().TextAlign(fairy.TextCenter),
+				kit.Button(T("g.retry"), saved.invalidate, kit.Ghost, kit.Icon(lucide.RefreshCw)),
+			).Grow(1).Center().Gap(8).Pad(16)
 		}
-		return fairy.Box().Grow(1)
+		return fairy.Box(kit.Spinner(20)).Grow(1).Center()
 	}
 	fetch(s, &p.verification, func(ctx context.Context) (*xxmi.PackageVerification, error) {
 		return s.deps.XXMI.GetImporterPackageVerification(ctx, key)
@@ -1458,9 +1458,6 @@ func (s *Shell) importerD3DXTab(ic *importerContext) []*fairy.El {
 	search := kit.TextField(p.d3dxSearch, func(value string) { p.d3dxSearch = value }, kit.Icon(lucide.Search),
 		kit.Placeholder(T("g.search")), kit.Label(T("g.search"))).Key("xxmi.d3dx-search").Grow(1).MinW(0).
 		PadXY(8, 0).Gap(4)
-	if t.Dark {
-		search.Fill(fairy.Transparent)
-	}
 	out := []*fairy.El{
 		fairy.Text(T(prefix+"applyNotice")).FontSize(12).LineHeight(16).Color(t.MutedForeground).Wrap().PadXY(4, 0),
 		fairy.Row(

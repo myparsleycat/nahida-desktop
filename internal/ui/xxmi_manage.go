@@ -573,8 +573,8 @@ func (s *Shell) builtinPackages() []*fairy.El {
 			s.toasts.Show(kit.ToastSuccess, T(prefix+"pruned", "count", len(removed)), "")
 		}, func(err error) string {
 			s.refreshXXMI()
-			if err.Error() == "XXMI_BUSY" {
-				return T("page.setting.xxmi.fn.installImporterPackage.errors.XXMI_BUSY")
+			if strings.Contains(err.Error(), "XXMI_BUSY") {
+				return T("page.setting.xxmi.builtin.resetBusy")
 			}
 			return ""
 		})

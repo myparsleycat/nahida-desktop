@@ -122,10 +122,11 @@ func (s *Shell) advancedRow(row setting.AdvancedRow, viewHeight float32) *fairy.
 			s.saveAdvanced(key, adv.draft)
 			adv.editing = ""
 		}
+		saveLabel, cancelLabel := T("g.save"), T("g.cancel")
 		action = fairy.Row(
-			kit.IconButton(lucide.Save, save, kit.Small, kit.Label(T("g.save"))).Size(32, 32),
-			kit.IconButton(lucide.X, func() { adv.editing = "" }, kit.Small, kit.Label(T("g.cancel"))).
-				Size(32, 32),
+			kit.IconButton(lucide.Save, save, kit.Small, kit.Tooltip(saveLabel)).Label(saveLabel).Size(32, 32),
+			kit.IconButton(lucide.X, func() { adv.editing = "" }, kit.Small, kit.Tooltip(cancelLabel)).
+				Label(cancelLabel).Size(32, 32),
 		).Gap(4)
 	} else {
 		text := fairy.Text(value).FontSize(13).LineHeight(19.5).Ellipsis().WFull()
@@ -140,8 +141,9 @@ func (s *Shell) advancedRow(row setting.AdvancedRow, viewHeight float32) *fairy.
 				fairy.PopoverOptions{Align: fairy.AlignStart, OnDismiss: func() { adv.shown = "" }})
 		}
 		valueCell = text
+		editLabel := T("shell.edit")
 		action = kit.IconButton(lucide.Pencil, func() { adv.editing, adv.draft = key, value }, kit.Small,
-			kit.Label(T("shell.edit"))).Size(32, 32)
+			kit.Tooltip(editLabel)).Label(editLabel).Size(32, 32)
 	}
 	return fairy.Row(
 		advancedCell(fairy.Text(key).LineHeight(19.5).Medium(), 1, 150),

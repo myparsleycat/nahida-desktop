@@ -53,7 +53,17 @@ func (s *Shell) reshadeSettingsPage() *fairy.El {
 	x := &s.xxmi
 	r := &x.reshade
 	const prefix = "page.setting.xxmi.builtin.reshade."
-	status := fetch(s, &x.reshadeStatus, s.deps.ReShade.Status).value
+	statusQuery := fetch(s, &x.reshadeStatus, s.deps.ReShade.Status)
+	if !statusQuery.loaded {
+		if statusQuery.err != nil {
+			return fairy.Col(
+				fairy.Text(statusQuery.err.Error()).Color(t.Destructive).Wrap().TextAlign(fairy.TextCenter),
+				kit.Button(T("g.retry"), x.reshadeStatus.invalidate, kit.Ghost, kit.Icon(lucide.RefreshCw)),
+			).Grow(1).Center().Gap(8).Pad(16)
+		}
+		return fairy.Box(kit.Spinner(20)).Grow(1).Center()
+	}
+	status := statusQuery.value
 	versions := fetchFresh(s, &x.reshadeVersions, releaseMaxAge, func(ctx context.Context) ([]string, error) {
 		return s.deps.ReShade.Versions(ctx, false)
 	})
@@ -428,9 +438,6 @@ func (s *Shell) effectPackagesSection() *fairy.El {
 
 	search := kit.TextField(r.search, func(value string) { r.search = value }, kit.Icon(lucide.Search),
 		kit.Placeholder(T("g.search")), kit.Label(T("g.search"))).Key("reshade.effect-search").PadXY(8, 0).Gap(4)
-	if t.Dark {
-		search.Fill(fairy.Transparent)
-	}
 	return section(
 		fairy.Row(tabs, fairy.Box().Grow(1), actions).Wrap().Gap(8).RowGap(8).Align(fairy.Center),
 		search,

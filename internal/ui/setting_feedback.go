@@ -266,7 +266,7 @@ func (s *Shell) feedbackAttachment(item feedback.Attachment, sending bool) *fair
 		fairy.Text(size).FontSize(12).LineHeight(16).Color(t.MutedForeground).Shrink(0),
 		kit.IconButton(lucide.X, func() {
 			f.attachments = slices.DeleteFunc(f.attachments, func(a feedback.Attachment) bool { return a.Path == path })
-		}, kit.Ghost, kit.XS, kit.Disabled(sending), kit.Label(T(prefix+"remove"))),
+		}, kit.Ghost, kit.XS, kit.Disabled(sending), kit.Tooltip(T(prefix+"remove"))).Label(T(prefix+"remove")),
 	).Key("feedback.attachment."+item.Path).Gap(8).Align(fairy.Center).PadXY(10, 6).Radius(6).
 		Fill(t.Muted.Alpha(0.5))
 }

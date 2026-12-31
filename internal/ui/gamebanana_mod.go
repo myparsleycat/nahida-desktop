@@ -114,7 +114,7 @@ func (s *Shell) gbModPanel(mainWidth float32) *fairy.El {
 			).Gap(12),
 		)
 	case q.err != nil:
-		content.Child(gbErrorState(q.err))
+		content.Child(gbErrorState(q.err, q.retryFailed))
 	case q.data != nil:
 		content.Child(s.gbModHeader(q.data), s.gbGallery(q.data, mainWidth), s.gbDescription(q.data))
 	}
@@ -269,9 +269,22 @@ func (s *Shell) gbLightbox(cx *fairy.Cx) {
 	}
 	index := g.lightbox
 	windowW, windowH := cx.Size()
+	w, h := windowW*0.8, windowH*0.8
+	src := previews[index].url
 	var content *fairy.El
-	if img := s.gbImage(previews[index].url, windowW*0.8, windowH*0.8, fairy.FitContain); img != nil {
+	if img := s.gbImage(src, w, h, fairy.FitContain); img != nil {
 		content = fairy.ImageEl(img).WFull().HFull().Fit(fairy.FitContain).Radius(6).Label(previews[index].alt)
+	} else if !gbAbsoluteURL(src) || fairy.Images.SizedErr(gbImageKey(src), w, h, fairy.FitContain) != nil {
+		content = fairy.Col(
+			fairy.Icon(lucide.ImageOff).Size(32, 32).Color(fairy.RGBA(255, 255, 255, 0.7)),
+			fairy.Text(T("page.gamebanana.preview_load_failed")).FontSize(14).LineHeight(20).
+				Color(fairy.RGBA(255, 255, 255, 0.85)).TextAlign(fairy.TextCenter),
+			kit.Button(T("g.retry"), func() {
+				key := gbImageKey(src)
+				delete(s.gbImageFailures.keys, key)
+				fairy.Images.Forget(key)
+			}, kit.Ghost, kit.Small, kit.Icon(lucide.RefreshCw)).Color(fairy.Hex(0xffffff)),
+		).Gap(12).Align(fairy.Center).Pad(24)
 	} else {
 		content = kit.Spinner(32).Color(fairy.Hex(0xffffff))
 	}
@@ -318,7 +331,7 @@ func (s *Shell) gbComments() *fairy.El {
 		section.Child(fairy.Col(kit.Skeleton().WFull().H(96).Radius(12), kit.Skeleton().WFull().H(96).Radius(12),
 			kit.Skeleton().WFull().H(96).Radius(12)).Gap(12))
 	case g.postsErr != nil:
-		section.Child(gbErrorState(g.postsErr))
+		section.Child(gbErrorState(g.postsErr, s.gbRetryPosts))
 	case len(comments) == 0 && !g.postsLoading:
 		section.Child(gbEmptyState(T("page.gamebanana.no_comments")))
 	}
@@ -410,7 +423,7 @@ func (s *Shell) gbFilesSidebar() *fairy.El {
 			fairy.Row(kit.Skeleton().Grow(1).H(80), kit.Skeleton().Grow(1).H(80)).Gap(12),
 		).Gap(12))
 	case q.err != nil:
-		stats.Child(gbErrorState(q.err))
+		stats.Child(gbErrorState(q.err, q.retryFailed))
 	default:
 		var likes, posts, views, downloads gamebanana.Number
 		if q.data != nil {
@@ -451,7 +464,7 @@ func (s *Shell) gbFilesSidebar() *fairy.El {
 			list.Child(kit.Skeleton().WFull().H(64))
 		}
 	case q.err != nil:
-		list.Child(gbErrorState(q.err))
+		list.Child(gbErrorState(q.err, q.retryFailed))
 	case len(files) == 0:
 		list.Child(gbEmptyState(T("page.gamebanana.no_files")))
 	default:

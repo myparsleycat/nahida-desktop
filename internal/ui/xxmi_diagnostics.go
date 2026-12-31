@@ -521,7 +521,8 @@ func (s *Shell) diagnosticsModPicker(key string, r *diagnosticsReport, disabled 
 			chips.Child(fairy.Row(
 				fairy.Text(mod.Relative).FontSize(12).LineHeight(16).MinW(0).Ellipsis().Tooltip(mod.Path),
 				kit.IconButton(lucide.X, func() { r.toggle(mod, false) }, kit.XS, kit.Disabled(disabled),
-					kit.Label(T("page.setting.feedback.attachments.remove"))),
+					kit.Tooltip(T("page.setting.feedback.attachments.remove"))).
+					Label(T("page.setting.feedback.attachments.remove")),
 			).Key("xxmi.diagnostics-mod:"+mod.Relative).Gap(2).Align(fairy.Center).PadEdges(2, 2, 2, 8).Radius(6).
 				Fill(t.Muted.Alpha(0.5)).MinW(0).Shrink(1))
 		}
@@ -584,8 +585,9 @@ func (s *Shell) diagnosticsModList(key string, r *diagnosticsReport, parent stri
 			if open {
 				turn, label = math.Pi/2, prefix+"collapseMod"
 			}
+			toggleLabel := T(label, "name", mod.Name)
 			toggle = kit.IconButton(lucide.ChevronRight, func() { r.expanded[mod.Relative] = !open },
-				kit.XS, kit.Label(T(label, "name", mod.Name))).Expanded(open).Rotate(turn).
+				kit.XS, kit.Tooltip(toggleLabel)).Label(toggleLabel).Expanded(open).Rotate(turn).
 				ScaleMotion(motion.Snappy)
 		}
 		name := fairy.Row(fairy.Text(mod.Name).FontSize(14).LineHeight(20).Grow(1).MinW(0).Ellipsis().Tooltip(mod.Path)).

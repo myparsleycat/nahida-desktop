@@ -24,7 +24,9 @@
     "clear": "清除",
     "move_up": "上移",
     "move_down": "下移",
-    "loading": "正在加载…"
+    "loading": "正在加载…",
+    "retry": "重试",
+    "back": "返回"
   },
   "page": {
     "auth": {
@@ -40,7 +42,8 @@
       "copy_failed": "无法复制登录链接",
       "reopen": "在浏览器中重新打开",
       "cancel": "取消登录",
-      "expired": "登录等待已超时。请重新登录。"
+      "expired": "登录等待已超时。请重新登录。",
+      "description": "请登录您的 Nahida 账号以继续。"
     },
     "agent": {
       "title": "Nahida Agent",
@@ -238,7 +241,8 @@
       "mcp_arguments": "参数（每行一个）",
       "mcp_working_directory": "工作目录",
       "mcp_secret_value": "密钥值",
-      "add_entry": "添加条目"
+      "add_entry": "添加条目",
+      "load_failed": "无法加载 Nahida Agent。"
     },
     "root": {
       "error": {
@@ -749,7 +753,8 @@
         "launch-blockers": {
           "title": "启动前需要关闭设置",
           "description": "动态角色分辨率和平滑运动已开启，可能导致模组无法正常生效。请关闭两者，或在本次启动中忽略平滑运动并继续。",
-          "confirm": "关闭并启动"
+          "confirm": "关闭并启动",
+          "ignore": "忽略平滑运动并启动"
         },
         "wwmi-wounded": {
           "title": "检测到受伤效果",
@@ -1141,16 +1146,16 @@
           "toggle-mutation": {
             "0": "{{name}} 文件夹已存在",
             "1": "{{processes}} 正在使用模组文件夹或其中的文件，无法更改模组状态",
-            "1-fallback": "模组文件夹已锁定，无法更改状态，且未能确定正在使用它的程序。",
             "2": "修改模组状态失败",
+            "1-fallback": "模组文件夹已锁定，无法更改状态，且未能确定正在使用它的程序。",
             "busy": "此文件夹中的另一个模组正在切换。请在完成后重试。"
           },
           "rename-mutation": {
             "0": "{{name}} 文件夹已存在",
             "1": "{{processes}} 正在使用模组文件夹或其中的文件，无法重命名",
-            "1-fallback": "文件夹已锁定，无法重命名，且未能确定正在使用它的程序。",
             "2": "请输入有效的模组名称",
-            "3": "重命名模组失败"
+            "3": "重命名模组失败",
+            "1-fallback": "文件夹已锁定，无法重命名，且未能确定正在使用它的程序。"
           },
           "locked-description": "正在被以下进程使用：{{processes}}",
           "locked-retry": "请关闭在文件资源管理器、编辑器或其他程序中打开的模组文件夹或文件，然后重试。",
@@ -1328,7 +1333,13 @@
         "list": "列表视图",
         "grid": "网格视图"
       },
-      "sort_order": "排序顺序"
+      "sort_order": "排序顺序",
+      "no_games": "尚未添加任何游戏。",
+      "empty_folder": "此文件夹中没有模组。",
+      "no_results": "没有匹配的模组。",
+      "load_games_failed": "无法加载游戏列表。",
+      "load_folders_failed": "无法加载文件夹列表。",
+      "load_mods_failed": "无法加载模组列表。"
     },
     "gamebanana": {
       "title": "GameBanana",
@@ -1467,7 +1478,8 @@
       "narrow_window": {
         "title": "窗口过窄",
         "description": "请加宽窗口以浏览 GameBanana 内容。"
-      }
+      },
+      "preview_load_failed": "无法加载预览图。"
     },
     "tools": {
       "dashboard": {
@@ -3637,7 +3649,8 @@
               "replaceCustom": "将用发布版 DLL 替换自定义 DLL。",
               "requested": "这是您选择的更新。",
               "restart": "需要重启 Desktop。"
-            }
+            },
+            "applyAndRestart": "应用并重启"
           },
           "launchUpdateModes": {
             "auto": "自动更新",
@@ -3995,7 +4008,8 @@
             "ratioHint": "可用倍数取决于游戏、图形 API、GPU 和帧生成提供程序。",
             "OverrideInterpolationCount": "覆盖游戏的帧生成倍数",
             "followGameHint": "使用 DLSSG 输入时，若帧生成设为自动，则沿用游戏的倍数。请开启帧生成以应用所选倍数。"
-          }
+          },
+          "saveAndLaunch": "保存并启动"
         },
         "xxmiPath": "XXMI 路径",
         "autoScan": "自动扫描",

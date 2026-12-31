@@ -24,7 +24,9 @@
     "clear": "지우기",
     "move_up": "위로 이동",
     "move_down": "아래로 이동",
-    "loading": "불러오는 중…"
+    "loading": "불러오는 중…",
+    "retry": "다시 시도",
+    "back": "뒤로"
   },
   "page": {
     "auth": {
@@ -40,7 +42,8 @@
       "copy_failed": "로그인 링크를 복사하지 못했습니다",
       "reopen": "브라우저에서 다시 열기",
       "cancel": "로그인 취소",
-      "expired": "로그인 대기 시간이 끝났습니다. 다시 로그인하세요."
+      "expired": "로그인 대기 시간이 끝났습니다. 다시 로그인하세요.",
+      "description": "계속하려면 Nahida 계정에 로그인하세요."
     },
     "agent": {
       "title": "나히다 에이전트",
@@ -238,7 +241,8 @@
       "mcp_arguments": "인수 (한 줄에 하나)",
       "mcp_working_directory": "작업 폴더",
       "mcp_secret_value": "비밀 값",
-      "add_entry": "항목 추가"
+      "add_entry": "항목 추가",
+      "load_failed": "나히다 에이전트를 불러오지 못했습니다."
     },
     "root": {
       "error": {
@@ -749,7 +753,8 @@
         "launch-blockers": {
           "title": "실행 전에 꺼야 하는 설정이 있습니다",
           "description": "캐릭터 동적 해상도와 부드러운 모션이 켜져 있어 모드가 정상적으로 적용되지 않을 수 있습니다. 두 설정을 모두 끄고 실행하거나, 부드러운 모션을 무시하고 계속하세요.",
-          "confirm": "끄고 실행"
+          "confirm": "끄고 실행",
+          "ignore": "부드러운 모션 무시하고 실행"
         },
         "wwmi-wounded": {
           "title": "부상 효과가 활성화되어 있습니다",
@@ -1141,16 +1146,16 @@
           "toggle-mutation": {
             "0": "이미 {{name}} 폴더가 존재합니다",
             "1": "{{processes}}에서 모드 폴더 또는 파일을 사용 중이어서 변경할 수 없습니다",
-            "1-fallback": "폴더가 잠겨 있어 변경할 수 없습니다. 사용 중인 프로그램을 확인하지 못했습니다.",
             "2": "모드 상태 변경에 실패했습니다",
+            "1-fallback": "폴더가 잠겨 있어 변경할 수 없습니다. 사용 중인 프로그램을 확인하지 못했습니다.",
             "busy": "이 폴더의 다른 모드를 전환하는 중입니다. 완료된 후 다시 시도하세요."
           },
           "rename-mutation": {
             "0": "이미 {{name}} 폴더가 존재합니다",
             "1": "{{processes}}에서 모드 폴더 또는 파일을 사용 중이어서 이름을 변경할 수 없습니다",
-            "1-fallback": "폴더가 잠겨 있어 이름을 변경할 수 없습니다. 사용 중인 프로그램을 확인하지 못했습니다.",
             "2": "올바른 모드 이름을 입력해 주세요",
-            "3": "모드 이름 변경에 실패했습니다"
+            "3": "모드 이름 변경에 실패했습니다",
+            "1-fallback": "폴더가 잠겨 있어 이름을 변경할 수 없습니다. 사용 중인 프로그램을 확인하지 못했습니다."
           },
           "locked-description": "다음 프로세스에서 해당 폴더를 사용 중입니다: {{processes}}",
           "locked-retry": "파일 탐색기나 편집기 등에서 열어 둔 모드 폴더 또는 파일을 닫고 다시 시도하세요.",
@@ -1328,7 +1333,13 @@
         "list": "목록 보기",
         "grid": "격자 보기"
       },
-      "sort_order": "정렬 순서"
+      "sort_order": "정렬 순서",
+      "no_games": "아직 등록된 게임이 없습니다.",
+      "empty_folder": "이 폴더에 모드가 없습니다.",
+      "no_results": "일치하는 모드가 없습니다.",
+      "load_games_failed": "게임 목록을 불러오지 못했습니다.",
+      "load_folders_failed": "폴더 목록을 불러오지 못했습니다.",
+      "load_mods_failed": "모드 목록을 불러오지 못했습니다."
     },
     "gamebanana": {
       "title": "GameBanana",
@@ -1467,7 +1478,8 @@
       "narrow_window": {
         "title": "창이 너무 좁습니다",
         "description": "GameBanana 콘텐츠를 보려면 창을 더 넓혀 주세요."
-      }
+      },
+      "preview_load_failed": "미리보기 이미지를 불러오지 못했습니다."
     },
     "tools": {
       "dashboard": {
@@ -3637,7 +3649,8 @@
               "replaceCustom": "사용자 지정 DLL을 배포 DLL로 교체합니다.",
               "requested": "선택한 업데이트입니다.",
               "restart": "Desktop을 다시 시작해야 합니다."
-            }
+            },
+            "applyAndRestart": "적용 후 다시 시작"
           },
           "launchUpdateModes": {
             "auto": "자동으로 업데이트",
@@ -3995,7 +4008,8 @@
             "ratioHint": "실제 적용 가능한 배율은 게임, 그래픽 API, GPU 및 공급자에 따라 다릅니다.",
             "OverrideInterpolationCount": "게임 프레임 생성 배율 재정의",
             "followGameHint": "DLSSG 입력에서 프레임 생성이 자동이면 게임의 배율을 따릅니다. 선택한 배율을 적용하려면 프레임 생성을 켜세요."
-          }
+          },
+          "saveAndLaunch": "저장 후 실행"
         },
         "xxmiPath": "XXMI 경로",
         "autoScan": "자동 탐색",
