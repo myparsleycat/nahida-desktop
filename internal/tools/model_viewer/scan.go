@@ -1077,8 +1077,9 @@ func buildModelViewerDirectScannedMeshesPrepared(
 			if wwmiDraw {
 				bound = record.blendBuffers
 			}
+			triggerFace := zzmi && !wwmiDraw && mesh.motionDraw == (MotionDraw{Hash: "40cd4182"})
 			mesh.blend = resolveModelViewerBlendSource(
-				modDir, bound, position, source.carrierStart, wwmiDraw, resourceMap, namedBlends, cache,
+				modDir, bound, position, source.carrierStart, wwmiDraw, triggerFace, resourceMap, namedBlends, cache,
 			)
 			if wwmiDraw && mesh.blend != nil {
 				mesh.blend.palette = wwmiComponentPalette(mesh.blend.palette, component)

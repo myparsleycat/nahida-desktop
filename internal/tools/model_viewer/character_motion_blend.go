@@ -32,7 +32,7 @@ func resolveModelViewerBlendSource(
 	bound []string,
 	position modelViewerResource,
 	carrierStart int,
-	wwmi bool,
+	wwmi, triggerFace bool,
 	resourceMap map[string]modelViewerResource,
 	blends *modelViewerNamedBlends,
 	cache *modelViewerBufferCache,
@@ -69,7 +69,8 @@ func resolveModelViewerBlendSource(
 	for _, candidate := range candidates {
 		rigid := !wwmi && candidate.Stride == 8 &&
 			strings.TrimPrefix(strings.ToUpper(candidate.Format), "DXGI_FORMAT_") == "R16G16B16A16_UINT"
-		if candidate.Filename == "" || !rigid && !modelViewerBlendStride(candidate.Stride, wwmi) {
+		untypedFace := triggerFace && candidate.Stride == 8 && candidate.Format == ""
+		if candidate.Filename == "" || !rigid && !untypedFace && !modelViewerBlendStride(candidate.Stride, wwmi) {
 			continue
 		}
 		blendPath, ok := cache.modBufferPath(modDir, candidate.Filename)
@@ -87,6 +88,12 @@ func resolveModelViewerBlendSource(
 		} else if blendRows < rows {
 			continue
 		}
+		if untypedFace {
+			data, err := cache.read(blendPath)
+			if err != nil || !isTriggerFaceBlend(data) {
+				continue
+			}
+		}
 		return &modelViewerBlendSource{
 			path:      blendPath,
 			palette:   strings.ToLower(filepath.ToSlash(candidate.Filename)) + "#" + strconv.Itoa(offset),
@@ -96,6 +103,20 @@ func resolveModelViewerBlendSource(
 		}
 	}
 	return nil
+}
+
+// Trigger's face has one joint. Only its repeated (0, 1) rows can use the rigid decoder without a declared format.
+func isTriggerFaceBlend(data []byte) bool {
+	if len(data) == 0 || len(data)%8 != 0 {
+		return false
+	}
+	for len(data) > 0 {
+		if binary.LittleEndian.Uint32(data) != 0 || binary.LittleEndian.Uint32(data[4:]) != 1 {
+			return false
+		}
+		data = data[8:]
+	}
+	return true
 }
 
 // modelViewerNamedBlends puts exact keys before family matches, preserving resource order within each set.
