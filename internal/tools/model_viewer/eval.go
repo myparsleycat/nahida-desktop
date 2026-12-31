@@ -44,6 +44,7 @@ func (mesh *viewerEvalMesh) fillZZMITextures(overrides []ModelViewerZZMITextureO
 }
 
 type viewerEvalClipClock struct {
+	timer   ModelViewerAnimationTimer
 	enabled bool
 	fps     float64
 	segment ModelViewerAnimationSegment

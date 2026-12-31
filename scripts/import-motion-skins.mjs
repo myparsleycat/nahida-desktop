@@ -153,8 +153,8 @@ function matchByPosition(dump, points) {
 function draws(entries) {
   const result = new Map();
   for (const [id, { sha256, palettes }] of Object.entries(entries)) {
-    for (const { hash, first, skin, missing = [], joints } of palettes) {
-      for (const index of first) result.set(`${id}/${hash}/${index}`, { sha256, skin, missing, joints });
+    for (const { hash, first, skin, missing = [], joints, rigid = false } of palettes) {
+      for (const index of first) result.set(`${id}/${hash}/${index}`, { sha256, skin, missing, joints, rigid });
     }
   }
   return result;
@@ -269,6 +269,7 @@ for (const [id, entry] of Object.entries(characters[game])) {
       if (!missing) continue;
       const { hash, first } = dump;
       const palette = { hash, first, skin };
+      if (game === 'zzmi' && skins[skin].joints.length === 1) palette.rigid = true;
       if (missing.length) palette.missing = missing;
       const previous = palettes.get(hash);
       if (previous) {
@@ -303,6 +304,8 @@ for (const [id, entry] of Object.entries(characters[game])) {
       palettes.delete(old.hash);
       const { first, ...mapping } = old;
       const { first: added, ...updated } = next;
+      // Joint count is a property of the same GLB skin, absent from older indexes.
+      if (updated.rigid && mapping.rigid === undefined) mapping.rigid = true;
       if (isDeepStrictEqual(mapping, updated)) next.first = [...new Set([...first, ...added])].sort((a, b) => a - b);
     }
   }

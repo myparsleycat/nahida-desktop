@@ -2,6 +2,7 @@ package modelviewer
 
 import (
 	"math"
+	"strings"
 	"testing"
 )
 
@@ -106,6 +107,86 @@ endif`)
 		clips[0].FrameEnd != 2 ||
 		len(clips[0].Frames) != 3 {
 		t.Fatalf("clips = %#v", clips)
+	}
+}
+
+func TestPresentAccumulatorHoldsResetFrameUntilTimerExpires(t *testing.T) {
+	t.Parallel()
+	const ini = `[Constants]
+global $paused = 0
+global $progress = 0
+global $last = 0
+global $wait = 0.5
+global $step = 2
+[KeyStep]
+type = cycle
+$step = 2, 4
+[KeyWait]
+type = cycle
+$wait = 0.5, 1
+[Present]
+if $paused == 0
+if ($progress + (1 / $step)) < 3
+$progress = $progress + (1 / $step)
+$last = time
+else
+$progress = 0
+$paused = 1
+endif
+else if time - $last > $wait
+$paused = 0
+endif
+$part = $progress // 1
+[TextureOverridePart]
+vb0 = ResourcePos
+vb1 = ResourceTc
+ib = ResourceBodyIB
+if $part == 0
+drawindexed = 3, 0, 0
+else if $part == 1
+drawindexed = 3, 0, 0
+else if $part == 2
+drawindexed = 3, 0, 0
+endif`
+	result := loadViewerMod(t, t.TempDir(), ini+"\n"+viewerBodyResources)
+	if len(result.Animations) != 1 {
+		t.Fatalf("got %d clips, want a timed loop", len(result.Animations))
+	}
+	clip := result.Animations[0]
+	inclusive := loadViewerMod(t, t.TempDir(), strings.Replace(ini, "> $wait", ">= $wait", 1)+"\n"+viewerBodyResources)
+	if got := len(inclusive.Animations[0].Frames); got != 35 {
+		t.Errorf("inclusive timer: got %d frames, want 35", got)
+	}
+	if !clip.Loop || float64(len(clip.Frames))/clip.FPS != 0.6 {
+		t.Fatalf("want a 0.6 second loop, got %d frames at %v fps, loop=%t", len(clip.Frames), clip.FPS, clip.Loop)
+	}
+	for i, frame := range clip.Frames {
+		want := math.Floor(frame.Time * 30)
+		if want >= 3 {
+			want = 0
+		}
+		if got := frame.Values["part"]; got != want {
+			t.Fatalf("frame %d: part = %v, want %v", i, got, want)
+		}
+	}
+	for _, test := range []struct {
+		step, wait float64
+		frames     int
+	}{
+		{4, 0.5, 42},
+		{2, 1, 66},
+		{4, 1, 72},
+	} {
+		state := result.ResolveState(map[string]any{"step": test.step, "wait": test.wait})
+		active := clip.ForState(state)
+		if len(active.Frames) != test.frames || active.PlaybackFPS(state) != 60 {
+			t.Errorf("step %v wait %v: got %d frames at %v fps, want %d at 60", test.step, test.wait,
+				len(active.Frames), active.PlaybackFPS(state), test.frames)
+		}
+		if active.Frames[int(test.step)-1].Values["part"] != float64(0) ||
+			active.Frames[int(test.step)].Values["part"] != float64(1) {
+			t.Errorf("step %v: wrong transition to part 1", test.step)
+		}
 	}
 }
 

@@ -45,6 +45,9 @@ run = CommandListTorsoPosition
 [TextureOverrideTorsoPartTexcoord]
 run = CommandListTorsoTexcoord
 [TextureOverrideTorsoPartB]
+hash = 12345678
+match_first_index = 12
+vb2 = ResourceWeightsB
 run = CommandListTorsoIndex
 drawindexed = 3, 0, 0
 [TextureOverrideLimbPartBlend]
@@ -147,8 +150,8 @@ endif
 		t.Fatalf("animations = %+v, want a two-frame clip", fixture.result.Animations)
 	}
 	for frame, wanted := range []map[string]selectedMesh{
-		{"TorsoPartB": {10, 0.125, 0, 0}, "LimbPartC": {30, 0.5, 0, 7}},
-		{"TorsoPartB": {20, 0.25, 1, 0}, "LimbPartC": {40, 0.5, 0, 9}},
+		{"TorsoPartB": {10, 0.125, 0, 9}, "LimbPartC": {30, 0.5, 0, 7}},
+		{"TorsoPartB": {20, 0.25, 1, 9}, "LimbPartC": {40, 0.5, 0, 9}},
 	} {
 		evaluated := evaluateViewerTransport(fixture.result, fixture.result.Animations[0].Frames[frame].Values)
 		seen := make(map[string]selectedMesh)
@@ -157,6 +160,10 @@ endif
 				continue
 			}
 			mesh := fixture.result.Meshes[index]
+			if mesh.Component == "TorsoPartB" &&
+				!slices.Equal(mesh.MotionDraws, []MotionDraw{{Hash: "12345678", FirstIndex: 12}}) {
+				t.Errorf("frame %d: motion draws %v, want the torso draw", frame, mesh.MotionDraws)
+			}
 			if _, duplicate := seen[mesh.Component]; duplicate {
 				t.Fatalf("frame %d draws a second %s mesh", frame, mesh.Component)
 			}
@@ -170,6 +177,53 @@ endif
 		}
 		if !maps.Equal(seen, wanted) {
 			t.Fatalf("frame %d draws %+v, want %+v", frame, seen, wanted)
+		}
+	}
+}
+
+func TestLoadModViewerKeepsMotionDrawOnlyForOriginalBinding(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	writeTextureFile(t, dir, "weights.buf", viewerTestBlendWeights(9))
+	result := loadViewerMod(t, dir, `[Constants]
+global persist $mode = 0
+[KeyMode]
+type = cycle
+$mode = 0, 1
+[TextureOverrideBody]
+hash = 12345678
+match_first_index = 12
+vb0 = ResourcePos
+vb1 = ResourceTc
+vb2 = ResourceWeights
+if $mode == 0
+ib = ResourceBodyIB
+else
+ib = ResourceOtherIB
+endif
+ib = ResourceBodyIB
+drawindexed = 3, 0, 0
+[ResourceOtherIB]
+filename = bodyb.ib
+format = DXGI_FORMAT_R32_UINT
+[ResourceWeights]
+filename = weights.buf
+stride = 32
+`+viewerBodyResources)
+	for mode, want := range [][]MotionDraw{{{Hash: "12345678", FirstIndex: 12}}, nil} {
+		states := evaluateViewerTransport(result, map[string]any{"mode": float64(mode)})
+		visible := 0
+		for i, mesh := range states.Meshes {
+			if mesh.Visible {
+				visible++
+				if got := result.Meshes[i].MotionDraws; !slices.Equal(got, want) {
+					t.Errorf("mode %d: motion draws %v, want %v", mode, got, want)
+				}
+			}
+		}
+		if visible != 1 {
+			t.Errorf("mode %d: %d visible meshes, want 1", mode, visible)
 		}
 	}
 }

@@ -502,12 +502,12 @@ func TestBindModelViewerComputeBranchRejectsConflictingClips(t *testing.T) {
 		{
 			ID:          "matching",
 			VariableIDs: []string{"mode"},
-			Frames:      []modelViewerPreparedAnimationFrame{{Values: map[string]any{"mode": float64(1)}}},
+			Frames:      []ModelViewerAnimationFrame{{Values: map[string]any{"mode": float64(1)}}},
 		},
 		{
 			ID:          "conflicting",
 			VariableIDs: []string{"mode"},
-			Frames:      []modelViewerPreparedAnimationFrame{{Values: map[string]any{"mode": float64(0)}}},
+			Frames:      []ModelViewerAnimationFrame{{Values: map[string]any{"mode": float64(0)}}},
 		},
 	}
 	bound := bindModelViewerComputeBranch(clips, []modelViewerStateEquality{{variable: "mode", value: "1"}})

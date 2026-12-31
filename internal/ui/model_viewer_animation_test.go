@@ -528,6 +528,35 @@ func TestViewerAnimationSelectsAccumulatorLoop(t *testing.T) {
 	}
 }
 
+func TestShotLengthUsesTimedLoopControls(t *testing.T) {
+	clip := modelviewer.ModelViewerAnimationClip{
+		ID: "frame", FPS: 60, Loop: true, Frames: make([]modelviewer.ModelViewerAnimationFrame, 36),
+		Timer: &modelviewer.ModelViewerAnimationTimer{
+			Limit: 3, Divisor: 2, Delay: 0.5, DivisorVar: "step", DelayVar: "delay",
+		},
+	}
+	v := &ModelViewer{scene: &viewerScene{transport: modelviewer.ModelViewerTransport{
+		Animations: []modelviewer.ModelViewerAnimationClip{clip},
+	}}}
+	shot := WallpaperShot{
+		Animation: &wallpaperTrack{Clip: clip.ID},
+		State:     map[string]any{"step": 4, "delay": 1},
+		Loops:     2,
+	}
+	if got := v.shotLength(shot); got != 2400*time.Millisecond {
+		t.Errorf("shot length = %v, want two 1.2 second loops", got)
+	}
+
+	v.ctx = t.Context()
+	v.anim.rateState = map[string]any{"step": 2, "delay": 0.5}
+	v.anim.frame = 3
+	v.resolved = shot.State
+	v.syncAnimationRate(time.Now())
+	if got := v.anim.values["frame"]; got != float64(0) || v.anim.playing {
+		t.Errorf("paused frame 3 after slowing down: value %v, playing %v", got, v.anim.playing)
+	}
+}
+
 func TestRecordClockHoldsAndResumesInterpolatedPose(t *testing.T) {
 	gate := modelviewer.ModelViewerDNF{{{Var: "enabled", Value: "1"}}}
 	clip := modelviewer.ModelViewerAnimationClip{

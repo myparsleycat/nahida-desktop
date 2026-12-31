@@ -181,11 +181,16 @@ func buildModelViewerConditionVariables(
 	bindings := collectModelViewerSlotBindings(sections, input.defaults)
 	addModelViewerBindingDomains(domains, bindings)
 	for _, clip := range detectModelViewerPresentAnimations(sections, input.defaults, bindings) {
+		start, end := clip.FrameStart, clip.FrameEnd
+		if clip.Timer != nil {
+			// A faster step can skip values that a slower preset visits.
+			start, end = clip.Timer.Start, clip.Timer.Limit-1
+		}
 		for _, variable := range clip.VariableIDs {
 			key := modelViewerNormalizeKey(variable)
 			current := domains[key]
-			for frame := clip.FrameStart; frame <= clip.FrameEnd; frame++ {
-				current = appendUniqueModelViewerValue(current, float64(frame))
+			for value := start; value <= end; value++ {
+				current = appendUniqueModelViewerValue(current, float64(value))
 			}
 			domains[key] = current
 		}

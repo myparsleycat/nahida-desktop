@@ -1745,7 +1745,7 @@ func TestDecodeModelViewerMeshBlendSingleGroup(t *testing.T) {
 		t.Fatal(err)
 	}
 	cache := newModelViewerBufferCache(t.Context())
-	source := resolveModelViewerBlendSource(dir, []string{"iris"}, position, 0, false, false,
+	source := resolveModelViewerBlendSource(dir, []string{"iris"}, position, 0, false, MotionDraw{},
 		map[string]modelViewerResource{"iris": iris}, nil, cache)
 	blend = readModelViewerMeshBlend(cache, source, []uint32{1, 0}, 2)
 	want[0] = 296
@@ -1785,7 +1785,7 @@ func TestResolveModelViewerBlendSourceWWMI(t *testing.T) {
 		resources[0],
 		0,
 		true,
-		false,
+		MotionDraw{},
 		resourceMap,
 		newModelViewerNamedBlends(resources),
 		cache,
@@ -1795,7 +1795,7 @@ func TestResolveModelViewerBlendSourceWWMI(t *testing.T) {
 	}
 	shapeKeyed := modelViewerResource{Name: "ResourceShapeKeyedPosition", Filename: "Position.buf", Stride: 12}
 	bound := resolveModelViewerBlendSource(dir, []string{"BlendBufferOverride", "ResourceBlendBuffer"}, shapeKeyed,
-		0, true, false, resourceMap, newModelViewerNamedBlends(resources), cache)
+		0, true, MotionDraw{}, resourceMap, newModelViewerNamedBlends(resources), cache)
 	if bound == nil || filepath.Base(bound.path) != "Blend.buf" {
 		t.Fatalf("vb4 blend source = %+v, want Blend.buf", bound)
 	}

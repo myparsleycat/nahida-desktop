@@ -227,7 +227,8 @@ func foldModelViewerFrameMeshes(
 			placed := false
 			for p, partition := range partitions {
 				first := partition[0]
-				if modelViewerFrameTopologyEqual(payloads[first], payloads[index]) &&
+				if slices.Equal(transport.Meshes[first].MotionDraws, transport.Meshes[index].MotionDraws) &&
+					modelViewerFrameTopologyEqual(payloads[first], payloads[index]) &&
 					slices.Equal(
 						sources[transport.Meshes[first].ID].sourceFaces,
 						sources[transport.Meshes[index].ID].sourceFaces,

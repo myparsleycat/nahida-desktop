@@ -32,7 +32,8 @@ func resolveModelViewerBlendSource(
 	bound []string,
 	position modelViewerResource,
 	carrierStart int,
-	wwmi, triggerFace bool,
+	wwmi bool,
+	zzmiDraw MotionDraw,
 	resourceMap map[string]modelViewerResource,
 	blends *modelViewerNamedBlends,
 	cache *modelViewerBufferCache,
@@ -69,8 +70,9 @@ func resolveModelViewerBlendSource(
 	for _, candidate := range candidates {
 		rigid := !wwmi && candidate.Stride == 8 &&
 			strings.TrimPrefix(strings.ToUpper(candidate.Format), "DXGI_FORMAT_") == "R16G16B16A16_UINT"
-		untypedFace := triggerFace && candidate.Stride == 8 && candidate.Format == ""
-		if candidate.Filename == "" || !rigid && !untypedFace && !modelViewerBlendStride(candidate.Stride, wwmi) {
+		untypedRigid := candidate.Stride == 8 && candidate.Format == "" && zzmiDraw.Hash != "" &&
+			zzmiRigidDraws()[zzmiDraw]
+		if candidate.Filename == "" || !rigid && !untypedRigid && !modelViewerBlendStride(candidate.Stride, wwmi) {
 			continue
 		}
 		blendPath, ok := cache.modBufferPath(modDir, candidate.Filename)
@@ -88,9 +90,9 @@ func resolveModelViewerBlendSource(
 		} else if blendRows < rows {
 			continue
 		}
-		if untypedFace {
+		if untypedRigid {
 			data, err := cache.read(blendPath)
-			if err != nil || !isTriggerFaceBlend(data) {
+			if err != nil || !isUntypedRigidBlend(data) {
 				continue
 			}
 		}
@@ -105,8 +107,7 @@ func resolveModelViewerBlendSource(
 	return nil
 }
 
-// Trigger's face has one joint. Only its repeated (0, 1) rows can use the rigid decoder without a declared format.
-func isTriggerFaceBlend(data []byte) bool {
+func isUntypedRigidBlend(data []byte) bool {
 	if len(data) == 0 || len(data)%8 != 0 {
 		return false
 	}

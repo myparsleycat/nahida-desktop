@@ -96,6 +96,8 @@ func (p *viewerPlayback) phase(clip *modelviewer.ModelViewerAnimationClip, now t
 // viewerAnimation is the playback of the transport's animation clips, and where the playback controller sits.
 type viewerAnimation struct {
 	viewerPlayback
+	// Timed loops are sampled when their controls change, outside the frame clock.
+	timedClips []modelviewer.ModelViewerAnimationClip
 	// barAt is where the bar was moved to, as fractions of the viewer's width and height; nil keeps it at the bottom
 	// center. barDrag is the bar's position when a drag of it started, barDragFrom the barAt a canceled drag
 	// restores, and barDragWidth the width the bar keeps until the drag ends, or 0 while no drag runs.
@@ -154,6 +156,9 @@ func (v *ModelViewer) trackClips(track viewerTrack) []modelviewer.ModelViewerAni
 	if v.scene == nil {
 		return nil
 	}
+	if v.anim.timedClips != nil {
+		return v.anim.timedClips
+	}
 	return v.scene.transport.Animations
 }
 
@@ -164,15 +169,20 @@ func (v *ModelViewer) trackClip(track viewerTrack) *modelviewer.ModelViewerAnima
 		return nil
 	}
 	clips := v.trackClips(track)
+	if len(clips) == 0 {
+		return nil
+	}
+	clip := &clips[0]
 	for i := range clips {
 		if clips[i].ID == p.clipID {
-			return clips[i].ForState(v.resolved)
+			clip = &clips[i]
+			break
 		}
 	}
-	if len(clips) > 0 {
-		return clips[0].ForState(v.resolved)
+	if clip.Timer != nil && v.anim.timedClips != nil {
+		return clip
 	}
-	return nil
+	return clip.ForState(v.resolved)
 }
 
 // animationClip returns the mod's clip being played, or nil for a model without animations.
@@ -511,7 +521,26 @@ func (v *ModelViewer) setAnimationPlaying(playing bool) {
 }
 
 func (v *ModelViewer) syncAnimationRate(now time.Time) {
-	p, clip := &v.anim.viewerPlayback, v.animationClip()
+	p := &v.anim.viewerPlayback
+	for i := range v.scene.transport.Animations {
+		base := &v.scene.transport.Animations[i]
+		if base.Timer == nil || !base.Timer.Changed(p.rateState, v.resolved) {
+			continue
+		}
+		if v.anim.timedClips == nil {
+			v.anim.timedClips = slices.Clone(v.scene.transport.Animations)
+		}
+		v.anim.timedClips[i] = *base.ForState(v.resolved)
+	}
+
+	clip := v.animationClip()
+	if clip != nil && clip.Timer != nil && p.rateState != nil && clip.Timer.Changed(p.rateState, v.resolved) {
+		p.rateState = v.resolved
+		v.syncSchedule()
+		v.setAnimationFrame(p.frame % len(clip.Frames))
+		v.runTrackClock(trackMod)
+		return
+	}
 	if clip != nil && clip.Selector != "" && p.rateState != nil &&
 		!reflect.DeepEqual(p.rateState[clip.Selector], v.resolved[clip.Selector]) {
 		frame := 0
