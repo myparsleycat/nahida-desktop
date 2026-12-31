@@ -649,6 +649,57 @@ format = DXGI_FORMAT_R32_UINT
 	}
 }
 
+func TestLoadModViewerTriggerFaceBlend(t *testing.T) {
+	t.Parallel()
+
+	for _, test := range []struct {
+		hash   string
+		weight uint32
+		bound  bool
+	}{
+		{"40cd4182", 1, true},
+		{"40cd4182", 0, false},
+		{"12345678", 1, false},
+	} {
+		dir := t.TempDir()
+		rows := []uint32{0, 1, 0, test.weight, 0, 1}
+		writeViewerGeometryN(t, dir, 3)
+		writeTextureFile(t, dir, "face.buf", modelViewerUint32Bytes(rows))
+		writeTextureFile(t, dir, "mod.ini", fmt.Appendf(nil, `[TextureOverrideTriggerFaceA]
+hash = %s
+match_first_index = 0
+ib = ResourceBodyIB
+vb0 = ResourcePos
+vb1 = ResourceTc
+vb2 = ResourceFaceBlend
+run = CommandList\ZZMI\SetTextures
+drawindexed = 3, 0, 0
+[ResourceFaceBlend]
+filename = face.buf
+stride = 8
+`+viewerBodyResources, test.hash))
+		fixture := loadViewerDir(t, dir)
+		if len(fixture.result.Meshes) != 1 {
+			t.Fatalf("got %d face meshes, want one", len(fixture.result.Meshes))
+		}
+		mesh := fixture.result.Meshes[0]
+		if !test.bound {
+			if mesh.BlendURL != "" {
+				t.Fatalf("unexpected rigid binding for draw %s with rows %v", test.hash, rows)
+			}
+			continue
+		}
+		if mesh.BlendURL == "" || !slices.Equal(mesh.MotionDraws, []MotionDraw{{Hash: "40cd4182"}}) {
+			t.Fatalf("missing face binding: palette %q, draws %v", mesh.BlendPalette, mesh.MotionDraws)
+		}
+		data := readModelViewerProtocolBytes(t, fixture.protocol, mesh.BlendURL)
+		want := slices.Repeat(modelViewerUint32Bytes([]uint32{0, 0, 65535, 0}), 3)
+		if !slices.Equal(data, want) {
+			t.Fatalf("face weights = %v, want full weight on local group zero", data)
+		}
+	}
+}
+
 func TestLoadModViewerKeepsGlobalBlendForSharedPosition(t *testing.T) {
 	t.Parallel()
 
