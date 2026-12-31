@@ -34,7 +34,7 @@ func (s *App) characterCombobox(
 	label, placeholder string,
 ) *fairy.El {
 	key += "." + game
-	items, hasOutfits := characterItems(game, s.nameCompare())
+	items, hasOutfits := s.cachedCharacterItems(game)
 	options := []kit.Option{kit.Disabled(disabled), kit.Label(label), kit.Placeholder(placeholder)}
 	if !hasOutfits {
 		return kit.Combobox(key, selected, items, onChange, options...).MinW(0)
@@ -67,10 +67,16 @@ func (s *App) characterCombobox(
 		}
 	}
 	query := strings.ToLower(strings.TrimSpace(state.query))
-	items = slices.DeleteFunc(items, func(item kit.Item) bool {
-		return !strings.Contains(strings.ToLower(item.Label), query) &&
-			!strings.Contains(strings.ToLower(item.Description), query)
-	})
+	if query != "" {
+		filtered := make([]kit.Item, 0, len(items))
+		for _, item := range items {
+			if strings.Contains(strings.ToLower(item.Label), query) ||
+				strings.Contains(strings.ToLower(item.Description), query) {
+				filtered = append(filtered, item)
+			}
+		}
+		items = filtered
+	}
 	state.highlight = min(state.highlight, len(items)-1)
 	window := fairy.CurrentWindow()
 	rowKey := func(index int) string { return key + ".row." + items[index].Value }

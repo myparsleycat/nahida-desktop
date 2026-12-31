@@ -24,7 +24,13 @@
     "clear": "クリア",
     "move_up": "上へ移動",
     "move_down": "下へ移動",
-    "loading": "読み込み中…"
+    "loading": "読み込み中…",
+    "retry": "再試行",
+    "back": "戻る",
+    "unsaved": "未保存の変更",
+    "revert": "元に戻す",
+    "forward": "進む",
+    "refresh": "更新"
   },
   "page": {
     "auth": {
@@ -40,7 +46,8 @@
       "copy_failed": "ログインリンクをコピーできませんでした",
       "reopen": "ブラウザーで再度開く",
       "cancel": "ログインをキャンセル",
-      "expired": "ログインの待機時間が終了しました。もう一度ログインしてください。"
+      "expired": "ログインの待機時間が終了しました。もう一度ログインしてください。",
+      "description": "続行するには Nahida アカウントにログインしてください。"
     },
     "agent": {
       "title": "Nahida Agent",
@@ -217,7 +224,7 @@
       "server_rotate": "トークンを再発行",
       "server_rotate_hint": "この設定を適用して以前のトークンを無効にしますか？再接続する前に各クライアントの NAHIDA_MCP_TOKEN を更新してください。",
       "server_token": "トークンをコピー",
-      "server_token_hint": "コピーしたトークンをクライアントの環境変数 NAHIDA_MCP_TOKEN に設定してください。以下の設定はこの変数を参照します。",
+      "server_token_hint": "コピーしたトークンをクライアントの環境変数 NAHIDA_MCP_TOKEN に設定してください。以下の設定はこの変数を使用します。",
       "server_copy": "{{client}} の設定をコピー",
       "server_copy_failed": "クリップボードにコピーできませんでした。",
       "enabled": "有効",
@@ -238,7 +245,28 @@
       "mcp_arguments": "引数（1 行に 1 つ）",
       "mcp_working_directory": "作業フォルダー",
       "mcp_secret_value": "シークレット値",
-      "add_entry": "項目を追加"
+      "add_entry": "項目を追加",
+      "load_failed": "Nahida Agent を読み込めませんでした。",
+      "mcp_delete_title": "MCP サーバーを削除しますか？",
+      "mcp_delete_description": "「{{name}}」を Nahida Agent から削除しますか？",
+      "open": "エージェントを開く",
+      "open_settings": "エージェント設定を開く",
+      "scroll_to_bottom": "最新のメッセージへ移動",
+      "regenerate": "応答を再生成",
+      "time_now": "たった今",
+      "time_minutes": "{{count}}分",
+      "time_hours": "{{count}}時間",
+      "time_days": "{{count}}日",
+      "reasoning_effort": {
+        "auto": "自動",
+        "none": "なし",
+        "minimal": "最小",
+        "low": "低",
+        "medium": "中",
+        "high": "高",
+        "xhigh": "非常に高い",
+        "max": "最大"
+      }
     },
     "root": {
       "error": {
@@ -279,7 +307,8 @@
         "completed": "完了した転送はありません",
         "failed": "失敗した転送はありません",
         "paused": "一時停止中の転送はありません",
-        "search_results": "検索結果がありません"
+        "search_results": "検索結果がありません",
+        "no_matches": "現在のフィルターに一致する転送がありません"
       },
       "item": {
         "uploading": "アップロード中",
@@ -333,7 +362,11 @@
           "resume": "再開",
           "open_folder": "フォルダーを開く",
           "more": "その他のオプション"
-        }
+        },
+        "view_error": "エラーの詳細を表示",
+        "cancel_confirm_title": "転送をキャンセルしますか？",
+        "cancel_confirm_action": "転送を中止",
+        "cancel_confirm_description": "進行中の「{{name}}」の転送を中止して一覧から削除しますか？"
       }
     },
     "drive": {
@@ -749,7 +782,8 @@
         "launch-blockers": {
           "title": "起動前にオフにする必要がある設定があります",
           "description": "キャラクター動的解像度とスムーズモーションがオンのため、MOD が正常に適用されない場合があります。両方をオフにするか、今回の起動ではスムーズモーションを無視して続行してください。",
-          "confirm": "オフにして起動"
+          "confirm": "オフにして起動",
+          "ignore": "スムーズモーションを無視して起動"
         },
         "wwmi-wounded": {
           "title": "負傷エフェクトが有効です",
@@ -1141,16 +1175,16 @@
           "toggle-mutation": {
             "0": "{{name}} フォルダーはすでに存在します",
             "1": "{{processes}} がMODのフォルダーまたはファイルを使用中のため、状態を変更できません",
-            "1-fallback": "フォルダーがロックされているため、状態を変更できません。使用中のプログラムは特定できませんでした。",
             "2": "MODの状態変更に失敗しました",
+            "1-fallback": "フォルダーがロックされているため、状態を変更できません。使用中のプログラムは特定できませんでした。",
             "busy": "このフォルダー内の別の MOD を切り替え中です。完了してから再度お試しください。"
           },
           "rename-mutation": {
             "0": "{{name}} フォルダーはすでに存在します",
             "1": "{{processes}} がMODのフォルダーまたはファイルを使用中のため、名前を変更できません",
-            "1-fallback": "フォルダーがロックされているため、名前を変更できません。使用中のプログラムは特定できませんでした。",
             "2": "有効なMOD名を入力してください",
-            "3": "MOD名の変更に失敗しました"
+            "3": "MOD名の変更に失敗しました",
+            "1-fallback": "フォルダーがロックされているため、名前を変更できません。使用中のプログラムは特定できませんでした。"
           },
           "locked-description": "使用中のプロセス: {{processes}}",
           "locked-retry": "エクスプローラーやエディターなどで開いているMODのフォルダーやファイルを閉じてから、再度お試しください。",
@@ -1328,7 +1362,13 @@
         "list": "リスト表示",
         "grid": "グリッド表示"
       },
-      "sort_order": "並び順"
+      "sort_order": "並び順",
+      "no_games": "ゲームがまだ登録されていません。",
+      "empty_folder": "このフォルダーに MOD はありません。",
+      "no_results": "一致する MOD はありません。",
+      "load_games_failed": "ゲーム一覧を読み込めませんでした。",
+      "load_folders_failed": "フォルダー一覧を読み込めませんでした。",
+      "load_mods_failed": "MOD 一覧を読み込めませんでした。"
     },
     "gamebanana": {
       "title": "GameBanana",
@@ -1467,7 +1507,11 @@
       "narrow_window": {
         "title": "ウィンドウが狭すぎます",
         "description": "GameBanana コンテンツを表示するにはウィンドウを広げてください。"
-      }
+      },
+      "preview_load_failed": "プレビュー画像を読み込めませんでした。",
+      "no_preview": "プレビューなし",
+      "icon_placeholder": "アイコン",
+      "preview_image_alt": "プレビュー画像 {{index}}"
     },
     "tools": {
       "dashboard": {
@@ -1636,7 +1680,9 @@
         "crop_hint": "ドラッグで位置を調整し、マウスホイールで拡大します",
         "delete_all": "下書きをすべて削除",
         "original_logic": "元のロジック",
-        "generated_logic": "生成後のロジック"
+        "generated_logic": "生成後のロジック",
+        "drafts_empty": "保存された下書きはありません",
+        "handler_count": "ハンドラー {{count}}件"
       },
       "toggle_viewer_generator": {
         "title": "Toggle Viewer ジェネレーター",
@@ -1914,7 +1960,8 @@
         "invalid_image": "背景画像が無効か、大きすぎます。",
         "pause": "壁紙を一時停止",
         "resume": "壁紙を再開",
-        "cancel": "キャンセル"
+        "cancel": "キャンセル",
+        "empty_scene": "シーンにモデルがまだありません。MODを追加して始めましょう。"
       },
       "model_viewer": {
         "title": "モデルビューアー",
@@ -2073,14 +2120,15 @@
           "expression_surprised": "驚き",
           "expression_wink": "ウインク",
           "expression_closed": "目を閉じる",
-          "expression_blink": "まばたき"
+          "expression_blink": "まばたき",
+          "set_character": "キャラクターを設定…"
         },
         "dialog": {
           "save_preset": {
             "title": "プリセットとして保存"
           },
           "character": {
-            "title": "キャラクターを設定…",
+            "title": "キャラクターを設定",
             "current": "現在のキャラクター: {{name}}（自動検出）",
             "download_title": "キャラクターデータのダウンロード",
             "download_description": "「{{name}}」として自動検出しました。モーションと元データを nahida.live からダウンロードしますか？",
@@ -2190,7 +2238,9 @@
         "title": "Fix Tool Manager",
         "presets": {
           "title": "プリセット一覧",
-          "empty": "プリセットがありません"
+          "empty": "プリセットがありません",
+          "delete_title": "プリセットを削除しますか？",
+          "delete_description": "「{{name}}」は完全に削除されます。"
         },
         "builder": {
           "left": {
@@ -2202,7 +2252,10 @@
             },
             "dropToAdd": "ドロップして追加",
             "search": "スクリプトを検索…",
-            "add": "プリセットに追加"
+            "add": "プリセットに追加",
+            "delete_title": "スクリプトを削除しますか？",
+            "delete_description": "「{{name}}」はスクリプトライブラリから完全に削除されます。",
+            "script_filter": "スクリプト (*.py, *.exe)"
           },
           "right": {
             "title": "プリセット構成",
@@ -2329,7 +2382,11 @@
           "done": "完了",
           "reverting": "復元中",
           "cancelled": "キャンセル済み"
-        }
+        },
+        "cancel_confirm_title": "MOD二分探索をキャンセルしますか？",
+        "cancel_confirm_action": "探索を終了",
+        "continue_bisect": "探索を続ける",
+        "cancel_confirm_description": "現在ラウンド{{round}}が進行中です。キャンセルするとMODの状態が復元され、これまでの進行状況は破棄されます。"
       },
       "touch_profile": {
         "title": "タッチプロファイル",
@@ -2462,7 +2519,19 @@
         "bone_select_placeholder": "ボーンを選択してください…",
         "channel_select_placeholder": "チャンネルを選択してください…",
         "no_bones": "一致するボーンがありません",
-        "bone_label_short": "ボーン {{id}}"
+        "bone_label_short": "ボーン {{id}}",
+        "channel_l_breast": "左胸",
+        "channel_r_breast": "右胸",
+        "channel_l_butt_thigh": "左尻・太もも",
+        "channel_r_butt_thigh": "右尻・太もも",
+        "channel_number": "Ch {{number}}",
+        "kind": {
+          "body": "ボディ",
+          "legs": "脚部",
+          "hair": "髪",
+          "accessory": "アクセサリー",
+          "unknown": "不明"
+        }
       },
       "efmi_outline": {
         "title": "Vulkan アウトライン補正",
@@ -2594,7 +2663,7 @@
           "selection_range_mismatch": "フレーム分岐がフレーム範囲をすべて含んでいません。",
           "resource_missing": "フレームのリソースまたはそのファイルがありません。",
           "unbalanced_section": "セクションのifとendifの行が対応していません。",
-          "selection_not_uniform": "フレーム分岐にテクスチャ参照以外の違いがあります。",
+          "selection_not_uniform": "フレーム分岐にテクスチャ指定以外の違いがあります。",
           "slot_not_texture": "フレーム分岐でテクスチャ以外のスロットが変更されています。",
           "slot_form_unsupported": "テクスチャの代入にはリソース名を直接指定する必要があります。",
           "resource_keys_unsupported": "フレームリソースに未対応の設定があります。",
@@ -2738,8 +2807,8 @@
           "attribute_varies": "フレームごとにテクスチャ座標またはブレンドデータが異なります。",
           "attribute_count_mismatch": "属性バッファのサイズが位置バッファと異なります。",
           "position_consumed_elsewhere": "別のセクションが位置バッファを読み取っています。",
-          "unsupported_reference": "対応していない方法でフレームリソースを参照しています。",
-          "external_reference": "別のINIがフレームリソースを参照しています。",
+          "unsupported_reference": "対応していない方法でフレームリソースを使用しています。",
+          "external_reference": "別のINIファイルがフレームリソースを使用しています。",
           "vertex_count_unmatched": "頂点数の行がフレームの頂点数と一致しません。",
           "vertex_count_grows": "変換後のメッシュが固定の頂点数を超えます。",
           "vertex_count_ambiguous": "頂点数の行がこのメッシュのものか判別できません。",
@@ -3152,7 +3221,9 @@
             "empty": "トークンを入力してください。",
             "invalid": "GitHub トークンの認証に失敗しました。トークンを確認して、もう一度お試しください。",
             "saveFailed": "GitHub トークンを保存できませんでした。"
-          }
+          },
+          "removeConfirmTitle": "GitHub トークンを削除しますか？",
+          "removeConfirmDescription": "保存されている GitHub トークンを削除し、GitHub API リクエストは未認証のレート制限に戻ります。"
         }
       },
       "title": "設定",
@@ -3637,7 +3708,8 @@
               "replaceCustom": "カスタム DLL を配布版の DLL に置き換えます。",
               "requested": "選択した更新です。",
               "restart": "Desktop の再起動が必要です。"
-            }
+            },
+            "applyAndRestart": "適用して再起動"
           },
           "launchUpdateModes": {
             "auto": "自動で更新",
@@ -3848,7 +3920,12 @@
             "presetEffectsInstall": "インストール",
             "presetEffectsInstallAndLaunch": "インストールして起動",
             "presetEffectsSkipLaunch": "インストールせずに起動",
-            "presetEffectsIgnoreLaunch": "無視して起動"
+            "presetEffectsIgnoreLaunch": "無視して起動",
+            "removeEffectConfirmTitle": "シェーダーパッケージを削除しますか？",
+            "removeEffectConfirmDescription": "インストール済みのシェーダーパッケージ「{{name}}」を削除しますか？後から再インストールできます。",
+            "removeSelectedConfirmTitle": "選択したシェーダーパッケージを削除しますか？",
+            "removeSelectedConfirmDescription": "選択した {{count}} 件のシェーダーパッケージを削除しますか？後から再インストールできます。",
+            "effectsRemoved": "シェーダーパッケージを削除しました"
           },
           "enforceRenderingDescription": "d3dx.ini の [Rendering] オプションを、このインポーターに必要な値に保ちます。",
           "enableHuntingDescription": "テンキーの 0 でハンティングモードを切り替えられます。MOD 制作時にシェーダーやバッファのハッシュを調べるために使います。",
@@ -3994,7 +4071,33 @@
             "InterpolationCount": "フレーム生成倍率",
             "ratioHint": "使用できる倍率はゲーム、グラフィックス API、GPU、プロバイダーによって異なります。",
             "OverrideInterpolationCount": "ゲームのフレーム生成倍率を上書き",
-            "followGameHint": "DLSSG 入力でフレーム生成が自動の場合は、ゲームの倍率が使われます。選択した倍率を適用するにはフレーム生成をオンにしてください。"
+            "followGameHint": "DLSSG 入力でフレーム生成が自動の場合は、ゲームの倍率が使われます。選択した倍率を適用するにはフレーム生成をオンにしてください。",
+            "saved": "OptiScaler設定を保存しました",
+            "noneDLSSG": "なし (DLSSG)"
+          },
+          "saveAndLaunch": "保存して起動",
+          "windowModes": {
+            "Windowed": "ウィンドウ",
+            "Borderless": "ボーダーレス",
+            "Fullscreen": "フルスクリーン",
+            "Exclusive Fullscreen": "排他フルスクリーン"
+          },
+          "startMethods": {
+            "Native": "直接起動 (Native)",
+            "Shell": "シェル起動 (Shell)"
+          },
+          "priorities": {
+            "Low": "低",
+            "BelowNormal": "通常以下",
+            "Normal": "通常",
+            "AboveNormal": "通常以上",
+            "High": "高",
+            "Realtime": "リアルタイム"
+          },
+          "injectModes": {
+            "Hook": "フック (Hook)",
+            "Inject": "直接注入 (Inject)",
+            "Bypass": "バイパス (Bypass)"
           }
         },
         "xxmiPath": "XXMIパス",
@@ -4311,7 +4414,10 @@
         "warning_title": "注意",
         "warning_description": "ここでの設定を変更すると、アプリの動作に影響を与える可能性があります。",
         "search_placeholder": "設定キーを検索…",
-        "no_results": "一致する設定キーはありません。"
+        "no_results": "一致する設定キーはありません。",
+        "column_key": "キー",
+        "column_value": "値",
+        "column_action": "操作"
       },
       "transfer": {
         "title": "転送",
@@ -4420,11 +4526,13 @@
         },
         "keep_count": {
           "title": "保持数",
-          "description": "このPCのバックアップを指定した数だけ保持し、超過した古いバックアップをサーバーから削除します。範囲: 1～30個。"
+          "description": "このPCのバックアップを指定した数だけ保持し、超過した古いバックアップをサーバーから削除します。範囲: 1～30個。",
+          "range_error": "1から30の間の数値を入力してください"
         },
         "device_name": {
           "title": "PC名",
-          "description": "WebでこのPCを表示する名前です。"
+          "description": "WebでこのPCを表示する名前です。",
+          "max_length_error": "デバイス名は最大{{max}}文字まで入力できます"
         }
       },
       "targets": {
@@ -4435,7 +4543,9 @@
         "include": "{{name}} をバックアップ",
         "remove": "{{name}} を削除",
         "missing": "フォルダーがありません",
-        "excluded": "除外"
+        "excluded": "除外",
+        "remove_title": "バックアップフォルダーを削除しますか？",
+        "remove_description": "「{{name}}」は今後のバックアップ対象から除外されます。ディスク上のフォルダー自体は削除されません。"
       },
       "snapshots": {
         "title": "このPCのバックアップ",
@@ -4629,7 +4739,10 @@
     "setting_save_failed": "設定を保存できませんでした。",
     "setting_load_failed": "設定を読み込めませんでした。",
     "settings_sections": "セクション",
-    "edit": "編集"
+    "edit": "編集",
+    "unsaved_leave_title": "未保存の変更を破棄しますか？",
+    "unsaved_leave_description": "この画面を離れると、未保存の編集内容は失われます。",
+    "unsaved_leave_confirm": "破棄して離れる"
   },
   "gameOverlay": {
     "title": "ゲーム内オーバーレイ",
@@ -4722,7 +4835,13 @@
       "locked": "ロック中",
       "lockAction": "このMODのトグルをロック",
       "unlockAction": "このMODのトグルロックを解除",
-      "lockFolder": "このフォルダーのトグルをロック"
+      "lockFolder": "このフォルダーのトグルをロック",
+      "kind": {
+        "hold": "長押し",
+        "toggle": "切り替え",
+        "cycle": "循環",
+        "activate": "実行"
+      }
     },
     "tools": {
       "bisectOtherGame": "{{game}}でMODの二分探索を実行中です。",
@@ -4739,6 +4858,15 @@
       "levelError": "エラー",
       "fixWithAgent": "エージェントで修正",
       "fixAllWithAgent": "すべてエージェントで修正"
+    }
+  },
+  "deeplink": {
+    "download": {
+      "ticket_unavailable_title": "ダウンロードチケットを使用できません",
+      "ticket_unavailable_body": "Webからもう一度ダウンロードをリクエストしてください。",
+      "start_failed": "ダウンロードを開始できませんでした",
+      "login_required": "ログインが必要です",
+      "canceled": "ダウンロードがキャンセルされました"
     }
   }
 }

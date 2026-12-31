@@ -43,19 +43,22 @@ func (s *Shell) drivePage(cx *fairy.Cx, route Route) *fairy.El {
 	s.showDrive(v)
 	s.showDriveDialogs(cx, v)
 
-	var body *fairy.El
+	var content *fairy.El
+	var items []driveItem
 	switch {
 	case v.loadErr != nil && (v.listing == nil || v.listed != s.driveFolder(v)):
-		body = s.driveError(v)
+		content = s.driveError(v)
 	case v.listing == nil:
-		body = fairy.Col(fairy.Spinner().Size(28, 28)).WFull().HFull().Center()
+		content = fairy.Col(fairy.Spinner().Size(28, 28)).Grow(1).MinH(0).WFull().Center()
 	default:
-		body = fairy.Col(
-			fairy.Row(s.driveBreadcrumb(v), s.driveHeadButtons(v)).H(48).Shrink(0).WFull().PadXY(8, 0).Gap(8).
-				Align(fairy.Center).BorderEdges(0, 0, 1, 0, t.Border),
-			s.driveContent(cx, v),
-		).WFull().HFull()
+		items = s.driveDisplay(v)
+		content = s.driveContent(cx, v, items)
 	}
+	body := fairy.Col(
+		fairy.Row(s.driveBreadcrumb(v), s.driveHeadButtons(v, items)).H(48).Shrink(0).WFull().PadXY(8, 0).Gap(8).
+			Align(fairy.Center).BorderEdges(0, 0, 1, 0, t.Border),
+		content,
+	).WFull().HFull()
 	return body.OnKey(func(k keyboard.KeyEvent) bool { return s.driveKey(v, k) })
 }
 
@@ -98,7 +101,7 @@ func (s *Shell) driveBreadcrumb(v *driveView) *fairy.El {
 	return row.Child(kit.DropdownMenu("drive.crumbs", trigger, menu, kit.MaxWidth(400)).MinW(0))
 }
 
-func (s *Shell) driveHeadButtons(v *driveView) *fairy.El {
+func (s *Shell) driveHeadButtons(v *driveView, items []driveItem) *fairy.El {
 	t := kit.T()
 	d := &s.drive
 	folder := s.driveFolder(v)
@@ -127,6 +130,7 @@ func (s *Shell) driveHeadButtons(v *driveView) *fairy.El {
 	importLabel := T("page.drive.head_buttons.import")
 	row.Child(kit.IconButton(lucide.Link, func() { s.openDriveImport(v, "") },
 		kit.Tooltip(importLabel)).Label(importLabel).MarginEdges(0, 0, 0, 4))
+	row.Child(driveSortMenu(&d.sortField, &d.sortDesc))
 	layoutIcon, layoutLabel := lucide.LayoutGrid, T("page.mod.view.grid")
 	if d.grid {
 		layoutIcon, layoutLabel = lucide.List, T("page.mod.view.list")
@@ -134,17 +138,17 @@ func (s *Shell) driveHeadButtons(v *driveView) *fairy.El {
 	row.Child(kit.IconButton(layoutIcon, func() { d.grid = !d.grid }, kit.Tooltip(layoutLabel)).Label(layoutLabel))
 
 	download := T("page.drive.head_buttons.dropdown_menu.download")
-	row.Child(
-		kit.DropdownMenu("drive.download", kit.IconButton(lucide.Download, nil, kit.Tooltip(download)).Label(download),
-			[]kit.MenuItem{{Label: download, Icon: lucide.Download, OnClick: func() {
-				s.downloadDriveItems(v.selectedItems(s.driveDisplay(v)))
-			}}}),
-	)
+	canDownload := len(v.selected) > 0 && slices.ContainsFunc(items, func(item driveItem) bool {
+		return v.isSelected(item.ID)
+	})
+	row.Child(kit.IconButton(lucide.Download, func() { s.downloadDriveItems(v.selectedItems(items)) },
+		kit.Disabled(!canDownload), kit.Tooltip(download)).Label(download))
 
 	prefix := "page.drive.head_buttons.dropdown_menu.make_new."
 	noUpload := !canUploadTo(folder) || v.pickBusy
 	row.Child(kit.DropdownMenu("drive.new", kit.Button(T(prefix+"title"), nil, kit.Ghost), []kit.MenuItem{
-		{Label: T(prefix + "new_dir"), Icon: lucide.Folder, OnClick: func() { s.openDriveMkdir(v) }},
+		{Label: T(prefix + "new_dir"), Icon: lucide.Folder, Disabled: folder == shareRootID,
+			OnClick: func() { s.openDriveMkdir(v) }},
 		{Separator: true},
 		{Label: T(prefix + "upload_dir"), Icon: lucide.Upload, Disabled: noUpload,
 			OnClick: func() { s.pickDriveUpload(v, true) }},
@@ -154,16 +158,47 @@ func (s *Shell) driveHeadButtons(v *driveView) *fairy.El {
 	return row
 }
 
-func (s *Shell) driveContent(cx *fairy.Cx, v *driveView) *fairy.El {
+func driveSortMenu(sortField *string, desc *bool) *fairy.El {
+	sortOption := func(field, label string) kit.MenuItem {
+		return kit.MenuItem{
+			Label: label, Radio: true, Checked: *sortField == field,
+			OnClick: func() {
+				if *sortField != field {
+					*sortField, *desc = field, field != "name"
+				}
+			},
+		}
+	}
+	label := T("page.mod.character-sidebar.sort.label")
+	return kit.DropdownMenu("drive.sort", kit.IconButton(lucide.ArrowUpDown, nil, kit.Tooltip(label)).Label(label),
+		[]kit.MenuItem{
+			{Label: T("page.mod.character-sidebar.sort.field"), Heading: true},
+			sortOption("name", T("page.drive.list_head.name")),
+			sortOption("size", T("page.drive.list_head.size")),
+			sortOption("date", T("page.drive.list_head.date")),
+			{Separator: true},
+			{Label: T("page.mod.character-sidebar.sort.direction"), Heading: true},
+			{
+				Label: T("page.mod.character-sidebar.sort.ascending"), Icon: lucide.ArrowUp, Radio: true,
+				Checked: !*desc, OnClick: func() { *desc = false },
+			},
+			{
+				Label: T("page.mod.character-sidebar.sort.descending"), Icon: lucide.ArrowDown, Radio: true,
+				Checked: *desc, OnClick: func() { *desc = true },
+			},
+		},
+	)
+}
+
+func (s *Shell) driveContent(cx *fairy.Cx, v *driveView, items []driveItem) *fairy.El {
 	t := kit.T()
 	d := &s.drive
 	folder := s.driveFolder(v)
-	items := s.driveDisplay(v)
 	area := fairy.Col().Key(driveAreaKey).Grow(1).MinH(0).WFull().Focusable().Clip().
-		OnPointerDown(func(fairy.PointerEvent) { v.selected, v.anchor = nil, -1 })
+		OnPointerDown(func(fairy.PointerEvent) { v.clearSelection() })
 
 	subdir := s.driveSubdirSearch(v) && len([]rune(strings.TrimSpace(v.search))) >= driveSearchMinLength
-	searched := subdir && v.resultsFor != ""
+	searched := subdir && v.hasSearchResult()
 	switch {
 	case len(items) > 0:
 		if !d.grid {
@@ -171,11 +206,15 @@ func (s *Shell) driveContent(cx *fairy.Cx, v *driveView) *fairy.El {
 		}
 		area.Child(s.driveItems(cx, v, items, searched && v.resultsMore))
 	case searched && v.resultsErr != nil:
-		area.Child(driveEmpty(nil, driveSearchError(v.resultsErr), ""))
-	case searched:
-		area.Child(driveEmpty(lucide.Folder, T("page.drive.head_buttons.search_no_results"), ""))
-	case subdir:
+		area.Child(driveEmpty(nil, driveSearchError(v.resultsErr), "").
+			Child(kit.Button(T("g.retry"), func() { s.searchDrive(v) }, kit.Ghost, kit.Icon(lucide.RefreshCw)).
+				MarginEdges(12, 0, 0, 0)))
+	case subdir && !searched:
 		area.Child(fairy.Col(fairy.Spinner().Size(24, 24)).Grow(1).WFull().Center())
+	case searched, !s.driveSubdirSearch(v) && strings.TrimSpace(v.search) != "":
+		area.Child(driveEmpty(lucide.Search, T("page.drive.head_buttons.search_no_results"), "").
+			Child(kit.Button(T("g.clear"), func() { s.setDriveSearch(v, "") }, kit.Ghost, kit.Icon(lucide.X)).
+				MarginEdges(12, 0, 0, 0)))
 	case v.share && folder == shareRootID && len(v.listing.children) == 0:
 		area.Child(driveEmpty(lucide.Share2, T("page.share_drive.no_accessible_drives"), ""))
 	default:
@@ -324,6 +363,7 @@ func (s *Shell) driveItems(cx *fairy.Cx, v *driveView, items []driveItem, more b
 		case width >= 768:
 			columns = 3
 		}
+		s.drive.gridColumns = columns
 		cell := max((width-navWidth-1-32-driveGridGap*float32(columns-1))/float32(columns), 1)
 		list = fairy.VirtualGrid(count, 0, cell, driveGridGap, build).GridColumns(columns).Pad(16)
 	} else {
@@ -356,7 +396,7 @@ func (s *Shell) driveItemEvents(e *fairy.El, v *driveView, items []driveItem, i 
 	return e.Key("drive.item:" + item.ID).Cursor(fairy.CursorPointer).Selected(selected).Label(item.Name).
 		OnPointerDown(func(p fairy.PointerEvent) {
 			if p.Button == 1 && !v.isSelected(item.ID) {
-				v.selected, v.anchor = []string{item.ID}, i
+				clickDriveItem(v, items, i, 0)
 			}
 		}).
 		OnClick(func() { clickDriveItem(v, items, i, s.win.Mods()) }).
@@ -456,6 +496,7 @@ func (s *Shell) driveIcon(v *driveView, item driveItem, size float32, cover bool
 		} else if img := s.httpImage("drive:", src, box, box); img != nil {
 			preview = fairy.ImageEl(img).WFull().HFull().Fit(fairy.FitContain)
 		} else if fairy.Images.SizedErr("drive:"+src, box, box, fairy.FitContain) != nil {
+			s.noteFailedDriveImage(src)
 			preview = icon(lucide.ImageOff, t.MutedForeground)
 		} else {
 			preview = fairy.Spinner().Size(16, 16)
@@ -508,6 +549,9 @@ func sniffPage(body []byte) (string, bool) {
 }
 
 func driveSize(item driveItem) string {
+	if item.IsDir && !item.HasSize {
+		return "—"
+	}
 	return formatSize(item.Size)
 }
 
@@ -523,7 +567,7 @@ func (s *Shell) driveMenu(v *driveView, folder string) []kit.MenuItem {
 	selected := v.selectedItems(s.driveDisplay(v))
 	prefix := "page.drive.context_menu."
 	if len(selected) == 0 {
-		items := []kit.MenuItem{{Label: T(prefix + "new_dir"), Icon: lucide.Folder,
+		items := []kit.MenuItem{{Label: T(prefix + "new_dir"), Icon: lucide.Folder, Disabled: folder == shareRootID,
 			OnClick: func() { s.openDriveMkdir(v) }}}
 		if len(s.drive.clipboard.items) > 0 {
 			items = append(items, kit.MenuItem{Separator: true}, kit.MenuItem{
@@ -551,7 +595,15 @@ func (s *Shell) driveMenu(v *driveView, folder string) []kit.MenuItem {
 	var items []kit.MenuItem
 	if item.IsDir {
 		items = append(items, kit.MenuItem{Label: T(prefix + "open"), Icon: lucide.FolderOpen,
-			OnClick: func() { s.openDriveFolder(v, item.ID, "") }}, kit.MenuItem{Separator: true})
+			OnClick: func() { s.openDriveFolder(v, item.ID, "") }})
+	}
+	if item.hasPreview() {
+		picked := item
+		items = append(items, kit.MenuItem{Label: T("page.mod.context-menu.open-preview-lightbox"), Icon: lucide.Eye,
+			OnClick: func() { s.drive.preview = &picked }})
+	}
+	if len(items) > 0 {
+		items = append(items, kit.MenuItem{Separator: true})
 	}
 	return append(items, download, kit.MenuItem{Separator: true}, copyItem, cut,
 		kit.MenuItem{Label: T(prefix + "rename"), Icon: lucide.Pencil, OnClick: func() { s.openDriveRename(item) }},
@@ -726,7 +778,7 @@ func (s *Shell) showDriveConflict(cx *fairy.Cx, c *driveConflict) {
 		OnEscape: answer(""),
 		Actions: []*fairy.El{
 			kit.Button(T("g.cancel"), answer(""), kit.Ghost),
-			kit.Button(T(prefix+"action_skip"), answer(drive.UploadConflictSkip)),
+			kit.Button(T(prefix+"action_skip"), answer(drive.UploadConflictSkip), kit.Ghost),
 			kit.Button(T(prefix+"action_suffix"), answer(drive.UploadConflictSuffix)),
 		},
 		Key: "drive.conflict",
@@ -766,6 +818,9 @@ func (s *Shell) showDrivePreview(cx *fairy.Cx, item *driveItem) {
 	case img != nil:
 		content = fairy.ImageEl(img).WFull().HFull().Fit(fairy.FitContain)
 	case item.Image == "" || fairy.Images.SizedErr("drive:"+item.Image, windowW, windowH, fairy.FitContain) != nil:
+		if item.Image != "" {
+			s.noteFailedDriveImage(item.Image)
+		}
 		content = fairy.Icon(lucide.ImageOff).Size(48, 48).Color(t.MutedForeground)
 	default:
 		content = fairy.Spinner().Size(28, 28)

@@ -476,12 +476,18 @@ func (o *GameOverlay) modListView() *fairy.El {
 	t := kit.T()
 	m := &o.mods
 	placeholder := T("gameOverlay.mods.search")
-	search := kit.FieldBox(fairy.Row(
+	searchRow := fairy.Row(
 		fairy.Icon(lucide.Search).Size(16, 16).Color(t.MutedForeground),
 		fairy.Input(m.search, o.setModSearch).Key(gameOverlaySearchKey).FontSize(14).LineHeight(20).
 			Placeholder(placeholder).PlaceholderColor(t.MutedForeground).Label(placeholder).
 			AutoFocus().Grow(1).MinW(0),
-	).H(32).PadXY(10, 0).Gap(8).Align(fairy.Center).FocusWithin()).Grow(1).MinW(0)
+	).H(32).PadXY(10, 0).Gap(8).Align(fairy.Center).FocusWithin()
+	if m.search != "" {
+		clearLabel := T("g.clear")
+		searchRow.Child(kit.IconButton(lucide.X, func() { o.setModSearch("") }, kit.XS,
+			kit.Tooltip(clearLabel)).Label(clearLabel))
+	}
+	search := kit.FieldBox(searchRow).Grow(1).MinW(0)
 	head := fairy.Row(search, o.modViewControls()).PadXY(12, 8).Gap(12).Align(fairy.Center).
 		Shrink(0)
 
@@ -531,7 +537,7 @@ func (o *GameOverlay) modRow(info mod.ModInfo) *fairy.El {
 		nameRow.Child(fairy.Box().Size(7, 7).Radius(4).Fill(t.Success).Shrink(0).
 			Tooltip(T("gameOverlay.active.badge")))
 	}
-	nameRow.Child(fairy.Text(info.Name).FontSize(13).LineHeight(18).Medium().Ellipsis().MinW(0))
+	nameRow.Child(fairy.Text(info.Name).FontSize(13).LineHeight(18).Medium().Ellipsis().MinW(0).TooltipWhenTruncated())
 	text := fairy.Col(nameRow).Grow(1).MinW(0).Gap(2)
 	if missing {
 		text.Child(fairy.Row(

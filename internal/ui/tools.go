@@ -187,6 +187,9 @@ func (s *Shell) navigateTools(path string) {
 }
 
 func (s *Shell) openTool(id toolID) {
+	if id != s.tools.active && s.leaveActiveTool(RouteTools, func() { s.openTool(id) }) {
+		return
+	}
 	if id == toolTouchProfile {
 		s.tools.touchApplied.invalidate()
 	}
@@ -197,6 +200,64 @@ func (s *Shell) openTool(id toolID) {
 		s.closeBodyShapePage()
 	}
 	s.tools.active = id
+}
+
+// leaveActiveTool asks before dropping unsaved edits in the active tool and runs proceed once the user agrees.
+// It reports whether it took over the navigation.
+func (s *Shell) leaveActiveTool(target Route, proceed func()) bool {
+	switch s.tools.active {
+	case toolWallpaper:
+		p := &s.tools.wallpaper
+		if target == RouteMod && p.pickingMod {
+			return false
+		}
+		if !p.dirty() && p.editor == nil {
+			return false
+		}
+		s.confirms.enqueue(wallpaperDiscardConfirmation(func(confirmed bool) {
+			if confirmed {
+				p.newScene()
+				s.leaveWallpaper()
+				proceed()
+			}
+		}))
+		return true
+	case toolBodyShape:
+		if !s.tools.bodyShape.dirty() {
+			return false
+		}
+		s.confirmDiscardAndLeave(func() {
+			s.closeBodyShapePage()
+			proceed()
+		})
+		return true
+	case toolTouchProfile:
+		if !s.tools.touch.dirty() {
+			return false
+		}
+		s.confirmDiscardAndLeave(func() {
+			s.closeTouchProfile(&s.tools.touch)
+			s.tools.touch = touchProfile{}
+			proceed()
+		})
+		return true
+	default:
+		return false
+	}
+}
+
+func (s *Shell) confirmDiscardAndLeave(proceed func()) {
+	s.confirms.enqueue(Confirmation{
+		Title:        T("shell.unsaved_leave_title"),
+		Description:  T("shell.unsaved_leave_description"),
+		ConfirmLabel: T("shell.unsaved_leave_confirm"),
+		Danger:       true,
+		OnResult: func(confirmed bool) {
+			if confirmed {
+				proceed()
+			}
+		},
+	})
 }
 
 func (s *Shell) toolsPage(cx *fairy.Cx) *fairy.El {
@@ -216,7 +277,12 @@ func (s *Shell) toolsPage(cx *fairy.Cx) *fairy.El {
 		fairy.Row(
 			fairy.Box(fairy.Icon(lucide.Wrench).Size(14, 14).Color(t.Accent)).Size(28, 28).Center().Radius(4).
 				Fill(t.Accent.Alpha(0.2)),
-			fairy.Text("Tools").FontSize(14).LineHeight(20).LetterSpacing(-0.35).SemiBold().Color(t.SidebarForeground),
+			fairy.Text(T("page.tools.dashboard.tools_label")).
+				FontSize(14).
+				LineHeight(20).
+				LetterSpacing(-0.35).
+				SemiBold().
+				Color(t.SidebarForeground),
 		).Shrink(0).Gap(10).Align(fairy.Center).Pad(16).BorderEdges(0, 0, 1, 0, t.SidebarBorder),
 		fairy.Col(
 			fairy.Text(strings.ToUpper(T("page.tools.dashboard.tools_label"))).

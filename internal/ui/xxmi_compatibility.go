@@ -53,8 +53,10 @@ func (a *App) confirmCompatibility(ctx context.Context, plan xxmi.CompatibilityP
 	approved, err := a.confirmXXMI(ctx, func() Confirmation {
 		const prefix = "page.setting.xxmi.builtin.compatibility."
 		description := T(prefix + "description")
+		confirmLabel := T("g.apply")
 		if plan.Restart {
 			description = T(prefix + "restart")
+			confirmLabel = T(prefix + "applyAndRestart")
 		}
 		return Confirmation{
 			key:   "ui.compatibility",
@@ -62,7 +64,7 @@ func (a *App) confirmCompatibility(ctx context.Context, plan xxmi.CompatibilityP
 			Body: func() *fairy.El {
 				return compatibilityChoices(plan, &choice)
 			},
-			ConfirmLabel: T("g.apply"),
+			ConfirmLabel: confirmLabel,
 		}
 	})
 	if err != nil {

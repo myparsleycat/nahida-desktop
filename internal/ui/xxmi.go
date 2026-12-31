@@ -880,9 +880,16 @@ func (s *Shell) xxmiPage(cx *fairy.Cx) *fairy.El {
 	var body *fairy.El
 	switch x.page {
 	case xxmiManagePage:
-		body = fairy.Box().Grow(1)
-		if overview.loaded {
+		switch {
+		case overview.loaded:
 			body = s.xxmiManagePage()
+		case overview.err != nil:
+			body = fairy.Col(
+				fairy.Text(overview.err.Error()).Color(t.Destructive).Wrap().TextAlign(fairy.TextCenter),
+				kit.Button(T("g.retry"), overview.invalidate, kit.Ghost, kit.Icon(lucide.RefreshCw)),
+			).Grow(1).Center().Gap(8).Pad(16)
+		default:
+			body = fairy.Box(kit.Spinner(20)).Grow(1).Center()
 		}
 	case xxmiOptiScalerPage:
 		body = s.optiScalerPage()
@@ -924,7 +931,7 @@ func (s *Shell) xxmiHeader() *fairy.El {
 			switching = string(value)
 		}
 	}
-	busy := switching != "" || x.page == xxmiOptiScalerPage && x.optiEditor != nil && x.optiEditor.draft != nil
+	busy := switching != ""
 	toggle := xxmiButtonGroup(mode, switching, []kit.Item{
 		{Value: string(xxmi.LauncherBuiltin), Label: T("page.setting.xxmi.launcherMode.builtin"),
 			Disabled: !q.loaded || mode == string(xxmi.LauncherBuiltin) || busy},
@@ -937,22 +944,27 @@ func (s *Shell) xxmiHeader() *fairy.El {
 		if !q.loaded || value == mode || busy {
 			return
 		}
-		s.xxmiAction(busyPrefix+value, func(ctx context.Context) error {
-			return s.deps.XXMI.SetLauncherMode(ctx, xxmi.LauncherMode(value))
-		}, s.refreshXXMI, nil)
+		apply := func() {
+			s.xxmiAction(busyPrefix+value, func(ctx context.Context) error {
+				return s.deps.XXMI.SetLauncherMode(ctx, xxmi.LauncherMode(value))
+			}, s.refreshXXMI, nil)
+		}
+		if !s.leaveImporterPage(apply) {
+			apply()
+		}
 	}, kit.SizeXS)
 	return header.Child(toggle.Label(T("page.setting.xxmi.launcherMode.title")))
 }
 
-// xxmiButtonGroup shows items as joined buttons with value checked; the item named by loading shows a spinner.
+// xxmiButtonGroup shows items as a segmented choice bar with value checked; the item named by loading shows a spinner.
 func xxmiButtonGroup(value, loading string, items []kit.Item, onChange func(string), size kit.Size) *fairy.El {
 	t := kit.T()
-	group := fairy.Row().Role(fairy.RoleGroup).Shrink(0)
+	group := fairy.Row().Gap(4).Pad(2).Radius(t.RadiusLg()).Fill(t.Muted).Role(fairy.RoleGroup).Shrink(0)
 	scale := kit.Option(nil)
 	if size == kit.SizeXS {
 		scale = kit.XS
 	}
-	for i, item := range items {
+	for _, item := range items {
 		active := item.Value == value
 		variant := kit.Ghost
 		if active {
@@ -960,23 +972,7 @@ func xxmiButtonGroup(value, loading string, items []kit.Item, onChange func(stri
 		}
 		button := kit.Button(item.Label, func() { onChange(item.Value) }, variant, scale, kit.Disabled(item.Disabled),
 			kit.Loading(loading != "" && item.Value == loading)).
-			Key(item.Value).Checked(active).Radius(0)
-		if i == 0 {
-			button.Radii(t.RadiusLg(), 0, 0, t.RadiusLg())
-		}
-		if i == len(items)-1 {
-			button.Radii(0, t.RadiusLg(), t.RadiusLg(), 0)
-		}
-		if i > 0 {
-			border := fairy.Transparent
-			if !active {
-				border = t.Border
-				if t.Dark {
-					border = t.Input
-				}
-			}
-			button.BorderEdges(1, 1, 1, 0, border)
-		}
+			Key(item.Value).Checked(active)
 		group.Child(button)
 	}
 	return group
@@ -984,9 +980,9 @@ func xxmiButtonGroup(value, loading string, items []kit.Item, onChange func(stri
 
 func xxmiTabs(value string, items []kit.Item, onChange func(string), line bool) *fairy.El {
 	t := kit.T()
-	list := fairy.Row().H(32).Pad(3).Align(fairy.Center).Role(fairy.RoleTabList).FocusGroup()
+	list := fairy.Row().MinH(32).Pad(3).Align(fairy.Center).Role(fairy.RoleTabList).FocusGroup()
 	if line {
-		list.WFull().Gap(4)
+		list.WFull().Gap(4).RowGap(4).Wrap()
 	} else {
 		list.Radius(t.RadiusLg()).Fill(t.Muted)
 	}
@@ -1000,12 +996,11 @@ func xxmiTabs(value string, items []kit.Item, onChange func(string), line bool) 
 			ink = t.Foreground
 		}
 		tab := fairy.Row(fairy.Text(item.Label).FontSize(14).LineHeight(20).Medium().NoWrap()).Key(item.Value).
-			H(25).PadXY(6, 2).Align(fairy.Center).Justify(fairy.JustifyCenter).Radius(t.RadiusMd()).
+			H(25).PadXY(8, 2).Align(fairy.Center).Justify(fairy.JustifyCenter).Radius(t.RadiusMd()).
 			Border(1, fairy.Transparent).Color(ink).Role(fairy.RoleTab).Selected(active).Animate(motion.Fast)
 		if line {
-			tab.Grow(1).Basis(0).MinW(0)
 			if active {
-				tab.Child(fairy.Box().H(2).Left(0).Right(0).Bottom(-5).Fill(t.Foreground))
+				tab.Child(fairy.Box().H(2).Left(4).Right(4).Bottom(-3).Fill(t.Foreground))
 			}
 		} else if active {
 			tab.Fill(t.Background).Shadow(0, 1, 3, 0, fairy.RGBA(0, 0, 0, 0.1)).
@@ -1209,15 +1204,20 @@ func (s *Shell) xxmiImporterRow(key string) *fairy.El {
 		return row.Child(wait.iconButton(kit.Small))
 	}
 	launch := T("page.setting.xxmi.builtin.launch")
+	unsaved := x.importer.key == key && x.importer.dirty(s.importerConfig(key))
+	tip := launch
+	if unsaved {
+		tip = T("page.setting.xxmi.builtin.unsavedChanges")
+	}
 	return row.Child(kit.IconButton(
 		lucide.Play,
 		func() { s.startImporter(key) },
 		kit.Small,
 		kit.Disabled(
-			importer.Running || x.guard.resuming,
+			importer.Running || x.guard.resuming || unsaved || (x.importer.key == key && x.importer.saving),
 		),
 		kit.Loading(x.guard.starting[key]),
-		kit.Tooltip(launch),
+		kit.Tooltip(tip),
 	).Label(launch))
 }
 

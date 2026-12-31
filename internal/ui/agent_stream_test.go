@@ -7,6 +7,18 @@ import (
 	"nahida.live/desktop/internal/agent"
 )
 
+func TestRunningAgentCanStopAfterQueuedCancellation(t *testing.T) {
+	t.Parallel()
+	s := &Shell{}
+	s.agent.shown, s.agent.runID, s.agent.cancelling = "session", "turn", true
+	s.agentEvent(agent.AgentStreamEvent{
+		SessionID: "session", RunID: "turn", Sequence: 2, Type: "status", Payload: map[string]any{"status": "running"},
+	})
+	if s.agent.cancelling || s.agent.runID != "turn" {
+		t.Fatal("Stop remained unavailable after the queued turn started")
+	}
+}
+
 func TestAcceptAgentEventDropsStaleEventsPerRun(t *testing.T) {
 	latest := map[string]int64{}
 	steps := []struct {

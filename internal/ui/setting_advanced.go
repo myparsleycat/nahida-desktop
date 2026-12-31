@@ -80,9 +80,9 @@ func (s *Shell) advancedSettings(viewHeight float32) *fairy.El {
 
 	query := strings.ToLower(strings.TrimSpace(adv.search))
 	header := fairy.Row(
-		advancedCell(fairy.Text("KEY").LineHeight(19.5), 1, 150),
-		advancedCell(fairy.Text("VALUE").LineHeight(19.5), 3, 200),
-		fairy.Box(fairy.Text("ACTION").LineHeight(19.5)).W(80).Pad(12).Center(),
+		advancedCell(fairy.Text(strings.ToUpper(T(prefix+"column_key"))).LineHeight(19.5), 1, 150),
+		advancedCell(fairy.Text(strings.ToUpper(T(prefix+"column_value"))).LineHeight(19.5), 3, 200),
+		fairy.Box(fairy.Text(strings.ToUpper(T(prefix+"column_action"))).LineHeight(19.5)).W(80).Pad(12).Center(),
 	).Radius(6).Fill(t.Muted.Alpha(0.5)).Medium().LetterSpacing(0.65).Color(t.MutedForeground)
 	table := fairy.Col(header).FontSize(13)
 	matches := 0
@@ -122,10 +122,11 @@ func (s *Shell) advancedRow(row setting.AdvancedRow, viewHeight float32) *fairy.
 			s.saveAdvanced(key, adv.draft)
 			adv.editing = ""
 		}
+		saveLabel, cancelLabel := T("g.save"), T("g.cancel")
 		action = fairy.Row(
-			kit.IconButton(lucide.Save, save, kit.Small, kit.Label(T("g.save"))).Size(32, 32),
-			kit.IconButton(lucide.X, func() { adv.editing = "" }, kit.Small, kit.Label(T("g.cancel"))).
-				Size(32, 32),
+			kit.IconButton(lucide.Save, save, kit.Small, kit.Tooltip(saveLabel)).Label(saveLabel).Size(32, 32),
+			kit.IconButton(lucide.X, func() { adv.editing = "" }, kit.Small, kit.Tooltip(cancelLabel)).
+				Label(cancelLabel).Size(32, 32),
 		).Gap(4)
 	} else {
 		text := fairy.Text(value).FontSize(13).LineHeight(19.5).Ellipsis().WFull()
@@ -140,8 +141,9 @@ func (s *Shell) advancedRow(row setting.AdvancedRow, viewHeight float32) *fairy.
 				fairy.PopoverOptions{Align: fairy.AlignStart, OnDismiss: func() { adv.shown = "" }})
 		}
 		valueCell = text
+		editLabel := T("shell.edit")
 		action = kit.IconButton(lucide.Pencil, func() { adv.editing, adv.draft = key, value }, kit.Small,
-			kit.Label(T("shell.edit"))).Size(32, 32)
+			kit.Tooltip(editLabel)).Label(editLabel).Size(32, 32)
 	}
 	return fairy.Row(
 		advancedCell(fairy.Text(key).LineHeight(19.5).Medium(), 1, 150),

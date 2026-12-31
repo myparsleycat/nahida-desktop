@@ -201,19 +201,24 @@ func (s *Shell) outlineDialog(cx *fairy.Cx) {
 		body.Child(fairy.Col(files).MaxH(480).ScrollY())
 	}
 
-	close := func() { m.outline = nil }
+	close := func() {
+		if !d.busy {
+			m.outline = nil
+		}
+	}
 	kit.ShowDialog(cx, kit.DialogProps{
 		Title:       T(prefix + "title"),
 		Description: T(prefix + "description"),
 		Body:        body,
 		Width:       672,
 		Actions: []*fairy.El{
-			kit.Button(T("g.close"), close, kit.Ghost),
+			kit.Button(T("g.close"), close, kit.Ghost, kit.Disabled(d.busy)),
 			kit.Button(T("g.apply"), func() { s.applyOutline(d) }, kit.Loading(d.busy),
 				kit.Disabled(d.loading || !d.dirty())),
 		},
-		OnClose: close,
-		Key:     "mod.efmi-outline",
+		OnClose:         close,
+		HideCloseButton: d.busy,
+		Key:             "mod.efmi-outline",
 	})
 
 	if d.adopt != "" {

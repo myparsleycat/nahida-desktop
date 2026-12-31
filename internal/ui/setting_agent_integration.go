@@ -6,18 +6,65 @@ import (
 	"strings"
 
 	"github.com/myparsleycat/fairy"
+	"github.com/myparsleycat/fairy/icons/lucide"
 	"github.com/myparsleycat/fairy/kit"
 
 	"nahida.live/desktop/internal/agent/integration"
 	"nahida.live/desktop/internal/gamemcp"
+	"nahida.live/desktop/internal/platform"
 )
 
 type integrationSettings struct {
+	loaded   bool
 	location integration.Location
 	status   integration.Status
+	initial  integration.Config
 	draft    integration.Config
 	busy     bool
+	saving   bool
 	failure  error
+}
+
+func integrationConfigEqual(a, b integration.Config) bool {
+	if a.Location != b.Location || a.MCP != b.MCP || a.AutoUpdate != b.AutoUpdate || a.Permissions != b.Permissions {
+		return false
+	}
+	as, bs := slices.Clone(a.Skills), slices.Clone(b.Skills)
+	slices.Sort(as)
+	slices.Sort(bs)
+	return slices.Equal(as, bs)
+}
+
+func (g *integrationSettings) dirty() bool {
+	return g.loaded && !g.saving && !integrationConfigEqual(g.draft, g.initial)
+}
+
+func (g *integrationSettings) discard() {
+	if !g.loaded {
+		return
+	}
+	g.draft = g.initial
+	g.draft.Skills = slices.Clone(g.initial.Skills)
+}
+
+func (s *Shell) switchIntegrationLocation(loc integration.Location) {
+	g := &s.settings.agent.link
+	if !g.dirty() {
+		s.inspectIntegration(loc)
+		return
+	}
+	s.confirms.enqueue(Confirmation{
+		Title:        T("shell.unsaved_leave_title"),
+		Description:  T("shell.unsaved_leave_description"),
+		ConfirmLabel: T("shell.unsaved_leave_confirm"),
+		Danger:       true,
+		OnResult: func(confirmed bool) {
+			if confirmed {
+				g.discard()
+				s.inspectIntegration(loc)
+			}
+		},
+	})
 }
 
 func (s *Shell) inspectIntegration(loc integration.Location) {
@@ -33,6 +80,7 @@ func (s *Shell) inspectIntegration(loc integration.Location) {
 		return s.deps.Agent.Integrations.Inspect(ctx, loc)
 	}, func(status integration.Status, err error) {
 		g.busy, g.failure = false, err
+		g.loaded = err == nil
 		g.status = status
 		g.draft = status.Config
 		g.draft.Skills = slices.Clone(status.Skills)
@@ -44,6 +92,8 @@ func (s *Shell) inspectIntegration(loc integration.Location) {
 				}
 			}
 		}
+		g.initial = g.draft
+		g.initial.Skills = slices.Clone(g.draft.Skills)
 	})
 }
 
@@ -82,14 +132,14 @@ func (s *Shell) saveIntegration(remove bool) {
 				if !ok {
 					return
 				}
-				g.busy = true
+				g.busy, g.saving = true, true
 				agentCall(s, "integration.save", nil, func(ctx context.Context) ([]string, error) {
 					if forget {
 						return nil, s.deps.Agent.Integrations.Forget(ctx, cfg.Location)
 					}
 					return s.deps.Agent.Integrations.Save(ctx, cfg)
 				}, func(kept []string, err error) {
-					g.busy = false
+					g.busy, g.saving = false, false
 					if err != nil {
 						s.agentFailed(err)
 						return
@@ -99,6 +149,7 @@ func (s *Shell) saveIntegration(remove bool) {
 					} else {
 						s.toasts.Show(kit.ToastSuccess, T("page.agent.settings_saved"), "")
 					}
+					g.loaded = false
 					s.inspectIntegration(cfg.Location)
 				})
 			},
@@ -136,13 +187,17 @@ func (s *Shell) integrationSettings() *fairy.El {
 		{Label: "Antigravity", Value: integration.Antigravity},
 	}
 	rows := []*fairy.El{fairy.Row(
-		kit.Select("settings.agent.link-client", loc.Client, clients, func(client string) { s.inspectIntegration(integration.Location{Client: client}) }, disabled).
+		kit.Select("settings.agent.link-client", loc.Client, clients, func(client string) {
+			if client != loc.Client {
+				s.switchIntegrationLocation(integration.Location{Client: client})
+			}
+		}, disabled).
 			Grow(1).
 			Basis(0).
 			Label(T("page.agent.link_title")),
 		kit.Button(
 			T("page.agent.server_refresh"),
-			func() { s.inspectIntegration(loc) },
+			func() { s.switchIntegrationLocation(loc) },
 			kit.Ghost,
 			kit.Small,
 			disabled,
@@ -150,41 +205,67 @@ func (s *Shell) integrationSettings() *fairy.El {
 	).Gap(8).Align(fairy.Center)}
 	builtin := loc.Client == gamemcp.Builtin
 	if !builtin {
-		scopes := []kit.Item{{Label: T("page.agent.link_user"), Value: "user"}}
 		projects := slices.Clone(view.Projects)
 		slices.SortFunc(projects, s.nameCompare())
 		if loc.Project != "" && !slices.Contains(projects, loc.Project) {
 			projects = append(projects, loc.Project)
 		}
-		value := "user"
-		for _, path := range projects {
-			scopes = append(scopes, kit.Item{Label: path, Value: path})
-		}
+		scopeLabel := T("page.agent.link_user")
 		if loc.Project != "" {
-			value = loc.Project
+			scopeLabel = loc.Project
 		}
-		rows = append(rows, fairy.Row(
-			kit.Select("settings.agent.link-scope", value, scopes, func(scope string) {
-				if scope == "user" {
-					scope = ""
+		scopeItems := []kit.MenuItem{{
+			Label:   T("page.agent.link_user"),
+			Radio:   true,
+			Checked: loc.Project == "",
+			OnClick: func() {
+				if loc.Project != "" {
+					s.switchIntegrationLocation(integration.Location{Client: loc.Client})
 				}
-				s.inspectIntegration(integration.Location{Client: loc.Client, Project: scope})
-			}, disabled).Label(T("page.agent.link_scope")).Grow(1).Basis(0).MinW(0),
-			kit.Button(T("page.agent.link_project"), func() {
-				g.busy = true
-				go func() {
-					result, err := s.deps.Dialog.SelectDirectory("xxmi-agent-project")
-					fairy.Go(func() {
-						g.busy = false
-						if err != nil {
-							s.agentFailed(err)
-						} else if !result.Canceled {
-							s.inspectIntegration(integration.Location{Client: loc.Client, Project: result.FilePath})
-						}
-					})
-				}()
-			}, kit.Ghost, kit.Small, disabled),
-		).Gap(8).Align(fairy.Center))
+			},
+		}}
+		for _, path := range projects {
+			projectPath := path
+			scopeItems = append(scopeItems, kit.MenuItem{
+				Label:   projectPath,
+				Radio:   true,
+				Checked: loc.Project == projectPath,
+				OnClick: func() {
+					if loc.Project != projectPath {
+						s.switchIntegrationLocation(integration.Location{Client: loc.Client, Project: projectPath})
+					}
+				},
+			})
+		}
+		scopeItems = append(scopeItems,
+			kit.MenuItem{Separator: true},
+			kit.MenuItem{
+				Label:    T("page.agent.link_project"),
+				Icon:     lucide.FolderOpen,
+				Disabled: g.busy,
+				OnClick: func() {
+					g.busy = true
+					go func() {
+						result, err := s.deps.Dialog.SelectDirectory("xxmi-agent-project")
+						fairy.Go(func() {
+							g.busy = false
+							if err != nil {
+								s.agentFailed(err)
+							} else if !result.Canceled && result.FilePath != "" && !platform.SamePathFold(result.FilePath, loc.Project) {
+								s.switchIntegrationLocation(
+									integration.Location{Client: loc.Client, Project: result.FilePath},
+								)
+							}
+						})
+					}()
+				},
+			},
+		)
+		rows = append(rows, kit.DropdownMenu(
+			"settings.agent.link-scope",
+			kit.SelectTrigger(scopeLabel, disabled, kit.Label(T("page.agent.link_scope"))).WFull(),
+			scopeItems,
+		).WFull())
 	}
 	if g.busy {
 		rows = append(rows, kit.Spinner(18))
@@ -251,6 +332,12 @@ func (s *Shell) integrationSettings() *fairy.El {
 		if view.Managed {
 			buttons.Child(
 				kit.Button(T("page.agent.link_remove"), func() { s.saveIntegration(true) }, kit.Ghost, kit.Small),
+			)
+		}
+		if g.dirty() {
+			buttons.Child(
+				fairy.Text(T("g.unsaved")).FontSize(12).LineHeight(16).Color(muted),
+				kit.Button(T("g.revert"), g.discard, kit.Ghost, kit.Small, disabled),
 			)
 		}
 		buttons.Child(fairy.Spacer())

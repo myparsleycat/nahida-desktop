@@ -33,7 +33,7 @@ func (s *Shell) liquidEmitterDialog(cx *fairy.Cx) {
 	}
 	header := fairy.Row(
 		fairy.Text(title).FontSize(16).LineHeight(24).SemiBold().Ellipsis().Grow(1).MinW(0),
-		kit.IconButton(lucide.X, lt.requestClose, kit.Small).Label(T("g.close")),
+		kit.IconButton(lucide.X, lt.requestClose, kit.Small, kit.Tooltip(T("g.close"))).Label(T("g.close")),
 	).Gap(8).Align(fairy.Center).Shrink(0)
 	// A model that failed to load leaves nothing to edit, so the tool shows only the error, as React does.
 	var body *fairy.El
@@ -69,7 +69,7 @@ func (lt *liquidTool) question(cx *fairy.Cx) {
 			kit.Button(T(liquidPrefix+"slots.keep"), func() {
 				lt.ask = ""
 				lt.applyAnchor()
-			}, kit.Secondary),
+			}, kit.Ghost),
 			kit.Button(T(liquidPrefix+"slots.confirm", "next", next), func() {
 				lt.ask = ""
 				lt.raiseSlots(next)
@@ -81,7 +81,7 @@ func (lt *liquidTool) question(cx *fairy.Cx) {
 		props.Actions = []*fairy.El{cancel, kit.Button(T(liquidPrefix+"remove_all.confirm"), func() {
 			lt.ask = ""
 			lt.remove(nil)
-		})}
+		}, kit.Destructive)}
 	case "restore":
 		props.Title = T(liquidPrefix + "generated.restore_title")
 		props.Description = T(liquidPrefix + "generated.restore_description")

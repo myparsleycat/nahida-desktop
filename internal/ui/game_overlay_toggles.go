@@ -382,7 +382,7 @@ func (o *GameOverlay) togglesView(info mod.ModInfo) *fairy.El {
 	head := fairy.Row(
 		kit.IconButton(lucide.ChevronLeft, o.closeToggles, kit.Ghost, kit.Small,
 			kit.Tooltip(T("gameOverlay.toggles.back"))).Label(T("gameOverlay.toggles.back")),
-		fairy.Text(info.Name).FontSize(14).Medium().Ellipsis().MinW(0).Grow(1),
+		fairy.Text(info.Name).FontSize(14).Medium().Ellipsis().MinW(0).Grow(1).TooltipWhenTruncated(),
 	).PadXY(8, 8).Gap(6).Align(fairy.Center).Shrink(0).BorderEdges(0, 0, 1, 0, t.Border)
 
 	toggles := modToggles(info)
@@ -438,8 +438,11 @@ func (o *GameOverlay) toggleNote(info mod.ModInfo, toggles int) string {
 func (o *GameOverlay) toggleRow(tg overlayToggle, live bool) *fairy.El {
 	t := kit.T()
 	g := &o.toggles
-	label := fairy.Row(fairy.Text(tg.name).FontSize(13).LineHeight(18).Ellipsis().MinW(0)).Gap(4).
-		Align(fairy.Center).Grow(1).MinW(0)
+	label := fairy.Row(fairy.Text(tg.name).FontSize(13).LineHeight(18).Ellipsis().MinW(0).TooltipWhenTruncated()).
+		Gap(4).
+		Align(fairy.Center).
+		Grow(1).
+		MinW(0)
 	for _, key := range tg.keys {
 		label.Child(kit.Badge(key, kit.Outline))
 	}

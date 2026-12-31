@@ -640,12 +640,28 @@ func (s *Service) UnrevertSession(ctx context.Context, id string) (AgentSessionS
 }
 
 func (s *Service) Send(ctx context.Context, id, text string, images []AgentImageInput) (SendResult, error) {
-	if s.closing.Load() {
-		return SendResult{}, errors.New("agent is shutting down")
-	}
 	text = strings.TrimSpace(text)
 	if text == "" && len(images) == 0 {
 		return SendResult{}, errors.New("message is required")
+	}
+	return s.send(ctx, id, text, images, "")
+}
+
+func (s *Service) Regenerate(ctx context.Context, id, turnID string) (SendResult, error) {
+	if turnID == "" {
+		return SendResult{}, errors.New("missing agent turn")
+	}
+	return s.send(ctx, id, "", nil, turnID)
+}
+
+func (s *Service) send(
+	ctx context.Context,
+	id, text string,
+	images []AgentImageInput,
+	retryTurn string,
+) (SendResult, error) {
+	if s.closing.Load() {
+		return SendResult{}, errors.New("agent is shutting down")
 	}
 	lock := s.sessionLock(id)
 	lock.Lock()
@@ -670,11 +686,30 @@ func (s *Service) Send(ctx context.Context, id, text string, images []AgentImage
 			return SendResult{}, errors.New("agent session is awaiting an action decision")
 		}
 	}
-	attachments, err := decodeImageInputs(images)
-	if err != nil {
-		return SendResult{}, err
+	staged := parseSessionRevert(row.Revert)
+	var stored []AgentImage
+	if retryTurn != "" {
+		if staged != nil || s.sessionSummary(*row).Running {
+			return SendResult{}, errors.New("cannot regenerate while the conversation is changing")
+		}
+		last, err := client.AgentEvents.LatestTurn(ctx, id)
+		if err != nil {
+			return SendResult{}, err
+		}
+		if last == nil || last.TurnID != retryTurn {
+			return SendResult{}, errors.New("only the latest agent response can be regenerated")
+		}
+		var original eventPayload
+		if err := json.Unmarshal([]byte(last.Payload), &original); err != nil {
+			return SendResult{}, fmt.Errorf("read original message: %w", err)
+		}
+		text, stored = original.Text, original.Images
+		if text == "" && len(stored) == 0 {
+			return SendResult{}, errors.New("original message is empty")
+		}
+		staged = &AgentSessionRevert{BoundarySequence: last.Sequence, BoundaryTurnID: retryTurn}
 	}
-	if len(attachments) > 0 {
+	if len(images) > 0 || len(stored) > 0 {
 		settings, settingsErr := readSettings(ctx, client, s.crypto)
 		if settingsErr != nil {
 			return SendResult{}, settingsErr
@@ -683,16 +718,26 @@ func (s *Service) Send(ctx context.Context, id, text string, images []AgentImage
 			return SendResult{}, errors.New("the configured model is not marked as accepting images")
 		}
 	}
-	stored, err := s.storeImages(id, attachments)
-	if err != nil {
-		return SendResult{}, fmt.Errorf("store agent images: %w", err)
-	}
 	persisted := false
-	defer func() {
-		if !persisted {
-			s.cleanupStoredImages(stored)
+	if len(stored) > 0 {
+		if err := s.checkStoredImages(ctx, stored); err != nil {
+			return SendResult{}, err
 		}
-	}()
+	} else if len(images) > 0 {
+		attachments, err := decodeImageInputs(images)
+		if err != nil {
+			return SendResult{}, err
+		}
+		stored, err = s.storeImages(id, attachments)
+		if err != nil {
+			return SendResult{}, fmt.Errorf("store agent images: %w", err)
+		}
+		defer func() {
+			if !persisted {
+				s.cleanupStoredImages(stored)
+			}
+		}()
+	}
 
 	run := queuedRun{id: uuid.NewString(), text: text, fallbackTitle: messageTitle(text, stored)}
 	payload := map[string]any{"text": run.text}
@@ -703,7 +748,7 @@ func (s *Service) Send(ctx context.Context, id, text string, images []AgentImage
 		payload["sandboxRoots"] = promoted
 	}
 	var startSequence int64
-	if staged := parseSessionRevert(row.Revert); staged != nil {
+	if staged != nil {
 		startSequence, err = s.appendRevertedTurn(ctx, client, *row, *staged, run, payload)
 	} else {
 		startSequence, err = s.appendEvent(

@@ -127,16 +127,19 @@ func (s *Shell) leaveImporterPage(proceed func()) bool {
 	if p.key == "" || x.page != p.key {
 		return false
 	}
-	if !p.saving && !p.dirty(keyed(x.configs, p.key)) {
+	dirtyConfig := p.dirty(keyed(x.configs, p.key))
+	dirtyRuntimes := s.hasUnsavedRuntimeSettings(p)
+	if !dirtyConfig && !dirtyRuntimes {
 		return false
 	}
 	const prefix = "page.setting.xxmi.builtin."
-	s.Confirm(Confirmation{
+	s.confirms.enqueue(Confirmation{
 		Title: T(prefix + "leaveTitle"), Description: T(prefix + "leaveDescription"),
 		ConfirmLabel: T(prefix + "leaveConfirm"), Danger: true,
 		OnResult: func(confirmed bool) {
 			if confirmed {
 				p.discard()
+				p.runtimes.drafts = nil
 				proceed()
 			}
 		},
@@ -256,11 +259,11 @@ func (s *Shell) importerSettingsPage(key string) *fairy.El {
 	if !saved.loaded {
 		if saved.err != nil {
 			return fairy.Col(
-				fairy.Text(saved.err.Error()).Color(t.Destructive),
-				kit.Button(T("page.setting.xxmi.dllVersionRetry"), saved.invalidate, kit.Ghost),
-			).Grow(1).Center().Gap(8)
+				fairy.Text(saved.err.Error()).Color(t.Destructive).Wrap().TextAlign(fairy.TextCenter),
+				kit.Button(T("g.retry"), saved.invalidate, kit.Ghost, kit.Icon(lucide.RefreshCw)),
+			).Grow(1).Center().Gap(8).Pad(16)
 		}
-		return fairy.Box().Grow(1)
+		return fairy.Box(kit.Spinner(20)).Grow(1).Center()
 	}
 	fetch(s, &p.verification, func(ctx context.Context) (*xxmi.PackageVerification, error) {
 		return s.deps.XXMI.GetImporterPackageVerification(ctx, key)
@@ -281,15 +284,24 @@ func (s *Shell) importerSettingsPage(key string) *fairy.El {
 	// A disabled importer never launches, so it can be saved, and so turned off, without its package.
 	saveBlocked := ic.c.Enabled && needsInstall
 
+	running := ic.entry != nil && ic.entry.Running
 	launchTip := ""
-	if dirty {
+	switch {
+	case running:
+		launchTip = T(prefix + "launchErrors.XXMI_GAME_RUNNING")
+	case dirty:
 		launchTip = T(prefix + "unsavedChanges")
 	}
 	header := fairy.Col(fairy.Row(
 		s.importerIcon(key, 28),
 		// The React title inherited the 16px body size.
 		fairy.Text(key).FontSize(16).LineHeight(24).SemiBold().Grow(1),
-		s.importerLaunchButton(key, T(prefix+"launch"), launchTip, dirty || needsInstall || p.saving),
+		s.importerLaunchButton(
+			key,
+			T(prefix+"launch"),
+			launchTip,
+			running || x.guard.resuming || dirty || needsInstall || p.saving,
+		),
 		kit.Button(T("g.save"), func() { s.saveImporter(ic, nil) }, kit.Disabled(!dirty || saveBlocked),
 			kit.Loading(p.saving)),
 	).Gap(8).Align(fairy.Center)).Gap(12)
@@ -610,9 +622,14 @@ func (s *Shell) importerGeneralTab(ic *importerContext) []*fairy.El {
 		launch = append(launch, nested(steam...))
 	}
 	if c.GIMI != nil && c.GIMI.UnlockFPS {
-		launch = append(launch, selectRow("xxmi.window-mode", T(prefix+"windowMode"), T(prefix+"windowModeDescription"),
-			c.WindowMode, plainItems("Windowed", "Borderless", "Fullscreen", "Exclusive Fullscreen"),
-			func(value string) { ic.set(func(c *xxmi.ImporterConfig) { c.WindowMode = value }) }))
+		launch = append(launch, selectRow(
+			"xxmi.window-mode",
+			T(prefix+"windowMode"),
+			T(prefix+"windowModeDescription"),
+			c.WindowMode,
+			xxmiLocalizedItems(prefix+"windowModes.", "Windowed", "Borderless", "Fullscreen", "Exclusive Fullscreen"),
+			func(value string) { ic.set(func(c *xxmi.ImporterConfig) { c.WindowMode = value }) },
+		))
 	}
 	if key == "WWMI" || key == "EFMI" || key == "ZZMI" {
 		other := T(prefix + "rendererGameDefault")
@@ -685,13 +702,13 @@ func (s *Shell) importerGeneralTab(ic *importerContext) []*fairy.El {
 	}
 	launch = append(launch,
 		selectRow("xxmi.start-method", T(prefix+"startMethod"), T(prefix+"startMethodDescription"),
-			c.ProcessStartMethod, plainItems("Native", "Shell"),
+			c.ProcessStartMethod, xxmiLocalizedItems(prefix+"startMethods.", "Native", "Shell"),
 			func(value string) { ic.set(func(c *xxmi.ImporterConfig) { c.ProcessStartMethod = value }) }),
 		selectRow("xxmi.priority", T(prefix+"priority"), "", c.ProcessPriority,
-			plainItems("Low", "BelowNormal", "Normal", "AboveNormal", "High", "Realtime"),
+			xxmiLocalizedItems(prefix+"priorities.", "Low", "BelowNormal", "Normal", "AboveNormal", "High", "Realtime"),
 			func(value string) { ic.set(func(c *xxmi.ImporterConfig) { c.ProcessPriority = value }) }),
 		selectRow("xxmi.inject-mode", T(prefix+"injectMode"), T(prefix+"injectModeDescription"),
-			c.XXMIDLLInjectMode, plainItems("Hook", "Inject", "Bypass"),
+			c.XXMIDLLInjectMode, xxmiLocalizedItems(prefix+"injectModes.", "Hook", "Inject", "Bypass"),
 			func(value string) { ic.set(func(c *xxmi.ImporterConfig) { c.XXMIDLLInjectMode = value }) }),
 		selectRow("xxmi.injection-method", T(prefix+"injectionMethod"), T(prefix+"injectionMethodDescription"),
 			injection, []kit.Item{
@@ -704,6 +721,14 @@ func (s *Shell) importerGeneralTab(ic *importerContext) []*fairy.El {
 			atLeast(0), func(n int) { ic.set(func(c *xxmi.ImporterConfig) { c.XXMIDLLInitDelay = n }) }),
 	)
 	return []*fairy.El{settingsGroup("", general...), settingsGroup(T(prefix+"launchOptions"), launch...)}
+}
+
+func xxmiLocalizedItems(prefix string, values ...string) []kit.Item {
+	items := make([]kit.Item, len(values))
+	for i, value := range values {
+		items[i] = kit.Item{Value: value, Label: T(prefix + value)}
+	}
+	return items
 }
 
 func (s *Shell) importerIconField(key string) *fairy.El {
@@ -1456,11 +1481,8 @@ func (s *Shell) importerD3DXTab(ic *importerContext) []*fairy.El {
 	}
 
 	search := kit.TextField(p.d3dxSearch, func(value string) { p.d3dxSearch = value }, kit.Icon(lucide.Search),
-		kit.Placeholder(T("g.search")), kit.Label(T("g.search"))).Key("xxmi.d3dx-search").Grow(1).MinW(0).
-		PadXY(8, 0).Gap(4)
-	if t.Dark {
-		search.Fill(fairy.Transparent)
-	}
+		kit.InputKey("xxmi.d3dx-search"), kit.Placeholder(T("g.search")), kit.Label(T("g.search"))).
+		Key("xxmi.d3dx-search").Grow(1).MinW(0).PadXY(8, 0).Gap(4)
 	out := []*fairy.El{
 		fairy.Text(T(prefix+"applyNotice")).FontSize(12).LineHeight(16).Color(t.MutedForeground).Wrap().PadXY(4, 0),
 		fairy.Row(

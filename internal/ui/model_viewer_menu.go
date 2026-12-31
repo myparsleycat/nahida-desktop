@@ -176,7 +176,7 @@ func (v *ModelViewer) menuBar() *fairy.El {
 			})
 			if v.characterSelectionAvailable() {
 				items = append(items, kit.MenuItem{Separator: true}, kit.MenuItem{
-					Label: T(viewerCharacterPrefix + "title"), OnClick: v.openCharacterSelection,
+					Label: T("page.tools.model_viewer.menu.set_character"), OnClick: v.openCharacterSelection,
 					Loading: v.characterSelection.loading,
 				})
 			}
@@ -363,6 +363,9 @@ func (v *ModelViewer) exposureControl(exposure float64) *fairy.El {
 		v.commitExposure(value)
 	}
 	return fairy.Col(
+		kit.Slider(exposure, viewerMinExposure, viewerMaxExposure, 0.05, func(next float64) {
+			v.commitExposure(next)
+		}, kit.Label(T("page.tools.model_viewer.menu.exposure"))).Key("model-viewer.exposure-slider").WFull(),
 		fairy.Row(
 			kit.Button("-0.1", func() { v.commitExposure(exposure - 0.1) }, kit.Ghost, kit.Small),
 			kit.Button(

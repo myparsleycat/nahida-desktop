@@ -725,13 +725,20 @@ func (o *GameOverlay) panelView(cx *fairy.Cx) *fairy.El {
 	panel := col.Left(rect.x).Top(rect.y).W(rect.w).H(rect.h).Radius(t.RadiusXl()).Border(1, t.Border).
 		Fill(t.Popover).Color(t.Foreground).Clip().
 		Shadow(0, 20, 50, 0, shadowColor(t)).Role(fairy.RoleDialog).Label(T("gameOverlay.title")).
-		Enter(fairy.SlideY(12)).OnClick(func() {}).OnKey(o.panelKey)
+		Enter(fairy.SlideY(12)).OnClick(func() {})
 	return fairy.Box(panel).Child(o.resizeHandles(rect)...).Key("game-overlay.panel").WFull().HFull().Fill(t.Scrim).
 		Enter(fairy.Fade()).OnClick(o.opts.ClosePanel)
 }
 
-func (o *GameOverlay) panelKey(k keyboard.KeyEvent) bool {
+// Window shortcuts run after Fairy has offered arrow keys to focused groups such as toggle segments.
+func (o *GameOverlay) OnKey(k keyboard.KeyEvent) bool {
+	if !o.panel || len(o.confirms.items) != 0 {
+		return false
+	}
 	switch {
+	case (k.Is(keyboard.KeyLeft, 0) || k.Is(keyboard.KeyBackspace, 0)) &&
+		o.tab == gameOverlayTabMods && o.mods.detail != "":
+		o.closeToggles()
 	case k.Is('F', keyboard.ModCtrl) && o.tab == gameOverlayTabMods && o.mods.detail == "":
 		o.win.Focus(gameOverlaySearchKey)
 	case k.Is('F', keyboard.ModCtrl) && o.tab == gameOverlayTabKeys:

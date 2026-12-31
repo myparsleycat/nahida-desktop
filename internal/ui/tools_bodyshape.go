@@ -117,6 +117,29 @@ func (s *Shell) openBodyShapeDialog(modPath, modName string) {
 	e.loadMod(modPath)
 }
 
+func (e *bodyShapeEditor) dirty() bool {
+	return e != nil && e.mesh != nil && e.metrics.MovedVertices > 0 && !e.exporting
+}
+
+func (s *Shell) requestCloseBodyShapeDialog() {
+	e := s.tools.bodyShapeDialog
+	if !e.dirty() {
+		s.closeBodyShapeDialog()
+		return
+	}
+	s.confirms.enqueue(Confirmation{
+		Title:        T("shell.unsaved_title"),
+		Description:  T("shell.unsaved_description"),
+		ConfirmLabel: T("shell.unsaved_discard"),
+		Danger:       true,
+		OnResult: func(confirmed bool) {
+			if confirmed {
+				s.closeBodyShapeDialog()
+			}
+		},
+	})
+}
+
 func (s *Shell) closeBodyShapeDialog() {
 	if e := s.tools.bodyShapeDialog; e != nil {
 		s.tools.bodyShapeDialog = nil

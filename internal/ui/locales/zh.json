@@ -24,7 +24,13 @@
     "clear": "清除",
     "move_up": "上移",
     "move_down": "下移",
-    "loading": "正在加载…"
+    "loading": "正在加载…",
+    "retry": "重试",
+    "back": "返回",
+    "unsaved": "未保存的更改",
+    "revert": "还原",
+    "forward": "前进",
+    "refresh": "刷新"
   },
   "page": {
     "auth": {
@@ -40,7 +46,8 @@
       "copy_failed": "无法复制登录链接",
       "reopen": "在浏览器中重新打开",
       "cancel": "取消登录",
-      "expired": "登录等待已超时。请重新登录。"
+      "expired": "登录等待已超时。请重新登录。",
+      "description": "请登录您的 Nahida 账号以继续。"
     },
     "agent": {
       "title": "Nahida Agent",
@@ -217,7 +224,7 @@
       "server_rotate": "重新生成令牌",
       "server_rotate_hint": "应用这些设置并使旧令牌失效？重新连接前请更新每个客户端的 NAHIDA_MCP_TOKEN。",
       "server_token": "复制令牌",
-      "server_token_hint": "请将复制的令牌设为客户端的 NAHIDA_MCP_TOKEN 环境变量。以下配置会引用此变量。",
+      "server_token_hint": "请将复制的令牌设为客户端的 NAHIDA_MCP_TOKEN 环境变量。以下配置会使用此变量。",
       "server_copy": "复制 {{client}} 配置",
       "server_copy_failed": "无法复制到剪贴板。",
       "enabled": "已启用",
@@ -238,7 +245,28 @@
       "mcp_arguments": "参数（每行一个）",
       "mcp_working_directory": "工作目录",
       "mcp_secret_value": "密钥值",
-      "add_entry": "添加条目"
+      "add_entry": "添加条目",
+      "load_failed": "无法加载 Nahida Agent。",
+      "mcp_delete_title": "要删除此 MCP 服务器吗？",
+      "mcp_delete_description": "要从 Nahida Agent 中删除“{{name}}”吗？",
+      "open": "打开代理",
+      "open_settings": "打开代理设置",
+      "scroll_to_bottom": "跳转至最新消息",
+      "regenerate": "重新生成回复",
+      "time_now": "刚刚",
+      "time_minutes": "{{count}}分钟",
+      "time_hours": "{{count}}小时",
+      "time_days": "{{count}}天",
+      "reasoning_effort": {
+        "auto": "自动",
+        "none": "无",
+        "minimal": "极低",
+        "low": "低",
+        "medium": "中",
+        "high": "高",
+        "xhigh": "极高",
+        "max": "最高"
+      }
     },
     "root": {
       "error": {
@@ -279,7 +307,8 @@
         "completed": "无已完成的传输",
         "failed": "无失败的传输",
         "paused": "无暂停的传输",
-        "search_results": "未找到搜索结果"
+        "search_results": "未找到搜索结果",
+        "no_matches": "没有符合当前筛选条件的传输"
       },
       "item": {
         "uploading": "上传中",
@@ -333,7 +362,11 @@
           "resume": "继续",
           "open_folder": "打开文件夹",
           "more": "更多选项"
-        }
+        },
+        "view_error": "查看错误详情",
+        "cancel_confirm_title": "取消传输？",
+        "cancel_confirm_action": "取消传输",
+        "cancel_confirm_description": "要停止正在进行的“{{name}}”传输并将其从列表中移除吗？"
       }
     },
     "drive": {
@@ -749,7 +782,8 @@
         "launch-blockers": {
           "title": "启动前需要关闭设置",
           "description": "动态角色分辨率和平滑运动已开启，可能导致模组无法正常生效。请关闭两者，或在本次启动中忽略平滑运动并继续。",
-          "confirm": "关闭并启动"
+          "confirm": "关闭并启动",
+          "ignore": "忽略平滑运动并启动"
         },
         "wwmi-wounded": {
           "title": "检测到受伤效果",
@@ -1141,16 +1175,16 @@
           "toggle-mutation": {
             "0": "{{name}} 文件夹已存在",
             "1": "{{processes}} 正在使用模组文件夹或其中的文件，无法更改模组状态",
-            "1-fallback": "模组文件夹已锁定，无法更改状态，且未能确定正在使用它的程序。",
             "2": "修改模组状态失败",
+            "1-fallback": "模组文件夹已锁定，无法更改状态，且未能确定正在使用它的程序。",
             "busy": "此文件夹中的另一个模组正在切换。请在完成后重试。"
           },
           "rename-mutation": {
             "0": "{{name}} 文件夹已存在",
             "1": "{{processes}} 正在使用模组文件夹或其中的文件，无法重命名",
-            "1-fallback": "文件夹已锁定，无法重命名，且未能确定正在使用它的程序。",
             "2": "请输入有效的模组名称",
-            "3": "重命名模组失败"
+            "3": "重命名模组失败",
+            "1-fallback": "文件夹已锁定，无法重命名，且未能确定正在使用它的程序。"
           },
           "locked-description": "正在被以下进程使用：{{processes}}",
           "locked-retry": "请关闭在文件资源管理器、编辑器或其他程序中打开的模组文件夹或文件，然后重试。",
@@ -1328,7 +1362,13 @@
         "list": "列表视图",
         "grid": "网格视图"
       },
-      "sort_order": "排序顺序"
+      "sort_order": "排序顺序",
+      "no_games": "尚未添加任何游戏。",
+      "empty_folder": "此文件夹中没有模组。",
+      "no_results": "没有匹配的模组。",
+      "load_games_failed": "无法加载游戏列表。",
+      "load_folders_failed": "无法加载文件夹列表。",
+      "load_mods_failed": "无法加载模组列表。"
     },
     "gamebanana": {
       "title": "GameBanana",
@@ -1467,7 +1507,11 @@
       "narrow_window": {
         "title": "窗口过窄",
         "description": "请加宽窗口以浏览 GameBanana 内容。"
-      }
+      },
+      "preview_load_failed": "无法加载预览图。",
+      "no_preview": "无预览",
+      "icon_placeholder": "图标",
+      "preview_image_alt": "预览图片 {{index}}"
     },
     "tools": {
       "dashboard": {
@@ -1636,7 +1680,9 @@
         "crop_hint": "拖动调整位置，使用鼠标滚轮缩放",
         "delete_all": "删除全部草稿",
         "original_logic": "原始逻辑",
-        "generated_logic": "生成逻辑"
+        "generated_logic": "生成逻辑",
+        "drafts_empty": "没有已保存的草稿",
+        "handler_count": "{{count}} 个处理器"
       },
       "toggle_viewer_generator": {
         "title": "Toggle Viewer 生成器",
@@ -1914,7 +1960,8 @@
         "invalid_image": "背景图像无效或过大。",
         "pause": "暂停壁纸",
         "resume": "继续播放壁纸",
-        "cancel": "取消"
+        "cancel": "取消",
+        "empty_scene": "此场景中还没有模型。添加一个模组即可开始。"
       },
       "model_viewer": {
         "title": "模型查看器",
@@ -2073,14 +2120,15 @@
           "expression_surprised": "惊讶",
           "expression_wink": "单眼眨眼",
           "expression_closed": "闭眼",
-          "expression_blink": "眨眼"
+          "expression_blink": "眨眼",
+          "set_character": "设置角色…"
         },
         "dialog": {
           "save_preset": {
             "title": "保存为预设"
           },
           "character": {
-            "title": "设置角色…",
+            "title": "设置角色",
             "current": "当前角色：{{name}}（自动检测）",
             "download_title": "下载角色数据",
             "download_description": "已自动检测为“{{name}}”。是否从 nahida.live 下载动作和原始数据？",
@@ -2190,7 +2238,9 @@
         "title": "Fix Tool Manager",
         "presets": {
           "title": "预设列表",
-          "empty": "没有预设"
+          "empty": "没有预设",
+          "delete_title": "要删除此预设吗？",
+          "delete_description": "“{{name}}”将被永久删除。"
         },
         "builder": {
           "left": {
@@ -2202,7 +2252,10 @@
             },
             "dropToAdd": "拖放以添加",
             "search": "搜索脚本…",
-            "add": "添加到预设"
+            "add": "添加到预设",
+            "delete_title": "要删除此脚本吗？",
+            "delete_description": "“{{name}}”将从脚本库中永久删除。",
+            "script_filter": "脚本 (*.py, *.exe)"
           },
           "right": {
             "title": "预设配置",
@@ -2329,7 +2382,11 @@
           "done": "完成",
           "reverting": "恢复中",
           "cancelled": "已取消"
-        }
+        },
+        "cancel_confirm_title": "取消模组二分查找？",
+        "cancel_confirm_action": "结束排查",
+        "continue_bisect": "继续排查",
+        "cancel_confirm_description": "当前正在进行第 {{round}} 轮。取消后将还原模组状态并丢弃当前进度。"
       },
       "touch_profile": {
         "title": "触摸配置",
@@ -2462,7 +2519,19 @@
         "bone_select_placeholder": "选择骨骼…",
         "channel_select_placeholder": "选择通道…",
         "no_bones": "没有匹配的骨骼",
-        "bone_label_short": "骨骼 {{id}}"
+        "bone_label_short": "骨骼 {{id}}",
+        "channel_l_breast": "左胸",
+        "channel_r_breast": "右胸",
+        "channel_l_butt_thigh": "左臀/大腿",
+        "channel_r_butt_thigh": "右臀/大腿",
+        "channel_number": "通道 {{number}}",
+        "kind": {
+          "body": "身体",
+          "legs": "腿部",
+          "hair": "头发",
+          "accessory": "饰品",
+          "unknown": "未知"
+        }
       },
       "efmi_outline": {
         "title": "Vulkan 描边修正",
@@ -2594,7 +2663,7 @@
           "selection_range_mismatch": "帧分支未覆盖整个帧范围。",
           "resource_missing": "缺少帧资源或其文件。",
           "unbalanced_section": "节中的 if 与 endif 行不匹配。",
-          "selection_not_uniform": "各帧分支除了纹理引用外还有其他差异。",
+          "selection_not_uniform": "各帧分支除了纹理指定外还有其他差异。",
           "slot_not_texture": "帧分支更改了非纹理槽位。",
           "slot_form_unsupported": "纹理赋值必须直接指定资源名称。",
           "resource_keys_unsupported": "帧资源包含不支持的设置。",
@@ -2738,8 +2807,8 @@
           "attribute_varies": "各帧的纹理坐标或混合数据不同。",
           "attribute_count_mismatch": "属性缓冲区大小与位置缓冲区不同。",
           "position_consumed_elsewhere": "另一个节读取了位置缓冲区。",
-          "unsupported_reference": "以不支持的方式引用了帧资源。",
-          "external_reference": "另一个 INI 引用了帧资源。",
+          "unsupported_reference": "以不支持的方式使用了帧资源。",
+          "external_reference": "另一个 INI 文件使用了帧资源。",
           "vertex_count_unmatched": "顶点数行与该帧的顶点数不匹配。",
           "vertex_count_grows": "转换后的网格超出固定的顶点数。",
           "vertex_count_ambiguous": "无法确定顶点数行是否属于此网格。",
@@ -3152,7 +3221,9 @@
             "empty": "请输入令牌。",
             "invalid": "GitHub 令牌验证失败。请检查令牌后重试。",
             "saveFailed": "无法保存 GitHub 令牌。"
-          }
+          },
+          "removeConfirmTitle": "要删除 GitHub 令牌吗？",
+          "removeConfirmDescription": "已保存的 GitHub 令牌将被删除，GitHub API 请求将恢复为未认证的速率限制。"
         }
       },
       "title": "设置",
@@ -3637,7 +3708,8 @@
               "replaceCustom": "将用发布版 DLL 替换自定义 DLL。",
               "requested": "这是您选择的更新。",
               "restart": "需要重启 Desktop。"
-            }
+            },
+            "applyAndRestart": "应用并重启"
           },
           "launchUpdateModes": {
             "auto": "自动更新",
@@ -3848,7 +3920,12 @@
             "presetEffectsInstall": "安装",
             "presetEffectsInstallAndLaunch": "安装并启动",
             "presetEffectsSkipLaunch": "不安装直接启动",
-            "presetEffectsIgnoreLaunch": "忽略并启动"
+            "presetEffectsIgnoreLaunch": "忽略并启动",
+            "removeEffectConfirmTitle": "要移除此着色器包吗？",
+            "removeEffectConfirmDescription": "要移除已安装的着色器包“{{name}}”吗？之后可以重新安装。",
+            "removeSelectedConfirmTitle": "要移除所选的着色器包吗？",
+            "removeSelectedConfirmDescription": "要移除所选的 {{count}} 个着色器包吗？之后可以重新安装。",
+            "effectsRemoved": "已移除着色器包"
           },
           "enforceRenderingDescription": "将 d3dx.ini 中的 [Rendering] 选项保持为此导入器所需的值。",
           "enableHuntingDescription": "可用小键盘 0 开关捕获模式。制作模组时用于查找着色器和缓冲区的哈希。",
@@ -3994,7 +4071,33 @@
             "InterpolationCount": "帧生成倍数",
             "ratioHint": "可用倍数取决于游戏、图形 API、GPU 和帧生成提供程序。",
             "OverrideInterpolationCount": "覆盖游戏的帧生成倍数",
-            "followGameHint": "使用 DLSSG 输入时，若帧生成设为自动，则沿用游戏的倍数。请开启帧生成以应用所选倍数。"
+            "followGameHint": "使用 DLSSG 输入时，若帧生成设为自动，则沿用游戏的倍数。请开启帧生成以应用所选倍数。",
+            "saved": "已保存 OptiScaler 设置",
+            "noneDLSSG": "无 (DLSSG)"
+          },
+          "saveAndLaunch": "保存并启动",
+          "windowModes": {
+            "Windowed": "窗口",
+            "Borderless": "无边框窗口",
+            "Fullscreen": "全屏",
+            "Exclusive Fullscreen": "独占全屏"
+          },
+          "startMethods": {
+            "Native": "直接启动 (Native)",
+            "Shell": "Shell 启动 (Shell)"
+          },
+          "priorities": {
+            "Low": "低",
+            "BelowNormal": "低于正常",
+            "Normal": "正常",
+            "AboveNormal": "高于正常",
+            "High": "高",
+            "Realtime": "实时"
+          },
+          "injectModes": {
+            "Hook": "挂钩 (Hook)",
+            "Inject": "直接注入 (Inject)",
+            "Bypass": "绕过 (Bypass)"
           }
         },
         "xxmiPath": "XXMI 路径",
@@ -4311,7 +4414,10 @@
         "warning_title": "注意",
         "warning_description": "更改此处的设置可能会影响应用行为。",
         "search_placeholder": "搜索设置键…",
-        "no_results": "没有匹配的设置键。"
+        "no_results": "没有匹配的设置键。",
+        "column_key": "键",
+        "column_value": "值",
+        "column_action": "操作"
       },
       "transfer": {
         "title": "传输",
@@ -4420,11 +4526,13 @@
         },
         "keep_count": {
           "title": "保留数量",
-          "description": "保留此电脑指定数量的备份，并从服务器删除超出的旧备份。范围：1–30 个。"
+          "description": "保留此电脑指定数量的备份，并从服务器删除超出的旧备份。范围：1–30 个。",
+          "range_error": "请输入 1 到 30 之间的数字"
         },
         "device_name": {
           "title": "电脑名称",
-          "description": "在网页上显示此电脑的名称。"
+          "description": "在网页上显示此电脑的名称。",
+          "max_length_error": "设备名称最多可输入 {{max}} 个字符"
         }
       },
       "targets": {
@@ -4435,7 +4543,9 @@
         "include": "备份 {{name}}",
         "remove": "移除 {{name}}",
         "missing": "文件夹不存在",
-        "excluded": "已排除"
+        "excluded": "已排除",
+        "remove_title": "要移除此备份文件夹吗？",
+        "remove_description": "“{{name}}”将不再包含在后续备份中。磁盘上的文件夹不会被删除。"
       },
       "snapshots": {
         "title": "此电脑的备份",
@@ -4629,7 +4739,10 @@
     "setting_save_failed": "无法保存设置。",
     "setting_load_failed": "无法加载设置。",
     "settings_sections": "分区",
-    "edit": "编辑"
+    "edit": "编辑",
+    "unsaved_leave_title": "要放弃未保存的更改吗？",
+    "unsaved_leave_description": "离开此界面将丢失未保存的编辑内容。",
+    "unsaved_leave_confirm": "放弃并离开"
   },
   "gameOverlay": {
     "title": "游戏内覆盖层",
@@ -4722,7 +4835,13 @@
       "locked": "已锁定",
       "lockAction": "锁定此模组的切换项",
       "unlockAction": "解锁此模组的切换项",
-      "lockFolder": "锁定此文件夹的切换项"
+      "lockFolder": "锁定此文件夹的切换项",
+      "kind": {
+        "hold": "按住",
+        "toggle": "切换",
+        "cycle": "循环",
+        "activate": "触发"
+      }
     },
     "tools": {
       "bisectOtherGame": "正在为 {{game}} 执行模组二分查找。",
@@ -4739,6 +4858,15 @@
       "levelError": "错误",
       "fixWithAgent": "用 Agent 修复",
       "fixAllWithAgent": "用 Agent 全部修复"
+    }
+  },
+  "deeplink": {
+    "download": {
+      "ticket_unavailable_title": "无法使用下载凭据",
+      "ticket_unavailable_body": "请从网页重新发起下载。",
+      "start_failed": "无法开始下载",
+      "login_required": "需要登录",
+      "canceled": "已取消下载"
     }
   }
 }

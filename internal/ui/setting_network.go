@@ -108,6 +108,47 @@ func (net *networkSection) useProxy(proxy setting.ProxySettings) {
 	}
 }
 
+func (net *networkSection) proxyDirty(saving bool) bool {
+	if net.proxy == nil || saving {
+		return false
+	}
+	saved := *net.proxy
+	savedPort := ""
+	if saved.Port != 0 {
+		savedPort = itoa(saved.Port)
+	}
+	expectedAction := "keep"
+	if saved.ConfigurationInvalid {
+		expectedAction = "clear"
+	}
+	return net.draft.Enabled != saved.Enabled ||
+		net.draft.Type != saved.Type ||
+		net.draft.Host != saved.Host ||
+		net.port != savedPort ||
+		net.draft.Username != saved.Username ||
+		net.draft.PasswordAction != expectedAction ||
+		net.draft.Password != ""
+}
+
+func (net *networkSection) dirty(ops *networkOperations) bool {
+	return net.proxyDirty(ops.proxySaving) || !ops.tokenSaving && net.token != ""
+}
+
+func (net *networkSection) discardProxy() {
+	if net.proxy != nil {
+		net.useProxy(*net.proxy)
+		if net.proxy.ConfigurationInvalid {
+			net.draft.PasswordAction = "clear"
+		}
+	}
+	net.proxyError = ""
+}
+
+func (net *networkSection) discard() {
+	net.discardProxy()
+	net.token, net.tokenError = "", ""
+}
+
 func (s *Shell) proxySettings() *fairy.El {
 	const prefix = "page.setting.network."
 	t := kit.T()
@@ -139,6 +180,7 @@ func (s *Shell) proxySettings() *fairy.El {
 
 	saving := s.networkOperations.proxySaving
 	disabled := kit.Disabled(saving)
+	fieldsDisabled := kit.Disabled(saving || !draft.Enabled)
 	types := []kit.Item{
 		{Value: "http", Label: "HTTP"},
 		{Value: "socks5", Label: "SOCKS5"},
@@ -150,38 +192,46 @@ func (s *Shell) proxySettings() *fairy.El {
 	}
 	// Enter in any field saves, as the React form submitted.
 	submit := func(string) { s.saveProxy() }
-	passwordButtons := fairy.Row(kit.Button(T(prefix+"clearPassword"), func() {
-		draft.Password, draft.PasswordAction = "", "clear"
-	}, kit.Ghost, disabled)).Gap(8)
-	if saved.HasPassword {
-		passwordButtons.Child(kit.Button(T(prefix+"keepPassword"), func() {
-			draft.Password, draft.PasswordAction = "", "keep"
-		}, kit.Ghost, disabled))
-	}
 	password := fairy.Col(
 		networkField(T(prefix+"password"), kit.TextField(draft.Password, func(value string) {
-			draft.Password, draft.PasswordAction = value, "replace"
-		}, kit.Placeholder(passwordPlaceholder), disabled).Password().OnSubmit(submit), ""),
-		passwordButtons,
+			draft.Password, draft.PasswordAction, net.proxyError = value, "replace", ""
+		}, kit.Placeholder(passwordPlaceholder), fieldsDisabled).Password().OnSubmit(submit), ""),
 	).Gap(4)
-	if draft.PasswordAction == "clear" {
+	if saved.HasPassword || draft.Password != "" {
+		passwordButtons := fairy.Row(kit.Button(T(prefix+"clearPassword"), func() {
+			draft.Password, draft.PasswordAction, net.proxyError = "", "clear", ""
+		}, kit.Ghost, fieldsDisabled)).Gap(8)
+		if saved.HasPassword && draft.PasswordAction != "keep" {
+			passwordButtons.Child(kit.Button(T(prefix+"keepPassword"), func() {
+				draft.Password, draft.PasswordAction, net.proxyError = "", "keep", ""
+			}, kit.Ghost, fieldsDisabled))
+		}
+		password.Child(passwordButtons)
+	}
+	if draft.PasswordAction == "clear" && saved.HasPassword {
 		password.Child(fairy.Text(T(prefix + "passwordWillClear")).FontSize(12).LineHeight(16).Color(t.MutedForeground))
 	}
 
 	form.Child(
 		fairy.Row(fairy.Text(T(prefix+"enabled")).FontSize(14).LineHeight(20).Grow(1),
-			kit.Switch(draft.Enabled, func(on bool) { draft.Enabled = on }, disabled).Label(T(prefix+"enabled"))).
+			kit.Switch(draft.Enabled, func(on bool) {
+				draft.Enabled = on
+				net.proxyError = ""
+			}, disabled).Label(T(prefix+"enabled"))).
 			Align(fairy.Center),
 		networkField(T(prefix+"type"), kit.Select("settings.proxy.type", draft.Type, types,
-			func(value string) { draft.Type = value }, disabled).AlignSelf(fairy.Start), T(prefix+"dns")),
-		networkField(T(prefix+"host"), kit.TextField(draft.Host, func(value string) { draft.Host = value },
-			disabled, kit.Invalid(net.proxyError == "host")).OnSubmit(submit), ""),
+			func(value string) { draft.Type, net.proxyError = value, "" }, fieldsDisabled).AlignSelf(fairy.Start),
+			T(prefix+"dns")),
+		networkField(T(prefix+"host"), kit.TextField(draft.Host, func(value string) {
+			draft.Host, net.proxyError = value, ""
+		}, fieldsDisabled, kit.Invalid(net.proxyError == "host")).OnSubmit(submit), ""),
 		networkField(T(prefix+"port"), kit.TextField(net.port, func(value string) {
-			net.port = value
+			net.port, net.proxyError = value, ""
 			draft.Port, _ = parseInt(value)
-		}, disabled, kit.Invalid(net.proxyError == "port")).OnSubmit(submit), ""),
-		networkField(T(prefix+"username"), kit.TextField(draft.Username, func(value string) { draft.Username = value },
-			disabled, kit.Invalid(net.proxyError == "username")).OnSubmit(submit), ""),
+		}, fieldsDisabled, kit.Invalid(net.proxyError == "port")).OnSubmit(submit), ""),
+		networkField(T(prefix+"username"), kit.TextField(draft.Username, func(value string) {
+			draft.Username, net.proxyError = value, ""
+		}, fieldsDisabled, kit.Invalid(net.proxyError == "username")).OnSubmit(submit), ""),
 		password,
 	)
 	if net.proxyError != "" {
@@ -191,7 +241,14 @@ func (s *Shell) proxySettings() *fairy.El {
 	if saving {
 		label = T(prefix + "saving")
 	}
-	form.Child(kit.Button(label, s.saveProxy, disabled).AlignSelf(fairy.Start))
+	actions := fairy.Row(kit.Button(label, s.saveProxy, disabled)).Gap(8).Align(fairy.Center)
+	if net.proxyDirty(saving) {
+		actions.Child(
+			kit.Button(T("g.revert"), net.discardProxy, kit.Ghost, disabled),
+			fairy.Text(T("g.unsaved")).FontSize(12).LineHeight(16).Color(t.MutedForeground),
+		)
+	}
+	form.Child(actions)
 	return settingsGroup(T(prefix+"title"), form)
 }
 
@@ -364,7 +421,19 @@ func (s *Shell) githubTokenSettings() *fairy.El {
 	}
 	buttons := fairy.Row(kit.Button(label, func() { s.saveGitHubToken("replace") }, disabled)).Gap(8)
 	if configured {
-		buttons.Child(kit.Button(T(prefix+"remove"), func() { s.saveGitHubToken("clear") }, kit.Ghost, disabled))
+		buttons.Child(kit.Button(T(prefix+"remove"), func() {
+			s.Confirm(Confirmation{
+				Title:        T(prefix + "removeConfirmTitle"),
+				Description:  T(prefix + "removeConfirmDescription"),
+				ConfirmLabel: T(prefix + "remove"),
+				Danger:       true,
+				OnResult: func(confirmed bool) {
+					if confirmed {
+						s.saveGitHubToken("clear")
+					}
+				},
+			})
+		}, kit.Ghost, disabled))
 	}
 	form.Child(buttons)
 	return settingsGroup(T(prefix+"title"), form)

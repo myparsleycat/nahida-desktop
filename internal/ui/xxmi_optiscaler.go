@@ -48,7 +48,7 @@ func (s *Shell) leaveOptiScaler(proceed func()) bool {
 		return true
 	}
 	const prefix = "page.setting.xxmi.builtin."
-	s.Confirm(
+	s.confirms.enqueue(
 		Confirmation{
 			Title:        T(prefix + "leaveTitle"),
 			Description:  T(prefix + "leaveDescription"),
@@ -386,10 +386,27 @@ func (s *Shell) optiScalerPage() *fairy.El {
 		return xxmiBody(append(groups, settingRow(T(optiPrefix+"changed"), "", reload))...)
 	}
 	if status.value.Active == "" {
+		target := status.value.Pinned
+		if target == "" {
+			target = status.value.Latest
+		}
+		cta := reload
+		if target != "" {
+			sel := status.value.Selection
+			cta = kit.Button(T("g.download")+" "+target, func() {
+				s.xxmiAction(
+					"optiscaler-version",
+					func(ctx context.Context) error { return s.deps.OptiScaler.Install(ctx, sel) },
+					func() { s.refreshOpti(e) },
+					nil,
+				)
+			}, kit.Default, kit.Small, kit.Icon(lucide.Download), kit.Disabled(busy),
+				kit.Loading(x.busy["optiscaler-version"]))
+		}
 		return xxmiBody(
 			append(
 				groups,
-				settingRow(T(optiPrefix+"installFirst"), "", reload),
+				settingRow(T(optiPrefix+"installFirst"), "", cta),
 				s.optiPlugins(e, busy, q.value.Values, false),
 			)...)
 	}
@@ -412,7 +429,13 @@ func (s *Shell) optiScalerPage() *fairy.El {
 				path = filepath.Dir(path)
 			}
 			return s.deps.Platform.OpenPath(path)
-		}, func() { e.draft = nil; q.invalidate() }, optiError)
+		}, func() {
+			e.draft = nil
+			q.invalidate()
+			if open == "" {
+				s.toasts.Show(kit.ToastSuccess, T(optiPrefix+"saved"), "")
+			}
+		}, optiError)
 	}
 	reset := kit.Button(T(optiPrefix+"reset"), func() {
 		for i := range values {
@@ -427,7 +450,13 @@ func (s *Shell) optiScalerPage() *fairy.El {
 			e.set(field, "auto")
 		}
 	}, kit.Ghost, kit.Small, kit.Disabled(busy))
-	tools := fairy.Row(reload, reset).Gap(4).Wrap()
+	valid := true
+	for i, value := range values {
+		if value != q.value.Values[i] && !xxmi.OptiScalerField(i).Valid(value, channel) {
+			valid = false
+		}
+	}
+	tools := fairy.Row(reload, reset).Gap(4).Wrap().Align(fairy.Center)
 	for _, action := range []string{"folder", "file"} {
 		tools.Child(
 			kit.Button(
@@ -439,14 +468,19 @@ func (s *Shell) optiScalerPage() *fairy.El {
 			),
 		)
 	}
+	tools.Child(
+		fairy.Spacer(),
+		kit.Button(
+			T("g.save"),
+			func() { save("") },
+			kit.Default,
+			kit.Small,
+			kit.Disabled(busy || e.draft == nil || !valid),
+			kit.Loading(busy),
+		),
+	)
 	groups = append(groups, tools, s.optiPlugins(e, busy, values, true))
 	groups = append(groups, e.controls(values, busy)...)
-	valid := true
-	for i, value := range values {
-		if value != q.value.Values[i] && !xxmi.OptiScalerField(i).Valid(value, channel) {
-			valid = false
-		}
-	}
 	description := ""
 	if !valid {
 		description = T(optiPrefix + "invalid")
@@ -465,7 +499,29 @@ func (s *Shell) optiScalerPage() *fairy.El {
 			),
 		),
 	)
-	return xxmiBody(groups...)
+	host := fairy.Box(xxmiBody(groups...)).Grow(1).MinH(0).WFull()
+	if e.draft == nil {
+		return host
+	}
+	t := kit.T()
+	noticeText := T("page.setting.xxmi.builtin.unsavedChanges")
+	if !valid {
+		noticeText = T(optiPrefix + "invalid")
+	}
+	notice := fairy.Row(
+		fairy.Text(noticeText).FontSize(12).LineHeight(16).Grow(1),
+		kit.Button(T("g.revert"), func() { e.draft = nil }, kit.Ghost, kit.XS, kit.Disabled(busy)),
+		kit.Button(T("g.save"), func() { save("") }, kit.Default, kit.XS,
+			kit.Disabled(busy || !valid), kit.Loading(busy)),
+	).PadXY(12, 6).Gap(8).Align(fairy.Center).Radius(6).Color(t.PopoverForeground).
+		Border(1, t.Border).Shadow(0, 4, 6, -1, fairy.RGBA(0, 0, 0, 0.1)).
+		Shadow(0, 2, 4, -2, fairy.RGBA(0, 0, 0, 0.1))
+	t.Surface(notice, t.Popover)
+	host.Child(
+		fairy.Col(fairy.Col(notice).WFull().MaxW(672).PadXY(16, 0)).Left(0).Right(xxmiScrollGutter).Bottom(16).
+			Align(fairy.Center),
+	)
+	return host
 }
 
 var optiLabels = map[string]string{
@@ -490,7 +546,6 @@ var optiLabels = map[string]string{
 	"flipmeter":   "Flip Meter",
 	"mfgunlocker": "MFG Unlocker",
 	"arturs":      "Artur’s",
-	"none":        "None (DLSSG)",
 }
 
 func (e *optiScalerEditor) choice(
@@ -519,6 +574,8 @@ func (e *optiScalerEditor) choice(
 			label = T(optiPrefix + "on")
 		case "false", "nofg", "0":
 			label = T(optiPrefix + "off")
+		case "none":
+			label = T(optiPrefix + "noneDLSSG")
 		}
 		requiresPlugin := field == xxmi.OptiXeCount && (code == "4" || code == "5") || code == "mfgunlocker"
 		items = append(items, kit.Item{Value: code, Label: label, Disabled: requiresPlugin && missing})

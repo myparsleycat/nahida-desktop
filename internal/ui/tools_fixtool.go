@@ -12,6 +12,7 @@ import (
 	"github.com/myparsleycat/fairy/motion"
 
 	"nahida.live/desktop/internal/db"
+	"nahida.live/desktop/internal/platform"
 	"nahida.live/desktop/internal/tools"
 )
 
@@ -53,11 +54,20 @@ func (s *Shell) fixToolPage(cx *fairy.Cx) *fairy.El {
 		return button
 	}
 	body := fairy.Col(
-		fairy.Row(segment("presets", "Presets"), segment("builder", "Builder")).
-			H(40).Pad(6).Gap(8).Radius(14).Fill(t.Card).AlignSelf(fairy.Start).Shrink(0).Role(fairy.RoleGroup),
+		fairy.Row(
+			segment("presets", T("page.tools.fix-tool-manager.tabs.presets")),
+			segment("builder", T("page.tools.fix-tool-manager.tabs.builder")),
+		).H(40).Pad(6).Gap(8).Radius(14).Fill(t.Card).AlignSelf(fairy.Start).Shrink(0).Role(fairy.RoleGroup),
 	).Gap(8).Pad(16).WFull().Grow(1).MinH(0)
 	if f.tab == "presets" {
 		return body.Child(s.fixPresetList().Grow(1).MinH(0))
+	}
+	width, _ := cx.Size()
+	if width < 820 {
+		return body.Child(fairy.Col(
+			s.fixScriptList(cx).Basis(0).Grow(1).MinH(0),
+			s.fixPresetBuilder().Basis(0).Grow(1).MinH(0),
+		).Gap(12).Grow(1).MinH(0))
 	}
 	return body.Child(fairy.Row(
 		s.fixScriptList(cx).Basis(0).Grow(1).MinW(0),
@@ -98,9 +108,25 @@ func (s *Shell) fixPresetList() *fairy.El {
 		list.Child(fairy.Row(
 			fairy.Text(name).FontSize(14).Medium().Ellipsis().Grow(1).MinW(0).TooltipWhenTruncated(),
 			kit.IconButton(lucide.Trash, func() {
-				s.deleteFixItem("fix-tool.delete-preset", "preset:"+id, map[string]any{"preset": name}, &f.presets,
-					func(ctx context.Context) error { return s.deps.Tools.DeletePreset(ctx, id) })
-			}, kit.Destructive, kit.Loading(f.deleting["preset:"+id]), kit.Label(T("g.delete"))),
+				s.Confirm(Confirmation{
+					Title:        T("page.tools.fix-tool-manager.presets.delete_title"),
+					Description:  T("page.tools.fix-tool-manager.presets.delete_description", "name", name),
+					ConfirmLabel: T("g.delete"),
+					Danger:       true,
+					OnResult: func(confirmed bool) {
+						if confirmed {
+							s.deleteFixItem(
+								"fix-tool.delete-preset",
+								"preset:"+id,
+								map[string]any{"preset": name},
+								&f.presets,
+								func(ctx context.Context) error { return s.deps.Tools.DeletePreset(ctx, id) },
+							)
+						}
+					},
+				})
+			}, kit.Destructive, kit.Loading(f.deleting["preset:"+id]), kit.Tooltip(T("g.delete"))).
+				Label(T("g.delete")),
 		).Key("tools.fix.preset." + id).Gap(8).Align(fairy.Center).Pad(12).Radius(6).HoverFill(hoverFill(t)).
 			Animate(motion.Fast))
 	}
@@ -166,27 +192,57 @@ func (s *Shell) fixScriptList(cx *fairy.Cx) *fairy.El {
 			fixScriptIcon(script),
 			fairy.Text(script.Name).FontSize(14).Medium().Ellipsis().Grow(1).MinW(0).TooltipWhenTruncated(),
 			kit.IconButton(lucide.Plus, func() { f.picked = append(f.picked, script) },
-				kit.Label(T(prefix+"add"))),
+				kit.Tooltip(T(prefix+"add"))).Label(T(prefix+"add")),
 			kit.IconButton(lucide.Trash, func() {
-				s.deleteFixItem("fix-tool.delete-script", "script:"+script.ID, map[string]any{"script": script.Name},
-					&f.scripts, func(ctx context.Context) error { return s.deps.Tools.DeleteScript(ctx, script.ID) })
-			}, kit.Destructive, kit.Loading(f.deleting["script:"+script.ID]), kit.Label(T("g.delete"))),
+				scriptID, scriptName := script.ID, script.Name
+				s.Confirm(Confirmation{
+					Title:        T(prefix + "delete_title"),
+					Description:  T(prefix+"delete_description", "name", scriptName),
+					ConfirmLabel: T("g.delete"),
+					Danger:       true,
+					OnResult: func(confirmed bool) {
+						if confirmed {
+							s.deleteFixItem(
+								"fix-tool.delete-script",
+								"script:"+scriptID,
+								map[string]any{"script": scriptName},
+								&f.scripts,
+								func(ctx context.Context) error { return s.deps.Tools.DeleteScript(ctx, scriptID) },
+							)
+						}
+					},
+				})
+			}, kit.Destructive, kit.Loading(f.deleting["script:"+script.ID]), kit.Tooltip(T("g.delete"))).
+				Label(T("g.delete")),
 		).Key("tools.fix.script." + script.ID).Gap(8).Align(fairy.Center).Pad(12).Radius(6).HoverFill(hoverFill(t)).
 			Animate(motion.Fast))
 	}
 
-	var dropBadge []*fairy.El
+	trailing := []*fairy.El{
+		kit.Button(T("g.add"), s.pickFixScripts, kit.Ghost, kit.Small, kit.Icon(lucide.FilePlus)),
+	}
 	if cx.FileDropTarget() == fixScriptsKey {
-		dropBadge = append(dropBadge, kit.Badge(T(prefix+"dropToAdd"), kit.Icon(lucide.Upload)).Pulse(2, 0.5))
+		trailing = append(trailing, kit.Badge(T(prefix+"dropToAdd"), kit.Icon(lucide.Upload)).Pulse(2, 0.5))
 	}
 	header := fairy.Col(
-		fixPaneHeader(T(prefix+"title"), T(prefix+"description"), dropBadge...),
+		fixPaneHeader(T(prefix+"title"), T(prefix+"description"), trailing...),
 		kit.TextField(f.search, func(value string) { f.search = value }, kit.Placeholder(T(prefix+"search")),
 			kit.Icon(lucide.Search), kit.Label(T(prefix+"search"))).Key("tools.fix.search"),
 	).Gap(8).Pad(12).BorderEdges(0, 0, 1, 0, t.Border)
 	return fairy.Col(header, fairy.Col(list).Grow(1).MinH(0).ScrollY()).Key(fixScriptsKey).Radius(8).
 		OnFileDrop(func(drop fairy.FileDrop) { s.saveFixScripts(drop.Paths) }).
 		DropFill(t.Accent.Alpha(0.05)).DropBorder(t.Accent.Alpha(0.2)).Animate(motion.Bezier(0.2, 0.4, 0, 0.2, 1))
+}
+
+func (s *Shell) pickFixScripts() {
+	s.pickFile(platform.OpenDialogOptions{
+		Title: T("page.tools.fix-tool-manager.builder.left.title"),
+		Filters: []platform.FileFilter{{
+			Name:       T("page.tools.fix-tool-manager.builder.left.script_filter"),
+			Extensions: []string{"py", "exe"},
+		}},
+		Properties: []string{"openFile", "multiSelections"},
+	}, s.saveFixScripts)
 }
 
 // saveFixScripts adds the dropped .py and .exe files to the script library.
@@ -228,7 +284,7 @@ func (s *Shell) fixPresetBuilder() *fairy.El {
 			fairy.Text(script.Name).FontSize(14).Medium().Ellipsis().Grow(1).MinW(0),
 			kit.IconButton(lucide.X, func() {
 				f.picked = slices.DeleteFunc(f.picked, func(p db.ScriptBasicRow) bool { return p.ID == script.ID })
-			}, kit.Ghost, kit.Label(T(prefix+"remove"))).Color(t.Destructive),
+			}, kit.Ghost, kit.Tooltip(T(prefix+"remove"))).Label(T(prefix+"remove")).Color(t.Destructive),
 		).Key("tools.fix.picked."+script.ID).H(fixToolRowStep-8).PadXY(16, 0).Gap(12).Align(fairy.Center).
 			Radius(6).Fill(t.Muted.Alpha(0.5)).HoverFill(t.Muted).Animate(motion.Fast).Cursor(fairy.CursorMove).
 			OnDrag(func(e fairy.DragEvent) bool { s.dragFixScript(i, e); return true })

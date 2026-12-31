@@ -257,8 +257,14 @@ func (s *Shell) modHeader() *fairy.El {
 	t := kit.T()
 	m := &s.mods
 	group := m.group
-	search := kit.TextField(m.search, s.setModSearch, kit.Icon(lucide.Search), kit.InputKey("mod.search"),
+	searchField := kit.TextField(m.search, s.setModSearch, kit.Icon(lucide.Search), kit.InputKey("mod.search"),
 		kit.Placeholder(T("g.search")), kit.Label(T("g.search")), kit.OnSubmit(s.submitModSearch)).W(200)
+	search := fairy.Row(searchField).Gap(4).Align(fairy.Center)
+	if m.search != "" {
+		clearLabel := T("g.clear")
+		search.Child(kit.IconButton(lucide.X, func() { s.setModSearch("") }, kit.Small,
+			kit.Tooltip(clearLabel)).Label(clearLabel))
+	}
 
 	viewIcon, viewMode := lucide.List, T("page.mod.view.list")
 	if m.list {
@@ -290,10 +296,11 @@ func (s *Shell) modHeader() *fairy.El {
 		fixer.Label = T("page.mod.content-header.tools")
 		items = append(items, kit.MenuItem{Separator: true}, *fixer)
 	}
+	moreLabel := T("page.mod.character-sidebar.more-options")
 	more := kit.DropdownMenu(
 		"mod.content-menu",
-		kit.IconButton(lucide.Ellipsis, nil).
-			Label(T("page.mod.character-sidebar.more-options")),
+		kit.IconButton(lucide.Ellipsis, nil, kit.Tooltip(moreLabel)).
+			Label(moreLabel),
 		items,
 	)
 	title := fairy.Row(fairy.Text(group.Name).FontSize(24).LineHeight(32).SemiBold().Ellipsis().MinW(0)).
@@ -368,17 +375,51 @@ func (s *Shell) modBody(cx *fairy.Cx) *fairy.El {
 	t := kit.T()
 	m := &s.mods
 	if m.group == nil {
-		return fairy.Col(fairy.Text(T("page.mod.empty_selection")).FontSize(16).Color(t.MutedForeground)).
-			Grow(1).
-			MinH(0).
-			WFull().
-			Center()
+		switch {
+		case !m.gamesLoaded && m.gamesErr != nil:
+			return fairy.Col(
+				fairy.Text(T("page.mod.load_games_failed")).FontSize(14).LineHeight(20).Color(t.Destructive).
+					TextAlign(fairy.TextCenter),
+				kit.Button(T("g.retry"), func() { s.loadGames(true) }, kit.Ghost, kit.Icon(lucide.RefreshCw)),
+			).Grow(1).MinH(0).WFull().Center().Gap(12).Pad(16)
+		case m.gamesLoaded && len(m.games) == 0:
+			return fairy.Col(
+				fairy.Text(T("page.mod.no_games")).FontSize(16).Color(t.MutedForeground).TextAlign(fairy.TextCenter),
+				kit.Button(T("page.mod.dialog.add-game.title"), s.openAddGame, kit.Icon(lucide.Plus)),
+			).Grow(1).MinH(0).WFull().Center().Gap(12).Pad(16)
+		default:
+			return fairy.Col(fairy.Text(T("page.mod.empty_selection")).FontSize(16).Color(t.MutedForeground)).
+				Grow(1).
+				MinH(0).
+				WFull().
+				Center()
+		}
 	}
 	if m.listing == nil {
+		if m.listingErr != nil {
+			return fairy.Col(
+				fairy.Text(T("page.mod.load_mods_failed")).FontSize(14).LineHeight(20).Color(t.Destructive).
+					TextAlign(fairy.TextCenter),
+				kit.Button(T("g.retry"), func() { s.loadListing(true) }, kit.Ghost, kit.Icon(lucide.RefreshCw)),
+			).Grow(1).MinH(0).WFull().Center().Gap(12).Pad(16)
+		}
 		return s.modSkeleton()
 	}
 	s.pruneModCardShown(m.listing)
 	mods := s.filteredMods()
+	if len(mods) == 0 {
+		if m.search != "" {
+			return fairy.Col(
+				fairy.Text(T("page.mod.no_results")).FontSize(14).LineHeight(20).Color(t.MutedForeground).
+					TextAlign(fairy.TextCenter),
+				kit.Button(T("g.clear"), func() { s.setModSearch("") }, kit.Ghost, kit.Icon(lucide.X)),
+			).Grow(1).MinH(0).WFull().Center().Gap(10).Pad(16)
+		}
+		return fairy.Col(
+			fairy.Text(T("page.mod.empty_folder")).FontSize(14).LineHeight(20).Color(t.MutedForeground).
+				TextAlign(fairy.TextCenter),
+		).Grow(1).MinH(0).WFull().Center().Pad(16)
+	}
 	if m.list {
 		return fairy.Col(
 			s.modListHead(),
@@ -446,11 +487,26 @@ func (s *Shell) modBody(cx *fairy.Cx) *fairy.El {
 }
 
 func (s *Shell) modSkeleton() *fairy.El {
+	if !s.mods.list {
+		cards := fairy.Row().Wrap().Gap(modCardGap).Grow(1).MinH(0).WFull().Pad(modGridPadding)
+		for range 8 {
+			cards.Child(kit.Skeleton().Size(320, modCardHeight).Radius(4))
+		}
+		return cards
+	}
 	rows := fairy.Col().Grow(1).MinH(0).WFull().Pad(12).Gap(8)
 	for range 12 {
 		rows.Child(kit.Skeleton().H(48).WFull())
 	}
 	return rows
+}
+
+func (s *Shell) isModBusy(path string) bool {
+	m := &s.mods
+	if m.bulkBusy || m.pendingEnable[path] || s.modOperations.toggling[path] != "" {
+		return true
+	}
+	return m.group != nil && s.modOperations.exclusive[m.group.Path]
 }
 
 // modTint is the card and row colour of a mod: green when enabled, red when disabled, and yellow when enabled
@@ -487,9 +543,13 @@ func (s *Shell) modCard(info mod.ModInfo, index int) *fairy.El {
 	m := &s.mods
 	missing := missingDependencies(info)
 	hovered := m.hover == info.Path
+	busy := s.isModBusy(info.Path)
 	nte := s.isNteGame()
 
 	title := fairy.Row().Gap(4).Align(fairy.Center).Grow(1).MinW(0)
+	if busy {
+		title.Child(fairy.Spinner().Size(14, 14).Color(t.MutedForeground).Shrink(0))
+	}
 	if len(missing) > 0 {
 		title.Child(fairy.Icon(lucide.TriangleAlert).Size(16, 16).Shrink(0).Color(t.Destructive).
 			Tooltip(T("page.mod.dialog.missing-dependencies.badge") + "\n" + strings.Join(missing, ", ")))
@@ -510,9 +570,10 @@ func (s *Shell) modCard(info mod.ModInfo, index int) *fairy.El {
 			s.openAgentScope(agent.AgentScope{Type: "mod", ModPath: info.Path, ModName: info.Name})
 		}, kit.Ghost, kit.Small).Label(T("page.agent.title")).Tooltip(T("page.agent.title")))
 		if !nte && s.deps.Tools != nil {
+			toolsLabel := T("page.mod.card.mod_tools")
 			header.Child(
 				kit.DropdownMenuFunc("mod.tools:"+info.Path,
-					kit.IconButton(lucide.Wrench, nil, kit.Small).Label(T("page.mod.card.mod_tools")),
+					kit.IconButton(lucide.Wrench, nil, kit.Small, kit.Tooltip(toolsLabel)).Label(toolsLabel),
 					func() []kit.MenuItem { return s.modCardToolItems(info) }, kit.MaxWidth(208)),
 				kit.IconButton(lucide.Box, func() { s.openModelViewer(info.Path) }, kit.Small).
 					Label(T("page.mod.context-menu.open-model-viewer")).
@@ -586,6 +647,9 @@ func (s *Shell) modCard(info mod.ModInfo, index int) *fairy.El {
 			card.Child(modDownloadOverlay(snapshot, false))
 		}
 		return card
+	}
+	if busy {
+		card.Opacity(0.65).Cursor(fairy.CursorWait)
 	}
 	if picking {
 		return s.wallpaperModTile(card, info)
@@ -814,8 +878,8 @@ func (s *Shell) modPreview(info mod.ModInfo, hovered bool, shown cardPreview, in
 
 	if info.Preview != nil && isPreviewMedia(*info.Preview) && len(info.PreviewImages) > 1 {
 		step := func(icon *svg.Vector, label string, direction int) *fairy.El {
-			return kit.IconButton(icon, func() { s.stepPreview(info, direction) }, kit.Secondary, kit.Small).
-				Label(label).Radius(16)
+			return kit.IconButton(icon, func() { s.stepPreview(info, direction) }, kit.Secondary, kit.Small,
+				kit.Tooltip(label)).Label(label).Radius(16)
 		}
 		steps := fairy.Row(
 			step(lucide.ChevronLeft, T("page.mod.previous-preview"), -1),
@@ -1035,15 +1099,13 @@ func (s *Shell) modKeyTrigger(info mod.ModInfo, iniPath, section, variable, valu
 // clicked. An empty prefix shows the chips alone.
 func keyTrigger(prefix, value, placeholder string, open func()) *fairy.El {
 	t := kit.T()
-	border, fill, hover := fairy.RGBA(0, 0, 0, 0.05), fairy.RGBA(255, 255, 255, 0.3), fairy.RGBA(255, 255, 255, 0.6)
 	chipFill, chipText := fairy.RGBA(0, 0, 0, 0.06), t.Foreground.Alpha(0.75)
 	if t.Dark {
-		border, fill, hover = fairy.RGBA(255, 255, 255, 0.2), t.Foreground.Alpha(0.05), t.Foreground.Alpha(0.1)
 		chipFill, chipText = t.Muted, t.MutedForeground
 	}
-	row := fairy.Row().WFull().MinH(30).Pad(4).Gap(4).Align(fairy.Center).Radius(8).Border(1, border).Fill(fill).
-		HoverFill(hover).Animate(motion.Fast).Cursor(fairy.CursorPointer).Focusable().Role(fairy.RoleButton).
-		OnClick(open)
+	row := kit.FieldBox(fairy.Row().WFull().MinH(30).Pad(4).Gap(4).Align(fairy.Center)).
+		Radius(8).HoverFill(hoverFill(t)).Animate(motion.Fast).Cursor(fairy.CursorPointer).
+		Focusable().Role(fairy.RoleButton).OnClick(open)
 	labels := keyLabelsOf(value)
 	if len(labels) == 0 {
 		return row.Label(placeholder).Child(
@@ -1136,7 +1198,16 @@ func (s *Shell) modRow(info mod.ModInfo) *fairy.El {
 		thumb.Fill(t.Secondary).Cursor(fairy.CursorPointer).Label(T("page.mod.context-menu.open-preview-lightbox")).
 			OnClick(func() { s.openModLightbox(info) })
 	}
+	missing := missingDependencies(info)
+	busy := s.isModBusy(info.Path)
 	name := fairy.Row().Grow(1).MinW(0).PadXY(8, 0).Gap(4).Align(fairy.Center)
+	if busy {
+		name.Child(fairy.Spinner().Size(14, 14).Color(t.MutedForeground).Shrink(0))
+	}
+	if len(missing) > 0 {
+		name.Child(fairy.Icon(lucide.TriangleAlert).Size(16, 16).Shrink(0).Color(t.Destructive).
+			Tooltip(T("page.mod.dialog.missing-dependencies.badge") + "\n" + strings.Join(missing, ", ")))
+	}
 	for _, icon := range appliedToolIconsOf(info, t) {
 		name.Child(icon)
 	}
@@ -1173,6 +1244,9 @@ func (s *Shell) modRow(info mod.ModInfo) *fairy.El {
 			row.Child(modDownloadOverlay(snapshot, true).Cursor(fairy.CursorDefault))
 		}
 		return row
+	}
+	if busy {
+		row.Opacity(0.65).Cursor(fairy.CursorWait)
 	}
 	if s.tools.wallpaper.pickingMod {
 		return s.wallpaperModTile(row, info)

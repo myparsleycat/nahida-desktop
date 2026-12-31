@@ -97,6 +97,17 @@ func TestFolderParents(t *testing.T) {
 	}
 }
 
+func TestFolderRowsAfterClassificationLoad(t *testing.T) {
+	t.Parallel()
+	s := &Shell{App: &App{preferences: newSettingValues()}}
+	s.mods.characters = []mod.FolderGroup{{Name: "Robin", Path: "Robin"}}
+	s.folderRows()
+	s.mods.classifications = []mod.Classification{{ID: "game", Active: true}}
+	if rows := s.folderRows(); len(rows) != 2 || !rows[0].unassigned {
+		t.Fatalf("expected an unassigned section above Robin, got %v", rows)
+	}
+}
+
 func TestFolderRowsSearchParents(t *testing.T) {
 	character := mod.FolderGroup{Name: "Character", Path: `M:\Character`, HasManualSubGroups: true}
 	robin := mod.FolderGroup{Name: "Robin", Path: `M:\Character\Robin`, ModCount: 1}

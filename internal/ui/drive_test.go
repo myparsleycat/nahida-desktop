@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/myparsleycat/fairy/keyboard"
+
 	"nahida.live/desktop/internal/auth"
 	"nahida.live/desktop/internal/drive"
 )
@@ -116,5 +118,78 @@ func TestParseDriveListing(t *testing.T) {
 	}
 	if !listing.ancestors[0].Root || listing.ancestors[1].Root || listing.parent == nil || !listing.parent.Root {
 		t.Fatalf("ancestors = %+v, parent = %+v", listing.ancestors, listing.parent)
+	}
+}
+
+func TestDriveKeySelectsFilteredItemsAndPreservesClipboard(t *testing.T) {
+	t.Parallel()
+
+	s := &Shell{App: &App{session: &auth.Session{}, preferences: newSettingValues()}}
+	v := &s.drive.drive
+	v.listing = &driveListing{
+		content: driveItem{ID: "root", Name: "Drive", IsDir: true},
+		children: []driveItem{
+			{ID: "1", Name: "alpha.png", Image: "https://cdn/alpha.png"},
+			{ID: "2", Name: "beta.zip"},
+		},
+	}
+	v.listed = "root"
+	v.search = "alpha"
+	v.searchApplied = "alpha"
+
+	if !s.driveKey(v, keyboard.KeyEvent{Key: keyboard.KeyA, Mods: keyboard.ModCtrl}) {
+		t.Fatal("Ctrl+A was not handled")
+	}
+	if !slices.Equal(v.selected, []string{"1"}) {
+		t.Fatalf("Ctrl+A selected %q, want [1] (filtered item only)", v.selected)
+	}
+
+	if !s.driveKey(v, keyboard.KeyEvent{Key: keyboard.KeySpace}) {
+		t.Fatal("Space was not handled")
+	}
+	if s.drive.preview == nil || s.drive.preview.ID != "1" {
+		t.Fatalf("Space preview = %+v, want item 1", s.drive.preview)
+	}
+	s.drive.preview = nil
+	v.search = ""
+	clickDriveItem(v, s.driveDisplay(v), 1, 0)
+	if s.driveKey(v, keyboard.KeyEvent{Key: keyboard.KeySpace}) {
+		t.Fatal("Space was consumed for an item with no preview")
+	}
+
+	s.setDriveClipboard([]driveItem{v.listing.children[0]}, false)
+	if !s.driveKey(v, keyboard.KeyEvent{Key: keyboard.KeyEscape}) {
+		t.Fatal("Escape was not handled")
+	}
+	if len(v.selected) != 0 {
+		t.Fatalf("Escape left selection %q, want empty", v.selected)
+	}
+	if len(s.drive.clipboard.items) != 1 || s.drive.clipboard.items[0].ID != "1" {
+		t.Fatalf("Escape cleared clipboard: %+v", s.drive.clipboard.items)
+	}
+}
+
+func TestDriveRangeSelectionFollowsMovingEnd(t *testing.T) {
+	t.Parallel()
+	s := &Shell{App: &App{preferences: newSettingValues()}}
+	v := &s.drive.drive
+	v.listing = &driveListing{children: []driveItem{
+		{ID: "a", Name: "a"}, {ID: "b", Name: "b"}, {ID: "c", Name: "c"}, {ID: "d", Name: "d"},
+	}}
+	clickDriveItem(v, s.driveDisplay(v), 1, 0)
+	for _, step := range []struct {
+		key  keyboard.Key
+		want []string
+	}{
+		{keyboard.KeyDown, []string{"b", "c"}},
+		{keyboard.KeyDown, []string{"b", "c", "d"}},
+		{keyboard.KeyUp, []string{"b", "c"}},
+		{keyboard.KeyUp, []string{"b"}},
+		{keyboard.KeyUp, []string{"a", "b"}},
+	} {
+		s.driveKey(v, keyboard.KeyEvent{Key: step.key, Mods: keyboard.ModShift})
+		if !slices.Equal(v.selected, step.want) {
+			t.Fatalf("selected %v, want %v", v.selected, step.want)
+		}
 	}
 }

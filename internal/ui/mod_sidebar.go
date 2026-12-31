@@ -124,7 +124,42 @@ func (s *Shell) folderTree() folderTree {
 	}
 }
 
-func (s *Shell) folderRows() []folderRow { return s.folderTree().rows() }
+type folderRowsKey struct {
+	ver            uint64
+	classification *mod.Classification
+	search         string
+	sort           string
+	desc           bool
+	hideEmpty      bool
+	searchParents  bool
+	nameSort       string
+}
+
+func (s *Shell) folderRows() []folderRow {
+	rows, _ := s.cachedFolderRows()
+	return rows
+}
+
+func (s *Shell) cachedFolderRows() ([]folderRow, []int) {
+	m := &s.mods
+	key := folderRowsKey{
+		ver:            m.folderTreeVer,
+		classification: s.activeClassification(),
+		search:         m.sidebarSearch,
+		sort:           m.folderSort,
+		desc:           m.folderDesc,
+		hideEmpty:      m.hideEmpty,
+		searchParents:  s.folderSearchParents(),
+		nameSort:       s.nameSortPolicy(),
+	}
+	if m.folderRowsCache != nil && m.folderRowsKey == key {
+		return m.folderRowsCache, m.folderParentsCache
+	}
+	rows := s.folderTree().rows()
+	parents := folderParents(rows)
+	m.folderRowsKey, m.folderRowsCache, m.folderParentsCache = key, rows, parents
+	return rows, parents
+}
 
 // visible filters and sorts folders as the sidebar menu asks.
 func (m folderTree) visible(groups []mod.FolderGroup) []mod.FolderGroup {
@@ -305,7 +340,7 @@ func (s *Shell) modSidebar(cx *fairy.Cx) *fairy.El {
 	t := kit.T()
 	m := &s.mods
 	width := s.modSidebarWidth()
-	rows := s.folderRows()
+	rows, parents := s.cachedFolderRows()
 
 	// A folder selected other than by a click on it, such as by a download or the search, is scrolled into
 	// view once it is listed.
@@ -318,6 +353,12 @@ func (s *Shell) modSidebar(cx *fairy.Cx) *fairy.El {
 
 	var list *fairy.El
 	switch {
+	case m.charactersErr != nil && len(m.characters) == 0 && !m.charactersBusy:
+		list = fairy.Col(
+			fairy.Text(T("page.mod.load_folders_failed")).FontSize(13).LineHeight(18).Color(t.Destructive).
+				Wrap().TextAlign(fairy.TextCenter),
+			kit.Button(T("g.retry"), s.loadCharacters, kit.Ghost, kit.Small, kit.Icon(lucide.RefreshCw)),
+		).Key("mod.folders").Grow(1).MinH(0).Center().Gap(8).Pad(16)
 	case m.charactersBusy && len(m.characters) == 0 && s.folderGridLayout():
 		list = folderGridSkeleton(width)
 	case m.charactersBusy && len(m.characters) == 0:
@@ -338,7 +379,6 @@ func (s *Shell) modSidebar(cx *fairy.Cx) *fairy.El {
 			func(i int) *fairy.El { return s.folderRowView(rows[i]) },
 		).Key("mod.folders").Grow(1).MinH(0)
 		if s.folderStickyParents() {
-			parents := folderParents(rows)
 			list.StickyRows(func(i int) int { return parents[i] })
 		}
 	}
@@ -579,7 +619,10 @@ func (s *Shell) folderRowView(row folderRow) *fairy.El {
 	m := &s.mods
 	if row.section {
 		key := row.key
-		return folderSectionEl(row, func() { m.collapsed[key] = !m.collapsed[key] })
+		return folderSectionEl(row, func() {
+			m.collapsed[key] = !m.collapsed[key]
+			m.folderTreeVer++
+		})
 	}
 	g := row.group
 	item := s.folderRowEl(row, s.folderItem(row))
@@ -603,12 +646,18 @@ func (s *Shell) folderItem(row folderRow) folderItem {
 	t := kit.T()
 	m := &s.mods
 	g := row.group
+	var expand func()
+	if g.HasSubGroups || g.HasManualSubGroups || m.expanded[g.Path] || m.persistent[g.Path] {
+		path := g.Path
+		expand = func() { s.toggleExpanded(path) }
+	}
 	return folderItem{
 		selected: m.group != nil && m.group.Path == g.Path, expanded: m.expanded[g.Path],
 		preview: g.Preview,
 		onClick: func() { s.clickFolder(row) },
+		expand:  expand,
 		decorate: func(item *fairy.El) {
-			item.OnFileDrop(func(drop fairy.FileDrop) { s.dropFolderPreview(g, drop.Paths) }).
+			item.OnFileDrop(func(drop fairy.FileDrop) { s.dropOnFolder(g, drop.Paths) }).
 				DropFill(t.Accent.Alpha(0.12)).DropBorder(t.Accent)
 			if m.dropTarget == row.rowKey() {
 				item.Child(folderDropHint(g.Name))
@@ -633,8 +682,18 @@ func folderSectionEl(row folderRow, toggle func()) *fairy.El {
 		fairy.Text(name).Ellipsis().Grow(1).MinW(0),
 		fairy.Text(itoa(row.count)),
 	).H(folderSectionHeight).WFull().PadXY(8, 0).Gap(4).Align(fairy.Center).FontSize(12).SemiBold().
-		Color(t.MutedForeground).HoverColor(t.Foreground).Cursor(fairy.CursorPointer).Expanded(!row.shut).
-		OnClick(toggle)
+		Color(t.MutedForeground).HoverColor(t.Foreground).Cursor(fairy.CursorPointer).Focusable().
+		Expanded(!row.shut).OnClick(toggle)
+}
+
+func (it folderItem) expandButton() *fairy.El {
+	icon := lucide.ChevronRight
+	label := T("page.mod.character-sidebar.expand-subgroups")
+	if it.expanded {
+		icon = lucide.ChevronDown
+		label = T("page.mod.character-sidebar.collapse-subgroups")
+	}
+	return kit.IconButton(icon, it.expand, kit.Ghost, kit.XS, kit.Tooltip(label)).Label(label).Checked(it.expanded)
 }
 
 func (s *App) folderRowEl(row folderRow, it folderItem) *fairy.El {
@@ -664,18 +723,13 @@ func (s *App) folderRowEl(row folderRow, it folderItem) *fairy.El {
 	if row.depth > 0 {
 		indent = float32(row.depth*16 + 8)
 	}
-	item := fairy.Row(avatar, name, count)
+	item := fairy.Row()
 	if it.expand != nil {
-		icon := lucide.ChevronRight
-		if it.expanded {
-			icon = lucide.ChevronDown
-		}
-		item = fairy.Row(kit.IconButton(icon, it.expand, kit.Ghost, kit.XS).Label(g.Name).Checked(it.expanded),
-			avatar, name, count)
+		item.Child(it.expandButton())
 	}
-	item.Key(row.rowKey()).H(folderRowHeight).WFull().
+	item.Child(avatar, name, count).Key(row.rowKey()).H(folderRowHeight).WFull().
 		PadEdges(8, 16, 8, indent).Gap(12).Align(fairy.Center).HoverFill(hoverFill(t)).Animate(motion.Fast).
-		Cursor(fairy.CursorPointer).Selected(it.selected).Expanded(it.expanded).Label(g.Name).
+		Cursor(fairy.CursorPointer).Focusable().Selected(it.selected).Expanded(it.expanded).Label(g.Name).
 		OnClick(it.onClick)
 	if it.decorate != nil {
 		it.decorate(item)
@@ -698,8 +752,8 @@ func (s *App) folderRowEl(row folderRow, it folderItem) *fairy.El {
 	return item
 }
 
-// clickFolder follows the React sidebar: Alt toggles the row's parent open, a click on an open folder closes
-// it, Ctrl opens and selects it, and any other click selects it.
+// clickFolder selects the folder. Alt toggles its parent open, Ctrl also expands it, and the row's chevron
+// button expands or collapses its sub folders.
 func (s *Shell) clickFolder(row folderRow) {
 	m := &s.mods
 	g := row.group
@@ -709,15 +763,13 @@ func (s *Shell) clickFolder(row folderRow) {
 		s.toggleExpanded(cmp.Or(row.collapsePath, g.Path))
 		return
 	}
-	if !searching && mods&keyboard.ModCtrl == 0 && (m.persistent[g.Path] || m.expanded[g.Path]) {
-		s.toggleExpanded(g.Path)
-		return
-	}
 	if mods&keyboard.ModCtrl != 0 {
 		m.expanded[g.Path] = true
+		m.folderTreeVer++
 	}
 	if row.collapsePath != "" && searching && m.persistent[row.collapsePath] {
 		m.expanded[row.collapsePath] = true
+		m.folderTreeVer++
 	}
 	s.markDownloadPick()
 	m.scrolledFolder = g.Path
@@ -738,6 +790,7 @@ func (s *Shell) clickFolder(row folderRow) {
 func (s *Shell) toggleExpanded(path string) {
 	m := &s.mods
 	m.expanded[path] = !m.expanded[path]
+	m.folderTreeVer++
 	if m.expanded[path] {
 		return
 	}
@@ -892,6 +945,7 @@ func (s *Shell) togglePersistent(path string) {
 	} else {
 		delete(m.persistent, path)
 	}
+	m.folderTreeVer++
 	mods := s.deps.Mod
 	s.saveExpandedGroups(func(ctx context.Context) error { return mods.SetGroupExpanded(ctx, path, expanded) })
 }
@@ -949,6 +1003,7 @@ func (s *Shell) toggleFolder(g mod.FolderGroup) {
 					m.characters[i].Path, m.characters[i].IsEnabled = newPath, !m.characters[i].IsEnabled
 				}
 			}
+			m.folderTreeVer++
 			s.renameFolderPath(g.Path, newPath)
 			s.refreshFolders()
 			s.refreshFixInspections()
@@ -971,6 +1026,7 @@ func (s *Shell) setManualSubGroup(path string, enabled bool) {
 					IsEnabled: !modname.IsDisabled(parentBase(parent))})
 			}
 			clear(m.manualGroups)
+			m.folderTreeVer++
 			s.refreshFolders()
 			s.refreshListing()
 		})
@@ -989,6 +1045,16 @@ func (s *Shell) deleteFolder(g mod.FolderGroup) {
 			s.refreshFolders()
 			s.refreshFixInspections()
 		})
+}
+
+// dropOnFolder sets a single dropped preview image or video as the folder's preview, and imports dropped
+// folders or archives as mods into the folder.
+func (s *Shell) dropOnFolder(g mod.FolderGroup, paths []string) {
+	if len(paths) == 1 && isPreviewMedia(paths[0]) {
+		s.dropFolderPreview(g, paths)
+		return
+	}
+	s.dropIntoGroup(g.Path, paths)
 }
 
 // dropFolderPreview makes a dropped image or video the folder's preview, asking first when it has its own.
@@ -1085,6 +1151,7 @@ func (s *Shell) folderDraftDialog(cx *fairy.Cx) {
 				}
 				m.folderDraft = nil
 				m.expanded[parent] = true
+				m.folderTreeVer++
 				if _, ok := m.subGroups[parent]; ok {
 					s.loadSubGroups(parent, false)
 				}

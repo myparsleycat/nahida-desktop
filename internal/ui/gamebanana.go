@@ -118,6 +118,7 @@ type gameBananaScreen struct {
 	homeSearchApplied string
 	homeSearchSeq     int
 	homeSearchHint    bool
+	narrowSidebarOpen bool
 	homeSearchOrder   string
 	homeSearchPage    int
 	modsPage          int
@@ -382,6 +383,14 @@ func (s *Shell) gbLoadMorePosts() {
 		return
 	}
 	s.gbFetchPosts(g.postsKey, g.postsGen, *g.mod, len(g.posts)+1, 1)
+}
+
+func (s *Shell) gbRetryPosts() {
+	g := &s.gameBanana
+	if g.postsLoading {
+		return
+	}
+	g.postsKey, g.postsErr = "", nil
 }
 
 // gbFetchPosts loads count pages from first on. Pages from 1 replace the list; later ones append.

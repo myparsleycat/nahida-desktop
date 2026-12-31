@@ -19,13 +19,29 @@ import (
 
 const touchChannelCount = 12
 
-var touchChannelLabels = func() []string {
-	labels := []string{"L Breast", "R Breast", "L Butt/Thigh", "R Butt/Thigh"}
-	for channel := len(labels); channel < touchChannelCount; channel++ {
-		labels = append(labels, fmt.Sprintf("Ch %d", channel))
+func touchChannelLabel(channel int) string {
+	switch channel {
+	case 0:
+		return T(touchPrefix + "channel_l_breast")
+	case 1:
+		return T(touchPrefix + "channel_r_breast")
+	case 2:
+		return T(touchPrefix + "channel_l_butt_thigh")
+	case 3:
+		return T(touchPrefix + "channel_r_butt_thigh")
+	default:
+		return T(touchPrefix+"channel_number", "number", channel)
 	}
-	return labels
-}()
+}
+
+func touchKindLabel(kind string) string {
+	switch kind {
+	case "body", "legs", "hair", "accessory", "unknown":
+		return T(touchPrefix + "kind." + kind)
+	default:
+		return kind
+	}
+}
 
 func (s *Shell) touchProfileToolPage(cx *fairy.Cx) *fairy.El {
 	if s.tools.touch.key == "" {
@@ -47,12 +63,13 @@ func (s *Shell) touchProfileDialog(cx *fairy.Cx) {
 	}
 	header := fairy.Row(
 		fairy.Text(title).FontSize(16).LineHeight(24).SemiBold().Ellipsis().Grow(1).MinW(0),
-		kit.IconButton(lucide.X, s.closeTouchProfileDialog, kit.Small).Label(T("g.close")),
+		kit.IconButton(lucide.X, s.requestCloseTouchProfileDialog, kit.Small, kit.Tooltip(T("g.close"))).
+			Label(T("g.close")),
 	).Gap(8).Align(fairy.Center).Shrink(0)
 	panel := fairy.Col(header, s.touchProfileView(cx, tp)).Gap(12).Pad(12).
 		Fill(t.Background).Radius(t.RadiusXl()).Border(1, t.Border).Clip().Shadow(0, 20, 50, 0, shadowColor(t)).
 		Role(fairy.RoleDialog).Label(title)
-	showWindowDialog(cx, "mod.touch-profile", panel, s.closeTouchProfileDialog)
+	showWindowDialog(cx, "mod.touch-profile", panel, s.requestCloseTouchProfileDialog)
 }
 
 func (s *Shell) touchProfileView(cx *fairy.Cx, tp *touchProfile) *fairy.El {
@@ -77,8 +94,14 @@ func (s *Shell) touchProfileView(cx *fairy.Cx, tp *touchProfile) *fairy.El {
 						s.touchLoad(tp, value)
 					}
 				})).Grow(1).MinW(0),
-			kit.IconButton(lucide.FolderOpen, func() { s.touchSelectFolder(tp) },
-				kit.Disabled(tp.applying || tp.rollingBack)).Label(T(touchPrefix+"mod_path")),
+			kit.IconButton(
+				lucide.FolderOpen,
+				func() { s.touchSelectFolder(tp) },
+				kit.Disabled(
+					tp.applying || tp.rollingBack,
+				),
+				kit.Tooltip(T("g.browse")),
+			).Label(T(touchPrefix+"mod_path")),
 		).Gap(8)))
 	}
 	if tp.phase != touchSelect {
@@ -185,7 +208,7 @@ func (s *Shell) touchSelection(tp *touchProfile) []*fairy.El {
 			name.Child(fairy.Text("(v" + *component.VariantKey + ")").FontSize(12).Color(t.MutedForeground).Shrink(0))
 		}
 		details := fairy.Row(
-			kit.Badge(component.Kind, kit.Outline),
+			kit.Badge(touchKindLabel(component.Kind), kit.Outline),
 			kit.Badge(component.SupportGrade, kit.Outline),
 			fairy.Text(touchCount(component.VertexCount)+" v · "+touchCount(component.IndexCount)+" i"),
 		).Gap(6).Align(fairy.Center).Wrap().FontSize(12).Color(t.MutedForeground)
@@ -314,7 +337,7 @@ func (s *Shell) touchAssignmentRow(
 	}
 	channels := make([]kit.Item, touchChannelCount)
 	for channel := range touchChannelCount {
-		label := touchChannelLabels[channel]
+		label := touchChannelLabel(channel)
 		for other, a := range assignments {
 			if other != index && a.Channel != nil && *a.Channel == channel {
 				label += " (" + T(touchPrefix+"bone_label_short", "id", a.BoneID) + ")"

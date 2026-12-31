@@ -50,6 +50,30 @@ func (s *Shell) openCharacterDraft(folder mod.FolderGroup) {
 	})
 }
 
+type characterItemsKey struct {
+	game   string
+	lang   string
+	policy string
+}
+
+type cachedCharacterItems struct {
+	items      []kit.Item
+	hasOutfits bool
+}
+
+func (s *App) cachedCharacterItems(game string) ([]kit.Item, bool) {
+	key := characterItemsKey{game: game, lang: catalog.Language(), policy: s.nameSortPolicy()}
+	if cached, ok := s.characterItemsCache[key]; ok {
+		return cached.items, cached.hasOutfits
+	}
+	items, hasOutfits := characterItems(game, s.nameCompare())
+	if s.characterItemsCache == nil {
+		s.characterItemsCache = map[characterItemsKey]cachedCharacterItems{}
+	}
+	s.characterItemsCache[key] = cachedCharacterItems{items: items, hasOutfits: hasOutfits}
+	return items, hasOutfits
+}
+
 func characterItems(game string, compare func(a, b string) int) (items []kit.Item, hasOutfits bool) {
 	lang := catalog.Language()
 	characters := character.List(game)

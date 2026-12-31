@@ -206,7 +206,9 @@ func (p *liveWallpaperTool) sceneTools() *fairy.El {
 	return row
 }
 
-func (p *liveWallpaperTool) sceneKey(k keyboard.KeyEvent) bool {
+const maxWallpaperRotation = 3600
+
+func (p *liveWallpaperTool) sceneKey(s *Shell, k keyboard.KeyEvent) bool {
 	if p.editor != nil || p.modSourceOpen || p.cameraMenuOpen {
 		return false
 	}
@@ -218,12 +220,16 @@ func (p *liveWallpaperTool) sceneKey(k keyboard.KeyEvent) bool {
 		return false
 	}
 	switch {
+	case k.Is('S', keyboard.ModCtrl):
+		p.savePreset(s)
 	case k.Is(keyboard.KeyZ, keyboard.ModCtrl):
 		p.step(true)
 	case k.Is(keyboard.KeyY, keyboard.ModCtrl), k.Is(keyboard.KeyZ, keyboard.ModCtrl|keyboard.ModShift):
 		p.step(false)
 	case p.preset.Scene.NeedsConversion():
 		return false
+	case k.Is(keyboard.KeyDelete, 0) && len(p.selection) > 0:
+		p.deleteSelectedModels()
 	case k.Is('W', 0):
 		p.transformMode = wallpaperTranslate
 	case k.Is('E', 0):
@@ -529,34 +535,42 @@ func (p *liveWallpaperTool) transformFields(s *Shell, index int) *fairy.El {
 		if *draft != nil {
 			text = **draft
 		}
-		commit := func() {
+		commit := func() bool {
 			if *draft == nil {
-				return
+				return true
 			}
 			input := strings.TrimSpace(**draft)
 			*draft = nil
-			if input == display || p.busy || p.drag != nil || scene.NeedsConversion() || index >= len(scene.Layers) {
-				return
+			if p.busy || p.drag != nil || scene.NeedsConversion() || index >= len(scene.Layers) {
+				return false
+			}
+			if input == display {
+				return true
 			}
 			next, err := strconv.ParseFloat(input, 64)
 			if err != nil || !(next >= lo && next <= hi) {
 				showWallpaperNumberRange(s, name, lo, hi)
-				return
+				return false
 			}
 			if next != value {
 				p.remember()
 				change(&scene.Layers[index], next)
 			}
+			return true
 		}
 		return kit.TextField(text, func(text string) { *draft = &text }, kit.Small, kit.InputKey(key), kit.Label(name),
-			kit.Disabled(p.busy || p.drag != nil)).OnBlur(commit).OnSubmit(func(string) { commit() }).
+			kit.Disabled(p.busy || p.drag != nil)).OnBlur(func() { commit() }).OnSubmit(func(string) { commit() }).
+			OnKey(func(k keyboard.KeyEvent) bool {
+				// Let a valid edit reach the window's save shortcut.
+				return k.Is('S', keyboard.ModCtrl) && !k.Repeat && !commit()
+			}).
 			Grow(1).MinW(0)
 	}
 	position, rotation := T(wallpaperText+"position"), T(wallpaperText+"rotation")
 	fields := fairy.Col(fairy.Row(
 		fairy.Box().W(12),
 		fairy.Text(position).FontSize(12).Grow(1).MinW(0),
-		fairy.Text(rotation).FontSize(12).Grow(1).MinW(0),
+		fairy.Text(rotation+" (°)").FontSize(12).Grow(1).MinW(0),
 	).Gap(4)).Gap(4)
 	for axis, unit := range [...]string{"X", "Y", "Z"} {
 		fields.Child(fairy.Row(
@@ -571,10 +585,10 @@ func (p *liveWallpaperTool) transformFields(s *Shell, index int) *fairy.El {
 			),
 			field(
 				"rotation."+unit,
-				rotation+" "+unit,
+				rotation+" "+unit+" (°)",
 				layer.Rotation[axis],
-				-maxWallpaperPosition,
-				maxWallpaperPosition,
+				-maxWallpaperRotation,
+				maxWallpaperRotation,
 				func(l *WallpaperLayer, n float64) { l.Rotation[axis] = n },
 			),
 		).Gap(4).Align(fairy.Center))

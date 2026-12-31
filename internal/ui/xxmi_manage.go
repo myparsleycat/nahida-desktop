@@ -573,8 +573,8 @@ func (s *Shell) builtinPackages() []*fairy.El {
 			s.toasts.Show(kit.ToastSuccess, T(prefix+"pruned", "count", len(removed)), "")
 		}, func(err error) string {
 			s.refreshXXMI()
-			if err.Error() == "XXMI_BUSY" {
-				return T("page.setting.xxmi.fn.installImporterPackage.errors.XXMI_BUSY")
+			if strings.Contains(err.Error(), "XXMI_BUSY") {
+				return T("page.setting.xxmi.builtin.resetBusy")
 			}
 			return ""
 		})
@@ -1055,9 +1055,21 @@ func (s *Shell) externalLauncherSection() *fairy.El {
 		path = *e.path
 	}
 
+	browse := T("page.setting.xxmi.builtin.browse")
+	pathLabel := T("page.setting.xxmi.xxmiPath")
 	pathRow := fairy.Row(
-		kit.TextField(path, func(value string) { e.path = &value }, kit.Label(T("page.setting.xxmi.xxmiPath"))).
+		kit.TextField(path, func(value string) { e.path = &value }, kit.Label(pathLabel)).
 			Key("xxmi.external-path").Grow(1).MinW(0),
+		kit.IconButton(lucide.FolderOpen, func() {
+			s.pickFile(
+				platform.OpenDialogOptions{Title: pathLabel, DefaultPath: path, Properties: []string{"openDirectory"}},
+				func(paths []string) {
+					picked := paths[0]
+					e.path = &picked
+					e.autoScanned = false
+				},
+			)
+		}, kit.Ghost, kit.Tooltip(browse)).Label(browse),
 		kit.Button(T("page.setting.xxmi.autoScan"), s.findXXMIPath, kit.Ghost, kit.Loading(x.busy["find-path"])),
 		kit.Button(T("g.save"), func() { s.saveXXMIPath(path) }, kit.Disabled(path == "" || path == saved),
 			kit.Loading(x.busy["save-path"])),
@@ -1349,11 +1361,11 @@ func (s *Shell) externalImporters(data xxmi.Data) *fairy.El {
 				}
 			})
 		}
-		toggle := kit.MenuItem{Label: T(prefix + "disableImporter"), Icon: lucide.EyeOff, Disabled: anyStarting}
+		toggleLabel, toggleIcon := T(prefix+"disableImporter"), lucide.EyeOff
 		if !enabled {
-			toggle.Label, toggle.Icon = T(prefix+"enableImporter"), lucide.Eye
+			toggleLabel, toggleIcon = T(prefix+"enableImporter"), lucide.Eye
 		}
-		toggle.OnClick = func() {
+		toggleAction := func() {
 			s.xxmiAction("toggle-importer:"+key, func(ctx context.Context) error {
 				return s.deps.XXMI.SetExternalImporterEnabled(ctx, key, !enabled)
 			}, func() {
@@ -1364,6 +1376,9 @@ func (s *Shell) externalImporters(data xxmi.Data) *fairy.El {
 				}
 			}, nil)
 		}
+		toggle := kit.MenuItem{Label: toggleLabel, Icon: toggleIcon, Disabled: anyStarting, OnClick: toggleAction}
+		tile.Child(kit.IconButton(toggleIcon, toggleAction, kit.XS, kit.Disabled(anyStarting),
+			kit.Tooltip(toggleLabel)).Label(toggleLabel))
 		grid.Child(
 			kit.ContextMenu("xxmi.tile-menu:"+key, tile, func() []kit.MenuItem { return []kit.MenuItem{toggle} }),
 		)

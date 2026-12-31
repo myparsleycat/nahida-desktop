@@ -172,7 +172,7 @@ func videoEncoderProgress(run *videoTextureRun) *fairy.El {
 	if p.Stage == "download" {
 		status = kit.LatticeDownloading
 		if p.Total > 0 {
-			label += " ·· " + formatSize(p.Done) + " / " + formatSize(p.Total)
+			label += " · " + formatSize(p.Done) + " / " + formatSize(p.Total)
 		}
 	}
 	var frac float64

@@ -1067,7 +1067,7 @@ func (v *ModelViewer) animationLane(t kit.Theme, track viewerTrack, width float3
 	full := width >= viewerAnimationBarFullWidth
 	lane := fairy.Row(
 		kit.IconButton(icon, func() { v.setTrackPlaying(track, !p.playing) }, kit.Small,
-			kit.Disabled(still)).Label(label),
+			kit.Disabled(still), kit.Tooltip(label)).Label(label),
 		v.animationClipPicker(t, track, clip, paired && full),
 	).Key("model-viewer.animation-lane." + track.key()).Gap(2).Align(fairy.Center).H(viewerAnimationBarHeight)
 	if full {

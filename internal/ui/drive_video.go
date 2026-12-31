@@ -46,6 +46,28 @@ func (f *driveVideoFiles) cancelAll() {
 	}
 }
 
+func (f *driveVideoFiles) clearFailed() {
+	clear(f.failed)
+}
+
+func (s *Shell) noteFailedDriveImage(src string) {
+	if src == "" {
+		return
+	}
+	if s.drive.failedImages == nil {
+		s.drive.failedImages = map[string]bool{}
+	}
+	s.drive.failedImages[src] = true
+}
+
+func (s *Shell) retryFailedDriveMedia() {
+	s.drive.videos.clearFailed()
+	for src := range s.drive.failedImages {
+		fairy.Images.Forget("drive:" + src)
+	}
+	clear(s.drive.failedImages)
+}
+
 // driveVideoPath returns the cached file of the preview video at src, or "" while it downloads or after it
 // failed.
 func (s *Shell) driveVideoPath(src string) string {

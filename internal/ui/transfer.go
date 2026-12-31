@@ -187,7 +187,7 @@ func (s *Shell) transferPage(cx *fairy.Cx) *fairy.El {
 	if ts.errorText != nil {
 		kit.ShowDialog(cx, kit.DialogProps{
 			Title:   T("page.transfer.item.failed"),
-			Body:    fairy.Text(*ts.errorText).LineHeight(20),
+			Body:    fairy.Text(*ts.errorText).LineHeight(20).Selectable(),
 			Actions: []*fairy.El{kit.Button(T("g.close"), func() { ts.errorText = nil }, kit.Ghost)},
 			OnClose: func() { ts.errorText = nil },
 			Key:     "transfer.error",
@@ -307,7 +307,8 @@ func (s *Shell) transferToolbar(windowWidth float32) *fairy.El {
 		top,
 		fairy.Row(
 			kit.TextField(ts.search, func(value string) { ts.search = value }, kit.Icon(lucide.Search),
-				kit.Placeholder(T("g.search")), kit.Label(T("g.search"))).Grow(1).MinW(0),
+				kit.InputKey("transfer.search"), kit.Placeholder(T("g.search")), kit.Label(T("g.search"))).
+				Grow(1).MinW(0),
 			kit.DropdownMenu("transfer.filter", filterButton, menu, kit.Width(192), kit.AlignEnd),
 		).Gap(8).Align(fairy.Center),
 	).Gap(16)
@@ -375,6 +376,19 @@ func (s *Shell) transferEmpty() *fairy.El {
 	case "downloads":
 		icon = lucide.ArrowDownToLine
 	}
+	ts := &s.transfers
+	filtered := strings.TrimSpace(ts.search) != "" || len(ts.statuses) > 0
+	if filtered && len(ts.items) > 0 {
+		return fairy.Col(
+			fairy.Box(fairy.Icon(lucide.Search).Size(24, 24)).Size(48, 48).Center().Radius(999).Fill(t.Secondary).
+				Color(t.MutedForeground),
+			fairy.Text(T("page.transfer.empty_state.no_matches")).FontSize(14).LineHeight(20).Medium(),
+			kit.Button(T("g.clear"), func() {
+				ts.search = ""
+				ts.statuses = nil
+			}, kit.Ghost, kit.Small, kit.Icon(lucide.X)),
+		).WFull().PadXY(0, 48).Gap(12).Align(fairy.Center).Radius(t.RadiusLg()).Border(1, t.Border).BorderDashed()
+	}
 	return fairy.Col(
 		fairy.Box(fairy.Icon(icon).Size(24, 24)).Size(48, 48).Center().Radius(999).Fill(t.Secondary).
 			Color(t.MutedForeground),
@@ -428,7 +442,14 @@ func (s *Shell) transferRow(item transfer.Snapshot) *fairy.El {
 		Shrink(0)
 	if status == transferFailed {
 		message := s.transferError(item)
-		statusLabel.Cursor(fairy.CursorPointer).Focusable().OnClick(func() { s.transfers.errorText = &message })
+		tip := T("page.transfer.item.view_error")
+		statusLabel = fairy.Row(
+			fairy.Icon(lucide.CircleAlert).Size(12, 12).Shrink(0),
+			fairy.Text(statusText).FontSize(12).LineHeight(16).Medium().NoWrap(),
+		).Gap(4).PadXY(6, 2).Radius(4).Align(fairy.Center).Color(t.Destructive).
+			HoverFill(t.Destructive.Alpha(0.1)).Animate(motion.Fast).Cursor(fairy.CursorPointer).Focusable().
+			Role(fairy.RoleButton).Label(tip).Tooltip(tip).Shrink(0).
+			OnClick(func() { s.transfers.errorText = &message })
 	}
 
 	meta := fairy.Row().Gap(8).Align(fairy.Center).MinW(0).Clip()
@@ -579,7 +600,26 @@ func (s *Shell) transferActions(item transfer.Snapshot, status string) *fairy.El
 	pause := func() { s.transferAction("pause", pid, func() error { return service.Pause(pid) }) }
 	resume := func() { s.transferAction("resume", pid, func() error { return service.Resume(pid) }) }
 	retry := func() { s.transferAction("retry", pid, func() error { return service.Retry(pid) }) }
-	cancel := func() { s.transferAction("cancel", pid, func() error { return service.Cancel(pid) }) }
+	cancelNow := func() { s.transferAction("cancel", pid, func() error { return service.Cancel(pid) }) }
+	confirmCancel := func() {
+		if completed || failed {
+			cancelNow()
+			return
+		}
+		name := item.Name
+		s.Confirm(Confirmation{
+			Title:        T("page.transfer.item.cancel_confirm_title"),
+			Description:  T("page.transfer.item.cancel_confirm_description", "name", name),
+			ConfirmLabel: T("page.transfer.item.cancel_confirm_action"),
+			CancelLabel:  T("g.back"),
+			Danger:       true,
+			OnResult: func(confirmed bool) {
+				if confirmed {
+					cancelNow()
+				}
+			},
+		})
+	}
 
 	row := fairy.Row().Gap(4).Align(fairy.Center).Shrink(0)
 	switch status {
@@ -589,7 +629,7 @@ func (s *Shell) transferActions(item transfer.Snapshot, status string) *fairy.El
 		row.Child(button(lucide.Pause, T("page.transfer.item.action.pause"), pause))
 	}
 	if failed && canRetry {
-		row.Child(button(lucide.Play, T("page.transfer.item.dropdown_menu.retry"), retry))
+		row.Child(button(lucide.RotateCw, T("page.transfer.item.dropdown_menu.retry"), retry))
 	}
 	if item.Type == "download" && completed && item.Path != "" {
 		path := item.Path
@@ -597,21 +637,25 @@ func (s *Shell) transferActions(item transfer.Snapshot, status string) *fairy.El
 	}
 
 	var menu []kit.MenuItem
-	if !completed && !failed {
-		menu = append(menu, kit.MenuItem{Label: T("page.transfer.item.dropdown_menu.cancel"), OnClick: cancel})
-	}
-	if failed && canRetry {
-		menu = append(menu, kit.MenuItem{Label: T("page.transfer.item.dropdown_menu.retry"), OnClick: retry})
-	}
 	if !failed && item.FailedFiles > 0 && canRetry {
 		menu = append(
 			menu,
-			kit.MenuItem{Label: T("page.transfer.item.dropdown_menu.retry_failed_files"), OnClick: retry},
+			kit.MenuItem{
+				Label:   T("page.transfer.item.dropdown_menu.retry_failed_files"),
+				Icon:    lucide.RotateCw,
+				OnClick: retry,
+			},
+		)
+	}
+	if len(menu) > 0 {
+		row.Child(
+			kit.DropdownMenu("transfer.menu:"+pid, button(lucide.Ellipsis, T("page.transfer.item.action.more"), nil),
+				menu, kit.AlignEnd),
 		)
 	}
 	removeLabel := T("page.transfer.item.dropdown_menu.remove_from_transfer")
-	menu = append(menu, kit.MenuItem{Label: removeLabel, OnClick: cancel})
-	row.Child(kit.DropdownMenu("transfer.menu:"+pid, button(lucide.Ellipsis, T("page.transfer.item.action.more"), nil),
-		menu, kit.AlignEnd))
-	return row.Child(button(lucide.X, removeLabel, cancel).HoverColor(t.Destructive))
+	if !completed && !failed {
+		removeLabel = T("page.transfer.item.dropdown_menu.cancel")
+	}
+	return row.Child(button(lucide.X, removeLabel, confirmCancel).HoverColor(t.Destructive))
 }

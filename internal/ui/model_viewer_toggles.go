@@ -463,7 +463,7 @@ func (v *ModelViewer) listControl(t kit.Theme, variable modelviewer.ModelViewerV
 			v.clearPreview()
 		}
 	})).WFull()
-	label := fairy.Text(variable.Label).FontSize(14).LineHeight(20).Medium().Ellipsis()
+	label := fairy.Text(variable.Label).FontSize(14).LineHeight(20).Medium().Ellipsis().TooltipWhenTruncated()
 	accent := t.Primary.Alpha(0.4)
 	if variable.NoPreview {
 		label.Color(t.MutedForeground)
@@ -490,6 +490,7 @@ func (v *ModelViewer) sliderControl(t kit.Theme, variable modelviewer.ModelViewe
 				LineHeight(20).
 				Medium().
 				Ellipsis().
+				TooltipWhenTruncated().
 				Grow(1).
 				MinW(0),
 			fairy.Text(formatViewerNumber(value)).FontSize(12).LineHeight(16).Color(t.MutedForeground).Shrink(0),
@@ -711,7 +712,7 @@ func (v *ModelViewer) sideSplit(t kit.Theme, viewport *fairy.El, windowWidth flo
 		grip = fairy.Box().Size(4, 32).Radius(2).Fill(t.Border)
 	}
 	splitter := fairy.Box(grip).Key("model-viewer.splitter").W(12).HFull().Shrink(0).Center().
-		Cursor(fairy.CursorResizeEW).Role(fairy.RoleSeparator).Label(title).Focusable().
+		Cursor(fairy.CursorResizeEW).Role(fairy.RoleSeparator).Label(title).Tooltip(title).Focusable().
 		OnClick(func() { v.sideClosed = !v.sideClosed }).
 		OnDrag(func(d fairy.DragEvent) bool {
 			if d.Phase == fairy.DragStart {

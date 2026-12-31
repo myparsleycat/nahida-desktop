@@ -30,6 +30,7 @@ var feedbackErrorCodes = []string{
 }
 
 type feedbackSection struct {
+	generation   uint64
 	started      bool
 	rules        *feedback.Rules
 	rulesLoading bool
@@ -38,6 +39,19 @@ type feedbackSection struct {
 	body         string
 	includeLog   bool
 	attachments  []feedback.Attachment
+}
+
+func (f *feedbackSection) dirty(uploading bool) bool {
+	return !uploading && (strings.TrimSpace(f.body) != "" || len(f.attachments) > 0)
+}
+
+func (f *feedbackSection) discard() {
+	f.generation++
+	f.body = ""
+	f.attachments = nil
+	if f.started {
+		f.category, f.includeLog = feedbackCategories[0], true
+	}
 }
 
 type feedbackUpload struct {
@@ -163,7 +177,13 @@ func (s *Shell) feedbackSettings() *fairy.El {
 		fairy.Row(label(T(prefix+"attachments.label")), fairy.Spacer(),
 			counter(mediaSize, rules != nil && mediaBytes > rules.MaxMediaBytes)).Align(fairy.End),
 		fairy.Text(T(prefix+"attachments.description")).FontSize(12).LineHeight(16).Color(t.MutedForeground),
-	).Gap(8)
+	).Gap(8).Radius(t.RadiusMd()).Pad(4)
+	if !sending && rules != nil {
+		attachments.OnFileDrop(func(drop fairy.FileDrop) {
+			paths := slices.Clone(drop.Paths)
+			s.addFeedbackPaths(func() ([]string, error) { return paths, nil })
+		}).DropFill(t.Accent.Alpha(0.08)).DropBorder(t.Accent)
+	}
 	if len(f.attachments) > 0 {
 		list := fairy.Col().Gap(4).Role(fairy.RoleList)
 		for _, item := range f.attachments {
@@ -171,9 +191,17 @@ func (s *Shell) feedbackSettings() *fairy.El {
 		}
 		attachments.Child(list)
 	}
-	modNote := T(prefix + "attachments.mod_login_required")
-	if s.signedIn() {
-		modNote = T(prefix + "attachments.mod_description")
+	modNoteRow := fairy.Row(
+		fairy.Text(func() string {
+			if s.signedIn() {
+				return T(prefix + "attachments.mod_description")
+			}
+			return T(prefix + "attachments.mod_login_required")
+		}()).FontSize(12).LineHeight(16).Color(t.MutedForeground).Wrap().Grow(1).MinW(0),
+	).Gap(8).Align(fairy.Center)
+	if !s.signedIn() {
+		modNoteRow.Child(kit.Button(T("page.setting.acc.not_logged_in.login"), s.startLogin, kit.Ghost, kit.XS,
+			kit.Loading(s.login.busy), kit.Disabled(s.login.busy || sending)))
 	}
 	attachments.Child(
 		fairy.Row(
@@ -182,7 +210,7 @@ func (s *Shell) feedbackSettings() *fairy.El {
 			kit.Button(T(prefix+"attachments.add_mod"), func() { s.addFeedbackPaths(s.pickFeedbackMod) },
 				kit.Ghost, kit.Small, kit.Icon(lucide.FolderPlus), kit.Disabled(sending || !s.signedIn())),
 		).Wrap().Gap(8),
-		fairy.Text(modNote).FontSize(12).LineHeight(16).Color(t.MutedForeground),
+		modNoteRow,
 	)
 
 	form := fairy.Col(
@@ -266,7 +294,7 @@ func (s *Shell) feedbackAttachment(item feedback.Attachment, sending bool) *fair
 		fairy.Text(size).FontSize(12).LineHeight(16).Color(t.MutedForeground).Shrink(0),
 		kit.IconButton(lucide.X, func() {
 			f.attachments = slices.DeleteFunc(f.attachments, func(a feedback.Attachment) bool { return a.Path == path })
-		}, kit.Ghost, kit.XS, kit.Disabled(sending), kit.Label(T(prefix+"remove"))),
+		}, kit.Ghost, kit.XS, kit.Disabled(sending), kit.Tooltip(T(prefix+"remove"))).Label(T(prefix+"remove")),
 	).Key("feedback.attachment."+item.Path).Gap(8).Align(fairy.Center).PadXY(10, 6).Radius(6).
 		Fill(t.Muted.Alpha(0.5))
 }
@@ -328,7 +356,7 @@ func (s *Shell) pickFeedbackMod() ([]string, error) {
 
 // addFeedbackPaths attaches what pick returns, leaving out unsupported and empty files with a toast each.
 func (s *Shell) addFeedbackPaths(pick func() ([]string, error)) {
-	const prefix = "page.setting.feedback.error."
+	generation := s.settings.feedback.generation
 	go func() {
 		paths, err := pick()
 		var described []feedback.Attachment
@@ -339,44 +367,54 @@ func (s *Shell) addFeedbackPaths(pick func() ([]string, error)) {
 			err = infra.ReportError(s.deps.Log, err, "Feedback.Describe", infra.Diagnostic{
 				Operation: "feedback.attach", Fields: map[string]any{"paths": paths},
 			})
-			s.toasts.Show(kit.ToastError, err.Error(), "")
-			return
 		}
-		var unsupported, empty []string
-		var accepted []feedback.Attachment
-		for _, item := range described {
-			switch {
-			case item.Kind == feedback.KindUnsupported:
-				unsupported = append(unsupported, item.Name)
-			case item.Kind != feedback.KindMod && item.Size == 0:
-				// An empty file has no bytes to sign an upload for.
-				empty = append(empty, item.Name)
-			default:
-				accepted = append(accepted, item)
-			}
-		}
-		if len(unsupported) > 0 {
-			s.toasts.Show(
-				kit.ToastError,
-				T(prefix+"FEEDBACK_UNSUPPORTED_FILE", "name", strings.Join(unsupported, ", ")),
-				"",
-			)
-		}
-		if len(empty) > 0 {
-			s.toasts.Show(kit.ToastError, T(prefix+"empty_file", "name", strings.Join(empty, ", ")), "")
-		}
-		fairy.Go(func() {
-			f := &s.settings.feedback
-			for _, item := range accepted {
-				if !slices.ContainsFunc(
-					f.attachments,
-					func(a feedback.Attachment) bool { return a.Path == item.Path },
-				) {
-					f.attachments = append(f.attachments, item)
-				}
-			}
-		})
+		fairy.Go(func() { s.attachFeedbackFiles(generation, described, err) })
 	}()
+}
+
+func (s *Shell) attachFeedbackFiles(generation uint64, items []feedback.Attachment, err error) {
+	f := &s.settings.feedback
+	if generation != f.generation {
+		return
+	}
+	if err != nil {
+		s.toasts.Show(kit.ToastError, err.Error(), "")
+		return
+	}
+	const prefix = "page.setting.feedback.error."
+	var unsupported, empty []string
+	blockedMod := false
+	for _, item := range items {
+		switch {
+		case item.Kind == feedback.KindUnsupported:
+			unsupported = append(unsupported, item.Name)
+			continue
+		case item.Kind != feedback.KindMod && item.Size == 0:
+			empty = append(empty, item.Name)
+			continue
+		case item.Kind == feedback.KindMod && !s.signedIn():
+			blockedMod = true
+			continue
+		}
+		if !slices.ContainsFunc(f.attachments, func(a feedback.Attachment) bool {
+			return platform.SamePathFold(a.Path, item.Path)
+		}) {
+			f.attachments = append(f.attachments, item)
+		}
+	}
+	if len(unsupported) > 0 {
+		s.toasts.Show(
+			kit.ToastError,
+			T(prefix+"FEEDBACK_UNSUPPORTED_FILE", "name", strings.Join(unsupported, ", ")),
+			"",
+		)
+	}
+	if len(empty) > 0 {
+		s.toasts.Show(kit.ToastError, T(prefix+"empty_file", "name", strings.Join(empty, ", ")), "")
+	}
+	if blockedMod {
+		s.toasts.Show(kit.ToastError, T("page.setting.feedback.attachments.mod_login_required"), "")
+	}
 }
 
 func (s *Shell) submitFeedback() {
@@ -395,6 +433,10 @@ func (s *Shell) submitFeedback() {
 	}
 	for _, item := range f.attachments {
 		if item.Kind == feedback.KindMod {
+			if !s.signedIn() {
+				s.toasts.Show(kit.ToastError, T("page.setting.feedback.attachments.mod_login_required"), "")
+				return
+			}
 			request.ModDirs = append(request.ModDirs, feedback.ModDir{Path: item.Path})
 		} else {
 			request.Files = append(request.Files, item.Path)
@@ -403,7 +445,9 @@ func (s *Shell) submitFeedback() {
 	app, windowCtx := s.App, s.ctx
 	app.submitReport(request, rules, nil, func(error) {
 		if main := app.main; main != nil && main.ctx == windowCtx {
-			main.settings.feedback.body, main.settings.feedback.attachments = "", nil
+			f := &main.settings.feedback
+			f.generation++
+			f.body, f.attachments = "", nil
 		}
 	})
 }

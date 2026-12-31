@@ -17,6 +17,7 @@ import (
 
 	"github.com/myparsleycat/fairy"
 	"github.com/myparsleycat/fairy/clipboard"
+	"github.com/myparsleycat/fairy/keyboard"
 	"github.com/myparsleycat/fairy/kit"
 
 	"nahida.live/desktop/internal/agent"
@@ -42,6 +43,7 @@ var agentImageTypes = map[string]string{
 type agentScreen struct {
 	active   bool
 	loading  bool
+	loadErr  error
 	sessions []agent.AgentSessionSummary
 	shown    string
 	// requested and requestScope name what enterAgent opens next: a conversation, or the latest of a scope.
@@ -52,6 +54,8 @@ type agentScreen struct {
 	snapshot      *agent.AgentSessionSnapshot
 	live          []agentEntry
 	runID         string
+	sending       bool
+	cancelling    bool
 	latest        map[string]int64
 	// ended holds the runs whose terminal event arrived, so a late Send result does not revive one.
 	ended map[string]bool
@@ -69,9 +73,10 @@ type agentScreen struct {
 	rename      *agentRename
 	share       *agentShare
 	// expanded holds the disclosure state of reasoning and tool entries the user toggled, by entry key.
-	expanded  map[string]bool
-	copied    string
-	meterOpen bool
+	expanded   map[string]bool
+	copied     string
+	meterOpen  bool
+	scrolledUp bool
 }
 
 type agentDraft struct {
@@ -160,20 +165,20 @@ func (s *Shell) agentEvent(update agent.AgentStreamEvent) {
 		}
 	case agentApprovalEvent(update.Type):
 		if update.Type == "approval-requested" {
-			a.runID = ""
+			a.runID, a.cancelling = "", false
 		}
 		s.openAgentSnapshot(update.SessionID)
 	case update.Type == "status" || update.Type == "error":
 		status := agentPayloadString(update.Payload, "status")
 		if update.Type == "status" && status == "running" {
-			a.runID = update.RunID
+			a.runID, a.cancelling = update.RunID, false
 		}
 		if update.Type == "error" || status == "completed" || status == "cancelled" {
 			if a.ended == nil {
 				a.ended = map[string]bool{}
 			}
 			a.ended[update.RunID] = true
-			a.runID, a.live = "", nil
+			a.runID, a.cancelling, a.live = "", false, nil
 			s.openAgentSnapshot(update.SessionID)
 			s.refreshAgentSessions()
 		}
@@ -218,7 +223,7 @@ func (s *Shell) agentFailed(err error) {
 // the latest one of the requested scope, the one shown before, or the latest global one.
 func (s *Shell) enterAgent() {
 	a := &s.agent
-	a.active, a.loading = true, true
+	a.active, a.loading, a.loadErr = true, true, nil
 	requested, scope, prompt := a.requested, a.requestScope, a.requestPrompt
 	if requested == "" && scope == nil {
 		requested = a.shown
@@ -255,6 +260,10 @@ func (s *Shell) enterAgent() {
 	}, func(result opened, err error) {
 		if err != nil {
 			a.loading = false
+			if generation == a.generation {
+				a.loadErr = err
+				a.requested, a.requestScope, a.requestPrompt = requested, scope, prompt
+			}
 			s.agentFailed(err)
 			return
 		}
@@ -310,7 +319,7 @@ func (s *Shell) openAgentSnapshotThen(id string, then func()) {
 	if a.shown != id {
 		a.expanded = nil
 	}
-	a.shown, a.reverting, a.usage = id, false, nil
+	a.shown, a.reverting, a.usage, a.loadErr = id, false, nil, nil
 	agentCall(s, "get-session", map[string]any{"sessionId": id},
 		func(ctx context.Context) (agent.AgentSessionSnapshot, error) {
 			return s.deps.Agent.GetSession(ctx, id)
@@ -322,12 +331,13 @@ func (s *Shell) openAgentSnapshotThen(id string, then func()) {
 				return
 			}
 			if err != nil {
+				a.loadErr = err
 				s.agentFailed(err)
 				return
 			}
-			a.snapshot, a.live, a.sentImages = &snapshot, nil, nil
+			a.snapshot, a.live, a.sentImages, a.loadErr = &snapshot, nil, nil, nil
 			syncAgentSessionScope(a.sessions, snapshot.Summary)
-			a.runID = ""
+			a.runID, a.cancelling = "", false
 			if snapshot.Summary.Running {
 				a.runID = agentRestoredRun
 			}
@@ -357,13 +367,17 @@ func (s *Shell) agentPending() bool {
 	return s.agent.snapshot != nil && agentPendingApproval(s.agent.snapshot.Approvals)
 }
 
-func (s *Shell) agentCanSend() bool {
+func (s *Shell) agentReadyToSend() bool {
 	a := &s.agent
-	if a.snapshot == nil || a.snapshot.Summary.ID != a.shown || a.loading || a.runID != "" ||
-		s.agentPending() || a.reverting || a.snapshot.UnavailableReason != "" {
+	return a.snapshot != nil && a.snapshot.Summary.ID == a.shown && !a.loading && !a.sending && a.runID == "" &&
+		!s.agentPending() && !a.reverting && a.snapshot.UnavailableReason == ""
+}
+
+func (s *Shell) agentCanSend() bool {
+	if !s.agentReadyToSend() {
 		return false
 	}
-	draft := a.draftFor(a.shown)
+	draft := s.agent.draftFor(s.agent.shown)
 	return strings.TrimSpace(draft.text) != "" || len(draft.images) > 0
 }
 
@@ -375,7 +389,7 @@ func (s *Shell) sendAgent() {
 	id := a.snapshot.Summary.ID
 	draft := a.draftFor(id)
 	text, attachments := strings.TrimSpace(draft.text), draft.images
-	*draft, a.live = agentDraft{}, nil
+	*draft, a.live, a.sending = agentDraft{}, nil, true
 
 	// Sending commits a staged revert, which deletes the reverted events, so they leave the screen now.
 	entries := make([]agent.AgentChatEntry, 0, len(a.snapshot.Entries)+1)
@@ -414,31 +428,41 @@ func (s *Shell) sendAgent() {
 			if err != nil && strings.TrimSpace(draft.text) == "" && len(draft.images) == 0 {
 				draft.text, draft.images = text, attachments
 			}
-			if a.shown != id {
-				s.agentFailed(err)
-				return
-			}
-			if err != nil {
-				s.agentFailed(err)
-				s.openAgentSnapshot(id)
-				return
-			}
-			// The run's events travel separately and may have ended it before this result arrived.
-			if !a.ended[run.RunID] {
-				a.runID = run.RunID
-			}
+			s.agentSent(id, run, err)
 		})
+}
+
+func (s *Shell) agentSent(id string, run agent.SendResult, err error) {
+	a := &s.agent
+	a.sending = false
+	if err != nil {
+		s.agentFailed(err)
+		if a.shown == id {
+			s.openAgentSnapshot(id)
+		}
+		return
+	}
+	// The run's events travel separately and may have ended it before this result arrived.
+	if a.shown == id && !a.ended[run.RunID] {
+		a.runID, a.cancelling = run.RunID, false
+	}
 }
 
 func (s *Shell) cancelAgentRun() {
 	a := &s.agent
-	if a.snapshot == nil || a.runID == "" {
+	if a.snapshot == nil || a.runID == "" || a.cancelling {
 		return
 	}
 	id, runID := a.snapshot.Summary.ID, a.runID
+	a.cancelling = true
 	agentCall(s, "cancel", map[string]any{"sessionId": id, "runId": runID},
 		func(context.Context) (struct{}, error) { return struct{}{}, s.deps.Agent.Cancel(id, runID) },
-		func(_ struct{}, err error) { s.agentFailed(err) })
+		func(_ struct{}, err error) {
+			if err != nil {
+				a.cancelling = false
+				s.agentFailed(err)
+			}
+		})
 }
 
 // createAgentSession starts a conversation in the scope on screen, reusing an empty one so repeated clicks do not
@@ -640,10 +664,59 @@ func (s *Shell) huntingFound() { s.huntingAction("found", s.deps.Agent.HuntingFo
 
 func (s *Shell) huntingCancel() { s.huntingAction("cancel", s.deps.Agent.HuntingCancel) }
 
+func (s *Shell) agentPageKey(k keyboard.KeyEvent) bool {
+	a := &s.agent
+	switch {
+	case k.Is(keyboard.KeyEscape, 0) && a.runID != "":
+		s.cancelAgentRun()
+		return true
+	case k.Is('N', keyboard.ModCtrl) && a.rename == nil && a.share == nil:
+		s.createAgentSession()
+		return true
+	}
+	return false
+}
+
+func (s *Shell) lastAgentRequest() int {
+	a := &s.agent
+	if !s.agentReadyToSend() || a.snapshot.Revert != nil {
+		return -1
+	}
+	for i := len(a.snapshot.Entries) - 1; i >= 0; i-- {
+		entry := a.snapshot.Entries[i]
+		if entry.Role == "user" {
+			if entry.TurnID == "" || entry.Reverted || len(entry.Images) > 0 && !a.snapshot.SupportsImages {
+				return -1
+			}
+			return i
+		}
+	}
+	return -1
+}
+
+func (s *Shell) regenerateAgent(turnID string) {
+	a := &s.agent
+	index := s.lastAgentRequest()
+	if index < 0 || a.snapshot.Entries[index].TurnID != turnID {
+		return
+	}
+	id := a.shown
+	snapshot := *a.snapshot
+	snapshot.Entries = snapshot.Entries[: index+1 : index+1]
+	a.snapshot, a.live, a.sending = &snapshot, nil, true
+	s.scrollAgentToBottom()
+	agentCall(s, "regenerate-session", map[string]any{"sessionId": id, "turnId": turnID},
+		func(ctx context.Context) (agent.SendResult, error) {
+			return s.deps.Agent.Regenerate(ctx, id, turnID)
+		}, func(run agent.SendResult, err error) {
+			s.agentSent(id, run, err)
+		})
+}
+
 // revertAgent stages a revert to entry and puts its text back into an empty composer.
 func (s *Shell) revertAgent(entry agentEntry) {
 	a := &s.agent
-	if a.snapshot == nil || a.runID != "" || s.agentPending() || a.reverting {
+	if a.snapshot == nil || a.sending || a.runID != "" || s.agentPending() || a.reverting {
 		return
 	}
 	s.agentRevertCall("revert-session", func(ctx context.Context, id string) (agent.AgentSessionSnapshot, error) {
@@ -806,14 +879,14 @@ func (s *Shell) pasteAgentImage(draft *agentDraft) bool {
 	return true
 }
 
-func (s *Shell) copyAgentText(key, text string) {
+func (s *Shell) copyAgentText(key, text string) bool {
 	if text == "" {
-		return
+		return false
 	}
 	if !clipboard.SetText(text) {
 		s.toasts.Show(kit.ToastError, T(lo.Ternary(key == "hunting", "page.agent.hunting_copy_failed",
 			"page.agent.copy_failed")), "")
-		return
+		return false
 	}
 	s.agent.copied = key
 	time.AfterFunc(1500*time.Millisecond, func() {
@@ -823,6 +896,7 @@ func (s *Shell) copyAgentText(key, text string) {
 			}
 		})
 	})
+	return true
 }
 
 // openAgentLink opens a web or mail link of an assistant message in the browser; other schemes are ignored.

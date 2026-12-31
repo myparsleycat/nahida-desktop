@@ -55,6 +55,8 @@ type backupScreen struct {
 	// nameDraft and keepDraft hold the device name and keep count while they are edited.
 	nameDraft *string
 	keepDraft *string
+	nameErr   string
+	keepErr   string
 }
 
 type backupRestore struct {
@@ -283,7 +285,11 @@ func (s *Shell) backupPage(cx *fairy.Cx) *fairy.El {
 	case b.section == backupSnapshots:
 		content = s.backupSnapshotsCard()
 	case b.loadErr != nil:
-		content = fairy.Text(backupErrorMessage(b.loadErr.Error())).FontSize(14).LineHeight(20).Color(t.Destructive)
+		content = fairy.Col(
+			fairy.Text(backupErrorMessage(b.loadErr.Error())).FontSize(14).LineHeight(20).Color(t.Destructive).Wrap(),
+			kit.Button(T("g.retry"), s.loadBackupOverview, kit.Ghost, kit.Small, kit.Icon(lucide.RefreshCw),
+				kit.Loading(b.loading), kit.Disabled(b.loading)).AlignSelf(fairy.Start),
+		).Gap(10)
 	case b.overview == nil:
 		content = fairy.Text(T("page.backup.loading")).FontSize(14).LineHeight(20).Color(t.MutedForeground)
 	case b.section == backupSchedule:
@@ -468,6 +474,7 @@ func (s *Shell) backupScheduleCard() *fairy.El {
 		intervals[i] = kit.Item{Value: value, Label: T(prefix + "interval.options." + value)}
 	}
 
+	t := kit.T()
 	keep := itoa(s.intSetting(setting.KeyBackupKeepCount))
 	if b.keepDraft != nil {
 		keep = *b.keepDraft
@@ -476,18 +483,33 @@ func (s *Shell) backupScheduleCard() *fairy.El {
 		if b.keepDraft == nil {
 			return
 		}
-		draft := *b.keepDraft
-		b.keepDraft = nil
-		if n, ok := parseInt(draft); ok {
-			n = min(30, max(1, n))
-			if n != s.intSetting(setting.KeyBackupKeepCount) {
-				s.setSetting(setting.KeyBackupKeepCount, n)
-			}
+		draft := strings.TrimSpace(*b.keepDraft)
+		n, ok := parseInt(draft)
+		if !ok || n < 1 || n > 30 {
+			b.keepErr = T(prefix + "keep_count.range_error")
+			return
+		}
+		b.keepDraft, b.keepErr = nil, ""
+		if n != s.intSetting(setting.KeyBackupKeepCount) {
+			s.setSetting(setting.KeyBackupKeepCount, n)
 		}
 	}
-	keepField := kit.TextField(keep, func(text string) { b.keepDraft = &text },
-		kit.Label(T(prefix+"keep_count.title"))).Key("backup.keep").W(96).Grow(0).OnBlur(saveKeep).
-		OnSubmit(func(string) { saveKeep() })
+	keepControl := fairy.Col(
+		kit.TextField(keep, func(text string) {
+			b.keepDraft = &text
+			if n, ok := parseInt(strings.TrimSpace(text)); ok && n >= 1 && n <= 30 {
+				b.keepErr = ""
+			} else if strings.TrimSpace(text) != "" {
+				b.keepErr = T(prefix + "keep_count.range_error")
+			} else {
+				b.keepErr = ""
+			}
+		}, kit.Label(T(prefix+"keep_count.title")), kit.Invalid(b.keepErr != "")).Key("backup.keep").W(96).Grow(0).
+			OnBlur(saveKeep).OnSubmit(func(string) { saveKeep() }),
+	).Gap(4).Align(fairy.End)
+	if b.keepErr != "" {
+		keepControl.Child(fairy.Text(b.keepErr).FontSize(11).LineHeight(15).Color(t.Destructive))
+	}
 
 	name := b.overview.DeviceName
 	if b.nameDraft != nil {
@@ -498,7 +520,11 @@ func (s *Shell) backupScheduleCard() *fairy.El {
 			return
 		}
 		trimmed := strings.TrimSpace(*b.nameDraft)
-		b.nameDraft = nil
+		if len([]rune(trimmed)) > 80 {
+			b.nameErr = T(prefix+"device_name.max_length_error", "max", 80)
+			return
+		}
+		b.nameDraft, b.nameErr = nil, ""
 		if trimmed == b.overview.DeviceName {
 			return
 		}
@@ -506,12 +532,18 @@ func (s *Shell) backupScheduleCard() *fairy.El {
 			return s.deps.Backup.RenameDevice(ctx, trimmed)
 		})
 	}
-	nameField := kit.TextField(name, func(text string) {
-		if len([]rune(text)) <= 80 {
-			b.nameDraft = &text
-		}
-	}, kit.Label(T(prefix+"device_name.title"))).Key("backup.device").W(224).Grow(0).OnBlur(saveName).
-		OnSubmit(func(string) { saveName() })
+	nameControl := fairy.Col(
+		kit.TextField(name, func(text string) {
+			b.nameDraft, b.nameErr = &text, ""
+			if len([]rune(text)) > 80 {
+				b.nameErr = T(prefix+"device_name.max_length_error", "max", 80)
+			}
+		}, kit.Label(T(prefix+"device_name.title")), kit.Invalid(b.nameErr != "")).Key("backup.device").W(224).
+			Grow(0).OnBlur(saveName).OnSubmit(func(string) { saveName() }),
+	).Gap(4).Align(fairy.End)
+	if b.nameErr != "" {
+		nameControl.Child(fairy.Text(b.nameErr).FontSize(11).LineHeight(15).Color(t.Destructive))
+	}
 
 	return backupCard(T(prefix+"title"), "", nil,
 		s.settingSwitch(setting.KeyBackupEnabled, T(prefix+"enabled.title"), T(prefix+"enabled.description")),
@@ -520,8 +552,8 @@ func (s *Shell) backupScheduleCard() *fairy.El {
 		s.settingSwitch(setting.KeyBackupOnStartup, T(prefix+"on_startup.title"), T(prefix+"on_startup.description")),
 		s.settingSwitch(setting.KeyBackupWatchChanges, T(prefix+"watch_changes.title"),
 			T(prefix+"watch_changes.description")),
-		settingRow(T(prefix+"keep_count.title"), T(prefix+"keep_count.description"), keepField),
-		settingRow(T(prefix+"device_name.title"), T(prefix+"device_name.description"), nameField),
+		settingRow(T(prefix+"keep_count.title"), T(prefix+"keep_count.description"), keepControl),
+		settingRow(T(prefix+"device_name.title"), T(prefix+"device_name.description"), nameControl),
 	)
 }
 
@@ -597,10 +629,25 @@ func (s *Shell) backupTargetsCard() *fairy.El {
 		if target.Kind != "custom" {
 			continue
 		}
-		label := T("page.backup.targets.remove", "name", target.Label)
+		targetID, targetLabel := target.ID, target.Label
+		label := T("page.backup.targets.remove", "name", targetLabel)
 		rows = append(rows, row(target, lucide.Folder, kit.IconButton(lucide.Trash, func() {
-			s.backupAction("remove-target", map[string]any{"id": target.ID}, func(ctx context.Context) error {
-				return s.deps.Backup.RemoveCustomPath(ctx, target.ID)
+			s.Confirm(Confirmation{
+				Title:        T("page.backup.targets.remove_title"),
+				Description:  T("page.backup.targets.remove_description", "name", targetLabel),
+				ConfirmLabel: T("g.delete"),
+				Danger:       true,
+				OnResult: func(confirmed bool) {
+					if confirmed {
+						s.backupAction(
+							"remove-target",
+							map[string]any{"id": targetID},
+							func(ctx context.Context) error {
+								return s.deps.Backup.RemoveCustomPath(ctx, targetID)
+							},
+						)
+					}
+				},
 			})
 		}, kit.Ghost, kit.Small, kit.Tooltip(label)).Label(label)))
 	}

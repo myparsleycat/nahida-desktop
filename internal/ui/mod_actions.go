@@ -296,19 +296,49 @@ func (s *Shell) openPreviewViewer(path string) {
 	}()
 }
 
-// openModLightbox shows the mod's preview large over the window.
+type modLightbox struct {
+	info  mod.ModInfo
+	files []string
+	index int
+}
+
+// openModLightbox shows the mod's preview gallery large over the window.
 func (s *Shell) openModLightbox(info mod.ModInfo) {
-	if info.Preview != nil && isPreviewMedia(*info.Preview) {
-		s.mods.lightbox = &info
+	var files []string
+	for _, file := range info.PreviewImages {
+		if isPreviewMedia(file) {
+			files = append(files, file)
+		}
 	}
+	if info.Preview != nil && isPreviewMedia(*info.Preview) &&
+		!slices.ContainsFunc(files, func(f string) bool { return platform.SamePathFold(f, *info.Preview) }) {
+		files = append([]string{*info.Preview}, files...)
+	}
+	if len(files) == 0 {
+		return
+	}
+	index := 0
+	if info.Preview != nil {
+		if i := slices.IndexFunc(
+			files,
+			func(f string) bool { return platform.SamePathFold(f, *info.Preview) },
+		); i >= 0 {
+			index = i
+		}
+	}
+	s.mods.lightbox = &modLightbox{info: info, files: files, index: index}
 }
 
 func (s *Shell) modLightboxDialog(cx *fairy.Cx) {
-	info := s.mods.lightbox
-	if info == nil {
+	lb := s.mods.lightbox
+	if lb == nil || len(lb.files) == 0 {
 		return
 	}
-	file := *info.Preview
+	if lb.index < 0 || lb.index >= len(lb.files) {
+		lb.index = 0
+	}
+	info := lb.info
+	file := lb.files[lb.index]
 	windowW, windowH := cx.Size()
 	white := fairy.Hex(0xffffff)
 	var content *fairy.El
@@ -331,7 +361,18 @@ func (s *Shell) modLightboxDialog(cx *fairy.Cx) {
 			content = fairy.Spinner().Size(28, 28).Color(white)
 		}
 	}
-	lightbox{key: "mod.lightbox", label: info.Name, content: content, close: func() { s.mods.lightbox = nil }}.show(cx)
+	lightbox{
+		key:     "mod.lightbox",
+		label:   info.Name,
+		content: content,
+		index:   lb.index,
+		count:   len(lb.files),
+		step: func(delta int) {
+			n := len(lb.files)
+			lb.index = (lb.index + delta + n) % n
+		},
+		close: func() { s.mods.lightbox = nil },
+	}.show(cx)
 }
 
 // gameBananaSource is the GameBanana mod ID read from the metadata of the mod whose context menu was opened last.
@@ -1001,8 +1042,8 @@ func (s *Shell) extractDialog(cx *fairy.Cx) {
 		Width: 520,
 		Actions: []*fairy.El{
 			kit.Button(T(prefix+"cancel"), func() { answer("") }, kit.Ghost),
+			kit.Button(T(prefix+"keep_archive_root"), func() { answer("keep_archive_root") }, kit.Ghost),
 			kit.Button(T(prefix+"flatten_single_root"), func() { answer("flatten_single_root") }),
-			kit.Button(T(prefix+"keep_archive_root"), func() { answer("keep_archive_root") }),
 		},
 		OnClose: func() { answer("") },
 		Key:     "mod.extract",

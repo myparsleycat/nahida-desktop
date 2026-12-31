@@ -196,6 +196,10 @@ func (s *Shell) menuMakerDraftsDialog(cx *fairy.Cx) {
 	t := kit.T()
 	const prefix = "page.tools.menu_maker."
 	list := fairy.Col().Gap(8)
+	if len(m.drafts) == 0 {
+		list.Child(fairy.Text(T(prefix+"drafts_empty")).FontSize(14).Color(t.MutedForeground).
+			TextAlign(fairy.TextCenter).PadXY(0, 24))
+	}
 	for _, draft := range m.drafts {
 		list.Child(fairy.Row(
 			fairy.Col(

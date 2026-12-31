@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"context"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -12,6 +13,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	agentactions "nahida.live/desktop/internal/agent/actions"
+	"nahida.live/desktop/internal/diskio"
 	"nahida.live/desktop/internal/infra"
 	"nahida.live/desktop/internal/platform"
 )
@@ -143,6 +145,38 @@ func (s *Service) removeImageFiles(relativePaths []string) {
 			})
 		}
 	}
+}
+
+// Unlike history replay, regeneration must fail before replacing the turn if any attachment is missing.
+func (s *Service) checkStoredImages(ctx context.Context, images []AgentImage) error {
+	if s.appData == nil {
+		return errors.New("app data store is unavailable")
+	}
+	for _, image := range images {
+		path, err := s.appData.Resolve(image.Path)
+		if err != nil {
+			return err
+		}
+		release, err := diskio.Acquire(ctx, path)
+		if err != nil {
+			return err
+		}
+		file, err := os.Open(path)
+		if err != nil {
+			release()
+			return fmt.Errorf("open original attachment: %w", err)
+		}
+		info, err := file.Stat()
+		_ = file.Close()
+		release()
+		if err != nil {
+			return fmt.Errorf("stat original attachment: %w", err)
+		}
+		if !info.Mode().IsRegular() || info.Size() == 0 || info.Size() != int64(image.Bytes) {
+			return fmt.Errorf("invalid original attachment %q", imageLabel(image.Name))
+		}
+	}
+	return nil
 }
 
 // loadMessageImages reads stored images back for a provider request. An unreadable file is

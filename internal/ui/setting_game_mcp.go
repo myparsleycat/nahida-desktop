@@ -14,6 +14,7 @@ import (
 )
 
 type gameMCPSettings struct {
+	loaded bool
 	status gamemcp.Status
 	draft  gamemcp.Config
 	port   string
@@ -21,8 +22,22 @@ type gameMCPSettings struct {
 }
 
 func (g *gameMCPSettings) load(status gamemcp.Status) {
+	g.loaded = true
 	g.status, g.draft = status, status.Config
 	g.port = strconv.Itoa(g.draft.Port)
+}
+
+func (g *gameMCPSettings) dirty() bool {
+	if !g.loaded || g.saving {
+		return false
+	}
+	return g.draft != g.status.Config || strings.TrimSpace(g.port) != strconv.Itoa(g.status.Config.Port)
+}
+
+func (g *gameMCPSettings) discard() {
+	if g.loaded {
+		g.load(g.status)
+	}
 }
 
 func (s *Shell) saveGameMCP(rotate bool) {
@@ -43,11 +58,12 @@ func (s *Shell) saveGameMCP(rotate bool) {
 		return s.deps.GameMCP.Status(), err
 	}, func(status gamemcp.Status, err error) {
 		g.saving = false
-		g.status = status
 		if err != nil {
+			g.status = status
 			s.agentFailed(err)
 			return
 		}
+		g.load(status)
 		s.toasts.Show(kit.ToastSuccess, T("page.agent.settings_saved"), "")
 	})
 }
@@ -124,7 +140,7 @@ func (s *Shell) gameMCPSettings() *fairy.El {
 		rows = append(rows, fairy.Text(strings.Join(g.status.Clients, ", ")).FontSize(12).NoWrap().Ellipsis())
 	}
 	rows = append(rows, permissionControls(p, g.saving)...)
-	rows = append(rows, fairy.Row(
+	actions := fairy.Row(
 		kit.Button(T("page.agent.server_rotate"), func() {
 			s.Confirm(Confirmation{
 				Title: T("page.agent.server_rotate"), Description: T("page.agent.server_rotate_hint"),
@@ -136,9 +152,18 @@ func (s *Shell) gameMCPSettings() *fairy.El {
 				},
 			})
 		}, kit.Ghost, kit.Disabled(g.saving || !g.status.Running)),
+	).Align(fairy.Center).Gap(4)
+	if g.dirty() {
+		actions.Child(
+			fairy.Text(T("g.unsaved")).FontSize(12).LineHeight(16).Color(kit.T().MutedForeground),
+			kit.Button(T("g.revert"), g.discard, kit.Ghost, kit.Small, disabled),
+		)
+	}
+	actions.Child(
 		fairy.Spacer(),
 		kit.Button(T("g.apply"), func() { s.saveGameMCP(false) }, disabled, kit.Loading(g.saving)),
-	).Gap(4))
+	)
+	rows = append(rows, actions)
 	if g.status.Running {
 		endpoint := g.status.Config.URL()
 		rows = append(rows,

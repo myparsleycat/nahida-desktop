@@ -92,7 +92,7 @@ func (q *hudNotices) view(now time.Time, bisectBanner string) *fairy.El {
 	if bisectBanner != "" {
 		col.Child(fairy.Row(
 			fairy.Icon(lucide.GitCompare).Size(15, 15).Color(t.Warning).Shrink(0),
-			fairy.Text(bisectBanner).FontSize(12).LineHeight(17).Medium().MinW(0),
+			fairy.Text(bisectBanner).FontSize(12).LineHeight(17).Medium().Wrap().MinW(0),
 		).Key("game-overlay.bisect-banner").MaxW(460).PadXY(14, 7).Gap(8).Align(fairy.Center).
 			Radius(999).Fill(t.Popover.Alpha(0.92)).Border(1, t.Warning.Alpha(0.4)).Color(t.Foreground).
 			Shadow(0, 8, 24, 0, shadowColor(t)).PassThrough())
@@ -110,13 +110,13 @@ func (q *hudNotices) view(now time.Time, bisectBanner string) *fairy.El {
 		case kit.ToastSuccess:
 			icon, color = lucide.CircleCheck, t.Primary
 		case kit.ToastWarning:
-			icon, color = lucide.TriangleAlert, t.Foreground
+			icon, color = lucide.TriangleAlert, t.Warning
 		case kit.ToastError:
 			icon, color = lucide.CircleX, t.Destructive
 		}
 		col.Child(fairy.Row(
 			fairy.Icon(icon).Size(16, 16).Color(color).Shrink(0),
-			fairy.Text(n.title).FontSize(13).LineHeight(18).Medium().MinW(0),
+			fairy.Text(n.title).FontSize(13).LineHeight(18).Medium().Wrap().MinW(0),
 		).Key(fmt.Sprint("game-overlay.notice:", n.id)).MaxW(420).PadXY(14, 8).Gap(8).Align(fairy.Center).
 			Radius(999).Fill(t.Popover.Alpha(0.92)).Border(1, t.Border).Color(t.Foreground).
 			Shadow(0, 8, 24, 0, shadowColor(t)).Opacity(opacity).Enter(fairy.Fade()).PassThrough())

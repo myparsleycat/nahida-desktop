@@ -24,7 +24,13 @@
     "clear": "Clear",
     "move_up": "Move up",
     "move_down": "Move down",
-    "loading": "Loading…"
+    "loading": "Loading…",
+    "retry": "Retry",
+    "back": "Back",
+    "unsaved": "Unsaved changes",
+    "revert": "Revert",
+    "forward": "Forward",
+    "refresh": "Refresh"
   },
   "page": {
     "auth": {
@@ -40,7 +46,8 @@
       "copy_failed": "Could not copy the sign-in link",
       "reopen": "Open in browser again",
       "cancel": "Cancel sign-in",
-      "expired": "The sign-in timed out. Sign in again."
+      "expired": "The sign-in timed out. Sign in again.",
+      "description": "Sign in to your Nahida account to continue."
     },
     "agent": {
       "title": "Nahida Agent",
@@ -217,7 +224,7 @@
       "server_rotate": "Regenerate token",
       "server_rotate_hint": "Apply these settings and invalidate the old token? Update NAHIDA_MCP_TOKEN in each client before reconnecting.",
       "server_token": "Copy token",
-      "server_token_hint": "Set NAHIDA_MCP_TOKEN in the client environment to the copied token. The configuration snippets reference this variable.",
+      "server_token_hint": "Set NAHIDA_MCP_TOKEN in the client environment to the copied token. The configuration snippets below use this variable.",
       "server_copy": "Copy {{client}} config",
       "server_copy_failed": "Could not copy to the clipboard.",
       "enabled": "Enabled",
@@ -238,7 +245,28 @@
       "mcp_arguments": "Arguments (one per line)",
       "mcp_working_directory": "Working directory",
       "mcp_secret_value": "Secret value",
-      "add_entry": "Add entry"
+      "add_entry": "Add entry",
+      "load_failed": "Failed to load Nahida Agent.",
+      "mcp_delete_title": "Delete MCP server?",
+      "mcp_delete_description": "Remove \"{{name}}\" from Nahida Agent?",
+      "open": "Open Agent",
+      "open_settings": "Open Agent settings",
+      "scroll_to_bottom": "Jump to latest message",
+      "regenerate": "Regenerate response",
+      "time_now": "now",
+      "time_minutes": "{{count}}m",
+      "time_hours": "{{count}}h",
+      "time_days": "{{count}}d",
+      "reasoning_effort": {
+        "auto": "Auto",
+        "none": "None",
+        "minimal": "Minimal",
+        "low": "Low",
+        "medium": "Medium",
+        "high": "High",
+        "xhigh": "Extra high",
+        "max": "Max"
+      }
     },
     "root": {
       "error": {
@@ -279,7 +307,8 @@
         "completed": "No completed transfers",
         "failed": "No failed transfers",
         "paused": "No paused transfers",
-        "search_results": "No search results found"
+        "search_results": "No search results found",
+        "no_matches": "No transfers match the current filters"
       },
       "item": {
         "uploading": "Uploading",
@@ -336,7 +365,11 @@
           "resume": "Resume",
           "open_folder": "Open folder",
           "more": "More options"
-        }
+        },
+        "view_error": "View error details",
+        "cancel_confirm_title": "Cancel transfer?",
+        "cancel_confirm_action": "Cancel transfer",
+        "cancel_confirm_description": "Stop the in-progress transfer for \"{{name}}\" and remove it from the list?"
       }
     },
     "drive": {
@@ -752,7 +785,8 @@
         "launch-blockers": {
           "title": "Settings need to be turned off before launch",
           "description": "Dynamic Character Resolution and Smooth Motion are on, which may prevent mods from applying correctly. Turn both off, or ignore Smooth Motion for this launch and continue.",
-          "confirm": "Turn off and start"
+          "confirm": "Turn off and start",
+          "ignore": "Ignore Smooth Motion and start"
         },
         "wwmi-wounded": {
           "title": "Wounded effect detected",
@@ -1144,16 +1178,16 @@
           "toggle-mutation": {
             "0": "The {{name}} folder already exists",
             "1": "Cannot change the mod while its folder or a file is in use by {{processes}}",
-            "1-fallback": "Cannot change the mod because its folder is locked. The program using it could not be identified.",
             "2": "Failed to change mod status",
+            "1-fallback": "Cannot change the mod because its folder is locked. The program using it could not be identified.",
             "busy": "Another mod in this folder is still being toggled. Try again when it finishes."
           },
           "rename-mutation": {
             "0": "The {{name}} folder already exists",
             "1": "Cannot rename the mod folder while it or a file inside it is in use by {{processes}}",
-            "1-fallback": "Cannot rename the locked folder. The program using it could not be identified.",
             "2": "Enter a valid mod name",
-            "3": "Failed to rename mod"
+            "3": "Failed to rename mod",
+            "1-fallback": "Cannot rename the locked folder. The program using it could not be identified."
           },
           "locked-description": "Used by: {{processes}}",
           "locked-retry": "Close the mod folder or files in File Explorer, your editor, or any other program, then try again.",
@@ -1331,7 +1365,13 @@
         "list": "List view",
         "grid": "Grid view"
       },
-      "sort_order": "Sort order"
+      "sort_order": "Sort order",
+      "no_games": "No games have been added yet.",
+      "empty_folder": "No mods in this folder.",
+      "no_results": "No matching mods found.",
+      "load_games_failed": "Failed to load games.",
+      "load_folders_failed": "Failed to load folders.",
+      "load_mods_failed": "Failed to load mods."
     },
     "gamebanana": {
       "title": "GameBanana",
@@ -1470,7 +1510,11 @@
       "narrow_window": {
         "title": "Window is too narrow",
         "description": "Widen the window to browse GameBanana content."
-      }
+      },
+      "preview_load_failed": "Failed to load preview image.",
+      "no_preview": "No preview",
+      "icon_placeholder": "Icon",
+      "preview_image_alt": "Preview image {{index}}"
     },
     "tools": {
       "dashboard": {
@@ -1639,7 +1683,10 @@
         "crop_hint": "Drag to position and use the mouse wheel to zoom",
         "delete_all": "Delete all drafts",
         "original_logic": "Original logic",
-        "generated_logic": "Generated logic"
+        "generated_logic": "Generated logic",
+        "drafts_empty": "No saved drafts",
+        "handler_count_one": "{{count}} handler",
+        "handler_count_other": "{{count}} handlers"
       },
       "toggle_viewer_generator": {
         "title": "Toggle Viewer Generator",
@@ -1920,7 +1967,8 @@
         "invalid_image": "The background image is invalid or too large.",
         "pause": "Pause wallpaper",
         "resume": "Resume wallpaper",
-        "cancel": "Cancel"
+        "cancel": "Cancel",
+        "empty_scene": "No models in this scene yet. Add a mod to get started."
       },
       "model_viewer": {
         "title": "Model Viewer",
@@ -2080,14 +2128,15 @@
           "expression_surprised": "Surprised",
           "expression_wink": "Wink",
           "expression_closed": "Eyes Closed",
-          "expression_blink": "Blinking"
+          "expression_blink": "Blinking",
+          "set_character": "Set Character…"
         },
         "dialog": {
           "save_preset": {
             "title": "Save as preset"
           },
           "character": {
-            "title": "Set Character…",
+            "title": "Set Character",
             "current": "Current character: {{name}} (automatically detected)",
             "download_title": "Download Character Data",
             "download_description": "Automatically detected as {{name}}. Download motion and original data from nahida.live?",
@@ -2197,7 +2246,9 @@
         "title": "Fix Tool Manager",
         "presets": {
           "title": "Preset List",
-          "empty": "No presets found"
+          "empty": "No presets found",
+          "delete_title": "Delete preset?",
+          "delete_description": "\"{{name}}\" will be deleted permanently."
         },
         "builder": {
           "left": {
@@ -2209,7 +2260,10 @@
             },
             "dropToAdd": "Drop to add",
             "search": "Search scripts…",
-            "add": "Add to preset"
+            "add": "Add to preset",
+            "delete_title": "Delete script?",
+            "delete_description": "\"{{name}}\" will be deleted from the script library permanently.",
+            "script_filter": "Scripts (*.py, *.exe)"
           },
           "right": {
             "title": "Preset Configuration",
@@ -2336,7 +2390,11 @@
           "done": "Done",
           "reverting": "Reverting",
           "cancelled": "Cancelled"
-        }
+        },
+        "cancel_confirm_title": "Cancel mod bisect?",
+        "cancel_confirm_action": "End bisect",
+        "continue_bisect": "Continue bisect",
+        "cancel_confirm_description": "Round {{round}} is in progress. Canceling restores your mod states and discards the current progress."
       },
       "touch_profile": {
         "title": "Touch Profile",
@@ -2470,7 +2528,19 @@
         "bone_select_placeholder": "Select bones…",
         "channel_select_placeholder": "Select channel…",
         "no_bones": "No matching bones",
-        "bone_label_short": "Bone {{id}}"
+        "bone_label_short": "Bone {{id}}",
+        "channel_l_breast": "L Breast",
+        "channel_r_breast": "R Breast",
+        "channel_l_butt_thigh": "L Butt/Thigh",
+        "channel_r_butt_thigh": "R Butt/Thigh",
+        "channel_number": "Ch {{number}}",
+        "kind": {
+          "body": "Body",
+          "legs": "Legs",
+          "hair": "Hair",
+          "accessory": "Accessory",
+          "unknown": "Unknown"
+        }
       },
       "efmi_outline": {
         "title": "Vulkan Outline Fix",
@@ -2602,7 +2672,7 @@
           "selection_range_mismatch": "Frame branches do not cover the frame range.",
           "resource_missing": "A frame resource or its file is missing.",
           "unbalanced_section": "The section has unmatched if and endif lines.",
-          "selection_not_uniform": "Frame branches differ in more than their texture references.",
+          "selection_not_uniform": "Frame branches differ in more than their texture assignments.",
           "slot_not_texture": "A frame branch changes a non-texture slot.",
           "slot_form_unsupported": "The texture assignment requires a direct resource name.",
           "resource_keys_unsupported": "The frame resource has unsupported settings.",
@@ -2748,8 +2818,8 @@
           "attribute_varies": "Texture coordinates or blend data differ between frames.",
           "attribute_count_mismatch": "An attribute buffer size differs from the position buffer.",
           "position_consumed_elsewhere": "Another section reads the position buffer.",
-          "unsupported_reference": "A frame resource is referenced in an unsupported way.",
-          "external_reference": "Another INI references the frame resources.",
+          "unsupported_reference": "A frame resource is used in an unsupported way.",
+          "external_reference": "Another INI file uses the frame resources.",
           "vertex_count_unmatched": "A vertex count line does not match the frame's vertex count.",
           "vertex_count_grows": "The converted mesh exceeds a fixed vertex count.",
           "vertex_count_ambiguous": "A vertex count line cannot be attributed to this mesh.",
@@ -3162,7 +3232,9 @@
             "empty": "Enter a token.",
             "invalid": "GitHub could not authenticate this token. Check the token and try again.",
             "saveFailed": "Unable to save the GitHub token."
-          }
+          },
+          "removeConfirmTitle": "Remove GitHub token?",
+          "removeConfirmDescription": "The saved GitHub token will be removed, and GitHub API requests will return to the unauthenticated rate limit."
         }
       },
       "title": "Settings",
@@ -3687,7 +3759,8 @@
               "replaceCustom": "The released DLL will replace the custom DLL.",
               "requested": "You selected this update.",
               "restart": "Desktop needs to restart."
-            }
+            },
+            "applyAndRestart": "Apply and restart"
           },
           "launchUpdateModes": {
             "auto": "Update automatically",
@@ -3898,7 +3971,12 @@
             "presetEffectsInstall": "Install",
             "presetEffectsInstallAndLaunch": "Install and launch",
             "presetEffectsSkipLaunch": "Launch without installing",
-            "presetEffectsIgnoreLaunch": "Launch anyway"
+            "presetEffectsIgnoreLaunch": "Launch anyway",
+            "removeEffectConfirmTitle": "Remove shader package?",
+            "removeEffectConfirmDescription": "Remove the installed shader package \"{{name}}\"? You can reinstall it later.",
+            "removeSelectedConfirmTitle": "Remove selected shader packages?",
+            "removeSelectedConfirmDescription": "Remove {{count}} selected shader packages? You can reinstall them later.",
+            "effectsRemoved": "Shader packages removed"
           },
           "enforceRenderingDescription": "Keeps the [Rendering] options in d3dx.ini at the values this importer needs.",
           "enableHuntingDescription": "Numpad 0 toggles hunting mode. Used to find shader and buffer hashes when making mods.",
@@ -4044,7 +4122,33 @@
             "InterpolationCount": "Frame generation multiplier",
             "ratioHint": "Available multipliers depend on the game, graphics API, GPU and provider.",
             "OverrideInterpolationCount": "Override game multiplier",
-            "followGameHint": "With DLSSG input, Auto follows the game’s multiplier. Turn on frame generation to apply the selected multiplier."
+            "followGameHint": "With DLSSG input, Auto follows the game’s multiplier. Turn on frame generation to apply the selected multiplier.",
+            "saved": "OptiScaler settings saved",
+            "noneDLSSG": "None (DLSSG)"
+          },
+          "saveAndLaunch": "Save and launch",
+          "windowModes": {
+            "Windowed": "Windowed",
+            "Borderless": "Borderless",
+            "Fullscreen": "Fullscreen",
+            "Exclusive Fullscreen": "Exclusive Fullscreen"
+          },
+          "startMethods": {
+            "Native": "Native",
+            "Shell": "Shell"
+          },
+          "priorities": {
+            "Low": "Low",
+            "BelowNormal": "Below Normal",
+            "Normal": "Normal",
+            "AboveNormal": "Above Normal",
+            "High": "High",
+            "Realtime": "Realtime"
+          },
+          "injectModes": {
+            "Hook": "Hook",
+            "Inject": "Inject",
+            "Bypass": "Bypass"
           }
         },
         "xxmiPath": "XXMI Path",
@@ -4361,7 +4465,10 @@
         "warning_title": "Caution",
         "warning_description": "Changing settings here may affect app behavior.",
         "search_placeholder": "Search setting keys…",
-        "no_results": "No matching setting keys found."
+        "no_results": "No matching setting keys found.",
+        "column_key": "Key",
+        "column_value": "Value",
+        "column_action": "Action"
       }
     },
     "backup": {
@@ -4431,11 +4538,13 @@
         },
         "keep_count": {
           "title": "Backups to keep",
-          "description": "Keep this many backups for this PC and delete older backups from the server. Range: 1–30."
+          "description": "Keep this many backups for this PC and delete older backups from the server. Range: 1–30.",
+          "range_error": "Enter a number between 1 and 30"
         },
         "device_name": {
           "title": "PC name",
-          "description": "The name this PC is listed under on the web."
+          "description": "The name this PC is listed under on the web.",
+          "max_length_error": "Device name can be up to {{max}} characters"
         }
       },
       "targets": {
@@ -4446,7 +4555,9 @@
         "include": "Back up {{name}}",
         "remove": "Remove {{name}}",
         "missing": "Folder not found",
-        "excluded": "Excluded"
+        "excluded": "Excluded",
+        "remove_title": "Remove backup folder?",
+        "remove_description": "\"{{name}}\" will no longer be included in backups. The folder on disk is not deleted."
       },
       "snapshots": {
         "title": "Backups of this PC",
@@ -4641,7 +4752,10 @@
     "setting_save_failed": "Failed to save the setting.",
     "setting_load_failed": "Failed to load settings.",
     "settings_sections": "Sections",
-    "edit": "Edit"
+    "edit": "Edit",
+    "unsaved_leave_title": "Discard unsaved changes?",
+    "unsaved_leave_description": "Leaving this screen will discard your unsaved edits.",
+    "unsaved_leave_confirm": "Discard and leave"
   },
   "gameOverlay": {
     "title": "In-game overlay",
@@ -4734,7 +4848,13 @@
       "locked": "Locked",
       "lockAction": "Lock toggles for this mod",
       "unlockAction": "Unlock toggles for this mod",
-      "lockFolder": "Lock toggles for this folder"
+      "lockFolder": "Lock toggles for this folder",
+      "kind": {
+        "hold": "Hold",
+        "toggle": "Toggle",
+        "cycle": "Cycle",
+        "activate": "Activate"
+      }
     },
     "tools": {
       "bisectOtherGame": "A mod bisect is running for {{game}}.",
@@ -4751,6 +4871,15 @@
       "levelError": "Error",
       "fixWithAgent": "Fix with Agent",
       "fixAllWithAgent": "Fix all with Agent"
+    }
+  },
+  "deeplink": {
+    "download": {
+      "ticket_unavailable_title": "Download ticket unavailable",
+      "ticket_unavailable_body": "Request the download again from the web.",
+      "start_failed": "Could not start download",
+      "login_required": "Sign-in required",
+      "canceled": "Download canceled"
     }
   }
 }
