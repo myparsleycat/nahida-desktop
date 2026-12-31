@@ -22,6 +22,7 @@ import (
 	"nahida.live/desktop/internal/agent"
 	"nahida.live/desktop/internal/hunting"
 	"nahida.live/desktop/internal/infra"
+	"nahida.live/desktop/internal/platform"
 )
 
 const (
@@ -325,6 +326,7 @@ func (s *Shell) openAgentSnapshotThen(id string, then func()) {
 				return
 			}
 			a.snapshot, a.live, a.sentImages = &snapshot, nil, nil
+			syncAgentSessionScope(a.sessions, snapshot.Summary)
 			a.runID = ""
 			if snapshot.Summary.Running {
 				a.runID = agentRestoredRun
@@ -452,7 +454,7 @@ func (s *Shell) createAgentSession() {
 	}
 	var candidates []string
 	for _, session := range a.sessions {
-		if session.Scope.Type == scope.Type && session.Scope.ModPath == scope.ModPath {
+		if sameAgentScope(session.Scope, scope) {
 			candidates = append(candidates, session.ID)
 		}
 	}
@@ -463,7 +465,8 @@ func (s *Shell) createAgentSession() {
 				if err != nil {
 					return "", err
 				}
-				if len(snapshot.Entries) == 0 {
+				if len(snapshot.Entries) == 0 && snapshot.UnavailableReason == "" &&
+					sameAgentScope(snapshot.Summary.Scope, scope) {
 					return id, nil
 				}
 			}
@@ -835,4 +838,32 @@ func (s *Shell) openAgentLink(link string) {
 			})
 		}
 	}()
+}
+
+func sameAgentScope(left, right agent.AgentScope) bool {
+	if left.Type != right.Type {
+		return false
+	}
+	if left.Type != "mod" {
+		return true
+	}
+	if left.ModID != "" || right.ModID != "" {
+		return left.ModID == right.ModID
+	}
+	return platform.SamePathFold(left.ModPath, right.ModPath)
+}
+
+func syncAgentSessionScope(sessions []agent.AgentSessionSummary, summary agent.AgentSessionSummary) {
+	for i := range sessions {
+		if sessions[i].ID == summary.ID {
+			sessions[i].Scope = summary.Scope
+			sessions[i].Title = summary.Title
+			continue
+		}
+		if summary.Scope.Type == "mod" && summary.Scope.ModID != "" &&
+			sessions[i].Scope.Type == "mod" && sessions[i].Scope.ModID == summary.Scope.ModID {
+			sessions[i].Scope.ModPath = summary.Scope.ModPath
+			sessions[i].Scope.ModName = summary.Scope.ModName
+		}
+	}
 }

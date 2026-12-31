@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -1149,8 +1150,13 @@ func agentSessionGroups(sessions []agent.AgentSessionSummary) []agentSessionGrou
 	for _, session := range sessions {
 		key, label := "global", T("page.agent.scope_global")
 		if session.Scope.Type == "mod" && session.Scope.ModName != "" {
-			key, label = "mod:"+session.Scope.ModPath, session.Scope.ModName
-			if session.Scope.ModPath == "" {
+			label = session.Scope.ModName
+			switch {
+			case session.Scope.ModID != "":
+				key = "mod-id:" + session.Scope.ModID
+			case session.Scope.ModPath != "":
+				key = "mod:" + strings.ToLower(filepath.Clean(session.Scope.ModPath))
+			default:
 				key = "mod:" + session.Scope.ModName
 			}
 		}

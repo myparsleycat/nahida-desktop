@@ -70,3 +70,68 @@ func TestAgentPendingApprovalBlocksOnlyOpenApprovals(t *testing.T) {
 		t.Error("an executing approval does not block the composer")
 	}
 }
+
+func TestAgentSessionGroupsUnifiesModSessionsByModID(t *testing.T) {
+	sessions := []agent.AgentSessionSummary{
+		{
+			ID:    "s1",
+			Title: "First",
+			Scope: agent.AgentScope{
+				Type:    "mod",
+				ModID:   "mod-1",
+				ModPath: `C:\Mods\Char\CoolMod`,
+				ModName: "CoolMod",
+			},
+		},
+		{
+			ID:    "s2",
+			Title: "Second",
+			Scope: agent.AgentScope{
+				Type:    "mod",
+				ModID:   "mod-1",
+				ModPath: `C:\Mods\Char\DISABLED CoolMod`,
+				ModName: "CoolMod",
+			},
+		},
+		{
+			ID:    "s3",
+			Title: "Other",
+			Scope: agent.AgentScope{
+				Type:    "mod",
+				ModID:   "mod-2",
+				ModPath: `C:\Mods\Char\OtherMod`,
+				ModName: "OtherMod",
+			},
+		},
+	}
+
+	groups := agentSessionGroups(sessions)
+	if len(groups) != 2 {
+		t.Fatalf("got %d groups, want 2: %+v", len(groups), groups)
+	}
+	if len(groups[0].sessions) != 2 || groups[0].sessions[0].ID != "s1" || groups[0].sessions[1].ID != "s2" {
+		t.Fatalf("first group = %+v, want s1 and s2 together", groups[0])
+	}
+	if !sameAgentScope(sessions[0].Scope, sessions[1].Scope) {
+		t.Fatal("sameAgentScope returned false for toggled sessions sharing ModID")
+	}
+	unbound := agent.AgentScope{Type: "mod", ModPath: sessions[0].Scope.ModPath}
+	if sameAgentScope(sessions[0].Scope, unbound) {
+		t.Fatal("an untracked replacement at the old path could reuse the tracked mod's empty chat")
+	}
+
+	syncAgentSessionScope(sessions, agent.AgentSessionSummary{
+		ID:    "s1",
+		Title: "Renamed chat",
+		Scope: agent.AgentScope{
+			Type:    "mod",
+			ModID:   "mod-1",
+			ModPath: `C:\Mods\Char\DISABLED CoolMod`,
+			ModName: "CoolMod Renamed",
+		},
+	})
+	if sessions[0].Title != "Renamed chat" || sessions[1].Scope.ModName != "CoolMod Renamed" ||
+		sessions[2].Scope.ModName != "OtherMod" {
+		t.Fatalf("sessions after syncAgentSessionScope = %+v", sessions)
+	}
+}

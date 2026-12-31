@@ -17,8 +17,9 @@ func scanAgentSession(scanner interface{ Scan(...any) error }) (*AgentSessionRow
 	var row AgentSessionRow
 	var modPath, modName sql.NullString
 	err := scanner.Scan(
-		&row.ID, &row.ScopeType, &modPath, &modName, &row.Title, &row.DurableSummary, &row.Revert, &row.CreatedAt,
-		&row.UpdatedAt,
+		&row.ID, &row.ScopeType, &row.ModID, &row.ModDirectoryID, &row.ModRootID, &modPath, &modName,
+		&row.Title, &row.DurableSummary, &row.Revert,
+		&row.CreatedAt, &row.UpdatedAt,
 	)
 	if err != nil {
 		return nil, err
@@ -28,14 +29,16 @@ func scanAgentSession(scanner interface{ Scan(...any) error }) (*AgentSessionRow
 	return &row, nil
 }
 
-const agentSessionSelect = `SELECT "id", "scope_type", "mod_path", "mod_name", "title",
+const agentSessionSelect = `SELECT "id", "scope_type", "mod_id", "mod_directory_id", "mod_root_id", "mod_path", "mod_name", "title",
 "durable_summary", "revert", "created_at", "updated_at" FROM "agent_session"`
 
 func (s AgentSessionsStore) Insert(ctx context.Context, row AgentSessionRow) error {
 	return s.c.exec(ctx, `INSERT INTO "agent_session"
-("id", "scope_type", "mod_path", "mod_name", "title", "durable_summary", "created_at", "updated_at")
-VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, row.ID, row.ScopeType, argString(row.ModPath), argString(row.ModName), row.Title,
-		row.DurableSummary, row.CreatedAt, row.UpdatedAt)
+("id", "scope_type", "mod_id", "mod_directory_id", "mod_root_id", "mod_path", "mod_name",
+"title", "durable_summary", "created_at", "updated_at")
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, row.ID, row.ScopeType, row.ModID, row.ModDirectoryID, row.ModRootID,
+		argString(row.ModPath), argString(row.ModName),
+		row.Title, row.DurableSummary, row.CreatedAt, row.UpdatedAt)
 }
 
 func (s AgentSessionsStore) Get(ctx context.Context, id string) (*AgentSessionRow, error) {
@@ -72,6 +75,69 @@ func (s AgentSessionsStore) FindLatestScope(ctx context.Context, scopeType, modP
 		return nil, nil
 	}
 	return row, err
+}
+
+func (s AgentSessionsStore) FindLatestModID(ctx context.Context, modID string) (*AgentSessionRow, error) {
+	query := agentSessionSelect + ` WHERE "scope_type" = 'mod' AND "mod_id" = ? ORDER BY "updated_at" DESC LIMIT 1`
+	row, err := scanAgentSession(s.c.db.QueryRowContext(ctx, query, modID))
+	if isNoRows(err) {
+		return nil, nil
+	}
+	return row, err
+}
+
+func (s AgentSessionsStore) FindLatestUnboundModScope(ctx context.Context, modPath string) (*AgentSessionRow, error) {
+	query := agentSessionSelect + ` WHERE "scope_type" = 'mod' AND "mod_id" = '' AND COALESCE("mod_path", '') = ?
+ORDER BY "updated_at" DESC LIMIT 1`
+	row, err := scanAgentSession(s.c.db.QueryRowContext(ctx, query, modPath))
+	if isNoRows(err) {
+		return nil, nil
+	}
+	return row, err
+}
+
+func (s AgentSessionsStore) UpdateModLocation(ctx context.Context, modID, directoryID, modPath, modName string) error {
+	return s.c.exec(
+		ctx,
+		`UPDATE "agent_session" SET "mod_directory_id" = ?, "mod_path" = ?, "mod_name" = ?
+WHERE "scope_type" = 'mod' AND "mod_id" = ?`,
+		directoryID,
+		modPath,
+		modName,
+		modID,
+	)
+}
+
+func (s AgentSessionsStore) BindModIdentity(ctx context.Context, row AgentSessionRow) error {
+	return s.c.exec(
+		ctx,
+		`UPDATE "agent_session" SET "mod_id" = ?, "mod_directory_id" = ?, "mod_root_id" = ?, "mod_path" = ?, "mod_name" = ?
+WHERE "scope_type" = 'mod' AND "mod_id" = '' AND "id" = ?`,
+		row.ModID,
+		row.ModDirectoryID,
+		row.ModRootID,
+		argString(row.ModPath),
+		argString(row.ModName),
+		row.ID,
+	)
+}
+
+func (s AgentSessionsStore) ListUnboundMods(ctx context.Context) ([]AgentSessionRow, error) {
+	rows, err := s.c.query(ctx, `SELECT "id", "mod_path", COALESCE("mod_name", '') FROM "agent_session"
+WHERE "scope_type" = 'mod' AND "mod_id" = '' AND COALESCE("mod_path", '') != ''`)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var out []AgentSessionRow
+	for rows.Next() {
+		var id, modPath, modName string
+		if err := rows.Scan(&id, &modPath, &modName); err != nil {
+			return nil, err
+		}
+		out = append(out, AgentSessionRow{ID: id, ScopeType: "mod", ModPath: &modPath, ModName: &modName})
+	}
+	return out, rows.Err()
 }
 
 func (s AgentSessionsStore) Rename(ctx context.Context, id, title, updatedAt string) error {

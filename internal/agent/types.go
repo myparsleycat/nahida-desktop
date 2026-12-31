@@ -9,6 +9,7 @@ import (
 
 type AgentScope struct {
 	Type    string `json:"type"`
+	ModID   string `json:"modId,omitempty"`
 	ModPath string `json:"modPath,omitempty"`
 	ModName string `json:"modName,omitempty"`
 }

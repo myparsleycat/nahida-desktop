@@ -96,6 +96,12 @@ func fileIdentity(info windows.ByHandleFileInformation) (string, error) {
 	return fmt.Sprintf("%08x:%08x%08x", info.VolumeSerialNumber, info.FileIndexHigh, info.FileIndexLow), nil
 }
 
+func SameFileIdentityVolume(a, b string) bool {
+	volumeA, _, okA := strings.Cut(a, ":")
+	volumeB, _, okB := strings.Cut(b, ":")
+	return okA && okB && volumeA == volumeB
+}
+
 func isBusy(err error) bool {
 	var errno syscall.Errno
 	if !errors.As(err, &errno) {
