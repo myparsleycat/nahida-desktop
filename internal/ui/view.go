@@ -77,6 +77,9 @@ func (s *Shell) hasUnsavedChanges() bool {
 	if d := s.mods.outlineTint; d != nil && d.dirty() {
 		return true
 	}
+	if d := s.mods.gimi; d != nil && (d.busy || d.tool.dirty()) || s.mods.glossMask.dirty() {
+		return true
+	}
 	for _, e := range []*bodyShapeEditor{s.tools.bodyShape, s.tools.bodyShapeDialog} {
 		if e.dirty() {
 			return true
@@ -100,6 +103,7 @@ func (s *Shell) Close() {
 	s.hideDrives("")
 	s.closeTools()
 	s.closeModelViewer()
+	s.closeGlossMask()
 	s.mods.modelPreviews.cancelRunning()
 	s.modVideos.closeAll()
 	s.driveVideos.closeAll()

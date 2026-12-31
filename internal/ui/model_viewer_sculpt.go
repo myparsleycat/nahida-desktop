@@ -4,13 +4,17 @@ import (
 	"encoding/binary"
 	"fmt"
 	"hash/fnv"
+	"image"
 	"math"
 
 	"github.com/myparsleycat/fairy"
+	"github.com/myparsleycat/fairy/d3d"
 	"github.com/myparsleycat/fairy/keyboard"
 
 	"nahida.live/desktop/internal/infra"
 )
+
+const sculptTextureKey = "texture"
 
 // sculptBaseTint is the body shape viewport's surface colour without weight colours, #9aa4b2 in linear light.
 var sculptBaseTint = [3]float32{
@@ -35,6 +39,9 @@ type sculptViewport struct {
 	// width and height are the surface's logical size.
 	width, height float32
 	drawErr       string
+
+	texture        *image.NRGBA
+	textureChanged bool
 
 	dragStart   orbitCamera
 	dragPanning bool
@@ -73,10 +80,28 @@ func (v *sculptViewport) show(key string, positions []float32, indices []uint32)
 	v.revision++
 }
 
+// setTexture draws the mesh with an image in place of the plain surface colour. uvs holds two floats per vertex,
+// from the image's top-left corner, and may be nil when the mesh already has a texture.
+func (v *sculptViewport) setTexture(texture *image.NRGBA, uvs []float32) {
+	mesh := v.mesh()
+	if mesh == nil {
+		return
+	}
+	if len(uvs) == mesh.vertexCount*2 {
+		for vertex := range mesh.vertexCount {
+			u, w := uvs[vertex*2], 1-uvs[vertex*2+1]
+			copy(mesh.uvs[vertex*4:], []float32{u, w, u, w})
+		}
+		mesh.overlay, mesh.state.TexKey = nil, sculptTextureKey
+	}
+	v.texture, v.textureChanged = texture, true
+	v.revision++
+}
+
 // clear removes the mesh.
 func (v *sculptViewport) clear() {
 	v.release()
-	v.key, v.ring = "", nil
+	v.key, v.ring, v.texture = "", nil, nil
 	v.revision++
 }
 
@@ -283,22 +308,53 @@ func (v *sculptViewport) surface(background [4]float32, log *infra.Log, fields m
 	})
 }
 
+// project maps a point of the mesh to the surface in logical pixels, with its distance from the camera.
+func (v *sculptViewport) project(point vec3) (x, y, depth float64, ok bool) {
+	right, up, back := v.camera.basis()
+	offset := v.world().point(point).sub(v.camera.eye())
+	depth = -offset.dot(back)
+	if depth <= 0 {
+		return 0, 0, 0, false
+	}
+	perUnit := float64(v.height) / 2 / (depth * math.Tan(v.camera.lens()/2))
+	return float64(v.width)/2 + offset.dot(right)*perUnit, float64(v.height)/2 - offset.dot(up)*perUnit, depth, true
+}
+
 // upload makes the mesh's GPU copy on the frame's device when it has none there yet.
 func (v *sculptViewport) upload(f fairy.SurfaceFrame, scene *viewerScene) error {
-	if scene == nil || (scene.gpu != nil && scene.gpu.generation == f.Generation) {
+	if scene == nil {
 		return nil
 	}
-	mesh := scene.meshes[0]
-	buffers, err := newViewerMeshGPU(f.GPU().Device, 0, viewerMeshUpload{
-		current: mesh.current, uvs: mesh.uvs, extra: mesh.extra, indices: mesh.indices,
-	})
+	if scene.gpu == nil || scene.gpu.generation != f.Generation {
+		mesh := scene.meshes[0]
+		buffers, err := newViewerMeshGPU(f.GPU().Device, 0, viewerMeshUpload{
+			current: mesh.current, uvs: mesh.uvs, extra: mesh.extra, indices: mesh.indices,
+		})
+		if err != nil {
+			return err
+		}
+		scene.gpu.release()
+		scene.gpu = &viewerGPUSet{
+			generation: f.Generation, meshes: []viewerMeshGPU{buffers}, textures: map[string]viewerTextureGPU{},
+		}
+		mesh.dirty, mesh.extraDirty = false, false
+		v.textureChanged = v.texture != nil
+	}
+	if !v.textureChanged {
+		return nil
+	}
+	size := v.texture.Bounds().Size()
+	data := viewerTextureData{
+		format: d3d.FORMAT_R8G8B8A8_UNORM, width: uint32(size.X), height: uint32(size.Y),
+		mips: [][]byte{v.texture.Pix}, pitches: []uint32{uint32(v.texture.Stride)}, generateMips: true,
+	}
+	view, err := data.upload(f.GPU().Device, f.GPU().Context, f.Generation)
 	if err != nil {
 		return err
 	}
-	scene.gpu.release()
-	scene.gpu = &viewerGPUSet{
-		generation: f.Generation, meshes: []viewerMeshGPU{buffers}, textures: map[string]viewerTextureGPU{},
-	}
-	mesh.dirty, mesh.extraDirty = false, false
+	old := scene.gpu.textures[sculptTextureKey]
+	old.release()
+	scene.gpu.textures[sculptTextureKey] = viewerTextureGPU{view: view, flags: viewerFlagDiffuseSRGB}
+	v.textureChanged = false
 	return nil
 }

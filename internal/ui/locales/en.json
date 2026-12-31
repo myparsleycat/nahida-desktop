@@ -2565,6 +2565,171 @@
           "stale": "The mod files have changed. Check the parts again before applying."
         }
       },
+      "gimi": {
+        "menu": "Genshin shader tools",
+        "restore": "Restore original",
+        "applied": "Applied. Press F10 in the game to reload your mods.",
+        "restored": "Undone. Press F10 in the game to reload your mods.",
+        "install": "Applying also installs or updates the shader mod this feature needs in the game's Mods folder.",
+        "error": {
+          "not_gimi": "This tool only works with Genshin Impact (GIMI) mods.",
+          "stale": "The mod files have changed. Check them again before applying.",
+          "invalid": "The tool cannot handle this file.",
+          "no_diffuse": "The diffuse texture could not be read.",
+          "unusual": "The STFix lines were edited by hand, so they cannot be removed safely. No files were changed.",
+          "empty_mask": "Nothing is painted on the mask.",
+          "mask": "The mask image could not be read.",
+          "texture": "The lightmap could not be read.",
+          "mesh": "The model files of this part could not be read.",
+          "empty_area": "No area is selected."
+        }
+      },
+      "face_hash": {
+        "title": "Face hash fix",
+        "description": "Genshin Impact uses two hashes for eyes, brows and mouths, depending on the screen. A mod with only one of them breaks on some screens, so this adds the missing one.",
+        "empty": "This mod does not change a face.",
+        "complete": "All the needed hashes are already there.",
+        "missing": "{{count}} missing",
+        "add": "Add hashes"
+      },
+      "mipmaps": {
+        "title": "Add mipmaps",
+        "description": "Adds smaller versions of the textures so that thin lines and lace do not shimmer from a distance. The full-size image does not change.",
+        "empty": "This mod has no textures that can take mipmaps.",
+        "add": "Add mipmaps",
+        "remove": "Remove added mipmaps",
+        "progress": "{{done}} of {{total}} textures done",
+        "state": {
+          "missing": "None",
+          "added": "Added by this tool",
+          "present": "Already present"
+        }
+      },
+      "stfix_link": {
+        "title": "Translucency fix (STFix)",
+        "description": "Connects translucent parts made with TexFx to STFix, so that they no longer glow and show what is behind them naturally.",
+        "empty": "This mod has no parts with a transparency map.",
+        "hint": "Disconnecting returns the parts to the TexFx translucency they had.",
+        "link": "Connect STFix",
+        "unlink": "Disconnect",
+        "opaque": "Make opaque",
+        "opaque_confirm": "This removes both STFix and the transparency maps, so the parts become opaque. The tool cannot undo it, so a DISABLED copy of the original INI is kept.",
+        "opaque_glow": "Glow effects that use the transparency map disappear as well.",
+        "state": {
+          "linked": "Connected",
+          "unlinked": "Not connected",
+          "outdated": "Needs reconnecting"
+        }
+      },
+      "normal_map": {
+        "title": "Generate normal maps",
+        "description": "Adds depth to the folds and metal trim of older characters that have no normal map. The maps are made from the diffuse texture and the lightmap.",
+        "empty": "This mod has no parts that can take a normal map.",
+        "cloth": "Fold strength",
+        "metal": "Metal strength",
+        "flat_skin": "Keep skin flat",
+        "regenerate": "Make existing normal maps again",
+        "regenerate_hint": "Otherwise the normal map files already in the mod are used as they are.",
+        "preview_hint": "Select a part to preview its normal map.",
+        "state": {
+          "native": "Already used by the game",
+          "noDiffuse": "No diffuse texture"
+        }
+      },
+      "lightmap_blend": {
+        "title": "Blend lightmap materials",
+        "description": "Mixes another material into the area painted on a mask. Mixing skin into white stockings makes them look sheer.",
+        "empty": "This mod has no parts with a lightmap.",
+        "lightmap": "Lightmap",
+        "choose_lightmap": "Choose a lightmap",
+        "blended": "applied",
+        "mask": "Mask",
+        "choose_mask": "Choose a mask image",
+        "mask_hint": "An image laid out like the diffuse texture. White mixes the most; black and transparent areas stay as they are.",
+        "pattern": "Blend method",
+        "patterns": {
+          "smooth": "Smooth gradient",
+          "noise": "Irregular dots",
+          "grid": "Grid dots",
+          "weave": "Stocking weave"
+        },
+        "pattern_hint": {
+          "smooth": "Also adds the shader file this needs to the mod folder.",
+          "dots": "Mixes the two materials as dots, without a shader file."
+        },
+        "double": "Double the resolution (finer dots)",
+        "use_edited": "Work from the current file",
+        "use_edited_hint": "The lightmap was edited after blending. Otherwise it is made again from the kept original and the edits are lost.",
+        "material": "Material to mix in",
+        "material_hint": "Click the material to mix in on the image. Red is that material, blue the original one and green the mask.",
+        "skin": "likely skin",
+        "preview_hint": "Choose a lightmap to see a preview."
+      },
+      "gloss_mask": {
+        "title": "Stocking and skin shine",
+        "empty": "This mod has no parts that can take shine.",
+        "part": "Part",
+        "choose_part": "Choose a part.",
+        "edited": "The mask file was edited after it was last applied, so the edited version is shown.",
+        "load_saved": "Load the saved areas",
+        "tool": "Select an area",
+        "tools": {
+          "island": "Piece",
+          "color": "Color",
+          "lasso": "Lasso"
+        },
+        "tool_hint": {
+          "island": "Selects the whole piece you click.",
+          "color": "Selects colors like the one you click.",
+          "lasso": "Selects what you circle with the left button. Turn the model with the right button."
+        },
+        "remove_hint": "Hold Alt to take the selection out of the area.",
+        "source": {
+          "diffuse": "Diffuse color",
+          "material": "Lightmap material"
+        },
+        "tolerance": "Tolerance",
+        "connected": "Connected only",
+        "in_island": "Within the same piece",
+        "select_all": "Select all",
+        "select_none": "Clear",
+        "layers": "Areas",
+        "layer": "Area {{number}}",
+        "fixed_layer": "Existing mask",
+        "fixed_hint": "The existing mask cannot grow. Add a new area instead.",
+        "add_layer": "Add an area",
+        "move_up": "Move up",
+        "move_down": "Move down",
+        "show": "Show",
+        "hide": "Hide",
+        "name": "Name",
+        "preset": "Type",
+        "presets": {
+          "blackStocking": "Black stockings",
+          "whiteStocking": "White stockings",
+          "skin": "Skin sheen",
+          "shinyClothes": "Shiny clothes",
+          "wetSkin": "Wet skin"
+        },
+        "settings": {
+          "skin": "Skin showing through",
+          "edge": "Darker edges",
+          "top": "Shine at the top",
+          "bottom": "Shine at the bottom",
+          "start": "Height where shine starts to change",
+          "end": "Height where shine stops changing",
+          "wet": "Wetness"
+        },
+        "height_hint": "Heights run from 0% at the bottom of this area to 100% at its top.",
+        "shape": "Shine shape",
+        "shapes": {
+          "line": "Line",
+          "round": "Round"
+        },
+        "share": "Also connect {{count}} other toggles with the same texture",
+        "remove": "Remove shine",
+        "remove_confirm": "This disconnects the shine from the part and deletes mask files nothing else uses."
+      },
       "efmi_outline": {
         "title": "Vulkan Outline Fix",
         "description": "On Vulkan, some parts of this mod are drawn again in the outline pass and look opaque. Choose the parts to keep out of the outline pass.",

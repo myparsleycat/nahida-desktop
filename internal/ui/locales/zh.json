@@ -2556,6 +2556,171 @@
           "stale": "模组文件已更改。请重新确认部件后再应用。"
         }
       },
+      "gimi": {
+        "menu": "原神着色器工具",
+        "restore": "还原",
+        "applied": "已应用。请在游戏中按 F10 重新加载模组。",
+        "restored": "已还原。请在游戏中按 F10 重新加载模组。",
+        "install": "应用时还会在游戏的 Mods 文件夹中安装或更新此功能所需的着色器模组。",
+        "error": {
+          "not_gimi": "此工具仅适用于原神（GIMI）模组。",
+          "stale": "模组文件已更改。请重新确认后再应用。",
+          "invalid": "此工具无法处理该文件。",
+          "no_diffuse": "无法读取漫反射贴图。",
+          "unusual": "STFix 相关内容曾被手动修改，无法安全移除。文件未更改。",
+          "empty_mask": "遮罩上没有涂抹任何区域。",
+          "mask": "无法读取遮罩图片。",
+          "texture": "无法读取光照贴图。",
+          "mesh": "无法读取此部件的模型文件。",
+          "empty_area": "未选择任何区域。"
+        }
+      },
+      "face_hash": {
+        "title": "面部哈希补全",
+        "description": "原神会根据画面对眼睛、眉毛和嘴使用两种哈希。只包含其中一种的模组会在部分画面中出现面部异常，因此需要补上缺少的哈希。",
+        "empty": "此模组不会更改面部。",
+        "complete": "所需哈希已全部包含。",
+        "missing": "缺少 {{count}} 个",
+        "add": "添加哈希"
+      },
+      "mipmaps": {
+        "title": "添加 Mipmap",
+        "description": "为贴图添加缩小版本，避免远看时细线和蕾丝闪烁。原始尺寸的图像不会改变。",
+        "empty": "此模组没有可添加 Mipmap 的贴图。",
+        "add": "添加 Mipmap",
+        "remove": "移除已添加的 Mipmap",
+        "progress": "已完成 {{done}}/{{total}} 个贴图",
+        "state": {
+          "missing": "无",
+          "added": "由此工具添加",
+          "present": "已有"
+        }
+      },
+      "stfix_link": {
+        "title": "半透明修正（STFix）",
+        "description": "将使用 TexFx 制作的半透明部件连接到 STFix，使其不再发光，并自然透出后方画面。",
+        "empty": "此模组没有使用透明贴图的部件。",
+        "hint": "断开连接后会恢复为原来的 TexFx 半透明效果。",
+        "link": "连接 STFix",
+        "unlink": "断开连接",
+        "opaque": "改为不透明",
+        "opaque_confirm": "这会移除 STFix 连接和透明贴图，使部件变为不透明。此工具无法撤销该操作，因此会保留一份 DISABLED 的原始 ini 副本。",
+        "opaque_glow": "使用透明贴图的发光效果也会一并消失。",
+        "state": {
+          "linked": "已连接",
+          "unlinked": "未连接",
+          "outdated": "需要重新连接"
+        }
+      },
+      "normal_map": {
+        "title": "生成法线贴图",
+        "description": "为没有法线贴图的早期角色增加衣褶和金属装饰的立体感。法线贴图由漫反射贴图和光照贴图生成。",
+        "empty": "此模组没有可添加法线贴图的部件。",
+        "cloth": "衣褶强度",
+        "metal": "金属装饰强度",
+        "flat_skin": "保持皮肤平整",
+        "regenerate": "重新生成已有的法线贴图",
+        "regenerate_hint": "若不勾选，将直接使用模组中已有的法线贴图文件。",
+        "preview_hint": "选择部件即可预览法线贴图。",
+        "state": {
+          "native": "游戏已在使用",
+          "noDiffuse": "没有漫反射贴图"
+        }
+      },
+      "lightmap_blend": {
+        "title": "混合光照贴图材质",
+        "description": "在遮罩涂抹的区域混入另一种材质。例如在白丝袜中混入皮肤材质，可呈现微微透肉的效果。",
+        "empty": "此模组没有带光照贴图的部件。",
+        "lightmap": "光照贴图",
+        "choose_lightmap": "选择光照贴图",
+        "blended": "已应用",
+        "mask": "遮罩",
+        "choose_mask": "选择遮罩图片",
+        "mask_hint": "与漫反射贴图布局相同的图片。越白混入越多，黑色和透明部分保持不变。",
+        "pattern": "混合方式",
+        "patterns": {
+          "smooth": "平滑渐变",
+          "noise": "不规则圆点",
+          "grid": "网格圆点",
+          "weave": "丝袜织纹"
+        },
+        "pattern_hint": {
+          "smooth": "还会将所需的着色器文件添加到模组文件夹。",
+          "dots": "无需着色器文件，以点状图案混合两种材质。"
+        },
+        "double": "分辨率加倍（圆点更细）",
+        "use_edited": "以当前文件为原始文件",
+        "use_edited_hint": "光照贴图在应用后被修改过。若不勾选，将从保留的原始文件重新生成，修改内容会丢失。",
+        "material": "要混入的材质编号",
+        "material_hint": "在图片上点击要混入的材质。红色为要混入的材质，蓝色为原材质，绿色为遮罩。",
+        "skin": "可能是皮肤",
+        "preview_hint": "选择光照贴图后将显示预览。"
+      },
+      "gloss_mask": {
+        "title": "丝袜与皮肤光泽",
+        "empty": "此模组没有可添加光泽的部件。",
+        "part": "部件",
+        "choose_part": "请选择部件。",
+        "edited": "遮罩文件在上次应用后被修改，因此已载入修改后的内容。",
+        "load_saved": "载入已保存的区域",
+        "tool": "选择区域",
+        "tools": {
+          "island": "部分",
+          "color": "颜色",
+          "lasso": "套索"
+        },
+        "tool_hint": {
+          "island": "选择所点击位置相连的整个部分。",
+          "color": "选择与所点击位置相近的颜色。",
+          "lasso": "选择用左键圈出的部分。可用右键旋转模型。"
+        },
+        "remove_hint": "按住 Alt 选择可从区域中移除。",
+        "source": {
+          "diffuse": "漫反射颜色",
+          "material": "光照贴图材质"
+        },
+        "tolerance": "容差",
+        "connected": "仅相连部分",
+        "in_island": "仅限同一部分",
+        "select_all": "全选",
+        "select_none": "全部取消",
+        "layers": "区域",
+        "layer": "区域 {{number}}",
+        "fixed_layer": "现有遮罩",
+        "fixed_hint": "无法向现有遮罩添加内容。请新建区域。",
+        "add_layer": "添加区域",
+        "move_up": "上移",
+        "move_down": "下移",
+        "show": "显示",
+        "hide": "隐藏",
+        "name": "名称",
+        "preset": "类型",
+        "presets": {
+          "blackStocking": "黑丝袜",
+          "whiteStocking": "白丝袜",
+          "skin": "皮肤光泽",
+          "shinyClothes": "光泽服装",
+          "wetSkin": "湿润皮肤"
+        },
+        "settings": {
+          "skin": "透肉程度",
+          "edge": "边缘变暗",
+          "top": "上方光泽",
+          "bottom": "下方光泽",
+          "start": "光泽变化起始高度",
+          "end": "光泽变化结束高度",
+          "wet": "湿润"
+        },
+        "height_hint": "高度以该区域最低处为 0%，最高处为 100%。",
+        "shape": "光泽形状",
+        "shapes": {
+          "line": "线形",
+          "round": "圆形"
+        },
+        "share": "同时连接到使用相同贴图的其他 {{count}} 个切换项",
+        "remove": "移除光泽",
+        "remove_confirm": "这会断开此部件的光泽连接，并删除其他部件未使用的遮罩文件。"
+      },
       "efmi_outline": {
         "title": "Vulkan 描边修正",
         "description": "在 Vulkan 下，此模组的部分部件会在描边通道中再次绘制，显示为不透明。请选择要从描边通道中排除的部件。",
