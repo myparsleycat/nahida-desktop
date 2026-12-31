@@ -1001,8 +1001,8 @@ func (s *Shell) extractDialog(cx *fairy.Cx) {
 		Width: 520,
 		Actions: []*fairy.El{
 			kit.Button(T(prefix+"cancel"), func() { answer("") }, kit.Ghost),
+			kit.Button(T(prefix+"keep_archive_root"), func() { answer("keep_archive_root") }, kit.Ghost),
 			kit.Button(T(prefix+"flatten_single_root"), func() { answer("flatten_single_root") }),
-			kit.Button(T(prefix+"keep_archive_root"), func() { answer("keep_archive_root") }),
 		},
 		OnClose: func() { answer("") },
 		Key:     "mod.extract",

@@ -302,9 +302,9 @@ func (s *App) refreshAgent() {
 func (s *Shell) OnKey(k keyboard.KeyEvent) bool {
 	switch {
 	case k.Is(keyboard.KeyBrowserBack, 0), k.Is(keyboard.KeyLeft, keyboard.ModAlt):
-		return s.travel(s.router.Back)
+		return s.travelBack()
 	case k.Is(keyboard.KeyBrowserForward, 0), k.Is(keyboard.KeyRight, keyboard.ModAlt):
-		return s.travel(s.router.Forward)
+		return s.travelForward()
 	case k.Is(keyboard.KeyEscape, 0) && s.router.Current() == RouteMod:
 		return s.modPageKey(k)
 	case k.Is('F', keyboard.ModCtrl) && s.router.Current() == RouteMod:
@@ -319,9 +319,26 @@ func (s *Shell) OnKey(k keyboard.KeyEvent) bool {
 	return false
 }
 
-// travel moves through the history after the unsaved importer edits are confirmed, as React's blocker held
-// history moves too.
-func (s *Shell) travel(move func() bool) bool {
+// travelBack moves to the previous history entry after confirming any unsaved changes.
+func (s *Shell) travelBack() bool {
+	dest, ok := s.router.PeekBack()
+	if !ok {
+		return false
+	}
+	return s.travelTo(dest, s.router.Back)
+}
+
+// travelForward moves to the next history entry after confirming any unsaved changes.
+func (s *Shell) travelForward() bool {
+	dest, ok := s.router.PeekForward()
+	if !ok {
+		return false
+	}
+	return s.travelTo(dest, s.router.Forward)
+}
+
+func (s *Shell) travelTo(dest string, move func() bool) bool {
+	target, _ := RouteOf(dest)
 	step := func() bool {
 		if !move() {
 			return false
@@ -329,10 +346,25 @@ func (s *Shell) travel(move func() bool) bool {
 		s.restoreLocation(s.router.Location())
 		return true
 	}
-	if s.router.Current() == RouteXXMI && s.leaveImporterPage(func() { step() }) {
+	if s.leaveCurrentView(target, func() { step() }) {
 		return true
 	}
 	return step()
+}
+
+// leaveCurrentView asks before dropping unsaved edits on the active screen and runs proceed once the user
+// confirms. It reports whether it took over the navigation.
+func (s *Shell) leaveCurrentView(target Route, proceed func()) bool {
+	switch s.router.Current() {
+	case RouteXXMI:
+		return s.leaveImporterPage(proceed)
+	case RouteSetting:
+		return s.leaveSettingsSection(proceed)
+	case RouteTools:
+		return s.leaveActiveTool(target, proceed)
+	default:
+		return false
+	}
 }
 
 // location is the frontend path of what the screen shows, which the router keeps as a history entry.
@@ -377,7 +409,7 @@ func (s *Shell) restoreLocation(path string) {
 }
 
 func (s *Shell) navigate(route Route) {
-	if route != RouteXXMI && s.router.Current() == RouteXXMI && s.leaveImporterPage(func() { s.navigate(route) }) {
+	if route != s.router.Current() && s.leaveCurrentView(route, func() { s.navigate(route) }) {
 		return
 	}
 	s.pendingStart = ""
@@ -386,9 +418,13 @@ func (s *Shell) navigate(route Route) {
 
 // NavigatePath opens a frontend path, including a settings section such as /setting/network.
 func (s *Shell) NavigatePath(path string) {
+	rawPath := path
 	path, query, _ := strings.Cut(path, "?")
 	route, ok := RouteOf(path)
 	if !ok {
+		return
+	}
+	if route != s.router.Current() && s.leaveCurrentView(route, func() { s.NavigatePath(rawPath) }) {
 		return
 	}
 	if route == RouteGameBanana {

@@ -1071,15 +1071,13 @@ func (s *Shell) modKeyTrigger(info mod.ModInfo, iniPath, section, variable, valu
 // clicked. An empty prefix shows the chips alone.
 func keyTrigger(prefix, value, placeholder string, open func()) *fairy.El {
 	t := kit.T()
-	border, fill, hover := fairy.RGBA(0, 0, 0, 0.05), fairy.RGBA(255, 255, 255, 0.3), fairy.RGBA(255, 255, 255, 0.6)
 	chipFill, chipText := fairy.RGBA(0, 0, 0, 0.06), t.Foreground.Alpha(0.75)
 	if t.Dark {
-		border, fill, hover = fairy.RGBA(255, 255, 255, 0.2), t.Foreground.Alpha(0.05), t.Foreground.Alpha(0.1)
 		chipFill, chipText = t.Muted, t.MutedForeground
 	}
-	row := fairy.Row().WFull().MinH(30).Pad(4).Gap(4).Align(fairy.Center).Radius(8).Border(1, border).Fill(fill).
-		HoverFill(hover).Animate(motion.Fast).Cursor(fairy.CursorPointer).Focusable().Role(fairy.RoleButton).
-		OnClick(open)
+	row := kit.FieldBox(fairy.Row().WFull().MinH(30).Pad(4).Gap(4).Align(fairy.Center)).
+		Radius(8).HoverFill(hoverFill(t)).Animate(motion.Fast).Cursor(fairy.CursorPointer).
+		Focusable().Role(fairy.RoleButton).OnClick(open)
 	labels := keyLabelsOf(value)
 	if len(labels) == 0 {
 		return row.Label(placeholder).Child(

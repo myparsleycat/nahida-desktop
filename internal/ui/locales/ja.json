@@ -26,7 +26,9 @@
     "move_down": "下へ移動",
     "loading": "読み込み中…",
     "retry": "再試行",
-    "back": "戻る"
+    "back": "戻る",
+    "unsaved": "未保存の変更",
+    "revert": "元に戻す"
   },
   "page": {
     "auth": {
@@ -242,7 +244,9 @@
       "mcp_working_directory": "作業フォルダー",
       "mcp_secret_value": "シークレット値",
       "add_entry": "項目を追加",
-      "load_failed": "Nahida Agent を読み込めませんでした。"
+      "load_failed": "Nahida Agent を読み込めませんでした。",
+      "mcp_delete_title": "MCP サーバーを削除しますか？",
+      "mcp_delete_description": "「{{name}}」を Nahida Agent から削除しますか？"
     },
     "root": {
       "error": {
@@ -2202,7 +2206,9 @@
         "title": "Fix Tool Manager",
         "presets": {
           "title": "プリセット一覧",
-          "empty": "プリセットがありません"
+          "empty": "プリセットがありません",
+          "delete_title": "プリセットを削除しますか？",
+          "delete_description": "「{{name}}」は完全に削除されます。"
         },
         "builder": {
           "left": {
@@ -2214,7 +2220,9 @@
             },
             "dropToAdd": "ドロップして追加",
             "search": "スクリプトを検索…",
-            "add": "プリセットに追加"
+            "add": "プリセットに追加",
+            "delete_title": "スクリプトを削除しますか？",
+            "delete_description": "「{{name}}」はスクリプトライブラリから完全に削除されます。"
           },
           "right": {
             "title": "プリセット構成",
@@ -3164,7 +3172,9 @@
             "empty": "トークンを入力してください。",
             "invalid": "GitHub トークンの認証に失敗しました。トークンを確認して、もう一度お試しください。",
             "saveFailed": "GitHub トークンを保存できませんでした。"
-          }
+          },
+          "removeConfirmTitle": "GitHub トークンを削除しますか？",
+          "removeConfirmDescription": "保存されている GitHub トークンを削除し、GitHub API リクエストは未認証のレート制限に戻ります。"
         }
       },
       "title": "設定",
@@ -3861,7 +3871,12 @@
             "presetEffectsInstall": "インストール",
             "presetEffectsInstallAndLaunch": "インストールして起動",
             "presetEffectsSkipLaunch": "インストールせずに起動",
-            "presetEffectsIgnoreLaunch": "無視して起動"
+            "presetEffectsIgnoreLaunch": "無視して起動",
+            "removeEffectConfirmTitle": "シェーダーパッケージを削除しますか？",
+            "removeEffectConfirmDescription": "インストール済みのシェーダーパッケージ「{{name}}」を削除しますか？後から再インストールできます。",
+            "removeSelectedConfirmTitle": "選択したシェーダーパッケージを削除しますか？",
+            "removeSelectedConfirmDescription": "選択した {{count}} 件のシェーダーパッケージを削除しますか？後から再インストールできます。",
+            "effectsRemoved": "シェーダーパッケージを削除しました"
           },
           "enforceRenderingDescription": "d3dx.ini の [Rendering] オプションを、このインポーターに必要な値に保ちます。",
           "enableHuntingDescription": "テンキーの 0 でハンティングモードを切り替えられます。MOD 制作時にシェーダーやバッファのハッシュを調べるために使います。",
@@ -4449,7 +4464,9 @@
         "include": "{{name}} をバックアップ",
         "remove": "{{name}} を削除",
         "missing": "フォルダーがありません",
-        "excluded": "除外"
+        "excluded": "除外",
+        "remove_title": "バックアップフォルダーを削除しますか？",
+        "remove_description": "「{{name}}」は今後のバックアップ対象から除外されます。ディスク上のフォルダー自体は削除されません。"
       },
       "snapshots": {
         "title": "このPCのバックアップ",
@@ -4643,7 +4660,10 @@
     "setting_save_failed": "設定を保存できませんでした。",
     "setting_load_failed": "設定を読み込めませんでした。",
     "settings_sections": "セクション",
-    "edit": "編集"
+    "edit": "編集",
+    "unsaved_leave_title": "未保存の変更を破棄しますか？",
+    "unsaved_leave_description": "この画面を離れると、未保存の編集内容は失われます。",
+    "unsaved_leave_confirm": "破棄して離れる"
   },
   "gameOverlay": {
     "title": "ゲーム内オーバーレイ",

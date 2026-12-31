@@ -727,6 +727,29 @@ func (s *Shell) openTouchProfileDialog(modPath, modName string) {
 	s.touchLoad(&tp, modPath)
 }
 
+func (tp *touchProfile) dirty() bool {
+	return tp != nil && !tp.applying && (tp.edited || tp.draft != nil && tp.applied == nil)
+}
+
+func (s *Shell) requestCloseTouchProfileDialog() {
+	tp := s.tools.touchDialog
+	if !tp.dirty() {
+		s.closeTouchProfileDialog()
+		return
+	}
+	s.confirms.enqueue(Confirmation{
+		Title:        T("shell.unsaved_title"),
+		Description:  T("shell.unsaved_description"),
+		ConfirmLabel: T("shell.unsaved_discard"),
+		Danger:       true,
+		OnResult: func(confirmed bool) {
+			if confirmed {
+				s.closeTouchProfileDialog()
+			}
+		},
+	})
+}
+
 func (s *Shell) closeTouchProfileDialog() {
 	tp := s.tools.touchDialog
 	if tp == nil {

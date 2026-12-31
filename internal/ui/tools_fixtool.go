@@ -98,8 +98,23 @@ func (s *Shell) fixPresetList() *fairy.El {
 		list.Child(fairy.Row(
 			fairy.Text(name).FontSize(14).Medium().Ellipsis().Grow(1).MinW(0).TooltipWhenTruncated(),
 			kit.IconButton(lucide.Trash, func() {
-				s.deleteFixItem("fix-tool.delete-preset", "preset:"+id, map[string]any{"preset": name}, &f.presets,
-					func(ctx context.Context) error { return s.deps.Tools.DeletePreset(ctx, id) })
+				s.Confirm(Confirmation{
+					Title:        T("page.tools.fix-tool-manager.presets.delete_title"),
+					Description:  T("page.tools.fix-tool-manager.presets.delete_description", "name", name),
+					ConfirmLabel: T("g.delete"),
+					Danger:       true,
+					OnResult: func(confirmed bool) {
+						if confirmed {
+							s.deleteFixItem(
+								"fix-tool.delete-preset",
+								"preset:"+id,
+								map[string]any{"preset": name},
+								&f.presets,
+								func(ctx context.Context) error { return s.deps.Tools.DeletePreset(ctx, id) },
+							)
+						}
+					},
+				})
 			}, kit.Destructive, kit.Loading(f.deleting["preset:"+id]), kit.Tooltip(T("g.delete"))).
 				Label(T("g.delete")),
 		).Key("tools.fix.preset." + id).Gap(8).Align(fairy.Center).Pad(12).Radius(6).HoverFill(hoverFill(t)).
@@ -169,8 +184,24 @@ func (s *Shell) fixScriptList(cx *fairy.Cx) *fairy.El {
 			kit.IconButton(lucide.Plus, func() { f.picked = append(f.picked, script) },
 				kit.Tooltip(T(prefix+"add"))).Label(T(prefix+"add")),
 			kit.IconButton(lucide.Trash, func() {
-				s.deleteFixItem("fix-tool.delete-script", "script:"+script.ID, map[string]any{"script": script.Name},
-					&f.scripts, func(ctx context.Context) error { return s.deps.Tools.DeleteScript(ctx, script.ID) })
+				scriptID, scriptName := script.ID, script.Name
+				s.Confirm(Confirmation{
+					Title:        T(prefix + "delete_title"),
+					Description:  T(prefix+"delete_description", "name", scriptName),
+					ConfirmLabel: T("g.delete"),
+					Danger:       true,
+					OnResult: func(confirmed bool) {
+						if confirmed {
+							s.deleteFixItem(
+								"fix-tool.delete-script",
+								"script:"+scriptID,
+								map[string]any{"script": scriptName},
+								&f.scripts,
+								func(ctx context.Context) error { return s.deps.Tools.DeleteScript(ctx, scriptID) },
+							)
+						}
+					},
+				})
 			}, kit.Destructive, kit.Loading(f.deleting["script:"+script.ID]), kit.Tooltip(T("g.delete"))).
 				Label(T("g.delete")),
 		).Key("tools.fix.script." + script.ID).Gap(8).Align(fairy.Center).Pad(12).Radius(6).HoverFill(hoverFill(t)).

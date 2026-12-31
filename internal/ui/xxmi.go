@@ -931,7 +931,7 @@ func (s *Shell) xxmiHeader() *fairy.El {
 			switching = string(value)
 		}
 	}
-	busy := switching != "" || x.page == xxmiOptiScalerPage && x.optiEditor != nil && x.optiEditor.draft != nil
+	busy := switching != ""
 	toggle := xxmiButtonGroup(mode, switching, []kit.Item{
 		{Value: string(xxmi.LauncherBuiltin), Label: T("page.setting.xxmi.launcherMode.builtin"),
 			Disabled: !q.loaded || mode == string(xxmi.LauncherBuiltin) || busy},
@@ -944,22 +944,27 @@ func (s *Shell) xxmiHeader() *fairy.El {
 		if !q.loaded || value == mode || busy {
 			return
 		}
-		s.xxmiAction(busyPrefix+value, func(ctx context.Context) error {
-			return s.deps.XXMI.SetLauncherMode(ctx, xxmi.LauncherMode(value))
-		}, s.refreshXXMI, nil)
+		apply := func() {
+			s.xxmiAction(busyPrefix+value, func(ctx context.Context) error {
+				return s.deps.XXMI.SetLauncherMode(ctx, xxmi.LauncherMode(value))
+			}, s.refreshXXMI, nil)
+		}
+		if !s.leaveImporterPage(apply) {
+			apply()
+		}
 	}, kit.SizeXS)
 	return header.Child(toggle.Label(T("page.setting.xxmi.launcherMode.title")))
 }
 
-// xxmiButtonGroup shows items as joined buttons with value checked; the item named by loading shows a spinner.
+// xxmiButtonGroup shows items as a segmented choice bar with value checked; the item named by loading shows a spinner.
 func xxmiButtonGroup(value, loading string, items []kit.Item, onChange func(string), size kit.Size) *fairy.El {
 	t := kit.T()
-	group := fairy.Row().Role(fairy.RoleGroup).Shrink(0)
+	group := fairy.Row().Gap(4).Pad(2).Radius(t.RadiusLg()).Fill(t.Muted).Role(fairy.RoleGroup).Shrink(0)
 	scale := kit.Option(nil)
 	if size == kit.SizeXS {
 		scale = kit.XS
 	}
-	for i, item := range items {
+	for _, item := range items {
 		active := item.Value == value
 		variant := kit.Ghost
 		if active {
@@ -967,23 +972,7 @@ func xxmiButtonGroup(value, loading string, items []kit.Item, onChange func(stri
 		}
 		button := kit.Button(item.Label, func() { onChange(item.Value) }, variant, scale, kit.Disabled(item.Disabled),
 			kit.Loading(loading != "" && item.Value == loading)).
-			Key(item.Value).Checked(active).Radius(0)
-		if i == 0 {
-			button.Radii(t.RadiusLg(), 0, 0, t.RadiusLg())
-		}
-		if i == len(items)-1 {
-			button.Radii(0, t.RadiusLg(), t.RadiusLg(), 0)
-		}
-		if i > 0 {
-			border := fairy.Transparent
-			if !active {
-				border = t.Border
-				if t.Dark {
-					border = t.Input
-				}
-			}
-			button.BorderEdges(1, 1, 1, 0, border)
-		}
+			Key(item.Value).Checked(active)
 		group.Child(button)
 	}
 	return group

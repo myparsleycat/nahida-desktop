@@ -185,46 +185,45 @@ func (s *Shell) gbToolbar() *fairy.El {
 	left.Child(kit.DropdownMenu("gamebanana.game", trigger, items))
 	left.Child(s.gbBreadcrumbBar())
 
-	right := fairy.Row(fairy.Text(s.gbStageLabel()).FontSize(12).LineHeight(16).Color(t.MutedForeground).
-		H(32).PadXY(10, 0).Center().Medium().Fill(t.Muted).Border(1, t.Border).
-		Radii(t.RadiusLg(), 0, 0, t.RadiusLg())).Gap(0).Align(fairy.Center).Shrink(0).Role(fairy.RoleGroup)
-	groupBorder := t.Border
-	if t.Dark {
-		groupBorder = t.Input
-	}
 	urlTurn := float32(0)
 	if g.modURLOpen {
 		urlTurn = math.Pi
 	}
-	// Buttons after the first drop their left border, as in the React ButtonGroup.
-	right.Child(kit.Button("", s.gbToggleModURL, kit.Ghost, kit.Icon(lucide.Link),
-		kit.Tooltip(T("page.gamebanana.open_mod_url.button"))).
-		Child(fairy.Icon(lucide.ChevronDown).Size(16, 16).Rotate(urlTurn).ScaleMotion(motion.Snappy)).
-		Radius(0).BorderEdges(1, 1, 1, 0, groupBorder).
-		Label(T("page.gamebanana.open_mod_url.button")).Expanded(g.modURLOpen))
+	links := fairy.Row(
+		kit.Button("", s.gbToggleModURL, kit.Ghost, kit.Small, kit.Icon(lucide.Link),
+			kit.Tooltip(T("page.gamebanana.open_mod_url.button"))).
+			Child(fairy.Icon(lucide.ChevronDown).Size(14, 14).Rotate(urlTurn).ScaleMotion(motion.Snappy)).
+			Label(T("page.gamebanana.open_mod_url.button")).Expanded(g.modURLOpen),
+	).Gap(4).Align(fairy.Center)
 	if link := s.gbProfileURL(); link != "" {
-		right.Child(kit.Button("", func() { s.gbOpenExternal(link) }, kit.Ghost, kit.Icon(lucide.ExternalLink),
-			kit.Tooltip(T("page.gamebanana.open_profile"))).Label(T("page.gamebanana.open_profile")).
-			Radius(0).BorderEdges(1, 1, 1, 0, groupBorder))
+		profileLabel := T("page.gamebanana.open_profile")
+		links.Child(kit.IconButton(lucide.ExternalLink, func() { s.gbOpenExternal(link) }, kit.Small,
+			kit.Tooltip(profileLabel)).Label(profileLabel))
 	}
+
+	account := fairy.Row().Gap(4).Align(fairy.Center)
 	if status := g.session.data; status != nil && status.Authenticated {
-		right.Child(fairy.Text(status.Username).FontSize(12).LineHeight(16).Ellipsis().MaxW(160).H(32).PadXY(10, 0).
-			Center().Medium().Fill(t.Muted).BorderEdges(1, 1, 1, 0, t.Border))
-		right.Child(kit.Button("", func() { g.logoutConfirm = true }, kit.Ghost, kit.Icon(lucide.LogOut),
-			kit.Loading(g.loggingOut), kit.Disabled(g.loggingOut), kit.Tooltip(T("page.gamebanana.logout"))).
-			Label(T("page.gamebanana.logout")).Radii(0, t.RadiusLg(), t.RadiusLg(), 0).
-			BorderEdges(1, 1, 1, 0, groupBorder))
+		logoutLabel := T("page.gamebanana.logout")
+		account.Child(
+			kit.Badge(status.Username, kit.Secondary).MaxW(160),
+			kit.IconButton(lucide.LogOut, func() { g.logoutConfirm = true }, kit.Small,
+				kit.Loading(g.loggingOut), kit.Disabled(g.loggingOut), kit.Tooltip(logoutLabel)).Label(logoutLabel),
+		)
 	} else {
-		right.Child(kit.Button(T("page.gamebanana.auth.sign_in"), s.gbSignInFromToolbar, kit.Ghost,
-			kit.Icon(lucide.LogIn), kit.Loading(g.signingIn), kit.Disabled(g.signingIn),
-			kit.Tooltip(T("page.gamebanana.auth.guest_notice"))).Radius(0).
-			BorderEdges(1, 1, 1, 0, groupBorder))
-		right.Child(kit.Button("", s.gbOpenManualRMC, kit.Ghost, kit.Icon(lucide.KeyRound),
-			kit.Tooltip(T("page.gamebanana.auth.manual_rmc.button"))).
-			Label(T("page.gamebanana.auth.manual_rmc.button")).
-			Radii(0, t.RadiusLg(), t.RadiusLg(), 0).BorderEdges(1, 1, 1, 0, groupBorder))
+		rmcLabel := T("page.gamebanana.auth.manual_rmc.button")
+		account.Child(
+			kit.Button(T("page.gamebanana.auth.sign_in"), s.gbSignInFromToolbar, kit.Ghost, kit.Small,
+				kit.Icon(lucide.LogIn), kit.Loading(g.signingIn), kit.Disabled(g.signingIn),
+				kit.Tooltip(T("page.gamebanana.auth.guest_notice"))),
+			kit.IconButton(lucide.KeyRound, s.gbOpenManualRMC, kit.Small, kit.Tooltip(rmcLabel)).Label(rmcLabel),
+		)
 	}
-	return fairy.Row(left, right).WFull().Gap(12).Align(fairy.Start)
+	right := fairy.Row(
+		kit.Badge(s.gbStageLabel(), kit.Secondary),
+		links,
+		account,
+	).Gap(12).Align(fairy.Center).Shrink(0)
+	return fairy.Row(left, right).WFull().Gap(12).Align(fairy.Center)
 }
 
 func (s *Shell) gbStageLabel() string {

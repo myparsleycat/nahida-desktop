@@ -100,6 +100,7 @@ func (s *Shell) deleteClassification(e *classificationEditor) {
 		Title:        T("page.mod.dialog.classification.delete-title"),
 		Description:  T("page.mod.dialog.classification.delete-description", "name", e.name),
 		ConfirmLabel: T("g.delete"),
+		Danger:       true,
 		OnResult: func(confirmed bool) {
 			if !confirmed || e.busy() {
 				return

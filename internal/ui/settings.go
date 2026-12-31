@@ -158,12 +158,78 @@ func (s *Shell) openSettings(section settingsSection) {
 			s.loadAdvanced()
 		}
 	case sectionAgent:
-		if a := st.agent; !a.loading && !a.busy && !a.mcpSaving && !a.gameMCP.saving && !a.link.busy &&
-			s.agentLogin == nil {
+		if a := &st.agent; !a.loading && !a.busy && !a.mcpSaving && !a.gameMCP.saving && !a.link.busy &&
+			s.agentLogin == nil && !a.dirty(s.agentSettingsSaving) {
 			st.agent = agentSettingsSection{}
 		}
 	default:
 	}
+}
+
+func (s *Shell) hasUnsavedSettings() bool {
+	st := &s.settings
+	return st.network.dirty(&s.networkOperations) ||
+		st.agent.dirty(s.agentSettingsSaving) ||
+		st.feedback.dirty(s.feedbackUpload != nil)
+}
+
+func (s *Shell) settingsSectionDirty(section settingsSection) bool {
+	st := &s.settings
+	switch section {
+	case sectionNetwork:
+		return st.network.dirty(&s.networkOperations)
+	case sectionAgent:
+		return st.agent.dirty(s.agentSettingsSaving)
+	case sectionFeedback:
+		return st.feedback.dirty(s.feedbackUpload != nil)
+	default:
+		return false
+	}
+}
+
+func (s *Shell) discardSettingsSection(section settingsSection) {
+	st := &s.settings
+	switch section {
+	case sectionNetwork:
+		st.network.discard()
+	case sectionAgent:
+		st.agent.discard()
+	case sectionFeedback:
+		st.feedback.discard()
+	default:
+	}
+}
+
+// leaveSettingsSection asks before dropping unsaved edits in the active settings section and runs proceed once
+// the user agrees. It reports whether it took over the navigation.
+func (s *Shell) leaveSettingsSection(proceed func()) bool {
+	section := s.settings.section
+	if !s.settingsSectionDirty(section) {
+		return false
+	}
+	s.confirms.enqueue(Confirmation{
+		Title:        T("shell.unsaved_leave_title"),
+		Description:  T("shell.unsaved_leave_description"),
+		ConfirmLabel: T("shell.unsaved_leave_confirm"),
+		Danger:       true,
+		OnResult: func(confirmed bool) {
+			if confirmed {
+				s.discardSettingsSection(section)
+				proceed()
+			}
+		},
+	})
+	return true
+}
+
+func (s *Shell) switchSettingsSection(section settingsSection) {
+	if section == s.settings.section {
+		return
+	}
+	if s.leaveSettingsSection(func() { s.openSettings(section) }) {
+		return
+	}
+	s.openSettings(section)
 }
 
 // Renderer state reads join the queue so that a replacement window sees the writes accepted before it opened.
@@ -525,7 +591,7 @@ func (s *Shell) settingsNavItem(section settingsSectionInfo, active bool) *fairy
 	).Key("settings.nav."+string(section.id)).PadXY(8, 8).Gap(10).Align(fairy.Center).Radius(6).
 		HoverFill(t.SidebarAccent).
 		Animate(motion.Fast).Cursor(fairy.CursorPointer).Label(section.label).Selected(active).
-		OnClick(func() { s.openSettings(section.id) })
+		OnClick(func() { s.switchSettingsSection(section.id) })
 	if active {
 		row.Fill(t.SidebarAccent).Child(fairy.Icon(lucide.ChevronRight).Size(12, 12).Color(t.Accent))
 	}

@@ -69,7 +69,7 @@ func (lt *liquidTool) question(cx *fairy.Cx) {
 			kit.Button(T(liquidPrefix+"slots.keep"), func() {
 				lt.ask = ""
 				lt.applyAnchor()
-			}, kit.Secondary),
+			}, kit.Ghost),
 			kit.Button(T(liquidPrefix+"slots.confirm", "next", next), func() {
 				lt.ask = ""
 				lt.raiseSlots(next)
@@ -81,7 +81,7 @@ func (lt *liquidTool) question(cx *fairy.Cx) {
 		props.Actions = []*fairy.El{cancel, kit.Button(T(liquidPrefix+"remove_all.confirm"), func() {
 			lt.ask = ""
 			lt.remove(nil)
-		})}
+		}, kit.Destructive)}
 	case "restore":
 		props.Title = T(liquidPrefix + "generated.restore_title")
 		props.Description = T(liquidPrefix + "generated.restore_description")

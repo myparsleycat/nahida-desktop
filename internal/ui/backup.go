@@ -601,10 +601,25 @@ func (s *Shell) backupTargetsCard() *fairy.El {
 		if target.Kind != "custom" {
 			continue
 		}
-		label := T("page.backup.targets.remove", "name", target.Label)
+		targetID, targetLabel := target.ID, target.Label
+		label := T("page.backup.targets.remove", "name", targetLabel)
 		rows = append(rows, row(target, lucide.Folder, kit.IconButton(lucide.Trash, func() {
-			s.backupAction("remove-target", map[string]any{"id": target.ID}, func(ctx context.Context) error {
-				return s.deps.Backup.RemoveCustomPath(ctx, target.ID)
+			s.Confirm(Confirmation{
+				Title:        T("page.backup.targets.remove_title"),
+				Description:  T("page.backup.targets.remove_description", "name", targetLabel),
+				ConfirmLabel: T("g.delete"),
+				Danger:       true,
+				OnResult: func(confirmed bool) {
+					if confirmed {
+						s.backupAction(
+							"remove-target",
+							map[string]any{"id": targetID},
+							func(ctx context.Context) error {
+								return s.deps.Backup.RemoveCustomPath(ctx, targetID)
+							},
+						)
+					}
+				},
 			})
 		}, kit.Ghost, kit.Small, kit.Tooltip(label)).Label(label)))
 	}

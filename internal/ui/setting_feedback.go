@@ -40,6 +40,18 @@ type feedbackSection struct {
 	attachments  []feedback.Attachment
 }
 
+func (f *feedbackSection) dirty(uploading bool) bool {
+	return !uploading && (strings.TrimSpace(f.body) != "" || len(f.attachments) > 0)
+}
+
+func (f *feedbackSection) discard() {
+	f.body = ""
+	f.attachments = nil
+	if f.started {
+		f.category, f.includeLog = feedbackCategories[0], true
+	}
+}
+
 type feedbackUpload struct {
 	cancel    context.CancelFunc
 	progress  float64

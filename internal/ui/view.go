@@ -75,11 +75,11 @@ func (s *Shell) hasUnsavedChanges() bool {
 		return true
 	}
 	for _, e := range []*bodyShapeEditor{s.tools.bodyShape, s.tools.bodyShapeDialog} {
-		if e != nil && e.mesh != nil && e.metrics.MovedVertices > 0 && !e.exporting {
+		if e.dirty() {
 			return true
 		}
 	}
-	return s.hasUnsavedToolChanges()
+	return s.hasUnsavedToolChanges() || s.hasUnsavedSettings()
 }
 
 // Close detaches the main window from the application and releases its previews.
@@ -342,17 +342,24 @@ func (s *Shell) navButton(route Route, icon *svg.Vector, label string, active fa
 		}
 		// The agent button opens the latest global conversation, as the React sidebar did.
 		if route == RouteAgent {
+			if s.router.Current() != RouteAgent && s.leaveCurrentView(RouteAgent, func() {
+				s.openAgentScope(agent.AgentScope{Type: "global"})
+			}) {
+				return
+			}
 			s.openAgentScope(agent.AgentScope{Type: "global"})
 			return
 		}
 		// The settings button opens the general section, as the React sidebar linked to /setting/gen.
 		if route == RouteSetting && s.router.Current() != RouteSetting {
-			s.openSettings(sectionGeneral)
+			s.NavigatePath(string(RouteSetting) + "/" + string(sectionGeneral))
+			return
 		}
 		// The tools button opens the dashboard, as the React sidebar linked to /tools. Page tools such as the
 		// menu maker have no tool list or breadcrumb, so this is their way back.
 		if route == RouteTools && s.router.Current() == RouteTools {
 			s.openTool("")
+			return
 		}
 		s.navigate(route)
 	})
@@ -472,7 +479,7 @@ func (s *Shell) errorPage() *fairy.El {
 		fairy.Spacer(),
 		kit.Button(
 			T("page.root.error.back"),
-			func() { s.travel(s.router.Back) },
+			func() { s.travelBack() },
 			kit.Ghost,
 			kit.Icon(lucide.ArrowLeft),
 		),

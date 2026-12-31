@@ -113,7 +113,7 @@ func (p *importerPage) dirty(saved *query[xxmi.ImporterConfig]) bool {
 }
 
 func (p *importerPage) discard() {
-	p.draft, p.d3dx, p.pickingDLL = nil, nil, false
+	p.draft, p.d3dx, p.pickingDLL, p.runtimes.drafts = nil, nil, false, nil
 }
 
 // leaveImporterPage asks before dropping unsaved importer settings and runs proceed once the user agrees. It
@@ -127,11 +127,13 @@ func (s *Shell) leaveImporterPage(proceed func()) bool {
 	if p.key == "" || x.page != p.key {
 		return false
 	}
-	if !p.saving && !p.dirty(keyed(x.configs, p.key)) {
+	dirtyConfig := !p.saving && p.dirty(keyed(x.configs, p.key))
+	dirtyRuntimes := s.hasUnsavedRuntimeSettings(p)
+	if !dirtyConfig && !dirtyRuntimes {
 		return false
 	}
 	const prefix = "page.setting.xxmi.builtin."
-	s.Confirm(Confirmation{
+	s.confirms.enqueue(Confirmation{
 		Title: T(prefix + "leaveTitle"), Description: T(prefix + "leaveDescription"),
 		ConfirmLabel: T(prefix + "leaveConfirm"), Danger: true,
 		OnResult: func(confirmed bool) {

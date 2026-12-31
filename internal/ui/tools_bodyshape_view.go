@@ -37,12 +37,13 @@ func (s *Shell) bodyShapeDialog(cx *fairy.Cx) {
 	}
 	header := fairy.Row(
 		fairy.Text(title).SemiBold().FontSize(16).LineHeight(24).Grow(1).MinW(0).Ellipsis(),
-		kit.IconButton(lucide.X, s.closeBodyShapeDialog, kit.Small, kit.Tooltip(T("g.close"))).Label(T("g.close")),
+		kit.IconButton(lucide.X, s.requestCloseBodyShapeDialog, kit.Small, kit.Tooltip(T("g.close"))).
+			Label(T("g.close")),
 	).Gap(8).Align(fairy.Center).Shrink(0)
 	panel := fairy.Col(header, e.content(cx).Grow(1).MinH(0)).Gap(12).Pad(12).Radius(t.RadiusXl()).
 		Border(1, t.Border).Fill(t.Background).Clip().Shadow(0, 20, 50, 0, shadowColor(t)).Role(fairy.RoleDialog).
 		Label(title)
-	showWindowDialog(cx, "mod.body-shape", panel, s.closeBodyShapeDialog)
+	showWindowDialog(cx, "mod.body-shape", panel, s.requestCloseBodyShapeDialog)
 }
 
 func (e *bodyShapeEditor) key(name string) string { return "body-shape." + e.id + "." + name }

@@ -726,7 +726,7 @@ func (s *Shell) showDriveConflict(cx *fairy.Cx, c *driveConflict) {
 		OnEscape: answer(""),
 		Actions: []*fairy.El{
 			kit.Button(T("g.cancel"), answer(""), kit.Ghost),
-			kit.Button(T(prefix+"action_skip"), answer(drive.UploadConflictSkip)),
+			kit.Button(T(prefix+"action_skip"), answer(drive.UploadConflictSkip), kit.Ghost),
 			kit.Button(T(prefix+"action_suffix"), answer(drive.UploadConflictSuffix)),
 		},
 		Key: "drive.conflict",

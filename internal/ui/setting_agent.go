@@ -2,6 +2,7 @@ package ui
 
 import (
 	"context"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -26,22 +27,25 @@ var agentProtocols = []kit.Item{
 type agentSettingsSection struct {
 	loading  bool
 	loadErr  error
+	saved    *agent.AgentSettingsView
 	settings *agent.AgentSettingsView
 	catalog  *agent.AgentProviderCatalogView
 	// customDraft remembers the custom provider's fields while another provider is selected.
-	customDraft  *agent.AgentSettingsView
-	apiKey       string
-	apiKeyAction string
-	authMode     string
-	test         *agent.AgentProviderTestView
-	headers      []agentHeaderDraft
-	servers      []agent.MCPServerView
-	skills       []agent.SkillView
-	mcp          *agent.MCPServerInput
-	mcpArguments string
-	mcpSaving    bool
-	gameMCP      gameMCPSettings
-	link         integrationSettings
+	customDraft          *agent.AgentSettingsView
+	apiKey               string
+	apiKeyAction         string
+	authMode             string
+	test                 *agent.AgentProviderTestView
+	headers              []agentHeaderDraft
+	servers              []agent.MCPServerView
+	skills               []agent.SkillView
+	mcp                  *agent.MCPServerInput
+	mcpOriginal          *agent.MCPServerInput
+	mcpArguments         string
+	mcpOriginalArguments string
+	mcpSaving            bool
+	gameMCP              gameMCPSettings
+	link                 integrationSettings
 	// mcpTesting holds the ids of the MCP servers whose connection test runs.
 	mcpTesting map[string]bool
 	busy       bool
@@ -142,6 +146,7 @@ func (s *Shell) loadAgentSettings() {
 			sec.loadErr = err
 			return
 		}
+		sec.setSaved(out.settings)
 		sec.settings, sec.catalog = &out.settings, &out.catalog
 		sec.headers = agentHeaderDrafts(out.settings.Headers)
 		sec.authMode = "key"
@@ -160,13 +165,79 @@ func (s *Shell) loadAgentSettings() {
 	})
 }
 
+func (sec *agentSettingsSection) setSaved(view agent.AgentSettingsView) {
+	saved := view
+	saved.Headers = slices.Clone(view.Headers)
+	sec.saved = &saved
+}
+
 // applyStoredAgentSettings shows saved settings unless the user has meanwhile selected another provider.
 func (sec *agentSettingsSection) applyStored(next agent.AgentSettingsView) {
+	sec.setSaved(next)
 	if sec.settings == nil || next.Provider != sec.settings.Provider {
 		return
 	}
 	sec.settings = &next
 	sec.headers = agentHeaderDrafts(next.Headers)
+}
+
+func cloneMCPServerInput(in agent.MCPServerInput) agent.MCPServerInput {
+	out := in
+	out.Arguments = slices.Clone(in.Arguments)
+	out.Entries = slices.Clone(in.Entries)
+	return out
+}
+
+func (sec *agentSettingsSection) providerDirty(saving bool) bool {
+	if sec.settings == nil || sec.saved == nil || saving || sec.busy {
+		return false
+	}
+	if action, _ := sec.keyAction(); action != "keep" {
+		return true
+	}
+	return !reflect.DeepEqual(sec.input(), agentInputFrom(sec.saved, agentHeaderDrafts(sec.saved.Headers)))
+}
+
+func (sec *agentSettingsSection) mcpDirty() bool {
+	if sec.mcp == nil || sec.mcpSaving {
+		return false
+	}
+	if sec.mcpOriginal == nil {
+		return true
+	}
+	return !reflect.DeepEqual(*sec.mcp, *sec.mcpOriginal) || sec.mcpArguments != sec.mcpOriginalArguments
+}
+
+func (sec *agentSettingsSection) dirty(saving bool) bool {
+	return sec.providerDirty(saving) || sec.mcpDirty() || sec.gameMCP.dirty() || sec.link.dirty()
+}
+
+func (sec *agentSettingsSection) discardProvider() {
+	if sec.saved == nil {
+		return
+	}
+	restored := *sec.saved
+	restored.Headers = slices.Clone(sec.saved.Headers)
+	sec.settings = &restored
+	sec.headers = agentHeaderDrafts(restored.Headers)
+	sec.apiKey, sec.apiKeyAction = "", "keep"
+	sec.authMode = "key"
+	if restored.Credential.Kind == "oauth" {
+		sec.authMode = "account"
+	}
+	sec.test = nil
+}
+
+func (sec *agentSettingsSection) closeMCP() {
+	sec.mcp, sec.mcpOriginal = nil, nil
+	sec.mcpArguments, sec.mcpOriginalArguments = "", ""
+}
+
+func (sec *agentSettingsSection) discard() {
+	sec.discardProvider()
+	sec.closeMCP()
+	sec.gameMCP.discard()
+	sec.link.discard()
 }
 
 func (sec *agentSettingsSection) replaceProvider(provider agent.AgentProviderView) {
@@ -196,13 +267,16 @@ func (sec *agentSettingsSection) followPlanModels() {
 }
 
 func (sec *agentSettingsSection) input() agent.UpdateAgentSettingsInput {
-	st := sec.settings
+	return agentInputFrom(sec.settings, sec.headers)
+}
+
+func agentInputFrom(st *agent.AgentSettingsView, headers []agentHeaderDraft) agent.UpdateAgentSettingsInput {
 	input := agent.UpdateAgentSettingsInput{
 		Provider: st.Provider, Protocol: st.Protocol, Endpoint: st.Endpoint, Model: st.Model,
 		ContextWindowSize: st.ContextWindowSize, MaxOutputTokens: st.MaxOutputTokens, Reasoning: st.Reasoning,
 		SupportsImages: st.SupportsImages, AutoRunScripts: st.AutoRunScripts,
 	}
-	for _, header := range sec.headers {
+	for _, header := range headers {
 		name := strings.TrimSpace(header.name)
 		if name == "" {
 			continue
@@ -492,7 +566,10 @@ func (s *Shell) editMCPServer(server agent.MCPServerView) {
 		}
 		input.Entries = append(input.Entries, e)
 	}
-	sec.mcp, sec.mcpArguments = &input, strings.Join(server.Arguments, "\n")
+	orig := cloneMCPServerInput(input)
+	args := strings.Join(server.Arguments, "\n")
+	sec.mcp, sec.mcpOriginal = &input, &orig
+	sec.mcpArguments, sec.mcpOriginalArguments = args, args
 }
 
 func (s *Shell) saveMCPServer() {
@@ -522,7 +599,7 @@ func (s *Shell) saveMCPServer() {
 				return
 			}
 			if sec.mcp == draft {
-				sec.mcp = nil
+				sec.closeMCP()
 			}
 			sec.servers = servers
 		})
@@ -770,11 +847,19 @@ func (s *Shell) agentProviderSettings() *fairy.El {
 				FontSize(11).LineHeight(15.71).Color(t.MutedForeground),
 		)
 	}
-	rows = append(rows, fairy.Row(
+	providerActions := fairy.Row().Gap(8).Align(fairy.Center)
+	if sec.providerDirty(s.agentSettingsSaving) {
+		providerActions.Child(
+			fairy.Text(T("g.unsaved")).FontSize(12).LineHeight(16).Color(t.MutedForeground),
+			kit.Button(T("g.revert"), sec.discardProvider, kit.Ghost, disabled),
+		)
+	}
+	providerActions.Child(
 		fairy.Spacer(),
 		kit.Button(T("page.agent.test_connection"), s.testAgentProvider, kit.Ghost, disabled),
 		kit.Button(T("g.save"), s.saveAgentSettings, kit.Icon(lucide.Save), disabled),
-	).Gap(8))
+	)
+	rows = append(rows, providerActions)
 	return agentSettingsGroup(T("page.agent.provider"), T("page.agent.provider_hint"), rows...)
 }
 
@@ -921,12 +1006,27 @@ func (s *Shell) agentMCPSettings() *fairy.El {
 			).Grow(1).MinW(0).Cursor(fairy.CursorPointer).Label(server.Name).OnClick(func() { s.editMCPServer(server) }),
 			kit.Button(T("page.agent.test_connection"), func() { s.testMCPServer(server.ID) }, kit.Ghost, kit.Small,
 				kit.Loading(sec.mcpTesting[server.ID])),
-			kit.IconButton(lucide.Trash, func() { s.deleteMCPServer(server.ID) },
-				kit.Tooltip(T("g.delete"))).Label(T("g.delete")),
+			kit.IconButton(lucide.Trash, func() {
+				serverID, serverName := server.ID, server.Name
+				s.Confirm(Confirmation{
+					Title:        T("page.agent.mcp_delete_title"),
+					Description:  T("page.agent.mcp_delete_description", "name", serverName),
+					ConfirmLabel: T("g.delete"),
+					Danger:       true,
+					OnResult: func(confirmed bool) {
+						if confirmed {
+							s.deleteMCPServer(serverID)
+						}
+					},
+				})
+			}, kit.Tooltip(T("g.delete"))).Label(T("g.delete")),
 		).Gap(8).Align(fairy.Center).PadXY(8, 6).Radius(t.RadiusMd()).HoverFill(hoverFill(t)))
 	}
 	list.Child(kit.Button(T("page.agent.add_server"), func() {
-		sec.mcp, sec.mcpArguments = &agent.MCPServerInput{Transport: "stdio"}, ""
+		fresh := agent.MCPServerInput{Transport: "stdio"}
+		orig := cloneMCPServerInput(fresh)
+		sec.mcp, sec.mcpOriginal = &fresh, &orig
+		sec.mcpArguments, sec.mcpOriginalArguments = "", ""
 	}, kit.Ghost, kit.Icon(lucide.Plus)).AlignSelf(fairy.Start).MarginEdges(8, 0, 0, 0))
 	rows := []*fairy.El{list}
 	if sec.mcp != nil {
@@ -1015,7 +1115,7 @@ func (s *Shell) mcpEditor(draft *agent.MCPServerInput) *fairy.El {
 			PadXY(0, 0),
 		fairy.Row(
 			fairy.Spacer(),
-			kit.Button(T("g.cancel"), func() { sec.mcp = nil }, kit.Ghost),
+			kit.Button(T("g.cancel"), sec.closeMCP, kit.Ghost),
 			kit.Button(T("g.save"), s.saveMCPServer, kit.Disabled(sec.mcpSaving), kit.Loading(sec.mcpSaving)),
 		).Gap(8),
 	)

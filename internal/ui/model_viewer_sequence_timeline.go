@@ -100,34 +100,61 @@ func (v *ModelViewer) timelineToolbar(t kit.Theme) *fairy.El {
 	busy := m.loading
 	empty := len(m.draft.Shots) == 0
 
-	items := make([]kit.Item, 0, len(m.sequences)+1)
+	menuItems := make([]kit.MenuItem, 0, len(m.sequences)+4)
 	for _, s := range m.sequences {
+		id := s.ID
 		label := s.Name
-		if s.ID == m.draft.ID {
+		if id == m.draft.ID {
 			label = m.draft.Name
 		}
-		items = append(items, kit.Item{Value: s.ID, Label: label})
+		menuItems = append(menuItems, kit.MenuItem{
+			Label:   label,
+			Radio:   true,
+			Checked: id == m.draft.ID,
+			OnClick: func() { v.switchSequence(id) },
+		})
 	}
 	if !m.saved(m.draft.ID) {
-		items = append(items, kit.Item{Value: m.draft.ID, Label: m.draft.Name})
+		menuItems = append(menuItems, kit.MenuItem{
+			Label:   m.draft.Name,
+			Radio:   true,
+			Checked: true,
+			OnClick: func() {},
+		})
 	}
-	pick := kit.Select("model-viewer.sequence", m.draft.ID, items, v.switchSequence, kit.Small,
-		kit.Label(T(sequencePrefix+"label")), kit.Disabled(busy)).W(200)
+	if len(menuItems) > 0 {
+		menuItems = append(menuItems, kit.MenuItem{Separator: true})
+	}
+	menuItems = append(menuItems,
+		kit.MenuItem{
+			Label:    T(sequencePrefix + "rename"),
+			Icon:     lucide.Pencil,
+			Disabled: busy,
+			OnClick:  func() { m.naming = &sequenceNaming{name: m.draft.Name, rename: true} },
+		},
+		kit.MenuItem{
+			Label:    T(sequencePrefix + "new"),
+			Icon:     lucide.Plus,
+			Disabled: busy,
+			OnClick: func() {
+				v.discardThen(func() { m.naming = &sequenceNaming{name: T(sequencePrefix + "default_name")} })
+			},
+		},
+	)
+	pick := kit.DropdownMenu("model-viewer.sequence",
+		kit.SelectTrigger(m.draft.Name, kit.Small, kit.Label(T(sequencePrefix+"label")), kit.Disabled(busy)).W(200),
+		menuItems)
 	icon := func(glyph *svg.Vector, label string, onClick func(), disabled bool) *fairy.El {
 		return kit.IconButton(glyph, onClick, kit.Small, kit.Disabled(disabled), kit.Tooltip(label)).
 			Label(label)
 	}
 	sequence := fairy.Row(
 		pick,
-		icon(lucide.Plus, T(sequencePrefix+"new"), func() {
-			v.discardThen(func() { m.naming = &sequenceNaming{name: T(sequencePrefix + "default_name")} })
-		}, busy),
-		icon(lucide.Pencil, T(sequencePrefix+"rename"), func() {
-			m.naming = &sequenceNaming{name: m.draft.Name, rename: true}
-		}, busy),
-		icon(lucide.Undo2, T(wallpaperText+"undo"), func() { v.undoShotEdit(true) }, len(m.undo) == 0),
-		icon(lucide.Redo2, T(wallpaperText+"redo"), func() { v.undoShotEdit(false) }, len(m.redo) == 0),
-	).Gap(6).Align(fairy.Center)
+		fairy.Row(
+			icon(lucide.Undo2, T(wallpaperText+"undo"), func() { v.undoShotEdit(true) }, len(m.undo) == 0),
+			icon(lucide.Redo2, T(wallpaperText+"redo"), func() { v.undoShotEdit(false) }, len(m.redo) == 0),
+		).Gap(4).Align(fairy.Center),
+	).Gap(12).Align(fairy.Center)
 	if m.dirty {
 		sequence.Child(fairy.Text(T(sequencePrefix + "unsaved")).FontSize(12).LineHeight(16).
 			Color(t.MutedForeground).Shrink(0))

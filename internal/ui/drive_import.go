@@ -688,10 +688,10 @@ func (s *Shell) driveImportURL(im *driveImport, destName string) *fairy.El {
 	}
 	col.Child(fairy.Col(
 		label(nil, T("page.drive.import.destination_label")),
-		fairy.Row(
+		kit.FieldBox(fairy.Row(
 			fairy.Icon(lucide.Folder).Size(16, 16).Color(driveFolderColor).Shrink(0),
 			fairy.Text(destName).Ellipsis().MinW(0).Grow(1),
-		).H(36).PadXY(10, 0).Gap(8).Align(fairy.Center).Radius(t.RadiusMd()).Border(1, t.Border).Fill(t.Muted),
+		).H(36).PadXY(10, 0).Gap(8).Align(fairy.Center)),
 	).Gap(6))
 	if im.notice != "" {
 		actions := fairy.Row().Gap(8)

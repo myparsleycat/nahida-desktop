@@ -62,6 +62,7 @@ type liveWallpaperTool struct {
 	viewers        []*ModelViewer
 	closingViewers int
 	editor         *ModelViewer
+	editorClean    *ViewerWallpaper
 	busy           bool
 	loaded         bool
 	cancel         context.CancelFunc
@@ -102,7 +103,7 @@ func (b *wallpaperLayerBatch) loadVisibility(app *App) bool {
 }
 
 func (s *Shell) OpenWallpaperFile(filename string) {
-	if s.router.Current() == RouteXXMI && s.leaveImporterPage(func() { s.OpenWallpaperFile(filename) }) {
+	if s.router.Current() != RouteTools && s.leaveCurrentView(RouteTools, func() { s.OpenWallpaperFile(filename) }) {
 		return
 	}
 	s.NavigatePath(string(RouteTools) + "/" + string(toolWallpaper))
@@ -179,7 +180,7 @@ func (s *Shell) liveWallpaperPage(cx *fairy.Cx) *fairy.El {
 		p.monitorBar(s),
 	).Pad(12).Gap(12).WFull().HFull()
 	p.showModSource(cx, s)
-	p.layerDialog(cx)
+	p.layerDialog(s, cx)
 	return layout
 }
 
@@ -476,17 +477,7 @@ func (p *liveWallpaperTool) toolbar(s *Shell) *fairy.El {
 		cancel = kit.Button(T(wallpaperText+"cancel"), stop, kit.Ghost, kit.Small)
 	}
 	return fairy.Row(
-		fairy.Row(
-			p.presetMenu(s),
-			button("new", lucide.FilePlus, func() { p.replaceDraft(s, p.newScene) }, p.busy),
-			button("import", lucide.FileUp, func() { p.replaceDraft(s, func() { p.importPreset(s, "") }) }, p.busy),
-			button(
-				"export",
-				lucide.FileDown,
-				func() { p.exportPreset(s) },
-				p.busy || strings.TrimSpace(p.preset.Name) == "",
-			),
-		).Align(fairy.Center).Gap(4),
+		p.presetMenu(s),
 		kit.TextField(p.preset.Name, func(name string) { p.preset.Name = name }, kit.Small,
 			kit.InputKey("wallpaper.name"), kit.Label(T(wallpaperText+"name")), kit.Disabled(legacy || p.busy)).W(160),
 		fairy.Row(
@@ -600,9 +591,9 @@ func (p *liveWallpaperTool) presetMenu(s *Shell) *fairy.El {
 	}
 	open := fairy.Local[bool](key)
 	trigger := kit.SelectTrigger(name, kit.Small, kit.Placeholder(T(wallpaperText+"presets")),
-		kit.Disabled(p.busy || len(p.presets) == 0)).Key(key).W(168).Expanded(*open).
+		kit.Disabled(p.busy)).Key(key).W(168).Expanded(*open).
 		OnClick(func() { *open = !*open })
-	if !*open || len(p.presets) == 0 {
+	if !*open {
 		return trigger
 	}
 
@@ -642,6 +633,32 @@ func (p *liveWallpaperTool) presetMenu(s *Shell) *fairy.El {
 			Label(deleteLabel + " · " + preset.Name).HoverColor(t.Destructive).FocusReturn(key)
 		list.Child(fairy.Row(choose, remove).Gap(4).Align(fairy.Center).Key(key + "." + preset.ID))
 	}
+	if len(presets) > 0 {
+		list.Child(fairy.Box().H(1).WFull().MarginEdges(4, 0, 4, 0).Fill(t.Border))
+	}
+	actionItem := func(id, labelKey string, icon *svg.Vector, disabled bool, onClick func()) *fairy.El {
+		label := T(wallpaperText + labelKey)
+		item := kit.Button(label, func() {
+			*open = false
+			onClick()
+		}, kit.Ghost, kit.Small, kit.Icon(icon), kit.Disabled(disabled)).
+			Key(key + ".action." + id).WFull().Justify(fairy.JustifyStart).
+			Role(fairy.RoleMenuItem).FocusReturn(key)
+		return item
+	}
+	newItem := actionItem("new", "new", lucide.FilePlus, p.busy, func() { p.replaceDraft(s, p.newScene) })
+	if len(presets) == 0 {
+		newItem.AutoFocus()
+	}
+	list.Child(
+		newItem,
+		actionItem("import", "import", lucide.FileUp, p.busy, func() {
+			p.replaceDraft(s, func() { p.importPreset(s, "") })
+		}),
+		actionItem("export", "export", lucide.FileDown, p.busy || strings.TrimSpace(p.preset.Name) == "", func() {
+			p.exportPreset(s)
+		}),
+	)
 	panel := t.Surface(list, t.Popover).Radius(t.RadiusLg()).Color(t.PopoverForeground).
 		Ring(1, t.Foreground.Alpha(0.1))
 	return trigger.Popover(panel, fairy.PopoverOptions{OnDismiss: func() { *open = false }})
@@ -1057,6 +1074,8 @@ func (p *liveWallpaperTool) editLayer(s *Shell, index int, path string) {
 		v.editAppearance.Style.AssetDir = assetDir
 		if p.layerBatch == nil {
 			v.openWallpaperMaker()
+			clean := normalizeWallpaperEditorSnapshot(v.wallpaperSnapshot(""))
+			p.editorClean = &clean
 		}
 	}
 	v.commitWallpaperEdit = func() {
@@ -1133,15 +1152,39 @@ func (p *liveWallpaperTool) editLayer(s *Shell, index int, path string) {
 	v.load()
 }
 
+func normalizeWallpaperEditorSnapshot(w ViewerWallpaper) ViewerWallpaper {
+	if w.Animation != nil && !w.Animation.Paused {
+		anim := *w.Animation
+		anim.Frame = 0
+		w.Animation = &anim
+	}
+	if w.Motion != nil && !w.Motion.Paused {
+		motion := *w.Motion
+		motion.Frame = 0
+		w.Motion = &motion
+	}
+	return w
+}
+
+func (p *liveWallpaperTool) editorDirty() bool {
+	v := p.editor
+	if v == nil || v.scene == nil || p.editorClean == nil {
+		return false
+	}
+	current := normalizeWallpaperEditorSnapshot(v.wallpaperSnapshot(""))
+	return !reflect.DeepEqual(current, *p.editorClean)
+}
+
 func (p *liveWallpaperTool) closeEditor() {
 	p.layerBatch = nil
+	p.editorClean = nil
 	if p.editor != nil {
 		p.editor.Close()
 		p.editor = nil
 	}
 }
 
-func (p *liveWallpaperTool) layerDialog(cx *fairy.Cx) {
+func (p *liveWallpaperTool) layerDialog(s *Shell, cx *fairy.Cx) {
 	v := p.editor
 	if v == nil {
 		return
@@ -1188,9 +1231,20 @@ func (p *liveWallpaperTool) layerDialog(cx *fairy.Cx) {
 	}
 
 	t := kit.T()
-	closeEditor := func() {
-		if v.ConfirmClose(p.closeEditor) {
+	closeAfterSequence := func() {
+		if !p.editorDirty() {
 			p.closeEditor()
+			return
+		}
+		s.confirms.enqueue(wallpaperDiscardConfirmation(func(confirmed bool) {
+			if confirmed {
+				p.closeEditor()
+			}
+		}))
+	}
+	closeEditor := func() {
+		if v.ConfirmClose(closeAfterSequence) {
+			closeAfterSequence()
 		}
 	}
 	header := fairy.Row(

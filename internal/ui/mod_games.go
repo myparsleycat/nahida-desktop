@@ -461,9 +461,6 @@ func (s *Shell) gameDialog(cx *fairy.Cx) {
 			Label(label).
 			Grow(1).
 			MinW(0)
-		if d.editingID == "" {
-			pathField.FocusVisibleBorder(t.Input).FocusRing(0, fairy.Transparent)
-		}
 		row := fairy.Row(
 			pathField,
 			kit.IconButton(lucide.FolderOpen, pick, kit.Tooltip(T("g.browse")),

@@ -60,7 +60,7 @@ func (s *Shell) hasUnsavedToolChanges() bool {
 		return true
 	}
 	for _, profile := range []*touchProfile{&s.tools.touch, s.tools.touchDialog} {
-		if profile != nil && !profile.applying && (profile.edited || profile.draft != nil && profile.applied == nil) {
+		if profile.dirty() {
 			return true
 		}
 	}

@@ -183,15 +183,13 @@ func (s *Shell) downloadOverlay() *fairy.El {
 		Shadow(0, 10, 15, -3, shadowColor(t)).OnClick(func() {})
 	frosted(card, 16)
 	field := func(label string, control *fairy.El) *fairy.El {
-		return fairy.Col(fairy.Text(label).FontSize(14).LineHeight(20).Medium(),
-			control.Border(1, t.Foreground.Alpha(0.2))).Gap(4)
+		return fairy.Col(fairy.Text(label).FontSize(14).LineHeight(20).Medium(), control).Gap(4)
 	}
 	if d.suggestedName != "" {
 		card.Child(field(T(prefix+"file_name"), kit.TextField(d.fileName, func(v string) { d.fileName = v },
 			kit.Placeholder(T(prefix+"file_name_placeholder")), kit.Disabled(d.busy))))
 	}
-	card.Child(field(T(prefix+"download_location"), kit.TextField(location, nil).
-		FocusVisibleBorder(t.Foreground.Alpha(0.2)).FocusRing(0, fairy.Transparent)))
+	card.Child(field(T(prefix+"download_location"), kit.TextField(location, nil)))
 	if d.source == "gamebanana" {
 		card.Child(kit.Checkbox(s.boolSetting(returnKey), func(on bool) { s.setSetting(returnKey, on) },
 			kit.Label(T(prefix+"return_to_gamebanana"))))

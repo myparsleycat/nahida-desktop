@@ -349,7 +349,7 @@ func (s *Shell) effectPackagesSection() *fairy.El {
 	}
 
 	busy := r.effectsRunning != ""
-	run := func(source string, ids []string, action func(context.Context) error) {
+	run := func(source string, ids []string, doneToast string, action func(context.Context) error) {
 		if r.effectsRunning != "" {
 			return
 		}
@@ -361,6 +361,8 @@ func (s *Shell) effectPackagesSection() *fairy.El {
 				r.effectsRunning = ""
 				if err != nil {
 					a.xxmiFail(err, "reshade-effects", map[string]any{"packages": ids}, "")
+				} else if doneToast != "" {
+					a.toast(nil, kit.ToastSuccess, doneToast, "")
 				}
 				// A failed batch still applies to the packages before the failure.
 				if main := a.main; main != nil {
@@ -384,8 +386,19 @@ func (s *Shell) effectPackagesSection() *fairy.El {
 	var actions *fairy.El
 	if category == effectsInstalled {
 		ids := picked
-		actions = kit.Button(T(prefix+"removeSelected", "count", len(picked)),
-			func() { run(effectsBatch, ids, remove(ids)) }, kit.Ghost, kit.Small, kit.Icon(lucide.Trash),
+		actions = kit.Button(T(prefix+"removeSelected", "count", len(picked)), func() {
+			s.Confirm(Confirmation{
+				Title:        T(prefix + "removeSelectedConfirmTitle"),
+				Description:  T(prefix+"removeSelectedConfirmDescription", "count", len(ids)),
+				ConfirmLabel: T("g.delete"),
+				Danger:       true,
+				OnResult: func(confirmed bool) {
+					if confirmed {
+						run(effectsBatch, ids, T(prefix+"effectsRemoved"), remove(ids))
+					}
+				},
+			})
+		}, kit.Destructive, kit.Small, kit.Icon(lucide.Trash),
 			kit.Disabled(busy || len(picked) == 0), kit.Loading(r.effectsRunning == effectsBatch))
 	} else {
 		ids := picked
@@ -399,7 +412,7 @@ func (s *Shell) effectPackagesSection() *fairy.El {
 				}
 			}, kit.Ghost, kit.Small, kit.Disabled(busy)),
 			kit.Button(T(prefix+"installSelected", "count", len(picked)), func() {
-				run(effectsBatch, ids, func(ctx context.Context) error {
+				run(effectsBatch, ids, "", func(ctx context.Context) error {
 					_, err := s.deps.ReShade.InstallEffectPackages(ctx, ids)
 					return err
 				})
@@ -423,13 +436,26 @@ func (s *Shell) effectPackagesSection() *fairy.El {
 			continue
 		}
 		matched++
-		list.Child(s.effectPackageItem(pkg, slices.Contains(r.selected, pkg.ID), func(checked bool) {
+		pkgID, pkgName := pkg.ID, pkg.Name
+		list.Child(s.effectPackageItem(pkg, slices.Contains(r.selected, pkgID), func(checked bool) {
 			if checked {
-				r.selected = append(r.selected, pkg.ID)
+				r.selected = append(r.selected, pkgID)
 			} else {
-				r.selected = slices.DeleteFunc(r.selected, func(id string) bool { return id == pkg.ID })
+				r.selected = slices.DeleteFunc(r.selected, func(id string) bool { return id == pkgID })
 			}
-		}, func() { run(pkg.ID, []string{pkg.ID}, remove([]string{pkg.ID})) }))
+		}, func() {
+			s.Confirm(Confirmation{
+				Title:        T(prefix + "removeEffectConfirmTitle"),
+				Description:  T(prefix+"removeEffectConfirmDescription", "name", pkgName),
+				ConfirmLabel: T("g.delete"),
+				Danger:       true,
+				OnResult: func(confirmed bool) {
+					if confirmed {
+						run(pkgID, []string{pkgID}, T(prefix+"effectsRemoved"), remove([]string{pkgID}))
+					}
+				},
+			})
+		}))
 	}
 	if matched == 0 {
 		list.Child(fairy.Text(T(prefix+"effectsNoMatch")).FontSize(12).LineHeight(16).

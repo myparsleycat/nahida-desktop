@@ -108,6 +108,47 @@ func (net *networkSection) useProxy(proxy setting.ProxySettings) {
 	}
 }
 
+func (net *networkSection) proxyDirty(saving bool) bool {
+	if net.proxy == nil || saving {
+		return false
+	}
+	saved := *net.proxy
+	savedPort := ""
+	if saved.Port != 0 {
+		savedPort = itoa(saved.Port)
+	}
+	expectedAction := "keep"
+	if saved.ConfigurationInvalid {
+		expectedAction = "clear"
+	}
+	return net.draft.Enabled != saved.Enabled ||
+		net.draft.Type != saved.Type ||
+		net.draft.Host != saved.Host ||
+		net.port != savedPort ||
+		net.draft.Username != saved.Username ||
+		net.draft.PasswordAction != expectedAction ||
+		net.draft.Password != ""
+}
+
+func (net *networkSection) dirty(ops *networkOperations) bool {
+	return net.proxyDirty(ops.proxySaving) || !ops.tokenSaving && net.token != ""
+}
+
+func (net *networkSection) discardProxy() {
+	if net.proxy != nil {
+		net.useProxy(*net.proxy)
+		if net.proxy.ConfigurationInvalid {
+			net.draft.PasswordAction = "clear"
+		}
+	}
+	net.proxyError = ""
+}
+
+func (net *networkSection) discard() {
+	net.discardProxy()
+	net.token, net.tokenError = "", ""
+}
+
 func (s *Shell) proxySettings() *fairy.El {
 	const prefix = "page.setting.network."
 	t := kit.T()
@@ -191,7 +232,14 @@ func (s *Shell) proxySettings() *fairy.El {
 	if saving {
 		label = T(prefix + "saving")
 	}
-	form.Child(kit.Button(label, s.saveProxy, disabled).AlignSelf(fairy.Start))
+	actions := fairy.Row(kit.Button(label, s.saveProxy, disabled)).Gap(8).Align(fairy.Center)
+	if net.proxyDirty(saving) {
+		actions.Child(
+			kit.Button(T("g.revert"), net.discardProxy, kit.Ghost, disabled),
+			fairy.Text(T("g.unsaved")).FontSize(12).LineHeight(16).Color(t.MutedForeground),
+		)
+	}
+	form.Child(actions)
 	return settingsGroup(T(prefix+"title"), form)
 }
 
@@ -364,7 +412,19 @@ func (s *Shell) githubTokenSettings() *fairy.El {
 	}
 	buttons := fairy.Row(kit.Button(label, func() { s.saveGitHubToken("replace") }, disabled)).Gap(8)
 	if configured {
-		buttons.Child(kit.Button(T(prefix+"remove"), func() { s.saveGitHubToken("clear") }, kit.Ghost, disabled))
+		buttons.Child(kit.Button(T(prefix+"remove"), func() {
+			s.Confirm(Confirmation{
+				Title:        T(prefix + "removeConfirmTitle"),
+				Description:  T(prefix + "removeConfirmDescription"),
+				ConfirmLabel: T(prefix + "remove"),
+				Danger:       true,
+				OnResult: func(confirmed bool) {
+					if confirmed {
+						s.saveGitHubToken("clear")
+					}
+				},
+			})
+		}, kit.Ghost, disabled))
 	}
 	form.Child(buttons)
 	return settingsGroup(T(prefix+"title"), form)

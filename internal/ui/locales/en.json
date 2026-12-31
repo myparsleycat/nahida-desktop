@@ -26,7 +26,9 @@
     "move_down": "Move down",
     "loading": "Loading…",
     "retry": "Retry",
-    "back": "Back"
+    "back": "Back",
+    "unsaved": "Unsaved changes",
+    "revert": "Revert"
   },
   "page": {
     "auth": {
@@ -242,7 +244,9 @@
       "mcp_working_directory": "Working directory",
       "mcp_secret_value": "Secret value",
       "add_entry": "Add entry",
-      "load_failed": "Failed to load Nahida Agent."
+      "load_failed": "Failed to load Nahida Agent.",
+      "mcp_delete_title": "Delete MCP server?",
+      "mcp_delete_description": "Remove \"{{name}}\" from Nahida Agent?"
     },
     "root": {
       "error": {
@@ -2209,7 +2213,9 @@
         "title": "Fix Tool Manager",
         "presets": {
           "title": "Preset List",
-          "empty": "No presets found"
+          "empty": "No presets found",
+          "delete_title": "Delete preset?",
+          "delete_description": "\"{{name}}\" will be deleted permanently."
         },
         "builder": {
           "left": {
@@ -2221,7 +2227,9 @@
             },
             "dropToAdd": "Drop to add",
             "search": "Search scripts…",
-            "add": "Add to preset"
+            "add": "Add to preset",
+            "delete_title": "Delete script?",
+            "delete_description": "\"{{name}}\" will be deleted from the script library permanently."
           },
           "right": {
             "title": "Preset Configuration",
@@ -3174,7 +3182,9 @@
             "empty": "Enter a token.",
             "invalid": "GitHub could not authenticate this token. Check the token and try again.",
             "saveFailed": "Unable to save the GitHub token."
-          }
+          },
+          "removeConfirmTitle": "Remove GitHub token?",
+          "removeConfirmDescription": "The saved GitHub token will be removed, and GitHub API requests will return to the unauthenticated rate limit."
         }
       },
       "title": "Settings",
@@ -3911,7 +3921,12 @@
             "presetEffectsInstall": "Install",
             "presetEffectsInstallAndLaunch": "Install and launch",
             "presetEffectsSkipLaunch": "Launch without installing",
-            "presetEffectsIgnoreLaunch": "Launch anyway"
+            "presetEffectsIgnoreLaunch": "Launch anyway",
+            "removeEffectConfirmTitle": "Remove shader package?",
+            "removeEffectConfirmDescription": "Remove the installed shader package \"{{name}}\"? You can reinstall it later.",
+            "removeSelectedConfirmTitle": "Remove selected shader packages?",
+            "removeSelectedConfirmDescription": "Remove {{count}} selected shader packages? You can reinstall them later.",
+            "effectsRemoved": "Shader packages removed"
           },
           "enforceRenderingDescription": "Keeps the [Rendering] options in d3dx.ini at the values this importer needs.",
           "enableHuntingDescription": "Numpad 0 toggles hunting mode. Used to find shader and buffer hashes when making mods.",
@@ -4460,7 +4475,9 @@
         "include": "Back up {{name}}",
         "remove": "Remove {{name}}",
         "missing": "Folder not found",
-        "excluded": "Excluded"
+        "excluded": "Excluded",
+        "remove_title": "Remove backup folder?",
+        "remove_description": "\"{{name}}\" will no longer be included in backups. The folder on disk is not deleted."
       },
       "snapshots": {
         "title": "Backups of this PC",
@@ -4655,7 +4672,10 @@
     "setting_save_failed": "Failed to save the setting.",
     "setting_load_failed": "Failed to load settings.",
     "settings_sections": "Sections",
-    "edit": "Edit"
+    "edit": "Edit",
+    "unsaved_leave_title": "Discard unsaved changes?",
+    "unsaved_leave_description": "Leaving this screen will discard your unsaved edits.",
+    "unsaved_leave_confirm": "Discard and leave"
   },
   "gameOverlay": {
     "title": "In-game overlay",

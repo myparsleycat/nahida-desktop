@@ -123,7 +123,7 @@ func (s *Shell) menuMakerHeader() *fairy.El {
 	}
 	header := fairy.Row(title).
 		Wrap().
-		Gap(8).
+		Gap(12).
 		RowGap(8).
 		Align(fairy.Center).
 		Pad(12).
@@ -138,15 +138,15 @@ func (s *Shell) menuMakerHeader() *fairy.El {
 			kit.Disabled(disabled)}, opts...)...)
 	}
 	header.Child(
-		menuMakerButtonGroup(true,
+		menuMakerButtonGroup(
 			button(T(prefix+"choose_file"), lucide.FileCode, s.menuMakerChooseFile, m.busy),
 			button(T(prefix+"choose_folder"), lucide.FolderOpen, s.menuMakerChooseFolder, m.busy),
 		),
-		menuMakerButtonGroup(true,
+		menuMakerButtonGroup(
 			button(T(prefix+"drafts"), lucide.History, func() { m.draftsOpen = true }, false),
 			button(T(prefix+"compare"), lucide.RefreshCw, func() { m.compareOpen = true }, empty),
 		),
-		menuMakerButtonGroup(true,
+		menuMakerButtonGroup(
 			button("INI", lucide.Save, func() { s.menuMakerSave(false) }, empty || m.busy),
 			button("ZIP", lucide.Archive, func() { s.menuMakerSave(true) }, empty || m.busy),
 		),
@@ -156,35 +156,17 @@ func (s *Shell) menuMakerHeader() *fairy.El {
 	return header
 }
 
-// menuMakerButtonGroup joins buttons as the React ButtonGroup did: buttons after the first drop their left border.
-func menuMakerButtonGroup(outlined bool, buttons ...*fairy.El) *fairy.El {
-	t := kit.T()
-	border := t.Border
-	if t.Dark {
-		border = t.Input
-	}
-	for i, button := range buttons {
-		left, right := float32(0), float32(0)
-		if i == 0 {
-			left = 8
-		}
-		if i == len(buttons)-1 {
-			right = 8
-		}
-		button.Radii(left, right, right, left)
-		if outlined && i > 0 {
-			button.BorderEdges(1, 1, 1, 0, border)
-		}
-	}
-	return fairy.Row(buttons...).Role(fairy.RoleGroup)
+func menuMakerButtonGroup(buttons ...*fairy.El) *fairy.El {
+	return fairy.Row(buttons...).Gap(4).Align(fairy.Center).Role(fairy.RoleGroup)
 }
 
 func menuMakerPanelButtons(value string, items []kit.Item, onChange func(string)) *fairy.El {
+	t := kit.T()
 	buttons := make([]*fairy.El, 0, len(items))
 	for _, item := range items {
 		variant := kit.Ghost
 		if item.Value == value {
-			variant = kit.Secondary
+			variant = kit.Default
 		}
 		opts := []kit.Option{variant, kit.Small}
 		if item.Icon != nil {
@@ -193,7 +175,7 @@ func menuMakerPanelButtons(value string, items []kit.Item, onChange func(string)
 		buttons = append(buttons, kit.Button(item.Label, func() { onChange(item.Value) }, opts...).
 			Grow(1).Basis(0).MinW(0))
 	}
-	return menuMakerButtonGroup(false, buttons...)
+	return fairy.Row(buttons...).Gap(4).Pad(2).Radius(t.RadiusLg()).Fill(t.Muted).Role(fairy.RoleGroup)
 }
 
 func menuMakerSection(title string, children ...*fairy.El) *fairy.El {
@@ -569,7 +551,7 @@ func (s *Shell) menuMakerSlotEditor(twoColumns bool) *fairy.El {
 			{Value: "guiOnly", Label: T(prefix + "merge_gui_only")},
 			{Value: "allKeys", Label: T(prefix + "merge_all_keys")},
 		}, func(v string) { m.mergeMode = v }, kit.Small, kit.Disabled(empty)).Label(T(prefix+"merge")),
-		menuMakerButtonGroup(true, kit.Button(T(prefix+"merge"), s.menuMakerMerge, kit.Ghost, kit.Small,
+		menuMakerButtonGroup(kit.Button(T(prefix+"merge"), s.menuMakerMerge, kit.Ghost, kit.Small,
 			kit.Icon(lucide.Merge), kit.Disabled(len(m.selected) < 2)),
 			kit.Button(T(prefix+"skip"), func() {
 				s.menuMakerMapSelected(func(slot *menuMakerSlot) { slot.Skip = true })

@@ -99,6 +99,20 @@ func (r *Router) moveTo(location string) {
 	r.current, _ = RouteOf(location)
 }
 
+func (r *Router) PeekBack() (string, bool) {
+	if len(r.back) == 0 {
+		return "", false
+	}
+	return r.back[len(r.back)-1], true
+}
+
+func (r *Router) PeekForward() (string, bool) {
+	if len(r.forward) == 0 {
+		return "", false
+	}
+	return r.forward[len(r.forward)-1], true
+}
+
 func (r *Router) Back() bool {
 	if len(r.back) == 0 {
 		return false

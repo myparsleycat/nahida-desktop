@@ -24,9 +24,9 @@ func (s *Shell) accountSettings() *fairy.El {
 	case s.session == nil && s.login.busy:
 		return centered(s.loginProgress())
 	case s.session == nil && s.backendDown():
-		second := login
+		second := kit.Button(T("page.setting.acc.not_logged_in.login"), s.startLogin, kit.Ghost)
 		if s.hasToken {
-			second = kit.Button(T("page.setting.acc.logout"), s.startLogout)
+			second = kit.Button(T("page.setting.acc.logout"), s.startLogout, kit.Ghost)
 		}
 		return centered(
 			fairy.Text(T("page.setting.acc.server_unreachable")).FontSize(16).LineHeight(24).Color(t.MutedForeground),
@@ -56,7 +56,7 @@ func (s *Shell) accountSettings() *fairy.El {
 			FontSize(14).
 			Grow(1).
 			MinW(0),
-		kit.Button(T("page.setting.acc.my_account"), func() { s.openExternal(accountURL) }, kit.Secondary),
+		kit.Button(T("page.setting.acc.my_account"), func() { s.openExternal(accountURL) }, kit.Ghost),
 	).Gap(12).Align(fairy.Center).PadXY(0, 12)
 	return settingsBody(
 		settingsGroup("", profile),

@@ -93,7 +93,7 @@ func (s *Shell) agentSidebar() *fairy.El {
 		kit.Button(T("page.agent.new_chat"), s.createAgentSession, kit.Ghost, kit.Icon(lucide.MessageSquarePlus)).
 			AlignSelf(fairy.Stretch).
 			H(38).
-			Radius(12).Fill(t.Background).Border(1, t.Border).HoverFill(t.Muted).Shrink(0).MarginEdges(0, 2, 12, 2),
+			Radius(12).Shrink(0).MarginEdges(0, 2, 12, 2),
 		fairy.Col(list).Key("agent.sessions").Grow(1).MinH(0).WFull().ScrollY(),
 	).W(agentSidebarWidth).Shrink(0).HFull().PadXY(12, 6).BorderEdges(0, 1, 0, 0, opacity(t.Border, 0.78)).
 		Fill(t.Background.Alpha(0.5))
@@ -751,9 +751,8 @@ func (s *Shell) agentComposer(empty bool) *fairy.El {
 	canAttach := !disabled && snapshot.SupportsImages
 	draft := a.draftFor(a.shown)
 
-	panel := fairy.Col().Key("agent.composer").WFull().Gap(9).PadEdges(8, 8, 7, 8).Radius(22).
-		Fill(t.Card.Mix(t.Muted, 0.04)).Border(1, t.Border).FocusBorder(t.Border.Mix(t.Accent, 0.45)).FocusWithin().
-		Shadow(0, 8, 30, 0, shadowColor(t).Alpha(0.08)).Animate(agentMotion120)
+	panel := kit.FieldBox(fairy.Col().Key("agent.composer").WFull().Gap(9).PadEdges(8, 8, 7, 8)).
+		Radius(22).FocusWithin().Shadow(0, 8, 30, 0, shadowColor(t).Alpha(0.08)).Animate(agentMotion120)
 	if canAttach {
 		panel.OnFileDrop(func(drop fairy.FileDrop) { s.addAgentImages(draft, drop.Paths) }).DropBorder(t.Accent)
 	}

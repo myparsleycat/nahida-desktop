@@ -26,7 +26,9 @@
     "move_down": "下移",
     "loading": "正在加载…",
     "retry": "重试",
-    "back": "返回"
+    "back": "返回",
+    "unsaved": "未保存的更改",
+    "revert": "还原"
   },
   "page": {
     "auth": {
@@ -242,7 +244,9 @@
       "mcp_working_directory": "工作目录",
       "mcp_secret_value": "密钥值",
       "add_entry": "添加条目",
-      "load_failed": "无法加载 Nahida Agent。"
+      "load_failed": "无法加载 Nahida Agent。",
+      "mcp_delete_title": "要删除此 MCP 服务器吗？",
+      "mcp_delete_description": "要从 Nahida Agent 中删除“{{name}}”吗？"
     },
     "root": {
       "error": {
@@ -2202,7 +2206,9 @@
         "title": "Fix Tool Manager",
         "presets": {
           "title": "预设列表",
-          "empty": "没有预设"
+          "empty": "没有预设",
+          "delete_title": "要删除此预设吗？",
+          "delete_description": "“{{name}}”将被永久删除。"
         },
         "builder": {
           "left": {
@@ -2214,7 +2220,9 @@
             },
             "dropToAdd": "拖放以添加",
             "search": "搜索脚本…",
-            "add": "添加到预设"
+            "add": "添加到预设",
+            "delete_title": "要删除此脚本吗？",
+            "delete_description": "“{{name}}”将从脚本库中永久删除。"
           },
           "right": {
             "title": "预设配置",
@@ -3164,7 +3172,9 @@
             "empty": "请输入令牌。",
             "invalid": "GitHub 令牌验证失败。请检查令牌后重试。",
             "saveFailed": "无法保存 GitHub 令牌。"
-          }
+          },
+          "removeConfirmTitle": "要删除 GitHub 令牌吗？",
+          "removeConfirmDescription": "已保存的 GitHub 令牌将被删除，GitHub API 请求将恢复为未认证的速率限制。"
         }
       },
       "title": "设置",
@@ -3861,7 +3871,12 @@
             "presetEffectsInstall": "安装",
             "presetEffectsInstallAndLaunch": "安装并启动",
             "presetEffectsSkipLaunch": "不安装直接启动",
-            "presetEffectsIgnoreLaunch": "忽略并启动"
+            "presetEffectsIgnoreLaunch": "忽略并启动",
+            "removeEffectConfirmTitle": "要移除此着色器包吗？",
+            "removeEffectConfirmDescription": "要移除已安装的着色器包“{{name}}”吗？之后可以重新安装。",
+            "removeSelectedConfirmTitle": "要移除所选的着色器包吗？",
+            "removeSelectedConfirmDescription": "要移除所选的 {{count}} 个着色器包吗？之后可以重新安装。",
+            "effectsRemoved": "已移除着色器包"
           },
           "enforceRenderingDescription": "将 d3dx.ini 中的 [Rendering] 选项保持为此导入器所需的值。",
           "enableHuntingDescription": "可用小键盘 0 开关捕获模式。制作模组时用于查找着色器和缓冲区的哈希。",
@@ -4449,7 +4464,9 @@
         "include": "备份 {{name}}",
         "remove": "移除 {{name}}",
         "missing": "文件夹不存在",
-        "excluded": "已排除"
+        "excluded": "已排除",
+        "remove_title": "要移除此备份文件夹吗？",
+        "remove_description": "“{{name}}”将不再包含在后续备份中。磁盘上的文件夹不会被删除。"
       },
       "snapshots": {
         "title": "此电脑的备份",
@@ -4643,7 +4660,10 @@
     "setting_save_failed": "无法保存设置。",
     "setting_load_failed": "无法加载设置。",
     "settings_sections": "分区",
-    "edit": "编辑"
+    "edit": "编辑",
+    "unsaved_leave_title": "要放弃未保存的更改吗？",
+    "unsaved_leave_description": "离开此界面将丢失未保存的编辑内容。",
+    "unsaved_leave_confirm": "放弃并离开"
   },
   "gameOverlay": {
     "title": "游戏内覆盖层",
