@@ -25,7 +25,7 @@ type analysisStart struct {
 	Frames       uint16   `json:"frames,omitempty" jsonschema:"Number of consecutive frames from 1 to 60, default 1"`
 	Resources    []string `json:"resources,omitempty" jsonschema:"Select ib, vb, cb, texture, rt_uav or depth. Omit for logs only. rt_uav enables both render targets and writable resources."`
 	Formats      []string `json:"formats,omitempty" jsonschema:"Optional buf or txt for buffers and dds for images. Defaults to buf and dds."`
-	Metadata     []string `json:"metadata,omitempty" jsonschema:"Optional bindings for selected buffers and commands for execution traces. Check support with xxmi_get_analysis."`
+	Metadata     []string `json:"metadata,omitempty" jsonschema:"Optional bindings for buffers, commands for execution traces and pipelines for original D3D12 shaders and pipeline state on disk. Check support with xxmi_get_analysis."`
 	FirstDraw    uint32   `json:"first_draw,omitempty" jsonschema:"First draw to dump, inclusive and one-based, zero for no lower bound"`
 	LastDraw     uint32   `json:"last_draw,omitempty" jsonschema:"Last draw to dump, inclusive, zero for no upper bound"`
 	Shader       string   `json:"shader,omitempty" jsonschema:"Only dump bindings on draws matching this hexadecimal shader hash. Other draws remain in the log."`
@@ -69,6 +69,7 @@ var analysisOptions = [...]string{
 	"txt",
 	25: "bindings",
 	26: "commands",
+	28: "pipelines",
 }
 var phases = []string{"idle", "recording", "saving", "complete", "partial", "failed", "cancelled", "external"}
 
@@ -77,7 +78,7 @@ func analysisMask(names []string, start, end int) (uint32, error) {
 	for _, name := range names {
 		found := false
 		for bit := start; bit < end; bit++ {
-			if analysisOptions[bit] == name && mask&(1<<bit) == 0 {
+			if name != "" && analysisOptions[bit] == name && mask&(1<<bit) == 0 {
 				mask |= 1 << bit
 				found = true
 				break

@@ -37,11 +37,13 @@ Rows group consecutive calls by frame, command list, recorded pass boundary, pip
 
 ### Inspecting a completed capture
 
-Query `xxmi_get_analysis` without a capture ID and check `metadata` before requesting optional files. The following one-frame selection requires both metadata options. On older runtimes omit `metadata` and add `txt` alongside `buf` to capture mesh layouts.
+Query `xxmi_get_analysis` without a capture ID and check `metadata` before requesting optional files. The following one-frame selection requires the bindings and commands options. On older runtimes omit `metadata` and add `txt` alongside `buf` to capture mesh layouts.
 
 ```json
 {"session":"SESSION","frames":1,"first_draw":3,"last_draw":5,"resources":["ib","vb","cb"],"formats":["buf"],"metadata":["bindings","commands"]}
 ```
+
+On D3D12, request `"metadata":["pipelines","commands"]` when `pipelines` is advertised to save the original shader bytecode, root signatures and pipeline state for offline replay. The DLL writes `pipelines.json` and `pipelines.bin` under the local capture folder. The binaries consume the readback budget. Omit draw and shader filters to capture all game pipelines in the selected frames. Keep both files local.
 
 Use the actual session and capture handles, then select a draw from `xxmi_search_draws`. These tools require analysis permission.
 

@@ -79,6 +79,30 @@ func (g *analysisFixture) RequestSession(
 	}
 }
 
+func TestPipelineCaptureOptions(t *testing.T) {
+	t.Parallel()
+
+	in := analysisStart{Metadata: []string{"commands", "pipelines"}}
+	req, err := in.request()
+	if err != nil {
+		t.Fatal(err)
+	}
+	const options = 1<<26 | 1<<28
+	if req.Command.Options != options {
+		t.Fatalf("capture options = %#x, want %#x", req.Command.Options, options)
+	}
+
+	out, err := describeAnalysis("", gamelink.AnalysisState{Options: options | gamelink.AnalysisDirectory})
+	if err != nil || !slices.Equal(out.Metadata, in.Metadata) {
+		t.Fatalf("advertised metadata = %v, error = %v", out.Metadata, err)
+	}
+
+	in.Metadata = []string{""}
+	if _, err := in.request(); err == nil {
+		t.Fatal("empty metadata selected the reserved directory bit")
+	}
+}
+
 func TestAnalysisWait(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		game := &analysisFixture{queryDelay: 150 * time.Millisecond}
