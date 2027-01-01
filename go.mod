@@ -36,12 +36,12 @@ require (
 	github.com/x448/float16 v0.8.4
 	github.com/zeebo/blake3 v0.3.0
 	golang.org/x/arch v0.30.0
-	golang.org/x/image v0.48.0
+	golang.org/x/image v0.49.0
 	golang.org/x/mod v0.43.0
 	golang.org/x/net v0.64.0
 	golang.org/x/sync v0.25.0
-	golang.org/x/sys v0.50.0
-	golang.org/x/text v0.44.0
+	golang.org/x/sys v0.51.0
+	golang.org/x/text v0.45.0
 	modernc.org/sqlite v1.62.0
 )
 
