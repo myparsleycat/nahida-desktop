@@ -1034,7 +1034,7 @@ func meshHasTextureEvidence(mesh modelViewerDirectMesh) bool {
 		slices.ContainsFunc(mesh.textureAssignments, func(assignment modelViewerDirectTextureAssignment) bool {
 			return assignment.role != modelViewerCutoutMapRole
 		}) ||
-		len(mesh.slotTextureCandidates) > 0 || len(mesh.filterTextures) > 0 || len(mesh.nonDiffuseTextureFiles) > 0
+		len(mesh.slotTextureCandidates) > 0 || len(mesh.boundFilters()) > 0 || len(mesh.nonDiffuseTextureFiles) > 0
 }
 
 func isDumpTextureResource(resource modelViewerResource) bool {

@@ -54,6 +54,7 @@ type modelViewerDirectMesh struct {
 	sectionDrawTextures    map[string]bool
 	slotTextureCandidates  []modelViewerDirectTextureAssignment
 	filterTextures         []modelViewerDirectTextureAssignment
+	wwmi                   bool
 	partialFilterDiffuse   bool
 	// textureChoices are the sibling texture sets the user may pick for a mesh the INI leaves without textures.
 	textureChoices []modelViewerDirectTextureChoice

@@ -1094,6 +1094,7 @@ func buildModelViewerDirectScannedMeshesPrepared(
 			indexCount = len(active) * recordDrawCopies(record)
 		}
 		mesh := modelViewerDirectMesh{
+			wwmi:                   profile.isWWMI(),
 			ahaHead:                sourceKey.ahaHead,
 			motionDraw:             geometryKey.motionDraw,
 			component:              component,
@@ -1186,10 +1187,8 @@ func buildModelViewerDirectScannedMeshesPrepared(
 	inspect := newWwmiTextureInspector(cache.source, modDir)
 	attachWwmiDumpTextures(output, resources, inspect)
 	attachSlotBoundDiffuse(cache.source, output, modDir, profile.isWWMI(), efmi)
-	if profile.isWWMI() {
-		if err := attachWwmiFilterTextures(output, sections, inspect); err != nil {
-			return nil, nil, err
-		}
+	if err := attachFilterTextures(output, sections, zzmi, inspect); err != nil {
+		return nil, nil, err
 	}
 	if efmi {
 		attachEFMIMaterialMaps(cache.source, output, resources, modDir)
@@ -1238,7 +1237,7 @@ func recordModelViewerDrawTextureResources(meshes []modelViewerDirectMesh) {
 			sections[section] = resources
 		}
 		mesh.sectionDrawTextures = resources
-		for _, assignments := range [][]modelViewerDirectTextureAssignment{mesh.textureAssignments, mesh.slotTextureCandidates, mesh.filterTextures} {
+		for _, assignments := range [][]modelViewerDirectTextureAssignment{mesh.textureAssignments, mesh.slotTextureCandidates, mesh.boundFilters()} {
 			for _, assignment := range assignments {
 				key := modelViewerNormalizeKey(assignment.resource)
 				if key == "" {
