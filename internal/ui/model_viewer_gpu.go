@@ -300,6 +300,7 @@ type viewerDrawOptions struct {
 	doubleSided bool
 	showProps   bool
 	showEffects bool
+	showFloor   bool
 	toneMapping string
 	environment string
 	exposure    float64
@@ -385,6 +386,8 @@ type viewerPipeline struct {
 	outlineVS     d3d.VertexShader
 	outlinePS     d3d.PixelShader
 	shadowVS      d3d.VertexShader
+	floorVS       d3d.VertexShader
+	floorPS       d3d.PixelShader
 	ringVS        d3d.VertexShader
 	ringPS        d3d.PixelShader
 	ringCB        d3d.Buffer
@@ -428,6 +431,7 @@ func (r *viewerPipeline) release() {
 		r.effectVS.Release, r.effectPS.Release, r.effectCB.Release,
 		r.fullscreenVS.Release, r.bloomMSPS.Release, r.bloomFilterPS.Release, r.bloomPS.Release,
 		r.shadowVS.Release, r.ringVS.Release,
+		r.floorVS.Release, r.floorPS.Release,
 		r.ringPS.Release, r.ringCB.Release, r.overlayVS.Release, r.overlayPS.Release, r.overlayLayout.Release,
 		r.layout.Release,
 		r.frameCB.Release, r.meshCB.Release, r.characterCB.Release, r.sampler.Release, r.clamp.Release, r.dfg.Release, r.raster.Release,
@@ -485,6 +489,12 @@ func (r *viewerPipeline) create(dev d3d.Device) error {
 		return err
 	}
 	if r.shadowVS, err = dev.CreateVertexShader(code.ShadowVS); err != nil {
+		return err
+	}
+	if r.floorVS, err = dev.CreateVertexShader(code.FloorVS); err != nil {
+		return err
+	}
+	if r.floorPS, err = dev.CreatePixelShader(code.FloorPS); err != nil {
 		return err
 	}
 	if r.ringVS, err = dev.CreateVertexShader(code.RingVS); err != nil {
@@ -1261,6 +1271,15 @@ func (r *viewerRenderer) drawMaterials(
 			draws = r.blendedDraws
 			ctx.OMSetDepthStencilState(r.depthRead, 0)
 			ctx.OMSetBlendState(r.blend, [4]float32{}, 0xffffffff)
+			// Test against solid geometry, then composite translucent materials over the grid.
+			if opts.showFloor && opts.materialPass == viewerAllMaterials {
+				ctx.RSSetState(r.raster)
+				ctx.IASetInputLayout(d3d.InputLayout{})
+				ctx.VSSetShader(r.floorVS)
+				ctx.PSSetShader(r.floorPS)
+				ctx.Draw(6, 0)
+				ctx.IASetInputLayout(r.layout)
+			}
 			ctx.VSSetShader(r.vs)
 			ctx.PSSetShader(r.ps)
 			ctx.RSSetState(raster)

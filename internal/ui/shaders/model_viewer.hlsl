@@ -1841,6 +1841,32 @@ float4 ps_ring() : SV_Target {
     return ringColor;
 }
 
+// A fading grid on the XZ plane with one line every quarter unit.
+struct FloorVertex {
+    float4 pos : SV_Position;
+    float2 xz : TEXCOORD0;
+};
+
+FloorVertex vs_floor(uint id : SV_VertexID) {
+    const float2 corners[6] = {float2(-1,-1), float2(1,-1), float2(-1,1),
+                               float2(-1,1), float2(1,-1), float2(1,1)};
+    FloorVertex o;
+    o.xz = 4 * corners[id];
+    o.pos = mul(viewProj, float4(o.xz.x, 0, o.xz.y, 1));
+    return o;
+}
+
+float4 ps_floor(FloorVertex i) : SV_Target {
+    float2 cell = i.xz * 4;
+    float2 width = max(fwidth(cell), 0.0001);
+    float2 lines = saturate(1.1 - abs(frac(cell + 0.5) - 0.5) / width) * (1 - smoothstep(0.25, 1, width));
+    float grid = max(lines.x, lines.y);
+    float fade = 1 - smoothstep(1.25, 4, length(i.xz));
+    float alpha = fade * (0.58 + 0.18 * grid);
+    float3 color = lerp(float3(0.13, 0.23, 0.28), float3(0.36, 0.68, 0.72), grid);
+    return float4(color * alpha, alpha);
+}
+
 // A tool's markers over the model, such as the liquid emitter's: unlit, in model space, display-referred and
 // premultiplied.
 struct OverlayIn {

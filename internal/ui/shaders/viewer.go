@@ -19,6 +19,7 @@ type Viewer struct {
 	BloomMSPS, BloomFilterPS, BloomPS    []byte
 	OutlineVS, OutlinePS, ShadowVS       []byte
 	EFMIDepthVS, EFMIDepthPS             []byte
+	FloorVS, FloorPS                     []byte
 	RingVS, RingPS, OverlayVS, OverlayPS []byte
 }
 
@@ -42,6 +43,8 @@ func (code *Viewer) entries() []viewerEntry {
 		{&code.ShadowVS, "vs_shadow", "vs_5_0"},
 		{&code.EFMIDepthVS, "vs_efmi_depth", "vs_5_0"},
 		{&code.EFMIDepthPS, "ps_efmi_depth", "ps_5_0"},
+		{&code.FloorVS, "vs_floor", "vs_5_0"},
+		{&code.FloorPS, "ps_floor", "ps_5_0"},
 		{&code.RingVS, "vs_ring", "vs_5_0"},
 		{&code.RingPS, "ps_ring", "ps_5_0"},
 		{&code.OverlayVS, "vs_overlay", "vs_5_0"},
