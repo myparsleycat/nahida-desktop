@@ -70,8 +70,10 @@ type State struct {
 // Subscriber callbacks run outside the manager's lock. OnMessage gets what the
 // DLL sends without a request, from that connection's read goroutine.
 type Subscriber struct {
-	OnMessage func(importer string, session SessionID, m Message)
-	OnChange  func()
+	OnMessage          func(importer string, session SessionID, m Message)
+	OnChange           func()
+	RestoreToggleLocks func(context.Context, SessionID) error
+	ReloadToggleLocks  func(context.Context, SessionID) error
 }
 
 // Manager keeps one connection to every running game whose DLL serves the
@@ -366,6 +368,8 @@ func (m *Manager) dial(ctx context.Context, l *link, id SessionID) {
 
 	m.notifyChange()
 	var published *ToggleLockSnapshot
+	restore, reload := true, false
+	var retry <-chan time.Time
 connected:
 	for {
 		select {
@@ -373,17 +377,37 @@ connected:
 			break connected
 		case <-ctx.Done():
 			return
+		case <-retry:
+			retry = nil
+			conn.invalidateLocks()
 		case <-conn.locks.changed:
+			var syncErr error
+			if conn.locks.reloaded.Swap(false) {
+				reload = true
+			}
 			if conn.locks.dirty.Load() {
-				_, err := conn.requestLocks(ctx)
-				if err != nil && ctx.Err() == nil {
-					m.throttle.Report(m.opts.Log, err, "GameLink.ToggleLocks", infra.Diagnostic{
-						Operation: "get-toggle-locks", Fields: map[string]any{"pid": id.PID},
-					})
+				_, syncErr = conn.requestLocks(ctx)
+			}
+			// A subscriber may already have fetched the initial snapshot during notifyChange.
+			if (restore || reload) && retry == nil {
+				snapshot := conn.locks.snapshot.Load()
+				if syncErr == nil && snapshot != nil && !snapshot.Failed && !conn.locks.dirty.Load() {
+					syncErr = m.syncToggleLocks(ctx, id, restore)
+					if syncErr == nil {
+						restore, reload = false, false
+					}
 				}
-				if conn.locks.dirty.Load() {
-					conn.signalLocks()
+				if (restore || reload) && !conn.locks.dirty.Load() {
+					retry = time.After(m.opts.RetryInterval)
 				}
+			}
+			if syncErr != nil && ctx.Err() == nil {
+				m.throttle.Report(m.opts.Log, syncErr, "GameLink.ToggleLocks", infra.Diagnostic{
+					Operation: "sync-toggle-locks", Fields: map[string]any{"pid": id.PID},
+				})
+			}
+			if conn.locks.dirty.Load() {
+				conn.signalLocks()
 			}
 			if current := conn.locks.snapshot.Load(); current != published && m.opts.EventEmit != nil {
 				published = current
@@ -404,6 +428,21 @@ connected:
 	}
 	m.notifyChange()
 	m.Wake()
+}
+
+func (m *Manager) syncToggleLocks(ctx context.Context, id SessionID, initial bool) error {
+	for _, sub := range m.subscriberList() {
+		syncLocks := sub.ReloadToggleLocks
+		if initial {
+			syncLocks = sub.RestoreToggleLocks
+		}
+		if syncLocks != nil {
+			if err := syncLocks(ctx, id); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 func (m *Manager) dispatch(importer string, id SessionID, msg Message) {

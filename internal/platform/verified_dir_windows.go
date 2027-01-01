@@ -6,6 +6,9 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
+	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
@@ -213,4 +216,59 @@ func emptyVerifiedDirectory(dir *os.Root, expectedID string) error {
 		}
 	}
 	return errors.Join(failures...)
+}
+
+var openFileByID = modKernel32.NewProc("OpenFileById")
+
+// FindDirectoryByID returns the moved directory path relative to root without walking the volume.
+func FindDirectoryByID(root, id string) (string, error) {
+	_, index, ok := strings.Cut(id, ":")
+	if !ok {
+		return "", ErrDirectoryIdentity
+	}
+	number, err := strconv.ParseUint(index, 16, 64)
+	if err != nil {
+		return "", err
+	}
+	volume, err := os.Open(root)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = volume.Close() }()
+	// FILE_ID_DESCRIPTOR contains a 16-byte union even for a 64-bit FileId.
+	descriptor := struct {
+		Size uint32
+		Type uint32
+		ID   [2]uint64
+	}{ID: [2]uint64{number}}
+	descriptor.Size = uint32(unsafe.Sizeof(descriptor))
+	raw, _, callErr := openFileByID.Call(
+		volume.Fd(),
+		uintptr(unsafe.Pointer(&descriptor)),
+		windows.FILE_READ_ATTRIBUTES,
+		windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE,
+		0,
+		windows.FILE_FLAG_BACKUP_SEMANTICS,
+	)
+	handle := windows.Handle(raw)
+	if handle == windows.InvalidHandle {
+		return "", callErr
+	}
+	defer func() { _ = windows.CloseHandle(handle) }()
+	path, actual, err := directoryIdentity(handle)
+	if err != nil {
+		return "", err
+	}
+	if actual != id {
+		return "", ErrDirectoryIdentity
+	}
+	physical, err := FinalPathOfHandle(windows.Handle(volume.Fd()))
+	if err != nil {
+		return "", err
+	}
+	relative, err := filepath.Rel(physical, path)
+	if err != nil || !filepath.IsLocal(relative) || relative == "." {
+		return "", ErrDirectoryIdentity
+	}
+	return relative, nil
 }

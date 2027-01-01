@@ -1209,15 +1209,16 @@
       "toggle-lock": {
         "menu": "Toggle lock",
         "active": "Toggle lock on",
-        "description": "Blocks in-game toggle input for this mod in the current game session.",
+        "description": "Blocks in-game toggle inputs for this mod. You can set the lock before launching the game, and Desktop reapplies it whenever it connects to the game until you unlock the mod.",
         "connection-required": "Connect to a game with toggle lock support.",
-        "loading": "Checking the game's toggle lock state.",
+        "loading": "Checking toggle lock status.",
         "retry": "Retry reading {{label}}",
         "unlock-folder": "Clears the toggle lock for this folder and its subfolders.",
         "mod-disabled": "Enable this mod before setting a toggle lock.",
-        "save-failed": "Could not apply toggle lock in the game.",
+        "save-failed": "Could not change the toggle lock.",
         "partial": "Toggle lock applies to some subfolders only.",
-        "lock-all": "Lock the entire mod"
+        "lock-all": "Lock the entire mod",
+        "unconfirmed": "Saved the toggle lock, but could not verify whether it was applied in the game."
       },
       "toggle-presets": {
         "menu": "Toggle presets",

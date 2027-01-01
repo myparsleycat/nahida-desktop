@@ -2,6 +2,7 @@ package ui
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"path/filepath"
@@ -153,11 +154,15 @@ func (o *GameOverlay) setKeyLock(dir string, wantLocked bool) {
 		return
 	}
 	k.lockBusy[key] = true
-	request, session := o.opts.Request, o.link.Session
+	session := o.link.Session
 
 	o.background(func(ctx context.Context) {
 		reqCtx, cancel := context.WithTimeout(ctx, gameOverlayRequestDuration)
-		_, err := request(reqCtx, gamelink.SetToggleLock{Directory: dir, Locked: wantLocked})
+		err := o.app.deps.Mod.SetOverlayToggleLock(
+			reqCtx,
+			session,
+			gamelink.SetToggleLock{Directory: dir, Locked: wantLocked},
+		)
 		cancel()
 		o.post(func() {
 			if session != o.link.Session {
@@ -166,7 +171,11 @@ func (o *GameOverlay) setKeyLock(dir string, wantLocked bool) {
 			delete(k.lockBusy, key)
 			if err != nil {
 				o.report(err, "set-toggle-lock", map[string]any{"directory": dir, "locked": wantLocked})
-				o.toasts.Show(kit.ToastError, T("gameOverlay.keys.lockFailed"), "")
+				label := "gameOverlay.keys.lockFailed"
+				if errors.Is(err, mod.ErrToggleLockNotConfirmed) {
+					label = modToggleLockText + "unconfirmed"
+				}
+				o.toasts.Show(kit.ToastError, T(label), "")
 			}
 		})
 	})

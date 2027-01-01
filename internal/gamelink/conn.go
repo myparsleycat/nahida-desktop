@@ -291,7 +291,9 @@ func (c *Conn) readLoop() {
 			m = received
 		case Event:
 			if received.Kind == EventReloaded || received.Kind == EventQueueOverflow {
-				c.invalidateLocks()
+				c.locks.dirty.Store(true)
+				c.locks.reloaded.Store(true)
+				c.signalLocks()
 			}
 			received.ReceiveSequence = sequence
 			m = received

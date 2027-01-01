@@ -23,6 +23,7 @@ type connectionLocks struct {
 	snapshot atomic.Pointer[ToggleLockSnapshot]
 	changed  chan struct{}
 	dirty    atomic.Bool
+	reloaded atomic.Bool
 	read     singleflight.Group
 }
 

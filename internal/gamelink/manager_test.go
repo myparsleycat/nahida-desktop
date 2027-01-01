@@ -218,6 +218,12 @@ func TestManagerToggleLockSession(t *testing.T) {
 				return newConn(ctx, client, pid, handler)
 			},
 		})
+		restores := 0
+		manager.Subscribe(Subscriber{RestoreToggleLocks: func(ctx context.Context, id SessionID) error {
+			restores++
+			_, err := manager.RequestSession(ctx, id, SetToggleLock{Directory: "Saved", Locked: true})
+			return err
+		}})
 		manager.Start(t.Context())
 		defer manager.Shutdown()
 		hello, err := ReadFrame(server)
@@ -226,7 +232,7 @@ func TestManagerToggleLockSession(t *testing.T) {
 		}
 		dll.send(hello.RequestID, HelloReply{Version: ProtocolVersion, PID: 10, Capabilities: CapabilityToggleLock})
 		synctest.Wait()
-		if err := server.SetReadDeadline(time.Now().Add(time.Second)); err != nil {
+		if err := server.SetReadDeadline(time.Now().Add(3 * defaultRetryInterval)); err != nil {
 			t.Fatal(err)
 		}
 		read := func(want MessageType) uint32 {
@@ -237,8 +243,21 @@ func TestManagerToggleLockSession(t *testing.T) {
 			}
 			return frame.RequestID
 		}
+		dll.send(read(TypeGetToggleLocks), ErrorReply{Code: "BUSY"})
+		dll.send(read(TypeGetToggleLocks), ToggleLocks{})
+		dll.send(read(TypeSetToggleLock), ErrorReply{Code: "BUSY"})
+		dll.send(read(TypeGetToggleLocks), ToggleLocks{})
+		dll.send(read(TypeSetToggleLock), ToggleLockApplied{Directory: "Saved", Locked: true})
+		synctest.Wait()
+		if published == nil || len(published.Directories) != 1 || published.Directories[0] != "Saved" {
+			t.Fatalf("lock not restored after transient errors: %+v", published)
+		}
+		dll.send(0, Event{Kind: EventReloaded})
 		dll.send(read(TypeGetToggleLocks), ToggleLocks{})
 		synctest.Wait()
+		if restores != 2 {
+			t.Fatalf("reapplied saved locks after in-session reload")
+		}
 		id := manager.States()[0].Session
 		ctx, cancel := context.WithCancel(t.Context())
 		done := make(chan error, 1)
@@ -405,4 +424,54 @@ func waitFor(t *testing.T, done func() bool) {
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
+}
+
+func TestManagerRestoresToggleLocksAfterSubscriberRead(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		client, server := net.Pipe()
+		defer func() { _ = server.Close() }()
+		dll := fakeDLL{pid: 10, conn: server}
+		manager := NewManager(Options{
+			Processes: &fakeProcesses{pids: map[uint32]string{10: "GIMI"}},
+			Dial: func(ctx context.Context, pid uint32, handler func(Message)) (*Conn, error) {
+				return newConn(ctx, client, pid, handler)
+			},
+		})
+		manager.Subscribe(Subscriber{
+			OnChange: func() {
+				for _, state := range manager.States() {
+					if state.Status == StatusConnected {
+						if _, err := manager.RequestSession(t.Context(), state.Session, GetToggleLocks{}); err != nil {
+							t.Error(err)
+						}
+					}
+				}
+			},
+			RestoreToggleLocks: func(ctx context.Context, id SessionID) error {
+				_, err := manager.RequestSession(ctx, id, SetToggleLock{Directory: "Saved", Locked: true})
+				return err
+			},
+		})
+		manager.Start(t.Context())
+		defer manager.Shutdown()
+		if err := server.SetReadDeadline(time.Now().Add(3 * defaultRetryInterval)); err != nil {
+			t.Fatal(err)
+		}
+		for _, reply := range []Message{
+			HelloReply{Version: ProtocolVersion, PID: 10, Capabilities: CapabilityToggleLock},
+			ToggleLocks{},
+			ToggleLockApplied{Directory: "Saved", Locked: true},
+		} {
+			frame, err := ReadFrame(server)
+			if err != nil {
+				t.Fatalf("waiting for request for %T: %v", reply, err)
+			}
+			dll.send(frame.RequestID, reply)
+		}
+		synctest.Wait()
+		got := manager.States()[0].ToggleLocks
+		if got == nil || len(got.Directories) != 1 || got.Directories[0] != "Saved" {
+			t.Fatalf("lock not restored after initial subscriber read: %+v", got)
+		}
+	})
 }

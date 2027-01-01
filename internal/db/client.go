@@ -23,6 +23,7 @@ type Client struct {
 	BackupRejected          BackupRejectedStore
 	ModPresets              ModPresetsStore
 	ModPresetItems          ModPresetItemsStore
+	ModToggleLocks          ModToggleLocksStore
 	ModTogglePresets        ModTogglePresetsStore
 	ModClassifications      ModClassificationsStore
 	TouchProfileVisionCache TouchProfileVisionCacheStore
@@ -60,6 +61,7 @@ func newClient(sqlDB *sql.DB) *Client {
 	c.BackupRejected = BackupRejectedStore{c: c}
 	c.ModPresets = ModPresetsStore{c: c}
 	c.ModPresetItems = ModPresetItemsStore{c: c}
+	c.ModToggleLocks = ModToggleLocksStore{c: c}
 	c.ModTogglePresets = ModTogglePresetsStore{c: c}
 	c.ModClassifications = ModClassificationsStore{c: c}
 	c.TouchProfileVisionCache = TouchProfileVisionCacheStore{c: c}
