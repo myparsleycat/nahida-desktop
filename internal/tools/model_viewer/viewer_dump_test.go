@@ -1179,6 +1179,306 @@ this = ResourceTexture11
 	}
 }
 
+const viewerZZMIFilters = `
+[FilterXXMIDHash1]
+match_format = BC7_UNORM_SRGB
+[FilterXXMIDHash2]
+match_format = R8G8B8A8_UNORM
+[FilterXXMIDHash3]
+match_format = BC6H_UF16
+[FilterXXMIDHash4]
+match_format = BC6H_UF16
+`
+
+const viewerFilterResources = `
+[ResourceA]
+filename = A.dds
+[ResourceB]
+filename = B.dds
+[ResourceC]
+filename = C.dds
+[ResourceD]
+filename = D.dds
+`
+
+const viewerFilterBindings = `ps-t[FilterXXMIDHash1] = ref ResourceA
+ps-t[FilterXXMIDHash2] = ref ResourceB
+ps-t[FilterXXMIDHash3] = ref ResourceC
+ps-t[FilterXXMIDHash4] = ref ResourceD
+`
+
+func TestLoadModViewerFilterBindingsWithoutWWMI(t *testing.T) {
+	dir := t.TempDir()
+	writeTextureFile(t, dir, "A1.dds", encodeWwmiColorDDS(32))
+	writeTextureFile(t, dir, "B1.dds", encodeWwmiColorDDS(64))
+	const ini = viewerBodyResources + `
+[TextureOverrideBodyVertexLimitRaise]
+hash = 12345678
+override_vertex_count = 8
+[TextureOverrideBodyA]
+hash = beef000d
+ib = ResourceBodyIB
+vb0 = ResourcePos
+vb1 = ResourceTc
+ps-t[FilterXXMIDHash1] = ref Resourcems1
+pre ps-t[FilterXXMIDHash2] = ref Resourcefx1
+ps-t[FilterXXMIDHash4] = ref Resourcegg1
+ps-t[FilterXXMIDHash3] = ref Resourcegz1
+drawindexed = 3, 0, 0
+[Resourcems1]
+filename = A1.dds
+[Resourcefx1]
+filename = B1.dds
+[FilterXXMIDHash1]
+match_format = BC7_UNORM_SRGB
+[FilterXXMIDHash2]
+match_format = R8G8B8A8_UNORM
+`
+	result := loadViewerMod(t, dir, ini)
+	if len(result.Meshes) != 1 {
+		t.Fatalf("got %d meshes, want 1", len(result.Meshes))
+	}
+	if got := texKey(result.Meshes[0]); got != "diffuse::A1.dds" {
+		t.Fatalf("got %q, want diffuse::A1.dds", got)
+	}
+
+	writeTextureFile(t, dir, "C1.dds", encodeWwmiColorDDS(16))
+	writeTextureFile(t, dir, "D1.dds", encodeWwmiColorDDS(16))
+	result = loadViewerMod(t, dir, ini+`
+[Resourcegz1]
+filename = C1.dds
+[Resourcegg1]
+filename = D1.dds
+[FilterXXMIDHash3]
+match_format = BC6H_UF16
+[FilterXXMIDHash4]
+match_format = BC6H_UF16
+`)
+	_, states := EvaluateViewerState(result, nil, "")
+	if len(states) != 1 {
+		t.Fatalf("got %d mesh states, want 1", len(states))
+	}
+	state := states[0]
+	if state.TexKey != "diffuse::A1.dds" || state.NormalMapKey != "normal_map::B1.dds" ||
+		state.LightMapKey != "light_map::C1.dds" || state.MaterialMapKey != "material_map::D1.dds" {
+		t.Errorf("filtered material = %+v", state)
+	}
+	if result.MaterialProfile != modelViewerZZMIProfile || !result.NormalXYReconstruct {
+		t.Errorf("profile = %q, reconstruct = %t", result.MaterialProfile, result.NormalXYReconstruct)
+	}
+}
+
+func TestLoadModViewerFilterGroupSources(t *testing.T) {
+	const body = viewerBodyResources + `
+[TextureOverrideBodyVertexLimitRaise]
+override_vertex_count = 8
+[TextureOverrideBodyA]
+ib = ResourceBodyIB
+vb0 = ResourcePos
+vb1 = ResourceTc
+`
+	const draw = "drawindexed = 3, 0, 0\n"
+	const local = viewerFilterBindings + draw + viewerFilterResources + viewerZZMIFilters
+	const zzmi = "[CommandListTextures]\nrun = CommandListSkinTexture\n"
+	const imported = `run = CommandList\Other\Maps
+` + draw
+	const other = "namespace = Other\n[CommandListMaps]\n" + viewerFilterBindings + viewerFilterResources + viewerZZMIFilters
+	const mixed = body + "ps-t[FilterXXMIDHash2] = ref ResourceExtra\n" + imported + viewerZZMIFilters + `
+[ResourceExtra]
+filename = D.dds
+`
+	named := body + strings.ReplaceAll(local, "ResourceA", "ResourceBodyDiffuse")
+	for _, tc := range []struct{ name, ini, foreign string }{
+		{"named diffuse", named, ""},
+		{"known ZZMI with named diffuse", named + zzmi, ""},
+		{"named normal", body + strings.ReplaceAll(local, "ResourceB", "ResourceCoatNormalMap"), ""},
+		{"imported group", body + imported, other},
+		{"local and imported numbers", mixed, other},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			if tc.foreign != "" {
+				writeTextureFile(t, dir, "other.ini", []byte(tc.foreign))
+			}
+			for _, name := range []string{"A.dds", "B.dds", "C.dds", "D.dds"} {
+				writeTextureFile(t, dir, name, encodeWwmiColorDDS(32))
+			}
+			p := loadViewerMod(t, dir, tc.ini)
+			if p.MaterialProfile != modelViewerZZMIProfile || p.UpAxis != ZUp || !p.NormalXYReconstruct {
+				t.Errorf("profile %q axis %q reconstruct %t", p.MaterialProfile, p.UpAxis, p.NormalXYReconstruct)
+			}
+			_, states := EvaluateViewerState(p, nil, "")
+			if len(states) != 1 {
+				t.Fatalf("got %d mesh states, want 1", len(states))
+			}
+			s := states[0]
+			if s.TexKey != "diffuse::A.dds" || s.NormalMapKey != "normal_map::B.dds" ||
+				s.LightMapKey != "light_map::C.dds" || s.MaterialMapKey != "material_map::D.dds" {
+				t.Errorf("maps = %q %q %q %q", s.TexKey, s.NormalMapKey, s.LightMapKey, s.MaterialMapKey)
+			}
+		})
+	}
+}
+
+func TestLoadModViewerFilterProfile(t *testing.T) {
+	const body = viewerBodyResources + viewerFilterResources + `
+[Constants]
+global persist $style = 0
+[KeyStyle]
+key = K
+type = cycle
+$style = 0, 1
+[TextureOverrideBodyVertexLimitRaise]
+override_vertex_count = 8
+[TextureOverrideBodyA]
+ib = ResourceBodyIB
+vb0 = ResourcePos
+vb1 = ResourceTc
+`
+	const blend = `[TextureOverrideBodyBlend]
+handling = skip
+vb1 = ResourceBodyBlend
+`
+	const split = `if $style == 0
+ps-t[FilterXXMIDHash1] = ref ResourceA
+ps-t[FilterXXMIDHash2] = ref ResourceB
+else
+ps-t[FilterXXMIDHash3] = ref ResourceC
+ps-t[FilterXXMIDHash4] = ref ResourceD
+endif
+`
+	for _, tc := range []struct {
+		name, slots, markers, other string
+		profile                     ModelViewerMaterialProfile
+		axis                        UpAxis
+	}{
+		{"unused", "", "", "", modelViewerGIMIProfile, ""},
+		{"mutually exclusive", split, "", "", modelViewerGIMIProfile, ""},
+		{"separate blend", viewerFilterBindings, blend, "", modelViewerGIMIProfile, YUp},
+		{"head blend", "", strings.ReplaceAll(blend, "Body", "Head"), "", modelViewerSRMIProfile, YUp},
+		{"other INI", viewerFilterBindings, "", viewerZZMIFilters, modelViewerGIMIProfile, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			for _, name := range []string{"A.dds", "B.dds", "C.dds", "D.dds"} {
+				writeTextureFile(t, dir, name, encodeWwmiColorDDS(16))
+			}
+			ini := body + tc.slots + "drawindexed = 3, 0, 0\n" + tc.markers
+			if tc.other != "" {
+				writeTextureFile(t, dir, "other.ini", []byte(tc.other))
+			} else {
+				ini += viewerZZMIFilters
+			}
+			p := loadViewerMod(t, dir, ini)
+			if p.MaterialProfile != tc.profile || p.UpAxis != tc.axis || p.NormalXYReconstruct {
+				t.Fatalf(
+					"profile %q axis %q reconstruct %t, want %q %q false",
+					p.MaterialProfile,
+					p.UpAxis,
+					p.NormalXYReconstruct,
+					tc.profile,
+					tc.axis,
+				)
+			}
+		})
+	}
+}
+
+func TestLoadModViewerFilterGroups(t *testing.T) {
+	const ini = viewerBodyResources + viewerZZMIFilters + viewerFilterResources + `
+[FilterXXMIDHash5]
+match_format = BC7_UNORM_SRGB
+[FilterXXMIDHash6]
+match_format = R8G8B8A8_UNORM
+[FilterXXMIDHash7]
+match_format = BC6H_UF16
+[FilterXXMIDHash8]
+match_format = BC6H_UF16
+[CommandListTextures]
+Resource\ZZMI\Diffuse = ref ResourceA
+[Constants]
+global persist $style = 0
+[KeyStyle]
+key = K
+type = cycle
+$style = 0, 1
+[ResourceCoatNormalMap]
+filename = coat-n.dds
+[TextureOverrideBodyA]
+ib = ResourceBodyIB
+vb0 = ResourcePos
+vb1 = ResourceTc
+%s
+ps-t[FilterXXMIDHash2] = ref ResourceB
+ps-t[FilterXXMIDHash6] = ref ResourceC
+drawindexed = 3, 0, 0
+`
+	const primary = "ps-t[FilterXXMIDHash1] = ref ResourceA\n"
+	for _, tc := range []struct {
+		name, slots string
+		normals     []string
+	}{
+		{"unrelated normal", primary, []string{"B.dds"}},
+		{"explicit normal", primary + "ps-t1 = ResourceCoatNormalMap", []string{"coat-n.dds"}},
+		{"competing group", primary + "ps-t[FilterXXMIDHash5] = ref ResourceD", []string{"B.dds"}},
+		{"shared color", `if $style == 0
+ps-t[FilterXXMIDHash1] = ref ResourceA
+else
+ps-t[FilterXXMIDHash5] = ref ResourceA
+endif`, []string{"B.dds", "C.dds"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			for _, name := range []string{"B.dds", "C.dds", "D.dds", "coat-n.dds"} {
+				writeTextureFile(t, dir, name, encodeWwmiColorDDS(16))
+			}
+			writeTextureFile(t, dir, "A.dds", encodeWwmiColorDDS(32))
+			p := loadViewerMod(t, dir, fmt.Sprintf(ini, tc.slots))
+			for style, normal := range tc.normals {
+				_, states := EvaluateViewerState(p, map[string]any{"style": style}, "")
+				if len(states) != 1 || states[0].TexKey != "diffuse::A.dds" ||
+					states[0].NormalMapKey != "normal_map::"+normal {
+					t.Fatalf("style %d: want A.dds with %s, got %+v", style, normal, states)
+				}
+			}
+		})
+	}
+}
+
+func TestLoadModViewerFilterPreservesDump(t *testing.T) {
+	const file = "Textures/Components-2 t=11111111.dds"
+	const ini = viewerBodyResources + `
+[TextureOverrideBodyVertexLimitRaise]
+override_vertex_count = 8
+[TextureOverrideComponent2]
+ib = ResourceBodyIB
+vb0 = ResourcePos
+vb1 = ResourceTc
+ps-t[FilterMask] = ref %s
+drawindexed = 3, 0, 0
+[FilterMask]
+match_format = %s
+[ResourceAux]
+filename = helper.dds
+[ResourceA]
+filename = ` + file
+	for _, tc := range []struct{ name, resource, format string }{
+		{"larger helper", "ResourceAux", "R8G8B8A8_UNORM"},
+		{"larger color", "ResourceAux", "BC7_UNORM_SRGB"},
+		{"same dump", "ResourceA", "R8G8B8A8_UNORM"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeTextureFile(t, dir, file, encodeWwmiColorDDS(32))
+			writeTextureFile(t, dir, "helper.dds", encodeWwmiColorDDS(64))
+			p := loadViewerMod(t, dir, fmt.Sprintf(ini, tc.resource, tc.format))
+			if len(p.Meshes) != 1 || texKey(p.Meshes[0]) != "diffuse::"+file {
+				t.Fatalf("want %s, got %+v", file, p.Textures)
+			}
+		})
+	}
+}
+
 func TestLoadModViewerWWMIFilterBindings(t *testing.T) {
 	const setup = `[Constants]
 global $required_wwmi_version = 1
@@ -1857,13 +2157,22 @@ filename = replacement.png
 		bodyTex  string
 	}{
 		{name: "sole evidence", bodyTex: "replacement.png"},
+		{name: "auxiliary filter", hairLine: "ps-t[FilterMask] = ref ResourceAux", bodyTex: "replacement.png"},
+		{name: "rejected color filter", hairLine: "ps-t[FilterColor] = ref ResourceAux", bodyTex: "replacement.png"},
 		{name: "other mesh textured", hairLine: "ps-t0 = ResourceHair"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			dir := t.TempDir()
 			writeTextureFile(t, dir, "hair.png", encodeTinyPNG())
 			writeTextureFile(t, dir, "replacement.png", encodeTinyPNG2x2())
-			result := loadViewerMod(t, dir, fmt.Sprintf(components, test.hairLine))
+			writeTextureFile(t, dir, "helper.dds", efmiSolidDDS(32, color.NRGBA{R: 255, A: 255}))
+			result := loadViewerMod(t, dir, fmt.Sprintf(components, test.hairLine)+`
+[FilterMask]
+match_format = R8G8B8A8_UNORM
+[FilterColor]
+match_format = BC7_UNORM_SRGB
+[ResourceAux]
+filename = helper.dds`)
 			body := meshesNamed(result, "BodyA")
 			if len(body) != 1 {
 				t.Fatalf("meshes = %#v", result.Meshes)

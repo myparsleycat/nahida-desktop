@@ -104,6 +104,7 @@ type modelViewerSymbolicSectionState struct {
 
 type modelViewerSymbolicScanContext struct {
 	materialFormats map[int]int
+	zzmiFilters     zzmiFilterSlots
 	drawParameters  map[string]bool
 	lookup          map[string]modINISection
 	variables       modelViewerConditionVariables
@@ -197,6 +198,9 @@ func collectModelViewerSymbolicDrawRecords(
 		efmi:      profile == modelViewerEFMIProfile,
 	}
 	var output []modelViewerDirectDrawRecord
+	if profile == modelViewerZZMIProfile {
+		ctx.zzmiFilters = collectZZMIFilterSlots(sections)
+	}
 	if ctx.wwmi {
 		ctx.drawParameters = make(map[string]bool)
 		for _, section := range sections {
@@ -412,6 +416,7 @@ func (c *modelViewerSymbolicScanContext) scan(
 		if !ok {
 			continue
 		}
+		preFilter := false
 		if c.vertexCapture != nil {
 			phase, target := splitModelViewerAssignmentTarget(key)
 			if phase == "post" {
@@ -424,8 +429,9 @@ func (c *modelViewerSymbolicScanContext) scan(
 				case "ib", "vb0", "vb1", "vb2", "vb4":
 					key = target
 				default:
-					if c.wwmi && strings.HasPrefix(lowerTarget, "ps-t[") {
+					if strings.HasPrefix(lowerTarget, "ps-t[") {
 						key = target
+						preFilter = true
 					}
 				}
 			}
@@ -703,13 +709,23 @@ func (c *modelViewerSymbolicScanContext) scan(
 			}
 			var role, textureResource string
 			var authored, texture bool
-			if c.wwmi && strings.HasPrefix(slot, "ps-t[") {
-				role, textureResource, texture = wwmiFilterBinding(slot, value)
-			} else if psSlot && mappedRole != "" &&
+			filter := strings.HasPrefix(slot, "ps-t[")
+			if psSlot && mappedRole != "" &&
 				strings.HasPrefix(strings.ToLower(value), "ref resource") {
 				role, textureResource, authored, texture = mappedRole, resource, true, true
-			} else {
+			} else if !filter || !c.wwmi && !preFilter {
+				// Outside WWMI, named resources can supply a map role even on a filtered slot.
 				role, textureResource, authored, texture = modelViewerTextureAssignment(key, value, c.sectionName)
+			}
+			var diffuseFilter string
+			if filter {
+				target, source, bound := filterBinding(slot, value)
+				color := c.zzmiFilters[target].color
+				if bound && color == target && role == "diffuse" {
+					diffuseFilter = target
+				} else if !texture || bound && color != "" {
+					role, textureResource, texture = target, source, bound
+				}
 			}
 			if c.matCap && psSlot {
 				if effect := matCapSlotRole(number, c.efmi); effect != "" {
@@ -739,19 +755,23 @@ func (c *modelViewerSymbolicScanContext) scan(
 				}
 				state.rabbitFXPending = state.rabbitFXPending ||
 					strings.HasPrefix(modelViewerNormalizeKey(key), "resourcerabbitfx")
-				state.textures[role] = append(
-					state.textures[role],
-					modelViewerSymbolicAssignment{
-						resource:    textureResource,
-						authored:    authored,
-						conditions:  cloneModelViewerDNF(conditions),
-						sequence:    sequence,
-						textureSlot: number,
-					},
-				)
+				first := len(state.textures[role])
+				state.appendTexture(role, modelViewerSymbolicAssignment{
+					resource:    textureResource,
+					authored:    authored,
+					conditions:  cloneModelViewerDNF(conditions),
+					sequence:    sequence,
+					textureSlot: number,
+				})
 				for _, alias := range state.resourceAliases(textureResource, authored, conditions, sequence) {
 					alias.textureSlot = number
-					state.textures[role] = append(state.textures[role], alias)
+					state.appendTexture(role, alias)
+				}
+				if diffuseFilter != "" {
+					// A named diffuse participates in both slot visibility and ordinary diffuse priority.
+					state.textures[diffuseFilter] = append(
+						state.textures[diffuseFilter],
+						state.textures[role][first:]...)
 				}
 			}
 		}
@@ -1220,7 +1240,7 @@ func (c *modelViewerSymbolicScanContext) snapshotRecords(
 		blendBuffers = append(blendBuffers, assignment.resource)
 	}
 	slices.Reverse(blendBuffers)
-	otherState := diagram.otherStateTextures(state.textures, scope)
+	otherState := diagram.otherStateTextures(state.textures, scope, c.wwmi)
 
 	records := make([]modelViewerDirectDrawRecord, 0, len(states))
 	for _, variant := range states {
@@ -1973,10 +1993,15 @@ func (d *bindingDiagram) diffuse(history []modelViewerSymbolicAssignment, scope 
 func (d *bindingDiagram) otherStateTextures(
 	textures map[string][]modelViewerSymbolicAssignment,
 	scope bindingCondition,
+	wwmi bool,
 ) []string {
 	var output []string
 	listed := make(map[string]bool)
 	for _, role := range slices.Sorted(maps.Keys(textures)) {
+		filter := strings.HasPrefix(role, "ps-t[")
+		if filter && !wwmi {
+			continue
+		}
 		for _, write := range textures[role] {
 			name := strings.TrimSpace(write.resource)
 			key := modelViewerNormalizeKey(name)
@@ -1984,8 +2009,8 @@ func (d *bindingDiagram) otherStateTextures(
 				continue
 			}
 
-			// Filter resources compete only under their binding conditions, never as unconditional dumps.
-			if !strings.HasPrefix(role, "ps-t[") && d.and(scope, d.compile(write.conditions)) != bindingFalse {
+			// WWMI filter resources compete only under their binding conditions, never as unconditional dumps.
+			if !filter && d.and(scope, d.compile(write.conditions)) != bindingFalse {
 				continue
 			}
 			output = append(output, name)

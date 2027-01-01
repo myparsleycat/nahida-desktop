@@ -879,6 +879,14 @@ func (t *Service) prepareModelViewerGeometry(
 	}
 
 	profile, explicit := matchModelViewerProfile(prepared.sections, registered, wwmiBuffers)
+	if !explicit {
+		for _, scan := range prepared.scans {
+			if hasZZMIFilterDraw(ctx, scan) {
+				profile, explicit = modelViewerZZMIProfile, true
+				break
+			}
+		}
+	}
 	prepared.profile = profile
 	if explicit {
 		prepared.upAxis = profile.traits().upAxis

@@ -192,7 +192,7 @@ func attachRenamedDumpDiffuse(inputFiles *modFiles,
 				partComponents[key] = append(partComponents[key], component)
 			}
 		}
-		if !meshHasDiffuseTexture(mesh) && len(mesh.slotTextureCandidates) == 0 && len(mesh.filterTextures) == 0 {
+		if !meshHasDiffuseTexture(mesh) && len(mesh.slotTextureCandidates) == 0 && len(mesh.boundFilters()) == 0 {
 			unbound[component] = append(unbound[component], mesh)
 		}
 	}
