@@ -432,40 +432,11 @@ func (s *Shell) modBody(cx *fairy.Cx) *fairy.El {
 		setting.KeyModGridFixedCardWidth, setting.KeyModGridFixedColumnCount) {
 		return s.modSkeleton()
 	}
-	clampWidth := func(key string, fallback int) float32 {
-		value := s.intSetting(key)
-		if value <= 0 {
-			value = fallback
-		}
-		return float32(min(max(value, 240), 640))
-	}
 	p := &m.modelPreviews
-	mode := s.stringSetting(setting.KeyModGridLayoutMode)
-	var cellWidth float32
-	var fixed int
-	switch mode {
-	case "fixed_card_width":
-		cellWidth = clampWidth(setting.KeyModGridFixedCardWidth, 360)
-	case "fixed_column_count":
-		fixed = s.intSetting(setting.KeyModGridFixedColumnCount)
-		if fixed <= 0 {
-			fixed = 4
-		}
-		fixed = min(fixed, 8)
-	default:
-		cellWidth = clampWidth(setting.KeyModGridResponsiveBaseWidth, 400)
-	}
-	grid := fairy.VirtualGrid(len(mods), cellWidth, modCardHeight, modCardGap, func(i int) *fairy.El {
+	mode, cellWidth, fixed := s.modGridLayout()
+	grid := modGridEl(len(mods), mode, cellWidth, fixed, func(i int) *fairy.El {
 		return s.modCard(mods[i], i)
 	})
-	switch mode {
-	case "fixed_card_width":
-		grid.GridCenter()
-	case "fixed_column_count":
-		grid.GridColumns(fixed)
-	default:
-		grid.GridFill()
-	}
 	key := s.modViewKey()
 	if s.win != nil {
 		_, p.scroll, _ = s.win.ScrollOffset(key)
@@ -486,13 +457,55 @@ func (s *Shell) modBody(cx *fairy.Cx) *fairy.El {
 	})
 }
 
+// modGridLayout resolves the grid's layout mode, minimum cell width and fixed column count from the
+// settings, using their defaults until they load.
+func (s *Shell) modGridLayout() (mode string, cellWidth float32, fixed int) {
+	clampWidth := func(key string, fallback int) float32 {
+		value := s.intSetting(key)
+		if value <= 0 {
+			value = fallback
+		}
+		return float32(min(max(value, 240), 640))
+	}
+	mode = s.stringSetting(setting.KeyModGridLayoutMode)
+	switch mode {
+	case "fixed_card_width":
+		cellWidth = clampWidth(setting.KeyModGridFixedCardWidth, 360)
+	case "fixed_column_count":
+		fixed = s.intSetting(setting.KeyModGridFixedColumnCount)
+		if fixed <= 0 {
+			fixed = 4
+		}
+		fixed = min(fixed, 8)
+	default:
+		mode = "responsive"
+		cellWidth = clampWidth(setting.KeyModGridResponsiveBaseWidth, 400)
+	}
+	return mode, cellWidth, fixed
+}
+
+// modGridEl builds a mod grid of count cells laid out as mode, cellWidth and fixed describe.
+func modGridEl(
+	count int, mode string, cellWidth float32, fixed int, cell func(i int) *fairy.El,
+) *fairy.El {
+	grid := fairy.VirtualGrid(count, cellWidth, modCardHeight, modCardGap, cell)
+	switch mode {
+	case "fixed_card_width":
+		grid.GridCenter()
+	case "fixed_column_count":
+		grid.GridColumns(fixed)
+	default:
+		grid.GridFill()
+	}
+	return grid
+}
+
 func (s *Shell) modSkeleton() *fairy.El {
 	if !s.mods.list {
-		cards := fairy.Row().Wrap().Gap(modCardGap).Grow(1).MinH(0).WFull().Pad(modGridPadding)
-		for range 8 {
-			cards.Child(kit.Skeleton().Size(320, modCardHeight).Radius(4))
-		}
-		return cards
+		mode, cellWidth, fixed := s.modGridLayout()
+		return modGridEl(8, mode, cellWidth, fixed, func(int) *fairy.El {
+			return kit.Skeleton().WFull().HFull().Radius(4)
+		}).Key(s.modViewKey()).Grow(1).MinH(0).WFull().Pad(modGridPadding)
 	}
 	rows := fairy.Col().Grow(1).MinH(0).WFull().Pad(12).Gap(8)
 	for range 12 {
