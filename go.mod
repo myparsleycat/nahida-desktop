@@ -34,7 +34,7 @@ require (
 	github.com/tidwall/sjson v1.2.5
 	github.com/ulikunitz/xz v0.5.15
 	github.com/x448/float16 v0.8.4
-	github.com/zeebo/blake3 v0.2.4
+	github.com/zeebo/blake3 v0.3.0
 	golang.org/x/arch v0.30.0
 	golang.org/x/image v0.48.0
 	golang.org/x/mod v0.43.0
@@ -93,7 +93,6 @@ require (
 	github.com/hashicorp/golang-lru/v2 v2.0.7 // indirect
 	github.com/in-toto/in-toto-golang v0.11.0 // indirect
 	github.com/invopop/jsonschema v0.14.0 // indirect
-	github.com/klauspost/cpuid/v2 v2.0.12 // indirect
 	github.com/klauspost/pgzip v1.2.6 // indirect
 	github.com/mattn/go-isatty v0.0.24 // indirect
 	github.com/mikelolasagasti/xz v1.0.1 // indirect
