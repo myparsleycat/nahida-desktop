@@ -928,6 +928,14 @@ func (r *viewerRenderer) drawScene(
 	if opts.preview {
 		frame.surface[2] = 1
 	}
+	if opts.showFloor {
+		// A character over ten units tall is likely in centimetres. Use the upright rest bounds
+		// since even models from the same game can use different units.
+		frame.surface[3] = 1
+		if scene.maximum[1]-scene.minimum[1] > 10 {
+			frame.surface[3] = 100
+		}
+	}
 	lights := viewerLighting(opts.environment)
 	direction := func(position vec3, intensity float64) [4]float32 {
 		d := position.normalize()

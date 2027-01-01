@@ -15,7 +15,7 @@ cbuffer Frame : register(b0) {
     float4 skyLight;    // rgb: hemisphere sky colour times intensity
     float4 groundLight;
     float4 shading;     // x: ambient intensity, y: environment intensity, z: exposure, w: tone mapping
-    float4 surface;     // x: metalness, y: roughness, z: grid preview
+    float4 surface;     // x: metalness, y: roughness, z: grid preview, w: floor units per metre
     float4 envSH[9];    // x: radiance SH coefficient
     float4 envLevels[11]; // xyz: share of SH bands 0-2 kept at each PMREM roughness level
     float4x4 view;
@@ -1841,7 +1841,7 @@ float4 ps_ring() : SV_Target {
     return ringColor;
 }
 
-// A fading grid on the XZ plane with one line every quarter unit.
+// Keep grid spacing and fade in metres, scaling only the position sent to the camera.
 struct FloorVertex {
     float4 pos : SV_Position;
     float2 xz : TEXCOORD0;
@@ -1852,7 +1852,8 @@ FloorVertex vs_floor(uint id : SV_VertexID) {
                                float2(-1,1), float2(1,-1), float2(1,1)};
     FloorVertex o;
     o.xz = 4 * corners[id];
-    o.pos = mul(viewProj, float4(o.xz.x, 0, o.xz.y, 1));
+    float2 worldXZ = o.xz * surface.w;
+    o.pos = mul(viewProj, float4(worldXZ.x, 0, worldXZ.y, 1));
     return o;
 }
 
