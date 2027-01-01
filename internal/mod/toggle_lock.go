@@ -170,9 +170,11 @@ func (m *Mod) saveAndApplyLock(ctx context.Context, session gamelink.SessionID, 
 		}
 	}
 	// Save the user's choice before sending. A timeout can still mean the DLL applied the request.
-	if err := m.saveToggleLock(ctx, game, relative, request.Locked, pid); err != nil {
+	pendingKey, err := m.saveToggleLock(ctx, game, relative, request.Locked, pid)
+	if err != nil {
 		return gamelink.ToggleLockApplied{}, err
 	}
+	applied := gamelink.ToggleLockApplied(request)
 	if session == (gamelink.SessionID{}) {
 		for _, target := range connected {
 			live := request
@@ -181,11 +183,14 @@ func (m *Mod) saveAndApplyLock(ctx context.Context, session gamelink.SessionID, 
 				return gamelink.ToggleLockApplied{}, errors.Join(ErrToggleLockNotConfirmed, err)
 			}
 		}
-		return gamelink.ToggleLockApplied(request), nil
+	} else {
+		applied, err = m.applyToggleLock(ctx, session, request)
+		if err != nil {
+			return applied, errors.Join(ErrToggleLockNotConfirmed, err)
+		}
 	}
-	applied, err := m.applyToggleLock(ctx, session, request)
-	if err != nil {
-		return applied, errors.Join(ErrToggleLockNotConfirmed, err)
+	if pid != 0 && pendingKey != "" {
+		return applied, m.client.ModToggleLocks.DeletePendingUnlock(ctx, game.ID, pendingKey)
 	}
 	return applied, nil
 }
@@ -210,11 +215,18 @@ func (m *Mod) applyToggleLock(
 	return applied, nil
 }
 
-func (m *Mod) saveToggleLock(ctx context.Context, game GameConfig, relative string, locked bool, pid uint32) error {
+func (m *Mod) saveToggleLock(
+	ctx context.Context,
+	game GameConfig,
+	relative string,
+	locked bool,
+	pid uint32,
+) (string, error) {
 	rows, _, err := m.loadToggleLocks(ctx, game)
 	if err != nil {
-		return err
+		return "", err
 	}
+	var pendingKey string
 	match := slices.IndexFunc(rows, func(row db.ModToggleLockRow) bool {
 		return platform.SamePathFold(row.RelativePath, relative)
 	})
@@ -240,15 +252,19 @@ func (m *Mod) saveToggleLock(ctx context.Context, game GameConfig, relative stri
 			}
 		}
 		if match < 0 {
-			return nil
+			return "", nil
 		}
-		if pid == 0 && rows[match].AppliedPath != "" {
+		if pid != 0 {
+			rows[match].AppliedPath, rows[match].AppliedPID = relative, pid
+		}
+		if rows[match].AppliedPath != "" {
 			rows[match].PendingUnlock = true
+			pendingKey = rows[match].PathKey
 		} else {
 			rows = slices.Delete(rows, match, match+1)
 		}
 	}
-	return m.client.ModToggleLocks.Replace(ctx, game.ID, rows)
+	return pendingKey, m.client.ModToggleLocks.Replace(ctx, game.ID, rows)
 }
 
 func (m *Mod) SavedToggleLocks(ctx context.Context, root string) ([]string, error) {
@@ -412,6 +428,10 @@ func (m *Mod) syncGameLocks(
 				changed = true
 			}
 			continue
+		}
+		// The DLL may have followed a rename during a reload while Desktop was disconnected.
+		if row.PendingUnlock && existing[platform.PathFoldKey(filepath.Join(logical, row.RelativePath))] {
+			row.AppliedPath = row.RelativePath
 		}
 		// Only remove a Desktop lock whose previous path has no current owner.
 		if row.AppliedPath != "" && !active[toggleLockKey(row.AppliedPath)] {

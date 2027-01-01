@@ -15,9 +15,10 @@ import (
 )
 
 type testToggleLockLink struct {
-	states        []gamelink.State
-	locks         map[gamelink.SessionID][]string
-	dropNextReply bool
+	states          []gamelink.State
+	locks           map[gamelink.SessionID][]string
+	dropNextReply   bool
+	failNextRequest bool
 }
 
 func (l *testToggleLockLink) States() []gamelink.State { return l.states }
@@ -27,6 +28,10 @@ func (l *testToggleLockLink) RequestSession(
 ) (gamelink.Message, error) {
 	switch m := message.(type) {
 	case gamelink.SetToggleLock:
+		if l.failNextRequest {
+			l.failNextRequest = false
+			return nil, gamelink.ErrNotConnected
+		}
 		if m.Locked {
 			l.locks[session] = append(l.locks[session], m.Directory)
 		} else {
@@ -303,7 +308,10 @@ func TestSavedToggleLockAcrossGameSessions(t *testing.T) {
 
 func TestToggleLockReconciliation(t *testing.T) {
 	t.Parallel()
-	for _, scenario := range []string{"reuse path", "disabled sibling", "unlock before reload", "offline unlock", "other process", "unavailable root"} {
+	for _, scenario := range []string{
+		"reuse path", "disabled sibling", "unlock before reload", "offline unlock",
+		"offline unlock after move", "failed connected unlock", "other process", "unavailable root",
+	} {
 		t.Run(scenario, func(t *testing.T) {
 			t.Parallel()
 			ctx := t.Context()
@@ -372,6 +380,7 @@ func TestToggleLockReconciliation(t *testing.T) {
 				_, err = service.SetToggleLock(ctx, first, other, "", true)
 				check(err)
 				check(service.SetOverlayToggleLock(ctx, first, gamelink.SetToggleLock{Directory: directory}))
+				restore(connect(first.PID, renamed), renamed, filepath.Join("Mods", "Character", "Other"))
 				restore(connect(2), filepath.Join("Mods", "Character", "Other"))
 			case "offline unlock":
 				link.states = nil
@@ -385,6 +394,19 @@ func TestToggleLockReconciliation(t *testing.T) {
 				}
 				restore(connect(1, directory, peer), peer)
 				restore(connect(1, directory, peer), directory, peer)
+			case "offline unlock after move":
+				link.states = nil
+				check(os.Rename(folder, moved))
+				_, err = service.SetToggleLock(ctx, gamelink.SessionID{}, moved, "", false)
+				check(err)
+				restore(connect(first.PID, renamed))
+			case "failed connected unlock":
+				link.failNextRequest = true
+				_, err = service.SetToggleLock(ctx, first, folder, "", false)
+				if !errors.Is(err, gamelink.ErrNotConnected) || !errors.Is(err, ErrToggleLockNotConfirmed) {
+					t.Fatalf("unconfirmed unlock: %v", err)
+				}
+				restore(connect(first.PID, link.locks[first]...))
 			case "other process":
 				link.states = nil
 				_, err = service.SetToggleLock(ctx, gamelink.SessionID{}, folder, "", false)

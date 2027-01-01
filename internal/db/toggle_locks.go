@@ -42,6 +42,11 @@ FROM mod_toggle_locks WHERE game_id = ? ORDER BY path_key`,
 	return result, rows.Err()
 }
 
+func (s ModToggleLocksStore) DeletePendingUnlock(ctx context.Context, gameID, pathKey string) error {
+	return s.c.exec(ctx, `DELETE FROM mod_toggle_locks
+WHERE game_id = ? AND path_key = ? AND pending_unlock = 1`, gameID, pathKey)
+}
+
 func (s ModToggleLocksStore) Replace(ctx context.Context, gameID string, rows []ModToggleLockRow) error {
 	return s.c.withImmediate(ctx, func(tx queryExec) error {
 		if _, err := tx.ExecContext(ctx, `DELETE FROM mod_toggle_locks WHERE game_id = ?`, gameID); err != nil {
