@@ -1642,14 +1642,16 @@ func (v *ModelViewer) content(cx *fairy.Cx, t kit.Theme, header *fairy.El) *fair
 	viewport := fairy.Box(surface).Grow(1).MinH(320).MinW(0).Radius(6).Clip()
 	var bar *fairy.El
 	if scene != nil && !v.loading {
-		mirrorLabel := T("page.tools.model_viewer.mirror_x")
-		mirror := kit.IconButton(lucide.FlipHorizontal2, func() {
-			v.mirrorX = !v.mirrorX
-		}, kit.Ghost, kit.Small, kit.Tooltip(mirrorLabel)).Label(mirrorLabel).Checked(v.mirrorX)
-		if v.mirrorX {
-			mirror.Fill(t.Muted).Color(t.Primary)
+		if !v.editingWallpaper {
+			mirrorLabel := T("page.tools.model_viewer.mirror_x")
+			mirror := kit.IconButton(lucide.FlipHorizontal2, func() {
+				v.mirrorX = !v.mirrorX
+			}, kit.Ghost, kit.Small, kit.Tooltip(mirrorLabel)).Label(mirrorLabel).Checked(v.mirrorX)
+			if v.mirrorX {
+				mirror.Fill(t.Muted).Color(t.Primary)
+			}
+			viewport.Child(mirror.Absolute().Top(viewerGizmoSize + 16).Right(60))
 		}
-		viewport.Child(mirror.Absolute().Top(viewerGizmoSize + 16).Right(60))
 		viewport.Child(
 			viewerAxisGizmo("model-viewer.axis", v.camera, v.mirrorX, t.Foreground, &v.axisHover, v.viewAlong),
 		)
