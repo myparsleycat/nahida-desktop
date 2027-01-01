@@ -9,14 +9,16 @@ import (
 	"strings"
 	"testing"
 
+	"nahida.live/desktop/internal/db"
 	"nahida.live/desktop/internal/gamelink"
 	"nahida.live/desktop/internal/platform"
 )
 
 type testToggleLockLink struct {
-	states        []gamelink.State
-	locks         map[gamelink.SessionID][]string
-	dropNextReply bool
+	states          []gamelink.State
+	locks           map[gamelink.SessionID][]string
+	dropNextReply   bool
+	failNextRequest bool
 }
 
 func (l *testToggleLockLink) States() []gamelink.State { return l.states }
@@ -26,6 +28,10 @@ func (l *testToggleLockLink) RequestSession(
 ) (gamelink.Message, error) {
 	switch m := message.(type) {
 	case gamelink.SetToggleLock:
+		if l.failNextRequest {
+			l.failNextRequest = false
+			return nil, gamelink.ErrNotConnected
+		}
 		if m.Locked {
 			l.locks[session] = append(l.locks[session], m.Directory)
 		} else {
@@ -93,6 +99,10 @@ func TestToggleLockTargetsAndApply(t *testing.T) {
 	}
 	if locks, err := service.GetToggleLocks(ctx, target); err != nil || len(locks) != 0 {
 		t.Fatalf("DLL state after losing the unlock reply = %v, %v", locks, err)
+	}
+
+	if paths, err := service.SavedToggleLocks(ctx, mods); err != nil || len(paths) != 0 {
+		t.Fatalf("lost unlock reply left a saved lock: %v, %v", paths, err)
 	}
 
 	const ancestor = "Mods"
@@ -212,5 +222,208 @@ func TestLegacyToggleLockMarkerIsNotModContent(t *testing.T) {
 		if err != nil || len(got.Mods) != 1 || got.Mods[0].Path != modPath {
 			t.Fatalf("listed mods = %+v, %v, want only %s", got.Mods, err, modPath)
 		}
+	}
+}
+
+func TestSavedToggleLockAcrossGameSessions(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	service, root := newTestMod(t, testSettings{})
+	mods := filepath.Join(root, "Mods")
+	costume := filepath.Join(mods, "Character", "Costume")
+	if err := os.MkdirAll(costume, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := service.AddGame(ctx, "Game", mods, nil, nil, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.SetToggleLock(ctx, gamelink.SessionID{}, costume, "", true); err != nil {
+		t.Fatalf("locking before launch: %v", err)
+	}
+
+	if err := service.client.Close(); err != nil {
+		t.Fatal(err)
+	}
+	client, err := db.New(filepath.Join(root, "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = client.Close() }()
+	if err := client.Reconcile(ctx); err != nil {
+		t.Fatal(err)
+	}
+	link := &testToggleLockLink{locks: make(map[gamelink.SessionID][]string)}
+	service = NewWithOptions(Options{GameLink: link})
+	service.UseClient(client)
+	moved := filepath.Join(mods, "New Group", "Renamed")
+	if err := os.MkdirAll(filepath.Dir(moved), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(costume, moved); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(costume, 0755); err != nil {
+		t.Fatal(err)
+	}
+	relative := filepath.Join("New Group", "Renamed")
+	if paths, err := service.SavedToggleLocks(ctx, mods); err != nil || !slices.Equal(paths, []string{relative}) {
+		t.Fatalf("offline locks after move and restart = %v, %v", paths, err)
+	}
+	directory := filepath.Join("Mods", relative)
+	other := filepath.Join("Mods", "Unrelated")
+	start := func(pid uint32, expected ...string) gamelink.SessionID {
+		t.Helper()
+		id := gamelink.SessionID{PID: pid, Generation: uint64(pid)}
+		link.locks[id] = []string{other}
+		link.states = []gamelink.State{{Status: gamelink.StatusConnected, Session: id,
+			Info:        gamelink.HelloReply{ImporterFolder: root, Capabilities: gamelink.CapabilityToggleLock},
+			ToggleLocks: &gamelink.ToggleLockSnapshot{Directories: link.locks[id]}}}
+		if err := service.RestoreToggleLocks(ctx, id); err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(link.locks[id], append([]string{other}, expected...)) {
+			t.Fatalf("locks on launch %d = %v", pid, link.locks[id])
+		}
+		return id
+	}
+	first := start(1, directory)
+	if err := service.SetOverlayToggleLock(ctx, first, gamelink.SetToggleLock{Directory: directory}); err != nil {
+		t.Fatal(err)
+	}
+	second := start(2)
+	if err := service.SetOverlayToggleLock(
+		ctx,
+		second,
+		gamelink.SetToggleLock{Directory: directory, Locked: true},
+	); err != nil {
+		t.Fatal(err)
+	}
+	start(3, directory)
+	link.states = nil
+	if _, err := service.SetToggleLock(ctx, gamelink.SessionID{}, moved, "", false); err != nil {
+		t.Fatal(err)
+	}
+	start(4)
+}
+
+func TestToggleLockReconciliation(t *testing.T) {
+	t.Parallel()
+	for _, scenario := range []string{
+		"reuse path", "disabled sibling", "unlock before reload", "offline unlock",
+		"offline unlock after move", "failed connected unlock", "other process", "unavailable root",
+	} {
+		t.Run(scenario, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			service, root := newTestMod(t, testSettings{})
+			mods := filepath.Join(root, "Mods")
+			folder := filepath.Join(mods, "Character", "Outfit")
+			moved := filepath.Join(filepath.Dir(folder), "Moved")
+			directory := filepath.Join("Mods", "Character", "Outfit")
+			renamed := filepath.Join(filepath.Dir(directory), "Moved")
+			check := func(err error) {
+				t.Helper()
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			check(os.MkdirAll(folder, 0755))
+			check(service.AddGame(ctx, "Game", mods, nil, nil, nil, nil))
+			link := &testToggleLockLink{locks: make(map[gamelink.SessionID][]string)}
+			service.gameLink = link
+			connect := func(pid uint32, current ...string) gamelink.SessionID {
+				id := gamelink.SessionID{PID: pid, Generation: uint64(len(link.locks) + 1)}
+				link.locks[id] = slices.Clone(current)
+				link.states = []gamelink.State{{Session: id, Status: gamelink.StatusConnected,
+					Info:        gamelink.HelloReply{ImporterFolder: root, Capabilities: gamelink.CapabilityToggleLock},
+					ToggleLocks: &gamelink.ToggleLockSnapshot{Directories: current}}}
+				return id
+			}
+			restore := func(id gamelink.SessionID, want ...string) {
+				t.Helper()
+				check(service.RestoreToggleLocks(ctx, id))
+				got := slices.Clone(link.locks[id])
+				slices.Sort(got)
+				slices.Sort(want)
+				if !slices.Equal(got, want) {
+					t.Fatalf("restored locks = %q, want %q", got, want)
+				}
+			}
+			first := connect(1)
+			_, err := service.SetToggleLock(ctx, first, folder, "", true)
+			check(err)
+			switch scenario {
+			case "reuse path":
+				check(os.Rename(folder, moved))
+				check(os.Mkdir(folder, 0755))
+				link.locks[first] = []string{renamed}
+				link.states[0].ToggleLocks = &gamelink.ToggleLockSnapshot{Directories: []string{renamed}}
+				_, err = service.SetToggleLock(ctx, first, folder, "", true)
+				check(err)
+				restore(connect(2), renamed, directory)
+			case "disabled sibling":
+				disabled := filepath.Join(filepath.Dir(folder), "DISABLED Outfit")
+				check(os.Rename(folder, disabled))
+				check(os.Mkdir(folder, 0755))
+				second := connect(2)
+				restore(second)
+				check(os.Rename(disabled, moved))
+				check(service.ReloadToggleLocks(ctx, second))
+				if !slices.Equal(link.locks[second], []string{renamed}) {
+					t.Fatalf("reenabled on reload: %q", link.locks[second])
+				}
+				restore(connect(3), renamed)
+			case "unlock before reload":
+				check(os.Rename(folder, moved))
+				other := filepath.Join(mods, "Character", "Other")
+				check(os.Mkdir(other, 0755))
+				_, err = service.SetToggleLock(ctx, first, other, "", true)
+				check(err)
+				check(service.SetOverlayToggleLock(ctx, first, gamelink.SetToggleLock{Directory: directory}))
+				restore(connect(first.PID, renamed), renamed, filepath.Join("Mods", "Character", "Other"))
+				restore(connect(2), filepath.Join("Mods", "Character", "Other"))
+			case "offline unlock":
+				link.states = nil
+				_, err = service.SetToggleLock(ctx, gamelink.SessionID{}, folder, "", false)
+				check(err)
+				peer := filepath.Join("Mods", "Other")
+				reconnected := connect(1, directory, peer)
+				link.dropNextReply = true
+				if err := service.RestoreToggleLocks(ctx, reconnected); !errors.Is(err, context.DeadlineExceeded) {
+					t.Fatalf("expected pending unlock to reach the DLL, got %v", err)
+				}
+				restore(connect(1, directory, peer), peer)
+				restore(connect(1, directory, peer), directory, peer)
+			case "offline unlock after move":
+				link.states = nil
+				check(os.Rename(folder, moved))
+				_, err = service.SetToggleLock(ctx, gamelink.SessionID{}, moved, "", false)
+				check(err)
+				restore(connect(first.PID, renamed))
+			case "failed connected unlock":
+				link.failNextRequest = true
+				_, err = service.SetToggleLock(ctx, first, folder, "", false)
+				if !errors.Is(err, gamelink.ErrNotConnected) || !errors.Is(err, ErrToggleLockNotConfirmed) {
+					t.Fatalf("unconfirmed unlock: %v", err)
+				}
+				restore(connect(first.PID, link.locks[first]...))
+			case "other process":
+				link.states = nil
+				_, err = service.SetToggleLock(ctx, gamelink.SessionID{}, folder, "", false)
+				check(err)
+				other := connect(2, directory)
+				link.states = append(link.states, gamelink.State{PID: first.PID, Status: gamelink.StatusConnecting})
+				restore(other, directory)
+				restore(connect(first.PID, directory))
+			case "unavailable root":
+				next := connect(2)
+				check(os.Rename(mods, mods+".away"))
+				if err := service.RestoreToggleLocks(ctx, next); err == nil {
+					t.Fatal("restore succeeded while the game's Mods folder was unavailable")
+				}
+				check(os.Rename(mods+".away", mods))
+				restore(next, directory)
+			}
+		})
 	}
 }

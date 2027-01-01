@@ -2,6 +2,7 @@ package ui
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"slices"
@@ -11,6 +12,7 @@ import (
 	"github.com/myparsleycat/fairy/kit"
 	"github.com/myparsleycat/fairy/svg"
 
+	"nahida.live/desktop/internal/gamelink"
 	"nahida.live/desktop/internal/mod"
 	"nahida.live/desktop/internal/platform"
 )
@@ -39,8 +41,17 @@ func (s *Shell) refreshModToggleLocks() {
 		return
 	}
 
-	s.backgroundRead(func(context.Context) {
+	s.backgroundRead(func(ctx context.Context) {
 		targets := s.deps.Mod.ToggleLockTargets(root)
+		if len(targets) == 0 {
+			paths, err := s.deps.Mod.SavedToggleLocks(ctx, root)
+			if err != nil {
+				s.modError(err, "load-saved-toggle-locks", map[string]any{"root": root})
+			}
+			targets = []mod.ToggleLockTarget{{Directory: ".", Locks: &gamelink.ToggleLockSnapshot{
+				Directories: paths, Failed: err != nil,
+			}}}
+		}
 		fairy.Go(func() {
 			if seq != m.toggleLockSeq {
 				return
@@ -66,6 +77,10 @@ func (s *Shell) refreshModToggleLocks() {
 
 func (s *Shell) loadModToggleLocks(session *modToggleLockSession) {
 	if session.pending {
+		return
+	}
+	if session.target.Session == (gamelink.SessionID{}) {
+		s.refreshModToggleLocks()
 		return
 	}
 	session.pending = true
@@ -241,16 +256,18 @@ func (s *Shell) setModToggleLock(path string, session *modToggleLockSession, dir
 	}
 	session.pending = true
 	id := session.target.Session
-	s.backgroundRead(func(ctx context.Context) {
+	s.background(func(ctx context.Context) {
 		_, err := s.deps.Mod.SetToggleLock(ctx, id, path, directory, locked)
 		fairy.Go(func() {
-			if !slices.Contains(s.mods.toggleLockSessions, session) {
-				return
-			}
 			session.pending = false
+			s.refreshModToggleLocks()
 			if err != nil {
 				s.modError(err, "set-toggle-lock", map[string]any{"path": path, "pid": session.target.Session.PID})
-				s.toasts.Show(kit.ToastError, T(modToggleLockText+"save-failed"), "")
+				label := modToggleLockText + "save-failed"
+				if errors.Is(err, mod.ErrToggleLockNotConfirmed) {
+					label = modToggleLockText + "unconfirmed"
+				}
+				s.toasts.Show(kit.ToastError, T(label), "")
 			}
 		})
 	})

@@ -176,6 +176,23 @@ var TableSpecs = []TableSpec{
 		},
 	},
 	{
+		Name: "mod_toggle_locks",
+		Columns: []ColumnSpec{
+			{Name: "game_id", Type: TypeText, NotNull: true},
+			{Name: "path_key", Type: TypeText, NotNull: true},
+			{Name: "relative_path", Type: TypeText, NotNull: true},
+			{Name: "directory_id", Type: TypeText, NotNull: true},
+			{Name: "applied_path", Type: TypeText, NotNull: true, DefaultSQL: sqlDefault("''")},
+			{Name: "applied_pid", Type: TypeInteger, NotNull: true, DefaultSQL: sqlDefault("0")},
+			{Name: "pending_unlock", Type: TypeInteger, NotNull: true, Boolean: true, DefaultSQL: sqlDefault("0")},
+		},
+		CompositePrimaryKey: []string{"game_id", "path_key"},
+		ForeignKeys: []ForeignKeySpec{
+			{Columns: []string{"game_id"}, RefTable: "game_paths", RefColumns: []string{"id"},
+				OnDelete: FKCascade, OnUpdate: FKNoAction},
+		},
+	},
+	{
 		Name: "mod_toggle_presets",
 		Columns: []ColumnSpec{
 			{Name: "id", Type: TypeText, PrimaryKey: true, NotNull: true},

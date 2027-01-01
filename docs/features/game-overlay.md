@@ -10,7 +10,7 @@ Manage mods and apply presets while playing. The overlay requires a Direct3D 11 
 
 ## Toggle lock and notices
 
-Enable `Toggle lock` on an active mod to block its in-game toggle inputs for the current game session. Unlock it to allow input again.
+Enable `Toggle lock` on an active mod to block its in-game toggle inputs. Desktop saves locks for managed mods and reapplies them when it connects after a game restart. To allow input again, unlock the mod in the overlay or the mod manager.
 
 In-game notices work independently of the panel and are on by default. They report reloads, downloads, and blocked toggle inputs. Enable toggle change notices to see the new value when using a game shortcut.
 

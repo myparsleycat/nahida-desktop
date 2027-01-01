@@ -689,6 +689,7 @@ func (s *Shell) scheduleModRefresh(game bool) {
 		fairy.Go(func() {
 			game := m.refreshGame
 			m.refreshPending, m.refreshGame = false, false
+			s.refreshModToggleLocks()
 			s.refreshFolders()
 			if !game || m.group != nil {
 				s.refreshListing()

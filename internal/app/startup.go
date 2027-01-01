@@ -6,6 +6,7 @@ import (
 	"sync"
 	"time"
 
+	"nahida.live/desktop/internal/gamelink"
 	"nahida.live/desktop/internal/infra"
 	"nahida.live/desktop/internal/setting"
 )
@@ -211,6 +212,10 @@ func (rt *runtime) runStartupStep(ctx context.Context, step startupStep) {
 }
 
 func (rt *runtime) startGameLink(ctx context.Context) error {
+	rt.gameLink.Subscribe(gamelink.Subscriber{
+		RestoreToggleLocks: rt.mod.RestoreToggleLocks,
+		ReloadToggleLocks:  rt.mod.ReloadToggleLocks,
+	})
 	rt.gameLink.Start(ctx)
 	return nil
 }

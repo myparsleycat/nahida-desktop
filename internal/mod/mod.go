@@ -140,6 +140,7 @@ type Mod struct {
 	toggleState          ToggleState
 	// togglePresetMu serializes toggle preset changes, including a move to another store.
 	togglePresetMu sync.Mutex
+	toggleLockMu   sync.Mutex
 }
 
 func New() *Mod { return NewWithOptions(Options{}) }

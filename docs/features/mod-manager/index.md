@@ -128,7 +128,7 @@ How an archive with a single top-level folder is extracted can be configured und
 
 If a mod is missing required dependencies in the importer, a warning is shown where you can choose to enable it anyway.
 
-Right-click an enabled mod and choose `Toggle lock` to block its toggle inputs for the current game session. You can also change the lock in the [in-game overlay](../game-overlay).
+Right-click an enabled mod and select `Toggle lock` to block its in-game toggle inputs. You can set the lock before launching the game. Desktop also saves changes made in the [in-game overlay](../game-overlay) and reapplies saved locks whenever it connects to the game.
 
 ## Search {#search}
 
