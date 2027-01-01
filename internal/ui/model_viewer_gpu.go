@@ -290,6 +290,7 @@ type viewerDrawOptions struct {
 	aspect       float64
 	crop         [4]float64
 	camera       orbitCamera
+	mirrorX      bool
 	clipPlanes   [2]float64
 	materialPass viewerMaterialPass
 	// world places the model: the scene's upright correction under the user's rotation.
@@ -399,11 +400,9 @@ type viewerPipeline struct {
 	sampler     d3d.SamplerState
 	clamp       d3d.SamplerState
 	dfg         d3d.ShaderResourceView
-	raster      d3d.RasterizerState
-	culled      d3d.RasterizerState
-	// frontCulled draws back faces only, for the outline hull and the shadows of single-sided meshes.
-	frontCulled d3d.RasterizerState
-	compare     d3d.SamplerState
+	viewerRasterizers
+	mirrored viewerRasterizers
+	compare  d3d.SamplerState
 	// toonMaps holds the neutral light map, built-in ramp, bundled metal map, a white texture and the bundled
 	// face shadow.
 	toonMaps [5]d3d.ShaderResourceView
@@ -421,6 +420,36 @@ func (r *viewerRenderer) release() {
 	*r = viewerRenderer{}
 }
 
+type viewerRasterizers struct {
+	raster d3d.RasterizerState
+	culled d3d.RasterizerState
+	// frontCulled draws back faces only, for the outline hull and the shadows of single-sided meshes.
+	frontCulled d3d.RasterizerState
+}
+
+func (r *viewerRasterizers) createRasterizers(dev d3d.Device, ccw int32) error {
+	var err error
+	if r.raster, err = dev.CreateRasterizerState(&d3d.RasterizerDesc{
+		FillMode: d3d.FILL_SOLID, CullMode: d3d.CULL_NONE, FrontCounterClockwise: ccw, DepthClipEnable: 1,
+		MultisampleEnable: 1,
+	}); err != nil {
+		return err
+	}
+	if r.culled, err = dev.CreateRasterizerState(&d3d.RasterizerDesc{
+		FillMode: d3d.FILL_SOLID, CullMode: d3d.CULL_BACK, FrontCounterClockwise: ccw, DepthClipEnable: 1,
+		MultisampleEnable: 1,
+	}); err != nil {
+		return err
+	}
+	if r.frontCulled, err = dev.CreateRasterizerState(&d3d.RasterizerDesc{
+		FillMode: d3d.FILL_SOLID, CullMode: d3d.CULL_FRONT, FrontCounterClockwise: ccw, DepthClipEnable: 1,
+		MultisampleEnable: 1,
+	}); err != nil {
+		return err
+	}
+	return nil
+}
+
 func (r *viewerPipeline) release() {
 	r.viewerEFMIPipeline.release()
 	for _, release := range []func(){
@@ -431,6 +460,7 @@ func (r *viewerPipeline) release() {
 		r.ringPS.Release, r.ringCB.Release, r.overlayVS.Release, r.overlayPS.Release, r.overlayLayout.Release,
 		r.layout.Release,
 		r.frameCB.Release, r.meshCB.Release, r.characterCB.Release, r.sampler.Release, r.clamp.Release, r.dfg.Release, r.raster.Release,
+		r.mirrored.raster.Release, r.mirrored.culled.Release, r.mirrored.frontCulled.Release,
 		r.culled.Release, r.frontCulled.Release, r.compare.Release, r.depthOn.Release, r.depthRead.Release,
 		r.blend.Release, r.multiply.Release,
 	} {
@@ -621,23 +651,11 @@ func (r *viewerPipeline) create(dev d3d.Device) error {
 	if r.toonMaps[4], err = bundled[1].upload(dev, d3d.Context{}, 0); err != nil {
 		return err
 	}
-	// Front faces wind counter-clockwise, as in three.js; SV_IsFrontFace follows the same rule.
-	if r.raster, err = dev.CreateRasterizerState(&d3d.RasterizerDesc{
-		FillMode: d3d.FILL_SOLID, CullMode: d3d.CULL_NONE, FrontCounterClockwise: 1, DepthClipEnable: 1,
-		MultisampleEnable: 1,
-	}); err != nil {
+	// Reflecting the projection reverses winding for both culling and SV_IsFrontFace.
+	if err := r.createRasterizers(dev, 1); err != nil {
 		return err
 	}
-	if r.culled, err = dev.CreateRasterizerState(&d3d.RasterizerDesc{
-		FillMode: d3d.FILL_SOLID, CullMode: d3d.CULL_BACK, FrontCounterClockwise: 1, DepthClipEnable: 1,
-		MultisampleEnable: 1,
-	}); err != nil {
-		return err
-	}
-	if r.frontCulled, err = dev.CreateRasterizerState(&d3d.RasterizerDesc{
-		FillMode: d3d.FILL_SOLID, CullMode: d3d.CULL_FRONT, FrontCounterClockwise: 1, DepthClipEnable: 1,
-		MultisampleEnable: 1,
-	}); err != nil {
+	if err := r.mirrored.createRasterizers(dev, 0); err != nil {
 		return err
 	}
 	if r.depthOn, err = dev.CreateDepthStencilState(&d3d.DepthStencilDesc{
@@ -1226,9 +1244,13 @@ func (r *viewerRenderer) drawMaterials(
 		r.opaqueDraws, r.blendedDraws = r.opaqueDraws[:0], r.blendedDraws[:0]
 	}()
 
-	raster := r.culled
+	states := &r.viewerRasterizers
+	if opts.mirrorX {
+		states = &r.mirrored
+	}
+	raster := states.culled
 	if opts.doubleSided {
-		raster = r.raster
+		raster = states.raster
 	}
 	// Coverage cards overlap in no fixed order and blend over the opaque meshes and their outlines.
 	var written *characterMaterial
@@ -1256,7 +1278,7 @@ func (r *viewerRenderer) drawMaterials(
 			ctx.OMSetDepthStencilState(r.depthOn, 0)
 			ctx.VSSetShader(r.outlineVS)
 			ctx.PSSetShader(r.outlinePS)
-			ctx.RSSetState(r.frontCulled)
+			ctx.RSSetState(states.frontCulled)
 		case "blended":
 			draws = r.blendedDraws
 			ctx.OMSetDepthStencilState(r.depthRead, 0)

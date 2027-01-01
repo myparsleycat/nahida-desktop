@@ -544,7 +544,8 @@ float3 perturbNormal(float3 n, float face, float3 worldPos, float2 uv, float3 ma
     float3 t = q1perp * st0.x + q0perp * st1.x;
     float3 b = q1perp * st0.y + q0perp * st1.y;
     float det = max(dot(t, t), dot(b, b));
-    float scale = det == 0 ? 0 : rsqrt(det) * face;
+    // Reflection reverses ddx and thus both derivative-based tangent vectors.
+    float scale = det == 0 ? 0 : rsqrt(det) * face * sign(proj[0][0]);
     return normalize(t * (mapN.x * scale) + b * (mapN.y * scale) + n * mapN.z);
 }
 

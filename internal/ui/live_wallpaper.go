@@ -178,7 +178,7 @@ func (s *Shell) liveWallpaperPage(cx *fairy.Cx) *fairy.El {
 			Color(t.PopoverForeground).Ring(1, t.Foreground.Alpha(0.1)))
 	} else if scene.Camera != nil {
 		camera, _ := scene.Camera.orbit()
-		view.Child(viewerAxisGizmo("wallpaper.orientation", camera, t.Foreground, &p.axisHover, p.viewAlongAxis))
+		view.Child(viewerAxisGizmo("wallpaper.orientation", camera, false, t.Foreground, &p.axisHover, p.viewAlongAxis))
 	}
 	layout := fairy.Col(
 		p.toolbar(s),
