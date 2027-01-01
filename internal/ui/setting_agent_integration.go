@@ -26,7 +26,7 @@ type integrationSettings struct {
 }
 
 func integrationConfigEqual(a, b integration.Config) bool {
-	if a.Location != b.Location || a.MCP != b.MCP || a.AutoUpdate != b.AutoUpdate || a.Permissions != b.Permissions {
+	if a.Location != b.Location || a.MCP != b.MCP || a.Permissions != b.Permissions {
 		return false
 	}
 	as, bs := slices.Clone(a.Skills), slices.Clone(b.Skills)
@@ -321,12 +321,7 @@ func (s *Shell) integrationSettings() *fairy.El {
 				}, kit.Label(name), kit.Disabled(state == integration.Conflict && !slices.Contains(view.Skills, name))).FontSize(12),
 					fairy.Spacer(), fairy.Text(T("page.agent.link_"+string(state))).Color(muted).FontSize(12)).Gap(4))
 			}
-			rows = append(
-				rows,
-				grid,
-				kit.Checkbox(draft.AutoUpdate, func(on bool) { draft.AutoUpdate = on }, kit.Label(T("page.agent.link_auto")), kit.Disabled(len(draft.Skills) == 0)).
-					FontSize(12),
-			)
+			rows = append(rows, grid)
 		}
 		buttons := fairy.Row().Align(fairy.Center).Gap(4)
 		if view.Managed {

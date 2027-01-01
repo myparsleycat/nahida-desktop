@@ -193,7 +193,6 @@
       "link_project": "プロジェクトを選択",
       "link_no_cli": "PATH に CLI が見つかりません。以下の設定パスを確認してください。",
       "link_optional": "追加の MOD 制作スキル",
-      "link_auto": "起動時に管理対象のスキルを更新し、不足ファイルを復元",
       "link_missing": "未インストール",
       "link_installed": "登録済み",
       "link_update": "更新あり",

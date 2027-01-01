@@ -193,7 +193,6 @@
       "link_project": "Choose project",
       "link_no_cli": "CLI not found on PATH. Verify the configuration paths below.",
       "link_optional": "Additional modding skills",
-      "link_auto": "Update managed skills at startup and restore missing files",
       "link_missing": "Not installed",
       "link_installed": "Registered",
       "link_update": "Update available",

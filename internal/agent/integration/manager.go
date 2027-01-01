@@ -47,7 +47,6 @@ type Config struct {
 	MCP         bool
 	Permissions gamemcp.Permissions
 	Skills      []string
-	AutoUpdate  bool
 }
 
 type registration struct {
@@ -125,7 +124,7 @@ func (m *Manager) Start(ctx context.Context) error {
 				failures = append(failures, err)
 			}
 		}
-		if r.AutoUpdate && len(r.Skills) > 0 {
+		if len(r.Skills) > 0 {
 			if _, err := m.save(ctx, r.Config, true); err != nil {
 				failures = append(failures, err)
 			}
@@ -354,9 +353,6 @@ func (m *Manager) save(ctx context.Context, c Config, automatic bool) ([]string,
 		if !slices.Contains(Skills(), name) {
 			return nil, errors.New("unknown XXMI skill")
 		}
-	}
-	if len(c.Skills) == 0 {
-		c.AutoUpdate = false
 	}
 	c.Skills = slices.Clone(c.Skills)
 	next := registration{

@@ -78,7 +78,6 @@ func TestInstallRepairAndUnregister(t *testing.T) {
 				Location:    loc,
 				MCP:         true,
 				Skills:      CoreSkills(),
-				AutoUpdate:  true,
 				Permissions: gamemcp.Permissions{Read: true},
 			}
 			skills["skills/xxmi-runtime/references/example.md"] = &fstest.MapFile{Data: []byte("original example")}
@@ -211,7 +210,7 @@ func TestSkillUpdateAfterExecutableRepairFails(t *testing.T) {
 	m, skills := testManager(t)
 	ctx := t.Context()
 	loc := Location{Client: Codex}
-	cfg := Config{Location: loc, MCP: true, AutoUpdate: true, Skills: []string{"xxmi-runtime"}}
+	cfg := Config{Location: loc, MCP: true, Skills: []string{"xxmi-runtime"}}
 	m.executable = filepath.Join(m.home, "Other build", "nahida-desktop.exe")
 	if _, err := m.Save(ctx, cfg); err != nil {
 		t.Fatal(err)
@@ -480,7 +479,7 @@ func TestClaudeAutoUpdateOwnership(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			cfg := Config{Location: loc, MCP: true, Skills: CoreSkills(), AutoUpdate: true}
+			cfg := Config{Location: loc, MCP: true, Skills: CoreSkills()}
 			if _, err := m.Save(t.Context(), cfg); err != nil {
 				t.Fatal(err)
 			}

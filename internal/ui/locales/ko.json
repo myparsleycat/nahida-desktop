@@ -193,7 +193,6 @@
       "link_project": "프로젝트 선택",
       "link_no_cli": "PATH에서 CLI를 찾지 못했습니다. 아래 설정 경로를 확인하세요.",
       "link_optional": "추가 모딩 스킬",
-      "link_auto": "시작할 때 관리 중인 스킬 업데이트 및 누락 파일 복구",
       "link_missing": "미설치",
       "link_installed": "등록됨",
       "link_update": "업데이트 가능",

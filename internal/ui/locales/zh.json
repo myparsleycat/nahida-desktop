@@ -193,7 +193,6 @@
       "link_project": "选择项目",
       "link_no_cli": "在 PATH 中找不到 CLI。请检查以下配置路径。",
       "link_optional": "其他模组制作技能",
-      "link_auto": "启动时更新托管技能并恢复缺失文件",
       "link_missing": "未安装",
       "link_installed": "已注册",
       "link_update": "可更新",
