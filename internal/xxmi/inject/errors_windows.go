@@ -6,7 +6,11 @@ import (
 	"context"
 	"errors"
 	"strings"
+
+	"nahida.live/desktop/internal/platform"
 )
+
+const FileBlocked = "XXMI_FILE_BLOCKED"
 
 func ClassifyError(err error) string {
 	if err == nil {
@@ -17,6 +21,9 @@ func ClassifyError(err error) string {
 	}
 	if errors.Is(err, context.DeadlineExceeded) {
 		return "XXMI_GAME_START_TIMEOUT"
+	}
+	if platform.IsAntivirusBlockedFile(err) {
+		return FileBlocked
 	}
 	if errors.Is(err, ErrGameExited) {
 		return ErrGameExited.Error()

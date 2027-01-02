@@ -206,14 +206,15 @@ func newRuntime(host uiHost) *runtime {
 	xxmiLauncher := xxmiElevatedLauncher{lifecycle: elevatedHelper, client: elevatedClient}
 	xxmiService = xxmi.NewWithOptions(xxmi.Options{
 		HTTP: httpClient, Log: log, Download: download, Archive: archive, EventEmit: eventEmit, GitHub: githubClient,
-		Elevated:                     xxmiLauncher,
-		ExcludeOfficialDLL:           xxmiLauncher.beginDLLExclusion,
-		RemovePendingDLLExclusion:    xxmiLauncher.removePendingDLLExclusion,
-		RemoveCacheDLLExclusion:      xxmiLauncher.removeCacheDLLExclusion,
-		RemoveImporterDLLExclusion:   xxmiLauncher.removeImporterDLLExclusion,
-		OptiScaler:                   optiScalerService,
-		ReShade:                      reshadeService,
-		FindImporterLockingProcesses: fs.FindDirectoryLockingProcesses,
+		Elevated:                      xxmiLauncher,
+		AddDefenderFolderExclusion:    xxmiLauncher.addDefenderFolderExclusion,
+		RemoveDefenderFolderExclusion: xxmiLauncher.removeDefenderFolderExclusion,
+		RemovePendingDLLExclusion:     xxmiLauncher.removePendingDLLExclusion,
+		RemoveCacheDLLExclusion:       xxmiLauncher.removeCacheDLLExclusion,
+		RemoveImporterDLLExclusion:    xxmiLauncher.removeImporterDLLExclusion,
+		OptiScaler:                    optiScalerService,
+		ReShade:                       reshadeService,
+		FindImporterLockingProcesses:  fs.FindDirectoryLockingProcesses,
 	})
 	dialog := platform.NewDialog(host.dialog)
 	gameLink := gamelink.NewManager(gamelink.Options{Log: log, EventEmit: eventEmit, Processes: xxmiService})

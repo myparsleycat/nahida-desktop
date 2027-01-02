@@ -170,7 +170,7 @@ func (c *Client) Start(ctx context.Context) error {
 // classifyStartError marks the errors Windows returns when antivirus software blocks or removes the
 // helper while it is written, opened, or launched; retrying cannot get past them.
 func classifyStartError(err error) error {
-	if errors.Is(err, windows.ERROR_VIRUS_INFECTED) || errors.Is(err, windows.ERROR_VIRUS_DELETED) {
+	if platform.IsAntivirusBlockedFile(err) {
 		return fmt.Errorf("%w: %w", ErrBlockedByAntivirus, err)
 	}
 	return err

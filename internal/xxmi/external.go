@@ -322,7 +322,7 @@ func (x *XXMI) startExternalGame(
 	}
 	x.log.Info("Starting game "+importer+" via XXMI Launcher", "XXMI.startGame")
 	if err := x.startLauncher(executable, importer); err != nil {
-		return err
+		return dispatchedError(err)
 	}
 
 	timeoutSeconds := launcher.parsed.Launcher.StartTimeout
@@ -347,7 +347,7 @@ func (x *XXMI) startExternalGame(
 		onWait(nil)
 	}
 	if err != nil {
-		return err
+		return dispatchedError(err)
 	}
 	x.log.Info(fmt.Sprintf("Detected %s (PID: %d)", processName, pid), "XXMI.startGame")
 	timer := time.NewTimer(time.Second)

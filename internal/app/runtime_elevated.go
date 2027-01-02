@@ -465,9 +465,6 @@ var _ elevatedHelperClient = (*elevated.Client)(nil)
 type xxmiLaunchClient interface {
 	elevated.Caller
 	ApplyFiles(context.Context, []elevated.FileOp) error
-	BeginXXMIDLLExclusion(context.Context, elevated.XXMIDLLExclusion, elevated.RecordXXMIDLLExclusion) (
-		elevated.FinishXXMIDLLExclusion, error,
-	)
 	HelperImageName() string
 }
 
@@ -498,24 +495,26 @@ func (l xxmiElevatedLauncher) HelperImageName() string {
 	return l.client.HelperImageName()
 }
 
-func (l xxmiElevatedLauncher) beginDLLExclusion(
-	ctx context.Context, request elevated.XXMIDLLExclusion, record elevated.RecordXXMIDLLExclusion,
-) (elevated.FinishXXMIDLLExclusion, error) {
+func (l xxmiElevatedLauncher) addDefenderFolderExclusion(ctx context.Context, folder string) (bool, error) {
 	release, err := l.Acquire(ctx)
 	if err != nil {
-		return nil, err
+		return false, err
 	}
+	defer release()
 	ctx, cancel := l.lifecycle.bindShutdown(ctx)
-	finish, err := l.client.BeginXXMIDLLExclusion(ctx, request, record)
-	cancel()
+	defer cancel()
+	return elevated.AddXXMIFolderExclusion(ctx, l.client, folder)
+}
+
+func (l xxmiElevatedLauncher) removeDefenderFolderExclusion(ctx context.Context, folder string) error {
+	release, err := l.Acquire(ctx)
 	if err != nil {
-		release()
-		return nil, err
+		return err
 	}
-	return func(keep bool) (*elevated.XXMIDLLExclusionSettlement, error) {
-		defer release()
-		return finish(keep)
-	}, nil
+	defer release()
+	ctx, cancel := l.lifecycle.bindShutdown(ctx)
+	defer cancel()
+	return elevated.RemoveXXMIFolderExclusion(ctx, l.client, folder)
 }
 
 func (l xxmiElevatedLauncher) removePendingDLLExclusion(

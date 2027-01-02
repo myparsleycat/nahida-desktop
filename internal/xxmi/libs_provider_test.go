@@ -663,7 +663,7 @@ func TestDeployRuntimeFilesWritesProviderDLL(t *testing.T) {
 		t.Helper()
 		if _, err := deployRuntimeFiles(
 			ctx, "GIMI", cfg, runtimeFileSource{folder: libs, id: "xxmi-libs@1", custom: custom, provider: provider},
-			base, false, noGameProcess, nil,
+			base, false, noGameProcess,
 		); err != nil {
 			t.Fatal(err)
 		}
@@ -1055,7 +1055,7 @@ func TestCustomDLLFollowsConfiguredProvider(t *testing.T) {
 	if _, err := service.InstallUpdates(ctx, "GIMI", []string{spec.overlayPackage}); err != nil {
 		t.Fatal(err)
 	}
-	deployment, err := service.deployRuntime(ctx, "GIMI", cfg, runtimeDeploy, nil)
+	deployment, err := service.deployRuntime(ctx, "GIMI", cfg, runtimeDeploy)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2167,6 +2167,50 @@ func TestLibraryDownloadProgressWaitsForSuccess(t *testing.T) {
 	}
 }
 
+func TestProviderRefreshReportsDisappearingVerificationFiles(t *testing.T) {
+	for _, name := range []string{providerDLLMetadata, providerAttestationName} {
+		t.Run(name, func(t *testing.T) {
+			ctx := t.Context()
+			const version = "1.3.5-nhd.17"
+			dll := testCustomDLLImage(version)
+			ini := []byte("[Loader]\n")
+			service, _, _ := newProviderTestService(t, []providerTestRelease{
+				{
+					tag:       "v" + version,
+					data:      dll,
+					digest:    providerTestDigest(dll),
+					ini:       ini,
+					iniDigest: providerTestDigest(ini),
+				},
+			})
+			spec, _ := lookupOverlayPackage(providerTestPackage)
+			release, err := service.ensureProviderDLL(ctx, spec, version)
+			if err != nil {
+				t.Fatal(err)
+			}
+			written, err := service.refreshProviderFiles(ctx, release, []string{providerININame})
+			if err != nil {
+				t.Fatal(err)
+			}
+			path := filepath.Join(release.folder, name)
+			if err := os.Remove(path); err != nil {
+				t.Fatal(err)
+			}
+			root, err := service.cacheRoot()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err = service.verifiedProviderRelease(ctx, root, spec, version, trustStored); err == nil {
+				t.Fatal("verification passed after removing a required file")
+			}
+			err = providerVerificationError(err, release.folder, written)
+			if !IsFileBlock(err) || FileBlockPath(err) != path {
+				t.Fatalf("missing written file %s was reported as %v", path, err)
+			}
+		})
+	}
+}
+
 func TestProviderCompanionsAreCachedWithVerifiedDLL(t *testing.T) {
 	ctx := context.Background()
 	const version = "1.3.4-nhd.40"
@@ -2642,7 +2686,7 @@ func TestProviderDependencyManifestDecidesDeployedLibraries(t *testing.T) {
 			}
 			if _, err := deployRuntimeFiles(
 				ctx, "GIMI", ImporterConfig{ImporterFolder: importer, Mode: RuntimeXXMI},
-				runtimeFileSource{folder: libs, id: "xxmi-libs@1", provider: provider}, base, false, noGameProcess, nil,
+				runtimeFileSource{folder: libs, id: "xxmi-libs@1", provider: provider}, base, false, noGameProcess,
 			); err != nil {
 				t.Fatal(err)
 			}
@@ -2737,7 +2781,7 @@ func TestSelfContainedProviderReleaseNeedsNoSignedLibraries(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		deployment, err := service.deployRuntime(ctx, "GIMI", cfg, runtimeDeploy, nil)
+		deployment, err := service.deployRuntime(ctx, "GIMI", cfg, runtimeDeploy)
 		if err != nil {
 			t.Fatal(err)
 		}

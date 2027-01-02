@@ -795,7 +795,6 @@ func (x *XXMI) downloadSelectedLibs(ctx context.Context, importer string) error 
 }
 
 func (x *XXMI) downloadLibsReleases(ctx context.Context, releases []libsRelease) error {
-	ctx = withDLLExclusionAttempt(ctx)
 	errs := make([]error, 0, len(releases))
 	for _, release := range releases {
 		var err error
@@ -806,7 +805,7 @@ func (x *XXMI) downloadLibsReleases(ctx context.Context, releases []libsRelease)
 		}
 		if err != nil {
 			errs = append(errs, fmt.Errorf("download %s: %w", release.id(), err))
-			if infra.IsCancellationError(err) {
+			if infra.IsCancellationError(err) || IsFileBlock(err) {
 				break
 			}
 		}
@@ -963,7 +962,6 @@ func (x *XXMI) setSharedLibsProvider(
 // EnsureLibsProvider caches the libraries a provider adds to the signed package, so the next launch deploys
 // them without downloading. An empty pin caches the release an importer following the latest one deploys.
 func (x *XXMI) EnsureLibsProvider(ctx context.Context, provider, pin string) (returnErr error) {
-	ctx = withDLLExclusionAttempt(ctx)
 	stage, version := "resolve-provider", ""
 	defer func() {
 		returnErr = infra.AnnotateError(returnErr, infra.Diagnostic{
@@ -1554,7 +1552,6 @@ func (x *XXMI) ensureProviderDLLLocked(
 	version string,
 	redownload bool,
 ) (_ *providerRelease, returnErr error) {
-	ctx = withDLLExclusionAttempt(ctx)
 	ctx = infra.WithGitHubOperation(ctx, "xxmi-install-provider-dll")
 	if redownload {
 		ctx = infra.WithGitHubRefresh(ctx, true)
@@ -1589,7 +1586,7 @@ func (x *XXMI) ensureProviderDLLLocked(
 		if errors.Is(err, errProviderAttestationMissing) {
 			release, err = x.attestCachedProviderRelease(ctx, root, spec, version)
 		}
-		if infra.IsCancellationError(err) {
+		if infra.IsCancellationError(err) || IsFileBlock(err) {
 			return nil, err
 		}
 		// A download needs the same network and attestations. Local file errors can be replaced.
@@ -1607,18 +1604,18 @@ func (x *XXMI) ensureProviderDLLLocked(
 		if err == nil && !redownload {
 			stale := release.stale()
 			if len(stale) == 0 {
-				return release, x.reconcileProviderCacheDLLs(ctx, release)
+				return release, nil
 			}
 
-			err := x.refreshProviderFiles(ctx, release, stale)
+			written, err := x.refreshProviderFiles(ctx, release, stale)
 			if err == nil {
 				release, err := x.verifiedProviderRelease(ctx, root, spec, version, trustStored)
 				if err != nil {
-					return nil, fmt.Errorf(LaunchBlockerRuntime+": %w", err)
+					return nil, providerVerificationError(err, destination, written)
 				}
-				return release, x.reconcileProviderCacheDLLs(ctx, release)
+				return release, nil
 			}
-			if infra.IsCancellationError(err) {
+			if infra.IsCancellationError(err) || IsFileBlock(err) {
 				return nil, err
 			}
 
@@ -1641,17 +1638,12 @@ func (x *XXMI) ensureProviderDLLLocked(
 				Severity: infra.DiagnosticWarn, Operation: "ensure-libs-provider", Stage: "refresh",
 				Fields: map[string]any{"package": spec.overlayPackage, "version": version},
 			})
-			return release, x.reconcileProviderCacheDLLs(ctx, release)
+			return release, nil
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return nil, err
 	}
 	return x.downloadProviderRelease(ctx, spec, version, root, parent, replace)
-}
-
-func (x *XXMI) reconcileProviderCacheDLLs(ctx context.Context, release *providerRelease) error {
-	names := append([]string{customDLLName}, slices.Sorted(maps.Keys(release.files))...)
-	return x.reconcileVerifiedCacheDLLs(ctx, release.spec.overlayPackage, release.version, names)
 }
 
 // downloadProviderRelease downloads and verifies the files of a provider release and moves them into the
@@ -1662,7 +1654,7 @@ func (x *XXMI) downloadProviderRelease(
 	spec libsProviderSpec,
 	version, root, parent string,
 	replace bool,
-) (_ *providerRelease, returnErr error) {
+) (*providerRelease, error) {
 	destination := filepath.Join(parent, version)
 	release, err := x.findProviderRelease(ctx, spec, version)
 	if err != nil {
@@ -1707,8 +1699,6 @@ func (x *XXMI) downloadProviderRelease(
 		return nil, err
 	}
 	defer func() { _ = os.RemoveAll(staging) }()
-	install := libsInstall{x: x, pkg: spec.overlayPackage, version: version, staging: staging}
-	defer install.settle(&returnErr)
 
 	manifestHash, manifest, err := x.downloadProviderDependencies(ctx, spec, version, *release, staging)
 	if err != nil {
@@ -1748,11 +1738,11 @@ func (x *XXMI) downloadProviderRelease(
 	if err != nil {
 		return nil, fmt.Errorf("%s %s: %w", spec.overlayPackage, version, err)
 	}
-	if err := install.writeVerifiedDLL(ctx, customDLLName, data); err != nil {
+	if err := writeVerifiedDLL(ctx, staging, customDLLName, data); err != nil {
 		return nil, err
 	}
 	for _, name := range slices.Sorted(maps.Keys(dlls)) {
-		if err := install.writeVerifiedDLL(ctx, name, dlls[name]); err != nil {
+		if err := writeVerifiedDLL(ctx, staging, name, dlls[name]); err != nil {
 			return nil, err
 		}
 	}
@@ -1800,9 +1790,17 @@ func (x *XXMI) downloadProviderRelease(
 	}
 	verified, err := x.verifiedProviderRelease(ctx, root, spec, version, trustStored)
 	if err != nil {
-		err = errors.Join(fmt.Errorf(LaunchBlockerRuntime+": %w", err), os.Rename(destination, staging))
+		written := map[string]bool{customDLLName: true, providerAttestationName: true, providerDLLMetadata: true}
+		for name := range dlls {
+			written[name] = true
+		}
+		err = providerVerificationError(err, destination, written)
+		rollback := os.Rename(destination, staging)
 		if replace {
-			err = errors.Join(err, os.Rename(replaced, destination))
+			rollback = errors.Join(rollback, os.Rename(replaced, destination))
+		}
+		if rollback != nil {
+			return nil, errors.Join(ErrUpdateRollback, err, rollback)
 		}
 		return nil, err
 	}
@@ -1810,6 +1808,13 @@ func (x *XXMI) downloadProviderRelease(
 		x.reportCleanup(os.RemoveAll(replaced), "replace-provider-release")
 	}
 	return verified, nil
+}
+
+func providerVerificationError(err error, folder string, written map[string]bool) error {
+	if written[providerAttestationName] && errors.Is(err, errProviderAttestationMissing) {
+		err = &MissingWrittenFileError{Path: filepath.Join(folder, providerAttestationName), Err: err}
+	}
+	return fmt.Errorf(LaunchBlockerRuntime+": %w", writtenFileError(err, folder, written))
 }
 
 func (x *XXMI) findProviderRelease(
@@ -2005,20 +2010,22 @@ func (x *XXMI) downloadProviderDLLs(
 // where the entry lacks them and removed where it no longer lists them. A d3dx.ini that cannot be fetched is
 // reported and does not fail the refresh. The files fetched are verified with the rest against the build provenance
 // of the release, which replaces the cached bundle. The metadata is written last, so an entry that was only partly
-// refreshed is refreshed again. The caller must hold packageMu.
-func (x *XXMI) refreshProviderFiles(ctx context.Context, release *providerRelease, stale []string) (returnErr error) {
+// refreshed is refreshed again. On success it returns only the files it wrote. The caller must hold packageMu.
+func (x *XXMI) refreshProviderFiles(
+	ctx context.Context,
+	release *providerRelease,
+	stale []string,
+) (map[string]bool, error) {
 	spec, version := release.spec, release.version
 	published, err := x.findProviderRelease(ctx, spec, version)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	staging, err := os.MkdirTemp(filepath.Dir(release.folder), version+".tmp-")
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer func() { _ = os.RemoveAll(staging) }()
-	install := libsInstall{x: x, pkg: spec.overlayPackage, version: version, staging: staging}
-	defer install.settle(&returnErr)
 
 	// A file this refresh does not look for keeps its cached copy.
 	files := make(map[string]string, len(release.files))
@@ -2034,14 +2041,14 @@ func (x *XXMI) refreshProviderFiles(ctx context.Context, release *providerReleas
 		var hash string
 		hash, manifest, err = x.downloadProviderDependencies(ctx, spec, version, *published, staging)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		files[providerDependenciesName], fetched[providerDependenciesName] = hash, hash != ""
 		searched = append(searched, providerDependenciesName)
 	}
 	names, listed, err := spec.dependencies(manifest)
 	if err != nil {
-		return fmt.Errorf(
+		return nil, fmt.Errorf(
 			"%w: %s %s %s: %w", errProviderReleaseUnusable, spec.overlayPackage, version, providerDependenciesName, err,
 		)
 	}
@@ -2057,11 +2064,11 @@ func (x *XXMI) refreshProviderFiles(ctx context.Context, release *providerReleas
 	}
 	assets, missing, err := spec.companionAssets(*published, version, names, listed, release)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	dlls, err := x.downloadProviderDLLs(ctx, spec, version, assets)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	for _, name := range missing {
 		data, present := dlls[name]
@@ -2083,8 +2090,8 @@ func (x *XXMI) refreshProviderFiles(ctx context.Context, release *providerReleas
 		case iniErr == nil:
 			files[providerININame], fetched[providerININame] = hash, hash != ""
 			searched = append(searched, providerININame)
-		case infra.IsCancellationError(iniErr):
-			return iniErr
+		case infra.IsCancellationError(iniErr), IsFileBlock(iniErr):
+			return nil, iniErr
 		default:
 			_ = infra.ReportError(x.log, iniErr, "XXMI.ensureProviderDLL", infra.Diagnostic{
 				Severity: infra.DiagnosticWarn, Operation: "ensure-libs-provider", Stage: "refresh-ini",
@@ -2098,19 +2105,19 @@ func (x *XXMI) refreshProviderFiles(ctx context.Context, release *providerReleas
 	if attested {
 		claim, err := release.source.claim(spec, hashBytes(release.dll), files)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		bundle, err := x.fetchProviderProvenance(ctx, spec, claim)
 		if err != nil {
-			return fmt.Errorf("%s %s: %w", spec.overlayPackage, version, err)
+			return nil, fmt.Errorf("%s %s: %w", spec.overlayPackage, version, err)
 		}
 		for _, name := range slices.Sorted(maps.Keys(dlls)) {
-			if err := install.writeVerifiedDLL(ctx, name, dlls[name]); err != nil {
-				return err
+			if err := writeVerifiedDLL(ctx, staging, name, dlls[name]); err != nil {
+				return nil, err
 			}
 		}
 		if err := os.WriteFile(filepath.Join(staging, providerAttestationName), bundle, 0o600); err != nil {
-			return err
+			return nil, err
 		}
 	}
 	source := release.source
@@ -2119,35 +2126,43 @@ func (x *XXMI) refreshProviderFiles(ctx context.Context, release *providerReleas
 	source.Files = providerFileNames(files)
 	metadata, err := json.MarshalIndent(source, "", "  ")
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if err := os.WriteFile(filepath.Join(staging, providerDLLMetadata), metadata, 0o600); err != nil {
-		return err
+		return nil, err
 	}
 	if err := ctx.Err(); err != nil {
-		return err
+		return nil, err
 	}
 
 	for name, present := range fetched {
 		cached := filepath.Join(release.folder, name)
 		if !present {
 			if err := os.Remove(cached); err != nil && !errors.Is(err, os.ErrNotExist) {
-				return err
+				return nil, err
 			}
 		} else if err := platform.ReplaceAtomic(filepath.Join(staging, name), cached); err != nil {
-			return err
+			return nil, err
 		}
 	}
 	if attested {
 		if err := platform.ReplaceAtomic(
 			filepath.Join(staging, providerAttestationName), filepath.Join(release.folder, providerAttestationName),
 		); err != nil {
-			return err
+			return nil, err
 		}
 	}
-	return platform.ReplaceAtomic(
+	if err := platform.ReplaceAtomic(
 		filepath.Join(staging, providerDLLMetadata), filepath.Join(release.folder, providerDLLMetadata),
-	)
+	); err != nil {
+		return nil, err
+	}
+	maps.DeleteFunc(fetched, func(_ string, present bool) bool { return !present })
+	fetched[providerDLLMetadata] = true
+	if attested {
+		fetched[providerAttestationName] = true
+	}
+	return fetched, nil
 }
 
 // providerClaim is what the build provenance of the provider release tagged tag must attest: its d3d11.dll and the

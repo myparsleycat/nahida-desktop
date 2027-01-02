@@ -136,9 +136,9 @@ func (x *XXMI) launchWithURI(ctx context.Context, spec inject.LaunchSpec, uri st
 	result, err := x.elevated.LaunchXXMI(ctx, spec)
 	cancel()
 	if openErr := <-opened; openErr != nil {
-		return inject.LaunchResult{}, fmt.Errorf("open the store launch request: %w", openErr)
+		return inject.LaunchResult{}, dispatchedError(fmt.Errorf("open the store launch request: %w", openErr))
 	}
-	return result, err
+	return result, dispatchedError(err)
 }
 
 // openShellURI hands a launch request to the program registered for its scheme.

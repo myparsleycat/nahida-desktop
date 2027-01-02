@@ -20,7 +20,6 @@ import (
 )
 
 func (x *XXMI) RepairRuntime(ctx context.Context, key string) ([]string, error) {
-	ctx = withDLLExclusionAttempt(ctx)
 	key = strings.ToUpper(strings.TrimSpace(key))
 	if _, ok := lookupImporterPackage(key); !ok {
 		return nil, errors.New("unknown XXMI importer")
@@ -77,7 +76,7 @@ func (x *XXMI) RepairRuntime(ctx context.Context, key string) ([]string, error) 
 			return nil, err
 		}
 	}
-	deployment, err := x.deployRuntime(ctx, key, cfg, runtimeRepair, nil)
+	deployment, err := x.deployRuntime(ctx, key, cfg, runtimeRepair)
 	return append(warnings, deployment.warnings...), err
 }
 

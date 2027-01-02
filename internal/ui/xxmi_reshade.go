@@ -111,7 +111,7 @@ func (s *Shell) reshadeSettingsPage() *fairy.El {
 	}
 	binarySection := settingsGroup(T(prefix+"title"),
 		settingRow(T(prefix+"binary"), binary, kit.Button(installLabel, func() {
-			s.xxmiAction("reshade-install", func(ctx context.Context) error {
+			s.xxmiInstall("reshade-install", func(ctx context.Context) error {
 				_, err := s.deps.ReShade.Install(ctx)
 				return err
 			}, x.reshadeStatus.invalidate, nil)

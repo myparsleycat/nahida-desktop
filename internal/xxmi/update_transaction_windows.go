@@ -17,10 +17,13 @@ import (
 
 	"nahida.live/desktop/internal/db"
 	"nahida.live/desktop/internal/diskio"
+	"nahida.live/desktop/internal/infra"
 	"nahida.live/desktop/internal/platform"
 )
 
 const updateJournalKey = "xxmi.pendingUpdate"
+
+var ErrUpdateRollback = errors.New("XXMI_UPDATE_RECOVERY_REQUIRED")
 
 type updateJournal struct {
 	ID        string          `json:"id"`
@@ -88,7 +91,10 @@ func (x *XXMI) withUpdateRollback(ctx context.Context, keys []string, apply func
 	if len(batch.journal.Packages) > 0 {
 		cleanup := x.recoverPendingUpdate(context.WithoutCancel(ctx), client)
 		if err != nil {
-			return errors.Join(err, cleanup)
+			if cleanup != nil {
+				return errors.Join(ErrUpdateRollback, err, cleanup)
+			}
+			return err
 		}
 		x.reportCleanup(cleanup, "finish-xxmi-update")
 	}
@@ -221,7 +227,7 @@ func (x *XXMI) CheckPendingUpdate(ctx context.Context, importer string) error {
 	if journal != nil {
 		for _, pkg := range journal.Packages {
 			if strings.EqualFold(importer, pkg.Key) && (!journal.Committed || !pkg.installed()) {
-				return errors.New("XXMI_UPDATE_RECOVERY_REQUIRED")
+				return ErrUpdateRollback
 			}
 		}
 	}
@@ -253,7 +259,16 @@ func readUpdateJournal(ctx context.Context, client *db.Client) (*updateJournal, 
 	return &journal, nil
 }
 
-func (x *XXMI) recoverPendingUpdate(ctx context.Context, client *db.Client) error {
+func (x *XXMI) recoverPendingUpdate(ctx context.Context, client *db.Client) (result error) {
+	defer func() {
+		x.mu.Lock()
+		defer x.mu.Unlock()
+		if IsFileBlock(result) {
+			x.recoveryBlock = result
+		} else if !infra.IsCancellationError(result) {
+			x.recoveryBlock = nil
+		}
+	}()
 	journal, err := readUpdateJournal(ctx, client)
 	if err != nil || journal == nil {
 		return err

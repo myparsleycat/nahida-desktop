@@ -258,9 +258,20 @@ func checkLaunch[T any](a *App, ctx context.Context, key string, check func(cont
 		}
 		fairy.Go(func() {
 			delete(g.starting, key)
-			if readyErr == nil && ctx.Err() == nil {
-				next(result, err)
+			if readyErr != nil || ctx.Err() != nil {
+				return
 			}
+			if xxmi.IsFileBlock(err) {
+				if !a.showFileBlock(err, "check-launch", "launch", func() {
+					if ctx.Err() == nil && !g.starting[key] && !g.resuming {
+						checkLaunch(a, ctx, key, check, next)
+					}
+				}) {
+					a.xxmiFail(err, "check-launch", map[string]any{"importer": key}, "")
+				}
+				return
+			}
+			next(result, err)
 		})
 	}()
 }
@@ -327,6 +338,9 @@ func (s *App) launch(request launchRequest, afterFix string) {
 	g.starting[key] = true
 	s.backgroundXXMI(func(ctx context.Context) {
 		options := request.options
+		if options.Attempt == nil {
+			options.Attempt = &xxmi.LaunchAttempt{}
+		}
 		options.ConfirmPackageRepair = s.confirmPackageRepair
 		options.AskDependencies = func(ctx context.Context, items []xxmi.DependencyPrompt) (map[string]bool, error) {
 			return s.askDependencies(ctx, key, items)
@@ -348,6 +362,15 @@ func (s *App) launch(request launchRequest, afterFix string) {
 				keyed(s.main.xxmi.configs, key).invalidate()
 			}
 			if err != nil {
+				generation := g.generation
+				if s.showFileBlock(err, "start-game", "launch", func() {
+					if !g.starting[key] && !g.resuming && generation == g.generation {
+						request.options.Attempt = options.Attempt
+						s.launch(request, afterFix)
+					}
+				}) {
+					return
+				}
 				if afterFix != "" && launchErrorCode(err.Error()) != "XXMI_GAME_EXITED" {
 					s.xxmiFail(err, "start-game", map[string]any{"importer": key, "after": afterFix}, "")
 				} else {
@@ -442,6 +465,22 @@ func (s *App) confirmBlockerWith(ignoreSmoothMotion bool) {
 				s.toast(nil, kit.ToastWarning, warning, "")
 			}
 			if err != nil {
+				if xxmi.IsFileBlock(err) {
+					g.closeDialog()
+					closed := g.generation
+					if s.showFileBlock(err, "launch-guard."+dialog, "launch", func() {
+						if g.generation != closed || g.importer != "" || g.starting[importer] {
+							return
+						}
+						g.launchRequest, g.dialog = request, dialog
+						g.gameFolder, g.gameProcess, g.resourceTier = folder, process, tier
+						s.confirmBlockerWith(ignoreSmoothMotion)
+					}) {
+						return
+					}
+					s.xxmiFail(err, "launch-guard."+dialog, map[string]any{"importer": importer}, "")
+					return
+				}
 				if xxmiSecurityMessageKey(err) != "" {
 					g.closeDialog()
 				} else if kind := launchDialog(err.Error()); kind != "" {
@@ -601,8 +640,6 @@ func (s *Shell) launchGuardDialogs(cx *fairy.Cx) {
 	}
 }
 
-// installLaunchUpdates installs the offered updates and launches; like the automatic update, a failed install
-// launches with the current files.
 func (s *App) installLaunchUpdates(u *pendingUpdate) {
 	g := &s.xxmiOperations.guard
 	if u != g.update || u.busy || s.installingUpdates() {
@@ -610,35 +647,57 @@ func (s *App) installLaunchUpdates(u *pendingUpdate) {
 	}
 	u.busy = true
 	s.backgroundXXMI(func(ctx context.Context) {
-		_, err := s.deps.XXMI.InstallLaunchUpdates(ctx, u.importer, packagesOf(u.updates), u.options)
+		err := s.deps.XXMI.InstallSelectedUpdates(ctx, u.importer, u.updates, &u.options)
 		if err != nil && !infra.IsCancellationError(err) {
 			err = infra.ReportError(s.deps.Log, err, "XXMI", infra.Diagnostic{
 				Operation: "launch-updates", Fields: map[string]any{"importer": u.importer},
 			})
 		}
 		fairy.Go(func() {
-			cancelled := infra.IsCancellationError(err)
-			if err != nil && !cancelled {
-				detail := importerFolderMessage(err)
-				if detail == "" {
-					detail = err.Error()
+			if g.update != u {
+				return
+			}
+			if xxmi.IsFileBlock(err) {
+				g.update = nil
+				u.busy = false
+				if !s.showFileBlock(err, "launch-updates", "update", func() {
+					if !g.starting[u.importer] && g.update == nil && !s.installingUpdates() {
+						g.update = u
+						s.installLaunchUpdates(u)
+					}
+				}) {
+					s.xxmiFail(err, "launch-updates", nil, "")
 				}
-				s.toast(
-					nil,
-					kit.ToastWarning,
-					T("page.setting.xxmi.builtin.launchUpdateFailed", "importer", u.importer),
-					detail,
-				)
+				return
 			}
 			g.update = nil
 			if main := s.main; main != nil {
 				main.refreshXXMI()
 			}
-			if !cancelled {
+			if s.continueAfterLaunchUpdate(u.importer, err) {
 				s.launchWithEffects(s.ctx, u.launchRequest)
 			}
 		})
 	})
+}
+
+func (s *App) continueAfterLaunchUpdate(importer string, err error) bool {
+	if err == nil {
+		return true
+	}
+	if infra.IsCancellationError(err) {
+		return false
+	}
+	if errors.Is(err, xxmi.ErrUpdateSelectionChanged) || errors.Is(err, xxmi.ErrUpdateRollback) {
+		s.xxmiFail(err, "launch-updates", nil, "")
+		return false
+	}
+	detail := importerFolderMessage(err)
+	if detail == "" {
+		detail = err.Error()
+	}
+	s.toast(nil, kit.ToastWarning, T("page.setting.xxmi.builtin.launchUpdateFailed", "importer", importer), detail)
+	return true
 }
 
 func (s *App) launchPendingEffects(declined bool) {

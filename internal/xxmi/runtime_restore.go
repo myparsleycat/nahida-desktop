@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"slices"
 	"time"
+
+	"nahida.live/desktop/internal/platform"
 )
 
 type runtimeRestore struct {
@@ -71,7 +73,7 @@ func (r *runtimeRestore) rollback(ctx context.Context) error {
 
 func (c runtimeFileChange) undo(ctx context.Context, root *installRoot) error {
 	current, snapshot, err := root.readFile(c.name)
-	if c.name == customDLLName && IsAntivirusBlockedFile(err) {
+	if c.name == customDLLName && platform.IsAntivirusBlockedFile(err) {
 		if err := waitForImporterDLL(ctx, filepath.Join(root.path, c.name)); err != nil {
 			return err
 		}
@@ -99,4 +101,28 @@ func (c runtimeFileChange) undo(ctx context.Context, root *installRoot) error {
 		return err
 	}
 	return root.writeFileAtomic(ctx, c.name, bytes.NewReader(c.previous), 0o600, snapshot)
+}
+
+func waitForImporterDLL(ctx context.Context, path string) error {
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	ticker := time.NewTicker(500 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		_, err := os.Lstat(path)
+		if !platform.IsAntivirusBlockedFile(err) {
+			if errors.Is(err, os.ErrNotExist) {
+				return nil
+			}
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			if errors.Is(ctx.Err(), context.Canceled) {
+				return ctx.Err()
+			}
+			return fmt.Errorf("wait for Defender to release the previous importer DLL: %w", err)
+		case <-ticker.C:
+		}
+	}
 }

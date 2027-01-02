@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"maps"
 	"slices"
 	"strconv"
@@ -392,12 +393,13 @@ func (s *Shell) saveImporter(ic *importerContext, install *packageInstall) {
 	if a.xxmiOperations.busy[busyID] || a.xxmiOperations.guard.resuming {
 		return
 	}
-	next := ic.c
+	next := cloneConfig(ic.c)
 	if install == nil && next.Enabled && next.PackageVersion.Pinned != "" &&
 		!ic.isInstalledPackage(next.PackageVersion.Pinned) {
 		return
 	}
 	d3dx := maps.Clone(p.d3dx)
+	draft := p.draft
 	a.xxmiOperations.busy[busyID] = true
 	p.saving = true
 	a.backgroundXXMI(func(ctx context.Context) {
@@ -435,6 +437,22 @@ func (s *Shell) saveImporter(ic *importerContext, install *packageInstall) {
 			}
 			a.importerSaveFinished(key)
 			if err != nil {
+				if windowCtx.Err() == nil && a.showFileBlock(err, "save-importer", "install", func() {
+					if p.key != key || p.draft != draft || !maps.Equal(p.d3dx, d3dx) {
+						return
+					}
+					if errors.Is(err, xxmi.ErrLibsNotCached) {
+						s.applyLibsSelection(
+							key,
+							"libs-download:"+key,
+							func(ctx context.Context) error { return a.deps.XXMI.DownloadSelectedLibs(ctx, key) },
+						)
+						return
+					}
+					s.saveImporter(ic, install)
+				}) {
+					return
+				}
 				message := importerFolderMessage(err)
 				if message == "" && strings.Contains(err.Error(), "XXMI_BUSY") {
 					message = T("page.setting.xxmi.builtin.d3dx.busy")
@@ -1023,7 +1041,7 @@ func (s *Shell) importerPackageTab(ic *importerContext) []*fairy.El {
 			var warnings []string
 			rows = append(rows, xxmiAlert(lucide.ShieldAlert, false, "", T(prefix+"customDllDescription"),
 				kit.Button(T(prefix+"restoreOfficialDll"), func() {
-					s.xxmiAction("restore-dll:"+key, func(ctx context.Context) error {
+					s.xxmiInstall("restore-dll:"+key, func(ctx context.Context) error {
 						var err error
 						warnings, err = s.deps.XXMI.RestoreOfficialDLL(ctx, key)
 						return err
@@ -1631,7 +1649,7 @@ func (s *Shell) importerToolsTab(ic *importerContext) []*fairy.El {
 	var warnings []string
 	maintenance := fairy.Row(
 		kit.Button(T(prefix+"repairRuntime"), func() {
-			s.xxmiAction("repair-runtime:"+key, func(ctx context.Context) error {
+			s.xxmiInstall("repair-runtime:"+key, func(ctx context.Context) error {
 				var err error
 				warnings, err = s.deps.XXMI.RepairRuntime(ctx, key)
 				return err
@@ -1643,7 +1661,7 @@ func (s *Shell) importerToolsTab(ic *importerContext) []*fairy.El {
 			}, nil)
 		}, kit.Ghost, kit.Tooltip(T(prefix+"repairRuntimeDescription")), kit.Loading(x.busy["repair-runtime:"+key])),
 		kit.Button(T(prefix+"repairPackage"), func() {
-			s.xxmiAction("repair-package:"+key, func(ctx context.Context) error {
+			s.xxmiInstall("repair-package:"+key, func(ctx context.Context) error {
 				return s.deps.XXMI.RepairImporterPackage(ctx, key)
 			}, func() {
 				s.refreshXXMI()

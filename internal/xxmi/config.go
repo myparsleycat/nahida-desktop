@@ -428,7 +428,6 @@ func (x *XXMI) SaveImporterConfigWithLibraries(
 	cfg ImporterConfig,
 	d3dx map[string]string,
 ) error {
-	ctx = withDLLExclusionAttempt(ctx)
 	x.updateMu.Lock()
 	defer x.updateMu.Unlock()
 

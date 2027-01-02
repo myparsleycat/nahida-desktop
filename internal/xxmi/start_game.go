@@ -11,7 +11,15 @@ import (
 	"nahida.live/desktop/internal/reshade"
 )
 
+// LaunchAttempt tracks completed pre-launch actions across user retries of one launch request.
+type LaunchAttempt struct {
+	importer, gameFolder, importerFolder string
+	hook                                 CommandHook
+	deletesDone                          bool
+}
+
 type LaunchOptions struct {
+	Attempt              *LaunchAttempt                                            `json:"-"`
 	ConfirmPackageRepair func(ctx context.Context, importer, version string) error `json:"-"`
 	AskDependencies      dependencyQuestion                                        `json:"-"`
 	// OnWait receives a cancel function scoped to one process or window wait, then nil when it ends.

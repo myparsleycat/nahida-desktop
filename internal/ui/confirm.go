@@ -16,6 +16,7 @@ import (
 // Confirmation is a modal question with a confirm and a cancel button, laid out as the React AlertDialog every
 // confirmation used.
 type Confirmation struct {
+	DismissOnly bool
 	Title       string
 	Description string
 	// Body, when set, builds content under the description on every frame the dialog shows.
@@ -129,18 +130,19 @@ func (q *confirmQueue) show(cx *fairy.Cx) {
 			Child(body, fairy.Text(failed).FontSize(14).LineHeight(20).Color(kit.T().Destructive)).
 			Gap(16)
 	}
+	actions := []*fairy.El{kit.Button(cancelLabel, func() { answer(false) }, kit.Ghost, kit.Disabled(c.running))}
+	if !c.DismissOnly {
+		actions = append(actions, kit.Button(confirmLabel, func() { answer(true) }, variant, kit.Loading(c.running)))
+	}
 	kit.ShowDialog(cx, kit.DialogProps{
 		Title:       c.Title,
 		Description: c.Description,
 		Body:        body,
 		Width:       width,
-		Actions: []*fairy.El{
-			kit.Button(cancelLabel, func() { answer(false) }, kit.Ghost, kit.Disabled(c.running)),
-			kit.Button(confirmLabel, func() { answer(true) }, variant, kit.Loading(c.running)),
-		},
-		OnClose: func() { answer(false) },
-		Alert:   true,
-		Key:     cmp.Or(c.key, "ui.confirm"),
+		Actions:     actions,
+		OnClose:     func() { answer(false) },
+		Alert:       true,
+		Key:         cmp.Or(c.key, "ui.confirm"),
 	})
 }
 

@@ -210,17 +210,10 @@ func (r *installRoot) readFile(relative string) ([]byte, *installFileSnapshot, e
 		}
 		return err
 	})
+	if err != nil && (errors.Is(err, os.ErrNotExist) || platform.IsAntivirusBlockedFile(err)) {
+		err = &os.PathError{Op: "read", Path: filepath.Join(r.path, relative), Err: err}
+	}
 	return data, snapshot, err
-}
-
-func (r *installRoot) writeFileAtomic(
-	ctx context.Context,
-	relative string,
-	input io.Reader,
-	perm fs.FileMode,
-	expected *installFileSnapshot,
-) error {
-	return r.writeFileAtomicWithTemp(ctx, relative, input, perm, expected, nil)
 }
 
 type installTempFile struct {
@@ -250,7 +243,7 @@ func (f *installTempFile) verify(root *os.Root) error {
 	return nil
 }
 
-func (f *installTempFile) cleanup(emptyOnly bool) error {
+func (f *installTempFile) cleanup() error {
 	closeErr := f.close()
 	if f.name == "" {
 		return closeErr
@@ -260,7 +253,7 @@ func (f *installTempFile) cleanup(emptyOnly bool) error {
 		return closeErr
 	}
 	if err == nil {
-		if !os.SameFile(f.info, info) || emptyOnly && info.Size() != 0 {
+		if !os.SameFile(f.info, info) {
 			err = fmt.Errorf("temporary file changed: %s", f.name)
 		} else {
 			err = f.root.Remove(f.name)
@@ -287,14 +280,18 @@ func openInstallTempFile(root *os.Root, name string, perm fs.FileMode) (*install
 	return &installTempFile{root: root, name: name, file: file, info: info}, nil
 }
 
-func (r *installRoot) writeFileAtomicWithTemp(
+func (r *installRoot) writeFileAtomic(
 	ctx context.Context,
 	relative string,
 	input io.Reader,
 	perm fs.FileMode,
 	expected *installFileSnapshot,
-	temporary *installTempFile,
-) error {
+) (result error) {
+	defer func() {
+		if platform.IsAntivirusBlockedFile(result) {
+			result = &os.PathError{Op: "write", Path: filepath.Join(r.path, relative), Err: result}
+		}
+	}()
 	return r.withParent(relative, true, 0o755, func(parent *os.Root, name string) (operationErr error) {
 		before, err := parent.Lstat(name)
 		// A zero snapshot expects a new file. A nil snapshot permits replacing an existing file.
@@ -320,15 +317,11 @@ func (r *installRoot) writeFileAtomicWithTemp(
 			return err
 		}
 
-		if temporary == nil {
-			temporary, err = openInstallTempFile(parent, "", perm)
-			if err != nil {
-				return err
-			}
-			defer func() { operationErr = errors.Join(operationErr, temporary.cleanup(false)) }()
-		} else if err := temporary.verify(parent); err != nil {
+		temporary, err := openInstallTempFile(parent, "", perm)
+		if err != nil {
 			return err
 		}
+		defer func() { operationErr = errors.Join(operationErr, temporary.cleanup()) }()
 
 		_, copyErr := io.Copy(temporary.file, &contextReader{ctx: ctx, reader: input})
 		syncErr := temporary.file.Sync()

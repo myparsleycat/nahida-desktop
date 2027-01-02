@@ -27,7 +27,7 @@ func ReplaceAtomic(source, destination string) error {
 		windows.MOVEFILE_REPLACE_EXISTING|windows.MOVEFILE_WRITE_THROUGH,
 	)
 	if err != nil {
-		return fmt.Errorf("replace file: %w", err)
+		return &os.LinkError{Op: "replace file", Old: source, New: destination, Err: err}
 	}
 	return nil
 }

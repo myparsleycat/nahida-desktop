@@ -22,15 +22,13 @@ func main() {
 	parentPID := flag.Uint("parent-pid", 0, "Nahida Desktop process ID")
 	parentExe := flag.String("parent-exe", "", "Nahida Desktop executable path")
 	flag.Parse()
-	defender, cleanupDefender := elevated.NewXXMIDLLExclusionHandler()
 	err := elevated.RunServer(context.Background(), elevated.ServerOptions{
 		Pipe: *pipe, Secret: *secret, ParentPID: uint32(*parentPID), ParentExe: *parentExe,
-		Cleanup: cleanupDefender,
 		Handlers: map[string]elevated.Handler{
 			elevated.OperationFiles:            elevated.FileHandler(),
 			elevated.OperationInputKeys:        elevated.InputHandler(platform.NewInput().SendKeys),
 			inject.HelperOperation:             inject.HelperHandler(),
-			elevated.OperationXXMIDLLExclusion: defender,
+			elevated.OperationXXMIDLLExclusion: elevated.XXMIDLLExclusionHandler(),
 		},
 	})
 	if err != nil {

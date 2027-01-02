@@ -6,11 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"strconv"
+	"path/filepath"
 	"strings"
 	"time"
 
-	"github.com/google/uuid"
 	"golang.org/x/sys/windows"
 
 	"nahida.live/desktop/internal/db"
@@ -20,19 +19,17 @@ import (
 )
 
 const (
-	defenderAutoExclusionsKey = "xxmi_defender_auto_recovery"
-	defenderPrefix            = "xxmi:defender-"
-	defenderImporterPrefix    = defenderPrefix + "importer:"
-	defenderCachePrefix       = defenderPrefix + "cache:"
-	defenderPendingPrefix     = defenderPrefix + "pending:"
+	defenderPrefix         = "xxmi:defender-"
+	defenderImporterPrefix = defenderPrefix + "importer:"
+	defenderCachePrefix    = defenderPrefix + "cache:"
+	defenderPendingPrefix  = defenderPrefix + "pending:"
+	defenderFolderKey      = defenderPrefix + "xxmi-folder"
+	defenderReviewKey      = defenderFolderKey + ":review"
 )
 
-func defenderExclusionsEnabled(ctx context.Context, client *db.Client) (bool, error) {
-	value, err := client.Settings.GetValue(ctx, defenderAutoExclusionsKey)
-	if err != nil {
-		return false, err
-	}
-	return value != nil && *value == "true", nil
+type DefenderFolderReview struct {
+	Folder      string
+	requestedAt string
 }
 
 var (
@@ -46,14 +43,11 @@ func (e defenderCancellation) Unwrap() error { return e.error }
 
 func (defenderCancellation) DiagnosticSource() error { return context.Canceled }
 
-func defenderOperationError(ctx context.Context, err error) error {
+func defenderOperationError(err error) error {
 	if err == nil || infra.IsCancellationError(err) {
 		return err
 	}
 	if errors.Is(err, windows.ERROR_CANCELLED) {
-		if attempt := exclusionAttempt(ctx); attempt != nil {
-			attempt.elevationDeclined.Store(true)
-		}
 		var joined interface{ Unwrap() []error }
 		if !errors.As(err, &joined) {
 			return defenderCancellation{err}
@@ -62,33 +56,151 @@ func defenderOperationError(ctx context.Context, err error) error {
 	return fmt.Errorf("%w: %w", ErrDefenderOperation, err)
 }
 
-func (x *XXMI) SetDefenderAutoExclusions(ctx context.Context, enabled bool) error {
-	var saved bool
-	defer func() {
-		if saved && x.eventEmit != nil {
-			x.eventEmit("xxmi:defender-auto-exclusions-changed")
-		}
-	}()
-	if !enabled {
-		x.packageMu.Lock()
-		defer x.packageMu.Unlock()
+func (x *XXMI) DefenderExclusionFolder(err error) string {
+	var dispatched *LaunchDispatchedError
+	var rollback *RuntimeRestoreRollbackError
+	if x.defender.addFolder == nil || x.defender.removeFolder == nil || errors.As(err, &dispatched) ||
+		errors.As(err, &rollback) ||
+		errors.Is(err, ErrUpdateRollback) ||
+		infra.IsCancellationError(err) {
+		return ""
 	}
+	folder, errRoot := x.cacheRoot()
+	path := FileBlockPath(err)
+	if errRoot != nil || !filepath.IsAbs(path) || !platform.SameOrChildPath(folder, path) {
+		return ""
+	}
+	return folder
+}
+
+func (x *XXMI) AddDefenderFolderExclusion(ctx context.Context, folder string, block error) error {
+	changed := false
+	if x.eventEmit != nil {
+		defer func() {
+			if changed {
+				x.eventEmit("xxmi:defender-auto-exclusions-changed")
+			}
+		}()
+	}
+	x.defenderMu.Lock()
+	defer x.defenderMu.Unlock()
+	if expected := x.DefenderExclusionFolder(block); expected == "" || !platform.SamePathFold(expected, folder) {
+		return errors.New("the approved XXMI exclusion target changed")
+	}
+	resolved, err := platform.FinalPath(folder)
+	if err != nil {
+		return err
+	}
+	// Walk upward from the failed file because a quarantined file or a staging directory may already be gone.
+	for parent := filepath.Dir(FileBlockPath(block)); platform.SameOrChildPath(folder, parent); parent = filepath.Dir(parent) {
+		finalParent, err := platform.FinalPath(parent)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if !platform.SameOrChildPath(resolved, finalParent) {
+			return errors.New("the blocked file belongs to a directory outside the XXMI folder")
+		}
+		break
+	}
+
+	client, err := x.settingsClient()
+	if err != nil {
+		return err
+	}
+	records, err := client.AppState.ListByPrefix(ctx, defenderFolderKey)
+	if err != nil {
+		return err
+	}
+	var owned, unresolved bool
+	for _, record := range records {
+		if !platform.SamePathFold(record.Value, folder) {
+			return errors.New("the recorded XXMI exclusion folder changed")
+		}
+		switch record.Key {
+		case defenderFolderKey:
+			owned = true
+		case defenderReviewKey:
+			unresolved = true
+		}
+	}
+	// A lost helper response cannot establish ownership. Only a confirmed change may be removed by Nahida.
+	requestedAt := time.Now().UTC().Format(time.RFC3339Nano)
+	if !owned {
+		if err := client.AppState.Upsert(ctx, defenderReviewKey, folder, requestedAt); err != nil {
+			return err
+		}
+		changed = true
+	}
+	added, err := x.defender.addFolder(ctx, folder)
+	if err != nil || owned {
+		return defenderOperationError(err)
+	}
+	recordCtx := context.WithoutCancel(ctx)
+	if !added {
+		if unresolved {
+			return nil
+		}
+		return client.AppState.Delete(recordCtx, defenderReviewKey)
+	}
+	record := db.AppStateRow{Key: defenderFolderKey, Value: folder, UpdatedAt: requestedAt}
+	err = client.AppState.ApplyBatch(recordCtx, []db.AppStateRow{record}, []string{defenderReviewKey})
+	if err == nil {
+		return nil
+	}
+	if rollback := x.defender.removeFolder(recordCtx, folder); rollback != nil {
+		return errors.Join(err, rollback)
+	}
+	return errors.Join(err, client.AppState.Delete(recordCtx, defenderReviewKey))
+}
+
+func (x *XXMI) AcknowledgeDefenderReview(ctx context.Context, review DefenderFolderReview) error {
 	x.defenderMu.Lock()
 	defer x.defenderMu.Unlock()
 	client, err := x.settingsClient()
 	if err != nil {
 		return err
 	}
-	value := strconv.FormatBool(enabled)
-	if err := client.Settings.Upsert(ctx, defenderAutoExclusionsKey, &value); err != nil {
+	record, err := client.AppState.Get(ctx, defenderReviewKey)
+	if err != nil || record == nil || record.UpdatedAt != review.requestedAt {
+		return err
+	}
+	return client.AppState.Delete(ctx, defenderReviewKey)
+}
+
+func (x *XXMI) removeDefenderFolderExclusion(ctx context.Context, client *db.Client) error {
+	record, err := client.AppState.Get(ctx, defenderFolderKey)
+	if err != nil || record == nil {
+		return err
+	}
+	if x.defender.removeFolder == nil {
+		return errors.New("cannot remove Microsoft Defender exclusion without the elevated helper")
+	}
+	if err := x.defender.removeFolder(ctx, record.Value); err != nil {
+		return defenderOperationError(err)
+	}
+	return client.AppState.Delete(context.WithoutCancel(ctx), record.Key)
+}
+
+func (x *XXMI) RemoveDefenderExclusions(ctx context.Context) error {
+	if x.eventEmit != nil {
+		defer x.eventEmit("xxmi:defender-auto-exclusions-changed")
+	}
+	x.packageMu.Lock()
+	defer x.packageMu.Unlock()
+	x.defenderMu.Lock()
+	defer x.defenderMu.Unlock()
+	client, err := x.settingsClient()
+	if err != nil {
 		return err
 	}
 
-	saved = true
-	if enabled {
-		return nil
+	err = x.removeDefenderFolderExclusion(ctx, client)
+	if !errors.Is(err, windows.ERROR_CANCELLED) && !errors.Is(err, context.Canceled) {
+		err = errors.Join(err, x.removeDefenderImporterExclusions(ctx, client))
 	}
-	err = x.removeDefenderImporterExclusions(ctx, client)
 	if !errors.Is(err, windows.ERROR_CANCELLED) && !errors.Is(err, context.Canceled) {
 		err = errors.Join(err, x.removeDefenderCacheExclusions(ctx, client, defenderCachePrefix))
 	}
@@ -118,7 +230,7 @@ func (x *XXMI) removeDefenderCacheExclusions(ctx context.Context, client *db.Cli
 			return err
 		}
 		if err := x.defender.removeCache(ctx, request); err != nil {
-			return defenderOperationError(ctx, err)
+			return defenderOperationError(err)
 		}
 		if err := client.AppState.Delete(ctx, row.Key); err != nil {
 			return err
@@ -145,16 +257,6 @@ func (x *XXMI) removePendingDefenderCacheStaging(ctx context.Context, client *db
 		}
 	}
 	return nil
-}
-
-func defenderCacheExclusion(request elevated.XXMIDLLExclusion) (db.AppStateRow, error) {
-	request.Staging = ""
-	key := defenderCachePrefix + request.Package + ":" + request.Version + ":" + request.File
-	value, err := json.Marshal(request)
-	if err != nil {
-		return db.AppStateRow{}, err
-	}
-	return db.AppStateRow{Key: key, Value: string(value)}, nil
 }
 
 type defenderImporterExclusion struct {
@@ -203,7 +305,6 @@ func (x *XXMI) removeDefenderImporterExclusion(ctx context.Context, client *db.C
 	}
 	if err := x.defender.removeImporter(ctx, exclusion.Folder); err != nil {
 		return defenderOperationError(
-			ctx,
 			fmt.Errorf("remove Microsoft Defender DLL exclusion from %s: %w", exclusion.Folder, err),
 		)
 	}
@@ -219,7 +320,7 @@ func (x *XXMI) reconcileDefenderImporterExclusion(
 ) error {
 	key := defenderImporterPrefix + importer
 	if !keep {
-		if _, err := x.retryPendingDefenderExclusion(ctx, client, key, ""); err != nil {
+		if err := x.retryPendingDefenderExclusion(ctx, client, key); err != nil {
 			return err
 		}
 	}
@@ -262,7 +363,7 @@ func (x *XXMI) revokeImporterDLLExclusion(ctx context.Context, importer string) 
 
 func (x *XXMI) removeOwnedImporterDLLExclusion(ctx context.Context, client *db.Client, importer string) error {
 	key := defenderImporterPrefix + importer
-	if _, err := x.retryPendingDefenderExclusion(ctx, client, key, ""); err != nil {
+	if err := x.retryPendingDefenderExclusion(ctx, client, key); err != nil {
 		return err
 	}
 	row, err := client.AppState.Get(ctx, key)
@@ -295,159 +396,6 @@ type pendingDLLExclusion struct {
 	Target    elevated.XXMIDLLExclusion
 	Ownership elevated.XXMIDLLExclusionOwnership
 	Confirmed bool
-}
-
-func (x *XXMI) beginDLLWriteExclusion(
-	ctx context.Context, client *db.Client, request elevated.XXMIDLLExclusion, row db.AppStateRow,
-	directory *os.Root, destination string,
-) (func(bool) error, error) {
-	// CheckExclusion needs a file at the final path, even before a new installation is published.
-	placeholder, err := openInstallTempFile(directory, request.File, 0o600)
-	if err != nil && !errors.Is(err, os.ErrExist) {
-		return nil, fmt.Errorf("prepare Defender exclusion path %s: %w", destination, err)
-	}
-	finish, err := x.beginTrackedDLLExclusion(ctx, client, request, row)
-	if placeholder != nil {
-		err = errors.Join(err, placeholder.cleanup(true))
-	}
-	if err != nil {
-		if finish != nil {
-			err = errors.Join(err, finish(false))
-		}
-		return nil, fmt.Errorf("prepare Microsoft Defender DLL exclusions for %s: %w", destination, err)
-	}
-	return finish, nil
-}
-
-// An importer still settles its existing ownership record when Defender is unavailable.
-func (x *XXMI) beginTrackedDLLExclusion(
-	ctx context.Context, client *db.Client, request elevated.XXMIDLLExclusion, final db.AppStateRow,
-) (func(bool) error, error) {
-	var skipExclusion bool
-	if request.Staging != "" || request.ImporterFolder != "" {
-		var verifiedImporterFolder string
-		// An importer with no staging path already holds its verified DLL open.
-		if request.Staging == "" {
-			verifiedImporterFolder = request.ImporterFolder
-		}
-		var err error
-		skipExclusion, err = x.retryPendingDefenderExclusion(ctx, client, final.Key, verifiedImporterFolder)
-		if err != nil {
-			return nil, err
-		}
-	}
-	key := defenderPendingPrefix + final.Key + ":" + uuid.NewString()
-	pending := pendingDLLExclusion{Target: request}
-	pendingSaved := false
-	var finish elevated.FinishXXMIDLLExclusion
-	attempt := exclusionAttempt(ctx)
-	if !skipExclusion && (attempt == nil || !attempt.unavailable.Load()) {
-		var err error
-		finish, err = x.defender.exclude(
-			ctx,
-			request,
-			func(ownership elevated.XXMIDLLExclusionOwnership, confirmed bool) error {
-				pending.Ownership = ownership
-				pending.Confirmed = confirmed
-				if ownership == (elevated.XXMIDLLExclusionOwnership{}) {
-					if !pendingSaved {
-						return nil
-					}
-					err := client.AppState.Delete(context.WithoutCancel(ctx), key)
-					pendingSaved = err != nil
-					return err
-				}
-				row, err := pending.row(key)
-				if err != nil {
-					return err
-				}
-				err = client.AppState.Upsert(context.WithoutCancel(ctx), row.Key, row.Value, row.UpdatedAt)
-				pendingSaved = pendingSaved || err == nil
-				return err
-			},
-		)
-		if errors.Is(err, elevated.ErrDefenderUnavailable) && !pendingSaved {
-			if ctx.Err() != nil {
-				return nil, ctx.Err()
-			}
-			if attempt != nil {
-				attempt.unavailable.Store(true)
-			}
-			if x.eventEmit != nil {
-				x.eventEmit("xxmi:defender-unavailable")
-			}
-			_ = infra.ReportError(x.log, err, "XXMI", infra.Diagnostic{
-				Operation: "apply-defender-exclusion", Stage: "prepare", Severity: infra.DiagnosticWarn,
-				Fields: map[string]any{
-					"package": request.Package, "version": request.Version, "file": request.File,
-					"importerFolder": request.ImporterFolder,
-				},
-			})
-			if request.ImporterFolder == "" {
-				return nil, nil
-			}
-		} else if err != nil {
-			if pendingSaved && x.eventEmit != nil {
-				x.eventEmit("xxmi:defender-auto-exclusions-changed")
-			}
-			return nil, defenderOperationError(ctx, err)
-		}
-	}
-	return func(keep bool) error {
-		if pendingSaved && x.eventEmit != nil {
-			defer x.eventEmit("xxmi:defender-auto-exclusions-changed")
-		}
-		cleanupCtx := context.WithoutCancel(ctx)
-		var finishErr error
-		var retained bool
-		if finish != nil {
-			settled, err := finish(keep)
-			if settled == nil {
-				return err
-			}
-			finishErr = err
-			pending.Confirmed = true
-			pending.Ownership = settled.Remaining
-			retained = settled.Retained
-		}
-		if keep && request.ImporterFolder != "" {
-			defer x.wakeDefenderWatch()
-			if !retained {
-				owned, err := client.AppState.Get(cleanupCtx, final.Key)
-				if err != nil {
-					return errors.Join(finishErr, err)
-				}
-				if owned != nil {
-					exclusion, err := readDefenderImporterExclusion(*owned)
-					if err != nil {
-						return errors.Join(finishErr, err)
-					}
-					retained = platform.SamePathFold(exclusion.Folder, request.ImporterFolder)
-				}
-			}
-		}
-		if retained {
-			final.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
-			if pending.Ownership == (elevated.XXMIDLLExclusionOwnership{}) {
-				var deleteKeys []string
-				if pendingSaved {
-					deleteKeys = []string{key}
-				}
-				err := client.AppState.ApplyBatch(cleanupCtx, []db.AppStateRow{final}, deleteKeys)
-				return errors.Join(finishErr, err)
-			}
-			row, err := pending.row(key)
-			if err != nil {
-				return errors.Join(finishErr, err)
-			}
-			err = client.AppState.ApplyBatch(cleanupCtx, []db.AppStateRow{final, row}, nil)
-			return errors.Join(finishErr, err)
-		}
-		if pendingSaved || pending.Ownership != (elevated.XXMIDLLExclusionOwnership{}) {
-			return errors.Join(finishErr, pending.persist(cleanupCtx, client, key))
-		}
-		return finishErr
-	}, nil
 }
 
 func (p pendingDLLExclusion) row(key string) (db.AppStateRow, error) {
@@ -497,37 +445,22 @@ func pendingDefenderExclusions(
 	return pending, nil
 }
 
-func (x *XXMI) retryPendingDefenderExclusion(
-	ctx context.Context, client *db.Client, key, verifiedImporterFolder string,
-) (deferred bool, err error) {
+func (x *XXMI) retryPendingDefenderExclusion(ctx context.Context, client *db.Client, key string) error {
 	rows, err := pendingDefenderExclusions(ctx, client, key, true)
 	if err != nil {
-		return false, err
+		return err
 	}
-	var unavailable error
 	for _, row := range rows {
 		if !row.Ownership.Final {
 			continue
 		}
 		removeErr := x.removePendingDefenderExclusion(ctx, client, row, elevated.XXMIDLLExclusionOwnership{Final: true})
-		if errors.Is(removeErr, windows.ERROR_CANCELLED) || infra.IsCancellationError(removeErr) {
-			return false, errors.Join(err, unavailable, removeErr)
-		}
-		if errors.Is(removeErr, elevated.ErrDefenderUnavailable) && verifiedImporterFolder != "" &&
-			row.Target.File == customDLLName && platform.SamePathFold(row.Target.ImporterFolder, verifiedImporterFolder) {
-			unavailable = removeErr
-			continue
-		}
 		err = errors.Join(err, removeErr)
+		if errors.Is(removeErr, windows.ERROR_CANCELLED) || infra.IsCancellationError(removeErr) {
+			break
+		}
 	}
-	if err != nil || unavailable == nil {
-		return false, errors.Join(err, unavailable)
-	}
-	_ = infra.ReportError(x.log, unavailable, "XXMI", infra.Diagnostic{
-		Operation: "remove-pending-defender-exclusion", Stage: "retry", Severity: infra.DiagnosticWarn,
-		Fields: map[string]any{"key": key, "importerFolder": verifiedImporterFolder},
-	})
-	return true, ctx.Err()
+	return err
 }
 
 func (x *XXMI) removePendingDefenderExclusions(ctx context.Context, client *db.Client, prefix string) error {
@@ -556,7 +489,7 @@ func (x *XXMI) removePendingDefenderExclusion(
 		return errors.New("cannot recover pending Microsoft Defender exclusion without the elevated helper")
 	}
 	remaining, err := x.defender.removePending(ctx, row.Target, remove)
-	err = defenderOperationError(ctx, err)
+	err = defenderOperationError(err)
 	if remaining == nil {
 		return err
 	}

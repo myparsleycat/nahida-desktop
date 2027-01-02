@@ -176,7 +176,7 @@ func (x *XXMI) RestoreOfficialDLL(ctx context.Context, importer string) (warning
 	stage = "deploy-runtime"
 	wasUnsafe := cfg.Migoto.UnsafeMode
 	cfg.Migoto.UnsafeMode, cfg.CustomDLL = false, ""
-	deployment, err := x.deployRuntime(ctx, importer, cfg, runtimeRestoreOfficial, nil)
+	deployment, err := x.deployRuntime(ctx, importer, cfg, runtimeRestoreOfficial)
 	defer func() {
 		restore := deployment.restore
 		if returnErr == nil || restore == nil || len(restore.changes) == 0 {
@@ -204,14 +204,6 @@ func (x *XXMI) RestoreOfficialDLL(ctx context.Context, importer string) (warning
 
 	stage = "save-config"
 	err = x.SaveImporterConfig(ctx, importer, cfg)
-	if deployment.finishExclusion != nil {
-		finishErr := deployment.finishExclusion(err == nil)
-		if err == nil {
-			x.reportCleanup(finishErr, "restore-official-defender-exclusion")
-		} else {
-			err = errors.Join(err, finishErr)
-		}
-	}
 	if err != nil {
 		return nil, err
 	}
