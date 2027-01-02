@@ -15,6 +15,55 @@ import (
 	modelviewer "nahida.live/desktop/internal/tools/model_viewer"
 )
 
+func TestTogglePresetPreviewLeavesDeleteClickable(t *testing.T) {
+	const listWidth = 448
+	s := &Shell{App: &App{}}
+	d := &togglePresetsDialog{
+		loaded: true,
+		list:   mod.TogglePresetList{Presets: []mod.TogglePreset{{ID: "a", Name: "Alpha"}}},
+	}
+
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	stop := context.AfterFunc(ctx, fairy.Quit)
+	defer stop()
+	err := fairy.Main(func() error {
+		var w *fairy.Window
+		var err error
+		w, err = fairy.NewWindow(fairy.Options{
+			Headless: true, Width: 880, Height: 400,
+			View: func(cx *fairy.Cx) *fairy.El {
+				if s.confirms.len() > 0 {
+					fairy.Quit()
+				}
+				return fairy.Box(s.togglePresetList(cx, d, true).W(listWidth)).WFull().HFull().Center()
+			},
+			OnFrame: func(frame fairy.Frame) {
+				center, y := float32(frame.Width)/2, float32(frame.Height)/2
+
+				// The delete button is 8 px from the right edge and 28 px wide.
+				x := center + (listWidth/2-8-14)*w.Scale()
+				switch frame.Seq {
+				case 1:
+					w.InjectPointerMove(center, y)
+				case 2:
+					w.InjectPointerMove(x, y)
+				case 3:
+					w.InjectButton(0, true, x, y)
+					w.InjectButton(0, false, x, y)
+				}
+			},
+		})
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(s.confirms.items) != 1 || s.confirms.items[0].Title != T(togglePresetsPrefix+"delete-title") {
+		t.Fatal("clicking delete with the preview open did not request confirmation")
+	}
+}
+
 func previewMod(signature string, toggles ...[3]string) mod.ModInfo {
 	info := mod.ModInfo{Path: `D:\Mods\Character`, Signature: signature, Mtime: 1}
 	for _, toggle := range toggles {

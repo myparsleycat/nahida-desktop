@@ -386,7 +386,7 @@ func (o *GameOverlay) keyLockButton(binding gamelink.KeyBinding, dir string) *fa
 			pending := o.keys.lockBusy[strings.ToLower(locked)]
 			items = append(items, kit.MenuItem{
 				Label: locked, Icon: lucide.Lock, Disabled: pending,
-				Preview: func() *fairy.El { return fairy.Text(T(modToggleLockText + "unlock-folder")).W(240).Pad(8) },
+				Preview: toggleLockPreview(o.winW, "unlock-folder"),
 				OnClick: func() { o.setKeyLock(locked, false) },
 			})
 		}
@@ -397,5 +397,11 @@ func (o *GameOverlay) keyLockButton(binding gamelink.KeyBinding, dir string) *fa
 	}
 	button := kit.IconButton(lucide.Lock, nil, kit.Ghost, kit.Small, kit.Tooltip(label),
 		kit.Disabled(busy || len(items) == 0)).Label(label)
-	return kit.DropdownMenu("game-overlay.key-lock:"+binding.Section, button, items, kit.MaxWidth(240), kit.AlignEnd)
+	return kit.DropdownMenu(
+		"game-overlay.key-lock:"+binding.Section,
+		button,
+		items,
+		kit.MaxWidth(toggleMenuWidth),
+		kit.AlignEnd,
+	)
 }

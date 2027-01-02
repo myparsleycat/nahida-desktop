@@ -174,7 +174,9 @@ func (s *App) characterCombobox(
 			width := min(180, (viewWidth-state.width)/2-gap-2*padding-4)
 			if width >= 80 {
 				panel.Child(fairy.Box().Absolute().Inset(0).PassThrough().Role(fairy.RoleHidden).
-					Popover(characterOutfitPreview(game, entry, width), fairy.PopoverOptions{Side: fairy.SideRight, Gap: gap}),
+					Popover(characterOutfitPreview(game, entry, width), fairy.PopoverOptions{
+						Side: fairy.SideRight, Gap: gap, HideIfOverlap: true,
+					}),
 				)
 			}
 		}
@@ -195,7 +197,7 @@ func characterOutfitPreview(game string, entry character.Character, width float3
 		Label(entry.Name(catalog.Language()))
 	theme := kit.T()
 	return theme.Surface(fairy.Box(picture).Pad(4), theme.Popover).
-		Radius(theme.RadiusLg()).Ring(1, theme.Foreground.Alpha(0.1)).PassThrough()
+		Radius(theme.RadiusLg()).Ring(1, theme.Foreground.Alpha(0.1)).PassThroughTree()
 }
 
 func characterOutfitPath(game, id string) string {

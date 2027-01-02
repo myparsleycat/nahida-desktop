@@ -17,7 +17,25 @@ import (
 	"nahida.live/desktop/internal/platform"
 )
 
-const modToggleLockText = "page.mod.toggle-lock."
+const (
+	modToggleLockText    = "page.mod.toggle-lock."
+	toggleMenuWidth      = 240
+	togglePreviewMinSize = 80
+)
+
+func toggleMenuPreviewSize(windowWidth float32) float32 {
+	// Keep room on at least one side for Fairy's menu gap, panel padding and window margin.
+	const gap, padding, margin = 4, 4, 4
+	return min(toggleMenuWidth, (windowWidth-toggleMenuWidth)/2-gap-2*padding-margin)
+}
+
+func toggleLockPreview(windowWidth float32, reason string) func() *fairy.El {
+	width := toggleMenuPreviewSize(windowWidth)
+	if width < togglePreviewMinSize {
+		return nil
+	}
+	return func() *fairy.El { return fairy.Text(T(modToggleLockText + reason)).W(width).Wrap().Pad(8) }
+}
 
 type modToggleLockSession struct {
 	target  mod.ToggleLockTarget
@@ -153,7 +171,13 @@ func (s *Shell) modToggleLockButton(info mod.ModInfo) *fairy.El {
 	button := kit.IconButton(item.Icon, item.OnClick, kit.Small, kit.Disabled(item.Disabled),
 		kit.Loading(item.Loading), kit.Tooltip(label)).Label(label)
 	if !item.Disabled && len(item.Submenu) > 0 {
-		return kit.DropdownMenu("mod.toggle-lock:"+info.Path, button, item.Submenu, kit.MaxWidth(240), kit.AlignEnd)
+		return kit.DropdownMenu(
+			"mod.toggle-lock:"+info.Path,
+			button,
+			item.Submenu,
+			kit.MaxWidth(toggleMenuWidth),
+			kit.AlignEnd,
+		)
 	}
 	if item.Checkbox {
 		button.Checked(item.Checked)
@@ -177,7 +201,10 @@ func (s *Shell) modToggleLockMenuItem(info mod.ModInfo) kit.MenuItem {
 		if len(items) == 1 {
 			return items[0]
 		}
-		return kit.MenuItem{Label: title, Icon: s.modToggleLockIcon(info.Path), Submenu: items}
+		return kit.MenuItem{
+			Label: title, Icon: s.modToggleLockIcon(info.Path), Submenu: items,
+			SubmenuWidth: toggleLockSubmenuWidth(m.windowWidth),
+		}
 	}
 	reason := "connection-required"
 	if !info.IsEnabled {
@@ -187,8 +214,13 @@ func (s *Shell) modToggleLockMenuItem(info mod.ModInfo) kit.MenuItem {
 	}
 	return kit.MenuItem{
 		Label: title, Icon: lucide.LockOpen, Checkbox: true, Disabled: true, Loading: m.toggleLockSearching,
-		Preview: func() *fairy.El { return fairy.Text(T(modToggleLockText + reason)).W(240).Pad(8) },
+		Preview: toggleLockPreview(m.windowWidth, reason),
 	}
+}
+
+func toggleLockSubmenuWidth(windowWidth float32) float32 {
+	// Leave room beside the parent, which can be either the context menu or the session list.
+	return min(toggleMenuWidth, max(144, (windowWidth-toggleMenuWidth)/2-8))
 }
 
 func (s *Shell) modToggleLockSessionItem(
@@ -202,7 +234,7 @@ func (s *Shell) modToggleLockSessionItem(
 	if snapshot == nil || snapshot.Failed {
 		if snapshot == nil || session.pending {
 			item.Disabled, item.Loading = true, true
-			item.Preview = func() *fairy.El { return fairy.Text(T(modToggleLockText + "loading")).W(240).Pad(8) }
+			item.Preview = toggleLockPreview(s.mods.windowWidth, "loading")
 		} else {
 			item.Label = T(modToggleLockText+"retry", "label", label)
 			item.OnClick = func() { s.loadModToggleLocks(session) }
@@ -219,7 +251,7 @@ func (s *Shell) modToggleLockSessionItem(
 			}
 			item.Submenu = append(item.Submenu, kit.MenuItem{
 				Label: locked, Icon: lucide.Lock, Checkbox: true, Checked: true,
-				Preview: func() *fairy.El { return fairy.Text(T(modToggleLockText + "unlock-folder")).W(240).Pad(8) },
+				Preview: toggleLockPreview(s.mods.windowWidth, "unlock-folder"),
 				OnClick: func() { s.setModToggleLock(info.Path, session, locked, false) },
 			})
 		}
@@ -231,6 +263,7 @@ func (s *Shell) modToggleLockSessionItem(
 		}
 		if !item.Checked || len(item.Submenu) > 1 {
 			item.Checked = false
+			item.SubmenuWidth = toggleLockSubmenuWidth(s.mods.windowWidth)
 			return item
 		}
 		item.Submenu = nil
@@ -241,7 +274,7 @@ func (s *Shell) modToggleLockSessionItem(
 		item.Disabled = true
 		description = "mod-disabled"
 	}
-	item.Preview = func() *fairy.El { return fairy.Text(T(modToggleLockText + description)).W(240).Pad(8) }
+	item.Preview = toggleLockPreview(s.mods.windowWidth, description)
 	locked := item.Checked
 	if !item.Disabled {
 		item.OnClick = func() { s.setModToggleLock(info.Path, session, "", !locked) }

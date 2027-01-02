@@ -74,6 +74,7 @@ type modScreen struct {
 	folderSort    string
 	folderDesc    bool
 	hideEmpty     bool
+	windowWidth   float32
 	sidebarWidth  float32
 	resizeFrom    float32
 	// scrolledFolder is the selected folder the sidebar last scrolled to or the user clicked.
@@ -898,6 +899,7 @@ func (s *Shell) modPage(cx *fairy.Cx) *fairy.El {
 	}
 	t := kit.T()
 	m := &s.mods
+	m.windowWidth, _ = cx.Size()
 	m.dropTarget = cx.FileDropTarget()
 	content := fairy.Col().Key("mod.content").Grow(1).MinW(0).HFull().Clip().Fill(t.Background.Alpha(0.7))
 	if picking {

@@ -19,7 +19,11 @@ import (
 	"nahida.live/desktop/internal/tools"
 )
 
-const togglePresetsPrefix = "page.mod.toggle-presets."
+const (
+	togglePresetsPrefix      = "page.mod.toggle-presets."
+	togglePresetsDialogWidth = 480
+	togglePresetPreviewSize  = 240
+)
 
 func hasToggleKeys(info mod.ModInfo) bool {
 	return slices.ContainsFunc(info.Inis, func(ini mod.IniResult) bool { return len(ini.ToggleKeys) > 0 })
@@ -224,14 +228,14 @@ func (s *Shell) togglePresetsDialog(cx *fairy.Cx) {
 	kit.ShowDialog(cx, kit.DialogProps{
 		Title:       T(togglePresetsPrefix + "title"),
 		Description: d.mod.Name,
-		Body:        body.Child(header, create, s.togglePresetList(d, allowed)),
-		Width:       480,
+		Body:        body.Child(header, create, s.togglePresetList(cx, d, allowed)),
+		Width:       togglePresetsDialogWidth,
 		OnClose:     close,
 		Key:         "mod.toggle-presets",
 	})
 }
 
-func (s *Shell) togglePresetList(d *togglePresetsDialog, allowed bool) *fairy.El {
+func (s *Shell) togglePresetList(cx *fairy.Cx, d *togglePresetsDialog, allowed bool) *fairy.El {
 	t := kit.T()
 	if !d.loaded {
 		return fairy.Row(kit.Spinner(16)).Justify(fairy.JustifyCenter).Pad(16)
@@ -240,6 +244,10 @@ func (s *Shell) togglePresetList(d *togglePresetsDialog, allowed bool) *fairy.El
 		return fairy.Text(T(togglePresetsPrefix+"empty")).FontSize(14).LineHeight(20).Color(t.MutedForeground).
 			PadXY(0, 16).AlignSelf(fairy.Center)
 	}
+
+	const gap, padding = 8, 4
+	width, _ := cx.Size()
+	previewSize := min(togglePresetPreviewSize, (width-togglePresetsDialogWidth)/2-gap-2*padding)
 	list := fairy.Col().Gap(4).MaxH(320).ScrollY()
 	for _, preset := range d.list.Presets {
 		if d.renamingID == preset.ID {
@@ -284,23 +292,22 @@ func (s *Shell) togglePresetList(d *togglePresetsDialog, allowed bool) *fairy.El
 			}
 			return true
 		})
-		if d.hoverID == preset.ID {
-			panel := t.Surface(fairy.Box(s.togglePresetPreviewContent(d.mod, preset)).Pad(4), t.Popover).
+		if d.hoverID == preset.ID && previewSize >= togglePreviewMinSize {
+			preview := s.togglePresetPreviewContent(d.mod, preset, previewSize)
+			panel := t.Surface(fairy.Box(preview).Pad(padding), t.Popover).
 				Radius(t.RadiusLg()).Ring(1, t.Foreground.Alpha(0.1)).Color(t.PopoverForeground).
-				Shadow(0, 8, 24, 0, shadowColor(t)).PassThrough()
-			row.Popover(panel, fairy.PopoverOptions{Side: fairy.SideRight, Align: fairy.AlignStart, Gap: 8})
+				Shadow(0, 8, 24, 0, shadowColor(t)).PassThroughTree()
+			row.Popover(panel, fairy.PopoverOptions{Side: fairy.SideRight, Gap: gap, HideIfOverlap: true})
 		}
 		list.Child(row)
 	}
 	return list
 }
 
-const togglePresetPreviewSize = 240
-
 // togglePresetPreviewContent shows the mod's model posed in preset's values: the rendered image, a placeholder
 // while it is made, or a note when it could not be made.
-func (s *Shell) togglePresetPreviewContent(info mod.ModInfo, preset mod.TogglePreset) *fairy.El {
-	box := fairy.Box().Size(togglePresetPreviewSize, togglePresetPreviewSize).Center()
+func (s *Shell) togglePresetPreviewContent(info mod.ModInfo, preset mod.TogglePreset, size float32) *fairy.El {
+	box := fairy.Box().Size(size, size).Center()
 	img, loading := s.togglePresetPreview(info, preset)
 	switch {
 	case img != nil:
@@ -484,7 +491,7 @@ func (s *Shell) togglePresetCardMenu(info mod.ModInfo) *fairy.El {
 		Label(label).Tooltip(label)
 	return kit.DropdownMenuFunc(id, trigger, func() []kit.MenuItem {
 		return s.togglePresetCardItems(info, s.mods.togglePresetMenus[info.Path])
-	}, kit.MaxWidth(240), kit.AlignEnd)
+	}, kit.MaxWidth(toggleMenuWidth), kit.AlignEnd)
 }
 
 func (s *Shell) togglePresetCardItems(info mod.ModInfo, menu *togglePresetMenu) []kit.MenuItem {
@@ -499,12 +506,18 @@ func (s *Shell) togglePresetCardItems(info mod.ModInfo, menu *togglePresetMenu) 
 	case len(menu.presets) == 0:
 		items = append(items, kit.MenuItem{Label: T(togglePresetsPrefix + "empty"), Disabled: true})
 	default:
+		size := toggleMenuPreviewSize(s.mods.windowWidth)
 		for _, preset := range menu.presets {
-			items = append(items, kit.MenuItem{
-				Label: preset.Name, Icon: lucide.Bookmark, Disabled: menu.applying || !supported,
-				OnClick: func() { s.applyTogglePreset(info.Path, preset, &menu.applying) },
-				Preview: func() *fairy.El { return s.togglePresetPreviewContent(info, preset) },
-			})
+			item := kit.MenuItem{
+				Label:    preset.Name,
+				Icon:     lucide.Bookmark,
+				Disabled: menu.applying || !supported,
+				OnClick:  func() { s.applyTogglePreset(info.Path, preset, &menu.applying) },
+			}
+			if size >= togglePreviewMinSize {
+				item.Preview = func() *fairy.El { return s.togglePresetPreviewContent(info, preset, size) }
+			}
+			items = append(items, item)
 		}
 	}
 	return append(items, kit.MenuItem{Separator: true}, kit.MenuItem{

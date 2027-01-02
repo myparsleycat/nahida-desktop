@@ -21,7 +21,7 @@ require (
 	github.com/mholt/archives v0.1.5
 	github.com/modelcontextprotocol/go-sdk v1.9.0
 	github.com/myparsleycat/ddsutil v0.4.0
-	github.com/myparsleycat/fairy v0.1.49
+	github.com/myparsleycat/fairy v0.1.50
 	github.com/nwaples/rardecode/v2 v2.4.7
 	github.com/openai/openai-go v1.12.0
 	github.com/pelletier/go-toml/v2 v2.4.3
