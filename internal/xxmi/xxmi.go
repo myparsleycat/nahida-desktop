@@ -43,9 +43,11 @@ type Options struct {
 	EventEmit   func(name string, data ...any)
 	SearchRoots func() ([]string, error)
 	// GitHub serves release lists and files; nil builds one from HTTP and Download.
-	GitHub                    *github.Client
-	Elevated                  elevatedLauncher
-	RemovePendingDLLExclusion func(context.Context, elevated.XXMIDLLExclusion, elevated.XXMIDLLExclusionOwnership) (
+	GitHub                        *github.Client
+	Elevated                      elevatedLauncher
+	AddDefenderFolderExclusion    func(context.Context, string) (bool, error)
+	RemoveDefenderFolderExclusion func(context.Context, string) error
+	RemovePendingDLLExclusion     func(context.Context, elevated.XXMIDLLExclusion, elevated.XXMIDLLExclusionOwnership) (
 		*elevated.XXMIDLLExclusionOwnership, error,
 	)
 	RemoveCacheDLLExclusion      func(context.Context, elevated.XXMIDLLExclusion) error
@@ -314,6 +316,8 @@ func NewWithOptions(opts Options) *XXMI {
 		processSnapshot:              snapshotProcessNames,
 		findImporterLockingProcesses: opts.FindImporterLockingProcesses,
 		defender: libsDefender{
+			addFolder:      opts.AddDefenderFolderExclusion,
+			removeFolder:   opts.RemoveDefenderFolderExclusion,
 			removePending:  opts.RemovePendingDLLExclusion,
 			removeCache:    opts.RemoveCacheDLLExclusion,
 			removeImporter: opts.RemoveImporterDLLExclusion,

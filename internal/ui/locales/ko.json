@@ -3774,6 +3774,8 @@
           "sharedLibsDescription": "공용 설정을 따르는 임포터에 적용됩니다.",
           "libsNotCached": "선택한 XXMI 라이브러리를 준비하지 못했습니다.",
           "defenderCleanupDescription": "Nahida가 등록한 Microsoft Defender 검사 예외를 제거할 수 있습니다. 다른 예외는 유지됩니다.",
+          "defenderReview": "Microsoft Defender에 {{folder}} 폴더가 검사 예외로 등록됐는지 확인하지 못했습니다. Windows 보안의 제외 목록에서 이 폴더를 확인하고 불필요한 예외는 제거하세요. 확인 완료를 누르면 이 안내만 사라집니다.",
+          "defenderReviewed": "확인 완료",
           "defenderRemove": "Nahida가 등록한 예외 제거",
           "defenderCleanupPending": "이전 Defender 예외를 모두 제거하지 못했습니다. 다시 시도하세요.",
           "defenderFailed": "Defender 예외 제거 결과를 확인할 수 없습니다.",
@@ -3790,7 +3792,10 @@
             "suspected": "방금 저장한 파일을 찾을 수 없습니다. 보안 프로그램이 차단했을 수 있으니 Windows 보안의 보호 기록을 확인하세요.",
             "history": "보호 기록 열기",
             "openFailed": "보호 기록을 열 수 없습니다. Windows 보안에서 보호 기록을 확인하세요.",
-            "import": "XXMI 설정을 가져오지 못했습니다"
+            "import": "XXMI 설정을 가져오지 못했습니다",
+            "exclusionPrompt": "이 XXMI 폴더와 하위 폴더를 Microsoft Defender 검사 예외로 등록할까요? 등록한 경로의 파일은 Defender 검사에서 제외됩니다.\n{{folder}}",
+            "excludeAndRetry": "예외 등록 후 다시 시도",
+            "exclusionFailed": "Microsoft Defender 예외 등록을 확인하지 못했습니다. 관리자 권한과 Windows 보안 설정을 확인하세요."
           },
           "libsVerificationFailed": "XXMI 라이브러리 파일의 무결성 또는 출처를 확인하지 못했습니다.",
           "networkFailed": "다운로드 서버에 연결할 수 없거나 서버에서 요청을 거부했습니다.",

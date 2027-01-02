@@ -37,7 +37,13 @@ type XXMIDLLExclusionOwnership struct {
 	Final, Staging bool
 }
 
+type xxmiFolderExclusion struct {
+	Path   string
+	Remove bool
+}
+
 type xxmiExclusionRequest struct {
+	Folder         *xxmiFolderExclusion
 	RemovePending  *XXMIDLLExclusion
 	Ownership      XXMIDLLExclusionOwnership
 	RemoveCache    *XXMIDLLExclusion
@@ -47,6 +53,21 @@ type xxmiExclusionRequest struct {
 type xxmiExclusionResult struct {
 	Ownership XXMIDLLExclusionOwnership
 	Failure   string
+}
+
+func AddXXMIFolderExclusion(ctx context.Context, caller Caller, folder string) (bool, error) {
+	data, err := callDefender(ctx, caller, xxmiExclusionRequest{Folder: &xxmiFolderExclusion{Path: folder}})
+	if err != nil {
+		return false, err
+	}
+	var added bool
+	err = json.Unmarshal(data, &added)
+	return added, err
+}
+
+func RemoveXXMIFolderExclusion(ctx context.Context, caller Caller, folder string) error {
+	_, err := callDefender(ctx, caller, xxmiExclusionRequest{Folder: &xxmiFolderExclusion{Path: folder, Remove: true}})
+	return err
 }
 
 func RemoveXXMIImporterExclusion(ctx context.Context, caller Caller, folder string) error {
@@ -111,6 +132,32 @@ func XXMIDLLExclusionHandler() Handler {
 		if err := json.Unmarshal(raw, &request); err != nil {
 			return nil, err
 		}
+		if request.Folder != nil {
+			profile, err := defenderPeerProfile(peer)
+			if err != nil {
+				return nil, err
+			}
+			target, err := xxmiDefenderFolder(profile, *request.Folder)
+			if err != nil {
+				return nil, err
+			}
+			if request.Folder.Remove {
+				_, err := runDefenderPreference(ctx, "", target, removeDefenderExclusionScript)
+				return nil, err
+			}
+			result, err := runDefenderPreference(ctx, "", target, addDefenderFolderExclusionScript)
+			if err != nil {
+				return nil, err
+			}
+			switch strings.TrimSpace(result) {
+			case "added":
+				return json.Marshal(true)
+			case "present":
+				return json.Marshal(false)
+			default:
+				return nil, errors.New("unexpected Microsoft Defender exclusion result")
+			}
+		}
 		if request.RemoveCache != nil {
 			profile, err := defenderPeerProfile(peer)
 			if err != nil {
@@ -168,6 +215,54 @@ try {
     throw
 }
 `
+
+const addDefenderFolderExclusionScript = getDefenderExclusionPathsScript + `
+if ($paths -contains $env:NAHIDA_DEFENDER_ENTRY) {
+    [Console]::WriteLine('present')
+} else {
+    Add-MpPreference -ExclusionPath $env:NAHIDA_DEFENDER_ENTRY | Out-Null
+    if ((Get-MpPreference).ExclusionPath -notcontains $env:NAHIDA_DEFENDER_ENTRY) {
+        throw 'Microsoft Defender did not register the folder exclusion.'
+    }
+    [Console]::WriteLine('added')
+}`
+
+func xxmiDefenderFolder(profile string, request xxmiFolderExclusion) (string, error) {
+	store, err := appdata.Locate(profile)
+	if err != nil {
+		return "", err
+	}
+	expected, err := store.Resolve(appdata.XXMIDir)
+	if err != nil {
+		return "", err
+	}
+	folder, err := defenderImporterFolder(request.Path)
+	if err != nil || !platform.SamePathFold(folder, expected) {
+		return "", errors.New("exclusion requires the current user's Nahida XXMI folder")
+	}
+	if request.Remove {
+		return folder, nil
+	}
+	info, err := os.Stat(folder)
+	if err != nil {
+		return "", err
+	}
+	if !info.IsDir() {
+		return "", errors.New("XXMI exclusion target is not a directory")
+	}
+	resolved, err := platform.FinalPath(folder)
+	if err != nil {
+		return "", err
+	}
+	home, err := platform.FinalPath(profile)
+	if err != nil {
+		return "", err
+	}
+	if !platform.SamePathFold(resolved, filepath.Join(home, appdata.RootDirName, appdata.XXMIDir)) {
+		return "", errors.New("XXMI exclusion target is redirected")
+	}
+	return folder, nil
+}
 
 func xxmiImporterExclusionPaths(request XXMIDLLExclusion) (string, string, error) {
 	folder, err := defenderImporterFolder(request.ImporterFolder)
@@ -299,7 +394,7 @@ func (p *xxmiExclusions) removeOwned(ctx context.Context) error {
 	var err error
 	for _, entry := range []*string{&p.staging, &p.final} {
 		if *entry != "" {
-			removeErr := removeDefenderEntry(ctx, *entry)
+			_, removeErr := runDefenderPreference(ctx, "", *entry, removeDefenderExclusionScript)
 			if removeErr == nil {
 				*entry = ""
 			}
@@ -309,19 +404,24 @@ func (p *xxmiExclusions) removeOwned(ctx context.Context) error {
 	return err
 }
 
-func removeDefenderEntry(ctx context.Context, entry string) error {
-	cmd, err := defenderPreferenceCommand(ctx, entry, removeDefenderExclusionScript)
+func runDefenderPreference(ctx context.Context, path, entry, script string) (string, error) {
+	cmd, err := defenderPreferenceCommand(ctx, path, entry, script)
 	if err != nil {
-		return err
+		return "", err
 	}
-	output, err := cmd.CombinedOutput()
-	if err != nil {
-		return fmt.Errorf("remove Microsoft Defender path exclusion: %w: %s", err, strings.TrimSpace(string(output)))
-	}
-	return nil
+	return defenderPreferenceOutput(cmd)
 }
 
-func defenderPreferenceCommand(ctx context.Context, entry, script string) (*exec.Cmd, error) {
+func defenderPreferenceOutput(cmd *exec.Cmd) (string, error) {
+	output, err := cmd.CombinedOutput()
+	result := string(output)
+	if err != nil {
+		return result, fmt.Errorf("configure Microsoft Defender path exclusion: %w: %s", err, strings.TrimSpace(result))
+	}
+	return result, nil
+}
+
+func defenderPreferenceCommand(ctx context.Context, path, entry, script string) (*exec.Cmd, error) {
 	system, err := windows.GetSystemDirectory()
 	if err != nil {
 		return nil, err
@@ -338,6 +438,7 @@ Import-Module -Name $env:NAHIDA_DEFENDER_MODULE
 	cmd.Dir = system
 	cmd.Env = append(os.Environ(),
 		"NAHIDA_DEFENDER_MODULE="+module,
+		"NAHIDA_DEFENDER_PATH="+path,
 		"NAHIDA_DEFENDER_ENTRY="+entry,
 	)
 	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_NO_WINDOW}

@@ -72,6 +72,30 @@ func (a *App) showFileBlock(err error, operation, action string, retry func()) b
 		dialog.DismissOnly = true
 		dialog.CancelLabel = T("g.close")
 	} else {
+		if service := a.deps.XXMI; service != nil {
+			if folder := service.DefenderExclusionFolder(err); folder != "" {
+				dialog.Description += "\n\n" + T(blockPrefix+"exclusionPrompt", "folder", folder)
+				dialog.ConfirmLabel = T(blockPrefix + "excludeAndRetry")
+				dialog.Failed = T(blockPrefix + "exclusionFailed")
+				dialog.Run = func() error {
+					if readyErr := a.waitReady(s.ctx); readyErr != nil {
+						return readyErr
+					}
+					if windowErr := s.ctx.Err(); windowErr != nil {
+						return windowErr
+					}
+					return infra.ReportError(
+						a.deps.Log,
+						service.AddDefenderFolderExclusion(a.ctx, folder, err),
+						"XXMI",
+						infra.Diagnostic{
+							Operation: "add-defender-folder-exclusion",
+							Fields:    map[string]any{"folder": folder},
+						},
+					)
+				}
+			}
+		}
 		dialog.OnResult = func(confirmed bool) {
 			if confirmed && s.ctx.Err() == nil && a.main == s && a.ctx.Err() == nil {
 				retry()

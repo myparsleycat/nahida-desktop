@@ -12,6 +12,8 @@ import (
 )
 
 type libsDefender struct {
+	addFolder     func(context.Context, string) (bool, error)
+	removeFolder  func(context.Context, string) error
 	removePending func(context.Context, elevated.XXMIDLLExclusion, elevated.XXMIDLLExclusionOwnership) (
 		*elevated.XXMIDLLExclusionOwnership, error,
 	)

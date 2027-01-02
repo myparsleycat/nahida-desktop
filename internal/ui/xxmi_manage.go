@@ -154,23 +154,38 @@ func xxmiBody(children ...*fairy.El) *fairy.El {
 func (s *Shell) xxmiManagePage() *fairy.El {
 	if s.xxmiExternal() {
 		sections := []*fairy.El{s.externalLauncherSection(), s.launchGuardSettings()}
-		if s.xxmi.overview.value.DefenderCleanupPending {
-			sections = append(sections, s.defenderCleanup())
-		}
+		sections = append(sections, s.defenderNotices()...)
 		return xxmiBody(sections...)
 	}
 	return s.builtinDashboard()
 }
 
-func (s *Shell) defenderCleanup() *fairy.El {
-	const action = "remove-defender-exclusions"
+func (s *Shell) defenderNotices() []*fairy.El {
 	const prefix = "page.setting.xxmi.builtin."
 	x := &s.xxmi
-	return xxmiAlert(lucide.TriangleAlert, false, "", T(prefix+"defenderCleanupDescription"),
-		kit.Button(T(prefix+"defenderRemove"), func() {
-			s.xxmiAction(action, s.deps.XXMI.RemoveDefenderExclusions, s.refreshXXMI, nil)
-		}, kit.Ghost, kit.Small, kit.Disabled(x.busy[action] || !x.overview.current), kit.Loading(x.busy[action])),
-	)
+	var notices []*fairy.El
+	if review := x.overview.value.DefenderReview; review != nil {
+		const action = "acknowledge-defender-review"
+		notices = append(
+			notices,
+			xxmiAlert(lucide.TriangleAlert, false, "", T(prefix+"defenderReview", "folder", review.Folder),
+				kit.Button(T(prefix+"defenderReviewed"), func() {
+					s.xxmiAction(action, func(ctx context.Context) error {
+						return s.deps.XXMI.AcknowledgeDefenderReview(ctx, *review)
+					}, s.refreshXXMI, nil)
+				}, kit.Ghost, kit.Small, kit.Disabled(x.busy[action] || !x.overview.current), kit.Loading(x.busy[action])),
+			),
+		)
+	}
+	if x.overview.value.DefenderCleanupPending {
+		const action = "remove-defender-exclusions"
+		notices = append(notices, xxmiAlert(lucide.TriangleAlert, false, "", T(prefix+"defenderCleanupDescription"),
+			kit.Button(T(prefix+"defenderRemove"), func() {
+				s.xxmiAction(action, s.deps.XXMI.RemoveDefenderExclusions, s.refreshXXMI, nil)
+			}, kit.Ghost, kit.Small, kit.Disabled(x.busy[action] || !x.overview.current), kit.Loading(x.busy[action])),
+		))
+	}
+	return notices
 }
 
 // forgetXXMISettings drops the cached XXMI settings that an import or a reset rewrote, so they are read again.
@@ -344,9 +359,7 @@ func (s *Shell) builtinOptions() []*fairy.El {
 				s.boolSetting(setting.KeyXXMIIncludePrereleases),
 				func(on bool) { s.setSetting(setting.KeyXXMIIncludePrereleases, on) }, false))
 	}
-	if x.overview.value.DefenderCleanupPending {
-		rows = append(rows, s.defenderCleanup())
-	}
+	rows = append(rows, s.defenderNotices()...)
 
 	applyingProvider, applyingVersion := x.busy["set-shared-provider"], x.busy["set-shared-version"]
 	applying := applyingProvider || applyingVersion || x.busy["libs-download:"+sharedLibsScope]

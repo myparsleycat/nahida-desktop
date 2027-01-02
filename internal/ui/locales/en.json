@@ -3767,6 +3767,8 @@
           "sharedLibsDescription": "Applies to importers that follow the shared settings.",
           "libsNotCached": "Could not prepare the selected XXMI libraries.",
           "defenderCleanupDescription": "Remove Microsoft Defender exclusions added by Nahida. Other exclusions will remain.",
+          "defenderReview": "Nahida could not confirm whether Microsoft Defender excluded {{folder}}. Check the exclusions in Windows Security and remove any unwanted exclusion for this folder. Dismissing this notice leaves Defender settings unchanged.",
+          "defenderReviewed": "Reviewed",
           "defenderRemove": "Remove Nahida exclusions",
           "defenderCleanupPending": "Some Defender exclusions could not be removed. Try again.",
           "defenderFailed": "Could not confirm whether Defender exclusions were removed.",
@@ -3783,7 +3785,10 @@
             "suspected": "A file that was just saved is missing. Security software may have blocked it. Check Protection history in Windows Security.",
             "history": "Open protection history",
             "openFailed": "Could not open Protection history. Open Windows Security and select Protection history.",
-            "import": "Could not import XXMI settings"
+            "import": "Could not import XXMI settings",
+            "exclusionPrompt": "Add this XXMI folder and its subfolders to Microsoft Defender exclusions? Defender will skip files in this location when scanning.\n{{folder}}",
+            "excludeAndRetry": "Add exclusion and retry",
+            "exclusionFailed": "Could not confirm the Microsoft Defender exclusion. Check administrator access and Windows Security settings."
           },
           "libsVerificationFailed": "Could not verify the integrity or source of the XXMI library files.",
           "networkFailed": "Could not reach the download server or the server rejected the request.",

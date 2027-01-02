@@ -495,6 +495,28 @@ func (l xxmiElevatedLauncher) HelperImageName() string {
 	return l.client.HelperImageName()
 }
 
+func (l xxmiElevatedLauncher) addDefenderFolderExclusion(ctx context.Context, folder string) (bool, error) {
+	release, err := l.Acquire(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer release()
+	ctx, cancel := l.lifecycle.bindShutdown(ctx)
+	defer cancel()
+	return elevated.AddXXMIFolderExclusion(ctx, l.client, folder)
+}
+
+func (l xxmiElevatedLauncher) removeDefenderFolderExclusion(ctx context.Context, folder string) error {
+	release, err := l.Acquire(ctx)
+	if err != nil {
+		return err
+	}
+	defer release()
+	ctx, cancel := l.lifecycle.bindShutdown(ctx)
+	defer cancel()
+	return elevated.RemoveXXMIFolderExclusion(ctx, l.client, folder)
+}
+
 func (l xxmiElevatedLauncher) removePendingDLLExclusion(
 	ctx context.Context, target elevated.XXMIDLLExclusion, ownership elevated.XXMIDLLExclusionOwnership,
 ) (*elevated.XXMIDLLExclusionOwnership, error) {

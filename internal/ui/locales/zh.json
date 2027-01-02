@@ -3774,6 +3774,8 @@
           "sharedLibsDescription": "应用于跟随共用设置的导入器。",
           "libsNotCached": "无法准备所选的 XXMI 库。",
           "defenderCleanupDescription": "可以移除 Nahida 添加的 Microsoft Defender 排除项。其他排除项会保留。",
+          "defenderReview": "无法确认 Microsoft Defender 是否已将文件夹 {{folder}} 添加到排除项。请在 Windows 安全中心检查该文件夹的排除设置，并移除不需要的排除项。点击“已检查”只会关闭此提示。",
+          "defenderReviewed": "已检查",
           "defenderRemove": "移除 Nahida 添加的排除项",
           "defenderCleanupPending": "部分 Defender 排除项未能移除，请重试。",
           "defenderFailed": "无法确认 Defender 排除项是否已移除。",
@@ -3790,7 +3792,10 @@
             "suspected": "找不到刚保存的文件，可能已被安全软件拦截。请查看 Windows 安全中心的“保护历史记录”。",
             "history": "打开保护历史记录",
             "openFailed": "无法打开保护历史记录。请在 Windows 安全中心选择“保护历史记录”。",
-            "import": "无法导入 XXMI 设置"
+            "import": "无法导入 XXMI 设置",
+            "exclusionPrompt": "要将此 XXMI 文件夹及其子文件夹添加到 Microsoft Defender 扫描排除项吗？Defender 将跳过扫描此路径下的文件。\n{{folder}}",
+            "excludeAndRetry": "添加排除项并重试",
+            "exclusionFailed": "无法确认 Microsoft Defender 排除项是否已添加。请检查管理员权限和 Windows 安全中心的设置。"
           },
           "libsVerificationFailed": "无法验证 XXMI 库文件的完整性或来源。",
           "networkFailed": "无法连接到下载服务器，或服务器拒绝了请求。",

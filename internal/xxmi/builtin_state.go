@@ -132,11 +132,12 @@ func (x *XXMI) loadBuiltinImporters(
 }
 
 type Overview struct {
-	RecoveryBlock          error        `json:"-"`
-	LauncherMode           LauncherMode `json:"launcherMode"`
-	Configured             bool         `json:"configured"`
-	Root                   string       `json:"root"`
-	DefenderCleanupPending bool         `json:"defenderCleanupPending"`
+	RecoveryBlock          error                 `json:"-"`
+	LauncherMode           LauncherMode          `json:"launcherMode"`
+	Configured             bool                  `json:"configured"`
+	Root                   string                `json:"root"`
+	DefenderCleanupPending bool                  `json:"defenderCleanupPending"`
+	DefenderReview         *DefenderFolderReview `json:"-"`
 	// SharedLibsVersion is empty while importers following the shared version use the latest release.
 	SharedLibsVersion string `json:"sharedLibsVersion"`
 	// SharedCustomDLL is the custom d3d11.dll for importers that follow the shared provider, or empty.
@@ -175,22 +176,27 @@ func (x *XXMI) GetOverview(ctx context.Context) (Overview, error) {
 	x.mu.RLock()
 	overview.RecoveryBlock = x.recoveryBlock
 	x.mu.RUnlock()
+	x.defenderMu.Lock()
 	records, err := client.AppState.ListByPrefix(ctx, defenderPrefix)
+	x.defenderMu.Unlock()
 	if err != nil {
 		return Overview{}, err
 	}
 	for _, record := range records {
+		if record.Key == defenderReviewKey {
+			overview.DefenderReview = &DefenderFolderReview{Folder: record.Value, requestedAt: record.UpdatedAt}
+			continue
+		}
 		if strings.HasPrefix(record.Key, defenderPendingPrefix) {
 			var pending pendingDLLExclusion
 			if json.Unmarshal([]byte(record.Value), &pending) != nil || !pending.Confirmed ||
 				!pending.Ownership.Final && !pending.Ownership.Staging {
 				continue
 			}
-		} else if !strings.HasPrefix(record.Key, defenderImporterPrefix) && !strings.HasPrefix(record.Key, defenderCachePrefix) {
+		} else if !strings.HasPrefix(record.Key, defenderImporterPrefix) && !strings.HasPrefix(record.Key, defenderCachePrefix) && record.Key != defenderFolderKey {
 			continue
 		}
 		overview.DefenderCleanupPending = true
-		break
 	}
 	return overview, nil
 }
@@ -365,6 +371,9 @@ func (x *XXMI) ResetBuiltinRuntime(ctx context.Context) (returnErr error) {
 	stage = "delete-state"
 	x.defenderMu.Lock()
 	err = x.withDependencyChanges(ctx, releases, func() error {
+		if err := x.removeDefenderFolderExclusion(ctx, client); err != nil {
+			return err
+		}
 		if err := x.removeDefenderImporterExclusions(ctx, client); err != nil {
 			return err
 		}

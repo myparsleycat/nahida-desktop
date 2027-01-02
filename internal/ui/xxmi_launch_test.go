@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io/fs"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -14,6 +15,7 @@ import (
 	"golang.org/x/sys/windows"
 
 	"nahida.live/desktop/internal/appdata"
+	"nahida.live/desktop/internal/db"
 	"nahida.live/desktop/internal/setting"
 	"nahida.live/desktop/internal/xxmi"
 )
@@ -283,5 +285,75 @@ func TestFileBlockRetryStopsAtLaunchDispatch(t *testing.T) {
 	}
 	if notice := s.confirms.items[0]; !notice.DismissOnly || notice.OnResult != nil {
 		t.Fatal("a second launch was offered after dispatch")
+	}
+}
+
+func TestFileBlockRetryWaitsForConfirmedFolderExclusion(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	store, err := appdata.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	folder, err := store.EnsureDir(appdata.XXMIDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client, err := db.New(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = client.Close() }()
+	if err := client.Reconcile(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var calls atomic.Int32
+	service := xxmi.NewWithOptions(xxmi.Options{
+		AddDefenderFolderExclusion: func(context.Context, string) (bool, error) {
+			if calls.Add(1) == 1 {
+				return false, errors.New("policy denied")
+			}
+			return true, nil
+		},
+		RemoveDefenderFolderExclusion: func(context.Context, string) error { return nil },
+	})
+	service.UseAppData(store)
+	service.UseClient(client)
+	a := &App{ctx: ctx, deps: Deps{XXMI: service}}
+	s := &Shell{App: a, ctx: ctx}
+	a.main = s
+	blocked := &fs.PathError{Op: "write", Path: filepath.Join(folder, "d3d11.dll"), Err: windows.ERROR_VIRUS_DELETED}
+	retried := false
+	retry := func() { retried = true; fairy.Quit() }
+	stop := context.AfterFunc(ctx, fairy.Quit)
+	defer stop()
+	var sawFailure bool
+	if err := fairy.Main(func() error {
+		if !a.showFileBlock(blocked, "launch", "launch", retry) || len(s.confirms.items) != 1 {
+			return errors.New("missing approval dialog")
+		}
+		q := &s.confirms.confirmQueue
+		dialog := q.items[0]
+		if dialog.Run == nil || !strings.Contains(dialog.Description, folder) || calls.Load() != 0 {
+			return errors.New("folder approval did not wait for the user")
+		}
+		view := func(*fairy.Cx) *fairy.El {
+			if !sawFailure && len(q.items) == 1 && q.items[0].err != nil {
+				sawFailure = true
+				q.run(q.items[0])
+			}
+			return fairy.Box()
+		}
+		if _, err := fairy.NewWindow(fairy.Options{Headless: true, Width: 24, Height: 24, View: view}); err != nil {
+			return err
+		}
+		q.run(dialog)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if !sawFailure || !retried || calls.Load() != 2 || len(s.confirms.items) != 0 {
+		t.Fatalf("failure shown=%v, retried=%v, registrations=%d, dialogs=%d",
+			sawFailure, retried, calls.Load(), len(s.confirms.items))
 	}
 }

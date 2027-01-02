@@ -3774,6 +3774,8 @@
           "sharedLibsDescription": "共有設定に従うインポーターに適用されます。",
           "libsNotCached": "選択した XXMI ライブラリを準備できませんでした。",
           "defenderCleanupDescription": "Nahida が登録した Microsoft Defender の除外を削除できます。ほかの除外は保持されます。",
+          "defenderReview": "{{folder}} が Microsoft Defender の除外に登録されたか確認できませんでした。Windows セキュリティの除外一覧でこのフォルダーを確認し、不要な場合は除外を削除してください。「確認済み」を押すと、このお知らせだけが消えます。",
+          "defenderReviewed": "確認済み",
           "defenderRemove": "Nahida が登録した除外を削除",
           "defenderCleanupPending": "一部の除外項目を削除できませんでした。もう一度お試しください。",
           "defenderFailed": "Microsoft Defender の除外項目が削除されたかどうかを確認できませんでした。",
@@ -3790,7 +3792,10 @@
             "suspected": "保存したばかりのファイルが見つかりません。セキュリティ ソフトがブロックした可能性があります。Windows セキュリティの「保護の履歴」を確認してください。",
             "history": "保護の履歴を開く",
             "openFailed": "保護の履歴を開けませんでした。Windows セキュリティで「保護の履歴」を選択してください。",
-            "import": "XXMI の設定をインポートできませんでした"
+            "import": "XXMI の設定をインポートできませんでした",
+            "exclusionPrompt": "この XXMI フォルダーとそのサブフォルダーを Microsoft Defender のスキャンから除外しますか？ 登録したパスのファイルはスキャン対象から外れます。\n{{folder}}",
+            "excludeAndRetry": "除外に追加して再試行",
+            "exclusionFailed": "Microsoft Defender の除外を確認できませんでした。管理者権限と Windows セキュリティの設定を確認してください。"
           },
           "libsVerificationFailed": "XXMI ライブラリファイルの整合性または配布元を確認できませんでした。",
           "networkFailed": "ダウンロードサーバーに接続できないか、サーバーがリクエストを拒否しました。",

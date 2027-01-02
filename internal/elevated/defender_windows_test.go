@@ -22,7 +22,8 @@ func TestDefenderPreferencePowerShellLoadsModuleAndPreservesErrorText(t *testing
 	cmd, err := defenderPreferenceCommand(
 		t.Context(),
 		path,
-		`throw (Get-Item -LiteralPath $env:NAHIDA_DEFENDER_ENTRY).Name`,
+		"",
+		`throw (Get-Item -LiteralPath $env:NAHIDA_DEFENDER_PATH).Name`,
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -84,5 +85,71 @@ func TestXXMIDLLExclusionRejectsPathsOutsideTheVersionCache(t *testing.T) {
 		if _, _, err := xxmiCacheExclusionPaths(profile, requestWithFile); err == nil {
 			t.Errorf("accepted %q as a DLL exclusion", file)
 		}
+	}
+}
+
+func TestXXMIFolderExclusionMatchesCurrentUser(t *testing.T) {
+	t.Parallel()
+	profile := t.TempDir()
+	store, err := appdata.Open(profile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	folder, err := store.EnsureDir(appdata.XXMIDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := xxmiDefenderFolder(profile, xxmiFolderExclusion{Path: folder})
+	if err != nil || !platform.SamePathFold(folder, got) {
+		t.Fatalf("target = %q, err = %v", got, err)
+	}
+	for _, path := range []string{store.Root(), profile, t.TempDir(), filepath.Join(folder, "packages"), folder + "*"} {
+		if got, err := xxmiDefenderFolder(profile, xxmiFolderExclusion{Path: path}); err == nil {
+			t.Errorf("unrelated path accepted as %q", got)
+		}
+	}
+	if err := os.Remove(folder); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := xxmiDefenderFolder(profile, xxmiFolderExclusion{Path: folder, Remove: true}); err != nil {
+		t.Fatalf("recorded exclusion could not be removed after the directory was deleted: %v", err)
+	}
+}
+
+func TestDefenderFolderExclusionRequiresReadback(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, paths, add, want string
+	}{
+		{"new", "$null", "$script:paths = $ExclusionPath", "added"},
+		{"preexisting", "$env:NAHIDA_DEFENDER_ENTRY", "throw 'unexpected write'", "present"},
+		{"ignored by policy", "$null", "", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			script := "$script:paths = " + tc.paths + "\n" +
+				"function Get-MpPreference { @{ExclusionPath = $script:paths} }\n" +
+				"function Add-MpPreference([string]$ExclusionPath) { " + tc.add + " }\n" +
+				addDefenderFolderExclusionScript
+			cmd, err := defenderPreferenceCommand(t.Context(), "", t.TempDir(), script)
+			if err != nil {
+				t.Fatal(err)
+			}
+			module := filepath.Join(
+				filepath.Dir(cmd.Path),
+				"Modules",
+				"Microsoft.PowerShell.Management",
+				"Microsoft.PowerShell.Management.psd1",
+			)
+			cmd.Env = append(cmd.Env, "NAHIDA_DEFENDER_MODULE="+module)
+			got, err := defenderPreferenceOutput(cmd)
+			if tc.want == "" {
+				if err == nil || !strings.Contains(got, "did not register the folder exclusion") {
+					t.Fatalf("unconfirmed exclusion reported success: %q, %v", got, err)
+				}
+			} else if err != nil || strings.TrimSpace(got) != tc.want {
+				t.Fatalf("output = %q, want %q, error = %v", got, tc.want, err)
+			}
+		})
 	}
 }

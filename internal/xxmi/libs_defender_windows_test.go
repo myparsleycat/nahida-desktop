@@ -13,6 +13,7 @@ import (
 
 	"golang.org/x/sys/windows"
 
+	"nahida.live/desktop/internal/appdata"
 	"nahida.live/desktop/internal/db"
 	"nahida.live/desktop/internal/elevated"
 	"nahida.live/desktop/internal/infra"
@@ -467,5 +468,153 @@ func TestRestoreOfficialDLLPreservesRuntimeOnFailure(t *testing.T) {
 	current, err := service.GetImporterConfig(ctx, importer)
 	if err != nil || !current.Migoto.UnsafeMode || current.PackageVersion != cfg.PackageVersion {
 		t.Fatalf("saved configuration after failed restore: %+v, %v", current, err)
+	}
+}
+
+func TestDefenderFolderExclusionRecordsOnlyAppChanges(t *testing.T) {
+	ctx := t.Context()
+	service, client, _ := newProviderTestService(t, nil)
+	store, err := appdata.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	service.UseAppData(store)
+	folder, err := store.EnsureDir(appdata.XXMIDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	blocked := &os.PathError{
+		Op:   "write",
+		Path: filepath.Join(folder, "pending", "d3d11.dll"),
+		Err:  windows.ERROR_VIRUS_DELETED,
+	}
+	calls := 0
+	added := false
+	service.defender.addFolder = func(_ context.Context, target string) (bool, error) {
+		calls++
+		if !platform.SamePathFold(folder, target) {
+			t.Fatalf("registration target = %q", target)
+		}
+		return added, nil
+	}
+	removed := 0
+	service.defender.removeFolder = func(_ context.Context, target string) error {
+		removed++
+		if !platform.SamePathFold(folder, target) {
+			t.Fatalf("removal target = %q", target)
+		}
+		return nil
+	}
+	if err := service.AddDefenderFolderExclusion(ctx, t.TempDir(), blocked); err == nil || calls != 0 {
+		t.Fatalf("unapproved path reached Defender: calls=%d, err=%v", calls, err)
+	}
+	if err := service.AddDefenderFolderExclusion(ctx, folder, blocked); err != nil {
+		t.Fatal(err)
+	}
+	if err := service.RemoveDefenderExclusions(ctx); err != nil || removed != 0 {
+		t.Fatalf("preexisting folder exclusion removed: calls=%d, err=%v", removed, err)
+	}
+
+	added = true
+	if err := service.AddDefenderFolderExclusion(ctx, folder, blocked); err != nil {
+		t.Fatal(err)
+	}
+	overview, err := service.GetOverview(ctx)
+	if err != nil || !overview.DefenderCleanupPending {
+		t.Fatalf("confirmed exclusion hidden: %v, err=%v", overview.DefenderCleanupPending, err)
+	}
+	if err := service.RemoveDefenderExclusions(ctx); err != nil || removed != 1 {
+		t.Fatalf("owned exclusion not removed: calls=%d, err=%v", removed, err)
+	}
+	if row, err := client.AppState.Get(ctx, defenderFolderKey); err != nil || row != nil {
+		t.Fatalf("record after removal = %v, err=%v", row, err)
+	}
+}
+
+func TestDefenderFolderLostResponse(t *testing.T) {
+	ctx := t.Context()
+	service, _, _ := newProviderTestService(t, nil)
+	folder, err := service.appData.Load().EnsureDir(appdata.XXMIDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	blocked := &os.PathError{Path: filepath.Join(folder, "runtime.dll"), Err: windows.ERROR_VIRUS_DELETED}
+	present := false
+	service.defender.addFolder = func(context.Context, string) (bool, error) {
+		if present {
+			return false, nil
+		}
+		present = true
+		return false, context.DeadlineExceeded
+	}
+	service.defender.removeFolder = func(context.Context, string) error {
+		t.Fatal("an unconfirmed exclusion was removed")
+		return nil
+	}
+	if err := service.AddDefenderFolderExclusion(ctx, folder, blocked); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatal(err)
+	}
+	if err := service.AddDefenderFolderExclusion(ctx, folder, blocked); err != nil {
+		t.Fatal(err)
+	}
+	if err := service.RemoveDefenderExclusions(ctx); err != nil {
+		t.Fatal(err)
+	}
+	overview, err := service.GetOverview(ctx)
+	review := overview.DefenderReview
+	if err != nil || review == nil || !platform.SamePathFold(review.Folder, folder) || overview.DefenderCleanupPending {
+		t.Fatalf(
+			"unconfirmed folder after retry: %+v, cleanup=%v, err=%v",
+			review,
+			overview.DefenderCleanupPending,
+			err,
+		)
+	}
+	if err := service.AcknowledgeDefenderReview(ctx, *review); err != nil {
+		t.Fatal(err)
+	}
+	if overview, err := service.GetOverview(ctx); err != nil || overview.DefenderReview != nil {
+		t.Fatalf("acknowledged review = %v, err=%v", overview.DefenderReview, err)
+	}
+}
+
+func TestDefenderReviewSurvivesFailedSaveAndRollback(t *testing.T) {
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "settings.db")
+	client, err := db.New(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = client.Close() }()
+	if err := client.Reconcile(ctx); err != nil {
+		t.Fatal(err)
+	}
+	service := New()
+	service.UseClient(client)
+	folder := useTestAppData(t, service)
+	if err := os.MkdirAll(folder, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	service.defender.addFolder = func(context.Context, string) (bool, error) {
+		if err := client.Close(); err != nil {
+			t.Fatal(err)
+		}
+		return true, nil
+	}
+	rollbackErr := errors.New("rollback failed")
+	service.defender.removeFolder = func(context.Context, string) error { return rollbackErr }
+	blocked := &os.PathError{Path: filepath.Join(folder, "runtime.dll"), Err: windows.ERROR_VIRUS_DELETED}
+	if err := service.AddDefenderFolderExclusion(ctx, folder, blocked); !errors.Is(err, rollbackErr) {
+		t.Fatalf("missing rollback error: %v", err)
+	}
+
+	reopened, err := db.New(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = reopened.Close() }()
+	review, err := reopened.AppState.Get(ctx, defenderReviewKey)
+	if err != nil || review == nil || !platform.SamePathFold(review.Value, folder) {
+		t.Fatalf("review after reopening database = %+v, err=%v", review, err)
 	}
 }
