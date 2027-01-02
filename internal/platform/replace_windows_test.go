@@ -9,6 +9,18 @@ import (
 	"testing"
 )
 
+func TestReplaceAtomicErrorKeepsPathsAndCause(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	source := filepath.Join(dir, "missing")
+	destination := filepath.Join(dir, "destination")
+	err := ReplaceAtomic(source, destination)
+	rename, ok := errors.AsType[*os.LinkError](err)
+	if !ok || rename.Old != source || rename.New != destination || !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("ReplaceAtomic(%q, %q) = %v, want both paths and fs.ErrNotExist", source, destination, err)
+	}
+}
+
 func TestMoveNoReplaceKeepsExistingDestination(t *testing.T) {
 	dir := t.TempDir()
 	source := filepath.Join(dir, "source")

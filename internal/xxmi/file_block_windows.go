@@ -35,6 +35,10 @@ func antivirusBlockPath(err error) string {
 		if node.Path != "" && platform.IsAntivirusBlockedFile(node.Err) {
 			return node.Path
 		}
+	case *os.LinkError:
+		if node.New != "" && platform.IsAntivirusBlockedFile(node.Err) {
+			return node.New
+		}
 	case interface{ Unwrap() []error }:
 		for _, cause := range node.Unwrap() {
 			if path := antivirusBlockPath(cause); path != "" {

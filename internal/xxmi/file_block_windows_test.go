@@ -21,3 +21,20 @@ func TestFileBlockPathFindsAntivirusCauseInJoinedErrors(t *testing.T) {
 		t.Fatalf("blocked path = %q, want %q", path, blocked)
 	}
 }
+
+func TestFileBlockPathReportsBlockedMoveDestination(t *testing.T) {
+	folder := t.TempDir()
+	source := filepath.Join(folder, "staging")
+	destination := filepath.Join(folder, "release")
+	for _, op := range []string{"rename", "replace file"} {
+		t.Run(op, func(t *testing.T) {
+			err := errors.Join(
+				&os.LinkError{Op: op, Old: source, New: filepath.Join(folder, "unrelated"), Err: os.ErrPermission},
+				&os.LinkError{Op: op, Old: source, New: destination, Err: windows.ERROR_VIRUS_INFECTED},
+			)
+			if path := FileBlockPath(err); path != destination {
+				t.Fatalf("blocked move path = %q, want %q", path, destination)
+			}
+		})
+	}
+}
