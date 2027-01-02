@@ -10,6 +10,7 @@ import (
 	"reflect"
 	"runtime"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -35,10 +36,11 @@ func TestHashUploadFilesPreservesOrderAndReportsProgress(t *testing.T) {
 	base := t.TempDir()
 	firstPath := filepath.Join(base, "first.ini")
 	secondPath := filepath.Join(base, "second.ini")
-	writeUploadFile(t, firstPath, "first")
+	first := strings.Repeat("first", 100_001)
+	writeUploadFile(t, firstPath, first)
 	writeUploadFile(t, secondPath, "second")
 	files := []UploadFile{
-		{Name: "first.ini", FullPath: filepath.ToSlash(firstPath)},
+		{Name: "first.ini", FullPath: filepath.ToSlash(firstPath), Size: int64(len(first))},
 		{Name: "second.ini", FullPath: filepath.ToSlash(secondPath)},
 	}
 	progress := make([]int, 0, 2)
@@ -48,10 +50,11 @@ func TestHashUploadFilesPreservesOrderAndReportsProgress(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	firstHash := sha256.Sum256([]byte("first"))
+	firstHash := sha256.Sum256([]byte(first))
+	firstKey := sha256.Sum256([]byte(uploadPopKeyPrefix + first))
 	secondHash := sha256.Sum256([]byte("second"))
 	if len(hashed) != 2 || hashed[0].SHA256 != hex.EncodeToString(firstHash[:]) ||
-		hashed[1].SHA256 != hex.EncodeToString(secondHash[:]) {
+		!slices.Equal(hashed[0].PopKey, firstKey[:]) || hashed[1].SHA256 != hex.EncodeToString(secondHash[:]) {
 		t.Fatalf("hashes = %#v", hashed)
 	}
 	if len(progress) != 2 || progress[0] != 1 || progress[1] != 2 {

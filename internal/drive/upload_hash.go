@@ -5,9 +5,11 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"hash"
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync"
 
 	"nahida.live/desktop/internal/diskio"
@@ -52,6 +54,15 @@ func hashUploadFiles(
 		return []uploadHashEntry{}, nil
 	}
 	concurrency = min(max(concurrency, 1), len(files))
+
+	largeFiles := 0
+	for i := range files {
+		if files[i].Size >= uploadHashBufferSize {
+			largeFiles++
+		}
+	}
+	parallelDigests := min(largeFiles, concurrency) <= runtime.GOMAXPROCS(0)/2
+
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	out := make([]uploadHashEntry, len(files))
@@ -92,7 +103,7 @@ func hashUploadFiles(
 				}
 			}()
 			for index := range jobs {
-				entry, err := hashUploadSource(ctx, files[index], &buffer, callbacks)
+				entry, err := hashUploadSource(ctx, files[index], &buffer, callbacks, parallelDigests)
 				if err != nil {
 					if !infra.IsCancellationError(err) {
 						callbacks.onInvalid(files[index])
@@ -133,6 +144,7 @@ func hashUploadSource(
 	source UploadFile,
 	buffer **[]byte,
 	opts uploadHashOptions,
+	parallelDigests bool,
 ) (uploadHashEntry, error) {
 	if err := ctx.Err(); err != nil {
 		return uploadHashEntry{}, err
@@ -173,7 +185,12 @@ func hashUploadSource(
 	hasher := sha256.New()
 	pop := newUploadPopHash()
 	reader := contextReader{ctx: ctx, reader: file, onBytes: opts.onBytes}
-	n, err := io.CopyBuffer(io.MultiWriter(hasher, pop), reader, **buffer)
+	var n int64
+	if parallelDigests && source.Size >= uploadHashBufferSize {
+		n, err = hashUploadInParallel(reader, **buffer, hasher, pop)
+	} else {
+		n, err = io.CopyBuffer(io.MultiWriter(hasher, pop), reader, **buffer)
+	}
 	if err != nil {
 		return uploadHashEntry{}, err
 	}
@@ -190,6 +207,46 @@ func hashUploadSource(
 		Path:   source.FullPath,
 		Info:   after,
 	}, nil
+}
+
+func hashUploadInParallel(reader io.Reader, buffer []byte, content, pop hash.Hash) (int64, error) {
+	var workers sync.WaitGroup
+	hashChunks := func(h hash.Hash) chan<- []byte {
+		chunks := make(chan []byte)
+		workers.Go(func() {
+			for chunk := range chunks {
+				_, _ = h.Write(chunk)
+			}
+		})
+		return chunks
+	}
+	plain, proof := hashChunks(content), hashChunks(pop)
+	defer func() {
+		close(plain)
+		close(proof)
+		workers.Wait()
+	}()
+
+	// Both sends must be unbuffered. Accepting the next chunk means the
+	// worker has finished hashing the previous buffer and it can be reused.
+	mid := len(buffer) / 2
+	current, next := buffer[:mid], buffer[mid:]
+	var total int64
+	for {
+		n, err := reader.Read(current)
+		if n > 0 {
+			plain <- current[:n]
+			proof <- current[:n]
+			current, next = next, current
+			total += int64(n)
+		}
+		if err == io.EOF {
+			return total, nil
+		}
+		if err != nil {
+			return total, err
+		}
+	}
 }
 
 func sameUploadSource(expected, observed os.FileInfo) bool {
