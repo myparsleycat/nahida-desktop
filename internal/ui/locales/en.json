@@ -2024,6 +2024,7 @@
         "game_textures_other": "{{count}} parts use in-game textures",
         "game_textures_hint": "Parts that use the original in-game textures are shown in white",
         "game_textures_highlight": "Highlight",
+        "floor_grid": "Floor grid",
         "texture_info": "Textures",
         "texture_choices": "Texture source",
         "texture_choices_hint": "The INI replaces textures by hash and does not specify which texture these parts use. Choose one from another part of the same model.",

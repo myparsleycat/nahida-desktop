@@ -2016,6 +2016,7 @@
         "game_textures_other": "ゲーム本来のテクスチャを使う部位 {{count}} 個",
         "game_textures_hint": "ゲーム内の元のテクスチャを使う部位は白で表示されます",
         "game_textures_highlight": "強調表示",
+        "floor_grid": "床グリッド",
         "texture_info": "テクスチャ",
         "texture_choices": "テクスチャの選択",
         "texture_choices_hint": "INI がテクスチャをハッシュで置き換えるため、これらの部位が使うテクスチャを特定できません。同じモデルの別の部位のテクスチャから選択します。",

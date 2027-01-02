@@ -112,6 +112,7 @@ type ModelViewer struct {
 	// orientation is the user's turn of the model in degrees of roll, pitch and yaw.
 	orientation vec3
 	doubleSided bool
+	showFloor   bool
 	// exposureDraft is the exposure being typed, until it is committed.
 	exposureDraft *string
 	renderer      viewerRenderer
@@ -1610,6 +1611,7 @@ func (v *ModelViewer) content(cx *fairy.Cx, t kit.Theme, header *fairy.El) *fair
 		v.highlightGameTextures = false
 	}
 	opts := v.drawOptionsWithToon([4]float32{background.R, background.G, background.B, 1}, style)
+	opts.showFloor = v.showFloor
 	if v.tool != nil && v.tool.overlay != nil {
 		opts.overlay = v.tool.overlay()
 	}
@@ -1665,6 +1667,15 @@ func (v *ModelViewer) content(cx *fairy.Cx, t kit.Theme, header *fairy.El) *fair
 		if len(scene.transport.Forms) > 1 {
 			viewport.Child(v.formSwitcher())
 		}
+		floorLabel := T("page.tools.model_viewer.floor_grid")
+		floor := kit.IconButton(lucide.Grid3x3, func() {
+			v.showFloor = !v.showFloor
+			v.revision++
+		}, kit.Ghost, kit.Small, kit.Tooltip(floorLabel)).Label(floorLabel).Checked(v.showFloor)
+		if v.showFloor {
+			floor.Fill(t.Muted).Color(t.Primary)
+		}
+		viewport.Child(floor.Absolute().Top(viewerGizmoSize + 16).Right(20))
 		status := viewerStatus{
 			downloads: v.downloads.shown(), gameParts: gameTextures, choices: len(scene.textureChoices) > 0,
 		}

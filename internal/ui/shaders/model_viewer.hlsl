@@ -15,7 +15,7 @@ cbuffer Frame : register(b0) {
     float4 skyLight;    // rgb: hemisphere sky colour times intensity
     float4 groundLight;
     float4 shading;     // x: ambient intensity, y: environment intensity, z: exposure, w: tone mapping
-    float4 surface;     // x: metalness, y: roughness, z: grid preview
+    float4 surface;     // x: metalness, y: roughness, z: grid preview, w: floor units per metre
     float4 envSH[9];    // x: radiance SH coefficient
     float4 envLevels[11]; // xyz: share of SH bands 0-2 kept at each PMREM roughness level
     float4x4 view;
@@ -1840,6 +1840,33 @@ float4 vs_ring(uint id : SV_VertexID) : SV_Position {
 
 float4 ps_ring() : SV_Target {
     return ringColor;
+}
+
+// Keep grid spacing and fade in metres, scaling only the position sent to the camera.
+struct FloorVertex {
+    float4 pos : SV_Position;
+    float2 xz : TEXCOORD0;
+};
+
+FloorVertex vs_floor(uint id : SV_VertexID) {
+    const float2 corners[6] = {float2(-1,-1), float2(1,-1), float2(-1,1),
+                               float2(-1,1), float2(1,-1), float2(1,1)};
+    FloorVertex o;
+    o.xz = 4 * corners[id];
+    float2 worldXZ = o.xz * surface.w;
+    o.pos = mul(viewProj, float4(worldXZ.x, 0, worldXZ.y, 1));
+    return o;
+}
+
+float4 ps_floor(FloorVertex i) : SV_Target {
+    float2 cell = i.xz * 4;
+    float2 width = max(fwidth(cell), 0.0001);
+    float2 lines = saturate(1.1 - abs(frac(cell + 0.5) - 0.5) / width) * (1 - smoothstep(0.25, 1, width));
+    float grid = max(lines.x, lines.y);
+    float fade = 1 - smoothstep(1.25, 4, length(i.xz));
+    float alpha = fade * (0.58 + 0.18 * grid);
+    float3 color = lerp(float3(0.13, 0.23, 0.28), float3(0.36, 0.68, 0.72), grid);
+    return float4(color * alpha, alpha);
 }
 
 // A tool's markers over the model, such as the liquid emitter's: unlit, in model space, display-referred and
