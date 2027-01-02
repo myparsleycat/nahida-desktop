@@ -406,3 +406,17 @@ func TestModelViewerCameraResumeAndStop(t *testing.T) {
 		t.Fatal("closed viewer advanced or retained motion")
 	}
 }
+
+func TestMirroredViewport(t *testing.T) {
+	v := &ModelViewer{width: 800, height: 600, camera: orbitCamera{distance: 3, radius: 1}}
+	opts := viewerDrawOptions{camera: v.camera}
+	before := v.version(opts)
+	_, ray := v.viewportRay(200, 175)
+	proj := opts.projection(4.0 / 3)
+	v.mirrorX, opts.mirrorX = true, true
+	_, mirroredRay := v.viewportRay(600, 175)
+	mirrored := opts.projection(4.0 / 3)
+	if mirrored[0] != -proj[0] || mirrored[5] != proj[5] || mirroredRay != ray || before == v.version(opts) {
+		t.Fatal("mirroring must reflect the paused image and its picking ray together")
+	}
+}

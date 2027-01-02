@@ -15,9 +15,12 @@ const (
 )
 
 func viewerAxisGizmo(
-	key string, camera orbitCamera, foreground fairy.Color, hovered *string, viewAlong func([2]float64),
+	key string, camera orbitCamera, mirrorX bool, foreground fairy.Color, hovered *string, viewAlong func([2]float64),
 ) *fairy.El {
 	right, up, back := camera.basis()
+	if mirrorX {
+		right = right.scale(-1)
+	}
 	head := func(axis viewerAxis, positive bool, x, y float32) *fairy.El {
 		color := fairy.Hex(axis.color)
 		id, view := "-"+axis.label, axis.negative

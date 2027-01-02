@@ -328,6 +328,11 @@ func (opts *viewerDrawOptions) projection(aspect float64) mat4 {
 	if opts.crop[0] != 0 {
 		projection = applyWallpaperCrop(projection, opts.crop)
 	}
+	if opts.mirrorX {
+		for i := range 4 {
+			projection[i] = -projection[i]
+		}
+	}
 	return projection
 }
 

@@ -544,7 +544,8 @@ float3 perturbNormal(float3 n, float face, float3 worldPos, float2 uv, float3 ma
     float3 t = q1perp * st0.x + q0perp * st1.x;
     float3 b = q1perp * st0.y + q0perp * st1.y;
     float det = max(dot(t, t), dot(b, b));
-    float scale = det == 0 ? 0 : rsqrt(det) * face;
+    // Reflection reverses ddx and thus both derivative-based tangent vectors.
+    float scale = det == 0 ? 0 : rsqrt(det) * face * sign(proj[0][0]);
     return normalize(t * (mapN.x * scale) + b * (mapN.y * scale) + n * mapN.z);
 }
 
@@ -1299,7 +1300,7 @@ float efmiSceneRim(float3 worldPos, float3 normal, float width) {
     if (w == 0 || h == 0) return 0;
     w = min(w, (uint)viewport.z);
     h = min(h, (uint)viewport.w);
-    direction.x *= (float)h / w;
+    direction.x *= sign(proj[0][0]) * (float)h / w;
     uv += direction * float2(1, -1) * width * 0.006;
     int2 pixel = clamp(int2(uv * float2(w, h)), int2(0, 0), int2(w - 1, h - 1));
     float depth = efmiSceneDepth.Load(int3(pixel, 0));

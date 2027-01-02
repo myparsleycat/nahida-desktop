@@ -128,12 +128,19 @@ func hitScene(scene *viewerScene, origin, direction vec3) (viewerHit, bool) {
 	return best, found
 }
 
+func (v *ModelViewer) viewportRay(x, y float32) (vec3, vec3) {
+	if v.mirrorX {
+		x = v.width - x
+	}
+	return v.camera.ray(float64(x), float64(y), float64(v.width), float64(v.height))
+}
+
 // hitAt casts the ray under a point of the viewport, in logical pixels from its top-left corner.
 func (v *ModelViewer) hitAt(x, y float32) (viewerHit, bool) {
 	if v.scene == nil {
 		return viewerHit{}, false
 	}
-	origin, direction := v.camera.ray(float64(x), float64(y), float64(v.width), float64(v.height))
+	origin, direction := v.viewportRay(x, y)
 	toModel := v.world().inverseAffine()
 	return hitScene(v.scene, toModel.point(origin), toModel.direction(direction))
 }
