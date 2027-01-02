@@ -17,6 +17,7 @@ import (
 	"nahida.live/desktop/internal/db"
 	"nahida.live/desktop/internal/diskio"
 	"nahida.live/desktop/internal/infra"
+	"nahida.live/desktop/internal/platform"
 )
 
 const (
@@ -436,6 +437,9 @@ func (m *Manager) Refresh(ctx context.Context, importer string) error {
 		)
 		if err != nil {
 			errs = append(errs, err)
+			if platform.IsAntivirusBlockedFile(err) {
+				break
+			}
 		}
 	}
 	if updated {

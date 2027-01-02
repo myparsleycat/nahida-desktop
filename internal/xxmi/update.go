@@ -596,15 +596,44 @@ func (x *XXMI) SkipVersion(ctx context.Context, pkg, version string) error {
 	return client.XXMIPackages.Upsert(ctx, *state)
 }
 
-func (x *XXMI) InstallLaunchUpdates(
+var ErrUpdateSelectionChanged = errors.New("XXMI_UPDATE_SELECTION_CHANGED")
+
+func (x *XXMI) InstallSelectedUpdates(
 	ctx context.Context,
 	importer string,
-	targets []string,
-	options LaunchOptions,
-) ([]string, error) {
+	selected []UpdateStatus,
+	launch *LaunchOptions,
+) error {
 	x.updateMu.Lock()
 	defer x.updateMu.Unlock()
-	return x.installUpdatesFor(ctx, importer, targets, nil, &options)
+	_, err := x.installUpdatesFor(ctx, importer, nil, nil, launch, selected)
+	return err
+}
+
+// A shared package can have a separate selection for each importer.
+func pendingSelection(selected, current []UpdateStatus) ([]UpdateStatus, error) {
+	type target struct{ importer, pkg string }
+	byTarget := make(map[target]UpdateStatus, len(current))
+	for _, s := range current {
+		byTarget[target{s.Importer, s.Package}] = s
+	}
+	var pending []UpdateStatus
+	for _, requested := range selected {
+		s, ok := byTarget[target{requested.Importer, requested.Package}]
+		if !ok || s.LibsProvider != requested.LibsProvider || s.Pinned != requested.Pinned ||
+			s.Shared != requested.Shared || s.UpdatesPin != requested.UpdatesPin {
+			return nil, ErrUpdateSelectionChanged
+		}
+		if s.Installed == requested.LatestVersion && !s.Available {
+			continue
+		}
+		if !s.Available || s.Pinned || s.LatestVersion != requested.LatestVersion ||
+			s.Installed != requested.Installed {
+			return nil, ErrUpdateSelectionChanged
+		}
+		pending = append(pending, s)
+	}
+	return pending, nil
 }
 
 // InstallUpdates installs the requested packages' available updates. A non-empty importer limits the install
@@ -612,7 +641,7 @@ func (x *XXMI) InstallLaunchUpdates(
 func (x *XXMI) InstallUpdates(ctx context.Context, importer string, targets []string) ([]string, error) {
 	x.updateMu.Lock()
 	defer x.updateMu.Unlock()
-	return x.installUpdatesFor(ctx, importer, targets, nil, nil)
+	return x.installUpdatesFor(ctx, importer, targets, nil, nil, nil)
 }
 
 func (x *XXMI) beginUpdatePackage(ctx context.Context, pkg string) {
@@ -648,11 +677,11 @@ func (x *XXMI) installUpdatesFor(
 	targets []string,
 	lease *elevated.FileLease,
 	launch *LaunchOptions,
+	selected []UpdateStatus,
 ) ([]string, error) {
 	if x.updateInstall.Load() != nil {
 		return nil, errors.New("XXMI_BUSY")
 	}
-	ctx = withDLLExclusionAttempt(ctx)
 	run := x.updateRunSeq.Add(1)
 	preparing := &UpdateInstallState{run: run}
 	if importer != "" {
@@ -668,6 +697,15 @@ func (x *XXMI) installUpdatesFor(
 	watch.Stop()
 	if err != nil {
 		return nil, err
+	}
+	if selected != nil {
+		statuses, err = pendingSelection(selected, statuses)
+		if err != nil {
+			return nil, err
+		}
+		for _, s := range statuses {
+			targets = append(targets, s.Package)
+		}
 	}
 	requested := make(map[string]bool, len(targets))
 	for _, target := range targets {
@@ -914,6 +952,6 @@ func (x *XXMI) autoUpdateForLaunch(
 	if len(targets) == 0 {
 		return nil
 	}
-	_, err = x.installUpdatesFor(ctx, importer, targets, lease, &options)
+	_, err = x.installUpdatesFor(ctx, importer, targets, lease, &options, nil)
 	return err
 }

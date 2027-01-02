@@ -663,7 +663,7 @@ func TestDeployRuntimeFilesWritesProviderDLL(t *testing.T) {
 		t.Helper()
 		if _, err := deployRuntimeFiles(
 			ctx, "GIMI", cfg, runtimeFileSource{folder: libs, id: "xxmi-libs@1", custom: custom, provider: provider},
-			base, false, noGameProcess, nil,
+			base, false, noGameProcess,
 		); err != nil {
 			t.Fatal(err)
 		}
@@ -1055,7 +1055,7 @@ func TestCustomDLLFollowsConfiguredProvider(t *testing.T) {
 	if _, err := service.InstallUpdates(ctx, "GIMI", []string{spec.overlayPackage}); err != nil {
 		t.Fatal(err)
 	}
-	deployment, err := service.deployRuntime(ctx, "GIMI", cfg, runtimeDeploy, nil)
+	deployment, err := service.deployRuntime(ctx, "GIMI", cfg, runtimeDeploy)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2642,7 +2642,7 @@ func TestProviderDependencyManifestDecidesDeployedLibraries(t *testing.T) {
 			}
 			if _, err := deployRuntimeFiles(
 				ctx, "GIMI", ImporterConfig{ImporterFolder: importer, Mode: RuntimeXXMI},
-				runtimeFileSource{folder: libs, id: "xxmi-libs@1", provider: provider}, base, false, noGameProcess, nil,
+				runtimeFileSource{folder: libs, id: "xxmi-libs@1", provider: provider}, base, false, noGameProcess,
 			); err != nil {
 				t.Fatal(err)
 			}
@@ -2737,7 +2737,7 @@ func TestSelfContainedProviderReleaseNeedsNoSignedLibraries(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		deployment, err := service.deployRuntime(ctx, "GIMI", cfg, runtimeDeploy, nil)
+		deployment, err := service.deployRuntime(ctx, "GIMI", cfg, runtimeDeploy)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -2,6 +2,7 @@ package xxmi
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"maps"
 	"os"
@@ -131,10 +132,10 @@ func (x *XXMI) loadBuiltinImporters(
 }
 
 type Overview struct {
+	RecoveryBlock          error        `json:"-"`
 	LauncherMode           LauncherMode `json:"launcherMode"`
 	Configured             bool         `json:"configured"`
 	Root                   string       `json:"root"`
-	DefenderAutoExclusions bool         `json:"defenderAutoExclusions"`
 	DefenderCleanupPending bool         `json:"defenderCleanupPending"`
 	// SharedLibsVersion is empty while importers following the shared version use the latest release.
 	SharedLibsVersion string `json:"sharedLibsVersion"`
@@ -162,9 +163,39 @@ func (x *XXMI) GetOverview(ctx context.Context) (Overview, error) {
 	if err != nil {
 		return Overview{}, err
 	}
+	var overview Overview
 	if mode == LauncherExternal {
-		return x.externalOverview(ctx)
+		overview, err = x.externalOverview(ctx)
+	} else {
+		overview, err = x.builtinOverview(ctx, client)
 	}
+	if err != nil {
+		return Overview{}, err
+	}
+	x.mu.RLock()
+	overview.RecoveryBlock = x.recoveryBlock
+	x.mu.RUnlock()
+	records, err := client.AppState.ListByPrefix(ctx, defenderPrefix)
+	if err != nil {
+		return Overview{}, err
+	}
+	for _, record := range records {
+		if strings.HasPrefix(record.Key, defenderPendingPrefix) {
+			var pending pendingDLLExclusion
+			if json.Unmarshal([]byte(record.Value), &pending) != nil || !pending.Confirmed ||
+				!pending.Ownership.Final && !pending.Ownership.Staging {
+				continue
+			}
+		} else if !strings.HasPrefix(record.Key, defenderImporterPrefix) && !strings.HasPrefix(record.Key, defenderCachePrefix) {
+			continue
+		}
+		overview.DefenderCleanupPending = true
+		break
+	}
+	return overview, nil
+}
+
+func (x *XXMI) builtinOverview(ctx context.Context, client *db.Client) (Overview, error) {
 	sharedLibs, err := client.Settings.GetValue(ctx, sharedLibsVersionKey)
 	if err != nil {
 		return Overview{}, err
@@ -190,18 +221,6 @@ func (x *XXMI) GetOverview(ctx context.Context) (Overview, error) {
 		SharedLibsProvider: sharedProvider.id,
 		LibsProviders:      libsProviderIDs(),
 	}
-	if overview.DefenderAutoExclusions, err = defenderExclusionsEnabled(ctx, client); err != nil {
-		return Overview{}, err
-	}
-	prefix := defenderPendingPrefix
-	if !overview.DefenderAutoExclusions {
-		prefix = defenderPrefix
-	}
-	records, err := client.AppState.ListByPrefix(ctx, prefix)
-	if err != nil {
-		return Overview{}, err
-	}
-	overview.DefenderCleanupPending = len(records) != 0
 	if sharedLibs != nil {
 		overview.SharedLibsVersion = normalizeVersion(*sharedLibs)
 	}
@@ -242,7 +261,7 @@ var builtinSettingKeys = append([]string{
 	"xxmi_opti_scaler_version",
 	"xxmi_opti_scaler_nightly",
 	diagnosticsSessionsKey,
-	defenderAutoExclusionsKey,
+	"xxmi_defender_auto_recovery",
 }, importerSettingKeys()...)
 
 // importerIconSettingKey names the setting row holding the custom icon ID of an importer. It lives outside

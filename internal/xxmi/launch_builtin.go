@@ -50,7 +50,6 @@ func (x *XXMI) launchBuiltinGameLocked(
 	options LaunchOptions,
 	watch *infra.StallWatch,
 ) (returnErr error) {
-	ctx = withDLLExclusionAttempt(ctx)
 	stage := "validate"
 	runtimeSource := "xxmi-libs@latest"
 	if cfg.Mode == RuntimeLegacy {
@@ -131,12 +130,30 @@ func (x *XXMI) launchBuiltinGameLocked(
 	if info, err := os.Stat(cfg.GameFolder); err == nil && info.IsDir() {
 		hookDir = cfg.GameFolder
 	}
-	if err := runLaunchHook(ctx, cfg.RunPreLaunch, hookDir); err != nil {
-		var exit *exec.ExitError
-		if !errors.As(err, &exit) {
-			return err
+	attempt := options.Attempt
+	if attempt != nil && attempt.importer != "" {
+		bothUnset := attempt.gameFolder == "" && cfg.GameFolder == ""
+		if attempt.importer != key || attempt.hook != cfg.RunPreLaunch ||
+			(!bothUnset && !platform.SamePathFold(attempt.gameFolder, cfg.GameFolder)) ||
+			!platform.SamePathFold(attempt.importerFolder, cfg.ImporterFolder) {
+			return ErrPackageRepairChanged
 		}
-		warn(fmt.Sprintf("Pre-launch command exited with code %d", exit.ExitCode()))
+	} else {
+		if err := runLaunchHook(ctx, cfg.RunPreLaunch, hookDir); err != nil {
+			var exit *exec.ExitError
+			if !errors.As(err, &exit) {
+				return err
+			}
+			warn(fmt.Sprintf("Pre-launch command exited with code %d", exit.ExitCode()))
+		}
+		if attempt != nil {
+			*attempt = LaunchAttempt{
+				importer:       key,
+				hook:           cfg.RunPreLaunch,
+				gameFolder:     cfg.GameFolder,
+				importerFolder: cfg.ImporterFolder,
+			}
+		}
 	}
 
 	reshadeUsed := cfg.usesReShade()
@@ -185,7 +202,7 @@ func (x *XXMI) launchBuiltinGameLocked(
 	progress("auto-update")
 	if !options.Resumed {
 		if err := x.autoUpdateForLaunch(ctx, key, lease, options); err != nil {
-			if infra.IsCancellationError(err) {
+			if infra.IsCancellationError(err) || IsFileBlock(err) || errors.Is(err, ErrUpdateRollback) {
 				return err
 			}
 			_ = infra.ReportError(x.log, err, "XXMI.StartGame", infra.Diagnostic{
@@ -276,18 +293,28 @@ func (x *XXMI) launchBuiltinGameLocked(
 				return &PackageRepairError{Err: err}
 			}
 		}
-		progress("xcmd-prelaunch")
-		skipped, err := executeXcmdDeletes(ctx, cfg.ImporterFolder, cfg.ImporterFolder, "PreLaunch")
-		if err != nil {
-			return err
-		}
-		if len(skipped) > 0 {
-			warn("Skipped auto_update.xcmd deletes through a symbolic link or junction: " + strings.Join(skipped, ", "))
+		if attempt == nil || !attempt.deletesDone {
+			progress("xcmd-prelaunch")
+			skipped, err := executeXcmdDeletes(ctx, cfg.ImporterFolder, cfg.ImporterFolder, "PreLaunch")
+			if err != nil {
+				return err
+			}
+			if len(skipped) > 0 {
+				warn(
+					"Skipped auto_update.xcmd deletes through a symbolic link or junction: " + strings.Join(
+						skipped,
+						", ",
+					),
+				)
+			}
+			if attempt != nil {
+				attempt.deletesDone = true
+			}
 		}
 		progress("ensure-runtime")
 		progress("deploy-runtime")
 		rollbackState = "not-attempted"
-		deployment, err := x.deployRuntime(ctx, key, cfg, runtimeDeploy, lease)
+		deployment, err := x.deployRuntime(ctx, key, cfg, runtimeDeploy)
 		if err != nil {
 			return err
 		}
@@ -326,7 +353,7 @@ func (x *XXMI) launchBuiltinGameLocked(
 		if updateModRuntimes != nil && cfg.AutoUpdateModRuntimes {
 			progress("mod-runtimes")
 			if err := updateModRuntimes(ctx, key); err != nil {
-				if infra.IsCancellationError(err) {
+				if infra.IsCancellationError(err) || IsFileBlock(err) {
 					return err
 				}
 				_ = infra.ReportError(x.log, err, "XXMI.StartGame", infra.Diagnostic{
@@ -521,6 +548,7 @@ func (x *XXMI) launchBuiltinGameLocked(
 		result, err = x.launchWithURI(ctx, launchSpec, gameplatform.NexonLaunchURI(packageSpec.nexonGameID))
 	default:
 		result, err = x.elevated.LaunchXXMI(ctx, launchSpec)
+		err = dispatchedError(err)
 	}
 	if err != nil {
 		return err

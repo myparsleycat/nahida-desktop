@@ -374,11 +374,37 @@ func (x *XXMI) ResumeCompatibility(ctx context.Context) (string, error) {
 	if approved.Version != x.desktop.Version {
 		return "", errors.New("unexpected desktop version after restart")
 	}
+	return x.resumeApproved(ctx, approved)
+}
+
+type BlockedUpdate struct {
+	approved approvedUpdate
+	err      error
+}
+
+func (b *BlockedUpdate) Error() string { return b.err.Error() }
+
+func (b *BlockedUpdate) Unwrap() error { return b.err }
+
+func (x *XXMI) RetryBlockedUpdate(ctx context.Context, b *BlockedUpdate) (string, error) {
+	x.updateMu.Lock()
+	defer x.updateMu.Unlock()
+	return x.resumeApproved(ctx, b.approved)
+}
+
+func (x *XXMI) resumeApproved(ctx context.Context, approved approvedUpdate) (string, error) {
 	plan, err := x.resumeSolution(ctx, approved)
-	if err != nil {
+	if err == nil {
+		err = x.applySolution(ctx, approved.Request, plan, nil, &approved)
+	} else if !IsFileBlock(err) {
 		return "", err
 	}
-	err = x.applySolution(ctx, approved.Request, plan, nil, &approved)
+	if IsFileBlock(err) {
+		return "", &BlockedUpdate{approved: approved, err: err}
+	}
+	if errors.Is(err, ErrUpdateRollback) {
+		return "", err
+	}
 	if approved.Request.Launch && !errors.Is(err, context.Canceled) && ctx.Err() == nil {
 		x.mu.Lock()
 		x.resumeOptions = approved.Request.Options

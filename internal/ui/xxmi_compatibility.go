@@ -2,6 +2,7 @@ package ui
 
 import (
 	"context"
+	"errors"
 	"strings"
 
 	"github.com/myparsleycat/fairy"
@@ -14,6 +15,10 @@ import (
 
 func (a *App) resumeCompatibility(ctx context.Context) {
 	key, err := a.deps.XXMI.ResumeCompatibility(ctx)
+	a.finishResume(ctx, key, err)
+}
+
+func (a *App) finishResume(ctx context.Context, key string, err error) {
 	options := a.deps.XXMI.ResumeLaunchOptions()
 	fairy.Go(func() {
 		a.xxmiOperations.guard.resuming = false
@@ -30,6 +35,16 @@ func (a *App) resumeCompatibility(ctx context.Context) {
 			a.deps.ShowMain()
 		}
 		if err != nil {
+			blocked, ok := errors.AsType[*xxmi.BlockedUpdate](err)
+			if ok && a.showFileBlock(err, "resume-compatibility", "update", func() {
+				a.xxmiOperations.guard.resuming = true
+				a.backgroundXXMI(func(ctx context.Context) {
+					key, err := a.deps.XXMI.RetryBlockedUpdate(ctx, blocked)
+					a.finishResume(ctx, key, err)
+				})
+			}) {
+				return
+			}
 			a.xxmiFail(err, "resume-compatibility", nil, "")
 			if key == "" {
 				return

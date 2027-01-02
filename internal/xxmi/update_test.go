@@ -1147,3 +1147,80 @@ func TestAutoUpdateLeavesPinnedPackagesUntouched(t *testing.T) {
 		t.Fatalf("auto-update changed pins: %+v, err = %v", stored, err)
 	}
 }
+
+func TestSelectedUpdatePreservesNewVersionPin(t *testing.T) {
+	ctx := t.Context()
+	var releases []providerTestRelease
+	for _, version := range []string{"2.1.0", "2.0.0"} {
+		image := testCustomDLLImage(version)
+		releases = append(releases, providerTestRelease{
+			tag: "v" + version, data: image, digest: providerTestDigest(image),
+			companions: map[string][]byte{
+				providerLoaderName: testCustomDLLImage("loader"), providerCompilerName: testCustomDLLImage("compiler"),
+			},
+		})
+	}
+	service, client, _ := newProviderTestService(t, releases)
+	cfg, err := DefaultImporterConfig("GIMI", t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Enabled, cfg.LibsProvider = true, "myparsleycat"
+	cfg.XXMIVersion = VersionPin{Follow: "latest"}
+	if err := service.SaveImporterConfig(ctx, "GIMI", cfg); err != nil {
+		t.Fatal(err)
+	}
+	provider, _ := lookupOverlayPackage(providerTestPackage)
+	if _, err := service.ensureProviderDLL(ctx, provider, "2.0.0"); err != nil {
+		t.Fatal(err)
+	}
+	latest := "2.1.0"
+	if err := client.XXMIPackages.Upsert(
+		ctx,
+		db.XXMIPackageRow{Package: providerTestPackage, LatestVersion: &latest},
+	); err != nil {
+		t.Fatal(err)
+	}
+	statuses, err := service.CheckUpdates(ctx, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var selected []UpdateStatus
+	for _, status := range statuses {
+		if status.Package == providerTestPackage && status.Available {
+			selected = append(selected, status)
+		}
+	}
+	if len(selected) != 1 {
+		t.Fatalf("expected one provider update, got %+v", statuses)
+	}
+
+	cfg.XXMIVersion = VersionPin{Pinned: "2.0.0", Notify: true}
+	if err := service.SaveImporterConfig(ctx, "GIMI", cfg); err != nil {
+		t.Fatal(err)
+	}
+	err = service.InstallSelectedUpdates(ctx, "GIMI", selected, nil)
+	if !errors.Is(err, ErrUpdateSelectionChanged) {
+		t.Errorf("stale selection: %v", err)
+	}
+	saved, err := service.GetImporterConfig(ctx, "GIMI")
+	if err != nil || saved.XXMIVersion != cfg.XXMIVersion {
+		t.Fatalf("saved pin = %+v, err = %v", saved.XXMIVersion, err)
+	}
+}
+
+func TestPendingSelectionAfterPartialUpdate(t *testing.T) {
+	first := UpdateStatus{Importer: "WWMI", Package: "XXMI", Installed: "1", LatestVersion: "2", Available: true}
+	second := first
+	second.Importer = "GIMI"
+	selected := []UpdateStatus{first, second}
+	first.Installed, first.Available = "2", false
+	pending, err := pendingSelection(selected, []UpdateStatus{second, first})
+	if err != nil || len(pending) != 1 || pending[0] != second {
+		t.Fatalf("pending = %v, err = %v", pending, err)
+	}
+	second.LatestVersion = "3"
+	if _, err := pendingSelection(selected, []UpdateStatus{first, second}); !errors.Is(err, ErrUpdateSelectionChanged) {
+		t.Fatalf("changed version was not rejected: %v", err)
+	}
+}

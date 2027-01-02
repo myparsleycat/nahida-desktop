@@ -139,24 +139,28 @@ func TestImportExternalLauncherAppliesConfirmedVersionPolicy(t *testing.T) {
 			if mode == ImportVersionLatest {
 				wantImporter, wantLibs = "1.3.0", "1.8.0"
 			}
-			service.prepareImportLibraries = func(_ context.Context, path, installed, selected string) error {
+			service.prepareImportLibraries = func(_ context.Context, path, installed, selected string) (runtimeFileSource, error) {
 				if path != external || installed != "1.7.6" || selected != wantLibs {
 					t.Fatalf("library preparation = %q, %q, %q", path, installed, selected)
 				}
 				cacheRoot, err := service.cacheRoot()
 				if err != nil {
-					return err
+					return runtimeFileSource{}, err
 				}
 				folder := filepath.Join(cacheRoot, "packages", "xxmi-libs", selected)
 				if err := os.MkdirAll(folder, 0o700); err != nil {
-					return err
+					return runtimeFileSource{}, err
 				}
 				for _, name := range xxmiLibraryFiles {
 					if err := os.WriteFile(filepath.Join(folder, name), []byte("verified fixture"), 0o600); err != nil {
-						return err
+						return runtimeFileSource{}, err
 					}
 				}
-				return nil
+				return runtimeFileSource{
+					folder:      folder,
+					id:          "xxmi-libs@" + selected,
+					officialDLL: []byte("verified fixture"),
+				}, nil
 			}
 
 			root := t.TempDir()
@@ -228,8 +232,8 @@ func TestImportExternalLauncherPreparesLibrariesBeforeMovingUserData(t *testing.
 	writeImportSourceFiles(t, source)
 	writeImportLibsManifest(t, external, "1.7.6")
 	installs := fakeImportInstaller(t, service, nil)
-	service.prepareImportLibraries = func(context.Context, string, string, string) error {
-		return errors.New("download failed")
+	service.prepareImportLibraries = func(context.Context, string, string, string) (runtimeFileSource, error) {
+		return runtimeFileSource{}, errors.New("download failed")
 	}
 	_, err := service.ImportExternalLauncher(ctx, ImportExternalLauncherInput{
 		Path: external, Root: t.TempDir(), UserData: ImportUserDataMove, VersionMode: ImportVersionLatest,

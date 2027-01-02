@@ -36,7 +36,6 @@ func (x *XXMI) EnsureLibsVersion(ctx context.Context, version string) error {
 
 // ensureLibsVersionLocked shares the package lock with importer installation.
 func (x *XXMI) ensureLibsVersionLocked(ctx context.Context, version string) (returnErr error) {
-	ctx = withDLLExclusionAttempt(ctx)
 	ctx = infra.WithGitHubOperation(ctx, "xxmi-install-libraries")
 	// Callers name the signed release itself; signedLibsOf maps a provider release to it.
 	version = normalizeVersion(version)
@@ -55,8 +54,8 @@ func (x *XXMI) ensureLibsVersionLocked(ctx context.Context, version string) (ret
 		if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
 			return errors.New("XXMI libraries cache is not a regular directory")
 		}
-		if verifyXXMILibsCache(destination, version) == nil {
-			return x.reconcileVerifiedCacheDLLs(ctx, "xxmi-libs", version, xxmiLibraryFiles)
+		if err := verifyXXMILibsCache(destination, version); err == nil || IsFileBlock(err) {
+			return err
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
@@ -156,7 +155,7 @@ func (x *XXMI) ensureLibsVersionLocked(ctx context.Context, version string) (ret
 
 func (x *XXMI) installSignedLibsCache(
 	ctx context.Context, root, version string, manifest []byte, libraries map[string][]byte,
-) (returnErr error) {
+) error {
 	parent := filepath.Join(root, "packages", "xxmi-libs")
 	if err := os.MkdirAll(parent, 0o700); err != nil {
 		return err
@@ -166,10 +165,8 @@ func (x *XXMI) installSignedLibsCache(
 		return err
 	}
 	defer func() { _ = os.RemoveAll(staging) }()
-	install := libsInstall{x: x, pkg: "xxmi-libs", version: version, staging: staging}
-	defer install.settle(&returnErr)
 	for _, name := range xxmiLibraryFiles {
-		if err := install.writeVerifiedDLL(ctx, name, libraries[name]); err != nil {
+		if err := writeVerifiedDLL(ctx, staging, name, libraries[name]); err != nil {
 			return err
 		}
 	}
@@ -177,7 +174,11 @@ func (x *XXMI) installSignedLibsCache(
 		return err
 	}
 	if err := verifyXXMILibsCache(staging, version); err != nil {
-		return err
+		written := map[string]bool{"Manifest.json": true}
+		for _, name := range xxmiLibraryFiles {
+			written[name] = true
+		}
+		return writtenFileError(err, staging, written)
 	}
 	if err := ctx.Err(); err != nil {
 		return err
@@ -191,8 +192,8 @@ func replaceCorruptLibsCache(root, staging, destination, version string) error {
 		if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
 			return errors.New("XXMI libraries cache is not a regular directory")
 		}
-		if verifyXXMILibsCache(destination, version) == nil {
-			return nil
+		if err := verifyXXMILibsCache(destination, version); err == nil || IsFileBlock(err) {
+			return err
 		}
 		backupRoot := filepath.Join(root, "backups")
 		if err := os.MkdirAll(backupRoot, 0o700); err != nil {

@@ -162,13 +162,25 @@ func selectImportVersion(input ImportExternalLauncherInput, pkg, installed strin
 	return latest, nil
 }
 
-func (x *XXMI) cacheImportLibraries(ctx context.Context, path, installed, selected string) error {
+func (x *XXMI) cacheImportLibraries(ctx context.Context, path, installed, selected string) (runtimeFileSource, error) {
 	if installed != "" && selected == installed {
 		if err := x.importExternalLibs(ctx, path, installed); err != nil {
-			return err
+			return runtimeFileSource{}, err
 		}
 	}
-	return x.ensureLibsVersionLocked(ctx, selected)
+	if err := x.ensureLibsVersionLocked(ctx, selected); err != nil {
+		return runtimeFileSource{}, err
+	}
+	root, err := x.cacheRoot()
+	if err != nil {
+		return runtimeFileSource{}, err
+	}
+	source := runtimeFileSource{
+		folder: filepath.Join(root, "packages", "xxmi-libs", selected),
+		id:     "xxmi-libs@" + selected,
+	}
+	source.officialDLL, err = verifiedRuntimeDLL(source.folder, source.id, nil)
+	return source, err
 }
 
 // snapshotImportRuntime preserves a reused folder's runtime when a later importer fails to install.

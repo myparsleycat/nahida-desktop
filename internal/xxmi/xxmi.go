@@ -43,11 +43,8 @@ type Options struct {
 	EventEmit   func(name string, data ...any)
 	SearchRoots func() ([]string, error)
 	// GitHub serves release lists and files; nil builds one from HTTP and Download.
-	GitHub             *github.Client
-	Elevated           elevatedLauncher
-	ExcludeOfficialDLL func(context.Context, elevated.XXMIDLLExclusion, elevated.RecordXXMIDLLExclusion) (
-		elevated.FinishXXMIDLLExclusion, error,
-	)
+	GitHub                    *github.Client
+	Elevated                  elevatedLauncher
 	RemovePendingDLLExclusion func(context.Context, elevated.XXMIDLLExclusion, elevated.XXMIDLLExclusionOwnership) (
 		*elevated.XXMIDLLExclusionOwnership, error,
 	)
@@ -158,11 +155,13 @@ type externalImporter struct {
 }
 
 type XXMI struct {
-	desktop                      compatibility.Manifest
-	desktopUpdates               DesktopUpdates
-	resumeToken                  string
-	pendingResume                atomic.Bool
-	resumeOptions                LaunchOptions
+	desktop        compatibility.Manifest
+	desktopUpdates DesktopUpdates
+	resumeToken    string
+	pendingResume  atomic.Bool
+	resumeOptions  LaunchOptions
+	recoveryBlock  error
+
 	compatibilityPrompt          func(context.Context, CompatibilityPlan) (CompatibilityChoice, error)
 	defender                     libsDefender
 	defenderMu                   sync.Mutex
@@ -260,7 +259,7 @@ type XXMI struct {
 		ctx context.Context, claim provenanceClaim, bundles []json.RawMessage, source trustSource,
 	) (json.RawMessage, error)
 	// prepareImportLibraries prepares a verified cache; tests replace it to avoid signed GitHub releases.
-	prepareImportLibraries func(context.Context, string, string, string) error
+	prepareImportLibraries func(context.Context, string, string, string) (runtimeFileSource, error)
 	// renameUserData moves imported user data; tests replace it to simulate folders on different volumes.
 	renameUserData func(from, to string) error
 	// findSteam, epicManifest, nexonInstalled, runPlatformClient, and openLaunchURI reach the store clients;
@@ -315,7 +314,6 @@ func NewWithOptions(opts Options) *XXMI {
 		processSnapshot:              snapshotProcessNames,
 		findImporterLockingProcesses: opts.FindImporterLockingProcesses,
 		defender: libsDefender{
-			exclude:        opts.ExcludeOfficialDLL,
 			removePending:  opts.RemovePendingDLLExclusion,
 			removeCache:    opts.RemoveCacheDLLExclusion,
 			removeImporter: opts.RemoveImporterDLLExclusion,

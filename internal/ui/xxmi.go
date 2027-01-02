@@ -437,9 +437,6 @@ func (s *Shell) setXXMIRunning(running map[string]bool) {
 
 func (a *App) registerXXMIOperationEvents() {
 	on := a.deps.Events.On
-	on("xxmi:defender-unavailable", func([]any) {
-		a.toast(nil, kit.ToastWarning, T("page.setting.xxmi.builtin.defenderUnavailable"), "")
-	})
 	on("xxmi:launch-progress", func(data []any) {
 		if progress, ok := first(data).(xxmi.LaunchProgress); ok {
 			a.xxmiLaunchProgress(progress)
@@ -589,9 +586,19 @@ func (s *App) xxmiFail(err error, operation string, fields map[string]any, messa
 
 func xxmiSecurityMessageKey(err error) string {
 	switch {
+	case errors.Is(err, xxmi.ErrUpdateSelectionChanged):
+		return "updateSelectionChanged"
+	case errors.Is(err, xxmi.ErrUpdateRollback):
+		return "updateRecoveryRequired"
 	case errors.Is(err, xxmi.ErrDefenderCleanupPending):
 		return "defenderCleanupPending"
-	case xxmi.IsAntivirusBlockedFile(err):
+	case xxmi.IsFileBlock(err):
+		if _, missing := errors.AsType[*xxmi.MissingWrittenFileError](
+			err,
+		); missing &&
+			!platform.IsAntivirusBlockedFile(err) {
+			return "fileBlock.suspected"
+		}
 		return "antivirusFileBlocked"
 	case errors.Is(err, xxmi.ErrDefenderOperation):
 		return "defenderFailed"
@@ -680,23 +687,47 @@ func (s *Shell) libsDownloadAlert(scope string, disabled bool) *fairy.El {
 // alert of scope shows releases that apply leaves uncached, so they do not fail the action.
 func (s *Shell) applyLibsSelection(scope, id string, apply func(context.Context) error) {
 	x := s.xxmiOperations
-	s.xxmiAction(id, func(ctx context.Context) error {
+	s.runXXMIAction(id, func(ctx context.Context) error {
 		err := apply(ctx)
 		uncached := errors.Is(err, xxmi.ErrLibsNotCached)
 		if scope == sharedLibsScope && (err == nil || uncached) {
 			fairy.Go(func() { x.sharedLibsUncached = uncached })
 		}
-		if uncached {
+		if uncached && !xxmi.IsFileBlock(err) {
 			return nil
 		}
 		return err
-	}, s.refreshXXMI, nil)
+	}, s.refreshXXMI, nil, func() {
+		importer := scope
+		if scope == sharedLibsScope {
+			importer = ""
+		}
+		s.applyLibsSelection(
+			scope,
+			"libs-download:"+scope,
+			func(ctx context.Context) error { return s.deps.XXMI.DownloadSelectedLibs(ctx, importer) },
+		)
+	})
 }
 
 // xxmiAction runs work in the background while the control named id shows as busy. A failure is reported as a
 // toast with the text message returns, or the error text when message is nil; done runs on the UI thread after a
 // success.
 func (s *Shell) xxmiAction(id string, work func(context.Context) error, done func(), message func(error) string) {
+	s.runXXMIAction(id, work, done, message, nil)
+}
+
+func (s *Shell) xxmiInstall(id string, work func(context.Context) error, done func(), message func(error) string) {
+	s.runXXMIAction(id, work, done, message, func() { s.xxmiInstall(id, work, done, message) })
+}
+
+func (s *Shell) runXXMIAction(
+	id string,
+	work func(context.Context) error,
+	done func(),
+	message func(error) string,
+	retry func(),
+) {
 	x := &s.xxmi
 	if x.busy[id] {
 		return
@@ -713,6 +744,17 @@ func (s *Shell) xxmiAction(id string, work func(context.Context) error, done fun
 				}
 			}
 			if err != nil {
+				action := "install"
+				switch id {
+				case "install-updates", "install-all-updates", "update-legacy":
+					action = "update"
+				case "import-external":
+					action = "import"
+				}
+				if retry != nil && s.ctx.Err() == nil && s.showFileBlock(err, id, action, retry) {
+					s.refreshXXMI()
+					return
+				}
 				text := ""
 				if message != nil {
 					text = message(err)
@@ -904,7 +946,16 @@ func (s *Shell) xxmiPage(cx *fairy.Cx) *fairy.El {
 		row.Child(s.xxmiSidebar())
 	}
 	s.xxmiDialogs(cx)
-	return row.Child(fairy.Col(s.xxmiHeader(), body.Key("xxmi.page:"+x.page)).Grow(1).MinW(0).HFull().
+	var recovery *fairy.El
+	if overview.loaded && overview.value.RecoveryBlock != nil {
+		message, _ := fileBlockMessage(overview.value.RecoveryBlock)
+		recovery = xxmiAlert(lucide.TriangleAlert, false, T(blockPrefix+"recovery"), message,
+			kit.Button(T(blockPrefix+"history"), s.openProtectionHistory, kit.Ghost, kit.Small),
+			kit.Button(T("g.retry"), func() {
+				s.xxmiAction("recover-update", s.deps.XXMI.RecoverPendingUpdate, s.refreshXXMI, nil)
+			}, kit.Default, kit.Small, kit.Loading(x.busy["recover-update"])))
+	}
+	return row.Child(fairy.Col(s.xxmiHeader(), recovery, body.Key("xxmi.page:"+x.page)).Grow(1).MinW(0).HFull().
 		Fill(t.Background.Alpha(0.7)))
 }
 
@@ -1267,10 +1318,8 @@ func (s *Shell) xxmiDialogs(cx *fairy.Cx) {
 				if s.installingUpdates() {
 					return
 				}
-				packages := packagesOf(updates)
-				s.xxmiAction("install-updates", func(ctx context.Context) error {
-					_, err := s.deps.XXMI.InstallUpdates(ctx, key, packages)
-					return err
+				s.xxmiInstall("install-updates", func(ctx context.Context) error {
+					return s.deps.XXMI.InstallSelectedUpdates(ctx, key, updates, nil)
 				}, func() {
 					x.updateTarget = ""
 					s.refreshXXMI()
@@ -1280,14 +1329,6 @@ func (s *Shell) xxmiDialogs(cx *fairy.Cx) {
 	s.manageDialogs(cx)
 	s.importerDialogs(cx)
 	s.reshadeDialogs(cx)
-}
-
-func packagesOf(updates []xxmi.UpdateStatus) []string {
-	packages := make([]string, 0, len(updates))
-	for _, entry := range updates {
-		packages = append(packages, entry.Package)
-	}
-	return packages
 }
 
 // xxmiUpdateDialog lists an importer's updates with their release notes before installing them. busy is this

@@ -140,7 +140,6 @@ func isValidConfig(path string) bool {
 func (x *XXMI) ImportExternalLauncher(
 	ctx context.Context, input ImportExternalLauncherInput,
 ) (imported []ImportedImporter, returnErr error) {
-	ctx = withDLLExclusionAttempt(ctx)
 	path := strings.TrimSpace(input.Path)
 	root := strings.TrimSpace(input.Root)
 	stage := "validate-input"
@@ -342,16 +341,13 @@ func (x *XXMI) ImportExternalLauncher(
 	var cacheRoot string
 	var runtimeSource runtimeFileSource
 	if selectedLibs != "" {
-		if err := x.prepareImportLibraries(ctx, path, installedLibs, selectedLibs); err != nil {
+		runtimeSource, err = x.prepareImportLibraries(ctx, path, installedLibs, selectedLibs)
+		if err != nil {
 			return nil, fmt.Errorf("prepare XXMI libraries %s: %w", selectedLibs, err)
 		}
 		cacheRoot, err = x.cacheRoot()
 		if err != nil {
 			return nil, err
-		}
-		runtimeSource = runtimeFileSource{
-			folder: filepath.Join(cacheRoot, "packages", "xxmi-libs", selectedLibs),
-			id:     "xxmi-libs@" + selectedLibs,
 		}
 	}
 	if fileExists(filepath.Join(path, "Resources", "Packages", "GI-FPS-Unlocker", "Manifest.json")) {
@@ -375,7 +371,6 @@ func (x *XXMI) ImportExternalLauncher(
 
 	migration := &importerFolderMigration{mode: input.UserData, rename: x.renameUserData}
 	runtimeRollbacks := []func() error{}
-	importExclusions := make(map[string]func(bool) error)
 	if x.eventEmit != nil {
 		migration.progress = func(importer, name string, copied, total int64) {
 			x.eventEmit("xxmi:import-progress", map[string]any{
@@ -395,7 +390,7 @@ func (x *XXMI) ImportExternalLauncher(
 		}
 		if err := errors.Join(rollbackErr, migration.rollback()); err != nil {
 			rollbackState = "rollback-failed"
-			returnErr = errors.Join(returnErr, err)
+			returnErr = errors.Join(ErrUpdateRollback, returnErr, err)
 			return
 		}
 		rollbackState = "rolled-back"
@@ -416,17 +411,11 @@ func (x *XXMI) ImportExternalLauncher(
 				return nil, err
 			}
 			runtimeRollbacks = append(runtimeRollbacks, func() error {
-				if finish := importExclusions[plan.spec.key]; finish != nil {
-					if err := finish(false); err != nil {
-						return err
-					}
-				}
 				x.defenderMu.Lock()
-				_, err := x.retryPendingDefenderExclusion(
+				err := x.retryPendingDefenderExclusion(
 					context.WithoutCancel(ctx),
 					client,
 					defenderImporterPrefix+plan.spec.key,
-					"",
 				)
 				x.defenderMu.Unlock()
 				if err != nil {
@@ -444,13 +433,12 @@ func (x *XXMI) ImportExternalLauncher(
 		if selectedLibs != "" {
 			stage = "deploy-runtime-" + plan.spec.key
 			before, _ := readXXMIRuntimeManifest(plan.cfg.ImporterFolder)
-			var finish func(bool) error
+			runtimeSource.written = make(map[string]bool)
 			if _, err := x.writeImporterRuntime(
-				ctx, plan.spec.key, plan.cfg, runtimeSource, cacheRoot, before, runtimeImport, nil, &finish,
+				ctx, plan.spec.key, plan.cfg, runtimeSource, cacheRoot, before, runtimeImport,
 			); err != nil {
 				return nil, fmt.Errorf("deploy %s XXMI libraries: %w", plan.spec.key, err)
 			}
-			importExclusions[plan.spec.key] = finish
 		}
 		data, err := json.Marshal(plan.cfg)
 		if err != nil {
@@ -503,10 +491,6 @@ func (x *XXMI) ImportExternalLauncher(
 	}
 	rollbackState = "committed"
 	for _, plan := range plans {
-		if finish := importExclusions[plan.spec.key]; finish != nil {
-			x.reportCleanup(finish(true), "import-defender-exclusion")
-			continue
-		}
 		x.defenderMu.Lock()
 		cleanupCtx := context.WithoutCancel(ctx)
 		custom, err := x.customDLLID(cleanupCtx, plan.cfg)
@@ -710,8 +694,8 @@ func (x *XXMI) importExternalLibs(ctx context.Context, externalRoot, version str
 		if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
 			return errors.New("XXMI libraries cache is not a regular directory")
 		}
-		if verifyXXMILibsCache(destination, version) == nil {
-			return x.reconcileVerifiedCacheDLLs(ctx, "xxmi-libs", version, xxmiLibraryFiles)
+		if err := verifyXXMILibsCache(destination, version); err == nil || IsFileBlock(err) {
+			return err
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err

@@ -116,8 +116,11 @@ func (x *XXMI) installBuiltinImporterPackage(
 	if err := copyTreeContext(ctx, extractedPath, stagingDir); err != nil {
 		return err
 	}
-	stagedVersion := readImporterVersion(stagingDir, spec)
-	if stagedVersion == nil || normalizeVersion(*stagedVersion) != version {
+	stagedVersion, err := parseImporterVersionFile(filepath.Join(stagingDir, spec.versionFile), spec.versionPattern)
+	if IsFileBlock(err) {
+		return err
+	}
+	if err != nil || normalizeVersion(stagedVersion) != version {
 		return fmt.Errorf("importer package version mismatch: expected %s", version)
 	}
 	setStage("prepare-transaction")
@@ -145,7 +148,7 @@ func (x *XXMI) installBuiltinImporterPackage(
 		rollbackState = "rolling-back"
 		if err := transaction.rollback(); err != nil {
 			rollbackState = "rollback-failed"
-			returnErr = errors.Join(returnErr, err)
+			returnErr = errors.Join(ErrUpdateRollback, returnErr, err)
 			return
 		}
 		rollbackState = "rolled-back"
@@ -181,6 +184,13 @@ func (x *XXMI) installBuiltinImporterPackage(
 	setStage("copy-package")
 	if err := copyTreeRoots(ctx, packageRoot, stageRoot, shouldSkipImporterMods); err != nil {
 		_ = stageRoot.Close()
+		return err
+	}
+	if _, err := stageRoot.root.Stat(spec.versionFile); err != nil {
+		_ = stageRoot.Close()
+		if errors.Is(err, os.ErrNotExist) {
+			return &MissingWrittenFileError{Path: filepath.Join(stageRoot.path, spec.versionFile), Err: err}
+		}
 		return err
 	}
 	setStage("post-install")

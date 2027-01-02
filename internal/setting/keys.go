@@ -97,13 +97,12 @@ const (
 	KeyModelViewerShowEffects         = "modelViewer.showEffects"
 	KeyModelViewerBlenderLink         = "modelViewer.blenderLink"
 
-	KeyXXMIOptiScalerNightly      = "xxmi.optiScalerNightly"
-	KeyXXMIOptiScalerVersion      = "xxmi.optiScalerVersion"
-	KeyXXMIRoot                   = "xxmi.root"
-	KeyXXMIAutoUpdate             = "xxmi.autoUpdate"
-	KeyXXMIDefenderAutoExclusions = "xxmi.defenderAutoRecovery"
-	KeyXXMIIncludePrereleases     = "xxmi.includePrereleases"
-	KeyXXMIPersistToggles         = "xxmi.persistToggles"
+	KeyXXMIOptiScalerNightly  = "xxmi.optiScalerNightly"
+	KeyXXMIOptiScalerVersion  = "xxmi.optiScalerVersion"
+	KeyXXMIRoot               = "xxmi.root"
+	KeyXXMIAutoUpdate         = "xxmi.autoUpdate"
+	KeyXXMIIncludePrereleases = "xxmi.includePrereleases"
+	KeyXXMIPersistToggles     = "xxmi.persistToggles"
 
 	KeyXXMIToggleViewerAutoGenerate = "xxmi.toggleViewerAutoGenerate"
 	KeyXXMIToggleViewerHotkey       = "xxmi.toggleViewerHotkey"
@@ -239,7 +238,6 @@ var allDefinitions = []Definition{
 	{KeyXXMIOptiScalerVersion, ScopeXXMI, "xxmi_opti_scaler_version"},
 	{KeyXXMIRoot, ScopeXXMI, "xxmi_root"},
 	{KeyXXMIAutoUpdate, ScopeXXMI, "xxmi_auto_update"},
-	{KeyXXMIDefenderAutoExclusions, ScopeXXMI, "xxmi_defender_auto_recovery"},
 	{KeyXXMIIncludePrereleases, ScopeXXMI, "xxmi_include_prereleases"},
 
 	{KeyXXMILaunchGuard, ScopeXXMI, "xxmi_launch_guard"},

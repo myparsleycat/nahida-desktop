@@ -17,7 +17,6 @@ import (
 
 	"golang.org/x/mod/semver"
 
-	"nahida.live/desktop/internal/elevated"
 	"nahida.live/desktop/internal/platform"
 )
 
@@ -89,15 +88,15 @@ func (x *XXMI) DeployRuntime(ctx context.Context, key string) ([]string, error) 
 	if err != nil {
 		return nil, err
 	}
-	deployment, err := x.deployRuntime(ctx, key, cfg, runtimeDeploy, nil)
+	deployment, err := x.deployRuntime(ctx, key, cfg, runtimeDeploy)
 	return deployment.warnings, err
 }
 
 type runtimeDeployment struct {
-	warnings        []string
-	sourceFolder    string
-	finishExclusion func(bool) error
-	restore         *runtimeRestore
+	warnings     []string
+	sourceFolder string
+	written      map[string]bool
+	restore      *runtimeRestore
 	// provider is the verified provider release the deployment took its files from, or nil.
 	provider *providerRelease
 }
@@ -116,9 +115,7 @@ func (x *XXMI) deployRuntime(
 	key string,
 	cfg ImporterConfig,
 	action runtimeDeploymentAction,
-	lease *elevated.FileLease,
 ) (runtimeDeployment, error) {
-	ctx = withDLLExclusionAttempt(ctx)
 	cacheRoot, err := x.cacheRoot()
 	if err != nil {
 		return runtimeDeployment{}, err
@@ -204,13 +201,11 @@ func (x *XXMI) deployRuntime(
 	}
 	before, _ := readXXMIRuntimeManifest(cfg.ImporterFolder)
 	source := runtimeFileSource{folder: sourceFolder, id: sourceID, provider: provider, custom: custom}
-	var finishExclusion func(bool) error
-	var deferredExclusion *func(bool) error
+	source.written = make(map[string]bool)
 	if action == runtimeRestoreOfficial {
-		deferredExclusion = &finishExclusion
 		source.restore = &runtimeRestore{folder: cfg.ImporterFolder}
 	}
-	warnings, err := x.writeImporterRuntime(ctx, key, cfg, source, cacheRoot, before, action, lease, deferredExclusion)
+	warnings, err := x.writeImporterRuntime(ctx, key, cfg, source, cacheRoot, before, action)
 	if err != nil {
 		return runtimeDeployment{warnings: warnings, restore: source.restore}, err
 	}
@@ -223,7 +218,7 @@ func (x *XXMI) deployRuntime(
 		}
 	}
 	return runtimeDeployment{
-		warnings: warnings, sourceFolder: sourceFolder, provider: provider, finishExclusion: finishExclusion,
+		warnings: warnings, sourceFolder: sourceFolder, provider: provider, written: source.written,
 		restore: source.restore,
 	}, nil
 }
@@ -236,33 +231,49 @@ func (x *XXMI) writeImporterRuntime(
 	cacheRoot string,
 	before runtimeManifest,
 	action runtimeDeploymentAction,
-	lease *elevated.FileLease,
-	deferredExclusion *func(bool) error,
 ) ([]string, error) {
-	deploy := func(temporary *installTempFile) ([]string, error) {
-		return deployRuntimeFiles(
-			ctx, key, cfg, source, cacheRoot, action == runtimeRepair, x.findProcess, temporary,
-		)
-	}
-	if x.defender.exclude != nil && cfg.Enabled && cfg.Mode == RuntimeXXMI && source.custom == nil {
-		dll, err := verifiedRuntimeDLL(source.folder, source.id, source.provider)
-		if err != nil {
-			return nil, fmt.Errorf(LaunchBlockerRuntime+": %w", err)
+	if cfg.Enabled && cfg.Mode == RuntimeXXMI && source.custom == nil {
+		if source.officialDLL == nil {
+			dll, err := verifiedRuntimeDLL(source.folder, source.id, source.provider)
+			if err != nil {
+				return nil, fmt.Errorf(LaunchBlockerRuntime+": %w", err)
+			}
+			source.officialDLL = dll
 		}
-		source.officialDLL = dll
-		return x.deployOfficialImporterDLL(ctx, key, cfg, source, before, action, lease, deploy, deferredExclusion)
+		root, err := openInstallRoot(cfg.ImporterFolder)
+		if err != nil {
+			return nil, err
+		}
+		current, _, err := root.readFile(customDLLName)
+		_ = root.Close()
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return nil, err
+		}
+		if err == nil && !bytes.Equal(current, source.officialDLL) &&
+			preservesUserFile(cfg, before, nil, customDLLName, hashBytes(current)) {
+			source.officialDLL = nil
+		}
 	}
-	if action != runtimeImport {
+	if source.officialDLL == nil && action != runtimeImport {
 		if err := x.revokeImporterDLLExclusion(ctx, key); err != nil {
 			return nil, err
 		}
 	}
-	return deploy(nil)
+	warnings, err := deployRuntimeFiles(ctx, key, cfg, source, cacheRoot, action == runtimeRepair, x.findProcess)
+	if err == nil && source.officialDLL != nil {
+		if err = validateOfficialImporterDLL(cfg.ImporterFolder, source.officialDLL); err != nil {
+			return warnings, fmt.Errorf(
+				LaunchBlockerRuntime+": %w",
+				writtenFileError(err, cfg.ImporterFolder, source.written),
+			)
+		}
+	}
+	return warnings, err
 }
 
 func validateLaunchRuntime(cfg ImporterConfig, deployment runtimeDeployment) error {
 	if err := validateDeployedRuntime(cfg.ImporterFolder, cfg.Mode); err != nil {
-		return err
+		return writtenFileError(err, cfg.ImporterFolder, deployment.written)
 	}
 	if cfg.Migoto.UnsafeMode {
 		return nil
@@ -284,7 +295,11 @@ func validateLaunchRuntime(cfg ImporterConfig, deployment runtimeDeployment) err
 			return err
 		}
 	}
-	return validateXXMIRuntimeFiles(cfg.ImporterFolder, deployment.sourceFolder, verified)
+	return writtenFileError(
+		validateXXMIRuntimeFiles(cfg.ImporterFolder, deployment.sourceFolder, verified),
+		cfg.ImporterFolder,
+		deployment.written,
+	)
 }
 
 func (x *XXMI) resolveLibsVersion(ctx context.Context, cfg ImporterConfig) (string, error) {
@@ -423,6 +438,7 @@ type runtimeFileSource struct {
 	provider    *providerRelease
 	officialDLL []byte
 	restore     *runtimeRestore
+	written     map[string]bool
 }
 
 func deployRuntimeFiles(
@@ -433,7 +449,6 @@ func deployRuntimeFiles(
 	cacheRoot string,
 	repair bool,
 	findProcess func(context.Context, string) (int, error),
-	temporaryDLL *installTempFile,
 ) ([]string, error) {
 	custom, provider := source.custom, source.provider
 	root, err := openInstallRoot(cfg.ImporterFolder)
@@ -668,19 +683,11 @@ func deployRuntimeFiles(
 			}
 			warnings = append(warnings, "Backed up modified runtime file "+name)
 		}
-		var temporary *installTempFile
-		if name == customDLLName {
-			temporary = temporaryDLL
-		}
-		if err := root.writeFileAtomicWithTemp(
-			ctx,
-			name,
-			bytes.NewReader(desiredBytes),
-			0o600,
-			info,
-			temporary,
-		); err != nil {
+		if err := root.writeFileAtomic(ctx, name, bytes.NewReader(desiredBytes), 0o600, info); err != nil {
 			return nil, runtimeFileError(err, filepath.Join(cfg.ImporterFolder, name))
+		}
+		if source.written != nil {
+			source.written[name] = true
 		}
 		source.restore.record(name, current, wantedHash)
 		deployed[name] = wantedHash
@@ -707,6 +714,9 @@ func deployRuntimeFiles(
 	}
 	if source.restore != nil {
 		source.restore.record(runtimeManifestName, current, hashBytes(data))
+	}
+	if source.written != nil {
+		source.written[runtimeManifestName] = true
 	}
 	return warnings, nil
 }

@@ -207,7 +207,6 @@ func newRuntime(host uiHost) *runtime {
 	xxmiService = xxmi.NewWithOptions(xxmi.Options{
 		HTTP: httpClient, Log: log, Download: download, Archive: archive, EventEmit: eventEmit, GitHub: githubClient,
 		Elevated:                     xxmiLauncher,
-		ExcludeOfficialDLL:           xxmiLauncher.beginDLLExclusion,
 		RemovePendingDLLExclusion:    xxmiLauncher.removePendingDLLExclusion,
 		RemoveCacheDLLExclusion:      xxmiLauncher.removeCacheDLLExclusion,
 		RemoveImporterDLLExclusion:   xxmiLauncher.removeImporterDLLExclusion,

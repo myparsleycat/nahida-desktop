@@ -158,7 +158,6 @@ func TestDeployRuntimeAppliesCustomDLLOncePerSelection(t *testing.T) {
 			base,
 			false,
 			noGameProcess,
-			nil,
 		); err != nil {
 			t.Fatal(err)
 		}
@@ -269,7 +268,6 @@ func TestDeployRuntimeReplacesCustomDLLWithoutUnsafeMode(t *testing.T) {
 		base,
 		false,
 		noGameProcess,
-		nil,
 	); err != nil {
 		t.Fatal(err)
 	}
@@ -285,7 +283,6 @@ func TestDeployRuntimeReplacesCustomDLLWithoutUnsafeMode(t *testing.T) {
 		base,
 		false,
 		noGameProcess,
-		nil,
 	); err != nil {
 		t.Fatal(err)
 	}
@@ -330,7 +327,6 @@ func TestDeployRuntimeKeepsProviderCompanionsUnderCustomDLL(t *testing.T) {
 			base,
 			false,
 			noGameProcess,
-			nil,
 		); err != nil {
 			t.Fatal(err)
 		}
@@ -373,7 +369,6 @@ func TestDeployRuntimeKeepsProviderCompanionsUnderCustomDLL(t *testing.T) {
 		base,
 		false,
 		noGameProcess,
-		nil,
 	); err != nil {
 		t.Fatal(err)
 	}
@@ -653,7 +648,6 @@ func TestCustomDLLSelectionChangeBacksUpPrunedDLL(t *testing.T) {
 				root,
 				false,
 				noGameProcess,
-				nil,
 			); err != nil {
 				t.Fatal(err)
 			}
@@ -690,7 +684,6 @@ func TestCustomDLLSelectionChangeBacksUpPrunedDLL(t *testing.T) {
 				root,
 				false,
 				noGameProcess,
-				nil,
 			); err != nil {
 				t.Fatal(err)
 			}

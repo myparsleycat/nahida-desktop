@@ -128,7 +128,6 @@ func TestDeployRuntimeSwitchesModesWithoutReplacingContent(t *testing.T) {
 		base,
 		false,
 		noGameProcess,
-		nil,
 	); err != nil {
 		t.Fatal(err)
 	}
@@ -144,7 +143,6 @@ func TestDeployRuntimeSwitchesModesWithoutReplacingContent(t *testing.T) {
 		base,
 		false,
 		noGameProcess,
-		nil,
 	); err != nil {
 		t.Fatal(err)
 	}
@@ -165,7 +163,6 @@ func TestDeployRuntimeSwitchesModesWithoutReplacingContent(t *testing.T) {
 		base,
 		false,
 		noGameProcess,
-		nil,
 	); err != nil {
 		t.Fatal(err)
 	}
@@ -252,7 +249,6 @@ func TestValidateDeployedRuntimeDetectsChangedFile(t *testing.T) {
 		base,
 		false,
 		noGameProcess,
-		nil,
 	); err != nil {
 		t.Fatal(err)
 	}
@@ -295,6 +291,23 @@ func TestValidateXXMIRuntimeFilesRejectsChangedDLLWithRewrittenManifest(t *testi
 	cfg := ImporterConfig{ImporterFolder: importer, Mode: RuntimeXXMI}
 	if err := validateLaunchRuntime(cfg, runtimeDeployment{sourceFolder: cache}); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("safe launch accepted a cache without a signed manifest: %v", err)
+	}
+	if err := os.Remove(filepath.Join(importer, customDLLName)); err != nil {
+		t.Fatal(err)
+	}
+	if err := validateLaunchRuntime(
+		cfg,
+		runtimeDeployment{sourceFolder: cache, written: map[string]bool{customDLLName: true}},
+	); !IsFileBlock(err) ||
+		!errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("missing new DLL: %v", err)
+	}
+	if err := validateLaunchRuntime(
+		cfg,
+		runtimeDeployment{sourceFolder: cache},
+	); !errors.Is(err, os.ErrNotExist) ||
+		IsFileBlock(err) {
+		t.Fatalf("missing old DLL: %v", err)
 	}
 	modified := []byte("modified d3d11")
 	if err := os.WriteFile(filepath.Join(importer, "d3d11.dll"), modified, 0o600); err != nil {
@@ -392,7 +405,6 @@ func TestDeployRuntimeUnsafePreservesThirdPartyDLL(t *testing.T) {
 		base,
 		false,
 		noGameProcess,
-		nil,
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -415,7 +427,6 @@ func TestDeployRuntimeUnsafePreservesThirdPartyDLL(t *testing.T) {
 		base,
 		false,
 		noGameProcess,
-		nil,
 	)
 	if err != nil || len(warnings) == 0 {
 		t.Fatalf("repeat deployment warnings = %v, error = %v", warnings, err)
@@ -430,7 +441,6 @@ func TestDeployRuntimeUnsafePreservesThirdPartyDLL(t *testing.T) {
 		base,
 		false,
 		noGameProcess,
-		nil,
 	); err != nil {
 		t.Fatal(err)
 	}
@@ -482,7 +492,6 @@ func TestDeployRuntimeModeSwitchBacksUpUserManagedDLLs(t *testing.T) {
 		base,
 		false,
 		noGameProcess,
-		nil,
 	); err != nil {
 		t.Fatal(err)
 	}
@@ -496,7 +505,6 @@ func TestDeployRuntimeModeSwitchBacksUpUserManagedDLLs(t *testing.T) {
 		base,
 		false,
 		noGameProcess,
-		nil,
 	); err != nil {
 		t.Fatal(err)
 	}
@@ -526,7 +534,6 @@ func TestDeployRuntimeModeSwitchBacksUpUserManagedDLLs(t *testing.T) {
 		base,
 		false,
 		noGameProcess,
-		nil,
 	); err != nil {
 		t.Fatal(err)
 	}
@@ -716,7 +723,6 @@ func TestDeployRuntimeFilesRejectsCorruptManifest(t *testing.T) {
 		base,
 		false,
 		noGameProcess,
-		nil,
 	)
 	if err == nil || !strings.HasPrefix(err.Error(), "XXMI_RUNTIME_CORRUPTED:") {
 		t.Fatalf("deploy = %v, want XXMI_RUNTIME_CORRUPTED first", err)
@@ -746,7 +752,6 @@ func TestDeployRuntimeFilesRepairsCorruptManifest(t *testing.T) {
 		base,
 		true,
 		noGameProcess,
-		nil,
 	)
 	if err != nil {
 		t.Fatal(err)

@@ -8,13 +8,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"syscall"
 	"time"
 
 	"golang.org/x/sys/windows"
-	"golang.org/x/sys/windows/registry"
 
 	"nahida.live/desktop/internal/appdata"
 	"nahida.live/desktop/internal/platform"
@@ -22,16 +20,12 @@ import (
 
 const OperationXXMIDLLExclusion = "xxmi.dll-exclusion"
 
-// ErrDefenderUnavailable means no new exclusion remains from this attempt.
 var ErrDefenderUnavailable = errors.New("DEFENDER_UNAVAILABLE")
 
 const (
 	defenderUnavailableExitCode = 0x800106ba
 	defenderOperationTimeout    = 32 * time.Second
-	defenderCleanupTimeout      = 20 * time.Second
-	defenderResponseTimeout     = defenderOperationTimeout + defenderCleanupTimeout + helperShutdownGrace
-	// An interrupted begin can roll back before the server retries pending removals on exit.
-	defenderShutdownGrace = 2*defenderCleanupTimeout + helperShutdownGrace
+	defenderShutdownGrace       = defenderOperationTimeout + helperShutdownGrace
 )
 
 type XXMIDLLExclusion struct {
@@ -43,166 +37,53 @@ type XXMIDLLExclusionOwnership struct {
 	Final, Staging bool
 }
 
-type RecordXXMIDLLExclusion func(ownership XXMIDLLExclusionOwnership, confirmed bool) error
-
-type XXMIDLLExclusionSettlement struct {
-	Remaining XXMIDLLExclusionOwnership
-	Retained  bool
-}
-
-// A nil settlement means the helper did not confirm the outcome.
-type FinishXXMIDLLExclusion func(keep bool) (*XXMIDLLExclusionSettlement, error)
-
 type xxmiExclusionRequest struct {
-	Begin          *XXMIDLLExclusion
 	RemovePending  *XXMIDLLExclusion
 	Ownership      XXMIDLLExclusionOwnership
 	RemoveCache    *XXMIDLLExclusion
 	RemoveImporter string
-	ID             int
-	Apply          bool
-	Keep           bool
-}
-
-type xxmiExclusionReply struct {
-	ID        int
-	Ownership XXMIDLLExclusionOwnership
 }
 
 type xxmiExclusionResult struct {
-	Ownership  XXMIDLLExclusionOwnership
-	Retained   bool
-	RolledBack bool
-	Failure    string
-}
-
-func (client *Client) BeginXXMIDLLExclusion(
-	ctx context.Context, files XXMIDLLExclusion, record RecordXXMIDLLExclusion,
-) (FinishXXMIDLLExclusion, error) {
-	client.mu.Lock()
-	generation := client.generation
-	client.mu.Unlock()
-	call := func(ctx context.Context, operation string, payload json.RawMessage) (json.RawMessage, error) {
-		client.mu.Lock()
-		defer client.mu.Unlock()
-		if client.conn == nil || client.generation != generation {
-			return nil, fmt.Errorf(
-				"%w: XXMI Defender exclusion helper session ended",
-				platform.ErrElevatedHelperRequired,
-			)
-		}
-		return client.callLocked(ctx, operation, payload)
-	}
-	result, err := callDefender(ctx, call, xxmiExclusionRequest{Begin: &files}, defenderResponseTimeout)
-	if err != nil {
-		return nil, err
-	}
-	var reply xxmiExclusionReply
-	if err := json.Unmarshal(result, &reply); err != nil {
-		return nil, err
-	}
-	id := reply.ID
-	finish := func(keep bool) (*XXMIDLLExclusionSettlement, error) {
-		settled, err := settleDefenderExclusion(
-			context.WithoutCancel(ctx),
-			call,
-			xxmiExclusionRequest{ID: id, Keep: keep},
-		)
-		if err != nil {
-			return nil, err
-		}
-		return &XXMIDLLExclusionSettlement{Retained: settled.Retained, Remaining: settled.Ownership}, settled.err()
-	}
-	if err := record(reply.Ownership, false); err != nil {
-		_, cleanupErr := finish(false)
-		return nil, errors.Join(err, cleanupErr)
-	}
-	result, err = callDefender(ctx, call, xxmiExclusionRequest{ID: id, Apply: true}, defenderResponseTimeout)
-	if err != nil {
-		return nil, err
-	}
-	var applied xxmiExclusionResult
-	if err := json.Unmarshal(result, &applied); err != nil {
-		_, cleanupErr := finish(false)
-		return nil, errors.Join(err, cleanupErr)
-	}
-
-	// An interrupted write can leave no acknowledgement. Keep the unconfirmed plan in that case.
-	if applied.Failure != "" && !applied.RolledBack && applied.Ownership == (XXMIDLLExclusionOwnership{}) {
-		return nil, errors.New(applied.Failure)
-	}
-	if err := record(applied.Ownership, true); err != nil {
-		_, cleanupErr := finish(false)
-		return nil, errors.Join(err, cleanupErr)
-	}
-	if applied.Failure != "" {
-		if applied.RolledBack && applied.Ownership == (XXMIDLLExclusionOwnership{}) {
-			return nil, fmt.Errorf("%w: %s", ErrDefenderUnavailable, applied.Failure)
-		}
-		return nil, errors.New(applied.Failure)
-	}
-	return finish, nil
+	Ownership XXMIDLLExclusionOwnership
+	Failure   string
 }
 
 func RemoveXXMIImporterExclusion(ctx context.Context, caller Caller, folder string) error {
-	_, err := callDefender(ctx, caller.Call, xxmiExclusionRequest{RemoveImporter: folder},
-		defenderOperationTimeout+helperShutdownGrace)
+	_, err := callDefender(ctx, caller, xxmiExclusionRequest{RemoveImporter: folder})
 	return err
 }
 
 func RemoveXXMICacheExclusion(ctx context.Context, caller Caller, target XXMIDLLExclusion) error {
-	_, err := callDefender(ctx, caller.Call, xxmiExclusionRequest{RemoveCache: &target},
-		defenderOperationTimeout+helperShutdownGrace)
+	_, err := callDefender(ctx, caller, xxmiExclusionRequest{RemoveCache: &target})
 	return err
 }
 
 func RemovePendingXXMIDLLExclusion(
 	ctx context.Context, caller Caller, target XXMIDLLExclusion, ownership XXMIDLLExclusionOwnership,
 ) (*XXMIDLLExclusionOwnership, error) {
-	result, err := settleDefenderExclusion(
-		ctx,
-		caller.Call,
-		xxmiExclusionRequest{RemovePending: &target, Ownership: ownership},
-	)
+	data, err := callDefender(ctx, caller, xxmiExclusionRequest{RemovePending: &target, Ownership: ownership})
 	if err != nil {
 		return nil, err
 	}
-	return &result.Ownership, result.err()
-}
-
-func settleDefenderExclusion(
-	ctx context.Context,
-	call func(context.Context, string, json.RawMessage) (json.RawMessage, error),
-	request xxmiExclusionRequest,
-) (xxmiExclusionResult, error) {
-	data, err := callDefender(ctx, call, request, defenderOperationTimeout+helperShutdownGrace)
-	if err != nil {
-		return xxmiExclusionResult{}, err
-	}
 	var result xxmiExclusionResult
-	err = json.Unmarshal(data, &result)
-	return result, err
-}
-
-func (r xxmiExclusionResult) err() error {
-	if r.Failure == "" {
-		return nil
+	if err := json.Unmarshal(data, &result); err != nil {
+		return nil, err
 	}
-	return errors.New(r.Failure)
+	if result.Failure != "" {
+		return &result.Ownership, errors.New(result.Failure)
+	}
+	return &result.Ownership, nil
 }
 
-func callDefender(ctx context.Context, call func(context.Context, string, json.RawMessage) (json.RawMessage, error),
-	request xxmiExclusionRequest, timeout time.Duration,
-) (
-	json.RawMessage, error,
-) {
-	ctx, cancel := context.WithTimeout(ctx, timeout)
+func callDefender(ctx context.Context, caller Caller, request xxmiExclusionRequest) (json.RawMessage, error) {
+	ctx, cancel := context.WithTimeout(ctx, defenderShutdownGrace)
 	defer cancel()
 	payload, err := json.Marshal(request)
 	if err != nil {
 		return nil, err
 	}
-	result, err := call(ctx, OperationXXMIDLLExclusion, payload)
+	result, err := caller.Call(ctx, OperationXXMIDLLExclusion, payload)
 	if remote, ok := errors.AsType[*remoteError](err); ok && remote.code == ErrDefenderUnavailable.Error() {
 		return nil, fmt.Errorf("%w: elevated helper: %s", ErrDefenderUnavailable, remote.message)
 	}
@@ -213,16 +94,7 @@ type xxmiExclusions struct {
 	final, staging string
 }
 
-type xxmiExclusionTransaction struct {
-	planned xxmiExclusions
-	added   xxmiExclusions
-	verify  xxmiExclusions
-	applied bool
-}
-
-func NewXXMIDLLExclusionHandler() (Handler, func() error) {
-	pending := make(map[int]*xxmiExclusionTransaction)
-	var nextID int
+func XXMIDLLExclusionHandler() Handler {
 	handler := Handler{
 		Timeout: defenderOperationTimeout,
 		Classify: func(err error) (string, string) {
@@ -269,98 +141,20 @@ func NewXXMIDLLExclusionHandler() (Handler, func() error) {
 				}
 				return json.Marshal(xxmiExclusionResult{})
 			}
-			return json.Marshal(paths.settle(ctx, false))
-		}
-		if request.Begin == nil {
-			transaction := pending[request.ID]
-			if transaction == nil {
-				return nil, errors.New("unknown XXMI Defender exclusion request")
-			}
-			if request.Apply {
-				return transaction.apply(ctx)
-			}
-			result := transaction.added.settle(ctx, request.Keep)
-			if result.Failure == "" {
-				delete(pending, request.ID)
+			err = paths.removeOwned(ctx)
+			result := xxmiExclusionResult{Ownership: paths.ownership()}
+			if err != nil {
+				result.Failure = err.Error()
 			}
 			return json.Marshal(result)
 		}
-
-		final, staging, err := defenderExclusionPaths(peer, *request.Begin)
-		if err != nil {
-			return nil, err
-		}
-		cmd, err := defenderPreferenceCommand(ctx, final, staging, planDefenderExclusionsScript)
-		if err != nil {
-			return nil, err
-		}
-		planned, err := planDefenderExclusions(ctx, cmd, final, staging)
-		if err != nil {
-			return nil, err
-		}
-		nextID++
-		transaction := &xxmiExclusionTransaction{
-			planned: planned,
-			verify:  xxmiExclusions{final: final, staging: staging},
-		}
-		pending[nextID] = transaction
-		return json.Marshal(xxmiExclusionReply{ID: nextID, Ownership: planned.ownership()})
+		return nil, errors.New("unknown XXMI Defender cleanup request")
 	}
-	return handler, func() error {
-		var err error
-		ctx, cancel := context.WithTimeout(context.Background(), defenderCleanupTimeout)
-		defer cancel()
-		for _, transaction := range pending {
-			err = errors.Join(err, transaction.added.remove(ctx))
-		}
-		return err
-	}
+	return handler
 }
 
 func (p xxmiExclusions) ownership() XXMIDLLExclusionOwnership {
 	return XXMIDLLExclusionOwnership{Final: p.final != "", Staging: p.staging != ""}
-}
-
-func (p *xxmiExclusions) settle(ctx context.Context, keep bool) xxmiExclusionResult {
-	retained := keep && p.final != ""
-	if retained {
-		p.final = ""
-	}
-	err := p.removeOwned(ctx)
-	result := xxmiExclusionResult{Retained: retained, Ownership: p.ownership()}
-	if err != nil {
-		result.Failure = err.Error()
-	}
-	return result
-}
-
-func (t *xxmiExclusionTransaction) apply(ctx context.Context) (json.RawMessage, error) {
-	if t.applied {
-		return nil, errors.New("XXMI Defender exclusion request was already applied")
-	}
-	t.applied = true
-	var err error
-	if t.planned.final != "" {
-		t.added.final, err = addDefenderFileExclusion(ctx, t.planned.final)
-	}
-	if err == nil && t.planned.staging != "" {
-		t.added.staging, err = addDefenderFileExclusion(ctx, t.planned.staging)
-	}
-	writesCompleted := err == nil
-	if writesCompleted {
-		err = verifyDefenderExclusions(ctx, t.verify)
-	}
-	if err != nil {
-		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), defenderCleanupTimeout)
-		defer cancel()
-		cleanupErr := t.added.removeOwned(cleanupCtx)
-		return json.Marshal(xxmiExclusionResult{
-			Ownership:  t.added.ownership(),
-			RolledBack: writesCompleted && cleanupErr == nil,
-			Failure:    errors.Join(err, cleanupErr).Error(),
-		})
-	}
-	return json.Marshal(xxmiExclusionResult{Ownership: t.added.ownership()})
 }
 
 const getDefenderExclusionPathsScript = `
@@ -374,85 +168,6 @@ try {
     throw
 }
 `
-
-const planDefenderExclusionsScript = getDefenderExclusionPathsScript + `
-if ($paths -notcontains $env:NAHIDA_DEFENDER_PATH -and
-    $paths -notcontains ($env:NAHIDA_DEFENDER_PATH + '\:{PathType:file}')) { 'final' }
-if ($env:NAHIDA_DEFENDER_ENTRY -and $paths -notcontains $env:NAHIDA_DEFENDER_ENTRY -and
-    $paths -notcontains ($env:NAHIDA_DEFENDER_ENTRY + '\:{PathType:file}')) { 'staging' }`
-
-func planDefenderExclusions(ctx context.Context, cmd *exec.Cmd, final, staging string) (xxmiExclusions, error) {
-	result, err := defenderPreferenceOutput(cmd)
-	if err != nil {
-		if ctx.Err() != nil {
-			return xxmiExclusions{}, ctx.Err()
-		}
-		return xxmiExclusions{}, fmt.Errorf("%w: %w", ErrDefenderUnavailable, err)
-	}
-	var planned xxmiExclusions
-	for line := range strings.Lines(result) {
-		switch strings.TrimSpace(line) {
-		case "final":
-			planned.final = final
-		case "staging":
-			planned.staging = staging
-		}
-	}
-	return planned, nil
-}
-
-func defenderExclusionPaths(peer Peer, request XXMIDLLExclusion) (string, string, error) {
-	if request.ImporterFolder == "" {
-		profile, err := defenderPeerProfile(peer)
-		if err != nil {
-			return "", "", err
-		}
-		return xxmiExclusionPaths(profile, request)
-	}
-	var token windows.Token
-	if err := windows.OpenProcessToken(peer.process, windows.TOKEN_QUERY|windows.TOKEN_DUPLICATE, &token); err != nil {
-		return "", "", err
-	}
-	defer func() { _ = token.Close() }()
-	final, staging, err := xxmiImporterExclusionPaths(request)
-	if err != nil {
-		return "", "", err
-	}
-	folder := filepath.Dir(final)
-	resolved, err := platform.FinalPath(folder)
-	if err != nil {
-		return "", "", err
-	}
-	if !platform.SamePathFold(folder, resolved) {
-		return "", "", errors.New("exclusion target crosses a redirected XXMI importer folder")
-	}
-	if err := checkDefenderImporterAccess(token, folder); err != nil {
-		return "", "", err
-	}
-	for _, target := range []string{final, staging} {
-		if target == "" {
-			continue
-		}
-		attributes, err := windows.UTF16PtrFromString(target)
-		if err != nil {
-			return "", "", err
-		}
-		flags, err := windows.GetFileAttributes(attributes)
-		if errors.Is(err, os.ErrNotExist) || errors.Is(err, windows.ERROR_VIRUS_INFECTED) ||
-			errors.Is(err, windows.ERROR_VIRUS_DELETED) {
-			if staging != "" {
-				continue
-			}
-		}
-		if err != nil {
-			return "", "", err
-		}
-		if flags&(windows.FILE_ATTRIBUTE_DIRECTORY|windows.FILE_ATTRIBUTE_REPARSE_POINT) != 0 {
-			return "", "", errors.New("importer exclusion requires an ordinary file")
-		}
-	}
-	return final, staging, nil
-}
 
 func xxmiImporterExclusionPaths(request XXMIDLLExclusion) (string, string, error) {
 	folder, err := defenderImporterFolder(request.ImporterFolder)
@@ -525,42 +240,6 @@ func defenderImporterFolder(folder string) (string, error) {
 	return folder, nil
 }
 
-func checkDefenderImporterAccess(token windows.Token, folder string) error {
-	name, err := windows.UTF16PtrFromString(folder)
-	if err != nil {
-		return err
-	}
-	var user windows.Token
-	if err := windows.DuplicateTokenEx(
-		token, windows.TOKEN_IMPERSONATE, nil, windows.SecurityImpersonation, windows.TokenImpersonation, &user,
-	); err != nil {
-		return err
-	}
-	defer func() { _ = user.Close() }()
-	result := make(chan error, 1)
-	go func() {
-		runtime.LockOSThread()
-		if err := windows.SetThreadToken(nil, user); err != nil {
-			runtime.UnlockOSThread()
-			result <- err
-			return
-		}
-		handle, openErr := windows.CreateFile(name, windows.FILE_LIST_DIRECTORY|windows.FILE_WRITE_DATA,
-			windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, nil, windows.OPEN_EXISTING,
-			windows.FILE_FLAG_BACKUP_SEMANTICS|windows.FILE_FLAG_OPEN_REPARSE_POINT, 0)
-		revertErr := windows.RevertToSelf()
-		if revertErr == nil {
-			runtime.UnlockOSThread()
-		}
-		if openErr != nil {
-			result <- fmt.Errorf("check XXMI importer folder access: %w", errors.Join(openErr, revertErr))
-			return
-		}
-		result <- errors.Join(revertErr, windows.CloseHandle(handle))
-	}()
-	return <-result
-}
-
 func xxmiCacheDLLPath(profile string, request XXMIDLLExclusion) (string, error) {
 	if request.Package != "xxmi-libs" && request.Package != "xxmi-libs-myparsleycat" {
 		return "", errors.New("unsupported package for a Defender exclusion")
@@ -589,47 +268,6 @@ func xxmiCacheDLLPath(profile string, request XXMIDLLExclusion) (string, error) 
 	return filepath.Join(parent, request.Version, request.File), nil
 }
 
-func xxmiExclusionPaths(profile string, request XXMIDLLExclusion) (final, staging string, err error) {
-	final, staging, err = xxmiCacheExclusionPaths(profile, request)
-	if err != nil {
-		return "", "", err
-	}
-	finalDir := filepath.Dir(final)
-	dirs := []string{finalDir}
-	if staging != "" {
-		dirs = append(dirs, filepath.Dir(staging))
-	}
-	for _, path := range dirs {
-		info, err := os.Lstat(path)
-		if errors.Is(err, os.ErrNotExist) && staging != "" && path == finalDir {
-			continue
-		}
-		if err != nil {
-			return "", "", err
-		}
-		if !info.IsDir() || defenderReparsePoint(info) {
-			return "", "", errors.New("a Defender exclusion requires an ordinary XXMI cache directory")
-		}
-		dir, err := platform.FinalPath(path)
-		if err != nil {
-			return "", "", err
-		}
-		if !platform.SamePathFold(dir, path) {
-			return "", "", errors.New("exclusion target crosses a redirected XXMI cache path")
-		}
-		target := filepath.Join(path, request.File)
-		if info, err := os.Lstat(target); err == nil {
-			if !info.Mode().IsRegular() || defenderReparsePoint(info) {
-				return "", "", errors.New("exclusion target is not a regular file")
-			}
-		} else if staging == "" || !errors.Is(err, os.ErrNotExist) && !errors.Is(err, windows.ERROR_VIRUS_INFECTED) &&
-			!errors.Is(err, windows.ERROR_VIRUS_DELETED) {
-			return "", "", err
-		}
-	}
-	return final, staging, nil
-}
-
 func xxmiCacheExclusionPaths(profile string, request XXMIDLLExclusion) (string, string, error) {
 	final, err := xxmiCacheDLLPath(profile, request)
 	if err != nil {
@@ -645,110 +283,23 @@ func xxmiCacheExclusionPaths(profile string, request XXMIDLLExclusion) (string, 
 	return final, filepath.Join(filepath.Dir(filepath.Dir(final)), request.Staging, request.File), nil
 }
 
-func defenderReparsePoint(info os.FileInfo) bool {
-	stat, _ := info.Sys().(*syscall.Win32FileAttributeData)
-	return stat == nil || stat.FileAttributes&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0
-}
-
-func addDefenderFileExclusion(ctx context.Context, path string) (string, error) {
-	entry := defenderFileEntry(path)
-	script := `
-$paths = (Get-MpPreference).ExclusionPath
-if ($paths -contains $env:NAHIDA_DEFENDER_ENTRY -or $paths -contains $env:NAHIDA_DEFENDER_PATH) { exit 0 }
-Add-MpPreference -ExclusionPath $env:NAHIDA_DEFENDER_ENTRY
-'added'`
-	result, err := runDefenderPreference(ctx, path, entry, script)
-	for line := range strings.Lines(result) {
-		if strings.TrimSpace(line) == "added" {
-			return entry, err
-		}
-	}
-	return "", err
-}
-
 func defenderFileEntry(path string) string { return path + `\:{PathType:file}` }
-
-func verifyDefenderExclusions(ctx context.Context, paths xxmiExclusions) error {
-	key, err := registry.OpenKey(registry.LOCAL_MACHINE, `SOFTWARE\Microsoft\Windows Defender`,
-		registry.QUERY_VALUE|registry.WOW64_64KEY)
-	if err != nil {
-		return fmt.Errorf("locate Microsoft Defender: %w", err)
-	}
-	directory, _, err := key.GetStringValue("InstallLocation")
-	closeErr := key.Close()
-	if err := errors.Join(err, closeErr); err != nil {
-		return fmt.Errorf("locate Microsoft Defender: %w", err)
-	}
-	if !filepath.IsAbs(directory) {
-		return errors.New("invalid Microsoft Defender installation directory")
-	}
-	executable := filepath.Join(directory, "MpCmdRun.exe")
-	return waitForDefenderExclusions(ctx, paths, func(ctx context.Context, path string) (bool, error) {
-		cmd := exec.CommandContext(ctx, executable, "-CheckExclusion", "-Path", path)
-		cmd.Dir = directory
-		cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_NO_WINDOW}
-		output, err := cmd.CombinedOutput()
-		if err == nil {
-			return true, nil
-		}
-		if ctx.Err() != nil {
-			return false, ctx.Err()
-		}
-		var exit *exec.ExitError
-		if errors.As(err, &exit) && exit.ExitCode() == 1 {
-			return false, nil
-		}
-		return false, fmt.Errorf("%w: %s", err, strings.TrimSpace(string(output)))
-	})
-}
-
-func waitForDefenderExclusions(
-	ctx context.Context, paths xxmiExclusions, excluded func(context.Context, string) (bool, error),
-) error {
-	ctx, cancel := context.WithTimeout(ctx, 6*time.Second)
-	defer cancel()
-	ticker := time.NewTicker(200 * time.Millisecond)
-	defer ticker.Stop()
-
-retry:
-	for {
-		for _, path := range []string{paths.final, paths.staging} {
-			if path == "" {
-				continue
-			}
-			active, err := excluded(ctx, path)
-			if err != nil {
-				return fmt.Errorf("check Microsoft Defender exclusion for %s: %w", path, err)
-			}
-			if active {
-				continue
-			}
-			select {
-			case <-ctx.Done():
-				return fmt.Errorf("wait for Microsoft Defender to exclude %s: %w", path, ctx.Err())
-			case <-ticker.C:
-			}
-			continue retry
-		}
-		return nil
-	}
-}
 
 func (p xxmiExclusions) remove(ctx context.Context) error {
 	return p.removeOwned(ctx)
 }
 
-const removeDefenderFileExclusionScript = getDefenderExclusionPathsScript + `
+const removeDefenderExclusionScript = getDefenderExclusionPathsScript + `
 if ($paths -contains $env:NAHIDA_DEFENDER_ENTRY) {
     Remove-MpPreference -ExclusionPath $env:NAHIDA_DEFENDER_ENTRY
-    if ((Get-MpPreference).ExclusionPath -contains $env:NAHIDA_DEFENDER_ENTRY) { throw 'Microsoft Defender did not remove the file exclusion.' }
+    if ((Get-MpPreference).ExclusionPath -contains $env:NAHIDA_DEFENDER_ENTRY) { throw 'Microsoft Defender did not remove the path exclusion.' }
 }`
 
 func (p *xxmiExclusions) removeOwned(ctx context.Context) error {
 	var err error
 	for _, entry := range []*string{&p.staging, &p.final} {
 		if *entry != "" {
-			_, removeErr := runDefenderPreference(ctx, "", *entry, removeDefenderFileExclusionScript)
+			removeErr := removeDefenderEntry(ctx, *entry)
 			if removeErr == nil {
 				*entry = ""
 			}
@@ -758,24 +309,19 @@ func (p *xxmiExclusions) removeOwned(ctx context.Context) error {
 	return err
 }
 
-func runDefenderPreference(ctx context.Context, path, entry, script string) (string, error) {
-	cmd, err := defenderPreferenceCommand(ctx, path, entry, script)
+func removeDefenderEntry(ctx context.Context, entry string) error {
+	cmd, err := defenderPreferenceCommand(ctx, entry, removeDefenderExclusionScript)
 	if err != nil {
-		return "", err
+		return err
 	}
-	return defenderPreferenceOutput(cmd)
-}
-
-func defenderPreferenceOutput(cmd *exec.Cmd) (string, error) {
 	output, err := cmd.CombinedOutput()
-	result := string(output)
 	if err != nil {
-		return result, fmt.Errorf("configure Microsoft Defender file exclusion: %w: %s", err, strings.TrimSpace(result))
+		return fmt.Errorf("remove Microsoft Defender path exclusion: %w: %s", err, strings.TrimSpace(string(output)))
 	}
-	return result, nil
+	return nil
 }
 
-func defenderPreferenceCommand(ctx context.Context, path, entry, script string) (*exec.Cmd, error) {
+func defenderPreferenceCommand(ctx context.Context, entry, script string) (*exec.Cmd, error) {
 	system, err := windows.GetSystemDirectory()
 	if err != nil {
 		return nil, err
@@ -792,7 +338,6 @@ Import-Module -Name $env:NAHIDA_DEFENDER_MODULE
 	cmd.Dir = system
 	cmd.Env = append(os.Environ(),
 		"NAHIDA_DEFENDER_MODULE="+module,
-		"NAHIDA_DEFENDER_PATH="+path,
 		"NAHIDA_DEFENDER_ENTRY="+entry,
 	)
 	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_NO_WINDOW}

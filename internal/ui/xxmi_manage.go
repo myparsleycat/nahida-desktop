@@ -153,9 +153,24 @@ func xxmiBody(children ...*fairy.El) *fairy.El {
 
 func (s *Shell) xxmiManagePage() *fairy.El {
 	if s.xxmiExternal() {
-		return xxmiBody(s.externalLauncherSection(), s.launchGuardSettings())
+		sections := []*fairy.El{s.externalLauncherSection(), s.launchGuardSettings()}
+		if s.xxmi.overview.value.DefenderCleanupPending {
+			sections = append(sections, s.defenderCleanup())
+		}
+		return xxmiBody(sections...)
 	}
 	return s.builtinDashboard()
+}
+
+func (s *Shell) defenderCleanup() *fairy.El {
+	const action = "remove-defender-exclusions"
+	const prefix = "page.setting.xxmi.builtin."
+	x := &s.xxmi
+	return xxmiAlert(lucide.TriangleAlert, false, "", T(prefix+"defenderCleanupDescription"),
+		kit.Button(T(prefix+"defenderRemove"), func() {
+			s.xxmiAction(action, s.deps.XXMI.RemoveDefenderExclusions, s.refreshXXMI, nil)
+		}, kit.Ghost, kit.Small, kit.Disabled(x.busy[action] || !x.overview.current), kit.Loading(x.busy[action])),
+	)
 }
 
 // forgetXXMISettings drops the cached XXMI settings that an import or a reset rewrote, so they are read again.
@@ -174,7 +189,8 @@ func (s *Shell) builtinDashboard() *fairy.El {
 	const prefix = "page.setting.xxmi.builtin."
 
 	sections := []*fairy.El{}
-	if pending := installableUpdates(s.xxmiUpdates()); len(pending) > 0 {
+	updates := s.xxmiUpdates()
+	if pending := installableUpdates(updates); len(pending) > 0 {
 		installing := s.installingUpdates()
 		run := s.updateInstall()
 		rows := []*fairy.El{}
@@ -243,10 +259,11 @@ func (s *Shell) builtinDashboard() *fairy.El {
 			if s.installingUpdates() {
 				return
 			}
-			packages := packagesOf(pending)
-			s.xxmiAction("install-all-updates", func(ctx context.Context) error {
-				_, err := s.deps.XXMI.InstallUpdates(ctx, "", packages)
-				return err
+			selected := slices.DeleteFunc(slices.Clone(updates), func(u xxmi.UpdateStatus) bool {
+				return !u.Available || u.Pinned
+			})
+			s.xxmiInstall("install-all-updates", func(ctx context.Context) error {
+				return s.deps.XXMI.InstallSelectedUpdates(ctx, "", selected, nil)
 			}, s.refreshXXMI, importerFolderMessage)
 		}, kit.Small, kit.Icon(lucide.Download), kit.Disabled(installing && !x.busy["install-all-updates"]),
 			kit.Loading(x.busy["install-all-updates"]))
@@ -327,35 +344,8 @@ func (s *Shell) builtinOptions() []*fairy.El {
 				s.boolSetting(setting.KeyXXMIIncludePrereleases),
 				func(on bool) { s.setSetting(setting.KeyXXMIIncludePrereleases, on) }, false))
 	}
-	const defenderAction = "set-defender-auto-exclusions"
-	defenderBusy := x.busy[defenderAction] || !x.overview.current
-	setDefender := func(enabled bool) {
-		s.xxmiAction(defenderAction, func(ctx context.Context) error {
-			return s.deps.XXMI.SetDefenderAutoExclusions(ctx, enabled)
-		}, nil, nil)
-	}
-	rows = append(rows, toggleRow(
-		T(prefix+"defenderAutoExclusions"),
-		T(prefix+"defenderAutoExclusionsDescription"),
-		ov.DefenderAutoExclusions, setDefender, defenderBusy,
-	))
-	if ov.DefenderCleanupPending && ov.DefenderAutoExclusions {
-		rows = append(rows, xxmiAlert(lucide.TriangleAlert, false, "", T(prefix+"defenderCleanupIncomplete")))
-	} else if ov.DefenderCleanupPending {
-		rows = append(rows, xxmiAlert(
-			lucide.TriangleAlert,
-			false,
-			"",
-			T(prefix+"defenderCleanupPending"),
-			kit.Button(
-				T(prefix+"defenderRetryCleanup"),
-				func() { setDefender(false) },
-				kit.Ghost,
-				kit.Small,
-				kit.Disabled(defenderBusy),
-				kit.Loading(x.busy[defenderAction]),
-			),
-		))
+	if x.overview.value.DefenderCleanupPending {
+		rows = append(rows, s.defenderCleanup())
 	}
 
 	applyingProvider, applyingVersion := x.busy["set-shared-provider"], x.busy["set-shared-version"]
@@ -605,7 +595,7 @@ func (s *Shell) builtinPackages() []*fairy.El {
 			})
 		}, kit.Ghost, kit.Small, kit.Icon(lucide.FileArchive), kit.Loading(x.busy["import-legacy"])),
 		kit.Button(T(prefix+"downloadLegacy"), func() {
-			s.xxmiAction("update-legacy", func(ctx context.Context) error {
+			s.xxmiInstall("update-legacy", func(ctx context.Context) error {
 				_, err := s.deps.XXMI.UpdateLegacyRuntime(ctx)
 				return err
 			}, s.refreshXXMI, nil)
@@ -620,7 +610,7 @@ func (s *Shell) builtinPackages() []*fairy.El {
 		latest = releases[0].Version
 	}
 	rows = append(rows, packageRow(T(prefix+"fpsUnlocker"), fps, kit.Button(T(prefix+"downloadFPS"), func() {
-		s.xxmiAction("download-fps", func(ctx context.Context) error {
+		s.xxmiInstall("download-fps", func(ctx context.Context) error {
 			return s.deps.XXMI.EnsureFPSUnlockerVersion(ctx, latest)
 		}, s.refreshXXMI, nil)
 	}, kit.Ghost, kit.Small, kit.Icon(lucide.Download),
@@ -1021,7 +1011,7 @@ func xxmiImportChoices(value string, items []kit.Item, choose func(string)) *fai
 
 func (s *Shell) importExternal(input xxmi.ImportExternalLauncherInput) {
 	x := &s.xxmi
-	s.xxmiAction("import-external", func(ctx context.Context) error {
+	s.xxmiInstall("import-external", func(ctx context.Context) error {
 		_, err := s.deps.XXMI.ImportExternalLauncher(ctx, input)
 		return err
 	}, func() {
@@ -1200,7 +1190,7 @@ func (s *Shell) externalDLLVersion(data *query[xxmi.Data]) *fairy.El {
 			kit.Select("xxmi.external-dll", version, items, func(value string) { e.dllVersion = value },
 				kit.Label(T(prefix+"dllVersion")), kit.MaxHeight(256)).W(144),
 			kit.Button(T("g.confirm"), func() {
-				s.xxmiAction("install-dll", func(ctx context.Context) error {
+				s.xxmiInstall("install-dll", func(ctx context.Context) error {
 					return s.deps.XXMI.InstallDLLVersion(ctx, xxmi.InstallDLLVersionInput{Version: version})
 				}, s.refreshXXMI, func(err error) string {
 					if strings.Contains(err.Error(), "XXMI Launcher") {
@@ -1274,7 +1264,7 @@ func (s *Shell) externalPackageRow(importer xxmi.EnabledImporter) *fairy.El {
 			kit.Select("xxmi.external-package:"+key, version, items, func(value string) { e.versions[key] = value },
 				kit.Label(T(prefix+"packageVersion")), kit.MaxHeight(256)).W(144),
 			kit.Button(T("g.confirm"), func() {
-				s.xxmiAction(id, func(ctx context.Context) error {
+				s.xxmiInstall(id, func(ctx context.Context) error {
 					return s.deps.XXMI.InstallImporterPackage(ctx,
 						xxmi.InstallImporterPackageInput{Importer: key, Version: version})
 				}, s.refreshXXMI, func(err error) string {
