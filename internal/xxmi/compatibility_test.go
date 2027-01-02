@@ -1,13 +1,20 @@
 package xxmi
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"nahida.live/desktop/internal/compatibility"
+	"nahida.live/desktop/internal/infra"
 )
 
 func TestCompatibilityActivePackages(t *testing.T) {
@@ -209,6 +216,92 @@ func TestCompatibilityResumeLaunch(t *testing.T) {
 	}
 	if key, err = x.ResumeCompatibility(ctx); key != "" || err != nil {
 		t.Fatalf("second resume: %q, %v", key, err)
+	}
+}
+
+func TestCompatibilityRetryRedownloadsOnlyApprovedArchive(t *testing.T) {
+	for _, replaced := range []bool{false, true} {
+		t.Run(fmt.Sprintf("replaced=%t", replaced), func(t *testing.T) {
+			cfg, err := DefaultImporterConfig("ZZMI", t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			cfg.PackageSource = "satan1c"
+			spec, ok := resolveImporterPackage("ZZMI", cfg)
+			if !ok {
+				t.Fatal("missing fixture source")
+			}
+			const version = "1.6.3"
+			asset := fmt.Sprintf(spec.assetFormat, version)
+			assetURL := "https://github.com/Satan1c/ZZMI-Package/releases/download/v" + version + "/" + asset
+			approved := writeXXMITestZip(t, map[string]string{"test.ini": "approved"})
+			served := approved
+			if replaced {
+				served = writeXXMITestZip(t, map[string]string{"test.ini": "different"})
+			}
+			listing := fmt.Appendf(nil,
+				`[{"tag_name":"v%s","assets":[{"name":%q,"browser_download_url":%q,"digest":%q}]}]`,
+				version, asset, assetURL, providerTestDigest(served),
+			)
+			httpClient := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+				switch req.URL.String() {
+				case "https://api.github.com/repos/Satan1c/ZZMI-Package/releases?per_page=100&page=1":
+					return &http.Response{
+						StatusCode: http.StatusOK,
+						Body:       io.NopCloser(bytes.NewReader(listing)),
+						Request:    req,
+					}, nil
+				case assetURL:
+					return &http.Response{
+						StatusCode: http.StatusOK,
+						Body:       io.NopCloser(bytes.NewReader(served)),
+						Request:    req,
+					}, nil
+				default:
+					return nil, fmt.Errorf("unexpected URL %s", req.URL)
+				}
+			})}
+			infraClient := infra.NewClientWithOptions(
+				infra.ClientOptions{HTTPClient: httpClient, Status: infra.BackendOnline},
+			)
+			download := infra.NewDownload()
+			download.UseClient(infraClient)
+			x := NewWithOptions(Options{HTTP: infraClient, Download: download})
+			useTestAppData(t, x)
+			approvedRecord := PackageVerification{
+				Version: version,
+				Source:  spec.id,
+				Method:  "digest",
+				Digest:  hashBytes(approved),
+			}
+			plan := updateSolution{games: []gameUpdate{{
+				Game:    gameSelection{key: "ZZMI", cfg: cfg},
+				Package: compatibility.Manifest{Component: "importer:ZZMI", Source: spec.id, Version: version},
+			}}}
+			retryDir := t.TempDir()
+			inputs := map[string]InstallImporterPackageInput{}
+			err = x.stageSolution(t.Context(), updateRequest{}, plan, retryDir, inputs, &approvedArchives{
+				records: map[string]PackageVerification{"ZZMI": approvedRecord},
+			})
+			if replaced {
+				if err == nil || !strings.Contains(err.Error(), "differs from the approved archive") {
+					t.Fatalf("retry accepted a replaced release: %v", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			archive := inputs["ZZMI"].archive
+			if archive == nil || archive.verification != approvedRecord ||
+				archive.path != filepath.Join(retryDir, "ZZMI.zip") {
+				t.Fatalf("retry staged %+v, want the approved archive in the retry directory", archive)
+			}
+			data, err := os.ReadFile(archive.path)
+			if err != nil || !bytes.Equal(data, approved) {
+				t.Fatalf("retry archive contents differ: %v", err)
+			}
+		})
 	}
 }
 

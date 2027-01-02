@@ -20,11 +20,31 @@ func (e *MissingWrittenFileError) Error() string { return e.Err.Error() }
 func (e *MissingWrittenFileError) Unwrap() error { return e.Err }
 
 func FileBlockPath(err error) string {
-	if path, ok := errors.AsType[*os.PathError](err); ok && platform.IsAntivirusBlockedFile(path.Err) {
-		return path.Path
+	if path := antivirusBlockPath(err); path != "" {
+		return path
 	}
 	if missing, ok := errors.AsType[*MissingWrittenFileError](err); ok {
 		return missing.Path
+	}
+	return ""
+}
+
+func antivirusBlockPath(err error) string {
+	switch node := err.(type) { //nolint:errorlint // Each node is checked before descending into its causes.
+	case *os.PathError:
+		if node.Path != "" && platform.IsAntivirusBlockedFile(node.Err) {
+			return node.Path
+		}
+	case interface{ Unwrap() []error }:
+		for _, cause := range node.Unwrap() {
+			if path := antivirusBlockPath(cause); path != "" {
+				return path
+			}
+		}
+		return ""
+	}
+	if cause := errors.Unwrap(err); cause != nil {
+		return antivirusBlockPath(cause)
 	}
 	return ""
 }

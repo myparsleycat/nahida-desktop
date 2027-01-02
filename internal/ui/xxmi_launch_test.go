@@ -98,6 +98,51 @@ func TestLaunchUpdateOutcome(t *testing.T) {
 	}
 }
 
+func TestLibsSelectionRetriesUnappliedRequest(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	stop := context.AfterFunc(ctx, fairy.Quit)
+	defer stop()
+	a := App{ctx: ctx, deps: Deps{Events: NewEvents(), XXMI: xxmi.New()}}
+	shell := a.NewShell()
+	defer shell.Close()
+	a.main = shell
+
+	const action = "set-shared-version"
+	var calls atomic.Int32
+	var accepted bool
+	if err := fairy.Main(func() error {
+		view := func(*fairy.Cx) *fairy.El {
+			q := &shell.confirms.confirmQueue
+			if !accepted && len(q.items) == 1 {
+				prompt := q.items[0]
+				q.remove(prompt.id)
+				prompt.OnResult(true)
+				accepted = true
+			}
+			if accepted && !shell.xxmi.busy[action] && !shell.xxmi.busy["libs-download:"+sharedLibsScope] {
+				fairy.Quit()
+			}
+			return fairy.Box()
+		}
+		if _, err := fairy.NewWindow(fairy.Options{Headless: true, Width: 24, Height: 24, View: view}); err != nil {
+			return err
+		}
+		shell.applyLibsSelection(sharedLibsScope, action, func(context.Context) error {
+			if calls.Add(1) == 1 {
+				return windows.ERROR_VIRUS_INFECTED
+			}
+			return nil
+		})
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if !accepted || calls.Load() != 2 {
+		t.Fatalf("selection retry approved=%v, apply calls=%d", accepted, calls.Load())
+	}
+}
+
 func TestLaunchDialog(t *testing.T) {
 	tests := []struct {
 		name    string

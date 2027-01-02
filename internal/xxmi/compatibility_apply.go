@@ -34,6 +34,11 @@ type approvedTarget struct {
 	SwitchDLL    bool
 }
 
+type approvedArchives struct {
+	records   map[string]PackageVerification
+	stagedDir string
+}
+
 // The UI may need the update lock to finish another action. The caller
 // rechecks the approved snapshot before publishing any changes.
 func (x *XXMI) confirmUpdate(ctx context.Context, plan CompatibilityPlan) (CompatibilityChoice, error) {
@@ -374,7 +379,7 @@ func (x *XXMI) ResumeCompatibility(ctx context.Context) (string, error) {
 	if approved.Version != x.desktop.Version {
 		return "", errors.New("unexpected desktop version after restart")
 	}
-	return x.resumeApproved(ctx, approved)
+	return x.resumeApproved(ctx, approved, filepath.Dir(path))
 }
 
 type BlockedUpdate struct {
@@ -389,13 +394,16 @@ func (b *BlockedUpdate) Unwrap() error { return b.err }
 func (x *XXMI) RetryBlockedUpdate(ctx context.Context, b *BlockedUpdate) (string, error) {
 	x.updateMu.Lock()
 	defer x.updateMu.Unlock()
-	return x.resumeApproved(ctx, b.approved)
+	// ResumeCompatibility has already removed the restart archives.
+	return x.resumeApproved(ctx, b.approved, "")
 }
 
-func (x *XXMI) resumeApproved(ctx context.Context, approved approvedUpdate) (string, error) {
+func (x *XXMI) resumeApproved(ctx context.Context, approved approvedUpdate, stagedDir string) (string, error) {
 	plan, err := x.resumeSolution(ctx, approved)
 	if err == nil {
-		err = x.applySolution(ctx, approved.Request, plan, nil, &approved)
+		err = x.applySolution(ctx, approved.Request, plan, nil, &approvedArchives{
+			records: approved.Archives, stagedDir: stagedDir,
+		})
 	} else if !IsFileBlock(err) {
 		return "", err
 	}
@@ -475,7 +483,7 @@ func (x *XXMI) applySolution(
 	ctx context.Context,
 	req updateRequest,
 	p updateSolution,
-	lease *elevated.FileLease, resume *approvedUpdate,
+	lease *elevated.FileLease, resume *approvedArchives,
 ) error {
 	client, err := x.settingsClient()
 	if err != nil {
@@ -602,7 +610,7 @@ func (x *XXMI) stageSolution(
 	p updateSolution,
 	dir string,
 	inputs map[string]InstallImporterPackageInput,
-	resume *approvedUpdate,
+	resume *approvedArchives,
 ) error {
 	var err error
 
@@ -627,21 +635,26 @@ func (x *XXMI) stageSolution(
 			}
 			x.beginUpdatePackage(ctx, ImporterPackageID(g.key, u.Package.Source))
 			input.archive = &packageArchive{path: filepath.Join(dir, g.key+".zip")}
-			if resume != nil {
-				record, ok := resume.Archives[g.key]
+			if resume == nil {
+				if err = x.preparePackage(ctx, spec, input, input.archive); err != nil {
+					return err
+				}
+			} else {
+				record, ok := resume.records[g.key]
 				if !ok || record.Version != u.Package.Version || record.Source != u.Package.Source {
 					return errors.New("staged package selection changed")
 				}
-				root, err := x.cacheRoot()
-				if err != nil {
-					return err
+				if resume.stagedDir != "" {
+					input.archive.path = filepath.Join(resume.stagedDir, g.key+".zip")
+				} else {
+					if err = x.preparePackage(ctx, spec, input, input.archive); err != nil {
+						return err
+					}
+					if input.archive.verification.Digest != record.Digest {
+						return errors.New("downloaded package differs from the approved archive")
+					}
 				}
-				input.archive = &packageArchive{
-					path:         filepath.Join(root, "compatibility", g.key+".zip"),
-					verification: record,
-				}
-			} else if err = x.preparePackage(ctx, spec, input, input.archive); err != nil {
-				return err
+				input.archive.verification = record
 			}
 			inputs[g.key] = input
 		}

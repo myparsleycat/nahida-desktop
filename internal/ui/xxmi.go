@@ -697,7 +697,11 @@ func (s *Shell) applyLibsSelection(scope, id string, apply func(context.Context)
 			return nil
 		}
 		return err
-	}, s.refreshXXMI, nil, func() {
+	}, s.refreshXXMI, nil, func(err error) {
+		if !errors.Is(err, xxmi.ErrLibsNotCached) {
+			s.applyLibsSelection(scope, id, apply)
+			return
+		}
 		importer := scope
 		if scope == sharedLibsScope {
 			importer = ""
@@ -718,7 +722,7 @@ func (s *Shell) xxmiAction(id string, work func(context.Context) error, done fun
 }
 
 func (s *Shell) xxmiInstall(id string, work func(context.Context) error, done func(), message func(error) string) {
-	s.runXXMIAction(id, work, done, message, func() { s.xxmiInstall(id, work, done, message) })
+	s.runXXMIAction(id, work, done, message, func(error) { s.xxmiInstall(id, work, done, message) })
 }
 
 func (s *Shell) runXXMIAction(
@@ -726,7 +730,7 @@ func (s *Shell) runXXMIAction(
 	work func(context.Context) error,
 	done func(),
 	message func(error) string,
-	retry func(),
+	retry func(error),
 ) {
 	x := &s.xxmi
 	if x.busy[id] {
@@ -751,7 +755,7 @@ func (s *Shell) runXXMIAction(
 				case "import-external":
 					action = "import"
 				}
-				if retry != nil && s.ctx.Err() == nil && s.showFileBlock(err, id, action, retry) {
+				if retry != nil && s.ctx.Err() == nil && s.showFileBlock(err, id, action, func() { retry(err) }) {
 					s.refreshXXMI()
 					return
 				}
